@@ -116,7 +116,7 @@ export function registerRecordingHandlers(
 	ipcMain.handle("set-recording-state", (event, recording: boolean, startedAtMs?: unknown) => {
 		if (!isTrustedRenderer(event) || typeof recording !== "boolean")
 			throw new Error("Invalid recording state caller");
-		setRecordingState(
+		return setRecordingState(
 			recording,
 			event.sender.id,
 			typeof startedAtMs === "number" ? startedAtMs : undefined,
@@ -124,6 +124,12 @@ export function registerRecordingHandlers(
 	});
 	registerCursorHandlers();
 	function setRecordingState(recording: boolean, ownerId?: number, startedAtMs?: number) {
-		applyRecordingState(context, recording, ownerId, onRecordingStateChange, startedAtMs);
+		return applyRecordingState(
+			context,
+			recording,
+			ownerId,
+			onRecordingStateChange,
+			startedAtMs,
+		);
 	}
 }
