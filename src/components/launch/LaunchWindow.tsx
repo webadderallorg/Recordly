@@ -54,6 +54,7 @@ export function LaunchWindow() {
 function LaunchWindowContent() {
 	const t = useScopedT("launch");
 	const captureT = useScopedT("capture");
+	const shortcutsT = useScopedT("shortcuts");
 	const { openId } = useLaunchPopoverCoordinator();
 	const [discarding, setDiscarding] = useState(false);
 
@@ -109,6 +110,18 @@ function LaunchWindowContent() {
 
 		setMicrophoneDeviceId(selectedDeviceId);
 	}, [selectedDeviceId, setMicrophoneDeviceId]);
+
+	useEffect(() => {
+		return window.electronAPI?.onRecordingPauseShortcutUnavailable?.((binding) => {
+			toast.error(
+				shortcutsT(
+					"recording.unavailableWhileRecording",
+					"{{binding}} couldn't be turned on for this recording. Another app may be using it. Use the pause button instead.",
+					{ binding },
+				),
+			);
+		});
+	}, [shortcutsT]);
 
 	const webcamPreview = useWebcamPreviewOverlay({
 		webcamEnabled: webcamEnabled && (cameraAllowed || Boolean(webcamRecordingError)),

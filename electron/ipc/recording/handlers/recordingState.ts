@@ -1,5 +1,6 @@
 import { BrowserWindow } from "electron";
 import { showCursor } from "../../../cursorHider";
+import { noteRecordingStarted } from "../../../recordingAppendTarget";
 import { hideAreaRecordingBorder, showAreaRecordingBorder } from "../../../windows";
 import { startWindowBoundsCapture, stopWindowBoundsCapture } from "../../cursor/bounds";
 import { startInteractionCapture, stopInteractionCapture } from "../../cursor/interaction";
@@ -27,7 +28,6 @@ import { recordingFocus } from "../focus";
 import { isLinuxPortalCaptureActive } from "../linuxPortal";
 import { setRecordingPauseShortcutActive } from "../pauseShortcut";
 import { setRecordingZoomShortcutActive } from "../zoomShortcut";
-
 import type { RecordingHandlerContext } from "./handlerContext";
 
 function startRecordingCursorCapture(recordingStartedAtMs?: number) {
@@ -93,6 +93,7 @@ export function applyRecordingState(
 
 	setRecordingZoomShortcutActive(recording);
 	setRecordingPauseShortcutActive(recording);
+	if (recording) noteRecordingStarted();
 	if (!recording) recordingFocus.stop();
 	const source = selectedSource || { name: "Screen" };
 	const recordingArea = recording ? getSourceArea(selectedSource) : null;
