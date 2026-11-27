@@ -12,7 +12,7 @@ test("progress starts empty, moves smoothly forwards through stages, and resets 
 	await expect(bar).toHaveAttribute("aria-valuenow", "0");
 	const headline = dialog.locator(".export-progress-headline");
 	await expect(headline).toBeVisible();
-	await expect(dialog.getByText("Preparing export...", { exact: true })).toHaveCount(0);
+	await expect(headline).toHaveText("Preparing export...");
 	await expect(fill).toHaveCSS("animation-name", "none");
 	await expect(fill).toHaveCSS("visibility", "hidden");
 	const push = (update: Partial<ExportProgress> | null) =>

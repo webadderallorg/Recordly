@@ -58,7 +58,51 @@ describe("getOrderedSupportedMp4EncoderCandidates", () => {
 });
 
 describe("high-resolution MP4 support", () => {
-	afterEach(() => vi.unstubAllGlobals());
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	it("keeps the requested dimensions by trying software after a stalled hardware probe", async () => {
+		vi.useFakeTimers();
+		const probe = vi.fn(async (config: VideoEncoderConfig) => {
+			if (config.hardwareAcceleration === "prefer-hardware")
+				return new Promise<never>(() => {});
+			return { supported: true, config };
+		});
+		vi.stubGlobal("VideoEncoder", { isConfigSupported: probe });
+		const result = probeSupportedMp4Dimensions({
+			width: 1920,
+			height: 1008,
+			frameRate: 30,
+			getBitrate: () => 8_000_000,
+		});
+		await vi.advanceTimersByTimeAsync(8_000);
+		await expect(result).resolves.toMatchObject({
+			width: 1920,
+			height: 1008,
+			capped: false,
+			encoderPath: { hardwareAcceleration: "prefer-software" },
+		});
+		expect(probe).toHaveBeenCalledTimes(2);
+	});
+
+	it("reports a timed-out probe instead of searching smaller dimensions", async () => {
+		vi.useFakeTimers();
+		const probe = vi.fn(() => new Promise<never>(() => {}));
+		vi.stubGlobal("VideoEncoder", { isConfigSupported: probe });
+		const result = probeSupportedMp4Dimensions({
+			width: 1920,
+			height: 1080,
+			frameRate: 30,
+			getBitrate: () => 8_000_000,
+		});
+		const failure = expect(result).rejects.toMatchObject({ name: "TimeoutError" });
+		await vi.advanceTimersByTimeAsync(16_000);
+		await failure;
+		expect(probe).toHaveBeenCalledTimes(2);
+	});
+
 	it("tries level 5.2 at 4K/60 before reducing the source dimensions", async () => {
 		const probe = vi.fn(async (config: VideoEncoderConfig) => ({
 			supported: config.codec === "avc1.640034",

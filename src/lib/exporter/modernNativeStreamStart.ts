@@ -1,6 +1,7 @@
 import { NATIVE_EXPORT_ENGINE_NAME } from "./modernExportConstants";
 import type { ModernExportHooks } from "./modernExportHooks";
 import type { ModernExportSession } from "./modernExportSession";
+import { probeVideoEncoderSupport } from "./mp4Support";
 
 type Hooks = Pick<ModernExportHooks, never>;
 
@@ -68,13 +69,14 @@ export async function startNativeVideoExport(session: Session, hooks: Hooks): Pr
 	};
 
 	try {
-		const support = await VideoEncoder.isConfigSupported(encoderConfig);
+		const support = await probeVideoEncoderSupport(encoderConfig);
+		if (session.cancelled) return false;
 		if (!support.supported) {
 			const softwareConfig: VideoEncoderConfig = {
 				...encoderConfig,
 				hardwareAcceleration: "prefer-software",
 			};
-			const softwareSupport = await VideoEncoder.isConfigSupported(softwareConfig);
+			const softwareSupport = await probeVideoEncoderSupport(softwareConfig);
 			if (!softwareSupport.supported) {
 				return startRawvideoNativeExport(
 					session,

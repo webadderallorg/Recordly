@@ -1,3 +1,5 @@
+import { withMediaDeadline } from "./mediaDeadline";
+
 export const DEFAULT_MP4_CODEC = "avc1.640033";
 export const MP4_CODEC_FALLBACK_LIST = [
 	DEFAULT_MP4_CODEC,
@@ -38,6 +40,14 @@ type ProbeSupportedMp4DimensionsOptions = {
 
 const encoderSupportCache = new Map<string, SupportedMp4EncoderPath | null>();
 const supportedDimensionCache = new Map<string, SupportedMp4Dimensions>();
+const ENCODER_SUPPORT_TIMEOUT_MS = 8_000;
+
+export function probeVideoEncoderSupport(config: VideoEncoderConfig): Promise<VideoEncoderSupport> {
+	return withMediaDeadline(() => VideoEncoder.isConfigSupported(config), {
+		timeoutMs: ENCODER_SUPPORT_TIMEOUT_MS,
+		message: `Video encoder support check timed out (${config.codec}, ${config.hardwareAcceleration})`,
+	});
+}
 
 function normalizeEvenDimension(value: number): number {
 	return Math.max(2, Math.floor(value / 2) * 2);
@@ -147,21 +157,27 @@ export async function resolveSupportedMp4EncoderPath(
 
 	// Try the same codec paths as the exporter before reducing resolution.
 	// A level 5.1 rejection at 4K/60 must not silently shrink the output.
+	let hardwareTimeout: DOMException | undefined;
 	for (const candidate of getOrderedSupportedMp4EncoderCandidates({ codec })) {
+		const hardware = candidate.hardwareAcceleration === "prefer-hardware";
+		if (hardware && hardwareTimeout) continue;
 		try {
-			const support = await VideoEncoder.isConfigSupported({
-				...baseConfig,
-				...candidate,
-			});
+			const support = await probeVideoEncoderSupport({ ...baseConfig, ...candidate });
 			if (support.supported) {
 				encoderSupportCache.set(cacheKey, candidate);
 				return candidate;
 			}
-		} catch {
+		} catch (error) {
+			if (error instanceof DOMException && error.name === "TimeoutError") {
+				if (!hardware) throw error;
+				hardwareTimeout = error;
+			}
 			// Some platforms throw for unsupported codec profiles; try the next path.
 		}
 	}
 
+	// A stalled probe is inconclusive. Don't cache it or repeat it at smaller sizes.
+	if (hardwareTimeout) throw hardwareTimeout;
 	encoderSupportCache.set(cacheKey, null);
 	return null;
 }

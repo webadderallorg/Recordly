@@ -3,6 +3,7 @@ import { tryStartNativeVideoExport as startLegacy } from "./legacyVideoNativeEnc
 import { startNativeVideoExport as startModern } from "./modernNativeStreamStart";
 
 afterEach(() => {
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
@@ -14,18 +15,21 @@ for (const backend of ["legacy", "modern"] as const) {
 			"software",
 			"unsupported",
 			"probe-error",
+			...(backend === "modern" ? (["probe-timeout"] as const) : []),
 			"configure-error",
 			"odd-width",
 			"odd-height",
 		] as const)("preserves native recovery when the encoder is %s", async (scenario) => {
 			vi.spyOn(console, "log").mockImplementation(() => {});
 			vi.spyOn(console, "warn").mockImplementation(() => {});
+			if (scenario === "probe-timeout") vi.useFakeTimers();
 			const configure = vi.fn(() => {
 				if (scenario === "configure-error") throw new Error("Configure failed");
 			});
 			const close = vi.fn();
 			const probe = vi.fn(async (config: VideoEncoderConfig) => {
 				if (scenario === "probe-error") throw new Error("Probe failed");
+				if (scenario === "probe-timeout") return new Promise<never>(() => {});
 				return {
 					supported:
 						scenario === "hardware" ||
@@ -63,8 +67,14 @@ for (const backend of ["legacy", "modern"] as const) {
 				cancelled: false,
 				shouldUseExperimentalNativeExport: () => true,
 			} as unknown as Parameters<typeof startLegacy>[0];
-			const selected =
-				backend === "modern" ? await startModern(modern, {}) : await startLegacy(legacy);
+			const selecting = backend === "modern" ? startModern(modern, {}) : startLegacy(legacy);
+			if (scenario === "probe-timeout") {
+				expect(start).not.toHaveBeenCalled();
+				await vi.advanceTimersByTimeAsync(8_000);
+				expect(start).toHaveBeenCalledOnce();
+				expect(probe).toHaveBeenCalledOnce();
+			}
+			const selected = await selecting;
 			const stream = scenario === "hardware" || scenario === "software";
 			const oddDimensions = scenario === "odd-width" || scenario === "odd-height";
 			expect(selected).toBe(!oddDimensions && (stream || backend === "modern"));

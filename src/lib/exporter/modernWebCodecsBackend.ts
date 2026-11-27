@@ -9,6 +9,7 @@ import type { ModernExportHooks } from "./modernExportHooks";
 import type { ModernExportSession } from "./modernExportSession";
 import {
 	getOrderedSupportedMp4EncoderCandidates,
+	probeVideoEncoderSupport,
 	type SupportedMp4EncoderPath,
 } from "./mp4Support";
 import { ENCODED_H264_COLOR_SPACE_FALLBACK, EXPORT_CANVAS_COLOR_SPACE } from "./videoColorSpace";
@@ -191,8 +192,12 @@ export async function initializeEncoder(
 		bitrateMode: "variable",
 	};
 
+	let hardwareTimeout: DOMException | undefined;
 	for (const candidate of encoderCandidates) {
+		const hardware = candidate.hardwareAcceleration === "prefer-hardware";
+		if (hardware && hardwareTimeout) continue;
 		for (const latencyMode of latencyModePreferences) {
+			session.throwIfCancelled();
 			const config: VideoEncoderConfig = {
 				...baseConfig,
 				codec: candidate.codec,
@@ -201,18 +206,24 @@ export async function initializeEncoder(
 			};
 			let support: VideoEncoderSupport;
 			try {
-				support = await VideoEncoder.isConfigSupported(config);
+				support = await probeVideoEncoderSupport(config);
 			} catch (error) {
+				const reason = error instanceof Error ? error.message : String(error);
 				session.metrics.recordBackendAttempt({
 					route: "webcodecs",
 					status: "failed",
 					codec: config.codec,
 					hardwareAcceleration: config.hardwareAcceleration,
 					latencyMode,
-					reason: error instanceof Error ? error.message : String(error),
+					reason,
 				});
+				if (hardware && error instanceof DOMException && error.name === "TimeoutError") {
+					hardwareTimeout = error;
+					break;
+				}
 				throw error;
 			}
+			session.throwIfCancelled();
 			if (support.supported) {
 				resolvedCodec = candidate.codec;
 				session.metrics.encodeBackend = "webcodecs";
@@ -265,6 +276,7 @@ export async function initializeEncoder(
 		}
 	}
 
+	if (hardwareTimeout) throw hardwareTimeout;
 	throw new Error(
 		`Video encoding not supported on this system. ` +
 			`Tried encoder paths: ${encoderCandidates

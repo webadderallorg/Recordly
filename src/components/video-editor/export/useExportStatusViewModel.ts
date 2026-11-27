@@ -35,6 +35,8 @@ export function useExportStatusViewModel({ t, session, settings }: Input) {
 		exportPhaseLabel = status.isGifFinalizing
 			? t("editor.exportStatus.encodingGif", "Finishing GIF…")
 			: t("editor.exportStatus.finishingVideo", "Finishing video…");
+	} else if (status.isExportPreparing) {
+		exportPhaseLabel = t("editor.exportStatus.preparing", "Preparing export...");
 	} else {
 		exportHeadlines = EXPORT_LOADING_MESSAGES;
 	}

@@ -16,7 +16,6 @@ export const SENSIBLE_EXPORT_LOADING_MESSAGES: readonly ExportLoadingMessage[] =
 	"Preserving image quality...",
 	"Optimizing file size...",
 	"Writing video data...",
-	"Packaging the final file...",
 	"Thanks for your patience...",
 ];
 
