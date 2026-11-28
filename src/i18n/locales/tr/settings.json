@@ -28,6 +28,8 @@
 		"modeAutoDescription": "İmleç yakınlaştırılmış görünümün kenarına yaklaştığında kamera yeniden ortalanır",
 		"mode": "Mod",
 		"amount": "Miktar",
+		"defaultAmount": "Varsayılan seviye",
+		"defaultAmountDescription": "Yeni yakınlaştırmalar için kullanılır. Bu videoyla kaydedilir ve bir sonrakinde yeniden kullanılır.",
 		"globalSettings": "Animasyon"
 	},
 	"trim": {

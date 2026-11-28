@@ -14,6 +14,7 @@ import {
 	type SpeedRegion,
 	type TrimRegion,
 	type WebcamOverlaySettings,
+	type ZoomDepth,
 	type ZoomMotionBlurTuning,
 	type ZoomRegion,
 	type ZoomTransitionEasing,
@@ -31,6 +32,8 @@ export interface ProjectEditorState {
 	zoomInOverlapMs: number;
 	zoomOutDurationMs: number;
 	connectedZoomGapMs: number;
+	/** Zoom level given to zooms added to this project. Existing zooms keep their own. */
+	defaultZoomDepth: ZoomDepth;
 	connectedZoomDurationMs: number;
 	zoomInEasing: ZoomTransitionEasing;
 	zoomOutEasing: ZoomTransitionEasing;

@@ -10,6 +10,8 @@
 		"modeAutoDescription": "커서가 확대된 화면 가장자리에 가까워지면 카메라가 화면을 다시 중앙으로 맞춥니다",
 		"mode": "모드",
 		"amount": "강도",
+		"defaultAmount": "기본 배율",
+		"defaultAmountDescription": "새 줌에 사용됩니다. 이 동영상에 저장되며 다음 동영상에도 사용됩니다.",
 		"globalSettings": "애니메이션"
 	},
 	"trim": {

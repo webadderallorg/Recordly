@@ -12,7 +12,7 @@ import {
 	normalizeProjectEditor,
 	resolveVideoUrl,
 } from "./projectPersistence";
-import { ADVANCED_VERTICAL_PADDING_MAX } from "./types";
+import { ADVANCED_VERTICAL_PADDING_MAX, DEFAULT_ZOOM_DEPTH } from "./types";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -40,6 +40,16 @@ describe("resolveVideoUrl", () => {
 });
 
 describe("normalizeProjectEditor", () => {
+	it("keeps a saved default zoom level and falls back for missing or invalid ones", () => {
+		expect(normalizeProjectEditor({}).defaultZoomDepth).toBe(DEFAULT_ZOOM_DEPTH);
+		expect(normalizeProjectEditor({ defaultZoomDepth: 5 }).defaultZoomDepth).toBe(5);
+		for (const invalid of [0, 7, 2.5, "3", null]) {
+			expect(
+				normalizeProjectEditor({ defaultZoomDepth: invalid as never }).defaultZoomDepth,
+			).toBe(DEFAULT_ZOOM_DEPTH);
+		}
+	});
+
 	it("preserves the webcam preview frame when reopening a project", () => {
 		for (const previewFrame of ["standard", "soft-blur"] as const) {
 			const editor = normalizeProjectEditor({ webcam: { previewFrame } as never });

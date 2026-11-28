@@ -10,6 +10,8 @@
 		"modeAutoDescription": "游標靠近放大畫面的邊緣時，鏡頭會重新置中",
 		"mode": "模式",
 		"amount": "幅度",
+		"defaultAmount": "預設倍數",
+		"defaultAmountDescription": "用於新增的縮放。隨此影片儲存，並用於下一部影片。",
 		"globalSettings": "動畫"
 	},
 	"trim": {

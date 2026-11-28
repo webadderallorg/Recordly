@@ -10,6 +10,8 @@
 		"modeAutoDescription": "La camera si ricentra quando il cursore si avvicina al bordo della vista zoomata",
 		"mode": "Modalità",
 		"amount": "Intensità",
+		"defaultAmount": "Livello predefinito",
+		"defaultAmountDescription": "Usato per i nuovi zoom. Salvato con questo video e riutilizzato per il prossimo.",
 		"globalSettings": "Animazione"
 	},
 	"trim": {

@@ -46,6 +46,7 @@ export function useVideoEditorPresets({
 			zoomInOverlapMs: appearance.zoomInOverlapMs,
 			zoomOutDurationMs: appearance.zoomOutDurationMs,
 			connectedZoomGapMs: appearance.connectedZoomGapMs,
+			defaultZoomDepth: appearance.defaultZoomDepth,
 			connectedZoomDurationMs: appearance.connectedZoomDurationMs,
 			zoomInEasing: appearance.zoomInEasing,
 			zoomOutEasing: appearance.zoomOutEasing,
@@ -101,6 +102,7 @@ export function useVideoEditorPresets({
 			appearance.setZoomInOverlapMs(snapshot.zoomInOverlapMs);
 			appearance.setZoomOutDurationMs(snapshot.zoomOutDurationMs);
 			appearance.setConnectedZoomGapMs(snapshot.connectedZoomGapMs);
+			appearance.setDefaultZoomDepth(snapshot.defaultZoomDepth);
 			appearance.setConnectedZoomDurationMs(snapshot.connectedZoomDurationMs);
 			appearance.setZoomInEasing(snapshot.zoomInEasing);
 			appearance.setZoomOutEasing(snapshot.zoomOutEasing);

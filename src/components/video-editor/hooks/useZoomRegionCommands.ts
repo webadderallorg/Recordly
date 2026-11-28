@@ -2,7 +2,6 @@ import type { Span } from "dnd-timeline";
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from "react";
 import {
 	clampFocusToDepth,
-	DEFAULT_AUTO_ZOOM_DEPTH,
 	DEFAULT_ZOOM_DEPTH,
 	type EditorEffectSection,
 	type ZoomDepth,
@@ -22,6 +21,8 @@ interface UseZoomRegionCommandsParams {
 	setSelectedCaptionId: Dispatch<SetStateAction<string | null>>;
 	setActiveEffectSection: Dispatch<SetStateAction<EditorEffectSection>>;
 	nextZoomIdRef: MutableRefObject<number>;
+	/** Zoom level for newly added zooms. */
+	defaultZoomDepth?: ZoomDepth;
 }
 
 export function useZoomRegionCommands({
@@ -34,6 +35,7 @@ export function useZoomRegionCommands({
 	setSelectedCaptionId,
 	setActiveEffectSection,
 	nextZoomIdRef,
+	defaultZoomDepth = DEFAULT_ZOOM_DEPTH,
 }: UseZoomRegionCommandsParams) {
 	const handleSelectZoom = useCallback(
 		(id: string | null) => {
@@ -61,7 +63,7 @@ export function useZoomRegionCommands({
 	const handleZoomAdded = useCallback(
 		(span: Span) => {
 			const id = `zoom-${nextZoomIdRef.current++}`;
-			const depth = DEFAULT_ZOOM_DEPTH;
+			const depth = defaultZoomDepth;
 			const newRegion: ZoomRegion = {
 				id,
 				startMs: Math.round(span.start),
@@ -85,12 +87,13 @@ export function useZoomRegionCommands({
 			setSelectedCaptionId,
 			setSelectedZoomId,
 			setZoomRegions,
+			defaultZoomDepth,
 		],
 	);
 
 	const handleZoomSuggested = useCallback(
 		(span: Span, focus: ZoomFocus, mode: ZoomMode = "auto") => {
-			const depth = mode === "manual" ? DEFAULT_ZOOM_DEPTH : DEFAULT_AUTO_ZOOM_DEPTH;
+			const depth = defaultZoomDepth;
 			const newRegion: ZoomRegion = {
 				id: `zoom-${nextZoomIdRef.current++}`,
 				startMs: Math.round(span.start),
@@ -102,7 +105,7 @@ export function useZoomRegionCommands({
 			};
 			setZoomRegions((current) => [...current, newRegion]);
 		},
-		[nextZoomIdRef, setZoomRegions],
+		[nextZoomIdRef, setZoomRegions, defaultZoomDepth],
 	);
 
 	const handleZoomSpanChange = useCallback(

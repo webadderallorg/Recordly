@@ -10,6 +10,8 @@
 		"modeAutoDescription": "La caméra se recentre lorsque le curseur approche du bord de la vue agrandie",
 		"mode": "Mode",
 		"amount": "Intensité",
+		"defaultAmount": "Niveau par défaut",
+		"defaultAmountDescription": "Utilisé pour les nouveaux zooms. Enregistré avec cette vidéo et réutilisé pour la suivante.",
 		"globalSettings": "Animation"
 	},
 	"trim": {

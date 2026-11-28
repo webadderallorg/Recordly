@@ -24,9 +24,11 @@ import {
 	DEFAULT_CURSOR_SWAY,
 	DEFAULT_PADDING,
 	DEFAULT_SHADOW_INTENSITY,
+	DEFAULT_ZOOM_DEPTH,
 	DEFAULT_ZOOM_IN_EASING,
 	DEFAULT_ZOOM_OUT_EASING,
 	DEFAULT_ZOOM_SMOOTHNESS,
+	isZoomDepth,
 	normalizeCursorClickEffectStyle,
 	type Padding,
 } from "./types";
@@ -140,6 +142,9 @@ export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): Pro
 		zoomInOverlapMs: normalizedZoomInOverlapMs,
 		zoomOutDurationMs: normalizedMotionPreset.zoomOutDurationMs,
 		connectedZoomGapMs: normalizedConnectedZoomGapMs,
+		defaultZoomDepth: isZoomDepth(editor.defaultZoomDepth)
+			? editor.defaultZoomDepth
+			: DEFAULT_ZOOM_DEPTH,
 		connectedZoomDurationMs: normalizedConnectedZoomDurationMs,
 		zoomInEasing: normalizeZoomTransitionEasing(editor.zoomInEasing, DEFAULT_ZOOM_IN_EASING),
 		zoomOutEasing: normalizeZoomTransitionEasing(editor.zoomOutEasing, DEFAULT_ZOOM_OUT_EASING),

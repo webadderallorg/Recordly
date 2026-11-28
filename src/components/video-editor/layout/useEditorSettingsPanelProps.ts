@@ -127,6 +127,8 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		zoomOutDurationMs: appearance.zoomOutDurationMs,
 		onZoomOutDurationMsChange: appearance.setZoomOutDurationMs,
 		connectedZoomGapMs: appearance.connectedZoomGapMs,
+		defaultZoomDepth: appearance.defaultZoomDepth,
+		onDefaultZoomDepthChange: appearance.setDefaultZoomDepth,
 		onConnectedZoomGapMsChange: appearance.setConnectedZoomGapMs,
 		connectedZoomDurationMs: appearance.connectedZoomDurationMs,
 		onConnectedZoomDurationMsChange: appearance.setConnectedZoomDurationMs,

@@ -10,6 +10,8 @@
 		"modeAutoDescription": "A câmera se centraliza novamente quando o cursor se aproxima da borda da área ampliada",
 		"mode": "Modo",
 		"amount": "Intensidade",
+		"defaultAmount": "Nível padrão",
+		"defaultAmountDescription": "Usado em novos zooms. Salvo com este vídeo e usado novamente no próximo.",
 		"globalSettings": "Animação"
 	},
 	"trim": {

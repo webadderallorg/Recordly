@@ -14,6 +14,7 @@ import type {
 	CursorClickEffectStyle,
 	CursorStyle,
 	WebcamOverlaySettings,
+	ZoomDepth,
 	ZoomMotionBlurTuning,
 	ZoomTransitionEasing,
 } from "../types";
@@ -24,6 +25,7 @@ import {
 	DEFAULT_CROP_REGION,
 	DEFAULT_CURSOR_STYLE,
 	DEFAULT_WEBCAM_OVERLAY,
+	DEFAULT_ZOOM_DEPTH,
 	DEFAULT_ZOOM_IN_DURATION_MS,
 	DEFAULT_ZOOM_IN_EASING,
 	DEFAULT_ZOOM_IN_OVERLAP_MS,
@@ -81,6 +83,9 @@ export function useAppearanceState(preferences: EditorPreferences) {
 	);
 	const [connectedZoomGapMs, setConnectedZoomGapMs] = useState(
 		preferences.connectedZoomGapMs ?? DEFAULT_CONNECTED_ZOOM_GAP_MS,
+	);
+	const [defaultZoomDepth, setDefaultZoomDepth] = useState<ZoomDepth>(
+		preferences.defaultZoomDepth ?? DEFAULT_ZOOM_DEPTH,
 	);
 	const [connectedZoomDurationMs, setConnectedZoomDurationMs] = useState(
 		preferences.connectedZoomDurationMs ?? DEFAULT_CONNECTED_ZOOM_DURATION_MS,
@@ -179,6 +184,8 @@ export function useAppearanceState(preferences: EditorPreferences) {
 		setZoomOutDurationMs,
 		connectedZoomGapMs,
 		setConnectedZoomGapMs,
+		defaultZoomDepth,
+		setDefaultZoomDepth,
 		connectedZoomDurationMs,
 		setConnectedZoomDurationMs,
 		zoomInEasing,

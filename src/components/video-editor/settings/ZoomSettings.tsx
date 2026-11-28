@@ -21,6 +21,8 @@ export const zoomSettingsKeys = [
 	"advanced",
 	"selectedZoomDepth",
 	"onZoomDepthChange",
+	"defaultZoomDepth",
+	"onDefaultZoomDepthChange",
 	"selectedZoomId",
 	"selectedZoomMode",
 	"onZoomModeChange",
@@ -40,6 +42,8 @@ export function ZoomSettings(props: Props) {
 		advanced,
 		selectedZoomDepth,
 		onZoomDepthChange,
+		defaultZoomDepth,
+		onDefaultZoomDepthChange,
 		selectedZoomId,
 		selectedZoomMode,
 		onZoomModeChange,
@@ -116,6 +120,29 @@ export function ZoomSettings(props: Props) {
 					</ChoiceGroup>
 				</>
 			)}
+			<div className="flex flex-col gap-2">
+				<SectionLabel>{tSettings("zoom.defaultAmount", "Default amount")}</SectionLabel>
+				<ChoiceGroup
+					aria-label={tSettings("zoom.defaultAmount", "Default amount")}
+					value={String(defaultZoomDepth)}
+					onValueChange={(value) =>
+						onDefaultZoomDepthChange?.(Number(value) as ZoomDepth)
+					}
+					className="grid grid-cols-3 gap-2"
+				>
+					{ZOOM_DEPTH_OPTIONS.map((option) => (
+						<ChoiceItem key={option.depth} value={String(option.depth)}>
+							{formatNumber(option.factor)}×
+						</ChoiceItem>
+					))}
+				</ChoiceGroup>
+				<p className="text-xs text-muted-foreground/70">
+					{tSettings(
+						"zoom.defaultAmountDescription",
+						"Used for new zooms. Saved with this video and used again for your next one.",
+					)}
+				</p>
+			</div>
 			<div className="flex flex-col gap-3">
 				<SectionLabel>{tSettings("effects.motionPresetsTitle", "Presets")}</SectionLabel>
 				<ChoiceGroup

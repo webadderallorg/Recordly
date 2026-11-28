@@ -10,6 +10,8 @@
 		"modeAutoDescription": "De camera centreert opnieuw wanneer de cursor de rand van de ingezoomde weergave nadert",
 		"mode": "Modus",
 		"amount": "Sterkte",
+		"defaultAmount": "Standaardniveau",
+		"defaultAmountDescription": "Gebruikt voor nieuwe zooms. Opgeslagen bij deze video en opnieuw gebruikt voor de volgende.",
 		"globalSettings": "Animatie"
 	},
 	"trim": {

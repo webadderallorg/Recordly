@@ -31,6 +31,7 @@ type PersistedEditorControls = Pick<
 	| "zoomInOverlapMs"
 	| "zoomOutDurationMs"
 	| "connectedZoomGapMs"
+	| "defaultZoomDepth"
 	| "connectedZoomDurationMs"
 	| "zoomInEasing"
 	| "zoomOutEasing"
@@ -123,6 +124,7 @@ export const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
 	zoomInOverlapMs: DEFAULT_EDITOR_CONTROLS.zoomInOverlapMs,
 	zoomOutDurationMs: DEFAULT_EDITOR_CONTROLS.zoomOutDurationMs,
 	connectedZoomGapMs: DEFAULT_EDITOR_CONTROLS.connectedZoomGapMs,
+	defaultZoomDepth: DEFAULT_EDITOR_CONTROLS.defaultZoomDepth,
 	connectedZoomDurationMs: DEFAULT_EDITOR_CONTROLS.connectedZoomDurationMs,
 	zoomInEasing: DEFAULT_EDITOR_CONTROLS.zoomInEasing,
 	zoomOutEasing: DEFAULT_EDITOR_CONTROLS.zoomOutEasing,
@@ -324,6 +326,7 @@ function normalizeEditorControls(
 		zoomInOverlapMs: sanitizedRaw.zoomInOverlapMs ?? fallback.zoomInOverlapMs,
 		zoomOutDurationMs: sanitizedRaw.zoomOutDurationMs ?? fallback.zoomOutDurationMs,
 		connectedZoomGapMs: sanitizedRaw.connectedZoomGapMs ?? fallback.connectedZoomGapMs,
+		defaultZoomDepth: sanitizedRaw.defaultZoomDepth ?? fallback.defaultZoomDepth,
 		connectedZoomDurationMs:
 			sanitizedRaw.connectedZoomDurationMs ?? fallback.connectedZoomDurationMs,
 		zoomInEasing: sanitizedRaw.zoomInEasing ?? fallback.zoomInEasing,
@@ -384,6 +387,7 @@ function normalizeEditorControls(
 		zoomInOverlapMs: normalized.zoomInOverlapMs,
 		zoomOutDurationMs: normalized.zoomOutDurationMs,
 		connectedZoomGapMs: normalized.connectedZoomGapMs,
+		defaultZoomDepth: normalized.defaultZoomDepth,
 		connectedZoomDurationMs: normalized.connectedZoomDurationMs,
 		zoomInEasing: normalized.zoomInEasing,
 		zoomOutEasing: normalized.zoomOutEasing,

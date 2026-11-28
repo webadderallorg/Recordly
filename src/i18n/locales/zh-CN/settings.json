@@ -10,6 +10,8 @@
 		"modeAutoDescription": "光标靠近放大画面的边缘时，镜头会重新居中",
 		"mode": "模式",
 		"amount": "幅度",
+		"defaultAmount": "默认倍数",
+		"defaultAmountDescription": "用于新添加的缩放。随此视频保存，并用于下一个视频。",
 		"globalSettings": "动画"
 	},
 	"trim": {

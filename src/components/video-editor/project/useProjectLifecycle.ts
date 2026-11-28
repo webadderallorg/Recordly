@@ -164,6 +164,7 @@ export function useProjectLifecycle(input: Input) {
 			appearance.setZoomInOverlapMs(editor.zoomInOverlapMs);
 			appearance.setZoomOutDurationMs(editor.zoomOutDurationMs);
 			appearance.setConnectedZoomGapMs(editor.connectedZoomGapMs);
+			appearance.setDefaultZoomDepth(editor.defaultZoomDepth);
 			appearance.setConnectedZoomDurationMs(editor.connectedZoomDurationMs);
 			appearance.setZoomInEasing(editor.zoomInEasing);
 			appearance.setZoomOutEasing(editor.zoomOutEasing);

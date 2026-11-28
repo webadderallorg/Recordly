@@ -10,6 +10,8 @@
 		"modeAutoDescription": "La cámara vuelve a centrarse cuando el cursor se acerca al borde de la vista ampliada",
 		"mode": "Modo",
 		"amount": "Intensidad",
+		"defaultAmount": "Cantidad predeterminada",
+		"defaultAmountDescription": "Se usa para los zooms nuevos. Se guarda con este vídeo y se vuelve a usar en el siguiente.",
 		"globalSettings": "Animación"
 	},
 	"trim": {
