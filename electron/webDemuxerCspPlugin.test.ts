@@ -60,20 +60,30 @@ describe("webDemuxerCspPlugin", () => {
 
 		const patchedBundle = patchWebDemuxerBundle(originalBundle);
 		const patchedWorker = extractDecodedWorker(patchedBundle);
-		expect(patchedWorker).not.toMatch(/\bnew\s+Function\b|\$n\(\s*Function\b|[^.\w$]eval\s*\(/);
+		expect(patchedWorker).not.toMatch(
+			/\bnew\s+Function\b|\$n\(\s*Function\b|(?<![.\w$])(?:Function|eval)\s*\(/,
+		);
 
 		expect(patchWebDemuxerBundle(patchedBundle)).toBe(patchedBundle);
 	});
 
 	it("fails loudly on unknown dynamic eval and passes clean workers through unchanged", () => {
-		expect(() => patchWebDemuxerWorkerScript("var f = $n(Function, h);")).toThrow(
-			/strict renderer CSP/,
-		);
-		expect(() => patchWebDemuxerWorkerScript("var f = new Function('return 1');")).toThrow(
-			/strict renderer CSP/,
-		);
-		const clean = "function ok() { return 42; }";
-		expect(patchWebDemuxerWorkerScript(clean)).toBe(clean);
+		for (const snippet of [
+			"var f = $n(Function, h);",
+			"var f = new Function('return 1');",
+			"var f = Function('return 1');",
+			"Function('return 1')",
+			"eval('1')",
+			"var x = eval('1');",
+		]) {
+			expect(() => patchWebDemuxerWorkerScript(snippet)).toThrow(/strict renderer CSP/);
+		}
+		for (const clean of [
+			"function ok() { return 42; }",
+			"if (!(e instanceof Function)) { destructorFunction(1); obj.eval(1); }",
+		]) {
+			expect(patchWebDemuxerWorkerScript(clean)).toBe(clean);
+		}
 	});
 
 	it("preserves free-function, method, destructor, void, and arity semantics in the patched Embind invoker", () => {

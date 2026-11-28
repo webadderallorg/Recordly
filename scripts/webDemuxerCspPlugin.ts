@@ -7,7 +7,8 @@ const EMBIND_DYNAMIC_INVOKER =
 const EMBIND_CSP_SAFE_INVOKER =
 	'function He(e,r,t,n,a){var s=r.length;s<2&&k("argTypes array size mismatch! Must at least get return value and \'this\' types!");var l=r[1]!==null&&t!==null,u=Wr(r),c=r[0].name!=="void",g=s-2;return Ue(e,function(){if(arguments.length!==g)k("function "+e+" called with "+arguments.length+" arguments, expected "+g);var d=u?[]:null,p=[a],h;l&&(h=r[1].toWireType(d,this),p.push(h));var v=new Array(g);for(var m=0;m<g;++m)v[m]=r[m+2].toWireType(d,arguments[m]),p.push(v[m]);var y=n.apply(null,p);if(u)rr(d);else for(var m=l?1:2;m<s;++m){var b=r[m].destructorFunction;b!==null&&b(m===1?h:v[m-2])}if(c)return r[0].fromWireType(y)})}';
 
-const DYNAMIC_EVAL_PATTERN = /(?:\bnew\s+Function\b|\$n\(\s*Function\b|[^.\w$]eval\s*\()/;
+const DYNAMIC_EVAL_PATTERN =
+	/(?:\bnew\s+Function\b|\$n\(\s*Function\b|(?<![.\w$])(?:Function|eval)\s*\()/;
 const WORKER_BASE64_PATTERN = /(\bt\s*=\s*")([A-Za-z0-9+/=]{1000,})(")/;
 
 export function patchWebDemuxerWorkerScript(workerSource: string): string {
