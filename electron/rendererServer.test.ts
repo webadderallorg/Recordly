@@ -111,15 +111,17 @@ describe("packaged renderer assets", () => {
 			expect(await headRange.text()).toBe("");
 		}
 
-		const unknownUnit = await fetch(`${base}/__recordly_assets/wallpapers/seek.mp4`, {
-			headers: { Range: "items=0-3" },
-		});
-		expect(unknownUnit.status).toBe(200);
-		expect(unknownUnit.headers.get("content-range")).toBeNull();
-		expect(unknownUnit.headers.get("content-length")).toBe("10");
-		expect(await unknownUnit.text()).toBe("0123456789");
+		for (const ignoredRange of ["items=0-3", "bytes=0-1,2-3", "bytes=0-3, 6-9"]) {
+			const ignored = await fetch(`${base}/__recordly_assets/wallpapers/seek.mp4`, {
+				headers: { Range: ignoredRange },
+			});
+			expect(ignored.status).toBe(200);
+			expect(ignored.headers.get("content-range")).toBeNull();
+			expect(ignored.headers.get("content-length")).toBe("10");
+			expect(await ignored.text()).toBe("0123456789");
+		}
 
-		for (const badRange of ["bytes=100-200", "bytes=0-1,2-3"]) {
+		for (const badRange of ["bytes=100-200", "bytes=-0"]) {
 			const unsatisfiable = await fetch(`${base}/__recordly_assets/wallpapers/seek.mp4`, {
 				headers: { Range: badRange },
 			});

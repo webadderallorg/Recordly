@@ -1,12 +1,15 @@
-export function isHttpByteRangeHeader(rangeHeader: string): boolean {
-	return /^bytes=/i.test(rangeHeader.trim());
+const SINGLE_BYTE_RANGE_HEADER = /^bytes=(\d*)-(\d*)$/i;
+
+export function isSingleHttpByteRangeHeader(rangeHeader: string): boolean {
+	const match = rangeHeader.trim().match(SINGLE_BYTE_RANGE_HEADER);
+	return Boolean(match && (match[1] || match[2]));
 }
 
 export function resolveHttpByteRange(
 	rangeHeader: string,
 	fileSize: number,
 ): { start: number; end: number } | null {
-	const match = rangeHeader.trim().match(/^bytes=(\d*)-(\d*)$/i);
+	const match = rangeHeader.trim().match(SINGLE_BYTE_RANGE_HEADER);
 	if (!match || (!match[1] && !match[2])) {
 		return null;
 	}

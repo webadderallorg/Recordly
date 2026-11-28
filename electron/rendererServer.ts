@@ -2,7 +2,7 @@ import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
-import { isHttpByteRangeHeader, resolveHttpByteRange } from "./httpByteRange";
+import { isSingleHttpByteRangeHeader, resolveHttpByteRange } from "./httpByteRange";
 
 const MIME_TYPES: Record<string, string> = {
 	".css": "text/css; charset=utf-8",
@@ -138,7 +138,7 @@ async function servePackagedRendererRequest(
 		};
 
 		const rangeHeader = request.headers.range;
-		if (request.method === "GET" && rangeHeader && isHttpByteRangeHeader(rangeHeader)) {
+		if (request.method === "GET" && rangeHeader && isSingleHttpByteRangeHeader(rangeHeader)) {
 			const byteRange = resolveHttpByteRange(rangeHeader, fileSize);
 			if (!byteRange) {
 				response.writeHead(416, {
