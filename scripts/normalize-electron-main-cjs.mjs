@@ -416,7 +416,8 @@ export function findElectronMainCjsEsmSyntax(source) {
 				});
 				continue;
 			}
-			if (/^[ \t]*export\b/.test(line)) {
+			// `export:` is an object key such as `{ export: true }`, not ESM syntax.
+			if (/^[ \t]*export\b(?!\s*:)/.test(line)) {
 				matches.push({
 					line: index + 1,
 					text: line.trim(),

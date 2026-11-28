@@ -44,6 +44,12 @@ describe("Electron main CJS normalizer", () => {
 		]);
 	});
 
+	it("ignores object keys named export", () => {
+		const source = ["const script = {", "\texport: exportVideo,", "\texport : true", "};"].join("\n");
+
+		expect(findElectronMainCjsEsmSyntax(source)).toEqual([]);
+	});
+
 	it("preserves an unsupported export block exactly while normalizing other syntax", () => {
 		const source = [
 			'import fs from "node:fs";',
