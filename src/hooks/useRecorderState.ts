@@ -36,6 +36,14 @@ export function useRecorderState(
 	const restartInFlight = useRef(false);
 
 	const [countdownActive, setCountdownActive] = useState(false);
+	// The microphone the current recording was started with; the selection can move later.
+	const [recordingMicrophoneDeviceId, setRecordingMicrophoneDeviceId] = useState<
+		string | undefined
+	>(undefined);
+	// The recording's own browser mic track (browser path or mic fallback), so the HUD meter
+	// reads exactly what is recorded; null when the mic is captured natively.
+	const [recordingMicrophoneTrack, setRecordingMicrophoneTrack] =
+		useState<MediaStreamTrack | null>(null);
 
 	const mediaRecorder = useRef<MediaRecorder | null>(null);
 
@@ -77,6 +85,7 @@ export function useRecorderState(
 			timesliceMs: RECORDER_TIMESLICE_MS,
 			getBrowserMicrophoneProfile: () => browserMicrophoneProfile.current,
 			getRequestedBrowserMicrophoneProfile: () => requestedBrowserMicrophoneProfile.current,
+			onMicrophoneTrack: setRecordingMicrophoneTrack,
 		}),
 	);
 
@@ -92,6 +101,10 @@ export function useRecorderState(
 	const captureSourceKind = useRef<"screen" | "window">("screen");
 
 	return {
+		recordingMicrophoneDeviceId,
+		setRecordingMicrophoneDeviceId,
+		recordingMicrophoneTrack,
+		setRecordingMicrophoneTrack,
 		recording,
 		recordingActive,
 		setRecording,

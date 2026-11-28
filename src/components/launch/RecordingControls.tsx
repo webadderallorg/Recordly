@@ -5,11 +5,15 @@ import { useScopedT } from "@/contexts/I18nContext";
 import { useRecordingShortcuts } from "@/hooks/useRecordingShortcuts";
 import { formatGlobalShortcut } from "@/lib/globalShortcut";
 import styles from "./LaunchWindow.module.css";
+import { RecordingMicLevel } from "./RecordingMicLevel";
 
 interface RecordingControlsProps {
 	paused: boolean;
 	busy?: boolean;
 	elapsed: number;
+	microphoneEnabled?: boolean;
+	microphoneDeviceId?: string;
+	microphoneTrack?: MediaStreamTrack | null;
 	onPauseResume: () => void;
 	onStopRecording: () => void;
 	onCancelRecording: () => void | Promise<unknown>;
@@ -20,6 +24,9 @@ export function RecordingControls({
 	paused,
 	busy = false,
 	elapsed,
+	microphoneEnabled = false,
+	microphoneDeviceId,
+	microphoneTrack,
 	onPauseResume,
 	onStopRecording,
 	onCancelRecording,
@@ -53,6 +60,13 @@ export function RecordingControls({
 					{formatTime(elapsed).replace(/^0(?=\d:)/, "")}
 				</span>
 			</div>
+			{microphoneEnabled && (
+				<RecordingMicLevel
+					deviceId={microphoneDeviceId}
+					track={microphoneTrack}
+					paused={paused}
+				/>
+			)}
 			<span aria-hidden="true" className={styles.captureDivider} />
 			<Tooltip>
 				<Button

@@ -4,6 +4,8 @@
 	"selectArea": "Selecionar área",
 	"chooseAnotherSource": "Escolher outra fonte",
 	"microphoneLevel": "Nível do microfone",
+	"micNoSignal": "Nenhum som do microfone",
+	"micUnavailable": "Não foi possível ler o nível do microfone",
 	"colors": "Cores",
 	"none": "Nenhum",
 	"presetColors": "Cores predefinidas",

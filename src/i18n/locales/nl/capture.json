@@ -4,6 +4,8 @@
 	"selectArea": "Gebied selecteren",
 	"chooseAnotherSource": "Andere bron kiezen",
 	"microphoneLevel": "Microfoonniveau",
+	"micNoSignal": "Geen geluid van de microfoon",
+	"micUnavailable": "Kan het microfoonniveau niet lezen",
 	"colors": "Kleuren",
 	"none": "Geen",
 	"presetColors": "Vooraf ingestelde kleuren",

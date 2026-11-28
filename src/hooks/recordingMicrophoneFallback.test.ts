@@ -69,12 +69,14 @@ describe("browser microphone fallback capture", () => {
 	let enumerateDevices: ReturnType<typeof vi.fn>;
 	let storeMicrophoneSidecar: ReturnType<typeof vi.fn>;
 
+	let onMicrophoneTrack: ReturnType<typeof vi.fn>;
 	const createFallback = () =>
 		createRecordingMicrophoneFallback({
 			audioBitsPerSecond: 128_000,
 			timesliceMs: 250,
 			getBrowserMicrophoneProfile: () => profile,
 			getRequestedBrowserMicrophoneProfile: () => "RAW",
+			onMicrophoneTrack,
 		});
 	const startFallback = (fallback: ReturnType<typeof createFallback>) =>
 		fallback.start({
@@ -86,6 +88,7 @@ describe("browser microphone fallback capture", () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		onMicrophoneTrack = vi.fn();
 		now = 1_000;
 		profile = "processed";
 		FakeMediaRecorder.instances = [];
@@ -121,6 +124,17 @@ describe("browser microphone fallback capture", () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
+	});
+
+	it("hands the recorded mic track to the level meter once the recorder owns it", async () => {
+		await expect(startFallback(createFallback())).resolves.toBe(true);
+		expect(onMicrophoneTrack).toHaveBeenCalledExactlyOnceWith(track);
+	});
+
+	it("hands no track over when the recorder can't start", async () => {
+		FakeMediaRecorder.constructorError = new Error("no recorder");
+		await startFallback(createFallback());
+		expect(onMicrophoneTrack).not.toHaveBeenCalled();
 	});
 
 	it("reads the current profile, preserves settings, and captures the final stop chunk", async () => {

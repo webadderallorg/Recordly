@@ -3,7 +3,24 @@ import { useEffect, useRef, useState } from "react";
 export interface AudioLevelMeterOptions {
 	enabled: boolean;
 	deviceId?: string;
+	/** Meter a clone of this track instead of opening the device. */
+	track?: MediaStreamTrack | null;
 	smoothingFactor?: number;
+}
+
+/**
+ * Opens the stream the meter analyses: a clone of `track` when given, so the meter
+ * follows exactly that input, otherwise the device (or the system default).
+ */
+export function openAudioLevelStream(
+	options: Pick<AudioLevelMeterOptions, "deviceId" | "track">,
+	mediaDevices: Pick<MediaDevices, "getUserMedia">,
+): Promise<MediaStream> {
+	if (options.track) return Promise.resolve(new MediaStream([options.track.clone()]));
+	return mediaDevices.getUserMedia({
+		audio: options.deviceId ? { deviceId: { exact: options.deviceId } } : true,
+		video: false,
+	});
 }
 
 export function useAudioLevelMeter(options: AudioLevelMeterOptions) {
@@ -43,12 +60,10 @@ export function useAudioLevelMeter(options: AudioLevelMeterOptions) {
 
 		const startMonitoring = async () => {
 			try {
-				const constraints: MediaStreamConstraints = {
-					audio: options.deviceId ? { deviceId: { exact: options.deviceId } } : true,
-					video: false,
-				};
-
-				const stream = await navigator.mediaDevices.getUserMedia(constraints);
+				const stream = await openAudioLevelStream(
+					{ deviceId: options.deviceId, track: options.track },
+					navigator.mediaDevices,
+				);
 				if (!mounted) {
 					stream.getTracks().forEach((track) => track.stop());
 					return;
@@ -107,7 +122,7 @@ export function useAudioLevelMeter(options: AudioLevelMeterOptions) {
 			mounted = false;
 			cleanup();
 		};
-	}, [options.deviceId, options.enabled, options.smoothingFactor]);
+	}, [options.deviceId, options.enabled, options.smoothingFactor, options.track]);
 
 	return { level, status };
 }
