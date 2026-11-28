@@ -262,6 +262,11 @@ export interface ExportSettings {
 	mp4FrameRate?: ExportMp4FrameRate;
 	backendPreference?: ExportBackendPreference;
 	pipelineModel?: ExportPipelineModel;
+	/**
+	 * Saves the MP4 to this path instead of asking with a save dialog. Set only
+	 * by automation (auto-video scripts), never from user input in the editor.
+	 */
+	outputPath?: string;
 	// GIF settings
 	gifConfig?: GifExportConfig;
 }

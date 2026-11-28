@@ -20,6 +20,11 @@ import { createAppLinkRelay, findActivationLink, shouldForwardPlainLaunch } from
 import { initializeInstanceSession, RECORDINGS_DIR } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
 import { createAuthCallbackController } from "./authCallback";
+import {
+	notifyAutoVideoRecordingState,
+	promptAndRunAutoVideoScript,
+	registerAutoVideoIpcHandlers,
+} from "./autoVideo/autoVideoController";
 import { showCursor } from "./cursorHider";
 import {
 	desktopPresenceNeedsTray,
@@ -709,6 +714,16 @@ function setupApplicationMenu() {
 		editorMenus[0].submenu.push(
 			{ type: "separator" },
 			{ label: nativeT("quit"), role: "quit", accelerator: "CmdOrCtrl+Q" },
+		);
+	if (isMac)
+		editorMenus[0].submenu.push(
+			{ type: "separator" },
+			{
+				label: nativeT("runAutoVideoScript"),
+				click: () => {
+					void promptAndRunAutoVideoScript();
+				},
+			},
 		);
 	if (isMac) {
 		template.push({
@@ -1451,6 +1466,7 @@ app.whenReady().then(async () => {
 		stopRecording: requestStopRecording,
 		onRecordingOwnerLost: () => {
 			desktopRecordingActive = false;
+			notifyAutoVideoRecordingState(false);
 			setHudOverlayRecordingActive(false);
 			setDesktopPresenceRecording(false);
 		},
@@ -1484,6 +1500,7 @@ app.whenReady().then(async () => {
 			selectedSourceName = sourceName;
 			setHudOverlayRecordingActive(recording);
 			desktopRecordingActive = recording;
+			notifyAutoVideoRecordingState(recording);
 			setDesktopPresenceRecording(recording);
 			if (recording) {
 				reassertHudOverlayMouseState();
@@ -1493,6 +1510,7 @@ app.whenReady().then(async () => {
 		},
 		authCallbacks.flowStorageHooks,
 	);
+	registerAutoVideoIpcHandlers();
 	startupWindowsReady = true;
 	if (process.platform !== "darwin") {
 		void appLinks.listen(bringAppForward);

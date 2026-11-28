@@ -725,6 +725,18 @@ interface Window {
 			cursors: Record<string, SystemCursorAsset>;
 			error?: string;
 		}>;
+		/**
+		 * Returns the auto-video export waiting for this video, if a script
+		 * recorded it, so the editor can export it automatically.
+		 */
+		claimAutoVideoExport: (videoPath: string) => Promise<{
+			requestId: string;
+			outputPath: string;
+			quality: "medium" | "good" | "high" | "source";
+		} | null>;
+		reportAutoVideoExport: (requestId: string, error: string | null) => Promise<void>;
+		/** Auto-video scripts ask the recorder to start, like pressing Record. */
+		onStartRecordingFromMain: (callback: () => void) => () => void;
 		onStopRecordingFromTray: (callback: () => void) => () => void;
 		onRecordingStateChanged: (
 			callback: (state: { recording: boolean; sourceName: string }) => void,

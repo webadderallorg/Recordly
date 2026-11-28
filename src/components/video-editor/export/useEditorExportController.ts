@@ -12,6 +12,7 @@ import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { CursorTelemetryPoint, SpeedRegion, ZoomRegion } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
+import { useAutoVideoExport } from "./useAutoVideoExport";
 import { useExportDialogActions } from "./useExportDialogActions";
 import type { useExportDimensions } from "./useExportDimensions";
 import { useExportRunner } from "./useExportRunner";
@@ -120,6 +121,19 @@ export function useEditorExportController(input: Input) {
 		loading: input.loading,
 		videoPath: input.videoPath,
 		videoSourcePath: input.videoSourcePath,
+		handleExport: runner.handleExport,
+	});
+	useAutoVideoExport({
+		disabled: input.smokeConfig.enabled,
+		videoPath: input.videoPath,
+		videoSourcePath: input.videoSourcePath,
+		loading: input.loading,
+		isPreviewReady: input.isPreviewReady,
+		duration: input.duration,
+		error: input.error,
+		cursorTelemetrySourcePath: input.cursorTelemetrySourcePath,
+		zoomRegionCount: input.effectiveZoomRegions.length,
+		exportError: input.session.exportError,
 		handleExport: runner.handleExport,
 	});
 	const status = useExportStatusViewModel({
