@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	convertDipAreaToPhysicalRegion,
 	convertPhysicalBoundsToDip,
 	resolveWindowsCaptureDisplay,
 	resolveWindowsCaptureTarget,
@@ -19,6 +20,83 @@ describe("convertPhysicalBoundsToDip", () => {
 			width: 625.3333333333334,
 			height: 686.6666666666666,
 		});
+	});
+});
+
+describe("convertDipAreaToPhysicalRegion", () => {
+	const primaryDisplay = {
+		bounds: {
+			x: 0,
+			y: 0,
+			width: 1920,
+			height: 1080,
+		},
+		scaleFactor: 1,
+	};
+
+	const secondaryDisplay = {
+		bounds: {
+			x: 1920,
+			y: -40,
+			width: 2560,
+			height: 1440,
+		},
+		scaleFactor: 1.5,
+	};
+
+	it("passes an identity-scale area through relative to its display", () => {
+		expect(
+			convertDipAreaToPhysicalRegion({ x: 100, y: 100, width: 640, height: 360 }, primaryDisplay),
+		).toEqual({
+			x: 100,
+			y: 100,
+			width: 640,
+			height: 360,
+		});
+	});
+
+	it("floors odd extents onto even pixel boundaries", () => {
+		expect(
+			convertDipAreaToPhysicalRegion({ x: 101, y: 103, width: 401, height: 301 }, primaryDisplay),
+		).toEqual({
+			x: 101,
+			y: 103,
+			width: 400,
+			height: 300,
+		});
+	});
+
+	it("scales by the holding display and offsets by its bounds origin", () => {
+		expect(
+			convertDipAreaToPhysicalRegion({ x: 2000, y: 0, width: 400, height: 300 }, secondaryDisplay),
+		).toEqual({
+			x: 120,
+			y: 60,
+			width: 600,
+			height: 450,
+		});
+	});
+
+	it("clamps a region that drifts past the display edges back inside", () => {
+		expect(
+			convertDipAreaToPhysicalRegion({ x: 4280, y: 1250, width: 400, height: 300 }, secondaryDisplay),
+		).toEqual({
+			x: 3540,
+			y: 1935,
+			width: 300,
+			height: 224,
+		});
+	});
+
+	it("returns null without an area, a display, or any usable rectangle", () => {
+		expect(convertDipAreaToPhysicalRegion(undefined, primaryDisplay)).toBeNull();
+		expect(convertDipAreaToPhysicalRegion({ x: 0, y: 0, width: 400, height: 300 }, null)).toBeNull();
+		expect(
+			convertDipAreaToPhysicalRegion({ x: 5000, y: 5000, width: 400, height: 300 }, primaryDisplay),
+		).toBeNull();
+		expect(
+			convertDipAreaToPhysicalRegion({ x: 0, y: 0, width: 1, height: 1 }, primaryDisplay),
+		).toBeNull();
 	});
 });
 
@@ -41,6 +119,7 @@ describe("resolveWindowsCaptureDisplay", () => {
 			width: 2560,
 			height: 1440,
 		},
+		scaleFactor: 1.5,
 	};
 
 	it("uses the requested secondary display bounds for WGC fallback metadata", () => {
@@ -53,6 +132,7 @@ describe("resolveWindowsCaptureDisplay", () => {
 		expect(resolved).toEqual({
 			displayId: secondaryDisplay.id,
 			bounds: secondaryDisplay.bounds,
+			scaleFactor: 1.5,
 		});
 	});
 
@@ -66,6 +146,7 @@ describe("resolveWindowsCaptureDisplay", () => {
 		expect(resolved).toEqual({
 			displayId: primaryDisplay.id,
 			bounds: primaryDisplay.bounds,
+			scaleFactor: 1,
 		});
 	});
 
@@ -79,6 +160,7 @@ describe("resolveWindowsCaptureDisplay", () => {
 		expect(resolved).toEqual({
 			displayId: 303,
 			bounds: primaryDisplay.bounds,
+			scaleFactor: 1,
 		});
 	});
 });
@@ -102,6 +184,7 @@ describe("resolveWindowsCaptureTarget", () => {
 			width: 2560,
 			height: 1440,
 		},
+		scaleFactor: 1.5,
 	};
 
 	it("uses a window handle when a Windows window source is selected", () => {
@@ -140,6 +223,44 @@ describe("resolveWindowsCaptureTarget", () => {
 			kind: "display",
 			displayId: secondaryDisplay.id,
 			bounds: secondaryDisplay.bounds,
+			scaleFactor: 1.5,
+		});
+	});
+
+	it("resolves an area source to a display-relative physical region", () => {
+		const resolved = resolveWindowsCaptureTarget(
+			{
+				id: `area:${secondaryDisplay.id}`,
+				sourceType: "area",
+				display_id: String(secondaryDisplay.id),
+				area: { x: 2000, y: 0, width: 400, height: 300 },
+			},
+			[primaryDisplay, secondaryDisplay],
+			primaryDisplay,
+		);
+
+		expect(resolved).toEqual({
+			kind: "display",
+			displayId: secondaryDisplay.id,
+			bounds: secondaryDisplay.bounds,
+			scaleFactor: 1.5,
+			region: { x: 120, y: 60, width: 600, height: 450 },
+		});
+	});
+
+	it("does not silently turn a degraded area source into full-display capture", () => {
+		const resolved = resolveWindowsCaptureTarget(
+			{
+				id: `area:${secondaryDisplay.id}`,
+				sourceType: "area",
+				display_id: String(secondaryDisplay.id),
+			},
+			[primaryDisplay, secondaryDisplay],
+			primaryDisplay,
+		);
+
+		expect(resolved).toEqual({
+			kind: "invalid-area",
 		});
 	});
 });
