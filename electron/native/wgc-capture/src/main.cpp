@@ -1,6 +1,7 @@
 #include "wgc_session.h"
 #include "mf_encoder.h"
 #include "monitor_utils.h"
+#include "region_crop.h"
 #include "wasapi_loopback.h"
 
 #include <winrt/Windows.Foundation.h>
@@ -18,6 +19,7 @@
 #include <cstdio>
 #include <fstream>
 #include <utility>
+#include <algorithm>
 
 static std::atomic<bool> g_pauseRequested{false};
 static std::atomic<int64_t> g_lastFrameTimestampHns{0};
@@ -54,6 +56,13 @@ struct CaptureConfig {
     int displayW = 0;
     int displayH = 0;
     bool hasDisplayBounds = false;
+    // Display-relative physical pixels; the helper crops the monitor frame to
+    // them. Unlike the macOS helper's global-point region, these are relative
+    // so they can never collide with the JSON parser's -1 "missing" sentinel.
+    int regionX = 0;
+    int regionY = 0;
+    int regionWidth = 0;
+    int regionHeight = 0;
     bool captureSystemAudio = false;
     bool captureMic = false;
 };
@@ -159,6 +168,17 @@ static bool parseSimpleJson(const std::string& json, CaptureConfig& config) {
         config.displayW = dw;
         config.displayH = dh;
         config.hasDisplayBounds = true;
+    }
+
+    int rx = findInt("regionX");
+    int ry = findInt("regionY");
+    int rw = findInt("regionWidth");
+    int rh = findInt("regionHeight");
+    if (rw > 0 && rh > 0) {
+        config.regionX = rx > 0 ? rx : 0;
+        config.regionY = ry > 0 ? ry : 0;
+        config.regionWidth = rw;
+        config.regionHeight = rh;
     }
 
     return true;
@@ -353,12 +373,49 @@ int wmain(int argc, wchar_t* argv[]) {
         }
     }
 
-    int captureWidth = config.width > 0 ? config.width : session.captureWidth();
-    int captureHeight = config.height > 0 ? config.height : session.captureHeight();
+    // Region capture records a part of the monitor image, so it only applies
+    // to display capture. Window captures ignore it rather than failing a take.
+    RegionCrop region{};
+    const bool regionRequested = config.regionWidth > 0 && config.regionHeight > 0;
+    const bool hasRegion = regionRequested && config.windowHandle <= 0 &&
+        planRegionCrop(session.captureWidth(), session.captureHeight(),
+                       config.regionX, config.regionY, config.regionWidth, config.regionHeight,
+                       region);
+    if (regionRequested && config.windowHandle > 0) {
+        std::cerr << "WARNING: Region capture only applies to display capture; ignoring region"
+                  << std::endl;
+    }
+    if (regionRequested && !hasRegion && config.windowHandle <= 0) {
+        std::cerr << "ERROR: Capture area is outside the display" << std::endl;
+        return 1;
+    }
+
+    int captureWidth = hasRegion ? region.width : (config.width > 0 ? config.width : session.captureWidth());
+    int captureHeight = hasRegion ? region.height : (config.height > 0 ? config.height : session.captureHeight());
 
     // Ensure even dimensions for H.264
     captureWidth = (captureWidth / 2) * 2;
     captureHeight = (captureHeight / 2) * 2;
+
+    // Holds the display-relative region cropped out of each monitor frame. The
+    // encoder only ever sees this texture, so its staging ring and output size
+    // match the region without any encoder-side changes.
+    ComPtr<ID3D11Texture2D> regionTexture;
+    if (hasRegion) {
+        D3D11_TEXTURE2D_DESC regionDesc{};
+        regionDesc.Width = captureWidth;
+        regionDesc.Height = captureHeight;
+        regionDesc.MipLevels = 1;
+        regionDesc.ArraySize = 1;
+        regionDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        regionDesc.SampleDesc.Count = 1;
+        regionDesc.Usage = D3D11_USAGE_DEFAULT;
+        if (FAILED(session.device()->CreateTexture2D(&regionDesc, nullptr,
+                                                     regionTexture.GetAddressOf()))) {
+            std::cerr << "ERROR: Failed to create the region crop texture" << std::endl;
+            return 1;
+        }
+    }
 
     // Declare before `encoder` so ~MFEncoder() joins the worker before these go out of scope.
     std::atomic<int64_t> frameCount{0};
@@ -451,6 +508,27 @@ int wmain(int argc, wchar_t* argv[]) {
             // Confirm the newer live frame actually commits before superseding failed resume frames.
             if (encoder.writeFrameSync(texture, contentWidth, contentHeight, presentationHns)) {
                 pendingResumeFrames.clear();
+            }
+        } else if (hasRegion) {
+            // The frame pool texture can exceed the content size, so clamp the
+            // crop box against the actual texture every frame rather than the
+            // session's capture size alone.
+            D3D11_TEXTURE2D_DESC sourceDesc{};
+            texture->GetDesc(&sourceDesc);
+            D3D11_BOX box{};
+            box.left = region.x;
+            box.top = region.y;
+            box.front = 0;
+            box.right = (std::min)(static_cast<LONG>(region.x) + region.width,
+                                   static_cast<LONG>(sourceDesc.Width));
+            box.bottom = (std::min)(static_cast<LONG>(region.y) + region.height,
+                                    static_cast<LONG>(sourceDesc.Height));
+            box.back = 1;
+            if (box.right > box.left && box.bottom > box.top) {
+                session.context()->CopySubresourceRegion(regionTexture.Get(), 0, 0, 0, 0,
+                                                         texture, 0, &box);
+                encoder.writeFrame(regionTexture.Get(), region.width, region.height,
+                                   presentationHns);
             }
         } else {
             encoder.writeFrame(texture, contentWidth, contentHeight, presentationHns);
