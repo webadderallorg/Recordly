@@ -13,6 +13,7 @@
 		"desktop": "デスクトップ",
 		"tall": "縦長",
 		"title": "アスペクト比",
+		"triggerLabel": "比率：{{ratio}}",
 		"original": "元の縦横比を維持",
 		"social": "SNS 用プリセット",
 		"more": "その他の比率",

@@ -1171,19 +1171,12 @@ export function createEditorWindow(): BrowserWindow {
 	const perfStart = Date.now();
 	console.log("[PERF:MAIN] createEditorWindow: STARTED");
 	const isMac = process.platform === "darwin";
-	const { workArea, workAreaSize } = getScreen().getPrimaryDisplay();
-	const initialWidth = isMac ? Math.round(workAreaSize.width * 0.85) : workArea.width;
-	const initialHeight = isMac ? Math.round(workAreaSize.height * 0.85) : workArea.height;
+	const { workArea } = getScreen().getPrimaryDisplay();
 
 	const win = new BrowserWindow({
-		width: initialWidth,
-		height: initialHeight,
-		...(!isMac && {
-			x: workArea.x,
-			y: workArea.y,
-		}),
-		minWidth: 800,
-		minHeight: 600,
+		...workArea,
+		minWidth: Math.min(800, workArea.width),
+		minHeight: Math.min(600, workArea.height),
 		...(!isMac && { frame: false }),
 		...(process.platform !== "darwin" && {
 			icon: WINDOW_ICON_PATH,

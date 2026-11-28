@@ -297,7 +297,7 @@ export default function TimelineCanvas({
 				minHeight: timelineContentMinHeightPx,
 				overflow: "visible",
 			}}
-			className="select-none bg-editor-bg relative cursor-pointer group flex flex-col"
+			className="select-none bg-editor-bg relative cursor-pointer group group/timeline flex flex-col"
 			onMouseDown={handleTimelineMouseDown}
 			onClick={handleTimelineClick}
 			onMouseEnter={handleTimelineMouseEnter}
@@ -316,7 +316,8 @@ export default function TimelineCanvas({
 			/>
 			{canShowGhostPlayhead && (
 				<div
-					className="absolute top-0 bottom-0 z-[45] pointer-events-none"
+					data-testid="timeline-ghost-playhead"
+					className="absolute top-0 bottom-0 z-[45] pointer-events-none group-has-[[data-playhead-active]]/timeline:hidden"
 					style={{
 						[sideProperty === "right" ? "marginRight" : "marginLeft"]:
 							`${sidebarWidth - 1}px`,

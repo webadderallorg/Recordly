@@ -13,6 +13,7 @@
 		"desktop": "Escritorio",
 		"tall": "Alargado",
 		"title": "Relación de aspecto",
+		"triggerLabel": "Proporción: {{ratio}}",
 		"original": "Mantener las proporciones originales",
 		"social": "Preajustes para redes sociales",
 		"more": "Más proporciones",

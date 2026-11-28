@@ -1,12 +1,5 @@
 import { Separator } from "@heroui/react";
-import {
-	type FormEvent,
-	type ReactNode,
-	type RefObject,
-	useId,
-	useLayoutEffect,
-	useRef,
-} from "react";
+import { type FormEvent, type RefObject, useId, useLayoutEffect, useRef } from "react";
 import { useFocusRing } from "react-aria";
 import { UpgradeButton } from "@/components/billing/UpgradeButton";
 import { FeedbackDialog } from "@/components/feedback/FeedbackDialog";
@@ -26,7 +19,6 @@ import { AppUpdateButton } from "./AppUpdateButton";
 import { EditorExportMenu } from "./EditorExportMenu";
 
 type Props = {
-	accountMenu?: ReactNode;
 	projectRevision?: string;
 	t: ReturnType<typeof useI18n>["t"];
 	headerLeftControlsPaddingClass: string;
@@ -276,7 +268,6 @@ export function EditorHeader(props: Props) {
 					authToken={props.authToken}
 					accountId={props.accountId}
 				/>
-				{props.accountMenu}
 				<AppUpdateButton />
 			</div>
 		</AppFrameHeader>

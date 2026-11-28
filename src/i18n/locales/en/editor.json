@@ -13,6 +13,7 @@
 		"desktop": "Desktop",
 		"tall": "Tall",
 		"title": "Aspect ratio",
+		"triggerLabel": "Ratio: {{ratio}}",
 		"original": "Keep the original proportions",
 		"social": "Social presets",
 		"more": "More ratios",

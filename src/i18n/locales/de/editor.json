@@ -13,6 +13,7 @@
 		"desktop": "Desktop",
 		"tall": "Schmales Hochformat",
 		"title": "Seitenverhältnis",
+		"triggerLabel": "Format: {{ratio}}",
 		"original": "Ursprüngliche Proportionen beibehalten",
 		"social": "Vorlagen für soziale Medien",
 		"more": "Weitere Formate",

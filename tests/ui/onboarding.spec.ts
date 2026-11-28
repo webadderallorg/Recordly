@@ -4,11 +4,7 @@ import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 import { productionTest } from "./production";
 
 async function openDevSettings(page: Page) {
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Settings", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	await page
 		.getByRole("dialog", { name: "Settings", exact: true })
 		.getByRole("tab", { name: "Dev", exact: true })
@@ -663,10 +659,17 @@ for (const signedIn of [true, false]) {
 			await expect(audio).toHaveJSProperty("muted", false);
 		};
 		await expectPlaying();
-		const soundBounds = await music.boundingBox();
-		expect(soundBounds).not.toBeNull();
-		expect(soundBounds!.x).toBeLessThan(64);
-		expect(soundBounds!.y).toBeLessThan(64);
+		const close = tour.getByRole("button", { name: "Close onboarding window" });
+		for (const button of [music, close]) {
+			await expect(button).toHaveCSS("width", "32px");
+			await expect(button).toHaveCSS("height", "32px");
+			await expect(button).toHaveCSS("top", "8px");
+			await expect(button).toHaveCSS("corner-shape", /^(round|superellipse\(1\))$/);
+			const radius = await button.evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+			expect(Number.parseFloat(radius)).toBeGreaterThanOrEqual(16);
+		}
+		await expect(music).toHaveCSS("left", "8px");
+		await expect(close).toHaveCSS("right", "8px");
 		await page.screenshot({
 			path: `test-results/onboarding-sound-toggle-${signedIn}.png`,
 			animations: "disabled",
@@ -717,11 +720,7 @@ test("Review permission setup uses onboarding preview in development", async ({ 
 		};
 	});
 	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Settings", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	await page
 		.getByRole("dialog", { name: "Settings", exact: true })
 		.getByRole("tab", { name: "Recording", exact: true })

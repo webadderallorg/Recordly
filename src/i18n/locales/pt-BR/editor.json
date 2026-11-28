@@ -13,6 +13,7 @@
 		"desktop": "Desktop",
 		"tall": "Alongado",
 		"title": "Proporção",
+		"triggerLabel": "Proporção: {{ratio}}",
 		"original": "Manter as proporções originais",
 		"social": "Predefinições para redes sociais",
 		"more": "Mais proporções",

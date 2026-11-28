@@ -52,7 +52,6 @@
 	"effects": {
 		"title": "Hiệu ứng video",
 		"show": "Hiện",
-		"showWebcam": "Hiện webcam",
 		"showCursor": "Hiện con trỏ",
 		"loopCursor": "Lặp con trỏ",
 		"alwaysUsePointerCursor": "Luôn dùng con trỏ mặc định",
@@ -223,6 +222,7 @@
 		"webcamPreviewFrame": "Khung hình",
 		"webcamFrameStandard": "Tiêu chuẩn",
 		"webcamFrameSoftBlur": "Làm mờ nhẹ",
+		"webcamFrameHide": "Ẩn",
 		"webcamCircle": "Hình tròn",
 		"webcamRectangle": "Hình chữ nhật",
 		"webcamSquircle": "Vuông",

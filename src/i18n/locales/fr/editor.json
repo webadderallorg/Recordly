@@ -13,6 +13,7 @@
 		"desktop": "Bureau",
 		"tall": "Allongé",
 		"title": "Format d’image",
+		"triggerLabel": "Ratio : {{ratio}}",
 		"original": "Conserver les proportions d’origine",
 		"social": "Préréglages pour les réseaux sociaux",
 		"more": "Autres formats",

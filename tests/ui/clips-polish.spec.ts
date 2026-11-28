@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { completeSupabaseSignIn } from "./auth";
 import { installDesktopBridge } from "./bridge";
 
 test.beforeEach(async ({ page }) => {
@@ -102,20 +101,22 @@ test("rejected cloud sessions can request reauthentication", async ({ page }) =>
 	expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
 	await dialog.getByRole("button", { name: "Close", exact: true }).click();
 	await expect(dialog).not.toBeVisible();
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	const account = page.getByRole("dialog", { name: "Account menu", exact: true });
-	await expect(account).toBeVisible();
-	await expect(
-		account.getByRole("button", { name: "Manage account", exact: true }),
-	).toBeVisible();
-	await expect(account.getByText("Test User", { exact: true })).toBeVisible();
-	await page.keyboard.press("Escape");
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
+	const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+	await settings.getByRole("tab", { name: "Account", exact: true }).click();
+	await expect(settings.getByRole("textbox", { name: /^Display name\*?$/ })).toHaveValue(
+		"Test User",
+	);
+	await settings.getByRole("button", { name: "Close", exact: true }).click();
+	await expect(settings).toBeHidden();
 	await page.getByRole("button", { name: "Publish", exact: true }).click();
 	await page.getByRole("row", { name: "Create share link", exact: true }).click();
 	await publish.getByRole("button", { name: "Check sign-in", exact: true }).click();
 	await expect(dialog).toBeVisible();
-	await dialog.getByRole("button", { name: "Continue with Apple", exact: true }).click();
-	await completeSupabaseSignIn(page);
+	await email.fill("test@email.com");
+	await dialog.getByRole("button", { name: "Email me a code", exact: true }).click();
+	await dialog.getByRole("textbox", { name: "Enter code sent to test@email.com" }).fill("123456");
+	await dialog.getByRole("button", { name: "Verify and continue", exact: true }).click();
 	await expect(dialog).toBeHidden();
 	await expect(publish).toBeVisible();
 	expect(errors).toEqual([]);

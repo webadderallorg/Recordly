@@ -156,7 +156,6 @@
 		"webcamCrop": "Webcam zuschneiden",
 		"webcamReactToZoom": "Webcam reagiert auf Zoom",
 		"webcamMirror": "Webcam spiegeln",
-		"showWebcam": "Webcam anzeigen",
 		"webcamRoundness": "Webcam-Rundung",
 		"webcamShadow": "Webcam-Schatten",
 		"shadow": "Schatten",
@@ -212,7 +211,8 @@
 		},
 		"webcamPreviewFrame": "Rahmen",
 		"webcamFrameStandard": "Standard",
-		"webcamFrameSoftBlur": "Weicher Rand"
+		"webcamFrameSoftBlur": "Weicher Rand",
+		"webcamFrameHide": "Ausblenden"
 	},
 	"sections": {
 		"scene": "Szene",

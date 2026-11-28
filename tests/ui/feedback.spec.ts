@@ -21,11 +21,7 @@ for (const clearSelection of [false, true]) {
 			await route.fulfill({ json: { success: true } });
 		});
 		await page.goto("/?windowType=editor");
-		await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-		await page
-			.getByRole("dialog", { name: "Account menu", exact: true })
-			.getByRole("button", { name: "Feedback", exact: true })
-			.click();
+		await page.getByRole("button", { name: "Feedback", exact: true }).click();
 		const modal = page.getByRole("dialog", { name: "Send feedback", exact: true });
 		const reply = modal.getByRole("checkbox", { name: "Reply to my feedback (shares email)" });
 		await expect(reply).not.toBeChecked();
@@ -60,11 +56,7 @@ for (const clearSelection of [false, true]) {
 		);
 		if (clearSelection) {
 			await page.getByRole("button", { name: "Close", exact: true }).click();
-			await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-			await page
-				.getByRole("dialog", { name: "Account menu", exact: true })
-				.getByRole("button", { name: "Feedback", exact: true })
-				.click();
+			await page.getByRole("button", { name: "Feedback", exact: true }).click();
 			await expect(neutral).toHaveAttribute("aria-pressed", "true");
 			await expect(reply).not.toBeChecked();
 		}
@@ -88,11 +80,7 @@ test("feedback preserves a draft on failure, supports attachments, and includes 
 }) => {
 	await installDesktopBridge(page);
 	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Feedback", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Feedback", exact: true }).click();
 	const modal = page.getByRole("dialog", { name: "Send feedback", exact: true });
 	const frowning = modal.getByRole("button", { name: "Frowning", exact: true });
 	await expect(modal.getByLabel("Subject", { exact: true })).toHaveCount(0);
@@ -235,11 +223,7 @@ test("large feedback uploads resume from the last saved chunk without creating a
 		});
 	});
 	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Feedback", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Feedback", exact: true }).click();
 	const modal = page.getByRole("dialog", { name: "Send feedback", exact: true });
 	await modal.getByLabel("Description", { exact: true }).fill("See the attached recording.");
 	await expect(
@@ -325,11 +309,7 @@ test("feedback stores its attachment and saved export logs through the handler",
 		});
 	});
 	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Feedback", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Feedback", exact: true }).click();
 	const modal = page.getByRole("dialog", { name: "Send feedback", exact: true });
 	await modal
 		.getByLabel("Description", { exact: true })

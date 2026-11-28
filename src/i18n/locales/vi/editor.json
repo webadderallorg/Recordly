@@ -13,6 +13,7 @@
 		"desktop": "Màn hình máy tính",
 		"tall": "Khung cao",
 		"title": "Tỷ lệ khung hình",
+		"triggerLabel": "Tỷ lệ: {{ratio}}",
 		"original": "Giữ tỷ lệ khung hình gốc",
 		"social": "Tỷ lệ cho mạng xã hội",
 		"more": "Thêm tỷ lệ",

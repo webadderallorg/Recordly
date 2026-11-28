@@ -13,6 +13,7 @@
 		"desktop": "Masaüstü",
 		"tall": "Uzun",
 		"title": "En boy oranı",
+		"triggerLabel": "Oran: {{ratio}}",
 		"original": "Orijinal oranları koru",
 		"social": "Sosyal medya hazır ayarları",
 		"more": "Daha fazla oran",

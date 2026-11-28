@@ -156,7 +156,6 @@
 		"webcamCrop": "Webcam bijsnijden",
 		"webcamReactToZoom": "Webcam reageert op zoom",
 		"webcamMirror": "Webcam spiegelen",
-		"showWebcam": "Webcam tonen",
 		"webcamRoundness": "Webcam-afronding",
 		"webcamShadow": "Webcamschaduw",
 		"shadow": "Schaduw",
@@ -212,7 +211,8 @@
 		},
 		"webcamPreviewFrame": "Frame",
 		"webcamFrameStandard": "Standaard",
-		"webcamFrameSoftBlur": "Zachte vervaging"
+		"webcamFrameSoftBlur": "Zachte vervaging",
+		"webcamFrameHide": "Verbergen"
 	},
 	"sections": {
 		"scene": "Scène",

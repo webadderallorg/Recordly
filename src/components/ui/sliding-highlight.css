@@ -43,11 +43,14 @@
 	background: var(--sliding-selected-background, var(--accent-soft));
 }
 
-.sliding-highlight[data-preview] {
-	background: var(--default);
+.sliding-highlight-preview-layer {
+	position: absolute;
+	z-index: -1;
+	pointer-events: none;
+	mask-composite: exclude;
 }
 
-.sliding-highlight-group[data-sliding-highlight-ready]:has(> .sliding-highlight[data-preview]) {
+.sliding-highlight-group[data-sliding-highlight-ready]:has(> .sliding-highlight-preview-layer) {
 	> .sliding-highlight[data-selection] {
 		z-index: -1;
 	}

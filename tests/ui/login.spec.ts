@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { openHomeAccount } from "./account-navigation";
 import { completeSupabaseSignIn } from "./auth";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 import { productionTest as test } from "./production";
@@ -298,7 +299,7 @@ test("restored Supabase sessions show the account and sign-out offers guest onbo
 }) => {
 	await installDesktopBridge(page);
 	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
+	await openHomeAccount(page);
 	const account = page.getByRole("dialog", { name: "Account menu", exact: true });
 	await expect(account.getByText("Test User", { exact: true })).toBeVisible();
 	await expect(
@@ -340,7 +341,7 @@ test("existing signed-out profiles sign in through shared onboarding", async ({ 
 	await login.getByRole("button", { name: "Verify and continue", exact: true }).click();
 	await login.getByRole("button", { name: "Start recording", exact: true }).click();
 	await expect(login).not.toBeVisible();
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
+	await openHomeAccount(page);
 	await expect(page.getByRole("dialog", { name: "Account menu", exact: true })).toBeVisible();
 });
 
@@ -455,7 +456,7 @@ for (const fails of [false, true]) {
 				return route.fallback();
 			});
 		await page.goto("/?windowType=editor");
-		await page.getByRole("button", { name: "Recordly account", exact: true }).click();
+		await openHomeAccount(page);
 		await page
 			.getByRole("dialog", { name: "Account menu", exact: true })
 			.getByRole("button", { name: "Manage account" })
@@ -499,7 +500,7 @@ for (const fails of [false, true]) {
 			});
 			await settings.getByRole("button", { name: "Close", exact: true }).click();
 			await expect(settings).not.toBeVisible();
-			await page.getByRole("button", { name: "Recordly account", exact: true }).click();
+			await openHomeAccount(page);
 			await page
 				.getByRole("dialog", { name: "Account menu", exact: true })
 				.getByRole("button", { name: "Manage account" })

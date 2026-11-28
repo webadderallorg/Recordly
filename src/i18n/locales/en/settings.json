@@ -52,10 +52,9 @@
 	"effects": {
 		"title": "Video Effects",
 		"show": "Show",
-		"showWebcam": "Show webcam",
 		"showCursor": "Show Cursor",
 		"loopCursor": "Loop cursor",
-		"alwaysUsePointerCursor": "Always use default cursor",
+		"alwaysUsePointerCursor": "Always use pointer",
 		"cursorStyle": "Cursor Style",
 		"cursorStyleOptions": {
 			"macos": "macOS",
@@ -223,6 +222,7 @@
 		"webcamPreviewFrame": "Frame",
 		"webcamFrameStandard": "Standard",
 		"webcamFrameSoftBlur": "Soft blur",
+		"webcamFrameHide": "Hide",
 		"webcamCircle": "Circle",
 		"webcamRectangle": "Rectangle",
 		"webcamSquircle": "Square",

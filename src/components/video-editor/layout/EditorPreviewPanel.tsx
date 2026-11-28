@@ -20,7 +20,6 @@ import {
 	FolderOpen,
 	MagicWand,
 	MagnifyingGlassPlus,
-	MinusIcon,
 	MusicNotes,
 	Pause,
 	Play,
@@ -60,6 +59,7 @@ import { AnnotationToolbar } from "./AnnotationToolbar";
 import { AspectRatioPicker } from "./AspectRatioPicker";
 import { EditorVideoPreview } from "./EditorVideoPreview";
 import { InlineCropEditor } from "./InlineCropEditor";
+import { TimelineZoomSlider } from "./TimelineZoomSlider";
 
 // Hidden for now; the playback resolution state and preview scaling stay wired up.
 const SHOW_PLAYBACK_RESOLUTION_PICKER = false;
@@ -88,6 +88,7 @@ type Props = {
 	previewAspectRatioValue: number;
 	videoPlaybackRef: RefObject<VideoPlaybackRef | null>;
 	timelineRef: RefObject<TimelineEditorHandle | null>;
+	timelineZoomPosition: number | null;
 	currentTime: number;
 	isPlaying: boolean;
 	previewVolume: number;
@@ -131,6 +132,7 @@ export function EditorPreviewPanel(props: Props) {
 		previewAspectRatioValue,
 		videoPlaybackRef,
 		timelineRef,
+		timelineZoomPosition,
 		currentTime,
 		isPlaying,
 		previewVolume,
@@ -506,30 +508,12 @@ export function EditorPreviewPanel(props: Props) {
 
 				<div className="editor-playback-volume sliding-highlight-group z-10 ml-auto flex items-center gap-1">
 					<SlidingHighlight items="button.button--ghost" />
-					<div
-						role="group"
-						aria-label={t("shortcuts.actions.zoomTimeline")}
-						className="flex items-center"
-					>
-						<Button
-							onClick={() => timelineRef.current?.zoomTimelineOut()}
-							variant="ghost"
-							size="icon"
-							aria-label={t("native.zoomOut")}
-							title={t("native.zoomOut")}
-						>
-							<MinusIcon className="size-3.5" aria-hidden="true" />
-						</Button>
-						<Button
-							onClick={() => timelineRef.current?.zoomTimelineIn()}
-							variant="ghost"
-							size="icon"
-							aria-label={t("native.zoomIn")}
-							title={t("native.zoomIn")}
-						>
-							<Plus className="size-3.5" aria-hidden="true" />
-						</Button>
-					</div>
+					<TimelineZoomSlider
+						zoomPosition={timelineZoomPosition}
+						onChange={(position) =>
+							timelineRef.current?.setTimelineZoomPosition(position)
+						}
+					/>
 					{SHOW_PLAYBACK_RESOLUTION_PICKER && (
 						<div title={playbackResolutionLabel}>
 							<Select

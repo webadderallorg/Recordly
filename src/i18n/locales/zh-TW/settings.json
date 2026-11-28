@@ -156,7 +156,6 @@
 		"webcamCrop": "網路攝影機裁剪",
 		"webcamReactToZoom": "網路攝影機隨縮放變化",
 		"webcamMirror": "鏡像網路攝影機",
-		"showWebcam": "顯示網路攝影機",
 		"webcamRoundness": "網路攝影機圓角",
 		"webcamShadow": "網路攝影機陰影",
 		"shadow": "陰影",
@@ -212,7 +211,8 @@
 		},
 		"webcamPreviewFrame": "邊框",
 		"webcamFrameStandard": "標準",
-		"webcamFrameSoftBlur": "柔和模糊"
+		"webcamFrameSoftBlur": "柔和模糊",
+		"webcamFrameHide": "隱藏"
 	},
 	"sections": {
 		"scene": "場景",

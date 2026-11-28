@@ -174,7 +174,6 @@
 		"webcamCrop": "ウェブカメラの切り抜き",
 		"webcamReactToZoom": "ウェブカメラをズームに連動",
 		"webcamMirror": "ウェブカメラを左右反転",
-		"showWebcam": "ウェブカメラを表示",
 		"webcamRoundness": "ウェブカメラの角丸",
 		"webcamShadow": "ウェブカメラの影",
 		"shadow": "影",
@@ -230,7 +229,8 @@
 		},
 		"webcamPreviewFrame": "フレーム",
 		"webcamFrameStandard": "標準",
-		"webcamFrameSoftBlur": "ソフトぼかし"
+		"webcamFrameSoftBlur": "ソフトぼかし",
+		"webcamFrameHide": "非表示"
 	},
 	"sections": {
 		"scene": "シーン",

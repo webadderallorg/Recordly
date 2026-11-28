@@ -13,6 +13,7 @@
 		"desktop": "桌面",
 		"tall": "長直式",
 		"title": "畫面比例",
+		"triggerLabel": "比例：{{ratio}}",
 		"original": "保留原始畫面比例",
 		"social": "社群平台預設",
 		"more": "更多比例",

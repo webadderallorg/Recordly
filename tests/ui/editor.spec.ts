@@ -36,11 +36,7 @@ test("editor loads video, switches tools and edits export options", async ({ pag
 	await page.getByRole("radio", { name: "Cursor", exact: true }).click();
 	await page.getByRole("radio", { name: "Webcam", exact: true }).click();
 	await page.getByRole("radio", { name: "Captions", exact: true }).click();
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Appearance", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 	await expect(
 		settings.getByRole("radiogroup", { name: "Appearance", exact: true }),

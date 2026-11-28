@@ -75,11 +75,7 @@ for (const [index, locale] of SUPPORTED_LOCALES.entries()) {
 		});
 		await page.addInitScript(() => localStorage.setItem("recordly.locale", "en"));
 		await page.goto("/?windowType=editor");
-		await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-		await page
-			.getByRole("dialog", { name: "Account menu", exact: true })
-			.getByRole("button", { name: "Settings", exact: true })
-			.click();
+		await page.getByRole("button", { name: "Settings", exact: true }).click();
 		// The selector itself remains stable while all surrounding text changes.
 		await page.locator(".settings-language-trigger").click();
 		const languageMenu = page.getByRole("listbox");
@@ -156,9 +152,7 @@ for (const [index, locale] of SUPPORTED_LOCALES.entries()) {
 		await expect(pricing).toBeVisible();
 		const pricingHeading = pricing.getByRole("heading", { level: 2 });
 		await expect(pricingHeading).toBeVisible();
-		await expect(pricingHeading).toHaveText(
-			billing.upgradeHeading.replace("{{plus}}", "Plus"),
-		);
+		await expect(pricingHeading).toHaveText(billing.upgradeHeading.replace("{{plus}}", "Plus"));
 		await expect(pricing.getByText(billing.outcomeStorageTitle, { exact: true })).toBeVisible();
 		await expect(pricing).not.toContainText(/\b(?:ui|billing|settings)\.[a-zA-Z]/);
 		await page.setViewportSize({ width: 440, height: 820 });

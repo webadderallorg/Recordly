@@ -13,6 +13,7 @@
 		"desktop": "데스크톱",
 		"tall": "긴 세로",
 		"title": "화면 비율",
+		"triggerLabel": "비율: {{ratio}}",
 		"original": "원본 비율 유지",
 		"social": "소셜 미디어 프리셋",
 		"more": "기타 비율",

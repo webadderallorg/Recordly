@@ -156,7 +156,6 @@
 		"webcamCrop": "Recorte de cámara",
 		"webcamReactToZoom": "La cámara reacciona al zoom",
 		"webcamMirror": "Reflejar cámara",
-		"showWebcam": "Mostrar cámara web",
 		"webcamRoundness": "Redondez de cámara",
 		"webcamShadow": "Sombra de cámara",
 		"shadow": "Sombra",
@@ -212,7 +211,8 @@
 		},
 		"webcamPreviewFrame": "Marco",
 		"webcamFrameStandard": "Estándar",
-		"webcamFrameSoftBlur": "Desenfoque suave"
+		"webcamFrameSoftBlur": "Desenfoque suave",
+		"webcamFrameHide": "Ocultar"
 	},
 	"sections": {
 		"scene": "Escena",

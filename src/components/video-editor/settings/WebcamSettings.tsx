@@ -1,4 +1,3 @@
-import { Label } from "@heroui/react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
@@ -219,14 +218,43 @@ export function WebcamSettings({
 	}
 
 	return (
-		<section className="flex flex-col gap-5" data-webcam-settings>
-			<Switch
-				className="w-full justify-between"
-				checked={webcam.enabled}
-				onCheckedChange={(enabled) => updateWebcam({ enabled })}
+		<section className="flex flex-col gap-4" data-webcam-settings>
+			<ChoiceGroup
+				type="single"
+				aria-label={tSettings("effects.webcamPreviewFrame", "Frame")}
+				value={webcam.enabled ? (webcam.previewFrame ?? "soft-blur") : "hide"}
+				className="grid grid-cols-3 gap-2"
+				onValueChange={(frame) => {
+					if (frame === "hide") updateWebcam({ enabled: false });
+					else if (frame === "standard" || frame === "soft-blur")
+						updateWebcam({ enabled: true, previewFrame: frame });
+				}}
 			>
-				<Label>{tSettings("effects.showWebcam", "Show webcam")}</Label>
-			</Switch>
+				{(
+					[
+						["standard", "webcamFrameStandard", "Standard"],
+						["soft-blur", "webcamFrameSoftBlur", "Soft blur"],
+						["hide", "webcamFrameHide", "Hide"],
+					] as const
+				).map(([value, key, label]) => (
+					<ChoiceItem
+						key={value}
+						value={value}
+						aria-label={tSettings(`effects.${key}`, label)}
+						className="!h-auto min-w-0 flex-col !justify-start gap-1 !rounded-xl !px-2 !py-2 text-center text-xs whitespace-normal"
+					>
+						{value === "hide" ? (
+							<span className="h-12" aria-hidden="true" />
+						) : (
+							<WebcamShapePreview
+								shape={webcam.shape ?? "squircle"}
+								soft={value === "soft-blur"}
+							/>
+						)}
+						<span>{tSettings(`effects.${key}`, label)}</span>
+					</ChoiceItem>
+				))}
+			</ChoiceGroup>
 			{advanced && (
 				<div className="flex min-w-0 items-center gap-2.5" data-webcam-source>
 					<WebcamSourceButton
@@ -241,7 +269,7 @@ export function WebcamSettings({
 					</p>
 				</div>
 			)}
-			<div className="flex flex-col gap-3">
+			<div className="flex flex-col gap-4">
 				{advanced && (
 					<>
 						<div className="flex items-center justify-between py-2">
@@ -266,7 +294,7 @@ export function WebcamSettings({
 						</div>
 					</>
 				)}
-				<div className="w-full py-1">
+				<div className="w-full">
 					<ChoiceGroup
 						aria-label={tSettings("effects.webcamPosition", "Position")}
 						value={webcamPositionPreset}
@@ -405,43 +433,6 @@ export function WebcamSettings({
 						formatValue={(v) => `${Math.round(v)}%`}
 					/>
 				)}
-				<div className="space-y-2">
-					<div className="flex items-center justify-between gap-2">
-						<p className="text-xs font-medium">
-							{tSettings("effects.webcamPreviewFrame", "Frame")}
-						</p>
-					</div>
-					<ChoiceGroup
-						type="single"
-						aria-label={tSettings("effects.webcamPreviewFrame", "Frame")}
-						value={webcam.previewFrame ?? "soft-blur"}
-						className="grid grid-cols-2 gap-2"
-						onValueChange={(previewFrame) => {
-							if (previewFrame === "standard" || previewFrame === "soft-blur")
-								updateWebcam({ previewFrame });
-						}}
-					>
-						{(
-							[
-								["standard", "webcamFrameStandard", "Standard"],
-								["soft-blur", "webcamFrameSoftBlur", "Soft blur"],
-							] as const
-						).map(([value, key, label]) => (
-							<ChoiceItem
-								key={value}
-								value={value}
-								aria-label={tSettings(`effects.${key}`, label)}
-								className="!h-auto flex-col gap-1 !rounded-xl !px-2 !py-2 text-xs"
-							>
-								<WebcamShapePreview
-									shape={webcam.shape ?? "squircle"}
-									soft={value === "soft-blur"}
-								/>
-								<span>{tSettings(`effects.${key}`, label)}</span>
-							</ChoiceItem>
-						))}
-					</ChoiceGroup>
-				</div>
 				<WebcamCropControl
 					cropRegion={webcamCrop}
 					mirrored={webcam?.mirror ?? true}

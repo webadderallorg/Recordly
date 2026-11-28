@@ -156,7 +156,6 @@
 		"webcamCrop": "Recadrage de la webcam",
 		"webcamReactToZoom": "La webcam réagit au zoom",
 		"webcamMirror": "Miroir webcam",
-		"showWebcam": "Afficher la webcam",
 		"webcamRoundness": "Arrondi de la webcam",
 		"webcamShadow": "Ombre de la webcam",
 		"shadow": "Ombre",
@@ -212,7 +211,8 @@
 		},
 		"webcamPreviewFrame": "Cadre",
 		"webcamFrameStandard": "Standard",
-		"webcamFrameSoftBlur": "Flou doux"
+		"webcamFrameSoftBlur": "Flou doux",
+		"webcamFrameHide": "Masquer"
 	},
 	"sections": {
 		"scene": "Scène",

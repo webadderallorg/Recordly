@@ -13,6 +13,7 @@
 		"desktop": "Desktop",
 		"tall": "Langwerpig",
 		"title": "Beeldverhouding",
+		"triggerLabel": "Verhouding: {{ratio}}",
 		"original": "Originele verhoudingen behouden",
 		"social": "Voorinstellingen voor sociale media",
 		"more": "Meer verhoudingen",
