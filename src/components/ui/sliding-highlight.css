@@ -28,7 +28,8 @@
 		--toggle-button-bg-hover: transparent;
 	}
 
-	.toggle-button-group .toggle-button[data-hovered="true"]:not([data-selected], [data-pressed]) {
+	.toggle-button-group
+		.toggle-button--ghost[data-hovered="true"]:not([data-selected], [data-pressed]) {
 		background-color: transparent;
 	}
 }

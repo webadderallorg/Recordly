@@ -10,7 +10,7 @@ import {
 	TextField,
 } from "@heroui/react";
 import { AppleLogo } from "@phosphor-icons/react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { AuthProtectionState } from "../../lib/auth/cloudAuthProtection";
 import { RecordlyBotChallenge } from "./RecordlyBotChallenge";
 
@@ -31,6 +31,7 @@ export function RecordlySignInFields({
 	configured,
 	busy,
 	compact = false,
+	hoverHighlight,
 	revealCodeButtonOnEmailInteraction = false,
 	assetBase = "/",
 	authProtectionConfigUrl,
@@ -47,6 +48,7 @@ export function RecordlySignInFields({
 	configured: boolean;
 	busy?: string;
 	compact?: boolean;
+	hoverHighlight?: ReactNode;
 	revealCodeButtonOnEmailInteraction?: boolean;
 	assetBase?: string;
 	authProtectionConfigUrl?: string;
@@ -369,7 +371,10 @@ export function RecordlySignInFields({
 						>
 							{busy === "verify" ? labels.verifyingCode : labels.verifyCode}
 						</Button>
-						<div className="flex flex-wrap justify-between gap-2">
+						<div
+							className={`flex flex-wrap justify-between gap-2${hoverHighlight ? " sliding-highlight-group" : ""}`}
+						>
+							{hoverHighlight}
 							<Button
 								type="button"
 								variant="ghost"

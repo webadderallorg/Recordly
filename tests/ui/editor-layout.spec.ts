@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 async function recordHighlightMotion(page: Page) {
-	await page.evaluate(() => {
+	await page.addInitScript(() => {
 		const animate = Element.prototype.animate;
 		Element.prototype.animate = function (...args) {
 			if (this.classList.contains("sliding-highlight")) {
@@ -24,12 +24,13 @@ async function recordHighlightMotion(page: Page) {
 
 test("the gray highlight slides across timeline controls and Add menu items", async ({ page }) => {
 	await installDesktopBridge(page);
-	await page.goto("/?windowType=editor");
 	await recordHighlightMotion(page);
+	await page.goto("/?windowType=editor");
 	const tools = page.locator(".editor-playback-tools");
 	const toolbarHighlight = tools.locator(".sliding-highlight");
 	const add = tools.getByRole("button", { name: "Add", exact: true });
 	await expect(add).toBeVisible({ timeout: 20000 });
+	await expect(tools).toHaveAttribute("data-sliding-highlight-ready", "");
 	await add.hover();
 	await expect(toolbarHighlight).toHaveAttribute("data-visible", "");
 	await expect(toolbarHighlight).toHaveAttribute("data-enter-count", "1");
@@ -172,8 +173,8 @@ test("the same highlight follows editor choices, Settings tabs and Home sort opt
 	page,
 }) => {
 	await installDesktopBridge(page);
-	await page.goto("/?windowType=editor");
 	await recordHighlightMotion(page);
+	await page.goto("/?windowType=editor");
 
 	const editorTools = page.getByRole("navigation", { name: "Editor tools" });
 	const railHighlight = editorTools.locator('.sliding-highlight[data-selection="true"]');

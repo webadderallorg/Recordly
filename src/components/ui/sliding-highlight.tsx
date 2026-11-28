@@ -24,6 +24,8 @@ function offsetWithin(item: HTMLElement, group: HTMLElement) {
 
 const selected =
 	'[data-selected="true"], [aria-selected="true"], [aria-current="page"], [aria-pressed="true"]';
+const boxedControl =
+	'.button:not(.button--ghost), .toggle-button--default, [data-slot="select-trigger"]';
 const MAX_HIGHLIGHT_GAP = 32;
 const HOVER_SPRING_DURATION = 250;
 const HOVER_SPRING_FREQUENCY = 30;
@@ -318,6 +320,7 @@ export function SlidingHighlight({
 				: undefined;
 			const available = controls.filter(
 				(control) =>
+					!control.matches(boxedControl) &&
 					!control.matches(':disabled, [aria-disabled="true"], [data-disabled="true"]'),
 			);
 			const active =

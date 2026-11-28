@@ -37,6 +37,61 @@ test("dedicated onboarding route fills its own window", async ({ page }) => {
 	await expect(page.locator("html")).toHaveAttribute("data-onboarding-closed", "true");
 });
 
+test("onboarding keeps boxed actions separate from its sliding page and footer highlights", async ({
+	page,
+}) => {
+	await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: false });
+	await page.addInitScript(() => {
+		const animate = Element.prototype.animate;
+		Element.prototype.animate = function (...args) {
+			const animation = animate.apply(this, args);
+			if (this.classList.contains("sliding-highlight")) {
+				this.setAttribute("data-test-motion", animation.id);
+			}
+			return animation;
+		};
+	});
+	await page.goto("/?windowType=onboarding&onboardingPreview=1");
+	const tour = page.getByRole("dialog", { name: "Welcome to Recordly" });
+	const google = tour.getByRole("button", { name: "Continue with Google" });
+	await google.hover();
+	await expect(google).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+	await expect(google.locator("..").locator(".sliding-highlight")).toHaveCount(0);
+
+	const pages = tour.getByRole("navigation", { name: "Onboarding pages" });
+	const permissions = pages.getByRole("button", { name: "Permissions" });
+	const selection = pages.locator(".sliding-highlight[data-selection]");
+	const preview = pages.locator(".sliding-highlight[data-preview]");
+	await expect(pages.getByRole("button", { name: "Account" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	await permissions.hover();
+	await expect(preview).toHaveAttribute("data-visible", "");
+	await permissions.click();
+	await expect(permissions).toHaveAttribute("aria-current", "page");
+	await expect(selection).toHaveAttribute("data-test-motion", "highlight-slide");
+	await expect(preview).not.toHaveAttribute("data-visible");
+
+	const allow = tour.getByRole("button", { name: "Allow Screen Recording" });
+	const simulate = tour.getByRole("button", { name: "Simulate permissions" });
+	await simulate.hover();
+	await expect(simulate.locator("..").locator(".sliding-highlight")).toHaveCount(0);
+	await simulate.click();
+	await allow.hover();
+	await expect(allow.locator("..").locator(".sliding-highlight")).toHaveCount(0);
+	await tour.getByRole("button", { name: "Back to account" }).hover();
+	await expect(tour.locator(".onboarding-footer .sliding-highlight")).toHaveAttribute(
+		"data-visible",
+		"",
+	);
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	const account = pages.getByRole("button", { name: "Account" });
+	await account.click();
+	await expect(account).toHaveAttribute("aria-current", "page");
+	expect(await selection.evaluate((element) => element.getAnimations().length)).toBe(0);
+});
+
 test("Replay logo reveal stays in Dev settings and can be used again", async ({ page }) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {

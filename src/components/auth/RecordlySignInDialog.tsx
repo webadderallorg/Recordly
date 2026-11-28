@@ -7,6 +7,7 @@ import { LegalLinks } from "@/components/billing/LegalLinks";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { SignOut } from "@/components/ui/icons";
 import { RecordlyDemoVideo } from "@/components/ui/RecordlyDemoVideo";
+import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { captureAuthFailure, recordAuthEvent, type SignInAction } from "@/lib/auth/authDiagnostics";
 import {
@@ -436,6 +437,11 @@ export function RecordlySignInDialog({
 								configured={configured}
 								busy={busy}
 								compact={onboarding}
+								hoverHighlight={
+									onboarding ? (
+										<SlidingHighlight items="button.button--ghost" />
+									) : undefined
+								}
 								revealCodeButtonOnEmailInteraction={!onboarding}
 								assetBase={import.meta.env.BASE_URL}
 								labels={{
