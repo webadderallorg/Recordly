@@ -1,4 +1,3 @@
-import { WebDemuxer } from "web-demuxer";
 import { recordExportDiagnostic } from "../feedback/exportDiagnostics";
 import {
 	createFallbackDemuxerSource,
@@ -8,6 +7,7 @@ import {
 import { withMediaDeadline } from "./mediaDeadline";
 import type { ExportDiagnosticCallbacks } from "./types";
 import { getVideoDemuxerSignal, VideoDemuxerWorkerError } from "./videoDemuxerSignal";
+import { createWebDemuxer } from "./webDemuxerFactory";
 
 const LOCAL_METADATA_TIMEOUT_MS = 8_000;
 const REMOTE_METADATA_TIMEOUT_MS = 30_000;
@@ -25,7 +25,7 @@ export async function loadVideoDemuxerMetadata(
 	const load = async (fallback: boolean) => {
 		signal.throwIfAborted();
 		const wasmFilePath = new URL("./wasm/web-demuxer.wasm", window.location.href).href;
-		const demuxer = new WebDemuxer({ wasmFilePath });
+		const demuxer = createWebDemuxer({ wasmFilePath });
 		try {
 			return await withMediaDeadline(
 				async (attemptSignal) => {

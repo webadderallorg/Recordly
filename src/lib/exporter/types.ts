@@ -129,7 +129,8 @@ export type ExportFallback =
 	| "webgl-renderer"
 	| "rawvideo-native"
 	| "webcodecs-encoder"
-	| "software-video-decode";
+	| "software-video-decode"
+	| "cpu-frame-capture";
 
 export interface ExportBackendAttempt {
 	route: "native-stream" | "native-static-layout" | "webcodecs" | "media-source" | "renderer";

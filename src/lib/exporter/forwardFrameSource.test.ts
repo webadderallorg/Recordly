@@ -163,3 +163,119 @@ describe("forward-only decode backpressure", () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 });
+
+describe("seeking renderer media", () => {
+	// Chunks at 30 fps from `times` (seconds); read() starts at the keyframe (every 15th
+	// chunk) before the requested time, like web-demuxer's backward seek.
+	function stubSeekableSource(times: number[]) {
+		let decodes = 0;
+		vi.stubGlobal(
+			"VideoDecoder",
+			class {
+				state = "unconfigured";
+				decodeQueueSize = 0;
+				ondequeue: (() => void) | null = null;
+				constructor(private readonly init: { output: (frame: unknown) => void }) {}
+				configure() {
+					this.state = "configured";
+				}
+				reset() {
+					this.state = "unconfigured";
+				}
+				decode(chunk: { timestamp: number }) {
+					decodes++;
+					this.init.output({ timestamp: chunk.timestamp, close() {} });
+				}
+				flush() {
+					return Promise.resolve();
+				}
+				close() {
+					this.state = "closed";
+				}
+			},
+		);
+		vi.stubGlobal(
+			"VideoFrame",
+			class {
+				constructor(readonly source: { timestamp: number }) {}
+				close() {}
+			},
+		);
+		const demuxer = {
+			wasmWorker: new EventTarget(),
+			read: vi.fn((_type: string, start: number) => {
+				const first = times.findLastIndex(
+					(time, index) => index % 15 === 0 && time <= start,
+				);
+				let next = Math.max(0, first);
+				return new ReadableStream({
+					pull(controller) {
+						if (next < times.length)
+							controller.enqueue({
+								timestamp: Math.round(times[next++] * 1_000_000),
+							});
+						else controller.close();
+					},
+				});
+			}),
+			destroy: vi.fn(),
+		};
+		const duration = times[times.length - 1];
+		vi.mocked(loadVideoDemuxerMetadata).mockResolvedValue({
+			demuxer,
+			mediaInfo: {
+				duration,
+				streams: [{ codec_type_string: "video", codec_string: "avc", duration }],
+			},
+		} as unknown as Awaited<ReturnType<typeof loadVideoDemuxerMetadata>>);
+		return { demuxer, decodes: () => decodes };
+	}
+	const frameTimeSec = (frame: VideoFrame | null) =>
+		(frame as unknown as { source: { timestamp: number } }).source.timestamp / 1_000_000;
+	const at = async (source: ForwardFrameSource, time: number) => {
+		const frame = source.getFrameAtTime(time);
+		await vi.advanceTimersByTimeAsync(600);
+		return frame;
+	};
+
+	it("seeks to a frame deep in the source instead of decoding everything before it", async () => {
+		const { demuxer, decodes } = stubSeekableSource(
+			Array.from({ length: 700 * 30 }, (_, i) => i / 30),
+		);
+		const source = new ForwardFrameSource();
+		await source.initialize("/tmp/library-sequence-webcam.mp4");
+		expect(frameTimeSec(await at(source, 600))).toBeCloseTo(600, 1);
+		expect(demuxer.read.mock.calls.map((call) => Math.round(call[1]))).toEqual([0, 600]);
+		// Decoding from 0:00 would have submitted 18,000 chunks.
+		expect(decodes()).toBeLessThan(200);
+		source.destroy();
+	});
+
+	it("seeks back for a reordered clip instead of failing the layer", async () => {
+		stubSeekableSource(Array.from({ length: 700 * 30 }, (_, i) => i / 30));
+		const source = new ForwardFrameSource();
+		await source.initialize("/tmp/webcam.mp4");
+		expect(frameTimeSec(await at(source, 600))).toBeCloseTo(600, 1);
+		expect(frameTimeSec(await at(source, 300))).toBeCloseTo(300, 1);
+		expect(frameTimeSec(await at(source, 300.5))).toBeCloseTo(300.5, 1);
+		source.destroy();
+	});
+
+	it("holds a frozen frame through a long recording gap without seeking repeatedly", async () => {
+		// A webcam that froze for 45 s: frames to 13 s, then from 58 s.
+		const times = [
+			...Array.from({ length: 13 * 30 }, (_, i) => i / 30),
+			...Array.from({ length: 2 * 30 }, (_, i) => 58 + i / 30),
+		];
+		const { demuxer } = stubSeekableSource(times);
+		const source = new ForwardFrameSource();
+		await source.initialize("/tmp/webcam.mp4");
+		for (let time = 0; time < 59; time += 0.5) {
+			// Nearest frame: the last frozen one until the gap's midpoint, then the next.
+			const expected = time < 13 ? time : time < 35.5 ? 13 - 1 / 30 : Math.max(58, time);
+			expect(frameTimeSec(await at(source, time))).toBeCloseTo(expected, 1);
+		}
+		expect(demuxer.read).toHaveBeenCalledOnce();
+		source.destroy();
+	});
+});

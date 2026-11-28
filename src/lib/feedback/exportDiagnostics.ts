@@ -7,6 +7,7 @@ import type {
 } from "@/lib/exporter/types";
 import { newDiagnosticId, type startDiagnosticOperation } from "../../shared/operationDiagnostics";
 import { redactDiagnostic, redactDiagnosticLogEntry } from "./diagnosticRedaction";
+import { pickDecodePlan } from "./exportDiagnosticSummary";
 
 const entries: string[] = [];
 let writes: Promise<unknown> = Promise.resolve();
@@ -80,6 +81,7 @@ export function createExportDiagnostics(
 		| { asset: string; mediaStage: string; code: string; reason?: string }
 		| undefined;
 	let source: Pick<DecodedVideoInfo, "codec" | "duration" | "width" | "height"> | undefined;
+	let decodePlan: Record<string, number> | undefined;
 	const reportedBackends = new Set<string>();
 	let finished = false;
 	let configuration: { width?: number; height?: number; frameRate?: number } = {
@@ -201,6 +203,7 @@ export function createExportDiagnostics(
 				source = { codec: redactDiagnostic(codec).slice(0, 64), duration, width, height };
 			}
 		}
+		if (event === "decode-plan") decodePlan = pickDecodePlan(fields);
 		if (event === "renderer-media-failure") {
 			const { asset, mediaStage, code, reason } = fields;
 			if (
@@ -284,6 +287,7 @@ export function createExportDiagnostics(
 				lastRecovery,
 				lastMediaFailure,
 				source,
+				decodePlan,
 				cancellation,
 				...(outcome === "failed" && resultError),
 			});

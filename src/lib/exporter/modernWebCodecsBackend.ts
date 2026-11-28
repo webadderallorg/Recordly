@@ -11,7 +11,7 @@ import {
 	getOrderedSupportedMp4EncoderCandidates,
 	type SupportedMp4EncoderPath,
 } from "./mp4Support";
-import { ENCODED_H264_COLOR_SPACE_FALLBACK, EXPORT_CANVAS_COLOR_SPACE } from "./videoColorSpace";
+import { ENCODED_H264_COLOR_SPACE_FALLBACK } from "./videoColorSpace";
 
 type Hooks = Pick<ModernExportHooks, never>;
 
@@ -20,6 +20,7 @@ type Session = Pick<
 	| "backpressureProfile"
 	| "browser"
 	| "cancelled"
+	| "capture"
 	| "config"
 	| "flow"
 	| "metrics"
@@ -53,13 +54,9 @@ export async function encodeRenderedFrame(
 	}
 
 	session.throwIfCancelled();
-	const canvas = session.browser.renderer!.getCanvas();
-
-	// @ts-expect-error - colorSpace not in TypeScript definitions but works at runtime
-	const exportFrame = new VideoFrame(canvas, {
+	const exportFrame = session.capture.createFrame(session.browser.renderer!.getCanvas(), {
 		timestamp,
 		duration: frameDuration,
-		colorSpace: EXPORT_CANVAS_COLOR_SPACE,
 	});
 
 	try {

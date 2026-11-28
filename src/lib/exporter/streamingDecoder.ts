@@ -13,12 +13,17 @@ import { loadVideoDemuxerMetadata } from "./videoDemuxerMetadata";
 import {
 	buildClipDecodeRuns,
 	computeVideoSegments,
+	describeDecodeReads,
 	sliceVideoSegmentsToFrameWindow,
+	splitClipRunAtSourceGaps,
 	splitVideoSegmentsBySpeed,
 } from "./videoTimelineSegments";
 
 const DEFAULT_MAX_DECODE_QUEUE = 12;
 const DEFAULT_MAX_PENDING_FRAMES = 32;
+// Seek rather than decode through more than this much unused source. Recordings put a
+// keyframe every 0.5–7.5 s, so a seek never costs more than decoding a short gap.
+const SOURCE_SEEK_GAP_SEC = 5;
 
 import type { DecodedVideoInfo } from "./streamingDecoderSupport";
 
@@ -222,6 +227,18 @@ export class StreamingVideoDecoder {
 			},
 		};
 		if (!clipRegions) {
+			const segments = splitVideoSegmentsBySpeed(
+				computeVideoSegments(
+					getEffectiveVideoStreamDurationSeconds(this.metadata),
+					trimRegions,
+				),
+				speedRegions,
+			);
+			// Trimmed timelines are one forward read from 0:00.
+			this.onDiagnostic?.(
+				"decode-plan",
+				describeDecodeReads(segments.length ? [segments] : [], Number.POSITIVE_INFINITY),
+			);
 			await decodeVideoStream(context, targetFrameRate, trimRegions, speedRegions, onFrame);
 			return;
 		}
@@ -235,8 +252,13 @@ export class StreamingVideoDecoder {
 				nextFrame++;
 			}
 		};
-		for (const run of buildClipDecodeRuns(clipRegions)) {
+		const reads = buildClipDecodeRuns(clipRegions).flatMap((run) =>
+			splitClipRunAtSourceGaps(run, SOURCE_SEEK_GAP_SEC),
+		);
+		this.onDiagnostic?.("decode-plan", describeDecodeReads(reads, SOURCE_SEEK_GAP_SEC));
+		for (const segments of reads) {
 			if (this.cancelled) break;
+			const startSec = segments[0].startSec;
 			await decodeVideoStream(
 				context,
 				targetFrameRate,
@@ -248,7 +270,16 @@ export class StreamingVideoDecoder {
 					await onFrame(frame, timestamp, source, cursor);
 					nextFrame++;
 				},
-				run,
+				segments,
+				// A clip deep in the source (a trimmed start, a reordered clip, or a recording
+				// appended from the library) seeks instead of decoding everything before it.
+				startSec > SOURCE_SEEK_GAP_SEC
+					? {
+							// One source-frame pre-roll, as in decodeSampleWindow.
+							startSec: Math.max(0, startSec - 1 / this.metadata.frameRate),
+							endSec: segments[segments.length - 1].endSec,
+						}
+					: undefined,
 			);
 		}
 		await emitGapsUntil(

@@ -1,4 +1,5 @@
 import type { WebDemuxer } from "web-demuxer";
+import { streamExportBlobToTempFile } from "@/components/video-editor/export/exportPersistence";
 import type {
 	AudioRegion,
 	ClipRegion,
@@ -26,7 +27,50 @@ export {
 	softLimitOfflineMixPeaksInPlace,
 } from "./audioProcessorShared";
 
+export type RenderedEditedAudio = {
+	editedAudioData?: ArrayBuffer;
+	editedAudioPath?: string;
+	editedAudioMimeType: string | null;
+};
+
 export class AudioProcessor extends AudioTranscodeProcessor {
+	private readonly editedAudioTempPaths = new Set<string>();
+
+	/** Stream long mixes without copying the entire track through IPC. */
+	async prepareEditedAudioForMux(audioBlob: Blob): Promise<RenderedEditedAudio> {
+		const editedAudioMimeType = audioBlob.type || null;
+		const editedAudioPath = await streamExportBlobToTempFile(
+			audioBlob,
+			/wav/i.test(editedAudioMimeType ?? "wav") ? "wav" : "m4a",
+		).catch((error) => {
+			console.warn(
+				"[VideoExporter] Streaming edited audio failed; sending it in memory",
+				error,
+			);
+			return null;
+		});
+		if (this.cancelled) {
+			if (editedAudioPath) this.discardEditedAudio(editedAudioPath);
+			throw new Error("Export cancelled");
+		}
+		if (editedAudioPath) {
+			this.editedAudioTempPaths.add(editedAudioPath);
+			return { editedAudioPath, editedAudioMimeType };
+		}
+		return { editedAudioData: await audioBlob.arrayBuffer(), editedAudioMimeType };
+	}
+
+	override cancel(): void {
+		super.cancel();
+		for (const tempPath of this.editedAudioTempPaths) this.discardEditedAudio(tempPath);
+		this.editedAudioTempPaths.clear();
+	}
+
+	private discardEditedAudio(tempPath: string): void {
+		// Main also removes files it muxed. Discard covers exits before the handoff.
+		void window.electronAPI?.discardExportedTemp?.(tempPath).catch(() => undefined);
+	}
+
 	private isPassthroughAudioCodec(codec: string | undefined): boolean {
 		if (!codec) {
 			return false;

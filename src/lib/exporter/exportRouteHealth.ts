@@ -40,6 +40,7 @@ const ROUTES: readonly RememberedExportRoute[] = [
 	"rawvideo-native",
 	"webcodecs-encoder",
 	"software-video-decode",
+	"cpu-frame-capture",
 	"software-encoding",
 	"compatibility-pipeline",
 ];
@@ -223,6 +224,10 @@ export function applyRememberedRoutes(
 	if (remembered.has("rawvideo-native")) {
 		next.preferRawvideoNative = true;
 		applied.push("rawvideo-native");
+	}
+	if (remembered.has("cpu-frame-capture")) {
+		next.cpuFrameCapture = true;
+		applied.push("cpu-frame-capture");
 	}
 	if (delivery === "cloud") return { config: next, applied };
 

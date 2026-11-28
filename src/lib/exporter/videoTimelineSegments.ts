@@ -18,6 +18,55 @@ export interface VideoSegment {
 	outputFrameEnd?: number;
 }
 
+/**
+ * Split a source-order run wherever the next clip starts more than `maxGapSec` after the
+ * previous one ends. Decoding through that gap would show no progress for as long as the
+ * skipped footage takes to decode; a new read seeks to the keyframe before the clip instead.
+ */
+export function splitClipRunAtSourceGaps(run: VideoSegment[], maxGapSec: number): VideoSegment[][] {
+	const reads: VideoSegment[][] = [];
+	for (const segment of run) {
+		const read = reads[reads.length - 1];
+		const previous = read?.[read.length - 1];
+		if (previous && segment.startSec - previous.endSec <= maxGapSec) read.push(segment);
+		else reads.push([segment]);
+	}
+	return reads;
+}
+
+export type DecodePlanDiagnostic = {
+	segments: number;
+	reads: number;
+	/** Reads that seek instead of decoding the source from 0:00. */
+	seekedReads: number;
+	/** Where the first frame on the timeline comes from: the wait before any progress. */
+	firstSourceStartSec: number;
+	furthestSourceEndSec: number;
+};
+
+/** Summarize where an export reads its source, for support diagnostics. */
+export function describeDecodeReads(
+	reads: VideoSegment[][],
+	seekAfterSec: number,
+): DecodePlanDiagnostic {
+	const segments = reads.flat();
+	const first = segments.reduce<VideoSegment | undefined>(
+		(earliest, segment) =>
+			!earliest || (segment.outputStartSec ?? 0) < (earliest.outputStartSec ?? 0)
+				? segment
+				: earliest,
+		undefined,
+	);
+	const round = (seconds: number) => Math.round(seconds * 100) / 100;
+	return {
+		segments: segments.length,
+		reads: reads.length,
+		seekedReads: reads.filter((read) => read[0].startSec > seekAfterSec).length,
+		firstSourceStartSec: round(first?.startSec ?? 0),
+		furthestSourceEndSec: round(Math.max(0, ...segments.map((segment) => segment.endSec))),
+	};
+}
+
 /** One forward decode pass per source-order run; timeline gaps need no decoding. */
 export function buildClipDecodeRuns(clips: ClipRegion[]): VideoSegment[][] {
 	const runs: VideoSegment[][] = [];

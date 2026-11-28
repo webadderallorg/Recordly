@@ -1118,6 +1118,86 @@ describe("StreamingVideoDecoder decode failures", () => {
 		expect(mockDemuxerRead.mock.calls.at(-1)?.[1]).toBeCloseTo(mediaStart + 1.5 - 1 / 30);
 	});
 
+	it("seeks to clips deep in the source instead of decoding everything before them", async () => {
+		const info = await mockDemuxerGetMediaInfo();
+		mockDemuxerGetMediaInfo.mockResolvedValueOnce({
+			...info,
+			duration: 700,
+			streams: info.streams.map((stream) => ({ ...stream, duration: 700 })),
+		});
+		let decodedChunks = 0;
+		mockDemuxerRead.mockImplementation(
+			(_type, start, end) =>
+				new ReadableStream({
+					start(controller) {
+						// Keyframe every 15 frames: read() starts at the one before `start`.
+						for (
+							let i = Math.floor((start * 30) / 15) * 15;
+							i <= Math.ceil(end * 30);
+							i++
+						) {
+							controller.enqueue({ timestamp: Math.round((i * 1_000_000) / 30) });
+						}
+						controller.close();
+					},
+				}),
+		);
+		class SampleDecoder {
+			state = "unconfigured";
+			decodeQueueSize = 0;
+			constructor(private callbacks: { output: (frame: VideoFrame) => void }) {}
+			configure() {
+				this.state = "configured";
+			}
+			decode(chunk: EncodedVideoChunk) {
+				decodedChunks++;
+				this.callbacks.output({ timestamp: chunk.timestamp, close() {} } as VideoFrame);
+			}
+			async flush() {}
+			close() {
+				this.state = "closed";
+			}
+		}
+		vi.stubGlobal("VideoDecoder", SampleDecoder);
+		const onDiagnostic = vi.fn();
+		const decoder = new StreamingVideoDecoder({ onDiagnostic });
+		await decoder.loadMetadata("/tmp/library-sequence.mp4");
+		const frames: Array<{ timestamp: number; source: number }> = [];
+		await decoder.decodeAll(
+			30,
+			undefined,
+			undefined,
+			async (frame, timestamp, source) => {
+				if (frame) frames.push({ timestamp, source });
+			},
+			[
+				// A recording appended from the library sits ten minutes into the shared source.
+				{ id: "appended", startMs: 0, endMs: 1000, sourceStartMs: 600_000, speed: 1 },
+				{ id: "later", startMs: 1000, endMs: 2000, sourceStartMs: 660_000, speed: 1 },
+				{ id: "reordered", startMs: 2000, endMs: 3000, sourceStartMs: 300_000, speed: 1 },
+			],
+		);
+		expect(frames).toHaveLength(90);
+		expect(frames[0].source).toBeCloseTo(600_000);
+		expect(frames[30].source).toBeCloseTo(660_000);
+		expect(frames[60].source).toBeCloseTo(300_000);
+		for (let i = 0; i < frames.length; i++)
+			expect(frames[i].timestamp).toBeCloseTo((i * 1_000_000) / 30);
+		// One read per clip, each starting at the clip, not at 0:00.
+		expect(mockDemuxerRead.mock.calls.map((call) => Math.round(call[1]))).toEqual([
+			600, 660, 300,
+		]);
+		// Decoding from 0:00 would have submitted about 18,000 chunks before the first clip.
+		expect(decodedChunks).toBeLessThan(300);
+		expect(onDiagnostic).toHaveBeenCalledWith("decode-plan", {
+			segments: 3,
+			reads: 3,
+			seekedReads: 3,
+			firstSourceStartSec: 600,
+			furthestSourceEndSec: 661,
+		});
+	});
+
 	it("samples reordered clips and gaps with original timeline/source timestamps", async () => {
 		mockDemuxerRead.mockImplementation(
 			(_type, start, end) =>

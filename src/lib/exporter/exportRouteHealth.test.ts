@@ -140,7 +140,13 @@ describe("applying remembered routes", () => {
 	it("maps inner fallbacks onto the export settings", () => {
 		const { config: next, initialRoute } = applyRememberedRoutes(
 			config,
-			["webgl-renderer", "software-video-decode", "rawvideo-native", "webcodecs-encoder"],
+			[
+				"webgl-renderer",
+				"software-video-decode",
+				"rawvideo-native",
+				"cpu-frame-capture",
+				"webcodecs-encoder",
+			],
 			"download",
 		);
 		expect(initialRoute).toBeUndefined();
@@ -148,6 +154,7 @@ describe("applying remembered routes", () => {
 			preferredRenderBackend: "webgl",
 			forceSoftwareVideoDecode: true,
 			preferRawvideoNative: true,
+			cpuFrameCapture: true,
 			backendPreference: "webcodecs",
 			experimentalNativeExport: false,
 		});

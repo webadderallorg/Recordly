@@ -7,7 +7,7 @@ type Hooks = Pick<ModernExportHooks, "encodeRenderedFrame" | "encodeRenderedFram
 
 type Session = Pick<
 	ModernExportSession,
-	"browser" | "cancelled" | "config" | "metrics" | "progress"
+	"browser" | "cancelled" | "capture" | "config" | "metrics" | "native" | "progress"
 >;
 
 export async function renderExportFrames(
@@ -25,6 +25,9 @@ export async function renderExportFrames(
 	session.progress.lastProgressSampleTimeMs = session.progress.exportStartTimeMs;
 	session.progress.lastProgressSampleFrame = 0;
 	session.progress.displayedRenderFps = 0;
+	session.capture.resetCheck();
+	// Raw FFmpeg frames are already a CPU readback; only GPU capture can come out black.
+	const checkCapture = !(useNativeEncoder && session.native.nativeInputMode === "rawvideo");
 	const decodeLoopStartedAt = getNowMs();
 
 	try {
@@ -53,6 +56,13 @@ export async function renderExportFrames(
 							cursorTimestampUs,
 							frameDuration,
 							timestamp,
+						);
+						// Still in the renderer stage: a canvas that renders black is a renderer failure.
+						session.capture.verify(
+							frameIndex,
+							videoFrame,
+							() => session.browser.renderer!.getCanvas(),
+							{ checkCapture },
 						);
 					} finally {
 						session.metrics.renderFrameTimeMs += getNowMs() - renderStartedAt;
