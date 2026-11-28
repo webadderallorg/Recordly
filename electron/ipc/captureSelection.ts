@@ -9,6 +9,7 @@ import {
 	createWindowSource,
 	getSourceArea,
 	normalizeCapturePick,
+	supportsAreaCapture,
 } from "./sourceArea";
 import { selectedSource } from "./state";
 import type { SelectedSource } from "./types";
@@ -60,7 +61,7 @@ export async function validateCaptureSource(candidate: unknown): Promise<Selecte
 		.find((entry) => String(entry.id) === source.display_id);
 	if (!display) return null;
 	if (source.id.startsWith("area:")) {
-		if (process.platform !== "darwin") return null;
+		if (!supportsAreaCapture()) return null;
 		const area = getSourceArea(source as SelectedSource);
 		if (!area) return null;
 		const normalized = normalizeCapturePick(

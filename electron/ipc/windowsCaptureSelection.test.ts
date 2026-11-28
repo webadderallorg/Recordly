@@ -46,7 +46,10 @@ describe("convertDipAreaToPhysicalRegion", () => {
 
 	it("passes an identity-scale area through relative to its display", () => {
 		expect(
-			convertDipAreaToPhysicalRegion({ x: 100, y: 100, width: 640, height: 360 }, primaryDisplay),
+			convertDipAreaToPhysicalRegion(
+				{ x: 100, y: 100, width: 640, height: 360 },
+				primaryDisplay,
+			),
 		).toEqual({
 			x: 100,
 			y: 100,
@@ -57,7 +60,10 @@ describe("convertDipAreaToPhysicalRegion", () => {
 
 	it("floors odd extents onto even pixel boundaries", () => {
 		expect(
-			convertDipAreaToPhysicalRegion({ x: 101, y: 103, width: 401, height: 301 }, primaryDisplay),
+			convertDipAreaToPhysicalRegion(
+				{ x: 101, y: 103, width: 401, height: 301 },
+				primaryDisplay,
+			),
 		).toEqual({
 			x: 101,
 			y: 103,
@@ -68,7 +74,10 @@ describe("convertDipAreaToPhysicalRegion", () => {
 
 	it("scales by the holding display and offsets by its bounds origin", () => {
 		expect(
-			convertDipAreaToPhysicalRegion({ x: 2000, y: 0, width: 400, height: 300 }, secondaryDisplay),
+			convertDipAreaToPhysicalRegion(
+				{ x: 2000, y: 0, width: 400, height: 300 },
+				secondaryDisplay,
+			),
 		).toEqual({
 			x: 120,
 			y: 60,
@@ -79,7 +88,10 @@ describe("convertDipAreaToPhysicalRegion", () => {
 
 	it("clamps a region that drifts past the display edges back inside", () => {
 		expect(
-			convertDipAreaToPhysicalRegion({ x: 4280, y: 1250, width: 400, height: 300 }, secondaryDisplay),
+			convertDipAreaToPhysicalRegion(
+				{ x: 4280, y: 1250, width: 400, height: 300 },
+				secondaryDisplay,
+			),
 		).toEqual({
 			x: 3540,
 			y: 1935,
@@ -90,9 +102,14 @@ describe("convertDipAreaToPhysicalRegion", () => {
 
 	it("returns null without an area, a display, or any usable rectangle", () => {
 		expect(convertDipAreaToPhysicalRegion(undefined, primaryDisplay)).toBeNull();
-		expect(convertDipAreaToPhysicalRegion({ x: 0, y: 0, width: 400, height: 300 }, null)).toBeNull();
 		expect(
-			convertDipAreaToPhysicalRegion({ x: 5000, y: 5000, width: 400, height: 300 }, primaryDisplay),
+			convertDipAreaToPhysicalRegion({ x: 0, y: 0, width: 400, height: 300 }, null),
+		).toBeNull();
+		expect(
+			convertDipAreaToPhysicalRegion(
+				{ x: 5000, y: 5000, width: 400, height: 300 },
+				primaryDisplay,
+			),
 		).toBeNull();
 		expect(
 			convertDipAreaToPhysicalRegion({ x: 0, y: 0, width: 1, height: 1 }, primaryDisplay),
