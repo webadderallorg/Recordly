@@ -167,9 +167,14 @@ it("keeps a failed permission request visible through successful status polls an
 	await vi.advanceTimersByTimeAsync(3000);
 	await flush();
 	expect(alert()?.props.children[0]).toBe("permissionFailed");
-	openPrompt().props.onPress();
+	vi.mocked(window.electronAPI.openScreenRecordingPreferences).mockResolvedValueOnce({
+		success: true,
+	});
+	allow().props.onPress();
 	await flush();
 	expect(alert()).toBeUndefined();
+	expect(window.electronAPI.openScreenRecordingPreferences).toHaveBeenCalledTimes(2);
+	expect(window.electronAPI.requestRecordingPermissionPrompt).not.toHaveBeenCalled();
 });
 it("shows Open prompt immediately while Allow is still opening System Settings", async () => {
 	let finishOpening!: (result: { success: boolean }) => void;

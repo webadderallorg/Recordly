@@ -155,12 +155,12 @@ export function CropControl({
 							top: handle.includes("n") ? 0 : handle.includes("s") ? "100%" : "50%",
 							width:
 								handle === "n" || handle === "s"
-									? "max(0px, calc(100% - 28px))"
-									: 28,
+									? "calc(100% - min(28px, 60%))"
+									: "min(28px, 60%)",
 							height:
 								handle === "e" || handle === "w"
-									? "max(0px, calc(100% - 28px))"
-									: 28,
+									? "calc(100% - min(28px, 60%))"
+									: "min(28px, 60%)",
 							transform: "translate(-50%, -50%)",
 							cursor: `${handle}-resize`,
 						}}

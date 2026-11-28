@@ -129,6 +129,38 @@ test("the same highlight follows editor choices, Settings tabs and Home sort opt
 	const tab = tabs.getByRole("tab", { selected: true });
 	await tab.press("ArrowDown");
 	await expect(tabHighlight).toHaveAttribute("data-slide-count", "1");
+	await tabs.evaluate((list) => {
+		list.style.maxHeight = "54px";
+		list.style.overflowY = "auto";
+		for (const item of list.querySelectorAll<HTMLElement>('[role="tab"]'))
+			item.style.flexShrink = "0";
+		list.scrollTop = 12;
+	});
+	await expect.poll(() => tabs.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+	await expect
+		.poll(async () => {
+			const tabBox = await tab.boundingBox();
+			const highlightBox = await tabHighlight.boundingBox();
+			return Math.abs(tabBox!.y - highlightBox!.y);
+		})
+		.toBeLessThan(1);
+	await tab.evaluate((item) => {
+		item.style.width = "max-content";
+		item.style.alignSelf = "flex-start";
+		const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+		for (let label = walker.nextNode(); label; label = walker.nextNode()) {
+			if (!label.nodeValue?.trim()) continue;
+			label.nodeValue += " preferences and options";
+			break;
+		}
+	});
+	await expect
+		.poll(async () => {
+			const tabBox = await tab.boundingBox();
+			const highlightBox = await tabHighlight.boundingBox();
+			return Math.abs(tabBox!.width - highlightBox!.width);
+		})
+		.toBeLessThan(1);
 	await page.keyboard.press("Escape");
 
 	await page.getByRole("button", { name: "Home", exact: true }).click();

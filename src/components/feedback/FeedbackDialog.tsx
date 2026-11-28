@@ -164,16 +164,14 @@ export function FeedbackDialog({
 								"common.feedback.sentDescription",
 								"Your ticket has been logged for Recordly.",
 							)}
-							{sent.allowReply &&
-								(sent.replyEmail
-									? ` ${t(
-											"common.feedback.replyConfirmation",
-											"I’ll reach out from {{senderEmail}}.",
-											{
-												senderEmail: "youngchen3442@gmail.com",
-											},
-										)}`
-									: ` ${t("common.feedback.replyUnavailable", "Your email couldn't be shared.")}`)}
+							{sent.replyEmail
+								? ` ${t(
+										"common.feedback.replyConfirmation",
+										"I’ll reach out from {{senderEmail}}.",
+										{ senderEmail: "youngchen3442@gmail.com" },
+									)}`
+								: sent.allowReply &&
+									` ${t("common.feedback.replyUnavailable", "Your email couldn't be shared.")}`}
 						</Description>
 						<Button
 							variant="tertiary"

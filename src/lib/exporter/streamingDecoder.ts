@@ -63,6 +63,12 @@ export class StreamingVideoDecoder {
 	private readonly onDiagnostic?: ExportDiagnosticCallbacks["onDiagnostic"];
 	private readonly forceSoftwareDecode: boolean;
 	private readonly onSoftwareDecodeFallback?: () => void;
+	private softwareDecodeFallback = false;
+
+	private rememberSoftwareDecodeFallback = () => {
+		this.softwareDecodeFallback = true;
+		this.onSoftwareDecodeFallback?.();
+	};
 
 	private get cancelled() {
 		return this.abortController.signal.aborted;
@@ -105,6 +111,7 @@ export class StreamingVideoDecoder {
 
 		this.discardDemuxer();
 		this.metadata = null;
+		this.softwareDecodeFallback = false;
 		const { demuxer, mediaInfo } = await loadVideoDemuxerMetadata(
 			videoUrl,
 			this.abortController.signal,
@@ -194,8 +201,10 @@ export class StreamingVideoDecoder {
 			pendingFrames: this.pendingFrames,
 			maxDecodeQueue: this.maxDecodeQueue,
 			maxPendingFrames: this.maxPendingFrames,
-			forceSoftwareDecode: this.forceSoftwareDecode,
-			onSoftwareDecodeFallback: this.onSoftwareDecodeFallback,
+			get forceSoftwareDecode() {
+				return owner.forceSoftwareDecode || owner.softwareDecodeFallback;
+			},
+			onSoftwareDecodeFallback: this.rememberSoftwareDecodeFallback,
 			onCancel(handler: () => void) {
 				owner.cancellationHandlers.add(handler);
 				return () => {
@@ -304,8 +313,10 @@ export class StreamingVideoDecoder {
 			pendingFrames: this.pendingFrames,
 			maxDecodeQueue: this.maxDecodeQueue,
 			maxPendingFrames: this.maxPendingFrames,
-			forceSoftwareDecode: this.forceSoftwareDecode,
-			onSoftwareDecodeFallback: this.onSoftwareDecodeFallback,
+			get forceSoftwareDecode() {
+				return owner.forceSoftwareDecode || owner.softwareDecodeFallback;
+			},
+			onSoftwareDecodeFallback: this.rememberSoftwareDecodeFallback,
 			onCancel(handler: () => void) {
 				owner.cancellationHandlers.add(handler);
 				return () => {

@@ -145,6 +145,20 @@ describe("export route memory", () => {
 		expect(prepare().memory.config.forceSoftwareVideoDecode).toBeUndefined();
 	});
 
+	it("keeps the native fallback when only the browser encoder could be probed", async () => {
+		prepare().memory.finish({
+			result: { success: true, metrics: { totalElapsedMs: 1, fallbacks: ["rawvideo-native"] } },
+			cancelled: false,
+		});
+		const { memory } = prepare();
+		expect(memory.config.preferRawvideoNative).toBe(true);
+		memory.startBackgroundProbe();
+		await vi.advanceTimersByTimeAsync(LONG_EXPORT_PROBE_DELAY_MS);
+		memory.finish({ result: { success: true }, cancelled: false });
+		expect(probes.encode).not.toHaveBeenCalled();
+		expect(prepare().memory.config.preferRawvideoNative).toBe(true);
+	});
+
 	it("leaves smoke and benchmark exports on the routes they asked for", () => {
 		prepare().memory.finish({ result: softwareDecodeSuccess, cancelled: false });
 		const { memory, record } = prepare(vi.fn(), false);

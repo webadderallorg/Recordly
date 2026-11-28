@@ -259,6 +259,9 @@ test("large feedback uploads resume from the last saved chunk without creating a
 	await expect(modal.getByText("recording.webm", { exact: true })).toBeVisible();
 	await send.click();
 	await expect(modal.getByRole("alert")).toContainText("Could not send feedback");
+	await expect.poll(() => reports).toBe(1);
+	await reply.press("Space");
+	await expect(reply).not.toBeChecked();
 	await send.click();
 	await expect(page.getByRole("dialog", { name: "Support request sent" })).toContainText(
 		`I’ll reach out from ${replySender}.`,

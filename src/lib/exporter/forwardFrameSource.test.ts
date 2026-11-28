@@ -155,13 +155,10 @@ describe("forward-only decode backpressure", () => {
 		stubBufferingDecoder({ dequeueEvents: events });
 		const source = new ForwardFrameSource();
 		await source.initialize("/tmp/webcam.mp4");
-		const frame = source.getFrameAtTime(0).then(
-			() => "frame",
-			() => "error",
-		);
+		const frame = expect(source.getFrameAtTime(0)).resolves.toBeInstanceOf(VideoFrame);
 		// Well before the 8 s first-frame deadline that the old feed loop always hit.
 		await vi.advanceTimersByTimeAsync(1_000);
-		await expect(frame).resolves.toBe("frame");
+		await frame;
 		source.destroy();
 		expect(vi.getTimerCount()).toBe(0);
 	});

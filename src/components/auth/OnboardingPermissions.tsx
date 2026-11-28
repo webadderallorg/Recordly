@@ -150,10 +150,15 @@ export function OnboardingPermissions({
 				if (!result.success) throw new Error(t("permissionFailed"));
 			} else {
 				setAllowClicked((current) => ({ ...current, [permission]: true }));
-				const opened = await (permission === "screen"
-					? window.electronAPI.openScreenRecordingPreferences(testSetup || undefined)
-					: window.electronAPI.openAccessibilityPreferences(testSetup || undefined));
-				if (!opened.success) throw new Error(t("openSettingsFailed"));
+				try {
+					const opened = await (permission === "screen"
+						? window.electronAPI.openScreenRecordingPreferences(testSetup || undefined)
+						: window.electronAPI.openAccessibilityPreferences(testSetup || undefined));
+					if (!opened.success) throw new Error(t("openSettingsFailed"));
+				} catch (error) {
+					setAllowClicked((current) => ({ ...current, [permission]: false }));
+					throw error;
+				}
 				if (testSetup)
 					setSimulatedMissing((current) => ({ ...current, [permission]: false }));
 			}

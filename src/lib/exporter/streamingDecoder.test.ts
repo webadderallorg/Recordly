@@ -834,7 +834,7 @@ describe("StreamingVideoDecoder decode failures", () => {
 			);
 		}
 
-		it("reports when a software replay rescued a stalled hardware decode", async () => {
+		it("reports a software rescue and uses it for later runs of the same source", async () => {
 			const configured: string[] = [];
 			stubHardwareStallDecoder(configured);
 			vi.useFakeTimers();
@@ -848,6 +848,10 @@ describe("StreamingVideoDecoder decode failures", () => {
 				await completion;
 				expect(configured).toEqual(["default", "prefer-software"]);
 				expect(onFrame).toHaveBeenCalledTimes(120);
+
+				await decoder.decodeAll(30, undefined, undefined, onFrame);
+				expect(configured).toEqual(["default", "prefer-software", "prefer-software"]);
+				expect(onFrame).toHaveBeenCalledTimes(240);
 				expect(rescued).toHaveBeenCalledOnce();
 			} finally {
 				vi.useRealTimers();

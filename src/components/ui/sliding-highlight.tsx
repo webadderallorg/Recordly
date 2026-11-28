@@ -10,6 +10,10 @@ function offsetWithin(item: HTMLElement, group: HTMLElement) {
 		y += node.offsetTop;
 		node = node.offsetParent as HTMLElement | null;
 	}
+	for (let parent = item.parentElement; parent && parent !== group; parent = parent.parentElement) {
+		x -= parent.scrollLeft;
+		y -= parent.scrollTop;
+	}
 	return { x, y };
 }
 
@@ -164,6 +168,7 @@ export function SlidingHighlight({
 			if (preview) place(preview, active === current ? undefined : active, controls, animate);
 		};
 		const update = () => refresh(true);
+		const handleScroll = () => refresh(false);
 		const states = new MutationObserver(update);
 		states.observe(group, {
 			attributes: true,
@@ -180,6 +185,7 @@ export function SlidingHighlight({
 				"aria-pressed",
 			],
 			childList: true,
+			characterData: true,
 			subtree: true,
 		});
 		const size = new ResizeObserver(update);
@@ -192,6 +198,7 @@ export function SlidingHighlight({
 		};
 		reducedMotion.addEventListener("change", handleMotionChange);
 		finePointer.addEventListener("change", update);
+		group.addEventListener("scroll", handleScroll, true);
 		group.setAttribute("data-sliding-highlight-ready", "");
 		refresh(false);
 		return () => {
@@ -201,6 +208,7 @@ export function SlidingHighlight({
 			preview?.animation?.cancel();
 			reducedMotion.removeEventListener("change", handleMotionChange);
 			finePointer.removeEventListener("change", update);
+			group.removeEventListener("scroll", handleScroll, true);
 			group.removeAttribute("data-sliding-highlight-ready");
 			highlight.removeAttribute("data-visible");
 			preview?.element.removeAttribute("data-visible");

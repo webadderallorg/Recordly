@@ -139,6 +139,32 @@ test("Shift preserves the starting crop ratio, cancel restores and done keeps it
 	expect(restored.height).toBeCloseTo(saved.height, 0);
 });
 
+test("moves a narrow crop without resizing it", async ({ page }) => {
+	await openCrop(page);
+	const surface = await page.getByTestId("crop-surface").boundingBox();
+	const videoWidth = await page
+		.locator("video")
+		.first()
+		.evaluate((video: HTMLVideoElement) => video.videoWidth);
+	if (!surface) throw new Error("Missing crop surface");
+	await page.getByRole("button", { name: /^Crop details/ }).click();
+	const width = page.getByRole("spinbutton", { name: "Width (px)", exact: true });
+	await width.fill(String(Math.floor((26 / surface.width) * videoWidth)));
+	await width.press("Enter");
+	await page.keyboard.press("Escape");
+
+	const before = await selection(page);
+	expect(before.width).toBeLessThan(28);
+	await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(before.x + before.width / 2 + 30, before.y + before.height / 2);
+	await page.mouse.up();
+
+	const after = await selection(page);
+	expect(after.x - before.x).toBeCloseTo(30, 0);
+	expect(after.width).toBeCloseTo(before.width, 0);
+});
+
 test("switches visible crop presets and enters custom ratios from the size control", async ({
 	page,
 }) => {

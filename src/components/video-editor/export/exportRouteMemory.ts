@@ -31,17 +31,6 @@ type Probe = (config: VideoExporterConfig, signal: AbortSignal) => Promise<boole
  */
 const PROBES: Partial<{ [route in RememberedExportRoute]: Probe }> = {
 	"software-video-decode": (config, signal) => probeHardwareVideoDecode(config.videoUrl, signal),
-	"rawvideo-native": (config, signal) =>
-		probeHardwareH264Encode(
-			{
-				width: config.width,
-				height: config.height,
-				frameRate: config.frameRate,
-				bitrate: config.bitrate,
-				annexB: true,
-			},
-			signal,
-		),
 	"software-encoding": (config, signal) =>
 		probeHardwareH264Encode(
 			{
@@ -50,7 +39,6 @@ const PROBES: Partial<{ [route in RememberedExportRoute]: Probe }> = {
 				frameRate: config.frameRate,
 				bitrate: config.bitrate,
 				codec: config.codec,
-				annexB: false,
 			},
 			signal,
 		),

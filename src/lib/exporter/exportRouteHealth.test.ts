@@ -92,6 +92,19 @@ describe("remembered export routes", () => {
 		});
 	});
 
+	it("preserves the probe cooldown when the same device needs the fallback again", () => {
+		const storage = memoryStorage();
+		const route = "software-video-decode";
+		rememberRoutes([route], device, 0, storage);
+		markRouteProbed(route, DAY, storage);
+		releaseRoutes([route], DAY, storage);
+		rememberRoutes([route], device, DAY + 1, storage);
+		expect(readRouteHealthEntry(route, storage)?.lastProbedAt).toBe(DAY);
+
+		rememberRoutes([route], `${device} driver-update`, DAY + 2, storage);
+		expect(readRouteHealthEntry(route, storage)?.lastProbedAt).toBeUndefined();
+	});
+
 	it("ignores corrupt storage and keeps exporting without memory", () => {
 		const storage = memoryStorage();
 		storage.values.set("recordly.exportRouteHealth.v1", "{not json");

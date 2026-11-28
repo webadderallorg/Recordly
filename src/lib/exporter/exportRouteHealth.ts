@@ -139,6 +139,7 @@ export function rememberRoutes(
 			recordedAt: now,
 			expiresAt: now + routeMemoryTtlMs(strikes),
 			strikes,
+			lastProbedAt: previous?.fingerprint === fingerprint ? previous.lastProbedAt : undefined,
 		};
 		recorded.push(route);
 	}

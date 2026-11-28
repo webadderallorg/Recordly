@@ -125,7 +125,6 @@ export async function probeHardwareH264Encode(
 		frameRate: number;
 		bitrate: number;
 		codec?: string;
-		annexB: boolean;
 	},
 	signal: AbortSignal,
 ): Promise<boolean> {
@@ -137,7 +136,6 @@ export async function probeHardwareH264Encode(
 		bitrate: options.bitrate,
 		framerate: options.frameRate,
 		hardwareAcceleration: "prefer-hardware",
-		...(options.annexB ? { avc: { format: "annexb" as const } } : {}),
 	};
 	let encoder: VideoEncoder | undefined;
 	try {
