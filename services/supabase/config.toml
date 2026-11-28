@@ -6,3 +6,8 @@ verify_jwt = false
 
 [functions.submit-export-error]
 verify_jwt = false
+
+[functions.send-welcome-email]
+# The function accepts only the dedicated scheduler secret.
+verify_jwt = false
+static_files = ["./functions/send-welcome-email/signature.png"]
