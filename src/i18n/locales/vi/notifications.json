@@ -36,6 +36,7 @@
 	"timelineDuplicateNoRoom": "Không đủ chỗ trên dòng thời gian để nhân bản mục này.",
 	"waylandScreenCastMissing": "Để ghi màn hình trên Wayland, cần có cổng chia sẻ màn hình ScreenCast. Hãy cài cổng phù hợp với môi trường desktop của bạn hoặc chuyển sang phiên X11 rồi thử lại.",
 	"startRecordingFailed": "Không thể bắt đầu ghi",
+	"recordAppendUnavailable": "Hãy lưu dự án trước rồi thử lại.",
 	"saveRecordingFailed": "Không lưu được bản ghi.",
 	"noFrames": "Chưa ghi được khung hình nào. Vui lòng ghi lại.",
 	"finishRecordingFailed": "Không hoàn tất được bản ghi. Bạn vẫn có thể tìm thấy bản ghi trong mục Dự án.",

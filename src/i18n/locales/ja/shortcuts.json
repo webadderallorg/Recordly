@@ -15,5 +15,30 @@
 		"deleteSelectedAlt": "選択項目を削除（代替）",
 		"panTimeline": "タイムラインを移動",
 		"zoomTimeline": "タイムラインを拡大・縮小"
+	},
+	"recording": {
+		"title": "録画（どのアプリでも有効）",
+		"pauseResume": "録画の一時停止 / 再開",
+		"pauseResumeHint": "他のアプリを使用中でも動作します。Ctrl/Cmd または Alt/Option を含めるか、ファンクションキーを使用してください。",
+		"zoomMarker": "ズームポイントをマーク",
+		"pressKeys": "キーを押してください…",
+		"off": "オフ",
+		"change": "一時停止のショートカットを変更（現在: {{binding}}）",
+		"turnOff": "オフにする",
+		"reset": "リセット",
+		"saved": "一時停止のショートカットを {{binding}} に設定しました",
+		"disabled": "一時停止のショートカットをオフにしました",
+		"unsupportedKey": "文字、数字、ファンクションキー、Space、または矢印キーを使用してください。",
+		"metaKeyUnsupported": "このショートカットには Windows キーを使えません。Ctrl または Alt を使ってください。",
+		"controlKeyUnsupported": "このショートカットには Control キーを使えません。Command または Option を使ってください。",
+		"unavailableWhileRecording": "この録画では {{binding}} を有効にできませんでした。別のアプリが使用している可能性があります。一時停止ボタンを使ってください。",
+		"errors": {
+			"invalid": "無効なショートカットです。",
+			"unsupportedKey": "文字、数字、ファンクションキー、Space、矢印キーのいずれかを使ってください。",
+			"needsModifier": "入力の妨げにならないよう、Ctrl/Cmd または Alt/Option を含めてください。",
+			"zoomMarkerConflict": "このショートカットはズームマーカーに使われています。",
+			"inUse": "このショートカットは別のアプリが使用しています。",
+			"saveFailed": "ショートカットを保存できませんでした。"
+		}
 	}
 }

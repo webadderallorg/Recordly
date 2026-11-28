@@ -15,5 +15,30 @@
 		"deleteSelectedAlt": "Selectie verwijderen (alt)",
 		"panTimeline": "Tijdlijn verschuiven",
 		"zoomTimeline": "Tijdlijn zoomen"
+	},
+	"recording": {
+		"title": "Opnemen (werkt in elke app)",
+		"pauseResume": "Opname pauzeren / hervatten",
+		"pauseResumeHint": "Werkt ook terwijl je in andere apps bent. Gebruik Ctrl/Cmd of Alt/Option, of een functietoets.",
+		"zoomMarker": "Zoompunt markeren",
+		"pressKeys": "Druk op toetsen…",
+		"off": "Uit",
+		"change": "Pauzesneltoets wijzigen, nu {{binding}}",
+		"turnOff": "Uitzetten",
+		"reset": "Herstellen",
+		"saved": "Pauzesneltoets ingesteld op {{binding}}",
+		"disabled": "Pauzesneltoets uitgezet",
+		"unsupportedKey": "Gebruik een letter, cijfer, functietoets, spatiebalk of pijltoets.",
+		"metaKeyUnsupported": "De Windows-toets kan geen deel uitmaken van deze sneltoets. Gebruik Ctrl of Alt.",
+		"controlKeyUnsupported": "De Control-toets kan geen deel uitmaken van deze sneltoets. Gebruik Command of Option.",
+		"unavailableWhileRecording": "{{binding}} kon voor deze opname niet worden ingeschakeld. Mogelijk gebruikt een andere app deze sneltoets. Gebruik de pauzeknop.",
+		"errors": {
+			"invalid": "Ongeldige sneltoets.",
+			"unsupportedKey": "Gebruik een letter, cijfer, functietoets, spatie of pijltoets.",
+			"needsModifier": "Gebruik Ctrl/Cmd of Alt/Option zodat de sneltoets het typen niet stoort.",
+			"zoomMarkerConflict": "Deze sneltoets wordt al gebruikt voor zoommarkeringen.",
+			"inUse": "Een andere app gebruikt deze sneltoets al.",
+			"saveFailed": "De sneltoets kon niet worden opgeslagen."
+		}
 	}
 }

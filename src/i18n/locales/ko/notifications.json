@@ -36,6 +36,7 @@
 	"timelineDuplicateNoRoom": "이 항목을 복제할 공간이 없습니다.",
 	"waylandScreenCastMissing": "Wayland에서 화면을 녹화하려면 ScreenCast 포털이 필요합니다. 데스크톱 환경에 맞는 화면 공유 포털을 설치하거나 X11 세션으로 전환한 뒤 다시 시도하세요.",
 	"startRecordingFailed": "녹화를 시작하지 못했습니다",
+	"recordAppendUnavailable": "먼저 프로젝트를 저장한 후 다시 시도하세요.",
 	"saveRecordingFailed": "녹화 파일을 저장하지 못했습니다.",
 	"noFrames": "동영상 프레임이 캡처되지 않았습니다. 다시 녹화하세요.",
 	"finishRecordingFailed": "녹화를 마무리하지 못했습니다. 프로젝트에서 녹화 파일을 찾을 수 있습니다.",

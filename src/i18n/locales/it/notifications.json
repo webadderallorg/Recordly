@@ -36,6 +36,7 @@
 	"timelineDuplicateNoRoom": "Non c’è spazio per duplicare questo elemento.",
 	"waylandScreenCastMissing": "Per registrare lo schermo su Wayland serve un portale ScreenCast. Installa il portale di condivisione dello schermo per il tuo ambiente desktop oppure passa a una sessione X11 e riprova.",
 	"startRecordingFailed": "Impossibile avviare la registrazione",
+	"recordAppendUnavailable": "Salva prima il progetto, poi riprova.",
 	"saveRecordingFailed": "Impossibile salvare la registrazione.",
 	"noFrames": "Non è stato acquisito alcun fotogramma. Registra di nuovo.",
 	"finishRecordingFailed": "Impossibile completare la registrazione. Potrebbe essere ancora disponibile in Progetti.",

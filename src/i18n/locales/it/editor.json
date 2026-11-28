@@ -1,6 +1,7 @@
 {
 	"socials": "Social",
 	"projectRecovered": "È stata recuperata la versione salvata precedente",
+	"recordAppendProjectUnavailable": "Impossibile riaprire il progetto, quindi la nuova registrazione è stata aperta da sola.",
 	"aspectRatio": {
 		"native": "Originale",
 		"widescreen": "Panoramico",

@@ -15,5 +15,30 @@
 		"deleteSelectedAlt": "Ausgewählte löschen (Alt)",
 		"panTimeline": "Zeitleiste verschieben",
 		"zoomTimeline": "Zeitleiste zoomen"
+	},
+	"recording": {
+		"title": "Aufnahme (funktioniert in jeder App)",
+		"pauseResume": "Aufnahme pausieren / fortsetzen",
+		"pauseResumeHint": "Funktioniert auch, während du in anderen Apps bist. Verwende Strg/Cmd oder Alt/Option oder eine Funktionstaste.",
+		"zoomMarker": "Zoompunkt markieren",
+		"pressKeys": "Tasten drücken…",
+		"off": "Aus",
+		"change": "Pausen-Tastenkürzel ändern, derzeit {{binding}}",
+		"turnOff": "Ausschalten",
+		"reset": "Zurücksetzen",
+		"saved": "Pausen-Tastenkürzel auf {{binding}} gesetzt",
+		"disabled": "Pausen-Tastenkürzel ausgeschaltet",
+		"unsupportedKey": "Verwende einen Buchstaben, eine Zahl, eine Funktionstaste, die Leertaste oder eine Pfeiltaste.",
+		"metaKeyUnsupported": "Die Windows-Taste kann nicht Teil dieses Kürzels sein. Verwende Strg oder Alt.",
+		"controlKeyUnsupported": "Die Control-Taste kann nicht Teil dieses Kürzels sein. Verwende Befehl oder Wahl.",
+		"unavailableWhileRecording": "{{binding}} konnte für diese Aufnahme nicht aktiviert werden. Möglicherweise verwendet eine andere App das Kürzel. Verwende stattdessen die Pause-Schaltfläche.",
+		"errors": {
+			"invalid": "Ungültiges Kürzel.",
+			"unsupportedKey": "Verwende einen Buchstaben, eine Ziffer, eine Funktionstaste, die Leertaste oder eine Pfeiltaste.",
+			"needsModifier": "Verwende Strg/Cmd oder Alt/Option, damit das Kürzel nicht beim Tippen stört.",
+			"zoomMarkerConflict": "Dieses Kürzel wird bereits für Zoom-Markierungen verwendet.",
+			"inUse": "Eine andere App verwendet dieses Kürzel bereits.",
+			"saveFailed": "Das Kürzel konnte nicht gespeichert werden."
+		}
 	}
 }

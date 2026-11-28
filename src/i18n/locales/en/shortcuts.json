@@ -29,6 +29,16 @@
 		"saved": "Pause shortcut set to {{binding}}",
 		"disabled": "Pause shortcut turned off",
 		"unsupportedKey": "Use a letter, number, function key, Space or an arrow key.",
-		"metaKeyUnsupported": "The Windows key can't be part of this shortcut. Use Ctrl or Alt."
+		"metaKeyUnsupported": "The Windows key can't be part of this shortcut. Use Ctrl or Alt.",
+		"controlKeyUnsupported": "The Control key can't be part of this shortcut. Use Command or Option.",
+		"unavailableWhileRecording": "{{binding}} couldn't be turned on for this recording. Another app may be using it. Use the pause button instead.",
+		"errors": {
+			"invalid": "Invalid shortcut.",
+			"unsupportedKey": "Use a letter, number, function key, Space or an arrow key.",
+			"needsModifier": "Include Ctrl/Cmd or Alt/Option so the shortcut doesn't interfere with typing.",
+			"zoomMarkerConflict": "That shortcut is already used for zoom markers.",
+			"inUse": "Another app is already using that shortcut.",
+			"saveFailed": "The shortcut couldn't be saved."
+		}
 	}
 }

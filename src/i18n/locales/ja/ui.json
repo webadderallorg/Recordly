@@ -129,6 +129,8 @@
 	"sharedVideoCarousel": "共有動画のカルーセル",
 	"recordYourFirstVideo": "最初の動画を録画",
 	"recordNew": "新しく録画",
+	"recordAndAdd": "録画して追加",
+	"recordAndAddHint": "別のテイクを録画して、このプロジェクトの最後に追加します",
 	"sidebarAnnouncements": "サイドバーのお知らせ",
 	"couldNotOpenLink": "リンクを開けませんでした",
 	"learnMore": "詳しく見る",

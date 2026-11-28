@@ -15,5 +15,30 @@
 		"deleteSelectedAlt": "刪除所選物件（Alt）",
 		"panTimeline": "平移時間軸",
 		"zoomTimeline": "縮放時間軸"
+	},
+	"recording": {
+		"title": "錄製（在任何應用程式中皆可用）",
+		"pauseResume": "暫停 / 繼續錄製",
+		"pauseResumeHint": "在其他應用程式中也能使用。請包含 Ctrl/Cmd 或 Alt/Option，或使用功能鍵。",
+		"zoomMarker": "標記縮放點",
+		"pressKeys": "請按鍵…",
+		"off": "關閉",
+		"change": "變更暫停快速鍵，目前為 {{binding}}",
+		"turnOff": "關閉",
+		"reset": "重設",
+		"saved": "暫停快速鍵已設為 {{binding}}",
+		"disabled": "暫停快速鍵已關閉",
+		"unsupportedKey": "請使用字母、數字、功能鍵、空白鍵或方向鍵。",
+		"metaKeyUnsupported": "此快捷鍵不能包含 Windows 鍵。請使用 Ctrl 或 Alt。",
+		"controlKeyUnsupported": "此快捷鍵不能包含 Control 鍵。請使用 Command 或 Option。",
+		"unavailableWhileRecording": "無法為此錄製啟用 {{binding}}，可能有其他應用程式正在使用。請改用暫停按鈕。",
+		"errors": {
+			"invalid": "快捷鍵無效。",
+			"unsupportedKey": "請使用字母、數字、功能鍵、空白鍵或方向鍵。",
+			"needsModifier": "請加入 Ctrl/Cmd 或 Alt/Option，以免快捷鍵干擾輸入。",
+			"zoomMarkerConflict": "此快捷鍵已用於縮放標記。",
+			"inUse": "其他應用程式已在使用此快捷鍵。",
+			"saveFailed": "無法儲存快捷鍵。"
+		}
 	}
 }

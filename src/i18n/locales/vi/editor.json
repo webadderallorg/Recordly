@@ -1,6 +1,7 @@
 {
 	"socials": "Mạng xã hội",
 	"projectRecovered": "Đã khôi phục bản lưu trước",
+	"recordAppendProjectUnavailable": "Không thể mở lại dự án nên bản ghi mới được mở riêng.",
 	"aspectRatio": {
 		"native": "Gốc",
 		"widescreen": "Màn hình rộng",

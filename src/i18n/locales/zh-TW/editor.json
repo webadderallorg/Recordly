@@ -1,6 +1,7 @@
 {
 	"socials": "社群媒體",
 	"projectRecovered": "已復原上一個儲存的版本",
+	"recordAppendProjectUnavailable": "無法重新開啟專案，因此新錄製已單獨開啟。",
 	"aspectRatio": {
 		"native": "原始比例",
 		"widescreen": "寬螢幕",

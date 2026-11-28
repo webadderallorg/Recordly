@@ -1,6 +1,7 @@
 {
 	"socials": "Sosyal Medya",
 	"projectRecovered": "Önceki kaydedilen sürüm kurtarıldı",
+	"recordAppendProjectUnavailable": "Proje yeniden açılamadı, bu yüzden yeni kayıt ayrı açıldı.",
 	"aspectRatio": {
 		"native": "Özgün",
 		"widescreen": "Geniş Ekran",

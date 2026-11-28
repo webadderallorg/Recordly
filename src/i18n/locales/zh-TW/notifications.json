@@ -36,6 +36,7 @@
 	"timelineDuplicateNoRoom": "沒有足夠空間複製此項目。",
 	"waylandScreenCastMissing": "在 Wayland 上錄製螢幕需要 ScreenCast 入口服務。請安裝適用於目前桌面環境的螢幕分享入口服務，或切換至 X11 工作階段後再試一次。",
 	"startRecordingFailed": "無法開始錄影",
+	"recordAppendUnavailable": "請先儲存專案，然後再試一次。",
 	"saveRecordingFailed": "無法儲存錄影檔案。",
 	"noFrames": "未擷取到影片畫面。請重新錄影。",
 	"finishRecordingFailed": "無法完成錄影。你仍可能在「專案」中找到錄影檔案。",

@@ -1,6 +1,7 @@
 {
 	"socials": "소셜 미디어",
 	"projectRecovered": "이전에 저장한 버전을 복구했습니다",
+	"recordAppendProjectUnavailable": "프로젝트를 다시 열 수 없어 새 녹화가 따로 열렸습니다.",
 	"aspectRatio": {
 		"native": "원본",
 		"widescreen": "와이드스크린",

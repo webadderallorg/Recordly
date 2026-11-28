@@ -36,6 +36,7 @@
 	"timelineDuplicateNoRoom": "Il n’y a pas assez de place pour dupliquer cet élément.",
 	"waylandScreenCastMissing": "L’enregistrement d’écran sous Wayland nécessite un portail ScreenCast. Installez le portail de partage d’écran de votre environnement de bureau ou passez à une session X11 et réessayez.",
 	"startRecordingFailed": "Impossible de démarrer l’enregistrement",
+	"recordAppendUnavailable": "Enregistrez d'abord le projet, puis réessayez.",
 	"saveRecordingFailed": "Impossible d’enregistrer la capture.",
 	"noFrames": "Aucune image vidéo n’a été capturée. Veuillez recommencer.",
 	"finishRecordingFailed": "Impossible de terminer l’enregistrement. Il est peut-être encore disponible dans Projets.",

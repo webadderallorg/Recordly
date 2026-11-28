@@ -1,6 +1,7 @@
 {
 	"socials": "Redes sociais",
 	"projectRecovered": "A versão salva anterior foi recuperada",
+	"recordAppendProjectUnavailable": "Não foi possível reabrir o projeto, então a nova gravação foi aberta separadamente.",
 	"aspectRatio": {
 		"native": "Original",
 		"widescreen": "Tela ampla",

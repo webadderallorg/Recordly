@@ -1,6 +1,7 @@
 {
 	"socials": "社交媒体",
 	"projectRecovered": "已恢复上一个保存的版本",
+	"recordAppendProjectUnavailable": "无法重新打开项目，因此新录制已单独打开。",
 	"aspectRatio": {
 		"native": "原始比例",
 		"widescreen": "宽屏",

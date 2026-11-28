@@ -1,6 +1,7 @@
 {
 	"socials": "Réseaux sociaux",
 	"projectRecovered": "La version enregistrée précédente a été récupérée",
+	"recordAppendProjectUnavailable": "Impossible de rouvrir le projet, le nouvel enregistrement a donc été ouvert séparément.",
 	"aspectRatio": {
 		"native": "Original",
 		"widescreen": "Écran large",
