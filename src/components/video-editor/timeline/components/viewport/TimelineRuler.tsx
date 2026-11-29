@@ -1,16 +1,21 @@
 import { useTimelineContext } from "dnd-timeline";
+import { CLIP_SEAM_GAP_PX, getPlayheadDisplayTime } from "../../core/clipPresentation";
+import { useTimelinePresentation } from "../../core/TimelinePresentation";
 import { calculateAxisScale, formatTimeLabel } from "../../core/time";
 import { TIMELINE_AXIS_HEIGHT_PX } from "../../timelineLayout";
 
 export default function TimelineRuler({ videoDurationMs }: { videoDurationMs: number }) {
-	const { direction, range, sidebarWidth, valueToPixels } = useTimelineContext();
+	const { direction, range, sidebarWidth, valueToPixels, pixelsToValue } = useTimelineContext();
+	const { clips } = useTimelinePresentation();
 	const sideProperty = direction === "rtl" ? "right" : "left";
 	const inlinePadding = "var(--timeline-inline-padding, 0px)";
 	const visibleMs = range.end - range.start;
 	const widthPx = valueToPixels(visibleMs);
 	const { intervalMs } = calculateAxisScale(visibleMs, widthPx);
-	const firstTick = Math.ceil(Math.max(0, range.start) / intervalMs);
-	const lastTick = Math.floor(Math.min(videoDurationMs, range.end) / intervalMs);
+	// A nearby tick can move into view when the adjoining clip is inset at a seam.
+	const seamInsetMs = clips.length > 1 ? pixelsToValue(CLIP_SEAM_GAP_PX / 2) : 0;
+	const firstTick = Math.ceil(Math.max(0, range.start - seamInsetMs) / intervalMs);
+	const lastTick = Math.floor(Math.min(videoDurationMs, range.end + seamInsetMs) / intervalMs);
 	const tickCount =
 		videoDurationMs > 0 && widthPx > 0 ? Math.max(0, lastTick - firstTick + 1) : 0;
 
@@ -23,8 +28,9 @@ export default function TimelineRuler({ videoDurationMs }: { videoDurationMs: nu
 		>
 			{Array.from({ length: tickCount }, (_, index) => {
 				const timeMs = (firstTick + index) * intervalMs;
+				const offsetPx = valueToPixels(getPlayheadDisplayTime(timeMs, clips) - range.start);
+				if (offsetPx < 0 || offsetPx > widthPx) return null;
 				const label = formatTimeLabel(timeMs, intervalMs);
-				const offsetPx = valueToPixels(timeMs - range.start);
 				// Translate percentages measure the label's own width, including punctuation.
 				const labelShift = `clamp(calc(-${offsetPx}px - ${inlinePadding}), -50%, calc(${widthPx - offsetPx}px + ${inlinePadding} - 100%))`;
 				const labelTranslate =

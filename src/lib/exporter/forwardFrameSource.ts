@@ -396,7 +396,11 @@ export class ForwardFrameSource {
 	private async seekTo(targetSec: number): Promise<void> {
 		const decoder = this.decoder;
 		const config = this.decoderConfig;
-		if (!decoder || !config || decoder.state === "closed") return;
+		if (!decoder || !config) return;
+		if (decoder.state === "closed") {
+			if (this.decodeError) throw this.decodeError;
+			return;
+		}
 		const previousReader = this.reader;
 		// Replacing the reader retires the old feed: it checks ownership before every decode.
 		this.reader = null;

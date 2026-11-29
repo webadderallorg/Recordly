@@ -98,7 +98,8 @@ export default function PlaybackCursor({
 	const offset = valueToPixels(getPlayheadDisplayTime(clampedTime, clips) - range.start);
 
 	const expanded = isHovered || isDragging || isLoading;
-	// Keep the original handle inside the pill even when it shifts at an edge.
+	// Keep the original handle inside the pill at either edge. Apply the inset immediately
+	// during scrubbing so the pill stays inside the scroll viewport.
 	const edgeInset = (PLAYHEAD_PILL_WIDTH_PX - PLAYHEAD_HANDLE_WIDTH_PX) / 2;
 	const width = valueToPixels(range.end - range.start);
 	const capShift = Math.max(0, edgeInset - offset) - Math.max(0, edgeInset - (width - offset));
@@ -127,7 +128,10 @@ export default function PlaybackCursor({
 						event.stopPropagation();
 						setIsDragging(true);
 					}}
-					className="absolute -top-2 h-4 rounded-full bg-red-500 text-white cursor-ew-resize pointer-events-auto overflow-hidden transition-[width,transform] duration-150 motion-reduce:transition-none"
+					className={cn(
+						"absolute -top-2 h-4 rounded-full bg-red-500 text-white cursor-ew-resize pointer-events-auto overflow-hidden duration-150 motion-reduce:transition-none",
+						isDragging ? "transition-[width]" : "transition-[width,transform]",
+					)}
 					style={{
 						width: expanded ? PLAYHEAD_PILL_WIDTH_PX : PLAYHEAD_HANDLE_WIDTH_PX,
 						left: "50%",

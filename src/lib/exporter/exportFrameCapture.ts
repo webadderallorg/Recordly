@@ -9,18 +9,13 @@ const CONTENT_MIN_CHANNEL = 24;
 const CHECK_EVERY_FRAMES = 15;
 const LAST_CHECKED_FRAME = 300;
 const PASSES_NEEDED = 3;
-// A zoom into a dark corner can render one black frame from a bright source; a broken
-// renderer stays black.
-const BLANK_RENDERS_NEEDED = 3;
 
 export type FrameCheckVerdict = "ok" | "capture-blank" | "render-blank" | "inconclusive";
 
-/** The renderer drew nothing although the source frame has a picture. */
+/** A capture was black even though the rendered canvas had a picture. */
 export class BlankRenderedFrameError extends Error {
 	constructor(frameIndex: number) {
-		super(
-			`Rendered export frame ${frameIndex} is blank although its source frame has a picture`,
-		);
+		super(`Export frame ${frameIndex} is blank although the rendered canvas has a picture`);
 		this.name = "BlankRenderedFrameError";
 	}
 }
@@ -37,7 +32,6 @@ type FrameInit = { timestamp: number; duration?: number };
 export class ExportFrameCapture {
 	cpuReadback: boolean;
 	private passes = 0;
-	private blankRenders = 0;
 	private settled = false;
 	private sampler: CanvasRenderingContext2D | null | undefined;
 	private readback: { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } | null =
@@ -56,7 +50,6 @@ export class ExportFrameCapture {
 	/** Start checking again, for a restarted attempt. The capture mode is kept. */
 	resetCheck(): void {
 		this.passes = 0;
-		this.blankRenders = 0;
 		this.settled = false;
 	}
 
@@ -82,13 +75,12 @@ export class ExportFrameCapture {
 	}
 
 	/**
-	 * Check a rendered frame before it is encoded. Switches capture to CPU readback when
-	 * GPU capture is black, and throws BlankRenderedFrameError when the canvas itself is
-	 * black although the source has a picture, so recovery can try another renderer.
+	 * Compare the canvas with the frame captured from it before encoding. A bright canvas
+	 * with black GPU capture switches to CPU readback. Recovery can try another renderer
+	 * if CPU readback also gives a black frame from a bright canvas.
 	 */
 	verify(
 		frameIndex: number,
-		source: VideoFrame | null,
 		getCanvas: () => HTMLCanvasElement,
 		{ checkCapture }: { checkCapture: boolean },
 	): FrameCheckVerdict | null {
@@ -105,20 +97,8 @@ export class ExportFrameCapture {
 			return null;
 		}
 		const rendered = this.brightness(canvas);
-		if (rendered === null) return null;
-		if (source && rendered <= BLANK_MAX_CHANNEL) {
-			const sourceBrightness = this.brightness(source);
-			if (sourceBrightness !== null && sourceBrightness >= CONTENT_MIN_CHANNEL) {
-				if (++this.blankRenders >= BLANK_RENDERS_NEEDED) {
-					this.settle("render-blank", frameIndex, { source: sourceBrightness, rendered });
-					throw new BlankRenderedFrameError(frameIndex);
-				}
-				return null;
-			}
-		}
-		this.blankRenders = 0;
-		// A dark title card or a black screen proves nothing either way.
-		if (rendered < CONTENT_MIN_CHANNEL) return null;
+		// Crops, zooms and masks can legitimately leave a bright source outside the canvas.
+		if (rendered === null || rendered < CONTENT_MIN_CHANNEL) return null;
 		if (checkCapture) {
 			let captured: number | null = null;
 			try {

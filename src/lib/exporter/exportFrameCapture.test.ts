@@ -50,7 +50,6 @@ afterEach(() => {
 const canvas = (brightness: number, gpuCapture?: number) =>
 	({ width: 64, height: 36, brightness, gpuCapture }) as unknown as HTMLCanvasElement &
 		FakeCanvas;
-const source = (brightness: number) => ({ brightness }) as unknown as VideoFrame;
 const brightnessOf = (frame: VideoFrame) => (frame as unknown as Flat).brightness;
 
 describe("export frame capture check", () => {
@@ -61,9 +60,7 @@ describe("export frame capture check", () => {
 		const rendered = canvas(180, 0);
 		expect(brightnessOf(capture.createFrame(rendered, { timestamp: 0 }))).toBe(0);
 
-		expect(capture.verify(0, source(200), () => rendered, { checkCapture: true })).toBe(
-			"capture-blank",
-		);
+		expect(capture.verify(0, () => rendered, { checkCapture: true })).toBe("capture-blank");
 		expect(capture.cpuReadback).toBe(true);
 		expect(onCpuReadbackFallback).toHaveBeenCalledOnce();
 		expect(onDiagnostic).toHaveBeenCalledWith(
@@ -73,38 +70,37 @@ describe("export frame capture check", () => {
 		// The encoder now gets the picture the canvas rendered.
 		expect(brightnessOf(capture.createFrame(rendered, { timestamp: 1 }))).toBe(180);
 		for (const frame of [15, 30, 45])
-			capture.verify(frame, source(200), () => rendered, { checkCapture: true });
+			capture.verify(frame, () => rendered, { checkCapture: true });
 		expect(onDiagnostic).toHaveBeenLastCalledWith(
 			"frame-check",
 			expect.objectContaining({ verdict: "ok", capture: "cpu-readback" }),
 		);
 	});
 
-	it("fails the renderer when the canvas stays black although the source has a picture", () => {
-		const capture = new ExportFrameCapture();
-		const black = canvas(0);
-		expect(capture.verify(0, source(200), () => black, { checkCapture: true })).toBeNull();
-		expect(capture.verify(15, source(200), () => black, { checkCapture: true })).toBeNull();
-		expect(() => capture.verify(30, source(200), () => black, { checkCapture: true })).toThrow(
+	it("reports a capture failure if CPU readback is also black while the canvas has a picture", () => {
+		const capture = new ExportFrameCapture({ cpuReadback: true });
+		const rendered = canvas(150, 0);
+		vi.spyOn(capture, "createFrame").mockReturnValue(
+			new VideoFrame(rendered, { timestamp: 0 }),
+		);
+		expect(() => capture.verify(0, () => rendered, { checkCapture: true })).toThrow(
 			BlankRenderedFrameError,
 		);
 	});
 
-	it("does not fail a zoom into a dark area that recovers", () => {
+	it("keeps checking capture after a dark opening", () => {
 		const capture = new ExportFrameCapture();
-		capture.verify(0, source(200), () => canvas(0), { checkCapture: true });
-		capture.verify(15, source(200), () => canvas(150), { checkCapture: true });
-		capture.verify(30, source(200), () => canvas(0), { checkCapture: true });
-		expect(() =>
-			capture.verify(45, source(200), () => canvas(0), { checkCapture: true }),
-		).not.toThrow();
+		expect(capture.verify(0, () => canvas(0), { checkCapture: true })).toBeNull();
+		expect(capture.verify(15, () => canvas(150, 0), { checkCapture: true })).toBe(
+			"capture-blank",
+		);
 	});
 
 	it("treats a genuinely black opening as inconclusive and stops checking", () => {
 		const onDiagnostic = vi.fn();
 		const capture = new ExportFrameCapture({ onDiagnostic });
 		for (let frame = 0; frame <= 315; frame += 15)
-			capture.verify(frame, source(3), () => canvas(2, 0), { checkCapture: true });
+			capture.verify(frame, () => canvas(2, 0), { checkCapture: true });
 		expect(capture.cpuReadback).toBe(false);
 		expect(onDiagnostic).toHaveBeenCalledOnce();
 		expect(onDiagnostic).toHaveBeenCalledWith(
@@ -118,7 +114,7 @@ describe("export frame capture check", () => {
 		const capture = new ExportFrameCapture({ onDiagnostic });
 		const rendered = canvas(120);
 		const verdicts = [0, 5, 15, 30, 45].map((frame) =>
-			capture.verify(frame, source(90), () => rendered, { checkCapture: true }),
+			capture.verify(frame, () => rendered, { checkCapture: true }),
 		);
 		expect(verdicts).toEqual([null, null, null, "ok", null]);
 		expect(capture.cpuReadback).toBe(false);
@@ -128,7 +124,7 @@ describe("export frame capture check", () => {
 	it("skips the capture check for raw FFmpeg frames and starts on a remembered CPU route", () => {
 		const capture = new ExportFrameCapture({ cpuReadback: true });
 		const rendered = canvas(120, 0);
-		expect(capture.verify(0, null, () => rendered, { checkCapture: false })).toBeNull();
+		expect(capture.verify(0, () => rendered, { checkCapture: false })).toBeNull();
 		expect(brightnessOf(capture.createFrame(rendered, { timestamp: 0 }))).toBe(120);
 	});
 });

@@ -169,13 +169,24 @@ describe("seeking renderer media", () => {
 	// chunk) before the requested time, like web-demuxer's backward seek.
 	function stubSeekableSource(times: number[]) {
 		let decodes = 0;
+		let failDecoder: (error: DOMException) => void;
 		vi.stubGlobal(
 			"VideoDecoder",
 			class {
 				state = "unconfigured";
 				decodeQueueSize = 0;
 				ondequeue: (() => void) | null = null;
-				constructor(private readonly init: { output: (frame: unknown) => void }) {}
+				constructor(
+					private readonly init: {
+						output: (frame: unknown) => void;
+						error: (error: DOMException) => void;
+					},
+				) {
+					failDecoder = (error) => {
+						this.state = "closed";
+						this.init.error(error);
+					};
+				}
 				configure() {
 					this.state = "configured";
 				}
@@ -228,7 +239,11 @@ describe("seeking renderer media", () => {
 				streams: [{ codec_type_string: "video", codec_string: "avc", duration }],
 			},
 		} as unknown as Awaited<ReturnType<typeof loadVideoDemuxerMetadata>>);
-		return { demuxer, decodes: () => decodes };
+		return {
+			demuxer,
+			decodes: () => decodes,
+			failDecode: (error: DOMException) => failDecoder(error),
+		};
 	}
 	const frameTimeSec = (frame: VideoFrame | null) =>
 		(frame as unknown as { source: { timestamp: number } }).source.timestamp / 1_000_000;
@@ -259,6 +274,21 @@ describe("seeking renderer media", () => {
 		expect(frameTimeSec(await at(source, 300))).toBeCloseTo(300, 1);
 		expect(frameTimeSec(await at(source, 300.5))).toBeCloseTo(300.5, 1);
 		source.destroy();
+	});
+
+	it("reports a closed decoder failure when a later clip seeks backward", async () => {
+		const { failDecode } = stubSeekableSource(Array.from({ length: 60 }, (_, i) => i / 30));
+		const source = new ForwardFrameSource();
+		await source.initialize("/tmp/webcam.mp4");
+		try {
+			expect(frameTimeSec(await at(source, 1))).toBeCloseTo(1, 1);
+			failDecode(new DOMException("The decoder lost its context", "EncodingError"));
+			await expect(source.getFrameAtTime(0.5)).rejects.toThrow(
+				"VideoDecoder error: The decoder lost its context",
+			);
+		} finally {
+			source.destroy();
+		}
 	});
 
 	it("holds a frozen frame through a long recording gap without seeking repeatedly", async () => {

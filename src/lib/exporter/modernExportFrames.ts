@@ -26,7 +26,7 @@ export async function renderExportFrames(
 	session.progress.lastProgressSampleFrame = 0;
 	session.progress.displayedRenderFps = 0;
 	session.capture.resetCheck();
-	// Raw FFmpeg frames are already a CPU readback; only GPU capture can come out black.
+	// Raw FFmpeg input reads pixels directly and does not create an encoder VideoFrame.
 	const checkCapture = !(useNativeEncoder && session.native.nativeInputMode === "rawvideo");
 	const decodeLoopStartedAt = getNowMs();
 
@@ -57,10 +57,9 @@ export async function renderExportFrames(
 							frameDuration,
 							timestamp,
 						);
-						// Still in the renderer stage: a canvas that renders black is a renderer failure.
+						// A confirmed capture failure can recover through another renderer.
 						session.capture.verify(
 							frameIndex,
-							videoFrame,
 							() => session.browser.renderer!.getCanvas(),
 							{ checkCapture },
 						);
