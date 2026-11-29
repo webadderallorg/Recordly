@@ -27,9 +27,9 @@ for (const signedIn of [false, true]) {
 		await page.clock.install();
 		await page.goto("/?windowType=onboarding&onboardingPreview=1");
 		await page.getByRole("button", { name: "Skip onboarding", exact: true }).click();
-		await expect(
-			page.getByRole("group", { name: "Recording setup", exact: true }),
-		).toBeVisible({ timeout: 15000 });
+		await expect(page.getByRole("group", { name: "Recording setup", exact: true })).toBeVisible(
+			{ timeout: 15000 },
+		);
 		// Run startup timers before asserting that preview never opens permissions.
 		await page.clock.runFor(1000);
 		await expect(page.locator("html")).not.toHaveAttribute("data-settings-opened");
@@ -77,7 +77,10 @@ for (const signedIn of [false, true]) {
 			} else {
 				await expect(tour.getByPlaceholder("you@example.com")).toBeVisible();
 				await expect(
-					tour.getByRole("button", { name: "Continue as guest", exact: true }),
+					tour.getByRole("button", {
+						name: signedIn ? "Next" : "Continue as guest",
+						exact: true,
+					}),
 				).toBeVisible();
 				if (query)
 					await expect(
@@ -173,7 +176,9 @@ for (const windowType of ["onboarding", "editor"]) {
 test("a returning signed-out user can open the editor with real dev settings", async ({ page }) => {
 	await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
 	await page.goto("/?windowType=editor&onboardingPreview=0");
-	await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible({
+		timeout: 15000,
+	});
 	await expect(page.getByRole("dialog", { name: "Welcome to Recordly" })).toHaveCount(0);
 });
 

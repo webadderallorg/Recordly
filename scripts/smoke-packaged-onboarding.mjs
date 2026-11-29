@@ -22,6 +22,7 @@ const readSettings = async () => JSON.parse(await readFile(settingsPath, "utf8")
 const writeSettings = (settings) => writeFile(settingsPath, JSON.stringify(settings));
 
 async function checkStartup(label, freshInstall, returning = false) {
+	const previousIntroStamp = (await readSettings())[introKey];
 	await rm(debugPortPath, { force: true });
 	// Use a loopback renderer connection. The release build disables the Node inspector.
 	const app = spawn(
@@ -70,11 +71,16 @@ async function checkStartup(label, freshInstall, returning = false) {
 		const expectIntro =
 			freshInstall && (process.platform === "darwin" || process.platform === "win32");
 		if (returning) {
-			if (expectIntro) {
-				await expect
-					.poll(() => Boolean(findWindow("onboarding-intro")), { message: label })
-					.toBe(true);
-			}
+			const isVisible = async (page, role, name) => {
+				if (!page || page.isClosed()) return false;
+				try {
+					return await page.getByRole(role, { name, exact: true }).isVisible();
+				} catch (error) {
+					// The hidden startup renderer can close while the HUD is opening.
+					if (page.isClosed()) return false;
+					throw error;
+				}
+			};
 			await expect
 				.poll(
 					async () => {
@@ -84,24 +90,22 @@ async function checkStartup(label, freshInstall, returning = false) {
 								new URL(onboarding.url()).searchParams.get("permissionsOnly"),
 							).toBe("1");
 						}
-						if (
-							await findWindow("hud-overlay")
-								?.getByRole("button", { name: "Record", exact: true })
-								.isVisible()
-						)
+						if (await isVisible(findWindow("hud-overlay"), "button", "Record"))
 							return "hud";
-						if (
-							await onboarding
-								?.getByRole("dialog", { name: "Permissions", exact: true })
-								.isVisible()
-						)
+						if (await isVisible(onboarding, "dialog", "Permissions"))
 							return "permissions";
 						return "waiting";
 					},
 					{ message: label, timeout: 30_000 },
 				)
 				.toMatch(process.platform === "darwin" ? /^(hud|permissions)$/ : /^hud$/);
-			expect(findWindow("onboarding-intro")).toBeUndefined();
+			const introStamp = (await readSettings())[introKey];
+			if (expectIntro) {
+				expect(introStamp, label).toEqual(expect.any(String));
+				expect(introStamp, label).not.toBe(previousIntroStamp);
+			} else {
+				expect(introStamp, label).toBe(previousIntroStamp);
+			}
 		} else {
 			await expect
 				.poll(() => Boolean(findWindow("onboarding")), { message: label, timeout: 30_000 })

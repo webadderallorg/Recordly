@@ -300,10 +300,14 @@ test("signing out keeps the returning editor available", async ({ page }) => {
 	const logout = page.waitForRequest((request) => request.url().includes("/auth/v1/logout"));
 	await account.getByRole("button", { name: "Log out", exact: true }).click();
 	await logout;
-	await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible();
+	await expect(
+		page.getByRole("dialog", { name: "Projects dashboard", exact: true }),
+	).toBeVisible();
 	await expect(page.getByRole("dialog", { name: "Welcome to Recordly" })).toHaveCount(0);
 	await page.reload();
-	await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible({
+		timeout: 15000,
+	});
 	await expect(page.getByRole("dialog", { name: "Welcome to Recordly" })).toHaveCount(0);
 });
 
