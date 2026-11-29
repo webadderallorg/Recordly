@@ -9,6 +9,11 @@ import type {
 /** Smallest area worth recording, in points. */
 export const MIN_CAPTURE_AREA_SIZE = 32;
 
+/** Area picks record a display rectangle natively on macOS and Windows. */
+export function supportsAreaCapture(platform: NodeJS.Platform = process.platform): boolean {
+	return platform === "darwin" || platform === "win32";
+}
+
 type PickerDisplay = { id: number; bounds: CaptureArea };
 
 function isFiniteNumber(value: unknown): value is number {

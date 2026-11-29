@@ -106,6 +106,13 @@ export async function startWindowsCapture(
 			};
 		}
 
+		if (captureTarget.kind === "invalid-area") {
+			return {
+				success: false,
+				message: "Selected area is no longer available. Please choose the area again.",
+			};
+		}
+
 		if (captureTarget.kind === "window") {
 			config.windowHandle = captureTarget.windowHandle;
 		} else {
@@ -129,6 +136,15 @@ export async function startWindowsCapture(
 			config.displayY = Math.round(captureTarget.bounds.y);
 			config.displayW = Math.round(captureTarget.bounds.width);
 			config.displayH = Math.round(captureTarget.bounds.height);
+
+			if (captureTarget.region) {
+				// Display-relative physical pixels; the WGC helper crops the
+				// monitor frame to them so the recording is exactly the area.
+				config.regionX = captureTarget.region.x;
+				config.regionY = captureTarget.region.y;
+				config.regionWidth = captureTarget.region.width;
+				config.regionHeight = captureTarget.region.height;
+			}
 		}
 
 		if (options?.capturesSystemAudio) {
