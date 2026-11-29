@@ -37,9 +37,14 @@ int main() {
     assert(planRegionCrop(1920, 1080, 1000, 500, 2000, 2000, crop));
     assert(crop.width == 920 && crop.height == 580);
 
-    // Negative origins clamp to the top-left corner.
+    // Negative origins intersect with the top-left corner: the width shrinks
+    // by the off-display part instead of moving the rectangle inside.
     assert(planRegionCrop(1920, 1080, -50, -50, 640, 360, crop));
-    assert(crop.x == 0 && crop.y == 0 && crop.width == 640 && crop.height == 360);
+    assert(crop.x == 0 && crop.y == 0 && crop.width == 590 && crop.height == 310);
+
+    // An area wholly outside the left or top edge leaves nothing usable.
+    assert(!planRegionCrop(1920, 1080, -800, 100, 640, 360, crop));
+    assert(!planRegionCrop(1920, 1080, 100, -800, 640, 360, crop));
 
     // Odd origins and sizes floor onto even pixel boundaries.
     assert(planRegionCrop(1920, 1080, 101, 101, 641, 361, crop));

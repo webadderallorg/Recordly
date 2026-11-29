@@ -102,7 +102,9 @@ function isAreaCaptureSource(source: WindowsCaptureSourceLike | null | undefined
 /**
  * Converts a display-relative area from DIP to even physical pixels using that
  * display's scale, so the recording maps onto screen pixels one to one and is
- * never resampled. Returns null when nothing usable remains.
+ * never resampled. The original endpoints are intersected with the display
+ * first, so an area wholly outside the display is rejected rather than moved
+ * inside. Returns null when nothing usable remains.
  */
 export function convertDipAreaToPhysicalRegion(
 	area: WindowsCaptureSourceArea | null | undefined,
@@ -112,22 +114,28 @@ export function convertDipAreaToPhysicalRegion(
 		| undefined,
 ): WindowsCaptureRegion | null {
 	if (!area || !display) return null;
+	if (![area.x, area.y, area.width, area.height].every((value) => Number.isFinite(value))) {
+		return null;
+	}
 	const scale = display.scaleFactor || 1;
-	const x = Math.max(0, Math.round((area.x - display.bounds.x) * scale));
-	const y = Math.max(0, Math.round((area.y - display.bounds.y) * scale));
-	let width = Math.round(area.width * scale);
-	let height = Math.round(area.height * scale);
-	width -= width % 2;
-	height -= height % 2;
-	// Keep the region inside the display even if the source geometry drifted.
 	const displayWidth = Math.round(display.bounds.width * scale);
 	const displayHeight = Math.round(display.bounds.height * scale);
-	width = Math.min(width, displayWidth - x);
-	height = Math.min(height, displayHeight - y);
+	const left = Math.max(0, Math.round((area.x - display.bounds.x) * scale));
+	const right = Math.min(
+		displayWidth,
+		Math.round((area.x + area.width - display.bounds.x) * scale),
+	);
+	const top = Math.max(0, Math.round((area.y - display.bounds.y) * scale));
+	const bottom = Math.min(
+		displayHeight,
+		Math.round((area.y + area.height - display.bounds.y) * scale),
+	);
+	let width = right - left;
+	let height = bottom - top;
 	width -= width % 2;
 	height -= height % 2;
 	if (width < 2 || height < 2) return null;
-	return { x, y, width, height };
+	return { x: left, y: top, width, height };
 }
 
 export function resolveWindowsCaptureDisplay(
@@ -174,13 +182,24 @@ export function resolveWindowsCaptureTarget(
 
 	const resolvedDisplay = resolveWindowsCaptureDisplay(source, allDisplays, primaryDisplay);
 	if (isAreaCaptureSource(source)) {
-		const region = convertDipAreaToPhysicalRegion(source?.area, resolvedDisplay);
+		// An area is anchored to the display it was drawn on. When that display
+		// is no longer connected, invalidate the pick instead of converting the
+		// saved rectangle against the primary display's bounds.
+		const holdingDisplay = allDisplays.find(
+			(display) => String(display.id) === String(source?.display_id),
+		);
+		if (!holdingDisplay) {
+			return { kind: "invalid-area" };
+		}
+		const region = convertDipAreaToPhysicalRegion(source?.area, holdingDisplay);
 		if (!region) {
 			return { kind: "invalid-area" };
 		}
 		return {
 			kind: "display",
-			...resolvedDisplay,
+			displayId: holdingDisplay.id,
+			bounds: holdingDisplay.bounds,
+			scaleFactor: holdingDisplay.scaleFactor ?? 1,
 			region,
 		};
 	}

@@ -100,6 +100,20 @@ describe("convertDipAreaToPhysicalRegion", () => {
 		});
 	});
 
+	it("shrinks a region that hangs off the left or top edge instead of moving it", () => {
+		expect(
+			convertDipAreaToPhysicalRegion(
+				{ x: -100, y: 50, width: 400, height: 300 },
+				primaryDisplay,
+			),
+		).toEqual({
+			x: 0,
+			y: 50,
+			width: 300,
+			height: 300,
+		});
+	});
+
 	it("returns null without an area, a display, or any usable rectangle", () => {
 		expect(convertDipAreaToPhysicalRegion(undefined, primaryDisplay)).toBeNull();
 		expect(
@@ -113,6 +127,33 @@ describe("convertDipAreaToPhysicalRegion", () => {
 		).toBeNull();
 		expect(
 			convertDipAreaToPhysicalRegion({ x: 0, y: 0, width: 1, height: 1 }, primaryDisplay),
+		).toBeNull();
+	});
+
+	it("rejects areas wholly outside the left or top edge and non-finite fields", () => {
+		expect(
+			convertDipAreaToPhysicalRegion(
+				{ x: -800, y: 100, width: 640, height: 360 },
+				primaryDisplay,
+			),
+		).toBeNull();
+		expect(
+			convertDipAreaToPhysicalRegion(
+				{ x: 100, y: -800, width: 640, height: 360 },
+				primaryDisplay,
+			),
+		).toBeNull();
+		expect(
+			convertDipAreaToPhysicalRegion(
+				{ x: 100, y: 100, width: Number.NaN, height: 360 },
+				primaryDisplay,
+			),
+		).toBeNull();
+		expect(
+			convertDipAreaToPhysicalRegion(
+				{ x: 100, y: 100, width: 640, height: Number.POSITIVE_INFINITY },
+				primaryDisplay,
+			),
 		).toBeNull();
 	});
 });
@@ -273,6 +314,24 @@ describe("resolveWindowsCaptureTarget", () => {
 				display_id: String(secondaryDisplay.id),
 			},
 			[primaryDisplay, secondaryDisplay],
+			primaryDisplay,
+		);
+
+		expect(resolved).toEqual({
+			kind: "invalid-area",
+		});
+	});
+
+	it("rejects an area source whose saved display is no longer connected", () => {
+		const resolved = resolveWindowsCaptureTarget(
+			{
+				id: `area:${secondaryDisplay.id}`,
+				sourceType: "area",
+				display_id: String(secondaryDisplay.id),
+				area: { x: 2000, y: 0, width: 400, height: 300 },
+			},
+			// The secondary display the area was drawn on is gone.
+			[primaryDisplay],
 			primaryDisplay,
 		);
 

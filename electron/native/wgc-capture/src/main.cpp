@@ -524,7 +524,10 @@ int wmain(int argc, wchar_t* argv[]) {
             box.bottom = (std::min)(static_cast<LONG>(region.y) + region.height,
                                     static_cast<LONG>(sourceDesc.Height));
             box.back = 1;
-            if (box.right > box.left && box.bottom > box.top) {
+            // A mid-take display change can shrink frames below the region's far
+            // edge; the copy would then leave stale columns in the region texture.
+            // Skip the frame instead of encoding a partially refreshed image.
+            if (box.right - box.left == region.width && box.bottom - box.top == region.height) {
                 session.context()->CopySubresourceRegion(regionTexture.Get(), 0, 0, 0, 0,
                                                          texture, 0, &box);
                 encoder.writeFrame(regionTexture.Get(), region.width, region.height,
