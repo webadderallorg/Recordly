@@ -7,9 +7,9 @@ import { LegalLinks } from "@/components/billing/LegalLinks";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { SignOut } from "@/components/ui/icons";
 import { RecordlyDemoVideo } from "@/components/ui/RecordlyDemoVideo";
+import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { captureAuthFailure, recordAuthEvent, type SignInAction } from "@/lib/auth/authDiagnostics";
-import { beginAppOperation } from "@/lib/feedback/diagnostics";
 import {
 	getEnabledSignInProviders,
 	type RecordlyOAuthProvider,
@@ -19,6 +19,7 @@ import {
 	signOutRecordly,
 	verifySignInCode,
 } from "@/lib/auth/recordlyAuth";
+import { beginAppOperation } from "@/lib/feedback/diagnostics";
 import { isMac } from "@/utils/platformUtils";
 import {
 	OnboardingBody,
@@ -436,6 +437,11 @@ export function RecordlySignInDialog({
 								configured={configured}
 								busy={busy}
 								compact={onboarding}
+								hoverHighlight={
+									onboarding ? (
+										<SlidingHighlight items="button.button--ghost" />
+									) : undefined
+								}
 								revealCodeButtonOnEmailInteraction={!onboarding}
 								assetBase={import.meta.env.BASE_URL}
 								labels={{
@@ -654,7 +660,7 @@ export function RecordlySignInDialog({
 								variant="ghost"
 								aria-label={ot("closeWindow")}
 								onPress={onWindowClose}
-								className="onboarding-window-close absolute right-2 top-2 z-40 size-8 min-w-0 rounded-full bg-background/80"
+								className="onboarding-window-close absolute end-2 top-2 z-40 size-8 min-w-0 rounded-full bg-background/80"
 							>
 								<X size={16} aria-hidden="true" />
 							</Button>
@@ -662,7 +668,11 @@ export function RecordlySignInDialog({
 							!requiresSignIn && (
 								<Modal.CloseTrigger
 									aria-label={t("common.actions.close")}
-									className="z-20"
+									className={
+										onboarding
+											? "end-2 top-2 z-40 size-8 min-w-0 rounded-full bg-background/80"
+											: "z-20"
+									}
 								/>
 							)
 						)}

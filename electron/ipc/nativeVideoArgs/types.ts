@@ -35,6 +35,8 @@ export interface NativeVideoExportFinishOptions {
 	editedTrackStrategy?: NativeVideoExportEditedTrackStrategy;
 	editedTrackSegments?: NativeVideoExportEditedTrackSegment[];
 	editedAudioData?: ArrayBuffer;
+	/** An export temp file holding the mixed audio, used instead of editedAudioData. */
+	editedAudioPath?: string;
 	editedAudioMimeType?: string | null;
 }
 

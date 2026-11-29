@@ -10,6 +10,14 @@ const DEFAULT_MAX_DECODE_QUEUE = 12;
 const DEFAULT_MAX_PENDING_FRAMES = 32;
 const FIRST_FRAME_WAIT_MS = 8_000;
 const NEXT_FRAME_WAIT_MS = 30_000;
+// Hardware decoders can drain their queue without an output or a dequeue event.
+const DECODE_CAPACITY_RECHECK_MS = 50;
+// Seek rather than decode through more than this much footage. A webcam or wallpaper frame
+// for a clip deep in a long source would otherwise decode everything before it first.
+const SEEK_AHEAD_SEC = 5;
+// Start a seek slightly early so nearest-frame selection still sees the frame before the target.
+const SEEK_PREROLL_SEC = 0.1;
+const SEEK_CANCEL_WAIT_MS = 500;
 
 export interface ForwardFrameSourceMetadata {
 	width: number;
@@ -46,6 +54,9 @@ export class ForwardFrameSource {
 	private firstFrameTimestampUs: number | null = null;
 	private frameTimelineOffsetUs = 0;
 	private decodeCapacityWaiters = new Set<() => void>();
+	private decoderConfig: VideoDecoderConfig | null = null;
+	/** Source time of the furthest chunk handed to the decoder by the current feed. */
+	private submittedUpToSec = 0;
 
 	private get cancelled() {
 		return this.signal.aborted;
@@ -142,26 +153,41 @@ export class ForwardFrameSource {
 
 		try {
 			this.decoder.configure(preferredDecoderConfig);
+			this.decoderConfig = preferredDecoderConfig;
 		} catch (error) {
 			if (!shouldPreferSoftwareDecode) {
 				throw error;
 			}
 			this.decoder.configure(decoderConfig);
+			this.decoderConfig = decoderConfig;
 		}
+		// Output alone cannot wake the feed: a decoder may need more input before frame one.
+		this.decoder.ondequeue = () => this.notifyDecoderCapacityAvailable();
+		this.startReader(0);
+	}
 
+	/** Feed the decoder from `startSec` of the source; read() seeks back to a keyframe. */
+	private startReader(startSec: number): void {
+		if (!this.demuxer || !this.metadata || !this.decoder) {
+			throw new Error("Must call initialize() before starting decoder");
+		}
 		const readEndSec =
 			Math.max(
 				this.metadata.duration + (this.metadata.mediaStartTime ?? 0),
 				(this.metadata.streamDuration ?? this.metadata.duration) +
 					(this.metadata.streamStartTime ?? this.metadata.mediaStartTime ?? 0),
 			) + 0.5;
-		const reader = this.demuxer.read("video", 0, readEndSec).getReader();
+		const readStartSec = startSec > 0 ? (this.metadata.mediaStartTime ?? 0) + startSec : 0;
+		const reader = this.demuxer.read("video", readStartSec, readEndSec).getReader();
 		this.reader = reader;
 		const decoder = this.decoder;
+		const isCurrentFeed = () => this.reader === reader && !this.cancelled;
+		const mediaStartUs = (this.metadata.mediaStartTime ?? 0) * 1_000_000;
+		this.submittedUpToSec = 0;
 
 		void (async () => {
 			try {
-				while (!this.cancelled) {
+				while (isCurrentFeed()) {
 					const { done, value: chunk } = await reader.read();
 					if (done || !chunk) {
 						break;
@@ -170,31 +196,40 @@ export class ForwardFrameSource {
 					while (
 						(decoder.decodeQueueSize > DEFAULT_MAX_DECODE_QUEUE ||
 							this.pendingFrames.length > DEFAULT_MAX_PENDING_FRAMES) &&
-						!this.cancelled
+						isCurrentFeed()
 					) {
 						await this.waitForDecoderCapacity();
 					}
 
-					if (this.cancelled) {
+					if (!isCurrentFeed()) {
 						break;
 					}
 
 					decoder.decode(chunk);
+					if (Number.isFinite(chunk.timestamp)) {
+						this.submittedUpToSec = Math.max(
+							this.submittedUpToSec,
+							(chunk.timestamp - mediaStartUs) / 1_000_000,
+						);
+					}
 				}
 
-				if (!this.cancelled && decoder.state === "configured") {
+				if (isCurrentFeed() && decoder.state === "configured") {
 					await decoder.flush();
 				}
 			} catch (error) {
-				if (!this.cancelled)
+				if (isCurrentFeed())
 					this.decodeError = error instanceof Error ? error : new Error(String(error));
 			} finally {
-				this.decodeDone = true;
-				this.notifyDecoderCapacityAvailable();
-				if (this.frameResolve) {
-					const resolve = this.frameResolve;
-					this.frameResolve = null;
-					resolve(null);
+				// A replaced feed must not end the stream that superseded it.
+				if (this.reader === reader) {
+					this.decodeDone = true;
+					this.notifyDecoderCapacityAvailable();
+					if (this.frameResolve) {
+						const resolve = this.frameResolve;
+						this.frameResolve = null;
+						resolve(null);
+					}
 				}
 			}
 		})();
@@ -249,7 +284,13 @@ export class ForwardFrameSource {
 
 	private waitForDecoderCapacity(): Promise<void> {
 		return new Promise((resolve) => {
-			this.decodeCapacityWaiters.add(resolve);
+			const wake = () => {
+				clearTimeout(timer);
+				this.decodeCapacityWaiters.delete(wake);
+				resolve();
+			};
+			const timer = setTimeout(wake, DECODE_CAPACITY_RECHECK_MS);
+			this.decodeCapacityWaiters.add(wake);
 		});
 	}
 
@@ -281,8 +322,17 @@ export class ForwardFrameSource {
 				}) || targetTimeSec,
 			),
 		);
-		if (clampedTargetTime + 0.001 < this.lastTargetTimeSec) {
-			throw new Error("ForwardFrameSource only supports increasing timestamps");
+		// Measure the jump against input already submitted, not decoded frames: a sparse
+		// recording (a webcam that froze for 40 s) has long frame gaps that need no seek.
+		const decodedUpToSec = Math.max(
+			this.heldFrame ? this.heldFrameSec : 0,
+			this.submittedUpToSec,
+		);
+		if (
+			clampedTargetTime + 0.001 < this.lastTargetTimeSec ||
+			(!this.decodeDone && clampedTargetTime - decodedUpToSec > SEEK_AHEAD_SEC)
+		) {
+			await this.seekTo(clampedTargetTime);
 		}
 		this.lastTargetTimeSec = clampedTargetTime;
 
@@ -342,6 +392,42 @@ export class ForwardFrameSource {
 		return null;
 	}
 
+	/** Restart decoding at the keyframe before `targetSec` instead of decoding up to it. */
+	private async seekTo(targetSec: number): Promise<void> {
+		const decoder = this.decoder;
+		const config = this.decoderConfig;
+		if (!decoder || !config) return;
+		if (decoder.state === "closed") {
+			if (this.decodeError) throw this.decodeError;
+			return;
+		}
+		const previousReader = this.reader;
+		// Replacing the reader retires the old feed: it checks ownership before every decode.
+		this.reader = null;
+		// reset() drops queued input and output and rejects a pending flush.
+		decoder.reset();
+		this.notifyDecoderCapacityAvailable();
+		// Let the worker see the cancel before the new read, but never wait on a stuck worker.
+		await Promise.race([
+			previousReader?.cancel().catch(() => undefined),
+			new Promise((resolve) => setTimeout(resolve, SEEK_CANCEL_WAIT_MS)),
+		]);
+		this.signal.throwIfAborted();
+		for (const frame of this.pendingFrames) frame.close();
+		this.pendingFrames = [];
+		this.heldFrame?.close();
+		this.heldFrame = null;
+		this.heldFrameSec = 0;
+		this.lastFrameIntervalSec = 0;
+		this.resolvedDecodedDurationSec = null;
+		this.firstFrameTimestampUs = null;
+		this.frameTimelineOffsetUs = 0;
+		this.decodeDone = false;
+		this.decodeError = null;
+		decoder.configure(config);
+		this.startReader(Math.max(0, targetSec - SEEK_PREROLL_SEC));
+	}
+
 	getResolvedDurationSec(): number | null {
 		return this.resolvedDecodedDurationSec;
 	}
@@ -382,6 +468,7 @@ export class ForwardFrameSource {
 		this.pendingFrames = [];
 
 		if (this.decoder) {
+			this.decoder.ondequeue = null;
 			try {
 				if (this.decoder.state === "configured") {
 					this.decoder.close();
@@ -409,6 +496,8 @@ export class ForwardFrameSource {
 		this.resolvedDecodedDurationSec = null;
 		this.firstFrameTimestampUs = null;
 		this.frameTimelineOffsetUs = 0;
+		this.decoderConfig = null;
+		this.submittedUpToSec = 0;
 		this.decodeCapacityWaiters.clear();
 	}
 }

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openHomeAccount } from "./account-navigation";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 type PlanMode =
@@ -85,7 +86,7 @@ async function openPlan(page: Page, mode: PlanMode) {
 		{ mode },
 	);
 	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
+	await openHomeAccount(page);
 	await page
 		.getByRole("dialog", { name: "Account menu", exact: true })
 		.getByRole("button", { name: "Manage account", exact: true })

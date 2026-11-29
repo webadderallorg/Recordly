@@ -75,6 +75,14 @@ describe("export support logs", () => {
 			codec: "h264",
 		});
 		tracker.record("configured", { width: 1920, height: 1080, frameRate: 30 });
+		tracker.record("decode-plan", {
+			segments: 3,
+			reads: 2,
+			seekedReads: 1,
+			firstSourceStartSec: 600,
+			furthestSourceEndSec: 661,
+			path: "/Users/alice/private.mov",
+		});
 		tracker.record("video-reader-retry", { reason: "Video reader worker failed" });
 		tracker.record("renderer-media-failure", {
 			asset: "webcam",
@@ -103,6 +111,14 @@ describe("export support logs", () => {
 				frameRate: 30,
 				recoveryCount: 1,
 				source: { width: 3840, height: 2160, duration: 20, codec: "h264" },
+				// Where the clips sit in the source, so a long silent 0% is explainable.
+				decodePlan: {
+					segments: 3,
+					reads: 2,
+					seekedReads: 1,
+					firstSourceStartSec: 600,
+					furthestSourceEndSec: 661,
+				},
 				lastRecovery: { route: "video-reader", reason: "Video reader worker failed" },
 				lastMediaFailure: {
 					asset: "webcam",

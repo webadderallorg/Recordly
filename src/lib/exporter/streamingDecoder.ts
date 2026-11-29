@@ -13,12 +13,17 @@ import { loadVideoDemuxerMetadata } from "./videoDemuxerMetadata";
 import {
 	buildClipDecodeRuns,
 	computeVideoSegments,
+	describeDecodeReads,
 	sliceVideoSegmentsToFrameWindow,
+	splitClipRunAtSourceGaps,
 	splitVideoSegmentsBySpeed,
 } from "./videoTimelineSegments";
 
 const DEFAULT_MAX_DECODE_QUEUE = 12;
 const DEFAULT_MAX_PENDING_FRAMES = 32;
+// Seek rather than decode through more than this much unused source. Recordings put a
+// keyframe every 0.5–7.5 s, so a seek never costs more than decoding a short gap.
+const SOURCE_SEEK_GAP_SEC = 5;
 
 import type { DecodedVideoInfo } from "./streamingDecoderSupport";
 
@@ -61,6 +66,14 @@ export class StreamingVideoDecoder {
 	private readonly maxDecodeQueue: number;
 	private readonly maxPendingFrames: number;
 	private readonly onDiagnostic?: ExportDiagnosticCallbacks["onDiagnostic"];
+	private readonly forceSoftwareDecode: boolean;
+	private readonly onSoftwareDecodeFallback?: () => void;
+	private softwareDecodeFallback = false;
+
+	private rememberSoftwareDecodeFallback = () => {
+		this.softwareDecodeFallback = true;
+		this.onSoftwareDecodeFallback?.();
+	};
 
 	private get cancelled() {
 		return this.abortController.signal.aborted;
@@ -70,8 +83,12 @@ export class StreamingVideoDecoder {
 		maxDecodeQueue?: number;
 		maxPendingFrames?: number;
 		onDiagnostic?: ExportDiagnosticCallbacks["onDiagnostic"];
+		forceSoftwareDecode?: boolean;
+		onSoftwareDecodeFallback?: () => void;
 	}) {
 		this.onDiagnostic = options?.onDiagnostic;
+		this.forceSoftwareDecode = options?.forceSoftwareDecode === true;
+		this.onSoftwareDecodeFallback = options?.onSoftwareDecodeFallback;
 		this.maxDecodeQueue = Math.max(
 			1,
 			Math.floor(options?.maxDecodeQueue ?? DEFAULT_MAX_DECODE_QUEUE),
@@ -99,6 +116,7 @@ export class StreamingVideoDecoder {
 
 		this.discardDemuxer();
 		this.metadata = null;
+		this.softwareDecodeFallback = false;
 		const { demuxer, mediaInfo } = await loadVideoDemuxerMetadata(
 			videoUrl,
 			this.abortController.signal,
@@ -188,6 +206,10 @@ export class StreamingVideoDecoder {
 			pendingFrames: this.pendingFrames,
 			maxDecodeQueue: this.maxDecodeQueue,
 			maxPendingFrames: this.maxPendingFrames,
+			get forceSoftwareDecode() {
+				return owner.forceSoftwareDecode || owner.softwareDecodeFallback;
+			},
+			onSoftwareDecodeFallback: this.rememberSoftwareDecodeFallback,
 			onCancel(handler: () => void) {
 				owner.cancellationHandlers.add(handler);
 				return () => {
@@ -205,6 +227,18 @@ export class StreamingVideoDecoder {
 			},
 		};
 		if (!clipRegions) {
+			const segments = splitVideoSegmentsBySpeed(
+				computeVideoSegments(
+					getEffectiveVideoStreamDurationSeconds(this.metadata),
+					trimRegions,
+				),
+				speedRegions,
+			);
+			// Trimmed timelines are one forward read from 0:00.
+			this.onDiagnostic?.(
+				"decode-plan",
+				describeDecodeReads(segments.length ? [segments] : [], Number.POSITIVE_INFINITY),
+			);
 			await decodeVideoStream(context, targetFrameRate, trimRegions, speedRegions, onFrame);
 			return;
 		}
@@ -218,8 +252,13 @@ export class StreamingVideoDecoder {
 				nextFrame++;
 			}
 		};
-		for (const run of buildClipDecodeRuns(clipRegions)) {
+		const reads = buildClipDecodeRuns(clipRegions).flatMap((run) =>
+			splitClipRunAtSourceGaps(run, SOURCE_SEEK_GAP_SEC),
+		);
+		this.onDiagnostic?.("decode-plan", describeDecodeReads(reads, SOURCE_SEEK_GAP_SEC));
+		for (const segments of reads) {
 			if (this.cancelled) break;
+			const startSec = segments[0].startSec;
 			await decodeVideoStream(
 				context,
 				targetFrameRate,
@@ -231,7 +270,16 @@ export class StreamingVideoDecoder {
 					await onFrame(frame, timestamp, source, cursor);
 					nextFrame++;
 				},
-				run,
+				segments,
+				// A clip deep in the source (a trimmed start, a reordered clip, or a recording
+				// appended from the library) seeks instead of decoding everything before it.
+				startSec > SOURCE_SEEK_GAP_SEC
+					? {
+							// One source-frame pre-roll, as in decodeSampleWindow.
+							startSec: Math.max(0, startSec - 1 / this.metadata.frameRate),
+							endSec: segments[segments.length - 1].endSec,
+						}
+					: undefined,
 			);
 		}
 		await emitGapsUntil(
@@ -296,6 +344,10 @@ export class StreamingVideoDecoder {
 			pendingFrames: this.pendingFrames,
 			maxDecodeQueue: this.maxDecodeQueue,
 			maxPendingFrames: this.maxPendingFrames,
+			get forceSoftwareDecode() {
+				return owner.forceSoftwareDecode || owner.softwareDecodeFallback;
+			},
+			onSoftwareDecodeFallback: this.rememberSoftwareDecodeFallback,
 			onCancel(handler: () => void) {
 				owner.cancellationHandlers.add(handler);
 				return () => {

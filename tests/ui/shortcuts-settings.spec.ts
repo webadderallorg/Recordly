@@ -84,11 +84,7 @@ test("Shortcuts has its own settings section with inline editing, save and reset
 	await page.setViewportSize({ width: 1440, height: 1000 });
 	await page.keyboard.press("Escape");
 	await expect(dashboard).not.toBeVisible();
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Settings", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 	await settings.getByRole("tab", { name: "Shortcuts", exact: true }).click();
 	const settingsPanel = settings.getByRole("tabpanel");

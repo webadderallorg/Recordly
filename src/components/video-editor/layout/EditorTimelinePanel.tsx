@@ -20,6 +20,7 @@ type Props = {
 	zoomPresentationOptions?: ZoomPresentationOptions;
 	panelRef?: RefObject<HTMLDivElement | null>;
 	timelineRef: RefObject<TimelineEditorHandle | null>;
+	onTimelineZoomPositionChange: (position: number | null) => void;
 	getAnnotationPlacement?: VideoPlaybackRef["getAnnotationPlacement"];
 	timeline: ReturnType<typeof useTimelineState>;
 	projection: ReturnType<typeof useTimelineProjection>;
@@ -104,6 +105,7 @@ export function EditorTimelinePanel(props: Props) {
 			<TimelineEditor
 				zoomPresentationOptions={props.zoomPresentationOptions}
 				ref={timelineRef}
+				onTimelineZoomPositionChange={props.onTimelineZoomPositionChange}
 				videoDuration={projection.timelineDuration}
 				sourceDuration={projection.sourceDuration}
 				currentTime={currentTime}

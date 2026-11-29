@@ -6,13 +6,12 @@ import {
 } from "./modernExportConstants";
 import type { ModernExportHooks } from "./modernExportHooks";
 import type { ModernExportSession } from "./modernExportSession";
-import { EXPORT_CANVAS_COLOR_SPACE } from "./videoColorSpace";
 
 type Hooks = Pick<ModernExportHooks, never>;
 
 type Session = Pick<
 	ModernExportSession,
-	"browser" | "cancelled" | "config" | "flow" | "native" | "metrics"
+	"browser" | "cancelled" | "capture" | "config" | "flow" | "native" | "metrics"
 >;
 
 export function captureRawvideoFrame(session: Session, _hooks: Hooks): Uint8Array {
@@ -112,11 +111,9 @@ export async function encodeRenderedFrameNative(
 		previousQueueSize = queueSize;
 		previousOutputCount = session.native.nativeOutputChunkCount;
 	}
-	// @ts-expect-error - colorSpace is supported at runtime but missing from this DOM typing.
-	const frame = new VideoFrame(session.browser.renderer!.getCanvas(), {
+	const frame = session.capture.createFrame(session.browser.renderer!.getCanvas(), {
 		timestamp,
 		duration: frameDuration,
-		colorSpace: EXPORT_CANVAS_COLOR_SPACE,
 	});
 	try {
 		session.native.nativeH264Encoder!.encode(frame, { keyFrame: frameIndex % 300 === 0 });

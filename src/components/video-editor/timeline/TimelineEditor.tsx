@@ -95,6 +95,7 @@ export interface TimelineEditorProps {
 	cursorTelemetrySourcePath?: string | null;
 	showSourceAudioTrack?: boolean;
 	onTrackCountChange?: (count: number) => void;
+	onTimelineZoomPositionChange?: (position: number | null) => void;
 	sourceAudioResourceVersion?: number;
 	onSourceAudioAvailabilityChange?: (available: boolean) => void;
 	sourceAudioTrackSettings?: SourceAudioTrackSettings;
@@ -110,8 +111,7 @@ export interface TimelineEditorHandle {
 	splitClip: () => void;
 	trimStart: () => void;
 	trimEnd: () => void;
-	zoomTimelineIn: () => void;
-	zoomTimelineOut: () => void;
+	setTimelineZoomPosition: (position: number) => void;
 	addAnnotation: (
 		trackIndex?: number,
 		type?: AnnotationRegion["type"],
@@ -179,6 +179,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			cursorTelemetrySourcePath,
 			showSourceAudioTrack = false,
 			onTrackCountChange,
+			onTimelineZoomPositionChange,
 			sourceAudioResourceVersion = 0,
 			onSourceAudioAvailabilityChange,
 			sourceAudioTrackSettings = {},
@@ -229,10 +230,11 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 
 		const timelineContainerRef = useRef<HTMLDivElement>(null);
 		const isTimelineFocusedRef = useRef(false);
-		const { setRange, clampedRange, handleTimelineWheel, zoomIn, zoomOut } = useTimelineRange({
+		const { setRange, clampedRange, handleTimelineWheel, setZoomPosition } = useTimelineRange({
 			totalMs,
 			minimumSpanMs: timelineScale.minVisibleRangeMs,
 			timelineContainerRef,
+			onZoomPositionChange: onTimelineZoomPositionChange,
 		});
 
 		const [liveSpanPreviewById, setLiveSpanPreviewById] = useState<Record<string, Span>>({});
@@ -402,8 +404,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			isMac,
 			keyShortcuts,
 			isTimelineFocusedRef,
-			zoomTimelineIn: zoomIn,
-			zoomTimelineOut: zoomOut,
+			setTimelineZoomPosition: setZoomPosition,
 		});
 		const [clipSelection, setClipSelection] = useState<{
 			anchorId: string;
@@ -561,7 +562,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 					ref={timelineContainerRef}
 					data-testid="timeline-scroll"
 					style={{ outline: "none", boxShadow: "none" }}
-					className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto bg-transparent relative px-3"
+					className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto bg-transparent relative px-(--timeline-inline-padding) [--timeline-inline-padding:calc(var(--spacing)*3)]"
 					tabIndex={0}
 					onFocus={() => {
 						isTimelineFocusedRef.current = true;

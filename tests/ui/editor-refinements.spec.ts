@@ -31,15 +31,25 @@ test("clip filmstrip decodes different source frames and zoom blocks use the ava
 			(images) => new Set(images.map((image) => (image as HTMLImageElement).src)).size,
 		),
 	).toBeGreaterThan(2);
-	await page.getByRole("button", { name: "Add Zoom (Z)", exact: true }).click();
+	const addZoom = page.getByRole("button", { name: "Add Zoom (Z)", exact: true });
+	await addZoom.click();
 	const zoom = page.locator('[data-timeline-item][data-variant="zoom"] .timeline-block');
 	await expect(zoom).toBeVisible();
 	expect((await zoom.boundingBox())!.height).toBeGreaterThan(50);
-	await expect(page.locator(".timeline-axis")).toHaveCount(0);
+	const ruler = page.getByTestId("timeline-ruler");
+	await expect(ruler).toHaveCSS("opacity", "0");
+	await page.locator('[data-timeline-row="row-clip"]').hover();
+	await expect(ruler).toHaveCSS("transition-duration", "0.25s");
+	await expect(ruler).toHaveCSS("opacity", "1");
+	await expect(ruler.getByText(/^0:00(?:\.0+)?$/)).toBeVisible();
+	await expect(ruler.getByText(/^\d+:\d{2}/).nth(1)).toBeVisible();
 	await page.screenshot({
 		path: "test-results/editor-filmstrip-zoom.png",
 		animations: "disabled",
 	});
+	await addZoom.hover();
+	await expect(ruler).toHaveCSS("transition-duration", "0.3s");
+	await expect(ruler).toHaveCSS("opacity", "0");
 });
 
 test("advanced controls, webcam defaults and captions have consistent layouts", async ({

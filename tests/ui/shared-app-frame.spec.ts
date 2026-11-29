@@ -2,7 +2,9 @@ import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 for (const width of [1440, 800]) {
-	test(`Home and editor share chrome and account placement at ${width}px`, async ({ page }) => {
+	test(`Home and editor share chrome, with the account button in Home at ${width}px`, async ({
+		page,
+	}) => {
 		test.setTimeout(60000);
 		await page.setViewportSize({ width, height: 1000 });
 		if (width === 800)
@@ -45,8 +47,11 @@ for (const width of [1440, 800]) {
 			name: "Recordly account",
 			exact: true,
 		});
+		await expect(editorAccount).toHaveCount(0);
+		await expect(
+			editorHeader.getByRole("button", { name: "Publish", exact: true }),
+		).toBeVisible();
 		const headerBounds = await editorHeader.boundingBox();
-		const accountBounds = await editorAccount.boundingBox();
 		await expect(page.locator(".editor-inspector")).toBeVisible();
 		const editorSurface = await page
 			.locator(".editor-inspector .app-frame-surface")
@@ -58,14 +63,18 @@ for (const width of [1440, 800]) {
 		const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 		await expect(home).toBeVisible();
 		await expect(home).not.toHaveAttribute("data-entering");
-		await expect(home.getByRole("button", { name: "Join Discord", exact: true })).toBeVisible();
+		await expect(
+			home
+				.getByLabel("Library navigation")
+				.getByRole("button", { name: "Feedback", exact: true }),
+		).toBeVisible();
 		const homeHeader = home.locator(".app-frame-header");
 		expect(await homeHeader.boundingBox()).toEqual(headerBounds);
 		const homeAccount = homeHeader.getByRole("button", {
 			name: "Recordly account",
 			exact: true,
 		});
-		expect(await homeAccount.boundingBox()).toEqual(accountBounds);
+		await expect(homeAccount).toBeVisible();
 		expect(
 			await home.locator(".app-frame-surface").evaluate((element) => {
 				const style = getComputedStyle(element);
@@ -94,7 +103,7 @@ for (const width of [1440, 800]) {
 		await expect(page.getByRole("button", { name: "Join Discord", exact: true })).toHaveCount(
 			0,
 		);
-		await expect(editorAccount).toBeVisible();
+		await expect(editorAccount).toHaveCount(0);
 		await expect(page.locator(".editor-inspector")).toBeVisible();
 		await expect(page.locator("html")).not.toHaveAttribute("data-project-reopened");
 	});

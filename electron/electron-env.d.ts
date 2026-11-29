@@ -555,6 +555,7 @@ interface Window {
 				editedTrackStrategy?: "filtergraph-fast-path" | "offline-render-fallback";
 				editedTrackSegments?: Array<{ startMs: number; endMs: number; speed: number }>;
 				editedAudioData?: ArrayBuffer;
+				editedAudioPath?: string;
 				editedAudioMimeType?: string | null;
 			};
 		}) => Promise<{
@@ -604,6 +605,7 @@ interface Window {
 				editedTrackStrategy?: "filtergraph-fast-path" | "offline-render-fallback";
 				editedTrackSegments?: Array<{ startMs: number; endMs: number; speed: number }>;
 				editedAudioData?: ArrayBuffer;
+				editedAudioPath?: string;
 				editedAudioMimeType?: string | null;
 			},
 		) => Promise<{
@@ -628,6 +630,7 @@ interface Window {
 				editedTrackStrategy?: "filtergraph-fast-path" | "offline-render-fallback";
 				editedTrackSegments?: Array<{ startMs: number; endMs: number; speed: number }>;
 				editedAudioData?: ArrayBuffer;
+				editedAudioPath?: string;
 				editedAudioMimeType?: string | null;
 			},
 		) => Promise<{
@@ -648,6 +651,7 @@ interface Window {
 				editedTrackStrategy?: "filtergraph-fast-path" | "offline-render-fallback";
 				editedTrackSegments?: Array<{ startMs: number; endMs: number; speed: number }>;
 				editedAudioData?: ArrayBuffer;
+				editedAudioPath?: string;
 				editedAudioMimeType?: string | null;
 			},
 		) => Promise<{
@@ -771,6 +775,12 @@ interface Window {
 		}>;
 		openScreenRecordingPreferences: (
 			preview?: boolean,
+		) => Promise<{ success: boolean; error?: string }>;
+		preloadPermissionAccessories: (
+			permissions: ("screen" | "accessibility")[],
+		) => Promise<void>;
+		requestRecordingPermissionPrompt: (
+			permission: "screen" | "accessibility",
 		) => Promise<{ success: boolean; error?: string }>;
 		startPermissionAccessoryDrag: () => Promise<{ success: boolean }>;
 		closePermissionAccessory: () => Promise<{ success: boolean }>;

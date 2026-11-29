@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useLayoutEffect, useState } from "react";
 import { RecordlyDemoVideo } from "@/components/ui/RecordlyDemoVideo";
 import { RecordlyMark } from "@/components/ui/RecordlyMark";
+import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useScopedT } from "@/contexts/I18nContext";
 import "./Onboarding.css";
 
@@ -76,23 +77,25 @@ export function OnboardingLayout({
 			{showNavigation && (
 				<nav
 					aria-label={t("pages")}
-					className="onboarding-navigation flex shrink-0 justify-center gap-1 px-6 pb-4 pt-2"
+					className="onboarding-navigation sliding-highlight-group flex shrink-0 justify-center gap-1 px-6 pb-4 pt-2"
 				>
+					<SlidingHighlight selection previewSelection />
 					{stages.map(({ key, label }) => (
-						<button
+						<Button
 							key={key}
 							type="button"
+							variant="ghost"
 							aria-label={label}
 							aria-current={stage === key ? "page" : undefined}
-							disabled={key === "permissions" && !canViewPermissions}
-							onClick={() => onStageChange?.(key)}
-							className="group flex size-8 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40"
+							isDisabled={key === "permissions" && !canViewPermissions}
+							onPress={() => onStageChange?.(key)}
+							className="size-8 min-w-0 rounded-full p-0"
 						>
 							<span
 								aria-hidden="true"
-								className={`h-2 rounded-full transition-[width,background-color] motion-reduce:transition-none ${stage === key ? "w-6 bg-accent" : "w-2 bg-foreground/25 group-hover:bg-foreground/45"}`}
+								className="onboarding-page-dot size-2 rounded-full bg-foreground/25"
 							/>
-						</button>
+						</Button>
 					))}
 				</nav>
 			)}
@@ -189,7 +192,8 @@ export function OnboardingFooter({ children }: { children: ReactNode }) {
 	return (
 		<div className="shrink-0">
 			<Modal.Footer className="onboarding-footer mt-0">
-				<div className="mx-auto flex w-full max-w-[560px] items-end justify-between gap-3 [&_.button]:h-11 [&_.button]:rounded-xl">
+				<div className="sliding-highlight-group mx-auto flex w-full max-w-[560px] items-end justify-between gap-3 [&_.button]:h-11 [&_.button]:rounded-xl">
+					<SlidingHighlight items="button.button--ghost" />
 					{children}
 				</div>
 			</Modal.Footer>

@@ -13,6 +13,7 @@
 		"desktop": "Masaüstü",
 		"tall": "Uzun",
 		"title": "En boy oranı",
+		"triggerLabel": "Oran: {{ratio}}",
 		"original": "Orijinal oranları koru",
 		"social": "Sosyal medya hazır ayarları",
 		"more": "Daha fazla oran",
@@ -246,6 +247,7 @@
 		"savingVideo": "Video kaydediliyor…",
 		"errorCopied": "Hata kopyalandı",
 		"nvidiaCudaFallback": "NVIDIA CUDA ile dışa aktarma başarısız oldu. Recordly başka bir dışa aktarma yolu deniyor.",
+		"webcamOmitted": "Web kamerası kaydı okunamadı, bu nedenle bu dışa aktarma web kamerası katmanını içermiyor.",
 		"errorCopyFailed": "Kopyalanamadı. Hata metnini seçip manuel olarak kopyalayın.",
 		"copyError": "Hatayı kopyala"
 	},
