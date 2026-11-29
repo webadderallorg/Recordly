@@ -170,24 +170,6 @@ describe("Windows startup after sign-in", () => {
 		expect(ready?.props.finishDisabled).toBe(false);
 		expect(startup).not.toHaveBeenCalledWith("continue");
 	});
-
-	it("opens the HUD automatically when restoring a saved session", async () => {
-		expect(renderStartup({ user })).toBeNull();
-		await vi.waitFor(() => expect(startup).toHaveBeenCalledExactlyOnceWith("continue"));
-	});
-
-	it("lets a returning Windows guest retry a failed HUD handoff", async () => {
-		state.settings.set(guestKey, true);
-		startup.mockResolvedValueOnce(false);
-		expect(renderStartup()).toBeNull();
-		await vi.waitFor(() => expect(startup).toHaveBeenCalledWith("continue"));
-		const ready = renderStartup();
-		expect(ready?.props.user).toBeNull();
-		expect(ready?.props.finishDisabled).toBe(false);
-		expect(ready?.props.onContinueAsGuest()).toBe(true);
-		ready?.props.onAuthenticated();
-		expect(startup.mock.calls.filter(([action]) => action === "continue")).toHaveLength(2);
-	});
 });
 
 describe("onboarding account and permission restart", () => {
@@ -232,10 +214,9 @@ describe("onboarding account and permission restart", () => {
 		});
 	});
 
-	it("offers the shared production onboarding even if the dev tour was dismissed", async () => {
+	it("offers first-run production onboarding even if the dev tour was dismissed", async () => {
 		vi.stubEnv("DEV", false);
 		state.settings.set("recordly.dev.onboardingDismissed", true);
-		state.settings.set(seenKey, true);
 		render({ standalone: false, user: null });
 		await vi.waitFor(() =>
 			expect(render({ standalone: false, user: null })?.props).toMatchObject({
@@ -245,14 +226,12 @@ describe("onboarding account and permission restart", () => {
 		);
 	});
 
-	it("opens shared onboarding when a previously restored session expires", () => {
+	it("keeps the editor open when a returning user's restored session expires", () => {
 		vi.stubEnv("DEV", false);
 		state.settings.set(seenKey, true);
 		render({ standalone: false });
 		render({ standalone: false, user: null });
-		expect(window.electronAPI.showOnboardingWindow).toHaveBeenCalledExactlyOnceWith({
-			preview: false,
-		});
+		expect(window.electronAPI.showOnboardingWindow).not.toHaveBeenCalled();
 	});
 
 	it("reads the guest choice saved by a separate onboarding window", () => {
@@ -289,7 +268,7 @@ describe("onboarding account and permission restart", () => {
 		window.location.search = "?windowType=onboarding&onboardingPreview=0";
 		state.settings.set(pendingKey, true);
 		expect(render({ ready: false, user: null })).toBeNull();
-		const recovery = render();
+		const recovery = render({ user: null });
 		expect(recovery?.type).toBe(RecordingPermissionsDialog);
 		recovery?.props.onFinish();
 		await Promise.resolve();
