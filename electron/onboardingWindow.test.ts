@@ -292,6 +292,37 @@ it("keeps onboarding hidden until the startup gate has a page to show", async ()
 	expect(onboarding.focus).toHaveBeenCalledOnce();
 });
 
+it.each([
+	"darwin",
+	"win32",
+] as const)("plays the update reveal before loading the returning-user permissions gate on %s", async (platform) => {
+	const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+	Object.defineProperty(process, "platform", { ...originalPlatform, value: platform });
+	onTestFinished(() => {
+		Object.defineProperty(process, "platform", originalPlatform);
+	});
+	electron.app.isPackaged = true;
+	const { focusOnboardingWindow, revealStartupOnboardingWindow, showOnboardingWindow } =
+		await import("./windows");
+	const onboarding = showOnboardingWindow({
+		intro: true,
+		startup: true,
+		permissionsOnly: true,
+	}) as unknown as FakeWindow;
+	const intro = windows.at(-1)!;
+	expect(intro.url).toBe("http://localhost:5173?windowType=onboarding-intro");
+	focusOnboardingWindow();
+	expect(onboarding.loadURL).not.toHaveBeenCalled();
+	expect(onboarding.isVisible()).toBe(false);
+	intro.destroy();
+	expect(onboarding.url).toBe(
+		"http://localhost:5173?windowType=onboarding&startup=1&permissionsOnly=1",
+	);
+	expect(onboarding.isVisible()).toBe(false);
+	revealStartupOnboardingWindow();
+	expect(onboarding.isVisible()).toBe(true);
+});
+
 it("keeps explicit real authentication distinct from the optional development tour", async () => {
 	const { showOnboardingWindow } = await import("./windows");
 	const onboarding = showOnboardingWindow({ preview: true }) as unknown as FakeWindow;

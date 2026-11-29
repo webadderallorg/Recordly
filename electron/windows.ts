@@ -1525,20 +1525,27 @@ export function showOnboardingWindow(options?: {
 		bringOnboardingWindowForward(win);
 	};
 	const playIntro =
-		!permissionsOnly &&
 		(process.platform === "darwin" || process.platform === "win32") &&
-		(options?.intro || (!app.isPackaged && options?.preview));
+		(options?.intro || (!permissionsOnly && !app.isPackaged && options?.preview));
+	const playIntroWithoutPopup = options?.startup && permissionsOnly;
 	if (playIntro) {
 		const intro = startOnboardingIntro(
 			getScreen().getPrimaryDisplay().bounds,
 			path.join(electronWindowsDir, "preload.js"),
 			(backdrop) => load(backdrop, { windowType: "onboarding-intro" }),
-			{ popup: win, show },
+			playIntroWithoutPopup ? undefined : { popup: win, show },
 		);
 		onboardingIntroWindow = intro;
 		intro.once("closed", () => {
 			if (onboardingIntroWindow === intro) onboardingIntroWindow = null;
+			if (playIntroWithoutPopup && !win.isDestroyed()) load(win, query);
 		});
+		if (playIntroWithoutPopup) {
+			win.once("closed", () => {
+				if (!intro.isDestroyed()) intro.destroy();
+			});
+			return win;
+		}
 	} else if (!options?.startup) {
 		win.once("ready-to-show", show);
 	}

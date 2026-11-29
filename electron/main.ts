@@ -15,6 +15,7 @@ import {
 	systemPreferences,
 	Tray,
 } from "electron";
+import { hasCompletedOnboarding } from "../src/shared/onboarding";
 import { activateFromDesktopIcon } from "./appActivation";
 import { createAppLinkRelay, findActivationLink, shouldForwardPlainLaunch } from "./appLinkRelay";
 import { initializeInstanceSession, RECORDINGS_DIR } from "./appPaths";
@@ -526,8 +527,11 @@ function createWindow() {
 	}
 
 	if (app.isPackaged) {
-		// Relaunching from System Settings must not skip the rest of the first-run tour.
-		showOnboardingWindow({ intro: claimFirstRunIntro(), startup: true });
+		showOnboardingWindow({
+			intro: claimFirstRunIntro(),
+			startup: true,
+			permissionsOnly: hasCompletedOnboarding(readAppSetting),
+		});
 		return;
 	}
 
