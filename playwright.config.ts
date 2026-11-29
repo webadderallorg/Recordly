@@ -35,6 +35,9 @@ export default defineConfig({
 		baseURL,
 		viewport: { width: 1440, height: 1000 },
 		trace: "retain-on-failure",
+		// Allow CI or a workstation without Playwright's bundled Chromium to run
+		// against an installed Chromium-based browser (for example "msedge").
+		channel: process.env.RECORDLY_UI_BROWSER_CHANNEL,
 	},
 	// Auth/permission recovery tests exercise production gates; design previews
 	// use the normal development renderer. Neither starts Electron.

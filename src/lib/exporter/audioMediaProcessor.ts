@@ -2,6 +2,7 @@ import { WebDemuxer } from "web-demuxer";
 import { DECODE_BACKPRESSURE_LIMIT, OFFLINE_AUDIO_SAMPLE_RATE } from "./audioProcessorShared";
 import { AudioTimelineProcessor } from "./audioTimelineProcessor";
 import { resolveMediaElementSource } from "./localMediaSource";
+import { getWebDemuxerWorkerUrl } from "./webDemuxerWorker";
 
 export class AudioMediaProcessor extends AudioTimelineProcessor {
 	protected async decodeAudioFromUrl(url: string): Promise<AudioBuffer | null> {
@@ -26,7 +27,10 @@ export class AudioMediaProcessor extends AudioTimelineProcessor {
 
 		try {
 			const wasmUrl = new URL("./wasm/web-demuxer.wasm", window.location.href).href;
-			demuxer = new WebDemuxer({ wasmFilePath: wasmUrl });
+			demuxer = new WebDemuxer({
+				wasmFilePath: wasmUrl,
+				workerUrl: getWebDemuxerWorkerUrl(),
+			});
 			await demuxer.load(source.src);
 
 			let audioConfig: AudioDecoderConfig;

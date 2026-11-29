@@ -28,7 +28,10 @@ vi.mock("./nativeI18n", () => ({
 	nativeT: (key: string) => key,
 	nativeNumber: (value: number) => new Intl.NumberFormat("en").format(value),
 }));
-vi.mock("./appPaths", () => ({ USER_DATA_PATH: "/tmp/recordly-updater-test" }));
+vi.mock("./appPaths", () => ({
+	IS_LOCAL_BUILD: false,
+	USER_DATA_PATH: "/tmp/recordly-updater-test",
+}));
 vi.mock("./appSettingsStore", () => ({
 	readAppSetting: (key: string) => mocks.settings.get(key) ?? null,
 	writeAppSetting: vi.fn((key: string, value: unknown) => mocks.settings.set(key, value)),

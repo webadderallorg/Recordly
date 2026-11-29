@@ -3,6 +3,8 @@ import path from "node:path";
 import { app } from "electron";
 import { reserveInstanceSession, shareSafeStorageKeyWhenReady } from "./instanceSession";
 
+export const IS_LOCAL_BUILD = app.isPackaged && app.getName() === "Recordly Local";
+
 if (process.env["VITE_DEV_SERVER_URL"]) {
 	const devUserDataPath = path.join(app.getPath("appData"), "Recordly-dev");
 	mkdirSync(path.join(devUserDataPath, "session"), { recursive: true });

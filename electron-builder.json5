@@ -1,7 +1,7 @@
 // @see - https://www.electron.build/configuration/configuration
 {
   "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
-  "appId": "dev.recordly.app",
+  "appId": "dev.recordly.local",
   "electronUpdaterCompatibility": ">=2.16",
   "asar": true,
   "electronFuses": {
@@ -17,13 +17,7 @@
     "node_modules/sherpa-onnx-*/**",
     "electron/native/bin/**"
   ],
-  "productName": "Recordly",
-  "protocols": [
-    {
-      "name": "Recordly authentication",
-      "schemes": ["recordly"]
-    }
-  ],
+  "productName": "Recordly Local",
   "npmRebuild": true,
   "buildDependenciesFromSource": true,
   "compression": "normal",
@@ -74,15 +68,7 @@
       "to": "assets/wallpapers"
     }
   ],
-  "publish": [
-    {
-      "provider": "github",
-      "owner": "webadderallorg",
-      "repo": "Recordly",
-      "tagNamePrefix": "v",
-      "publishAutoUpdate": true
-    }
-  ],
+  "publish": null,
 
   "mac": {
     "hardenedRuntime": true,
@@ -155,14 +141,14 @@
       }
     ],
     "icon": "icons/icons/win/icon.ico",
-    "executableName": "Recordly",
-    "artifactName": "${productName}-windows-${arch}.${ext}"
+    "executableName": "Recordly Local",
+    "artifactName": "Recordly-Local-${version}-windows-${arch}.${ext}"
   },
   "nsis": {
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "Recordly"
+    "shortcutName": "Recordly Local"
   }
 }

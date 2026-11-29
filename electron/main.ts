@@ -17,7 +17,7 @@ import {
 } from "electron";
 import { activateFromDesktopIcon } from "./appActivation";
 import { createAppLinkRelay, findActivationLink, shouldForwardPlainLaunch } from "./appLinkRelay";
-import { initializeInstanceSession, RECORDINGS_DIR } from "./appPaths";
+import { initializeInstanceSession, IS_LOCAL_BUILD, RECORDINGS_DIR } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
 import { createAuthCallbackController } from "./authCallback";
 import { showCursor } from "./cursorHider";
@@ -1336,12 +1336,14 @@ app.on("second-instance", async (_event, commandLine, _workingDirectory, additio
 app.whenReady().then(async () => {
 	setNativeLocale(String(readAppSetting("recordly.locale") || app.getLocale()));
 	authCallbacks.startDevServer();
-	if (process.defaultApp && process.argv[1]) {
-		app.setAsDefaultProtocolClient(authCallbacks.protocol, process.execPath, [
-			path.resolve(process.argv[1]),
-		]);
-	} else {
-		app.setAsDefaultProtocolClient(authCallbacks.protocol);
+	if (!IS_LOCAL_BUILD) {
+		if (process.defaultApp && process.argv[1]) {
+			app.setAsDefaultProtocolClient(authCallbacks.protocol, process.execPath, [
+				path.resolve(process.argv[1]),
+			]);
+		} else {
+			app.setAsDefaultProtocolClient(authCallbacks.protocol);
+		}
 	}
 	const startupAuthCallback = authCallbacks.find(process.argv);
 	if (!startupAuthCallback && (await forwardActivationLink())) {
@@ -1361,7 +1363,8 @@ app.whenReady().then(async () => {
 	if (process.platform === "win32" && !process.windowsStore) {
 		// Dev gets its own taskbar identity; sharing the installed app's ID makes
 		// Windows show the installed shortcut's icon for dev windows.
-		app.setAppUserModelId(IS_DEV ? "dev.recordly.app.dev" : "dev.recordly.app");
+		const releaseAppId = IS_LOCAL_BUILD ? "dev.recordly.local" : "dev.recordly.app";
+		app.setAppUserModelId(IS_DEV ? "dev.recordly.app.dev" : releaseAppId);
 	}
 
 	session.defaultSession.setPermissionCheckHandler(

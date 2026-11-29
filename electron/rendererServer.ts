@@ -24,6 +24,17 @@ const MIME_TYPES: Record<string, string> = {
 	".woff2": "font/woff2",
 };
 
+export const WEB_DEMUXER_WORKER_FILE = "web-demuxer-worker.js";
+
+// web-demuxer's Emscripten worker compiles ccall invokers with `new Function`.
+// Its default blob worker inherits the renderer policy, which omits
+// 'unsafe-eval', so the exporter cannot read media metadata. Serve the same
+// worker source from this file with its own policy instead: Chromium applies a
+// worker script's own CSP in place of the creating document's, keeping
+// 'unsafe-eval' out of every other renderer context.
+export const WEB_DEMUXER_WORKER_CSP =
+	"default-src 'none'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src * blob: data:";
+
 let packagedRendererBaseUrl: string | null = null;
 let packagedRendererServerStartPromise: Promise<string> | null = null;
 
@@ -96,6 +107,9 @@ async function servePackagedRendererRequest(
 
 		response.writeHead(200, {
 			"X-Content-Type-Options": "nosniff",
+			...(path.basename(filePath) === WEB_DEMUXER_WORKER_FILE && {
+				"Content-Security-Policy": WEB_DEMUXER_WORKER_CSP,
+			}),
 			...(path.extname(filePath) === ".html" && {
 				"Content-Security-Policy": "frame-ancestors 'none'",
 			}),

@@ -1,5 +1,36 @@
+import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { WEB_DEMUXER_WORKER_CSP } from "../../electron/rendererServer";
 import type { ExportProgress } from "../../src/lib/exporter/types";
+
+// Mirrors the packaged renderer policy in vite.config.ts: no 'unsafe-eval' for
+// the document, with the demuxer worker restricted to its own response policy.
+const PRODUCTION_RENDERER_CSP = [
+	"default-src 'self'",
+	"object-src 'none'",
+	"base-uri 'none'",
+	"form-action 'none'",
+	"worker-src 'self' blob:",
+	"connect-src 'self' blob: data: http://127.0.0.1:* http://localhost:*",
+	"img-src 'self' blob: data: file: https: http://127.0.0.1:* http://localhost:*",
+	"media-src 'self' blob: data: file: http://127.0.0.1:* http://localhost:*",
+	"style-src 'self' 'unsafe-inline'",
+	"font-src 'self' blob: data:",
+].join("; ");
+
+function productionContentSecurityPolicy(html: string): string {
+	// The dev server serves the React refresh preamble inline, so approve exactly
+	// the inline scripts in the response the way the build hashes its boot script.
+	const hashes = Array.from(
+		html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi),
+		([, script]) =>
+			`'sha256-${createHash("sha256").update(script.replace(/\r\n?/g, "\n")).digest("base64")}'`,
+	);
+	return [`script-src 'self' 'wasm-unsafe-eval'`, ...hashes].join(" ").concat(
+		"; ",
+		PRODUCTION_RENDERER_CSP,
+	);
+}
 
 test("a crashed video reader restarts immediately and produces a playable MP4", async ({
 	page,
@@ -529,5 +560,51 @@ test("a real WebCodecs encoder failure recovers with software H.264 or reports i
 		expect(result.bytes).toBeUndefined();
 		expect(result.output).toBeUndefined();
 	}
+	expect(pageErrors).toEqual([]);
+});
+
+test("exports a playable MP4 under the packaged renderer policy", async ({ page }, testInfo) => {
+	test.setTimeout(90_000);
+	await page.route("**/tests/ui/modern-video-export.html*", async (route) => {
+		const response = await route.fetch();
+		const html = await response.text();
+		await route.fulfill({
+			response,
+			body: html.replace(
+				"<head>",
+				`<head><meta http-equiv="Content-Security-Policy" content="${productionContentSecurityPolicy(html)}" />`,
+			),
+		});
+	});
+	// electron/rendererServer.ts attaches this header in the packaged app; the dev
+	// server serves the same worker file without a policy of its own.
+	await page.route("**/web-demuxer-worker.js", (route) =>
+		route.fulfill({
+			path: "public/web-demuxer-worker.js",
+			contentType: "text/javascript",
+			headers: { "Content-Security-Policy": WEB_DEMUXER_WORKER_CSP },
+		}),
+	);
+	await page.route("**/tests/ui/wasm/web-demuxer.wasm", (route) =>
+		route.fulfill({ path: "public/wasm/web-demuxer.wasm", contentType: "application/wasm" }),
+	);
+	const pageErrors: string[] = [];
+	page.on("pageerror", (error) => pageErrors.push(error.message));
+	await page.goto("/tests/ui/modern-video-export.html");
+	await page.getByRole("button", { name: "Export real MP4", exact: true }).click();
+	await expect(page.locator("#result")).toHaveAttribute("data-state", "done", {
+		timeout: 75_000,
+	});
+	const result = JSON.parse(await page.locator("#result").innerText());
+	await testInfo.attach("production-csp-export.json", {
+		body: JSON.stringify(result, null, 2),
+		contentType: "application/json",
+	});
+	// Without the worker-scoped policy the demuxer worker dies with an EvalError
+	// before a single frame is read, so a playable MP4 is the regression signal.
+	expect(result.error, JSON.stringify(result)).toBeUndefined();
+	expect(result.success).toBe(true);
+	expect(result.output).toMatchObject({ container: "mp4", codec: "avc", frameCount: 90 });
+	expect(result.playback.advanced).toBe(true);
 	expect(pageErrors).toEqual([]);
 });
