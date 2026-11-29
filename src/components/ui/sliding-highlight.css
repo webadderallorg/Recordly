@@ -56,6 +56,10 @@
 		z-index: -1;
 	}
 
+	> .button--ghost:not([data-pressed]) {
+		--button-bg-hover: transparent;
+	}
+
 	.toggle-button--ghost {
 		--toggle-button-bg-hover: transparent;
 		--toggle-button-bg-pressed: transparent;

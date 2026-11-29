@@ -4,7 +4,7 @@ import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { SlidingDropdownMenu } from "@/components/ui/dropdown-menu";
 import { CaretDown, Trash } from "@/components/ui/icons";
-import { SlidingHighlight } from "@/components/ui/sliding-highlight";
+import { SlidingHighlight, SlidingHighlightGroup } from "@/components/ui/sliding-highlight";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import type { LibrarySort } from "./librarySort";
 import type { DashboardProps } from "./types";
@@ -97,7 +97,7 @@ export function DashboardFilters({
 			<div className="flex flex-wrap items-center gap-3 px-7 pb-7 lg:px-10">
 				<div className="flex flex-wrap gap-2" aria-label={uiText("ui.timeFilters")}>
 					<div className="sliding-highlight-group sliding-highlight-neutral flex flex-wrap gap-2 [--sliding-selection-opacity:60%]">
-						<SlidingHighlight selection />
+						<SlidingHighlight selection previewSelection />
 						{[
 							["all", uiText("ui.all")],
 							["week", uiText("ui.last7Days")],
@@ -116,37 +116,39 @@ export function DashboardFilters({
 						))}
 					</div>
 					{!hideSelection && (
-						<Button
-							variant="ghost"
-							size="sm"
-							disabled={busy}
-							className="h-7 gap-2 px-3 text-xs"
-							aria-label={
-								isRaw
-									? uiText("ui.selectRecordings", "Select recordings")
-									: uiText("ui.selectProjects", "Select projects")
-							}
-							aria-pressed={selecting}
-							onClick={() => {
-								setSelecting(!selecting);
-								setSelected([]);
-							}}
-						>
-							<CheckSquare className="size-3.5" aria-hidden="true" />
-							{uiText("ui.cleanup.select", "Select")}
-						</Button>
-					)}
-					{!hideSelection && onCleanup && (
-						<Button
-							variant="ghost"
-							size="sm"
-							className="h-7 gap-2 px-3 text-xs text-muted-foreground"
-							disabled={busy}
-							onClick={onCleanup}
-						>
-							<Broom className="size-3.5" aria-hidden="true" />
-							{uiText("ui.cleanup.action", "Clean up")}
-						</Button>
+						<SlidingHighlightGroup className="flex flex-wrap gap-2">
+							<Button
+								variant="ghost"
+								size="sm"
+								disabled={busy}
+								className="h-7 gap-2 px-3 text-xs"
+								aria-label={
+									isRaw
+										? uiText("ui.selectRecordings", "Select recordings")
+										: uiText("ui.selectProjects", "Select projects")
+								}
+								aria-pressed={selecting}
+								onClick={() => {
+									setSelecting(!selecting);
+									setSelected([]);
+								}}
+							>
+								<CheckSquare className="size-3.5" aria-hidden="true" />
+								{uiText("ui.cleanup.select", "Select")}
+							</Button>
+							{onCleanup && (
+								<Button
+									variant="ghost"
+									size="sm"
+									className="h-7 gap-2 px-3 text-xs text-muted-foreground"
+									disabled={busy}
+									onClick={onCleanup}
+								>
+									<Broom className="size-3.5" aria-hidden="true" />
+									{uiText("ui.cleanup.action", "Clean up")}
+								</Button>
+							)}
+						</SlidingHighlightGroup>
 					)}
 				</div>
 				<div className="sliding-highlight-group ml-auto flex flex-wrap items-center justify-end gap-2">

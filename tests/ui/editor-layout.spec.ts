@@ -281,6 +281,67 @@ test("the same highlight follows editor choices, Settings tabs and Home sort opt
 	await expect(sortHighlight).toHaveAttribute("data-highlight-easing", /^linear\(/);
 });
 
+test("Home highlights follow borderless navigation, folders, and filters", async ({ page }) => {
+	await installDesktopBridge(page);
+	await page.addInitScript(() => {
+		localStorage.setItem(
+			"recordly.project-folders.v1",
+			JSON.stringify([
+				{ id: "work", name: "Work", color: "#759bd2", paths: [] },
+				{ id: "personal", name: "Personal", color: "#de85ac", paths: [] },
+				{ id: "archive", name: "Archive", color: "#9ca3af", paths: [] },
+			]),
+		);
+	});
+	await recordHighlightMotion(page);
+	await page.goto("/?windowType=editor");
+	await page.getByRole("button", { name: "Home", exact: true }).click();
+	const home = page.getByRole("dialog", { name: "Projects dashboard" });
+	const navigation = home.getByRole("navigation").filter({ hasText: "Shared links" });
+	await navigation.getByRole("button", { name: "Shared links" }).hover();
+	await expect(navigation.locator(".sliding-highlight[data-preview]")).toHaveAttribute(
+		"data-highlight-easing",
+		/^linear\(/,
+	);
+	await expect(navigation.getByRole("button", { name: "Home", exact: true })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+
+	const week = home.getByRole("button", { name: "Last 7 days" });
+	const month = home.getByRole("button", { name: "Last 30 days" });
+	const filters = week.locator("..");
+	const filterPreview = filters.locator(".sliding-highlight[data-preview]");
+	await week.hover();
+	await month.hover();
+	await expect(filterPreview).toHaveAttribute("data-slide-count", "1");
+	await month.click();
+	await expect(month).toHaveAttribute("aria-pressed", "true");
+	await expect(filterPreview).not.toHaveAttribute("data-visible");
+
+	const actions = home.getByRole("button", { name: "Select projects" }).locator("..");
+	await actions.getByRole("button", { name: "Select projects" }).hover();
+	await actions.getByRole("button", { name: "Clean up" }).hover();
+	await expect(actions.locator(".sliding-highlight")).toHaveAttribute("data-slide-count", "1");
+	await expect(
+		home
+			.getByRole("button", { name: "Import", exact: true })
+			.locator("..")
+			.locator(".sliding-highlight"),
+	).toHaveCount(0);
+
+	const work = home.getByRole("button", { name: "Work", exact: true });
+	const archive = home.getByRole("button", { name: "Archive", exact: true });
+	const folders = home.locator('[data-project-drop-target="work"]').locator("..");
+	await work.hover();
+	await archive.hover();
+	const folderPreview = folders.locator(".sliding-highlight[data-preview]");
+	await expect(folderPreview).toHaveAttribute("data-slide-count", "1");
+	await archive.click();
+	await expect(archive).toHaveAttribute("aria-current", "page");
+	await expect(folderPreview).not.toHaveAttribute("data-visible");
+});
+
 test("advanced controls preserve values and remember each section's view", async ({ page }) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {

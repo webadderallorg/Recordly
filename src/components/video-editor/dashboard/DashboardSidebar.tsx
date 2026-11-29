@@ -51,8 +51,8 @@ export function DashboardSidebar({
 				className="flex min-h-0 w-48 shrink-0 flex-col bg-transparent px-4 pb-5 pt-3 lg:w-56"
 			>
 				<RecordNewButton busy={busy} run={run} className="mb-5 w-full" />
-				<nav className="sliding-highlight-group sliding-highlight-neutral space-y-1">
-					<SlidingHighlight selection />
+				<nav className="sliding-highlight-group sliding-highlight-neutral flex flex-col gap-1">
+					<SlidingHighlight selection previewSelection />
 					<Button
 						variant="ghost"
 						className={navClass(section === "projects")}
@@ -75,7 +75,8 @@ export function DashboardSidebar({
 						{uiText("ui.sharedLinks")}
 					</Button>
 				</nav>
-				<div className="mb-2 mt-9 flex items-center justify-between pl-3">
+				<div className="sliding-highlight-group mb-2 mt-9 flex items-center justify-between pl-3">
+					<SlidingHighlight />
 					<h2 className="text-[13px] font-semibold tracking-tight text-foreground/80">
 						{uiText("ui.folders")}
 					</h2>
@@ -106,8 +107,8 @@ export function DashboardSidebar({
 					</Button>
 				</div>
 				<div className="min-h-0 flex-1 overflow-y-auto">
-					<div className="sliding-highlight-group sliding-highlight-neutral space-y-1 [--sliding-selection-opacity:70%]">
-						<SlidingHighlight items=":scope > .folder-row" selection />
+					<div className="sliding-highlight-group sliding-highlight-neutral flex flex-col gap-1 [--sliding-selection-opacity:70%]">
+						<SlidingHighlight items=":scope > .folder-row" selection previewSelection />
 						{folders.map((folder) => (
 							<FolderRow
 								key={folder.id}
