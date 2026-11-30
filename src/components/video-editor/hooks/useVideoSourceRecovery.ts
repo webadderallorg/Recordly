@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { beginAppOperation } from "@/lib/feedback/diagnostics";
+import { recordPreviewRecovery } from "@/lib/feedback/previewDiagnostics";
 import { errorSourceName } from "../project/projectLoadError";
 import { resolveVideoUrl } from "../projectPersistence";
 import type { useProjectState } from "../state/useProjectState";
@@ -62,6 +63,7 @@ export function useVideoSourceRecovery(
 
 			attempt.attempted = true;
 			attempt.pendingVideoPath = failure.videoPath;
+			recordPreviewRecovery(failure.diagnosticId, "refreshing");
 			const operation = beginAppOperation("editor.preview-url-refresh");
 			operation.step("resolve-source");
 			const complete = (applyResult: () => void) => {
@@ -73,18 +75,25 @@ export function useVideoSourceRecovery(
 					active.project.error === current.error;
 				attempt.pendingVideoPath = null;
 				if (isCurrent) applyResult();
-				else operation.finish("cancelled");
+				else {
+					recordPreviewRecovery(failure.diagnosticId, "cancelled");
+					operation.finish("cancelled");
+				}
 			};
 			void resolveVideoUrl(source).then(
 				(url) =>
 					complete(() => {
-						operation.step(url === failure.videoPath ? "same-url" : "changed-url");
+						const refreshStatus =
+							url === failure.videoPath ? "same-url" : "changed-url";
+						recordPreviewRecovery(failure.diagnosticId, refreshStatus);
+						operation.step(refreshStatus);
 						current.setVideoPath(url);
 						remount();
 						operation.finish("succeeded");
 					}),
 				() =>
 					complete(() => {
+						recordPreviewRecovery(failure.diagnosticId, "refresh-failed");
 						operation.finish("failed");
 						showError();
 					}),

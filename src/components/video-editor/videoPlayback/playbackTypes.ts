@@ -50,6 +50,7 @@ export type AnnotationRecordingRect = {
 export type VideoSourceFailure = {
 	videoPath: string;
 	kind: "format" | "network" | "decode" | "unknown";
+	diagnosticId?: string;
 };
 
 export interface VideoPlaybackProps {

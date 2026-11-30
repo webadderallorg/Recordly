@@ -251,3 +251,33 @@ it("includes structured native capture evidence in the submitted error report", 
 		vi.unstubAllGlobals();
 	}
 });
+
+it("keeps one copy of a warning that both the renderer and the main process recorded", async () => {
+	vi.resetModules();
+	vi.stubGlobal(
+		"window",
+		Object.assign(new EventTarget(), {
+			location: { href: "http://127.0.0.1:4910/", search: "" },
+		}),
+	);
+	vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Electron" });
+	const { installFeedbackDiagnostics, feedbackDiagnostics } = await import("./diagnostics");
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+	try {
+		installFeedbackDiagnostics();
+		const error = new Error("Timed out loading cursor image");
+		error.stack = `Error: Timed out loading cursor image\n    at loadImage (http://127.0.0.1:4910/assets/index-abc.js:10:2)`;
+		console.warn("[CursorRenderer] Failed to load cursor image for: macos/text", error);
+		const later = new Date(Date.now() + 40).toISOString();
+		const fromMain = `${later} warn: [application] [CursorRenderer] Failed to load cursor image for: macos/text Error: Timed out loading cursor image\n    at index-abc.js:10`;
+		const workerOnly = `${later} warn: [application] demuxer worker stalled\n    at web-demuxer-worker.js:3`;
+		const { logs } = JSON.parse(feedbackDiagnostics([fromMain, workerOnly]));
+		const cursorLogs = logs.filter((entry: string) => entry.includes("macos/text"));
+		expect(cursorLogs).toHaveLength(1);
+		expect(cursorLogs[0]).toContain("at loadImage (index-abc.js:10:2)");
+		expect(logs).toContain(workerOnly);
+	} finally {
+		warn.mockRestore();
+		vi.unstubAllGlobals();
+	}
+});

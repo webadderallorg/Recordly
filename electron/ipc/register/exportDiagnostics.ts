@@ -22,6 +22,10 @@ import {
 	parseOperationEvent,
 	startDiagnosticOperation,
 } from "../../../src/shared/operationDiagnostics";
+import {
+	createRendererConsoleRecorder,
+	RENDERER_CONSOLE_LOG_LIMIT,
+} from "../../rendererConsoleDiagnostics";
 import { collectSupportDeviceInfo } from "../../supportDeviceInfo";
 import { isTrustedRenderer } from "../../trustedRenderer";
 import type { NativeCaptureDiagnostics } from "../types";
@@ -124,6 +128,15 @@ const nativeCaptureLog = createDiagnosticLog(
 	NATIVE_CAPTURE_HISTORY_LIMIT,
 	APP_LOG_MAX_AGE_MS,
 );
+// Kept apart from the app log so a noisy renderer cannot push app events out.
+const rendererConsoleLog = createDiagnosticLog(
+	"renderer-console.json",
+	RENDERER_CONSOLE_LOG_LIMIT,
+	APP_LOG_MAX_AGE_MS,
+);
+const rendererConsole = createRendererConsoleRecorder((entries) =>
+	rendererConsoleLog.append(entries),
+);
 const operationLog = createDiagnosticLog(
 	"operation-diagnostics.json",
 	OPERATION_HISTORY_LIMIT,
@@ -143,11 +156,13 @@ function flushOperations() {
 
 export function drainAppProcessDiagnostics() {
 	flushOperations();
+	rendererConsole.flush();
 	const writes = [
 		exportLog.pendingWrite(),
 		appLog.pendingWrite(),
 		operationLog.pendingWrite(),
 		nativeCaptureLog.pendingWrite(),
+		rendererConsoleLog.pendingWrite(),
 	];
 	return writes.some(Boolean) ? Promise.allSettled(writes) : undefined;
 }
@@ -210,6 +225,21 @@ async function readNativeCaptureDiagnostics() {
 }
 
 export function installAppProcessDiagnostics() {
+	app.on("web-contents-created", (_event, contents) => {
+		contents.on("console-message", (details) => {
+			try {
+				rendererConsole.record({
+					level: details.level,
+					message: details.message,
+					sourceId: details.sourceId,
+					lineNumber: details.lineNumber,
+					surface: rendererSurfaces.get(contents) ?? "application",
+				});
+			} catch {
+				// Console logging must never affect the renderer that produced the message.
+			}
+		});
+	});
 	app.on("render-process-gone", (_event, contents, details) => {
 		if (details.reason === "clean-exit") return;
 		const operation = startMainDiagnosticOperation(
@@ -299,15 +329,18 @@ export function registerExportDiagnosticHandlers() {
 	ipcMain.handle("app-diagnostics:read", async (event) => {
 		if (!isTrustedRenderer(event)) return { success: false, logs: [] };
 		const windowId = event.sender.id;
-		const [snapshot, mainFailure, operations, nativeCaptures] = await Promise.all([
-			appLog.snapshot(),
-			readMainFailure(),
-			readOperations(),
-			readNativeCaptureDiagnostics(),
-		]);
+		rendererConsole.flush();
+		const [snapshot, consoleSnapshot, mainFailure, operations, nativeCaptures] =
+			await Promise.all([
+				appLog.snapshot(),
+				rendererConsoleLog.snapshot(),
+				readMainFailure(),
+				readOperations(),
+				readNativeCaptureDiagnostics(),
+			]);
 		return {
 			success: true,
-			logs: [...snapshot.logs, ...mainFailure],
+			logs: [...snapshot.logs, ...consoleSnapshot.logs, ...mainFailure],
 			operations,
 			nativeCaptures,
 			appRunId,

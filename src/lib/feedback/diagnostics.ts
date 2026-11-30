@@ -15,6 +15,7 @@ import {
 	type NativeCaptureSupportEvent,
 	parseNativeCaptureSupportEvent,
 } from "./nativeCaptureDiagnostics";
+import { recentPreviewFailures, waitForPreviewDiagnostics } from "./previewDiagnostics";
 
 export { redactDiagnostic } from "./diagnosticRedaction";
 
@@ -199,11 +200,14 @@ export function installFeedbackDiagnostics() {
 		recordAppDiagnostic("renderer started");
 	}
 	if (windowType !== "unknown") beginAppOperation("app.renderer-start").finish("succeeded");
+	// The main process writes every console warning and error to disk as it happens,
+	// including Chromium's own messages and worker output. This copy keeps the stack
+	// traces of Errors logged from page code.
 	for (const level of ["warn", "error"] as const) {
 		const original = console[level].bind(console);
 		console[level] = (...args: unknown[]) => {
 			try {
-				record(level, args, "batched");
+				record(level, args);
 			} catch {
 				// Diagnostic collection must not interfere with the original console call.
 			}
@@ -276,6 +280,7 @@ export function feedbackDiagnostics(
 		windowId: desktop?.windowId,
 		operationHistoryVersion: 1,
 		nativeCaptures: nativeCaptures.length ? nativeCaptures : undefined,
+		previewFailures: recentPreviewFailures(),
 	};
 	const chronological = [
 		...new Set([...entries, ...persistedLogs].map(redactDiagnosticLogEntry)),
@@ -284,7 +289,8 @@ export function feedbackDiagnostics(
 	const logs = chronological.filter((entry) => {
 		const timestamp = Date.parse(entry.slice(0, 24));
 		if (!Number.isFinite(timestamp)) return true;
-		const message = entry.slice(25);
+		// Main-process console entries repeat the renderer's first line without its stack.
+		const message = entry.slice(25).split("\n", 1)[0];
 		const previous = lastSeen.get(message);
 		if (previous !== undefined && timestamp - previous < 1000) return false;
 		lastSeen.set(message, timestamp);
@@ -329,6 +335,7 @@ export async function collectFeedbackDiagnostics() {
 		readDesktopDiagnostic(() => window.electronAPI?.getExportRuntimeInfo?.()),
 		readDesktopDiagnostic(() => window.electronAPI?.getSupportDeviceInfo?.()),
 		getExportDiagnosticLogs(),
+		readDesktopDiagnostic(waitForPreviewDiagnostics),
 	]);
 	return feedbackDiagnostics(
 		[...(app?.success ? app.logs : []), ...exportLogs],

@@ -1,4 +1,5 @@
 import { expect, type Locator, test } from "@playwright/test";
+import { PREVIEW_LOAD_QUERY } from "../../src/shared/previewDiagnostics";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 async function failPreviewAsUnsupported(preview: Locator) {
@@ -13,6 +14,79 @@ async function failPreviewAsUnsupported(preview: Locator) {
 		video.dispatchEvent(new Event("error"));
 	});
 }
+
+test("a rejected local MP4 attaches the failed HTTP and file evidence to the submitted report", async ({
+	page,
+}) => {
+	await installDesktopBridge(page);
+	await installDesktopBridgeOverrides(page, () => {
+		const filePath = "/recordings/private-source.mp4";
+		const url = new URL("http://127.0.0.1:43199/video");
+		url.searchParams.set("path", filePath);
+		url.searchParams.set("token", "a".repeat(64));
+		window.electronAPI.getCurrentVideoPath = async () => ({ success: true, path: filePath });
+		window.electronAPI.getLocalMediaUrl = async () => ({ success: true, url: url.href });
+		window.electronAPI.inspectMediaPreview = async () => ({
+			success: true,
+			evidence: {
+				requests: [
+					{ method: "GET", rangeRequested: true, status: 416, outcome: "empty-file" },
+				],
+				file: {
+					status: "skipped",
+					reason: "empty-file",
+					fileBytes: 0,
+					contentType: "video/mp4",
+				},
+			},
+		});
+	});
+	const failedLoadIds = new Set<string>();
+	await page.route("http://127.0.0.1:43199/video?**", async (route) => {
+		const loadId = new URL(route.request().url()).searchParams.get(PREVIEW_LOAD_QUERY);
+		if (loadId) failedLoadIds.add(loadId);
+		const previewOrigin = new URL(page.url()).origin;
+		await route.fulfill({
+			status: loadId ? 416 : 404,
+			headers: { "Access-Control-Allow-Origin": previewOrigin, "Content-Range": "bytes */0" },
+			body: "",
+		});
+	});
+	const reports: Record<string, unknown>[] = [];
+	await page.route("**/functions/v1/submit-export-error", async (route) => {
+		reports.push(route.request().postDataJSON());
+		await route.fulfill({
+			status: 200,
+			contentType: "application/json",
+			body: '{"success":true}',
+		});
+	});
+	await page.goto("/?windowType=editor");
+	const popup = page.getByRole("dialog", { name: "The recording couldn’t be played" });
+	await expect(popup).toBeVisible({ timeout: 20_000 });
+	await popup.getByRole("button", { name: "Report Error", exact: true }).click();
+	await expect(popup.getByRole("button", { name: "Report sent", exact: true })).toBeDisabled();
+	expect(reports).toHaveLength(1);
+	const { previewFailures } = JSON.parse(reports[0].logs as string);
+	expect(failedLoadIds.size).toBe(2);
+	expect(previewFailures.map((failure: { loadId: string }) => failure.loadId)).toEqual([
+		...failedLoadIds,
+	]);
+	expect(previewFailures[0]).toMatchObject({
+		transport: "local-media-server",
+		code: 4,
+		loadedMetadata: false,
+		loadedData: false,
+		recovery: "same-url",
+		sourceStatus: "captured",
+		source: {
+			requests: [{ status: 416, outcome: "empty-file" }],
+			file: { reason: "empty-file", fileBytes: 0 },
+		},
+	});
+	expect(previewFailures[1]).toMatchObject({ code: 4, sourceStatus: "captured" });
+	expect(JSON.stringify(previewFailures)).not.toMatch(/private-source|token|127\.0\.0\.1/);
+});
 
 test("localized media errors recover once even when the refreshed URL is unchanged", async ({
 	page,

@@ -409,3 +409,38 @@ it("drains queued operations and already-started app log writes before quitting"
 	]);
 	expect(drainAppProcessDiagnostics()).toBeUndefined();
 });
+
+it("keeps renderer and worker console warnings for a later report", async () => {
+	const { app } = await import("electron");
+	installAppProcessDiagnostics();
+	const created = vi
+		.mocked(app.on)
+		.mock.calls.findLast(([eventName]) => eventName === "web-contents-created")?.[1] as
+		| ((event: unknown, contents: unknown) => void)
+		| undefined;
+	if (!created) throw new Error("Missing web contents listener");
+	const listeners = new Map<string, (details: Record<string, unknown>) => void>();
+	created(
+		{},
+		{
+			on: (name: string, listener: (details: Record<string, unknown>) => void) =>
+				listeners.set(name, listener),
+		},
+	);
+	const consoleMessage = listeners.get("console-message");
+	if (!consoleMessage) throw new Error("Missing console listener");
+	consoleMessage({
+		level: "error",
+		message: "Refused to load /Users/tester/private.mp4 because it violates the CSP",
+		sourceId: "file:///Users/tester/app/assets/web-demuxer-worker.js",
+		lineNumber: 7,
+	});
+	consoleMessage({ level: "info", message: "ignored", sourceId: "", lineNumber: 0 });
+	const result = await handler("app-diagnostics:read")(event);
+	expect(result.logs).toEqual([
+		expect.stringMatching(
+			/ error: \[application\] Refused to load \[local path\][\s\S]*\n {4}at web-demuxer-worker\.js:7$/,
+		),
+	]);
+	expect(JSON.stringify(result.logs)).not.toContain("tester");
+});
