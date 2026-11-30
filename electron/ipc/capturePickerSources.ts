@@ -11,6 +11,8 @@ const exec = promisify(execFile);
 
 // GetTopWindow/GetWindow walks front to back. Restrict the result to Electron's
 // capturable sources rather than inventing source IDs or changing capture routes.
+// Skip click-through (WS_EX_TRANSPARENT) and cloaked windows: GPU overlays such as
+// NVIDIA's keep one over the whole screen, which otherwise wins every hit test.
 const WINDOWS_SCRIPT = `Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices; using System.Collections.Generic;
 public static class RecordlyPickerWindows {
@@ -23,12 +25,16 @@ public static class RecordlyPickerWindows {
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint processId);
  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attribute, out RECT rect, int size);
+ [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attribute, out int value, int size);
+ [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
  public class Entry { public long id; public uint ownerPid; public int x, y, width, height; }
  public static Entry[] List() {
   SetThreadDpiAwarenessContext(new IntPtr(-4));
   var list = new List<Entry>(); var seen = new HashSet<long>();
   for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero && seen.Add(h.ToInt64()); h = GetWindow(h, 2)) {
    if (!IsWindowVisible(h) || IsIconic(h)) continue;
+   if ((GetWindowLongPtr(h, -20).ToInt64() & 0x20) != 0) continue;
+   int cloaked; if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) continue;
    uint ownerPid; GetWindowThreadProcessId(h, out ownerPid);
    RECT rect;
    if (DwmGetWindowAttribute(h, 9, out rect, Marshal.SizeOf(typeof(RECT))) != 0 && !GetWindowRect(h, out rect)) continue;
