@@ -3,7 +3,8 @@ import fs from "node:fs/promises";
 import { promisify } from "node:util";
 import { COMPANION_AUDIO_LAYOUTS } from "../constants";
 import { getFfmpegBinaryPath, getFfprobeBinaryPath } from "../ffmpeg/binary";
-import { lastNativeCaptureDiagnostics, setLastNativeCaptureDiagnostics } from "../state";
+import { recordNativeCaptureProcessDiagnostic } from "../register/exportDiagnostics";
+import { setLastNativeCaptureDiagnostics } from "../state";
 import type { CompanionAudioCandidate, NativeCaptureDiagnostics } from "../types";
 import { parseJsonWithByteOrderMark } from "../utils";
 import { isLibrarySequenceSource } from "./sequenceSource";
@@ -68,13 +69,15 @@ type RecordingDiagnosticsLog = {
 
 export function recordNativeCaptureDiagnostics(
 	diagnostics: Omit<NativeCaptureDiagnostics, "timestamp">,
+	{ updateLatest = true }: { updateLatest?: boolean } = {},
 ) {
-	setLastNativeCaptureDiagnostics({
+	const snapshot = {
 		timestamp: new Date().toISOString(),
 		...diagnostics,
-	});
-
-	return lastNativeCaptureDiagnostics;
+	};
+	if (updateLatest) setLastNativeCaptureDiagnostics(snapshot);
+	void recordNativeCaptureProcessDiagnostic(snapshot);
+	return snapshot;
 }
 
 export async function getFileSizeIfPresent(filePath: string | null | undefined) {

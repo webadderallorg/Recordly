@@ -73,6 +73,7 @@ export function useRecorderStartup(context: RecorderContext) {
 		});
 		setStarting(true);
 		let sessionReservationToken: string | undefined;
+		let reselectSource = false;
 
 		try {
 			operation.step("reserve-session");
@@ -134,6 +135,12 @@ export function useRecorderStartup(context: RecorderContext) {
 					startWasCancelled: startupWasAborted,
 					webcamReady,
 				});
+				if (outcome === "source-unavailable") {
+					startupFailed = true;
+					reselectSource = !startWasCancelled();
+					operation.finish(reselectSource ? "failed" : "cancelled");
+					return;
+				}
 				if (outcome === "failed") {
 					operation.finish(startWasCancelled() ? "cancelled" : "failed");
 					return;
@@ -232,6 +239,16 @@ export function useRecorderStartup(context: RecorderContext) {
 			pendingStart.current = null;
 			setStarting(false);
 			finishStart();
+			if (reselectSource && !startWasCancelled()) {
+				toast.error(
+					translate("notifications.selectSource", "Please select a source to record"),
+				);
+				try {
+					await window.electronAPI.openSourceSelector();
+				} catch (error) {
+					console.warn("Could not reopen the recording source selector:", error);
+				}
+			}
 		}
 	};
 	return { startRecording };

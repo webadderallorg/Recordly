@@ -3,11 +3,21 @@ import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { setWindowsCaptureOutputBuffer, setWindowsCaptureTargetPath } from "../state";
-import { waitForWindowsCaptureStart, waitForWindowsCaptureStop } from "./windows";
+import * as state from "../state";
+import {
+	attachWindowsCaptureLifecycle,
+	waitForWindowsCaptureStart,
+	waitForWindowsCaptureStop,
+} from "./windows";
+
+const { setWindowsCaptureOutputBuffer, setWindowsCaptureTargetPath } = state;
 
 const windowsCaptureSource = readFileSync(
 	fileURLToPath(new URL("../../native/wgc-capture/src/wgc_session.cpp", import.meta.url)),
+	"utf8",
+);
+const windowsCaptureMain = readFileSync(
+	new URL("../../native/wgc-capture/src/main.cpp", import.meta.url),
 	"utf8",
 );
 
@@ -18,6 +28,9 @@ vi.mock("electron", () => ({
 	BrowserWindow: {
 		getAllWindows: () => [],
 	},
+}));
+vi.mock("../register/exportDiagnostics", () => ({
+	recordNativeCaptureProcessDiagnostic: vi.fn(),
 }));
 
 class FakeCaptureProcess extends EventEmitter {
@@ -71,6 +84,19 @@ describe("waitForWindowsCaptureStart", () => {
 			captureSize: null,
 			systemAudioCaptureUnavailable: true,
 		});
+	});
+
+	it("includes stderr flushed after exit when the selected window handle is stale", async () => {
+		const proc = new FakeCaptureProcess();
+		setWindowsCaptureOutputBuffer("");
+		const started = waitForWindowsCaptureStart(
+			proc as unknown as Parameters<typeof waitForWindowsCaptureStart>[0],
+		);
+		proc.emit("exit", 1);
+		setWindowsCaptureOutputBuffer("ERROR: Invalid window handle 42\n");
+		proc.emit("close", 1);
+		await expect(started).rejects.toThrow("Invalid window handle");
+		setWindowsCaptureOutputBuffer("");
 	});
 });
 
@@ -161,6 +187,54 @@ describe("waitForWindowsCaptureStop", () => {
 		).rejects.toThrow("Timed out waiting for native Windows capture to stop");
 		expect(proc.kill).toHaveBeenCalledTimes(1);
 	});
+
+	it("includes the latest recognized helper stage in stop timeout diagnostics", async () => {
+		const proc = new FakeCaptureProcess();
+		setWindowsCaptureOutputBuffer(
+			"WGC_STAGE: resuming\r\nWGC_STAGE: closing frame pool\r\nWGC_STAGE: unexpected output\r\n",
+		);
+
+		await expect(
+			waitForWindowsCaptureStop(
+				proc as unknown as Parameters<typeof waitForWindowsCaptureStop>[0],
+				5,
+			),
+		).rejects.toThrow(
+			"Timed out waiting for native Windows capture to stop (last helper stage: closing frame pool)",
+		);
+		expect(proc.kill).toHaveBeenCalledTimes(1);
+	});
+});
+
+it("records an unexpected helper exit before attempting to recover its recording", () => {
+	const proc = new FakeCaptureProcess();
+	const capture = proc as unknown as Parameters<typeof attachWindowsCaptureLifecycle>[0];
+	state.setWindowsCaptureProcess(capture);
+	state.setWindowsNativeCaptureActive(true);
+	state.setNativeScreenRecordingActive(true);
+	state.setWindowsCaptureStopRequested(false);
+	setWindowsCaptureOutputBuffer("WGC_STAGE: closing frame pool\n");
+	try {
+		const interrupted = vi.fn(() => {
+			expect(state.lastNativeCaptureDiagnostics).toMatchObject({
+				backend: "windows-wgc",
+				phase: "stop",
+				helperClosed: true,
+				helperExitCode: 7,
+				processOutput: "WGC_STAGE: closing frame pool",
+			});
+		});
+		attachWindowsCaptureLifecycle(capture, interrupted);
+		proc.emit("close", 7, null);
+		expect(state.nativeScreenRecordingActive).toBe(false);
+		expect(interrupted).toHaveBeenCalledOnce();
+	} finally {
+		state.setWindowsCaptureProcess(null);
+		state.setWindowsNativeCaptureActive(false);
+		state.setNativeScreenRecordingActive(false);
+		state.setLastNativeCaptureDiagnostics(null);
+		setWindowsCaptureOutputBuffer("");
+	}
 });
 
 describe("native Windows window capture", () => {
@@ -174,5 +248,13 @@ describe("native Windows window capture", () => {
 		expect(windowsCaptureSource).toContain(
 			"frameCallback_(texture.Get(), contentSize.Width, contentSize.Height, frameTimeHns)",
 		);
+	});
+
+	it("does not wait for the encoder while the capture session holds live frames", () => {
+		const captureClosed = windowsCaptureMain.indexOf("session.stopCapture();");
+		expect(captureClosed).toBeGreaterThan(0);
+		const beforeClose = windowsCaptureMain.slice(0, captureClosed);
+		expect(beforeClose).not.toMatch(/encoder\.(?:writeFrameSync|drain|finalize)\(/);
+		expect(windowsCaptureMain.slice(captureClosed)).toContain("encoder.drain();");
 	});
 });

@@ -53,6 +53,7 @@ private:
     FrameCallback frameCallback_;
     std::function<bool()> isPaused_;
     std::mutex frameDeliveryMutex_;
+    bool recreatingFramePoolOnResume_ = false;
     std::atomic<bool> capturing_{false};
     std::atomic<bool> fatalError_{false};
     int fps_ = 60;
@@ -70,6 +71,7 @@ private:
     winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice createWinRTDevice();
     winrt::Windows::Graphics::Capture::GraphicsCaptureItem createCaptureItemForMonitor(HMONITOR monitor);
     bool initializeWithItem(int fps);
+    bool framePoolNeedsResize(winrt::Windows::Graphics::SizeInt32 const& contentSize) const;
     void recreateFramePoolIfNeeded(
         winrt::Windows::Graphics::SizeInt32 const& contentSize);
     void onFrameArrived(
@@ -77,5 +79,5 @@ private:
         winrt::Windows::Foundation::IInspectable const& args);
     bool readFrame(
         winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool const& pool,
-        bool skipFrameRateLimit);
+        bool skipFrameRateLimit, winrt::Windows::Graphics::SizeInt32& contentSize);
 };

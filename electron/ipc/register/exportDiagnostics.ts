@@ -9,8 +9,13 @@ import {
 	redactDiagnosticLogEntry,
 } from "../../../src/lib/feedback/diagnosticRedaction";
 import {
-	diagnosticSurface,
+	makeNativeCaptureSupportEvent,
+	NATIVE_CAPTURE_HISTORY_LIMIT,
+	parseNativeCaptureSupportEvent,
+} from "../../../src/lib/feedback/nativeCaptureDiagnostics";
+import {
 	type DiagnosticSurface,
+	diagnosticSurface,
 	newDiagnosticId,
 	OPERATION_HISTORY_LIMIT,
 	type OperationEvent,
@@ -19,6 +24,7 @@ import {
 } from "../../../src/shared/operationDiagnostics";
 import { collectSupportDeviceInfo } from "../../supportDeviceInfo";
 import { isTrustedRenderer } from "../../trustedRenderer";
+import type { NativeCaptureDiagnostics } from "../types";
 
 const MAX_FILE_BYTES = 480_000;
 const APP_LOG_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -113,6 +119,11 @@ function createDiagnosticLog(filename: string, maxEntries: number, maxAgeMs?: nu
 
 const exportLog = createDiagnosticLog("export-diagnostics.json", 60);
 const appLog = createDiagnosticLog("app-diagnostics.json", 150, APP_LOG_MAX_AGE_MS);
+const nativeCaptureLog = createDiagnosticLog(
+	"native-capture-support.json",
+	NATIVE_CAPTURE_HISTORY_LIMIT,
+	APP_LOG_MAX_AGE_MS,
+);
 const operationLog = createDiagnosticLog(
 	"operation-diagnostics.json",
 	OPERATION_HISTORY_LIMIT,
@@ -132,7 +143,12 @@ function flushOperations() {
 
 export function drainAppProcessDiagnostics() {
 	flushOperations();
-	const writes = [exportLog.pendingWrite(), appLog.pendingWrite(), operationLog.pendingWrite()];
+	const writes = [
+		exportLog.pendingWrite(),
+		appLog.pendingWrite(),
+		operationLog.pendingWrite(),
+		nativeCaptureLog.pendingWrite(),
+	];
 	return writes.some(Boolean) ? Promise.allSettled(writes) : undefined;
 }
 
@@ -171,6 +187,26 @@ async function readOperations() {
 
 export function recordAppProcessDiagnostic(level: "info" | "warn" | "error", message: string) {
 	return appLog.append([`${new Date().toISOString()} ${level}: [electron] ${message}`]);
+}
+
+export function recordNativeCaptureProcessDiagnostic(diagnostics: NativeCaptureDiagnostics) {
+	try {
+		const event = makeNativeCaptureSupportEvent(diagnostics, appRunId);
+		if (event) return nativeCaptureLog.append([`${event.timestamp} ${JSON.stringify(event)}`]);
+	} catch {
+		// Support logging must leave capture and recovery intact.
+	}
+}
+
+async function readNativeCaptureDiagnostics() {
+	const { logs } = await nativeCaptureLog.snapshot();
+	return logs.flatMap((line) => {
+		try {
+			return parseNativeCaptureSupportEvent(JSON.parse(line.slice(25))) ?? [];
+		} catch {
+			return [];
+		}
+	});
 }
 
 export function installAppProcessDiagnostics() {
@@ -263,15 +299,17 @@ export function registerExportDiagnosticHandlers() {
 	ipcMain.handle("app-diagnostics:read", async (event) => {
 		if (!isTrustedRenderer(event)) return { success: false, logs: [] };
 		const windowId = event.sender.id;
-		const [snapshot, mainFailure, operations] = await Promise.all([
+		const [snapshot, mainFailure, operations, nativeCaptures] = await Promise.all([
 			appLog.snapshot(),
 			readMainFailure(),
 			readOperations(),
+			readNativeCaptureDiagnostics(),
 		]);
 		return {
 			success: true,
 			logs: [...snapshot.logs, ...mainFailure],
 			operations,
+			nativeCaptures,
 			appRunId,
 			windowId,
 		};

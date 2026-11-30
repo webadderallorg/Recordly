@@ -171,7 +171,10 @@ export function EditorShell(props: Props) {
 		setIsPreviewReady(false);
 		setPreviewVersion((version) => version + 1);
 	}, [setIsPreviewReady, setPreviewVersion]);
-	const handlePreviewError = useVideoSourceRecovery(project, remountRecoveredVideo);
+	const { handlePreviewError, mediaFailureKind } = useVideoSourceRecovery(
+		project,
+		remountRecoveredVideo,
+	);
 	const [retryingSource, setRetryingSource] = useState(false);
 	const [dismissedError, setDismissedError] = useState<{
 		message: string;
@@ -598,6 +601,7 @@ export function EditorShell(props: Props) {
 			{showProjectError && project.error && (
 				<ProjectLoadError
 					error={project.error}
+					mediaFailureKind={mediaFailureKind}
 					recordingSource={project.videoSourcePath ?? undefined}
 					source={errorSource ?? undefined}
 					onRetry={project.videoSourcePath ? () => void retrySource() : undefined}

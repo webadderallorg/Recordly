@@ -39,7 +39,7 @@ type Props = {
 	setIsPreviewReady: Dispatch<SetStateAction<boolean>>;
 	setCurrentTime: Dispatch<SetStateAction<number>>;
 	setIsPlaying: Dispatch<SetStateAction<boolean>>;
-	setError: (message: string | null) => void;
+	setError: PlaybackProps["onError"];
 	handlers: Handlers;
 };
 

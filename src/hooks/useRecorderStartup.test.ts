@@ -47,6 +47,7 @@ describe("recording startup coordination", () => {
 		finishRecordingStartup: ReturnType<typeof vi.fn>;
 		setRecordingState: ReturnType<typeof vi.fn>;
 		startCountdown: ReturnType<typeof vi.fn>;
+		openSourceSelector: ReturnType<typeof vi.fn>;
 		isWaylandScreenCastMissing: ReturnType<typeof vi.fn>;
 		recordOperationDiagnostic: ReturnType<typeof vi.fn>;
 	};
@@ -67,6 +68,7 @@ describe("recording startup coordination", () => {
 			finishRecordingStartup: vi.fn().mockResolvedValue(undefined),
 			setRecordingState: vi.fn().mockResolvedValue(undefined),
 			startCountdown: vi.fn().mockResolvedValue({ success: true }),
+			openSourceSelector: vi.fn().mockResolvedValue(undefined),
 			isWaylandScreenCastMissing: vi.fn().mockResolvedValue(false),
 			recordOperationDiagnostic: vi.fn(),
 		};
@@ -175,6 +177,30 @@ describe("recording startup coordination", () => {
 			context,
 			expect.objectContaining({ nativeWindowsCaptureStartFailed: true }),
 		);
+	});
+
+	it("reopens source selection after releasing startup for a stale Windows window", async () => {
+		const context = createContext();
+		context.prepareRecordingStart.mockResolvedValue({
+			selectedSource: { id: "window:42:0" },
+			useNativeWindowsCapture: true,
+		});
+		vi.mocked(startNativeRecorder).mockResolvedValueOnce("source-unavailable");
+		let inFlightWhenPickerOpened: boolean | undefined;
+		api.openSourceSelector.mockImplementation(async () => {
+			inFlightWhenPickerOpened = context.startInFlight.current;
+		});
+
+		await start(context);
+
+		expect(api.openSourceSelector).toHaveBeenCalledOnce();
+		expect(api.releaseRecordingStartup).toHaveBeenCalledExactlyOnceWith("owner");
+		expect(api.releaseRecordingStartup.mock.invocationCallOrder[0]).toBeLessThan(
+			api.openSourceSelector.mock.invocationCallOrder[0],
+		);
+		expect(inFlightWhenPickerOpened).toBe(false);
+		expect(context.cleanupCapturedMedia).toHaveBeenCalledOnce();
+		expect(acquireRecorderBrowserStream).not.toHaveBeenCalled();
 	});
 
 	it("cleans canceled acquisition preparation before releasing the reservation", async () => {

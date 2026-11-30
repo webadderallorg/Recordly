@@ -128,6 +128,21 @@ describe("startNativeRecorder countdown overlap", () => {
 		expect(api.cancelCountdown).not.toHaveBeenCalled();
 	});
 
+	it("returns a stale Windows window for reselection instead of browser fallback", async () => {
+		const context = createContext();
+		const started = startNativeRecorder(context, {
+			...options,
+			selectedSource: { id: "window:42:0" } as ProcessedDesktopSource,
+			useNativeWindowsCapture: true,
+		});
+		resolveNative({ success: false, windowUnavailable: true });
+		await expect(started).resolves.toBe("source-unavailable");
+		expect(api.cancelCountdown).toHaveBeenCalledOnce();
+		expect(context.logNativeCaptureDiagnostics).toHaveBeenCalledWith(
+			"start-native-screen-recording",
+		);
+	});
+
 	it("starts the fallback mic while the webcam is opening", async () => {
 		const context = createContext();
 		context.microphoneEnabled = true;

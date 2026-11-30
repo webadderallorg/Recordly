@@ -10,6 +10,11 @@ import { type CrashDiagnostic, type CrashView, captureCrash } from "./crashDiagn
 import { redactDiagnostic, redactDiagnosticLogEntry } from "./diagnosticRedaction";
 import { summarizeExportDiagnostics } from "./exportDiagnosticSummary";
 import { getExportDiagnosticLogs } from "./exportDiagnostics";
+import {
+	NATIVE_CAPTURE_HISTORY_LIMIT,
+	type NativeCaptureSupportEvent,
+	parseNativeCaptureSupportEvent,
+} from "./nativeCaptureDiagnostics";
 
 export { redactDiagnostic } from "./diagnosticRedaction";
 
@@ -230,7 +235,12 @@ export function feedbackDiagnostics(
 	persistedLogs: string[] = [],
 	crash?: CrashDiagnostic,
 	runtime?: RendererExportRuntimeInfo,
-	desktop?: { operations?: OperationEvent[]; appRunId?: string; windowId?: number },
+	desktop?: {
+		operations?: OperationEvent[];
+		nativeCaptures?: NativeCaptureSupportEvent[];
+		appRunId?: string;
+		windowId?: number;
+	},
 	device?: SupportDeviceInfo,
 ) {
 	const history = new Map<string, OperationEvent>();
@@ -239,6 +249,9 @@ export function feedbackDiagnostics(
 	const operationHistory = [...history.values()]
 		.sort((a, b) => a.timestamp.localeCompare(b.timestamp) || a.sequence - b.sequence)
 		.slice(-OPERATION_HISTORY_LIMIT);
+	const nativeCaptures = (desktop?.nativeCaptures ?? [])
+		.slice(-NATIVE_CAPTURE_HISTORY_LIMIT)
+		.flatMap((event) => parseNativeCaptureSupportEvent(event) ?? []);
 	const metadata = {
 		capturedAt: new Date().toISOString(),
 		appVersion: packageInfo.version,
@@ -262,6 +275,7 @@ export function feedbackDiagnostics(
 		appRunId: desktop?.appRunId,
 		windowId: desktop?.windowId,
 		operationHistoryVersion: 1,
+		nativeCaptures: nativeCaptures.length ? nativeCaptures : undefined,
 	};
 	const chronological = [
 		...new Set([...entries, ...persistedLogs].map(redactDiagnosticLogEntry)),

@@ -162,19 +162,17 @@ bool WgcSession::initializeWithItem(int fps) {
     return true;
 }
 
+bool WgcSession::framePoolNeedsResize(winrt::Windows::Graphics::SizeInt32 const& contentSize) const {
+    return normalizeFramePoolExtent(contentSize.Width) != framePoolWidth_ ||
+           normalizeFramePoolExtent(contentSize.Height) != framePoolHeight_;
+}
+
 void WgcSession::recreateFramePoolIfNeeded(
     winrt::Windows::Graphics::SizeInt32 const& contentSize) {
-    if (!capturing_ || !framePool_) return;
-
-    const int normalizedWidth = normalizeFramePoolExtent(contentSize.Width);
-    const int normalizedHeight = normalizeFramePoolExtent(contentSize.Height);
-    if (normalizedWidth == framePoolWidth_ && normalizedHeight == framePoolHeight_) {
-        return;
-    }
-
+    if (!capturing_ || !framePool_ || !framePoolNeedsResize(contentSize)) return;
     winrt::Windows::Graphics::SizeInt32 normalizedSize{
-        normalizedWidth,
-        normalizedHeight,
+        normalizeFramePoolExtent(contentSize.Width),
+        normalizeFramePoolExtent(contentSize.Height),
     };
 
     try {
@@ -183,8 +181,8 @@ void WgcSession::recreateFramePoolIfNeeded(
             winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
             kFramePoolBuffers,
             normalizedSize);
-        framePoolWidth_ = normalizedWidth;
-        framePoolHeight_ = normalizedHeight;
+        framePoolWidth_ = normalizedSize.Width;
+        framePoolHeight_ = normalizedSize.Height;
         std::cerr << "INFO: Recreated WGC frame pool for resized content "
                   << framePoolWidth_ << "x" << framePoolHeight_ << std::endl;
     } catch (winrt::hresult_error const& e) {
@@ -269,19 +267,24 @@ bool WgcSession::startCapture() {
 
 void WgcSession::stopCapture() {
     capturing_ = false;
+    const bool hadCapture = session_ || framePool_;
 
+    if (hadCapture) std::cerr << "WGC_STAGE: detaching frame delivery\n";
     itemClosedRevoker_.revoke();
     frameArrivedRevoker_.revoke();
 
     // Wait for the active reader, then release the lock before WinRT closes the frame pool.
+    if (hadCapture) std::cerr << "WGC_STAGE: waiting for frame callback\n";
     {
         std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
     }
     if (session_) {
+        std::cerr << "WGC_STAGE: closing capture session\n";
         session_.Close();
         session_ = nullptr;
     }
     if (framePool_) {
+        std::cerr << "WGC_STAGE: closing frame pool\n";
         framePool_.Close();
         framePool_ = nullptr;
     }
@@ -292,40 +295,60 @@ void WgcSession::onFrameArrived(
     winrt::Windows::Foundation::IInspectable const&) {
     if (!capturing_) return;
     std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
+    if (recreatingFramePoolOnResume_) return;
     const bool cachePausedWindowFrame = windowHandle_ && isPaused_ && isPaused_();
-    readFrame(sender, cachePausedWindowFrame);
+    winrt::Windows::Graphics::SizeInt32 contentSize{};
+    if (readFrame(sender, cachePausedWindowFrame, contentSize)) {
+        recreateFramePoolIfNeeded(contentSize);
+    }
 }
 
 void WgcSession::resumeAfterPendingFrames(int64_t resumeTimestampHns, const std::function<void()>& resume) {
-    std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
-    if (windowHandle_) {
-        // Let any callback already in flight finish and drain the frames already queued
-        // by WGC before switching the timestamp and frame writer back to recording.
-        for (int count = 0; count < kFramePoolBuffers; ++count) {
-            if (!readFrame(framePool_, true)) break;
+    std::unique_lock<std::mutex> lock(frameDeliveryMutex_);
+    winrt::Windows::Graphics::SizeInt32 contentSize{};
+    const auto drain = [&](bool skipFrameRateLimit) {
+        int count = 0;
+        for (; count < kFramePoolBuffers; ++count) {
+            if (!readFrame(framePool_, skipFrameRateLimit, contentSize)) break;
         }
-    }
+        return count > 0;
+    };
+    // Account for queued paused frames before switching the timestamp and frame writer.
+    bool sawFrame = windowHandle_ && drain(true);
     nextFrameDueHns_ = 0;
     hasNextFrameDue_ = false;
     resumeTimestampHns_ = resumeTimestampHns;
     resume();
+
+    for (int count = 0; count < kFramePoolBuffers && sawFrame && capturing_ &&
+         !fatalError_ && framePoolNeedsResize(contentSize); ++count) {
+        // Recreate discards queued frames and can interact with FrameArrived. Let
+        // the callback return during recreation instead of making it wait for us.
+        // Stop and resume both run on the capture command thread.
+        recreatingFramePoolOnResume_ = true;
+        lock.unlock();
+        recreateFramePoolIfNeeded(contentSize);
+        lock.lock();
+        recreatingFramePoolOnResume_ = false;
+        // A new frame may have arrived while callbacks were gated.
+        sawFrame = drain(false);
+    }
 }
 
 bool WgcSession::readFrame(
     winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool const& pool,
-    bool skipFrameRateLimit) {
+    bool skipFrameRateLimit, winrt::Windows::Graphics::SizeInt32& contentSize) {
     if (!capturing_ || fatalError_) return false;
 
     auto frame = pool.TryGetNextFrame();
     if (!frame) return false;
-    const auto contentSize = frame.ContentSize();
+    contentSize = frame.ContentSize();
 
     auto timestamp = frame.SystemRelativeTime();
     int64_t frameTimeHns = std::chrono::duration_cast<std::chrono::duration<int64_t, std::ratio<1, 10000000>>>(timestamp).count();
 
     if (frameTimeHns < resumeTimestampHns_) {
         frame.Close();
-        recreateFramePoolIfNeeded(contentSize);
         return true;
     }
 
@@ -340,7 +363,6 @@ bool WgcSession::readFrame(
         }
         if (frameTimeHns + frameIntervalHns_ / 2 < nextFrameDueHns_) {
             frame.Close();
-            recreateFramePoolIfNeeded(contentSize);
             return true;
         }
         nextFrameDueHns_ += frameIntervalHns_;
@@ -357,6 +379,5 @@ bool WgcSession::readFrame(
     }
 
     frame.Close();
-    recreateFramePoolIfNeeded(contentSize);
     return true;
 }

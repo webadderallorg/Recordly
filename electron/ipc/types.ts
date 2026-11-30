@@ -76,6 +76,19 @@ export type NativeCaptureDiagnostics = {
 	fileSizeBytes?: number | null;
 	processOutput?: string;
 	error?: string;
+	stopStage?:
+		| "request-helper-stop"
+		| "wait-for-helper"
+		| "move-recording"
+		| "validate-recording"
+		| "recover-recording"
+		| "complete";
+	stopElapsedMs?: number;
+	helperClosed?: boolean;
+	helperKillRequested?: boolean;
+	helperExitCode?: number | null;
+	helperSignal?: NodeJS.Signals | null;
+	recovery?: "waiting-for-close" | "recovered" | "unrecoverable";
 };
 
 export type RecordingSessionData = {
