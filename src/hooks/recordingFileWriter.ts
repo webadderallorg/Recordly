@@ -25,10 +25,14 @@ export class RecordingFileWriter {
 		private onFailure: (message: string) => void = () => undefined,
 	) {}
 	private fail(error: unknown) {
-		if (this.failure) return;
-		this.failure = recordingWriteFailureMessage(
-			error instanceof Error ? error.message : String(error),
-		);
+		const message = error instanceof Error ? error.message : String(error);
+		if (this.failure) {
+			// A write still in flight or a final flush can reveal why the queue stalled.
+			if (diskFullErrorCode(message) && !diskFullErrorCode(this.failure))
+				this.failure = `${this.failure} ${recordingWriteFailureMessage(message)}`;
+			return;
+		}
+		this.failure = recordingWriteFailureMessage(message);
 		this.onFailure(this.failure);
 	}
 	write(chunk: Blob) {
@@ -107,12 +111,7 @@ export class RecordingFileWriter {
 		this.streamId = undefined;
 		// The final flush can hit a full disk after every append succeeded.
 		const closeError = result.success ? "" : `${result.error ?? ""} ${result.message ?? ""}`;
-		if (diskFullErrorCode(closeError)) {
-			// Keep the first failure, but a full disk is usually why the earlier write fell behind.
-			if (this.failure && !diskFullErrorCode(this.failure))
-				this.failure = `${this.failure} ${recordingWriteFailureMessage(closeError)}`;
-			else this.fail(closeError);
-		}
+		if (diskFullErrorCode(closeError)) this.fail(closeError);
 		if (this.failure || !result.success)
 			return {
 				success: false,

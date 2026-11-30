@@ -30,12 +30,15 @@ static bool windowBounds(HWND window, RECT& rect) {
     return rect.right > rect.left && rect.bottom > rect.top;
 }
 
-// Click-through overlays (GPU vendor overlays, game bars, chat overlays) are
-// transparent windows stacked above everything. They never receive the click
-// the user aims at, so the picker must look through them to the real window.
+// WS_EX_TRANSPARENT alone controls paint order. Layered windows with both
+// styles pass mouse input through to the windows underneath.
+static bool isClickThroughWindow(HWND window) {
+    constexpr LONG_PTR clickThroughStyles = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    return (GetWindowLongPtrW(window, GWL_EXSTYLE) & clickThroughStyles) == clickThroughStyles;
+}
+
 static bool isPickableWindow(HWND window) {
-    const LONG_PTR exStyle = GetWindowLongPtrW(window, GWL_EXSTYLE);
-    if (exStyle & WS_EX_TRANSPARENT) return false;
+    if (isClickThroughWindow(window)) return false;
     DWORD cloaked = 0;
     if (DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked)) == S_OK &&
         cloaked != 0) return false;
@@ -94,7 +97,7 @@ int main(int argc, char* argv[]) {
             for (HWND window = GetTopWindow(nullptr); window && seen.insert(window).second;
                  window = GetWindow(window, GW_HWNDNEXT)) {
                 if (!IsWindowVisible(window)) continue;
-                if (!(GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TRANSPARENT)) continue;
+                if (!isClickThroughWindow(window)) continue;
                 if (!first) std::cout << ',';
                 first = false;
                 std::cout << reinterpret_cast<uintptr_t>(window);

@@ -21,7 +21,7 @@ export function isKnownOverlayWindowName(name: string | undefined | null): boole
 }
 
 /**
- * Window handles that clicks pass straight through (WS_EX_TRANSPARENT). Fails open
+ * Layered window handles with WS_EX_TRANSPARENT set. Fails open
  * with an empty set so a helper problem never hides real windows.
  */
 export async function listWindowsClickThroughWindowIds(): Promise<Set<number>> {

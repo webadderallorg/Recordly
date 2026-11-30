@@ -11,11 +11,12 @@ const exec = promisify(execFile);
 
 // GetTopWindow/GetWindow walks front to back. Restrict the result to Electron's
 // capturable sources rather than inventing source IDs or changing capture routes.
-// Skip click-through (WS_EX_TRANSPARENT) and cloaked windows: GPU overlays such as
+// Skip click-through layered windows and cloaked windows: GPU overlays such as
 // NVIDIA's keep one over the whole screen, which otherwise wins every hit test.
 const WINDOWS_SCRIPT = `Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices; using System.Collections.Generic;
 public static class RecordlyPickerWindows {
+ const long ClickThroughStyles = 0x80000 | 0x20; // WS_EX_LAYERED | WS_EX_TRANSPARENT
  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
  [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr h);
  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint command);
@@ -33,7 +34,7 @@ public static class RecordlyPickerWindows {
   var list = new List<Entry>(); var seen = new HashSet<long>();
   for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero && seen.Add(h.ToInt64()); h = GetWindow(h, 2)) {
    if (!IsWindowVisible(h) || IsIconic(h)) continue;
-   if ((GetWindowLongPtr(h, -20).ToInt64() & 0x20) != 0) continue;
+   if ((GetWindowLongPtr(h, -20).ToInt64() & ClickThroughStyles) == ClickThroughStyles) continue;
    int cloaked; if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) continue;
    uint ownerPid; GetWindowThreadProcessId(h, out ownerPid);
    RECT rect;

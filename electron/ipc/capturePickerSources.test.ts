@@ -49,8 +49,11 @@ describe("capture picker source adapters", () => {
 		mocks.exec.mockResolvedValue({ stdout: "[]" });
 		await listCapturePickerWindows();
 		const script = mocks.exec.mock.calls[0][1].at(-1) as string;
-		// WS_EX_TRANSPARENT (0x20) and DWMWA_CLOAKED (14) windows never take the user's click.
-		expect(script).toContain("GetWindowLongPtr(h, -20).ToInt64() & 0x20");
+		// Both extended styles are needed for click-through hit testing.
+		expect(script).toContain("ClickThroughStyles = 0x80000 | 0x20");
+		expect(script).toContain(
+			"(GetWindowLongPtr(h, -20).ToInt64() & ClickThroughStyles) == ClickThroughStyles",
+		);
 		expect(script).toContain("DwmGetWindowAttribute(h, 14, out cloaked, 4)");
 	});
 	it("keeps Linux window selection on its source list without X11 helper probes", async () => {
