@@ -400,7 +400,6 @@ int wmain(int argc, wchar_t* argv[]) {
     constexpr size_t kMaxPendingResumeFrames = 4;
     std::deque<CachedWindowFrame> pendingResumeFrames;
     bool videoStopped = false;
-    bool encoderInterrupted = false;
     using FrameWriteStatus = MFEncoder::FrameWriteStatus;
     const auto retireWrittenResumeFrames = [&] {
         while (!pendingResumeFrames.empty()) {
@@ -562,19 +561,18 @@ int wmain(int argc, wchar_t* argv[]) {
                     retireWrittenResumeFrames();
                     if (!pausedWindowFrame.timestampHns) return;
                     if (pendingResumeFrames.size() == kMaxPendingResumeFrames) {
-                        // Recover the take instead of growing GPU memory usage while writes keep failing.
-                        encoderInterrupted = true;
-                        return;
+                        // Only the front can be in flight. Coalesce an unsubmitted frame
+                        // when rapid pauses outpace the worker, keeping the newest resume.
+                        pendingResumeFrames.pop_back();
                     }
                     pausedWindowFrame.timestampHns = adjustedVideoTimestampHns(resumeTimestampHns);
                     pendingResumeFrames.push_back(std::exchange(pausedWindowFrame, CachedWindowFrame{}));
                     queueResumedWindowFrame();
                 });
-                if (encoderInterrupted) break;
                 std::cerr << "WGC_STAGE: recording\n";
             }
         }
-        if (stopRequested || encoderInterrupted) break;
+        if (stopRequested) break;
 
         if (!g_pauseRequested) {
             resumeAudio();
@@ -608,6 +606,7 @@ int wmain(int argc, wchar_t* argv[]) {
     std::cerr << "WGC_STAGE: draining encoder\n";
     encoder.drain();
     retireWrittenResumeFrames();
+    bool encoderInterrupted = false;
     while (!pendingResumeFrames.empty()) {
         if (!queueResumedWindowFrame()) {
             encoderInterrupted = true;

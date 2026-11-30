@@ -16,6 +16,7 @@ export class RecordingOwnerRecovery {
 	private starting: Promise<unknown> = Promise.resolve();
 	private stopping: Promise<CaptureStopResult> | null = null;
 	private stopped: CaptureStopResult | null = null;
+	private captureClosedWhileStopping = false;
 	private endedUserRecording = false;
 	private recovering = false;
 	private recoveryTask: Promise<void> | null = null;
@@ -72,6 +73,7 @@ export class RecordingOwnerRecovery {
 		this.userRecording = false;
 		this.stopped = null;
 		this.stopping = null;
+		this.captureClosedWhileStopping = false;
 		const gone = () => {
 			void this.recoverOwner(owner.id).catch((error) =>
 				console.error("Recording owner recovery failed", error),
@@ -125,13 +127,12 @@ export class RecordingOwnerRecovery {
 		this.stopping = Promise.resolve()
 			.then(() => this.deps.stop())
 			.then((result) => {
-				// Failed stops can leave the helper alive; the bin must be able to retry.
 				this.stopped = result.success ? result : null;
-				if (!result.success) this.stopping = null;
+				if (!result.success) this.finishFailedStop();
 				return result;
 			})
 			.catch((error) => {
-				this.stopping = null;
+				this.finishFailedStop();
 				throw error;
 			});
 		return this.stopping;
@@ -139,7 +140,13 @@ export class RecordingOwnerRecovery {
 	captureExited() {
 		// Unexpected helper termination is already surfaced by platform lifecycle handlers.
 		// Releasing here prevents a later HUD close from discarding recovered footage.
-		if (!this.stopping && !this.recovering) this.release();
+		if (this.stopping) this.captureClosedWhileStopping = true;
+		else if (!this.recovering) this.release();
+	}
+	private finishFailedStop() {
+		// Keep a still-live helper reserved so its stop can be retried.
+		this.stopping = null;
+		if (this.captureClosedWhileStopping && !this.recovering) this.release();
 	}
 
 	complete(token = this.session) {
@@ -158,6 +165,7 @@ export class RecordingOwnerRecovery {
 		this.userRecording = false;
 		this.stopping = null;
 		this.stopped = null;
+		this.captureClosedWhileStopping = false;
 	}
 	private async recover() {
 		if (this.recovering || !this.owner) return;
