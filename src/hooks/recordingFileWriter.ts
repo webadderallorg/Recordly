@@ -107,7 +107,12 @@ export class RecordingFileWriter {
 		this.streamId = undefined;
 		// The final flush can hit a full disk after every append succeeded.
 		const closeError = result.success ? "" : `${result.error ?? ""} ${result.message ?? ""}`;
-		if (diskFullErrorCode(closeError)) this.fail(closeError);
+		if (diskFullErrorCode(closeError)) {
+			// Keep the first failure, but a full disk is usually why the earlier write fell behind.
+			if (this.failure && !diskFullErrorCode(this.failure))
+				this.failure = `${this.failure} ${recordingWriteFailureMessage(closeError)}`;
+			else this.fail(closeError);
+		}
 		if (this.failure || !result.success)
 			return {
 				success: false,
