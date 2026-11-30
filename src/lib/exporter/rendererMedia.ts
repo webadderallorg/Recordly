@@ -24,13 +24,22 @@ export function reportRendererMediaFailure(
 }
 
 export const RENDERER_LAYER_OMITTED_EVENT = "renderer-layer-omitted";
+export const RENDERER_LAYER_SUBSTITUTED_EVENT = "renderer-layer-substituted";
 
 /** Every fallback failed: the export continues, but this layer is missing from the output. */
 export function reportRendererLayerOmitted(
-	asset: "webcam",
+	asset: "webcam" | "cursor",
 	record: NonNullable<ExportDiagnosticCallbacks["onDiagnostic"]> = recordExportDiagnostic,
 ) {
 	record(RENDERER_LAYER_OMITTED_EVENT, { asset });
+}
+
+/** Part of this layer couldn't load, so the export may draw a stand-in for it. */
+export function reportRendererLayerSubstituted(
+	asset: "cursor",
+	record: NonNullable<ExportDiagnosticCallbacks["onDiagnostic"]> = recordExportDiagnostic,
+) {
+	record(RENDERER_LAYER_SUBSTITUTED_EVENT, { asset });
 }
 
 export function resolveExportWallpaper(resolveUrl: () => Promise<string>, signal?: AbortSignal) {

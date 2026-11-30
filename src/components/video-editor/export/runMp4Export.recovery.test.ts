@@ -243,6 +243,77 @@ describe("omitted webcam layer", () => {
 	});
 });
 
+describe("missing or substituted cursor", () => {
+	const cursorOmitted =
+		"The cursor images couldn't be loaded, so this export doesn't show the cursor.";
+	const cursorSubstituted =
+		"Some cursor images couldn't be loaded, so parts of this export may show a different cursor.";
+	const report = (...events: string[]) => {
+		const config = mocks.modernConstruct.mock.calls.at(-1)?.[0] as {
+			onDiagnostic: (event: string, details: Record<string, unknown>) => void;
+		};
+		for (const event of events) config.onDiagnostic(event, { asset: "cursor" });
+	};
+
+	it("tells the user when a successful export has no cursor", async () => {
+		const { value, input } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-omitted");
+			return { success: true, blob: new Blob(["mp4"]) };
+		});
+		await runMp4Export(value);
+		expect(toast.warning).toHaveBeenCalledExactlyOnceWith(cursorOmitted, {
+			duration: Infinity,
+		});
+		expect(value.diagnostics.record).toHaveBeenCalledWith("renderer-layer-omitted", {
+			asset: "cursor",
+		});
+		expect(input.exportSession.setExportedFilePath).toHaveBeenCalledWith("/saved/export.mp4");
+	});
+
+	it("tells the user when the export may show a different cursor", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-substituted");
+			return { success: true, blob: new Blob(["mp4"]) };
+		});
+		await runMp4Export(value);
+		expect(toast.warning).toHaveBeenCalledExactlyOnceWith(cursorSubstituted, {
+			duration: Infinity,
+		});
+		expect(value.diagnostics.record).toHaveBeenCalledWith("renderer-layer-substituted", {
+			asset: "cursor",
+		});
+	});
+
+	it("only mentions the missing cursor when both happened", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-substituted", "renderer-layer-omitted");
+			return { success: true, blob: new Blob(["mp4"]) };
+		});
+		await runMp4Export(value);
+		expect(toast.warning).toHaveBeenCalledExactlyOnceWith(cursorOmitted, {
+			duration: Infinity,
+		});
+	});
+
+	it("does not warn when only a replaced attempt lost the cursor", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-omitted");
+			return {
+				success: false,
+				error: "WebGL texture upload failed",
+				failureStage: "renderer",
+			};
+		});
+		await runMp4Export(value);
+		expect(mocks.legacyExport).toHaveBeenCalledOnce();
+		expect(toast.warning).not.toHaveBeenCalled();
+	});
+});
+
 describe("project-named output", () => {
 	it("exports project defaults and all clip audio overrides regardless of selection", async () => {
 		const { value } = context();
