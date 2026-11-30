@@ -59,16 +59,7 @@ begin
 end
 $$;
 
--- Nothing uses GraphQL; stop exposing the table list through it. Reversible with
--- `grant usage on schema graphql to anon, authenticated;`.
-do $$
-begin
-  if exists (select 1 from pg_namespace where nspname = 'graphql') then
-    revoke usage on schema graphql from anon, authenticated;
-  else
-    raise notice 'Skipping missing schema graphql';
-  end if;
-end
-$$;
+-- GraphQL schema visibility is left as is: supabase_admin owns those grants, so
+-- postgres cannot revoke them, and RLS already protects every exposed table's rows.
 
 commit;
