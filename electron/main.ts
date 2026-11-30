@@ -535,7 +535,8 @@ function createWindow() {
 		return;
 	}
 
-	if (IS_DEV && !devOnboardingShown) {
+	// Dev restarts happen constantly; only preview onboarding when asked to.
+	if (IS_DEV && process.env.RECORDLY_DEV_ONBOARDING === "1" && !devOnboardingShown) {
 		devOnboardingShown = true;
 		showOnboardingWindow({ preview: true }).once("closed", () => {
 			if (!isAppQuitting) createRecordingControls();
