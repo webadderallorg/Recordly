@@ -7,6 +7,7 @@ import { CloudUsageCard } from "@/components/billing/CloudUsageCard";
 import { PlusBadge } from "@/components/billing/PlusBadge";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { AccountAvatar, getAccountProfile } from "@/components/ui/account-avatar";
+import { Check } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useI18n } from "@/contexts/I18nContext";
@@ -148,57 +149,59 @@ export function AccountSettings({
 	const profileSection = (
 		<form
 			onSubmit={submitName}
-			className="account-settings-section account-settings-form space-y-3"
+			className="account-settings-section account-settings-form"
 			aria-label={t("settings.account.profileSettings", "Profile settings")}
 		>
 			<h3>{t("settings.account.profileHeading", "Profile")}</h3>
-			<TextField
-				name="displayName"
-				value={name}
-				onChange={setName}
-				isRequired
-				isDisabled={Boolean(busy)}
-			>
-				<Label>{t("settings.account.displayName", "Display name")}</Label>
-				<Input variant="secondary" maxLength={80} autoComplete="name" className="w-full" />
-			</TextField>
-			<Button
-				type="submit"
-				variant="secondary"
-				size="sm"
-				disabled={Boolean(busy) || !name.trim() || name.trim() === profileName(user)}
-			>
-				{busy === "name"
-					? t("settings.account.saving", "Saving…")
-					: t("settings.account.saveProfile", "Save profile")}
-			</Button>
+			<div className="settings-group">
+				<TextField
+					name="displayName"
+					value={name}
+					onChange={setName}
+					isRequired
+					isDisabled={Boolean(busy)}
+					className="account-field-row"
+				>
+					<Label>{t("settings.account.displayName", "Display name")}</Label>
+					<Input variant="secondary" maxLength={80} autoComplete="name" />
+				</TextField>
+			</div>
+			<div className="account-settings-actions">
+				<Button
+					type="submit"
+					variant="secondary"
+					size="sm"
+					disabled={Boolean(busy) || !name.trim() || name.trim() === profileName(user)}
+				>
+					{busy === "name"
+						? t("settings.account.saving", "Saving…")
+						: t("settings.account.saveProfile", "Save profile")}
+				</Button>
+			</div>
 			{actionFeedback("name")}
 		</form>
 	);
 	const emailSection = (
 		<form
 			onSubmit={submitEmail}
-			className="account-settings-section account-settings-form space-y-3"
+			className="account-settings-section account-settings-form"
 			aria-label={t("settings.account.emailSettings", "Email settings")}
 		>
 			<h3>{t("settings.account.signInEmailHeading", "Sign-in email")}</h3>
-			<TextField
-				name="email"
-				type="email"
-				value={email}
-				onChange={setEmail}
-				isRequired
-				isDisabled={Boolean(busy)}
-			>
-				<Label>{t("settings.account.email", "Email address")}</Label>
-				<Input variant="secondary" autoComplete="email" className="w-full" />
-			</TextField>
-			<p className="text-xs leading-relaxed text-muted">
-				{t(
-					"settings.account.confirmEmail",
-					"Confirm your new address by email before using it to sign in.",
-				)}
-			</p>
+			<div className="settings-group">
+				<TextField
+					name="email"
+					type="email"
+					value={email}
+					onChange={setEmail}
+					isRequired
+					isDisabled={Boolean(busy)}
+					className="account-field-row"
+				>
+					<Label>{t("settings.account.email", "Email address")}</Label>
+					<Input variant="secondary" autoComplete="email" />
+				</TextField>
+			</div>
 			{user.new_email && user.new_email !== user.email && (
 				<p role="status" className="account-settings-pending break-words text-xs">
 					{t(
@@ -208,21 +211,29 @@ export function AccountSettings({
 					)}
 				</p>
 			)}
-			<Button
-				type="submit"
-				variant="secondary"
-				size="sm"
-				disabled={
-					Boolean(busy) ||
-					!validEmail ||
-					email.trim().toLowerCase() === user.email?.toLowerCase() ||
-					email.trim() === user.new_email
-				}
-			>
-				{busy === "email"
-					? t("settings.account.sending", "Sending…")
-					: t("settings.account.changeEmail", "Change email")}
-			</Button>
+			<div className="account-settings-actions">
+				<p>
+					{t(
+						"settings.account.confirmEmail",
+						"Confirm your new address by email before using it to sign in.",
+					)}
+				</p>
+				<Button
+					type="submit"
+					variant="secondary"
+					size="sm"
+					disabled={
+						Boolean(busy) ||
+						!validEmail ||
+						email.trim().toLowerCase() === user.email?.toLowerCase() ||
+						email.trim() === user.new_email
+					}
+				>
+					{busy === "email"
+						? t("settings.account.sending", "Sending…")
+						: t("settings.account.changeEmail", "Change email")}
+				</Button>
+			</div>
 			{actionFeedback("email")}
 		</form>
 	);
@@ -247,34 +258,37 @@ export function AccountSettings({
 	);
 	const preferencesSection = (
 		<section
-			className="account-settings-section space-y-3"
+			className="account-settings-section"
 			aria-label={t("settings.account.emailPreferences", "Email preferences")}
 		>
 			<h3>{t("settings.account.emailUpdates", "Email updates")}</h3>
-			<Checkbox
-				variant="secondary"
-				isSelected={marketingEmails}
-				isDisabled={Boolean(busy)}
-				onChange={(enabled) => {
-					void run("marketing", async () => {
-						await updateMarketingEmailPreference(enabled);
-						setMarketingEmails(enabled);
-						return t(
-							"settings.account.emailPreferencesSaved",
-							"Email preferences saved.",
-						);
-					});
-				}}
-			>
-				<Checkbox.Content>
-					<Checkbox.Control>
-						<Checkbox.Indicator />
-					</Checkbox.Control>
-					<Label className="text-xs leading-relaxed">
-						{t("settings.account.marketingConsent", MARKETING_CONSENT_LABEL)}
-					</Label>
-				</Checkbox.Content>
-			</Checkbox>
+			<div className="settings-group">
+				<Checkbox
+					className="account-check-row"
+					variant="secondary"
+					isSelected={marketingEmails}
+					isDisabled={Boolean(busy)}
+					onChange={(enabled) => {
+						void run("marketing", async () => {
+							await updateMarketingEmailPreference(enabled);
+							setMarketingEmails(enabled);
+							return t(
+								"settings.account.emailPreferencesSaved",
+								"Email preferences saved.",
+							);
+						});
+					}}
+				>
+					<Checkbox.Content>
+						<Checkbox.Control>
+							<Checkbox.Indicator />
+						</Checkbox.Control>
+						<Label>
+							{t("settings.account.marketingConsent", MARKETING_CONSENT_LABEL)}
+						</Label>
+					</Checkbox.Content>
+				</Checkbox>
+			</div>
 			{actionFeedback("marketing")}
 		</section>
 	);
@@ -289,55 +303,57 @@ export function AccountSettings({
 	);
 	const providersSection = (
 		<section
-			className="account-settings-section space-y-3"
+			className="account-settings-section"
 			aria-label={t("settings.account.signInMethods", "Sign-in methods")}
 		>
 			<h3>{t("settings.account.signInMethods", "Sign-in methods")}</h3>
-			<p className="text-xs text-muted">
+			<ul
+				className="settings-group account-provider-list"
+				aria-label={t("settings.account.connectedMethods", "Connected sign-in methods")}
+			>
+				{providers.map((provider) => (
+					<li key={provider}>
+						{provider === "email"
+							? t("settings.account.emailCode", "Email code")
+							: (providerNames[provider] ?? provider)}
+						<Check weight="bold" size={14} aria-hidden="true" />
+					</li>
+				))}
+			</ul>
+			<p className="account-settings-note">
 				{t(
 					"settings.account.signInMethodsDescription",
 					"Methods connected to your account.",
 				)}
 			</p>
-			<ul
-				className="flex flex-wrap gap-2"
-				aria-label={t("settings.account.connectedMethods", "Connected sign-in methods")}
-			>
-				{providers.map((provider) => (
-					<li
-						key={provider}
-						className="rounded-lg bg-surface-secondary px-3 py-2 text-xs"
-					>
-						{provider === "email"
-							? t("settings.account.emailCode", "Email code")
-							: (providerNames[provider] ?? provider)}
-					</li>
-				))}
-			</ul>
 		</section>
 	);
 	const sessionsSection = (
 		<section
-			className="account-settings-section space-y-3"
+			className="account-settings-section"
 			aria-label={t("settings.account.sessionsHeading", "Account sessions")}
 		>
 			<h3>{t("settings.account.sessionsHeading", "Account sessions")}</h3>
-			<p className="text-xs leading-relaxed text-muted">
-				{t(
-					"settings.account.signOutDescription",
-					"Sign out of Recordly on all devices. Local projects stay on this computer.",
-				)}
-			</p>
-			<Button
-				variant="destructive-soft"
-				size="sm"
-				disabled={Boolean(busy)}
-				onClick={() => void run("signout", signOutRecordly)}
-			>
-				{busy === "signout"
-					? t("editor.cloud.signingOut", "Signing out…")
-					: t("settings.account.signOutAllDevices", "Sign out of all devices")}
-			</Button>
+			<div className="settings-group">
+				<div className="account-button-row">
+					<p>
+						{t(
+							"settings.account.signOutDescription",
+							"Sign out of Recordly on all devices. Local projects stay on this computer.",
+						)}
+					</p>
+					<Button
+						variant="destructive-soft"
+						size="sm"
+						disabled={Boolean(busy)}
+						onClick={() => void run("signout", signOutRecordly)}
+					>
+						{busy === "signout"
+							? t("editor.cloud.signingOut", "Signing out…")
+							: t("settings.account.signOutAllDevices", "Sign out of all devices")}
+					</Button>
+				</div>
+			</div>
 			{actionFeedback("signout")}
 		</section>
 	);
@@ -347,14 +363,14 @@ export function AccountSettings({
 				layout === "modal" ? "account-settings account-settings--modal" : "account-settings"
 			}
 		>
-			<div className="account-settings-identity flex min-w-0 items-center gap-3">
-				<AccountAvatar user={user} className="size-12" />
-				<div className="min-w-0">
-					<div className="flex min-w-0 items-center gap-2">
-						<p className="truncate text-sm font-semibold">{profile.name}</p>
+			<div className="account-settings-identity">
+				<AccountAvatar user={user} className="account-settings-avatar" />
+				<div className="account-settings-identity-copy">
+					<div className="account-settings-identity-name">
+						<p>{profile.name}</p>
 						{status?.billing.plan === "pro" && <PlusBadge />}
 					</div>
-					<p className="break-all text-xs text-muted">{user.email}</p>
+					<p className="account-settings-identity-email">{user.email}</p>
 				</div>
 			</div>
 			{layout === "modal" ? (

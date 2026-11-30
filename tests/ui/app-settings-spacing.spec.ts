@@ -73,12 +73,18 @@ for (const width of [1440, 760, 700, 420, 320]) {
 				const headingInset = await heading.evaluate((element) =>
 					parseFloat(getComputedStyle(element.parentElement!).paddingInlineStart),
 				);
+				const panelPaddingLeft = await panel.evaluate((element) =>
+					parseFloat(getComputedStyle(element).paddingLeft),
+				);
 				expect(
-					Math.abs(headingBox.x - baseline.x - headingInset),
+					Math.abs(headingBox.x - baseline.x - panelPaddingLeft - headingInset),
 					`${category} heading left edge`,
 				).toBeLessThan(1);
+				const panelPaddingTop = await panel.evaluate((element) =>
+					parseFloat(getComputedStyle(element).paddingTop),
+				);
 				expect(
-					Math.abs(headingBox.y - baseline.y),
+					Math.abs(headingBox.y - baseline.y - panelPaddingTop),
 					`${category} heading top edge`,
 				).toBeLessThan(1);
 				expect(
@@ -128,19 +134,18 @@ for (const width of [1440, 760, 700, 420, 320]) {
 					}
 				}
 				if (category === "Account" || category === "General") {
-					const panelColor = await settings.evaluate(
-						(element) => getComputedStyle(element).backgroundColor,
-					);
 					const fields = panel.locator(
 						category === "Account"
 							? ".account-settings-form input"
 							: ".settings-language-trigger",
 					);
 					for (const field of await fields.all()) {
-						const color = await field.evaluate(
-							(element) => getComputedStyle(element).backgroundColor,
-						);
-						expect(color, `${category} editable field surface`).not.toBe(panelColor);
+						const [color, groupColor] = await field.evaluate((element) => [
+							getComputedStyle(element).backgroundColor,
+							getComputedStyle(element.closest(".settings-group")!).backgroundColor,
+						]);
+						// Fields are raised surfaces inside their inset group.
+						expect(color, `${category} editable field surface`).not.toBe(groupColor);
 					}
 				}
 				if (category === "Motion") {

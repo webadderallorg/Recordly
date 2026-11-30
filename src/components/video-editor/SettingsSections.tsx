@@ -59,13 +59,13 @@ export function SettingsSections({
 	categories,
 	variant = "choices",
 	initialCategory = "general",
-	sidebarFooter,
+	sidebarHeader,
 }: {
 	children: ReactNode;
 	categories: SettingsSection[];
 	variant?: "choices" | "tabs";
 	initialCategory?: SettingsSection;
-	sidebarFooter?: (select: (section: SettingsSection) => void) => ReactNode;
+	sidebarHeader?: (select: (section: SettingsSection) => void) => ReactNode;
 }) {
 	const { t } = useI18n();
 	const labels: Record<SettingsSection, string> = {
@@ -111,6 +111,11 @@ export function SettingsSections({
 					className="dashboard-settings-tabs"
 				>
 					<div className="dashboard-settings-navigation">
+						{sidebarHeader && (
+							<div className="dashboard-settings-sidebar-header">
+								{sidebarHeader(setSelected)}
+							</div>
+						)}
 						<TabsList
 							scrollable={narrow}
 							aria-label={t("settings.categories.label", "Settings sections")}
@@ -120,17 +125,16 @@ export function SettingsSections({
 								const Icon = categoryIcons[category];
 								return (
 									<TabsTrigger key={category} value={category}>
-										<Icon aria-hidden="true" className="size-4 shrink-0" />
+										<Icon
+											aria-hidden="true"
+											weight={category === active ? "fill" : "regular"}
+											className="size-[18px] shrink-0"
+										/>
 										<span>{labels[category]}</span>
 									</TabsTrigger>
 								);
 							})}
 						</TabsList>
-						{sidebarFooter && (
-							<div className="dashboard-settings-sidebar-footer">
-								{sidebarFooter(setSelected)}
-							</div>
-						)}
 					</div>
 					<TabsContent
 						ref={panel}

@@ -237,15 +237,13 @@ export function AppSettings(props: Props) {
 					</div>
 				</section>
 
-				<section className="flex flex-col gap-4">
-					<p className="text-xs leading-relaxed text-muted">
-						{tSettings(
+				<section className="settings-motion-section flex flex-col">
+					<MotionPresetCards
+						title={tSettings("effects.motionPresetsTitle", "Presets")}
+						description={tSettings(
 							"appPreferences.motionPresetScope",
 							"Applying a preset replaces zoom timing, cursor size, smoothing and click bounce. Preview each movement below.",
 						)}
-					</p>
-					<MotionPresetCards
-						title={tSettings("effects.motionPresetsTitle", "Presets")}
 						activePresetId={activeMotionPresetId}
 						onApply={applyMotionPreset}
 						tSettings={tSettings}

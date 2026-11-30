@@ -225,7 +225,8 @@ test("the same highlight follows editor choices, Settings tabs and Home sort opt
 	await expect(cursor).toBeChecked();
 	await expect(railPreview).not.toHaveAttribute("data-visible");
 	await editorTools.getByRole("radio", { name: "Captions" }).click();
-	await expect(railHighlight).toHaveAttribute("data-enter-count", "1");
+	// Selection slides however far it travels, so distant choices animate like neighbors.
+	await expect(railHighlight).toHaveAttribute("data-slide-count", "2");
 
 	await settingsButton.click();
 	const settings = page.getByRole("dialog", { name: "Settings", exact: true });
@@ -511,6 +512,40 @@ test("header breadcrumb fits long names, native chrome and compact windows", asy
 	await expect(page.getByRole("dialog", { name: "App update", exact: true })).toBeVisible();
 	await page.keyboard.press("Escape");
 	await expect(update).toBeFocused();
+});
+
+test("the transport highlight skips Play and Pause while keeping keyboard focus visible", async ({
+	page,
+}) => {
+	await installDesktopBridge(page, "filmstrip.mp4");
+	await page.goto("/?windowType=editor");
+	await expect(page.locator("[data-preview-overlay]")).toBeVisible({ timeout: 20000 });
+	const transport = page.locator(".editor-playback-center");
+	const highlight = transport.locator(".sliding-highlight");
+	const play = transport.getByRole("button", { name: "Play", exact: true });
+	const pause = transport.getByRole("button", { name: "Pause", exact: true });
+	const skipBack = transport.getByRole("button", { name: "Skip Back" });
+	const skipForward = transport.getByRole("button", { name: "Skip Forward" });
+
+	await skipBack.hover();
+	await expect(highlight).toHaveAttribute("data-visible", "");
+	await play.hover();
+	await expect(highlight).not.toHaveAttribute("data-visible");
+	await play.click();
+	await expect(pause).toHaveAttribute("data-hovered", "true");
+	await expect(highlight).not.toHaveAttribute("data-visible");
+	await pause.click();
+	await expect(play).toBeVisible();
+	await skipForward.hover();
+	await expect(highlight).toHaveAttribute("data-visible", "");
+
+	await page.mouse.move(0, 0);
+	await skipBack.focus();
+	await page.keyboard.press("Tab");
+	await expect(play).toBeFocused();
+	await expect(play).toHaveAttribute("data-focus-visible", "true");
+	await expect(play).not.toHaveCSS("box-shadow", "none");
+	await expect(highlight).not.toHaveAttribute("data-visible");
 });
 
 test("playback controls fit and zoom the timeline in compact windows", async ({ page }) => {

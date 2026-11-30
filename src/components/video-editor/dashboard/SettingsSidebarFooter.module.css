@@ -1,10 +1,12 @@
+/* The account sits at the top of the sidebar, like the Apple Account row in System Settings. */
 .account.account {
 	display: flex;
 	width: 100%;
 	min-width: 0;
 	height: auto;
-	padding: 8px 4px;
-	gap: 7px;
+	min-height: 52px;
+	padding: 8px 8px 8px 6px;
+	gap: 10px;
 	border-radius: 8px;
 	text-align: left;
 }
@@ -13,7 +15,7 @@
 	flex: 1;
 	flex-direction: column;
 	min-width: 0;
-	gap: 2px;
+	gap: 1px;
 }
 .name,
 .email {
@@ -23,12 +25,14 @@
 }
 .name {
 	color: var(--foreground);
-	font-size: 11px;
-	font-weight: 500;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.3;
 }
 .email {
 	color: var(--muted);
-	font-size: 10px;
+	font-size: 11px;
+	line-height: 1.3;
 }
 .chevron {
 	flex-shrink: 0;

@@ -156,7 +156,7 @@ test("account update errors preserve the session and allow retry", async ({ page
 });
 
 productionTest(
-	"signing out from Settings clears the session and brings back required sign-in",
+	"signing out from Settings clears the session without blocking the editor",
 	async ({ page }) => {
 		await installDesktopBridge(page, "preview.mp4", { signedIn: true, onboarded: true });
 		await page.goto("/?windowType=editor");
@@ -164,11 +164,9 @@ productionTest(
 		const logout = page.waitForRequest((request) => request.url().includes("/auth/v1/logout"));
 		await account.getByRole("button", { name: "Sign out of all devices", exact: true }).click();
 		expect(new URL((await logout).url()).searchParams.get("scope")).toBe("global");
-		const welcome = page.getByRole("dialog", { name: "Welcome to Recordly" });
-		const emailCode = welcome.getByRole("button", { name: "Email me a code", exact: true });
-		await expect(emailCode).toBeVisible();
-		await page.reload();
-		await expect(emailCode).toBeVisible();
+		// Sign-in is optional, so signing out returns to the editor instead of a welcome gate.
+		await expect(page.getByRole("dialog", { name: "Welcome to Recordly" })).toHaveCount(0);
+		await expect(account.getByText("Sign in to manage your account.")).toBeVisible();
 	},
 );
 

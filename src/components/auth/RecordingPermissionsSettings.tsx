@@ -271,7 +271,7 @@ export function RecordingPermissionsSettings({ onReview }: { onReview?: () => vo
 									descriptionInline={status === "not-determined"}
 									help={description}
 								>
-									<div className="flex flex-col items-end gap-2">
+									<div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
 										<span
 											role="status"
 											aria-live="polite"

@@ -347,3 +347,26 @@ test("device permission actions request native access on click and handle denial
 		)
 		.toBeLessThanOrEqual(0);
 });
+
+test("Settings sidebar slides the selection between distant categories", async ({ page }) => {
+	await installDesktopBridge(page);
+	await page.addInitScript(() => {
+		const animate = Element.prototype.animate;
+		Element.prototype.animate = function (...args) {
+			const animation = animate.apply(this, args);
+			if (this.classList.contains("sliding-highlight") && this.hasAttribute("data-selection"))
+				this.setAttribute("data-test-motion", animation.id);
+			return animation;
+		};
+	});
+	await page.goto("/?windowType=editor");
+	const settings = await openSettings(page);
+	const selection = settings.locator(
+		".dashboard-settings-navigation .sliding-highlight[data-selection]",
+	);
+	await expect(selection).toHaveAttribute("data-visible", "");
+	await settings.getByRole("tab", { name: "Account", exact: true }).click();
+	await expect(selection).toHaveAttribute("data-test-motion", "highlight-slide");
+	await settings.getByRole("tab", { name: "General", exact: true }).click();
+	await expect(selection).toHaveAttribute("data-test-motion", "highlight-slide");
+});
