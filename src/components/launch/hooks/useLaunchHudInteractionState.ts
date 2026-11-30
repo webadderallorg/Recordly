@@ -1,6 +1,16 @@
 import { type MouseEvent, type RefObject, useCallback, useEffect, useRef } from "react";
 import { getHudInteractiveBounds, isPointerOverHudSurface } from "../hudMousePassthrough";
 
+// The macOS HUD window fills the work area and stays above other apps.
+// setIgnoreMouseEvents covers that entire window, so leaving it interactive
+// while a popover is open (including while the microphone list loads) swallows
+// every other click on the desktop. Release passthrough outside the visible
+// controls. Windows stays interactive so a click in the transparent area can
+// still dismiss the popover.
+function canReleaseHudPointer(openId: string | null, platform?: string | null): boolean {
+	return openId === null || platform === "darwin";
+}
+
 export function useLaunchHudInteractionState({
 	openId,
 	platform,
@@ -75,6 +85,11 @@ export function useLaunchHudInteractionState({
 	useEffect(() => {
 		if (openId !== null) {
 			if (timeoutRef.current) clearTimeout(timeoutRef.current);
+			// Opening away from a HUD surface must not pin the work-area window down.
+			if (platform === "darwin" && !isMouseOverHudRef.current) {
+				setIgnoring(true, true);
+				return;
+			}
 			setIgnoring(false, true);
 		} else {
 			// Proactively check if we should ignore mouse when popover closes
@@ -98,6 +113,7 @@ export function useLaunchHudInteractionState({
 		isHudDraggingRef,
 		isWebcamPreviewDraggingRef,
 		webcamPreviewDragStartRef,
+		platform,
 	]);
 
 	useEffect(() => {
@@ -114,12 +130,12 @@ export function useLaunchHudInteractionState({
 				isMouseOverHudRef.current = true;
 				if (timeoutRef.current) clearTimeout(timeoutRef.current);
 				setIgnoring(false);
-			} else if (openId === null) {
+			} else if (canReleaseHudPointer(openId, platform)) {
 				isMouseOverHudRef.current = false;
 				if (timeoutRef.current) clearTimeout(timeoutRef.current);
 				timeoutRef.current = setTimeout(() => {
 					if (
-						openId === null &&
+						canReleaseHudPointer(openId, platform) &&
 						!isHudDraggingRef.current &&
 						!isWebcamPreviewDraggingRef.current &&
 						!webcamPreviewDragStartRef.current &&
@@ -144,6 +160,7 @@ export function useLaunchHudInteractionState({
 		isWebcamPreviewDraggingRef,
 		webcamPreviewDragStartRef,
 		setIgnoring,
+		platform,
 	]);
 
 	const beginInteractiveHudAction = useCallback(() => {
@@ -170,7 +187,7 @@ export function useLaunchHudInteractionState({
 
 			timeoutRef.current = setTimeout(() => {
 				if (
-					openId === null &&
+					canReleaseHudPointer(openId, platform) &&
 					!isHudDraggingRef.current &&
 					!isWebcamPreviewDraggingRef.current &&
 					!webcamPreviewDragStartRef.current &&
@@ -182,6 +199,7 @@ export function useLaunchHudInteractionState({
 		},
 		[
 			openId,
+			platform,
 			isHudDraggingRef,
 			isWebcamPreviewDraggingRef,
 			webcamPreviewDragStartRef,
