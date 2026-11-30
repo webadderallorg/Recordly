@@ -1,4 +1,4 @@
-import { recordingWriteFailureMessage } from "./recordingError";
+import { diskFullErrorCode, recordingWriteFailureMessage } from "./recordingError";
 
 type Result = { success: boolean; path?: string; error?: string; message?: string };
 type Api = Pick<
@@ -105,6 +105,9 @@ export class RecordingFileWriter {
 			return { success: false, message: this.failure || "No video frames were captured." };
 		const result = await this.api.closeRecordingFileStream(this.streamId, durationMs);
 		this.streamId = undefined;
+		// The final flush can hit a full disk after every append succeeded.
+		const closeError = result.success ? "" : `${result.error ?? ""} ${result.message ?? ""}`;
+		if (diskFullErrorCode(closeError)) this.fail(closeError);
 		if (this.failure || !result.success)
 			return {
 				success: false,

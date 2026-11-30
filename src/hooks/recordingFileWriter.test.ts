@@ -61,6 +61,24 @@ describe("recording chunk persistence", () => {
 		expect(fail).toHaveBeenCalledExactlyOnceWith(message);
 		expect(result.message).toBe(`${message} Partial recording: /final.mp4`);
 	});
+	it("explains a full disk that only surfaces when the file closes", async () => {
+		const { api, writer, fail } = setup();
+		api.closeRecordingFileStream.mockResolvedValueOnce({
+			success: false,
+			message: "Could not save the complete recording.",
+			error: "Error: ENOSPC: no space left on device, fsync",
+			path: "/partial.webm",
+		} as never);
+		writer.write(new Blob(["a"]));
+		const result = await writer.finish();
+		const message =
+			"Recording stopped because the disk is full. Free up space before the next take. (ENOSPC)";
+		expect(fail).toHaveBeenCalledExactlyOnceWith(message);
+		expect(result).toMatchObject({
+			success: false,
+			message: `${message} Partial recording: /partial.webm`,
+		});
+	});
 	it("reports file open failures instead of keeping an unbounded memory fallback", async () => {
 		const { api, writer } = setup();
 		api.openRecordingFileStream.mockRejectedValueOnce(new Error("No space"));

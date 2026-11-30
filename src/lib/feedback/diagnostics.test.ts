@@ -281,3 +281,28 @@ it("keeps one copy of a warning that both the renderer and the main process reco
 		vi.unstubAllGlobals();
 	}
 });
+
+it("keeps errors with different stacks and prefers the stack over a stackless copy", async () => {
+	vi.resetModules();
+	vi.stubGlobal(
+		"window",
+		Object.assign(new EventTarget(), { location: { href: "", search: "" } }),
+	);
+	vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Electron" });
+	try {
+		const { feedbackDiagnostics } = await import("./diagnostics");
+		const start = Date.now();
+		const at = (ms: number) => new Date(start + ms).toISOString();
+		const first = `${at(0)} error: Decode failed\n    at decodeA (index-abc.js:1:1)`;
+		const second = `${at(100)} error: Decode failed\n    at decodeB (index-abc.js:2:1)`;
+		const stackless = `${at(200)} warn: Seek stalled`;
+		const withStack = `${at(300)} warn: Seek stalled\n    at seek (index-abc.js:3:1)`;
+		const repeat = `${at(400)} error: Decode failed\n    at decodeB (index-abc.js:2:1)`;
+		const { logs } = JSON.parse(
+			feedbackDiagnostics([first, second, stackless, withStack, repeat]),
+		);
+		expect(logs).toEqual([first, second, withStack]);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});

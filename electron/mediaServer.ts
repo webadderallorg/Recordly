@@ -243,10 +243,14 @@ async function handleMediaRequest(
 	}
 }
 
-async function inspectPreviewFile(filePath: string, signal: AbortSignal): Promise<PreviewFileProbe> {
+async function inspectPreviewFile(
+	filePath: string,
+	signal: AbortSignal,
+): Promise<PreviewFileProbe> {
 	try {
 		const realPath = await fs.realpath(filePath);
-		if (realPath !== filePath || !isAllowedMediaPath(realPath))
+		// Same rule as serving: approval follows the canonical file, so an alias spelling still counts.
+		if (!isAllowedMediaPath(realPath))
 			return { status: "skipped", reason: "path-not-approved" };
 		const stat = await fs.stat(realPath);
 		if (!stat.isFile()) return { status: "skipped", reason: "not-a-file" };

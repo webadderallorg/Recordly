@@ -183,6 +183,14 @@ describe("media server path policy", () => {
 			requests: [],
 			file: { status: "skipped", reason: "path-not-approved" },
 		});
+		const aliasPath = path.join(tempRoot, "alias.mp4");
+		await fs.symlink(canonical, aliasPath);
+		const alias = new URL(buildMediaUrl(baseUrl, aliasPath));
+		alias.searchParams.set(PREVIEW_LOAD_QUERY, "2222222222222222");
+		expect((await inspectMediaPreview(baseUrl, alias.href))?.file).toMatchObject({
+			status: "parsed",
+			video: { codec: "h264" },
+		});
 		expect(JSON.stringify(retryEvidence)).not.toContain("private-recording");
 		const invalid = new URL(retry);
 		invalid.searchParams.delete("token");
@@ -213,7 +221,9 @@ describe("media server path policy", () => {
 		const canonical = await fs.realpath(filePath);
 		const { approvedLocalReadPaths } = await import("./ipc/state");
 		approvedLocalReadPaths.add(canonical);
-		const { createMediaServer, buildMediaUrl, inspectMediaPreview } = await import("./mediaServer");
+		const { createMediaServer, buildMediaUrl, inspectMediaPreview } = await import(
+			"./mediaServer"
+		);
 		server = createMediaServer();
 		await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
 		const address = server.address();

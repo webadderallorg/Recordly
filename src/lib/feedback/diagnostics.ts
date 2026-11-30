@@ -285,17 +285,46 @@ export function feedbackDiagnostics(
 	const chronological = [
 		...new Set([...entries, ...persistedLogs].map(redactDiagnosticLogEntry)),
 	].sort((a, b) => a.slice(0, 24).localeCompare(b.slice(0, 24)));
-	const lastSeen = new Map<string, number>();
-	const logs = chronological.filter((entry) => {
+	// The main process repeats renderer console entries with a shorter stack, or none.
+	// Within a second, collapse copies of one error (same message and first frame's
+	// file:line) to the fullest copy; other call sites are separate errors.
+	const kept: (string | null)[] = [];
+	const lastSeen = new Map<string, { timestamp: number; index: number }>();
+	const recent = (key: string, timestamp: number) => {
+		const seen = lastSeen.get(key);
+		return seen && kept[seen.index] && timestamp - seen.timestamp < 1000 ? seen : undefined;
+	};
+	for (const entry of chronological) {
 		const timestamp = Date.parse(entry.slice(0, 24));
-		if (!Number.isFinite(timestamp)) return true;
-		// Main-process console entries repeat the renderer's first line without its stack.
-		const message = entry.slice(25).split("\n", 1)[0];
-		const previous = lastSeen.get(message);
-		if (previous !== undefined && timestamp - previous < 1000) return false;
-		lastSeen.set(message, timestamp);
-		return true;
-	});
+		if (!Number.isFinite(timestamp)) {
+			kept.push(entry);
+			continue;
+		}
+		const [message, firstFrame] = entry.slice(25).split("\n", 2);
+		if (firstFrame === undefined) {
+			if (recent(message, timestamp)) continue;
+			lastSeen.set(message, { timestamp, index: kept.length });
+			kept.push(entry);
+			continue;
+		}
+		const frame = firstFrame
+			.match(/([\w.-]+\.[a-z]+):(\d+)/i)
+			?.slice(1, 3)
+			.join(":");
+		const errorKey = `${message}\n${frame ?? firstFrame.trim()}`;
+		const copy = recent(errorKey, timestamp);
+		if (copy) {
+			if (entry.length > (kept[copy.index] ?? "").length) kept[copy.index] = entry;
+			continue;
+		}
+		const plain = recent(message, timestamp);
+		if (plain && !kept[plain.index]?.includes("\n")) kept[plain.index] = null;
+		const index = kept.length;
+		lastSeen.set(errorKey, { timestamp, index });
+		lastSeen.set(message, { timestamp, index });
+		kept.push(entry);
+	}
+	const logs = kept.filter((entry): entry is string => entry !== null);
 	const encoder = new TextEncoder();
 	const recentExports = summarizeExportDiagnostics(logs, operationHistory, desktop?.appRunId);
 	const summary = recentExports.length ? recentExports : undefined;
