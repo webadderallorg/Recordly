@@ -71,6 +71,8 @@
 	"unexpectedError": "Er is een onverwachte fout opgetreden",
 	"webcamUnavailable": "Webcam niet beschikbaar",
 	"webcamUnavailableDescription": "Je webcam kon niet worden gestart. Controleer je camerakeuze en machtigingen vóór de volgende opname.",
+	"diskFull": "Schijf vol",
+	"recordingDiskFullDescription": "De opname is gestopt omdat de schijf vol is. Maak ruimte vrij vóór de volgende opname.",
 	"pauseRecordingFailed": "De opname kon niet worden gepauzeerd",
 	"resumeRecordingFailed": "De opname kon niet worden hervat",
 	"recordingControlFailedDescription": "Probeer het opnieuw of stop de opname om te bewaren wat je hebt opgenomen.",

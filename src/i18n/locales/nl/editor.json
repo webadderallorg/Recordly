@@ -248,6 +248,8 @@
 		"errorCopied": "Fout gekopieerd",
 		"nvidiaCudaFallback": "Exporteren met NVIDIA CUDA is mislukt. Recordly probeert een andere exportmethode.",
 		"webcamOmitted": "De webcamopname kon niet worden gelezen, dus deze export bevat de webcam-overlay niet.",
+		"cursorOmitted": "De cursorafbeeldingen konden niet worden geladen, dus deze export toont de cursor niet.",
+		"cursorSubstituted": "Sommige cursorafbeeldingen konden niet worden geladen, dus deze export kan op sommige plekken een andere cursor tonen.",
 		"errorCopyFailed": "Kopiëren mislukt. Selecteer de fouttekst en kopieer deze handmatig.",
 		"copyError": "Fout kopiëren"
 	},

@@ -435,25 +435,20 @@ productionTest(
 );
 
 productionTest(
-	"an existing signed-out profile gets the same guest onboarding",
+	"an existing signed-out profile goes straight to the editor without onboarding",
 	async ({ page }) => {
 		await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
 		await page.addInitScript(() => sessionStorage.setItem("recordly.demo-session", "1"));
 		await page.goto("/?windowType=editor");
+		// Onboarded profiles skip the welcome flow whether or not they are signed in.
+		await expect(page.getByRole("button", { name: "Settings", exact: true })).toBeVisible({
+			timeout: 20000,
+		});
 		const tour = page.getByRole("dialog", { name: "Welcome to Recordly", exact: true });
-		await expect(tour).toBeVisible({ timeout: 20000 });
-		await expect(tour.getByRole("button", { name: "Continue as guest" })).toBeEnabled();
-		await expect(tour.getByText("Optional", { exact: true })).toHaveCount(0);
-		await expect(tour.getByText("Sign in to continue", { exact: true })).toHaveCount(0);
-		const pages = tour.getByRole("navigation", { name: "Onboarding pages" });
-		await expect(pages).toBeVisible();
-		await expect(tour.getByRole("button", { name: "Start recording" })).toHaveCount(0);
-		await expect(tour.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
-		await page.keyboard.press("Escape");
-		await page.mouse.click(5, 5);
-		await expect(tour).toBeVisible();
+		await expect(tour).toHaveCount(0);
 		await page.reload();
-		await expect(tour).toBeVisible();
+		await expect(page.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
+		await expect(tour).toHaveCount(0);
 	},
 );
 

@@ -21,7 +21,12 @@ import { UpgradeTestimonials } from "./UpgradeTestimonials";
 export { formatCloudBytes } from "./formatBillingValues";
 
 import { formatPrice } from "./formatBillingValues";
-import { getDiscountPercent, getPlusPrice, hasVerifiedCheckoutPrice } from "./pricingOffer";
+import {
+	getDiscountMonths,
+	getDiscountPercent,
+	getPlusPrice,
+	hasVerifiedCheckoutPrice,
+} from "./pricingOffer";
 
 /** Original upgrade design, retained for comparison and a one-line rollback. */
 export function ClassicPricingModal({ onSignIn }: { onSignIn: () => void }) {
@@ -47,6 +52,7 @@ export function ClassicPricingModal({ onSignIn }: { onSignIn: () => void }) {
 	const plus = status?.billing.plan === "pro";
 	const price = getPlusPrice(catalog, interval);
 	const percent = getDiscountPercent(price);
+	const discountMonths = getDiscountMonths(price);
 	const regularPrice =
 		price && percent !== null ? { ...price, unitAmount: price.regularUnitAmount! } : null;
 	const checkoutReady = Boolean(
@@ -237,8 +243,29 @@ export function ClassicPricingModal({ onSignIn }: { onSignIn: () => void }) {
 												)}
 												<p className="pricing-price">
 													{formatPrice(price, locale)}
-													<span> {t("perMonth", "USD / month")}</span>
+													<span>
+														{" "}
+														{discountMonths === null
+															? t("perMonth", "per month")
+															: discountMonths === 1
+																? t("firstMonth", "first month")
+																: t(
+																		"firstMonths",
+																		"first {{count}} months",
+																		{ count: discountMonths },
+																	)}
+													</span>
 												</p>
+												{regularPrice && (
+													<p className="pricing-renewal">
+														{t("thenPrice", "Then {{price}}/month", {
+															price: formatPrice(
+																regularPrice,
+																locale,
+															),
+														})}
+													</p>
+												)}
 											</div>
 										) : null
 									}

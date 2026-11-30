@@ -248,6 +248,8 @@
 		"errorCopied": "Errore copiato",
 		"nvidiaCudaFallback": "L'esportazione con NVIDIA CUDA non è riuscita. Recordly sta provando un altro metodo di esportazione.",
 		"webcamOmitted": "Non è stato possibile leggere la registrazione della webcam, quindi questa esportazione non include l’overlay della webcam.",
+		"cursorOmitted": "Non è stato possibile caricare le immagini del cursore, quindi questa esportazione non mostra il cursore.",
+		"cursorSubstituted": "Non è stato possibile caricare alcune immagini del cursore, quindi in alcune parti di questa esportazione potrebbe comparire un cursore diverso.",
 		"errorCopyFailed": "Impossibile copiare. Seleziona il testo dell’errore e copialo manualmente.",
 		"copyError": "Copia errore"
 	},

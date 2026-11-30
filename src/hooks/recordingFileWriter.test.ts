@@ -48,6 +48,74 @@ describe("recording chunk persistence", () => {
 		expect(result.message).toBe("Disk full Partial recording: /final.mp4");
 		expect(fail).toHaveBeenCalledOnce();
 	});
+	it("explains a full disk and keeps the system code for error reports", async () => {
+		const { api, writer, fail } = setup();
+		api.appendRecordingFileStream.mockResolvedValueOnce({
+			success: false,
+			error: "Error: ENOSPC: no space left on device, write",
+		} as never);
+		writer.write(new Blob(["a"]));
+		const result = await writer.finish();
+		const message =
+			"Recording stopped because the disk is full. Free up space before the next take. (ENOSPC)";
+		expect(fail).toHaveBeenCalledExactlyOnceWith(message);
+		expect(result.message).toBe(`${message} Partial recording: /final.mp4`);
+	});
+	it("explains a full disk that only surfaces when the file closes", async () => {
+		const { api, writer, fail } = setup();
+		api.closeRecordingFileStream.mockResolvedValueOnce({
+			success: false,
+			message: "Could not save the complete recording.",
+			error: "Error: ENOSPC: no space left on device, fsync",
+			path: "/partial.webm",
+		} as never);
+		writer.write(new Blob(["a"]));
+		const result = await writer.finish();
+		const message =
+			"Recording stopped because the disk is full. Free up space before the next take. (ENOSPC)";
+		expect(fail).toHaveBeenCalledExactlyOnceWith(message);
+		expect(result).toMatchObject({
+			success: false,
+			message: `${message} Partial recording: /partial.webm`,
+		});
+	});
+	it("keeps an earlier failure and adds a full disk found when the file closes", async () => {
+		const { api, writer, fail } = setup();
+		api.appendRecordingFileStream.mockRejectedValueOnce(new Error("Write stalled"));
+		api.closeRecordingFileStream.mockResolvedValueOnce({
+			success: false,
+			error: "Error: ENOSPC: no space left on device, fsync",
+			path: "/partial.webm",
+		} as never);
+		writer.write(new Blob(["a"]));
+		const result = await writer.finish();
+		expect(fail).toHaveBeenCalledExactlyOnceWith("Write stalled");
+		expect(result.message).toBe(
+			"Write stalled Recording stopped because the disk is full. Free up space before the next take. (ENOSPC) Partial recording: /partial.webm",
+		);
+	});
+	it("keeps the disk-full error from a write still in flight when the backlog trips", async () => {
+		const { api, writer, fail } = setup();
+		let rejectWrite!: (error: Error) => void;
+		api.appendRecordingFileStream.mockImplementationOnce(
+			() =>
+				new Promise((_resolve, reject) => {
+					rejectWrite = reject;
+				}),
+		);
+		writer.write(new Blob(["a"]));
+		await vi.waitFor(() => expect(api.appendRecordingFileStream).toHaveBeenCalledOnce());
+		writer.write(new Blob([new Uint8Array(32 * 1024 * 1024)]));
+		const backlogMessage =
+			"Recording storage cannot keep up. The partial recording will be preserved.";
+		rejectWrite(new Error("ENOSPC: no space left on device, write"));
+
+		await expect(writer.finish()).resolves.toMatchObject({
+			success: false,
+			message: `${backlogMessage} Recording stopped because the disk is full. Free up space before the next take. (ENOSPC) Partial recording: /final.mp4`,
+		});
+		expect(fail).toHaveBeenCalledExactlyOnceWith(backlogMessage);
+	});
 	it("reports file open failures instead of keeping an unbounded memory fallback", async () => {
 		const { api, writer } = setup();
 		api.openRecordingFileStream.mockRejectedValueOnce(new Error("No space"));

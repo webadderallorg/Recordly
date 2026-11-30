@@ -248,6 +248,8 @@
 		"errorCopied": "已复制错误",
 		"nvidiaCudaFallback": "NVIDIA CUDA 导出失败。Recordly 正在尝试其他导出方式。",
 		"webcamOmitted": "无法读取摄像头录像，因此本次导出不包含摄像头叠加层。",
+		"cursorOmitted": "无法加载光标图片，因此本次导出不显示光标。",
+		"cursorSubstituted": "部分光标图片无法加载，因此本次导出的某些片段可能显示不同的光标。",
 		"errorCopyFailed": "无法复制。请选择错误文本并手动复制。",
 		"copyError": "复制错误"
 	},

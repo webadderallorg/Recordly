@@ -37,6 +37,15 @@ export let loadedCursorPackAssets: Partial<Record<string, LoadedCursorPackAssets
 
 export const warnedMissingCursorPackStyles = new Set<string>();
 
+// Styles with at least one image that failed or timed out, so drawing them may use a stand-in.
+const failedCursorSetStyles = new Set<string>();
+const failedCursorPackStyles = new Set<string>();
+
+/** Whether drawing this style may show a substitute because one of its images didn't load. */
+export function hasCursorStyleLoadFailure(style: string): boolean {
+	return failedCursorSetStyles.has(style) || failedCursorPackStyles.has(style);
+}
+
 export function getCursorPackSources(): Record<string, CursorPackSource> {
 	return { ...BUILTIN_CURSOR_PACK_SOURCES };
 }
@@ -103,6 +112,7 @@ export async function ensureCursorPackAssetsLoaded() {
 	if (!cursorPackAssetsPromise || loadedCursorPackSourcesSignature !== signature) {
 		loadedCursorPackSourcesSignature = signature;
 		warnedMissingCursorPackStyles.clear();
+		failedCursorPackStyles.clear();
 		cursorPackAssetsPromise = (async () => {
 			const cursorPackEntries = await Promise.all(
 				Object.entries(sources).map(async ([style, source]) => {
@@ -113,6 +123,7 @@ export async function ensureCursorPackAssetsLoaded() {
 						]);
 						return [style, { default: defaultAsset, pointer: pointerAsset }] as const;
 					} catch (error) {
+						failedCursorPackStyles.add(style);
 						console.warn(
 							`[CursorRenderer] Failed to load cursor pack style for: ${style}`,
 							error,
@@ -134,11 +145,13 @@ export async function ensureCursorPackAssetsLoaded() {
 async function loadOptionalCursorAsset<Key extends string>(
 	key: Key,
 	label: string,
+	failedStyle: string,
 	load: () => Promise<LoadedCursorAsset>,
 ) {
 	try {
 		return [[key, await load()] as const];
 	} catch (error) {
+		failedCursorSetStyles.add(failedStyle);
 		console.warn(`[CursorRenderer] Failed to load cursor image for: ${label}`, error);
 		return [];
 	}
@@ -146,6 +159,7 @@ async function loadOptionalCursorAsset<Key extends string>(
 
 export async function preloadCursorAssets() {
 	if (!cursorAssetsPromise) {
+		failedCursorSetStyles.clear();
 		cursorAssetsPromise = (async () => {
 			async function loadCursorSet(
 				style: keyof typeof cursorSetAssets,
@@ -173,6 +187,7 @@ export async function preloadCursorAssets() {
 
 							return [key, asset] as const;
 						} catch (error) {
+							failedCursorSetStyles.add(style);
 							console.warn(
 								`[CursorRenderer] Failed to load cursor image for: ${style}/${key}`,
 								error,
@@ -215,12 +230,17 @@ export async function preloadCursorAssets() {
 				pixelAssets,
 			].find((assets) => assets.arrow)?.arrow;
 			if (!arrow) throw new Error("Failed to initialize the fallback arrow cursor asset");
+			// Inverted Tahoe is drawn from Tahoe, so it is missing whatever Tahoe is missing.
+			if (failedCursorSetStyles.has("tahoe")) failedCursorSetStyles.add("tahoe-inverted");
 
 			const invertedEntries = await Promise.all(
 				(Object.entries(tahoeAssets) as Array<[CursorAssetKey, LoadedCursorAsset]>).map(
 					([key, asset]) =>
-						loadOptionalCursorAsset(key, `tahoe-inverted/${key}`, () =>
-							createInvertedCursorAsset(asset),
+						loadOptionalCursorAsset(
+							key,
+							`tahoe-inverted/${key}`,
+							"tahoe-inverted",
+							() => createInvertedCursorAsset(asset),
 						),
 				),
 			);
@@ -240,9 +260,10 @@ export async function preloadCursorAssets() {
 			loadedCursorAssets = { ...tahoeAssets, arrow };
 
 			const customStyleEntries = await Promise.all(
-				(["dot", "figma"] as const).map(
-					(style) =>
-						loadOptionalCursorAsset(style, style, () => createCursorStyleAsset(style)),
+				(["dot", "figma"] as const).map((style) =>
+					loadOptionalCursorAsset(style, style, style, () =>
+						createCursorStyleAsset(style),
+					),
 				),
 			);
 

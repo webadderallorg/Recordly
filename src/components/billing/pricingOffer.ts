@@ -28,6 +28,16 @@ export function getDiscountPercent(price: CloudBillingPrice | null): number | nu
 	return percent > 0 ? percent : null;
 }
 
+/**
+ * How many months the discounted amount lasts. Stripe applies the early bird
+ * coupon to the first invoice only, so a catalog that omits the length is read
+ * as one month: the UI never promises a discount longer than the server states.
+ */
+export function getDiscountMonths(price: CloudBillingPrice | null): number | null {
+	if (getDiscountPercent(price) === null) return null;
+	return price?.discountMonths ?? 1;
+}
+
 /** Do not offer checkout when public pricing and the account's verified price disagree. */
 export function hasVerifiedCheckoutPrice(
 	catalog: { prices?: CloudBillingPrice[] } | null,

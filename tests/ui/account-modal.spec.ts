@@ -83,7 +83,9 @@ test("profile modal groups account tasks and retains drafts across tabs", async 
 	const save = account.getByRole("button", { name: "Save profile", exact: true });
 	const field = (await name.boundingBox())!;
 	const button = (await save.boundingBox())!;
-	expect(Math.abs(field.y + field.height - button.y - button.height)).toBeLessThan(1);
+	// The save action sits under its group, right-aligned with the field it saves.
+	expect(button.y).toBeGreaterThan(field.y + field.height);
+	expect(Math.abs(field.x + field.width - button.x - button.width)).toBeLessThan(1);
 	await name.fill("Draft profile");
 	await account.getByRole("tab", { name: "Sign-in methods", exact: true }).click();
 	const email = account.getByRole("textbox", { name: /^Email address\*?$/ });

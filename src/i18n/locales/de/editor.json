@@ -248,6 +248,8 @@
 		"errorCopied": "Fehler kopiert",
 		"nvidiaCudaFallback": "Der Export mit NVIDIA CUDA ist fehlgeschlagen. Recordly versucht einen anderen Exportweg.",
 		"webcamOmitted": "Die Webcam-Aufnahme konnte nicht gelesen werden, daher fehlt die Webcam-Einblendung in diesem Export.",
+		"cursorOmitted": "Die Cursorbilder konnten nicht geladen werden, daher zeigt dieser Export keinen Cursor.",
+		"cursorSubstituted": "Einige Cursorbilder konnten nicht geladen werden, daher kann dieser Export stellenweise einen anderen Cursor zeigen.",
 		"errorCopyFailed": "Kopieren fehlgeschlagen. Wähle den Fehlertext aus und kopiere ihn manuell.",
 		"copyError": "Fehler kopieren"
 	},

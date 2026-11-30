@@ -20,6 +20,7 @@ import {
 	resolveMacWindowBounds,
 	stopWindowBoundsCapture,
 } from "../cursor/bounds";
+import { isKnownOverlayWindowName, listWindowsClickThroughWindowIds } from "../overlayWindows";
 import { getDisplayBoundsForSource, getDisplayWorkAreaForSource } from "../recording/ffmpeg";
 import { recordingFocus } from "../recording/focus";
 import { getSourceArea } from "../sourceArea";
@@ -166,6 +167,11 @@ export async function getDesktopSources(
 		...(includeScreens ? ["screen" as const] : []),
 		...(includeWindows ? ["window" as const] : []),
 	];
+	// Ask for click-through overlay windows alongside the capture sources, not after.
+	const clickThroughWindowIdsPromise =
+		process.platform === "win32" && includeWindows
+			? listWindowsClickThroughWindowIds()
+			: Promise.resolve(new Set<number>());
 	const electronSources =
 		electronTypes.length > 0
 			? await desktopCapturer
@@ -250,12 +256,22 @@ export async function getDesktopSources(
 	});
 
 	if (process.platform !== "darwin" || !includeWindows) {
+		const clickThroughWindowIds = await clickThroughWindowIdsPromise;
 		const windowSources = electronSources
 			.filter((source) => source.id.startsWith("window:"))
 			.filter((source) => {
+				const windowId = parseWindowId(source.id);
+				if (windowId && clickThroughWindowIds.has(windowId)) {
+					return false;
+				}
+
 				const normalizedName = normalizeDesktopSourceName(source.name);
 				if (!normalizedName) {
 					return true;
+				}
+
+				if (process.platform === "win32" && isKnownOverlayWindowName(normalizedName)) {
+					return false;
 				}
 
 				if (ALLOW_RECORDLY_WINDOW_CAPTURE && normalizedName.includes("recordly")) {

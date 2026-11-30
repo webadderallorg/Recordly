@@ -99,11 +99,13 @@ for (const viewport of [
 		const regularPrice = dialog.locator("s.pricing-regular-price");
 		const period = dialog.locator(".split-upgrade-price-period");
 		await expect(price).toHaveText("$9");
-		await expect(period).toHaveText("per month");
+		await expect(period).toHaveText("first month");
 		await expect(regularPrice).toHaveText("$15");
 		await expect(regularPrice).toHaveCSS("text-decoration-line", "line-through");
 		await expect(dialog.getByText("Cancel anytime", { exact: true })).toHaveCount(0);
-		const discount = dialog.getByText("40% off with early bird pricing", { exact: true });
+		const discount = dialog.getByText("Early bird 40% off · then $15/month", {
+			exact: true,
+		});
 		await expect(discount).toBeVisible();
 		const priceBox = (await price.boundingBox())!;
 		const regularPriceBox = (await regularPrice.boundingBox())!;
@@ -183,7 +185,7 @@ test("the redesign preserves monthly-only checkout when a catalog includes yearl
 	const dialog = await openUpgrade(page, true);
 	await expect(dialog.getByRole("radio")).toHaveCount(0);
 	await expect(
-		dialog.getByText("40% off with early bird pricing", { exact: true }),
+		dialog.getByText("Early bird 40% off · then $15/month", { exact: true }),
 	).toBeVisible();
 	await dialog.getByRole("button", { name: "Get Started", exact: true }).click();
 	await expect(page.locator("html")).toHaveAttribute("data-billing-action", "checkout");

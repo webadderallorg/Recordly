@@ -1015,6 +1015,13 @@ interface Window {
 		getLocalMediaUrl: (
 			filePath: string,
 		) => Promise<{ success: true; url: string } | { success: false }>;
+		inspectMediaPreview?: (previewUrl: string) => Promise<
+			| {
+					success: true;
+					evidence: import("../src/shared/previewDiagnostics").PreviewSourceDiagnostics;
+			  }
+			| { success: false }
+		>;
 		saveProjectFile: (
 			projectData: unknown,
 			suggestedName?: string,

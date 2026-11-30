@@ -29,3 +29,22 @@ export function getErrorMessage(error: unknown) {
 
 	return translate("notifications.unexpectedError", "An unexpected error occurred");
 }
+
+const DISK_FULL_TEXT = /no space left on device|disk quota exceeded|not enough space on the disk/i;
+
+/** The storage code for a write that failed because the disk or quota is full. */
+export function diskFullErrorCode(message: string): "ENOSPC" | "EDQUOT" | undefined {
+	const code = message.match(/\b(ENOSPC|EDQUOT)\b/)?.[1];
+	if (code === "ENOSPC" || code === "EDQUOT") return code;
+	return DISK_FULL_TEXT.test(message) ? "ENOSPC" : undefined;
+}
+
+/** Explain a failed recording write; a full disk keeps its code for error reports. */
+export function recordingWriteFailureMessage(message: string) {
+	const code = diskFullErrorCode(message);
+	if (!code) return message;
+	return `${translate(
+		"notifications.recordingDiskFullDescription",
+		"Recording stopped because the disk is full. Free up space before the next take.",
+	)} (${code})`;
+}

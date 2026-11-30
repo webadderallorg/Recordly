@@ -223,12 +223,15 @@ export function SlidingHighlight({
 					(!selection || indicator === preview) &&
 					finePointer.matches &&
 					target.matches('[data-hovered="true"]:not([data-focus-visible="true"])');
+				// A selection moves within one list, so it always slides however far it travels.
+				// Hover may still jump across gaps between unrelated controls.
+				const tracksSelection = selection && indicator === main;
 				const slide =
 					motion &&
 					previous &&
 					previous !== target &&
 					controls.includes(previous) &&
-					(springToHover || areNeighbors(previous, target, group)) &&
+					(tracksSelection || springToHover || areNeighbors(previous, target, group)) &&
 					(wasVisible || opacity > 0);
 				const enter = motion && (!wasVisible || previous !== target);
 				let from: Keyframe | undefined;
@@ -277,8 +280,12 @@ export function SlidingHighlight({
 				const targetStyle = getComputedStyle(target);
 				element.style.borderRadius = targetStyle.borderRadius;
 				element.setAttribute("data-visible", "");
+				// Longer trips get a little more time so distant jumps glide instead of snapping.
+				const slideDuration = displacement
+					? Math.min(280, 180 + Math.hypot(displacement.x, displacement.y) * 0.25)
+					: 180;
 				const timing = {
-					duration: springEasing ? HOVER_SPRING_DURATION : slide ? 180 : 150,
+					duration: springEasing ? HOVER_SPRING_DURATION : slide ? slideDuration : 150,
 					easing: springEasing ?? (slide ? slideEasing : enterEasing),
 				};
 				indicator.animation = from
