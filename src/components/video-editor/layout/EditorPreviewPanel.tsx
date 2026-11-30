@@ -55,6 +55,7 @@ import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { TimelineEditorHandle } from "../timeline/TimelineEditor";
 import type { VideoPlaybackRef } from "../VideoPlayback";
+import type { VideoPlaybackProps } from "../videoPlayback/playbackTypes";
 import { AnnotationToolbar } from "./AnnotationToolbar";
 import { AspectRatioPicker } from "./AspectRatioPicker";
 import { EditorVideoPreview } from "./EditorVideoPreview";
@@ -112,7 +113,7 @@ type Props = {
 	setIsPreviewReady: Dispatch<SetStateAction<boolean>>;
 	setCurrentTime: Dispatch<SetStateAction<number>>;
 	setIsPlaying: Dispatch<SetStateAction<boolean>>;
-	setError: (message: string | null) => void;
+	setError: VideoPlaybackProps["onError"];
 	addMenuTriggerRef: RefObject<HTMLButtonElement | null>;
 	onOpenClips: () => void;
 	onImportVideoFile: () => void;

@@ -31,6 +31,7 @@ import {
 	drainAppProcessDiagnostics,
 	installAppProcessDiagnostics,
 	recordAppProcessDiagnostic,
+	recordNativeCaptureProcessDiagnostic,
 	registerExportDiagnosticHandlers,
 	startMainDiagnosticOperation,
 } from "./exportDiagnostics";
@@ -336,6 +337,61 @@ it("preserves redacted main-process exceptions for a subsequent report", async (
 		),
 	]);
 	expect(result.logs[0]).not.toContain("private.txt");
+});
+
+it("keeps the native helper evidence available to another window without retaining raw output", async () => {
+	const timestamp = new Date().toISOString();
+	void recordNativeCaptureProcessDiagnostic({
+		timestamp,
+		backend: "windows-wgc",
+		phase: "stop",
+		outputPath: "C:\\Users\\private\\example.mp4",
+		windowHandle: 1234,
+		stopStage: "wait-for-helper",
+		stopElapsedMs: 45_000,
+		helperClosed: false,
+		helperKillRequested: true,
+		recovery: "waiting-for-close",
+		error: "Timed out waiting for native Windows capture to stop. EPIPE from name@example.net",
+		processOutput: [
+			"WGC_STAGE: resuming",
+			"WGC_STOP_REQUEST: command",
+			"WGC_STAGE: waiting for frame callback",
+			"ERROR: WriteSample failed: 0xC00D3E85",
+			"RAW window title and device information",
+		].join("\r\n"),
+	});
+
+	const report = await handler("app-diagnostics:read")({
+		...event,
+		sender: { ...event.sender, id: 15 },
+	});
+	expect(report.nativeCaptures).toEqual([
+		expect.objectContaining({
+			timestamp,
+			appRunId: report.appRunId,
+			backend: "windows-wgc",
+			phase: "stop",
+			stopStage: "wait-for-helper",
+			stopElapsedMs: 45_000,
+			helperClosed: false,
+			helperKillRequested: true,
+			recovery: "waiting-for-close",
+			helperStages: ["resuming", "waiting for frame callback"],
+			helperStopRequest: "command",
+			issues: ["stop-timeout"],
+			systemErrors: ["EPIPE"],
+			helperErrors: [{ operation: "WriteSample", hresult: "0xc00d3e85" }],
+		}),
+	]);
+	const persisted = await fs.readFile(
+		path.join(state.directory, "native-capture-support.json"),
+		"utf8",
+	);
+	for (const privateValue of ["example.mp4", "example.net", "RAW window title", "windowHandle"]) {
+		expect(persisted).not.toContain(privateValue);
+		expect(JSON.stringify(report.nativeCaptures)).not.toContain(privateValue);
+	}
 });
 
 it("drains queued operations and already-started app log writes before quitting", async () => {

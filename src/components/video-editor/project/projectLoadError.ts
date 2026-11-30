@@ -1,13 +1,37 @@
 import { translate } from "@/i18n/runtime";
+import type { VideoSourceFailure } from "../videoPlayback/playbackTypes";
 
 export function isMissingProjectRecording(error: unknown) {
 	return /Project video file not found/i.test(
 		error instanceof Error ? error.message : String(error),
 	);
 }
+
+function unplayableRecording(details: string, formatFailure: boolean) {
+	return {
+		title: translate("notifications.recordingUnplayable", "The recording couldn’t be played"),
+		description: formatFailure
+			? translate(
+					"notifications.recordingFormatDescription",
+					"Try opening the recording again. If it still won’t play, import a supported video or another copy of the recording.",
+				)
+			: translate(
+					"notifications.recordingAccessDescription",
+					"Check that the recording and its drive are accessible, then try again. Your edits are still in this session.",
+				),
+		details,
+	};
+}
+
 /** Keep diagnostics available without treating every failed read as a missing project. */
-export function projectLoadError(error: unknown) {
+export function projectLoadError(error: unknown, mediaFailureKind?: VideoSourceFailure["kind"]) {
 	const details = error instanceof Error ? error.message : String(error ?? "Unknown error");
+	if (mediaFailureKind) {
+		return unplayableRecording(
+			details,
+			mediaFailureKind === "format" || mediaFailureKind === "decode",
+		);
+	}
 	if (/EACCES|EPERM|permission denied|not permitted/i.test(details)) {
 		return {
 			title: translate("notifications.accessDenied", "Access to this file was denied"),
@@ -56,22 +80,7 @@ export function projectLoadError(error: unknown) {
 		};
 	}
 	if (/Failed to load video/i.test(details)) {
-		return {
-			title: translate(
-				"notifications.recordingUnplayable",
-				"The recording couldn’t be played",
-			),
-			description: /format not supported|decode error/i.test(details)
-				? translate(
-						"notifications.recordingFormatDescription",
-						"Try opening the recording again. If it still won’t play, import a supported video or another copy of the recording.",
-					)
-				: translate(
-						"notifications.recordingAccessDescription",
-						"Check that the recording and its drive are accessible, then try again. Your edits are still in this session.",
-					),
-			details,
-		};
+		return unplayableRecording(details, /format not supported|decode error/i.test(details));
 	}
 	return {
 		title: translate("notifications.fileOpenFailed", "We couldn’t open this file"),

@@ -269,19 +269,24 @@ bool WgcSession::startCapture() {
 
 void WgcSession::stopCapture() {
     capturing_ = false;
+    const bool hadCapture = session_ || framePool_;
 
+    if (hadCapture) std::cerr << "WGC_STAGE: detaching frame delivery\n";
     itemClosedRevoker_.revoke();
     frameArrivedRevoker_.revoke();
 
     // Wait for the active reader, then release the lock before WinRT closes the frame pool.
+    if (hadCapture) std::cerr << "WGC_STAGE: waiting for frame callback\n";
     {
         std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
     }
     if (session_) {
+        std::cerr << "WGC_STAGE: closing capture session\n";
         session_.Close();
         session_ = nullptr;
     }
     if (framePool_) {
+        std::cerr << "WGC_STAGE: closing frame pool\n";
         framePool_.Close();
         framePool_ = nullptr;
     }
@@ -293,7 +298,7 @@ void WgcSession::onFrameArrived(
     if (!capturing_) return;
     std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
     const bool cachePausedWindowFrame = windowHandle_ && isPaused_ && isPaused_();
-    readFrame(sender, cachePausedWindowFrame);
+    readFrame(sender, cachePausedWindowFrame, true);
 }
 
 void WgcSession::resumeAfterPendingFrames(int64_t resumeTimestampHns, const std::function<void()>& resume) {
@@ -301,8 +306,10 @@ void WgcSession::resumeAfterPendingFrames(int64_t resumeTimestampHns, const std:
     if (windowHandle_) {
         // Let any callback already in flight finish and drain the frames already queued
         // by WGC before switching the timestamp and frame writer back to recording.
+        // Leave pool recreation to FrameArrived. Doing it on the command thread
+        // while holding the delivery lock can contend with an arriving callback.
         for (int count = 0; count < kFramePoolBuffers; ++count) {
-            if (!readFrame(framePool_, true)) break;
+            if (!readFrame(framePool_, true, false)) break;
         }
     }
     nextFrameDueHns_ = 0;
@@ -313,19 +320,22 @@ void WgcSession::resumeAfterPendingFrames(int64_t resumeTimestampHns, const std:
 
 bool WgcSession::readFrame(
     winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool const& pool,
-    bool skipFrameRateLimit) {
+    bool skipFrameRateLimit, bool allowResize) {
     if (!capturing_ || fatalError_) return false;
 
     auto frame = pool.TryGetNextFrame();
     if (!frame) return false;
     const auto contentSize = frame.ContentSize();
+    const auto releaseFrame = [&] {
+        frame.Close();
+        if (allowResize) recreateFramePoolIfNeeded(contentSize);
+    };
 
     auto timestamp = frame.SystemRelativeTime();
     int64_t frameTimeHns = std::chrono::duration_cast<std::chrono::duration<int64_t, std::ratio<1, 10000000>>>(timestamp).count();
 
     if (frameTimeHns < resumeTimestampHns_) {
-        frame.Close();
-        recreateFramePoolIfNeeded(contentSize);
+        releaseFrame();
         return true;
     }
 
@@ -339,8 +349,7 @@ bool WgcSession::readFrame(
             hasNextFrameDue_ = true;
         }
         if (frameTimeHns + frameIntervalHns_ / 2 < nextFrameDueHns_) {
-            frame.Close();
-            recreateFramePoolIfNeeded(contentSize);
+            releaseFrame();
             return true;
         }
         nextFrameDueHns_ += frameIntervalHns_;
@@ -356,7 +365,6 @@ bool WgcSession::readFrame(
         }
     }
 
-    frame.Close();
-    recreateFramePoolIfNeeded(contentSize);
+    releaseFrame();
     return true;
 }

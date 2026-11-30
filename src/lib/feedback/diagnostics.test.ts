@@ -190,3 +190,64 @@ it("keeps the crash stacks, runtime and native exit evidence alongside redacted 
 		vi.unstubAllGlobals();
 	}
 });
+
+it("includes structured native capture evidence in the submitted error report", async () => {
+	vi.resetModules();
+	vi.stubGlobal("window", {
+		electronAPI: {
+			getAppDiagnostics: async () => ({
+				success: true,
+				logs: [],
+				appRunId: "0123456789abcdef",
+				nativeCaptures: [
+					{ timestamp: "private", outputPath: "/home/hidden/private.mp4" },
+					{
+						timestamp: "2026-11-30T05:00:00.000Z",
+						appRunId: "0123456789abcdef",
+						backend: "windows-wgc",
+						phase: "stop",
+						stopStage: "recover-recording",
+						fileSizeBytes: 0,
+						helperClosed: true,
+						helperExitCode: 1,
+						recovery: "unrecoverable",
+						helperStages: [
+							"draining encoder",
+							"finalizing video",
+							"private window title",
+						],
+						helperErrors: [{ operation: "SinkWriter Finalize", hresult: "0x80004005" }],
+						processOutput: "raw helper output",
+						outputPath: "/home/hidden/private.mp4",
+					},
+				],
+			}),
+		},
+	});
+	vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Electron" });
+	try {
+		const { buildErrorReport } = await import("./errorReporting");
+		const { logs } = await buildErrorReport("Could not finish the recording", "notification");
+		expect(JSON.parse(logs)).toMatchObject({
+			appRunId: "0123456789abcdef",
+			nativeCaptures: [
+				{
+					appRunId: "0123456789abcdef",
+					backend: "windows-wgc",
+					phase: "stop",
+					stopStage: "recover-recording",
+					fileSizeBytes: 0,
+					helperClosed: true,
+					helperExitCode: 1,
+					recovery: "unrecoverable",
+					helperStages: ["draining encoder", "finalizing video"],
+					helperErrors: [{ operation: "SinkWriter Finalize", hresult: "0x80004005" }],
+				},
+			],
+		});
+		for (const privateValue of ["private.mp4", "private window title", "raw helper output"])
+			expect(logs).not.toContain(privateValue);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});

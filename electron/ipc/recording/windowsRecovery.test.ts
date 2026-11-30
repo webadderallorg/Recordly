@@ -24,7 +24,10 @@ vi.mock("electron", () => ({
 	app: { getPath: () => os.tmpdir() },
 	BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { send } }] },
 }));
-vi.mock("./diagnostics", () => ({ validateRecordedVideo: validate }));
+vi.mock("./diagnostics", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./diagnostics")>()),
+	validateRecordedVideo: validate,
+}));
 
 import { RecordingOwnerRecovery } from "./ownerRecovery";
 import { attachWindowsCaptureLifecycle, recoverNativeWindowsCaptureOutput } from "./windows";

@@ -182,6 +182,33 @@ describe("Windows stop failure preserves closed-output recovery", () => {
 		expect((await fs.readFile(destination)).equals(video)).toBe(true);
 	});
 
+	it("recovers output when the helper closes shortly after timeout termination", async () => {
+		const interrupted = vi.fn();
+		attachWindowsCaptureLifecycle(
+			proc as unknown as Parameters<typeof attachWindowsCaptureLifecycle>[0],
+			interrupted,
+		);
+		proc.kill.mockImplementation(() => {
+			proc.killed = true;
+			setTimeout(() => proc.emit("close", 1), 25);
+			return true;
+		});
+
+		await expect(stopWindowsCapture()).resolves.toMatchObject({
+			success: true,
+			path: destination,
+		});
+		expect(interrupted).not.toHaveBeenCalled();
+		expect(proc.kill).toHaveBeenCalledOnce();
+		expect((await fs.readFile(destination)).equals(video)).toBe(true);
+		expect(state.lastNativeCaptureDiagnostics).toMatchObject({
+			helperClosed: true,
+			helperKillRequested: true,
+			stopStage: "wait-for-helper",
+			recovery: "recovered",
+		});
+	});
+
 	it("keeps ownership and files if requesting termination fails", async () => {
 		attachWindowsCaptureLifecycle(
 			proc as unknown as Parameters<typeof attachWindowsCaptureLifecycle>[0],

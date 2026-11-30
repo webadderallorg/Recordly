@@ -77,5 +77,5 @@ private:
         winrt::Windows::Foundation::IInspectable const& args);
     bool readFrame(
         winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool const& pool,
-        bool skipFrameRateLimit);
+        bool skipFrameRateLimit, bool allowResize);
 };

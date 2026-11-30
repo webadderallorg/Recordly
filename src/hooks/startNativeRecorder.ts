@@ -104,6 +104,10 @@ export async function startNativeRecorder(
 		}
 		if (!nativeResult.success) {
 			if (useNativeWindowsCapture) {
+				if (nativeResult.windowUnavailable) {
+					void logNativeCaptureDiagnostics("start-native-screen-recording");
+					return "source-unavailable";
+				}
 				console.warn(
 					"Native Windows capture failed, falling back to browser capture:",
 					nativeResult.error ?? nativeResult.message,

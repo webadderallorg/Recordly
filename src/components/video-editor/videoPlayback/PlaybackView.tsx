@@ -1,3 +1,5 @@
+import { recordAppDiagnostic } from "@/lib/feedback/diagnostics";
+import { getLocalMediaServerPath } from "@/lib/localMediaUrl";
 import { formatAspectRatioForCSS } from "@/utils/aspectRatioUtils";
 import { GLASS_RIM_COLOR } from "../glassRim";
 import { PlaybackAnnotations } from "./PlaybackAnnotations";
@@ -10,6 +12,21 @@ import type { usePlaybackWallpaper } from "./usePlaybackWallpaper";
 import type { usePlaybackWebcamLayout } from "./usePlaybackWebcamLayout";
 import type { usePlaybackWebcamSync } from "./usePlaybackWebcamSync";
 import { isWebcamVisibleAtSourceTime } from "./webcamSync";
+
+// Keep Chromium's fixed pipeline status without copying arbitrary MediaError text.
+const mediaPipelineStatuses = new Set([
+	"DECODER_ERROR_NOT_SUPPORTED",
+	"DEMUXER_ERROR_BITSTREAM_CONVERSION_FAILED",
+	"DEMUXER_ERROR_COULD_NOT_OPEN",
+	"DEMUXER_ERROR_COULD_NOT_PARSE",
+	"DEMUXER_ERROR_NO_SUPPORTED_STREAMS",
+	"PIPELINE_ERROR_DECODE",
+	"PIPELINE_ERROR_HARDWARE_CONTEXT_RESET",
+	"PIPELINE_ERROR_INITIALIZATION_FAILED",
+	"PIPELINE_ERROR_NETWORK",
+	"PIPELINE_ERROR_READ",
+]);
+
 export type PlaybackViewInput = Pick<
 	ReturnType<typeof usePlaybackState> &
 		PlaybackProps &
@@ -346,19 +363,39 @@ export function PlaybackView(input: PlaybackViewInput) {
 					onDurationChange(e.currentTarget.duration);
 				}}
 				onError={(e) => {
-					const mediaError = e.currentTarget.error;
+					const video = e.currentTarget;
+					const mediaError = video.error;
 					const code = mediaError?.code;
-					const msg = mediaError?.message;
-					const detail =
+					const kind =
 						code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
-							? "format not supported"
+							? "format"
 							: code === MediaError.MEDIA_ERR_NETWORK
-								? "network error"
+								? "network"
 								: code === MediaError.MEDIA_ERR_DECODE
-									? "decode error"
-									: msg || `code ${code ?? "unknown"}`;
-					console.error("[VideoPlayback] Video load error:", detail, "src:", videoPath);
-					onError(te("videoLoadFailed", "Failed to load video"));
+									? "decode"
+									: "unknown";
+					const detail = {
+						format: "format not supported",
+						network: "network error",
+						decode: "decode error",
+						unknown: "unknown error",
+					}[kind];
+					const source = video.currentSrc || videoPath;
+					const transport = getLocalMediaServerPath(source)
+						? "local-media-server"
+						: (source.match(/^(https?|file|blob|data):/i)?.[1].toLowerCase() ??
+							"relative");
+					const pipelineStatus = mediaError?.message
+						?.slice(0, 512)
+						.match(/\b(?:DECODER|DEMUXER|PIPELINE)_ERROR_[A-Z0-9_]+\b/)?.[0];
+					const pipeline =
+						pipelineStatus && mediaPipelineStatuses.has(pipelineStatus)
+							? pipelineStatus
+							: "unknown";
+					recordAppDiagnostic(
+						`[VideoPlayback] Video load error: ${detail} code=${code ?? "unknown"} readyState=${video.readyState} networkState=${video.networkState} transport=${transport} pipeline=${pipeline}`,
+					);
+					onError(te("videoLoadFailed", "Failed to load video"), { videoPath, kind });
 				}}
 			/>
 		</div>

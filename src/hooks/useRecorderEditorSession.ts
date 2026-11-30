@@ -50,7 +50,9 @@ export function useRecorderEditorSession(
 		try {
 			const result = await window.electronAPI.getLastNativeCaptureDiagnostics();
 			if (result.success && result.diagnostics) {
-				console.warn(`[NativeCaptureDiagnostics:${context}]`, result.diagnostics);
+				// Main persists the structured support event independently of the recorder window.
+				const { backend, phase, timestamp } = result.diagnostics;
+				console.info(`[NativeCaptureDiagnostics:${context}]`, backend, phase, timestamp);
 			}
 		} catch (error) {
 			console.warn("Failed to load native capture diagnostics:", error);
@@ -70,8 +72,6 @@ export function useRecorderEditorSession(
 					return fallbackMessage;
 				}
 
-				console.warn(`[NativeCaptureDiagnostics:${context}]`, diagnostics);
-
 				const details: string[] = [];
 				if (diagnostics.error) {
 					details.push(diagnostics.error);
@@ -88,7 +88,10 @@ export function useRecorderEditorSession(
 					? `${fallbackMessage} ${details.join(". ")}`
 					: fallbackMessage;
 			} catch (error) {
-				console.warn("Failed to load native capture diagnostics:", error);
+				console.warn(
+					`[NativeCaptureDiagnostics:${context}] Could not read diagnostics:`,
+					error,
+				);
 				return fallbackMessage;
 			}
 		},

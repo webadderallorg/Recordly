@@ -47,6 +47,7 @@ describe("recording startup coordination", () => {
 		finishRecordingStartup: ReturnType<typeof vi.fn>;
 		setRecordingState: ReturnType<typeof vi.fn>;
 		startCountdown: ReturnType<typeof vi.fn>;
+		openSourceSelector: ReturnType<typeof vi.fn>;
 		isWaylandScreenCastMissing: ReturnType<typeof vi.fn>;
 		recordOperationDiagnostic: ReturnType<typeof vi.fn>;
 	};
@@ -67,6 +68,7 @@ describe("recording startup coordination", () => {
 			finishRecordingStartup: vi.fn().mockResolvedValue(undefined),
 			setRecordingState: vi.fn().mockResolvedValue(undefined),
 			startCountdown: vi.fn().mockResolvedValue({ success: true }),
+			openSourceSelector: vi.fn().mockResolvedValue(undefined),
 			isWaylandScreenCastMissing: vi.fn().mockResolvedValue(false),
 			recordOperationDiagnostic: vi.fn(),
 		};
@@ -175,6 +177,25 @@ describe("recording startup coordination", () => {
 			context,
 			expect.objectContaining({ nativeWindowsCaptureStartFailed: true }),
 		);
+	});
+
+	it("reopens source selection after releasing startup for a stale Windows window", async () => {
+		const context = createContext();
+		context.prepareRecordingStart.mockResolvedValue({
+			selectedSource: { id: "window:42:0" },
+			useNativeWindowsCapture: true,
+		});
+		vi.mocked(startNativeRecorder).mockResolvedValueOnce("source-unavailable");
+		api.openSourceSelector.mockImplementation(async () => {
+			expect(api.releaseRecordingStartup).toHaveBeenCalledWith("owner");
+			expect(context.startInFlight.current).toBe(false);
+		});
+
+		await start(context);
+
+		expect(api.openSourceSelector).toHaveBeenCalledOnce();
+		expect(context.cleanupCapturedMedia).toHaveBeenCalledOnce();
+		expect(acquireRecorderBrowserStream).not.toHaveBeenCalled();
 	});
 
 	it("cleans canceled acquisition preparation before releasing the reservation", async () => {
