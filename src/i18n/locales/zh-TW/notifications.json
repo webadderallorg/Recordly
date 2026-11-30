@@ -71,6 +71,8 @@
 	"unexpectedError": "發生非預期的錯誤",
 	"webcamUnavailable": "攝影機無法使用",
 	"webcamUnavailableDescription": "無法啟動攝影機。下次錄製前請檢查所選攝影機及其權限。",
+	"diskFull": "磁碟已滿",
+	"recordingDiskFullDescription": "磁碟已滿，錄製已停止。下次錄製前請釋放空間。",
 	"pauseRecordingFailed": "無法暫停錄製",
 	"resumeRecordingFailed": "無法繼續錄製",
 	"recordingControlFailedDescription": "請重試，或停止錄製以保留已錄製的內容。",

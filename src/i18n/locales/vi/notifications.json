@@ -71,6 +71,8 @@
 	"unexpectedError": "Đã xảy ra lỗi ngoài dự kiến",
 	"webcamUnavailable": "Không dùng được webcam",
 	"webcamUnavailableDescription": "Webcam không khởi động được. Hãy kiểm tra camera đã chọn và quyền truy cập trước lần ghi tiếp theo.",
+	"diskFull": "Ổ đĩa đã đầy",
+	"recordingDiskFullDescription": "Quá trình ghi đã dừng vì ổ đĩa đã đầy. Hãy giải phóng dung lượng trước lần ghi tiếp theo.",
 	"pauseRecordingFailed": "Không tạm dừng ghi được",
 	"resumeRecordingFailed": "Không tiếp tục ghi được",
 	"recordingControlFailedDescription": "Hãy thử lại hoặc dừng ghi để giữ phần đã ghi được.",

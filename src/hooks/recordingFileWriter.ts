@@ -1,3 +1,5 @@
+import { recordingWriteFailureMessage } from "./recordingError";
+
 type Result = { success: boolean; path?: string; error?: string; message?: string };
 type Api = Pick<
 	Window["electronAPI"],
@@ -24,7 +26,9 @@ export class RecordingFileWriter {
 	) {}
 	private fail(error: unknown) {
 		if (this.failure) return;
-		this.failure = error instanceof Error ? error.message : String(error);
+		this.failure = recordingWriteFailureMessage(
+			error instanceof Error ? error.message : String(error),
+		);
 		this.onFailure(this.failure);
 	}
 	write(chunk: Blob) {
