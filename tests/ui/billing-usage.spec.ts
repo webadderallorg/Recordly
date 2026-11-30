@@ -608,7 +608,7 @@ test("changed offer amounts update price, renewal copy and promotion percentage"
 	await expect(dialog.locator(".pricing-price")).toHaveText("$12");
 	await expect(dialog.locator("s.pricing-regular-price")).toHaveText("$15");
 	await expect(dialog.locator(".split-upgrade-savings")).toHaveText(
-		"20% off with early bird pricing",
+		"Early bird 20% off · then $15/month",
 	);
 	await expect(dialog.locator(".pricing-renewal")).toHaveCount(0);
 });

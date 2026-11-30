@@ -8,7 +8,12 @@ import type { CloudBillingPrice } from "@/types/cloudBilling";
 import { useBilling } from "./BillingProvider";
 import { formatPrice } from "./formatBillingValues";
 import { PaymentMethods } from "./PaymentMethods";
-import { getDiscountPercent, getPlusPrice, hasVerifiedCheckoutPrice } from "./pricingOffer";
+import {
+	getDiscountMonths,
+	getDiscountPercent,
+	getPlusPrice,
+	hasVerifiedCheckoutPrice,
+} from "./pricingOffer";
 import "./Billing.css";
 import "./SplitPricingModal.css";
 
@@ -19,7 +24,18 @@ function MonthlyPrice({ price }: { price: CloudBillingPrice }) {
 	const t = useScopedT("billing");
 	const { locale } = useI18n();
 	const discount = getDiscountPercent(price);
+	const months = getDiscountMonths(price);
 	const { regularUnitAmount } = price;
+	const regularPrice =
+		regularUnitAmount === undefined
+			? ""
+			: formatPrice({ ...price, unitAmount: regularUnitAmount }, locale);
+	const period =
+		months === null
+			? t("perMonth", "per month")
+			: months === 1
+				? t("firstMonth", "first month")
+				: t("firstMonths", "first {{count}} months", { count: months });
 	return (
 		<div className="pricing-price-offer split-upgrade-price">
 			<p className="split-upgrade-price-line">
@@ -33,20 +49,28 @@ function MonthlyPrice({ price }: { price: CloudBillingPrice }) {
 							})}
 						</span>
 						<s className="pricing-regular-price" aria-hidden="true">
-							{formatPrice({ ...price, unitAmount: regularUnitAmount }, locale)}
+							{regularPrice}
 						</s>{" "}
 					</>
 				)}
 				<span className="pricing-price">{formatPrice(price, locale)}</span>{" "}
-				<span className="split-upgrade-price-period">{t("perMonth", "per month")}</span>
+				<span className="split-upgrade-price-period">{period}</span>
 			</p>
 			{discount !== null && (
 				<p className="split-upgrade-savings">
 					{price.promotion === "early_bird"
-						? t("earlyBirdSavings", "{{percent}}% off with early bird pricing", {
+						? t(
+								"earlyBirdIntro",
+								"Early bird {{percent}}% off · then {{price}}/month",
+								{
+									percent: discount,
+									price: regularPrice,
+								},
+							)
+						: t("introThen", "{{percent}}% off · then {{price}}/month", {
 								percent: discount,
-							})
-						: t("discount", "{{percent}}% off", { percent: discount })}
+								price: regularPrice,
+							})}
 				</p>
 			)}
 		</div>
