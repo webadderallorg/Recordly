@@ -5,6 +5,7 @@ import { BrowserWindow } from "electron";
 import { readWindowsCaptureHelperStages } from "../../../src/lib/feedback/nativeCaptureDiagnostics";
 import { getWindowsCaptureExePath } from "../paths/binaries";
 import {
+	lastNativeCaptureDiagnostics,
 	nativeScreenRecordingActive,
 	selectedSource,
 	setNativeScreenRecordingActive,
@@ -24,14 +25,17 @@ import {
 	windowsNativeCaptureActive,
 	windowsSystemAudioPath,
 } from "../state";
-import { AudioSyncAdjustment } from "../types";
+import type { AudioSyncAdjustment, NativeCaptureDiagnostics } from "../types";
 import { moveFileWithOverwrite } from "../utils";
 import { recordNativeCaptureDiagnostics, validateRecordedVideo } from "./diagnostics";
 import { emitRecordingInterrupted } from "./events";
 import { parseNativeCaptureInterruption } from "./interruption";
 import { attachNativeCaptureStdinLifecycle } from "./nativeCaptureCommand";
+import type { CaptureStopResult } from "./ownerRecovery";
 
 const WINDOWS_CAPTURE_STOP_TIMEOUT_MS = 45_000;
+type CaptureDiagnostics = Omit<NativeCaptureDiagnostics, "timestamp">;
+const waitingForClose = new WeakMap<ChildProcessWithoutNullStreams, CaptureDiagnostics>();
 
 export type NativeWindowsVideoPaddingResult = {
 	padded: boolean;
@@ -210,12 +214,22 @@ export function waitForWindowsCaptureStop(
 	});
 }
 
+export function recordWindowsCaptureWaitingForClose(
+	proc: ChildProcessWithoutNullStreams,
+	diagnostics: CaptureDiagnostics,
+) {
+	waitingForClose.set(proc, diagnostics);
+	recordNativeCaptureDiagnostics({ ...diagnostics, recovery: "waiting-for-close" });
+}
+
 export function attachWindowsCaptureLifecycle(
 	proc: ChildProcessWithoutNullStreams,
-	onInterrupted?: () => void,
+	onInterrupted?: () => Promise<CaptureStopResult | null> | void,
 ) {
 	attachNativeCaptureStdinLifecycle(proc);
 	proc.once("close", (code: number | null, signal: NodeJS.Signals | null) => {
+		const waiting = waitingForClose.get(proc);
+		waitingForClose.delete(proc);
 		if (windowsCaptureProcess && windowsCaptureProcess !== proc) return;
 		const wasActive = windowsNativeCaptureActive;
 		setWindowsCaptureProcess(null);
@@ -227,24 +241,53 @@ export function attachWindowsCaptureLifecycle(
 		const message =
 			parseNativeCaptureInterruption(windowsCaptureOutputBuffer) ||
 			"Recording stopped unexpectedly.";
-		if (nativeScreenRecordingActive) {
-			recordNativeCaptureDiagnostics({
-				backend: "windows-wgc",
-				phase: "stop",
-				sourceType: selectedSource?.sourceType,
-				helperClosed: true,
-				helperExitCode: code,
-				helperSignal: signal,
-				helperKillRequested: proc.killed,
-				processOutput: windowsCaptureOutputBuffer.trim() || undefined,
-				error: message,
-			});
-		}
+		const closedDetails: CaptureDiagnostics = {
+			...waiting,
+			backend: "windows-wgc",
+			phase: "stop",
+			sourceType: waiting?.sourceType ?? selectedSource?.sourceType,
+			helperClosed: true,
+			helperExitCode: code,
+			helperSignal: signal,
+			helperKillRequested: proc.killed,
+			processOutput: windowsCaptureOutputBuffer.trim() || waiting?.processOutput,
+			error: waiting?.error ?? message,
+			recovery: undefined,
+		};
+		const closed =
+			waiting || nativeScreenRecordingActive
+				? recordNativeCaptureDiagnostics(closedDetails)
+				: undefined;
 		setNativeScreenRecordingActive(false);
 		setWindowsNativeCaptureActive(false);
 		setWindowsCaptureStopRequested(false);
 		// Reserve recovery before captureExited releases the recording owner.
-		onInterrupted?.();
+		const recoveryTargetPath = windowsCaptureTargetPath ?? windowsCaptureTempPath;
+		const recovery = onInterrupted?.();
+		if (waiting && recovery) {
+			const recordOutcome = (result: CaptureStopResult | null) => {
+				const latest = lastNativeCaptureDiagnostics;
+				const isSameCapture =
+					latest === closed ||
+					(Boolean(recoveryTargetPath) &&
+						latest?.backend === "windows-wgc" &&
+						latest.phase === "mux" &&
+						latest.outputPath === recoveryTargetPath);
+				recordNativeCaptureDiagnostics(
+					{
+						...closedDetails,
+						outputPath: result?.path ?? closedDetails.outputPath,
+						recovery: result?.success ? "recovered" : "unrecoverable",
+					},
+					// Keep the result in support history without replacing a newer capture.
+					{
+						updateLatest:
+							isSameCapture && !windowsCaptureProcess && !nativeScreenRecordingActive,
+					},
+				);
+			};
+			void recovery.then(recordOutcome, () => recordOutcome(null));
+		}
 
 		const sourceName = selectedSource?.name ?? "Screen";
 		BrowserWindow.getAllWindows().forEach((window) => {

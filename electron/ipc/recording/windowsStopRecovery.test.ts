@@ -28,9 +28,11 @@ vi.mock("./windows", async (original) => {
 	};
 });
 
+import { recordNativeCaptureDiagnostics } from "./diagnostics";
 import { stopWindowsCapture } from "./handlers/stopWindowsCapture";
 import { RecordingProcessGuard } from "./processGuard";
 import { attachWindowsCaptureLifecycle, recoverNativeWindowsCaptureOutput } from "./windows";
+import { WindowsRecordingFinalizer } from "./windowsFinalizer";
 
 class CaptureProcess extends EventEmitter {
 	stdin = new PassThrough();
@@ -113,11 +115,29 @@ describe("Windows stop failure preserves closed-output recovery", () => {
 		const guard = new RecordingProcessGuard();
 		guard.track(proc);
 		const next = guard.wrap(async () => ({ success: true }));
-		let recovering: ReturnType<typeof recoverNativeWindowsCaptureOutput> | undefined;
+		let finishMux!: () => void;
+		const pendingMux = new Promise<void>((resolve) => {
+			finishMux = resolve;
+		});
+		const finalizer = new WindowsRecordingFinalizer(
+			() => Boolean(state.windowsPendingVideoPath),
+			async () => {
+				state.setWindowsPendingVideoPath(null);
+				recordNativeCaptureDiagnostics({
+					backend: "windows-wgc",
+					phase: "mux",
+					outputPath: destination,
+				});
+				await pendingMux;
+				return { success: true, path: destination };
+			},
+		);
+		let recovering: ReturnType<typeof finalizer.recover> | undefined;
 		attachWindowsCaptureLifecycle(
 			proc as unknown as Parameters<typeof attachWindowsCaptureLifecycle>[0],
 			() => {
-				recovering = recoverNativeWindowsCaptureOutput();
+				recovering = finalizer.recover(recoverNativeWindowsCaptureOutput);
+				return recovering;
 			},
 		);
 		const result = await stopWindowsCapture();
@@ -127,14 +147,35 @@ describe("Windows stop failure preserves closed-output recovery", () => {
 		});
 		expect(state.windowsCaptureProcess).toBe(proc);
 		expect(state.windowsCaptureTargetPath).toBe(destination);
-		expect(state.lastNativeCaptureDiagnostics?.outputPath).toBe(temporary);
+		expect(state.lastNativeCaptureDiagnostics).toMatchObject({
+			outputPath: temporary,
+			helperClosed: false,
+			recovery: "waiting-for-close",
+		});
 		expect(await recoverNativeWindowsCaptureOutput()).toBeNull();
 		expect((await next()).success).toBe(false);
 		await expect(fs.access(destination)).rejects.toThrow();
-		proc.emit("close", 1);
+		proc.emit("close", null, "SIGTERM");
+		expect(state.lastNativeCaptureDiagnostics).toMatchObject({
+			helperClosed: true,
+			helperExitCode: null,
+			helperSignal: "SIGTERM",
+			recovery: undefined,
+		});
+		expect(finalizer.recover(recoverNativeWindowsCaptureOutput)).toBe(recovering);
+		await vi.waitFor(() => expect(state.lastNativeCaptureDiagnostics?.phase).toBe("mux"));
+		finishMux();
 		await expect(recovering).resolves.toMatchObject({
 			success: true,
 			path: destination,
+		});
+		expect(state.lastNativeCaptureDiagnostics).toMatchObject({
+			outputPath: destination,
+			helperClosed: true,
+			helperSignal: "SIGTERM",
+			stopStage: "wait-for-helper",
+			error: expect.stringContaining("Timed out waiting for native Windows capture to stop"),
+			recovery: "recovered",
 		});
 		expect((await fs.readFile(destination)).equals(video)).toBe(true);
 		for (const kind of ["system", "mic"]) {

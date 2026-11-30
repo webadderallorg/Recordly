@@ -69,12 +69,13 @@ type RecordingDiagnosticsLog = {
 
 export function recordNativeCaptureDiagnostics(
 	diagnostics: Omit<NativeCaptureDiagnostics, "timestamp">,
+	{ updateLatest = true }: { updateLatest?: boolean } = {},
 ) {
 	const snapshot = {
 		timestamp: new Date().toISOString(),
 		...diagnostics,
 	};
-	setLastNativeCaptureDiagnostics(snapshot);
+	if (updateLatest) setLastNativeCaptureDiagnostics(snapshot);
 	void recordNativeCaptureProcessDiagnostic(snapshot);
 	return snapshot;
 }

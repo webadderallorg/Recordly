@@ -186,14 +186,19 @@ describe("recording startup coordination", () => {
 			useNativeWindowsCapture: true,
 		});
 		vi.mocked(startNativeRecorder).mockResolvedValueOnce("source-unavailable");
+		let inFlightWhenPickerOpened: boolean | undefined;
 		api.openSourceSelector.mockImplementation(async () => {
-			expect(api.releaseRecordingStartup).toHaveBeenCalledWith("owner");
-			expect(context.startInFlight.current).toBe(false);
+			inFlightWhenPickerOpened = context.startInFlight.current;
 		});
 
 		await start(context);
 
 		expect(api.openSourceSelector).toHaveBeenCalledOnce();
+		expect(api.releaseRecordingStartup).toHaveBeenCalledExactlyOnceWith("owner");
+		expect(api.releaseRecordingStartup.mock.invocationCallOrder[0]).toBeLessThan(
+			api.openSourceSelector.mock.invocationCallOrder[0],
+		);
+		expect(inFlightWhenPickerOpened).toBe(false);
 		expect(context.cleanupCapturedMedia).toHaveBeenCalledOnce();
 		expect(acquireRecorderBrowserStream).not.toHaveBeenCalled();
 	});

@@ -32,7 +32,11 @@ import {
 	validateRecordedVideo,
 } from "../diagnostics";
 import { parseNativeCaptureInterruption } from "../interruption";
-import { recoverNativeWindowsCaptureOutput, waitForWindowsCaptureStop } from "../windows";
+import {
+	recordWindowsCaptureWaitingForClose,
+	recoverNativeWindowsCaptureOutput,
+	waitForWindowsCaptureStop,
+} from "../windows";
 import {
 	cleanupWindowsOrphanedMicAudioPath,
 	pathExists,
@@ -188,9 +192,8 @@ export async function stopWindowsCapture() {
 		if (windowsCaptureProcess) {
 			// Let the close handler recover if the writer is still open after the grace period.
 			setWindowsCaptureStopRequested(false);
-			recordNativeCaptureDiagnostics({
+			recordWindowsCaptureWaitingForClose(windowsCaptureProcess, {
 				...stopDetails(),
-				recovery: "waiting-for-close",
 				backend: "windows-wgc",
 				phase: "stop",
 				outputPath: stagedTempVideoPath ?? windowsCaptureTargetPath,

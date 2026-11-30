@@ -198,12 +198,12 @@ export async function startWindowsCapture(
 		);
 		setWindowsCaptureProcess(wcProc);
 		attachWindowsCaptureLifecycle(wcProc, () => {
-			windowsInterruptedRecovery.current = windowsFinalizer.recover(
-				recoverNativeWindowsCaptureOutput,
-			);
-			void windowsInterruptedRecovery.current.catch((error) =>
+			const recovery = windowsFinalizer.recover(recoverNativeWindowsCaptureOutput);
+			windowsInterruptedRecovery.current = recovery;
+			void recovery.catch((error) =>
 				console.error("Windows interrupted recording recovery failed:", error),
 			);
+			return recovery;
 		});
 		const ownerSession = ownerRecovery.sessionToken;
 		wcProc.once("close", () => {
