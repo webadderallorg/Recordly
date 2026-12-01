@@ -152,6 +152,10 @@ export class PixiCursorOverlay {
 		this.config.idleHide = normalizeCursorIdleHideSettings(settings);
 	}
 
+	setReduceIdleMotion(reduceIdleMotion: boolean) {
+		this.config.reduceIdleMotion = reduceIdleMotion;
+	}
+
 	setStyle(style: CursorStyle) {
 		this.config.style = style;
 		applyCursorVisualStyle(this.visuals, style);
