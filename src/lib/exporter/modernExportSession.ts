@@ -24,6 +24,7 @@ export interface ExportRuntimeDiagnostics {
 /** Coordinates independently owned resource, queue, progress and diagnostic lifetimes. */
 export class ModernExportSession {
 	cancelled = false;
+	hardwareEncoderProbeTimedOut: boolean;
 	backpressureProfile: ExportBackpressureProfile | null = null;
 	effectiveDurationSec = 0;
 	sourceVideoInfo: DecodedVideoInfo | null = null;
@@ -34,6 +35,8 @@ export class ModernExportSession {
 	readonly progress: ModernExportProgress;
 	readonly capture: ExportFrameCapture;
 	constructor(readonly config: VideoExporterConfig) {
+		this.hardwareEncoderProbeTimedOut =
+			config.preferredEncoderPath?.hardwareProbeTimedOut === true;
 		this.native = new ModernNativeResources(config);
 		this.flow = new ModernExportFlowControl(this, getNowMs);
 		this.metrics = new ModernExportMetrics(this, getNowMs, getRuntimePlatform);
