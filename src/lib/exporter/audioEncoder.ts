@@ -263,31 +263,53 @@ export class AudioProcessor extends AudioTranscodeProcessor {
 		}
 
 		if (sortedTrims.length === 0) {
-			let audioConfig: AudioDecoderConfig;
+			let audioConfig: AudioDecoderConfig | undefined;
 			try {
 				audioConfig = (await demuxer.getDecoderConfig("audio")) as AudioDecoderConfig;
 			} catch {
-				console.warn("[AudioProcessor] No audio track found, skipping");
-				return;
+				// Let the transcode or offline decoder recover audio without this config.
 			}
 
-			const audioStream =
-				typeof readEndSec === "number"
-					? demuxer.read("audio", 0, readEndSec)
-					: demuxer.read("audio");
+			if (audioConfig && this.isPassthroughAudioCodec(audioConfig.codec)) {
+				const audioStream =
+					typeof readEndSec === "number"
+						? demuxer.read("audio", 0, readEndSec)
+						: demuxer.read("audio");
 
-			const copiedSourceAudio = await this.passthroughAudioStream(
-				audioStream as ReadableStream<EncodedAudioChunk>,
-				audioConfig,
-				muxer,
-			);
+				const copiedSourceAudio = await this.passthroughAudioStream(
+					audioStream as ReadableStream<EncodedAudioChunk>,
+					audioConfig,
+					muxer,
+				);
 
-			if (copiedSourceAudio) {
-				return;
+				if (copiedSourceAudio) return;
 			}
 		}
 
-		await this.processTrimOnlyAudio(demuxer, muxer, sortedTrims, readEndSec);
+		if (this.cancelled) return;
+		const transcodedAudio = await this.processTrimOnlyAudio(
+			demuxer,
+			muxer,
+			sortedTrims,
+			readEndSec,
+		);
+		if (transcodedAudio || this.cancelled) return;
+
+		// Only add a replacement when the fast path wrote no audio. A failed
+		// decode or mux may have written chunks and must propagate its error.
+		console.warn("[AudioProcessor] Fast demux produced no audio; trying offline rendering");
+		await this.renderAndMuxOfflineAudio(
+			videoUrl,
+			sortedTrims,
+			sortedSpeedRegions,
+			sortedAudioRegions,
+			sortedSourceAudioFallbackPaths,
+			sourceAudioFallbackStartDelayMsByPath,
+			sourceAudioTrackSettings,
+			clipRegions,
+			muxer,
+			sourceAudioTrackSettingsByClip,
+		);
 	}
 
 	async renderEditedAudioTrack(

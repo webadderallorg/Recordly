@@ -7,6 +7,7 @@ const audioFrame = { close: vi.fn() } as unknown as AudioData;
 const outputChunk = { timestamp: 0 } as EncodedAudioChunk;
 
 class TestAudioProcessor extends AudioTranscodeProcessor {
+	process = this.processTrimOnlyAudio;
 	transcode = this.transcodeAudioStream;
 }
 
@@ -89,15 +90,16 @@ async function transcode(packetCount: number, decoder = BufferedAudioDecoder) {
 	vi.stubGlobal("AudioDecoder", decoder);
 	vi.stubGlobal("AudioEncoder", BufferedAudioEncoder);
 	const addAudioChunk = vi.fn().mockResolvedValue(undefined);
-	const stream = new ReadableStream<EncodedAudioChunk>({
-		start(controller) {
-			for (let packet = 0; packet < packetCount; packet++) {
-				controller.enqueue({ timestamp: packet * 20_000 } as EncodedAudioChunk);
-			}
-			controller.close();
-		},
-	});
-	const wroteAudio = await new TestAudioProcessor().transcode(stream, audioConfig, {
+	const openAudioStream = () =>
+		new ReadableStream<EncodedAudioChunk>({
+			start(controller) {
+				for (let packet = 0; packet < packetCount; packet++) {
+					controller.enqueue({ timestamp: packet * 20_000 } as EncodedAudioChunk);
+				}
+				controller.close();
+			},
+		});
+	const wroteAudio = await new TestAudioProcessor().transcode(openAudioStream, audioConfig, {
 		addAudioChunk,
 	} as never);
 	return { wroteAudio, addAudioChunk };
@@ -125,6 +127,25 @@ describe("AudioTranscodeProcessor", () => {
 
 		expect(wroteAudio).toBe(false);
 		expect(addAudioChunk).not.toHaveBeenCalled();
+	});
+
+	it("does not open the demuxer stream when AAC encoding is unsupported", async () => {
+		vi.stubGlobal("AudioDecoder", BufferedAudioDecoder);
+		vi.stubGlobal("AudioEncoder", {
+			isConfigSupported: vi.fn().mockResolvedValue({ supported: false }),
+		});
+		const demuxer = {
+			getDecoderConfig: vi.fn().mockResolvedValue(audioConfig),
+			read: vi.fn(),
+		};
+		const muxer = { addAudioChunk: vi.fn() };
+
+		await expect(
+			new TestAudioProcessor().process(demuxer as never, muxer as never, []),
+		).resolves.toBe(false);
+
+		expect(demuxer.read).not.toHaveBeenCalled();
+		expect(muxer.addAudioChunk).not.toHaveBeenCalled();
 	});
 
 	it("propagates a codec flush error before the muxer receives any audio", async () => {
