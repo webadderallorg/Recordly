@@ -785,7 +785,7 @@ void WgcSession::pollWindowPopups() {
         }
     }
 
-    if (!popupPool_ && popupGeometry_.monitor && now >= nextPopupStartHns_) {
+    if (!paused && !popupPool_ && popupGeometry_.monitor && now >= nextPopupStartHns_) {
         nextPopupStartHns_ = now + kPopupStartRetryHns;
         startPopupCapture();
     }
