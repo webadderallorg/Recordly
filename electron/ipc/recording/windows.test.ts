@@ -260,7 +260,7 @@ describe("native Windows window capture", () => {
 	it("recreates the frame pool for the captured window size", () => {
 		expect(windowsCaptureSource).toContain("recreateFramePoolIfNeeded(contentSize)");
 		expect(windowsCaptureSource).toContain(
-			"frameCallback_(texture.Get(), contentSize.Width, contentSize.Height, frameTimeHns)",
+			"frameCallback_(texture.Get(), contentSize.Width, contentSize.Height, frameTimeHns, {})",
 		);
 	});
 
@@ -270,5 +270,15 @@ describe("native Windows window capture", () => {
 		const beforeClose = windowsCaptureMain.slice(0, captureClosed);
 		expect(beforeClose).not.toMatch(/encoder\.(?:writeFrameSync|drain|finalize)\(/);
 		expect(windowsCaptureMain.slice(captureClosed)).toContain("encoder.drain();");
+	});
+
+	it("finishes any pending clean window frame after draining live frames and before final padding", () => {
+		const captureClosed = windowsCaptureMain.indexOf("session.stopCapture();");
+		const drain = windowsCaptureMain.indexOf("encoder.drain();", captureClosed);
+		const finishCleanFrame = windowsCaptureMain.indexOf("session.finishPendingWindowFrame(");
+		const pad = windowsCaptureMain.indexOf("encoder.extendLastFrameTo(");
+		expect(drain).toBeGreaterThan(captureClosed);
+		expect(finishCleanFrame).toBeGreaterThan(drain);
+		expect(pad).toBeGreaterThan(finishCleanFrame);
 	});
 });

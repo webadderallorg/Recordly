@@ -11,6 +11,7 @@
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 
 #include "popup_crop.h"
+#include "mf_encoder.h"
 
 #include <cstddef>
 #include <functional>
@@ -24,17 +25,20 @@ using Microsoft::WRL::ComPtr;
 class WgcSession {
 public:
     using FrameCallback = std::function<bool(ID3D11Texture2D*, int contentWidth, int contentHeight,
-                                             int64_t timestampHns)>;
+                                             int64_t timestampHns, MFEncoder::FrameWriteReceipt)>;
 
     WgcSession();
     ~WgcSession();
 
     bool initialize(HMONITOR monitor, int fps);
     bool initialize(HWND hwnd, int fps);
-    void setFrameCallback(FrameCallback callback, std::function<bool()> isPaused);
+    void setFrameCallback(FrameCallback callback, std::function<int64_t()> pauseStart);
     bool startCapture();
     void stopCapture();
+    bool finishPendingWindowFrame(int64_t stopHns, const FrameCallback& writeFrame,
+                                  const std::function<void()>& drain);
     void pollWindowPopups();
+    int popupPollDelayMilliseconds() const;
     void resumeAfterPendingFrames(int64_t resumeTimestampHns, const std::function<void()>& resume);
     bool hasFatalError() const {
         return fatalError_.load() || (windowHandle_ && !IsWindow(windowHandle_));
@@ -56,7 +60,7 @@ private:
     winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool::FrameArrived_revoker frameArrivedRevoker_;
 
     FrameCallback frameCallback_;
-    std::function<bool()> isPaused_;
+    std::function<int64_t()> pauseStart_;
     std::mutex frameDeliveryMutex_;
     bool recreatingFramePoolOnResume_ = false;
     std::atomic<bool> capturing_{false};
@@ -120,7 +124,11 @@ private:
     int64_t lastDeliveredTimeHns_ = 0;
     int64_t preferPopupFramesUntilHns_ = 0;
     bool popupOverlayOnOutput_ = false;
-    bool restoreWindowFrame_ = false;
+    bool windowFramePending_ = false;
+    bool cachedWindowFrameForPause_ = false;
+    MFEncoder::FrameWriteReceipt cleanWindowFrameReceipt_;
+    int64_t submittedWindowFrameTimeHns_ = 0;
+    int64_t windowFrameRestoreTimeHns_ = 0;
 
     bool createD3DDevice();
     winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice createWinRTDevice();
@@ -141,5 +149,7 @@ private:
     void startPopupCapture();
     void stopPopupCapture();
     bool readPopupFrame();
+    void retireCleanWindowFrame();
+    bool queueCleanWindowFrame(int64_t timestampHns, const FrameCallback& writeFrame);
     void restoreBaseWindowFrame(int64_t nowHns);
 };

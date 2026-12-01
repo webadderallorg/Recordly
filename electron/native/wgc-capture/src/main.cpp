@@ -394,6 +394,13 @@ int wmain(int argc, wchar_t* argv[]) {
     std::deque<CachedWindowFrame> pendingResumeFrames;
     bool videoStopped = false;
     using FrameWriteStatus = MFEncoder::FrameWriteStatus;
+    int64_t lastQueuedVideoTimestampHns = -1;
+    const auto queueVideoFrame = [&](ID3D11Texture2D* texture, int width, int height,
+                                     int64_t timestampHns, MFEncoder::FrameWriteReceipt receipt) {
+        if (!encoder.writeFrame(texture, width, height, timestampHns, std::move(receipt))) return false;
+        lastQueuedVideoTimestampHns = (std::max)(lastQueuedVideoTimestampHns, timestampHns);
+        return true;
+    };
     const auto retireWrittenResumeFrames = [&] {
         while (!pendingResumeFrames.empty()) {
             auto& frame = pendingResumeFrames.front();
@@ -411,8 +418,8 @@ int wmain(int argc, wchar_t* argv[]) {
         // The capture callback holds a WGC frame here. Submit the cached image
         // without waiting on the sink writer or preventing the frame pool from closing.
         auto receipt = std::make_shared<std::atomic<FrameWriteStatus>>(FrameWriteStatus::Pending);
-        if (!encoder.writeFrame(frame.texture.Get(), frame.width, frame.height, frame.timestampHns,
-                                receipt)) return false;
+        if (!queueVideoFrame(frame.texture.Get(), frame.width, frame.height, frame.timestampHns,
+                             receipt)) return false;
         frame.receipt = std::move(receipt);
         return true;
     };
@@ -421,16 +428,33 @@ int wmain(int argc, wchar_t* argv[]) {
     // seconds before capture started when the window is idle. Used as the timeline origin, that
     // stale stamp holds the first image over the gap and puts audio and clicks seconds late.
     std::atomic<int64_t> captureStartHns{0};
-    session.setFrameCallback([&](ID3D11Texture2D* texture, int contentWidth, int contentHeight,
-                                 int64_t timestampHns) -> bool {
-        std::lock_guard<std::mutex> lock(g_videoMutex);
-        timestampHns = (std::max)(timestampHns, captureStartHns.load());
-        g_lastFrameTimestampHns = timestampHns;
-        if (videoStopped) return false;
-        int64_t expectedFirstVideoTimestampHns = -1;
-        if (firstVideoTimestampHns.compare_exchange_strong(expectedFirstVideoTimestampHns, timestampHns)) {
+    const auto setVideoOrigin = [&](int64_t timestampHns) {
+        int64_t expected = -1;
+        if (firstVideoTimestampHns.compare_exchange_strong(expected, timestampHns)) {
             encoder.setTimelineOrigin(adjustedVideoTimestampHns(timestampHns));
         }
+    };
+    const auto queueCleanWindowFrame = [&](ID3D11Texture2D* texture, int width, int height,
+                                           int64_t timestampHns, MFEncoder::FrameWriteReceipt receipt) {
+        timestampHns = (std::max)(timestampHns, captureStartHns.load());
+        setVideoOrigin(timestampHns);
+        // An older receipted sample can be acknowledged as superseded without
+        // writing its pixels. Clean updates must follow every queued image.
+        const int64_t presentationHns = (std::max)(adjustedVideoTimestampHns(timestampHns),
+                                                   lastQueuedVideoTimestampHns + 1);
+        return queueVideoFrame(texture, width, height, presentationHns, std::move(receipt));
+    };
+    session.setFrameCallback([&](ID3D11Texture2D* texture, int contentWidth, int contentHeight,
+                                 int64_t timestampHns, MFEncoder::FrameWriteReceipt receipt) -> bool {
+        std::lock_guard<std::mutex> lock(g_videoMutex);
+        if (videoStopped) return false;
+        timestampHns = (std::max)(timestampHns, captureStartHns.load());
+        g_lastFrameTimestampHns = timestampHns;
+        if (receipt) {
+            if (g_pauseRequested || !queueResumedWindowFrame() || !pendingResumeFrames.empty()) return false;
+            return queueCleanWindowFrame(texture, contentWidth, contentHeight, timestampHns, std::move(receipt));
+        }
+        setVideoOrigin(timestampHns);
 
         if (g_pauseRequested) {
             if (config.windowHandle <= 0 || contentWidth <= 0 || contentHeight <= 0 ||
@@ -461,8 +485,8 @@ int wmain(int argc, wchar_t* argv[]) {
         }
         queueResumedWindowFrame();
         const int64_t presentationHns = adjustedVideoTimestampHns(timestampHns);
-        return encoder.writeFrame(texture, contentWidth, contentHeight, presentationHns);
-    }, [] { return g_pauseRequested.load(); });
+        return queueVideoFrame(texture, contentWidth, contentHeight, presentationHns, {});
+    }, [] { return g_pauseStartTimestampHns.load(); });
 
     // Start stdin listener
     std::thread stdinThread(stdinListenerThread);
@@ -526,7 +550,7 @@ int wmain(int argc, wchar_t* argv[]) {
         bool stopRequested;
         {
             std::unique_lock<std::mutex> lock(g_stopMutex);
-            g_stopCv.wait_for(lock, std::chrono::milliseconds(20), [] {
+            g_stopCv.wait_for(lock, std::chrono::milliseconds(session.popupPollDelayMilliseconds()), [] {
                 return g_stopRequested || !g_captureCommands.empty();
             });
             commands.swap(g_captureCommands);
@@ -579,11 +603,14 @@ int wmain(int argc, wchar_t* argv[]) {
 
     // Stop capture admission first so no new live frames can race with the final drain.
     std::cerr << "WGC_STAGE: closing capture\n";
+    int64_t windowFrameCutoffHns;
     int64_t adjustedStopTimestampHns;
     {
         std::lock_guard<std::mutex> lock(g_videoMutex);
         videoStopped = true;
-        adjustedStopTimestampHns = adjustedVideoTimestampHns(queryPerformanceCounterHns());
+        const int64_t stopTimestampHns = queryPerformanceCounterHns();
+        windowFrameCutoffHns = g_pauseRequested ? g_pauseStartTimestampHns.load() : stopTimestampHns;
+        adjustedStopTimestampHns = adjustedVideoTimestampHns(stopTimestampHns);
     }
     session.stopCapture();
     if (audioActive) {
@@ -612,6 +639,10 @@ int wmain(int argc, wchar_t* argv[]) {
             break;
         }
         retireWrittenResumeFrames();
+    }
+    if (!encoderInterrupted && !session.finishPendingWindowFrame(
+            windowFrameCutoffHns, queueCleanWindowFrame, [&] { encoder.drain(); })) {
+        encoderInterrupted = true;
     }
 
     // A device/source failure can happen after minutes of valid capture. Finalize

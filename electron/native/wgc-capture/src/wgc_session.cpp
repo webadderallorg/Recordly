@@ -97,8 +97,10 @@ static bool prepareCopyTexture(ID3D11Device* device, ID3D11Texture2D* source,
     shape.BindFlags = 0;
     shape.CPUAccessFlags = 0;
     shape.MiscFlags = 0;
-    copy.Reset();
-    return SUCCEEDED(device->CreateTexture2D(&shape, nullptr, copy.GetAddressOf()));
+    ComPtr<ID3D11Texture2D> replacement;
+    if (FAILED(device->CreateTexture2D(&shape, nullptr, replacement.GetAddressOf()))) return false;
+    copy = std::move(replacement);
+    return true;
 }
 
 WgcSession::WgcSession() {}
@@ -305,9 +307,9 @@ bool WgcSession::initialize(HWND hwnd, int fps) {
     return initializeWithItem(fps_);
 }
 
-void WgcSession::setFrameCallback(FrameCallback callback, std::function<bool()> isPaused) {
+void WgcSession::setFrameCallback(FrameCallback callback, std::function<int64_t()> pauseStart) {
     frameCallback_ = std::move(callback);
-    isPaused_ = std::move(isPaused);
+    pauseStart_ = std::move(pauseStart);
 }
 
 bool WgcSession::startCapture() {
@@ -335,6 +337,7 @@ bool WgcSession::startCapture() {
 
 void WgcSession::stopCapture() {
     capturing_ = false;
+    // Keep the popup preference and any deferred HWND image for the final drain.
     stopPopupCapture();
     const bool hadCapture = session_ || framePool_;
 
@@ -346,7 +349,7 @@ void WgcSession::stopCapture() {
     if (hadCapture) std::cerr << "WGC_STAGE: waiting for frame callback\n";
     {
         std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
-        windowFrame_.Reset();
+        if (!windowFramePending_) windowFrame_.Reset();
         compositedFrame_.Reset();
     }
     if (session_) {
@@ -361,13 +364,32 @@ void WgcSession::stopCapture() {
     }
 }
 
+bool WgcSession::finishPendingWindowFrame(int64_t stopHns, const FrameCallback& writeFrame,
+                                         const std::function<void()>& drain) {
+    // Stop has detached frame callbacks and drained live and queued resume frames.
+    {
+        std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
+        retireCleanWindowFrame();
+        if (!windowFramePending_ || !windowFrame_ || windowFrameTimeHns_ > stopHns ||
+            (popupOverlayOnOutput_ && stopHns <= preferPopupFramesUntilHns_)) return true;
+
+        const int64_t restoreTime = windowFrameRestoreTimeHns_ ? windowFrameRestoreTimeHns_ : stopHns;
+        const int64_t timestamp = (std::min)(stopHns, (std::max)(restoreTime, windowFrameTimeHns_));
+        if (!queueCleanWindowFrame(timestamp, writeFrame)) return false;
+    }
+    drain();
+    std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
+    retireCleanWindowFrame();
+    return !windowFramePending_;
+}
+
 void WgcSession::onFrameArrived(
     winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool const& sender,
     winrt::Windows::Foundation::IInspectable const&) {
     if (!capturing_) return;
     std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
     if (recreatingFramePoolOnResume_) return;
-    const bool cachePausedWindowFrame = windowHandle_ && isPaused_ && isPaused_();
+    const bool cachePausedWindowFrame = windowHandle_ && pauseStart_ && pauseStart_() > 0;
     winrt::Windows::Graphics::SizeInt32 contentSize{};
     if (readFrame(sender, cachePausedWindowFrame, contentSize)) {
         recreateFramePoolIfNeeded(contentSize);
@@ -389,6 +411,9 @@ void WgcSession::resumeAfterPendingFrames(int64_t resumeTimestampHns, const std:
     nextFrameDueHns_ = 0;
     hasNextFrameDue_ = false;
     resumeTimestampHns_ = resumeTimestampHns;
+    cachedWindowFrameForPause_ = false;
+    preferPopupFramesUntilHns_ = 0;
+    windowFramePending_ = windowFramePending_ || popupOverlayOnOutput_;
     resume();
 
     for (int count = 0; count < kFramePoolBuffers && sawFrame && capturing_ &&
@@ -423,35 +448,35 @@ bool WgcSession::readFrame(
         return true;
     }
 
+    retireCleanWindowFrame();
     // Give a newly started auxiliary stream one short chance to supply its
     // first frame. A live monitor then drives the cadence without flickering
-    // between raw and composited frames. Always keep refreshing the window copy.
-    const bool popupDrivesOutput = preferPopupFramesUntilHns_ && !restoreWindowFrame_ &&
-        !skipFrameRateLimit && frameTimeHns <= preferPopupFramesUntilHns_;
-    const bool deliver = !popupDrivesOutput &&
-        (skipFrameRateLimit ||
-         ((!lastCompositeTimeHns_ || frameTimeHns > lastDeliveredTimeHns_) &&
-          admitFrameTime(frameTimeHns)));
-    const bool cacheWindowFrame = windowHandle_ && (deliver || popupDrivesOutput) &&
+    // between raw and composited frames. After a hold, let the poll flush the
+    // newest cached window through the receipted clean-frame path.
+    const bool deferWindowFrame = !skipFrameRateLimit && (windowFramePending_ || popupOverlayOnOutput_ ||
+        (preferPopupFramesUntilHns_ && frameTimeHns <= preferPopupFramesUntilHns_));
+    const bool deliver = skipFrameRateLimit || (!deferWindowFrame &&
+        (!windowHandle_ || !lastDeliveredTimeHns_ || frameTimeHns > lastDeliveredTimeHns_) &&
+        admitFrameTime(frameTimeHns));
+    const bool cacheWindowFrame = windowHandle_ && (deliver || deferWindowFrame) &&
         (!windowFrame_ || frameTimeHns >= windowFrameTimeHns_);
 
     if (deliver || cacheWindowFrame) {
         if (auto access = frame.Surface().try_as<IDirect3DDxgiInterfaceAccess>()) {
             ComPtr<ID3D11Texture2D> texture;
             if (SUCCEEDED(access->GetInterface(IID_PPV_ARGS(&texture))) && texture) {
-                if (cacheWindowFrame &&
+                if (cacheWindowFrame && contentSize.Width > 0 && contentSize.Height > 0 &&
                     prepareCopyTexture(d3dDevice_.Get(), texture.Get(), windowFrame_)) {
                     // A WGC pool reuses its surfaces after Close. Keep our own copy
                     // so a popup can animate over a window that stopped repainting.
                     d3dContext_->CopyResource(windowFrame_.Get(), texture.Get());
                     windowFrameSize_ = contentSize;
                     windowFrameTimeHns_ = frameTimeHns;
+                    if (deferWindowFrame) windowFramePending_ = true;
                 }
                 if (deliver && frameCallback_ &&
-                    frameCallback_(texture.Get(), contentSize.Width, contentSize.Height, frameTimeHns)) {
+                    frameCallback_(texture.Get(), contentSize.Width, contentSize.Height, frameTimeHns, {})) {
                     if (!skipFrameRateLimit) lastDeliveredTimeHns_ = frameTimeHns;
-                    popupOverlayOnOutput_ = false;
-                    restoreWindowFrame_ = false;
                 }
             }
         }
@@ -568,7 +593,7 @@ void WgcSession::startPopupCapture() {
         const int64_t now = queryQpcTimeHns();
         if (now) {
             std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
-            preferPopupFramesUntilHns_ = now + kPopupFirstFrameHns;
+            if (!popupOverlayOnOutput_) preferPopupFramesUntilHns_ = now + kPopupFirstFrameHns;
         }
     } catch (winrt::hresult_error const& e) {
         std::cerr << "WARNING: Could not start window popup capture: 0x"
@@ -578,10 +603,6 @@ void WgcSession::startPopupCapture() {
 }
 
 void WgcSession::stopPopupCapture() {
-    if (popupSession_ || popupPool_) {
-        std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
-        preferPopupFramesUntilHns_ = 0;
-    }
     try {
         if (popupSession_) popupSession_.Close();
     } catch (winrt::hresult_error const&) {
@@ -625,6 +646,7 @@ bool WgcSession::readPopupFrame() {
         if (!(findPopupGeometry() == popupGeometry_)) return false;
 
         std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
+        retireCleanWindowFrame();
         const int64_t now = queryQpcTimeHns();
         if (!capturing_ || fatalError_ || !windowFrame_ || window.width() != windowFrameSize_.Width ||
             window.height() != windowFrameSize_.Height ||
@@ -640,7 +662,7 @@ bool WgcSession::readPopupFrame() {
         // The independently scheduled display pool can be one refresh behind
         // the selected window. On the first composite (or after a display stall),
         // use the current QPC time so a raw frame cannot permanently outrun it.
-        const bool firstComposite = !popupOverlayOnOutput_;
+        const bool firstComposite = !popupOverlayOnOutput_ || cleanWindowFrameReceipt_;
         const int64_t outputTime = firstComposite ? now : (std::max)(timestamp, windowFrameTimeHns_);
         if (monitorShape.Width < static_cast<UINT>(size.Width) ||
             monitorShape.Height < static_cast<UINT>(size.Height) ||
@@ -664,7 +686,7 @@ bool WgcSession::readPopupFrame() {
             drewPopup = true;
         }
         if (!drewPopup ||
-            !frameCallback_(compositedFrame_.Get(), window.width(), window.height(), outputTime)) {
+            !frameCallback_(compositedFrame_.Get(), window.width(), window.height(), outputTime, {})) {
             return false;
         }
         lastCompositeTimeHns_ = timestamp;
@@ -675,36 +697,78 @@ bool WgcSession::readPopupFrame() {
         }
         preferPopupFramesUntilHns_ = outputTime + popup_capture::frameFreshnessHns;
         popupOverlayOnOutput_ = true;
-        restoreWindowFrame_ = false;
+        windowFramePending_ = false;
+        windowFrameRestoreTimeHns_ = 0;
+        // The encoder processes the queue in order. A late receipt for a clean
+        // frame already in the queue cannot describe this newly queued image.
+        cleanWindowFrameReceipt_.reset();
         return true;
     }();
     frame.Close();
     return delivered;
 }
 
+void WgcSession::retireCleanWindowFrame() {
+    if (!cleanWindowFrameReceipt_) return;
+    const auto status = cleanWindowFrameReceipt_->load();
+    if (status == MFEncoder::FrameWriteStatus::Pending) return;
+    if (status == MFEncoder::FrameWriteStatus::Written) {
+        popupOverlayOnOutput_ = false;
+        windowFramePending_ = windowFrameTimeHns_ > submittedWindowFrameTimeHns_;
+        windowFrameRestoreTimeHns_ = 0;
+    }
+    cleanWindowFrameReceipt_.reset();
+}
+
+bool WgcSession::queueCleanWindowFrame(int64_t timestampHns, const FrameCallback& writeFrame) {
+    auto receipt = std::make_shared<std::atomic<MFEncoder::FrameWriteStatus>>(
+        MFEncoder::FrameWriteStatus::Pending);
+    if (!writeFrame(windowFrame_.Get(), windowFrameSize_.Width, windowFrameSize_.Height,
+                    timestampHns, receipt)) return false;
+    cleanWindowFrameReceipt_ = std::move(receipt);
+    submittedWindowFrameTimeHns_ = windowFrameTimeHns_;
+    lastDeliveredTimeHns_ = (std::max)(lastDeliveredTimeHns_, timestampHns);
+    return true;
+}
+
 void WgcSession::restoreBaseWindowFrame(int64_t nowHns) {
     std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
-    if (!restoreWindowFrame_ || !windowFrame_ || nowHns <= lastDeliveredTimeHns_ ||
-        !admitFrameTime(nowHns)) return;
-    // Closing a popup need not cause a frame event on a static selected window.
-    // Retry if the encoder's staging queue did not accept the clean frame yet.
-    if (frameCallback_(windowFrame_.Get(), windowFrameSize_.Width, windowFrameSize_.Height, nowHns)) {
-        if (!isPaused_ || !isPaused_()) lastDeliveredTimeHns_ = nowHns;
-        popupOverlayOnOutput_ = false;
-        restoreWindowFrame_ = false;
+    retireCleanWindowFrame();
+    if (!windowFrame_) return;
+    const int64_t pauseHns = pauseStart_ ? pauseStart_() : 0;
+    if (pauseHns > 0) {
+        if (!cachedWindowFrameForPause_ && (windowFramePending_ || popupOverlayOnOutput_)) {
+            cachedWindowFrameForPause_ = frameCallback_(
+                windowFrame_.Get(), windowFrameSize_.Width, windowFrameSize_.Height,
+                (std::max)(pauseHns, windowFrameTimeHns_), {});
+        }
+        return;
     }
+    if (!windowFramePending_ || cleanWindowFrameReceipt_ ||
+        nowHns <= preferPopupFramesUntilHns_ || nowHns <= lastDeliveredTimeHns_) return;
+    if (!windowFrameRestoreTimeHns_) windowFrameRestoreTimeHns_ = nowHns;
+    // A static selected window need not produce a fresh frame when a popup closes.
+    if (admitFrameTime(nowHns)) queueCleanWindowFrame(nowHns, frameCallback_);
+}
+
+int WgcSession::popupPollDelayMilliseconds() const {
+    // Sample an active monitor faster than the target frame rate so polling
+    // phase cannot cap the output cadence. The command condition can wake sooner.
+    constexpr int idlePollMs = 20;
+    if (!popupPool_) return idlePollMs;
+    return (std::clamp)(static_cast<int>(frameIntervalHns_ / 20'000), 1, idlePollMs);
 }
 
 void WgcSession::pollWindowPopups() {
     if (!windowHandle_ || !capturing_ || fatalError_ || !frameCallback_) return;
     int64_t now = queryQpcTimeHns();
     if (!now) return;
-    const bool paused = isPaused_ && isPaused_();
-    if (paused || popupPool_ || now >= nextPopupScanHns_) {
+    const bool paused = pauseStart_ && pauseStart_() > 0;
+    if (now >= nextPopupScanHns_ || (paused && popupPool_)) {
         auto geometry = paused ? PopupGeometry{} : findPopupGeometry();
         now = queryQpcTimeHns();
         if (!now) return;
-        nextPopupScanHns_ = now + kIdlePopupScanIntervalHns;
+        nextPopupScanHns_ = now + (popupPool_ ? frameIntervalHns_ : kIdlePopupScanIntervalHns);
         if (!(popupGeometry_ == geometry)) {
             if (popupGeometry_.monitor != geometry.monitor ||
                 !(popupGeometry_.monitorBounds == geometry.monitorBounds)) {
@@ -714,7 +778,10 @@ void WgcSession::pollWindowPopups() {
             popupGeometry_ = std::move(geometry);
             popupGeometrySinceHns_ = now;
             std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
-            restoreWindowFrame_ = popupOverlayOnOutput_;
+            if (!paused) {
+                preferPopupFramesUntilHns_ = 0;
+                windowFramePending_ = windowFramePending_ || popupOverlayOnOutput_;
+            }
         }
     }
 
@@ -729,7 +796,8 @@ void WgcSession::pollWindowPopups() {
             stopPopupCapture();
             nextPopupStartHns_ = now + kPopupStartRetryHns;
             std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
-            restoreWindowFrame_ = popupOverlayOnOutput_;
+            preferPopupFramesUntilHns_ = 0;
+            windowFramePending_ = windowFramePending_ || popupOverlayOnOutput_;
         }
     }
     restoreBaseWindowFrame(now);
