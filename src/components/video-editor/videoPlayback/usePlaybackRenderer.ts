@@ -146,6 +146,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 					dotRadius: DEFAULT_CURSOR_CONFIG.dotRadius * cursorSizeRef.current,
 					minViewportScale: 0,
 					style: cursorStyleRef.current,
+					reduceIdleMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
 					smoothingFactor: cursorSmoothingRef.current,
 					springTuning: {
 						stiffnessMultiplier: cursorSpringStiffnessMultiplierRef.current,
