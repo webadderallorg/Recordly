@@ -243,6 +243,20 @@ describe("native Windows window capture", () => {
 		expect(windowsCaptureSource).not.toContain("MonitorFromWindow(");
 	});
 
+	it("polls for auxiliary popup frames only during native capture", () => {
+		const loop = windowsCaptureMain.slice(
+			windowsCaptureMain.indexOf("while (!session.hasFatalError())"),
+			windowsCaptureMain.indexOf("session.stopCapture();"),
+		);
+		expect(loop).toContain("session.pollWindowPopups();");
+		const popupSession = windowsCaptureSource.slice(
+			windowsCaptureSource.indexOf("void WgcSession::startPopupCapture()"),
+			windowsCaptureSource.indexOf("void WgcSession::stopPopupCapture()"),
+		);
+		expect(popupSession).toContain("createCaptureItemForMonitor(popupGeometry_.monitor)");
+		expect(popupSession).not.toContain("IsBorderRequired(false)");
+	});
+
 	it("recreates the frame pool for the captured window size", () => {
 		expect(windowsCaptureSource).toContain("recreateFramePoolIfNeeded(contentSize)");
 		expect(windowsCaptureSource).toContain(

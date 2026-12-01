@@ -10,16 +10,20 @@
 #include <winrt/Windows.Graphics.DirectX.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 
+#include "popup_crop.h"
+
+#include <cstddef>
 #include <functional>
 #include <atomic>
 #include <mutex>
 #include <string>
+#include <vector>
 
 using Microsoft::WRL::ComPtr;
 
 class WgcSession {
 public:
-    using FrameCallback = std::function<void(ID3D11Texture2D*, int contentWidth, int contentHeight,
+    using FrameCallback = std::function<bool(ID3D11Texture2D*, int contentWidth, int contentHeight,
                                              int64_t timestampHns)>;
 
     WgcSession();
@@ -30,6 +34,7 @@ public:
     void setFrameCallback(FrameCallback callback, std::function<bool()> isPaused);
     bool startCapture();
     void stopCapture();
+    void pollWindowPopups();
     void resumeAfterPendingFrames(int64_t resumeTimestampHns, const std::function<void()>& resume);
     bool hasFatalError() const {
         return fatalError_.load() || (windowHandle_ && !IsWindow(windowHandle_));
@@ -67,6 +72,56 @@ private:
     int64_t resumeTimestampHns_ = 0;
     HWND windowHandle_ = nullptr;
 
+    struct Popup {
+        HWND handle;
+        popup_capture::Rect bounds;
+        bool nativeEligible;
+        bool operator==(const Popup& other) const {
+            return handle == other.handle && bounds == other.bounds;
+        }
+    };
+    struct PopupGeometry {
+        popup_capture::Rect window;
+        HMONITOR monitor = nullptr;
+        popup_capture::Rect monitorBounds;
+        std::vector<Popup> popups;
+        bool operator==(const PopupGeometry& other) const {
+            return window == other.window && monitor == other.monitor &&
+                   monitorBounds == other.monitorBounds && popups == other.popups;
+        }
+    };
+    struct PopupSearch {
+        HWND window;
+        DWORD processId;
+        DWORD threadId;
+        bool ownerlessMenusAllowed;
+        bool nativeSecondaries;
+        PopupGeometry& geometry;
+        bool foundTarget = false;
+        std::size_t nativeFallbackPrefix = 0;
+    };
+
+    // Only the command thread owns the auxiliary session and polls its frames.
+    bool includesNativeSecondaries_ = false;
+    PopupGeometry popupGeometry_;
+    int64_t nextPopupScanHns_ = 0;
+    int64_t popupGeometrySinceHns_ = 0;
+    int64_t nextPopupStartHns_ = 0;
+    winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool popupPool_{nullptr};
+    winrt::Windows::Graphics::Capture::GraphicsCaptureSession popupSession_{nullptr};
+
+    // The capture callback and the command thread share texture/encoder state.
+    // Guard these members with frameDeliveryMutex_.
+    ComPtr<ID3D11Texture2D> windowFrame_;
+    ComPtr<ID3D11Texture2D> compositedFrame_;
+    winrt::Windows::Graphics::SizeInt32 windowFrameSize_{};
+    int64_t windowFrameTimeHns_ = 0;
+    int64_t lastCompositeTimeHns_ = 0;
+    int64_t lastDeliveredTimeHns_ = 0;
+    int64_t preferPopupFramesUntilHns_ = 0;
+    bool popupOverlayOnOutput_ = false;
+    bool restoreWindowFrame_ = false;
+
     bool createD3DDevice();
     winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice createWinRTDevice();
     winrt::Windows::Graphics::Capture::GraphicsCaptureItem createCaptureItemForMonitor(HMONITOR monitor);
@@ -80,4 +135,11 @@ private:
     bool readFrame(
         winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool const& pool,
         bool skipFrameRateLimit, winrt::Windows::Graphics::SizeInt32& contentSize);
+    bool admitFrameTime(int64_t timestampHns);
+    static BOOL CALLBACK collectPopup(HWND hwnd, LPARAM data);
+    PopupGeometry findPopupGeometry() const;
+    void startPopupCapture();
+    void stopPopupCapture();
+    bool readPopupFrame();
+    void restoreBaseWindowFrame(int64_t nowHns);
 };

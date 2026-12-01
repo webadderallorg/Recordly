@@ -26,4 +26,12 @@ target_link_libraries(wgc-capture PRIVATE
   mfuuid
   ole32
   shcore
+  dwmapi
 )
+
+option(BUILD_TESTING "Build the native popup compositor regression" OFF)
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(wgc-popup-crop-test tests/popup_crop_test.cpp)
+  add_test(NAME wgc-popup-crop COMMAND wgc-popup-crop-test)
+endif()

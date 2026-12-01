@@ -1,0 +1,29 @@
+name: Windows Capture
+
+on:
+  pull_request:
+    paths:
+      - 'electron/native/wgc-capture/**'
+      - 'electron/native/common/bt709_video.h'
+      - '.github/workflows/windows-capture.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  native-capture:
+    name: Windows capture helper
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - name: Build the capture helper and run native tests
+        shell: cmd
+        run: |
+          cmake -S electron/native/wgc-capture -B "%RUNNER_TEMP%\wgc-capture" -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
+          if errorlevel 1 exit /b 1
+          cmake --build "%RUNNER_TEMP%\wgc-capture" --config Release
+          if errorlevel 1 exit /b 1
+          ctest --test-dir "%RUNNER_TEMP%\wgc-capture" -C Release --output-on-failure --no-tests=error

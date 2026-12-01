@@ -187,15 +187,8 @@ static std::string wideToUtf8(const wchar_t* text) {
 }
 
 static int64_t queryPerformanceCounterHns() {
-    LARGE_INTEGER counter;
-    LARGE_INTEGER frequency;
-    if (!QueryPerformanceCounter(&counter) || !QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0) {
-        return g_lastFrameTimestampHns.load();
-    }
-
-    return static_cast<int64_t>(
-        (static_cast<long double>(counter.QuadPart) * 10000000.0L) /
-        static_cast<long double>(frequency.QuadPart));
+    const int64_t timestamp = queryQpcTimeHns();
+    return timestamp > 0 ? timestamp : g_lastFrameTimestampHns.load();
 }
 
 static int64_t adjustedVideoTimestampHns(int64_t timestampHns) {
@@ -429,11 +422,11 @@ int wmain(int argc, wchar_t* argv[]) {
     // stale stamp holds the first image over the gap and puts audio and clicks seconds late.
     std::atomic<int64_t> captureStartHns{0};
     session.setFrameCallback([&](ID3D11Texture2D* texture, int contentWidth, int contentHeight,
-                                 int64_t timestampHns) {
+                                 int64_t timestampHns) -> bool {
         std::lock_guard<std::mutex> lock(g_videoMutex);
         timestampHns = (std::max)(timestampHns, captureStartHns.load());
         g_lastFrameTimestampHns = timestampHns;
-        if (videoStopped) return;
+        if (videoStopped) return false;
         int64_t expectedFirstVideoTimestampHns = -1;
         if (firstVideoTimestampHns.compare_exchange_strong(expectedFirstVideoTimestampHns, timestampHns)) {
             encoder.setTimelineOrigin(adjustedVideoTimestampHns(timestampHns));
@@ -442,7 +435,7 @@ int wmain(int argc, wchar_t* argv[]) {
         if (g_pauseRequested) {
             if (config.windowHandle <= 0 || contentWidth <= 0 || contentHeight <= 0 ||
                 timestampHns < g_pauseStartTimestampHns || timestampHns <= pausedWindowFrame.timestampHns) {
-                return;
+                return false;
             }
             // WGC does not emit another frame when a window becomes static before Resume.
             D3D11_TEXTURE2D_DESC sourceDesc{};
@@ -457,18 +450,18 @@ int wmain(int argc, wchar_t* argv[]) {
                 sourceDesc.MiscFlags = 0;
                 ComPtr<ID3D11Texture2D> replacement;
                 if (FAILED(session.device()->CreateTexture2D(
-                        &sourceDesc, nullptr, replacement.GetAddressOf()))) return;
+                        &sourceDesc, nullptr, replacement.GetAddressOf()))) return false;
                 pausedWindowFrame.texture = std::move(replacement);
             }
             session.context()->CopyResource(pausedWindowFrame.texture.Get(), texture);
             pausedWindowFrame.width = contentWidth;
             pausedWindowFrame.height = contentHeight;
             pausedWindowFrame.timestampHns = timestampHns;
-            return;
+            return true;
         }
         queueResumedWindowFrame();
         const int64_t presentationHns = adjustedVideoTimestampHns(timestampHns);
-        encoder.writeFrame(texture, contentWidth, contentHeight, presentationHns);
+        return encoder.writeFrame(texture, contentWidth, contentHeight, presentationHns);
     }, [] { return g_pauseRequested.load(); });
 
     // Start stdin listener
@@ -574,6 +567,7 @@ int wmain(int argc, wchar_t* argv[]) {
         }
         if (stopRequested) break;
 
+        session.pollWindowPopups();
         if (!g_pauseRequested) {
             resumeAudio();
             if (config.windowHandle > 0) {
