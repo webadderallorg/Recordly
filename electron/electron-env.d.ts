@@ -335,6 +335,7 @@ interface Window {
 			userNotified?: boolean;
 			captureCancelled?: boolean;
 			windowUnavailable?: boolean;
+			windowRegionUnavailable?: boolean;
 			microphoneFallbackRequired?: boolean;
 			systemAudioCaptureUnavailable?: boolean;
 		}>;

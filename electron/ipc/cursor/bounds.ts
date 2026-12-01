@@ -13,6 +13,7 @@ import {
 	setWindowBoundsCaptureInterval,
 	type TrackedWindowBounds,
 	windowBoundsCaptureInterval,
+	windowsWindowCaptureSize,
 } from "../state";
 import type { NativeMacWindowSource, SelectedSource, WindowBounds } from "../types";
 import { parseWindowId } from "../utils";
@@ -244,7 +245,9 @@ export function startWindowBoundsCapture() {
 
 	if (
 		!["darwin", "win32", "linux"].includes(process.platform) ||
-		!selectedSource?.id?.startsWith("window:")
+		!selectedSource?.id?.startsWith("window:") ||
+		(windowsWindowCaptureSize?.sourceId === selectedSource.id &&
+			windowsWindowCaptureSize.physicalOrigin)
 	) {
 		return;
 	}

@@ -108,6 +108,12 @@ export async function startNativeRecorder(
 					void logNativeCaptureDiagnostics("start-native-screen-recording");
 					return "source-unavailable";
 				}
+				if (nativeResult.windowRegionUnavailable) {
+					void logNativeCaptureDiagnostics("start-native-screen-recording");
+					throw new Error(
+						nativeResult.message ?? "Could not start fixed window capture.",
+					);
+				}
 				console.warn(
 					"Native Windows capture failed, falling back to browser capture:",
 					nativeResult.error ?? nativeResult.message,

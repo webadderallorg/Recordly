@@ -143,6 +143,18 @@ describe("startNativeRecorder countdown overlap", () => {
 		);
 	});
 
+	it("surfaces a fixed Windows region startup error without switching capture modes", async () => {
+		const started = startNativeRecorder(createContext(), {
+			...options,
+			selectedSource: { id: "window:42:0" } as ProcessedDesktopSource,
+			useNativeWindowsCapture: true,
+			shouldWarmStartNativeCapture: false,
+		});
+		const message = "Move the selected window fully onto one display and try again.";
+		resolveNative({ success: false, windowRegionUnavailable: true, message });
+		await expect(started).rejects.toThrow(message);
+	});
+
 	it("starts the fallback mic while the webcam is opening", async () => {
 		const context = createContext();
 		context.microphoneEnabled = true;

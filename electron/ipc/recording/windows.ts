@@ -83,7 +83,11 @@ export async function isNativeWindowsCaptureAvailable(): Promise<boolean> {
 
 export function waitForWindowsCaptureStart(proc: ChildProcessWithoutNullStreams) {
 	return new Promise<{
-		captureSize: { width: number; height: number } | null;
+		captureSize: {
+			width: number;
+			height: number;
+			physicalOrigin?: { x: number; y: number };
+		} | null;
 		systemAudioCaptureUnavailable: boolean;
 	}>((resolve, reject) => {
 		const timer = setTimeout(() => {
@@ -99,8 +103,16 @@ export function waitForWindowsCaptureStart(proc: ChildProcessWithoutNullStreams)
 				const match = stdoutBuffer.match(/^CAPTURE_SIZE:(\d+)x(\d+)\r?$/m);
 				const width = Number(match?.[1]);
 				const height = Number(match?.[2]);
+				const origin = stdoutBuffer.match(/^CAPTURE_ORIGIN:(-?\d+),(-?\d+)\r?$/m);
+				const physicalOrigin = origin
+					? { x: Number(origin[1]), y: Number(origin[2]) }
+					: undefined;
+				const captureSize =
+					width > 0 && height > 0
+						? { width, height, ...(physicalOrigin ? { physicalOrigin } : {}) }
+						: null;
 				resolve({
-					captureSize: width > 0 && height > 0 ? { width, height } : null,
+					captureSize,
 					systemAudioCaptureUnavailable: /^SYSTEM_AUDIO_CAPTURE_UNAVAILABLE\r?$/m.test(
 						stdoutBuffer,
 					),

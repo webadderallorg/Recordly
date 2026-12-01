@@ -3,6 +3,7 @@
 #include <windows.graphics.capture.interop.h>
 #include <Windows.Graphics.Capture.h>
 #include <d3d11_4.h>
+#include <dwmapi.h>
 #include <inspectable.h>
 
 #include <winrt/Windows.Foundation.h>
@@ -23,6 +24,26 @@ extern "C" {
     HRESULT __stdcall CreateDirect3D11DeviceFromDXGIDevice(
         IDXGIDevice* dxgiDevice,
         IInspectable** graphicsDevice);
+}
+
+static std::optional<window_region::Rect> monitorBounds(HMONITOR monitor) {
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!monitor || !GetMonitorInfoW(monitor, &info)) return std::nullopt;
+    const auto& rect = info.rcMonitor;
+    return window_region::Rect{rect.left, rect.top, rect.right, rect.bottom};
+}
+
+static bool focusSelectedWindow(HWND window) {
+    const ULONGLONG deadline = GetTickCount64() + 500;
+    if (IsIconic(window)) {
+        ShowWindowAsync(window, SW_RESTORE);
+        while (IsIconic(window) && GetTickCount64() < deadline) Sleep(10);
+    }
+    if (!IsWindowVisible(window) || IsIconic(window)) return false;
+    if (GetForegroundWindow() != window) SetForegroundWindow(window);
+    while (GetForegroundWindow() != window && GetTickCount64() < deadline) Sleep(10);
+    return GetForegroundWindow() == window && !IsIconic(window);
 }
 
 static int normalizeFramePoolExtent(int value) {
@@ -122,8 +143,13 @@ bool WgcSession::initializeWithItem(int fps) {
     if (!captureItem_) return false;
 
     auto size = captureItem_.Size();
-    captureWidth_ = size.Width;
-    captureHeight_ = size.Height;
+    if (fixedRegion_ && (fixedRegion_->crop.right > size.Width ||
+                         fixedRegion_->crop.bottom > size.Height)) {
+        std::cerr << "WINDOW_REGION_UNAVAILABLE: The display geometry changed. Please try recording again." << std::endl;
+        return false;
+    }
+    captureWidth_ = fixedRegion_ ? fixedRegion_->bounds.width() : size.Width;
+    captureHeight_ = fixedRegion_ ? fixedRegion_->bounds.height() : size.Height;
     framePoolWidth_ = normalizeFramePoolExtent(size.Width);
     framePoolHeight_ = normalizeFramePoolExtent(size.Height);
 
@@ -137,26 +163,13 @@ bool WgcSession::initializeWithItem(int fps) {
 
     session_.IsCursorCaptureEnabled(false);
 
-    // Windows 11 24H2 can composite qualifying popups inside the captured window's bounds.
-    // The SDK guard preserves older builds, and QueryInterface handles older Windows runtimes.
-#if defined(____x_ABI_CWindows_CGraphics_CCapture_CIGraphicsCaptureSession6_INTERFACE_DEFINED__)
-    if (windowHandle_) {
-        if (auto secondaryWindows = session_.try_as<
-                winrt::Windows::Graphics::Capture::IGraphicsCaptureSession6>()) {
-            try {
-                secondaryWindows.IncludeSecondaryWindows(true);
-            } catch (winrt::hresult_error const& e) {
-                std::cerr << "WARNING: Could not include secondary windows: 0x"
-                          << std::hex << e.code() << std::dec << std::endl;
-            }
+    // Keep the system capture indicator when a window selection reads display pixels.
+    if (!fixedRegion_) {
+        // IsBorderRequired is only available on Windows 11+.
+        try {
+            session_.IsBorderRequired(false);
+        } catch (winrt::hresult_error const&) {
         }
-    }
-#endif
-
-    // IsBorderRequired is only available on Windows 11+ (build 22000). propagating an hresult_error results in Native Windows capture failure
-    try {
-        session_.IsBorderRequired(false);
-    } catch (winrt::hresult_error const&) {
     }
 
     return true;
@@ -210,31 +223,69 @@ bool WgcSession::initialize(HMONITOR monitor, int fps) {
     return initializeWithItem(fps_);
 }
 
-bool WgcSession::initialize(HWND hwnd, int fps) {
-    fps_ = fps > 0 ? fps : 60;
-    frameIntervalHns_ = 10000000LL / fps_;
-
-    if (!createD3DDevice()) return false;
-
-    winrtDevice_ = createWinRTDevice();
-    if (!winrtDevice_) {
-        std::cerr << "ERROR: Failed to create WinRT D3D device" << std::endl;
+bool WgcSession::initialize(HWND window, int fps) {
+    if (!focusSelectedWindow(window)) {
+        std::cerr << "WINDOW_REGION_UNAVAILABLE: Windows could not focus the selected window. Bring it to the foreground and try again." << std::endl;
         return false;
     }
 
-    auto factory = winrt::get_activation_factory<
-        winrt::Windows::Graphics::Capture::GraphicsCaptureItem>();
-    auto interop = factory.as<IGraphicsCaptureItemInterop>();
-    const HRESULT result = interop->CreateForWindow(
-        hwnd,
-        winrt::guid_of<ABI::Windows::Graphics::Capture::IGraphicsCaptureItem>(),
-        winrt::put_abi(captureItem_));
-    if (FAILED(result)) {
-        std::cerr << "ERROR: CreateForWindow failed: 0x" << std::hex << result << std::dec << std::endl;
+    RECT bounds{};
+    if (FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof(bounds))) &&
+        !GetWindowRect(window, &bounds)) {
+        std::cerr << "WINDOW_REGION_UNAVAILABLE: The selected window's bounds could not be read. Choose the window again." << std::endl;
         return false;
     }
-    windowHandle_ = hwnd;
-    return initializeWithItem(fps_);
+
+    const window_region::Rect windowBounds{bounds.left, bounds.top, bounds.right, bounds.bottom};
+    const HMONITOR monitor = MonitorFromRect(&bounds, MONITOR_DEFAULTTONULL);
+    const auto display = monitorBounds(monitor);
+    const auto crop = display ? window_region::relativeToDisplay(windowBounds, *display) : std::nullopt;
+    if (!crop) {
+        std::cerr << "WINDOW_REGION_UNAVAILABLE: Move the selected window fully onto one display and try again." << std::endl;
+        return false;
+    }
+
+    fixedRegion_ = FixedWindowRegion{monitor, *display, windowBounds, *crop};
+    return initialize(monitor, fps);
+}
+
+ID3D11Texture2D* WgcSession::copyFixedRegion(
+    ID3D11Texture2D* texture, winrt::Windows::Graphics::SizeInt32 const& contentSize) {
+    const auto& region = *fixedRegion_;
+    const auto display = monitorBounds(region.monitor);
+    if (!display || !(*display == region.display)) {
+        std::cerr << "ERROR: The recorded display moved or changed resolution" << std::endl;
+        fatalError_ = true;
+        return nullptr;
+    }
+
+    const auto& crop = region.crop;
+    D3D11_TEXTURE2D_DESC desc{};
+    texture->GetDesc(&desc);
+    if (crop.right > contentSize.Width || crop.bottom > contentSize.Height ||
+        static_cast<UINT>(crop.right) > desc.Width || static_cast<UINT>(crop.bottom) > desc.Height) {
+        return nullptr;
+    }
+    if (!regionTexture_) {
+        D3D11_TEXTURE2D_DESC output{};
+        output.Width = static_cast<UINT>(crop.width());
+        output.Height = static_cast<UINT>(crop.height());
+        output.MipLevels = 1;
+        output.ArraySize = 1;
+        output.Format = desc.Format;
+        output.SampleDesc.Count = 1;
+        output.Usage = D3D11_USAGE_DEFAULT;
+        if (FAILED(d3dDevice_->CreateTexture2D(&output, nullptr, regionTexture_.GetAddressOf()))) {
+            std::cerr << "ERROR: Could not allocate the fixed window capture texture" << std::endl;
+            fatalError_ = true;
+            return nullptr;
+        }
+    }
+
+    const D3D11_BOX source{static_cast<UINT>(crop.left), static_cast<UINT>(crop.top), 0,
+                           static_cast<UINT>(crop.right), static_cast<UINT>(crop.bottom), 1};
+    d3dContext_->CopySubresourceRegion(regionTexture_.Get(), 0, 0, 0, 0, texture, 0, &source);
+    return regionTexture_.Get();
 }
 
 void WgcSession::setFrameCallback(FrameCallback callback, std::function<bool()> isPaused) {
@@ -250,7 +301,7 @@ bool WgcSession::startCapture() {
     nextFrameDueHns_ = 0;
     hasNextFrameDue_ = false;
 
-    if (windowHandle_) {
+    if (fixedRegion_) {
         itemClosedRevoker_ = captureItem_.Closed(
             winrt::auto_revoke,
             [this](auto const&, auto const&) { fatalError_ = true; });
@@ -296,7 +347,7 @@ void WgcSession::onFrameArrived(
     if (!capturing_) return;
     std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
     if (recreatingFramePoolOnResume_) return;
-    const bool cachePausedWindowFrame = windowHandle_ && isPaused_ && isPaused_();
+    const bool cachePausedWindowFrame = fixedRegion_ && isPaused_ && isPaused_();
     winrt::Windows::Graphics::SizeInt32 contentSize{};
     if (readFrame(sender, cachePausedWindowFrame, contentSize)) {
         recreateFramePoolIfNeeded(contentSize);
@@ -314,7 +365,7 @@ void WgcSession::resumeAfterPendingFrames(int64_t resumeTimestampHns, const std:
         return count > 0;
     };
     // Account for queued paused frames before switching the timestamp and frame writer.
-    bool sawFrame = windowHandle_ && drain(true);
+    bool sawFrame = fixedRegion_ && drain(true);
     nextFrameDueHns_ = 0;
     hasNextFrameDue_ = false;
     resumeTimestampHns_ = resumeTimestampHns;
@@ -374,7 +425,13 @@ bool WgcSession::readFrame(
         ComPtr<ID3D11Texture2D> texture;
         const HRESULT result = access->GetInterface(IID_PPV_ARGS(&texture));
         if (SUCCEEDED(result) && texture && frameCallback_) {
-            frameCallback_(texture.Get(), contentSize.Width, contentSize.Height, frameTimeHns);
+            if (fixedRegion_) {
+                if (auto* cropped = copyFixedRegion(texture.Get(), contentSize)) {
+                    frameCallback_(cropped, captureWidth_, captureHeight_, frameTimeHns);
+                }
+            } else {
+                frameCallback_(texture.Get(), contentSize.Width, contentSize.Height, frameTimeHns);
+            }
         }
     }
 

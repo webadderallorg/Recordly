@@ -79,6 +79,7 @@ export async function startWindowsCapture(
 	let tempSystemAudioPath: string | null = null;
 	let tempMicPath: string | null = null;
 	let captureOutput = "";
+	let windowSelected = false;
 	try {
 		const exePath = getWindowsCaptureExePath();
 		const recordingsDir = await getRecordingsDir();
@@ -113,6 +114,7 @@ export async function startWindowsCapture(
 		}
 
 		if (captureTarget.kind === "window") {
+			windowSelected = true;
 			config.windowHandle = captureTarget.windowHandle;
 		} else {
 			// Windows Graphics Capture (WGC) requires a raw HMONITOR handle.
@@ -298,6 +300,15 @@ export async function startWindowsCapture(
 		setWindowsCapturePaused(false);
 		if (/^ERROR: Invalid window handle \d+\r?$/m.test(captureOutput)) {
 			return { success: false, windowUnavailable: true, message: WINDOW_UNAVAILABLE };
+		}
+		if (windowSelected) {
+			const regionError = captureOutput.match(/^WINDOW_REGION_UNAVAILABLE: ([^\r\n]+)\r?$/m);
+			return {
+				success: false,
+				windowRegionUnavailable: true,
+				message:
+					regionError?.[1] ?? "Could not start fixed window capture. Please try again.",
+			};
 		}
 		return {
 			success: false,

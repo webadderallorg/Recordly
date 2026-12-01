@@ -60,6 +60,19 @@ describe("waitForWindowsCaptureStart", () => {
 		});
 	});
 
+	it("reads the fixed recording origin on a display with negative screen coordinates", async () => {
+		const proc = new FakeCaptureProcess();
+		const started = waitForWindowsCaptureStart(
+			proc as unknown as Parameters<typeof waitForWindowsCaptureStart>[0],
+		);
+		proc.stdout.write("CAPTURE_ORIGIN:-1801,");
+		proc.stdout.write("50\r\nCAPTURE_SIZE:1702x652\r\nRecording started\r\n");
+		await expect(started).resolves.toEqual({
+			captureSize: { width: 1702, height: 652, physicalOrigin: { x: -1801, y: 50 } },
+			systemAudioCaptureUnavailable: false,
+		});
+	});
+
 	it("accepts legacy start events without dimensions", async () => {
 		const proc = new FakeCaptureProcess();
 		const started = waitForWindowsCaptureStart(
@@ -237,13 +250,8 @@ it("records an unexpected helper exit before attempting to recover its recording
 	}
 });
 
-describe("native Windows window capture", () => {
-	it("uses a capture item for the selected window", () => {
-		expect(windowsCaptureSource).toContain("interop->CreateForWindow(");
-		expect(windowsCaptureSource).not.toContain("MonitorFromWindow(");
-	});
-
-	it("recreates the frame pool for the captured window size", () => {
+describe("native Windows capture", () => {
+	it("recreates the frame pool if the capture item changes size", () => {
 		expect(windowsCaptureSource).toContain("recreateFramePoolIfNeeded(contentSize)");
 		expect(windowsCaptureSource).toContain(
 			"frameCallback_(texture.Get(), contentSize.Width, contentSize.Height, frameTimeHns)",
