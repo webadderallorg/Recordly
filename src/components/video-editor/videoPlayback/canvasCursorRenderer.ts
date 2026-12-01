@@ -6,7 +6,7 @@ import {
 	getStatefulCursorAsset,
 } from "./cursorAssetRegistry";
 import { drawClickEffectOnCanvas } from "./cursorClickEffects";
-import { getCursorIdleBlurPx, getCursorIdleOpacity } from "./cursorIdleVisibility";
+import { getCursorIdleAppearance, getCursorIdleOpacity } from "./cursorIdleVisibility";
 import { interpolateCursorPosition } from "./cursorPosition";
 import {
 	CURSOR_SVG_DROP_SHADOW_FILTER,
@@ -84,9 +84,14 @@ export function drawCursorOnCanvas(
 		1 - Math.sin(clickBounceProgress * Math.PI) * (0.08 * config.clickBounce),
 	);
 	const effectHeight = h * getCursorStyleSizeMultiplier(config.style);
-	const drawHeight = effectHeight * bounceScale;
-	const idleBlurPx = getCursorIdleBlurPx(idleOpacity, effectHeight);
-	const idleBlur = idleBlurPx > 0 ? `blur(${idleBlurPx}px)` : "";
+	const idle = getCursorIdleAppearance(
+		config.style,
+		idleOpacity,
+		effectHeight,
+		config.reduceIdleMotion,
+	);
+	const drawHeight = effectHeight * bounceScale * idle.scale;
+	const idleBlur = idle.blurPx > 0 ? `blur(${idle.blurPx}px)` : "";
 	if (isPressed && config.clickEffect !== "burst") {
 		clickEffectPx = px;
 		clickEffectPy = py;
