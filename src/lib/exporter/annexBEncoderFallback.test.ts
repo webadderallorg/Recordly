@@ -3,6 +3,7 @@ import { tryStartNativeVideoExport as startLegacy } from "./legacyVideoNativeEnc
 import { startNativeVideoExport as startModern } from "./modernNativeStreamStart";
 
 afterEach(() => {
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
@@ -14,18 +15,33 @@ for (const backend of ["legacy", "modern"] as const) {
 			"software",
 			"unsupported",
 			"probe-error",
+			"probe-timeout",
+			"cancelled-during-probe",
+			"software-probe-timeout",
 			"configure-error",
 			"odd-width",
 			"odd-height",
 		] as const)("preserves native recovery when the encoder is %s", async (scenario) => {
 			vi.spyOn(console, "log").mockImplementation(() => {});
 			vi.spyOn(console, "warn").mockImplementation(() => {});
+			const cancelled = scenario === "cancelled-during-probe";
+			const timedOut =
+				scenario === "probe-timeout" || scenario === "software-probe-timeout" || cancelled;
+			if (timedOut) vi.useFakeTimers();
 			const configure = vi.fn(() => {
 				if (scenario === "configure-error") throw new Error("Configure failed");
 			});
 			const close = vi.fn();
 			const probe = vi.fn(async (config: VideoEncoderConfig) => {
 				if (scenario === "probe-error") throw new Error("Probe failed");
+				if (
+					scenario === "probe-timeout" ||
+					cancelled ||
+					(scenario === "software-probe-timeout" &&
+						config.hardwareAcceleration === "prefer-software")
+				) {
+					return new Promise<never>(() => {});
+				}
 				return {
 					supported:
 						scenario === "hardware" ||
@@ -54,6 +70,7 @@ for (const backend of ["legacy", "modern"] as const) {
 			const modern = {
 				config,
 				cancelled: false,
+				hardwareEncoderProbeTimedOut: false,
 				native: { nativeOutputChunkCount: 0 },
 				flow: {},
 				metrics: {},
@@ -61,13 +78,31 @@ for (const backend of ["legacy", "modern"] as const) {
 			const legacy = {
 				config,
 				cancelled: false,
+				hardwareEncoderProbeTimedOut: false,
 				shouldUseExperimentalNativeExport: () => true,
 			} as unknown as Parameters<typeof startLegacy>[0];
-			const selected =
-				backend === "modern" ? await startModern(modern, {}) : await startLegacy(legacy);
+			const selecting = backend === "modern" ? startModern(modern, {}) : startLegacy(legacy);
+			if (cancelled) {
+				modern.cancelled = true;
+				legacy.cancelled = true;
+			}
+			if (timedOut) {
+				expect(start).not.toHaveBeenCalled();
+				await vi.advanceTimersByTimeAsync(8_000);
+				expect(probe).toHaveBeenCalledTimes(scenario === "software-probe-timeout" ? 2 : 1);
+			}
+			const selected = await selecting;
 			const stream = scenario === "hardware" || scenario === "software";
 			const oddDimensions = scenario === "odd-width" || scenario === "odd-height";
+			if (cancelled) {
+				expect(selected).toBe(false);
+				expect(start).not.toHaveBeenCalled();
+				return;
+			}
 			expect(selected).toBe(!oddDimensions && (stream || backend === "modern"));
+			expect((backend === "modern" ? modern : legacy).hardwareEncoderProbeTimedOut).toBe(
+				scenario === "probe-timeout",
+			);
 			if (stream) {
 				expect(configure).toHaveBeenCalledWith(
 					expect.objectContaining({

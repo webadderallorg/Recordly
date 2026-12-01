@@ -146,6 +146,7 @@ export interface LegacyVideoExporterContext {
 	muxer: VideoMuxer | null;
 	audioProcessor: AudioProcessor | null;
 	cancelled: boolean;
+	hardwareEncoderProbeTimedOut: boolean;
 	encodeQueue: number;
 	videoDescription: Uint8Array | undefined;
 	videoColorSpace: VideoColorSpaceInit | undefined;

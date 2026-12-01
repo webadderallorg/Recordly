@@ -3,17 +3,23 @@ import { isWebCodecsEncoderFailure } from "./modernExportEncoderFailure";
 import { finalizeExportAttempt } from "./modernExportFinalize";
 import { selectMp4Recovery } from "./modernExportRecovery";
 import { ModernExportSession } from "./modernExportSession";
+import { startNativeVideoExport } from "./modernNativeStreamStart";
 import { encodeRenderedFrame, initializeEncoder } from "./modernWebCodecsBackend";
+import type { SupportedMp4EncoderPath } from "./mp4Support";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+});
 
-function session() {
+function session(preferredEncoderPath?: SupportedMp4EncoderPath) {
 	return new ModernExportSession({
 		videoUrl: "file:///source.mp4",
 		width: 320,
 		height: 180,
 		frameRate: 30,
 		bitrate: 1_000_000,
+		preferredEncoderPath,
 		wallpaper: "#000000",
 		zoomRegions: [],
 		showShadow: false,
@@ -24,6 +30,68 @@ function session() {
 }
 
 describe("hardware encoder recovery classification", () => {
+	it("tries software once a hardware support check stops responding", async () => {
+		vi.useFakeTimers();
+		const probe = vi.fn(async (config: VideoEncoderConfig) => {
+			if (config.hardwareAcceleration === "prefer-hardware")
+				return new Promise<never>(() => {});
+			return { supported: true, config };
+		});
+		const configure = vi.fn();
+		vi.stubGlobal(
+			"VideoEncoder",
+			class {
+				static isConfigSupported = probe;
+				configure = configure;
+			},
+		);
+		const state = session();
+		const initialized = initializeEncoder(state, {});
+		expect(configure).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(8_000);
+		await expect(initialized).resolves.toMatchObject({
+			hardwareAcceleration: "prefer-software",
+		});
+		expect(probe).toHaveBeenCalledTimes(2);
+		expect(configure).toHaveBeenCalledWith(
+			expect.objectContaining({ hardwareAcceleration: "prefer-software" }),
+		);
+
+		const start = vi.fn(async () => ({ success: true, sessionId: "native-stream" }));
+		vi.stubGlobal("window", { electronAPI: { nativeVideoExportStart: start } });
+		await expect(startNativeVideoExport(state, {})).resolves.toBe(true);
+		expect(probe.mock.calls.map(([config]) => config.hardwareAcceleration)).toEqual([
+			"prefer-hardware",
+			"prefer-software",
+			"prefer-software",
+		]);
+		expect(start).toHaveBeenCalledWith(expect.objectContaining({ inputMode: "h264-stream" }));
+	});
+
+	it.each([
+		true,
+		undefined,
+	] as const)("only skips hardware after a preflight timeout (%s)", async (timedOut) => {
+		const probe = vi.fn(async (config: VideoEncoderConfig) => ({ supported: true, config }));
+		vi.stubGlobal(
+			"VideoEncoder",
+			class {
+				static isConfigSupported = probe;
+				configure() {}
+			},
+		);
+		const state = session({
+			codec: "avc1.640033",
+			hardwareAcceleration: "prefer-software",
+			hardwareProbeTimedOut: timedOut,
+		});
+		const hardwareAcceleration = timedOut ? "prefer-software" : "prefer-hardware";
+		await expect(initializeEncoder(state, {})).resolves.toMatchObject({ hardwareAcceleration });
+		expect(probe.mock.calls.map(([config]) => config.hardwareAcceleration)).toEqual([
+			hardwareAcceleration,
+		]);
+	});
+
 	it("marks the real encoder callback and preserves the configured hardware path for recovery", async () => {
 		let callbacks!: VideoEncoderInit;
 		vi.stubGlobal(

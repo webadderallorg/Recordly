@@ -1,4 +1,5 @@
 import { withMediaDeadline } from "./mediaDeadline";
+import { probeVideoEncoderSupport } from "./mp4Support";
 import { getVideoDecoderConfig } from "./videoDecoderConfig";
 import { loadVideoDemuxerMetadata } from "./videoDemuxerMetadata";
 
@@ -139,7 +140,7 @@ export async function probeHardwareH264Encode(
 	};
 	let encoder: VideoEncoder | undefined;
 	try {
-		const support = await VideoEncoder.isConfigSupported(config);
+		const support = await probeVideoEncoderSupport(config, signal);
 		if (!support.supported || signal.aborted) return false;
 		let chunks = 0;
 		let failed = false;
