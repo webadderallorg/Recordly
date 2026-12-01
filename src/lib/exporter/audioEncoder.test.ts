@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { WebDemuxer } from "web-demuxer";
 
 import { AudioProcessor, softLimitOfflineMixPeaksInPlace } from "./audioEncoder";
 
@@ -285,6 +286,88 @@ describe("AudioProcessor offline render preparation", () => {
 		expect(getDecoderConfig).toHaveBeenCalledWith("audio");
 		expect(renderAndMuxOfflineAudio).toHaveBeenCalledOnce();
 		expect(renderAndMuxOfflineAudio.mock.calls[0]?.[4]).toEqual([sidecar]);
+	});
+
+	it("renders trimmed embedded audio offline when fast transcode cannot decode it", async () => {
+		const processor = new AudioProcessor() as unknown as OfflineRenderTestHarness;
+		const offline = vi.spyOn(processor, "renderAndMuxOfflineAudio").mockResolvedValue();
+		const demuxer = {
+			getDecoderConfig: vi.fn().mockResolvedValue({ codec: "unsupported" }),
+			read: vi.fn(),
+		};
+		const trims = [{ id: "trim", startMs: 0, endMs: 500 }];
+		const muxer = {} as never;
+		vi.stubGlobal("AudioDecoder", {
+			isConfigSupported: vi.fn().mockResolvedValue({ supported: false }),
+		});
+
+		try {
+			await processor.process(
+				demuxer as unknown as WebDemuxer,
+				muxer,
+				"file:///tmp/recording.mp4",
+				trims,
+			);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+
+		expect(demuxer.read).not.toHaveBeenCalled();
+		expect(offline).toHaveBeenCalledExactlyOnceWith(
+			"file:///tmp/recording.mp4",
+			trims,
+			[],
+			[],
+			[],
+			undefined,
+			undefined,
+			undefined,
+			muxer,
+			undefined,
+		);
+	});
+
+	it("renders untrimmed embedded audio offline when the demuxer cannot read its config", async () => {
+		const processor = new AudioProcessor() as unknown as OfflineRenderTestHarness;
+		const offline = vi.spyOn(processor, "renderAndMuxOfflineAudio").mockResolvedValue();
+		const demuxer = {
+			getDecoderConfig: vi.fn().mockRejectedValue(new Error("Cannot read audio track")),
+			read: vi.fn(),
+		};
+
+		await processor.process(demuxer as unknown as WebDemuxer, {} as never, "recording.mp4");
+
+		expect(demuxer.read).not.toHaveBeenCalled();
+		expect(offline).toHaveBeenCalledOnce();
+	});
+
+	it("fails the export instead of mixing offline audio into a partially written track", async () => {
+		const processor = new AudioProcessor() as unknown as OfflineRenderTestHarness;
+		const offline = vi.spyOn(processor, "renderAndMuxOfflineAudio").mockResolvedValue();
+		const audioStream = new ReadableStream({
+			start(controller) {
+				controller.enqueue({ timestamp: 0 });
+				controller.enqueue({ timestamp: 1_000 });
+				controller.close();
+			},
+		});
+		const demuxer = {
+			getDecoderConfig: vi.fn().mockResolvedValue({ codec: "mp4a.40.2" }),
+			read: vi.fn().mockReturnValue(audioStream),
+		};
+		const muxer = {
+			addAudioChunk: vi
+				.fn()
+				.mockResolvedValueOnce(undefined)
+				.mockRejectedValueOnce(new Error("Mux failed after the first audio chunk")),
+		};
+
+		await expect(
+			processor.process(demuxer as unknown as WebDemuxer, muxer as never, "recording.mp4"),
+		).rejects.toThrow("Mux failed after the first audio chunk");
+
+		expect(muxer.addAudioChunk).toHaveBeenCalledTimes(2);
+		expect(offline).not.toHaveBeenCalled();
 	});
 
 	it("uses recorded companion start-delay metadata instead of inferring from duration gap", async () => {
