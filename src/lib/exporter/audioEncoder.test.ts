@@ -370,6 +370,98 @@ describe("AudioProcessor offline render preparation", () => {
 		expect(offline).not.toHaveBeenCalled();
 	});
 
+	it("propagates a partial mux failure while transcoding non-AAC audio", async () => {
+		class TestAudioCodec {
+			static isConfigSupported = async () => ({ supported: true });
+			state: CodecState = "unconfigured";
+
+			configure() {
+				this.state = "configured";
+			}
+
+			async flush() {}
+
+			close() {
+				this.state = "closed";
+			}
+		}
+		class TestAudioDecoder extends TestAudioCodec {
+			decodeQueueSize = 0;
+			constructor(private readonly callbacks: AudioDecoderInit) {
+				super();
+			}
+
+			decode(chunk: EncodedAudioChunk) {
+				this.callbacks.output({ timestamp: chunk.timestamp, close: vi.fn() } as AudioData);
+			}
+		}
+		class TestAudioEncoder extends TestAudioCodec {
+			encodeQueueSize = 0;
+			constructor(private readonly callbacks: AudioEncoderInit) {
+				super();
+			}
+
+			encode(frame: AudioData) {
+				this.callbacks.output({ timestamp: frame.timestamp } as EncodedAudioChunk);
+			}
+		}
+		const processor = new AudioProcessor() as unknown as OfflineRenderTestHarness & {
+			cloneWithTimestamp(frame: AudioData): AudioData;
+		};
+		const offline = vi.spyOn(processor, "renderAndMuxOfflineAudio").mockResolvedValue();
+		vi.spyOn(processor, "cloneWithTimestamp").mockImplementation((frame) => frame);
+		vi.stubGlobal("AudioDecoder", TestAudioDecoder);
+		vi.stubGlobal("AudioEncoder", TestAudioEncoder);
+		const demuxer = {
+			getDecoderConfig: vi
+				.fn()
+				.mockResolvedValue({ codec: "opus", sampleRate: 48_000, numberOfChannels: 2 }),
+			read: vi.fn().mockReturnValue(
+				new ReadableStream({
+					start(controller) {
+						controller.enqueue({ timestamp: 0 });
+						controller.enqueue({ timestamp: 20_000 });
+						controller.close();
+					},
+				}),
+			),
+		};
+		const muxError = new Error("Transcoded audio write failed");
+		let firstWriteFinished = false;
+		const muxer = {
+			addAudioChunk: vi
+				.fn()
+				.mockImplementationOnce(async () => {
+					await Promise.resolve();
+					firstWriteFinished = true;
+				})
+				.mockImplementationOnce(async () => {
+					expect(firstWriteFinished).toBe(true);
+					throw muxError;
+				}),
+		};
+
+		try {
+			await expect(
+				processor.process(
+					demuxer as unknown as WebDemuxer,
+					muxer as never,
+					"recording.mp4",
+				),
+			).rejects.toBe(muxError);
+			expect(muxer.addAudioChunk).toHaveBeenNthCalledWith(1, { timestamp: 0 }, undefined);
+			expect(muxer.addAudioChunk).toHaveBeenNthCalledWith(
+				2,
+				{ timestamp: 20_000 },
+				undefined,
+			);
+			expect(muxer.addAudioChunk).toHaveBeenCalledTimes(2);
+			expect(offline).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("uses recorded companion start-delay metadata instead of inferring from duration gap", async () => {
 		const processor = new AudioProcessor() as unknown as OfflineRenderTestHarness;
 		const mainBuffer = { duration: 600, numberOfChannels: 2 } as AudioBuffer;
