@@ -80,10 +80,10 @@ describe("ScreenCaptureKitRecorder colour metadata", () => {
 		expect(recorderSource).toContain("AVVideoYCbCrMatrix_ITU_R_709_2");
 	});
 
-	it("describes full-display sRGB pixels before handing them to the writer", () => {
+	it("describes captured sRGB pixels before handing them to the writer", () => {
 		const display = recorderSource.slice(
 			recorderSource.indexOf("private func retimeDisplayFrame("),
-			recorderSource.indexOf("private func appendCroppedVideoFrame("),
+			recorderSource.indexOf("func stream(_ stream: SCStream, didStopWithError"),
 		);
 		expect(display).toContain(
 			"source, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB",
@@ -93,33 +93,30 @@ describe("ScreenCaptureKitRecorder colour metadata", () => {
 		expect(recorderSource).toContain("accepted = videoInput.append(retimed) ? retimed : nil");
 		expect(recorderSource).toContain("lastSampleBuffer = accepted");
 	});
-
-	it("describes cropped sRGB pixels before handing them to the writer", () => {
-		const crop = recorderSource.slice(
-			recorderSource.indexOf("private func appendCroppedVideoFrame("),
-			recorderSource.indexOf("let appended = adaptor.append(destination,"),
-		);
-		expect(crop).toContain("colorSpace: CGColorSpace(name: CGColorSpace.sRGB)");
-		expect(crop).toContain(
-			"destination, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2",
-		);
-		expect(crop).toContain(
-			"destination, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB",
-		);
-	});
 });
 
 describe("ScreenCaptureKitRecorder window capture", () => {
-	it("records the display and crops it to the selected window bounds", () => {
-		expect(recorderSource).not.toContain("streamConfig.sourceRect");
+	it("records the display and has ScreenCaptureKit crop it to the selected window bounds", () => {
 		expect(recorderSource).not.toContain("desktopIndependentWindow");
+		expect(recorderSource).not.toContain("CIContext");
 		expect(recorderSource).toContain(
 			"requestedFrame = CGRect(x: x, y: y, width: width, height: height)",
 		);
 		expect(recorderSource).toContain(
 			"let captureRect = visibleFrame.intersection(display.frame)",
 		);
-		expect(recorderSource).toContain("appendCroppedVideoFrame(sampleBuffer");
+		expect(recorderSource).toContain(
+			"let sourceRect = Self.sourceRect(for: captureRect, on: display, scale: scaleFactor)",
+		);
+		expect(recorderSource).toContain("streamConfig.sourceRect = sourceRect");
+	});
+
+	it("crops on whole pixels to an even size, so nothing is scaled", () => {
+		expect(recorderSource).toMatch(/let width = max\(2, Int\(.*\) & ~1\)/);
+		expect(recorderSource).toMatch(/let height = max\(2, Int\(.*\) & ~1\)/);
+		expect(recorderSource).toContain(
+			"outputWidth = Int((sourceRect.width * CGFloat(scaleFactor)).rounded())",
+		);
 	});
 
 	it("records a fixed area of a display through the same crop", () => {
@@ -132,7 +129,10 @@ describe("ScreenCaptureKitRecorder window capture", () => {
 			"guard let display = Self.captureDisplay(for: window.frame",
 		);
 		expect(recorderSource).toContain("try await activeStream.updateContentFilter(filter)");
-		expect(recorderSource).toContain("self.windowCropRect = cropRect");
+		expect(recorderSource).toContain("configuration.sourceRect = sourceRect");
+		expect(recorderSource).toContain(
+			"try await activeStream.updateConfiguration(configuration)",
+		);
 	});
 });
 

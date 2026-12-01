@@ -85,8 +85,6 @@ extension ScreenCaptureRecorder {
         check(adaptor.append(pixel!, withPresentationTime: time(0.4)), "partial last video frame")
         self.assetWriter = writer
         self.videoInput = video
-        self.videoPixelBufferAdaptor = adaptor
-        self.lastCroppedPixelBuffer = pixel
         var videoFormat: CMVideoFormatDescription?
         check(CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixel!, formatDescriptionOut: &videoFormat) == noErr, "video format")
         var videoTiming = CMSampleTimingInfo(duration: time(1.0 / 60), presentationTimeStamp: time(0.4), decodeTimeStamp: .invalid)
