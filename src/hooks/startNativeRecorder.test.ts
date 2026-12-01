@@ -143,15 +143,17 @@ describe("startNativeRecorder countdown overlap", () => {
 		);
 	});
 
-	it("surfaces a fixed Windows region startup error without switching capture modes", async () => {
+	it.each([
+		"Move the selected window fully onto one display and try again.",
+		"Native Windows capture is not available on this system.",
+	])("surfaces a fixed Windows region startup error without switching modes (%s)", async (message) => {
 		const started = startNativeRecorder(createContext(), {
 			...options,
 			selectedSource: { id: "window:42:0" } as ProcessedDesktopSource,
 			useNativeWindowsCapture: true,
 			shouldWarmStartNativeCapture: false,
 		});
-		const message = "Move the selected window fully onto one display and try again.";
-		resolveNative({ success: false, windowRegionUnavailable: true, message });
+		resolveNative({ success: false, message });
 		await expect(started).rejects.toThrow(message);
 	});
 

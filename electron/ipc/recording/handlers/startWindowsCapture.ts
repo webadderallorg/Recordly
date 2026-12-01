@@ -79,7 +79,6 @@ export async function startWindowsCapture(
 	let tempSystemAudioPath: string | null = null;
 	let tempMicPath: string | null = null;
 	let captureOutput = "";
-	let windowSelected = false;
 	try {
 		const exePath = getWindowsCaptureExePath();
 		const recordingsDir = await getRecordingsDir();
@@ -114,7 +113,6 @@ export async function startWindowsCapture(
 		}
 
 		if (captureTarget.kind === "window") {
-			windowSelected = true;
 			config.windowHandle = captureTarget.windowHandle;
 		} else {
 			// Windows Graphics Capture (WGC) requires a raw HMONITOR handle.
@@ -301,21 +299,10 @@ export async function startWindowsCapture(
 		if (/^ERROR: Invalid window handle \d+\r?$/m.test(captureOutput)) {
 			return { success: false, windowUnavailable: true, message: WINDOW_UNAVAILABLE };
 		}
-		if (windowSelected) {
-			// A browser window stream follows the window. Surface startup failures
-			// so the user can retry the same fixed region.
-			const regionError = captureOutput.match(/^WINDOW_REGION_UNAVAILABLE: ([^\r\n]+)\r?$/m);
-			return {
-				success: false,
-				windowRegionUnavailable: true,
-				message:
-					regionError?.[1] ?? "Could not start fixed window capture. Please try again.",
-				error: String(error),
-			};
-		}
+		const regionError = captureOutput.match(/^WINDOW_REGION_UNAVAILABLE: ([^\r\n]+)\r?$/m);
 		return {
 			success: false,
-			message: "Failed to start native Windows capture",
+			message: regionError?.[1] ?? "Failed to start native Windows capture",
 			error: String(error),
 		};
 	}
