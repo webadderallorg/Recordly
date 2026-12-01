@@ -35,6 +35,7 @@ vi.mock("./appSettingsStore", () => ({
 }));
 
 describe("background updates", () => {
+	const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform")!;
 	const storeDescriptor = Object.getOwnPropertyDescriptor(process, "windowsStore");
 	beforeEach(() => {
 		Object.defineProperty(process, "windowsStore", { configurable: true, value: false });
@@ -45,6 +46,7 @@ describe("background updates", () => {
 		vi.useFakeTimers();
 	});
 	afterEach(() => {
+		Object.defineProperty(process, "platform", platformDescriptor);
 		if (storeDescriptor) Object.defineProperty(process, "windowsStore", storeDescriptor);
 		else delete process.windowsStore;
 		vi.clearAllTimers();
@@ -89,6 +91,22 @@ describe("background updates", () => {
 		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
 		updater.installDownloadedUpdateNow(send);
 		expect(mocks.install).toHaveBeenCalledTimes(1);
+	});
+	it.each([
+		{ platform: "win32", installerArgs: [true, true] },
+		{ platform: "darwin", installerArgs: [] },
+		{ platform: "linux", installerArgs: [] },
+	])("uses the expected install and restart mode on $platform", async ({
+		platform,
+		installerArgs,
+	}) => {
+		Object.defineProperty(process, "platform", { value: platform });
+		const { updater, autoUpdater, send } = await setup(false);
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+
+		expect(updater.installDownloadedUpdateNow(send)).toEqual({ success: true });
+		expect(mocks.install).toHaveBeenCalledExactlyOnceWith(...installerArgs);
 	});
 	it("keeps the downloaded update across subsequent checks and dismissal", async () => {
 		const { updater, autoUpdater, send } = await setup();
@@ -257,6 +275,7 @@ describe("background updates", () => {
 		expect(mocks.install).not.toHaveBeenCalled();
 	});
 	it("leaves Store packages entirely under Store update control", async () => {
+		Object.defineProperty(process, "platform", { value: "win32" });
 		Object.defineProperty(process, "windowsStore", { configurable: true, value: true });
 		const { updater, autoUpdater, send } = await setup();
 		expect(updater.isAutoUpdateFeatureEnabled()).toBe(false);

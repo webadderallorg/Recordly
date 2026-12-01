@@ -528,7 +528,12 @@ export function installDownloadedUpdateNow(sendToRenderer?: UpdateToastSender) {
 	clearVisibleUpdateToast(sendToRenderer);
 	setUpdateStatusSummary({ status: "ready", availableVersion: pendingDownloadedVersion });
 	writeUpdaterLog("Installing downloaded update.");
-	autoUpdater.quitAndInstall();
+	if (process.platform === "win32") {
+		// The assisted NSIS installer needs both silent mode and an explicit relaunch.
+		autoUpdater.quitAndInstall(true, true);
+	} else {
+		autoUpdater.quitAndInstall();
+	}
 	return { success: true };
 }
 
