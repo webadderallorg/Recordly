@@ -668,7 +668,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		firstSampleTime = .zero
 		lastVideoPresentationTime = .zero
 		lastVideoDuration = .zero
-		startWindowValidationIfNeeded()
+		startWindowValidationIfNeeded(appliedSourceRect: streamConfig.sourceRect)
 		startStillFrameTimer()
 	}
 
@@ -1408,8 +1408,10 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		if let activeStream { try await activeStream.updateContentFilter(filter) }
 	}
 
-	private func startWindowValidationIfNeeded() {
-		guard let trackedWindowId, let startingSourceRect = captureConfiguration?.sourceRect else {
+	/// `appliedSourceRect` is the crop the stream is known to use. Without it, the first
+	/// poll applies the current crop, since an earlier update may have failed.
+	private func startWindowValidationIfNeeded(appliedSourceRect startingSourceRect: CGRect? = nil) {
+		guard let trackedWindowId else {
 			windowValidationTask?.cancel()
 			windowValidationTask = nil
 			return
@@ -1484,15 +1486,14 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				}
 
 				// Publish the crop before awaiting the OS update, so a stream replaced in
-				// the meantime starts with it.
-				let cropMoved = !Self.rect(sourceRect, isCloseTo: appliedSourceRect)
+				// the meantime starts with it, even when the update fails.
+				let cropMoved = appliedSourceRect.map { !Self.rect(sourceRect, isCloseTo: $0) } ?? true
 				let update = await self.onCaptureQueue { () -> (SCStream, SCStreamConfiguration)? in
-					guard self.isRecording, !self.isFinalizing else { return nil }
+					guard self.isRecording, !self.isFinalizing,
+						  let configuration = self.captureConfiguration else { return nil }
 					self.windowCropDisplayId = display.displayID
-					guard cropMoved,
-						  let configuration = self.captureConfiguration,
-						  let activeStream = self.stream else { return nil }
 					configuration.sourceRect = sourceRect
+					guard cropMoved, let activeStream = self.stream else { return nil }
 					return (activeStream, configuration)
 				}
 				if let (activeStream, configuration) = update {
