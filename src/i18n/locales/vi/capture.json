@@ -4,6 +4,8 @@
 	"selectArea": "Chọn vùng",
 	"chooseAnotherSource": "Chọn nguồn khác",
 	"microphoneLevel": "Mức âm đầu vào micrô",
+	"micNoSignal": "Không có âm thanh từ micrô",
+	"micUnavailable": "Không đọc được mức âm micrô",
 	"colors": "Màu sắc",
 	"none": "Không",
 	"presetColors": "Màu có sẵn",

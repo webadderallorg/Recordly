@@ -36,6 +36,7 @@
 	"timelineDuplicateNoRoom": "没有足够的空间复制此项。",
 	"waylandScreenCastMissing": "在 Wayland 上录制屏幕需要 ScreenCast 门户。请安装适用于当前桌面环境的屏幕共享门户，或切换到 X11 会话后重试。",
 	"startRecordingFailed": "无法开始录制",
+	"recordAppendUnavailable": "请先保存项目，然后重试。",
 	"saveRecordingFailed": "无法保存录制文件。",
 	"noFrames": "未捕获到视频画面。请重新录制。",
 	"finishRecordingFailed": "无法完成录制。你仍可能在“项目”中找到录制文件。",

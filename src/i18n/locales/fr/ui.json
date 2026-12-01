@@ -129,6 +129,8 @@
 	"sharedVideoCarousel": "Carrousel des vidéos partagées",
 	"recordYourFirstVideo": "Enregistrez votre première vidéo",
 	"recordNew": "Nouvel enregistrement",
+	"recordAndAdd": "Enregistrer et ajouter",
+	"recordAndAddHint": "Enregistrer une autre prise et l'ajouter à la fin de ce projet",
 	"sidebarAnnouncements": "Annonces de la barre latérale",
 	"couldNotOpenLink": "Impossible d’ouvrir le lien",
 	"learnMore": "En savoir plus",

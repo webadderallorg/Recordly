@@ -28,6 +28,8 @@
 		"modeAutoDescription": "カーソルが拡大表示の端に近づくと、表示の中心が移動します",
 		"mode": "モード",
 		"amount": "強さ",
+		"defaultAmount": "デフォルトの倍率",
+		"defaultAmountDescription": "新しいズームに使用されます。この動画に保存され、次の動画でも使用されます。",
 		"globalSettings": "アニメーション"
 	},
 	"trim": {

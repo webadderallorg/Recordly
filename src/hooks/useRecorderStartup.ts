@@ -24,11 +24,18 @@ export function useRecorderStartup(context: RecorderContext) {
 		setRecording,
 		discardActiveNativeCapture,
 		stopMicFallbackRecorder,
+		microphoneDeviceId,
+		setRecordingMicrophoneDeviceId,
+		setRecordingMicrophoneTrack,
 	} = context;
 	const startRecording = async () => {
 		if (startInFlight.current || recordingActive.current || browserFinalizing.current) {
 			return;
 		}
+		// Capture setup below uses this render's selection, so the level meter follows it too.
+		setRecordingMicrophoneDeviceId(microphoneDeviceId);
+		// Set again once capture opens a browser mic track; a native mic leaves it null.
+		setRecordingMicrophoneTrack(null);
 		const operation = beginAppOperation("recording.start");
 		const startGeneration = recordingStartGeneration.current + 1;
 		recordingStartGeneration.current = startGeneration;

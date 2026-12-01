@@ -1,6 +1,7 @@
 {
 	"socials": "Social Media",
 	"projectRecovered": "Die zuvor gespeicherte Version wurde wiederhergestellt",
+	"recordAppendProjectUnavailable": "Das Projekt konnte nicht erneut geöffnet werden, daher wurde die neue Aufnahme separat geöffnet.",
 	"aspectRatio": {
 		"native": "Original",
 		"widescreen": "Breitbild",

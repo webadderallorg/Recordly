@@ -15,5 +15,30 @@
 		"deleteSelectedAlt": "Eliminar seleccionado (alt)",
 		"panTimeline": "Desplazar línea de tiempo",
 		"zoomTimeline": "Zoom en línea de tiempo"
+	},
+	"recording": {
+		"title": "Grabación (funciona en cualquier app)",
+		"pauseResume": "Pausar / reanudar grabación",
+		"pauseResumeHint": "Funciona mientras estás en otras apps. Incluye Ctrl/Cmd o Alt/Opción, o usa una tecla de función.",
+		"zoomMarker": "Marcar un punto de zoom",
+		"pressKeys": "Pulsa las teclas…",
+		"off": "Desactivado",
+		"change": "Cambiar el atajo de pausa, actualmente {{binding}}",
+		"turnOff": "Desactivar",
+		"reset": "Restablecer",
+		"saved": "Atajo de pausa establecido en {{binding}}",
+		"disabled": "Atajo de pausa desactivado",
+		"unsupportedKey": "Usa una letra, un número, una tecla de función, Espacio o una flecha.",
+		"metaKeyUnsupported": "La tecla Windows no puede formar parte de este atajo. Usa Ctrl o Alt.",
+		"controlKeyUnsupported": "La tecla Control no puede formar parte de este atajo. Usa Comando u Opción.",
+		"unavailableWhileRecording": "No se pudo activar {{binding}} para esta grabación. Puede que otra app lo esté usando. Usa el botón de pausa.",
+		"errors": {
+			"invalid": "Atajo no válido.",
+			"unsupportedKey": "Usa una letra, un número, una tecla de función, Espacio o una flecha.",
+			"needsModifier": "Incluye Ctrl/Cmd o Alt/Opción para que el atajo no interfiera al escribir.",
+			"zoomMarkerConflict": "Ese atajo ya se usa para los marcadores de zoom.",
+			"inUse": "Otra app ya usa ese atajo.",
+			"saveFailed": "No se pudo guardar el atajo."
+		}
 	}
 }

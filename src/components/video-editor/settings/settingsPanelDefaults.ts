@@ -12,6 +12,7 @@ import {
 	DEFAULT_CURSOR_SWAY,
 	DEFAULT_PADDING,
 	DEFAULT_SHADOW_INTENSITY,
+	DEFAULT_ZOOM_DEPTH,
 	DEFAULT_ZOOM_IN_DURATION_MS,
 	DEFAULT_ZOOM_OUT_DURATION_MS,
 } from "@/components/video-editor/types";
@@ -44,6 +45,7 @@ const defaults = {
 	cameraSpringDampingMultiplier: () => 1.13,
 	cameraSpringMassMultiplier: () => 1.12,
 	zoomClassicMode: () => false,
+	defaultZoomDepth: () => DEFAULT_ZOOM_DEPTH,
 	cursorClickEffect: () => DEFAULT_CURSOR_CLICK_EFFECT,
 	cursorClickEffectColor: () => DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
 	cursorClickEffectScale: () => DEFAULT_CURSOR_CLICK_EFFECT_SCALE,

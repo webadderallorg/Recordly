@@ -15,5 +15,30 @@
 		"deleteSelectedAlt": "删除选中（替代）",
 		"panTimeline": "平移时间线",
 		"zoomTimeline": "缩放时间线"
+	},
+	"recording": {
+		"title": "录制（在任何应用中都可用）",
+		"pauseResume": "暂停 / 继续录制",
+		"pauseResumeHint": "在其他应用中也可使用。请包含 Ctrl/Cmd 或 Alt/Option，或使用功能键。",
+		"zoomMarker": "标记缩放点",
+		"pressKeys": "请按键…",
+		"off": "关闭",
+		"change": "更改暂停快捷键，当前为 {{binding}}",
+		"turnOff": "关闭",
+		"reset": "重置",
+		"saved": "暂停快捷键已设为 {{binding}}",
+		"disabled": "暂停快捷键已关闭",
+		"unsupportedKey": "请使用字母、数字、功能键、空格键或方向键。",
+		"metaKeyUnsupported": "此快捷键不能包含 Windows 键。请使用 Ctrl 或 Alt。",
+		"controlKeyUnsupported": "此快捷键不能包含 Control 键。请使用 Command 或 Option。",
+		"unavailableWhileRecording": "无法为此录制启用 {{binding}}，可能有其他应用正在使用。请改用暂停按钮。",
+		"errors": {
+			"invalid": "快捷键无效。",
+			"unsupportedKey": "请使用字母、数字、功能键、空格键或方向键。",
+			"needsModifier": "请包含 Ctrl/Cmd 或 Alt/Option，以免快捷键干扰输入。",
+			"zoomMarkerConflict": "该快捷键已用于缩放标记。",
+			"inUse": "其他应用已在使用该快捷键。",
+			"saveFailed": "无法保存快捷键。"
+		}
 	}
 }

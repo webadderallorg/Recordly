@@ -38,6 +38,7 @@ import type { CaptureArea } from "./ipc/types";
 import { nativeT } from "./nativeI18n";
 import { startOnboardingIntro } from "./onboardingIntro";
 import { permissionAccessoryWindowOwners } from "./permissionAccessoryWindowOwner";
+import { abandonRecordingAppendIfNotStarted } from "./recordingAppendTarget";
 import { recordingEditorLoading } from "./recordingEditorLoading";
 import { outsideRecordingRects } from "./recordingFocus";
 import { getPackagedRendererBaseUrl } from "./rendererServer";
@@ -521,6 +522,9 @@ ipcMain.on("hud-overlay-hide", (event) => {
 	const window = getHudOverlayWindow();
 	if (!window || window.webContents !== event.sender || !window.isVisible()) return;
 	hiddenHud = { window, restoreOnActivation: true };
+	// Closing the HUD before recording abandons a pending "Record & add", so a later
+	// recording from the tray or on app activation doesn't land in that project.
+	abandonRecordingAppendIfNotStarted();
 	window.hide();
 });
 

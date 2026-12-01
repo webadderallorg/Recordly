@@ -697,6 +697,10 @@ export const ZOOM_DEPTH_SCALES: Record<ZoomDepth, number> = {
 export const DEFAULT_ZOOM_DEPTH: ZoomDepth = 3;
 export const DEFAULT_AUTO_ZOOM_DEPTH: ZoomDepth = DEFAULT_ZOOM_DEPTH;
 
+export function isZoomDepth(value: unknown): value is ZoomDepth {
+	return typeof value === "number" && value in ZOOM_DEPTH_SCALES;
+}
+
 export function clampFocusToDepth(focus: ZoomFocus, _depth: ZoomDepth): ZoomFocus {
 	return {
 		cx: clamp(focus.cx, 0, 1),

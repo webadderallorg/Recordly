@@ -1,6 +1,7 @@
 {
 	"socials": "SNS",
 	"projectRecovered": "以前に保存したバージョンを復元しました",
+	"recordAppendProjectUnavailable": "プロジェクトを再度開けなかったため、新しい録画は単独で開かれました。",
 	"aspectRatio": {
 		"native": "オリジナル",
 		"widescreen": "ワイド",

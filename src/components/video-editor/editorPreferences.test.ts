@@ -188,6 +188,13 @@ describe("editorPreferences", () => {
 		}
 	});
 
+	it("remembers the default zoom level for the next video", () => {
+		expect(normalizeEditorPreferences({ defaultZoomDepth: 4 }).defaultZoomDepth).toBe(4);
+		expect(normalizeEditorPreferences({ defaultZoomDepth: 9 as never }).defaultZoomDepth).toBe(
+			DEFAULT_EDITOR_PREFERENCES.defaultZoomDepth,
+		);
+	});
+
 	it("normalizes invalid values back to safe defaults", () => {
 		expect(
 			normalizeEditorPreferences({

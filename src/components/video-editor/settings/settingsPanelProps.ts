@@ -31,6 +31,8 @@ export interface SettingsPanelProps {
 	onWallpaperChange: (path: string) => void;
 	selectedZoomDepth?: ZoomDepth | null;
 	onZoomDepthChange?: (depth: ZoomDepth) => void;
+	defaultZoomDepth?: ZoomDepth;
+	onDefaultZoomDepthChange?: (depth: ZoomDepth) => void;
 	selectedZoomId?: string | null;
 	selectedZoomMode?: ZoomMode | null;
 	onZoomModeChange?: (mode: ZoomMode) => void;

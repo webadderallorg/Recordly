@@ -12,14 +12,19 @@
 
 #include <functional>
 #include <atomic>
+#include <chrono>
 #include <mutex>
 #include <string>
+#include <thread>
+#include <future>
+#include <vector>
 
 using Microsoft::WRL::ComPtr;
 
 class WgcSession {
 public:
-    using FrameCallback = std::function<void(ID3D11Texture2D*, int contentWidth, int contentHeight,
+    // Returns false when the frame was dropped (for example, the encoder queue was full).
+    using FrameCallback = std::function<bool(ID3D11Texture2D*, int contentWidth, int contentHeight,
                                              int64_t timestampHns)>;
 
     WgcSession();
@@ -67,6 +72,42 @@ private:
     int64_t resumeTimestampHns_ = 0;
     HWND windowHandle_ = nullptr;
 
+    // Window capture only sees the window itself. Dropdown lists, context menus and tooltips
+    // are separate popup windows, so while one is open over the window a monitor capture
+    // runs alongside and its pixels are copied into the window frame.
+    winrt::Windows::Graphics::Capture::GraphicsCaptureItem popupItem_{nullptr};
+    winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool popupPool_{nullptr};
+    winrt::Windows::Graphics::Capture::GraphicsCaptureSession popupSession_{nullptr};
+    winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool::FrameArrived_revoker popupFrameRevoker_;
+    HMONITOR popupMonitor_ = nullptr;
+    RECT popupMonitorRect_{};
+    std::thread popupWatcher_;
+    std::atomic<bool> popupWatcherRunning_{false};
+    std::atomic<DWORD> popupWatcherThreadId_{0};
+    // A display whose capture couldn't be set up; popups on it are left out.
+    HMONITOR failedPopupMonitor_ = nullptr;
+    bool popupsOpen_ = false;
+    std::chrono::steady_clock::time_point popupLingerDeadline_{};
+    // Set when Windows composites the window's dialogs into the capture by itself.
+    bool secondaryWindowsIncluded_ = false;
+    // The window's newest frame, kept so popups can be drawn over it while the window is idle.
+    // Window capture never contains popups, so this image is always free of them.
+    ComPtr<ID3D11Texture2D> windowCache_;
+    int windowCacheWidth_ = 0;
+    int windowCacheHeight_ = 0;
+    ComPtr<ID3D11Texture2D> monitorCache_;
+    int monitorCacheWidth_ = 0;
+    int monitorCacheHeight_ = 0;
+    // Popup rectangles found when monitorCache_ was captured, so pixels and areas match.
+    std::vector<RECT> monitorPopups_;
+    ComPtr<ID3D11Texture2D> composite_;
+    bool lastFrameHadPopups_ = false;
+    // The popup capture stopped while the last frame showed popups; the watcher thread
+    // delivers the window's popup-free image until the encoder accepts it.
+    std::atomic<bool> cleanFramePending_{false};
+    int cleanFrameAttempts_ = 0;
+    int64_t lastDeliveredHns_ = 0;
+
     bool createD3DDevice();
     winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice createWinRTDevice();
     winrt::Windows::Graphics::Capture::GraphicsCaptureItem createCaptureItemForMonitor(HMONITOR monitor);
@@ -80,4 +121,19 @@ private:
     bool readFrame(
         winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool const& pool,
         bool skipFrameRateLimit, winrt::Windows::Graphics::SizeInt32& contentSize);
+    bool admitFrameTime(int64_t frameTimeHns, bool skipFrameRateLimit);
+    bool copyToCache(ID3D11Texture2D* source, ComPtr<ID3D11Texture2D>& cache);
+    void cacheWindowFrame(ID3D11Texture2D* texture, int contentWidth, int contentHeight);
+    void deliverWindowFrame(ID3D11Texture2D* texture, int contentWidth, int contentHeight,
+                            int64_t frameTimeHns);
+    void deliverComposite(const std::vector<RECT>& popups, int64_t frameTimeHns);
+    void deliverPendingCleanFrame();
+    std::vector<RECT> popupRectsOverWindow() const;
+    void watchPopups(std::promise<void>* ready);
+    friend void CALLBACK onPopupWinEvent(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
+    void updatePopupCapture();
+    void startPopupCapture(HMONITOR monitor, const RECT& monitorRect);
+    void stopPopupCapture();
+    void onPopupFrameArrived(
+        winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool const& sender);
 };

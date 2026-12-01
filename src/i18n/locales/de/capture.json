@@ -4,6 +4,8 @@
 	"selectArea": "Bereich auswählen",
 	"chooseAnotherSource": "Andere Quelle wählen",
 	"microphoneLevel": "Mikrofonpegel",
+	"micNoSignal": "Kein Ton vom Mikrofon",
+	"micUnavailable": "Mikrofonpegel kann nicht gelesen werden",
 	"colors": "Farben",
 	"none": "Keine",
 	"presetColors": "Voreingestellte Farben",

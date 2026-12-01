@@ -1,6 +1,7 @@
 {
 	"socials": "Socials",
 	"projectRecovered": "De vorige opgeslagen versie is hersteld",
+	"recordAppendProjectUnavailable": "Het project kon niet opnieuw worden geopend, dus de nieuwe opname is apart geopend.",
 	"aspectRatio": {
 		"native": "Origineel",
 		"widescreen": "Breedbeeld",

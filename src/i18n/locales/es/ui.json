@@ -129,6 +129,8 @@
 	"sharedVideoCarousel": "Carrusel de vídeos compartidos",
 	"recordYourFirstVideo": "Graba tu primer vídeo",
 	"recordNew": "Nueva grabación",
+	"recordAndAdd": "Grabar y añadir",
+	"recordAndAddHint": "Graba otra toma y añádela al final de este proyecto",
 	"sidebarAnnouncements": "Anuncios de la barra lateral",
 	"couldNotOpenLink": "No se pudo abrir el enlace",
 	"learnMore": "Más información",

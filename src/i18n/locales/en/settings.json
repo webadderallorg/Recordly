@@ -28,6 +28,8 @@
 		"modeAutoDescription": "Camera recenters when the cursor nears the edge of the zoomed view",
 		"mode": "Mode",
 		"amount": "Amount",
+		"defaultAmount": "Default amount",
+		"defaultAmountDescription": "Used for new zooms. Saved with this video and used again for your next one.",
 		"globalSettings": "Animation"
 	},
 	"trim": {

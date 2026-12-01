@@ -15,5 +15,30 @@
 		"deleteSelectedAlt": "Elimina selezionato (alt)",
 		"panTimeline": "Sposta timeline",
 		"zoomTimeline": "Zoom timeline"
+	},
+	"recording": {
+		"title": "Registrazione (funziona in qualsiasi app)",
+		"pauseResume": "Metti in pausa / riprendi la registrazione",
+		"pauseResumeHint": "Funziona anche mentre usi altre app. Includi Ctrl/Cmd o Alt/Opzione, oppure usa un tasto funzione.",
+		"zoomMarker": "Segna un punto di zoom",
+		"pressKeys": "Premi i tasti…",
+		"off": "Disattivato",
+		"change": "Cambia la scorciatoia di pausa, attualmente {{binding}}",
+		"turnOff": "Disattiva",
+		"reset": "Ripristina",
+		"saved": "Scorciatoia di pausa impostata su {{binding}}",
+		"disabled": "Scorciatoia di pausa disattivata",
+		"unsupportedKey": "Usa una lettera, un numero, un tasto funzione, Spazio o una freccia.",
+		"metaKeyUnsupported": "Il tasto Windows non può far parte di questa scorciatoia. Usa Ctrl o Alt.",
+		"controlKeyUnsupported": "Il tasto Control non può far parte di questa scorciatoia. Usa Comando o Opzione.",
+		"unavailableWhileRecording": "Non è stato possibile attivare {{binding}} per questa registrazione. Potrebbe usarlo un'altra app. Usa il pulsante di pausa.",
+		"errors": {
+			"invalid": "Scorciatoia non valida.",
+			"unsupportedKey": "Usa una lettera, un numero, un tasto funzione, Spazio o una freccia.",
+			"needsModifier": "Includi Ctrl/Cmd o Alt/Opzione così la scorciatoia non interferisce con la digitazione.",
+			"zoomMarkerConflict": "Questa scorciatoia è già usata per i marcatori di zoom.",
+			"inUse": "Un'altra app usa già questa scorciatoia.",
+			"saveFailed": "Impossibile salvare la scorciatoia."
+		}
 	}
 }

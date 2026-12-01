@@ -15,5 +15,30 @@
 		"deleteSelectedAlt": "Xóa mục đã chọn (phím phụ)",
 		"panTimeline": "Di chuyển dòng thời gian",
 		"zoomTimeline": "Thu phóng dòng thời gian"
+	},
+	"recording": {
+		"title": "Ghi hình (hoạt động trong mọi ứng dụng)",
+		"pauseResume": "Tạm dừng / tiếp tục ghi",
+		"pauseResumeHint": "Hoạt động cả khi bạn đang ở ứng dụng khác. Kèm Ctrl/Cmd hoặc Alt/Option, hoặc dùng phím chức năng.",
+		"zoomMarker": "Đánh dấu điểm thu phóng",
+		"pressKeys": "Nhấn phím…",
+		"off": "Tắt",
+		"change": "Đổi phím tắt tạm dừng, hiện là {{binding}}",
+		"turnOff": "Tắt",
+		"reset": "Đặt lại",
+		"saved": "Đã đặt phím tắt tạm dừng thành {{binding}}",
+		"disabled": "Đã tắt phím tắt tạm dừng",
+		"unsupportedKey": "Dùng một chữ cái, chữ số, phím chức năng, phím cách hoặc phím mũi tên.",
+		"metaKeyUnsupported": "Không thể dùng phím Windows trong phím tắt này. Hãy dùng Ctrl hoặc Alt.",
+		"controlKeyUnsupported": "Không thể dùng phím Control trong phím tắt này. Hãy dùng Command hoặc Option.",
+		"unavailableWhileRecording": "Không thể bật {{binding}} cho bản ghi này. Có thể một ứng dụng khác đang dùng nó. Hãy dùng nút tạm dừng.",
+		"errors": {
+			"invalid": "Phím tắt không hợp lệ.",
+			"unsupportedKey": "Hãy dùng một chữ cái, chữ số, phím chức năng, Space hoặc phím mũi tên.",
+			"needsModifier": "Hãy thêm Ctrl/Cmd hoặc Alt/Option để phím tắt không cản trở việc gõ.",
+			"zoomMarkerConflict": "Phím tắt này đã được dùng cho điểm đánh dấu thu phóng.",
+			"inUse": "Một ứng dụng khác đã dùng phím tắt này.",
+			"saveFailed": "Không thể lưu phím tắt."
+		}
 	}
 }

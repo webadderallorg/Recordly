@@ -145,6 +145,7 @@ export function useTimelineEditingController(input: Input) {
 		setSelectedCaptionId: timeline.setSelectedCaptionId,
 		setActiveEffectSection: input.setActiveEffectSection,
 		nextZoomIdRef: input.nextZoomIdRef,
+		defaultZoomDepth: input.appearance.defaultZoomDepth,
 	});
 	const handleSelectAnnotation = useCallback(
 		(id: string | null) => {

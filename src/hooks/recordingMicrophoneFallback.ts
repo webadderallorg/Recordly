@@ -30,11 +30,14 @@ export function createRecordingMicrophoneFallback({
 	timesliceMs,
 	getBrowserMicrophoneProfile,
 	getRequestedBrowserMicrophoneProfile,
+	onMicrophoneTrack,
 }: {
 	audioBitsPerSecond: number;
 	timesliceMs: number;
 	getBrowserMicrophoneProfile: () => BrowserMicrophoneProfile;
 	getRequestedBrowserMicrophoneProfile: () => string | null;
+	/** Receives the recorded mic track once the sidecar recorder owns it. */
+	onMicrophoneTrack?: (track: MediaStreamTrack | null) => void;
 }) {
 	let micFallbackRecorder: MediaRecorder | null = null;
 	let pendingMicAcquisition: { stream: MediaStream | null } | null = null;
@@ -338,6 +341,7 @@ export function createRecordingMicrophoneFallback({
 			recorder.start(timesliceMs);
 			micFallbackRecorder = recorder;
 			acquisition.stream = null;
+			onMicrophoneTrack?.(micStream.getAudioTracks()[0] ?? null);
 		} catch (micError) {
 			if (startWasCancelled()) return false;
 			micFallbackStartDelayMs = null;

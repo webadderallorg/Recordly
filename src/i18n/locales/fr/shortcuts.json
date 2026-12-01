@@ -15,5 +15,30 @@
 		"deleteSelectedAlt": "Supprimer la sélection (alt)",
 		"panTimeline": "Déplacer la timeline",
 		"zoomTimeline": "Zoomer la timeline"
+	},
+	"recording": {
+		"title": "Enregistrement (fonctionne dans toutes les apps)",
+		"pauseResume": "Mettre en pause / reprendre l'enregistrement",
+		"pauseResumeHint": "Fonctionne même dans d'autres apps. Incluez Ctrl/Cmd ou Alt/Option, ou utilisez une touche de fonction.",
+		"zoomMarker": "Marquer un point de zoom",
+		"pressKeys": "Appuyez sur des touches…",
+		"off": "Désactivé",
+		"change": "Modifier le raccourci de pause, actuellement {{binding}}",
+		"turnOff": "Désactiver",
+		"reset": "Réinitialiser",
+		"saved": "Raccourci de pause défini sur {{binding}}",
+		"disabled": "Raccourci de pause désactivé",
+		"unsupportedKey": "Utilisez une lettre, un chiffre, une touche de fonction, Espace ou une flèche.",
+		"metaKeyUnsupported": "La touche Windows ne peut pas faire partie de ce raccourci. Utilisez Ctrl ou Alt.",
+		"controlKeyUnsupported": "La touche Contrôle ne peut pas faire partie de ce raccourci. Utilisez Commande ou Option.",
+		"unavailableWhileRecording": "{{binding}} n'a pas pu être activé pour cet enregistrement. Une autre application l'utilise peut-être. Utilisez plutôt le bouton Pause.",
+		"errors": {
+			"invalid": "Raccourci non valide.",
+			"unsupportedKey": "Utilisez une lettre, un chiffre, une touche de fonction, Espace ou une flèche.",
+			"needsModifier": "Incluez Ctrl/Cmd ou Alt/Option pour que le raccourci ne gêne pas la saisie.",
+			"zoomMarkerConflict": "Ce raccourci est déjà utilisé pour les repères de zoom.",
+			"inUse": "Une autre application utilise déjà ce raccourci.",
+			"saveFailed": "Le raccourci n'a pas pu être enregistré."
+		}
 	}
 }

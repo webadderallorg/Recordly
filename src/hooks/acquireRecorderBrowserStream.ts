@@ -32,6 +32,7 @@ export async function acquireRecorderBrowserStream(
 		| "browserMicrophoneProfile"
 		| "setMicrophoneEnabled"
 		| "mixingContext"
+		| "setRecordingMicrophoneTrack"
 	>,
 	{
 		selectedSource,
@@ -54,6 +55,7 @@ export async function acquireRecorderBrowserStream(
 		browserMicrophoneProfile,
 		setMicrophoneEnabled,
 		mixingContext,
+		setRecordingMicrophoneTrack,
 	} = context;
 
 	const browserCursorPolicy = resolveBrowserCaptureCursorPolicy({
@@ -174,6 +176,7 @@ export async function acquireRecorderBrowserStream(
 
 		const systemAudioTrack = screenMediaStream.getAudioTracks()[0];
 		const micAudioTrack = microphoneStream.current?.getAudioTracks()[0];
+		setRecordingMicrophoneTrack(micAudioTrack ?? null);
 
 		if (systemAudioTrack && micAudioTrack) {
 			const context = new AudioContext({ sampleRate: 48000 });

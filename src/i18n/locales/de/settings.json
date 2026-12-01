@@ -10,6 +10,8 @@
 		"modeAutoDescription": "Die Kamera zentriert sich neu, wenn sich der Cursor dem Rand der gezoomten Ansicht nähert",
 		"mode": "Modus",
 		"amount": "Stärke",
+		"defaultAmount": "Standardstärke",
+		"defaultAmountDescription": "Gilt für neue Zooms. Wird mit diesem Video gespeichert und beim nächsten wieder verwendet.",
 		"globalSettings": "Animation"
 	},
 	"trim": {

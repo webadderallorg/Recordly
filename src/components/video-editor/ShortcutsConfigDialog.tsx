@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Keyboard, ArrowCounterClockwise as RotateCcw } from "@/components/ui/icons";
 import { toast } from "@/components/ui/toast";
 import { useShortcuts } from "@/contexts/ShortcutsContext";
+import { claimShortcutCapture } from "@/lib/shortcutCapture";
 import {
 	DEFAULT_SHORTCUTS,
 	FIXED_SHORTCUTS,
@@ -81,6 +82,12 @@ export function ShortcutsConfigDialog({
 			setConflict(null);
 		}
 	}, [editorActive, shortcuts]);
+
+	const capturing = Boolean(captureFor && editorActive);
+	useEffect(() => {
+		if (!capturing) return;
+		return claimShortcutCapture("editor", () => setCaptureFor(null));
+	}, [capturing]);
 
 	useEffect(() => {
 		if (!captureFor || !editorActive) return;

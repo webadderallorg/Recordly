@@ -36,6 +36,7 @@
 	"timelineDuplicateNoRoom": "Bu öğeyi çoğaltmak için yeterli alan yok.",
 	"waylandScreenCastMissing": "Wayland’da ekran kaydı için bir ScreenCast portalı gerekir. Masaüstü ortamınıza uygun ekran paylaşımı portalını kurun veya bir X11 oturumuna geçip yeniden deneyin.",
 	"startRecordingFailed": "Kayıt başlatılamadı",
+	"recordAppendUnavailable": "Önce projeyi kaydedin, sonra tekrar deneyin.",
 	"saveRecordingFailed": "Kayıt kaydedilemedi.",
 	"noFrames": "Hiçbir video karesi yakalanmadı. Lütfen tekrar kaydedin.",
 	"finishRecordingFailed": "Kayıt tamamlanamadı. Kaydınız Projeler bölümünde hâlâ mevcut olabilir.",

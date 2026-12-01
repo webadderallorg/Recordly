@@ -30,8 +30,15 @@ vi.mock("electron", () => ({
 			mocks.listeners.set(channel, listener),
 	},
 	BrowserWindow: {
-		getAllWindows: () => [{ isDestroyed: () => false, webContents: { send: mocks.broadcast } }],
+		getAllWindows: () => [
+			{
+				isDestroyed: () => false,
+				webContents: { isDestroyed: () => false, send: mocks.broadcast },
+			},
+		],
 	},
+	// Recording activation registers the pause shortcut; let it succeed.
+	globalShortcut: { register: vi.fn(() => true), unregister: vi.fn() },
 	dialog: { showMessageBox: vi.fn() },
 	shell: { showItemInFolder: vi.fn(), openExternal: vi.fn() },
 }));

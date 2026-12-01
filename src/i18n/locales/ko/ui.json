@@ -129,6 +129,8 @@
 	"sharedVideoCarousel": "공유 동영상 캐러셀",
 	"recordYourFirstVideo": "첫 동영상을 녹화하세요",
 	"recordNew": "새 녹화",
+	"recordAndAdd": "녹화 후 추가",
+	"recordAndAddHint": "다른 테이크를 녹화해 이 프로젝트 끝에 추가합니다",
 	"sidebarAnnouncements": "사이드바 공지 사항",
 	"couldNotOpenLink": "링크를 열 수 없습니다",
 	"learnMore": "자세히 알아보기",

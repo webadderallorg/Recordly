@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useRecorderCaptureSetup } from "./useRecorderCaptureSetup";
 import { useRecorderClock } from "./useRecorderClock";
 import { useRecorderControls } from "./useRecorderControls";
@@ -43,6 +44,10 @@ type UseScreenRecorderReturn = {
 	microphoneEnabled: boolean;
 	setMicrophoneEnabled: (enabled: boolean) => void;
 	microphoneDeviceId: string | undefined;
+	/** The microphone the current recording was started with. */
+	recordingMicrophoneDeviceId: string | undefined;
+	/** The recording's own browser mic track, when the mic is not captured natively. */
+	recordingMicrophoneTrack: MediaStreamTrack | null;
 	setMicrophoneDeviceId: (deviceId: string | undefined) => void;
 	systemAudioEnabled: boolean;
 	setSystemAudioEnabled: (enabled: boolean) => void;
@@ -74,6 +79,19 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	useRecorderSubscriptions({ ...context, ...stop });
 	const startup = useRecorderStartup(context);
 	const controls = useRecorderControls({ ...context, ...stop, ...startup });
+
+	// Global pause/resume hotkey (Ctrl/Cmd+Alt+P), registered by main only while recording.
+	const pauseToggleRef = useRef<() => void>(() => undefined);
+	pauseToggleRef.current = () => {
+		if (!context.recording || context.finalizing) return;
+		if (context.paused) controls.resumeRecording();
+		else controls.pauseRecording();
+	};
+	useEffect(() => {
+		return window.electronAPI?.onTogglePauseRecordingFromShortcut?.(() =>
+			pauseToggleRef.current(),
+		);
+	}, []);
 	const {
 		recording,
 		restarting,
@@ -91,6 +109,8 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		microphoneEnabled,
 		persistMicrophoneEnabled,
 		microphoneDeviceId,
+		recordingMicrophoneDeviceId,
+		recordingMicrophoneTrack,
 		persistMicrophoneDeviceId,
 		systemAudioEnabled,
 		persistSystemAudioEnabled,
@@ -119,6 +139,8 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		microphoneEnabled,
 		setMicrophoneEnabled: persistMicrophoneEnabled,
 		microphoneDeviceId,
+		recordingMicrophoneDeviceId,
+		recordingMicrophoneTrack,
 		setMicrophoneDeviceId: persistMicrophoneDeviceId,
 		systemAudioEnabled,
 		setSystemAudioEnabled: persistSystemAudioEnabled,

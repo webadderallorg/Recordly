@@ -46,6 +46,10 @@ import {
 } from "./ipc/handlers";
 import { recordingFocus } from "./ipc/recording/focus";
 import { clearRecordingTrashUndo } from "./ipc/recording/library";
+import {
+	loadRecordingShortcuts,
+	setRecordingPauseShortcutActive,
+} from "./ipc/recording/pauseShortcut";
 import { setRecordingZoomShortcutActive } from "./ipc/recording/zoomShortcut";
 import {
 	drainAppProcessDiagnostics,
@@ -62,6 +66,7 @@ import {
 } from "./navigationPolicy";
 import { getOnboardingInstallStamp } from "./onboardingIntro";
 import { shouldGrantDisplayCapture, shouldGrantMediaPermission } from "./permissionPolicy";
+import { disarmRecordingAppend } from "./recordingAppendTarget";
 import { createReleaseVersionCatalog } from "./releaseVersions";
 import { ensurePackagedRendererServer, getPackagedRendererBaseUrl } from "./rendererServer";
 import { createSaveBeforeCloseController } from "./saveBeforeClose";
@@ -1302,6 +1307,7 @@ app.on("quit", () => {
 let quitCleanupState: "idle" | "waiting" | "ready" = "idle";
 app.on("will-quit", (event) => {
 	setRecordingZoomShortcutActive(false);
+	setRecordingPauseShortcutActive(false);
 	if (quitCleanupState === "ready") return;
 	if (quitCleanupState === "waiting") {
 		event.preventDefault();
@@ -1348,6 +1354,7 @@ app.on("second-instance", async (_event, commandLine, _workingDirectory, additio
 
 // Register all IPC handlers when app is ready
 app.whenReady().then(async () => {
+	void loadRecordingShortcuts();
 	setNativeLocale(String(readAppSetting("recordly.locale") || app.getLocale()));
 	authCallbacks.startDevServer();
 	if (process.defaultApp && process.argv[1]) {
@@ -1463,6 +1470,8 @@ app.whenReady().then(async () => {
 		stopRecording: requestStopRecording,
 		onRecordingOwnerLost: () => {
 			desktopRecordingActive = false;
+			// A recovered recording opens on its own rather than joining a Record & add project.
+			disarmRecordingAppend();
 			setHudOverlayRecordingActive(false);
 			setDesktopPresenceRecording(false);
 		},

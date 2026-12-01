@@ -28,6 +28,8 @@
 		"modeAutoDescription": "Máy quay tự căn giữa lại khi con trỏ đến gần mép khung hình đã phóng to",
 		"mode": "Chế độ",
 		"amount": "Mức độ",
+		"defaultAmount": "Mức mặc định",
+		"defaultAmountDescription": "Dùng cho các lần thu phóng mới. Được lưu cùng video này và dùng lại cho video tiếp theo.",
 		"globalSettings": "Ảnh động"
 	},
 	"trim": {

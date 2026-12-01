@@ -4,6 +4,8 @@
 	"selectArea": "Select area",
 	"chooseAnotherSource": "Choose another source",
 	"microphoneLevel": "Microphone level",
+	"micNoSignal": "No sound from the microphone",
+	"micUnavailable": "Can't read the microphone level",
 	"colors": "Colors",
 	"none": "None",
 	"presetColors": "Preset colors",

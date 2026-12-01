@@ -2,12 +2,18 @@ import { Button, Tooltip } from "@heroui/react";
 import { PauseIcon, PlayIcon, Trash } from "@/components/ui/icons";
 import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useScopedT } from "@/contexts/I18nContext";
+import { useRecordingShortcuts } from "@/hooks/useRecordingShortcuts";
+import { formatGlobalShortcut } from "@/lib/globalShortcut";
 import styles from "./LaunchWindow.module.css";
+import { RecordingMicLevel } from "./RecordingMicLevel";
 
 interface RecordingControlsProps {
 	paused: boolean;
 	busy?: boolean;
 	elapsed: number;
+	microphoneEnabled?: boolean;
+	microphoneDeviceId?: string;
+	microphoneTrack?: MediaStreamTrack | null;
 	onPauseResume: () => void;
 	onStopRecording: () => void;
 	onCancelRecording: () => void | Promise<unknown>;
@@ -18,6 +24,9 @@ export function RecordingControls({
 	paused,
 	busy = false,
 	elapsed,
+	microphoneEnabled = false,
+	microphoneDeviceId,
+	microphoneTrack,
 	onPauseResume,
 	onStopRecording,
 	onCancelRecording,
@@ -25,6 +34,7 @@ export function RecordingControls({
 }: RecordingControlsProps) {
 	const t = useScopedT("launch");
 	const captureT = useScopedT("capture");
+	const [{ pauseRecording: pauseShortcut }] = useRecordingShortcuts();
 	return (
 		<div
 			role="group"
@@ -50,6 +60,13 @@ export function RecordingControls({
 					{formatTime(elapsed).replace(/^0(?=\d:)/, "")}
 				</span>
 			</div>
+			{microphoneEnabled && (
+				<RecordingMicLevel
+					deviceId={microphoneDeviceId}
+					track={microphoneTrack}
+					paused={paused}
+				/>
+			)}
 			<span aria-hidden="true" className={styles.captureDivider} />
 			<Tooltip>
 				<Button
@@ -68,6 +85,8 @@ export function RecordingControls({
 				</Button>
 				<Tooltip.Content>
 					{paused ? t("recording.resume") : t("recording.pause")}
+					{pauseShortcut &&
+						` (${formatGlobalShortcut(pauseShortcut, /Mac/i.test(navigator.platform))})`}
 				</Tooltip.Content>
 			</Tooltip>
 			<Tooltip>
