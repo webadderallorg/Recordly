@@ -82,6 +82,8 @@ export type NativeCursorAtlas = {
  */
 export interface CursorRenderConfig {
 	idleHide: CursorIdleHideSettings;
+	/** Use an opacity-only Touch transition in reduced-motion previews. */
+	reduceIdleMotion: boolean;
 	/** Base cursor height in pixels (at reference width of 1920px) */
 	dotRadius: number;
 	/** Minimum viewport scale applied to cursor sizing. */
@@ -146,6 +148,7 @@ export const CURSOR_SHADOW_PADDING = 12;
 
 export const DEFAULT_CURSOR_CONFIG: CursorRenderConfig = {
 	idleHide: DEFAULT_CURSOR_IDLE_HIDE,
+	reduceIdleMotion: false,
 	dotRadius: 28,
 	minViewportScale: MIN_CURSOR_VIEWPORT_SCALE,
 	dotColor: 0xffffff,
