@@ -118,15 +118,19 @@ describe("recording startup coordination", () => {
 			useNativeWindowsCapture: true,
 		});
 
-		await start(context);
-
-		expect(api.startCountdown).toHaveBeenCalledWith(3);
+		const countdown = Promise.withResolvers<{ success: boolean }>();
+		api.startCountdown.mockReturnValueOnce(countdown.promise);
+		const starting = start(context);
+		try {
+			await vi.waitFor(() => expect(api.startCountdown).toHaveBeenCalledWith(3));
+			expect(startNativeRecorder).not.toHaveBeenCalled();
+		} finally {
+			countdown.resolve({ success: true });
+			await starting;
+		}
 		expect(startNativeRecorder).toHaveBeenCalledWith(
 			context,
 			expect.objectContaining({ shouldWarmStartNativeCapture: false }),
-		);
-		expect(api.startCountdown.mock.invocationCallOrder[0]).toBeLessThan(
-			vi.mocked(startNativeRecorder).mock.invocationCallOrder[0],
 		);
 	});
 
