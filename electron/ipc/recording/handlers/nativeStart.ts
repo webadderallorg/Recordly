@@ -33,11 +33,12 @@ export function registerNativeStart(context: RecordingHandlerContext) {
 			options?: NativeMacRecordingOptions,
 		) => {
 			beginHudCaptureProtection();
+			if (process.platform === "win32") {
+				return await startWindowsCapture(context, source, options);
+			}
 			const visibleWindowBounds = source.id?.startsWith("window:")
 				? await bringSelectedWindowForward(source)
 				: null;
-			if (process.platform === "win32")
-				return await startWindowsCapture(context, source, options);
 			if (process.platform === "linux" && isLinuxPortalCaptureEnabled()) {
 				const capturesSystemAudio = options?.capturesSystemAudio;
 				if (capturesSystemAudio !== undefined && typeof capturesSystemAudio !== "boolean") {

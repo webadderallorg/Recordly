@@ -15,6 +15,8 @@
 #include <mutex>
 #include <string>
 
+#include "window_region.h"
+
 using Microsoft::WRL::ComPtr;
 
 class WgcSession {
@@ -31,8 +33,9 @@ public:
     bool startCapture();
     void stopCapture();
     void resumeAfterPendingFrames(int64_t resumeTimestampHns, const std::function<void()>& resume);
-    bool hasFatalError() const {
-        return fatalError_.load() || (windowHandle_ && !IsWindow(windowHandle_));
+    bool hasFatalError() const { return fatalError_.load(); }
+    std::optional<window_region::Rect> windowRegionBounds() const {
+        return fixedRegion_ ? std::optional{fixedRegion_->bounds} : std::nullopt;
     }
 
     int captureWidth() const { return captureWidth_; }
@@ -65,8 +68,17 @@ private:
     int64_t nextFrameDueHns_ = 0;
     bool hasNextFrameDue_ = false;
     int64_t resumeTimestampHns_ = 0;
-    HWND windowHandle_ = nullptr;
+    struct FixedWindowRegion {
+        HMONITOR monitor;
+        window_region::Rect display;
+        window_region::Rect bounds;
+        window_region::Rect crop;
+    };
+    std::optional<FixedWindowRegion> fixedRegion_;
+    ComPtr<ID3D11Texture2D> regionTexture_;
 
+    ID3D11Texture2D* copyFixedRegion(ID3D11Texture2D* texture,
+        winrt::Windows::Graphics::SizeInt32 const& contentSize);
     bool createD3DDevice();
     winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice createWinRTDevice();
     winrt::Windows::Graphics::Capture::GraphicsCaptureItem createCaptureItemForMonitor(HMONITOR monitor);

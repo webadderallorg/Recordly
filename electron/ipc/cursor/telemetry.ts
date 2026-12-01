@@ -204,17 +204,19 @@ export function getNormalizedCursorPoint() {
 	const screenCursor = screen.getCursorScreenPoint();
 	const isWindowSource = selectedSource?.id?.startsWith("window:") === true;
 	if (isWindowSource && process.platform === "win32" && windowsNativeCaptureActive) {
-		if (!selectedWindowBounds) return null;
-		const { physicalOrigin } = selectedWindowBounds;
 		const captureSize = windowsWindowCaptureSize;
-		if (physicalOrigin && captureSize && captureSize.sourceId === selectedSource?.id) {
-			// WGC keeps the original encoded size when the window is resized.
+		const hasCaptureSize = captureSize && captureSize.sourceId === selectedSource?.id;
+		const physicalOrigin =
+			(hasCaptureSize ? captureSize.physicalOrigin : undefined) ??
+			selectedWindowBounds?.physicalOrigin;
+		if (physicalOrigin && hasCaptureSize) {
 			const pixel = screen.dipToScreenPoint(screenCursor);
 			return {
 				cx: clamp((pixel.x - physicalOrigin.x) / captureSize.width, 0, 1),
 				cy: clamp((pixel.y - physicalOrigin.y) / captureSize.height, 0, 1),
 			};
 		}
+		if (!selectedWindowBounds) return null;
 	}
 
 	// Areas are fixed rectangles, so they normalize like a window that never moves.

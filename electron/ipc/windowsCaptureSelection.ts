@@ -1,3 +1,5 @@
+import { isWindowCaptureSource } from "../../src/shared/captureSourceKind";
+
 export type WindowsCaptureSourceLike = {
 	id?: string;
 	display_id?: string;
@@ -65,10 +67,6 @@ function parseDesktopCapturerWindowHandle(sourceId?: string) {
 
 	const handle = Number.parseInt(match[1], 10);
 	return Number.isFinite(handle) && handle > 0 ? handle : null;
-}
-
-function isWindowCaptureSource(source: WindowsCaptureSourceLike | null | undefined) {
-	return source?.sourceType === "window" || source?.id?.startsWith("window:") === true;
 }
 
 export function resolveWindowsCaptureDisplay(

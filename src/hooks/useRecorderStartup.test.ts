@@ -111,6 +111,29 @@ describe("recording startup coordination", () => {
 		expect(api.releaseRecordingStartup).toHaveBeenCalledWith("owner");
 	});
 
+	it("finishes the countdown before focusing and measuring a Windows window", async () => {
+		const context = createContext();
+		context.prepareRecordingStart.mockResolvedValue({
+			selectedSource: { id: "window:42:0" },
+			useNativeWindowsCapture: true,
+		});
+
+		const countdown = Promise.withResolvers<{ success: boolean }>();
+		api.startCountdown.mockReturnValueOnce(countdown.promise);
+		const starting = start(context);
+		try {
+			await vi.waitFor(() => expect(api.startCountdown).toHaveBeenCalledWith(3));
+			expect(startNativeRecorder).not.toHaveBeenCalled();
+		} finally {
+			countdown.resolve({ success: true });
+			await starting;
+		}
+		expect(startNativeRecorder).toHaveBeenCalledWith(
+			context,
+			expect.objectContaining({ shouldWarmStartNativeCapture: false }),
+		);
+	});
+
 	it("invalidates pending microphone setup when native startup fails", async () => {
 		const context = createContext();
 		context.prepareRecordingStart.mockResolvedValue({

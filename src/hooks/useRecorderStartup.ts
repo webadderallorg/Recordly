@@ -1,6 +1,7 @@
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
 import { beginAppOperation } from "@/lib/feedback/diagnostics";
+import { isWindowCaptureSource } from "@/shared/captureSourceKind";
 import { acquireRecorderBrowserStream } from "./acquireRecorderBrowserStream";
 import { isCapturePermissionDismissed, LINUX_PORTAL_SOURCE_ID } from "./browserScreenCapture";
 import type { RecorderContext } from "./recorderContext";
@@ -104,8 +105,12 @@ export function useRecorderStartup(context: RecorderContext) {
 			usingLinuxPortal = selectedSource.id === LINUX_PORTAL_SOURCE_ID;
 			const useNativeCapture =
 				useNativeMacScreenCapture || useNativeWindowsCapture || useNativeLinuxPortalCapture;
+			const usesFixedWindowsRegion =
+				useNativeWindowsCapture && isWindowCaptureSource(selectedSource);
 			const shouldWarmStartNativeCapture =
-				(useNativeMacScreenCapture || useNativeWindowsCapture) && countdownDelay > 0;
+				(useNativeMacScreenCapture ||
+					(useNativeWindowsCapture && !usesFixedWindowsRegion)) &&
+				countdownDelay > 0;
 			const shouldPostStartCountdown = useNativeLinuxPortalCapture && countdownDelay > 0;
 			if (
 				!usingLinuxPortal &&

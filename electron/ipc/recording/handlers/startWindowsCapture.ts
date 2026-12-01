@@ -299,9 +299,10 @@ export async function startWindowsCapture(
 		if (/^ERROR: Invalid window handle \d+\r?$/m.test(captureOutput)) {
 			return { success: false, windowUnavailable: true, message: WINDOW_UNAVAILABLE };
 		}
+		const regionError = captureOutput.match(/^WINDOW_REGION_UNAVAILABLE: ([^\r\n]+)\r?$/m);
 		return {
 			success: false,
-			message: "Failed to start native Windows capture",
+			message: regionError?.[1] ?? "Failed to start native Windows capture",
 			error: String(error),
 		};
 	}

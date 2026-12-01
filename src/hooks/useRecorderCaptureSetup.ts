@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
+import { isWindowCaptureSource } from "@/shared/captureSourceKind";
 import { LINUX_PORTAL_SOURCE_ID } from "./browserScreenCapture";
 import { shouldUseNativeWindowsCaptureForSource } from "./recorderCaptureOptions";
 import type { RecorderServices } from "./recorderContext";
@@ -152,10 +153,8 @@ export function useRecorderCaptureSetup(
 			alert(translate("notifications.selectSource", "Please select a source to record"));
 			return null;
 		}
-		captureSourceKind.current =
-			selectedSource.sourceType === "window" || selectedSource.id?.startsWith("window:")
-				? "window"
-				: "screen";
+		const windowSource = isWindowCaptureSource(selectedSource);
+		captureSourceKind.current = windowSource ? "window" : "screen";
 
 		const permissionsReady = await preparePermissions();
 		if (!permissionsReady) {
@@ -174,9 +173,10 @@ export function useRecorderCaptureSetup(
 				selectedSource.id?.startsWith("area:")) &&
 			typeof window.electronAPI.startNativeScreenRecording === "function";
 
-		let useNativeWindowsCapture = false;
+		let useNativeWindowsCapture = platform === "win32" && windowSource;
 		if (
 			platform === "win32" &&
+			!windowSource &&
 			shouldUseNativeWindowsCaptureForSource(selectedSource) &&
 			typeof window.electronAPI.isNativeWindowsCaptureAvailable === "function"
 		) {
