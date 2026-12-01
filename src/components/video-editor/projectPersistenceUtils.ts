@@ -4,17 +4,27 @@ import { type AutoCaptionAnimation, type ZoomTransitionEasing } from "./types";
 export const PROJECT_VERSION = 2;
 
 export const MACOS_DEFAULT_BORDER_RADIUS_PERCENT = 4;
+const WINDOWS_DEFAULT_BORDER_RADIUS_PERCENT = 1;
 
 export const LEGACY_BORDER_RADIUS_REFERENCE_PX = 1080;
 
 export function getDefaultBorderRadiusPercent(
 	platform = typeof navigator === "undefined" ? "" : navigator.platform,
 ): number {
+	if (/^win/i.test(platform)) return WINDOWS_DEFAULT_BORDER_RADIUS_PERCENT;
 	return /mac/i.test(platform) ? MACOS_DEFAULT_BORDER_RADIUS_PERCENT : 0;
 }
 
 export function legacyBorderRadiusPixelsToPercent(value: number): number {
 	return (value / LEGACY_BORDER_RADIUS_REFERENCE_PX) * 100;
+}
+
+export function migrateLegacyBorderRadius(value: number): number {
+	// Older macOS projects used zero to signal the platform default.
+	const platform = typeof navigator === "undefined" ? "" : navigator.platform;
+	return value === 0 && /mac/i.test(platform)
+		? MACOS_DEFAULT_BORDER_RADIUS_PERCENT
+		: legacyBorderRadiusPixelsToPercent(value);
 }
 
 export const DEFAULT_MOTION_PRESET = CURSOR_MOTION_PRESETS.focused;
