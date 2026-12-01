@@ -1,6 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ windows: vi.fn(), show: vi.fn(), hide: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+	windows: vi.fn(),
+	show: vi.fn(),
+	hide: vi.fn(),
+	screenToDipRect: vi.fn(),
+}));
 vi.mock("../../windows", () => ({
 	showRecordingFocus: mocks.show,
 	hideRecordingFocus: mocks.hide,
@@ -11,9 +16,7 @@ vi.mock("../cursor/bounds", () => ({
 	resolveMacWindowBounds: vi.fn(),
 }));
 vi.mock("../utils", () => ({
-	getScreen: () => ({
-		screenToDipPoint: ({ x, y }: { x: number; y: number }) => ({ x: x / 2, y: y / 2 }),
-	}),
+	getScreen: () => ({ screenToDipRect: mocks.screenToDipRect }),
 }));
 vi.mock("./ffmpeg", () => ({ getDisplayBoundsForSource: vi.fn() }));
 
@@ -38,16 +41,19 @@ it("keeps a Windows surround visible during recording when the telemetry bounds 
 	expect(mocks.show).toHaveBeenCalledWith(bounds);
 });
 
-it("keeps the Windows surround on the captured rectangle after the window moves", async () => {
+it("converts the fixed Windows surround as a single rectangle at a display edge", async () => {
 	Object.defineProperty(process, "platform", { value: "win32" });
 	const source = { id: "window:101:0", name: "Test window" };
+	const rect = { x: 1000, y: 100, width: 920, height: 500 };
+	mocks.screenToDipRect.mockReturnValue(rect);
 	setWindowsWindowCaptureSize({
 		sourceId: source.id,
-		width: 800,
-		height: 600,
-		physicalOrigin: { x: -1000, y: 200 },
+		width: rect.width,
+		height: rect.height,
+		physicalOrigin: { x: rect.x, y: rect.y },
 	});
 	await recordingFocus.start(source);
 	expect(mocks.windows).not.toHaveBeenCalled();
-	expect(mocks.show).toHaveBeenCalledWith({ x: -500, y: 100, width: 400, height: 300 });
+	expect(mocks.screenToDipRect).toHaveBeenCalledWith(null, rect);
+	expect(mocks.show).toHaveBeenCalledWith(rect);
 });

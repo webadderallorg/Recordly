@@ -4,7 +4,6 @@ import { resolveLinuxWindowBounds, resolveMacWindowBounds } from "../cursor/boun
 import { getSourceArea } from "../sourceArea";
 import { isCursorCaptureActive, selectedWindowBounds, windowsWindowCaptureSize } from "../state";
 import { getScreen } from "../utils";
-import { convertPhysicalBoundsToDip } from "../windowsCaptureSelection";
 import { resolveWindowsWindowBounds } from "../windowsWindowControl";
 import { getDisplayBoundsForSource } from "./ffmpeg";
 
@@ -17,10 +16,7 @@ export const recordingFocus = createRecordingFocusController({
 				const capture = windowsWindowCaptureSize;
 				if (capture?.sourceId === source.id && capture.physicalOrigin) {
 					const { width, height, physicalOrigin } = capture;
-					return convertPhysicalBoundsToDip(
-						{ ...physicalOrigin, width, height },
-						(point) => getScreen().screenToDipPoint(point),
-					);
+					return getScreen().screenToDipRect(null, { ...physicalOrigin, width, height });
 				}
 				return resolveWindowsWindowBounds(source);
 			}

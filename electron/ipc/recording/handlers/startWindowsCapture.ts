@@ -302,12 +302,15 @@ export async function startWindowsCapture(
 			return { success: false, windowUnavailable: true, message: WINDOW_UNAVAILABLE };
 		}
 		if (windowSelected) {
+			// A browser window stream follows the window. Surface startup failures
+			// so the user can retry the same fixed region.
 			const regionError = captureOutput.match(/^WINDOW_REGION_UNAVAILABLE: ([^\r\n]+)\r?$/m);
 			return {
 				success: false,
 				windowRegionUnavailable: true,
 				message:
 					regionError?.[1] ?? "Could not start fixed window capture. Please try again.",
+				error: String(error),
 			};
 		}
 		return {
