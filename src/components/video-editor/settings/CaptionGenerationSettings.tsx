@@ -20,6 +20,7 @@ import {
 import { applyCaptionPreset } from "../captionPresets";
 import {
 	findRemovalRanges,
+	restrictRangesToClips,
 	summarizeRemovalRanges,
 	type SourceRemovalRange,
 } from "../fillerSilenceRemoval";
@@ -28,6 +29,7 @@ import {
 	type AutoCaptionAnimation,
 	type AutoCaptionSettings,
 	type CaptionCue,
+	type ClipRegion,
 } from "../types";
 import { CaptionStylePicker } from "./CaptionStylePicker";
 
@@ -35,6 +37,7 @@ interface CaptionGenerationSettingsProps {
 	advanced: boolean;
 	captionCueCount: number;
 	captionCues?: CaptionCue[];
+	clipRegions?: ClipRegion[];
 	onRemoveFillersAndSilences?: (ranges: SourceRemovalRange[]) => void;
 	autoCaptionSettings: AutoCaptionSettings;
 	captionModelId?: CaptionModelId;
@@ -62,6 +65,7 @@ export function CaptionGenerationSettings({
 	advanced,
 	captionCueCount,
 	captionCues = [],
+	clipRegions,
 	onRemoveFillersAndSilences,
 	autoCaptionSettings,
 	captionModelId = "parakeet-v3",
@@ -96,7 +100,10 @@ export function CaptionGenerationSettings({
 	const modelReady = Boolean(whisperModelPath) && whisperModelDownloadStatus === "downloaded";
 	const isBusy = isGeneratingCaptions || isDownloading || captionModelLoading;
 	const model = getCaptionModel(captionModelId);
-	const removalRanges = findRemovalRanges(captionCues);
+	const detectedRanges = findRemovalRanges(captionCues);
+	const removalRanges = clipRegions
+		? restrictRangesToClips(detectedRanges, clipRegions)
+		: detectedRanges;
 	const removalSummary = summarizeRemovalRanges(removalRanges);
 
 	return (
@@ -208,11 +215,16 @@ export function CaptionGenerationSettings({
 						<Button
 							type="button"
 							variant="outline"
-							disabled={removalRanges.length === 0 || isBusy || !onRemoveFillersAndSilences}
+							disabled={
+								removalRanges.length === 0 || isBusy || !onRemoveFillersAndSilences
+							}
 							onClick={() => onRemoveFillersAndSilences?.(removalRanges)}
 							className="h-auto min-h-9 w-full whitespace-normal px-3 py-2 text-sm"
 						>
-							{tSettings("captions.removeFillersSilences", "Remove fillers and silences")}
+							{tSettings(
+								"captions.removeFillersSilences",
+								"Remove fillers and silences",
+							)}
 						</Button>
 						<p className="text-[11px] leading-relaxed text-muted-foreground">
 							{removalRanges.length === 0

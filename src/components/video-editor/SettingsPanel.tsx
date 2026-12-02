@@ -98,6 +98,7 @@ export function SettingsPanel(input: SettingsPanelProps) {
 		onPickWhisperModel,
 		onGenerateAutoCaptions,
 		onClearAutoCaptions,
+		clipRegions,
 		onRemoveFillersAndSilences,
 		onDeleteWhisperSmallModel,
 	} = props;
@@ -232,6 +233,7 @@ export function SettingsPanel(input: SettingsPanelProps) {
 						advanced={advanced}
 						captionCueCount={autoCaptions.length}
 						captionCues={autoCaptions}
+						clipRegions={clipRegions}
 						onRemoveFillersAndSilences={onRemoveFillersAndSilences}
 						autoCaptionSettings={autoCaptionSettings}
 						captionModelId={captionModelId}

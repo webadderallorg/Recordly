@@ -1,4 +1,10 @@
-import { type CaptionCue, type ClipRegion, getClipSourceStartMs, sortClipRegions } from "./types";
+import {
+	type CaptionCue,
+	type ClipRegion,
+	getClipSourceEndMs,
+	getClipSourceStartMs,
+	sortClipRegions,
+} from "./types";
 
 export type RemovalKind = "filler" | "silence";
 
@@ -24,7 +30,7 @@ export const DEFAULT_REMOVAL_OPTIONS: RemovalOptions = {
 	keepPauseMs: 300,
 };
 
-const FILLER_PATTERN = /^(?:u+m+|u+h+|e+r+m*|e+h+|h+m+|m+h?m+|a+h+)$/;
+const FILLER_PATTERN = /^(?:u+m+|u+h+|e+r+m+|h+m+|m+h?m+)$/;
 
 export function isFillerWord(text: string): boolean {
 	return FILLER_PATTERN.test(text.toLowerCase().replace(/[^\p{L}]/gu, ""));
@@ -70,7 +76,7 @@ export function findRemovalRanges(
 	const words = collectWords(cues);
 	const ranges: SourceRemovalRange[] = [];
 	const halfPause = Math.max(0, options.keepPauseMs) / 2;
-	let previousSpoken: TimedWord | null = null;
+	let spokenEndMs: number | null = null;
 	let fillersSincePrevious: TimedWord[] = [];
 
 	const flushFillers = () => {
@@ -88,16 +94,16 @@ export function findRemovalRanges(
 			continue;
 		}
 		if (
-			previousSpoken &&
+			spokenEndMs !== null &&
 			options.removeSilences &&
-			word.startMs - previousSpoken.endMs >= options.minSilenceMs
+			word.startMs - spokenEndMs >= options.minSilenceMs
 		) {
-			const startMs = previousSpoken.endMs + halfPause;
+			const startMs = spokenEndMs + halfPause;
 			const endMs = word.startMs - halfPause;
 			if (endMs > startMs) ranges.push({ startMs, endMs, kind: "silence" });
 		}
 		flushFillers();
-		previousSpoken = word;
+		spokenEndMs = Math.max(spokenEndMs ?? word.endMs, word.endMs);
 	}
 	flushFillers();
 
@@ -106,6 +112,20 @@ export function findRemovalRanges(
 		startMs: Math.round(range.startMs),
 		endMs: Math.round(range.endMs),
 	}));
+}
+
+/** Keep only the parts of the ranges that still fall inside a clip's source footage. */
+export function restrictRangesToClips(
+	ranges: SourceRemovalRange[],
+	clips: ClipRegion[],
+): SourceRemovalRange[] {
+	return ranges.flatMap((range) =>
+		clips.flatMap((clip) => {
+			const startMs = Math.max(range.startMs, getClipSourceStartMs(clip));
+			const endMs = Math.min(range.endMs, getClipSourceEndMs(clip));
+			return endMs > startMs ? [{ ...range, startMs, endMs }] : [];
+		}),
+	);
 }
 
 export function summarizeRemovalRanges(ranges: SourceRemovalRange[]) {

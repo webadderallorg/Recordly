@@ -4,6 +4,7 @@ import {
 	findRemovalRanges,
 	isFillerWord,
 	planSourceRangeRemoval,
+	restrictRangesToClips,
 	summarizeRemovalRanges,
 } from "./fillerSilenceRemoval";
 import { packClipSequence } from "./clipSequence";
@@ -30,10 +31,10 @@ function createIds() {
 
 describe("isFillerWord", () => {
 	it("matches hesitation sounds and ignores real words", () => {
-		for (const word of ["um", "Umm,", "uh", "UHH.", "er", "erm", "hmm", "mm", "ah"]) {
+		for (const word of ["um", "Umm,", "uh", "UHH.", "erm", "hmm", "mm"]) {
 			expect(isFillerWord(word)).toBe(true);
 		}
-		for (const word of ["umbrella", "the", "hello", "mother", "error", ""]) {
+		for (const word of ["umbrella", "the", "hello", "mother", "error", "er", "ah", ""]) {
 			expect(isFillerWord(word)).toBe(false);
 		}
 	});
@@ -111,6 +112,34 @@ describe("findRemovalRanges", () => {
 	});
 });
 
+describe("findRemovalRanges overlap handling", () => {
+	it("measures a pause from the latest word end when words overlap", () => {
+		const ranges = findRemovalRanges([
+			cue([
+				["hi", 0, 3000],
+				["a", 500, 600],
+				["yo", 4100, 4500],
+			]),
+		]);
+		expect(ranges).toEqual([{ startMs: 3150, endMs: 3950, kind: "silence" }]);
+	});
+});
+
+describe("restrictRangesToClips", () => {
+	it("drops ranges outside the clips and clamps partial overlaps", () => {
+		const clips = [clip({ endMs: 2000 })];
+		expect(
+			restrictRangesToClips(
+				[
+					{ startMs: 1500, endMs: 2500, kind: "silence" },
+					{ startMs: 5000, endMs: 6000, kind: "filler" },
+				],
+				clips,
+			),
+		).toEqual([{ startMs: 1500, endMs: 2000, kind: "silence" }]);
+	});
+});
+
 describe("planSourceRangeRemoval", () => {
 	it("returns null when nothing overlaps a clip", () => {
 		expect(
@@ -120,7 +149,9 @@ describe("planSourceRangeRemoval", () => {
 				createId: createIds(),
 			}),
 		).toBeNull();
-		expect(planSourceRangeRemoval({ clipRegions: [clip()], ranges: [], createId: createIds() })).toBeNull();
+		expect(
+			planSourceRangeRemoval({ clipRegions: [clip()], ranges: [], createId: createIds() }),
+		).toBeNull();
 	});
 
 	it("splits a clip around a removed range and packs without a gap", () => {
@@ -140,11 +171,19 @@ describe("planSourceRangeRemoval", () => {
 
 	it("trims clip edges and drops fully removed clips", () => {
 		const plan = planSourceRangeRemoval({
-			clipRegions: [clip({ endMs: 4000 }), clip({ id: "clip-9", startMs: 4000, endMs: 6000, sourceStartMs: 4000 })],
-			ranges: [{ startMs: 0, endMs: 500, kind: "filler" }, { startMs: 3500, endMs: 6000, kind: "silence" }],
+			clipRegions: [
+				clip({ endMs: 4000 }),
+				clip({ id: "clip-9", startMs: 4000, endMs: 6000, sourceStartMs: 4000 }),
+			],
+			ranges: [
+				{ startMs: 0, endMs: 500, kind: "filler" },
+				{ startMs: 3500, endMs: 6000, kind: "silence" },
+			],
 			createId: createIds(),
 		});
-		expect(plan?.pieces).toMatchObject([{ id: "clip-1", startMs: 500, endMs: 3500, sourceStartMs: 500 }]);
+		expect(plan?.pieces).toMatchObject([
+			{ id: "clip-1", startMs: 500, endMs: 3500, sourceStartMs: 500 },
+		]);
 	});
 
 	it("maps source ranges through clip speed", () => {

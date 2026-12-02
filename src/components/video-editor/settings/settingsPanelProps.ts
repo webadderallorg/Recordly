@@ -6,6 +6,7 @@ import type {
 	AnnotationType,
 	AutoCaptionSettings,
 	CaptionCue,
+	ClipRegion,
 	CropRegion,
 	CursorClickEffectStyle,
 	CursorStyle,
@@ -160,6 +161,7 @@ export interface SettingsPanelProps {
 	onPickWhisperModel?: () => void;
 	onGenerateAutoCaptions?: () => void;
 	onClearAutoCaptions?: () => void;
+	clipRegions?: ClipRegion[];
 	onRemoveFillersAndSilences?: (ranges: SourceRemovalRange[]) => void;
 	onDeleteWhisperSmallModel?: () => void;
 	captionCurrentTimeMs?: number;

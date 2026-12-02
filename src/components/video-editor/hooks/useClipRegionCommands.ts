@@ -11,6 +11,7 @@ import {
 import { changeClipSpan } from "../clipSpanChange";
 import {
 	planSourceRangeRemoval,
+	restrictRangesToClips,
 	type SourceRemovalRange,
 	summarizeRemovalRanges,
 } from "../fillerSilenceRemoval";
@@ -282,7 +283,9 @@ export function useClipRegionCommands({
 				return next;
 			});
 			if (selectedClipId && !keptIds.has(selectedClipId)) handleSelectClip(null);
-			const { fillerCount, silenceCount, removedMs } = summarizeRemovalRanges(ranges);
+			const { fillerCount, silenceCount, removedMs } = summarizeRemovalRanges(
+				restrictRangesToClips(ranges, clipRegions),
+			);
 			toast.success(
 				t(
 					"editor.timeline.fillersSilencesRemoved",
