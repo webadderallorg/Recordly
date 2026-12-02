@@ -123,11 +123,12 @@ export function EditorHeader(props: Props) {
 		exportSession.isOptimizingGif ||
 		exportSession.hasPendingExportSave;
 	const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
-	// Only a take that was just recorded (auto-named, not yet a saved project) can be discarded.
+	// A fresh take is autosaved into a project within moments, so require that project.
+	// Projects opened from the library are never offered for discard.
 	const canDiscardTake =
 		!recordingUnavailable &&
 		!project.projectBrowserOpen &&
-		!project.currentProjectPath &&
+		Boolean(project.currentProjectPath) &&
 		!project.openedSavedProject &&
 		isDiscardableTake(project.videoSourcePath);
 
@@ -315,7 +316,7 @@ export function EditorHeader(props: Props) {
 						<DialogDescription>
 							{uiText(
 								"ui.discardRecordingDescription",
-								"This permanently deletes the recording so you can record it again.",
+								"This moves the recording and its project to the Trash so you can record it again.",
 							)}
 						</DialogDescription>
 					</DialogHeader>
