@@ -1,19 +1,18 @@
-import type { MouseEventHandler, ReactNode } from "react";
+import type { MouseEventHandler } from "react";
+import { getWebcamClipPath } from "../video-editor/webcamOverlay";
 import type { useWebcamPreviewOverlay } from "./hooks/useWebcamPreviewOverlay";
 import styles from "./LaunchWindow.module.css";
 import { WebcamUnavailable } from "./WebcamUnavailable";
 
-/** Renders the circular floating camera and its docked recording controls. */
+/** Renders the floating camera independently from the recording controls. */
 export function FloatingWebcamPreviewView({
 	preview,
-	hudBar,
 	finishHudTransition,
 	handleHudMouseEnter,
 	handleHudMouseLeave,
 	title,
 }: {
 	preview: ReturnType<typeof useWebcamPreviewOverlay>;
-	hudBar: ReactNode;
 	finishHudTransition: () => void;
 	handleHudMouseEnter: () => void;
 	handleHudMouseLeave: MouseEventHandler<HTMLDivElement>;
@@ -22,6 +21,8 @@ export function FloatingWebcamPreviewView({
 	const {
 		recordingWebcamPreviewContainerRef,
 		webcamPreviewOffset,
+		webcamPreviewRoundness,
+		webcamPreviewShape,
 		handleWebcamPreviewPointerDown,
 		handleWebcamPreviewPointerOver,
 		handleWebcamPreviewPointerLeave,
@@ -36,6 +37,7 @@ export function FloatingWebcamPreviewView({
 			ref={recordingWebcamPreviewContainerRef}
 			onPointerDownCapture={finishHudTransition}
 			data-floating-webcam-preview
+			data-floating-webcam-shape={webcamPreviewShape}
 			className={`${styles.recordingWebcamPreview} ${styles.electronNoDrag} pointer-events-auto`}
 			data-hud-interactive
 			title={title}
@@ -52,7 +54,6 @@ export function FloatingWebcamPreviewView({
 			onPointerCancel={handleWebcamPreviewPointerUp}
 			onLostPointerCapture={handleWebcamPreviewPointerUp}
 		>
-			{hudBar}
 			<div
 				className="absolute inset-0"
 				style={{ filter: "drop-shadow(0 3px 10px rgb(0 0 0 / 0.14))" }}
@@ -67,7 +68,12 @@ export function FloatingWebcamPreviewView({
 						playsInline
 						style={{
 							transform: "scaleX(-1)",
-							clipPath: "circle(50%)",
+							clipPath: getWebcamClipPath(
+								webcamPreviewRoundness,
+								230,
+								230,
+								webcamPreviewShape,
+							),
 						}}
 					/>
 				)}

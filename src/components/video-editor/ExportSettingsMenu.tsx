@@ -1,7 +1,4 @@
 import { Card, Description, Input, Label } from "@heroui/react";
-import { useOptionalBilling } from "@/components/billing/BillingProvider";
-import { canExportCaptionFiles } from "@/components/billing/captionFileAccess";
-import { PlusBadge } from "@/components/billing/PlusBadge";
 import { Button } from "@/components/ui/button";
 import { DownloadSimple as Download, FilmSlate as Film, Image } from "@/components/ui/icons";
 import { Switch } from "@/components/ui/switch";
@@ -95,9 +92,7 @@ export function ExportSettingsMenu({
 	linkMode = false,
 }: ExportSettingsMenuProps) {
 	const tSettings = useScopedT("settings");
-	const tBilling = useScopedT("billing");
-	const billing = useOptionalBilling();
-	const captionFilesAvailable = canExportCaptionFiles(billing);
+	const captionFilesAvailable = true;
 	const isLegacyModel = exportPipelineModel === "legacy";
 	const invalidCustom =
 		exportFormat === "mp4" &&
@@ -305,10 +300,6 @@ export function ExportSettingsMenu({
 								<Switch
 									checked={captionFilesAvailable && includeCaptionSidecar}
 									onCheckedChange={(enabled) => {
-										if (enabled && !captionFilesAvailable) {
-											billing?.openPricing();
-											return;
-										}
 										onIncludeCaptionSidecarChange?.(enabled);
 									}}
 								>
@@ -317,7 +308,6 @@ export function ExportSettingsMenu({
 											"export.captionSidecar.title",
 											"Export captions file",
 										)}
-										<PlusBadge className="ml-2" />
 									</Label>
 								</Switch>
 								<Description>
@@ -374,20 +364,6 @@ export function ExportSettingsMenu({
 								</span>
 							</Description>
 						)}
-					</div>
-				)}
-				{import.meta.env.PROD && billing?.status?.billing.plan !== "pro" && (
-					<div className="space-y-1">
-						<p className="text-xs text-muted">
-							<Button
-								variant="link"
-								className="inline h-auto min-h-0 p-0 text-xs text-accent no-underline hover:underline"
-								onClick={() => billing?.openPricing()}
-							>
-								{tBilling("upgradeShort", "Upgrade")}
-							</Button>{" "}
-							{tBilling("forCommercialUse", "for commercial use")}
-						</p>
 					</div>
 				)}
 			</Card.Content>

@@ -137,6 +137,7 @@ function LaunchWindowContent() {
 	const {
 		webcamPreviewRoundness,
 		webcamPreviewShape,
+		updateWebcamPreviewSettings,
 		showFloatingWebcamPreview,
 		setShowFloatingWebcamPreview,
 		showRecordingWebcamPreview,
@@ -168,7 +169,7 @@ function LaunchWindowContent() {
 		hudContentRef,
 		hudBarRef,
 		recordingWebcamPreviewContainerRef,
-		docked: showRecordingWebcamPreview,
+		docked: false,
 		dragX11Window,
 	});
 
@@ -250,14 +251,9 @@ function LaunchWindowContent() {
 		try {
 			if (!(await cancelRecordingStart())) return false;
 			if (!(await preparePermissions())) return false;
-			const result = await window.electronAPI.pickCaptureTarget();
-			const source = result.success && !result.canceled ? result.source : undefined;
-			if (source) syncSelectedSource(source);
-			if (result.message && !result.canceled) {
-				if (result.success) toast.info(result.message);
-				else toast.error(result.message);
-			}
-			return Boolean(source);
+			// Open the source list instead of the full-screen highlight picker.
+			await window.electronAPI.openSourceSelector();
+			return false;
 		} catch {
 			toast.error(captureT("pickerError"));
 			return false;
@@ -274,7 +270,6 @@ function LaunchWindowContent() {
 		preparePermissions,
 		finalizing,
 		beginInteractiveHudAction,
-		syncSelectedSource,
 	]);
 	const recordAfterPickingSource = async () => {
 		if (!(await handlePickOnScreen())) return;
@@ -469,6 +464,13 @@ function LaunchWindowContent() {
 				previewError={webcamPreview.webcamPreviewError}
 				roundness={webcamPreviewRoundness}
 				shape={webcamPreviewShape}
+				onRoundnessChange={(value) =>
+					updateWebcamPreviewSettings(
+						value >= 100
+							? { shape: "circle", roundness: 100 }
+							: { shape: "squircle", roundness: value },
+					)
+				}
 				setWebcamPreviewNode={setWebcamPreviewNode}
 				videoDevices={videoDevices}
 				webcamDeviceId={webcamDeviceId}
@@ -545,11 +547,8 @@ function LaunchWindowContent() {
 	const hudBar = (
 		<div
 			ref={hudBarTransformRef}
-			className={showRecordingWebcamPreview ? styles.webcamHudDock : undefined}
 			style={{
-				transform: showRecordingWebcamPreview
-					? undefined
-					: `translate3d(${recordingHudOffset.x}px, ${recordingHudOffset.y}px, 0)`,
+				transform: `translate3d(${recordingHudOffset.x}px, ${recordingHudOffset.y}px, 0)`,
 			}}
 		>
 			<div
@@ -567,17 +566,11 @@ function LaunchWindowContent() {
 								: "recording"
 							: "idle"
 				}
-				onPointerDown={
-					showRecordingWebcamPreview || useNativeHudBarDrag
-						? undefined
-						: handleHudBarPointerDown
-				}
-				onPointerMove={showRecordingWebcamPreview ? undefined : handleHudBarPointerMove}
-				onPointerUp={showRecordingWebcamPreview ? undefined : handleHudBarPointerUp}
-				onPointerCancel={showRecordingWebcamPreview ? undefined : handleHudBarPointerUp}
-				onLostPointerCapture={
-					showRecordingWebcamPreview ? undefined : handleHudBarPointerUp
-				}
+				onPointerDown={useNativeHudBarDrag ? undefined : handleHudBarPointerDown}
+				onPointerMove={handleHudBarPointerMove}
+				onPointerUp={handleHudBarPointerUp}
+				onPointerCancel={handleHudBarPointerUp}
+				onLostPointerCapture={handleHudBarPointerUp}
 				onMouseEnter={handleHudMouseEnter}
 				onMouseLeave={handleHudMouseLeave}
 			>
@@ -616,19 +609,16 @@ function LaunchWindowContent() {
 					ref={hudContentRef}
 					className="flex items-center overflow-visible flex-col-reverse pointer-events-none"
 				>
-					<div className="flex flex-col items-center pointer-events-none p-2">
-						{!showRecordingWebcamPreview && hudBar}
-						{showRecordingWebcamPreview && (
-							<FloatingWebcamPreviewView
-								preview={webcamPreview}
-								hudBar={hudBar}
-								finishHudTransition={finishHudTransition}
-								handleHudMouseEnter={handleHudMouseEnter}
-								handleHudMouseLeave={handleHudMouseLeave}
-								title={t("recording.webcam")}
-							/>
-						)}
-					</div>
+					<div className="flex flex-col items-center pointer-events-none p-2">{hudBar}</div>
+					{showRecordingWebcamPreview && (
+						<FloatingWebcamPreviewView
+							preview={webcamPreview}
+							finishHudTransition={finishHudTransition}
+							handleHudMouseEnter={handleHudMouseEnter}
+							handleHudMouseLeave={handleHudMouseLeave}
+							title={t("recording.webcam")}
+						/>
+					)}
 				</div>
 			</div>
 		</HudInteractionContext.Provider>

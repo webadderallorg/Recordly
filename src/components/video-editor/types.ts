@@ -220,7 +220,7 @@ export const DEFAULT_WEBCAM_TIME_OFFSET_MS = 0;
 
 export const DEFAULT_WEBCAM_OVERLAY: WebcamOverlaySettings = {
 	previewFrame: "soft-blur",
-	shape: "circle",
+	shape: "squircle",
 	enabled: false,
 	sourcePath: null,
 	timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,

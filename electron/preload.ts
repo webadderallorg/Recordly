@@ -240,7 +240,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			top: number;
 			right: number;
 			bottom: number;
-			shape?: "ellipse";
+			shape?: "ellipse" | "rect";
 		}> | null,
 		recordingShape?: HudOverlayRegion[],
 	) => {

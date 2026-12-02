@@ -1,8 +1,6 @@
 import { Separator } from "@heroui/react";
 import { type FormEvent, type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
 import { useFocusRing } from "react-aria";
-import { UpgradeButton } from "@/components/billing/UpgradeButton";
-import { FeedbackDialog } from "@/components/feedback/FeedbackDialog";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -236,12 +234,6 @@ export function EditorHeader(props: Props) {
 
 			<div className="editor-header-end sliding-highlight-group flex min-w-0 items-center justify-self-end gap-3">
 				<SlidingHighlight items=".button--ghost" />
-				<UpgradeButton
-					label={uiText("billing.upgradeButtonLabel", "Upgrade")}
-					variant="secondary"
-					size="sm"
-					className="h-9 gap-1.5"
-				/>
 				<div className="flex items-center gap-1">
 					<Button
 						type="button"
@@ -267,11 +259,6 @@ export function EditorHeader(props: Props) {
 					</Button>
 				</div>
 				<Separator orientation="vertical" className="h-5 shrink-0 self-center" />
-				<FeedbackDialog
-					showLabel={false}
-					className="h-9 w-9 min-w-9"
-					onSignIn={props.onRequestFeedbackSignIn}
-				/>
 				<EditorExportMenu
 					t={t}
 					videoPlaybackRef={props.videoPlaybackRef}

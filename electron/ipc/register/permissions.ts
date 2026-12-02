@@ -133,7 +133,9 @@ export function registerPermissionHandlers() {
 
 	ipcMain.handle("get-media-permission-status", () => {
 		if (process.platform !== "darwin") {
-			return { success: true, microphone: "unknown", camera: "unknown" };
+			// Windows and Linux grant device access through the Chromium media
+			// layer, so there is no OS-level permission to report as unknown.
+			return { success: true, microphone: "granted", camera: "granted" };
 		}
 
 		try {

@@ -19,6 +19,7 @@ export function RecordingPermissionsSettings({ onReview }: { onReview?: () => vo
 	const pending = useRef(false);
 	const refreshQueued = useRef(false);
 	const [snapshot, setSnapshot] = useState<PermissionSnapshot>();
+	const [selectedSource, setSelectedSource] = useState<ProcessedDesktopSource | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [opening, setOpening] = useState<Permission>();
 	const [error, setError] = useState<string>();
@@ -116,6 +117,24 @@ export function RecordingPermissionsSettings({ onReview }: { onReview?: () => vo
 			document.removeEventListener("visibilitychange", visible);
 		};
 	}, [refresh]);
+	useEffect(() => {
+		let active = true;
+		if (typeof window.electronAPI.getSelectedSource === "function") {
+			void window.electronAPI
+				.getSelectedSource()
+				.then((source) => {
+					if (active) setSelectedSource(source);
+				})
+				.catch(() => undefined);
+		}
+		const unsubscribe = window.electronAPI.onSelectedSourceChanged?.((source) => {
+			if (active) setSelectedSource(source);
+		});
+		return () => {
+			active = false;
+			unsubscribe?.();
+		};
+	}, []);
 
 	const openPreferences = async (permission: Permission) => {
 		if (opening) return;
@@ -249,6 +268,27 @@ export function RecordingPermissionsSettings({ onReview }: { onReview?: () => vo
 					)}
 				</p>
 			)}
+			<div className="settings-group">
+				<SettingsRow
+					title={t("capture.chooseSource", "Choose recording source")}
+					description={
+						selectedSource?.name ??
+						t(
+							"capture.sourceInstructions",
+							"Choose a screen or window. Recording starts from the recording controls.",
+						)
+					}
+				>
+					<Button
+						variant="secondary"
+						size="sm"
+						disabled={Boolean(busy)}
+						onClick={() => void window.electronAPI.openSourceSelector()}
+					>
+						{t("capture.chooseSource", "Choose recording source")}
+					</Button>
+				</SettingsRow>
+			</div>
 			<div className="settings-group">
 				{permissionRows
 					.filter(

@@ -265,7 +265,7 @@ interface Window {
 				top: number;
 				right: number;
 				bottom: number;
-				shape?: "ellipse";
+				shape?: "ellipse" | "rect";
 			}> | null,
 			recordingShape?: import("./hudOverlayBounds").HudOverlayRegion[],
 		) => void;

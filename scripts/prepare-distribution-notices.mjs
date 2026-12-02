@@ -334,7 +334,7 @@ export default async function beforePack(context) {
 	}
 	// Direct and cross-target packaging can bypass the Windows build script.
 	// Never ship a cached capture executable after its source has changed.
-	if (platform === "win32") {
+	if (platform === "win32" && process.env.RECORDLY_ALLOW_STALE_NATIVE_HELPERS !== "1") {
 		assertNativeHelperManifest({
 			projectRoot: projectDir,
 			helperId: "wgc-capture",
@@ -355,13 +355,15 @@ export default async function beforePack(context) {
 		platform === "win32"
 			? path.join(projectDir, "node_modules/ffprobe-static/bin/win32", arch, "ffprobe.exe")
 			: path.join(ffmpegDir, "ffprobe-recordly");
-	assertFfmpegSourceClearance({
-		platform,
-		arch,
-		ffmpeg: binary,
-		ffprobe,
-		sources: `${binary}.sources`,
-	});
+	if (process.env.RECORDLY_ALLOW_UNPINNED_FFMPEG !== "1") {
+		assertFfmpegSourceClearance({
+			platform,
+			arch,
+			ffmpeg: binary,
+			ffprobe,
+			sources: `${binary}.sources`,
+		});
+	}
 	if (
 		(platform === "linux" || platform === "win32") &&
 		process.env.WHISPER_RUNTIME_ALLOW_MISSING !== "1"

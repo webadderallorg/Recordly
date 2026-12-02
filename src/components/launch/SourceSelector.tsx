@@ -1,31 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { Button } from "@/components/ui/button";
-import { toast } from "@/components/ui/toast";
 import { useScopedT } from "@/contexts/I18nContext";
 import styles from "./LaunchWindow.module.css";
 
-function OverlaySourceSelector() {
-	const t = useScopedT("capture");
-	const started = useRef(false);
-	useEffect(() => {
-		if (started.current) return;
-		started.current = true;
-		void window.electronAPI
-			.pickCaptureTarget()
-			.then((result) => {
-				if (result.message && !result.canceled) toast.info(result.message);
-				window.close();
-			})
-			.catch(() => {
-				toast.error(t("pickerError"));
-				window.close();
-			});
-	}, [t]);
-	return null;
-}
-
-function LinuxSourceList() {
+function SourceList() {
 	const t = useScopedT("capture");
 	const launchT = useScopedT("launch");
 	const typeLabelId = useId();
@@ -164,10 +143,5 @@ function LinuxSourceList() {
 }
 
 export function SourceSelector() {
-	const [platform, setPlatform] = useState<string>();
-	useEffect(() => {
-		void window.electronAPI.getPlatform().then(setPlatform);
-	}, []);
-	if (!platform) return null;
-	return platform === "linux" ? <LinuxSourceList /> : <OverlaySourceSelector />;
+	return <SourceList />;
 }

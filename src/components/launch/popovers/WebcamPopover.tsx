@@ -5,6 +5,7 @@ import {
 	VideoCamera as Video,
 	VideoCameraSlash as VideoOff,
 } from "@/components/ui/icons";
+import { Slider } from "@/components/ui/slider";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import type { WebcamShape } from "../../video-editor/types";
 import { getWebcamClipPath } from "../../video-editor/webcamOverlay";
@@ -28,6 +29,7 @@ export function WebcamPopover({
 	previewError,
 	roundness,
 	shape,
+	onRoundnessChange,
 	setWebcamPreviewNode,
 	videoDevices,
 	webcamDeviceId,
@@ -46,6 +48,7 @@ export function WebcamPopover({
 	previewError: string | null;
 	roundness: number;
 	shape?: WebcamShape;
+	onRoundnessChange?: (roundness: number) => void;
 	setWebcamPreviewNode: (node: HTMLVideoElement | null) => void;
 	videoDevices: DeviceOption[];
 	webcamDeviceId?: string;
@@ -62,6 +65,7 @@ export function WebcamPopover({
 		setting: t("recording.cameraSettings", "Camera settings"),
 		value: cameraState,
 	});
+	const roundnessValue = shape === "circle" ? 100 : roundness;
 
 	return (
 		<HudPopover
@@ -134,6 +138,25 @@ export function WebcamPopover({
 							/>
 						</div>
 					)}
+				</div>
+			)}
+			{webcamEnabled && onRoundnessChange && (
+				<div className="space-y-2 px-3 py-2" data-hud-interactive>
+					<div className="flex items-center justify-between text-[11px] font-medium text-[var(--launch-text-muted)]">
+						<span>{appT("settings.effects.webcamRoundness", "Corner radius")}</span>
+						<span className="tabular-nums">{Math.round(roundnessValue)}%</span>
+					</div>
+					<Slider
+						aria-label={appT("settings.effects.webcamRoundness", "Corner radius")}
+						min={0}
+						max={100}
+						step={1}
+						value={[roundnessValue]}
+						onValueChange={([value]) => {
+							const next = Math.max(0, Math.min(100, Number(value) || 0));
+							onRoundnessChange(next);
+						}}
+					/>
 				</div>
 			)}
 			{cameraAllowed &&

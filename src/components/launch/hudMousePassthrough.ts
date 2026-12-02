@@ -3,7 +3,7 @@ export interface HudInteractiveBounds {
 	top: number;
 	right: number;
 	bottom: number;
-	shape?: "ellipse";
+	shape?: "ellipse" | "rect";
 }
 
 // The native HUD covers the work area. Only these visible surfaces may catch
@@ -24,7 +24,13 @@ export function getHudInteractiveBounds(root: Pick<Document, "querySelectorAll">
 				top,
 				right,
 				bottom,
-				shape: element.dataset.floatingWebcamPreview !== undefined ? "ellipse" : undefined,
+				shape:
+					element.dataset.floatingWebcamPreview !== undefined
+						? element.dataset.floatingWebcamShape === undefined ||
+							element.dataset.floatingWebcamShape === "circle"
+							? "ellipse"
+							: "rect"
+						: undefined,
 			};
 		});
 }

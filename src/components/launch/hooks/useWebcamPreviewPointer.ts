@@ -116,7 +116,7 @@ export function useWebcamPreviewPointer({
 			}
 
 			keepDockInsideViewport();
-			const previewRect = getDockBounds(true) ?? event.currentTarget.getBoundingClientRect();
+			const previewRect = getDockBounds() ?? event.currentTarget.getBoundingClientRect();
 
 			event.preventDefault();
 			setPreviewCursor("grabbing");

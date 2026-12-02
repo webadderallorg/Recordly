@@ -8,7 +8,10 @@ import {
 } from "react";
 import { getErrorMessage } from "@/hooks/recordingError";
 import { acquireWebcamCapture, type WebcamCapture } from "../../../hooks/webcamCapture";
-import { loadEditorPreferences } from "../../video-editor/editorPreferences";
+import {
+	loadEditorPreferences,
+	saveEditorPreferences,
+} from "../../video-editor/editorPreferences";
 import { canShowFloatingWebcamPreview } from "../floatingWebcamPreview";
 import { useWebcamPreviewGeometry } from "./useWebcamPreviewGeometry";
 import { useWebcamPreviewPointer } from "./useWebcamPreviewPointer";
@@ -20,7 +23,6 @@ export function useWebcamPreviewOverlay({
 	showWebcamControls,
 	webcamPopoverOpen,
 	hudOverlayMousePassthroughSupported,
-	hudBarRef,
 }: {
 	webcamEnabled: boolean;
 	webcamDeviceId?: string;
@@ -56,6 +58,13 @@ export function useWebcamPreviewOverlay({
 	);
 	const webcamPreviewRoundness = webcamPreviewSettings.roundness;
 	const webcamPreviewShape = webcamPreviewSettings.shape;
+	const updateWebcamPreviewSettings = useCallback(
+		(patch: Partial<typeof webcamPreviewSettings>) => {
+			saveEditorPreferences({ webcam: patch });
+			setWebcamPreviewSettings(loadEditorPreferences().webcam);
+		},
+		[],
+	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: Refresh saved camera settings when editor mode or webcam availability changes.
 	useEffect(() => {
 		setWebcamPreviewSettings(loadEditorPreferences().webcam);
@@ -118,7 +127,7 @@ export function useWebcamPreviewOverlay({
 		webcamEnabled &&
 		!webcamRecordingError &&
 		(showRecordingWebcamPreview || (showWebcamControls && webcamPopoverOpen));
-	const geometry = useWebcamPreviewGeometry({ hudBarRef, showRecordingWebcamPreview });
+	const geometry = useWebcamPreviewGeometry({ showRecordingWebcamPreview });
 	const pointer = useWebcamPreviewPointer({
 		webcamEnabled,
 		showRecordingWebcamPreview,
@@ -214,6 +223,7 @@ export function useWebcamPreviewOverlay({
 				: null),
 		webcamPreviewRoundness,
 		webcamPreviewShape,
+		updateWebcamPreviewSettings,
 		showFloatingWebcamPreview,
 		setShowFloatingWebcamPreview,
 		webcamPreviewOffset: geometry.webcamPreviewOffset,

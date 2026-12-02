@@ -68,8 +68,8 @@ describe("normalizeProjectEditor", () => {
 		expect(normalizeProjectEditor({ padding: saved }).padding).toEqual(saved);
 	});
 
-	it("defaults new cameras to circle and resets legacy project radius to its shape default", () => {
-		expect(normalizeProjectEditor({}).webcam.shape).toBe("circle");
+	it("defaults new cameras to a rounded square and resets legacy project radius to its shape default", () => {
+		expect(normalizeProjectEditor({}).webcam.shape).toBe("squircle");
 		const legacy = normalizeProjectEditor({ webcam: { roundness: 100 } as never });
 		expect(legacy.webcam).toMatchObject({
 			shape: "squircle",

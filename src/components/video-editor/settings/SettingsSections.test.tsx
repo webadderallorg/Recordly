@@ -111,7 +111,7 @@ describe("webcam settings controls", () => {
 				.map((element) => (element.props as { label?: string }).label);
 			expect(labels).not.toContain("Webcam Width");
 			expect(labels).not.toContain("Webcam Height");
-			expect(labels).not.toContain("effects.webcamRoundness");
+			expect(labels).toContain("Corner radius");
 			const advanced = webcamView({ advanced: true, webcam });
 			expect(
 				control(advanced, SliderControl, (props) => props.label === "Webcam Width").value,
@@ -121,7 +121,7 @@ describe("webcam settings controls", () => {
 					control(
 						advanced,
 						SliderControl,
-						(props) => props.label === "effects.webcamRoundness",
+						(props) => props.label === "Corner radius",
 					).value,
 				).toBe(69);
 		}

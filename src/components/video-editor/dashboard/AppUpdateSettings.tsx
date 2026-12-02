@@ -22,14 +22,12 @@ export function AppUpdateSettings() {
 	const { t, locale } = useI18n();
 	const [summary, setSummary] = useState<Summary>();
 	const [version, setVersion] = useState("");
-	const [experimental, setExperimental] = useState<boolean>();
 	const [automaticDownloads, setAutomaticDownloads] = useState<boolean>();
 	const [downloadPreferenceError, setDownloadPreferenceError] = useState<string>();
 	const downloadPreferenceRevision = useRef(0);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string>();
 	const [friendlyError, setFriendlyError] = useState(false);
-	const [channelError, setChannelError] = useState<{ message: string; cause?: string }>();
 	const mounted = useRef(false);
 	const root = useRef<HTMLDivElement>(null);
 	const pending = useRef(false);
@@ -50,24 +48,6 @@ export function AppUpdateSettings() {
 						"Update status is unavailable. Try again.",
 					),
 				);
-		}
-	}, [t]);
-	const loadChannel = useCallback(async () => {
-		try {
-			const enabled = await window.electronAPI.getExperimentalUpdatesEnabled();
-			if (mounted.current) {
-				setExperimental(enabled);
-				setChannelError(undefined);
-			}
-		} catch (cause) {
-			if (mounted.current)
-				setChannelError({
-					message: t(
-						"settings.updates.loadFailed",
-						"Could not load the update channel. Try again.",
-					),
-					cause: cause instanceof Error ? cause.message : String(cause),
-				});
 		}
 	}, [t]);
 	const loadDownloadPreference = useCallback(async () => {
@@ -92,7 +72,6 @@ export function AppUpdateSettings() {
 	useEffect(() => {
 		mounted.current = true;
 		void refresh();
-		void loadChannel();
 		void loadDownloadPreference();
 		void window.electronAPI
 			.getAppVersion()
@@ -105,7 +84,6 @@ export function AppUpdateSettings() {
 		const focus = () => {
 			if (!root.current?.closest("[hidden]")) {
 				void refresh();
-				void loadChannel();
 				void loadDownloadPreference();
 			}
 		};
@@ -116,7 +94,7 @@ export function AppUpdateSettings() {
 			dispose?.();
 			window.removeEventListener("focus", focus);
 		};
-	}, [refresh, loadChannel, loadDownloadPreference]);
+	}, [refresh, loadDownloadPreference]);
 	useEffect(() => {
 		if (
 			summary?.status !== "checking" &&
@@ -132,25 +110,20 @@ export function AppUpdateSettings() {
 	}, [summary?.status, refresh]);
 	const run = async (
 		action: () => Promise<void>,
-		area: "updates" | "channel" | "downloads" = "updates",
+		area: "updates" | "downloads" = "updates",
 	) => {
 		if (pending.current) return;
 		pending.current = true;
 		setBusy(true);
 		setFriendlyError(false);
-		if (area === "channel") setChannelError(undefined);
-		else if (area === "downloads") setDownloadPreferenceError(undefined);
+		if (area === "downloads") setDownloadPreferenceError(undefined);
 		else setError(undefined);
 		try {
 			await action();
 			await refresh();
 		} catch (error) {
 			if (mounted.current) {
-				if (area === "channel")
-					setChannelError({
-						message: error instanceof Error ? error.message : String(error),
-					});
-				else if (area === "downloads")
+				if (area === "downloads")
 					setDownloadPreferenceError(
 						t(
 							"settings.updates.downloadPreferenceFailed",
@@ -463,60 +436,6 @@ export function AppUpdateSettings() {
 									variant="secondary"
 									disabled={busy}
 									onClick={() => void loadDownloadPreference()}
-								>
-									{t("settings.application.retry", "Try again")}
-								</Button>
-							)}
-						</div>
-					)}
-				</div>
-				<div className={styles.preferences}>
-					<SettingsRow
-						descriptionInline
-						title={t("settings.updates.experimental", "Experimental updates")}
-						description={t(
-							"settings.appPreferences.experimentalDescription",
-							"Receive preview builds before general release. They may be unstable. Turn this off to return to stable releases; the next compatible stable update will be offered.",
-						)}
-					>
-						<Switch
-							aria-label={t("settings.updates.experimental", "Experimental updates")}
-							checked={experimental ?? false}
-							disabled={experimental === undefined || busy}
-							onCheckedChange={(enabled) =>
-								void run(async () => {
-									const result =
-										await window.electronAPI.setExperimentalUpdatesEnabled(
-											enabled,
-										);
-									if (!result.success)
-										throw Error(
-											t(
-												"settings.updates.saveFailed",
-												"Failed to change the update channel.",
-											),
-										);
-									if (mounted.current) setExperimental(result.enabled);
-								}, "channel")
-							}
-						/>
-					</SettingsRow>
-					{channelError && (
-						<div className="settings-row-note">
-							<p role="alert" className="text-danger">
-								{channelError.message}{" "}
-								<ErrorReportButton
-									error={[channelError.message, channelError.cause]
-										.filter(Boolean)
-										.join("\n")}
-								/>
-							</p>
-							{experimental === undefined && (
-								<Button
-									size="sm"
-									variant="secondary"
-									disabled={busy}
-									onClick={() => void loadChannel()}
 								>
 									{t("settings.application.retry", "Try again")}
 								</Button>

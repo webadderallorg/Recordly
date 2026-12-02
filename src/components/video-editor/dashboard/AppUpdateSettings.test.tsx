@@ -101,27 +101,9 @@ afterEach(() => {
 	for (const slot of state.slots) slot.cleanup?.();
 	vi.unstubAllGlobals();
 });
-it("describes a channel load failure and preserves the underlying cause for reporting", async () => {
-	render();
-	await flush();
+it("does not expose the preview update channel", async () => {
 	const tree = render();
-	const alert = tree.find((node) => node.props?.role === "alert");
-	expect(alert?.props.children[0]).toBe("Could not load the update channel. Try again.");
-	expect(tree.find((node) => node.type === "report")?.props.error).toContain(
-		"IPC channel unavailable",
-	);
-	expect(alert?.props.children[0]).not.toContain("change");
-});
-it("clears the channel error after a successful retry", async () => {
-	render();
 	await flush();
-	const tree = render();
-	vi.mocked(window.electronAPI.getExperimentalUpdatesEnabled).mockResolvedValue(false);
-	const retry = tree.find(
-		(node) => node.type === "button" && node.props.children === "Try again",
-	);
-	expect(retry).toBeDefined();
-	retry?.props.onClick();
-	await flush();
-	expect(render().some((node) => node.props?.role === "alert")).toBe(false);
+	expect(tree.some((node) => node.props.children === "Experimental updates")).toBe(false);
 });
+

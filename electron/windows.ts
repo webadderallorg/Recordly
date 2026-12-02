@@ -77,7 +77,7 @@ let hudOverlayInteractiveBounds: Array<{
 	top: number;
 	right: number;
 	bottom: number;
-	shape?: "ellipse";
+	shape?: "ellipse" | "rect";
 }> | null = null;
 let countdownWindow: BrowserWindow | null = null;
 let capturePickerWindows: BrowserWindow[] = [];
@@ -1561,13 +1561,13 @@ export function createSourceSelectorWindow(): BrowserWindow {
 
 	const win = new BrowserWindow({
 		width: 620,
-		height: 420,
-		minHeight: 350,
-		maxHeight: 500,
+		height: 640,
+		minHeight: 420,
+		maxHeight: 760,
 		x: Math.round((width - 620) / 2),
-		y: Math.round((height - 420) / 2),
+		y: Math.round((height - 640) / 2),
 		frame: false,
-		resizable: false,
+		resizable: true,
 		alwaysOnTop: true,
 		transparent: true,
 		show: false,

@@ -467,17 +467,26 @@ export function WebcamSettings({
 						formatValue={(v) => `${Math.round(v)}px`}
 					/>
 				)}
-				{advanced && webcam?.shape !== "circle" && (
-					<SliderControl
-						label={tSettings("effects.webcamRoundness")}
-						value={webcam?.roundness ?? DEFAULT_WEBCAM_ROUNDNESS}
-						min={0}
-						max={100}
-						step={1}
-						onChange={(v) => updateWebcam({ roundness: v })}
-						formatValue={(v) => `${Math.round(v)}%`}
-					/>
-				)}
+				<SliderControl
+					label={tSettings("effects.webcamRoundness", "Corner radius")}
+					value={
+						webcam?.shape === "circle"
+							? 100
+							: (webcam?.roundness ?? DEFAULT_WEBCAM_ROUNDNESS)
+					}
+					min={0}
+					max={100}
+					step={1}
+					onChange={(v) =>
+						updateWebcam({
+							roundness: v,
+							...(webcam?.shape === "squircle" || webcam?.shape === "circle"
+								? { shape: v >= 100 ? "circle" : "squircle" }
+								: {}),
+						})
+					}
+					formatValue={(v) => `${Math.round(v)}%`}
+				/>
 				{advanced && (
 					<SliderControl
 						label={tSettings("effects.webcamShadow")}

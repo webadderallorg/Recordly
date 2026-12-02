@@ -775,7 +775,7 @@ describe("source-specific webcam metadata", () => {
 		expect(loadEditorPresets()[0].snapshot.webcam).not.toHaveProperty("visibleRanges");
 		expect(loadEditorPresets()[0].snapshot.webcam).not.toHaveProperty("sourcePath");
 		expect(loadEditorPresets()[0].snapshot.webcam).toMatchObject({
-			shape: "circle",
+			shape: "squircle",
 			roundnessVersion: 1,
 		});
 	});
@@ -838,12 +838,12 @@ describe("user preferences stay independent from projects and presets", () => {
 
 describe("camera shape preferences", () => {
 	it("resets legacy roundness and retains overrides from the current version", () => {
-		expect(normalizeEditorPreferences({}).webcam.shape).toBe("circle");
+		expect(normalizeEditorPreferences({}).webcam.shape).toBe("squircle");
 		const legacy = normalizeEditorPreferences({
 			webcam: { size: 60, roundness: 100 } as never,
 		});
 		expect(legacy.webcam).toMatchObject({
-			shape: "circle",
+			shape: "squircle",
 			width: 60,
 			height: 60,
 			roundness: 20,
