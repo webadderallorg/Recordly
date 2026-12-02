@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	DEFAULT_SHORTCUTS,
+	findConflict,
 	matchesShortcut,
 	mergeWithDefaults,
+	OPEN_EXPORT_MENU_SHORTCUT,
 	serializeShortcuts,
 } from "./shortcuts";
 
@@ -225,4 +227,45 @@ it("does not hydrate or migrate over a manual save while the initial load is del
 	expect(saved).toHaveBeenCalledExactlyOnceWith(
 		expect.objectContaining({ version: 1, splitClip: { key: "c" } }),
 	);
+});
+
+describe("open export menu shortcut", () => {
+	const keyEvent = (init: Partial<KeyboardEvent>) =>
+		({
+			altKey: false,
+			ctrlKey: false,
+			metaKey: false,
+			shiftKey: false,
+			...init,
+		}) as KeyboardEvent;
+
+	it("matches Ctrl+E on Windows/Linux and Cmd+E on macOS only", () => {
+		expect(
+			matchesShortcut(
+				keyEvent({ key: "e", ctrlKey: true }),
+				OPEN_EXPORT_MENU_SHORTCUT,
+				false,
+			),
+		).toBe(true);
+		expect(
+			matchesShortcut(keyEvent({ key: "e", metaKey: true }), OPEN_EXPORT_MENU_SHORTCUT, true),
+		).toBe(true);
+		expect(matchesShortcut(keyEvent({ key: "e" }), OPEN_EXPORT_MENU_SHORTCUT, false)).toBe(
+			false,
+		);
+		expect(
+			matchesShortcut(
+				keyEvent({ key: "e", ctrlKey: true, shiftKey: true }),
+				OPEN_EXPORT_MENU_SHORTCUT,
+				false,
+			),
+		).toBe(false);
+	});
+
+	it("is reserved so a configurable action cannot take it", () => {
+		expect(findConflict(OPEN_EXPORT_MENU_SHORTCUT, "addZoom", DEFAULT_SHORTCUTS)).toEqual({
+			type: "fixed",
+			label: "Open Export Menu",
+		});
+	});
 });
