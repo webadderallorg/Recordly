@@ -7,6 +7,7 @@ import {
 	MAX_CURSOR_SAMPLES,
 } from "../constants";
 import { getSourceArea } from "../sourceArea";
+import { parseJsonWithByteOrderMark } from "../utils";
 import {
 	activeCursorSamples,
 	currentCursorVisualType,
@@ -93,8 +94,10 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 
 export async function readRecordedDrawings(videoPath: string): Promise<DrawingStroke[]> {
 	try {
-		const parsed = JSON.parse(await fs.readFile(getTelemetryPathForVideo(videoPath), "utf-8"));
-		return normalizeDrawingStrokes((parsed as { drawings?: unknown } | null)?.drawings);
+		const parsed = parseJsonWithByteOrderMark<{ drawings?: unknown } | null>(
+			await fs.readFile(getTelemetryPathForVideo(videoPath), "utf-8"),
+		);
+		return normalizeDrawingStrokes(parsed?.drawings);
 	} catch {
 		return [];
 	}

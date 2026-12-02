@@ -29,6 +29,7 @@ function input(overrides = {}) {
 		clipRegions: [clip()],
 		cursorTelemetrySourcePath: "/video.mp4",
 		recordingDrawings: [stroke],
+		recordingDrawingsLoadedSourcePath: "/video.mp4",
 		onDrawingBoards: vi.fn(),
 		...overrides,
 	};
@@ -48,6 +49,20 @@ describe("applyRecordedDrawings", () => {
 		expect(
 			applyRecordedDrawings(
 				input({ cursorTelemetrySourcePath: "/other.mp4", onDrawingBoards }),
+			),
+		).toBe(false);
+		expect(onDrawingBoards).not.toHaveBeenCalled();
+	});
+
+	it("keeps waiting while telemetry retries are pending", () => {
+		const onDrawingBoards = vi.fn();
+		expect(
+			applyRecordedDrawings(
+				input({
+					recordingDrawings: [],
+					recordingDrawingsLoadedSourcePath: null,
+					onDrawingBoards,
+				}),
 			),
 		).toBe(false);
 		expect(onDrawingBoards).not.toHaveBeenCalled();

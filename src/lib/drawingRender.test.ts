@@ -17,6 +17,7 @@ function createContext() {
 		lineTo: record("lineTo"),
 		quadraticCurveTo: record("quadraticCurveTo"),
 		rect: record("rect"),
+		clip: record("clip"),
 		ellipse: record("ellipse"),
 		stroke: record("stroke"),
 		lineWidth: 0,
@@ -46,6 +47,15 @@ const strokeCount = (calls: Array<[string, ...unknown[]]>) =>
 	calls.filter(([name]) => name === "stroke").length;
 
 describe("drawDrawingStrokes", () => {
+	it("clips to the annotation bounds", () => {
+		const { ctx, calls } = createContext();
+		drawDrawingStrokes(ctx, [stroke()], 800, 400, 3000);
+		const names = calls.map(([name]) => name);
+		expect(calls.find(([name]) => name === "rect")?.slice(1)).toEqual([0, 0, 800, 400]);
+		expect(names.indexOf("clip")).toBeGreaterThan(-1);
+		expect(names.indexOf("clip")).toBeLessThan(names.indexOf("stroke"));
+	});
+
 	it("draws nothing before a stroke starts or after it is removed", () => {
 		const before = createContext();
 		drawDrawingStrokes(before.ctx, [stroke()], 1000, 500, 999);
@@ -74,7 +84,12 @@ describe("drawDrawingStrokes", () => {
 	it("scales points to the frame and the width to the frame width", () => {
 		const { ctx, calls, state } = createContext();
 		drawDrawingStrokes(ctx, [stroke({ tool: "rectangle" })], 2000, 1000, 3000);
-		expect(calls.find(([name]) => name === "rect")?.slice(1)).toEqual([0, 0, 2000, 1000]);
+		expect(
+			calls
+				.filter(([name]) => name === "rect")
+				.at(-1)
+				?.slice(1),
+		).toEqual([0, 0, 2000, 1000]);
 		expect(strokeCount(calls)).toBe(1);
 		expect(state.lineWidth).toBe(20);
 	});

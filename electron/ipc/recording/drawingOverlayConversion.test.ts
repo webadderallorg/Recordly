@@ -61,6 +61,20 @@ describe("convertOverlayStrokes", () => {
 		expect(stroke.width).toBeCloseTo(0.006);
 	});
 
+	it("measures width through the frame even when its mapping clamps outside it", () => {
+		// The recording covers x 0-500 of a 2000 px display; points beyond it clamp to 1.
+		const [stroke] = convertOverlayStrokes(
+			[raw],
+			context({
+				normalizePoint: (point: { x: number; y: number }) => ({
+					cx: Math.min(1, Math.max(0, (point.x - 100) / 500)),
+					cy: (point.y - 50) / display.height,
+				}),
+			}),
+		);
+		expect(stroke.width).toBeCloseTo(6 / 500);
+	});
+
 	it("skips malformed entries", () => {
 		expect(convertOverlayStrokes("nope", context())).toEqual([]);
 		expect(

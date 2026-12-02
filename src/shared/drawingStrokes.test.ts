@@ -64,10 +64,17 @@ describe("normalizeDrawingStrokes", () => {
 		]);
 	});
 
-	it("limits the points kept per stroke and ignores non arrays", () => {
-		const points = Array.from({ length: MAX_POINTS_PER_STROKE + 50 }, () => [0.5, 0.5]);
+	it("resamples long strokes and keeps their endpoints", () => {
+		const total = MAX_POINTS_PER_STROKE * 2 + 1;
+		const points = Array.from({ length: total }, (_, index) => [index / (total - 1), 0.5]);
 		const [result] = normalizeDrawingStrokes([stroke({ points: points as never })]);
 		expect(result.points).toHaveLength(MAX_POINTS_PER_STROKE);
+		expect(result.points[0]).toEqual([0, 0.5]);
+		expect(result.points.at(-1)).toEqual([1, 0.5]);
+		expect(result.points[MAX_POINTS_PER_STROKE / 2]?.[0]).toBeCloseTo(0.5, 2);
+	});
+
+	it("ignores non arrays", () => {
 		expect(normalizeDrawingStrokes({ strokes: [] })).toEqual([]);
 	});
 });

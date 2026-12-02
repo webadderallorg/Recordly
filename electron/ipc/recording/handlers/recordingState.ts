@@ -96,7 +96,8 @@ export function applyRecordingState(
 	}
 
 	setRecordingZoomShortcutActive(recording);
-	setRecordingDrawingShortcutActive(recording);
+	// Portal captures run no cursor clock, so strokes could not be timed against the video.
+	setRecordingDrawingShortcutActive(recording, !isLinuxPortalCaptureActive());
 	if (!recording) recordingFocus.stop();
 	const source = selectedSource || { name: "Screen" };
 	const recordingArea = recording ? getSourceArea(selectedSource) : null;

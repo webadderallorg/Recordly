@@ -14,6 +14,8 @@ interface Input {
 	clipRegions: ClipRegion[];
 	cursorTelemetrySourcePath: string | null;
 	recordingDrawings: DrawingStroke[];
+	/** Source path whose telemetry finished loading, so retries do not look like an empty take. */
+	recordingDrawingsLoadedSourcePath: string | null;
 	onDrawingBoards: (boards: DrawingBoard[]) => void;
 }
 
@@ -33,7 +35,11 @@ export function applyRecordedDrawings(input: Input): boolean {
 		(clip.speed ?? 1) !== 1
 	)
 		return true;
-	if (input.cursorTelemetrySourcePath !== input.sourcePath) return false;
+	if (
+		input.cursorTelemetrySourcePath !== input.sourcePath ||
+		input.recordingDrawingsLoadedSourcePath !== input.sourcePath
+	)
+		return false;
 	const boards = groupStrokesIntoBoards(input.recordingDrawings, Math.round(input.totalMs));
 	if (boards.length > 0) input.onDrawingBoards(boards);
 	return true;

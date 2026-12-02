@@ -23,6 +23,15 @@ const DRAWING_OVERLAY_SCRIPT = String.raw`
 	let active = null;
 	let pointer = { x: -100, y: -100 };
 
+	// The main process reads these as they happen, so closing the board never loses a stroke.
+	let lastPush = 0;
+	const push = (force) => {
+		const now = Date.now();
+		if (!force && now - lastPush < 40) return;
+		lastPush = now;
+		console.debug("recordly-draw:" + JSON.stringify(strokes));
+	};
+
 	const resize = () => {
 		const ratio = window.devicePixelRatio || 1;
 		canvas.width = Math.ceil(window.innerWidth * ratio);
@@ -126,6 +135,7 @@ const DRAWING_OVERLAY_SCRIPT = String.raw`
 		};
 		strokes.push(active);
 		render();
+		push(true);
 	});
 
 	canvas.addEventListener("pointermove", (event) => {
@@ -146,12 +156,14 @@ const DRAWING_OVERLAY_SCRIPT = String.raw`
 		}
 		active.endAt = Date.now();
 		render();
+		push(false);
 	});
 
 	const finish = () => {
 		if (!active) return;
 		active.endAt = Date.now();
 		active = null;
+		push(true);
 	};
 	canvas.addEventListener("pointerup", finish);
 	canvas.addEventListener("pointercancel", finish);
@@ -168,10 +180,13 @@ const DRAWING_OVERLAY_SCRIPT = String.raw`
 			for (let i = strokes.length - 1; i >= 0; i -= 1) {
 				if (strokes[i].removedAt === null) {
 					strokes[i].removedAt = Date.now();
+					// A stroke removed mid-drag is over: later pointer events must not extend it.
+					if (strokes[i] === active) finish();
 					break;
 				}
 			}
 			render();
+			push(true);
 			return;
 		}
 		if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -182,7 +197,9 @@ const DRAWING_OVERLAY_SCRIPT = String.raw`
 		else if (key === "e" || key === "delete") {
 			const now = Date.now();
 			for (const stroke of strokes) if (stroke.removedAt === null) stroke.removedAt = now;
+			finish();
 			render();
+			push(true);
 		} else if (key === "[" || key === "-") size = Math.max(2, size - 1);
 		else if (key === "]" || key === "=" || key === "+") size = Math.min(40, size + 1);
 		updateCursor();

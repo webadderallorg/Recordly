@@ -46,6 +46,16 @@ export function isDrawingTool(value: unknown): value is DrawingTool {
 	return typeof value === "string" && (DRAWING_TOOLS as readonly string[]).includes(value);
 }
 
+/** Evenly thin a long path, keeping both endpoints, instead of cutting off its tail. */
+function resamplePoints(points: Array<[number, number]>, limit: number) {
+	if (points.length <= limit) return points;
+	const last = points.length - 1;
+	return Array.from(
+		{ length: limit },
+		(_, index) => points[Math.round((index * last) / (limit - 1))],
+	);
+}
+
 /** Clean untrusted stroke data from a sidecar file or project into render-safe strokes. */
 export function normalizeDrawingStrokes(raw: unknown): DrawingStroke[] {
 	if (!Array.isArray(raw)) return [];
@@ -56,9 +66,8 @@ export function normalizeDrawingStrokes(raw: unknown): DrawingStroke[] {
 		const candidate = entry as Partial<DrawingStroke>;
 		if (!isDrawingTool(candidate.tool) || !Array.isArray(candidate.points)) continue;
 
-		const points: Array<[number, number]> = [];
+		let points: Array<[number, number]> = [];
 		for (const point of candidate.points) {
-			if (points.length >= MAX_POINTS_PER_STROKE) break;
 			if (!Array.isArray(point) || point.length < 2) continue;
 			const x = finiteOr(point[0], Number.NaN);
 			const y = finiteOr(point[1], Number.NaN);
@@ -66,6 +75,7 @@ export function normalizeDrawingStrokes(raw: unknown): DrawingStroke[] {
 			points.push([clamp(x, 0, 1), clamp(y, 0, 1)]);
 		}
 		if (points.length === 0) continue;
+		points = resamplePoints(points, MAX_POINTS_PER_STROKE);
 
 		const startMs = Math.max(0, finiteOr(candidate.startMs, 0));
 		const endMs = Math.max(startMs, finiteOr(candidate.endMs, startMs));

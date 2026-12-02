@@ -3,6 +3,7 @@ import type { DrawingStroke } from "../../../src/shared/drawingStrokes";
 import {
 	getCursorCaptureElapsedMs,
 	getNormalizedCursorPoint,
+	isCursorCapturePaused,
 	setRecordingDrawings,
 } from "../cursor/telemetry";
 import { convertOverlayStrokes } from "./drawingOverlayConversion";
@@ -10,6 +11,7 @@ import { buildDrawingOverlayHtml } from "./drawingOverlayPage";
 
 const accelerator = "CommandOrControl+Alt+D";
 const SYNC_INTERVAL_MS = 250;
+const PUSH_PREFIX = "recordly-draw:";
 
 interface OverlaySession {
 	window: BrowserWindow;
@@ -41,6 +43,12 @@ function convertSession(active: OverlaySession, closeAtMs: number) {
 async function syncStrokes() {
 	const active = session;
 	if (!active || active.window.isDestroyed()) return;
+	// Pausing shifts the recording clock, so strokes drawn so far are committed now
+	// instead of being converted again after a resume.
+	if (isCursorCapturePaused()) {
+		closeDrawingOverlay();
+		return;
+	}
 	try {
 		active.raw = await active.window.webContents.executeJavaScript(
 			"window.__recordlyDraw ? window.__recordlyDraw.snapshot() : []",
@@ -48,7 +56,7 @@ async function syncStrokes() {
 	} catch {
 		return;
 	}
-	if (session === active) {
+	if (session === active && !isCursorCapturePaused()) {
 		setRecordingDrawings([...finishedStrokes, ...convertSession(active, Date.now())]);
 	}
 }
@@ -102,6 +110,18 @@ async function openDrawingOverlay() {
 			closeDrawingOverlay();
 		}
 	});
+	window.webContents.on("console-message", (event) => {
+		const message = (event as unknown as { message?: unknown }).message;
+		if (typeof message !== "string" || !message.startsWith(PUSH_PREFIX)) return;
+		const active = session;
+		if (!active || active.window !== window) return;
+		try {
+			active.raw = JSON.parse(message.slice(PUSH_PREFIX.length));
+		} catch {
+			return;
+		}
+		setRecordingDrawings([...finishedStrokes, ...convertSession(active, Date.now())]);
+	});
 	window.on("closed", () => {
 		if (session?.window === window) closeDrawingOverlay();
 	});
@@ -123,11 +143,12 @@ async function openDrawingOverlay() {
 
 export function toggleDrawingOverlay() {
 	if (session) closeDrawingOverlay();
-	else void openDrawingOverlay();
+	else if (!isCursorCapturePaused()) void openDrawingOverlay();
 }
 
 /** Draw mode is only available while a recording is running. */
-export function setRecordingDrawingShortcutActive(active: boolean) {
+export function setRecordingDrawingShortcutActive(active: boolean, available = true) {
+	if (active && !available) active = false;
 	if (active === shortcutRegistered) return;
 	if (!active) {
 		globalShortcut.unregister(accelerator);

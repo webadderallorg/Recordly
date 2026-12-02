@@ -131,6 +131,11 @@ export function drawDrawingStrokes(
 	height: number,
 	timeMs: number,
 ) {
+	ctx.save();
+	// Preview and export share the annotation bounds, so round caps never spill outside them.
+	ctx.beginPath();
+	ctx.rect(0, 0, width, height);
+	ctx.clip();
 	for (const stroke of strokes) {
 		if (timeMs < stroke.startMs) continue;
 		if (stroke.removedMs !== undefined && timeMs >= stroke.removedMs) continue;
@@ -138,4 +143,5 @@ export function drawDrawingStrokes(
 		const progress = duration > 0 ? Math.min(1, (timeMs - stroke.startMs) / duration) : 1;
 		drawStroke(ctx, stroke, width, height, progress);
 	}
+	ctx.restore();
 }

@@ -160,6 +160,7 @@ export function EditorShell(props: Props) {
 		clipRegions: timeline.clipRegions,
 		cursorTelemetrySourcePath: timeline.cursorTelemetrySourcePath,
 		recordingDrawings: editing.cursor.recordingDrawings,
+		recordingDrawingsLoadedSourcePath: editing.cursor.recordingDrawingsLoadedSourcePath,
 		onDrawingBoards: editing.annotationCommands.handleDrawingBoardsImported,
 	});
 	const openDashboard = (section: "projects" | "settings" = "projects") => {

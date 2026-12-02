@@ -24,23 +24,31 @@ interface ConversionContext {
 }
 
 /**
+ * Normalized frame width per display pixel. The recorded frame can be a window or
+ * an area smaller than the display and the mapping clamps outside it, so probe
+ * across the display until both ends land strictly inside the frame.
+ */
+function measureHorizontalScale({ displayOrigin, displaySize, normalizePoint }: ConversionContext) {
+	const probe = Math.max(1, displaySize.width / 100);
+	const y = displayOrigin.y + displaySize.height / 2;
+	for (let step = 1; step < 20; step += 1) {
+		const x = displayOrigin.x + (displaySize.width * step) / 20;
+		const from = normalizePoint({ x, y }).cx;
+		const to = normalizePoint({ x: x + probe, y }).cx;
+		if (from > 0 && to < 1 && to > from) return (to - from) / probe;
+	}
+	return 1 / displaySize.width;
+}
+
+/**
  * Turn overlay strokes into recording-relative strokes. A stroke that is still
  * visible when the overlay closes is removed at `closeAtMs`.
  */
 export function convertOverlayStrokes(raw: unknown, context: ConversionContext): DrawingStroke[] {
 	if (!Array.isArray(raw)) return [];
-	const { displayOrigin, displaySize, normalizePoint, toElapsedMs, closeAtMs } = context;
+	const { displayOrigin, normalizePoint, toElapsedMs, closeAtMs } = context;
 
-	// Stroke width is measured across the recorded frame, which can be a window or
-	// an area smaller than the display, so measure it at the middle of the display.
-	const middle = {
-		x: displayOrigin.x + displaySize.width / 2,
-		y: displayOrigin.y + displaySize.height / 2,
-	};
-	const widthProbe = Math.max(1, displaySize.width / 100);
-	const probeRatio =
-		(normalizePoint({ x: middle.x + widthProbe, y: middle.y }).cx - normalizePoint(middle).cx) /
-		widthProbe;
+	const probeRatio = measureHorizontalScale(context);
 
 	const converted = raw.flatMap((entry) => {
 		const stroke = entry as Partial<OverlayStroke> | null;
