@@ -265,7 +265,8 @@
 	"timeline": {
 		"expand": "Zeitleiste erweitern",
 		"collapse": "Zeitleiste reduzieren",
-		"unsupportedSpeed": "Diese Geschwindigkeit wird auf diesem Gerät für die Vorschau nicht unterstützt."
+		"unsupportedSpeed": "Diese Geschwindigkeit wird auf diesem Gerät für die Vorschau nicht unterstützt.",
+		"fillersSilencesRemoved": "Entfernt: Füllwörter {{fillers}}, Pausen {{silences}} ({{seconds}} s)"
 	},
 	"openRecordingsFolder": "Aufnahmeordner öffnen",
 	"theme": {
