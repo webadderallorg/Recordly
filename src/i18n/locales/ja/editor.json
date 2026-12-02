@@ -266,7 +266,7 @@
 		"expand": "タイムラインを展開",
 		"collapse": "タイムラインを折りたたむ",
 		"unsupportedSpeed": "このデバイスでは、この速度でプレビューできません。",
-		"fillersSilencesRemoved": "フィラー {{fillers}} 件と間 {{silences}} 件を削除しました（{{seconds}} 秒）"
+		"fillersSilencesRemoved": "削除しました：フィラー {{fillers}} 件、間 {{silences}} 件（{{seconds}} 秒）"
 	},
 	"openRecordingsFolder": "録画フォルダーを開く",
 	"theme": {

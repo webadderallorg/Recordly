@@ -238,7 +238,7 @@
 		"downloading": "Downloaden...",
 		"deleteModel": "Model verwijderen",
 		"removeFillersSilences": "Stopwoorden en stiltes verwijderen",
-		"removeFillersSilencesPreview": "{{fillers}} stopwoorden, {{silences}} lange pauzes, {{seconds}} s",
+		"removeFillersSilencesPreview": "Stopwoorden: {{fillers}}, lange pauzes: {{silences}}, {{seconds}} s",
 		"removeFillersSilencesNone": "Geen stopwoorden of lange pauzes gevonden",
 		"clearModel": "Model wissen",
 		"downloadModel": "Model downloaden",

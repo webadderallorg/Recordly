@@ -4,7 +4,6 @@ import {
 	findRemovalRanges,
 	isFillerWord,
 	planSourceRangeRemoval,
-	restrictRangesToClips,
 	summarizeRemovalRanges,
 } from "./fillerSilenceRemoval";
 import { packClipSequence } from "./clipSequence";
@@ -72,7 +71,7 @@ describe("findRemovalRanges", () => {
 		expect(ranges).toEqual([]);
 	});
 
-	it("folds a filler inside a long pause into one silence range", () => {
+	it("reports a filler inside a long pause as its own detection", () => {
 		const ranges = findRemovalRanges([
 			cue([
 				["hello", 0, 500],
@@ -80,7 +79,41 @@ describe("findRemovalRanges", () => {
 				["world", 4000, 4500],
 			]),
 		]);
-		expect(ranges).toEqual([{ startMs: 650, endMs: 3850, kind: "silence" }]);
+		expect(ranges).toEqual([
+			{ startMs: 650, endMs: 3850, kind: "silence" },
+			{ startMs: 1500, endMs: 1800, kind: "filler" },
+		]);
+	});
+
+	it("never cuts through a cue that has no word timings", () => {
+		const untimed: CaptionCue = {
+			id: "manual",
+			startMs: 1000,
+			endMs: 2000,
+			text: "added by hand",
+		};
+		const ranges = findRemovalRanges([
+			cue([
+				["hello", 0, 500],
+				["world", 3500, 4000],
+			]),
+			untimed,
+		]);
+		expect(ranges).toEqual([{ startMs: 2150, endMs: 3350, kind: "silence" }]);
+	});
+
+	it("keeps a retained filler out of the pause when fillers are not removed", () => {
+		const ranges = findRemovalRanges(
+			[
+				cue([
+					["a", 0, 100],
+					["uh", 150, 300],
+					["b", 5000, 5100],
+				]),
+			],
+			{ ...DEFAULT_REMOVAL_OPTIONS, removeFillers: false },
+		);
+		expect(ranges).toEqual([{ startMs: 450, endMs: 4850, kind: "silence" }]);
 	});
 
 	it("respects disabled categories and ignores cues without word timing", () => {
@@ -93,7 +126,7 @@ describe("findRemovalRanges", () => {
 			...DEFAULT_REMOVAL_OPTIONS,
 			removeFillers: false,
 		});
-		expect(noFillers.every((range) => range.kind === "silence")).toBe(true);
+		expect(noFillers).toEqual([{ startMs: 450, endMs: 4850, kind: "silence" }]);
 		const noSilences = findRemovalRanges([words], {
 			...DEFAULT_REMOVAL_OPTIONS,
 			removeSilences: false,
@@ -101,14 +134,37 @@ describe("findRemovalRanges", () => {
 		expect(noSilences).toEqual([{ startMs: 150, endMs: 300, kind: "filler" }]);
 		expect(findRemovalRanges([{ id: "x", startMs: 0, endMs: 1, text: "um" }])).toEqual([]);
 	});
+});
 
-	it("summarizes ranges", () => {
-		expect(
-			summarizeRemovalRanges([
-				{ startMs: 0, endMs: 100, kind: "filler" },
-				{ startMs: 500, endMs: 1500, kind: "silence" },
-			]),
-		).toEqual({ fillerCount: 1, silenceCount: 1, removedMs: 1100 });
+describe("summarizeRemovalRanges", () => {
+	const ranges = [
+		{ startMs: 500, endMs: 1500, kind: "silence" as const },
+		{ startMs: 800, endMs: 900, kind: "filler" as const },
+		{ startMs: 50000, endMs: 51000, kind: "silence" as const },
+	];
+
+	it("counts each detection once and ignores ranges outside the footage", () => {
+		expect(summarizeRemovalRanges(ranges, [clip()])).toEqual({
+			fillerCount: 1,
+			silenceCount: 1,
+			removedMs: 1000,
+		});
+	});
+
+	it("reports timeline time for sped-up clips", () => {
+		const summary = summarizeRemovalRanges(
+			[{ startMs: 4000, endMs: 6000, kind: "silence" }],
+			[clip({ endMs: 5000, speed: 2, sourceStartMs: 0 })],
+		);
+		expect(summary.removedMs).toBe(1000);
+	});
+
+	it("reports nothing once the footage is gone", () => {
+		expect(summarizeRemovalRanges(ranges, [])).toEqual({
+			fillerCount: 0,
+			silenceCount: 0,
+			removedMs: 0,
+		});
 	});
 });
 
@@ -125,21 +181,6 @@ describe("findRemovalRanges overlap handling", () => {
 	});
 });
 
-describe("restrictRangesToClips", () => {
-	it("drops ranges outside the clips and clamps partial overlaps", () => {
-		const clips = [clip({ endMs: 2000 })];
-		expect(
-			restrictRangesToClips(
-				[
-					{ startMs: 1500, endMs: 2500, kind: "silence" },
-					{ startMs: 5000, endMs: 6000, kind: "filler" },
-				],
-				clips,
-			),
-		).toEqual([{ startMs: 1500, endMs: 2000, kind: "silence" }]);
-	});
-});
-
 describe("planSourceRangeRemoval", () => {
 	it("returns null when nothing overlaps a clip", () => {
 		expect(
@@ -152,6 +193,15 @@ describe("planSourceRangeRemoval", () => {
 		expect(
 			planSourceRangeRemoval({ clipRegions: [clip()], ranges: [], createId: createIds() }),
 		).toBeNull();
+	});
+
+	it("returns an empty sequence when every clip is cut out", () => {
+		const plan = planSourceRangeRemoval({
+			clipRegions: [clip({ startMs: 0, endMs: 250, sourceStartMs: 250 })],
+			ranges: [{ startMs: 250, endMs: 500, kind: "filler" }],
+			createId: createIds(),
+		});
+		expect(plan).toEqual({ pieces: [], inheritedFrom: {} });
 	});
 
 	it("splits a clip around a removed range and packs without a gap", () => {

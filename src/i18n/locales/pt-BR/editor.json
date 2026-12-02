@@ -266,7 +266,7 @@
 		"expand": "Expandir linha do tempo",
 		"collapse": "Recolher linha do tempo",
 		"unsupportedSpeed": "Esta velocidade não é compatível com a prévia neste dispositivo.",
-		"fillersSilencesRemoved": "{{fillers}} vícios de linguagem e {{silences}} pausas removidos ({{seconds}} s)"
+		"fillersSilencesRemoved": "Removido: vícios de linguagem {{fillers}}, pausas {{silences}} ({{seconds}} s)"
 	},
 	"openRecordingsFolder": "Abrir pasta de gravações",
 	"theme": {

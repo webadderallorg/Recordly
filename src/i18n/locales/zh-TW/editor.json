@@ -266,7 +266,7 @@
 		"expand": "展開時間軸",
 		"collapse": "收合時間軸",
 		"unsupportedSpeed": "此裝置不支援以此速度預覽。",
-		"fillersSilencesRemoved": "已移除 {{fillers}} 個贅詞和 {{silences}} 段停頓（{{seconds}} 秒）"
+		"fillersSilencesRemoved": "已移除：贅詞 {{fillers}} 個，停頓 {{silences}} 段（{{seconds}} 秒）"
 	},
 	"openRecordingsFolder": "開啟錄影資料夾",
 	"theme": {

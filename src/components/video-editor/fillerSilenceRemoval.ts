@@ -40,17 +40,29 @@ interface TimedWord {
 	text: string;
 	startMs: number;
 	endMs: number;
+	/** Whole-cue stand-in for speech without word timings; never a filler. */
+	cue?: boolean;
 }
 
+function isTimed(word: { startMs: number; endMs: number }) {
+	return (
+		Number.isFinite(word.startMs) && Number.isFinite(word.endMs) && word.endMs > word.startMs
+	);
+}
+
+/**
+ * Cues without word timings (manual captions) still mark speech. Their whole span
+ * counts as one spoken word so a pause is never cut through them.
+ */
 function collectWords(cues: CaptionCue[]): TimedWord[] {
 	return cues
-		.flatMap((cue) => cue.words ?? [])
-		.filter(
-			(word) =>
-				Number.isFinite(word.startMs) &&
-				Number.isFinite(word.endMs) &&
-				word.endMs > word.startMs,
-		)
+		.flatMap((cue): TimedWord[] => {
+			const timed = (cue.words ?? []).filter(isTimed);
+			if (timed.length > 0) return timed;
+			return isTimed(cue)
+				? [{ text: cue.text, startMs: cue.startMs, endMs: cue.endMs, cue: true }]
+				: [];
+		})
 		.sort((left, right) => left.startMs - right.startMs);
 }
 
@@ -60,7 +72,6 @@ function mergeRanges(ranges: SourceRemovalRange[]): SourceRemovalRange[] {
 		const previous = merged[merged.length - 1];
 		if (previous && range.startMs <= previous.endMs) {
 			previous.endMs = Math.max(previous.endMs, range.endMs);
-			if (range.kind === "silence") previous.kind = "silence";
 		} else {
 			merged.push({ ...range });
 		}
@@ -89,7 +100,7 @@ export function findRemovalRanges(
 	};
 
 	for (const word of words) {
-		if (isFillerWord(word.text)) {
+		if (options.removeFillers && !word.cue && isFillerWord(word.text)) {
 			fillersSincePrevious.push(word);
 			continue;
 		}
@@ -107,35 +118,47 @@ export function findRemovalRanges(
 	}
 	flushFillers();
 
-	return mergeRanges(ranges).map((range) => ({
-		...range,
-		startMs: Math.round(range.startMs),
-		endMs: Math.round(range.endMs),
+	// Detections stay separate so the preview can count each filler and pause. Overlaps
+	// are merged only when the cuts are applied.
+	return ranges
+		.map((range) => ({
+			...range,
+			startMs: Math.round(range.startMs),
+			endMs: Math.round(range.endMs),
+		}))
+		.sort((left, right) => left.startMs - right.startMs);
+}
+
+function clipSpeed(clip: ClipRegion) {
+	return Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
+}
+
+/**
+ * What applying the ranges to these clips would remove. Counts are per detection
+ * that still overlaps footage in a clip; `removedMs` is timeline time, so it
+ * follows clip speed and counts overlapping detections once.
+ */
+export function summarizeRemovalRanges(ranges: SourceRemovalRange[], clips: ClipRegion[]) {
+	const spans = clips.map((clip) => ({
+		startMs: getClipSourceStartMs(clip),
+		endMs: getClipSourceEndMs(clip),
+		speed: clipSpeed(clip),
 	}));
-}
-
-/** Keep only the parts of the ranges that still fall inside a clip's source footage. */
-export function restrictRangesToClips(
-	ranges: SourceRemovalRange[],
-	clips: ClipRegion[],
-): SourceRemovalRange[] {
-	return ranges.flatMap((range) =>
-		clips.flatMap((clip) => {
-			const startMs = Math.max(range.startMs, getClipSourceStartMs(clip));
-			const endMs = Math.min(range.endMs, getClipSourceEndMs(clip));
-			return endMs > startMs ? [{ ...range, startMs, endMs }] : [];
-		}),
-	);
-}
-
-export function summarizeRemovalRanges(ranges: SourceRemovalRange[]) {
+	const overlapsFootage = (range: SourceRemovalRange) =>
+		spans.some((span) => range.startMs < span.endMs && range.endMs > span.startMs);
 	let fillerCount = 0;
 	let silenceCount = 0;
-	let removedMs = 0;
-	for (const range of ranges) {
+	for (const range of ranges.filter(overlapsFootage)) {
 		if (range.kind === "filler") fillerCount += 1;
 		else silenceCount += 1;
-		removedMs += range.endMs - range.startMs;
+	}
+	let removedMs = 0;
+	for (const range of mergeRanges(ranges)) {
+		for (const span of spans) {
+			const overlapMs =
+				Math.min(range.endMs, span.endMs) - Math.max(range.startMs, span.startMs);
+			if (overlapMs > 0) removedMs += overlapMs / span.speed;
+		}
 	}
 	return { fillerCount, silenceCount, removedMs };
 }
@@ -192,5 +215,5 @@ export function planSourceRangeRemoval(params: {
 		});
 	}
 
-	return changed && pieces.length > 0 ? { pieces, inheritedFrom } : null;
+	return changed ? { pieces, inheritedFrom } : null;
 }

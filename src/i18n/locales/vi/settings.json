@@ -266,7 +266,7 @@
 		"downloading": "Đang tải xuống...",
 		"deleteModel": "Xóa mô hình",
 		"removeFillersSilences": "Xóa từ đệm và quãng lặng",
-		"removeFillersSilencesPreview": "{{fillers}} từ đệm, {{silences}} quãng lặng dài, {{seconds}} giây",
+		"removeFillersSilencesPreview": "Từ đệm: {{fillers}}, quãng lặng dài: {{silences}}, {{seconds}} giây",
 		"removeFillersSilencesNone": "Không tìm thấy từ đệm hoặc quãng lặng dài",
 		"clearModel": "Xóa mô hình khỏi máy",
 		"downloadModel": "Tải mô hình xuống",

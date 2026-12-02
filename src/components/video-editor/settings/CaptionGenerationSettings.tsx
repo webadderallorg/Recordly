@@ -20,7 +20,6 @@ import {
 import { applyCaptionPreset } from "../captionPresets";
 import {
 	findRemovalRanges,
-	restrictRangesToClips,
 	summarizeRemovalRanges,
 	type SourceRemovalRange,
 } from "../fillerSilenceRemoval";
@@ -100,11 +99,9 @@ export function CaptionGenerationSettings({
 	const modelReady = Boolean(whisperModelPath) && whisperModelDownloadStatus === "downloaded";
 	const isBusy = isGeneratingCaptions || isDownloading || captionModelLoading;
 	const model = getCaptionModel(captionModelId);
-	const detectedRanges = findRemovalRanges(captionCues);
-	const removalRanges = clipRegions
-		? restrictRangesToClips(detectedRanges, clipRegions)
-		: detectedRanges;
-	const removalSummary = summarizeRemovalRanges(removalRanges);
+	const removalRanges = findRemovalRanges(captionCues);
+	const removalSummary = summarizeRemovalRanges(removalRanges, clipRegions ?? []);
+	const nothingToRemove = removalSummary.fillerCount + removalSummary.silenceCount === 0;
 
 	return (
 		<section className="flex flex-col gap-5">
@@ -215,9 +212,7 @@ export function CaptionGenerationSettings({
 						<Button
 							type="button"
 							variant="outline"
-							disabled={
-								removalRanges.length === 0 || isBusy || !onRemoveFillersAndSilences
-							}
+							disabled={nothingToRemove || isBusy || !onRemoveFillersAndSilences}
 							onClick={() => onRemoveFillersAndSilences?.(removalRanges)}
 							className="h-auto min-h-9 w-full whitespace-normal px-3 py-2 text-sm"
 						>
@@ -227,18 +222,21 @@ export function CaptionGenerationSettings({
 							)}
 						</Button>
 						<p className="text-[11px] leading-relaxed text-muted-foreground">
-							{removalRanges.length === 0
+							{nothingToRemove
 								? tSettings(
 										"captions.removeFillersSilencesNone",
 										"No filler words or long pauses found",
 									)
 								: tSettings(
 										"captions.removeFillersSilencesPreview",
-										"{{fillers}} filler words, {{silences}} long pauses, {{seconds}}s",
+										"Filler words: {{fillers}}, long pauses: {{silences}}, {{seconds}}s",
 										{
 											fillers: removalSummary.fillerCount,
 											silences: removalSummary.silenceCount,
-											seconds: (removalSummary.removedMs / 1000).toFixed(1),
+											seconds: formatNumber(
+												removalSummary.removedMs / 1000,
+												1,
+											),
 										},
 									)}
 						</p>

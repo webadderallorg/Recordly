@@ -238,7 +238,7 @@
 		"downloading": "下載中……",
 		"deleteModel": "刪除模型",
 		"removeFillersSilences": "移除贅詞和靜音",
-		"removeFillersSilencesPreview": "{{fillers}} 個贅詞，{{silences}} 段長停頓，共 {{seconds}} 秒",
+		"removeFillersSilencesPreview": "贅詞 {{fillers}} 個，長停頓 {{silences}} 段，共 {{seconds}} 秒",
 		"removeFillersSilencesNone": "未發現贅詞或長停頓",
 		"clearModel": "清除模型",
 		"downloadModel": "下載模型",

@@ -238,7 +238,7 @@
 		"downloading": "Wird heruntergeladen...",
 		"deleteModel": "Modell löschen",
 		"removeFillersSilences": "Füllwörter und Pausen entfernen",
-		"removeFillersSilencesPreview": "{{fillers}} Füllwörter, {{silences}} lange Pausen, {{seconds}} s",
+		"removeFillersSilencesPreview": "Füllwörter: {{fillers}}, lange Pausen: {{silences}}, {{seconds}} s",
 		"removeFillersSilencesNone": "Keine Füllwörter oder langen Pausen gefunden",
 		"clearModel": "Modell entfernen",
 		"downloadModel": "Modell herunterladen",

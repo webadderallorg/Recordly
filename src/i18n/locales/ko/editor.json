@@ -266,7 +266,7 @@
 		"expand": "타임라인 펼치기",
 		"collapse": "타임라인 접기",
 		"unsupportedSpeed": "이 기기에서는 이 속도로 미리보기를 재생할 수 없습니다.",
-		"fillersSilencesRemoved": "군더더기 말 {{fillers}}개와 정적 {{silences}}개를 제거했습니다({{seconds}}초)"
+		"fillersSilencesRemoved": "제거함: 군더더기 말 {{fillers}}개, 정적 {{silences}}개({{seconds}}초)"
 	},
 	"openRecordingsFolder": "녹화 폴더 열기",
 	"theme": {

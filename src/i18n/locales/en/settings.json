@@ -266,7 +266,7 @@
 		"downloading": "Downloading...",
 		"deleteModel": "Delete Model",
 		"removeFillersSilences": "Remove fillers and silences",
-		"removeFillersSilencesPreview": "{{fillers}} filler words, {{silences}} long pauses, {{seconds}}s",
+		"removeFillersSilencesPreview": "Filler words: {{fillers}}, long pauses: {{silences}}, {{seconds}}s",
 		"removeFillersSilencesNone": "No filler words or long pauses found",
 		"clearModel": "Clear Model",
 		"downloadModel": "Download Model",

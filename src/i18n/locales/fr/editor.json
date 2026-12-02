@@ -266,7 +266,7 @@
 		"expand": "Développer la timeline",
 		"collapse": "Réduire la timeline",
 		"unsupportedSpeed": "Cette vitesse n’est pas prise en charge pour l’aperçu sur cet appareil.",
-		"fillersSilencesRemoved": "{{fillers}} tics de langage et {{silences}} pauses supprimés ({{seconds}} s)"
+		"fillersSilencesRemoved": "Supprimé : tics de langage {{fillers}}, pauses {{silences}} ({{seconds}} s)"
 	},
 	"openRecordingsFolder": "Ouvrir le dossier des enregistrements",
 	"theme": {

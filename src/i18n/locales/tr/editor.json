@@ -266,7 +266,7 @@
 		"expand": "Zaman Çizelgesini Genişlet",
 		"collapse": "Zaman Çizelgesini Daralt",
 		"unsupportedSpeed": "Bu hız bu cihazda önizleme için desteklenmiyor.",
-		"fillersSilencesRemoved": "{{fillers}} dolgu sözcüğü ve {{silences}} duraklama kaldırıldı ({{seconds}} sn)"
+		"fillersSilencesRemoved": "Kaldırıldı: dolgu sözcüğü {{fillers}}, duraklama {{silences}} ({{seconds}} sn)"
 	},
 	"openRecordingsFolder": "Kayıtlar klasörünü aç",
 	"theme": {

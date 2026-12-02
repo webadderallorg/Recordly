@@ -266,7 +266,7 @@
 		"expand": "Mở rộng dòng thời gian",
 		"collapse": "Thu gọn dòng thời gian",
 		"unsupportedSpeed": "Thiết bị này không hỗ trợ xem trước ở tốc độ đã chọn.",
-		"fillersSilencesRemoved": "Đã xóa {{fillers}} từ đệm và {{silences}} quãng lặng ({{seconds}} giây)"
+		"fillersSilencesRemoved": "Đã xóa: từ đệm {{fillers}}, quãng lặng {{silences}} ({{seconds}} giây)"
 	},
 	"openRecordingsFolder": "Mở thư mục bản ghi",
 	"theme": {

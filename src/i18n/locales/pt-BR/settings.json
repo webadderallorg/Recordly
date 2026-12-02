@@ -238,7 +238,7 @@
 		"downloading": "Baixando...",
 		"deleteModel": "Excluir modelo",
 		"removeFillersSilences": "Remover vícios de linguagem e silêncios",
-		"removeFillersSilencesPreview": "{{fillers}} vícios de linguagem, {{silences}} pausas longas, {{seconds}} s",
+		"removeFillersSilencesPreview": "Vícios de linguagem: {{fillers}}, pausas longas: {{silences}}, {{seconds}} s",
 		"removeFillersSilencesNone": "Nenhum vício de linguagem ou pausa longa encontrado",
 		"clearModel": "Limpar modelo",
 		"downloadModel": "Baixar modelo",

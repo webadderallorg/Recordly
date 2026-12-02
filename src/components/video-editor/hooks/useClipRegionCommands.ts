@@ -11,7 +11,6 @@ import {
 import { changeClipSpan } from "../clipSpanChange";
 import {
 	planSourceRangeRemoval,
-	restrictRangesToClips,
 	type SourceRemovalRange,
 	summarizeRemovalRanges,
 } from "../fillerSilenceRemoval";
@@ -284,16 +283,20 @@ export function useClipRegionCommands({
 			});
 			if (selectedClipId && !keptIds.has(selectedClipId)) handleSelectClip(null);
 			const { fillerCount, silenceCount, removedMs } = summarizeRemovalRanges(
-				restrictRangesToClips(ranges, clipRegions),
+				ranges,
+				clipRegions,
 			);
 			toast.success(
 				t(
 					"editor.timeline.fillersSilencesRemoved",
-					"Removed {{fillers}} filler words and {{silences}} pauses ({{seconds}}s)",
+					"Removed filler words: {{fillers}}, pauses: {{silences}} ({{seconds}}s)",
 					{
 						fillers: fillerCount,
 						silences: silenceCount,
-						seconds: (removedMs / 1000).toFixed(1),
+						seconds: new Intl.NumberFormat(document.documentElement.lang || undefined, {
+							minimumFractionDigits: 1,
+							maximumFractionDigits: 1,
+						}).format(removedMs / 1000),
 					},
 				),
 			);

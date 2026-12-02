@@ -238,7 +238,7 @@
 		"downloading": "Téléchargement...",
 		"deleteModel": "Supprimer le modèle",
 		"removeFillersSilences": "Supprimer les tics de langage et les silences",
-		"removeFillersSilencesPreview": "{{fillers}} tics de langage, {{silences}} longues pauses, {{seconds}} s",
+		"removeFillersSilencesPreview": "Tics de langage : {{fillers}}, longues pauses : {{silences}}, {{seconds}} s",
 		"removeFillersSilencesNone": "Aucun tic de langage ni longue pause trouvé",
 		"clearModel": "Effacer le modèle",
 		"downloadModel": "Télécharger le modèle",

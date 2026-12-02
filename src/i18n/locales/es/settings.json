@@ -238,7 +238,7 @@
 		"downloading": "Descargando...",
 		"deleteModel": "Eliminar modelo",
 		"removeFillersSilences": "Quitar muletillas y silencios",
-		"removeFillersSilencesPreview": "{{fillers}} muletillas, {{silences}} pausas largas, {{seconds}} s",
+		"removeFillersSilencesPreview": "Muletillas: {{fillers}}, pausas largas: {{silences}}, {{seconds}} s",
 		"removeFillersSilencesNone": "No se encontraron muletillas ni pausas largas",
 		"clearModel": "Borrar modelo",
 		"downloadModel": "Descargar modelo",
