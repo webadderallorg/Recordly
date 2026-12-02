@@ -129,9 +129,9 @@ describe("normalizeProjectEditor", () => {
 			expect(normalized).not.toHaveProperty(field);
 		}
 	});
-	it("defaults to 8% on macOS and square corners elsewhere", () => {
+	it("defaults to 4% on macOS, 1% on Windows and square corners on Linux", () => {
 		expect(getDefaultBorderRadiusPercent("MacIntel")).toBe(4);
-		expect(getDefaultBorderRadiusPercent("Win32")).toBe(0);
+		expect(getDefaultBorderRadiusPercent("Win32")).toBe(1);
 		expect(getDefaultBorderRadiusPercent("Linux x86_64")).toBe(0);
 	});
 
