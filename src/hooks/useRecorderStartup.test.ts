@@ -47,6 +47,7 @@ describe("recording startup coordination", () => {
 		finishRecordingStartup: ReturnType<typeof vi.fn>;
 		setRecordingState: ReturnType<typeof vi.fn>;
 		startCountdown: ReturnType<typeof vi.fn>;
+		openSourceSelector: ReturnType<typeof vi.fn>;
 		isWaylandScreenCastMissing: ReturnType<typeof vi.fn>;
 		recordOperationDiagnostic: ReturnType<typeof vi.fn>;
 	};
@@ -67,6 +68,7 @@ describe("recording startup coordination", () => {
 			finishRecordingStartup: vi.fn().mockResolvedValue(undefined),
 			setRecordingState: vi.fn().mockResolvedValue(undefined),
 			startCountdown: vi.fn().mockResolvedValue({ success: true }),
+			openSourceSelector: vi.fn().mockResolvedValue(undefined),
 			isWaylandScreenCastMissing: vi.fn().mockResolvedValue(false),
 			recordOperationDiagnostic: vi.fn(),
 		};
@@ -109,6 +111,29 @@ describe("recording startup coordination", () => {
 		expect(api.releaseRecordingStartup).toHaveBeenCalledWith("owner");
 	});
 
+	it("finishes the countdown before focusing and measuring a Windows window", async () => {
+		const context = createContext();
+		context.prepareRecordingStart.mockResolvedValue({
+			selectedSource: { id: "window:42:0" },
+			useNativeWindowsCapture: true,
+		});
+
+		const countdown = Promise.withResolvers<{ success: boolean }>();
+		api.startCountdown.mockReturnValueOnce(countdown.promise);
+		const starting = start(context);
+		try {
+			await vi.waitFor(() => expect(api.startCountdown).toHaveBeenCalledWith(3));
+			expect(startNativeRecorder).not.toHaveBeenCalled();
+		} finally {
+			countdown.resolve({ success: true });
+			await starting;
+		}
+		expect(startNativeRecorder).toHaveBeenCalledWith(
+			context,
+			expect.objectContaining({ shouldWarmStartNativeCapture: false }),
+		);
+	});
+
 	it("invalidates pending microphone setup when native startup fails", async () => {
 		const context = createContext();
 		context.prepareRecordingStart.mockResolvedValue({
@@ -135,7 +160,11 @@ describe("recording startup coordination", () => {
 		vi.mocked(startNativeRecorder).mockResolvedValueOnce("failed");
 		await start(context);
 		expect(api.recordOperationDiagnostic).toHaveBeenCalledWith(
-			expect.objectContaining({ name: "recording.start", phase: "finish", outcome: "failed" }),
+			expect.objectContaining({
+				name: "recording.start",
+				phase: "finish",
+				outcome: "failed",
+			}),
 		);
 		expect(acquireRecorderBrowserStream).not.toHaveBeenCalled();
 		expect(alert).not.toHaveBeenCalled();
@@ -171,6 +200,30 @@ describe("recording startup coordination", () => {
 			context,
 			expect.objectContaining({ nativeWindowsCaptureStartFailed: true }),
 		);
+	});
+
+	it("reopens source selection after releasing startup for a stale Windows window", async () => {
+		const context = createContext();
+		context.prepareRecordingStart.mockResolvedValue({
+			selectedSource: { id: "window:42:0" },
+			useNativeWindowsCapture: true,
+		});
+		vi.mocked(startNativeRecorder).mockResolvedValueOnce("source-unavailable");
+		let inFlightWhenPickerOpened: boolean | undefined;
+		api.openSourceSelector.mockImplementation(async () => {
+			inFlightWhenPickerOpened = context.startInFlight.current;
+		});
+
+		await start(context);
+
+		expect(api.openSourceSelector).toHaveBeenCalledOnce();
+		expect(api.releaseRecordingStartup).toHaveBeenCalledExactlyOnceWith("owner");
+		expect(api.releaseRecordingStartup.mock.invocationCallOrder[0]).toBeLessThan(
+			api.openSourceSelector.mock.invocationCallOrder[0],
+		);
+		expect(inFlightWhenPickerOpened).toBe(false);
+		expect(context.cleanupCapturedMedia).toHaveBeenCalledOnce();
+		expect(acquireRecorderBrowserStream).not.toHaveBeenCalled();
 	});
 
 	it("cleans canceled acquisition preparation before releasing the reservation", async () => {
@@ -299,5 +352,27 @@ describe("recording startup coordination", () => {
 		expect(context.recordingSessionTimestamp.current).toBe(1000);
 		expect(context.resetRecordingClock).toHaveBeenCalledWith(5000);
 		expect(startBrowserRecorder).toHaveBeenCalledWith(context, expect.any(Object));
+	});
+
+	it("routes native Linux portal capture with post-start countdown instead of pre-capture countdown", async () => {
+		const context = createContext();
+		context.prepareRecordingStart.mockResolvedValue({
+			selectedSource: portalSource,
+			useNativeMacScreenCapture: false,
+			useNativeWindowsCapture: false,
+			useNativeLinuxPortalCapture: true,
+		});
+		await start(context);
+		expect(api.startCountdown).not.toHaveBeenCalled();
+		expect(startNativeRecorder).toHaveBeenCalledWith(
+			context,
+			expect.objectContaining({
+				useNativeLinuxPortalCapture: true,
+				shouldWarmStartNativeCapture: false,
+				shouldPostStartCountdown: true,
+			}),
+		);
+		expect(acquireRecorderBrowserStream).not.toHaveBeenCalled();
+		expect(api.releaseRecordingStartup).toHaveBeenCalledWith("owner");
 	});
 });

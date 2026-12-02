@@ -3,14 +3,61 @@ import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+	isPreviewLoadId,
+	PREVIEW_LOAD_QUERY,
+	type PreviewFileProbe,
+	type PreviewHttpRequest,
+	type PreviewSourceDiagnostics,
+	previewFileSystemCode,
+} from "../src/shared/previewDiagnostics";
+import { resolveHttpByteRange } from "./httpByteRange";
 import { approvedLocalReadPaths } from "./ipc/state";
+import { probePreviewFile } from "./mediaPreviewProbe";
 import { getMediaContentType } from "./mediaTypes";
 import { getPackagedRendererBaseUrl } from "./rendererServer";
 
+export { resolveHttpByteRange } from "./httpByteRange";
+
 const mediaCapabilitySecret = randomBytes(32);
+const previewRequests = new Map<string, PreviewHttpRequest[]>();
+const MAX_PREVIEW_LOADS = 48;
+const MAX_PREVIEW_REQUESTS = 8;
 
 function mediaCapability(filePath: string): string {
 	return createHmac("sha256", mediaCapabilitySecret).update(filePath).digest("hex");
+}
+
+function validMediaCapability(filePath: string, capability: string): boolean {
+	return (
+		/^[a-f0-9]{64}$/.test(capability) &&
+		timingSafeEqual(Buffer.from(capability), Buffer.from(mediaCapability(filePath)))
+	);
+}
+
+function beginPreviewRequest(
+	key: string,
+	method: PreviewHttpRequest["method"],
+	rangeRequested: boolean,
+	response: ServerResponse,
+) {
+	const requests = previewRequests.get(key) ?? [];
+	const entry: PreviewHttpRequest = { method, rangeRequested, outcome: "pending" };
+	previewRequests.delete(key);
+	previewRequests.set(key, requests);
+	requests.push(entry);
+	// Retain the initial response and the most recent ranges.
+	if (requests.length > MAX_PREVIEW_REQUESTS) requests.splice(1, 1);
+	if (previewRequests.size > MAX_PREVIEW_LOADS) {
+		const oldest = previewRequests.keys().next().value;
+		if (oldest !== undefined) previewRequests.delete(oldest);
+	}
+	response.once("close", () => {
+		entry.completion = response.writableFinished ? "finished" : "client-closed";
+		if (response.headersSent) entry.status = response.statusCode;
+	});
+	return entry;
 }
 
 function isTrustedMediaOrigin(origin: string): boolean {
@@ -31,56 +78,6 @@ function isTrustedMediaOrigin(origin: string): boolean {
 let mediaServerBaseUrl: string | null = null;
 let mediaServerStartPromise: Promise<string> | null = null;
 
-export function resolveHttpByteRange(
-	rangeHeader: string,
-	fileSize: number,
-): { start: number; end: number } | null {
-	const match = rangeHeader.trim().match(/^bytes=(\d*)-(\d*)$/);
-	if (!match || (!match[1] && !match[2])) {
-		return null;
-	}
-
-	if (fileSize === 0) {
-		return null;
-	}
-
-	if (!match[1] && match[2]) {
-		// Suffix range: bytes=-500
-		const suffixLength = Number.parseInt(match[2], 10);
-		if (Number.isNaN(suffixLength) || suffixLength <= 0) {
-			return null;
-		}
-
-		return {
-			start: Math.max(0, fileSize - suffixLength),
-			end: fileSize - 1,
-		};
-	}
-
-	const start = Number.parseInt(match[1], 10);
-	if (Number.isNaN(start) || start < 0 || start >= fileSize) {
-		return null;
-	}
-
-	const requestedEnd = match[2] ? Number.parseInt(match[2], 10) : fileSize - 1;
-	if (Number.isNaN(requestedEnd) || requestedEnd < start) {
-		return null;
-	}
-
-	return {
-		start,
-		end: Math.min(requestedEnd, fileSize - 1),
-	};
-}
-
-async function resolveRealPath(filePath: string): Promise<string | null> {
-	try {
-		return await fs.realpath(path.resolve(filePath));
-	} catch {
-		return null;
-	}
-}
-
 export function isAllowedMediaPath(realPath: string): boolean {
 	return approvedLocalReadPaths.has(realPath);
 }
@@ -89,6 +86,13 @@ async function handleMediaRequest(
 	request: IncomingMessage,
 	response: ServerResponse,
 ): Promise<void> {
+	let diagnostic: PreviewHttpRequest | undefined;
+	const note = (
+		outcome: PreviewHttpRequest["outcome"],
+		details?: Partial<PreviewHttpRequest>,
+	) => {
+		if (diagnostic) Object.assign(diagnostic, details, { outcome });
+	};
 	try {
 		const url = new URL(request.url ?? "/", "http://127.0.0.1");
 
@@ -98,20 +102,34 @@ async function handleMediaRequest(
 			return;
 		}
 
-		if (!["GET", "HEAD", "OPTIONS"].includes(request.method ?? "")) {
+		const method = request.method;
+		if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
 			response.writeHead(405, { Allow: "GET, HEAD, OPTIONS" });
 			response.end();
 			return;
 		}
 
+		const rawPath = url.searchParams.get("path");
+		const capability = url.searchParams.get("token") ?? "";
+		const hasCapability = rawPath !== null && validMediaCapability(rawPath, capability);
+		const previewLoad = url.searchParams.get(PREVIEW_LOAD_QUERY);
+		const rangeHeader = request.headers.range;
+		if (hasCapability && isPreviewLoadId(previewLoad)) {
+			diagnostic = beginPreviewRequest(
+				`${capability}:${previewLoad}`,
+				method,
+				Boolean(rangeHeader),
+				response,
+			);
+		}
 		const origin = request.headers.origin;
 		if (origin && !isTrustedMediaOrigin(origin)) {
+			note("origin-denied", { status: 403 });
 			response.writeHead(403);
 			response.end("Forbidden");
 			return;
 		}
 
-		const rawPath = url.searchParams.get("path");
 		if (!rawPath) {
 			response.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
 			response.end("Missing path parameter");
@@ -120,20 +138,22 @@ async function handleMediaRequest(
 
 		// A per-file capability prevents websites and other local clients from
 		// guessing an approved recording path and reading it through loopback.
-		const capability = url.searchParams.get("token") ?? "";
-		const expected = mediaCapability(rawPath);
-		if (
-			!/^[a-f0-9]{64}$/.test(capability) ||
-			!timingSafeEqual(Buffer.from(capability), Buffer.from(expected))
-		) {
+		if (!hasCapability) {
 			response.writeHead(403);
 			response.end("Forbidden");
 			return;
 		}
 
-		const resolvedPath = await resolveRealPath(rawPath);
+		let pathError: unknown;
+		const resolvedPath = await fs.realpath(path.resolve(rawPath)).catch((error: unknown) => {
+			pathError = error;
+			return null;
+		});
 		if (!resolvedPath || !isAllowedMediaPath(resolvedPath)) {
-			console.warn(`[media-server] Blocked access to unapproved path: ${rawPath}`);
+			note(resolvedPath ? "path-not-approved" : "path-resolution-failed", {
+				status: 403,
+				fileSystemCode: resolvedPath ? undefined : previewFileSystemCode(pathError),
+			});
 			response.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
 			response.end("Forbidden");
 			return;
@@ -141,6 +161,7 @@ async function handleMediaRequest(
 
 		const stat = await fs.stat(resolvedPath);
 		if (!stat.isFile()) {
+			note("not-a-file", { status: 404 });
 			response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
 			response.end("Not Found");
 			return;
@@ -148,7 +169,7 @@ async function handleMediaRequest(
 
 		const contentType = getMediaContentType(resolvedPath);
 		const fileSize = stat.size;
-		const rangeHeader = request.headers.range;
+		if (diagnostic) Object.assign(diagnostic, { contentType, fileBytes: fileSize });
 
 		const corsHeaders = {
 			...(origin ? { "Access-Control-Allow-Origin": origin } : {}),
@@ -157,7 +178,8 @@ async function handleMediaRequest(
 			"Access-Control-Expose-Headers": "Content-Range, Content-Length, Accept-Ranges",
 		};
 
-		if (request.method === "OPTIONS") {
+		if (method === "OPTIONS") {
+			note("preflight", { status: 204 });
 			response.writeHead(204, {
 				...corsHeaders,
 				"Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
@@ -167,78 +189,125 @@ async function handleMediaRequest(
 			return;
 		}
 
-		if (rangeHeader) {
-			if (fileSize === 0) {
-				response.writeHead(416, { ...corsHeaders, "Content-Range": `bytes */0` });
-				response.end();
-				return;
-			}
-
-			const byteRange = resolveHttpByteRange(rangeHeader, fileSize);
-			if (!byteRange) {
-				response.writeHead(416, { ...corsHeaders, "Content-Range": `bytes */${fileSize}` });
-				response.end();
-				return;
-			}
-
-			const { start, end } = byteRange;
-
-			const chunkSize = end - start + 1;
-			response.writeHead(206, {
-				...corsHeaders,
-				"Content-Range": `bytes ${start}-${end}/${fileSize}`,
-				"Accept-Ranges": "bytes",
-				"Content-Length": String(chunkSize),
-				"Content-Type": contentType,
-				"Cache-Control": "no-cache",
-			});
-
-			if (request.method === "HEAD") {
-				response.end();
-				return;
-			}
-
-			const stream = createReadStream(resolvedPath, { start, end });
-			stream.pipe(response);
-			stream.on("error", () => {
-				if (!response.headersSent) {
-					response.writeHead(500, { "Content-Type": "text/plain" });
-				}
-				response.end();
-			});
-		} else {
-			response.writeHead(200, {
-				...corsHeaders,
-				"Accept-Ranges": "bytes",
-				"Content-Length": String(fileSize),
-				"Content-Type": contentType,
-				"Cache-Control": "no-cache",
-			});
-
-			if (request.method === "HEAD") {
-				response.end();
-				return;
-			}
-
-			const stream = createReadStream(resolvedPath);
-			stream.pipe(response);
-			stream.on("error", () => {
-				if (!response.headersSent) {
-					response.writeHead(500, { "Content-Type": "text/plain" });
-				}
-				response.end();
-			});
+		const range = rangeHeader ? resolveHttpByteRange(rangeHeader, fileSize) : null;
+		if (rangeHeader && !range) {
+			note(fileSize === 0 ? "empty-file" : "range-unsatisfiable", { status: 416 });
+			response.writeHead(416, { ...corsHeaders, "Content-Range": `bytes */${fileSize}` });
+			response.end();
+			return;
 		}
+
+		const status = range ? 206 : 200;
+		note(range ? "partial" : "full", {
+			status,
+			contentStart: range?.start,
+			contentEnd: range?.end,
+		});
+		response.writeHead(status, {
+			...corsHeaders,
+			...(range && { "Content-Range": `bytes ${range.start}-${range.end}/${fileSize}` }),
+			"Accept-Ranges": "bytes",
+			"Content-Length": String(range ? range.end - range.start + 1 : fileSize),
+			"Content-Type": contentType,
+			"Cache-Control": "no-cache",
+		});
+		if (method === "HEAD") {
+			response.end();
+			return;
+		}
+		if (response.destroyed) return;
+		const stream = createReadStream(resolvedPath, range ?? undefined);
+		response.once("close", () => stream.destroy());
+		stream.once("error", (error) => {
+			note("read-failed", { fileSystemCode: previewFileSystemCode(error) });
+			response.destroy();
+		});
+		stream.pipe(response);
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+		const fileSystemCode = previewFileSystemCode(error);
+		const status = fileSystemCode === "ENOENT" ? 404 : 500;
+		note("request-failed", { status, fileSystemCode });
+		if (response.headersSent) {
+			response.destroy();
+			return;
+		}
+		if (status === 404) {
 			response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
 			response.end("Not Found");
 			return;
 		}
 
-		console.error("[media-server] Error handling request:", error);
+		console.error(`[media-server] Error handling request: ${fileSystemCode}`);
 		response.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
 		response.end("Internal Server Error");
+	}
+}
+
+async function inspectPreviewFile(
+	filePath: string,
+	signal: AbortSignal,
+): Promise<PreviewFileProbe> {
+	try {
+		const realPath = await fs.realpath(filePath);
+		// Same rule as serving: approval follows the canonical file, so an alias spelling still counts.
+		if (!isAllowedMediaPath(realPath))
+			return { status: "skipped", reason: "path-not-approved" };
+		const stat = await fs.stat(realPath);
+		if (!stat.isFile()) return { status: "skipped", reason: "not-a-file" };
+		const probe = stat.size
+			? await probePreviewFile(realPath, signal)
+			: { status: "skipped" as const, reason: "empty-file" };
+		return { ...probe, fileBytes: stat.size, contentType: getMediaContentType(realPath) };
+	} catch (error) {
+		return { status: "unavailable", reason: previewFileSystemCode(error) };
+	}
+}
+
+export async function inspectMediaPreview(
+	baseUrl: string | null,
+	previewUrl: unknown,
+): Promise<PreviewSourceDiagnostics | null> {
+	if (typeof previewUrl !== "string" || previewUrl.length > 65_536) return null;
+	const url = URL.parse(previewUrl);
+	if (!url) return null;
+	let filePath: string;
+	let requestKey: string | undefined;
+	if (url.protocol === "file:") {
+		try {
+			filePath = fileURLToPath(url);
+		} catch {
+			return null;
+		}
+		if (!isAllowedMediaPath(filePath))
+			return { requests: [], file: { status: "skipped", reason: "path-not-approved" } };
+	} else {
+		if (url.origin !== baseUrl || url.pathname !== "/video") return null;
+		const candidate = url.searchParams.get("path");
+		const capability = url.searchParams.get("token") ?? "";
+		const loadId = url.searchParams.get(PREVIEW_LOAD_QUERY);
+		if (!candidate || !isPreviewLoadId(loadId) || !validMediaCapability(candidate, capability))
+			return null;
+		filePath = candidate;
+		requestKey = `${capability}:${loadId}`;
+	}
+
+	// Return the HTTP trace even if a drive or the media inspector stalls.
+	const controller = new AbortController();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		const file = await Promise.race([
+			inspectPreviewFile(filePath, controller.signal),
+			new Promise<PreviewFileProbe>((resolve) => {
+				timer = setTimeout(() => {
+					controller.abort();
+					resolve({ status: "timed-out" });
+				}, 1200);
+			}),
+		]);
+		const requests = requestKey ? (previewRequests.get(requestKey) ?? []) : [];
+		return { requests: requests.map((entry) => ({ ...entry })), file };
+	} finally {
+		clearTimeout(timer);
 	}
 }
 

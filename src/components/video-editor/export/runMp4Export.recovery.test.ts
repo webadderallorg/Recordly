@@ -110,7 +110,14 @@ function context(destination: "download" | "share" = "download") {
 		options: { destination },
 		billingRef: { current: null },
 		exportWasCancelled: () => cancelled,
-		diagnostics: { record: vi.fn(), result: vi.fn(), progress: vi.fn() },
+		diagnostics: {
+			record: vi.fn(),
+			result: vi.fn(),
+			progress: vi.fn(),
+			stage: vi.fn(),
+			beginAttempt: vi.fn(),
+			backend: vi.fn(),
+		},
 		previewWidth: 320,
 		previewHeight: 180,
 		effectiveShadowIntensity: 0,
@@ -179,6 +186,134 @@ it("shows one NVIDIA fallback warning and saves when the fallback succeeds", asy
 	expect(input.exportSession.setExportedFilePath).toHaveBeenCalledWith("/saved/export.mp4");
 });
 
+describe("omitted webcam layer", () => {
+	const webcamOmitted =
+		"The webcam recording couldn't be read, so this export doesn't include the webcam overlay.";
+	const omitWebcam = () => {
+		const config = mocks.modernConstruct.mock.calls.at(-1)?.[0] as {
+			onDiagnostic: (event: string, details: Record<string, unknown>) => void;
+		};
+		config.onDiagnostic("renderer-layer-omitted", { asset: "webcam" });
+		config.onDiagnostic("renderer-layer-omitted", { asset: "webcam" });
+	};
+
+	it("tells the user once when a successful export left the webcam out", async () => {
+		const { value, input } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			omitWebcam();
+			return { success: true, blob: new Blob(["mp4"]) };
+		});
+		await runMp4Export(value);
+		expect(toast.warning).toHaveBeenCalledExactlyOnceWith(webcamOmitted, {
+			duration: Infinity,
+		});
+		expect(value.diagnostics.record).toHaveBeenCalledWith("renderer-layer-omitted", {
+			asset: "webcam",
+		});
+		expect(input.exportSession.setExportedFilePath).toHaveBeenCalledWith("/saved/export.mp4");
+	});
+
+	it("does not warn when only a replaced attempt lost the webcam", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			omitWebcam();
+			return {
+				success: false,
+				error: "WebGL texture upload failed",
+				failureStage: "renderer",
+			};
+		});
+		await runMp4Export(value);
+		expect(mocks.legacyExport).toHaveBeenCalledOnce();
+		expect(toast.warning).not.toHaveBeenCalled();
+	});
+
+	it("does not warn about an export that failed", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			omitWebcam();
+			return {
+				success: false,
+				error: "[VIDEO_DECODE_FAILED] stalled",
+				failureStage: "pipeline",
+			};
+		});
+		await runMp4Export(value);
+		expect(toast.warning).not.toHaveBeenCalled();
+	});
+});
+
+describe("missing or substituted cursor", () => {
+	const cursorOmitted =
+		"The cursor images couldn't be loaded, so this export doesn't show the cursor.";
+	const cursorSubstituted =
+		"Some cursor images couldn't be loaded, so parts of this export may show a different cursor.";
+	const report = (...events: string[]) => {
+		const config = mocks.modernConstruct.mock.calls.at(-1)?.[0] as {
+			onDiagnostic: (event: string, details: Record<string, unknown>) => void;
+		};
+		for (const event of events) config.onDiagnostic(event, { asset: "cursor" });
+	};
+
+	it("tells the user when a successful export has no cursor", async () => {
+		const { value, input } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-omitted");
+			return { success: true, blob: new Blob(["mp4"]) };
+		});
+		await runMp4Export(value);
+		expect(toast.warning).toHaveBeenCalledExactlyOnceWith(cursorOmitted, {
+			duration: Infinity,
+		});
+		expect(value.diagnostics.record).toHaveBeenCalledWith("renderer-layer-omitted", {
+			asset: "cursor",
+		});
+		expect(input.exportSession.setExportedFilePath).toHaveBeenCalledWith("/saved/export.mp4");
+	});
+
+	it("tells the user when the export may show a different cursor", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-substituted");
+			return { success: true, blob: new Blob(["mp4"]) };
+		});
+		await runMp4Export(value);
+		expect(toast.warning).toHaveBeenCalledExactlyOnceWith(cursorSubstituted, {
+			duration: Infinity,
+		});
+		expect(value.diagnostics.record).toHaveBeenCalledWith("renderer-layer-substituted", {
+			asset: "cursor",
+		});
+	});
+
+	it("only mentions the missing cursor when both happened", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-substituted", "renderer-layer-omitted");
+			return { success: true, blob: new Blob(["mp4"]) };
+		});
+		await runMp4Export(value);
+		expect(toast.warning).toHaveBeenCalledExactlyOnceWith(cursorOmitted, {
+			duration: Infinity,
+		});
+	});
+
+	it("does not warn when only a replaced attempt lost the cursor", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-omitted");
+			return {
+				success: false,
+				error: "WebGL texture upload failed",
+				failureStage: "renderer",
+			};
+		});
+		await runMp4Export(value);
+		expect(mocks.legacyExport).toHaveBeenCalledOnce();
+		expect(toast.warning).not.toHaveBeenCalled();
+	});
+});
+
 describe("project-named output", () => {
 	it("exports project defaults and all clip audio overrides regardless of selection", async () => {
 		const { value } = context();
@@ -230,7 +365,8 @@ describe("project-named output", () => {
 			expect.any(Blob),
 			`Product Walkthrough.${format}`,
 			null,
-			...(format === "mp4" ? [undefined] : []),
+			undefined,
+			value.diagnostics,
 		);
 	});
 	it("keeps the project filename for a canceled disk-backed MP4 save", async () => {
@@ -361,6 +497,7 @@ describe("Plus caption-file exports", () => {
 			expect.any(String),
 			null,
 			undefined,
+			expect.any(Object),
 		);
 	});
 	it("passes both caption formats to the save for an active Plus account", async () => {
@@ -370,6 +507,7 @@ describe("Plus caption-file exports", () => {
 			expect.any(String),
 			null,
 			sidecar,
+			expect.any(Object),
 		);
 	});
 	it("rechecks the account after rendering and omits caption files if access changed", async () => {
@@ -384,6 +522,7 @@ describe("Plus caption-file exports", () => {
 			expect.any(String),
 			null,
 			undefined,
+			expect.any(Object),
 		);
 	});
 });

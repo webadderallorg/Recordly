@@ -1,5 +1,6 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { app } from "electron";
 import { getMonitorHandles } from "../../monitorResolver";
 import { getWindowsCaptureExePath } from "../../paths/binaries";
@@ -39,6 +40,10 @@ import {
 
 import type { RecordingHandlerContext } from "./handlerContext";
 
+const WINDOW_UNAVAILABLE =
+	"Selected window is no longer available. Please choose the window again.";
+const MAX_CAPTURE_OUTPUT_LENGTH = 64 * 1024;
+
 export async function startWindowsCapture(
 	context: Pick<
 		RecordingHandlerContext,
@@ -73,6 +78,7 @@ export async function startWindowsCapture(
 	let tempVideoPath: string | null = null;
 	let tempSystemAudioPath: string | null = null;
 	let tempMicPath: string | null = null;
+	let captureOutput = "";
 	try {
 		const exePath = getWindowsCaptureExePath();
 		const recordingsDir = await getRecordingsDir();
@@ -80,7 +86,6 @@ export async function startWindowsCapture(
 		const outputPath = path.join(recordingsDir, `recording-${timestamp}.mp4`);
 		tempVideoPath = path.join(app.getPath("temp"), `recordly-native-${timestamp}.mp4`);
 
-		let captureOutput = "";
 		let systemAudioPath: string | null = null;
 		let microphonePath: string | null = null;
 		let orphanedMicAudioPath: string | null = null;
@@ -102,7 +107,8 @@ export async function startWindowsCapture(
 		if (captureTarget.kind === "invalid-window") {
 			return {
 				success: false,
-				message: "Selected window is no longer available. Please choose the window again.",
+				windowUnavailable: true,
+				message: WINDOW_UNAVAILABLE,
 			};
 		}
 
@@ -192,28 +198,36 @@ export async function startWindowsCapture(
 		);
 		setWindowsCaptureProcess(wcProc);
 		attachWindowsCaptureLifecycle(wcProc, () => {
-			windowsInterruptedRecovery.current = windowsFinalizer.recover(
-				recoverNativeWindowsCaptureOutput,
-			);
-			void windowsInterruptedRecovery.current.catch((error) =>
+			const recovery = windowsFinalizer.recover(recoverNativeWindowsCaptureOutput);
+			windowsInterruptedRecovery.current = recovery;
+			void recovery.catch((error) =>
 				console.error("Windows interrupted recording recovery failed:", error),
 			);
+			return recovery;
 		});
 		const ownerSession = ownerRecovery.sessionToken;
 		wcProc.once("close", () => {
 			if (ownerRecovery.sessionToken === ownerSession) ownerRecovery.captureExited();
 		});
 
-		wcProc.stdout.on("data", (chunk: Buffer) => {
-			const msg = chunk.toString();
-			captureOutput += msg;
-			setWindowsCaptureOutputBuffer(captureOutput);
-		});
-		wcProc.stderr.on("data", (chunk: Buffer) => {
-			const msg = chunk.toString();
-			captureOutput += msg;
-			setWindowsCaptureOutputBuffer(captureOutput);
-		});
+		// Keep complete lines from each pipe so interleaved chunks cannot hide a helper marker.
+		for (const input of [wcProc.stdout, wcProc.stderr]) {
+			const lines = createInterface({ input, crlfDelay: Infinity });
+			lines.on("line", (line) => {
+				captureOutput += `${line}\n`;
+				if (captureOutput.length > MAX_CAPTURE_OUTPUT_LENGTH) {
+					const boundary = captureOutput.indexOf(
+						"\n",
+						captureOutput.length - MAX_CAPTURE_OUTPUT_LENGTH,
+					);
+					captureOutput = captureOutput.slice(boundary + 1);
+				}
+				if (windowsCaptureProcess === wcProc) setWindowsCaptureOutputBuffer(captureOutput);
+			});
+			lines.on("error", (error) =>
+				console.warn("Windows capture output pipe failed:", error),
+			);
+		}
 
 		const captureStart = await waitForWindowsCaptureStart(wcProc);
 		const { captureSize } = captureStart;
@@ -265,6 +279,8 @@ export async function startWindowsCapture(
 			systemAudioPath: windowsSystemAudioPath,
 			microphonePath: windowsMicAudioPath,
 			processOutput: windowsCaptureOutputBuffer.trim() || undefined,
+			helperExitCode: wcProc?.exitCode,
+			helperSignal: wcProc?.signalCode,
 			error: String(error),
 		});
 		console.error("Failed to start native Windows capture:", error);
@@ -280,9 +296,13 @@ export async function startWindowsCapture(
 		setWindowsOrphanedMicAudioPath(null);
 		setWindowsCaptureStopRequested(false);
 		setWindowsCapturePaused(false);
+		if (/^ERROR: Invalid window handle \d+\r?$/m.test(captureOutput)) {
+			return { success: false, windowUnavailable: true, message: WINDOW_UNAVAILABLE };
+		}
+		const regionError = captureOutput.match(/^WINDOW_REGION_UNAVAILABLE: ([^\r\n]+)\r?$/m);
 		return {
 			success: false,
-			message: "Failed to start native Windows capture",
+			message: regionError?.[1] ?? "Failed to start native Windows capture",
 			error: String(error),
 		};
 	}

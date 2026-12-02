@@ -12,7 +12,7 @@ export const PINNED_SOURCE_ARCHIVES = Object.freeze([
 	...MAC_SOURCE_ARCHIVES,
 	{
 		name: "zlib-1.4.tar.gz",
-		url: "https://zlib.net/fossils/zlib-1.4.tar.gz",
+		url: "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz",
 		sha256: "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
 	},
 ]);

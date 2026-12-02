@@ -1,64 +1,268 @@
 .account-settings {
+	--settings-group-bg: color-mix(in oklab, var(--foreground) 3.5%, transparent);
+	--settings-group-ring: color-mix(in oklab, var(--foreground) 7%, transparent);
+	--settings-separator: var(--separator);
+	--settings-field-bg: var(--overlay);
+	--settings-field-ring: color-mix(in oklab, var(--foreground) 14%, transparent);
+	--settings-text-inset: 14px;
 	display: flex;
 	flex-direction: column;
 	gap: var(--settings-section-gap, 24px);
 	width: 100%;
 	min-width: 0;
 }
-
-.account-settings-identity {
-	padding-block: 2px 4px;
+html[data-theme="dark"] .account-settings {
+	--settings-group-bg: color-mix(in oklab, var(--foreground) 5%, transparent);
+	--settings-group-ring: color-mix(in oklab, var(--foreground) 8%, transparent);
+	--settings-separator: var(--separator);
+	--settings-field-bg: color-mix(in oklab, var(--foreground) 9%, transparent);
+	--settings-field-ring: color-mix(in oklab, var(--foreground) 12%, transparent);
 }
 
-.account-settings-section {
+/* Profile header, centered like the account pane in System Settings. */
+.account-settings-identity {
 	display: flex;
 	flex-direction: column;
-	align-items: flex-start;
-	gap: var(--settings-content-gap, 12px);
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+	padding-block: 4px 0;
+	text-align: center;
+}
+.account-settings-identity .account-settings-avatar {
+	width: 64px;
+	height: 64px;
+	font-size: 22px;
+}
+.account-settings-identity-copy {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+	min-width: 0;
+	max-width: 100%;
+}
+.account-settings-identity-name {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	max-width: 100%;
+}
+.account-settings-identity-name > p {
+	margin: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 17px;
+	font-weight: 650;
+	letter-spacing: -0.01em;
+}
+.account-settings-identity-email {
+	margin: 0;
+	color: var(--muted);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+/* Sections: header, inset group, then a footnote and actions. */
+.account-settings-section,
+.account-settings-password-form {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
 	width: 100%;
 	min-width: 0;
-	padding-top: var(--settings-row-inset, 16px);
-	border-top: 1px solid var(--separator);
 }
-
-.account-settings-section > * {
+.account-settings-section > *,
+.account-settings-password-form > * {
 	margin-block: 0;
 }
-
 .account-settings-section h3 {
 	margin: 0;
+	padding-inline: var(--settings-text-inset);
 	color: var(--foreground);
-	font-size: var(--text-sm);
+	font-size: 13px;
 	font-weight: 600;
-	line-height: 1.5;
+	line-height: 1.4;
+}
+.account-settings .settings-group {
+	min-width: 0;
+	margin: 0;
+	padding: 0 var(--settings-text-inset);
+	border: 0;
+	border-radius: 12px;
+	background: var(--settings-group-bg);
+	box-shadow: inset 0 0 0 1px var(--settings-group-ring);
+	list-style: none;
 }
 
-.account-settings-form > .textfield,
-.account-settings-form > p {
+/* A labelled field is one row: label on the left, field on the right. */
+.account-settings .account-field-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 260px);
+	align-items: center;
+	gap: 16px;
 	width: 100%;
-	max-width: 420px;
+	min-height: 48px;
+	padding-block: 8px;
+}
+.account-settings .account-field-row + .account-field-row {
+	border-top: 1px solid var(--settings-separator);
+}
+.account-settings .account-field-row > .label {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 500;
+}
+.account-settings .account-field-row > .input {
+	width: 100%;
+	min-width: 0;
+	height: 32px;
+	padding-inline: 10px;
+	border: 0;
+	border-radius: var(--radius-md);
+	background: var(--settings-field-bg);
+	box-shadow: inset 0 0 0 1px var(--settings-field-ring);
+	font-size: 13px;
+	text-align: left;
+}
+.account-settings .account-field-row > .input:focus-visible,
+.account-settings .account-field-row > .input[data-focus-visible="true"] {
+	box-shadow:
+		inset 0 0 0 1px var(--accent),
+		0 0 0 3px color-mix(in oklab, var(--accent) 25%, transparent);
+	outline: none;
+}
+.account-settings .account-check-row {
+	display: flex;
+	width: 100%;
+	min-height: 48px;
+	padding-block: 10px;
+}
+.account-settings .account-check-row [data-slot="checkbox-content"],
+.account-settings .account-check-row .checkbox__content {
+	align-items: center;
+	gap: 10px;
+}
+.account-settings .account-check-row .label {
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 1.4;
+}
+.account-provider-list > li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 44px;
+	font-size: 13px;
+	font-weight: 500;
+}
+.account-provider-list > li + li {
+	border-top: 1px solid var(--settings-separator);
+}
+.account-provider-list > li > svg {
+	color: var(--success);
+}
+.account-button-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	min-height: 56px;
+	padding-block: 10px;
+}
+.account-button-row > p {
+	margin: 0;
+	color: var(--muted);
+	font-size: 12px;
+	line-height: 1.45;
+}
+.account-button-row > .button {
+	flex-shrink: 0;
+}
+.account-settings-actions {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px;
+	padding-inline: var(--settings-text-inset);
+}
+.account-settings-actions > p,
+.account-settings .account-settings-note {
+	margin: 0;
+	padding-top: 2px;
+	color: var(--muted);
+	font-size: 12px;
+	line-height: 1.5;
+}
+.account-settings .account-settings-note {
+	padding-inline: var(--settings-text-inset);
+}
+.account-settings-actions > .button {
+	flex-shrink: 0;
+	margin-left: auto;
+}
+.account-settings .button {
+	min-height: 36px;
+	height: auto;
+	padding: 6px 14px;
+	border-radius: var(--radius-md);
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 1.35;
+	white-space: normal;
+}
+.account-settings .button--secondary {
+	background: var(--settings-field-bg);
+	box-shadow:
+		inset 0 0 0 1px var(--settings-field-ring),
+		0 1px 1px rgb(0 0 0 / 5%);
+	color: var(--foreground);
+}
+.account-settings .button--secondary:disabled,
+.account-settings .button--secondary[data-disabled="true"] {
+	opacity: 0.5;
 }
 
 .account-settings .account-settings-feedback {
-	font-size: var(--text-xs);
-	line-height: 1.6;
+	margin: 0;
+	padding-inline: var(--settings-text-inset);
+	font-size: 12px;
+	line-height: 1.5;
 }
-
 .account-settings .account-settings-feedback.text-success {
 	color: var(--success);
 }
-
 .account-settings .account-settings-feedback.text-danger {
 	color: var(--danger);
 }
-
 .account-settings .account-settings-pending {
-	max-width: 420px;
-	padding: 10px 12px;
-	border: 1px solid var(--separator);
+	margin: 0 var(--settings-text-inset);
+	padding: 8px 10px;
 	border-radius: var(--radius-md);
-	background: var(--surface-secondary);
+	background: color-mix(in oklab, var(--accent) 8%, transparent);
 	color: var(--foreground);
+	font-size: 12px;
+}
+
+@container (max-width: 480px) {
+	.account-settings .account-field-row {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 6px;
+	}
+	.account-button-row {
+		flex-direction: column;
+		align-items: stretch;
+	}
+}
+
+/* Plan and usage cards sit in the same inset style as every other group. */
+.account-settings-cloud .card {
+	border: 0;
+	border-radius: 12px;
+	background: var(--settings-group-bg);
+	box-shadow: inset 0 0 0 1px var(--settings-group-ring);
 }
 
 .account-settings-cloud {
@@ -165,6 +369,8 @@
 }
 
 .account-settings--modal .account-settings-identity {
+	flex-direction: row;
+	text-align: left;
 	flex-shrink: 0;
 	padding: var(--settings-row-inset);
 	border: 1px solid var(--separator);
@@ -200,12 +406,8 @@
 	white-space: normal;
 }
 
-.account-settings-tabs .tabs__indicator {
-	display: none;
-}
-
 .account-settings-tabs .tabs__tab[aria-selected="true"] {
-	background: color-mix(in oklab, var(--accent) 12%, transparent);
+	background: transparent;
 	color: var(--accent);
 	font-weight: 600;
 }
@@ -226,72 +428,6 @@
 	gap: var(--settings-section-gap);
 }
 
-.account-settings-tab-content > .account-settings-section:first-child {
-	padding-top: 0;
-	border-top: 0;
-}
-
-.account-settings--modal .account-settings-form {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	align-items: end;
-	gap: var(--settings-content-gap);
-}
-
-.account-settings--modal .account-settings-form > h3 {
-	display: none;
-}
-
-.account-settings--modal .account-settings-form > .textfield {
-	grid-column: 1;
-	max-width: none;
-}
-
-.account-settings--modal .account-settings-form > button {
-	grid-column: 2;
-	grid-row: 1;
-	min-height: 36px;
-}
-
-.account-settings--modal .account-settings-form > p,
-.account-settings--modal .account-settings-feedback {
-	grid-column: 1 / -1;
-}
-
-.account-settings--modal .account-settings-password > form {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: var(--settings-content-gap);
-	width: 100%;
-}
-
-.account-settings--modal .account-settings-password > form > :not(.textfield) {
-	grid-column: 1 / -1;
-}
-
-.account-settings--modal .account-settings-password > form > * {
-	margin-block: 0;
-}
-
-.account-settings--modal .account-settings-password button {
-	justify-self: start;
-}
-
-.account-settings--modal .textfield,
-.account-settings--modal .input {
-	min-width: 0;
-	width: 100%;
-}
-
-.account-settings--modal .button {
-	min-height: 36px;
-	height: auto;
-	padding-block: 8px;
-	border-radius: var(--radius-md);
-	white-space: normal;
-	line-height: 1.4;
-}
-
 @media (max-width: 440px) {
 	.account-modal {
 		padding: 20px;
@@ -301,15 +437,70 @@
 		padding-inline: 8px;
 		font-size: 12px;
 	}
+}
 
-	.account-settings--modal .account-settings-form,
-	.account-settings--modal .account-settings-password > form {
-		grid-template-columns: minmax(0, 1fr);
-	}
+.account-settings--modal .account-settings-identity .account-settings-avatar {
+	width: 48px;
+	height: 48px;
+	font-size: 17px;
+}
+.account-settings--modal .account-settings-identity-copy {
+	align-items: flex-start;
+}
+.account-settings--modal .account-settings-identity-name > p {
+	font-size: 15px;
+}
+.account-settings-tab-panel {
+	container-type: inline-size;
+}
 
-	.account-settings--modal .account-settings-form > button {
-		grid-column: 1;
-		grid-row: auto;
-		justify-self: start;
-	}
+/* Fields in grouped rows are self-evidently required; the asterisk is noise. */
+.account-settings .account-field-row .label::after,
+.account-settings .account-field-row [data-slot="label"]::after {
+	content: none;
+	display: none;
+}
+.account-settings .account-check-row .checkbox__control,
+.account-settings .account-check-row [data-slot="checkbox-control"] {
+	box-shadow: inset 0 0 0 1px var(--settings-field-ring);
+	background: var(--settings-field-bg);
+}
+.account-settings .account-check-row[data-selected="true"] .checkbox__control,
+.account-settings .account-check-row[data-selected="true"] [data-slot="checkbox-control"] {
+	background: var(--accent);
+	box-shadow: none;
+}
+
+/* Plan and usage cards: one 12px inset for title, copy and actions. */
+.account-settings-cloud .card,
+.account-settings-cloud .cloud-usage-card {
+	gap: 6px;
+	padding: 14px var(--settings-text-inset);
+}
+.account-settings-cloud .card__header,
+.account-settings-cloud .card__content,
+.account-settings-cloud .card__footer {
+	padding: 0;
+}
+.account-settings-cloud .card__title {
+	font-size: 13px;
+	font-weight: 600;
+}
+.account-settings-cloud .card__footer {
+	padding-top: 6px;
+}
+.account-settings-cloud .card .button--ghost {
+	padding-inline: 14px;
+	background: var(--settings-field-bg);
+	box-shadow:
+		inset 0 0 0 1px var(--settings-field-ring),
+		0 1px 1px rgb(0 0 0 / 5%);
+}
+.account-settings-cloud .card .button.w-full {
+	width: auto;
+}
+.account-settings-cloud .card__title,
+.account-settings-cloud .card__description {
+	margin: 0;
+	padding: 0;
 }

@@ -47,6 +47,7 @@ export type NativeMacRecordingOptions = {
 	capturesMicrophone?: boolean;
 	microphoneDeviceId?: string;
 	microphoneLabel?: string;
+	startLinuxCapturePaused?: boolean;
 };
 
 export type WindowBounds = {
@@ -57,7 +58,7 @@ export type WindowBounds = {
 };
 
 export type NativeCaptureDiagnostics = {
-	backend: "windows-wgc" | "mac-screencapturekit" | "browser-store" | "ffmpeg";
+	backend: "windows-wgc" | "mac-screencapturekit" | "linux-portal" | "browser-store" | "ffmpeg";
 	phase: "availability" | "start" | "stop" | "mux";
 	timestamp: string;
 	sourceId?: string | null;
@@ -75,6 +76,19 @@ export type NativeCaptureDiagnostics = {
 	fileSizeBytes?: number | null;
 	processOutput?: string;
 	error?: string;
+	stopStage?:
+		| "request-helper-stop"
+		| "wait-for-helper"
+		| "move-recording"
+		| "validate-recording"
+		| "recover-recording"
+		| "complete";
+	stopElapsedMs?: number;
+	helperClosed?: boolean;
+	helperKillRequested?: boolean;
+	helperExitCode?: number | null;
+	helperSignal?: NodeJS.Signals | null;
+	recovery?: "waiting-for-close" | "recovered" | "unrecoverable";
 };
 
 export type RecordingSessionData = {
@@ -130,6 +144,8 @@ export interface CursorTelemetryPoint {
 	timeMs: number;
 	cx: number;
 	cy: number;
+	/** Compositor visibility transition. Missing values retain the current state. */
+	cursorVisible?: boolean;
 	interactionType?: CursorInteractionType;
 	/** Button whose down/up transition this sample records. */
 	mouseButton?: 1 | 2 | 3;

@@ -82,7 +82,14 @@ export interface VideoExporterConfig extends ExportConfig {
 	previewWidth?: number;
 	previewHeight?: number;
 	onProgress?: (progress: ExportProgress) => void;
+	onBackendAttempt?: (attempt: import("./types").ExportBackendAttempt) => void;
 	preferredEncoderPath?: SupportedMp4EncoderPath | null;
 	/** Internal recovery route; never changes resolution, timing or bitrate. */
 	forceSoftwareEncoding?: boolean;
+	/** Remembered route: start native export with raw frames instead of browser H.264. */
+	preferRawvideoNative?: boolean;
+	/** Remembered route: decode the source with the software decoder from the start. */
+	forceSoftwareVideoDecode?: boolean;
+	/** Remembered route: read rendered frames back on the CPU; GPU capture was black. */
+	cpuFrameCapture?: boolean;
 }

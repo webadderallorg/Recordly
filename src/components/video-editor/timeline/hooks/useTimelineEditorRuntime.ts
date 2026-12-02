@@ -78,8 +78,7 @@ interface UseTimelineEditorRuntimeParams {
 	isMac: boolean;
 	keyShortcuts: TimelineShortcutBindings;
 	isTimelineFocusedRef: RefObject<boolean | null>;
-	zoomTimelineIn: () => void;
-	zoomTimelineOut: () => void;
+	setTimelineZoomPosition: (position: number) => void;
 }
 
 export function useTimelineEditorRuntime({
@@ -132,8 +131,7 @@ export function useTimelineEditorRuntime({
 	isMac,
 	keyShortcuts,
 	isTimelineFocusedRef,
-	zoomTimelineIn,
-	zoomTimelineOut,
+	setTimelineZoomPosition,
 }: UseTimelineEditorRuntimeParams) {
 	const {
 		keyframes,
@@ -352,8 +350,7 @@ export function useTimelineEditorRuntime({
 			trimEnd: handleTrimEnd,
 			addAnnotation: handleAddAnnotation,
 			addAudio: handleAddAudio,
-			zoomTimelineIn,
-			zoomTimelineOut,
+			setTimelineZoomPosition,
 			keyframes,
 		}),
 		[
@@ -366,8 +363,7 @@ export function useTimelineEditorRuntime({
 			handleTrimEnd,
 			handleTrimStart,
 			keyframes,
-			zoomTimelineIn,
-			zoomTimelineOut,
+			setTimelineZoomPosition,
 		],
 	);
 

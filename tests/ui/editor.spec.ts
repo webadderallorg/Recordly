@@ -36,11 +36,7 @@ test("editor loads video, switches tools and edits export options", async ({ pag
 	await page.getByRole("radio", { name: "Cursor", exact: true }).click();
 	await page.getByRole("radio", { name: "Webcam", exact: true }).click();
 	await page.getByRole("radio", { name: "Captions", exact: true }).click();
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Appearance", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 	await expect(
 		settings.getByRole("radiogroup", { name: "Appearance", exact: true }),
@@ -101,7 +97,7 @@ test("editor loads video, switches tools and edits export options", async ({ pag
 		page.getByRole("button", { name: "Aspect ratio: 1:1", exact: true }),
 	).toBeVisible();
 	await page.keyboard.press("Escape");
-	await expect(page.getByRole("button", { name: "Open presets", exact: true })).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Open presets", exact: true })).toBeVisible();
 	await page.getByRole("button", { name: "Add", exact: true }).click();
 	await page.getByRole("menuitem", { name: "Annotation", exact: true }).click();
 	await expect
@@ -151,8 +147,8 @@ test("recorder countdown and native source selection keep the HUD responsive", a
 	await page.getByRole("button", { name: "5 sec", exact: true }).click();
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 	await expect(
-		page.getByRole("button", { name: "Countdown delay: 5s", exact: true }),
-	).toBeVisible();
+		page.getByRole("button", { name: "Countdown delay", exact: true }),
+	).toHaveAccessibleDescription("5 seconds");
 	const source = page.getByRole("button", { name: "Choose recording source", exact: true });
 	await expect(source).toContainText("Built-in Display");
 	await source.click();

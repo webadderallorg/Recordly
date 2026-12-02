@@ -71,6 +71,8 @@
 	"unexpectedError": "Ocorreu um erro inesperado",
 	"webcamUnavailable": "Webcam indisponível",
 	"webcamUnavailableDescription": "Não foi possível iniciar sua webcam. Verifique a câmera selecionada e as permissões antes da próxima tomada.",
+	"diskFull": "Disco cheio",
+	"recordingDiskFullDescription": "A gravação parou porque o disco está cheio. Libere espaço antes da próxima tomada.",
 	"pauseRecordingFailed": "Não foi possível pausar a gravação",
 	"resumeRecordingFailed": "Não foi possível retomar a gravação",
 	"recordingControlFailedDescription": "Tente novamente ou pare a gravação para manter o que já foi capturado.",

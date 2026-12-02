@@ -1,7 +1,11 @@
 import type { LegacyVideoExporterContext } from "./legacyVideoExporterContext";
 import { DEFAULT_MAX_ENCODE_QUEUE } from "./legacyVideoExporterContext";
 import { ENCODER_PROGRESS_TIMEOUT_MS, getNowMs } from "./modernExportConstants";
-import { MP4_CODEC_FALLBACK_LIST } from "./mp4Support";
+import {
+	isVideoEncoderProbeTimeout,
+	MP4_CODEC_FALLBACK_LIST,
+	probeVideoEncoderSupport,
+} from "./mp4Support";
 import { ENCODED_H264_COLOR_SPACE_FALLBACK, EXPORT_CANVAS_COLOR_SPACE } from "./videoColorSpace";
 
 export async function encodeRenderedFrame(
@@ -75,8 +79,10 @@ export async function initializeEncoder(
 		| "muxer"
 		| "encoderError"
 		| "cancelled"
+		| "hardwareEncoderProbeTimedOut"
 	>,
 ): Promise<void> {
+	if (context.cancelled) throw new Error("Export cancelled");
 	context.encodeQueue = 0;
 	context.pendingMuxing = Promise.resolve();
 	context.chunkCount = 0;
@@ -165,13 +171,28 @@ export async function initializeEncoder(
 		latencyMode: "quality",
 		bitrateMode: "variable",
 	};
+	const timedOutModes = new Set<VideoEncoderConfig["hardwareAcceleration"]>();
+	if (context.hardwareEncoderProbeTimedOut) timedOutModes.add("prefer-hardware");
+	let probeTimeout: DOMException | undefined;
 	const supported = async (config: VideoEncoderConfig) => {
+		if (context.cancelled) throw new Error("Export cancelled");
+		if (timedOutModes.has(config.hardwareAcceleration)) return false;
+		let result: VideoEncoderSupport;
 		try {
-			return (await VideoEncoder.isConfigSupported(config)).supported;
-		} catch {
+			result = await probeVideoEncoderSupport(config);
+		} catch (error) {
+			if (isVideoEncoderProbeTimeout(error)) {
+				timedOutModes.add(config.hardwareAcceleration);
+				if (config.hardwareAcceleration === "prefer-hardware") {
+					context.hardwareEncoderProbeTimedOut = true;
+				}
+				probeTimeout ??= error;
+			}
 			// Unsupported profiles can throw rather than return supported:false.
 			return false;
 		}
+		if (context.cancelled) throw new Error("Export cancelled");
+		return result.supported;
 	};
 
 	for (const candidateCodec of CODEC_FALLBACK_LIST) {
@@ -204,6 +225,7 @@ export async function initializeEncoder(
 		);
 	}
 
+	if (probeTimeout) throw probeTimeout;
 	throw new Error(
 		`Video encoding not supported on this system. ` +
 			`Tried codecs: ${CODEC_FALLBACK_LIST.join(", ")} at ${context.config.width}x${context.config.height}. ` +

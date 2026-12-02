@@ -1,19 +1,48 @@
-/* Bound both Home and modal settings; the tab panel owns all vertical scrolling. */
-.dashboard-settings-page,
+/*
+ * Settings follows macOS System Settings: a sidebar of tinted category tiles,
+ * and a content pane of inset groups whose labels, section headers and notes
+ * all share one left edge.
+ */
+.dashboard-settings,
 .app-settings-dialog {
-	background: color-mix(in oklab, var(--overlay) 96%, var(--foreground));
+	--settings-pane: var(--overlay);
+	--settings-sidebar: color-mix(in oklab, var(--foreground) 5%, var(--overlay));
+	--settings-group-bg: color-mix(in oklab, var(--foreground) 3.5%, transparent);
+	--settings-group-ring: color-mix(in oklab, var(--foreground) 7%, transparent);
+	--settings-separator: var(--separator);
+	--settings-field-bg: var(--overlay);
+	--settings-field-ring: color-mix(in oklab, var(--foreground) 14%, transparent);
+	--settings-text-inset: 14px;
+	--settings-group-radius: 12px;
 }
-html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
-	background: color-mix(in oklab, var(--overlay) 55%, var(--background));
+html[data-theme="dark"] :is(.dashboard-settings, .app-settings-dialog) {
+	--settings-pane: color-mix(in oklab, var(--overlay) 70%, var(--background));
+	--settings-sidebar: color-mix(in oklab, black 22%, var(--settings-pane));
+	--settings-group-bg: color-mix(in oklab, var(--foreground) 5%, transparent);
+	--settings-group-ring: color-mix(in oklab, var(--foreground) 8%, transparent);
+	--settings-separator: var(--separator);
+	--settings-field-bg: color-mix(in oklab, var(--foreground) 9%, transparent);
+	--settings-field-ring: color-mix(in oklab, var(--foreground) 12%, transparent);
 }
+
+/* Window */
 .dashboard-settings-page {
 	overscroll-behavior: none;
 }
 .app-settings-dialog {
 	width: 100%;
-	max-width: min(960px, calc(100vw - 48px));
-	height: min(720px, calc(100dvh - 48px));
-	padding: 24px;
+	max-width: min(880px, calc(100vw - 48px));
+	height: min(660px, calc(100dvh - 48px));
+	padding: 0;
+	overflow: hidden;
+	background: var(--settings-pane);
+}
+/* Window controls live top-left, above the sidebar, so content never scrolls beneath them. */
+.app-settings-dialog .modal__close-trigger {
+	z-index: 3;
+	top: 12px;
+	right: auto;
+	left: 12px;
 }
 .app-settings-dialog .app-settings-body {
 	display: flex;
@@ -30,158 +59,193 @@ html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
 	flex-direction: column;
 	min-height: 0;
 	overflow: hidden;
-	--settings-section-gap: 20px;
+	--settings-section-gap: 24px;
 	--settings-row-inset: 10px;
 	--settings-content-gap: 8px;
-	--settings-card-inset: 16px;
-	--settings-card-border: color-mix(in oklab, var(--foreground) 13%, transparent);
+	--settings-card-inset: var(--settings-text-inset);
+	--settings-card-border: var(--settings-field-ring);
 	width: 100%;
 	max-width: 1040px;
 	padding-block: 24px;
+	color: var(--foreground);
 }
 .app-settings-dialog .dashboard-settings {
-	display: flex;
-	flex: 1;
-	flex-direction: column;
-	min-height: 0;
+	max-width: none;
 	padding: 0;
 }
+/* The window and sidebar already say where you are; the pane title names the category. */
 .dashboard-settings-title {
-	flex-shrink: 0;
-	margin: 0 0 22px;
-	padding-right: 32px;
-	color: var(--foreground);
-	font-size: 26px;
-	font-weight: 600;
-	line-height: 1.2;
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
 }
 .dashboard-settings-tabs {
 	display: grid;
 	flex: 1;
 	min-height: 0;
 	grid-template-rows: minmax(0, 1fr);
-	grid-template-columns: 144px minmax(0, 1fr);
-	gap: var(--settings-section-gap);
+	grid-template-columns: 216px minmax(0, 1fr);
+	gap: 0;
 	width: 100%;
 	align-items: stretch;
 }
-.dashboard-settings-tabs .tabs__list-container {
-	min-height: 0;
-	overflow-y: auto;
-	border: 0;
-	border-right: 1px solid var(--separator);
-	padding-right: 16px;
-}
-.dashboard-settings-tab-list {
-	display: flex;
-	flex-direction: column;
-	align-items: stretch;
-	gap: 4px;
-	width: 100%;
-}
-.dashboard-settings-tab-list .tabs__tab {
-	width: 100%;
-	min-height: 36px;
-	justify-content: flex-start;
-	gap: 8px;
-	padding: 8px 10px;
-	border-radius: var(--radius-md);
-	font-size: 13px;
-	text-align: left;
-	white-space: normal;
-}
-.dashboard-settings-tab-list .tabs__tab[aria-selected="true"] {
-	background: color-mix(in oklab, var(--accent) 12%, transparent);
-	color: var(--accent);
-	font-weight: 600;
-}
-.dashboard-settings-tab-list .tabs__indicator {
-	display: none;
-}
+
+/* Content pane */
 .dashboard-settings-tab-panel {
 	container: settings-content / inline-size;
 	min-width: 0;
-	margin: 0;
-	padding: 0 8px 16px 0;
-	outline-offset: -2px;
-}
-.dashboard-settings-tab-panel {
 	min-height: 0;
+	margin: 0;
+	padding: 28px 32px 36px;
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	scrollbar-gutter: stable;
+	outline-offset: -2px;
+}
+.dashboard-settings-page .dashboard-settings-tab-panel {
+	padding: 4px 24px 32px;
 }
 .dashboard-settings-tab-panel,
 .dashboard-settings .settings-section-flow,
-.dashboard-settings .settings-category:not([hidden]) {
+.dashboard-settings .settings-category:not([hidden]),
+.dashboard-settings .app-settings-stack,
+.dashboard-settings .application-preferences {
 	display: flex;
 	flex-direction: column;
 	gap: var(--settings-section-gap);
-}
-.dashboard-settings [data-settings-section="general"] {
-	gap: 28px;
-}
-.dashboard-settings [data-settings-section="general"] .settings-category {
-	gap: 12px;
 }
 .dashboard-settings .settings-category {
 	flex-shrink: 0;
 }
 .dashboard-settings-tab-panel > *,
 .dashboard-settings .settings-section-flow > *,
-.dashboard-settings .settings-category > * {
+.dashboard-settings .settings-category > *,
+.dashboard-settings .app-settings-stack > *,
+.dashboard-settings .application-preferences > * {
 	margin-block: 0;
 }
 .dashboard-settings-tab-panel > .settings-category {
 	width: 100%;
-	max-width: 760px;
+	max-width: 680px;
 }
+
+/* Headers: the pane title, then section headers that sit just above their group. */
 .dashboard-settings-group {
-	padding-inline: var(--settings-card-inset);
+	padding-inline: var(--settings-text-inset);
 }
 .dashboard-settings-group h2 {
 	margin: 0;
 	color: var(--foreground);
-	font-size: 16px;
+	font-size: 20px;
+	font-weight: 650;
+	line-height: 1.25;
+	letter-spacing: -0.012em;
+}
+/* Specific enough to beat the flow containers' margin reset. */
+.dashboard-settings-tab-panel
+.dashboard-settings-group.dashboard-settings-group:not(
+	.dashboard-settings-subgroup,
+	.settings-section-header
+) {
+	margin-bottom: -6px;
+}
+.dashboard-settings-tab-panel .dashboard-settings-group.dashboard-settings-subgroup,
+.dashboard-settings-tab-panel .dashboard-settings-group.settings-section-header,
+.dashboard-settings-tab-panel
+	.app-settings-stack
+	> .dashboard-settings-group.dashboard-settings-group {
+	margin-bottom: calc(8px - var(--settings-section-gap));
+}
+.dashboard-settings .settings-section-header h2,
+.dashboard-settings-subgroup h2,
+.dashboard-settings .app-settings-stack > .dashboard-settings-group h2 {
+	font-size: 13px;
 	font-weight: 600;
-	line-height: 1.5;
+	line-height: 1.4;
+	letter-spacing: 0;
 }
 .dashboard-settings-group p,
 .settings-section-note {
-	margin: 6px 0 0;
+	margin: 4px 0 0;
 	color: var(--muted);
-	font-size: 13px;
-	line-height: 1.6;
+	font-size: 12px;
+	line-height: 1.5;
+}
+.settings-section-header {
+	display: flex;
+	align-items: flex-end;
+	justify-content: space-between;
+	gap: 16px;
 }
 .settings-section-header > .button {
 	flex-shrink: 0;
 }
-.settings-section-header {
-	display: flex;
-	align-items: flex-start;
-	justify-content: space-between;
-	gap: 16px;
+.dashboard-settings .settings-section-header > .button {
+	margin-block: -6px -8px;
+	padding: 6px 8px;
+	background: transparent;
+	box-shadow: none;
+	color: var(--accent);
+}
+
+/* Inset groups */
+.dashboard-settings .settings-group {
+	min-width: 0;
+	padding-inline: var(--settings-text-inset);
+	border: 0;
+	border-radius: var(--settings-group-radius);
+	background: var(--settings-group-bg);
+	box-shadow: inset 0 0 0 1px var(--settings-group-ring);
 }
 .dashboard-settings .settings-row {
+	min-height: 44px;
 	padding: var(--settings-row-inset) 0;
 	border: 0;
-	border-bottom: 1px solid var(--separator);
+	border-bottom: 1px solid var(--settings-separator);
 	border-radius: 0;
-	gap: var(--settings-row-inset);
+	gap: 16px;
+}
+.dashboard-settings .settings-group .settings-row {
+	min-height: 48px;
+	padding-block: 10px;
+}
+.dashboard-settings .settings-group > .settings-row:last-child,
+.dashboard-settings .settings-group > :last-child .settings-row,
+.dashboard-settings .settings-language-field .settings-row {
+	border-bottom: 0;
+}
+.dashboard-settings .settings-item {
+	border-bottom: 1px solid var(--settings-separator);
+}
+.dashboard-settings .settings-item:last-child,
+.dashboard-settings .settings-item > .settings-row {
+	border-bottom: 0;
 }
 .dashboard-settings .settings-row-copy {
 	flex: 1;
+	gap: 2px;
+}
+.dashboard-settings .settings-row-copy [data-slot="label"],
+.dashboard-settings .settings-row-copy > div > .label {
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 1.4;
 }
 .dashboard-settings .settings-row-copy > [data-slot="description"] {
 	color: var(--muted);
-	line-height: 1.5;
+	font-size: 12px;
+	line-height: 1.45;
 }
 .dashboard-settings .settings-row-control {
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
 	width: auto;
-	max-width: 48%;
+	max-width: 52%;
 	text-align: right;
 }
 .dashboard-settings .settings-row-control > span {
@@ -191,39 +255,6 @@ html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
 	flex-direction: row;
 	align-items: center;
 }
-.dashboard-settings .settings-group {
-	min-width: 0;
-	padding-inline: var(--settings-card-inset);
-	border-radius: 12px;
-	background: var(--overlay);
-	box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
-}
-.dashboard-settings .settings-group > .settings-row:last-child,
-.dashboard-settings .settings-group > :last-child .settings-row,
-.dashboard-settings .settings-language-field .settings-row {
-	border-bottom: 0;
-}
-.dashboard-settings .settings-item {
-	border-bottom: 1px solid var(--separator);
-}
-.dashboard-settings .settings-item:last-child,
-.dashboard-settings .settings-item > .settings-row {
-	border-bottom: 0;
-}
-.dashboard-settings .settings-group .settings-row {
-	min-height: 62px;
-	padding-block: 14px;
-}
-.dashboard-settings .app-settings-stack,
-.dashboard-settings .application-preferences {
-	display: flex;
-	flex-direction: column;
-	gap: var(--settings-section-gap);
-}
-.dashboard-settings .app-settings-stack > *,
-.dashboard-settings .application-preferences > * {
-	margin-block: 0;
-}
 .dashboard-settings .settings-dependent-row {
 	padding-left: 0;
 }
@@ -232,7 +263,7 @@ html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
 	margin: 0;
 	padding: 0 0 var(--settings-row-inset);
 	font-size: 12px;
-	line-height: 1.6;
+	line-height: 1.5;
 }
 .dashboard-settings .settings-row-note {
 	color: var(--muted);
@@ -262,6 +293,33 @@ html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
 	padding: 0;
 	scrollbar-gutter: auto;
 }
+
+/* Controls: push buttons and pop-up fields read as raised surfaces inside the group. */
+.dashboard-settings .button {
+	min-height: 36px;
+	height: auto;
+	padding: 6px 14px;
+	border-radius: var(--radius-md);
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 1.35;
+	white-space: normal;
+}
+.dashboard-settings .settings-group .button--secondary,
+.dashboard-settings .settings-actions .button--secondary {
+	background: var(--settings-field-bg);
+	box-shadow:
+		inset 0 0 0 1px var(--settings-field-ring),
+		0 1px 1px rgb(0 0 0 / 5%);
+	color: var(--foreground);
+}
+.dashboard-settings .settings-group .button--secondary[data-hovered="true"],
+.dashboard-settings .settings-actions .button--secondary[data-hovered="true"] {
+	background: color-mix(in oklab, var(--foreground) 4%, var(--settings-field-bg));
+}
+.dashboard-settings .settings-group .button--ghost {
+	color: var(--foreground);
+}
 .settings-language-field,
 .application-preference-switch,
 .application-preference-switch .settings-row {
@@ -272,36 +330,18 @@ html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
 	max-width: 45%;
 }
 .settings-language-trigger {
-	min-width: 130px;
+	min-width: 140px;
 	border-radius: var(--radius-md);
 }
 .dashboard-settings .settings-language-trigger {
-	border: 1px solid var(--settings-card-border);
-	background: var(--overlay);
-	box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+	border: 0;
+	background: var(--settings-field-bg);
+	box-shadow:
+		inset 0 0 0 1px var(--settings-field-ring),
+		0 1px 1px rgb(0 0 0 / 5%);
 }
 .settings-language-popover {
 	border-radius: var(--radius-lg);
-}
-.dashboard-settings .button {
-	min-height: 36px;
-	height: auto;
-	padding-block: 8px;
-	white-space: normal;
-	line-height: 1.4;
-	border-radius: var(--radius-md);
-}
-.dashboard-settings .application-preferences {
-	gap: 0;
-}
-.dashboard-settings .application-preferences > header {
-	margin-block: 0 12px;
-}
-.dashboard-settings .settings-section-header h2,
-.dashboard-settings-subgroup h2 {
-	margin: 0;
-	font-size: 16px;
-	font-weight: 600;
 }
 .settings-appearance {
 	width: 100%;
@@ -311,18 +351,20 @@ html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
 	flex-direction: row;
 	align-items: center;
 	gap: 16px;
+	padding-block: 14px;
 }
 .dashboard-settings .settings-appearance .settings-row-control {
-	width: min(100%, 306px);
-	max-width: 66%;
+	width: min(100%, 300px);
+	max-width: 62%;
 }
 .dashboard-settings .theme-appearance-picker {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 10px;
+	gap: 12px;
 	width: 100%;
 	max-width: none;
 }
+
 .settings-motion-preview {
 	display: grid;
 	place-items: center;
@@ -331,7 +373,7 @@ html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
 	width: 84px;
 	height: 50px;
 	overflow: hidden;
-	border-radius: 8px;
+	border-radius: var(--radius-md);
 	background: var(--surface-secondary);
 }
 .settings-motion-preview svg {
@@ -556,7 +598,7 @@ html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
 	width: 6px !important;
 }
 .dashboard-settings-tab-panel::-webkit-scrollbar-thumb {
-	border-radius: 8px;
+	border-radius: var(--radius-md);
 	background: color-mix(in oklab, var(--foreground) 24%, transparent);
 }
 .dashboard-settings-tab-panel[data-settings-section="shortcuts"] {
@@ -576,24 +618,245 @@ html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
 	background: var(--overlay);
 }
 
+/* Keep the three appearance choices side by side in narrow windows. */
+@media (max-width: 760px) {
+	.dashboard-settings .theme-appearance-picker {
+		gap: 12px;
+	}
+	.theme-appearance-check {
+		width: 18px;
+		height: 18px;
+		right: 5px;
+		bottom: 5px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.theme-preview {
+		transition: none;
+	}
+	.settings-motion-scene,
+	.settings-motion-cursor {
+		animation: none;
+	}
+}
+
+/* Small status text needs stronger contrast than the general success/danger palette. */
+.dashboard-settings {
+	--success: #177245;
+	--danger: #b42318;
+}
+html[data-theme="dark"] .dashboard-settings {
+	--success: #6ee7a4;
+	--danger: #ff9b92;
+}
+
+/* Sidebar */
+.dashboard-settings-navigation {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	gap: 12px;
+	padding: 4px 16px 16px 0;
+	border-right: 1px solid var(--settings-separator);
+}
+.app-settings-dialog .dashboard-settings-navigation {
+	padding: 48px 12px 16px;
+	background: var(--settings-sidebar);
+}
+.dashboard-settings-sidebar-header {
+	flex-shrink: 0;
+}
+.dashboard-settings-navigation .tabs__list-container {
+	flex: 1;
+	min-height: 0;
+	border: 0;
+	padding: 0;
+	background: transparent;
+	border-radius: 0;
+}
+.dashboard-settings-tab-list {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 4px;
+	width: 100%;
+}
+/* Same item treatment as the Home sidebar: neutral highlight, bold icon when active. */
+.dashboard-settings-navigation .sliding-tabs-list {
+	--sliding-selected-background: color-mix(in oklab, var(--default) 50%, transparent);
+}
+.dashboard-settings-navigation .sliding-highlight {
+	border-radius: var(--radius-md);
+}
+.dashboard-settings-navigation .sliding-highlight[data-selection] {
+	z-index: -1;
+}
+.dashboard-settings-tab-list .tabs__tab {
+	width: 100%;
+	height: 40px;
+	min-height: 40px;
+	justify-content: flex-start;
+	gap: 12px;
+	padding: 0 12px;
+	border-radius: var(--radius-md);
+	color: var(--muted);
+	font-size: 13px;
+	font-weight: 400;
+	text-align: left;
+	white-space: normal;
+}
+.dashboard-settings-tab-list .tabs__tab[aria-selected="true"] {
+	background: transparent;
+	color: var(--foreground);
+	font-weight: 500;
+}
+.dashboard-settings-tab-list .tabs__indicator {
+	display: none;
+}
+
+/* Motion presets read as one radio list inside a group. */
+.dashboard-settings .settings-motion-presets {
+	gap: var(--settings-content-gap);
+}
+.dashboard-settings .settings-motion-presets > .label {
+	padding-inline: var(--settings-text-inset);
+	font-size: 13px;
+	font-weight: 600;
+}
+.dashboard-settings .settings-motion-presets > .settings-motion-scope {
+	margin: -4px 0 4px;
+}
+.dashboard-settings .settings-motion-presets [data-slot="radio"] {
+	margin-block: 0;
+	padding: 10px var(--settings-text-inset);
+	border: 0;
+	border-radius: var(--settings-group-radius);
+	background: var(--settings-group-bg);
+	box-shadow: inset 0 0 0 1px var(--settings-group-ring);
+}
+.dashboard-settings .settings-motion-presets [data-slot="radio"][data-selected="true"] {
+	background: color-mix(in oklab, var(--accent) 7%, var(--settings-group-bg));
+	box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.dashboard-settings .settings-motion-scope {
+	padding-inline: var(--settings-text-inset);
+	color: var(--muted);
+	font-size: 12px;
+	line-height: 1.5;
+}
+
+/* Shortcuts: actions on top, then one group per list. */
+.dashboard-settings .settings-shortcuts-editor > [data-slot="description"] {
+	margin: 0;
+	padding-inline: var(--settings-text-inset);
+	color: var(--muted);
+	font-size: 12px;
+}
+.dashboard-settings .settings-shortcuts-actions {
+	position: sticky;
+	top: -28px;
+	z-index: 2;
+	margin: 12px 0;
+	padding: 8px 0;
+	border-bottom: 1px solid var(--settings-separator);
+	background: var(--settings-pane);
+}
+.dashboard-settings .settings-shortcuts-title {
+	margin: 0 0 8px;
+	padding-inline: var(--settings-text-inset);
+	font-size: 13px;
+	font-weight: 600;
+}
+.dashboard-settings .settings-shortcuts-group > div > .settings-shortcut-row,
+.dashboard-settings .settings-shortcuts-group > .settings-shortcut-row {
+	min-height: 48px;
+	padding-block: 8px;
+	border-color: var(--settings-separator);
+}
+.dashboard-settings .settings-shortcuts-group > :last-child > .settings-shortcut-row,
+.dashboard-settings .settings-shortcuts-group > .settings-shortcut-row:last-child {
+	border-bottom: 0;
+}
+
+/* Desktop: categories scroll when the sidebar is shorter than its contents. */
+@media (min-width: 681px) {
+	.dashboard-settings-navigation {
+		overflow: clip;
+	}
+	.dashboard-settings-navigation > .sliding-tabs-list {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		padding: 0;
+	}
+	.dashboard-settings-navigation .tabs__list-container {
+		flex: 0 0 auto;
+		overflow: visible;
+	}
+	.dashboard-settings-navigation .tabs__list-container__scroller[data-orientation="vertical"] {
+		height: auto;
+		margin-block: 0;
+		overflow: visible;
+	}
+}
+@media (min-width: 681px) and (max-height: 560px) {
+	.modal__container:has(> .app-settings-dialog) {
+		padding: 12px;
+	}
+	.app-settings-dialog {
+		height: calc(100dvh - 24px);
+	}
+	.app-settings-dialog .dashboard-settings-navigation {
+		padding-top: 40px;
+		gap: 8px;
+	}
+	.dashboard-settings-tab-list .tabs__tab {
+		height: 32px;
+		min-height: 32px;
+	}
+}
+.dashboard-settings-navigation .tabs__list-container > .tabs__list-container__scroll-prev,
+.dashboard-settings-navigation .tabs__list-container > .tabs__list-container__scroll-next {
+	width: 24px;
+	height: 20px;
+}
+.dashboard-settings-navigation .tabs__list-container > .tabs__list-container__scroll-prev {
+	top: 0;
+}
+.dashboard-settings-navigation .tabs__list-container > .tabs__list-container__scroll-next {
+	bottom: 0;
+}
+
+/* Narrow windows: categories become a scrolling row above the pane. */
 @media (max-width: 680px) {
 	.app-settings-dialog {
 		max-width: calc(100vw - 24px);
 		height: calc(100dvh - 24px);
-		padding: 24px 16px;
 	}
 	.dashboard-settings-tabs {
 		display: flex;
 		flex-direction: column;
-		gap: var(--settings-section-gap);
+		gap: 0;
 	}
-	.dashboard-settings-tabs .tabs__list-container {
+	.dashboard-settings-navigation,
+	.app-settings-dialog .dashboard-settings-navigation {
 		flex-shrink: 0;
+		padding: 48px 12px 8px;
+		border-right: 0;
+		border-bottom: 1px solid var(--settings-separator);
+	}
+	.dashboard-settings-page .dashboard-settings-navigation {
+		padding: 0 0 8px;
+	}
+	.dashboard-settings-sidebar-header {
+		display: none;
+	}
+	.dashboard-settings-navigation .tabs__list-container {
+		flex: initial;
 		overflow-x: auto;
 		overflow-y: hidden;
-		border-right: 0;
-		border-bottom: 1px solid var(--separator);
-		padding: 0 0 6px;
 	}
 	/* Reserve real space for scroll controls instead of overlaying category labels. */
 	.dashboard-settings-tabs .tabs__list-container__scroller {
@@ -603,8 +866,9 @@ html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
 	.dashboard-settings-tabs .tabs__list-container > .tabs__list-container__scroll-prev,
 	.dashboard-settings-tabs .tabs__list-container > .tabs__list-container__scroll-next {
 		width: 28px;
-		height: 36px;
+		height: 32px;
 		top: 0;
+		bottom: auto;
 		transform: none;
 		translate: none;
 		border-radius: var(--radius-md);
@@ -618,7 +882,7 @@ html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
 	.dashboard-settings-tab-list {
 		flex-direction: row;
 		width: max-content;
-		gap: 4px;
+		gap: 2px;
 	}
 	.dashboard-settings-tab-list .tabs__tab {
 		width: auto;
@@ -626,16 +890,15 @@ html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
 	}
 	.dashboard-settings-tab-panel {
 		flex: 1;
+		padding: 18px 16px 28px;
+	}
+	.dashboard-settings-page .dashboard-settings-tab-panel {
+		padding: 18px 0 28px;
 	}
 }
+
 /* These panels can be narrow even while the dialog still uses a vertical sidebar. */
 @container settings-content (max-width: 480px) {
-	.dashboard-settings .settings-group {
-		--settings-card-inset: 12px;
-	}
-	.dashboard-settings-group {
-		padding-inline: 12px;
-	}
 	.dashboard-settings .settings-row,
 	.dashboard-settings .settings-row-stacked,
 	.dashboard-settings .settings-appearance .settings-row {
@@ -682,7 +945,6 @@ html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
 		flex-shrink: 0;
 		padding-top: 2px;
 	}
-
 	.dashboard-settings .settings-dev-action {
 		flex-direction: column;
 		align-items: stretch;
@@ -702,137 +964,64 @@ html[data-theme="dark"] :is(.dashboard-settings-page, .app-settings-dialog) {
 		height: 40px;
 	}
 }
-/* Keep the three appearance choices side by side in narrow windows. */
-@media (max-width: 760px) {
-	.dashboard-settings .theme-appearance-picker {
-		gap: 12px;
-	}
-	.theme-appearance-check {
-		width: 18px;
-		height: 18px;
-		right: 5px;
-		bottom: 5px;
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+	.dashboard-settings .settings-group {
+		box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 22%, transparent);
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.theme-preview {
-		transition: none;
-	}
-	.settings-motion-scene,
-	.settings-motion-cursor {
-		animation: none;
-	}
+/* Secondary links (ghost buttons) inside groups read as accent text, leaving one push button per row. */
+.dashboard-settings .settings-group .button--ghost {
+	color: var(--accent);
 }
-
-/* Small status text needs stronger contrast than the general success/danger palette. */
-.dashboard-settings {
-	--success: #177245;
-	--danger: #b42318;
-}
-html[data-theme="dark"] .dashboard-settings {
-	--success: #6ee7a4;
-	--danger: #ff9b92;
-}
-
-/* Keep navigation compact and reserve the bottom of the sidebar for useful context. */
-.dashboard-settings-navigation {
-	display: flex;
-	flex-direction: column;
-	min-height: 0;
-	gap: 16px;
-	border-right: 1px solid var(--separator);
-	padding-right: 14px;
-	min-width: 0;
-}
-.dashboard-settings-navigation .tabs__list-container {
-	flex: 1;
-	min-height: 0;
-	border: 0;
-	padding: 0;
+.dashboard-settings .app-settings-stack > .button.self-start {
+	align-self: flex-start;
+	margin-top: calc(10px - var(--settings-section-gap));
+	padding-inline: var(--settings-text-inset);
 	background: transparent;
+	box-shadow: none;
+	color: var(--accent);
+}
+
+/* Keycaps: quiet raised chips instead of filled blocks. */
+.dashboard-settings .settings-shortcut-row > .button {
+	min-width: 72px;
+	padding-inline: 10px;
+	background: var(--settings-field-bg);
+	box-shadow:
+		inset 0 0 0 1px var(--settings-field-ring),
+		0 1px 0 color-mix(in oklab, var(--foreground) 10%, transparent);
+	color: var(--foreground);
+	font-family: inherit;
+	font-size: 12px;
+	font-weight: 500;
+	letter-spacing: 0.02em;
+}
+.dashboard-settings .settings-shortcut-row > .kbd,
+.dashboard-settings .settings-shortcut-row > kbd {
+	min-width: 72px;
+	background: transparent;
+	box-shadow: none;
+	color: var(--muted);
+	font-size: 12px;
+}
+
+/* Dev tools: one group, rows divided by hairlines instead of nested cards. */
+.dashboard-settings .settings-dev-tools {
+	gap: 0;
+	padding: 0 var(--settings-text-inset);
+	border: 0;
+	border-radius: var(--settings-group-radius);
+	background: var(--settings-group-bg);
+	box-shadow: inset 0 0 0 1px var(--settings-group-ring);
+}
+.dashboard-settings .settings-dev-tools > div:not(.settings-dev-tools-header) {
+	padding: 12px 0;
+	border: 0;
 	border-radius: 0;
+	background: transparent;
 }
-.dashboard-settings-navigation .dashboard-settings-tab-list {
-	gap: 2px;
-}
-.dashboard-settings-navigation .tabs__tab {
-	min-height: 32px;
-	padding: 6px 10px;
-}
-/* Let desktop categories scroll when the sidebar is shorter than its contents. */
-@media (min-width: 681px) {
-	.dashboard-settings-navigation {
-		overflow: clip;
-	}
-	.dashboard-settings-navigation > .dashboard-settings-tab-list {
-		flex: 1;
-		min-height: 0;
-		overflow-y: auto;
-		padding: 0;
-	}
-	.dashboard-settings-navigation .tabs__list-container {
-		flex: 0 0 auto;
-		overflow: visible;
-	}
-	.dashboard-settings-navigation .tabs__list-container__scroller[data-orientation="vertical"] {
-		height: auto;
-		margin-block: 0;
-		overflow: visible;
-	}
-}
-
-@media (min-width: 681px) and (max-height: 560px) {
-	.modal__container:has(> .app-settings-dialog) {
-		padding: 12px;
-	}
-	.app-settings-dialog {
-		height: calc(100dvh - 24px);
-		padding: 16px;
-	}
-	.dashboard-settings-title {
-		margin-bottom: 12px;
-	}
-	.dashboard-settings-navigation {
-		gap: 8px;
-	}
-	.dashboard-settings-navigation .tabs__tab {
-		height: auto;
-		min-height: 28px;
-		padding-block: 4px;
-	}
-}
-.dashboard-settings-navigation .tabs__list-container > .tabs__list-container__scroll-prev,
-.dashboard-settings-navigation .tabs__list-container > .tabs__list-container__scroll-next {
-	width: 24px;
-	height: 20px;
-}
-.dashboard-settings-navigation .tabs__list-container > .tabs__list-container__scroll-prev {
-	top: 0;
-}
-.dashboard-settings-navigation .tabs__list-container > .tabs__list-container__scroll-next {
-	bottom: 0;
-}
-.dashboard-settings-sidebar-footer {
-	display: flex;
-	flex-direction: column;
-	flex-shrink: 0;
-	gap: 8px;
-	margin-top: auto;
-}
-
-@media (max-width: 680px) {
-	.dashboard-settings-navigation {
-		flex-shrink: 0;
-		border-right: 0;
-		padding-right: 0;
-	}
-	.dashboard-settings-sidebar-footer {
-		display: none;
-	}
-	.dashboard-settings-navigation .tabs__list-container {
-		flex: initial;
-		border-bottom: 1px solid var(--separator);
-		padding-bottom: 6px;
-	}
+.dashboard-settings .settings-dev-tools > div + div:not(.settings-dev-tools-header) {
+	border-top: 1px solid var(--settings-separator);
 }

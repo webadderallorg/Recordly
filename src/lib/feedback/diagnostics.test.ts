@@ -190,3 +190,119 @@ it("keeps the crash stacks, runtime and native exit evidence alongside redacted 
 		vi.unstubAllGlobals();
 	}
 });
+
+it("includes structured native capture evidence in the submitted error report", async () => {
+	vi.resetModules();
+	vi.stubGlobal("window", {
+		electronAPI: {
+			getAppDiagnostics: async () => ({
+				success: true,
+				logs: [],
+				appRunId: "0123456789abcdef",
+				nativeCaptures: [
+					{ timestamp: "private", outputPath: "/home/hidden/private.mp4" },
+					{
+						timestamp: "2026-11-30T05:00:00.000Z",
+						appRunId: "0123456789abcdef",
+						backend: "windows-wgc",
+						phase: "stop",
+						stopStage: "recover-recording",
+						fileSizeBytes: 0,
+						helperClosed: true,
+						helperExitCode: 1,
+						recovery: "unrecoverable",
+						helperStages: [
+							"draining encoder",
+							"finalizing video",
+							"private window title",
+						],
+						helperErrors: [{ operation: "SinkWriter Finalize", hresult: "0x80004005" }],
+						processOutput: "raw helper output",
+						outputPath: "/home/hidden/private.mp4",
+					},
+				],
+			}),
+		},
+	});
+	vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Electron" });
+	try {
+		const { buildErrorReport } = await import("./errorReporting");
+		const { logs } = await buildErrorReport("Could not finish the recording", "notification");
+		expect(JSON.parse(logs)).toMatchObject({
+			appRunId: "0123456789abcdef",
+			nativeCaptures: [
+				{
+					appRunId: "0123456789abcdef",
+					backend: "windows-wgc",
+					phase: "stop",
+					stopStage: "recover-recording",
+					fileSizeBytes: 0,
+					helperClosed: true,
+					helperExitCode: 1,
+					recovery: "unrecoverable",
+					helperStages: ["draining encoder", "finalizing video"],
+					helperErrors: [{ operation: "SinkWriter Finalize", hresult: "0x80004005" }],
+				},
+			],
+		});
+		for (const privateValue of ["private.mp4", "private window title", "raw helper output"])
+			expect(logs).not.toContain(privateValue);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});
+
+it("keeps one copy of a warning that both the renderer and the main process recorded", async () => {
+	vi.resetModules();
+	vi.stubGlobal(
+		"window",
+		Object.assign(new EventTarget(), {
+			location: { href: "http://127.0.0.1:4910/", search: "" },
+		}),
+	);
+	vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Electron" });
+	const { installFeedbackDiagnostics, feedbackDiagnostics } = await import("./diagnostics");
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+	try {
+		installFeedbackDiagnostics();
+		const error = new Error("Timed out loading cursor image");
+		error.stack = `Error: Timed out loading cursor image\n    at loadImage (http://127.0.0.1:4910/assets/index-abc.js:10:2)`;
+		console.warn("[CursorRenderer] Failed to load cursor image for: macos/text", error);
+		const later = new Date(Date.now() + 40).toISOString();
+		const fromMain = `${later} warn: [application] [CursorRenderer] Failed to load cursor image for: macos/text Error: Timed out loading cursor image\n    at index-abc.js:10`;
+		const workerOnly = `${later} warn: [application] demuxer worker stalled\n    at web-demuxer-worker.js:3`;
+		const { logs } = JSON.parse(feedbackDiagnostics([fromMain, workerOnly]));
+		const cursorLogs = logs.filter((entry: string) => entry.includes("macos/text"));
+		expect(cursorLogs).toHaveLength(1);
+		expect(cursorLogs[0]).toContain("at loadImage (index-abc.js:10:2)");
+		expect(logs).toContain(workerOnly);
+	} finally {
+		warn.mockRestore();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("keeps errors with different stacks and prefers the stack over a stackless copy", async () => {
+	vi.resetModules();
+	vi.stubGlobal(
+		"window",
+		Object.assign(new EventTarget(), { location: { href: "", search: "" } }),
+	);
+	vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Electron" });
+	try {
+		const { feedbackDiagnostics } = await import("./diagnostics");
+		const start = Date.now();
+		const at = (ms: number) => new Date(start + ms).toISOString();
+		const first = `${at(0)} error: Decode failed\n    at decodeA (index-abc.js:1:1)`;
+		const second = `${at(100)} error: Decode failed\n    at decodeB (index-abc.js:2:1)`;
+		const stackless = `${at(200)} warn: Seek stalled`;
+		const withStack = `${at(300)} warn: Seek stalled\n    at seek (index-abc.js:3:1)`;
+		const repeat = `${at(400)} error: Decode failed\n    at decodeB (index-abc.js:2:1)`;
+		const { logs } = JSON.parse(
+			feedbackDiagnostics([first, second, stackless, withStack, repeat]),
+		);
+		expect(logs).toEqual([first, second, withStack]);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});

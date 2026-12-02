@@ -1,4 +1,3 @@
-import { Tabs as HeroTabs } from "@heroui/react";
 import {
 	createContext,
 	type ReactNode,
@@ -60,13 +59,13 @@ export function SettingsSections({
 	categories,
 	variant = "choices",
 	initialCategory = "general",
-	sidebarFooter,
+	sidebarHeader,
 }: {
 	children: ReactNode;
 	categories: SettingsSection[];
 	variant?: "choices" | "tabs";
 	initialCategory?: SettingsSection;
-	sidebarFooter?: (select: (section: SettingsSection) => void) => ReactNode;
+	sidebarHeader?: (select: (section: SettingsSection) => void) => ReactNode;
 }) {
 	const { t } = useI18n();
 	const labels: Record<SettingsSection, string> = {
@@ -96,7 +95,6 @@ export function SettingsSections({
 		(category) => category !== "developer" || import.meta.env.DEV,
 	);
 	const active = available.includes(selected) ? selected : available[0];
-	const CategoryList = narrow ? TabsList : HeroTabs.List;
 	const scrollFade = useScrollFade(panel, active);
 	useLayoutEffect(() => {
 		if (active && panel.current) panel.current.scrollTop = 0;
@@ -113,7 +111,13 @@ export function SettingsSections({
 					className="dashboard-settings-tabs"
 				>
 					<div className="dashboard-settings-navigation">
-						<CategoryList
+						{sidebarHeader && (
+							<div className="dashboard-settings-sidebar-header">
+								{sidebarHeader(setSelected)}
+							</div>
+						)}
+						<TabsList
+							scrollable={narrow}
 							aria-label={t("settings.categories.label", "Settings sections")}
 							className="dashboard-settings-tab-list"
 						>
@@ -121,17 +125,16 @@ export function SettingsSections({
 								const Icon = categoryIcons[category];
 								return (
 									<TabsTrigger key={category} value={category}>
-										<Icon aria-hidden="true" className="size-4 shrink-0" />
+										<Icon
+											aria-hidden="true"
+											weight={category === active ? "fill" : "regular"}
+											className="size-[18px] shrink-0"
+										/>
 										<span>{labels[category]}</span>
 									</TabsTrigger>
 								);
 							})}
-						</CategoryList>
-						{sidebarFooter && (
-							<div className="dashboard-settings-sidebar-footer">
-								{sidebarFooter(setSelected)}
-							</div>
-						)}
+						</TabsList>
 					</div>
 					<TabsContent
 						ref={panel}

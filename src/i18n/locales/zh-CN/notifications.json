@@ -71,6 +71,8 @@
 	"unexpectedError": "发生意外错误",
 	"webcamUnavailable": "摄像头不可用",
 	"webcamUnavailableDescription": "无法启动摄像头。下次录制前请检查所选摄像头及其权限。",
+	"diskFull": "磁盘已满",
+	"recordingDiskFullDescription": "磁盘已满，录制已停止。下次录制前请释放空间。",
 	"pauseRecordingFailed": "无法暂停录制",
 	"resumeRecordingFailed": "无法继续录制",
 	"recordingControlFailedDescription": "请重试，或停止录制以保留已录制的内容。",

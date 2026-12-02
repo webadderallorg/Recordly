@@ -14,6 +14,7 @@ import {
 import { drawClickEffectGraphics } from "./cursorClickEffects";
 import {
 	type CursorIdleHideSettings,
+	getCursorIdleAppearance,
 	getCursorIdleOpacity,
 	normalizeCursorIdleHideSettings,
 } from "./cursorIdleVisibility";
@@ -108,6 +109,7 @@ export class PixiCursorOverlay {
 	setFilterResolution(resolution: number) {
 		const filterResolution = Math.max(1, resolution);
 		this.visuals.cursorMotionBlurFilter.resolution = filterResolution;
+		this.visuals.cursorIdleBlurFilter.resolution = filterResolution;
 		this.visuals.customCursorShadowFilter.resolution = filterResolution;
 		for (const filter of Object.values(this.visuals.cursorShadowFilters)) {
 			filter.resolution = filterResolution;
@@ -148,6 +150,10 @@ export class PixiCursorOverlay {
 
 	setIdleHideSettings(settings: CursorIdleHideSettings) {
 		this.config.idleHide = normalizeCursorIdleHideSettings(settings);
+	}
+
+	setReduceIdleMotion(reduceIdleMotion: boolean) {
+		this.config.reduceIdleMotion = reduceIdleMotion;
 	}
 
 	setStyle(style: CursorStyle) {
@@ -207,9 +213,7 @@ export class PixiCursorOverlay {
 		);
 		const target = interpolateCursorPosition(samples, timeMs);
 		if (!target) {
-			this.visuals.container.visible = false;
-			this.cursorVisible = false;
-			this.visuals.clickRingGraphics.clear();
+			this.reset();
 			return;
 		}
 
@@ -269,11 +273,8 @@ export class PixiCursorOverlay {
 		}
 
 		this.visuals.container.visible = true;
-		this.visuals.container.alpha = getCursorIdleOpacity(
-			rawSamples,
-			timeMs,
-			this.config.idleHide,
-		);
+		const idleOpacity = getCursorIdleOpacity(rawSamples, timeMs, this.config.idleHide);
+		this.visuals.container.alpha = idleOpacity;
 		this.cursorVisible = shouldShowCursorSprite;
 
 		let px = viewport.x + projectedTarget.cx * viewport.width;
@@ -315,6 +316,15 @@ export class PixiCursorOverlay {
 			1 - Math.sin(clickBounceProgress * Math.PI) * (0.08 * this.config.clickBounce),
 		);
 		const scaledH = h * getCursorStyleSizeMultiplier(this.config.style);
+		const idle = getCursorIdleAppearance(
+			this.config.style,
+			idleOpacity,
+			scaledH,
+			this.config.reduceIdleMotion,
+		);
+		const idleBlur = this.visuals.cursorIdleBlurFilter;
+		idleBlur.enabled = idle.blurPx > 0;
+		if (idleBlur.enabled) idleBlur.strength = idle.blurPx;
 		const swayRotation = this.updateCursorSway(px, py, timeMs, shouldFreezeCursorMotion);
 
 		if (isPressed && this.config.clickEffect !== "burst") {
@@ -387,14 +397,14 @@ export class PixiCursorOverlay {
 			const asset = isSingleCursorStyle(this.config.style)
 				? getCursorStyleAsset(this.config.style)
 				: getCursorPackStyleAsset(this.config.style, spriteKey);
+			const drawHeight = scaledH * bounceScale * idle.scale;
 			const showSeparateShadow = !hasBakedCursorShadow(this.config.style, asset);
 			this.visuals.customCursorShadowSprite.texture = asset.texture;
 			this.visuals.customCursorShadowSprite.anchor.set(asset.anchorX, asset.anchorY);
-			this.visuals.customCursorShadowSprite.visible = showSeparateShadow;
+			this.visuals.customCursorShadowSprite.visible = showSeparateShadow && idle.scale > 0;
 			if (showSeparateShadow) {
-				this.visuals.customCursorShadowSprite.height = scaledH * bounceScale;
-				this.visuals.customCursorShadowSprite.width =
-					scaledH * bounceScale * asset.aspectRatio;
+				this.visuals.customCursorShadowSprite.height = drawHeight;
+				this.visuals.customCursorShadowSprite.width = drawHeight * asset.aspectRatio;
 				this.visuals.customCursorShadowSprite.position.set(
 					px + CURSOR_SHADOW_OFFSET_X,
 					py + CURSOR_SHADOW_OFFSET_Y,
@@ -404,10 +414,10 @@ export class PixiCursorOverlay {
 
 			this.visuals.customCursorSprite.texture = asset.texture;
 			this.visuals.customCursorSprite.anchor.set(asset.anchorX, asset.anchorY);
-			this.visuals.customCursorSprite.visible = true;
+			this.visuals.customCursorSprite.visible = idle.scale > 0;
 			this.visuals.customCursorSprite.alpha = this.config.dotAlpha;
-			this.visuals.customCursorSprite.height = scaledH * bounceScale;
-			this.visuals.customCursorSprite.width = scaledH * bounceScale * asset.aspectRatio;
+			this.visuals.customCursorSprite.height = drawHeight;
+			this.visuals.customCursorSprite.width = drawHeight * asset.aspectRatio;
 			this.visuals.customCursorSprite.position.set(px, py);
 			this.visuals.customCursorSprite.rotation = swayRotation;
 		}
@@ -437,13 +447,17 @@ export class PixiCursorOverlay {
 		this.visuals.cursorMotionBlurFilter.velocity = velocity;
 		this.visuals.cursorMotionBlurFilter.kernelSize = kernelSize;
 		this.visuals.cursorMotionBlurFilter.offset = offset;
-		const hasActiveBlur =
+		const hasMotionBlur =
 			this.config.motionBlur > 0 &&
 			this.visuals.cursorMotionBlurFilter.enabled !== false &&
 			(velocity.x !== 0 || velocity.y !== 0);
-		this.visuals.container.filters = hasActiveBlur
-			? [this.visuals.cursorMotionBlurFilter]
-			: null;
+		const motionBlur = this.visuals.cursorMotionBlurFilter;
+		const idleBlur = this.visuals.cursorIdleBlurFilter;
+		if (idleBlur.enabled) {
+			this.visuals.container.filters = hasMotionBlur ? [motionBlur, idleBlur] : [idleBlur];
+		} else {
+			this.visuals.container.filters = hasMotionBlur ? [motionBlur] : null;
+		}
 	}
 
 	private updateCursorSway(px: number, py: number, timeMs: number, freeze: boolean) {
@@ -520,6 +534,7 @@ export class PixiCursorOverlay {
 		this.lastRenderedTimeMs = null;
 		this.swayRotation = 0;
 		resetSpringState(this.swaySpring, 0);
+		this.visuals.cursorIdleBlurFilter.enabled = false;
 		this.syncCursorMotionBlurFilter({ x: 0, y: 0 }, 5, 0);
 	}
 
@@ -530,6 +545,7 @@ export class PixiCursorOverlay {
 			shadowFilter.destroy();
 		}
 		this.visuals.cursorMotionBlurFilter.destroy();
+		this.visuals.cursorIdleBlurFilter.destroy();
 		this.visuals.container.destroy({ children: true });
 	}
 }

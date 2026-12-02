@@ -1,6 +1,7 @@
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
 import { beginAppOperation } from "@/lib/feedback/diagnostics";
+import { isWindowCaptureSource } from "@/shared/captureSourceKind";
 import { acquireRecorderBrowserStream } from "./acquireRecorderBrowserStream";
 import { isCapturePermissionDismissed, LINUX_PORTAL_SOURCE_ID } from "./browserScreenCapture";
 import type { RecorderContext } from "./recorderContext";
@@ -73,6 +74,7 @@ export function useRecorderStartup(context: RecorderContext) {
 		});
 		setStarting(true);
 		let sessionReservationToken: string | undefined;
+		let reselectSource = false;
 
 		try {
 			operation.step("reserve-session");
@@ -96,38 +98,68 @@ export function useRecorderStartup(context: RecorderContext) {
 				selectedSource,
 				useNativeMacScreenCapture,
 				useNativeWindowsCapture,
+				useNativeLinuxPortalCapture = false,
 				micLabel,
 				webcamReady,
 			} = preparedStart;
 			usingLinuxPortal = selectedSource.id === LINUX_PORTAL_SOURCE_ID;
-			const useNativeCapture = useNativeMacScreenCapture || useNativeWindowsCapture;
-			const shouldWarmStartNativeCapture = useNativeCapture && countdownDelay > 0;
-			if (!usingLinuxPortal && !shouldWarmStartNativeCapture && !(await runCountdown()))
+			const useNativeCapture =
+				useNativeMacScreenCapture || useNativeWindowsCapture || useNativeLinuxPortalCapture;
+			const usesFixedWindowsRegion =
+				useNativeWindowsCapture && isWindowCaptureSource(selectedSource);
+			const shouldWarmStartNativeCapture =
+				(useNativeMacScreenCapture ||
+					(useNativeWindowsCapture && !usesFixedWindowsRegion)) &&
+				countdownDelay > 0;
+			const shouldPostStartCountdown = useNativeLinuxPortalCapture && countdownDelay > 0;
+			if (
+				!usingLinuxPortal &&
+				!useNativeLinuxPortalCapture &&
+				!shouldWarmStartNativeCapture &&
+				!(await runCountdown())
+			)
 				return;
 
 			let nativeWindowsCaptureStartFailed = false;
 
 			if (useNativeCapture) {
-				operation.step(useNativeWindowsCapture ? "windows-native" : "mac-native");
+				operation.step(
+					useNativeWindowsCapture
+						? "windows-native"
+						: useNativeLinuxPortalCapture
+							? "linux-portal-native"
+							: "mac-native",
+				);
 				const outcome = await startNativeRecorder(context, {
 					selectedSource,
 					useNativeWindowsCapture,
+					useNativeLinuxPortalCapture,
 					micLabel,
 					shouldWarmStartNativeCapture,
+					shouldPostStartCountdown,
 					startWasCancelled: startupWasAborted,
 					webcamReady,
 				});
+				if (outcome === "source-unavailable") {
+					startupFailed = true;
+					reselectSource = !startWasCancelled();
+					operation.finish(reselectSource ? "failed" : "cancelled");
+					return;
+				}
 				if (outcome === "failed") {
 					operation.finish(startWasCancelled() ? "cancelled" : "failed");
 					return;
 				}
 				if (outcome === "finished" || startWasCancelled()) return;
-				if (outcome === "browser-fallback-needs-countdown") {
+				if (
+					outcome === "browser-fallback-needs-countdown" ||
+					(useNativeLinuxPortalCapture && !usingLinuxPortal)
+				) {
 					if (!(await runCountdown())) return;
 				} else if (shouldWarmStartNativeCapture) {
 					resetRecordingClock(Date.now());
 				}
-				nativeWindowsCaptureStartFailed = true;
+				nativeWindowsCaptureStartFailed = useNativeWindowsCapture;
 			}
 
 			if (startWasCancelled()) return;
@@ -212,6 +244,16 @@ export function useRecorderStartup(context: RecorderContext) {
 			pendingStart.current = null;
 			setStarting(false);
 			finishStart();
+			if (reselectSource && !startWasCancelled()) {
+				toast.error(
+					translate("notifications.selectSource", "Please select a source to record"),
+				);
+				try {
+					await window.electronAPI.openSourceSelector();
+				} catch (error) {
+					console.warn("Could not reopen the recording source selector:", error);
+				}
+			}
 		}
 	};
 	return { startRecording };

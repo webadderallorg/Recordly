@@ -46,7 +46,9 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 	return samples
 		.filter(
 			(sample: Partial<CursorTelemetryPoint> | null) =>
-				sample?.interactionType === "manual-zoom" || pointerCount++ < MAX_CURSOR_SAMPLES,
+				sample?.interactionType === "manual-zoom" ||
+				typeof sample?.cursorVisible === "boolean" ||
+				pointerCount++ < MAX_CURSOR_SAMPLES,
 		)
 		.filter((sample: unknown) => Boolean(sample && typeof sample === "object"))
 		.map((sample: unknown) => {
@@ -78,6 +80,9 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 					? { mouseButton: point.mouseButton }
 					: {}),
 				cursorType: isCursorVisualType(point.cursorType) ? point.cursorType : undefined,
+				...(typeof point.cursorVisible === "boolean"
+					? { cursorVisible: point.cursorVisible }
+					: {}),
 			};
 		})
 		.sort((a, b) => a.timeMs - b.timeMs);
@@ -199,17 +204,19 @@ export function getNormalizedCursorPoint() {
 	const screenCursor = screen.getCursorScreenPoint();
 	const isWindowSource = selectedSource?.id?.startsWith("window:") === true;
 	if (isWindowSource && process.platform === "win32" && windowsNativeCaptureActive) {
-		if (!selectedWindowBounds) return null;
-		const { physicalOrigin } = selectedWindowBounds;
 		const captureSize = windowsWindowCaptureSize;
-		if (physicalOrigin && captureSize && captureSize.sourceId === selectedSource?.id) {
-			// WGC keeps the original encoded size when the window is resized.
+		const hasCaptureSize = captureSize && captureSize.sourceId === selectedSource?.id;
+		const physicalOrigin =
+			(hasCaptureSize ? captureSize.physicalOrigin : undefined) ??
+			selectedWindowBounds?.physicalOrigin;
+		if (physicalOrigin && hasCaptureSize) {
 			const pixel = screen.dipToScreenPoint(screenCursor);
 			return {
 				cx: clamp((pixel.x - physicalOrigin.x) / captureSize.width, 0, 1),
 				cy: clamp((pixel.y - physicalOrigin.y) / captureSize.height, 0, 1),
 			};
 		}
+		if (!selectedWindowBounds) return null;
 	}
 
 	// Areas are fixed rectangles, so they normalize like a window that never moves.

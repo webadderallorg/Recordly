@@ -4,6 +4,7 @@ import { ApplicationSettings } from "@/components/auth/ApplicationSettings";
 import { RecordingPermissionsSettings } from "@/components/auth/RecordingPermissionsSettings";
 import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
 import { LanguageFlag } from "@/components/ui/language-flag";
+import { SlidingListBox } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { SettingsRow } from "@/components/video-editor/SettingsRow";
 import { SettingsCategory, SettingsSections } from "@/components/video-editor/SettingsSections";
@@ -153,7 +154,7 @@ export function AppSettings(props: Props) {
 						</HeroSelect.Trigger>
 					</SettingsRow>
 					<HeroSelect.Popover className="settings-language-popover max-h-80">
-						<ListBox>
+						<SlidingListBox>
 							{SUPPORTED_LOCALES.map((candidateLocale) => (
 								<ListBox.Item
 									key={candidateLocale}
@@ -165,7 +166,7 @@ export function AppSettings(props: Props) {
 									<ListBox.ItemIndicator />
 								</ListBox.Item>
 							))}
-						</ListBox>
+						</SlidingListBox>
 					</HeroSelect.Popover>
 				</HeroSelect>
 				<ApplicationSettings />
@@ -236,15 +237,13 @@ export function AppSettings(props: Props) {
 					</div>
 				</section>
 
-				<section className="flex flex-col gap-4">
-					<p className="text-xs leading-relaxed text-muted">
-						{tSettings(
+				<section className="settings-motion-section flex flex-col">
+					<MotionPresetCards
+						title={tSettings("effects.motionPresetsTitle", "Presets")}
+						description={tSettings(
 							"appPreferences.motionPresetScope",
 							"Applying a preset replaces zoom timing, cursor size, smoothing and click bounce. Preview each movement below.",
 						)}
-					</p>
-					<MotionPresetCards
-						title={tSettings("effects.motionPresetsTitle", "Presets")}
 						activePresetId={activeMotionPresetId}
 						onApply={applyMotionPreset}
 						tSettings={tSettings}

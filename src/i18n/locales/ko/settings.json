@@ -156,7 +156,6 @@
 		"webcamCrop": "웹캠 자르기",
 		"webcamReactToZoom": "확대 시 웹캠 반응",
 		"webcamMirror": "웹캠 미러링",
-		"showWebcam": "웹캠 표시",
 		"webcamRoundness": "웹캠 둥글기",
 		"webcamShadow": "웹캠 그림자",
 		"shadow": "그림자",
@@ -212,7 +211,8 @@
 		},
 		"webcamPreviewFrame": "프레임",
 		"webcamFrameStandard": "기본",
-		"webcamFrameSoftBlur": "부드러운 흐림"
+		"webcamFrameSoftBlur": "부드러운 흐림",
+		"webcamFrameHide": "숨기기"
 	},
 	"sections": {
 		"scene": "장면",
@@ -292,11 +292,11 @@
 		"right": "오른쪽",
 		"openEditor": "자르기 편집기 열기",
 		"details": "자르기 세부 정보",
-		"inlineHint": "가장자리나 모서리 드래그 · 정사각형은 Shift 누르기",
 		"aspectRatio": "종횡비",
 		"ratioWidth": "너비",
 		"ratioHeight": "높이",
-		"ratioHint": "프리셋을 선택하거나 원하는 비율을 입력하세요(1:20~20:1).",
+		"ratioHint": "1:20부터 20:1까지의 비율을 입력하세요(예: 16:9).",
+		"customRatio": "사용자 지정",
 		"freeform": "자유형",
 		"pixelFields": "픽셀"
 	},

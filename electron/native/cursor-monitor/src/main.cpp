@@ -30,6 +30,21 @@ static bool windowBounds(HWND window, RECT& rect) {
     return rect.right > rect.left && rect.bottom > rect.top;
 }
 
+// WS_EX_TRANSPARENT alone controls paint order. Layered windows with both
+// styles pass mouse input through to the windows underneath.
+static bool isClickThroughWindow(HWND window) {
+    constexpr LONG_PTR clickThroughStyles = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    return (GetWindowLongPtrW(window, GWL_EXSTYLE) & clickThroughStyles) == clickThroughStyles;
+}
+
+static bool isPickableWindow(HWND window) {
+    if (isClickThroughWindow(window)) return false;
+    DWORD cloaked = 0;
+    if (DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked)) == S_OK &&
+        cloaked != 0) return false;
+    return true;
+}
+
 static void printBounds(const RECT& rect) {
     std::cout << "\"x\":" << rect.left << ",\"y\":" << rect.top
               << ",\"width\":" << rect.right - rect.left
@@ -73,6 +88,23 @@ int main(int argc, char* argv[]) {
                 return 0;
             } catch (...) { return 1; }
         }
+        // Top-level windows that clicks pass straight through. The source list drops
+        // them: they are overlays (GPU vendors, PowerToys, call banners), not apps.
+        if (command == "--list-click-through-windows" && argc == 2) {
+            std::unordered_set<HWND> seen;
+            bool first = true;
+            std::cout << '[';
+            for (HWND window = GetTopWindow(nullptr); window && seen.insert(window).second;
+                 window = GetWindow(window, GW_HWNDNEXT)) {
+                if (!IsWindowVisible(window)) continue;
+                if (!isClickThroughWindow(window)) continue;
+                if (!first) std::cout << ',';
+                first = false;
+                std::cout << reinterpret_cast<uintptr_t>(window);
+            }
+            std::cout << "]\n";
+            return 0;
+        }
         if (command == "--list-windows" && argc == 2) {
             std::unordered_set<HWND> seen;
             bool first = true;
@@ -80,7 +112,7 @@ int main(int argc, char* argv[]) {
             for (HWND window = GetTopWindow(nullptr); window && seen.insert(window).second;
                  window = GetWindow(window, GW_HWNDNEXT)) {
                 RECT rect{};
-                if (!windowBounds(window, rect)) continue;
+                if (!windowBounds(window, rect) || !isPickableWindow(window)) continue;
                 DWORD ownerPid = 0;
                 GetWindowThreadProcessId(window, &ownerPid);
                 if (!first) std::cout << ',';

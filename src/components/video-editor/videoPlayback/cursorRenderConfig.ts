@@ -6,6 +6,7 @@ import {
 	type CursorClickEffectStyle,
 	type CursorStyle,
 	type CursorTelemetryPoint,
+	DEFAULT_CURSOR_CLICK_BOUNCE,
 	DEFAULT_CURSOR_CLICK_BOUNCE_DURATION,
 	DEFAULT_CURSOR_CLICK_EFFECT,
 	DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
@@ -81,6 +82,8 @@ export type NativeCursorAtlas = {
  */
 export interface CursorRenderConfig {
 	idleHide: CursorIdleHideSettings;
+	/** Use an opacity-only Touch transition in reduced-motion previews. */
+	reduceIdleMotion: boolean;
 	/** Base cursor height in pixels (at reference width of 1920px) */
 	dotRadius: number;
 	/** Minimum viewport scale applied to cursor sizing. */
@@ -145,6 +148,7 @@ export const CURSOR_SHADOW_PADDING = 12;
 
 export const DEFAULT_CURSOR_CONFIG: CursorRenderConfig = {
 	idleHide: DEFAULT_CURSOR_IDLE_HIDE,
+	reduceIdleMotion: false,
 	dotRadius: 28,
 	minViewportScale: MIN_CURSOR_VIEWPORT_SCALE,
 	dotColor: 0xffffff,
@@ -157,7 +161,7 @@ export const DEFAULT_CURSOR_CONFIG: CursorRenderConfig = {
 		massMultiplier: 1,
 	},
 	motionBlur: 0,
-	clickBounce: 1,
+	clickBounce: DEFAULT_CURSOR_CLICK_BOUNCE,
 	clickBounceDuration: DEFAULT_CURSOR_CLICK_BOUNCE_DURATION,
 	clickEffect: DEFAULT_CURSOR_CLICK_EFFECT,
 	clickEffectColor: DEFAULT_CURSOR_CLICK_EFFECT_COLOR,

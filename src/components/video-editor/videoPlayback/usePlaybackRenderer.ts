@@ -19,6 +19,7 @@ export type usePlaybackRendererInput = Pick<
 	| "syncPreviewMotionBlurQuality"
 	| "videoContainerRef"
 	| "cursorContainerRef"
+	| "requestPausedFrameRefresh"
 	| "cursorSizeRef"
 	| "cursorStyleRef"
 	| "cursorSmoothingRef"
@@ -50,6 +51,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 		syncPreviewMotionBlurQuality,
 		videoContainerRef,
 		cursorContainerRef,
+		requestPausedFrameRefresh,
 		cursorSizeRef,
 		cursorStyleRef,
 		cursorSmoothingRef,
@@ -79,6 +81,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 
 		let mounted = true;
 		let app: Application | null = null;
+		const cursorListeners = new AbortController();
 		const operation = beginAppOperation("editor.preview-open");
 
 		(async () => {
@@ -142,10 +145,12 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 			// Cursor overlay - rendered above the masked video so it can sit in front
 			// of the content without getting clipped.
 			if (cursorOverlayEnabled) {
+				const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 				const cursorOverlay = new PixiCursorOverlay({
 					dotRadius: DEFAULT_CURSOR_CONFIG.dotRadius * cursorSizeRef.current,
 					minViewportScale: 0,
 					style: cursorStyleRef.current,
+					reduceIdleMotion: reducedMotion.matches,
 					smoothingFactor: cursorSmoothingRef.current,
 					springTuning: {
 						stiffnessMultiplier: cursorSpringStiffnessMultiplierRef.current,
@@ -167,6 +172,14 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 					app.renderer.resolution || window.devicePixelRatio || 1,
 				);
 				cursorContainer.addChild(cursorOverlay.container);
+				reducedMotion.addEventListener(
+					"change",
+					({ matches }) => {
+						cursorOverlay.setReduceIdleMotion(matches);
+						requestPausedFrameRefresh();
+					},
+					{ signal: cursorListeners.signal },
+				);
 			} else {
 				cursorOverlayRef.current = null;
 			}
@@ -182,6 +195,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 
 		return () => {
 			mounted = false;
+			cursorListeners.abort();
 			operation.finish("cancelled");
 			setPixiReady(false);
 			if (cursorOverlayRef.current) {
@@ -223,6 +237,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 		motionBlurFilterRef,
 		videoContainerRef,
 		cursorContainerRef,
+		requestPausedFrameRefresh,
 		cursorSizeRef,
 		cursorStyleRef,
 		cursorSmoothingRef,

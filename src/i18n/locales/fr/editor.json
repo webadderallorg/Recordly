@@ -13,6 +13,7 @@
 		"desktop": "Bureau",
 		"tall": "Allongé",
 		"title": "Format d’image",
+		"triggerLabel": "Ratio : {{ratio}}",
 		"original": "Conserver les proportions d’origine",
 		"social": "Préréglages pour les réseaux sociaux",
 		"more": "Autres formats",
@@ -246,6 +247,9 @@
 		"encodingGif": "Finalisation du GIF…",
 		"errorCopied": "Erreur copiée",
 		"nvidiaCudaFallback": "L'export NVIDIA CUDA a échoué. Recordly essaie une autre méthode d'export.",
+		"webcamOmitted": "L’enregistrement de la webcam n’a pas pu être lu : cet export n’inclut donc pas l’incrustation de la webcam.",
+		"cursorOmitted": "Les images du curseur n’ont pas pu être chargées : cet export n’affiche donc pas le curseur.",
+		"cursorSubstituted": "Certaines images du curseur n’ont pas pu être chargées : un autre curseur peut donc apparaître par endroits dans cet export.",
 		"errorCopyFailed": "Impossible de copier. Sélectionnez le texte de l’erreur et copiez-le manuellement.",
 		"copyError": "Copier l’erreur"
 	},
@@ -273,10 +277,11 @@
 	"presets": {
 		"open": "Ouvrir les préréglages",
 		"label": "Préréglages",
-		"saveCurrentAs": "Enregistrer le préréglage actuel sous",
+		"saveCurrentAs": "Enregistrer comme préréglage",
+		"edit": "Modifier",
 		"namePlaceholder": "Nom du préréglage",
 		"savedList": "Préréglages enregistrés",
-		"empty": "Aucun préréglage pour le moment.",
+		"default": "Par défaut",
 		"deleteAriaLabel": "Supprimer le préréglage {{name}}",
 		"toasts": {
 			"applied": "Préréglage « {{name}} » appliqué",

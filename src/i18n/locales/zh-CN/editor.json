@@ -13,6 +13,7 @@
 		"desktop": "桌面",
 		"tall": "长竖屏",
 		"title": "画面比例",
+		"triggerLabel": "比例：{{ratio}}",
 		"original": "保持原始画面比例",
 		"social": "社交平台预设",
 		"more": "更多比例",
@@ -246,6 +247,9 @@
 		"encodingGif": "正在完成 GIF…",
 		"errorCopied": "已复制错误",
 		"nvidiaCudaFallback": "NVIDIA CUDA 导出失败。Recordly 正在尝试其他导出方式。",
+		"webcamOmitted": "无法读取摄像头录像，因此本次导出不包含摄像头叠加层。",
+		"cursorOmitted": "无法加载光标图片，因此本次导出不显示光标。",
+		"cursorSubstituted": "部分光标图片无法加载，因此本次导出的某些片段可能显示不同的光标。",
 		"errorCopyFailed": "无法复制。请选择错误文本并手动复制。",
 		"copyError": "复制错误"
 	},
@@ -273,10 +277,11 @@
 	"presets": {
 		"open": "打开预设",
 		"label": "预设",
-		"saveCurrentAs": "将当前预设另存为",
+		"saveCurrentAs": "保存为预设",
+		"edit": "编辑",
 		"namePlaceholder": "预设名称",
 		"savedList": "已保存的预设",
-		"empty": "暂无预设。",
+		"default": "默认",
 		"deleteAriaLabel": "删除预设 {{name}}",
 		"toasts": {
 			"applied": "已应用预设“{{name}}”",

@@ -14,7 +14,11 @@ export function WindowControls({ maximized }: { maximized: boolean }) {
 			label: maximized
 				? t("common.actions.restoreWindow", "Restore window")
 				: t("common.actions.maximize", "Maximize"),
-			path: maximized ? "M2.5 2.5V.5h7v7h-2M.5 2.5h7v7h-7z" : "M.5.5h9v9h-9z",
+			// Squircle corners: bezier handles at ~75% of the corner size give a
+			// continuous curve rather than a circular arc.
+			path: maximized
+				? "M2.5 2.5V2c0-1.1.4-1.5 1.5-1.5h4c1.1 0 1.5.4 1.5 1.5v4c0 1.1-.4 1.5-1.5 1.5h-.5M2 2.5h4c1.1 0 1.5.4 1.5 1.5v4c0 1.1-.4 1.5-1.5 1.5H2C.9 9.5.5 9.1.5 8V4c0-1.1.4-1.5 1.5-1.5z"
+				: "M2.5.5h5c1.5 0 2 .5 2 2v5c0 1.5-.5 2-2 2h-5c-1.5 0-2-.5-2-2v-5c0-1.5.5-2 2-2z",
 		},
 		{
 			action: "close" as const,

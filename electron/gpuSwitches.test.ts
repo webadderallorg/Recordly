@@ -59,11 +59,26 @@ describe("getGpuSwitches", () => {
 		expect(getGpuSwitches("darwin", {})).toEqual({
 			useAngle: "metal",
 			disableFeatures: ["MacCatapLoopbackAudioForScreenShare", "AudioServiceOutOfProcess"],
+			allowWebGlAfterGpuReset: true,
 		});
 	});
 
-	it("leaves Windows audio process isolation enabled", () => {
-		expect(getGpuSwitches("win32", {})).toEqual({ useAngle: "d3d11" });
+	it("leaves Windows audio process isolation enabled and allows software WebGL", () => {
+		expect(getGpuSwitches("win32", {})).toEqual({
+			useAngle: "d3d11",
+			enableSoftwareWebGl: true,
+			allowWebGlAfterGpuReset: true,
+		});
+	});
+
+	it("keeps WebGL available after a GPU reset on every platform", () => {
+		for (const platform of ["darwin", "win32", "linux", "freebsd"] as const) {
+			expect(getGpuSwitches(platform, {}).allowWebGlAfterGpuReset).toBe(true);
+		}
+	});
+
+	it("does not request software WebGL on macOS", () => {
+		expect(getGpuSwitches("darwin", {}).enableSoftwareWebGl).toBeUndefined();
 	});
 
 	it("returns the Linux VAAPI workaround without forcing EGL on Wayland", () => {
@@ -75,6 +90,8 @@ describe("getGpuSwitches", () => {
 		).toEqual({
 			useGl: undefined,
 			disableFeatures: ["VaapiVideoDecoder", "VaapiVideoEncoder"],
+			enableSoftwareWebGl: true,
+			allowWebGlAfterGpuReset: true,
 		});
 	});
 
@@ -82,6 +99,8 @@ describe("getGpuSwitches", () => {
 		expect(getGpuSwitches("linux", { XDG_SESSION_TYPE: "x11" })).toEqual({
 			useGl: undefined,
 			disableFeatures: ["VaapiVideoDecoder", "VaapiVideoEncoder"],
+			enableSoftwareWebGl: true,
+			allowWebGlAfterGpuReset: true,
 		});
 	});
 });

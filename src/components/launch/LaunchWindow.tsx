@@ -10,6 +10,7 @@ import {
 	VideoCameraSlashIcon,
 	XIcon,
 } from "@/components/ui/icons";
+import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { toast } from "@/components/ui/toast";
 import { useScopedT } from "../../contexts/I18nContext";
 import { useMicrophoneDevices } from "../../hooks/useMicrophoneDevices";
@@ -23,7 +24,6 @@ import { canToggleFloatingWebcamPreview } from "./floatingWebcamPreview";
 import { HudTooltip } from "./HudTooltip";
 import { useCameraPermission } from "./hooks/useCameraPermission";
 import { useHudBarDrag } from "./hooks/useHudBarDrag";
-import { useHudHideAnimation } from "./hooks/useHudHideAnimation";
 import { useHudStateTransition } from "./hooks/useHudStateTransition";
 import { useLaunchHudInteractionState } from "./hooks/useLaunchHudInteractionState";
 import { useLaunchWindowActions } from "./hooks/useLaunchWindowActions";
@@ -87,7 +87,6 @@ function LaunchWindowContent() {
 	const { elapsed, formatTime } = useRecordingTimer(recording, paused);
 	const hudContentRef = useRef<HTMLDivElement>(null);
 	const hudBarRef = useRef<HTMLDivElement>(null);
-	const hideHud = useHudHideAnimation(hudBarRef);
 
 	const { selectedSource, hasSelectedSource, syncSelectedSource } = useLaunchWindowActions();
 	const sourceDescriptionId = useId();
@@ -360,8 +359,9 @@ function LaunchWindowContent() {
 		<div
 			role="group"
 			aria-label={captureT("recordingSetup")}
-			className={styles.recordingControls}
+			className={`${styles.recordingControls} sliding-highlight-group`}
 		>
+			<SlidingHighlight items=".button--ghost" />
 			<RecordButton
 				countdownActive={countdownActive}
 				countdownDelay={countdownDelay}
@@ -512,7 +512,7 @@ function LaunchWindowContent() {
 					variant="ghost"
 					size="icon"
 					iconSize="lg"
-					onClick={hideHud}
+					onClick={() => window.electronAPI?.hudOverlayHide?.()}
 					disabled={countdownActive}
 					aria-label={t("recording.hideHud")}
 				>

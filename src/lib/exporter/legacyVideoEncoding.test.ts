@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeRenderedFrame, initializeEncoder } from "./legacyVideoEncoding";
 import { probeSupportedMp4Dimensions } from "./mp4Support";
+import { VideoExporter } from "./videoExporter";
 
 const support = vi.fn();
 let callbacks: VideoEncoderInit;
@@ -29,7 +30,10 @@ beforeEach(() => {
 	support.mockReset();
 	vi.stubGlobal("VideoEncoder", Encoder);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+});
 it("uses the full-size probed fallback codec and writes that codec into muxer metadata", async () => {
 	support.mockImplementation(async (config: VideoEncoderConfig) => ({
 		supported: config.codec === "avc1.640034",
@@ -91,6 +95,51 @@ it("tries compatibility codecs after unsupported profiles throw", async () => {
 	expect(state.encoder!.configure).toHaveBeenCalledWith(
 		expect.objectContaining({ codec: "avc1.4d401f", hardwareAcceleration: "prefer-software" }),
 	);
+});
+it("tries software when the first hardware probe stalls", async () => {
+	vi.useFakeTimers();
+	support.mockImplementation(async (config: VideoEncoderConfig) => {
+		if (config.hardwareAcceleration === "prefer-hardware") return new Promise<never>(() => {});
+		return { supported: true, config };
+	});
+	const state = context();
+	const initialized = initializeEncoder(state);
+	await vi.advanceTimersByTimeAsync(8_000);
+	await initialized;
+	expect(support).toHaveBeenCalledTimes(2);
+	expect(state.encoder!.configure).toHaveBeenCalledWith(
+		expect.objectContaining({ hardwareAcceleration: "prefer-software" }),
+	);
+});
+it.each([
+	true,
+	undefined,
+] as const)("only skips hardware after a preflight timeout (%s)", async (timedOut) => {
+	support.mockImplementation(async (config: VideoEncoderConfig) => ({ supported: true, config }));
+	const exporter = new VideoExporter({
+		...context().config,
+		preferredEncoderPath: {
+			codec: "avc1.640033",
+			hardwareAcceleration: "prefer-software",
+			hardwareProbeTimedOut: timedOut,
+		},
+	});
+	await initializeEncoder(exporter as unknown as Parameters<typeof initializeEncoder>[0]);
+	expect(support.mock.calls.map(([config]) => config.hardwareAcceleration)).toEqual([
+		timedOut ? "prefer-software" : "prefer-hardware",
+	]);
+});
+it("stops retrying codec profiles when both acceleration modes stall", async () => {
+	vi.useFakeTimers();
+	support.mockImplementation(() => new Promise<never>(() => {}));
+	const state = context();
+	const failure = expect(initializeEncoder(state)).rejects.toMatchObject({
+		name: "TimeoutError",
+	});
+	await vi.advanceTimersByTimeAsync(16_000);
+	await failure;
+	expect(support).toHaveBeenCalledTimes(2);
+	expect(state.encoder!.configure).not.toHaveBeenCalled();
 });
 it("reports failure when no full-size codec is supported", async () => {
 	support.mockResolvedValue({ supported: false });

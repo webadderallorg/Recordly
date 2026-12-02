@@ -8,6 +8,9 @@ import {
 } from "../../core/clipPresentation";
 import { formatPlayheadTime } from "../../core/time";
 
+const PLAYHEAD_HANDLE_WIDTH_PX = 16;
+const PLAYHEAD_PILL_WIDTH_PX = 68;
+
 interface PlaybackCursorProps {
 	clips: ClipPresentation[];
 	currentTimeMs: number;
@@ -95,13 +98,19 @@ export default function PlaybackCursor({
 	const offset = valueToPixels(getPlayheadDisplayTime(clampedTime, clips) - range.start);
 
 	const expanded = isHovered || isDragging || isLoading;
-	// Keep the timestamp inside the viewport even at either end of the timeline.
+	// Keep the original handle inside the pill at either edge. Apply the inset immediately
+	// during scrubbing so the pill stays inside the scroll viewport.
+	const edgeInset = (PLAYHEAD_PILL_WIDTH_PX - PLAYHEAD_HANDLE_WIDTH_PX) / 2;
 	const width = valueToPixels(range.end - range.start);
-	const capShift = Math.max(0, 34 - offset) - Math.max(0, 34 - (width - offset));
+	const capShift = Math.max(0, edgeInset - offset) - Math.max(0, edgeInset - (width - offset));
 	return (
-		<div data-testid="timeline-playhead" className="absolute inset-0 z-50 pointer-events-none">
+		<div
+			data-testid="timeline-playhead"
+			data-playhead-active={isHovered || isDragging || undefined}
+			className="absolute inset-0 z-50 pointer-events-none"
+		>
 			<div
-				className="absolute top-0 bottom-0 w-px bg-red-500"
+				className="absolute top-2 bottom-0 w-px bg-red-500"
 				style={{ [sideProperty]: sidebarWidth + offset }}
 			>
 				<button
@@ -119,9 +128,12 @@ export default function PlaybackCursor({
 						event.stopPropagation();
 						setIsDragging(true);
 					}}
-					className="absolute top-0 h-4 rounded-full bg-red-500 text-white cursor-ew-resize pointer-events-auto overflow-hidden transition-[width,transform] duration-150"
+					className={cn(
+						"absolute -top-2 h-4 rounded-full bg-red-500 text-white cursor-ew-resize pointer-events-auto overflow-hidden duration-150 motion-reduce:transition-none",
+						isDragging ? "transition-[width]" : "transition-[width,transform]",
+					)}
 					style={{
-						width: expanded ? 68 : 16,
+						width: expanded ? PLAYHEAD_PILL_WIDTH_PX : PLAYHEAD_HANDLE_WIDTH_PX,
 						left: "50%",
 						transform: `translateX(calc(-50% + ${expanded ? (direction === "rtl" ? -capShift : capShift) : 0}px))`,
 					}}

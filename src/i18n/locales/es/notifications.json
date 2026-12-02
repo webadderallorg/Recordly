@@ -71,6 +71,8 @@
 	"unexpectedError": "Se produjo un error inesperado",
 	"webcamUnavailable": "Cámara web no disponible",
 	"webcamUnavailableDescription": "No se pudo iniciar tu cámara web. Comprueba la cámara seleccionada y sus permisos antes de la próxima toma.",
+	"diskFull": "Disco lleno",
+	"recordingDiskFullDescription": "La grabación se detuvo porque el disco está lleno. Libera espacio antes de la próxima toma.",
 	"pauseRecordingFailed": "No se pudo pausar la grabación",
 	"resumeRecordingFailed": "No se pudo reanudar la grabación",
 	"recordingControlFailedDescription": "Inténtalo de nuevo o detén la grabación para conservar lo que has capturado.",

@@ -13,6 +13,7 @@
 		"desktop": "Màn hình máy tính",
 		"tall": "Khung cao",
 		"title": "Tỷ lệ khung hình",
+		"triggerLabel": "Tỷ lệ: {{ratio}}",
 		"original": "Giữ tỷ lệ khung hình gốc",
 		"social": "Tỷ lệ cho mạng xã hội",
 		"more": "Thêm tỷ lệ",
@@ -246,6 +247,9 @@
 		"savingVideo": "Đang lưu video…",
 		"errorCopied": "Đã sao chép thông báo lỗi",
 		"nvidiaCudaFallback": "Xuất bằng NVIDIA CUDA thất bại. Recordly đang thử chế độ xuất khác.",
+		"webcamOmitted": "Không đọc được bản ghi webcam, nên bản xuất này không có lớp phủ webcam.",
+		"cursorOmitted": "Không tải được hình ảnh con trỏ, nên bản xuất này không hiển thị con trỏ.",
+		"cursorSubstituted": "Không tải được một số hình ảnh con trỏ, nên một số đoạn của bản xuất này có thể hiển thị con trỏ khác.",
 		"errorCopyFailed": "Không sao chép được. Hãy chọn nội dung lỗi rồi sao chép thủ công.",
 		"copyError": "Sao chép lỗi"
 	},
@@ -273,10 +277,11 @@
 	"presets": {
 		"open": "Mở danh sách mẫu",
 		"label": "Mẫu có sẵn",
-		"saveCurrentAs": "Lưu thiết lập hiện tại thành mẫu",
+		"saveCurrentAs": "Lưu thành mẫu",
+		"edit": "Sửa",
 		"namePlaceholder": "Tên mẫu",
 		"savedList": "Mẫu đã lưu",
-		"empty": "Chưa có mẫu nào.",
+		"default": "Mặc định",
 		"deleteAriaLabel": "Xóa mẫu {{name}}",
 		"toasts": {
 			"applied": "Đã áp dụng mẫu “{{name}}”",

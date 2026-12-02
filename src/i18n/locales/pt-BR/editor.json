@@ -13,6 +13,7 @@
 		"desktop": "Desktop",
 		"tall": "Alongado",
 		"title": "Proporção",
+		"triggerLabel": "Proporção: {{ratio}}",
 		"original": "Manter as proporções originais",
 		"social": "Predefinições para redes sociais",
 		"more": "Mais proporções",
@@ -246,6 +247,9 @@
 		"encodingGif": "Finalizando GIF…",
 		"errorCopied": "Erro copiado",
 		"nvidiaCudaFallback": "A exportação com NVIDIA CUDA falhou. O Recordly está tentando outro método de exportação.",
+		"webcamOmitted": "Não foi possível ler a gravação da webcam, então esta exportação não inclui a sobreposição da webcam.",
+		"cursorOmitted": "Não foi possível carregar as imagens do cursor, então esta exportação não mostra o cursor.",
+		"cursorSubstituted": "Não foi possível carregar algumas imagens do cursor, então partes desta exportação podem mostrar um cursor diferente.",
 		"errorCopyFailed": "Não foi possível copiar. Selecione o texto do erro e copie manualmente.",
 		"copyError": "Copiar erro"
 	},
@@ -273,10 +277,11 @@
 	"presets": {
 		"open": "Abrir predefinições",
 		"label": "Predefinições",
-		"saveCurrentAs": "Salvar a predefinição atual como",
+		"saveCurrentAs": "Salvar como predefinição",
+		"edit": "Editar",
 		"namePlaceholder": "Nome da predefinição",
 		"savedList": "Predefinições salvas",
-		"empty": "Ainda não há predefinições.",
+		"default": "Padrão",
 		"deleteAriaLabel": "Excluir predefinição {{name}}",
 		"toasts": {
 			"applied": "Predefinição “{{name}}” aplicada",

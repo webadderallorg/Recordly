@@ -47,6 +47,12 @@ export type AnnotationRecordingRect = {
 	height: number;
 };
 
+export type VideoSourceFailure = {
+	videoPath: string;
+	kind: "format" | "network" | "decode" | "unknown";
+	diagnosticId?: string;
+};
+
 export interface VideoPlaybackProps {
 	autoPlay?: boolean;
 	clipRegions: ClipRegion[];
@@ -56,7 +62,7 @@ export interface VideoPlaybackProps {
 	onTimeUpdate: (time: number) => void;
 	currentTime: number;
 	onPlayStateChange: (playing: boolean) => void;
-	onError: (error: string) => void;
+	onError: (error: string, sourceFailure?: VideoSourceFailure) => void;
 	wallpaper?: string;
 	zoomRegions: ZoomRegion[];
 	selectedZoomId: string | null;

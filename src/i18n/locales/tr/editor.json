@@ -13,6 +13,7 @@
 		"desktop": "Masaüstü",
 		"tall": "Uzun",
 		"title": "En boy oranı",
+		"triggerLabel": "Oran: {{ratio}}",
 		"original": "Orijinal oranları koru",
 		"social": "Sosyal medya hazır ayarları",
 		"more": "Daha fazla oran",
@@ -246,6 +247,9 @@
 		"savingVideo": "Video kaydediliyor…",
 		"errorCopied": "Hata kopyalandı",
 		"nvidiaCudaFallback": "NVIDIA CUDA ile dışa aktarma başarısız oldu. Recordly başka bir dışa aktarma yolu deniyor.",
+		"webcamOmitted": "Web kamerası kaydı okunamadı, bu nedenle bu dışa aktarma web kamerası katmanını içermiyor.",
+		"cursorOmitted": "İmleç görselleri yüklenemedi, bu nedenle bu dışa aktarmada imleç görünmüyor.",
+		"cursorSubstituted": "Bazı imleç görselleri yüklenemedi, bu nedenle bu dışa aktarmanın bazı bölümlerinde farklı bir imleç görünebilir.",
 		"errorCopyFailed": "Kopyalanamadı. Hata metnini seçip manuel olarak kopyalayın.",
 		"copyError": "Hatayı kopyala"
 	},
@@ -273,10 +277,11 @@
 	"presets": {
 		"open": "Hazır ayarları aç",
 		"label": "Hazır Ayarlar",
-		"saveCurrentAs": "Mevcut olanı farklı kaydet",
+		"saveCurrentAs": "Hazır ayar olarak kaydet",
+		"edit": "Düzenle",
 		"namePlaceholder": "Ayar adı",
 		"savedList": "Kayıtlı hazır ayarlar",
-		"empty": "Henüz hazır ayar yok.",
+		"default": "Varsayılan",
 		"deleteAriaLabel": "{{name}} hazır ayarını sil",
 		"toasts": {
 			"applied": "\"{{name}}\" hazır ayarı uygulandı",

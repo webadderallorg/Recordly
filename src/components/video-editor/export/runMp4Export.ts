@@ -10,6 +10,7 @@ import { getShareResolution } from "../cloud/shareResolution";
 import { resolveMp4ExportRouting } from "../mp4ExportRouting";
 import { resolveMp4ExportSettings } from "../mp4ExportSettings";
 import { buildExportRenderOptions } from "./buildExportRenderOptions";
+import { prepareExportRouteMemory } from "./exportRouteMemory";
 import type { ExportBranchContext, ExportBranchOutcome } from "./exportBranchContext";
 import { getExportFileName } from "./exportFileName";
 import {
@@ -18,7 +19,11 @@ import {
 	streamExportBlobToTempFile,
 	writeSmokeExportReport,
 } from "./exportPersistence";
-import { showCaptionSidecarWarning, showExportErrorToast } from "./exportRunnerSupport";
+import {
+	showCaptionSidecarWarning,
+	showExportErrorToast,
+	trackOmittedExportLayers,
+} from "./exportRunnerSupport";
 export async function runMp4Export(context: ExportBranchContext): Promise<ExportBranchOutcome> {
 	const {
 		input,
@@ -104,6 +109,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 	});
 	const sharing = options?.destination === "share";
 	const plan = billingRef.current;
+	diagnostics.stage("validate-output-dimensions");
 	const supportedSourceDimensions = await ensureSupportedMp4SourceDimensions(
 		selectedMp4FrameRate,
 		sharing ? "source" : quality,
@@ -143,6 +149,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 	});
 	const sourceAudioTrackSettingsForExport = timeline.defaultSourceAudioTrackSettings;
 	let reportedNvidiaFallback = false;
+	const omittedLayers = trackOmittedExportLayers(diagnostics.record);
 
 	const exporterConfig = {
 		videoUrl: videoPath,
@@ -159,6 +166,9 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 		maxEncodeQueue: smokeExportConfig.maxEncodeQueue,
 		maxDecodeQueue: smokeExportConfig.maxDecodeQueue,
 		maxPendingFrames: smokeExportConfig.maxPendingFrames,
+		onStage: diagnostics.stage,
+		onDiagnostic: omittedLayers.onDiagnostic,
+		onBackendAttempt: diagnostics.backend,
 		...buildExportRenderOptions({
 			appearance,
 			timeline,
@@ -193,37 +203,69 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 		sourceAudioTrackSettingsByClip: timeline.sourceAudioTrackSettingsByClip,
 	};
 
-	const {
-		result,
-		pipelineModel: actualPipelineModel,
-		recovery,
-	} = await (sharing ? exportCloudVideo : exportMp4WithRecovery)({
-		pipelineModel,
+	// Start where this device last needed to be, instead of rediscovering each fallback.
+	const routeMemory = prepareExportRouteMemory({
 		config: { ...exporterConfig, backendPreference },
-		isCancelled: exportWasCancelled,
-		setActiveExporter: (exporter) => {
-			exporterRef.current = exporter;
-		},
-		onAttemptResult: (route, attemptResult) => {
-			diagnostics.record("pipeline-attempt", { route, success: attemptResult.success });
-			diagnostics.result(attemptResult);
-		},
-		onRecovery: (attempt) => {
-			diagnostics.record("recovery-started", {
-				route: attempt.route,
-				initialError: attempt.initialError,
-			});
-			setExportProgress((previous) => previous && { ...previous, phase: "preparing" });
-		},
-		discardTempFile: (tempFilePath) =>
-			discardCancelledTemp({ fileName: "export.mp4", tempFilePath }),
+		delivery: sharing ? "cloud" : "download",
+		record: diagnostics.record,
+		enabled: !smokeExportConfig.enabled && (sharing || pipelineModel === "modern"),
 	});
+	routeMemory.startBackgroundProbe();
+	let exportRun: Awaited<ReturnType<typeof exportMp4WithRecovery>> | undefined;
+	try {
+		exportRun = await (sharing ? exportCloudVideo : exportMp4WithRecovery)({
+			pipelineModel,
+			initialRoute: routeMemory.initialRoute,
+			config: routeMemory.config,
+			isCancelled: exportWasCancelled,
+			setActiveExporter: (exporter) => {
+				exporterRef.current = exporter;
+			},
+			onAttemptStart: (route) => {
+				omittedLayers.resetAttempt();
+				diagnostics.beginAttempt(route);
+			},
+			onAttemptResult: (route, attemptResult) => {
+				diagnostics.record("pipeline-attempt", {
+					route,
+					success: attemptResult.success,
+					failureStage: attemptResult.failureStage,
+				});
+				diagnostics.result(attemptResult);
+			},
+			onRecovery: (attempt) => {
+				diagnostics.record("recovery-started", {
+					route: attempt.route,
+					initialError: attempt.initialError,
+				});
+				setExportProgress((previous) => previous && { ...previous, phase: "preparing" });
+			},
+			discardTempFile: (tempFilePath) =>
+				discardCancelledTemp({ fileName: "export.mp4", tempFilePath }),
+		});
+	} finally {
+		routeMemory.finish(
+			exportRun
+				? {
+						result: exportRun.result,
+						recoveryRoute: exportRun.recovery?.route,
+						cancelled: exportWasCancelled(),
+					}
+				: // An unexpected rejection proves nothing about the routes.
+					{ result: { success: false }, cancelled: true },
+		);
+	}
+	const { result, pipelineModel: actualPipelineModel, recovery } = exportRun;
 	diagnostics.record("pipeline-completed", {
 		pipelineModel: actualPipelineModel,
 		recovery: recovery?.route,
 		success: result.success,
 	});
 	if (exportWasCancelled()) return { exit: true };
+	omittedLayers.warnIfOmitted(result);
+	if (result.success && !result.blob && !result.tempFilePath) {
+		diagnostics.record("exception", { error: "Exporter succeeded without an output file" });
+	}
 	const smokeExportElapsedMs =
 		smokeExportStartedAt !== null
 			? Math.round(performance.now() - smokeExportStartedAt)
@@ -232,9 +274,10 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 	if (result.success && (result.blob || result.tempFilePath)) {
 		const fileName = getExportFileName(input.projectName, "mp4");
 		if (options?.destination === "share") {
+			diagnostics.stage("prepare-share-file");
 			if (result.tempFilePath) return { exit: true, path: result.tempFilePath };
 			if (result.blob) {
-				const tempPath = await streamExportBlobToTempFile(result.blob, "mp4");
+				const tempPath = await streamExportBlobToTempFile(result.blob, "mp4", diagnostics);
 				if (tempPath) return { exit: true, path: tempPath };
 			}
 			throw new Error(
@@ -251,12 +294,14 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 				? captionSidecarPayload
 				: undefined;
 		diagnostics.record("saving");
+		diagnostics.stage(result.tempFilePath ? "finalize-output-file" : "write-output-file");
 		markExportAsSaving();
 
 		let saveResult: {
 			success: boolean;
 			path?: string;
 			message?: string;
+			error?: string;
 			canceled?: boolean;
 			captionSidecarFailed?: boolean;
 		};
@@ -297,6 +342,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 				fileName,
 				smokeExportConfig.enabled ? smokeExportConfig.outputPath : null,
 				sidecarForThisExport,
+				diagnostics,
 			);
 			if (exportWasCancelled()) {
 				await discardCancelledTemp(blobSave.pendingSave);
@@ -342,7 +388,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 				),
 			);
 		} else if (saveResult.success && saveResult.path) {
-			diagnostics.record("saved");
+			diagnostics.record("saved", { captionSidecarFailed: saveResult.captionSidecarFailed });
 			if (smokeExportConfig.enabled) {
 				await writeSmokeExportReport(smokeExportConfig.outputPath, {
 					success: true,
@@ -392,6 +438,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 			}
 			diagnostics.record("save-failed", {
 				error:
+					saveResult.error ||
 					saveResult.message ||
 					translate("notifications.saveVideoFailed", "Failed to save video"),
 			});

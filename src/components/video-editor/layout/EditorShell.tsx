@@ -1,7 +1,6 @@
 import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorAnnouncementBanner } from "@/components/announcements/EditorAnnouncementBanner";
 import { OnboardingController } from "@/components/auth/OnboardingController";
-import { RecordlyAccountMenu } from "@/components/auth/RecordlyAccountMenu";
 import { RecordlySignInDialog, type SignInReason } from "@/components/auth/RecordlySignInDialog";
 import { useRecordlyAuth } from "@/components/auth/useRecordlyAuth";
 import { useBilling } from "@/components/billing/BillingProvider";
@@ -11,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { LoadingTransition } from "@/components/ui/loading-transition";
 import { Toaster } from "@/components/ui/toast";
 import type { useI18n } from "@/contexts/I18nContext";
-import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { getStartupView } from "@/lib/startupView";
 import { RECORDING_DRAG_TYPE } from "@/types/recordingLibrary";
 import { getProjectShareRevision } from "../cloud/projectShareLinks";
@@ -32,7 +30,6 @@ import { isMissingProjectRecording } from "../project/projectLoadError";
 import type { useEditorProjectController } from "../project/useEditorProjectController";
 import { resolveVideoUrl } from "../projectPersistence";
 import { SettingsPanel } from "../SettingsPanel";
-import type { SettingsSection } from "../SettingsSections";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useEditorUiState } from "../state/useEditorUiState";
 import type { useProjectState } from "../state/useProjectState";
@@ -71,7 +68,8 @@ type Props = {
 };
 
 export function EditorShell(props: Props) {
-	const { t: uiText } = useUiLocale();
+	const addMenuTriggerRef = useRef<HTMLButtonElement>(null);
+	const [timelineZoomPosition, setTimelineZoomPosition] = useState<number | null>(null);
 	const [onboardingRequest, setOnboardingRequest] = useState(0);
 	const showOnboarding = useCallback(() => {
 		setAppSettingsOpen(false);
@@ -79,7 +77,6 @@ export function EditorShell(props: Props) {
 	}, []);
 	const [signInOpen, setSignInOpen] = useState(false);
 	const [appSettingsOpen, setAppSettingsOpen] = useState(false);
-	const [appSettingsCategory, setAppSettingsCategory] = useState<SettingsSection>("general");
 	const [signInReason, setSignInReason] = useState<SignInReason>("account");
 	const [shareRequestNonce, setShareRequestNonce] = useState(0);
 	const [dashboardInitialSection, setDashboardInitialSection] = useState<"projects" | "settings">(
@@ -174,7 +171,10 @@ export function EditorShell(props: Props) {
 		setIsPreviewReady(false);
 		setPreviewVersion((version) => version + 1);
 	}, [setIsPreviewReady, setPreviewVersion]);
-	const handlePreviewError = useVideoSourceRecovery(project, remountRecoveredVideo);
+	const { handlePreviewError, mediaFailureKind } = useVideoSourceRecovery(
+		project,
+		remountRecoveredVideo,
+	);
 	const [retryingSource, setRetryingSource] = useState(false);
 	const [dismissedError, setDismissedError] = useState<{
 		message: string;
@@ -221,6 +221,19 @@ export function EditorShell(props: Props) {
 		openActions,
 		hasUnsavedChanges,
 	} = projectController;
+	const missingRecordingProjectPath =
+		project.error && isMissingProjectRecording(project.error)
+			? project.currentProjectPath
+			: null;
+	const locateRecording = missingRecordingProjectPath
+		? () => {
+				if (retryingSource) return;
+				setRetryingSource(true);
+				void openActions
+					.handleRelinkProjectRecording(missingRecordingProjectPath)
+					.finally(() => setRetryingSource(false));
+			}
+		: undefined;
 	const protectedSnapshotRef = useRef(lifecycle.currentProjectSnapshot);
 	protectedSnapshotRef.current = lifecycle.currentProjectSnapshot;
 	const getProtectedSourcePaths = useCallback(
@@ -279,7 +292,6 @@ export function EditorShell(props: Props) {
 			<DashboardSettingsContext.Provider value={dashboardSettingsContent}>
 				<AppSettingsDialog
 					open={appSettingsOpen}
-					initialCategory={appSettingsCategory}
 					onOpenChange={setAppSettingsOpen}
 					onImportFile={openActions.handleImportMediaOrProject}
 				/>
@@ -312,6 +324,8 @@ export function EditorShell(props: Props) {
 					projectLibraryError={project.projectLibraryError}
 					onRetryLibraryLoad={projectController.refreshProjectLibrary}
 					projectError={project.error}
+					onLocateRecording={locateRecording}
+					locatingRecording={retryingSource}
 					projectErrorRecordingSource={project.videoSourcePath ?? undefined}
 					projectErrorSource={
 						project.currentProjectPath ?? project.videoSourcePath ?? undefined
@@ -357,24 +371,6 @@ export function EditorShell(props: Props) {
 			>
 				<div className="flex h-screen flex-col overflow-hidden bg-editor-bg text-foreground selection:bg-accent/20">
 					<EditorHeader
-						accountMenu={
-							<RecordlyAccountMenu
-								user={auth.user}
-								compact
-								placement="header"
-								triggerLabel={uiText("ui.recordlyAccount")}
-								onSignIn={() =>
-									requestSignIn(auth.user ? "reauthenticate" : "account")
-								}
-								onSettings={(section = "general") => {
-									setAppSettingsCategory(section);
-									setAppSettingsOpen(true);
-								}}
-								className="size-9 rounded-full"
-							/>
-						}
-						clipsOpen={library.open}
-						onToggleClips={() => library.setOpen((open) => !open)}
 						t={t}
 						headerLeftControlsPaddingClass={headerLeftControlsPaddingClass}
 						project={project}
@@ -394,7 +390,6 @@ export function EditorShell(props: Props) {
 						handleRedo={history.handleRedo}
 						handleProjectNameSubmit={saveActions.handleProjectNameSubmit}
 						closeProjectNameEditor={saveActions.closeProjectNameEditor}
-						presets={presets}
 						exportSettings={exportSettings}
 						exportSession={exportSession}
 						exportDimensions={exportDimensions}
@@ -473,9 +468,16 @@ export function EditorShell(props: Props) {
 					>
 						<div className="relative z-10 flex min-h-0 flex-1 pt-3">
 							<EditorSidebar
+								presets={presets}
 								panelContent={
 									library.open ? (
-										<RecordingLibraryPanel library={library} />
+										<RecordingLibraryPanel
+											library={library}
+											onClose={() => {
+												library.setOpen(false);
+												addMenuTriggerRef.current?.focus();
+											}}
+										/>
 									) : undefined
 								}
 								t={t}
@@ -489,10 +491,7 @@ export function EditorShell(props: Props) {
 									timeline.setSelectedCaptionId(null);
 									ui.setActiveEffectSection(section);
 								}}
-								onOpenSettings={() => {
-									setAppSettingsCategory("general");
-									setAppSettingsOpen(true);
-								}}
+								onOpenSettings={() => setAppSettingsOpen(true)}
 								settingsPanelProps={{
 									...settingsPanelProps,
 									onClearZooms: () => ui.timelineRef.current?.clearAllZooms(),
@@ -502,8 +501,10 @@ export function EditorShell(props: Props) {
 							/>
 							<EditorPreviewPanel
 								t={t}
-								onImportVideoClip={() => void library.importVideoFile()}
-								canImportVideoClip={
+								addMenuTriggerRef={addMenuTriggerRef}
+								onOpenClips={() => library.setOpen(true)}
+								onImportVideoFile={() => void library.importVideoFile()}
+								canImportVideoFile={
 									Boolean(project.videoSourcePath) &&
 									!library.busy &&
 									!library.importing
@@ -515,10 +516,10 @@ export function EditorShell(props: Props) {
 								previewAspectRatioValue={previewAspectRatioValue}
 								videoPlaybackRef={ui.videoPlaybackRef}
 								timelineRef={ui.timelineRef}
+								timelineZoomPosition={timelineZoomPosition}
 								currentTime={ui.currentTime}
 								isPlaying={ui.isPlaying}
 								previewVolume={ui.previewVolume}
-								suspendRendering={exportStatus.shouldSuspendPreviewRendering}
 								appearance={appearance}
 								timeline={timeline}
 								audio={audio}
@@ -550,6 +551,7 @@ export function EditorShell(props: Props) {
 								zoomPresentationOptions={appearance}
 								panelRef={timelinePanelRef}
 								timelineRef={ui.timelineRef}
+								onTimelineZoomPositionChange={setTimelineZoomPosition}
 								timeline={timeline}
 								projection={projection}
 								playback={playback}
@@ -599,21 +601,12 @@ export function EditorShell(props: Props) {
 			{showProjectError && project.error && (
 				<ProjectLoadError
 					error={project.error}
+					mediaFailureKind={mediaFailureKind}
 					recordingSource={project.videoSourcePath ?? undefined}
 					source={errorSource ?? undefined}
 					onRetry={project.videoSourcePath ? () => void retrySource() : undefined}
 					retrying={retryingSource}
-					onLocate={
-						isMissingProjectRecording(project.error) && project.currentProjectPath
-							? () => {
-									if (retryingSource) return;
-									setRetryingSource(true);
-									void projectController.openActions
-										.handleRelinkProjectRecording(project.currentProjectPath!)
-										.finally(() => setRetryingSource(false));
-								}
-							: undefined
-					}
+					onLocate={locateRecording}
 					onDismiss={() =>
 						project.error &&
 						setDismissedError({ message: project.error, source: errorSource })

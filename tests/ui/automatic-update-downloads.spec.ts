@@ -3,11 +3,7 @@ import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 async function openUpdates(page: Page) {
 	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Settings", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 	await settings.getByRole("tab", { name: "General", exact: true }).click();
 	return settings;

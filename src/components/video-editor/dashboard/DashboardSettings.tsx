@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/contexts/I18nContext";
 import { supportsHudCaptureProtection } from "@/lib/hudCaptureProtection";
-import { SettingsInfo } from "../SettingsInfo";
 import { SettingsRow } from "../SettingsRow";
 import { SettingsCategory, type SettingsSection, SettingsSections } from "../SettingsSections";
 import { AppUpdateSettings } from "./AppUpdateSettings";
@@ -133,7 +132,7 @@ export function DashboardSettings({
 			</h1>
 			<SettingsSections
 				variant="tabs"
-				sidebarFooter={(select) => (
+				sidebarHeader={(select) => (
 					<SettingsSidebarFooter onAccount={() => select("account")} />
 				)}
 				initialCategory={
@@ -169,54 +168,28 @@ export function DashboardSettings({
 				</SettingsCategory>
 				<SettingsCategory category="shortcuts">
 					<header className="dashboard-settings-group">
-						<h2 className="flex items-center gap-1.5">
-							{t("settings.categories.shortcuts", "Shortcuts")}
-							<SettingsInfo label={t("settings.categories.shortcuts", "Shortcuts")}>
-								{t(
-									"settings.appPreferences.shortcutsDescription",
-									"Customize key bindings and review fixed shortcuts.",
-								)}
-							</SettingsInfo>
-						</h2>
+						<h2>{t("settings.categories.shortcuts", "Shortcuts")}</h2>
 					</header>
 				</SettingsCategory>
 				<SettingsCategory category="account">
 					<header className="dashboard-settings-group">
-						<h2 className="flex items-center gap-1.5">
-							{t("settings.account.title", "Account")}
-							<SettingsInfo label={t("settings.account.title", "Account")}>
-								{t(
-									"settings.account.description",
-									"Manage your profile and sign-in details.",
-								)}
-							</SettingsInfo>
-						</h2>
+						<h2>{t("settings.account.title", "Account")}</h2>
 					</header>
 				</SettingsCategory>
 				<SettingsCategory category="recording">
 					<header className="dashboard-settings-group">
-						<h2 className="flex items-center gap-1.5">
-							{t("settings.categories.recording", "Recording")}
-							<SettingsInfo label={t("settings.categories.recording", "Recording")}>
-								{t(
-									"settings.appPreferences.recordingDescription",
-									"These preferences apply to new recordings.",
-								)}
-							</SettingsInfo>
-						</h2>
+						<h2>{t("settings.categories.recording", "Recording")}</h2>
+						<p>
+							{t(
+								"settings.appPreferences.recordingDescription",
+								"These preferences apply to new recordings.",
+							)}
+						</p>
 					</header>
 				</SettingsCategory>
 				<SettingsCategory category="motion">
 					<header className="dashboard-settings-group">
-						<h2 className="flex items-center gap-1.5">
-							{t("settings.categories.motion", "Motion")}
-							<SettingsInfo label={t("settings.categories.motion", "Motion")}>
-								{t(
-									"settings.appPreferences.motionScope",
-									"Changes affect this project and are remembered for new projects. Saved projects keep their own settings.",
-								)}
-							</SettingsInfo>
-						</h2>
+						<h2>{t("settings.categories.motion", "Motion")}</h2>
 						<p>
 							{t(
 								"settings.appPreferences.motionScope",
@@ -227,9 +200,7 @@ export function DashboardSettings({
 				</SettingsCategory>
 				<SettingsCategory category="developer">
 					<header className="dashboard-settings-group">
-						<h2 className="flex items-center gap-1.5">
-							{t("settings.effects.devSection", "Dev")}
-						</h2>
+						<h2>{t("settings.effects.devSection", "Dev")}</h2>
 					</header>
 				</SettingsCategory>
 				<SettingsCategory

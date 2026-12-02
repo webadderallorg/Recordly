@@ -13,6 +13,7 @@
 		"desktop": "Desktop",
 		"tall": "Schmales Hochformat",
 		"title": "Seitenverhältnis",
+		"triggerLabel": "Format: {{ratio}}",
 		"original": "Ursprüngliche Proportionen beibehalten",
 		"social": "Vorlagen für soziale Medien",
 		"more": "Weitere Formate",
@@ -246,6 +247,9 @@
 		"encodingGif": "GIF wird fertiggestellt…",
 		"errorCopied": "Fehler kopiert",
 		"nvidiaCudaFallback": "Der Export mit NVIDIA CUDA ist fehlgeschlagen. Recordly versucht einen anderen Exportweg.",
+		"webcamOmitted": "Die Webcam-Aufnahme konnte nicht gelesen werden, daher fehlt die Webcam-Einblendung in diesem Export.",
+		"cursorOmitted": "Die Cursorbilder konnten nicht geladen werden, daher zeigt dieser Export keinen Cursor.",
+		"cursorSubstituted": "Einige Cursorbilder konnten nicht geladen werden, daher kann dieser Export stellenweise einen anderen Cursor zeigen.",
 		"errorCopyFailed": "Kopieren fehlgeschlagen. Wähle den Fehlertext aus und kopiere ihn manuell.",
 		"copyError": "Fehler kopieren"
 	},
@@ -273,10 +277,11 @@
 	"presets": {
 		"open": "Vorlagen öffnen",
 		"label": "Vorlagen",
-		"saveCurrentAs": "Aktuelle Vorlage speichern als",
+		"saveCurrentAs": "Als Vorlage speichern",
+		"edit": "Bearbeiten",
 		"namePlaceholder": "Name der Vorlage",
 		"savedList": "Gespeicherte Vorlagen",
-		"empty": "Noch keine Vorlagen vorhanden.",
+		"default": "Standard",
 		"deleteAriaLabel": "Vorlage {{name}} löschen",
 		"toasts": {
 			"applied": "Vorlage „{{name}}“ angewendet",

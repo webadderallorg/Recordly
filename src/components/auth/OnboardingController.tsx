@@ -6,10 +6,10 @@ import {
 	saveSkippedOnboardingSignIn,
 } from "@/lib/auth/onboardingSignIn";
 import { hasRequiredRecordingPermissions } from "@/lib/recordingPermissions";
+import { hasCompletedOnboarding, ONBOARDING_COMPLETED_KEY } from "@/shared/onboarding";
 import { RecordingPermissionsDialog } from "./RecordingPermissionsDialog";
 import { RecordlySignInDialog } from "./RecordlySignInDialog";
 
-const SEEN_KEY = "recordly.onboarding.v1.seen";
 const DEV_DISMISSED_KEY = "recordly.dev.onboardingDismissed";
 
 export function OnboardingController({
@@ -21,7 +21,6 @@ export function OnboardingController({
 	authenticationVersion,
 	standalone = false,
 	authCallbackPending = false,
-	initialPermissions = false,
 	finishStartup,
 	onUnlockSavedSignIn,
 }: {
@@ -33,7 +32,6 @@ export function OnboardingController({
 	authenticationVersion?: number;
 	standalone?: boolean;
 	authCallbackPending?: boolean;
-	initialPermissions?: boolean;
 	finishStartup?: () => Promise<boolean>;
 	onUnlockSavedSignIn?: () => void;
 }) {
@@ -50,10 +48,9 @@ export function OnboardingController({
 	const canContinue = Boolean(user || signInSkipped);
 	const [startWithPermissions, setStartWithPermissions] = useState(
 		() =>
-			initialPermissions ||
-			(standalone &&
-				!preview &&
-				loadAppSetting<boolean>("recordly.onboarding.permissionsRequested") === true),
+			standalone &&
+			!preview &&
+			loadAppSetting<boolean>("recordly.onboarding.permissionsRequested") === true,
 	);
 	const checked = useRef(false);
 	const handledRequest = useRef(0);
@@ -104,8 +101,8 @@ export function OnboardingController({
 			if (preview && loadAppSetting<boolean>(DEV_DISMISSED_KEY)) return;
 			const permissionsRequested =
 				!preview && loadAppSetting<boolean>("recordly.onboarding.permissionsRequested");
-			const seen = loadAppSetting<boolean>(SEEN_KEY);
-			if (hasAccountAccess && seen && permissionsRequested && !checked.current) {
+			const seen = hasCompletedOnboarding(loadAppSetting);
+			if (seen && permissionsRequested && !checked.current) {
 				let cancelled = false;
 				void hasRequiredRecordingPermissions()
 					.catch(() => false)
@@ -123,10 +120,7 @@ export function OnboardingController({
 				};
 			}
 			if (permissionsRequested) setStartWithPermissions(true);
-			if (
-				!checked.current &&
-				(permissionsRequested || !seen || (!preview && !hasAccountAccess))
-			) {
+			if (!checked.current && (permissionsRequested || !seen)) {
 				// Session updates must not duplicate an in-flight native window request.
 				openWindow();
 			}
@@ -143,14 +137,17 @@ export function OnboardingController({
 		}
 		if (checked.current) return;
 		checked.current = true;
-		if (!loadAppSetting<boolean>(SEEN_KEY)) setOpen(true);
+		if (!hasCompletedOnboarding(loadAppSetting)) setOpen(true);
 	}, [ready, canContinue, standalone, openWindow, preview]);
 
 	const finishPermissions = (markSeen = false) => {
 		if (finishingPermissions.current) return;
 		if (!preview) {
-			if (authCallbackPending || (!canContinue && !hasSkippedOnboardingSignIn())) return;
-			if (markSeen) saveAppSetting(SEEN_KEY, true);
+			if (authCallbackPending) return;
+			if (markSeen) {
+				if (!canContinue && !hasSkippedOnboardingSignIn()) return;
+				saveAppSetting(ONBOARDING_COMPLETED_KEY, true);
+			}
 		}
 		finishingPermissions.current = true;
 		if (finishStartup) {
@@ -202,8 +199,7 @@ export function OnboardingController({
 		startWithPermissions &&
 		!finishStartup &&
 		!preview &&
-		canContinue &&
-		loadAppSetting<boolean>(SEEN_KEY) === true &&
+		hasCompletedOnboarding(loadAppSetting) &&
 		(standalone || inlineFallback)
 	)
 		return (

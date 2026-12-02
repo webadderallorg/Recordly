@@ -26,4 +26,12 @@ target_link_libraries(wgc-capture PRIVATE
   mfuuid
   ole32
   shcore
+  dwmapi
 )
+
+option(BUILD_TESTING "Build the native fixed window region tests" OFF)
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(wgc-window-region-test tests/window_region_test.cpp)
+  add_test(NAME wgc-window-region COMMAND wgc-window-region-test)
+endif()

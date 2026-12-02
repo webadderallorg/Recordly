@@ -251,7 +251,6 @@ interface Window {
 		hudOverlayDrag: (phase: "start" | "move" | "end", screenX: number, screenY: number) => void;
 		hudOverlayHide: () => void;
 		hudOverlayClose: () => void;
-		onHudOverlayRestored: (callback: () => void) => () => void;
 		getEditorMode: () => Promise<boolean>;
 		onEditorModeChanged: (callback: (inEditor: boolean) => void) => () => void;
 		hudOverlayRendererReady: () => void;
@@ -326,6 +325,7 @@ interface Window {
 				capturesMicrophone?: boolean;
 				microphoneDeviceId?: string;
 				microphoneLabel?: string;
+				startLinuxCapturePaused?: boolean;
 			},
 		) => Promise<{
 			success: boolean;
@@ -333,6 +333,8 @@ interface Window {
 			message?: string;
 			error?: string;
 			userNotified?: boolean;
+			captureCancelled?: boolean;
+			windowUnavailable?: boolean;
 			microphoneFallbackRequired?: boolean;
 			systemAudioCaptureUnavailable?: boolean;
 		}>;
@@ -554,6 +556,7 @@ interface Window {
 				editedTrackStrategy?: "filtergraph-fast-path" | "offline-render-fallback";
 				editedTrackSegments?: Array<{ startMs: number; endMs: number; speed: number }>;
 				editedAudioData?: ArrayBuffer;
+				editedAudioPath?: string;
 				editedAudioMimeType?: string | null;
 			};
 		}) => Promise<{
@@ -603,6 +606,7 @@ interface Window {
 				editedTrackStrategy?: "filtergraph-fast-path" | "offline-render-fallback";
 				editedTrackSegments?: Array<{ startMs: number; endMs: number; speed: number }>;
 				editedAudioData?: ArrayBuffer;
+				editedAudioPath?: string;
 				editedAudioMimeType?: string | null;
 			},
 		) => Promise<{
@@ -627,6 +631,7 @@ interface Window {
 				editedTrackStrategy?: "filtergraph-fast-path" | "offline-render-fallback";
 				editedTrackSegments?: Array<{ startMs: number; endMs: number; speed: number }>;
 				editedAudioData?: ArrayBuffer;
+				editedAudioPath?: string;
 				editedAudioMimeType?: string | null;
 			},
 		) => Promise<{
@@ -647,6 +652,7 @@ interface Window {
 				editedTrackStrategy?: "filtergraph-fast-path" | "offline-render-fallback";
 				editedTrackSegments?: Array<{ startMs: number; endMs: number; speed: number }>;
 				editedAudioData?: ArrayBuffer;
+				editedAudioPath?: string;
 				editedAudioMimeType?: string | null;
 			},
 		) => Promise<{
@@ -771,6 +777,12 @@ interface Window {
 		openScreenRecordingPreferences: (
 			preview?: boolean,
 		) => Promise<{ success: boolean; error?: string }>;
+		preloadPermissionAccessories: (
+			permissions: ("screen" | "accessibility")[],
+		) => Promise<void>;
+		requestRecordingPermissionPrompt: (
+			permission: "screen" | "accessibility",
+		) => Promise<{ success: boolean; error?: string }>;
 		startPermissionAccessoryDrag: () => Promise<{ success: boolean }>;
 		closePermissionAccessory: () => Promise<{ success: boolean }>;
 		openAccessibilityPreferences: (
@@ -796,6 +808,7 @@ interface Window {
 			path?: string;
 			message?: string;
 			captionSidecarFailed?: boolean;
+			error?: string;
 			canceled?: boolean;
 		}>;
 		writeExportedVideoToPath: (
@@ -1002,6 +1015,13 @@ interface Window {
 		getLocalMediaUrl: (
 			filePath: string,
 		) => Promise<{ success: true; url: string } | { success: false }>;
+		inspectMediaPreview?: (previewUrl: string) => Promise<
+			| {
+					success: true;
+					evidence: import("../src/shared/previewDiagnostics").PreviewSourceDiagnostics;
+			  }
+			| { success: false }
+		>;
 		saveProjectFile: (
 			projectData: unknown,
 			suggestedName?: string,
@@ -1101,6 +1121,7 @@ interface Window {
 		listProjectFiles: () => Promise<{
 			success: boolean;
 			projectsDir?: string | null;
+			warning?: string;
 			entries: Array<{
 				path: string;
 				name: string;
@@ -1304,6 +1325,7 @@ interface Window {
 		setExportInProgress: (active: boolean) => void;
 		onRequestSaveBeforeClose: (callback: () => Promise<boolean>) => () => void;
 		isNativeWindowsCaptureAvailable: () => Promise<{ available: boolean }>;
+		isNativeLinuxPortalCaptureAvailable: () => Promise<{ available: boolean }>;
 		muxNativeWindowsRecording: (expectedDurationMs?: number) => Promise<{
 			success: boolean;
 			path?: string;
@@ -1315,11 +1337,14 @@ interface Window {
 		appendExportDiagnostic: (entry: string) => Promise<{ success: boolean }>;
 		getExportDiagnostics: () => Promise<{ success: boolean; logs: string[] }>;
 		appendAppDiagnostics: (entries: string[]) => Promise<{ success: boolean }>;
-		recordOperationDiagnostic: (event: import("../src/shared/operationDiagnostics").OperationEvent) => void;
+		recordOperationDiagnostic: (
+			event: import("../src/shared/operationDiagnostics").OperationEvent,
+		) => void;
 		getAppDiagnostics: () => Promise<{
 			success: boolean;
 			logs: string[];
 			operations?: import("../src/shared/operationDiagnostics").OperationEvent[];
+			nativeCaptures?: import("../src/lib/feedback/nativeCaptureDiagnostics").NativeCaptureSupportEvent[];
 			appRunId?: string;
 			windowId?: number;
 		}>;
@@ -1412,6 +1437,8 @@ interface CursorTelemetryPoint {
 	timeMs: number;
 	cx: number;
 	cy: number;
+	/** Compositor visibility transition. Missing values retain the current state. */
+	cursorVisible?: boolean;
 	pressure?: number;
 	interactionType?:
 		| "move"

@@ -3,8 +3,8 @@ import { ensureCaptionFontLoaded } from "@/components/video-editor/captionFonts"
 import {
 	DEFAULT_CURSOR_CONFIG,
 	PixiCursorOverlay,
-	preloadCursorAssets,
 } from "@/components/video-editor/videoPlayback/cursorRenderer";
+import { prepareExportCursorAssets } from "@/lib/exporter/exportCursorAssets";
 import { createVideoBlurFilters } from "@/lib/exporter/videoBlurFilters";
 import {
 	destroyPixiApplication,
@@ -121,16 +121,7 @@ export async function initialize(
 ): Promise<void> {
 	if (context.config.autoCaptionSettings?.enabled)
 		await ensureCaptionFontLoaded(context.config.autoCaptionSettings);
-	let cursorOverlayEnabled = true;
-	try {
-		await preloadCursorAssets();
-	} catch (error) {
-		cursorOverlayEnabled = false;
-		console.warn(
-			"[FrameRenderer] Native cursor assets are unavailable; continuing export without cursor overlay.",
-			error,
-		);
-	}
+	const cursorOverlayEnabled = await prepareExportCursorAssets(context.config);
 
 	// Create canvas for rendering
 	const canvas = document.createElement("canvas");

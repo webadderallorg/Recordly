@@ -13,6 +13,7 @@
 		"desktop": "Desktop",
 		"tall": "Tall",
 		"title": "Aspect ratio",
+		"triggerLabel": "Ratio: {{ratio}}",
 		"original": "Keep the original proportions",
 		"social": "Social presets",
 		"more": "More ratios",
@@ -246,6 +247,9 @@
 		"savingVideo": "Saving video…",
 		"errorCopied": "Error copied",
 		"nvidiaCudaFallback": "NVIDIA CUDA export failed. Recordly is trying another export path.",
+		"webcamOmitted": "The webcam recording couldn't be read, so this export doesn't include the webcam overlay.",
+		"cursorOmitted": "The cursor images couldn't be loaded, so this export doesn't show the cursor.",
+		"cursorSubstituted": "Some cursor images couldn't be loaded, so parts of this export may show a different cursor.",
 		"errorCopyFailed": "Couldn't copy. Select the error text and copy it manually.",
 		"copyError": "Copy error"
 	},
@@ -273,10 +277,11 @@
 	"presets": {
 		"open": "Open presets",
 		"label": "Presets",
-		"saveCurrentAs": "Save current preset as",
+		"saveCurrentAs": "Save current as new",
+		"edit": "Edit",
 		"namePlaceholder": "Preset name",
 		"savedList": "Saved presets",
-		"empty": "No presets yet.",
+		"default": "Default",
 		"deleteAriaLabel": "Delete preset {{name}}",
 		"toasts": {
 			"applied": "Applied preset \"{{name}}\"",

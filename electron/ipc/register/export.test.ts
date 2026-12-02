@@ -33,6 +33,7 @@ vi.mock("../ffmpeg/binary", () => ({
 
 import { registerOwnedExportPath, releaseOwnedExportPath } from "../export/exportStream";
 import { moveExportedTempFile, registerExportHandlers } from "./export";
+import { drainAppProcessDiagnostics } from "./exportDiagnostics";
 
 const tempDirs: string[] = [];
 
@@ -43,6 +44,7 @@ async function makeTempDir() {
 }
 
 afterEach(async () => {
+	await drainAppProcessDiagnostics();
 	vi.restoreAllMocks();
 	await Promise.allSettled(
 		tempDirs.splice(0).map((dir) => fs.rm(dir, { force: true, recursive: true })),
@@ -490,17 +492,124 @@ describe("caption status for export destinations", () => {
 	});
 });
 
+describe("temporary export save diagnostics", () => {
+	it.each([
+		{
+			destinationKind: "volume-root",
+			code: "ENOSPC",
+			syscall: "rename",
+			expected: { code: "ENOSPC", syscall: "rename" },
+		},
+		{
+			destinationKind: "folder",
+			code: "EACCES",
+			syscall: "open",
+			expected: { code: "EACCES", syscall: "open" },
+		},
+		{
+			destinationKind: "folder",
+			code: "PRIVATE_FILE_NAME",
+			syscall: "private-file-name.mp4",
+			expected: {},
+		},
+	])("records bounded save failure evidence for $destinationKind ($code)", async ({
+		destinationKind,
+		code,
+		syscall,
+		expected,
+	}) => {
+		const directory = await makeTempDir();
+		vi.spyOn(app, "getPath").mockReturnValue(directory);
+		const tempPath = path.join(directory, "export-temp.mp4");
+		const outputDirectory =
+			destinationKind === "volume-root" ? path.parse(directory).root : directory;
+		const outputPath = path.join(outputDirectory, "private-file-name.mp4");
+		const failure = Object.assign(new Error(`Cannot save ${outputPath}`), { code, syscall });
+		await fs.writeFile(tempPath, "encoded video");
+		registerOwnedExportPath(tempPath);
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi
+			.mocked(ipcMain.handle)
+			.mock.calls.find(([name]) => name === "finalize-exported-video")![1];
+		const event = { sender: { id: 1 } } as Electron.IpcMainInvokeEvent;
+
+		try {
+			if (destinationKind === "volume-root") {
+				const rename = fs.rename.bind(fs);
+				vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+					if (from === tempPath && to === outputPath) throw failure;
+					return rename(from, to);
+				});
+			} else {
+				vi.mocked(dialog.showSaveDialog).mockResolvedValue({
+					canceled: false,
+					filePath: outputPath,
+				});
+				const open = fs.open.bind(fs);
+				vi.spyOn(fs, "open").mockImplementation(async (file, flags, mode) => {
+					if (file === outputPath && flags === "wx") throw failure;
+					return open(file, flags, mode);
+				});
+			}
+
+			await expect(
+				handler(event, {
+					tempPath,
+					fileName: path.basename(outputPath),
+					outputPath: destinationKind === "volume-root" ? outputPath : undefined,
+				}),
+			).resolves.toMatchObject({
+				success: false,
+				message: "Failed to save exported video",
+				error: String(failure),
+			});
+			await expect(fs.readFile(tempPath, "utf8")).resolves.toBe("encoded video");
+			await drainAppProcessDiagnostics();
+			const logs = JSON.parse(
+				await fs.readFile(path.join(directory, "app-diagnostics.json"), "utf8"),
+			) as string[];
+			const prefix = "[export-save] failed ";
+			const entry = logs.find((line) => line.includes(prefix));
+			expect(entry).toBeDefined();
+			expect(JSON.parse(entry!.split(prefix)[1])).toEqual({
+				operationId: expect.stringMatching(/^[a-f0-9]{16}$/),
+				destinationKind,
+				...expected,
+			});
+		} finally {
+			releaseOwnedExportPath(tempPath);
+		}
+	});
+});
+
 describe("moveExportedTempFile", () => {
-	it("moves an app-managed export temp file to the selected destination", async () => {
+	it("creates missing destination folders before moving the completed export", async () => {
 		const dir = await makeTempDir();
 		const tempPath = path.join(dir, "export-temp.mp4");
-		const destinationPath = path.join(dir, "export-final.mp4");
+		const destinationPath = path.join(dir, "nested", "exports", "export-final.mp4");
 		await fs.writeFile(tempPath, "recordly-export");
 
 		await moveExportedTempFile(tempPath, destinationPath);
 
 		await expect(fs.readFile(destinationPath, "utf8")).resolves.toBe("recordly-export");
 		await expect(fs.access(tempPath)).rejects.toThrow();
+	});
+
+	it("moves the completed export to a volume root without trying to create the root", async () => {
+		const tempPath = path.join(os.tmpdir(), "export-temp.mp4");
+		const root = path.parse(tempPath).root;
+		const destinationPath = path.join(root, "export-final.mp4");
+		const mkdirError = Object.assign(new Error("Cannot create the volume root"), {
+			code: "EPERM",
+		});
+		const mkdir = vi.spyOn(fs, "mkdir").mockRejectedValue(mkdirError);
+		const rename = vi.spyOn(fs, "rename").mockResolvedValue(undefined);
+
+		await moveExportedTempFile(tempPath, destinationPath);
+
+		expect(mkdir).not.toHaveBeenCalled();
+		expect(rename).toHaveBeenCalledExactlyOnceWith(tempPath, destinationPath);
 	});
 
 	it("falls back when Windows reports the destination already exists during initial rename", async () => {

@@ -1,7 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type CloudBillingPrice, parseCloudBillingCatalog } from "@/types/cloudBilling";
-import { getDiscountPercent, getPlusPrice, hasVerifiedCheckoutPrice } from "./pricingOffer";
+import {
+	getDiscountMonths,
+	getDiscountPercent,
+	getPlusPrice,
+	hasVerifiedCheckoutPrice,
+} from "./pricingOffer";
 
 const state = vi.hoisted(() => ({
 	prices: [] as CloudBillingPrice[],
@@ -98,6 +103,21 @@ describe("catalog-driven pricing and promotions", () => {
 	});
 	it("rejects an early bird claim without a valid reference price", () => {
 		expect(() => parse([{ ...price, regularUnitAmount: undefined }])).toThrow(/promotion/);
+	});
+	it("treats a discount as first-month-only unless the catalog states a longer length", () => {
+		expect(getDiscountMonths(price)).toBe(1);
+		expect(getDiscountMonths(parse([{ ...price, discountMonths: 3 }]).prices[0])).toBe(3);
+		expect(getDiscountMonths({ interval: "monthly", currency: "usd", unitAmount: 900 })).toBe(
+			null,
+		);
+	});
+	it.each([0, -1, 1.5, "3", null])("rejects invalid discount length %s", (discountMonths) => {
+		expect(() => parse([{ ...price, discountMonths }])).toThrow(/promotion/);
+	});
+	it("rejects a discount length without a reference price", () => {
+		expect(() =>
+			parse([{ interval: "monthly", currency: "usd", unitAmount: 900, discountMonths: 1 }]),
+		).toThrow(/promotion/);
 	});
 	it("does not invent prices or offers when catalog data is missing", () => {
 		expect(renderToStaticMarkup(<EarlyBirdTag />)).toBe("");

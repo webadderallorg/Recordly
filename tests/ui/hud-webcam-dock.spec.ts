@@ -175,3 +175,82 @@ test("webcam and HUD stay docked across recording states and drag together withi
 	expect(narrowBar.x + narrowBar.width).toBeLessThanOrEqual(600);
 	expect(narrowBar.y + narrowBar.height).toBeLessThanOrEqual(700);
 });
+
+test("a full disk during webcam recording explains the cause and keeps the code for reports", async ({
+	page,
+}, testInfo) => {
+	await installDesktopBridge(page);
+	await installDesktopBridgeOverrides(page, () => {
+		navigator.mediaDevices.enumerateDevices = async () =>
+			[
+				{ kind: "videoinput", deviceId: "desk-camera", label: "Desk camera", groupId: "" },
+			] as MediaDeviceInfo[];
+		navigator.mediaDevices.getUserMedia = async () => {
+			const canvas = document.createElement("canvas");
+			canvas.width = 160;
+			canvas.height = 90;
+			const context = canvas.getContext("2d")!;
+			setInterval(() => {
+				context.fillStyle = "steelblue";
+				context.fillRect(0, 0, canvas.width, canvas.height);
+			}, 25);
+			return canvas.captureStream(30);
+		};
+		Object.assign(window.electronAPI, {
+			getEditorMode: async () => false,
+			getMediaPermissionStatus: async () => ({
+				success: true,
+				screen: "granted",
+				microphone: "granted",
+				camera: "granted",
+			}),
+			getCountdownDelay: async () => ({ success: true, delay: 0 }),
+			getRecordingPreferences: async () => ({
+				success: true,
+				microphoneEnabled: false,
+				systemAudioEnabled: false,
+				webcamEnabled: true,
+				webcamDeviceId: "desk-camera",
+				floatingWebcamPreviewVisible: true,
+			}),
+			startNativeScreenRecording: async () => ({ success: true }),
+			stopNativeScreenRecording: async () => ({ success: true, path: "/screen.mp4" }),
+			openRecordingFileStream: async () => ({
+				success: true,
+				streamId: "camera",
+				path: "/recording-1-webcam.webm",
+			}),
+			appendRecordingFileStream: async () => ({
+				success: false,
+				error: "Error: ENOSPC: no space left on device, write",
+			}),
+			closeRecordingFileStream: async () => ({
+				success: false,
+				path: "/recording-1-webcam.webm",
+			}),
+		});
+	});
+	const reports: unknown[] = [];
+	await page.route("**/functions/v1/submit-export-error", async (route) => {
+		reports.push(route.request().postDataJSON());
+		await route.fulfill({ json: { success: true } });
+	});
+	await page.goto("/?windowType=hud-overlay");
+	await page.getByRole("button", { name: "Record", exact: true }).click();
+	const message =
+		"Recording stopped because the disk is full. Free up space before the next take. (ENOSPC)";
+	const toastMessage = page.getByText(message, { exact: true });
+	await expect(toastMessage).toBeVisible();
+	await expect(page.getByText(/Webcam recording stopped/)).toHaveCount(0);
+	await page.getByRole("button", { name: "Stop", exact: true }).click();
+	const preview = page.locator("[data-floating-webcam-preview]");
+	await expect(preview.getByText("Disk full", { exact: true })).toBeVisible();
+	await expect(preview.getByText("Webcam unavailable", { exact: true })).toHaveCount(0);
+	await page.screenshot({
+		path: testInfo.outputPath("webcam-disk-full.png"),
+		animations: "disabled",
+	});
+	await preview.getByRole("button", { name: "Report Error" }).click();
+	await expect(preview.getByRole("button", { name: "Report sent" })).toBeDisabled();
+	expect(reports).toEqual([expect.objectContaining({ context: "webcam", error: message })]);
+});

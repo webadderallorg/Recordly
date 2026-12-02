@@ -13,6 +13,7 @@
 		"desktop": "デスクトップ",
 		"tall": "縦長",
 		"title": "アスペクト比",
+		"triggerLabel": "比率：{{ratio}}",
 		"original": "元の縦横比を維持",
 		"social": "SNS 用プリセット",
 		"more": "その他の比率",
@@ -246,6 +247,9 @@
 		"encodingGif": "GIF を仕上げ中…",
 		"errorCopied": "エラーをコピーしました",
 		"nvidiaCudaFallback": "NVIDIA CUDA での書き出しに失敗しました。Recordly は別の書き出し方法を試しています。",
+		"webcamOmitted": "Webカメラの録画を読み込めなかったため、この書き出しにはWebカメラのオーバーレイが含まれていません。",
+		"cursorOmitted": "カーソル画像を読み込めなかったため、この書き出しにはカーソルが表示されません。",
+		"cursorSubstituted": "一部のカーソル画像を読み込めなかったため、この書き出しでは場所によって別のカーソルが表示される場合があります。",
 		"errorCopyFailed": "コピーできませんでした。エラーテキストを選択して手動でコピーしてください。",
 		"copyError": "エラーをコピー"
 	},
@@ -273,10 +277,11 @@
 	"presets": {
 		"open": "プリセットを開く",
 		"label": "プリセット",
-		"saveCurrentAs": "現在の設定をプリセットとして保存",
+		"saveCurrentAs": "プリセットとして保存",
+		"edit": "編集",
 		"namePlaceholder": "プリセット名",
 		"savedList": "保存済みプリセット",
-		"empty": "プリセットはまだありません。",
+		"default": "デフォルト",
 		"deleteAriaLabel": "プリセット「{{name}}」を削除",
 		"toasts": {
 			"applied": "プリセット「{{name}}」を適用しました",

@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { RecordlyAccountMenu } from "@/components/auth/RecordlyAccountMenu";
 import { UpgradeButton } from "@/components/billing/UpgradeButton";
 import { Button } from "@/components/ui/button";
+import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { beginAppOperation, recordAppDiagnostic } from "@/lib/feedback/diagnostics";
 import { AppFrameHeader } from "../layout/AppFrameHeader";
@@ -57,7 +58,8 @@ export function Dashboard(props: DashboardProps) {
 													: uiText("ui.library"))}
 									</span>
 								</div>
-								<div className="flex items-center gap-3">
+								<div className="sliding-highlight-group flex items-center gap-3">
+									<SlidingHighlight items=".button--ghost" />
 									<UpgradeButton
 										label={uiText("billing.upgradeButtonLabel", "Upgrade")}
 										variant="secondary"

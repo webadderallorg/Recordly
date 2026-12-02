@@ -13,6 +13,7 @@
 		"desktop": "Escritorio",
 		"tall": "Alargado",
 		"title": "Relación de aspecto",
+		"triggerLabel": "Proporción: {{ratio}}",
 		"original": "Mantener las proporciones originales",
 		"social": "Preajustes para redes sociales",
 		"more": "Más proporciones",
@@ -246,6 +247,9 @@
 		"encodingGif": "Finalizando GIF…",
 		"errorCopied": "Error copiado",
 		"nvidiaCudaFallback": "La exportación con NVIDIA CUDA falló. Recordly está probando otra forma de exportar.",
+		"webcamOmitted": "No se pudo leer la grabación de la cámara web, así que esta exportación no incluye la superposición de la cámara.",
+		"cursorOmitted": "No se pudieron cargar las imágenes del cursor, así que esta exportación no muestra el cursor.",
+		"cursorSubstituted": "No se pudieron cargar algunas imágenes del cursor, así que en partes de esta exportación puede aparecer otro cursor.",
 		"errorCopyFailed": "No se pudo copiar. Selecciona el texto del error y cópialo manualmente.",
 		"copyError": "Copiar error"
 	},
@@ -273,10 +277,11 @@
 	"presets": {
 		"open": "Abrir ajustes preestablecidos",
 		"label": "Ajustes preestablecidos",
-		"saveCurrentAs": "Guardar el ajuste actual como",
+		"saveCurrentAs": "Guardar como ajuste preestablecido",
+		"edit": "Editar",
 		"namePlaceholder": "Nombre del ajuste",
 		"savedList": "Ajustes guardados",
-		"empty": "Aún no hay ajustes preestablecidos.",
+		"default": "Predeterminado",
 		"deleteAriaLabel": "Eliminar ajuste {{name}}",
 		"toasts": {
 			"applied": "Se aplicó el ajuste «{{name}}»",

@@ -7,8 +7,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <future>
 #include <iostream>
 #include <cstring>
+#include <utility>
 #include "../../common/bt709_video.h"
 
 #pragma comment(lib, "mfplat.lib")
@@ -43,7 +45,7 @@ MFEncoder::~MFEncoder() {
 
 bool MFEncoder::initialize(const std::wstring& outputPath, int width, int height, int fps,
                            ID3D11Device* device, ID3D11DeviceContext* context) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::unique_lock<std::mutex> lock(mutex_);
 
     if (initialized_) return false;
 
@@ -199,6 +201,7 @@ bool MFEncoder::initialize(const std::wstring& outputPath, int width, int height
     lastFrameBuffer_.clear();
     firstSampleTimeHns_ = -1;
     lastSampleEndTimeHns_ = -1;
+    lastCommittedTimestampHns_ = -1;
     droppedFrames_ = 0;
     writtenFrames_ = 0;
 
@@ -206,7 +209,24 @@ bool MFEncoder::initialize(const std::wstring& outputPath, int width, int height
     workerBusy_ = false;
     pending_.clear();
     initialized_ = true;
-    worker_ = std::thread([this] { workerLoop(); });
+    std::promise<HRESULT> apartmentReady;
+    auto apartmentResult = apartmentReady.get_future();
+    worker_ = std::thread([this, ready = std::move(apartmentReady)]() mutable {
+        const HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        ready.set_value(result);
+        if (SUCCEEDED(result)) {
+            workerLoop();
+            CoUninitialize();
+        }
+    });
+    const HRESULT apartmentStatus = apartmentResult.get();
+    if (FAILED(apartmentStatus)) {
+        std::cerr << "ERROR: Failed to initialize COM on encoder thread: 0x"
+                  << std::hex << apartmentStatus << std::dec << std::endl;
+        lock.unlock();
+        finalize();
+        return false;
+    }
     return true;
 }
 
@@ -265,7 +285,7 @@ bool MFEncoder::copyToStaging(ID3D11Texture2D* stagingTexture, ID3D11Texture2D* 
 }
 
 bool MFEncoder::writeFrame(ID3D11Texture2D* texture, int contentWidth, int contentHeight,
-                           int64_t timestampHns) {
+                           int64_t timestampHns, FrameWriteReceipt receipt) {
     if (!texture || contentWidth <= 0 || contentHeight <= 0) return false;
 
     std::lock_guard<std::mutex> captureLock(captureMutex_);
@@ -302,50 +322,12 @@ bool MFEncoder::writeFrame(ID3D11Texture2D* texture, int contentWidth, int conte
     {
         std::lock_guard<std::mutex> lock(queueMutex_);
         slots_[slotIndex].timestampHns = timestampHns;
+        slots_[slotIndex].receipt = std::move(receipt);
         slots_[slotIndex].state = SlotState::Pending;
         pending_.push_back(slotIndex);
     }
     queueCv_.notify_one();
     return true;
-}
-
-bool MFEncoder::writeFrameSync(ID3D11Texture2D* texture, int contentWidth, int contentHeight,
-                               int64_t timestampHns) {
-    if (!texture || contentWidth <= 0 || contentHeight <= 0) return false;
-
-    std::lock_guard<std::mutex> captureLock(captureMutex_);
-
-    {
-        std::lock_guard<std::mutex> lock(queueMutex_);
-        if (!initialized_ || stopWorker_ || !sinkWriter_ || slots_.empty()) return false;
-    }
-
-    // Wait for any already-queued frames to commit in order so all slots are idle.
-    drainQueue();
-
-    ID3D11Texture2D* staging = slots_[0].texture.Get();
-    if (!copyToStaging(staging, texture, contentWidth, contentHeight)) {
-        return false;
-    }
-
-    context_->Flush();
-
-    if (!mapAndConvertStaging(staging)) {
-        return false;
-    }
-
-    bool committed = false;
-    SampleWrittenCallback callback;
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        committed = commitNv12FrameLocked(timestampHns);
-        if (committed) callback = sampleWrittenCallback_;
-    }
-    if (committed) {
-        writtenFrames_.fetch_add(1);
-        if (callback) callback();
-    }
-    return committed;
 }
 
 void MFEncoder::drain() {
@@ -394,11 +376,16 @@ void MFEncoder::workerLoop() {
             workerBusy_ = true;
         }
 
-        processSlot(index);
+        const bool written = processSlot(index);
 
         {
             std::lock_guard<std::mutex> lock(queueMutex_);
-            slots_[index].state = SlotState::Free;
+            auto& slot = slots_[index];
+            if (slot.receipt) {
+                slot.receipt->store(written ? FrameWriteStatus::Written : FrameWriteStatus::Failed);
+                slot.receipt.reset();
+            }
+            slot.state = SlotState::Free;
             workerBusy_ = false;
             if (pending_.empty()) idleCv_.notify_all();
         }
@@ -457,16 +444,23 @@ bool MFEncoder::commitNv12FrameLocked(int64_t timestampHns) {
     // The first swap hands back an empty buffer, so restore its size.
     lastFrameBuffer_.swap(nv12Buffer_);
     nv12Buffer_.resize(lastFrameBuffer_.size());
+    lastCommittedTimestampHns_ = (std::max)(lastCommittedTimestampHns_, timestampHns);
     return true;
 }
 
-void MFEncoder::processSlot(size_t index) {
-    ID3D11Texture2D* staging = slots_[index].texture.Get();
-    const int64_t timestampHns = slots_[index].timestampHns;
+bool MFEncoder::processSlot(size_t index) {
+    const auto& slot = slots_[index];
+    const int64_t timestampHns = slot.timestampHns;
 
-    if (!mapAndConvertStaging(staging)) {
+    if (slot.receipt) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        // A live frame may have landed while a failed cached frame waited for a retry.
+        // Do not write the retry behind that newer timestamp.
+        if (timestampHns <= lastCommittedTimestampHns_) return true;
+    }
+    if (!mapAndConvertStaging(slot.texture.Get())) {
         droppedFrames_.fetch_add(1);
-        return;
+        return false;
     }
 
     bool committed = false;
@@ -482,6 +476,7 @@ void MFEncoder::processSlot(size_t index) {
     } else {
         droppedFrames_.fetch_add(1);
     }
+    return committed;
 }
 
 void MFEncoder::drainQueue() {

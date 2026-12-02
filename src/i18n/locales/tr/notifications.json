@@ -71,6 +71,8 @@
 	"unexpectedError": "Beklenmeyen bir hata oluştu",
 	"webcamUnavailable": "Kamera kullanılamıyor",
 	"webcamUnavailableDescription": "Web kameranız başlatılamadı. Bir sonraki çekimden önce kamera seçiminizi ve izinlerinizi kontrol edin.",
+	"diskFull": "Disk dolu",
+	"recordingDiskFullDescription": "Disk dolu olduğu için kayıt durdu. Bir sonraki çekimden önce yer açın.",
 	"pauseRecordingFailed": "Kayıt duraklatılamadı",
 	"resumeRecordingFailed": "Kayıt devam ettirilemedi",
 	"recordingControlFailedDescription": "Tekrar deneyin veya yakaladıklarınızı korumak için kaydı durdurun.",
