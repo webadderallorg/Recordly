@@ -168,6 +168,24 @@ describe("summarizeRemovalRanges", () => {
 	});
 });
 
+describe("repeated removal at 2x speed", () => {
+	it("reports nothing left to cut after a cut that rounded at the boundary", () => {
+		const clips = [clip({ endMs: 5000, speed: 2, sourceStartMs: 0 })];
+		const ranges = [{ startMs: 4001, endMs: 6001, kind: "silence" as const }];
+		const plan = planSourceRangeRemoval({ clipRegions: clips, ranges, createId: createIds() });
+		expect(plan).not.toBeNull();
+		const packed = packClipSequence(plan?.pieces ?? []);
+		expect(summarizeRemovalRanges(ranges, packed)).toEqual({
+			fillerCount: 0,
+			silenceCount: 0,
+			removedMs: 0,
+		});
+		expect(
+			planSourceRangeRemoval({ clipRegions: packed, ranges, createId: createIds() }),
+		).toBeNull();
+	});
+});
+
 describe("findRemovalRanges overlap handling", () => {
 	it("measures a pause from the latest word end when words overlap", () => {
 		const ranges = findRemovalRanges([

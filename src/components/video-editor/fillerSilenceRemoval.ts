@@ -144,8 +144,12 @@ export function summarizeRemovalRanges(ranges: SourceRemovalRange[], clips: Clip
 		endMs: getClipSourceEndMs(clip),
 		speed: clipSpeed(clip),
 	}));
+	// A sliver under one timeline millisecond is rounding left behind by an earlier
+	// cut, and the planner cannot cut it, so it must not keep the preview enabled.
+	const overlapMs = (range: SourceRemovalRange, span: (typeof spans)[number]) =>
+		(Math.min(range.endMs, span.endMs) - Math.max(range.startMs, span.startMs)) / span.speed;
 	const overlapsFootage = (range: SourceRemovalRange) =>
-		spans.some((span) => range.startMs < span.endMs && range.endMs > span.startMs);
+		spans.some((span) => overlapMs(range, span) >= 1);
 	let fillerCount = 0;
 	let silenceCount = 0;
 	for (const range of ranges.filter(overlapsFootage)) {
@@ -155,9 +159,8 @@ export function summarizeRemovalRanges(ranges: SourceRemovalRange[], clips: Clip
 	let removedMs = 0;
 	for (const range of mergeRanges(ranges)) {
 		for (const span of spans) {
-			const overlapMs =
-				Math.min(range.endMs, span.endMs) - Math.max(range.startMs, span.startMs);
-			if (overlapMs > 0) removedMs += overlapMs / span.speed;
+			const removable = overlapMs(range, span);
+			if (removable >= 1) removedMs += removable;
 		}
 	}
 	return { fillerCount, silenceCount, removedMs };
@@ -188,7 +191,13 @@ export function planSourceRangeRemoval(params: {
 
 		const kept: Array<[number, number]> = [];
 		let cursor = sourceStart;
-		for (const range of ranges) {
+		// Overlaps under one timeline millisecond are rounding from an earlier cut.
+		const cuts = ranges.filter(
+			(range) =>
+				(Math.min(range.endMs, sourceEnd) - Math.max(range.startMs, sourceStart)) / speed >=
+				1,
+		);
+		for (const range of cuts) {
 			if (range.endMs <= cursor || range.startMs >= sourceEnd) continue;
 			if (range.startMs > cursor) kept.push([cursor, range.startMs]);
 			cursor = Math.max(cursor, range.endMs);
