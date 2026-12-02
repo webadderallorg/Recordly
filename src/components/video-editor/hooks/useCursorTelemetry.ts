@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { DrawingStroke } from "@/shared/drawingStrokes";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { RecordingZoomMarker } from "../timeline/recordingZoomMarkers";
 import { normalizeCursorTelemetry } from "../timeline/zoomSuggestionUtils";
@@ -28,6 +29,8 @@ export function useCursorTelemetry({
 }: UseCursorTelemetryInput) {
 	const pendingRetryTimeoutRef = useRef<number | null>(null);
 	const [recordingZoomMarkers, setRecordingZoomMarkers] = useState<RecordingZoomMarker[]>([]);
+	const [recordingDrawings, setRecordingDrawings] = useState<DrawingStroke[]>([]);
+	const [settledSourcePath, setSettledSourcePath] = useState<string | null>(null);
 	const { setCursorTelemetry, setCursorTelemetrySourcePath } = timeline;
 
 	useEffect(() => {
@@ -36,6 +39,7 @@ export function useCursorTelemetry({
 		// A new recording may expose its video before the telemetry sidecar is ready.
 		const scheduleRetry = () => {
 			if (retryAttempts >= 12) {
+				if (videoSourcePath) setSettledSourcePath(videoSourcePath);
 				return;
 			}
 			retryAttempts += 1;
@@ -50,6 +54,8 @@ export function useCursorTelemetry({
 					setCursorTelemetry([]);
 					setCursorTelemetrySourcePath(null);
 					setRecordingZoomMarkers([]);
+					setRecordingDrawings([]);
+					setSettledSourcePath(null);
 				}
 				return;
 			}
@@ -58,17 +64,22 @@ export function useCursorTelemetry({
 				if (!mounted) return;
 				setCursorTelemetry(result.success ? result.samples : []);
 				setRecordingZoomMarkers(result.success ? (result.recordingZoomMarkers ?? []) : []);
+				setRecordingDrawings(result.success ? (result.recordingDrawings ?? []) : []);
 				setCursorTelemetrySourcePath(videoSourcePath);
 				if (
 					!result.success ||
-					(!result.samples.length && !result.recordingZoomMarkers?.length)
+					(!result.samples.length &&
+						!result.recordingZoomMarkers?.length &&
+						!result.recordingDrawings?.length)
 				)
 					scheduleRetry();
+				else setSettledSourcePath(videoSourcePath);
 			} catch (error) {
 				console.warn("Unable to load cursor telemetry:", error);
 				if (!mounted) return;
 				setCursorTelemetry([]);
 				setRecordingZoomMarkers([]);
+				setRecordingDrawings([]);
 				setCursorTelemetrySourcePath(videoSourcePath);
 				scheduleRetry();
 			}
@@ -124,5 +135,7 @@ export function useCursorTelemetry({
 		normalizedCursorTelemetry: normalized,
 		effectiveCursorTelemetry: effective,
 		recordingZoomMarkers,
+		recordingDrawings,
+		recordingDrawingsLoadedSourcePath: settledSourcePath,
 	};
 }

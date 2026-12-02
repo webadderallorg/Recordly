@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import type { DrawingStroke } from "@/shared/drawingStrokes";
+import { drawDrawingStrokes } from "./drawingRender";
+
+function createContext() {
+	const calls: Array<[string, ...unknown[]]> = [];
+	const record =
+		(name: string) =>
+		(...args: unknown[]) => {
+			calls.push([name, ...args]);
+		};
+	const ctx = {
+		save: record("save"),
+		restore: record("restore"),
+		beginPath: record("beginPath"),
+		moveTo: record("moveTo"),
+		lineTo: record("lineTo"),
+		quadraticCurveTo: record("quadraticCurveTo"),
+		rect: record("rect"),
+		clip: record("clip"),
+		ellipse: record("ellipse"),
+		stroke: record("stroke"),
+		lineWidth: 0,
+		globalAlpha: 1,
+	};
+	return { ctx: ctx as unknown as CanvasRenderingContext2D, calls, state: ctx };
+}
+
+function stroke(overrides: Partial<DrawingStroke> = {}): DrawingStroke {
+	return {
+		tool: "pen",
+		color: "#0a84ff",
+		width: 0.01,
+		points: [
+			[0, 0],
+			[0.5, 0.5],
+			[1, 1],
+		],
+		startMs: 1000,
+		endMs: 2000,
+		removedMs: 6000,
+		...overrides,
+	};
+}
+
+const strokeCount = (calls: Array<[string, ...unknown[]]>) =>
+	calls.filter(([name]) => name === "stroke").length;
+
+describe("drawDrawingStrokes", () => {
+	it("clips to the annotation bounds", () => {
+		const { ctx, calls } = createContext();
+		drawDrawingStrokes(ctx, [stroke()], 800, 400, 3000);
+		const names = calls.map(([name]) => name);
+		expect(calls.find(([name]) => name === "rect")?.slice(1)).toEqual([0, 0, 800, 400]);
+		expect(names.indexOf("clip")).toBeGreaterThan(-1);
+		expect(names.indexOf("clip")).toBeLessThan(names.indexOf("stroke"));
+	});
+
+	it("draws nothing before a stroke starts or after it is removed", () => {
+		const before = createContext();
+		drawDrawingStrokes(before.ctx, [stroke()], 1000, 500, 999);
+		expect(strokeCount(before.calls)).toBe(0);
+
+		const after = createContext();
+		drawDrawingStrokes(after.ctx, [stroke()], 1000, 500, 6000);
+		expect(strokeCount(after.calls)).toBe(0);
+	});
+
+	it("reveals a pen stroke point by point while it is drawn", () => {
+		const halfway = createContext();
+		drawDrawingStrokes(halfway.ctx, [stroke()], 1000, 500, 1400);
+		const full = createContext();
+		drawDrawingStrokes(full.ctx, [stroke()], 1000, 500, 2500);
+
+		const lastPoint = (calls: Array<[string, ...unknown[]]>) =>
+			calls
+				.filter(([name]) => name === "lineTo")
+				.at(-1)
+				?.slice(1);
+		expect(lastPoint(halfway.calls)).toEqual([500, 250]);
+		expect(lastPoint(full.calls)).toEqual([1000, 500]);
+	});
+
+	it("scales points to the frame and the width to the frame width", () => {
+		const { ctx, calls, state } = createContext();
+		drawDrawingStrokes(ctx, [stroke({ tool: "rectangle" })], 2000, 1000, 3000);
+		expect(
+			calls
+				.filter(([name]) => name === "rect")
+				.at(-1)
+				?.slice(1),
+		).toEqual([0, 0, 2000, 1000]);
+		expect(strokeCount(calls)).toBe(1);
+		expect(state.lineWidth).toBe(20);
+	});
+
+	it("draws arrows with a head and highlighters translucent", () => {
+		const arrow = createContext();
+		drawDrawingStrokes(arrow.ctx, [stroke({ tool: "arrow" })], 1000, 500, 3000);
+		expect(strokeCount(arrow.calls)).toBe(2);
+
+		const highlighter = createContext();
+		const alphas: number[] = [];
+		Object.defineProperty(highlighter.state, "globalAlpha", {
+			set: (value: number) => alphas.push(value),
+			get: () => 1,
+		});
+		drawDrawingStrokes(highlighter.ctx, [stroke({ tool: "highlighter" })], 1000, 500, 3000);
+		expect(alphas).toContain(0.4);
+	});
+});

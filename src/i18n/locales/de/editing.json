@@ -163,6 +163,7 @@
 	"editAnnotationText": "Anmerkungstext bearbeiten",
 	"textAnnotation": "Textanmerkung",
 	"deleteMask": "Maske löschen",
+	"drawingNote": "Aufgezeichnete Zeichnung. Verschiebe oder kürze sie auf der Zeitleiste oder lösche sie, um die Striche aus dem Video zu entfernen.",
 	"captionModelDownloadFailed": "Untertitelmodell konnte nicht heruntergeladen werden",
 	"captionModelDeleted": "Untertitelmodell entfernt",
 	"captionModelDeleteFailed": "Untertitelmodell konnte nicht entfernt werden",

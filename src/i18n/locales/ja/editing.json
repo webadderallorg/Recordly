@@ -163,6 +163,7 @@
 	"editAnnotationText": "注釈テキストを編集",
 	"textAnnotation": "テキスト注釈",
 	"deleteMask": "マスクを削除",
+	"drawingNote": "録画した描画です。タイムライン上で移動や長さの調整ができ、削除すると動画から線が消えます。",
 	"captionModelDownloadFailed": "字幕モデルをダウンロードできませんでした",
 	"captionModelDeleted": "字幕モデルを削除しました",
 	"captionModelDeleteFailed": "字幕モデルを削除できませんでした",

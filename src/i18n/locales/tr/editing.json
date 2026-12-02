@@ -163,6 +163,7 @@
 	"editAnnotationText": "Açıklama metnini düzenle",
 	"textAnnotation": "Metin açıklaması",
 	"deleteMask": "Maskeyi sil",
+	"drawingNote": "Kaydedilmiş çizim. Zaman çizelgesinde taşıyabilir veya kısaltabilir, çizgileri videodan kaldırmak için silebilirsiniz.",
 	"captionModelDownloadFailed": "Altyazı modeli indirilemedi",
 	"captionModelDeleted": "Altyazı modeli kaldırıldı",
 	"captionModelDeleteFailed": "Altyazı modeli kaldırılamadı",

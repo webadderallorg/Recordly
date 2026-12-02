@@ -79,6 +79,7 @@ Use drag-and-drop timeline tools for zooms, trims, speed regions, annotations, e
 - Jump directly from recording into the editor
 - Capture microphone audio and system audio
 - Press Ctrl+Alt+Z (Cmd+Option+Z on macOS) while recording to mark a zoom at the pointer
+- Press Ctrl+Alt+D (Cmd+Option+D on macOS) while recording to draw on screen, then Esc to finish. Pen, highlighter, line, box, oval and arrow tools, with colors on R G B Y O P W. Strokes are saved with the recording and appear as a drawing on the timeline
 - Use native capture backends where supported
 - Resume editing from saved `.recordly` project files
 - Open existing recordings or existing project files from the app

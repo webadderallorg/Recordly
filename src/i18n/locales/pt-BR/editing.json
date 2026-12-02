@@ -163,6 +163,7 @@
 	"editAnnotationText": "Editar texto da anotação",
 	"textAnnotation": "Anotação de texto",
 	"deleteMask": "Excluir máscara",
+	"drawingNote": "Desenho gravado. Mova ou corte na linha do tempo, ou exclua para remover os traços do vídeo.",
 	"captionModelDownloadFailed": "Não foi possível baixar o modelo de legendas",
 	"captionModelDeleted": "Modelo de legendas removido",
 	"captionModelDeleteFailed": "Não foi possível remover o modelo de legendas",

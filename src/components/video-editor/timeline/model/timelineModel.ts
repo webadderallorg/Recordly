@@ -27,6 +27,7 @@ export function getAnnotationLabel(region: AnnotationRegion): string {
 		return "Image";
 	}
 	if (region.type === "blur") return "Mask";
+	if (region.type === "drawing") return "Drawing";
 	return "Annotation";
 }
 

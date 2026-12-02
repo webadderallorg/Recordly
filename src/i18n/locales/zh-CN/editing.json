@@ -163,6 +163,7 @@
 	"editAnnotationText": "编辑注释文本",
 	"textAnnotation": "文本注释",
 	"deleteMask": "删除遮罩",
+	"drawingNote": "已录制的绘图。可在时间轴上移动或裁剪，删除后视频中的笔迹会消失。",
 	"captionModelDownloadFailed": "无法下载字幕模型",
 	"captionModelDeleted": "已移除字幕模型",
 	"captionModelDeleteFailed": "无法移除字幕模型",

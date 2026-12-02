@@ -163,6 +163,7 @@
 	"editAnnotationText": "Editar texto de la anotación",
 	"textAnnotation": "Anotación de texto",
 	"deleteMask": "Eliminar máscara",
+	"drawingNote": "Dibujo grabado. Muévelo o recórtalo en la línea de tiempo, o elimínalo para quitar los trazos del vídeo.",
 	"captionModelDownloadFailed": "No se pudo descargar el modelo de subtítulos",
 	"captionModelDeleted": "Modelo de subtítulos eliminado",
 	"captionModelDeleteFailed": "No se pudo eliminar el modelo de subtítulos",
