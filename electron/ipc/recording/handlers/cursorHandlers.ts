@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { type IpcMainInvokeEvent, ipcMain } from "electron";
+import { normalizeDrawingStrokes } from "../../../../src/shared/drawingStrokes";
 import { isTrustedRenderer } from "../../../trustedRenderer";
 import {
 	normalizeCursorTelemetrySamples,
@@ -89,9 +90,14 @@ export function registerCursorHandlers() {
 			const content = await fs.readFile(telemetryPath, "utf-8");
 			const parsed = parseJsonWithByteOrderMark<unknown>(content);
 			const samples = normalizeCursorTelemetrySamples(parsed);
+			const drawings = normalizeDrawingStrokes(
+				(parsed as { drawings?: unknown } | null)?.drawings,
+			);
+			const recordingDrawings = drawings.length > 0 ? { recordingDrawings: drawings } : {};
 			if (samples.some((sample) => sample.interactionType === "manual-zoom")) {
 				return {
 					success: true,
+					...recordingDrawings,
 					samples: samples.filter((sample) => sample.interactionType !== "manual-zoom"),
 					recordingZoomMarkers: samples
 						.filter((sample) => sample.interactionType === "manual-zoom")
@@ -99,7 +105,7 @@ export function registerCursorHandlers() {
 				};
 			}
 
-			return { success: true, samples };
+			return { success: true, samples, ...recordingDrawings };
 		} catch (error) {
 			const nodeError = error as NodeJS.ErrnoException;
 			if (nodeError.code === "ENOENT") {

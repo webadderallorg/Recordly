@@ -161,6 +161,7 @@
 	"editAnnotationText": "Edit annotation text",
 	"textAnnotation": "Text annotation",
 	"deleteMask": "Delete mask",
+	"drawingNote": "Recorded drawing. Move or trim it on the timeline, or delete it to remove the strokes from the video.",
 	"captionModelDownloadFailed": "Failed to download caption model",
 	"captionModelDeleted": "Caption model removed",
 	"captionModelDeleteFailed": "Could not remove caption model",

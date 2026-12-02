@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { type DrawingStroke, normalizeDrawingStrokes } from "../../../src/shared/drawingStrokes";
 import { isCursorVisualType } from "../../../src/shared/cursorVisualTypes";
 import {
 	CURSOR_SAMPLE_INTERVAL_MS,
@@ -30,6 +31,8 @@ import type { CursorInteractionType, CursorTelemetryPoint, CursorVisualType } fr
 import { getScreen, getTelemetryPathForVideo } from "../utils";
 
 let activeRecordingZoomMarkers: CursorTelemetryPoint[] = [];
+let activeRecordingDrawings: DrawingStroke[] = [];
+let pendingRecordingDrawings: DrawingStroke[] = [];
 
 export function clamp(value: number, min: number, max: number) {
 	return Math.min(max, Math.max(min, value));
@@ -88,18 +91,37 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 		.sort((a, b) => a.timeMs - b.timeMs);
 }
 
+export async function readRecordedDrawings(videoPath: string): Promise<DrawingStroke[]> {
+	try {
+		const parsed = JSON.parse(await fs.readFile(getTelemetryPathForVideo(videoPath), "utf-8"));
+		return normalizeDrawingStrokes((parsed as { drawings?: unknown } | null)?.drawings);
+	} catch {
+		return [];
+	}
+}
+
 export async function writeCursorTelemetry(videoPath: string, samples: unknown) {
 	const telemetryPath = getTelemetryPathForVideo(videoPath);
 	const normalizedSamples = normalizeCursorTelemetrySamples(samples);
+	// Editing the cursor data must not drop the drawings recorded in the same sidecar.
+	const drawings = await readRecordedDrawings(videoPath);
 
-	if (normalizedSamples.length === 0) {
+	if (normalizedSamples.length === 0 && drawings.length === 0) {
 		await fs.rm(telemetryPath, { force: true });
 		return normalizedSamples;
 	}
 
 	await fs.writeFile(
 		telemetryPath,
-		JSON.stringify({ version: CURSOR_TELEMETRY_VERSION, samples: normalizedSamples }, null, 2),
+		JSON.stringify(
+			{
+				version: CURSOR_TELEMETRY_VERSION,
+				samples: normalizedSamples,
+				...(drawings.length > 0 ? { drawings } : {}),
+			},
+			null,
+			2,
+		),
 		"utf-8",
 	);
 
@@ -113,9 +135,14 @@ export function stopCursorCapture() {
 	}
 }
 
+export function clearPendingRecordingDrawings() {
+	pendingRecordingDrawings = [];
+}
+
 export function clearActiveCursorTelemetry() {
 	setActiveCursorSamples([]);
 	activeRecordingZoomMarkers = [];
+	activeRecordingDrawings = [];
 }
 
 export function resetCursorCaptureClock() {
@@ -199,9 +226,9 @@ export function getCursorCaptureElapsedMs(nowMs = Date.now()) {
 	);
 }
 
-export function getNormalizedCursorPoint() {
+export function getNormalizedCursorPoint(screenPoint?: { x: number; y: number }) {
 	const screen = getScreen();
-	const screenCursor = screen.getCursorScreenPoint();
+	const screenCursor = screenPoint ?? screen.getCursorScreenPoint();
 	const isWindowSource = selectedSource?.id?.startsWith("window:") === true;
 	if (isWindowSource && process.platform === "win32" && windowsNativeCaptureActive) {
 		const captureSize = windowsWindowCaptureSize;
@@ -226,7 +253,7 @@ export function getNormalizedCursorPoint() {
 			process.platform !== "darwin" ? screen.getPrimaryDisplay().scaleFactor || 1 : 1;
 		const linuxCursorCache = process.platform === "linux" ? linuxCursorScreenPoint : null;
 		const cursor =
-			linuxCursorCache && Date.now() - linuxCursorCache.updatedAt <= 1000
+			!screenPoint && linuxCursorCache && Date.now() - linuxCursorCache.updatedAt <= 1000
 				? { x: linuxCursorCache.x / primarySf, y: linuxCursorCache.y / primarySf }
 				: screenCursor;
 		const sf =
@@ -328,15 +355,24 @@ export function captureRecordingZoomMarker(nowMs = Date.now()) {
 	return true;
 }
 
+/** Replace the live drawing overlay strokes kept with the take that is being recorded. */
+export function setRecordingDrawings(strokes: DrawingStroke[]) {
+	if (!isCursorCaptureActive) return;
+	activeRecordingDrawings = strokes;
+}
+
 export async function persistPendingCursorTelemetry(videoPath: string) {
 	const telemetryPath = getTelemetryPathForVideo(videoPath);
-	if (pendingCursorSamples.length > 0) {
+	if (pendingCursorSamples.length > 0 || pendingRecordingDrawings.length > 0) {
 		await fs.writeFile(
 			telemetryPath,
 			JSON.stringify(
 				{
 					version: CURSOR_TELEMETRY_VERSION,
 					samples: [...pendingCursorSamples].sort((a, b) => a.timeMs - b.timeMs),
+					...(pendingRecordingDrawings.length > 0
+						? { drawings: pendingRecordingDrawings }
+						: {}),
 				},
 				null,
 				2,
@@ -345,9 +381,13 @@ export async function persistPendingCursorTelemetry(videoPath: string) {
 		);
 	}
 	setPendingCursorSamples([]);
+	pendingRecordingDrawings = [];
 }
 
 export function snapshotCursorTelemetryForPersistence() {
+	if (activeRecordingDrawings.length > 0) {
+		pendingRecordingDrawings = [...activeRecordingDrawings];
+	}
 	if (activeCursorSamples.length === 0 && activeRecordingZoomMarkers.length === 0) {
 		return;
 	}

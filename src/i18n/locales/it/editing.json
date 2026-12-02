@@ -161,6 +161,7 @@
 	"editAnnotationText": "Modifica il testo dell’annotazione",
 	"textAnnotation": "Annotazione di testo",
 	"deleteMask": "Elimina maschera",
+	"drawingNote": "Disegno registrato. Spostalo o accorcialo sulla timeline, oppure eliminalo per rimuovere i tratti dal video.",
 	"captionModelDownloadFailed": "Download del modello per sottotitoli non riuscito",
 	"captionModelDeleted": "Modello per sottotitoli rimosso",
 	"captionModelDeleteFailed": "Impossibile rimuovere il modello per sottotitoli",

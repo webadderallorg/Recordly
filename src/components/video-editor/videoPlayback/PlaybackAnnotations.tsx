@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { AnnotationOverlay } from "../AnnotationOverlay";
+import { DrawingAnnotationCanvas } from "../DrawingAnnotationCanvas";
 import { isAnnotationActiveAtTime } from "./annotationVisibility";
 import type { PlaybackViewInput } from "./PlaybackView";
 
@@ -95,30 +96,49 @@ export function PlaybackAnnotations({
 		onSelectAnnotation(clickedId);
 	};
 
-	return sorted.map((annotation) => (
-		<AnnotationOverlay
-			key={annotation.id}
-			annotation={annotation}
-			isSelected={annotation.id === selectedAnnotationId}
-			containerWidth={annotationRecordingRect.width || overlayRef.current?.clientWidth || 800}
-			containerHeight={
-				annotationRecordingRect.height || overlayRef.current?.clientHeight || 600
-			}
-			recordingRect={{
-				x: annotationRecordingRect.x,
-				y: annotationRecordingRect.y,
-				width: annotationRecordingRect.width || overlayRef.current?.clientWidth || 800,
-				height: annotationRecordingRect.height || overlayRef.current?.clientHeight || 600,
-			}}
-			sceneTransform={annotationFrame.transform}
-			onPositionChange={(id, position) => onAnnotationPositionChange?.(id, position)}
-			onSizeChange={(id, size) => onAnnotationSizeChange?.(id, size)}
-			onClick={handleAnnotationClick}
-			onContentChange={onAnnotationContentChange}
-			onDelete={onAnnotationDelete}
-			onTextEditStart={() => clipPlaybackRef.current?.pause()}
-			zIndex={annotation.zIndex}
-			isSelectedBoost={annotation.id === selectedAnnotationId}
-		/>
-	));
+	return sorted.map((annotation) =>
+		annotation.type === "drawing" ? (
+			<DrawingAnnotationCanvas
+				key={annotation.id}
+				annotation={annotation}
+				timeMs={timeMs}
+				recordingRect={{
+					x: annotationRecordingRect.x,
+					y: annotationRecordingRect.y,
+					width: annotationRecordingRect.width || overlayRef.current?.clientWidth || 800,
+					height:
+						annotationRecordingRect.height || overlayRef.current?.clientHeight || 600,
+				}}
+				sceneTransform={annotationFrame.transform}
+			/>
+		) : (
+			<AnnotationOverlay
+				key={annotation.id}
+				annotation={annotation}
+				isSelected={annotation.id === selectedAnnotationId}
+				containerWidth={
+					annotationRecordingRect.width || overlayRef.current?.clientWidth || 800
+				}
+				containerHeight={
+					annotationRecordingRect.height || overlayRef.current?.clientHeight || 600
+				}
+				recordingRect={{
+					x: annotationRecordingRect.x,
+					y: annotationRecordingRect.y,
+					width: annotationRecordingRect.width || overlayRef.current?.clientWidth || 800,
+					height:
+						annotationRecordingRect.height || overlayRef.current?.clientHeight || 600,
+				}}
+				sceneTransform={annotationFrame.transform}
+				onPositionChange={(id, position) => onAnnotationPositionChange?.(id, position)}
+				onSizeChange={(id, size) => onAnnotationSizeChange?.(id, size)}
+				onClick={handleAnnotationClick}
+				onContentChange={onAnnotationContentChange}
+				onDelete={onAnnotationDelete}
+				onTextEditStart={() => clipPlaybackRef.current?.pause()}
+				zIndex={annotation.zIndex}
+				isSelectedBoost={annotation.id === selectedAnnotationId}
+			/>
+		),
+	);
 }

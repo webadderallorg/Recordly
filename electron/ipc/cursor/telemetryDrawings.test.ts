@@ -1,0 +1,99 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DrawingStroke } from "../../../src/shared/drawingStrokes";
+
+vi.mock("electron", () => ({ app: { getPath: vi.fn(() => os.tmpdir()) } }));
+vi.mock("../utils", () => ({
+	getTelemetryPathForVideo: (videoPath: string) => `${videoPath}.cursor.json`,
+	getScreen: vi.fn(() => ({
+		getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+		getPrimaryDisplay: () => ({
+			scaleFactor: 1,
+			bounds: { x: 0, y: 0, width: 100, height: 100 },
+		}),
+		getAllDisplays: () => [],
+		getDisplayNearestPoint: () => ({
+			scaleFactor: 1,
+			bounds: { x: 0, y: 0, width: 100, height: 100 },
+		}),
+		dipToScreenPoint: (point: unknown) => point,
+	})),
+}));
+
+const stroke: DrawingStroke = {
+	tool: "arrow",
+	color: "#0a84ff",
+	width: 0.005,
+	points: [
+		[0.1, 0.2],
+		[0.6, 0.7],
+	],
+	startMs: 1200,
+	endMs: 1600,
+	removedMs: 5200,
+};
+
+let directory: string;
+let videoPath: string;
+
+beforeEach(async () => {
+	directory = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-drawings-"));
+	videoPath = path.join(directory, "recording.mp4");
+});
+
+afterEach(async () => {
+	await fs.rm(directory, { recursive: true, force: true });
+});
+
+describe("recorded drawings in the cursor sidecar", () => {
+	it("keeps the drawings when the editor rewrites the cursor samples", async () => {
+		const { writeCursorTelemetry, readRecordedDrawings } = await import("./telemetry");
+		const sidecar = `${videoPath}.cursor.json`;
+		await fs.writeFile(
+			sidecar,
+			JSON.stringify({
+				version: 2,
+				samples: [{ timeMs: 0, cx: 0.1, cy: 0.1 }],
+				drawings: [stroke],
+			}),
+		);
+
+		await writeCursorTelemetry(videoPath, [{ timeMs: 10, cx: 0.5, cy: 0.5 }]);
+
+		expect(await readRecordedDrawings(videoPath)).toEqual([stroke]);
+		const saved = JSON.parse(await fs.readFile(sidecar, "utf-8"));
+		expect(saved.samples).toHaveLength(1);
+		expect(saved.samples[0].timeMs).toBe(10);
+	});
+
+	it("still removes the sidecar when there are no samples and no drawings", async () => {
+		const { writeCursorTelemetry } = await import("./telemetry");
+		const sidecar = `${videoPath}.cursor.json`;
+		await fs.writeFile(sidecar, JSON.stringify({ version: 2, samples: [] }));
+
+		await writeCursorTelemetry(videoPath, []);
+
+		await expect(fs.access(sidecar)).rejects.toThrow();
+	});
+
+	it("keeps a sidecar that only holds drawings", async () => {
+		const { writeCursorTelemetry, readRecordedDrawings } = await import("./telemetry");
+		await fs.writeFile(
+			`${videoPath}.cursor.json`,
+			JSON.stringify({ version: 2, samples: [], drawings: [stroke] }),
+		);
+
+		await writeCursorTelemetry(videoPath, []);
+
+		expect(await readRecordedDrawings(videoPath)).toEqual([stroke]);
+	});
+
+	it("returns no drawings for a missing or damaged sidecar", async () => {
+		const { readRecordedDrawings } = await import("./telemetry");
+		expect(await readRecordedDrawings(videoPath)).toEqual([]);
+		await fs.writeFile(`${videoPath}.cursor.json`, "not json");
+		expect(await readRecordedDrawings(videoPath)).toEqual([]);
+	});
+});

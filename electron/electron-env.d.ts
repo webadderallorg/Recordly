@@ -713,6 +713,7 @@ interface Window {
 			success: boolean;
 			samples: CursorTelemetryPoint[];
 			recordingZoomMarkers?: Pick<CursorTelemetryPoint, "timeMs" | "cx" | "cy">[];
+			recordingDrawings?: import("../src/shared/drawingStrokes").DrawingStroke[];
 			message?: string;
 			error?: string;
 		}>;
