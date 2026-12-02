@@ -67,4 +67,21 @@ describe("getMonitorHandles", () => {
 		answerWith("101|0|0|1920|1080\n");
 		expect(await getMonitorHandles()).toHaveLength(1);
 	});
+
+	it("does not cache a result when the layout changed during the lookup", async () => {
+		let finish: (() => void) | undefined;
+		execFileMock.mockImplementation((_file, _args, _options, callback) => {
+			finish = () => callback(null, "101|0|0|1920|1080\n");
+		});
+		const { getMonitorHandles } = await import("./monitorResolver");
+
+		const pending = getMonitorHandles();
+		getAllDisplaysMock.mockReturnValue([display(1, 0), display(2, 1920)]);
+		finish?.();
+		await pending;
+
+		answerWith("101|0|0|1920|1080\n202|1920|0|1920|1080\n");
+		expect(await getMonitorHandles()).toHaveLength(2);
+		expect(execFileMock).toHaveBeenCalledTimes(2);
+	});
 });
