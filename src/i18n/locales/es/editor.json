@@ -265,7 +265,8 @@
 	"timeline": {
 		"expand": "Expandir línea de tiempo",
 		"collapse": "Contraer línea de tiempo",
-		"unsupportedSpeed": "Este dispositivo no permite previsualizar a esta velocidad."
+		"unsupportedSpeed": "Este dispositivo no permite previsualizar a esta velocidad.",
+		"fillersSilencesRemoved": "Se quitaron {{fillers}} muletillas y {{silences}} pausas ({{seconds}} s)"
 	},
 	"openRecordingsFolder": "Abrir carpeta de grabaciones",
 	"theme": {

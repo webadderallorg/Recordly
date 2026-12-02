@@ -265,7 +265,8 @@
 	"timeline": {
 		"expand": "Espandi timeline",
 		"collapse": "Comprimi timeline",
-		"unsupportedSpeed": "Questa velocità non è supportata per l’anteprima su questo dispositivo."
+		"unsupportedSpeed": "Questa velocità non è supportata per l’anteprima su questo dispositivo.",
+		"fillersSilencesRemoved": "Rimossi {{fillers}} intercalari e {{silences}} pause ({{seconds}} s)"
 	},
 	"openRecordingsFolder": "Apri cartella registrazioni",
 	"theme": {

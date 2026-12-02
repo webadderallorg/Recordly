@@ -1,5 +1,6 @@
 import type { User } from "@supabase/supabase-js";
 import type { CaptionRetimeSpan } from "@/components/video-editor/captionOps";
+import type { SourceRemovalRange } from "@/components/video-editor/fillerSilenceRemoval";
 import type {
 	AnnotationRegion,
 	AnnotationType,
@@ -159,6 +160,7 @@ export interface SettingsPanelProps {
 	onPickWhisperModel?: () => void;
 	onGenerateAutoCaptions?: () => void;
 	onClearAutoCaptions?: () => void;
+	onRemoveFillersAndSilences?: (ranges: SourceRemovalRange[]) => void;
 	onDeleteWhisperSmallModel?: () => void;
 	captionCurrentTimeMs?: number;
 	selectedCaptionId?: string | null;

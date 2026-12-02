@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest";
+import {
+	DEFAULT_REMOVAL_OPTIONS,
+	findRemovalRanges,
+	isFillerWord,
+	planSourceRangeRemoval,
+	summarizeRemovalRanges,
+} from "./fillerSilenceRemoval";
+import { packClipSequence } from "./clipSequence";
+import type { CaptionCue, ClipRegion } from "./types";
+
+function cue(words: Array<[string, number, number]>): CaptionCue {
+	return {
+		id: "cue",
+		startMs: words[0][1],
+		endMs: words[words.length - 1][2],
+		text: words.map(([text]) => text).join(" "),
+		words: words.map(([text, startMs, endMs]) => ({ text, startMs, endMs })),
+	};
+}
+
+function clip(overrides: Partial<ClipRegion> = {}): ClipRegion {
+	return { id: "clip-1", startMs: 0, endMs: 10000, speed: 1, ...overrides };
+}
+
+function createIds() {
+	let next = 2;
+	return () => `clip-${next++}`;
+}
+
+describe("isFillerWord", () => {
+	it("matches hesitation sounds and ignores real words", () => {
+		for (const word of ["um", "Umm,", "uh", "UHH.", "er", "erm", "hmm", "mm", "ah"]) {
+			expect(isFillerWord(word)).toBe(true);
+		}
+		for (const word of ["umbrella", "the", "hello", "mother", "error", ""]) {
+			expect(isFillerWord(word)).toBe(false);
+		}
+	});
+});
+
+describe("findRemovalRanges", () => {
+	it("finds filler words between spoken words", () => {
+		const ranges = findRemovalRanges([
+			cue([
+				["so", 0, 200],
+				["um", 250, 500],
+				["this", 550, 800],
+			]),
+		]);
+		expect(ranges).toEqual([{ startMs: 250, endMs: 500, kind: "filler" }]);
+	});
+
+	it("cuts long pauses but leaves a short pause behind", () => {
+		const ranges = findRemovalRanges([
+			cue([
+				["hello", 0, 500],
+				["world", 3500, 4000],
+			]),
+		]);
+		expect(ranges).toEqual([{ startMs: 650, endMs: 3350, kind: "silence" }]);
+	});
+
+	it("keeps pauses shorter than the threshold", () => {
+		const ranges = findRemovalRanges([
+			cue([
+				["hello", 0, 500],
+				["world", 1200, 1700],
+			]),
+		]);
+		expect(ranges).toEqual([]);
+	});
+
+	it("folds a filler inside a long pause into one silence range", () => {
+		const ranges = findRemovalRanges([
+			cue([
+				["hello", 0, 500],
+				["um", 1500, 1800],
+				["world", 4000, 4500],
+			]),
+		]);
+		expect(ranges).toEqual([{ startMs: 650, endMs: 3850, kind: "silence" }]);
+	});
+
+	it("respects disabled categories and ignores cues without word timing", () => {
+		const words = cue([
+			["a", 0, 100],
+			["uh", 150, 300],
+			["b", 5000, 5100],
+		]);
+		const noFillers = findRemovalRanges([words], {
+			...DEFAULT_REMOVAL_OPTIONS,
+			removeFillers: false,
+		});
+		expect(noFillers.every((range) => range.kind === "silence")).toBe(true);
+		const noSilences = findRemovalRanges([words], {
+			...DEFAULT_REMOVAL_OPTIONS,
+			removeSilences: false,
+		});
+		expect(noSilences).toEqual([{ startMs: 150, endMs: 300, kind: "filler" }]);
+		expect(findRemovalRanges([{ id: "x", startMs: 0, endMs: 1, text: "um" }])).toEqual([]);
+	});
+
+	it("summarizes ranges", () => {
+		expect(
+			summarizeRemovalRanges([
+				{ startMs: 0, endMs: 100, kind: "filler" },
+				{ startMs: 500, endMs: 1500, kind: "silence" },
+			]),
+		).toEqual({ fillerCount: 1, silenceCount: 1, removedMs: 1100 });
+	});
+});
+
+describe("planSourceRangeRemoval", () => {
+	it("returns null when nothing overlaps a clip", () => {
+		expect(
+			planSourceRangeRemoval({
+				clipRegions: [clip({ endMs: 1000 })],
+				ranges: [{ startMs: 5000, endMs: 6000, kind: "silence" }],
+				createId: createIds(),
+			}),
+		).toBeNull();
+		expect(planSourceRangeRemoval({ clipRegions: [clip()], ranges: [], createId: createIds() })).toBeNull();
+	});
+
+	it("splits a clip around a removed range and packs without a gap", () => {
+		const plan = planSourceRangeRemoval({
+			clipRegions: [clip()],
+			ranges: [{ startMs: 2000, endMs: 3000, kind: "silence" }],
+			createId: createIds(),
+		});
+		expect(plan?.pieces).toMatchObject([
+			{ id: "clip-1", startMs: 0, endMs: 2000, sourceStartMs: 0 },
+			{ id: "clip-2", startMs: 3000, endMs: 10000, sourceStartMs: 3000 },
+		]);
+		expect(plan?.inheritedFrom).toEqual({ "clip-2": "clip-1" });
+		const packed = packClipSequence(plan!.pieces);
+		expect(packed[1]).toMatchObject({ startMs: 2000, endMs: 9000, sourceStartMs: 3000 });
+	});
+
+	it("trims clip edges and drops fully removed clips", () => {
+		const plan = planSourceRangeRemoval({
+			clipRegions: [clip({ endMs: 4000 }), clip({ id: "clip-9", startMs: 4000, endMs: 6000, sourceStartMs: 4000 })],
+			ranges: [{ startMs: 0, endMs: 500, kind: "filler" }, { startMs: 3500, endMs: 6000, kind: "silence" }],
+			createId: createIds(),
+		});
+		expect(plan?.pieces).toMatchObject([{ id: "clip-1", startMs: 500, endMs: 3500, sourceStartMs: 500 }]);
+	});
+
+	it("maps source ranges through clip speed", () => {
+		const plan = planSourceRangeRemoval({
+			clipRegions: [clip({ endMs: 5000, speed: 2, sourceStartMs: 0 })],
+			ranges: [{ startMs: 4000, endMs: 6000, kind: "silence" }],
+			createId: createIds(),
+		});
+		expect(plan?.pieces).toMatchObject([
+			{ id: "clip-1", startMs: 0, endMs: 2000, sourceStartMs: 0, speed: 2 },
+			{ id: "clip-2", startMs: 3000, endMs: 5000, sourceStartMs: 6000, speed: 2 },
+		]);
+	});
+});
