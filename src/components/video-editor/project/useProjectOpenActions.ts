@@ -428,6 +428,40 @@ export function useProjectOpenActions({
 		}
 	}, [videoPlaybackRef, setIsPlaying, project.videoPath, project.error, saveProject]);
 
+	// Deletes the just-recorded take (the main process only allows auto-generated
+	// recordings), then reopens the HUD so the user can retake it.
+	const handleDiscardAndRecordAgain = useCallback(async () => {
+		if (opening.current) return;
+		const recordingPath = fromFileUrl(project.videoSourcePath || project.videoPath || "");
+		if (!recordingPath) return;
+		opening.current = true;
+		try {
+			videoPlaybackRef.current?.pause();
+			setIsPlaying(false);
+			const result = await window.electronAPI.deleteRecordingFile(recordingPath);
+			if (!result.success) {
+				toast.error(
+					translate(
+						"notifications.discardRecordingFailed",
+						"Could not discard the recording",
+					),
+					{ description: result.error },
+				);
+				return;
+			}
+			await window.electronAPI.showRecordingHud();
+		} catch {
+			toast.error(
+				translate(
+					"notifications.discardRecordingFailed",
+					"Could not discard the recording",
+				),
+			);
+		} finally {
+			opening.current = false;
+		}
+	}, [videoPlaybackRef, setIsPlaying, project.videoSourcePath, project.videoPath]);
+
 	useEffect(() => {
 		const openRequestedDashboard = () => {
 			if (!localStorage.getItem("recordly.open-dashboard")) return;
@@ -500,6 +534,7 @@ export function useProjectOpenActions({
 		handleImportMediaOrProject,
 		handleOpenProjectBrowser,
 		handleOpenRecordingHud,
+		handleDiscardAndRecordAgain,
 		handleDeleteProjects,
 	};
 }

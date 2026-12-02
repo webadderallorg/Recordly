@@ -386,6 +386,9 @@ export function EditorShell(props: Props) {
 						handleOpenRecordingHud={
 							projectController.openActions.handleOpenRecordingHud
 						}
+						handleDiscardAndRecordAgain={
+							projectController.openActions.handleDiscardAndRecordAgain
+						}
 						handleUndo={history.handleUndo}
 						handleRedo={history.handleRedo}
 						handleProjectNameSubmit={saveActions.handleProjectNameSubmit}
