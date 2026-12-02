@@ -82,6 +82,8 @@
 	},
 	"updates": {
 		"download": "下载更新",
+		"updateAndRestart": "更新并重启",
+		"preparing": "正在准备更新…",
 		"actionFailed": "无法更新。请重试。",
 		"notification": "应用更新",
 		"backgroundProgress": "正在后台下载 Recordly {{version}} · {{progress}}",

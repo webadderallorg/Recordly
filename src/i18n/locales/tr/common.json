@@ -82,6 +82,8 @@
 	},
 	"updates": {
 		"download": "Güncellemeyi indir",
+		"updateAndRestart": "Güncelle ve yeniden başlat",
+		"preparing": "Güncelleme hazırlanıyor…",
 		"actionFailed": "Güncellenemedi. Tekrar deneyin.",
 		"notification": "Uygulama güncellemesi",
 		"backgroundProgress": "Recordly {{version}} arka planda indiriliyor · {{progress}}",

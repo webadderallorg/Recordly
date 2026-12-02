@@ -82,6 +82,8 @@
 	},
 	"updates": {
 		"download": "アップデートをダウンロード",
+		"updateAndRestart": "更新して再起動",
+		"preparing": "アップデートを準備しています…",
 		"actionFailed": "アップデートできませんでした。もう一度お試しください。",
 		"notification": "アプリのアップデート",
 		"backgroundProgress": "Recordly {{version}}をバックグラウンドでダウンロード中 · {{progress}}",
