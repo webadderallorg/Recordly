@@ -677,6 +677,7 @@ export async function requestUpdateRestart(
 			return { success: true };
 		}
 		writeUpdaterLog("Windows update preparation failed.", error);
+		downloadedWindowsInstaller = undefined;
 		publishDownloadedUpdate(version, sendToRenderer);
 		return { success: false, message: nativeT("updatePreparationFailed") };
 	} finally {

@@ -38,7 +38,12 @@ Function RecordlyStageUpdate
     ${EndIf}
     ${IfNot} ${UAC_IsAdmin}
       !insertmacro UAC_RunElevated
-      SetErrorLevel $0
+      ${If} $0 == 0
+      ${AndIf} $1 == 1
+        SetErrorLevel $2
+      ${Else}
+        SetErrorLevel $0
+      ${EndIf}
       Quit
     ${EndIf}
     SetShellVarContext all

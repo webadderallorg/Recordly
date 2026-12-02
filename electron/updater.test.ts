@@ -153,6 +153,25 @@ describe("background updates", () => {
 		expect(mocks.quit).toHaveBeenCalledTimes(1);
 		expect(mocks.install).not.toHaveBeenCalled();
 	});
+	it("uses the silent Windows installer on the next restart after preparation fails", async () => {
+		Object.defineProperty(process, "platform", { value: "win32" });
+		const { updater, autoUpdater, send } = await setup(false);
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0", downloadedFile: "setup.exe" });
+		mocks.prepare.mockRejectedValueOnce(new Error("Preparation failed"));
+
+		await expect(updater.requestUpdateRestart(send, true)).resolves.toEqual({
+			success: false,
+			message: "updatePreparationFailed",
+		});
+		expect(updater.getUpdateStatusSummary().status).toBe("ready");
+		expect(mocks.install).not.toHaveBeenCalled();
+		expect(mocks.quit).not.toHaveBeenCalled();
+
+		await expect(updater.requestUpdateRestart(send)).resolves.toEqual({ success: true });
+		expect(mocks.prepare).toHaveBeenCalledTimes(1);
+		expect(mocks.install).toHaveBeenCalledExactlyOnceWith(true, true);
+	});
 	it.each([false, true])("waits for a safe restart and respects Later (%s)", async (later) => {
 		Object.defineProperty(process, "platform", { value: "win32" });
 		const { updater, autoUpdater, send } = await setup(false);
