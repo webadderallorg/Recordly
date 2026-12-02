@@ -16,6 +16,8 @@
 	"extensionsAreNoLongerAvailable": "Extensies zijn niet meer beschikbaar",
 	"gradients": "Kleurverlopen",
 	"createCustomGradient": "Eigen kleurverloop maken",
+	"matchFrame": "Huidig frame overnemen",
+	"frameUnavailable": "Kan het huidige frame niet lezen",
 	"customGradient": "Eigen kleurverloop",
 	"gradientPreview": "Voorbeeld kleurverloop",
 	"color": "Kleur",

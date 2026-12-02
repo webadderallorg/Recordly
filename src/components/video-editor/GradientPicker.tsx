@@ -1,5 +1,5 @@
 import { Button, ToggleButton } from "@heroui/react";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useContext, useEffect, useState } from "react";
 import { ColorControl } from "@/components/ui/color-picker";
 import {
 	Dialog,
@@ -9,6 +9,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Plus, X } from "@/components/ui/icons";
+import { toast } from "@/components/ui/toast";
 import { useScopedT } from "@/contexts/I18nContext";
 import {
 	createCustomGradient,
@@ -18,6 +19,8 @@ import {
 	parseCustomGradient,
 } from "./customGradients";
 import { loadEditorPreferences, saveEditorPreferences } from "./editorPreferences";
+import { extractFramePalette, randomFrameGradient } from "./frameGradient";
+import { FrameSampleContext } from "./frameSampleContext";
 import { SliderControl } from "./SliderControl";
 import { WallpaperGlassGrid } from "./WallpaperGlassGrid";
 
@@ -47,6 +50,13 @@ export function GradientPicker({
 	const setOpen = onOpenChange ?? setLocalOpen;
 	const Grid = embedded ? Fragment : WallpaperGlassGrid;
 	const [draft, setDraft] = useState(DEFAULT_CUSTOM_GRADIENT);
+	const sampleFrame = useContext(FrameSampleContext);
+	const matchFrame = () => {
+		const pixels = sampleFrame?.();
+		const gradient = pixels && randomFrameGradient(extractFramePalette(pixels));
+		if (gradient) setDraft(gradient);
+		else toast.error(te("frameUnavailable", "Could not read the current frame"));
+	};
 	useEffect(() => {
 		if (open) setDraft(parseCustomGradient(value) ?? DEFAULT_CUSTOM_GRADIENT);
 	}, [open, value]);
@@ -143,6 +153,11 @@ export function GradientPicker({
 						className="h-32 rounded-xl ring-1 ring-inset ring-foreground/10"
 						style={{ background: preview }}
 					/>
+					{sampleFrame && (
+						<Button variant="secondary" size="sm" onPress={matchFrame}>
+							{te("matchFrame", "Match current frame")}
+						</Button>
+					)}
 					<div className="flex flex-col gap-2">
 						{draft.colors.map((color, index) => (
 							<div key={index} className="flex items-center justify-between gap-2">
