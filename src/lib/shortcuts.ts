@@ -40,6 +40,7 @@ export const CLEAR_ALL_ZOOMS_SHORTCUT: ShortcutBinding = {
 	shift: true,
 };
 
+export const OPEN_EXPORT_MENU_SHORTCUT: ShortcutBinding = { key: "e", ctrl: true };
 export const COPY_SELECTED_SHORTCUT: ShortcutBinding = { key: "c", ctrl: true };
 export const PASTE_SHORTCUT: ShortcutBinding = { key: "v", ctrl: true };
 
@@ -58,6 +59,7 @@ export const FIXED_SHORTCUTS: FixedShortcut[] = [
 	{ label: "Copy Selected", bindings: [COPY_SELECTED_SHORTCUT] },
 	{ label: "Paste", bindings: [PASTE_SHORTCUT] },
 	{ label: "Clear All Zooms", bindings: [CLEAR_ALL_ZOOMS_SHORTCUT] },
+	{ label: "Open Export Menu", bindings: [OPEN_EXPORT_MENU_SHORTCUT] },
 	{ label: "Pan Timeline", display: "Shift + Scroll", bindings: [] },
 	{ label: "Zoom Timeline", display: "Ctrl + Scroll", bindings: [] },
 ];

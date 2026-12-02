@@ -14,6 +14,7 @@
 		"cycleBackward": "Açıklamalar Arasında Geri Geç",
 		"deleteSelectedAlt": "Seçilenleri Sil (alternatif)",
 		"panTimeline": "Zaman Çizelgesini Kaydır",
-		"zoomTimeline": "Zaman Çizelgesini Yakınlaştır"
+		"zoomTimeline": "Zaman Çizelgesini Yakınlaştır",
+		"openExportMenu": "Dışa aktarma menüsünü aç"
 	}
 }

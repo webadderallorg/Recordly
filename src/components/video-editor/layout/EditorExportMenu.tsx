@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RecordlyMark } from "@/components/ui/RecordlyMark";
 import type { useI18n } from "@/contexts/I18nContext";
+import { useShortcuts } from "@/contexts/ShortcutsContext";
 import { captureProjectThumbnailCanvas } from "@/lib/projectThumbnailCanvas";
+import { matchesShortcut, OPEN_EXPORT_MENU_SHORTCUT } from "@/lib/shortcuts";
 import { CloudShareButton } from "../cloud/CloudShareButton";
 import { ExportSettingsMenu } from "../ExportSettingsMenu";
 import type { useExportDimensions } from "../export/useExportDimensions";
@@ -45,6 +47,8 @@ type Props = {
 	prepareExportForShare: () => Promise<string | undefined>;
 	onRequestShareSignIn: () => void;
 	shareRequestNonce: number;
+	/** Set false while the dashboard is open so Ctrl/Cmd+E cannot open the menu behind it. */
+	exportShortcutEnabled?: boolean;
 	authToken?: string;
 	accountId?: string;
 };
@@ -116,6 +120,38 @@ export function EditorExportMenu(props: Props) {
 		observer.observe(content);
 		return () => observer.disconnect();
 	}, [publishMenuOpen]);
+	const { isMac } = useShortcuts();
+	const { exportShortcutEnabled = true, handleOpenExportDropdown: openExportDropdown } = props;
+	useEffect(() => {
+		if (!exportShortcutEnabled || isExporting) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.defaultPrevented || event.isComposing || event.repeat) return;
+			if (!matchesShortcut(event, OPEN_EXPORT_MENU_SHORTCUT, isMac)) return;
+			const target = event.target as HTMLElement | null;
+			if (
+				target instanceof HTMLInputElement ||
+				target instanceof HTMLTextAreaElement ||
+				target instanceof HTMLSelectElement ||
+				target?.isContentEditable
+			)
+				return;
+			// A modal dialog owns the keyboard; the export popover itself may toggle closed.
+			if (target?.closest?.('[role="dialog"]') && !contentRef.current?.contains(target))
+				return;
+			event.preventDefault();
+			if (showExportDropdown) setShowExportDropdown(false);
+			else openExportDropdown();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [
+		exportShortcutEnabled,
+		isExporting,
+		isMac,
+		showExportDropdown,
+		setShowExportDropdown,
+		openExportDropdown,
+	]);
 	useEffect(() => {
 		if (props.shareRequestNonce > handledShareRequest.current) {
 			handledShareRequest.current = props.shareRequestNonce;
