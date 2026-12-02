@@ -481,6 +481,35 @@ export function useProjectOpenActions({
 		},
 		[project, refreshProjectLibrary],
 	);
+	// Moves the just-recorded take, its autosaved project and its companion tracks
+	// (webcam included) to the Trash, then reopens the HUD for a retake.
+	const handleDiscardAndRecordAgain = useCallback(async () => {
+		const projectFile = project.currentProjectPath;
+		if (opening.current || !projectFile) return;
+		opening.current = true;
+		try {
+			videoPlaybackRef.current?.pause();
+			setIsPlaying(false);
+			// The main process protects the open recording; release it so it can be trashed.
+			await window.electronAPI.clearCurrentVideoPath();
+			const deleted = await handleDeleteProjects([projectFile], { includeSources: true });
+			if (!deleted.includes(projectFile)) throw new Error("Project was not discarded");
+			// Without a source, autosave stops and cannot recreate the deleted project.
+			project.setVideoSourcePath(null);
+			project.setVideoPath(null);
+			project.setLastSavedSnapshot(null);
+			await window.electronAPI.showRecordingHud();
+		} catch {
+			toast.error(
+				translate(
+					"notifications.discardRecordingFailed",
+					"Could not discard the recording",
+				),
+			);
+		} finally {
+			opening.current = false;
+		}
+	}, [videoPlaybackRef, setIsPlaying, project, handleDeleteProjects]);
 	const handleRenameLibraryProject = useCallback(
 		async (path: string, name: string) => {
 			const result = await window.electronAPI.renameLibraryProject(path, name);
@@ -500,6 +529,7 @@ export function useProjectOpenActions({
 		handleImportMediaOrProject,
 		handleOpenProjectBrowser,
 		handleOpenRecordingHud,
+		handleDiscardAndRecordAgain,
 		handleDeleteProjects,
 	};
 }
