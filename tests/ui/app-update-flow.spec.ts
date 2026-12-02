@@ -53,7 +53,7 @@ test("update available stays at the right edge of the editor and Home headers", 
 	await expect(home).toBeVisible();
 });
 
-test("update details retain background progress, an explicit restart and a blocked restart error", async ({
+test("update details retain background progress and show a blocked header restart error", async ({
 	page,
 }) => {
 	await installDesktopBridge(page);
@@ -102,11 +102,39 @@ test("update details retain background progress, an explicit restart and a block
 	);
 	await expect(details).toContainText("Recordly 2.0.0 is ready");
 	await expect(page.locator("html")).not.toHaveAttribute("data-restart-requested");
-	await details.getByRole("button", { name: "Restart to update", exact: true }).click();
+	await page.keyboard.press("Escape");
+	await expect(details).not.toBeVisible();
+	await page.locator(".editor-header").getByRole("button", { name: "Restart to update" }).click();
+	await expect(page.locator("html")).toHaveAttribute("data-restart-requested", "true");
 	await expect(details.getByRole("alert")).toContainText("Save your project");
 	await details.getByRole("button", { name: "Later", exact: true }).click();
 	await expect(details).not.toBeVisible();
 	await expect(page.locator(".app-update-button")).toHaveCount(0);
+});
+
+test("one press on the Home restart button requests installation directly", async ({ page }) => {
+	await installDesktopBridge(page);
+	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.getCurrentUpdateToastPayload = async () => ({
+			version: "2.0.0",
+			phase: "ready",
+			detail: "Ready",
+			delayMs: 60000,
+		});
+		let restartRequests = 0;
+		window.electronAPI.installDownloadedUpdate = async () => {
+			document.documentElement.dataset.restartRequests = String(++restartRequests);
+			return { success: true };
+		};
+	});
+	await page.goto("/?windowType=editor");
+	await page.getByRole("button", { name: "Home", exact: true }).click();
+	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
+	const restart = home.getByRole("button", { name: "Restart to update", exact: true });
+	await expect(restart).toBeVisible();
+	await restart.press("Enter");
+	await expect(page.locator("html")).toHaveAttribute("data-restart-requests", "1");
+	await expect(page.getByRole("dialog", { name: "App update", exact: true })).not.toBeVisible();
 });
 
 test("no update button is shown when there is no available update", async ({ page }) => {
