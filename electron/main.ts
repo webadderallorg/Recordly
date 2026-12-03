@@ -62,7 +62,6 @@ import {
 	isInternalRendererTarget,
 	shouldHardenWebContentsType,
 } from "./navigationPolicy";
-import { getOnboardingInstallStamp } from "./onboardingIntro";
 import { shouldGrantDisplayCapture, shouldGrantMediaPermission } from "./permissionPolicy";
 import { createReleaseVersionCatalog } from "./releaseVersions";
 import { ensurePackagedRendererServer, getPackagedRendererBaseUrl } from "./rendererServer";
@@ -537,7 +536,7 @@ function createWindow() {
 
 	if (app.isPackaged) {
 		showOnboardingWindow({
-			intro: claimFirstRunIntro(),
+			intro: claimStartupIntro(),
 			startup: true,
 			permissionsOnly: hasCompletedOnboarding(readAppSetting),
 		});
@@ -579,25 +578,11 @@ function createRecordingControls() {
 	}
 }
 
-function claimFirstRunIntro() {
+function claimStartupIntro() {
 	if (firstRunIntroStarted || (process.platform !== "darwin" && process.platform !== "win32"))
 		return false;
+	// Play the logo reveal on every fresh launch, not only after an install.
 	firstRunIntroStarted = true;
-	const introStartedKey = "recordly.onboarding.introStarted";
-	let installation: string | true = true;
-	try {
-		// Replacing the app can keep its version and user profile. Track the
-		// installed executable so the next launch gets the reveal in that case too.
-		installation = getOnboardingInstallStamp(process.execPath, app.getVersion());
-	} catch (error) {
-		console.warn("[onboarding] Could not identify the installed app", error);
-	}
-	if (readAppSetting(introStartedKey) === installation) return false;
-	try {
-		writeAppSetting(introStartedKey, installation);
-	} catch (error) {
-		console.warn("[onboarding] Could not save reveal progress", error);
-	}
 	return true;
 }
 
