@@ -31,6 +31,7 @@
 			["After that", "{{ .Amount }} / {{ .Interval }}"]
 		],
 		"action": "Finish checkout",
+		"highContrastAction": true,
 		"actionUrl": "{{ .ActionURL }}",
 		"detail": "Plus includes a commercial license, unlimited share links, cloud storage and FHD playback. Cancel anytime from Manage subscription.",
 		"footer": "You received this email because you started a Recordly Plus checkout. Reply if you hit a problem paying.",
@@ -86,6 +87,7 @@
 			["From then on", "{{ .Amount }} / {{ .Interval }}"]
 		],
 		"action": "Manage subscription",
+		"highContrastAction": true,
 		"actionUrl": "{{ .ActionURL }}",
 		"detail": "You can update your payment method or cancel before renewal in your billing settings.",
 		"footer": "You received this reminder about your Recordly subscription.",

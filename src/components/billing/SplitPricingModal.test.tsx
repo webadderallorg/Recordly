@@ -8,10 +8,19 @@ const state = vi.hoisted(() => ({
 	setPricingOpen: vi.fn(),
 }));
 vi.mock("./BillingProvider", () => ({ useBilling: () => state.billing }));
-vi.mock("@/contexts/I18nContext", () => ({
-	useI18n: () => ({ locale: "en", t: (_key: string, fallback: string) => fallback }),
-	useScopedT: () => (_key: string, fallback: string) => fallback,
-}));
+vi.mock("@/contexts/I18nContext", async () => {
+	const { translateForLocale } = await import("@/i18n/messages");
+	type Vars = Record<string, string | number>;
+	return {
+		useI18n: () => ({
+			locale: "en",
+			t: (key: string, fallback?: string, vars?: Vars) =>
+				translateForLocale("en", key, fallback, vars),
+		}),
+		useScopedT: (scope: string) => (key: string, fallback?: string, vars?: Vars) =>
+			translateForLocale("en", `${scope}.${key}`, fallback, vars),
+	};
+});
 
 import { SplitPricingModal } from "./SplitPricingModal";
 
@@ -204,7 +213,7 @@ function checkoutReady(prices: unknown[]) {
 it.each([
 	["share", "Get Plus to share", "Unlimited links with 1080p playback"],
 	["commercial", "Get Plus for commercial use", "Use Recordly for commercial projects"],
-	["general", "Upgrade to {{plus}}", "Use Recordly for commercial projects"],
+	["general", "Upgrade to Plus", "Use Recordly for commercial projects"],
 ])("uses the heading and lead benefit for a %s upgrade", (reason, heading, firstBenefit) => {
 	checkoutReady([price]);
 	state.billing.pricingReason = reason;
@@ -228,8 +237,8 @@ it("shows the yearly rate and total without a crossed-out monthly price", () => 
 	expect(all).toContain("$9");
 	expect(all).toContain("/month");
 	expect(all).not.toContain("$18");
-	expect(all).toContain("Billed yearly at {{price}}");
-	expect(all.indexOf("$9")).toBeLessThan(all.indexOf("Billed yearly at {{price}}"));
+	expect(all).toContain("Billed yearly at $108");
+	expect(all.indexOf("$9")).toBeLessThan(all.indexOf("Billed yearly at $108"));
 });
 it("keeps the upfront and renewal charges visible for an introductory yearly price", () => {
 	checkoutReady([
@@ -241,12 +250,12 @@ it("keeps the upfront and renewal charges visible for an introductory yearly pri
 	expect(all).toContain("$9");
 	expect(all).toContain("/month");
 	expect(all).toContain("$108 first year");
-	expect(all).toContain("Then {{price}}/year");
+	expect(all).toContain("Then $144/year");
 });
 it("states the renewal price and early bird end for an intro discount", () => {
 	checkoutReady([{ ...price, regularUnitAmount: 1500, promotion: "early_bird" }]);
 	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
-	expect(all).toContain("Then {{price}}/month");
+	expect(all).toContain("Then $15/month");
 	expect(all).toContain("Early bird price ends with Recordly 2.0");
 	expect(all).toContain("first month");
 });
