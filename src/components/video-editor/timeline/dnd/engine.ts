@@ -187,16 +187,17 @@ export function resolveResizeEnd(
 		"totalMs" | "minItemDurationMs" | "allRegionSpans" | "hasOverlap"
 	>,
 ): Span | null {
-	const { totalMs, minItemDurationMs, allRegionSpans, hasOverlap } = config;
+	if (!Number.isFinite(updatedSpan.start) || !Number.isFinite(updatedSpan.end)) return null;
+
+	const { totalMs, allRegionSpans, hasOverlap } = config;
 	const activeItem = allRegionSpans.find((region) => region.id === activeItemId);
+	const resizedStart =
+		activeItem && updatedSpan.start !== activeItem.start && updatedSpan.end === activeItem.end;
 	if (activeItem?.rowId === CLIP_ROW_ID) {
-		if (!Number.isFinite(updatedSpan.start) || !Number.isFinite(updatedSpan.end)) return null;
 		// Source limits are enforced by the clip command. Negative left edges and
 		// extension beyond the old sequence end reveal trimmed source before repacking.
-		const minDuration = Math.max(1, minItemDurationMs);
-		const resizedLeft =
-			updatedSpan.start !== activeItem.start && updatedSpan.end === activeItem.end;
-		return resizedLeft
+		const minDuration = Math.max(1, config.minItemDurationMs);
+		return resizedStart
 			? {
 					start: Math.min(updatedSpan.start, updatedSpan.end - minDuration),
 					end: updatedSpan.end,
@@ -205,6 +206,18 @@ export function resolveResizeEnd(
 					start: updatedSpan.start,
 					end: Math.max(updatedSpan.end, updatedSpan.start + minDuration),
 				};
+	}
+	let minItemDurationMs = config.minItemDurationMs;
+	if (resizedStart && activeItem?.minResizeStartMs !== undefined) {
+		// Clamp the left edge without letting the generic span clamp move the right edge.
+		minItemDurationMs = Math.min(minItemDurationMs, activeItem.end - activeItem.start);
+		updatedSpan = {
+			start: Math.max(
+				activeItem.minResizeStartMs,
+				Math.min(updatedSpan.start, activeItem.end - Math.max(1, minItemDurationMs)),
+			),
+			end: activeItem.end,
+		};
 	}
 	let clamped = clampSpanToBounds(updatedSpan, { totalMs, minItemDurationMs });
 	const effectiveMinDuration =

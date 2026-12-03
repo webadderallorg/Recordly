@@ -296,3 +296,23 @@ describe("timeline dnd engine", () => {
 		expect(result?.rowId).toBe("row-audio-2");
 	});
 });
+
+it("keeps the right edge fixed when resizing an audio span", () => {
+	const config = {
+		totalMs: 8000,
+		minItemDurationMs: 500,
+		allRegionSpans: [
+			{ id: "audio-1", rowId: "row-audio-0", start: 3000, end: 6000, minResizeStartMs: 1000 },
+		],
+		hasOverlap: () => false,
+	};
+
+	expect(resolveResizeEnd("audio-1", { start: 0, end: 6000 }, config)).toEqual({
+		start: 1000,
+		end: 6000,
+	});
+	expect(resolveResizeEnd("audio-1", { start: 5900, end: 6000 }, config)).toEqual({
+		start: 5500,
+		end: 6000,
+	});
+});

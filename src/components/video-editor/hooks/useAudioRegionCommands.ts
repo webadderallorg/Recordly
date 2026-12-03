@@ -1,6 +1,10 @@
 import type { Span } from "dnd-timeline";
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from "react";
-import type { AudioRegion, EditorEffectSection } from "../types";
+import {
+	type AudioRegion,
+	type EditorEffectSection,
+	getAudioRegionEarliestStartMs,
+} from "../types";
 
 interface UseAudioRegionCommandsParams {
 	setSelectedClipId: Dispatch<SetStateAction<string | null>>;
@@ -22,17 +26,15 @@ export function getAudioSpanUpdate(
 	region: AudioRegion,
 	span: Span,
 ): Pick<AudioRegion, "startMs" | "endMs" | "sourceStartMs"> {
-	const startMs = Math.round(span.start);
+	const requestedStartMs = Math.round(span.start);
 	const endMs = Math.round(span.end);
-	const currentSourceStartMs = region.sourceStartMs ?? 0;
-	const isStartTrim = endMs === region.endMs && startMs !== region.startMs;
-	return {
-		startMs,
-		endMs,
-		sourceStartMs: isStartTrim
-			? Math.max(0, currentSourceStartMs + startMs - region.startMs)
-			: currentSourceStartMs,
-	};
+	const sourceStartMs = region.sourceStartMs ?? 0;
+	if (endMs !== region.endMs || requestedStartMs === region.startMs) {
+		return { startMs: requestedStartMs, endMs, sourceStartMs };
+	}
+
+	const startMs = Math.max(requestedStartMs, getAudioRegionEarliestStartMs(region));
+	return { startMs, endMs, sourceStartMs: sourceStartMs + startMs - region.startMs };
 }
 
 export function useAudioRegionCommands({

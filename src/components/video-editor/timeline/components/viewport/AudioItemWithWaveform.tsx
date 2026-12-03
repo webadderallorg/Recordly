@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import type { TimelineRenderItem } from "../../core/timelineTypes";
 import { useTimelineAudioPeaks } from "../../hooks/useTimelineAudioPeaks";
 import Item from "../../Item";
@@ -19,10 +18,8 @@ export function AudioItemWithWaveform({
 	onSelectAudio,
 }: AudioItemWithWaveformProps) {
 	const { peaks } = useTimelineAudioPeaks(item.audioPath ?? null);
-	const normalizedWaveformSpan = useMemo(() => {
-		const duration = Math.max(0, waveformSpan.end - waveformSpan.start);
-		return { start: 0, end: duration };
-	}, [waveformSpan.end, waveformSpan.start]);
+	const sourceStart = item.sourceSpan?.start ?? 0;
+	const waveformDuration = Math.max(0, waveformSpan.end - waveformSpan.start);
 	return (
 		<Item
 			id={item.id}
@@ -32,7 +29,7 @@ export function AudioItemWithWaveform({
 			onSelectId={onSelectAudio}
 			variant="audio"
 			waveformPeaks={peaks}
-			waveformSegmentSpan={normalizedWaveformSpan}
+			waveformSegmentSpan={{ start: sourceStart, end: sourceStart + waveformDuration }}
 			waveformGain={Math.max(0, Math.min(1, item.audioGain ?? 1))}
 			waveformNormalize={Boolean(item.audioNormalize)}
 		>

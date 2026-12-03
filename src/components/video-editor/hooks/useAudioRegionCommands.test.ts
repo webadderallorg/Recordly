@@ -19,10 +19,19 @@ describe("getAudioSpanUpdate", () => {
 		});
 	});
 
-	it("accumulates repeated start trims and clamps extension at the file start", () => {
-		const trimmed = { ...region, startMs: 3000, sourceStartMs: 2000 };
+	it("preserves the source mapping when the start edge is dragged past the file start and back", () => {
+		const trimmed = { ...region, ...getAudioSpanUpdate(region, { start: 3000, end: 6000 }) };
 		expect(getAudioSpanUpdate(trimmed, { start: 2500, end: 6000 }).sourceStartMs).toBe(1500);
-		expect(getAudioSpanUpdate(trimmed, { start: 0, end: 6000 }).sourceStartMs).toBe(0);
+
+		const extended = getAudioSpanUpdate(trimmed, { start: 0, end: 6000 });
+		expect(extended).toEqual({ startMs: 1000, endMs: 6000, sourceStartMs: 0 });
+		expect(getAudioSpanUpdate({ ...trimmed, ...extended }, { start: 3000, end: 6000 })).toEqual(
+			{
+				startMs: 3000,
+				endMs: 6000,
+				sourceStartMs: 2000,
+			},
+		);
 	});
 
 	it("keeps the source offset when moving or trimming the end", () => {

@@ -602,6 +602,12 @@ export interface AudioRegion {
 	trackIndex?: number;
 }
 
+export function getAudioRegionEarliestStartMs(
+	region: Pick<AudioRegion, "startMs" | "sourceStartMs">,
+): number {
+	return Math.max(0, region.startMs - (region.sourceStartMs ?? 0));
+}
+
 export interface CaptionCue {
 	id: string;
 	startMs: number;
