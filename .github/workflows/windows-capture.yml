@@ -24,5 +24,5 @@ jobs:
           persist-credentials: false
       - name: Build the capture helper and native tests
         run: node scripts/build-windows-capture.mjs --build-tests
-      - name: Run the native capture regressions
+      - name: Run the fixed window region regression
         run: ctest --test-dir electron/native/wgc-capture/build -C Release --output-on-failure --no-tests=error

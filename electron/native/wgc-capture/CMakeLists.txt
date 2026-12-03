@@ -29,11 +29,9 @@ target_link_libraries(wgc-capture PRIVATE
   dwmapi
 )
 
-option(BUILD_TESTING "Build the native capture tests" OFF)
+option(BUILD_TESTING "Build the native fixed window region tests" OFF)
 include(CTest)
 if(BUILD_TESTING)
-  add_executable(wgc-popup-crop-test tests/popup_crop_test.cpp)
-  add_test(NAME wgc-popup-crop COMMAND wgc-popup-crop-test)
   add_executable(wgc-window-region-test tests/window_region_test.cpp)
   add_test(NAME wgc-window-region COMMAND wgc-window-region-test)
 endif()
