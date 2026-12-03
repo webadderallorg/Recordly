@@ -4,6 +4,7 @@ import "./EditorExportMenu.css";
 import { Tag, TagGroup } from "@heroui/react";
 import { motion, useReducedMotion } from "motion/react";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useOptionalBilling } from "@/components/billing/BillingProvider";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RecordlyMark } from "@/components/ui/RecordlyMark";
@@ -51,6 +52,8 @@ type Props = {
 
 export function EditorExportMenu(props: Props) {
 	const { t: uiText } = useUiLocale();
+	const billing = useOptionalBilling();
+	const openPricing = billing?.openPricing;
 	const shareLinkLabel = uiText("ui.createShareLink");
 	const saveToDeviceLabel = uiText("ui.saveToDevice", "Save to device");
 	const { publishDestination: destination, setPublishDestination: setDestination } =
@@ -69,6 +72,14 @@ export function EditorExportMenu(props: Props) {
 		exportedFilePath,
 		hasPendingExportSave,
 	} = props.exportSession;
+	const sharingRequiresUpgrade =
+		!props.authToken || (!billing?.loading && billing?.status?.billing.plan === "free");
+	const requestSharingUpgrade = useCallback(() => {
+		setShowExportDropdown(false);
+		openPricing?.("share");
+	}, [openPricing, setShowExportDropdown]);
+	const offerUpgradeOnShare =
+		sharingRequiresUpgrade && openPricing ? requestSharingUpgrade : undefined;
 	const captureThumbnail = useCallback(() => {
 		const preview = videoPlaybackRef?.current;
 		const app = preview?.app;
@@ -120,6 +131,10 @@ export function EditorExportMenu(props: Props) {
 		if (props.shareRequestNonce > handledShareRequest.current) {
 			handledShareRequest.current = props.shareRequestNonce;
 			if (isExporting || shareBusy) return;
+			if (offerUpgradeOnShare) {
+				offerUpgradeOnShare();
+				return;
+			}
 			setDestination("link");
 			props.handleOpenExportDropdown();
 		}
@@ -129,6 +144,7 @@ export function EditorExportMenu(props: Props) {
 		setDestination,
 		isExporting,
 		shareBusy,
+		offerUpgradeOnShare,
 	]);
 
 	const {
@@ -270,7 +286,8 @@ export function EditorExportMenu(props: Props) {
 												keys !== "all" &&
 												keys.size > 0 &&
 												!isExporting &&
-												!shareBusy
+												!shareBusy &&
+												(!keys.has("link") || !offerUpgradeOnShare)
 											)
 												setDestination(keys.has("link") ? "link" : "local");
 										}}
@@ -280,6 +297,7 @@ export function EditorExportMenu(props: Props) {
 												id="link"
 												textValue={shareLinkLabel}
 												isDisabled={isExporting || shareBusy}
+												onPress={offerUpgradeOnShare}
 												className="h-24 flex-1 flex-col justify-center gap-2 rounded-xl border border-foreground/10"
 											>
 												{({ isHovered, isDisabled }) => (
@@ -348,6 +366,7 @@ export function EditorExportMenu(props: Props) {
 						setShowExportDropdown(false);
 						props.onRequestShareSignIn();
 					}}
+					onRequestUpgrade={openPricing ? requestSharingUpgrade : undefined}
 					inlineContainer={
 						publishMenuOpen && destination === "link" ? shareContainer : null
 					}

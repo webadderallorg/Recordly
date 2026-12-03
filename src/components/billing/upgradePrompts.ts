@@ -81,33 +81,3 @@ export function useExportUpgradePrompt() {
 
 	return { scheduleExportUpgradePrompt, cancelExportUpgradePrompt };
 }
-
-type UsageSource = {
-	status: {
-		billing: { plan: string };
-		usage: { recordings: number; recordingLimit: number | null };
-	} | null;
-	fallbackUsage: { recordings: number } | null;
-	usagePreview: {
-		plan?: string;
-		usage?: { recordings: number; recordingLimit: number | null };
-	} | null;
-};
-
-/**
- * Shares used out of the free allowance, for labels like "Share (2/5)". Null
- * for Pro, unlimited plans, or when usage is not known yet.
- */
-export function getFreeShareUsage({
-	status,
-	fallbackUsage,
-	usagePreview,
-}: UsageSource): { used: number; limit: number } | null {
-	const plan = status?.billing.plan ?? usagePreview?.plan;
-	if (plan === "pro") return null;
-	const usage = status?.usage ?? (fallbackUsage ? null : usagePreview?.usage);
-	const used = usage?.recordings ?? fallbackUsage?.recordings;
-	const limit = usage ? usage.recordingLimit : fallbackUsage ? 5 : null;
-	if (used === undefined || limit === null || limit === undefined) return null;
-	return { used, limit };
-}

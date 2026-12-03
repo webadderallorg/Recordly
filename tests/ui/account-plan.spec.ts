@@ -74,7 +74,7 @@ async function openPlan(page: Page, mode: PlanMode) {
 					},
 					usage: {
 						recordings: 2,
-						recordingLimit: plus ? null : 5,
+						recordingLimit: plus ? null : 0,
 						maxRecordingBytes: plus ? 1e10 : 1e9,
 						storageBytes: 200,
 						storageLimitBytes: plus ? null : 1e11,
@@ -106,7 +106,7 @@ test("Free accounts can view their plan and upgrade options without starting che
 		Math.abs((await usage.boundingBox())!.width - (await card.boundingBox())!.width),
 	).toBeLessThan(1);
 	await expect(
-		account.getByLabel("Cloud usage", { exact: true }).getByText("2 of 5 share links used"),
+		account.getByLabel("Cloud usage", { exact: true }).getByText("2 cloud recordings"),
 	).toBeVisible();
 	await card.getByRole("button", { name: "Upgrade", exact: true }).click();
 	const pricing = page.getByRole("dialog", { name: "Recordly Plus", exact: true });

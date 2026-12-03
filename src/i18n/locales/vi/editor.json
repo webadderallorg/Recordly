@@ -71,7 +71,7 @@
 		"share": "Chia sẻ",
 		"signInToShare": "Đăng nhập để chia sẻ",
 		"sharingUnavailable": "Bản dựng này chưa hỗ trợ chia sẻ qua Cloud.",
-		"recordingLimit": "Bạn đã có 5 bản ghi trên đám mây. Hãy xóa một bản ghi trong mục Đã chia sẻ trước khi chia sẻ thêm.",
+		"plusRequired": "Bạn cần Recordly Plus để tạo liên kết chia sẻ qua đám mây.",
 		"checkStorageFailed": "Không kiểm tra được dung lượng đám mây. Hãy thử lại.",
 		"storageFull": "Bạn đã dùng hết dung lượng đám mây. Hãy xóa một bản ghi trong mục Đã chia sẻ trước khi chia sẻ thêm.",
 		"videoPreview": "Xem trước video đã đăng",

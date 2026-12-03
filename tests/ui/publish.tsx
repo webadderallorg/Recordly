@@ -7,6 +7,7 @@ import { CloudShareButton } from "@/components/video-editor/cloud/CloudShareButt
 import { removeProjectShareLinksByUrl } from "@/components/video-editor/cloud/projectShareLinks";
 import { loadEditorPreferences } from "@/components/video-editor/editorPreferences";
 import { useExportSettings } from "@/components/video-editor/export/useExportSettings";
+import { fixturePlusStatus } from "./fixturePlusStatus";
 
 const noop = () => undefined;
 let begunUploadId: string | undefined;
@@ -26,7 +27,7 @@ window.electronAPI = {
 		begunUploadId = uploadId;
 		return { success: true };
 	},
-	cloudShareManage: async ({ token }: { token: string }) => {
+	cloudBilling: async ({ token }: { token: string }) => {
 		if (new URLSearchParams(location.search).has("failed-capacity")) {
 			return { success: false, error: "Fixture cloud storage check failed" };
 		}
@@ -34,13 +35,9 @@ window.electronAPI = {
 			document.documentElement.dataset.capacityChecks = String(++capacityChecks);
 			await new Promise<void>((resolve) => pendingCapacityChecks.push(resolve));
 		}
-		return {
-			success: true,
-			videos:
-				token === "fixture" && new URLSearchParams(location.search).has("full")
-					? Array(5).fill({ ready: true })
-					: [],
-		};
+		const count =
+			token === "fixture" && new URLSearchParams(location.search).has("full") ? 5 : 0;
+		return fixturePlusStatus(count, 5);
 	},
 	onCloudShareProgress: (callback: typeof reportUpload) => {
 		reportUpload = callback;

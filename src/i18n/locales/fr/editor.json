@@ -71,7 +71,7 @@
 		"share": "Partager",
 		"signInToShare": "Connectez-vous pour partager",
 		"sharingUnavailable": "Le partage cloud n’est pas encore disponible dans cette version.",
-		"recordingLimit": "Vous avez 5 enregistrements dans le cloud. Supprimez-en un dans Partagés avant d’en partager un autre.",
+		"plusRequired": "Recordly Plus est requis pour créer des liens de partage dans le cloud.",
 		"checkStorageFailed": "Impossible de vérifier le stockage cloud. Réessayez.",
 		"storageFull": "Votre espace de stockage cloud est plein. Supprimez un enregistrement dans Partagés avant d’en partager un autre.",
 		"videoPreview": "Aperçu de la vidéo publiée",

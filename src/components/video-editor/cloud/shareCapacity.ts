@@ -2,13 +2,13 @@ import { translate } from "@/i18n/runtime";
 import { type CloudBillingResult, parseCloudBillingStatus } from "@/types/cloudBilling";
 import { invalidateCloudBillingReads, readCloudBilling } from "./cloudBillingReads";
 
-export const FREE_RECORDING_LIMIT = 5;
-export const RECORDING_LIMIT_MESSAGE =
-	"You have 5 cloud recordings. Delete one from Shared before sharing another.";
+export const PLUS_REQUIRED_MESSAGE = "Recordly Plus is required to create cloud shares.";
+export const STORAGE_FULL_MESSAGE =
+	"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.";
 
 export interface ShareCapacity {
 	available: boolean;
-	recordingQuota: { used: number; limit: number } | null;
+	requiresPlus?: true;
 }
 
 export class ShareSignInRequiredError extends Error {
@@ -39,86 +39,41 @@ export async function checkShareCapacity(
 	endpoint: string,
 	token: string,
 	refreshToken?: () => Promise<string | undefined>,
+	fresh = false,
 ): Promise<ShareCapacity> {
 	try {
-		return await readShareCapacity(endpoint, token);
+		return await readShareCapacity(endpoint, token, fresh);
 	} catch (error) {
 		if (!(error instanceof ShareSignInRequiredError) || !refreshToken) throw error;
 		// One automatic recovery attempt; never weaken the server's sign-in or quota checks.
 		const refreshed = await refreshToken();
 		if (!refreshed) throw error;
-		return readShareCapacity(endpoint, refreshed);
+		return readShareCapacity(endpoint, refreshed, fresh);
 	}
 }
 
-async function readShareCapacity(endpoint: string, token: string): Promise<ShareCapacity> {
-	let result: CloudBillingResult;
-	try {
-		result =
-			typeof window.electronAPI.cloudBilling === "function"
-				? await readCloudBilling(endpoint, "status", token)
-				: { success: false, httpStatus: 404 };
-	} catch (error) {
-		// Only an explicitly absent old IPC handler is a compatibility fallback.
-		if (
-			!(error instanceof Error) ||
-			!/No handler registered for ['"]cloud-billing['"]$/.test(error.message)
-		)
-			throw error;
-		result = { success: false, httpStatus: 404 };
-	}
+async function readShareCapacity(
+	endpoint: string,
+	token: string,
+	fresh: boolean,
+): Promise<ShareCapacity> {
+	const result: CloudBillingResult = await readCloudBilling(endpoint, "status", token, fresh);
 	if (!result.success) {
 		if (requiresSignIn(result)) throw new ShareSignInRequiredError();
 		if (/confirm your email/i.test(result.error ?? ""))
 			throw new ShareEmailVerificationRequiredError();
-		if (![404, 405, 501].includes(result.httpStatus ?? 0))
-			throw new Error(
-				result.error ||
-					translate(
-						"editor.cloud.checkStorageFailed",
-						"Could not check cloud storage. Try again.",
-					),
-			);
-		// Unsupported legacy billing routes still use the worker's free quota.
-		const legacy = await window.electronAPI.cloudShareManage({
-			endpoint,
-			token,
-			action: "list",
-		});
-		if (!legacy.success && requiresSignIn(legacy)) throw new ShareSignInRequiredError();
-		if (!legacy.success && /confirm your email/i.test(legacy.error ?? ""))
-			throw new ShareEmailVerificationRequiredError();
-		if (!legacy.success || !Array.isArray(legacy.videos))
-			throw new Error(
-				legacy.error ||
-					translate(
-						"editor.cloud.checkStorageFailed",
-						"Could not check cloud storage. Try again.",
-					),
-			);
-		// This fallback never grants paid capacity from an unverified claim.
-		return {
-			available: legacy.videos.length < FREE_RECORDING_LIMIT,
-			recordingQuota: legacy.nextCursor
-				? null
-				: { used: legacy.videos.length, limit: FREE_RECORDING_LIMIT },
-		};
-	}
-	const { usage } = parseCloudBillingStatus(result);
-	if (usage.storageLimitBytes !== null && usage.storageBytes >= usage.storageLimitBytes)
 		throw new Error(
-			translate(
-				"editor.cloud.storageFull",
-				"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",
-			),
+			result.error ||
+				translate(
+					"editor.cloud.checkStorageFailed",
+					"Could not check cloud storage. Try again.",
+				),
 		);
-	// Pending uploads occupy slots too, matching the backend's atomic quota check.
+	}
+	const { billing, usage } = parseCloudBillingStatus(result);
+	if (billing.plan !== "pro") return { available: false, requiresPlus: true };
 	return {
-		available: usage.recordingLimit === null || usage.recordings < usage.recordingLimit,
-		recordingQuota:
-			usage.recordingLimit === null
-				? null
-				: { used: usage.recordings, limit: usage.recordingLimit },
+		available: usage.storageLimitBytes === null || usage.storageBytes < usage.storageLimitBytes,
 	};
 }
 

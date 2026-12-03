@@ -71,7 +71,7 @@
 		"share": "Teilen",
 		"signInToShare": "Zum Teilen anmelden",
 		"sharingUnavailable": "Cloud-Freigaben sind in dieser Version noch nicht verfügbar.",
-		"recordingLimit": "Du hast 5 Cloud-Aufnahmen. Lösche eine unter Geteilt, bevor du eine weitere teilst.",
+		"plusRequired": "Zum Erstellen von Cloud-Freigaben ist Recordly Plus erforderlich.",
 		"checkStorageFailed": "Der Cloud-Speicher konnte nicht geprüft werden. Versuche es erneut.",
 		"storageFull": "Dein Cloud-Speicher ist voll. Lösche eine Aufnahme unter Geteilt, bevor du eine weitere teilst.",
 		"videoPreview": "Vorschau des veröffentlichten Videos",

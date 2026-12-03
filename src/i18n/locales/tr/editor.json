@@ -71,7 +71,7 @@
 		"share": "Paylaş",
 		"signInToShare": "Paylaşmak için giriş yapın",
 		"sharingUnavailable": "Bulut paylaşımı bu derlemede henüz kullanılamıyor.",
-		"recordingLimit": "5 bulut kaydınız var. Başka bir kayıt paylaşmadan önce Paylaşılanlar bölümünden birini silin.",
+		"plusRequired": "Bulut paylaşım bağlantıları oluşturmak için Recordly Plus gerekir.",
 		"checkStorageFailed": "Bulut depolama alanı kontrol edilemedi. Tekrar deneyin.",
 		"storageFull": "Bulut depolama kotanız doldu. Yenisini paylaşmadan önce Paylaşılanlar bölümünden bir kayıt silin.",
 		"videoPreview": "Yayınlanan video önizlemesi",

@@ -58,7 +58,7 @@ async function openUsage(
 				},
 				usage: {
 					recordings,
-					recordingLimit: plan === "free" ? 5 : null,
+					recordingLimit: plan === "free" ? 0 : null,
 					maxRecordingBytes: plan === "free" ? 1e9 : 1e10,
 					storageBytes: recordings * 100,
 					storageLimitBytes: plan === "free" ? 1e11 : null,
@@ -140,16 +140,17 @@ async function openUsage(
 	await expect.poll(() => page.evaluate(() => window.billingUsageTest.state.statusCalls)).toBe(1);
 }
 
-test("free usage shows the share-link count and progress", async ({ page }) => {
+test("free usage shows existing recordings and the Plus requirement", async ({ page }) => {
 	await openUsage(page);
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(0));
 	const usage = page.getByLabel("Cloud usage", { exact: true });
-	await expect(usage.getByText("0 of 5 share links used", { exact: true })).toBeVisible();
+	await expect(usage.getByText("0 cloud recordings", { exact: true })).toBeVisible();
 	await expect(usage.getByText("Cloud recordings", { exact: true })).toHaveCount(0);
 	await expect(usage.getByText("5 recordings remaining", { exact: true })).toHaveCount(0);
-	const progress = usage.getByRole("progressbar", { name: "Share links used" });
-	await expect(progress).toHaveAttribute("aria-valuenow", "0");
-	await expect(progress).toHaveAttribute("aria-valuemax", "5");
+	await expect(
+		usage.getByText("Recordly Plus is required to create cloud shares."),
+	).toBeVisible();
+	await expect(usage.getByRole("progressbar")).toHaveCount(0);
 });
 
 test("starting an export in development skips the upgrade modal", async ({ page }) => {
@@ -270,7 +271,7 @@ for (const plan of ["paid", "complimentary"] as const) {
 		await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
 		await expect(page.getByRole("heading", { name: "Plus", exact: true })).toBeVisible();
 		await expect(page.locator(".pricing-price-offer")).toHaveCount(0);
-		await expect(page.locator(".split-upgrade-savings")).toHaveCount(0);
+		await expect(page.locator(".split-upgrade-early-bird")).toHaveCount(0);
 		const portal = page.getByRole("button", { name: "Manage subscription", exact: true });
 		if (plan === "paid") {
 			await expect(portal).toBeEnabled();
@@ -285,9 +286,7 @@ for (const plan of ["paid", "complimentary"] as const) {
 }
 
 for (const plan of ["free", "paid"] as const) {
-	test(`the Share button shows the verified recording quota for the ${plan} plan`, async ({
-		page,
-	}) => {
+	test(`the Share button uses the verified ${plan} plan`, async ({ page }) => {
 		await openUsage(page, plan);
 		await page.evaluate(() => {
 			window.billingUsageTest.state.recordingsAfterRelease = 0;
@@ -298,13 +297,13 @@ for (const plan of ["free", "paid"] as const) {
 			plan === "free" ? "free" : "pro",
 		);
 		await page.getByRole("button", { name: "Open test publish", exact: true }).click();
+		const share = page.getByRole("button", { name: "Share", exact: true });
+		await expect(share).toBeVisible();
+		await expect(page.getByRole("button", { name: /^Share \(/ })).toHaveCount(0);
 		if (plan === "free") {
-			await expect(
-				page.getByRole("button", { name: "Share (0/5)", exact: true }),
-			).toBeVisible();
-		} else {
-			await expect(page.getByRole("button", { name: "Share", exact: true })).toBeVisible();
-			await expect(page.getByRole("button", { name: /^Share \(/ })).toHaveCount(0);
+			await share.click();
+			await expect(page.getByRole("dialog", { name: "Recordly Plus" })).toBeVisible();
+			await expect(page.getByRole("progressbar", { name: "Create link" })).toHaveCount(0);
 		}
 	});
 }
@@ -312,7 +311,7 @@ for (const plan of ["free", "paid"] as const) {
 test("publishing refreshes the dashboard usage without requiring an app focus change", async ({
 	page,
 }) => {
-	await openUsage(page);
+	await openUsage(page, "paid");
 	await page.evaluate(() => {
 		window.billingUsageTest.releaseStatus(2);
 		window.billingUsageTest.releaseCatalog();
@@ -323,13 +322,13 @@ test("publishing refreshes the dashboard usage without requiring an app focus ch
 			shareUrl: "https://example.test/s/new-recording",
 		});
 	});
-	await expect(page.getByText("2 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("2 cloud recordings")).toBeVisible();
 	await page.getByRole("button", { name: "Open test publish", exact: true }).click();
-	await page.getByRole("button", { name: "Share (2/5)", exact: true }).click();
+	await page.getByRole("button", { name: "Share", exact: true }).click();
 	await expect(page.getByLabel("Share link", { exact: true })).toHaveValue(
 		"https://example.test/s/new-recording",
 	);
-	await expect(page.getByText("3 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("3 cloud recordings")).toBeVisible();
 });
 
 test("a library mutation during an in-flight usage read fetches a new snapshot afterward", async ({
@@ -340,7 +339,7 @@ test("a library mutation during an in-flight usage read fetches a new snapshot a
 		window.billingUsageTest.releaseStatus(2);
 		window.billingUsageTest.releaseCatalog();
 	});
-	await expect(page.getByText("2 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("2 cloud recordings")).toBeVisible();
 	await page.evaluate(() => {
 		window.billingUsageTest.state.holdStatus = true;
 	});
@@ -348,7 +347,7 @@ test("a library mutation during an in-flight usage read fetches a new snapshot a
 	await expect.poll(() => page.evaluate(() => window.billingUsageTest.state.statusCalls)).toBe(2);
 	await page.getByRole("button", { name: "Cloud library changed", exact: true }).click();
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(2));
-	await expect(page.getByText("3 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("3 cloud recordings")).toBeVisible();
 	expect(await page.evaluate(() => window.billingUsageTest.state.statusCalls)).toBe(3);
 });
 
@@ -364,21 +363,21 @@ test("usage displays before delayed pricing; focus events share pending requests
 	});
 	expect(await page.evaluate(() => window.billingUsageTest.state.statusCalls)).toBe(1);
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(2));
-	await expect(page.getByText("2 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("2 cloud recordings")).toBeVisible();
 	await expect(page.getByTestId("usage-loading")).toHaveText("false");
 	expect(await page.evaluate(() => window.billingUsageTest.state.catalogCalls)).toBe(1);
 	await page.evaluate(() => {
 		window.billingUsageTest.state.holdStatus = true;
 	});
 	await page.getByRole("button", { name: "Refresh usage", exact: true }).click();
-	await expect(page.getByText("2 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("2 cloud recordings")).toBeVisible();
 	await page.evaluate(() => {
 		window.dispatchEvent(new Event("focus"));
 		document.dispatchEvent(new Event("visibilitychange"));
 	});
 	expect(await page.evaluate(() => window.billingUsageTest.state.statusCalls)).toBe(2);
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(4));
-	await expect(page.getByText("4 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("4 cloud recordings")).toBeVisible();
 	await page.evaluate(() => window.billingUsageTest.releaseCatalog());
 });
 
@@ -436,7 +435,7 @@ test("an account change hides cached usage and rejects the old account's late re
 }) => {
 	await openUsage(page);
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(2));
-	await expect(page.getByText("2 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("2 cloud recordings")).toBeVisible();
 	await page.evaluate(() => {
 		window.billingUsageTest.state.holdStatus = true;
 	});
@@ -456,7 +455,7 @@ test("an account change hides cached usage and rejects the old account's late re
 	);
 	await page.getByRole("button", { name: "Switch account", exact: true }).click();
 	await expect(page.getByTestId("usage-owner")).toHaveText("second-account");
-	await expect(page.getByText("2 of 5 share links used")).toHaveCount(0);
+	await expect(page.getByText("2 cloud recordings")).toHaveCount(0);
 	await expect(page.getByText("Loading usage…")).toBeVisible();
 	await page.evaluate(() => {
 		const state = window.billingUsageTest.state;
@@ -465,7 +464,7 @@ test("an account change hides cached usage and rejects the old account's late re
 	});
 	await expect(page.getByText("Loading usage…")).toBeVisible();
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(1));
-	await expect(page.getByText("1 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("1 cloud recordings")).toBeVisible();
 	await expect(page.getByText("Cloud storage")).toHaveCount(0);
 });
 
@@ -480,19 +479,19 @@ test("a second renderer session shows saved usage before internet responds and t
 }) => {
 	await openUsage(page);
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(2));
-	await expect(page.getByText("2 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("2 cloud recordings")).toBeVisible();
 	const key = await usageCacheKey(page);
 	await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), key)).not.toBeNull();
 	await page.reload();
-	await expect(page.getByText("2 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("2 cloud recordings")).toBeVisible();
 	await expect(page.getByText("Loading usage…")).toHaveCount(0);
 	await expect(page.getByTestId("verified-plan")).toHaveText("unverified");
 	await expect(page.getByTestId("verified-checkout")).toHaveText("false");
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(4));
-	await expect(page.getByText("4 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("4 cloud recordings")).toBeVisible();
 	await expect(page.getByTestId("verified-plan")).toHaveText("free");
 	await page.reload();
-	await expect(page.getByText("4 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("4 cloud recordings")).toBeVisible();
 	await expect(page.getByTestId("verified-plan")).toHaveText("unverified");
 });
 
@@ -501,12 +500,12 @@ test("an offline renderer keeps the last saved usage without granting billing ac
 }) => {
 	await openUsage(page);
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(2));
-	await expect(page.getByText("2 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("2 cloud recordings")).toBeVisible();
 	await page.reload();
-	await expect(page.getByText("2 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("2 cloud recordings")).toBeVisible();
 	await page.evaluate(() => window.billingUsageTest.failStatus());
 	await expect(page.getByTestId("usage-loading")).toHaveText("false");
-	await expect(page.getByText("2 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("2 cloud recordings")).toBeVisible();
 	await expect(page.getByTestId("verified-plan")).toHaveText("unverified");
 	await expect(page.getByTestId("verified-checkout")).toHaveText("false");
 });
@@ -540,7 +539,7 @@ test("editing a saved Cloud preview cannot authorize Cloud and the server replac
 	await expect(page.getByTestId("verified-plan")).toHaveText("unverified");
 	await expect(page.getByTestId("verified-checkout")).toHaveText("false");
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(1));
-	await expect(page.getByText("1 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("1 cloud recordings")).toBeVisible();
 	await expect(page.getByTestId("verified-plan")).toHaveText("free");
 	await expect(page.getByText("Cloud storage")).toHaveCount(0);
 });
@@ -569,16 +568,16 @@ test("invalid saved usage is ignored while the account read is pending", async (
 	);
 	await page.reload();
 	await expect(page.getByText("Loading usage…")).toBeVisible();
-	await expect(page.getByText(/of 5 share links used/)).toHaveCount(0);
+	await expect(page.getByText(/\d+ cloud recordings/)).toHaveCount(0);
 	await expect(page.getByTestId("verified-plan")).toHaveText("unverified");
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(3));
-	await expect(page.getByText("3 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("3 cloud recordings")).toBeVisible();
 });
 
 test("legacy billing fallback also saves usage for the next renderer session", async ({ page }) => {
 	await openUsage(page);
 	await page.evaluate(() => window.billingUsageTest.releaseLegacy());
-	await expect(page.getByText("2 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("2 cloud recordings")).toBeVisible();
 	await expect(page.getByTestId("verified-plan")).toHaveText("unverified");
 	const key = await usageCacheKey(page);
 	await expect
@@ -590,7 +589,7 @@ test("legacy billing fallback also saves usage for the next renderer session", a
 		)
 		.toBe(2);
 	await page.reload();
-	await expect(page.getByText("2 of 5 share links used")).toBeVisible();
+	await expect(page.getByText("2 cloud recordings")).toBeVisible();
 	await expect(page.getByText("Loading usage…")).toHaveCount(0);
 	await expect(page.getByTestId("verified-plan")).toHaveText("unverified");
 	await expect(page.getByTestId("verified-checkout")).toHaveText("false");
@@ -613,9 +612,9 @@ test("changed offer amounts update price, renewal copy and promotion percentage"
 		window.billingUsageTest.releaseCatalog();
 	});
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
+	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
 	// Yearly is the default plan; these checks cover the monthly offer.
 	await dialog.getByRole("switch", { name: "Yearly" }).press("Space");
-	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
 	await expect(dialog.locator(".pricing-price")).toHaveText("$12");
 	await expect(dialog.locator(".split-upgrade-price-note")).toHaveText("Then $15/month");
 	await expect(dialog.locator(".split-upgrade-early-bird")).toBeVisible();
@@ -630,7 +629,7 @@ test("pending catalog does not advertise a fabricated price or promotion", async
 	await expect(dialog.locator(".pricing-price")).toHaveCount(0);
 	await expect(dialog.locator(".split-upgrade-early-bird")).toHaveCount(0);
 	await expect(dialog.locator(".pricing-renewal")).toHaveCount(0);
-	const checkout = dialog.getByRole("button", { name: "Get Started", exact: true });
+	const checkout = dialog.getByRole("button", { name: "Continue to checkout", exact: true });
 	await expect(checkout).toBeDisabled();
 	const loading = dialog.getByRole("status").filter({ hasText: "Loading pricing…" });
 	await expect(loading).toBeVisible();
@@ -824,7 +823,7 @@ for (const subscription of [
 		const dialog = page.getByRole("dialog", { name: "Recordly Plus", exact: true });
 		await expect(dialog.getByText("Your Plus plan is active.", { exact: false })).toBeVisible();
 		await expect(dialog.locator(".pricing-price-offer")).toHaveCount(0);
-		await expect(dialog.locator(".split-upgrade-savings")).toHaveCount(0);
+		await expect(dialog.locator(".split-upgrade-early-bird")).toHaveCount(0);
 		await expect(dialog.getByText(/USD \/ month/)).toHaveCount(0);
 		if (subscription.cancelAtPeriodEnd) {
 			await expect(dialog.getByText(/It ends on/)).toBeVisible();
