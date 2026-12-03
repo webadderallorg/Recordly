@@ -1,4 +1,5 @@
 import type { CursorVisualType } from "@/shared/cursorVisualTypes";
+import type { DrawingStroke } from "@/shared/drawingStrokes";
 
 export type ZoomDepth = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -442,7 +443,7 @@ export function trimsToClips(trims: TrimRegion[], totalDurationMs: number): Clip
 	return clips;
 }
 
-export type AnnotationType = "text" | "image" | "figure" | "blur";
+export type AnnotationType = "text" | "image" | "figure" | "blur" | "drawing";
 export const BLUR_ANNOTATION_STRENGTH = 20;
 export const BASE_PREVIEW_WIDTH = 1920;
 export const BASE_PREVIEW_HEIGHT = 1080;
@@ -509,6 +510,8 @@ export interface AnnotationRegion {
 	figureData?: FigureData;
 	blurIntensity?: number;
 	blurColor?: string;
+	/** Strokes of a recorded drawing session, timed from the start of the region. */
+	drawingStrokes?: DrawingStroke[];
 }
 
 export const DEFAULT_ANNOTATION_POSITION: AnnotationPosition = {

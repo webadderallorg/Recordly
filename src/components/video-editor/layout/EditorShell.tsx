@@ -20,6 +20,7 @@ import type { useEditorExportController } from "../export/useEditorExportControl
 import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
 import type { useExportSettings } from "../export/useExportSettings";
+import { useAutoApplyDrawings } from "../hooks/useAutoApplyDrawings";
 import { useAutoApplyZooms } from "../hooks/useAutoApplyZooms";
 import type { useTimelineEditingController } from "../hooks/useTimelineEditingController";
 import { useVideoSourceRecovery } from "../hooks/useVideoSourceRecovery";
@@ -150,6 +151,17 @@ export function EditorShell(props: Props) {
 		recordingZoomMarkers: editing.cursor.recordingZoomMarkers,
 		cursorTelemetrySourcePath: timeline.cursorTelemetrySourcePath,
 		onZoomSuggested: editing.zoomCommands.handleZoomSuggested,
+	});
+	useAutoApplyDrawings({
+		sourcePath: project.videoSourcePath,
+		ready: !project.loading && ui.isPreviewReady && ui.clipInitializedRef.current,
+		isSavedProject: project.openedSavedProject,
+		totalMs: ui.duration * 1000,
+		clipRegions: timeline.clipRegions,
+		cursorTelemetrySourcePath: timeline.cursorTelemetrySourcePath,
+		recordingDrawings: editing.cursor.recordingDrawings,
+		recordingDrawingsLoadedSourcePath: editing.cursor.recordingDrawingsLoadedSourcePath,
+		onDrawingBoards: editing.annotationCommands.handleDrawingBoardsImported,
 	});
 	const openDashboard = (section: "projects" | "settings" = "projects") => {
 		setDashboardInitialSection(section);

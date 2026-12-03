@@ -1,6 +1,7 @@
 import type { Span } from "dnd-timeline";
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from "react";
 import { useScopedT } from "@/contexts/I18nContext";
+import type { DrawingBoard } from "@/shared/drawingStrokes";
 import {
 	type AnnotationRegion,
 	DEFAULT_ANNOTATION_POSITION,
@@ -64,6 +65,29 @@ export function useAnnotationRegionCommands({
 			setAnnotationRegions,
 			setSelectedZoomId,
 		],
+	);
+
+	/** Place recorded drawing sessions on the timeline without opening their settings. */
+	const handleDrawingBoardsImported = useCallback(
+		(boards: DrawingBoard[]) => {
+			const regions = boards.map(
+				(board): AnnotationRegion => ({
+					id: `annotation-${nextAnnotationIdRef.current++}`,
+					startMs: Math.round(board.startMs),
+					endMs: Math.max(Math.round(board.startMs) + 1, Math.round(board.endMs)),
+					type: "drawing",
+					content: "",
+					position: { x: 0, y: 0 },
+					size: { width: 100, height: 100 },
+					style: { ...DEFAULT_ANNOTATION_STYLE },
+					zIndex: nextAnnotationZIndexRef.current++,
+					trackIndex: 0,
+					drawingStrokes: board.strokes,
+				}),
+			);
+			setAnnotationRegions((current) => [...current, ...regions]);
+		},
+		[nextAnnotationIdRef, nextAnnotationZIndexRef, setAnnotationRegions],
 	);
 
 	const handleAnnotationSpanChange = useCallback(
@@ -204,6 +228,7 @@ export function useAnnotationRegionCommands({
 
 	return {
 		handleAnnotationAdded,
+		handleDrawingBoardsImported,
 		handleAnnotationSpanChange,
 		handleAnnotationDelete,
 		handleAnnotationContentChange,

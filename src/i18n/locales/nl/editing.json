@@ -161,6 +161,7 @@
 	"editAnnotationText": "Annotatietekst bewerken",
 	"textAnnotation": "Tekstannotatie",
 	"deleteMask": "Masker verwijderen",
+	"drawingNote": "Opgenomen tekening. Verplaats of kort hem in op de tijdlijn, of verwijder hem om de lijnen uit de video te halen.",
 	"captionModelDownloadFailed": "Ondertitelmodel downloaden mislukt",
 	"captionModelDeleted": "Ondertitelmodel verwijderd",
 	"captionModelDeleteFailed": "Ondertitelmodel kon niet worden verwijderd",

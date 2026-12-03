@@ -161,6 +161,7 @@
 	"editAnnotationText": "주석 텍스트 편집",
 	"textAnnotation": "텍스트 주석",
 	"deleteMask": "마스크 삭제",
+	"drawingNote": "녹화된 그리기입니다. 타임라인에서 이동하거나 길이를 조절할 수 있고, 삭제하면 영상에서 선이 사라집니다.",
 	"captionModelDownloadFailed": "자막 모델을 다운로드하지 못했습니다",
 	"captionModelDeleted": "자막 모델이 삭제되었습니다",
 	"captionModelDeleteFailed": "자막 모델을 삭제하지 못했습니다",

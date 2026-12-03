@@ -137,57 +137,66 @@ export function AnnotationSettingsPanel({
 				<div className="mb-6">
 					{/* Type Selector */}
 					<div className="space-y-4">
-						<ChoiceGroup
-							aria-label={te("annotationType", "Annotation type")}
-							value={annotation.type}
-							onValueChange={(value) => onTypeChange(value as AnnotationType)}
-							className="grid grid-cols-4 gap-2"
-						>
-							<ChoiceItem
-								value="text"
-								aria-label={t("annotations.text")}
-								className="min-w-0 gap-1 px-1 text-xs"
+						{annotation.type === "drawing" ? (
+							<p className="text-xs leading-relaxed text-muted-foreground">
+								{te(
+									"drawingNote",
+									"Recorded drawing. Move or trim it on the timeline, or delete it to remove the strokes from the video.",
+								)}
+							</p>
+						) : (
+							<ChoiceGroup
+								aria-label={te("annotationType", "Annotation type")}
+								value={annotation.type}
+								onValueChange={(value) => onTypeChange(value as AnnotationType)}
+								className="grid grid-cols-4 gap-2"
 							>
-								<Type className="w-4 h-4" />
-								{t("annotations.text")}
-							</ChoiceItem>
-							<ChoiceItem
-								value="image"
-								aria-label={t("annotations.image")}
-								className="min-w-0 gap-1 px-1 text-xs"
-							>
-								<ImageIcon className="w-4 h-4" />
-								{t("annotations.image")}
-							</ChoiceItem>
-							<ChoiceItem
-								value="figure"
-								aria-label={t("annotations.arrow")}
-								className="min-w-0 gap-1 px-1 text-xs"
-							>
-								<svg
-									className="w-4 h-4"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									strokeWidth="2"
+								<ChoiceItem
+									value="text"
+									aria-label={t("annotations.text")}
+									className="min-w-0 gap-1 px-1 text-xs"
 								>
-									<path
-										d="M4 12h16m0 0l-6-6m6 6l-6 6"
-										strokeLinecap="round"
-										strokeLinejoin="round"
-									/>
-								</svg>
-								{t("annotations.arrow")}
-							</ChoiceItem>
-							<ChoiceItem
-								value="blur"
-								aria-label={t("annotations.blur")}
-								className="min-w-0 gap-1 px-1 text-xs"
-							>
-								<SquareDashed className="w-4 h-4" />
-								{t("annotations.blur")}
-							</ChoiceItem>
-						</ChoiceGroup>
+									<Type className="w-4 h-4" />
+									{t("annotations.text")}
+								</ChoiceItem>
+								<ChoiceItem
+									value="image"
+									aria-label={t("annotations.image")}
+									className="min-w-0 gap-1 px-1 text-xs"
+								>
+									<ImageIcon className="w-4 h-4" />
+									{t("annotations.image")}
+								</ChoiceItem>
+								<ChoiceItem
+									value="figure"
+									aria-label={t("annotations.arrow")}
+									className="min-w-0 gap-1 px-1 text-xs"
+								>
+									<svg
+										className="w-4 h-4"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										strokeWidth="2"
+									>
+										<path
+											d="M4 12h16m0 0l-6-6m6 6l-6 6"
+											strokeLinecap="round"
+											strokeLinejoin="round"
+										/>
+									</svg>
+									{t("annotations.arrow")}
+								</ChoiceItem>
+								<ChoiceItem
+									value="blur"
+									aria-label={t("annotations.blur")}
+									className="min-w-0 gap-1 px-1 text-xs"
+								>
+									<SquareDashed className="w-4 h-4" />
+									{t("annotations.blur")}
+								</ChoiceItem>
+							</ChoiceGroup>
+						)}
 
 						{/* Text Content */}
 						{annotation.type === "text" && (

@@ -50,7 +50,7 @@ export class FrameAnnotations {
 	hasActiveBlurAnnotations(timeMs: number): boolean {
 		return (this.context.config.annotationRegions ?? []).some(
 			(annotation) =>
-				annotation.type === "blur" &&
+				(annotation.type === "blur" || annotation.type === "drawing") &&
 				timeMs >= annotation.startMs &&
 				timeMs <= annotation.endMs,
 		);

@@ -3,6 +3,7 @@ import {
 	BASE_PREVIEW_WIDTH,
 	BLUR_ANNOTATION_STRENGTH,
 } from "@/components/video-editor/types";
+import { drawDrawingStrokes } from "@/lib/drawingRender";
 import { getAnnotationTextLayout, renderArrow, renderText } from "./annotationDrawing";
 
 export interface AnnotationRenderAssets {
@@ -208,6 +209,19 @@ export async function renderAnnotations(
 				}
 				break;
 
+			case "drawing":
+				ctx.save();
+				ctx.translate(x, y);
+				drawDrawingStrokes(
+					ctx,
+					annotation.drawingStrokes ?? [],
+					width,
+					height,
+					currentTimeMs - annotation.startMs,
+				);
+				ctx.restore();
+				break;
+
 			case "blur": {
 				// Match source-space and preview radii against the recorded content,
 				// rather than including wallpaper padding in the export scale.
@@ -314,6 +328,9 @@ export async function renderAnnotationToCanvas(
 				scaleFactor,
 			);
 			break;
+		case "drawing":
+			// Strokes change every frame, so they are drawn per frame instead of as a sprite.
+			return null;
 		case "blur":
 			// Blur annotations must sample already-rendered scene pixels,
 			// so they cannot be rasterized as standalone sprites.

@@ -6,6 +6,7 @@ import { startInteractionCapture, stopInteractionCapture } from "../../cursor/in
 import { startNativeCursorMonitor, stopNativeCursorMonitor } from "../../cursor/monitor";
 import {
 	clearActiveCursorTelemetry,
+	clearPendingRecordingDrawings,
 	resetCursorCaptureClock,
 	sampleCursorPoint,
 	snapshotCursorTelemetryForPersistence,
@@ -25,6 +26,7 @@ import {
 } from "../../state";
 import { recordingFocus } from "../focus";
 import { isLinuxPortalCaptureActive } from "../linuxPortal";
+import { closeDrawingOverlay, setRecordingDrawingShortcutActive } from "../drawingOverlay";
 import { setRecordingZoomShortcutActive } from "../zoomShortcut";
 
 import type { RecordingHandlerContext } from "./handlerContext";
@@ -44,6 +46,7 @@ function startRecordingCursorCapture(recordingStartedAtMs?: number) {
 	void startNativeCursorMonitor();
 	setIsCursorCaptureActive(true);
 	clearActiveCursorTelemetry();
+	clearPendingRecordingDrawings();
 	setPendingCursorSamples([]);
 	setCursorCaptureStartTimeMs(startedAtMs);
 	resetCursorCaptureClock();
@@ -78,6 +81,8 @@ export function applyRecordingState(
 			startRecordingCursorCapture(recordingStartedAtMs);
 		}
 	} else {
+		// Save the board before cursor capture stops and its clock is reset.
+		closeDrawingOverlay();
 		setIsCursorCaptureActive(false);
 		stopCursorCapture();
 		stopInteractionCapture();
@@ -91,6 +96,8 @@ export function applyRecordingState(
 	}
 
 	setRecordingZoomShortcutActive(recording);
+	// Portal captures run no cursor clock, so strokes could not be timed against the video.
+	setRecordingDrawingShortcutActive(recording, !isLinuxPortalCaptureActive());
 	if (!recording) recordingFocus.stop();
 	const source = selectedSource || { name: "Screen" };
 	const recordingArea = recording ? getSourceArea(selectedSource) : null;
