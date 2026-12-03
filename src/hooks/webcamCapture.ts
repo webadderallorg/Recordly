@@ -1,3 +1,4 @@
+import { withMediaDeadline } from "../lib/exporter/mediaDeadline";
 import { beginWebcamStartup, type WebcamStartupCaller } from "../lib/feedback/webcamDiagnostics";
 
 export interface WebcamCapture {
@@ -12,6 +13,7 @@ interface ActiveWebcam {
 }
 
 const activeWebcams = new Map<string | undefined, ActiveWebcam>();
+const resolutionTimeoutMs = 2_000;
 const initialWebcamSettings = { width: 1280, height: 720, idealFrameRate: 60, maxFrameRate: 60 };
 
 export async function acquireWebcamCapture(
@@ -61,7 +63,22 @@ async function openWebcam(deviceId: string | undefined, caller: WebcamStartupCal
 		deviceId,
 	);
 	try {
-		const stream = await requestWebcamStream(deviceId);
+		let stream = await requestWebcamStream(deviceId);
+		const track = stream.getVideoTracks?.()[0];
+		const attempt = await requestMaximumResolution(track);
+		if (attempt) {
+			// A timed-out upgrade can still finish later, so discard that stream.
+			const needsReopen = attempt.timedOut || !stream.active || track?.readyState === "ended";
+			diagnostic.resolutionAttempt(
+				attempt.target,
+				needsReopen ? "reopen-initial" : attempt.applied ? "applied" : "retained-initial",
+				"error" in attempt ? attempt.error : undefined,
+			);
+			if (needsReopen) {
+				stream.getTracks().forEach((track) => track.stop());
+				stream = await requestWebcamStream(deviceId);
+			}
+		}
 		diagnostic.succeeded(stream);
 		return stream;
 	} catch (error) {
@@ -81,6 +98,41 @@ function requestWebcamStream(deviceId?: string) {
 			frameRate: { ideal: idealFrameRate, max: maxFrameRate },
 		},
 	});
+}
+
+async function requestMaximumResolution(track: MediaStreamTrack | undefined) {
+	if (!track?.applyConstraints) return;
+	let capabilities: MediaTrackCapabilities | undefined;
+	let initial: MediaTrackSettings | undefined;
+	try {
+		capabilities = track.getCapabilities?.();
+		initial = track.getSettings?.();
+	} catch {
+		return;
+	}
+	const width = capabilities?.width?.max;
+	const height = capabilities?.height?.max;
+	if (!width || !height || (width <= (initial?.width ?? 0) && height <= (initial?.height ?? 0))) {
+		return;
+	}
+	const target = { width, height };
+	// Prefer resolution first. Width and height maxima can describe different modes.
+	const constraints = {
+		width: { ideal: width },
+		height: { ideal: height },
+		resizeMode: { exact: "none" },
+		frameRate: { max: initialWebcamSettings.maxFrameRate },
+	};
+	try {
+		await withMediaDeadline(() => track.applyConstraints(constraints), {
+			timeoutMs: resolutionTimeoutMs,
+			message: "Webcam resolution change timed out",
+		});
+		return { target, applied: true, timedOut: false };
+	} catch (error) {
+		const timedOut = error instanceof DOMException && error.name === "TimeoutError";
+		return { target, applied: false, timedOut, error };
+	}
 }
 
 async function retainWebcam(shared: ActiveWebcam): Promise<WebcamCapture> {

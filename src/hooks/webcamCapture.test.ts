@@ -25,41 +25,116 @@ function fakeCamera(deviceId: string) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("keeps the established camera settings and shares one stream", async () => {
+it("targets the highest reported resolution once for the shared preview and recording stream", async () => {
 	const camera = fakeCamera("selected");
+	const openingMode = Promise.withResolvers<void>();
 	camera.track.getCapabilities.mockReturnValue({ width: { max: 3840 }, height: { max: 2160 } });
+	camera.track.applyConstraints.mockImplementation(async () => {
+		await openingMode.promise;
+		Object.assign(camera.settings, { width: 3840, height: 2160, frameRate: 30 });
+	});
 	const getUserMedia = vi.fn().mockResolvedValue(camera.stream);
 	vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
-
-	const [preview, recording] = await Promise.all([
-		acquireWebcamCapture("selected", "preview"),
-		acquireWebcamCapture("selected", "recording"),
-	]);
+	const preview = acquireWebcamCapture("selected", "preview");
+	const recording = acquireWebcamCapture("selected", "recording");
+	openingMode.resolve();
+	const [previewCapture, recordingCapture] = await Promise.all([preview, recording]);
 	try {
-		expect(preview.stream).toBe(camera.stream);
-		expect(recording.stream).toBe(preview.stream);
-		expect(getUserMedia).toHaveBeenCalledExactlyOnceWith({
-			audio: false,
-			video: {
-				deviceId: { exact: "selected" },
-				width: { ideal: 1280 },
-				height: { ideal: 720 },
-				frameRate: { ideal: 60, max: 60 },
-			},
+		expect(recordingCapture.stream).toBe(previewCapture.stream);
+		expect(getUserMedia).toHaveBeenCalledOnce();
+		expect(camera.track.applyConstraints).toHaveBeenCalledExactlyOnceWith({
+			width: { ideal: 3840 },
+			height: { ideal: 2160 },
+			frameRate: { max: 60 },
+			resizeMode: { exact: "none" },
 		});
-		expect(camera.track.getCapabilities).not.toHaveBeenCalled();
-		expect(camera.track.applyConstraints).not.toHaveBeenCalled();
 		expect(recentWebcamStarts()?.at(-1)).toMatchObject({
-			outcome: "succeeded",
-			settings: { width: 1280, height: 720, frameRate: 60 },
+			resolutionAttempt: { width: 3840, height: 2160, outcome: "applied" },
+			settings: { width: 3840, height: 2160, frameRate: 30 },
 		});
-		preview.release();
-		expect(camera.stop).not.toHaveBeenCalled();
 	} finally {
-		preview.release();
-		recording.release();
+		previewCapture.release();
+		recordingCapture.release();
 	}
 	expect(camera.stop).toHaveBeenCalledOnce();
+});
+
+it.each([
+	false,
+	true,
+])("recovers when the resolution change rejects (track ended: %s)", async (ended) => {
+	const camera = fakeCamera("selected");
+	const fallback = fakeCamera("selected");
+	camera.track.getCapabilities.mockReturnValue({ width: { max: 1920 }, height: { max: 1080 } });
+	camera.track.applyConstraints.mockImplementation(async () => {
+		if (ended) camera.track.readyState = "ended";
+		throw new DOMException("High resolution rejected", "OverconstrainedError");
+	});
+	const getUserMedia = vi
+		.fn()
+		.mockResolvedValueOnce(camera.stream)
+		.mockResolvedValueOnce(fallback.stream);
+	vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+	const capture = await acquireWebcamCapture();
+	try {
+		expect(capture.stream).toBe(ended ? fallback.stream : camera.stream);
+		expect(getUserMedia).toHaveBeenCalledTimes(ended ? 2 : 1);
+		if (ended) {
+			expect(camera.stop).toHaveBeenCalledOnce();
+			expect(getUserMedia).toHaveBeenLastCalledWith({
+				audio: false,
+				video: {
+					width: { ideal: 1280 },
+					height: { ideal: 720 },
+					frameRate: { ideal: 60, max: 60 },
+				},
+			});
+		}
+		expect(recentWebcamStarts()?.at(-1)).toMatchObject({
+			resolutionAttempt: {
+				outcome: ended ? "reopen-initial" : "retained-initial",
+				errorName: "OverconstrainedError",
+			},
+			settings: { width: 1280, height: 720 },
+		});
+	} finally {
+		capture.release();
+	}
+});
+
+it("releases a stalled resolution change and reopens with the original camera request", async () => {
+	vi.useFakeTimers();
+	const camera = fakeCamera("selected");
+	const fallback = fakeCamera("selected");
+	camera.track.getCapabilities.mockReturnValue({ width: { max: 1920 }, height: { max: 1080 } });
+	const pendingChange = Promise.withResolvers<void>();
+	camera.track.applyConstraints.mockReturnValue(pendingChange.promise);
+	const getUserMedia = vi
+		.fn()
+		.mockResolvedValueOnce(camera.stream)
+		.mockResolvedValueOnce(fallback.stream);
+	vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+	try {
+		const opening = acquireWebcamCapture("selected");
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.runAllTimersAsync();
+		const capture = await opening;
+		try {
+			expect(capture.stream).toBe(fallback.stream);
+			expect(camera.stop).toHaveBeenCalledOnce();
+			expect(getUserMedia).toHaveBeenCalledTimes(2);
+			expect(getUserMedia.mock.calls[1]).toEqual(getUserMedia.mock.calls[0]);
+			expect(recentWebcamStarts()?.at(-1)).toMatchObject({
+				outcome: "succeeded",
+				resolutionAttempt: { outcome: "reopen-initial", errorName: "TimeoutError" },
+			});
+			pendingChange.resolve();
+		} finally {
+			capture.release();
+		}
+	} finally {
+		vi.useRealTimers();
+	}
 });
 
 it("keeps the camera open when optional diagnostics cannot read its settings", async () => {

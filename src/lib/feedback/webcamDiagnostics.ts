@@ -10,10 +10,18 @@ const errorNames = [
 	"NotSupportedError",
 	"OverconstrainedError",
 	"SecurityError",
+	"TimeoutError",
 	"TypeError",
 ];
 const constraintNames = ["deviceId", "width", "height", "frameRate"];
 const permissionStates = ["granted", "denied", "not-determined", "restricted", "unknown"];
+
+type ResolutionAttempt = {
+	width: number;
+	height: number;
+	outcome: "applied" | "retained-initial" | "reopen-initial";
+	errorName?: string;
+};
 
 type WebcamStartup = {
 	timestamp: string;
@@ -25,6 +33,7 @@ type WebcamStartup = {
 	outcome: "pending" | "succeeded" | "failed";
 	elapsedMs?: number;
 	settings?: { width?: number; height?: number; frameRate?: number };
+	resolutionAttempt?: ResolutionAttempt;
 	errorName?: string;
 	failedConstraint?: string;
 	osPermission?: string;
@@ -55,6 +64,17 @@ export function beginWebcamStartup(
 	if (starts.length > MAX_WEBCAM_STARTS) starts.shift();
 
 	return {
+		resolutionAttempt(
+			target: Pick<ResolutionAttempt, "width" | "height">,
+			outcome: ResolutionAttempt["outcome"],
+			error?: unknown,
+		) {
+			event.resolutionAttempt = {
+				...target,
+				outcome,
+				errorName: error === undefined ? undefined : startupErrorName(error),
+			};
+		},
 		succeeded(stream: MediaStream) {
 			event.outcome = "succeeded";
 			event.elapsedMs = Math.round(performance.now() - startedAt);
