@@ -595,9 +595,17 @@ export interface AudioRegion {
 	startMs: number;
 	endMs: number;
 	audioPath: string;
+	/** Offset into the audio file where playback begins (set by trimming the region start). */
+	sourceStartMs?: number;
 	volume: number;
 	normalize?: boolean;
 	trackIndex?: number;
+}
+
+export function getAudioRegionEarliestStartMs(
+	region: Pick<AudioRegion, "startMs" | "sourceStartMs">,
+): number {
+	return Math.max(0, region.startMs - (region.sourceStartMs ?? 0));
 }
 
 export interface CaptionCue {
