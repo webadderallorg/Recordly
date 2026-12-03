@@ -761,7 +761,7 @@ interface Window {
 			status: string;
 			error?: string;
 		}>;
-		getMediaPermissionStatus: () => Promise<{
+		getMediaPermissionStatus: (inspectWindowsCamera?: boolean) => Promise<{
 			success: boolean;
 			microphone: string;
 			camera: string;

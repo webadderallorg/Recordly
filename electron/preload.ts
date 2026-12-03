@@ -791,8 +791,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getScreenRecordingPermissionStatus: () => {
 		return ipcRenderer.invoke("get-screen-recording-permission-status");
 	},
-	getMediaPermissionStatus: () => {
-		return ipcRenderer.invoke("get-media-permission-status");
+	getMediaPermissionStatus: (inspectWindowsCamera?: boolean) => {
+		return ipcRenderer.invoke("get-media-permission-status", inspectWindowsCamera);
 	},
 	requestMediaPermission: (device: "microphone" | "camera") =>
 		invokeWithDiagnostics("request-media-permission", device),

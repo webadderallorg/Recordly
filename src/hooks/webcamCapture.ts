@@ -1,3 +1,5 @@
+import { beginWebcamStartup, type WebcamStartupCaller } from "../lib/feedback/webcamDiagnostics";
+
 export interface WebcamCapture {
 	stream: MediaStream;
 	release: () => void;
@@ -10,8 +12,12 @@ interface ActiveWebcam {
 }
 
 const activeWebcams = new Map<string | undefined, ActiveWebcam>();
+const initialWebcamSettings = { width: 1280, height: 720, idealFrameRate: 60, maxFrameRate: 60 };
 
-export async function acquireWebcamCapture(deviceId?: string): Promise<WebcamCapture> {
+export async function acquireWebcamCapture(
+	deviceId?: string,
+	caller?: WebcamStartupCaller,
+): Promise<WebcamCapture> {
 	if (deviceId === "default") deviceId = undefined;
 	let capture = activeWebcams.get(deviceId);
 	if (!capture && deviceId) {
@@ -30,25 +36,51 @@ export async function acquireWebcamCapture(deviceId?: string): Promise<WebcamCap
 				return pendingDefault;
 			}
 			pendingDefault?.release();
-			return acquireWebcamCapture(deviceId);
+			return acquireWebcamCapture(deviceId, caller);
 		}
 	}
 	if (!capture || capture.stream?.active === false) {
 		capture = {
-			request: navigator.mediaDevices.getUserMedia({
-				audio: false,
-				video: {
-					...(deviceId && { deviceId: { exact: deviceId } }),
-					width: { ideal: 1280 },
-					height: { ideal: 720 },
-					frameRate: { ideal: 60, max: 60 },
-				},
-			}),
+			request: openWebcam(deviceId, caller),
 			users: 0,
 		};
 		activeWebcams.set(deviceId, capture);
 	}
 	return retainWebcam(capture);
+}
+
+async function openWebcam(deviceId: string | undefined, caller: WebcamStartupCaller | undefined) {
+	let activeStreams = 0;
+	let pendingOpens = 0;
+	for (const capture of activeWebcams.values()) {
+		if (!capture.stream) pendingOpens++;
+		else if (capture.stream.active) activeStreams++;
+	}
+	const diagnostic = beginWebcamStartup(
+		{ caller, requested: initialWebcamSettings, activeStreams, pendingOpens },
+		deviceId,
+	);
+	try {
+		const stream = await requestWebcamStream(deviceId);
+		diagnostic.succeeded(stream);
+		return stream;
+	} catch (error) {
+		diagnostic.failed(error);
+		throw error;
+	}
+}
+
+function requestWebcamStream(deviceId?: string) {
+	const { width, height, idealFrameRate, maxFrameRate } = initialWebcamSettings;
+	return navigator.mediaDevices.getUserMedia({
+		audio: false,
+		video: {
+			...(deviceId && { deviceId: { exact: deviceId } }),
+			width: { ideal: width },
+			height: { ideal: height },
+			frameRate: { ideal: idealFrameRate, max: maxFrameRate },
+		},
+	});
 }
 
 async function retainWebcam(shared: ActiveWebcam): Promise<WebcamCapture> {
