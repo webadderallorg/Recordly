@@ -250,11 +250,30 @@ it("records an unexpected helper exit before attempting to recover its recording
 	}
 });
 
-describe("native Windows capture", () => {
-	it("recreates the frame pool if the capture item changes size", () => {
+describe("native Windows window capture", () => {
+	it("uses a capture item for the selected window", () => {
+		expect(windowsCaptureSource).toContain("interop->CreateForWindow(");
+		expect(windowsCaptureSource).not.toContain("MonitorFromWindow(");
+	});
+
+	it("polls for auxiliary popup frames only during native capture", () => {
+		const loop = windowsCaptureMain.slice(
+			windowsCaptureMain.indexOf("while (!session.hasFatalError())"),
+			windowsCaptureMain.indexOf("session.stopCapture();"),
+		);
+		expect(loop).toContain("session.pollWindowPopups();");
+		const popupSession = windowsCaptureSource.slice(
+			windowsCaptureSource.indexOf("void WgcSession::startPopupCapture()"),
+			windowsCaptureSource.indexOf("void WgcSession::stopPopupCapture()"),
+		);
+		expect(popupSession).toContain("createCaptureItemForMonitor(popupGeometry_.monitor)");
+		expect(popupSession).not.toContain("IsBorderRequired(false)");
+	});
+
+	it("recreates the frame pool for the captured window size", () => {
 		expect(windowsCaptureSource).toContain("recreateFramePoolIfNeeded(contentSize)");
 		expect(windowsCaptureSource).toContain(
-			"frameCallback_(texture.Get(), contentSize.Width, contentSize.Height, frameTimeHns)",
+			"frameCallback_(texture.Get(), contentSize.Width, contentSize.Height, frameTimeHns, {})",
 		);
 	});
 
@@ -264,5 +283,15 @@ describe("native Windows capture", () => {
 		const beforeClose = windowsCaptureMain.slice(0, captureClosed);
 		expect(beforeClose).not.toMatch(/encoder\.(?:writeFrameSync|drain|finalize)\(/);
 		expect(windowsCaptureMain.slice(captureClosed)).toContain("encoder.drain();");
+	});
+
+	it("finishes any pending clean window frame after draining live frames and before final padding", () => {
+		const captureClosed = windowsCaptureMain.indexOf("session.stopCapture();");
+		const drain = windowsCaptureMain.indexOf("encoder.drain();", captureClosed);
+		const finishCleanFrame = windowsCaptureMain.indexOf("session.finishPendingWindowFrame(");
+		const pad = windowsCaptureMain.indexOf("encoder.extendLastFrameTo(");
+		expect(drain).toBeGreaterThan(captureClosed);
+		expect(finishCleanFrame).toBeGreaterThan(drain);
+		expect(pad).toBeGreaterThan(finishCleanFrame);
 	});
 });

@@ -83,3 +83,15 @@ MonitorInfo getMonitorInfo(HMONITOR monitor) {
 
     return info;
 }
+
+int64_t queryQpcTimeHns() {
+    LARGE_INTEGER counter;
+    LARGE_INTEGER frequency;
+    if (!QueryPerformanceCounter(&counter) || !QueryPerformanceFrequency(&frequency) ||
+        frequency.QuadPart <= 0) {
+        return 0;
+    }
+    return static_cast<int64_t>(
+        (static_cast<long double>(counter.QuadPart) * 10000000.0L) /
+        static_cast<long double>(frequency.QuadPart));
+}
