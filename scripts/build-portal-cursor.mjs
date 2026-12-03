@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { chmod, copyFile, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
+import { buildPortalCursorInstallInstructions } from "./portal-cursor-deps.mjs";
 
 const projectRoot = process.cwd();
 
@@ -16,21 +17,23 @@ const binaryName = "recordly-portal-cursor";
 const target = path.join(outputDir, binaryName);
 const required = process.env.CI === "true" || process.env.RECORDLY_PORTAL_CURSOR_REQUIRED === "1";
 
-const installInstructions = [
-	"Missing Rust/PipeWire/GStreamer build dependencies for recordly-portal-cursor.",
-	"Install Rust (https://rustup.rs) and the Linux native build dependencies:",
-	"  sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev libclang-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev",
-	"Then run the command again (or point PKG_CONFIG_PATH at a local sysroot).",
-].join("\n");
+const PKG_CONFIG_MODULES = ["libpipewire-0.3", "gstreamer-1.0", "gstreamer-app-1.0"];
 
-const cargoCheck = spawnSync("cargo", ["--version"], { stdio: "ignore" });
-const pkgConfigCheck = spawnSync(
-	"pkg-config",
-	["--exists", "libpipewire-0.3", "gstreamer-1.0", "gstreamer-app-1.0"],
-	{ stdio: "ignore" },
-);
+const cargoAvailable = spawnSync("cargo", ["--version"], { stdio: "ignore" }).status === 0;
+const pkgConfigAvailable = spawnSync("pkg-config", ["--version"], { stdio: "ignore" }).status === 0;
+const missingPkgConfigModules = pkgConfigAvailable
+	? PKG_CONFIG_MODULES.filter(
+			(module) =>
+				spawnSync("pkg-config", ["--exists", module], { stdio: "ignore" }).status !== 0,
+		)
+	: PKG_CONFIG_MODULES;
+const installInstructions = buildPortalCursorInstallInstructions({
+	cargoAvailable,
+	pkgConfigAvailable,
+	missingPkgConfigModules: pkgConfigAvailable ? missingPkgConfigModules : [],
+});
 
-if (cargoCheck.status !== 0 || pkgConfigCheck.status !== 0) {
+if (!cargoAvailable || missingPkgConfigModules.length > 0) {
 	if (required) {
 		throw new Error(installInstructions);
 	}
