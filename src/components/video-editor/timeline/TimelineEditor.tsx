@@ -364,6 +364,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			onCopySelectedRegion,
 			onPasteCopiedRegion,
 			cursorTelemetry: autoZoomTelemetry,
+			zoomPresentationOptions,
 			zoomRegions,
 			onZoomAdded,
 			onZoomSuggested,

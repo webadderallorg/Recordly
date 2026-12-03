@@ -2,6 +2,7 @@ import type { Span } from "dnd-timeline";
 import { useCallback, useMemo } from "react";
 import type { ClipRegion, CursorTelemetryPoint, ZoomFocus, ZoomRegion } from "../../../types";
 import { DEFAULT_ZOOM_BLOCK_DURATION_MS } from "../../core/constants";
+import type { ZoomPresentationOptions } from "../../core/zoomPresentation";
 import { buildInteractionZoomSuggestions } from "../../zoomSuggestionUtils";
 import { timelineNotifications } from "../utils/timelineNotifications";
 
@@ -16,6 +17,7 @@ interface UseTimelineZoomActionsParams {
 		clip: ClipRegion[];
 	};
 	cursorTelemetry: CursorTelemetryPoint[];
+	zoomPresentationOptions?: ZoomPresentationOptions;
 	onZoomAdded: (span: Span) => void;
 	onZoomSuggested?: (span: Span, focus: ZoomFocus) => void;
 }
@@ -24,6 +26,7 @@ export function useTimelineZoomActions({
 	timeline,
 	regions,
 	cursorTelemetry,
+	zoomPresentationOptions,
 	onZoomAdded,
 	onZoomSuggested,
 }: UseTimelineZoomActionsParams) {
@@ -118,16 +121,11 @@ export function useTimelineZoomActions({
 			return;
 		}
 
-		const defaultDuration = defaultZoomDurationMs;
-		if (defaultDuration <= 0) {
-			return;
-		}
-
 		const result = buildInteractionZoomSuggestions({
 			cursorTelemetry,
 			clipRegions,
 			totalMs,
-			defaultDurationMs: defaultDuration,
+			motion: zoomPresentationOptions,
 			reservedSpans: zoomRegions
 				.map((region) => ({ start: region.startMs, end: region.endMs }))
 				.sort((a, b) => a.start - b.start),
@@ -157,8 +155,8 @@ export function useTimelineZoomActions({
 			return;
 		}
 
-		for (const region of result.suggestions) {
-			onZoomSuggested({ start: region.start, end: region.end }, region.focus);
+		for (const { focus, ...span } of result.suggestions) {
+			onZoomSuggested(span, focus);
 		}
 
 		timelineNotifications.success(
@@ -170,7 +168,7 @@ export function useTimelineZoomActions({
 		onZoomSuggested,
 		cursorTelemetry,
 		clipRegions,
-		defaultZoomDurationMs,
+		zoomPresentationOptions,
 		zoomRegions,
 	]);
 
