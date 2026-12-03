@@ -352,9 +352,10 @@ int wmain(int argc, wchar_t* argv[]) {
     int captureWidth = config.width > 0 ? config.width : session.captureWidth();
     int captureHeight = config.height > 0 ? config.height : session.captureHeight();
 
-    // Ensure even dimensions for H.264
-    captureWidth = (captureWidth / 2) * 2;
-    captureHeight = (captureHeight / 2) * 2;
+    // H.264 needs even dimensions. Pad an odd window edge instead of cropping its pixels.
+    const int windowPadding = config.windowHandle > 0 ? 1 : 0;
+    captureWidth = ((captureWidth + windowPadding) / 2) * 2;
+    captureHeight = ((captureHeight + windowPadding) / 2) * 2;
 
     // Declare before `encoder` so ~MFEncoder() joins the worker before these go out of scope.
     std::atomic<int64_t> frameCount{0};

@@ -370,6 +370,13 @@ bool WgcSession::finishPendingWindowFrame(int64_t stopHns, const FrameCallback& 
     {
         std::lock_guard<std::mutex> lock(frameDeliveryMutex_);
         retireCleanWindowFrame();
+        if (pendingWindowFrameBeforePause_ && windowFrameTimeHns_ > stopHns) {
+            windowFrame_ = std::move(pendingWindowFrameBeforePause_->texture);
+            windowFrameSize_ = pendingWindowFrameBeforePause_->size;
+            windowFrameTimeHns_ = pendingWindowFrameBeforePause_->timestampHns;
+            windowFramePending_ = true;
+            pendingWindowFrameBeforePause_.reset();
+        }
         if (!windowFramePending_ || !windowFrame_ || windowFrameTimeHns_ > stopHns ||
             (popupOverlayOnOutput_ && stopHns <= preferPopupFramesUntilHns_)) return true;
 
@@ -408,6 +415,7 @@ void WgcSession::resumeAfterPendingFrames(int64_t resumeTimestampHns, const std:
     };
     // Account for queued paused frames before switching the timestamp and frame writer.
     bool sawFrame = windowHandle_ && drain(true);
+    pendingWindowFrameBeforePause_.reset();
     nextFrameDueHns_ = 0;
     hasNextFrameDue_ = false;
     resumeTimestampHns_ = resumeTimestampHns;
@@ -465,14 +473,25 @@ bool WgcSession::readFrame(
         if (auto access = frame.Surface().try_as<IDirect3DDxgiInterfaceAccess>()) {
             ComPtr<ID3D11Texture2D> texture;
             if (SUCCEEDED(access->GetInterface(IID_PPV_ARGS(&texture))) && texture) {
-                if (cacheWindowFrame && contentSize.Width > 0 && contentSize.Height > 0 &&
-                    prepareCopyTexture(d3dDevice_.Get(), texture.Get(), windowFrame_)) {
-                    // A WGC pool reuses its surfaces after Close. Keep our own copy
-                    // so a popup can animate over a window that stopped repainting.
-                    d3dContext_->CopyResource(windowFrame_.Get(), texture.Get());
-                    windowFrameSize_ = contentSize;
-                    windowFrameTimeHns_ = frameTimeHns;
-                    if (deferWindowFrame) windowFramePending_ = true;
+                if (cacheWindowFrame && contentSize.Width > 0 && contentSize.Height > 0) {
+                    const int64_t pauseHns = pauseStart_ ? pauseStart_() : 0;
+                    if (pauseHns > 0 && frameTimeHns > pauseHns && windowFramePending_ &&
+                        windowFrame_ && windowFrameTimeHns_ <= pauseHns && !pendingWindowFrameBeforePause_) {
+                        // Preserve the unsubmitted pre-pause texture if Stop comes before Resume.
+                        pendingWindowFrameBeforePause_ = PendingWindowFrame{
+                            std::move(windowFrame_), windowFrameSize_, windowFrameTimeHns_};
+                    }
+                    if (prepareCopyTexture(d3dDevice_.Get(), texture.Get(), windowFrame_)) {
+                        // A WGC pool reuses its surfaces after Close. Keep our own copy
+                        // so a popup can animate over a window that stopped repainting.
+                        d3dContext_->CopyResource(windowFrame_.Get(), texture.Get());
+                        windowFrameSize_ = contentSize;
+                        windowFrameTimeHns_ = frameTimeHns;
+                        if (deferWindowFrame) windowFramePending_ = true;
+                    } else if (!windowFrame_ && pendingWindowFrameBeforePause_) {
+                        windowFrame_ = std::move(pendingWindowFrameBeforePause_->texture);
+                        pendingWindowFrameBeforePause_.reset();
+                    }
                 }
                 if (deliver && frameCallback_ &&
                     frameCallback_(texture.Get(), contentSize.Width, contentSize.Height, frameTimeHns, {})) {
@@ -715,6 +734,10 @@ void WgcSession::retireCleanWindowFrame() {
     if (status == MFEncoder::FrameWriteStatus::Written) {
         popupOverlayOnOutput_ = false;
         windowFramePending_ = windowFrameTimeHns_ > submittedWindowFrameTimeHns_;
+        if (pendingWindowFrameBeforePause_ &&
+            pendingWindowFrameBeforePause_->timestampHns <= submittedWindowFrameTimeHns_) {
+            pendingWindowFrameBeforePause_.reset();
+        }
         windowFrameRestoreTimeHns_ = 0;
     }
     cleanWindowFrameReceipt_.reset();

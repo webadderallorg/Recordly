@@ -17,6 +17,7 @@
 #include <functional>
 #include <atomic>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -120,6 +121,12 @@ private:
     ComPtr<ID3D11Texture2D> compositedFrame_;
     winrt::Windows::Graphics::SizeInt32 windowFrameSize_{};
     int64_t windowFrameTimeHns_ = 0;
+    struct PendingWindowFrame {
+        ComPtr<ID3D11Texture2D> texture;
+        winrt::Windows::Graphics::SizeInt32 size;
+        int64_t timestampHns;
+    };
+    std::optional<PendingWindowFrame> pendingWindowFrameBeforePause_;
     int64_t lastCompositeTimeHns_ = 0;
     int64_t lastDeliveredTimeHns_ = 0;
     int64_t preferPopupFramesUntilHns_ = 0;
