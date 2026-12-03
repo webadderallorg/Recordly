@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { LegalLinks } from "@/components/billing/LegalLinks";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
-import { SignOut } from "@/components/ui/icons";
+import { Check, Copy, SignOut } from "@/components/ui/icons";
 import { RecordlyDemoVideo } from "@/components/ui/RecordlyDemoVideo";
 import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
@@ -530,23 +530,29 @@ export function RecordlySignInDialog({
 						</>
 					)}
 					{browserSignIn && showSignInForm && (
-						<Alert
-							role={browserWarning ? "alert" : "status"}
-							status={browserWarning ? "warning" : "default"}
-						>
-							<Alert.Indicator />
-							<Alert.Content>
-								<Alert.Description>{ot(browserMessage)}</Alert.Description>
-								<Button
-									size="sm"
-									variant="secondary"
-									className="self-start"
-									onPress={() => void copySignInLink(browserSignIn.url)}
-								>
-									{ot("copySignInLink")}
-								</Button>
-							</Alert.Content>
-						</Alert>
+						<div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg border border-border px-3 py-2">
+							<p
+								role={browserWarning ? "alert" : "status"}
+								className={`min-w-0 flex-1 basis-36 text-xs leading-relaxed ${
+									browserWarning ? "text-warning" : "text-muted"
+								}`}
+							>
+								{ot(browserMessage)}
+							</p>
+							<Button
+								size="sm"
+								variant="ghost"
+								className="h-8 shrink-0 gap-1.5 px-2"
+								onPress={() => void copySignInLink(browserSignIn.url)}
+							>
+								{browserSignIn.copyStatus === "copied" ? (
+									<Check size={14} aria-hidden="true" />
+								) : (
+									<Copy size={14} aria-hidden="true" />
+								)}
+								{ot("copySignInLink")}
+							</Button>
+						</div>
 					)}
 					{message ? (
 						<Alert
