@@ -5,6 +5,7 @@ import {
 	detectDistroFamily,
 	formatCargoBuildFailure,
 	PORTAL_CURSOR_INSTALL_COMMANDS,
+	RUST_PACKAGE_COMMANDS,
 } from "../scripts/portal-cursor-deps.mjs";
 
 describe("detectDistroFamily", () => {
@@ -85,6 +86,25 @@ describe("buildPortalCursorInstallInstructions", () => {
 		expect(message.indexOf("rustup")).toBeLessThan(message.indexOf("apt-get"));
 	});
 
+	it("offers pacman or rustup as alternatives on Arch, and installs Rust once", () => {
+		const message = buildPortalCursorInstallInstructions({
+			cargoAvailable: false,
+			osReleaseText: "ID=arch\n",
+		});
+
+		expect(message).toContain("Install Rust (cargo) with either:");
+		expect(message).toContain(RUST_PACKAGE_COMMANDS.arch);
+		expect(message).toContain("or rustup:");
+		expect(message.match(/pacman -S --needed rust\b/g)).toHaveLength(1);
+		expect(PORTAL_CURSOR_INSTALL_COMMANDS.arch).not.toMatch(/\brust\b/);
+	});
+
+	it("never puts Rust in the native library commands", () => {
+		for (const command of Object.values(PORTAL_CURSOR_INSTALL_COMMANDS)) {
+			expect(command).not.toMatch(/\b(rust|cargo)\b/);
+		}
+	});
+
 	it("leaves out the Rust step when cargo is installed", () => {
 		const message = buildPortalCursorInstallInstructions({
 			cargoAvailable: true,
@@ -99,7 +119,10 @@ describe("buildPortalCursorInstallInstructions", () => {
 describe("formatCargoBuildFailure", () => {
 	const compilerMessage = JSON.stringify({
 		reason: "compiler-message",
-		message: { rendered: "error[E0425]: cannot find value `frame` in this scope\n --> src/main.rs:42:9" },
+		message: {
+			rendered:
+				"error[E0425]: cannot find value `frame` in this scope\n --> src/main.rs:42:9",
+		},
 	});
 
 	it("repeats the compiler diagnostic instead of package hints", () => {
@@ -111,8 +134,10 @@ describe("formatCargoBuildFailure", () => {
 
 		expect(message).toContain("exit code 101");
 		expect(message).toContain("error[E0425]: cannot find value `frame`");
-		expect(message).toContain("not a missing package");
-		expect(message).not.toMatch(/Missing build dependencies|apt-get|pacman/);
+		expect(message).toContain("dependency checks passed");
+		expect(message).not.toMatch(
+			/not a missing package|Missing build dependencies|apt-get|pacman/,
+		);
 	});
 
 	it("falls back to the stderr tail when cargo emitted no JSON diagnostics", () => {

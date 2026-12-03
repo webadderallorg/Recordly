@@ -6,10 +6,22 @@ import { readFileSync } from "node:fs";
  */
 export const PORTAL_CURSOR_INSTALL_COMMANDS = {
 	debian: "sudo apt-get install -y pkg-config libpipewire-0.3-dev libspa-0.2-dev libclang-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev",
-	arch: "sudo pacman -S --needed rust clang pkgconf pipewire gstreamer gst-plugins-base-libs",
-	fedora: "sudo dnf install -y rust cargo clang-devel pkgconf-pkg-config pipewire-devel gstreamer1-devel gstreamer1-plugins-base-devel",
-	suse: "sudo zypper install -y rust cargo clang-devel pkgconf pipewire-devel gstreamer-devel gstreamer-plugins-base-devel",
+	arch: "sudo pacman -S --needed clang pkgconf pipewire gstreamer gst-plugins-base-libs",
+	fedora: "sudo dnf install -y clang-devel pkgconf-pkg-config pipewire-devel gstreamer1-devel gstreamer1-plugins-base-devel",
+	suse: "sudo zypper install -y clang-devel pkgconf pipewire-devel gstreamer-devel gstreamer-plugins-base-devel",
 };
+
+/**
+ * Distribution packages for Rust, offered as an alternative to rustup. Debian
+ * and Ubuntu are left out: their rustc often lags the crate's minimum version.
+ */
+export const RUST_PACKAGE_COMMANDS = {
+	arch: "sudo pacman -S --needed rust",
+	fedora: "sudo dnf install -y rust cargo",
+	suse: "sudo zypper install -y rust cargo",
+};
+
+const RUSTUP_COMMAND = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh";
 
 const FAMILY_IDS = {
 	debian: ["debian", "ubuntu", "linuxmint", "pop", "elementary", "zorin", "neon", "raspbian"],
@@ -95,14 +107,19 @@ export function buildPortalCursorInstallInstructions({
 				([name, command]) => `  ${name}: ${command}`,
 			);
 
-	// The apt packages carry no Rust toolchain, and distro rustc builds can lag
-	// the crate's MSRV, so a missing cargo always gets its own rustup step.
+	// Rust gets its own step with exactly one way to install it: the distro
+	// package where it is recent enough, or rustup. The native library
+	// commands never include Rust, so nothing is installed twice.
+	const rustPackage = family ? RUST_PACKAGE_COMMANDS[family] : undefined;
 	const rustStep = cargoAvailable
 		? []
-		: [
-				"Install Rust (cargo) first, from https://rustup.rs:",
-				"  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh",
-			];
+		: rustPackage
+			? [
+					"Install Rust (cargo) with either:",
+					`  ${rustPackage}`,
+					`  or rustup: ${RUSTUP_COMMAND}`,
+				]
+			: ["Install Rust (cargo) from https://rustup.rs:", `  ${RUSTUP_COMMAND}`];
 
 	return [
 		"Missing build dependencies for recordly-portal-cursor.",
@@ -120,9 +137,9 @@ export function buildPortalCursorInstallInstructions({
 }
 
 /**
- * Builds the error for a cargo build that failed after every dependency check
- * passed. That is a compile problem, not a missing package, so it repeats the
- * compiler's own diagnostics rather than the package install hints.
+ * Builds the error for a cargo build that failed after the up-front dependency
+ * checks passed. Those checks cannot see everything (libclang, for one), so it
+ * makes no claim about the cause and repeats cargo's own error instead.
  */
 export function formatCargoBuildFailure({
 	binaryName,
@@ -151,8 +168,9 @@ export function formatCargoBuildFailure({
 
 	const diagnostics = rendered.length > 0 ? rendered.join("\n") : String(stderrTail).trimEnd();
 	return [
-		`cargo build failed for ${binaryName} (exit code ${status ?? "unknown"}).`,
-		"Every dependency check passed, so this is a compile error, not a missing package.",
-		diagnostics ? `Compiler output:\n${diagnostics}` : "See the cargo output above for the error.",
+		`The dependency checks passed, but cargo build failed for ${binaryName} (exit code ${status ?? "unknown"}).`,
+		diagnostics
+			? `Compiler output:\n${diagnostics}`
+			: "See cargo's output above for the error.",
 	].join("\n");
 }
