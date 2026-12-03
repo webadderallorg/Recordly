@@ -14,6 +14,27 @@ interface UseAudioRegionCommandsParams {
 	nextAudioIdRef: MutableRefObject<number>;
 }
 
+/**
+ * Trimming the start edge keeps the end fixed, so the trimmed amount must be
+ * skipped in the source audio; moving the region keeps the source offset.
+ */
+export function getAudioSpanUpdate(
+	region: AudioRegion,
+	span: Span,
+): Pick<AudioRegion, "startMs" | "endMs" | "sourceStartMs"> {
+	const startMs = Math.round(span.start);
+	const endMs = Math.round(span.end);
+	const currentSourceStartMs = region.sourceStartMs ?? 0;
+	const isStartTrim = endMs === region.endMs && startMs !== region.startMs;
+	return {
+		startMs,
+		endMs,
+		sourceStartMs: isStartTrim
+			? Math.max(0, currentSourceStartMs + startMs - region.startMs)
+			: currentSourceStartMs,
+	};
+}
+
 export function useAudioRegionCommands({
 	setSelectedClipId,
 	setAudioRegions,
@@ -89,8 +110,7 @@ export function useAudioRegionCommands({
 					region.id === id
 						? {
 								...region,
-								startMs: Math.round(span.start),
-								endMs: Math.round(span.end),
+								...getAudioSpanUpdate(region, span),
 								...(normalizedTrackIndex === undefined
 									? {}
 									: { trackIndex: normalizedTrackIndex }),

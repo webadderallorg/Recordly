@@ -595,6 +595,8 @@ export interface AudioRegion {
 	startMs: number;
 	endMs: number;
 	audioPath: string;
+	/** Offset into the audio file where playback begins (set by trimming the region start). */
+	sourceStartMs?: number;
 	volume: number;
 	normalize?: boolean;
 	trackIndex?: number;
