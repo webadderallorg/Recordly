@@ -1,5 +1,6 @@
 import { Input, ProgressBar, TextArea } from "@heroui/react";
 import { ArrowClockwise, Export, LinkSimple } from "@phosphor-icons/react";
+import { useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { LocalizedError } from "@/components/feedback/LocalizedError";
@@ -21,11 +22,17 @@ import { SharedRecordings } from "./SharedRecordings";
 import {
 	notifyShareCapacityChanged,
 	PLUS_REQUIRED_MESSAGE,
+	RECORDING_LIMIT_MESSAGE,
 	STORAGE_FULL_MESSAGE,
 } from "./shareCapacity";
 import { useCloudShareController } from "./useCloudShareController";
 
-export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement | null }) {
+export function CloudShareButton(
+	props: Props & {
+		inlineContainer?: HTMLElement | null;
+		onShareUrlChange?: (url: string | undefined) => void;
+	},
+) {
 	const {
 		onRegenerate,
 		filePath,
@@ -36,6 +43,7 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 		inline = false,
 		onRequestSignIn,
 		inlineContainer,
+		onShareUrlChange,
 	} = props;
 	const { t: uiText } = useUiLocale();
 	const { t } = useI18n();
@@ -61,6 +69,7 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 		capacityError,
 		verifiedCapacity,
 		requiresPlus,
+		recordingLimitReached,
 		offerUpgrade,
 		sessionRecovery,
 		handleOpenChange,
@@ -70,7 +79,13 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 		openShareUrl,
 	} = useCloudShareController(props);
 
-	const storageFull = t("editor.cloud.storageFull", STORAGE_FULL_MESSAGE);
+	useLayoutEffect(() => {
+		onShareUrlChange?.(shareUrl);
+		return () => onShareUrlChange?.(undefined);
+	}, [onShareUrlChange, shareUrl]);
+	const storageFull = recordingLimitReached
+		? t("editor.cloud.recordingLimit", RECORDING_LIMIT_MESSAGE)
+		: t("editor.cloud.storageFull", STORAGE_FULL_MESSAGE);
 	const currentCapacityError =
 		capacityIdentity === currentCapacityIdentity ? capacityError : undefined;
 	const form = uploading ? (

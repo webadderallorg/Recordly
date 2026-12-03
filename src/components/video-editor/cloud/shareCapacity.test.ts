@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { invalidateCloudBillingReads } from "./cloudBillingReads";
+import { PUBLIC_BILLING_ENDPOINT } from "./endpoint";
 import { checkShareCapacity } from "./shareCapacity";
 
 afterEach(() => {
@@ -40,6 +41,34 @@ it("blocks a Free account even when the legacy status reports available slots", 
 	expect(manage).not.toHaveBeenCalled();
 });
 
+it.each([
+	404, 405, 501,
+])("uses the existing self-hosted recording cap without billing (%s)", async (httpStatus) => {
+	const endpoint = "https://self-hosted.example.test/api/upload";
+	const manage = mockList({ success: true, videos: Array(4).fill({ ready: true }) });
+	window.electronAPI.cloudBilling = vi.fn().mockResolvedValue({ success: false, httpStatus });
+	expect(await checkShareCapacity(endpoint, "token")).toEqual({ available: true });
+	expect(manage).toHaveBeenCalledWith({ endpoint, token: "token", action: "list" });
+	manage.mockResolvedValue({ success: true, videos: Array(5).fill({ ready: true }) });
+	expect(await checkShareCapacity(endpoint, "token", undefined, true)).toEqual({
+		available: false,
+		recordingLimitReached: true,
+	});
+});
+
+it("uses the refreshed token when the self-hosted list rejects authentication", async () => {
+	const manage = mockList({ success: true, videos: [] });
+	window.electronAPI.cloudBilling = vi
+		.fn()
+		.mockResolvedValue({ success: false, httpStatus: 404 });
+	manage.mockResolvedValueOnce({ success: false, httpStatus: 401 });
+	const refresh = vi.fn().mockResolvedValue("refreshed");
+	const endpoint = "https://self-hosted.example.test/api/upload";
+	expect(await checkShareCapacity(endpoint, "expired", refresh)).toEqual({ available: true });
+	expect(manage).toHaveBeenLastCalledWith({ endpoint, token: "refreshed", action: "list" });
+	expect(refresh).toHaveBeenCalledOnce();
+});
+
 it("recovers a rejected session once and verifies the refreshed token", async () => {
 	const billing = vi
 		.fn()
@@ -48,12 +77,12 @@ it("recovers a rejected session once and verifies the refreshed token", async ()
 	const manage = mockList({ success: true, videos: [] });
 	window.electronAPI.cloudBilling = billing;
 	const refresh = vi.fn().mockResolvedValue("refreshed");
-	await expect(
-		checkShareCapacity("https://example.test/api/upload", "expired", refresh),
-	).rejects.toThrow("Not found");
+	await expect(checkShareCapacity(PUBLIC_BILLING_ENDPOINT, "expired", refresh)).rejects.toThrow(
+		"Not found",
+	);
 	expect(refresh).toHaveBeenCalledTimes(1);
 	expect(billing).toHaveBeenLastCalledWith({
-		endpoint: "https://example.test/api/upload",
+		endpoint: PUBLIC_BILLING_ENDPOINT,
 		token: "refreshed",
 		action: "status",
 	});
@@ -105,7 +134,7 @@ it("asks for email confirmation without trying to refresh a valid session", asyn
 it.each([404, 405, 501])("fails closed when billing is unsupported (%s)", async (httpStatus) => {
 	const manage = mockList({ success: true, videos: [] });
 	window.electronAPI.cloudBilling = vi.fn().mockResolvedValue({ success: false, httpStatus });
-	await expect(checkShareCapacity("https://example.test/api/upload", "token")).rejects.toThrow(
+	await expect(checkShareCapacity(PUBLIC_BILLING_ENDPOINT, "token")).rejects.toThrow(
 		"Could not check cloud storage",
 	);
 	expect(manage).not.toHaveBeenCalled();

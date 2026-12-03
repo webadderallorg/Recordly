@@ -3,7 +3,8 @@ import type { CloudBillingResult } from "@/types/cloudBilling";
 export function fixturePlusStatus(
 	recordings = 0,
 	storageLimitBytes: number | null = null,
-): CloudBillingResult {
+	storageBytes = 0,
+) {
 	return {
 		success: true,
 		billing: {
@@ -20,8 +21,8 @@ export function fixturePlusStatus(
 			recordings,
 			recordingLimit: null,
 			maxRecordingBytes: 1e10,
-			storageBytes: recordings,
+			storageBytes,
 			storageLimitBytes,
 		},
-	};
+	} satisfies CloudBillingResult;
 }

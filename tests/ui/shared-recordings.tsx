@@ -30,8 +30,8 @@ if (new URLSearchParams(location.search).has("capacity")) {
 }
 window.electronAPI = {
 	cloudBilling: async () => {
-		const count = recordings.length;
-		return fixturePlusStatus(count, 5);
+		const storageBytes = recordings.reduce((total, recording) => total + recording.size, 0);
+		return fixturePlusStatus(recordings.length, 280 * 1024 * 1024, storageBytes);
 	},
 	onCloudShareProgress: () => () => undefined,
 	openExternalUrl: async (url: string) => {

@@ -16,7 +16,10 @@ import {
 	invalidateCloudBillingReads,
 	readCloudBilling,
 } from "@/components/video-editor/cloud/cloudBillingReads";
-import { CLOUD_SHARE_ENDPOINT } from "@/components/video-editor/cloud/endpoint";
+import {
+	CLOUD_SHARE_ENDPOINT,
+	PUBLIC_BILLING_ENDPOINT,
+} from "@/components/video-editor/cloud/endpoint";
 import { subscribeShareCapacityChanges } from "@/components/video-editor/cloud/shareCapacity";
 import { translate } from "@/contexts/I18nContext";
 import { recoverBillingSession } from "@/lib/auth/recoverBillingSession";
@@ -31,7 +34,6 @@ import { type CachedCloudUsage, readUsageCache, writeUsageCache } from "./usageC
 type Status = ReturnType<typeof parseCloudBillingStatus>;
 type Catalog = ReturnType<typeof parseCloudBillingCatalog>;
 type AccountOwner = { userId: string | undefined };
-const PUBLIC_BILLING_ENDPOINT = "https://videos.recordly.dev/api/upload";
 const usePublicPreviewCatalog =
 	import.meta.env.DEV && !import.meta.env.VITE_CLOUD_SHARE_ENDPOINT?.trim();
 

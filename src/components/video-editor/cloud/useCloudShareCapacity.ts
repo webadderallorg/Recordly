@@ -232,6 +232,7 @@ export function useCloudShareCapacity({
 		currentCapacityIdentity,
 		verifiedCapacity: verifiedCapacity?.available ?? null,
 		requiresPlus: verifiedCapacity?.requiresPlus === true,
+		recordingLimitReached: verifiedCapacity?.recordingLimitReached === true,
 		signInRequired,
 		sessionRecovery,
 		recoverSession,

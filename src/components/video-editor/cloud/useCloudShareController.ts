@@ -19,6 +19,7 @@ import {
 	checkShareCapacity,
 	notifyShareCapacityChanged,
 	PLUS_REQUIRED_MESSAGE,
+	RECORDING_LIMIT_MESSAGE,
 	STORAGE_FULL_MESSAGE,
 } from "./shareCapacity";
 import { useCloudShareCapacity } from "./useCloudShareCapacity";
@@ -210,6 +211,7 @@ export function useCloudShareController(props: Props) {
 		currentCapacityIdentity,
 		verifiedCapacity,
 		requiresPlus,
+		recordingLimitReached,
 		signInRequired,
 		sessionRecovery,
 		recoverSession,
@@ -331,7 +333,11 @@ export function useCloudShareController(props: Props) {
 				return;
 			}
 			if (!capacity.available)
-				throw new Error(t("editor.cloud.storageFull", STORAGE_FULL_MESSAGE));
+				throw new Error(
+					capacity.recordingLimitReached
+						? t("editor.cloud.recordingLimit", RECORDING_LIMIT_MESSAGE)
+						: t("editor.cloud.storageFull", STORAGE_FULL_MESSAGE),
+				);
 			if (cancelRequestedRef.current) return;
 			const nextUploadId = crypto.randomUUID();
 			setUploadId(nextUploadId);
@@ -495,6 +501,7 @@ export function useCloudShareController(props: Props) {
 		capacityError,
 		verifiedCapacity,
 		requiresPlus,
+		recordingLimitReached,
 		offerUpgrade: knownFree || requiresPlus ? upgrade.current : undefined,
 		sessionRecovery,
 		handleOpenChange,

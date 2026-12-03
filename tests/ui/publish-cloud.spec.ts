@@ -1,5 +1,25 @@
 import { expect, test } from "@playwright/test";
 
+test("Free owners can reopen and copy an existing project link", async ({ page }) => {
+	const url = "https://example.test/s/existing";
+	await page.addInitScript((url) => {
+		localStorage.setItem(
+			"recordly.project-share-links.v1",
+			JSON.stringify({
+				"/fixture.recordly": { url, accountId: "fixture-account", revision: "revision-1" },
+			}),
+		);
+	}, url);
+	await page.goto("/tests/ui/publish.html?free&saved");
+	await expect(page.getByTestId("fixture-plan")).toHaveText("free");
+	await page.getByRole("button", { name: "Publish", exact: true }).click();
+	await page.getByRole("row", { name: "Create share link", exact: true }).click();
+	await page.getByRole("button", { name: "Copy link", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute("data-copied-share-url", url);
+	await expect(page.getByTestId("fixture-pricing-open")).toHaveText("false");
+	await expect(page.locator("html")).not.toHaveAttribute("data-upload-started");
+});
+
 for (const full of [false, true]) {
 	test(`Share is immediately clickable while quota is pending (${full ? "full" : "available"})`, async ({
 		page,

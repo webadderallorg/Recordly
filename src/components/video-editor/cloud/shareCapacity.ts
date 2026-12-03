@@ -1,7 +1,11 @@
 import { translate } from "@/i18n/runtime";
 import { type CloudBillingResult, parseCloudBillingStatus } from "@/types/cloudBilling";
 import { invalidateCloudBillingReads, readCloudBilling } from "./cloudBillingReads";
+import { isSelfHostedShareEndpoint } from "./endpoint";
 
+const LEGACY_RECORDING_LIMIT = 5;
+export const RECORDING_LIMIT_MESSAGE =
+	"You have 5 cloud recordings. Delete one from Shared before sharing another.";
 export const PLUS_REQUIRED_MESSAGE = "Recordly Plus is required to create cloud shares.";
 export const STORAGE_FULL_MESSAGE =
 	"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.";
@@ -9,6 +13,7 @@ export const STORAGE_FULL_MESSAGE =
 export interface ShareCapacity {
 	available: boolean;
 	requiresPlus?: true;
+	recordingLimitReached?: true;
 }
 
 export class ShareSignInRequiredError extends Error {
@@ -35,6 +40,19 @@ function requiresSignIn(result: { error?: string; httpStatus?: number }): boolea
 	);
 }
 
+function capacityError(result: { error?: string; httpStatus?: number }): Error {
+	if (requiresSignIn(result)) return new ShareSignInRequiredError();
+	if (/confirm your email/i.test(result.error ?? ""))
+		return new ShareEmailVerificationRequiredError();
+	return new Error(
+		result.error ||
+			translate(
+				"editor.cloud.checkStorageFailed",
+				"Could not check cloud storage. Try again.",
+			),
+	);
+}
+
 export async function checkShareCapacity(
 	endpoint: string,
 	token: string,
@@ -57,18 +75,40 @@ async function readShareCapacity(
 	token: string,
 	fresh: boolean,
 ): Promise<ShareCapacity> {
-	const result: CloudBillingResult = await readCloudBilling(endpoint, "status", token, fresh);
+	const selfHosted = isSelfHostedShareEndpoint(endpoint);
+	let result: CloudBillingResult;
+	try {
+		result =
+			selfHosted && typeof window.electronAPI.cloudBilling !== "function"
+				? { success: false, httpStatus: 404 }
+				: await readCloudBilling(endpoint, "status", token, fresh);
+	} catch (error) {
+		if (
+			!selfHosted ||
+			!(error instanceof Error) ||
+			!/No handler registered for ['"]cloud-billing['"]$/.test(error.message)
+		)
+			throw error;
+		result = { success: false, httpStatus: 404 };
+	}
 	if (!result.success) {
-		if (requiresSignIn(result)) throw new ShareSignInRequiredError();
-		if (/confirm your email/i.test(result.error ?? ""))
-			throw new ShareEmailVerificationRequiredError();
-		throw new Error(
-			result.error ||
-				translate(
-					"editor.cloud.checkStorageFailed",
-					"Could not check cloud storage. Try again.",
-				),
-		);
+		if (
+			!selfHosted ||
+			requiresSignIn(result) ||
+			/confirm your email/i.test(result.error ?? "") ||
+			![404, 405, 501].includes(result.httpStatus ?? 0)
+		)
+			throw capacityError(result);
+		// The self-hosted worker has no billing route. Keep its original list-based cap.
+		const library = await window.electronAPI.cloudShareManage({
+			endpoint,
+			token,
+			action: "list",
+		});
+		if (!library.success || !Array.isArray(library.videos)) throw capacityError(library);
+		return library.videos.length < LEGACY_RECORDING_LIMIT
+			? { available: true }
+			: { available: false, recordingLimitReached: true };
 	}
 	const { billing, usage } = parseCloudBillingStatus(result);
 	if (billing.plan !== "pro") return { available: false, requiresPlus: true };
