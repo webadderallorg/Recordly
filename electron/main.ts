@@ -44,6 +44,7 @@ import {
 	killWindowsCaptureProcess,
 	registerIpcHandlers,
 } from "./ipc/handlers";
+import { prewarmMonitorHandles } from "./ipc/monitorResolver";
 import { recordingFocus } from "./ipc/recording/focus";
 import { clearRecordingTrashUndo } from "./ipc/recording/library";
 import { setRecordingZoomShortcutActive } from "./ipc/recording/zoomShortcut";
@@ -565,6 +566,7 @@ function createRecordingControls() {
 	try {
 		const createdHudWindow = createHudOverlayWindow();
 		mainWindow = createdHudWindow;
+		prewarmMonitorHandles();
 		createdHudWindow.once("closed", () => {
 			recordingFocus.stop();
 			if (mainWindow === createdHudWindow) {

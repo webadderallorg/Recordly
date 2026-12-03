@@ -174,6 +174,8 @@ function LaunchWindowContent() {
 
 	const useRecordingShape = dragX11Window && (recording || restarting || finalizing);
 	useEffect(() => {
+		let lastReportKey: string | null = null;
+		let pendingFrame: number | null = null;
 		const reportInteractiveBounds = () => {
 			const interactiveBounds = getHudInteractiveBounds(document);
 			const recordingShape = useRecordingShape
@@ -184,16 +186,25 @@ function LaunchWindowContent() {
 						}),
 					)
 				: undefined;
-			window.electronAPI?.hudOverlaySetInteractiveBounds?.(
-				interactiveBounds.map((rect) => ({
-					left: window.screenX + rect.left,
-					top: window.screenY + rect.top,
-					right: window.screenX + rect.right,
-					bottom: window.screenY + rect.bottom,
-					shape: rect.shape,
-				})),
-				recordingShape,
-			);
+			const screenBounds = interactiveBounds.map((rect) => ({
+				left: window.screenX + rect.left,
+				top: window.screenY + rect.top,
+				right: window.screenX + rect.right,
+				bottom: window.screenY + rect.bottom,
+				shape: rect.shape,
+			}));
+			// The timer and mouse moves fire constantly; only cross the IPC boundary on a change.
+			const reportKey = JSON.stringify([screenBounds, recordingShape]);
+			if (reportKey === lastReportKey) return;
+			lastReportKey = reportKey;
+			window.electronAPI?.hudOverlaySetInteractiveBounds?.(screenBounds, recordingShape);
+		};
+		const scheduleInteractiveBoundsReport = () => {
+			if (pendingFrame !== null) return;
+			pendingFrame = window.requestAnimationFrame(() => {
+				pendingFrame = null;
+				reportInteractiveBounds();
+			});
 		};
 
 		reportInteractiveBounds();
@@ -205,14 +216,15 @@ function LaunchWindowContent() {
 		if (recordingWebcamPreviewContainerRef.current) {
 			resizeObserver.observe(recordingWebcamPreviewContainerRef.current);
 		}
-		window.addEventListener("mousemove", reportInteractiveBounds);
-		window.addEventListener("resize", reportInteractiveBounds);
+		window.addEventListener("mousemove", scheduleInteractiveBoundsReport);
+		window.addEventListener("resize", scheduleInteractiveBoundsReport);
 
 		return () => {
 			window.clearInterval(boundsTimer);
+			if (pendingFrame !== null) window.cancelAnimationFrame(pendingFrame);
 			resizeObserver.disconnect();
-			window.removeEventListener("mousemove", reportInteractiveBounds);
-			window.removeEventListener("resize", reportInteractiveBounds);
+			window.removeEventListener("mousemove", scheduleInteractiveBoundsReport);
+			window.removeEventListener("resize", scheduleInteractiveBoundsReport);
 			window.electronAPI?.hudOverlaySetInteractiveBounds?.(null);
 		};
 	}, [useRecordingShape, recordingWebcamPreviewContainerRef]);

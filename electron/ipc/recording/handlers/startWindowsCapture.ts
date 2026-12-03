@@ -2,7 +2,8 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { app } from "electron";
-import { getMonitorHandles } from "../../monitorResolver";
+import { isWindowCaptureSource } from "../../../../src/shared/captureSourceKind";
+import { getMonitorHandles, getMonitorLayoutKey } from "../../monitorResolver";
 import { getWindowsCaptureExePath } from "../../paths/binaries";
 import {
 	setNativeScreenRecordingActive,
@@ -91,6 +92,7 @@ export async function startWindowsCapture(
 		let orphanedMicAudioPath: string | null = null;
 
 		const browserMicFallbackRequested = shouldStartWindowsBrowserMicrophoneFallback(options);
+		const monitorLayoutKey = isWindowCaptureSource(source) ? undefined : getMonitorLayoutKey();
 		const captureTarget = resolveWindowsCaptureTarget(
 			source,
 			getScreen().getAllDisplays(),
@@ -117,7 +119,12 @@ export async function startWindowsCapture(
 		} else {
 			// Windows Graphics Capture (WGC) requires a raw HMONITOR handle.
 			// We attempt to resolve the handle by matching the physical coordinates of the target display.
-			const monitors = getMonitorHandles();
+			const monitors = await getMonitorHandles();
+			// A moved or reconnected display can put a different monitor at the old coordinates.
+			if (getMonitorLayoutKey() !== monitorLayoutKey) {
+				return { success: false, displayChanged: true };
+			}
+
 			const matchedMonitor = monitors.find(
 				(monitor) =>
 					monitor.x === Math.round(captureTarget.bounds.x) &&
