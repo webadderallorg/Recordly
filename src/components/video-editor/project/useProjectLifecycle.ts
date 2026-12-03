@@ -17,13 +17,12 @@ import {
 	createProjectData,
 	deriveNextId,
 	fromFileUrl,
-	getDefaultBorderRadiusPercent,
-	legacyBorderRadiusPixelsToPercent,
 	normalizeProjectEditor,
 	resolveVideoUrl,
 	stripPersistedDevMotionBlurSettings,
 	validateProjectData,
 } from "../projectPersistence";
+import { migrateLegacyBorderRadius } from "../projectPersistenceUtils";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useProjectState } from "../state/useProjectState";
 import type { useTimelineState } from "../state/useTimelineState";
@@ -93,9 +92,7 @@ export function useProjectLifecycle(input: Input) {
 				...persistedEditor,
 				borderRadius:
 					loadedProject.version < 2 && typeof persistedEditor.borderRadius === "number"
-						? persistedEditor.borderRadius === 0
-							? getDefaultBorderRadiusPercent()
-							: legacyBorderRadiusPixelsToPercent(persistedEditor.borderRadius)
+						? migrateLegacyBorderRadius(persistedEditor.borderRadius)
 						: persistedEditor.borderRadius,
 			});
 			const hasSavedClipSequence = Array.isArray(persistedEditor.clipRegions);
