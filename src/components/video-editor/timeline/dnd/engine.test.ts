@@ -316,3 +316,24 @@ it("keeps the right edge fixed when resizing an audio span", () => {
 		end: 6000,
 	});
 });
+
+it.each([
+	{ start: 2200, end: 2800 },
+	{ start: 2999, end: 3000 },
+])("keeps an audio trim against a preceding region ending at $end", (sibling) => {
+	const config = {
+		totalMs: 8000,
+		minItemDurationMs: 500,
+		allRegionSpans: [
+			{ id: "audio-1", rowId: "row-audio-0", start: 3000, end: 6000, minResizeStartMs: 2000 },
+			{ id: "previous", rowId: "row-audio-0", ...sibling },
+		],
+		hasOverlap: (span: { start: number; end: number }) =>
+			span.start < sibling.end && sibling.start < span.end,
+	};
+
+	expect(resolveResizeEnd("audio-1", { start: 0, end: 6000 }, config)).toEqual({
+		start: sibling.end,
+		end: 6000,
+	});
+});
