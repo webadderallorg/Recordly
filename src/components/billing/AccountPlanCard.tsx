@@ -113,7 +113,7 @@ export function AccountPlanCard() {
 			{(needsSignIn || showManage || canUpgrade || pending || canRetry) && (
 				<Card.Footer className="flex-wrap justify-start gap-2">
 					{needsSignIn ? (
-						<Button size="sm" variant="secondary" onPress={openPricing}>
+						<Button size="sm" variant="secondary" onPress={() => openPricing()}>
 							{t("billing.signIn", "Sign in to continue")}
 						</Button>
 					) : showManage ? (

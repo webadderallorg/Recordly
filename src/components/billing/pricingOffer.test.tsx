@@ -4,7 +4,9 @@ import { type CloudBillingPrice, parseCloudBillingCatalog } from "@/types/cloudB
 import {
 	getDiscountMonths,
 	getDiscountPercent,
+	getOfferedIntervals,
 	getPlusPrice,
+	getYearlySavingsPercent,
 	hasVerifiedCheckoutPrice,
 } from "./pricingOffer";
 
@@ -170,5 +172,39 @@ describe("weekly upload allowance", () => {
 		Number.MAX_SAFE_INTEGER + 1,
 	])("rejects invalid allowance %s", (value) => {
 		expect(() => parse([], value)).toThrow(/plan limits/);
+	});
+});
+
+describe("yearly billing", () => {
+	const monthly: CloudBillingPrice = { interval: "monthly", currency: "usd", unitAmount: 1000 };
+	const yearly: CloudBillingPrice = { interval: "yearly", currency: "usd", unitAmount: 9600 };
+	it("lists catalog intervals before status and only server-verified ones after", () => {
+		const catalog = { prices: [monthly, yearly] };
+		expect(getOfferedIntervals(catalog, undefined)).toEqual(["monthly", "yearly"]);
+		expect(getOfferedIntervals({ prices: [monthly] }, undefined)).toEqual(["monthly"]);
+		expect(
+			getOfferedIntervals(catalog, {
+				checkoutIntervals: ["monthly"],
+				prices: [monthly, yearly],
+			}),
+		).toEqual(["monthly"]);
+		expect(
+			getOfferedIntervals(catalog, {
+				checkoutIntervals: ["monthly", "yearly"],
+				prices: [monthly, { ...yearly, unitAmount: 9900 }],
+			}),
+		).toEqual(["monthly"]);
+	});
+	it("states the yearly saving at renewal prices, rounded down", () => {
+		expect(getYearlySavingsPercent({ prices: [monthly, yearly] })).toBe(20);
+		expect(
+			getYearlySavingsPercent({
+				prices: [{ ...monthly, unitAmount: 600, regularUnitAmount: 1000 }, yearly],
+			}),
+		).toBe(20);
+		expect(
+			getYearlySavingsPercent({ prices: [monthly, { ...yearly, unitAmount: 12000 }] }),
+		).toBe(null);
+		expect(getYearlySavingsPercent({ prices: [monthly] })).toBe(null);
 	});
 });

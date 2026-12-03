@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
+import { useScopedT } from "@/contexts/I18nContext";
 import { loadAppSetting, saveAppSetting } from "@/lib/appSettings";
-import { useOptionalBilling } from "./BillingProvider";
+import { type UpgradeReason, useOptionalBilling } from "./BillingProvider";
 
 const EXPORT_UPGRADE_PROMPT_DELAY_MS = 1_500;
 const EXPORT_UPGRADE_PROMPT_COOLDOWN_MS = 120_000;
@@ -22,6 +23,18 @@ export function isKnownFreePlan({ loading, signedIn, plan }: BillingSnapshot): b
 	if (loading) return false;
 	if (!signedIn) return true;
 	return plan != null && plan !== "pro";
+}
+
+export function useUpgradeHeading(reason: UpgradeReason | null, fallback: string) {
+	const t = useScopedT("billing");
+	switch (reason) {
+		case "share":
+			return t("upgradeHeadingShare", "Get Plus to share");
+		case "commercial":
+			return t("upgradeHeadingCommercial", "Get Plus for commercial use");
+		default:
+			return fallback;
+	}
 }
 
 /**

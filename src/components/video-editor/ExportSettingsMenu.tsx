@@ -372,7 +372,7 @@ export function ExportSettingsMenu({
 							<Button
 								variant="link"
 								className="inline h-auto min-h-0 p-0 text-xs text-accent no-underline hover:underline"
-								onClick={() => billing?.openPricing()}
+								onClick={() => billing?.openPricing("commercial")}
 							>
 								{tBilling("upgradeShort", "Upgrade")}
 							</Button>{" "}

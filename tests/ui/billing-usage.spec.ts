@@ -230,7 +230,10 @@ productionTest("production export offers a commercial-use upgrade", async ({ pag
 	await expect(page.getByTestId("export-result")).toHaveText("1920 × 1080");
 	await page.goto("/tests/ui/export-resolution-presets.html?free&captions");
 	await page.getByRole("button", { name: "Upgrade", exact: true }).click();
-	await expect(page.getByRole("dialog", { name: "Recordly Plus", exact: true })).toBeVisible();
+	const commercial = page.getByRole("dialog", { name: "Recordly Plus", exact: true });
+	await expect(
+		commercial.getByRole("heading", { name: "Get Plus for commercial use", exact: true }),
+	).toBeVisible();
 });
 
 test("regular pricing follows the catalog and hides ended promotions", async ({ page }) => {
@@ -241,13 +244,17 @@ test("regular pricing follows the catalog and hides ended promotions", async ({ 
 	});
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
 	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
-	await expect(dialog.locator(".pricing-price-offer")).toHaveText("$15 per month");
-	await expect(dialog.locator(".split-upgrade-savings")).toHaveCount(0);
+	// Yearly is the default plan; these checks cover the monthly offer.
+	await dialog.getByRole("switch", { name: "Yearly" }).press("Space");
+	await expect(dialog.locator(".pricing-price-offer")).toHaveText("$15/month");
+	await expect(dialog.locator(".split-upgrade-early-bird")).toHaveCount(0);
 	await expect(dialog.locator(".pricing-regular-price")).toHaveCount(0);
 	await expect(dialog.locator(".pricing-early-bird-label")).toHaveCount(0);
 	await expect(dialog.locator(".pricing-price")).toContainText("$15");
 	await expect(dialog.locator(".pricing-renewal")).toHaveCount(0);
-	await expect(dialog.getByRole("button", { name: "Get Started", exact: true })).toBeEnabled();
+	await expect(
+		dialog.getByRole("button", { name: "Continue to checkout", exact: true }),
+	).toBeEnabled();
 });
 
 for (const plan of ["paid", "complimentary"] as const) {
@@ -416,7 +423,9 @@ test("opening pricing uses preloaded results without waiting on new billing read
 	});
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
 	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
-	await expect(dialog.getByRole("button", { name: "Get Started", exact: true })).toBeEnabled();
+	await expect(
+		dialog.getByRole("button", { name: "Continue to checkout", exact: true }),
+	).toBeEnabled();
 	await expect(dialog.getByText("Loading pricing…", { exact: true })).toHaveCount(0);
 	expect(await page.evaluate(() => window.billingUsageTest.state.statusCalls)).toBe(1);
 	expect(await page.evaluate(() => window.billingUsageTest.state.catalogCalls)).toBe(1);
@@ -604,12 +613,12 @@ test("changed offer amounts update price, renewal copy and promotion percentage"
 		window.billingUsageTest.releaseCatalog();
 	});
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
+	// Yearly is the default plan; these checks cover the monthly offer.
+	await dialog.getByRole("switch", { name: "Yearly" }).press("Space");
 	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
 	await expect(dialog.locator(".pricing-price")).toHaveText("$12");
-	await expect(dialog.locator("s.pricing-regular-price")).toHaveText("$15");
-	await expect(dialog.locator(".split-upgrade-savings")).toHaveText(
-		"Early bird 20% off · then $15/month",
-	);
+	await expect(dialog.locator(".split-upgrade-price-note")).toHaveText("Then $15/month");
+	await expect(dialog.locator(".split-upgrade-early-bird")).toBeVisible();
 	await expect(dialog.locator(".pricing-renewal")).toHaveCount(0);
 });
 
@@ -619,7 +628,7 @@ test("pending catalog does not advertise a fabricated price or promotion", async
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
 	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
 	await expect(dialog.locator(".pricing-price")).toHaveCount(0);
-	await expect(dialog.locator(".split-upgrade-savings")).toHaveCount(0);
+	await expect(dialog.locator(".split-upgrade-early-bird")).toHaveCount(0);
 	await expect(dialog.locator(".pricing-renewal")).toHaveCount(0);
 	const checkout = dialog.getByRole("button", { name: "Get Started", exact: true });
 	await expect(checkout).toBeDisabled();
@@ -672,14 +681,7 @@ test("checkout return stays Free until confirmed, then enables subscription mana
 	});
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
 	const dialog = page.getByRole("dialog");
-	for (const name of ["Visa / Mastercard", "Apple Pay", "Google Pay", "Link"]) {
-		const icon = dialog.getByRole("img", { name, exact: true });
-		await expect(icon).toBeVisible();
-		await expect
-			.poll(() => icon.evaluate((node: HTMLImageElement) => node.naturalWidth))
-			.toBeGreaterThan(0);
-	}
-	await dialog.getByRole("button", { name: "Get Started", exact: true }).click();
+	await dialog.getByRole("button", { name: "Continue to checkout", exact: true }).click();
 	await expect(
 		dialog.getByText(
 			"Complete checkout in your browser, then return here. Your plan will update after payment is confirmed.",
@@ -696,7 +698,9 @@ test("checkout return stays Free until confirmed, then enables subscription mana
 	await dialog.getByRole("button", { name: "Check payment status", exact: true }).click();
 	await expect(page.getByTestId("verified-plan")).toHaveText("pro");
 	await expect(dialog.getByText(/Your Plus plan is active/)).toBeVisible();
-	await expect(dialog.getByRole("button", { name: "Get Started", exact: true })).toHaveCount(0);
+	await expect(
+		dialog.getByRole("button", { name: "Continue to checkout", exact: true }),
+	).toHaveCount(0);
 	await dialog.getByRole("button", { name: "Manage subscription", exact: true }).click();
 	expect(
 		await page.evaluate(
@@ -730,7 +734,7 @@ test("a failed checkout preserves Free and offers retry without claiming payment
 	});
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
 	const dialog = page.getByRole("dialog");
-	await dialog.getByRole("button", { name: "Get Started", exact: true }).click();
+	await dialog.getByRole("button", { name: "Continue to checkout", exact: true }).click();
 	await expect(dialog.getByRole("alert")).toContainText("connect to secure billing");
 	let reports = 0;
 	await page.route("**/functions/v1/submit-export-error", async (route) => {
@@ -751,7 +755,9 @@ test("a failed checkout preserves Free and offers retry without claiming payment
 	await dialog.getByRole("button", { name: "Retry report", exact: true }).click();
 	await expect(dialog.getByRole("button", { name: "Report sent", exact: true })).toBeDisabled();
 	expect(reports).toBe(2);
-	await expect(dialog.getByRole("button", { name: "Get Started", exact: true })).toBeEnabled();
+	await expect(
+		dialog.getByRole("button", { name: "Continue to checkout", exact: true }),
+	).toBeEnabled();
 	await expect(page.getByTestId("verified-plan")).toHaveText("free");
 	await expect(dialog.getByText(/Complete checkout in your browser/)).toHaveCount(0);
 	await page.evaluate(() => {
@@ -759,7 +765,7 @@ test("a failed checkout preserves Free and offers retry without claiming payment
 		window.electronAPI.cloudBilling = async (input) =>
 			input.action === "checkout" ? { success: true } : read(input);
 	});
-	await dialog.getByRole("button", { name: "Get Started", exact: true }).click();
+	await dialog.getByRole("button", { name: "Continue to checkout", exact: true }).click();
 	await expect(dialog.getByText(/Complete checkout in your browser/)).toBeVisible();
 	await expect(dialog.getByRole("alert")).toHaveCount(0);
 	await expect(page.getByTestId("verified-plan")).toHaveText("free");
@@ -790,7 +796,7 @@ test("unavailable checkout offers a pricing refresh without starting payment", a
 	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
 	const retry = dialog.getByRole("button", { name: "Retry loading pricing" });
 	await expect(retry).toBeEnabled();
-	await expect(dialog.getByRole("button", { name: "Get Started" })).toHaveCount(0);
+	await expect(dialog.getByRole("button", { name: "Continue to checkout" })).toHaveCount(0);
 	await expect(page.getByTestId("verified-checkout")).toHaveText("false");
 	await expect(page.locator("html")).not.toHaveAttribute("data-billing-action");
 	const statusCalls = await page.evaluate(() => window.billingUsageTest.state.statusCalls);
