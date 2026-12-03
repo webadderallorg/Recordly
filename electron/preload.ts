@@ -635,6 +635,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getSelectedSource: () => {
 		return ipcRenderer.invoke("get-selected-source");
 	},
+	getSelectedWindowIcon: (sourceId: string) =>
+		ipcRenderer.invoke("get-selected-window-icon", sourceId),
 	onSelectedSourceChanged: (callback: (source: ProcessedDesktopSource | null) => void) => {
 		const listener = (
 			_event: Electron.IpcRendererEvent,

@@ -315,6 +315,7 @@ interface Window {
 		/** Reveals the picker window once it has painted its first state. */
 		capturePickerReady: () => void;
 		getSelectedSource: () => Promise<ProcessedDesktopSource | null>;
+		getSelectedWindowIcon: (sourceId: string) => Promise<string | null>;
 		onSelectedSourceChanged: (
 			callback: (source: ProcessedDesktopSource | null) => void,
 		) => () => void;
