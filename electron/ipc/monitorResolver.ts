@@ -23,21 +23,22 @@ export interface WinMonitorHandle {
 export async function getMonitorHandles(): Promise<WinMonitorHandle[]> {
 	if (process.platform !== "win32") return [];
 
-	const signature = getDisplaySignature();
+	const signature = getMonitorLayoutKey();
 	if (cached?.signature === signature) return cached.handles;
 	if (inflight?.signature === signature) return inflight.promise;
 
-	const promise = queryMonitorHandles().then((handles) => {
-		if (
-			handles.length > 0 &&
-			inflight?.promise === promise &&
-			getDisplaySignature() === signature
-		) {
-			cached = { signature, handles };
-		}
-		if (inflight?.promise === promise) inflight = null;
-		return handles;
-	});
+	const promise = queryMonitorHandles()
+		.catch(() => [])
+		.then((handles) => {
+			const layoutUnchanged = getMonitorLayoutKey() === signature;
+			if (layoutUnchanged && handles.length > 0 && inflight?.promise === promise) {
+				cached = { signature, handles };
+			}
+			return layoutUnchanged ? handles : [];
+		})
+		.finally(() => {
+			if (inflight?.promise === promise) inflight = null;
+		});
 	inflight = { signature, promise };
 	return promise;
 }
@@ -50,14 +51,32 @@ export function prewarmMonitorHandles(): void {
 let cached: { signature: string; handles: WinMonitorHandle[] } | null = null;
 let inflight: { signature: string; promise: Promise<WinMonitorHandle[]> } | null = null;
 
-function getDisplaySignature(): string {
-	return screen
+let displayLayoutRevision = 0;
+let observingDisplayLayout = false;
+
+export function getMonitorLayoutKey(): string {
+	if (!observingDisplayLayout) {
+		observingDisplayLayout = true;
+		const invalidate = () => {
+			displayLayoutRevision++;
+			cached = null;
+		};
+		screen.on("display-added", invalidate);
+		screen.on("display-removed", invalidate);
+		screen.on("display-metrics-changed", (_event, _display, changedMetrics) => {
+			if (changedMetrics.some((metric) => metric !== "workArea")) invalidate();
+		});
+	}
+
+	const displays = screen
 		.getAllDisplays()
-		.map(({ id, bounds, scaleFactor }) =>
-			[id, bounds.x, bounds.y, bounds.width, bounds.height, scaleFactor].join(":"),
+		.map(({ id, bounds, scaleFactor, rotation }) =>
+			[id, bounds.x, bounds.y, bounds.width, bounds.height, scaleFactor, rotation].join(":"),
 		)
-		.sort()
-		.join("|");
+		.sort();
+	// Geometry catches a layout change before Electron's event arrives. The revision
+	// also catches a display disconnect and reconnect that restores the same geometry.
+	return [displayLayoutRevision, ...displays].join("|");
 }
 
 function queryMonitorHandles(): Promise<WinMonitorHandle[]> {
