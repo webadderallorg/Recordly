@@ -2,7 +2,6 @@ import {
 	ArrowClockwise,
 	Briefcase,
 	CloudArrowUp,
-	FileText,
 	Infinity as InfinityIcon,
 	Link,
 	Monitor,
@@ -33,7 +32,6 @@ export function PlusFeatureDetails({
 	const limits = catalog?.limits;
 	const plusFeatures = [
 		t("featureCommercial", "Commercial use"),
-		t("featureCaptionFiles", "SRT and VTT caption-file exports"),
 		t("featureShare", "Share videos in high-definition 1080p"),
 		t("featureStorage", "Unlimited cloud storage and bandwidth"),
 		limits
@@ -54,7 +52,6 @@ export function PlusFeatureDetails({
 	];
 	const featureIcons = [
 		Briefcase,
-		FileText,
 		Monitor,
 		InfinityIcon,
 		CloudArrowUp,
