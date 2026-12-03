@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	buildPortalCursorInstallInstructions,
 	detectDistroFamily,
+	formatCargoBuildFailure,
 	PORTAL_CURSOR_INSTALL_COMMANDS,
 } from "../scripts/portal-cursor-deps.mjs";
 
@@ -10,6 +11,12 @@ describe("detectDistroFamily", () => {
 	it("recognises Arch and its derivatives", () => {
 		expect(detectDistroFamily('NAME="Arch Linux"\nID=arch\n')).toBe("arch");
 		expect(detectDistroFamily("ID=endeavouros\nID_LIKE=arch\n")).toBe("arch");
+	});
+
+	it("prefers ID over ID_LIKE regardless of line order", () => {
+		expect(detectDistroFamily("ID_LIKE=debian\nID=arch\n")).toBe("arch");
+		expect(detectDistroFamily("ID=arch\nID_LIKE=debian\n")).toBe("arch");
+		expect(detectDistroFamily('ID_LIKE="fedora"\nID=ubuntu\n')).toBe("debian");
 	});
 
 	it("falls back to ID_LIKE for derivatives it does not list", () => {
@@ -65,5 +72,66 @@ describe("buildPortalCursorInstallInstructions", () => {
 
 		expect(message).toMatch(/Wayland/);
 		expect(message).toMatch(/0,0/);
+	});
+
+	it("adds a separate Rust step on Debian when cargo is missing", () => {
+		const message = buildPortalCursorInstallInstructions({
+			cargoAvailable: false,
+			osReleaseText: "ID=ubuntu\nID_LIKE=debian\n",
+		});
+
+		expect(message).toContain(PORTAL_CURSOR_INSTALL_COMMANDS.debian);
+		expect(message).toContain("https://sh.rustup.rs");
+		expect(message.indexOf("rustup")).toBeLessThan(message.indexOf("apt-get"));
+	});
+
+	it("leaves out the Rust step when cargo is installed", () => {
+		const message = buildPortalCursorInstallInstructions({
+			cargoAvailable: true,
+			missingPkgConfigModules: ["gstreamer-1.0"],
+			osReleaseText: "ID=ubuntu\n",
+		});
+
+		expect(message).not.toContain("rustup");
+	});
+});
+
+describe("formatCargoBuildFailure", () => {
+	const compilerMessage = JSON.stringify({
+		reason: "compiler-message",
+		message: { rendered: "error[E0425]: cannot find value `frame` in this scope\n --> src/main.rs:42:9" },
+	});
+
+	it("repeats the compiler diagnostic instead of package hints", () => {
+		const message = formatCargoBuildFailure({
+			binaryName: "recordly-portal-cursor",
+			status: 101,
+			stdout: `${compilerMessage}\n{"reason":"build-finished","success":false}\n`,
+		});
+
+		expect(message).toContain("exit code 101");
+		expect(message).toContain("error[E0425]: cannot find value `frame`");
+		expect(message).toContain("not a missing package");
+		expect(message).not.toMatch(/Missing build dependencies|apt-get|pacman/);
+	});
+
+	it("falls back to the stderr tail when cargo emitted no JSON diagnostics", () => {
+		const message = formatCargoBuildFailure({
+			binaryName: "recordly-portal-cursor",
+			status: 101,
+			stderrTail: "error: failed to run custom build command for `pipewire-sys`\n",
+		});
+
+		expect(message).toContain("failed to run custom build command for `pipewire-sys`");
+	});
+
+	it("reports when cargo could not be started", () => {
+		const message = formatCargoBuildFailure({
+			binaryName: "recordly-portal-cursor",
+			status: null,
+			spawnError: new Error("spawn cargo ENOENT"),
+		});
+
+		expect(message).toContain("spawn cargo ENOENT");
 	});
 });

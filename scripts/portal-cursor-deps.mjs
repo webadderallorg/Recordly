@@ -18,25 +18,41 @@ const FAMILY_IDS = {
 	suse: ["opensuse", "opensuse-tumbleweed", "opensuse-leap", "suse", "sles"],
 };
 
-/** Parses /etc/os-release text into its ID and ID_LIKE values. */
-export function parseOsReleaseIds(osReleaseText) {
-	const ids = [];
+function parseOsReleaseValues(osReleaseText, key) {
 	for (const line of String(osReleaseText ?? "").split(/\r?\n/)) {
-		const match = /^(ID|ID_LIKE)=(.*)$/.exec(line.trim());
-		if (!match) continue;
+		const match = /^([A-Z_]+)=(.*)$/.exec(line.trim());
+		if (!match || match[1] !== key) continue;
 		const value = match[2].trim().replace(/^["']|["']$/g, "");
-		ids.push(...value.toLowerCase().split(/\s+/).filter(Boolean));
+		return value.toLowerCase().split(/\s+/).filter(Boolean);
 	}
-	return ids;
+	return [];
 }
 
-/** Maps os-release IDs to a known distribution family, or null. */
+/** Parses /etc/os-release text into its ID and ID_LIKE values, kept apart. */
+export function parseOsReleaseIds(osReleaseText) {
+	return {
+		id: parseOsReleaseValues(osReleaseText, "ID"),
+		idLike: parseOsReleaseValues(osReleaseText, "ID_LIKE"),
+	};
+}
+
+function familyForId(id) {
+	for (const [family, members] of Object.entries(FAMILY_IDS)) {
+		if (members.includes(id)) return family;
+	}
+	return null;
+}
+
+/**
+ * Maps os-release to a known distribution family, or null. ID always wins over
+ * ID_LIKE, whatever order the lines appear in, so an Arch-based distribution
+ * that also lists debian in ID_LIKE still gets pacman.
+ */
 export function detectDistroFamily(osReleaseText) {
-	const ids = parseOsReleaseIds(osReleaseText);
-	for (const id of ids) {
-		for (const [family, members] of Object.entries(FAMILY_IDS)) {
-			if (members.includes(id)) return family;
-		}
+	const { id, idLike } = parseOsReleaseIds(osReleaseText);
+	for (const value of [...id, ...idLike]) {
+		const family = familyForId(value);
+		if (family) return family;
 	}
 	return null;
 }
@@ -79,16 +95,64 @@ export function buildPortalCursorInstallInstructions({
 				([name, command]) => `  ${name}: ${command}`,
 			);
 
+	// The apt packages carry no Rust toolchain, and distro rustc builds can lag
+	// the crate's MSRV, so a missing cargo always gets its own rustup step.
+	const rustStep = cargoAvailable
+		? []
+		: [
+				"Install Rust (cargo) first, from https://rustup.rs:",
+				"  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh",
+			];
+
 	return [
 		"Missing build dependencies for recordly-portal-cursor.",
 		missing.length > 0 ? `Not found: ${missing.join("; ")}.` : null,
+		...rustStep,
 		family
-			? "Install them with:"
-			: "Install them with the command for your distribution (or install Rust from https://rustup.rs):",
+			? "Install the native libraries with:"
+			: "Install the native libraries with the command for your distribution:",
 		...commands,
 		"Then run `npm run build:portal-cursor` (or point PKG_CONFIG_PATH at a local sysroot).",
 		"Without this helper, Wayland recordings fall back to browser capture: the global cursor position is usually unavailable (samples can record as 0,0), so auto-zoom, cursor smoothing and click highlights do not work.",
 	]
 		.filter(Boolean)
 		.join("\n");
+}
+
+/**
+ * Builds the error for a cargo build that failed after every dependency check
+ * passed. That is a compile problem, not a missing package, so it repeats the
+ * compiler's own diagnostics rather than the package install hints.
+ */
+export function formatCargoBuildFailure({
+	binaryName,
+	status,
+	spawnError,
+	stdout = "",
+	stderrTail = "",
+}) {
+	const rendered = [];
+	for (const line of String(stdout).split(/\r?\n/)) {
+		if (!line.startsWith("{")) continue;
+		try {
+			const message = JSON.parse(line);
+			const text = message?.message?.rendered;
+			if (message?.reason === "compiler-message" && typeof text === "string") {
+				rendered.push(text.trimEnd());
+			}
+		} catch {
+			// Ignore non-JSON lines.
+		}
+	}
+
+	if (spawnError) {
+		return `Failed to start cargo to build ${binaryName}: ${spawnError.message}`;
+	}
+
+	const diagnostics = rendered.length > 0 ? rendered.join("\n") : String(stderrTail).trimEnd();
+	return [
+		`cargo build failed for ${binaryName} (exit code ${status ?? "unknown"}).`,
+		"Every dependency check passed, so this is a compile error, not a missing package.",
+		diagnostics ? `Compiler output:\n${diagnostics}` : "See the cargo output above for the error.",
+	].join("\n");
 }

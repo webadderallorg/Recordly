@@ -1,7 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmod, copyFile, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { buildPortalCursorInstallInstructions } from "./portal-cursor-deps.mjs";
+import {
+	buildPortalCursorInstallInstructions,
+	formatCargoBuildFailure,
+} from "./portal-cursor-deps.mjs";
 
 const projectRoot = process.cwd();
 
@@ -44,21 +47,45 @@ if (!cargoAvailable || missingPkgConfigModules.length > 0) {
 	process.exit(0);
 }
 
-const build = spawnSync(
-	"cargo",
-	[
-		"build",
-		"--release",
-		"--message-format=json-render-diagnostics",
-		"--manifest-path",
-		path.join(crateDir, "Cargo.toml"),
-	],
-	{ stdio: ["inherit", "pipe", "inherit"], encoding: "utf8" },
-);
+// Stream cargo's stderr live (a release build takes minutes) while keeping its
+// tail, so a failure can repeat the compiler's actual error.
+const build = await new Promise((resolve) => {
+	const child = spawn(
+		"cargo",
+		[
+			"build",
+			"--release",
+			"--message-format=json-render-diagnostics",
+			"--manifest-path",
+			path.join(crateDir, "Cargo.toml"),
+		],
+		{ stdio: ["inherit", "pipe", "pipe"] },
+	);
+	let stdout = "";
+	let stderrTail = "";
+	child.stdout.setEncoding("utf8");
+	child.stderr.setEncoding("utf8");
+	child.stdout.on("data", (chunk) => {
+		stdout += chunk;
+	});
+	child.stderr.on("data", (chunk) => {
+		process.stderr.write(chunk);
+		stderrTail = (stderrTail + chunk).slice(-16_000);
+	});
+	child.on("error", (error) => resolve({ status: null, error, stdout, stderrTail }));
+	child.on("close", (status) => resolve({ status, error: undefined, stdout, stderrTail }));
+});
 
 if (build.status !== 0) {
-	const details = build.error ? ` (${build.error.message})` : "";
-	throw new Error(`Failed to build ${binaryName}${details}.\n${installInstructions}`);
+	throw new Error(
+		formatCargoBuildFailure({
+			binaryName,
+			status: build.status,
+			spawnError: build.error,
+			stdout: build.stdout,
+			stderrTail: build.stderrTail,
+		}),
+	);
 }
 
 let builtExecutable;
