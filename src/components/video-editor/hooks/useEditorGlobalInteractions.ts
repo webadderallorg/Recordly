@@ -72,7 +72,17 @@ export function useEditorGlobalInteractions({
 				}
 				return;
 			}
-			if (!matchesShortcut(event, shortcuts.playPause, isMac) || editable) return;
+			if (!matchesShortcut(event, shortcuts.playPause, isMac)) return;
+			// Range inputs keep focus after an adjustment and do not use Space.
+			const spaceOnSlider =
+				key === " " && target instanceof HTMLInputElement && target.type === "range";
+			if (editable && !spaceOnSlider) return;
+			if (
+				target?.closest?.(
+					'[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+				)
+			)
+				return;
 			consumePlaybackKey(event);
 			if (event.repeat) return;
 			heldPlaybackKey.current = keyIdentity(event);
