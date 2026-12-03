@@ -19,6 +19,7 @@ import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useProjectState } from "../state/useProjectState";
 import { DEFAULT_WEBCAM_TIME_OFFSET_MS } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
+import { discardOutcome } from "./discardableTake";
 import { errorSourceName, isMissingProjectRecording, projectLoadError } from "./projectLoadError";
 import type { useProjectSaveActions } from "./useProjectSaveActions";
 
@@ -482,23 +483,49 @@ export function useProjectOpenActions({
 		[project, refreshProjectLibrary],
 	);
 	// Moves the just-recorded take, its autosaved project and its companion tracks
-	// (webcam included) to the Trash, then reopens the HUD for a retake.
+	// (webcam included) to the Trash, then reopens the HUD for a retake. If any file
+	// stays on disk, the take stays open so autosave lists it again and nothing is orphaned.
 	const handleDiscardAndRecordAgain = useCallback(async () => {
 		const projectFile = project.currentProjectPath;
-		if (opening.current || !projectFile) return;
+		const recordingPath = fromFileUrl(project.videoSourcePath || "");
+		if (opening.current || !projectFile || !recordingPath) return;
 		opening.current = true;
+		let released = false;
 		try {
 			videoPlaybackRef.current?.pause();
 			setIsPlaying(false);
 			// The main process protects the open recording; release it so it can be trashed.
 			await window.electronAPI.clearCurrentVideoPath();
-			const deleted = await handleDeleteProjects([projectFile], { includeSources: true });
-			if (!deleted.includes(projectFile)) throw new Error("Project was not discarded");
-			// Without a source, autosave stops and cannot recreate the deleted project.
-			project.setVideoSourcePath(null);
-			project.setVideoPath(null);
-			project.setLastSavedSnapshot(null);
-			await window.electronAPI.showRecordingHud();
+			released = true;
+			const result = await window.electronAPI.trashProjectFiles([projectFile], {
+				includeSources: true,
+			});
+			const outcome = discardOutcome(result, projectFile);
+			if (outcome !== "failed") {
+				project.setCurrentProjectPath(null);
+				project.setLastSavedSnapshot(null);
+			}
+			await refreshProjectLibrary().catch(() => undefined);
+			if (outcome === "complete") {
+				// Without a source, autosave stops and cannot recreate the deleted project.
+				project.setVideoSourcePath(null);
+				project.setVideoPath(null);
+				released = false;
+				await window.electronAPI.showRecordingHud();
+				return;
+			}
+			toast.error(
+				outcome === "partial"
+					? translate(
+							"notifications.discardIncomplete",
+							"The recording could not be fully discarded. Try again before starting another take.",
+						)
+					: translate(
+							"notifications.discardRecordingFailed",
+							"Could not discard the recording",
+						),
+				result.errors.length ? { description: result.errors.join("\n") } : undefined,
+			);
 		} catch {
 			toast.error(
 				translate(
@@ -507,9 +534,12 @@ export function useProjectOpenActions({
 				),
 			);
 		} finally {
+			// The take is still open in the editor, so protect it again.
+			if (released)
+				await window.electronAPI.setCurrentVideoPath(recordingPath).catch(() => undefined);
 			opening.current = false;
 		}
-	}, [videoPlaybackRef, setIsPlaying, project, handleDeleteProjects]);
+	}, [videoPlaybackRef, setIsPlaying, project, refreshProjectLibrary]);
 	const handleRenameLibraryProject = useCallback(
 		async (path: string, name: string) => {
 			const result = await window.electronAPI.renameLibraryProject(path, name);
