@@ -311,7 +311,7 @@ export function buildInteractionZoomSuggestions(params: {
 			// Give the current exit room, while leaving a lead-in for the next click.
 			const next = clusters[index + 1];
 			if (next) {
-				end = Math.min(end, Math.max(releaseMs, next.firstClickMs - zoomInDurationMs));
+				end = Math.min(end, Math.max(releaseMs, Math.floor(next.firstClickMs - leadInMs)));
 			}
 			start = Math.ceil(start);
 			end = Math.floor(end);

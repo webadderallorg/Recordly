@@ -88,13 +88,13 @@ export function useProjectLifecycle(input: Input) {
 			const loadedProject = candidate;
 			const sourcePath = fromFileUrl(loadedProject.videoPath);
 			const persistedEditor = stripPersistedDevMotionBlurSettings(loadedProject.editor ?? {});
-			const normalizedEditor = normalizeProjectEditor({
-				...persistedEditor,
-				borderRadius:
-					loadedProject.version < 2 && typeof persistedEditor.borderRadius === "number"
-						? migrateLegacyBorderRadius(persistedEditor.borderRadius)
-						: persistedEditor.borderRadius,
-			});
+			// Missing radius on disk used the legacy platform default before Windows adopted 1%.
+			const savedRadius = persistedEditor.borderRadius;
+			const borderRadius =
+				typeof savedRadius === "number" && loadedProject.version < 2
+					? migrateLegacyBorderRadius(savedRadius)
+					: (savedRadius ?? migrateLegacyBorderRadius(0));
+			const normalizedEditor = normalizeProjectEditor({ ...persistedEditor, borderRadius });
 			const hasSavedClipSequence = Array.isArray(persistedEditor.clipRegions);
 			// Probe before replacing any editor state, so a failed legacy migration is transactional.
 			const editor = await migrateLegacyTrimOnlyProject(

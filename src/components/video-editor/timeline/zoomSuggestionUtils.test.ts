@@ -416,6 +416,21 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 		expect(b.end).toBe(click2 + holdMs + exitMs);
 	});
 
+	it("leaves room for the next zoom's full entry after a nearby cluster", () => {
+		const preset = CURSOR_MOTION_PRESETS.smooth;
+		const first = 5000;
+		const next = first + CLICK_CLUSTER_MERGE_GAP_MS + 1;
+		const { suggestions } = buildInteractionZoomSuggestions({
+			cursorTelemetry: withMoves([makeClick(first), makeClick(next)], TOTAL_MS),
+			totalMs: TOTAL_MS,
+			motion: preset,
+		});
+		expect(suggestions).toHaveLength(2);
+		expect(
+			getZoomRegionTiming(playbackRegion(suggestions[1]), preset).zoomInEnd,
+		).toBeLessThanOrEqual(next);
+	});
+
 	it("chains multiple clicks: 3 in a row within 2500ms each become one track", () => {
 		// click at 0, 2000, 4000 — each gap is 2000ms < 2500ms
 		const telemetry = withMoves([makeClick(0), makeClick(2_000), makeClick(4_000)], TOTAL_MS);
