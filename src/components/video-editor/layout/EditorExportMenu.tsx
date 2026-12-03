@@ -126,7 +126,7 @@ export function EditorExportMenu(props: Props) {
 		if (!exportShortcutEnabled || isExporting) return;
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.defaultPrevented || event.isComposing || event.repeat) return;
-			if (!matchesShortcut(event, OPEN_EXPORT_MENU_SHORTCUT, isMac)) return;
+			if (!matchesShortcut(event, OPEN_EXPORT_MENU_SHORTCUT, isMac, "primary")) return;
 			const target = event.target as HTMLElement | null;
 			if (
 				target instanceof HTMLInputElement ||

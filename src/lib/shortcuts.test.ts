@@ -262,6 +262,20 @@ describe("open export menu shortcut", () => {
 		).toBe(false);
 	});
 
+	it("matches the physical E key on non-Latin layouts, as the export menu calls it", () => {
+		const cyrillic = keyEvent({ key: "у", code: "KeyE", ctrlKey: true });
+		expect(matchesShortcut(cyrillic, OPEN_EXPORT_MENU_SHORTCUT, false)).toBe(false);
+		expect(matchesShortcut(cyrillic, OPEN_EXPORT_MENU_SHORTCUT, false, "primary")).toBe(true);
+		expect(
+			matchesShortcut(
+				{ ...cyrillic, altKey: true },
+				OPEN_EXPORT_MENU_SHORTCUT,
+				false,
+				"primary",
+			),
+		).toBe(false);
+	});
+
 	it("is reserved so a configurable action cannot take it", () => {
 		expect(findConflict(OPEN_EXPORT_MENU_SHORTCUT, "addZoom", DEFAULT_SHORTCUTS)).toEqual({
 			type: "fixed",
