@@ -156,6 +156,32 @@ describe("checkout price verification", () => {
 		expect(hasVerifiedCheckoutPrice({ prices: [price] }, undefined)).toBe(false);
 		expect(hasVerifiedCheckoutPrice({ prices: [price] }, { prices: [] })).toBe(false);
 	});
+
+	const yearlyPromo: CloudBillingPrice = {
+		interval: "yearly",
+		currency: "usd",
+		unitAmount: 6000,
+		regularUnitAmount: 10000,
+	};
+
+	it.each([
+		{ regularUnitAmount: 12000 },
+		{ discountMonths: 2 },
+	])("blocks annual checkout with different promotion terms %o", (terms) => {
+		const catalog = { prices: [yearlyPromo] };
+		const billing = {
+			checkoutIntervals: ["yearly" as const],
+			prices: [{ ...yearlyPromo, ...terms }],
+		};
+		expect(hasVerifiedCheckoutPrice(catalog, billing, "yearly")).toBe(false);
+		expect(getOfferedIntervals(catalog, billing)).toEqual([]);
+	});
+
+	it("accepts an omitted introductory length and an explicit single billing period", () => {
+		const catalog = { prices: [yearlyPromo] };
+		const billing = { prices: [{ ...yearlyPromo, discountMonths: 1 }] };
+		expect(hasVerifiedCheckoutPrice(catalog, billing, "yearly")).toBe(true);
+	});
 });
 
 describe("weekly upload allowance", () => {

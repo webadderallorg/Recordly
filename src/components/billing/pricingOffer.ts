@@ -52,7 +52,14 @@ export function hasVerifiedCheckoutPrice(
 ): boolean {
 	const displayed = getPlusPrice(catalog, interval);
 	const verified = getPlusPrice(billing ?? null, interval);
-	return Boolean(displayed && verified && displayed.unitAmount === verified.unitAmount);
+	// An omitted promotion length means one billing period.
+	return Boolean(
+		displayed &&
+			verified &&
+			displayed.unitAmount === verified.unitAmount &&
+			displayed.regularUnitAmount === verified.regularUnitAmount &&
+			(displayed.discountMonths ?? 1) === (verified.discountMonths ?? 1),
+	);
 }
 
 /**
