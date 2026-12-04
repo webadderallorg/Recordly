@@ -2,7 +2,6 @@ import Foundation
 import ScreenCaptureKit
 import AVFoundation
 import CoreGraphics
-import CoreImage
 
 struct CaptureConfig: Codable {
 	let fps: Int?
@@ -326,13 +325,9 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	private var stillFrameTimer: DispatchSourceTimer?
 	private var assetWriter: AVAssetWriter?
 	private var videoInput: AVAssetWriterInput?
-	private var videoPixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor?
-	private var windowCropRect: CGRect?
 	private var windowCropDisplayId: CGDirectDisplayID?
 	private var excludedProcessIds = Set<Int32>()
 	private var captureDisplayId: CGDirectDisplayID?
-	private var lastCroppedPixelBuffer: CVPixelBuffer?
-	private let imageContext = CIContext(options: [.cacheIntermediates: false])
 	private var systemAudioWriter: AVAssetWriter?
 	private var systemAudioInput: AVAssetWriterInput?
 	private var microphoneOnlyWriter: AVAssetWriter?
@@ -488,22 +483,18 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				excludingApplications: excludedApplications,
 				exceptingWindows: []
 			)
-			windowCropRect = CGRect(
-				x: (captureRect.minX - display.frame.minX) / display.frame.width,
-				y: (captureRect.minY - display.frame.minY) / display.frame.height,
-				width: captureRect.width / display.frame.width,
-				height: captureRect.height / display.frame.height
-			)
+			// ScreenCaptureKit crops the display itself, so frames arrive at the
+			// recording's size and nothing is cropped or scaled per frame.
+			let sourceRect = Self.sourceRect(for: captureRect, on: display, scale: scaleFactor)
+			streamConfig.sourceRect = sourceRect
 			windowCropDisplayId = display.displayID
 			captureDisplayId = display.displayID
-			outputWidth = max(2, Int(captureRect.width) * scaleFactor) & ~1
-			outputHeight = max(2, Int(captureRect.height) * scaleFactor) & ~1
-			streamConfig.width = max(2, Int(display.frame.width) * scaleFactor)
-			streamConfig.height = max(2, Int(display.frame.height) * scaleFactor)
-			streamConfig.pixelFormat = kCVPixelFormatType_32BGRA
+			outputWidth = Int((sourceRect.width * CGFloat(scaleFactor)).rounded())
+			outputHeight = Int((sourceRect.height * CGFloat(scaleFactor)).rounded())
+			streamConfig.width = outputWidth
+			streamConfig.height = outputHeight
 		} else {
 			trackedWindowId = nil
-			windowCropRect = nil
 			windowCropDisplayId = nil
 			let displayId = config.displayId ?? CGMainDisplayID()
 			guard let display = availableContent.displays.first(where: { $0.displayID == displayId }) else {
@@ -547,9 +538,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
 		let sourceVideoFormat = try CMVideoFormatDescription(
 			videoCodecType: CMFormatDescription.MediaSubType(
-				rawValue: windowCropRect == nil
-					? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-					: kCVPixelFormatType_32BGRA
+				rawValue: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
 			),
 			width: outputWidth,
 			height: outputHeight
@@ -595,16 +584,6 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
 		assetWriter.add(videoInput)
 		self.videoInput = videoInput
-		videoPixelBufferAdaptor = windowCropRect.map { _ in
-			AVAssetWriterInputPixelBufferAdaptor(
-				assetWriterInput: videoInput,
-				sourcePixelBufferAttributes: [
-					kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-					kCVPixelBufferWidthKey as String: outputWidth,
-					kCVPixelBufferHeightKey as String: outputHeight,
-				]
-			)
-		}
 
 		// Add inline audio track directly to the video so the .mp4 always contains audio.
 		// This eliminates the dependency on the post-recording ffmpeg mux step.
@@ -689,7 +668,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		firstSampleTime = .zero
 		lastVideoPresentationTime = .zero
 		lastVideoDuration = .zero
-		startWindowValidationIfNeeded()
+		startWindowValidationIfNeeded(appliedSourceRect: streamConfig.sourceRect)
 		startStillFrameTimer()
 	}
 
@@ -805,9 +784,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			}
 
 			let accepted: CMSampleBuffer?
-			if videoPixelBufferAdaptor != nil {
-				accepted = appendCroppedVideoFrame(sampleBuffer, at: presentationTime) ? sampleBuffer : nil
-			} else if let retimed = try? retimeDisplayFrame(sampleBuffer, at: presentationTime) {
+			if let retimed = try? retimeDisplayFrame(sampleBuffer, at: presentationTime) {
 				accepted = videoInput.append(retimed) ? retimed : nil
 			} else {
 				accepted = nil
@@ -870,55 +847,6 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			decodeTimeStamp: sampleBuffer.decodeTimeStamp
 		)
 		return try CMSampleBuffer(imageBuffer: source, formatDescription: format, sampleTiming: timing)
-	}
-
-	private func appendCroppedVideoFrame(_ sampleBuffer: CMSampleBuffer, at presentationTime: CMTime) -> Bool {
-		guard let crop = windowCropRect,
-			  let adaptor = videoPixelBufferAdaptor,
-			  let pool = adaptor.pixelBufferPool,
-			  let source = CMSampleBufferGetImageBuffer(sampleBuffer) else { return false }
-
-		var destination: CVPixelBuffer?
-		guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &destination) == kCVReturnSuccess,
-			  let destination else { return false }
-
-		let sourceWidth = CGFloat(CVPixelBufferGetWidth(source))
-		let sourceHeight = CGFloat(CVPixelBufferGetHeight(source))
-		let sourceRect = CGRect(
-			x: crop.minX * sourceWidth,
-			y: (1 - crop.maxY) * sourceHeight,
-			width: crop.width * sourceWidth,
-			height: crop.height * sourceHeight
-		)
-		let destinationSize = CGSize(
-			width: CVPixelBufferGetWidth(destination),
-			height: CVPixelBufferGetHeight(destination)
-		)
-		let image = CIImage(cvPixelBuffer: source)
-			.cropped(to: sourceRect)
-			.transformed(by: CGAffineTransform(translationX: -sourceRect.minX, y: -sourceRect.minY))
-			.transformed(by: CGAffineTransform(
-				scaleX: destinationSize.width / sourceRect.width,
-				y: destinationSize.height / sourceRect.height
-			))
-		let bounds = CGRect(origin: .zero, size: destinationSize)
-		imageContext.render(
-			image,
-			to: destination,
-			bounds: bounds,
-			colorSpace: CGColorSpace(name: CGColorSpace.sRGB)
-		)
-		// Core Image renders sRGB values without color attachments. Describe them for the writer.
-		CVBufferSetAttachment(
-			destination, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate
-		)
-		CVBufferSetAttachment(
-			destination, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB, .shouldPropagate
-		)
-
-		let appended = adaptor.append(destination, withPresentationTime: presentationTime)
-		if appended { lastCroppedPixelBuffer = destination }
-		return appended
 	}
 
 	func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -1142,13 +1070,9 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		   await waitUntilReady(videoInput, of: assetWriter) {
 			let tailDuration = frameDuration(for: originalBuffer)
 			let additionalTime = max(lastVideoPresentationTime + tailDuration, endTime - tailDuration)
-			if let adaptor = videoPixelBufferAdaptor, let pixelBuffer = lastCroppedPixelBuffer {
-				adaptor.append(pixelBuffer, withPresentationTime: additionalTime)
-			} else {
-				let timing = CMSampleTimingInfo(duration: tailDuration, presentationTimeStamp: additionalTime, decodeTimeStamp: originalBuffer.decodeTimeStamp)
-				if let additionalSampleBuffer = try? CMSampleBuffer(copying: originalBuffer, withNewTiming: [timing]) {
+			let timing = CMSampleTimingInfo(duration: tailDuration, presentationTimeStamp: additionalTime, decodeTimeStamp: originalBuffer.decodeTimeStamp)
+			if let additionalSampleBuffer = try? CMSampleBuffer(copying: originalBuffer, withNewTiming: [timing]) {
 				videoInput.append(additionalSampleBuffer)
-				}
 			}
 		}
 
@@ -1207,11 +1131,8 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		stopTimelineTime = nil
 		assetWriter = nil
 		videoInput = nil
-		videoPixelBufferAdaptor = nil
-		windowCropRect = nil
 		windowCropDisplayId = nil
 		excludedProcessIds.removeAll()
-		lastCroppedPixelBuffer = nil
 		systemAudioWriter = nil
 		systemAudioInput = nil
 		microphoneOnlyWriter = nil
@@ -1340,16 +1261,9 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			  let now = timelineTime(atHostTime: CMClockGetTime(CMClockGetHostTimeClock())) else { return }
 		let repeatTime = now - CMTime(seconds: 0.1, preferredTimescale: 600)
 		guard CMTimeCompare(repeatTime - lastVideoPresentationTime, CMTime(seconds: 1, preferredTimescale: 600)) >= 0 else { return }
-		let appended: Bool
-		if let adaptor = videoPixelBufferAdaptor {
-			guard let pixelBuffer = lastCroppedPixelBuffer else { return }
-			appended = adaptor.append(pixelBuffer, withPresentationTime: repeatTime)
-		} else {
-			let timing = CMSampleTimingInfo(duration: lastSampleBuffer.duration, presentationTimeStamp: repeatTime, decodeTimeStamp: lastSampleBuffer.decodeTimeStamp)
-			guard let repeated = try? CMSampleBuffer(copying: lastSampleBuffer, withNewTiming: [timing]) else { return }
-			appended = videoInput.append(repeated)
-		}
-		if appended {
+		let timing = CMSampleTimingInfo(duration: lastSampleBuffer.duration, presentationTimeStamp: repeatTime, decodeTimeStamp: lastSampleBuffer.decodeTimeStamp)
+		guard let repeated = try? CMSampleBuffer(copying: lastSampleBuffer, withNewTiming: [timing]) else { return }
+		if videoInput.append(repeated) {
 			lastVideoPresentationTime = repeatTime
 		}
 	}
@@ -1494,7 +1408,9 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		if let activeStream { try await activeStream.updateContentFilter(filter) }
 	}
 
-	private func startWindowValidationIfNeeded() {
+	/// `appliedSourceRect` is the crop the stream is known to use. Without it, the first
+	/// poll applies the current crop, since an earlier update may have failed.
+	private func startWindowValidationIfNeeded(appliedSourceRect startingSourceRect: CGRect? = nil) {
 		guard let trackedWindowId else {
 			windowValidationTask?.cancel()
 			windowValidationTask = nil
@@ -1504,6 +1420,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		windowValidationTask?.cancel()
 		windowValidationTask = Task.detached(priority: .utility) { [weak self] in
 			guard let self else { return }
+			var appliedSourceRect = startingSourceRect
 			while !Task.isCancelled {
 				try? await Task.sleep(nanoseconds: 500_000_000)
 				if Task.isCancelled { return }
@@ -1541,11 +1458,10 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				}
 				let captureRect = window.frame.intersection(display.frame)
 				guard captureRect.width > 0, captureRect.height > 0 else { continue }
-				let cropRect = CGRect(
-					x: (captureRect.minX - display.frame.minX) / display.frame.width,
-					y: (captureRect.minY - display.frame.minY) / display.frame.height,
-					width: captureRect.width / display.frame.width,
-					height: captureRect.height / display.frame.height
+				let sourceRect = Self.sourceRect(
+					for: captureRect,
+					on: display,
+					scale: Self.scaleFactor(for: display.displayID)
 				)
 
 				if self.windowCropDisplayId != display.displayID {
@@ -1569,17 +1485,50 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 					}
 				}
 
-				await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-					self.queue.async {
-						if self.isRecording {
-							self.windowCropRect = cropRect
-							self.windowCropDisplayId = display.displayID
-						}
-						continuation.resume()
+				// Publish the crop before awaiting the OS update, so a stream replaced in
+				// the meantime starts with it, even when the update fails.
+				let cropMoved = appliedSourceRect.map { !Self.rect(sourceRect, isCloseTo: $0) } ?? true
+				let update = await self.onCaptureQueue { () -> (SCStream, SCStreamConfiguration)? in
+					guard self.isRecording, !self.isFinalizing,
+						  let configuration = self.captureConfiguration else { return nil }
+					self.windowCropDisplayId = display.displayID
+					configuration.sourceRect = sourceRect
+					guard cropMoved, let activeStream = self.stream else { return nil }
+					return (activeStream, configuration)
+				}
+				if let (activeStream, configuration) = update {
+					do {
+						try await activeStream.updateConfiguration(configuration)
+						appliedSourceRect = sourceRect
+					} catch {
+						continue
 					}
 				}
 			}
 		}
+	}
+
+	/// `sourceRect` is in points from the display's top-left corner. Its edges sit on
+	/// whole pixels and its size is an even number of pixels, so the recording holds the
+	/// screen's own pixels instead of a resampled copy.
+	private static func sourceRect(for captureRect: CGRect, on display: SCDisplay, scale: Int) -> CGRect {
+		let pixelsPerPoint = CGFloat(scale)
+		let local = captureRect.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+		let left = (local.minX * pixelsPerPoint).rounded()
+		let top = (local.minY * pixelsPerPoint).rounded()
+		let width = max(2, Int((local.maxX * pixelsPerPoint).rounded() - left) & ~1)
+		let height = max(2, Int((local.maxY * pixelsPerPoint).rounded() - top) & ~1)
+		return CGRect(
+			x: left / pixelsPerPoint,
+			y: top / pixelsPerPoint,
+			width: CGFloat(width) / pixelsPerPoint,
+			height: CGFloat(height) / pixelsPerPoint
+		)
+	}
+
+	private static func rect(_ lhs: CGRect, isCloseTo rhs: CGRect) -> Bool {
+		abs(lhs.minX - rhs.minX) < 0.25 && abs(lhs.minY - rhs.minY) < 0.25
+			&& abs(lhs.width - rhs.width) < 0.25 && abs(lhs.height - rhs.height) < 0.25
 	}
 
 	private static func captureDisplay(for frame: CGRect, from displays: [SCDisplay]) -> SCDisplay? {
