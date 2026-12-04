@@ -26,7 +26,7 @@ function checkTool(command) {
 	const { error, signal, status, stderr, stdout } = spawnSync(command, ["--version"], {
 		encoding: "utf8",
 	});
-	if (error?.code === "ENOENT") return { available: false };
+	if (error?.code === "ENOENT") return { missing: true };
 	if (error) return { available: false, failure: `Could not start ${command}: ${error.message}` };
 	if (status === 0) return { available: true };
 
@@ -47,15 +47,19 @@ const missingPkgConfigModules = pkgConfig.available
 		)
 	: [];
 
-if (!cargo.available || !pkgConfig.available || missingPkgConfigModules.length > 0) {
-	const probeFailures = [cargo.failure, pkgConfig.failure].filter(Boolean).join("\n");
-	const diagnostic =
-		probeFailures ||
+const diagnostics = [cargo.failure, pkgConfig.failure];
+if (cargo.missing || pkgConfig.missing || missingPkgConfigModules.length > 0) {
+	diagnostics.push(
 		buildPortalCursorInstallInstructions({
-			cargoAvailable: cargo.available,
-			pkgConfigAvailable: pkgConfig.available,
+			cargoAvailable: !cargo.missing,
+			pkgConfigAvailable: !pkgConfig.missing,
 			missingPkgConfigModules,
-		});
+		}),
+	);
+}
+
+const diagnostic = diagnostics.filter(Boolean).join("\n");
+if (diagnostic) {
 	if (required) {
 		throw new Error(diagnostic);
 	}
