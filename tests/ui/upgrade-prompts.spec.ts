@@ -49,7 +49,7 @@ async function openEditor(
 					},
 					usage: {
 						recordings,
-						recordingLimit: plan === "pro" ? null : 0,
+						recordingLimit: plan === "pro" ? null : 5,
 						maxRecordingBytes: 1e9,
 						storageBytes: 0,
 						storageLimitBytes: 1e11,
@@ -78,62 +78,46 @@ test("opening the editor does not show the upgrade modal", async ({ page }) => {
 	await expect(pricing(page)).toHaveCount(0);
 });
 
-test("signing in from the share upgrade returns to pricing before checkout", async ({ page }) => {
+test("signed-out users can sign in to share without going through pricing", async ({ page }) => {
 	await openEditor(page, "free", 0, { signedIn: false });
-	const modal = pricing(page);
-	const signInToUpgrade = modal.getByRole("button", { name: "Sign in to upgrade", exact: true });
-	const checkout = modal.getByRole("button", { name: "Continue to checkout", exact: true });
-	const upgradeHeading = modal.getByRole("heading", { name: "Get Plus to share", exact: true });
-	const signIn = page.getByRole("dialog", { name: "Sign in to Recordly", exact: true });
-
-	await openShareLink(page);
-	await expect(upgradeHeading).toBeVisible();
-	await signInToUpgrade.click();
-	await expect(signIn).toBeVisible();
-	await signIn.getByRole("button", { name: "Close", exact: true }).click();
-	await expect(signIn).toHaveCount(0);
-	await expect(modal).toHaveCount(0);
-
-	await openShareLink(page);
-	await signInToUpgrade.click();
-	await signIn.getByRole("textbox", { name: /^Email\*?$/ }).fill("test@email.com");
-	await signIn.getByRole("button", { name: "Email me a code" }).click();
-	await signIn.getByRole("textbox", { name: "Enter code sent to test@email.com" }).fill("123456");
-	await signIn.getByRole("button", { name: "Verify and continue", exact: true }).click();
-	await expect(signIn).toHaveCount(0);
-	await expect(modal).toBeVisible();
-	await expect(upgradeHeading).toBeVisible();
-	await expect(checkout).toBeEnabled();
-	await expect(page.locator("html")).not.toHaveAttribute("data-checkout");
-	await checkout.click();
-	await expect(page.locator("html")).toHaveAttribute("data-checkout", "true");
+	const publish = await openShareLink(page);
+	await publish.getByRole("button", { name: "Sign in to share", exact: true }).click();
+	await expect(
+		page.getByRole("dialog", { name: "Sign in to Recordly", exact: true }),
+	).toBeVisible();
+	await expect(pricing(page)).toHaveCount(0);
 });
 
-for (const recordings of [0, 5]) {
-	test(`Free accounts with ${recordings} existing shares see the upgrade modal when creating a link`, async ({
-		page,
-	}) => {
-		await openEditor(page, "free", recordings);
-		const publish = await openShareLink(page);
-		const modal = pricing(page);
-		await expect(
-			modal.getByRole("heading", { name: "Get Plus to share", exact: true }),
-		).toBeVisible();
-		await expect(modal.getByRole("listitem").first()).toHaveText(
-			"Unlimited links with 1080p playback",
-		);
-		await expect(publish).toHaveCount(0);
-		await expect(page.locator("html")).not.toHaveAttribute("data-checkout");
-	});
-}
+test("Free accounts can open the share form with a slot remaining", async ({ page }) => {
+	await openEditor(page, "free", 4);
+	const publish = await openShareLink(page);
+	await expect(publish.getByRole("button", { name: "Share", exact: true })).toBeEnabled();
+	await expect(pricing(page)).toHaveCount(0);
+});
 
-test("a general upgrade clears the previous share heading", async ({ page }) => {
-	await openEditor(page, "free", 0);
-	await openShareLink(page);
+async function openShareUpgrade(page: Page) {
+	const publish = await openShareLink(page);
+	await expect(publish.getByText(/You have 5 cloud recordings/)).toBeVisible();
+	await publish.getByRole("button", { name: "Upgrade", exact: true }).click();
 	const modal = pricing(page);
 	await expect(
 		modal.getByRole("heading", { name: "Get Plus to share", exact: true }),
 	).toBeVisible();
+	return modal;
+}
+
+test("Free accounts can choose to upgrade after using all five slots", async ({ page }) => {
+	await openEditor(page, "free", 5);
+	const modal = await openShareUpgrade(page);
+	await expect(modal.getByRole("listitem").first()).toHaveText(
+		"Unlimited links with 1080p playback",
+	);
+	await expect(page.locator("html")).not.toHaveAttribute("data-checkout");
+});
+
+test("a general upgrade clears the previous share heading", async ({ page }) => {
+	await openEditor(page, "free", 5);
+	const modal = await openShareUpgrade(page);
 	await modal.getByRole("button", { name: "Close", exact: true }).click();
 	await page.getByRole("button", { name: "Upgrade", exact: true }).click();
 	await expect(
@@ -142,11 +126,8 @@ test("a general upgrade clears the previous share heading", async ({ page }) => 
 });
 
 test("the classic modal uses the share heading", async ({ page }) => {
-	await openEditor(page, "free", 0, { classic: true });
-	await openShareLink(page);
-	await expect(
-		pricing(page).getByRole("heading", { name: "Get Plus to share", exact: true }),
-	).toBeVisible();
+	await openEditor(page, "free", 5, { classic: true });
+	await openShareUpgrade(page);
 });
 
 test("Pro users see a plain Share button", async ({ page }) => {

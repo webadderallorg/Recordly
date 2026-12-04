@@ -71,7 +71,7 @@
 		"share": "分享",
 		"signInToShare": "登入以分享",
 		"sharingUnavailable": "此版本尚未提供雲端分享功能。",
-		"plusRequired": "建立雲端分享連結需要 Recordly Plus。",
+		"recordingLimit": "你已有 5 個雲端錄製。請先從「已分享」中刪除一個，再分享其他錄製。",
 		"checkStorageFailed": "無法檢查雲端儲存空間，請重試。",
 		"storageFull": "雲端儲存空間已滿。請先從「已分享」中刪除一個錄製，再分享其他錄製。",
 		"videoPreview": "已發布影片的預覽",

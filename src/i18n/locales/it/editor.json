@@ -71,7 +71,7 @@
 		"share": "Condividi",
 		"signInToShare": "Accedi per condividere",
 		"sharingUnavailable": "La condivisione cloud non è ancora disponibile in questa versione.",
-		"plusRequired": "Per creare link di condivisione nel cloud serve Recordly Plus.",
+		"recordingLimit": "Hai 5 registrazioni nel cloud. Eliminane una da Condivisi prima di condividerne un’altra.",
 		"checkStorageFailed": "Impossibile verificare lo spazio nel cloud. Riprova.",
 		"storageFull": "Lo spazio nel cloud è esaurito. Elimina una registrazione da Condivisi prima di condividerne un’altra.",
 		"videoPreview": "Anteprima del video pubblicato",

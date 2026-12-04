@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-test("Free owners can reopen and copy an existing project link", async ({ page }) => {
+test("Free owners at the five-share limit can reopen and copy an existing link", async ({
+	page,
+}) => {
 	const url = "https://example.test/s/existing";
 	await page.addInitScript((url) => {
 		localStorage.setItem(
@@ -10,7 +12,7 @@ test("Free owners can reopen and copy an existing project link", async ({ page }
 			}),
 		);
 	}, url);
-	await page.goto("/tests/ui/publish.html?free&saved");
+	await page.goto("/tests/ui/publish.html?free&saved&full");
 	await expect(page.getByTestId("fixture-plan")).toHaveText("free");
 	await page.getByRole("button", { name: "Publish", exact: true }).click();
 	await page.getByRole("row", { name: "Create share link", exact: true }).click();
@@ -18,6 +20,26 @@ test("Free owners can reopen and copy an existing project link", async ({ page }
 	await expect(page.locator("html")).toHaveAttribute("data-copied-share-url", url);
 	await expect(page.getByTestId("fixture-pricing-open")).toHaveText("false");
 	await expect(page.locator("html")).not.toHaveAttribute("data-upload-started");
+});
+
+test("a Free account can publish and copy its fifth share link", async ({ page }) => {
+	await page.goto("/tests/ui/publish.html?free&controlled&switch");
+	await expect(page.getByTestId("fixture-plan")).toHaveText("free");
+	await page.getByRole("button", { name: "Publish", exact: true }).click();
+	const publish = page.getByRole("dialog", { name: "Publish", exact: true });
+	await publish.getByRole("row", { name: "Create share link", exact: true }).click();
+	await publish.getByRole("button", { name: "Share", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute("data-upload-started", "true");
+	await expect(publish.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "85");
+	await page
+		.getByRole("button", { name: "Fixture finish upload", exact: true })
+		.evaluate((button: HTMLButtonElement) => button.click());
+	await publish.getByRole("button", { name: "Copy link", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute(
+		"data-copied-share-url",
+		"https://example.test/s/preview",
+	);
+	await expect(page.getByTestId("fixture-pricing-open")).toHaveText("false");
 });
 
 for (const full of [false, true]) {

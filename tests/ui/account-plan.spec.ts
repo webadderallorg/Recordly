@@ -74,7 +74,7 @@ async function openPlan(page: Page, mode: PlanMode) {
 					},
 					usage: {
 						recordings: 2,
-						recordingLimit: plus ? null : 0,
+						recordingLimit: plus ? null : 5,
 						maxRecordingBytes: plus ? 1e10 : 1e9,
 						storageBytes: 200,
 						storageLimitBytes: plus ? null : 1e11,

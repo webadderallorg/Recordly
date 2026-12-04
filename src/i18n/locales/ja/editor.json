@@ -71,7 +71,7 @@
 		"share": "共有",
 		"signInToShare": "ログインして共有",
 		"sharingUnavailable": "このビルドでは、クラウド共有をまだ利用できません。",
-		"plusRequired": "クラウド共有リンクを作成するには Recordly Plus が必要です。",
+		"recordingLimit": "クラウドに録画が 5 件あります。新しく共有するには、「共有済み」から録画を削除してください。",
 		"checkStorageFailed": "クラウドストレージを確認できませんでした。もう一度お試しください。",
 		"storageFull": "クラウドストレージの上限に達しました。新しく共有するには、「共有済み」から録画を削除してください。",
 		"videoPreview": "公開動画のプレビュー",

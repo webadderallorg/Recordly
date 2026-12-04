@@ -18,7 +18,6 @@ import {
 import {
 	checkShareCapacity,
 	notifyShareCapacityChanged,
-	PLUS_REQUIRED_MESSAGE,
 	RECORDING_LIMIT_MESSAGE,
 	STORAGE_FULL_MESSAGE,
 } from "./shareCapacity";
@@ -53,7 +52,6 @@ export function useCloudShareController(props: Props) {
 	const upgrade = useRef<(() => void) | undefined>(undefined);
 	upgrade.current =
 		onRequestUpgrade ?? (billing ? () => billing.openPricing("share") : undefined);
-	const knownFree = !authToken || plan === "free";
 
 	const [internalOpen, setInternalOpen] = useState(false);
 
@@ -210,7 +208,7 @@ export function useCloudShareController(props: Props) {
 		setCapacityIdentity,
 		currentCapacityIdentity,
 		verifiedCapacity,
-		requiresPlus,
+		canUpgrade,
 		recordingLimitReached,
 		signInRequired,
 		sessionRecovery,
@@ -289,10 +287,6 @@ export function useCloudShareController(props: Props) {
 
 	const handleUpload = useCallback(async () => {
 		if (uploadLock.current) return;
-		if (knownFree && upgrade.current) {
-			upgrade.current();
-			return;
-		}
 		const operation = beginAppOperation("cloud.publish");
 		uploadLock.current = true;
 		// A generation also catches switching away and back to the same account.
@@ -322,12 +316,10 @@ export function useCloudShareController(props: Props) {
 				recoverSession,
 				true,
 			);
-			if (!isCurrentAccount()) return;
+			if (!isCurrentAccount() || cancelRequestedRef.current) return;
 			setCapacity(capacity);
 			setCapacityIdentity(currentCapacityIdentity);
-			if (capacity.requiresPlus) {
-				if (!upgrade.current)
-					throw new Error(t("editor.cloud.plusRequired", PLUS_REQUIRED_MESSAGE));
+			if (capacity.canUpgrade && upgrade.current) {
 				operation.finish("blocked");
 				upgrade.current();
 				return;
@@ -338,7 +330,6 @@ export function useCloudShareController(props: Props) {
 						? t("editor.cloud.recordingLimit", RECORDING_LIMIT_MESSAGE)
 						: t("editor.cloud.storageFull", STORAGE_FULL_MESSAGE),
 				);
-			if (cancelRequestedRef.current) return;
 			const nextUploadId = crypto.randomUUID();
 			setUploadId(nextUploadId);
 			activeUploadId.current = nextUploadId;
@@ -382,11 +373,7 @@ export function useCloudShareController(props: Props) {
 			if (!isCurrentAccount()) return;
 			if (!result.success || !result.shareUrl) {
 				operation.finish(result.canceled ? "cancelled" : "failed");
-				if (result.error?.includes(PLUS_REQUIRED_MESSAGE) && upgrade.current) {
-					upgrade.current();
-				} else if (!result.canceled) {
-					setError(result.error || t("editor.cloud.uploadFailed"));
-				}
+				if (!result.canceled) setError(result.error || t("editor.cloud.uploadFailed"));
 				return;
 			}
 			setProgress(100);
@@ -431,7 +418,6 @@ export function useCloudShareController(props: Props) {
 		}
 	}, [
 		storeLink,
-		knownFree,
 		projectRevision,
 		accountId,
 		shareUrl,
@@ -500,9 +486,8 @@ export function useCloudShareController(props: Props) {
 		currentCapacityIdentity,
 		capacityError,
 		verifiedCapacity,
-		requiresPlus,
 		recordingLimitReached,
-		offerUpgrade: knownFree || requiresPlus ? upgrade.current : undefined,
+		offerUpgrade: canUpgrade ? upgrade.current : undefined,
 		sessionRecovery,
 		handleOpenChange,
 		handleUpload,

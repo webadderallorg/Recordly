@@ -11,7 +11,6 @@ import { RecordlyMark } from "@/components/ui/RecordlyMark";
 import type { useI18n } from "@/contexts/I18nContext";
 import { captureProjectThumbnailCanvas } from "@/lib/projectThumbnailCanvas";
 import { CloudShareButton } from "../cloud/CloudShareButton";
-import { getProjectShare } from "../cloud/projectShareLinks";
 import { ExportSettingsMenu } from "../ExportSettingsMenu";
 import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
@@ -60,7 +59,6 @@ export function EditorExportMenu(props: Props) {
 	const { publishDestination: destination, setPublishDestination: setDestination } =
 		props.exportSettings;
 	const [shareBusy, setShareBusy] = useState(false);
-	const activeShareUrl = useRef<string | undefined>(undefined);
 	const [hasStartedShare, setHasStartedShare] = useState(false);
 	const [shareContainer, setShareContainer] = useState<HTMLDivElement | null>(null);
 	const [thumbnail, setThumbnail] = useState<string>();
@@ -74,25 +72,10 @@ export function EditorExportMenu(props: Props) {
 		exportedFilePath,
 		hasPendingExportSave,
 	} = props.exportSession;
-	const sharingRequiresUpgrade =
-		!props.authToken || (!billing?.loading && billing?.status?.billing.plan === "free");
 	const requestSharingUpgrade = useCallback(() => {
 		setShowExportDropdown(false);
 		openPricing?.("share");
 	}, [openPricing, setShowExportDropdown]);
-	const shouldOfferUpgradeOnShare = useCallback(() => {
-		if (!sharingRequiresUpgrade || !openPricing || activeShareUrl.current) return false;
-		const saved = props.projectPath
-			? getProjectShare(props.projectPath, props.accountId)
-			: undefined;
-		return !saved;
-	}, [sharingRequiresUpgrade, openPricing, props.projectPath, props.accountId]);
-	const handleShareUrlChange = useCallback((url: string | undefined) => {
-		activeShareUrl.current = url;
-	}, []);
-	const handleSharePress = () => {
-		if (shouldOfferUpgradeOnShare()) requestSharingUpgrade();
-	};
 	const captureThumbnail = useCallback(() => {
 		const preview = videoPlaybackRef?.current;
 		const app = preview?.app;
@@ -144,10 +127,6 @@ export function EditorExportMenu(props: Props) {
 		if (props.shareRequestNonce > handledShareRequest.current) {
 			handledShareRequest.current = props.shareRequestNonce;
 			if (isExporting || shareBusy) return;
-			if (shouldOfferUpgradeOnShare()) {
-				requestSharingUpgrade();
-				return;
-			}
 			setDestination("link");
 			props.handleOpenExportDropdown();
 		}
@@ -157,8 +136,6 @@ export function EditorExportMenu(props: Props) {
 		setDestination,
 		isExporting,
 		shareBusy,
-		shouldOfferUpgradeOnShare,
-		requestSharingUpgrade,
 	]);
 
 	const {
@@ -300,8 +277,7 @@ export function EditorExportMenu(props: Props) {
 												keys !== "all" &&
 												keys.size > 0 &&
 												!isExporting &&
-												!shareBusy &&
-												(!keys.has("link") || !shouldOfferUpgradeOnShare())
+												!shareBusy
 											)
 												setDestination(keys.has("link") ? "link" : "local");
 										}}
@@ -311,7 +287,6 @@ export function EditorExportMenu(props: Props) {
 												id="link"
 												textValue={shareLinkLabel}
 												isDisabled={isExporting || shareBusy}
-												onPress={handleSharePress}
 												className="h-24 flex-1 flex-col justify-center gap-2 rounded-xl border border-foreground/10"
 											>
 												{({ isHovered, isDisabled }) => (
@@ -376,7 +351,6 @@ export function EditorExportMenu(props: Props) {
 					authToken={props.authToken}
 					accountId={props.accountId}
 					onBusyChange={handleShareBusyChange}
-					onShareUrlChange={handleShareUrlChange}
 					onRequestSignIn={() => {
 						setShowExportDropdown(false);
 						props.onRequestShareSignIn();

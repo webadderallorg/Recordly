@@ -1,6 +1,5 @@
 import { Input, ProgressBar, TextArea } from "@heroui/react";
 import { ArrowClockwise, Export, LinkSimple } from "@phosphor-icons/react";
-import { useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { LocalizedError } from "@/components/feedback/LocalizedError";
@@ -21,18 +20,12 @@ import { PublishedVideoPreview } from "./PublishedVideoPreview";
 import { SharedRecordings } from "./SharedRecordings";
 import {
 	notifyShareCapacityChanged,
-	PLUS_REQUIRED_MESSAGE,
 	RECORDING_LIMIT_MESSAGE,
 	STORAGE_FULL_MESSAGE,
 } from "./shareCapacity";
 import { useCloudShareController } from "./useCloudShareController";
 
-export function CloudShareButton(
-	props: Props & {
-		inlineContainer?: HTMLElement | null;
-		onShareUrlChange?: (url: string | undefined) => void;
-	},
-) {
+export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement | null }) {
 	const {
 		onRegenerate,
 		filePath,
@@ -43,7 +36,6 @@ export function CloudShareButton(
 		inline = false,
 		onRequestSignIn,
 		inlineContainer,
-		onShareUrlChange,
 	} = props;
 	const { t: uiText } = useUiLocale();
 	const { t } = useI18n();
@@ -68,7 +60,6 @@ export function CloudShareButton(
 		currentCapacityIdentity,
 		capacityError,
 		verifiedCapacity,
-		requiresPlus,
 		recordingLimitReached,
 		offerUpgrade,
 		sessionRecovery,
@@ -79,11 +70,7 @@ export function CloudShareButton(
 		openShareUrl,
 	} = useCloudShareController(props);
 
-	useLayoutEffect(() => {
-		onShareUrlChange?.(shareUrl);
-		return () => onShareUrlChange?.(undefined);
-	}, [onShareUrlChange, shareUrl]);
-	const storageFull = recordingLimitReached
+	const capacityLimitMessage = recordingLimitReached
 		? t("editor.cloud.recordingLimit", RECORDING_LIMIT_MESSAGE)
 		: t("editor.cloud.storageFull", STORAGE_FULL_MESSAGE);
 	const currentCapacityError =
@@ -250,15 +237,13 @@ export function CloudShareButton(
 							summary={
 								signInRequired
 									? t("editor.cloud.signInRequired")
-									: error === storageFull
-										? storageFull
+									: error === capacityLimitMessage
+										? capacityLimitMessage
 										: undefined
 							}
 						/>
-					) : requiresPlus ? (
-						t("editor.cloud.plusRequired", PLUS_REQUIRED_MESSAGE)
 					) : (
-						storageFull
+						capacityLimitMessage
 					)}
 					{error && <ErrorReportButton error={error} context="cloud-share" />}
 				</p>
@@ -275,15 +260,17 @@ export function CloudShareButton(
 						(verifiedCapacity === false || Boolean(currentCapacityError))
 					}
 					onClick={() => {
-						if (offerUpgrade) offerUpgrade();
-						else if (!authToken && onRequestSignIn) onRequestSignIn();
+						if (!authToken && onRequestSignIn) onRequestSignIn();
+						else if (offerUpgrade) offerUpgrade();
 						else void handleUpload();
 					}}
 				>
 					<Export className="h-4 w-4" />
-					{authToken || offerUpgrade
-						? t("editor.cloud.share", "Share")
-						: t("editor.cloud.signInToShare", "Sign in to share")}
+					{offerUpgrade
+						? t("billing.upgradeShort", "Upgrade")
+						: authToken
+							? t("editor.cloud.share", "Share")
+							: t("editor.cloud.signInToShare", "Sign in to share")}
 				</Button>
 			</div>
 		</div>

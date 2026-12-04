@@ -44,14 +44,13 @@ window.electronAPI = {
 			document.documentElement.dataset.capacityChecks = String(++capacityChecks);
 			await new Promise<void>((resolve) => pendingCapacityChecks.push(resolve));
 		}
-		const storageBytes =
-			token === "fixture" && new URLSearchParams(location.search).has("full") ? 500 : 0;
-		const result = fixturePlusStatus(1, 500, storageBytes);
+		const full = token === "fixture" && new URLSearchParams(location.search).has("full");
+		const result = fixturePlusStatus(1, 500, full && !freePlan ? 500 : 0);
 		if (!freePlan || !result.success) return result;
 		return {
 			...result,
 			billing: { ...result.billing, plan: "free", subscriptionStatus: null },
-			usage: { ...result.usage, recordingLimit: 0 },
+			usage: { ...result.usage, recordings: full ? 5 : 4, recordingLimit: 5 },
 		};
 	},
 	onCloudShareProgress: (callback: typeof reportUpload) => {

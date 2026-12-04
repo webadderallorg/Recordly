@@ -71,7 +71,7 @@
 		"share": "分享",
 		"signInToShare": "登录以分享",
 		"sharingUnavailable": "此版本暂不支持云端分享。",
-		"plusRequired": "创建云端分享链接需要 Recordly Plus。",
+		"recordingLimit": "你已有 5 个云端录制。请先从“已分享”中删除一个，再分享其他录制。",
 		"checkStorageFailed": "无法检查云存储空间，请重试。",
 		"storageFull": "云存储空间已满。请先从“已分享”中删除一个录制，再分享其他录制。",
 		"videoPreview": "已发布视频的预览",

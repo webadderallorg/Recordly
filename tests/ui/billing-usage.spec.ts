@@ -58,7 +58,7 @@ async function openUsage(
 				},
 				usage: {
 					recordings,
-					recordingLimit: plan === "free" ? 0 : null,
+					recordingLimit: plan === "free" ? 5 : null,
 					maxRecordingBytes: plan === "free" ? 1e9 : 1e10,
 					storageBytes: recordings * 100,
 					storageLimitBytes: plan === "free" ? 1e11 : null,
@@ -140,16 +140,13 @@ async function openUsage(
 	await expect.poll(() => page.evaluate(() => window.billingUsageTest.state.statusCalls)).toBe(1);
 }
 
-test("free usage shows existing recordings and the Plus requirement", async ({ page }) => {
+test("free usage shows how many of the five share slots remain", async ({ page }) => {
 	await openUsage(page);
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(0));
 	const usage = page.getByLabel("Cloud usage", { exact: true });
 	await expect(usage.getByText("0 cloud recordings", { exact: true })).toBeVisible();
 	await expect(usage.getByText("Cloud recordings", { exact: true })).toHaveCount(0);
-	await expect(usage.getByText("5 recordings remaining", { exact: true })).toHaveCount(0);
-	await expect(
-		usage.getByText("Recordly Plus is required to create cloud shares."),
-	).toBeVisible();
+	await expect(usage.getByText("5 recordings remaining", { exact: true })).toBeVisible();
 	await expect(usage.getByRole("progressbar")).toHaveCount(0);
 });
 
@@ -286,7 +283,7 @@ for (const plan of ["paid", "complimentary"] as const) {
 }
 
 for (const plan of ["free", "paid"] as const) {
-	test(`the Share button uses the verified ${plan} plan`, async ({ page }) => {
+	test(`verified ${plan} accounts can share when they have capacity`, async ({ page }) => {
 		await openUsage(page, plan);
 		await page.evaluate(() => {
 			window.billingUsageTest.state.recordingsAfterRelease = 0;
@@ -298,13 +295,8 @@ for (const plan of ["free", "paid"] as const) {
 		);
 		await page.getByRole("button", { name: "Open test publish", exact: true }).click();
 		const share = page.getByRole("button", { name: "Share", exact: true });
-		await expect(share).toBeVisible();
-		await expect(page.getByRole("button", { name: /^Share \(/ })).toHaveCount(0);
-		if (plan === "free") {
-			await share.click();
-			await expect(page.getByRole("dialog", { name: "Recordly Plus" })).toBeVisible();
-			await expect(page.getByRole("progressbar", { name: "Create link" })).toHaveCount(0);
-		}
+		await expect(share).toBeEnabled();
+		await expect(page.getByRole("dialog", { name: "Recordly Plus" })).toHaveCount(0);
 	});
 }
 

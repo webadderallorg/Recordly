@@ -12,7 +12,12 @@ function mockList(result: unknown) {
 	vi.stubGlobal("window", { electronAPI: { cloudShareManage: manage } });
 	return manage;
 }
-it("blocks a Free account even when the legacy status reports available slots", async () => {
+it.each([
+	[0, { available: true }],
+	[4, { available: true }],
+	[5, { available: false, recordingLimitReached: true, canUpgrade: true }],
+	[6, { available: false, recordingLimitReached: true, canUpgrade: true }],
+])("checks the five-share hosted allowance with %i recordings", async (recordings, expected) => {
 	const manage = mockList({ success: true, videos: [] });
 	window.electronAPI.cloudBilling = vi.fn().mockResolvedValue({
 		success: true,
@@ -27,17 +32,14 @@ it("blocks a Free account even when the legacy status reports available slots", 
 			prices: [],
 		},
 		usage: {
-			recordings: 0,
+			recordings,
 			recordingLimit: 5,
 			maxRecordingBytes: 1e9,
 			storageBytes: 0,
 			storageLimitBytes: 1e11,
 		},
 	});
-	expect(await checkShareCapacity("https://example.test/api/upload", "token")).toEqual({
-		available: false,
-		requiresPlus: true,
-	});
+	expect(await checkShareCapacity(PUBLIC_BILLING_ENDPOINT, "token")).toEqual(expected);
 	expect(manage).not.toHaveBeenCalled();
 });
 

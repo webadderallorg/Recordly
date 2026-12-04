@@ -27,10 +27,10 @@ export function CloudUsageCard({
 	const knownUsage = recordings !== undefined;
 	const storageLimit = usage?.storageLimitBytes ?? 0;
 	const usedBytes = usage?.storageBytes ?? 0;
-	const plusRequired = t(
-		"editor.cloud.plusRequired",
-		"Recordly Plus is required to create cloud shares.",
-	);
+	const remaining =
+		usage?.recordingLimit == null
+			? undefined
+			: Math.max(0, usage.recordingLimit - usage.recordings);
 	const recordingCount = t("billing.recordingCount", "{{number}} cloud recordings", {
 		number: new Intl.NumberFormat(locale).format(recordings ?? 0),
 	});
@@ -51,7 +51,12 @@ export function CloudUsageCard({
 			)}
 			<Card.Content>
 				{!user ? (
-					<p>{plusRequired}</p>
+					<p>
+						{t(
+							"settings.cloudUsage.signIn",
+							"Sign in to share recordings and see your cloud usage.",
+						)}
+					</p>
 				) : !knownUsage ? (
 					<p role={error && !loading ? "alert" : "status"}>
 						{loading
@@ -95,7 +100,14 @@ export function CloudUsageCard({
 							</ProgressBar>
 						)}
 						{plus && usage && <p>{recordingCount}</p>}
-						{!plus && <p>{plusRequired}</p>}
+						{remaining !== undefined && (
+							<p>
+								{t("billing.remainingCount", "{{number}} recordings remaining", {
+									count: remaining,
+									number: new Intl.NumberFormat(locale).format(remaining),
+								})}
+							</p>
+						)}
 					</>
 				)}
 				{user && error && !loading && !knownUsage && (

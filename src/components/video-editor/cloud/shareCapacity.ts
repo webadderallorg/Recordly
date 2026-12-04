@@ -6,13 +6,12 @@ import { isSelfHostedShareEndpoint } from "./endpoint";
 const LEGACY_RECORDING_LIMIT = 5;
 export const RECORDING_LIMIT_MESSAGE =
 	"You have 5 cloud recordings. Delete one from Shared before sharing another.";
-export const PLUS_REQUIRED_MESSAGE = "Recordly Plus is required to create cloud shares.";
 export const STORAGE_FULL_MESSAGE =
 	"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.";
 
 export interface ShareCapacity {
 	available: boolean;
-	requiresPlus?: true;
+	canUpgrade?: true;
 	recordingLimitReached?: true;
 }
 
@@ -110,8 +109,10 @@ async function readShareCapacity(
 			? { available: true }
 			: { available: false, recordingLimitReached: true };
 	}
-	const { billing, usage } = parseCloudBillingStatus(result);
-	if (billing.plan !== "pro") return { available: false, requiresPlus: true };
+	const { usage } = parseCloudBillingStatus(result);
+	// The service counts pending uploads and enforces the limit when reserving a slot.
+	if (usage.recordingLimit !== null && usage.recordings >= usage.recordingLimit)
+		return { available: false, recordingLimitReached: true, canUpgrade: true };
 	return {
 		available: usage.storageLimitBytes === null || usage.storageBytes < usage.storageLimitBytes,
 	};

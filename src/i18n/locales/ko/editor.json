@@ -71,7 +71,7 @@
 		"share": "공유",
 		"signInToShare": "공유하려면 로그인",
 		"sharingUnavailable": "이 빌드에서는 아직 클라우드 공유를 사용할 수 없습니다.",
-		"plusRequired": "클라우드 공유 링크를 만들려면 Recordly Plus가 필요합니다.",
+		"recordingLimit": "클라우드 녹화가 5개 있습니다. 다른 녹화를 공유하려면 공유됨에서 하나를 삭제하세요.",
 		"checkStorageFailed": "클라우드 저장 공간을 확인하지 못했습니다. 다시 시도하세요.",
 		"storageFull": "클라우드 저장 공간이 가득 찼습니다. 다른 녹화본을 공유하려면 먼저 공유됨에서 녹화본을 삭제하세요.",
 		"videoPreview": "게시된 동영상 미리보기",

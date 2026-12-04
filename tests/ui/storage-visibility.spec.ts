@@ -78,7 +78,7 @@ for (const signedIn of [false, true]) {
 				},
 				usage: {
 					recordings: 2,
-					recordingLimit: 0,
+					recordingLimit: 5,
 					maxRecordingBytes: 1_000_000_000,
 					storageBytes: 100_000_000,
 					storageLimitBytes: 100_000_000_000,

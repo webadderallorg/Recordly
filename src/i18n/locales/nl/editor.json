@@ -71,7 +71,7 @@
 		"share": "Delen",
 		"signInToShare": "Aanmelden om te delen",
 		"sharingUnavailable": "Delen via de cloud is nog niet beschikbaar in deze versie.",
-		"plusRequired": "Je hebt Recordly Plus nodig om deellinks in de cloud te maken.",
+		"recordingLimit": "Je hebt 5 cloudopnamen. Verwijder er een uit Gedeeld voordat je er nog een deelt.",
 		"checkStorageFailed": "Kan de cloudopslag niet controleren. Probeer het opnieuw.",
 		"storageFull": "Je cloudopslag is vol. Verwijder een opname uit Gedeeld voordat je er nog een deelt.",
 		"videoPreview": "Voorbeeld van gepubliceerde video",

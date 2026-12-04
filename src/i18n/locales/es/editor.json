@@ -71,7 +71,7 @@
 		"share": "Compartir",
 		"signInToShare": "Inicia sesión para compartir",
 		"sharingUnavailable": "La función de compartir en la nube aún no está disponible en esta versión.",
-		"plusRequired": "Necesitas Recordly Plus para crear enlaces compartidos en la nube.",
+		"recordingLimit": "Tienes 5 grabaciones en la nube. Elimina una de Compartidos antes de compartir otra.",
 		"checkStorageFailed": "No se pudo comprobar el almacenamiento en la nube. Inténtalo de nuevo.",
 		"storageFull": "Tu almacenamiento en la nube está lleno. Elimina una grabación de Compartidos antes de compartir otra.",
 		"videoPreview": "Vista previa del vídeo publicado",
