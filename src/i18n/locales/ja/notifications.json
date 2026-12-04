@@ -40,6 +40,7 @@
 	"noFrames": "動画フレームをキャプチャできませんでした。もう一度録画してください。",
 	"finishRecordingFailed": "録画を終了できませんでした。録画は「プロジェクト」に残っている可能性があります。",
 	"discardRecordingFailed": "録画を破棄できませんでした",
+	"discardLeftFiles": "録画はゴミ箱に移動しましたが、一部のファイルは移動できませんでした。",
 	"restartRecordingFailed": "録画をやり直せませんでした",
 	"discardIncomplete": "録画を完全に破棄できませんでした。次の録画を始める前に、もう一度お試しください。",
 	"exportedTo": "{{path}}に書き出しました",

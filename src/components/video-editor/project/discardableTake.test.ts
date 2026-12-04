@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { discardOutcome, isDiscardableTake } from "./discardableTake";
+import { discardOutcome, isDiscardableTake, isTakeTrashed } from "./discardableTake";
 
 describe("isDiscardableTake", () => {
 	it("accepts auto-named recordings on POSIX, Windows and file URLs", () => {
@@ -43,5 +43,16 @@ describe("discardOutcome", () => {
 		expect(discardOutcome({ deleted: ["/projects/other.recordly"], errors: [] }, project)).toBe(
 			"failed",
 		);
+	});
+});
+
+describe("isTakeTrashed", () => {
+	it("matches the take by file name across path forms", () => {
+		expect(isTakeTrashed(["C:\\r\\recording-1.mp4"], "C:/r/recording-1.mp4")).toBe(true);
+	});
+
+	it("is false when only companions moved or nothing moved", () => {
+		expect(isTakeTrashed(["/r/recording-1.mic.wav"], "/r/recording-1.mp4")).toBe(false);
+		expect(isTakeTrashed(undefined, "/r/recording-1.mp4")).toBe(false);
 	});
 });

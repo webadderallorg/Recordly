@@ -19,7 +19,7 @@ import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useProjectState } from "../state/useProjectState";
 import { DEFAULT_WEBCAM_TIME_OFFSET_MS } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
-import { discardOutcome } from "./discardableTake";
+import { discardOutcome, isTakeTrashed } from "./discardableTake";
 import { errorSourceName, isMissingProjectRecording, projectLoadError } from "./projectLoadError";
 import type { useProjectSaveActions } from "./useProjectSaveActions";
 
@@ -483,8 +483,9 @@ export function useProjectOpenActions({
 		[project, refreshProjectLibrary],
 	);
 	// Moves the just-recorded take, its autosaved project and its companion tracks
-	// (webcam included) to the Trash, then reopens the HUD for a retake. If any file
-	// stays on disk, the take stays open so autosave lists it again and nothing is orphaned.
+	// (webcam included) to the Trash, then reopens the HUD for a retake. If the take
+	// itself stays on disk it stays open, so autosave lists it again; if only a companion
+	// stays, the editor closes the trashed take and reports what is left.
 	const handleDiscardAndRecordAgain = useCallback(async () => {
 		const projectFile = project.currentProjectPath;
 		const recordingPath = fromFileUrl(project.videoSourcePath || "");
@@ -501,17 +502,32 @@ export function useProjectOpenActions({
 				includeSources: true,
 			});
 			const outcome = discardOutcome(result, projectFile);
+			const takeGone =
+				outcome === "complete" || isTakeTrashed(result.sourcesDeleted, recordingPath);
 			if (outcome !== "failed") {
 				project.setCurrentProjectPath(null);
 				project.setLastSavedSnapshot(null);
 			}
-			await refreshProjectLibrary().catch(() => undefined);
-			if (outcome === "complete") {
-				// Without a source, autosave stops and cannot recreate the deleted project.
+			if (takeGone) {
+				// Clear before any await: with a source and no path, autosave would recreate the project.
 				project.setVideoSourcePath(null);
 				project.setVideoPath(null);
 				released = false;
+			}
+			await refreshProjectLibrary().catch(() => undefined);
+			if (outcome === "complete") {
 				await window.electronAPI.showRecordingHud();
+				return;
+			}
+			if (takeGone) {
+				project.setProjectBrowserOpen(true);
+				toast.error(
+					translate(
+						"notifications.discardLeftFiles",
+						"The recording is in the Trash, but some of its files could not be moved there.",
+					),
+					{ description: [...(result.sourcesKept ?? []), ...result.errors].join("\n") },
+				);
 				return;
 			}
 			toast.error(

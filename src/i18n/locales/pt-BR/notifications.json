@@ -40,6 +40,7 @@
 	"noFrames": "Nenhum quadro de vídeo foi capturado. Grave novamente.",
 	"finishRecordingFailed": "Não foi possível finalizar a gravação. Ela ainda pode estar disponível em Projetos.",
 	"discardRecordingFailed": "Não foi possível descartar a gravação",
+	"discardLeftFiles": "A gravação está na lixeira, mas não foi possível mover alguns dos arquivos para lá.",
 	"restartRecordingFailed": "Não foi possível reiniciar a gravação",
 	"discardIncomplete": "Não foi possível descartar a gravação por completo. Tente novamente antes de iniciar outra.",
 	"exportedTo": "Exportado para {{path}}",

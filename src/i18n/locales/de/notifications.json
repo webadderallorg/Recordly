@@ -40,6 +40,7 @@
 	"noFrames": "Es wurden keine Videobilder aufgenommen. Bitte nimm erneut auf.",
 	"finishRecordingFailed": "Aufnahme konnte nicht abgeschlossen werden. Sie ist möglicherweise noch unter Projekte verfügbar.",
 	"discardRecordingFailed": "Aufnahme konnte nicht verworfen werden",
+	"discardLeftFiles": "Die Aufnahme ist im Papierkorb, aber einige ihrer Dateien konnten nicht dorthin verschoben werden.",
 	"restartRecordingFailed": "Aufnahme konnte nicht neu gestartet werden",
 	"discardIncomplete": "Die Aufnahme konnte nicht vollständig verworfen werden. Versuche es erneut, bevor du eine neue Aufnahme startest.",
 	"exportedTo": "Erfolgreich nach {{path}} exportiert",
