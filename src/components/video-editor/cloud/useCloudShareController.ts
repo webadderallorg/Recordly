@@ -18,7 +18,9 @@ import {
 import {
 	checkShareCapacity,
 	notifyShareCapacityChanged,
+	PLUS_REQUIRED_MESSAGE,
 	RECORDING_LIMIT_MESSAGE,
+	STORAGE_FULL_MESSAGE,
 } from "./shareCapacity";
 import { useCloudShareCapacity } from "./useCloudShareCapacity";
 export function useCloudShareController(props: Props) {
@@ -40,13 +42,18 @@ export function useCloudShareController(props: Props) {
 		accountId,
 		inline = false,
 		onBusyChange,
+		onRequestUpgrade,
 		suppressSuccessToast,
 	} = props;
 
 	const { t } = useI18n();
 	// Read through a ref: the billing context is recreated on every render.
-	const openPricing = useRef<(() => void) | undefined>(undefined);
-	openPricing.current = useOptionalBilling()?.openPricing;
+	const billing = useOptionalBilling();
+	const plan = billing?.loading ? undefined : billing?.status?.billing.plan;
+	const upgrade = useRef<(() => void) | undefined>(undefined);
+	upgrade.current =
+		onRequestUpgrade ?? (billing ? () => billing.openPricing("share") : undefined);
+	const knownFree = !authToken || plan === "free";
 
 	const [internalOpen, setInternalOpen] = useState(false);
 
@@ -203,7 +210,8 @@ export function useCloudShareController(props: Props) {
 		setCapacityIdentity,
 		currentCapacityIdentity,
 		verifiedCapacity,
-		recordingQuota,
+		requiresPlus,
+		recordingLimitReached,
 		signInRequired,
 		sessionRecovery,
 		recoverSession,
@@ -211,6 +219,7 @@ export function useCloudShareController(props: Props) {
 	} = useCloudShareCapacity({
 		authToken,
 		accountId,
+		plan,
 		accountVersion,
 		uploadId,
 		activeUploadAccountVersion,
@@ -280,6 +289,10 @@ export function useCloudShareController(props: Props) {
 
 	const handleUpload = useCallback(async () => {
 		if (uploadLock.current) return;
+		if (knownFree && upgrade.current) {
+			upgrade.current();
+			return;
+		}
 		const operation = beginAppOperation("cloud.publish");
 		uploadLock.current = true;
 		// A generation also catches switching away and back to the same account.
@@ -307,19 +320,24 @@ export function useCloudShareController(props: Props) {
 				DEFAULT_CLOUD_ENDPOINT,
 				authToken,
 				recoverSession,
+				true,
 			);
 			if (!isCurrentAccount()) return;
 			setCapacity(capacity);
 			setCapacityIdentity(currentCapacityIdentity);
-			if (!capacity.available) {
-				// A free user asking for one more share is offered Pro.
-				if (openPricing.current) {
-					operation.finish("blocked");
-					openPricing.current();
-					return;
-				}
-				throw new Error(t("editor.cloud.recordingLimit", RECORDING_LIMIT_MESSAGE));
+			if (capacity.requiresPlus) {
+				if (!upgrade.current)
+					throw new Error(t("editor.cloud.plusRequired", PLUS_REQUIRED_MESSAGE));
+				operation.finish("blocked");
+				upgrade.current();
+				return;
 			}
+			if (!capacity.available)
+				throw new Error(
+					capacity.recordingLimitReached
+						? t("editor.cloud.recordingLimit", RECORDING_LIMIT_MESSAGE)
+						: t("editor.cloud.storageFull", STORAGE_FULL_MESSAGE),
+				);
 			if (cancelRequestedRef.current) return;
 			const nextUploadId = crypto.randomUUID();
 			setUploadId(nextUploadId);
@@ -364,7 +382,11 @@ export function useCloudShareController(props: Props) {
 			if (!isCurrentAccount()) return;
 			if (!result.success || !result.shareUrl) {
 				operation.finish(result.canceled ? "cancelled" : "failed");
-				if (!result.canceled) setError(result.error || t("editor.cloud.uploadFailed"));
+				if (result.error?.includes(PLUS_REQUIRED_MESSAGE) && upgrade.current) {
+					upgrade.current();
+				} else if (!result.canceled) {
+					setError(result.error || t("editor.cloud.uploadFailed"));
+				}
 				return;
 			}
 			setProgress(100);
@@ -409,6 +431,7 @@ export function useCloudShareController(props: Props) {
 		}
 	}, [
 		storeLink,
+		knownFree,
 		projectRevision,
 		accountId,
 		shareUrl,
@@ -477,7 +500,9 @@ export function useCloudShareController(props: Props) {
 		currentCapacityIdentity,
 		capacityError,
 		verifiedCapacity,
-		recordingQuota,
+		requiresPlus,
+		recordingLimitReached,
+		offerUpgrade: knownFree || requiresPlus ? upgrade.current : undefined,
 		sessionRecovery,
 		handleOpenChange,
 		handleUpload,

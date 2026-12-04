@@ -131,15 +131,20 @@ export function registerPermissionHandlers() {
 		}
 	});
 
-	ipcMain.handle("get-media-permission-status", () => {
-		if (process.platform !== "darwin") {
+	ipcMain.handle("get-media-permission-status", (event, inspectWindowsCamera?: boolean) => {
+		const mac = process.platform === "darwin";
+		const windowsCamera =
+			process.platform === "win32" &&
+			inspectWindowsCamera === true &&
+			isTrustedRenderer(event);
+		if (!mac && !windowsCamera) {
 			return { success: true, microphone: "unknown", camera: "unknown" };
 		}
 
 		try {
 			return {
 				success: true,
-				microphone: systemPreferences.getMediaAccessStatus("microphone"),
+				microphone: mac ? systemPreferences.getMediaAccessStatus("microphone") : "unknown",
 				camera: systemPreferences.getMediaAccessStatus("camera"),
 			};
 		} catch (error) {

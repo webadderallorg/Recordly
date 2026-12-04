@@ -19,18 +19,22 @@ export function CloudUsageCard({
 	showUpgrade?: boolean;
 }) {
 	const { t, locale } = useI18n();
-	const { user, status, catalog, fallbackUsage, usagePreview, loading, error, refresh } =
-		useBilling();
+	const { user, status, fallbackUsage, usagePreview, loading, error, refresh } = useBilling();
 	const usage = status?.usage ?? (fallbackUsage ? null : usagePreview?.usage);
 	const plus = (status?.billing.plan ?? usagePreview?.plan) === "pro";
 	const unlimited = plus && usage?.storageLimitBytes === null;
 	const recordings = usage?.recordings ?? fallbackUsage?.recordings;
-	const limit = usage?.recordingLimit ?? catalog?.limits.freeRecordingLimit ?? 5;
 	const knownUsage = recordings !== undefined;
 	const storageLimit = usage?.storageLimitBytes ?? 0;
-	const max = plus ? storageLimit : limit;
-	const value = plus && usage ? usage.storageBytes : (recordings ?? 0);
-	if (lowStorageOnly && (unlimited || (plus && storageLimit - value > 5_000_000_000)))
+	const usedBytes = usage?.storageBytes ?? 0;
+	const plusRequired = t(
+		"editor.cloud.plusRequired",
+		"Recordly Plus is required to create cloud shares.",
+	);
+	const recordingCount = t("billing.recordingCount", "{{number}} cloud recordings", {
+		number: new Intl.NumberFormat(locale).format(recordings ?? 0),
+	});
+	if (lowStorageOnly && (unlimited || (plus && storageLimit - usedBytes > 5_000_000_000)))
 		return null;
 	return (
 		<Card
@@ -47,12 +51,7 @@ export function CloudUsageCard({
 			)}
 			<Card.Content>
 				{!user ? (
-					<p>
-						{t(
-							"settings.cloudUsage.signIn",
-							"Sign in to share recordings and see your cloud usage.",
-						)}
-					</p>
+					<p>{plusRequired}</p>
 				) : !knownUsage ? (
 					<p role={error && !loading ? "alert" : "status"}>
 						{loading
@@ -70,32 +69,24 @@ export function CloudUsageCard({
 									? t(
 											"settings.cloudUsage.unlimited",
 											"{{used}} used · Unlimited storage",
-											{ used: formatCloudBytes(usage.storageBytes, locale) },
+											{
+												used: formatCloudBytes(usedBytes, locale),
+											},
 										)
 									: t("settings.cloudUsage.storage", "{{used}} of {{limit}}", {
-											used: formatCloudBytes(usage.storageBytes, locale),
+											used: formatCloudBytes(usedBytes, locale),
 											limit: formatCloudBytes(storageLimit, locale),
 										})
-								: t(
-										"settings.cloudUsage.slots",
-										"{{count}} of {{limit}} share links used",
-										{
-											count: new Intl.NumberFormat(locale).format(
-												recordings ?? 0,
-											),
-											limit: new Intl.NumberFormat(locale).format(limit),
-										},
-									)}
+								: recordingCount}
 						</p>
-						{!unlimited && (
+						{plus && usage && !unlimited && (
 							<ProgressBar
-								aria-label={
-									plus
-										? t("settings.cloudUsage.usedLabel", "Cloud storage used")
-										: t("settings.cloudUsage.slotsLabel", "Share links used")
-								}
-								value={Math.min(value, max)}
-								maxValue={Math.max(max, 1)}
+								aria-label={t(
+									"settings.cloudUsage.usedLabel",
+									"Cloud storage used",
+								)}
+								value={Math.min(usedBytes, storageLimit)}
+								maxValue={Math.max(storageLimit, 1)}
 								size="sm"
 							>
 								<ProgressBar.Track>
@@ -103,14 +94,8 @@ export function CloudUsageCard({
 								</ProgressBar.Track>
 							</ProgressBar>
 						)}
-						{plus && (
-							<p>
-								{t("billing.recordingCount", "{{number}} cloud recordings", {
-									count: recordings ?? 0,
-									number: new Intl.NumberFormat(locale).format(recordings ?? 0),
-								})}
-							</p>
-						)}
+						{plus && usage && <p>{recordingCount}</p>}
+						{!plus && <p>{plusRequired}</p>}
 					</>
 				)}
 				{user && error && !loading && !knownUsage && (

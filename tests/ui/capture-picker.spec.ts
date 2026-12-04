@@ -226,6 +226,66 @@ test("a newer selected-source event wins over the startup response", async ({ pa
 	await expect(page.locator("html")).not.toHaveAttribute("data-picker-calls");
 });
 
+test("the HUD shows a decoded app icon and falls back during failed or stale lookups", async ({
+	page,
+}) => {
+	await installDesktopBridge(page);
+	await installDesktopBridgeOverrides(page, () => {
+		const icon =
+			"data:image/gif;base64,R0lGODlhAQABAIAAAP8AAAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==";
+		const sources = [
+			{ id: "window:101:0", name: "First window" },
+			{ id: "window:102:0", name: "Second window" },
+			{ id: "window:103:0", name: "Broken icon window" },
+			{ id: "screen:1:0", name: "Entire screen" },
+		];
+		let nextSource = 0;
+		Object.assign(window.electronAPI, {
+			getSelectedSource: async () => null,
+			pickCaptureTarget: async () => ({ success: true, source: sources[nextSource++] }),
+			getSelectedWindowIcon: async (id: string) => {
+				document.documentElement.dataset.iconRequested = id;
+				if (id === "window:101:0") {
+					return await new Promise<string>((resolve) => {
+						window.addEventListener("finish-first-icon", () => resolve(icon + "#old"), {
+							once: true,
+						});
+					});
+				}
+				return id === "window:102:0" ? icon : "data:image/png;base64,broken";
+			},
+		});
+	});
+	await page.goto("/?windowType=hud-overlay");
+	const button = page.getByRole("button", { name: "Choose recording source" });
+	const image = button.locator("img");
+	const monitor = button.locator("svg");
+	await button.click();
+	await expect(button).toContainText("First window");
+	await expect(page.locator("html")).toHaveAttribute("data-icon-requested", "window:101:0");
+	await expect(monitor).toBeVisible();
+	await expect(button).toBeEnabled();
+
+	await button.click();
+	await expect(button).toContainText("Second window");
+	await expect(image).toBeVisible();
+	await expect(monitor).toHaveCount(0);
+	await page.evaluate(() => {
+		window.dispatchEvent(new Event("finish-first-icon"));
+	});
+	await expect(image).not.toHaveAttribute("src", /#old$/);
+
+	await button.click();
+	await expect(button).toContainText("Broken icon window");
+	await expect(page.locator("html")).toHaveAttribute("data-icon-requested", "window:103:0");
+	await expect(image).toHaveCount(0);
+	await expect(monitor).toBeVisible();
+	await button.click();
+	await expect(button).toContainText("Entire screen");
+	await expect(monitor).toBeVisible();
+	await expect(page.locator("html")).toHaveAttribute("data-icon-requested", "window:103:0");
+});
+
 test("areas can be moved and resized before Enter confirms them", async ({ page }) => {
 	await openPicker(page);
 	await page.mouse.move(300, 200);
@@ -348,6 +408,9 @@ test("unselected source reads Pick source once and Record stays disabled while p
 	const source = page.getByRole("button", { name: "Choose recording source" });
 	await expect(source).toBeEnabled();
 	await expect(source).toHaveText("Pick source");
+	const icon = (await source.locator("svg").boundingBox())!;
+	const label = (await source.getByText("Pick source", { exact: true }).boundingBox())!;
+	expect(Math.abs(icon.y + icon.height / 2 - (label.y + label.height / 2))).toBeLessThan(1.5);
 	await expect(page.locator("html")).not.toHaveAttribute("data-picker-pending");
 	await source.click();
 	await expect(page.locator("html")).toHaveAttribute("data-picker-pending", "true");

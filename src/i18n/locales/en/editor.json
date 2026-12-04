@@ -71,7 +71,7 @@
 		"share": "Share",
 		"signInToShare": "Sign in to share",
 		"sharingUnavailable": "Cloud sharing is not available in this build yet.",
-		"recordingLimit": "You have 5 cloud recordings. Delete one from Shared before sharing another.",
+		"plusRequired": "Recordly Plus is required to create cloud shares.",
 		"checkStorageFailed": "Could not check cloud storage. Try again.",
 		"storageFull": "Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",
 		"videoPreview": "Published video preview",

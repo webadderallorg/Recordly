@@ -1,7 +1,5 @@
 import { Card, Description, Input, Label } from "@heroui/react";
 import { useOptionalBilling } from "@/components/billing/BillingProvider";
-import { canExportCaptionFiles } from "@/components/billing/captionFileAccess";
-import { PlusBadge } from "@/components/billing/PlusBadge";
 import { Button } from "@/components/ui/button";
 import { DownloadSimple as Download, FilmSlate as Film, Image } from "@/components/ui/icons";
 import { Switch } from "@/components/ui/switch";
@@ -97,7 +95,6 @@ export function ExportSettingsMenu({
 	const tSettings = useScopedT("settings");
 	const tBilling = useScopedT("billing");
 	const billing = useOptionalBilling();
-	const captionFilesAvailable = canExportCaptionFiles(billing);
 	const isLegacyModel = exportPipelineModel === "legacy";
 	const invalidCustom =
 		exportFormat === "mp4" &&
@@ -300,24 +297,17 @@ export function ExportSettingsMenu({
 								)}
 							</>
 						)}
-						{showCaptionSidecarOption && (
+						{showCaptionSidecarOption && !linkMode && (
 							<div>
 								<Switch
-									checked={captionFilesAvailable && includeCaptionSidecar}
-									onCheckedChange={(enabled) => {
-										if (enabled && !captionFilesAvailable) {
-											billing?.openPricing();
-											return;
-										}
-										onIncludeCaptionSidecarChange?.(enabled);
-									}}
+									checked={includeCaptionSidecar}
+									onCheckedChange={onIncludeCaptionSidecarChange}
 								>
 									<Label>
 										{tSettings(
 											"export.captionSidecar.title",
 											"Export captions file",
 										)}
-										<PlusBadge className="ml-2" />
 									</Label>
 								</Switch>
 								<Description>
@@ -382,7 +372,7 @@ export function ExportSettingsMenu({
 							<Button
 								variant="link"
 								className="inline h-auto min-h-0 p-0 text-xs text-accent no-underline hover:underline"
-								onClick={() => billing?.openPricing()}
+								onClick={() => billing?.openPricing("commercial")}
 							>
 								{tBilling("upgradeShort", "Upgrade")}
 							</Button>{" "}

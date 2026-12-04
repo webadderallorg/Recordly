@@ -7,7 +7,8 @@ const catalog = JSON.parse(fs.readFileSync(new URL("./billing/catalog.json", imp
 const values = {
 	PlanName: "Recordly Plus",
 	PreviousPlan: "Recordly Free",
-	Amount: "US$9.00",
+	Amount: "US$15.00",
+	IntroAmount: "US$9.00",
 	Interval: "month",
 	RenewalDate: "28 November 2026",
 	EffectiveDate: "28 October 2026",
@@ -26,7 +27,7 @@ const values = {
 };
 
 test("every billing message has complete HTML and a usable text alternative", () => {
-	assert.equal(catalog.length, 14);
+	assert.equal(catalog.length, 16);
 	assert.equal(new Set(catalog.map((item) => item.id)).size, catalog.length);
 	for (const item of catalog) {
 		const message = renderBillingEmail(item, values);

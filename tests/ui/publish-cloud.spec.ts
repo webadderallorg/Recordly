@@ -1,5 +1,25 @@
 import { expect, test } from "@playwright/test";
 
+test("Free owners can reopen and copy an existing project link", async ({ page }) => {
+	const url = "https://example.test/s/existing";
+	await page.addInitScript((url) => {
+		localStorage.setItem(
+			"recordly.project-share-links.v1",
+			JSON.stringify({
+				"/fixture.recordly": { url, accountId: "fixture-account", revision: "revision-1" },
+			}),
+		);
+	}, url);
+	await page.goto("/tests/ui/publish.html?free&saved");
+	await expect(page.getByTestId("fixture-plan")).toHaveText("free");
+	await page.getByRole("button", { name: "Publish", exact: true }).click();
+	await page.getByRole("row", { name: "Create share link", exact: true }).click();
+	await page.getByRole("button", { name: "Copy link", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute("data-copied-share-url", url);
+	await expect(page.getByTestId("fixture-pricing-open")).toHaveText("false");
+	await expect(page.locator("html")).not.toHaveAttribute("data-upload-started");
+});
+
 for (const full of [false, true]) {
 	test(`Share is immediately clickable while quota is pending (${full ? "full" : "available"})`, async ({
 		page,
@@ -9,14 +29,16 @@ for (const full of [false, true]) {
 		const share = page.getByRole("button", { name: "Share", exact: true });
 		await expect(share).toBeEnabled();
 		await share.click();
-		await expect(page.locator("html")).toHaveAttribute("data-capacity-checks", "2");
+		await expect(page.locator("html")).toHaveAttribute("data-capacity-checks", "1");
 		await expect(page.locator("html")).not.toHaveAttribute("data-preparation-started");
 		await page
 			.getByRole("button", { name: "Fixture finish capacity checks", exact: true })
 			.evaluate((button: HTMLButtonElement) => button.click());
 		if (full) {
 			const menu = page.getByRole("dialog", { name: "Publish", exact: true });
-			await expect(menu.getByRole("alert")).toContainText("You have 5 cloud recordings");
+			await expect(menu.getByRole("alert")).toContainText(
+				"Your cloud storage allowance is full",
+			);
 			await expect(share).toBeDisabled();
 			await expect(page.locator("html")).not.toHaveAttribute("data-preparation-started");
 			const details = page.getByRole("button", { name: "Technical details", exact: true });
@@ -26,7 +48,7 @@ for (const full of [false, true]) {
 			await expect(
 				menu
 					.getByText(
-						"You have 5 cloud recordings. Delete one from Shared before sharing another.",
+						"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",
 					)
 					.last(),
 			).toBeVisible();
@@ -97,7 +119,7 @@ test("a full cloud quota prevents starting preparation", async ({ page }) => {
 	await page.getByRole("button", { name: "Publish", exact: true }).click();
 	await expect(
 		page.getByText(
-			"You have 5 cloud recordings. Delete one from Shared before sharing another.",
+			"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",
 		),
 	).toBeVisible();
 	await expect(page.getByRole("button", { name: "Share", exact: true })).toBeDisabled();
@@ -135,7 +157,7 @@ test("switching accounts clears the previous account's cloud quota", async ({ pa
 	await page.getByRole("button", { name: "Publish", exact: true }).click();
 	await expect(
 		page.getByText(
-			"You have 5 cloud recordings. Delete one from Shared before sharing another.",
+			"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",
 		),
 	).toBeVisible();
 	await page
@@ -143,7 +165,7 @@ test("switching accounts clears the previous account's cloud quota", async ({ pa
 		.evaluate((button: HTMLButtonElement) => button.click());
 	await expect(
 		page.getByText(
-			"You have 5 cloud recordings. Delete one from Shared before sharing another.",
+			"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",
 		),
 	).toHaveCount(0);
 	await page
@@ -208,7 +230,7 @@ test("deleting from another shared library refreshes a mounted Share quota", asy
 	await expect(page.getByRole("button", { name: "Share", exact: true })).toBeEnabled();
 	await expect(
 		page.getByText(
-			"You have 5 cloud recordings. Delete one from Shared before sharing another.",
+			"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",
 		),
 	).toHaveCount(0);
 });

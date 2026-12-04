@@ -1,0 +1,15 @@
+Almost there with Recordly
+
+Looks like your checkout didn't quite finish, so you haven't been charged. If something went wrong with the payment, you can pick up where you left off.
+
+First month: {{ .IntroAmount }}
+After that: {{ .Amount }} / {{ .Interval }}
+
+Finish checkout: {{ .ActionURL }}
+
+Plus includes a commercial license, unlimited share links, cloud storage and FHD playback. Cancel anytime from Manage subscription.
+
+You received this email because you started a Recordly Plus checkout. Reply if you hit a problem paying.
+
+Contact support: support@recordly.dev
+Privacy: https://videos.recordly.dev/privacy

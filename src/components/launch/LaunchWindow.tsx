@@ -43,6 +43,41 @@ import { WebcamPopover } from "./popovers/WebcamPopover";
 import { RecordButton } from "./RecordButton";
 import { RecordingControls } from "./RecordingControls";
 
+function SelectedSourceIcon({ sourceId }: { sourceId?: string }) {
+	const [icon, setIcon] = useState<string | null>(null);
+	const [loaded, setLoaded] = useState(false);
+	useEffect(() => {
+		if (!sourceId?.startsWith("window:")) return;
+		let current = true;
+		void window.electronAPI.getSelectedWindowIcon?.(sourceId).then(
+			(result) => {
+				if (current) setIcon(result);
+			},
+			() => {
+				// A failed lookup leaves the generic icon visible.
+			},
+		);
+		return () => {
+			current = false;
+		};
+	}, [sourceId]);
+
+	return (
+		<span aria-hidden="true" className="relative grid size-5 shrink-0 place-items-center">
+			{(!icon || !loaded) && <MonitorIcon size={18} className="m-0 size-5" />}
+			{icon && (
+				<img
+					src={icon}
+					alt=""
+					className={`absolute inset-0 size-full object-contain ${loaded ? "" : "invisible"}`}
+					onLoad={() => setLoaded(true)}
+					onError={() => setIcon(null)}
+				/>
+			)}
+		</span>
+	);
+}
+
 export function LaunchWindow() {
 	return (
 		<LaunchPopoverCoordinatorProvider>
@@ -88,7 +123,8 @@ function LaunchWindowContent() {
 	const hudContentRef = useRef<HTMLDivElement>(null);
 	const hudBarRef = useRef<HTMLDivElement>(null);
 
-	const { selectedSource, hasSelectedSource, syncSelectedSource } = useLaunchWindowActions();
+	const { selectedSource, selectedSourceId, hasSelectedSource, syncSelectedSource } =
+		useLaunchWindowActions();
 	const sourceDescriptionId = useId();
 
 	const { hudOverlayMousePassthroughSupported, platform, dragX11Window } =
@@ -400,7 +436,10 @@ function LaunchWindowContent() {
 					disabled={isPickerPending || !sourceReady || recording || finalizing}
 					onClick={() => void handlePickOnScreen()}
 				>
-					<MonitorIcon size={18} className="size-5 shrink-0" />
+					<SelectedSourceIcon
+						key={`${selectedSourceId ?? ""}:${selectedSource}`}
+						sourceId={selectedSourceId}
+					/>
 					<div className="min-w-0 overflow-hidden">
 						{hasSelectedSource ? (
 							<MarqueeText text={selectedSource} />

@@ -1,6 +1,4 @@
 import { type RefObject, useCallback } from "react";
-import { useOptionalBilling } from "@/components/billing/BillingProvider";
-import { canExportCaptionFiles } from "@/components/billing/captionFileAccess";
 import { useExportUpgradePrompt } from "@/components/billing/upgradePrompts";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
@@ -39,7 +37,6 @@ export function useExportDialogActions({
 	handleExport,
 	recordSuccessfulExport,
 }: UseExportDialogActionsInput) {
-	const billing = useOptionalBilling();
 	const { scheduleExportUpgradePrompt, cancelExportUpgradePrompt } = useExportUpgradePrompt();
 	const handleOpenExportDropdown = useCallback(() => {
 		if (!videoPath) {
@@ -108,10 +105,7 @@ export function useExportDialogActions({
 				sourceWidth: video.videoWidth,
 				sourceHeight: video.videoHeight,
 				exportFormat,
-				includeCaptionSidecar:
-					hasCaptionsForSidecar &&
-					settings.includeCaptionSidecar &&
-					canExportCaptionFiles(billing),
+				includeCaptionSidecar: hasCaptionsForSidecar && settings.includeCaptionSidecar,
 				exportEncodingMode: settings.exportEncodingMode,
 				exportQuality: settings.exportQuality,
 				mp4FrameRate: settings.mp4FrameRate,
@@ -123,7 +117,7 @@ export function useExportDialogActions({
 				gifSizePreset: settings.gifSizePreset,
 			});
 		},
-		[videoPath, videoPlaybackRef, hasCaptionsForSidecar, settings, billing],
+		[videoPath, videoPlaybackRef, hasCaptionsForSidecar, settings],
 	);
 
 	const handleStartExportFromDropdown = useCallback(() => {
@@ -170,9 +164,7 @@ export function useExportDialogActions({
 		const pendingSave = session.pendingExportSaveRef.current;
 		if (!pendingSave) return;
 		const exportIdentity = { ...session.exportIdentityRef?.current };
-		const captionSidecar = canExportCaptionFiles(billing)
-			? pendingSave.captionSidecar
-			: undefined;
+		const { captionSidecar } = pendingSave;
 
 		const format = pendingSave.fileName.toLowerCase().endsWith(".gif") ? "gif" : "mp4";
 		const diagnostics = createExportDiagnostics(
@@ -246,7 +238,7 @@ export function useExportDialogActions({
 		diagnostics.complete(false);
 		session.setExportError(errorMessage);
 		toast.error(errorMessage);
-	}, [session, recordSuccessfulExport, billing]);
+	}, [session, recordSuccessfulExport]);
 
 	const revealExportedFile = useCallback(async () => {
 		if (!session.exportedFilePath) return;

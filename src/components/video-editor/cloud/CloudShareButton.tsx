@@ -1,8 +1,7 @@
 import { Input, ProgressBar, TextArea } from "@heroui/react";
 import { ArrowClockwise, Export, LinkSimple } from "@phosphor-icons/react";
+import { useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
-import { useOptionalBilling } from "@/components/billing/BillingProvider";
-import { getFreeShareUsage } from "@/components/billing/upgradePrompts";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { LocalizedError } from "@/components/feedback/LocalizedError";
 import { Button } from "@/components/ui/button";
@@ -20,10 +19,20 @@ import type { Props } from "./cloudShareProps";
 import { CLOUD_SHARE_ENDPOINT as DEFAULT_CLOUD_ENDPOINT } from "./endpoint";
 import { PublishedVideoPreview } from "./PublishedVideoPreview";
 import { SharedRecordings } from "./SharedRecordings";
-import { notifyShareCapacityChanged, RECORDING_LIMIT_MESSAGE } from "./shareCapacity";
+import {
+	notifyShareCapacityChanged,
+	PLUS_REQUIRED_MESSAGE,
+	RECORDING_LIMIT_MESSAGE,
+	STORAGE_FULL_MESSAGE,
+} from "./shareCapacity";
 import { useCloudShareController } from "./useCloudShareController";
 
-export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement | null }) {
+export function CloudShareButton(
+	props: Props & {
+		inlineContainer?: HTMLElement | null;
+		onShareUrlChange?: (url: string | undefined) => void;
+	},
+) {
 	const {
 		onRegenerate,
 		filePath,
@@ -34,6 +43,7 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 		inline = false,
 		onRequestSignIn,
 		inlineContainer,
+		onShareUrlChange,
 	} = props;
 	const { t: uiText } = useUiLocale();
 	const { t } = useI18n();
@@ -58,6 +68,9 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 		currentCapacityIdentity,
 		capacityError,
 		verifiedCapacity,
+		requiresPlus,
+		recordingLimitReached,
+		offerUpgrade,
 		sessionRecovery,
 		handleOpenChange,
 		handleUpload,
@@ -66,16 +79,15 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 		openShareUrl,
 	} = useCloudShareController(props);
 
-	const recordingLimit = t("editor.cloud.recordingLimit", RECORDING_LIMIT_MESSAGE);
-	const billing = useOptionalBilling();
-	const shareUsage = authToken && billing ? getFreeShareUsage(billing) : null;
+	useLayoutEffect(() => {
+		onShareUrlChange?.(shareUrl);
+		return () => onShareUrlChange?.(undefined);
+	}, [onShareUrlChange, shareUrl]);
+	const storageFull = recordingLimitReached
+		? t("editor.cloud.recordingLimit", RECORDING_LIMIT_MESSAGE)
+		: t("editor.cloud.storageFull", STORAGE_FULL_MESSAGE);
 	const currentCapacityError =
 		capacityIdentity === currentCapacityIdentity ? capacityError : undefined;
-	// A full free allowance offers Pro instead of a dead-end disabled button.
-	const atShareLimit = verifiedCapacity === false;
-	const shareLabel = shareUsage
-		? `${t("editor.cloud.share", "Share")} (${Math.min(shareUsage.used, shareUsage.limit)}/${shareUsage.limit})`
-		: t("editor.cloud.share", "Share");
 	const form = uploading ? (
 		<section aria-label={t("editor.cloud.createLink")} className="space-y-3">
 			<span role="status" className="sr-only">
@@ -136,7 +148,8 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 					}
 					onClick={() => {
 						if (needsRegenerate) {
-							onRegenerate ? onRegenerate() : void handleUpload();
+							if (offerUpgrade) offerUpgrade();
+							else onRegenerate ? onRegenerate() : void handleUpload();
 						} else {
 							void copyShareUrl();
 						}
@@ -237,13 +250,15 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 							summary={
 								signInRequired
 									? t("editor.cloud.signInRequired")
-									: error === recordingLimit
-										? recordingLimit
+									: error === storageFull
+										? storageFull
 										: undefined
 							}
 						/>
+					) : requiresPlus ? (
+						t("editor.cloud.plusRequired", PLUS_REQUIRED_MESSAGE)
 					) : (
-						recordingLimit
+						storageFull
 					)}
 					{error && <ErrorReportButton error={error} context="cloud-share" />}
 				</p>
@@ -255,18 +270,20 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 					className="w-full"
 					disabled={
 						Boolean(authToken) &&
-						!(atShareLimit && billing) &&
+						!offerUpgrade &&
 						// Pending checks do not block the action; handleUpload verifies before export.
 						(verifiedCapacity === false || Boolean(currentCapacityError))
 					}
 					onClick={() => {
-						if (!authToken && onRequestSignIn) onRequestSignIn();
-						else if (atShareLimit && billing) billing.openPricing();
+						if (offerUpgrade) offerUpgrade();
+						else if (!authToken && onRequestSignIn) onRequestSignIn();
 						else void handleUpload();
 					}}
 				>
 					<Export className="h-4 w-4" />
-					{authToken ? shareLabel : t("editor.cloud.signInToShare", "Sign in to share")}
+					{authToken || offerUpgrade
+						? t("editor.cloud.share", "Share")
+						: t("editor.cloud.signInToShare", "Sign in to share")}
 				</Button>
 			</div>
 		</div>
@@ -283,7 +300,10 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 				<Button
 					type="button"
 					variant="outline"
-					onClick={() => setOpen(true)}
+					onClick={() => {
+						if (offerUpgrade) offerUpgrade();
+						else setOpen(true);
+					}}
 					disabled={!filePath && !prepareFile}
 					className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg border-foreground/10 bg-foreground/5 px-3 text-foreground hover:bg-foreground/10 disabled:opacity-40"
 					title={t("editor.cloud.createLinkTitle")}

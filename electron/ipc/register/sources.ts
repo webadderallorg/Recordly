@@ -661,6 +661,40 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 	ipcMain.handle("get-selected-source", () => {
 		return getSessionCaptureSource();
 	});
+	ipcMain.handle("get-selected-window-icon", async (event, sourceId: unknown) => {
+		if (
+			getHudOverlayWindow()?.webContents !== event.sender ||
+			!event.senderFrame ||
+			event.senderFrame !== event.sender.mainFrame ||
+			typeof sourceId !== "string" ||
+			!sourceId.startsWith("window:")
+		)
+			return null;
+
+		const selected = getSessionCaptureSource();
+		if (selected?.id !== sourceId) return null;
+		try {
+			if (
+				process.platform === "darwin" &&
+				systemPreferences.getMediaAccessStatus("screen") !== "granted"
+			)
+				return null;
+			if (process.platform === "linux" && isLikelyLinuxWaylandSession(process.env))
+				return null;
+
+			// Cosmetic only. Keep this lookup separate from picker and recording validation.
+			const windows = await desktopCapturer.getSources({
+				types: ["window"],
+				thumbnailSize: { width: 0, height: 0 },
+				fetchWindowIcons: true,
+			});
+			if (getSessionCaptureSource() !== selected) return null;
+			const icon = windows.find((source) => source.id === sourceId)?.appIcon;
+			return icon && !icon.isEmpty() ? icon.resize({ width: 40 }).toDataURL() : null;
+		} catch {
+			return null;
+		}
+	});
 	ipcMain.handle("is-wayland-screencast-missing", (event) => {
 		return (
 			process.platform === "linux" &&

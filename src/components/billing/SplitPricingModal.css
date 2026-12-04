@@ -1,240 +1,49 @@
-.split-upgrade-backdrop {
-	background: #08080d99;
-	backdrop-filter: blur(10px);
+.split-upgrade-icon {
+	margin-block-end: -10px;
+	rotate: -6deg;
+	mask-image: linear-gradient(to bottom, #000 12%, #0009 45%, #0002 67%, transparent 84%);
+	user-select: none;
+	pointer-events: none;
 }
 
-.split-upgrade-modal {
-	width: min(480px, calc(100vw - 48px));
-	max-width: none;
-	max-height: calc(100dvh - 48px);
-	padding: 0;
-	border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
-	border-radius: 24px;
-	background: var(--surface);
-	color: var(--foreground);
-	box-shadow:
-		0 32px 100px #0004,
-		0 1px 0 #ffffff18 inset;
-	overflow: hidden;
-	font-family: var(--app-font-sans, "DM Sans", sans-serif);
+/* Plan copy uses Inter while the HeroUI controls use the app font. */
+.split-upgrade-copy,
+.split-upgrade-modal :is(.pricing-error, .pricing-feedback) {
+	font-family: Inter, var(--app-font-sans);
 }
 
-.split-upgrade-close {
-	position: absolute;
-	inset: 16px 16px auto auto;
-	z-index: 3;
-	width: 30px;
-	height: 30px;
-	min-width: 30px;
-	border: 0;
-	border-radius: 50%;
-	corner-shape: round;
-	background: var(--surface);
-	color: var(--foreground);
-	box-shadow: 0 2px 12px #0002;
-}
-
-.split-upgrade-close:hover {
-	background: color-mix(in srgb, var(--foreground) 12%, var(--surface));
-	color: var(--foreground);
-}
-
-.split-upgrade-body {
-	position: relative;
+.split-upgrade-modal .pricing-price-offer {
 	display: flex;
 	flex-direction: column;
-	gap: 0;
-	margin: 0;
-	padding: 0;
-	min-height: 0;
-	color: var(--foreground);
-	overflow-y: auto;
-}
-
-.split-upgrade-copy {
-	display: flex;
-	flex-direction: column;
-	gap: 20px;
-	min-width: 0;
-	padding: 4px 28px 24px;
-}
-
-.split-upgrade-details {
-	display: flex;
-	flex-direction: column;
-	gap: 20px;
-}
-
-.split-upgrade-header .recordly-signin-hero {
-	text-wrap: balance;
-}
-
-/* Accepted payment badges sit quietly under the checkout button. */
-.split-upgrade-purchase .pricing-payment-methods {
-	flex-wrap: nowrap;
-	gap: 8px;
-	max-width: none;
-	padding: 0;
-}
-
-.split-upgrade-purchase .pricing-payment-method {
-	flex: 0 1 40px;
-	min-width: 0;
-}
-
-.split-upgrade-brand {
-	white-space: nowrap;
-}
-
-.split-upgrade-mark {
-	width: 0.88em;
-	height: 0.88em;
-	vertical-align: -0.08em;
-	color: var(--accent);
-}
-
-.split-upgrade-benefits {
-	display: grid;
-	gap: 10px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.split-upgrade-benefits li {
-	display: flex;
 	align-items: flex-start;
-	gap: 10px;
-	font-size: 13px;
-	font-weight: 400;
-	line-height: 1.45;
-	color: var(--foreground);
+	flex: 1 1 7rem;
+	min-width: 0;
+	gap: 2px;
+	overflow-wrap: anywhere;
 }
 
-.split-upgrade-check {
-	display: grid;
-	place-items: center;
-	flex: 0 0 18px;
-	height: 18px;
-	margin-top: 1px;
-	border-radius: 50%;
-	corner-shape: round;
-	background: var(--accent);
-	color: var(--accent-foreground);
+.split-upgrade-modal .pricing-price {
+	font: inherit;
+	letter-spacing: inherit;
+	font-variant-numeric: tabular-nums;
 }
 
-.split-upgrade-purchase {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
+.pricing-saving.split-upgrade-saving {
+	position: static;
+	transform: none;
+	max-width: 100%;
+	padding: 1px 7px;
+	line-height: 1.3;
 }
 
-.split-upgrade-details > .split-upgrade-price {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	align-self: stretch;
-	gap: 4px;
-	text-align: center;
-}
-
-.split-upgrade-price-line {
-	display: flex;
-	align-items: baseline;
-	justify-content: center;
-	gap: 6px;
+.split-upgrade-modal :is(.pricing-error, .pricing-feedback) {
 	margin: 0;
 }
 
-.split-upgrade-price-line .pricing-regular-price {
-	color: var(--muted);
-	font-size: 1rem;
-	font-weight: 500;
-	text-decoration: line-through;
-	white-space: nowrap;
+.split-upgrade-modal .pricing-feedback {
+	background: var(--surface-secondary);
 }
 
-.split-upgrade-price .pricing-price {
-	font-size: 2.125rem;
-	font-weight: 650;
-	letter-spacing: -0.035em;
-	line-height: 1.1;
-	white-space: nowrap;
-}
-
-.split-upgrade-price-period {
-	font-size: 0.8125rem;
-	color: var(--muted);
-}
-
-.split-upgrade-savings {
-	margin: 0;
-	font-size: 0.75rem;
-	font-weight: 500;
-	line-height: 1.4;
-	color: color-mix(in srgb, var(--success) 65%, var(--foreground));
-	text-wrap: balance;
-}
-
-.split-upgrade-actions {
-	display: grid;
-	grid-template-columns: 1fr;
-}
-
-.split-upgrade-actions > button {
-	width: 100%;
-	min-height: 46px;
-}
-
-.split-upgrade-purchase .pricing-error,
-.split-upgrade-purchase .pricing-feedback {
-	margin: 0;
-	font-size: 12px;
-	text-align: center;
-	text-wrap: balance;
-}
-
-/* Status reads as a quiet caption above the action, not a card. */
-.split-upgrade-purchase .pricing-feedback {
-	padding: 0;
-	border-radius: 0;
-	background: none;
-	color: var(--muted);
-}
-
-.split-upgrade-body > .onboarding-layout {
-	height: auto;
-	flex: 0 0 auto;
-}
-
-/* Use the sign-in shell's fade, ambience and overlap; only size its slots. */
-.split-upgrade-body .onboarding-artwork {
-	flex: 0 0 clamp(150px, 28dvh, 260px);
-}
-
-.split-upgrade-body .onboarding-layout[data-onboarding-stage] .onboarding-stage-content {
-	flex: 0 0 auto;
-}
-
-@media (max-height: 740px) {
-	.split-upgrade-copy,
-	.split-upgrade-details {
-		gap: 16px;
-	}
-	.split-upgrade-benefits {
-		gap: 8px;
-	}
-	.split-upgrade-body .onboarding-artwork {
-		flex-basis: clamp(120px, 22dvh, 200px);
-	}
-}
-
-@media (max-width: 520px) {
-	.split-upgrade-modal {
-		width: calc(100vw - 24px);
-		max-height: calc(100dvh - 24px);
-	}
-	.split-upgrade-copy {
-		padding-inline: 20px;
-	}
+.split-upgrade-modal .pricing-error button {
+	font-family: var(--app-font-sans);
 }

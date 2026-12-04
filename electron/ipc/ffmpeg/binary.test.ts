@@ -3,36 +3,48 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
 	accessSync: vi.fn(),
+	closeSync: vi.fn(),
 	commandResult: vi.fn(),
 	existsSync: vi.fn(),
+	fstatSync: vi.fn(),
+	openSync: vi.fn(),
+	readSync: vi.fn(),
+	recordAppProcessDiagnostic: vi.fn(),
 	statSync: vi.fn(),
 	require: vi.fn(),
 }));
-vi.mock("node:child_process", () => ({
-	execFile(
-		file: string,
-		args: string[],
-		options: unknown,
-		callback: (error: Error | null, result?: { stdout: string }) => void,
-	) {
-		void Promise.resolve(mocks.commandResult(file, args, options)).then((result) => {
-			const error =
-				result.error ??
-				(result.status !== 0
-					? Object.assign(new Error("command failed"), {
+vi.mock("node:child_process", async () => {
+	const { promisify } = await import("node:util");
+	return {
+		execFile: Object.assign(vi.fn(), {
+			// Native execFile's custom promisifier still lets synchronous spawn throws escape.
+			[promisify.custom](file: string, args: string[], options: unknown) {
+				return Promise.resolve(mocks.commandResult(file, args, options)).then((result) => {
+					if (result.error) throw result.error;
+					if (result.status !== 0) {
+						throw Object.assign(new Error("command failed"), {
 							code: result.status,
 							signal: result.signal,
-						})
-					: null);
-			callback(error, { stdout: result.stdout ?? "" });
-		});
-	},
-}));
+						});
+					}
+					return { stdout: result.stdout ?? "" };
+				});
+			},
+		}),
+	};
+});
 vi.mock("node:fs", () => ({
 	accessSync: mocks.accessSync,
+	closeSync: mocks.closeSync,
 	constants: { X_OK: 1 },
 	existsSync: mocks.existsSync,
+	fstatSync: mocks.fstatSync,
+	openSync: mocks.openSync,
+	readSync: mocks.readSync,
 	statSync: mocks.statSync,
+}));
+vi.mock("../register/exportDiagnostics", () => ({
+	recordAppProcessDiagnostic: mocks.recordAppProcessDiagnostic,
 }));
 vi.mock("node:module", () => ({ createRequire: () => mocks.require }));
 vi.mock("electron", () => ({
@@ -61,6 +73,13 @@ beforeEach(() => {
 		isFile: () => installed.has(filePath),
 	}));
 	mocks.accessSync.mockReset();
+	mocks.openSync.mockReset().mockImplementation(() => {
+		throw new Error("Executable could not be read");
+	});
+	mocks.closeSync.mockReset();
+	mocks.fstatSync.mockReset();
+	mocks.readSync.mockReset();
+	mocks.recordAppProcessDiagnostic.mockReset();
 	mocks.require.mockImplementation((pkg: string) => {
 		if (pkg === "ffmpeg-static") return bundledFfmpeg.replace(".asar.unpacked", ".asar");
 		return { path: bundledFfprobe.replace(".asar.unpacked", ".asar") };
@@ -102,6 +121,113 @@ it("tries system FFmpeg when the existing bundled executable cannot start", asyn
 	await expect(getFfmpegBinaryPath()).resolves.toBe("/usr/bin/ffmpeg");
 	expect(mocks.commandResult.mock.calls.filter(([file]) => file === bundledFfmpeg)).toHaveLength(
 		1,
+	);
+});
+
+it("handles a synchronous Windows spawn UNKNOWN and tests system candidates until one launches", async () => {
+	Object.defineProperty(process, "platform", { value: "win32" });
+	const brokenSystemFfmpeg = "C:\\Broken\\ffmpeg.exe";
+	const workingSystemFfmpeg = "C:\\Tools\\ffmpeg.exe";
+	for (const binary of [bundledFfmpeg, brokenSystemFfmpeg, workingSystemFfmpeg]) {
+		installed.add(binary);
+	}
+	mocks.commandResult.mockImplementation((binary: string) => {
+		if (binary === bundledFfmpeg) {
+			throw Object.assign(new Error("spawn UNKNOWN private-installation"), {
+				code: "UNKNOWN",
+				errno: -4094,
+				syscall: "spawn",
+				path: "C:\\Private\\ffmpeg.exe",
+			});
+		}
+		if (binary === "where") {
+			return { status: 0, stdout: `${brokenSystemFfmpeg}\r\n${workingSystemFfmpeg}\r\n` };
+		}
+		return { status: binary === brokenSystemFfmpeg ? 127 : 0 };
+	});
+	mocks.openSync.mockReturnValueOnce(9);
+	mocks.fstatSync.mockReturnValueOnce({ size: 4096 });
+	mocks.readSync
+		.mockImplementationOnce((_fd, buffer: Buffer) => {
+			buffer.write("MZ");
+			buffer.writeUInt32LE(128, 0x3c);
+			return 64;
+		})
+		.mockImplementationOnce((_fd, buffer: Buffer) => {
+			buffer.writeUInt32LE(0x4550, 0);
+			buffer.writeUInt16LE(0x8664, 4);
+			return 6;
+		});
+
+	const { getFfmpegBinaryPath } = await import("./binary");
+	await expect(getFfmpegBinaryPath()).resolves.toBe(workingSystemFfmpeg);
+	expect(mocks.commandResult.mock.calls.map(([binary, args]) => [binary, args])).toEqual([
+		[bundledFfmpeg, ["-version"]],
+		["where", ["ffmpeg"]],
+		[brokenSystemFfmpeg, ["-version"]],
+		[workingSystemFfmpeg, ["-version"]],
+	]);
+	expect(mocks.closeSync).toHaveBeenCalledExactlyOnceWith(9);
+	const entries = mocks.recordAppProcessDiagnostic.mock.calls.map(([, message]) =>
+		JSON.parse(message.slice("[media-tool] ".length)),
+	);
+	expect(entries).toMatchObject([
+		{
+			tool: "ffmpeg",
+			stage: "version-probe",
+			source: "bundled",
+			code: "UNKNOWN",
+			errno: -4094,
+			syscall: "spawn",
+			fileBytes: 4096,
+			peMachine: "0x8664",
+			platform: "win32",
+		},
+		{ stage: "version-probe", source: "system", code: 127 },
+		{ stage: "system-fallback", outcome: "selected" },
+	]);
+	expect(JSON.stringify(entries)).not.toMatch(/private-installation|Private|Broken|Tools/);
+});
+
+it("excludes a previously selected binary from the bundled and PATH candidates", async () => {
+	Object.defineProperty(process, "platform", { value: "win32" });
+	const fallback = "C:\\Tools\\ffmpeg.exe";
+	installed.add(bundledFfmpeg);
+	installed.add(bundledFfmpeg.toUpperCase());
+	installed.add(fallback);
+	mocks.commandResult.mockImplementation((binary: string) => ({
+		status: 0,
+		stdout: binary === "where" ? `${bundledFfmpeg.toUpperCase()}\r\n${fallback}\r\n` : "",
+	}));
+	const { getFfmpegBinaryPath } = await import("./binary");
+	await expect(getFfmpegBinaryPath(bundledFfmpeg)).resolves.toBe(fallback);
+	expect(mocks.commandResult.mock.calls.map(([binary]) => binary)).toEqual(["where", fallback]);
+});
+
+it("checks the Windows PATH directly when where.exe also throws", async () => {
+	Object.defineProperty(process, "platform", { value: "win32" });
+	const fallback = "C:\\System Tools\\ffmpeg.exe";
+	installed.add(bundledFfmpeg);
+	installed.add(fallback);
+	vi.stubEnv("PATH", '"C:\\System Tools";relative');
+	mocks.commandResult.mockImplementation((binary: string) => {
+		if (binary === fallback) return { status: 0 };
+		throw Object.assign(new Error("spawn UNKNOWN"), {
+			code: "UNKNOWN",
+			errno: -4094,
+			syscall: "spawn",
+		});
+	});
+	const { getFfmpegBinaryPath } = await import("./binary");
+	await expect(getFfmpegBinaryPath()).resolves.toBe(fallback);
+	expect(mocks.commandResult.mock.calls.map(([binary]) => binary)).toEqual([
+		bundledFfmpeg,
+		"where",
+		fallback,
+	]);
+	expect(mocks.recordAppProcessDiagnostic).toHaveBeenCalledWith(
+		"warn",
+		expect.stringContaining('"stage":"system-lookup","source":"system","code":"UNKNOWN"'),
 	);
 });
 
