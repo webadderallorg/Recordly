@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 /**
- * Package names that provide Rust, clang and the PipeWire/GStreamer pkg-config
+ * Package names that provide clang and the PipeWire/GStreamer pkg-config
  * files recordly-portal-cursor builds against, per distribution family.
  */
 export const PORTAL_CURSOR_INSTALL_COMMANDS = {
@@ -12,8 +12,8 @@ export const PORTAL_CURSOR_INSTALL_COMMANDS = {
 };
 
 /**
- * Distribution packages for Rust, offered as an alternative to rustup. Debian
- * and Ubuntu are left out: their rustc often lags the crate's minimum version.
+ * Preferred Rust packages by distribution family. Debian and Ubuntu use rustup
+ * because their rustc often lags the crate's minimum version.
  */
 export const RUST_PACKAGE_COMMANDS = {
 	arch: "sudo pacman -S --needed rust",
@@ -114,11 +114,7 @@ export function buildPortalCursorInstallInstructions({
 	const rustStep = cargoAvailable
 		? []
 		: rustPackage
-			? [
-					"Install Rust (cargo) with either:",
-					`  ${rustPackage}`,
-					`  or rustup: ${RUSTUP_COMMAND}`,
-				]
+			? ["Install Rust (cargo) with:", `  ${rustPackage}`]
 			: ["Install Rust (cargo) from https://rustup.rs:", `  ${RUSTUP_COMMAND}`];
 
 	return [

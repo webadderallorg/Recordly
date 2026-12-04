@@ -22,27 +22,46 @@ const required = process.env.CI === "true" || process.env.RECORDLY_PORTAL_CURSOR
 
 const PKG_CONFIG_MODULES = ["libpipewire-0.3", "gstreamer-1.0", "gstreamer-app-1.0"];
 
-const cargoAvailable = spawnSync("cargo", ["--version"], { stdio: "ignore" }).status === 0;
-const pkgConfigAvailable = spawnSync("pkg-config", ["--version"], { stdio: "ignore" }).status === 0;
-const missingPkgConfigModules = pkgConfigAvailable
+function checkTool(command) {
+	const { error, signal, status, stderr, stdout } = spawnSync(command, ["--version"], {
+		encoding: "utf8",
+	});
+	if (error?.code === "ENOENT") return { available: false };
+	if (error) return { available: false, failure: `Could not start ${command}: ${error.message}` };
+	if (status === 0) return { available: true };
+
+	const reason = signal ? `signal ${signal}` : `exit code ${status}`;
+	const output = stderr.trim() || stdout.trim();
+	return {
+		available: false,
+		failure: [`${command} --version failed (${reason}).`, output].filter(Boolean).join("\n"),
+	};
+}
+
+const cargo = checkTool("cargo");
+const pkgConfig = checkTool("pkg-config");
+const missingPkgConfigModules = pkgConfig.available
 	? PKG_CONFIG_MODULES.filter(
 			(module) =>
 				spawnSync("pkg-config", ["--exists", module], { stdio: "ignore" }).status !== 0,
 		)
-	: PKG_CONFIG_MODULES;
-const installInstructions = buildPortalCursorInstallInstructions({
-	cargoAvailable,
-	pkgConfigAvailable,
-	missingPkgConfigModules: pkgConfigAvailable ? missingPkgConfigModules : [],
-});
+	: [];
 
-if (!cargoAvailable || missingPkgConfigModules.length > 0) {
+if (!cargo.available || !pkgConfig.available || missingPkgConfigModules.length > 0) {
+	const probeFailures = [cargo.failure, pkgConfig.failure].filter(Boolean).join("\n");
+	const diagnostic =
+		probeFailures ||
+		buildPortalCursorInstallInstructions({
+			cargoAvailable: cargo.available,
+			pkgConfigAvailable: pkgConfig.available,
+			missingPkgConfigModules,
+		});
 	if (required) {
-		throw new Error(installInstructions);
+		throw new Error(diagnostic);
 	}
 	await rm(target, { force: true });
 	console.warn(
-		`[build-portal-cursor] ${installInstructions}\n[build-portal-cursor] Skipping portal-cursor build; Recordly will fall back to browser capture.`,
+		`[build-portal-cursor] ${diagnostic}\n[build-portal-cursor] Skipping portal-cursor build; Recordly will fall back to browser capture.`,
 	);
 	process.exit(0);
 }

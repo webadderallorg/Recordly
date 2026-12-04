@@ -86,17 +86,18 @@ describe("buildPortalCursorInstallInstructions", () => {
 		expect(message.indexOf("rustup")).toBeLessThan(message.indexOf("apt-get"));
 	});
 
-	it("offers pacman or rustup as alternatives on Arch, and installs Rust once", () => {
+	it.each([
+		["arch", "arch"],
+		["fedora", "fedora"],
+		["opensuse-tumbleweed", "suse"],
+	])("uses the distro Rust package on %s", (id, family) => {
 		const message = buildPortalCursorInstallInstructions({
 			cargoAvailable: false,
-			osReleaseText: "ID=arch\n",
+			osReleaseText: `ID=${id}\n`,
 		});
 
-		expect(message).toContain("Install Rust (cargo) with either:");
-		expect(message).toContain(RUST_PACKAGE_COMMANDS.arch);
-		expect(message).toContain("or rustup:");
-		expect(message.match(/pacman -S --needed rust\b/g)).toHaveLength(1);
-		expect(PORTAL_CURSOR_INSTALL_COMMANDS.arch).not.toMatch(/\brust\b/);
+		expect(message).toContain(`Install Rust (cargo) with:\n  ${RUST_PACKAGE_COMMANDS[family]}`);
+		expect(message).not.toContain("rustup");
 	});
 
 	it("never puts Rust in the native library commands", () => {
