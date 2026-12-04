@@ -139,6 +139,8 @@ export function EditorExportMenu(props: Props) {
 			if (target?.closest?.('[role="dialog"]') && !contentRef.current?.contains(target))
 				return;
 			event.preventDefault();
+			// Like Escape and outside clicks, the shortcut must not close the menu during an upload.
+			if (shareBusy) return;
 			if (showExportDropdown) setShowExportDropdown(false);
 			else openExportDropdown();
 		};
@@ -148,6 +150,7 @@ export function EditorExportMenu(props: Props) {
 		exportShortcutEnabled,
 		isExporting,
 		isMac,
+		shareBusy,
 		showExportDropdown,
 		setShowExportDropdown,
 		openExportDropdown,
