@@ -143,18 +143,6 @@ describe("startNativeRecorder countdown overlap", () => {
 		);
 	});
 
-	it("asks for source reselection without browser fallback if the display layout changed", async () => {
-		const context = createContext();
-		const started = startNativeRecorder(context, {
-			...options,
-			useNativeWindowsCapture: true,
-		});
-		resolveNative({ success: false, displayChanged: true });
-
-		await expect(started).resolves.toBe("source-unavailable");
-		expect(api.cancelCountdown).toHaveBeenCalledOnce();
-	});
-
 	it.each([
 		"Move the selected window fully onto one display and try again.",
 		"Native Windows capture is not available on this system.",
