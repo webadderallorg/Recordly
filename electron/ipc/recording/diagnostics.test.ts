@@ -57,7 +57,7 @@ describe("getCompanionAudioFallbackPaths", () => {
 			execFile: execFileMock,
 		}));
 		vi.doMock("../ffmpeg/binary", () => ({
-			getFfmpegBinaryPath: () => "ffmpeg",
+			getFfmpegBinaryPath: async () => "ffmpeg",
 			getFfprobeBinaryPath: () => "ffprobe",
 		}));
 	});
