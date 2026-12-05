@@ -16,6 +16,8 @@
 	"extensionsAreNoLongerAvailable": "Las extensiones ya no están disponibles",
 	"gradients": "Degradados",
 	"createCustomGradient": "Crear degradado personalizado",
+	"matchFrame": "Igualar fotograma actual",
+	"frameUnavailable": "No se pudo leer el fotograma actual",
 	"customGradient": "Degradado personalizado",
 	"gradientPreview": "Vista previa del degradado",
 	"color": "Color",
