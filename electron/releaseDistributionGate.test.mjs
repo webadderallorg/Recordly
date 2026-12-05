@@ -125,6 +125,7 @@ function smokeFixture(platform = "darwin") {
 							"recordly-window-list",
 							"recordly-system-cursors",
 							"recordly-native-cursor-monitor",
+							"recordly-auto-video-input-driver",
 							"whisper-cli",
 							"whisper-runtime.json",
 						]

@@ -748,6 +748,17 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getSystemCursorAssets: () => {
 		return ipcRenderer.invoke("get-system-cursor-assets");
 	},
+	claimAutoVideoExport: (videoPath: string) => {
+		return ipcRenderer.invoke("auto-video-claim-export", videoPath);
+	},
+	reportAutoVideoExport: (requestId: string, error: string | null) => {
+		return ipcRenderer.invoke("auto-video-report-export", requestId, error);
+	},
+	onStartRecordingFromMain: (callback: () => void) => {
+		const listener = () => callback();
+		ipcRenderer.on("start-recording-from-main", listener);
+		return () => ipcRenderer.removeListener("start-recording-from-main", listener);
+	},
 	onStopRecordingFromTray: (callback: () => void) => {
 		const listener = () => callback();
 		ipcRenderer.on("stop-recording-from-tray", listener);

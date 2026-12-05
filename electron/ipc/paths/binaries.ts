@@ -109,6 +109,14 @@ export function getNativeCursorMonitorBinaryPath(): string {
 	return path.join(app.getPath("userData"), "native-tools", "recordly-native-cursor-monitor");
 }
 
+export function getAutoVideoInputDriverSourcePath(): string {
+	return resolveUnpackedAppPath("electron", "native", "AutoVideoInputDriver.swift");
+}
+
+export function getAutoVideoInputDriverBinaryPath(): string {
+	return path.join(app.getPath("userData"), "native-tools", "recordly-auto-video-input-driver");
+}
+
 export function getNativeWindowListSourcePath(): string {
 	return resolveUnpackedAppPath("electron", "native", "ScreenCaptureKitWindowList.swift");
 }
@@ -300,5 +308,14 @@ export async function ensureNativeCursorMonitorBinary(): Promise<string> {
 		getNativeCursorMonitorBinaryPath(),
 		"native cursor monitor helper",
 		"recordly-native-cursor-monitor",
+	);
+}
+
+export async function ensureAutoVideoInputDriverBinary(): Promise<string> {
+	return ensureSwiftHelperBinary(
+		getAutoVideoInputDriverSourcePath(),
+		getAutoVideoInputDriverBinaryPath(),
+		"auto-video input driver",
+		"recordly-auto-video-input-driver",
 	);
 }

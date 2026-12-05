@@ -8,6 +8,7 @@
 	"window": "Fenêtre",
 	"help": "Aide",
 	"checkUpdates": "Rechercher des mises à jour…",
+	"runAutoVideoScript": "Exécuter un script de vidéo automatique…",
 	"showControls": "Afficher les commandes",
 	"stopRecording": "Arrêter l’enregistrement",
 	"open": "Ouvrir",
