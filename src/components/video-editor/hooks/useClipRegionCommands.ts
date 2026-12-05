@@ -9,6 +9,11 @@ import {
 	rippleRegions,
 } from "../clipSequence";
 import { changeClipSpan } from "../clipSpanChange";
+import {
+	planSourceRangeRemoval,
+	type SourceRemovalRange,
+	summarizeRemovalRanges,
+} from "../fillerSilenceRemoval";
 import { planClipSplit } from "../clipSplit";
 import type { ClipSequenceSpan } from "../timeline/core/timelineTypes";
 import type { ClipRegion, EditorEffectSection, ZoomRegion } from "../types";
@@ -67,12 +72,12 @@ export function useClipRegionCommands({
 	t,
 }: UseClipRegionCommandsParams) {
 	const applySequence = useCallback(
-		(edited: ClipRegion[]) => {
+		(edited: ClipRegion[], before: ClipRegion[] = clipRegions) => {
 			const next = packClipSequence(edited);
 			setClipRegions(next);
-			setZoomRegions((current) => rippleRegions(current, clipRegions, next));
-			setAnnotationRegions((current) => rippleRegions(current, clipRegions, next));
-			setAudioRegions((current) => rippleRegionAnchors(current, clipRegions, next));
+			setZoomRegions((current) => rippleRegions(current, before, next));
+			setAnnotationRegions((current) => rippleRegions(current, before, next));
+			setAudioRegions((current) => rippleRegionAnchors(current, before, next));
 		},
 		[clipRegions, setClipRegions, setZoomRegions, setAnnotationRegions, setAudioRegions],
 	);
@@ -256,6 +261,57 @@ export function useClipRegionCommands({
 		],
 	);
 
+	const handleRemoveSourceRanges = useCallback(
+		(ranges: SourceRemovalRange[]) => {
+			const plan = planSourceRangeRemoval({
+				clipRegions,
+				ranges,
+				createId: () => `clip-${nextClipIdRef.current++}`,
+			});
+			if (!plan) return;
+			// The pieces keep their pre-pack positions so effects ripple from the cut.
+			applySequence(plan.pieces, plan.pieces);
+			const keptIds = new Set(plan.pieces.map((piece) => piece.id));
+			setSourceAudioTrackSettingsByClip((current) => {
+				const next = { ...current };
+				for (const [id, source] of Object.entries(plan.inheritedFrom)) {
+					delete next[id];
+					if (current[source]) next[id] = structuredClone(current[source]);
+				}
+				for (const clip of clipRegions) if (!keptIds.has(clip.id)) delete next[clip.id];
+				return next;
+			});
+			if (selectedClipId && !keptIds.has(selectedClipId)) handleSelectClip(null);
+			const { fillerCount, silenceCount, removedMs } = summarizeRemovalRanges(
+				ranges,
+				clipRegions,
+			);
+			toast.success(
+				t(
+					"editor.timeline.fillersSilencesRemoved",
+					"Removed filler words: {{fillers}}, pauses: {{silences}} ({{seconds}}s)",
+					{
+						fillers: fillerCount,
+						silences: silenceCount,
+						seconds: new Intl.NumberFormat(document.documentElement.lang || undefined, {
+							minimumFractionDigits: 1,
+							maximumFractionDigits: 1,
+						}).format(removedMs / 1000),
+					},
+				),
+			);
+		},
+		[
+			clipRegions,
+			nextClipIdRef,
+			applySequence,
+			selectedClipId,
+			handleSelectClip,
+			setSourceAudioTrackSettingsByClip,
+			t,
+		],
+	);
+
 	const canMergeClips = (ids: string[]) =>
 		planClipMerge(clipRegions, ids, getSourceAudioTrackSettingsForClip) !== null;
 
@@ -284,5 +340,6 @@ export function useClipRegionCommands({
 		handleClipMutedChange,
 		handleClipShowSourceAudioChange,
 		handleClipDelete,
+		handleRemoveSourceRanges,
 	};
 }
