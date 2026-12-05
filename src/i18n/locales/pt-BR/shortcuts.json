@@ -14,6 +14,7 @@
 		"cycleBackward": "Alternar anotações para trás",
 		"deleteSelectedAlt": "Excluir selecionado (alt)",
 		"panTimeline": "Mover linha do tempo",
-		"zoomTimeline": "Zoom da linha do tempo"
+		"zoomTimeline": "Zoom da linha do tempo",
+		"openExportMenu": "Abrir menu de exportação"
 	}
 }
