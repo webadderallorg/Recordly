@@ -82,6 +82,8 @@
 	},
 	"updates": {
 		"download": "Tải bản cập nhật",
+		"updateAndRestart": "Cập nhật và khởi động lại",
+		"preparing": "Đang chuẩn bị bản cập nhật…",
 		"actionFailed": "Không cập nhật được. Hãy thử lại.",
 		"notification": "Bản cập nhật ứng dụng",
 		"backgroundProgress": "Đang tải Recordly {{version}} trong nền · {{progress}}",

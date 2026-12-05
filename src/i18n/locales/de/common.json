@@ -82,6 +82,8 @@
 	},
 	"updates": {
 		"download": "Update herunterladen",
+		"updateAndRestart": "Aktualisieren und neu starten",
+		"preparing": "Update wird vorbereitet…",
 		"actionFailed": "Update fehlgeschlagen. Versuche es erneut.",
 		"notification": "App-Update",
 		"backgroundProgress": "Recordly {{version}} wird im Hintergrund heruntergeladen · {{progress}}",
