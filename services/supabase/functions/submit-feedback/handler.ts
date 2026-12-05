@@ -1,3 +1,5 @@
+import type { FeedbackNotification } from "./notification.ts";
+
 const MAX_FILES = 5;
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_REQUEST_BYTES = MAX_BYTES + 1024 * 1024;
@@ -15,7 +17,7 @@ export interface FeedbackBackend {
 	upload(path: string, file: File): Promise<void>;
 	insert(report: Record<string, unknown>): Promise<void>;
 	remove(paths: string[]): Promise<void>;
-	notify?(reportId: string): Promise<void>;
+	notify?(report: FeedbackNotification): Promise<void>;
 }
 export const feedbackJson = (status: number, payload: object) =>
 	new Response(JSON.stringify(payload), { status, headers });
@@ -75,9 +77,14 @@ export function feedbackPayload(title: unknown, message: unknown, subject: unkno
 	return { title: title.trim(), message: message.trim(), subject, logs };
 }
 
-export async function notifySavedFeedback(notify: FeedbackBackend["notify"], id: string) {
+export async function notifySavedFeedback(
+	notify: FeedbackBackend["notify"],
+	id: string,
+	{ title, subject, message }: Omit<FeedbackNotification, "id" | "replyEmail">,
+	replyEmail?: string,
+) {
 	try {
-		await notify?.(id);
+		await notify?.({ id, title, subject, message, ...(replyEmail ? { replyEmail } : {}) });
 	} catch (error) {
 		console.error(
 			"Feedback notification failed",
@@ -139,7 +146,7 @@ export function feedbackHandler(backend: FeedbackBackend) {
 				attachments: metadata,
 				...(replyEmail ? { reply_email: replyEmail } : {}),
 			});
-			await notifySavedFeedback(backend.notify, id);
+			await notifySavedFeedback(backend.notify, id, payload, replyEmail);
 			return feedbackJson(200, feedbackReceipt(replyEmail));
 		} catch {
 			if (uploaded.length) await backend.remove(uploaded).catch(() => undefined);

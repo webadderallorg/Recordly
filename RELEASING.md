@@ -15,7 +15,7 @@ When you publish a GitHub release tagged like `v1.2.3`, `.github/workflows/relea
 - build and sign the Windows NSIS installer
 - build the Linux AppImage
 - publish installer artifacts and auto-update metadata files to the GitHub release
-- dispatch the Homebrew tap workflow after the release assets are available
+- dispatch the Homebrew and WinGet workflows after the latest stable release assets are available
 
 The packaged app then checks GitHub Releases for:
 
@@ -57,16 +57,27 @@ Set these repository secrets:
 
 These should point to an Authenticode code-signing certificate exported as `.p12` and then base64-encoded.
 
-### Homebrew tap automation
+### Homebrew and WinGet automation
 
-Set this repository secret if you want the cask PR to open automatically:
+After uploading the assets for the latest published stable release, the release
+workflow dispatches both publishers with that release's tag. To retry a channel,
+dispatch its workflow with the same tag. Drafts, prereleases, and older stable
+releases do not update either package manager.
 
-- `HOMEBREW_TAP_TOKEN`
+Set these repository secrets for automatic package-manager PRs:
+
+- `HOMEBREW_TAP_TOKEN` with Contents and Pull requests write access to the tap
+  repository. The Homebrew workflow downloads Recordly assets using its own
+  repository token.
+- `WINGET_ACC_TOKEN` with the WinGet Releaser's required `public_repo` scope and
+  write access to the `winget-pkgs` fork. The `Webadderall.Recordly` package already
+  exists in the community repository.
 
 Optional repository variables:
 
-- `HOMEBREW_TAP_REPO`
+- `HOMEBREW_TAP_REPO` (defaults to `webadderall/homebrew-tap`)
 - `HOMEBREW_TAP_AUTO_MERGE`
+- `WINGET_FORK_OWNER` (defaults to `webadderall`, the owner of the existing fork)
 
 ## Release flow
 

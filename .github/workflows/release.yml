@@ -841,19 +841,34 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  trigger-homebrew-update:
-    name: Trigger Homebrew tap update
+  trigger-package-manager-updates:
+    name: Trigger ${{ matrix.channel }} update
     needs:
       - prepare-release
       - publish-release-assets
     runs-on: ubuntu-latest
     if: needs.prepare-release.outputs.prerelease != 'true' && needs.prepare-release.outputs.release_scope == 'all'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: Homebrew
+            workflow: homebrew-tap.yml
+          - channel: WinGet
+            workflow: winget-releaser.yml
     steps:
-      - name: Dispatch Homebrew tap workflow
+      - name: Dispatch update for the latest published stable release
         shell: bash
-        run: |
-          gh workflow run homebrew-tap.yml \
-            --repo "${{ github.repository }}" \
-            -f tag="${{ needs.prepare-release.outputs.tag_name }}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          PUBLISHER_WORKFLOW: ${{ matrix.workflow }}
+        run: |
+          set -euo pipefail
+          latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [[ "$RELEASE_TAG" != "$latest_tag" ]]; then
+            echo "Skipping package managers because $RELEASE_TAG is not the latest published stable release."
+            exit 0
+          fi
+
+          gh workflow run "$PUBLISHER_WORKFLOW" --repo "$GITHUB_REPOSITORY" -f tag="$RELEASE_TAG"
