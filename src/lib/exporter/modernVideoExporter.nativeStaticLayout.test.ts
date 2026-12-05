@@ -528,6 +528,34 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 			),
 		).toBe("unsupported-cursor-click-effect");
 	});
+	it("skips native static-layout when a frame style is set", () => {
+		const exporter = createExporter({ frameStyle: "glass-light" });
+		expect(
+			exporterInternals(exporter).operations.getNativeStaticLayoutSkipReason(
+				{
+					audioMode: "copy-source",
+					audioSourcePath: "recording.mp4",
+				},
+				videoInfo,
+				60,
+			),
+		).toBe("unsupported-frame-style");
+	});
+	it("does not block native static-layout for the default frame style", () => {
+		const exporter = createExporter({ frameStyle: "default" });
+		expect(
+			getNativeStaticLayoutSkipReasons(
+				exporterInternals(exporter).session,
+				exporterInternals(exporter).operations,
+				{
+					audioMode: "copy-source",
+					audioSourcePath: "recording.mp4",
+				},
+				videoInfo,
+				60,
+			),
+		).not.toContain("unsupported-frame-style");
+	});
 	it("skips native static-layout when click effects are enabled and cursor is hidden", () => {
 		const exporter = createExporter({
 			showCursor: false,

@@ -29,6 +29,7 @@ import {
 	DEFAULT_ZOOM_OUT_EASING,
 	DEFAULT_ZOOM_SMOOTHNESS,
 	normalizeCursorClickEffectStyle,
+	normalizeFrameStyle,
 	type Padding,
 } from "./types";
 import { normalizeCursorIdleHideSettings } from "./videoPlayback/cursorIdleVisibility";
@@ -200,6 +201,7 @@ export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): Pro
 		borderRadius: isFiniteNumber(editor.borderRadius)
 			? clamp(editor.borderRadius, 0, 50)
 			: getDefaultBorderRadiusPercent(),
+		frameStyle: normalizeFrameStyle(editor.frameStyle),
 		padding: normalizePadding(editor.padding),
 		cropRegion: {
 			x: cropX,

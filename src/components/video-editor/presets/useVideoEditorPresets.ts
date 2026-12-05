@@ -74,6 +74,7 @@ export function useVideoEditorPresets({
 			cursorIdleHide: appearance.cursorIdleHide,
 			borderRadius: appearance.borderRadius,
 			borderRadiusUnit: "percent",
+			frameStyle: appearance.frameStyle,
 			padding: { ...appearance.padding },
 			cropRegion: { ...appearance.cropRegion },
 			webcam: (({
@@ -128,6 +129,7 @@ export function useVideoEditorPresets({
 			appearance.setCursorSway(snapshot.cursorSway);
 			appearance.setCursorIdleHide(snapshot.cursorIdleHide);
 			appearance.setBorderRadius(snapshot.borderRadius);
+			appearance.setFrameStyle(snapshot.frameStyle);
 			appearance.setPadding({ ...snapshot.padding });
 			appearance.setCropRegion({ ...snapshot.cropRegion });
 			const webcam = snapshot.webcam;

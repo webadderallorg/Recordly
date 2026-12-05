@@ -8,6 +8,7 @@ import type {
 	CursorClickEffectStyle,
 	CursorStyle,
 	CursorTelemetryPoint,
+	FrameStyle,
 	Padding,
 	SourceAudioTrackSettings,
 	SpeedRegion,
@@ -42,6 +43,7 @@ export interface VideoExporterConfig extends ExportConfig {
 	zoomOutEasing?: ZoomTransitionEasing;
 	connectedZoomEasing?: ZoomTransitionEasing;
 	borderRadius?: number;
+	frameStyle?: FrameStyle;
 	padding?: Padding | number;
 	videoPadding?: Padding | number;
 	cropRegion: CropRegion;

@@ -62,6 +62,7 @@ export function destroyFrameRenderer(context: FrameRenderContext): void {
 	context.background.backgroundSprite = null;
 	context.background.backgroundTextureSource = null;
 	context.scene.videoMaskGraphics = null;
+	context.scene.videoFrameStyleGraphics = null;
 	context.scene.webcamMaskGraphics = null;
 	context.scene.zoomBlurFilter = null;
 	context.scene.motionBlurFilter = null;

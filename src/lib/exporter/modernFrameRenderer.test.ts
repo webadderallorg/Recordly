@@ -147,6 +147,8 @@ vi.mock("./annotationRenderer", () => ({
 	renderAnnotations: vi.fn(async () => undefined),
 }));
 
+import { getFrameStyleShadowOutset } from "@/components/video-editor/frameStyle";
+import type { FrameStyle } from "@/components/video-editor/types";
 import { createMockCanvas, createRenderer } from "./modernFrameRenderer.testSupport";
 
 it("sizes export annotations against the padded recording rather than the full canvas", () => {
@@ -393,5 +395,63 @@ describe("ModernFrameRenderer frame sequencing", () => {
 		expect(syncBackground).toHaveBeenLastCalledWith(2);
 		expect(updateAnnotations).toHaveBeenLastCalledWith(2000);
 		expect(updateCaptions).toHaveBeenLastCalledWith(6000);
+	});
+});
+
+describe("ModernFrameRenderer frame style", () => {
+	function createLayoutRenderer(frameStyle?: FrameStyle) {
+		const renderer = createRenderer();
+		const createGraphics = () => {
+			const methods = new Map<string, ReturnType<typeof vi.fn>>();
+			return new Proxy({} as Record<string, ReturnType<typeof vi.fn>>, {
+				get: (_target, property: string) => {
+					if (!methods.has(property)) {
+						methods.set(property, vi.fn());
+					}
+					return methods.get(property);
+				},
+			});
+		};
+		const frameStyleGraphics = createGraphics();
+		const updateVideoShadowLayout = vi.fn();
+		renderer.config.frameStyle = frameStyle;
+		Object.assign(renderer.scene, {
+			app: {},
+			videoSprite: { scale: { set: vi.fn() }, position: { set: vi.fn() } },
+			videoMaskGraphics: createGraphics(),
+			videoFrameStyleGraphics: frameStyleGraphics,
+		});
+		Object.assign(renderer.shadows, { updateVideoShadowLayout });
+		return { renderer, frameStyleGraphics, updateVideoShadowLayout };
+	}
+
+	it("draws rings and widens the shadow silhouette for an opaque frame style", () => {
+		const { renderer, frameStyleGraphics, updateVideoShadowLayout } =
+			createLayoutRenderer("border");
+		renderer.geometry.updateLayout();
+		const outset = getFrameStyleShadowOutset("border", 1920);
+		expect(outset).toBeGreaterThan(0);
+		expect(frameStyleGraphics.fill).toHaveBeenCalled();
+		expect(updateVideoShadowLayout).toHaveBeenCalledWith({
+			maskX: -outset,
+			maskY: -outset,
+			maskWidth: 1920 + 2 * outset,
+			maskHeight: 1080 + 2 * outset,
+			maskRadius: 0,
+		});
+	});
+
+	it("keeps the plain mask rect and draws nothing for the default frame style", () => {
+		const { renderer, frameStyleGraphics, updateVideoShadowLayout } = createLayoutRenderer();
+		renderer.geometry.updateLayout();
+		expect(frameStyleGraphics.clear).toHaveBeenCalled();
+		expect(frameStyleGraphics.fill).not.toHaveBeenCalled();
+		expect(updateVideoShadowLayout).toHaveBeenCalledWith({
+			maskX: 0,
+			maskY: 0,
+			maskWidth: 1920,
+			maskHeight: 1080,
+			maskRadius: 0,
+		});
 	});
 });
