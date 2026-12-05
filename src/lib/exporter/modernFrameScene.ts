@@ -72,6 +72,8 @@ export class FrameScene {
 
 	videoMaskGraphics: Graphics | null = null;
 
+	videoFrameStyleGraphics: Graphics | null = null;
+
 	webcamMaskGraphics: Graphics | null = null;
 
 	zoomBlurFilter: ZoomBlurFilter | null = null;
@@ -162,6 +164,9 @@ export class FrameScene {
 		this.videoMaskGraphics = new Graphics();
 		this.videoEffectsContainer.addChild(this.videoMaskGraphics);
 		this.videoContainer.mask = this.videoMaskGraphics;
+
+		this.videoFrameStyleGraphics = new Graphics();
+		this.videoEffectsContainer.addChild(this.videoFrameStyleGraphics);
 
 		this.webcamMaskGraphics = new Graphics();
 		this.webcamContainer.addChild(this.webcamMaskGraphics);

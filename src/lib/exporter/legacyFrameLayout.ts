@@ -1,3 +1,5 @@
+import { drawFrameStyleOnGraphics } from "@/components/video-editor/frameStyle";
+import { DEFAULT_FRAME_STYLE } from "@/components/video-editor/types";
 import { computeCameraTransform } from "@/components/video-editor/videoPlayback/cameraTransform";
 import {
 	computePaddedLayout,
@@ -10,7 +12,13 @@ import type { LegacyFrameRendererContext } from "./legacyFrameRendererContext";
 export function updateLayout(
 	context: Pick<
 		LegacyFrameRendererContext,
-		"app" | "videoSprite" | "maskGraphics" | "videoContainer" | "config" | "layoutCache"
+		| "app"
+		| "videoSprite"
+		| "maskGraphics"
+		| "frameStyleGraphics"
+		| "videoContainer"
+		| "config"
+		| "layoutCache"
 	>,
 ): void {
 	if (!context.app || !context.videoSprite || !context.maskGraphics || !context.videoContainer)
@@ -21,6 +29,7 @@ export function updateLayout(
 		height,
 		cropRegion,
 		borderRadius = 0,
+		frameStyle = DEFAULT_FRAME_STYLE,
 		padding = 0,
 		videoWidth,
 		videoHeight,
@@ -57,6 +66,21 @@ export function updateLayout(
 		radius: scaledBorderRadius,
 	});
 	context.maskGraphics.fill({ color: 0xffffff });
+
+	if (context.frameStyleGraphics) {
+		drawFrameStyleOnGraphics(
+			context.frameStyleGraphics,
+			frameStyle,
+			{
+				x: layout.centerOffsetX,
+				y: layout.centerOffsetY,
+				width: layout.croppedDisplayWidth,
+				height: layout.croppedDisplayHeight,
+				radius: scaledBorderRadius,
+			},
+			width,
+		);
+	}
 
 	// Cache layout info
 	context.layoutCache = {

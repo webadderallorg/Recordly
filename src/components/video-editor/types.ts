@@ -210,6 +210,29 @@ export const DEFAULT_WEBCAM_REACT_TO_ZOOM = true;
 export const DEFAULT_WEBCAM_ROUNDNESS = 20;
 export const WEBCAM_ROUNDNESS_VERSION = 1;
 export const DEFAULT_SHADOW_INTENSITY = 0.5;
+
+export type FrameStyle =
+	| "default"
+	| "glass-light"
+	| "glass-dark"
+	| "outline"
+	| "border"
+	| "border-dark";
+export const DEFAULT_FRAME_STYLE: FrameStyle = "default";
+
+export function normalizeFrameStyle(
+	value: unknown,
+	fallback: FrameStyle = DEFAULT_FRAME_STYLE,
+): FrameStyle {
+	return value === "default" ||
+		value === "glass-light" ||
+		value === "glass-dark" ||
+		value === "outline" ||
+		value === "border" ||
+		value === "border-dark"
+		? value
+		: fallback;
+}
 export const DEFAULT_WEBCAM_SHADOW = 0.2;
 export const DEFAULT_WEBCAM_MARGIN = 24;
 export const DEFAULT_WEBCAM_POSITION_PRESET: WebcamPositionPreset = "bottom-right";

@@ -26,6 +26,7 @@ export type usePlaybackLayoutInput = Pick<
 	| "updatePreviewTextureRef"
 	| "videoSpriteRef"
 	| "maskGraphicsRef"
+	| "frameStyleGraphicsRef"
 	| "videoRef"
 	| "cameraContainerRef"
 	| "lockedVideoDimensionsRef"
@@ -43,6 +44,7 @@ export type usePlaybackLayoutInput = Pick<
 	| "motionBlurStateRef"
 	| "cropRegion"
 	| "borderRadius"
+	| "frameStyle"
 	| "padding"
 	| "volume"
 	| "previewResolutionScale"
@@ -66,6 +68,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 		updatePreviewTextureRef,
 		videoSpriteRef,
 		maskGraphicsRef,
+		frameStyleGraphicsRef,
 		videoRef,
 		cameraContainerRef,
 		lockedVideoDimensionsRef,
@@ -83,6 +86,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 		motionBlurStateRef,
 		cropRegion,
 		borderRadius,
+		frameStyle,
 		padding,
 		volume,
 		previewResolutionScale,
@@ -196,10 +200,12 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 			app,
 			videoSprite,
 			maskGraphics,
+			frameStyleGraphics: frameStyleGraphicsRef.current ?? undefined,
 			videoElement,
 			cropRegion,
 			lockedVideoDimensions: lockedVideoDimensionsRef.current,
 			borderRadius,
+			frameStyle,
 			padding,
 			frameInsets: null,
 			resolution: (window.devicePixelRatio || 1) * previewResolutionScaleRef.current,
@@ -282,6 +288,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 		updateOverlayForRegion,
 		cropRegion,
 		borderRadius,
+		frameStyle,
 		padding,
 		applyWebcamBubbleLayout,
 		syncPreviewMotionBlurQuality,
@@ -290,6 +297,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 		updatePreviewTextureRef,
 		videoSpriteRef,
 		maskGraphicsRef,
+		frameStyleGraphicsRef,
 		videoRef,
 		cameraContainerRef,
 		lockedVideoDimensionsRef,

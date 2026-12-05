@@ -83,6 +83,7 @@ export function usePreviewSceneState() {
 	const cropBoundsRef = useRef({ startX: 0, endX: 0, startY: 0, endY: 0 });
 
 	const maskGraphicsRef = useRef<Graphics | null>(null);
+	const frameStyleGraphicsRef = useRef<Graphics | null>(null);
 
 	const lockedVideoDimensionsRef = useRef<{
 		width: number;
@@ -121,6 +122,7 @@ export function usePreviewSceneState() {
 		baseMaskRef,
 		cropBoundsRef,
 		maskGraphicsRef,
+		frameStyleGraphicsRef,
 		lockedVideoDimensionsRef,
 		layoutVideoContentRef,
 	};

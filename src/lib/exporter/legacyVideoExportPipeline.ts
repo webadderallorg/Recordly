@@ -119,6 +119,7 @@ export async function runLegacyVideoExport(
 			zoomOutEasing: context.config.zoomOutEasing,
 			connectedZoomEasing: context.config.connectedZoomEasing,
 			borderRadius: context.config.borderRadius,
+			frameStyle: context.config.frameStyle,
 			padding: context.config.padding,
 			cropRegion: context.config.cropRegion,
 			webcam: context.config.webcam,

@@ -1,9 +1,17 @@
 import { Label } from "@heroui/react";
+import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
 import { Switch } from "@/components/ui/switch";
+import { FRAME_STYLES } from "@/components/video-editor/frameStyle";
 import { SliderControl } from "@/components/video-editor/SliderControl";
-import { ADVANCED_VERTICAL_PADDING_MAX } from "@/components/video-editor/types";
+import {
+	ADVANCED_VERTICAL_PADDING_MAX,
+	type FrameStyle,
+	normalizeFrameStyle,
+} from "@/components/video-editor/types";
 import { BackgroundDetails, backgroundDetailsKeys } from "./BackgroundDetails";
+import { FrameStylePreview } from "./FrameStylePreview";
 import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
+import { SectionLabel } from "./SettingsSectionLabel";
 import type { useFrameSettings } from "./useFrameSettings";
 import { useSettingsTranslations } from "./useSettingsTranslations";
 
@@ -14,8 +22,18 @@ export const frameSettingsKeys = [
 	"onShadowChange",
 	"borderRadius",
 	"onBorderRadiusChange",
+	"frameStyle",
+	"onFrameStyleChange",
 	"padding",
 ] as const;
+const frameStyleLabels: Record<FrameStyle, readonly [string, string]> = {
+	default: ["effects.frameStyleDefault", "Default"],
+	"glass-light": ["effects.frameStyleGlassLight", "Glass Light"],
+	"glass-dark": ["effects.frameStyleGlassDark", "Glass Dark"],
+	outline: ["effects.frameStyleOutline", "Outline"],
+	border: ["effects.frameStyleBorder", "Border"],
+	"border-dark": ["effects.frameStyleBorderDark", "Border Dark"],
+};
 type Props = Pick<ResolvedSettingsPanelProps, (typeof frameSettingsKeys)[number]> & {
 	frame: ReturnType<typeof useFrameSettings>;
 };
@@ -26,6 +44,8 @@ export function FrameSettings(props: Props) {
 		onShadowChange,
 		borderRadius,
 		onBorderRadiusChange,
+		frameStyle,
+		onFrameStyleChange,
 		padding,
 	} = props;
 	const { te, tSettings } = useSettingsTranslations();
@@ -129,6 +149,28 @@ export function FrameSettings(props: Props) {
 					onChange={(v) => onBorderRadiusChange?.(v)}
 					formatValue={(v) => `${v}%`}
 				/>
+				<div className="flex flex-col gap-2">
+					<SectionLabel>{tSettings("effects.frameStyle", "Style")}</SectionLabel>
+					<ChoiceGroup
+						type="single"
+						aria-label={tSettings("effects.frameStyle", "Style")}
+						value={frameStyle}
+						className="grid grid-cols-3 gap-2"
+						onValueChange={(style) => onFrameStyleChange?.(normalizeFrameStyle(style))}
+					>
+						{FRAME_STYLES.map((style) => (
+							<ChoiceItem
+								key={style}
+								value={style}
+								aria-label={tSettings(...frameStyleLabels[style])}
+								className="!h-auto min-w-0 flex-col !justify-start gap-1 !rounded-xl !px-2 !py-2 text-center text-xs whitespace-normal"
+							>
+								<FrameStylePreview style={style} />
+								<span>{tSettings(...frameStyleLabels[style])}</span>
+							</ChoiceItem>
+						))}
+					</ChoiceGroup>
+				</div>
 				<div className="flex items-center justify-between py-2">
 					<span className="text-xs text-muted-foreground">
 						{tSettings("effects.removeBackground")}

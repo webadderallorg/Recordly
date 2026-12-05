@@ -1,4 +1,9 @@
 import {
+	drawFrameStyleOnGraphics,
+	getFrameStyleShadowOutset,
+} from "@/components/video-editor/frameStyle";
+import { DEFAULT_FRAME_STYLE } from "@/components/video-editor/types";
+import {
 	computePaddedLayout,
 	scalePreviewBorderRadius,
 } from "@/components/video-editor/videoPlayback/layoutUtils";
@@ -27,6 +32,7 @@ export class FrameGeometry {
 			height,
 			cropRegion,
 			borderRadius = 0,
+			frameStyle = DEFAULT_FRAME_STYLE,
 			padding = 0,
 			videoWidth,
 			videoHeight,
@@ -62,12 +68,28 @@ export class FrameGeometry {
 		});
 		this.context.scene.videoMaskGraphics.fill({ color: 0xffffff });
 
+		if (this.context.scene.videoFrameStyleGraphics) {
+			drawFrameStyleOnGraphics(
+				this.context.scene.videoFrameStyleGraphics,
+				frameStyle,
+				{
+					x: layout.centerOffsetX,
+					y: layout.centerOffsetY,
+					width: layout.croppedDisplayWidth,
+					height: layout.croppedDisplayHeight,
+					radius: scaledBorderRadius,
+				},
+				width,
+			);
+		}
+
+		const outset = getFrameStyleShadowOutset(frameStyle, width);
 		this.context.shadows.updateVideoShadowLayout({
-			maskX: layout.centerOffsetX,
-			maskY: layout.centerOffsetY,
-			maskWidth: layout.croppedDisplayWidth,
-			maskHeight: layout.croppedDisplayHeight,
-			maskRadius: scaledBorderRadius,
+			maskX: layout.centerOffsetX - outset,
+			maskY: layout.centerOffsetY - outset,
+			maskWidth: layout.croppedDisplayWidth + 2 * outset,
+			maskHeight: layout.croppedDisplayHeight + 2 * outset,
+			maskRadius: scaledBorderRadius > 0 ? scaledBorderRadius + outset : 0,
 		});
 
 		this.layoutCache = {
