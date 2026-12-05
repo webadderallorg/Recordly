@@ -68,6 +68,17 @@ vi.mock("../cursor/interaction", () => ({
 	startInteractionCapture: vi.fn(),
 	stopInteractionCapture: vi.fn(),
 }));
+const hyprland = vi.hoisted(() => ({
+	socketPath: vi.fn<() => string | null>(() => null),
+	start: vi.fn(async () => false),
+	stop: vi.fn(),
+}));
+vi.mock("../cursor/hyprland", async () => ({
+	...(await vi.importActual<typeof import("../cursor/hyprland")>("../cursor/hyprland")),
+	getHyprlandRequestSocketPath: hyprland.socketPath,
+	startHyprlandCursorProvider: hyprland.start,
+	stopHyprlandCursorProvider: hyprland.stop,
+}));
 vi.mock("../cursor/bounds", () => ({
 	startWindowBoundsCapture: vi.fn(),
 	stopWindowBoundsCapture: vi.fn(),
@@ -130,6 +141,8 @@ describe("recording IPC composition", () => {
 		setWindowsPendingVideoPath(null);
 		setWindowsNativeCaptureActive(false);
 		setIsCursorCaptureActive(false);
+		hyprland.socketPath.mockReturnValue(null);
+		hyprland.start.mockResolvedValue(false);
 		Object.defineProperty(process, "platform", { value: "linux" });
 	});
 	afterEach(() => Object.defineProperty(process, "platform", { value: platform }));
@@ -297,6 +310,76 @@ describe("recording IPC composition", () => {
 			expect(cursorCaptureStartTimeMs).toBe(expected);
 		} finally {
 			vi.restoreAllMocks();
+		}
+	});
+
+	it("starts Hyprland cursor positions before sampling and reports the overlay", async () => {
+		vi.spyOn(Date, "now").mockReturnValue(10000);
+		try {
+			hyprland.socketPath.mockReturnValue("/run/user/1000/hypr/test/.socket.sock");
+			hyprland.start.mockResolvedValue(true);
+			registerRecordingHandlers();
+			const event = { sender: sender() };
+			setSelectedSource({ id: "screen:linux-portal", name: "Wayland display" });
+			const started = invoke("set-recording-state", event, true, 8000);
+			expect(mocks.startTelemetry).not.toHaveBeenCalled();
+			await expect(started).resolves.toEqual({ cursorOverlayAvailable: true });
+			expect(hyprland.start).toHaveBeenCalledOnce();
+			expect(mocks.startTelemetry).toHaveBeenCalledOnce();
+			// The portal selection finishes before the media clock starts: zero offset.
+			expect(cursorCaptureStartTimeMs).toBe(8000);
+			await expect(invoke("set-recording-state", event, false)).resolves.toEqual({
+				cursorOverlayAvailable: false,
+			});
+			expect(hyprland.stop).toHaveBeenCalledOnce();
+		} finally {
+			vi.restoreAllMocks();
+		}
+	});
+
+	it("keeps the editor overlay hidden when the Hyprland socket is unavailable", async () => {
+		hyprland.socketPath.mockReturnValue("/run/user/1000/hypr/test/.socket.sock");
+		registerRecordingHandlers();
+		const event = { sender: sender() };
+		setSelectedSource({ id: "screen:linux-portal", name: "Wayland display" });
+		await expect(invoke("set-recording-state", event, true)).resolves.toEqual({
+			cursorOverlayAvailable: false,
+		});
+		expect(isCursorCaptureActive).toBe(true);
+		expect(mocks.startTelemetry).toHaveBeenCalledOnce();
+	});
+
+	it("does not start sampling when recording stops before Hyprland responds", async () => {
+		hyprland.socketPath.mockReturnValue("/run/user/1000/hypr/test/.socket.sock");
+		let finishProvider!: (started: boolean) => void;
+		hyprland.start.mockReturnValue(
+			new Promise<boolean>((resolve) => {
+				finishProvider = resolve;
+			}),
+		);
+		registerRecordingHandlers();
+		const event = { sender: sender() };
+		setSelectedSource({ id: "screen:linux-portal", name: "Wayland display" });
+		const started = invoke("set-recording-state", event, true);
+		invoke("set-recording-state", event, false);
+		finishProvider(true);
+		await expect(started).resolves.toEqual({ cursorOverlayAvailable: false });
+		expect(isCursorCaptureActive).toBe(false);
+		expect(mocks.startTelemetry).not.toHaveBeenCalled();
+		expect(hyprland.stop).toHaveBeenCalledOnce();
+	});
+
+	it("leaves native Linux portal capture to its own cursor metadata", async () => {
+		hyprland.socketPath.mockReturnValue("/run/user/1000/hypr/test/.socket.sock");
+		isLinuxPortalActive.mockReturnValue(true);
+		try {
+			registerRecordingHandlers();
+			await expect(
+				invoke("set-recording-state", { sender: sender() }, true),
+			).resolves.toEqual({ cursorOverlayAvailable: false });
+			expect(hyprland.start).not.toHaveBeenCalled();
+		} finally {
+			isLinuxPortalActive.mockReturnValue(false);
 		}
 	});
 

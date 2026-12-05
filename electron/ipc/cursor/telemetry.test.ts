@@ -127,7 +127,13 @@ it("normalizes a Linux screen cursor in the selected display's DIP coordinates",
 	Object.defineProperty(process, "platform", { value: "linux" });
 	setSelectedSource({ id: "screen:1:0", name: "Left display", display_id: "2" });
 	// uiohook reports a position in the merged X screen, while Electron uses DIP.
-	setLinuxCursorScreenPoint({ x: 960, y: 540, updatedAt: Date.now() });
+	setLinuxCursorScreenPoint({
+		x: 960,
+		y: 540,
+		updatedAt: Date.now(),
+		coordinateSpace: "physical",
+		source: "uiohook",
+	});
 	const left = { id: 2, bounds: { x: -1536, y: 0, width: 1536, height: 864 } };
 	const cursor = vi.fn(() => ({ x: -768, y: 432 }));
 	const screen = {
@@ -140,6 +146,37 @@ it("normalizes a Linux screen cursor in the selected display's DIP coordinates",
 		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.5, cy: 0.5 });
 		cursor.mockReturnValue({ x: -1152, y: 216 });
 		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.25, cy: 0.25 });
+	} finally {
+		vi.mocked(getScreen).mockReset();
+		Object.defineProperty(process, "platform", { value: platform });
+		setSelectedSource(null);
+		setLinuxCursorScreenPoint(null);
+	}
+});
+
+it("uses Hyprland's logical cursor when Electron cannot see it on Wayland", () => {
+	const platform = process.platform;
+	Object.defineProperty(process, "platform", { value: "linux" });
+	setSelectedSource({ id: "screen:linux-portal", name: "Wayland display" });
+	setLinuxCursorScreenPoint({
+		x: 1152,
+		y: 216,
+		updatedAt: Date.now(),
+		coordinateSpace: "logical",
+		source: "hyprland",
+	});
+	const display = { id: 1, bounds: { x: 768, y: 0, width: 1536, height: 864 } };
+	const nearest = vi.fn(() => display);
+	vi.mocked(getScreen).mockReturnValue({
+		// Native Wayland freezes Electron's cursor outside its own windows.
+		getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+		getPrimaryDisplay: () => ({ scaleFactor: 1.25 }),
+		getDisplayNearestPoint: nearest,
+		getAllDisplays: () => [display],
+	} as unknown as ReturnType<typeof getScreen>);
+	try {
+		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.25, cy: 0.25 });
+		expect(nearest).toHaveBeenCalledWith({ x: 1152, y: 216 });
 	} finally {
 		vi.mocked(getScreen).mockReset();
 		Object.defineProperty(process, "platform", { value: platform });
