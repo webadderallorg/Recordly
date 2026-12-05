@@ -1,15 +1,7 @@
 const RESEND_URL = "https://api.resend.com/emails";
 
-export type FeedbackNotification = {
-	id: string;
-	title: string;
-	subject: string;
-	message: string;
-	replyEmail?: string;
-};
-
 export async function sendFeedbackNotification(
-	{ id, title, subject, message, replyEmail }: FeedbackNotification,
+	reportId: string,
 	apiKey: string | undefined,
 	send: typeof fetch = fetch,
 ) {
@@ -18,15 +10,13 @@ export async function sendFeedbackNotification(
 	const headers = {
 		Authorization: `Bearer ${apiKey.trim()}`,
 		"Content-Type": "application/json",
-		"Idempotency-Key": `recordly-feedback/${id}`,
+		"Idempotency-Key": `recordly-feedback/${reportId}`,
 	};
-	const details = `${title}\nCategory: ${subject}${replyEmail ? `\nReply email: ${replyEmail}` : ""}`;
 	const body = JSON.stringify({
 		from: "Recordly Feedback <feedback@auth.recordly.dev>",
 		to: ["support@recordly.dev"],
 		subject: "New Recordly feedback",
-		text: `${details}\n\n${message}\n\nReport ID: ${id}`,
-		...(replyEmail ? { reply_to: [replyEmail] } : {}),
+		text: `New feedback was saved. Open public.feedback_reports in Supabase and look up report ${reportId}.`,
 	});
 	for (let attempt = 0; attempt < 2; attempt++) {
 		let response: Response;

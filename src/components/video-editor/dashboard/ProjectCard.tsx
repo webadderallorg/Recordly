@@ -80,8 +80,8 @@ export function ProjectCard({
 				return;
 			}
 			const target = await onRenameProject(entry.path, name.trim());
-			save((current) =>
-				current.map((folder) => ({
+			save(
+				folders.map((folder) => ({
 					...folder,
 					paths: folder.paths.map((path) => (path === entry.path ? target : path)),
 				})),

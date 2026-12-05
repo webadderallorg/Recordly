@@ -32,6 +32,10 @@ function PlanPrice({ price }: { price: CloudBillingPrice }) {
 		periods === null || regularUnitAmount === undefined
 			? ""
 			: formatPrice({ ...price, unitAmount: regularUnitAmount }, locale);
+	// Round up the monthly equivalent so it never understates the annual charge.
+	const displayPrice = yearly
+		? formatPrice({ ...price, unitAmount: Math.ceil(price.unitAmount / 12) }, locale)
+		: amount;
 	const introPeriod =
 		periods === null
 			? null
@@ -42,6 +46,7 @@ function PlanPrice({ price }: { price: CloudBillingPrice }) {
 				: periods === 1
 					? t("firstMonth", "first month")
 					: t("firstMonths", "first {{count}} months", { count: periods });
+	const monthlyIntro = yearly ? null : introPeriod;
 	const renewal = regularPrice
 		? yearly
 			? t("thenYearly", "Then {{price}}/year", { price: regularPrice })
@@ -50,25 +55,23 @@ function PlanPrice({ price }: { price: CloudBillingPrice }) {
 	return (
 		<div className="pricing-price-offer">
 			<p className="text-sm font-medium text-foreground">
-				<span className="pricing-price">{amount}</span>
-				{!yearly && (
-					<>
-						{introPeriod && " "}
-						<span
-							className={
-								introPeriod
-									? "split-upgrade-price-period split-upgrade-copy text-xs font-normal text-muted"
-									: "split-upgrade-price-period"
-							}
-						>
-							{introPeriod ?? t("monthSuffix", "/month")}
-						</span>
-					</>
-				)}
+				<span className="pricing-price">{displayPrice}</span>
+				{monthlyIntro && " "}
+				<span
+					className={
+						monthlyIntro
+							? "split-upgrade-price-period split-upgrade-copy text-xs font-normal text-muted"
+							: "split-upgrade-price-period"
+					}
+				>
+					{monthlyIntro ?? t("monthSuffix", "/month")}
+				</span>
 			</p>
 			{yearly && (
 				<p className="split-upgrade-copy text-[0.5625rem] leading-tight text-muted">
-					{introPeriod ?? t("perYear", "Billed yearly")}
+					{introPeriod
+						? `${amount} ${introPeriod}`
+						: t("billedYearly", "Billed yearly at {{price}}", { price: amount })}
 				</p>
 			)}
 			{renewal && (

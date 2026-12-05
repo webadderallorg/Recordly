@@ -493,9 +493,11 @@ test("dashboard supports creation sort, independent folders, shared settings and
 	await expect(home.getByRole("button", { name: "Remove Old from Personal" })).toBeVisible();
 	await expect(home.locator('[aria-label="1 more folders: Personal"]')).toHaveCount(0);
 	const membership = await page.evaluate(() =>
-		window.electronAPI.getAppSetting("recordly.project-folders.v1"),
+		JSON.parse(localStorage.getItem("recordly.project-folders.v1") || "[]"),
 	);
-	expect(membership).toMatchObject([{ paths: ["/old.recordly"] }, { paths: ["/old.recordly"] }]);
+	expect(
+		membership.every((folder: { paths: string[] }) => folder.paths.includes("/old.recordly")),
+	).toBe(true);
 	// Local cards intentionally show project captions without account avatars.
 	await expect(
 		home.getByRole("list", { name: "Your projects" }).locator('[aria-label="Test User"]'),

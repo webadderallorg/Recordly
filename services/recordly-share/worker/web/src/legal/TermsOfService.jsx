@@ -57,35 +57,20 @@ export default function TermsOfService() {
 			<p>
 				The desktop recording and editing features remain available under the software’s
 				licence. Optional hosted services have the limits displayed in the app and at
-				checkout. Creating new cloud shares requires active Plus access. Existing Free
-				recordings keep their original expiry. Plus includes unlimited cloud storage and playback
+				checkout. At launch, Free allows five stored cloud recordings of up to 1 GB each,
+				normally expiring after 7 days. Plus includes unlimited cloud storage and playback
 				bandwidth, with up to 10 GB per recording. Plus allows 200 new uploads per rolling
 				seven days, including admitted uploads later canceled or deleted. Daily
 				upload-capacity and abuse protections also apply. GB means one billion bytes.
 				Reserved and incomplete uploads may count toward capacity.
 			</p>
 			<p>
-				<strong>Official builds and commercial use.</strong> Recordly’s source code is
-				available under the GNU Affero General Public License v3.0, and nothing in these
-				terms limits the rights that licence grants. Official Recordly builds downloaded from
-				Recordly’s website or release pages are also offered on the following terms. You may
-				use them free of charge for personal, educational and evaluation purposes. Commercial
-				use of an official build or of the hosted services requires an active Plus
-				subscription for each person who uses them commercially.
-			</p>
-			<p>
-				Commercial use means use by or for a business, government body or other organisation,
-				or by an individual as part of paid work. It includes client projects, product demos,
-				marketing, sales, training and customer-support content. When Plus ends, the
-				commercial licence ends for new work. Recordings you made while Plus was active may
-				continue to be used.
-			</p>
-			<p>
 				Cloud recordings have no scheduled expiry while Plus is active. A verified upgrade
 				also protects eligible recordings still stored at the time of upgrade. When Plus
 				ends, those recordings expire after a seven-day grace period. Save a copy or renew
-				before that deadline. Upgrading cannot recover deleted files. Renew Plus to create
-				new cloud shares again.
+				before that deadline. Upgrading cannot recover deleted files. New uploads after Plus
+				ends follow the Free limits; stored recordings continue to count toward applicable
+				limits.
 			</p>
 			<p>
 				“No expiry” applies only while Plus is active. Cloud recordings expire seven days

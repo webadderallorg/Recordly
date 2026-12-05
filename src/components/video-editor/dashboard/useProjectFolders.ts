@@ -1,61 +1,50 @@
 import { useEffect, useState } from "react";
 import { toast } from "@/components/ui/toast";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
-import {
-	migrateProjectFolders,
-	type ProjectFolder,
-	readProjectFolders,
-	updateProjectFolders,
-} from "./projectFolderStorage";
-
-export type { ProjectFolder } from "./projectFolderStorage";
 export const FOLDER_COLORS = ["#929292", "#de85ac", "#d6ad58", "#70ad8a", "#759bd2", "#a68ccc"];
-const FOLDERS_CHANGED = "recordly-folders-changed";
-
+export type ProjectFolder = { id: string; name: string; color: string; paths: string[] };
+const KEY = "recordly.project-folders.v1";
 export function moveProjectFolderReferences(previous: string, next: string) {
-	const updated = updateProjectFolders((folders) =>
-		folders.some((folder) => folder.paths.includes(previous))
-			? folders.map((folder) => ({
-					...folder,
-					paths: folder.paths.map((path) => (path === previous ? next : path)),
-				}))
-			: folders,
-	);
-	window.dispatchEvent(new CustomEvent(FOLDERS_CHANGED, { detail: updated }));
+	const folders = JSON.parse(localStorage.getItem(KEY) || "[]") as ProjectFolder[];
+	if (!Array.isArray(folders)) return;
+	const updated = folders.map((folder) => ({
+		...folder,
+		paths: folder.paths.map((path) => (path === previous ? next : path)),
+	}));
+	localStorage.setItem(KEY, JSON.stringify(updated));
+	window.dispatchEvent(new CustomEvent("recordly-folders-changed", { detail: updated }));
 }
-
 export function useProjectFolders() {
 	const { t: uiText } = useUiLocale();
 	const [folders, setFolders] = useState<ProjectFolder[]>(() => {
 		try {
-			return readProjectFolders();
+			const value = JSON.parse(localStorage.getItem(KEY) || "[]");
+			return Array.isArray(value)
+				? value.filter(
+						(f) =>
+							f &&
+							typeof f.id === "string" &&
+							typeof f.name === "string" &&
+							/^#[0-9a-f]{6}$/i.test(f.color) &&
+							Array.isArray(f.paths) &&
+							f.paths.every((p: unknown) => typeof p === "string"),
+					)
+				: [];
 		} catch {
 			return [];
 		}
 	});
 	useEffect(() => {
-		const onChanged = (event: Event) =>
+		const refresh = (event: Event) =>
 			setFolders((event as CustomEvent<ProjectFolder[]>).detail);
-		const refresh = () => {
-			try {
-				setFolders(readProjectFolders());
-				migrateProjectFolders();
-			} catch {
-				// Keep the displayed folders during a temporary settings failure.
-			}
-		};
-		window.addEventListener(FOLDERS_CHANGED, onChanged);
-		window.addEventListener("focus", refresh);
-		refresh();
-		return () => {
-			window.removeEventListener(FOLDERS_CHANGED, onChanged);
-			window.removeEventListener("focus", refresh);
-		};
+		window.addEventListener("recordly-folders-changed", refresh);
+		return () => window.removeEventListener("recordly-folders-changed", refresh);
 	}, []);
-	const save = (update: (folders: ProjectFolder[]) => ProjectFolder[]) => {
+	const save = (next: ProjectFolder[]) => {
 		try {
-			const next = updateProjectFolders(update);
-			window.dispatchEvent(new CustomEvent(FOLDERS_CHANGED, { detail: next }));
+			localStorage.setItem(KEY, JSON.stringify(next));
+			setFolders(next);
+			window.dispatchEvent(new CustomEvent("recordly-folders-changed", { detail: next }));
 		} catch {
 			toast.error(uiText("ui.couldNotSaveFolders"));
 		}

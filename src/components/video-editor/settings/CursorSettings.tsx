@@ -16,7 +16,6 @@ import {
 	toCursorSwaySliderValue,
 } from "@/components/video-editor/videoPlayback/cursorSway";
 import { cn } from "@/lib/utils";
-import styles from "./CursorAppearancePreviews.module.css";
 import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
 import type { useCursorSettings } from "./useCursorSettings";
 import { useSettingsTranslations } from "./useSettingsTranslations";
@@ -157,7 +156,7 @@ export function CursorSettings(props: Props) {
 						type="single"
 						value={cursorStyle}
 						onValueChange={selectCursorStyle}
-						className={cn("grid grid-cols-4 gap-2", styles.cursorStyleGrid)}
+						className="grid grid-cols-4 gap-2"
 						aria-label={tSettings("effects.cursorStyle", "Cursor Style")}
 					>
 						{cursorStyleOptions.map(renderCursorChoice)}

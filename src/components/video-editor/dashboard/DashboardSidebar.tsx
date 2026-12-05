@@ -85,25 +85,23 @@ export function DashboardSidebar({
 						size="icon"
 						className="size-7 min-w-7"
 						aria-label={uiText("ui.newFolder")}
-						onClick={() =>
-							save((current) => {
-								let name = uiText("ui.untitledFolder"),
-									index = 1;
-								while (current.some((folder) => folder.name === name))
-									name = uiText("ui.untitledFolderNumber", undefined, {
-										number: index++,
-									});
-								return [
-									...current,
-									{
-										id: crypto.randomUUID(),
-										name,
-										color: FOLDER_COLORS[0],
-										paths: [],
-									},
-								];
-							})
-						}
+						onClick={() => {
+							let name = uiText("ui.untitledFolder"),
+								index = 1;
+							while (folders.some((folder) => folder.name === name))
+								name = uiText("ui.untitledFolderNumber", undefined, {
+									number: index++,
+								});
+							save([
+								...folders,
+								{
+									id: crypto.randomUUID(),
+									name,
+									color: FOLDER_COLORS[0],
+									paths: [],
+								},
+							]);
+						}}
 					>
 						<Plus className="size-3.5" />
 					</Button>
@@ -119,28 +117,10 @@ export function DashboardSidebar({
 								onDropProject={(path) => addToFolder(path, folder.id)}
 								onSelect={() => setSection(folder.id)}
 								onChange={(next) =>
-									save((current) =>
-										current.map((item) =>
-											item.id === next.id
-												? {
-														...item,
-														name:
-															next.name !== folder.name
-																? next.name
-																: item.name,
-														color:
-															next.color !== folder.color
-																? next.color
-																: item.color,
-													}
-												: item,
-										),
-									)
+									save(folders.map((item) => (item.id === next.id ? next : item)))
 								}
 								onRemove={() => {
-									save((current) =>
-										current.filter((item) => item.id !== folder.id),
-									);
+									save(folders.filter((item) => item.id !== folder.id));
 									if (section === folder.id) setSection("projects");
 								}}
 								colors={metadata.colors}

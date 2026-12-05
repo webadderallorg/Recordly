@@ -1,8 +1,3 @@
-:global(.sliding-highlight-group):has(> .cursorStyleGrid)
-	> :global(.sliding-highlight[data-selection]) {
-	z-index: -1;
-}
-
 .effectPreview {
 	transform-origin: center;
 }

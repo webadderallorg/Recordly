@@ -6,7 +6,6 @@ import {
 	notifySavedFeedback,
 	readBoundedBody,
 } from "./handler.ts";
-import type { FeedbackNotification } from "./notification.ts";
 
 export const CHUNK_BYTES = 6 * 1024 * 1024;
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -29,7 +28,7 @@ export interface UploadBackend {
 	create(path: string, size: number): Promise<string>;
 	offset(url: string, size: number): Promise<number>;
 	append(url: string, start: number, data: Uint8Array<ArrayBuffer>): Promise<number | null>;
-	notify(report: FeedbackNotification): Promise<void>;
+	notify(id: string): Promise<void>;
 }
 
 function isAttachment(item: unknown): item is Attachment {
@@ -106,7 +105,7 @@ export function feedbackUploads(backend: UploadBackend) {
 					...(replyEmail ? { reply_email: replyEmail } : {}),
 				});
 				if (state === "new") {
-					await notifySavedFeedback(backend.notify, id, payload, replyEmail);
+					await notifySavedFeedback(backend.notify, id);
 					return feedbackJson(200, feedbackReceipt(replyEmail));
 				}
 				if (state === "saved") {
