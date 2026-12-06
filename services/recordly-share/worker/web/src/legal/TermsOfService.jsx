@@ -65,21 +65,6 @@ export default function TermsOfService() {
 				Reserved and incomplete uploads may count toward capacity.
 			</p>
 			<p>
-				<strong>Open-source and commercial licence options.</strong> Recordly’s source code
-				and official desktop builds are available under the GNU Affero General Public
-				License v3.0. You may run the official builds, including for commercial purposes,
-				under that licence. Plus also offers separate commercial licence terms for each
-				person covered by an active subscription. Using the hosted services commercially
-				requires active Plus access.
-			</p>
-			<p>
-				Commercial use means use by or for a business, government body or other
-				organisation, or by an individual as part of paid work. It includes client projects,
-				product demos, marketing, sales, training and customer-support content. When Plus
-				ends, the separate Plus commercial licence ends for new work. Recordings you made
-				while Plus was active may continue to be used.
-			</p>
-			<p>
 				Cloud recordings have no scheduled expiry while Plus is active. A verified upgrade
 				also protects eligible recordings still stored at the time of upgrade. When Plus
 				ends, those recordings expire after a seven-day grace period. Save a copy or renew

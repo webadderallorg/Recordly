@@ -261,8 +261,8 @@ ipcMain.handle("set-app-locale", (event, locale: unknown) => {
 	if (!validateAppLocaleRequest(event, locale, getTrustedCaptureDocumentBaseUrls())) {
 		throw new Error("Invalid app locale request");
 	}
-	setNativeLocale(locale);
 	writeAppSetting("recordly.locale", locale);
+	setNativeLocale(locale);
 	setupApplicationMenu();
 	updateTrayMenu(desktopRecordingActive);
 	refreshDesktopPresenceLocale();
