@@ -97,7 +97,7 @@ test("language stays active when the native preference could not be saved", asyn
 	await expect(page.locator("html")).toHaveAttribute("lang", "de");
 	await expect(page.locator("html")).toHaveAttribute("data-native-locale", "de");
 	await expect(
-		page.getByText("Language changed for this session, but Recordly could not save it."),
+		page.getByText(catalog("de", "settings").appPreferences.languageSaveFailed),
 	).toBeVisible();
 });
 

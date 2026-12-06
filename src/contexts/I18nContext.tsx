@@ -46,11 +46,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 			(saved) => {
 				if (active && saved === false) {
 					toast.warning(
-						translateForLocale(
-							locale,
-							"settings.appPreferences.languageSaveFailed",
-							"Language changed for this session, but Recordly could not save it.",
-						),
+						translateForLocale(locale, "settings.appPreferences.languageSaveFailed"),
 					);
 				}
 			},

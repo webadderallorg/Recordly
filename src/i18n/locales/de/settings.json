@@ -544,6 +544,7 @@
 		"experimentalDescription": "Erhalte Vorschauversionen vor der allgemeinen Veröffentlichung. Diese können instabil sein. Deaktiviere diese Option, um zum stabilen Kanal zurückzukehren; dann wird dir das nächste kompatible stabile Update angeboten.",
 		"customMotion": "Benutzerdefiniert · Deine Einstellungen weichen von diesen Vorgaben ab.",
 		"languageDescription": "Wähle die Sprache für Recordly.",
+		"languageSaveFailed": "Die Sprache wurde für diese Sitzung geändert, konnte aber nicht gespeichert werden.",
 		"autoZoom": "Neue Aufnahmen automatisch mit Zooms versehen",
 		"autoZoomDescription": "Fügt neuen Aufnahmen Zooms hinzu. Wenn du diese Option deaktivierst, bleiben vorhandene Zooms erhalten.",
 		"motionPresetScope": "Eine Vorgabe ersetzt Zoom-Timing, Cursorgröße, Glättung und Klick-Federeffekt. Sieh dir die Bewegungen unten in der Vorschau an.",

@@ -544,6 +544,7 @@
 		"experimentalDescription": "Recevez des versions préliminaires avant leur sortie publique. Elles peuvent être instables. Désactivez cette option pour revenir aux versions stables ; la prochaine mise à jour stable compatible vous sera proposée.",
 		"customMotion": "Personnalisé · Vos réglages diffèrent de ces préréglages.",
 		"languageDescription": "Choisissez la langue utilisée dans Recordly.",
+		"languageSaveFailed": "La langue a changé pour cette session, mais Recordly n’a pas pu l’enregistrer.",
 		"autoZoom": "Ajouter automatiquement des zooms aux nouveaux enregistrements",
 		"autoZoomDescription": "Ajoute des zooms aux nouveaux enregistrements. Désactiver cette option ne supprime pas les zooms existants.",
 		"motionPresetScope": "Un préréglage remplace le rythme des zooms, la taille du curseur, le lissage et le rebond au clic. Prévisualisez chaque mouvement ci-dessous.",
