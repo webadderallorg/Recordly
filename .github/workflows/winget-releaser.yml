@@ -58,7 +58,6 @@ jobs:
         with:
           identifier: Webadderall.Recordly
           installers-regex: '^Recordly-windows-x64\.exe$'
-          version: ${{ inputs.tag }}
           release-tag: ${{ inputs.tag }}
           fork-user: ${{ env.WINGET_FORK_OWNER }}
           token: ${{ secrets.WINGET_ACC_TOKEN }}

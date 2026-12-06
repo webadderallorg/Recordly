@@ -43,13 +43,14 @@ function readFolderStorage() {
 			: readLegacyFolders(),
 		needsMigration: !result.found,
 		write(folders: ProjectFolder[]) {
-			if (!api.setAppSetting(KEY, folders)) throw new Error("Could not save project folders");
+			return api.setAppSetting(KEY, folders, { found: result.found, value: result.value });
 		},
 	};
 }
 
 function saveBrowserFolders(folders: ProjectFolder[]) {
 	localStorage.setItem(KEY, JSON.stringify(folders));
+	return true;
 }
 
 export function readProjectFolders(): ProjectFolder[] {
@@ -58,12 +59,18 @@ export function readProjectFolders(): ProjectFolder[] {
 
 export function migrateProjectFolders() {
 	const { folders, needsMigration, write } = readFolderStorage();
-	if (needsMigration && folders.length) write(folders);
+	if (needsMigration && folders.length && !write(folders)) {
+		// Another instance may have migrated first. An actual failure leaves the legacy copy intact.
+		if (readFolderStorage().needsMigration)
+			throw new Error("Could not migrate project folders");
+	}
 }
 
 export function updateProjectFolders(update: (folders: ProjectFolder[]) => ProjectFolder[]) {
-	const { folders, write } = readFolderStorage();
-	const next = update(folders);
-	if (next !== folders) write(next);
-	return next;
+	for (let attempt = 0; attempt < 3; attempt++) {
+		const { folders, write } = readFolderStorage();
+		const next = update(folders);
+		if (next === folders || write(next)) return next;
+	}
+	throw new Error("Could not save project folders");
 }

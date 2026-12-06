@@ -1309,8 +1309,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			? { success: true as const, found: result.found, value: result.value ?? null }
 			: { success: false as const, value: null };
 	},
-	setAppSetting: (key: string, value: unknown) => {
-		const result = ipcRenderer.sendSync("app-settings:set", key, value) as {
+	setAppSetting: (key: string, value: unknown, expected?: { found: boolean; value: unknown }) => {
+		const result = ipcRenderer.sendSync("app-settings:set", key, value, expected) as {
 			success?: boolean;
 		};
 		return result?.success === true;
