@@ -181,6 +181,24 @@ If a release provides `Recordly-windows-x64.zip`, extract the entire archive to 
 
 ---
 
+## Debian / Ubuntu (amd64 and arm64)
+
+Download and verify the latest stable Debian package. The script detects your architecture:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/webadderallorg/Recordly/main/scripts/download-deb.sh -o download-deb.sh && sh download-deb.sh
+```
+
+The script prints the `sudo apt install` command for the downloaded package. It requires `awk`, `curl`, `mktemp`, and `sha256sum`. To download a specific release, pass its tag:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/webadderallorg/Recordly/main/scripts/download-deb.sh -o download-deb.sh && sh download-deb.sh v2.0.0
+```
+
+The release must contain the package for your architecture and `SHA256SUMS.txt`. To update, download and install a newer package in the same way; move or remove the previous download first.
+
+---
+
 ## Linux AppImage
 
 If the AppImage appears to do nothing when opened from a file manager, run it from a terminal to see the error.

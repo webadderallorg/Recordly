@@ -136,12 +136,20 @@
       {
         "target": "AppImage",
         "arch": ["x64"]
+      },
+      {
+        "target": "deb",
+        "arch": ["x64", "arm64"]
       }
     ],
     "icon": "icons/icons/png",
     // AppImage expands ${arch} to x86_64, while published updates use x64.
     "artifactName": "${productName}-linux-x64.${ext}",
     "category": "AudioVideo"
+  },
+  "deb": {
+    "artifactName": "${productName}-linux-${arch}.${ext}",
+    "maintainer": "webadderall"
   },
   "win": {
     "target": [

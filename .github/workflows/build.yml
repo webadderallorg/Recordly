@@ -179,7 +179,18 @@ jobs:
           retention-days: 30
 
   build-linux:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            deb_arch: amd64
+            runner: ubuntu-latest
+            targets: dir AppImage deb
+          - arch: arm64
+            deb_arch: arm64
+            runner: ubuntu-24.04-arm
+            targets: dir deb
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -207,7 +218,7 @@ jobs:
       - name: Install Linux native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-dev libxt-dev libxtst-dev libxkbfile-dev libxi-dev libxrandr-dev libxinerama-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+          sudo apt-get install -y libx11-dev libxt-dev libxtst-dev libxkbfile-dev libxi-dev libxrandr-dev libxinerama-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev xvfb xauth
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -220,26 +231,32 @@ jobs:
 
       - name: Build Linux app
         env:
-          RECORDLY_APPIMAGE_DELTA: '1'
+          RECORDLY_APPIMAGE_DELTA: ${{ matrix.arch == 'x64' && '1' || '0' }}
         run: |
           npm run build:platform-native-helpers
           npx tsc
           npx vite build
           npm run normalize:electron-main-cjs
           npm run smoke:electron-main-cjs
-          npx electron-builder --linux dir AppImage --x64 --publish never
-          test -s release/Recordly-linux-x64.AppImage.zsync
+          npx electron-builder --linux ${{ matrix.targets }} --${{ matrix.arch }} --publish never
+          test -f "release/Recordly-linux-${{ matrix.deb_arch }}.deb"
+          test "$(dpkg-deb -f "release/Recordly-linux-${{ matrix.deb_arch }}.deb" Architecture)" = "${{ matrix.deb_arch }}"
+          if [ "${{ matrix.arch }}" = x64 ]; then
+            test -s release/Recordly-linux-x64.AppImage.zsync
+          fi
 
       - name: Smoke test packaged Linux paths
         run: npm run smoke:packaged-binaries
 
+      - name: Install and smoke test Debian package
+        run: sh scripts/smoke-installed-deb.sh "release/Recordly-linux-${{ matrix.deb_arch }}.deb"
 
       - name: Archive corresponding FFmpeg source
         working-directory: node_modules/ffmpeg-static/ffmpeg.sources
-        run: zip -qr ../../../release/Recordly-linux-x64-ffmpeg-source.zip .
+        run: zip -qr "../../../release/Recordly-linux-${{ matrix.arch }}-ffmpeg-source.zip" .
 
       - name: Generate Linux artifact checksums
-        run: npm run checksums:release -- SHA256SUMS-linux.txt
+        run: npm run checksums:release -- "SHA256SUMS-linux-${{ matrix.arch }}.txt"
 
       - name: Attest Linux artifacts
         uses: actions/attest@v4
@@ -249,10 +266,11 @@ jobs:
       - name: Upload Linux build
         uses: actions/upload-artifact@v4
         with:
-          name: linux-x64-release
+          name: linux-${{ matrix.arch }}-release
           path: |
             release/**/*.AppImage
             release/**/*.AppImage.zsync
+            release/**/*.deb
             release/**/*.blockmap
             release/latest-linux.yml
             release/*-ffmpeg-source.zip
