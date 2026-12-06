@@ -1,3 +1,4 @@
+import { toast } from "@heroui/react";
 import {
 	createContext,
 	type ReactNode,
@@ -40,9 +41,26 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		setActiveLocale(locale);
 		document.documentElement.lang = locale;
-		void window.electronAPI?.setAppLocale?.(locale).catch(() => {
-			// Native controls are unavailable in renderer-only previews.
-		});
+		let active = true;
+		void window.electronAPI?.setAppLocale?.(locale).then(
+			(saved) => {
+				if (active && saved === false) {
+					toast.warning(
+						translateForLocale(
+							locale,
+							"settings.appPreferences.languageSaveFailed",
+							"Language changed for this session, but Recordly could not save it.",
+						),
+					);
+				}
+			},
+			() => {
+				// Native controls are unavailable in renderer-only previews.
+			},
+		);
+		return () => {
+			active = false;
+		};
 	}, [locale]);
 
 	useEffect(() => {

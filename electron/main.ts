@@ -261,14 +261,18 @@ ipcMain.handle("set-app-locale", (event, locale: unknown) => {
 	if (!validateAppLocaleRequest(event, locale, getTrustedCaptureDocumentBaseUrls())) {
 		throw new Error("Invalid app locale request");
 	}
-	writeAppSetting("recordly.locale", locale);
 	setNativeLocale(locale);
 	setupApplicationMenu();
 	updateTrayMenu(desktopRecordingActive);
 	refreshDesktopPresenceLocale();
 	const onboarding = getOnboardingWindow();
 	if (onboarding && !onboarding.isDestroyed()) onboarding.setTitle(nativeT("welcome"));
-	return true;
+	try {
+		return writeAppSetting("recordly.locale", locale);
+	} catch (error) {
+		console.warn("Could not save app locale:", error);
+		return false;
+	}
 });
 
 function isHudWebContents(webContents: Electron.WebContents | null): boolean {
