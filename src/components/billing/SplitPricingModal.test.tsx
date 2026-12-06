@@ -227,18 +227,18 @@ it.each([
 	];
 	expect(all.filter((text) => benefits.includes(text))[0]).toBe(firstBenefit);
 });
-it("shows the yearly rate and total without a crossed-out monthly price", () => {
+it("shows the annual charge as the main yearly price", () => {
 	checkoutReady([
 		{ ...price, unitAmount: 1800 },
 		{ interval: "yearly", currency: "usd", unitAmount: 10800 },
 	]);
 	state.billing.billingInterval = "yearly";
 	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
-	expect(all).toContain("$9");
-	expect(all).toContain("/month");
+	expect(all).toContain("$108");
+	expect(all).not.toContain("/month");
 	expect(all).not.toContain("$18");
-	expect(all).toContain("Billed yearly at $108");
-	expect(all.indexOf("$9")).toBeLessThan(all.indexOf("Billed yearly at $108"));
+	expect(all).toContain("Billed yearly");
+	expect(all).not.toContain("$9");
 });
 it("keeps the upfront and renewal charges visible for an introductory yearly price", () => {
 	checkoutReady([
@@ -247,9 +247,9 @@ it("keeps the upfront and renewal charges visible for an introductory yearly pri
 	]);
 	state.billing.billingInterval = "yearly";
 	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
-	expect(all).toContain("$9");
-	expect(all).toContain("/month");
-	expect(all).toContain("$108 first year");
+	expect(all).toContain("$108");
+	expect(all).not.toContain("/month");
+	expect(all).toContain("first year");
 	expect(all).toContain("Then $144/year");
 });
 it("states the renewal price and early bird end for an intro discount", () => {
