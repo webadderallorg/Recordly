@@ -121,6 +121,7 @@ it("keeps the hovered HUD interactive across the work area when recording starts
 		getHudOverlayWindowBounds,
 		x11HudDraggedBounds: undefined,
 		x11HudRecordingShapeKey: "",
+		isHudOverlayResizable: () => false,
 		positionUpdateToastWindow: vi.fn(),
 		shouldExpandHudOverlayFallback,
 		setHudOverlayFallbackExpanded: vi.fn(),
@@ -146,6 +147,53 @@ it("keeps the hovered HUD interactive across the work area when recording starts
 	setPassthrough(true);
 	setRecording(false);
 	expect(mouse).toHaveBeenLastCalledWith(true, { forward: true });
+});
+
+it("preserves user/compositor HUD size on Wayland across recording state changes", () => {
+	const source = readFileSync(new URL("./windows.ts", import.meta.url), "utf8");
+	const bounds = source.slice(
+		source.indexOf("function getHudOverlayBounds("),
+		source.indexOf("function getUpdateToastBounds("),
+	);
+	const setBounds = vi.fn();
+	const setSize = vi.fn();
+	let currentBounds = { x: 100, y: 200, width: 920, height: 480 };
+	const workArea = { x: 0, y: 0, width: 1920, height: 1080 };
+	const context: Record<string, unknown> = {
+		hudOverlayFallbackExpanded: false,
+		hudOverlayRecordingActive: false,
+		hudOverlayWebcamPreviewVisible: true,
+		hudOverlayWindow: {
+			isDestroyed: () => false,
+			isVisible: () => false,
+			getBounds: () => currentBounds,
+			setBounds,
+			setSize,
+		},
+		isHudOverlayMousePassthroughSupported: () => false,
+		isHudOverlayResizable: () => true,
+		getHudOverlayDisplay: () => ({ workArea }),
+		getHudOverlayWindowBounds,
+		x11HudDraggedBounds: undefined,
+		positionUpdateToastWindow: vi.fn(),
+		shouldExpandHudOverlayFallback,
+	};
+	runInNewContext(
+		`${ts.transpileModule(bounds, {}).outputText}
+		this.applyHudOverlayBounds = applyHudOverlayBounds;`,
+		context,
+	);
+	const applyBounds = context.applyHudOverlayBounds as () => void;
+
+	context.hudOverlayRecordingActive = true;
+	applyBounds();
+	expect(setBounds).not.toHaveBeenCalled();
+	expect(setSize).not.toHaveBeenCalled();
+
+	// Only clamps if a display shrinks smaller than the current Wayland window.
+	currentBounds = { x: 100, y: 200, width: 2200, height: 1200 };
+	applyBounds();
+	expect(setSize).toHaveBeenCalledWith(1920, 1080, false);
 });
 
 it.each([
