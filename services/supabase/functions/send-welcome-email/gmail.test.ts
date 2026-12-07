@@ -33,9 +33,16 @@ Deno.test("welcome email preserves the copy and includes the attached PNG inline
 	);
 	assert.equal(
 		text,
-		"Yo Élodie! I noticed you signed up to Recordly! " +
-			"If you need something, feel free to lmk any time. " +
-			"I hope you find Recordly as delightful as it was for me to design it.\r\n\r\nCheers!\r\nYoung (@webadderall)",
+		"Yo Élodie! I noticed you signed up to Recordly. " +
+			"If you need something, just reply to this email. " +
+			"I hope you find Recordly as delightful as it was for me to design it.\r\n\r\n" +
+			"If you're using Recordly at work, feel free to book a quick call.\r\n" +
+			"https://calendly.com/webadderall/30min?back=1&month=2026-12\r\n\r\nCheers!\r\nYoung (@webadderall)",
+	);
+	assert.match(html, /If you need something, just reply to this email\./);
+	assert.match(
+		html,
+		/If you're using Recordly at work, feel free to <a href="https:\/\/calendly\.com\/webadderall\/30min\?back=1&amp;month=2026-12">book a quick call<\/a>\./,
 	);
 	assert.match(
 		html,

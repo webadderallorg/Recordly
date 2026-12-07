@@ -543,6 +543,7 @@
 		"experimentalDescription": "Genel sürümden önce önizleme derlemelerini alın. Kararsız olabilirler. Kararlı sürümlere dönmek için bunu kapatın; bir sonraki uyumlu kararlı güncelleme sunulacaktır.",
 		"customMotion": "Özel · Ayarlarınız bu hazır ayarlardan farklıdır.",
 		"languageDescription": "Recordly genelinde kullanılan dili seçin.",
+		"languageSaveFailed": "Bu oturum için dil değiştirildi, ancak Recordly ayarı kaydedemedi.",
 		"autoZoom": "Otomatik yakınlaştırmalar ekle",
 		"autoZoomDescription": "Yeni kayıtlara yakınlaştırma ekleyin. Bunu kapatmak mevcut yakınlaştırmaları kaldırmaz.",
 		"motionPresetScope": "Bir hazır ayar uygulamak; yakınlaştırma zamanlamasını, imleç boyutunu, yumuşatmayı ve tıklama zıplamasını değiştirir. Aşağıdaki hareketleri önizleyin.",

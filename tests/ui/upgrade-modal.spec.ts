@@ -14,7 +14,7 @@ async function openUpgrade(page: Page, yearly = false) {
 					promotion: "early_bird",
 					currency: "usd",
 				},
-				...(yearly ? [{ interval: "yearly", unitAmount: 12000, currency: "usd" }] : []),
+				...(yearly ? [{ interval: "yearly", unitAmount: 10800, currency: "usd" }] : []),
 			];
 			window.electronAPI.cloudBilling = async ({ action, interval }) => {
 				if (action === "catalog")
@@ -188,13 +188,13 @@ test("the redesign defaults to verified yearly billing and checks out the picked
 	const yearly = period.getByRole("switch", { name: "Yearly" });
 	const switchControl = period.locator('[data-slot="switch-control"]');
 	const savings = period.locator(".split-upgrade-saving");
-	await expect(savings.getByText("-33%", { exact: true })).toBeVisible();
+	await expect(savings.getByText("-40%", { exact: true })).toBeVisible();
 	await expect(savings).toHaveCSS("transform", "none");
 	await expect(yearly).toBeChecked();
-	await expect(dialog.locator(".pricing-price")).toHaveText("$10");
-	await expect(dialog.getByText("$10/month", { exact: true })).toBeVisible();
+	await expect(dialog.locator(".pricing-price")).toHaveText("$108");
+	await expect(dialog.getByText("$9/month", { exact: true })).toHaveCount(0);
 	await expect(dialog.locator("del")).toHaveCount(0);
-	await expect(dialog.getByText("Billed yearly at $120", { exact: true })).toBeVisible();
+	await expect(dialog.getByText("Billed yearly", { exact: true })).toBeVisible();
 
 	const thumb = period.locator('[data-slot="switch-thumb"]');
 	const yearlyThumb = (await thumb.boundingBox())!;

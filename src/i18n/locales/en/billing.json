@@ -27,7 +27,7 @@
 	"billingMonthly": "Monthly",
 	"billingYearly": "Yearly",
 	"yearlySave": "Save {{percent}}%",
-	"perYear": "per year",
+	"perYear": "Billed yearly",
 	"firstYear": "first year",
 	"firstYears": "first {{count}} years",
 	"earlyBirdIntroYearly": "Early bird {{percent}}% off · then {{price}}/year",
