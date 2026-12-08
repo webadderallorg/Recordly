@@ -131,17 +131,20 @@ export function registerPermissionHandlers() {
 		}
 	});
 
-	ipcMain.handle("get-media-permission-status", () => {
-		if (process.platform !== "darwin") {
-			// Windows and Linux grant device access through the Chromium media
-			// layer, so there is no OS-level permission to report as unknown.
-			return { success: true, microphone: "granted", camera: "granted" };
+	ipcMain.handle("get-media-permission-status", (event, inspectWindowsCamera?: boolean) => {
+		const mac = process.platform === "darwin";
+		const windowsCamera =
+			process.platform === "win32" &&
+			inspectWindowsCamera === true &&
+			isTrustedRenderer(event);
+		if (!mac && !windowsCamera) {
+			return { success: true, microphone: "unknown", camera: "unknown" };
 		}
 
 		try {
 			return {
 				success: true,
-				microphone: systemPreferences.getMediaAccessStatus("microphone"),
+				microphone: mac ? systemPreferences.getMediaAccessStatus("microphone") : "unknown",
 				camera: systemPreferences.getMediaAccessStatus("camera"),
 			};
 		} catch (error) {

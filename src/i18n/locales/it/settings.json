@@ -547,6 +547,7 @@
 		"experimentalDescription": "Ricevi versioni di anteprima prima del rilascio generale. Potrebbero essere instabili. Disattiva questa opzione per tornare alle versioni stabili; ti verrà proposto il prossimo aggiornamento stabile compatibile.",
 		"customMotion": "Personalizzato · Le tue impostazioni differiscono da queste preimpostazioni.",
 		"languageDescription": "Scegli la lingua usata in Recordly.",
+		"languageSaveFailed": "La lingua è stata cambiata per questa sessione, ma Recordly non ha potuto salvarla.",
 		"autoZoom": "Aggiungi automaticamente zoom alle nuove registrazioni",
 		"autoZoomDescription": "Aggiunge zoom alle nuove registrazioni. Disattivare questa opzione non rimuove gli zoom esistenti.",
 		"motionPresetScope": "Applicare una preimpostazione sostituisce i tempi dello zoom, le dimensioni del cursore, la fluidità e il rimbalzo al clic. Visualizza l’anteprima dei movimenti qui sotto.",

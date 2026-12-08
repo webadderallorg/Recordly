@@ -1,6 +1,5 @@
 import { useCallback, useRef } from "react";
 import { useOptionalBilling } from "@/components/billing/BillingProvider";
-import { canExportCaptionFiles } from "@/components/billing/captionFileAccess";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
 import type { ExportSettings } from "@/lib/exporter/types";
@@ -104,9 +103,7 @@ export function useExportRunner(input: ExportRunnerInput) {
 				const fileName = getExportFileName(runInput.projectName, settings.format);
 				exportSession.setSuggestedFileName(fileName);
 				const sidecarFormat =
-					settings.format === "mp4" &&
-					settings.includeCaptionSidecar &&
-					canExportCaptionFiles(billingRef.current)
+					settings.format === "mp4" && settings.includeCaptionSidecar
 						? runInput.captionSidecarPayload?.format
 						: undefined;
 				void window.electronAPI

@@ -19,6 +19,25 @@
 		"preheader": "You're in! Your Plus benefits are ready to use."
 	},
 	{
+		"id": "checkout-incomplete",
+		"file": "checkout-incomplete.html",
+		"label": "Checkout not finished",
+		"category": "Subscriptions",
+		"subject": "Your Recordly Plus checkout is still waiting",
+		"heading": "Almost there with",
+		"message": "Looks like your checkout didn't quite finish, so you haven't been charged. If something went wrong with the payment, you can pick up where you left off.",
+		"facts": [
+			["First month", "{{ .IntroAmount }}"],
+			["After that", "{{ .Amount }} / {{ .Interval }}"]
+		],
+		"action": "Finish checkout",
+		"highContrastAction": true,
+		"actionUrl": "{{ .ActionURL }}",
+		"detail": "Plus includes a commercial license, unlimited share links, cloud storage and FHD playback. Cancel anytime from Manage subscription.",
+		"footer": "You received this email because you started a Recordly Plus checkout. Reply if you hit a problem paying.",
+		"preheader": "You haven't been charged. Pick up where you left off."
+	},
+	{
 		"id": "subscription-plan-changed",
 		"file": "subscription-plan-changed.html",
 		"label": "Plan changed",
@@ -53,6 +72,26 @@
 		"actionUrl": "{{ .ActionURL }}",
 		"footer": "You received this reminder about your Recordly subscription.",
 		"preheader": "A quick reminder before your next renewal."
+	},
+	{
+		"id": "subscription-intro-ending",
+		"file": "subscription-intro-ending.html",
+		"label": "Intro price ending",
+		"category": "Subscriptions",
+		"subject": "Your Recordly Plus price changes on {{ .RenewalDate }}",
+		"heading": "Your first month with",
+		"message": "Thanks for joining early! Your early bird first month ends soon. From your next renewal, {{ .PlanName }} is {{ .Amount }} per {{ .Interval }}. Nothing to do if you'd like to keep going.",
+		"facts": [
+			["Renewal date", "{{ .RenewalDate }}"],
+			["First month", "{{ .IntroAmount }}"],
+			["From then on", "{{ .Amount }} / {{ .Interval }}"]
+		],
+		"action": "Manage subscription",
+		"highContrastAction": true,
+		"actionUrl": "{{ .ActionURL }}",
+		"detail": "You can update your payment method or cancel before renewal in your billing settings.",
+		"footer": "You received this reminder about your Recordly subscription.",
+		"preheader": "Your early bird first month is ending. Here's what renews next."
 	},
 	{
 		"id": "subscription-cancellation-scheduled",

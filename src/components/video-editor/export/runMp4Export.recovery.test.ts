@@ -463,7 +463,7 @@ describe("MP4 recovery has one persistence boundary", () => {
 	});
 });
 
-describe("Plus caption-file exports", () => {
+describe("local caption-file exports", () => {
 	const sidecar = { format: "both" as const, cues: [{ startMs: 0, endMs: 1000, text: "Hello" }] };
 	function withCaptionFiles(
 		state: "active" | "free" | "loading" | "signed-out" | "expired" | "needs-sign-in",
@@ -490,7 +490,7 @@ describe("Plus caption-file exports", () => {
 		"signed-out",
 		"expired",
 		"needs-sign-in",
-	] as const)("saves caption files for %s local accounts with a saved opt-in", async (state) => {
+	] as const)("saves both caption files for %s accounts with a saved opt-in", async (state) => {
 		await runMp4Export(withCaptionFiles(state));
 		expect(mocks.saveBlob).toHaveBeenCalledWith(
 			expect.any(Blob),
@@ -510,7 +510,7 @@ describe("Plus caption-file exports", () => {
 			expect.any(Object),
 		);
 	});
-	it("keeps caption files after rendering when account access changes", async () => {
+	it("keeps captions when the account changes during rendering", async () => {
 		const value = withCaptionFiles("active");
 		mocks.legacyExport.mockImplementationOnce(async () => {
 			value.billingRef.current = null;

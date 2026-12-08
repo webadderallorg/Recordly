@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const execFileMock = vi.hoisted(() => vi.fn());
 const getAllDisplaysMock = vi.hoisted(() => vi.fn());
+const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
 
 vi.mock("node:child_process", () => ({ execFile: execFileMock }));
 vi.mock("electron", () => ({ screen: { getAllDisplays: getAllDisplaysMock } }));
@@ -23,6 +24,10 @@ describe("getMonitorHandles", () => {
 		getAllDisplaysMock.mockReset();
 		getAllDisplaysMock.mockReturnValue([display(1, 0)]);
 		Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+	});
+
+	afterEach(() => {
+		Object.defineProperty(process, "platform", originalPlatform);
 	});
 
 	it("runs PowerShell once while the display layout is unchanged", async () => {
@@ -66,6 +71,16 @@ describe("getMonitorHandles", () => {
 		expect(await getMonitorHandles()).toEqual([]);
 		answerWith("101|0|0|1920|1080\n");
 		expect(await getMonitorHandles()).toHaveLength(1);
+	});
+
+	it("allows a fresh lookup when PowerShell throws before starting", async () => {
+		execFileMock.mockImplementationOnce(() => {
+			throw new Error("PowerShell failed to start");
+		});
+		const { getMonitorHandles } = await import("./monitorResolver");
+		await expect(getMonitorHandles()).resolves.toEqual([]);
+		answerWith("101|0|0|1920|1080\n");
+		await expect(getMonitorHandles()).resolves.toMatchObject([{ handle: 101 }]);
 	});
 
 	it("does not cache a result when the layout changed during the lookup", async () => {

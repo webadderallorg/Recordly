@@ -90,7 +90,7 @@ for (const signedIn of [false, true]) {
 		const dashboard = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 		const navigation = dashboard.getByRole("complementary", { name: "Library navigation" });
 		const usage = navigation.getByLabel("Cloud usage", { exact: true });
-		if (signedIn) await expect(usage).toContainText("2 of 5 share links used");
+		if (signedIn) await expect(usage).toContainText("2 cloud recordings");
 		else await expect(usage).toHaveCount(0);
 		for (const width of [1440, 800]) {
 			await page.setViewportSize({ width, height: 1000 });

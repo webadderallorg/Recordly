@@ -149,6 +149,7 @@
 		position: absolute;
 		inset: 12px 4px;
 		border-radius: 9999px;
+		corner-shape: round;
 		background: var(--accent);
 		content: "";
 	}

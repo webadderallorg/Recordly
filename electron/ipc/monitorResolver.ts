@@ -27,17 +27,21 @@ export async function getMonitorHandles(): Promise<WinMonitorHandle[]> {
 	if (cached?.signature === signature) return cached.handles;
 	if (inflight?.signature === signature) return inflight.promise;
 
-	const promise = queryMonitorHandles().then((handles) => {
-		if (
-			handles.length > 0 &&
-			inflight?.promise === promise &&
-			getDisplaySignature() === signature
-		) {
-			cached = { signature, handles };
-		}
-		if (inflight?.promise === promise) inflight = null;
-		return handles;
-	});
+	const promise = queryMonitorHandles()
+		.catch(() => [])
+		.then((handles) => {
+			if (
+				handles.length > 0 &&
+				inflight?.promise === promise &&
+				getDisplaySignature() === signature
+			) {
+				cached = { signature, handles };
+			}
+			return handles;
+		})
+		.finally(() => {
+			if (inflight?.promise === promise) inflight = null;
+		});
 	inflight = { signature, promise };
 	return promise;
 }

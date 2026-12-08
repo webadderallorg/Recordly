@@ -12,6 +12,7 @@ export interface ResolvedAudioTrack {
 	sourceRef: {
 		path: string;
 		startDelayMs: number;
+		sourceStartMs?: number;
 	};
 	gain: number;
 	timelineBinding: {
@@ -72,6 +73,7 @@ export function buildResolvedAudioPlan(input: {
 		sourceRef: {
 			path: region.audioPath,
 			startDelayMs: 0,
+			sourceStartMs: Math.max(0, region.sourceStartMs ?? 0),
 		},
 		gain: clampGain(region.volume * (region.normalize ? SOURCE_AUDIO_NORMALIZE_GAIN : 1), 1),
 		timelineBinding: {

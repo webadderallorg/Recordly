@@ -3,6 +3,7 @@ import { CloudShareButton } from "@/components/video-editor/cloud/CloudShareButt
 import { SharedRecordings } from "@/components/video-editor/cloud/SharedRecordings";
 import { I18nProvider } from "@/contexts/I18nContext";
 import "@/index.css";
+import { fixturePlusStatus } from "./fixturePlusStatus";
 
 // Local fixture: no account, recording, network request, or real deletion.
 let recordings = [
@@ -28,6 +29,10 @@ if (new URLSearchParams(location.search).has("capacity")) {
 		recordings.push({ ...recordings[0], code: `demo${i}`, title: `Extra recording ${i}` });
 }
 window.electronAPI = {
+	cloudBilling: async () => {
+		const storageBytes = recordings.reduce((total, recording) => total + recording.size, 0);
+		return fixturePlusStatus(recordings.length, 280 * 1024 * 1024, storageBytes);
+	},
 	onCloudShareProgress: () => () => undefined,
 	openExternalUrl: async (url: string) => {
 		document.getElementById("fixture-result")!.textContent = `Opened ${url}`;

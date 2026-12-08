@@ -6,6 +6,7 @@ import {
 	type ZoomFocus,
 } from "../types";
 import { getCursorPressIntervals } from "../videoPlayback/cursorPress";
+import { getZoomPresentationTiming, type ZoomPresentationOptions } from "./core/zoomPresentation";
 import { detectInteractionCandidates } from "./cursorInteractionCandidates";
 
 export {
@@ -55,8 +56,7 @@ export interface InteractionZoomSuggestionResult {
 /** Max gap between consecutive clicks before they are split into separate zoom clusters. */
 export const CLICK_CLUSTER_MERGE_GAP_MS = 2500;
 
-/** Padding added before the first click and after the last click in a cluster. */
-export const CLICK_CLUSTER_PAD_MS = 500;
+const AUTO_ZOOM_LEAD_IN_MS = 1000;
 
 const EXPLICIT_CLICK_TYPES = new Set<NonNullable<CursorTelemetryPoint["interactionType"]>>([
 	"click",
@@ -165,75 +165,31 @@ export function normalizeCursorTelemetry(
 	return normalized;
 }
 
-/**
- * Groups press intervals into clusters where the next down is no more than
- * `mergeGapMs` after the previous release. Returns an array of
- * `{ firstMs, lastMs, anchorMs, focus }` objects, one per cluster. Focus and
- * anchor time come from the click with the highest interaction strength.
- */
-function buildClickClusters(
-	clicks: CursorInteractionCandidate[],
-	mergeGapMs: number,
-): Array<{ firstMs: number; lastMs: number; anchorMs: number; focus: ZoomFocus }> {
-	if (clicks.length === 0) {
-		return [];
-	}
-
-	const sorted = [...clicks].sort((a, b) => a.centerTimeMs - b.centerTimeMs);
-	const clusters: Array<{ firstMs: number; lastMs: number; anchorMs: number; focus: ZoomFocus }> =
-		[];
-
-	let clusterStart = sorted[0].centerTimeMs;
-	let clusterEnd = sorted[0].endTimeMs ?? sorted[0].centerTimeMs;
-	let bestStrength = sorted[0].strength;
-	let bestFocus = sorted[0].focus;
-	let anchorMs = sorted[0].centerTimeMs;
-	let sumCx = sorted[0].focus.cx;
-	let sumCy = sorted[0].focus.cy;
-	let count = 1;
-
-	for (let i = 1; i < sorted.length; i++) {
-		const click = sorted[i];
-		const gap = click.centerTimeMs - clusterEnd;
-
-		if (gap <= mergeGapMs) {
-			// Extend current cluster
-			clusterEnd = Math.max(clusterEnd, click.endTimeMs ?? click.centerTimeMs);
-			if (click.strength > bestStrength) {
-				bestStrength = click.strength;
-				bestFocus = click.focus;
-				anchorMs = click.centerTimeMs;
-			}
-			sumCx += click.focus.cx;
-			sumCy += click.focus.cy;
-			count += 1;
-		} else {
-			// Flush current cluster and start a new one
+/** Group nearby press intervals and retain the strongest click as the focus. */
+function buildClickClusters(clicks: CursorInteractionCandidate[]) {
+	const clusters: Array<{
+		firstClickMs: number;
+		lastClickMs: number;
+		releaseMs: number;
+		strongest: CursorInteractionCandidate;
+	}> = [];
+	for (const click of [...clicks].sort((a, b) => a.centerTimeMs - b.centerTimeMs)) {
+		const clickMs = click.centerTimeMs;
+		const releaseMs = click.endTimeMs ?? clickMs;
+		const cluster = clusters[clusters.length - 1];
+		if (!cluster || clickMs - cluster.releaseMs > CLICK_CLUSTER_MERGE_GAP_MS) {
 			clusters.push({
-				firstMs: clusterStart,
-				lastMs: clusterEnd,
-				anchorMs,
-				focus: bestFocus ?? { cx: sumCx / count, cy: sumCy / count },
+				firstClickMs: clickMs,
+				lastClickMs: clickMs,
+				releaseMs,
+				strongest: click,
 			});
-			clusterStart = click.centerTimeMs;
-			clusterEnd = click.endTimeMs ?? click.centerTimeMs;
-			bestStrength = click.strength;
-			bestFocus = click.focus;
-			anchorMs = click.centerTimeMs;
-			sumCx = click.focus.cx;
-			sumCy = click.focus.cy;
-			count = 1;
+			continue;
 		}
+		cluster.lastClickMs = clickMs;
+		cluster.releaseMs = Math.max(cluster.releaseMs, releaseMs);
+		if (click.strength > cluster.strongest.strength) cluster.strongest = click;
 	}
-
-	// Flush last cluster
-	clusters.push({
-		firstMs: clusterStart,
-		lastMs: clusterEnd,
-		anchorMs,
-		focus: bestFocus ?? { cx: sumCx / count, cy: sumCy / count },
-	});
-
 	return clusters;
 }
 
@@ -242,22 +198,10 @@ export function buildInteractionZoomSuggestions(params: {
 	/** Telemetry uses recording time; zoom blocks use the edited timeline. */
 	clipRegions?: ClipRegion[];
 	totalMs: number;
-	defaultDurationMs: number;
 	reservedSpans?: Array<{ start: number; end: number }>;
-	spacingMs?: number;
-	mergeGapMs?: number;
-	padMs?: number;
+	motion?: ZoomPresentationOptions;
 }): InteractionZoomSuggestionResult {
-	const {
-		cursorTelemetry,
-		clipRegions = [],
-		totalMs,
-		defaultDurationMs,
-		reservedSpans = [],
-		mergeGapMs = CLICK_CLUSTER_MERGE_GAP_MS,
-		padMs = CLICK_CLUSTER_PAD_MS,
-		spacingMs = padMs,
-	} = params;
+	const { cursorTelemetry, clipRegions = [], totalMs, reservedSpans = [], motion } = params;
 
 	if (totalMs <= 0) {
 		return { status: "no-slots", suggestions: [] };
@@ -338,78 +282,42 @@ export function buildInteractionZoomSuggestions(params: {
 		return { status: "no-interactions", suggestions: [] };
 	}
 
-	const reserved = [...reservedSpans].sort((a, b) => a.start - b.start);
+	const { entryMs, exitMs, zoomInDurationMs } = getZoomPresentationTiming(motion);
+	const leadInMs = Math.max(AUTO_ZOOM_LEAD_IN_MS, entryMs);
 	const suggestions: SuggestedZoomRegion[] = [];
 
-	const windows = groups
-		.flatMap((group) =>
-			buildClickClusters(group.candidates, mergeGapMs).map((cluster) => ({
-				cluster,
-				lower: group.start,
-				upper: group.end,
-				start: Math.max(group.start, cluster.firstMs - padMs),
-				end: Math.min(group.end, cluster.lastMs + padMs),
-			})),
-		)
-		.filter(
-			({ start, end }) =>
-				end > start && !reserved.some((span) => end > span.start && start < span.end),
+	for (const group of groups) {
+		const clusters = buildClickClusters(group.candidates).filter(
+			({ firstClickMs, releaseMs }) =>
+				!reservedSpans.some((span) => firstClickMs < span.end && releaseMs >= span.start),
 		);
-
-	for (const [index, window] of windows.entries()) {
-		const { cluster } = window;
-		// Expand the shorter side so the focus-defining click lands at the midpoint,
-		// preserving every click and the full press/drag through its release.
-		const halfDuration = Math.max(
-			defaultDurationMs / 2,
-			cluster.anchorMs - window.start,
-			window.end - cluster.anchorMs,
-		);
-		const centeredStart = cluster.anchorMs - halfDuration;
-		const centeredEnd = cluster.anchorMs + halfDuration;
-		const blockers = [...reserved, ...windows.slice(index + 1)];
-		const canCenter =
-			centeredStart >= window.lower &&
-			centeredEnd <= window.upper &&
-			!blockers.some(
-				(span) =>
-					centeredEnd + spacingMs > span.start && centeredStart - spacingMs < span.end,
+		for (const [index, cluster] of clusters.entries()) {
+			const { firstClickMs, lastClickMs, releaseMs, strongest } = cluster;
+			// Use the preset's nominal entry duration for the pause. The block
+			// separately accounts for the full spring settling time on both ramps.
+			const holdUntil = Math.max(lastClickMs + zoomInDurationMs, releaseMs);
+			const previous = suggestions[suggestions.length - 1];
+			let start = Math.max(
+				group.start,
+				Math.floor(firstClickMs - leadInMs),
+				previous?.end ?? 0,
 			);
-		// At a boundary, shift a minimum-duration block into the available space.
-		// Preserve the full padded interaction when a nearby block leaves less room.
-		const lower = Math.max(
-			window.lower,
-			...blockers
-				.filter((span) => span.end <= window.start)
-				.map((span) => span.end + spacingMs),
-		);
-		const upper = Math.min(
-			window.upper,
-			...blockers
-				.filter((span) => span.start >= window.end)
-				.map((span) => span.start - spacingMs),
-		);
-		const duration = Math.min(
-			Math.max(defaultDurationMs, window.end - window.start),
-			upper - lower,
-		);
-		const minStart = Math.max(lower, window.end - duration);
-		const maxStart = Math.min(window.start, upper - duration);
-		const canExpand = duration >= window.end - window.start && minStart <= maxStart;
-		const expandedStart = Math.max(
-			minStart,
-			Math.min(cluster.anchorMs - duration / 2, maxStart),
-		);
-		const regionStart = canCenter ? centeredStart : canExpand ? expandedStart : window.start;
-		const regionEnd = canCenter
-			? centeredEnd
-			: canExpand
-				? expandedStart + duration
-				: window.end;
-		if (reserved.some((span) => regionEnd > span.start && regionStart < span.end)) continue;
+			let end = Math.min(group.end, Math.ceil(holdUntil + exitMs));
+			for (const span of reservedSpans) {
+				if (span.end <= firstClickMs) start = Math.max(start, span.end);
+				if (span.start > releaseMs) end = Math.min(end, span.start);
+			}
 
-		reserved.push({ start: regionStart, end: regionEnd });
-		suggestions.push({ start: regionStart, end: regionEnd, focus: cluster.focus });
+			// Give the current exit room, while leaving a lead-in for the next click.
+			const next = clusters[index + 1];
+			if (next) {
+				end = Math.min(end, Math.max(releaseMs, Math.floor(next.firstClickMs - leadInMs)));
+			}
+			start = Math.ceil(start);
+			end = Math.floor(end);
+			if (end <= start) continue;
+			suggestions.push({ start, end, focus: strongest.focus });
+		}
 	}
 
 	if (suggestions.length === 0) {

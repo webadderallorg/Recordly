@@ -547,6 +547,7 @@
 		"experimentalDescription": "在正式發佈前接收預覽版本。這些版本可能不穩定。關閉此選項可返回穩定版管道；系統將提供下一個相容的穩定版更新。",
 		"customMotion": "自訂 · 目前設定與這些預設不同。",
 		"languageDescription": "選擇 Recordly 使用的語言。",
+		"languageSaveFailed": "已變更本次工作階段的語言，但 Recordly 無法儲存此設定。",
 		"autoZoom": "自動為新的錄製內容加入縮放",
 		"autoZoomDescription": "為新錄影加入縮放效果。關閉此選項不會移除現有的縮放效果。",
 		"motionPresetScope": "套用預設會取代縮放時序、游標大小、平滑度與點擊彈跳設定。可在下方預覽各項動態效果。",

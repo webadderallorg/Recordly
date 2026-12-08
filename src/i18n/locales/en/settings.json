@@ -546,6 +546,7 @@
 		"experimentalDescription": "Receive preview builds before general release. They may be unstable. Turn this off to return to stable releases; the next compatible stable update will be offered.",
 		"customMotion": "Custom · Your settings differ from these presets.",
 		"languageDescription": "Choose the language used throughout Recordly.",
+		"languageSaveFailed": "Language changed for this session, but Recordly could not save it.",
 		"autoZoom": "Automatically add zooms",
 		"autoZoomDescription": "Add zooms on new recordings. Turning this off won't remove existing zooms.",
 		"motionPresetScope": "Applying a preset replaces zoom timing, cursor size, smoothing and click bounce. Preview each movement below.",
