@@ -73,10 +73,10 @@ describe("ZoomBlurFilter", () => {
 });
 
 describe("createVideoBlurFilters", () => {
-	it("disables redundant filter MSAA on blur passes", () => {
+	it("preserves antialiased filter input while keeping blur filters initially disabled", () => {
 		const { zoom, motion } = createVideoBlurFilters();
-		expect(zoom.antialias).toBe("off");
-		expect(motion.antialias).toBe("off");
+		expect(zoom.antialias).toBe("on");
+		expect(motion.antialias).toBe("on");
 		expect(zoom.enabled).toBe(false);
 		expect(motion.enabled).toBe(false);
 	});
