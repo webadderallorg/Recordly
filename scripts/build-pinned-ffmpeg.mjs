@@ -100,7 +100,7 @@ function nativeTools(platform) {
 	};
 }
 
-async function inspectBinary(binary, tools, platform) {
+async function inspectBinary(binary, tools, platform, arch) {
 	const license = await run(binary, ["-L"], { env: tools.env });
 	if (
 		!/GNU General Public License/i.test(license) ||
@@ -118,7 +118,8 @@ async function inspectBinary(binary, tools, platform) {
 				? /^[\w.-]+\.dll$/i.test(library) &&
 					(/^(?:api|ext)-ms-win-/i.test(library) ||
 						existsSync(path.join(tools.env.SystemRoot, "System32", library)))
-				: /^(?:libc|libm|libpthread|libdl|librt)\.so\.\d+$/.test(library);
+				: /^(?:libc|libm|libpthread|libdl|librt)\.so\.\d+$/.test(library) ||
+					(arch === "arm64" && library === "ld-linux-aarch64.so.1");
 		if (!systemLibrary)
 			throw new Error(`Non-system dynamic dependency in ${binary}: ${library}`);
 	}
@@ -189,7 +190,7 @@ export async function buildPinnedFfmpeg({ root, platform, arch, work }) {
 	for (const tool of ["ffmpeg", "ffprobe"]) {
 		const filename = tool + (platform === "win32" ? ".exe" : "");
 		const binary = path.join(work, "ffmpeg", filename);
-		const { license, libraries } = await inspectBinary(binary, tools, platform);
+		const { license, libraries } = await inspectBinary(binary, tools, platform, arch);
 		binaries[tool] = binary;
 		binaryHashes[tool] = sha256(await fs.readFile(binary));
 		dependencies[tool] = libraries;
