@@ -140,12 +140,12 @@ it("reports microphone and camera status without requesting access", async () =>
 it.each([
 	"win32",
 	"linux",
-])("reports granted media access on %s without querying native permissions", async (platform) => {
+])("reports unknown media access on %s without querying native permissions", async (platform) => {
 	Object.defineProperty(process, "platform", { value: platform });
 	expect(await mocks.handlers.get("get-media-permission-status")!()).toEqual({
 		success: true,
-		microphone: "granted",
-		camera: "granted",
+		microphone: "unknown",
+		camera: "unknown",
 	});
 	expect(mocks.status).not.toHaveBeenCalled();
 	expect(mocks.requestMedia).not.toHaveBeenCalled();
