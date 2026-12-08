@@ -60,6 +60,11 @@ it("deletes remote first, then enables managed source removal after success", as
 	expect(order).toEqual(["remote", "local"]);
 	expect(local).toHaveBeenCalledWith(["a"], { includeSources: true });
 });
+it("keeps source recordings when source removal is turned off", async () => {
+	const local = vi.fn(async (p: string[]) => p);
+	expect((await run(local, { includeSources: false })).deleted).toEqual(["a"]);
+	expect(local).toHaveBeenCalledWith(["a"], { includeSources: false });
+});
 it("preserves a cloud video used by an unselected project", async () => {
 	share("a");
 	share("b");

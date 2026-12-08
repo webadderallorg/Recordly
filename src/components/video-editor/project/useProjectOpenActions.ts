@@ -458,10 +458,23 @@ export function useProjectOpenActions({
 			paths: string[],
 			options?: { includeSources?: boolean; protectedSources?: string[] },
 		) => {
+			const currentPath = project.currentProjectPath;
+			const deletingCurrent = Boolean(currentPath && paths.includes(currentPath));
+			if (deletingCurrent) {
+				videoPlaybackRef.current?.pause();
+				setIsPlaying(false);
+				// Release the open take so Trash is allowed to remove its source.
+				if (options?.includeSources) await window.electronAPI.clearCurrentVideoPath();
+			}
 			const result = await window.electronAPI.trashProjectFiles(paths, options);
-			if (project.currentProjectPath && result.deleted.includes(project.currentProjectPath)) {
+			if (currentPath && result.deleted.includes(currentPath)) {
+				// Drop the session completely: a trashed project must not keep a Resume entry
+				// or let autosave recreate its file.
+				resetSourceScopedEditorState();
 				project.setCurrentProjectPath(null);
 				project.setLastSavedSnapshot(null);
+				project.setVideoSourcePath(null);
+				project.setVideoPath(null);
 			}
 			await refreshProjectLibrary();
 			if (result.errors.length)
@@ -480,7 +493,13 @@ export function useProjectOpenActions({
 				);
 			return result.deleted;
 		},
-		[project, refreshProjectLibrary],
+		[
+			project,
+			refreshProjectLibrary,
+			resetSourceScopedEditorState,
+			setIsPlaying,
+			videoPlaybackRef,
+		],
 	);
 	// Moves the just-recorded take, its autosaved project and its companion tracks
 	// (webcam included) to the Trash, then reopens the HUD for a retake. If the take

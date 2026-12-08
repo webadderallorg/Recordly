@@ -12,12 +12,14 @@ export async function deleteLibraryProjectsWithMedia({
 	allProjectPaths,
 	accountId,
 	token,
+	includeSources = true,
 	removeLocal,
 }: {
 	paths: string[];
 	allProjectPaths: string[];
 	accountId?: string;
 	token?: string;
+	includeSources?: boolean;
 	removeLocal: (paths: string[], options: { includeSources: boolean }) => Promise<string[]>;
 }) {
 	const eligible: string[] = [];
@@ -87,6 +89,6 @@ export async function deleteLibraryProjectsWithMedia({
 			errors.push(error instanceof Error ? error.message : String(error));
 		}
 	}
-	const deleted = eligible.length ? await removeLocal(eligible, { includeSources: true }) : [];
+	const deleted = eligible.length ? await removeLocal(eligible, { includeSources }) : [];
 	return { deleted, errors };
 }

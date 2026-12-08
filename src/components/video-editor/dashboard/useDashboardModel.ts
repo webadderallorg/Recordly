@@ -42,6 +42,7 @@ export function useDashboardModel({
 	const [selecting, setSelecting] = useState(false);
 	const [cleanupOpen, setCleanupOpen] = useState(false);
 	const [pendingDelete, setPendingDelete] = useState<ProjectLibraryEntry[]>([]);
+	const [includeSources, setIncludeSources] = useState(true);
 	const [checkingDeletion, setCheckingDeletion] = useState(false);
 	const [deletionReview, setDeletionReview] = useState({
 		sourceCount: 0,
@@ -206,6 +207,7 @@ export function useDashboardModel({
 		run(async () => {
 			const items = visible.filter((entry) => paths.includes(entry.path));
 			if (!items.length) return;
+			setIncludeSources(true);
 			setPendingDelete(items);
 			if (!isRaw) {
 				setCheckingDeletion(true);
@@ -254,6 +256,7 @@ export function useDashboardModel({
 						allProjectPaths: entries.map((entry) => entry.path),
 						accountId,
 						token: authToken,
+						includeSources,
 						removeLocal: async (eligible, options) => {
 							const removed: string[] = [];
 							for (let index = 0; index < eligible.length; index += 500) {
@@ -302,6 +305,8 @@ export function useDashboardModel({
 		setCleanupOpen,
 		pendingDelete,
 		deletionReview,
+		includeSources,
+		setIncludeSources,
 		checkingDeletion,
 		setPendingDelete,
 		confirmDelete,

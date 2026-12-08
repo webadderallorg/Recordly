@@ -1,5 +1,6 @@
 import { Modal } from "@heroui/react";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/contexts/I18nContext";
 import type { ProjectLibraryEntry } from "../ProjectBrowserDialog";
 import { LibraryCleanupDialog } from "./LibraryCleanupDialog";
@@ -61,13 +62,31 @@ export function DashboardLibraryActions({
 								<p className="text-sm text-muted-foreground">
 									{isRaw
 										? t("ui.confirmDeleteSourceFiles")
-										: t(
-												"ui.cleanup.deleteMediaHelp",
-												"Selected projects and unused managed source recordings move to Trash. Associated cloud videos are deleted permanently unless another saved project uses the same link.",
-											)}
+										: model.includeSources
+											? t(
+													"ui.cleanup.deleteMediaHelp",
+													"Selected projects and unused managed source recordings move to Trash. Associated cloud videos are deleted permanently unless another saved project uses the same link.",
+												)
+											: t(
+													"ui.cleanup.projectDeleteHelp",
+													"Project files and their previews move to Trash. Source recordings and cloud shares are kept. Restore files from Trash to undo.",
+												)}
 								</p>
 								{!isRaw && (
 									<>
+										<div className="flex items-center justify-between gap-3 rounded-xl bg-default/40 p-3">
+											<span className="text-sm">
+												{t("ui.deleteRecording", "Delete recording")}
+											</span>
+											<Switch
+												checked={model.includeSources}
+												onCheckedChange={model.setIncludeSources}
+												aria-label={t(
+													"ui.deleteRecording",
+													"Delete recording",
+												)}
+											/>
+										</div>
 										<p className="text-sm text-muted-foreground">
 											{t("ui.cleanup.sharedMediaHelp")}
 										</p>
