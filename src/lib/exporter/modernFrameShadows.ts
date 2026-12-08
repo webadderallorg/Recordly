@@ -153,7 +153,8 @@ export class FrameShadows {
 		layer.context.scale(rasterScale, rasterScale);
 
 		for (const pass of activePasses) {
-			layer.context.filter = pass.blur > 0 ? `blur(${pass.blur}px)` : "none";
+			const scaledBlur = pass.blur * rasterScale;
+			layer.context.filter = scaledBlur > 0 ? `blur(${scaledBlur}px)` : "none";
 			layer.context.fillStyle = `rgba(0, 0, 0, ${pass.alpha})`;
 			drawSquircleOnCanvas(layer.context, {
 				x: alignedPadding,
