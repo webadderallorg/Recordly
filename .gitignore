@@ -55,6 +55,10 @@ electron/native/bin/*/whisper-runtime.json
 electron/native/bin/win32-*/*.dll
 electron/native/bin/darwin-*/recordly-saved-sign-in.node
 
+# Native helper binaries and their generated manifest are built locally per
+# platform (npm run build:platform-native-helpers). Never commit them.
+electron/native/bin/
+
 # Local debug helpers
 tmp-*.ps1
 .tmp-*.ps1
