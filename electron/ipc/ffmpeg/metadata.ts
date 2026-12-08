@@ -61,7 +61,7 @@ export function parseNativeVideoMetadataProbeOutput(
 
 	const mediaStartTime = durationMatch ? Number(durationMatch[2]) : 0;
 	const lines = output.split(/\r?\n/);
-	const videoLine = lines.find((line) => /\bVideo:\s*/i.test(line));
+	const videoLine = lines.find((line) => /^\s*Stream #\S+:\s*Video:\s*/i.test(line));
 	if (!videoLine) {
 		return null;
 	}
@@ -81,7 +81,7 @@ export function parseNativeVideoMetadataProbeOutput(
 	const videoStartMatch = videoLine.match(/\bstart:\s*(-?[0-9]+(?:\.[0-9]+)?)/i);
 	const reportedFrameRate = parseFfmpegFrameRate(videoLine);
 	const frameRate = reportedFrameRate ?? 60;
-	const audioLine = lines.find((line) => /\bAudio:\s*/i.test(line));
+	const audioLine = lines.find((line) => /^\s*Stream #\S+:\s*Audio:\s*/i.test(line));
 	const audioCodecMatch = audioLine?.match(/Audio:\s*([^,\r\n]+)/i);
 	const audioSampleRateMatch = audioLine?.match(/,\s*([0-9]+)\s*Hz\b/i);
 
