@@ -98,7 +98,7 @@ export function Dashboard(props: DashboardProps) {
 											onSettings={model.openSettings}
 										/>
 									)}
-									<AppUpdateButton />
+									{!LOCAL_MODE && <AppUpdateButton />}
 								</div>
 							</AppFrameHeader>
 							<div className="flex min-h-0 flex-1">

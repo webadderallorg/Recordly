@@ -7,7 +7,11 @@ import { LanguageFlag } from "@/components/ui/language-flag";
 import { SlidingListBox } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { SettingsRow } from "@/components/video-editor/SettingsRow";
-import { SettingsCategory, SettingsSections } from "@/components/video-editor/SettingsSections";
+import {
+	SettingsCategory,
+	type SettingsSection,
+	SettingsSections,
+} from "@/components/video-editor/SettingsSections";
 import { useI18n } from "@/contexts/I18nContext";
 import type { AppLocale } from "@/i18n/config";
 import { SUPPORTED_LOCALES } from "@/i18n/config";
@@ -75,23 +79,23 @@ export function AppSettings(props: Props) {
 	} = props.app;
 	const { locale, setLocale } = useI18n();
 	const showDevMotionControls = import.meta.env.DEV;
-	const accountCategories = LOCAL_MODE ? [] : (["account"] as const);
+	const accountCategories: SettingsSection[] = LOCAL_MODE ? [] : ["account"];
+	const updateCategories: SettingsSection[] = LOCAL_MODE ? [] : ["updates"];
+	const devCategories: SettingsSection[] =
+		showDevMotionControls && !LOCAL_MODE ? ["developer"] : [];
+	const categories: SettingsSection[] = advanced
+		? [
+				"general",
+				"shortcuts",
+				...accountCategories,
+				"permissions",
+				"motion",
+				...updateCategories,
+				...devCategories,
+			]
+		: ["general", "shortcuts", ...accountCategories, "permissions", "motion"];
 	return (
-		<SettingsSections
-			categories={
-				advanced
-					? [
-							"general",
-							"shortcuts",
-							...accountCategories,
-							"permissions",
-							"motion",
-							"updates",
-							...(showDevMotionControls ? ["developer" as const] : []),
-						]
-					: ["general", "shortcuts", ...accountCategories, "permissions", "motion"]
-			}
-		>
+		<SettingsSections categories={categories}>
 			<SettingsCategory category="account">
 				<AccountSettings key={accountUser?.id ?? "signed-out"} user={accountUser} />
 			</SettingsCategory>

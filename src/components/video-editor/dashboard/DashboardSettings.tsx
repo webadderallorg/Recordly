@@ -153,7 +153,7 @@ export function DashboardSettings({
 					"motion",
 					"shortcuts",
 					...(LOCAL_MODE ? [] : ["account" as const]),
-					...(import.meta.env.DEV ? ["developer" as const] : []),
+					...(import.meta.env.DEV && !LOCAL_MODE ? ["developer" as const] : []),
 				]}
 			>
 				<SettingsCategory category="general">
@@ -414,7 +414,7 @@ export function DashboardSettings({
 					)}
 				</SettingsCategory>
 				<SettingsCategory category="general">
-					<AppUpdateSettings />
+					{!LOCAL_MODE && <AppUpdateSettings />}
 				</SettingsCategory>
 				<SettingsCategory category="developer">
 					{import.meta.env.DEV && (

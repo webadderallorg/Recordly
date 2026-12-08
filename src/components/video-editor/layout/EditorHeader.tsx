@@ -233,11 +233,13 @@ export function EditorHeader(props: Props) {
 					</Button>
 				</div>
 				<Separator orientation="vertical" className="h-5 shrink-0 self-center" />
-				<FeedbackDialog
-					showLabel={false}
-					className="h-9 w-9 min-w-9"
-					onSignIn={props.onRequestFeedbackSignIn}
-				/>
+				{!LOCAL_MODE && (
+					<FeedbackDialog
+						showLabel={false}
+						className="h-9 w-9 min-w-9"
+						onSignIn={props.onRequestFeedbackSignIn}
+					/>
+				)}
 				<EditorExportMenu
 					t={t}
 					videoPlaybackRef={props.videoPlaybackRef}
@@ -271,7 +273,7 @@ export function EditorHeader(props: Props) {
 					authToken={props.authToken}
 					accountId={props.accountId}
 				/>
-				<AppUpdateButton />
+				{!LOCAL_MODE && <AppUpdateButton />}
 			</div>
 		</AppFrameHeader>
 	);

@@ -159,14 +159,16 @@ export function DashboardSidebar({
 							<SidebarCards onSignIn={onSignIn} />
 						</div>
 					)}
-					<Button
-						variant="ghost"
-						className={navClass(false)}
-						onClick={() => setFeedbackOpen(true)}
-					>
-						<ChatWarning weight="fill" className="size-[18px]" aria-hidden="true" />
-						{uiText("common.feedback.trigger", "Feedback")}
-					</Button>
+					{!LOCAL_MODE && (
+						<Button
+							variant="ghost"
+							className={navClass(false)}
+							onClick={() => setFeedbackOpen(true)}
+						>
+							<ChatWarning weight="fill" className="size-[18px]" aria-hidden="true" />
+							{uiText("common.feedback.trigger", "Feedback")}
+						</Button>
+					)}
 					<Button
 						variant="ghost"
 						className={navClass(section === "settings")}
@@ -178,12 +180,14 @@ export function DashboardSidebar({
 					</Button>
 				</div>
 			</aside>
-			<FeedbackDialog
-				hideTrigger
-				open={feedbackOpen}
-				onOpenChange={setFeedbackOpen}
-				onSignIn={onSignIn}
-			/>
+			{!LOCAL_MODE && (
+				<FeedbackDialog
+					hideTrigger
+					open={feedbackOpen}
+					onOpenChange={setFeedbackOpen}
+					onSignIn={onSignIn}
+				/>
+			)}
 		</>
 	);
 }
