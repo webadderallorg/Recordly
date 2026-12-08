@@ -1,10 +1,24 @@
 import type { Range } from "dnd-timeline";
-import { type RefObject, useCallback, useEffect, useMemo, useState, type WheelEvent } from "react";
-import { createInitialRange, normalizeWheelDeltaToPixels, scaleTimelineRange } from "../core/time";
+import {
+	type RefObject,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	type WheelEvent,
+} from "react";
+import {
+	createInitialRange,
+	normalizeWheelDeltaToPixels,
+	resizeTimelineRange,
+	scaleTimelineRange,
+} from "../core/time";
 
 interface UseTimelineRangeParams {
 	totalMs: number;
 	minimumSpanMs: number;
+	sourceKey?: string | null;
 	timelineContainerRef: RefObject<HTMLDivElement | null>;
 	onZoomPositionChange?: (position: number | null) => void;
 }
@@ -46,24 +60,29 @@ export function resolveTimelineWheelPanDeltaPx({
 export function useTimelineRange({
 	totalMs,
 	minimumSpanMs,
+	sourceKey,
 	timelineContainerRef,
 	onZoomPositionChange,
 }: UseTimelineRangeParams) {
 	const [range, setRange] = useState<Range>(() => createInitialRange(totalMs));
+	const previousTimeline = useRef({ totalMs, sourceKey });
 
 	useEffect(() => {
-		setRange(createInitialRange(totalMs));
-	}, [totalMs]);
-
-	const clampedRange = useMemo<Range>(() => {
-		if (totalMs === 0) {
-			return range;
+		const previous = previousTimeline.current;
+		previousTimeline.current = { totalMs, sourceKey };
+		if (previous.sourceKey !== sourceKey) {
+			setRange(createInitialRange(totalMs));
+		} else if (previous.totalMs !== totalMs) {
+			setRange((current) =>
+				resizeTimelineRange(current, previous.totalMs, totalMs, minimumSpanMs),
+			);
 		}
-		return {
-			start: Math.max(0, Math.min(range.start, totalMs)),
-			end: Math.min(range.end, totalMs),
-		};
-	}, [range, totalMs]);
+	}, [minimumSpanMs, sourceKey, totalMs]);
+
+	const clampedRange = useMemo(
+		() => scaleTimelineRange(range, totalMs, minimumSpanMs, 1),
+		[range, totalMs, minimumSpanMs],
+	);
 
 	const maxZoom = Math.max(1, totalMs / minimumSpanMs);
 	const visibleSpan = Math.max(1, clampedRange.end - clampedRange.start);
