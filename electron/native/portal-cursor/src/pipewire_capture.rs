@@ -1374,7 +1374,7 @@ fn dmabuf_fd_len(fd: libc::c_int, maxsize: u32) -> Option<usize> {
         0
     };
     let raw_len = usize::try_from(maxsize).ok()?;
-    let map_len = fd_len.max(raw_len);
+    let map_len = if fd_len > 0 { fd_len } else { raw_len };
     (map_len > 0).then_some(map_len)
 }
 
@@ -2045,6 +2045,17 @@ mod tests {
         assert_eq!(dmabuf_slice_bounds(64, 8, 8, 0, 16, layout), Some((16, 48)));
         assert!(dmabuf_slice_bounds(64, 0, 0, 1, 16, layout).is_none());
         assert!(dmabuf_slice_bounds(31, 0, 0, 0, 16, layout).is_none());
+    }
+
+    #[test]
+    fn dmabuf_fd_len_caps_map_at_fd_size() {
+        let fd = unsafe { libc::memfd_create(c"dmabuf-cap".as_ptr(), libc::MFD_CLOEXEC) };
+        assert!(fd >= 0);
+        assert_eq!(unsafe { libc::ftruncate(fd, 4096) }, 0);
+        assert_eq!(dmabuf_fd_len(fd, 8192), Some(4096));
+        assert_eq!(dmabuf_fd_len(fd, 1024), Some(4096));
+        assert_eq!(dmabuf_fd_len(-1, 8192), Some(8192));
+        unsafe { libc::close(fd) };
     }
 
     #[test]
