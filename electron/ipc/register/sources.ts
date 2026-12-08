@@ -41,16 +41,33 @@ import {
 } from "./sourceMapping";
 
 const execFileAsync = promisify(execFile);
-const SOURCE_LIST_CACHE_TTL_MS = 1200;
+const SOURCE_LIST_CACHE_TTL_MS = 10_000;
 let sourceListCache: {
 	key: string;
 	expiresAt: number;
 	value: SelectedSource[];
 } | null = null;
+const sourceListRequests = new Map<string, Promise<SelectedSource[]>>();
 
 function normalizeDesktopSourceName(value: string) {
 	return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
+
+// Windows shell and helper surfaces that cannot produce a useful recording.
+// Exact names only, so a real user window with a similar title stays listed.
+const UNRECORDABLE_WINDOW_NAMES = new Set([
+	"program manager",
+	"windows input experience",
+	"microsoft text input application",
+	"default ime",
+	"msctfime ui",
+	"taskbar",
+	"start",
+	"search",
+	"shell experience host",
+	"desktop window manager",
+	"windows push notifications",
+]);
 
 export function broadcastSelectedSourceChange() {
 	recordingFocus.sourceChanged(selectedSource);
@@ -141,28 +158,43 @@ export async function getDesktopSources(
 	opts?: Electron.SourcesOptions,
 	options?: { strict?: boolean },
 ): Promise<SelectedSource[]> {
-	if (process.platform === "linux" && isLikelyLinuxWaylandSession(process.env)) {
-		return opts?.types && !opts.types.includes("screen")
-			? []
-			: [{ id: LINUX_PORTAL_SCREEN_SOURCE_ID, name: "System picker", sourceType: "screen" }];
-	}
 	const cacheKey = JSON.stringify({
 		types: opts?.types,
 		thumbnailSize: opts?.thumbnailSize,
 		fetchWindowIcons: opts?.fetchWindowIcons,
 	});
-	if (
-		!options?.strict &&
-		sourceListCache &&
-		sourceListCache.key === cacheKey &&
-		sourceListCache.expiresAt > Date.now()
-	) {
-		return sourceListCache.value;
+	if (!options?.strict) {
+		if (sourceListCache?.key === cacheKey && sourceListCache.expiresAt > Date.now()) {
+			return sourceListCache.value;
+		}
+		// Share one enumeration between concurrent callers (selector prewarm + renderer).
+		const pending = sourceListRequests.get(cacheKey);
+		if (pending) return pending;
+	}
+	const request = loadDesktopSources(opts, options, cacheKey).finally(() => {
+		sourceListRequests.delete(cacheKey);
+	});
+	if (!options?.strict) sourceListRequests.set(cacheKey, request);
+	return request;
+}
+
+async function loadDesktopSources(
+	opts: Electron.SourcesOptions | undefined,
+	options: { strict?: boolean } | undefined,
+	cacheKey: string,
+): Promise<SelectedSource[]> {
+	if (process.platform === "linux" && isLikelyLinuxWaylandSession(process.env)) {
+		return opts?.types && !opts.types.includes("screen")
+			? []
+			: [{ id: LINUX_PORTAL_SCREEN_SOURCE_ID, name: "System picker", sourceType: "screen" }];
 	}
 
 	const includeScreens = Array.isArray(opts?.types) ? opts.types.includes("screen") : true;
 	const includeWindows = Array.isArray(opts?.types) ? opts.types.includes("window") : true;
 	const includeWindowIcons = Boolean(opts?.fetchWindowIcons);
+	const thumbnailsRequested = Boolean(
+		opts?.thumbnailSize && opts.thumbnailSize.width > 0 && opts.thumbnailSize.height > 0,
+	);
 	const electronTypes = [
 		...(includeScreens ? ["screen" as const] : []),
 		...(includeWindows ? ["window" as const] : []),
@@ -206,12 +238,14 @@ export async function getDesktopSources(
 	const ownAppName = normalizeDesktopSourceName(app.getName());
 
 	const displays = includeScreens
-		? [...getScreen().getAllDisplays()].sort(
-				(left, right) =>
-					left.bounds.x - right.bounds.x ||
-					left.bounds.y - right.bounds.y ||
-					left.id - right.id,
-			)
+		? [...getScreen().getAllDisplays()]
+				.filter((display) => display.bounds.width > 0 && display.bounds.height > 0)
+				.sort(
+					(left, right) =>
+						left.bounds.x - right.bounds.x ||
+						left.bounds.y - right.bounds.y ||
+						left.id - right.id,
+				)
 		: [];
 	const primaryDisplayId = includeScreens ? String(getScreen().getPrimaryDisplay().id) : "";
 	const electronScreenSourcesByDisplayId = new Map(
@@ -267,10 +301,13 @@ export async function getDesktopSources(
 
 				const normalizedName = normalizeDesktopSourceName(source.name);
 				if (!normalizedName) {
-					return true;
+					return false;
 				}
 
 				if (process.platform === "win32" && isKnownOverlayWindowName(normalizedName)) {
+					return false;
+				}
+				if (process.platform === "win32" && UNRECORDABLE_WINDOW_NAMES.has(normalizedName)) {
 					return false;
 				}
 
@@ -283,6 +320,13 @@ export async function getDesktopSources(
 					if (normalizedName === ownName) {
 						return false;
 					}
+				}
+
+				// Minimized, cloaked and helper windows render an empty thumbnail;
+				// they cannot be captured usefully. Only judge this when thumbnails
+				// were actually requested.
+				if (thumbnailsRequested && source.thumbnail?.isEmpty?.()) {
+					return false;
 				}
 
 				return true;
@@ -336,7 +380,7 @@ export async function getDesktopSources(
 				}
 
 				if (!normalizedWindowName) {
-					return true;
+					return Boolean(normalizedAppName);
 				}
 
 				for (const ownName of ownWindowNames) {
@@ -386,7 +430,7 @@ export async function getDesktopSources(
 			.filter((source) => {
 				const normalizedName = normalizeDesktopSourceName(source.name);
 				if (!normalizedName) {
-					return true;
+					return false;
 				}
 
 				if (ALLOW_RECORDLY_WINDOW_CAPTURE && normalizedName.includes("recordly")) {
@@ -443,6 +487,13 @@ export function registerSourceHandlers({
 	const sourceListPicker = createSourceListPicker(
 		() => getSourceSelectorWindow() ?? createSourceSelectorWindow(),
 	);
+	// Start enumerating while the selector window loads so it opens with a warm list.
+	const prewarmSourceList = () =>
+		void getDesktopSources({
+			types: ["screen", "window"],
+			thumbnailSize: { width: 160, height: 90 },
+			fetchWindowIcons: false,
+		}).catch(() => undefined);
 	ipcMain.handle("get-sources", (_, opts) => getDesktopSources(opts));
 
 	ipcMain.handle("select-source", async (event, source: SelectedSource) => {
@@ -721,6 +772,7 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 			sourceSelectorWin.focus();
 			return;
 		}
+		prewarmSourceList();
 		createSourceSelectorWindow();
 	});
 	ipcMain.handle("show-recording-hud", (event) => {
@@ -785,5 +837,10 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 		}
 		openRecordingEditor();
 	});
-	return { pickSourceList: () => sourceListPicker.open() };
+	return {
+		pickSourceList: () => {
+			prewarmSourceList();
+			return sourceListPicker.open();
+		},
+	};
 }

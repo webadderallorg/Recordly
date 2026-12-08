@@ -1,6 +1,7 @@
 import { Spinner } from "@heroui/react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
+	DotsThreeVerticalIcon,
 	House,
 	MicrophoneIcon,
 	MicrophoneSlashIcon,
@@ -16,8 +17,8 @@ import { useScopedT } from "../../contexts/I18nContext";
 import { useMicrophoneDevices } from "../../hooks/useMicrophoneDevices";
 import { useScreenRecorder } from "../../hooks/useScreenRecorder";
 import { useVideoDevices } from "../../hooks/useVideoDevices";
-import { getWebcamRoundnessPatch } from "../video-editor/webcamOverlay";
 import { Button } from "../ui/button";
+import { getWebcamRoundnessPatch } from "../video-editor/webcamOverlay";
 import { CountdownDelayIcon } from "./CountdownDelayIcon";
 import { HudInteractionContext } from "./contexts/HudInteractionContext";
 import { FloatingWebcamPreviewView } from "./FloatingWebcamPreviewView";
@@ -610,6 +611,14 @@ function LaunchWindowContent() {
 				onMouseEnter={handleHudMouseEnter}
 				onMouseLeave={handleHudMouseLeave}
 			>
+				<span
+					aria-hidden="true"
+					data-hud-drag-handle
+					className={styles.hudDragHandle}
+					title={t("recording.dragHud", "Drag to move")}
+				>
+					<DotsThreeVerticalIcon className="size-4" />
+				</span>
 				<div className={styles.barStateViewport}>
 					<div className={styles.barState}>
 						{finalizing && !restarting ? (
@@ -645,7 +654,9 @@ function LaunchWindowContent() {
 					ref={hudContentRef}
 					className="flex items-center overflow-visible flex-col-reverse pointer-events-none"
 				>
-					<div className="flex flex-col items-center pointer-events-none p-2">{hudBar}</div>
+					<div className="flex flex-col items-center pointer-events-none p-2">
+						{hudBar}
+					</div>
 					{showRecordingWebcamPreview && (
 						<FloatingWebcamPreviewView
 							preview={webcamPreview}

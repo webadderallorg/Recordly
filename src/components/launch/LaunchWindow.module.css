@@ -39,6 +39,27 @@
 	cursor: grabbing;
 }
 
+/* Dedicated grab spot at the left end of the bar; the rest of the bar stays draggable. */
+.hudDragHandle {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	align-self: stretch;
+	width: 14px;
+	margin: 0 -4px 0 -6px;
+	border-radius: 999px;
+	color: currentColor;
+	opacity: 0.45;
+	cursor: grab;
+	transition: opacity 120ms ease;
+}
+
+.hudDragHandle:hover,
+.bar[data-hud-dragging="true"] .hudDragHandle {
+	opacity: 0.9;
+	cursor: grabbing;
+}
+
 .barState {
 	display: flex;
 	align-items: center;
