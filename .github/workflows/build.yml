@@ -261,7 +261,7 @@ jobs:
       - name: Attest Linux artifacts
         uses: actions/attest@v4
         with:
-          subject-checksums: release/SHA256SUMS-linux.txt
+          subject-checksums: release/SHA256SUMS-linux-${{ matrix.arch }}.txt
 
       - name: Upload Linux build
         uses: actions/upload-artifact@v4
@@ -273,6 +273,7 @@ jobs:
             release/**/*.deb
             release/**/*.blockmap
             release/latest-linux.yml
+            release/latest-linux-arm64.yml
             release/*-ffmpeg-source.zip
             release/SHA256SUMS*.txt
           if-no-files-found: error

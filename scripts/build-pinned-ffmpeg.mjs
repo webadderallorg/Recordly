@@ -35,7 +35,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 export function supportsPinnedBuild(platform, arch) {
-	return arch === "x64" && (platform === "win32" || platform === "linux");
+	return (
+		(platform === "win32" && arch === "x64") ||
+		(platform === "linux" && (arch === "x64" || arch === "arm64"))
+	);
 }
 
 function run(command, args, options, log) {

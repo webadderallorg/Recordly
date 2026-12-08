@@ -149,7 +149,7 @@
   },
   "deb": {
     "artifactName": "${productName}-linux-${arch}.${ext}",
-    "maintainer": "webadderall"
+    "maintainer": "webadderall <support@recordly.dev>"
   },
   "win": {
     "target": [

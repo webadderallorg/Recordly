@@ -725,6 +725,7 @@ jobs:
           npm run normalize:electron-main-cjs
           npm run smoke:electron-main-cjs
           npx electron-builder --linux dir deb --arm64 --publish never
+          test -s release/latest-linux-arm64.yml
           test -f release/Recordly-linux-arm64.deb
           test "$(dpkg-deb -f release/Recordly-linux-arm64.deb Architecture)" = arm64
 
@@ -752,6 +753,7 @@ jobs:
           name: linux-arm64-release
           path: |
             release/*.deb
+            release/latest-linux-arm64.yml
             release/*-ffmpeg-source.zip
             release/SHA256SUMS*.txt
           if-no-files-found: error
@@ -840,6 +842,7 @@ jobs:
           required_metadata=(
             release-assets/windows-x64/latest.yml
             release-assets/linux-x64/latest-linux.yml
+            release-assets/linux-arm64/latest-linux-arm64.yml
           )
 
           if [ "$RELEASE_SCOPE" = "all" ]; then
@@ -856,9 +859,11 @@ jobs:
           if [ "$IS_PRERELEASE" = "true" ]; then
             cp release-assets/windows-x64/latest.yml release-assets/windows-x64/beta.yml
             cp release-assets/linux-x64/latest-linux.yml release-assets/linux-x64/beta-linux.yml
+            cp release-assets/linux-arm64/latest-linux-arm64.yml release-assets/linux-arm64/beta-linux-arm64.yml
             update_metadata=(
               release-assets/windows-x64/beta.yml
               release-assets/linux-x64/beta-linux.yml
+              release-assets/linux-arm64/beta-linux-arm64.yml
             )
 
             if [ "$RELEASE_SCOPE" = "all" ]; then
@@ -869,6 +874,7 @@ jobs:
             update_metadata=(
               release-assets/windows-x64/latest.yml
               release-assets/linux-x64/latest-linux.yml
+              release-assets/linux-arm64/latest-linux-arm64.yml
             )
 
             if [ "$RELEASE_SCOPE" = "all" ]; then
