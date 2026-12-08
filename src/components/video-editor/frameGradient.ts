@@ -31,34 +31,57 @@ export function extractFramePalette(
 		total++;
 	}
 	if (!total) return [];
-	const chosen: number[][] = [];
+	// Merge similar shades first, so a color split across many small buckets still counts.
+	const clusters: { anchor: number[]; count: number; sum: number[] }[] = [];
 	const ranked = [...buckets.values()].sort((a, b) => b.count - a.count);
 	for (const bucket of ranked) {
-		if (chosen.length >= maxColors) break;
-		if (chosen.length && bucket.count / total < MIN_COLOR_SHARE) break;
 		const color = [bucket.r / bucket.count, bucket.g / bucket.count, bucket.b / bucket.count];
-		if (chosen.every((other) => colorDistance(color, other) >= MIN_COLOR_DISTANCE))
-			chosen.push(color);
+		const cluster = clusters.find(
+			(candidate) => colorDistance(candidate.anchor, color) < MIN_COLOR_DISTANCE,
+		);
+		if (cluster) {
+			cluster.count += bucket.count;
+			cluster.sum[0] += bucket.r;
+			cluster.sum[1] += bucket.g;
+			cluster.sum[2] += bucket.b;
+		} else
+			clusters.push({
+				anchor: color,
+				count: bucket.count,
+				sum: [bucket.r, bucket.g, bucket.b],
+			});
 	}
+	const chosen = clusters
+		.sort((a, b) => b.count - a.count)
+		.filter((cluster, index) => index === 0 || cluster.count / total >= MIN_COLOR_SHARE)
+		.slice(0, maxColors)
+		.map((cluster) => cluster.sum.map((channel) => channel / cluster.count));
 	return chosen.map(([r, g, b]) => `#${toHex(r)}${toHex(g)}${toHex(b)}`);
 }
 
-const mixWithWhite = (hex: string, amount: number) => {
-	const channels = [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16));
-	return `#${channels.map((c) => toHex(c + (255 - c) * amount)).join("")}`;
+const hexChannels = (hex: string) =>
+	[1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16));
+const toColor = (channels: number[]) => `#${channels.map(toHex).join("")}`;
+
+/** A lighter partner, or a darker one when lightening barely changes the color (near-white). */
+const partnerColor = (hex: string) => {
+	const channels = hexChannels(hex);
+	const lighter = channels.map((c) => c + (255 - c) * 0.4);
+	return colorDistance(lighter, channels) >= MIN_COLOR_DISTANCE / 2
+		? toColor(lighter)
+		: toColor(channels.map((c) => c * 0.6));
 };
 
 /**
  * Builds a gradient from a palette: a random angle and a random 2 to 5 color subset in a
- * random order. A one-color palette gets a lighter partner. Null when the palette is empty.
+ * random order. A one-color palette gets a lighter partner, or a darker one for near-white. Null when the palette is empty.
  */
 export function randomFrameGradient(
 	palette: string[],
 	random: () => number = Math.random,
 ): CustomGradient | null {
 	if (!palette.length) return null;
-	const colors =
-		palette.length === 1 ? [palette[0], mixWithWhite(palette[0], 0.4)] : [...palette];
+	const colors = palette.length === 1 ? [palette[0], partnerColor(palette[0])] : [...palette];
 	for (let i = colors.length - 1; i > 0; i--) {
 		const j = Math.floor(random() * (i + 1));
 		[colors[i], colors[j]] = [colors[j], colors[i]];

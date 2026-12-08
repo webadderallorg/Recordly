@@ -57,6 +57,15 @@ describe("extractFramePalette", () => {
 	it("handles an all-black frame", () => {
 		expect(extractFramePalette(frame([[[0, 0, 0], 100]]))).toEqual(["#000000"]);
 	});
+
+	it("keeps a color split into many small shades that together pass 3%", () => {
+		// 8 red shades of 26 pixels (2% each, 16% together) beside 1088 white pixels.
+		const reds: Array<[number[], number]> = [];
+		for (const r of [191, 207])
+			for (const g of [31, 47]) for (const b of [31, 47]) reds.push([[r, g, b], 26]);
+		const palette = extractFramePalette(frame([[[255, 255, 255], 1088], ...reds]));
+		expect(palette).toEqual(["#ffffff", "#c72727"]);
+	});
 });
 
 describe("randomFrameGradient", () => {
@@ -75,6 +84,17 @@ describe("randomFrameGradient", () => {
 		expect(gradient?.colors).toHaveLength(2);
 		expect(gradient?.colors).toContain("#000000");
 		expect(gradient?.colors).toContain("#666666");
+	});
+
+	it("gives a white or near-white color a darker partner so the stops differ", () => {
+		expect(randomFrameGradient(["#ffffff"], () => 0)?.colors.sort()).toEqual([
+			"#999999",
+			"#ffffff",
+		]);
+		expect(randomFrameGradient(["#f0f0f0"], () => 0)?.colors.sort()).toEqual([
+			"#909090",
+			"#f0f0f0",
+		]);
 	});
 
 	it("uses only palette colors, 2 to 5 of them, and a valid angle", () => {
