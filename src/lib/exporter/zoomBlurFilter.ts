@@ -205,14 +205,30 @@ export class ZoomBlurFilter extends Filter {
 		this.padding = 0;
 	}
 
+	private syncSampling(): void {
+		const maxSamples = Math.min(Math.max(Math.round(this._maxKernelSize), 0), MAX_SAMPLES);
+		const strength = this.uniforms.uStrength;
+		if (strength <= 0.0001 || maxSamples <= 0) {
+			this.uniforms.uSampleCount = 0;
+			this.enabled = false;
+			return;
+		}
+
+		// Scale active radial samples with blur extent so subtle transitions do not pay the full 32-tap cost.
+		const minSamples = Math.min(maxSamples, 8);
+		const scaledSamples = Math.ceil(maxSamples * Math.min(1, strength / 0.16));
+		this.uniforms.uSampleCount = Math.max(minSamples, Math.min(maxSamples, scaledSamples));
+		this.enabled = true;
+	}
+
 	get strength(): number {
 		return this._strength;
 	}
 	set strength(value: number) {
-		this._strength = value;
-		const clamped = Math.min(Math.max(value, 0), 1);
-		this.uniforms.uStrength = clamped;
-		this.enabled = clamped > 0.0001 && this._maxKernelSize > 0;
+		const normalized = Number.isFinite(value) ? value : 0;
+		this._strength = normalized;
+		this.uniforms.uStrength = Math.min(Math.max(normalized, 0), 1);
+		this.syncSampling();
 	}
 
 	get center(): { x: number; y: number } {
@@ -243,7 +259,6 @@ export class ZoomBlurFilter extends Filter {
 	}
 	set maxKernelSize(value: number) {
 		this._maxKernelSize = value;
-		this.uniforms.uSampleCount = Math.min(Math.max(Math.round(value), 0), MAX_SAMPLES);
-		this.enabled = this.uniforms.uStrength > 0.0001 && this.uniforms.uSampleCount > 0;
+		this.syncSampling();
 	}
 }
