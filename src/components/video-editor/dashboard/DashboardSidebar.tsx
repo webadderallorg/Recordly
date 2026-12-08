@@ -1,9 +1,13 @@
+import { useState } from "react";
+import { FeedbackDialog } from "@/components/feedback/FeedbackDialog";
 import { Button } from "@/components/ui/button";
-import { GearSix, House, Plus } from "@/components/ui/icons";
+import { ChatWarning, Cloud, GearSix, House, Plus } from "@/components/ui/icons";
 import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
+import { LOCAL_MODE } from "@/lib/localMode";
 import { FolderRow } from "./FolderRow";
 import { RecordNewButton } from "./RecordNewButton";
+import { SidebarCards } from "./SidebarCards";
 
 import type { DashboardProps } from "./types";
 
@@ -22,6 +26,7 @@ export function DashboardSidebar({
 	metadata,
 	update,
 	navClass,
+	onSignIn,
 }: Pick<
 	DashboardProps & DashboardModel,
 	| "busy"
@@ -35,9 +40,11 @@ export function DashboardSidebar({
 	| "metadata"
 	| "update"
 	| "navClass"
+	| "onSignIn"
 	| "authToken"
 >) {
 	const { t: uiText } = useUiLocale();
+	const [feedbackOpen, setFeedbackOpen] = useState(false);
 	return (
 		<>
 			<aside
@@ -56,6 +63,20 @@ export function DashboardSidebar({
 						<House weight="fill" className="size-[18px]" />
 						{uiText("ui.home")}
 					</Button>
+					{!LOCAL_MODE && (
+						<Button
+							variant="ghost"
+							className={navClass(section === "shared")}
+							aria-current={section === "shared" ? "page" : undefined}
+							onClick={() => setSection("shared")}
+						>
+							<Cloud
+								weight={section === "shared" ? "fill" : "regular"}
+								className="size-[18px]"
+							/>
+							{uiText("ui.sharedLinks")}
+						</Button>
+					)}
 				</nav>
 				<div className="sliding-highlight-group mb-2 mt-9 flex items-center justify-between pl-3">
 					<SlidingHighlight />
@@ -133,6 +154,19 @@ export function DashboardSidebar({
 				</div>
 				<div className="sliding-highlight-group flex min-h-0 flex-col gap-1 pt-6">
 					<SlidingHighlight />
+					{!LOCAL_MODE && (
+						<div className="min-h-0 overflow-y-auto">
+							<SidebarCards onSignIn={onSignIn} />
+						</div>
+					)}
+					<Button
+						variant="ghost"
+						className={navClass(false)}
+						onClick={() => setFeedbackOpen(true)}
+					>
+						<ChatWarning weight="fill" className="size-[18px]" aria-hidden="true" />
+						{uiText("common.feedback.trigger", "Feedback")}
+					</Button>
 					<Button
 						variant="ghost"
 						className={navClass(section === "settings")}
@@ -144,6 +178,12 @@ export function DashboardSidebar({
 					</Button>
 				</div>
 			</aside>
+			<FeedbackDialog
+				hideTrigger
+				open={feedbackOpen}
+				onOpenChange={setFeedbackOpen}
+				onSignIn={onSignIn}
+			/>
 		</>
 	);
 }

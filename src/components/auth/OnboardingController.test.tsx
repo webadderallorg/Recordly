@@ -106,6 +106,72 @@ beforeEach(() => {
 	});
 });
 
+describe("Windows startup after sign-in", () => {
+	const startup = vi.fn(async (_action: string) => true);
+	const isCallbackPending = vi.fn(() => false);
+	function renderStartup(auth: Partial<ReturnType<typeof useRecordlyAuth>> = {}) {
+		vi.mocked(useRecordlyAuth).mockReturnValue({
+			user: null,
+			loading: false,
+			configured: true,
+			savedSignInLocked: false,
+			accessToken: undefined,
+			callbackError: undefined,
+			callbackVersion: 0,
+			callbackActivity: { pending: false },
+			isCallbackPending,
+			...auth,
+		});
+		state.index = 0;
+		const child = OnboardingWindow().props.children;
+		const controller = child.type(child.props);
+		const result = controller ? controller.type(controller.props) : null;
+		for (const effect of state.effects.splice(0)) effect();
+		return result;
+	}
+
+	beforeEach(() => {
+		vi.stubEnv("DEV", false);
+		window.location.search = "?windowType=onboarding&startup=1";
+		window.electronAPI.getPlatform = vi.fn(async () => "win32");
+		state.settings.set(seenKey, true);
+		window.electronAPI.resolveStartupOnboarding = startup;
+		isCallbackPending.mockReturnValue(false);
+	});
+
+	it("waits for Start recording after sign-in and opens the HUD without opening the dashboard", async () => {
+		expect(renderStartup()).toBeNull();
+		expect(renderStartup()?.props).toMatchObject({
+			onboarding: true,
+			onContinueAsGuest: expect.any(Function),
+		});
+		isCallbackPending.mockReturnValue(true);
+		const waiting = renderStartup({ user, callbackActivity: { pending: true } });
+		expect(waiting?.type).toBe(RecordlySignInDialog);
+		expect(waiting?.props.finishDisabled).toBe(true);
+		waiting?.props.onAuthenticated();
+		expect(startup).not.toHaveBeenCalledWith("continue");
+
+		isCallbackPending.mockReturnValue(false);
+		const ready = renderStartup({ user });
+		expect(ready?.type).toBe(RecordlySignInDialog);
+		expect(ready?.props.finishDisabled).toBe(false);
+		expect(startup).not.toHaveBeenCalledWith("continue");
+		ready?.props.onAuthenticated();
+		expect(startup.mock.calls.filter(([action]) => action !== "show")).toEqual([["continue"]]);
+		expect(hud).not.toHaveBeenCalled();
+		expect(closeWindow).not.toHaveBeenCalled();
+	});
+
+	it("shows Start recording after a cold-start sign-in callback", () => {
+		expect(renderStartup({ user, callbackVersion: 1 })).toBeNull();
+		const ready = renderStartup({ user, callbackVersion: 1 });
+		expect(ready?.type).toBe(RecordlySignInDialog);
+		expect(ready?.props.finishDisabled).toBe(false);
+		expect(startup).not.toHaveBeenCalledWith("continue");
+	});
+});
+
 describe("onboarding account and permission restart", () => {
 	it("uses the restored real account on an ordinary development launch", () => {
 		render();

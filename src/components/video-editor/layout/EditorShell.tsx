@@ -1,13 +1,19 @@
 import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorAnnouncementBanner } from "@/components/announcements/EditorAnnouncementBanner";
+import { OnboardingController } from "@/components/auth/OnboardingController";
+import { RecordlySignInDialog, type SignInReason } from "@/components/auth/RecordlySignInDialog";
+import { useRecordlyAuth } from "@/components/auth/useRecordlyAuth";
+import { useBilling } from "@/components/billing/BillingProvider";
+import { PricingModal } from "@/components/billing/PricingModal";
+import { AccountProfileContext } from "@/components/ui/account-avatar";
 import { Button } from "@/components/ui/button";
 import { LoadingTransition } from "@/components/ui/loading-transition";
 import { Toaster } from "@/components/ui/toast";
 import type { useI18n } from "@/contexts/I18nContext";
+import { LOCAL_MODE } from "@/lib/localMode";
 import { getStartupView } from "@/lib/startupView";
 import { RECORDING_DRAG_TYPE } from "@/types/recordingLibrary";
-import { sampleVideoFrame } from "../frameGradient";
-import { FrameSampleContext } from "../frameSampleContext";
+import { getProjectShareRevision } from "../cloud/projectShareLinks";
 import { DashboardSettingsContext } from "../dashboard/DashboardSettings";
 import { HomeLoadingSkeleton } from "../dashboard/HomeLoadingSkeleton";
 import { collectLibrarySourceProtection } from "../dashboard/librarySourceProtection";
@@ -15,7 +21,6 @@ import type { useEditorExportController } from "../export/useEditorExportControl
 import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
 import type { useExportSettings } from "../export/useExportSettings";
-import { useAutoApplyDrawings } from "../hooks/useAutoApplyDrawings";
 import { useAutoApplyZooms } from "../hooks/useAutoApplyZooms";
 import type { useTimelineEditingController } from "../hooks/useTimelineEditingController";
 import { useVideoSourceRecovery } from "../hooks/useVideoSourceRecovery";
@@ -66,10 +71,45 @@ type Props = {
 export function EditorShell(props: Props) {
 	const addMenuTriggerRef = useRef<HTMLButtonElement>(null);
 	const [timelineZoomPosition, setTimelineZoomPosition] = useState<number | null>(null);
+	const [onboardingRequest, setOnboardingRequest] = useState(0);
+	const showOnboarding = useCallback(() => {
+		setAppSettingsOpen(false);
+		setOnboardingRequest((value) => value + 1);
+	}, []);
+	const [signInOpen, setSignInOpen] = useState(false);
 	const [appSettingsOpen, setAppSettingsOpen] = useState(false);
+	const [signInReason, setSignInReason] = useState<SignInReason>("account");
+	const [shareRequestNonce, setShareRequestNonce] = useState(0);
 	const [dashboardInitialSection, setDashboardInitialSection] = useState<"projects" | "settings">(
 		"projects",
 	);
+	const auth = useRecordlyAuth();
+	const { setPricingOpen, refreshAfterSignIn } = useBilling();
+	const resumeAfterSignIn = useRef<"share" | "pricing" | undefined>(undefined);
+	const requestSignIn = (reason: SignInReason, resume?: "share" | "pricing") => {
+		if (reason === "share" && auth.user) {
+			setShareRequestNonce((value) => value + 1);
+			return;
+		}
+		resumeAfterSignIn.current = resume ?? (reason === "share" ? "share" : undefined);
+		setSignInReason(reason);
+		setSignInOpen(true);
+	};
+	const handleSignInOpenChange = useCallback((open: boolean) => {
+		if (!open) resumeAfterSignIn.current = undefined;
+		setSignInOpen(open);
+	}, []);
+	const handleAuthenticated = useCallback(() => {
+		const resume = resumeAfterSignIn.current;
+		resumeAfterSignIn.current = undefined;
+		setSignInOpen(false);
+		if (resume === "share") {
+			setShareRequestNonce((value) => value + 1);
+		} else if (resume === "pricing") {
+			setPricingOpen(true);
+			refreshAfterSignIn();
+		}
+	}, [refreshAfterSignIn, setPricingOpen]);
 	const {
 		t,
 		project,
@@ -112,17 +152,6 @@ export function EditorShell(props: Props) {
 		cursorTelemetrySourcePath: timeline.cursorTelemetrySourcePath,
 		motion: appearance,
 		onZoomSuggested: editing.zoomCommands.handleZoomSuggested,
-	});
-	useAutoApplyDrawings({
-		sourcePath: project.videoSourcePath,
-		ready: !project.loading && ui.isPreviewReady && ui.clipInitializedRef.current,
-		isSavedProject: project.openedSavedProject,
-		totalMs: ui.duration * 1000,
-		clipRegions: timeline.clipRegions,
-		cursorTelemetrySourcePath: timeline.cursorTelemetrySourcePath,
-		recordingDrawings: editing.cursor.recordingDrawings,
-		recordingDrawingsLoadedSourcePath: editing.cursor.recordingDrawingsLoadedSourcePath,
-		onDrawingBoards: editing.annotationCommands.handleDrawingBoardsImported,
 	});
 	const openDashboard = (section: "projects" | "settings" = "projects") => {
 		setDashboardInitialSection(section);
@@ -214,7 +243,10 @@ export function EditorShell(props: Props) {
 		[],
 	);
 
-	const projectShareRevision = "0";
+	const projectShareRevision = useMemo(
+		() => getProjectShareRevision(lifecycle.currentProjectSnapshot),
+		[lifecycle.currentProjectSnapshot],
+	);
 	const {
 		cursor,
 		projection,
@@ -232,6 +264,8 @@ export function EditorShell(props: Props) {
 		() => (
 			<SettingsPanel
 				{...settingsPanelProps}
+				accountUser={auth.user}
+				onShowOnboarding={showOnboarding}
 				hideAppearance
 				activeEffectSection="settings"
 				selectedAnnotationId={null}
@@ -239,10 +273,25 @@ export function EditorShell(props: Props) {
 				advanced
 			/>
 		),
-		[settingsPanelProps],
+		[settingsPanelProps, showOnboarding, auth.user],
+	);
+	const onboarding = LOCAL_MODE ? null : (
+		<OnboardingController
+			requestNonce={onboardingRequest}
+			ready={!auth.loading}
+			user={auth.user}
+			configured={auth.configured}
+			callbackError={auth.callbackError}
+			authenticationVersion={auth.callbackVersion}
+			authCallbackPending={auth.callbackActivity.pending}
+		/>
 	);
 	const editorDialogs = (
-		<DashboardSettingsContext.Provider value={dashboardSettingsContent}>
+		<AccountProfileContext.Provider value={auth.user}>
+			<PricingModal
+				onSignIn={() => requestSignIn(auth.user ? "reauthenticate" : "account", "pricing")}
+			/>
+			<DashboardSettingsContext.Provider value={dashboardSettingsContent}>
 				<AppSettingsDialog
 					open={appSettingsOpen}
 					onOpenChange={setAppSettingsOpen}
@@ -283,23 +332,34 @@ export function EditorShell(props: Props) {
 					projectErrorSource={
 						project.currentProjectPath ?? project.videoSourcePath ?? undefined
 					}
-					onDashboardSignIn={() => undefined}
+					onDashboardSignIn={() =>
+						requestSignIn(auth.user ? "reauthenticate" : "account")
+					}
 					onDeleteProjects={openActions.handleDeleteProjects}
 					onRenameProject={openActions.handleRenameLibraryProject}
-					onShareProject={async () => undefined}
+					onShareProject={async (path) => {
+						if (
+							path !== project.currentProjectPath &&
+							!(await openActions.handleOpenProjectFromLibrary(path))
+						)
+							return;
+						project.setProjectBrowserOpen(false);
+						if (!auth.user) requestSignIn("share");
+						else setShareRequestNonce((value) => value + 1);
+					}}
+					accountLabel={auth.user?.email}
+					accountId={auth.user?.id}
+					authToken={auth.accessToken}
 					handleImportMediaOrProject={openActions.handleImportMediaOrProject}
 					handleOpenProjectFromLibrary={openActions.handleOpenProjectFromLibrary}
 					nativeCaptureUnavailableModalOpen={ui.nativeCaptureUnavailableModalOpen}
 					setNativeCaptureUnavailableModalOpen={ui.setNativeCaptureUnavailableModalOpen}
 				/>
-		</DashboardSettingsContext.Provider>
-	);
-	const sampleFrame = useCallback(
-		() => sampleVideoFrame(ui.videoPlaybackRef.current?.video ?? null),
-		[ui.videoPlaybackRef],
+			</DashboardSettingsContext.Provider>
+		</AccountProfileContext.Provider>
 	);
 	return (
-		<FrameSampleContext.Provider value={sampleFrame}>
+		<>
 			<LoadingTransition
 				loading={project.loading && !project.error}
 				fallback={
@@ -328,9 +388,6 @@ export function EditorShell(props: Props) {
 						handleOpenRecordingHud={
 							projectController.openActions.handleOpenRecordingHud
 						}
-						handleDiscardAndRecordAgain={
-							projectController.openActions.handleDiscardAndRecordAgain
-						}
 						handleUndo={history.handleUndo}
 						handleRedo={history.handleRedo}
 						handleProjectNameSubmit={saveActions.handleProjectNameSubmit}
@@ -349,9 +406,15 @@ export function EditorShell(props: Props) {
 						handleRetrySaveExport={dialogActions.handleRetrySaveExport}
 						handleStartExportFromDropdown={dialogActions.handleStartExportFromDropdown}
 						prepareExportForShare={dialogActions.prepareExportForShare}
-						onRequestShareSignIn={() => undefined}
-						onRequestFeedbackSignIn={() => undefined}
-						shareRequestNonce={0}
+						onRequestShareSignIn={() =>
+							requestSignIn(auth.user ? "reauthenticate" : "share", "share")
+						}
+						onRequestFeedbackSignIn={() =>
+							requestSignIn(auth.user ? "reauthenticate" : "account")
+						}
+						shareRequestNonce={shareRequestNonce}
+						authToken={auth.accessToken}
+						accountId={auth.user?.id}
 						revealExportedFile={dialogActions.revealExportedFile}
 					/>
 					<EditorAnnouncementBanner />
@@ -434,6 +497,8 @@ export function EditorShell(props: Props) {
 								settingsPanelProps={{
 									...settingsPanelProps,
 									onClearZooms: () => ui.timelineRef.current?.clearAllZooms(),
+									accountUser: auth.user,
+									onShowOnboarding: showOnboarding,
 								}}
 							/>
 							<EditorPreviewPanel
@@ -551,8 +616,21 @@ export function EditorShell(props: Props) {
 				/>
 			)}
 
+			{!LOCAL_MODE && (
+				<RecordlySignInDialog
+					open={signInOpen}
+					onOpenChange={handleSignInOpenChange}
+					reason={signInReason}
+					authenticationVersion={auth.callbackVersion}
+					user={auth.user}
+					configured={auth.configured}
+					callbackError={auth.callbackError}
+					onAuthenticated={handleAuthenticated}
+				/>
+			)}
 			{editorDialogs}
+			{onboarding}
 			<Toaster className="pointer-events-auto" />
-		</FrameSampleContext.Provider>
+		</>
 	);
 }

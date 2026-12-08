@@ -1,4 +1,5 @@
 import { Select as HeroSelect, Label, ListBox } from "@heroui/react";
+import { AccountSettings } from "@/components/auth/AccountSettings";
 import { ApplicationSettings } from "@/components/auth/ApplicationSettings";
 import { RecordingPermissionsSettings } from "@/components/auth/RecordingPermissionsSettings";
 import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
@@ -10,10 +11,14 @@ import { SettingsCategory, SettingsSections } from "@/components/video-editor/Se
 import { useI18n } from "@/contexts/I18nContext";
 import type { AppLocale } from "@/i18n/config";
 import { SUPPORTED_LOCALES } from "@/i18n/config";
+import { LOCAL_MODE } from "@/lib/localMode";
 
+import { DeveloperMotionSettings, developerMotionSettingsKeys } from "./DeveloperMotionSettings";
 import { MotionPresetCards } from "./MotionPresetCards";
+import { SectionLabel } from "./SettingsSectionLabel";
 import { ShortcutsSettingsSection } from "./ShortcutsSettingsSection";
 import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
+import { pickSettingsProps } from "./settingsPanelDefaults";
 import type { useAppSettings } from "./useAppSettings";
 import { useSettingsTranslations } from "./useSettingsTranslations";
 
@@ -43,24 +48,53 @@ export const appSettingsKeys = [
 	"autoApplyFreshRecordingAutoZooms",
 	"onAutoApplyFreshRecordingAutoZoomsChange",
 ] as const;
-type Props = Pick<ResolvedSettingsPanelProps, (typeof appSettingsKeys)[number]> & {
-	app: ReturnType<typeof useAppSettings>;
-};
+type Props = Pick<ResolvedSettingsPanelProps, (typeof appSettingsKeys)[number]> &
+	Pick<ResolvedSettingsPanelProps, (typeof developerMotionSettingsKeys)[number]> & {
+		app: ReturnType<typeof useAppSettings>;
+	};
 export function AppSettings(props: Props) {
 	const {
+		accountUser,
 		onShowOnboarding,
 		hideAppearance,
+		advanced,
 		connectZooms,
 		onConnectZoomsChange,
 		autoApplyFreshRecordingAutoZooms,
 		onAutoApplyFreshRecordingAutoZoomsChange,
 	} = props;
 	const { tSettings, t } = useSettingsTranslations();
-	const { activeMotionPresetId, applyMotionPreset, themePreference, setThemePreference } =
-		props.app;
+	const {
+		experimentalUpdatesEnabled,
+		savingExperimentalUpdates,
+		updateExperimentalUpdatesPreference,
+		activeMotionPresetId,
+		applyMotionPreset,
+		themePreference,
+		setThemePreference,
+	} = props.app;
 	const { locale, setLocale } = useI18n();
+	const showDevMotionControls = import.meta.env.DEV;
+	const accountCategories = LOCAL_MODE ? [] : (["account"] as const);
 	return (
-		<SettingsSections categories={["general", "shortcuts", "permissions", "motion"]}>
+		<SettingsSections
+			categories={
+				advanced
+					? [
+							"general",
+							"shortcuts",
+							...accountCategories,
+							"permissions",
+							"motion",
+							"updates",
+							...(showDevMotionControls ? ["developer" as const] : []),
+						]
+					: ["general", "shortcuts", ...accountCategories, "permissions", "motion"]
+			}
+		>
+			<SettingsCategory category="account">
+				<AccountSettings key={accountUser?.id ?? "signed-out"} user={accountUser} />
+			</SettingsCategory>
 			<SettingsCategory category={["permissions", "recording"]}>
 				<RecordingPermissionsSettings
 					onReview={onShowOnboarding ? () => onShowOnboarding() : undefined}
@@ -139,6 +173,32 @@ export function AppSettings(props: Props) {
 				</HeroSelect>
 				<ApplicationSettings />
 			</SettingsCategory>
+			<SettingsCategory category="updates">
+				{advanced && (
+					<section className="flex flex-col gap-4">
+						<SectionLabel>{tSettings("updates.title", "Updates")}</SectionLabel>
+						<SettingsRow
+							title={tSettings("updates.experimental", "Experimental updates")}
+							description={tSettings(
+								"updates.experimentalDescription",
+								"This is the front line of user testing - highly experimental so expect bugs",
+							)}
+						>
+							<Switch
+								checked={experimentalUpdatesEnabled}
+								disabled={savingExperimentalUpdates}
+								onCheckedChange={(enabled) =>
+									void updateExperimentalUpdatesPreference(enabled)
+								}
+								aria-label={tSettings(
+									"updates.experimental",
+									"Experimental updates",
+								)}
+							/>
+						</SettingsRow>
+					</section>
+				)}
+			</SettingsCategory>
 			<SettingsCategory category="motion">
 				<section className="flex flex-col gap-6">
 					<div className="settings-group">
@@ -194,6 +254,11 @@ export function AppSettings(props: Props) {
 			</SettingsCategory>
 			<SettingsCategory category="shortcuts">
 				<ShortcutsSettingsSection />
+			</SettingsCategory>
+			<SettingsCategory category="developer">
+				<DeveloperMotionSettings
+					{...pickSettingsProps(props, developerMotionSettingsKeys)}
+				/>
 			</SettingsCategory>
 		</SettingsSections>
 	);

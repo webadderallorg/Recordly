@@ -5,6 +5,13 @@ import { Button } from "@/components/ui/button";
 import { SlidingDropdownMenu } from "@/components/ui/dropdown-menu";
 import { Check, DotsThree, FolderSimple, Plus } from "@/components/ui/icons";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
+import { LOCAL_MODE } from "@/lib/localMode";
+import { CloudShareButton } from "../cloud/CloudShareButton";
+import {
+	isProjectShareStale,
+	moveProjectShareLink,
+	type ProjectShareLink,
+} from "../cloud/projectShareLinks";
 import type { ProjectLibraryEntry } from "../ProjectBrowserDialog";
 import { ProjectFolderChips } from "./ProjectFolderChips";
 import { ProjectPreviewGlass } from "./ProjectPreviewGlass";
@@ -16,23 +23,27 @@ import type { DashboardModel } from "./useDashboardModel";
 
 type Props = Pick<
 	DashboardProps & DashboardModel,
+	| "accountLabel"
 	| "busy"
 	| "selecting"
 	| "selected"
 	| "toggleSelected"
 	| "openEntry"
 	| "run"
+	| "onShareProject"
 	| "onRenameProject"
 	| "folders"
 	| "save"
 	| "assignFolder"
 > & {
 	entry: ProjectLibraryEntry;
+	share?: ProjectShareLink;
 	webUrl?: string;
 	webReady?: boolean;
 	onDelete?: () => void;
 };
 export function ProjectCard({
+	share,
 	webUrl,
 	webReady = true,
 	onDelete,
@@ -43,6 +54,7 @@ export function ProjectCard({
 	toggleSelected,
 	openEntry,
 	run,
+	onShareProject,
 	onRenameProject,
 	folders,
 	save,
@@ -57,7 +69,9 @@ export function ProjectCard({
 	const [name, setName] = useState(entry.name);
 	const assignedFolders = folders.filter((folder) => folder.paths.includes(entry.path));
 	const folder = assignedFolders[0];
-
+	const shareUrl = share?.url;
+	const staleShare = isProjectShareStale(share, undefined, entry.updatedAt);
+	const [showShareLink, setShowShareLink] = useState(false);
 	const rename = () => {
 		if (renaming.current) return;
 		renaming.current = true;
@@ -73,6 +87,7 @@ export function ProjectCard({
 					paths: folder.paths.map((path) => (path === entry.path ? target : path)),
 				})),
 			);
+			moveProjectShareLink(entry.path, target);
 			setEditing(false);
 		}).finally(() => {
 			renaming.current = false;
@@ -214,7 +229,25 @@ export function ProjectCard({
 								className="size-3.5 text-muted-foreground"
 							/>
 						)}
-						{!webUrl && !entry.rawSource && (
+						{!webUrl && shareUrl && (
+							<button
+								type="button"
+								aria-label={uiText("ui.viewShareLinkFor", undefined, {
+									name: entry.name,
+								})}
+								onClick={() => setShowShareLink(true)}
+								className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-accent ${staleShare ? "bg-warning/10 text-foreground" : "bg-default/50 text-foreground"}`}
+								title={
+									staleShare
+										? uiText("ui.theSharedLinkContainsAnOlderVersionPublish")
+										: uiText("ui.viewTheSharedVersion")
+								}
+							>
+								<Globe className="size-3.5" />
+								{staleShare ? uiText("ui.changesUnpublished") : uiText("ui.shared")}
+							</button>
+						)}
+						{!webUrl && !shareUrl && !entry.rawSource && (
 							<span className="rounded-full bg-default/50 px-2 py-1 text-xs text-muted-foreground">
 								{uiText("ui.localOnly")}
 							</span>
@@ -323,6 +356,24 @@ export function ProjectCard({
 									>
 										{uiText("ui.rename")}
 									</Dropdown.Item>
+									{!entry.rawSource && !LOCAL_MODE && (
+										<Dropdown.Item
+											id="share"
+											onAction={() =>
+												void run(async () => {
+													if (shareUrl && !staleShare)
+														setShowShareLink(true);
+													else await onShareProject(entry.path);
+												})
+											}
+										>
+											{shareUrl
+												? staleShare
+													? uiText("ui.regenerate")
+													: uiText("ui.viewLink")
+												: uiText("ui.share")}
+										</Dropdown.Item>
+									)}
 									<Dropdown.Item
 										aria-label={
 											entry.rawSource
@@ -361,6 +412,21 @@ export function ProjectCard({
 					</Dropdown.Popover>
 				</Dropdown>
 			</div>
+			{!LOCAL_MODE && showShareLink && shareUrl && (
+				<CloudShareButton
+					hideTrigger
+					projectPath={entry.path}
+					projectTitle={entry.name}
+					existingShareUrl={shareUrl}
+					linkIsStale={staleShare}
+					open={showShareLink}
+					onOpenChange={setShowShareLink}
+					onRegenerate={() => {
+						setShowShareLink(false);
+						void run(() => onShareProject(entry.path));
+					}}
+				/>
+			)}
 		</li>
 	);
 }

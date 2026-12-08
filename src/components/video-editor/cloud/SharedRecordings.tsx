@@ -34,6 +34,7 @@ export function SharedRecordings({
 	endpoint,
 	refreshKey,
 	standalone = false,
+	accountLabel,
 }: {
 	token: string;
 	endpoint: string;
@@ -310,6 +311,7 @@ export function SharedRecordings({
 										entry={entry}
 										webUrl={entry.recording.url}
 										webReady={entry.recording.ready}
+										accountLabel={accountLabel}
 										busy={Boolean(deleting) || loadingMore}
 										selecting={false}
 										selected={[]}
@@ -328,6 +330,7 @@ export function SharedRecordings({
 											})
 										}
 										run={run}
+										onShareProject={async () => undefined}
 										onRenameProject={async (path) => path}
 										folders={[]}
 										save={() => undefined}

@@ -5,9 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/contexts/I18nContext";
 import { supportsHudCaptureProtection } from "@/lib/hudCaptureProtection";
+import { LOCAL_MODE } from "@/lib/localMode";
 import { SettingsRow } from "../SettingsRow";
 import { SettingsCategory, type SettingsSection, SettingsSections } from "../SettingsSections";
 import { AppUpdateSettings } from "./AppUpdateSettings";
+import { SettingsSidebarFooter } from "./SettingsSidebarFooter";
 import { ThemeAppearancePicker } from "./ThemeAppearancePicker";
 import "./DashboardSettings.css";
 export const DashboardSettingsContext = createContext<ReactNode>(null);
@@ -131,6 +133,11 @@ export function DashboardSettings({
 			</h1>
 			<SettingsSections
 				variant="tabs"
+				sidebarHeader={
+					LOCAL_MODE
+						? undefined
+						: (select) => <SettingsSidebarFooter onAccount={() => select("account")} />
+				}
 				initialCategory={
 					initialCategory === "appearance" ||
 					initialCategory === "files" ||
@@ -140,7 +147,14 @@ export function DashboardSettings({
 							? "recording"
 							: initialCategory
 				}
-				categories={["general", "recording", "motion", "shortcuts"]}
+				categories={[
+					"general",
+					"recording",
+					"motion",
+					"shortcuts",
+					...(LOCAL_MODE ? [] : ["account" as const]),
+					...(import.meta.env.DEV ? ["developer" as const] : []),
+				]}
 			>
 				<SettingsCategory category="general">
 					<header className="dashboard-settings-group">
@@ -158,6 +172,11 @@ export function DashboardSettings({
 				<SettingsCategory category="shortcuts">
 					<header className="dashboard-settings-group">
 						<h2>{t("settings.categories.shortcuts", "Shortcuts")}</h2>
+					</header>
+				</SettingsCategory>
+				<SettingsCategory category="account">
+					<header className="dashboard-settings-group">
+						<h2>{t("settings.account.title", "Account")}</h2>
 					</header>
 				</SettingsCategory>
 				<SettingsCategory category="recording">
@@ -182,8 +201,21 @@ export function DashboardSettings({
 						</p>
 					</header>
 				</SettingsCategory>
+				<SettingsCategory category="developer">
+					<header className="dashboard-settings-group">
+						<h2>{t("settings.effects.devSection", "Dev")}</h2>
+					</header>
+				</SettingsCategory>
 				<SettingsCategory
-					category={["general", "shortcuts", "permissions", "recording", "motion"]}
+					category={[
+						"general",
+						"shortcuts",
+						"account",
+						"permissions",
+						"recording",
+						"motion",
+						"developer",
+					]}
 				>
 					{settingsContent}
 				</SettingsCategory>
@@ -383,6 +415,29 @@ export function DashboardSettings({
 				</SettingsCategory>
 				<SettingsCategory category="general">
 					<AppUpdateSettings />
+				</SettingsCategory>
+				<SettingsCategory category="developer">
+					{import.meta.env.DEV && (
+						<div className="settings-group">
+							<SettingsRow
+								title={t("settings.dashboard.previewUpdates", "Preview update UI")}
+							>
+								<Button
+									variant="secondary"
+									size="sm"
+									disabled={Boolean(busy)}
+									onClick={() =>
+										void run("preview", async () => {
+											await window.electronAPI.previewUpdateToast();
+										})
+									}
+								>
+									{t("settings.dashboard.preview", "Preview")}
+								</Button>
+							</SettingsRow>
+							{status("preview")}
+						</div>
+					)}
 				</SettingsCategory>
 			</SettingsSections>
 		</section>

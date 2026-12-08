@@ -1,15 +1,23 @@
-import { useRef } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { LocalizedError } from "@/components/feedback/LocalizedError";
 import { Button } from "@/components/ui/button";
-import { ImageSquare } from "@/components/ui/icons";
+import { Cloud, ImageSquare } from "@/components/ui/icons";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
+import { LOCAL_MODE } from "@/lib/localMode";
+import { CLOUD_SHARE_ENDPOINT } from "../cloud/endpoint";
+import {
+	getProjectShareLookup,
+	subscribeDeletedProjectShareLinks,
+} from "../cloud/projectShareLinks";
+import { SharedRecordings } from "../cloud/SharedRecordings";
 import { errorSourceName, projectLoadError } from "../project/projectLoadError";
 import { useScrollFade } from "../settings/useScrollFade";
 import { DashboardSettings } from "./DashboardSettings";
 import { LibrarySkeleton } from "./LibrarySkeleton";
 import { ProjectCard } from "./ProjectCard";
 import { RawPreview } from "./RawRecordings";
+import { RecentSharedVideos } from "./RecentSharedVideos";
 import { RecordNewButton } from "./RecordNewButton";
 import type { DashboardProps } from "./types";
 
@@ -35,6 +43,12 @@ export function DashboardGrid({
 	section,
 	settingsCategory,
 	settingsRequest,
+	setSection,
+	accountLabel,
+	accountId,
+	authToken,
+	onSignIn,
+	onShareProject,
 	visible,
 	busy,
 	selecting,
@@ -73,6 +87,11 @@ export function DashboardGrid({
 	| "setSection"
 	| "settingsCategory"
 	| "settingsRequest"
+	| "accountLabel"
+	| "accountId"
+	| "authToken"
+	| "onSignIn"
+	| "onShareProject"
 	| "visible"
 	| "busy"
 	| "selecting"
@@ -93,7 +112,17 @@ export function DashboardGrid({
 	const { t: uiText } = useUiLocale();
 	const scrollRef = useRef<HTMLElement>(null);
 	const scrollFade = useScrollFade(scrollRef, section);
+	const [, refreshShares] = useReducer((revision: number) => revision + 1, 0);
+	useEffect(() => subscribeDeletedProjectShareLinks(refreshShares), []);
 	const showLibrarySkeleton = isRaw ? rawLoading && !visible.length : initialLibraryLoading;
+	const getShare =
+		!isRaw &&
+		section !== "settings" &&
+		section !== "shared" &&
+		!showLibrarySkeleton &&
+		visible.length
+			? getProjectShareLookup(accountId)
+			: undefined;
 	return (
 		<>
 			<main
@@ -177,6 +206,19 @@ export function DashboardGrid({
 						)}
 					</div>
 				)}
+				{!LOCAL_MODE &&
+					section === "projects" &&
+					!hasActiveFilters &&
+					authToken &&
+					CLOUD_SHARE_ENDPOINT && (
+						<RecentSharedVideos
+							key={authToken}
+							token={authToken}
+							endpoint={CLOUD_SHARE_ENDPOINT}
+							accountId={accountId}
+							onViewAll={() => setSection("shared")}
+						/>
+					)}
 				{section === "projects" && !hasActiveFilters && (
 					<h2 className="mb-4 text-lg font-medium text-foreground">{uiText("ui.all")}</h2>
 				)}
@@ -186,6 +228,32 @@ export function DashboardGrid({
 						initialCategory={settingsCategory}
 						onImportFile={onImportFile}
 					/>
+				) : !LOCAL_MODE && section === "shared" ? (
+					authToken && CLOUD_SHARE_ENDPOINT ? (
+						<div>
+							<SharedRecordings
+								key={authToken}
+								token={authToken}
+								endpoint={CLOUD_SHARE_ENDPOINT}
+								accountLabel={accountLabel}
+								standalone
+							/>
+						</div>
+					) : (
+						<div className="flex h-64 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
+							<Cloud weight="fill" className="size-8 opacity-40" />
+							<p>
+								{authToken
+									? uiText("ui.cloudSharingIsNotAvailableInThisBuild")
+									: uiText("ui.signInToManageSharedVideos")}
+							</p>
+							{!authToken && (
+								<Button variant="secondary" onClick={onSignIn}>
+									{uiText("ui.signIn")}
+								</Button>
+							)}
+						</div>
+					)
 				) : showLibrarySkeleton ? (
 					<LibrarySkeleton />
 				) : visible.length ? (
@@ -196,8 +264,10 @@ export function DashboardGrid({
 						{visible.map((entry) => (
 							<ProjectCard
 								key={entry.path}
+								share={getShare?.(entry.path)}
 								onDelete={() => void deleteEntries([entry.path])}
 								{...{
+									accountLabel,
 									entry,
 									busy,
 									selecting,
@@ -205,6 +275,7 @@ export function DashboardGrid({
 									toggleSelected,
 									openEntry,
 									run,
+									onShareProject,
 									onRenameProject,
 									folders,
 									save,

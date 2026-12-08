@@ -1,9 +1,12 @@
 import { Card, Modal } from "@heroui/react";
 import { useEffect } from "react";
+import { RecordlyAccountMenu } from "@/components/auth/RecordlyAccountMenu";
+import { UpgradeButton } from "@/components/billing/UpgradeButton";
 import { Button } from "@/components/ui/button";
 import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { beginAppOperation, recordAppDiagnostic } from "@/lib/feedback/diagnostics";
+import { LOCAL_MODE } from "@/lib/localMode";
 import { AppFrameHeader } from "../layout/AppFrameHeader";
 import { AppUpdateButton } from "../layout/AppUpdateButton";
 import { DashboardAnnouncements } from "./DashboardAnnouncements";
@@ -58,6 +61,14 @@ export function Dashboard(props: DashboardProps) {
 								</div>
 								<div className="sliding-highlight-group flex items-center gap-3">
 									<SlidingHighlight items=".button--ghost" />
+									{!LOCAL_MODE && (
+										<UpgradeButton
+											label={uiText("billing.upgradeButtonLabel", "Upgrade")}
+											variant="secondary"
+											size="sm"
+											className="h-9 gap-1.5"
+										/>
+									)}
 									{props.editorTitle && (
 										<Button
 											variant="ghost"
@@ -76,6 +87,16 @@ export function Dashboard(props: DashboardProps) {
 												{props.editorTitle}
 											</span>
 										</Button>
+									)}
+									{!LOCAL_MODE && (
+										<RecordlyAccountMenu
+											compact
+											placement="header"
+											triggerLabel={uiText("ui.recordlyAccount")}
+											className="size-9 rounded-full"
+											onSignIn={props.onSignIn}
+											onSettings={model.openSettings}
+										/>
 									)}
 									<AppUpdateButton />
 								</div>
