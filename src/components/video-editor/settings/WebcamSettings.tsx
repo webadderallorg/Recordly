@@ -23,6 +23,8 @@ import { WebcamCropControl } from "../WebcamCropControl";
 import {
 	getCropMatchedWebcamHeightPercent,
 	getWebcamPositionForPreset,
+	getWebcamRoundnessPatch,
+	getWebcamRoundnessValue,
 	normalizeWebcamCropRegion,
 	resolveWebcamCorner,
 } from "../webcamOverlay";
@@ -469,22 +471,14 @@ export function WebcamSettings({
 				)}
 				<SliderControl
 					label={tSettings("effects.webcamRoundness", "Corner radius")}
-					value={
-						webcam?.shape === "circle"
-							? 100
-							: (webcam?.roundness ?? DEFAULT_WEBCAM_ROUNDNESS)
-					}
+					value={getWebcamRoundnessValue(
+						webcam?.shape,
+						webcam?.roundness ?? DEFAULT_WEBCAM_ROUNDNESS,
+					)}
 					min={0}
 					max={100}
 					step={1}
-					onChange={(v) =>
-						updateWebcam({
-							roundness: v,
-							...(webcam?.shape === "squircle" || webcam?.shape === "circle"
-								? { shape: v >= 100 ? "circle" : "squircle" }
-								: {}),
-						})
-					}
+					onChange={(v) => updateWebcam(getWebcamRoundnessPatch(v, webcam?.shape))}
 					formatValue={(v) => `${Math.round(v)}%`}
 				/>
 				{advanced && (

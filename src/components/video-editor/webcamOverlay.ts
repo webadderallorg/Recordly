@@ -38,6 +38,24 @@ export function getWebcamShapeExponent(shape?: WebcamShape): number {
 	return shape === "circle" || shape === "rectangle" ? 2 : WEBCAM_SQUIRCLE_EXPONENT;
 }
 
+/** Slider reads 100% for circles regardless of the stored roundness. */
+export function getWebcamRoundnessValue(
+	shape: WebcamShape | undefined,
+	roundness: number,
+): number {
+	return shape === "circle" ? 100 : roundness;
+}
+
+/** Slider writes keep the shape in sync: 100% is a circle, everything else a squircle. */
+export function getWebcamRoundnessPatch(
+	roundness: number,
+	shape?: WebcamShape,
+): { roundness: number; shape?: WebcamShape } {
+	const value = Math.max(0, Math.min(100, Math.round(roundness)));
+	if (shape === "rectangle") return { roundness: value };
+	return { roundness: value, shape: value >= 100 ? "circle" : "squircle" };
+}
+
 export function getWebcamClipPath(
 	roundness: number,
 	width: number,

@@ -16,6 +16,7 @@ import { useScopedT } from "../../contexts/I18nContext";
 import { useMicrophoneDevices } from "../../hooks/useMicrophoneDevices";
 import { useScreenRecorder } from "../../hooks/useScreenRecorder";
 import { useVideoDevices } from "../../hooks/useVideoDevices";
+import { getWebcamRoundnessPatch } from "../video-editor/webcamOverlay";
 import { Button } from "../ui/button";
 import { CountdownDelayIcon } from "./CountdownDelayIcon";
 import { HudInteractionContext } from "./contexts/HudInteractionContext";
@@ -504,11 +505,7 @@ function LaunchWindowContent() {
 				roundness={webcamPreviewRoundness}
 				shape={webcamPreviewShape}
 				onRoundnessChange={(value) =>
-					updateWebcamPreviewSettings(
-						value >= 100
-							? { shape: "circle", roundness: 100 }
-							: { shape: "squircle", roundness: value },
-					)
+					updateWebcamPreviewSettings(getWebcamRoundnessPatch(value))
 				}
 				setWebcamPreviewNode={setWebcamPreviewNode}
 				videoDevices={videoDevices}

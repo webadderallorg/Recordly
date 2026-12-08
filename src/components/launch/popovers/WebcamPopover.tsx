@@ -8,7 +8,7 @@ import {
 import { Slider } from "@/components/ui/slider";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import type { WebcamShape } from "../../video-editor/types";
-import { getWebcamClipPath } from "../../video-editor/webcamOverlay";
+import { getWebcamClipPath, getWebcamRoundnessValue } from "../../video-editor/webcamOverlay";
 import { WebcamUnavailable } from "../WebcamUnavailable";
 import { useLaunchPopoverCoordinator } from "./LaunchPopoverCoordinator";
 import type { DeviceOption } from "./launchPopoverTypes";
@@ -65,7 +65,7 @@ export function WebcamPopover({
 		setting: t("recording.cameraSettings", "Camera settings"),
 		value: cameraState,
 	});
-	const roundnessValue = shape === "circle" ? 100 : roundness;
+	const roundnessValue = getWebcamRoundnessValue(shape, roundness);
 
 	return (
 		<HudPopover
