@@ -1270,13 +1270,19 @@ struct DmaBufSync {
 
 fn dma_buf_sync(fd: libc::c_int, flags: u64) -> bool {
     let mut sync = DmaBufSync { flags };
+    let mut eagain_attempts = 0;
     loop {
         let rc = unsafe { libc::ioctl(fd, DMA_BUF_IOCTL_SYNC, &raw mut sync) };
         if rc == 0 {
             return true;
         }
-        if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-            return false;
+        match std::io::Error::last_os_error().raw_os_error() {
+            Some(libc::EINTR) => {}
+            Some(libc::EAGAIN) if eagain_attempts < 8 => {
+                eagain_attempts += 1;
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            _ => return false,
         }
     }
 }
@@ -1307,6 +1313,12 @@ impl MappedDmaBuf {
             return None;
         }
         let synced = dma_buf_sync(fd, DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+        if !synced {
+            unsafe {
+                libc::munmap(ptr, len);
+            }
+            return None;
+        }
         Some(Self {
             ptr,
             len,
@@ -1335,13 +1347,12 @@ fn dmabuf_slice_bounds(
     map_len: usize,
     mapoffset: u32,
     chunk_offset: u32,
-    chunk_size: u32,
     chunk_flags: i32,
     stride: i32,
     layout: FrameLayout,
 ) -> Option<(usize, usize)> {
     let corrupted = i32::try_from(pw::spa::sys::SPA_CHUNK_FLAG_CORRUPTED).unwrap_or(1);
-    if chunk_size == 0 || (chunk_flags & corrupted) != 0 {
+    if (chunk_flags & corrupted) != 0 {
         return None;
     }
     let offset = usize::try_from(mapoffset)
@@ -1387,7 +1398,6 @@ fn dmabuf_to_i420(
         map_len,
         raw.mapoffset,
         chunk.offset,
-        chunk.size,
         chunk.flags,
         chunk.stride,
         layout,
@@ -2025,17 +2035,16 @@ mod tests {
     }
 
     #[test]
-    fn dmabuf_bounds_accept_dummy_chunk_size_and_reject_corrupted_or_empty() {
+    fn dmabuf_bounds_accept_zero_chunk_size_and_reject_corrupted_or_short_map() {
         let layout = FrameLayout {
             width: 4,
             height: 2,
             bytes_per_pixel: 4,
         };
-        assert_eq!(dmabuf_slice_bounds(64, 0, 0, 1, 0, 16, layout), Some((0, 32)));
-        assert_eq!(dmabuf_slice_bounds(64, 8, 8, 1, 0, 16, layout), Some((16, 48)));
-        assert!(dmabuf_slice_bounds(64, 0, 0, 0, 0, 16, layout).is_none());
-        assert!(dmabuf_slice_bounds(64, 0, 0, 1, 1, 16, layout).is_none());
-        assert!(dmabuf_slice_bounds(31, 0, 0, 1, 0, 16, layout).is_none());
+        assert_eq!(dmabuf_slice_bounds(64, 0, 0, 0, 16, layout), Some((0, 32)));
+        assert_eq!(dmabuf_slice_bounds(64, 8, 8, 0, 16, layout), Some((16, 48)));
+        assert!(dmabuf_slice_bounds(64, 0, 0, 1, 16, layout).is_none());
+        assert!(dmabuf_slice_bounds(31, 0, 0, 0, 16, layout).is_none());
     }
 
     #[test]
