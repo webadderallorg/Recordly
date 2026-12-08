@@ -106,7 +106,7 @@ export function EditorExportMenu(props: Props) {
 		if (!exportShortcutEnabled || isExporting) return;
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.defaultPrevented || event.isComposing || event.repeat) return;
-			if (!matchesShortcut(event, OPEN_EXPORT_MENU_SHORTCUT, isMac)) return;
+			if (!matchesShortcut(event, OPEN_EXPORT_MENU_SHORTCUT, isMac, "primary")) return;
 			const target = event.target as HTMLElement | null;
 			if (
 				target instanceof HTMLInputElement ||
@@ -119,6 +119,8 @@ export function EditorExportMenu(props: Props) {
 			if (target?.closest?.('[role="dialog"]') && !contentRef.current?.contains(target))
 				return;
 			event.preventDefault();
+			// Like Escape and outside clicks, the shortcut must not close the menu during an upload.
+			if (shareBusy) return;
 			if (showExportDropdown) setShowExportDropdown(false);
 			else openExportDropdown();
 		};
@@ -128,6 +130,7 @@ export function EditorExportMenu(props: Props) {
 		exportShortcutEnabled,
 		isExporting,
 		isMac,
+		shareBusy,
 		showExportDropdown,
 		setShowExportDropdown,
 		openExportDropdown,
