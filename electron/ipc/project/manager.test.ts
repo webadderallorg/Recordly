@@ -97,7 +97,8 @@ describe("local media path policy", () => {
 
 		const { entries, warning } = await manager.listProjectLibraryEntries();
 		expect(entries.map((entry) => entry.path)).toEqual([recent]);
-		expect(warning).toContain("ENOTDIR");
+		// Windows can report ENOENT when an ancestor is a file.
+		expect(warning).toMatch(/\b(?:ENOTDIR|ENOENT)\b/);
 		await expect(manager.requireLibraryProject(recent)).resolves.toBe(recent);
 		await expect(manager.loadRecentProjectPaths()).resolves.toEqual([recent, offline]);
 	});

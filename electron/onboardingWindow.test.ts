@@ -34,6 +34,7 @@ class FakeWindow extends EventEmitter {
 	loadURL = vi.fn(async (url: string) => {
 		this.url = url;
 	});
+	loadFile = vi.fn(async () => {});
 	setBounds = vi.fn();
 	getBounds = () => ({ x: 1600, y: 10, width: 500, height: 500 });
 	show = vi.fn(() => {
@@ -379,4 +380,55 @@ it.each([
 	expect(onboarding.show).not.toHaveBeenCalled();
 	intro.webContents.emit("did-finish-load");
 	onboarding.webContents.emit("did-finish-load");
+});
+
+it("keeps the packaged renderer after the document commits while assets are still loading", async () => {
+	vi.useFakeTimers();
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	vi.stubEnv("VITE_DEV_SERVER_URL", undefined);
+	const { showOnboardingWindow } = await import("./windows");
+	const onboarding = showOnboardingWindow() as unknown as FakeWindow;
+
+	onboarding.webContents.emit("did-navigate", {}, onboarding.url, 200, "OK");
+	await vi.advanceTimersByTimeAsync(6_000);
+
+	expect(onboarding.loadFile).not.toHaveBeenCalled();
+	onboarding.webContents.emit("did-finish-load");
+	expect(onboarding.webContents.listenerCount("did-navigate")).toBe(0);
+});
+
+it("falls back when the packaged renderer document never commits", async () => {
+	vi.useFakeTimers();
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	vi.stubEnv("VITE_DEV_SERVER_URL", undefined);
+	const { showOnboardingWindow } = await import("./windows");
+	const onboarding = showOnboardingWindow() as unknown as FakeWindow;
+
+	await vi.advanceTimersByTimeAsync(6_000);
+
+	expect(onboarding.loadFile).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+		query: { windowType: "onboarding" },
+	});
+});
+
+it("falls back when the packaged renderer fails after the document commits", async () => {
+	vi.useFakeTimers();
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	vi.stubEnv("VITE_DEV_SERVER_URL", undefined);
+	const { showOnboardingWindow } = await import("./windows");
+	const onboarding = showOnboardingWindow() as unknown as FakeWindow;
+
+	onboarding.webContents.emit("did-navigate", {}, onboarding.url, 200, "OK");
+	onboarding.webContents.emit("did-fail-load", {}, -2, "ERR_FAILED", onboarding.url, true);
+	await vi.advanceTimersByTimeAsync(6_000);
+
+	expect(onboarding.loadFile).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+		query: { windowType: "onboarding" },
+	});
 });

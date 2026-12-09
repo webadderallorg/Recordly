@@ -1109,6 +1109,7 @@ function loadPackagedRendererWindow(
 			return;
 		}
 
+		webContents.removeListener("did-navigate", handleDidNavigate);
 		webContents.removeListener("did-fail-load", handleDidFailLoad);
 		webContents.removeListener("did-finish-load", handleDidFinishLoad);
 	};
@@ -1126,6 +1127,14 @@ function loadPackagedRendererWindow(
 			...details,
 		});
 		loadFromFile();
+	};
+
+	const handleDidNavigate = (_event: Electron.Event, url: string, httpResponseCode: number) => {
+		if (url === targetUrl && httpResponseCode >= 200 && httpResponseCode < 300) {
+			// Slow scripts can delay did-finish-load after the local server has responded.
+			// Keep the loopback document so features such as the export worker retain its origin.
+			clearTimeoutIfNeeded();
+		}
 	};
 
 	const handleDidFailLoad = (
@@ -1155,6 +1164,7 @@ function loadPackagedRendererWindow(
 		detachLoadListeners();
 	};
 
+	webContents.on("did-navigate", handleDidNavigate);
 	webContents.on("did-fail-load", handleDidFailLoad);
 	webContents.on("did-finish-load", handleDidFinishLoad);
 	win.once("closed", clearTimeoutIfNeeded);
