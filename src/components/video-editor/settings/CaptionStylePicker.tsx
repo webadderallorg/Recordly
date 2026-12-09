@@ -67,7 +67,10 @@ function CaptionStylePreview({
 		return () => cancelAnimationFrame(frame);
 	}, [playing]);
 	const preset = getCaptionPreset(style);
-	const fontSize = Math.max(8, Math.min(13, width * 0.1));
+	const fontSize = Math.max(
+		8,
+		Math.min(preset.uppercase ? 10.5 : 13, width * (preset.uppercase ? 0.08 : 0.1)),
+	);
 	const fontFamily = getCaptionFontFamily({ style, fontFamily: "" });
 	const settings = useMemo(
 		() => ({ ...DEFAULT_AUTO_CAPTION_SETTINGS, ...preset.settings, style }),
