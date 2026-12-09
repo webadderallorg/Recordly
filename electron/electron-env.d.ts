@@ -315,6 +315,7 @@ interface Window {
 		/** Reveals the picker window once it has painted its first state. */
 		capturePickerReady: () => void;
 		getSelectedSource: () => Promise<ProcessedDesktopSource | null>;
+		getSelectedWindowIcon: (sourceId: string) => Promise<string | null>;
 		onSelectedSourceChanged: (
 			callback: (source: ProcessedDesktopSource | null) => void,
 		) => () => void;
@@ -762,7 +763,7 @@ interface Window {
 			status: string;
 			error?: string;
 		}>;
-		getMediaPermissionStatus: () => Promise<{
+		getMediaPermissionStatus: (inspectWindowsCamera?: boolean) => Promise<{
 			success: boolean;
 			microphone: string;
 			camera: string;
@@ -1321,7 +1322,11 @@ interface Window {
 		getAppSettingWithStatus: (
 			key: string,
 		) => { success: true; found: boolean; value: unknown } | { success: false; value: null };
-		setAppSetting: (key: string, value: unknown) => boolean;
+		setAppSetting: (
+			key: string,
+			value: unknown,
+			expected?: { found: boolean; value: unknown },
+		) => boolean;
 		setHasUnsavedChanges: (hasChanges: boolean) => void;
 		setExportInProgress: (active: boolean) => void;
 		onRequestSaveBeforeClose: (callback: () => Promise<boolean>) => () => void;

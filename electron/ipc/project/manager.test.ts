@@ -111,6 +111,44 @@ describe("local media path policy", () => {
 		expect((await manager.listProjectLibraryEntries()).warning).toContain("ENOENT");
 	});
 
+	it("treats a missing default recordings folder as an empty Library without dropping recents", async () => {
+		const manager = await import("./manager");
+		const recent = path.join(tempRoot, "Recent.recordly");
+		const projects = await manager.getProjectsDirPath();
+		await fs.writeFile(
+			recent,
+			JSON.stringify({ version: 1, videoPath: "video.mp4", editor: {} }),
+		);
+		const missing = path.join(projects, "Missing.recordly");
+		await manager.saveRecentProjectPaths([recent, missing]);
+
+		const { entries, warning } = await manager.listProjectLibraryEntries();
+		expect(warning).toBeUndefined();
+		expect(entries.map((entry) => entry.path)).toEqual([recent]);
+		expect(await manager.loadRecentProjectPaths()).toEqual([recent, missing]);
+		await expect(fs.stat(path.dirname(projects))).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
+	it("preserves a missing custom recordings folder and refreshes when it returns", async () => {
+		const manager = await import("./manager");
+		const target = path.join(tempRoot, "External", "Recordings");
+		await manager.persistRecordingsDirectorySetting(target);
+
+		const { projectsDir, warning } = await manager.listProjectLibraryEntries();
+		expect(warning).toContain("Reconnect the drive");
+		await expect(fs.stat(target)).rejects.toMatchObject({ code: "ENOENT" });
+
+		const project = path.join(projectsDir, "Returned.recordly");
+		await fs.mkdir(projectsDir, { recursive: true });
+		await fs.writeFile(
+			project,
+			JSON.stringify({ version: 1, videoPath: "video.mp4", editor: {} }),
+		);
+		const refreshed = await manager.listProjectLibraryEntries();
+		expect(refreshed.warning).toBeUndefined();
+		expect(refreshed.entries.map((entry) => entry.path)).toEqual([project]);
+	});
+
 	it("reports an incomplete library when an enumerated project cannot be inspected", async () => {
 		const manager = await import("./manager");
 		const project = path.join(await manager.getProjectsDir(), "Unavailable.recordly");

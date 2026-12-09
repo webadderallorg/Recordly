@@ -151,6 +151,24 @@ it.each([
 	expect(mocks.requestMedia).not.toHaveBeenCalled();
 });
 
+it("reports Windows camera access for diagnostics from the trusted HUD", async () => {
+	Object.defineProperty(process, "platform", { value: "win32" });
+	const inspect = mocks.handlers.get("get-media-permission-status")!;
+	mocks.status.mockReturnValue("denied");
+	expect(await inspect(settingsEvent("https://example.com/"), true)).toMatchObject({
+		camera: "unknown",
+	});
+	expect(
+		await inspect(settingsEvent("http://127.0.0.1:43820/?windowType=hud-overlay"), true),
+	).toEqual({
+		success: true,
+		microphone: "unknown",
+		camera: "denied",
+	});
+	expect(mocks.status).toHaveBeenCalledExactlyOnceWith("camera");
+	expect(mocks.requestMedia).not.toHaveBeenCalled();
+});
+
 it("reports permission inspection failures without claiming access is granted", async () => {
 	const log = vi.spyOn(console, "error").mockImplementation(() => {});
 	mocks.status.mockImplementation(() => {

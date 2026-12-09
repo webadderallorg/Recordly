@@ -150,6 +150,7 @@ export function EditorShell(props: Props) {
 		cursorTelemetry: editing.cursor.normalizedCursorTelemetry,
 		recordingZoomMarkers: editing.cursor.recordingZoomMarkers,
 		cursorTelemetrySourcePath: timeline.cursorTelemetrySourcePath,
+		motion: appearance,
 		onZoomSuggested: editing.zoomCommands.handleZoomSuggested,
 	});
 	useAutoApplyDrawings({

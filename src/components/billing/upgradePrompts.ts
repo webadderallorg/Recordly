@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
+import { useScopedT } from "@/contexts/I18nContext";
 import { loadAppSetting, saveAppSetting } from "@/lib/appSettings";
-import { useOptionalBilling } from "./BillingProvider";
+import { type UpgradeReason, useOptionalBilling } from "./BillingProvider";
 
 const EXPORT_UPGRADE_PROMPT_DELAY_MS = 1_500;
 const EXPORT_UPGRADE_PROMPT_COOLDOWN_MS = 120_000;
@@ -22,6 +23,18 @@ export function isKnownFreePlan({ loading, signedIn, plan }: BillingSnapshot): b
 	if (loading) return false;
 	if (!signedIn) return true;
 	return plan != null && plan !== "pro";
+}
+
+export function useUpgradeHeading(reason: UpgradeReason | null, fallback: string) {
+	const t = useScopedT("billing");
+	switch (reason) {
+		case "share":
+			return t("upgradeHeadingShare", "Get Plus to share");
+		case "commercial":
+			return t("upgradeHeadingCommercial", "Get Plus for commercial use");
+		default:
+			return fallback;
+	}
 }
 
 /**
@@ -67,34 +80,4 @@ export function useExportUpgradePrompt() {
 	}, [cancelExportUpgradePrompt]);
 
 	return { scheduleExportUpgradePrompt, cancelExportUpgradePrompt };
-}
-
-type UsageSource = {
-	status: {
-		billing: { plan: string };
-		usage: { recordings: number; recordingLimit: number | null };
-	} | null;
-	fallbackUsage: { recordings: number } | null;
-	usagePreview: {
-		plan?: string;
-		usage?: { recordings: number; recordingLimit: number | null };
-	} | null;
-};
-
-/**
- * Shares used out of the free allowance, for labels like "Share (2/5)". Null
- * for Pro, unlimited plans, or when usage is not known yet.
- */
-export function getFreeShareUsage({
-	status,
-	fallbackUsage,
-	usagePreview,
-}: UsageSource): { used: number; limit: number } | null {
-	const plan = status?.billing.plan ?? usagePreview?.plan;
-	if (plan === "pro") return null;
-	const usage = status?.usage ?? (fallbackUsage ? null : usagePreview?.usage);
-	const used = usage?.recordings ?? fallbackUsage?.recordings;
-	const limit = usage ? usage.recordingLimit : fallbackUsage ? 5 : null;
-	if (used === undefined || limit === null || limit === undefined) return null;
-	return { used, limit };
 }

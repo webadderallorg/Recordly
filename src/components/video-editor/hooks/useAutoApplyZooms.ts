@@ -1,6 +1,6 @@
 import type { Span } from "dnd-timeline";
 import { useEffect, useRef } from "react";
-import { DEFAULT_ZOOM_BLOCK_DURATION_MS } from "../timeline/core/constants";
+import type { ZoomPresentationOptions } from "../timeline/core/zoomPresentation";
 import {
 	buildManualRecordingZoomRegions,
 	type RecordingZoomMarker,
@@ -19,6 +19,7 @@ interface Input {
 	cursorTelemetry: CursorTelemetryPoint[];
 	cursorTelemetrySourcePath: string | null;
 	recordingZoomMarkers: RecordingZoomMarker[];
+	motion?: ZoomPresentationOptions;
 	onZoomSuggested: (span: Span, focus: ZoomFocus, mode?: ZoomMode) => void;
 }
 
@@ -56,11 +57,10 @@ export function applyAutomaticZooms(input: Input): boolean {
 		cursorTelemetry: input.cursorTelemetry,
 		clipRegions: input.clipRegions,
 		totalMs: input.totalMs,
-		defaultDurationMs: Math.min(DEFAULT_ZOOM_BLOCK_DURATION_MS, input.totalMs),
-		reservedSpans: [],
+		motion: input.motion,
 	});
-	for (const suggestion of result.suggestions) {
-		input.onZoomSuggested({ start: suggestion.start, end: suggestion.end }, suggestion.focus);
+	for (const { focus, ...span } of result.suggestions) {
+		input.onZoomSuggested(span, focus);
 	}
 	return true;
 }

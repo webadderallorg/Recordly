@@ -3,13 +3,12 @@ import { hasElectronAppSettings, loadAppSetting, saveAppSetting } from "../../li
 import { normalizeCustomGradients } from "./customGradients";
 import { type ExportPreferences, normalizeExportPreferences } from "./exportPreferences";
 import {
-	getDefaultBorderRadiusPercent,
-	legacyBorderRadiusPixelsToPercent,
 	normalizePadding,
 	normalizeProjectEditor,
 	type ProjectEditorState,
 	stripPersistedDevMotionBlurSettings,
 } from "./projectPersistence";
+import { migrateLegacyBorderRadius } from "./projectPersistenceUtils";
 import {
 	type CaptureSourceKind,
 	DEFAULT_PADDING,
@@ -434,10 +433,7 @@ export function normalizeEditorPreferences(
 			? raw
 			: {
 					...raw,
-					borderRadius:
-						raw.borderRadius === 0
-							? getDefaultBorderRadiusPercent()
-							: legacyBorderRadiusPixelsToPercent(raw.borderRadius),
+					borderRadius: migrateLegacyBorderRadius(raw.borderRadius),
 				};
 
 	const { padding: _sharedPadding, ...normalizedControls } = normalizeEditorControls(controls, {

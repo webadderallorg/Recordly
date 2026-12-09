@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 	geometry: vi.fn(),
 	setHudRecordingPreparationActive: vi.fn(),
 	showOnboardingWindow: vi.fn(),
+	getHudOverlayWindow: vi.fn(),
 }));
 vi.mock("electron", () => ({
 	ipcMain: {
@@ -29,6 +30,7 @@ vi.mock("electron", () => ({
 vi.mock("node:child_process", () => ({ execFile: mocks.exec }));
 vi.mock("node:util", () => ({ promisify: () => mocks.exec }));
 vi.mock("../../windows", () => ({
+	getHudOverlayWindow: mocks.getHudOverlayWindow,
 	setHudRecordingPreparationActive: mocks.setHudRecordingPreparationActive,
 	showOnboardingWindow: mocks.showOnboardingWindow,
 }));
@@ -203,6 +205,51 @@ it("Wayland starts unselected and prepares its portal only after an explicit pic
 	expect(picker.create).not.toHaveBeenCalled();
 	expect(mocks.sources).not.toHaveBeenCalled();
 });
+
+function hudIconFixture() {
+	pickerFixture();
+	mocks.selected = { id: "window:101:0", name: "Selected window" };
+	const mainFrame = {};
+	const sender = { mainFrame };
+	mocks.getHudOverlayWindow.mockReturnValue({ webContents: sender });
+	const request = mocks.handlers.get("get-selected-window-icon")!;
+	const readIcon = () => request({ sender, senderFrame: mainFrame }, "window:101:0");
+	return { request, readIcon, sender };
+}
+
+it("returns only the selected window icon to the HUD main frame", async () => {
+	const { request, readIcon, sender } = hudIconFixture();
+	await expect(request({ sender, senderFrame: {} }, "window:101:0")).resolves.toBeNull();
+	await expect(
+		request({ sender, senderFrame: sender.mainFrame }, "window:102:0"),
+	).resolves.toBeNull();
+	expect(mocks.sources).not.toHaveBeenCalled();
+
+	const resize = vi.fn(() => ({ toDataURL: () => "data:image/png;base64,icon" }));
+	mocks.sources.mockResolvedValueOnce([
+		{ id: "window:102:0" },
+		{ id: "window:101:0", appIcon: { isEmpty: () => false, resize } },
+	]);
+	await expect(readIcon()).resolves.toBe("data:image/png;base64,icon");
+	expect(resize).toHaveBeenCalledWith({ width: 40 });
+});
+
+it("keeps selection usable when icon enumeration fails or the source changes mid-lookup", async () => {
+	const { readIcon } = hudIconFixture();
+	const selected = mocks.selected;
+	mocks.sources.mockRejectedValueOnce(new Error("Icon lookup failed"));
+	await expect(readIcon()).resolves.toBeNull();
+	expect(mocks.handlers.get("get-selected-source")!()).toBe(selected);
+
+	const resize = vi.fn();
+	mocks.sources.mockImplementationOnce(async () => {
+		mocks.selected = { id: "screen:1:0", name: "Screen" };
+		return [{ id: "window:101:0", appIcon: { isEmpty: () => false, resize } }];
+	});
+	await expect(readIcon()).resolves.toBeNull();
+	expect(resize).not.toHaveBeenCalled();
+});
+
 it("hides the full-screen NVIDIA overlay window from Windows window sources", async () => {
 	Object.defineProperty(process, "platform", { value: "win32" });
 	mocks.sources.mockResolvedValue([

@@ -95,6 +95,22 @@ export function scaleTimelineRange(
 	return { start, end: start + scaledSpan };
 }
 
+export function resizeTimelineRange(
+	range: Range,
+	previousTotalMs: number,
+	totalMs: number,
+	minimumSpanMs: number,
+): Range {
+	if (
+		totalMs <= 0 ||
+		previousTotalMs <= 0 ||
+		(range.start <= 0 && range.end >= previousTotalMs)
+	) {
+		return createInitialRange(totalMs);
+	}
+	return scaleTimelineRange(range, totalMs, minimumSpanMs, 1);
+}
+
 export function normalizeWheelDeltaToPixels(delta: number, deltaMode: number) {
 	if (deltaMode === 1) {
 		return delta * 16;

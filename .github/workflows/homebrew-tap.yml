@@ -10,7 +10,6 @@ on:
       tap_repo:
         description: "Tap repository in owner/repo format"
         required: false
-        default: "webadderall/homebrew-tap"
         type: string
 
 permissions:
@@ -20,25 +19,20 @@ jobs:
   update-tap:
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-      TAP_REPO: ${{ github.event.inputs.tap_repo || vars.HOMEBREW_TAP_REPO || 'webadderall/homebrew-tap' }}
+      GH_TOKEN: ${{ github.token }}
+      TAP_REPO: ${{ inputs.tap_repo || vars.HOMEBREW_TAP_REPO || 'webadderall/homebrew-tap' }}
       AUTO_MERGE_TAP_PR: ${{ vars.HOMEBREW_TAP_AUTO_MERGE || 'true' }}
     steps:
-      - name: Validate token
-        run: |
-          if [ -z "${GH_TOKEN}" ]; then
-            echo "HOMEBREW_TAP_TOKEN secret is not set."
-            exit 1
-          fi
-
       - name: Resolve release tag
         id: tag
         shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
-          TAG="${{ github.event.inputs.tag }}"
-
-          if [ -z "$TAG" ]; then
-            echo "Release tag is empty"
+          set -euo pipefail
+          latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$TAG" != "$latest_tag" ]]; then
+            echo "::error::Homebrew requires the latest published stable release ($latest_tag)."
             exit 1
           fi
 
@@ -79,13 +73,30 @@ jobs:
 
       - name: Clone tap repository
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
-          gh repo clone "$TAP_REPO" /tmp/homebrew-tap
-          git -C /tmp/homebrew-tap remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${TAP_REPO}.git"
+          set -euo pipefail
+          if [[ ! "$TAP_REPO" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::The tap repository must be in owner/repo format."
+            exit 1
+          fi
+          if [[ -z "$GH_TOKEN" ]] || ! gh api user --silent; then
+            echo "::error::HOMEBREW_TAP_TOKEN is missing or invalid."
+            exit 1
+          fi
+          if [[ "$(gh api "repos/$TAP_REPO" --jq .permissions.push)" != "true" ]]; then
+            echo "::error::HOMEBREW_TAP_TOKEN needs write access to $TAP_REPO."
+            exit 1
+          fi
+          gh auth setup-git --hostname github.com
+          git clone "https://github.com/$TAP_REPO.git" /tmp/homebrew-tap
 
       - name: Update cask file
         id: update
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           set -euo pipefail
           cd /tmp/homebrew-tap
@@ -124,14 +135,14 @@ jobs:
           sed -i "s#__ARM_FILE__#${{ steps.sha.outputs.arm_file }}#g" Casks/recordly.rb
           sed -i "s#__INTEL_FILE__#${{ steps.sha.outputs.intel_file }}#g" Casks/recordly.rb
 
-          if git diff --quiet; then
+          git add Casks/recordly.rb
+          if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/recordly.rb
           git commit -m "chore(cask): update recordly to ${{ steps.tag.outputs.tag }}"
           git push --force-with-lease origin "$BRANCH"
 
@@ -142,21 +153,33 @@ jobs:
         if: steps.update.outputs.changed == 'true'
         id: pr
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+          CASK_BRANCH: ${{ steps.update.outputs.branch }}
+          SHA_ARM: ${{ steps.sha.outputs.arm }}
+          SHA_INTEL: ${{ steps.sha.outputs.intel }}
         run: |
+          set -euo pipefail
           cd /tmp/homebrew-tap
 
-          PR_NUMBER=$(gh pr list --head "${{ steps.update.outputs.branch }}" --json number --jq '.[0].number // empty')
+          PR_NUMBER=$(gh pr list --repo "$TAP_REPO" --head "$CASK_BRANCH" --json number --jq '.[0].number // empty')
           if [ -n "$PR_NUMBER" ]; then
-            echo "PR already exists for ${{ steps.update.outputs.branch }} (#$PR_NUMBER)"
+            echo "PR already exists for $CASK_BRANCH (#$PR_NUMBER)"
             echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
+          body_file="$(mktemp)"
+          trap 'rm -f "$body_file"' EXIT
+          printf 'Automated cask update for %s.\n\n- arm64 sha256: `%s`\n- x64 sha256: `%s`\n' \
+            "$RELEASE_TAG" "$SHA_ARM" "$SHA_INTEL" > "$body_file"
+
           PR_URL=$(gh pr create \
-            --title "chore(cask): update recordly to ${{ steps.tag.outputs.tag }}" \
-            --body "Automated cask update for ${{ steps.tag.outputs.tag }}.\n\n- arm64 sha256: \\`${{ steps.sha.outputs.arm }}\\`\n- x64 sha256: \\`${{ steps.sha.outputs.intel }}\\`" \
-            --head "${{ steps.update.outputs.branch }}" \
-            --base main)
+            --repo "$TAP_REPO" \
+            --title "chore(cask): update recordly to $RELEASE_TAG" \
+            --body-file "$body_file" \
+            --head "$CASK_BRANCH")
 
           PR_NUMBER=$(echo "$PR_URL" | sed -E 's#.*/pull/([0-9]+).*#\1#')
           echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
@@ -164,6 +187,8 @@ jobs:
       - name: Auto-merge tap PR
         if: steps.update.outputs.changed == 'true' && env.AUTO_MERGE_TAP_PR == 'true'
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           cd /tmp/homebrew-tap
 

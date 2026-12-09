@@ -8,10 +8,20 @@ const state = vi.hoisted(() => ({
 	setPricingOpen: vi.fn(),
 }));
 vi.mock("./BillingProvider", () => ({ useBilling: () => state.billing }));
-vi.mock("@/contexts/I18nContext", () => ({
-	useI18n: () => ({ locale: "en", t: (_key: string, fallback: string) => fallback }),
-	useScopedT: () => (_key: string, fallback: string) => fallback,
-}));
+vi.mock("@/contexts/I18nContext", async () => {
+	const { translateForLocale } = await import("@/i18n/messages");
+	type Vars = Record<string, string | number>;
+	return {
+		useI18n: () => ({
+			locale: "en",
+			t: (key: string, fallback?: string, vars?: Vars) =>
+				translateForLocale("en", key, fallback, vars),
+		}),
+		useScopedT: (scope: string) => (key: string, fallback?: string, vars?: Vars) =>
+			translateForLocale("en", `${scope}.${key}`, fallback, vars),
+	};
+});
+
 import { SplitPricingModal } from "./SplitPricingModal";
 
 const price = { interval: "monthly", currency: "usd", unitAmount: 900 };
@@ -20,7 +30,8 @@ function primary(node: ReactNode): PrimaryAction | undefined {
 	if (Array.isArray(node)) return node.map(primary).find(Boolean);
 	if (!isValidElement<{ children?: ReactNode; className?: string; onPress?: () => void }>(node))
 		return undefined;
-	if (node.props.className === "split-upgrade-cta") return node.props as PrimaryAction;
+	if (node.props.className?.split(" ").includes("split-upgrade-cta"))
+		return node.props as PrimaryAction;
 	return primary(node.props.children);
 }
 beforeEach(() => {
@@ -45,7 +56,10 @@ beforeEach(() => {
 		needsSignIn: false,
 		refresh: state.refresh,
 		startBilling: state.startBilling,
-		awaitingCheckout: false,
+		pendingCheckoutInterval: null,
+		billingInterval: "monthly",
+		setBillingInterval: vi.fn(),
+		pricingReason: "general",
 	};
 });
 function billing(fields: Record<string, unknown>) {
@@ -81,17 +95,17 @@ it("refreshes an active plan when subscription management is unavailable", () =>
 	expect(state.startBilling).not.toHaveBeenCalled();
 });
 it("keeps the pending-payment refresh label", () => {
-	state.billing.awaitingCheckout = true;
+	state.billing.pendingCheckoutInterval = "monthly";
 	const action = button();
 	expect(action.children).toBe("Check payment status");
 	action.onPress();
 	expect(state.refresh).toHaveBeenCalledOnce();
 });
-it("keeps verified checkout on Get Started", () => {
+it("labels verified checkout as Continue to checkout", () => {
 	billing({ checkoutAvailable: true, checkoutIntervals: ["monthly"], prices: [price] });
 	state.billing.catalog = { prices: [price] };
 	const action = button();
-	expect(action.children).toBe("Get Started");
+	expect(action.children).toBe("Continue to checkout");
 	action.onPress();
 	expect(state.startBilling).toHaveBeenCalledWith("checkout", "monthly");
 	expect(state.refresh).not.toHaveBeenCalled();
@@ -102,7 +116,7 @@ it.each(["loading", "catalogLoading"])("keeps verified checkout usable during %s
 	state.billing[pending] = true;
 	const tree = SplitPricingModal({ onSignIn: vi.fn() });
 	const action = primary(tree);
-	expect(action).toMatchObject({ children: "Get Started", isDisabled: false });
+	expect(action).toMatchObject({ children: "Continue to checkout", isDisabled: false });
 	expect(notices(tree)).toEqual([]);
 	action?.onPress();
 	expect(state.startBilling).toHaveBeenCalledWith("checkout", "monthly");
@@ -118,7 +132,7 @@ it("keeps sign-in ahead of retry for signed-out users", () => {
 	state.billing.user = null;
 	const signIn = vi.fn(),
 		action = button(signIn);
-	expect(action.children).toBe("Get Started");
+	expect(action.children).toBe("Sign in to upgrade");
 	action.onPress();
 	expect(signIn).toHaveBeenCalledOnce();
 	expect(state.refresh).not.toHaveBeenCalled();
@@ -133,7 +147,7 @@ function notices(node: ReactNode): string[] {
 }
 it("shows one payment notice, not a stale checkout prompt, after an unfinished checkout", () => {
 	billing({ subscriptionStatus: "incomplete", portalAvailable: true });
-	state.billing.awaitingCheckout = true;
+	state.billing.pendingCheckoutInterval = "monthly";
 	const tree = SplitPricingModal({ onSignIn: vi.fn() });
 	expect(notices(tree)).toEqual([
 		"Your payment didn’t go through. Update your payment method to start Plus.",
@@ -145,4 +159,111 @@ it("shows the billing error instead of a status notice", () => {
 	state.billing.error = "Could not reach cloud billing.";
 	expect(notices(SplitPricingModal({ onSignIn: vi.fn() }))).toHaveLength(1);
 	expect(notices(SplitPricingModal({ onSignIn: vi.fn() }))[0]).toContain("couldn’t connect");
+});
+type Picker = { value: string; savings: number | null; onChange: (interval: string) => void };
+function picker(node: ReactNode): Picker | undefined {
+	if (Array.isArray(node)) return node.map(picker).find(Boolean);
+	if (!isValidElement<{ children?: ReactNode }>(node)) return undefined;
+	if (typeof node.type === "function" && node.type.name === "IntervalPicker")
+		return node.props as unknown as Picker;
+	return picker(node.props.children);
+}
+const yearly = { interval: "yearly", currency: "usd", unitAmount: 8640 };
+it("offers yearly billing once the server verifies it and checks out the picked plan", () => {
+	billing({
+		checkoutAvailable: true,
+		checkoutIntervals: ["monthly", "yearly"],
+		prices: [price, yearly],
+	});
+	state.billing.catalog = { prices: [price, yearly] };
+	state.billing.billingInterval = "yearly";
+	const tree = SplitPricingModal({ onSignIn: vi.fn() });
+	const choice = picker(tree);
+	expect(choice?.value).toBe("yearly");
+	expect(choice?.savings).toBe(20);
+	choice?.onChange("monthly");
+	expect(state.billing.setBillingInterval).toHaveBeenCalledWith("monthly");
+	primary(tree)?.onPress();
+	expect(state.startBilling).toHaveBeenCalledWith("checkout", "yearly");
+});
+it("stays on monthly without a picker when the server cannot check out yearly", () => {
+	billing({ checkoutAvailable: true, checkoutIntervals: ["monthly"], prices: [price, yearly] });
+	state.billing.catalog = { prices: [price, yearly] };
+	state.billing.billingInterval = "yearly";
+	const tree = SplitPricingModal({ onSignIn: vi.fn() });
+	expect(picker(tree)).toBeUndefined();
+	primary(tree)?.onPress();
+	expect(state.startBilling).toHaveBeenCalledWith("checkout", "monthly");
+});
+
+function texts(node: ReactNode): string[] {
+	if (typeof node === "string") return [node];
+	if (Array.isArray(node)) return node.flatMap(texts);
+	if (!isValidElement<{ children?: ReactNode }>(node)) return [];
+	const type = node.type;
+	if (typeof type === "function" && type.name === "PlanPrice")
+		return texts((type as (props: unknown) => ReactNode)(node.props));
+	if (typeof type === "function" && type.name === "IntervalPicker") return [];
+	return texts(node.props.children);
+}
+function checkoutReady(prices: unknown[]) {
+	billing({ checkoutAvailable: true, checkoutIntervals: ["monthly", "yearly"], prices });
+	state.billing.catalog = { prices };
+}
+it.each([
+	["share", "Get Plus to share", "Unlimited links with 1080p playback"],
+	["commercial", "Get Plus for commercial use", "Use Recordly for commercial projects"],
+	["general", "Upgrade to Plus", "Use Recordly for commercial projects"],
+])("uses the heading and lead benefit for a %s upgrade", (reason, heading, firstBenefit) => {
+	checkoutReady([price]);
+	state.billing.pricingReason = reason;
+	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
+	expect(all).toContain(heading);
+	expect(all).toContain("For professionals and small teams");
+	const benefits = [
+		"Use Recordly for commercial projects",
+		"Unlimited links with 1080p playback",
+		"Store everything on the cloud",
+	];
+	expect(all.filter((text) => benefits.includes(text))[0]).toBe(firstBenefit);
+});
+it("shows the annual charge as the main yearly price", () => {
+	checkoutReady([
+		{ ...price, unitAmount: 1800 },
+		{ interval: "yearly", currency: "usd", unitAmount: 10800 },
+	]);
+	state.billing.billingInterval = "yearly";
+	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
+	expect(all).toContain("$108");
+	expect(all).not.toContain("/month");
+	expect(all).not.toContain("$18");
+	expect(all).toContain("Billed yearly");
+	expect(all).not.toContain("$9");
+});
+it("keeps the upfront and renewal charges visible for an introductory yearly price", () => {
+	checkoutReady([
+		price,
+		{ ...yearly, unitAmount: 10800, regularUnitAmount: 14400, promotion: "early_bird" },
+	]);
+	state.billing.billingInterval = "yearly";
+	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
+	expect(all).toContain("$108");
+	expect(all).not.toContain("/month");
+	expect(all).toContain("first year");
+	expect(all).toContain("Then $144/year");
+});
+it("states the renewal price and early bird end for an intro discount", () => {
+	checkoutReady([{ ...price, regularUnitAmount: 1500, promotion: "early_bird" }]);
+	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
+	expect(all).toContain("Then $15/month");
+	expect(all).toContain("Early bird price ends with Recordly 2.0");
+	expect(all).toContain("first month");
+});
+it("shows the active plan heading even when pricing was opened from a feature", () => {
+	billing({ plan: "pro", portalAvailable: true });
+	state.billing.pricingReason = "share";
+	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
+	expect(all).toContain("Plus");
+	expect(all).not.toContain("Get Plus to share");
+	expect(all).not.toContain("For professionals and small teams");
 });

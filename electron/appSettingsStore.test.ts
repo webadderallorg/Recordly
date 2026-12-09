@@ -25,6 +25,7 @@ vi.mock("node:fs", () => ({
 }));
 vi.mock("./ipc/constants", () => ({ APP_SETTINGS_FILE: "/test/app-settings.json" }));
 vi.mock("./ipc/utils", () => ({ parseJsonWithByteOrderMark: JSON.parse }));
+vi.mock("proper-lockfile", () => ({ lockSync: () => () => undefined }));
 
 import {
 	readAppSetting,
@@ -125,6 +126,16 @@ it("preserves unrelated settings when a preference writer updates a valid file",
 		"utf-8",
 	);
 	expect(files.rename).toHaveBeenCalledWith(expect.any(String), "/test/app-settings.json");
+});
+
+it("does not overwrite a setting changed since the renderer read it", () => {
+	files.read.mockReturnValue('{"folders":["other"]}');
+	expect(writeAppSetting("folders", ["mine"], { found: false, value: null })).toBe(false);
+	expect(writeAppSetting("folders", ["mine"], { found: true, value: [] })).toBe(false);
+	expect(files.write).not.toHaveBeenCalled();
+	expect(writeAppSetting("folders", ["other", "mine"], { found: true, value: ["other"] })).toBe(
+		true,
+	);
 });
 
 const realFs = await vi.importActual<typeof import("node:fs")>("node:fs");

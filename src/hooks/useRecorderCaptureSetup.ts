@@ -146,15 +146,28 @@ export function useRecorderCaptureSetup(
 			);
 			pendingNativeCleanupPath.current = null;
 		}
-		const platform = await window.electronAPI.getPlatform();
+		const [platform, selectedSource] = await Promise.all([
+			window.electronAPI.getPlatform(),
+			window.electronAPI.getSelectedSource(),
+		]);
 		hideEditorOverlayCursorByDefault.current = false;
-		const selectedSource = await window.electronAPI.getSelectedSource();
 		if (!selectedSource) {
 			alert(translate("notifications.selectSource", "Please select a source to record"));
 			return null;
 		}
 		const windowSource = isWindowCaptureSource(selectedSource);
 		captureSourceKind.current = windowSource ? "window" : "screen";
+
+		// The availability probe does not depend on permissions, so overlap the two.
+		const nativeWindowsCheck =
+			platform === "win32" &&
+			!windowSource &&
+			shouldUseNativeWindowsCaptureForSource(selectedSource) &&
+			typeof window.electronAPI.isNativeWindowsCaptureAvailable === "function"
+				? window.electronAPI.isNativeWindowsCaptureAvailable()
+				: null;
+		// Awaited below; this only keeps an early return from leaving a rejection unhandled.
+		nativeWindowsCheck?.catch(() => undefined);
 
 		const permissionsReady = await preparePermissions();
 		if (!permissionsReady) {
@@ -174,15 +187,9 @@ export function useRecorderCaptureSetup(
 			typeof window.electronAPI.startNativeScreenRecording === "function";
 
 		let useNativeWindowsCapture = platform === "win32" && windowSource;
-		if (
-			platform === "win32" &&
-			!windowSource &&
-			shouldUseNativeWindowsCaptureForSource(selectedSource) &&
-			typeof window.electronAPI.isNativeWindowsCaptureAvailable === "function"
-		) {
+		if (nativeWindowsCheck) {
 			try {
-				const nativeWindowsResult =
-					await window.electronAPI.isNativeWindowsCaptureAvailable();
+				const nativeWindowsResult = await nativeWindowsCheck;
 				useNativeWindowsCapture = nativeWindowsResult.available;
 				if (!useNativeWindowsCapture && !hasShownNativeWindowsFallbackToast.current) {
 					void logNativeCaptureDiagnostics("is-native-windows-capture-available");
