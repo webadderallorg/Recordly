@@ -82,6 +82,8 @@
 	},
 	"updates": {
 		"download": "下載更新",
+		"updateAndRestart": "更新並重新啟動",
+		"preparing": "正在準備更新…",
 		"actionFailed": "無法更新。請再試一次。",
 		"notification": "應用程式更新",
 		"backgroundProgress": "正在背景下載 Recordly {{version}} · {{progress}}",

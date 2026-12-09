@@ -82,6 +82,8 @@
 	},
 	"updates": {
 		"download": "Scarica aggiornamento",
+		"updateAndRestart": "Aggiorna e riavvia",
+		"preparing": "Preparazione dell’aggiornamento…",
 		"actionFailed": "Impossibile aggiornare. Riprova.",
 		"notification": "Aggiornamento dell’app",
 		"backgroundProgress": "Download di Recordly {{version}} in background · {{progress}}",

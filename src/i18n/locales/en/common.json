@@ -82,6 +82,8 @@
 	},
 	"updates": {
 		"download": "Download update",
+		"updateAndRestart": "Update and restart",
+		"preparing": "Preparing update…",
 		"actionFailed": "Could not update. Try again.",
 		"notification": "App update",
 		"backgroundProgress": "Downloading Recordly {{version}} in the background · {{progress}}",
