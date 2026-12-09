@@ -9,6 +9,7 @@ const outputPath = path.join(releaseRoot, outputFileName);
 const releaseArtifactExtensions = new Set([
 	".AppImage",
 	".blockmap",
+	".deb",
 	".dmg",
 	".exe",
 	".zip",

@@ -5,10 +5,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 
-const executablePath = process.argv[2];
+const [executablePath, mode] = process.argv.slice(2);
+const installedDeb = mode === "--installed-deb";
 if (!executablePath) {
 	throw new Error(
-		"Usage: npm run smoke:packaged-onboarding -- <path-to-packaged-Recordly-executable>",
+		"Usage: npm run smoke:packaged-onboarding -- <path-to-packaged-Recordly-executable> [--installed-deb]",
 	);
 }
 
@@ -31,6 +32,7 @@ async function checkStartup(label, freshInstall, returning = false) {
 			`--user-data-dir=${profile}`,
 			"--lang=en",
 			"--mute-audio",
+			...(installedDeb ? ["--disable-gpu"] : []),
 			"--remote-debugging-address=127.0.0.1",
 			"--remote-debugging-port=0",
 		],
@@ -121,7 +123,22 @@ async function checkStartup(label, freshInstall, returning = false) {
 			await expect(
 				navigation.getByRole("button", { name: "Account", exact: true }),
 			).toHaveAttribute("aria-current", "page");
-			if (process.platform === "darwin") {
+			if (installedDeb) {
+				await welcome
+					.getByRole("button", { name: "Continue as guest", exact: true })
+					.click();
+				await expect
+					.poll(
+						async () => {
+							const hud = findWindow("hud-overlay");
+							return hud
+								?.getByRole("button", { name: "Record", exact: true })
+								.isVisible();
+						},
+						{ timeout: 30_000 },
+					)
+					.toBe(true);
+			} else if (process.platform === "darwin") {
 				await expect(
 					navigation.getByRole("button", { name: "Permissions", exact: true }),
 				).toBeVisible();
@@ -153,32 +170,36 @@ async function checkStartup(label, freshInstall, returning = false) {
 try {
 	await writeSettings({ "recordly.locale": "en" });
 	await checkStartup("Clean first run", true);
-	const firstRun = await readSettings();
-	if (process.platform === "darwin" || process.platform === "win32")
-		expect(firstRun[introKey]).toEqual(expect.any(String));
-	expect(firstRun[completedKey]).not.toBe(true);
+	if (installedDeb) {
+		expect((await readSettings())[completedKey]).toBe(true);
+	} else {
+		const firstRun = await readSettings();
+		if (process.platform === "darwin" || process.platform === "win32")
+			expect(firstRun[introKey]).toEqual(expect.any(String));
+		expect(firstRun[completedKey]).not.toBe(true);
 
-	await writeSettings({ ...firstRun, [pendingKey]: true });
-	await checkStartup("Relaunch with permission setup pending", false);
-	const interrupted = await readSettings();
-	expect(interrupted[pendingKey]).toBe(true);
-	expect(interrupted[completedKey]).not.toBe(true);
+		await writeSettings({ ...firstRun, [pendingKey]: true });
+		await checkStartup("Relaunch with permission setup pending", false);
+		const interrupted = await readSettings();
+		expect(interrupted[pendingKey]).toBe(true);
+		expect(interrupted[completedKey]).not.toBe(true);
 
-	await writeSettings({ ...interrupted, [pendingKey]: false, [completedKey]: true });
-	await checkStartup("Existing profile on the same installation", false, true);
-	await writeSettings({
-		...interrupted,
-		[pendingKey]: false,
-		[completedKey]: true,
-		[introKey]: "older-installation",
-	});
-	await checkStartup("Existing profile after an update", true, true);
-	await writeSettings({
-		"recordly.locale": "en",
-		"recordly.editor.preferences": { zoomDepth: 3 },
-		[introKey]: "older-installation",
-	});
-	await checkStartup("Legacy profile after an update", true, true);
+		await writeSettings({ ...interrupted, [pendingKey]: false, [completedKey]: true });
+		await checkStartup("Existing profile on the same installation", false, true);
+		await writeSettings({
+			...interrupted,
+			[pendingKey]: false,
+			[completedKey]: true,
+			[introKey]: "older-installation",
+		});
+		await checkStartup("Existing profile after an update", true, true);
+		await writeSettings({
+			"recordly.locale": "en",
+			"recordly.editor.preferences": { zoomDepth: 3 },
+			[introKey]: "older-installation",
+		});
+		await checkStartup("Legacy profile after an update", true, true);
+	}
 } finally {
 	await rm(profile, { recursive: true, force: true });
 }
