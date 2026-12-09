@@ -228,11 +228,11 @@ it.each([
 	];
 	expect(all.filter((text) => benefits.includes(text))[0]).toBe(firstBenefit);
 });
-it("shows the official licence terms when the billing portal is the primary action", () => {
+it("keeps the official billing portal action without adding a licence footer", () => {
 	billing({ portalAvailable: true });
 	const tree = SplitPricingModal({ onSignIn: vi.fn() });
 	expect(primary(tree)?.children).toBe("Manage subscription");
-	expect(texts(tree)).toContain(
+	expect(texts(tree)).not.toContain(
 		"Commercial use of the official Recordly 2.0 binary requires Plus. Self-built versions remain AGPLv3.",
 	);
 });
@@ -246,18 +246,17 @@ it("offers cloud benefits to self-built users without implying commercial use ne
 	expect(all).not.toContain("Get Plus for commercial use");
 	expect(all).not.toContain("Use Recordly for commercial projects");
 });
-it("shows the annual charge as the main yearly price", () => {
+it("shows the monthly equivalent above the full annual charge", () => {
 	checkoutReady([
 		{ ...price, unitAmount: 1800 },
 		{ interval: "yearly", currency: "usd", unitAmount: 10800 },
 	]);
 	state.billing.billingInterval = "yearly";
 	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
-	expect(all).toContain("$108");
-	expect(all).not.toContain("/month");
+	expect(all).toContain("$9");
+	expect(all).toContain("/month");
 	expect(all).not.toContain("$18");
-	expect(all).toContain("Billed yearly");
-	expect(all).not.toContain("$9");
+	expect(all).toContain("$108 billed yearly");
 });
 it("keeps the upfront and renewal charges visible for an introductory yearly price", () => {
 	checkoutReady([

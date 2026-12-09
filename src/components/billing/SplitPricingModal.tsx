@@ -47,11 +47,15 @@ function PlanPrice({ price }: { price: CloudBillingPrice }) {
 			? t("thenYearly", "Then {{price}}/year", { price: regularPrice })
 			: t("thenMonthly", "Then {{price}}/month", { price: regularPrice })
 		: null;
+	const yearlyMonthlyRate = yearly && introPeriod === null;
+	const headlinePrice = yearlyMonthlyRate
+		? formatPrice({ ...price, unitAmount: Math.round(price.unitAmount / 12) }, locale)
+		: amount;
 	return (
 		<div className="pricing-price-offer">
 			<p className="text-sm font-medium text-foreground">
-				<span className="pricing-price">{amount}</span>
-				{!yearly && (
+				<span className="pricing-price">{headlinePrice}</span>
+				{(!yearly || yearlyMonthlyRate) && (
 					<>
 						{introPeriod && " "}
 						<span
@@ -68,7 +72,7 @@ function PlanPrice({ price }: { price: CloudBillingPrice }) {
 			</p>
 			{yearly && (
 				<p className="split-upgrade-copy text-[0.5625rem] leading-tight text-muted">
-					{introPeriod ?? t("perYear", "Billed yearly")}
+					{introPeriod ?? t("billedYearly", "{{price}} billed yearly", { price: amount })}
 				</p>
 			)}
 			{renewal && (
@@ -370,14 +374,6 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 								>
 									{actionLabel}
 								</Button>
-								{officialRelease && (
-									<p className="text-xs text-muted">
-										{t(
-											"officialCommercialUseNotice",
-											"Commercial use of the official Recordly 2.0 binary requires Plus. Self-built versions remain AGPLv3.",
-										)}
-									</p>
-								)}
 								{paymentPending && canReturnToCheckout && (
 									<Button
 										variant="ghost"
