@@ -37,6 +37,7 @@ function primary(node: ReactNode): PrimaryAction | undefined {
 beforeEach(() => {
 	vi.clearAllMocks();
 	state.billing = {
+		officialRelease: true,
 		status: {
 			billing: {
 				plan: "free",
@@ -226,6 +227,24 @@ it.each([
 		"Store everything on the cloud",
 	];
 	expect(all.filter((text) => benefits.includes(text))[0]).toBe(firstBenefit);
+});
+it("shows the official licence terms when the billing portal is the primary action", () => {
+	billing({ portalAvailable: true });
+	const tree = SplitPricingModal({ onSignIn: vi.fn() });
+	expect(primary(tree)?.children).toBe("Manage subscription");
+	expect(texts(tree)).toContain(
+		"Commercial use of the official Recordly 2.0 binary requires Plus. Self-built versions remain AGPLv3.",
+	);
+});
+it("offers cloud benefits to self-built users without implying commercial use needs Plus", () => {
+	checkoutReady([price]);
+	state.billing.officialRelease = false;
+	state.billing.pricingReason = "commercial";
+	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
+	expect(all).toContain("Upgrade to Plus");
+	expect(all).toContain("Unlimited links with 1080p playback");
+	expect(all).not.toContain("Get Plus for commercial use");
+	expect(all).not.toContain("Use Recordly for commercial projects");
 });
 it("shows the annual charge as the main yearly price", () => {
 	checkoutReady([
