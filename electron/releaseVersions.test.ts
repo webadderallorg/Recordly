@@ -18,18 +18,19 @@ const release = (tag = "v1.4.0", name = "Recordly-arm64.dmg") => ({
 	],
 });
 
+const releaseWithMetadata = (tag: string, metadata: string) => {
+	const entry = release(tag);
+	entry.assets.push(...release(tag, metadata).assets);
+	return entry;
+};
+
 it("finds the right update when official, AGPL and beta releases are interleaved", async () => {
-	const withMetadata = (tag: string, metadata: string) => {
-		const entry = release(tag);
-		entry.assets.push(...release(tag, metadata).assets);
-		return entry;
-	};
 	const fetcher = vi.fn(async () =>
 		Response.json([
-			withMetadata("v2.0.3-beta.1", "beta-mac.yml"),
-			withMetadata("v2.0.2", "latest-mac.yml"),
-			withMetadata("v2.0.1", "official-mac.yml"),
-			withMetadata("v2.0.1-beta.1", "beta-mac.yml"),
+			releaseWithMetadata("v2.0.3-beta.1", "beta-mac.yml"),
+			releaseWithMetadata("v2.0.2", "latest-mac.yml"),
+			releaseWithMetadata("v2.0.1", "official-mac.yml"),
+			releaseWithMetadata("v2.0.1-beta.1", "beta-mac.yml"),
 		]),
 	);
 	for (const [channel, version] of [
@@ -44,15 +45,26 @@ it("finds the right update when official, AGPL and beta releases are interleaved
 	}
 });
 
+it("finds a higher compatible version on the next release page", async () => {
+	const older = releaseWithMetadata("v2.0.1", "official-mac.yml");
+	const firstPage = [older, ...Array.from({ length: 99 }, (_, i) => release(`v1.0.${i}`))];
+	const secondPage = [releaseWithMetadata("v2.0.2", "official-mac.yml")];
+	const fetcher = vi
+		.fn()
+		.mockResolvedValueOnce(Response.json(firstPage))
+		.mockResolvedValueOnce(Response.json(secondPage));
+	await expect(findReleaseUpdateFeed("darwin", "arm64", "official", fetcher)).resolves.toEqual({
+		url: "https://github.com/webadderallorg/Recordly/releases/download/v2.0.2/",
+		channel: "official",
+	});
+	expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
 it.each([
 	"v2.0.0-beta.1a",
 	"v2.0.0-beta.10",
 ])("selects %s over beta.2 using SemVer precedence", async (newer) => {
-	const entries = ["v2.0.0-beta.2", newer].map((tag) => {
-		const entry = release(tag);
-		entry.assets.push(...release(tag, "beta-mac.yml").assets);
-		return entry;
-	});
+	const entries = ["v2.0.0-beta.2", newer].map((tag) => releaseWithMetadata(tag, "beta-mac.yml"));
 	const fetcher = vi.fn(async () => Response.json(entries));
 	await expect(findReleaseUpdateFeed("darwin", "arm64", "beta", fetcher)).resolves.toEqual({
 		url: `https://github.com/webadderallorg/Recordly/releases/download/${newer}/`,

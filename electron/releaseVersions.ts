@@ -1,4 +1,4 @@
-import { rcompare, valid } from "semver";
+import { gt, valid } from "semver";
 
 export interface ReleaseVersion {
 	tag: string;
@@ -7,7 +7,8 @@ export interface ReleaseVersion {
 	publishedAt: string;
 }
 
-const RELEASES_API = "https://api.github.com/repos/webadderallorg/Recordly/releases?per_page=100";
+const RELEASE_PAGE_SIZE = 100;
+const RELEASES_API = `https://api.github.com/repos/webadderallorg/Recordly/releases?per_page=${RELEASE_PAGE_SIZE}`;
 const DOWNLOAD_BASE = "https://github.com/webadderallorg/Recordly/releases/download/";
 const TAG = /^v?\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/;
 
@@ -50,17 +51,18 @@ export async function findReleaseUpdateFeed(
 ) {
 	if (!installerFilename(platform, arch)) return null;
 	const suffix = platform === "darwin" ? "-mac" : platform === "linux" ? "-linux" : "";
+	let latest: { version: string; url: string; channel: typeof channel } | null = null;
 	for (let page = 1; ; page++) {
 		const releases = await fetchReleasePage(fetcher, page);
 		const versions = collectReleaseVersions(releases, platform, arch);
-		const eligible = releases.flatMap((release) => {
-			if (typeof release?.tag_name !== "string" || !versions.has(release.tag_name)) return [];
+		for (const release of releases) {
+			if (typeof release?.tag_name !== "string" || !versions.has(release.tag_name)) continue;
 			const tag = release.tag_name;
 			const version = valid(tag);
-			if (!version) return [];
+			if (!version || (latest && !gt(version, latest.version))) continue;
 			const prerelease = release.prerelease === true || tag.includes("-");
 			if (prerelease && (channel !== "beta" || !/^v?\d+\.\d+\.\d+-beta(?:\.|$)/.test(tag)))
-				return [];
+				continue;
 			const metadataChannel = channel === "beta" && !prerelease ? "latest" : channel;
 			const url = `${DOWNLOAD_BASE}${encodeURIComponent(tag)}/`;
 			const filename = `${metadataChannel}${suffix}.yml`;
@@ -69,12 +71,11 @@ export async function findReleaseUpdateFeed(
 				(asset) =>
 					asset?.name === filename && asset.browser_download_url === `${url}${filename}`,
 			);
-			return found ? [{ url, channel: metadataChannel, version }] : [];
-		});
-		eligible.sort((left, right) => rcompare(left.version, right.version));
-		if (eligible[0]) return { url: eligible[0].url, channel: eligible[0].channel };
-		if (releases.length < 100) return null;
+			if (found) latest = { url, channel: metadataChannel, version };
+		}
+		if (releases.length < RELEASE_PAGE_SIZE) break;
 	}
+	return latest ? { url: latest.url, channel: latest.channel } : null;
 }
 
 export function collectReleaseVersions(value: unknown, platform: string, arch: string) {
