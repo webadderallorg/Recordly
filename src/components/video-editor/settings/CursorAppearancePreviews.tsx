@@ -1,4 +1,5 @@
 import { Label } from "@heroui/react";
+import type { ReactNode } from "react";
 import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
 import { cn } from "@/lib/utils";
 import {
@@ -40,12 +41,25 @@ const CURSOR_CLICK_EFFECT_OPTIONS: Array<{
 	},
 ];
 
-function CursorClickEffectPreview({ effect }: { effect: CursorClickEffectStyle }) {
+export function CursorClickEffectPreview({
+	effect,
+	color = DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
+	playing = false,
+}: {
+	effect: CursorClickEffectStyle;
+	color?: string;
+	/** Loop the click animation instead of playing it only on hover. */
+	playing?: boolean;
+}) {
 	return (
 		<div
-			className={cn("relative flex items-center justify-center", styles.effectPreview)}
+			className={cn(
+				"relative flex items-center justify-center",
+				styles.effectPreview,
+				playing && styles.effectPreviewPlaying,
+			)}
 			style={{
-				color: DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
+				color,
 				width: `${BUILTIN_CURSOR_PREVIEW_FRAME_SIZE}px`,
 				height: `${BUILTIN_CURSOR_PREVIEW_FRAME_SIZE}px`,
 			}}
@@ -96,22 +110,57 @@ function CursorClickEffectPreview({ effect }: { effect: CursorClickEffectStyle }
 	);
 }
 
+/** An effect's card drawing at chip size, in the effect's color. */
+export function CursorClickEffectIcon({
+	effect,
+	color,
+}: {
+	effect: CursorClickEffectStyle;
+	color: string;
+}) {
+	return (
+		<span aria-hidden="true" className={styles.effectIcon}>
+			{effect === "none" ? (
+				<svg viewBox="0 0 48 48" className={styles.effectIconNone}>
+					<circle
+						cx="24"
+						cy="24"
+						r="14"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="4"
+						strokeDasharray="6 6"
+					/>
+				</svg>
+			) : (
+				<span className={styles.effectIconScale}>
+					<CursorClickEffectPreview effect={effect} color={color} />
+				</span>
+			)}
+		</span>
+	);
+}
+
 export function CursorClickEffectCards({
 	title,
 	activeEffectId,
 	onApply,
 	tSettings,
+	children,
 }: {
 	title: string;
 	activeEffectId: CursorClickEffectStyle;
 	onApply: (effectId: CursorClickEffectStyle) => void;
 	tSettings: (key: string, fallback?: string) => string;
+	/** Controls shown between the title and the effect choices. */
+	children?: ReactNode;
 }) {
 	return (
 		<div className="flex flex-col gap-4">
 			<div className="flex items-center justify-between">
 				<Label>{title}</Label>
 			</div>
+			{children}
 			<ChoiceGroup
 				type="single"
 				allowDeselect

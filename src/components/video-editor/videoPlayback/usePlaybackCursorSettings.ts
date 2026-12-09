@@ -14,6 +14,7 @@ export type usePlaybackCursorSettingsInput = Pick<
 	| "cursorMotionBlur"
 	| "cursorClickEffect"
 	| "cursorClickEffectColor"
+	| "cursorPerButtonClickEffects"
 	| "cursorClickEffectScale"
 	| "cursorClickEffectOpacity"
 	| "cursorClickEffectDurationMs"
@@ -36,6 +37,7 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		cursorMotionBlur,
 		cursorClickEffect,
 		cursorClickEffectColor,
+		cursorPerButtonClickEffects,
 		cursorClickEffectScale,
 		cursorClickEffectOpacity,
 		cursorClickEffectDurationMs,
@@ -63,6 +65,7 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		overlay.setMotionBlur(cursorMotionBlur);
 		overlay.setClickEffect(cursorClickEffect);
 		overlay.setClickEffectColor(cursorClickEffectColor);
+		overlay.setPerButtonClickEffects(cursorPerButtonClickEffects);
 		overlay.setClickEffectScale(cursorClickEffectScale);
 		overlay.setClickEffectOpacity(cursorClickEffectOpacity);
 		overlay.setClickEffectDurationMs(cursorClickEffectDurationMs);
@@ -89,6 +92,7 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		cursorMotionBlur,
 		cursorClickEffect,
 		cursorClickEffectColor,
+		cursorPerButtonClickEffects,
 		cursorClickEffectScale,
 		cursorClickEffectOpacity,
 		cursorClickEffectDurationMs,

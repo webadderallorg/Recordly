@@ -1,7 +1,23 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type { CursorPerButtonClickEffects } from "@/components/video-editor/types";
 import type { ModernVideoExporter as ModernVideoExporterClass } from "./modernVideoExporter";
 import { exporterInternals } from "./modernVideoExporter.testSupport";
 import type { ExportMetrics } from "./types";
+
+const PER_BUTTON_EFFECTS: CursorPerButtonClickEffects = {
+	enabled: true,
+	buttons: {
+		right: {
+			effect: "burst",
+			color: "#EF4444",
+			scale: 1.4,
+			opacity: 0.65,
+			durationMs: 720,
+			bounce: 0,
+			bounceDurationMs: 230,
+		},
+	},
+};
 
 const mocks = vi.hoisted(() => {
 	const videoInfo = {
@@ -618,6 +634,7 @@ describe("ModernVideoExporter native fallback routing", () => {
 			backendPreference: "webcodecs",
 			cursorClickEffect: "echo",
 			cursorClickEffectColor: "#22C55E",
+			cursorPerButtonClickEffects: PER_BUTTON_EFFECTS,
 			cursorClickEffectScale: 1.4,
 			cursorClickEffectOpacity: 0.65,
 			cursorClickEffectDurationMs: 720,
@@ -632,6 +649,7 @@ describe("ModernVideoExporter native fallback routing", () => {
 			expect.objectContaining({
 				cursorClickEffect: "echo",
 				cursorClickEffectColor: "#22C55E",
+				cursorPerButtonClickEffects: PER_BUTTON_EFFECTS,
 				cursorClickEffectScale: 1.4,
 				cursorClickEffectOpacity: 0.65,
 				cursorClickEffectDurationMs: 720,

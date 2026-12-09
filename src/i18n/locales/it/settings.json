@@ -107,6 +107,14 @@
 			"advancedShow": "Mostra i controlli avanzati degli effetti al clic",
 			"advancedHide": "Nascondi i controlli avanzati degli effetti al clic",
 			"color": "Colore dell’effetto",
+			"perButton": "Effetti per pulsante",
+			"allButtons": "Tutti i pulsanti",
+			"buttons": {
+				"left": "Sinistro",
+				"middle": "Centrale",
+				"right": "Destro",
+				"picker": "Pulsante del mouse da modificare"
+			},
 			"size": "Dimensione dell’effetto",
 			"opacity": "Opacità dell’effetto",
 			"duration": "Durata dell’effetto",

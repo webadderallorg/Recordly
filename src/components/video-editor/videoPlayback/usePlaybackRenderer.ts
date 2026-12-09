@@ -29,6 +29,7 @@ export type usePlaybackRendererInput = Pick<
 	| "cursorMotionBlurRef"
 	| "cursorClickEffectRef"
 	| "cursorClickEffectColorRef"
+	| "cursorPerButtonClickEffectsRef"
 	| "cursorClickEffectScaleRef"
 	| "cursorClickEffectOpacityRef"
 	| "cursorClickEffectDurationMsRef"
@@ -61,6 +62,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 		cursorMotionBlurRef,
 		cursorClickEffectRef,
 		cursorClickEffectColorRef,
+		cursorPerButtonClickEffectsRef,
 		cursorClickEffectScaleRef,
 		cursorClickEffectOpacityRef,
 		cursorClickEffectDurationMsRef,
@@ -160,6 +162,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 					motionBlur: cursorMotionBlurRef.current,
 					clickEffect: cursorClickEffectRef.current,
 					clickEffectColor: cursorClickEffectColorRef.current,
+					perButtonClickEffects: cursorPerButtonClickEffectsRef.current,
 					clickEffectScale: cursorClickEffectScaleRef.current,
 					clickEffectOpacity: cursorClickEffectOpacityRef.current,
 					clickEffectDurationMs: cursorClickEffectDurationMsRef.current,
@@ -247,6 +250,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 		cursorMotionBlurRef,
 		cursorClickEffectRef,
 		cursorClickEffectColorRef,
+		cursorPerButtonClickEffectsRef,
 		cursorClickEffectScaleRef,
 		cursorClickEffectOpacityRef,
 		cursorClickEffectDurationMsRef,

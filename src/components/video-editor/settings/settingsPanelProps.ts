@@ -7,6 +7,7 @@ import type {
 	CaptionCue,
 	CropRegion,
 	CursorClickEffectStyle,
+	CursorPerButtonClickEffects,
 	CursorStyle,
 	EditorEffectSection,
 	FigureData,
@@ -103,7 +104,9 @@ export interface SettingsPanelProps {
 	cursorClickEffect?: CursorClickEffectStyle;
 	onCursorClickEffectChange?: (effect: CursorClickEffectStyle) => void;
 	cursorClickEffectColor?: string;
+	cursorPerButtonClickEffects?: CursorPerButtonClickEffects;
 	onCursorClickEffectColorChange?: (color: string) => void;
+	onCursorPerButtonClickEffectsChange?: (effects: CursorPerButtonClickEffects) => void;
 	cursorClickEffectScale?: number;
 	onCursorClickEffectScaleChange?: (scale: number) => void;
 	cursorClickEffectOpacity?: number;

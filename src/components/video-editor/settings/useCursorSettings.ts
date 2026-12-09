@@ -33,6 +33,7 @@ export const cursorSettingsKeys = [
 	"onCursorSpringMassMultiplierChange",
 	"onCursorClickEffectChange",
 	"onCursorClickEffectColorChange",
+	"onCursorPerButtonClickEffectsChange",
 	"onCursorClickEffectScaleChange",
 	"onCursorClickEffectOpacityChange",
 	"onCursorClickEffectDurationMsChange",
@@ -57,6 +58,7 @@ export function useCursorSettings(
 		onCursorSpringMassMultiplierChange,
 		onCursorClickEffectChange,
 		onCursorClickEffectColorChange,
+		onCursorPerButtonClickEffectsChange,
 		onCursorClickEffectScaleChange,
 		onCursorClickEffectOpacityChange,
 		onCursorClickEffectDurationMsChange,
@@ -121,6 +123,9 @@ export function useCursorSettings(
 		onCursorSpringMassMultiplierChange?.(DEFAULT_EDITOR_PREFERENCES.cursorSpringMassMultiplier);
 		onCursorClickEffectChange?.(DEFAULT_EDITOR_PREFERENCES.cursorClickEffect);
 		onCursorClickEffectColorChange?.(DEFAULT_EDITOR_PREFERENCES.cursorClickEffectColor);
+		onCursorPerButtonClickEffectsChange?.(
+			DEFAULT_EDITOR_PREFERENCES.cursorPerButtonClickEffects,
+		);
 		onCursorClickEffectScaleChange?.(DEFAULT_EDITOR_PREFERENCES.cursorClickEffectScale);
 		onCursorClickEffectOpacityChange?.(DEFAULT_EDITOR_PREFERENCES.cursorClickEffectOpacity);
 		onCursorClickEffectDurationMsChange?.(

@@ -1,6 +1,7 @@
 import { Texture } from "pixi.js";
 import boldOutlineArrowUrl from "@/assets/cursors/bold-outline/arrow.svg";
 import boldOutlinePointerUrl from "@/assets/cursors/bold-outline/pointer.svg";
+import type { CursorPerButtonClickEffects } from "@/components/video-editor/types";
 import { CURSOR_VISUAL_TYPES } from "@/shared/cursorVisualTypes";
 import {
 	type CursorClickEffectStyle,
@@ -13,6 +14,7 @@ import {
 	DEFAULT_CURSOR_CLICK_EFFECT_DURATION_MS,
 	DEFAULT_CURSOR_CLICK_EFFECT_OPACITY,
 	DEFAULT_CURSOR_CLICK_EFFECT_SCALE,
+	DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS,
 	DEFAULT_CURSOR_STYLE,
 } from "../types";
 import { type CursorIdleHideSettings, DEFAULT_CURSOR_IDLE_HIDE } from "./cursorIdleVisibility";
@@ -108,6 +110,8 @@ export interface CursorRenderConfig {
 	clickEffect: CursorClickEffectStyle;
 	/** Click effect base color. */
 	clickEffectColor: string;
+	/** Click effect color for right clicks. */
+	perButtonClickEffects: CursorPerButtonClickEffects;
 	/** Click effect size multiplier. */
 	clickEffectScale: number;
 	/** Click effect opacity multiplier. */
@@ -165,6 +169,7 @@ export const DEFAULT_CURSOR_CONFIG: CursorRenderConfig = {
 	clickBounceDuration: DEFAULT_CURSOR_CLICK_BOUNCE_DURATION,
 	clickEffect: DEFAULT_CURSOR_CLICK_EFFECT,
 	clickEffectColor: DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
+	perButtonClickEffects: DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS,
 	clickEffectScale: DEFAULT_CURSOR_CLICK_EFFECT_SCALE,
 	clickEffectOpacity: DEFAULT_CURSOR_CLICK_EFFECT_OPACITY,
 	clickEffectDurationMs: DEFAULT_CURSOR_CLICK_EFFECT_DURATION_MS,

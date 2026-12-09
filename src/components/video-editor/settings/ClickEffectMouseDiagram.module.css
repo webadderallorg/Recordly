@@ -1,0 +1,119 @@
+.stage {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	padding: 10px 0 12px;
+	border: 1px solid var(--separator);
+	border-radius: var(--radius-lg, 12px);
+	background: var(--surface-secondary);
+}
+
+.mouse {
+	position: relative;
+	width: 128px;
+	aspect-ratio: 160 / 190;
+}
+
+.drawing {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+.bodyLight {
+	stop-color: color-mix(in srgb, var(--surface-secondary) 70%, white);
+}
+.bodyMid {
+	stop-color: color-mix(in srgb, var(--surface-secondary) 85%, black);
+}
+.bodyDark {
+	stop-color: color-mix(in srgb, var(--surface-secondary) 55%, black);
+}
+
+.body {
+	stroke: color-mix(in srgb, var(--separator) 60%, white);
+	stroke-width: 1;
+}
+
+/* Buttons show their effect color as a tint; the selected one is brighter and outlined. */
+.button,
+.wheel {
+	cursor: pointer;
+	fill: currentColor;
+	fill-opacity: 0.12;
+	stroke: transparent;
+	stroke-width: 1.6;
+	transition:
+		fill-opacity 150ms ease,
+		stroke 150ms ease;
+}
+.button:hover,
+.wheel:hover {
+	fill-opacity: 0.22;
+}
+.button[data-selected="true"],
+.wheel[data-selected="true"] {
+	fill-opacity: 0.32;
+}
+.wheel {
+	fill-opacity: 0.5;
+	stroke: color-mix(in srgb, var(--separator) 70%, white);
+	stroke-width: 1;
+}
+.wheel[data-selected="true"] {
+	fill-opacity: 1;
+}
+
+.ringHalo {
+	stroke: var(--surface);
+	stroke-width: 4;
+	stroke-linejoin: round;
+}
+.ring {
+	stroke-width: 1.8;
+	stroke-linejoin: round;
+}
+
+/* A glossy highlight from a light above-left. On light themes the body is a shade
+   darker and the highlight stronger, or the highlight disappears into the body. */
+.shineTop {
+	stop-color: white;
+	stop-opacity: 0.22;
+}
+.shineBottom {
+	stop-color: white;
+	stop-opacity: 0;
+}
+:global(:root:not(.dark)) .shineTop {
+	stop-opacity: 0.95;
+}
+:global(:root:not(.dark)) .bodyLight {
+	stop-color: color-mix(in srgb, var(--surface-secondary) 88%, black);
+}
+:global(:root:not(.dark)) .bodyMid {
+	stop-color: color-mix(in srgb, var(--surface-secondary) 80%, black);
+}
+:global(:root:not(.dark)) .bodyDark {
+	stop-color: color-mix(in srgb, var(--surface-secondary) 62%, black);
+}
+
+.seam {
+	fill: none;
+	stroke: color-mix(in srgb, var(--surface-secondary) 40%, black);
+	stroke-width: 1.4;
+	pointer-events: none;
+}
+
+.wheelRidge {
+	stroke: white;
+	stroke-opacity: 0.2;
+	pointer-events: none;
+}
+
+.effect {
+	position: absolute;
+	transform: translate(-50%, -50%) scale(0.62);
+	pointer-events: none;
+}
+

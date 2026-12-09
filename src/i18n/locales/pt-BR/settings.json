@@ -107,6 +107,14 @@
 			"advancedShow": "Mostrar controles avançados dos efeitos de clique",
 			"advancedHide": "Ocultar controles avançados dos efeitos de clique",
 			"color": "Cor do efeito",
+			"perButton": "Efeitos por botão",
+			"allButtons": "Todos os botões",
+			"buttons": {
+				"left": "Esquerdo",
+				"middle": "Do meio",
+				"right": "Direito",
+				"picker": "Botão do mouse para editar"
+			},
 			"size": "Tamanho do efeito",
 			"opacity": "Opacidade do efeito",
 			"duration": "Duração do efeito",

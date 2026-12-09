@@ -7,7 +7,8 @@
 	transform-origin: center;
 }
 @media (prefers-reduced-motion: no-preference) {
-	.effectTile:is(:hover, :focus-visible) .effectPreview {
+	.effectTile:is(:hover, :focus-visible) .effectPreview,
+	.effectPreviewPlaying {
 		animation: preview-click 900ms ease-out infinite;
 	}
 }
@@ -24,4 +25,34 @@
 		transform: scale(1.15);
 		opacity: 0.1;
 	}
+}
+
+/* The 48px card drawing, centered and scaled down to chip size. */
+.effectIcon {
+	position: relative;
+	display: inline-block;
+	flex: none;
+	width: 20px;
+	height: 20px;
+}
+.effectIconScale {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	transform: translate(-50%, -50%) scale(0.46);
+}
+/* The card drawings' faint, thin marks vanish at chip size, so draw them bolder. */
+.effectIconScale :is(g[stroke] > *, [stroke]:not(g)) {
+	opacity: 1;
+	stroke-width: 3.6;
+}
+.effectIconScale [fill="currentColor"] {
+	opacity: 0.7;
+}
+.effectIconNone {
+	position: absolute;
+	inset: 3px;
+	width: 14px;
+	height: 14px;
+	color: var(--muted);
 }
