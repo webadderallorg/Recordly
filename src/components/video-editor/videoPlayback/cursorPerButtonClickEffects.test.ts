@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
 	editButtonClickEffect,
 	getButtonClickEffects,
+	pausePerButtonClickEffects,
+	resumePerButtonClickEffects,
 	setPerButtonClickEffectsEnabled,
 } from "../perButtonClickEffects";
 import { normalizeProjectEditor } from "../projectPersistence";
@@ -179,5 +181,39 @@ describe("per-button settings editing", () => {
 			right: left,
 			middle: left,
 		});
+	});
+});
+
+describe("Advanced mode and per-button effects", () => {
+	it("pauses per-button effects when Advanced is turned off and resumes them when it's turned back on", () => {
+		const paused = pausePerButtonClickEffects(perButton);
+		expect(paused).toEqual({
+			enabled: false,
+			buttons: perButton.buttons,
+			restoreWithAdvanced: true,
+		});
+		expect(resolveClickEffectForButton(shared, paused, 2)).toBe(shared);
+		expect(resumePerButtonClickEffects(paused)).toEqual(perButton);
+	});
+
+	it("leaves per-button effects alone when they weren't on", () => {
+		const off = { ...perButton, enabled: false };
+		expect(pausePerButtonClickEffects(off)).toBe(off);
+		expect(resumePerButtonClickEffects(off)).toBe(off);
+	});
+
+	it("forgets the paused state once the switch is used by hand", () => {
+		const paused = pausePerButtonClickEffects(perButton);
+		const manuallyOff = setPerButtonClickEffectsEnabled(paused, false, shared);
+		expect(manuallyOff.restoreWithAdvanced).toBeUndefined();
+		expect(resumePerButtonClickEffects(manuallyOff)).toBe(manuallyOff);
+	});
+
+	it("keeps the paused state when the project is saved and reopened", () => {
+		const paused = pausePerButtonClickEffects(perButton);
+		expect(normalizeCursorPerButtonClickEffects(paused)).toEqual(paused);
+		expect(
+			normalizeCursorPerButtonClickEffects({ ...perButton, restoreWithAdvanced: true }),
+		).toEqual(perButton);
 	});
 });

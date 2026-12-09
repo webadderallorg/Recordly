@@ -108,6 +108,7 @@
 			"advancedHide": "Ocultar controles avanzados de efectos de clic",
 			"color": "Color del efecto",
 			"perButton": "Efectos por botón",
+			"perButtonBasicNote": "Los clics derecho y central usan sus propios efectos. Activa Avanzado para editarlos.",
 			"allButtons": "Todos los botones",
 			"buttons": {
 				"left": "Izquierdo",

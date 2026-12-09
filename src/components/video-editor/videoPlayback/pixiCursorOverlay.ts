@@ -263,7 +263,7 @@ export class PixiCursorOverlay {
 				: viewport.y + projectedTarget.cy * viewport.height;
 		const shouldShowCursorSprite = visible && projectedTarget.visible;
 		const shouldDrawClickEffect =
-			this.config.clickEffect !== "none" &&
+			clickEffect.effect !== "none" &&
 			clickProgress > 0 &&
 			Boolean(projectedClickSample?.visible);
 

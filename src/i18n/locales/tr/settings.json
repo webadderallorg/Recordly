@@ -126,6 +126,7 @@
 			"advancedHide": "Gelişmiş tıklama efekti kontrollerini gizle",
 			"color": "Efekt Rengi",
 			"perButton": "Düğmeye göre efektler",
+			"perButtonBasicNote": "Sağ ve orta tıklamalar kendi efektlerini kullanır. Düzenlemek için Gelişmiş'i açın.",
 			"allButtons": "Tüm düğmeler",
 			"buttons": {
 				"left": "Sol",

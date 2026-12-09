@@ -126,6 +126,7 @@
 			"advancedHide": "Hide advanced click effect controls",
 			"color": "Effect Color",
 			"perButton": "Per-button effects",
+			"perButtonBasicNote": "Right and middle clicks use their own effects. Turn on Advanced to edit them.",
 			"allButtons": "All buttons",
 			"buttons": {
 				"left": "Left",

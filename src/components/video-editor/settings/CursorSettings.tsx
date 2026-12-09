@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
 import { ColorControl, ColorPalette } from "@/components/ui/color-picker";
 import { Cursor } from "@/components/ui/icons";
@@ -23,6 +23,8 @@ import {
 	type ClickEffectEditableButton,
 	editButtonClickEffect,
 	getButtonClickEffects,
+	pausePerButtonClickEffects,
+	resumePerButtonClickEffects,
 	setPerButtonClickEffectsEnabled,
 } from "../perButtonClickEffects";
 import { ClickEffectMouseDiagram } from "./ClickEffectMouseDiagram";
@@ -178,6 +180,18 @@ export function CursorSettings(props: Props) {
 		onCursorPerButtonClickEffectsChange?.(
 			setPerButtonClickEffectsEnabled(perButton, enabled, sharedClickEffect),
 		);
+	// Per-button controls live in Advanced, so switching Advanced off pauses per-button
+	// effects and switching it back on resumes them. Opening the editor changes nothing.
+	const previousAdvanced = useRef(advanced);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: react only to the Advanced switch.
+	useEffect(() => {
+		if (previousAdvanced.current === advanced) return;
+		previousAdvanced.current = advanced;
+		const next = advanced
+			? resumePerButtonClickEffects(perButton)
+			: pausePerButtonClickEffects(perButton);
+		if (next !== perButton) onCursorPerButtonClickEffectsChange?.(next);
+	}, [advanced]);
 	const scaleOnClickLabel = tSettings("effects.cursorClickBounce", "Scale on click");
 	const scaleOnClickToggle = (
 		<Switch
@@ -251,6 +265,14 @@ export function CursorSettings(props: Props) {
 					onApply={(effect) => editClickEffect({ effect })}
 					tSettings={tSettings}
 				>
+					{!advanced && perButton.enabled && (
+						<p className="text-xs text-muted-foreground">
+							{tSettings(
+								"effects.cursorClickEffects.perButtonBasicNote",
+								"Right and middle clicks use their own effects. Turn on Advanced to edit them.",
+							)}
+						</p>
+					)}
 					{advanced && (
 						<>
 							<label className="flex items-center justify-between gap-3 text-xs text-muted-foreground">

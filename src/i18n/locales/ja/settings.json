@@ -126,6 +126,7 @@
 			"advancedHide": "クリックエフェクトの詳細設定を非表示",
 			"color": "エフェクトの色",
 			"perButton": "ボタンごとの効果",
+			"perButtonBasicNote": "右クリックと中クリックには個別の効果が使われます。編集するには「詳細」をオンにしてください。",
 			"allButtons": "すべてのボタン",
 			"buttons": {
 				"left": "左",

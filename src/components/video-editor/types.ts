@@ -139,6 +139,8 @@ export interface CursorPerButtonClickEffects {
 	enabled: boolean;
 	/** A missing button copies the shared effect the first time it is edited. */
 	buttons: Partial<Record<CursorClickEffectButton, CursorClickEffectOverride>>;
+	/** Set when turning Advanced off paused per-button effects; turning Advanced on resumes them. */
+	restoreWithAdvanced?: boolean;
 }
 
 export const DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS: CursorPerButtonClickEffects = {
@@ -171,6 +173,26 @@ function normalizeRange(value: unknown, min: number, max: number, fallback: numb
 }
 
 /** Same ranges as the shared settings' sliders. */
+/**
+ * Whether right or middle clicks draw anything the shared settings don't: an effect,
+ * or a bounce of their own. Renderers that only support the shared settings must not be used then.
+ */
+export function hasCustomButtonClickEffects(
+	perButton: CursorPerButtonClickEffects | undefined,
+	shared: Pick<CursorClickEffectOverride, "bounce" | "bounceDurationMs">,
+): boolean {
+	if (!perButton?.enabled) return false;
+	return CURSOR_CLICK_EFFECT_BUTTONS.some((button) => {
+		const override = perButton.buttons[button];
+		return (
+			override !== undefined &&
+			(override.effect !== "none" ||
+				override.bounce !== shared.bounce ||
+				override.bounceDurationMs !== shared.bounceDurationMs)
+		);
+	});
+}
+
 export function normalizeCursorClickEffectOverride(
 	value: unknown,
 ): CursorClickEffectOverride | undefined {
@@ -208,7 +230,9 @@ export function normalizeCursorPerButtonClickEffects(
 		const override = normalizeCursorClickEffectOverride(raw.buttons?.[button]);
 		if (override) buttons[button] = override;
 	}
-	return { enabled: raw.enabled === true, buttons };
+	return raw.restoreWithAdvanced === true && raw.enabled !== true
+		? { enabled: false, buttons, restoreWithAdvanced: true }
+		: { enabled: raw.enabled === true, buttons };
 }
 
 export type EditorEffectSection =

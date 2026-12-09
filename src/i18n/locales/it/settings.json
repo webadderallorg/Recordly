@@ -108,6 +108,7 @@
 			"advancedHide": "Nascondi i controlli avanzati degli effetti al clic",
 			"color": "Colore dell’effetto",
 			"perButton": "Effetti per pulsante",
+			"perButtonBasicNote": "I clic destro e centrale usano effetti propri. Attiva Avanzate per modificarli.",
 			"allButtons": "Tutti i pulsanti",
 			"buttons": {
 				"left": "Sinistro",

@@ -126,6 +126,7 @@
 			"advancedHide": "Ẩn điều khiển hiệu ứng bấm nâng cao",
 			"color": "Màu hiệu ứng",
 			"perButton": "Hiệu ứng theo từng nút",
+			"perButtonBasicNote": "Nhấp chuột phải và giữa dùng hiệu ứng riêng. Bật Nâng cao để chỉnh sửa.",
 			"allButtons": "Tất cả các nút",
 			"buttons": {
 				"left": "Trái",

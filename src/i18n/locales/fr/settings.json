@@ -108,6 +108,7 @@
 			"advancedHide": "Masquer les réglages avancés des effets de clic",
 			"color": "Couleur de l’effet",
 			"perButton": "Effets par bouton",
+			"perButtonBasicNote": "Les clics droit et milieu utilisent leurs propres effets. Activez Avancé pour les modifier.",
 			"allButtons": "Tous les boutons",
 			"buttons": {
 				"left": "Gauche",

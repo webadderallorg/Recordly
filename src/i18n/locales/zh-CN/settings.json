@@ -108,6 +108,7 @@
 			"advancedHide": "隐藏高级点击效果设置",
 			"color": "效果颜色",
 			"perButton": "按按键设置效果",
+			"perButtonBasicNote": "右键和中键点击使用各自的效果。开启“高级”即可编辑。",
 			"allButtons": "所有按键",
 			"buttons": {
 				"left": "左键",

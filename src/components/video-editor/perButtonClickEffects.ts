@@ -51,3 +51,22 @@ export function editButtonClickEffect(
 		},
 	};
 }
+
+/**
+ * Turning Advanced off pauses per-button effects, since their controls are only in Advanced.
+ * Each button keeps its settings.
+ */
+export function pausePerButtonClickEffects(
+	perButton: CursorPerButtonClickEffects,
+): CursorPerButtonClickEffects {
+	if (!perButton.enabled) return perButton;
+	return { enabled: false, buttons: perButton.buttons, restoreWithAdvanced: true };
+}
+
+/** Turning Advanced back on resumes per-button effects that turning it off paused. */
+export function resumePerButtonClickEffects(
+	perButton: CursorPerButtonClickEffects,
+): CursorPerButtonClickEffects {
+	if (!perButton.restoreWithAdvanced) return perButton;
+	return { enabled: true, buttons: perButton.buttons };
+}
