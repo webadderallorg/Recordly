@@ -1,5 +1,9 @@
 import { expect, it, vi } from "vitest";
-import { collectReleaseVersions, createReleaseVersionCatalog } from "./releaseVersions";
+import {
+	collectReleaseVersions,
+	createReleaseVersionCatalog,
+	findReleaseUpdateFeed,
+} from "./releaseVersions";
 
 const release = (tag = "v1.4.0", name = "Recordly-arm64.dmg") => ({
 	tag_name: tag,
@@ -12,6 +16,32 @@ const release = (tag = "v1.4.0", name = "Recordly-arm64.dmg") => ({
 			browser_download_url: `https://github.com/webadderallorg/Recordly/releases/download/${tag}/${name}`,
 		},
 	],
+});
+
+it("finds the right update when official, AGPL and beta releases are interleaved", async () => {
+	const withMetadata = (tag: string, metadata: string) => {
+		const entry = release(tag);
+		entry.assets.push(...release(tag, metadata).assets);
+		return entry;
+	};
+	const fetcher = vi.fn(async () =>
+		Response.json([
+			withMetadata("v2.0.3-beta.1", "beta-mac.yml"),
+			withMetadata("v2.0.2", "latest-mac.yml"),
+			withMetadata("v2.0.1", "official-mac.yml"),
+			withMetadata("v2.0.1-beta.1", "beta-mac.yml"),
+		]),
+	);
+	for (const [channel, version] of [
+		["official", "v2.0.1"],
+		["latest", "v2.0.2"],
+		["beta", "v2.0.3-beta.1"],
+	] as const) {
+		await expect(findReleaseUpdateFeed("darwin", "arm64", channel, fetcher)).resolves.toEqual({
+			url: `https://github.com/webadderallorg/Recordly/releases/download/${version}/`,
+			channel,
+		});
+	}
 });
 it("lists published compatible installers, including older and prerelease versions", () => {
 	const result = collectReleaseVersions(

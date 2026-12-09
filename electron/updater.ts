@@ -7,6 +7,7 @@ import { USER_DATA_PATH } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
 import { nativeNumber, nativeT } from "./nativeI18n";
 import { readPackagedRelease } from "./packagedRelease";
+import { findReleaseUpdateFeed } from "./releaseVersions";
 import { getUpdateChannelConfiguration } from "./updateChannel";
 
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -141,6 +142,10 @@ function configureUpdateFeed() {
 		channel: "latest",
 	});
 	writeUpdaterLog(`Using overridden update feed: ${UPDATE_FEED_URL_OVERRIDE}`);
+}
+
+export function isOfficialRelease() {
+	return packagedRelease?.official === true;
 }
 
 export function getExperimentalUpdatesEnabled() {
@@ -856,11 +861,31 @@ export async function checkForAppUpdates(
 
 	manualCheckRequested = Boolean(options?.manual);
 	updateCheckInProgress = true;
-	applyExperimentalUpdatesPreference();
+	const experimental = applyExperimentalUpdatesPreference();
 	setUpdateStatusSummary({ status: "checking", detail: nativeT("checkingUpdates") });
 	writeUpdaterLog(`Starting ${manualCheckRequested ? "manual" : "automatic"} update check.`);
 
 	try {
+		if (!UPDATE_FEED_URL_OVERRIDE || isOfficialRelease()) {
+			const { channel } = getUpdateChannelConfiguration(experimental, isOfficialRelease());
+			const feed = await findReleaseUpdateFeed(process.platform, process.arch, channel);
+			if (channelRecheckRequested) {
+				updateCheckInProgress = false;
+				manualCheckRequested = false;
+				return;
+			}
+			if (!feed) {
+				markAppUpToDate(updaterSender);
+				return;
+			}
+			autoUpdater.channel = feed.channel;
+			autoUpdater.allowDowngrade = false;
+			autoUpdater.setFeedURL({
+				provider: "generic",
+				url: feed.url,
+				useMultipleRangeRequest: false,
+			});
+		}
 		await autoUpdater.checkForUpdates();
 		writeUpdaterLog("Update check request completed.");
 	} catch (error) {
@@ -876,6 +901,22 @@ export async function checkForAppUpdates(
 	} finally {
 		recheckChangedChannel();
 	}
+}
+
+function markAppUpToDate(sendToRenderer?: UpdateToastSender) {
+	writeUpdaterLog("No update available.");
+	updateCheckInProgress = false;
+	availableVersion = null;
+	pendingDownloadedVersion = null;
+	downloadInProgress = false;
+	downloadToastDismissed = false;
+	setUpdateStatusSummary({
+		status: "up-to-date",
+		availableVersion: null,
+		detail: nativeT("upToDate", { version: app.getVersion() ?? "" }),
+	});
+	clearVisibleUpdateToast(sendToRenderer);
+	manualCheckRequested = false;
 }
 
 export function setupAutoUpdates(
@@ -948,19 +989,7 @@ export function setupAutoUpdates(
 	});
 
 	autoUpdater.on("update-not-available", () => {
-		writeUpdaterLog("No update available.");
-		updateCheckInProgress = false;
-		availableVersion = null;
-		pendingDownloadedVersion = null;
-		downloadInProgress = false;
-		downloadToastDismissed = false;
-		setUpdateStatusSummary({
-			status: "up-to-date",
-			availableVersion: null,
-			detail: nativeT("upToDate", { version: app.getVersion() ?? "" }),
-		});
-		clearVisibleUpdateToast(sendToRenderer);
-		manualCheckRequested = false;
+		markAppUpToDate(sendToRenderer);
 	});
 
 	autoUpdater.on("download-progress", (progress) => {

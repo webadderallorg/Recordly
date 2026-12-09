@@ -43,6 +43,11 @@ official profile by manually installing it. The release workflow skips the exist
 Homebrew and WinGet update dispatch and Linux AppImage zsync feed for official builds.
 Local builds use AGPL and have no automatic update feed by default.
 
+Publish the official release with GitHub's `--latest=false` option so older stable
+AGPL clients can still find the latest AGPL release. New clients find the most
+recent release with metadata for their own channel. Link to the official version's
+tag when sharing its download.
+
 For a local packaging test, set `RECORDLY_RELEASE_PROFILE=official` and
 pass `--config electron-builder.release.cjs --publish never`
 to Electron Builder. To get official-profile test installers from GitHub Actions,

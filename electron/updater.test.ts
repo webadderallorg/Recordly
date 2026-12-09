@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
 	canInstall: vi.fn(() => true),
 	download: vi.fn(async () => []),
 	check: vi.fn(async () => null),
+	setFeedURL: vi.fn(),
 	install: vi.fn(),
 	dialog: vi.fn(async () => ({ response: 1 })),
 	openExternal: vi.fn(async () => undefined),
@@ -21,6 +22,7 @@ vi.mock("electron-updater", () => ({
 	autoUpdater: Object.assign(new EventEmitter(), {
 		downloadUpdate: mocks.download,
 		checkForUpdates: mocks.check,
+		setFeedURL: mocks.setFeedURL,
 		quitAndInstall: mocks.install,
 	}),
 }));
@@ -32,6 +34,12 @@ vi.mock("./nativeI18n", () => ({
 vi.mock("./appPaths", () => ({ USER_DATA_PATH: "/tmp/recordly-updater-test" }));
 vi.mock("./packagedRelease", () => ({
 	readPackagedRelease: () => mocks.packagedRelease,
+}));
+vi.mock("./releaseVersions", () => ({
+	findReleaseUpdateFeed: async (_platform: string, _arch: string, channel: string) => ({
+		url: "https://github.com/webadderallorg/Recordly/releases/download/v2.0.0/",
+		channel,
+	}),
 }));
 vi.mock("./appSettingsStore", () => ({
 	readAppSetting: (key: string) => mocks.settings.get(key) ?? null,
@@ -408,6 +416,7 @@ describe("background updates", () => {
 				}),
 		);
 		const check = updater.checkForAppUpdates(() => null);
+		await Promise.resolve();
 		updater.setExperimentalUpdatesEnabled(false);
 		finish();
 		await check;

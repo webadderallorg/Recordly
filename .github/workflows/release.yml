@@ -74,8 +74,9 @@ jobs:
             fi
           else
             TAG_NAME="$DISPATCH_TAG_NAME"
-            IS_PRERELEASE="$(gh release view "$TAG_NAME" --repo "${{ github.repository }}" --json isPrerelease --jq '.isPrerelease' 2>/dev/null || echo false)"
-            RELEASE_BODY="$(gh release view "$TAG_NAME" --repo "${{ github.repository }}" --json body --jq '.body' 2>/dev/null || true)"
+            release="$(gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --json isPrerelease,body)"
+            IS_PRERELEASE="$(jq -r '.isPrerelease' <<< "$release")"
+            RELEASE_BODY="$(jq -r '.body // ""' <<< "$release")"
             RELEASE_SCOPE="${REQUESTED_SCOPE:-all}"
           fi
 

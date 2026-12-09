@@ -156,6 +156,7 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 		billingInterval,
 		setBillingInterval,
 		pricingReason,
+		officialRelease,
 	} = useBilling();
 	// Offer yearly only once Stripe lists it and the server will check it out at
 	// the displayed price; otherwise the modal stays on monthly as before.
@@ -245,7 +246,9 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 	const yearlySavings = hasIntervalPicker ? getYearlySavingsPercent(catalog) : null;
 	const showAction = showSubscriptionPricing || currentPeriodEnd != null || portalAvailable;
 	const heading = useUpgradeHeading(
-		showSubscriptionPricing ? pricingReason : null,
+		showSubscriptionPricing && (officialRelease || pricingReason !== "commercial")
+			? pricingReason
+			: null,
 		showSubscriptionPricing
 			? t("upgradeHeading", "Upgrade to {{plus}}", { plus: "Plus" })
 			: "Plus",
@@ -253,17 +256,19 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 	// Keep the benefit that prompted the upgrade first.
 	const benefits: Array<{ icon: Icon; label: string; reason?: UpgradeReason }> = [
 		{
-			reason: "commercial",
-			icon: Briefcase,
-			label: t("outcomeLicenseTitle", "Use Recordly for commercial projects"),
-		},
-		{
 			reason: "share",
 			icon: Link,
 			label: t("outcomeLinksTitle", "Unlimited links with 1080p playback"),
 		},
 		{ icon: CloudArrowUp, label: t("outcomeStorageTitle", "Store everything on the cloud") },
 	];
+	if (officialRelease) {
+		benefits.unshift({
+			reason: "commercial",
+			icon: Briefcase,
+			label: t("outcomeLicenseTitle", "Use Recordly for commercial projects"),
+		});
+	}
 	const leadIndex = benefits.findIndex((benefit) => benefit.reason === pricingReason);
 	if (leadIndex > 0) benefits.unshift(...benefits.splice(leadIndex, 1));
 
@@ -365,7 +370,7 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 								>
 									{actionLabel}
 								</Button>
-								{!manageSubscription && (
+								{officialRelease && (
 									<p className="text-xs text-muted">
 										{t(
 											"officialCommercialUseNotice",

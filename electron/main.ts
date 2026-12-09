@@ -76,6 +76,7 @@ import {
 	getAutomaticUpdateDownloadsEnabled,
 	getCurrentUpdateToastPayload,
 	getExperimentalUpdatesEnabled,
+	isOfficialRelease,
 	getUpdaterLogPath,
 	getUpdateStatusSummary,
 	installDownloadedUpdateNow,
@@ -1024,6 +1025,8 @@ ipcMain.handle("download-release-version", async (_event, tag: unknown) => {
 ipcMain.handle("get-update-status-summary", () => {
 	return getUpdateStatusSummary();
 });
+
+ipcMain.handle("is-official-release", () => isOfficialRelease());
 
 ipcMain.handle("get-experimental-updates-enabled", () => {
 	return supportsExperimentalUpdates() ? getExperimentalUpdatesEnabled() : null;
