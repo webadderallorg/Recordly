@@ -86,6 +86,7 @@ import {
 	setupAutoUpdates,
 	showUpdateNotificationOnOpen,
 	skipAvailableUpdateVersion,
+	supportsExperimentalUpdates,
 } from "./updater";
 import {
 	beginHudCaptureProtection,
@@ -1025,7 +1026,7 @@ ipcMain.handle("get-update-status-summary", () => {
 });
 
 ipcMain.handle("get-experimental-updates-enabled", () => {
-	return getExperimentalUpdatesEnabled();
+	return supportsExperimentalUpdates() ? getExperimentalUpdatesEnabled() : null;
 });
 
 ipcMain.handle("get-automatic-update-downloads-enabled", () =>
@@ -1054,7 +1055,7 @@ ipcMain.handle("set-experimental-updates-enabled", async (_event, enabled: unkno
 	try {
 		const savedValue = setExperimentalUpdatesEnabled(enabled);
 		await checkForAppUpdates(getUpdateDialogWindow);
-		return { success: true, enabled: savedValue };
+		return { success: savedValue === enabled, enabled: savedValue };
 	} catch (error) {
 		console.error("Failed to update experimental updates preference:", error);
 		return {

@@ -17,11 +17,39 @@ When you publish a GitHub release tagged like `v1.2.3`, `.github/workflows/relea
 - publish installer artifacts and auto-update metadata files to the GitHub release
 - dispatch the Homebrew and WinGet workflows after the latest stable release assets are available
 
-The packaged app then checks GitHub Releases for:
+AGPL release packages then check GitHub Releases for:
 
 - `latest-mac.yml`
 - `latest.yml`
 - `latest-linux.yml`
+
+## Official binary profile
+
+For a stable release using the [official desktop licence](build/recordly-official-license.txt)
+from the tagged source, add this line to the GitHub release description before publishing:
+
+```html
+<!-- release-profile: official -->
+```
+
+Use a new tag for the first official build. Rebuilding an existing tag uses the same
+marker, and publishing refuses to mix the two profiles' update metadata on a tag.
+The official profile bundles the terms alongside the existing third-party notices and
+source materials. The Windows NSIS and macOS DMG installers also display the terms.
+
+Official installations use only the stable `official.yml`, `official-mac.yml`, and
+`official-linux.yml` update metadata. Existing AGPL installations can move to the
+official profile by manually installing it. The release workflow skips the existing
+Homebrew and WinGet update dispatch and Linux AppImage zsync feed for official builds.
+Local builds use AGPL and have no automatic update feed by default.
+
+For a local packaging test, set `RECORDLY_RELEASE_PROFILE=official` and
+pass `--config electron-builder.release.cjs --publish never`
+to Electron Builder. To get official-profile test installers from GitHub Actions,
+run **Build Electron App** on the branch you want to test and select `official`
+under **Desktop licence to package in the test build**. This workflow uploads
+Actions artifacts without publishing a release. The Store workflow has its own
+packaging configuration.
 
 ## Required GitHub secrets
 

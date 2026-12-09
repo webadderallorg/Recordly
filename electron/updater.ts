@@ -6,6 +6,7 @@ import { autoUpdater } from "electron-updater";
 import { USER_DATA_PATH } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
 import { nativeNumber, nativeT } from "./nativeI18n";
+import { readPackagedRelease } from "./packagedRelease";
 import { getUpdateChannelConfiguration } from "./updateChannel";
 
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -13,6 +14,7 @@ const INITIAL_UPDATE_CHECK_DELAY_MS = 1500;
 export const UPDATE_REMINDER_DELAY_MS = 3 * 60 * 60 * 1000;
 const AUTO_UPDATES_DISABLED = process.env.RECORDLY_DISABLE_AUTO_UPDATES === "1";
 const UPDATE_FEED_URL_OVERRIDE = process.env.RECORDLY_UPDATE_FEED_URL?.trim() ?? "";
+const packagedRelease = app.isPackaged ? readPackagedRelease(process.resourcesPath) : null;
 const UPDATER_LOG_PATH =
 	process.env.RECORDLY_UPDATER_LOG_PATH?.trim() || path.join(USER_DATA_PATH, "updater.log");
 const DEV_UPDATE_PREVIEW_VERSION = "9.9.9";
@@ -128,7 +130,7 @@ function writeUpdaterLog(message: string, detail?: unknown) {
 }
 
 function configureUpdateFeed() {
-	if (!UPDATE_FEED_URL_OVERRIDE) {
+	if (!UPDATE_FEED_URL_OVERRIDE || packagedRelease?.official) {
 		writeUpdaterLog("Using published GitHub update feed.");
 		return;
 	}
@@ -142,8 +144,12 @@ function configureUpdateFeed() {
 }
 
 export function getExperimentalUpdatesEnabled() {
-	if (process.windowsStore) return false;
+	if (!supportsExperimentalUpdates()) return false;
 	return readAppSetting(EXPERIMENTAL_UPDATES_SETTING_KEY) === true;
+}
+
+export function supportsExperimentalUpdates() {
+	return isAutoUpdateFeatureEnabled() && !packagedRelease?.official && !process.mas;
 }
 
 export function getAutomaticUpdateDownloadsEnabled() {
@@ -164,7 +170,10 @@ export function setAutomaticUpdateDownloadsEnabled(
 
 function applyExperimentalUpdatesPreference() {
 	const enabled = getExperimentalUpdatesEnabled();
-	const { channel, allowPrerelease, allowDowngrade } = getUpdateChannelConfiguration(enabled);
+	const { channel, allowPrerelease, allowDowngrade } = getUpdateChannelConfiguration(
+		enabled,
+		packagedRelease?.official,
+	);
 	autoUpdater.channel = channel;
 	autoUpdater.allowPrerelease = allowPrerelease;
 	// Changing channels enables downgrades inside electron-updater. Recordly never
@@ -190,7 +199,7 @@ function recheckChangedChannel() {
 }
 
 export function setExperimentalUpdatesEnabled(enabled: boolean) {
-	if (process.windowsStore) return false;
+	if (!supportsExperimentalUpdates()) return false;
 	writeAppSetting(EXPERIMENTAL_UPDATES_SETTING_KEY, enabled);
 	applyExperimentalUpdatesPreference();
 	skippedVersion = null;
@@ -216,7 +225,9 @@ function canUseAutoUpdates() {
 
 export function isAutoUpdateFeatureEnabled() {
 	// Store packages must never replace themselves with the direct-download installer.
-	return !AUTO_UPDATES_DISABLED && !process.windowsStore;
+	return (
+		!AUTO_UPDATES_DISABLED && !process.windowsStore && Boolean(packagedRelease?.hasUpdateFeed)
+	);
 }
 
 function getDialogWindow(getMainWindow: () => BrowserWindow | null) {
@@ -832,7 +843,7 @@ export async function checkForAppUpdates(
 				type: "info",
 				title: nativeT("updatesDisabled"),
 				message: nativeT("packagedOnly"),
-				detail: AUTO_UPDATES_DISABLED ? nativeT("disabledBuild") : nativeT("devMetadata"),
+				detail: app.isPackaged ? nativeT("disabledBuild") : nativeT("devMetadata"),
 			});
 		}
 		return;

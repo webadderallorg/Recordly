@@ -172,7 +172,7 @@ export function AppSettings(props: Props) {
 				<ApplicationSettings />
 			</SettingsCategory>
 			<SettingsCategory category="updates">
-				{advanced && (
+				{advanced && experimentalUpdatesEnabled !== null && (
 					<section className="flex flex-col gap-4">
 						<SectionLabel>{tSettings("updates.title", "Updates")}</SectionLabel>
 						<SettingsRow

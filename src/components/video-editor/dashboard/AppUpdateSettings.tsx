@@ -22,7 +22,7 @@ export function AppUpdateSettings() {
 	const { t, locale } = useI18n();
 	const [summary, setSummary] = useState<Summary>();
 	const [version, setVersion] = useState("");
-	const [experimental, setExperimental] = useState<boolean>();
+	const [experimental, setExperimental] = useState<boolean | null>();
 	const [automaticDownloads, setAutomaticDownloads] = useState<boolean>();
 	const [downloadPreferenceError, setDownloadPreferenceError] = useState<string>();
 	const downloadPreferenceRevision = useRef(0);
@@ -457,60 +457,65 @@ export function AppUpdateSettings() {
 						</div>
 					)}
 				</div>
-				<div className={styles.preferences}>
-					<SettingsRow
-						descriptionInline
-						title={t("settings.updates.experimental", "Experimental updates")}
-						description={t(
-							"settings.appPreferences.experimentalDescription",
-							"Receive preview builds before general release. They may be unstable. Turn this off to return to stable releases; the next compatible stable update will be offered.",
-						)}
-					>
-						<Switch
-							aria-label={t("settings.updates.experimental", "Experimental updates")}
-							checked={experimental ?? false}
-							disabled={experimental === undefined || busy}
-							onCheckedChange={(enabled) =>
-								void run(async () => {
-									const result =
-										await window.electronAPI.setExperimentalUpdatesEnabled(
-											enabled,
-										);
-									if (!result.success)
-										throw Error(
-											t(
-												"settings.updates.saveFailed",
-												"Failed to change the update channel.",
-											),
-										);
-									if (mounted.current) setExperimental(result.enabled);
-								}, "channel")
-							}
-						/>
-					</SettingsRow>
-					{channelError && (
-						<div className="settings-row-note">
-							<p role="alert" className="text-danger">
-								{channelError.message}{" "}
-								<ErrorReportButton
-									error={[channelError.message, channelError.cause]
-										.filter(Boolean)
-										.join("\n")}
-								/>
-							</p>
-							{experimental === undefined && (
-								<Button
-									size="sm"
-									variant="secondary"
-									disabled={busy}
-									onClick={() => void loadChannel()}
-								>
-									{t("settings.application.retry", "Try again")}
-								</Button>
+				{experimental !== null && (
+					<div className={styles.preferences}>
+						<SettingsRow
+							descriptionInline
+							title={t("settings.updates.experimental", "Experimental updates")}
+							description={t(
+								"settings.appPreferences.experimentalDescription",
+								"Receive preview builds before general release. They may be unstable. Turn this off to return to stable releases; the next compatible stable update will be offered.",
 							)}
-						</div>
-					)}
-				</div>
+						>
+							<Switch
+								aria-label={t(
+									"settings.updates.experimental",
+									"Experimental updates",
+								)}
+								checked={experimental ?? false}
+								disabled={experimental === undefined || busy}
+								onCheckedChange={(enabled) =>
+									void run(async () => {
+										const result =
+											await window.electronAPI.setExperimentalUpdatesEnabled(
+												enabled,
+											);
+										if (!result.success)
+											throw Error(
+												t(
+													"settings.updates.saveFailed",
+													"Failed to change the update channel.",
+												),
+											);
+										if (mounted.current) setExperimental(result.enabled);
+									}, "channel")
+								}
+							/>
+						</SettingsRow>
+						{channelError && (
+							<div className="settings-row-note">
+								<p role="alert" className="text-danger">
+									{channelError.message}{" "}
+									<ErrorReportButton
+										error={[channelError.message, channelError.cause]
+											.filter(Boolean)
+											.join("\n")}
+									/>
+								</p>
+								{experimental === undefined && (
+									<Button
+										size="sm"
+										variant="secondary"
+										disabled={busy}
+										onClick={() => void loadChannel()}
+									>
+										{t("settings.application.retry", "Try again")}
+									</Button>
+								)}
+							</div>
+						)}
+					</div>
+				)}
 			</div>
 		</div>
 	);

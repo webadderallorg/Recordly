@@ -3,6 +3,17 @@ name: Build Electron App
 
 on:
   workflow_dispatch:
+    inputs:
+      release_profile:
+        description: Desktop licence to package in the test build
+        type: choice
+        default: agpl
+        options:
+          - agpl
+          - official
+
+env:
+  RECORDLY_RELEASE_PROFILE: ${{ inputs.release_profile }}
 
 permissions:
   contents: read
@@ -64,7 +75,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run smoke:electron-main-cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npx electron-builder --win dir nsis zip --x64 --publish never
+          npx electron-builder --config electron-builder.release.cjs --win dir nsis zip --x64 --publish never
 
       - name: Smoke test the extracted Windows ZIP
         shell: pwsh
@@ -150,7 +161,7 @@ jobs:
           npx vite build
           npm run normalize:electron-main-cjs
           npm run smoke:electron-main-cjs
-          npx electron-builder --mac dir dmg zip --${{ matrix.arch }} --publish never
+          npx electron-builder --config electron-builder.release.cjs --mac dir dmg zip --${{ matrix.arch }} --publish never
 
       - name: Smoke test packaged macOS paths
         env:
@@ -227,7 +238,7 @@ jobs:
           npx vite build
           npm run normalize:electron-main-cjs
           npm run smoke:electron-main-cjs
-          npx electron-builder --linux dir AppImage --x64 --publish never
+          npx electron-builder --config electron-builder.release.cjs --linux dir AppImage --x64 --publish never
           test -s release/Recordly-linux-x64.AppImage.zsync
 
       - name: Smoke test packaged Linux paths

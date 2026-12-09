@@ -50,6 +50,7 @@
 	"personalUse": "I’ll use this for personal use.",
 	"exportUploadToCloud": "Upload to Cloud",
 	"forCommercialUse": "for commercial use",
+	"officialCommercialUseNotice": "Commercial use of the official Recordly 2.0 binary requires Plus. Self-built versions remain AGPLv3.",
 	"commercialRequirement": "Commercial use requires an active Recordly Plus subscription.",
 	"featureShare": "Share videos in high-definition 1080p",
 	"featureStorage": "Unlimited cloud storage and bandwidth",

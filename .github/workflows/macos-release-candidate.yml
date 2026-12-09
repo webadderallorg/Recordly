@@ -238,7 +238,7 @@ jobs:
           CSC_LINK: ${{ runner.temp }}/recordly-developer-id.p12
         run: |
           set -euo pipefail
-          npx electron-builder \
+          npx electron-builder --config electron-builder.release.cjs \
             --mac dir dmg zip \
             --${{ matrix.arch }} \
             --publish never \

@@ -56,7 +56,9 @@ export function useAppSettings(
 	} = props;
 	const { tSettings } = useSettingsTranslations();
 	const { preference: themePreference, setPreference: setThemePreference } = useTheme();
-	const [experimentalUpdatesEnabled, setExperimentalUpdatesEnabled] = useState(false);
+	const [experimentalUpdatesEnabled, setExperimentalUpdatesEnabled] = useState<boolean | null>(
+		null,
+	);
 	const [savingExperimentalUpdates, setSavingExperimentalUpdates] = useState(false);
 	const { openConfig: openShortcutsConfig } = useShortcuts();
 	useEffect(() => {

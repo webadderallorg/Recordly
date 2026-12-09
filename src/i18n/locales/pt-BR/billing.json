@@ -62,6 +62,7 @@
 	"earlyBird": "OFERTA DE LANÇAMENTO: {{percent}}% DE DESCONTO",
 	"exportUploadToCloud": "Enviar para o Cloud",
 	"forCommercialUse": "para uso comercial",
+	"officialCommercialUseNotice": "O uso comercial da versão oficial do Recordly 2.0 exige Plus. As versões compiladas pelo usuário continuam sob a AGPLv3.",
 	"upgrade": "Fazer upgrade para o Plus",
 	"upgradeShort": "Fazer upgrade",
 	"upgradeButtonLabel": "Fazer upgrade",

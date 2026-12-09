@@ -1,0 +1,24 @@
+Recordly 2.0 Official Desktop Licence
+
+Effective 7 December 2026
+Legal operator: Young Yu Chen
+
+Personal use
+
+You may install and use the official Recordly desktop app for personal, non-commercial purposes free of charge.
+
+Commercial use
+
+Each person who uses the official Recordly desktop app for commercial purposes must be covered by an active Recordly Plus subscription. Commercial use includes paid or monetised work and work done for a business, government body or other organisation, even when the recording is for internal use. This includes client projects, product demos, marketing, training and customer support.
+
+When Plus ends
+
+If you cancel, your commercial-use licence continues until the end of your current paid period. After that, you need active Plus coverage to use the official app for commercial work, including work on an existing project. You may continue to use, publish, sell and distribute recordings and exports you lawfully created while covered. You retain any rights you hold in your recordings and projects.
+
+Open-source versions and components
+
+Recordly's published source code and versions you build from it are available under the GNU Affero General Public License v3.0, which permits commercial use without Plus. Previously released AGPL builds retain their existing licence. Bundled third-party components remain subject to their own licences, as listed in the notices accompanying the app. Any permissions those licences grant continue to apply.
+
+Subscriptions and consumer rights
+
+The Recordly billing terms apply to subscription pricing, renewal, cancellation and refunds. You retain all consumer guarantees, rights and remedies that cannot lawfully be excluded, including under the Australian Consumer Law where it applies.

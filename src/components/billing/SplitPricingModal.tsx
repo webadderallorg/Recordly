@@ -365,6 +365,14 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 								>
 									{actionLabel}
 								</Button>
+								{!manageSubscription && (
+									<p className="text-xs text-muted">
+										{t(
+											"officialCommercialUseNotice",
+											"Commercial use of the official Recordly 2.0 binary requires Plus. Self-built versions remain AGPLv3.",
+										)}
+									</p>
+								)}
 								{paymentPending && canReturnToCheckout && (
 									<Button
 										variant="ghost"
