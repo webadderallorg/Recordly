@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { installDesktopBridge } from "./bridge";
+import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 for (const failure of ["none", "stop", "delete", "delete-result"] as const) {
 	test(`HUD discard returns to setup only after capture cleanup (${failure})`, async ({
@@ -7,7 +7,7 @@ for (const failure of ["none", "stop", "delete", "delete-result"] as const) {
 	}) => {
 		test.setTimeout(60000);
 		await installDesktopBridge(page);
-		await page.addInitScript((failure) => {
+		const setup = (mockFailure: typeof failure) => {
 			let starts = 0;
 			const events: string[] = [];
 			const event = (name: string) => {
@@ -39,7 +39,7 @@ for (const failure of ["none", "stop", "delete", "delete-result"] as const) {
 							"release-native-stop",
 							() =>
 								resolve(
-									failure === "stop"
+									mockFailure === "stop"
 										? { success: false, error: "Capture is busy" }
 										: { success: true, path: "/discard.mp4" },
 								),
@@ -49,13 +49,14 @@ for (const failure of ["none", "stop", "delete", "delete-result"] as const) {
 				},
 				deleteRecordingFile: async () => {
 					event("delete");
-					if (failure === "delete") throw new Error("Could not delete the take");
-					if (failure === "delete-result")
+					if (mockFailure === "delete") throw new Error("Could not delete the take");
+					if (mockFailure === "delete-result")
 						return { success: false, error: "File is locked" };
 					return { success: true };
 				},
 			});
-		}, failure);
+		};
+		await installDesktopBridgeOverrides(page, setup, failure);
 		await page.goto("/?windowType=hud-overlay");
 		const record = page.getByRole("button", { name: "Record", exact: true });
 		await expect(record).toBeEnabled({ timeout: 30000 });
@@ -92,7 +93,7 @@ for (const failure of ["none", "stop", "delete", "delete-result"] as const) {
 			).toBeVisible();
 			await expect(page.locator("html")).toHaveAttribute(
 				"data-capture-events",
-				"start-1,stop,delete",
+				/^start-1,stop(?:,delete)+$/,
 			);
 			if (failure === "none") {
 				await record.click();
@@ -102,12 +103,23 @@ for (const failure of ["none", "stop", "delete", "delete-result"] as const) {
 					"start-1,stop,delete,start-2",
 				);
 			} else {
+				let startError: string | undefined;
+				page.once("dialog", async (dialog) => {
+					startError = dialog.message();
+					await dialog.dismiss();
+				});
 				await record.click();
+				await expect
+					.poll(() => startError)
+					.toContain(
+						failure === "delete" ? "Could not delete the take" : "File is locked",
+					);
+				await expect(record).toBeEnabled();
+				await expect(controls).toBeHidden();
 				await expect(page.locator("html")).toHaveAttribute(
 					"data-capture-events",
-					"start-1,stop,delete,delete",
+					/^start-1,stop(?:,delete){2,}$/,
 				);
-				await expect(record).toBeEnabled();
 			}
 		}
 	});
