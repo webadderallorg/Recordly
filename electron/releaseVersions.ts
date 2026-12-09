@@ -1,3 +1,5 @@
+import { rcompare, valid } from "semver";
+
 export interface ReleaseVersion {
 	tag: string;
 	version: string;
@@ -48,13 +50,14 @@ export async function findReleaseUpdateFeed(
 ) {
 	if (!installerFilename(platform, arch)) return null;
 	const suffix = platform === "darwin" ? "-mac" : platform === "linux" ? "-linux" : "";
-	const publishedVersions = new Intl.Collator("en", { numeric: true });
 	for (let page = 1; ; page++) {
 		const releases = await fetchReleasePage(fetcher, page);
 		const versions = collectReleaseVersions(releases, platform, arch);
 		const eligible = releases.flatMap((release) => {
 			if (typeof release?.tag_name !== "string" || !versions.has(release.tag_name)) return [];
 			const tag = release.tag_name;
+			const version = valid(tag);
+			if (!version) return [];
 			const prerelease = release.prerelease === true || tag.includes("-");
 			if (prerelease && (channel !== "beta" || !/^v?\d+\.\d+\.\d+-beta(?:\.|$)/.test(tag)))
 				return [];
@@ -66,17 +69,9 @@ export async function findReleaseUpdateFeed(
 				(asset) =>
 					asset?.name === filename && asset.browser_download_url === `${url}${filename}`,
 			);
-			return found ? [{ url, channel: metadataChannel, tag, prerelease }] : [];
+			return found ? [{ url, channel: metadataChannel, version }] : [];
 		});
-		eligible.sort((left, right) => {
-			const [leftCore] = left.tag.replace(/^v/, "").split("-");
-			const [rightCore] = right.tag.replace(/^v/, "").split("-");
-			return (
-				publishedVersions.compare(rightCore, leftCore) ||
-				Number(left.prerelease) - Number(right.prerelease) ||
-				publishedVersions.compare(right.tag, left.tag)
-			);
-		});
+		eligible.sort((left, right) => rcompare(left.version, right.version));
 		if (eligible[0]) return { url: eligible[0].url, channel: eligible[0].channel };
 		if (releases.length < 100) return null;
 	}

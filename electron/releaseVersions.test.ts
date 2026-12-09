@@ -43,6 +43,22 @@ it("finds the right update when official, AGPL and beta releases are interleaved
 		});
 	}
 });
+
+it.each([
+	"v2.0.0-beta.1a",
+	"v2.0.0-beta.10",
+])("selects %s over beta.2 using SemVer precedence", async (newer) => {
+	const entries = ["v2.0.0-beta.2", newer].map((tag) => {
+		const entry = release(tag);
+		entry.assets.push(...release(tag, "beta-mac.yml").assets);
+		return entry;
+	});
+	const fetcher = vi.fn(async () => Response.json(entries));
+	await expect(findReleaseUpdateFeed("darwin", "arm64", "beta", fetcher)).resolves.toEqual({
+		url: `https://github.com/webadderallorg/Recordly/releases/download/${newer}/`,
+		channel: "beta",
+	});
+});
 it("lists published compatible installers, including older and prerelease versions", () => {
 	const result = collectReleaseVersions(
 		[
