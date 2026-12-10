@@ -112,7 +112,7 @@ jobs:
           if [ -f electron-builder.release.cjs ]; then
             BUILDER_CONFIG=electron-builder.release.cjs
           fi
-          if grep -Fxq '<!-- release-profile: official -->' <<< "$RELEASE_BODY"; then
+          if grep -Fxq '<!-- release-profile: official -->' < <(sed $'s/\r$//' <<< "$RELEASE_BODY"); then
             if [ "$IS_PRERELEASE" = "true" ] || [[ "$PACKAGE_VERSION" == *-* ]]; then
               echo "The official release profile is for stable releases."
               exit 1
