@@ -357,16 +357,10 @@ int wmain(int argc, wchar_t* argv[]) {
     }
 
     const auto windowRegion = session.windowRegionBounds();
-    int captureWidth = config.width > 0 ? config.width : session.captureWidth();
-    int captureHeight = config.height > 0 ? config.height : session.captureHeight();
-    if (windowRegion) {
-        // Pad odd H.264 dimensions at the right/bottom. Preserve every selected pixel.
-        captureWidth = (windowRegion->width() + 1) & ~1;
-        captureHeight = (windowRegion->height() + 1) & ~1;
-    } else {
-        captureWidth &= ~1;
-        captureHeight &= ~1;
-    }
+    const int captureWidth = windowRegion ? session.captureWidth()
+        : (config.width > 0 ? config.width : session.captureWidth()) & ~1;
+    const int captureHeight = windowRegion ? session.captureHeight()
+        : (config.height > 0 ? config.height : session.captureHeight()) & ~1;
 
     // Declare before `encoder` so ~MFEncoder() joins the worker before these go out of scope.
     std::atomic<int64_t> frameCount{0};

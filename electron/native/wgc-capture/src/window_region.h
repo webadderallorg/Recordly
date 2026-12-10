@@ -19,14 +19,31 @@ struct Rect {
     }
 };
 
-inline std::optional<Rect> relativeToDisplay(const Rect& window, const Rect& display) {
+struct FixedRegion {
+    Rect bounds;
+    Rect crop;
+};
+
+inline std::optional<FixedRegion> resolveFixedRegion(
+    const Rect& window, const Rect& display, unsigned int borderThickness = 0) {
     if (window.width() <= 0 || window.height() <= 0 ||
         window.left < display.left || window.top < display.top ||
         window.right > display.right || window.bottom > display.bottom) {
         return std::nullopt;
     }
-    return Rect{window.left - display.left, window.top - display.top,
-                window.right - display.left, window.bottom - display.top};
+
+    Rect bounds = window;
+    // Keep at least two pixels in both dimensions and preserve full-display windows.
+    if (!(window == display) && window.width() >= 2 && window.height() >= 2 &&
+        borderThickness <= static_cast<unsigned int>((window.width() - 2) / 2) &&
+        borderThickness <= static_cast<unsigned int>((window.height() - 2) / 2)) {
+        const auto inset = static_cast<int>(borderThickness);
+        bounds = {window.left + inset, window.top + inset,
+                  window.right - inset, window.bottom - inset};
+    }
+
+    return FixedRegion{bounds, {bounds.left - display.left, bounds.top - display.top,
+                                bounds.right - display.left, bounds.bottom - display.top}};
 }
 
 }

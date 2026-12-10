@@ -148,8 +148,9 @@ bool WgcSession::initializeWithItem(int fps) {
         std::cerr << "WINDOW_REGION_UNAVAILABLE: The display geometry changed. Please try recording again." << std::endl;
         return false;
     }
-    captureWidth_ = fixedRegion_ ? fixedRegion_->bounds.width() : size.Width;
-    captureHeight_ = fixedRegion_ ? fixedRegion_->bounds.height() : size.Height;
+    // Window frames are handed to the encoder at even dimensions with their edges extended.
+    captureWidth_ = fixedRegion_ ? normalizeFramePoolExtent(fixedRegion_->bounds.width()) : size.Width;
+    captureHeight_ = fixedRegion_ ? normalizeFramePoolExtent(fixedRegion_->bounds.height()) : size.Height;
     framePoolWidth_ = normalizeFramePoolExtent(size.Width);
     framePoolHeight_ = normalizeFramePoolExtent(size.Height);
 
@@ -230,8 +231,9 @@ bool WgcSession::initialize(HWND window, int fps) {
     }
 
     RECT bounds{};
-    if (FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof(bounds))) &&
-        !GetWindowRect(window, &bounds)) {
+    const bool hasDwmBounds = SUCCEEDED(
+        DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof(bounds)));
+    if (!hasDwmBounds && !GetWindowRect(window, &bounds)) {
         std::cerr << "WINDOW_REGION_UNAVAILABLE: The selected window's bounds could not be read. Choose the window again." << std::endl;
         return false;
     }
@@ -239,13 +241,28 @@ bool WgcSession::initialize(HWND window, int fps) {
     const window_region::Rect windowBounds{bounds.left, bounds.top, bounds.right, bounds.bottom};
     const HMONITOR monitor = MonitorFromRect(&bounds, MONITOR_DEFAULTTONULL);
     const auto display = monitorBounds(monitor);
-    const auto crop = display ? window_region::relativeToDisplay(windowBounds, *display) : std::nullopt;
-    if (!crop) {
+
+    // The nominal DWM border can be nonzero for a window that draws no frame.
+    UINT borderThickness = 0;
+    BOOL nonClientRendering = FALSE;
+    if (hasDwmBounds && !IsZoomed(window) &&
+        SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_NCRENDERING_ENABLED,
+                                        &nonClientRendering, sizeof(nonClientRendering))) &&
+        nonClientRendering) {
+        if (FAILED(DwmGetWindowAttribute(window, DWMWA_VISIBLE_FRAME_BORDER_THICKNESS,
+                                          &borderThickness, sizeof(borderThickness)))) {
+            borderThickness = 0;
+        }
+    }
+
+    const auto region = display
+        ? window_region::resolveFixedRegion(windowBounds, *display, borderThickness) : std::nullopt;
+    if (!region) {
         std::cerr << "WINDOW_REGION_UNAVAILABLE: Move the selected window fully onto one display and try again." << std::endl;
         return false;
     }
 
-    fixedRegion_ = FixedWindowRegion{monitor, *display, windowBounds, *crop};
+    fixedRegion_ = FixedWindowRegion{monitor, *display, region->bounds, region->crop};
     return initialize(monitor, fps);
 }
 
@@ -268,8 +285,8 @@ ID3D11Texture2D* WgcSession::copyFixedRegion(
     }
     if (!regionTexture_) {
         D3D11_TEXTURE2D_DESC output{};
-        output.Width = static_cast<UINT>(crop.width());
-        output.Height = static_cast<UINT>(crop.height());
+        output.Width = static_cast<UINT>(captureWidth_);
+        output.Height = static_cast<UINT>(captureHeight_);
         output.MipLevels = 1;
         output.ArraySize = 1;
         output.Format = desc.Format;
@@ -284,7 +301,30 @@ ID3D11Texture2D* WgcSession::copyFixedRegion(
 
     const D3D11_BOX source{static_cast<UINT>(crop.left), static_cast<UINT>(crop.top), 0,
                            static_cast<UINT>(crop.right), static_cast<UINT>(crop.bottom), 1};
-    d3dContext_->CopySubresourceRegion(regionTexture_.Get(), 0, 0, 0, 0, texture, 0, &source);
+    const auto copy = [&](UINT x, UINT y, const D3D11_BOX& box) {
+        d3dContext_->CopySubresourceRegion(regionTexture_.Get(), 0, x, y, 0, texture, 0, &box);
+    };
+    copy(0, 0, source);
+
+    // H.264 requires even dimensions. Duplicate the final captured row/column
+    // instead of adding black pixels or sampling outside the fixed crop.
+    const auto width = static_cast<UINT>(crop.width());
+    const auto height = static_cast<UINT>(crop.height());
+    const bool padRight = (width & 1) != 0;
+    if (padRight) {
+        auto right = source;
+        right.left = right.right - 1;
+        copy(width, 0, right);
+    }
+    if ((height & 1) != 0) {
+        auto bottom = source;
+        bottom.top = bottom.bottom - 1;
+        copy(0, height, bottom);
+        if (padRight) {
+            bottom.left = bottom.right - 1;
+            copy(width, height, bottom);
+        }
+    }
     return regionTexture_.Get();
 }
 
