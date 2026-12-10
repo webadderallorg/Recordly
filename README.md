@@ -79,6 +79,7 @@ Use drag-and-drop timeline tools for zooms, trims, speed regions, annotations, e
 - Jump directly from recording into the editor
 - Capture microphone audio and system audio
 - Press Ctrl+Alt+Z (Cmd+Option+Z on macOS) while recording to mark a zoom at the pointer
+- Press Ctrl+Alt+X (Cmd+Option+X on macOS) while recording to mark a mistake; the editor suggests cutting the few seconds before it
 - Use native capture backends where supported
 - Resume editing from saved `.recordly` project files
 - Open existing recordings or existing project files from the app

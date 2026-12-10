@@ -138,7 +138,8 @@ export type CursorInteractionType =
 	| "right-click"
 	| "middle-click"
 	| "mouseup"
-	| "manual-zoom";
+	| "manual-zoom"
+	| "mistake-marker";
 
 export interface CursorTelemetryPoint {
 	timeMs: number;

@@ -1,4 +1,4 @@
-import { type RefObject, useState } from "react";
+import { type RefObject, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CaretUpIcon } from "@/components/ui/icons";
 import { useScopedT } from "@/contexts/I18nContext";
@@ -11,6 +11,7 @@ import type { useClipRegionCommands } from "../hooks/useClipRegionCommands";
 import type { useEditorPlaybackControls } from "../hooks/useEditorPlaybackControls";
 import type { useTimelineProjection } from "../hooks/useTimelineProjection";
 import type { useZoomRegionCommands } from "../hooks/useZoomRegionCommands";
+import { buildMistakeCutRanges, getMistakeCutTimelineSpans } from "../mistakeCuts";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { ZoomPresentationOptions } from "../timeline/core/zoomPresentation";
 import TimelineEditor, { type TimelineEditorHandle } from "../timeline/TimelineEditor";
@@ -35,6 +36,8 @@ type Props = {
 	videoSourcePath: string | null;
 	cursorTelemetrySourcePath: string | null;
 	normalizedCursorTelemetry: ReturnType<typeof useTimelineState>["cursorTelemetry"];
+	/** Recording times of mistakes marked with the recording shortcut. */
+	mistakeMarkers: number[];
 	currentTime: number;
 	handleSelectAnnotation: (id: string | null) => void;
 	onDuplicateSelectedRegion: () => void;
@@ -70,7 +73,20 @@ export function EditorTimelinePanel(props: Props) {
 		normalizedCursorTelemetry,
 		currentTime,
 		handleSelectAnnotation,
+		mistakeMarkers,
 	} = props;
+	const mistakeMarkersReady = Boolean(
+		videoSourcePath && cursorTelemetrySourcePath === videoSourcePath,
+	);
+	const mistakeCutRanges = useMemo(
+		() =>
+			mistakeMarkersReady ? buildMistakeCutRanges(mistakeMarkers, timeline.clipRegions) : [],
+		[mistakeMarkersReady, mistakeMarkers, timeline.clipRegions],
+	);
+	const mistakeCutSpans = useMemo(
+		() => getMistakeCutTimelineSpans(mistakeCutRanges, timeline.clipRegions),
+		[mistakeCutRanges, timeline.clipRegions],
+	);
 
 	return (
 		<div
@@ -217,6 +233,9 @@ export function EditorTimelinePanel(props: Props) {
 				}
 				onSourceAudioAvailabilityChange={timeline.setHasClipSourceAudio}
 				onSourceAudioTracksMetaChange={audio.onSourceAudioTracksMetaChange}
+				mistakeCutSpans={mistakeCutSpans}
+				mistakeCutCount={mistakeCutRanges.length}
+				onCutMistakes={() => clipCommands.handleCutSourceRanges(mistakeCutRanges)}
 			/>
 		</div>
 	);

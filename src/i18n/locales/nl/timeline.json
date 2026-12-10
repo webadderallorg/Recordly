@@ -45,5 +45,11 @@
 		"splitClip": "Druk op {{binding}} om de clip te splitsen",
 		"addAnnotation": "Druk op {{binding}} om een annotatie toe te voegen",
 		"addAudio": "Klik op het muziekpictogram om audio toe te voegen"
+	},
+	"mistakeCuts": {
+		"found": "Voorgestelde knippen: {{count}}",
+		"ignore": "Negeren",
+		"cut": "Fouten wegknippen",
+		"cutDescription": "Verwijdert de seconden vóór elke fout die je tijdens het opnemen hebt gemarkeerd."
 	}
 }

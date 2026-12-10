@@ -45,5 +45,11 @@
 		"splitClip": "按 {{binding}} 拆分片段",
 		"addAnnotation": "按 {{binding}} 添加注释",
 		"addAudio": "点击音乐图标添加音频"
+	},
+	"mistakeCuts": {
+		"found": "建议剪切：{{count}}",
+		"ignore": "忽略",
+		"cut": "剪掉失误",
+		"cutDescription": "删除录制时标记的每个失误之前的几秒钟。"
 	}
 }

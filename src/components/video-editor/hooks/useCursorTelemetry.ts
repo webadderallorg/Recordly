@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { normalizeMistakeMarkers } from "../mistakeCuts";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { RecordingZoomMarker } from "../timeline/recordingZoomMarkers";
 import { normalizeCursorTelemetry } from "../timeline/zoomSuggestionUtils";
@@ -28,6 +29,7 @@ export function useCursorTelemetry({
 }: UseCursorTelemetryInput) {
 	const pendingRetryTimeoutRef = useRef<number | null>(null);
 	const [recordingZoomMarkers, setRecordingZoomMarkers] = useState<RecordingZoomMarker[]>([]);
+	const [recordingMistakeMarkers, setRecordingMistakeMarkers] = useState<number[]>([]);
 	const { setCursorTelemetry, setCursorTelemetrySourcePath } = timeline;
 
 	useEffect(() => {
@@ -50,6 +52,7 @@ export function useCursorTelemetry({
 					setCursorTelemetry([]);
 					setCursorTelemetrySourcePath(null);
 					setRecordingZoomMarkers([]);
+					setRecordingMistakeMarkers([]);
 				}
 				return;
 			}
@@ -58,10 +61,15 @@ export function useCursorTelemetry({
 				if (!mounted) return;
 				setCursorTelemetry(result.success ? result.samples : []);
 				setRecordingZoomMarkers(result.success ? (result.recordingZoomMarkers ?? []) : []);
+				setRecordingMistakeMarkers(
+					result.success ? normalizeMistakeMarkers(result.recordingMistakeMarkers) : [],
+				);
 				setCursorTelemetrySourcePath(videoSourcePath);
 				if (
 					!result.success ||
-					(!result.samples.length && !result.recordingZoomMarkers?.length)
+					(!result.samples.length &&
+						!result.recordingZoomMarkers?.length &&
+						!result.recordingMistakeMarkers?.length)
 				)
 					scheduleRetry();
 			} catch (error) {
@@ -69,6 +77,7 @@ export function useCursorTelemetry({
 				if (!mounted) return;
 				setCursorTelemetry([]);
 				setRecordingZoomMarkers([]);
+				setRecordingMistakeMarkers([]);
 				setCursorTelemetrySourcePath(videoSourcePath);
 				scheduleRetry();
 			}
@@ -124,5 +133,6 @@ export function useCursorTelemetry({
 		normalizedCursorTelemetry: normalized,
 		effectiveCursorTelemetry: effective,
 		recordingZoomMarkers,
+		recordingMistakeMarkers,
 	};
 }
