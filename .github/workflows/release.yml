@@ -777,14 +777,8 @@ jobs:
             fi
           done
 
-          if [ "$RELEASE_PROFILE" = "official" ]; then
-            update_metadata=()
-            for file in "${required_metadata[@]}"; do
-              target="${file%/*}/official${file##*/latest}"
-              cp "$file" "$target"
-              update_metadata+=("$target")
-            done
-          elif [ "$IS_PRERELEASE" = "true" ]; then
+          update_metadata=("${required_metadata[@]}")
+          if [ "$IS_PRERELEASE" = "true" ]; then
             cp release-assets/windows-x64/latest.yml release-assets/windows-x64/beta.yml
             cp release-assets/linux-x64/latest-linux.yml release-assets/linux-x64/beta-linux.yml
             update_metadata=(
@@ -795,15 +789,6 @@ jobs:
             if [ "$RELEASE_SCOPE" = "all" ]; then
               cp release-assets/macos-merged/latest-mac.yml release-assets/macos-merged/beta-mac.yml
               update_metadata+=(release-assets/macos-merged/beta-mac.yml)
-            fi
-          else
-            update_metadata=(
-              release-assets/windows-x64/latest.yml
-              release-assets/linux-x64/latest-linux.yml
-            )
-
-            if [ "$RELEASE_SCOPE" = "all" ]; then
-              update_metadata+=(release-assets/macos-merged/latest-mac.yml)
             fi
           fi
 
@@ -845,6 +830,10 @@ jobs:
             cp "$file" "$target"
           done
 
+          if [ "$RELEASE_PROFILE" = "official" ]; then
+            printf '%s\n' 'Recordly official desktop release' > release-assets/upload/recordly-official-release.txt
+          fi
+
       - name: Generate release asset checksums
         shell: bash
         run: |
@@ -864,9 +853,14 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
 
-          assets=(
-            release-assets/upload/*
-          )
+          profile_file=release-assets/upload/recordly-official-release.txt
+          profile_asset="${profile_file##*/}"
+          assets=()
+          for file in release-assets/upload/*; do
+            if [[ "$file" != "$profile_file" ]]; then
+              assets+=("$file")
+            fi
+          done
 
           if [ ${#assets[@]} -eq 0 ]; then
             echo "No release assets found to upload."
@@ -874,12 +868,17 @@ jobs:
           fi
 
           existing="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          # Both profiles use the same stable metadata filenames. Upload the
+          # official marker first so a retry can identify a partial upload.
           if [ "$RELEASE_PROFILE" = "official" ]; then
-            conflict='^((latest|beta)(-mac|-linux)?\.yml|.*\.AppImage\.zsync)$'
-          else
-            conflict='^official(-mac|-linux)?\.yml$'
-          fi
-          if grep -Eq "$conflict" <<< "$existing"; then
+            if ! grep -Fxq "$profile_asset" <<< "$existing"; then
+              if [[ -n "$existing" ]]; then
+                echo "Official releases require a new tag with no existing assets."
+                exit 1
+              fi
+              gh release upload "$RELEASE_TAG" "$profile_file" --repo "$GITHUB_REPOSITORY"
+            fi
+          elif grep -Fxq "$profile_asset" <<< "$existing" || grep -Eq '^official(-mac|-linux)?\.yml$' <<< "$existing"; then
             echo "Release $RELEASE_TAG already contains assets for another license profile. Use a new version."
             exit 1
           fi

@@ -46,7 +46,7 @@ async function fetchReleasePage(fetcher: typeof fetch, page = 1): Promise<Publis
 export async function findReleaseUpdateFeed(
 	platform: string,
 	arch: string,
-	channel: "latest" | "beta" | "official",
+	channel: "latest" | "beta",
 	fetcher: typeof fetch = fetch,
 ) {
 	if (!installerFilename(platform, arch)) return null;
