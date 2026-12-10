@@ -1,16 +1,30 @@
 import { CURSOR_MOTION_PRESETS } from "./cursorMotionPresets";
 import type { PersistedDevMotionBlurSettings } from "./projectPersistenceTypes";
-import { type AutoCaptionAnimation, type ZoomTransitionEasing } from "./types";
+import {
+	type AutoCaptionAnimation,
+	type CaptureSourceKind,
+	type ZoomTransitionEasing,
+} from "./types";
 export const PROJECT_VERSION = 2;
 
 export const MACOS_DEFAULT_BORDER_RADIUS_PERCENT = 4;
 const WINDOWS_DEFAULT_BORDER_RADIUS_PERCENT = 1;
+export const WINDOWS_WINDOW_BORDER_RADIUS_PERCENT = 4;
 
 export const LEGACY_BORDER_RADIUS_REFERENCE_PX = 1080;
 
+export function isWindowsWindowRecording(
+	kind: CaptureSourceKind | null,
+	platform = typeof navigator === "undefined" ? "" : navigator.platform,
+): boolean {
+	return kind === "window" && /^win/i.test(platform);
+}
+
 export function getDefaultBorderRadiusPercent(
 	platform = typeof navigator === "undefined" ? "" : navigator.platform,
+	kind: CaptureSourceKind | null = null,
 ): number {
+	if (isWindowsWindowRecording(kind, platform)) return WINDOWS_WINDOW_BORDER_RADIUS_PERCENT;
 	if (/^win/i.test(platform)) return WINDOWS_DEFAULT_BORDER_RADIUS_PERCENT;
 	return /mac/i.test(platform) ? MACOS_DEFAULT_BORDER_RADIUS_PERCENT : 0;
 }
