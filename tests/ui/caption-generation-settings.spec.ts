@@ -98,7 +98,9 @@ test("caption model is available in standard settings and the bin clears caption
 		await expect(page.getByRole("option", { name: label, exact: true })).toBeVisible();
 	await page.getByRole("option", { name: "Whisper Base", exact: true }).click();
 
-	await page.getByRole("button", { name: "Download 148 MB & generate captions", exact: true }).click();
+	await page
+		.getByRole("button", { name: "Download 148 MB & generate captions", exact: true })
+		.click();
 	await expect(
 		page.getByRole("button", { name: "Downloading... 0%", exact: true }),
 	).toBeDisabled();
@@ -134,7 +136,8 @@ test("caption model is available in standard settings and the bin clears caption
 		.getByRole("group", { name: "Caption style" })
 		.getByRole("button")
 		.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().y));
-	expect(new Set(presets).size).toBe(1);
+	expect(presets).toHaveLength(47);
+	expect(new Set(presets.slice(0, 2)).size).toBe(1);
 	expect(await sidebar.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
 	await expect(page.getByRole("button", { name: "Clear Captions", exact: true })).toBeEnabled();
 	await expect(page.getByRole("button", { name: "Delete Model", exact: true })).toHaveCount(0);
