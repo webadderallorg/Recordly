@@ -40,9 +40,11 @@ source materials. The Windows NSIS and macOS DMG installers also display the ter
 
 Official installations use the same stable update feed as earlier AGPL installations.
 Publish official 2.0 as GitHub's **Latest** release so older stable clients can discover
-the in-place update. For a staged release, upload and verify the signed installers and
-update metadata on a draft first, then publish it as Latest. Explain the licence change
-in the GitHub release notes.
+the in-place update. To stage the release, run **Publish Release** manually against
+the official draft, verify its installers and update metadata, then publish it as
+Latest. The publish event checks the staged assets against their uploaded checksums
+and preserves them. To rebuild, run **Publish Release** manually again. Explain the
+licence change in the GitHub release notes.
 
 Official builds follow stable releases even if the previous install opted into betas.
 Keep future production stable releases on the official build profile. The release
