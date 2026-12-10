@@ -81,12 +81,12 @@ describe("background updates", () => {
 		expect(updater.isAutoUpdateFeatureEnabled()).toBe(false);
 		expect(mocks.check).not.toHaveBeenCalled();
 	});
-	it("only checks the official stable channel even with a saved beta preference", async () => {
+	it("uses the shared stable channel for official builds even with a saved beta preference", async () => {
 		mocks.packagedRelease = { official: true, hasUpdateFeed: true };
 		mocks.settings.set("experimentalUpdatesEnabled", true);
 		const { updater, autoUpdater } = await setup();
 		await updater.checkForAppUpdates(() => null, { manual: true });
-		expect(autoUpdater.channel).toBe("official");
+		expect(autoUpdater.channel).toBe("latest");
 		expect(autoUpdater.allowPrerelease).toBe(false);
 		expect(updater.setExperimentalUpdatesEnabled(true)).toBe(false);
 		expect(mocks.check).toHaveBeenCalledOnce();

@@ -17,7 +17,7 @@ When you publish a GitHub release tagged like `v1.2.3`, `.github/workflows/relea
 - publish installer artifacts and auto-update metadata files to the GitHub release
 - dispatch the Homebrew and WinGet workflows after the latest stable release assets are available
 
-AGPL release packages then check GitHub Releases for:
+Stable release packages check GitHub Releases for:
 
 - `latest-mac.yml`
 - `latest.yml`
@@ -33,20 +33,22 @@ from the tagged source, add this line to the GitHub release description before p
 ```
 
 Use a new tag for the first official build. Rebuilding an existing tag uses the same
-marker, and publishing refuses to mix the two profiles' update metadata on a tag.
+marker. The workflow records the official profile as a release asset to prevent
+switching licence profiles on a tag during a rebuild.
 The official profile bundles the terms alongside the existing third-party notices and
 source materials. The Windows NSIS and macOS DMG installers also display the terms.
 
-Official installations use only the stable `official.yml`, `official-mac.yml`, and
-`official-linux.yml` update metadata. Existing AGPL installations can move to the
-official profile by manually installing it. The release workflow skips the existing
-Homebrew and WinGet update dispatch and Linux AppImage zsync feed for official builds.
-Local builds use AGPL and have no automatic update feed by default.
+Official installations use the same stable update feed as earlier AGPL installations.
+Publish official 2.0 as GitHub's **Latest** release so older stable clients can discover
+the in-place update. For a staged release, upload and verify the signed installers and
+update metadata on a draft first, then publish it as Latest. Explain the licence change
+in the GitHub release notes.
 
-Publish the official release with GitHub's `--latest=false` option so older stable
-AGPL clients can still find the latest AGPL release. New clients find the most
-recent release with metadata for their own channel. Link to the official version's
-tag when sharing its download.
+Official builds follow stable releases even if the previous install opted into betas.
+Keep future production stable releases on the official build profile. The release
+workflow skips the existing Homebrew and WinGet update dispatch and Linux AppImage
+zsync feed for official builds. Local builds use AGPL and have no automatic update feed
+by default.
 
 For a local packaging test, set `RECORDLY_RELEASE_PROFILE=official` and
 pass `--config electron-builder.release.cjs --publish never`

@@ -24,38 +24,33 @@ const releaseWithMetadata = (tag: string, metadata: string) => {
 	return entry;
 };
 
-it("finds the right update when official, AGPL and beta releases are interleaved", async () => {
+it("offers the official 2.0 release on the same feed as AGPL stable releases", async () => {
 	const fetcher = vi.fn(async () =>
 		Response.json([
-			releaseWithMetadata("v2.0.3-beta.1", "beta-mac.yml"),
-			releaseWithMetadata("v2.0.2", "latest-mac.yml"),
-			releaseWithMetadata("v2.0.1", "official-mac.yml"),
-			releaseWithMetadata("v2.0.1-beta.1", "beta-mac.yml"),
+			releaseWithMetadata("v1.4.0", "latest-mac.yml"),
+			releaseWithMetadata("v2.0.0-beta.3", "beta-mac.yml"),
+			releaseWithMetadata("v2.0.0", "latest-mac.yml"),
 		]),
 	);
-	for (const [channel, version] of [
-		["official", "v2.0.1"],
-		["latest", "v2.0.2"],
-		["beta", "v2.0.3-beta.1"],
-	] as const) {
+	for (const channel of ["latest", "beta"] as const) {
 		await expect(findReleaseUpdateFeed("darwin", "arm64", channel, fetcher)).resolves.toEqual({
-			url: `https://github.com/webadderallorg/Recordly/releases/download/${version}/`,
-			channel,
+			url: "https://github.com/webadderallorg/Recordly/releases/download/v2.0.0/",
+			channel: "latest",
 		});
 	}
 });
 
 it("finds a higher compatible version on the next release page", async () => {
-	const older = releaseWithMetadata("v2.0.1", "official-mac.yml");
+	const older = releaseWithMetadata("v2.0.1", "latest-mac.yml");
 	const firstPage = [older, ...Array.from({ length: 99 }, (_, i) => release(`v1.0.${i}`))];
-	const secondPage = [releaseWithMetadata("v2.0.2", "official-mac.yml")];
+	const secondPage = [releaseWithMetadata("v2.0.2", "latest-mac.yml")];
 	const fetcher = vi
 		.fn()
 		.mockResolvedValueOnce(Response.json(firstPage))
 		.mockResolvedValueOnce(Response.json(secondPage));
-	await expect(findReleaseUpdateFeed("darwin", "arm64", "official", fetcher)).resolves.toEqual({
+	await expect(findReleaseUpdateFeed("darwin", "arm64", "latest", fetcher)).resolves.toEqual({
 		url: "https://github.com/webadderallorg/Recordly/releases/download/v2.0.2/",
-		channel: "official",
+		channel: "latest",
 	});
 	expect(fetcher).toHaveBeenCalledTimes(2);
 });
