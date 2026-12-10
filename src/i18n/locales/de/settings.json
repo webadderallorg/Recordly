@@ -338,6 +338,7 @@
 		"loadProject": "Projekt laden",
 		"saveProject": "Projekt speichern",
 		"exportVideo": "{{format}} exportieren",
+		"exportVideos": "{{count}} Videos exportieren",
 		"reportBug": "Fehler melden",
 		"starOnGithub": "Auf GitHub markieren",
 		"estimatedFileSize": "Geschätzte Dateigröße",
@@ -371,6 +372,12 @@
 			"fast": "Schnell",
 			"balanced": "Ausgewogen",
 			"quality": "Qualität"
+		},
+		"aspectRatios": {
+			"title": "Seitenverhältnisse",
+			"current": "{{ratio}} (aktuell)",
+			"auto": "Auto",
+			"hint": "Jedes zusätzliche Seitenverhältnis wird als eigene Datei neben der ersten gespeichert und nach dem Verhältnis benannt."
 		}
 	},
 	"audio": {

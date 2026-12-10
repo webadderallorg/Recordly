@@ -8,7 +8,7 @@ import { createExportDiagnostics } from "@/lib/feedback/exportDiagnostics";
 import { type LibraryExportIdentity, recordLibraryExport } from "../dashboard/libraryExportHistory";
 import { fromFileUrl } from "../projectMediaPaths";
 import { createSmokeExportProgressSampler } from "../smokeExportProgress";
-import type { ExportBranchContext } from "./exportBranchContext";
+import type { ExportBranchContext, ExportRunOptions } from "./exportBranchContext";
 import { getExportFileName } from "./exportFileName";
 import { type PendingExportSave, writeSmokeExportReport } from "./exportPersistence";
 import { type ExportRunnerInput, showExportErrorToast } from "./exportRunnerSupport";
@@ -34,7 +34,7 @@ export function useExportRunner(input: ExportRunnerInput) {
 	const handleExport = useCallback(
 		async (
 			settings: ExportSettings,
-			options?: { destination?: "download" | "share" },
+			options?: ExportRunOptions,
 		): Promise<string | undefined> => {
 			const operation = beginAppOperation("export.run");
 			const diagnostics = createExportDiagnostics(
@@ -100,20 +100,24 @@ export function useExportRunner(input: ExportRunnerInput) {
 			setExportError(null);
 			clearPendingExportSave();
 			if (options?.destination !== "share") {
-				const fileName = getExportFileName(runInput.projectName, settings.format);
+				const fileName =
+					options?.fileName ?? getExportFileName(runInput.projectName, settings.format);
 				exportSession.setSuggestedFileName(fileName);
 				const sidecarFormat =
 					settings.format === "mp4" && settings.includeCaptionSidecar
 						? runInput.captionSidecarPayload?.format
 						: undefined;
-				void window.electronAPI
-					.suggestExportFileName?.(fileName, sidecarFormat)
-					.then((suggested) => {
-						if (suggested && !exportWasCancelled()) {
-							exportSession.setSuggestedFileName(suggested);
-						}
-					})
-					.catch(() => undefined);
+				// Later files of a multi-ratio export land beside the first, not in Downloads.
+				if (!options?.saveBesidePath) {
+					void window.electronAPI
+						.suggestExportFileName?.(fileName, sidecarFormat)
+						.then((suggested) => {
+							if (suggested && !exportWasCancelled()) {
+								exportSession.setSuggestedFileName(suggested);
+							}
+						})
+						.catch(() => undefined);
+				}
 			}
 			const smokeExportStartedAt = smokeExportConfig.enabled ? performance.now() : null;
 

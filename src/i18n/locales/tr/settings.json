@@ -356,6 +356,7 @@
 		"loadProject": "Projeyi Yükle",
 		"saveProject": "Projeyi Kaydet",
 		"exportVideo": "{{format}} Dışa Aktar",
+		"exportVideos": "{{count}} videoyu dışa aktar",
 		"reportBug": "Hata Bildir",
 		"starOnGithub": "GitHub'da Yıldızla",
 		"estimatedFileSize": "Tahmini dosya boyutu",
@@ -389,6 +390,12 @@
 			"fast": "Hızlı",
 			"balanced": "Dengeli",
 			"quality": "Kalite"
+		},
+		"aspectRatios": {
+			"title": "En boy oranları",
+			"current": "{{ratio}} (geçerli)",
+			"auto": "Otomatik",
+			"hint": "Her ek oran, ilk dosyanın yanına adında oran bulunan ayrı bir dosya olarak kaydedilir."
 		}
 	},
 	"audio": {

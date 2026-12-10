@@ -11,6 +11,7 @@
 	"projectLoaded": "Đã mở dự án",
 	"tryAgain": "Thử lại",
 	"exportCanceled": "Đã hủy xuất",
+	"batchExportComplete": "Đã xuất {{count}} tệp",
 	"saveCanceled": "Đã hủy lưu. Bạn có thể thử lại.",
 	"saveAgain": "Đã hủy lưu. Bạn có thể lưu lại mà không cần xuất lại.",
 	"saveDialogCanceled": "Đã đóng hộp thoại lưu. Bấm Lưu lại để lưu mà không cần kết xuất lại.",

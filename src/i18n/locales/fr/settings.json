@@ -338,6 +338,7 @@
 		"loadProject": "Charger le projet",
 		"saveProject": "Enregistrer le projet",
 		"exportVideo": "Exporter en {{format}}",
+		"exportVideos": "Exporter {{count}} vidéos",
 		"reportBug": "Signaler un bug",
 		"starOnGithub": "Mettre une étoile sur GitHub",
 		"estimatedFileSize": "Taille de fichier estimée",
@@ -371,6 +372,12 @@
 			"fast": "Rapide",
 			"balanced": "Équilibré",
 			"quality": "Qualité"
+		},
+		"aspectRatios": {
+			"title": "Formats d’image",
+			"current": "{{ratio}} (actuel)",
+			"auto": "Auto",
+			"hint": "Chaque format supplémentaire est enregistré dans son propre fichier à côté du premier, nommé d’après le format."
 		}
 	},
 	"audio": {

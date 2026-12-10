@@ -11,6 +11,7 @@
 	"projectLoaded": "プロジェクトを読み込みました",
 	"tryAgain": "再試行",
 	"exportCanceled": "書き出しをキャンセルしました",
+	"batchExportComplete": "{{count}} 個のファイルを書き出しました",
 	"saveCanceled": "保存をキャンセルしました。もう一度お試しいただけます。",
 	"saveAgain": "保存をキャンセルしました。再度書き出さずに保存できます。",
 	"saveDialogCanceled": "保存ダイアログをキャンセルしました。「もう一度保存」をクリックすると、再レンダリングせずに保存できます。",

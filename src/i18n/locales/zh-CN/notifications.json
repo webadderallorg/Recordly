@@ -11,6 +11,7 @@
 	"projectLoaded": "已加载项目",
 	"tryAgain": "重试",
 	"exportCanceled": "已取消导出",
+	"batchExportComplete": "已导出 {{count}} 个文件",
 	"saveCanceled": "已取消保存。你可以重试。",
 	"saveAgain": "已取消保存。你可以再次保存，无需重新导出。",
 	"saveDialogCanceled": "已取消保存对话框。点击“再次保存”即可保存，无需重新渲染。",

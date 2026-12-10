@@ -395,6 +395,7 @@ export function EditorShell(props: Props) {
 						exportSession={exportSession}
 						exportDimensions={exportDimensions}
 						exportStatus={exportStatus}
+						aspectRatio={ui.aspectRatio}
 						hasCaptionsForSidecar={hasCaptionsForSidecar}
 						nvidiaCudaExportAvailable={nvidiaCudaExportAvailable}
 						experimentalNvidiaCudaExport={experimentalNvidiaCudaExport}

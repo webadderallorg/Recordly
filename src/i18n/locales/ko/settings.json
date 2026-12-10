@@ -338,6 +338,7 @@
 		"loadProject": "프로젝트 불러오기",
 		"saveProject": "프로젝트 저장",
 		"exportVideo": "{{format}} 내보내기",
+		"exportVideos": "동영상 {{count}}개 내보내기",
 		"reportBug": "버그 신고",
 		"starOnGithub": "GitHub에서 별표 주기",
 		"estimatedFileSize": "예상 파일 크기",
@@ -371,6 +372,12 @@
 			"fast": "빠르게",
 			"balanced": "균형",
 			"quality": "품질"
+		},
+		"aspectRatios": {
+			"title": "화면 비율",
+			"current": "{{ratio}} (현재)",
+			"auto": "자동",
+			"hint": "추가한 비율마다 첫 번째 파일 옆에 비율이 들어간 이름의 별도 파일로 저장됩니다."
 		}
 	},
 	"audio": {

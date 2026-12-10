@@ -11,6 +11,7 @@
 	"projectLoaded": "Projet chargé",
 	"tryAgain": "Réessayer",
 	"exportCanceled": "Exportation annulée",
+	"batchExportComplete": "{{count}} fichiers exportés",
 	"saveCanceled": "Enregistrement annulé. Vous pouvez réessayer.",
 	"saveAgain": "Enregistrement annulé. Vous pouvez enregistrer à nouveau sans réexporter.",
 	"saveDialogCanceled": "Boîte de dialogue annulée. Cliquez sur Enregistrer à nouveau pour sauvegarder sans relancer le rendu.",

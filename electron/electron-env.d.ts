@@ -686,6 +686,8 @@ interface Window {
 			tempPath: string;
 			fileName: string;
 			outputPath?: string | null;
+			/** Save next to this already exported file instead of showing a save dialog. */
+			besidePath?: string | null;
 			captionSidecar?: {
 				format: "srt" | "vtt" | "both";
 				cues: Array<{

@@ -338,6 +338,7 @@
 		"loadProject": "Project laden",
 		"saveProject": "Project opslaan",
 		"exportVideo": "{{format}} exporteren",
+		"exportVideos": "{{count}} video's exporteren",
 		"reportBug": "Bug melden",
 		"starOnGithub": "Ster op GitHub",
 		"estimatedFileSize": "Geschatte bestandsgrootte",
@@ -371,6 +372,12 @@
 			"fast": "Snel",
 			"balanced": "Gebalanceerd",
 			"quality": "Kwaliteit"
+		},
+		"aspectRatios": {
+			"title": "Beeldverhoudingen",
+			"current": "{{ratio}} (huidig)",
+			"auto": "Auto",
+			"hint": "Elke extra beeldverhouding wordt als apart bestand naast het eerste opgeslagen, met de verhouding in de naam."
 		}
 	},
 	"audio": {

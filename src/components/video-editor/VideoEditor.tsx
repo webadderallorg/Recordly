@@ -304,6 +304,7 @@ function VideoEditorContent() {
 	const exportController = useEditorExportController({
 		t,
 		projectName: projectController.snapshot.projectDisplayName,
+		aspectRatio,
 		exportIdentity: {
 			projectId: project.lastSavedSnapshot?.projectId,
 			projectPath: project.currentProjectPath ?? undefined,
