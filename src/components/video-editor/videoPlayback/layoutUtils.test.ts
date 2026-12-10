@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import type { Application, Graphics, Sprite } from "pixi.js";
+import { describe, expect, it, vi } from "vitest";
 
 import { ADVANCED_VERTICAL_PADDING_MAX } from "../types";
-import { computePaddedLayout, scalePreviewBorderRadius } from "./layoutUtils";
+import { computePaddedLayout, layoutVideoContent, scalePreviewBorderRadius } from "./layoutUtils";
 
 const BASE_LAYOUT_PARAMS = {
 	width: 1000,
@@ -87,5 +88,65 @@ describe("scalePreviewBorderRadius", () => {
 		expect(scalePreviewBorderRadius(0, 540, 16)).toBe(0);
 		expect(scalePreviewBorderRadius(960, 0, 16)).toBe(0);
 		expect(scalePreviewBorderRadius(960, 540, -8)).toBe(0);
+	});
+});
+
+function createGraphicsStub() {
+	const stub = {
+		clear: vi.fn(() => stub),
+		moveTo: vi.fn(() => stub),
+		lineTo: vi.fn(() => stub),
+		closePath: vi.fn(() => stub),
+		fill: vi.fn(() => stub),
+		cut: vi.fn(() => stub),
+	};
+	return stub;
+}
+
+function runLayout(frameStyle: "default" | "border") {
+	const maskGraphics = createGraphicsStub();
+	const frameStyleGraphics = createGraphicsStub();
+	const result = layoutVideoContent({
+		container: { clientWidth: 1000, clientHeight: 1000 } as HTMLDivElement,
+		app: {
+			renderer: { resize: vi.fn() },
+			canvas: { style: {} },
+		} as unknown as Application,
+		videoSprite: { scale: { set: vi.fn() }, position: { set: vi.fn() } } as unknown as Sprite,
+		maskGraphics: maskGraphics as unknown as Graphics,
+		frameStyleGraphics: frameStyleGraphics as unknown as Graphics,
+		videoElement: { videoWidth: 1000, videoHeight: 1000 } as HTMLVideoElement,
+		borderRadius: 8,
+		frameStyle,
+		padding: 20,
+	});
+	return { result, maskGraphics, frameStyleGraphics };
+}
+
+describe("layoutVideoContent frame style", () => {
+	it("draws rings around the padded video with a non-default style", () => {
+		const { result, maskGraphics, frameStyleGraphics } = runLayout("border");
+
+		expect(frameStyleGraphics.clear).toHaveBeenCalledTimes(1);
+		expect(frameStyleGraphics.fill).toHaveBeenCalledTimes(2);
+		expect(frameStyleGraphics.cut).toHaveBeenCalledTimes(2);
+
+		const minX = (stub: ReturnType<typeof createGraphicsStub>) =>
+			Math.min(
+				...[...stub.moveTo.mock.calls, ...stub.lineTo.mock.calls].map(([x]) => x as number),
+			);
+		const maskMinX = minX(maskGraphics);
+		const ringMinX = minX(frameStyleGraphics);
+		expect(result?.maskRect.x).toBeGreaterThan(0);
+		expect(ringMinX).toBeLessThan(maskMinX);
+	});
+
+	it("only clears the frame style graphics for the default style", () => {
+		const { frameStyleGraphics } = runLayout("default");
+
+		expect(frameStyleGraphics.clear).toHaveBeenCalledTimes(1);
+		expect(frameStyleGraphics.moveTo).not.toHaveBeenCalled();
+		expect(frameStyleGraphics.fill).not.toHaveBeenCalled();
+		expect(frameStyleGraphics.cut).not.toHaveBeenCalled();
 	});
 });

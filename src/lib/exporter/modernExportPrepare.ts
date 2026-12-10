@@ -326,6 +326,7 @@ export async function prepareExportAttempt(
 		zoomOutEasing: session.config.zoomOutEasing,
 		connectedZoomEasing: session.config.connectedZoomEasing,
 		borderRadius: session.config.borderRadius,
+		frameStyle: session.config.frameStyle,
 		padding: session.config.padding,
 		cropRegion: session.config.cropRegion,
 		webcam: session.config.webcam,

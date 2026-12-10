@@ -228,6 +228,14 @@ describe("editorPreferences", () => {
 		expect(loadEditorPreferences().webcam.shadow).toBe(0);
 	});
 
+	it("round-trips the saved frame style", () => {
+		vi.stubGlobal("localStorage", createStorageMock());
+		stubElectronSettings();
+		expect(loadEditorPreferences().frameStyle).toBe("default");
+		saveEditorPreferences({ frameStyle: "border-dark" });
+		expect(loadEditorPreferences().frameStyle).toBe("border-dark");
+	});
+
 	it("defaults MP4 exports to FHD with advanced settings collapsed", () => {
 		expect(DEFAULT_EDITOR_PREFERENCES.exportQuality).toBe("medium");
 		expect(DEFAULT_EDITOR_PREFERENCES.advancedExportSettings).toBe(false);

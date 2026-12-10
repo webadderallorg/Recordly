@@ -90,7 +90,8 @@ describe("frame settings controller", () => {
 			onPaddingChange = vi.fn(),
 			onBackgroundBlurChange = vi.fn(),
 			onShadowChange = vi.fn(),
-			onBorderRadiusChange = vi.fn();
+			onBorderRadiusChange = vi.fn(),
+			onFrameStyleChange = vi.fn();
 		const initial = { ...DEFAULT_EDITOR_PREFERENCES, aspectRatio: "4:3" as const };
 		const controller = captureController(() =>
 			useFrameSettings(
@@ -100,6 +101,7 @@ describe("frame settings controller", () => {
 					onBackgroundBlurChange,
 					onShadowChange,
 					onBorderRadiusChange,
+					onFrameStyleChange,
 				}),
 				initial,
 			),
@@ -111,6 +113,7 @@ describe("frame settings controller", () => {
 		);
 		expect(onShadowChange).toHaveBeenCalledWith(DEFAULT_EDITOR_PREFERENCES.shadowIntensity);
 		expect(onBorderRadiusChange).toHaveBeenCalledWith(DEFAULT_EDITOR_PREFERENCES.borderRadius);
+		expect(onFrameStyleChange).toHaveBeenCalledWith(DEFAULT_EDITOR_PREFERENCES.frameStyle);
 		controller.handleRemoveBackgroundToggle(false);
 		expect(onAspectRatioChange).toHaveBeenLastCalledWith("4:3");
 		expect(onPaddingChange).toHaveBeenLastCalledWith(DEFAULT_WINDOW_PADDING);

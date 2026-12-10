@@ -57,6 +57,14 @@ describe("normalizeProjectEditor", () => {
 		expect(normalizeProjectEditor({ shadowIntensity: 0.8 }).shadowIntensity).toBe(0.8);
 	});
 
+	it("defaults the frame style while preserving valid saved styles", () => {
+		expect(normalizeProjectEditor({}).frameStyle).toBe("default");
+		expect(normalizeProjectEditor({ frameStyle: "sparkle" as never }).frameStyle).toBe(
+			"default",
+		);
+		expect(normalizeProjectEditor({ frameStyle: "glass-dark" }).frameStyle).toBe("glass-dark");
+	});
+
 	it("defaults frame padding to 0% while preserving saved padding", () => {
 		expect(normalizeProjectEditor({}).padding).toEqual({
 			top: 0,

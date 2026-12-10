@@ -10,6 +10,7 @@ import type {
 	CursorStyle,
 	EditorEffectSection,
 	FigureData,
+	FrameStyle,
 	Padding,
 	WebcamOverlaySettings,
 	ZoomDepth,
@@ -120,6 +121,8 @@ export interface SettingsPanelProps {
 	onCursorSwayChange?: (amount: number) => void;
 	borderRadius?: number;
 	onBorderRadiusChange?: (radius: number) => void;
+	frameStyle?: FrameStyle;
+	onFrameStyleChange?: (style: FrameStyle) => void;
 	webcam?: WebcamOverlaySettings;
 	webcamPreviewSrc?: string | null;
 	webcamPreviewCurrentTime?: number;

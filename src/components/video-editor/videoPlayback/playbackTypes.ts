@@ -11,6 +11,7 @@ import {
 	type CursorClickEffectStyle,
 	type CursorStyle,
 	type CursorTelemetryPoint,
+	type FrameStyle,
 	type Padding,
 	type WebcamOverlaySettings,
 	type ZoomFocus,
@@ -82,6 +83,7 @@ export interface VideoPlaybackProps {
 	zoomOutEasing?: ZoomTransitionEasing;
 	connectedZoomEasing?: ZoomTransitionEasing;
 	borderRadius?: number;
+	frameStyle?: FrameStyle;
 	padding?: Padding | number;
 	cropRegion?: import("../types").CropRegion;
 	webcam?: WebcamOverlaySettings;

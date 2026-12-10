@@ -14,6 +14,7 @@ export const frameSettingsKeys = [
 	"onBackgroundBlurChange",
 	"onShadowChange",
 	"onBorderRadiusChange",
+	"onFrameStyleChange",
 	"padding",
 	"onPaddingChange",
 	"defaultPadding",
@@ -28,6 +29,7 @@ export function useFrameSettings(
 		onBackgroundBlurChange,
 		onShadowChange,
 		onBorderRadiusChange,
+		onFrameStyleChange,
 		padding,
 		onPaddingChange,
 		defaultPadding,
@@ -106,6 +108,7 @@ export function useFrameSettings(
 		onBackgroundBlurChange?.(DEFAULT_EDITOR_PREFERENCES.backgroundBlur);
 		onShadowChange?.(DEFAULT_EDITOR_PREFERENCES.shadowIntensity);
 		onBorderRadiusChange?.(DEFAULT_EDITOR_PREFERENCES.borderRadius);
+		onFrameStyleChange?.(DEFAULT_EDITOR_PREFERENCES.frameStyle);
 		onAspectRatioChange?.(DEFAULT_EDITOR_PREFERENCES.aspectRatio);
 		onPaddingChange?.({ ...defaultPadding });
 		removeBackgroundStateRef.current = null;

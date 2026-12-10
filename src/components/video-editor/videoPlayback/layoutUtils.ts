@@ -1,6 +1,13 @@
 import { Application, Graphics, Sprite } from "pixi.js";
 import { drawSquircleOnGraphics, getClampedCornerRadius } from "@/lib/geometry/squircle";
-import { ADVANCED_VERTICAL_PADDING_MAX, type CropRegion, type Padding } from "../types";
+import { drawFrameStyleOnGraphics } from "../frameStyle";
+import {
+	ADVANCED_VERTICAL_PADDING_MAX,
+	type CropRegion,
+	DEFAULT_FRAME_STYLE,
+	type FrameStyle,
+	type Padding,
+} from "../types";
 
 export const PADDING_SCALE_FACTOR = 0.2;
 export const BASE_PREVIEW_WIDTH = 1920;
@@ -168,10 +175,12 @@ interface LayoutParams {
 	resolution?: number;
 	videoSprite: Sprite;
 	maskGraphics: Graphics;
+	frameStyleGraphics?: Graphics;
 	videoElement: HTMLVideoElement;
 	cropRegion?: CropRegion;
 	lockedVideoDimensions?: { width: number; height: number } | null;
 	borderRadius?: number;
+	frameStyle?: FrameStyle;
 	padding?: Padding | number;
 	/** Screen insets from the active device frame, used to scale/center the full frame */
 	frameInsets?: { top: number; right: number; bottom: number; left: number } | null;
@@ -199,10 +208,12 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 		resolution,
 		videoSprite,
 		maskGraphics,
+		frameStyleGraphics,
 		videoElement,
 		cropRegion,
 		lockedVideoDimensions,
 		borderRadius = 0,
+		frameStyle = DEFAULT_FRAME_STYLE,
 		padding = 0,
 		frameInsets,
 	} = params;
@@ -239,20 +250,35 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 	videoSprite.scale.set(layout.scale);
 	videoSprite.position.set(layout.spriteX, layout.spriteY);
 
+	const radius = scalePreviewBorderRadius(
+		layout.croppedDisplayWidth,
+		layout.croppedDisplayHeight,
+		borderRadius,
+		{ width, height },
+	);
 	maskGraphics.clear();
 	drawSquircleOnGraphics(maskGraphics, {
 		x: layout.centerOffsetX,
 		y: layout.centerOffsetY,
 		width: layout.croppedDisplayWidth,
 		height: layout.croppedDisplayHeight,
-		radius: scalePreviewBorderRadius(
-			layout.croppedDisplayWidth,
-			layout.croppedDisplayHeight,
-			borderRadius,
-			{ width, height },
-		),
+		radius,
 	});
 	maskGraphics.fill({ color: 0xffffff });
+	if (frameStyleGraphics) {
+		drawFrameStyleOnGraphics(
+			frameStyleGraphics,
+			frameStyle,
+			{
+				x: layout.centerOffsetX,
+				y: layout.centerOffsetY,
+				width: layout.croppedDisplayWidth,
+				height: layout.croppedDisplayHeight,
+				radius,
+			},
+			width,
+		);
+	}
 
 	return {
 		stageSize: { width, height },

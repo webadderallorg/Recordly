@@ -182,6 +182,8 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		onCursorIdleHideChange: appearance.setCursorIdleHide,
 		borderRadius: appearance.borderRadius,
 		onBorderRadiusChange: appearance.setBorderRadius,
+		frameStyle: appearance.frameStyle,
+		onFrameStyleChange: appearance.setFrameStyle,
 		webcam: appearance.webcam,
 		webcamPreviewSrc: appearance.webcam.sourcePath ? appearance.resolvedWebcamVideoUrl : null,
 		webcamPreviewCurrentTime:

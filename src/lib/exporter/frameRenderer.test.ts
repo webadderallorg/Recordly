@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_WEBCAM_OVERLAY } from "../../components/video-editor/types";
+import { DEFAULT_WEBCAM_OVERLAY, type FrameStyle } from "../../components/video-editor/types";
 
 const {
 	cancelForwardFrameSourceMock,
@@ -104,6 +104,7 @@ vi.mock("./localMediaSource", () => ({
 }));
 
 import { FrameRenderer } from "./frameRenderer";
+import { updateLayout } from "./legacyFrameLayout";
 
 const rendererSource = readFileSync(
 	fileURLToPath(new URL("./legacyFrameBackend.ts", import.meta.url)),
@@ -157,6 +158,57 @@ describe("FrameRenderer mask hierarchy", () => {
 		expect(rendererSource).not.toContain(
 			"context.cameraContainer.addChild(context.maskGraphics)",
 		);
+	});
+
+	it("keeps the frame style rings in the video wrapper so they follow camera transforms", () => {
+		expect(rendererSource).toContain(
+			"context.videoEffectsContainer.addChild(context.frameStyleGraphics)",
+		);
+	});
+});
+
+describe("FrameRenderer frame style layout", () => {
+	function createGraphics() {
+		const methods = new Map<string, MockFunction>();
+		return new Proxy({} as Record<string, MockFunction>, {
+			get: (_target, property: string) => {
+				if (!methods.has(property)) {
+					methods.set(property, vi.fn());
+				}
+				return methods.get(property);
+			},
+		});
+	}
+
+	function layOut(frameStyle?: FrameStyle) {
+		const frameStyleGraphics = createGraphics();
+		updateLayout({
+			app: {} as never,
+			videoSprite: { scale: { set: vi.fn() }, position: { set: vi.fn() } } as never,
+			maskGraphics: createGraphics() as never,
+			frameStyleGraphics: frameStyleGraphics as never,
+			videoContainer: { position: { set: vi.fn() } } as never,
+			config: {
+				width: 1920,
+				height: 1080,
+				cropRegion: { x: 0, y: 0, width: 1, height: 1 },
+				videoWidth: 1920,
+				videoHeight: 1080,
+				frameStyle,
+			} as never,
+			layoutCache: null,
+		});
+		return frameStyleGraphics;
+	}
+
+	it("draws the frame style rings for a non-default style", () => {
+		expect(layOut("border").fill).toHaveBeenCalled();
+	});
+
+	it("draws nothing for the default frame style", () => {
+		const graphics = layOut();
+		expect(graphics.clear).toHaveBeenCalled();
+		expect(graphics.fill).not.toHaveBeenCalled();
 	});
 });
 

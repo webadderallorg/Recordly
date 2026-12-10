@@ -94,6 +94,8 @@ export class FrameRenderer {
 
 	protected maskGraphics: Graphics | null = null;
 
+	protected frameStyleGraphics: Graphics | null = null;
+
 	protected zoomBlurFilter: ZoomBlurFilter | null = null;
 
 	protected motionBlurFilter: MotionBlurFilter | null = null;

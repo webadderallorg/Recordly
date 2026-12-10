@@ -35,6 +35,7 @@ export function useProjectLibraryController({
 	const {
 		backgroundBlur,
 		borderRadius,
+		frameStyle,
 		connectZooms,
 		connectedZoomDurationMs,
 		connectedZoomEasing,
@@ -216,6 +217,7 @@ export function useProjectLibraryController({
 					zoomOutEasing,
 					connectedZoomEasing,
 					borderRadius,
+					frameStyle,
 					padding,
 					cropRegion,
 					webcam,
@@ -310,6 +312,7 @@ export function useProjectLibraryController({
 		autoCaptions,
 		backgroundBlur,
 		borderRadius,
+		frameStyle,
 		connectZooms,
 		connectedZoomDurationMs,
 		connectedZoomEasing,
