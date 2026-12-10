@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { chromium, expect, test } from "@playwright/test";
@@ -18,6 +19,17 @@ const CUSTOM_FONTS = JSON.stringify([
 		importUrl: "https://fonts.googleapis.com/css2?family=Inter",
 	},
 ]);
+
+/** Bind and release the stable port to see whether another process holds it. */
+function isStablePortFree() {
+	return new Promise<boolean>((resolve, reject) => {
+		const probe = createServer();
+		probe.once("error", (error: NodeJS.ErrnoException) =>
+			error.code === "EADDRINUSE" ? resolve(false) : reject(error),
+		);
+		probe.listen(STABLE_RENDERER_PORT, "127.0.0.1", () => probe.close(() => resolve(true)));
+	});
+}
 
 test.describe("packaged renderer relaunch", () => {
 	let root: string;
@@ -40,12 +52,8 @@ test.describe("packaged renderer relaunch", () => {
 			path.join(root, "dist"),
 			path.join(root, "assets"),
 		);
-		// With another process on the stable port, each launch falls back to its own random
-		// origin by design; electron/rendererServer.test.ts covers that path.
-		test.skip(
-			new URL(baseUrl).port !== String(STABLE_RENDERER_PORT),
-			`port ${STABLE_RENDERER_PORT} is in use, so this launch used a fallback origin`,
-		);
+		// The stable port was free when the test started, so any other port is a regression.
+		expect(new URL(baseUrl).port).toBe(String(STABLE_RENDERER_PORT));
 		const context = await chromium.launchPersistentContext(path.join(root, "profile"));
 		try {
 			const page = await context.newPage();
@@ -58,6 +66,13 @@ test.describe("packaged renderer relaunch", () => {
 	}
 
 	test("keeps custom fonts stored in localStorage after a relaunch", async () => {
+		// With another process on the stable port, each launch falls back to its own random
+		// origin by design; electron/rendererServer.test.ts covers that path.
+		test.skip(
+			!(await isStablePortFree()),
+			`port ${STABLE_RENDERER_PORT} is in use, so launches would use fallback origins`,
+		);
+
 		await launch((page) =>
 			page.evaluate(([key, value]) => localStorage.setItem(key, value), [
 				CUSTOM_FONTS_KEY,
