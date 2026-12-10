@@ -81,9 +81,10 @@ describe("caption styles", () => {
 	});
 });
 
-it("offers all 47 built-in and CapCut-Pro-style presets, with Reveal as the complete new-recording default", () => {
+it("offers all 47 built-in and CapCut-Pro-style presets with unique labels, with Reveal as the complete new-recording default", () => {
 	expect(CAPTION_STYLE_OPTIONS.length).toBe(CAPTION_PRESETS.length);
 	expect(new Set(CAPTION_STYLE_OPTIONS.map((preset) => preset.id)).size).toBe(47);
+	expect(new Set(CAPTION_STYLE_OPTIONS.map((preset) => preset.label)).size).toBe(47);
 	expect(DEFAULT_AUTO_CAPTION_SETTINGS).toEqual(
 		applyCaptionPreset(DEFAULT_AUTO_CAPTION_SETTINGS, "reveal"),
 	);

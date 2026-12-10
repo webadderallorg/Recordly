@@ -43,7 +43,7 @@ interface CaptionPreset {
 export const CAPTION_PRESETS: readonly CaptionPreset[] = [
 	{
 		id: "classic",
-		label: "Classic",
+		label: "Classic Pill",
 		fontWeight: CAPTION_FONT_WEIGHT,
 		highlightFill: CAPTION_WORD_HIGHLIGHT.fill,
 		outlineEm: 0,
