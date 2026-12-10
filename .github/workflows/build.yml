@@ -161,7 +161,9 @@ jobs:
           npx vite build
           npm run normalize:electron-main-cjs
           npm run smoke:electron-main-cjs
-          npx electron-builder --config electron-builder.release.cjs --mac dir dmg zip --${{ matrix.arch }} --publish never
+          # Refresh the app's signature after Electron Builder patches the Electron fuses.
+          npx electron-builder --config electron-builder.release.cjs --mac dir dmg zip --${{ matrix.arch }} --publish never -c.mac.identity=-
+          codesign --verify --deep --strict release/mac*/Recordly.app
 
       - name: Smoke test packaged macOS paths
         env:
