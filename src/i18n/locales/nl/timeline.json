@@ -45,5 +45,14 @@
 		"splitClip": "Druk op {{binding}} om de clip te splitsen",
 		"addAnnotation": "Druk op {{binding}} om een annotatie toe te voegen",
 		"addAudio": "Klik op het muziekpictogram om audio toe te voegen"
+	},
+	"idle": {
+		"menu": "Inactieve delen (geen cursoractiviteit)",
+		"speedUp": "Inactieve delen versnellen",
+		"cut": "Inactieve delen knippen",
+		"noTelemetry": "Geen cursoractiviteitsgegevens voor deze opname",
+		"noneFound": "Geen inactieve delen langer dan {{seconds}} s gevonden",
+		"spedUpCount": "Inactieve delen versneld naar {{speed}}×: {{count}}",
+		"cutCount": "Inactieve delen geknipt: {{count}}"
 	}
 }

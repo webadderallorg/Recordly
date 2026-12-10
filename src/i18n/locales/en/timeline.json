@@ -45,5 +45,14 @@
 		"splitClip": "Press {{binding}} to split clip",
 		"addAnnotation": "Press {{binding}} to add annotation",
 		"addAudio": "Click music icon to add audio"
+	},
+	"idle": {
+		"menu": "Idle parts (no cursor activity)",
+		"speedUp": "Speed up idle parts",
+		"cut": "Cut idle parts",
+		"noTelemetry": "No cursor activity data for this recording",
+		"noneFound": "No idle parts longer than {{seconds}} s found",
+		"spedUpCount": "Sped up {{count}} idle part(s) to {{speed}}×",
+		"cutCount": "Cut {{count}} idle part(s)"
 	}
 }

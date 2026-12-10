@@ -45,5 +45,14 @@
 		"splitClip": "Klibi bölmek için {{binding}} tuşuna basın",
 		"addAnnotation": "Açıklama eklemek için {{binding}} tuşuna basın",
 		"addAudio": "Ses eklemek için müzik simgesine tıklayın"
+	},
+	"idle": {
+		"menu": "Boşta kalan kısımlar (imleç etkinliği yok)",
+		"speedUp": "Boşta kalan kısımları hızlandır",
+		"cut": "Boşta kalan kısımları kes",
+		"noTelemetry": "Bu kayıt için imleç etkinliği verisi yok",
+		"noneFound": "{{seconds}} sn'den uzun boşta kalan kısım bulunamadı",
+		"spedUpCount": "{{count}} boşta kalan kısım {{speed}}× hıza çıkarıldı",
+		"cutCount": "{{count}} boşta kalan kısım kesildi"
 	}
 }

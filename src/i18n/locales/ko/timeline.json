@@ -45,5 +45,14 @@
 		"splitClip": "{{binding}} 키를 눌러 클립 분할",
 		"addAnnotation": "{{binding}} 키를 눌러 주석 추가",
 		"addAudio": "음악 아이콘을 클릭하여 오디오 추가"
+	},
+	"idle": {
+		"menu": "유휴 구간(커서 활동 없음)",
+		"speedUp": "유휴 구간 빠르게 재생",
+		"cut": "유휴 구간 잘라내기",
+		"noTelemetry": "이 녹화에는 커서 활동 데이터가 없습니다",
+		"noneFound": "{{seconds}}초보다 긴 유휴 구간을 찾지 못했습니다",
+		"spedUpCount": "유휴 구간 {{count}}개를 {{speed}}×로 빠르게 했습니다",
+		"cutCount": "유휴 구간 {{count}}개를 잘라냈습니다"
 	}
 }

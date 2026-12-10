@@ -45,5 +45,14 @@
 		"splitClip": "按 {{binding}} 分割片段",
 		"addAnnotation": "按 {{binding}} 新增註解",
 		"addAudio": "點選音樂圖示以新增音訊"
+	},
+	"idle": {
+		"menu": "閒置片段(無游標活動)",
+		"speedUp": "加速閒置片段",
+		"cut": "剪掉閒置片段",
+		"noTelemetry": "此錄製沒有游標活動資料",
+		"noneFound": "找不到超過 {{seconds}} 秒的閒置片段",
+		"spedUpCount": "已將 {{count}} 個閒置片段加速至 {{speed}}×",
+		"cutCount": "已剪掉 {{count}} 個閒置片段"
 	}
 }

@@ -45,5 +45,14 @@
 		"splitClip": "Pressione {{binding}} para dividir o clipe",
 		"addAnnotation": "Pressione {{binding}} para adicionar uma anotação",
 		"addAudio": "Clique no ícone de música para adicionar áudio"
+	},
+	"idle": {
+		"menu": "Trechos ociosos (sem atividade do cursor)",
+		"speedUp": "Acelerar trechos ociosos",
+		"cut": "Cortar trechos ociosos",
+		"noTelemetry": "Não há dados de atividade do cursor para esta gravação",
+		"noneFound": "Nenhum trecho ocioso maior que {{seconds}} s encontrado",
+		"spedUpCount": "Trechos ociosos acelerados para {{speed}}×: {{count}}",
+		"cutCount": "Trechos ociosos cortados: {{count}}"
 	}
 }
