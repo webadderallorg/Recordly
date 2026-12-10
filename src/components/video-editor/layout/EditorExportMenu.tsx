@@ -191,6 +191,8 @@ export function EditorExportMenu(props: Props) {
 			onExportEncodingModeChange={setExportEncodingMode}
 			mp4FrameRate={mp4FrameRate}
 			onMp4FrameRateChange={setMp4FrameRate}
+			loudnessNormalization={exportSettings.loudnessNormalization}
+			onLoudnessNormalizationChange={exportSettings.setLoudnessNormalization}
 			exportPipelineModel={exportPipelineModel}
 			experimentalNvidiaCudaExport={experimentalNvidiaCudaExport && nvidiaCudaExportAvailable}
 			onExperimentalNvidiaCudaExportChange={setExperimentalNvidiaCudaExport}

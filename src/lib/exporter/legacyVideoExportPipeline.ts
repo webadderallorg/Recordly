@@ -304,6 +304,7 @@ export async function runLegacyVideoExport(
 			const demuxer = context.streamingDecoder.getDemuxer();
 			if (demuxer || hasAudioRegions || hasSourceAudioFallback) {
 				context.audioProcessor = new AudioProcessor();
+				context.audioProcessor.setLoudnessTarget(context.config.loudnessTargetLufs);
 				context.audioProcessor.setOnProgress((progress) => {
 					context.reportFinalizingProgress(totalFrames, 99, progress);
 				});

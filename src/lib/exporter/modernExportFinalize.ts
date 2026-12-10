@@ -125,6 +125,7 @@ export async function finalizeExportAttempt(
 			(session.config.sourceAudioFallbackPaths ?? []).length > 0
 		) {
 			session.browser.audioProcessor = new AudioProcessor();
+			session.browser.audioProcessor.setLoudnessTarget(session.config.loudnessTargetLufs);
 			session.browser.audioProcessor.setOnProgress((progress) => {
 				session.progress.reportFinalizingProgress(totalFrames, 99, progress);
 			});

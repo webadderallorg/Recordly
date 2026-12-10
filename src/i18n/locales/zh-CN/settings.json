@@ -358,6 +358,13 @@
 			"title": "导出字幕文件",
 			"hint": "将 .srt 和 .vtt 文件保存到导出视频所在的文件夹。"
 		},
+		"loudness": {
+			"title": "响度",
+			"off": "关闭",
+			"social": "社交媒体",
+			"podcast": "播客",
+			"hint": "将音量统一到所选目标，并将峰值控制在 -1 dBTP 以下。"
+		},
 		"size": "大小",
 		"optimizeTargetHint": "通过减少颜色和降低分辨率，力求将体积缩小 90%。实际大小可能有所不同。",
 		"optimizeSize": "优化大小",

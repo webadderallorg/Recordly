@@ -1,5 +1,10 @@
 export { FrameRenderer } from "./frameRenderer";
 export { calculateOutputDimensions, GifExporter } from "./gifExporter";
+export type { ExportLoudnessNormalization } from "./loudness";
+export {
+	normalizeExportLoudnessNormalization,
+	resolveExportLoudnessTargetLufs,
+} from "./loudness";
 export { ModernVideoExporter } from "./modernVideoExporter";
 export type {
 	SupportedMp4Dimensions,

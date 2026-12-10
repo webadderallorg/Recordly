@@ -29,6 +29,7 @@ export async function finishNativeVideoExport(
 		audioPlan.strategy === "offline-render-fallback"
 	) {
 		const audioProcessor = new AudioProcessor();
+		audioProcessor.setLoudnessTarget(context.config.loudnessTargetLufs);
 		context.audioProcessor?.cancel();
 		context.audioProcessor = audioProcessor;
 		audioProcessor.setOnProgress((progress) => {
@@ -140,6 +141,7 @@ export async function finalizeExportWithFfmpegAudio(
 		audioPlan.strategy === "offline-render-fallback"
 	) {
 		const audioProcessor = new AudioProcessor();
+		audioProcessor.setLoudnessTarget(context.config.loudnessTargetLufs);
 		context.audioProcessor?.cancel();
 		context.audioProcessor = audioProcessor;
 		audioProcessor.setOnProgress((progress) => {

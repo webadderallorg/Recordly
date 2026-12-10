@@ -358,6 +358,13 @@
 			"title": "匯出字幕檔案",
 			"hint": "將 .srt 和 .vtt 檔案儲存至匯出影片所在的資料夾。"
 		},
+		"loudness": {
+			"title": "響度",
+			"off": "關閉",
+			"social": "社群媒體",
+			"podcast": "Podcast",
+			"hint": "將音量統一到所選目標，並將峰值控制在 -1 dBTP 以下。"
+		},
 		"size": "大小",
 		"optimizeTargetHint": "透過減少顏色和降低解析度，目標是將大小縮減 90%。實際大小可能有所不同。",
 		"optimizeSize": "最佳化大小",

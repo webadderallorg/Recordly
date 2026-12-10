@@ -27,9 +27,18 @@ import {
 	type TimelineSlice,
 	type TrimLikeRegion,
 } from "./audioProcessorShared";
+import { computeLoudnessGainDb, dbToLinear, LoudnessMeter, LoudnessNormalizer } from "./loudness";
 import type { VideoMuxer } from "./muxer";
 
+function getChannels(buffer: AudioBuffer): Float32Array[] {
+	return Array.from({ length: buffer.numberOfChannels }, (_, channel) =>
+		buffer.getChannelData(channel),
+	);
+}
+
 export class OfflineAudioProcessor extends AudioMediaProcessor {
+	private loudnessTargetLufs: number | null = null;
+
 	protected async renderAndMuxOfflineAudio(
 		videoUrl: string,
 		trimRegions: TrimLikeRegion[],
@@ -318,8 +327,20 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		return new Blob(pcmParts, { type: "audio/wav" });
 	}
 
+	/** Target integrated loudness for offline renders, or null to keep mix levels. */
+	setLoudnessTarget(targetLufs: number | null | undefined): void {
+		this.loudnessTargetLufs =
+			typeof targetLufs === "number" && Number.isFinite(targetLufs) ? targetLufs : null;
+	}
+
+	protected hasLoudnessTarget(): boolean {
+		return this.loudnessTargetLufs !== null;
+	}
+
 	// Shared chunked rendering loop. Processes the timeline in
 	// OFFLINE_CHUNK_DURATION_SEC segments, calling onChunk for each rendered buffer.
+	// Loudness normalization needs the whole mix, so it measures in a first pass
+	// and renders again with the gain and limiter applied.
 	protected async renderChunked(
 		prepared: PreparedOfflineRender,
 		totalOutputSec: number,
@@ -329,72 +350,129 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 			chunkIndex: number,
 		) => Promise<void>,
 	): Promise<void> {
-		const { slices, numChannels } = prepared;
+		let normalizer: LoudnessNormalizer | null = null;
+		let progressStart = 0.3;
+		if (this.loudnessTargetLufs !== null) {
+			const meter = new LoudnessMeter(OFFLINE_AUDIO_SAMPLE_RATE, prepared.numChannels);
+			await this.forEachRenderedChunk(
+				prepared,
+				totalOutputSec,
+				0.3,
+				0.6,
+				async (rendered) => {
+					meter.addPlanar(getChannels(rendered));
+				},
+			);
+			if (this.cancelled) return;
+			const measuredLufs = meter.getIntegratedLoudness();
+			const gainDb = computeLoudnessGainDb(measuredLufs, this.loudnessTargetLufs);
+			console.info("[AudioProcessor] Loudness normalization", {
+				measuredLufs,
+				targetLufs: this.loudnessTargetLufs,
+				gainDb,
+			});
+			normalizer = new LoudnessNormalizer(OFFLINE_AUDIO_SAMPLE_RATE, dbToLinear(gainDb));
+			progressStart = 0.6;
+		}
+
+		await this.forEachRenderedChunk(
+			prepared,
+			totalOutputSec,
+			progressStart,
+			1,
+			async (rendered, outputOffsetSec, chunkIndex) => {
+				normalizer?.processInPlace(getChannels(rendered));
+				await onChunk(rendered, outputOffsetSec, chunkIndex);
+			},
+		);
+	}
+
+	private async forEachRenderedChunk(
+		prepared: PreparedOfflineRender,
+		totalOutputSec: number,
+		progressStart: number,
+		progressEnd: number,
+		onChunk: (
+			rendered: AudioBuffer,
+			outputOffsetSec: number,
+			chunkIndex: number,
+		) => Promise<void>,
+	): Promise<void> {
 		let outputOffsetSec = 0;
 		const chunkCount = Math.ceil(totalOutputSec / OFFLINE_CHUNK_DURATION_SEC);
 
 		for (let i = 0; i < chunkCount && !this.cancelled; i++) {
 			const chunkSec = Math.min(OFFLINE_CHUNK_DURATION_SEC, totalOutputSec - outputOffsetSec);
-			const chunkFrames = Math.ceil(chunkSec * OFFLINE_AUDIO_SAMPLE_RATE);
-
-			const offlineCtx = new OfflineAudioContext(
-				numChannels,
-				chunkFrames,
-				OFFLINE_AUDIO_SAMPLE_RATE,
-			);
-
-			// Schedule main audio
-			if (prepared.mainBufferEntry) {
-				this.scheduleBufferThroughTimeline(
-					offlineCtx,
-					prepared.mainBufferEntry.buffer,
-					slices,
-					0,
-					prepared.mainBufferEntry.gain,
-					outputOffsetSec,
-					chunkSec,
-					prepared.mutedSourceOutputRangesSec,
-					"embedded",
-				);
-			}
-
-			// Schedule companion/sidecar audio
-			for (const entry of prepared.companionEntries) {
-				this.scheduleBufferThroughTimeline(
-					offlineCtx,
-					entry.buffer,
-					slices,
-					entry.startDelaySec,
-					entry.gain,
-					outputOffsetSec,
-					chunkSec,
-					prepared.mutedSourceOutputRangesSec,
-					entry.trackId,
-				);
-			}
-
-			// Schedule audio region overlays
-			for (const { buffer, region } of prepared.regionEntries) {
-				this.scheduleRegionForChunk(
-					offlineCtx,
-					buffer,
-					region,
-					slices,
-					outputOffsetSec,
-					chunkSec,
-					prepared.usesClipTimeline,
-				);
-			}
-
-			const rendered = await offlineCtx.startRendering();
+			const rendered = await this.renderTimelineChunk(prepared, outputOffsetSec, chunkSec);
 			if (this.cancelled) break;
 			softLimitOfflineMixPeaksInPlace(rendered);
 
 			await onChunk(rendered, outputOffsetSec, i);
 
 			outputOffsetSec += chunkSec;
-			this.onProgress?.(0.3 + (outputOffsetSec / totalOutputSec) * 0.7);
+			this.onProgress?.(
+				progressStart + (outputOffsetSec / totalOutputSec) * (progressEnd - progressStart),
+			);
 		}
+	}
+
+	private renderTimelineChunk(
+		prepared: PreparedOfflineRender,
+		outputOffsetSec: number,
+		chunkSec: number,
+	): Promise<AudioBuffer> {
+		const { slices, numChannels } = prepared;
+		const chunkFrames = Math.ceil(chunkSec * OFFLINE_AUDIO_SAMPLE_RATE);
+		const offlineCtx = new OfflineAudioContext(
+			numChannels,
+			chunkFrames,
+			OFFLINE_AUDIO_SAMPLE_RATE,
+		);
+
+		// Schedule main audio
+		if (prepared.mainBufferEntry) {
+			this.scheduleBufferThroughTimeline(
+				offlineCtx,
+				prepared.mainBufferEntry.buffer,
+				slices,
+				0,
+				prepared.mainBufferEntry.gain,
+				outputOffsetSec,
+				chunkSec,
+				prepared.mutedSourceOutputRangesSec,
+				"embedded",
+			);
+		}
+
+		// Schedule companion/sidecar audio
+		for (const entry of prepared.companionEntries) {
+			this.scheduleBufferThroughTimeline(
+				offlineCtx,
+				entry.buffer,
+				slices,
+				entry.startDelaySec,
+				entry.gain,
+				outputOffsetSec,
+				chunkSec,
+				prepared.mutedSourceOutputRangesSec,
+				entry.trackId,
+			);
+		}
+
+		// Schedule audio region overlays
+		for (const { buffer, region } of prepared.regionEntries) {
+			this.scheduleRegionForChunk(
+				offlineCtx,
+				buffer,
+				region,
+				slices,
+				outputOffsetSec,
+				chunkSec,
+				prepared.usesClipTimeline,
+			);
+		}
+
+		return offlineCtx.startRendering();
 	}
 
 	// Schedule an audio region overlay clipped to a specific chunk window.

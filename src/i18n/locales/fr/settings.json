@@ -358,6 +358,13 @@
 			"title": "Exporter un fichier de sous-titres",
 			"hint": "Enregistrez les fichiers .srt et .vtt à côté de la vidéo exportée."
 		},
+		"loudness": {
+			"title": "Loudness",
+			"off": "Désactivée",
+			"social": "Réseaux sociaux",
+			"podcast": "Podcast",
+			"hint": "Harmonise le volume audio selon la cible choisie et maintient les crêtes sous -1 dBTP."
+		},
 		"size": "Taille",
 		"optimizeTargetHint": "Vise une réduction de 90 % en diminuant les couleurs et la résolution. La taille réelle peut varier.",
 		"optimizeSize": "Optimiser la taille",
