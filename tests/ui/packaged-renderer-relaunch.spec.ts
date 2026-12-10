@@ -5,6 +5,7 @@ import { chromium, expect, test } from "@playwright/test";
 import {
 	closePackagedRendererServer,
 	ensurePackagedRendererServer,
+	STABLE_RENDERER_PORT,
 } from "../../electron/rendererServer";
 
 // Custom fonts are still kept only in the renderer's localStorage (src/lib/customFonts.ts).
@@ -38,6 +39,12 @@ test.describe("packaged renderer relaunch", () => {
 		const baseUrl = await ensurePackagedRendererServer(
 			path.join(root, "dist"),
 			path.join(root, "assets"),
+		);
+		// With another process on the stable port, each launch falls back to its own random
+		// origin by design; electron/rendererServer.test.ts covers that path.
+		test.skip(
+			new URL(baseUrl).port !== String(STABLE_RENDERER_PORT),
+			`port ${STABLE_RENDERER_PORT} is in use, so this launch used a fallback origin`,
 		);
 		const context = await chromium.launchPersistentContext(path.join(root, "profile"));
 		try {
