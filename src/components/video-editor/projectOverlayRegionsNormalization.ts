@@ -84,6 +84,9 @@ export function normalizeProjectOverlayRegions(editor: Partial<ProjectEditorStat
 							: 20,
 						blurColor:
 							typeof region.blurColor === "string" ? region.blurColor : undefined,
+						...(region.blurMode === "pixelate"
+							? { blurMode: "pixelate" as const }
+							: {}),
 						trackIndex: isFiniteNumber(region.trackIndex)
 							? Math.max(0, Math.floor(region.trackIndex))
 							: 0,

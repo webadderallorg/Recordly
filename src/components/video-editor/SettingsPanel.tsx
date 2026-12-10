@@ -55,6 +55,7 @@ export function SettingsPanel(input: SettingsPanelProps) {
 		onAnnotationStyleChange,
 		onAnnotationFigureDataChange,
 		onAnnotationBlurIntensityChange,
+		onAnnotationBlurModeChange,
 		onAnnotationBlurColorChange,
 		onAnnotationDelete,
 		advanced,
@@ -142,6 +143,11 @@ export function SettingsPanel(input: SettingsPanelProps) {
 					onAnnotationBlurIntensityChange
 						? (intensity) =>
 								onAnnotationBlurIntensityChange(selectedAnnotation.id, intensity)
+						: undefined
+				}
+				onBlurModeChange={
+					onAnnotationBlurModeChange
+						? (mode) => onAnnotationBlurModeChange(selectedAnnotation.id, mode)
 						: undefined
 				}
 				onBlurColorChange={

@@ -3,6 +3,7 @@ import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback 
 import { useScopedT } from "@/contexts/I18nContext";
 import {
 	type AnnotationRegion,
+	type BlurMode,
 	DEFAULT_ANNOTATION_POSITION,
 	DEFAULT_ANNOTATION_SIZE,
 	DEFAULT_ANNOTATION_STYLE,
@@ -189,6 +190,10 @@ export function useAnnotationRegionCommands({
 		(id: string, blurIntensity: number) => updateRegion(id, { blurIntensity }),
 		[updateRegion],
 	);
+	const handleAnnotationBlurModeChange = useCallback(
+		(id: string, blurMode: BlurMode) => updateRegion(id, { blurMode }),
+		[updateRegion],
+	);
 	const handleAnnotationBlurColorChange = useCallback(
 		(id: string, blurColor: string) => updateRegion(id, { blurColor }),
 		[updateRegion],
@@ -211,6 +216,7 @@ export function useAnnotationRegionCommands({
 		handleAnnotationStyleChange,
 		handleAnnotationFigureDataChange,
 		handleAnnotationBlurIntensityChange,
+		handleAnnotationBlurModeChange,
 		handleAnnotationBlurColorChange,
 		handleAnnotationPositionChange,
 		handleAnnotationSizeChange,
