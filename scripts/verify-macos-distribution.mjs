@@ -71,11 +71,10 @@ function formatCommand(command, args) {
 		.join(" ");
 }
 
-function runProcess(command, args, { timeout = commandTimeoutMs, input } = {}) {
+function runProcess(command, args, { timeout = commandTimeoutMs } = {}) {
 	const result = spawnSync(command, args, {
 		cwd: projectRoot,
 		encoding: "utf8",
-		input,
 		timeout,
 	});
 	const stdout = result.stdout?.trim() ?? "";
@@ -432,14 +431,14 @@ export function verifyMacOSDistribution(argv = process.argv.slice(2)) {
 		const dmgMountPath = path.join(tempRoot, "dmg");
 		check("DMG attaches read-only for inspection", () => {
 			runProcess("mkdir", ["-p", dmgMountPath]);
-			// Answer the official DMG's licence prompt for read-only inspection on the runner.
-			const officialCandidate =
-				process.env.CI === "true" && process.env.RECORDLY_RELEASE_PROFILE === "official";
-			runProcess(
-				"hdiutil",
-				["attach", "-nobrowse", "-readonly", "-mountpoint", dmgMountPath, dmgPath],
-				{ input: officialCandidate ? "Y\n" : undefined },
-			);
+			runProcess("hdiutil", [
+				"attach",
+				"-nobrowse",
+				"-readonly",
+				"-mountpoint",
+				dmgMountPath,
+				dmgPath,
+			]);
 			mountedDmgPath = dmgMountPath;
 		});
 		const dmgAppPath = check("DMG contains one app bundle", () =>

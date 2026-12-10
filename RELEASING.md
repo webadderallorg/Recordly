@@ -36,7 +36,7 @@ Use a new tag for the first official build. Rebuilding an existing tag uses the 
 marker. The workflow records the official profile as a release asset to prevent
 switching licence profiles on a tag during a rebuild.
 The official profile bundles the terms alongside the existing third-party notices and
-source materials. The Windows NSIS and macOS DMG installers also display the terms.
+source materials. The Windows NSIS installer also displays the terms.
 
 Official installations use the same stable update feed as earlier AGPL installations.
 Publish official 2.0 as GitHub's **Latest** release so older stable clients can discover
