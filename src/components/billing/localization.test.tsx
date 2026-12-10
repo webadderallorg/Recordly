@@ -13,6 +13,7 @@ vi.mock("@/contexts/I18nContext", () => ({
 	},
 }));
 const billing = () => ({
+	officialRelease: true,
 	catalog: {
 		prices: [
 			{

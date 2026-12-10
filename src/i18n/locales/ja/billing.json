@@ -62,6 +62,7 @@
 	"earlyBird": "早期割引 {{percent}}%オフ",
 	"exportUploadToCloud": "Cloudにアップロード",
 	"forCommercialUse": "して商用利用",
+	"officialCommercialUseNotice": "公式の Recordly 2.0 バイナリを商用利用するには Plus が必要です。自分でビルドしたバージョンには引き続き AGPLv3 が適用されます。",
 	"upgrade": "Plusにアップグレード",
 	"upgradeShort": "アップグレード",
 	"upgradeButtonLabel": "アップグレード",

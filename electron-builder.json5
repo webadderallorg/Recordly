@@ -74,15 +74,7 @@
       "to": "assets/wallpapers"
     }
   ],
-  "publish": [
-    {
-      "provider": "github",
-      "owner": "webadderallorg",
-      "repo": "Recordly",
-      "tagNamePrefix": "v",
-      "publishAutoUpdate": true
-    }
-  ],
+  "publish": null,
 
   "mac": {
     "hardenedRuntime": true,

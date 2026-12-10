@@ -6,9 +6,11 @@ const mocks = vi.hoisted(() => ({
 	canInstall: vi.fn(() => true),
 	download: vi.fn(async () => []),
 	check: vi.fn(async () => null),
+	setFeedURL: vi.fn(),
 	install: vi.fn(),
 	dialog: vi.fn(async () => ({ response: 1 })),
 	openExternal: vi.fn(async () => undefined),
+	packagedRelease: { official: false, hasUpdateFeed: true },
 }));
 vi.mock("electron", () => ({
 	app: { getVersion: () => "1.4.0", isPackaged: true, on: vi.fn() },
@@ -20,6 +22,7 @@ vi.mock("electron-updater", () => ({
 	autoUpdater: Object.assign(new EventEmitter(), {
 		downloadUpdate: mocks.download,
 		checkForUpdates: mocks.check,
+		setFeedURL: mocks.setFeedURL,
 		quitAndInstall: mocks.install,
 	}),
 }));
@@ -29,6 +32,15 @@ vi.mock("./nativeI18n", () => ({
 	nativeNumber: (value: number) => new Intl.NumberFormat("en").format(value),
 }));
 vi.mock("./appPaths", () => ({ USER_DATA_PATH: "/tmp/recordly-updater-test" }));
+vi.mock("./packagedRelease", () => ({
+	readPackagedRelease: () => mocks.packagedRelease,
+}));
+vi.mock("./releaseVersions", () => ({
+	findReleaseUpdateFeed: async (_platform: string, _arch: string, channel: string) => ({
+		url: "https://github.com/webadderallorg/Recordly/releases/download/v2.0.0/",
+		channel,
+	}),
+}));
 vi.mock("./appSettingsStore", () => ({
 	readAppSetting: (key: string) => mocks.settings.get(key) ?? null,
 	writeAppSetting: vi.fn((key: string, value: unknown) => mocks.settings.set(key, value)),
@@ -39,6 +51,7 @@ describe("background updates", () => {
 	beforeEach(() => {
 		Object.defineProperty(process, "windowsStore", { configurable: true, value: false });
 		mocks.settings.clear();
+		mocks.packagedRelease = { official: false, hasUpdateFeed: true };
 		vi.resetModules();
 		vi.clearAllMocks();
 		mocks.canInstall.mockReturnValue(true);
@@ -60,6 +73,24 @@ describe("background updates", () => {
 		updater.setupAutoUpdates(() => null, send, mocks.canInstall);
 		return { updater, autoUpdater, send };
 	}
+	it("does not check for updates in a self-built package without a feed", async () => {
+		mocks.packagedRelease = { official: false, hasUpdateFeed: false };
+		const { updater } = await setup();
+		await updater.checkForAppUpdates(() => null, { manual: true });
+		await vi.advanceTimersByTimeAsync(1500);
+		expect(updater.isAutoUpdateFeatureEnabled()).toBe(false);
+		expect(mocks.check).not.toHaveBeenCalled();
+	});
+	it("uses the shared stable channel for official builds even with a saved beta preference", async () => {
+		mocks.packagedRelease = { official: true, hasUpdateFeed: true };
+		mocks.settings.set("experimentalUpdatesEnabled", true);
+		const { updater, autoUpdater } = await setup();
+		await updater.checkForAppUpdates(() => null, { manual: true });
+		expect(autoUpdater.channel).toBe("latest");
+		expect(autoUpdater.allowPrerelease).toBe(false);
+		expect(updater.setExperimentalUpdatesEnabled(true)).toBe(false);
+		expect(mocks.check).toHaveBeenCalledOnce();
+	});
 	it("downloads silently on discovery and waits for an explicit restart to install", async () => {
 		const { updater, autoUpdater, send } = await setup();
 		autoUpdater.emit("update-available", { version: "1.5.0" });
@@ -385,6 +416,7 @@ describe("background updates", () => {
 				}),
 		);
 		const check = updater.checkForAppUpdates(() => null);
+		await Promise.resolve();
 		updater.setExperimentalUpdatesEnabled(false);
 		finish();
 		await check;

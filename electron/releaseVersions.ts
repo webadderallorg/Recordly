@@ -1,3 +1,5 @@
+import { gt, valid } from "semver";
+
 export interface ReleaseVersion {
 	tag: string;
 	version: string;
@@ -5,7 +7,8 @@ export interface ReleaseVersion {
 	publishedAt: string;
 }
 
-const RELEASES_API = "https://api.github.com/repos/webadderallorg/Recordly/releases?per_page=100";
+const RELEASE_PAGE_SIZE = 100;
+const RELEASES_API = `https://api.github.com/repos/webadderallorg/Recordly/releases?per_page=${RELEASE_PAGE_SIZE}`;
 const DOWNLOAD_BASE = "https://github.com/webadderallorg/Recordly/releases/download/";
 const TAG = /^v?\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/;
 
@@ -18,15 +21,65 @@ type PublishedRelease = {
 	assets?: unknown;
 };
 
+function installerFilename(platform: string, arch: string) {
+	return platform === "darwin" && ["arm64", "x64"].includes(arch)
+		? `Recordly-${arch}.dmg`
+		: platform === "win32" && arch === "x64"
+			? "Recordly-windows-x64.exe"
+			: platform === "linux" && ["arm64", "x64"].includes(arch)
+				? `Recordly-linux-${arch}.AppImage`
+				: null;
+}
+
+async function fetchReleasePage(fetcher: typeof fetch, page = 1): Promise<PublishedRelease[]> {
+	const url = page === 1 ? RELEASES_API : `${RELEASES_API}&page=${page}`;
+	const response = await fetcher(url, {
+		headers: { Accept: "application/vnd.github+json", "User-Agent": "Recordly" },
+		signal: AbortSignal.timeout(10_000),
+	});
+	if (!response.ok) throw new Error(`Release lookup failed (${response.status}).`);
+	const data: unknown = await response.json();
+	if (!Array.isArray(data)) throw new Error("The release service returned an invalid response.");
+	return data;
+}
+
+export async function findReleaseUpdateFeed(
+	platform: string,
+	arch: string,
+	channel: "latest" | "beta",
+	fetcher: typeof fetch = fetch,
+) {
+	if (!installerFilename(platform, arch)) return null;
+	const suffix = platform === "darwin" ? "-mac" : platform === "linux" ? "-linux" : "";
+	let latest: { version: string; url: string; channel: typeof channel } | null = null;
+	for (let page = 1; ; page++) {
+		const releases = await fetchReleasePage(fetcher, page);
+		const versions = collectReleaseVersions(releases, platform, arch);
+		for (const release of releases) {
+			if (typeof release?.tag_name !== "string" || !versions.has(release.tag_name)) continue;
+			const tag = release.tag_name;
+			const version = valid(tag);
+			if (!version || (latest && !gt(version, latest.version))) continue;
+			const prerelease = release.prerelease === true || tag.includes("-");
+			if (prerelease && (channel !== "beta" || !/^v?\d+\.\d+\.\d+-beta(?:\.|$)/.test(tag)))
+				continue;
+			const metadataChannel = channel === "beta" && !prerelease ? "latest" : channel;
+			const url = `${DOWNLOAD_BASE}${encodeURIComponent(tag)}/`;
+			const filename = `${metadataChannel}${suffix}.yml`;
+			const assets = release.assets as (ReleaseAsset | null)[];
+			const found = assets.some(
+				(asset) =>
+					asset?.name === filename && asset.browser_download_url === `${url}${filename}`,
+			);
+			if (found) latest = { url, channel: metadataChannel, version };
+		}
+		if (releases.length < RELEASE_PAGE_SIZE) break;
+	}
+	return latest ? { url: latest.url, channel: latest.channel } : null;
+}
+
 export function collectReleaseVersions(value: unknown, platform: string, arch: string) {
-	const filename =
-		platform === "darwin" && ["arm64", "x64"].includes(arch)
-			? `Recordly-${arch}.dmg`
-			: platform === "win32" && arch === "x64"
-				? "Recordly-windows-x64.exe"
-				: platform === "linux" && ["arm64", "x64"].includes(arch)
-					? `Recordly-linux-${arch}.AppImage`
-					: null;
+	const filename = installerFilename(platform, arch);
 	const versions = new Map<string, { release: ReleaseVersion; installer: string }>();
 	if (!filename || !Array.isArray(value)) return versions;
 	for (const candidate of value) {
@@ -74,14 +127,7 @@ export function createReleaseVersionCatalog(
 			if (catalog.size && Date.now() - loadedAt < 5 * 60_000)
 				return [...catalog.values()].map((item) => item.release);
 			inFlight ??= (async () => {
-				const response = await fetcher(RELEASES_API, {
-					headers: { Accept: "application/vnd.github+json", "User-Agent": "Recordly" },
-					signal: AbortSignal.timeout(10_000),
-				});
-				if (!response.ok) throw new Error(`Release lookup failed (${response.status}).`);
-				const data: unknown = await response.json();
-				if (!Array.isArray(data))
-					throw new Error("The release service returned an invalid response.");
+				const data = await fetchReleasePage(fetcher);
 				catalog = collectReleaseVersions(data, platform, arch);
 				loadedAt = Date.now();
 				return [...catalog.values()].map((item) => item.release);

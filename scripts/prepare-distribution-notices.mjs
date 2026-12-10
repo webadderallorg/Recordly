@@ -203,7 +203,16 @@ export async function prepareDistributionNotices({
 	outputDir,
 	platform = process.platform,
 	arch = process.arch,
+	releaseProfile = process.env.RECORDLY_RELEASE_PROFILE || "agpl",
 }) {
+	if (releaseProfile !== "agpl" && releaseProfile !== "official")
+		throw new Error(`Unknown Recordly release profile: ${releaseProfile}`);
+	const licenseSource = path.join(
+		projectDir,
+		releaseProfile === "official" ? "build/recordly-official-license.txt" : "LICENSE.md",
+	);
+	if (releaseProfile === "official" && !(await readFile(licenseSource, "utf8")).trim())
+		throw new Error("The official desktop licence is empty.");
 	const os = { darwin: "mac", win32: "win", linux: "linux" }[platform];
 	if (!os) throw new Error(`Unsupported distribution platform: ${platform}`);
 	for (const file of requiredLegalFiles) {
@@ -213,9 +222,11 @@ export async function prepareDistributionNotices({
 	outputDir ??= path.join(projectDir, ".tmp", "distribution-notices", `${os}-${arch}`);
 	await rm(outputDir, { recursive: true, force: true });
 	await mkdir(outputDir, { recursive: true });
-	for (const name of ["LICENSE.md", "THIRD_PARTY_NOTICES.md"]) {
-		await copy(path.join(projectDir, name), path.join(outputDir, name));
-	}
+	await copy(
+		path.join(projectDir, "THIRD_PARTY_NOTICES.md"),
+		path.join(outputDir, "THIRD_PARTY_NOTICES.md"),
+	);
+	await copy(licenseSource, path.join(outputDir, "LICENSE.md"));
 	for (const directory of assetDirectories) {
 		const source = path.join(projectDir, directory);
 		if (!(await exists(source)))
@@ -295,16 +306,19 @@ export async function prepareDistributionNotices({
 	} catch {
 		/* Source archives can be built without Git metadata. */
 	}
-	await writeFile(
-		path.join(outputDir, "SOURCE_CODE.txt"),
-		`Recordly ${metadata.version}\nSource repository: https://github.com/webadderallorg/Recordly\nRecorded checkout revision: ${revision}\nCheckout includes uncommitted changes: ${dirty}\n\nThe recorded revision identifies the checkout base; when changes are present it is not the complete source for this binary. Distributors must provide the corresponding source for the actual build alongside the release. Previous release source: https://github.com/webadderallorg/Recordly/releases\n\nCursor source and its original licenses/provenance are included under assets/cursors. Third-party licenses remain applicable to their respective components, independently of any Recordly commercial terms. Caption model weights are downloaded separately; see THIRD_PARTY_NOTICES.md for model attribution and license links.\n`,
-	);
+	const sourceNotice =
+		releaseProfile === "official"
+			? `Recordly ${metadata.version} official binary\nSource repository: https://github.com/webadderallorg/Recordly\nRecorded checkout revision: ${revision}\nSee THIRD_PARTY_NOTICES.md and the component notices and source materials in this directory. Third-party components remain available under their respective licenses.\n`
+			: `Recordly ${metadata.version}\nSource repository: https://github.com/webadderallorg/Recordly\nRecorded checkout revision: ${revision}\nCheckout includes uncommitted changes: ${dirty}\n\nThe recorded revision identifies the checkout base; when changes are present it is not the complete source for this binary. Distributors must provide the corresponding source for the actual build alongside the release. Previous release source: https://github.com/webadderallorg/Recordly/releases\n\nCursor source and its original licenses/provenance are included under assets/cursors. Third-party licenses remain applicable to their respective components, independently of any Recordly commercial terms. Caption model weights are downloaded separately; see THIRD_PARTY_NOTICES.md for model attribution and license links.\n`;
+
+	await writeFile(path.join(outputDir, "SOURCE_CODE.txt"), sourceNotice);
 	const manifest = {
 		formatVersion: 1,
 		product: metadata.name,
 		version: metadata.version,
 		platform,
 		arch,
+		releaseProfile,
 		revision,
 		dirty,
 		packages,
