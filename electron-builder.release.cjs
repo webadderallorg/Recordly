@@ -21,9 +21,8 @@ module.exports = function releaseConfiguration() {
 		],
 	};
 	if (profile === "official") {
-		const license = "build/recordly-official-license.txt";
-		config.dmg = { ...base.dmg, license };
-		config.nsis = { ...base.nsis, license };
+		config.dmg = { ...base.dmg, license: null };
+		config.nsis = { ...base.nsis, license: "build/recordly-official-license.txt" };
 	}
 	return config;
 };
