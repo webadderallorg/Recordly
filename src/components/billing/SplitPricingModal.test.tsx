@@ -270,11 +270,11 @@ it("keeps the upfront and renewal charges visible for an introductory yearly pri
 	expect(all).toContain("first year");
 	expect(all).toContain("Then $144/year");
 });
-it("states the renewal price and early bird end for an intro discount", () => {
+it("shows the introductory period and renewal price without an expiry notice", () => {
 	checkoutReady([{ ...price, regularUnitAmount: 1500, promotion: "early_bird" }]);
 	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
 	expect(all).toContain("Then $15/month");
-	expect(all).toContain("Early bird price ends with Recordly 2.0");
+	expect(all).not.toContain("Early bird price ends with Recordly 2.0");
 	expect(all).toContain("first month");
 });
 it("shows the active plan heading even when pricing was opened from a feature", () => {

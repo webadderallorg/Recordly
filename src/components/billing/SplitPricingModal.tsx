@@ -76,13 +76,8 @@ function PlanPrice({ price }: { price: CloudBillingPrice }) {
 				</p>
 			)}
 			{renewal && (
-				<p className="split-upgrade-price-note split-upgrade-copy text-xs text-foreground">
+				<p className="split-upgrade-price-note split-upgrade-copy text-xs text-muted">
 					{renewal}
-				</p>
-			)}
-			{price.promotion === "early_bird" && regularPrice && (
-				<p className="split-upgrade-early-bird split-upgrade-copy text-xs text-pretty text-muted">
-					{t("earlyBirdEnds", "Early bird price ends with Recordly 2.0")}
 				</p>
 			)}
 		</div>

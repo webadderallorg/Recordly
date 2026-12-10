@@ -120,10 +120,13 @@ for (const viewport of [
 		await expect(price).not.toHaveCSS("font-family", /^Inter,/);
 		await expect(period).toHaveText("first month");
 		await expect(period).toHaveCSS("font-family", /^Inter,/);
-		await expect(dialog.locator(".split-upgrade-price-note")).toHaveText("Then $15/month");
-		await expect(dialog.locator(".split-upgrade-early-bird")).toHaveText(
-			"Early bird price ends with Recordly 2.0",
+		const renewal = dialog.locator(".split-upgrade-price-note");
+		await expect(renewal).toHaveText("Then $15/month");
+		await expect(renewal).toHaveCSS(
+			"color",
+			await period.evaluate((el) => getComputedStyle(el).color),
 		);
+		await expect(dialog.getByText("Early bird price ends with Recordly 2.0")).toHaveCount(0);
 		const trust = dialog.getByText("Cancel anytime · Secure checkout by Stripe", {
 			exact: true,
 		});
