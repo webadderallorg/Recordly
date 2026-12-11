@@ -134,6 +134,16 @@ describe("ScreenCaptureKitRecorder window capture", () => {
 			"try await activeStream.updateConfiguration(configuration)",
 		);
 	});
+
+	it("re-applies the crop to a stream that recovery replaced", () => {
+		expect(recorderSource).toContain(
+			"startWindowValidationIfNeeded(applied: (streamConfig.sourceRect, stream))",
+		);
+		expect(recorderSource).toContain(
+			"guard let activeStream = self.stream, cropMoved || activeStream !== lastStream else { return nil }",
+		);
+		expect(recorderSource).toContain("appliedStream = activeStream");
+	});
 });
 
 describe("ScreenCaptureKitRecorder first frame timing", () => {
