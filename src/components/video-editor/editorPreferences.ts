@@ -8,7 +8,14 @@ import {
 	type ProjectEditorState,
 	stripPersistedDevMotionBlurSettings,
 } from "./projectPersistence";
-import { migrateLegacyBorderRadius } from "./projectPersistenceUtils";
+import {
+	clamp,
+	getDefaultBorderRadiusPercent,
+	isFiniteNumber,
+	isWindowsWindowRecording,
+	migrateLegacyBorderRadius,
+	WINDOWS_WINDOW_BORDER_RADIUS_PERCENT,
+} from "./projectPersistenceUtils";
 import {
 	type CaptureSourceKind,
 	DEFAULT_PADDING,
@@ -93,6 +100,8 @@ export interface EditorPreferences
 	screenPadding: Padding;
 	/** Last padding used for window recordings. */
 	windowPadding: Padding;
+	/** Last corner radius used for Windows window recordings. */
+	windowBorderRadius: number;
 	autoApplyFreshRecordingAutoZooms: boolean;
 	borderRadiusUnit: "percent";
 	customAspectWidth: string;
@@ -152,6 +161,7 @@ export const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
 	borderRadiusUnit: "percent",
 	screenPadding: { ...DEFAULT_PADDING },
 	windowPadding: { ...DEFAULT_WINDOW_PADDING },
+	windowBorderRadius: WINDOWS_WINDOW_BORDER_RADIUS_PERCENT,
 	webcam: DEFAULT_EDITOR_CONTROLS.webcam,
 	aspectRatio: DEFAULT_EDITOR_CONTROLS.aspectRatio,
 	...normalizeExportPreferences({}),
@@ -243,6 +253,7 @@ export function getDefaultEditorPresetSnapshot(
 	return normalizeEditorPresetSnapshot({
 		...DEFAULT_EDITOR_PREFERENCES,
 		padding: getDefaultPaddingForCaptureSource(captureSourceKind),
+		borderRadius: getDefaultBorderRadiusPercent(undefined, captureSourceKind),
 		wallpaper,
 		webcam: undefined,
 	});
@@ -441,8 +452,21 @@ export function normalizeEditorPreferences(
 		padding: fallback.screenPadding,
 	});
 
+	// Keep a customized shared radius from older profiles. They also persisted the
+	// old default, so a saved 1% by itself still adopts the new window default.
+	const inheritedWindowBorderRadius =
+		isWindowsWindowRecording("window") &&
+		isFiniteNumber(raw.borderRadius) &&
+		normalizedControls.borderRadius !== getDefaultBorderRadiusPercent()
+			? normalizedControls.borderRadius
+			: fallback.windowBorderRadius;
+	const windowBorderRadius = isFiniteNumber(raw.windowBorderRadius)
+		? clamp(raw.windowBorderRadius, 0, 50)
+		: inheritedWindowBorderRadius;
+
 	return {
 		...normalizedControls,
+		windowBorderRadius,
 		screenPadding: normalizePadding(raw.screenPadding, fallback.screenPadding),
 		windowPadding: normalizePadding(raw.windowPadding, fallback.windowPadding),
 		...normalizeExportPreferences({ ...fallback, ...raw }),
@@ -500,6 +524,7 @@ export function loadEditorPreferences(): EditorPreferences {
 		shadowIntensity,
 		backgroundBlur,
 		borderRadius,
+		windowBorderRadius,
 		screenPadding,
 		windowPadding,
 		customWallpapers,
@@ -514,6 +539,7 @@ export function loadEditorPreferences(): EditorPreferences {
 		shadowIntensity,
 		backgroundBlur,
 		borderRadius,
+		windowBorderRadius,
 		screenPadding,
 		windowPadding,
 		customWallpapers,

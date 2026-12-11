@@ -145,6 +145,7 @@ export function useEditorProjectController(input: Input) {
 		applyLoadedProject: lifecycle.applyLoadedProject,
 		resetSourceScopedEditorState: lifecycle.resetSourceScopedEditorState,
 		applySessionPresentation: input.applySessionPresentation,
+		restoringPreferencesRef,
 	});
 	useEditorPreferencesPersistence({
 		enabled: !input.smokeConfig.enabled,
