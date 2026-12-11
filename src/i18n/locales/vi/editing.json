@@ -161,6 +161,7 @@
 	"editAnnotationText": "Sửa nội dung chú thích",
 	"textAnnotation": "Chú thích văn bản",
 	"deleteMask": "Xóa mặt nạ",
+	"drawingNote": "Nét vẽ đã ghi. Di chuyển hoặc cắt ngắn trên dòng thời gian, hoặc xóa để gỡ các nét khỏi video.",
 	"captionModelDownloadFailed": "Không tải được mô hình tạo phụ đề",
 	"captionModelDeleted": "Đã xóa mô hình tạo phụ đề",
 	"captionModelDeleteFailed": "Không xóa được mô hình tạo phụ đề",
