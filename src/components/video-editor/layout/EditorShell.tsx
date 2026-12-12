@@ -13,6 +13,8 @@ import type { useI18n } from "@/contexts/I18nContext";
 import { getStartupView } from "@/lib/startupView";
 import { RECORDING_DRAG_TYPE } from "@/types/recordingLibrary";
 import { getProjectShareRevision } from "../cloud/projectShareLinks";
+import { sampleVideoFrame } from "../frameGradient";
+import { FrameSampleContext } from "../frameSampleContext";
 import { DashboardSettingsContext } from "../dashboard/DashboardSettings";
 import { HomeLoadingSkeleton } from "../dashboard/HomeLoadingSkeleton";
 import { collectLibrarySourceProtection } from "../dashboard/librarySourceProtection";
@@ -357,8 +359,12 @@ export function EditorShell(props: Props) {
 			</DashboardSettingsContext.Provider>
 		</AccountProfileContext.Provider>
 	);
+	const sampleFrame = useCallback(
+		() => sampleVideoFrame(ui.videoPlaybackRef.current?.video ?? null),
+		[ui.videoPlaybackRef],
+	);
 	return (
-		<>
+		<FrameSampleContext.Provider value={sampleFrame}>
 			<LoadingTransition
 				loading={project.loading && !project.error}
 				fallback={
@@ -628,6 +634,6 @@ export function EditorShell(props: Props) {
 			{editorDialogs}
 			{onboarding}
 			<Toaster className="pointer-events-auto" />
-		</>
+		</FrameSampleContext.Provider>
 	);
 }
