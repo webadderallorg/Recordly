@@ -20,6 +20,13 @@ export function getHudOverlayTaskbarOptions(platform: NodeJS.Platform): HudOverl
 	};
 }
 
+export function supportsResizableHudOverlay(
+	platform: NodeJS.Platform,
+	env: NodeJS.ProcessEnv,
+	ozonePlatform?: string,
+): boolean {
+	return platform === "linux" && !supportsX11HudWindowDrag(platform, env, ozonePlatform);
+}
 export function supportsX11HudWindowDrag(
 	platform: NodeJS.Platform,
 	env: NodeJS.ProcessEnv,

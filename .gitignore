@@ -42,6 +42,7 @@ extension-sources/
 *.tsbuildinfo
 vite.config.js
 vite.config.d.ts
+tags
 
 # Native capture build artifacts
 electron/native/portal-cursor/target/
