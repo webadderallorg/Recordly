@@ -97,6 +97,8 @@ export interface VideoExporterConfig extends ExportConfig {
 	sourceAudioFallbackStartDelayMsByPath?: Record<string, number>;
 	sourceAudioTrackSettings?: SourceAudioTrackSettings;
 	sourceAudioTrackSettingsByClip?: Record<string, SourceAudioTrackSettings>;
+	/** Integrated loudness target for exported audio; unset keeps mix levels. */
+	loudnessTargetLufs?: number | null;
 	previewWidth?: number;
 	previewHeight?: number;
 	onProgress?: (progress: ExportProgress) => void;

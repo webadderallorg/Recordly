@@ -813,18 +813,21 @@ describe("user preferences stay independent from projects and presets", () => {
 		vi.stubGlobal("localStorage", createStorageMock());
 		expect(loadEditorPreferences().publishDestination).toBe("link");
 		expect(loadEditorPreferences().mp4FrameRate).toBe(30);
+		expect(loadEditorPreferences().loudnessNormalization).toBe("off");
 		expect(normalizeEditorPreferences({ mp4FrameRate: 25 as never }).mp4FrameRate).toBe(30);
 		saveEditorPreferences({
 			publishDestination: "local",
 			exportQuality: "high",
 			mp4FrameRate: 60,
 			includeCaptionSidecar: true,
+			loudnessNormalization: "social",
 		});
 		expect(loadEditorPreferences()).toMatchObject({
 			publishDestination: "local",
 			exportQuality: "high",
 			mp4FrameRate: 60,
 			includeCaptionSidecar: true,
+			loudnessNormalization: "social",
 		});
 		saveEditorPreferences({ wallpaper: "#123456" });
 		expect(loadEditorPreferences().publishDestination).toBe("local");

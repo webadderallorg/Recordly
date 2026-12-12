@@ -376,6 +376,13 @@
 			"title": "Altyazı dosyasını dışa aktar",
 			"hint": "Dışa aktarılan videonuzun yanına .srt ve .vtt dosyalarını kaydedin."
 		},
+		"loudness": {
+			"title": "Ses yüksekliği",
+			"off": "Kapalı",
+			"social": "Sosyal medya",
+			"podcast": "Podcast",
+			"hint": "Ses seviyesini seçilen hedefe göre dengeler ve tepe noktalarını -1 dBTP altında tutar."
+		},
 		"size": "Boyut",
 		"optimizeTargetHint": "Renkleri ve çözünürlüğü azaltarak %90 daha küçük boyutu hedefler. Gerçek boyut farklılık gösterebilir.",
 		"optimizeSize": "Boyutu optimize et",

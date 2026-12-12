@@ -2,6 +2,7 @@ import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
 import { exportCloudVideo } from "@/lib/exporter/cloudVideoExporter";
 import { getMp4ExportBitrate } from "@/lib/exporter/exportBitrate";
+import { resolveExportLoudnessTargetLufs } from "@/lib/exporter/loudness";
 import { exportMp4WithRecovery } from "@/lib/exporter/modernExportRecovery";
 import { DEFAULT_MP4_CODEC } from "@/lib/exporter/mp4Support";
 import { getCloudShareBitrate } from "../cloud/shareBitrate";
@@ -200,6 +201,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 		sourceAudioFallbackStartDelayMsByPath: audio.sourceAudioFallbackStartDelayMsByPath,
 		sourceAudioTrackSettings: sourceAudioTrackSettingsForExport,
 		sourceAudioTrackSettingsByClip: timeline.sourceAudioTrackSettingsByClip,
+		loudnessTargetLufs: resolveExportLoudnessTargetLufs(settings.loudnessNormalization),
 	};
 
 	// Start where this device last needed to be, instead of rediscovering each fallback.

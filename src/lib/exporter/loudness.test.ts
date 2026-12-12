@@ -1,0 +1,165 @@
+import { describe, expect, it } from "vitest";
+import {
+	computeLoudnessGainDb,
+	dbToLinear,
+	getKWeightingCoefficients,
+	LoudnessMeter,
+	LoudnessNormalizer,
+	measureIntegratedLoudness,
+	normalizeExportLoudnessNormalization,
+	resolveExportLoudnessTargetLufs,
+} from "./loudness";
+
+const SAMPLE_RATE = 48_000;
+
+function sine(frequency: number, amplitudeDb: number, seconds: number, sampleRate = SAMPLE_RATE) {
+	const amplitude = dbToLinear(amplitudeDb);
+	const data = new Float32Array(Math.round(seconds * sampleRate));
+	for (let index = 0; index < data.length; index += 1) {
+		data[index] = amplitude * Math.sin((2 * Math.PI * frequency * index) / sampleRate);
+	}
+	return data;
+}
+
+function peak(data: Float32Array) {
+	let max = 0;
+	for (const value of data) max = Math.max(max, Math.abs(value));
+	return max;
+}
+
+describe("getKWeightingCoefficients", () => {
+	it("matches the BS.1770 reference coefficients at 48 kHz", () => {
+		const [shelf, highPass] = getKWeightingCoefficients(48_000);
+		expect(shelf.b0).toBeCloseTo(1.53512485958697, 6);
+		expect(shelf.b1).toBeCloseTo(-2.69169618940638, 6);
+		expect(shelf.b2).toBeCloseTo(1.19839281085285, 6);
+		expect(shelf.a1).toBeCloseTo(-1.69065929318241, 6);
+		expect(shelf.a2).toBeCloseTo(0.73248077421585, 6);
+		expect(highPass.a1).toBeCloseTo(-1.99004745483398, 6);
+		expect(highPass.a2).toBeCloseTo(0.99007225036621, 6);
+	});
+});
+
+describe("LoudnessMeter", () => {
+	it("measures a stereo 1 kHz sine at -20 dBFS as about -20 LUFS", () => {
+		const tone = sine(1000, -20, 5);
+		expect(measureIntegratedLoudness([tone, tone], SAMPLE_RATE)).toBeCloseTo(-20, 1);
+	});
+
+	it("measures a 1 kHz sine in one stereo channel 3 dB lower", () => {
+		const tone = sine(1000, -20, 5);
+		const silence = new Float32Array(tone.length);
+		expect(measureIntegratedLoudness([tone, silence], SAMPLE_RATE)).toBeCloseTo(-23.01, 1);
+	});
+
+	it("meters mono as dual mono", () => {
+		const tone = sine(1000, -20, 5);
+		expect(measureIntegratedLoudness([tone], SAMPLE_RATE)).toBeCloseTo(-20, 1);
+	});
+
+	it("gives the same result when audio arrives in uneven chunks", () => {
+		const tone = sine(1000, -23, 4, 44_100);
+		const meter = new LoudnessMeter(44_100, 2);
+		for (let offset = 0; offset < tone.length; offset += 7_777) {
+			const part = tone.subarray(offset, offset + 7_777);
+			meter.addPlanar([part, part]);
+		}
+		expect(meter.getIntegratedLoudness()).toBeCloseTo(
+			measureIntegratedLoudness([tone, tone], 44_100),
+			6,
+		);
+		expect(meter.getIntegratedLoudness()).toBeCloseTo(-23, 1);
+	});
+
+	it("ignores gated silence between speech-like bursts", () => {
+		const burst = sine(1000, -20, 3);
+		const gap = new Float32Array(SAMPLE_RATE * 3);
+		const signal = new Float32Array(burst.length * 2 + gap.length);
+		signal.set(burst, 0);
+		signal.set(gap, burst.length);
+		signal.set(burst, burst.length + gap.length);
+		expect(measureIntegratedLoudness([signal, signal], SAMPLE_RATE)).toBeCloseTo(-20, 0);
+	});
+
+	it("reports -Infinity for silence and for clips shorter than one block", () => {
+		const silence = new Float32Array(SAMPLE_RATE * 2);
+		expect(measureIntegratedLoudness([silence, silence], SAMPLE_RATE)).toBe(
+			Number.NEGATIVE_INFINITY,
+		);
+		const short = sine(1000, -20, 0.3);
+		expect(measureIntegratedLoudness([short, short], SAMPLE_RATE)).toBe(
+			Number.NEGATIVE_INFINITY,
+		);
+	});
+});
+
+describe("computeLoudnessGainDb", () => {
+	it("moves measured loudness to the target", () => {
+		expect(computeLoudnessGainDb(-26, -14)).toBe(12);
+		expect(computeLoudnessGainDb(-10, -16)).toBe(-6);
+	});
+
+	it("leaves silence untouched and caps large boosts", () => {
+		expect(computeLoudnessGainDb(Number.NEGATIVE_INFINITY, -14)).toBe(0);
+		expect(computeLoudnessGainDb(Number.NaN, -14)).toBe(0);
+		expect(computeLoudnessGainDb(-60, -14, 30)).toBe(30);
+	});
+});
+
+describe("LoudnessNormalizer", () => {
+	it("applies plain gain when peaks stay under the ceiling", () => {
+		const tone = sine(1000, -30, 1);
+		const left = tone.slice();
+		const right = tone.slice();
+		new LoudnessNormalizer(SAMPLE_RATE, dbToLinear(10)).processInPlace([left, right]);
+		expect(peak(left)).toBeCloseTo(dbToLinear(-20), 3);
+		expect(peak(right)).toBeCloseTo(peak(left), 6);
+	});
+
+	it("keeps boosted peaks at or below the -1 dBTP ceiling", () => {
+		const tone = sine(997, -6, 2);
+		tone[SAMPLE_RATE] = 1; // transient spike
+		const left = tone.slice();
+		const right = tone.slice();
+		const normalizer = new LoudnessNormalizer(SAMPLE_RATE, dbToLinear(12));
+		normalizer.processInPlace([
+			left.subarray(0, SAMPLE_RATE / 2),
+			right.subarray(0, SAMPLE_RATE / 2),
+		]);
+		normalizer.processInPlace([
+			left.subarray(SAMPLE_RATE / 2),
+			right.subarray(SAMPLE_RATE / 2),
+		]);
+		expect(peak(left)).toBeLessThanOrEqual(dbToLinear(-1) + 1e-6);
+		expect(peak(right)).toBeLessThanOrEqual(dbToLinear(-1) + 1e-6);
+		expect(peak(left)).toBeGreaterThan(dbToLinear(-2));
+	});
+
+	it("normalizes a quiet tone close to the target loudness", () => {
+		const tone = sine(1000, -35, 5);
+		const left = tone.slice();
+		const right = tone.slice();
+		const measured = measureIntegratedLoudness([left, right], SAMPLE_RATE);
+		const gain = dbToLinear(computeLoudnessGainDb(measured, -16));
+		new LoudnessNormalizer(SAMPLE_RATE, gain).processInPlace([left, right]);
+		expect(measureIntegratedLoudness([left, right], SAMPLE_RATE)).toBeCloseTo(-16, 1);
+	});
+
+	it("keeps silence silent and replaces non-finite samples", () => {
+		const data = new Float32Array(1024);
+		data[10] = Number.NaN;
+		new LoudnessNormalizer(SAMPLE_RATE, dbToLinear(20)).processInPlace([data]);
+		expect(peak(data)).toBe(0);
+	});
+});
+
+describe("export loudness settings", () => {
+	it("normalizes persisted values and resolves targets", () => {
+		expect(normalizeExportLoudnessNormalization("social")).toBe("social");
+		expect(normalizeExportLoudnessNormalization("bogus")).toBe("off");
+		expect(resolveExportLoudnessTargetLufs("social")).toBe(-14);
+		expect(resolveExportLoudnessTargetLufs("podcast")).toBe(-16);
+		expect(resolveExportLoudnessTargetLufs("off")).toBeNull();
+		expect(resolveExportLoudnessTargetLufs(undefined)).toBeNull();
+	});
+});
