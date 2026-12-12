@@ -47,6 +47,10 @@ const helpers = [
 		source: "NativeCursorMonitor.swift",
 		output: "recordly-native-cursor-monitor",
 	},
+	{
+		source: "AutoVideoInputDriver.swift",
+		output: "recordly-auto-video-input-driver",
+	},
 ];
 
 const swiftcCheck = spawnSync("swiftc", ["--version"], { encoding: "utf8" });
