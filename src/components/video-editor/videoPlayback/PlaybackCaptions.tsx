@@ -5,6 +5,7 @@ import {
 	getCaptionDisplayText,
 	getCaptionPreset,
 	getCaptionWordColor,
+	getCaptionWordEffects,
 	getCaptionWordOutline,
 } from "../captionPresets";
 import {
@@ -136,6 +137,7 @@ export function PlaybackCaptions(
 						lineHeight: CAPTION_LINE_HEIGHT,
 						textAlign: "center",
 						fontWeight: preset.fontWeight,
+						fontStyle: preset.italic ? "italic" : undefined,
 						padding: `${padding.y}px ${padding.x}px`,
 						borderRadius: getSquircleCssRadius(
 							getCaptionScaledRadius(
@@ -242,6 +244,10 @@ export function PlaybackCaptions(
 										activeCaptionLayout.hasWordTimings,
 										word.state,
 									);
+									const effects = getCaptionWordEffects(
+										autoCaptionSettings.style,
+										visualState.isHighlighted,
+									);
 
 									return (
 										<Fragment
@@ -271,6 +277,10 @@ export function PlaybackCaptions(
 													style={{
 														display: "inline-block",
 														position: "relative",
+														transform: effects.transform,
+														transformOrigin: "center 78%",
+														transition:
+															"transform 110ms cubic-bezier(0.22, 1, 0.36, 1)",
 														opacity: word.revealProgress,
 														filter:
 															word.revealProgress === undefined
@@ -298,6 +308,7 @@ export function PlaybackCaptions(
 													<span
 														style={{
 															position: "relative",
+															textShadow: effects.textShadow,
 															WebkitTextStroke: getCaptionWordOutline(
 																autoCaptionSettings,
 																visualState,
@@ -312,6 +323,20 @@ export function PlaybackCaptions(
 															autoCaptionSettings.style,
 														)}
 													</span>
+													{effects.underlineColor && (
+														<span
+															aria-hidden="true"
+															style={{
+																position: "absolute",
+																left: 0,
+																right: 0,
+																bottom: "-0.16em",
+																height: "0.09em",
+																borderRadius: "999px",
+																background: effects.underlineColor,
+															}}
+														/>
+													)}
 												</span>
 											</span>
 										</Fragment>

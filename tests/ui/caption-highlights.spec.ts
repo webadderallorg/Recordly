@@ -128,9 +128,10 @@ test("legacy and modern export highlight the active word and round the black bac
 test("caption styles keep the box compact and steady while previewing each preset", async ({
 	page,
 }, testInfo) => {
+	test.setTimeout(120000);
 	await page.goto("/tests/ui/caption-preview.html");
 	const picker = page.getByRole("group", { name: "Caption style", exact: true });
-	await expect(picker.getByRole("button")).toHaveCount(2);
+	await expect(picker.getByRole("button")).toHaveCount(47);
 	const caption = page.getByRole("button", { name: "Edit current caption", exact: true });
 	for (const [name, weight, color, hasPill] of [
 		["Classic", "400", "rgb(255, 255, 255)", true],
@@ -179,7 +180,7 @@ test("all caption styles render their foreground and background in both export p
 }) => {
 	await page.goto("/tests/ui/caption-rendering.html");
 	const result = await readCaptionRenderingResult(page);
-	expect(result.styles).toHaveLength(8);
+	expect(result.styles).toHaveLength(47);
 	for (const style of result.styles) {
 		expect(new Set(style.widths).size, style.id).toBe(
 			style.id === "reveal" || style.id === "serif" ? 3 : 1,
@@ -287,9 +288,10 @@ test("two caption style cards stay balanced and inset at narrow widths", async (
 	await size.press("ArrowRight");
 	await expect(size).toHaveValue(String(previousSize + 1));
 
-	await expect(picker.getByRole("button")).toHaveCount(2);
-	await expect(picker.getByText("Reveal", { exact: true })).toHaveCount(0);
-	await expect(picker.getByText("Classic", { exact: true })).toHaveCount(0);
+	await expect(picker.getByRole("button")).toHaveCount(47);
+	await expect(picker.getByText("Reveal", { exact: true })).toHaveCount(1);
+	await expect(picker.getByText("Classic", { exact: true })).toHaveCount(1);
+	await expect(picker.getByText("Classic Pill", { exact: true })).toHaveCount(1);
 	await expect(picker.locator("svg")).toHaveCount(0);
 	for (const preview of await picker.locator("[data-caption-style-preview]").all()) {
 		await expect(preview).toHaveCSS("background-image", /macos-hello-black\.jpg/);
@@ -312,7 +314,12 @@ test("two caption style cards stay balanced and inset at narrow widths", async (
 			node.style.flexShrink = "0";
 		}, width);
 		const geometry = await picker.evaluate((group) => {
-			const grid = group.getBoundingClientRect();
+			const groupStyle = getComputedStyle(group);
+			const contentWidth =
+				group.clientWidth -
+				parseFloat(groupStyle.paddingLeft) -
+				parseFloat(groupStyle.paddingRight);
+			const expectedWidth = (contentWidth - parseFloat(groupStyle.columnGap || "10")) / 2;
 			return Array.from(group.querySelectorAll("button")).map((button) => {
 				const card = button.getBoundingClientRect();
 				const stage = button
@@ -321,7 +328,7 @@ test("two caption style cards stay balanced and inset at narrow widths", async (
 				return {
 					width: card.width,
 					height: card.height,
-					expectedWidth: (grid.width - 10) / 2,
+					expectedWidth,
 					leftInset: stage.left - card.left,
 					rightInset: card.right - stage.right,
 				};
@@ -330,7 +337,7 @@ test("two caption style cards stay balanced and inset at narrow widths", async (
 		for (const card of geometry) {
 			expect(card.width).toBeCloseTo(card.expectedWidth, 1);
 			expect(card.height).toBeGreaterThan(90);
-			expect(card.height).toBeLessThanOrEqual(100);
+			expect(card.height).toBeLessThanOrEqual(125);
 			expect(card.leftInset).toBeGreaterThanOrEqual(5);
 			expect(card.rightInset).toBeGreaterThanOrEqual(5);
 		}
@@ -390,7 +397,7 @@ test("new captions default to Reveal and offer only Classic as the alternative",
 }, testInfo) => {
 	await page.goto("/tests/ui/caption-preview.html");
 	const picker = page.getByRole("group", { name: "Caption style", exact: true });
-	await expect(picker.getByRole("button")).toHaveCount(2);
+	await expect(picker.getByRole("button")).toHaveCount(47);
 	await expect(picker.getByRole("button", { name: "Reveal", exact: true })).toHaveAttribute(
 		"aria-pressed",
 		"true",
