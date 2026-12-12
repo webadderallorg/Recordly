@@ -54,7 +54,7 @@ export type ResolvedWindowsCaptureTarget =
 			displayId: number;
 			bounds: WindowsCaptureDisplayBounds;
 			/** Set for area sources: the recorded part of the display. */
-			region?: WindowsCaptureRegion;
+			region?: WindowsCaptureRegion & { maxEdgeRounding: number };
 	  }
 	| {
 			kind: "invalid-area";
@@ -172,11 +172,14 @@ export function resolveWindowsCaptureTarget(
 		if (!region) {
 			return { kind: "invalid-area" };
 		}
+		const scale = holdingDisplay.scaleFactor ?? 1;
 		return {
 			kind: "display",
 			displayId: holdingDisplay.id,
 			bounds: holdingDisplay.bounds,
-			region,
+			// A rounded-up display extent differs by less than one DIP. WGC
+			// has the authoritative physical size and clamps only that excess.
+			region: { ...region, maxEdgeRounding: scale === 1 ? 0 : Math.ceil(scale - 0.5) },
 		};
 	}
 	return {

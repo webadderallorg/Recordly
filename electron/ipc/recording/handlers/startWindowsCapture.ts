@@ -134,6 +134,7 @@ export async function startWindowsCapture(
 			config.regionY = captureTarget.region.y;
 			config.regionWidth = captureTarget.region.width;
 			config.regionHeight = captureTarget.region.height;
+			config.regionMaxEdgeRounding = captureTarget.region.maxEdgeRounding;
 		} else {
 			// Windows Graphics Capture (WGC) requires a raw HMONITOR handle.
 			// We attempt to resolve the handle by matching the physical coordinates of the target display.

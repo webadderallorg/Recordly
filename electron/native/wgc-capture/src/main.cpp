@@ -158,7 +158,8 @@ static bool parseSimpleJson(const std::string& json, CaptureConfig& config) {
         config.displayX = dx;
         config.displayY = dy;
         config.area = window_region::Area{findInt("regionX"), findInt("regionY"),
-                                          findInt("regionWidth"), findInt("regionHeight")};
+                                          findInt("regionWidth"), findInt("regionHeight"),
+                                          (std::max)(0, findInt("regionMaxEdgeRounding"))};
     } else if (dw > 0 && dh > 0) {
         config.displayX = dx;
         config.displayY = dy;

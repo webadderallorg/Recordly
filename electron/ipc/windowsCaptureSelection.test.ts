@@ -297,7 +297,24 @@ describe("resolveWindowsCaptureTarget", () => {
 			kind: "display",
 			displayId: secondaryDisplay.id,
 			bounds: secondaryDisplay.bounds,
-			region: { x: 120, y: 60, width: 600, height: 450 },
+			region: { x: 120, y: 60, width: 600, height: 450, maxEdgeRounding: 1 },
+		});
+	});
+
+	it("allows WGC to correct a one-pixel overhang at the 150% display edge", () => {
+		const display = {
+			id: 202,
+			bounds: { x: 0, y: 0, width: 1707, height: 960 },
+			scaleFactor: 1.5,
+		};
+		const source = {
+			id: "area:202",
+			display_id: "202",
+			area: { x: 1307, y: 0, width: 400, height: 300 },
+		};
+		expect(resolveWindowsCaptureTarget(source, [display], display)).toMatchObject({
+			kind: "display",
+			region: { x: 1961, width: 600, maxEdgeRounding: 1 },
 		});
 	});
 

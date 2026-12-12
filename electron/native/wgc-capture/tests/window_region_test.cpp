@@ -22,6 +22,14 @@ int main() {
         std::cerr << "Only complete, even-sized areas inside the monitor are valid.\n";
         return 1;
     }
+    // 1707 DIP at 150% ends at 2561 even though the monitor is 2560 pixels wide.
+    const Rect scaledDisplay{0, 0, 2560, 1440};
+    const auto edge = window_region::resolveArea({1961, 841, 600, 600, 1}, scaledDisplay);
+    if (!edge || !(edge->crop == Rect{1961, 841, 2560, 1440}) ||
+        window_region::resolveArea({1961, 841, 604, 600, 1}, scaledDisplay)) {
+        std::cerr << "Limit fractional scaling corrections to the physical display edges.\n";
+        return 1;
+    }
     const auto crop = resolveFixedRegion({-1801, 50, -100, 701}, leftDisplay);
     if (!crop || !(crop->crop == Rect{119, 150, 1820, 801})) {
         std::cerr << "Physical coordinates on a left-hand display should retain the exact crop.\n";
