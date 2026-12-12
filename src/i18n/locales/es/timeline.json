@@ -45,5 +45,11 @@
 		"splitClip": "Pulsa {{binding}} para dividir el clip",
 		"addAnnotation": "Pulsa {{binding}} para añadir una anotación",
 		"addAudio": "Haz clic en el icono de música para añadir audio"
+	},
+	"mistakeCuts": {
+		"found": "Cortes sugeridos: {{count}}",
+		"ignore": "Ignorar",
+		"cut": "Cortar errores",
+		"cutDescription": "Elimina los segundos previos a cada error que marcaste durante la grabación."
 	}
 }

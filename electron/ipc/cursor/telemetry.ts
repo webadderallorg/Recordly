@@ -29,7 +29,14 @@ import {
 import type { CursorInteractionType, CursorTelemetryPoint, CursorVisualType } from "../types";
 import { getScreen, getTelemetryPathForVideo } from "../utils";
 
-let activeRecordingZoomMarkers: CursorTelemetryPoint[] = [];
+let activeRecordingMarkers: CursorTelemetryPoint[] = [];
+
+/** Shortcut markers are kept apart from pointer samples and never evicted. */
+export function isRecordingMarkerSample(sample: Partial<CursorTelemetryPoint> | null | undefined) {
+	return (
+		sample?.interactionType === "manual-zoom" || sample?.interactionType === "mistake-marker"
+	);
+}
 
 export function clamp(value: number, min: number, max: number) {
 	return Math.min(max, Math.max(min, value));
@@ -46,7 +53,7 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 	return samples
 		.filter(
 			(sample: Partial<CursorTelemetryPoint> | null) =>
-				sample?.interactionType === "manual-zoom" ||
+				isRecordingMarkerSample(sample) ||
 				typeof sample?.cursorVisible === "boolean" ||
 				pointerCount++ < MAX_CURSOR_SAMPLES,
 		)
@@ -73,7 +80,8 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 					point.interactionType === "middle-click" ||
 					point.interactionType === "move" ||
 					point.interactionType === "mouseup" ||
-					point.interactionType === "manual-zoom"
+					point.interactionType === "manual-zoom" ||
+					point.interactionType === "mistake-marker"
 						? point.interactionType
 						: undefined,
 				...(point.mouseButton === 1 || point.mouseButton === 2 || point.mouseButton === 3
@@ -115,7 +123,7 @@ export function stopCursorCapture() {
 
 export function clearActiveCursorTelemetry() {
 	setActiveCursorSamples([]);
-	activeRecordingZoomMarkers = [];
+	activeRecordingMarkers = [];
 }
 
 export function resetCursorCaptureClock() {
@@ -162,7 +170,7 @@ export function pauseCursorCaptureAtBoundary(pausedAtMs: number) {
 	setActiveCursorSamples(
 		activeCursorSamples.filter((sample) => sample.timeMs <= pausedElapsedMs),
 	);
-	activeRecordingZoomMarkers = activeRecordingZoomMarkers.filter(
+	activeRecordingMarkers = activeRecordingMarkers.filter(
 		(marker) => marker.timeMs <= pausedElapsedMs,
 	);
 	releaseHeldCursorButtons(getCursorCaptureElapsedMs(pausedAtMs));
@@ -320,10 +328,22 @@ export function captureRecordingZoomMarker(nowMs = Date.now()) {
 	if (!isCursorCaptureActive || isCursorCapturePaused()) return false;
 	const point = getNormalizedCursorPoint();
 	if (!point) return false;
-	activeRecordingZoomMarkers.push({
+	activeRecordingMarkers.push({
 		...point,
 		timeMs: getCursorCaptureElapsedMs(nowMs),
 		interactionType: "manual-zoom",
+	});
+	return true;
+}
+
+/** Marks the current recording time as a mistake the editor can offer to cut. */
+export function captureRecordingMistakeMarker(nowMs = Date.now()) {
+	if (!isCursorCaptureActive || isCursorCapturePaused()) return false;
+	activeRecordingMarkers.push({
+		cx: 0.5,
+		cy: 0.5,
+		timeMs: getCursorCaptureElapsedMs(nowMs),
+		interactionType: "mistake-marker",
 	});
 	return true;
 }
@@ -348,25 +368,25 @@ export async function persistPendingCursorTelemetry(videoPath: string) {
 }
 
 export function snapshotCursorTelemetryForPersistence() {
-	if (activeCursorSamples.length === 0 && activeRecordingZoomMarkers.length === 0) {
+	if (activeCursorSamples.length === 0 && activeRecordingMarkers.length === 0) {
 		return;
 	}
 
 	if (pendingCursorSamples.length === 0) {
-		setPendingCursorSamples([...activeCursorSamples, ...activeRecordingZoomMarkers]);
+		setPendingCursorSamples([...activeCursorSamples, ...activeRecordingMarkers]);
 		return;
 	}
 
 	let lastPendingPointerMs = -1;
 	const pendingMarkers = new Set<CursorTelemetryPoint>();
 	for (const sample of pendingCursorSamples) {
-		if (sample.interactionType === "manual-zoom") pendingMarkers.add(sample);
+		if (isRecordingMarkerSample(sample)) pendingMarkers.add(sample);
 		else lastPendingPointerMs = sample.timeMs;
 	}
 	setPendingCursorSamples([
 		...pendingCursorSamples,
 		...activeCursorSamples.filter((sample) => sample.timeMs > lastPendingPointerMs),
-		...activeRecordingZoomMarkers.filter((marker) => !pendingMarkers.has(marker)),
+		...activeRecordingMarkers.filter((marker) => !pendingMarkers.has(marker)),
 	]);
 }
 

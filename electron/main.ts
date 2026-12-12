@@ -47,6 +47,7 @@ import {
 import { prewarmMonitorHandles } from "./ipc/monitorResolver";
 import { recordingFocus } from "./ipc/recording/focus";
 import { clearRecordingTrashUndo } from "./ipc/recording/library";
+import { setRecordingMistakeShortcutActive } from "./ipc/recording/mistakeShortcut";
 import { setRecordingZoomShortcutActive } from "./ipc/recording/zoomShortcut";
 import {
 	drainAppProcessDiagnostics,
@@ -1312,6 +1313,7 @@ app.on("quit", () => {
 let quitCleanupState: "idle" | "waiting" | "ready" = "idle";
 app.on("will-quit", (event) => {
 	setRecordingZoomShortcutActive(false);
+	setRecordingMistakeShortcutActive(false);
 	if (quitCleanupState === "ready") return;
 	if (quitCleanupState === "waiting") {
 		event.preventDefault();

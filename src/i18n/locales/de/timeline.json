@@ -45,5 +45,11 @@
 		"splitClip": "Drücke {{binding}}, um den Clip zu teilen",
 		"addAnnotation": "Drücke {{binding}}, um eine Anmerkung hinzuzufügen",
 		"addAudio": "Klicke auf das Musiksymbol, um Audio hinzuzufügen"
+	},
+	"mistakeCuts": {
+		"found": "Vorgeschlagene Schnitte: {{count}}",
+		"ignore": "Ignorieren",
+		"cut": "Fehler herausschneiden",
+		"cutDescription": "Entfernt die Sekunden vor jedem Fehler, den du während der Aufnahme markiert hast."
 	}
 }

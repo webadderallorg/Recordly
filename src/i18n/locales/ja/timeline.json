@@ -45,5 +45,11 @@
 		"splitClip": "{{binding}} キーでクリップを分割",
 		"addAnnotation": "{{binding}} キーで注釈を追加",
 		"addAudio": "音楽アイコンをクリックして音声を追加"
+	},
+	"mistakeCuts": {
+		"found": "カット候補: {{count}}",
+		"ignore": "無視",
+		"cut": "ミスをカット",
+		"cutDescription": "録画中にマークした各ミスの直前の数秒を削除します。"
 	}
 }

@@ -10,6 +10,7 @@ import {
 } from "../clipSequence";
 import { changeClipSpan } from "../clipSpanChange";
 import { planClipSplit } from "../clipSplit";
+import { planMistakeCuts, type SourceRange } from "../mistakeCuts";
 import type { ClipSequenceSpan } from "../timeline/core/timelineTypes";
 import type { ClipRegion, EditorEffectSection, ZoomRegion } from "../types";
 import { type AnnotationRegion, type AudioRegion, getClipSourceStartMs } from "../types";
@@ -256,6 +257,46 @@ export function useClipRegionCommands({
 		],
 	);
 
+	const handleCutSourceRanges = useCallback(
+		(ranges: SourceRange[]) => {
+			const plan = planMistakeCuts({
+				clips: clipRegions,
+				ranges,
+				createId: () => `clip-${nextClipIdRef.current++}`,
+			});
+			if (!plan) return false;
+			// Ripple from the in-place split so effects follow the piece they were on.
+			const next = packClipSequence(plan.kept);
+			setClipRegions(next);
+			setZoomRegions((current) => rippleRegions(current, plan.split, next));
+			setAnnotationRegions((current) => rippleRegions(current, plan.split, next));
+			setAudioRegions((current) => rippleRegionAnchors(current, plan.split, next));
+			setSourceAudioTrackSettingsByClip((current) => {
+				const updated = { ...current };
+				for (const [id, sourceId] of Object.entries(plan.inheritedIds)) {
+					delete updated[id];
+					if (current[sourceId]) updated[id] = structuredClone(current[sourceId]);
+				}
+				return updated;
+			});
+			if (selectedClipId && !next.some((clip) => clip.id === selectedClipId)) {
+				handleSelectClip(null);
+			}
+			return true;
+		},
+		[
+			clipRegions,
+			nextClipIdRef,
+			selectedClipId,
+			handleSelectClip,
+			setClipRegions,
+			setZoomRegions,
+			setAnnotationRegions,
+			setAudioRegions,
+			setSourceAudioTrackSettingsByClip,
+		],
+	);
+
 	const canMergeClips = (ids: string[]) =>
 		planClipMerge(clipRegions, ids, getSourceAudioTrackSettingsForClip) !== null;
 
@@ -284,5 +325,6 @@ export function useClipRegionCommands({
 		handleClipMutedChange,
 		handleClipShowSourceAudioChange,
 		handleClipDelete,
+		handleCutSourceRanges,
 	};
 }

@@ -49,6 +49,7 @@ import {
 } from "../state";
 import { getScreen } from "../utils";
 import {
+	captureRecordingMistakeMarker,
 	captureRecordingZoomMarker,
 	clearActiveCursorTelemetry,
 	getCursorCaptureElapsedMs,
@@ -205,6 +206,41 @@ describe("cursor telemetry pause clock", () => {
 			expect(normalized.map((sample) => sample.timeMs)).toEqual(
 				saved.samples.map((sample: { timeMs: number }) => sample.timeMs),
 			);
+		} finally {
+			setIsCursorCaptureActive(false);
+		}
+	});
+
+	it("persists mistake markers beside zoom markers and drops ones after a pause boundary", async () => {
+		setIsCursorCaptureActive(false);
+		expect(captureRecordingMistakeMarker(1_050)).toBe(false);
+		setIsCursorCaptureActive(true);
+		try {
+			expect(captureRecordingMistakeMarker(1_100)).toBe(true);
+			expect(captureRecordingZoomMarker(1_150)).toBe(true);
+			expect(captureRecordingMistakeMarker(1_250)).toBe(true);
+			pauseCursorCaptureAtBoundary(1_200);
+			expect(captureRecordingMistakeMarker(1_300)).toBe(false);
+			resumeCursorCapture(1_500);
+			for (let i = 0; i <= MAX_CURSOR_SAMPLES; i++) {
+				pushCursorSample(0.5, 0.5, 210 + i);
+			}
+			expect(captureRecordingMistakeMarker(1_800)).toBe(true);
+			snapshotCursorTelemetryForPersistence();
+			clearActiveCursorTelemetry();
+			await persistPendingCursorTelemetry("/tmp/recording.mp4");
+			const normalized = normalizeCursorTelemetrySamples(
+				JSON.parse(writeFile.mock.calls[0][1]),
+			);
+			expect(
+				normalized.filter((sample) => sample.interactionType === "mistake-marker"),
+			).toMatchObject([
+				{ timeMs: 100, interactionType: "mistake-marker" },
+				{ timeMs: 500, interactionType: "mistake-marker" },
+			]);
+			expect(
+				normalized.filter((sample) => sample.interactionType === "manual-zoom"),
+			).toHaveLength(1);
 		} finally {
 			setIsCursorCaptureActive(false);
 		}

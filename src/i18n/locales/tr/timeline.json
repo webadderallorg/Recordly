@@ -45,5 +45,11 @@
 		"splitClip": "Klibi bölmek için {{binding}} tuşuna basın",
 		"addAnnotation": "Açıklama eklemek için {{binding}} tuşuna basın",
 		"addAudio": "Ses eklemek için müzik simgesine tıklayın"
+	},
+	"mistakeCuts": {
+		"found": "Önerilen kesimler: {{count}}",
+		"ignore": "Yoksay",
+		"cut": "Hataları kes",
+		"cutDescription": "Kayıt sırasında işaretlediğiniz her hatadan önceki birkaç saniyeyi kaldırır."
 	}
 }

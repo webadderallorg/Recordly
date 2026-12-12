@@ -25,6 +25,7 @@ import type {
 } from "../types";
 import { getClipSourceStartMs } from "../types";
 import KeyframeMarkers from "./components/markers/KeyframeMarkers";
+import MistakeCutMarkers from "./components/markers/MistakeCutMarkers";
 import TimelineCanvas from "./components/viewport/TimelineCanvas";
 import TimelineWrapper from "./components/wrapper/TimelineWrapper";
 import { calculateTimelineScale } from "./core/time";
@@ -102,6 +103,10 @@ export interface TimelineEditorProps {
 	getSourceAudioTrackSettingsForClip?: (clipId: string | null) => SourceAudioTrackSettings;
 	onSelectedClipSourceAudioTrackVolumeChange?: (trackId: string, volume: number) => void;
 	onSourceAudioTracksMetaChange?: (tracks: SourceAudioTrackMeta) => void;
+	/** Timeline spans suggested for removal by mistake markers. */
+	mistakeCutSpans?: { startMs: number; endMs: number }[];
+	mistakeCutCount?: number;
+	onCutMistakes?: () => void;
 }
 
 export interface TimelineEditorHandle {
@@ -186,6 +191,9 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			getSourceAudioTrackSettingsForClip,
 			onSelectedClipSourceAudioTrackVolumeChange,
 			onSourceAudioTracksMetaChange,
+			mistakeCutSpans = [],
+			mistakeCutCount = 0,
+			onCutMistakes,
 		},
 		ref,
 	) {
@@ -451,6 +459,13 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			handleSelectClip(id);
 		};
 
+		const mistakeSourceKey = videoSourcePath ?? videoPath ?? null;
+		const [ignoredMistakesFor, setIgnoredMistakesFor] = useState<string | null>(null);
+		const showMistakeCuts =
+			mistakeCutCount > 0 &&
+			Boolean(onCutMistakes) &&
+			ignoredMistakesFor !== mistakeSourceKey;
+
 		const zoomIds = new Set(zoomRegions.map((region) => region.id));
 		const pickedZoomCount = selectAllBlocksActive
 			? zoomRegions.length
@@ -535,6 +550,39 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 								{te("mergeClips", "Merge clips")}
 							</Button>
 						</span>
+					</div>
+				)}
+				{showMistakeCuts && pickedZoomCount === 0 && selectedClipIds.length <= 1 && (
+					<div
+						data-testid="mistake-cut-bar"
+						className="absolute end-3 top-1 z-30 flex items-center gap-2 rounded-lg bg-editor-surface/95 px-2 py-1 text-xs text-muted-foreground"
+					>
+						<span className="text-foreground/80">
+							{t("timeline.mistakeCuts.found", "Suggested cuts: {{count}}", {
+								count: mistakeCutCount,
+							})}
+						</span>
+						<Button
+							variant="ghost"
+							size="sm"
+							className="h-7 rounded-full px-3 text-xs"
+							onClick={() => setIgnoredMistakesFor(mistakeSourceKey)}
+						>
+							{t("timeline.mistakeCuts.ignore", "Ignore")}
+						</Button>
+						<Button
+							variant="destructive-soft"
+							size="sm"
+							className="h-7 gap-1.5 rounded-full px-3 text-xs"
+							title={t(
+								"timeline.mistakeCuts.cutDescription",
+								"Remove the few seconds before each mistake you marked while recording.",
+							)}
+							onClick={onCutMistakes}
+						>
+							<Trash className="h-3 w-3" aria-hidden="true" />
+							{t("timeline.mistakeCuts.cut", "Cut mistakes")}
+						</Button>
 					</div>
 				)}
 				{pickedZoomCount > 0 && (
@@ -624,6 +672,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 							videoDurationMs={totalMs}
 							timelineRef={timelineContainerRef}
 						/>
+						{showMistakeCuts && <MistakeCutMarkers spans={mistakeCutSpans} />}
 						<TimelineCanvas
 							videoPath={videoPath}
 							items={timelineItems}

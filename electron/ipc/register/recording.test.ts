@@ -51,6 +51,9 @@ vi.mock("../recording/focus", () => ({
 vi.mock("../recording/zoomShortcut", () => ({
 	setRecordingZoomShortcutActive: vi.fn(),
 }));
+vi.mock("../recording/mistakeShortcut", () => ({
+	setRecordingMistakeShortcutActive: vi.fn(),
+}));
 vi.mock("../cursor/telemetry", () => ({
 	stopCursorCapture: mocks.stopTelemetry,
 	startCursorSampling: mocks.startTelemetry,

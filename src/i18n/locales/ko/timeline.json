@@ -45,5 +45,11 @@
 		"splitClip": "{{binding}} 키를 눌러 클립 분할",
 		"addAnnotation": "{{binding}} 키를 눌러 주석 추가",
 		"addAudio": "음악 아이콘을 클릭하여 오디오 추가"
+	},
+	"mistakeCuts": {
+		"found": "추천 컷: {{count}}",
+		"ignore": "무시",
+		"cut": "실수 잘라내기",
+		"cutDescription": "녹화 중 표시한 각 실수 직전의 몇 초를 삭제합니다."
 	}
 }

@@ -45,5 +45,11 @@
 		"splitClip": "Nhấn {{binding}} để tách clip",
 		"addAnnotation": "Nhấn {{binding}} để thêm chú thích",
 		"addAudio": "Bấm biểu tượng nốt nhạc để thêm âm thanh"
+	},
+	"mistakeCuts": {
+		"found": "Đoạn cắt gợi ý: {{count}}",
+		"ignore": "Bỏ qua",
+		"cut": "Cắt lỗi",
+		"cutDescription": "Xóa vài giây trước mỗi lỗi bạn đã đánh dấu khi ghi hình."
 	}
 }
