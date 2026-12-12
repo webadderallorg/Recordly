@@ -14,7 +14,7 @@ import {
 import { drawClickEffectGraphics } from "./cursorClickEffects";
 import {
 	type CursorIdleHideSettings,
-	getCursorIdleBlurPx,
+	getCursorIdleAppearance,
 	getCursorIdleOpacity,
 	normalizeCursorIdleHideSettings,
 } from "./cursorIdleVisibility";
@@ -150,6 +150,10 @@ export class PixiCursorOverlay {
 
 	setIdleHideSettings(settings: CursorIdleHideSettings) {
 		this.config.idleHide = normalizeCursorIdleHideSettings(settings);
+	}
+
+	setReduceIdleMotion(reduceIdleMotion: boolean) {
+		this.config.reduceIdleMotion = reduceIdleMotion;
 	}
 
 	setStyle(style: CursorStyle) {
@@ -312,10 +316,15 @@ export class PixiCursorOverlay {
 			1 - Math.sin(clickBounceProgress * Math.PI) * (0.08 * this.config.clickBounce),
 		);
 		const scaledH = h * getCursorStyleSizeMultiplier(this.config.style);
-		const idleBlurPx = getCursorIdleBlurPx(idleOpacity, scaledH);
+		const idle = getCursorIdleAppearance(
+			this.config.style,
+			idleOpacity,
+			scaledH,
+			this.config.reduceIdleMotion,
+		);
 		const idleBlur = this.visuals.cursorIdleBlurFilter;
-		idleBlur.enabled = idleBlurPx > 0;
-		if (idleBlur.enabled) idleBlur.strength = idleBlurPx;
+		idleBlur.enabled = idle.blurPx > 0;
+		if (idleBlur.enabled) idleBlur.strength = idle.blurPx;
 		const swayRotation = this.updateCursorSway(px, py, timeMs, shouldFreezeCursorMotion);
 
 		if (isPressed && this.config.clickEffect !== "burst") {
@@ -388,14 +397,14 @@ export class PixiCursorOverlay {
 			const asset = isSingleCursorStyle(this.config.style)
 				? getCursorStyleAsset(this.config.style)
 				: getCursorPackStyleAsset(this.config.style, spriteKey);
+			const drawHeight = scaledH * bounceScale * idle.scale;
 			const showSeparateShadow = !hasBakedCursorShadow(this.config.style, asset);
 			this.visuals.customCursorShadowSprite.texture = asset.texture;
 			this.visuals.customCursorShadowSprite.anchor.set(asset.anchorX, asset.anchorY);
-			this.visuals.customCursorShadowSprite.visible = showSeparateShadow;
+			this.visuals.customCursorShadowSprite.visible = showSeparateShadow && idle.scale > 0;
 			if (showSeparateShadow) {
-				this.visuals.customCursorShadowSprite.height = scaledH * bounceScale;
-				this.visuals.customCursorShadowSprite.width =
-					scaledH * bounceScale * asset.aspectRatio;
+				this.visuals.customCursorShadowSprite.height = drawHeight;
+				this.visuals.customCursorShadowSprite.width = drawHeight * asset.aspectRatio;
 				this.visuals.customCursorShadowSprite.position.set(
 					px + CURSOR_SHADOW_OFFSET_X,
 					py + CURSOR_SHADOW_OFFSET_Y,
@@ -405,10 +414,10 @@ export class PixiCursorOverlay {
 
 			this.visuals.customCursorSprite.texture = asset.texture;
 			this.visuals.customCursorSprite.anchor.set(asset.anchorX, asset.anchorY);
-			this.visuals.customCursorSprite.visible = true;
+			this.visuals.customCursorSprite.visible = idle.scale > 0;
 			this.visuals.customCursorSprite.alpha = this.config.dotAlpha;
-			this.visuals.customCursorSprite.height = scaledH * bounceScale;
-			this.visuals.customCursorSprite.width = scaledH * bounceScale * asset.aspectRatio;
+			this.visuals.customCursorSprite.height = drawHeight;
+			this.visuals.customCursorSprite.width = drawHeight * asset.aspectRatio;
 			this.visuals.customCursorSprite.position.set(px, py);
 			this.visuals.customCursorSprite.rotation = swayRotation;
 		}

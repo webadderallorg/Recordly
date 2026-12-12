@@ -494,10 +494,11 @@ export async function listProjectLibraryEntries(
 		}
 	} catch (error) {
 		// A new library can be empty. An inaccessible library should still show its recent files.
-		if (
-			(error as NodeJS.ErrnoException).code !== "ENOENT" ||
-			!(await isAbsentProjectsDir(projectsDir))
-		) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+			if (!(await isAbsentProjectsDir(projectsDir))) {
+				warning = `The project folder is unavailable. Reconnect the drive or choose another recordings folder in Settings, then retry.\n${String(error)}`;
+			}
+		} else {
 			warning = String(error);
 		}
 	}
@@ -530,16 +531,29 @@ export async function listProjectLibraryEntries(
 	};
 }
 
-async function isAbsentProjectsDir(projectsDir: string): Promise<boolean> {
+async function isMissingPath(filePath: string): Promise<boolean> {
 	try {
 		// lstat detects a dangling link, which readdir also reports as ENOENT.
-		await fs.lstat(projectsDir);
+		await fs.lstat(filePath);
 		return false;
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
-		return fs.stat(path.dirname(projectsDir)).then(
-			(directory) => directory.isDirectory(),
-			() => false,
+		return (error as NodeJS.ErrnoException).code === "ENOENT";
+	}
+}
+
+async function isAbsentProjectsDir(projectsDir: string): Promise<boolean> {
+	if (!(await isMissingPath(projectsDir))) return false;
+
+	const recordingsDir = path.dirname(projectsDir);
+	try {
+		return (await fs.stat(recordingsDir)).isDirectory();
+	} catch (error) {
+		// The app creates its default recordings folder on demand. Leave a missing
+		// custom location alone so reconnecting a drive restores the same library.
+		return (
+			(error as NodeJS.ErrnoException).code === "ENOENT" &&
+			recordingsDir === RECORDINGS_DIR &&
+			(await isMissingPath(recordingsDir))
 		);
 	}
 }

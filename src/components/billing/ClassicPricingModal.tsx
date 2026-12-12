@@ -1,12 +1,5 @@
 import { Button, Modal } from "@heroui/react";
-import {
-	ArrowLeft,
-	ArrowRight,
-	Briefcase,
-	ClosedCaptioning,
-	CloudArrowUp,
-	Link,
-} from "@phosphor-icons/react";
+import { ArrowLeft, ArrowRight, Briefcase, CloudArrowUp, Link } from "@phosphor-icons/react";
 import { useRef } from "react";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { RecordlyDemoVideo } from "@/components/ui/RecordlyDemoVideo";
@@ -21,7 +14,13 @@ import { UpgradeTestimonials } from "./UpgradeTestimonials";
 export { formatCloudBytes } from "./formatBillingValues";
 
 import { formatPrice } from "./formatBillingValues";
-import { getDiscountPercent, getPlusPrice, hasVerifiedCheckoutPrice } from "./pricingOffer";
+import {
+	getDiscountMonths,
+	getDiscountPercent,
+	getPlusPrice,
+	hasVerifiedCheckoutPrice,
+} from "./pricingOffer";
+import { useUpgradeHeading } from "./upgradePrompts";
 
 /** Original upgrade design, retained for comparison and a one-line rollback. */
 export function ClassicPricingModal({ onSignIn }: { onSignIn: () => void }) {
@@ -41,12 +40,14 @@ export function ClassicPricingModal({ onSignIn }: { onSignIn: () => void }) {
 		busy,
 		startBilling,
 		awaitingCheckout,
+		pricingReason,
 	} = useBilling();
 	const featureTrack = useRef<HTMLDivElement>(null);
 	const interval = "monthly";
 	const plus = status?.billing.plan === "pro";
 	const price = getPlusPrice(catalog, interval);
 	const percent = getDiscountPercent(price);
+	const discountMonths = getDiscountMonths(price);
 	const regularPrice =
 		price && percent !== null ? { ...price, unitAmount: price.regularUnitAmount! } : null;
 	const checkoutReady = Boolean(
@@ -77,6 +78,10 @@ export function ClassicPricingModal({ onSignIn }: { onSignIn: () => void }) {
 	const currentPeriodEnd = status?.billing.currentPeriodEnd;
 	// The catalog describes new purchases, not an existing subscriber's agreed price.
 	const showSubscriptionPricing = !plus && !manageSubscription;
+	const heading = useUpgradeHeading(
+		showSubscriptionPricing ? pricingReason : null,
+		t("heading", "Unlock the full power of Recordly"),
+	);
 	return (
 		<Modal isOpen={pricingOpen} onOpenChange={setPricingOpen}>
 			<Modal.Backdrop variant="blur">
@@ -100,7 +105,7 @@ export function ClassicPricingModal({ onSignIn }: { onSignIn: () => void }) {
 										<EarlyBirdTag className="pricing-heading-offer" />
 									)}
 									<Modal.Heading className="heading-display">
-										{t("heading", "Unlock the full power of Recordly")}
+										{heading}
 									</Modal.Heading>
 									<p className="pricing-intro">
 										{t(
@@ -126,14 +131,6 @@ export function ClassicPricingModal({ onSignIn }: { onSignIn: () => void }) {
 													"Commercial use included",
 												),
 												icon: Briefcase,
-												theme: "export",
-											},
-											{
-												title: t(
-													"featureCaptionFiles",
-													"SRT and VTT caption-file exports",
-												),
-												icon: ClosedCaptioning,
 												theme: "export",
 											},
 											{
@@ -237,8 +234,29 @@ export function ClassicPricingModal({ onSignIn }: { onSignIn: () => void }) {
 												)}
 												<p className="pricing-price">
 													{formatPrice(price, locale)}
-													<span> {t("perMonth", "USD / month")}</span>
+													<span>
+														{" "}
+														{discountMonths === null
+															? t("perMonth", "per month")
+															: discountMonths === 1
+																? t("firstMonth", "first month")
+																: t(
+																		"firstMonths",
+																		"first {{count}} months",
+																		{ count: discountMonths },
+																	)}
+													</span>
 												</p>
+												{regularPrice && (
+													<p className="pricing-renewal">
+														{t("thenPrice", "Then {{price}}/month", {
+															price: formatPrice(
+																regularPrice,
+																locale,
+															),
+														})}
+													</p>
+												)}
 											</div>
 										) : null
 									}

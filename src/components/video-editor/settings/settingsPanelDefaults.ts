@@ -54,6 +54,7 @@ const defaults = {
 	cursorSway: () => DEFAULT_CURSOR_SWAY,
 	cursorIdleHide: () => ({ ...DEFAULT_CURSOR_IDLE_HIDE }),
 	borderRadius: () => getDefaultBorderRadiusPercent(),
+	defaultBorderRadius: () => getDefaultBorderRadiusPercent(),
 	webcamPreviewSrc: () => null,
 	webcamPreviewCurrentTime: () => 0,
 	webcamPreviewPlaying: () => false,

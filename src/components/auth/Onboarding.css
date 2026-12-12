@@ -133,6 +133,28 @@
 	padding-block: 0 8px;
 }
 
+.onboarding-navigation .button--ghost {
+	--button-bg-hover: transparent;
+	--button-bg-pressed: transparent;
+}
+
+.onboarding-navigation .button[aria-current="page"] .onboarding-page-dot {
+	visibility: hidden;
+}
+
+.onboarding-navigation > .sliding-highlight[data-selection] {
+	background: none;
+
+	&::before {
+		position: absolute;
+		inset: 12px 4px;
+		border-radius: 9999px;
+		corner-shape: round;
+		background: var(--accent);
+		content: "";
+	}
+}
+
 /* Keep permission controls together; spare height belongs to the demo above. */
 .onboarding-layout[data-onboarding-stage="permissions"] .onboarding-stage-content {
 	flex: 0 1 auto;

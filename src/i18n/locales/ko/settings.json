@@ -156,7 +156,6 @@
 		"webcamCrop": "웹캠 자르기",
 		"webcamReactToZoom": "확대 시 웹캠 반응",
 		"webcamMirror": "웹캠 미러링",
-		"showWebcam": "웹캠 표시",
 		"webcamRoundness": "웹캠 둥글기",
 		"webcamShadow": "웹캠 그림자",
 		"shadow": "그림자",
@@ -212,7 +211,8 @@
 		},
 		"webcamPreviewFrame": "프레임",
 		"webcamFrameStandard": "기본",
-		"webcamFrameSoftBlur": "부드러운 흐림"
+		"webcamFrameSoftBlur": "부드러운 흐림",
+		"webcamFrameHide": "숨기기"
 	},
 	"sections": {
 		"scene": "장면",
@@ -292,11 +292,11 @@
 		"right": "오른쪽",
 		"openEditor": "자르기 편집기 열기",
 		"details": "자르기 세부 정보",
-		"inlineHint": "가장자리나 모서리 드래그 · 정사각형은 Shift 누르기",
 		"aspectRatio": "종횡비",
 		"ratioWidth": "너비",
 		"ratioHeight": "높이",
-		"ratioHint": "프리셋을 선택하거나 원하는 비율을 입력하세요(1:20~20:1).",
+		"ratioHint": "1:20부터 20:1까지의 비율을 입력하세요(예: 16:9).",
+		"customRatio": "사용자 지정",
 		"freeform": "자유형",
 		"pixelFields": "픽셀"
 	},
@@ -544,6 +544,7 @@
 		"experimentalDescription": "정식 출시 전에 미리 보기 빌드를 받습니다. 불안정할 수 있습니다. 이 옵션을 끄면 안정 버전 채널로 돌아가며, 다음 호환 가능한 안정 버전 업데이트가 제공됩니다.",
 		"customMotion": "사용자 지정 · 현재 설정이 이 프리셋과 다릅니다.",
 		"languageDescription": "Recordly 전체에서 사용할 언어를 선택합니다.",
+		"languageSaveFailed": "이번 세션의 언어를 변경했지만 Recordly에서 설정을 저장하지 못했습니다.",
 		"autoZoom": "새 녹화에 자동으로 확대 효과 추가",
 		"autoZoomDescription": "새 녹화에 확대 효과를 추가합니다. 이 옵션을 꺼도 기존 확대 효과는 제거되지 않습니다.",
 		"motionPresetScope": "프리셋을 적용하면 확대 타이밍, 커서 크기, 부드러움, 클릭 바운스가 변경됩니다. 아래에서 각 움직임을 미리 확인하세요.",

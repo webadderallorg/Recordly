@@ -14,6 +14,7 @@ import type {
 	ZoomRegion,
 } from "../../types";
 import type { ClipSequenceSpan, TimelineShortcutBindings } from "../core/timelineTypes";
+import type { ZoomPresentationOptions } from "../core/zoomPresentation";
 import type { TimelineEditorHandle } from "../TimelineEditor";
 import { useTimelineAudioActions } from "./actions/useTimelineAudioActions";
 import { useTimelineCaptionActions } from "./actions/useTimelineCaptionActions";
@@ -30,6 +31,7 @@ interface UseTimelineEditorRuntimeParams {
 	currentTimeMs: number;
 	safeMinDurationMs: number;
 	cursorTelemetry: CursorTelemetryPoint[];
+	zoomPresentationOptions?: ZoomPresentationOptions;
 	zoomRegions: ZoomRegion[];
 	onZoomAdded: (span: Span) => void;
 	onZoomSuggested?: (span: Span, focus: ZoomFocus) => void;
@@ -78,8 +80,7 @@ interface UseTimelineEditorRuntimeParams {
 	isMac: boolean;
 	keyShortcuts: TimelineShortcutBindings;
 	isTimelineFocusedRef: RefObject<boolean | null>;
-	zoomTimelineIn: () => void;
-	zoomTimelineOut: () => void;
+	setTimelineZoomPosition: (position: number) => void;
 }
 
 export function useTimelineEditorRuntime({
@@ -89,6 +90,7 @@ export function useTimelineEditorRuntime({
 	currentTimeMs,
 	safeMinDurationMs,
 	cursorTelemetry,
+	zoomPresentationOptions,
 	zoomRegions,
 	onZoomAdded,
 	onZoomSuggested,
@@ -132,8 +134,7 @@ export function useTimelineEditorRuntime({
 	isMac,
 	keyShortcuts,
 	isTimelineFocusedRef,
-	zoomTimelineIn,
-	zoomTimelineOut,
+	setTimelineZoomPosition,
 }: UseTimelineEditorRuntimeParams) {
 	const {
 		keyframes,
@@ -240,6 +241,7 @@ export function useTimelineEditorRuntime({
 		timeline: { videoDuration, totalMs, currentTimeMs },
 		regions: { zoom: zoomRegions, clip: clipRegions },
 		cursorTelemetry,
+		zoomPresentationOptions,
 		onZoomAdded: addZoomAndClearGroup,
 		onZoomSuggested,
 	});
@@ -352,8 +354,7 @@ export function useTimelineEditorRuntime({
 			trimEnd: handleTrimEnd,
 			addAnnotation: handleAddAnnotation,
 			addAudio: handleAddAudio,
-			zoomTimelineIn,
-			zoomTimelineOut,
+			setTimelineZoomPosition,
 			keyframes,
 		}),
 		[
@@ -366,8 +367,7 @@ export function useTimelineEditorRuntime({
 			handleTrimEnd,
 			handleTrimStart,
 			keyframes,
-			zoomTimelineIn,
-			zoomTimelineOut,
+			setTimelineZoomPosition,
 		],
 	);
 

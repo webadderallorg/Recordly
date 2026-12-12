@@ -1,26 +1,63 @@
 name: Publish release to WinGet
 on:
-  workflow_run:
-    workflows: ["Publish Release"]
-    types: [completed]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Latest published stable Recordly release tag (e.g. v2.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
 jobs:
   publish:
     runs-on: windows-latest
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    env:
+      WINGET_FORK_OWNER: ${{ vars.WINGET_FORK_OWNER || 'webadderall' }}
     steps:
-      - name: Get release tag
-        id: tag
+      - name: Verify the release and Windows installer
         shell: bash
-        run: |
-          TAG=$(gh api repos/${{ github.repository }}/releases/latest --jq '.tag_name')
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: vedantmgoyal9/winget-releaser@v2
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [[ "$RELEASE_TAG" != "$latest_tag" ]]; then
+            echo "::error::WinGet requires the latest published stable release ($latest_tag)."
+            exit 1
+          fi
+
+          installer="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | select(.name == "Recordly-windows-x64.exe") | .name')"
+          if [[ -z "$installer" ]]; then
+            echo "::error::The Windows installer for $RELEASE_TAG has not been uploaded."
+            exit 1
+          fi
+
+      - name: Verify WinGet publisher credentials and fork
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_ACC_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]] || ! gh api user --silent; then
+            echo "::error::WINGET_ACC_TOKEN is missing or invalid."
+            exit 1
+          fi
+
+          fork="$(gh api "repos/$WINGET_FORK_OWNER/winget-pkgs" \
+            --jq 'select(.parent.full_name == "microsoft/winget-pkgs" and .permissions.push) | .full_name')"
+          if [[ -z "$fork" ]]; then
+            echo "::error::WINGET_ACC_TOKEN needs write access to the configured WinGet fork."
+            exit 1
+          fi
+
+      - uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
         with:
           identifier: Webadderall.Recordly
-          installers-regex: 'windows\-x64\.exe$'
-          version: ${{ steps.tag.outputs.tag }}
-          release-tag: ${{ steps.tag.outputs.tag }}
+          installers-regex: '^Recordly-windows-x64\.exe$'
+          release-tag: ${{ inputs.tag }}
+          fork-user: ${{ env.WINGET_FORK_OWNER }}
           token: ${{ secrets.WINGET_ACC_TOKEN }}

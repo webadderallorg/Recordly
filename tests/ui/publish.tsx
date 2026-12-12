@@ -1,5 +1,6 @@
 import { type ComponentProps, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { BillingSessionProvider, useOptionalBilling } from "@/components/billing/BillingProvider";
 import { EditorExportMenu } from "@/components/video-editor/layout/EditorExportMenu";
 import { I18nProvider, useI18n } from "@/contexts/I18nContext";
 import "@/index.css";
@@ -7,8 +8,17 @@ import { CloudShareButton } from "@/components/video-editor/cloud/CloudShareButt
 import { removeProjectShareLinksByUrl } from "@/components/video-editor/cloud/projectShareLinks";
 import { loadEditorPreferences } from "@/components/video-editor/editorPreferences";
 import { useExportSettings } from "@/components/video-editor/export/useExportSettings";
+import { fixturePlusStatus } from "./fixturePlusStatus";
 
 const noop = () => undefined;
+const freePlan = new URLSearchParams(location.search).has("free");
+const fixtureUser = {
+	id: "fixture-account",
+	app_metadata: {},
+	user_metadata: {},
+	aud: "authenticated",
+	created_at: "2026-01-01T00:00:00Z",
+};
 let begunUploadId: string | undefined;
 let finishUpload: (() => void) | undefined;
 let finishPreparation: (() => void) | undefined;
@@ -26,7 +36,7 @@ window.electronAPI = {
 		begunUploadId = uploadId;
 		return { success: true };
 	},
-	cloudShareManage: async ({ token }: { token: string }) => {
+	cloudBilling: async ({ token }: { token: string }) => {
 		if (new URLSearchParams(location.search).has("failed-capacity")) {
 			return { success: false, error: "Fixture cloud storage check failed" };
 		}
@@ -34,12 +44,13 @@ window.electronAPI = {
 			document.documentElement.dataset.capacityChecks = String(++capacityChecks);
 			await new Promise<void>((resolve) => pendingCapacityChecks.push(resolve));
 		}
+		const full = token === "fixture" && new URLSearchParams(location.search).has("full");
+		const result = fixturePlusStatus(1, 500, full && !freePlan ? 500 : 0);
+		if (!freePlan || !result.success) return result;
 		return {
-			success: true,
-			videos:
-				token === "fixture" && new URLSearchParams(location.search).has("full")
-					? Array(5).fill({ ready: true })
-					: [],
+			...result,
+			billing: { ...result.billing, plan: "free", subscriptionStatus: null },
+			usage: { ...result.usage, recordings: full ? 5 : 4, recordingLimit: 5 },
 		};
 	},
 	onCloudShareProgress: (callback: typeof reportUpload) => {
@@ -77,6 +88,7 @@ window.electronAPI = {
 	},
 } as unknown as typeof window.electronAPI;
 function Preview() {
+	const billing = useOptionalBilling();
 	const [mounted, setMounted] = useState(true);
 	const [open, setOpen] = useState(false);
 	const [openedSavedProject, setOpenedSavedProject] = useState(false);
@@ -150,6 +162,12 @@ function Preview() {
 	} as unknown as ComponentProps<typeof EditorExportMenu>;
 	return (
 		<div className="flex justify-end p-12">
+			{freePlan && (
+				<output data-testid="fixture-plan">{billing?.status?.billing.plan}</output>
+			)}
+			{freePlan && (
+				<output data-testid="fixture-pricing-open">{String(billing?.pricingOpen)}</output>
+			)}
 			{new URLSearchParams(location.search).has("controlled-capacity") && (
 				<button
 					type="button"
@@ -232,6 +250,14 @@ function Preview() {
 }
 createRoot(document.getElementById("root")!).render(
 	<I18nProvider>
-		<Preview />
+		{freePlan ? (
+			<BillingSessionProvider
+				auth={{ user: fixtureUser, accessToken: "fixture", loading: false }}
+			>
+				<Preview />
+			</BillingSessionProvider>
+		) : (
+			<Preview />
+		)}
 	</I18nProvider>,
 );

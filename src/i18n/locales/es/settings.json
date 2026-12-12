@@ -156,7 +156,6 @@
 		"webcamCrop": "Recorte de cámara",
 		"webcamReactToZoom": "La cámara reacciona al zoom",
 		"webcamMirror": "Reflejar cámara",
-		"showWebcam": "Mostrar cámara web",
 		"webcamRoundness": "Redondez de cámara",
 		"webcamShadow": "Sombra de cámara",
 		"shadow": "Sombra",
@@ -212,7 +211,8 @@
 		},
 		"webcamPreviewFrame": "Marco",
 		"webcamFrameStandard": "Estándar",
-		"webcamFrameSoftBlur": "Desenfoque suave"
+		"webcamFrameSoftBlur": "Desenfoque suave",
+		"webcamFrameHide": "Ocultar"
 	},
 	"sections": {
 		"scene": "Escena",
@@ -292,11 +292,11 @@
 		"right": "Derecha",
 		"openEditor": "Abrir editor de recorte",
 		"details": "Detalles del recorte",
-		"inlineHint": "Arrastra bordes o esquinas · Mantén Mayús para un cuadrado",
 		"aspectRatio": "Relación de aspecto",
 		"ratioWidth": "Anchura",
 		"ratioHeight": "Altura",
-		"ratioHint": "Elige un preajuste o introduce tu propia proporción (de 1:20 a 20:1).",
+		"ratioHint": "Introduce una relación de aspecto entre 1:20 y 20:1, por ejemplo, 16:9.",
+		"customRatio": "Personalizada",
 		"freeform": "Libre",
 		"pixelFields": "Píxeles"
 	},
@@ -544,6 +544,7 @@
 		"experimentalDescription": "Recibe versiones preliminares antes del lanzamiento general. Pueden ser inestables. Desactiva esta opción para volver a las versiones estables; se te ofrecerá la próxima actualización estable compatible.",
 		"customMotion": "Personalizado · Tus ajustes difieren de estos preajustes.",
 		"languageDescription": "Elige el idioma que se usa en Recordly.",
+		"languageSaveFailed": "El idioma se cambió para esta sesión, pero Recordly no pudo guardarlo.",
 		"autoZoom": "Añadir zooms automáticamente a las nuevas grabaciones",
 		"autoZoomDescription": "Añade zooms a las nuevas grabaciones. Desactivar esta opción no elimina los zooms existentes.",
 		"motionPresetScope": "Aplicar un preajuste sustituye los tiempos del zoom, el tamaño del cursor, el suavizado y el rebote al hacer clic. Previsualiza cada movimiento a continuación.",

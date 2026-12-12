@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { RECORDINGS_DIR } from "../../appPaths";
-import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
+import { buildMediaUrl, getMediaServerBaseUrl, inspectMediaPreview } from "../../mediaServer";
 import { nativeT } from "../../nativeI18n";
 import { isTrustedRenderer } from "../../trustedRenderer";
 import { LEGACY_PROJECT_FILE_EXTENSIONS, PROJECT_FILE_EXTENSION } from "../constants";
@@ -1272,5 +1272,10 @@ export function registerProjectHandlers() {
 			return { success: false as const };
 		}
 		return { success: true as const, url: buildMediaUrl(baseUrl, resolved) };
+	});
+
+	handle("inspect-media-preview", async (_, previewUrl: unknown) => {
+		const evidence = await inspectMediaPreview(getMediaServerBaseUrl(), previewUrl);
+		return evidence ? { success: true as const, evidence } : { success: false as const };
 	});
 }

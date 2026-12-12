@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { installDesktopBridge } from "./bridge";
+import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 for (const resource of ["microphone", "cursor"] as const) {
 	test(`changing source during startup releases the ${resource} before picking`, async ({
 		page,
 	}) => {
 		await installDesktopBridge(page);
-		await page.addInitScript((resource) => {
+		function configureCapture(resource: "microphone" | "cursor") {
 			let releaseCapture!: () => void;
 			const capturePending = new Promise<void>((resolve) => {
 				releaseCapture = resolve;
@@ -52,7 +52,10 @@ for (const resource of ["microphone", "cursor"] as const) {
 			Object.assign(window, { MediaRecorder: MockRecorder });
 			Object.assign(window.electronAPI, {
 				getPlatform: async () => (resource === "microphone" ? "darwin" : "win32"),
-				getSelectedSource: async () => ({ id: "window:101:0", name: "Notes" }),
+				getSelectedSource: async () =>
+					resource === "cursor"
+						? { id: "screen:1:0", name: "Built-in Display", display_id: "1" }
+						: { id: "window:101:0", name: "Notes" },
 				getCountdownDelay: async () => ({ success: true, delay: 0 }),
 				getRecordingPreferences: async () => ({
 					success: true,
@@ -88,7 +91,8 @@ for (const resource of ["microphone", "cursor"] as const) {
 					return { success: false, canceled: true };
 				},
 			});
-		}, resource);
+		}
+		await installDesktopBridgeOverrides(page, configureCapture, resource);
 		await page.goto("/?windowType=hud-overlay");
 		const source = page.getByRole("button", { name: "Choose recording source" });
 		await expect(source).toBeEnabled({ timeout: 15000 });

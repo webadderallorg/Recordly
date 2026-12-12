@@ -440,7 +440,9 @@ Pull requests are welcome.
 
 # License
 
-Recordly is licensed under the **[GNU AGPLv3](LICENSE.md)**.
+Recordly source and packages built with the default configuration are licensed under the
+**[GNU AGPLv3](LICENSE.md)**. Official binaries built with the official release profile
+include their distribution terms under `licenses/LICENSE.md`.
 
 Copyright (C) 2026 webadderall
 

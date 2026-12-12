@@ -1,10 +1,11 @@
 /* biome-ignore-all lint/correctness/useExhaustiveDependencies: editor state setters are stable and initial source loading intentionally runs once per launch configuration. */
-import { useEffect, useRef } from "react";
+import { type MutableRefObject, useEffect, useRef } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate as t } from "@/i18n/runtime";
 import { beginAppOperation, setDiagnosticView } from "@/lib/feedback/diagnostics";
 import { getPaddingPreference, loadEditorPreferences } from "../editorPreferences";
 import { fromFileUrl, resolveVideoUrl } from "../projectPersistence";
+import { isWindowsWindowRecording } from "../projectPersistenceUtils";
 import type { getDevOpenRecordingConfig, getSmokeExportConfig } from "../smokeExportConfig";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useProjectState } from "../state/useProjectState";
@@ -28,6 +29,7 @@ type Input = {
 	applyLoadedProject: (candidate: unknown, path?: string | null) => Promise<boolean>;
 	resetSourceScopedEditorState: () => void;
 	applySessionPresentation: (session: SessionPresentation | null | undefined) => void;
+	restoringPreferencesRef: MutableRefObject<boolean>;
 };
 
 export function useInitialEditorSource({
@@ -40,6 +42,7 @@ export function useInitialEditorSource({
 	applyLoadedProject,
 	resetSourceScopedEditorState,
 	applySessionPresentation,
+	restoringPreferencesRef,
 }: Input) {
 	const initialLoadStartedRef = useRef(false);
 
@@ -208,12 +211,13 @@ export function useInitialEditorSource({
 					project.setLastSavedSnapshot(null);
 					resetSourceScopedEditorState();
 					applySessionPresentation(sessionResult.session);
-					appearance.setPadding(
-						getPaddingPreference(
-							loadEditorPreferences(),
-							sessionResult.session.captureSourceKind ?? null,
-						),
-					);
+					const preferences = loadEditorPreferences();
+					const captureSourceKind = sessionResult.session.captureSourceKind ?? null;
+					appearance.setPadding(getPaddingPreference(preferences, captureSourceKind));
+					if (isWindowsWindowRecording(captureSourceKind)) {
+						restoringPreferencesRef.current = true;
+						appearance.setBorderRadius(preferences.windowBorderRadius);
+					}
 					appearance.setWebcam((previous) => ({
 						...previous,
 						visibleRanges: undefined,

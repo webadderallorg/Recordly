@@ -1,3 +1,6 @@
+import { useMemo } from "react";
+import { recordAppDiagnostic } from "@/lib/feedback/diagnostics";
+import { createPreviewLoad, recordPreviewFailure } from "@/lib/feedback/previewDiagnostics";
 import { formatAspectRatioForCSS } from "@/utils/aspectRatioUtils";
 import { GLASS_RIM_COLOR } from "../glassRim";
 import { PlaybackAnnotations } from "./PlaybackAnnotations";
@@ -10,6 +13,7 @@ import type { usePlaybackWallpaper } from "./usePlaybackWallpaper";
 import type { usePlaybackWebcamLayout } from "./usePlaybackWebcamLayout";
 import type { usePlaybackWebcamSync } from "./usePlaybackWebcamSync";
 import { isWebcamVisibleAtSourceTime } from "./webcamSync";
+
 export type PlaybackViewInput = Pick<
 	ReturnType<typeof usePlaybackState> &
 		PlaybackProps &
@@ -131,6 +135,7 @@ export function PlaybackView(input: PlaybackViewInput) {
 		onDurationChange,
 		onError,
 	} = input;
+	const previewLoad = useMemo(() => createPreviewLoad(videoPath), [videoPath]);
 
 	return (
 		<div
@@ -335,30 +340,47 @@ export function PlaybackView(input: PlaybackViewInput) {
 			<video
 				crossOrigin="anonymous"
 				ref={attachVideo}
-				src={videoPath}
+				src={previewLoad.url}
 				className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0"
 				style={{ visibility: isGap ? "hidden" : "visible" }}
 				preload="auto"
 				playsInline
 				aria-hidden="true"
-				onLoadedMetadata={handleLoadedMetadata}
+				onLoadedMetadata={(event) => {
+					previewLoad.loadedMetadata = true;
+					handleLoadedMetadata(event);
+				}}
+				onLoadedData={() => {
+					previewLoad.loadedData = true;
+				}}
 				onDurationChange={(e) => {
 					onDurationChange(e.currentTarget.duration);
 				}}
 				onError={(e) => {
-					const mediaError = e.currentTarget.error;
-					const code = mediaError?.code;
-					const msg = mediaError?.message;
-					const detail =
+					const video = e.currentTarget;
+					const { code, pipeline, transport } = recordPreviewFailure(previewLoad, video);
+					const kind =
 						code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
-							? "format not supported"
+							? "format"
 							: code === MediaError.MEDIA_ERR_NETWORK
-								? "network error"
+								? "network"
 								: code === MediaError.MEDIA_ERR_DECODE
-									? "decode error"
-									: msg || `code ${code ?? "unknown"}`;
-					console.error("[VideoPlayback] Video load error:", detail, "src:", videoPath);
-					onError(te("videoLoadFailed", "Failed to load video"));
+									? "decode"
+									: "unknown";
+					const detail = {
+						format: "format not supported",
+						network: "network error",
+						decode: "decode error",
+						unknown: "unknown error",
+					}[kind];
+					recordAppDiagnostic(
+						`[VideoPlayback] Video load error: ${detail} code=${code ?? "unknown"} readyState=${video.readyState} networkState=${video.networkState} transport=${transport} pipeline=${pipeline} loadId=${previewLoad.loadId}`,
+					);
+					onError(te("videoLoadFailed", "Failed to load video"), {
+						videoPath,
+						kind,
+						diagnosticId: previewLoad.loadId,
+					});
 				}}
 			/>
 		</div>

@@ -125,3 +125,56 @@ it("hydrates the recovered launch project and reports recovery after application
 	expect(apply).toHaveBeenCalledWith(recoveredProject, path);
 	expect(toast.warning).toHaveBeenCalledWith("Recovered the previous saved version");
 });
+
+it.each([
+	["Win32", "window", 4],
+	["Win32", "screen", undefined],
+	["MacIntel", "window", undefined],
+] as const)("hydrates the appropriate radius for a new %s %s recording", async (platform, kind, radius) => {
+	vi.stubGlobal("navigator", { platform });
+	vi.stubGlobal("window", {
+		electronAPI: {
+			loadCurrentProjectFile: vi.fn().mockResolvedValue({ success: false }),
+			getCurrentRecordingSession: vi.fn().mockResolvedValue({
+				success: true,
+				session: { videoPath: "/recordings/test.mp4", captureSourceKind: kind },
+			}),
+		},
+	});
+	const loading = vi.fn();
+	const error = vi.fn();
+	const setBorderRadius = vi.fn();
+	const restoringPreferencesRef = { current: false };
+	useInitialEditorSource({
+		project: {
+			setLoading: loading,
+			setError: error,
+			setVideoPath: vi.fn(),
+			setVideoSourcePath: vi.fn(),
+			setCurrentProjectPath: vi.fn(),
+			setLastSavedSnapshot: vi.fn(),
+		},
+		appearance: {
+			setBorderRadius,
+			setPadding: vi.fn(),
+			setWebcam: vi.fn(),
+			webcam: { sourcePath: null },
+		},
+		timeline: {},
+		smokeConfig: { enabled: false },
+		devConfig: {},
+		resetSourceScopedEditorState: vi.fn(),
+		applySessionPresentation: vi.fn(),
+		restoringPreferencesRef,
+	} as unknown as Parameters<typeof useInitialEditorSource>[0]);
+	hooks.effects[0]();
+	await vi.waitFor(() => expect(loading).toHaveBeenCalledWith(false));
+	expect(error).not.toHaveBeenCalled();
+	if (radius === undefined) {
+		expect(setBorderRadius).not.toHaveBeenCalled();
+		expect(restoringPreferencesRef.current).toBe(false);
+	} else {
+		expect(setBorderRadius).toHaveBeenCalledExactlyOnceWith(radius);
+		expect(restoringPreferencesRef.current).toBe(true);
+	}
+});

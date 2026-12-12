@@ -1,7 +1,6 @@
 #include "wgc_session.h"
 #include "mf_encoder.h"
 #include "monitor_utils.h"
-#include "region_crop.h"
 #include "wasapi_loopback.h"
 
 #include <winrt/Windows.Foundation.h>
@@ -19,7 +18,6 @@
 #include <cstdio>
 #include <fstream>
 #include <utility>
-#include <algorithm>
 
 static std::atomic<bool> g_pauseRequested{false};
 static std::atomic<int64_t> g_lastFrameTimestampHns{0};
@@ -56,13 +54,7 @@ struct CaptureConfig {
     int displayW = 0;
     int displayH = 0;
     bool hasDisplayBounds = false;
-    // Display-relative physical pixels; the helper crops the monitor frame to
-    // them. Unlike the macOS helper's global-point region, these are relative
-    // so they can never collide with the JSON parser's -1 "missing" sentinel.
-    int regionX = 0;
-    int regionY = 0;
-    int regionWidth = 0;
-    int regionHeight = 0;
+    std::optional<window_region::Area> area;
     bool captureSystemAudio = false;
     bool captureMic = false;
 };
@@ -162,23 +154,17 @@ static bool parseSimpleJson(const std::string& json, CaptureConfig& config) {
     int dy = findInt("displayY");
     int dw = findInt("displayW");
     int dh = findInt("displayH");
-    if (dw > 0 && dh > 0) {
+    if (json.find("\"regionWidth\"") != std::string::npos) {
+        config.displayX = dx;
+        config.displayY = dy;
+        config.area = window_region::Area{findInt("regionX"), findInt("regionY"),
+                                          findInt("regionWidth"), findInt("regionHeight")};
+    } else if (dw > 0 && dh > 0) {
         config.displayX = dx;
         config.displayY = dy;
         config.displayW = dw;
         config.displayH = dh;
         config.hasDisplayBounds = true;
-    }
-
-    int rx = findInt("regionX");
-    int ry = findInt("regionY");
-    int rw = findInt("regionWidth");
-    int rh = findInt("regionHeight");
-    if (rw > 0 && rh > 0) {
-        config.regionX = rx > 0 ? rx : 0;
-        config.regionY = ry > 0 ? ry : 0;
-        config.regionWidth = rw;
-        config.regionHeight = rh;
     }
 
     return true;
@@ -296,6 +282,7 @@ static void writeCompanionAudioTimingMetadata(
 
 static void stdinListenerThread() {
     std::string line;
+    bool receivedStop = false;
     while (std::getline(std::cin, line)) {
         // Trim whitespace
         while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ')) {
@@ -313,11 +300,13 @@ static void stdinListenerThread() {
         }
 
         if (line == "stop") {
+            receivedStop = true;
             break;
         }
     }
 
     // End the recording on Stop or when the parent closes stdin.
+    std::cerr << (receivedStop ? "WGC_STOP_REQUEST: command\n" : "WGC_STOP_REQUEST: pipe-closed\n");
     {
         std::lock_guard<std::mutex> lock(g_stopMutex);
         g_stopRequested = true;
@@ -355,6 +344,11 @@ int wmain(int argc, wchar_t* argv[]) {
             std::cerr << "ERROR: Failed to initialize WGC window capture session" << std::endl;
             return 1;
         }
+    } else if (config.area) {
+        if (!session.initializeArea({config.displayX, config.displayY}, *config.area, config.fps)) {
+            std::cerr << "WINDOW_REGION_UNAVAILABLE: Choose the capture area again." << std::endl;
+            return 1;
+        }
     } else {
         HMONITOR monitor = findMonitorByDisplayId(config.displayId);
         if (!monitor && config.hasDisplayBounds) {
@@ -373,49 +367,11 @@ int wmain(int argc, wchar_t* argv[]) {
         }
     }
 
-    // Region capture records a part of the monitor image, so it only applies
-    // to display capture. Window captures ignore it rather than failing a take.
-    RegionCrop region{};
-    const bool regionRequested = config.regionWidth > 0 && config.regionHeight > 0;
-    const bool hasRegion = regionRequested && config.windowHandle <= 0 &&
-        planRegionCrop(session.captureWidth(), session.captureHeight(),
-                       config.regionX, config.regionY, config.regionWidth, config.regionHeight,
-                       region);
-    if (regionRequested && config.windowHandle > 0) {
-        std::cerr << "WARNING: Region capture only applies to display capture; ignoring region"
-                  << std::endl;
-    }
-    if (regionRequested && !hasRegion && config.windowHandle <= 0) {
-        std::cerr << "ERROR: Capture area is outside the display" << std::endl;
-        return 1;
-    }
-
-    int captureWidth = hasRegion ? region.width : (config.width > 0 ? config.width : session.captureWidth());
-    int captureHeight = hasRegion ? region.height : (config.height > 0 ? config.height : session.captureHeight());
-
-    // Ensure even dimensions for H.264
-    captureWidth = (captureWidth / 2) * 2;
-    captureHeight = (captureHeight / 2) * 2;
-
-    // Holds the display-relative region cropped out of each monitor frame. The
-    // encoder only ever sees this texture, so its staging ring and output size
-    // match the region without any encoder-side changes.
-    ComPtr<ID3D11Texture2D> regionTexture;
-    if (hasRegion) {
-        D3D11_TEXTURE2D_DESC regionDesc{};
-        regionDesc.Width = captureWidth;
-        regionDesc.Height = captureHeight;
-        regionDesc.MipLevels = 1;
-        regionDesc.ArraySize = 1;
-        regionDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        regionDesc.SampleDesc.Count = 1;
-        regionDesc.Usage = D3D11_USAGE_DEFAULT;
-        if (FAILED(session.device()->CreateTexture2D(&regionDesc, nullptr,
-                                                     regionTexture.GetAddressOf()))) {
-            std::cerr << "ERROR: Failed to create the region crop texture" << std::endl;
-            return 1;
-        }
-    }
+    const auto windowRegion = session.windowRegionBounds();
+    const int captureWidth = windowRegion ? session.captureWidth()
+        : (config.width > 0 ? config.width : session.captureWidth()) & ~1;
+    const int captureHeight = windowRegion ? session.captureHeight()
+        : (config.height > 0 ? config.height : session.captureHeight()) & ~1;
 
     // Declare before `encoder` so ~MFEncoder() joins the worker before these go out of scope.
     std::atomic<int64_t> frameCount{0};
@@ -424,6 +380,9 @@ int wmain(int argc, wchar_t* argv[]) {
     std::atomic<bool> captureSetupComplete{false};
     const auto announceRecordingStarted = [&] {
         if (captureSetupComplete && frameCount > 0 && !recordingStartedAnnounced.exchange(true)) {
+            if (windowRegion) {
+                std::cout << "CAPTURE_ORIGIN:" << windowRegion->left << "," << windowRegion->top << "\n";
+            }
             std::cout << "CAPTURE_SIZE:" << captureWidth << "x" << captureHeight << "\n";
             std::cout << "Recording started" << std::endl;
         }
@@ -448,26 +407,44 @@ int wmain(int argc, wchar_t* argv[]) {
         int width = 0;
         int height = 0;
         int64_t timestampHns = 0;
+        MFEncoder::FrameWriteReceipt receipt;
     };
     CachedWindowFrame pausedWindowFrame;
     constexpr size_t kMaxPendingResumeFrames = 4;
     std::deque<CachedWindowFrame> pendingResumeFrames;
     bool videoStopped = false;
-    bool encoderInterrupted = false;
-    const auto writeResumedWindowFrames = [&] {
+    using FrameWriteStatus = MFEncoder::FrameWriteStatus;
+    const auto retireWrittenResumeFrames = [&] {
         while (!pendingResumeFrames.empty()) {
             auto& frame = pendingResumeFrames.front();
-            if (!encoder.writeFrameSync(frame.texture.Get(), frame.width, frame.height, frame.timestampHns)) {
-                return;
-            }
+            if (!frame.receipt || frame.receipt->load() != FrameWriteStatus::Written) return;
             if (!pausedWindowFrame.texture) pausedWindowFrame.texture = std::move(frame.texture);
             pendingResumeFrames.pop_front();
         }
     };
+    const auto queueResumedWindowFrame = [&] {
+        retireWrittenResumeFrames();
+        if (pendingResumeFrames.empty()) return true;
+        auto& frame = pendingResumeFrames.front();
+        if (frame.receipt && frame.receipt->load() == FrameWriteStatus::Pending) return true;
 
+        // The capture callback holds a WGC frame here. Submit the cached image
+        // without waiting on the sink writer or preventing the frame pool from closing.
+        auto receipt = std::make_shared<std::atomic<FrameWriteStatus>>(FrameWriteStatus::Pending);
+        if (!encoder.writeFrame(frame.texture.Get(), frame.width, frame.height, frame.timestampHns,
+                                receipt)) return false;
+        frame.receipt = std::move(receipt);
+        return true;
+    };
+
+    // WGC stamps a window's first frame with the time that window last presented, which can be
+    // seconds before capture started when the window is idle. Used as the timeline origin, that
+    // stale stamp holds the first image over the gap and puts audio and clicks seconds late.
+    std::atomic<int64_t> captureStartHns{0};
     session.setFrameCallback([&](ID3D11Texture2D* texture, int contentWidth, int contentHeight,
                                  int64_t timestampHns) {
         std::lock_guard<std::mutex> lock(g_videoMutex);
+        timestampHns = (std::max)(timestampHns, captureStartHns.load());
         g_lastFrameTimestampHns = timestampHns;
         if (videoStopped) return;
         int64_t expectedFirstVideoTimestampHns = -1;
@@ -476,7 +453,7 @@ int wmain(int argc, wchar_t* argv[]) {
         }
 
         if (g_pauseRequested) {
-            if (config.windowHandle <= 0 || contentWidth <= 0 || contentHeight <= 0 ||
+            if (!windowRegion || contentWidth <= 0 || contentHeight <= 0 ||
                 timestampHns < g_pauseStartTimestampHns || timestampHns <= pausedWindowFrame.timestampHns) {
                 return;
             }
@@ -502,40 +479,9 @@ int wmain(int argc, wchar_t* argv[]) {
             pausedWindowFrame.timestampHns = timestampHns;
             return;
         }
-        writeResumedWindowFrames();
+        queueResumedWindowFrame();
         const int64_t presentationHns = adjustedVideoTimestampHns(timestampHns);
-        if (!pendingResumeFrames.empty()) {
-            // Confirm the newer live frame actually commits before superseding failed resume frames.
-            if (encoder.writeFrameSync(texture, contentWidth, contentHeight, presentationHns)) {
-                pendingResumeFrames.clear();
-            }
-        } else if (hasRegion) {
-            // The frame pool texture can exceed the content size, so clamp the
-            // crop box against the actual texture every frame rather than the
-            // session's capture size alone.
-            D3D11_TEXTURE2D_DESC sourceDesc{};
-            texture->GetDesc(&sourceDesc);
-            D3D11_BOX box{};
-            box.left = region.x;
-            box.top = region.y;
-            box.front = 0;
-            box.right = (std::min)(static_cast<LONG>(region.x) + region.width,
-                                   static_cast<LONG>(sourceDesc.Width));
-            box.bottom = (std::min)(static_cast<LONG>(region.y) + region.height,
-                                    static_cast<LONG>(sourceDesc.Height));
-            box.back = 1;
-            // A mid-take display change can shrink frames below the region's far
-            // edge; the copy would then leave stale columns in the region texture.
-            // Skip the frame instead of encoding a partially refreshed image.
-            if (box.right - box.left == region.width && box.bottom - box.top == region.height) {
-                session.context()->CopySubresourceRegion(regionTexture.Get(), 0, 0, 0, 0,
-                                                         texture, 0, &box);
-                encoder.writeFrame(regionTexture.Get(), region.width, region.height,
-                                   presentationHns);
-            }
-        } else {
-            encoder.writeFrame(texture, contentWidth, contentHeight, presentationHns);
-        }
+        encoder.writeFrame(texture, contentWidth, contentHeight, presentationHns);
     }, [] { return g_pauseRequested.load(); });
 
     // Start stdin listener
@@ -568,6 +514,7 @@ int wmain(int argc, wchar_t* argv[]) {
     }
 
     // Start video capture, then audio immediately after for sync
+    captureStartHns = queryPerformanceCounterHns();
     if (!session.startCapture()) {
         std::cerr << "ERROR: Failed to start WGC capture" << std::endl;
         return 1;
@@ -587,6 +534,7 @@ int wmain(int argc, wchar_t* argv[]) {
     }
     captureSetupComplete = true;
     announceRecordingStarted();
+    std::cerr << "WGC_STAGE: recording\n";
 
     const auto resumeAudio = [&] {
         if (audioActive) loopback.resume();
@@ -606,46 +554,50 @@ int wmain(int argc, wchar_t* argv[]) {
         }
         for (const auto command : commands) {
             if (command == CaptureCommand::Pause && !g_pauseRequested) {
+                std::cerr << "WGC_STAGE: pausing\n";
                 {
                     std::lock_guard<std::mutex> lock(g_videoMutex);
-                    writeResumedWindowFrames();
+                    queueResumedWindowFrame();
                     openActivePauseAt(queryPerformanceCounterHns());
                 }
                 if (audioActive) loopback.pause();
                 if (micActive) micCapture.pause();
+                std::cerr << "WGC_STAGE: paused\n";
             } else if (command == CaptureCommand::Resume && g_pauseRequested) {
+                std::cerr << "WGC_STAGE: resuming\n";
                 // Frames queued during the drain belong at or after the Resume boundary.
                 const int64_t resumeTimestampHns = queryPerformanceCounterHns();
                 resumeAudio();
                 session.resumeAfterPendingFrames(resumeTimestampHns, [&] {
                     std::lock_guard<std::mutex> lock(g_videoMutex);
                     closeActivePauseAt(resumeTimestampHns);
-                    writeResumedWindowFrames();
+                    retireWrittenResumeFrames();
                     if (!pausedWindowFrame.timestampHns) return;
                     if (pendingResumeFrames.size() == kMaxPendingResumeFrames) {
-                        // Recover the take instead of growing GPU memory usage while writes keep failing.
-                        encoderInterrupted = true;
-                        return;
+                        // Only the front can be in flight. Coalesce an unsubmitted frame
+                        // when rapid pauses outpace the worker, keeping the newest resume.
+                        pendingResumeFrames.pop_back();
                     }
                     pausedWindowFrame.timestampHns = adjustedVideoTimestampHns(resumeTimestampHns);
                     pendingResumeFrames.push_back(std::exchange(pausedWindowFrame, CachedWindowFrame{}));
-                    writeResumedWindowFrames();
+                    queueResumedWindowFrame();
                 });
-                if (encoderInterrupted) break;
+                std::cerr << "WGC_STAGE: recording\n";
             }
         }
-        if (stopRequested || encoderInterrupted) break;
+        if (stopRequested) break;
 
         if (!g_pauseRequested) {
             resumeAudio();
-            if (config.windowHandle > 0) {
+            if (windowRegion) {
                 std::lock_guard<std::mutex> lock(g_videoMutex);
-                writeResumedWindowFrames();
+                queueResumedWindowFrame();
             }
         }
     }
 
     // Stop capture admission first so no new live frames can race with the final drain.
+    std::cerr << "WGC_STAGE: closing capture\n";
     int64_t adjustedStopTimestampHns;
     {
         std::lock_guard<std::mutex> lock(g_videoMutex);
@@ -653,18 +605,32 @@ int wmain(int argc, wchar_t* argv[]) {
         adjustedStopTimestampHns = adjustedVideoTimestampHns(queryPerformanceCounterHns());
     }
     session.stopCapture();
-    if (audioActive) loopback.stop();
-    if (micActive) micCapture.stop();
+    if (audioActive) {
+        std::cerr << "WGC_STAGE: stopping system audio\n";
+        loopback.stop();
+    }
+    if (micActive) {
+        std::cerr << "WGC_STAGE: stopping microphone\n";
+        micCapture.stop();
+    }
 
     // Drain queued live frames so a full staging ring cannot reject cached resume frames
     // at Stop, and so frameCount reflects every actually committed sample.
+    std::cerr << "WGC_STAGE: draining encoder\n";
     encoder.drain();
-    {
-        std::lock_guard<std::mutex> lock(g_videoMutex);
-        writeResumedWindowFrames();
-        if (!pendingResumeFrames.empty()) {
+    retireWrittenResumeFrames();
+    bool encoderInterrupted = false;
+    while (!pendingResumeFrames.empty()) {
+        if (!queueResumedWindowFrame()) {
             encoderInterrupted = true;
+            break;
         }
+        encoder.drain();
+        if (pendingResumeFrames.front().receipt->load() != FrameWriteStatus::Written) {
+            encoderInterrupted = true;
+            break;
+        }
+        retireWrittenResumeFrames();
     }
 
     // A device/source failure can happen after minutes of valid capture. Finalize
@@ -692,15 +658,18 @@ int wmain(int argc, wchar_t* argv[]) {
 
     if (frameCount.load() <= 0) {
         std::cerr << "ERROR: No video frames were captured before stop" << std::endl;
+        std::cerr << "WGC_STAGE: finalizing video\n";
         encoder.finalize();
         DeleteFileW(outputPathW.c_str());
         return 1;
     }
 
+    std::cerr << "WGC_STAGE: padding final video\n";
     if (!encoder.extendLastFrameTo(adjustedStopTimestampHns)) {
         std::cerr << "WARNING: Failed to extend the last video frame to the stop timestamp" << std::endl;
     }
 
+    std::cerr << "WGC_STAGE: finalizing video\n";
     if (!encoder.finalize()) {
         std::cerr << "ERROR: Failed to finalize Media Foundation encoder" << std::endl;
         return 1;
@@ -751,6 +720,7 @@ int wmain(int argc, wchar_t* argv[]) {
         std::cout << "Mic path: " << config.micOutputPath << std::endl;
     }
     std::cout.flush();
+    std::cerr << "WGC_STAGE: exiting\n";
 
     // Allow pipe buffers to drain before forceful exit
     Sleep(100);

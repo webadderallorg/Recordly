@@ -71,6 +71,8 @@
 	"unexpectedError": "予期しないエラーが発生しました",
 	"webcamUnavailable": "ウェブカメラを利用できません",
 	"webcamUnavailableDescription": "ウェブカメラを起動できませんでした。次の録画前にカメラの選択と権限を確認してください。",
+	"diskFull": "ディスクの空き容量がありません",
+	"recordingDiskFullDescription": "ディスクがいっぱいのため録画が停止しました。次の録画前に空き容量を確保してください。",
 	"pauseRecordingFailed": "録画を一時停止できませんでした",
 	"resumeRecordingFailed": "録画を再開できませんでした",
 	"recordingControlFailedDescription": "もう一度試すか、録画を停止してこれまでの録画内容を保存してください。",

@@ -126,6 +126,7 @@ export function useEditorExportController(input: Input) {
 		t: input.t,
 		session: input.session,
 		settings: input.settings,
+		durationSeconds,
 	});
 	return { dialogActions, status };
 }

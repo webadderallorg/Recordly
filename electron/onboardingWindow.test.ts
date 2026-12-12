@@ -34,6 +34,7 @@ class FakeWindow extends EventEmitter {
 	loadURL = vi.fn(async (url: string) => {
 		this.url = url;
 	});
+	loadFile = vi.fn(async () => {});
 	setBounds = vi.fn();
 	getBounds = () => ({ x: 1600, y: 10, width: 500, height: 500 });
 	show = vi.fn(() => {
@@ -65,6 +66,9 @@ vi.mock("node:module", () => ({ createRequire: () => () => electron }));
 vi.mock("./appPaths", () => ({ USER_DATA_PATH: "/tmp/recordly-onboarding-test" }));
 vi.mock("./desktopPresence", () => ({ registerDesktopPresenceWindow: vi.fn() }));
 vi.mock("./ipc/state", () => ({}));
+vi.mock("./ipc/register/permissionAccessory", () => ({
+	preloadMissingPermissionAccessories: vi.fn(),
+}));
 vi.mock("./onboardingIntro", () => ({
 	startOnboardingIntro: vi.fn(
 		(_bounds: unknown, _preload: unknown, load: (intro: FakeWindow) => void) => {
@@ -100,6 +104,29 @@ it("preserves existing work without closing its window and suppresses attempts t
 	expect(editor.isVisible()).toBe(true);
 	editor.show();
 	expect(editor.isVisible()).toBe(true);
+});
+
+it("preloads the macOS drag panels when onboarding starts navigating", async () => {
+	const platform = process.platform;
+	Object.defineProperty(process, "platform", { value: "darwin" });
+	onTestFinished(() => {
+		Object.defineProperty(process, "platform", { value: platform });
+	});
+	const { showOnboardingWindow } = await import("./windows");
+	const { preloadMissingPermissionAccessories } = await import(
+		"./ipc/register/permissionAccessory"
+	);
+	const onboarding = showOnboardingWindow();
+	expect(onboarding.isVisible()).toBe(false);
+	onboarding.webContents.emit("did-start-navigation", { isMainFrame: false });
+	expect(preloadMissingPermissionAccessories).not.toHaveBeenCalled();
+	onboarding.webContents.emit("did-start-navigation", {
+		isMainFrame: true,
+		isSameDocument: false,
+	});
+	expect(preloadMissingPermissionAccessories).toHaveBeenCalledExactlyOnceWith(
+		onboarding.webContents,
+	);
 });
 
 it("suppresses late-created windows until onboarding closes", async () => {
@@ -266,6 +293,37 @@ it("keeps onboarding hidden until the startup gate has a page to show", async ()
 	expect(onboarding.focus).toHaveBeenCalledOnce();
 });
 
+it.each([
+	"darwin",
+	"win32",
+] as const)("plays the update reveal before loading the returning-user permissions gate on %s", async (platform) => {
+	const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+	Object.defineProperty(process, "platform", { ...originalPlatform, value: platform });
+	onTestFinished(() => {
+		Object.defineProperty(process, "platform", originalPlatform);
+	});
+	electron.app.isPackaged = true;
+	const { focusOnboardingWindow, revealStartupOnboardingWindow, showOnboardingWindow } =
+		await import("./windows");
+	const onboarding = showOnboardingWindow({
+		intro: true,
+		startup: true,
+		permissionsOnly: true,
+	}) as unknown as FakeWindow;
+	const intro = windows.at(-1)!;
+	expect(intro.url).toBe("http://localhost:5173?windowType=onboarding-intro");
+	focusOnboardingWindow();
+	expect(onboarding.loadURL).not.toHaveBeenCalled();
+	expect(onboarding.isVisible()).toBe(false);
+	intro.destroy();
+	expect(onboarding.url).toBe(
+		"http://localhost:5173?windowType=onboarding&startup=1&permissionsOnly=1",
+	);
+	expect(onboarding.isVisible()).toBe(false);
+	revealStartupOnboardingWindow();
+	expect(onboarding.isVisible()).toBe(true);
+});
+
 it("keeps explicit real authentication distinct from the optional development tour", async () => {
 	const { showOnboardingWindow } = await import("./windows");
 	const onboarding = showOnboardingWindow({ preview: true }) as unknown as FakeWindow;
@@ -322,4 +380,55 @@ it.each([
 	expect(onboarding.show).not.toHaveBeenCalled();
 	intro.webContents.emit("did-finish-load");
 	onboarding.webContents.emit("did-finish-load");
+});
+
+it("keeps the packaged renderer after the document commits while assets are still loading", async () => {
+	vi.useFakeTimers();
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	vi.stubEnv("VITE_DEV_SERVER_URL", undefined);
+	const { showOnboardingWindow } = await import("./windows");
+	const onboarding = showOnboardingWindow() as unknown as FakeWindow;
+
+	onboarding.webContents.emit("did-navigate", {}, onboarding.url, 200, "OK");
+	await vi.advanceTimersByTimeAsync(6_000);
+
+	expect(onboarding.loadFile).not.toHaveBeenCalled();
+	onboarding.webContents.emit("did-finish-load");
+	expect(onboarding.webContents.listenerCount("did-navigate")).toBe(0);
+});
+
+it("falls back when the packaged renderer document never commits", async () => {
+	vi.useFakeTimers();
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	vi.stubEnv("VITE_DEV_SERVER_URL", undefined);
+	const { showOnboardingWindow } = await import("./windows");
+	const onboarding = showOnboardingWindow() as unknown as FakeWindow;
+
+	await vi.advanceTimersByTimeAsync(6_000);
+
+	expect(onboarding.loadFile).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+		query: { windowType: "onboarding" },
+	});
+});
+
+it("falls back when the packaged renderer fails after the document commits", async () => {
+	vi.useFakeTimers();
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	vi.stubEnv("VITE_DEV_SERVER_URL", undefined);
+	const { showOnboardingWindow } = await import("./windows");
+	const onboarding = showOnboardingWindow() as unknown as FakeWindow;
+
+	onboarding.webContents.emit("did-navigate", {}, onboarding.url, 200, "OK");
+	onboarding.webContents.emit("did-fail-load", {}, -2, "ERR_FAILED", onboarding.url, true);
+	await vi.advanceTimersByTimeAsync(6_000);
+
+	expect(onboarding.loadFile).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+		query: { windowType: "onboarding" },
+	});
 });

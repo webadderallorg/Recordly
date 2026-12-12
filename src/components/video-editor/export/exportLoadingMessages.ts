@@ -1,5 +1,12 @@
 export type ExportLoadingMessage = string | readonly string[];
 
+const UPDATER_LOADING_SEQUENCE = [
+	"Updating Updater...",
+	"Downloading Downloader...",
+	"Debugging Debugger...",
+] as const;
+const UPDATER_MIN_EXPORT_DURATION_SECONDS = 5 * 60;
+
 export const SENSIBLE_EXPORT_LOADING_MESSAGES: readonly ExportLoadingMessage[] = [
 	"Preparing your video...",
 	"Processing your recording...",
@@ -22,7 +29,7 @@ export const SENSIBLE_EXPORT_LOADING_MESSAGES: readonly ExportLoadingMessage[] =
 
 export const SILLY_EXPORT_LOADING_MESSAGES: readonly ExportLoadingMessage[] = [
 	"Reticulating splines...",
-	["Updating Updater...", "Downloading Downloader...", "Debugging Debugger..."],
+	UPDATER_LOADING_SEQUENCE,
 	"One mississippi, two mississippi...",
 	"TODO: Insert elevator music",
 ];
@@ -31,6 +38,16 @@ export const EXPORT_LOADING_MESSAGES: readonly ExportLoadingMessage[] = [
 	...SENSIBLE_EXPORT_LOADING_MESSAGES,
 	...SILLY_EXPORT_LOADING_MESSAGES,
 ];
+
+const SHORT_EXPORT_LOADING_MESSAGES = EXPORT_LOADING_MESSAGES.filter(
+	(message) => message !== UPDATER_LOADING_SEQUENCE,
+);
+
+export function getExportLoadingMessages(durationSeconds: number | null) {
+	return durationSeconds !== null && durationSeconds >= UPDATER_MIN_EXPORT_DURATION_SECONDS
+		? EXPORT_LOADING_MESSAGES
+		: SHORT_EXPORT_LOADING_MESSAGES;
+}
 
 export function shuffleExportLoadingMessages(messages: readonly ExportLoadingMessage[]) {
 	const order = [...messages];

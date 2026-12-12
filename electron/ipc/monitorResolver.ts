@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { screen } from "electron";
 
 /**
  * Represents a Windows monitor handle and its physical desktop coordinates.
@@ -15,10 +16,55 @@ export interface WinMonitorHandle {
  * Retrieves raw HMONITOR handles from the Windows OS using a PowerShell bridge.
  * This is necessary because Electron's display IDs are often internal hashes that
  * cannot be used directly with native Windows APIs like Graphics Capture (WGC).
+ *
+ * The bridge compiles C# on every run, so it runs off the main thread and the
+ * result is reused until the display layout changes.
  */
-export function getMonitorHandles(): WinMonitorHandle[] {
+export async function getMonitorHandles(): Promise<WinMonitorHandle[]> {
 	if (process.platform !== "win32") return [];
 
+	const signature = getDisplaySignature();
+	if (cached?.signature === signature) return cached.handles;
+	if (inflight?.signature === signature) return inflight.promise;
+
+	const promise = queryMonitorHandles()
+		.catch(() => [])
+		.then((handles) => {
+			if (
+				handles.length > 0 &&
+				inflight?.promise === promise &&
+				getDisplaySignature() === signature
+			) {
+				cached = { signature, handles };
+			}
+			return handles;
+		})
+		.finally(() => {
+			if (inflight?.promise === promise) inflight = null;
+		});
+	inflight = { signature, promise };
+	return promise;
+}
+
+/** Warm the cache ahead of the first Windows capture so starting a recording does not wait on it. */
+export function prewarmMonitorHandles(): void {
+	void getMonitorHandles().catch(() => undefined);
+}
+
+let cached: { signature: string; handles: WinMonitorHandle[] } | null = null;
+let inflight: { signature: string; promise: Promise<WinMonitorHandle[]> } | null = null;
+
+function getDisplaySignature(): string {
+	return screen
+		.getAllDisplays()
+		.map(({ id, bounds, scaleFactor }) =>
+			[id, bounds.x, bounds.y, bounds.width, bounds.height, scaleFactor].join(":"),
+		)
+		.sort()
+		.join("|");
+}
+
+function queryMonitorHandles(): Promise<WinMonitorHandle[]> {
 	// PowerShell snippet that uses P/Invoke to call EnumDisplayMonitors and return raw handles + bounds.
 	const psScript = `
 Add-Type -TypeDefinition @"
@@ -53,26 +99,28 @@ public class MonitorHelper {
 [MonitorHelper]::GetMonitors()
 `.trim();
 
-	const result = spawnSync(
-		"powershell.exe",
-		["-NoProfile", "-NonInteractive", "-Command", psScript],
-		{
-			encoding: "utf-8",
-			timeout: 5000,
-		},
-	);
-
-	if (result.error || result.status !== 0) {
-		// Silent failure is preferred; the caller will fall back to coordinate-based matching.
-		return [];
-	}
-
-	return result.stdout
-		.split("\n")
-		.map((line) => line.trim())
-		.filter((line) => line.length > 0)
-		.map((line) => {
-			const [handle, x, y, width, height] = line.split("|").map(Number);
-			return { handle, x, y, width, height };
-		});
+	return new Promise((resolve) => {
+		execFile(
+			"powershell.exe",
+			["-NoProfile", "-NonInteractive", "-Command", psScript],
+			{ encoding: "utf-8", timeout: 5000, windowsHide: true },
+			(error, stdout) => {
+				if (error) {
+					// Silent failure is preferred; the caller will fall back to coordinate-based matching.
+					resolve([]);
+					return;
+				}
+				resolve(
+					stdout
+						.split("\n")
+						.map((line) => line.trim())
+						.filter((line) => line.length > 0)
+						.map((line) => {
+							const [handle, x, y, width, height] = line.split("|").map(Number);
+							return { handle, x, y, width, height };
+						}),
+				);
+			},
+		);
+	});
 }

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openHomeAccount } from "./account-navigation";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 type PlanMode =
@@ -85,7 +86,7 @@ async function openPlan(page: Page, mode: PlanMode) {
 		{ mode },
 	);
 	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
+	await openHomeAccount(page);
 	await page
 		.getByRole("dialog", { name: "Account menu", exact: true })
 		.getByRole("button", { name: "Manage account", exact: true })
@@ -105,7 +106,7 @@ test("Free accounts can view their plan and upgrade options without starting che
 		Math.abs((await usage.boundingBox())!.width - (await card.boundingBox())!.width),
 	).toBeLessThan(1);
 	await expect(
-		account.getByLabel("Cloud usage", { exact: true }).getByText("2 of 5 share links used"),
+		account.getByLabel("Cloud usage", { exact: true }).getByText("2 cloud recordings"),
 	).toBeVisible();
 	await card.getByRole("button", { name: "Upgrade", exact: true }).click();
 	const pricing = page.getByRole("dialog", { name: "Recordly Plus", exact: true });

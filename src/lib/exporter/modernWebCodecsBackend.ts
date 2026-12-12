@@ -9,9 +9,11 @@ import type { ModernExportHooks } from "./modernExportHooks";
 import type { ModernExportSession } from "./modernExportSession";
 import {
 	getOrderedSupportedMp4EncoderCandidates,
+	isVideoEncoderProbeTimeout,
+	probeVideoEncoderSupport,
 	type SupportedMp4EncoderPath,
 } from "./mp4Support";
-import { ENCODED_H264_COLOR_SPACE_FALLBACK, EXPORT_CANVAS_COLOR_SPACE } from "./videoColorSpace";
+import { ENCODED_H264_COLOR_SPACE_FALLBACK } from "./videoColorSpace";
 
 type Hooks = Pick<ModernExportHooks, never>;
 
@@ -20,8 +22,10 @@ type Session = Pick<
 	| "backpressureProfile"
 	| "browser"
 	| "cancelled"
+	| "capture"
 	| "config"
 	| "flow"
+	| "hardwareEncoderProbeTimedOut"
 	| "metrics"
 	| "throwIfCancelled"
 >;
@@ -53,13 +57,9 @@ export async function encodeRenderedFrame(
 	}
 
 	session.throwIfCancelled();
-	const canvas = session.browser.renderer!.getCanvas();
-
-	// @ts-expect-error - colorSpace not in TypeScript definitions but works at runtime
-	const exportFrame = new VideoFrame(canvas, {
+	const exportFrame = session.capture.createFrame(session.browser.renderer!.getCanvas(), {
 		timestamp,
 		duration: frameDuration,
-		colorSpace: EXPORT_CANVAS_COLOR_SPACE,
 	});
 
 	try {
@@ -94,6 +94,7 @@ export async function initializeEncoder(
 	session: Session,
 	hooks: Hooks,
 ): Promise<SupportedMp4EncoderPath> {
+	session.throwIfCancelled();
 	session.metrics.recordBackendAttempt({ route: "webcodecs", status: "attempted" });
 	session.flow.encodeQueue = 0;
 	session.flow.webCodecsEncodeQueueLimit =
@@ -191,8 +192,12 @@ export async function initializeEncoder(
 		bitrateMode: "variable",
 	};
 
+	let hardwareTimeout: DOMException | undefined;
 	for (const candidate of encoderCandidates) {
+		const hardware = candidate.hardwareAcceleration === "prefer-hardware";
+		if (hardware && hardwareTimeout) continue;
 		for (const latencyMode of latencyModePreferences) {
+			session.throwIfCancelled();
 			const config: VideoEncoderConfig = {
 				...baseConfig,
 				codec: candidate.codec,
@@ -201,7 +206,7 @@ export async function initializeEncoder(
 			};
 			let support: VideoEncoderSupport;
 			try {
-				support = await VideoEncoder.isConfigSupported(config);
+				support = await probeVideoEncoderSupport(config);
 			} catch (error) {
 				session.metrics.recordBackendAttempt({
 					route: "webcodecs",
@@ -211,8 +216,14 @@ export async function initializeEncoder(
 					latencyMode,
 					reason: error instanceof Error ? error.message : String(error),
 				});
+				if (hardware && isVideoEncoderProbeTimeout(error)) {
+					session.hardwareEncoderProbeTimedOut = true;
+					hardwareTimeout = error;
+					break;
+				}
 				throw error;
 			}
+			session.throwIfCancelled();
 			if (support.supported) {
 				resolvedCodec = candidate.codec;
 				session.metrics.encodeBackend = "webcodecs";
@@ -265,6 +276,7 @@ export async function initializeEncoder(
 		}
 	}
 
+	if (hardwareTimeout) throw hardwareTimeout;
 	throw new Error(
 		`Video encoding not supported on this system. ` +
 			`Tried encoder paths: ${encoderCandidates
@@ -280,7 +292,7 @@ export function getEncoderCandidates(session: Session, _hooks: Hooks): Supported
 		codec: session.config.codec,
 		preferredEncoderPath: session.config.preferredEncoderPath,
 	});
-	return session.config.forceSoftwareEncoding
+	return session.config.forceSoftwareEncoding || session.hardwareEncoderProbeTimedOut
 		? candidates.filter((candidate) => candidate.hardwareAcceleration === "prefer-software")
 		: candidates;
 }

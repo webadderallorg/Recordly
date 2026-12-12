@@ -13,6 +13,7 @@ vi.mock("@/contexts/I18nContext", () => ({
 	},
 }));
 const billing = () => ({
+	officialRelease: true,
 	catalog: {
 		prices: [
 			{
@@ -97,7 +98,7 @@ describe.each(SUPPORTED_LOCALES)("billing UI in %s", (locale) => {
 		expect(markup).toContain(active.messages.earlyBird.replace("{{percent}}", "40"));
 		expect(markup).toContain(active.messages.upgradeButtonLabel);
 		expect(markup).toContain(active.messages.featureCommercial);
-		expect(markup).toContain(active.messages.featureCaptionFiles);
+		expect(markup).not.toContain(active.messages.featureCaptionFiles);
 		expect(markup).not.toContain(active.messages.commercialRequirement);
 		expect(markup).not.toContain("4K");
 		expect(markup).toContain(active.messages.featureWeeklyUploads.replace("{{count}}", "200"));

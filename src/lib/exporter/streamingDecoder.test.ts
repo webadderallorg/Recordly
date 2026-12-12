@@ -730,10 +730,13 @@ describe("StreamingVideoDecoder decode failures", () => {
 				}),
 		);
 		const closed = vi.fn();
+		const configured = vi.fn();
 		class StalledDecoder {
 			state = "configured";
 			decodeQueueSize = 0;
-			configure() {}
+			configure(config: VideoDecoderConfig) {
+				configured(config.hardwareAcceleration);
+			}
 			decode() {
 				this.decodeQueueSize++;
 			}
@@ -756,17 +759,160 @@ describe("StreamingVideoDecoder decode failures", () => {
 			expect(failure).toBeUndefined();
 			await vi.advanceTimersByTimeAsync(1);
 			if (stuck) {
+				// The reader is gone, so a software replay could not read either.
 				expect(failure).toBeUndefined();
 				await vi.advanceTimersByTimeAsync(1000);
 				expect(mockDemuxerDestroy).toHaveBeenCalledOnce();
+				expect(failure).toMatchObject({
+					message: expect.stringContaining("Timed out waiting for a decoded video frame"),
+					cause: expect.objectContaining({ name: "TimeoutError" }),
+				});
+				expect(readerCancelled).toHaveBeenCalledOnce();
+				expect(closed).toHaveBeenCalledOnce();
+				expect(configured).toHaveBeenCalledTimes(1);
+			} else {
+				// The decoder held input without output: replay once with software decoding.
+				expect(failure).toBeUndefined();
+				expect(configured).toHaveBeenLastCalledWith("prefer-software");
+				await vi.advanceTimersByTimeAsync(8_000);
+				expect(failure).toMatchObject({
+					message: expect.stringMatching(
+						/^\[VIDEO_DECODE_RECOVERY_FAILED\][\s\S]*Timed out waiting for a decoded video frame[\s\S]*Software decoder failure: \[VIDEO_DECODE_FAILED\][\s\S]*Timed out waiting for a decoded video frame/,
+					),
+				});
+				expect(readerCancelled).toHaveBeenCalledTimes(2);
+				expect(closed).toHaveBeenCalledTimes(2);
 			}
-			expect(failure).toMatchObject({
-				message: expect.stringContaining("Timed out waiting for a decoded video frame"),
-				cause: expect.objectContaining({ name: "TimeoutError" }),
-			});
-			expect(readerCancelled).toHaveBeenCalledOnce();
-			expect(closed).toHaveBeenCalledOnce();
 			expect(onFrame).not.toHaveBeenCalled();
+		} finally {
+			decoder.cancel();
+			await completion;
+			vi.useRealTimers();
+		}
+	});
+
+	describe("remembered software decoding", () => {
+		// Hardware decoding holds every chunk without output; software decoding works.
+		function stubHardwareStallDecoder(configured: string[]) {
+			vi.stubGlobal(
+				"VideoDecoder",
+				class {
+					state = "unconfigured";
+					decodeQueueSize = 0;
+					private software = false;
+					constructor(private callbacks: { output: (frame: VideoFrame) => void }) {}
+					configure(config: VideoDecoderConfig) {
+						configured.push(config.hardwareAcceleration ?? "default");
+						this.software = config.hardwareAcceleration === "prefer-software";
+						this.state = "configured";
+					}
+					decode(chunk: EncodedVideoChunk) {
+						if (!this.software) {
+							this.decodeQueueSize++;
+							return;
+						}
+						this.callbacks.output({
+							timestamp: chunk.timestamp,
+							close() {},
+						} as unknown as VideoFrame);
+					}
+					async flush() {}
+					close() {
+						this.state = "closed";
+					}
+				},
+			);
+			mockDemuxerRead.mockImplementation(
+				() =>
+					new ReadableStream({
+						start(controller) {
+							for (let i = 0; i < 130; i++)
+								controller.enqueue({ timestamp: i * 33_333 });
+							controller.close();
+						},
+					}),
+			);
+		}
+
+		it("reports a software rescue and uses it for later runs of the same source", async () => {
+			const configured: string[] = [];
+			stubHardwareStallDecoder(configured);
+			vi.useFakeTimers();
+			try {
+				const rescued = vi.fn();
+				const decoder = new StreamingVideoDecoder({ onSoftwareDecodeFallback: rescued });
+				await decoder.loadMetadata("/tmp/stall.mp4");
+				const onFrame = vi.fn(async () => {});
+				const completion = decoder.decodeAll(30, undefined, undefined, onFrame);
+				await vi.advanceTimersByTimeAsync(8_000);
+				await completion;
+				expect(configured).toEqual(["default", "prefer-software"]);
+				expect(onFrame).toHaveBeenCalledTimes(120);
+
+				await decoder.decodeAll(30, undefined, undefined, onFrame);
+				expect(configured).toEqual(["default", "prefer-software", "prefer-software"]);
+				expect(onFrame).toHaveBeenCalledTimes(240);
+				expect(rescued).toHaveBeenCalledOnce();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it("starts in software when this device needed it before", async () => {
+			const configured: string[] = [];
+			stubHardwareStallDecoder(configured);
+			const rescued = vi.fn();
+			const decoder = new StreamingVideoDecoder({
+				forceSoftwareDecode: true,
+				onSoftwareDecodeFallback: rescued,
+			});
+			await decoder.loadMetadata("/tmp/stall.mp4");
+			const onFrame = vi.fn(async () => {});
+			await decoder.decodeAll(30, undefined, undefined, onFrame);
+			expect(configured).toEqual(["prefer-software"]);
+			expect(onFrame).toHaveBeenCalledTimes(120);
+			expect(rescued).not.toHaveBeenCalled();
+		});
+	});
+
+	it("fails a stalled reader without replaying it through software decoding", async () => {
+		mockDemuxerRead.mockImplementation(
+			() =>
+				new ReadableStream({
+					start(controller) {
+						controller.enqueue({ timestamp: 0 });
+					},
+					pull: () => new Promise<void>(() => {}),
+				}),
+		);
+		const configured = vi.fn();
+		class WaitingDecoder {
+			state = "configured";
+			decodeQueueSize = 0;
+			configure(config: VideoDecoderConfig) {
+				configured(config.hardwareAcceleration);
+			}
+			decode() {}
+			close() {
+				this.state = "closed";
+			}
+		}
+		vi.stubGlobal("VideoDecoder", WaitingDecoder);
+		vi.useFakeTimers();
+		const decoder = new StreamingVideoDecoder();
+		await decoder.loadMetadata("/tmp/stalled-reader.mp4");
+		let failure: unknown;
+		const completion = decoder.decodeAll(30, undefined, undefined, vi.fn()).catch((error) => {
+			failure = error;
+		});
+		try {
+			await vi.advanceTimersByTimeAsync(8_000);
+			expect(failure).toMatchObject({
+				message: expect.stringMatching(
+					/^\[VIDEO_DECODE_FAILED\] .*Timed out waiting for video data from the reader/,
+				),
+			});
+			expect(configured).toHaveBeenCalledTimes(1);
 		} finally {
 			decoder.cancel();
 			await completion;
@@ -970,6 +1116,86 @@ describe("StreamingVideoDecoder decode failures", () => {
 			);
 		}
 		expect(mockDemuxerRead.mock.calls.at(-1)?.[1]).toBeCloseTo(mediaStart + 1.5 - 1 / 30);
+	});
+
+	it("seeks to clips deep in the source instead of decoding everything before them", async () => {
+		const info = await mockDemuxerGetMediaInfo();
+		mockDemuxerGetMediaInfo.mockResolvedValueOnce({
+			...info,
+			duration: 700,
+			streams: info.streams.map((stream) => ({ ...stream, duration: 700 })),
+		});
+		let decodedChunks = 0;
+		mockDemuxerRead.mockImplementation(
+			(_type, start, end) =>
+				new ReadableStream({
+					start(controller) {
+						// Keyframe every 15 frames: read() starts at the one before `start`.
+						for (
+							let i = Math.floor((start * 30) / 15) * 15;
+							i <= Math.ceil(end * 30);
+							i++
+						) {
+							controller.enqueue({ timestamp: Math.round((i * 1_000_000) / 30) });
+						}
+						controller.close();
+					},
+				}),
+		);
+		class SampleDecoder {
+			state = "unconfigured";
+			decodeQueueSize = 0;
+			constructor(private callbacks: { output: (frame: VideoFrame) => void }) {}
+			configure() {
+				this.state = "configured";
+			}
+			decode(chunk: EncodedVideoChunk) {
+				decodedChunks++;
+				this.callbacks.output({ timestamp: chunk.timestamp, close() {} } as VideoFrame);
+			}
+			async flush() {}
+			close() {
+				this.state = "closed";
+			}
+		}
+		vi.stubGlobal("VideoDecoder", SampleDecoder);
+		const onDiagnostic = vi.fn();
+		const decoder = new StreamingVideoDecoder({ onDiagnostic });
+		await decoder.loadMetadata("/tmp/library-sequence.mp4");
+		const frames: Array<{ timestamp: number; source: number }> = [];
+		await decoder.decodeAll(
+			30,
+			undefined,
+			undefined,
+			async (frame, timestamp, source) => {
+				if (frame) frames.push({ timestamp, source });
+			},
+			[
+				// A recording appended from the library sits ten minutes into the shared source.
+				{ id: "appended", startMs: 0, endMs: 1000, sourceStartMs: 600_000, speed: 1 },
+				{ id: "later", startMs: 1000, endMs: 2000, sourceStartMs: 660_000, speed: 1 },
+				{ id: "reordered", startMs: 2000, endMs: 3000, sourceStartMs: 300_000, speed: 1 },
+			],
+		);
+		expect(frames).toHaveLength(90);
+		expect(frames[0].source).toBeCloseTo(600_000);
+		expect(frames[30].source).toBeCloseTo(660_000);
+		expect(frames[60].source).toBeCloseTo(300_000);
+		for (let i = 0; i < frames.length; i++)
+			expect(frames[i].timestamp).toBeCloseTo((i * 1_000_000) / 30);
+		// One read per clip, each starting at the clip, not at 0:00.
+		expect(mockDemuxerRead.mock.calls.map((call) => Math.round(call[1]))).toEqual([
+			600, 660, 300,
+		]);
+		// Decoding from 0:00 would have submitted about 18,000 chunks before the first clip.
+		expect(decodedChunks).toBeLessThan(300);
+		expect(onDiagnostic).toHaveBeenCalledWith("decode-plan", {
+			segments: 3,
+			reads: 3,
+			seekedReads: 3,
+			firstSourceStartSec: 600,
+			furthestSourceEndSec: 661,
+		});
 	});
 
 	it("samples reordered clips and gaps with original timeline/source timestamps", async () => {

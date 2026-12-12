@@ -101,6 +101,25 @@ describe("Windows window cursor coordinates", () => {
 		sampleCursorPoint();
 		expect(activeCursorSamples).toEqual([]);
 	});
+
+	it("uses the fixed recording origin before and after the selected window moves", () => {
+		setWindowsWindowCaptureSize({
+			sourceId: source.id,
+			width: 764,
+			height: 562,
+			physicalOrigin: { x: -100, y: 50 },
+		});
+		const recordedPoint = { cx: 592 / 764, cy: 296 / 562 };
+		expect(getNormalizedCursorPoint()).toEqual(recordedPoint);
+		setSelectedWindowBounds({
+			x: 700,
+			y: 500,
+			width: 300,
+			height: 200,
+			physicalOrigin: { x: 700, y: 500 },
+		});
+		expect(getNormalizedCursorPoint()).toEqual(recordedPoint);
+	});
 });
 
 it("normalizes a Linux screen cursor in the selected display's DIP coordinates", () => {

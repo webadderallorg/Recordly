@@ -31,6 +31,7 @@ import {
 	drainAppProcessDiagnostics,
 	installAppProcessDiagnostics,
 	recordAppProcessDiagnostic,
+	recordNativeCaptureProcessDiagnostic,
 	registerExportDiagnosticHandlers,
 	startMainDiagnosticOperation,
 } from "./exportDiagnostics";
@@ -338,6 +339,61 @@ it("preserves redacted main-process exceptions for a subsequent report", async (
 	expect(result.logs[0]).not.toContain("private.txt");
 });
 
+it("keeps the native helper evidence available to another window without retaining raw output", async () => {
+	const timestamp = new Date().toISOString();
+	void recordNativeCaptureProcessDiagnostic({
+		timestamp,
+		backend: "windows-wgc",
+		phase: "stop",
+		outputPath: "C:\\Users\\private\\example.mp4",
+		windowHandle: 1234,
+		stopStage: "wait-for-helper",
+		stopElapsedMs: 45_000,
+		helperClosed: false,
+		helperKillRequested: true,
+		recovery: "waiting-for-close",
+		error: "Timed out waiting for native Windows capture to stop. EPIPE from name@example.net",
+		processOutput: [
+			"WGC_STAGE: resuming",
+			"WGC_STOP_REQUEST: command",
+			"WGC_STAGE: waiting for frame callback",
+			"ERROR: WriteSample failed: 0xC00D3E85",
+			"RAW window title and device information",
+		].join("\r\n"),
+	});
+
+	const report = await handler("app-diagnostics:read")({
+		...event,
+		sender: { ...event.sender, id: 15 },
+	});
+	expect(report.nativeCaptures).toEqual([
+		expect.objectContaining({
+			timestamp,
+			appRunId: report.appRunId,
+			backend: "windows-wgc",
+			phase: "stop",
+			stopStage: "wait-for-helper",
+			stopElapsedMs: 45_000,
+			helperClosed: false,
+			helperKillRequested: true,
+			recovery: "waiting-for-close",
+			helperStages: ["resuming", "waiting for frame callback"],
+			helperStopRequest: "command",
+			issues: ["stop-timeout"],
+			systemErrors: ["EPIPE"],
+			helperErrors: [{ operation: "WriteSample", hresult: "0xc00d3e85" }],
+		}),
+	]);
+	const persisted = await fs.readFile(
+		path.join(state.directory, "native-capture-support.json"),
+		"utf8",
+	);
+	for (const privateValue of ["example.mp4", "example.net", "RAW window title", "windowHandle"]) {
+		expect(persisted).not.toContain(privateValue);
+		expect(JSON.stringify(report.nativeCaptures)).not.toContain(privateValue);
+	}
+});
+
 it("drains queued operations and already-started app log writes before quitting", async () => {
 	const operation = startMainDiagnosticOperation("app.quit", "editor");
 	operation.finish("succeeded");
@@ -352,4 +408,39 @@ it("drains queued operations and already-started app log writes before quitting"
 		expect.objectContaining({ name: "app.quit", phase: "finish", outcome: "succeeded" }),
 	]);
 	expect(drainAppProcessDiagnostics()).toBeUndefined();
+});
+
+it("keeps renderer and worker console warnings for a later report", async () => {
+	const { app } = await import("electron");
+	installAppProcessDiagnostics();
+	const created = vi
+		.mocked(app.on)
+		.mock.calls.findLast(([eventName]) => eventName === "web-contents-created")?.[1] as
+		| ((event: unknown, contents: unknown) => void)
+		| undefined;
+	if (!created) throw new Error("Missing web contents listener");
+	const listeners = new Map<string, (details: Record<string, unknown>) => void>();
+	created(
+		{},
+		{
+			on: (name: string, listener: (details: Record<string, unknown>) => void) =>
+				listeners.set(name, listener),
+		},
+	);
+	const consoleMessage = listeners.get("console-message");
+	if (!consoleMessage) throw new Error("Missing console listener");
+	consoleMessage({
+		level: "error",
+		message: "Refused to load /Users/tester/private.mp4 because it violates the CSP",
+		sourceId: "file:///Users/tester/app/assets/web-demuxer-worker.js",
+		lineNumber: 7,
+	});
+	consoleMessage({ level: "info", message: "ignored", sourceId: "", lineNumber: 0 });
+	const result = await handler("app-diagnostics:read")(event);
+	expect(result.logs).toEqual([
+		expect.stringMatching(
+			/ error: \[application\] Refused to load \[local path\][\s\S]*\n {4}at web-demuxer-worker\.js:7$/,
+		),
+	]);
+	expect(JSON.stringify(result.logs)).not.toContain("tester");
 });

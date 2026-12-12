@@ -23,13 +23,29 @@ for (const width of [1440, 760, 700, 420, 320]) {
 					preferences = { ...preferences, ...patch };
 					return preferences;
 				};
+				window.electronAPI.cloudBilling = async () => ({
+					success: true,
+					billing: {
+						plan: "pro",
+						subscriptionStatus: "active",
+						currentPeriodEnd: null,
+						cancelAtPeriodEnd: false,
+						checkoutAvailable: false,
+						checkoutIntervals: [],
+						portalAvailable: false,
+						prices: [],
+					},
+					usage: {
+						recordings: 2,
+						recordingLimit: null,
+						maxRecordingBytes: 1e10,
+						storageBytes: 1e8,
+						storageLimitBytes: 1e11,
+					},
+				});
 			});
 			await page.goto("/?windowType=editor");
-			await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-			await page
-				.getByRole("dialog", { name: "Account menu", exact: true })
-				.getByRole("button", { name: "Appearance", exact: true })
-				.click();
+			await page.getByRole("button", { name: "Settings", exact: true }).click();
 			const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 			await settings.getByText(theme, { exact: true }).click();
 			await expect(settings).not.toHaveAttribute("data-entering");
@@ -57,12 +73,18 @@ for (const width of [1440, 760, 700, 420, 320]) {
 				const headingInset = await heading.evaluate((element) =>
 					parseFloat(getComputedStyle(element.parentElement!).paddingInlineStart),
 				);
+				const panelPaddingLeft = await panel.evaluate((element) =>
+					parseFloat(getComputedStyle(element).paddingLeft),
+				);
 				expect(
-					Math.abs(headingBox.x - baseline.x - headingInset),
+					Math.abs(headingBox.x - baseline.x - panelPaddingLeft - headingInset),
 					`${category} heading left edge`,
 				).toBeLessThan(1);
+				const panelPaddingTop = await panel.evaluate((element) =>
+					parseFloat(getComputedStyle(element).paddingTop),
+				);
 				expect(
-					Math.abs(headingBox.y - baseline.y),
+					Math.abs(headingBox.y - baseline.y - panelPaddingTop),
 					`${category} heading top edge`,
 				).toBeLessThan(1);
 				expect(
@@ -98,7 +120,7 @@ for (const width of [1440, 760, 700, 420, 320]) {
 						const style = getComputedStyle(element);
 						return [style.borderLeftWidth, style.borderRightWidth, style.borderRadius];
 					});
-					expect(borders.slice(0, 2), `${category} card borders`).toEqual(["1px", "1px"]);
+					expect(borders.slice(0, 2), `${category} card borders`).toEqual(["0px", "0px"]);
 					expect(
 						parseFloat(borders[2]),
 						`${category} card has rounded corners`,
@@ -112,19 +134,18 @@ for (const width of [1440, 760, 700, 420, 320]) {
 					}
 				}
 				if (category === "Account" || category === "General") {
-					const panelColor = await settings.evaluate(
-						(element) => getComputedStyle(element).backgroundColor,
-					);
 					const fields = panel.locator(
 						category === "Account"
 							? ".account-settings-form input"
 							: ".settings-language-trigger",
 					);
 					for (const field of await fields.all()) {
-						const color = await field.evaluate(
-							(element) => getComputedStyle(element).backgroundColor,
-						);
-						expect(color, `${category} editable field surface`).not.toBe(panelColor);
+						const [color, groupColor] = await field.evaluate((element) => [
+							getComputedStyle(element).backgroundColor,
+							getComputedStyle(element.closest(".settings-group")!).backgroundColor,
+						]);
+						// Fields are raised surfaces inside their inset group.
+						expect(color, `${category} editable field surface`).not.toBe(groupColor);
 					}
 				}
 				if (category === "Motion") {
@@ -192,6 +213,7 @@ for (const width of [1440, 760, 700, 420, 320]) {
 			}
 			await settings.getByRole("tab", { name: "Account", exact: true }).click();
 			const card = settings.locator(".account-settings-cloud .cloud-usage-card");
+			await expect(card.getByRole("heading", { name: "Cloud storage" })).toBeVisible();
 			const geometry = await card.evaluate((element) => {
 				const header = element.querySelector(".card__header")!.getBoundingClientRect();
 				const content = element.querySelector(".card__content")!.getBoundingClientRect();
@@ -233,11 +255,7 @@ test("permission recovery errors align with their row and retain error emphasis"
 		});
 	});
 	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Settings", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 	await settings.getByRole("tab", { name: "Recording", exact: true }).click();
 	await settings

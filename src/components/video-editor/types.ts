@@ -200,7 +200,7 @@ export const DEFAULT_ZOOM_MOTION_BLUR_TUNING: ZoomMotionBlurTuning = {
 export const DEFAULT_ZOOM_IN_DURATION_MS = 1522.575;
 export const DEFAULT_ZOOM_IN_OVERLAP_MS = 500;
 export const DEFAULT_ZOOM_OUT_DURATION_MS = 1015.05;
-export const DEFAULT_CONNECTED_ZOOM_GAP_MS = 1500;
+export const DEFAULT_CONNECTED_ZOOM_GAP_MS = 500;
 export const DEFAULT_CONNECTED_ZOOM_DURATION_MS = 1000;
 export const DEFAULT_ZOOM_IN_EASING: ZoomTransitionEasing = "recordly";
 export const DEFAULT_ZOOM_OUT_EASING: ZoomTransitionEasing = "recordly";
@@ -443,6 +443,8 @@ export function trimsToClips(trims: TrimRegion[], totalDurationMs: number): Clip
 }
 
 export type AnnotationType = "text" | "image" | "figure" | "blur";
+/** How a mask hides the source: a soft blur or coarse pixel blocks. */
+export type BlurMode = "blur" | "pixelate";
 export const BLUR_ANNOTATION_STRENGTH = 20;
 export const BASE_PREVIEW_WIDTH = 1920;
 export const BASE_PREVIEW_HEIGHT = 1080;
@@ -509,6 +511,8 @@ export interface AnnotationRegion {
 	figureData?: FigureData;
 	blurIntensity?: number;
 	blurColor?: string;
+	/** Defaults to `"blur"`. */
+	blurMode?: BlurMode;
 }
 
 export const DEFAULT_ANNOTATION_POSITION: AnnotationPosition = {
@@ -595,9 +599,17 @@ export interface AudioRegion {
 	startMs: number;
 	endMs: number;
 	audioPath: string;
+	/** Offset into the audio file where playback begins (set by trimming the region start). */
+	sourceStartMs?: number;
 	volume: number;
 	normalize?: boolean;
 	trackIndex?: number;
+}
+
+export function getAudioRegionEarliestStartMs(
+	region: Pick<AudioRegion, "startMs" | "sourceStartMs">,
+): number {
+	return Math.max(0, region.startMs - (region.sourceStartMs ?? 0));
 }
 
 export interface CaptionCue {

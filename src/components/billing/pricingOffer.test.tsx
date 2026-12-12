@@ -1,7 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type CloudBillingPrice, parseCloudBillingCatalog } from "@/types/cloudBilling";
-import { getDiscountPercent, getPlusPrice, hasVerifiedCheckoutPrice } from "./pricingOffer";
+import {
+	getDiscountMonths,
+	getDiscountPercent,
+	getOfferedIntervals,
+	getPlusPrice,
+	getYearlySavingsPercent,
+	hasVerifiedCheckoutPrice,
+} from "./pricingOffer";
 
 const state = vi.hoisted(() => ({
 	prices: [] as CloudBillingPrice[],
@@ -99,6 +106,21 @@ describe("catalog-driven pricing and promotions", () => {
 	it("rejects an early bird claim without a valid reference price", () => {
 		expect(() => parse([{ ...price, regularUnitAmount: undefined }])).toThrow(/promotion/);
 	});
+	it("treats a discount as first-month-only unless the catalog states a longer length", () => {
+		expect(getDiscountMonths(price)).toBe(1);
+		expect(getDiscountMonths(parse([{ ...price, discountMonths: 3 }]).prices[0])).toBe(3);
+		expect(getDiscountMonths({ interval: "monthly", currency: "usd", unitAmount: 900 })).toBe(
+			null,
+		);
+	});
+	it.each([0, -1, 1.5, "3", null])("rejects invalid discount length %s", (discountMonths) => {
+		expect(() => parse([{ ...price, discountMonths }])).toThrow(/promotion/);
+	});
+	it("rejects a discount length without a reference price", () => {
+		expect(() =>
+			parse([{ interval: "monthly", currency: "usd", unitAmount: 900, discountMonths: 1 }]),
+		).toThrow(/promotion/);
+	});
 	it("does not invent prices or offers when catalog data is missing", () => {
 		expect(renderToStaticMarkup(<EarlyBirdTag />)).toBe("");
 		const markup = renderToStaticMarkup(<UpgradeButton />);
@@ -134,6 +156,32 @@ describe("checkout price verification", () => {
 		expect(hasVerifiedCheckoutPrice({ prices: [price] }, undefined)).toBe(false);
 		expect(hasVerifiedCheckoutPrice({ prices: [price] }, { prices: [] })).toBe(false);
 	});
+
+	const yearlyPromo: CloudBillingPrice = {
+		interval: "yearly",
+		currency: "usd",
+		unitAmount: 6000,
+		regularUnitAmount: 10000,
+	};
+
+	it.each([
+		{ regularUnitAmount: 12000 },
+		{ discountMonths: 2 },
+	])("blocks annual checkout with different promotion terms %o", (terms) => {
+		const catalog = { prices: [yearlyPromo] };
+		const billing = {
+			checkoutIntervals: ["yearly" as const],
+			prices: [{ ...yearlyPromo, ...terms }],
+		};
+		expect(hasVerifiedCheckoutPrice(catalog, billing, "yearly")).toBe(false);
+		expect(getOfferedIntervals(catalog, billing)).toEqual([]);
+	});
+
+	it("accepts an omitted introductory length and an explicit single billing period", () => {
+		const catalog = { prices: [yearlyPromo] };
+		const billing = { prices: [{ ...yearlyPromo, discountMonths: 1 }] };
+		expect(hasVerifiedCheckoutPrice(catalog, billing, "yearly")).toBe(true);
+	});
 });
 
 describe("weekly upload allowance", () => {
@@ -150,5 +198,39 @@ describe("weekly upload allowance", () => {
 		Number.MAX_SAFE_INTEGER + 1,
 	])("rejects invalid allowance %s", (value) => {
 		expect(() => parse([], value)).toThrow(/plan limits/);
+	});
+});
+
+describe("yearly billing", () => {
+	const monthly: CloudBillingPrice = { interval: "monthly", currency: "usd", unitAmount: 1000 };
+	const yearly: CloudBillingPrice = { interval: "yearly", currency: "usd", unitAmount: 9600 };
+	it("lists catalog intervals before status and only server-verified ones after", () => {
+		const catalog = { prices: [monthly, yearly] };
+		expect(getOfferedIntervals(catalog, undefined)).toEqual(["monthly", "yearly"]);
+		expect(getOfferedIntervals({ prices: [monthly] }, undefined)).toEqual(["monthly"]);
+		expect(
+			getOfferedIntervals(catalog, {
+				checkoutIntervals: ["monthly"],
+				prices: [monthly, yearly],
+			}),
+		).toEqual(["monthly"]);
+		expect(
+			getOfferedIntervals(catalog, {
+				checkoutIntervals: ["monthly", "yearly"],
+				prices: [monthly, { ...yearly, unitAmount: 9900 }],
+			}),
+		).toEqual(["monthly"]);
+	});
+	it("states the yearly saving at renewal prices, rounded down", () => {
+		expect(getYearlySavingsPercent({ prices: [monthly, yearly] })).toBe(20);
+		expect(
+			getYearlySavingsPercent({
+				prices: [{ ...monthly, unitAmount: 600, regularUnitAmount: 1000 }, yearly],
+			}),
+		).toBe(20);
+		expect(
+			getYearlySavingsPercent({ prices: [monthly, { ...yearly, unitAmount: 12000 }] }),
+		).toBe(null);
+		expect(getYearlySavingsPercent({ prices: [monthly] })).toBe(null);
 	});
 });

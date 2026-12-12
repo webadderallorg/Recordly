@@ -1,6 +1,7 @@
 import type { LegacyVideoExporterContext } from "./legacyVideoExporterContext";
 import { DEFAULT_MAX_ENCODE_QUEUE } from "./legacyVideoExporterContext";
 import { ENCODER_PROGRESS_TIMEOUT_MS, getNowMs } from "./modernExportConstants";
+import { isVideoEncoderProbeTimeout, probeVideoEncoderSupport } from "./mp4Support";
 import { EXPORT_CANVAS_COLOR_SPACE } from "./videoColorSpace";
 
 export function shouldUseExperimentalNativeExport(
@@ -28,12 +29,13 @@ export async function tryStartNativeVideoExport(
 		| "nativeWriteError"
 		| "maxNativeWriteInFlight"
 		| "cancelled"
+		| "hardwareEncoderProbeTimedOut"
 		| "nativeEncoderError"
 		| "trackNativeWritePromise"
 		| "nativeH264Encoder"
 	>,
 ): Promise<boolean> {
-	if (!context.shouldUseExperimentalNativeExport()) {
+	if (context.cancelled || !context.shouldUseExperimentalNativeExport()) {
 		return false;
 	}
 
@@ -50,30 +52,37 @@ export async function tryStartNativeVideoExport(
 		height: context.config.height,
 		bitrate: context.config.bitrate,
 		framerate: context.config.frameRate,
-		hardwareAcceleration: "prefer-hardware",
+		hardwareAcceleration: context.hardwareEncoderProbeTimedOut
+			? "prefer-software"
+			: "prefer-hardware",
 		avc: { format: "annexb" },
 	};
 
 	try {
-		const support = await VideoEncoder.isConfigSupported(encoderConfig);
+		let support = await probeVideoEncoderSupport(encoderConfig);
+		if (context.cancelled) return false;
+		if (!support.supported && encoderConfig.hardwareAcceleration === "prefer-hardware") {
+			encoderConfig = { ...encoderConfig, hardwareAcceleration: "prefer-software" };
+			support = await probeVideoEncoderSupport(encoderConfig);
+		}
 		if (!support.supported) {
-			const softwareConfig: VideoEncoderConfig = {
-				...encoderConfig,
-				hardwareAcceleration: "prefer-software",
-			};
-			const softwareSupport = await VideoEncoder.isConfigSupported(softwareConfig);
-			if (!softwareSupport.supported) {
-				console.warn(
-					`[VideoExporter] Native H.264 Annex B encoding is unsupported at ${context.config.width}x${context.config.height}`,
-				);
-				return false;
-			}
-			encoderConfig = softwareConfig;
+			console.warn(
+				`[VideoExporter] Native H.264 Annex B encoding is unsupported at ${context.config.width}x${context.config.height}`,
+			);
+			return false;
 		}
 	} catch (error) {
+		if (context.cancelled) return false;
+		if (
+			encoderConfig.hardwareAcceleration === "prefer-hardware" &&
+			isVideoEncoderProbeTimeout(error)
+		) {
+			context.hardwareEncoderProbeTimedOut = true;
+		}
 		console.warn("[VideoExporter] Native encoder support check failed:", error);
 		return false;
 	}
+	if (context.cancelled) return false;
 
 	const result = await window.electronAPI.nativeVideoExportStart({
 		width: context.config.width,
@@ -84,6 +93,10 @@ export async function tryStartNativeVideoExport(
 		inputMode: "h264-stream",
 	});
 
+	if (context.cancelled) {
+		if (result.sessionId) await window.electronAPI.nativeVideoExportCancel(result.sessionId);
+		return false;
+	}
 	if (!result.success || !result.sessionId) {
 		console.warn("[VideoExporter] Native export unavailable", result.error);
 		return false;

@@ -1,8 +1,10 @@
+import { SlidingTagList } from "@/components/ui/choice-group";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import "./EditorExportMenu.css";
 import { Tag, TagGroup } from "@heroui/react";
 import { motion, useReducedMotion } from "motion/react";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useOptionalBilling } from "@/components/billing/BillingProvider";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RecordlyMark } from "@/components/ui/RecordlyMark";
@@ -50,6 +52,8 @@ type Props = {
 
 export function EditorExportMenu(props: Props) {
 	const { t: uiText } = useUiLocale();
+	const billing = useOptionalBilling();
+	const openPricing = billing?.openPricing;
 	const shareLinkLabel = uiText("ui.createShareLink");
 	const saveToDeviceLabel = uiText("ui.saveToDevice", "Save to device");
 	const { publishDestination: destination, setPublishDestination: setDestination } =
@@ -68,6 +72,10 @@ export function EditorExportMenu(props: Props) {
 		exportedFilePath,
 		hasPendingExportSave,
 	} = props.exportSession;
+	const requestSharingUpgrade = useCallback(() => {
+		setShowExportDropdown(false);
+		openPricing?.("share");
+	}, [openPricing, setShowExportDropdown]);
 	const captureThumbnail = useCallback(() => {
 		const preview = videoPlaybackRef?.current;
 		const app = preview?.app;
@@ -274,7 +282,7 @@ export function EditorExportMenu(props: Props) {
 												setDestination(keys.has("link") ? "link" : "local");
 										}}
 									>
-										<TagGroup.List className="flex gap-2">
+										<SlidingTagList className="flex gap-2">
 											<Tag
 												id="link"
 												textValue={shareLinkLabel}
@@ -313,7 +321,7 @@ export function EditorExportMenu(props: Props) {
 													</>
 												)}
 											</Tag>
-										</TagGroup.List>
+										</SlidingTagList>
 									</TagGroup>
 								</div>
 							)}
@@ -347,6 +355,7 @@ export function EditorExportMenu(props: Props) {
 						setShowExportDropdown(false);
 						props.onRequestShareSignIn();
 					}}
+					onRequestUpgrade={openPricing ? requestSharingUpgrade : undefined}
 					inlineContainer={
 						publishMenuOpen && destination === "link" ? shareContainer : null
 					}

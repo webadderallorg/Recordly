@@ -6,6 +6,8 @@ export interface CloudBillingPrice {
 	currency: string;
 	regularUnitAmount?: number;
 	promotion?: "early_bird";
+	/** Billing periods the discounted amount applies to before regularUnitAmount. */
+	discountMonths?: number;
 }
 
 export interface CloudBillingLimits {
@@ -82,12 +84,21 @@ function parsePrices(value: unknown): CloudBillingPrice[] {
 			(item.promotion !== "early_bird" || regularUnitAmount === undefined)
 		)
 			throw new Error("Could not verify plan promotion.");
+		const discountMonths = item.discountMonths;
+		if (
+			discountMonths !== undefined &&
+			(regularUnitAmount === undefined ||
+				!Number.isSafeInteger(discountMonths) ||
+				discountMonths <= 0)
+		)
+			throw new Error("Could not verify plan promotion.");
 		return {
 			interval: item.interval,
 			unitAmount: item.unitAmount,
 			currency: item.currency,
 			...(regularUnitAmount !== undefined ? { regularUnitAmount } : {}),
 			...(item.promotion ? { promotion: item.promotion } : {}),
+			...(discountMonths !== undefined ? { discountMonths } : {}),
 		};
 	});
 }

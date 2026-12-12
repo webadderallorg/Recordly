@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { resumeEditorFromHome } from "./account-navigation";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 import { productionTest } from "./production";
 
@@ -119,11 +120,7 @@ for (const failure of ["recordings", "projects", "both"] as const) {
 			failure,
 		);
 		await page.goto("/?windowType=editor");
-		await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-		await page
-			.getByRole("dialog", { name: "Account menu", exact: true })
-			.getByRole("button", { name: "Settings", exact: true })
-			.click();
+		await page.getByRole("button", { name: "Settings", exact: true }).click();
 		const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 		await settings.getByRole("tab", { name: "General", exact: true }).click();
 		const panel = settings.getByRole("tabpanel", { name: /^General settings/ });
@@ -207,11 +204,7 @@ test("folder read errors override saved paths and announce later retry failures"
 		};
 	});
 	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Settings", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 	await settings.getByRole("tab", { name: "General", exact: true }).click();
 	const panel = settings.getByRole("tabpanel", { name: /^General settings/ });
@@ -420,14 +413,14 @@ productionTest("account logout clears the session", async ({ page }) => {
 	await menu.getByRole("button", { name: "Log out" }).click();
 	await logout;
 	await expect(
-		page.getByRole("dialog", { name: "Sign in to Recordly", exact: true }),
+		page
+			.getByRole("dialog", { name: "Welcome to Recordly" })
+			.getByRole("button", { name: "Email me a code", exact: true }),
 	).toBeVisible();
 	await expect(menu).not.toBeVisible();
 });
 
-test("editor profile opens shared Settings in a popup and preserves the editor", async ({
-	page,
-}) => {
+test("editor Settings opens in a popup and preserves the editor", async ({ page }) => {
 	await installSettingsBridge(page);
 	await page.goto("/?windowType=editor");
 	const tools = page.getByRole("navigation", { name: "Editor tools", exact: true });
@@ -436,29 +429,8 @@ test("editor profile opens shared Settings in a popup and preserves the editor",
 	const video = page.locator('video[aria-hidden="true"]');
 	await expect(video).toHaveCount(1);
 	const originalVideo = (await video.elementHandle())!;
-	const trigger = page.getByRole("button", { name: "Recordly account", exact: true });
-	await trigger.hover();
-	const triggerBounds = (await trigger.boundingBox())!;
-	expect(triggerBounds.width).toBe(triggerBounds.height);
-	await trigger.screenshot({ path: "test-results/editor-account-highlight.png" });
+	const trigger = page.getByRole("button", { name: "Settings", exact: true });
 	await trigger.click();
-	const menu = page.getByRole("dialog", { name: "Account menu", exact: true });
-	await expect(menu.getByText("Test User", { exact: true })).toBeVisible();
-	await expect(
-		page.getByRole("dialog", { name: "Sign in to Recordly", exact: true }),
-	).toHaveCount(0);
-	await page.screenshot({ path: "test-results/editor-account-menu.png", animations: "disabled" });
-	await page.keyboard.press("Escape");
-	await expect(trigger).toBeFocused();
-	await trigger.click();
-	await menu.getByRole("button", { name: "Manage account" }).click();
-	const profile = page.getByRole("dialog", { name: "Account settings", exact: true });
-	await expect(profile.getByRole("textbox", { name: /^Display name\*?$/ })).toHaveValue(
-		"Test User",
-	);
-	await page.keyboard.press("Escape");
-	await trigger.click();
-	await menu.getByRole("button", { name: "Settings", exact: true }).click();
 	const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 	await expect(home).not.toBeVisible();
@@ -526,13 +498,18 @@ test("account popup contains feedback and settings, and editor controls follow t
 	await headerFeedback.click();
 	await expect(page.getByRole("dialog", { name: "Send feedback", exact: true })).toBeVisible();
 	await page.keyboard.press("Escape");
-	const clips = header.getByRole("button", { name: "Clips", exact: true });
-	await clips.click();
-	await expect(clips).toHaveAttribute("aria-expanded", "true");
-	await expect(page.getByRole("region", { name: "Clips library" })).toBeVisible();
-	await clips.click();
-	await expect(clips).toHaveAttribute("aria-expanded", "false");
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
+	const add = page.getByRole("button", { name: "Add", exact: true });
+	const clips = page.getByRole("region", { name: "Clips library" });
+	await add.click();
+	await page.getByRole("menuitem", { name: "Import from Clips", exact: true }).click();
+	await expect(clips).toBeVisible();
+	await expect(clips).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(clips).toHaveCount(0);
+	await expect(add).toBeFocused();
+	await page.getByRole("button", { name: "Home", exact: true }).click();
+	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
+	await home.getByRole("button", { name: "Recordly account", exact: true }).click();
 	const menu = page.getByRole("dialog", { name: "Account menu", exact: true });
 	await expect(menu.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
 	await menu.getByRole("button", { name: "Feedback", exact: true }).click();
@@ -540,12 +517,13 @@ test("account popup contains feedback and settings, and editor controls follow t
 	const feedback = page.getByRole("dialog", { name: "Send feedback", exact: true });
 	await expect(feedback).toBeVisible();
 	await expect(
-		feedback.getByText("Diagnostic logs are included with your feedback.", { exact: true }),
+		feedback.getByText("Diagnostic logs will be attached.", { exact: true }),
 	).toBeVisible();
 	await page.keyboard.press("Escape");
+	await expect(feedback).toBeHidden();
+	await resumeEditorFromHome(page);
 	for (const theme of ["light", "dark"]) {
-		await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-		await menu.getByRole("button", { name: "Settings", exact: true }).click();
+		await page.getByRole("button", { name: "Settings", exact: true }).click();
 		const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 		await settings.getByRole("tab", { name: "General", exact: true }).click();
 		await settings
@@ -581,11 +559,7 @@ for (const viewport of [
 			};
 		});
 		await page.goto("/?windowType=editor");
-		await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-		await page
-			.getByRole("dialog", { name: "Account menu", exact: true })
-			.getByRole("button", { name: "Settings", exact: true })
-			.click();
+		await page.getByRole("button", { name: "Settings", exact: true }).click();
 		const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 		await expect(settings.getByRole("tab", { name: "General", exact: true })).toHaveAttribute(
 			"aria-selected",
@@ -636,11 +610,7 @@ test("settings retains account drafts, groups preferences, and limits developer 
 }) => {
 	await installSettingsBridge(page);
 	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Settings", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 	await expect(settings.getByRole("button", { name: "Show onboarding" })).toHaveCount(0);
 	await settings.getByRole("tab", { name: "General", exact: true }).click();
@@ -733,10 +703,7 @@ test("editor rail labels appear promptly above the inspector on hover and keyboa
 	await expect(rail.getByRole("radio", { name: "Cursor", exact: true })).toBeFocused();
 	await page.keyboard.press("Enter");
 	await expect(rail.getByRole("radio", { name: "Cursor", exact: true })).toBeChecked();
-	const account = page
-		.locator(".app-frame-header")
-		.getByRole("button", { name: "Recordly account", exact: true });
-	await account.click();
-	await expect(page.getByRole("dialog", { name: "Account menu", exact: true })).toBeVisible();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
+	await expect(page.getByRole("dialog", { name: "Settings", exact: true })).toBeVisible();
 	await expect(page.getByRole("tooltip")).toBeHidden();
 });

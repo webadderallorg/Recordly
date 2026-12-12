@@ -20,6 +20,7 @@ import {
 	resolveMacWindowBounds,
 	stopWindowBoundsCapture,
 } from "../cursor/bounds";
+import { isKnownOverlayWindowName, listWindowsClickThroughWindowIds } from "../overlayWindows";
 import { getDisplayBoundsForSource, getDisplayWorkAreaForSource } from "../recording/ffmpeg";
 import { recordingFocus } from "../recording/focus";
 import { getSourceArea } from "../sourceArea";
@@ -166,6 +167,11 @@ export async function getDesktopSources(
 		...(includeScreens ? ["screen" as const] : []),
 		...(includeWindows ? ["window" as const] : []),
 	];
+	// Ask for click-through overlay windows alongside the capture sources, not after.
+	const clickThroughWindowIdsPromise =
+		process.platform === "win32" && includeWindows
+			? listWindowsClickThroughWindowIds()
+			: Promise.resolve(new Set<number>());
 	const electronSources =
 		electronTypes.length > 0
 			? await desktopCapturer
@@ -250,12 +256,22 @@ export async function getDesktopSources(
 	});
 
 	if (process.platform !== "darwin" || !includeWindows) {
+		const clickThroughWindowIds = await clickThroughWindowIdsPromise;
 		const windowSources = electronSources
 			.filter((source) => source.id.startsWith("window:"))
 			.filter((source) => {
+				const windowId = parseWindowId(source.id);
+				if (windowId && clickThroughWindowIds.has(windowId)) {
+					return false;
+				}
+
 				const normalizedName = normalizeDesktopSourceName(source.name);
 				if (!normalizedName) {
 					return true;
+				}
+
+				if (process.platform === "win32" && isKnownOverlayWindowName(normalizedName)) {
+					return false;
 				}
 
 				if (ALLOW_RECORDLY_WINDOW_CAPTURE && normalizedName.includes("recordly")) {
@@ -644,6 +660,40 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 
 	ipcMain.handle("get-selected-source", () => {
 		return getSessionCaptureSource();
+	});
+	ipcMain.handle("get-selected-window-icon", async (event, sourceId: unknown) => {
+		if (
+			getHudOverlayWindow()?.webContents !== event.sender ||
+			!event.senderFrame ||
+			event.senderFrame !== event.sender.mainFrame ||
+			typeof sourceId !== "string" ||
+			!sourceId.startsWith("window:")
+		)
+			return null;
+
+		const selected = getSessionCaptureSource();
+		if (selected?.id !== sourceId) return null;
+		try {
+			if (
+				process.platform === "darwin" &&
+				systemPreferences.getMediaAccessStatus("screen") !== "granted"
+			)
+				return null;
+			if (process.platform === "linux" && isLikelyLinuxWaylandSession(process.env))
+				return null;
+
+			// Cosmetic only. Keep this lookup separate from picker and recording validation.
+			const windows = await desktopCapturer.getSources({
+				types: ["window"],
+				thumbnailSize: { width: 0, height: 0 },
+				fetchWindowIcons: true,
+			});
+			if (getSessionCaptureSource() !== selected) return null;
+			const icon = windows.find((source) => source.id === sourceId)?.appIcon;
+			return icon && !icon.isEmpty() ? icon.resize({ width: 40 }).toDataURL() : null;
+		} catch {
+			return null;
+		}
 	});
 	ipcMain.handle("is-wayland-screencast-missing", (event) => {
 		return (

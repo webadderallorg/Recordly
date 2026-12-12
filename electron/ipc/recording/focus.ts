@@ -2,7 +2,8 @@ import { createRecordingFocusController } from "../../recordingFocus";
 import { hideRecordingFocus, showRecordingFocus } from "../../windows";
 import { resolveLinuxWindowBounds, resolveMacWindowBounds } from "../cursor/bounds";
 import { getSourceArea } from "../sourceArea";
-import { isCursorCaptureActive, selectedWindowBounds } from "../state";
+import { isCursorCaptureActive, selectedWindowBounds, windowsWindowCaptureSize } from "../state";
+import { getScreen } from "../utils";
 import { resolveWindowsWindowBounds } from "../windowsWindowControl";
 import { getDisplayBoundsForSource } from "./ffmpeg";
 
@@ -11,10 +12,14 @@ export const recordingFocus = createRecordingFocusController({
 		const area = getSourceArea(source);
 		if (area) return area;
 		if (source.id?.startsWith("window:")) {
-			// Windows bounds queries are shared with telemetry. Keep resolving the
-			// actual HWND across the transition instead of hiding the mask when
-			// recording clears or temporarily misses its telemetry bounds cache.
-			if (process.platform === "win32") return resolveWindowsWindowBounds(source);
+			if (process.platform === "win32") {
+				const capture = windowsWindowCaptureSize;
+				if (capture?.sourceId === source.id && capture.physicalOrigin) {
+					const { width, height, physicalOrigin } = capture;
+					return getScreen().screenToDipRect(null, { ...physicalOrigin, width, height });
+				}
+				return resolveWindowsWindowBounds(source);
+			}
 			if (isCursorCaptureActive && selectedWindowBounds) return selectedWindowBounds;
 			if (process.platform === "darwin") return resolveMacWindowBounds(source);
 			if (process.platform === "linux") return resolveLinuxWindowBounds(source);

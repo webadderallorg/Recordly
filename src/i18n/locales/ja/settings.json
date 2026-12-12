@@ -174,7 +174,6 @@
 		"webcamCrop": "ウェブカメラの切り抜き",
 		"webcamReactToZoom": "ウェブカメラをズームに連動",
 		"webcamMirror": "ウェブカメラを左右反転",
-		"showWebcam": "ウェブカメラを表示",
 		"webcamRoundness": "ウェブカメラの角丸",
 		"webcamShadow": "ウェブカメラの影",
 		"shadow": "影",
@@ -230,7 +229,8 @@
 		},
 		"webcamPreviewFrame": "フレーム",
 		"webcamFrameStandard": "標準",
-		"webcamFrameSoftBlur": "ソフトぼかし"
+		"webcamFrameSoftBlur": "ソフトぼかし",
+		"webcamFrameHide": "非表示"
 	},
 	"sections": {
 		"scene": "シーン",
@@ -310,11 +310,11 @@
 		"right": "右",
 		"openEditor": "切り抜きエディターを開く",
 		"details": "切り抜きの詳細",
-		"inlineHint": "辺や角をドラッグ · Shiftを押しながら操作すると正方形",
 		"aspectRatio": "縦横比",
 		"ratioWidth": "幅",
 		"ratioHeight": "高さ",
-		"ratioHint": "プリセットを選ぶか、比率を入力してください（1:20〜20:1）。",
+		"ratioHint": "1:20から20:1までの比率を入力してください（例：16:9）。",
+		"customRatio": "カスタム",
 		"freeform": "自由",
 		"pixelFields": "ピクセル"
 	},
@@ -543,6 +543,7 @@
 		"experimentalDescription": "一般公開前のプレビュービルドを受け取ります。動作が不安定な場合があります。無効にすると安定版に戻り、次に対応する安定版アップデートが提供されます。",
 		"customMotion": "カスタム · 現在の設定はこれらのプリセットと異なります。",
 		"languageDescription": "Recordly全体で使用する言語を選びます。",
+		"languageSaveFailed": "このセッションの言語は変更されましたが、Recordly は設定を保存できませんでした。",
 		"autoZoom": "ズームを自動追加",
 		"autoZoomDescription": "新しい録画にズームを追加します。無効にしても既存のズームは削除されません。",
 		"motionPresetScope": "プリセットを適用すると、ズームのタイミング、カーソルのサイズ、スムージング、クリック時のバウンドが置き換わります。以下でそれぞれの動きをプレビューできます。",

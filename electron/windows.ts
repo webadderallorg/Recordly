@@ -27,6 +27,7 @@ import {
 	recordAppProcessDiagnostic,
 	startMainDiagnosticOperation,
 } from "./ipc/register/exportDiagnostics";
+import { preloadMissingPermissionAccessories } from "./ipc/register/permissionAccessory";
 import {
 	currentProjectPath,
 	currentRecordingSession,
@@ -1108,6 +1109,7 @@ function loadPackagedRendererWindow(
 			return;
 		}
 
+		webContents.removeListener("did-navigate", handleDidNavigate);
 		webContents.removeListener("did-fail-load", handleDidFailLoad);
 		webContents.removeListener("did-finish-load", handleDidFinishLoad);
 	};
@@ -1125,6 +1127,14 @@ function loadPackagedRendererWindow(
 			...details,
 		});
 		loadFromFile();
+	};
+
+	const handleDidNavigate = (_event: Electron.Event, url: string, httpResponseCode: number) => {
+		if (url === targetUrl && httpResponseCode >= 200 && httpResponseCode < 300) {
+			// Slow scripts can delay did-finish-load after the local server has responded.
+			// Keep the loopback document so features such as the export worker retain its origin.
+			clearTimeoutIfNeeded();
+		}
 	};
 
 	const handleDidFailLoad = (
@@ -1154,6 +1164,7 @@ function loadPackagedRendererWindow(
 		detachLoadListeners();
 	};
 
+	webContents.on("did-navigate", handleDidNavigate);
 	webContents.on("did-fail-load", handleDidFailLoad);
 	webContents.on("did-finish-load", handleDidFinishLoad);
 	win.once("closed", clearTimeoutIfNeeded);
@@ -1170,19 +1181,12 @@ export function createEditorWindow(): BrowserWindow {
 	const perfStart = Date.now();
 	console.log("[PERF:MAIN] createEditorWindow: STARTED");
 	const isMac = process.platform === "darwin";
-	const { workArea, workAreaSize } = getScreen().getPrimaryDisplay();
-	const initialWidth = isMac ? Math.round(workAreaSize.width * 0.85) : workArea.width;
-	const initialHeight = isMac ? Math.round(workAreaSize.height * 0.85) : workArea.height;
+	const { workArea } = getScreen().getPrimaryDisplay();
 
 	const win = new BrowserWindow({
-		width: initialWidth,
-		height: initialHeight,
-		...(!isMac && {
-			x: workArea.x,
-			y: workArea.y,
-		}),
-		minWidth: 800,
-		minHeight: 600,
+		...workArea,
+		minWidth: Math.min(800, workArea.width),
+		minHeight: Math.min(600, workArea.height),
 		...(!isMac && { frame: false }),
 		...(process.platform !== "darwin" && {
 			icon: WINDOW_ICON_PATH,
@@ -1463,6 +1467,17 @@ export function showOnboardingWindow(options?: {
 			: {}),
 	};
 	const load = (win: BrowserWindow, query: Record<string, string>) => {
+		if (process.platform === "darwin" && query.windowType === "onboarding") {
+			// Start alongside the welcome renderer. Later navigation releases the warm panel.
+			const preloadPanels = (
+				event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+			) => {
+				if (!event.isMainFrame || event.isSameDocument) return;
+				win.webContents.removeListener("did-start-navigation", preloadPanels);
+				preloadMissingPermissionAccessories(win.webContents);
+			};
+			win.webContents.on("did-start-navigation", preloadPanels);
+		}
 		if (VITE_DEV_SERVER_URL) {
 			void win
 				.loadURL(`${VITE_DEV_SERVER_URL}?${new URLSearchParams(query)}`)
@@ -1520,20 +1535,27 @@ export function showOnboardingWindow(options?: {
 		bringOnboardingWindowForward(win);
 	};
 	const playIntro =
-		!permissionsOnly &&
 		(process.platform === "darwin" || process.platform === "win32") &&
-		(options?.intro || (!app.isPackaged && options?.preview));
+		(options?.intro || (!permissionsOnly && !app.isPackaged && options?.preview));
+	const playIntroWithoutPopup = options?.startup && permissionsOnly;
 	if (playIntro) {
 		const intro = startOnboardingIntro(
 			getScreen().getPrimaryDisplay().bounds,
 			path.join(electronWindowsDir, "preload.js"),
 			(backdrop) => load(backdrop, { windowType: "onboarding-intro" }),
-			{ popup: win, show },
+			playIntroWithoutPopup ? undefined : { popup: win, show },
 		);
 		onboardingIntroWindow = intro;
 		intro.once("closed", () => {
 			if (onboardingIntroWindow === intro) onboardingIntroWindow = null;
+			if (playIntroWithoutPopup && !win.isDestroyed()) load(win, query);
 		});
+		if (playIntroWithoutPopup) {
+			win.once("closed", () => {
+				if (!intro.isDestroyed()) intro.destroy();
+			});
+			return win;
+		}
 	} else if (!options?.startup) {
 		win.once("ready-to-show", show);
 	}

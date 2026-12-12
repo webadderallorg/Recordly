@@ -1,7 +1,7 @@
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
-import { getErrorMessage } from "./recordingError";
+import { diskFullErrorCode, getErrorMessage } from "./recordingError";
 import { RecordingFileWriter } from "./recordingFileWriter";
 import { getVideoExtensionForMimeType, selectWebcamRecordingMimeType } from "./recordingMimeType";
 import { acquireWebcamCapture, type WebcamCapture } from "./webcamCapture";
@@ -138,7 +138,7 @@ export function useRecorderWebcam({
 				if (!permission.success || permission.camera !== "granted")
 					throw new Error("Camera access must be granted in Camera settings.");
 			}
-			const capture = await acquireWebcamCapture(webcamDeviceId);
+			const capture = await acquireWebcamCapture(webcamDeviceId, "recording");
 			if (generation !== webcamCaptureGeneration.current) {
 				capture.release();
 				return;
@@ -175,7 +175,11 @@ export function useRecorderWebcam({
 				webcamMimeType || "video/webm",
 				(message) => {
 					markWebcamUnavailable(message);
-					toast.error(`Webcam recording stopped: ${message}`);
+					toast.error(
+						diskFullErrorCode(message)
+							? message
+							: `Webcam recording stopped: ${message}`,
+					);
 					if (recorder.state !== "inactive") recorder.stop();
 				},
 			);

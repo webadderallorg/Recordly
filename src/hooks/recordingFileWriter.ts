@@ -1,3 +1,5 @@
+import { diskFullErrorCode, recordingWriteFailureMessage } from "./recordingError";
+
 type Result = { success: boolean; path?: string; error?: string; message?: string };
 type Api = Pick<
 	Window["electronAPI"],
@@ -23,8 +25,14 @@ export class RecordingFileWriter {
 		private onFailure: (message: string) => void = () => undefined,
 	) {}
 	private fail(error: unknown) {
-		if (this.failure) return;
-		this.failure = error instanceof Error ? error.message : String(error);
+		const message = error instanceof Error ? error.message : String(error);
+		if (this.failure) {
+			// A write still in flight or a final flush can reveal why the queue stalled.
+			if (diskFullErrorCode(message) && !diskFullErrorCode(this.failure))
+				this.failure = `${this.failure} ${recordingWriteFailureMessage(message)}`;
+			return;
+		}
+		this.failure = recordingWriteFailureMessage(message);
 		this.onFailure(this.failure);
 	}
 	write(chunk: Blob) {
@@ -101,6 +109,9 @@ export class RecordingFileWriter {
 			return { success: false, message: this.failure || "No video frames were captured." };
 		const result = await this.api.closeRecordingFileStream(this.streamId, durationMs);
 		this.streamId = undefined;
+		// The final flush can hit a full disk after every append succeeded.
+		const closeError = result.success ? "" : `${result.error ?? ""} ${result.message ?? ""}`;
+		if (diskFullErrorCode(closeError)) this.fail(closeError);
 		if (this.failure || !result.success)
 			return {
 				success: false,

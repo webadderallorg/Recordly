@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.116.0";
 import { feedbackHandler, feedbackJson } from "./handler.ts";
-import { sendFeedbackNotification } from "./notification.ts";
+import { type FeedbackNotification, sendFeedbackNotification } from "./notification.ts";
 import { FEEDBACK_BUCKET, feedbackUploads, storageTus } from "./uploads.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -11,12 +11,13 @@ const client = createClient(supabaseUrl, serviceKey, {
 const bucket = client.storage.from(FEEDBACK_BUCKET);
 async function authenticate(token: string) {
 	const { data, error } = await client.auth.getUser(token);
-	return error ? null : (data.user?.id ?? null);
+	return error || !data.user ? null : { id: data.user.id, email: data.user.email };
 }
-async function notify(id: string) {
+async function notify(report: FeedbackNotification) {
 	const { data, error } = await client.rpc("take_feedback_notification");
 	if (error) throw error;
-	if (data === true) await sendFeedbackNotification(id, Deno.env.get("FEEDBACK_RESEND_API_KEY"));
+	if (data === true)
+		await sendFeedbackNotification(report, Deno.env.get("FEEDBACK_RESEND_API_KEY"));
 }
 const legacy = feedbackHandler({
 	authenticate,
@@ -89,6 +90,16 @@ const uploads = feedbackUploads({
 		});
 		if (error) throw error;
 		return data;
+	},
+	async savedReplyEmail(user, id) {
+		const { data, error } = await client
+			.from("feedback_reports")
+			.select("reply_email")
+			.eq("id", id)
+			.eq("user_id", user)
+			.maybeSingle();
+		if (error) throw error;
+		return data?.reply_email ?? null;
 	},
 });
 

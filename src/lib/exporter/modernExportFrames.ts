@@ -7,7 +7,7 @@ type Hooks = Pick<ModernExportHooks, "encodeRenderedFrame" | "encodeRenderedFram
 
 type Session = Pick<
 	ModernExportSession,
-	"browser" | "cancelled" | "config" | "metrics" | "progress"
+	"browser" | "cancelled" | "capture" | "config" | "metrics" | "native" | "progress"
 >;
 
 export async function renderExportFrames(
@@ -25,6 +25,9 @@ export async function renderExportFrames(
 	session.progress.lastProgressSampleTimeMs = session.progress.exportStartTimeMs;
 	session.progress.lastProgressSampleFrame = 0;
 	session.progress.displayedRenderFps = 0;
+	session.capture.resetCheck();
+	// Raw FFmpeg input reads pixels directly and does not create an encoder VideoFrame.
+	const checkCapture = !(useNativeEncoder && session.native.nativeInputMode === "rawvideo");
 	const decodeLoopStartedAt = getNowMs();
 
 	try {
@@ -53,6 +56,12 @@ export async function renderExportFrames(
 							cursorTimestampUs,
 							frameDuration,
 							timestamp,
+						);
+						// A confirmed capture failure can recover through another renderer.
+						session.capture.verify(
+							frameIndex,
+							() => session.browser.renderer!.getCanvas(),
+							{ checkCapture },
 						);
 					} finally {
 						session.metrics.renderFrameTimeMs += getNowMs() - renderStartedAt;

@@ -1,5 +1,6 @@
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
+import { isFixedRegionSource } from "@/shared/captureSourceKind";
 import type { RecorderContext } from "./recorderContext";
 export async function startNativeRecorder(
 	context: Pick<
@@ -104,6 +105,17 @@ export async function startNativeRecorder(
 		}
 		if (!nativeResult.success) {
 			if (useNativeWindowsCapture) {
+				if (nativeResult.windowUnavailable) {
+					void logNativeCaptureDiagnostics("start-native-screen-recording");
+					return "source-unavailable";
+				}
+				if (isFixedRegionSource(selectedSource)) {
+					// An area has no browser source ID and browser window capture follows the window.
+					void logNativeCaptureDiagnostics("start-native-screen-recording");
+					throw new Error(
+						nativeResult.message ?? "Could not start fixed region capture.",
+					);
+				}
 				console.warn(
 					"Native Windows capture failed, falling back to browser capture:",
 					nativeResult.error ?? nativeResult.message,

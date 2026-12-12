@@ -6,6 +6,19 @@ import { assertFfmpegSourceClearance } from "./ffmpeg-source-clearance.mjs";
 export function verifyPackagedDistributionNotices(resourcesDir, binaryPath) {
 	const directory = path.join(resourcesDir, "licenses");
 	const manifest = JSON.parse(readFileSync(path.join(directory, "manifest.json"), "utf8"));
+	const profile = process.env.RECORDLY_RELEASE_PROFILE || "agpl";
+	if ((manifest.releaseProfile ?? "agpl") !== profile)
+		throw new Error(
+			`Expected ${profile} distribution notices, found ${manifest.releaseProfile}.`,
+		);
+	if (
+		profile === "official" &&
+		!readFileSync(path.join(directory, "LICENSE.md")).equals(
+			readFileSync(new URL("../build/recordly-official-license.txt", import.meta.url)),
+		)
+	) {
+		throw new Error("Packaged official terms differ from the checked-in desktop licence.");
+	}
 	const { platform, arch } = manifest;
 	const metadata = path.join(directory, "ffmpeg", "ffmpeg");
 	const sources = path.join(directory, "ffmpeg", "sources");
@@ -37,6 +50,7 @@ export function verifyPackagedDistributionNotices(resourcesDir, binaryPath) {
 		"assets/cursors/pixel-glove/LICENSE.GPL",
 		"assets/cursors/pixel-glove/arrow.svg",
 		"assets/fonts/dm-sans/OFL.txt",
+		"assets/fonts/inter/OFL.txt",
 		"assets/fonts/tiktok-sans/OFL.txt",
 		"native/sherpa-onnx/LICENSE",
 		"native/onnxruntime/LICENSE",

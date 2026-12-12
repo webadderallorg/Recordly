@@ -116,22 +116,18 @@ export function OnboardingSoundtrack() {
 		<>
 			<audio ref={audioRef} src={ONBOARDING_SOUNDTRACK_URL} preload="auto" loop />
 			{sound && (
-				<div
-					data-welcome-music
-					className="fixed top-4 left-4 z-[1100] flex items-center gap-2 rounded-xl border border-border/30 bg-background/50 p-1 shadow-sm backdrop-blur-md [-webkit-app-region:no-drag]"
-					title={label}
-				>
+				<span className="contents" title={label}>
 					<Button
+						data-welcome-music
 						isIconOnly
-						size="sm"
 						variant="ghost"
 						aria-label={label}
-						className="text-foreground/65"
+						className="absolute start-2 top-2 z-40 size-8 min-w-0 rounded-full bg-background/80 [-webkit-app-region:no-drag]"
 						onPress={() => toggleRef.current?.()}
 					>
 						<SoundIcon className="size-4" aria-hidden="true" />
 					</Button>
-				</div>
+				</span>
 			)}
 		</>
 	);

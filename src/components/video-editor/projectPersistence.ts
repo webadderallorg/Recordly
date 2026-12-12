@@ -11,6 +11,7 @@ import {
 	clamp,
 	getDefaultBorderRadiusPercent,
 	isFiniteNumber,
+	migrateLegacyBorderRadius,
 	normalizeZoomTransitionEasing,
 	PROJECT_VERSION,
 } from "./projectPersistenceUtils";
@@ -83,6 +84,19 @@ export function normalizePadding(value: unknown, fallback: Padding = DEFAULT_PAD
 		return { top: val, bottom: val, left: val, right: val, linked: true };
 	}
 	return { ...fallback };
+}
+
+export function normalizeSavedProjectEditor(
+	editor: Partial<ProjectEditorState>,
+	version: number,
+): ProjectEditorState {
+	const savedRadius = editor.borderRadius;
+	// Saved projects without a radius keep the platform default from before Windows adopted 1%.
+	const borderRadius =
+		typeof savedRadius === "number" && version < 2
+			? migrateLegacyBorderRadius(savedRadius)
+			: (savedRadius ?? migrateLegacyBorderRadius(0));
+	return normalizeProjectEditor({ ...editor, borderRadius });
 }
 
 export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): ProjectEditorState {

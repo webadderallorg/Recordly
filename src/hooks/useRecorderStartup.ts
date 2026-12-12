@@ -1,6 +1,7 @@
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
 import { beginAppOperation } from "@/lib/feedback/diagnostics";
+import { isFixedRegionSource } from "@/shared/captureSourceKind";
 import { acquireRecorderBrowserStream } from "./acquireRecorderBrowserStream";
 import { isCapturePermissionDismissed, LINUX_PORTAL_SOURCE_ID } from "./browserScreenCapture";
 import type { RecorderContext } from "./recorderContext";
@@ -73,6 +74,7 @@ export function useRecorderStartup(context: RecorderContext) {
 		});
 		setStarting(true);
 		let sessionReservationToken: string | undefined;
+		let reselectSource = false;
 
 		try {
 			operation.step("reserve-session");
@@ -103,8 +105,12 @@ export function useRecorderStartup(context: RecorderContext) {
 			usingLinuxPortal = selectedSource.id === LINUX_PORTAL_SOURCE_ID;
 			const useNativeCapture =
 				useNativeMacScreenCapture || useNativeWindowsCapture || useNativeLinuxPortalCapture;
+			const usesFixedWindowsRegion =
+				useNativeWindowsCapture && isFixedRegionSource(selectedSource);
 			const shouldWarmStartNativeCapture =
-				(useNativeMacScreenCapture || useNativeWindowsCapture) && countdownDelay > 0;
+				(useNativeMacScreenCapture ||
+					(useNativeWindowsCapture && !usesFixedWindowsRegion)) &&
+				countdownDelay > 0;
 			const shouldPostStartCountdown = useNativeLinuxPortalCapture && countdownDelay > 0;
 			if (
 				!usingLinuxPortal &&
@@ -134,6 +140,12 @@ export function useRecorderStartup(context: RecorderContext) {
 					startWasCancelled: startupWasAborted,
 					webcamReady,
 				});
+				if (outcome === "source-unavailable") {
+					startupFailed = true;
+					reselectSource = !startWasCancelled();
+					operation.finish(reselectSource ? "failed" : "cancelled");
+					return;
+				}
 				if (outcome === "failed") {
 					operation.finish(startWasCancelled() ? "cancelled" : "failed");
 					return;
@@ -232,6 +244,16 @@ export function useRecorderStartup(context: RecorderContext) {
 			pendingStart.current = null;
 			setStarting(false);
 			finishStart();
+			if (reselectSource && !startWasCancelled()) {
+				toast.error(
+					translate("notifications.selectSource", "Please select a source to record"),
+				);
+				try {
+					await window.electronAPI.openSourceSelector();
+				} catch (error) {
+					console.warn("Could not reopen the recording source selector:", error);
+				}
+			}
 		}
 	};
 	return { startRecording };

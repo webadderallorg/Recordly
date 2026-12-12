@@ -468,7 +468,8 @@ test("dashboard supports creation sort, independent folders, shared settings and
 	});
 	await page.goto("/?windowType=editor");
 	await waitForInitialProject(page);
-	await page.getByRole("button", { name: "Clips", exact: true }).click();
+	await page.getByRole("button", { name: "Add", exact: true }).click();
+	await page.getByRole("menuitem", { name: "Import from Clips", exact: true }).click();
 	await expect(page.getByRole("complementary", { name: "Clips" })).toBeVisible();
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
@@ -492,11 +493,9 @@ test("dashboard supports creation sort, independent folders, shared settings and
 	await expect(home.getByRole("button", { name: "Remove Old from Personal" })).toBeVisible();
 	await expect(home.locator('[aria-label="1 more folders: Personal"]')).toHaveCount(0);
 	const membership = await page.evaluate(() =>
-		JSON.parse(localStorage.getItem("recordly.project-folders.v1") || "[]"),
+		window.electronAPI.getAppSetting("recordly.project-folders.v1"),
 	);
-	expect(
-		membership.every((folder: { paths: string[] }) => folder.paths.includes("/old.recordly")),
-	).toBe(true);
+	expect(membership).toMatchObject([{ paths: ["/old.recordly"] }, { paths: ["/old.recordly"] }]);
 	// Local cards intentionally show project captions without account avatars.
 	await expect(
 		home.getByRole("list", { name: "Your projects" }).locator('[aria-label="Test User"]'),
@@ -545,16 +544,16 @@ test("account menu opens the raw folder without a sidebar shortcut", async ({ pa
 	});
 	await page.goto("/?windowType=editor");
 	const scene = page.getByRole("radio", { name: "Scene", exact: true });
-	const videos = page.getByRole("button", { name: "Clips", exact: true });
+	const clips = page.getByRole("complementary", { name: "Clips", exact: true });
 	await expect(scene).toBeChecked({ timeout: 30000 });
 	await expect(scene.locator("svg")).toHaveAttribute("data-icon-style", "bold");
-	await videos.click();
-	await expect(videos).toHaveAttribute("aria-expanded", "true");
-	await expect(videos.locator("svg")).toHaveAttribute("data-icon-style", "bold");
+	await page.getByRole("button", { name: "Add", exact: true }).click();
+	await page.getByRole("menuitem", { name: "Import from Clips", exact: true }).click();
+	await expect(clips).toBeVisible();
 	await expect(scene.locator("svg")).toHaveAttribute("data-icon-style", "linear");
 	await scene.click();
 	await expect(scene).toBeChecked();
-	await expect(videos).toHaveAttribute("aria-expanded", "false");
+	await expect(clips).toHaveCount(0);
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
 	const sidebar = home.getByRole("complementary", { name: "Library navigation" });

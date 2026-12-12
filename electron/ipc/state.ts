@@ -45,8 +45,12 @@ export let windowsCaptureTargetPath: string | null = null;
 /** Actual helper output, retained independently of its final stdout marker. */
 export let windowsCaptureTempPath: string | null = null;
 export let windowsNativeCaptureActive = false;
-export let windowsWindowCaptureSize: { sourceId: string; width: number; height: number } | null =
-	null;
+export let windowsWindowCaptureSize: {
+	sourceId: string;
+	width: number;
+	height: number;
+	physicalOrigin?: { x: number; y: number };
+} | null = null;
 export let windowsCaptureStopRequested = false;
 export let windowsCapturePaused = false;
 export let windowsSystemAudioPath: string | null = null;

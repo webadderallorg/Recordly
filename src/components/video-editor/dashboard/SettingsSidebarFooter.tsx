@@ -23,7 +23,7 @@ export function SettingsSidebarFooter({ onAccount }: { onAccount: () => void }) 
 			onClick={onAccount}
 			aria-label={t("settings.account.manage", "Manage account")}
 		>
-			<AccountAvatar user={user} className="!size-7" />
+			<AccountAvatar user={user} className="!size-9" />
 			<span className={styles.identity}>
 				<span className={styles.name}>
 					{profile.name === user?.email

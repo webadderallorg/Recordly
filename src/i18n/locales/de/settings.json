@@ -156,7 +156,6 @@
 		"webcamCrop": "Webcam zuschneiden",
 		"webcamReactToZoom": "Webcam reagiert auf Zoom",
 		"webcamMirror": "Webcam spiegeln",
-		"showWebcam": "Webcam anzeigen",
 		"webcamRoundness": "Webcam-Rundung",
 		"webcamShadow": "Webcam-Schatten",
 		"shadow": "Schatten",
@@ -212,7 +211,8 @@
 		},
 		"webcamPreviewFrame": "Rahmen",
 		"webcamFrameStandard": "Standard",
-		"webcamFrameSoftBlur": "Weicher Rand"
+		"webcamFrameSoftBlur": "Weicher Rand",
+		"webcamFrameHide": "Ausblenden"
 	},
 	"sections": {
 		"scene": "Szene",
@@ -292,11 +292,11 @@
 		"right": "Rechts",
 		"openEditor": "Zuschneide-Editor öffnen",
 		"details": "Zuschnittdetails",
-		"inlineHint": "Kanten oder Ecken ziehen · Umschalt für ein Quadrat gedrückt halten",
 		"aspectRatio": "Seitenverhältnis",
 		"ratioWidth": "Breite",
 		"ratioHeight": "Höhe",
-		"ratioHint": "Wähle eine Vorlage oder gib ein eigenes Verhältnis ein (1:20 bis 20:1).",
+		"ratioHint": "Gib ein Seitenverhältnis von 1:20 bis 20:1 ein, zum Beispiel 16:9.",
+		"customRatio": "Benutzerdefiniert",
 		"freeform": "Frei",
 		"pixelFields": "Pixel"
 	},
@@ -544,6 +544,7 @@
 		"experimentalDescription": "Erhalte Vorschauversionen vor der allgemeinen Veröffentlichung. Diese können instabil sein. Deaktiviere diese Option, um zum stabilen Kanal zurückzukehren; dann wird dir das nächste kompatible stabile Update angeboten.",
 		"customMotion": "Benutzerdefiniert · Deine Einstellungen weichen von diesen Vorgaben ab.",
 		"languageDescription": "Wähle die Sprache für Recordly.",
+		"languageSaveFailed": "Die Sprache wurde für diese Sitzung geändert, konnte aber nicht gespeichert werden.",
 		"autoZoom": "Neue Aufnahmen automatisch mit Zooms versehen",
 		"autoZoomDescription": "Fügt neuen Aufnahmen Zooms hinzu. Wenn du diese Option deaktivierst, bleiben vorhandene Zooms erhalten.",
 		"motionPresetScope": "Eine Vorgabe ersetzt Zoom-Timing, Cursorgröße, Glättung und Klick-Federeffekt. Sieh dir die Bewegungen unten in der Vorschau an.",

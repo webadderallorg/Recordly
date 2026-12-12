@@ -31,6 +31,60 @@ test.beforeEach(async ({ page }) => {
 	await expect(clip(page)).toHaveAttribute("data-end-ms", "6000", { timeout: 20000 });
 });
 
+test("the expanded playhead pill stays attached at both timeline edges", async ({ page }) => {
+	const cap = page.getByTestId("playhead-cap");
+	const line = page.getByTestId("timeline-playhead").locator(":scope > div");
+	const ghost = page.getByTestId("timeline-ghost-playhead");
+	const ruler = page.getByTestId("timeline-ruler");
+	const expectAttached = async () => {
+		await cap.hover();
+		await expect(cap).toHaveCSS("width", "68px");
+		await expect(ruler).toHaveCSS("opacity", "1");
+		await expect(ghost).toHaveCSS("display", "none");
+		const pill = (await cap.boundingBox())!;
+		const stroke = (await line.boundingBox())!;
+		expect(stroke.x + stroke.width / 2 - pill.x).toBeGreaterThanOrEqual(7);
+		expect(pill.x + pill.width - stroke.x - stroke.width / 2).toBeGreaterThanOrEqual(7);
+		expect(stroke.y).toBeCloseTo(pill.y + pill.height / 2, 0);
+		const firstTick = (await ruler.locator("span").first().boundingBox())!;
+		const zero = ruler.getByText(/^0:00(?:\.0+)?$/);
+		const zeroBounds = (await zero.boundingBox())!;
+		const end = ruler.getByText(/^0:06(?:\.0+)?$/);
+		const endBounds = (await end.boundingBox())!;
+		const rulerBounds = (await ruler.boundingBox())!;
+		const scrollBounds = (await page.getByTestId("timeline-scroll").boundingBox())!;
+		expect(firstTick.x + firstTick.width / 2).toBeCloseTo(rulerBounds.x, 0);
+		expect(zeroBounds.x + zeroBounds.width / 2).toBeCloseTo(
+			Math.max(rulerBounds.x, scrollBounds.x + zeroBounds.width / 2),
+			0,
+		);
+		expect(endBounds.x + endBounds.width / 2).toBeCloseTo(
+			Math.min(
+				rulerBounds.x + rulerBounds.width,
+				scrollBounds.x + scrollBounds.width - endBounds.width / 2,
+			),
+			0,
+		);
+		expect(zeroBounds.x).toBeGreaterThanOrEqual(scrollBounds.x);
+		expect(endBounds.x + endBounds.width).toBeLessThanOrEqual(
+			scrollBounds.x + scrollBounds.width,
+		);
+		await expect(zero).toHaveCSS("clip-path", "none");
+		await expect(end).toHaveCSS("clip-path", "none");
+		expect(pill.y).toBeCloseTo(rulerBounds.y, 0);
+		expect(firstTick.y - rulerBounds.y).toBeCloseTo(8, 0);
+		expect(zeroBounds.y - rulerBounds.y).toBeCloseTo(14, 0);
+	};
+
+	await expect(cap).toHaveAttribute("aria-label", "Playhead 0.0s");
+	await expectAttached();
+	await seekTo(page, 1);
+	await expect(cap).toHaveAttribute("aria-label", "Playhead 6.0s");
+	await expectAttached();
+	await page.locator('[data-timeline-row="row-clip"]').hover();
+	await expect(ghost).toHaveCSS("display", "block");
+});
+
 test("Q and W trim the clip to the playhead and undo restores it", async ({ page }) => {
 	const startCut = await seekTo(page, 1 / 3);
 	await page.keyboard.press("q");

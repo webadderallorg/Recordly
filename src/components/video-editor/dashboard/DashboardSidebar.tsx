@@ -2,6 +2,7 @@ import { useState } from "react";
 import { FeedbackDialog } from "@/components/feedback/FeedbackDialog";
 import { Button } from "@/components/ui/button";
 import { ChatWarning, Cloud, GearSix, House, Plus } from "@/components/ui/icons";
+import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { FolderRow } from "./FolderRow";
 import { RecordNewButton } from "./RecordNewButton";
@@ -50,7 +51,8 @@ export function DashboardSidebar({
 				className="flex min-h-0 w-48 shrink-0 flex-col bg-transparent px-4 pb-5 pt-3 lg:w-56"
 			>
 				<RecordNewButton busy={busy} run={run} className="mb-5 w-full" />
-				<nav className="space-y-1">
+				<nav className="sliding-highlight-group sliding-highlight-neutral flex flex-col gap-1">
+					<SlidingHighlight selection previewSelection />
 					<Button
 						variant="ghost"
 						className={navClass(section === "projects")}
@@ -73,7 +75,8 @@ export function DashboardSidebar({
 						{uiText("ui.sharedLinks")}
 					</Button>
 				</nav>
-				<div className="mb-2 mt-9 flex items-center justify-between pl-3">
+				<div className="sliding-highlight-group mb-2 mt-9 flex items-center justify-between pl-3">
+					<SlidingHighlight />
 					<h2 className="text-[13px] font-semibold tracking-tight text-foreground/80">
 						{uiText("ui.folders")}
 					</h2>
@@ -82,48 +85,72 @@ export function DashboardSidebar({
 						size="icon"
 						className="size-7 min-w-7"
 						aria-label={uiText("ui.newFolder")}
-						onClick={() => {
-							let name = uiText("ui.untitledFolder"),
-								index = 1;
-							while (folders.some((folder) => folder.name === name))
-								name = uiText("ui.untitledFolderNumber", undefined, {
-									number: index++,
-								});
-							save([
-								...folders,
-								{
-									id: crypto.randomUUID(),
-									name,
-									color: FOLDER_COLORS[0],
-									paths: [],
-								},
-							]);
-						}}
+						onClick={() =>
+							save((current) => {
+								let name = uiText("ui.untitledFolder"),
+									index = 1;
+								while (current.some((folder) => folder.name === name))
+									name = uiText("ui.untitledFolderNumber", undefined, {
+										number: index++,
+									});
+								return [
+									...current,
+									{
+										id: crypto.randomUUID(),
+										name,
+										color: FOLDER_COLORS[0],
+										paths: [],
+									},
+								];
+							})
+						}
 					>
 						<Plus className="size-3.5" />
 					</Button>
 				</div>
-				<div className="min-h-0 flex-1 overflow-y-auto space-y-1">
-					{folders.map((folder) => (
-						<FolderRow
-							key={folder.id}
-							folder={folder}
-							active={section === folder.id}
-							onDropProject={(path) => addToFolder(path, folder.id)}
-							onSelect={() => setSection(folder.id)}
-							onChange={(next) =>
-								save(folders.map((item) => (item.id === next.id ? next : item)))
-							}
-							onRemove={() => {
-								save(folders.filter((item) => item.id !== folder.id));
-								if (section === folder.id) setSection("projects");
-							}}
-							colors={metadata.colors}
-							onColors={(colors) => update({ ...metadata, colors })}
-						/>
-					))}
+				<div className="min-h-0 flex-1 overflow-y-auto">
+					<div className="sliding-highlight-group sliding-highlight-neutral flex flex-col gap-1 [--sliding-selection-opacity:70%]">
+						<SlidingHighlight items=":scope > .folder-row" selection previewSelection />
+						{folders.map((folder) => (
+							<FolderRow
+								key={folder.id}
+								folder={folder}
+								active={section === folder.id}
+								onDropProject={(path) => addToFolder(path, folder.id)}
+								onSelect={() => setSection(folder.id)}
+								onChange={(next) =>
+									save((current) =>
+										current.map((item) =>
+											item.id === next.id
+												? {
+														...item,
+														name:
+															next.name !== folder.name
+																? next.name
+																: item.name,
+														color:
+															next.color !== folder.color
+																? next.color
+																: item.color,
+													}
+												: item,
+										),
+									)
+								}
+								onRemove={() => {
+									save((current) =>
+										current.filter((item) => item.id !== folder.id),
+									);
+									if (section === folder.id) setSection("projects");
+								}}
+								colors={metadata.colors}
+								onColors={(colors) => update({ ...metadata, colors })}
+							/>
+						))}
+					</div>
 				</div>
-				<div className="flex min-h-0 flex-col gap-1 pt-6">
+				<div className="sliding-highlight-group flex min-h-0 flex-col gap-1 pt-6">
+					<SlidingHighlight />
 					<div className="min-h-0 overflow-y-auto">
 						<SidebarCards onSignIn={onSignIn} />
 					</div>

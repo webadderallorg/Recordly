@@ -35,6 +35,7 @@ interface ExportSummary {
 	lastRecovery?: { route?: string; reason?: string };
 	lastMediaFailure?: { asset: string; mediaStage: string; code: string; reason?: string };
 	source?: { codec?: string; duration?: number; width?: number; height?: number };
+	decodePlan?: Record<string, number>;
 }
 
 const textFields = [
@@ -59,6 +60,26 @@ const numberFields = [
 	"frameRate",
 	"recoveryCount",
 ] as const;
+
+const decodePlanFields = [
+	"segments",
+	"reads",
+	"seekedReads",
+	"firstSourceStartSec",
+	"furthestSourceEndSec",
+] as const;
+
+/** Keep only the known numeric decode-plan fields from a diagnostic record. */
+export function pickDecodePlan(
+	fields: Record<string, unknown>,
+): Record<string, number> | undefined {
+	const plan: Record<string, number> = {};
+	for (const key of decodePlanFields) {
+		const value = fields[key];
+		if (typeof value === "number" && Number.isFinite(value)) plan[key] = value;
+	}
+	return Object.keys(plan).length ? plan : undefined;
+}
 
 /** Pull the support summary from the durable log, including exports with no terminal result. */
 export function summarizeExportDiagnostics(
@@ -113,6 +134,10 @@ export function summarizeExportDiagnostics(
 		if (event === "no-progress") {
 			run.status = "no-progress";
 			if (typeof fields.idleMs === "number") run.idleMs = fields.idleMs;
+		}
+		if (event === "decode-plan") {
+			run.decodePlan = pickDecodePlan(fields);
+			continue;
 		}
 		if (event === "source-metadata") {
 			run.source = {
@@ -169,6 +194,8 @@ export function summarizeExportDiagnostics(
 					run.source = { codec: codec.slice(0, 64), duration, width, height };
 				}
 			}
+			if (fields.decodePlan && typeof fields.decodePlan === "object")
+				run.decodePlan = pickDecodePlan(fields.decodePlan as Record<string, unknown>);
 			if (fields.lastRecovery && typeof fields.lastRecovery === "object") {
 				const { route, reason } = fields.lastRecovery as Record<string, unknown>;
 				if (typeof route === "string")

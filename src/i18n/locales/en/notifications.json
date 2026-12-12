@@ -71,6 +71,8 @@
 	"unexpectedError": "An unexpected error occurred",
 	"webcamUnavailable": "Webcam unavailable",
 	"webcamUnavailableDescription": "Your webcam could not start. Check your camera selection and permissions before the next take.",
+	"diskFull": "Disk full",
+	"recordingDiskFullDescription": "Recording stopped because the disk is full. Free up space before the next take.",
 	"pauseRecordingFailed": "Could not pause the recording",
 	"resumeRecordingFailed": "Could not resume the recording",
 	"recordingControlFailedDescription": "Try again, or stop the recording to keep what you’ve captured.",

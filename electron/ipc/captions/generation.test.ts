@@ -2,6 +2,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+	access: vi.fn(),
 	exec: vi.fn(),
 	readFile: vi.fn(),
 	stat: vi.fn(),
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	session: vi.fn(),
 	parakeet: vi.fn(),
 	managedModel: vi.fn(),
+	recordAppProcessDiagnostic: vi.fn(),
 }));
 vi.mock("node:child_process", () => ({
 	execFile: (...args: unknown[]) => {
@@ -26,7 +28,7 @@ vi.mock("node:child_process", () => ({
 }));
 vi.mock("node:fs/promises", () => ({
 	default: {
-		access: vi.fn().mockResolvedValue(undefined),
+		access: mocks.access,
 		readFile: mocks.readFile,
 		stat: mocks.stat,
 		rm: mocks.rm,
@@ -39,6 +41,9 @@ vi.mock("../project/session", () => ({ resolveRecordingSession: mocks.session })
 vi.mock("../recording/diagnostics", () => ({
 	getUsableCompanionAudioCandidates: mocks.companions,
 	getCompanionAudioStartDelayMs: mocks.delay,
+}));
+vi.mock("../register/exportDiagnostics", () => ({
+	recordAppProcessDiagnostic: mocks.recordAppProcessDiagnostic,
 }));
 vi.mock("../utils", () => ({ normalizeVideoSourcePath: (value: string) => value }));
 
@@ -68,6 +73,7 @@ const json = JSON.stringify({
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	mocks.access.mockReset().mockResolvedValue(undefined);
 	mocks.managedModel
 		.mockReset()
 		.mockResolvedValue({ id: "whisper-base", engine: "whisper", path: "/verified/base.bin" });
@@ -134,6 +140,78 @@ describe("caption generation pipeline", () => {
 			return { stderr: "" };
 		});
 		expect((await generateAutoCaptionsFromVideo(options)).cues[0].text).toBe("Hello world.");
+		expect(mocks.recordAppProcessDiagnostic).toHaveBeenCalledWith(
+			"warn",
+			expect.stringContaining(
+				'"source":"microphone audio sidecar","reason":"extraction-failed"',
+			),
+		);
+	});
+
+	it.each([
+		"",
+		"0:a:0",
+	])("reports no audio only for a missing FFmpeg stream (%s)", async (map) => {
+		mocks.exec.mockRejectedValue(
+			Object.assign(new Error("FFmpeg exited"), {
+				code: 234,
+				stderr: `Input #0, mov, from '/private/video.mp4':\r\nStream map '${map}' matches no streams.\r\n`,
+			}),
+		);
+		await expect(generateAutoCaptionsFromVideo(options)).rejects.toThrow("No audio was found");
+		expect(mocks.recordAppProcessDiagnostic).toHaveBeenCalledExactlyOnceWith(
+			"warn",
+			'[caption-audio] {"outcome":"failed","failures":[{"source":"recording","reason":"no-audio-stream","code":234}]}',
+		);
+		expect(whisperCalls()).toHaveLength(0);
+	});
+
+	it("reports an unreadable recording separately and omits its path", async () => {
+		mocks.access.mockImplementation(async (file: string) => {
+			if (file === options.videoPath)
+				throw Object.assign(new Error("Access denied to /private/video.mp4"), {
+					code: "EACCES",
+				});
+		});
+		await expect(generateAutoCaptionsFromVideo(options)).rejects.toThrow("could not read");
+		expect(mocks.recordAppProcessDiagnostic).toHaveBeenCalledExactlyOnceWith(
+			"warn",
+			'[caption-audio] {"outcome":"failed","failures":[{"source":"recording","reason":"source-unreadable","code":"EACCES"}]}',
+		);
+		expect(mocks.exec).not.toHaveBeenCalled();
+	});
+
+	it("reports an FFmpeg extraction failure even if another track has no audio", async () => {
+		mocks.companions.mockResolvedValue([
+			{
+				platform: "win32",
+				micPath: "/video.mic.wav",
+				systemPath: "/video.system.wav",
+				usablePaths: ["/video.mic.wav"],
+			},
+		]);
+		mocks.exec.mockImplementation(async (_file: string, args: string[]) => {
+			throw Object.assign(new Error("FFmpeg exited"), {
+				code: 1,
+				stderr: args.includes("/video.mic.wav")
+					? "Invalid data found when processing input /private/recording.mic.wav"
+					: "Stream map '' matches no streams.",
+			});
+		});
+		await expect(generateAutoCaptionsFromVideo(options)).rejects.toThrow(
+			"could not extract audio",
+		);
+		expect(mocks.recordAppProcessDiagnostic.mock.calls).toEqual([
+			[
+				"warn",
+				'[caption-audio] {"outcome":"failed","failures":[{"source":"microphone audio sidecar","reason":"extraction-failed","code":1}]}',
+			],
+			[
+				"warn",
+				'[caption-audio] {"outcome":"failed","failures":[{"source":"recording","reason":"no-audio-stream","code":1}]}',
+			],
+		]);
+		expect(whisperCalls()).toHaveLength(0);
 	});
 
 	it("extracts mono audio, transcribes, segments word timings and cleans up", async () => {

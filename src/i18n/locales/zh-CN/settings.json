@@ -156,7 +156,6 @@
 		"webcamCrop": "摄像头裁剪",
 		"webcamReactToZoom": "摄像头随缩放变化",
 		"webcamMirror": "镜像摄像头",
-		"showWebcam": "显示摄像头",
 		"webcamRoundness": "摄像头圆角",
 		"webcamShadow": "摄像头阴影",
 		"shadow": "阴影",
@@ -212,7 +211,8 @@
 		},
 		"webcamPreviewFrame": "边框",
 		"webcamFrameStandard": "标准",
-		"webcamFrameSoftBlur": "柔和模糊"
+		"webcamFrameSoftBlur": "柔和模糊",
+		"webcamFrameHide": "隐藏"
 	},
 	"sections": {
 		"scene": "场景",
@@ -292,11 +292,11 @@
 		"right": "右",
 		"openEditor": "打开裁剪编辑器",
 		"details": "裁剪详情",
-		"inlineHint": "拖动边缘或角落 · 按住 Shift 以裁剪为正方形",
 		"aspectRatio": "宽高比",
 		"ratioWidth": "宽度",
 		"ratioHeight": "高度",
-		"ratioHint": "选择预设或输入自定义比例（1:20 到 20:1）。",
+		"ratioHint": "输入 1:20 到 20:1 之间的比例，例如 16:9。",
+		"customRatio": "自定义",
 		"freeform": "自由",
 		"pixelFields": "像素"
 	},
@@ -544,6 +544,7 @@
 		"experimentalDescription": "在正式发布前接收预览版本。这些版本可能不稳定。关闭此选项可返回稳定版渠道；系统将提供下一个兼容的稳定版更新。",
 		"customMotion": "自定义 · 当前设置与这些预设不同。",
 		"languageDescription": "选择 Recordly 使用的语言。",
+		"languageSaveFailed": "已更改本次会话的语言，但 Recordly 无法保存此设置。",
 		"autoZoom": "自动为新录制的视频添加缩放",
 		"autoZoomDescription": "为新录制添加缩放效果。关闭此选项不会移除已有的缩放效果。",
 		"motionPresetScope": "应用预设会替换缩放时序、光标大小、平滑度和点击弹跳设置。可在下方预览各项运动效果。",

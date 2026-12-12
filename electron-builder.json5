@@ -74,15 +74,7 @@
       "to": "assets/wallpapers"
     }
   ],
-  "publish": [
-    {
-      "provider": "github",
-      "owner": "webadderallorg",
-      "repo": "Recordly",
-      "tagNamePrefix": "v",
-      "publishAutoUpdate": true
-    }
-  ],
+  "publish": null,
 
   "mac": {
     "hardenedRuntime": true,
@@ -129,7 +121,15 @@
     }
   },
   "dmg": {
-    "icon": "icons/icons/mac/icon.icns"
+    "icon": "icons/icons/mac/icon.icns",
+    // dmg-builder pairs dmg-background@2x.png into a Retina TIFF automatically.
+    "background": "build/dmg-background.png",
+    "iconSize": 100,
+    "iconTextSize": 13,
+    "contents": [
+      { "x": 180, "y": 200, "type": "file" },
+      { "x": 480, "y": 200, "type": "link", "path": "/Applications" }
+    ]
   },
   "linux": {
     "target": [

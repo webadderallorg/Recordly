@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { getSystemErrorMap } from "node:util";
 import type { SaveDialogOptions } from "electron";
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { nativeT } from "../../nativeI18n";
@@ -70,6 +71,34 @@ function getPartialExportDestinationPath(destinationPath: string) {
 }
 
 const MAX_IN_MEMORY_EXPORT_BYTES = 0x7fffffff;
+const systemErrorCodes = new Set(Array.from(getSystemErrorMap().values(), ([code]) => code));
+const exportFileSystemCalls = new Set(["close", "copyfile", "lstat", "mkdir", "open", "rename"]);
+type ExportDestinationKind = "volume-root" | "folder";
+
+function isVolumeRoot(directory: string) {
+	return directory === path.parse(directory).root;
+}
+
+function exportDestinationKind(destination: string): ExportDestinationKind {
+	return isVolumeRoot(path.dirname(destination)) ? "volume-root" : "folder";
+}
+
+function recordExportOutputFailure(
+	operationId: string,
+	destinationKind: ExportDestinationKind,
+	error: unknown,
+) {
+	const { code, syscall } = error instanceof Error ? (error as NodeJS.ErrnoException) : {};
+	void recordAppProcessDiagnostic(
+		"warn",
+		`[export-save] failed ${JSON.stringify({
+			operationId,
+			destinationKind,
+			code: code && systemErrorCodes.has(code) ? code : undefined,
+			syscall: syscall && exportFileSystemCalls.has(syscall) ? syscall : undefined,
+		})}`,
+	);
+}
 
 function getInMemoryExportTooLargeMessage(byteLength: number) {
 	if (byteLength <= MAX_IN_MEMORY_EXPORT_BYTES) {
@@ -79,8 +108,16 @@ function getInMemoryExportTooLargeMessage(byteLength: number) {
 	return "Export is too large for the legacy in-memory save path. Please retry with temp-file streaming enabled.";
 }
 
+async function ensureExportDirectory(destinationPath: string) {
+	const directory = path.dirname(destinationPath);
+	// On Windows, mkdir throws EPERM on volume roots even with recursive enabled.
+	if (!isVolumeRoot(directory)) {
+		await fs.mkdir(directory, { recursive: true });
+	}
+}
+
 export async function moveExportedTempFile(tempPath: string, destinationPath: string) {
-	await fs.mkdir(path.dirname(destinationPath), { recursive: true });
+	await ensureExportDirectory(destinationPath);
 	try {
 		await fs.rename(tempPath, destinationPath);
 		return;
@@ -1005,7 +1042,7 @@ export function registerExportHandlers() {
 				}
 
 				const resolvedPath = path.resolve(outputPath);
-				await fs.mkdir(path.dirname(resolvedPath), { recursive: true });
+				await ensureExportDirectory(resolvedPath);
 				await fs.writeFile(resolvedPath, Buffer.from(videoData));
 				const captionSidecarResult = await writeCaptionSidecarsBestEffort(
 					resolvedPath,
@@ -1077,11 +1114,13 @@ export function registerExportHandlers() {
 				};
 			}
 
+			let destinationKind: ExportDestinationKind | undefined;
 			try {
 				operation.step("prepare-output");
 				const sidecarPayload = parseCaptionSidecarPayload(payload.captionSidecar);
 				if (payload.outputPath) {
 					const resolvedPath = path.resolve(payload.outputPath);
+					destinationKind = exportDestinationKind(resolvedPath);
 					operation.step("write-output-file");
 					await moveExportedTempFile(tempPath, resolvedPath);
 					releaseOwnedExportPath(tempPath);
@@ -1135,13 +1174,15 @@ export function registerExportHandlers() {
 					};
 				}
 
+				const selectedPath = getSelectedExportPath(
+					result.filePath,
+					saveDialogOptions.defaultPath!,
+					fileName,
+				);
+				destinationKind = exportDestinationKind(selectedPath);
 				operation.step("write-output-file");
 				const destinationPath = await saveExportToAvailablePath(
-					getSelectedExportPath(
-						result.filePath,
-						saveDialogOptions.defaultPath!,
-						fileName,
-					),
+					selectedPath,
 					(destination) => moveExportedTempFile(tempPath, destination),
 					getCaptionSidecarExtensions(sidecarPayload),
 				);
@@ -1166,6 +1207,8 @@ export function registerExportHandlers() {
 				};
 			} catch (error) {
 				operation.finish("failed");
+				if (destinationKind)
+					recordExportOutputFailure(operation.id, destinationKind, error);
 				console.error("Failed to finalize exported video:", error);
 				return {
 					success: false,

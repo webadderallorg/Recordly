@@ -3,7 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type ExecFileCallback = (error: Error | null, stdout?: string, stderr?: string) => void;
+type ExecFileCallback = (
+	error: Error | null,
+	stdout?: string | { stdout: string; stderr: string },
+	stderr?: string,
+) => void;
 
 describe("getCompanionAudioFallbackPaths", () => {
 	let tempRoot: string;
@@ -53,7 +57,7 @@ describe("getCompanionAudioFallbackPaths", () => {
 			execFile: execFileMock,
 		}));
 		vi.doMock("../ffmpeg/binary", () => ({
-			getFfmpegBinaryPath: () => "ffmpeg",
+			getFfmpegBinaryPath: async () => "ffmpeg",
 			getFfprobeBinaryPath: () => "ffprobe",
 		}));
 	});
@@ -535,5 +539,65 @@ describe("getCompanionAudioFallbackPaths", () => {
 		);
 		const { validateRecordedVideo } = await import("./diagnostics");
 		await expect(validateRecordedVideo(videoPath)).rejects.toThrow(message);
+	});
+
+	it("validates the recording with an alternate FFmpeg after a Windows launch failure", async () => {
+		const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+		Object.defineProperty(process, "platform", { value: "win32" });
+		try {
+			const videoPath = path.join(tempRoot, "recording.mp4");
+			await fs.writeFile(videoPath, Buffer.alloc(2048));
+			const selectBinary = vi.fn((excluded?: string) =>
+				Promise.resolve(excluded ? "system-ffmpeg" : "bundled-ffmpeg"),
+			);
+			vi.doMock("../ffmpeg/binary", () => ({ getFfmpegBinaryPath: selectBinary }));
+			execFileMock
+				.mockImplementationOnce(() => {
+					throw Object.assign(new Error("spawn UNKNOWN"), {
+						syscall: "spawn",
+						code: "UNKNOWN",
+						errno: -4094,
+					});
+				})
+				.mockImplementationOnce(
+					(
+						_file: string,
+						_args: string[],
+						_options: unknown,
+						callback: ExecFileCallback,
+					) =>
+						callback(null, {
+							stdout: "",
+							stderr: "Duration: 00:00:02.00, Stream #0:0: Video: h264",
+						}),
+				);
+			const { validateRecordedVideo } = await import("./diagnostics");
+			await expect(validateRecordedVideo(videoPath)).resolves.toEqual({
+				fileSizeBytes: 2048,
+				durationSeconds: 2,
+			});
+			expect(selectBinary.mock.calls).toEqual([[], ["bundled-ffmpeg"]]);
+			expect(execFileMock.mock.calls.map(([file]) => file)).toEqual([
+				"bundled-ffmpeg",
+				"system-ffmpeg",
+			]);
+
+			const { drainAppProcessDiagnostics } = await import("../register/exportDiagnostics");
+			await drainAppProcessDiagnostics();
+			const logs: string[] = JSON.parse(
+				await fs.readFile(path.join(tempRoot, "app-diagnostics.json"), "utf8"),
+			);
+			expect(logs).toEqual([
+				expect.stringContaining(
+					'"stage":"validate-recording","source":"selected","code":"UNKNOWN"',
+				),
+				expect.stringContaining('"source":"fallback","outcome":"decoded"'),
+			]);
+			expect(logs.join("\n")).not.toContain(videoPath);
+		} finally {
+			const { drainAppProcessDiagnostics } = await import("../register/exportDiagnostics");
+			await drainAppProcessDiagnostics();
+			Object.defineProperty(process, "platform", platform);
+		}
 	});
 });

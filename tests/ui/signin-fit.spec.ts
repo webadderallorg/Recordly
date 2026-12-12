@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { openHomeAccount } from "./account-navigation";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 import { productionTest as test } from "./production";
 
@@ -67,8 +68,7 @@ async function openSignIn(page: Page, onboarding: boolean) {
 		}),
 	);
 	await page.goto(onboarding ? "/?windowType=onboarding" : "/?windowType=editor");
-	if (!onboarding)
-		await page.getByRole("button", { name: "Recordly account", exact: true }).click();
+	if (!onboarding) await openHomeAccount(page);
 	const dialog = page.getByRole("dialog", {
 		name: onboarding ? "Welcome to Recordly" : "Sign in to Recordly",
 		exact: true,

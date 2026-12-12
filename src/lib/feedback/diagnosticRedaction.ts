@@ -75,7 +75,13 @@ export function redactDiagnosticLogEntry(line: string): string {
 		let entry = prefix + JSON.stringify(fields);
 		if (event === "complete") {
 			// Retain the outcome even if JSON escaping makes the optional details too large.
-			for (const field of ["lastMediaFailure", "lastRecovery", "source", "reason"]) {
+			for (const field of [
+				"decodePlan",
+				"lastMediaFailure",
+				"lastRecovery",
+				"source",
+				"reason",
+			]) {
 				if (entry.length <= 1928) return entry;
 				delete fields[field];
 				entry = prefix + JSON.stringify(fields);

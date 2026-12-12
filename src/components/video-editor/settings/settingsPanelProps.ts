@@ -4,6 +4,7 @@ import type {
 	AnnotationRegion,
 	AnnotationType,
 	AutoCaptionSettings,
+	BlurMode,
 	CaptionCue,
 	CropRegion,
 	CursorClickEffectStyle,
@@ -119,6 +120,7 @@ export interface SettingsPanelProps {
 	onCursorIdleHideChange?: (settings: CursorIdleHideSettings) => void;
 	onCursorSwayChange?: (amount: number) => void;
 	borderRadius?: number;
+	defaultBorderRadius?: number;
 	onBorderRadiusChange?: (radius: number) => void;
 	webcam?: WebcamOverlaySettings;
 	webcamPreviewSrc?: string | null;
@@ -142,6 +144,7 @@ export interface SettingsPanelProps {
 	onAnnotationStyleChange?: (id: string, style: Partial<AnnotationRegion["style"]>) => void;
 	onAnnotationFigureDataChange?: (id: string, figureData: FigureData) => void;
 	onAnnotationBlurIntensityChange?: (id: string, intensity: number) => void;
+	onAnnotationBlurModeChange?: (id: string, mode: BlurMode) => void;
 	onAnnotationBlurColorChange?: (id: string, color: string) => void;
 	onAnnotationDelete?: (id: string) => void;
 	autoCaptions?: CaptionCue[];

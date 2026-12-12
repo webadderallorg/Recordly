@@ -31,15 +31,13 @@ export class AudioTranscodeProcessor extends OfflineAudioProcessor {
 			return false;
 		}
 
-		const audioStream =
-			typeof readEndSec === "number"
-				? demuxer.read("audio", 0, readEndSec)
-				: demuxer.read("audio");
-
 		let sourceTimestampOffsetUs: number | null = null;
 
 		return this.transcodeAudioStream(
-			audioStream as ReadableStream<EncodedAudioChunk>,
+			() =>
+				(typeof readEndSec === "number"
+					? demuxer.read("audio", 0, readEndSec)
+					: demuxer.read("audio")) as ReadableStream<EncodedAudioChunk>,
 			audioConfig,
 			muxer,
 			{
@@ -61,7 +59,7 @@ export class AudioTranscodeProcessor extends OfflineAudioProcessor {
 	}
 
 	protected async transcodeAudioStream(
-		audioStream: ReadableStream<EncodedAudioChunk>,
+		openAudioStream: () => ReadableStream<EncodedAudioChunk>,
 		audioConfig: AudioDecoderConfig,
 		muxer: VideoMuxer,
 		options: {
@@ -138,6 +136,7 @@ export class AudioTranscodeProcessor extends OfflineAudioProcessor {
 		};
 
 		const encodeSupport = await AudioEncoder.isConfigSupported(encodeConfig);
+		if (this.cancelled) return false;
 		if (!encodeSupport.supported) {
 			console.warn("[AudioProcessor] AAC encoding not supported, skipping audio");
 			return false;
@@ -166,7 +165,6 @@ export class AudioTranscodeProcessor extends OfflineAudioProcessor {
 		});
 
 		encoder.ondequeue = notifyCapacityAvailable;
-		encoder.configure(encodeConfig);
 
 		const decoder = new AudioDecoder({
 			output: (data: AudioData) => {
@@ -196,7 +194,6 @@ export class AudioTranscodeProcessor extends OfflineAudioProcessor {
 			},
 		});
 		decoder.ondequeue = notifyCapacityAvailable;
-		decoder.configure(audioConfig);
 
 		const hasInputBackpressure = () =>
 			decoder.decodeQueueSize > DECODE_BACKPRESSURE_LIMIT ||
@@ -206,7 +203,11 @@ export class AudioTranscodeProcessor extends OfflineAudioProcessor {
 		let reader: ReadableStreamDefaultReader<EncodedAudioChunk> | null = null;
 
 		try {
-			reader = audioStream.getReader();
+			encoder.configure(encodeConfig);
+			decoder.configure(audioConfig);
+			// A demuxer read starts work immediately. Open it only after codec setup so
+			// offline fallback never overlaps a stream that the fast path didn't consume.
+			reader = openAudioStream().getReader();
 			while (!this.cancelled) {
 				failIfNeeded();
 
@@ -261,11 +262,11 @@ export class AudioTranscodeProcessor extends OfflineAudioProcessor {
 
 			cleanupPendingFrames();
 
-			if (decoder.state === "configured") {
+			if (decoder.state !== "closed") {
 				decoder.close();
 			}
 
-			if (encoder.state === "configured") {
+			if (encoder.state !== "closed") {
 				encoder.close();
 			}
 		}

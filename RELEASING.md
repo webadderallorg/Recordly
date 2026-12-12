@@ -15,13 +15,50 @@ When you publish a GitHub release tagged like `v1.2.3`, `.github/workflows/relea
 - build and sign the Windows NSIS installer
 - build the Linux AppImage
 - publish installer artifacts and auto-update metadata files to the GitHub release
-- dispatch the Homebrew tap workflow after the release assets are available
+- dispatch the Homebrew and WinGet workflows after the latest stable release assets are available
 
-The packaged app then checks GitHub Releases for:
+Stable release packages check GitHub Releases for:
 
 - `latest-mac.yml`
 - `latest.yml`
 - `latest-linux.yml`
+
+## Official binary profile
+
+For a stable release using the [official desktop licence](build/recordly-official-license.txt)
+from the tagged source, add this line to the GitHub release description before publishing:
+
+```html
+<!-- release-profile: official -->
+```
+
+Use a new tag for the first official build. Rebuilding an existing tag uses the same
+marker. The workflow records the official profile as a release asset to prevent
+switching licence profiles on a tag during a rebuild.
+The official profile bundles the terms alongside the existing third-party notices and
+source materials. The Windows NSIS installer also displays the terms.
+
+Official installations use the same stable update feed as earlier AGPL installations.
+Publish official 2.0 as GitHub's **Latest** release so older stable clients can discover
+the in-place update. To stage the release, run **Publish Release** manually against
+the official draft, verify its installers and update metadata, then publish it as
+Latest. The publish event checks the staged assets against their uploaded checksums
+and preserves them. To rebuild, run **Publish Release** manually again. Explain the
+licence change in the GitHub release notes.
+
+Official builds follow stable releases even if the previous install opted into betas.
+Keep future production stable releases on the official build profile. The release
+workflow skips the existing Homebrew and WinGet update dispatch and Linux AppImage
+zsync feed for official builds. Local builds use AGPL and have no automatic update feed
+by default.
+
+For a local packaging test, set `RECORDLY_RELEASE_PROFILE=official` and
+pass `--config electron-builder.release.cjs --publish never`
+to Electron Builder. To get official-profile test installers from GitHub Actions,
+run **Build Electron App** on the branch you want to test and select `official`
+under **Desktop licence to package in the test build**. This workflow uploads
+Actions artifacts without publishing a release. The Store workflow has its own
+packaging configuration.
 
 ## Required GitHub secrets
 
@@ -57,16 +94,27 @@ Set these repository secrets:
 
 These should point to an Authenticode code-signing certificate exported as `.p12` and then base64-encoded.
 
-### Homebrew tap automation
+### Homebrew and WinGet automation
 
-Set this repository secret if you want the cask PR to open automatically:
+After uploading the assets for the latest published stable release, the release
+workflow dispatches both publishers with that release's tag. To retry a channel,
+dispatch its workflow with the same tag. Drafts, prereleases, and older stable
+releases do not update either package manager.
 
-- `HOMEBREW_TAP_TOKEN`
+Set these repository secrets for automatic package-manager PRs:
+
+- `HOMEBREW_TAP_TOKEN` with Contents and Pull requests write access to the tap
+  repository. The Homebrew workflow downloads Recordly assets using its own
+  repository token.
+- `WINGET_ACC_TOKEN` with the WinGet Releaser's required `public_repo` scope and
+  write access to the `winget-pkgs` fork. The `Webadderall.Recordly` package already
+  exists in the community repository.
 
 Optional repository variables:
 
-- `HOMEBREW_TAP_REPO`
+- `HOMEBREW_TAP_REPO` (defaults to `webadderall/homebrew-tap`)
 - `HOMEBREW_TAP_AUTO_MERGE`
+- `WINGET_FORK_OWNER` (defaults to `webadderall`, the owner of the existing fork)
 
 ## Release flow
 

@@ -16,6 +16,7 @@ import {
 interface CloudShareCapacityInput {
 	authToken?: string;
 	accountId?: string;
+	plan?: "free" | "pro";
 	accountVersion: RefObject<number>;
 	uploadId?: string;
 	activeUploadAccountVersion: RefObject<number | undefined>;
@@ -25,6 +26,7 @@ interface CloudShareCapacityInput {
 export function useCloudShareCapacity({
 	authToken,
 	accountId,
+	plan,
 	accountVersion,
 	uploadId,
 	activeUploadAccountVersion,
@@ -41,7 +43,7 @@ export function useCloudShareCapacity({
 
 	const [capacityIdentity, setCapacityIdentity] = useState<string>();
 
-	const currentCapacityIdentity = `${accountId ?? ""}:${authToken ?? ""}`;
+	const currentCapacityIdentity = `${accountId ?? ""}:${authToken ?? ""}:${plan ?? ""}`;
 
 	const verifiedCapacity = capacityIdentity === currentCapacityIdentity ? capacity : null;
 
@@ -229,7 +231,8 @@ export function useCloudShareCapacity({
 		setCapacityIdentity,
 		currentCapacityIdentity,
 		verifiedCapacity: verifiedCapacity?.available ?? null,
-		recordingQuota: verifiedCapacity?.recordingQuota ?? null,
+		canUpgrade: verifiedCapacity?.canUpgrade === true,
+		recordingLimitReached: verifiedCapacity?.recordingLimitReached === true,
 		signInRequired,
 		sessionRecovery,
 		recoverSession,

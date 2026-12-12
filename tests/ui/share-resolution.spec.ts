@@ -31,7 +31,7 @@ test("upgrade modal explains shared video quality", async ({ page }, testInfo) =
 		dialog
 			.getByRole("list", { name: "Your Plus benefits" })
 			.getByRole("listitem")
-			.filter({ hasText: "Play cloud videos in clear FHD" }),
+			.filter({ hasText: "Unlimited links with 1080p playback" }),
 	).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath("share-quality-upgrade.png") });
 });

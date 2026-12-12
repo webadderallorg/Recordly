@@ -58,7 +58,149 @@ describe("getOrderedSupportedMp4EncoderCandidates", () => {
 });
 
 describe("high-resolution MP4 support", () => {
-	afterEach(() => vi.unstubAllGlobals());
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	it("keeps the requested dimensions by trying software after a stalled hardware probe", async () => {
+		vi.useFakeTimers();
+		const probe = vi.fn(async (config: VideoEncoderConfig) => {
+			if (config.hardwareAcceleration === "prefer-hardware")
+				return new Promise<never>(() => {});
+			return { supported: true, config };
+		});
+		vi.stubGlobal("VideoEncoder", { isConfigSupported: probe });
+		const options = {
+			width: 1920,
+			height: 1008,
+			frameRate: 30,
+			getBitrate: () => 8_000_000,
+		};
+		const result = probeSupportedMp4Dimensions(options);
+		await vi.advanceTimersByTimeAsync(8_000);
+		await expect(result).resolves.toMatchObject({
+			width: 1920,
+			height: 1008,
+			capped: false,
+			encoderPath: {
+				hardwareAcceleration: "prefer-software",
+				hardwareProbeTimedOut: true,
+			},
+		});
+		expect(probe).toHaveBeenCalledTimes(2);
+
+		// A later export can use hardware once the driver responds again.
+		probe.mockImplementation(async (config) => ({ supported: true, config }));
+		await expect(probeSupportedMp4Dimensions(options)).resolves.toMatchObject({
+			encoderPath: { hardwareAcceleration: "prefer-hardware" },
+		});
+		expect(probe).toHaveBeenCalledTimes(3);
+		expect(probe.mock.lastCall?.[0].hardwareAcceleration).toBe("prefer-hardware");
+	});
+
+	it("reports a software timeout instead of searching smaller dimensions", async () => {
+		vi.useFakeTimers();
+		const probe = vi.fn(() => new Promise<never>(() => {}));
+		vi.stubGlobal("VideoEncoder", { isConfigSupported: probe });
+		const result = probeSupportedMp4Dimensions({
+			width: 1920,
+			height: 1080,
+			frameRate: 30,
+			getBitrate: () => 8_000_000,
+		});
+		const failure = expect(result).rejects.toMatchObject({
+			name: "TimeoutError",
+			message: expect.stringContaining("prefer-software"),
+		});
+		await vi.advanceTimersByTimeAsync(16_000);
+		await failure;
+		expect(probe).toHaveBeenCalledTimes(2);
+	});
+
+	it("searches smaller software-supported sizes after a full-size hardware timeout", async () => {
+		vi.useFakeTimers();
+		const probe = vi.fn(async (config: VideoEncoderConfig) => {
+			if (config.hardwareAcceleration === "prefer-hardware")
+				return new Promise<never>(() => {});
+			return { supported: config.width <= 1920, config };
+		});
+		vi.stubGlobal("VideoEncoder", { isConfigSupported: probe });
+		const result = probeSupportedMp4Dimensions({
+			width: 3840,
+			height: 2144,
+			frameRate: 30,
+			getBitrate: () => 12_000_000,
+		});
+		await vi.advanceTimersByTimeAsync(8_000);
+		await expect(result).resolves.toMatchObject({
+			width: 1920,
+			height: 1072,
+			capped: true,
+			encoderPath: { hardwareAcceleration: "prefer-software", hardwareProbeTimedOut: true },
+		});
+		const hardwareProbes = probe.mock.calls.filter(
+			([config]) => config.hardwareAcceleration === "prefer-hardware",
+		);
+		expect(hardwareProbes).toHaveLength(1);
+		expect(hardwareProbes[0][0].width).toBe(3840);
+	});
+
+	it("reports the original hardware timeout if software cannot encode any size", async () => {
+		vi.useFakeTimers();
+		const probe = vi.fn(async (config: VideoEncoderConfig) => {
+			if (config.hardwareAcceleration === "prefer-hardware")
+				return new Promise<never>(() => {});
+			return { supported: false, config };
+		});
+		vi.stubGlobal("VideoEncoder", { isConfigSupported: probe });
+		const result = probeSupportedMp4Dimensions({
+			width: 1920,
+			height: 1096,
+			frameRate: 30,
+			getBitrate: () => 8_000_000,
+		});
+		const failure = expect(result).rejects.toMatchObject({
+			name: "TimeoutError",
+			message: `Video encoder support check timed out (avc1.640033, prefer-hardware)`,
+		});
+		await vi.advanceTimersByTimeAsync(8_000);
+		await failure;
+		expect(probe.mock.calls.some(([config]) => config.width < 1920)).toBe(true);
+		expect(
+			probe.mock.calls.filter(
+				([config]) => config.hardwareAcceleration === "prefer-hardware",
+			),
+		).toHaveLength(1);
+	});
+
+	it("does not restart a stalled hardware check at each candidate size", async () => {
+		vi.useFakeTimers();
+		const probe = vi.fn(async (config: VideoEncoderConfig) => {
+			if (config.width === 3500) return { supported: false, config };
+			if (config.hardwareAcceleration === "prefer-hardware")
+				return new Promise<never>(() => {});
+			return { supported: config.width <= 1800, config };
+		});
+		vi.stubGlobal("VideoEncoder", { isConfigSupported: probe });
+		const result = probeSupportedMp4Dimensions({
+			width: 3500,
+			height: 1968,
+			frameRate: 30,
+			getBitrate: () => 11_000_000,
+		});
+		await vi.advanceTimersByTimeAsync(8_000);
+		await expect(result).resolves.toMatchObject({
+			width: 1798,
+			capped: true,
+			encoderPath: { hardwareAcceleration: "prefer-software", hardwareProbeTimedOut: true },
+		});
+		const scaledHardwareProbes = probe.mock.calls.filter(
+			([config]) => config.width < 3500 && config.hardwareAcceleration === "prefer-hardware",
+		);
+		expect(scaledHardwareProbes).toHaveLength(1);
+	});
+
 	it("tries level 5.2 at 4K/60 before reducing the source dimensions", async () => {
 		const probe = vi.fn(async (config: VideoEncoderConfig) => ({
 			supported: config.codec === "avc1.640034",

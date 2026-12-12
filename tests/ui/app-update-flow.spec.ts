@@ -3,27 +3,27 @@ import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 test.setTimeout(90000);
 
-test("update available is a red header button to the right of the account in editor and Home", async ({
+test("update available stays at the right edge of the editor and Home headers", async ({
 	page,
 }) => {
 	await installDesktopBridge(page);
 	await page.goto("/?windowType=editor");
 	const editor = page.locator(".editor-header");
 	await expect(editor).toBeVisible({ timeout: 60000 });
-	async function checkPlacement(header: typeof editor) {
-		const account = await header
-			.getByRole("button", { name: "Recordly account", exact: true })
+	async function checkPlacement(header: typeof editor, precedingButton: string) {
+		const preceding = await header
+			.getByRole("button", { name: precedingButton, exact: true })
 			.boundingBox();
 		const button = header.getByRole("button", { name: "Update available", exact: true });
 		await expect(button).toBeVisible();
 		await expect(button).toHaveClass(/button--danger/);
 		const bounds = await button.boundingBox();
 		const frame = await header.boundingBox();
-		expect(bounds!.x).toBeGreaterThanOrEqual(account!.x + account!.width);
+		expect(bounds!.x).toBeGreaterThanOrEqual(preceding!.x + preceding!.width);
 		expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(frame!.x + frame!.width);
 		expect(frame!.height).toBe(56);
 	}
-	await checkPlacement(editor);
+	await checkPlacement(editor, "Publish");
 	await expect(page.locator(".app-update-banner")).toHaveCount(0);
 	await page.screenshot({
 		path: test.info().outputPath("editor-update-available.png"),
@@ -33,7 +33,7 @@ test("update available is a red header button to the right of the account in edi
 	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 	await expect(home).toBeVisible();
 	await expect(home).not.toHaveAttribute("data-entering");
-	await checkPlacement(home.locator(".app-frame-header"));
+	await checkPlacement(home.locator(".app-frame-header"), "Recordly account");
 	await home.getByRole("button", { name: "Update available", exact: true }).screenshot({
 		path: test.info().outputPath("home-update-button.png"),
 		animations: "disabled",

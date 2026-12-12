@@ -34,6 +34,13 @@
 	font-weight: 100 1000;
 	font-display: swap;
 }
+@font-face {
+	font-family: Inter;
+	src: url("./assets/fonts/inter/Inter-Variable.woff2") format("woff2");
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+}
 
 /* Layout aliases only. All component colors and styling come from HeroUI's default theme. */
 @theme inline {
@@ -190,9 +197,6 @@
 	.editor-header-end {
 		gap: 4px;
 	}
-	.editor-header-start > [role="separator"] {
-		margin-inline: 8px;
-	}
 	.editor-header .editor-header-icon-button {
 		width: 36px;
 		min-width: 36px;
@@ -207,6 +211,39 @@
 }
 .editor-playback {
 	container-type: inline-size;
+}
+.editor-timeline-zoom-slider {
+	display: grid;
+	align-items: center;
+	width: clamp(42px, 11cqi, 76px);
+	height: 28px;
+	padding-inline: 5px;
+	cursor: pointer;
+	touch-action: pan-y;
+}
+.editor-timeline-zoom-slider[aria-disabled="true"] {
+	opacity: 0.5;
+	cursor: default;
+}
+.editor-timeline-zoom-track {
+	position: relative;
+	height: 2px;
+	border-radius: 999px;
+	background: color-mix(in oklab, var(--foreground) 32%, transparent);
+}
+.editor-timeline-zoom-fill {
+	height: 100%;
+	border-radius: inherit;
+	background: var(--foreground);
+}
+.editor-timeline-zoom-thumb {
+	position: absolute;
+	top: 50%;
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	background: var(--foreground);
+	transform: translate(-50%, -50%);
 }
 .editor-playback-resolution {
 	align-items: center;
@@ -319,7 +356,7 @@
 
 /* Keep dismissal visible on actionable error toasts, including when the pointer is elsewhere. */
 .toast--danger:is([data-frontmost="true"], [data-expanded="true"]):not([data-exiting="true"])
-	.toast__close-button {
+.toast__close-button {
 	pointer-events: auto;
 	opacity: 1;
 }

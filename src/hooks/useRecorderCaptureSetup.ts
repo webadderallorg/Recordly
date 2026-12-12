@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
+import { isFixedRegionSource, isWindowCaptureSource } from "@/shared/captureSourceKind";
 import { LINUX_PORTAL_SOURCE_ID } from "./browserScreenCapture";
 import { shouldUseNativeWindowsCaptureForSource } from "./recorderCaptureOptions";
 import type { RecorderServices } from "./recorderContext";
@@ -145,17 +146,28 @@ export function useRecorderCaptureSetup(
 			);
 			pendingNativeCleanupPath.current = null;
 		}
-		const platform = await window.electronAPI.getPlatform();
+		const [platform, selectedSource] = await Promise.all([
+			window.electronAPI.getPlatform(),
+			window.electronAPI.getSelectedSource(),
+		]);
 		hideEditorOverlayCursorByDefault.current = false;
-		const selectedSource = await window.electronAPI.getSelectedSource();
 		if (!selectedSource) {
 			alert(translate("notifications.selectSource", "Please select a source to record"));
 			return null;
 		}
-		captureSourceKind.current =
-			selectedSource.sourceType === "window" || selectedSource.id?.startsWith("window:")
-				? "window"
-				: "screen";
+		const fixedRegion = isFixedRegionSource(selectedSource);
+		captureSourceKind.current = isWindowCaptureSource(selectedSource) ? "window" : "screen";
+
+		// The availability probe does not depend on permissions, so overlap the two.
+		const nativeWindowsCheck =
+			platform === "win32" &&
+			!fixedRegion &&
+			shouldUseNativeWindowsCaptureForSource(selectedSource) &&
+			typeof window.electronAPI.isNativeWindowsCaptureAvailable === "function"
+				? window.electronAPI.isNativeWindowsCaptureAvailable()
+				: null;
+		// Awaited below; this only keeps an early return from leaving a rejection unhandled.
+		nativeWindowsCheck?.catch(() => undefined);
 
 		const permissionsReady = await preparePermissions();
 		if (!permissionsReady) {
@@ -174,15 +186,10 @@ export function useRecorderCaptureSetup(
 				selectedSource.id?.startsWith("area:")) &&
 			typeof window.electronAPI.startNativeScreenRecording === "function";
 
-		let useNativeWindowsCapture = false;
-		if (
-			platform === "win32" &&
-			shouldUseNativeWindowsCaptureForSource(selectedSource) &&
-			typeof window.electronAPI.isNativeWindowsCaptureAvailable === "function"
-		) {
+		let useNativeWindowsCapture = platform === "win32" && fixedRegion;
+		if (nativeWindowsCheck) {
 			try {
-				const nativeWindowsResult =
-					await window.electronAPI.isNativeWindowsCaptureAvailable();
+				const nativeWindowsResult = await nativeWindowsCheck;
 				useNativeWindowsCapture = nativeWindowsResult.available;
 				if (!useNativeWindowsCapture && !hasShownNativeWindowsFallbackToast.current) {
 					void logNativeCaptureDiagnostics("is-native-windows-capture-available");

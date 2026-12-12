@@ -47,11 +47,11 @@ test("dragging a project preview assigns a folder once, persists, and never open
 	await preview.dragTo(target);
 	await preview.dragTo(home.locator('[data-project-drop-target="favorites"]'));
 	const stored = await page.evaluate(() =>
-		JSON.parse(localStorage.getItem("recordly.project-folders.v1")!),
+		window.electronAPI.getAppSetting("recordly.project-folders.v1"),
 	);
-	expect(stored.map((folder: { paths: string[] }) => folder.paths)).toEqual([
-		["/projects/demo.recordly"],
-		["/projects/demo.recordly"],
+	expect(stored).toMatchObject([
+		{ paths: ["/projects/demo.recordly"] },
+		{ paths: ["/projects/demo.recordly"] },
 	]);
 	await home.getByRole("button", { name: "Tutorials", exact: true }).click();
 	await expect(preview).toBeVisible();
@@ -65,7 +65,7 @@ test("dragging a project preview assigns a folder once, persists, and never open
 		}
 	});
 	expect(
-		await page.evaluate(() => JSON.parse(localStorage.getItem("recordly.project-folders.v1")!)),
+		await page.evaluate(() => window.electronAPI.getAppSetting("recordly.project-folders.v1")),
 	).toEqual(stored);
 	await home.getByRole("button", { name: "Home", exact: true }).click();
 	await home.getByRole("button", { name: "Select projects" }).click();

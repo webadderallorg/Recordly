@@ -1,23 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { loadAppSetting, saveAppSetting } from "@/lib/appSettings";
-import { hasSkippedOnboardingSignIn } from "@/lib/auth/onboardingSignIn";
 import { hasRequiredRecordingPermissions } from "@/lib/recordingPermissions";
 import { OnboardingController } from "./OnboardingController";
 import { RecordingPermissionsDialog } from "./RecordingPermissionsDialog";
 import { useRecordlyAuth } from "./useRecordlyAuth";
 
-function AccountOnboarding() {
-	const auth = useRecordlyAuth();
-	const query = new URLSearchParams(window.location.search);
-	const startup = query.get("startup") === "1";
-	const withIntro = query.get("welcomeSoundtrack") === "intro";
-	const [showOnboarding, setShowOnboarding] = useState(!startup || withIntro);
-	const [initialPermissions, setInitialPermissions] = useState(false);
-	const { loading, callbackActivity, callbackVersion, isCallbackPending, user } = auth;
-	const hasAccountAccess = Boolean(user) || hasSkippedOnboardingSignIn();
-
-	const finishStartup = useCallback(async () => {
-		if (isCallbackPending()) return false;
+function useFinishStartup(isCallbackPending: () => boolean) {
+	const finishing = useRef(false);
+	return useCallback(async () => {
+		if (finishing.current || isCallbackPending()) return false;
+		finishing.current = true;
 		const pendingKey = "recordly.onboarding.permissionsRequested";
 		const permissionsRequested = loadAppSetting<boolean>(pendingKey) === true;
 		if (permissionsRequested) saveAppSetting(pendingKey, false);
@@ -27,41 +19,20 @@ function AccountOnboarding() {
 			console.error("[onboarding] Could not open the recording HUD.", error);
 		}
 		if (permissionsRequested) saveAppSetting(pendingKey, true);
+		finishing.current = false;
 		return false;
 	}, [isCallbackPending]);
+}
+
+function AccountOnboarding({ startup, withIntro }: { startup: boolean; withIntro: boolean }) {
+	const auth = useRecordlyAuth();
+	const [showOnboarding, setShowOnboarding] = useState(!startup || withIntro);
+	const finishStartup = useFinishStartup(auth.isCallbackPending);
 
 	useEffect(() => {
-		if (showOnboarding || loading || callbackActivity.pending) return;
-		if (
-			!hasAccountAccess ||
-			callbackVersion > 0 ||
-			loadAppSetting<boolean>("recordly.onboarding.v1.seen") !== true
-		) {
+		if (!showOnboarding && !auth.loading && !auth.callbackActivity.pending)
 			setShowOnboarding(true);
-			return;
-		}
-		let cancelled = false;
-		void hasRequiredRecordingPermissions()
-			.catch(() => false)
-			.then(async (granted) => {
-				if (cancelled || isCallbackPending()) return;
-				if (granted && (await finishStartup())) return;
-				if (cancelled || isCallbackPending()) return;
-				setInitialPermissions(true);
-				setShowOnboarding(true);
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, [
-		showOnboarding,
-		loading,
-		callbackActivity,
-		callbackVersion,
-		hasAccountAccess,
-		finishStartup,
-		isCallbackPending,
-	]);
+	}, [showOnboarding, auth.loading, auth.callbackActivity.pending]);
 
 	useEffect(() => {
 		if (startup && !withIntro && showOnboarding)
@@ -78,7 +49,6 @@ function AccountOnboarding() {
 			callbackError={auth.callbackError}
 			authenticationVersion={auth.callbackVersion}
 			authCallbackPending={auth.callbackActivity.pending}
-			initialPermissions={initialPermissions}
 			finishStartup={startup ? finishStartup : undefined}
 			onUnlockSavedSignIn={
 				!import.meta.env.DEV && auth.savedSignInLocked
@@ -90,13 +60,54 @@ function AccountOnboarding() {
 	);
 }
 
+function StartupPermissions() {
+	const { callbackActivity, isCallbackPending } = useRecordlyAuth();
+	const finishStartup = useFinishStartup(isCallbackPending);
+	const [showPermissions, setShowPermissions] = useState(false);
+
+	useEffect(() => {
+		if (showPermissions || callbackActivity.pending) return;
+		let cancelled = false;
+		void hasRequiredRecordingPermissions()
+			.catch(() => false)
+			.then(async (granted) => {
+				if (cancelled || isCallbackPending()) return;
+				if (granted && (await finishStartup())) return;
+				if (!cancelled && !isCallbackPending()) setShowPermissions(true);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [showPermissions, callbackActivity, finishStartup, isCallbackPending]);
+
+	useEffect(() => {
+		if (showPermissions) void window.electronAPI.resolveStartupOnboarding("show");
+	}, [showPermissions]);
+
+	if (!showPermissions) return null;
+	return (
+		<RecordingPermissionsDialog
+			open
+			standalone
+			persistRequest={false}
+			finishDisabled={callbackActivity.pending}
+			onClose={() => void window.electronAPI.closeOnboardingWindow()}
+			onFinish={() => void finishStartup()}
+		/>
+	);
+}
+
 export default function OnboardingWindow() {
-	const permissionsOnly =
-		new URLSearchParams(window.location.search).get("permissionsOnly") === "1";
+	const query = new URLSearchParams(window.location.search);
+	const startup = query.get("startup") === "1";
+	const permissionsOnly = query.get("permissionsOnly") === "1";
+	const withIntro = query.get("welcomeSoundtrack") === "intro";
 	const close = () => void window.electronAPI.closeOnboardingWindow();
 	return (
 		<div className="relative h-screen w-screen overflow-hidden bg-editor-bg text-foreground">
-			{permissionsOnly ? (
+			{permissionsOnly && startup ? (
+				<StartupPermissions />
+			) : permissionsOnly ? (
 				<RecordingPermissionsDialog
 					open
 					standalone
@@ -105,7 +116,7 @@ export default function OnboardingWindow() {
 					onFinish={close}
 				/>
 			) : (
-				<AccountOnboarding />
+				<AccountOnboarding startup={startup} withIntro={withIntro} />
 			)}
 		</div>
 	);

@@ -167,7 +167,7 @@ export function useWebcamPreviewOverlay({
 			}
 
 			try {
-				capture = await acquireWebcamCapture(webcamDeviceId);
+				capture = await acquireWebcamCapture(webcamDeviceId, "preview");
 
 				if (!mounted) {
 					capture.release();

@@ -16,6 +16,7 @@ import {
 	toCursorSwaySliderValue,
 } from "@/components/video-editor/videoPlayback/cursorSway";
 import { cn } from "@/lib/utils";
+import styles from "./CursorAppearancePreviews.module.css";
 import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
 import type { useCursorSettings } from "./useCursorSettings";
 import { useSettingsTranslations } from "./useSettingsTranslations";
@@ -100,10 +101,7 @@ export function CursorSettings(props: Props) {
 		onCursorSwayChange,
 	} = props;
 	const { te, tSettings, formatNumber } = useSettingsTranslations();
-	const defaultCursorLabel = tSettings(
-		"effects.alwaysUsePointerCursor",
-		"Always use default cursor",
-	);
+	const pointerCursorLabel = tSettings("effects.alwaysUsePointerCursor", "Always use pointer");
 	const { lastCursorBounceStrength, cursorPreviewUrls, cursorStyleOptions } = props.cursor;
 	const renderCursorChoice = (option: (typeof cursorStyleOptions)[number]) => (
 		<ChoiceItem
@@ -147,9 +145,9 @@ export function CursorSettings(props: Props) {
 			)}
 			<div className="flex flex-col gap-3">
 				<label className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-					<span>{defaultCursorLabel}</span>
+					<span>{pointerCursorLabel}</span>
 					<Switch
-						aria-label={defaultCursorLabel}
+						aria-label={pointerCursorLabel}
 						checked={alwaysUsePointerCursor}
 						onCheckedChange={onAlwaysUsePointerCursorChange}
 					/>
@@ -159,7 +157,7 @@ export function CursorSettings(props: Props) {
 						type="single"
 						value={cursorStyle}
 						onValueChange={selectCursorStyle}
-						className="grid grid-cols-4 gap-2"
+						className={cn("grid grid-cols-4 gap-2", styles.cursorStyleGrid)}
 						aria-label={tSettings("effects.cursorStyle", "Cursor Style")}
 					>
 						{cursorStyleOptions.map(renderCursorChoice)}

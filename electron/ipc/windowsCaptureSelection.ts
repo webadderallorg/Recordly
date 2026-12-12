@@ -1,3 +1,5 @@
+import { isAreaCaptureSource, isWindowCaptureSource } from "../../src/shared/captureSourceKind";
+
 export type WindowsCaptureSourceArea = {
 	x: number;
 	y: number;
@@ -91,14 +93,6 @@ function parseDesktopCapturerWindowHandle(sourceId?: string) {
 	return Number.isFinite(handle) && handle > 0 ? handle : null;
 }
 
-function isWindowCaptureSource(source: WindowsCaptureSourceLike | null | undefined) {
-	return source?.sourceType === "window" || source?.id?.startsWith("window:") === true;
-}
-
-function isAreaCaptureSource(source: WindowsCaptureSourceLike | null | undefined) {
-	return source?.sourceType === "area" || source?.id?.startsWith("area:") === true;
-}
-
 /**
  * Converts a display-relative area from DIP to even physical pixels using that
  * display's scale, so the recording maps onto screen pixels one to one and is
@@ -180,7 +174,6 @@ export function resolveWindowsCaptureTarget(
 		};
 	}
 
-	const resolvedDisplay = resolveWindowsCaptureDisplay(source, allDisplays, primaryDisplay);
 	if (isAreaCaptureSource(source)) {
 		// An area is anchored to the display it was drawn on. When that display
 		// is no longer connected, invalidate the pick instead of converting the
@@ -205,6 +198,6 @@ export function resolveWindowsCaptureTarget(
 	}
 	return {
 		kind: "display",
-		...resolvedDisplay,
+		...resolveWindowsCaptureDisplay(source, allDisplays, primaryDisplay),
 	};
 }

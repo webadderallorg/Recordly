@@ -79,6 +79,21 @@ describe("registerNativeStart", () => {
 		Object.defineProperty(process, "platform", originalPlatform);
 	});
 
+	it("lets the Windows capture helper bring the selected window to the foreground", async () => {
+		Object.defineProperty(process, "platform", { value: "win32" });
+		const selectedWindow = { id: "window:42:0", name: "Selected window" };
+
+		await getStartHandler()(trustedEvent, selectedWindow);
+
+		expect(mocks.beginHudCaptureProtection).toHaveBeenCalledOnce();
+		expect(mocks.startWindowsCapture).toHaveBeenCalledWith(
+			expect.anything(),
+			selectedWindow,
+			undefined,
+		);
+		expect(mocks.bringSelectedWindowForward).not.toHaveBeenCalled();
+	});
+
 	it.each([
 		"false",
 		"true",

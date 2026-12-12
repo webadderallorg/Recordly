@@ -6,6 +6,7 @@ import {
 	type EditorPreferencesPatch,
 	saveEditorPreferences,
 } from "../editorPreferences";
+import { isWindowsWindowRecording } from "../projectPersistenceUtils";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { CaptureSourceKind } from "../types";
 
@@ -106,6 +107,12 @@ export function useEditorPreferencesPersistence({
 				) {
 					changes[captureSourceKind === "window" ? "windowPadding" : "screenPadding"] =
 						current.padding;
+				}
+			} else if (key === "borderRadius") {
+				if (current.borderRadius !== previous.borderRadius) {
+					changes[
+						isWindowsWindowRecording(captureSourceKind) ? "windowBorderRadius" : key
+					] = current.borderRadius;
 				}
 			} else if (JSON.stringify(current[key]) !== JSON.stringify(previous[key])) {
 				Object.assign(changes, { [key]: current[key] });

@@ -3,31 +3,21 @@ import { invertCursorPixelData } from "./cursorAssetRasterization";
 import { hasBakedCursorShadow } from "./cursorRenderConfig";
 import { cursorSetAssets, getCursorStyleSizeMultiplier } from "./uploadedCursorAssets";
 
-describe("Windows system cursor assets", () => {
-	it("uses the native 32px cursor hotspots", () => {
-		expect(cursorSetAssets.windows11.arrow.fallbackAnchor).toEqual({ x: 0, y: 0 });
-		expect(cursorSetAssets.windows11.pointer.fallbackAnchor).toEqual({ x: 6 / 32, y: 0 });
-		expect(cursorSetAssets.windows11["resize-ew"].fallbackAnchor).toEqual({
-			x: 11 / 32,
-			y: 4 / 32,
-		});
-		expect(cursorSetAssets.windows11["resize-ns"].fallbackAnchor).toEqual({
-			x: 4 / 32,
-			y: 11 / 32,
-		});
-		expect(cursorSetAssets.windows11["not-allowed"].fallbackAnchor).toEqual({
-			x: 8 / 32,
-			y: 8 / 32,
-		});
-		expect(cursorSetAssets.windows11.move.fallbackAnchor).toEqual({ x: 11 / 32, y: 11 / 32 });
-		expect(cursorSetAssets.windows11["resize-nwse"].fallbackAnchor).toEqual({
-			x: 8 / 32,
-			y: 8 / 32,
-		});
-		expect(cursorSetAssets.windows11["resize-nesw"].fallbackAnchor).toEqual({
-			x: 8 / 32,
-			y: 8 / 32,
-		});
+describe("Windows 11 cursor assets", () => {
+	it.each([
+		["arrow", 10, 7],
+		["pointer", 14.6156, 6.25977],
+		["resize-ew", 16.25, 15.6324],
+		["resize-ns", 15.5, 15.92855],
+		["not-allowed", 16, 16],
+		["move", 16.25, 16.25],
+		["resize-nwse", 15.77815, 15.77815],
+		["resize-nesw", 15.77815, 15.77815],
+	] as const)("preserves the %s artwork hotspot", (key, x, y) => {
+		const asset = cursorSetAssets.windows11[key];
+		expect(asset?.preserveCanvas).toBe(true);
+		expect(asset?.fallbackAnchor.x).toBeCloseTo(x / 32, 8);
+		expect(asset?.fallbackAnchor.y).toBeCloseTo(y / 32, 8);
 	});
 
 	it("normalizes the Windows cursor set from the measured arrow pixel height", () => {

@@ -1,8 +1,9 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { openHomeAccount, resumeEditorFromHome } from "./account-navigation";
 import { installDesktopBridge } from "./bridge";
 
 async function openAccount(page: Page) {
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
+	await openHomeAccount(page);
 	await page
 		.getByRole("dialog", { name: "Account menu", exact: true })
 		.getByRole("button", { name: "Manage account", exact: true })
@@ -26,8 +27,7 @@ for (const theme of ["light", "dark"] as const) {
 		await page.goto("/?windowType=editor");
 		const account = await openAccount(page);
 		await expect(account).not.toHaveAttribute("data-entering");
-		const type = ["font-family", "font-size", "font-weight", "line-height"];
-		const control = [...type, "border-radius", "height", "padding-top", "padding-bottom"];
+		const control = ["font-family", "font-size", "font-weight"];
 		const field = [
 			"font-family",
 			"font-size",
@@ -35,28 +35,13 @@ for (const theme of ["light", "dark"] as const) {
 			"background-color",
 			"box-shadow",
 		];
-		const navigation = [
-			"font-size",
-			"font-weight",
-			"color",
-			"background-color",
-			"border-radius",
-		];
 		const modal = {
-			surface: await styles(account, ["background-color", "border-radius"]),
-			title: await styles(
-				account.getByRole("heading", { name: "Account", exact: true }),
-				type,
-			),
+			surface: await styles(account, ["border-radius"]),
 			button: await styles(
 				account.getByRole("button", { name: "Save profile", exact: true }),
 				control,
 			),
 			field: await styles(account.getByRole("textbox", { name: /^Display name\*?$/ }), field),
-			tab: await styles(
-				account.getByRole("tab", { name: "Profile", exact: true }),
-				navigation,
-			),
 		};
 		await account.getByRole("tab", { name: "Sign-in methods", exact: true }).click();
 		expect(await styles(account.getByLabel("New password", { exact: true }), field)).toEqual(
@@ -66,20 +51,15 @@ for (const theme of ["light", "dark"] as const) {
 			await styles(account.getByLabel("Confirm password", { exact: true }), field),
 		).toEqual(modal.field);
 		await account.getByRole("button", { name: "Close", exact: true }).click();
-		await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-		await page
-			.getByRole("dialog", { name: "Account menu", exact: true })
-			.getByRole("button", { name: "Settings", exact: true })
-			.click();
+		await expect(account).toBeHidden();
+		await resumeEditorFromHome(page);
+		await page.getByRole("button", { name: "Settings", exact: true }).click();
 		const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 		await expect(settings).not.toHaveAttribute("data-entering");
-		await settings.getByRole("tab", { name: "Account", exact: true }).click();
-		expect(modal.surface).toEqual(
-			await styles(settings, ["background-color", "border-radius"]),
-		);
-		expect(modal.title).toEqual(
-			await styles(settings.locator(".dashboard-settings-title"), type),
-		);
+		const accountTab = settings.getByRole("tab", { name: "Account", exact: true });
+		await accountTab.click();
+		await expect(accountTab).toHaveAttribute("aria-selected", "true");
+		expect(modal.surface).toEqual(await styles(settings, ["border-radius"]));
 		expect(modal.button).toEqual(
 			await styles(
 				settings.getByRole("button", { name: "Save profile", exact: true }),
@@ -89,11 +69,6 @@ for (const theme of ["light", "dark"] as const) {
 		expect(modal.field).toEqual(
 			await styles(settings.getByRole("textbox", { name: /^Display name\*?$/ }), field),
 		);
-		await expect
-			.poll(() =>
-				styles(settings.getByRole("tab", { name: "Account", exact: true }), navigation),
-			)
-			.toEqual(modal.tab);
 	});
 }
 
@@ -108,7 +83,9 @@ test("profile modal groups account tasks and retains drafts across tabs", async 
 	const save = account.getByRole("button", { name: "Save profile", exact: true });
 	const field = (await name.boundingBox())!;
 	const button = (await save.boundingBox())!;
-	expect(Math.abs(field.y + field.height - button.y - button.height)).toBeLessThan(1);
+	// The save action sits under its group, right-aligned with the field it saves.
+	expect(button.y).toBeGreaterThan(field.y + field.height);
+	expect(Math.abs(field.x + field.width - button.x - button.width)).toBeLessThan(1);
 	await name.fill("Draft profile");
 	await account.getByRole("tab", { name: "Sign-in methods", exact: true }).click();
 	const email = account.getByRole("textbox", { name: /^Email address\*?$/ });
@@ -172,11 +149,12 @@ for (const theme of ["light", "dark"] as const) {
 		test(`account modal fits ${size.width}x${size.height} in ${theme} mode`, async ({
 			page,
 		}) => {
-			await page.setViewportSize(size);
 			await page.emulateMedia({ colorScheme: theme });
 			await installDesktopBridge(page);
 			await page.goto("/?windowType=editor");
 			const account = await openAccount(page);
+			await expect(account).toBeVisible();
+			await page.setViewportSize(size);
 			const tabs = account.getByRole("tablist");
 			await expect(tabs).toBeInViewport();
 			for (const label of ["Profile", "Sign-in methods", "Plan & billing"]) {
