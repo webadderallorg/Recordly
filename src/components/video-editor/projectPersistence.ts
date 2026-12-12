@@ -23,6 +23,7 @@ import {
 	DEFAULT_CURSOR_CLICK_EFFECT,
 	DEFAULT_CURSOR_MOTION_BLUR,
 	DEFAULT_CURSOR_SWAY,
+	DEFAULT_CURSOR_ZOOM_SCALING,
 	DEFAULT_PADDING,
 	DEFAULT_SHADOW_INTENSITY,
 	DEFAULT_ZOOM_IN_EASING,
@@ -96,7 +97,9 @@ export function normalizeSavedProjectEditor(
 		typeof savedRadius === "number" && version < 2
 			? migrateLegacyBorderRadius(savedRadius)
 			: (savedRadius ?? migrateLegacyBorderRadius(0));
-	return normalizeProjectEditor({ ...editor, borderRadius });
+	// Saved projects without zoom scaling keep the cursor growing with zoom, as it did before.
+	const cursorZoomScaling = editor.cursorZoomScaling ?? 1;
+	return normalizeProjectEditor({ ...editor, borderRadius, cursorZoomScaling });
 }
 
 export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): ProjectEditorState {
@@ -197,6 +200,9 @@ export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): Pro
 		cursorSway: isFiniteNumber((editor as Partial<ProjectEditorState>).cursorSway)
 			? clamp((editor as Partial<ProjectEditorState>).cursorSway as number, 0, 2)
 			: DEFAULT_CURSOR_SWAY,
+		cursorZoomScaling: isFiniteNumber((editor as Partial<ProjectEditorState>).cursorZoomScaling)
+			? clamp((editor as Partial<ProjectEditorState>).cursorZoomScaling as number, 0, 1)
+			: DEFAULT_CURSOR_ZOOM_SCALING,
 		borderRadius: isFiniteNumber(editor.borderRadius)
 			? clamp(editor.borderRadius, 0, 50)
 			: getDefaultBorderRadiusPercent(),

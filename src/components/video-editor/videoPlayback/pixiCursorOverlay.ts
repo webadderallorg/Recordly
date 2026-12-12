@@ -38,7 +38,11 @@ import {
 	isSingleCursorStyle,
 	isStatefulCursorStyle,
 } from "./cursorRenderConfig";
-import { getCursorViewportScale } from "./cursorScale";
+import {
+	getCursorViewportScale,
+	getCursorZoomCompensation,
+	normalizeCursorZoomScaling,
+} from "./cursorScale";
 import { computeCursorSwayRotation } from "./cursorSway";
 import { type CursorViewportRect, projectCursorPositionToViewport } from "./cursorViewport";
 import { getCursorVisualState } from "./cursorVisualState";
@@ -63,12 +67,16 @@ export class PixiCursorOverlay {
 	private cursorVisible = false;
 	private swayRotation = 0;
 	private swaySpring = createSpringState(0);
+	private cameraScale = 1;
 
 	constructor(config: Partial<CursorRenderConfig> = {}) {
 		this.config = {
 			...DEFAULT_CURSOR_CONFIG,
 			...config,
 			idleHide: normalizeCursorIdleHideSettings(config.idleHide),
+			zoomScaling: normalizeCursorZoomScaling(
+				config.zoomScaling ?? DEFAULT_CURSOR_CONFIG.zoomScaling,
+			),
 			springTuning: {
 				...DEFAULT_CURSOR_CONFIG.springTuning,
 				...config.springTuning,
@@ -84,6 +92,16 @@ export class PixiCursorOverlay {
 
 	setDotRadius(dotRadius: number) {
 		this.config.dotRadius = dotRadius;
+	}
+
+	/**
+	 * Tells the overlay how much its parent camera container is scaled for the
+	 * frame about to be drawn, so the cursor can keep its on-screen size (or
+	 * only partly follow the zoom, see setZoomScaling) instead of growing with
+	 * every zoom-in.
+	 */
+	setCameraScale(cameraScale: number) {
+		this.cameraScale = Number.isFinite(cameraScale) && cameraScale > 0 ? cameraScale : 1;
 	}
 
 	setSmoothingFactor(smoothingFactor: number) {
@@ -146,6 +164,10 @@ export class PixiCursorOverlay {
 
 	setSway(sway: number) {
 		this.config.sway = clamp(sway, 0, 2);
+	}
+
+	setZoomScaling(zoomScaling: number) {
+		this.config.zoomScaling = normalizeCursorZoomScaling(zoomScaling);
 	}
 
 	setIdleHideSettings(settings: CursorIdleHideSettings) {
@@ -219,9 +241,16 @@ export class PixiCursorOverlay {
 
 		const projectedTarget = projectCursorPositionToViewport(target, viewport.sourceCrop);
 
+		const zoomCompensation = getCursorZoomCompensation(
+			this.cameraScale,
+			this.config.zoomScaling,
+		);
 		const h =
 			this.config.dotRadius *
-			getCursorViewportScale(viewport.width, this.config.minViewportScale);
+			getCursorViewportScale(viewport.width, this.config.minViewportScale) *
+			zoomCompensation;
+		const shadowOffsetX = CURSOR_SHADOW_OFFSET_X * zoomCompensation;
+		const shadowOffsetY = CURSOR_SHADOW_OFFSET_Y * zoomCompensation;
 		const { cursorType, clickSample, isPressed, clickBounceProgress, clickProgress } =
 			getCursorVisualState(
 				samples,
@@ -374,7 +403,7 @@ export class PixiCursorOverlay {
 			if (shadowSprite) {
 				shadowSprite.height = scaledH * bounceScale;
 				shadowSprite.width = scaledH * bounceScale * asset.aspectRatio;
-				shadowSprite.position.set(px + CURSOR_SHADOW_OFFSET_X, py + CURSOR_SHADOW_OFFSET_Y);
+				shadowSprite.position.set(px + shadowOffsetX, py + shadowOffsetY);
 				shadowSprite.rotation = swayRotation;
 			}
 
@@ -406,8 +435,8 @@ export class PixiCursorOverlay {
 				this.visuals.customCursorShadowSprite.height = drawHeight;
 				this.visuals.customCursorShadowSprite.width = drawHeight * asset.aspectRatio;
 				this.visuals.customCursorShadowSprite.position.set(
-					px + CURSOR_SHADOW_OFFSET_X,
-					py + CURSOR_SHADOW_OFFSET_Y,
+					px + shadowOffsetX,
+					py + shadowOffsetY,
 				);
 				this.visuals.customCursorShadowSprite.rotation = swayRotation;
 			}

@@ -80,6 +80,7 @@ export interface GifExporterConfig extends ExportDiagnosticCallbacks {
 	cursorClickBounce?: number;
 	cursorClickBounceDuration?: number;
 	cursorSway?: number;
+	cursorZoomScaling?: number;
 	cursorIdleHide?: CursorIdleHideSettings;
 	previewWidth?: number;
 	previewHeight?: number;
@@ -186,6 +187,7 @@ export function buildGifFrameRendererConfig(
 		cursorClickBounce: config.cursorClickBounce,
 		cursorClickBounceDuration: config.cursorClickBounceDuration,
 		cursorSway: config.cursorSway,
+		cursorZoomScaling: config.cursorZoomScaling,
 		cursorIdleHide: config.cursorIdleHide,
 	};
 }

@@ -181,6 +181,7 @@ export async function initialize(
 				context.config.cursorClickBounceDuration ??
 				DEFAULT_CURSOR_CONFIG.clickBounceDuration,
 			sway: context.config.cursorSway ?? DEFAULT_CURSOR_CONFIG.sway,
+			zoomScaling: context.config.cursorZoomScaling ?? DEFAULT_CURSOR_CONFIG.zoomScaling,
 		});
 	}
 

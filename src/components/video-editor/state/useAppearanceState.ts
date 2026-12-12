@@ -145,6 +145,7 @@ export function useAppearanceState(preferences: EditorPreferences) {
 		preferences.cursorClickBounceDuration,
 	);
 	const [cursorSway, setCursorSway] = useState(preferences.cursorSway);
+	const [cursorZoomScaling, setCursorZoomScaling] = useState(preferences.cursorZoomScaling);
 	const [cursorIdleHide, setCursorIdleHide] = useState(preferences.cursorIdleHide);
 	const [borderRadius, setBorderRadius] = useState(preferences.borderRadius);
 	const [padding, setPadding] = useState(preferences.screenPadding);
@@ -233,6 +234,8 @@ export function useAppearanceState(preferences: EditorPreferences) {
 		setCursorClickBounceDuration,
 		cursorSway,
 		setCursorSway,
+		cursorZoomScaling,
+		setCursorZoomScaling,
 		cursorIdleHide,
 		setCursorIdleHide,
 		borderRadius,

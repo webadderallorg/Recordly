@@ -181,6 +181,7 @@ export function useProjectLifecycle(input: Input) {
 			appearance.setCursorClickBounce(editor.cursorClickBounce);
 			appearance.setCursorClickBounceDuration(editor.cursorClickBounceDuration);
 			appearance.setCursorSway(editor.cursorSway);
+			appearance.setCursorZoomScaling(editor.cursorZoomScaling);
 			appearance.setCursorIdleHide(editor.cursorIdleHide);
 			appearance.setBorderRadius(editor.borderRadius);
 			appearance.setPadding(editor.padding);

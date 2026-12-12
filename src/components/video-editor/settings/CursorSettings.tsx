@@ -64,6 +64,8 @@ export const cursorSettingsKeys = [
 	"cursorIdleHide",
 	"onCursorIdleHideChange",
 	"onCursorSwayChange",
+	"cursorZoomScaling",
+	"onCursorZoomScalingChange",
 ] as const;
 type Props = Pick<ResolvedSettingsPanelProps, (typeof cursorSettingsKeys)[number]> & {
 	cursor: ReturnType<typeof useCursorSettings>;
@@ -99,6 +101,8 @@ export function CursorSettings(props: Props) {
 		cursorIdleHide,
 		onCursorIdleHideChange,
 		onCursorSwayChange,
+		cursorZoomScaling,
+		onCursorZoomScalingChange,
 	} = props;
 	const { te, tSettings, formatNumber } = useSettingsTranslations();
 	const pointerCursorLabel = tSettings("effects.alwaysUsePointerCursor", "Always use pointer");
@@ -175,6 +179,25 @@ export function CursorSettings(props: Props) {
 					onChange={(v) => onCursorSizeChange?.(v)}
 					formatValue={(v) => `${formatNumber(v, 2)}×`}
 				/>
+				<div className="grid gap-1">
+					<SliderControl
+						label={tSettings("effects.cursorZoomScaling", "Grow with zoom")}
+						value={cursorZoomScaling}
+						min={0}
+						max={1}
+						step={0.05}
+						onChange={(v) => onCursorZoomScalingChange?.(v)}
+						formatValue={(v) =>
+							v <= 0 ? tSettings("effects.off") : `${Math.round(v * 100)}%`
+						}
+					/>
+					<p className="text-xs text-muted-foreground">
+						{tSettings(
+							"effects.cursorZoomScalingDescription",
+							"Off keeps the cursor the same size in every zoom. At 100%, it is magnified with the video, as in earlier versions.",
+						)}
+					</p>
+				</div>
 				<CursorClickEffectCards
 					title={tSettings("effects.cursorClickEffects.title", "Click Effects")}
 					activeEffectId={cursorClickEffect}

@@ -136,6 +136,8 @@
 		"cursorClickBounceStrength": "Intensité de mise à l’échelle au clic",
 		"cursorClickBounceDuration": "Vitesse du rebond",
 		"cursorSway": "Oscillation du curseur",
+		"cursorZoomScaling": "Agrandir avec le zoom",
+		"cursorZoomScalingDescription": "Désactivé, le curseur garde la même taille dans chaque zoom. À 100 %, il est agrandi avec la vidéo, comme dans les versions précédentes.",
 		"cursorIdleHide": "Masquer en cas d’inactivité",
 		"cursorIdleHideDescription": "Après un court délai, le curseur s’estompe pendant les longues pauses. Un mouvement ou un clic le fait réapparaître.",
 		"cursorIdleFadeDelay": "Délai avant le fondu",

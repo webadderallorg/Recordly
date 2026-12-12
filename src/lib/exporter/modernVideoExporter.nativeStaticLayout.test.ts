@@ -242,6 +242,55 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 			),
 		).toBe("native-zoom-motion-blur-mismatch");
 	});
+	it("uses rendered frames when the cursor grows with zoom and keeps native export otherwise", () => {
+		const zoomRegions: ZoomRegion[] = [
+			{
+				id: "zoom",
+				startMs: 0,
+				endMs: 4000,
+				depth: 2,
+				focus: { cx: 0.5, cy: 0.5 },
+				mode: "manual",
+			},
+		];
+		const options = {
+			zoomMotionBlur: 0,
+			zoomRegions,
+			showCursor: true,
+			cursorTelemetry: [
+				{ timeMs: 0, cx: 0.1, cy: 0.5 },
+				{ timeMs: 3000, cx: 0.9, cy: 0.5 },
+			],
+		};
+		const skipReasons = (override: Record<string, unknown>) => {
+			const { session, operations } = exporterInternals(
+				createExporter({ ...options, ...override }),
+			);
+			return getNativeStaticLayoutSkipReasons(
+				session,
+				operations,
+				{ audioMode: "none" },
+				videoInfo,
+				60,
+			);
+		};
+
+		expect(skipReasons({ cursorZoomScaling: 0.5 })).toContain(
+			"native-cursor-zoom-scaling-mismatch",
+		);
+		expect(skipReasons({ cursorZoomScaling: 1 })).toContain(
+			"native-cursor-zoom-scaling-mismatch",
+		);
+		for (const override of [
+			{},
+			{ cursorZoomScaling: 0 },
+			{ cursorZoomScaling: 0.5, showCursor: false },
+			{ cursorZoomScaling: 0.5, zoomRegions: [] },
+			{ cursorZoomScaling: 0.5, cursorTelemetry: [] },
+		]) {
+			expect(skipReasons(override)).not.toContain("native-cursor-zoom-scaling-mismatch");
+		}
+	});
 	it("centers a source click in a cropped native export", () => {
 		const exporter = createExporter({
 			cropRegion: { x: 0.5, y: 0.2, width: 0.5, height: 0.6 },

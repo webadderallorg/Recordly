@@ -136,6 +136,8 @@
 		"cursorClickBounceStrength": "Stärke der Skalierung beim Klicken",
 		"cursorClickBounceDuration": "Sprunggeschwindigkeit",
 		"cursorSway": "Cursor-Schwankung",
+		"cursorZoomScaling": "Mit Zoom vergrößern",
+		"cursorZoomScalingDescription": "Bei „Aus“ bleibt der Cursor in jedem Zoom gleich groß. Bei 100 % wird er wie in früheren Versionen mit dem Video vergrößert.",
 		"cursorIdleHide": "Bei Inaktivität ausblenden",
 		"cursorIdleHideDescription": "Nach einer kurzen Verzögerung wird der Cursor bei längeren Pausen ausgeblendet. Bei Bewegung oder einem Klick erscheint er wieder.",
 		"cursorIdleFadeDelay": "Verzögerung vor dem Ausblenden",

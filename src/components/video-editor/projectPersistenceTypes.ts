@@ -58,6 +58,7 @@ export interface ProjectEditorState {
 	cursorClickBounce: number;
 	cursorClickBounceDuration: number;
 	cursorSway: number;
+	cursorZoomScaling: number;
 	borderRadius: number;
 	padding: Padding;
 	cropRegion: CropRegion;

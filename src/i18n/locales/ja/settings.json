@@ -154,6 +154,8 @@
 		"cursorClickBounceStrength": "クリック時の拡大率",
 		"cursorClickBounceDuration": "バウンドの速度",
 		"cursorSway": "カーソルの揺れ",
+		"cursorZoomScaling": "ズームに合わせて拡大",
+		"cursorZoomScalingDescription": "オフにすると、どのズームでもカーソルの大きさは変わりません。100% にすると、以前のバージョンと同様に動画と一緒に拡大されます。",
 		"cursorIdleHide": "操作がないときに非表示",
 		"cursorIdleHideDescription": "長く操作しないと、しばらくしてカーソルがフェードアウトします。移動またはクリックすると再表示されます。",
 		"cursorIdleFadeDelay": "フェード開始までの時間",

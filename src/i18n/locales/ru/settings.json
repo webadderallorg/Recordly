@@ -130,6 +130,8 @@
 		"cursorClickBounce": "Отскок при клике",
 		"cursorClickBounceDuration": "Скорость отскока",
 		"cursorSway": "Покачивание курсора",
+		"cursorZoomScaling": "Увеличивать при зуме",
+		"cursorZoomScalingDescription": "Если выключено, курсор сохраняет размер при любом увеличении. При 100% он увеличивается вместе с видео, как в прежних версиях.",
 		"webcam": "Наложение веб-камеры",
 		"webcamFootage": "Запись с веб-камеры",
 		"webcamFootageDescription": "Видео не добавлено",

@@ -98,7 +98,8 @@ Use drag-and-drop timeline tools for zooms, trims, speed regions, annotations, e
 ### Cursor Controls
 
 - Show or hide the rendered cursor overlay
-- Cursor size adjustment
+- Cursor size adjustment, kept constant on screen at every zoom level
+- Grow with zoom, to let the cursor scale partly or fully with zoom regions instead
 - Cursor smoothing
 - Cursor motion blur
 - Cursor click bounce

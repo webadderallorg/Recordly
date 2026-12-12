@@ -136,6 +136,8 @@
 		"cursorClickBounceStrength": "Intensidade da escala ao clicar",
 		"cursorClickBounceDuration": "Velocidade do salto",
 		"cursorSway": "Balanço do cursor",
+		"cursorZoomScaling": "Aumentar com o zoom",
+		"cursorZoomScalingDescription": "Desativado mantém o cursor do mesmo tamanho em todo zoom. Em 100%, ele é ampliado junto com o vídeo, como nas versões anteriores.",
 		"cursorIdleHide": "Ocultar quando inativo",
 		"cursorIdleHideDescription": "Após uma breve espera, o cursor desaparece gradualmente durante pausas longas. Mover ou clicar faz o cursor reaparecer.",
 		"cursorIdleFadeDelay": "Atraso da transição",

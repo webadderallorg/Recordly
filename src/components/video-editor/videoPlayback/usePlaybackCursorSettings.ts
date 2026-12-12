@@ -20,6 +20,7 @@ export type usePlaybackCursorSettingsInput = Pick<
 	| "cursorClickBounce"
 	| "cursorClickBounceDuration"
 	| "cursorSway"
+	| "cursorZoomScaling"
 	| "cursorIdleHide"
 	| "cursorStyle"
 	| "requestPausedFrameRefresh"
@@ -42,6 +43,7 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		cursorClickBounce,
 		cursorClickBounceDuration,
 		cursorSway,
+		cursorZoomScaling,
 		cursorIdleHide,
 		cursorStyle,
 		requestPausedFrameRefresh,
@@ -69,6 +71,7 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		overlay.setClickBounce(cursorClickBounce);
 		overlay.setClickBounceDuration(cursorClickBounceDuration);
 		overlay.setSway(cursorSway);
+		overlay.setZoomScaling(cursorZoomScaling);
 		overlay.setIdleHideSettings({
 			enabled: cursorIdleHide.enabled,
 			idleThresholdMs: cursorIdleHide.idleThresholdMs,
@@ -95,6 +98,7 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		cursorClickBounce,
 		cursorClickBounceDuration,
 		cursorSway,
+		cursorZoomScaling,
 		cursorIdleHide.enabled,
 		cursorIdleHide.idleThresholdMs,
 		cursorIdleHide.fadeDelayMs,

@@ -121,6 +121,8 @@ export interface VideoPlaybackProps {
 	cursorClickBounce?: number;
 	cursorClickBounceDuration?: number;
 	cursorSway?: number;
+	/** How much the cursor grows with camera zoom: 0 keeps its on-screen size fixed, 1 magnifies it with the zoom. */
+	cursorZoomScaling?: number;
 	cursorIdleHide?: CursorIdleHideSettings;
 	volume?: number;
 	previewResolutionScale?: number;
