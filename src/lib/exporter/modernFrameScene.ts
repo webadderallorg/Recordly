@@ -186,6 +186,9 @@ export class FrameScene {
 				clickEffectColor:
 					this.context.config.cursorClickEffectColor ??
 					DEFAULT_CURSOR_CONFIG.clickEffectColor,
+				perButtonClickEffects:
+					this.context.config.cursorPerButtonClickEffects ??
+					DEFAULT_CURSOR_CONFIG.perButtonClickEffects,
 				clickEffectScale:
 					this.context.config.cursorClickEffectScale ??
 					DEFAULT_CURSOR_CONFIG.clickEffectScale,

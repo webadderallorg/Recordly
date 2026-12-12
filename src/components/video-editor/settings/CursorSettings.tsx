@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
 import { ColorControl, ColorPalette } from "@/components/ui/color-picker";
 import { Cursor } from "@/components/ui/icons";
@@ -8,14 +9,25 @@ import {
 	CursorStylePreview,
 } from "@/components/video-editor/settings/CursorAppearancePreviews";
 import {
+	type CursorClickEffectOverride,
 	type CursorStyle,
 	DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
+	DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS,
 } from "@/components/video-editor/types";
 import {
 	fromCursorSwaySliderValue,
 	toCursorSwaySliderValue,
 } from "@/components/video-editor/videoPlayback/cursorSway";
 import { cn } from "@/lib/utils";
+import {
+	type ClickEffectEditableButton,
+	editButtonClickEffect,
+	getButtonClickEffects,
+	pausePerButtonClickEffects,
+	resumePerButtonClickEffects,
+	setPerButtonClickEffectsEnabled,
+} from "../perButtonClickEffects";
+import { ClickEffectMouseDiagram } from "./ClickEffectMouseDiagram";
 import styles from "./CursorAppearancePreviews.module.css";
 import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
 import type { useCursorSettings } from "./useCursorSettings";
@@ -49,7 +61,9 @@ export const cursorSettingsKeys = [
 	"cursorClickEffect",
 	"onCursorClickEffectChange",
 	"cursorClickEffectColor",
+	"cursorPerButtonClickEffects",
 	"onCursorClickEffectColorChange",
+	"onCursorPerButtonClickEffectsChange",
 	"cursorClickEffectScale",
 	"onCursorClickEffectScaleChange",
 	"cursorClickEffectOpacity",
@@ -84,7 +98,9 @@ export function CursorSettings(props: Props) {
 		cursorClickEffect,
 		onCursorClickEffectChange,
 		cursorClickEffectColor,
+		cursorPerButtonClickEffects,
 		onCursorClickEffectColorChange,
+		onCursorPerButtonClickEffectsChange,
 		cursorClickEffectScale,
 		onCursorClickEffectScaleChange,
 		cursorClickEffectOpacity,
@@ -101,6 +117,7 @@ export function CursorSettings(props: Props) {
 		onCursorSwayChange,
 	} = props;
 	const { te, tSettings, formatNumber } = useSettingsTranslations();
+	const [selectedButton, setSelectedButton] = useState<ClickEffectEditableButton>("right");
 	const pointerCursorLabel = tSettings("effects.alwaysUsePointerCursor", "Always use pointer");
 	const { lastCursorBounceStrength, cursorPreviewUrls, cursorStyleOptions } = props.cursor;
 	const renderCursorChoice = (option: (typeof cursorStyleOptions)[number]) => (
@@ -117,6 +134,73 @@ export function CursorSettings(props: Props) {
 				</div>
 			</div>
 		</ChoiceItem>
+	);
+	const perButtonLabel = tSettings("effects.cursorClickEffects.perButton", "Per-button effects");
+	const perButton = cursorPerButtonClickEffects ?? DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS;
+	const sharedClickEffect: CursorClickEffectOverride = {
+		effect: cursorClickEffect,
+		color: cursorClickEffectColor,
+		scale: cursorClickEffectScale,
+		opacity: cursorClickEffectOpacity,
+		durationMs: cursorClickEffectDurationMs,
+		bounce: cursorClickBounce,
+		bounceDurationMs: cursorClickBounceDuration,
+	};
+	// The left button edits the shared settings, which also apply to every button while per-button effects are off.
+	const sharedClickEffectSetters: {
+		[Key in keyof CursorClickEffectOverride]?: (value: CursorClickEffectOverride[Key]) => void;
+	} = {
+		effect: onCursorClickEffectChange,
+		color: onCursorClickEffectColorChange,
+		scale: onCursorClickEffectScaleChange,
+		opacity: onCursorClickEffectOpacityChange,
+		durationMs: onCursorClickEffectDurationMsChange,
+		bounce: onCursorClickBounceChange,
+		bounceDurationMs: onCursorClickBounceDurationChange,
+	};
+	const buttonEffects = getButtonClickEffects(sharedClickEffect, perButton);
+	// While per-button effects are off, every control edits the shared (left) effect.
+	const editedButton = perButton.enabled && advanced ? selectedButton : "left";
+	const editedClickEffect = buttonEffects[editedButton];
+	const editClickEffect = (change: Partial<CursorClickEffectOverride>) => {
+		if (editedButton === "left") {
+			for (const key of Object.keys(change) as (keyof CursorClickEffectOverride)[]) {
+				const setter = sharedClickEffectSetters[key] as
+					| ((value: unknown) => void)
+					| undefined;
+				if (change[key] !== sharedClickEffect[key]) setter?.(change[key]);
+			}
+			return;
+		}
+		onCursorPerButtonClickEffectsChange?.(
+			editButtonClickEffect(perButton, editedButton, sharedClickEffect, change),
+		);
+	};
+	const setPerButtonEnabled = (enabled: boolean) =>
+		onCursorPerButtonClickEffectsChange?.(
+			setPerButtonClickEffectsEnabled(perButton, enabled, sharedClickEffect),
+		);
+	// Per-button controls live in Advanced, so switching Advanced off pauses per-button
+	// effects and switching it back on resumes them. Opening the editor changes nothing.
+	const previousAdvanced = useRef(advanced);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: react only to the Advanced switch.
+	useEffect(() => {
+		if (previousAdvanced.current === advanced) return;
+		previousAdvanced.current = advanced;
+		const next = advanced
+			? resumePerButtonClickEffects(perButton)
+			: pausePerButtonClickEffects(perButton);
+		if (next !== perButton) onCursorPerButtonClickEffectsChange?.(next);
+	}, [advanced]);
+	const scaleOnClickLabel = tSettings("effects.cursorClickBounce", "Scale on click");
+	const scaleOnClickToggle = (
+		<Switch
+			aria-label={scaleOnClickLabel}
+			checked={editedClickEffect.bounce > 0}
+			onCheckedChange={(enabled) =>
+				editClickEffect({ bounce: enabled ? lastCursorBounceStrength.current : 0 })
+			}
+		/>
 	);
 	const selectCursorStyle = (value: string) => {
 		if (value) onCursorStyleChange?.(value as CursorStyle);
@@ -177,15 +261,56 @@ export function CursorSettings(props: Props) {
 				/>
 				<CursorClickEffectCards
 					title={tSettings("effects.cursorClickEffects.title", "Click Effects")}
-					activeEffectId={cursorClickEffect}
-					onApply={(effectId) => {
-						if (effectId !== "none" && effectId !== cursorClickEffect) {
-							onCursorClickEffectColorChange?.(DEFAULT_CURSOR_CLICK_EFFECT_COLOR);
-						}
-						onCursorClickEffectChange?.(effectId);
-					}}
+					activeEffectId={editedClickEffect.effect}
+					onApply={(effect) => editClickEffect({ effect })}
 					tSettings={tSettings}
-				/>
+				>
+					{!advanced && perButton.enabled && (
+						<p className="text-xs text-muted-foreground">
+							{tSettings(
+								"effects.cursorClickEffects.perButtonBasicNote",
+								"Right and middle clicks use their own effects. Turn on Advanced to edit them.",
+							)}
+						</p>
+					)}
+					{advanced && (
+						<>
+							<label className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+								<span>{perButtonLabel}</span>
+								<Switch
+									aria-label={perButtonLabel}
+									checked={perButton.enabled}
+									onCheckedChange={setPerButtonEnabled}
+								/>
+							</label>
+							{perButton.enabled && (
+								<ClickEffectMouseDiagram
+									selected={editedButton}
+									onSelect={setSelectedButton}
+									effects={buttonEffects}
+									labels={{
+										left: tSettings(
+											"effects.cursorClickEffects.buttons.left",
+											"Left",
+										),
+										middle: tSettings(
+											"effects.cursorClickEffects.buttons.middle",
+											"Middle",
+										),
+										right: tSettings(
+											"effects.cursorClickEffects.buttons.right",
+											"Right",
+										),
+									}}
+									pickerLabel={tSettings(
+										"effects.cursorClickEffects.buttons.picker",
+										"Mouse button to edit",
+									)}
+								/>
+							)}
+						</>
+					)}
+				</CursorClickEffectCards>
 				{advanced ? (
 					<div className="grid gap-3">
 						<div className="grid gap-1">
@@ -194,24 +319,24 @@ export function CursorSettings(props: Props) {
 							</div>
 							<div className="flex flex-col gap-3">
 								<ColorPalette
-									color={cursorClickEffectColor}
+									color={editedClickEffect.color}
 									colors={CLICK_EFFECT_COLOR_OPTIONS}
-									onChange={({ hex }) => onCursorClickEffectColorChange?.(hex)}
+									onChange={({ hex }) => editClickEffect({ color: hex })}
 								/>
 								<ColorControl
 									label={te("customEffectColor", "Custom effect color")}
-									value={cursorClickEffectColor}
-									onChange={(color) => onCursorClickEffectColorChange?.(color)}
+									value={editedClickEffect.color}
+									onChange={(color) => editClickEffect({ color })}
 								/>
 							</div>
 						</div>
 						<SliderControl
 							label={tSettings("effects.cursorClickEffects.size", "Effect Size")}
-							value={cursorClickEffectScale}
+							value={editedClickEffect.scale}
 							min={0.5}
 							max={2}
 							step={0.05}
-							onChange={(v) => onCursorClickEffectScaleChange?.(v)}
+							onChange={(scale) => editClickEffect({ scale })}
 							formatValue={(v) => `${formatNumber(v, 2)}×`}
 						/>
 						<SliderControl
@@ -219,11 +344,11 @@ export function CursorSettings(props: Props) {
 								"effects.cursorClickEffects.opacity",
 								"Effect Opacity",
 							)}
-							value={cursorClickEffectOpacity}
+							value={editedClickEffect.opacity}
 							min={0}
 							max={1}
 							step={0.01}
-							onChange={(v) => onCursorClickEffectOpacityChange?.(v)}
+							onChange={(opacity) => editClickEffect({ opacity })}
 							formatValue={(v) => `${Math.round(v * 100)}%`}
 						/>
 						<SliderControl
@@ -231,66 +356,61 @@ export function CursorSettings(props: Props) {
 								"effects.cursorClickEffects.duration",
 								"Effect Duration",
 							)}
-							value={cursorClickEffectDurationMs}
+							value={editedClickEffect.durationMs}
 							min={120}
 							max={1200}
 							step={10}
-							onChange={(v) => onCursorClickEffectDurationMsChange?.(v)}
+							onChange={(durationMs) => editClickEffect({ durationMs })}
 							formatValue={(v) => `${Math.round(v)} ms`}
 						/>
 					</div>
 				) : null}
-				<div className="flex flex-col gap-1">
-					<div className="flex min-h-7 items-center justify-between">
-						<span className="text-xs text-muted-foreground">
-							{tSettings("effects.cursorClickBounce", "Scale on click")}
-						</span>
-						<Switch
-							aria-label={tSettings("effects.cursorClickBounce", "Scale on click")}
-							checked={cursorClickBounce > 0}
-							onCheckedChange={(enabled) =>
-								onCursorClickBounceChange?.(
-									enabled ? lastCursorBounceStrength.current : 0,
-								)
-							}
-						/>
-					</div>
-					<label className="flex min-h-7 items-center justify-between gap-3 text-xs text-muted-foreground">
-						<span>{tSettings("effects.cursorIdleHide", "Hide when idle")}</span>
-						<Switch
-							aria-label={tSettings("effects.cursorIdleHide", "Hide when idle")}
-							checked={cursorIdleHide.enabled}
-							onCheckedChange={(enabled) =>
-								onCursorIdleHideChange?.({ ...cursorIdleHide, enabled })
-							}
-						/>
-					</label>
-				</div>
 				{advanced && (
 					<SliderControl
 						label={tSettings(
 							"effects.cursorClickBounceStrength",
 							"Scale on click strength",
 						)}
-						value={cursorClickBounce}
+						value={editedClickEffect.bounce}
 						min={0}
 						max={5}
 						step={0.05}
-						onChange={(v) => onCursorClickBounceChange?.(v)}
+						onChange={(bounce) => editClickEffect({ bounce })}
 						formatValue={(v) => `${formatNumber(v, 2)}×`}
 					/>
 				)}
 				{advanced && (
 					<SliderControl
 						label={tSettings("effects.cursorClickBounceDuration", "Bounce Speed")}
-						value={cursorClickBounceDuration}
+						value={editedClickEffect.bounceDurationMs}
 						min={60}
 						max={500}
 						step={5}
-						onChange={(v) => onCursorClickBounceDurationChange?.(v)}
+						onChange={(bounceDurationMs) => editClickEffect({ bounceDurationMs })}
 						formatValue={(v) => `${Math.round(v)} ms`}
 					/>
 				)}
+				{!advanced && (
+					<div className="flex min-h-7 items-center justify-between">
+						<span className="text-xs text-muted-foreground">{scaleOnClickLabel}</span>
+						{scaleOnClickToggle}
+					</div>
+				)}
+				{perButton.enabled && advanced ? (
+					<div className="pt-1 text-sm font-medium text-muted-foreground">
+						{tSettings("effects.cursorClickEffects.allButtons", "All buttons")}
+					</div>
+				) : null}
+				<label className="flex min-h-7 items-center justify-between gap-3 text-xs text-muted-foreground">
+					<span>{tSettings("effects.cursorIdleHide", "Hide when idle")}</span>
+					<Switch
+						aria-label={tSettings("effects.cursorIdleHide", "Hide when idle")}
+						checked={cursorIdleHide.enabled}
+						onCheckedChange={(enabled) =>
+							onCursorIdleHideChange?.({ ...cursorIdleHide, enabled })
+						}
+					/>
+				</label>
 				{advanced && (
 					<SliderControl
 						label={tSettings("effects.cursorSway")}

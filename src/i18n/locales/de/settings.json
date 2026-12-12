@@ -107,6 +107,15 @@
 			"advancedShow": "Erweiterte Einstellungen für Klickeffekte anzeigen",
 			"advancedHide": "Erweiterte Einstellungen für Klickeffekte ausblenden",
 			"color": "Effektfarbe",
+			"perButton": "Effekte pro Taste",
+			"perButtonBasicNote": "Rechts- und Mittelklicks verwenden eigene Effekte. Aktiviere „Erweitert“, um sie zu bearbeiten.",
+			"allButtons": "Alle Tasten",
+			"buttons": {
+				"left": "Links",
+				"middle": "Mitte",
+				"right": "Rechts",
+				"picker": "Maustaste zum Bearbeiten"
+			},
 			"size": "Effektgröße",
 			"opacity": "Effektdeckkraft",
 			"duration": "Effektdauer",

@@ -125,6 +125,15 @@
 			"advancedShow": "クリックエフェクトの詳細設定を表示",
 			"advancedHide": "クリックエフェクトの詳細設定を非表示",
 			"color": "エフェクトの色",
+			"perButton": "ボタンごとの効果",
+			"perButtonBasicNote": "右クリックと中クリックには個別の効果が使われます。編集するには「詳細」をオンにしてください。",
+			"allButtons": "すべてのボタン",
+			"buttons": {
+				"left": "左",
+				"middle": "中",
+				"right": "右",
+				"picker": "編集するマウスボタン"
+			},
 			"size": "エフェクトのサイズ",
 			"opacity": "エフェクトの不透明度",
 			"duration": "エフェクトの時間",

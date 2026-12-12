@@ -1,9 +1,11 @@
 import { Container, Sprite } from "pixi.js";
 import {
 	type CursorClickEffectStyle,
+	type CursorPerButtonClickEffects,
 	type CursorStyle,
 	type CursorTelemetryPoint,
 	normalizeCursorClickEffectColor,
+	normalizeCursorPerButtonClickEffects,
 } from "../types";
 import { prepareCinematicCursorTelemetry } from "./cinematicCursorTelemetry";
 import {
@@ -11,7 +13,7 @@ import {
 	getCursorStyleAsset,
 	getStatefulCursorAsset,
 } from "./cursorAssetRegistry";
-import { drawClickEffectGraphics } from "./cursorClickEffects";
+import { drawClickEffectGraphics, resolveRenderClickEffect } from "./cursorClickEffects";
 import {
 	type CursorIdleHideSettings,
 	getCursorIdleAppearance,
@@ -128,6 +130,11 @@ export class PixiCursorOverlay {
 		this.config.clickEffectColor = normalizeCursorClickEffectColor(clickEffectColor);
 	}
 
+	setPerButtonClickEffects(perButtonClickEffects: CursorPerButtonClickEffects) {
+		this.config.perButtonClickEffects =
+			normalizeCursorPerButtonClickEffects(perButtonClickEffects);
+	}
+
 	setClickEffectScale(clickEffectScale: number) {
 		this.config.clickEffectScale = clamp(clickEffectScale, 0.5, 2);
 	}
@@ -222,19 +229,27 @@ export class PixiCursorOverlay {
 		const h =
 			this.config.dotRadius *
 			getCursorViewportScale(viewport.width, this.config.minViewportScale);
-		const { cursorType, clickSample, isPressed, clickBounceProgress, clickProgress } =
-			getCursorVisualState(
-				samples,
-				timeMs,
-				this.config.clickBounceDuration,
-				this.config.clickEffectDurationMs,
-				this.config.style,
-				this.config.clickBounce,
-				this.config.clickEffect,
-			);
+		const {
+			cursorType,
+			clickSample,
+			clickButton,
+			isPressed,
+			clickBounceProgress,
+			clickProgress,
+		} = getCursorVisualState(
+			samples,
+			timeMs,
+			this.config.clickBounceDuration,
+			this.config.clickEffectDurationMs,
+			this.config.style,
+			this.config.clickBounce,
+			this.config.clickEffect,
+			(button) => resolveRenderClickEffect(this.config, button),
+		);
+		const clickEffect = resolveRenderClickEffect(this.config, clickButton);
 		const projectedClickSample = clickSample
 			? projectCursorPositionToViewport(
-					isPressed && this.config.clickEffect !== "burst" ? target : clickSample,
+					isPressed && clickEffect.effect !== "burst" ? target : clickSample,
 					viewport.sourceCrop,
 				)
 			: null;
@@ -248,7 +263,7 @@ export class PixiCursorOverlay {
 				: viewport.y + projectedTarget.cy * viewport.height;
 		const shouldShowCursorSprite = visible && projectedTarget.visible;
 		const shouldDrawClickEffect =
-			this.config.clickEffect !== "none" &&
+			clickEffect.effect !== "none" &&
 			clickProgress > 0 &&
 			Boolean(projectedClickSample?.visible);
 
@@ -313,7 +328,7 @@ export class PixiCursorOverlay {
 
 		const bounceScale = Math.max(
 			0.72,
-			1 - Math.sin(clickBounceProgress * Math.PI) * (0.08 * this.config.clickBounce),
+			1 - Math.sin(clickBounceProgress * Math.PI) * (0.08 * clickEffect.bounce),
 		);
 		const scaledH = h * getCursorStyleSizeMultiplier(this.config.style);
 		const idle = getCursorIdleAppearance(
@@ -327,20 +342,20 @@ export class PixiCursorOverlay {
 		if (idleBlur.enabled) idleBlur.strength = idle.blurPx;
 		const swayRotation = this.updateCursorSway(px, py, timeMs, shouldFreezeCursorMotion);
 
-		if (isPressed && this.config.clickEffect !== "burst") {
+		if (isPressed && clickEffect.effect !== "burst") {
 			clickEffectPx = px;
 			clickEffectPy = py;
 		}
 		drawClickEffectGraphics(
 			this.visuals.clickRingGraphics,
-			this.config.clickEffect,
+			clickEffect.effect,
 			clickEffectPx,
 			clickEffectPy,
 			scaledH,
 			clickProgress,
-			this.config.clickEffectScale,
-			this.config.clickEffectOpacity,
-			this.config.clickEffectColor,
+			clickEffect.scale,
+			clickEffect.opacity,
+			clickEffect.color,
 		);
 
 		const spriteKey = (

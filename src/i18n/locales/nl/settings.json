@@ -107,6 +107,15 @@
 			"advancedShow": "Geavanceerde instellingen voor klikeffecten tonen",
 			"advancedHide": "Geavanceerde instellingen voor klikeffecten verbergen",
 			"color": "Effectkleur",
+			"perButton": "Effecten per knop",
+			"perButtonBasicNote": "Rechter- en middelklikken gebruiken hun eigen effecten. Zet Geavanceerd aan om ze te bewerken.",
+			"allButtons": "Alle knoppen",
+			"buttons": {
+				"left": "Links",
+				"middle": "Midden",
+				"right": "Rechts",
+				"picker": "Muisknop om te bewerken"
+			},
 			"size": "Effectgrootte",
 			"opacity": "Effectdekking",
 			"duration": "Effectduur",

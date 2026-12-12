@@ -125,6 +125,15 @@
 			"advancedShow": "Gelişmiş tıklama efekti kontrollerini göster",
 			"advancedHide": "Gelişmiş tıklama efekti kontrollerini gizle",
 			"color": "Efekt Rengi",
+			"perButton": "Düğmeye göre efektler",
+			"perButtonBasicNote": "Sağ ve orta tıklamalar kendi efektlerini kullanır. Düzenlemek için Gelişmiş'i açın.",
+			"allButtons": "Tüm düğmeler",
+			"buttons": {
+				"left": "Sol",
+				"middle": "Orta",
+				"right": "Sağ",
+				"picker": "Düzenlenecek fare düğmesi"
+			},
 			"size": "Efekt Boyutu",
 			"opacity": "Efekt Opaklığı",
 			"duration": "Efekt Süresi",

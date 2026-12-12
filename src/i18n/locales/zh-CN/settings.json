@@ -107,6 +107,15 @@
 			"advancedShow": "显示高级点击效果设置",
 			"advancedHide": "隐藏高级点击效果设置",
 			"color": "效果颜色",
+			"perButton": "按按键设置效果",
+			"perButtonBasicNote": "右键和中键点击使用各自的效果。开启“高级”即可编辑。",
+			"allButtons": "所有按键",
+			"buttons": {
+				"left": "左键",
+				"middle": "中键",
+				"right": "右键",
+				"picker": "要编辑的鼠标按键"
+			},
 			"size": "效果大小",
 			"opacity": "效果不透明度",
 			"duration": "效果持续时间",

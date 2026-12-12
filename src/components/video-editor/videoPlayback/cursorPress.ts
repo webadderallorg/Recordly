@@ -13,7 +13,8 @@ export function isCursorPress(sample: { interactionType?: string }) {
 	);
 }
 
-function buttonOf(sample: CursorTelemetryPoint) {
+/** Mouse button behind a press: 1 left, 2 right, 3 middle. */
+export function getCursorPressButton(sample: CursorTelemetryPoint) {
 	return (
 		sample.mouseButton ??
 		(sample.interactionType === "right-click"
@@ -33,7 +34,7 @@ function pressIndex(samples: CursorTelemetryPoint[]) {
 	const buttons = new Map<number, Press[]>();
 	for (const sample of samples) {
 		if (isCursorPress(sample)) {
-			const button = buttonOf(sample);
+			const button = getCursorPressButton(sample);
 			const previous = active.get(button);
 			// Old unpaired clicks are pulses; only known downs imply a held button.
 			if (previous?.down.mouseButton) previous.up = sample;

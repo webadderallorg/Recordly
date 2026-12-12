@@ -107,6 +107,15 @@
 			"advancedShow": "고급 클릭 효과 설정 표시",
 			"advancedHide": "고급 클릭 효과 설정 숨기기",
 			"color": "효과 색상",
+			"perButton": "버튼별 효과",
+			"perButtonBasicNote": "오른쪽 클릭과 가운데 클릭은 각자의 효과를 사용합니다. 편집하려면 고급을 켜세요.",
+			"allButtons": "모든 버튼",
+			"buttons": {
+				"left": "왼쪽",
+				"middle": "가운데",
+				"right": "오른쪽",
+				"picker": "편집할 마우스 버튼"
+			},
 			"size": "효과 크기",
 			"opacity": "효과 불투명도",
 			"duration": "효과 지속 시간",

@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS } from "../types";
 import { usePlaybackRenderer } from "./usePlaybackRenderer";
 
 const mocks = vi.hoisted(() => ({
@@ -70,6 +71,7 @@ function playbackInput() {
 		cursorMotionBlurRef: numberRef,
 		cursorClickEffectRef: { current: "none" },
 		cursorClickEffectColorRef: { current: "#ffffff" },
+		cursorPerButtonClickEffectsRef: { current: DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS },
 		cursorClickEffectScaleRef: numberRef,
 		cursorClickEffectOpacityRef: numberRef,
 		cursorClickEffectDurationMsRef: numberRef,
