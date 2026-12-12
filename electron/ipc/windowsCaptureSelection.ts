@@ -1,25 +1,16 @@
 import { isAreaCaptureSource, isWindowCaptureSource } from "../../src/shared/captureSourceKind";
 
-export type WindowsCaptureSourceArea = {
-	x: number;
-	y: number;
-	width: number;
-	height: number;
-};
+import { validateAreaOnDisplay } from "./sourceArea";
+import type { CaptureArea } from "./types";
 
 export type WindowsCaptureSourceLike = {
 	id?: string;
 	display_id?: string;
 	sourceType?: string;
-	area?: WindowsCaptureSourceArea;
+	area?: CaptureArea;
 };
 
-export type WindowsCaptureDisplayBounds = {
-	x: number;
-	y: number;
-	width: number;
-	height: number;
-};
+export type WindowsCaptureDisplayBounds = CaptureArea;
 
 export type WindowsCaptureDisplayLike = {
 	id: number;
@@ -30,16 +21,10 @@ export type WindowsCaptureDisplayLike = {
 export type ResolvedWindowsCaptureDisplay = {
 	displayId: number;
 	bounds: WindowsCaptureDisplayBounds;
-	scaleFactor: number;
 };
 
 /** Display-relative physical pixels with even extents, ready for H.264. */
-export type WindowsCaptureRegion = {
-	x: number;
-	y: number;
-	width: number;
-	height: number;
-};
+export type WindowsCaptureRegion = CaptureArea;
 
 export function convertPhysicalBoundsToDip(
 	bounds: WindowsCaptureDisplayBounds,
@@ -68,7 +53,6 @@ export type ResolvedWindowsCaptureTarget =
 			kind: "display";
 			displayId: number;
 			bounds: WindowsCaptureDisplayBounds;
-			scaleFactor: number;
 			/** Set for area sources: the recorded part of the display. */
 			region?: WindowsCaptureRegion;
 	  }
@@ -101,11 +85,8 @@ function parseDesktopCapturerWindowHandle(sourceId?: string) {
  * inside. Returns null when nothing usable remains.
  */
 export function convertDipAreaToPhysicalRegion(
-	area: WindowsCaptureSourceArea | null | undefined,
-	display:
-		| (Pick<WindowsCaptureDisplayLike, "bounds"> & { scaleFactor?: number })
-		| null
-		| undefined,
+	area: CaptureArea | null | undefined,
+	display: Pick<WindowsCaptureDisplayLike, "bounds" | "scaleFactor"> | null | undefined,
 ): WindowsCaptureRegion | null {
 	if (!area || !display) return null;
 	if (![area.x, area.y, area.width, area.height].every((value) => Number.isFinite(value))) {
@@ -151,7 +132,6 @@ export function resolveWindowsCaptureDisplay(
 	return {
 		displayId: requestedOrPrimaryDisplayId,
 		bounds: matchedDisplay.bounds,
-		scaleFactor: matchedDisplay.scaleFactor ?? 1,
 	};
 }
 
@@ -181,10 +161,14 @@ export function resolveWindowsCaptureTarget(
 		const holdingDisplay = allDisplays.find(
 			(display) => String(display.id) === String(source?.display_id),
 		);
-		if (!holdingDisplay) {
+		if (
+			!holdingDisplay ||
+			!source?.area ||
+			!validateAreaOnDisplay(source.area, holdingDisplay)
+		) {
 			return { kind: "invalid-area" };
 		}
-		const region = convertDipAreaToPhysicalRegion(source?.area, holdingDisplay);
+		const region = convertDipAreaToPhysicalRegion(source.area, holdingDisplay);
 		if (!region) {
 			return { kind: "invalid-area" };
 		}
@@ -192,7 +176,6 @@ export function resolveWindowsCaptureTarget(
 			kind: "display",
 			displayId: holdingDisplay.id,
 			bounds: holdingDisplay.bounds,
-			scaleFactor: holdingDisplay.scaleFactor ?? 1,
 			region,
 		};
 	}

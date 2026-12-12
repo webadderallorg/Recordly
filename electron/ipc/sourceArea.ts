@@ -80,6 +80,28 @@ export function normalizeCapturePick(
 	};
 }
 
+/** Recheck saved picks at startup without moving or resizing the requested recording. */
+export function validateAreaOnDisplay(
+	area: CaptureArea,
+	display: PickerDisplay,
+): AreaCapturePick | null {
+	const pick = normalizeCapturePick(
+		{ ...area, kind: "area", displayId: display.id, record: false },
+		[display],
+		[],
+	);
+	if (
+		!pick ||
+		pick.kind !== "area" ||
+		pick.x !== area.x ||
+		pick.y !== area.y ||
+		pick.width !== area.width ||
+		pick.height !== area.height
+	)
+		return null;
+	return pick;
+}
+
 export function createAreaSource(pick: AreaCapturePick): SelectedSource {
 	return {
 		id: `area:${pick.displayId}`,

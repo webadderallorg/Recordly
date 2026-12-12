@@ -190,7 +190,6 @@ describe("resolveWindowsCaptureDisplay", () => {
 		expect(resolved).toEqual({
 			displayId: secondaryDisplay.id,
 			bounds: secondaryDisplay.bounds,
-			scaleFactor: 1.5,
 		});
 	});
 
@@ -204,7 +203,6 @@ describe("resolveWindowsCaptureDisplay", () => {
 		expect(resolved).toEqual({
 			displayId: primaryDisplay.id,
 			bounds: primaryDisplay.bounds,
-			scaleFactor: 1,
 		});
 	});
 
@@ -218,7 +216,6 @@ describe("resolveWindowsCaptureDisplay", () => {
 		expect(resolved).toEqual({
 			displayId: 303,
 			bounds: primaryDisplay.bounds,
-			scaleFactor: 1,
 		});
 	});
 });
@@ -281,7 +278,6 @@ describe("resolveWindowsCaptureTarget", () => {
 			kind: "display",
 			displayId: secondaryDisplay.id,
 			bounds: secondaryDisplay.bounds,
-			scaleFactor: 1.5,
 		});
 	});
 
@@ -301,7 +297,6 @@ describe("resolveWindowsCaptureTarget", () => {
 			kind: "display",
 			displayId: secondaryDisplay.id,
 			bounds: secondaryDisplay.bounds,
-			scaleFactor: 1.5,
 			region: { x: 120, y: 60, width: 600, height: 450 },
 		});
 	});
@@ -320,6 +315,18 @@ describe("resolveWindowsCaptureTarget", () => {
 		expect(resolved).toEqual({
 			kind: "invalid-area",
 		});
+	});
+
+	it("rejects a saved area that only partially fits after the display shrinks", () => {
+		const source = {
+			id: "area:202",
+			display_id: "202",
+			area: { x: 2000, y: 0, width: 400, height: 300 },
+		};
+		const resized = { ...secondaryDisplay, bounds: { ...secondaryDisplay.bounds, width: 320 } };
+		expect(
+			resolveWindowsCaptureTarget(source, [primaryDisplay, resized], primaryDisplay),
+		).toEqual({ kind: "invalid-area" });
 	});
 
 	it("rejects an area source whose saved display is no longer connected", () => {
