@@ -6,6 +6,8 @@ import "./ExportProgressIndicator.css";
 
 type Props = {
 	label: string;
+	/** Secondary line, e.g. which file of a multi-ratio export is running. */
+	detail?: string | null;
 	phase: string;
 	headlines?: readonly ExportLoadingMessage[];
 	value: number;
@@ -67,13 +69,14 @@ function ExportProgressHeadline({ phase, headlines }: Pick<Props, "phase" | "hea
 	);
 }
 
-export function ExportProgressIndicator({ label, phase, headlines, value }: Props) {
+export function ExportProgressIndicator({ label, detail, phase, headlines, value }: Props) {
 	return (
 		<div className="export-progress-indicator">
 			<p role="status" className="export-progress-phase">
 				{Boolean(headlines?.length) && <span className="sr-only">{phase}</span>}
 				<ExportProgressHeadline phase={phase} headlines={headlines} />
 			</p>
+			{detail && <p className="export-progress-detail">{detail}</p>}
 			<ProgressBar className="export-progress" aria-label={label} value={value}>
 				<ProgressBar.Track className="rounded-full">
 					<ProgressBar.Fill className="export-progress-fill rounded-full" />

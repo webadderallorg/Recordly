@@ -6,6 +6,7 @@ import {
 	RENDERER_LAYER_OMITTED_EVENT,
 	RENDERER_LAYER_SUBSTITUTED_EVENT,
 } from "@/lib/exporter/rendererMedia";
+import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import type { ShareResolution } from "../cloud/shareResolution";
 import type { Mp4ExportRouting } from "../mp4ExportRouting";
@@ -39,6 +40,7 @@ export type ExportRunnerInput = {
 		quality?: ExportQuality,
 		shareResolution?: ShareResolution,
 		route?: Pick<Mp4ExportRouting, "pipelineModel" | "backendPreference">,
+		aspectRatio?: AspectRatio,
 	) => Promise<SupportedMp4Dimensions>;
 	captionSidecarPayload?: PendingExportSave["captionSidecar"];
 	experimentalNvidiaCudaExport: boolean;

@@ -356,6 +356,7 @@
 		"loadProject": "プロジェクトを開く",
 		"saveProject": "プロジェクトを保存",
 		"exportVideo": "{{format}}を書き出し",
+		"exportVideos": "{{count}} 本の動画を書き出し",
 		"reportBug": "不具合を報告",
 		"starOnGithub": "GitHubでスターを付ける",
 		"estimatedFileSize": "推定ファイルサイズ",
@@ -389,6 +390,12 @@
 			"fast": "速度優先",
 			"balanced": "バランス",
 			"quality": "画質優先"
+		},
+		"aspectRatios": {
+			"title": "アスペクト比",
+			"current": "{{ratio}}（現在）",
+			"auto": "自動",
+			"hint": "追加したアスペクト比ごとに、最初のファイルと同じ場所へ比率入りの名前で個別に保存されます。"
 		}
 	},
 	"audio": {

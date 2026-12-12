@@ -11,6 +11,7 @@
 	"projectLoaded": "Proyecto cargado",
 	"tryAgain": "Reintentar",
 	"exportCanceled": "Exportación cancelada",
+	"batchExportComplete": "{{count}} archivos exportados",
 	"saveCanceled": "Guardado cancelado. Puedes intentarlo de nuevo.",
 	"saveAgain": "Guardado cancelado. Puedes guardar de nuevo sin volver a exportar.",
 	"saveDialogCanceled": "Se canceló el diálogo de guardado. Haz clic en Guardar de nuevo para guardar sin volver a renderizar.",

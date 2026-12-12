@@ -11,6 +11,7 @@
 	"projectLoaded": "Project geladen",
 	"tryAgain": "Opnieuw proberen",
 	"exportCanceled": "Export geannuleerd",
+	"batchExportComplete": "{{count}} bestanden geëxporteerd",
 	"saveCanceled": "Opslaan geannuleerd. Je kunt het opnieuw proberen.",
 	"saveAgain": "Opslaan geannuleerd. Je kunt opnieuw opslaan zonder opnieuw te exporteren.",
 	"saveDialogCanceled": "Opslagvenster geannuleerd. Klik op Opnieuw opslaan om zonder opnieuw renderen op te slaan.",

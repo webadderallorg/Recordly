@@ -338,6 +338,7 @@
 		"loadProject": "加载项目",
 		"saveProject": "保存项目",
 		"exportVideo": "导出{{format}}",
+		"exportVideos": "导出 {{count}} 个视频",
 		"reportBug": "报告问题",
 		"starOnGithub": "在 GitHub 上点赞",
 		"estimatedFileSize": "预计文件大小",
@@ -371,6 +372,12 @@
 			"fast": "快速",
 			"balanced": "均衡",
 			"quality": "画质"
+		},
+		"aspectRatios": {
+			"title": "宽高比",
+			"current": "{{ratio}}（当前）",
+			"auto": "自动",
+			"hint": "每个额外的宽高比都会另存为单独的文件，放在第一个文件旁边，文件名包含该比例。"
 		}
 	},
 	"audio": {

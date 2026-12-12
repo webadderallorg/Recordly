@@ -79,6 +79,7 @@ export async function saveExportBlob(
 	outputPath: string | null = null,
 	captionSidecar?: PendingExportSave["captionSidecar"],
 	diagnostics?: SaveDiagnostics,
+	besidePath?: string,
 ) {
 	const extension = fileName.split(".").pop()?.toLowerCase() || "bin";
 	const hasExportStreamApi =
@@ -97,6 +98,7 @@ export async function saveExportBlob(
 					tempPath: tempFilePath,
 					fileName,
 					outputPath,
+					besidePath,
 					captionSidecar,
 				}),
 				pendingSave: { fileName, tempFilePath, captionSidecar } satisfies PendingExportSave,

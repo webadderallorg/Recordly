@@ -255,7 +255,8 @@
 		"cursorOmitted": "De cursorafbeeldingen konden niet worden geladen, dus deze export toont de cursor niet.",
 		"cursorSubstituted": "Sommige cursorafbeeldingen konden niet worden geladen, dus deze export kan op sommige plekken een andere cursor tonen.",
 		"errorCopyFailed": "Kopiëren mislukt. Selecteer de fouttekst en kopieer deze handmatig.",
-		"copyError": "Fout kopiëren"
+		"copyError": "Fout kopiëren",
+		"batchProgress": "Bestand {{current}} van {{total}} · {{ratio}}"
 	},
 	"export": {
 		"processingAudioEdits": "Audio verwerken met snelheids-/overlay-bewerkingen"

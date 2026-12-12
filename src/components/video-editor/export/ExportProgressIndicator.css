@@ -13,6 +13,13 @@
 	perspective: 640px;
 }
 
+.export-progress-detail {
+	text-align: center;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	color: var(--muted);
+}
+
 .export-progress-headline {
 	display: inline-block;
 }

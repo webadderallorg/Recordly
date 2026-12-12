@@ -11,6 +11,7 @@
 	"projectLoaded": "Proje yüklendi",
 	"tryAgain": "Tekrar dene",
 	"exportCanceled": "Dışa aktarma iptal edildi",
+	"batchExportComplete": "{{count}} dosya dışa aktarıldı",
 	"saveCanceled": "Kaydetme iptal edildi. Tekrar deneyebilirsiniz.",
 	"saveAgain": "Kaydetme iptal edildi. Yeniden dışa aktarmadan tekrar kaydedebilirsiniz.",
 	"saveDialogCanceled": "Kaydetme iletişim kutusu iptal edildi. Yeniden işlemeden kaydetmek için Tekrar Kaydet'e tıklayın.",

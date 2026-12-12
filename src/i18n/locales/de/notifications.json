@@ -11,6 +11,7 @@
 	"projectLoaded": "Projekt geladen",
 	"tryAgain": "Erneut versuchen",
 	"exportCanceled": "Export abgebrochen",
+	"batchExportComplete": "{{count}} Dateien exportiert",
 	"saveCanceled": "Speichern abgebrochen. Du kannst es erneut versuchen.",
 	"saveAgain": "Speichern abgebrochen. Du kannst ohne erneuten Export noch einmal speichern.",
 	"saveDialogCanceled": "Speicherdialog abgebrochen. Klicke auf Erneut speichern, um ohne erneutes Rendern zu speichern.",

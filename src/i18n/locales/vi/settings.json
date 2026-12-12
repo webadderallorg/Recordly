@@ -356,6 +356,7 @@
 		"loadProject": "Tải dự án",
 		"saveProject": "Lưu dự án",
 		"exportVideo": "Xuất {{format}}",
+		"exportVideos": "Xuất {{count}} video",
 		"reportBug": "Báo lỗi",
 		"starOnGithub": "Đánh dấu sao trên GitHub",
 		"estimatedFileSize": "Dung lượng tệp dự kiến",
@@ -389,6 +390,12 @@
 			"fast": "Nhanh",
 			"balanced": "Cân bằng",
 			"quality": "Chất lượng cao"
+		},
+		"aspectRatios": {
+			"title": "Tỷ lệ khung hình",
+			"current": "{{ratio}} (hiện tại)",
+			"auto": "Tự động",
+			"hint": "Mỗi tỷ lệ bổ sung được lưu thành một tệp riêng cạnh tệp đầu tiên, có tỷ lệ trong tên."
 		}
 	},
 	"audio": {

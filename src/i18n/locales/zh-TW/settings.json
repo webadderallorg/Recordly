@@ -338,6 +338,7 @@
 		"loadProject": "載入專案",
 		"saveProject": "儲存專案",
 		"exportVideo": "匯出 {{format}}",
+		"exportVideos": "匯出 {{count}} 部影片",
 		"reportBug": "回報錯誤",
 		"starOnGithub": "在 GitHub 給星",
 		"estimatedFileSize": "預估檔案大小",
@@ -371,6 +372,12 @@
 			"fast": "快速",
 			"balanced": "平衡",
 			"quality": "畫質"
+		},
+		"aspectRatios": {
+			"title": "長寬比",
+			"current": "{{ratio}}（目前）",
+			"auto": "自動",
+			"hint": "每個額外的長寬比都會另存為獨立檔案，放在第一個檔案旁，檔名包含該比例。"
 		}
 	},
 	"audio": {

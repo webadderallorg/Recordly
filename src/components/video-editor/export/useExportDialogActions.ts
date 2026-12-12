@@ -5,9 +5,17 @@ import { translate } from "@/i18n/runtime";
 import type { ExportFormat, ExportSettings } from "@/lib/exporter";
 import { beginAppOperation } from "@/lib/feedback/diagnostics";
 import { createExportDiagnostics } from "@/lib/feedback/exportDiagnostics";
+import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import type { LibraryExportIdentity } from "../dashboard/libraryExportHistory";
 import { resolveExportStartSettings, resolveShareExportSettings } from "../exportStartSettings";
 import type { VideoPlaybackRef } from "../VideoPlayback";
+import {
+	buildAspectRatioBatchPlan,
+	deriveBatchSiblingFileName,
+	getBatchItemFileName,
+	runAspectRatioBatch,
+} from "./aspectRatioBatch";
+import type { ExportRunOptions } from "./exportBranchContext";
 import { showCaptionSidecarWarning } from "./exportRunnerSupport";
 import type { useExportSession } from "./useExportSession";
 import type { useExportSettings } from "./useExportSettings";
@@ -23,9 +31,11 @@ type UseExportDialogActionsInput = {
 	session: ExportSession;
 	handleExport: (
 		settings: ExportSettings,
-		options?: { destination?: "download" | "share" },
+		options?: ExportRunOptions,
 	) => Promise<string | undefined>;
 	recordSuccessfulExport: (identity?: LibraryExportIdentity) => void;
+	projectName?: string;
+	aspectRatio?: AspectRatio;
 };
 
 export function useExportDialogActions({
@@ -36,6 +46,8 @@ export function useExportDialogActions({
 	session,
 	handleExport,
 	recordSuccessfulExport,
+	projectName,
+	aspectRatio = "native",
 }: UseExportDialogActionsInput) {
 	const { scheduleExportUpgradePrompt, cancelExportUpgradePrompt } = useExportUpgradePrompt();
 	const handleOpenExportDropdown = useCallback(() => {
@@ -126,8 +138,66 @@ export function useExportDialogActions({
 		session.setExportError(null);
 		session.setExportedFilePath(undefined);
 		scheduleExportUpgradePrompt();
-		void handleExport(resolvedSettings, { destination: "download" });
-	}, [resolveCurrentSettings, session, scheduleExportUpgradePrompt, handleExport]);
+		const plan =
+			resolvedSettings.format === "mp4"
+				? buildAspectRatioBatchPlan(aspectRatio, settings.extraExportAspectRatios)
+				: [];
+		if (plan.length < 2) {
+			void handleExport(resolvedSettings, { destination: "download" });
+			return;
+		}
+		// One file per ratio, in order. Only the first asks where to save.
+		// Each run clears this marker when it starts; Cancel sets it for the running file.
+		session.cancelledExportRunIdRef.current = null;
+		const wasCancelled = () => session.cancelledExportRunIdRef.current !== null;
+		let firstSavedPath: string | undefined;
+		void runAspectRatioBatch(
+			plan,
+			async (item, index) => {
+				session.setExportBatch({
+					index,
+					total: plan.length,
+					aspectRatio: item.aspectRatio,
+				});
+				session.setExportedFilePath(undefined);
+				let savedPath: string | undefined;
+				await handleExport(resolvedSettings, {
+					destination: "download",
+					aspectRatio: item.aspectRatio,
+					fileName: firstSavedPath
+						? deriveBatchSiblingFileName(firstSavedPath, plan[0], item, "mp4")
+						: getBatchItemFileName(projectName, "mp4", item),
+					saveBesidePath: firstSavedPath,
+					onSaved: (path) => {
+						savedPath = path;
+					},
+				});
+				if (wasCancelled()) return "cancelled";
+				if (!savedPath) return "failed";
+				firstSavedPath ??= savedPath;
+				return "saved";
+			},
+			wasCancelled,
+		)
+			.then((result) => {
+				if (result.stopped === null) {
+					toast.success(
+						translate("notifications.batchExportComplete", "Exported {{count}} files", {
+							count: result.completed,
+						}),
+					);
+				}
+			})
+			.finally(() => session.setExportBatch(null));
+	}, [
+		resolveCurrentSettings,
+		session,
+		scheduleExportUpgradePrompt,
+		handleExport,
+		aspectRatio,
+		projectName,
+		settings,
+	]);
 
 	const prepareExportForShare = useCallback(async () => {
 		const resolvedSettings = resolveCurrentSettings("mp4", "share");
@@ -145,6 +215,7 @@ export function useExportDialogActions({
 		session.exporterRef.current = null;
 		toast.info(translate("notifications.exportCanceled", "Export canceled"));
 		session.clearPendingExportSave();
+		session.setExportBatch(null);
 		session.setIsExporting(false);
 		session.setIsOptimizingGif(false);
 		session.setExportProgress(null);

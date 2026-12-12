@@ -1,4 +1,4 @@
-import { Card, Description, Input, Label } from "@heroui/react";
+import { Card, Description, Input, Label, Tag, TagGroup } from "@heroui/react";
 import { useOptionalBilling } from "@/components/billing/BillingProvider";
 import { Button } from "@/components/ui/button";
 import { DownloadSimple as Download, FilmSlate as Film, Image } from "@/components/ui/icons";
@@ -14,6 +14,8 @@ import type {
 	GifSizePreset,
 } from "@/lib/exporter";
 import { GIF_FRAME_RATES, GIF_SIZE_PRESETS, MP4_FRAME_RATES } from "@/lib/exporter";
+import type { AspectRatio } from "@/utils/aspectRatioUtils";
+import { BATCH_EXPORT_ASPECT_RATIOS, buildAspectRatioBatchPlan } from "./export/aspectRatioBatch";
 import type { GifSizeEstimateState } from "./export/useGifSizeEstimate";
 import { isValidCustomExportResolution } from "./exportDimensions";
 import { GifOptimizeSizeCheckbox } from "./GifOptimizeSizeCheckbox";
@@ -50,6 +52,9 @@ interface ExportSettingsMenuProps {
 	onGifLoopChange?: (loop: boolean) => void;
 	gifSizePreset: GifSizePreset;
 	onGifSizePresetChange?: (preset: GifSizePreset) => void;
+	currentAspectRatio?: AspectRatio;
+	extraAspectRatios?: AspectRatio[];
+	onExtraAspectRatiosChange?: (aspectRatios: AspectRatio[]) => void;
 	onExport?: () => void;
 	className?: string;
 	hideHeading?: boolean;
@@ -86,6 +91,9 @@ export function ExportSettingsMenu({
 	onGifLoopChange,
 	gifSizePreset,
 	onGifSizePresetChange,
+	currentAspectRatio = "native",
+	extraAspectRatios = [],
+	onExtraAspectRatiosChange,
 	onExport,
 	className,
 	hideHeading = false,
@@ -115,6 +123,17 @@ export function ExportSettingsMenu({
 			[axis === "width" ? "height" : "width"]: Math.max(0, Math.round(other / 2) * 2),
 		});
 	};
+
+	const showAspectRatioBatch = exportFormat === "mp4" && !linkMode && !!onExtraAspectRatiosChange;
+	const aspectRatioOptions: AspectRatio[] = [
+		currentAspectRatio,
+		...BATCH_EXPORT_ASPECT_RATIOS.filter((ratio) => ratio !== currentAspectRatio),
+	];
+	const batchFileCount = showAspectRatioBatch
+		? buildAspectRatioBatchPlan(currentAspectRatio, extraAspectRatios).length
+		: 1;
+	const aspectRatioLabel = (ratio: AspectRatio) =>
+		ratio === "native" ? tSettings("export.aspectRatios.auto", "Auto") : ratio;
 
 	const advancedToggle = (
 		<Switch checked={advancedExportSettings} onCheckedChange={toggleAdvanced} size="sm">
@@ -297,6 +316,72 @@ export function ExportSettingsMenu({
 								)}
 							</>
 						)}
+						{showAspectRatioBatch && (
+							<div className="flex flex-col gap-2">
+								<Label>
+									{tSettings("export.aspectRatios.title", "Aspect ratios")}
+								</Label>
+								<TagGroup
+									aria-label={tSettings(
+										"export.aspectRatios.title",
+										"Aspect ratios",
+									)}
+									selectionMode="multiple"
+									selectedKeys={[
+										currentAspectRatio,
+										...extraAspectRatios.filter((ratio) =>
+											aspectRatioOptions.includes(ratio),
+										),
+									]}
+									onSelectionChange={(keys) => {
+										const selected =
+											keys === "all"
+												? aspectRatioOptions
+												: aspectRatioOptions.filter((ratio) =>
+														keys.has(ratio),
+													);
+										onExtraAspectRatiosChange?.(
+											selected.filter(
+												(ratio) => ratio !== currentAspectRatio,
+											),
+										);
+									}}
+									size="lg"
+								>
+									<TagGroup.List
+										className="grid w-full gap-2"
+										style={{
+											gridTemplateColumns: `repeat(${aspectRatioOptions.length}, minmax(0, 1fr))`,
+										}}
+									>
+										{aspectRatioOptions.map((ratio) => (
+											<Tag
+												key={ratio}
+												id={ratio}
+												textValue={
+													ratio === currentAspectRatio
+														? tSettings(
+																"export.aspectRatios.current",
+																"{{ratio}} (current)",
+																{ ratio: aspectRatioLabel(ratio) },
+															)
+														: ratio
+												}
+												className="h-auto min-h-10 w-full min-w-0 justify-center py-2 text-center"
+											>
+												{aspectRatioLabel(ratio)}
+											</Tag>
+										))}
+									</TagGroup.List>
+								</TagGroup>
+								<Description>
+									{tSettings(
+										"export.aspectRatios.hint",
+										"Each extra ratio is saved as its own file next to the first one, named with the ratio.",
+									)}
+								</Description>
+							</div>
+						)}
 						{showCaptionSidecarOption && !linkMode && (
 							<div>
 								<Switch
@@ -390,9 +475,13 @@ export function ExportSettingsMenu({
 						className="w-full"
 					>
 						<Download />
-						{tSettings("export.exportVideo", undefined, {
-							format: exportFormat === "gif" ? "GIF" : "Video",
-						})}
+						{batchFileCount > 1
+							? tSettings("export.exportVideos", "Export {{count}} videos", {
+									count: batchFileCount,
+								})
+							: tSettings("export.exportVideo", undefined, {
+									format: exportFormat === "gif" ? "GIF" : "Video",
+								})}
 					</Button>
 				</Card.Footer>
 			)}

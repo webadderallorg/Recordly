@@ -356,6 +356,7 @@
 		"loadProject": "Load Project",
 		"saveProject": "Save Project",
 		"exportVideo": "Export {{format}}",
+		"exportVideos": "Export {{count}} videos",
 		"reportBug": "Report Bug",
 		"starOnGithub": "Star on GitHub",
 		"estimatedFileSize": "Estimated file size",
@@ -389,6 +390,12 @@
 			"fast": "Fast",
 			"balanced": "Balanced",
 			"quality": "Quality"
+		},
+		"aspectRatios": {
+			"title": "Aspect ratios",
+			"current": "{{ratio}} (current)",
+			"auto": "Auto",
+			"hint": "Each extra ratio is saved as its own file next to the first one, named with the ratio."
 		}
 	},
 	"audio": {

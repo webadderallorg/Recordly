@@ -54,6 +54,7 @@ import {
 	type NativeVideoExportFinishOptions,
 } from "../nativeVideoExport";
 import { isAllowedLocalReadPath, resolveApprovedLocalMediaPath } from "../project/manager";
+import { approvedLocalReadPaths } from "../state";
 import { approveUserPath } from "../utils";
 import {
 	type CaptionSidecarPayload,
@@ -1080,6 +1081,7 @@ export function registerExportHandlers() {
 				tempPath: string;
 				fileName: string;
 				outputPath?: string | null;
+				besidePath?: string | null;
 				captionSidecar?: CaptionSidecarPayload;
 			},
 		) => {
@@ -1134,6 +1136,44 @@ export function registerExportHandlers() {
 					return {
 						success: true,
 						path: resolvedPath,
+						canceled: false,
+						message: withCaptionSidecarMessage(
+							"Video exported successfully",
+							captionSidecarResult,
+						),
+						captionSidecarFailed: Boolean(captionSidecarResult.error),
+					};
+				}
+
+				// Multi-ratio exports save later files beside one this app already wrote,
+				// without asking again. Never overwrite: number the name like the dialog path.
+				const besidePath =
+					typeof payload.besidePath === "string"
+						? path.resolve(payload.besidePath)
+						: null;
+				if (besidePath && approvedLocalReadPaths.has(besidePath)) {
+					const requestedPath = path.join(
+						path.dirname(besidePath),
+						path.basename(fileName),
+					);
+					destinationKind = exportDestinationKind(requestedPath);
+					operation.step("write-output-file");
+					const destinationPath = await saveExportToAvailablePath(
+						requestedPath,
+						(destination) => moveExportedTempFile(tempPath, destination),
+						getCaptionSidecarExtensions(sidecarPayload),
+					);
+					releaseOwnedExportPath(tempPath);
+					if (sidecarPayload) operation.step("write-caption-sidecars");
+					const captionSidecarResult = await writeCaptionSidecarsBestEffort(
+						destinationPath,
+						sidecarPayload,
+					);
+					approveUserPath(destinationPath);
+					operation.finish("succeeded");
+					return {
+						success: true,
+						path: destinationPath,
 						canceled: false,
 						message: withCaptionSidecarMessage(
 							"Video exported successfully",

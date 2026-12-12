@@ -11,6 +11,7 @@
 	"projectLoaded": "已載入專案",
 	"tryAgain": "再試一次",
 	"exportCanceled": "已取消匯出",
+	"batchExportComplete": "已匯出 {{count}} 個檔案",
 	"saveCanceled": "已取消儲存。你可以再試一次。",
 	"saveAgain": "已取消儲存。你可以再次儲存，無需重新匯出。",
 	"saveDialogCanceled": "已取消儲存對話框。點選「再次儲存」即可儲存，無需重新算繪。",

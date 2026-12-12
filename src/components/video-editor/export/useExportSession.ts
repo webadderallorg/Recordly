@@ -1,11 +1,15 @@
 import { type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import type { ExportProgress } from "@/lib/exporter";
 import type { GifOptimizationSummary } from "@/lib/exporter/gifOptimization";
+import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import { resolveExportProgressUpdate, resolveSavingExportProgress } from "../exportProgressState";
 import type { PendingExportSave } from "./exportPersistence";
 import type { GifSizeEstimateState } from "./useGifSizeEstimate";
 
 export type CancelableExporter = { cancel(): void };
+
+/** Position of the running file within a multi-ratio export. */
+export type ExportBatchState = { index: number; total: number; aspectRatio: AspectRatio };
 
 export function useExportSession() {
 	const exportIdentityRef = useRef<
@@ -30,6 +34,7 @@ export function useExportSession() {
 	const [suggestedFileName, setSuggestedFileName] = useState<string>();
 	const [exportedFilePath, setExportedFilePath] = useState<string>();
 	const [hasPendingExportSave, setHasPendingExportSave] = useState(false);
+	const [exportBatch, setExportBatch] = useState<ExportBatchState | null>(null);
 	const exporterRef = useRef<CancelableExporter | null>(null);
 	const exportRunIdRef = useRef(0);
 	const cancelledExportRunIdRef = useRef<number | null>(null);
@@ -78,6 +83,8 @@ export function useExportSession() {
 		setExportedFilePath,
 		hasPendingExportSave,
 		setHasPendingExportSave,
+		exportBatch,
+		setExportBatch,
 		exporterRef,
 		exportRunIdRef,
 		cancelledExportRunIdRef,

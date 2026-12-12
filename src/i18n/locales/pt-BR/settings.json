@@ -338,6 +338,7 @@
 		"loadProject": "Carregar projeto",
 		"saveProject": "Salvar projeto",
 		"exportVideo": "Exportar {{format}}",
+		"exportVideos": "Exportar {{count}} vídeos",
 		"reportBug": "Reportar bug",
 		"starOnGithub": "Dar estrela no GitHub",
 		"estimatedFileSize": "Tamanho estimado do arquivo",
@@ -371,6 +372,12 @@
 			"fast": "Rápida",
 			"balanced": "Equilibrada",
 			"quality": "Qualidade"
+		},
+		"aspectRatios": {
+			"title": "Proporções",
+			"current": "{{ratio}} (atual)",
+			"auto": "Auto",
+			"hint": "Cada proporção extra é salva como um arquivo separado ao lado do primeiro, com a proporção no nome."
 		}
 	},
 	"audio": {

@@ -338,6 +338,7 @@
 		"loadProject": "Cargar proyecto",
 		"saveProject": "Guardar proyecto",
 		"exportVideo": "Exportar {{format}}",
+		"exportVideos": "Exportar {{count}} vídeos",
 		"reportBug": "Reportar error",
 		"starOnGithub": "Estrella en GitHub",
 		"estimatedFileSize": "Tamaño de archivo estimado",
@@ -371,6 +372,12 @@
 			"fast": "Rápida",
 			"balanced": "Equilibrada",
 			"quality": "Calidad"
+		},
+		"aspectRatios": {
+			"title": "Relaciones de aspecto",
+			"current": "{{ratio}} (actual)",
+			"auto": "Auto",
+			"hint": "Cada relación adicional se guarda como un archivo propio junto al primero, con la relación en el nombre."
 		}
 	},
 	"audio": {

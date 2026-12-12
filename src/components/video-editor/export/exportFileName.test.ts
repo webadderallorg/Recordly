@@ -23,4 +23,9 @@ describe("project export filenames", () => {
 	])("makes %s safe for the save dialog", (title, expected) => {
 		expect(getExportFileName(title, "mp4")).toBe(expected);
 	});
+	it("adds an optional suffix after the safe title", () => {
+		expect(getExportFileName("Demo... ", "mp4", "9x16")).toBe("Demo-9x16.mp4");
+		expect(getExportFileName("CON", "mp4", "1x1")).toBe("_CON-1x1.mp4");
+		expect(getExportFileName("Demo", "gif", "")).toBe("Demo.gif");
+	});
 });
