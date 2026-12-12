@@ -360,12 +360,18 @@ export class PixiCursorOverlay {
 			clickEffectPx = px;
 			clickEffectPy = py;
 		}
+		// Draw the effect at its unzoomed size around the origin, then scale the
+		// whole graphic so the fixed minimum radii and stroke widths in
+		// drawClickEffectGraphics are compensated for the camera zoom too.
+		const clickRingGraphics = this.visuals.clickRingGraphics;
+		clickRingGraphics.position.set(clickEffectPx, clickEffectPy);
+		clickRingGraphics.scale.set(zoomCompensation);
 		drawClickEffectGraphics(
-			this.visuals.clickRingGraphics,
+			clickRingGraphics,
 			this.config.clickEffect,
-			clickEffectPx,
-			clickEffectPy,
-			scaledH,
+			0,
+			0,
+			scaledH / zoomCompensation,
 			clickProgress,
 			this.config.clickEffectScale,
 			this.config.clickEffectOpacity,

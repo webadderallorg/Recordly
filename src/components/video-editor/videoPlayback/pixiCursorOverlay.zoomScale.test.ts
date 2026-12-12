@@ -150,3 +150,46 @@ describe("PixiCursorOverlay zoom scaling setting", () => {
 		expect(renderCursor(2, { configZoomScaling: 5 }).height).toBeCloseTo(full.height, 6);
 	});
 });
+
+describe("PixiCursorOverlay click effect zoom compensation", () => {
+	const clickSamples: CursorTelemetryPoint[] = [
+		{ timeMs: 0, cx: 0.5, cy: 0.5 },
+		{ timeMs: 400, cx: 0.5, cy: 0.5, interactionType: "click", mouseButton: 1 },
+		{ timeMs: 420, cx: 0.5, cy: 0.5, interactionType: "mouseup", mouseButton: 1 },
+		{ timeMs: 1000, cx: 0.5, cy: 0.5 },
+	];
+
+	function renderClickEffect(cameraScale: number, zoomScaling = 0) {
+		// A small cursor keeps the effect on its fixed minimum radii and stroke
+		// widths, which are the parts that need compensating as a whole.
+		const overlay = new PixiCursorOverlay({ dotRadius: 4, clickEffect: "echo", zoomScaling });
+		overlay.setCameraScale(cameraScale);
+		overlay.update(clickSamples, 450, viewport, true, true);
+
+		const { visuals } = overlay as unknown as { visuals: CursorOverlayVisuals };
+		const graphics = visuals.clickRingGraphics;
+		const bounds = graphics.getLocalBounds();
+		expect(bounds.width).toBeGreaterThan(0);
+		return {
+			screenWidth: bounds.width * graphics.scale.x * cameraScale,
+			x: graphics.position.x,
+			y: graphics.position.y,
+		};
+	}
+
+	it("keeps the click effect's on-screen size constant across zoom levels", () => {
+		const unzoomed = renderClickEffect(1);
+		for (const cameraScale of [2, 5]) {
+			const zoomed = renderClickEffect(cameraScale);
+			expect(zoomed.screenWidth).toBeCloseTo(unzoomed.screenWidth, 6);
+			expect(zoomed.x).toBeCloseTo(unzoomed.x, 6);
+			expect(zoomed.y).toBeCloseTo(unzoomed.y, 6);
+		}
+	});
+
+	it("magnifies the click effect with the camera when zoom scaling is 100%", () => {
+		const unzoomed = renderClickEffect(1, 1);
+		const zoomed = renderClickEffect(3, 1);
+		expect(zoomed.screenWidth).toBeCloseTo(unzoomed.screenWidth * 3, 6);
+	});
+});
