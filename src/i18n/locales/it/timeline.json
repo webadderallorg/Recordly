@@ -45,5 +45,14 @@
 		"splitClip": "Premi {{binding}} per dividere la clip",
 		"addAnnotation": "Premi {{binding}} per aggiungere un’annotazione",
 		"addAudio": "Fai clic sull’icona della musica per aggiungere audio"
+	},
+	"idle": {
+		"menu": "Parti inattive (nessuna attività del cursore)",
+		"speedUp": "Accelera le parti inattive",
+		"cut": "Taglia le parti inattive",
+		"noTelemetry": "Nessun dato sull'attività del cursore per questa registrazione",
+		"noneFound": "Nessuna parte inattiva più lunga di {{seconds}} s trovata",
+		"spedUpCount": "Parti inattive accelerate a {{speed}}×: {{count}}",
+		"cutCount": "Parti inattive tagliate: {{count}}"
 	}
 }

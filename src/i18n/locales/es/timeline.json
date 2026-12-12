@@ -45,5 +45,14 @@
 		"splitClip": "Pulsa {{binding}} para dividir el clip",
 		"addAnnotation": "Pulsa {{binding}} para añadir una anotación",
 		"addAudio": "Haz clic en el icono de música para añadir audio"
+	},
+	"idle": {
+		"menu": "Partes inactivas (sin actividad del cursor)",
+		"speedUp": "Acelerar partes inactivas",
+		"cut": "Cortar partes inactivas",
+		"noTelemetry": "No hay datos de actividad del cursor para esta grabación",
+		"noneFound": "No se encontraron partes inactivas de más de {{seconds}} s",
+		"spedUpCount": "Partes inactivas aceleradas a {{speed}}×: {{count}}",
+		"cutCount": "Partes inactivas cortadas: {{count}}"
 	}
 }

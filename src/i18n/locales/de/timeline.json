@@ -45,5 +45,14 @@
 		"splitClip": "Drücke {{binding}}, um den Clip zu teilen",
 		"addAnnotation": "Drücke {{binding}}, um eine Anmerkung hinzuzufügen",
 		"addAudio": "Klicke auf das Musiksymbol, um Audio hinzuzufügen"
+	},
+	"idle": {
+		"menu": "Leerlauf-Abschnitte (keine Cursor-Aktivität)",
+		"speedUp": "Leerlauf-Abschnitte beschleunigen",
+		"cut": "Leerlauf-Abschnitte schneiden",
+		"noTelemetry": "Keine Cursor-Aktivitätsdaten für diese Aufnahme",
+		"noneFound": "Keine Leerlauf-Abschnitte länger als {{seconds}} s gefunden",
+		"spedUpCount": "Leerlauf-Abschnitte auf {{speed}}× beschleunigt: {{count}}",
+		"cutCount": "Leerlauf-Abschnitte geschnitten: {{count}}"
 	}
 }

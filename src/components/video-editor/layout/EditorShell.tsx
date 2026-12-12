@@ -505,6 +505,7 @@ export function EditorShell(props: Props) {
 								addMenuTriggerRef={addMenuTriggerRef}
 								onOpenClips={() => library.setOpen(true)}
 								onImportVideoFile={() => void library.importVideoFile()}
+								onIdleClipEdit={clipCommands.handleIdleClipEdit}
 								canImportVideoFile={
 									Boolean(project.videoSourcePath) &&
 									!library.busy &&

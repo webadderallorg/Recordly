@@ -45,5 +45,14 @@
 		"splitClip": "Nhấn {{binding}} để tách clip",
 		"addAnnotation": "Nhấn {{binding}} để thêm chú thích",
 		"addAudio": "Bấm biểu tượng nốt nhạc để thêm âm thanh"
+	},
+	"idle": {
+		"menu": "Đoạn không hoạt động (không có hoạt động con trỏ)",
+		"speedUp": "Tăng tốc các đoạn không hoạt động",
+		"cut": "Cắt các đoạn không hoạt động",
+		"noTelemetry": "Bản ghi này không có dữ liệu hoạt động con trỏ",
+		"noneFound": "Không tìm thấy đoạn không hoạt động nào dài hơn {{seconds}} giây",
+		"spedUpCount": "Đã tăng tốc {{count}} đoạn không hoạt động lên {{speed}}×",
+		"cutCount": "Đã cắt {{count}} đoạn không hoạt động"
 	}
 }

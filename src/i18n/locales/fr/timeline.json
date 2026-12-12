@@ -45,5 +45,14 @@
 		"splitClip": "Appuyez sur {{binding}} pour scinder le clip",
 		"addAnnotation": "Appuyez sur {{binding}} pour ajouter une annotation",
 		"addAudio": "Cliquez sur l’icône de musique pour ajouter de l’audio"
+	},
+	"idle": {
+		"menu": "Passages inactifs (aucune activité du curseur)",
+		"speedUp": "Accélérer les passages inactifs",
+		"cut": "Couper les passages inactifs",
+		"noTelemetry": "Aucune donnée d'activité du curseur pour cet enregistrement",
+		"noneFound": "Aucun passage inactif de plus de {{seconds}} s trouvé",
+		"spedUpCount": "Passages inactifs accélérés à {{speed}}× : {{count}}",
+		"cutCount": "Passages inactifs coupés : {{count}}"
 	}
 }

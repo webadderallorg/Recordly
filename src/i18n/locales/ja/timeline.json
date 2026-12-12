@@ -45,5 +45,14 @@
 		"splitClip": "{{binding}} キーでクリップを分割",
 		"addAnnotation": "{{binding}} キーで注釈を追加",
 		"addAudio": "音楽アイコンをクリックして音声を追加"
+	},
+	"idle": {
+		"menu": "アイドル部分(カーソル操作なし)",
+		"speedUp": "アイドル部分を早送り",
+		"cut": "アイドル部分をカット",
+		"noTelemetry": "この録画にはカーソル操作のデータがありません",
+		"noneFound": "{{seconds}} 秒より長いアイドル部分は見つかりませんでした",
+		"spedUpCount": "{{count}} 件のアイドル部分を {{speed}}× に高速化しました",
+		"cutCount": "{{count}} 件のアイドル部分をカットしました"
 	}
 }

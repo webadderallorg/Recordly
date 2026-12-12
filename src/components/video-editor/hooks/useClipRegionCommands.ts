@@ -10,10 +10,27 @@ import {
 } from "../clipSequence";
 import { changeClipSpan } from "../clipSpanChange";
 import { planClipSplit } from "../clipSplit";
+import {
+	DEFAULT_IDLE_MIN_DURATION_MS,
+	DEFAULT_IDLE_SPEED,
+	detectIdleRanges,
+	type IdleClipEditMode,
+	planIdleClipEdit,
+	subtractRanges,
+} from "../idleClipEdit";
 import type { ClipSequenceSpan } from "../timeline/core/timelineTypes";
-import type { ClipRegion, EditorEffectSection, ZoomRegion } from "../types";
+import type {
+	ClipRegion,
+	CursorTelemetryPoint,
+	EditorEffectSection,
+	SpeedRegion,
+	ZoomRegion,
+} from "../types";
 import { type AnnotationRegion, type AudioRegion, getClipSourceStartMs } from "../types";
-import { supportsPreviewPlaybackRate } from "../videoPlayback/playbackRate";
+import {
+	getPreviewPlaybackRateRange,
+	supportsPreviewPlaybackRate,
+} from "../videoPlayback/playbackRate";
 
 type Translator = (
 	key: string,
@@ -33,6 +50,10 @@ interface UseClipRegionCommandsParams {
 	>;
 	zoomRegions: ZoomRegion[];
 	setZoomRegions: Dispatch<SetStateAction<ZoomRegion[]>>;
+	/** Source-time cursor samples for the current recording; empty while loading. */
+	cursorTelemetry: CursorTelemetryPoint[];
+	/** Legacy source-time speed regions; idle detection never overlaps them. */
+	speedRegions: SpeedRegion[];
 	selectedClipId: string | null;
 	setSelectedClipId: Dispatch<SetStateAction<string | null>>;
 	setSelectedZoomId: Dispatch<SetStateAction<string | null>>;
@@ -55,6 +76,8 @@ export function useClipRegionCommands({
 	setSourceAudioTrackSettingsByClip,
 	zoomRegions,
 	setZoomRegions,
+	cursorTelemetry,
+	speedRegions,
 	selectedClipId,
 	setSelectedClipId,
 	setSelectedZoomId,
@@ -274,8 +297,105 @@ export function useClipRegionCommands({
 		handleSelectClip(merged.id);
 	};
 
+	const handleIdleClipEdit = useCallback(
+		(mode: IdleClipEditMode) => {
+			if (cursorTelemetry.length < 2) {
+				toast.info(
+					t("timeline.idle.noTelemetry", "No cursor activity data for this recording"),
+				);
+				return;
+			}
+			let speed = DEFAULT_IDLE_SPEED;
+			if (mode === "speed" && !supportsPreviewPlaybackRate(speed)) {
+				speed = getPreviewPlaybackRateRange().max;
+				if (speed <= 1) {
+					toast.error(
+						t(
+							"editor.timeline.unsupportedSpeed",
+							"This speed is not supported for preview on this device.",
+						),
+					);
+					return;
+				}
+			}
+			const idleRanges = subtractRanges(
+				detectIdleRanges(cursorTelemetry, { durationMs: sourceDurationMs }),
+				speedRegions,
+			);
+			const plan = planIdleClipEdit({
+				clipRegions,
+				idleRanges,
+				mode,
+				speed,
+				createId: () => `clip-${nextClipIdRef.current++}`,
+			});
+			if (!plan) {
+				toast.info(
+					t("timeline.idle.noneFound", "No idle parts longer than {{seconds}} s found", {
+						seconds: DEFAULT_IDLE_MIN_DURATION_MS / 1000,
+					}),
+				);
+				return;
+			}
+
+			// Ripple through the split sequence: it maps exactly like the original
+			// clips, but its piece IDs match the edited clips.
+			const { splitClips, clipRegions: next, parentIds } = plan;
+			setClipRegions(next);
+			setZoomRegions((current) => rippleRegions(current, splitClips, next));
+			setAnnotationRegions((current) => rippleRegions(current, splitClips, next));
+			setAudioRegions((current) => rippleRegionAnchors(current, splitClips, next));
+			setSourceAudioTrackSettingsByClip((current) => {
+				const updated = { ...current };
+				for (const [id, parentId] of Object.entries(parentIds)) {
+					if (id === parentId) continue;
+					// Undo can reuse IDs; a new piece must never inherit stale overrides.
+					delete updated[id];
+					if (current[parentId]) updated[id] = structuredClone(current[parentId]);
+				}
+				for (const parentId of new Set(Object.values(parentIds))) {
+					if (!next.some((clip) => clip.id === parentId)) delete updated[parentId];
+				}
+				return updated;
+			});
+			if (selectedClipId && !next.some((clip) => clip.id === selectedClipId)) {
+				handleSelectClip(null);
+			}
+			toast.success(
+				mode === "cut"
+					? t("timeline.idle.cutCount", "Cut {{count}} idle part(s)", {
+							count: plan.idleCount,
+						})
+					: t(
+							"timeline.idle.spedUpCount",
+							"Sped up {{count}} idle part(s) to {{speed}}×",
+							{
+								count: plan.idleCount,
+								speed,
+							},
+						),
+			);
+		},
+		[
+			clipRegions,
+			cursorTelemetry,
+			speedRegions,
+			sourceDurationMs,
+			selectedClipId,
+			nextClipIdRef,
+			handleSelectClip,
+			setClipRegions,
+			setZoomRegions,
+			setAnnotationRegions,
+			setAudioRegions,
+			setSourceAudioTrackSettingsByClip,
+			t,
+		],
+	);
+
 	return {
 		canMergeClips,
+		handleIdleClipEdit,
 		handleClipMerge,
 		handleSelectClip,
 		handleClipSplit,
