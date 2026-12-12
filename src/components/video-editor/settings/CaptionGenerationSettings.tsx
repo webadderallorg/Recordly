@@ -18,13 +18,26 @@ import {
 	isCaptionModelId,
 } from "@/shared/captionModels";
 import { applyCaptionPreset } from "../captionPresets";
+import {
+	findRemovalRanges,
+	summarizeRemovalRanges,
+	type SourceRemovalRange,
+} from "../fillerSilenceRemoval";
 import { SliderControl } from "../SliderControl";
-import { type AutoCaptionAnimation, type AutoCaptionSettings } from "../types";
+import {
+	type AutoCaptionAnimation,
+	type AutoCaptionSettings,
+	type CaptionCue,
+	type ClipRegion,
+} from "../types";
 import { CaptionStylePicker } from "./CaptionStylePicker";
 
 interface CaptionGenerationSettingsProps {
 	advanced: boolean;
 	captionCueCount: number;
+	captionCues?: CaptionCue[];
+	clipRegions?: ClipRegion[];
+	onRemoveFillersAndSilences?: (ranges: SourceRemovalRange[]) => void;
 	autoCaptionSettings: AutoCaptionSettings;
 	captionModelId?: CaptionModelId;
 	captionModelLoading?: boolean;
@@ -50,6 +63,9 @@ const CAPTION_ANIMATION_OPTIONS: Array<{ value: AutoCaptionAnimation; label: str
 export function CaptionGenerationSettings({
 	advanced,
 	captionCueCount,
+	captionCues = [],
+	clipRegions,
+	onRemoveFillersAndSilences,
 	autoCaptionSettings,
 	captionModelId = "parakeet-v3",
 	captionModelLoading = false,
@@ -83,6 +99,9 @@ export function CaptionGenerationSettings({
 	const modelReady = Boolean(whisperModelPath) && whisperModelDownloadStatus === "downloaded";
 	const isBusy = isGeneratingCaptions || isDownloading || captionModelLoading;
 	const model = getCaptionModel(captionModelId);
+	const removalRanges = findRemovalRanges(captionCues);
+	const removalSummary = summarizeRemovalRanges(removalRanges, clipRegions ?? []);
+	const nothingToRemove = removalSummary.fillerCount + removalSummary.silenceCount === 0;
 
 	return (
 		<section className="flex flex-col gap-5">
@@ -188,6 +207,41 @@ export function CaptionGenerationSettings({
 						<Trash className="size-5" aria-hidden="true" />
 					</Button>
 				</div>
+				{captionCueCount > 0 && (
+					<div className="space-y-1">
+						<Button
+							type="button"
+							variant="outline"
+							disabled={nothingToRemove || isBusy || !onRemoveFillersAndSilences}
+							onClick={() => onRemoveFillersAndSilences?.(removalRanges)}
+							className="h-auto min-h-9 w-full whitespace-normal px-3 py-2 text-sm"
+						>
+							{tSettings(
+								"captions.removeFillersSilences",
+								"Remove fillers and silences",
+							)}
+						</Button>
+						<p className="text-[11px] leading-relaxed text-muted-foreground">
+							{nothingToRemove
+								? tSettings(
+										"captions.removeFillersSilencesNone",
+										"No filler words or long pauses found",
+									)
+								: tSettings(
+										"captions.removeFillersSilencesPreview",
+										"Filler words: {{fillers}}, long pauses: {{silences}}, {{seconds}}s",
+										{
+											fillers: removalSummary.fillerCount,
+											silences: removalSummary.silenceCount,
+											seconds: formatNumber(
+												removalSummary.removedMs / 1000,
+												1,
+											),
+										},
+									)}
+						</p>
+					</div>
+				)}
 				{advanced && (
 					<Button
 						type="button"

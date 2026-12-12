@@ -269,7 +269,8 @@
 	"timeline": {
 		"expand": "Tijdlijn uitvouwen",
 		"collapse": "Tijdlijn samenvouwen",
-		"unsupportedSpeed": "Deze snelheid wordt op dit apparaat niet ondersteund voor het voorbeeld."
+		"unsupportedSpeed": "Deze snelheid wordt op dit apparaat niet ondersteund voor het voorbeeld.",
+		"fillersSilencesRemoved": "Verwijderd: stopwoorden {{fillers}}, pauzes {{silences}} ({{seconds}} s)"
 	},
 	"openRecordingsFolder": "Opnamemap openen",
 	"theme": {
