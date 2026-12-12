@@ -224,6 +224,16 @@ bool WgcSession::initialize(HMONITOR monitor, int fps) {
     return initializeWithItem(fps_);
 }
 
+bool WgcSession::initializeArea(POINT origin, const window_region::Area& area, int fps) {
+    const HMONITOR monitor = MonitorFromPoint(origin, MONITOR_DEFAULTTONULL);
+    const auto display = monitorBounds(monitor);
+    if (!display || display->left != origin.x || display->top != origin.y) return false;
+    const auto region = window_region::resolveArea(area, *display);
+    if (!region) return false;
+    fixedRegion_ = FixedWindowRegion{monitor, *display, region->bounds, region->crop};
+    return initialize(monitor, fps);
+}
+
 bool WgcSession::initialize(HWND window, int fps) {
     if (!focusSelectedWindow(window)) {
         std::cerr << "WINDOW_REGION_UNAVAILABLE: Windows could not focus the selected window. Bring it to the foreground and try again." << std::endl;

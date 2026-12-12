@@ -46,4 +46,35 @@ inline std::optional<FixedRegion> resolveFixedRegion(
                                 bounds.right - display.left, bounds.bottom - display.top}};
 }
 
+// Area picks arrive as display-relative physical pixels. Never move a stale
+// rectangle onto a different part of the screen or silently widen the capture.
+struct Area {
+    int x;
+    int y;
+    int width;
+    int height;
+    int maxEdgeRounding = 0;
+};
+
+inline std::optional<FixedRegion> resolveArea(const Area& area, const Rect& display) {
+    if (area.x < 0 || area.y < 0 || area.width < 2 || area.height < 2 ||
+        area.width % 2 || area.height % 2 ||
+        area.x >= display.width() || area.y >= display.height()) {
+        return std::nullopt;
+    }
+    // Electron may round the logical display extent up by a fraction of a DIP.
+    // Clip that rounding against the actual monitor. copyFixedRegion pads odd
+    // edges with their last pixel, without sampling beyond the display.
+    const int remainingWidth = display.width() - area.x;
+    const int remainingHeight = display.height() - area.y;
+    if (area.width - remainingWidth > area.maxEdgeRounding ||
+        area.height - remainingHeight > area.maxEdgeRounding) return std::nullopt;
+    const int width = area.width < remainingWidth ? area.width : remainingWidth;
+    const int height = area.height < remainingHeight ? area.height : remainingHeight;
+    if (width < 2 || height < 2) return std::nullopt;
+    const int left = display.left + area.x;
+    const int top = display.top + area.y;
+    return resolveFixedRegion({left, top, left + width, top + height}, display);
+}
+
 }

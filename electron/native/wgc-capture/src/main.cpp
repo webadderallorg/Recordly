@@ -54,6 +54,7 @@ struct CaptureConfig {
     int displayW = 0;
     int displayH = 0;
     bool hasDisplayBounds = false;
+    std::optional<window_region::Area> area;
     bool captureSystemAudio = false;
     bool captureMic = false;
 };
@@ -153,7 +154,13 @@ static bool parseSimpleJson(const std::string& json, CaptureConfig& config) {
     int dy = findInt("displayY");
     int dw = findInt("displayW");
     int dh = findInt("displayH");
-    if (dw > 0 && dh > 0) {
+    if (json.find("\"regionWidth\"") != std::string::npos) {
+        config.displayX = dx;
+        config.displayY = dy;
+        config.area = window_region::Area{findInt("regionX"), findInt("regionY"),
+                                          findInt("regionWidth"), findInt("regionHeight"),
+                                          (std::max)(0, findInt("regionMaxEdgeRounding"))};
+    } else if (dw > 0 && dh > 0) {
         config.displayX = dx;
         config.displayY = dy;
         config.displayW = dw;
@@ -338,6 +345,11 @@ int wmain(int argc, wchar_t* argv[]) {
             std::cerr << "ERROR: Failed to initialize WGC window capture session" << std::endl;
             return 1;
         }
+    } else if (config.area) {
+        if (!session.initializeArea({config.displayX, config.displayY}, *config.area, config.fps)) {
+            std::cerr << "WINDOW_REGION_UNAVAILABLE: Choose the capture area again." << std::endl;
+            return 1;
+        }
     } else {
         HMONITOR monitor = findMonitorByDisplayId(config.displayId);
         if (!monitor && config.hasDisplayBounds) {
@@ -442,7 +454,7 @@ int wmain(int argc, wchar_t* argv[]) {
         }
 
         if (g_pauseRequested) {
-            if (config.windowHandle <= 0 || contentWidth <= 0 || contentHeight <= 0 ||
+            if (!windowRegion || contentWidth <= 0 || contentHeight <= 0 ||
                 timestampHns < g_pauseStartTimestampHns || timestampHns <= pausedWindowFrame.timestampHns) {
                 return;
             }
@@ -578,7 +590,7 @@ int wmain(int argc, wchar_t* argv[]) {
 
         if (!g_pauseRequested) {
             resumeAudio();
-            if (config.windowHandle > 0) {
+            if (windowRegion) {
                 std::lock_guard<std::mutex> lock(g_videoMutex);
                 queueResumedWindowFrame();
             }

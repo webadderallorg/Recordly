@@ -29,6 +29,7 @@ public:
 
     bool initialize(HMONITOR monitor, int fps);
     bool initialize(HWND hwnd, int fps);
+    bool initializeArea(POINT origin, const window_region::Area& area, int fps);
     void setFrameCallback(FrameCallback callback, std::function<bool()> isPaused);
     bool startCapture();
     void stopCapture();

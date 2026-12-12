@@ -9,7 +9,12 @@ import {
 import { listCapturePickerWindows } from "../capturePickerSources";
 import { validateCaptureSource } from "../captureSelection";
 import { stopWindowBoundsCapture } from "../cursor/bounds";
-import { createAreaSource, createWindowSource, normalizeCapturePick } from "../sourceArea";
+import {
+	createAreaSource,
+	createWindowSource,
+	normalizeCapturePick,
+	supportsAreaCapture,
+} from "../sourceArea";
 import { isCursorCaptureActive, setSelectedSource } from "../state";
 import type { CapturePick, CapturePickerWindow, SelectedSource } from "../types";
 import { getScreen } from "../utils";
@@ -215,7 +220,7 @@ export function registerCapturePickerHandlers({
 			input &&
 			typeof input === "object" &&
 			(input as { kind?: unknown }).kind === "area" &&
-			process.platform !== "darwin"
+			!supportsAreaCapture()
 		)
 			return;
 		if (!input || isCursorCaptureActive) {
@@ -243,7 +248,7 @@ export function registerCapturePickerHandlers({
 			return {
 				displayBounds: null,
 				lastArea: null,
-				allowArea: process.platform === "darwin",
+				allowArea: supportsAreaCapture(),
 				windows: [],
 				cursor: null,
 			};
@@ -253,7 +258,7 @@ export function registerCapturePickerHandlers({
 		const windows = await pickableWindows;
 		return {
 			displayBounds: display.bounds,
-			allowArea: process.platform === "darwin",
+			allowArea: supportsAreaCapture(),
 			lastArea: null,
 			windows,
 			cursor: getScreen().getCursorScreenPoint(),

@@ -157,6 +157,20 @@ describe("startNativeRecorder countdown overlap", () => {
 		await expect(started).rejects.toThrow(message);
 	});
 
+	it("never sends an area identifier to browser capture when WGC is unavailable", async () => {
+		const started = startNativeRecorder(createContext(), {
+			...options,
+			selectedSource: { id: "area:42" } as ProcessedDesktopSource,
+			useNativeWindowsCapture: true,
+			shouldWarmStartNativeCapture: false,
+		});
+		resolveNative({
+			success: false,
+			message: "Native Windows capture is not available on this system.",
+		});
+		await expect(started).rejects.toThrow("Native Windows capture is not available");
+	});
+
 	it("starts the fallback mic while the webcam is opening", async () => {
 		const context = createContext();
 		context.microphoneEnabled = true;
