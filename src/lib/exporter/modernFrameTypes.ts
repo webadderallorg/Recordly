@@ -117,6 +117,11 @@ export interface ShadowLayer {
 	offsetScale: number;
 	alphaScale: number;
 	blurScale: number;
+	profiles?: ReadonlyArray<{
+		offsetScale: number;
+		alphaScale: number;
+		blurScale: number;
+	}>;
 }
 
 export interface WebcamRenderSource {
