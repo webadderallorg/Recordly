@@ -1224,9 +1224,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.on("window-fullscreen-changed", listener);
 		return () => ipcRenderer.removeListener("window-fullscreen-changed", listener);
 	},
-	getLinuxWindowSystem: () => {
-		return ipcRenderer.invoke("get-linux-window-system");
-	},
 	ackAuthCallbackUrl: (url: string) => ipcRenderer.invoke("auth:ack-callback", url),
 	getPendingAuthCallbackUrl: () => ipcRenderer.invoke("auth:get-pending-callback"),
 	onAuthCallbackUrl: (callback: (url: string) => void) => {
