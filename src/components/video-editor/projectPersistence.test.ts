@@ -316,6 +316,25 @@ describe("annotations across the canvas and imported webcam ranges", () => {
 		expect(reopened.annotationRegions[0]).not.toHaveProperty("blurMode");
 		expect(reopened.annotationRegions[1].blurIntensity).toBe(12);
 	});
+	it("keeps pixelated masks pixelated when a project is reopened", () => {
+		const editor = normalizeProjectEditor({
+			annotationRegions: [
+				{
+					id: "pixels",
+					type: "blur",
+					startMs: 0,
+					endMs: 1000,
+					blurMode: "pixelate",
+					blurIntensity: 30,
+				},
+			] as never,
+		});
+		const reopened = normalizeProjectEditor(JSON.parse(JSON.stringify(editor)));
+		expect(reopened.annotationRegions[0]).toMatchObject({
+			blurMode: "pixelate",
+			blurIntensity: 30,
+		});
+	});
 	it("preserves annotations outside the recording rectangle and webcam visibility when a project is reopened", () => {
 		const editor = normalizeProjectEditor({
 			annotationRegions: [

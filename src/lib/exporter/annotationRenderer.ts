@@ -209,6 +209,20 @@ export async function renderAnnotations(
 				break;
 
 			case "blur": {
+				// Pixelation is applied once to the source frame; a second pass here
+				// would blur the blocks. Only a tint still belongs in composed space.
+				if (annotation.blurMode === "pixelate") {
+					if (annotation.blurColor && annotation.blurColor !== "transparent") {
+						ctx.save();
+						ctx.beginPath();
+						ctx.rect(x, y, width, height);
+						ctx.clip();
+						ctx.fillStyle = annotation.blurColor;
+						ctx.fillRect(x, y, width, height);
+						ctx.restore();
+					}
+					break;
+				}
 				// Match source-space and preview radii against the recorded content,
 				// rather than including wallpaper padding in the export scale.
 				const blurScale = coordinateRect

@@ -443,6 +443,8 @@ export function trimsToClips(trims: TrimRegion[], totalDurationMs: number): Clip
 }
 
 export type AnnotationType = "text" | "image" | "figure" | "blur";
+/** How a mask hides the source: a soft blur or coarse pixel blocks. */
+export type BlurMode = "blur" | "pixelate";
 export const BLUR_ANNOTATION_STRENGTH = 20;
 export const BASE_PREVIEW_WIDTH = 1920;
 export const BASE_PREVIEW_HEIGHT = 1080;
@@ -509,6 +511,8 @@ export interface AnnotationRegion {
 	figureData?: FigureData;
 	blurIntensity?: number;
 	blurColor?: string;
+	/** Defaults to `"blur"`. */
+	blurMode?: BlurMode;
 }
 
 export const DEFAULT_ANNOTATION_POSITION: AnnotationPosition = {
