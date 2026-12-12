@@ -624,8 +624,7 @@ fn handle_param_changed(
     if format.parse(param).is_ok() {
         let size = Some((format.size().width, format.size().height));
         let pixel_format = cursor_shape::PixelFormat::from_spa(format.format().as_raw());
-        let has_modifier =
-            (format.flags().bits() & pw::spa::sys::SPA_VIDEO_FLAG_MODIFIER) != 0;
+        let has_modifier = (format.flags().bits() & pw::spa::sys::SPA_VIDEO_FLAG_MODIFIER) != 0;
         let modifier = has_modifier.then_some(format.modifier());
         let size_changed = size != state.video_size;
         let format_changed = pixel_format != state.video_format || modifier != state.video_modifier;
