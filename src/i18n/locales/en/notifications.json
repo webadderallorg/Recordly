@@ -40,6 +40,7 @@
 	"noFrames": "No video frames were captured. Please record again.",
 	"finishRecordingFailed": "Failed to finish the recording. Your recording may still be available in Projects.",
 	"discardRecordingFailed": "Could not discard the recording",
+	"discardLeftFiles": "The recording is in the Trash, but some of its files could not be moved there.",
 	"restartRecordingFailed": "Could not restart the recording",
 	"discardIncomplete": "The recording could not be fully discarded. Try again before starting another take.",
 	"exportedTo": "Exported successfully to {{path}}",
