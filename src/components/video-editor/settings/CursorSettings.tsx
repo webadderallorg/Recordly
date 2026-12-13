@@ -416,7 +416,7 @@ export function CursorSettings(props: Props) {
 						formatValue={(v) => `${Math.round(v)} ms`}
 					/>
 				)}
-				{!advanced && (
+				{(!advanced || !perButton.enabled) && (
 					<div className="flex min-h-7 items-center justify-between">
 						<span className="text-xs text-muted-foreground">{scaleOnClickLabel}</span>
 						{scaleOnClickToggle}
