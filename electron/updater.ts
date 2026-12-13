@@ -568,6 +568,7 @@ export function installDownloadedUpdateNow(sendToRenderer?: UpdateToastSender) {
 			writeUpdaterLog("Could not activate the prepared Windows update.", error);
 			preparedWindowsUpdate.cancel();
 			preparedWindowsUpdate = undefined;
+			publishDownloadedUpdate(pendingDownloadedVersion, sendToRenderer);
 			return { success: false, message: nativeT("updatePreparationFailed") };
 		}
 		preparedWindowsUpdate = undefined;

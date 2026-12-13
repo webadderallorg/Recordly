@@ -184,6 +184,24 @@ describe("background updates", () => {
 		expect(mocks.quit).toHaveBeenCalledTimes(1);
 		expect(mocks.install).not.toHaveBeenCalled();
 	});
+	it("restores the ready state and allows retry when Windows activation fails", async () => {
+		Object.defineProperty(process, "platform", { value: "win32" });
+		const { updater, autoUpdater, send } = await setup(false);
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0", downloadedFile: "setup.exe" });
+		mocks.activate.mockImplementationOnce(() => {
+			throw new Error("Activation failed");
+		});
+		await expect(updater.requestUpdateRestart(send, true)).resolves.toMatchObject({
+			success: false,
+		});
+		expect(updater.getUpdateStatusSummary().status).toBe("ready");
+		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
+		expect(mocks.quit).not.toHaveBeenCalled();
+		expect(mocks.cancel).toHaveBeenCalledTimes(1);
+		await expect(updater.requestUpdateRestart(send)).resolves.toEqual({ success: true });
+		expect(mocks.quit).toHaveBeenCalledTimes(1);
+	});
 	it("uses the silent Windows installer on the next restart after preparation fails", async () => {
 		Object.defineProperty(process, "platform", { value: "win32" });
 		const { updater, autoUpdater, send } = await setup(false);
