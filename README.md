@@ -12,7 +12,7 @@ English · [简体中文](./README.zh-CN.md)
 
 ![](./docs/media/recordly-hero.gif)
 
-Recordly is a screen recorder for making neat demos and walkthroughs. Each time you finish a recording, the app applies special effects to your video automatically so it looks like a clean demo.
+Recordly is an opinionated screen recorder for making neat demos and walkthroughs. Each time you finish a recording, the app applies special effects to your video automatically so it looks like a clean demo.
 
 You can get Recordly from our [official website](https://recordly.dev/downloads), or pick a download [here](https://github.com/webadderallorg/Recordly/releases). It's free for personal use.
 

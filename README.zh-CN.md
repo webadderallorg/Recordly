@@ -12,7 +12,7 @@
 
 ![](./docs/media/recordly-hero.gif)
 
-Recordly 是一款录屏工具，适合制作简洁美观的演示视频和操作教程。每次录制结束后，Recordly 都会自动为视频添加动效，让演示画面更干净利落。
+Recordly 是一款有自己设计主张的录屏工具，适合制作简洁美观的演示视频和操作教程。每次录制结束后，Recordly 都会自动为视频添加动效，让演示画面更干净利落。
 
 你可以从[官网](https://recordly.dev/downloads)下载 Recordly，也可以在[这里](https://github.com/webadderallorg/Recordly/releases)选择适合你的版本。个人使用免费。
 
