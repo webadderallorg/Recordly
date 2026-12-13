@@ -548,6 +548,46 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 			),
 		).toBe("unsupported-cursor-click-effect");
 	});
+	it("skips native static-layout when a right or middle click has its own effect or bounce", () => {
+		const right = {
+			effect: "none" as const,
+			color: "#EF4444",
+			scale: 1,
+			opacity: 1,
+			durationMs: 600,
+			bounce: 2.5,
+			bounceDurationMs: 230,
+		};
+		const skipReason = (
+			buttons: Record<string, typeof right>,
+			enabled = true,
+		): string | null => {
+			const exporter = createExporter({
+				showCursor: true,
+				cursorClickBounce: 2.5,
+				cursorClickBounceDuration: 230,
+				cursorPerButtonClickEffects: { enabled, buttons },
+				cursorTelemetry: [
+					{ timeMs: 0, cx: 0.25, cy: 0.35 },
+					{ timeMs: 1000, cx: 0.5, cy: 0.55, interactionType: "right-click" },
+				],
+			});
+			return exporterInternals(exporter).operations.getNativeStaticLayoutSkipReason(
+				{ audioMode: "copy-source", audioSourcePath: "recording.mp4" },
+				videoInfo,
+				60,
+			);
+		};
+		expect(skipReason({ right: { ...right, effect: "burst" } })).toBe(
+			"unsupported-per-button-click-effects",
+		);
+		expect(skipReason({ middle: { ...right, bounce: 0 } })).toBe(
+			"unsupported-per-button-click-effects",
+		);
+		// Turned off, or matching what the native route draws, stays eligible.
+		expect(skipReason({ right: { ...right, effect: "burst" } }, false)).toBeNull();
+		expect(skipReason({ right })).toBeNull();
+	});
 	it("allows native static-layout with background blur", () => {
 		const exporter = createExporter({ backgroundBlur: 12 });
 		expect(

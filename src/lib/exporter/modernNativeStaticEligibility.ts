@@ -1,4 +1,9 @@
 import {
+	DEFAULT_CURSOR_CLICK_BOUNCE,
+	DEFAULT_CURSOR_CLICK_BOUNCE_DURATION,
+	hasCustomButtonClickEffects,
+} from "@/components/video-editor/types";
+import {
 	getCursorIdleIntervals,
 	normalizeCursorIdleHideSettings,
 } from "@/components/video-editor/videoPlayback/cursorIdleVisibility";
@@ -162,6 +167,17 @@ export function getNativeStaticLayoutSkipReasons(
 	}
 	if (hasCursorClickEffect) {
 		reasons.push("unsupported-cursor-click-effect");
+	}
+	// The native compositor draws no click effects and only the shared bounce.
+	if (
+		(session.config.cursorTelemetry?.length ?? 0) > 0 &&
+		hasCustomButtonClickEffects(session.config.cursorPerButtonClickEffects, {
+			bounce: session.config.cursorClickBounce ?? DEFAULT_CURSOR_CLICK_BOUNCE,
+			bounceDurationMs:
+				session.config.cursorClickBounceDuration ?? DEFAULT_CURSOR_CLICK_BOUNCE_DURATION,
+		})
+	) {
+		reasons.push("unsupported-per-button-click-effects");
 	}
 	if (
 		session.config.showCursor === true &&

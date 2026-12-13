@@ -56,6 +56,7 @@ type PersistedEditorControls = Pick<
 	| "cursorMotionBlur"
 	| "cursorClickEffect"
 	| "cursorClickEffectColor"
+	| "cursorPerButtonClickEffects"
 	| "cursorClickEffectScale"
 	| "cursorClickEffectOpacity"
 	| "cursorClickEffectDurationMs"
@@ -150,6 +151,7 @@ export const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
 	cursorMotionBlur: DEFAULT_EDITOR_CONTROLS.cursorMotionBlur,
 	cursorClickEffect: DEFAULT_EDITOR_CONTROLS.cursorClickEffect,
 	cursorClickEffectColor: DEFAULT_EDITOR_CONTROLS.cursorClickEffectColor,
+	cursorPerButtonClickEffects: DEFAULT_EDITOR_CONTROLS.cursorPerButtonClickEffects,
 	cursorClickEffectScale: DEFAULT_EDITOR_CONTROLS.cursorClickEffectScale,
 	cursorClickEffectOpacity: DEFAULT_EDITOR_CONTROLS.cursorClickEffectOpacity,
 	cursorClickEffectDurationMs: DEFAULT_EDITOR_CONTROLS.cursorClickEffectDurationMs,
@@ -364,6 +366,8 @@ function normalizeEditorControls(
 		cursorClickEffect: sanitizedRaw.cursorClickEffect ?? fallback.cursorClickEffect,
 		cursorClickEffectColor:
 			sanitizedRaw.cursorClickEffectColor ?? fallback.cursorClickEffectColor,
+		cursorPerButtonClickEffects:
+			sanitizedRaw.cursorPerButtonClickEffects ?? fallback.cursorPerButtonClickEffects,
 		cursorClickEffectScale:
 			sanitizedRaw.cursorClickEffectScale ?? fallback.cursorClickEffectScale,
 		cursorClickEffectOpacity:
@@ -413,6 +417,7 @@ function normalizeEditorControls(
 		cursorMotionBlur: normalized.cursorMotionBlur,
 		cursorClickEffect: normalized.cursorClickEffect,
 		cursorClickEffectColor: normalized.cursorClickEffectColor,
+		cursorPerButtonClickEffects: normalized.cursorPerButtonClickEffects,
 		cursorClickEffectScale: normalized.cursorClickEffectScale,
 		cursorClickEffectOpacity: normalized.cursorClickEffectOpacity,
 		cursorClickEffectDurationMs: normalized.cursorClickEffectDurationMs,

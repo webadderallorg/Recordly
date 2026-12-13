@@ -47,6 +47,7 @@ export interface CursorVisualSettings {
 	clickBounceDuration: number;
 	clickEffect: CursorClickEffectStyle;
 	clickEffectColor: string;
+	perButtonClickEffects: CursorPerButtonClickEffects;
 	clickEffectScale: number;
 	clickEffectOpacity: number;
 	clickEffectDurationMs: number;
@@ -110,6 +111,128 @@ export function normalizeCursorClickEffectColor(
 	}
 
 	return trimmed.toUpperCase();
+}
+
+/** Mouse buttons that can have their own click effect. The left button uses the shared one. */
+export const CURSOR_CLICK_EFFECT_BUTTONS = ["right", "middle"] as const;
+export type CursorClickEffectButton = (typeof CURSOR_CLICK_EFFECT_BUTTONS)[number];
+
+/**
+ * Everything a press draws: the click effect and the cursor's bounce.
+ * A right or middle button can override all of it. To make another press setting
+ * per-button, add it here and to normalizeCursorClickEffectOverride, pass its shared
+ * value to resolveRenderClickEffect, and point its settings control at the edited button.
+ */
+export interface CursorClickEffectOverride {
+	effect: CursorClickEffectStyle;
+	color: string;
+	scale: number;
+	opacity: number;
+	durationMs: number;
+	/** Scale-on-click strength; 0 turns the bounce off. */
+	bounce: number;
+	bounceDurationMs: number;
+}
+
+export interface CursorPerButtonClickEffects {
+	/** Off: every button uses the shared effect. Saved overrides are kept for when it is turned back on. */
+	enabled: boolean;
+	/** A missing button copies the shared effect the first time it is edited. */
+	buttons: Partial<Record<CursorClickEffectButton, CursorClickEffectOverride>>;
+	/** Set when turning Advanced off paused per-button effects; turning Advanced on resumes them. */
+	restoreWithAdvanced?: boolean;
+}
+
+export const DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS: CursorPerButtonClickEffects = {
+	enabled: false,
+	buttons: {},
+};
+
+/** The settings used to draw one press. */
+export type ResolvedClickEffect = CursorClickEffectOverride;
+
+/** Recorded mouse button number (1 left, 2 right, 3 middle) to its per-button key. */
+export function getClickEffectButton(mouseButton: number): CursorClickEffectButton | null {
+	return mouseButton === 2 ? "right" : mouseButton === 3 ? "middle" : null;
+}
+
+export function resolveClickEffectForButton(
+	shared: ResolvedClickEffect,
+	perButton: CursorPerButtonClickEffects | undefined,
+	mouseButton: number,
+): ResolvedClickEffect {
+	const button = getClickEffectButton(mouseButton);
+	const override = perButton?.enabled && button ? perButton.buttons[button] : undefined;
+	return override ? { ...shared, ...override } : shared;
+}
+
+function normalizeRange(value: unknown, min: number, max: number, fallback: number) {
+	return typeof value === "number" && Number.isFinite(value)
+		? Math.min(max, Math.max(min, value))
+		: fallback;
+}
+
+/** Same ranges as the shared settings' sliders. */
+/**
+ * Whether right or middle clicks draw anything the shared settings don't: an effect,
+ * or a bounce of their own. Renderers that only support the shared settings must not be used then.
+ */
+export function hasCustomButtonClickEffects(
+	perButton: CursorPerButtonClickEffects | undefined,
+	shared: Pick<CursorClickEffectOverride, "bounce" | "bounceDurationMs">,
+): boolean {
+	if (!perButton?.enabled) return false;
+	return CURSOR_CLICK_EFFECT_BUTTONS.some((button) => {
+		const override = perButton.buttons[button];
+		return (
+			override !== undefined &&
+			(override.effect !== "none" ||
+				override.bounce !== shared.bounce ||
+				override.bounceDurationMs !== shared.bounceDurationMs)
+		);
+	});
+}
+
+export function normalizeCursorClickEffectOverride(
+	value: unknown,
+): CursorClickEffectOverride | undefined {
+	if (!value || typeof value !== "object") return undefined;
+	const raw = value as Partial<CursorClickEffectOverride>;
+	return {
+		effect: normalizeCursorClickEffectStyle(raw.effect),
+		color: normalizeCursorClickEffectColor(raw.color),
+		scale: normalizeRange(raw.scale, 0.5, 2, DEFAULT_CURSOR_CLICK_EFFECT_SCALE),
+		opacity: normalizeRange(raw.opacity, 0, 1, DEFAULT_CURSOR_CLICK_EFFECT_OPACITY),
+		durationMs: normalizeRange(
+			raw.durationMs,
+			120,
+			1200,
+			DEFAULT_CURSOR_CLICK_EFFECT_DURATION_MS,
+		),
+		bounce: normalizeRange(raw.bounce, 0, 5, DEFAULT_CURSOR_CLICK_BOUNCE),
+		bounceDurationMs: normalizeRange(
+			raw.bounceDurationMs,
+			60,
+			500,
+			DEFAULT_CURSOR_CLICK_BOUNCE_DURATION,
+		),
+	};
+}
+
+export function normalizeCursorPerButtonClickEffects(
+	value: unknown,
+	fallback: CursorPerButtonClickEffects = DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS,
+): CursorPerButtonClickEffects {
+	if (!value || typeof value !== "object") return fallback;
+	const raw = value as Partial<CursorPerButtonClickEffects>;
+	const buttons: CursorPerButtonClickEffects["buttons"] = {};
+	for (const button of CURSOR_CLICK_EFFECT_BUTTONS) {
+		const override = normalizeCursorClickEffectOverride(raw.buttons?.[button]);
+		if (override) buttons[button] = override;
+	}
+	return raw.restoreWithAdvanced === true && raw.enabled !== true
+		? { enabled: false, buttons, restoreWithAdvanced: true }
+		: { enabled: raw.enabled === true, buttons };
 }
 
 export type EditorEffectSection =

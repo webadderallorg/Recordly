@@ -107,6 +107,15 @@
 			"advancedShow": "Afficher les réglages avancés des effets de clic",
 			"advancedHide": "Masquer les réglages avancés des effets de clic",
 			"color": "Couleur de l’effet",
+			"perButton": "Effets par bouton",
+			"perButtonBasicNote": "Les clics droit et milieu utilisent leurs propres effets. Activez Avancé pour les modifier.",
+			"allButtons": "Tous les boutons",
+			"buttons": {
+				"left": "Gauche",
+				"middle": "Milieu",
+				"right": "Droit",
+				"picker": "Bouton de la souris à modifier"
+			},
 			"size": "Taille de l’effet",
 			"opacity": "Opacité de l’effet",
 			"duration": "Durée de l’effet",

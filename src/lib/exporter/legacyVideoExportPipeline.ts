@@ -145,6 +145,7 @@ export async function runLegacyVideoExport(
 			cursorMotionBlur: context.config.cursorMotionBlur,
 			cursorClickEffect: context.config.cursorClickEffect,
 			cursorClickEffectColor: context.config.cursorClickEffectColor,
+			cursorPerButtonClickEffects: context.config.cursorPerButtonClickEffects,
 			cursorClickEffectScale: context.config.cursorClickEffectScale,
 			cursorClickEffectOpacity: context.config.cursorClickEffectOpacity,
 			cursorClickEffectDurationMs: context.config.cursorClickEffectDurationMs,

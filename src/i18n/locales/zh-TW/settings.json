@@ -107,6 +107,15 @@
 			"advancedShow": "顯示進階點擊效果設定",
 			"advancedHide": "隱藏進階點擊效果設定",
 			"color": "效果顏色",
+			"perButton": "依按鍵設定效果",
+			"perButtonBasicNote": "右鍵和中鍵點擊使用各自的效果。開啟「進階」即可編輯。",
+			"allButtons": "所有按鍵",
+			"buttons": {
+				"left": "左鍵",
+				"middle": "中鍵",
+				"right": "右鍵",
+				"picker": "要編輯的滑鼠按鍵"
+			},
 			"size": "效果大小",
 			"opacity": "效果不透明度",
 			"duration": "效果持續時間",

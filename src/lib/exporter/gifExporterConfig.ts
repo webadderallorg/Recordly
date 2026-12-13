@@ -4,6 +4,7 @@ import type {
 	CaptionCue,
 	CropRegion,
 	CursorClickEffectStyle,
+	CursorPerButtonClickEffects,
 	CursorStyle,
 	CursorTelemetryPoint,
 	Padding,
@@ -74,6 +75,7 @@ export interface GifExporterConfig extends ExportDiagnosticCallbacks {
 	cursorMotionBlur?: number;
 	cursorClickEffect?: CursorClickEffectStyle;
 	cursorClickEffectColor?: string;
+	cursorPerButtonClickEffects?: CursorPerButtonClickEffects;
 	cursorClickEffectScale?: number;
 	cursorClickEffectOpacity?: number;
 	cursorClickEffectDurationMs?: number;
@@ -180,6 +182,7 @@ export function buildGifFrameRendererConfig(
 		cursorMotionBlur: config.cursorMotionBlur,
 		cursorClickEffect: config.cursorClickEffect,
 		cursorClickEffectColor: config.cursorClickEffectColor,
+		cursorPerButtonClickEffects: config.cursorPerButtonClickEffects,
 		cursorClickEffectScale: config.cursorClickEffectScale,
 		cursorClickEffectOpacity: config.cursorClickEffectOpacity,
 		cursorClickEffectDurationMs: config.cursorClickEffectDurationMs,

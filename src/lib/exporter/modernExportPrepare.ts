@@ -352,6 +352,7 @@ export async function prepareExportAttempt(
 		cursorMotionBlur: session.config.cursorMotionBlur,
 		cursorClickEffect: session.config.cursorClickEffect,
 		cursorClickEffectColor: session.config.cursorClickEffectColor,
+		cursorPerButtonClickEffects: session.config.cursorPerButtonClickEffects,
 		cursorClickEffectScale: session.config.cursorClickEffectScale,
 		cursorClickEffectOpacity: session.config.cursorClickEffectOpacity,
 		cursorClickEffectDurationMs: session.config.cursorClickEffectDurationMs,
