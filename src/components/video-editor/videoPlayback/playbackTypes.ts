@@ -1,5 +1,6 @@
 import { Application, Container, Sprite } from "pixi.js";
 import type React from "react";
+import type { CursorPerButtonClickEffects } from "@/components/video-editor/types";
 import type { CursorIdleHideSettings } from "@/components/video-editor/videoPlayback/cursorIdleVisibility";
 import { type AspectRatio } from "@/utils/aspectRatioUtils";
 import { type CaptionEditTarget } from "../captionEditing";
@@ -115,6 +116,7 @@ export interface VideoPlaybackProps {
 	cursorMotionBlur?: number;
 	cursorClickEffect?: CursorClickEffectStyle;
 	cursorClickEffectColor?: string;
+	cursorPerButtonClickEffects?: CursorPerButtonClickEffects;
 	cursorClickEffectScale?: number;
 	cursorClickEffectOpacity?: number;
 	cursorClickEffectDurationMs?: number;

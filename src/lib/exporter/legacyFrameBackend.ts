@@ -169,6 +169,9 @@ export async function initialize(
 			clickEffect: context.config.cursorClickEffect ?? DEFAULT_CURSOR_CONFIG.clickEffect,
 			clickEffectColor:
 				context.config.cursorClickEffectColor ?? DEFAULT_CURSOR_CONFIG.clickEffectColor,
+			perButtonClickEffects:
+				context.config.cursorPerButtonClickEffects ??
+				DEFAULT_CURSOR_CONFIG.perButtonClickEffects,
 			clickEffectScale:
 				context.config.cursorClickEffectScale ?? DEFAULT_CURSOR_CONFIG.clickEffectScale,
 			clickEffectOpacity:

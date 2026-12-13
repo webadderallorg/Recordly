@@ -131,6 +131,9 @@ export function useAppearanceState(preferences: EditorPreferences) {
 	const [cursorClickEffectColor, setCursorClickEffectColor] = useState(
 		preferences.cursorClickEffectColor,
 	);
+	const [cursorPerButtonClickEffects, setCursorPerButtonClickEffects] = useState(
+		preferences.cursorPerButtonClickEffects,
+	);
 	const [cursorClickEffectScale, setCursorClickEffectScale] = useState(
 		preferences.cursorClickEffectScale,
 	);
@@ -221,7 +224,9 @@ export function useAppearanceState(preferences: EditorPreferences) {
 		cursorClickEffect,
 		setCursorClickEffect,
 		cursorClickEffectColor,
+		cursorPerButtonClickEffects,
 		setCursorClickEffectColor,
+		setCursorPerButtonClickEffects,
 		cursorClickEffectScale,
 		setCursorClickEffectScale,
 		cursorClickEffectOpacity,

@@ -36,27 +36,18 @@ function render(advanced: boolean, cursorZoomScaling?: number) {
 }
 
 function getZoomScalingInput(markup: string) {
-	const slider = markup.split('aria-label="Grow with zoom"')[1] ?? "";
+	const slider = markup.split('aria-label="Keep cursor size constant"')[1] ?? "";
 	return slider.match(/<input[^>]*>/)?.[0] ?? "";
 }
 
 describe("cursor zoom scaling control", () => {
-	it("shows the slider in basic and advanced mode", () => {
-		for (const advanced of [false, true]) {
-			expect(render(advanced)).toContain('aria-label="Grow with zoom"');
-		}
+	it("shows the constant-size slider only in Advanced", () => {
+		expect(render(false)).not.toContain("Keep cursor size constant");
+		expect(render(true)).toContain('aria-label="Keep cursor size constant"');
 	});
-
-	it("defaults to a constant-size cursor and reflects the saved amount", () => {
-		expect(getZoomScalingInput(render(false))).toMatch(/value="0"/);
-		const input = getZoomScalingInput(render(false, 0.4));
-		expect(input).toMatch(/value="0.4"/);
-		expect(input).toMatch(/max="1"/);
-	});
-
-	it("explains that Off keeps a constant size and 100% restores the old look", () => {
-		const markup = render(false);
-		expect(markup).toContain("Off keeps the cursor the same size in every zoom.");
-		expect(markup).toContain("At 100%, it is magnified with the video");
+	it("defaults to constant size and displays the inverse of saved zoom scaling", () => {
+		expect(getZoomScalingInput(render(true))).toContain('value="100"');
+		expect(getZoomScalingInput(render(true, 0.4))).toContain('value="60"');
+		expect(getZoomScalingInput(render(true, 1))).toContain('value="0"');
 	});
 });

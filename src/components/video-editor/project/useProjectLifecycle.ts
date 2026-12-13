@@ -87,7 +87,10 @@ export function useProjectLifecycle(input: Input) {
 			const loadedProject = candidate;
 			const sourcePath = fromFileUrl(loadedProject.videoPath);
 			const persistedEditor = stripPersistedDevMotionBlurSettings(loadedProject.editor ?? {});
-			const normalizedEditor = normalizeSavedProjectEditor(persistedEditor, loadedProject.version);
+			const normalizedEditor = normalizeSavedProjectEditor(
+				persistedEditor,
+				loadedProject.version,
+			);
 			const hasSavedClipSequence = Array.isArray(persistedEditor.clipRegions);
 			// Probe before replacing any editor state, so a failed legacy migration is transactional.
 			const editor = await migrateLegacyTrimOnlyProject(
@@ -172,6 +175,7 @@ export function useProjectLifecycle(input: Input) {
 			appearance.setCameraSpringMassMultiplier(editor.cameraSpringMassMultiplier);
 			appearance.setCursorClickEffect(editor.cursorClickEffect);
 			appearance.setCursorClickEffectColor(editor.cursorClickEffectColor);
+			appearance.setCursorPerButtonClickEffects(editor.cursorPerButtonClickEffects);
 			appearance.setCursorClickEffectScale(editor.cursorClickEffectScale);
 			appearance.setCursorClickEffectOpacity(editor.cursorClickEffectOpacity);
 			appearance.setCursorClickEffectDurationMs(editor.cursorClickEffectDurationMs);

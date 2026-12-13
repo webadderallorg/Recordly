@@ -14,6 +14,7 @@ export type usePlaybackCursorSettingsInput = Pick<
 	| "cursorMotionBlur"
 	| "cursorClickEffect"
 	| "cursorClickEffectColor"
+	| "cursorPerButtonClickEffects"
 	| "cursorClickEffectScale"
 	| "cursorClickEffectOpacity"
 	| "cursorClickEffectDurationMs"
@@ -23,6 +24,7 @@ export type usePlaybackCursorSettingsInput = Pick<
 	| "cursorZoomScaling"
 	| "cursorIdleHide"
 	| "cursorStyle"
+	| "requestPreviewRender"
 	| "requestPausedFrameRefresh"
 >;
 export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput) {
@@ -37,6 +39,7 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		cursorMotionBlur,
 		cursorClickEffect,
 		cursorClickEffectColor,
+		cursorPerButtonClickEffects,
 		cursorClickEffectScale,
 		cursorClickEffectOpacity,
 		cursorClickEffectDurationMs,
@@ -46,8 +49,17 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		cursorZoomScaling,
 		cursorIdleHide,
 		cursorStyle,
+		requestPreviewRender,
 		requestPausedFrameRefresh,
 	} = input;
+
+	useEffect(() => {
+		const overlay = cursorOverlayRef.current;
+		if (!pixiReady || !overlay) return;
+		overlay.setZoomScaling(cursorZoomScaling);
+		// Cursor-only edits must preserve the paused camera spring position.
+		requestPreviewRender();
+	}, [pixiReady, cursorOverlayRef, cursorZoomScaling, requestPreviewRender]);
 
 	useEffect(() => {
 		const overlay = cursorOverlayRef.current;
@@ -65,13 +77,13 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		overlay.setMotionBlur(cursorMotionBlur);
 		overlay.setClickEffect(cursorClickEffect);
 		overlay.setClickEffectColor(cursorClickEffectColor);
+		overlay.setPerButtonClickEffects(cursorPerButtonClickEffects);
 		overlay.setClickEffectScale(cursorClickEffectScale);
 		overlay.setClickEffectOpacity(cursorClickEffectOpacity);
 		overlay.setClickEffectDurationMs(cursorClickEffectDurationMs);
 		overlay.setClickBounce(cursorClickBounce);
 		overlay.setClickBounceDuration(cursorClickBounceDuration);
 		overlay.setSway(cursorSway);
-		overlay.setZoomScaling(cursorZoomScaling);
 		overlay.setIdleHideSettings({
 			enabled: cursorIdleHide.enabled,
 			idleThresholdMs: cursorIdleHide.idleThresholdMs,
@@ -92,13 +104,13 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		cursorMotionBlur,
 		cursorClickEffect,
 		cursorClickEffectColor,
+		cursorPerButtonClickEffects,
 		cursorClickEffectScale,
 		cursorClickEffectOpacity,
 		cursorClickEffectDurationMs,
 		cursorClickBounce,
 		cursorClickBounceDuration,
 		cursorSway,
-		cursorZoomScaling,
 		cursorIdleHide.enabled,
 		cursorIdleHide.idleThresholdMs,
 		cursorIdleHide.fadeDelayMs,

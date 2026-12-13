@@ -52,6 +52,7 @@ export function ShortcutsConfigDialog({
 				Paste: "paste",
 				"Pan Timeline": "panTimeline",
 				"Zoom Timeline": "zoomTimeline",
+				"Open Export Menu": "openExportMenu",
 			}[label];
 			return key ? ts(`actions.${key}`, label) : label;
 		},

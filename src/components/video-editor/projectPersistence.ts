@@ -135,6 +135,7 @@ export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): Pro
 		normalizedCursorClickEffectOpacity,
 		normalizedCursorClickEffectDurationMs,
 		normalizedCursorClickEffectColor,
+		normalizedCursorPerButtonClickEffects,
 		normalizedMotionPreset,
 	} = normalizeProjectCursorMotion(
 		editor,
@@ -173,6 +174,7 @@ export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): Pro
 			DEFAULT_CURSOR_CLICK_EFFECT,
 		),
 		cursorClickEffectColor: normalizedCursorClickEffectColor,
+		cursorPerButtonClickEffects: normalizedCursorPerButtonClickEffects,
 		cursorClickEffectScale: normalizedCursorClickEffectScale,
 		cursorClickEffectOpacity: normalizedCursorClickEffectOpacity,
 		cursorClickEffectDurationMs: normalizedCursorClickEffectDurationMs,
