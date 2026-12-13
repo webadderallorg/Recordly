@@ -54,7 +54,13 @@ test("fixed-size word highlights follow speech without reviving captions after a
 			visualScale: new DOMMatrix(getComputedStyle(visual).transform).a,
 			activeTransform: a.transform,
 			verticalAlign: a.verticalAlign,
-			radius: parseFloat(getComputedStyle(highlightBox).borderRadius),
+			radius:
+				parseFloat(getComputedStyle(highlightBox).borderRadius) /
+				(Number(
+					getComputedStyle(highlightBox).getPropertyValue(
+						"--recordly-corner-radius-scale",
+					),
+				) || 1),
 			highlightHeight: highlightBox.getBoundingClientRect().height,
 			gap,
 			expectedSpace,
@@ -182,14 +188,12 @@ test("all caption styles render their foreground and background in both export p
 	const result = await readCaptionRenderingResult(page);
 	expect(result.styles).toHaveLength(47);
 	for (const style of result.styles) {
-		expect(new Set(style.widths).size, style.id).toBe(
-			style.id === "reveal" || style.id === "serif" ? 3 : 1,
-		);
+		expect(new Set(style.widths).size, style.id).toBe(style.revealWords ? 3 : 1);
 		expect(style.heightInEm, style.id).toBeCloseTo(
 			style.id === "reveal" || style.id === "serif" ? 1.84 : 2.12,
 			2,
 		);
-		if (style.id === "reveal" || style.id === "serif") {
+		if (style.revealWords) {
 			for (const sample of style.revealAnimation) {
 				expect(sample.animates).toBe(true);
 				expect(sample.seeksBack).toBe(true);
@@ -265,9 +269,7 @@ test("TikTok captions show uppercase text and active highlights on a dark backin
 	await caption.screenshot({ path: testInfo.outputPath("tiktok-caption.png") });
 });
 
-test("two caption style cards stay balanced and inset at narrow widths", async ({
-	page,
-}, testInfo) => {
+test("caption style cards stay balanced and inset at narrow widths", async ({ page }, testInfo) => {
 	await page.goto("/tests/ui/caption-preview.html");
 	const picker = page.getByRole("group", { name: "Caption style", exact: true });
 	await expect(page.getByText("Caption style", { exact: true })).toHaveCount(0);
@@ -392,9 +394,7 @@ test("Reveal matches the reference: white words blur in on a growing black box",
 	await expect(caption).toHaveText("Clean");
 });
 
-test("new captions default to Reveal and offer only Classic as the alternative", async ({
-	page,
-}, testInfo) => {
+test("new captions default to Reveal and can switch to Classic", async ({ page }, testInfo) => {
 	await page.goto("/tests/ui/caption-preview.html");
 	const picker = page.getByRole("group", { name: "Caption style", exact: true });
 	await expect(picker.getByRole("button")).toHaveCount(47);

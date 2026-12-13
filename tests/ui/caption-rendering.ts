@@ -126,9 +126,19 @@ async function run() {
 				styledFrame.drawCaptionOverlay(ctx);
 			} else renderCaptions(ctx, cues, styledSettings, width, height, 500);
 			const pixels = ctx.getImageData(0, 0, width, height).data;
+			let darkPixelsOnWhite = 0;
 			let foregroundPixels = 0;
 			let highlightPixels = 0;
 			for (let i = 0; i < pixels.length; i += 4) {
+				if (preset.id === "tiktok") {
+					const alpha = pixels[i + 3] / 255;
+					if (
+						Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) * alpha +
+							255 * (1 - alpha) <
+						100
+					)
+						darkPixelsOnWhite++;
+				}
 				if (
 					pixels[i + 3] > 200 &&
 					// Small fixed-size text is antialiased rather than solid foreground pixels.
@@ -156,7 +166,12 @@ async function run() {
 				).data,
 			);
 
+			ctx.globalCompositeOperation = "destination-over";
+			ctx.fillStyle = "white";
+			ctx.fillRect(0, 0, width, height);
 			return {
+				darkPixelsOnWhite,
+				whiteCorner: Array.from(ctx.getImageData(0, 0, 1, 1).data),
 				foregroundPixels,
 				highlightPixels,
 				backgroundAlpha: backgroundPixel[3],
@@ -189,6 +204,7 @@ async function run() {
 			: [];
 		return {
 			id: preset.id,
+			revealWords: Boolean(preset.revealWords),
 			revealAnimation,
 			samples,
 			widths: (preset.revealWords ? [250, 550, 900, 999] : [0, 150, 500, 800, 999]).map(

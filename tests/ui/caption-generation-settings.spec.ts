@@ -77,7 +77,7 @@ test("caption model is available in standard settings and the bin clears caption
 	);
 	await expect(
 		page.getByRole("group", { name: "Caption style", exact: true }).getByRole("button"),
-	).toHaveCount(2);
+	).toHaveCount(47);
 	await expect(page.getByRole("switch", { name: "Advanced settings" })).not.toBeChecked();
 	await expect(
 		page.getByRole("button", { name: "Download 670 MB & generate captions", exact: true }),
