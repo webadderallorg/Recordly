@@ -1,4 +1,4 @@
-import { createClient, type Provider, type User } from "@supabase/supabase-js";
+import { createClient, type Provider, type Session, type User } from "@supabase/supabase-js";
 import { translate } from "@/i18n/runtime";
 import { traceAuthOperation } from "./authDiagnostics";
 import { oauthFlowIdRedirectsEnabled } from "./oauthFlowRedirects";
@@ -191,8 +191,39 @@ const pendingSignupConsent = createPendingSignupConsentStore(authStorage, authSt
 const signupConsentRetries = createSignupConsentRetryStore(authStorage, authStorageKey);
 const consentRetryInFlight = new Map<string, Promise<void>>();
 
+// A fast device clock can make a freshly rotated token look expired on every
+// SDK tick. Translate the server lifetime only on fresh refresh responses,
+// never on storage reads (which would slide the deadline indefinitely).
+const fetchWithRefreshTiming: typeof fetch = async (input, init) => {
+	const started = Math.floor(Date.now() / 1000);
+	const response = await fetch(input, init);
+	if (
+		!response.ok ||
+		String(input) !==
+			`${supabaseUrl?.replace(/\/$/, "")}/auth/v1/token?grant_type=refresh_token`
+	)
+		return response;
+
+	const session = await response
+		.clone()
+		.json()
+		.catch(() => null);
+	if (
+		!Number.isSafeInteger(session?.expires_at) ||
+		!Number.isSafeInteger(session.expires_in) ||
+		session.expires_in <= 120 ||
+		session.expires_at > started + 120
+	)
+		return response;
+
+	// Only the SDK's local scheduling hint changes. The signed JWT and the
+	// server's enforcement of its expiry remain untouched.
+	return Response.json({ ...session, expires_at: started + session.expires_in });
+};
+
 export const recordlyAuth = recordlyAuthConfigured
 	? createClient(supabaseUrl!, supabasePublishableKey!, {
+			global: { fetch: fetchWithRefreshTiming },
 			auth: {
 				storage: authStorage,
 				flowType: "pkce",
@@ -268,11 +299,15 @@ function persistAcceptedSignupConsent(
 }
 
 /** Retry this signed-in account's accepted notice without reusing an OAuth code. */
-export async function retryPendingSignupConsent(): Promise<void> {
+export async function retryPendingSignupConsent(
+	session: Pick<Session, "user" | "access_token">,
+): Promise<void> {
+	// getSession() can rotate a near-expiry token and emit TOKEN_REFRESHED again.
+	// Use the event snapshot. The transport still verifies the current account
+	// before each request, and only when there is a receipt to save.
+	if (!session.user?.id || session.user.is_anonymous || consentRetryInFlight.has(session.user.id))
+		return;
 	try {
-		const current = await requireAuth().auth.getSession();
-		const session = current.data.session;
-		if (current.error || !session?.user.id || session.user.is_anonymous) return;
 		const metadata = await signupConsentRetries.get(session.user.id);
 		if (metadata)
 			await persistAcceptedSignupConsent(

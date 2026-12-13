@@ -856,7 +856,7 @@ it("marks a consumed callback complete, cleans flow consent, and retries persist
 	const restored = await import("./recordlyAuth");
 	await expect(restored.completeAuthCallback(url)).resolves.toBeUndefined();
 	expect(exchange).toHaveBeenCalledExactlyOnceWith("consent-save-retry");
-	await restored.retryPendingSignupConsent();
+	await restored.retryPendingSignupConsent((await getSession()).data.session);
 	expect(user.user_metadata.signup_consent).toMatchObject({ legal_accepted: true });
 	expect(user.user_metadata.email_preferences).toEqual({ marketing_emails: false });
 	expect(native.has("sb-auth-auth-token-signup-consent-retry:account-a")).toBe(false);
@@ -876,14 +876,24 @@ it("retains an account-scoped consent retry across account switches without writ
 		data: { session: { user: { id: "account-b" }, access_token: "account-b-token" } },
 		error: null,
 	});
-	await auth.retryPendingSignupConsent();
+	await auth.retryPendingSignupConsent((await getSession()).data.session);
+	// A delayed event from the previous account must also be harmless.
+	await auth.retryPendingSignupConsent({
+		user: {
+			...user,
+			app_metadata: {},
+			aud: "authenticated",
+			created_at: "2026-11-07T00:00:00Z",
+		},
+		access_token: "account-a-stale-token",
+	});
 	expect(requests).not.toHaveBeenCalled();
 	expect(native.has("sb-auth-auth-token-signup-consent-retry:account-a")).toBe(true);
 	getSession.mockResolvedValue({
 		data: { session: { user: { id: "account-a" }, access_token: "account-a-renewed-token" } },
 		error: null,
 	});
-	await auth.retryPendingSignupConsent();
+	await auth.retryPendingSignupConsent((await getSession()).data.session);
 	expect(new Headers(requests.mock.calls[0][1]?.headers).get("Authorization")).toBe(
 		"Bearer account-a-renewed-token",
 	);

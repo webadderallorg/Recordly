@@ -52,8 +52,8 @@ export function useRecordlyAuth() {
 					setUser(data.session?.user ?? null);
 					setAccessToken(data.session?.access_token);
 					setLoading(false);
+					if (data.session) void retryPendingSignupConsent(data.session);
 				}
-				if (data.session) void retryPendingSignupConsent();
 			})
 			.catch((error) => {
 				if (mounted && !authEventReceived) {
@@ -68,7 +68,7 @@ export function useRecordlyAuth() {
 			// Let getSession distinguish an empty store from an unreadable one.
 			if (event === "INITIAL_SESSION" && !session) return;
 			// SDK session methods must run after the auth event callback releases its lock.
-			if (session) queueMicrotask(() => void retryPendingSignupConsent());
+			if (session) queueMicrotask(() => void retryPendingSignupConsent(session));
 			if (mounted) {
 				if (event === "SIGNED_IN" || event === "SIGNED_OUT")
 					recordAuthEvent(
