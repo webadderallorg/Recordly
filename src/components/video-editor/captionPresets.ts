@@ -967,6 +967,22 @@ export function getCaptionWordEffects(style: unknown, isHighlighted: boolean) {
 	};
 }
 
+/** Bound a full-line word rotated about its baseline without moving the caption box. */
+export function getCaptionRasterMargin(
+	style: unknown,
+	fontSize: number,
+	lineWidth: number,
+	boxWidth: number,
+) {
+	const { scale, tiltRad, shadow, underlineColor } = getCaptionWordEffects(style, true);
+	if (scale === 1 && !tiltRad && !shadow && !underlineColor) return { x: 0, y: 0 };
+	const halfWidth = (lineWidth * scale) / 2;
+	return {
+		x: Math.ceil(Math.max(0, halfWidth - boxWidth / 2) + fontSize * 0.6),
+		y: Math.ceil(halfWidth * Math.abs(Math.sin(tiltRad)) + fontSize * 0.45),
+	};
+}
+
 /** Apply display casing before measuring and drawing, preserving editable source text. */
 export function getCaptionDisplayText(text: string, style: unknown) {
 	return getCaptionPreset(style).uppercase ? text.toUpperCase() : text;

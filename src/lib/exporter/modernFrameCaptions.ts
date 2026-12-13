@@ -5,6 +5,7 @@ import {
 	drawCaptionBoxBorder,
 	getCaptionBackground,
 	getCaptionPreset,
+	getCaptionRasterMargin,
 } from "@/components/video-editor/captionPresets";
 import {
 	CAPTION_LINE_HEIGHT,
@@ -127,6 +128,12 @@ export class FrameCaptions {
 		});
 
 		return {
+			rasterMargin: getCaptionRasterMargin(
+				settings.style,
+				fontSize,
+				maxMeasuredWidth,
+				boxWidth,
+			),
 			key: `${layout.blockKey}:${layout.visiblePageIndex}:${layout.activeWordIndex}:${layout.visibleLines.flatMap((line) => line.words.map((word) => word.revealProgress?.toFixed(4) ?? "")).join(",")}`,
 			layout,
 			fontFamily,
@@ -176,29 +183,12 @@ export class FrameCaptions {
 		}
 	}
 
-	private getRasterMargin(style: unknown, fontSize: number): { x: number; y: number } {
-		const preset = getCaptionPreset(style);
-		const hasKineticBounds =
-			(preset.activeScale ?? 1) > 1 ||
-			Boolean(preset.activeTiltDeg) ||
-			Boolean(preset.glowColor) ||
-			Boolean(preset.shadowEm) ||
-			Boolean(preset.underlineColor);
-		if (!hasKineticBounds) {
-			return { x: 0, y: 0 };
-		}
-		return {
-			x: Math.ceil(fontSize * 0.6),
-			y: Math.ceil(fontSize * 0.45),
-		};
-	}
-
 	rasterizeCaptionSprite(state: CaptionRenderState): void {
 		const settings = this.context.config.autoCaptionSettings;
 		if (!settings) {
 			return;
 		}
-		const margin = this.getRasterMargin(settings.style, state.fontSize);
+		const margin = state.rasterMargin;
 		this.ensureCaptionCanvas(state.boxWidth + margin.x * 2, state.boxHeight + margin.y * 2);
 
 		if (!this.captionCtx || !this.captionCanvas || !this.captionSprite) {
@@ -267,7 +257,7 @@ export class FrameCaptions {
 			return;
 		}
 
-		const margin = this.getRasterMargin(settings.style, state.fontSize);
+		const margin = state.rasterMargin;
 		const targetWidth = Math.max(1, Math.ceil(state.boxWidth + margin.x * 2));
 		const targetHeight = Math.max(1, Math.ceil(state.boxHeight + margin.y * 2));
 

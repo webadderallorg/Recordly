@@ -152,6 +152,7 @@ export interface ExportCompositeCanvasState {
 export type ResolvedCaptionLayout = NonNullable<ReturnType<typeof buildActiveCaptionLayout>>;
 
 export interface CaptionRenderState {
+	rasterMargin: { x: number; y: number };
 	key: string;
 	layout: ResolvedCaptionLayout;
 	fontFamily: string;

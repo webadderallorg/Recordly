@@ -3,12 +3,17 @@ import {
 	applyCaptionPreset,
 	CAPTION_PRESETS,
 	CAPTION_STYLE_OPTIONS,
+	getCaptionRasterMargin,
 	getCaptionWordColor,
 } from "./captionPresets";
 import { normalizeProjectCaptions } from "./projectCaptionsNormalization";
 import { DEFAULT_AUTO_CAPTION_SETTINGS } from "./types";
 
 describe("caption styles", () => {
+	it("keeps scaled Punch glyphs inside the export raster even for a single long word", () => {
+		const margin = getCaptionRasterMargin("punch", 30, 600, 630);
+		expect(630 + 2 * margin.x).toBeGreaterThan(600 * 1.18);
+	});
 	it("preserves every style and its customizations when reopening a project", () => {
 		for (const preset of CAPTION_PRESETS) {
 			const settings = {
