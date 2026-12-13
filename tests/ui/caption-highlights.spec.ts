@@ -203,7 +203,7 @@ test("all caption styles render their foreground and background in both export p
 			expect(sample.foregroundPixels, style.id).toBeGreaterThan(5);
 			if (style.id === "tiktok") {
 				// The dark caption backing and yellow active word survive export.
-				expect(sample.darkPixelsOnWhite).toBeGreaterThan(20);
+				expect(sample.backgroundPixel.slice(0, 3)).toEqual([0, 0, 0]);
 				expect(sample.highlightPixels).toBeGreaterThan(10);
 				expect(sample.whiteCorner).toEqual([255, 255, 255, 255]);
 			}
