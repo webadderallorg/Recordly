@@ -1,416 +1,145 @@
-语言: [EN](README.md) | 简中
+[English](./README.md) · 简体中文
+
+<h1 align="center">
+  <img width="168" alt="" src="./docs/media/recordly-app-fade.png" /><br>
+  Recordly 2.0
+</h1>
 
 <p align="center">
-  <img width="220" alt="Recordly logo" src="https://github.com/user-attachments/assets/082bb4b0-5fc5-4e9f-abda-55611fd6aded" />
+  <a href="https://recordly.dev/downloads"><img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-111827?style=for-the-badge" alt="下载 macOS、Windows 或 Linux 版" /></a>
+  <a href="./LICENSE.md"><img src="https://img.shields.io/badge/source-AGPLv3-2563eb?style=for-the-badge" alt="源代码采用 GNU AGPLv3 许可证" /></a>
 </p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-111827?style=for-the-badge" alt="macOS Windows Linux" />
-  <img src="https://img.shields.io/badge/open%20source-AGPL3.0-2563eb?style=for-the-badge" alt="AGPL 3.0 license" />
-</p>
+![](./docs/media/recordly-hero.gif)
 
-### 无需额外剪辑，也能做出精致的屏幕录制。
-[Recordly](https://www.recordly.dev) 是一款**开源屏幕录制器**和编辑器，适合制作**操作讲解、演示、产品视频**等内容。  
-**欢迎提交 PR。** [赞助](https://ko-fi.com/webadderall/goal?g=0)
+Recordly 是一款录屏工具，适合制作简洁美观的演示视频和操作教程。每次录制结束后，Recordly 都会自动为视频添加动效，让演示画面更干净利落。
 
-https://github.com/user-attachments/assets/9b66c71d-ac97-49ff-a0c9-63ac26edf2e4
+你可以从[官网](https://recordly.dev/downloads)下载 Recordly，也可以在[这里](https://github.com/webadderallorg/Recordly/releases)选择适合你的版本。个人使用免费。
 
----
+## 成片示例
 
-## Recordly 是什么？
+<a href="./docs/media/recordly-example.mp4?raw=true"><img src="./docs/media/recordly-example.png" width="100%" alt="播放 Recordly 白板演示（MP4）" /></a>
 
-Recordly 是一款桌面应用，用于录制并编辑屏幕内容，内置面向演示视频的动态呈现工具。你不需要再把原始素材交给动效设计师去补缩放、光标润色或样式化背景，Recordly 可以在一个地方免费完成整套流程。
+## 主要功能
 
-Recordly 支持：
+<table>
+  <tr>
+    <td width="61%" valign="top">
+      <strong>自动缩放</strong><br><br>
+      <img src="./docs/media/bento/01-automatic-zooms.gif" width="100%" alt="画面放大到选中的菜单项，再缩回原来的大小。" />
+    </td>
+    <td width="39%" valign="top">
+      <strong>摄像头画面与背景</strong><br>
+<br>
+      <img src="./docs/media/bento/02-webcam.gif" width="100%" alt="桌面背景上叠加了圆形摄像头画面和录制计时器。" />
+    </td>
+  </tr>
+</table>
 
-- **macOS** 14.0+
-- **Windows** 10 Build 19041+
-- **Linux** 现代发行版
+<table>
+  <tr>
+    <td width="39%" valign="top">
+      <strong>字幕与音频</strong><br><br>
+      <img src="./docs/media/bento/03-captions.gif" width="100%" alt="字幕随语音同步显示在录制窗口下方。" />
+    </td>
+    <td width="61%" valign="top">
+      <strong>光标动效</strong><br><br>
+      <img src="./docs/media/bento/04-smooth-cursors.gif" width="100%" alt="光标在设置项之间平滑移动，点击时会出现高亮效果。" />
+    </td>
+  </tr>
+</table>
 
-平台说明：
+<table>
+  <tr>
+    <td width="61%" valign="top">
+      <strong>时间轴编辑</strong><br><br>
+      <img src="./docs/media/bento/05-editor.gif" width="100%" alt="Recordly 编辑器中的场景设置、摄像头画面和缩放时间轴。" />
+    </td>
+    <td width="39%" valign="top">
+      <strong>链接分享</strong><br><br>
+      <img src="./docs/media/bento/06-share-link.gif" width="100%" alt="在“发布”菜单中创建并复制分享链接。" />
+    </td>
+  </tr>
+</table>
 
-- **macOS** 使用基于 ScreenCaptureKit 的原生捕获辅助程序。
-- **Windows** 在支持的系统版本上使用原生 Windows Graphics Capture（WGC）辅助程序，并支持原生 WASAPI 音频。
-- **Linux** 通过 Electron 捕获 API 录制。目前 Linux 还不支持隐藏真实光标。
+### 社区支持
 
----
+<a href="https://coderabbit.link/recordly">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://www.coderabbit.ai/content/assets/white-typemark.svg" />
+    <img src="https://www.coderabbit.ai/content/assets/orange-typemark.svg" width="248" alt="CodeRabbit" />
+  </picture>
+</a>
 
-# 核心功能
-
-## 自动缩放、光标润色与样式化画面
-Recordly 可以根据操作自动强调重点区域，平滑光标运动，添加动态效果，并将最终画面放进带有壁纸、纯色、渐变、模糊、留白和阴影的样式化边框中。
-
-<p>
-  <img src="./docs/media/feature1.gif" width="450" alt="Recordly cursor and zoom demo video">
-</p>
-
-## 动态摄像头气泡叠加
-你可以把摄像头素材作为气泡叠加层加入画面，使用预设位置或自定义坐标摆放，支持镜像、阴影和圆角调节，也可以让它跟随缩放变化，保证动态镜头里整体视觉更协调。
-
-<p>
-  <img src="./docs/media/feature2.gif" width="450" alt="Recordly webcam overlay demo video">
-</p>
-
-## 为演示设计的时间线编辑
-使用拖拽式时间线工具处理缩放、裁剪、变速区域、注释、额外音频区域以及裁切感知编辑，并将工作保存为 `.recordly` 项目文件，之后随时回来继续编辑。
-
-<p>
-  <img width="450" alt="timeline editor" src="https://github.com/user-attachments/assets/3692bd8f-7b8d-4a93-b696-d17c828487ea" />
-</p>
-
----
+[CodeRabbit](https://coderabbit.link/recordly) 一直在为 Recordly 承担开发费用。
 
 ## 全部功能
 
-### 录制
-
-- 录制整个显示器或单个应用窗口
-- 录制完成后直接进入编辑器
-- 录制麦克风音频和系统音频
-- 在支持的平台上使用原生捕获后端
-- 从保存的 `.recordly` 项目文件继续编辑
-- 可在应用中打开已有录像或已有项目文件
+### 屏幕录制
 
-### 时间线与编辑
+你可以录制整个屏幕或单个窗口，在支持区域录制的平台上还可以框选录制范围。录制前，可以分别选择是否开启摄像头、麦克风和系统音频。已有的录屏也能直接在编辑器中打开。
 
-- 拖拽式时间线编辑
-- 裁掉不需要的片段
-- 添加手动缩放区域
-- 根据光标活动生成自动缩放建议
-- 添加加速和减速区域
-- 添加文本、图片和图形注释
-- 在时间线上添加额外音频区域
-- 裁切录制画面
-- 保存并重新打开项目，保留编辑状态
+开始前可以设置倒计时、隐藏录制控件，并指定录屏文件的保存位置。录制过程中可以随时暂停，准备好后再继续。
 
-### 光标控制
+### 自动与手动缩放
 
-- 显示或隐藏渲染后的光标叠加层
-- 调整光标大小
-- 光标平滑
-- 光标运动模糊
-- 点击弹跳效果
-- 光标摆动效果
-- 光标循环模式，方便导出更自然的循环片段
-- 使用 macOS 风格的渲染光标素材
+Recordly 会根据光标的活动轨迹推荐放大位置。你可以在时间轴上拖动缩放片段来更改开始时间，调整焦点和放大倍数，或延长画面放大的时间，让观众看清菜单里的选项。
 
-### 摄像头叠加
+录制时也可以手动标记需要放大的位置。将光标移到目标位置，在 macOS 上按 **⌘ + Option + Z**，在 Windows 或 Linux 上按 **Ctrl + Alt + Z**。
 
-- 启用或禁用摄像头叠加素材
-- 上传、替换或移除摄像头素材
-- 镜像摄像头画面
-- 调整尺寸
-- 使用预设位置或自定义 X/Y 坐标
-- 调整边距
-- 调整圆角程度
-- 调整阴影强度
-- 可选的缩放联动摄像头缩放效果
+### 光标动效
 
-### 画面样式与背景
+调整光标大小，让移动轨迹更平滑。你还可以添加运动模糊、轻微摆动或点击回弹效果。制作循环 GIF 时，开启光标循环功能，光标就会在片尾回到起始位置。
 
-- 内置壁纸
-- 运行时自动发现 wallpapers 目录中的壁纸
-- 上传自定义背景图片
-- 纯色背景
-- 渐变背景
-- 画面留白
-- 圆角
-- 背景模糊
-- 投影阴影
-- 最终画面的宽高比预设
+选择光标样式并预览不同的光标动效预设。点击时可以显示涟漪、聚光灯、放射线或双环。你可以调整效果的颜色、大小、透明度和持续时间，还能单独设置点击回弹的力度和速度。
 
-### 导出
+### 背景与摄像头画面
 
-- MP4 导出
-- GIF 导出
-- 导出质量选择
-- GIF 帧率选择
-- GIF 循环开关
-- GIF 尺寸预设
-- 宽高比和输出尺寸控制
-- 在系统文件管理器中定位导出文件
+选择壁纸、渐变色、纯色或自己的图片作为背景。你可以分别调整四边的留白，设置圆角和阴影，也可以裁剪画面、调整宽高比，把横屏演示改成竖屏短片。
 
-### 工作流与易用性
+如果摄像头画面挡住了正在演示的按钮，直接拖动它就能换个位置。你也可以镜像翻转摄像头画面，让它随屏幕缩放自动调整大小，或在录制结束后替换摄像头素材。
 
-- 可自定义键盘快捷键
-- 应用内快捷键说明
-- 在编辑器中直接打开反馈和问题链接
-- 编辑器偏好设置持久化
-- 导出后更快恢复预览
+你可以自定义渐变的颜色和角度，也可以用视频作为背景。摄像头画面支持裁剪，可以设为圆形或圆角矩形，还能调整边距和阴影。
 
----
+### 时间轴与标注
 
-# 截图
+剪掉开头的失误，加速播放等待加载的片段，或放慢一闪而过的操作。你可以用文字、箭头和图片标出重点，也可以模糊处理画面中的某个区域。将项目保存为 `.recordly` 文件，方便下次继续编辑。
 
-<p align="center">
-  <img src="https://i.postimg.cc/8CrQtGJf/Screenshot-2026-04-30-at-5-11-52-pm.png" width="700" alt="Recordly recording interface screenshot">
-</p>
+从素材库中拖入多段录屏，在同一条时间轴上拼接。你可以在播放头所在位置拆分片段，重新排列片段顺序，也可以撤销或重做编辑。
 
-<p align="center">
-  <img src="https://i.postimg.cc/pLSMfrTM/Screenshot-2026-04-30-at-5-11-45-pm.png" width="700" alt="Recordly editor screenshot">
-</p>
+制作标注时，可以从 Google Fonts 导入字体，用箭头指向需要讲解的控件，并调整局部模糊的强度。
 
-<p align="center">
-  <img src="https://i.postimg.cc/Zn9VY6bg/Screenshot-2026-03-18-at-6-32-59-pm.png" width="700" alt="Recordly timeline screenshot">
-</p>
+### 字幕与音频
 
----
+首次使用字幕功能时，Recordly 会下载语音识别模型，随后在你的设备上生成字幕。选中时间轴上的字幕，就能修正人名或调整显示时间。你还可以添加音频片段并调整音量。
 
-# 安装
+选择语音识别模型和语言，再设置字幕的字体、字号和颜色。字幕可以淡入、上移或弹出。
 
-## 下载构建版本
+在时间轴上展开片段的音轨。如果麦克风和系统声音分轨录制，就能单独调低应用音量，保持解说音量不变。
 
-预构建发布版本请见：
+### 导出与分享
 
-https://github.com/webadderallorg/Recordly/releases
+你可以将操作教程保存为 MP4，也可以把一小段操作导出为 GIF。导出 GIF 时，可以设置帧率、输出尺寸和是否循环播放。
 
-## Windows ZIP 版
+如需分享视频，请登录后选择 **发布 → 创建分享链接**。Recordly 会渲染并上传成片，完成后即可复制链接。如果只想在本地导出，请选择 **保存到设备**。
 
-如果发布版本提供 `Recordly-windows-x64.zip`，请将整个压缩包解压到一个文件夹，再从该文件夹运行 `Recordly.exe`。如需免安装更新，请下载并解压新版的 ZIP 压缩包。
+选择画质和分辨率预设，也可以自定义输出尺寸。导出 GIF 时，勾选 **优化大小** 可以通过减少颜色数量和降低分辨率来缩小文件。
 
----
+为分享的视频开启评论后，已登录的观众可以在具体的时间点留言。你可以在资料库中查找、打开或删除已分享的视频。
 
-## Linux AppImage
+### 项目管理与偏好设置
 
-如果从文件管理器打开 AppImage 后没有反应，请在终端中运行以查看错误信息。
-请先在下载的 AppImage 文件所在目录打开终端，再运行以下命令。
+你可以搜索原始录屏，对已保存的项目进行排序，并用文件夹整理项目。还可以从设备导入片段，或重复使用资料库中的录屏。
 
-```bash
-chmod +x ./Recordly-linux-x64.AppImage
-./Recordly-linux-x64.AppImage
-```
+你可以自定义快捷键、切换界面语言，并选择浅色或深色主题，也可以让主题跟随系统设置。
 
-如果错误中出现 `libfuse.so.2`，请安装适用于当前发行版的 FUSE 2 兼容包。可参阅 [AppImage 的 FUSE 指南](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)，查找 `libfuse2`、`libfuse2t64` 等软件包。
+## 免费吗？
+Recordly 供个人免费使用。
 
-也可以解包并直接运行 AppImage，无需 FUSE。
+## 致谢
 
-```bash
-./Recordly-linux-x64.AppImage --appimage-extract-and-run
-```
+本项目由 Young Yu Chen 创建。你可以通过 youngchen3442@gmail.com 联系我。如果你在使用应用时遇到问题，请发邮件至 support@recordly.dev。
 
-## Arch Linux / Manjaro（yay）
+本项目最初是从 OpenScreen 分叉而来的（约 10%）。需要说明的是，你看到的自动缩放和其他所有视觉效果均由 Recordly 开发。
 
-可通过 AUR 安装（[recordly-bin](https://aur.archlinux.org/packages/recordly-bin)）：
-
-```bash
-yay -S recordly-bin
-```
-
-PKGBUILD、桌面入口、发布同步，以及可选的**本地源码打包**都维护在 **[recordly-aur](https://github.com/firtoz/recordly-aur)** 中，因此这个仓库本身不需要承担 Arch 发布维护工作。关于维护者联系方式和软件包更新方式，请查看该仓库或 AUR 软件包页面。
-
----
-
-## 从源码构建
-
-### 前置依赖
-
-**macOS：** 安装 Xcode Command Line Tools（`xcode-select --install`）。
-
-**Linux（Ubuntu / Debian）：**
-
-```bash
-sudo apt install build-essential cmake libx11-dev libxtst-dev libxrandr-dev libxt-dev
-```
-
-**Windows：** 安装 Visual Studio 2022（或 Build Tools），并勾选 C++ 工作负载和 CMake。
-
-### 步骤
-
-```bash
-git clone https://github.com/webadderallorg/Recordly.git recordly
-cd recordly
-npm install
-npm run dev
-```
-
-如果需要打包构建：
-
-```bash
-npm run build
-```
-
-也可以使用平台专用构建命令：
-
-- `npm run build:mac`
-- `npm run build:win`
-- `npm run build:linux`
-
----
-
-## macOS：“App cannot be opened”
-
-本地构建的应用可能会被 macOS 隔离。
-
-可以用以下命令移除隔离标记：
-
-```bash
-xattr -rd com.apple.quarantine /Applications/Recordly.app
-```
-
----
-
-# 系统要求
-
-| 平台 | 最低版本 | 说明 |
-|---|---|---|
-| **macOS** | macOS 14.0 (Sonoma) | 使用 ScreenCaptureKit 捕获音频和麦克风所必需。 |
-| **Windows** | Windows 10 20H1（Build 19041，2020 年 5 月） | 原生 Windows Graphics Capture（WGC）辅助程序及最佳光标隐藏行为所必需。 |
-| **Linux** | 任意现代发行版 | 通过 Electron 捕获录制。系统音频通常需要 PipeWire。 |
-
-> [!IMPORTANT]
-> 在 Windows 19041 之前的版本上，录制仍可能通过回退捕获方式工作，但真实系统光标可能仍会出现在视频中。
-
----
-
-# 使用方法
-
-## 录制
-
-1. 启动 Recordly。
-2. 选择屏幕或窗口。
-3. 选择麦克风和系统音频选项。
-4. 开始录制。
-5. 停止录制后进入编辑器。
-
-## 编辑
-
-在编辑器中，你可以：
-
-- 添加裁剪、缩放、变速区域和注释
-- 调整光标行为和预览音量
-- 使用壁纸、纯色、渐变、模糊、留白和圆角来美化画面
-- 添加或调整摄像头叠加素材
-- 添加额外音频区域
-- 裁切画面并选择宽高比
-
-你可以随时将工作保存为 `.recordly` 项目。
-
-## 导出
-
-支持以下导出格式：
-
-- **MP4**，适合常规视频输出
-- **GIF**，适合轻量分享和循环片段
-
-你可以在导出前调整格式相关设置，例如质量、GIF 帧率、GIF 循环方式和输出尺寸。
-
----
-
-# 限制
-
-### 光标捕获
-
-Recordly 会在录制画面上渲染一个经过美化的光标叠加层，但真实系统光标是否能被隐藏仍取决于平台能力。
-
-**macOS**
-- ScreenCaptureKit 可以较干净地排除真实光标。
-
-**Windows**
-- 最佳效果需要 Windows 10 Build 19041+ 和原生捕获辅助程序。
-- 较旧版本会回退到 Electron 捕获，因此真实光标可能仍会显示。
-
-**Linux**
-- Electron 桌面捕获目前不支持隐藏真实光标。
-- 如果同时启用渲染光标叠加，导出中可能会同时看到真实光标和样式化光标。
-
-### 系统音频
-
-系统音频支持因平台而异。
-
-**Windows**
-- 原生 WASAPI 支持
-
-**Linux**
-- 通常需要 PipeWire
-
-**macOS**
-- 需要 macOS 14.0+ 和基于 ScreenCaptureKit 的工作流
-
----
-
-# 工作原理
-
-Recordly 将平台相关的捕获层与基于渲染器的编辑、导出流程结合在一起。
-
-**捕获**
-- Electron 负责录制流程和应用级控制
-- macOS 使用原生 ScreenCaptureKit 辅助程序
-- Windows 在可用时使用原生 Windows Graphics Capture（WGC）辅助程序和原生音频辅助程序
-
-**编辑**
-- 时间线区域定义缩放、裁剪、变速、音频叠加和注释
-- 光标和摄像头样式都保存在编辑器状态中
-
-**渲染**
-- 场景合成由 **PixiJS** 负责
-
-**导出**
-- 预览使用的同一套场景逻辑会被用于导出 MP4 或 GIF
-
-**项目**
-- `.recordly` 文件会保存源媒体路径和编辑器状态，方便后续继续编辑
-
----
-
-# 贡献
-
-欢迎贡献。
-
-特别需要帮助的方向包括：
-
-- Linux 录制与光标行为改进
-- 导出性能与稳定性优化
-- UI 和 UX 打磨
-- 本地化工作
-- 更多编辑工具与工作流优化
-
-请尽量让 Pull Request 保持聚焦，测试录制、编辑、导出流程，并避免无关重构。
-
-请参阅 `CONTRIBUTING.md` 了解具体指南。
-
----
-
-# 社区
-
-问题反馈和功能建议：
-
-https://github.com/webadderallorg/Recordly/issues
-
-欢迎提交 Pull Request。
-
----
-
-# 支持者名单
-
-[![Ko-Fi](https://img.shields.io/badge/Ko--fi-F16061?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/webadderall)
-
-- Tadees
-- buildwithfur
-- Tobias
-- Anonymous Supporter
-- Tandava Appadoo
-- Digitalfastmind
-- Roberto Marcelino
-- Rajan RK
-- Francesco
-- Erwan
-- Anonymous supporter
-
----
-
-# 许可证
-
-Recordly 基于 **AGPL 3.0** 发布。
-
----
-
-# 致谢
-
-## 鸣谢
-
-Recordly 最初是从 [OpenScreen](https://github.com/siddharthvaddem/openscreen) 分叉而来，之后已逐步演变为一个不同的项目。
-
-创建者  
-[@webadderall](https://x.com/webadderall)
-
----
+Recordly 采用 AGPL-3.0 许可证。使用官方下载的应用需要商业许可证，自行在本地构建的开发版则可按需使用。
