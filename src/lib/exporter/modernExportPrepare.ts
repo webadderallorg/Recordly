@@ -359,6 +359,7 @@ export async function prepareExportAttempt(
 		cursorClickBounce: session.config.cursorClickBounce,
 		cursorClickBounceDuration: session.config.cursorClickBounceDuration,
 		cursorSway: session.config.cursorSway,
+		cursorZoomScaling: session.config.cursorZoomScaling,
 		cursorIdleHide: session.config.cursorIdleHide,
 		zoomSmoothness: session.config.zoomSmoothness,
 		zoomClassicMode: session.config.zoomClassicMode,

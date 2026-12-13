@@ -85,6 +85,7 @@ export function buildExportRenderOptions({
 		cursorClickBounce: appearance.cursorClickBounce,
 		cursorClickBounceDuration: appearance.cursorClickBounceDuration,
 		cursorSway: appearance.cursorSway,
+		cursorZoomScaling: appearance.cursorZoomScaling,
 		cursorIdleHide: appearance.cursorIdleHide,
 		previewWidth,
 		previewHeight,

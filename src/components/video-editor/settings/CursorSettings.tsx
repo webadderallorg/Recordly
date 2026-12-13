@@ -78,6 +78,8 @@ export const cursorSettingsKeys = [
 	"cursorIdleHide",
 	"onCursorIdleHideChange",
 	"onCursorSwayChange",
+	"cursorZoomScaling",
+	"onCursorZoomScalingChange",
 ] as const;
 type Props = Pick<ResolvedSettingsPanelProps, (typeof cursorSettingsKeys)[number]> & {
 	cursor: ReturnType<typeof useCursorSettings>;
@@ -115,6 +117,8 @@ export function CursorSettings(props: Props) {
 		cursorIdleHide,
 		onCursorIdleHideChange,
 		onCursorSwayChange,
+		cursorZoomScaling,
+		onCursorZoomScalingChange,
 	} = props;
 	const { te, tSettings, formatNumber } = useSettingsTranslations();
 	const [selectedButton, setSelectedButton] = useState<ClickEffectEditableButton>("right");
@@ -259,6 +263,28 @@ export function CursorSettings(props: Props) {
 					onChange={(v) => onCursorSizeChange?.(v)}
 					formatValue={(v) => `${formatNumber(v, 2)}×`}
 				/>
+				{advanced && (
+					<div className="grid gap-1">
+						<SliderControl
+							label={tSettings(
+								"effects.cursorZoomScaling",
+								"Keep cursor size constant",
+							)}
+							value={Math.round((1 - cursorZoomScaling) * 100)}
+							min={0}
+							max={100}
+							step={5}
+							onChange={(v) => onCursorZoomScalingChange?.((100 - v) / 100)}
+							formatValue={(v) => `${v}%`}
+						/>
+						<p className="text-xs text-muted-foreground">
+							{tSettings(
+								"effects.cursorZoomScalingDescription",
+								"At 100%, the cursor stays the same size. At 0%, it scales with the video.",
+							)}
+						</p>
+					</div>
+				)}
 				<CursorClickEffectCards
 					title={tSettings("effects.cursorClickEffects.title", "Click Effects")}
 					activeEffectId={editedClickEffect.effect}
@@ -390,7 +416,7 @@ export function CursorSettings(props: Props) {
 						formatValue={(v) => `${Math.round(v)} ms`}
 					/>
 				)}
-				{!advanced && (
+				{(!advanced || !perButton.enabled) && (
 					<div className="flex min-h-7 items-center justify-between">
 						<span className="text-xs text-muted-foreground">{scaleOnClickLabel}</span>
 						{scaleOnClickToggle}

@@ -163,6 +163,8 @@
 		"cursorClickBounceStrength": "Mức đổi kích thước khi bấm",
 		"cursorClickBounceDuration": "Tốc độ nảy",
 		"cursorSway": "Độ lắc con trỏ",
+		"cursorZoomScaling": "Giữ nguyên kích thước con trỏ",
+		"cursorZoomScalingDescription": "Ở 100%, con trỏ giữ nguyên kích thước. Ở 0%, con trỏ thu phóng theo video.",
 		"cursorIdleHide": "Ẩn khi không hoạt động",
 		"cursorIdleHideDescription": "Con trỏ mờ dần nếu đứng yên một lúc. Di chuyển hoặc bấm để hiện lại.",
 		"cursorIdleFadeDelay": "Thời gian chờ trước khi mờ",

@@ -163,6 +163,8 @@
 		"cursorClickBounceStrength": "Scale on click strength",
 		"cursorClickBounceDuration": "Bounce Speed",
 		"cursorSway": "Cursor Sway",
+		"cursorZoomScaling": "Keep cursor size constant",
+		"cursorZoomScalingDescription": "At 100%, the cursor stays the same size. At 0%, it scales with the video.",
 		"cursorIdleHide": "Hide when idle",
 		"cursorIdleHideDescription": "After a short delay, the cursor fades during long pauses. Movement or clicks show it again.",
 		"cursorIdleFadeDelay": "Fade delay",

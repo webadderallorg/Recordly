@@ -60,6 +60,7 @@ export function useProjectLibraryController({
 		zoomSmoothness,
 		cursorStyle,
 		cursorSway,
+		cursorZoomScaling,
 		cursorIdleHide,
 		alwaysUsePointerCursor,
 		padding,
@@ -277,6 +278,7 @@ export function useProjectLibraryController({
 					cursorClickBounce,
 					cursorClickBounceDuration,
 					cursorSway,
+					cursorZoomScaling,
 					cursorIdleHide,
 				});
 				await frameRenderer.initialize();
@@ -337,6 +339,7 @@ export function useProjectLibraryController({
 		zoomSmoothness,
 		cursorStyle,
 		cursorSway,
+		cursorZoomScaling,
 		cursorIdleHide,
 		alwaysUsePointerCursor,
 		cursorTelemetry,

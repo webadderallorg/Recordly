@@ -282,6 +282,43 @@ describe("editorPreferences", () => {
 		expect(DEFAULT_EDITOR_PREFERENCES.cursorSway).toBe(0.4);
 	});
 
+	it("defaults the cursor to a constant size through zooms and keeps a saved zoom scaling", () => {
+		expect(DEFAULT_EDITOR_PREFERENCES.cursorZoomScaling).toBe(0);
+		expect(normalizeEditorPreferences({}).cursorZoomScaling).toBe(0);
+		expect(normalizeEditorPreferences({ cursorZoomScaling: 0.35 }).cursorZoomScaling).toBe(
+			0.35,
+		);
+		expect(normalizeEditorPreferences({ cursorZoomScaling: 4 }).cursorZoomScaling).toBe(1);
+		expect(normalizeEditorPreferences({ cursorZoomScaling: "big" }).cursorZoomScaling).toBe(0);
+
+		vi.stubGlobal("localStorage", createStorageMock());
+		stubElectronSettings();
+		saveEditorPreferences({ cursorZoomScaling: 0.6 });
+		saveEditorPreferences({ cursorSize: 4 });
+		expect(loadEditorPreferences().cursorZoomScaling).toBe(0.6);
+	});
+
+	it("carries the cursor zoom scaling through editor presets", () => {
+		vi.stubGlobal("localStorage", createStorageMock());
+		expect(getDefaultEditorPresetSnapshot("screen", "fixture").cursorZoomScaling).toBe(0);
+
+		saveEditorPresets([
+			{
+				id: "preset-zoom",
+				name: "Zoomed cursor",
+				createdAt: "2026-05-01T00:00:00.000Z",
+				updatedAt: "2026-05-01T00:00:00.000Z",
+				snapshot: {
+					...DEFAULT_EDITOR_PREFERENCES,
+					cursorZoomScaling: 0.75,
+					cropRegion: DEFAULT_CROP_REGION,
+					autoCaptionSettings: DEFAULT_AUTO_CAPTION_SETTINGS,
+				},
+			},
+		]);
+		expect(loadEditorPresets()[0]?.snapshot.cursorZoomScaling).toBe(0.75);
+	});
+
 	it("defaults MP4 exports to the Lightning pipeline", () => {
 		expect(DEFAULT_EDITOR_PREFERENCES.exportPipelineModel).toBe("modern");
 	});

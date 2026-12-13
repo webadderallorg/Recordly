@@ -72,6 +72,7 @@ export interface VideoExporterConfig extends ExportConfig {
 	cursorClickBounce?: number;
 	cursorClickBounceDuration?: number;
 	cursorSway?: number;
+	cursorZoomScaling?: number;
 	cursorIdleHide?: CursorIdleHideSettings;
 	zoomSmoothness?: number;
 	zoomClassicMode?: boolean;

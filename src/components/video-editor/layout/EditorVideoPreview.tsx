@@ -132,6 +132,7 @@ export function EditorVideoPreview({
 			cursorClickBounce={appearance.cursorClickBounce}
 			cursorClickBounceDuration={appearance.cursorClickBounceDuration}
 			cursorSway={appearance.cursorSway}
+			cursorZoomScaling={appearance.cursorZoomScaling}
 			cursorIdleHide={appearance.cursorIdleHide}
 			volume={
 				audio.shouldMutePreviewVideo || audio.isCurrentClipMuted

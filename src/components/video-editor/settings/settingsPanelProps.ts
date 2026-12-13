@@ -122,6 +122,8 @@ export interface SettingsPanelProps {
 	cursorIdleHide?: CursorIdleHideSettings;
 	onCursorIdleHideChange?: (settings: CursorIdleHideSettings) => void;
 	onCursorSwayChange?: (amount: number) => void;
+	cursorZoomScaling?: number;
+	onCursorZoomScalingChange?: (amount: number) => void;
 	borderRadius?: number;
 	defaultBorderRadius?: number;
 	onBorderRadiusChange?: (radius: number) => void;

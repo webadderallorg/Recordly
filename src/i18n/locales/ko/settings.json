@@ -145,6 +145,8 @@
 		"cursorClickBounceStrength": "클릭 시 크기 조절 강도",
 		"cursorClickBounceDuration": "바운스 속도",
 		"cursorSway": "커서 흔들림",
+		"cursorZoomScaling": "커서 크기 일정하게 유지",
+		"cursorZoomScalingDescription": "100%에서는 커서 크기가 일정합니다. 0%에서는 동영상과 함께 확대 또는 축소됩니다.",
 		"cursorIdleHide": "대기 시 숨기기",
 		"cursorIdleHideDescription": "잠시 기다린 후 긴 멈춤 구간에서 커서가 서서히 사라집니다. 움직이거나 클릭하면 다시 나타납니다.",
 		"cursorIdleFadeDelay": "페이드 지연 시간",

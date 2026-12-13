@@ -145,6 +145,8 @@
 		"cursorClickBounceStrength": "Sterkte van schalen bij klikken",
 		"cursorClickBounceDuration": "Stuitsnelheid",
 		"cursorSway": "Cursorbeweging",
+		"cursorZoomScaling": "Cursorgrootte constant houden",
+		"cursorZoomScalingDescription": "Bij 100% blijft de cursor even groot. Bij 0% schaalt hij mee met de video.",
 		"cursorIdleHide": "Verbergen bij inactiviteit",
 		"cursorIdleHideDescription": "Na een korte vertraging vervaagt de cursor tijdens lange pauzes. Bewegen of klikken maakt de cursor weer zichtbaar.",
 		"cursorIdleFadeDelay": "Vertraging vóór vervagen",

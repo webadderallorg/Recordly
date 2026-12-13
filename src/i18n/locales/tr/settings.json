@@ -163,6 +163,8 @@
 		"cursorClickBounceStrength": "Tıklama ölçeklendirme gücü",
 		"cursorClickBounceDuration": "Zıplama Hızı",
 		"cursorSway": "İmleç Sallanması",
+		"cursorZoomScaling": "İmleç boyutunu sabit tut",
+		"cursorZoomScalingDescription": "%100 değerinde imleç boyutu sabit kalır. %0 değerinde videoyla birlikte ölçeklenir.",
 		"cursorIdleHide": "Boştayken gizle",
 		"cursorIdleHideDescription": "Kısa bir gecikmenin ardından, uzun duraklamalarda imleç solar. Hareket veya tıklama onu tekrar gösterir.",
 		"cursorIdleFadeDelay": "Solma gecikmesi",

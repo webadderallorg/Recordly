@@ -21,8 +21,10 @@ export type usePlaybackCursorSettingsInput = Pick<
 	| "cursorClickBounce"
 	| "cursorClickBounceDuration"
 	| "cursorSway"
+	| "cursorZoomScaling"
 	| "cursorIdleHide"
 	| "cursorStyle"
+	| "requestPreviewRender"
 	| "requestPausedFrameRefresh"
 >;
 export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput) {
@@ -44,10 +46,20 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		cursorClickBounce,
 		cursorClickBounceDuration,
 		cursorSway,
+		cursorZoomScaling,
 		cursorIdleHide,
 		cursorStyle,
+		requestPreviewRender,
 		requestPausedFrameRefresh,
 	} = input;
+
+	useEffect(() => {
+		const overlay = cursorOverlayRef.current;
+		if (!pixiReady || !overlay) return;
+		overlay.setZoomScaling(cursorZoomScaling);
+		// Cursor-only edits must preserve the paused camera spring position.
+		requestPreviewRender();
+	}, [pixiReady, cursorOverlayRef, cursorZoomScaling, requestPreviewRender]);
 
 	useEffect(() => {
 		const overlay = cursorOverlayRef.current;

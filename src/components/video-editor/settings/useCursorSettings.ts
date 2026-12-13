@@ -41,6 +41,7 @@ export const cursorSettingsKeys = [
 	"onCursorClickBounceChange",
 	"onCursorClickBounceDurationChange",
 	"onCursorSwayChange",
+	"onCursorZoomScalingChange",
 	"onCursorIdleHideChange",
 ] as const;
 export function useCursorSettings(
@@ -66,6 +67,7 @@ export function useCursorSettings(
 		onCursorClickBounceChange,
 		onCursorClickBounceDurationChange,
 		onCursorSwayChange,
+		onCursorZoomScalingChange,
 		onCursorIdleHideChange,
 	} = props;
 	const lastCursorBounceStrength = useRef(
@@ -134,6 +136,7 @@ export function useCursorSettings(
 		onCursorClickBounceChange?.(DEFAULT_EDITOR_PREFERENCES.cursorClickBounce);
 		onCursorClickBounceDurationChange?.(DEFAULT_EDITOR_PREFERENCES.cursorClickBounceDuration);
 		onCursorSwayChange?.(DEFAULT_EDITOR_PREFERENCES.cursorSway);
+		onCursorZoomScalingChange?.(DEFAULT_EDITOR_PREFERENCES.cursorZoomScaling);
 		onCursorIdleHideChange?.({ ...DEFAULT_EDITOR_PREFERENCES.cursorIdleHide });
 	};
 

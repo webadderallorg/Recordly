@@ -145,6 +145,8 @@
 		"cursorClickBounceStrength": "点击缩放强度",
 		"cursorClickBounceDuration": "弹跳速度",
 		"cursorSway": "光标摆动",
+		"cursorZoomScaling": "保持光标大小不变",
+		"cursorZoomScalingDescription": "设为 100% 时，光标大小保持不变。设为 0% 时，光标随视频缩放。",
 		"cursorIdleHide": "闲置时隐藏",
 		"cursorIdleHideDescription": "短暂延迟后，光标会在较长的停顿中淡出。移动或点击后，光标会重新显示。",
 		"cursorIdleFadeDelay": "淡出延迟",

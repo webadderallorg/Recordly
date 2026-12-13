@@ -120,6 +120,11 @@ export interface CursorRenderConfig {
 	clickEffectDurationMs: number;
 	/** Cursor sway multiplier. */
 	sway: number;
+	/**
+	 * How much the cursor follows the camera zoom (0-1). 0 keeps a constant
+	 * on-screen size at every zoom level; 1 magnifies it along with the video.
+	 */
+	zoomScaling: number;
 	/** Cursor visual style. */
 	style: CursorStyle;
 }
@@ -174,6 +179,7 @@ export const DEFAULT_CURSOR_CONFIG: CursorRenderConfig = {
 	clickEffectOpacity: DEFAULT_CURSOR_CLICK_EFFECT_OPACITY,
 	clickEffectDurationMs: DEFAULT_CURSOR_CLICK_EFFECT_DURATION_MS,
 	sway: 0,
+	zoomScaling: 0,
 	style: DEFAULT_CURSOR_STYLE,
 };
 

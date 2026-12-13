@@ -145,6 +145,8 @@
 		"cursorClickBounceStrength": "Intensidad de escala al hacer clic",
 		"cursorClickBounceDuration": "Velocidad del rebote",
 		"cursorSway": "Balanceo del cursor",
+		"cursorZoomScaling": "Mantener constante el tamaño del cursor",
+		"cursorZoomScalingDescription": "Al 100 %, el cursor mantiene su tamaño. Al 0 %, cambia con el zoom del vídeo.",
 		"cursorIdleHide": "Ocultar al estar inactivo",
 		"cursorIdleHideDescription": "Tras una breve espera, el cursor se desvanece durante las pausas largas. Al moverlo o hacer clic, vuelve a aparecer.",
 		"cursorIdleFadeDelay": "Espera antes del desvanecimiento",

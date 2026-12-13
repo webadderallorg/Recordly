@@ -181,6 +181,8 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		onCursorClickBounceDurationChange: appearance.setCursorClickBounceDuration,
 		cursorSway: appearance.cursorSway,
 		onCursorSwayChange: appearance.setCursorSway,
+		cursorZoomScaling: appearance.cursorZoomScaling,
+		onCursorZoomScalingChange: appearance.setCursorZoomScaling,
 		cursorIdleHide: appearance.cursorIdleHide,
 		onCursorIdleHideChange: appearance.setCursorIdleHide,
 		borderRadius: appearance.borderRadius,

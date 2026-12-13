@@ -152,6 +152,7 @@ export async function runLegacyVideoExport(
 			cursorClickBounce: context.config.cursorClickBounce,
 			cursorClickBounceDuration: context.config.cursorClickBounceDuration,
 			cursorSway: context.config.cursorSway,
+			cursorZoomScaling: context.config.cursorZoomScaling,
 			cursorIdleHide: context.config.cursorIdleHide,
 			zoomSmoothness: context.config.zoomSmoothness,
 			zoomClassicMode: context.config.zoomClassicMode,
