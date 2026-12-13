@@ -65,6 +65,22 @@ export default function TermsOfService() {
 				Reserved and incomplete uploads may count toward capacity.
 			</p>
 			<p>
+				<strong>Desktop licences.</strong> You may use the official Recordly 2.0 desktop
+				binary for personal, non-commercial purposes free of charge. Each person using it
+				commercially must be covered by an active Recordly Plus subscription. The licence
+				accompanying that build governs its use. Recordly’s published source code and
+				self-built versions remain available under GNU AGPLv3, which permits commercial
+				use without Plus. Previously released AGPL builds retain their existing licence.
+			</p>
+			<p>
+				Commercial use means use by or for a business, government body or other
+				organisation, or by an individual as part of paid work. It includes client projects,
+				product demos, marketing, sales, training and customer-support content. When Plus
+				ends, you need active Plus coverage to do further commercial work in the official
+				binary, including work on existing projects. You may continue to use recordings
+				and exports you lawfully created while covered.
+			</p>
+			<p>
 				Cloud recordings have no scheduled expiry while Plus is active. A verified upgrade
 				also protects eligible recordings still stored at the time of upgrade. When Plus
 				ends, those recordings expire after a seven-day grace period. Save a copy or renew

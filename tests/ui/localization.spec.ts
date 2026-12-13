@@ -81,6 +81,26 @@ test("the language field keeps its box while the highlight slides between option
 		.toBeLessThan(1);
 });
 
+test("language stays active when the native preference could not be saved", async ({ page }) => {
+	await installDesktopBridge(page);
+	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.setAppLocale = async (locale) => {
+			document.documentElement.dataset.nativeLocale = locale;
+			return locale !== "de";
+		};
+	});
+	await page.addInitScript(() => localStorage.setItem("recordly.locale", "en"));
+	await page.goto("/?windowType=editor");
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
+	await page.locator(".settings-language-trigger").click();
+	await page.getByRole("option", { name: "Deutsch", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute("lang", "de");
+	await expect(page.locator("html")).toHaveAttribute("data-native-locale", "de");
+	await expect(
+		page.getByText(catalog("de", "settings").appPreferences.languageSaveFailed),
+	).toBeVisible();
+});
+
 for (const [index, locale] of SUPPORTED_LOCALES.entries()) {
 	test(`language selection updates editor, settings, library and pricing in ${locale}`, async ({
 		page,

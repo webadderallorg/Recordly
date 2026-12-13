@@ -4,6 +4,7 @@ import {
 	DEFAULT_EDITOR_PREFERENCES,
 	EDITOR_PREFERENCES_STORAGE_KEY,
 	EDITOR_PRESETS_STORAGE_KEY,
+	getDefaultEditorPresetSnapshot,
 	getPaddingPreference,
 	loadEditorPreferences,
 	loadEditorPresets,
@@ -507,6 +508,31 @@ describe("editorPreferences", () => {
 			customAspectHeight: "5",
 			customWallpapers: ["data:image/jpeg;base64,abc"],
 		});
+	});
+
+	it("defaults Windows window recordings to 4% and retains explicit radius preferences", () => {
+		vi.stubGlobal("navigator", { platform: "Win32" });
+		stubElectronSettings({
+			[EDITOR_PREFERENCES_STORAGE_KEY]: { borderRadius: 1, borderRadiusUnit: "percent" },
+		});
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 1, windowBorderRadius: 4 });
+		expect(getDefaultEditorPresetSnapshot("window", "fixture").borderRadius).toBe(4);
+		expect(getDefaultEditorPresetSnapshot("screen", "fixture").borderRadius).toBe(1);
+
+		saveEditorPreferences({ borderRadius: 9 });
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 9, windowBorderRadius: 4 });
+		saveEditorPreferences({ windowBorderRadius: 1 });
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 9, windowBorderRadius: 1 });
+	});
+
+	it("inherits a customized shared Windows radius until a window-specific radius is saved", () => {
+		vi.stubGlobal("navigator", { platform: "Win32" });
+		stubElectronSettings({
+			[EDITOR_PREFERENCES_STORAGE_KEY]: { borderRadius: 9, borderRadiusUnit: "percent" },
+		});
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 9, windowBorderRadius: 9 });
+		saveEditorPreferences({ windowBorderRadius: 0 });
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 9, windowBorderRadius: 0 });
 	});
 
 	it("starts with zero screen padding and 25% window padding without saved preferences", () => {

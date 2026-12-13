@@ -5,7 +5,7 @@ import { SourceRedactionCanvas } from "./sourceRedaction";
 class CanvasStub {
 	width = 300;
 	height = 150;
-	readonly draws: { filter: string; operation: string }[] = [];
+	readonly draws: { filter: string; operation: string; smoothing?: boolean }[] = [];
 	readonly fills: { filter: string; color: string }[] = [];
 	private states: { filter: string; operation: GlobalCompositeOperation; fill: string }[] = [];
 	readonly context = {
@@ -35,6 +35,7 @@ class CanvasStub {
 			this.draws.push({
 				filter: this.context.filter,
 				operation: this.context.globalCompositeOperation,
+				...(this.context.imageSmoothingEnabled ? {} : { smoothing: false }),
 			}),
 		),
 		fillRect: vi.fn(() =>
@@ -162,5 +163,58 @@ describe("source redaction before decorative scene effects", () => {
 		});
 		expect(canvases).toHaveLength(1);
 		expect(canvases[0].context.rect).not.toHaveBeenCalled();
+	});
+	it("pixelates by downscaling the region and replacing it with hard-edged blocks", () => {
+		new SourceRedactionCanvas().render({} as VideoFrame, {
+			...options,
+			annotations: [annotation({ blurMode: "pixelate" })],
+		});
+		// Same scaled strength as the blur radius: 10px blocks over a 384x130 region.
+		expect(canvases).toHaveLength(2);
+		expect(canvases[1].width).toBe(39);
+		expect(canvases[1].height).toBe(13);
+		expect(canvases[1].context.drawImage).toHaveBeenCalledWith(
+			canvases[0],
+			672,
+			378,
+			384,
+			130,
+			0,
+			0,
+			39,
+			13,
+		);
+		expect(canvases[0].context.drawImage).toHaveBeenLastCalledWith(
+			canvases[1],
+			0,
+			0,
+			39,
+			13,
+			672,
+			378,
+			384,
+			130,
+		);
+		expect(canvases[0].draws[canvases[0].draws.length - 1]).toEqual({
+			filter: "none",
+			operation: "copy",
+			smoothing: false,
+		});
+		expect(canvases[0].draws.some((draw) => draw.filter.startsWith("blur"))).toBe(false);
+	});
+	it("keeps a minimum pixel block and still applies a translucent tint over pixelation", () => {
+		new SourceRedactionCanvas().render({} as VideoFrame, {
+			...options,
+			annotations: [
+				annotation({
+					blurMode: "pixelate",
+					blurIntensity: 1,
+					blurColor: "rgba(0, 0, 0, 0.2)",
+				}),
+			],
+		});
+		expect(canvases[1].width).toBe(96);
+		expect(canvases[1].height).toBe(33);
+		expect(canvases[0].fills).toEqual([{ color: "rgba(0, 0, 0, 0.2)", filter: "none" }]);
 	});
 });

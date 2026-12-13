@@ -32,7 +32,7 @@ export function UpgradeButton({
 			size={size}
 			className={`gap-2 bg-editor-surface text-accent hover:bg-editor-surface-alt ${className ?? ""}`}
 			aria-label={[text, discount].filter(Boolean).join(", ")}
-			onPress={openPricing}
+			onPress={() => openPricing()}
 		>
 			<span
 				className={truncateLabel ? "min-w-0 truncate" : "whitespace-nowrap"}

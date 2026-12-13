@@ -44,6 +44,9 @@ jobs:
       package_version: ${{ steps.prepare.outputs.package_version }}
       source_sha: ${{ steps.prepare.outputs.source_sha }}
       prerelease: ${{ steps.prepare.outputs.prerelease }}
+      release_profile: ${{ steps.prepare.outputs.release_profile }}
+      build_required: ${{ steps.prepare.outputs.build_required }}
+      builder_config: ${{ steps.prepare.outputs.builder_config }}
       release_scope: ${{ steps.prepare.outputs.release_scope }}
     steps:
       - name: Checkout release source
@@ -72,7 +75,9 @@ jobs:
             fi
           else
             TAG_NAME="$DISPATCH_TAG_NAME"
-            IS_PRERELEASE="$(gh release view "$TAG_NAME" --repo "${{ github.repository }}" --json isPrerelease --jq '.isPrerelease' 2>/dev/null || echo false)"
+            release="$(gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --json isPrerelease,body)"
+            IS_PRERELEASE="$(jq -r '.isPrerelease' <<< "$release")"
+            RELEASE_BODY="$(jq -r '.body // ""' <<< "$release")"
             RELEASE_SCOPE="${REQUESTED_SCOPE:-all}"
           fi
 
@@ -102,23 +107,75 @@ jobs:
             exit 1
           fi
 
+          RELEASE_PROFILE=agpl
+          BUILDER_CONFIG=electron-builder.json5
+          if [ -f electron-builder.release.cjs ]; then
+            BUILDER_CONFIG=electron-builder.release.cjs
+          fi
+          if grep -Fxq '<!-- release-profile: official -->' < <(sed $'s/\r$//' <<< "$RELEASE_BODY"); then
+            if [ "$IS_PRERELEASE" = "true" ] || [[ "$PACKAGE_VERSION" == *-* ]]; then
+              echo "The official release profile is for stable releases."
+              exit 1
+            fi
+            if [ "$BUILDER_CONFIG" != 'electron-builder.release.cjs' ] || [ ! -s build/recordly-official-license.txt ]; then
+              echo "Official releases require profile support and the desktop licence in the tagged source."
+              exit 1
+            fi
+            RELEASE_PROFILE=official
+          fi
+
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             gh release view "$TAG_NAME" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
               gh release create "$TAG_NAME" --repo "${{ github.repository }}" --verify-tag --draft --title "$TAG_NAME"
+          fi
+
+          build_required=true
+          if [ "${{ github.event_name }}" = "release" ] && [ "$RELEASE_PROFILE" = "official" ]; then
+            assets="$(gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --json assets)"
+            uploaded="$(jq -r '.assets[] | select(.state == "uploaded") | .name' <<< "$assets")"
+            if grep -Fxq recordly-official-release.txt <<< "$uploaded"; then
+              checksums="$(gh release download "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --output -)"
+              checksum_assets="$(cut -c67- <<< "$checksums")"
+              required_assets=(
+                recordly-official-release.txt
+                latest.yml latest-mac.yml latest-linux.yml
+                Recordly-x64.dmg Recordly-x64.zip Recordly-arm64.dmg Recordly-arm64.zip
+                Recordly-windows-x64.exe Recordly-windows-x64.zip Recordly-linux-x64.AppImage
+                Recordly-windows-x64-ffmpeg-source.zip Recordly-linux-x64-ffmpeg-source.zip
+              )
+              for asset in "${required_assets[@]}"; do
+                if ! grep -Fxq "$asset" <<< "$checksum_assets"; then
+                  echo "Staged release is missing $asset from SHA256SUMS.txt. Rebuild via workflow dispatch."
+                  exit 1
+                fi
+              done
+              digests="$(jq -r '.assets[] | select(.state == "uploaded" and ((.digest // "") | startswith("sha256:"))) | "\(.digest[7:])  \(.name)"' <<< "$assets")"
+              if [[ -n "$(LC_ALL=C comm -23 <(LC_ALL=C sort <<< "$checksums") <(LC_ALL=C sort <<< "$digests"))" ]]; then
+                echo "Staged release assets do not match SHA256SUMS.txt. Rebuild via workflow dispatch."
+                exit 1
+              fi
+              echo "Preserving the verified official release assets from the draft."
+              build_required=false
+            fi
           fi
 
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
           echo "package_version=$PACKAGE_VERSION" >> "$GITHUB_OUTPUT"
           echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "release_profile=$RELEASE_PROFILE" >> "$GITHUB_OUTPUT"
+          echo "build_required=$build_required" >> "$GITHUB_OUTPUT"
+          echo "builder_config=$BUILDER_CONFIG" >> "$GITHUB_OUTPUT"
           echo "release_scope=$RELEASE_SCOPE" >> "$GITHUB_OUTPUT"
   build-macos-x64:
     name: Build macOS x64
     needs: prepare-release
-    if: needs.prepare-release.outputs.release_scope == 'all'
+    if: needs.prepare-release.outputs.build_required == 'true' && needs.prepare-release.outputs.release_scope == 'all'
     runs-on: macos-26-intel
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RECORDLY_RELEASE_PROFILE: ${{ needs.prepare-release.outputs.release_profile }}
+      RECORDLY_BUILDER_CONFIG: ${{ needs.prepare-release.outputs.builder_config }}
       APPLE_ID: ${{ secrets.APPLE_ID }}
       APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -195,7 +252,7 @@ jobs:
           npx vite build
           npm run normalize:electron-main-cjs
           npm run smoke:electron-main-cjs
-          npx electron-builder --mac dir dmg zip --x64 --publish never \
+          npx electron-builder --mac dir dmg zip --x64 --publish never --config "$RECORDLY_BUILDER_CONFIG" \
             -c.mac.forceCodeSigning=true \
             -c.mac.notarize=true
 
@@ -237,10 +294,12 @@ jobs:
   build-macos-arm64:
     name: Build macOS arm64
     needs: prepare-release
-    if: needs.prepare-release.outputs.release_scope == 'all'
+    if: needs.prepare-release.outputs.build_required == 'true' && needs.prepare-release.outputs.release_scope == 'all'
     runs-on: macos-26
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RECORDLY_RELEASE_PROFILE: ${{ needs.prepare-release.outputs.release_profile }}
+      RECORDLY_BUILDER_CONFIG: ${{ needs.prepare-release.outputs.builder_config }}
       APPLE_ID: ${{ secrets.APPLE_ID }}
       APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -317,7 +376,7 @@ jobs:
           npx vite build
           npm run normalize:electron-main-cjs
           npm run smoke:electron-main-cjs
-          npx electron-builder --mac dir dmg zip --arm64 --publish never \
+          npx electron-builder --mac dir dmg zip --arm64 --publish never --config "$RECORDLY_BUILDER_CONFIG" \
             -c.mac.forceCodeSigning=true \
             -c.mac.notarize=true
 
@@ -432,9 +491,12 @@ jobs:
   build-windows-x64:
     name: Build Windows x64
     needs: prepare-release
+    if: needs.prepare-release.outputs.build_required == 'true'
     runs-on: windows-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RECORDLY_RELEASE_PROFILE: ${{ needs.prepare-release.outputs.release_profile }}
+      RECORDLY_BUILDER_CONFIG: ${{ needs.prepare-release.outputs.builder_config }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -521,7 +583,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run smoke:electron-main-cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npx electron-builder --win dir nsis zip --x64 --publish never
+          npx electron-builder --win dir nsis zip --x64 --publish never --config "$env:RECORDLY_BUILDER_CONFIG"
 
       - name: Smoke test the extracted Windows x64 ZIP
         shell: pwsh
@@ -560,9 +622,12 @@ jobs:
   build-linux-x64:
     name: Build Linux x64
     needs: prepare-release
+    if: needs.prepare-release.outputs.build_required == 'true'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RECORDLY_RELEASE_PROFILE: ${{ needs.prepare-release.outputs.release_profile }}
+      RECORDLY_BUILDER_CONFIG: ${{ needs.prepare-release.outputs.builder_config }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -614,7 +679,7 @@ jobs:
 
       - name: Build Linux x64
         env:
-          RECORDLY_APPIMAGE_DELTA: ${{ needs.prepare-release.outputs.prerelease == 'false' && '1' || '0' }}
+          RECORDLY_APPIMAGE_DELTA: ${{ needs.prepare-release.outputs.release_profile == 'agpl' && needs.prepare-release.outputs.prerelease == 'false' && '1' || '0' }}
         run: |
           export CSC_IDENTITY_AUTO_DISCOVERY=false
           npm run build:platform-native-helpers
@@ -622,7 +687,7 @@ jobs:
           npx vite build
           npm run normalize:electron-main-cjs
           npm run smoke:electron-main-cjs
-          npx electron-builder --linux dir AppImage --x64 --publish never
+          npx electron-builder --linux dir AppImage --x64 --publish never --config "$RECORDLY_BUILDER_CONFIG"
           if [ "$RECORDLY_APPIMAGE_DELTA" = '1' ] && [ -f scripts/prepare-appimage-delta.mjs ]; then
             test -s release/Recordly-linux-x64.AppImage.zsync
           fi
@@ -718,6 +783,7 @@ jobs:
         env:
           RELEASE_SCOPE: ${{ needs.prepare-release.outputs.release_scope }}
           IS_PRERELEASE: ${{ needs.prepare-release.outputs.prerelease }}
+          RELEASE_PROFILE: ${{ needs.prepare-release.outputs.release_profile }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -745,6 +811,7 @@ jobs:
             fi
           done
 
+          update_metadata=("${required_metadata[@]}")
           if [ "$IS_PRERELEASE" = "true" ]; then
             cp release-assets/windows-x64/latest.yml release-assets/windows-x64/beta.yml
             cp release-assets/linux-x64/latest-linux.yml release-assets/linux-x64/beta-linux.yml
@@ -756,15 +823,6 @@ jobs:
             if [ "$RELEASE_SCOPE" = "all" ]; then
               cp release-assets/macos-merged/latest-mac.yml release-assets/macos-merged/beta-mac.yml
               update_metadata+=(release-assets/macos-merged/beta-mac.yml)
-            fi
-          else
-            update_metadata=(
-              release-assets/windows-x64/latest.yml
-              release-assets/linux-x64/latest-linux.yml
-            )
-
-            if [ "$RELEASE_SCOPE" = "all" ]; then
-              update_metadata+=(release-assets/macos-merged/latest-mac.yml)
             fi
           fi
 
@@ -806,6 +864,10 @@ jobs:
             cp "$file" "$target"
           done
 
+          if [ "$RELEASE_PROFILE" = "official" ]; then
+            printf '%s\n' 'Recordly official desktop release' > release-assets/upload/recordly-official-release.txt
+          fi
+
       - name: Generate release asset checksums
         shell: bash
         run: |
@@ -825,35 +887,73 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
 
-          assets=(
-            release-assets/upload/*
-          )
+          profile_file=release-assets/upload/recordly-official-release.txt
+          profile_asset="${profile_file##*/}"
+          assets=()
+          for file in release-assets/upload/*; do
+            if [[ "$file" != "$profile_file" ]]; then
+              assets+=("$file")
+            fi
+          done
 
           if [ ${#assets[@]} -eq 0 ]; then
             echo "No release assets found to upload."
             exit 1
           fi
 
-          gh release upload "${{ needs.prepare-release.outputs.tag_name }}" \
+          existing="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          # Both profiles use the same stable metadata filenames. Upload the
+          # official marker first so a retry can identify a partial upload.
+          if [ "$RELEASE_PROFILE" = "official" ]; then
+            if ! grep -Fxq "$profile_asset" <<< "$existing"; then
+              if [[ -n "$existing" ]]; then
+                echo "Official releases require a new tag with no existing assets."
+                exit 1
+              fi
+              gh release upload "$RELEASE_TAG" "$profile_file" --repo "$GITHUB_REPOSITORY"
+            fi
+          elif grep -Fxq "$profile_asset" <<< "$existing" || grep -Eq '^official(-mac|-linux)?\.yml$' <<< "$existing"; then
+            echo "Release $RELEASE_TAG already contains assets for another license profile. Use a new version."
+            exit 1
+          fi
+
+          gh release upload "$RELEASE_TAG" \
             "${assets[@]}" \
-            --repo "${{ github.repository }}" \
+            --repo "$GITHUB_REPOSITORY" \
             --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          RELEASE_PROFILE: ${{ needs.prepare-release.outputs.release_profile }}
 
-  trigger-homebrew-update:
-    name: Trigger Homebrew tap update
+  trigger-package-manager-updates:
+    name: Trigger ${{ matrix.channel }} update
     needs:
       - prepare-release
       - publish-release-assets
     runs-on: ubuntu-latest
-    if: needs.prepare-release.outputs.prerelease != 'true' && needs.prepare-release.outputs.release_scope == 'all'
+    if: needs.prepare-release.outputs.release_profile == 'agpl' && needs.prepare-release.outputs.prerelease != 'true' && needs.prepare-release.outputs.release_scope == 'all'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: Homebrew
+            workflow: homebrew-tap.yml
+          - channel: WinGet
+            workflow: winget-releaser.yml
     steps:
-      - name: Dispatch Homebrew tap workflow
+      - name: Dispatch update for the latest published stable release
         shell: bash
-        run: |
-          gh workflow run homebrew-tap.yml \
-            --repo "${{ github.repository }}" \
-            -f tag="${{ needs.prepare-release.outputs.tag_name }}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          PUBLISHER_WORKFLOW: ${{ matrix.workflow }}
+        run: |
+          set -euo pipefail
+          latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [[ "$RELEASE_TAG" != "$latest_tag" ]]; then
+            echo "Skipping package managers because $RELEASE_TAG is not the latest published stable release."
+            exit 0
+          fi
+
+          gh workflow run "$PUBLISHER_WORKFLOW" --repo "$GITHUB_REPOSITORY" -f tag="$RELEASE_TAG"

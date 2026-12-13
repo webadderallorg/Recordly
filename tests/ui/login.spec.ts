@@ -162,6 +162,42 @@ test("production onboarding allows OAuth before provider discovery finishes", as
 	await expect(login.getByRole("button", { name: "Permissions", exact: true })).toBeDisabled();
 });
 
+for (const browserOpened of [true, false]) {
+	test(`Google sign-in offers the same link when browser launch reports ${browserOpened}`, async ({
+		page,
+	}) => {
+		await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: false });
+		await page.addInitScript((opened) => {
+			let attemptedUrl: string;
+			window.electronAPI.openExternalUrl = async (url) => {
+				attemptedUrl = url;
+				return { success: opened };
+			};
+			window.electronAPI.writeClipboardText = async (url) => {
+				document.documentElement.dataset.copiedExactOAuthLink = String(
+					url === attemptedUrl,
+				);
+				return { success: true };
+			};
+		}, browserOpened);
+		await page.goto("/?windowType=onboarding");
+		const login = page.getByRole("dialog", { name: "Welcome to Recordly" });
+		await login.getByRole("button", { name: "Continue with Google" }).click();
+		await expect(
+			login.getByRole(browserOpened ? "status" : "alert").filter({
+				hasText: browserOpened
+					? "If it didn’t open"
+					: "Recordly couldn’t open the sign-in page",
+			}),
+		).toBeVisible();
+		await login.getByRole("button", { name: "Copy sign-in link" }).click();
+		await expect(page.locator("html")).toHaveAttribute("data-copied-exact-o-auth-link", "true");
+		await expect(
+			login.getByText("Link copied. Paste it into your browser to continue."),
+		).toBeVisible();
+	});
+}
+
 test("email sign-in reports localized failures and allows retry without granting access", async ({
 	page,
 }) => {

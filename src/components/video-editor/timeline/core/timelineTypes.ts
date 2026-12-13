@@ -12,6 +12,7 @@ export interface TimelineRegionSpan {
 	start: number;
 	end: number;
 	rowId: string;
+	minResizeStartMs?: number;
 }
 
 export interface TimelineRegion {

@@ -221,6 +221,7 @@ it("tracks an opened checkout after token rotation without reusing the expired t
 	checkout.resolve({ success: true });
 	await pending;
 	expect(render().awaitingCheckout).toBe(true);
+	expect(render().pendingCheckoutInterval).toBe("monthly");
 	await vi.advanceTimersByTimeAsync(2000);
 	await flush();
 	expect(

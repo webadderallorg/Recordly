@@ -19,6 +19,7 @@ import {
 	checkShareCapacity,
 	notifyShareCapacityChanged,
 	RECORDING_LIMIT_MESSAGE,
+	STORAGE_FULL_MESSAGE,
 } from "./shareCapacity";
 import { useCloudShareCapacity } from "./useCloudShareCapacity";
 export function useCloudShareController(props: Props) {
@@ -40,13 +41,17 @@ export function useCloudShareController(props: Props) {
 		accountId,
 		inline = false,
 		onBusyChange,
+		onRequestUpgrade,
 		suppressSuccessToast,
 	} = props;
 
 	const { t } = useI18n();
 	// Read through a ref: the billing context is recreated on every render.
-	const openPricing = useRef<(() => void) | undefined>(undefined);
-	openPricing.current = useOptionalBilling()?.openPricing;
+	const billing = useOptionalBilling();
+	const plan = billing?.loading ? undefined : billing?.status?.billing.plan;
+	const upgrade = useRef<(() => void) | undefined>(undefined);
+	upgrade.current =
+		onRequestUpgrade ?? (billing ? () => billing.openPricing("share") : undefined);
 
 	const [internalOpen, setInternalOpen] = useState(false);
 
@@ -203,7 +208,8 @@ export function useCloudShareController(props: Props) {
 		setCapacityIdentity,
 		currentCapacityIdentity,
 		verifiedCapacity,
-		recordingQuota,
+		canUpgrade,
+		recordingLimitReached,
 		signInRequired,
 		sessionRecovery,
 		recoverSession,
@@ -211,6 +217,7 @@ export function useCloudShareController(props: Props) {
 	} = useCloudShareCapacity({
 		authToken,
 		accountId,
+		plan,
 		accountVersion,
 		uploadId,
 		activeUploadAccountVersion,
@@ -307,20 +314,22 @@ export function useCloudShareController(props: Props) {
 				DEFAULT_CLOUD_ENDPOINT,
 				authToken,
 				recoverSession,
+				true,
 			);
-			if (!isCurrentAccount()) return;
+			if (!isCurrentAccount() || cancelRequestedRef.current) return;
 			setCapacity(capacity);
 			setCapacityIdentity(currentCapacityIdentity);
-			if (!capacity.available) {
-				// A free user asking for one more share is offered Pro.
-				if (openPricing.current) {
-					operation.finish("blocked");
-					openPricing.current();
-					return;
-				}
-				throw new Error(t("editor.cloud.recordingLimit", RECORDING_LIMIT_MESSAGE));
+			if (capacity.canUpgrade && upgrade.current) {
+				operation.finish("blocked");
+				upgrade.current();
+				return;
 			}
-			if (cancelRequestedRef.current) return;
+			if (!capacity.available)
+				throw new Error(
+					capacity.recordingLimitReached
+						? t("editor.cloud.recordingLimit", RECORDING_LIMIT_MESSAGE)
+						: t("editor.cloud.storageFull", STORAGE_FULL_MESSAGE),
+				);
 			const nextUploadId = crypto.randomUUID();
 			setUploadId(nextUploadId);
 			activeUploadId.current = nextUploadId;
@@ -477,7 +486,8 @@ export function useCloudShareController(props: Props) {
 		currentCapacityIdentity,
 		capacityError,
 		verifiedCapacity,
-		recordingQuota,
+		recordingLimitReached,
+		offerUpgrade: canUpgrade ? upgrade.current : undefined,
 		sessionRecovery,
 		handleOpenChange,
 		handleUpload,

@@ -14,6 +14,7 @@ import type {
 	ZoomRegion,
 } from "../../types";
 import type { ClipSequenceSpan, TimelineShortcutBindings } from "../core/timelineTypes";
+import type { ZoomPresentationOptions } from "../core/zoomPresentation";
 import type { TimelineEditorHandle } from "../TimelineEditor";
 import { useTimelineAudioActions } from "./actions/useTimelineAudioActions";
 import { useTimelineCaptionActions } from "./actions/useTimelineCaptionActions";
@@ -30,6 +31,7 @@ interface UseTimelineEditorRuntimeParams {
 	currentTimeMs: number;
 	safeMinDurationMs: number;
 	cursorTelemetry: CursorTelemetryPoint[];
+	zoomPresentationOptions?: ZoomPresentationOptions;
 	zoomRegions: ZoomRegion[];
 	onZoomAdded: (span: Span) => void;
 	onZoomSuggested?: (span: Span, focus: ZoomFocus) => void;
@@ -88,6 +90,7 @@ export function useTimelineEditorRuntime({
 	currentTimeMs,
 	safeMinDurationMs,
 	cursorTelemetry,
+	zoomPresentationOptions,
 	zoomRegions,
 	onZoomAdded,
 	onZoomSuggested,
@@ -238,6 +241,7 @@ export function useTimelineEditorRuntime({
 		timeline: { videoDuration, totalMs, currentTimeMs },
 		regions: { zoom: zoomRegions, clip: clipRegions },
 		cursorTelemetry,
+		zoomPresentationOptions,
 		onZoomAdded: addZoomAndClearGroup,
 		onZoomSuggested,
 	});

@@ -632,12 +632,15 @@ it("does not infer legal acceptance if its persisted record cannot be read", asy
 	expect(updateUser).not.toHaveBeenCalled();
 });
 
-it("preserves the browser launch error if legacy consent cleanup also fails", async () => {
-	const { auth, openExternalUrl } = await pendingOAuthFixture();
+it("preserves the launch error and the original OAuth flow for manual browser recovery", async () => {
+	const { auth, native, challenge, openExternalUrl } = await pendingOAuthFixture();
 	openExternalUrl.mockRejectedValueOnce(new Error("Browser launch failed"));
-	await expect(auth.signInWithSocial("google", { legalAccepted: true })).rejects.toThrow(
-		"Browser launch failed",
-	);
+	await expect(auth.signInWithSocial("google", { legalAccepted: true })).rejects.toMatchObject({
+		name: "SignInBrowserError",
+		message: "Browser launch failed",
+		url: `https://auth.example.test/oauth?code_challenge=${challenge}`,
+	});
+	expect(native.has(`sb-auth-auth-token-signup-consent-${challenge}`)).toBe(true);
 });
 
 it("does not send an old flow's legal acceptance after another account takes over during the profile read", async () => {

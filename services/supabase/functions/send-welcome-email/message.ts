@@ -1,6 +1,7 @@
 const subject = "Hi from Young";
 const senderName = "Young from Recordly";
 const signOff = "Young (@webadderall)";
+const bookingUrl = "https://calendly.com/webadderall/30min?back=1&month=2026-12";
 const alternatives = "recordly_welcome_alternative";
 const related = "recordly_welcome_related";
 const signatureId = "young-signature@recordly.dev";
@@ -54,13 +55,20 @@ export interface WelcomeRecipient {
 export function welcomeMessage(recipient: WelcomeRecipient, from: string): string {
 	const greeting = `Yo ${firstName(recipient.name_metadata)}!`;
 	const paragraph =
-		"I noticed you signed up to Recordly! " +
-		"If you need something, feel free to lmk any time. " +
+		"I noticed you signed up to Recordly. " +
+		"If you need something, just reply to this email. " +
 		"I hope you find Recordly as delightful as it was for me to design it.";
-	const text = `${greeting} ${paragraph}\r\n\r\nCheers!\r\n${signOff}`;
+	const bookingIntro = "If you're using Recordly at work, feel free to ";
+	const bookingLabel = "book a quick call";
+	const text =
+		`${greeting} ${paragraph}\r\n\r\n` +
+		`${bookingIntro}${bookingLabel}.\r\n${bookingUrl}\r\n\r\nCheers!\r\n${signOff}`;
 	// Frame the ink within the PNG's wide transparent canvas.
 	const signature = `<img src="cid:${signatureId}" alt="Young’s signature" width="37" style="height:48px;object-fit:cover;object-position:45% center;vertical-align:top">`;
-	const html = `<p>${escapeHtml(greeting)} ${paragraph}</p><p>Cheers!<br>${signOff}<br>${signature}</p>`;
+	const html =
+		`<p>${escapeHtml(greeting)} ${paragraph}</p>` +
+		`<p>${bookingIntro}<a href="${escapeHtml(bookingUrl)}">${bookingLabel}</a>.</p>` +
+		`<p>Cheers!<br>${signOff}<br>${signature}</p>`;
 	const mime = [
 		`From: ${senderName} <${from}>`,
 		`To: <${recipient.email}>`,

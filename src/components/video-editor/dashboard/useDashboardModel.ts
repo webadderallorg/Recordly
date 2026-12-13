@@ -55,17 +55,17 @@ export function useDashboardModel({
 	const { folders, save } = useProjectFolders();
 	const addToFolder = (path: string, id: string) => {
 		if (busy || !entries.some((entry) => entry.path === path)) return;
-		const target = folders.find((folder) => folder.id === id);
-		if (!target || target.paths.includes(path)) return;
-		save(
-			folders.map((folder) =>
+		save((current) => {
+			const target = current.find((folder) => folder.id === id);
+			if (!target || target.paths.includes(path)) return current;
+			return current.map((folder) =>
 				folder.id === id ? { ...folder, paths: [...folder.paths, path] } : folder,
-			),
-		);
+			);
+		});
 	};
 	const assignFolder = (path: string, id: string) =>
-		save(
-			folders.map((f) => ({
+		save((current) =>
+			current.map((f) => ({
 				...f,
 				paths:
 					f.id === id
@@ -271,12 +271,14 @@ export function useDashboardModel({
 				}
 			} finally {
 				if (!isRaw) removeProjectShareLinks(deleted);
-				save(
-					folders.map((folder) => ({
-						...folder,
-						paths: folder.paths.filter((path) => !deleted.includes(path)),
-					})),
-				);
+				if (deleted.length) {
+					save((current) =>
+						current.map((folder) => ({
+							...folder,
+							paths: folder.paths.filter((path) => !deleted.includes(path)),
+						})),
+					);
+				}
 				setSelected((current) => current.filter((path) => !deleted.includes(path)));
 				if (selected.every((path) => deleted.includes(path))) setSelecting(false);
 				setPendingDelete([]);

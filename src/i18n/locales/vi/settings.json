@@ -543,6 +543,7 @@
 		"experimentalDescription": "Nhận bản thử trước khi phát hành rộng rãi. Các bản này có thể chưa ổn định. Tắt tùy chọn để quay về kênh ổn định. Ứng dụng sẽ đề xuất bản ổn định tương thích tiếp theo.",
 		"customMotion": "Tùy chỉnh · Cài đặt của bạn khác với các mẫu này.",
 		"languageDescription": "Chọn ngôn ngữ dùng trong Recordly.",
+		"languageSaveFailed": "Ngôn ngữ đã được đổi cho phiên này, nhưng Recordly không thể lưu cài đặt.",
 		"autoZoom": "Tự thêm điểm thu phóng",
 		"autoZoomDescription": "Thêm điểm thu phóng vào bản ghi mới. Tắt tùy chọn này vẫn giữ các điểm đã thêm.",
 		"motionPresetScope": "Áp dụng mẫu sẽ thay thời điểm thu phóng, kích thước con trỏ, độ mượt và độ nảy khi bấm. Xem trước từng chuyển động bên dưới.",

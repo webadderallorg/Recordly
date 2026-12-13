@@ -16,6 +16,7 @@ import {
 	parseNativeCaptureSupportEvent,
 } from "./nativeCaptureDiagnostics";
 import { recentPreviewFailures, waitForPreviewDiagnostics } from "./previewDiagnostics";
+import { recentWebcamStarts, waitForWebcamDiagnostics } from "./webcamDiagnostics";
 
 export { redactDiagnostic } from "./diagnosticRedaction";
 
@@ -281,6 +282,7 @@ export function feedbackDiagnostics(
 		operationHistoryVersion: 1,
 		nativeCaptures: nativeCaptures.length ? nativeCaptures : undefined,
 		previewFailures: recentPreviewFailures(),
+		webcamStarts: recentWebcamStarts(),
 	};
 	const chronological = [
 		...new Set([...entries, ...persistedLogs].map(redactDiagnosticLogEntry)),
@@ -365,6 +367,7 @@ export async function collectFeedbackDiagnostics() {
 		readDesktopDiagnostic(() => window.electronAPI?.getSupportDeviceInfo?.()),
 		getExportDiagnosticLogs(),
 		readDesktopDiagnostic(waitForPreviewDiagnostics),
+		readDesktopDiagnostic(waitForWebcamDiagnostics),
 	]);
 	return feedbackDiagnostics(
 		[...(app?.success ? app.logs : []), ...exportLogs],

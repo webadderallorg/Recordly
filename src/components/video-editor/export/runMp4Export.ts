@@ -1,4 +1,3 @@
-import { canExportCaptionFiles } from "@/components/billing/captionFileAccess";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
 import { exportCloudVideo } from "@/lib/exporter/cloudVideoExporter";
@@ -10,7 +9,6 @@ import { getShareResolution } from "../cloud/shareResolution";
 import { resolveMp4ExportRouting } from "../mp4ExportRouting";
 import { resolveMp4ExportSettings } from "../mp4ExportSettings";
 import { buildExportRenderOptions } from "./buildExportRenderOptions";
-import { prepareExportRouteMemory } from "./exportRouteMemory";
 import type { ExportBranchContext, ExportBranchOutcome } from "./exportBranchContext";
 import { getExportFileName } from "./exportFileName";
 import {
@@ -19,6 +17,7 @@ import {
 	streamExportBlobToTempFile,
 	writeSmokeExportReport,
 } from "./exportPersistence";
+import { prepareExportRouteMemory } from "./exportRouteMemory";
 import {
 	showCaptionSidecarWarning,
 	showExportErrorToast,
@@ -287,12 +286,9 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 				),
 			);
 		}
-		const sidecarForThisExport =
-			settings.includeCaptionSidecar &&
-			captionSidecarPayload &&
-			canExportCaptionFiles(billingRef.current)
-				? captionSidecarPayload
-				: undefined;
+		const sidecarForThisExport = settings.includeCaptionSidecar
+			? captionSidecarPayload
+			: undefined;
 		diagnostics.record("saving");
 		diagnostics.stage(result.tempFilePath ? "finalize-output-file" : "write-output-file");
 		markExportAsSaving();

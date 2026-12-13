@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { invalidateCloudBillingReads } from "./cloudBillingReads";
+import { PUBLIC_BILLING_ENDPOINT } from "./endpoint";
 import { checkShareCapacity } from "./shareCapacity";
 
 afterEach(() => {
@@ -11,59 +12,83 @@ function mockList(result: unknown) {
 	vi.stubGlobal("window", { electronAPI: { cloudShareManage: manage } });
 	return manage;
 }
-it("blocks five recordings, including incomplete uploads", async () => {
-	mockList({ success: true, videos: Array.from({ length: 5 }, (_, i) => ({ ready: i < 4 })) });
-	expect(await checkShareCapacity("https://example.test/api/upload", "token")).toEqual({
-		available: false,
-		recordingQuota: { used: 5, limit: 5 },
+it.each([
+	[0, { available: true }],
+	[4, { available: true }],
+	[5, { available: false, recordingLimitReached: true, canUpgrade: true }],
+	[6, { available: false, recordingLimitReached: true, canUpgrade: true }],
+])("checks the five-share hosted allowance with %i recordings", async (recordings, expected) => {
+	const manage = mockList({ success: true, videos: [] });
+	window.electronAPI.cloudBilling = vi.fn().mockResolvedValue({
+		success: true,
+		billing: {
+			plan: "free",
+			subscriptionStatus: null,
+			currentPeriodEnd: null,
+			cancelAtPeriodEnd: false,
+			checkoutAvailable: false,
+			checkoutIntervals: [],
+			portalAvailable: false,
+			prices: [],
+		},
+		usage: {
+			recordings,
+			recordingLimit: 5,
+			maxRecordingBytes: 1e9,
+			storageBytes: 0,
+			storageLimitBytes: 1e11,
+		},
 	});
-});
-it("allows another share after a slot is freed", async () => {
-	const manage = mockList({ success: true, videos: Array(4).fill({ ready: true }) });
-	expect(await checkShareCapacity("https://example.test/api/upload", "token")).toEqual({
-		available: true,
-		recordingQuota: { used: 4, limit: 5 },
-	});
-	expect(manage).toHaveBeenCalledWith({
-		endpoint: "https://example.test/api/upload",
-		token: "token",
-		action: "list",
-	});
-});
-it("fails closed when the server cannot verify capacity", async () => {
-	mockList({ success: false, error: "Offline" });
-	await expect(checkShareCapacity("https://example.test/api/upload", "token")).rejects.toThrow(
-		"Offline",
-	);
-	mockList({ success: true });
-	await expect(checkShareCapacity("https://example.test/api/upload", "token")).rejects.toThrow(
-		"Could not check",
-	);
+	expect(await checkShareCapacity(PUBLIC_BILLING_ENDPOINT, "token")).toEqual(expected);
+	expect(manage).not.toHaveBeenCalled();
 });
 
-it("recovers a rejected session once and checks free capacity with the refreshed token", async () => {
+it.each([
+	404, 405, 501,
+])("uses the existing self-hosted recording cap without billing (%s)", async (httpStatus) => {
+	const endpoint = "https://self-hosted.example.test/api/upload";
+	const manage = mockList({ success: true, videos: Array(4).fill({ ready: true }) });
+	window.electronAPI.cloudBilling = vi.fn().mockResolvedValue({ success: false, httpStatus });
+	expect(await checkShareCapacity(endpoint, "token")).toEqual({ available: true });
+	expect(manage).toHaveBeenCalledWith({ endpoint, token: "token", action: "list" });
+	manage.mockResolvedValue({ success: true, videos: Array(5).fill({ ready: true }) });
+	expect(await checkShareCapacity(endpoint, "token", undefined, true)).toEqual({
+		available: false,
+		recordingLimitReached: true,
+	});
+});
+
+it("uses the refreshed token when the self-hosted list rejects authentication", async () => {
+	const manage = mockList({ success: true, videos: [] });
+	window.electronAPI.cloudBilling = vi
+		.fn()
+		.mockResolvedValue({ success: false, httpStatus: 404 });
+	manage.mockResolvedValueOnce({ success: false, httpStatus: 401 });
+	const refresh = vi.fn().mockResolvedValue("refreshed");
+	const endpoint = "https://self-hosted.example.test/api/upload";
+	expect(await checkShareCapacity(endpoint, "expired", refresh)).toEqual({ available: true });
+	expect(manage).toHaveBeenLastCalledWith({ endpoint, token: "refreshed", action: "list" });
+	expect(refresh).toHaveBeenCalledOnce();
+});
+
+it("recovers a rejected session once and verifies the refreshed token", async () => {
 	const billing = vi
 		.fn()
 		.mockResolvedValueOnce({ success: false, httpStatus: 401 })
-		.mockResolvedValue({ success: false, httpStatus: 404 });
+		.mockResolvedValue({ success: false, httpStatus: 404, error: "Not found" });
 	const manage = mockList({ success: true, videos: [] });
 	window.electronAPI.cloudBilling = billing;
 	const refresh = vi.fn().mockResolvedValue("refreshed");
-	const capacity = await checkShareCapacity(
-		"https://example.test/api/upload",
-		"expired",
-		refresh,
+	await expect(checkShareCapacity(PUBLIC_BILLING_ENDPOINT, "expired", refresh)).rejects.toThrow(
+		"Not found",
 	);
-	expect(capacity).toEqual({
-		available: true,
-		recordingQuota: { used: 0, limit: 5 },
-	});
 	expect(refresh).toHaveBeenCalledTimes(1);
-	expect(manage).toHaveBeenCalledWith({
-		endpoint: "https://example.test/api/upload",
+	expect(billing).toHaveBeenLastCalledWith({
+		endpoint: PUBLIC_BILLING_ENDPOINT,
 		token: "refreshed",
-		action: "list",
+		action: "status",
 	});
+	expect(manage).not.toHaveBeenCalled();
 });
 
 it("stops after one rejected recovery without falling back around authentication", async () => {
@@ -77,21 +102,6 @@ it("stops after one rejected recovery without falling back around authentication
 	).rejects.toThrow("Sign in again to share");
 	expect(refresh).toHaveBeenCalledTimes(1);
 	expect(manage).not.toHaveBeenCalled();
-});
-
-it("recognizes legacy sign-in rejection and keeps network failures separate", async () => {
-	const manage = mockList({ success: false, error: "Verified sign-in required" });
-	const refresh = vi.fn().mockResolvedValue(undefined);
-	await expect(
-		checkShareCapacity("https://example.test/api/upload", "expired", refresh),
-	).rejects.toThrow("Sign in again to share");
-	expect(refresh).toHaveBeenCalledTimes(1);
-	manage.mockResolvedValue({ success: false, error: "Offline" });
-	refresh.mockClear();
-	await expect(
-		checkShareCapacity("https://example.test/api/upload", "expired", refresh),
-	).rejects.toThrow("Offline");
-	expect(refresh).not.toHaveBeenCalled();
 });
 
 it("does not turn an offline refresh into a sign-in rejection", async () => {
@@ -123,30 +133,13 @@ it("asks for email confirmation without trying to refresh a valid session", asyn
 	expect(refresh).not.toHaveBeenCalled();
 });
 
-it.each([
-	404, 405, 501,
-])("uses legacy quota only when billing route is unsupported (%s)", async (httpStatus) => {
-	const manage = mockList({ success: true, videos: Array(5).fill({ ready: true }) });
-	window.electronAPI.cloudBilling = vi.fn().mockResolvedValue({ success: false, httpStatus });
-	expect(await checkShareCapacity("https://example.test/api/upload", "token")).toMatchObject({
-		available: false,
-	});
-	expect(manage).toHaveBeenCalledTimes(1);
-});
-
-it("supports an old bridge with an explicitly missing billing IPC handler", async () => {
+it.each([404, 405, 501])("fails closed when billing is unsupported (%s)", async (httpStatus) => {
 	const manage = mockList({ success: true, videos: [] });
-	window.electronAPI.cloudBilling = vi
-		.fn()
-		.mockRejectedValue(
-			new Error(
-				"Error invoking remote method 'cloud-billing': Error: No handler registered for 'cloud-billing'",
-			),
-		);
-	expect(await checkShareCapacity("https://example.test/api/upload", "token")).toMatchObject({
-		available: true,
-	});
-	expect(manage).toHaveBeenCalledTimes(1);
+	window.electronAPI.cloudBilling = vi.fn().mockResolvedValue({ success: false, httpStatus });
+	await expect(checkShareCapacity(PUBLIC_BILLING_ENDPOINT, "token")).rejects.toThrow(
+		"Could not check cloud storage",
+	);
+	expect(manage).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -210,7 +203,6 @@ it.each(["pro", "free"])("only verified Plus can have unlimited storage (%s)", a
 	if (plan === "pro")
 		expect(await checkShareCapacity("https://example.test/api/upload", "token")).toEqual({
 			available: true,
-			recordingQuota: null,
 		});
 	else
 		await expect(

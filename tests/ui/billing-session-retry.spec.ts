@@ -94,7 +94,7 @@ test("definitively rejected recovery is not repeated by manual refresh", async (
 	await expect(page.getByTestId("usage-loading")).toHaveText("false");
 	await expect(page.locator("html")).toHaveAttribute("data-recovery-calls", "1");
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
-	await page.getByRole("button", { name: "Get Started", exact: true }).click();
+	await page.getByRole("button", { name: "Sign in to upgrade", exact: true }).click();
 	await expect(page.locator("html")).toHaveAttribute("data-pricing-sign-in", "true");
 	await expect(page.locator("html")).not.toHaveAttribute("data-billing-action");
 });

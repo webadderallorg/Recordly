@@ -78,6 +78,47 @@ test("cursor previews respond to hover and keyboard focus without changing selec
 	await styles.screenshot({ path: info.outputPath("cursor-styles.png") });
 });
 
+test("selecting a cursor style preserves the preview artwork colors", async ({ page }) => {
+	await installDesktopBridge(page);
+	await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+	await page.goto("/?windowType=editor");
+	await page.getByRole("radio", { name: "Cursor", exact: true }).click();
+	const windows = page
+		.getByRole("grid", { name: "Cursor Style", exact: true })
+		.getByRole("row", { name: "Windows 11", exact: true });
+	const arrow = windows.locator("img").first();
+	await expect(arrow).toBeVisible();
+	await arrow.evaluate((image: HTMLImageElement) => image.decode());
+
+	async function countWhitePixels() {
+		const screenshot = await arrow.screenshot();
+		return page.evaluate(async (base64) => {
+			const image = new Image();
+			image.src = `data:image/png;base64,${base64}`;
+			await image.decode();
+			const canvas = document.createElement("canvas");
+			canvas.width = image.width;
+			canvas.height = image.height;
+			const ctx = canvas.getContext("2d")!;
+			ctx.drawImage(image, 0, 0);
+			const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+			let count = 0;
+			for (let i = 0; i < pixels.length; i += 4) {
+				if (pixels[i] >= 250 && pixels[i + 1] >= 250 && pixels[i + 2] >= 250) count++;
+			}
+			return count;
+		}, screenshot.toString("base64"));
+	}
+
+	await expect(windows).toHaveAttribute("aria-selected", "false");
+	const whitePixels = await countWhitePixels();
+	expect(whitePixels).toBeGreaterThan(0);
+	await windows.click();
+	await page.mouse.move(1100, 50);
+	await expect(windows).toHaveAttribute("aria-selected", "true");
+	expect(await countWhitePixels()).toBeGreaterThanOrEqual(whitePixels * 0.95);
+});
+
 test("rectangle camera dimensions and sharp corners survive reopening", async ({ page }, info) => {
 	await installDesktopBridge(page, "filmstrip.mp4");
 	await installDesktopBridgeOverrides(page, () => {

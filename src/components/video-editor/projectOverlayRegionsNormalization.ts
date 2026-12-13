@@ -84,6 +84,9 @@ export function normalizeProjectOverlayRegions(editor: Partial<ProjectEditorStat
 							: 20,
 						blurColor:
 							typeof region.blurColor === "string" ? region.blurColor : undefined,
+						...(region.blurMode === "pixelate"
+							? { blurMode: "pixelate" as const }
+							: {}),
 						trackIndex: isFiniteNumber(region.trackIndex)
 							? Math.max(0, Math.floor(region.trackIndex))
 							: 0,
@@ -113,6 +116,9 @@ export function normalizeProjectOverlayRegions(editor: Partial<ProjectEditorStat
 						startMs,
 						endMs,
 						audioPath: typeof region.audioPath === "string" ? region.audioPath : "",
+						sourceStartMs: isFiniteNumber(region.sourceStartMs)
+							? Math.max(0, Math.round(region.sourceStartMs))
+							: 0,
 						volume: isFiniteNumber(region.volume) ? clamp(region.volume, 0, 1) : 1,
 						normalize: Boolean(region.normalize),
 						trackIndex: isFiniteNumber(region.trackIndex)

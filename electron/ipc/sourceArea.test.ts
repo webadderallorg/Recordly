@@ -4,6 +4,7 @@ import {
 	createWindowSource,
 	getSourceArea,
 	normalizeCapturePick,
+	supportsAreaCapture,
 } from "./sourceArea";
 
 const displays = [
@@ -112,6 +113,14 @@ describe("normalizeCapturePick", () => {
 			displayId: 2,
 			record: false,
 		});
+	});
+});
+
+describe("supportsAreaCapture", () => {
+	it("allows area picks where native capture supports them", () => {
+		expect(supportsAreaCapture("darwin")).toBe(true);
+		expect(supportsAreaCapture("win32")).toBe(true);
+		expect(supportsAreaCapture("linux")).toBe(false);
 	});
 });
 

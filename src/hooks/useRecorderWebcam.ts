@@ -138,7 +138,7 @@ export function useRecorderWebcam({
 				if (!permission.success || permission.camera !== "granted")
 					throw new Error("Camera access must be granted in Camera settings.");
 			}
-			const capture = await acquireWebcamCapture(webcamDeviceId);
+			const capture = await acquireWebcamCapture(webcamDeviceId, "recording");
 			if (generation !== webcamCaptureGeneration.current) {
 				capture.release();
 				return;

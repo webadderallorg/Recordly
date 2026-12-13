@@ -16,7 +16,10 @@ import {
 	invalidateCloudBillingReads,
 	readCloudBilling,
 } from "@/components/video-editor/cloud/cloudBillingReads";
-import { CLOUD_SHARE_ENDPOINT } from "@/components/video-editor/cloud/endpoint";
+import {
+	CLOUD_SHARE_ENDPOINT,
+	PUBLIC_BILLING_ENDPOINT,
+} from "@/components/video-editor/cloud/endpoint";
 import { subscribeShareCapacityChanges } from "@/components/video-editor/cloud/shareCapacity";
 import { translate } from "@/contexts/I18nContext";
 import { recoverBillingSession } from "@/lib/auth/recoverBillingSession";
@@ -31,13 +34,17 @@ import { type CachedCloudUsage, readUsageCache, writeUsageCache } from "./usageC
 type Status = ReturnType<typeof parseCloudBillingStatus>;
 type Catalog = ReturnType<typeof parseCloudBillingCatalog>;
 type AccountOwner = { userId: string | undefined };
-const PUBLIC_BILLING_ENDPOINT = "https://videos.recordly.dev/api/upload";
 const usePublicPreviewCatalog =
 	import.meta.env.DEV && !import.meta.env.VITE_CLOUD_SHARE_ENDPOINT?.trim();
 
 type LegacyUsage = { recordings: number; storageBytes: number };
 
+/** What the user was doing when Plus was offered; the modal leads with it. */
+export type UpgradeReason = "share" | "commercial" | "general";
+const UPGRADE_REASONS = new Set<UpgradeReason>(["share", "commercial", "general"]);
+
 interface BillingContextValue {
+	officialRelease: boolean;
 	status: Status | null;
 	catalog: Catalog | null;
 	previewCatalog: Catalog | null;
@@ -50,12 +57,17 @@ interface BillingContextValue {
 	user: User | null;
 	refresh: () => Promise<void>;
 	refreshAfterSignIn: () => void;
-	openPricing: () => void;
+	openPricing: (reason?: UpgradeReason) => void;
 	pricingOpen: boolean;
+	pricingReason: UpgradeReason;
 	setPricingOpen: (open: boolean) => void;
+	/** Plan length picked in the upgrade modal; checkout still re-verifies it. */
+	billingInterval: CloudBillingInterval;
+	setBillingInterval: (interval: CloudBillingInterval) => void;
 	busy: "checkout" | "portal" | null;
 	startBilling: (action: "checkout" | "portal", interval?: CloudBillingInterval) => Promise<void>;
 	awaitingCheckout: boolean;
+	pendingCheckoutInterval: CloudBillingInterval | null;
 }
 
 const BillingContext = createContext<BillingContextValue | null>(null);
@@ -118,6 +130,7 @@ export function BillingSessionProvider({
 	children: ReactNode;
 }) {
 	const [status, setStatus] = useState<Status | null>(null);
+	const [officialRelease, setOfficialRelease] = useState(false);
 	const [statusOwner, setStatusOwner] = useState<AccountOwner | null>(null);
 	const [catalog, setCatalog] = useState<Catalog | null>(null);
 	const [previewCatalog, setPreviewCatalog] = useState<Catalog | null>(null);
@@ -128,11 +141,25 @@ export function BillingSessionProvider({
 	const [needsSignIn, setNeedsSignIn] = useState(false);
 	const [catalogError, setCatalogError] = useState<string | null>(null);
 	const [pricingOpen, setPricingOpen] = useState(false);
+	const [pricingReason, setPricingReason] = useState<UpgradeReason>("general");
+	const [billingInterval, setBillingInterval] = useState<CloudBillingInterval>("yearly");
 	const [busy, setBusy] = useState<{ owner: AccountOwner; action: "checkout" | "portal" } | null>(
 		null,
 	);
-	const [awaitingCheckout, setAwaitingCheckout] = useState(false);
+	const [checkoutInterval, setCheckoutInterval] = useState<CloudBillingInterval | null>(null);
 	const [pollUntil, setPollUntil] = useState(0);
+	useEffect(() => {
+		let cancelled = false;
+		void window.electronAPI
+			?.isOfficialRelease?.()
+			.then((official) => {
+				if (!cancelled) setOfficialRelease(official);
+			})
+			.catch((error) => console.error("Could not read the packaged release profile:", error));
+		return () => {
+			cancelled = true;
+		};
+	}, []);
 	const request = useRef(0);
 	const usageRequest = useRef<{
 		key: string;
@@ -351,7 +378,7 @@ export function BillingSessionProvider({
 					setFallbackUsage(null);
 					setError(null);
 					if (next?.billing.plan === "pro") {
-						setAwaitingCheckout(false);
+						setCheckoutInterval(null);
 						setPollUntil(0);
 					}
 				} catch (failure) {
@@ -399,7 +426,7 @@ export function BillingSessionProvider({
 		setFallbackUsage(null);
 		setError(null);
 		setNeedsSignIn(false);
-		setAwaitingCheckout(false);
+		setCheckoutInterval(null);
 		setPollUntil(0);
 		if (typeof window.electronAPI.cloudBillingCancel === "function")
 			void window.electronAPI.cloudBillingCancel().catch(() => undefined);
@@ -472,8 +499,7 @@ export function BillingSessionProvider({
 		}
 		if (
 			action === "checkout" &&
-			(interval !== "monthly" ||
-				verifiedStatus?.billing.plan === "pro" ||
+			(verifiedStatus?.billing.plan === "pro" ||
 				!verifiedStatus?.billing.checkoutAvailable ||
 				!verifiedStatus.billing.checkoutIntervals.includes(interval) ||
 				!hasVerifiedCheckoutPrice(catalog, verifiedStatus?.billing, interval))
@@ -517,7 +543,7 @@ export function BillingSessionProvider({
 						),
 				);
 			if (action === "checkout") {
-				setAwaitingCheckout(true);
+				setCheckoutInterval(interval);
 				setPollUntil(Date.now() + 120_000);
 			}
 			await refresh(true);
@@ -532,9 +558,11 @@ export function BillingSessionProvider({
 		}
 	};
 
+	const pendingCheckoutInterval = statusOwner === accountKey ? checkoutInterval : null;
 	return (
 		<BillingContext.Provider
 			value={{
+				officialRelease,
 				status: verifiedStatus,
 				catalog,
 				previewCatalog,
@@ -547,15 +575,25 @@ export function BillingSessionProvider({
 				user: auth.user,
 				refresh: () => refresh(true),
 				refreshAfterSignIn,
-				openPricing: () => {
+				openPricing: (reason) => {
+					// Press handlers may pass an event; anything unrecognised is a general upgrade.
+					setPricingReason(
+						typeof reason === "string" && UPGRADE_REASONS.has(reason)
+							? reason
+							: "general",
+					);
 					setPricingOpen(true);
 					void refresh();
 				},
 				pricingOpen,
+				pricingReason,
 				setPricingOpen,
+				billingInterval,
+				setBillingInterval,
 				busy: busy?.owner === accountKey ? busy.action : null,
 				startBilling,
-				awaitingCheckout: statusOwner === accountKey ? awaitingCheckout : false,
+				awaitingCheckout: pendingCheckoutInterval !== null,
+				pendingCheckoutInterval,
 			}}
 		>
 			{children}

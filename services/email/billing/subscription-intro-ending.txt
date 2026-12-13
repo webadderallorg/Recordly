@@ -1,0 +1,16 @@
+Your first month with Recordly
+
+Thanks for joining early! Your early bird first month ends soon. From your next renewal, {{ .PlanName }} is {{ .Amount }} per {{ .Interval }}. Nothing to do if you'd like to keep going.
+
+Renewal date: {{ .RenewalDate }}
+First month: {{ .IntroAmount }}
+From then on: {{ .Amount }} / {{ .Interval }}
+
+Manage subscription: {{ .ActionURL }}
+
+You can update your payment method or cancel before renewal in your billing settings.
+
+You received this reminder about your Recordly subscription.
+
+Contact support: support@recordly.dev
+Privacy: https://videos.recordly.dev/privacy

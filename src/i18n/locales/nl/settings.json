@@ -544,6 +544,7 @@
 		"experimentalDescription": "Ontvang voorproefversies vóór de algemene uitgave. Deze kunnen instabiel zijn. Schakel dit uit om terug te keren naar stabiele versies; de volgende compatibele stabiele update wordt dan aangeboden.",
 		"customMotion": "Aangepast · Je instellingen wijken af van deze voorinstellingen.",
 		"languageDescription": "Kies de taal die in Recordly wordt gebruikt.",
+		"languageSaveFailed": "De taal is voor deze sessie gewijzigd, maar Recordly kon de voorkeur niet opslaan.",
 		"autoZoom": "Automatisch zooms toevoegen aan nieuwe opnamen",
 		"autoZoomDescription": "Voegt zooms toe aan nieuwe opnamen. Als je dit uitschakelt, blijven bestaande zooms behouden.",
 		"motionPresetScope": "Een voorinstelling vervangt zoomtiming, cursorgrootte, vloeiende beweging en klikstuitering. Bekijk hieronder een voorbeeld van elke beweging.",

@@ -233,6 +233,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 		const { setRange, clampedRange, handleTimelineWheel, setZoomPosition } = useTimelineRange({
 			totalMs,
 			minimumSpanMs: timelineScale.minVisibleRangeMs,
+			sourceKey: videoSourcePath ?? videoPath,
 			timelineContainerRef,
 			onZoomPositionChange: onTimelineZoomPositionChange,
 		});
@@ -364,6 +365,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			onCopySelectedRegion,
 			onPasteCopiedRegion,
 			cursorTelemetry: autoZoomTelemetry,
+			zoomPresentationOptions,
 			zoomRegions,
 			onZoomAdded,
 			onZoomSuggested,

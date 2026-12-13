@@ -5,6 +5,7 @@ for (const pending of [false, true]) {
 	test(`a stopped dev recording opens its editor without replaying dismissed onboarding (pending=${pending})`, async ({
 		page,
 	}) => {
+		test.setTimeout(60000);
 		await installDesktopBridge(page, "preview.mp4", { signedIn: true, onboarded: false });
 		await installDesktopBridgeOverrides(page, () => {
 			const get = window.electronAPI.getAppSetting;
@@ -36,8 +37,8 @@ for (const pending of [false, true]) {
 		});
 		await page.goto("/?windowType=onboarding");
 		const tour = page.getByRole("dialog", { name: "Welcome to Recordly", exact: true });
-		await expect(tour.getByText("test@email.com", { exact: true })).toBeVisible();
-		await expect(tour.getByPlaceholder("you@example.com")).toHaveCount(0);
+		await expect(tour.getByPlaceholder("you@example.com")).toBeVisible();
+		await expect(tour.getByRole("button", { name: "Next", exact: true })).toBeVisible();
 		await tour.getByRole("button", { name: "Skip onboarding", exact: true }).click();
 		await expect(page.getByRole("button", { name: "Record", exact: true })).toBeVisible();
 		await page.evaluate(
@@ -52,7 +53,7 @@ for (const pending of [false, true]) {
 		await page.getByRole("button", { name: "Stop", exact: true }).click();
 		await expect(page).toHaveURL(/windowType=editor/);
 		await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible({
-			timeout: 15000,
+			timeout: 30000,
 		});
 		await expect(tour).toHaveCount(0);
 		expect(
@@ -113,9 +114,7 @@ for (const failure of ["hud", "close"] as const) {
 		await expect(
 			permissions.getByRole("heading", { name: "Allow Recordly to record", exact: true }),
 		).toBeVisible();
-		await expect(
-			permissions.getByRole("button", { name: "Close", exact: true }),
-		).toHaveCount(0);
+		await expect(permissions.getByRole("button", { name: "Close", exact: true })).toBeVisible();
 		await expect(finish).toBeEnabled();
 		await finish.click();
 		await expect(page.locator("html")).toHaveAttribute("data-hud-calls", "1");

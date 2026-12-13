@@ -3,7 +3,7 @@ import { app, BrowserWindow, ipcMain } from "electron";
 import {
 	hasAppSetting,
 	readAppSettingsStoreWithStatus,
-	writeAppSettingsStore,
+	writeAppSetting,
 } from "../../appSettingsStore";
 import { createCountdownController } from "../../countdownController";
 import { hideCursor } from "../../cursorHider";
@@ -97,22 +97,33 @@ export function registerSettingsHandlers() {
 		}
 	});
 
-	ipcMain.on("app-settings:set", (event, key: unknown, value: unknown) => {
+	ipcMain.on("app-settings:set", (event, key: unknown, value: unknown, expected: unknown) => {
 		try {
 			if (typeof key !== "string" || key.length === 0) {
 				event.returnValue = { success: false };
 				return;
 			}
 
-			const result = readAppSettingsStoreWithStatus();
-			if (!result.success) {
+			if (expected === undefined) {
+				event.returnValue = { success: writeAppSetting(key, value) };
+				return;
+			}
+			if (
+				!expected ||
+				typeof expected !== "object" ||
+				!("found" in expected) ||
+				typeof expected.found !== "boolean" ||
+				!("value" in expected)
+			) {
 				event.returnValue = { success: false };
 				return;
 			}
-			const store = result.store;
-			store[key] = value;
-			writeAppSettingsStore(store);
-			event.returnValue = { success: true };
+			event.returnValue = {
+				success: writeAppSetting(key, value, {
+					found: expected.found,
+					value: expected.value,
+				}),
+			};
 		} catch (error) {
 			console.error("Failed to save app setting:", error);
 			event.returnValue = { success: false };

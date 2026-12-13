@@ -34,6 +34,13 @@
 	font-weight: 100 1000;
 	font-display: swap;
 }
+@font-face {
+	font-family: Inter;
+	src: url("./assets/fonts/inter/Inter-Variable.woff2") format("woff2");
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+}
 
 /* Layout aliases only. All component colors and styling come from HeroUI's default theme. */
 @theme inline {

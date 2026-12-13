@@ -1,6 +1,6 @@
 name: macOS Release Candidate
 
-run-name: macOS RC validation for ${{ inputs.source_sha }}
+run-name: macOS ${{ inputs.release_profile }} RC validation for ${{ inputs.source_sha }}
 
 on:
   workflow_dispatch:
@@ -9,8 +9,16 @@ on:
         description: Exact 40-character SHA at the current head of main
         required: true
         type: string
+      release_profile:
+        description: Desktop licence to package in the signed test build
+        type: choice
+        default: agpl
+        options:
+          - agpl
+          - official
 
 env:
+  RECORDLY_RELEASE_PROFILE: ${{ inputs.release_profile }}
   VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
   VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
   VITE_CLOUD_SHARE_ENDPOINT: ${{ vars.VITE_CLOUD_SHARE_ENDPOINT }}
@@ -238,7 +246,7 @@ jobs:
           CSC_LINK: ${{ runner.temp }}/recordly-developer-id.p12
         run: |
           set -euo pipefail
-          npx electron-builder \
+          npx electron-builder --config electron-builder.release.cjs \
             --mac dir dmg zip \
             --${{ matrix.arch }} \
             --publish never \

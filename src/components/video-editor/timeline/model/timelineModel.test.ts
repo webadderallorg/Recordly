@@ -74,6 +74,30 @@ describe("timeline model", () => {
 		});
 	});
 
+	it("maps trimmed audio to its source waveform and earliest left edge", () => {
+		const input = {
+			zoomRegions: [],
+			clipRegions: [],
+			annotationRegions: [],
+			audioRegions: [
+				{
+					id: "audio-1",
+					startMs: 3000,
+					endMs: 6000,
+					sourceStartMs: 2000,
+					audioPath: "/song.wav",
+					volume: 1,
+				},
+			],
+		};
+
+		expect(buildTimelineItems(input)[0]).toMatchObject({
+			span: { start: 3000, end: 6000 },
+			sourceSpan: { start: 2000, end: 5000 },
+		});
+		expect(buildAllRegionSpans(input)[0]).toMatchObject({ minResizeStartMs: 1000 });
+	});
+
 	it("keeps a split clip's sourceSpan in source coordinates", () => {
 		const items = buildTimelineItems({
 			zoomRegions: [],

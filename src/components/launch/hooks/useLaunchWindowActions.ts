@@ -2,15 +2,15 @@ import { useCallback, useState } from "react";
 import type { ProjectLibraryEntry } from "@/components/video-editor/ProjectBrowserDialog";
 import type { DesktopSource } from "../popovers/launchPopoverTypes";
 
+type SourceSelection = { id?: string; name: string };
+
 export function useLaunchWindowActions() {
-	const [selectedSource, setSelectedSource] = useState("");
-	const [hasSelectedSource, setHasSelectedSource] = useState(false);
+	const [selection, setSelection] = useState<SourceSelection | null>(null);
+	const selectedSource = selection?.name ?? "";
 	const [projectLibraryEntries, setProjectLibraryEntries] = useState<ProjectLibraryEntry[]>([]);
 
 	const handleSourceSelect = useCallback(async (source: DesktopSource) => {
-		await window.electronAPI.selectSource(source);
-		setSelectedSource(source.name);
-		setHasSelectedSource(true);
+		setSelection(await window.electronAPI.selectSource(source));
 		window.electronAPI.showSourceHighlight?.({
 			...source,
 			name: source.appName ? `${source.appName} — ${source.name}` : source.name,
@@ -52,19 +52,14 @@ export function useLaunchWindowActions() {
 		}
 	}, []);
 
-	const syncSelectedSource = useCallback((source: { name?: string } | null | undefined) => {
-		if (source?.name) {
-			setSelectedSource(source.name);
-			setHasSelectedSource(true);
-			return;
-		}
-		setSelectedSource("");
-		setHasSelectedSource(false);
+	const syncSelectedSource = useCallback((source: SourceSelection | null | undefined) => {
+		setSelection(source?.name ? source : null);
 	}, []);
 
 	return {
 		selectedSource,
-		hasSelectedSource,
+		selectedSourceId: selection?.id,
+		hasSelectedSource: Boolean(selectedSource),
 		projectLibraryEntries,
 		handleSourceSelect,
 		openVideoFile,

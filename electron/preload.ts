@@ -635,6 +635,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getSelectedSource: () => {
 		return ipcRenderer.invoke("get-selected-source");
 	},
+	getSelectedWindowIcon: (sourceId: string) =>
+		ipcRenderer.invoke("get-selected-window-icon", sourceId),
 	onSelectedSourceChanged: (callback: (source: ProcessedDesktopSource | null) => void) => {
 		const listener = (
 			_event: Electron.IpcRendererEvent,
@@ -791,8 +793,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getScreenRecordingPermissionStatus: () => {
 		return ipcRenderer.invoke("get-screen-recording-permission-status");
 	},
-	getMediaPermissionStatus: () => {
-		return ipcRenderer.invoke("get-media-permission-status");
+	getMediaPermissionStatus: (inspectWindowsCamera?: boolean) => {
+		return ipcRenderer.invoke("get-media-permission-status", inspectWindowsCamera);
 	},
 	requestMediaPermission: (device: "microphone" | "camera") =>
 		invokeWithDiagnostics("request-media-permission", device),
@@ -1100,6 +1102,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getUpdateStatusSummary: () => {
 		return ipcRenderer.invoke("get-update-status-summary");
 	},
+	isOfficialRelease: () => ipcRenderer.invoke("is-official-release"),
 	getExperimentalUpdatesEnabled: () => {
 		return ipcRenderer.invoke("get-experimental-updates-enabled");
 	},
@@ -1307,8 +1310,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			? { success: true as const, found: result.found, value: result.value ?? null }
 			: { success: false as const, value: null };
 	},
-	setAppSetting: (key: string, value: unknown) => {
-		const result = ipcRenderer.sendSync("app-settings:set", key, value) as {
+	setAppSetting: (key: string, value: unknown, expected?: { found: boolean; value: unknown }) => {
+		const result = ipcRenderer.sendSync("app-settings:set", key, value, expected) as {
 			success?: boolean;
 		};
 		return result?.success === true;

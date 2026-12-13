@@ -80,6 +80,10 @@ Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fo
 
 DM Sans is licensed under the SIL Open Font License, Version 1.1. The unmodified regular and italic variable fonts are sourced from [Google Fonts](https://github.com/google/fonts/tree/main/ofl/dmsans). The full license is included in [src/assets/fonts/dm-sans/OFL.txt](src/assets/fonts/dm-sans/OFL.txt).
 
+## Inter
+
+Copyright 2016 The Inter Project Authors. Recordly bundles the Inter variable font under the SIL Open Font License, Version 1.1. The full license is included in [src/assets/fonts/inter/OFL.txt](src/assets/fonts/inter/OFL.txt). [Inter project](https://github.com/rsms/inter)
+
 ## Parakeet captions
 
 Automatic captions use NVIDIA Parakeet TDT 0.6B v3, licensed under

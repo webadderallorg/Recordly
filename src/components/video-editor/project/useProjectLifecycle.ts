@@ -17,9 +17,7 @@ import {
 	createProjectData,
 	deriveNextId,
 	fromFileUrl,
-	getDefaultBorderRadiusPercent,
-	legacyBorderRadiusPixelsToPercent,
-	normalizeProjectEditor,
+	normalizeSavedProjectEditor,
 	resolveVideoUrl,
 	stripPersistedDevMotionBlurSettings,
 	validateProjectData,
@@ -89,15 +87,7 @@ export function useProjectLifecycle(input: Input) {
 			const loadedProject = candidate;
 			const sourcePath = fromFileUrl(loadedProject.videoPath);
 			const persistedEditor = stripPersistedDevMotionBlurSettings(loadedProject.editor ?? {});
-			const normalizedEditor = normalizeProjectEditor({
-				...persistedEditor,
-				borderRadius:
-					loadedProject.version < 2 && typeof persistedEditor.borderRadius === "number"
-						? persistedEditor.borderRadius === 0
-							? getDefaultBorderRadiusPercent()
-							: legacyBorderRadiusPixelsToPercent(persistedEditor.borderRadius)
-						: persistedEditor.borderRadius,
-			});
+			const normalizedEditor = normalizeSavedProjectEditor(persistedEditor, loadedProject.version);
 			const hasSavedClipSequence = Array.isArray(persistedEditor.clipRegions);
 			// Probe before replacing any editor state, so a failed legacy migration is transactional.
 			const editor = await migrateLegacyTrimOnlyProject(

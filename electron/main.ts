@@ -44,6 +44,7 @@ import {
 	killWindowsCaptureProcess,
 	registerIpcHandlers,
 } from "./ipc/handlers";
+import { prewarmMonitorHandles } from "./ipc/monitorResolver";
 import { recordingFocus } from "./ipc/recording/focus";
 import { clearRecordingTrashUndo } from "./ipc/recording/library";
 import { setRecordingZoomShortcutActive } from "./ipc/recording/zoomShortcut";
@@ -75,6 +76,7 @@ import {
 	getAutomaticUpdateDownloadsEnabled,
 	getCurrentUpdateToastPayload,
 	getExperimentalUpdatesEnabled,
+	isOfficialRelease,
 	getUpdaterLogPath,
 	getUpdateStatusSummary,
 	previewNativeUpdateDialog,
@@ -85,6 +87,7 @@ import {
 	setupAutoUpdates,
 	showUpdateNotificationOnOpen,
 	skipAvailableUpdateVersion,
+	supportsExperimentalUpdates,
 } from "./updater";
 import {
 	beginHudCaptureProtection,
@@ -261,13 +264,17 @@ ipcMain.handle("set-app-locale", (event, locale: unknown) => {
 		throw new Error("Invalid app locale request");
 	}
 	setNativeLocale(locale);
-	writeAppSetting("recordly.locale", locale);
 	setupApplicationMenu();
 	updateTrayMenu(desktopRecordingActive);
 	refreshDesktopPresenceLocale();
 	const onboarding = getOnboardingWindow();
 	if (onboarding && !onboarding.isDestroyed()) onboarding.setTitle(nativeT("welcome"));
-	return true;
+	try {
+		return writeAppSetting("recordly.locale", locale);
+	} catch (error) {
+		console.warn("Could not save app locale:", error);
+		return false;
+	}
 });
 
 function isHudWebContents(webContents: Electron.WebContents | null): boolean {
@@ -565,6 +572,7 @@ function createRecordingControls() {
 	try {
 		const createdHudWindow = createHudOverlayWindow();
 		mainWindow = createdHudWindow;
+		prewarmMonitorHandles();
 		createdHudWindow.once("closed", () => {
 			recordingFocus.stop();
 			if (mainWindow === createdHudWindow) {
@@ -1019,8 +1027,10 @@ ipcMain.handle("get-update-status-summary", () => {
 	return getUpdateStatusSummary();
 });
 
+ipcMain.handle("is-official-release", () => isOfficialRelease());
+
 ipcMain.handle("get-experimental-updates-enabled", () => {
-	return getExperimentalUpdatesEnabled();
+	return supportsExperimentalUpdates() ? getExperimentalUpdatesEnabled() : null;
 });
 
 ipcMain.handle("get-automatic-update-downloads-enabled", () =>
@@ -1049,7 +1059,7 @@ ipcMain.handle("set-experimental-updates-enabled", async (_event, enabled: unkno
 	try {
 		const savedValue = setExperimentalUpdatesEnabled(enabled);
 		await checkForAppUpdates(getUpdateDialogWindow);
-		return { success: true, enabled: savedValue };
+		return { success: savedValue === enabled, enabled: savedValue };
 	} catch (error) {
 		console.error("Failed to update experimental updates preference:", error);
 		return {

@@ -7,6 +7,7 @@ import { useExportStatusViewModel } from "@/components/video-editor/export/useEx
 import { EditorExportMenu } from "@/components/video-editor/layout/EditorExportMenu";
 import { I18nProvider, useI18n } from "@/contexts/I18nContext";
 import type { ExportProgress } from "@/lib/exporter";
+import { fixturePlusStatus } from "./fixturePlusStatus";
 import "@/index.css";
 
 window.electronAPI = {
@@ -27,7 +28,7 @@ window.electronAPI = {
 		],
 	}),
 	onCloudShareProgress: () => () => undefined,
-	cloudShareManage: async () => ({ success: true, videos: [] }),
+	cloudBilling: async () => fixturePlusStatus(),
 	cloudShareCancel: async () => ({ success: true }),
 } as unknown as typeof window.electronAPI;
 

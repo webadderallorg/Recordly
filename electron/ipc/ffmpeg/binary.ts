@@ -5,6 +5,13 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { app } from "electron";
 import { parseAvailableFfmpegEncoders } from "../nativeVideoArgs/encoding";
+import { recordAppProcessDiagnostic } from "../register/exportDiagnostics";
+import {
+	type MediaTool,
+	type MediaToolSource,
+	mediaToolProcessFailure,
+	recordMediaToolFailure,
+} from "./launchDiagnostics";
 
 const nodeRequire = createRequire(import.meta.url);
 const execFileAsync = promisify(execFile);
@@ -69,60 +76,109 @@ export function loadFfprobeStatic(): string | null {
 	return null;
 }
 
-async function readCommandOutput(command: string, args: string[]): Promise<string | null> {
+async function readCommandOutput(
+	command: string,
+	args: string[],
+	onFailure?: (error: unknown) => void,
+): Promise<string | null> {
 	try {
 		const { stdout } = await execFileAsync(command, args, BINARY_PROBE_OPTIONS);
 		return stdout;
-	} catch {
+	} catch (error) {
+		onFailure?.(error);
 		return null;
 	}
 }
 
-async function resolveSystemBinaryPath(tool: "ffmpeg" | "ffprobe"): Promise<string | null> {
-	const locator = process.platform === "win32" ? "where" : "which";
-	const output = await readCommandOutput(locator, [tool]);
-	const candidate = output
-		?.split(/\r?\n/)
-		.map((line) => line.trim())
-		.find(Boolean);
-	if (candidate && isExecutableFile(candidate)) return candidate;
+function binaryPathKey(binaryPath: string) {
+	return process.platform === "win32"
+		? path.win32.normalize(binaryPath).toLowerCase()
+		: path.normalize(binaryPath);
+}
 
-	// Electron's shell may lack the user's PATH.
-	if (process.platform !== "win32") {
-		for (const directory of ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]) {
-			const filePath = path.join(directory, tool);
-			if (isExecutableFile(filePath)) return filePath;
+async function findSystemBinaries(tool: MediaTool, excludedPath?: string): Promise<string[]> {
+	const locator = process.platform === "win32" ? "where" : "which";
+	const output = await readCommandOutput(locator, [tool], (error) => {
+		const failure = mediaToolProcessFailure(error);
+		if (failure.syscall === "spawn")
+			recordMediaToolFailure(tool, "system-lookup", "system", failure);
+	});
+	const candidates = (output ?? "")
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter(Boolean);
+	if (process.platform === "win32") {
+		// A separate process launch for where.exe may fail for the same reason.
+		if (candidates.length === 0) {
+			for (const entry of (process.env.PATH ?? "").split(path.win32.delimiter)) {
+				const directory = entry.trim().replace(/^"(.*)"$/, "$1");
+				if (path.win32.isAbsolute(directory)) {
+					candidates.push(path.win32.join(directory, `${tool}.exe`));
+				}
+			}
 		}
+	} else {
+		// Electron's shell may lack the user's PATH.
+		candidates.push(
+			...["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map((dir) =>
+				path.join(dir, tool),
+			),
+		);
+	}
+	const seen = new Set(excludedPath ? [binaryPathKey(excludedPath)] : []);
+	return candidates.filter((candidate) => {
+		const key = binaryPathKey(candidate);
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return isExecutableFile(candidate);
+	});
+}
+
+function probeBinary(
+	tool: MediaTool,
+	binaryPath: string,
+	source: MediaToolSource,
+): Promise<string | null> {
+	const key = binaryPathKey(binaryPath);
+	const cached = binaryProblems.get(key);
+	if (cached) return cached;
+
+	// Node's promisified execFile can still throw synchronously at spawn().
+	const probe = Promise.resolve()
+		.then(() => execFileAsync(binaryPath, ["-version"], BINARY_PROBE_OPTIONS))
+		.then(
+			() => null,
+			(error: unknown) => {
+				const failure = mediaToolProcessFailure(error);
+				recordMediaToolFailure(tool, "version-probe", source, failure, binaryPath);
+				const problem = failure.killed
+					? "ETIMEDOUT"
+					: failure.signal
+						? `terminated by ${failure.signal}`
+						: typeof failure.code === "number"
+							? `exit status ${failure.code}`
+							: (failure.code ?? "process launch failed");
+				const label = source === "override" ? FFMPEG_PATH_OVERRIDE_ENV : source;
+				console.warn(`[${tool}] Skipping unusable ${label} binary (${problem}).`);
+				return problem;
+			},
+		);
+	binaryProblems.set(key, probe);
+	return probe;
+}
+
+async function probeSystemBinaries(tool: MediaTool, candidates: string[]) {
+	for (const candidate of candidates) {
+		if ((await probeBinary(tool, candidate, "system")) === null) return candidate;
 	}
 	return null;
 }
 
-function probeBinary(binaryPath: string, source: string): Promise<string | null> {
-	const cached = binaryProblems.get(binaryPath);
-	if (cached) return cached;
-
-	const probe = execFileAsync(binaryPath, ["-version"], BINARY_PROBE_OPTIONS).then(
-		() => null,
-		(error: { code?: string | number; signal?: string; killed?: boolean; message: string }) => {
-			const problem = error.killed
-				? "ETIMEDOUT"
-				: error.signal
-					? `terminated by ${error.signal}`
-					: typeof error.code === "number"
-						? `exit status ${error.code}`
-						: (error.code ?? error.message);
-			console.warn(`[FFmpeg] Skipping unusable ${source} binary ${binaryPath} (${problem}).`);
-			return problem;
-		},
-	);
-	binaryProblems.set(binaryPath, probe);
-	return probe;
-}
-
 async function resolveBinaryPath(
-	tool: "FFmpeg" | "FFprobe",
+	tool: MediaTool,
 	bundledPaths: (string | null)[],
 	resolveSystem: () => Promise<string | null>,
+	excludedPath?: string,
 ): Promise<string> {
 	let bundledFailure: string | undefined;
 	for (const candidate of bundledPaths) {
@@ -130,35 +186,47 @@ async function resolveBinaryPath(
 		const bundledPath = app.isPackaged
 			? candidate.replace(/\.asar([/\\])/, ".asar.unpacked$1")
 			: candidate;
+		if (excludedPath && binaryPathKey(bundledPath) === binaryPathKey(excludedPath)) continue;
 		if (!existsSync(bundledPath)) continue;
-		const problem = await probeBinary(bundledPath, "bundled");
+		const problem = await probeBinary(tool, bundledPath, "bundled");
 		if (problem === null) return bundledPath;
 		bundledFailure ??= problem;
 	}
 
 	const systemBinary = await resolveSystem();
+	if (bundledFailure !== undefined || excludedPath) {
+		void recordAppProcessDiagnostic(
+			systemBinary ? "info" : "warn",
+			`[media-tool] ${JSON.stringify({
+				tool,
+				stage: "system-fallback",
+				outcome: systemBinary ? "selected" : "unavailable",
+			})}`,
+		);
+	}
 	if (systemBinary) return systemBinary;
-	const command = tool.toLowerCase();
+	const label = tool === "ffmpeg" ? "FFmpeg" : "FFprobe";
 	if (bundledFailure !== undefined) {
 		throw new Error(
-			`Bundled ${tool} could not run (${bundledFailure}), and no system ${tool} was found. Make ${command} available on PATH.`,
+			`Bundled ${label} could not run (${bundledFailure}), and no system ${label} could be used. Make ${tool} available on PATH.`,
 		);
 	}
 
 	throw new Error(
-		`${tool} binary is unavailable. Install ${command}-static for this platform or make ${command} available on PATH.`,
+		`${label} binary is unavailable. Install ${tool}-static for this platform or make ${tool} available on PATH.`,
 	);
 }
 
-async function resolveFfmpegPathOverride(): Promise<string | null> {
+async function resolveFfmpegPathOverride(excludedPath?: string): Promise<string | null> {
 	const override = process.env[FFMPEG_PATH_OVERRIDE_ENV]?.trim();
 	if (!override) return null;
 	const absolute = path.resolve(override);
+	if (excludedPath && binaryPathKey(absolute) === binaryPathKey(excludedPath)) return null;
 	if (!isExecutableFile(absolute)) {
 		console.warn(`[FFmpeg] ${FFMPEG_PATH_OVERRIDE_ENV} is not an executable file: ${absolute}`);
 		return null;
 	}
-	return (await probeBinary(absolute, FFMPEG_PATH_OVERRIDE_ENV)) === null ? absolute : null;
+	return (await probeBinary("ffmpeg", absolute, "override")) === null ? absolute : null;
 }
 
 function supportsRecordlyExports(binaryPath: string): Promise<boolean> {
@@ -186,24 +254,31 @@ async function checkRecordlyExportSupport(binaryPath: string): Promise<boolean> 
 		),
 	);
 	const supported = ["scale", "palettegen", "paletteuse"].every((name) => filters.has(name));
-	if (supported) binaryProblems.set(binaryPath, Promise.resolve(null));
+	if (supported) binaryProblems.set(binaryPathKey(binaryPath), Promise.resolve(null));
 	return supported;
 }
 
-export async function getFfmpegBinaryPath(): Promise<string> {
-	const override = await resolveFfmpegPathOverride();
+export async function getFfmpegBinaryPath(excludedPath?: string): Promise<string> {
+	const override = await resolveFfmpegPathOverride(excludedPath);
 	if (override) return override;
 
 	if (process.platform === "linux") {
-		const system = await resolveSystemBinaryPath("ffmpeg");
+		const systemBinaries = await findSystemBinaries("ffmpeg", excludedPath);
+		const [system] = systemBinaries;
 		if (system && (await supportsRecordlyExports(system))) return system;
-		return resolveBinaryPath("FFmpeg", [loadFfmpegStatic()], async () =>
-			system && (await probeBinary(system, "system FFmpeg")) === null ? system : null,
+		return resolveBinaryPath(
+			"ffmpeg",
+			[loadFfmpegStatic()],
+			() => probeSystemBinaries("ffmpeg", systemBinaries),
+			excludedPath,
 		);
 	}
 
-	return resolveBinaryPath("FFmpeg", [loadFfmpegStatic()], () =>
-		resolveSystemBinaryPath("ffmpeg"),
+	return resolveBinaryPath(
+		"ffmpeg",
+		[loadFfmpegStatic()],
+		async () => probeSystemBinaries("ffmpeg", await findSystemBinaries("ffmpeg", excludedPath)),
+		excludedPath,
 	);
 }
 
@@ -212,7 +287,7 @@ export function getFfprobeBinaryPath(): Promise<string> {
 		process.platform === "linux"
 			? path.join(app.getAppPath(), "node_modules", "ffmpeg-static", "ffprobe-recordly")
 			: null;
-	return resolveBinaryPath("FFprobe", [sourceBuilt, loadFfprobeStatic()], () =>
-		resolveSystemBinaryPath("ffprobe"),
+	return resolveBinaryPath("ffprobe", [sourceBuilt, loadFfprobeStatic()], async () =>
+		probeSystemBinaries("ffprobe", await findSystemBinaries("ffprobe")),
 	);
 }

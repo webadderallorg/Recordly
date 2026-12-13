@@ -365,11 +365,21 @@ async function openAuthUrl(url: string | null) {
 	if (!result.success) throw new Error(translate("support.authOpenError"));
 }
 
+export class SignInBrowserError extends Error {
+	constructor(
+		readonly url: string,
+		readonly cause: unknown,
+	) {
+		super(cause instanceof Error ? cause.message : translate("support.authOpenError"));
+		this.name = "SignInBrowserError";
+	}
+}
+
 export async function signInWithSocial(
 	provider: RecordlyOAuthProvider,
 	consent: SignupConsent,
 	{ selectAccount = false }: { selectAccount?: boolean } = {},
-): Promise<void> {
+): Promise<string> {
 	const metadata = signupConsentMetadata(consent);
 	const client = requireAuth();
 	await authStorage.requireSecureNative();
@@ -394,9 +404,10 @@ export async function signInWithSocial(
 	try {
 		await openAuthUrl(data.url);
 	} catch (error) {
-		await pendingSignupConsent.remove(challenge);
-		throw error;
+		// The same flow can still be opened manually, so keep its acknowledgement.
+		throw new SignInBrowserError(data.url, error);
 	}
+	return data.url;
 }
 
 export async function signInWithSaml(email: string): Promise<void> {
