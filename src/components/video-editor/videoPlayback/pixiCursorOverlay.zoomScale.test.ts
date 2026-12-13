@@ -81,6 +81,25 @@ function renderCursor(
 }
 
 describe("PixiCursorOverlay camera scale compensation", () => {
+	it("resizes a paused cursor, shadow and click layer without resampling the frame", () => {
+		const overlay = new PixiCursorOverlay({ dotRadius: 70, zoomScaling: 0 });
+		overlay.setCameraScale(2);
+		overlay.update(samples, 500, viewport, true, true);
+		const { visuals } = overlay as unknown as { visuals: CursorOverlayVisuals };
+		const sprite = visuals.cursorSprites.arrow!;
+		const shadow = visuals.cursorShadowSprites.arrow!;
+		const { height, x, y } = sprite;
+		const offset = shadow.y - y;
+		overlay.setZoomScaling(1);
+		expect(sprite.height).toBeCloseTo(height * 2);
+		expect([sprite.x, sprite.y]).toEqual([x, y]);
+		expect(shadow.y - y).toBeCloseTo(offset * 2);
+		expect(visuals.clickRingGraphics.scale.x).toBeCloseTo(1);
+		overlay.setZoomScaling(0);
+		expect(sprite.height).toBeCloseTo(height);
+		expect(shadow.y - y).toBeCloseTo(offset);
+		expect(visuals.clickRingGraphics.scale.x).toBeCloseTo(0.5);
+	});
 	it("keeps the cursor's on-screen size constant across zoom levels", () => {
 		const unzoomed = renderCursor(1);
 		expect(unzoomed.height).toBeGreaterThan(0);

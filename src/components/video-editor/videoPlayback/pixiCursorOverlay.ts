@@ -174,7 +174,34 @@ export class PixiCursorOverlay {
 	}
 
 	setZoomScaling(zoomScaling: number) {
+		const previous = getCursorZoomCompensation(this.cameraScale, this.config.zoomScaling);
 		this.config.zoomScaling = normalizeCursorZoomScaling(zoomScaling);
+		const next = getCursorZoomCompensation(this.cameraScale, this.config.zoomScaling);
+		if (next === previous || this.lastRenderedTimeMs === null) return;
+
+		// The paused ticker preserves the exact frame. Resize its existing sprites in
+		// place so the camera, cursor springs and click animation keep their pose.
+		const {
+			cursorSprites,
+			cursorShadowSprites,
+			customCursorSprite,
+			customCursorShadowSprite,
+			clickRingGraphics,
+		} = this.visuals;
+		clickRingGraphics.scale.set(next);
+		const resize = (sprite: Sprite, shadow = false) => {
+			if (!sprite.visible) return;
+			sprite.width *= next / previous;
+			sprite.height *= next / previous;
+			if (shadow) {
+				sprite.x += CURSOR_SHADOW_OFFSET_X * (next - previous);
+				sprite.y += CURSOR_SHADOW_OFFSET_Y * (next - previous);
+			}
+		};
+		resize(customCursorSprite);
+		resize(customCursorShadowSprite, true);
+		for (const sprite of Object.values(cursorSprites)) resize(sprite);
+		for (const shadow of Object.values(cursorShadowSprites)) resize(shadow, true);
 	}
 
 	setIdleHideSettings(settings: CursorIdleHideSettings) {
