@@ -100,6 +100,29 @@ describe("PixiCursorOverlay camera scale compensation", () => {
 		expect(shadow.y - y).toBeCloseTo(offset);
 		expect(visuals.clickRingGraphics.scale.x).toBeCloseTo(0.5);
 	});
+
+	it("scales a paused idle-fade blur with the resized cursor", () => {
+		const overlay = new PixiCursorOverlay({ dotRadius: 70, zoomScaling: 0 });
+		overlay.setCameraScale(2);
+		overlay.update(samples, 500, viewport, true, true);
+		const { visuals } = overlay as unknown as { visuals: CursorOverlayVisuals };
+		// Simulate a frame paused partway through the idle fade.
+		const idleBlur = visuals.cursorIdleBlurFilter as unknown as {
+			enabled: boolean;
+			strength: number;
+		};
+		idleBlur.enabled = true;
+		idleBlur.strength = 3;
+		overlay.setZoomScaling(1);
+		expect(idleBlur.strength).toBeCloseTo(6);
+		overlay.setZoomScaling(0);
+		expect(idleBlur.strength).toBeCloseTo(3);
+
+		idleBlur.enabled = false;
+		idleBlur.strength = 3;
+		overlay.setZoomScaling(1);
+		expect(idleBlur.strength).toBe(3);
+	});
 	it("keeps the cursor's on-screen size constant across zoom levels", () => {
 		const unzoomed = renderCursor(1);
 		expect(unzoomed.height).toBeGreaterThan(0);

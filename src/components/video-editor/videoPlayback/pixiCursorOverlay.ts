@@ -187,8 +187,13 @@ export class PixiCursorOverlay {
 			customCursorSprite,
 			customCursorShadowSprite,
 			clickRingGraphics,
+			cursorIdleBlurFilter,
 		} = this.visuals;
 		clickRingGraphics.scale.set(next);
+		// The idle fade blurs relative to the cursor height, so it scales with it.
+		if (cursorIdleBlurFilter.enabled) {
+			cursorIdleBlurFilter.strength *= next / previous;
+		}
 		const resize = (sprite: Sprite, shadow = false) => {
 			if (!sprite.visible) return;
 			sprite.width *= next / previous;
