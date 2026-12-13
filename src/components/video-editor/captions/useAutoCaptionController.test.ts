@@ -285,3 +285,34 @@ it("blocks generation and switching while a model deletion is pending", async ()
 	await pending;
 	expect(test.params.setDownloadedWhisperModelPath).toHaveBeenLastCalledWith(null);
 });
+
+it("requires an installed speech model before agent transcription", () => {
+	const test = setup();
+	test.params.downloadedWhisperModelPath = null;
+	window.electronAPI.downloadCaptionModel = vi.fn();
+	expect(test.render().startAgentTranscription(() => true)).toHaveProperty("error");
+	expect(window.electronAPI.downloadCaptionModel).not.toHaveBeenCalled();
+	expect(test.generateAutoCaptions).not.toHaveBeenCalled();
+});
+
+it.each([
+	{ status: "completed", current: true, generated: cues },
+	{ status: "stale", current: false, generated: cues },
+	{ status: "no_speech", current: true, generated: [] },
+])("reports $status and only applies current nonempty agent results", async ({
+	status,
+	current,
+	generated,
+}) => {
+	const test = setup();
+	const controller = test.render();
+	let valid = true;
+	expect(controller.startAgentTranscription(() => valid)).toMatchObject({ status: "running" });
+	expect(controller.startAgentTranscription(() => true)).toHaveProperty("error");
+	valid = current;
+	test.complete({ success: true, cues: generated });
+	await vi.waitFor(() =>
+		expect(test.render().getTranscriptionStatus()).toMatchObject({ status }),
+	);
+	expect(test.params.setAutoCaptions).toHaveBeenCalledTimes(status === "completed" ? 1 : 0);
+});

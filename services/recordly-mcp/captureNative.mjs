@@ -1,0 +1,98 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
+
+export function registerNativeCapture({ tool, send, ProjectError }) {
+	const call = (op, args = {}) => send({ ...args, kind: "capture", op });
+	const status = () => call("status");
+	const recordingId = z.string().min(1).max(80);
+	tool(
+		"list_capture_sources",
+		"List Recordly recorder screens and windows with source IDs and current HUD audio and camera settings. Wayland uses an interactive system picker. Does not return screenshots.",
+		{},
+		() => call("list"),
+	);
+	tool(
+		"native_recording_status",
+		"Inspect the Recordly recorder, including a manual take, current recording ID, active inputs and last finalized take.",
+		{},
+		status,
+	);
+	tool(
+		"start_native_recording",
+		"Start the visible Recordly recorder with its normal countdown and cursor tracking. Use list_capture_sources first. All three input flags must match the HUD, only opt in with permission. On supported Mac screens only, area uses absolute desktop points with even dimensions. On Windows and Linux use region with fractions of the monitor (0 to 1) for in-stream crop. In the Wayland picker select a monitor to crop. Native capture may raise a target window. Keep Windows targets unobscured. For background Mac window capture use start_recording instead. Check native_recording_status until recording.",
+		{
+			sourceId: z.string().regex(/^[a-f0-9]{64}$/),
+			area: z
+				.object({
+					x: z.int(),
+					y: z.int(),
+					width: z.int().min(32).multipleOf(2),
+					height: z.int().min(32).multipleOf(2),
+				})
+				.strict()
+				.optional(),
+			region: z
+				.object({
+					x: z.number().min(0).lt(1),
+					y: z.number().min(0).lt(1),
+					width: z.number().positive().max(1),
+					height: z.number().positive().max(1),
+				})
+				.strict()
+				.refine((r) => r.x + r.width <= 1 && r.y + r.height <= 1)
+				.optional(),
+			microphone: z.boolean().default(false),
+			systemAudio: z.boolean().default(false),
+			webcam: z.boolean().default(false),
+		},
+		(args) => call("start", args),
+		false,
+	);
+	for (const [key, op, description] of [
+		["pause_recording", "pause", "Pause an active native Recordly take."],
+		["resume_recording", "resume", "Resume a paused native Recordly take."],
+		[
+			"stop_native_recording",
+			"stop",
+			"Stop a native take and finalize it in the app. Wait for completion with wait_for_recording using the same ID.",
+		],
+	])
+		tool(
+			key,
+			description +
+				" Use native_recording_status for the ID. Does not control the separate background window helper.",
+			{ recordingId },
+			(args) => call(op, args),
+			false,
+		);
+	tool(
+		"wait_for_recording",
+		"Wait for the current or next manual Recordly take to finish, or a specific native recording ID. Returns the saved main video name at editor handoff. Audio and camera processing can still be finishing. Timeout leaves the recorder untouched.",
+		{
+			recordingId: recordingId.optional(),
+			timeoutSeconds: z.int().min(1).max(300).default(45),
+		},
+		async ({ recordingId, timeoutSeconds }) => {
+			const deadline = Date.now() + timeoutSeconds * 1000;
+			let state = await status();
+			const before = state.completed?.recordingId;
+			let target = recordingId ?? state.recordingId;
+			while (true) {
+				const completed = state.completed;
+				if (
+					completed &&
+					(target ? completed.recordingId === target : completed.recordingId !== before)
+				)
+					return { status: "completed", ...completed };
+				if (target && state.recordingId !== target)
+					throw new ProjectError(
+						"Take unavailable, canceled or failed. Inspect Recordly.",
+					);
+				if (Date.now() >= deadline) return { status: "timeout", recordingId: target };
+				await delay(Math.min(750, deadline - Date.now()));
+				state = await status();
+				target ??= state.recordingId;
+			}
+		},
+	);
+}

@@ -44,6 +44,7 @@ import {
 	sendNativeVideoExportWriteFrameResult,
 	settleNativeVideoExportWriteFrameRequest,
 } from "../export/native-video";
+import { saveAgentAudio } from "../export/saveAgentAudio";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { observeShareExportSource, progressiveShareFfmpegArgs } from "../growingShareUpload";
 import {
@@ -1122,7 +1123,12 @@ export function registerExportHandlers() {
 					const resolvedPath = path.resolve(payload.outputPath);
 					destinationKind = exportDestinationKind(resolvedPath);
 					operation.step("write-output-file");
-					await moveExportedTempFile(tempPath, resolvedPath);
+					if (/\.(wav|m4a)$/i.test(resolvedPath)) {
+						await saveAgentAudio(tempPath, resolvedPath);
+						await removeTemporaryExportFile(tempPath);
+					} else {
+						await moveExportedTempFile(tempPath, resolvedPath);
+					}
 					releaseOwnedExportPath(tempPath);
 					if (sidecarPayload) operation.step("write-caption-sidecars");
 					const captionSidecarResult = await writeCaptionSidecarsBestEffort(

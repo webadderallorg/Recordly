@@ -1,3 +1,4 @@
+import { normalizeAnnotationMotion } from "./annotationMotion";
 import type { ProjectEditorState } from "./projectPersistenceTypes";
 import { clamp, isFiniteNumber } from "./projectPersistenceUtils";
 import {
@@ -29,6 +30,10 @@ export function normalizeProjectOverlayRegions(editor: Partial<ProjectEditorStat
 						id: region.id,
 						startMs,
 						endMs,
+						motion:
+							region.type === "blur"
+								? undefined
+								: normalizeAnnotationMotion(region.motion),
 						type:
 							region.type === "image" ||
 							region.type === "figure" ||

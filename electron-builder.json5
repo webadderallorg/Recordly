@@ -64,6 +64,7 @@
     "!LICENSE"
   ],
   "extraResources": [
+    { "from": ".tmp/recordly-mcp", "to": "recordly-mcp" },
     {
       "from": ".tmp/distribution-notices/${os}-${arch}",
       "to": "licenses",

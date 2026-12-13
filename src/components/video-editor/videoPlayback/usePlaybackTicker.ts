@@ -357,6 +357,9 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 			// annotation list has no React subscribers and needs no synchronous commit.
 			const frame = {
 				timeMs: contentTimeMs,
+				cursorTimeMs: timeMs,
+				telemetry: cursorTelemetryRef.current,
+				crop: baseMaskRef.current.sourceCrop,
 				transform: { scale: state.appliedScale, x: state.x, y: state.y },
 			};
 			if (annotationFrameStore.hasSubscribers()) {

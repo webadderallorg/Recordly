@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
 import { isFixedRegionSource, isWindowCaptureSource } from "@/shared/captureSourceKind";
+import { agentRegion } from "./agentRegion";
 import { LINUX_PORTAL_SOURCE_ID } from "./browserScreenCapture";
 import { shouldUseNativeWindowsCaptureForSource } from "./recorderCaptureOptions";
 import type { RecorderServices } from "./recorderContext";
@@ -155,6 +156,7 @@ export function useRecorderCaptureSetup(
 			alert(translate("notifications.selectSource", "Please select a source to record"));
 			return null;
 		}
+		const region = agentRegion(selectedSource.id);
 		const fixedRegion = isFixedRegionSource(selectedSource);
 		captureSourceKind.current = isWindowCaptureSource(selectedSource) ? "window" : "screen";
 
@@ -162,6 +164,7 @@ export function useRecorderCaptureSetup(
 		const nativeWindowsCheck =
 			platform === "win32" &&
 			!fixedRegion &&
+			!region &&
 			shouldUseNativeWindowsCaptureForSource(selectedSource) &&
 			typeof window.electronAPI.isNativeWindowsCaptureAvailable === "function"
 				? window.electronAPI.isNativeWindowsCaptureAvailable()
@@ -217,6 +220,7 @@ export function useRecorderCaptureSetup(
 
 		let useNativeLinuxPortalCapture = false;
 		if (
+			!region &&
 			platform === "linux" &&
 			(selectedSource.id === LINUX_PORTAL_SOURCE_ID ||
 				selectedSource.id?.startsWith("screen:") ||

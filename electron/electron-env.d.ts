@@ -1217,6 +1217,16 @@ interface Window {
 				isPreview?: boolean;
 			}) => void,
 		) => () => void;
+		agentCheckpoint: (
+			request: import("../src/shared/editorAgent").CheckpointRequest,
+		) => Promise<unknown>;
+		agentSettings?: (
+			action?: import("../src/shared/editorAgent").AgentAction,
+		) => Promise<import("../src/shared/editorAgent").AgentStatus>;
+		agentCaptureReceipt?: (receipt: { recordingId: string; fileName: string }) => void;
+		onAgentRequest?: (
+			callback: import("../src/shared/editorAgent").EditorListener,
+		) => () => void;
 		onMenuLoadProject: (callback: () => void) => () => void;
 		onMenuSaveProject: (callback: () => void) => () => void;
 		onMenuSaveProjectAs: (callback: () => void) => () => void;

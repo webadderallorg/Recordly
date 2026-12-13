@@ -3,6 +3,7 @@ import { getSceneEffectMetrics } from "@/components/video-editor/videoPlayback/s
 import {
 	getWebcamMediaTargetTimeSeconds,
 	isWebcamVisibleAtSourceTime,
+	webcamReferenceSeconds,
 } from "@/components/video-editor/videoPlayback/webcamSync";
 import { getWebcamEdgeFeatherPixels } from "@/components/video-editor/webcamEdgeFeather";
 import {
@@ -138,7 +139,11 @@ export function drawWebcamOverlay(
 	}
 
 	const expectedWebcamTargetTime = getWebcamMediaTargetTimeSeconds({
-		currentTime: context.currentVideoTime,
+		currentTime: webcamReferenceSeconds(
+			webcam.loop,
+			context.currentVideoTime,
+			context.webcamMotionTimeMs / 1000,
+		),
 		webcamDuration:
 			webcamVideo?.duration ??
 			(webcam.loop ? context.webcamForwardFrameSource?.duration : undefined),

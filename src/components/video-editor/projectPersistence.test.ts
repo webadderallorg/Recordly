@@ -444,6 +444,16 @@ it("ignores legacy export preferences when opening and resaving a project", asyn
 });
 
 describe("legacy motion preset compatibility", () => {
+	it.each([
+		"focused",
+		"smooth",
+	] as const)("preserves disabled click bounce and %s zoom timing", (id) => {
+		const preset = CURSOR_MOTION_PRESETS[id];
+		const result = normalizeProjectEditor({ ...preset, cursorClickBounce: 0 });
+		expect(result.cursorClickBounce).toBe(0);
+		expect(result.zoomInDurationMs).toBe(preset.zoomInDurationMs);
+		expect(result.zoomOutDurationMs).toBe(preset.zoomOutDurationMs);
+	});
 	const legacySmooth = {
 		zoomInDurationMs: 1522.575,
 		zoomOutDurationMs: 1015.05,

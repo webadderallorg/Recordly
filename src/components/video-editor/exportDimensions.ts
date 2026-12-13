@@ -89,6 +89,7 @@ export function calculateMp4ExportDimensions(
 	baseHeight: number,
 	quality: ExportQuality,
 	custom?: { width: number; height: number } | null,
+	aspectRatio: AspectRatio = "native",
 ): { width: number; height: number } {
 	const width = normalizeEvenDimension(baseWidth);
 	const height = normalizeEvenDimension(baseHeight);
@@ -104,6 +105,14 @@ export function calculateMp4ExportDimensions(
 	// Resolution tiers use the longest canvas edge, including square, portrait,
 	// and custom ratios. Fixed tiers may upscale; Original preserves source size.
 	const longestEdge = { hd: 1280, medium: 1920, good: 2560, high: 3840 }[quality];
+	// Source bounds are already rounded down to even pixels. Scaling those
+	// rounded dimensions again can turn a 16:9 preset into 1920 x 1078.
+	if (aspectRatio !== "native") {
+		const ratio = getAspectRatioValue(aspectRatio);
+		return ratio >= 1
+			? { width: longestEdge, height: normalizeEvenDimension(longestEdge / ratio) }
+			: { width: normalizeEvenDimension(longestEdge * ratio), height: longestEdge };
+	}
 	const scale = longestEdge / Math.max(width, height);
 	return {
 		width: width >= height ? longestEdge : normalizeEvenDimension(width * scale),

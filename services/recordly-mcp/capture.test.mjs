@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
+import { registerCapture } from "./capture.mjs";
+
+// This executable only writes fixture data. Never invoke native capture or TCC.
+const fixture = `#!/usr/bin/env node
+const fs=require("node:fs");
+const args=process.argv.slice(2),video=args.at(-1);
+if(args.at(-3)==="999")process.exit(1);
+if(args.includes("list")){console.log('[]');process.exit(0)}
+fs.writeFileSync(video,JSON.stringify(args));
+console.log("ready");
+function finish(){
+ const webcam=args.includes("--webcam"),microphone=args.includes("--microphone"),systemAudio=args.includes("--system-audio");
+ if(webcam)fs.writeFileSync(video+".webcam.mov","webcam");
+ fs.writeFileSync(video+".capture.json",JSON.stringify({durationMs:1024,webcamOffsetMs:webcam?65:undefined,audioTracks:microphone||systemAudio?1:0,microphone,systemAudio}));
+ console.log("1024");
+ process.exit(0)
+}
+if(args.at(-3)==="777")setTimeout(finish,60);
+process.stdin.on("end",finish).resume();
+`;
+
+async function setup(t) {
+	const media = await mkdtemp(join(tmpdir(), "recordly-capture-"));
+	t.after(() => rm(media, { recursive: true, force: true }));
+	const helper = join(media, "fixture.cjs");
+	await writeFile(helper, fixture, { mode: 0o700 });
+	const projects = [];
+	function connect() {
+		const handlers = new Map(),
+			input = new EventEmitter();
+		registerCapture({
+			media,
+			helper,
+			input,
+			ProjectError: Error,
+			title: z.string(),
+			tool(name, _description, schema, handler) {
+				handlers.set(name, (args) => handler(z.object(schema).parse(args)));
+			},
+			async create(videoPath, durationMs, title, webcam) {
+				if (title === "taken") throw Error("title collision");
+				projects.push({ videoPath, durationMs, title, webcam });
+				return { name: title + ".recordly", revision: "a".repeat(64) };
+			},
+		});
+		t.after(() => input.emit("end"));
+		return {
+			call: async (name, args = {}) => handlers.get(name)(args),
+			disconnect: () => input.emit("end"),
+		};
+	}
+	return { media, connect, projects };
+}
+const start = { id: 111, pid: 222, title: "Intro" };
+
+test("capture defaults, status, mismatched session and successful stop", async (t) => {
+	const { connect, projects } = await setup(t);
+	const { call } = connect();
+	const session = await call("start_recording", start);
+	assert.ok(z.string().uuid().safeParse(session.recordingId).success);
+	assert.equal((await call("recording_status")).state, "recording");
+	await assert.rejects(call("stop_recording", { recordingId: randomUUID() }), /matching/);
+	await assert.rejects(call("start_recording", start), /previous/);
+	const result = await call("stop_recording", { recordingId: session.recordingId });
+	assert.equal(result.state, "completed");
+	assert.equal(result.audioTracks, 0);
+	assert.equal(projects[0].webcam, undefined);
+	assert.deepEqual(JSON.parse(await readFile(result.videoPath, "utf8")), [
+		"111",
+		"222",
+		"60",
+		result.videoPath,
+	]);
+	assert.equal(
+		(await call("recording_status", { recordingId: session.recordingId })).name,
+		"Intro.recordly",
+	);
+	assert.equal((await call("recording_status")).recent.length, 1);
+});
+
+test("capture forwards only explicit device flags and associates the camera track", async (t) => {
+	const { connect, projects } = await setup(t);
+	const { call } = connect();
+	await call("start_recording", {
+		...start,
+		background: true,
+		microphone: true,
+		webcam: true,
+		systemAudio: true,
+	});
+	const result = await call("stop_recording");
+	assert.deepEqual(JSON.parse(await readFile(result.videoPath, "utf8")).slice(0, 4), [
+		"--background",
+		"--microphone",
+		"--system-audio",
+		"--webcam",
+	]);
+	assert.equal(result.audioTracks, 1);
+	assert.deepEqual(projects[0].webcam, {
+		enabled: true,
+		sourcePath: result.videoPath + ".webcam.mov",
+		timeOffsetMs: 65,
+		loop: false,
+	});
+});
+
+test("disconnect finalizes the take and another client can recover a failed project save", async (t) => {
+	const { connect, projects } = await setup(t);
+	const client = connect();
+	const { recordingId } = await client.call("start_recording", { ...start, title: "taken" });
+	client.disconnect();
+	for (let n = 0; n < 100; n++) {
+		if ((await client.call("recording_status")).state === "recoverable") break;
+		await delay(20);
+	}
+	const { call } = connect();
+	assert.equal((await call("recording_status", { recordingId })).state, "recoverable");
+	const result = await call("recover_recording", { recordingId, title: "Recovered" });
+	assert.equal(result.name, "Recovered.recordly");
+	assert.deepEqual(await call("recover_recording", { recordingId, title: "Duplicate" }), result);
+	assert.equal(projects.length, 1);
+});
+
+test("helper failure frees the session and a time-limited take can be collected", async (t) => {
+	const { connect } = await setup(t);
+	const { call } = connect();
+	await assert.rejects(call("start_recording", { ...start, pid: 999 }), /could not start/);
+	await call("start_recording", { ...start, pid: 777 });
+	for (let n = 0; n < 100; n++) {
+		if ((await call("recording_status")).state === "completed") break;
+		await delay(20);
+	}
+	assert.equal((await call("recording_status")).state, "completed");
+	assert.equal((await call("stop_recording")).name, "Intro.recordly");
+});
+
+test("recovery refuses symlinks and invalid IDs", async (t) => {
+	const { connect, media, projects } = await setup(t);
+	const { call } = connect();
+	const recordingId = randomUUID(),
+		path = join(media, "recording-" + recordingId + ".mp4");
+	await writeFile(
+		path + ".capture.json",
+		JSON.stringify({ durationMs: 1010, audioTracks: 0, microphone: false, systemAudio: false }),
+	);
+	await symlink(path + ".capture.json", path);
+	await assert.rejects(call("recover_recording", { recordingId, title: "Unsafe" }));
+	await assert.rejects(
+		call("recover_recording", { recordingId: "../../invalid", title: "Unsafe" }),
+	);
+	assert.equal(projects.length, 0);
+});

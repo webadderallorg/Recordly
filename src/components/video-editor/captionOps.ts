@@ -3,6 +3,7 @@ import {
 	normalizeCaptionWordSpacing,
 	normalizeCaptionWords,
 } from "./captionEditing";
+import { retimedAlternates } from "./captionTracks";
 import type { CaptionCue, CaptionCueWord } from "./types";
 
 export interface CaptionRetimeSpan {
@@ -113,6 +114,7 @@ export function retimeCue(cues: CaptionCue[], id: string, span: CaptionRetimeSpa
 			: null;
 
 	const nextCueValue: CaptionCue = {
+		...retimedAlternates(cue),
 		id: cue.id,
 		startMs: newStartMs,
 		endMs: newEndMs,
@@ -168,6 +170,34 @@ export function splitCue(cues: CaptionCue[], id: string, atMs: number): CaptionC
 		words: rightWords,
 	};
 
+	// Alternate languages need not have the same word count. Split each at its
+	// nearest word boundary rather than copying active word timing across languages.
+	if (cue.alternates) {
+		leftCue.language = rightCue.language = cue.language;
+		leftCue.alternates = [];
+		rightCue.alternates = [];
+		for (const track of cue.alternates) {
+			const tokens = normalizeCaptionWords({
+				id,
+				startMs: cue.startMs,
+				endMs: cue.endMs,
+				...track,
+			});
+			if (tokens.length < 2) return cues;
+			const split = Math.min(
+				tokens.length - 1,
+				Math.max(1, Math.round((splitIndex * tokens.length) / words.length)),
+			);
+			leftCue.alternates.push({
+				language: track.language,
+				text: captionWordsToText(tokens.slice(0, split)),
+			});
+			rightCue.alternates.push({
+				language: track.language,
+				text: captionWordsToText(tokens.slice(split)),
+			});
+		}
+	}
 	const nextCues = sorted.flatMap((value, valueIndex) =>
 		valueIndex === index ? [leftCue, rightCue] : [value],
 	);
@@ -198,6 +228,27 @@ export function mergeCues(cues: CaptionCue[], idA: string, idB: string): Caption
 		words: mergedWords,
 	};
 
+	if (left.alternates || right.alternates) {
+		// Do not discard translations when merging a partially translated track.
+		if (
+			(left.language ?? "original") !== (right.language ?? "original") ||
+			left.alternates?.length !== right.alternates?.length
+		)
+			return cues;
+		mergedCue.language = left.language;
+		mergedCue.alternates = [];
+		for (const track of left.alternates ?? []) {
+			const matching = right.alternates?.find((t) => t.language === track.language);
+			if (!matching) return cues;
+			mergedCue.alternates.push({
+				language: track.language,
+				text: track.text + " " + matching.text,
+				...(track.words && matching.words
+					? { words: normalizeCaptionWordSpacing([...track.words, ...matching.words]) }
+					: {}),
+			});
+		}
+	}
 	const nextCues = sorted.flatMap((value, valueIndex) => {
 		if (valueIndex === leftIndex) {
 			return [mergedCue];

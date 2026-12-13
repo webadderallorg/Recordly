@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { AnnotationOverlay } from "../AnnotationOverlay";
+import { resolveAnnotationMotion } from "../annotationMotion";
 import { isAnnotationActiveAtTime } from "./annotationVisibility";
 import type { PlaybackViewInput } from "./PlaybackView";
 
@@ -99,6 +100,17 @@ export function PlaybackAnnotations({
 		<AnnotationOverlay
 			key={annotation.id}
 			annotation={annotation}
+			pose={
+				annotation.motion
+					? resolveAnnotationMotion(
+							annotation,
+							timeMs,
+							annotationFrame.telemetry,
+							annotationFrame.cursorTimeMs,
+							annotationFrame.crop,
+						)
+					: undefined
+			}
 			isSelected={annotation.id === selectedAnnotationId}
 			containerWidth={annotationRecordingRect.width || overlayRef.current?.clientWidth || 800}
 			containerHeight={

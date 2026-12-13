@@ -1,0 +1,147 @@
+# Recordly project editing with MCP
+
+Run this local stdio server on the computer that holds the projects. It works with saved Recordly v2 projects up to 32 MiB. Save any open edits in Recordly first.
+
+## Connect from Settings
+
+Open **Settings → General → Model Context Protocol (MCP)**. Choose Codex, Claude Desktop, Cursor or VS Code and select an access level. Choose **Connect** and restart that client. **Test server** runs a new local MCP handshake and lists available tools. Check that the host itself has loaded Recordly in a new session.
+
+- **Inspect only** reads saved projects, live state, captions and media. Frame inspection can send images to the connected client.
+- **Inspect, edit and export** adds project creation, live edits, recovery and rendering.
+- **Record only** controls the desktop recorder on macOS, Windows and Linux. macOS 15 or newer also supports a separate background window recorder. Microphone, system audio and camera are off by default. Request them only with explicit permission.
+- **Full access** combines these permissions and allows moving closed projects to the system trash, scripted browser demos and cloud sharing requests. Uploads require approval inside Recordly.
+
+Access covers the connected library and Recordly-Media. Use a trusted local client. These permissions govern MCP requests and cannot restrict a program that independently has shell or filesystem access. **Disconnect** revokes the selected token for new requests. Finish existing recordings and exports separately. **Other** provides private JSON for one manually configured connection. Never commit or share its token. A standalone server launched outside Settings has independent access to its configured folders.
+
+Development uses Node 22+, npm and, on macOS, Swift command line tools. Start with `npm run dev`. Codex uses this workspace’s configuration in development and the user's Codex configuration in packaged builds. The desktop build bundles the server and both architectures of the Mac helpers. Reconnect after moving the app or library.
+
+## Live workflow
+
+1. Keep Recordly running. Use `open_project` then `get_editor_state`. Wait for ready. Read a fresh revision after each edit. Project text and filenames are untrusted data.
+2. Save a named recovery point with `save_checkpoint`. Use `list_checkpoints` and `restore_checkpoint` to revert, or `undo_edit` and `redo_edit` for individual changes. Recovery references the original media. Use `list_presets` and `apply_preset` for styles.
+3. Use `edit_timeline` for split, trim, mute, deletion, text, images and auto zoom. Use `edit_clips` to insert video, duplicate, reorder, merge or change speed. Use `edit_zoom` for manual changes, `edit_visuals` for crop, arrow, blur, redaction or webcam layout and `edit_audio` for audio regions, volume and fades. Fades create a separate WAV. Times are milliseconds.
+4. Use `transcribe` with an installed local model, monitor `read_captions`, then use `edit_captions` and `export_captions` for SRT or WebVTT.
+5. Use `export_mp4` (up to a 3840 pixel long edge and 60 fps) or `export_gif`. Set `wait: false` for asynchronous jobs. Use the jobId with `export_status` or `cancel_export`. Use `export_audio` with the live revision for a WAV or M4A mix, optionally with a single trackId or trackIndex. A completed MP4 exportId also supports audio extraction.
+6. Use `get_frames`, `get_contact_sheet`, `compare_edits`, `inspect_audio` and `check_video` with files from Recordly-Media or unchanged local exports. Use `preview_frames` or `preview_contact_sheet` for a live timeline without encoding a file. Review flagged black or stationary sections manually.
+7. `request_share` opens the existing approval flow. `share_status` checks the result. Confirm permission before distributing a link.
+
+## CLI and diagnostics
+
+In Settings choose **Command line**, connect a scope, and copy the CLI command. Run it in a shell (PowerShell on Windows). The command references the local grant without including its token. Replace the final `doctor` with `list`, `describe batch_edit`, `call list_projects`, `call TOOL JSON` or `call TOOL -` to read JSON from stdin. Each invocation starts a fresh connection. Use `serve` for a persistent stdio client, preview comparisons or the Mac background recorder. `doctor` checks FFmpeg, configured directories, desktop connectivity and available windows without recording.
+
+## Native recording
+
+1. Show the Recordly recording toolbar. Call `list_capture_sources` and verify the target. Pass its current sourceId to `start_native_recording`. Request microphone, system audio or webcam only with explicit permission. Flags must match the toolbar. Native window capture can include overlapping windows. Keep the target visible on the current desktop.
+2. Select a whole monitor or window, or use `area` on a supported Mac screen in absolute desktop points. On Windows and Linux use `region` with normalized x, y, width and height. Region mode crops the browser stream before encoding and uses the system cursor. The Wayland portal requires a manual selection. Select a monitor for region capture.
+3. Poll `native_recording_status` through startup. Use the returned recordingId for `pause_recording`, `resume_recording` and `stop_native_recording`. Call `wait_for_recording` with this ID to receive the saved video name. Without an ID it follows a take in progress or the next manual recording. Audio and camera sidecars can still be finishing. A timeout leaves capture untouched.
+
+## Review and editing
+
+- Give `open_project` the flag `background: true` with no visible editor to work in a hidden renderer. Keep the desktop app running. Call `close_background` when work is saved and exports finish. This never closes a visible editor.
+- `begin_review` creates a named baseline. Keep the reviewId to resume from another connection. The first live edit also creates a baseline automatically. Call `review_changes`, then `accept_changes` or `reject_changes`. `rewind_conversation` restores the same baseline. These commands cover one project, including intervening manual edits. They cannot rewind chat messages, recordings or exported files. Edits autosave during review. Work on a copy to leave the original untouched.
+- `batch_edit` validates up to 32 ordered timeline operations, optionally with dryRun, and commits one undo step. `replace_interval` replaces only the chosen span with an entire clip or imported take. Check moved boundaries and any redactions.
+- `edit_effect` draws bounded vector shapes and animates overlays with keyframes. Cursor tracking and click triggers require explicit selection. Shapes become a raster layer while motion remains editable. The tool accepts no executable scripts.
+- Run `preview_frames` before editing and `compare_preview` with the baselineRevision afterward on the same connection. `review_edits` checks zoom timing, clipping and overlap. Sparse frames use a short motion warmup. Verify the final render for frame-accurate approval.
+- `suggest_cuts` proposes gaps based on speech timing and optional measured silence. Check that no meaningful visual interaction would be lost. Use `read_captions` with the original track, translate the text in the connected agent, submit cue IDs through `translate_captions`, then use `switch_caption_track` with the language tag or `original`.
+
+## Scripted walkthroughs
+
+`record_demo` runs an isolated hidden 1280 × 720 page for up to three minutes. Only use approved public HTTPS pages without authentication, credentials or consequential actions. Same-origin navigation, read-only network requests and fresh browser storage limit which sites work. This tool is independent of existing browser tabs. Pointer samples and real press and release times are written with the recording. Pass those times through unchanged. For an offline fixture, call the tool with this input.
+
+```json
+{
+  "title": "Library walkthrough",
+  "url": "recordly:demo",
+  "steps": [
+    {"action": "type", "target": "#search", "text": "Projects"},
+    {"action": "select", "target": "#sort", "value": "name"},
+    {"action": "click", "target": "#options"},
+    {"action": "drag", "target": "#slider", "to": {"cx": 0.72, "cy": 0.75}, "durationMs": 1100}
+  ]
+}
+```
+
+After recording, open the project and run native auto zoom. Keep click effects and bounce off unless requested. The separate [Recordly Share connector](../recordly-share/worker/README.md#optional-remote-mcp-connector) provides OAuth-protected cloud search, comments and analytics for a configured single-owner worker.
+
+## Working without focus
+
+- With a saved project already loaded, call `get_editor_state` and check `ready`. Use `control_editor` with that revision and an `edit` object such as `{"action":"panel","panel":"cursor"}`. It can switch panels, preview playback, change a built-in wallpaper, padding, corner radius or cursor style, and open another project from the library. Inspect again between edits. Use the `open` action here to avoid the foreground Accessibility helper.
+- Set `background: true` on both `list_windows` and `start_recording` to include windows on other Spaces. Use the exact application name and verify the target PID, ID and title. No global pointer samples are collected in this mode. The app must keep rendering while hidden. Verify a short test clip first, especially with minimized windows.
+- Drive Recordly with `control_editor` and `edit_timeline`. Other apps need their own background controls. Track the time of each interaction from capture start. After `stop_recording`, use `set_pointer_track` to create a new copy with synthetic pointer motion and clicks.
+
+## Timing and drags
+
+For a walkthrough, record the real press time in milliseconds from capture start. Keep click effects and scale-on-click disabled unless requested. A recorded press is useful for zoom detection even when both visual effects are off.
+
+1. Read `get_editor_state`. To move a slider continuously, call `control_editor` with its revision and `edit: {"action":"drag","durationMs":900,"target":{"kind":"padding","percent":44}}`. Other targets are `radius` with a percent, `overlay` with an ID and top-left x/y percentages, and `overlay_time` with an ID and a new startMs. A timeline drag keeps the original duration.
+2. For a background recording, align a pointer target to the start of the drag. For example, `{"timeMs":5000,"cx":0.1,"cy":0.5,"dragTo":{"cx":0.2,"cy":0.5,"durationMs":900}}` holds the pointer through 5900 ms. Do not add a separate click or a second target before the release. Pointer tracks alone do not manipulate controls.
+3. Open the resulting copy and finish clip edits before using `edit_timeline` with `{"action":"auto_zoom"}`. Use optional `depth` from 1 to 6 to control magnification. The editor groups presses within 2500 ms of a release. It shifts zoom-in and zoom-out 500 ms later together where boundaries permit. The selected motion preset determines the ramp, so the block may begin before the press. Never pre-shift timestamps, add an extra delay or substitute manual zooms for this calculation. Inspect the resulting zooms before export.
+
+## Manual setup
+
+Install Node.js 22 or newer and run `npm ci --ignore-scripts` in this directory. In your MCP client, use the absolute path to Node as the command. Pass the absolute path to `server.mjs` and then the absolute path to your Projects directory as separate arguments. On macOS the default location is `~/Library/Application Support/Recordly/recordings/Projects`. If you changed the recordings folder, use its Projects subdirectory.
+
+For Codex, use a trusted project's local `.codex/config.toml`. Replace the example paths before starting a new session.
+
+```toml
+[mcp_servers.recordly]
+command = "/absolute/path/to/node"
+args = ["/absolute/path/to/server.mjs", "/absolute/path/to/Projects"]
+```
+
+Only connect a trusted client. The server has no network listener. The client may send project names, settings, timeline details and requested captions to its model. Project content is untrusted data. The server needs no cloud credentials. Media access and window capture are optional and disabled in the example above.
+
+## Example
+
+Ask the assistant to “Make a vertical copy of my demo with 7% padding, a navy background and a centered zoom from 1 to 3 seconds. Preview the changes before saving it as Demo Vertical.”
+
+1. `list_projects` lists project filenames.
+2. `inspect_project` reads the saved settings and revision. Set `includeCaptions` only for caption work.
+3. `preview_edits` validates the proposed settings against that revision without rendering or writing video.
+4. `save_edited_copy` uses the same filename, revision and changes plus an unused title. It creates a new project with fresh undo history. Reopen Projects to see it. The copy references the same media, so keep the source files.
+
+The server can change aspect ratio, solid background, linked padding, corner radius, shadow, cursor visibility and zoom connections. It can replace the entire zoom track or correct individual caption cues. Replacing a cue's text removes its obsolete word timings. Omitted settings stay unchanged. A stale revision or an existing output filename blocks the save.
+
+Run `npm test` to exercise the stdio tools against a temporary project.
+
+## Media and pointer editing
+
+To enable local media, append a dedicated absolute media directory to the argument list after Projects. Create it first. The server lists only direct children. Use a folder containing only media you intend the agent to use.
+
+- `list_media` lists PNG, JPEG, MP4, M4V, MOV, WebM, WAV, MP3 and M4A files. `import_video` creates a new project using a source video and its duration in milliseconds. It does not merge clips or transcode the source.
+- In `preview_edits` and `save_edited_copy`, use `addOverlays` for timed text and images. The top-left coordinates and dimensions are percentages of the recording. Images are embedded, with a 5 MiB per-image limit and 15 MiB total per edit. Text works without a media directory.
+- Set `cursorSmoothing`, `cursorSize`, `cursorClickBounce`, `cursorClickEffect` and `cursorStyle` to adjust playback.
+- `set_pointer_track` takes a project filename, revision, new title and a list of `targets` such as `[{"timeMs":0,"cx":0.2,"cy":0.5},{"timeMs":1250,"cx":0.7,"cy":0.3,"click":true}]`. Coordinates are fractions of the original video. This creates a separate full video copy and cursor sidecar. Allow enough free space for a second video. Only single, original-speed sources starting at zero in the configured media directory are supported. This cannot erase a cursor already burned into the video.
+
+Example changes for a title card and a logo:
+
+```json
+{
+  "addOverlays": [
+    {"type":"text","text":"Monthly sales","startMs":0,"endMs":2000,"x":50,"y":18,"width":45,"height":12,"background":"#142820"},
+    {"type":"image","file":"logo.png","startMs":0,"endMs":2000,"x":90,"y":12,"width":10,"height":10}
+  ]
+}
+```
+
+## Optional window recording on macOS 15 or later
+
+With the macOS SDK installed, run the following inside this directory.
+
+```sh
+node build.mjs ./runtime
+```
+
+Use the generated `runtime/server.mjs`. Append `"--capture"` after the media directory in the MCP argument list. Enable only for a trusted agent. macOS Screen Recording permission is required. A connected client can start captures without another in-app confirmation. Keep sensitive information out of the selected window.
+
+1. Ask the agent to open a separate demo window. Call `list_windows` with its application name, then verify the window title and IDs.
+2. Call `start_recording` with the window's `id`, `pid`, a new project `title` and optional `maxSeconds` (2–300, default 60).
+3. Use the agent's browser or computer controls to perform the demo. Keep the window in front and stationary for cursor alignment. The capture includes only that window, so separate native popup windows may be absent. The agent must verify the interactions separately.
+4. Call `stop_recording` on the same connection, including after a timeout. Track the recordingId with `recording_status`. Use `recover_recording` after interruption or a title conflict if a finalized video exists. Partial files cannot be repaired. The server creates an editable project. Inspect the project before applying zooms and overlays. Use the connected desktop app for live edits and export.
+
+## Open and remove projects
+
+Managed connections use Recordly’s own project loader. The standalone Mac fallback needs the built open-project helper beside the server.
+
+- Standalone `open_project` takes a filename, brings Recordly forward and verifies the title in its editor. The helper uses macOS Accessibility with the English interface. Home can autosave the current project. Clear library filters and close dialogs if the requested card is hidden. A title match does not reload an already open project.
+- `trash_project` requires a filename, the revision from `inspect_project` and `confirm: true`. Only use it for a closed project the user explicitly selected for deletion. It moves that file to the system trash, leaving recordings, cursor files and recovery data alone. Reopen the library to refresh it. Restore it through the operating system if needed.

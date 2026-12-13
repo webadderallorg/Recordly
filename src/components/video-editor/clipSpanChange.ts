@@ -1,4 +1,4 @@
-import { type ClipRegion, getClipSourceStartMs } from "./types";
+import { type ClipRegion, getClipSourceEndMs, getClipSourceStartMs } from "./types";
 
 export function changeClipSpan(
 	clip: ClipRegion,
@@ -17,13 +17,12 @@ export function changeClipSpan(
 		Math.ceil(clip.startMs - (sourceStart - (clip.sourceMinMs ?? 0)) / speed),
 	);
 	const sourceStartMs = Math.round(sourceStart + (start - clip.startMs) * speed);
+	// A loaded project can be edited before the media reports its duration.
+	// Keep the existing source window as the limit until metadata is available.
+	const limit = sourceDurationMs > 0 ? sourceDurationMs : getClipSourceEndMs(clip);
 	const end = Math.min(
 		endMs,
-		Math.floor(
-			start +
-				(Math.min(sourceDurationMs, clip.sourceMaxMs ?? sourceDurationMs) - sourceStartMs) /
-					speed,
-		),
+		Math.floor(start + (Math.min(limit, clip.sourceMaxMs ?? limit) - sourceStartMs) / speed),
 	);
 	return { ...clip, startMs: start, endMs: end, sourceStartMs };
 }

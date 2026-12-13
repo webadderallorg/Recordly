@@ -1177,7 +1177,7 @@ function loadPackagedRendererWindow(
 	});
 }
 
-export function createEditorWindow(): BrowserWindow {
+export function createEditorWindow(inactive = false, background = false): BrowserWindow {
 	const perfStart = Date.now();
 	console.log("[PERF:MAIN] createEditorWindow: STARTED");
 	const isMac = process.platform === "darwin";
@@ -1244,7 +1244,9 @@ export function createEditorWindow(): BrowserWindow {
 
 	win.once("ready-to-show", () => {
 		console.log(`[PERF:MAIN] Editor Window: ready-to-show in ${Date.now() - perfStart}ms`);
-		win.show();
+		if (background) return;
+		if (inactive) win.showInactive();
+		else win.show();
 	});
 
 	win.webContents.on("did-finish-load", () => {
@@ -1256,9 +1258,10 @@ export function createEditorWindow(): BrowserWindow {
 		);
 		win?.webContents.send("main-process-message", new Date().toLocaleString());
 		// Fallback for Linux/Wayland where `ready-to-show` may not fire reliably.
-		if (!win.isDestroyed() && !win.isVisible()) {
+		if (!background && !win.isDestroyed() && !win.isVisible()) {
 			console.log("[editor-window] forcing show after did-finish-load");
-			win.show();
+			if (inactive) win.showInactive();
+			else win.show();
 		}
 	});
 

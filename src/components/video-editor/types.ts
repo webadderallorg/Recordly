@@ -496,6 +496,7 @@ export function getDefaultCaptionFontFamily() {
 }
 
 export interface AnnotationRegion {
+	motion?: import("./annotationMotion").AnnotationMotion;
 	id: string;
 	startMs: number;
 	endMs: number;
@@ -612,7 +613,16 @@ export function getAudioRegionEarliestStartMs(
 	return Math.max(0, region.startMs - (region.sourceStartMs ?? 0));
 }
 
+export interface CaptionVariant {
+	language: string;
+	text: string;
+	words?: CaptionCueWord[];
+}
+
 export interface CaptionCue {
+	/** Active text and words render normally. Inactive languages stay on the source cue. */
+	language?: string;
+	alternates?: CaptionVariant[];
 	id: string;
 	startMs: number;
 	endMs: number;

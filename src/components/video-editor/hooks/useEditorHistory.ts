@@ -187,8 +187,18 @@ export function useEditorHistory({
 
 	useEffect(() => {
 		const activeInput = document.activeElement as HTMLElement | null;
-		const typingSession = activeInput?.dataset.annotationEditSession ?? null;
-		const result = recordEditorHistorySnapshot(historyRef.current, buildSnapshot(), {
+		const snapshot = buildSnapshot();
+		const session = activeInput?.dataset.annotationEditSession;
+		// A background edit can arrive while the text field still has focus.
+		// Only actual typing in that annotation should share an undo entry.
+		const selected = session && snapshot.selectedAnnotationId;
+		const previous =
+			selected &&
+			historyRef.current.current?.annotationRegions.find((a) => a.id === selected);
+		const current = selected && snapshot.annotationRegions.find((a) => a.id === selected);
+		const typingSession =
+			session && previous && current && previous.content !== current.content ? session : null;
+		const result = recordEditorHistorySnapshot(historyRef.current, snapshot, {
 			applyingHistory: applyingRef.current,
 			ignoreSelectionOnly: true,
 			coalesce:

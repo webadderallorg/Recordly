@@ -1,0 +1,303 @@
+import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
+import { app } from "electron";
+import type {
+	AgentAction,
+	AgentClient,
+	AgentStatus,
+	Connection,
+	Scope,
+} from "../src/shared/editorAgent";
+import { getFfmpegBinaryPath } from "./ipc/ffmpeg/binary";
+import { getProjectsDir } from "./ipc/project/manager";
+
+type Grant = { hash: string; scope: Scope; connection: Connection };
+type Grants = Partial<Record<AgentClient, Grant>>;
+const start = "# Recordly managed MCP begin",
+	end = "# Recordly managed MCP end";
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+const execute = promisify(execFile);
+async function read(file: string) {
+	try {
+		if (!(await lstat(file)).isFile()) throw Error("Invalid configuration path");
+		return await readFile(file, "utf8");
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") return "";
+		throw e;
+	}
+}
+async function replace(file: string, original: string, next: string) {
+	await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+	const temp = file + "." + randomUUID();
+	try {
+		await writeFile(temp, next, { flag: "wx", mode: 0o600 });
+		if ((await read(file)) !== original) throw Error("Configuration changed");
+		await rename(temp, file);
+	} finally {
+		await rm(temp, { force: true });
+	}
+}
+class ConfigConflict extends Error {}
+export function updateConfig(
+	client: AgentClient,
+	original: string,
+	previous: Connection | undefined,
+	next?: Connection,
+	legacy = false,
+) {
+	const conflict = () => {
+		throw new ConfigConflict(
+			"Existing MCP settings need manual review. Use Other for manual setup.",
+		);
+	};
+	if (client === "codex") {
+		let text = original;
+		const i = text.indexOf(start),
+			j = text.indexOf(end);
+		if (i >= 0 || j >= 0) {
+			if (
+				i < 0 ||
+				j < i ||
+				(!legacy &&
+					(!previous || !text.slice(i, j).includes(previous.env.RECORDLY_AGENT_TOKEN)))
+			)
+				return conflict();
+			text = text.slice(0, i) + text.slice(j + end.length).replace(/^\r?\n/, "");
+		}
+		if (/\[\s*mcp_servers\s*\.\s*["']?recordly["']?\s*[.\]]/.test(text)) return conflict();
+		if (!next) return text;
+		return (
+			text +
+			(text && !text.endsWith("\n") ? "\n" : "") +
+			[
+				start,
+				"[mcp_servers.recordly]",
+				"command = " + JSON.stringify(next.command),
+				"args = " + JSON.stringify(next.args),
+				"tool_timeout_sec = 900",
+				"[mcp_servers.recordly.env]",
+				...Object.entries(next.env).map(([k, v]) => k + " = " + JSON.stringify(v)),
+				end,
+				"",
+			].join("\n")
+		);
+	}
+	let json;
+	try {
+		json = JSON.parse(original || "{}");
+	} catch {
+		return conflict();
+	}
+	const key = client === "vscode" ? "servers" : "mcpServers";
+	if (!json || typeof json !== "object" || Array.isArray(json)) return conflict();
+	json[key] ??= {};
+	const hosts = json[key];
+	if (typeof hosts !== "object" || Array.isArray(hosts)) return conflict();
+	if (
+		"recordly" in hosts &&
+		(!previous ||
+			hosts.recordly?.env?.RECORDLY_AGENT_TOKEN !== previous.env.RECORDLY_AGENT_TOKEN)
+	)
+		return conflict();
+	if (next) hosts.recordly = client === "vscode" ? { type: "stdio", ...next } : next;
+	else delete hosts.recordly;
+	return JSON.stringify(json, null, 2) + "\n";
+}
+export function cliCommand(command: string, cli: string, dir: string, packaged: boolean) {
+	const windows = process.platform === "win32";
+	const quote = (value: string) => "'" + value.split("'").join(windows ? "''" : "'\\''") + "'";
+	const run = [command, cli, dir].map(quote).join(" ");
+	if (!packaged) return (windows ? "& " : "") + run;
+	if (!windows) return "ELECTRON_RUN_AS_NODE=1 " + run;
+	return (
+		"& { $prior=$env:ELECTRON_RUN_AS_NODE; try { $env:ELECTRON_RUN_AS_NODE='1'; & " +
+		run +
+		" @args } finally { $env:ELECTRON_RUN_AS_NODE=$prior } }"
+	);
+}
+export function agentConnections(dir: string, listen: () => Promise<void>) {
+	const media = path.join(app.getPath("videos"), "Recordly-Media");
+	const socketPath =
+		process.platform === "win32"
+			? "\\\\.\\pipe\\recordly-mcp-" + hash(dir).slice(0, 16)
+			: path.join(dir, "editor.sock");
+	const runtime = app.isPackaged
+		? path.join(process.resourcesPath, "recordly-mcp")
+		: path.join(dir, "runtime");
+	const registry = path.join(dir, "clients.json");
+	const files = {
+		codex: path.join(
+			app.isPackaged
+				? process.env.CODEX_HOME || path.join(app.getPath("home"), ".codex")
+				: path.join(app.getAppPath(), ".codex"),
+			"config.toml",
+		),
+		claude: path.join(app.getPath("appData"), "Claude", "claude_desktop_config.json"),
+		cursor: path.join(app.getPath("home"), ".cursor", "mcp.json"),
+		vscode: path.join(app.getPath("appData"), "Code", "User", "mcp.json"),
+		other: "",
+		cli: "",
+	};
+	let grants: Grants = {};
+	let changing = false;
+	const captureSupported =
+		process.platform === "linux" ||
+		process.platform === "win32" ||
+		(process.platform === "darwin" && Number(process.getSystemVersion().split(".")[0]) >= 15);
+	function status(extra: Partial<AgentStatus> = {}): AgentStatus {
+		return {
+			captureSupported,
+			clients: Object.fromEntries(Object.entries(grants).map(([k, g]) => [k, g.scope])),
+			manual: grants.other?.connection,
+			cliCommand: grants.cli
+				? cliCommand(
+						grants.cli.connection.command,
+						path.join(runtime, "cli.mjs"),
+						dir,
+						app.isPackaged,
+					)
+				: undefined,
+			...extra,
+		};
+	}
+	async function configure({ client, scope, op }: AgentAction, legacy = false) {
+		if (
+			!Object.keys(files).includes(client) ||
+			!["read", "edit", "capture", "full"].includes(scope) ||
+			!["connect", "disconnect", "test"].includes(op)
+		)
+			throw Error("Invalid action");
+		const previous = grants[client]?.connection;
+		const file = files[client];
+		if (op === "test") {
+			if (!previous) throw Error("Missing client");
+			const command = app.isPackaged ? process.execPath : process.env.npm_node_execpath;
+			if (
+				!command ||
+				previous.command !== command ||
+				previous.args[0] !== path.join(runtime, "server.mjs")
+			)
+				throw Error("Reconnect after changing runtime");
+			if (file && !(await read(file)).includes(previous.env.RECORDLY_AGENT_TOKEN))
+				throw Error("Configuration changed");
+			const { stdout } = await execute(
+				command,
+				[path.join(runtime, "probe.mjs"), ...previous.args],
+				{
+					env: { ...process.env, ...previous.env },
+					timeout: 15000,
+				},
+			);
+			const names = JSON.parse(stdout);
+			if (!Array.isArray(names) || !names.length || !serverConfigured())
+				throw Error("Unavailable");
+			return status({ tested: names.length });
+		}
+		const raw = await read(registry);
+		const updated = { ...grants };
+		let next: Connection | undefined;
+		if (op === "connect") {
+			if (scope === "capture" && !captureSupported) throw Error("Unavailable");
+			const command = app.isPackaged ? process.execPath : process.env.npm_node_execpath;
+			if (!command) throw Error("Start with npm run dev");
+			await mkdir(media, { recursive: true });
+			if (!app.isPackaged)
+				await execute(
+					command,
+					[path.join(app.getAppPath(), "services/recordly-mcp/build.mjs"), runtime],
+					{ timeout: 120000 },
+				);
+			const token = randomUUID();
+			const env: Record<string, string> = {
+				RECORDLY_AGENT_DIR: dir,
+				RECORDLY_AGENT_TOKEN: token,
+				RECORDLY_EDITOR_SOCKET: socketPath,
+				RECORDLY_FFMPEG: await getFfmpegBinaryPath(),
+			};
+			if (app.isPackaged) env.ELECTRON_RUN_AS_NODE = "1";
+			else env.RECORDLY_DEV_EXECUTABLE = process.execPath;
+			next = {
+				command,
+				args: [
+					path.join(runtime, "server.mjs"),
+					await getProjectsDir(),
+					media,
+					...(captureSupported ? ["--capture"] : []),
+				],
+				env,
+			};
+			updated[client] = { hash: hash(token), scope, connection: next };
+			await listen();
+		} else delete updated[client];
+		const serialized = JSON.stringify(updated);
+		if (op === "disconnect") {
+			await replace(registry, raw, serialized);
+			grants = updated;
+		}
+		if (file) {
+			const original = await read(file);
+			const content = updateConfig(client, original, previous, next, legacy);
+			if (original !== content && (next || original)) await replace(file, original, content);
+			if (next) {
+				try {
+					await replace(registry, raw, serialized);
+				} catch (error) {
+					await replace(file, content, original);
+					throw error;
+				}
+			}
+		}
+		if (op === "connect") {
+			if (!file) await replace(registry, raw, serialized);
+			grants = updated;
+		}
+		return status();
+	}
+	function serverConfigured() {
+		return Object.keys(grants).length > 0;
+	}
+	async function init() {
+		await mkdir(dir, { recursive: true, mode: 0o700 });
+		grants = JSON.parse((await read(registry)) || "{}");
+		if (serverConfigured()) await listen();
+		else if (!app.isPackaged) {
+			const text = await read(files.codex);
+			if (
+				text.startsWith(start) &&
+				text.trimEnd().endsWith(end) &&
+				text.includes(JSON.stringify(path.join(runtime, "server.mjs"))) &&
+				!text.includes("RECORDLY_AGENT_TOKEN") &&
+				(await read(path.join(dir, "enabled")))
+			)
+				await configure({ client: "codex", op: "connect", scope: "full" }, true);
+		}
+		await rm(path.join(dir, "enabled"), { force: true });
+	}
+	async function settings(action?: AgentAction) {
+		if (!action || changing) return status();
+		changing = true;
+		try {
+			return await configure(action);
+		} catch (e) {
+			return status({
+				error:
+					e instanceof ConfigConflict
+						? e.message
+						: "Could not update or test MCP. Check file access and the Recordly runtime.",
+			});
+		} finally {
+			changing = false;
+		}
+	}
+	return {
+		init,
+		settings,
+		media,
+		socketPath,
+		scopeFor: (token: string) =>
+			Object.values(grants).find((g) => g.hash === hash(token))?.scope,
+	};
+}

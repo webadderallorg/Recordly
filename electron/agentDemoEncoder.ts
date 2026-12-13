@@ -1,0 +1,110 @@
+import { spawn } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { NativeImage } from "electron";
+import { DemoError, height, width } from "./agentDemoScript";
+
+export function startDemoEncoder(
+	binary: string,
+	path: string,
+	first: NativeImage,
+	controller: AbortController,
+) {
+	const fps = 30;
+	const ff = spawn(
+		binary,
+		[
+			"-nostdin",
+			"-loglevel",
+			"error",
+			"-n",
+			"-f",
+			"image2pipe",
+			"-framerate",
+			String(fps),
+			"-c:v",
+			"mjpeg",
+			"-i",
+			"pipe:0",
+			"-an",
+			"-vf",
+			`scale=${width}:${height}:flags=bicubic,setsar=1`,
+			"-c:v",
+			"libx264",
+			"-pix_fmt",
+			"yuv420p",
+			"-preset",
+			"veryfast",
+			"-threads",
+			"3",
+			"-crf",
+			"16",
+			"-movflags",
+			"+faststart",
+			path,
+		],
+		{ stdio: ["pipe", "ignore", "ignore"], windowsHide: true },
+	);
+	const fail = () =>
+		controller.abort(
+			new DemoError("Could not encode the demo. Check FFmpeg and available space."),
+		);
+	const exit = new Promise<boolean>((resolve) => {
+		ff.once("error", fail);
+		ff.stdin.on("error", fail);
+		ff.once("close", (code) => {
+			if (code !== 0) fail();
+			resolve(code === 0);
+		});
+	});
+	const stop = () => ff.kill();
+	controller.signal.addEventListener("abort", stop, { once: true });
+	let frames = 0;
+	let latest: NativeImage | undefined = first;
+	let bytes: Buffer;
+	const started = performance.now();
+	const clock = () => Math.round(performance.now() - started);
+	function write() {
+		try {
+			if (controller.signal.aborted) return;
+			const target = Math.floor((clock() * fps) / 1000) + 1;
+			if (target - frames > fps * 3) throw Error("Encoder fell behind");
+			if (ff.stdin.writableNeedDrain || frames >= target) return;
+			if (latest) {
+				bytes = latest.toJPEG(93);
+				latest = undefined;
+			}
+			while (frames < target) {
+				frames++;
+				if (!ff.stdin.write(bytes)) break;
+			}
+		} catch {
+			fail();
+		}
+	}
+	const timer = setInterval(write, 16);
+	write();
+	return {
+		clock,
+		paint: (image: NativeImage) => {
+			if (!image.isEmpty()) latest = image;
+		},
+		async finish() {
+			clearInterval(timer);
+			write();
+			const end = clock();
+			while (frames < Math.floor((end * fps) / 1000) + 1) {
+				await sleep(10, undefined, { signal: controller.signal });
+				write();
+			}
+			ff.stdin.end();
+			if (!(await exit)) throw new DemoError("The demo could not be finalized.");
+			return Math.round((frames * 1000) / fps);
+		},
+		async close() {
+			clearInterval(timer);
+			controller.signal.removeEventListener("abort", stop);
+			if (ff.exitCode === null) stop();
+			await exit;
+		},
+	};
+}

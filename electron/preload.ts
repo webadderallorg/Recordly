@@ -189,6 +189,7 @@ function settleNativeVideoExportPendingRequests(
 	}
 }
 
+let agentReady = false;
 contextBridge.exposeInMainWorld("electronAPI", {
 	setAppLocale: (locale: string) => ipcRenderer.invoke("set-app-locale", locale),
 	optimizeGif: (requestId: string, data: ArrayBuffer) =>
@@ -1176,6 +1177,31 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.on("update-ready-toast", listener);
 		return () => ipcRenderer.removeListener("update-ready-toast", listener);
 	},
+	agentCheckpoint: (request: import("../src/shared/editorAgent").CheckpointRequest) =>
+		ipcRenderer.invoke("agent-checkpoint", request),
+	agentSettings: (action?: import("../src/shared/editorAgent").AgentAction) =>
+		ipcRenderer.invoke("agent-settings", action),
+	agentCaptureReceipt: (receipt: { recordingId: string; fileName: string }) =>
+		ipcRenderer.send("agent-capture-receipt", receipt),
+	onAgentRequest: (callback: import("../src/shared/editorAgent").EditorListener) => {
+		const listener = async (
+			_event: Electron.IpcRendererEvent,
+			id: string,
+			request: import("../src/shared/editorAgent").EditorRequest,
+		) => {
+			const result = await callback(request).catch(() => ({
+				error: "Editor operation failed",
+			}));
+			await ipcRenderer.invoke("agent-response", id, result);
+		};
+		ipcRenderer.on("agent-request", listener);
+		if (!agentReady) {
+			agentReady = true;
+			ipcRenderer.send("agent-ready");
+		}
+		return () => ipcRenderer.removeListener("agent-request", listener);
+	},
+
 	onMenuLoadProject: (callback: () => void) => {
 		const listener = () => callback();
 		ipcRenderer.on("menu-load-project", listener);

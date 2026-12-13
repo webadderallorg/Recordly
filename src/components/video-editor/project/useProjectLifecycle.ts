@@ -80,14 +80,22 @@ export function useProjectLifecycle(input: Input) {
 	} | null>(null);
 
 	const applyLoadedProject = useCallback(
-		async (candidate: unknown, path?: string | null, isCurrent: () => boolean = () => true) => {
+		async (
+			candidate: unknown,
+			path?: string | null,
+			isCurrent: () => boolean = () => true,
+			restoringCheckpoint = false,
+		) => {
 			const current = inputRef.current;
 			const { project, appearance, timeline, refs } = current;
 			if (!validateProjectData(candidate)) return false;
 			const loadedProject = candidate;
 			const sourcePath = fromFileUrl(loadedProject.videoPath);
 			const persistedEditor = stripPersistedDevMotionBlurSettings(loadedProject.editor ?? {});
-			const normalizedEditor = normalizeSavedProjectEditor(persistedEditor, loadedProject.version);
+			const normalizedEditor = normalizeSavedProjectEditor(
+				persistedEditor,
+				loadedProject.version,
+			);
 			const hasSavedClipSequence = Array.isArray(persistedEditor.clipRegions);
 			// Probe before replacing any editor state, so a failed legacy migration is transactional.
 			const editor = await migrateLegacyTrimOnlyProject(
@@ -240,16 +248,18 @@ export function useProjectLifecycle(input: Input) {
 			const appliedEditor = { ...editor, webcam };
 			const restoredHistory = restoreEditorHistory(loadedProject.history, appliedEditor);
 			current.restoreHistory(restoredHistory);
-			project.setLastSavedSnapshot(
-				cloneStructured(
-					createProjectData(
-						sourcePath,
-						current.buildPersistedEditorState(appliedEditor),
-						loadedProject.projectId ?? null,
-						persistEditorHistory(restoredHistory),
+			// A checkpoint is a live edit. Keep the on-disk baseline for autosave.
+			if (!restoringCheckpoint)
+				project.setLastSavedSnapshot(
+					cloneStructured(
+						createProjectData(
+							sourcePath,
+							current.buildPersistedEditorState(appliedEditor),
+							loadedProject.projectId ?? null,
+							persistEditorHistory(restoredHistory),
+						),
 					),
-				),
-			);
+				);
 			await current.refreshProjectLibrary();
 			return true;
 		},

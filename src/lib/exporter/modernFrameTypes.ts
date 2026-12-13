@@ -19,6 +19,8 @@ import type { CursorIdleHideSettings } from "@/components/video-editor/videoPlay
 import type { ExportDiagnosticCallbacks, ExportRenderBackend } from "./types";
 
 export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDiagnostic"> {
+	/** Random-access previews map output time to source time while warming up motion. */
+	sampleSourceTimeMs?: (timelineMs: number) => number;
 	timelineEffects?: boolean;
 	width: number;
 	height: number;

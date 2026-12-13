@@ -1,4 +1,5 @@
 import { Sprite, Texture } from "pixi.js";
+import { resolveAnnotationMotion } from "@/components/video-editor/annotationMotion";
 import { BASE_PREVIEW_WIDTH } from "@/components/video-editor/types";
 import {
 	type AnnotationRenderAssets,
@@ -85,7 +86,7 @@ export class FrameAnnotations {
 		return this.exportCompositeCanvas;
 	}
 
-	async composeBlurAnnotationFrame(timeMs: number): Promise<void> {
+	async composeBlurAnnotationFrame(timeMs: number, cursorTimeMs = timeMs): Promise<void> {
 		if (!this.context.scene.app) {
 			this.outputCanvasOverride = null;
 			return;
@@ -115,6 +116,8 @@ export class FrameAnnotations {
 				y: this.context.motion.animationState.y,
 			},
 			this.context.geometry.layoutCache?.maskRect,
+			this.context.config.cursorTelemetry,
+			cursorTimeMs,
 		);
 
 		this.context.captions.drawCaptionOverlay(context);
@@ -173,15 +176,36 @@ export class FrameAnnotations {
 		}
 	}
 
-	updateAnnotationLayer(currentTimeMs: number): void {
+	updateAnnotationLayer(currentTimeMs: number, cursorTimeMs = currentTimeMs): void {
+		const mask = this.context.geometry.layoutCache?.maskRect;
 		for (const entry of this.annotationSprites) {
 			entry.sprite.visible =
 				currentTimeMs >= entry.annotation.startMs &&
 				currentTimeMs <= entry.annotation.endMs;
+			const { sprite, annotation } = entry;
+			if (!sprite.visible || !annotation.motion || !mask) continue;
+			const pose = resolveAnnotationMotion(
+				annotation,
+				currentTimeMs,
+				this.context.config.cursorTelemetry,
+				cursorTimeMs,
+				mask.sourceCrop,
+			);
+			sprite.alpha = pose.opacity;
+			sprite.angle = pose.rotation;
+			sprite.scale.set(pose.scale);
+			// Match CSS and Canvas transform-origin, even if the text texture extends beyond the box.
+			const px = (mask.width * annotation.size.width) / 200,
+				py = (mask.height * annotation.size.height) / 200;
+			sprite.pivot.set(px, py);
+			sprite.position.set(
+				mask.x + (mask.width * pose.x) / 100 + px,
+				mask.y + (mask.height * pose.y) / 100 + py,
+			);
 		}
 	}
 
-	async renderOutput(timeMs: number): Promise<void> {
+	async renderOutput(timeMs: number, cursorTimeMs = timeMs): Promise<void> {
 		if (this.hasActiveBlurAnnotations(timeMs)) {
 			const annotationContainerVisible =
 				this.context.scene.annotationContainer?.visible ?? true;
@@ -203,7 +227,7 @@ export class FrameAnnotations {
 				this.context.scene.captionContainer.visible = captionContainerVisible;
 			}
 
-			await this.composeBlurAnnotationFrame(timeMs);
+			await this.composeBlurAnnotationFrame(timeMs, cursorTimeMs);
 			return;
 		}
 

@@ -310,10 +310,9 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 			saveResult = await window.electronAPI.finalizeExportedVideo({
 				tempPath: result.tempFilePath,
 				fileName,
-				outputPath:
-					smokeExportConfig.enabled && smokeExportConfig.outputPath
-						? smokeExportConfig.outputPath
-						: null,
+				outputPath: smokeExportConfig.enabled
+					? smokeExportConfig.outputPath
+					: (options?.agentOutputPath ?? null),
 				captionSidecar: sidecarForThisExport,
 			});
 			if (exportWasCancelled()) {
@@ -336,7 +335,9 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 			const blobSave = await saveExportBlob(
 				result.blob,
 				fileName,
-				smokeExportConfig.enabled ? smokeExportConfig.outputPath : null,
+				smokeExportConfig.enabled
+					? smokeExportConfig.outputPath
+					: (options?.agentOutputPath ?? null),
 				sidecarForThisExport,
 				diagnostics,
 			);
@@ -409,6 +410,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 			recordSuccessfulExport();
 			showCaptionSidecarWarning(saveResult);
 			setExportedFilePath(saveResult.path);
+			if (options?.agentOutputPath) return { exit: true, path: saveResult.path };
 			if (smokeExportConfig.enabled) {
 				window.close();
 				return { exit: true };

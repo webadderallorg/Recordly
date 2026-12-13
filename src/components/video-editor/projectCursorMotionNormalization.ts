@@ -81,8 +81,21 @@ export function normalizeProjectCursorMotion(
 		DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
 	);
 
-	const normalizedMotionPreset =
-		CURSOR_MOTION_PRESETS[resolveCursorMotionPresetId(normalizedMotionValues)];
+	// Scale on click is an independent switch. Matching a preset must neither
+	// change the zoom timing nor restore bounce when the switch was saved off.
+	const bounceOff = editor.cursorClickBounce === 0;
+	const preset =
+		CURSOR_MOTION_PRESETS[
+			resolveCursorMotionPresetId(
+				bounceOff
+					? {
+							...normalizedMotionValues,
+							cursorClickBounce: DEFAULT_MOTION_PRESET.cursorClickBounce,
+						}
+					: normalizedMotionValues,
+			)
+		];
+	const normalizedMotionPreset = bounceOff ? { ...preset, cursorClickBounce: 0 } : preset;
 	return {
 		normalizedCursorStyle,
 		normalizedCursorClickEffectScale,

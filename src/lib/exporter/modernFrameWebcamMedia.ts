@@ -134,6 +134,11 @@ export class FrameWebcamMedia {
 		this.lastSyncedWebcamTime = null;
 
 		if (!this.context.config.webcam?.enabled || !webcamUrl) return;
+		if (
+			this.context.config.sampleSourceTimeMs &&
+			(await this.loadWebcamMediaElementSource(webcamUrl))
+		)
+			return;
 
 		const frameSource = new WebcamFrameSource(
 			webcamUrl,
