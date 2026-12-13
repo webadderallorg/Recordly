@@ -79,9 +79,9 @@ import {
 	isOfficialRelease,
 	getUpdaterLogPath,
 	getUpdateStatusSummary,
-	installDownloadedUpdateNow,
 	previewNativeUpdateDialog,
 	previewUpdateToast,
+	requestUpdateRestart,
 	setAutomaticUpdateDownloadsEnabled,
 	setExperimentalUpdatesEnabled,
 	setupAutoUpdates,
@@ -975,13 +975,14 @@ function getUpdateDialogWindow() {
 }
 
 ipcMain.handle("install-downloaded-update", () => {
-	return installDownloadedUpdateNow(sendUpdateToastToWindows);
+	return requestUpdateRestart(sendUpdateToastToWindows);
 });
 
 ipcMain.handle("download-available-update", (_event, installAfterDownload?: boolean) => {
 	return downloadAvailableUpdate(sendUpdateToastToWindows, {
 		installAfterDownload: Boolean(installAfterDownload),
 		canInstall: canRestartForUpdate,
+		prepareWindows: true,
 	});
 });
 

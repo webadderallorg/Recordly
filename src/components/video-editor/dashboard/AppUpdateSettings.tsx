@@ -284,27 +284,34 @@ export function AppUpdateSettings() {
 								disabled={busy || checking || downloading || !summary}
 								onClick={() => void run(ready || available ? update : check)}
 							>
-								{downloading
-									? t(
-											"settings.appPreferences.updateDownloading",
-											"Downloading an update…",
-										)
-									: checking
+								{summary?.preparing
+									? t("updates.preparing", "Preparing update…")
+									: downloading
 										? t(
-												"settings.appPreferences.updateChecking",
-												"Checking for updates…",
+												"settings.appPreferences.updateDownloading",
+												"Downloading an update…",
 											)
-										: ready
+										: checking
 											? t(
-													"launch.updateToast.restartToUpdate",
-													"Restart to update",
+													"settings.appPreferences.updateChecking",
+													"Checking for updates…",
 												)
-											: available
-												? t("updates.download", "Download update")
-												: t(
-														"settings.appPreferences.checkUpdates",
-														"Check for updates",
-													)}
+											: ready
+												? t(
+														"launch.updateToast.restartToUpdate",
+														"Restart to update",
+													)
+												: available
+													? summary?.restartAfterDownload
+														? t(
+																"updates.updateAndRestart",
+																"Update and restart",
+															)
+														: t("updates.download", "Download update")
+													: t(
+															"settings.appPreferences.checkUpdates",
+															"Check for updates",
+														)}
 							</Button>
 							<Button
 								size="sm"
@@ -345,7 +352,11 @@ export function AppUpdateSettings() {
 										/>
 									</div>
 									<div className={styles.copy}>
-										<h3>{statusTitle}</h3>
+										<h3>
+											{summary.preparing
+												? t("updates.preparing", "Preparing update…")
+												: statusTitle}
+										</h3>
 									</div>
 								</div>
 							)}
@@ -354,12 +365,14 @@ export function AppUpdateSettings() {
 									summary.status,
 								) && (
 									<p className={styles.detail}>
-										{summary
-											? statuses[summary.status]
-											: t(
-													"settings.appPreferences.updateLoading",
-													"Loading update status…",
-												)}
+										{summary?.preparing
+											? summary.detail
+											: summary
+												? statuses[summary.status]
+												: t(
+														"settings.appPreferences.updateLoading",
+														"Loading update status…",
+													)}
 									</p>
 								)}
 							{downloading && (
