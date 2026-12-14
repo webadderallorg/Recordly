@@ -216,6 +216,24 @@ describe("browser recording editor boundary", () => {
 		expect(video.srcObject).toBeNull();
 	});
 	it.each([
+		[true, false],
+		[false, true],
+	])("shows the editor cursor overlay when a compositor cursor provider is %s", async (available, hidden) => {
+		vi.mocked(window.electronAPI.setRecordingState).mockResolvedValue({
+			cursorOverlayAvailable: available,
+		});
+		const context = createContext();
+		context.hideEditorOverlayCursorByDefault.current = true;
+		const { pending, video } = preparePortal(context);
+		video.dispatchEvent(new Event("loadeddata"));
+		await vi.waitFor(() => expect(createWriter).toHaveBeenCalledOnce());
+		vi.spyOn(Date, "now").mockReturnValue(2400);
+		context.mediaRecorder.current.dispatchEvent(new Event("start"));
+		await pending;
+		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(true, 2400);
+		expect(context.hideEditorOverlayCursorByDefault.current).toBe(hidden);
+	});
+	it.each([
 		"cancelled",
 		"stopped",
 		"errored",

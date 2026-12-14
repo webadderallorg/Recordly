@@ -358,8 +358,13 @@ export async function startBrowserRecorder(
 		webcamStartTime.current === null ? 0 : webcamStartTime.current - clockStartedAt;
 	setRecording(true);
 	try {
-		if (portalStart) await window.electronAPI?.setRecordingState(true, clockStartedAt);
-		else await window.electronAPI?.setRecordingState(true);
+		const cursorCaptureState = portalStart
+			? await window.electronAPI?.setRecordingState(true, clockStartedAt)
+			: await window.electronAPI?.setRecordingState(true);
+		// A compositor cursor provider records telemetry for streams captured without a cursor.
+		if (cursorCaptureState?.cursorOverlayAvailable) {
+			hideEditorOverlayCursorByDefault.current = false;
+		}
 	} catch (stateError) {
 		console.warn("Failed to notify main process that recording started:", stateError);
 	}

@@ -218,17 +218,21 @@ export function getNormalizedCursorPoint() {
 		}
 		if (!selectedWindowBounds) return null;
 	}
+	const linuxCursorCache = process.platform === "linux" ? linuxCursorScreenPoint : null;
+	const freshLinuxCursor =
+		linuxCursorCache && Date.now() - linuxCursorCache.updatedAt <= 1000
+			? linuxCursorCache
+			: null;
 
 	// Areas are fixed rectangles, so they normalize like a window that never moves.
 	const windowBounds = isWindowSource ? selectedWindowBounds : getSourceArea(selectedSource);
 	if (windowBounds) {
 		const primarySf =
 			process.platform !== "darwin" ? screen.getPrimaryDisplay().scaleFactor || 1 : 1;
-		const linuxCursorCache = process.platform === "linux" ? linuxCursorScreenPoint : null;
-		const cursor =
-			linuxCursorCache && Date.now() - linuxCursorCache.updatedAt <= 1000
-				? { x: linuxCursorCache.x / primarySf, y: linuxCursorCache.y / primarySf }
-				: screenCursor;
+		const linuxCursorScale = freshLinuxCursor?.coordinateSpace === "logical" ? 1 : primarySf;
+		const cursor = freshLinuxCursor
+			? { x: freshLinuxCursor.x / linuxCursorScale, y: freshLinuxCursor.y / linuxCursorScale }
+			: screenCursor;
 		const sf =
 			process.platform === "win32" || process.platform === "darwin"
 				? 1
@@ -251,13 +255,19 @@ export function getNormalizedCursorPoint() {
 				.getAllDisplays()
 				.find((display) => display.id === sourceDisplayId) ?? null)
 		: null;
-	const display = sourceDisplay ?? screen.getDisplayNearestPoint(screenCursor);
+	// Hyprland reports logical layout coordinates, which share Electron's DIP display
+	// space. Physical uiohook coordinates do not, so displays keep Electron's cursor.
+	const displayCursor =
+		freshLinuxCursor?.coordinateSpace === "logical"
+			? { x: freshLinuxCursor.x, y: freshLinuxCursor.y }
+			: screenCursor;
+	const display = sourceDisplay ?? screen.getDisplayNearestPoint(displayCursor);
 	const bounds = display.bounds;
 	const width = Math.max(1, bounds.width);
 	const height = Math.max(1, bounds.height);
 
-	const cx = clamp((screenCursor.x - bounds.x) / width, 0, 1);
-	const cy = clamp((screenCursor.y - bounds.y) / height, 0, 1);
+	const cx = clamp((displayCursor.x - bounds.x) / width, 0, 1);
+	const cy = clamp((displayCursor.y - bounds.y) / height, 0, 1);
 	return { cx, cy };
 }
 

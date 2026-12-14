@@ -2,6 +2,12 @@ import { BrowserWindow } from "electron";
 import { showCursor } from "../../../cursorHider";
 import { hideAreaRecordingBorder, showAreaRecordingBorder } from "../../../windows";
 import { startWindowBoundsCapture, stopWindowBoundsCapture } from "../../cursor/bounds";
+import {
+	getHyprlandRequestSocketPath,
+	resolveHyprlandCursorCaptureEpochMs,
+	startHyprlandCursorProvider,
+	stopHyprlandCursorProvider,
+} from "../../cursor/hyprland";
 import { startInteractionCapture, stopInteractionCapture } from "../../cursor/interaction";
 import { startNativeCursorMonitor, stopNativeCursorMonitor } from "../../cursor/monitor";
 import {
@@ -29,7 +35,20 @@ import { setRecordingZoomShortcutActive } from "../zoomShortcut";
 
 import type { RecordingHandlerContext } from "./handlerContext";
 
-function startRecordingCursorCapture(recordingStartedAtMs?: number) {
+let cursorCaptureGeneration = 0;
+
+function beginRecordingCursorSampling() {
+	sampleCursorPoint();
+	startCursorSampling();
+	void startInteractionCapture();
+}
+
+/**
+ * Resolves whether a compositor cursor provider is feeding telemetry, so the
+ * renderer can show the editor cursor overlay for a stream recorded without one.
+ */
+function startRecordingCursorCapture(recordingStartedAtMs?: number): boolean | Promise<boolean> {
+	const captureGeneration = ++cursorCaptureGeneration;
 	const now = Date.now();
 	const startedAtMs =
 		recordingStartedAtMs !== undefined &&
@@ -49,13 +68,36 @@ function startRecordingCursorCapture(recordingStartedAtMs?: number) {
 	resetCursorCaptureClock();
 	setLinuxCursorScreenPoint(null);
 	setLastLeftClick(null);
-	sampleCursorPoint();
-	startCursorSampling();
-	void startInteractionCapture();
+	if (!getHyprlandRequestSocketPath(process.env)) {
+		beginRecordingCursorSampling();
+		return false;
+	}
+
+	// Electron cannot see the cursor outside its own windows on native Wayland,
+	// so Hyprland's IPC socket provides positions before the first sample.
+	return startHyprlandCursorProvider().then(
+		(hyprlandCursorProviderStarted) => {
+			if (captureGeneration !== cursorCaptureGeneration || !isCursorCaptureActive) {
+				return false;
+			}
+			if (hyprlandCursorProviderStarted) {
+				setCursorCaptureStartTimeMs(resolveHyprlandCursorCaptureEpochMs(startedAtMs));
+			}
+			beginRecordingCursorSampling();
+			return hyprlandCursorProviderStarted;
+		},
+		() => {
+			if (captureGeneration !== cursorCaptureGeneration || !isCursorCaptureActive) {
+				return false;
+			}
+			beginRecordingCursorSampling();
+			return false;
+		},
+	);
 }
 
 export function beginWindowsRecordingCursorCapture() {
-	if (windowsNativeCaptureActive && !isCursorCaptureActive) startRecordingCursorCapture();
+	if (windowsNativeCaptureActive && !isCursorCaptureActive) void startRecordingCursorCapture();
 }
 
 export function applyRecordingState(
@@ -64,8 +106,9 @@ export function applyRecordingState(
 	ownerId?: number,
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void,
 	recordingStartedAtMs?: number,
-) {
+): Promise<{ cursorOverlayAvailable: boolean }> {
 	const { sessionLock, ownerRecovery } = context;
+	let cursorOverlayAvailable: boolean | Promise<boolean> = false;
 
 	sessionLock.setRecording(ownerId, recording);
 	ownerRecovery.setUserRecording(recording, ownerId);
@@ -75,12 +118,14 @@ export function applyRecordingState(
 			!isLinuxPortalCaptureActive() &&
 			(!windowsNativeCaptureActive || !isCursorCaptureActive)
 		) {
-			startRecordingCursorCapture(recordingStartedAtMs);
+			cursorOverlayAvailable = startRecordingCursorCapture(recordingStartedAtMs);
 		}
 	} else {
+		cursorCaptureGeneration += 1;
 		setIsCursorCaptureActive(false);
 		stopCursorCapture();
 		stopInteractionCapture();
+		stopHyprlandCursorProvider();
 		stopWindowBoundsCapture();
 		stopNativeCursorMonitor();
 		showCursor();
@@ -111,4 +156,8 @@ export function applyRecordingState(
 	if (onRecordingStateChange) {
 		onRecordingStateChange(recording, source.name);
 	}
+
+	return Promise.resolve(cursorOverlayAvailable).then((available) => ({
+		cursorOverlayAvailable: available,
+	}));
 }
