@@ -40,6 +40,7 @@
 	"noFrames": "Er zijn geen videobeelden vastgelegd. Neem opnieuw op.",
 	"finishRecordingFailed": "Kan opname niet afronden. De opname is mogelijk nog beschikbaar in Projecten.",
 	"discardRecordingFailed": "Kan opname niet verwerpen",
+	"discardLeftFiles": "De opname staat in de prullenbak, maar sommige bestanden konden er niet naartoe worden verplaatst.",
 	"restartRecordingFailed": "Kan opname niet opnieuw starten",
 	"discardIncomplete": "De opname kon niet volledig worden verworpen. Probeer het opnieuw voordat je een nieuwe opname start.",
 	"exportedTo": "Geëxporteerd naar {{path}}",

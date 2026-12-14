@@ -1,10 +1,18 @@
 import { Separator } from "@heroui/react";
-import { type FormEvent, type RefObject, useId, useLayoutEffect, useRef } from "react";
+import { type FormEvent, type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
 import { useFocusRing } from "react-aria";
 import { UpgradeButton } from "@/components/billing/UpgradeButton";
 import { FeedbackDialog } from "@/components/feedback/FeedbackDialog";
 import { Button } from "@/components/ui/button";
-import { House, ArrowCounterClockwise as Undo2 } from "@/components/ui/icons";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/ui/dialog";
+import { House, Trash, ArrowCounterClockwise as Undo2 } from "@/components/ui/icons";
 import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import type { useI18n } from "@/contexts/I18nContext";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
@@ -12,6 +20,7 @@ import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
 import type { useExportSettings } from "../export/useExportSettings";
 import type { useExportStatusViewModel } from "../export/useExportStatusViewModel";
+import { isDiscardableTake } from "../project/discardableTake";
 import type { useProjectState } from "../state/useProjectState";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import { AppFrameHeader } from "./AppFrameHeader";
@@ -32,6 +41,7 @@ type Props = {
 	canRedo: boolean;
 	handleOpenProjectBrowser: () => void;
 	handleOpenRecordingHud: () => Promise<void>;
+	handleDiscardAndRecordAgain: () => Promise<void>;
 	handleUndo: () => void;
 	handleRedo: () => void;
 	handleProjectNameSubmit: (event?: FormEvent<HTMLFormElement>) => void;
@@ -71,6 +81,7 @@ export function EditorHeader(props: Props) {
 		canRedo,
 		handleOpenProjectBrowser,
 		handleOpenRecordingHud,
+		handleDiscardAndRecordAgain,
 		handleUndo,
 		handleRedo,
 		handleProjectNameSubmit,
@@ -111,6 +122,15 @@ export function EditorHeader(props: Props) {
 		exportSession.isExporting ||
 		exportSession.isOptimizingGif ||
 		exportSession.hasPendingExportSave;
+	const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
+	// A fresh take is autosaved into a project within moments, so require that project.
+	// Projects opened from the library are never offered for discard.
+	const canDiscardTake =
+		!recordingUnavailable &&
+		!project.projectBrowserOpen &&
+		Boolean(project.currentProjectPath) &&
+		!project.openedSavedProject &&
+		isDiscardableTake(project.videoSourcePath);
 
 	return (
 		<AppFrameHeader className="editor-header">
@@ -132,6 +152,23 @@ export function EditorHeader(props: Props) {
 						<span className="editor-header-button-label">{uiText("ui.home")}</span>
 					</Button>
 				</span>
+				{canDiscardTake && (
+					<span
+						className="contents"
+						title={t("capture.discardRecording", "Discard recording")}
+					>
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							onClick={() => setDiscardDialogOpen(true)}
+							className="editor-header-icon-button h-9 shrink-0 gap-2 px-3"
+							aria-label={t("capture.discardRecording", "Discard recording")}
+						>
+							<Trash weight="fill" className="h-4 w-4" />
+						</Button>
+					</span>
+				)}
 				<span
 					aria-hidden="true"
 					className="mx-2 shrink-0 text-xl font-light text-muted-foreground/60"
@@ -271,6 +308,39 @@ export function EditorHeader(props: Props) {
 				/>
 				<AppUpdateButton />
 			</div>
+			<Dialog open={discardDialogOpen} onOpenChange={setDiscardDialogOpen}>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>
+							{t("capture.discardRecording", "Discard recording")}
+						</DialogTitle>
+						<DialogDescription>
+							{uiText(
+								"ui.discardRecordingDescription",
+								"This moves the recording and its project to the Trash so you can record it again.",
+							)}
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="ghost"
+							onClick={() => setDiscardDialogOpen(false)}
+						>
+							{uiText("ui.cancel", "Cancel")}
+						</Button>
+						<Button
+							type="button"
+							onClick={() => {
+								setDiscardDialogOpen(false);
+								void handleDiscardAndRecordAgain();
+							}}
+						>
+							{t("capture.discardRecording", "Discard recording")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</AppFrameHeader>
 	);
 }

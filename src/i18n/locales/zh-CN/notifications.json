@@ -40,6 +40,7 @@
 	"noFrames": "未捕获到视频画面。请重新录制。",
 	"finishRecordingFailed": "无法完成录制。你仍可能在“项目”中找到录制文件。",
 	"discardRecordingFailed": "无法丢弃录制",
+	"discardLeftFiles": "录制内容已移到废纸篓，但部分文件无法移入。",
 	"restartRecordingFailed": "无法重新开始录制",
 	"discardIncomplete": "无法完全丢弃录制。请重试后再开始新的录制。",
 	"exportedTo": "已成功导出到 {{path}}",

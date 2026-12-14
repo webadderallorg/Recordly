@@ -40,6 +40,7 @@
 	"noFrames": "Aucune image vidéo n’a été capturée. Veuillez recommencer.",
 	"finishRecordingFailed": "Impossible de terminer l’enregistrement. Il est peut-être encore disponible dans Projets.",
 	"discardRecordingFailed": "Impossible d’abandonner l’enregistrement",
+	"discardLeftFiles": "L’enregistrement est dans la corbeille, mais certains de ses fichiers n’ont pas pu y être déplacés.",
 	"restartRecordingFailed": "Impossible de redémarrer l’enregistrement",
 	"discardIncomplete": "L’enregistrement n’a pas pu être entièrement abandonné. Réessayez avant une nouvelle prise.",
 	"exportedTo": "Exporté dans {{path}}",

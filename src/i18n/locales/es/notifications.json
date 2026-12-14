@@ -40,6 +40,7 @@
 	"noFrames": "No se capturó ningún fotograma. Vuelve a grabar.",
 	"finishRecordingFailed": "No se pudo finalizar la grabación. Puede que aún esté disponible en Proyectos.",
 	"discardRecordingFailed": "No se pudo descartar la grabación",
+	"discardLeftFiles": "La grabación está en la papelera, pero algunos de sus archivos no se pudieron mover allí.",
 	"restartRecordingFailed": "No se pudo reiniciar la grabación",
 	"discardIncomplete": "No se pudo descartar la grabación por completo. Reinténtalo antes de iniciar otra toma.",
 	"exportedTo": "Exportado correctamente a {{path}}",

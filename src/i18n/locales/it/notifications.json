@@ -40,6 +40,7 @@
 	"noFrames": "Non è stato acquisito alcun fotogramma. Registra di nuovo.",
 	"finishRecordingFailed": "Impossibile completare la registrazione. Potrebbe essere ancora disponibile in Progetti.",
 	"discardRecordingFailed": "Impossibile eliminare la registrazione",
+	"discardLeftFiles": "La registrazione è nel cestino, ma non è stato possibile spostarvi alcuni dei suoi file.",
 	"restartRecordingFailed": "Impossibile riavviare la registrazione",
 	"discardIncomplete": "Impossibile eliminare completamente la registrazione. Riprova prima di iniziarne un’altra.",
 	"exportedTo": "Esportato in {{path}}",

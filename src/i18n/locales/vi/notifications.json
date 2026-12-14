@@ -40,6 +40,7 @@
 	"noFrames": "Chưa ghi được khung hình nào. Vui lòng ghi lại.",
 	"finishRecordingFailed": "Không hoàn tất được bản ghi. Bạn vẫn có thể tìm thấy bản ghi trong mục Dự án.",
 	"discardRecordingFailed": "Không hủy được bản ghi",
+	"discardLeftFiles": "Bản ghi đã ở trong thùng rác, nhưng không thể chuyển một số tệp của nó vào đó.",
 	"restartRecordingFailed": "Không bắt đầu ghi lại được",
 	"discardIncomplete": "Chưa xóa hết dữ liệu của bản ghi. Hãy thử hủy lại trước khi ghi lần mới.",
 	"exportedTo": "Đã xuất thành công vào {{path}}",

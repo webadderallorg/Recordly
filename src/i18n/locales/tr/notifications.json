@@ -40,6 +40,7 @@
 	"noFrames": "Hiçbir video karesi yakalanmadı. Lütfen tekrar kaydedin.",
 	"finishRecordingFailed": "Kayıt tamamlanamadı. Kaydınız Projeler bölümünde hâlâ mevcut olabilir.",
 	"discardRecordingFailed": "Kayıt atılamadı",
+	"discardLeftFiles": "Kayıt çöp kutusunda, ancak bazı dosyaları oraya taşınamadı.",
 	"restartRecordingFailed": "Kayıt yeniden başlatılamadı",
 	"discardIncomplete": "Kayıt tamamen atılamadı. Başka bir çekime başlamadan önce tekrar deneyin.",
 	"exportedTo": "Başarıyla şuraya aktarıldı: {{path}}",

@@ -40,6 +40,7 @@
 	"noFrames": "未擷取到影片畫面。請重新錄影。",
 	"finishRecordingFailed": "無法完成錄影。你仍可能在「專案」中找到錄影檔案。",
 	"discardRecordingFailed": "無法捨棄錄影",
+	"discardLeftFiles": "錄製內容已移到垃圾桶，但部分檔案無法移入。",
 	"restartRecordingFailed": "無法重新開始錄影",
 	"discardIncomplete": "無法完全捨棄錄影。請再試一次後再開始新的錄影。",
 	"exportedTo": "已成功匯出至 {{path}}",
