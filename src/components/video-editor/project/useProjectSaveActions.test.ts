@@ -30,6 +30,7 @@ import { useProjectSaveActions } from "./useProjectSaveActions";
 type Input = Parameters<typeof useProjectSaveActions>[0];
 const source = "/recordings/shared.mp4";
 let bridge: {
+	renameLibraryProject: ReturnType<typeof vi.fn>;
 	saveProjectFile: ReturnType<typeof vi.fn>;
 	saveProjectFileNamed: ReturnType<typeof vi.fn>;
 	createProjectFile: ReturnType<typeof vi.fn>;
@@ -196,6 +197,7 @@ beforeEach(() => {
 	hooks.cursor = 0;
 	vi.clearAllMocks();
 	bridge = {
+		renameLibraryProject: vi.fn(),
 		saveProjectFile: vi.fn(),
 		saveProjectFileNamed: vi.fn(),
 		createProjectFile: vi.fn(),
@@ -317,4 +319,35 @@ it("does not overwrite a newly saved copy with queued original-project metadata"
 	expect(setters.setLastSavedSnapshot).toHaveBeenCalledWith(
 		expect.objectContaining({ projectId: "copy-id" }),
 	);
+});
+
+it.each([
+	false,
+	true,
+])("routes autosave after a library rename with project switch %s", async (switched) => {
+	const rename = deferred<{ success: boolean; path: string }>();
+	bridge.renameLibraryProject.mockReturnValue(rename.promise);
+	const original = render();
+	const pending = original.handleRenameLibraryProject("/projects/A.recordly", "Renamed");
+	await vi.waitFor(() => expect(bridge.renameLibraryProject).toHaveBeenCalledOnce());
+	const current = render(
+		switched ? "/projects/B.recordly" : "/projects/A.recordly",
+		switched ? "B" : "A",
+	);
+	const expectedPath = switched ? "/projects/B.recordly" : "/projects/Renamed.recordly";
+	bridge.saveProjectFile.mockResolvedValue({
+		success: true,
+		path: expectedPath,
+		projectId: switched ? "B" : "A",
+	});
+	const autosave = current.saveProject(false, options);
+	rename.resolve({ success: true, path: "/projects/Renamed.recordly" });
+	expect(await pending).toBe("/projects/Renamed.recordly");
+	expect(await autosave).toBe(true);
+	expect(bridge.saveProjectFile).toHaveBeenCalledOnce();
+	expect(bridge.saveProjectFile.mock.calls[0][2]).toBe(expectedPath);
+	if (switched)
+		expect(setters.setCurrentProjectPath).not.toHaveBeenCalledWith(
+			"/projects/Renamed.recordly",
+		);
 });

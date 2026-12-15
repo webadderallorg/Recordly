@@ -105,11 +105,29 @@ export function useProjectSaveActions({
 		wasLoadingRef.current = project.loading;
 	}, [currentProjectPath, currentSourcePath, lastSavedSnapshot?.projectId, project.loading]);
 	const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
-	const queueSave = useCallback((task: () => Promise<boolean>) => {
+	const queueSave = useCallback(<T>(task: () => Promise<T>) => {
 		const run = saveQueueRef.current.catch(() => undefined).then(task);
 		saveQueueRef.current = run.catch(() => undefined);
 		return run;
 	}, []);
+
+	// Update the destination before releasing queued autosaves. A project switch
+	// while the IPC call is pending must not redirect the newly opened project.
+	const handleRenameLibraryProject = useCallback(
+		(path: string, name: string) =>
+			queueSave(async () => {
+				const result = await window.electronAPI.renameLibraryProject(path, name);
+				if (!result.success || !result.path)
+					throw new Error(result.error || "Could not rename project");
+				if (activePathRef.current === path) {
+					activePathRef.current = result.path;
+					setCurrentProjectPath(result.path);
+				}
+				await refreshProjectLibrary();
+				return result.path;
+			}),
+		[queueSave, refreshProjectLibrary, setCurrentProjectPath],
+	);
 
 	const saveProject = useCallback(
 		async (forceSaveAs: boolean, options?: SaveProjectOptions) => {
@@ -506,6 +524,7 @@ export function useProjectSaveActions({
 	}, [saveProject, setProjectBrowserOpen]);
 
 	return {
+		handleRenameLibraryProject,
 		saveProject,
 		handleSaveProject,
 		handleSaveProjectAs,
