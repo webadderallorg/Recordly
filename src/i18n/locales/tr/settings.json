@@ -381,7 +381,7 @@
 			"off": "Kapalı",
 			"social": "Sosyal medya",
 			"podcast": "Podcast",
-			"hint": "Ses seviyesini seçilen hedefe göre dengeler ve tepe noktalarını -1 dBTP altında tutar."
+			"hint": "Ses seviyesini seçilen hedefe yaklaştırır ve tepe noktalarını yaklaşık -1 dBTP ile sınırlar."
 		},
 		"size": "Boyut",
 		"optimizeTargetHint": "Renkleri ve çözünürlüğü azaltarak %90 daha küçük boyutu hedefler. Gerçek boyut farklılık gösterebilir.",

@@ -381,7 +381,7 @@
 			"off": "Tắt",
 			"social": "Mạng xã hội",
 			"podcast": "Podcast",
-			"hint": "Cân bằng âm lượng theo mức mục tiêu đã chọn và giữ đỉnh dưới -1 dBTP."
+			"hint": "Đưa âm lượng về gần mức mục tiêu đã chọn và giới hạn đỉnh ở khoảng -1 dBTP."
 		},
 		"size": "Kích thước",
 		"optimizeTargetHint": "Cố gắng giảm 90% dung lượng bằng cách giảm số màu và độ phân giải. Kết quả thực tế có thể khác.",

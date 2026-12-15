@@ -371,7 +371,10 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 				targetLufs: this.loudnessTargetLufs,
 				gainDb,
 			});
-			normalizer = new LoudnessNormalizer(OFFLINE_AUDIO_SAMPLE_RATE, dbToLinear(gainDb));
+			// Too short or silent to measure (-Infinity): leave the mix untouched.
+			if (Number.isFinite(measuredLufs)) {
+				normalizer = new LoudnessNormalizer(OFFLINE_AUDIO_SAMPLE_RATE, dbToLinear(gainDb));
+			}
 			progressStart = 0.6;
 		}
 

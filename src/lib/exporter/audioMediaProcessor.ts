@@ -1,4 +1,5 @@
 import type { WebDemuxer } from "web-demuxer";
+import { downmixToStereo } from "./audioDownmix";
 import { DECODE_BACKPRESSURE_LIMIT, OFFLINE_AUDIO_SAMPLE_RATE } from "./audioProcessorShared";
 import { AudioTimelineProcessor } from "./audioTimelineProcessor";
 import { resolveMediaElementSource } from "./localMediaSource";
@@ -67,23 +68,21 @@ export class AudioMediaProcessor extends AudioTimelineProcessor {
 				output: (data: AudioData) => {
 					try {
 						const frames = data.numberOfFrames;
-						const dataChannels = Math.min(data.numberOfChannels, numChannels);
+						const srcChannels = data.numberOfChannels;
 						const format = data.format;
+						const decoded: Float32Array[] = [];
 
 						if (format?.includes("planar")) {
-							for (let ch = 0; ch < dataChannels; ch++) {
+							for (let ch = 0; ch < srcChannels; ch++) {
 								const size = data.allocationSize({
 									planeIndex: ch,
 								});
 								const bytes = new ArrayBuffer(size);
 								data.copyTo(bytes, { planeIndex: ch });
-								channelChunks[ch].push(this.rawToFloat32(bytes, format, frames));
+								decoded.push(this.rawToFloat32(bytes, format, frames));
 							}
 						} else if (format) {
 							// Interleaved format — deinterleave into per-channel arrays.
-							// Use data.numberOfChannels as stride (not capped dataChannels)
-							// since the raw buffer contains all source channels.
-							const srcChannels = data.numberOfChannels;
 							const size = data.allocationSize({ planeIndex: 0 });
 							const bytes = new ArrayBuffer(size);
 							data.copyTo(bytes, { planeIndex: 0 });
@@ -92,18 +91,21 @@ export class AudioMediaProcessor extends AudioTimelineProcessor {
 								format,
 								frames * srcChannels,
 							);
-							for (let ch = 0; ch < dataChannels; ch++) {
+							for (let ch = 0; ch < srcChannels; ch++) {
 								const chData = new Float32Array(frames);
 								for (let i = 0; i < frames; i++) {
 									chData[i] = interleaved[i * srcChannels + ch];
 								}
-								channelChunks[ch].push(chData);
+								decoded.push(chData);
 							}
 						}
 
-						// Fill missing channels with silence
-						for (let ch = dataChannels; ch < numChannels; ch++) {
-							channelChunks[ch].push(new Float32Array(frames));
+						// Surround tracks are folded into stereo instead of keeping
+						// only their first two channels.
+						const mixed = decoded.length > 2 ? downmixToStereo(decoded) : decoded;
+						for (let ch = 0; ch < numChannels; ch++) {
+							// Fill missing channels with silence
+							channelChunks[ch].push(mixed[ch] ?? new Float32Array(frames));
 						}
 
 						totalFrames += frames;

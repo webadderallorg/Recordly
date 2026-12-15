@@ -363,7 +363,7 @@
 			"off": "Desactivada",
 			"social": "Redes sociales",
 			"podcast": "Pódcast",
-			"hint": "Iguala el volumen del audio al objetivo elegido y mantiene los picos por debajo de -1 dBTP."
+			"hint": "Acerca el volumen del audio al objetivo elegido y limita los picos a unos -1 dBTP."
 		},
 		"size": "Tamaño",
 		"optimizeTargetHint": "Busca reducir el tamaño un 90% disminuyendo los colores y la resolución. El tamaño real puede variar.",

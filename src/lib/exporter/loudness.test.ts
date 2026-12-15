@@ -3,6 +3,7 @@ import {
 	computeLoudnessGainDb,
 	dbToLinear,
 	getKWeightingCoefficients,
+	interSamplePeak,
 	LoudnessMeter,
 	LoudnessNormalizer,
 	measureIntegratedLoudness,
@@ -24,6 +25,30 @@ function sine(frequency: number, amplitudeDb: number, seconds: number, sampleRat
 function peak(data: Float32Array) {
 	let max = 0;
 	for (const value of data) max = Math.max(max, Math.abs(value));
+	return max;
+}
+
+// Independent reference: 32x oversampling with a long windowed-sinc, skipping
+// the buffer edges where the reconstruction has no neighbours.
+function referenceTruePeak(data: Float32Array, factor = 32, halfTaps = 48) {
+	const kernels = Array.from({ length: factor }, (_, step) =>
+		Array.from({ length: 2 * halfTaps }, (_, index) => {
+			const distance = step / factor - (index - halfTaps + 1);
+			const x = Math.PI * distance;
+			const sinc = distance === 0 ? 1 : Math.sin(x) / x;
+			return sinc * (0.5 + 0.5 * Math.cos((Math.PI * distance) / halfTaps));
+		}),
+	);
+	let max = 0;
+	for (let frame = halfTaps; frame < data.length - halfTaps; frame += 1) {
+		for (const kernel of kernels) {
+			let value = 0;
+			for (let index = 0; index < kernel.length; index += 1) {
+				value += data[frame + index - halfTaps + 1] * kernel[index];
+			}
+			max = Math.max(max, Math.abs(value));
+		}
+	}
 	return max;
 }
 
@@ -133,6 +158,31 @@ describe("LoudnessNormalizer", () => {
 		expect(peak(left)).toBeLessThanOrEqual(dbToLinear(-1) + 1e-6);
 		expect(peak(right)).toBeLessThanOrEqual(dbToLinear(-1) + 1e-6);
 		expect(peak(left)).toBeGreaterThan(dbToLinear(-2));
+	});
+
+	it("finds inter-sample peaks of high-frequency tones", () => {
+		// 12 kHz at 48 kHz with a 45° phase: samples repeat [a, a, -a, -a] and
+		// the real waveform peaks at sqrt(2) * a between them.
+		const a = Math.SQRT1_2;
+		const data = new Float32Array(512);
+		for (let index = 0; index < data.length; index += 1) {
+			data[index] = Math.sin((2 * Math.PI * 12_000 * index) / SAMPLE_RATE + Math.PI / 4);
+		}
+		expect(peak(data)).toBeCloseTo(a, 5);
+		expect(interSamplePeak(data, 256)).toBeCloseTo(1, 2);
+	});
+
+	it("keeps the true peak of a boosted high-frequency burst near the ceiling", () => {
+		const burst = new Float32Array(SAMPLE_RATE / 20);
+		for (let index = 0; index < burst.length; index += 1) {
+			burst[index] =
+				0.03 * Math.sin((2 * Math.PI * 12_000 * index) / SAMPLE_RATE + Math.PI / 4);
+		}
+		new LoudnessNormalizer(SAMPLE_RATE, dbToLinear(30)).processInPlace([burst]);
+		// The 4x oversampled detector follows BS.1770; allow its small under-read.
+		const truePeak = referenceTruePeak(burst);
+		expect(truePeak).toBeLessThanOrEqual(dbToLinear(-1 + 0.1));
+		expect(truePeak).toBeGreaterThan(dbToLinear(-2));
 	});
 
 	it("normalizes a quiet tone close to the target loudness", () => {

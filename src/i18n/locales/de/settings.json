@@ -363,7 +363,7 @@
 			"off": "Aus",
 			"social": "Social Media",
 			"podcast": "Podcast",
-			"hint": "Gleicht die Lautstärke an das gewählte Ziel an und hält Spitzen unter -1 dBTP."
+			"hint": "Bringt die Lautstärke in Richtung des gewählten Ziels und begrenzt Spitzen auf etwa -1 dBTP."
 		},
 		"size": "Größe",
 		"optimizeTargetHint": "Strebt durch weniger Farben und geringere Auflösung eine Größenreduzierung um 90 % an. Die tatsächliche Größe kann abweichen.",

@@ -363,7 +363,7 @@
 			"off": "Uit",
 			"social": "Sociale media",
 			"podcast": "Podcast",
-			"hint": "Brengt het audiovolume naar het gekozen doel en houdt pieken onder -1 dBTP."
+			"hint": "Brengt het audiovolume richting het gekozen doel en beperkt pieken tot ongeveer -1 dBTP."
 		},
 		"size": "Grootte",
 		"optimizeTargetHint": "Streeft naar 90% kleiner door kleuren en resolutie te verminderen. De werkelijke grootte kan afwijken.",

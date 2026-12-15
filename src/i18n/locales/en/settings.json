@@ -381,7 +381,7 @@
 			"off": "Off",
 			"social": "Social",
 			"podcast": "Podcast",
-			"hint": "Evens out audio volume for the selected target and keeps peaks below -1 dBTP."
+			"hint": "Moves audio volume toward the selected target and limits peaks to about -1 dBTP."
 		},
 		"size": "Size",
 		"optimizeTargetHint": "Targets 90% smaller by reducing colors and resolution. Actual size may vary.",

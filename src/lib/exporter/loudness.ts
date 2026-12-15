@@ -228,18 +228,49 @@ export function dbToLinear(db: number): number {
 	return 10 ** (db / 20);
 }
 
-// Catmull-Rom interpolation between p1 and p2 approximates the 4x oversampled
-// waveform that true-peak meters inspect for inter-sample overs.
-function interpolatedPeak(p0: number, p1: number, p2: number, p3: number): number {
+// True-peak detection follows the 4x oversampling of ITU-R BS.1770-4 Annex 2:
+// each gap between two samples is reconstructed at 1/4, 1/2 and 3/4 with a
+// band-limited (windowed-sinc) interpolator, so high-frequency inter-sample
+// overs are seen as well as slow ones.
+const TRUE_PEAK_HALF_TAPS = 12;
+
+function buildTruePeakKernels(): Float64Array[] {
+	return [0.25, 0.5, 0.75].map((phase) => {
+		const kernel = new Float64Array(2 * TRUE_PEAK_HALF_TAPS);
+		let sum = 0;
+		for (let tap = 0; tap < kernel.length; tap += 1) {
+			// Distance from the interpolated point to sample (frame + offset).
+			const distance = phase - (tap - TRUE_PEAK_HALF_TAPS + 1);
+			const x = Math.PI * distance;
+			const sinc = distance === 0 ? 1 : Math.sin(x) / x;
+			const window =
+				0.42 +
+				0.5 * Math.cos((Math.PI * distance) / TRUE_PEAK_HALF_TAPS) +
+				0.08 * Math.cos((2 * Math.PI * distance) / TRUE_PEAK_HALF_TAPS);
+			kernel[tap] = sinc * window;
+			sum += kernel[tap];
+		}
+		for (let tap = 0; tap < kernel.length; tap += 1) kernel[tap] /= sum;
+		return kernel;
+	});
+}
+
+const TRUE_PEAK_KERNELS = buildTruePeakKernels();
+
+/**
+ * Largest reconstructed magnitude between samples `frame` and `frame + 1`
+ * (exclusive), before gain. Samples past the buffer edges repeat the edge sample.
+ */
+export function interSamplePeak(data: ArrayLike<number>, frame: number): number {
+	const last = data.length - 1;
 	let peak = 0;
-	for (const t of [0.25, 0.5, 0.75]) {
-		const t2 = t * t;
-		const value =
-			0.5 *
-			(2 * p1 +
-				(-p0 + p2) * t +
-				(2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
-				(-p0 + 3 * p1 - 3 * p2 + p3) * t2 * t);
+	for (const kernel of TRUE_PEAK_KERNELS) {
+		let value = 0;
+		for (let tap = 0; tap < kernel.length; tap += 1) {
+			const index = Math.min(last, Math.max(0, frame + tap - TRUE_PEAK_HALF_TAPS + 1));
+			const sample = data[index];
+			value += (Number.isFinite(sample) ? sample : 0) * kernel[tap];
+		}
 		peak = Math.max(peak, Math.abs(value));
 	}
 	return peak;
@@ -247,8 +278,9 @@ function interpolatedPeak(p0: number, p1: number, p2: number, p3: number): numbe
 
 /**
  * Applies a static gain followed by a zero-latency look-ahead peak limiter.
- * The gain envelope ramps down before peaks inside each buffer and releases
- * smoothly across buffers, so output never exceeds the ceiling.
+ * Peaks are detected on the 4x-oversampled signal (true peak), and the gain
+ * envelope ramps down before them inside each buffer and releases smoothly
+ * across buffers, so output stays at about the ceiling or below.
  */
 export class LoudnessNormalizer {
 	private readonly ceiling: number;
@@ -272,28 +304,32 @@ export class LoudnessNormalizer {
 		const frameCount = channels[0]?.length ?? 0;
 		if (frameCount === 0) return;
 		const { ceiling, gain } = this;
-		const required = new Float32Array(frameCount);
+		const required = new Float32Array(frameCount).fill(1);
+		// Inter-sample peaks only matter near the ceiling; the oversampled check
+		// runs only where a neighbouring sample is already within 6 dB of it.
 		const interpolationThreshold = ceiling * 0.5;
 
-		for (let frame = 0; frame < frameCount; frame += 1) {
-			let peak = 0;
-			for (const data of channels) {
+		for (const data of channels) {
+			for (let frame = 0; frame < frameCount; frame += 1) {
 				const current = Math.abs(data[frame] * gain);
-				const next = Math.abs((data[Math.min(frameCount - 1, frame + 1)] ?? 0) * gain);
-				peak = Math.max(peak, current);
-				if (Math.max(current, next) > interpolationThreshold) {
-					peak = Math.max(
-						peak,
-						interpolatedPeak(
-							data[Math.max(0, frame - 1)] * gain,
-							data[frame] * gain,
-							data[Math.min(frameCount - 1, frame + 1)] * gain,
-							data[Math.min(frameCount - 1, frame + 2)] * gain,
-						),
-					);
+				const next = frame + 1 < frameCount ? Math.abs(data[frame + 1] * gain) : 0;
+				let gap = 0;
+				if (frame + 1 < frameCount && Math.max(current, next) > interpolationThreshold) {
+					gap = interSamplePeak(data, frame) * Math.abs(gain);
+				}
+				const peak = Number.isFinite(current) ? current : 0;
+				if (peak > ceiling) required[frame] = Math.min(required[frame], ceiling / peak);
+				if (gap > ceiling) {
+					// The reconstructed peak depends on every sample under the
+					// interpolator, so all of them get at least this reduction.
+					const ratio = ceiling / gap;
+					const first = Math.max(0, frame - TRUE_PEAK_HALF_TAPS + 1);
+					const last = Math.min(frameCount - 1, frame + TRUE_PEAK_HALF_TAPS);
+					for (let index = first; index <= last; index += 1) {
+						if (ratio < required[index]) required[index] = ratio;
+					}
 				}
 			}
-			required[frame] = peak > ceiling ? ceiling / peak : 1;
 		}
 
 		// Backward pass: start reducing gain up to one look-ahead window early.
