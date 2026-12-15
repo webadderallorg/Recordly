@@ -2,19 +2,19 @@ import { RecordlyLegalDocument as Legal } from "./RecordlyLegalDocument";
 
 export const termsTitle = "Terms of service";
 export const termsDescription =
-	"The terms for Recordly accounts, cloud sharing and Plus subscriptions.";
+	"The terms for Recordly accounts, cloud sharing, desktop licences and Plus subscriptions.";
 
 export default function TermsOfService() {
 	return (
-		<Legal title={termsTitle} description={termsDescription}>
+		<Legal revision="2026-12-15" title={termsTitle} description={termsDescription}>
 			<h2>1. Scope and agreement</h2>
 			<p>
 				These terms govern the hosted Recordly services provided by Recordly. Read them
 				together with the <a href="/privacy">privacy policy</a> and{" "}
 				<a href="/billing">billing and refund policy</a> before using a hosted account or
-				purchasing Cloud. The open-source desktop software remains governed by its
-				applicable software licences; these terms do not remove rights granted by those
-				licences.
+				purchasing Plus or a desktop licence. The open-source desktop software remains
+				governed by its applicable software licences; these terms do not remove rights
+				granted by those licences.
 			</p>
 			<p>
 				You must have the authority and legal capacity to agree to these terms. If you need
@@ -67,19 +67,41 @@ export default function TermsOfService() {
 			<p>
 				<strong>Desktop licences.</strong> You may use the official Recordly 2.0 desktop
 				binary for personal, non-commercial purposes free of charge. Each person using it
-				commercially must be covered by an active Recordly Plus subscription. The licence
-				accompanying that build governs its use. Recordly’s published source code and
-				self-built versions remain available under GNU AGPLv3, which permits commercial
-				use without Plus. Previously released AGPL builds retain their existing licence.
+				commercially needs a desktop licence covering the device and version or an active
+				Recordly Plus subscription. The licence accompanying that build governs its use.
+				Recordly’s published source code and self-built versions remain available under GNU
+				AGPLv3, which permits commercial use without Plus. Previously released AGPL builds
+				retain their existing licence.
 			</p>
 			<p>
 				Commercial use means use by or for a business, government body or other
 				organisation, or by an individual as part of paid work. It includes client projects,
 				product demos, marketing, sales, training and customer-support content. When Plus
-				ends, you need active Plus coverage to do further commercial work in the official
-				binary, including work on existing projects. You may continue to use recordings
-				and exports you lawfully created while covered.
+				ends, you need a covering desktop licence or renewed Plus coverage to do further
+				commercial work in the official binary, including work on existing projects. You may
+				continue to use recordings and exports you lawfully created while covered.
 			</p>
+			<h3>One-time desktop licences</h3>
+			<p>
+				A one-time purchase of US$69 covers one device. Volume discounts apply to additional
+				devices as shown at checkout. The buyer receives one activation and an email with a
+				single-use link for each additional device. Each link permanently assigns that
+				licence to the account that redeems it. You can transfer an activation between your
+				computers, with one activated device per licence.
+			</p>
+			<p>
+				You can use covered versions for commercial work indefinitely. Coverage includes
+				feature releases before the first anniversary of payment. Transferring or redeeming
+				a licence does not restart that period. A desktop licence does not include Plus
+				cloud storage or renew automatically.
+			</p>
+			<p>
+				A full refund revokes all desktop licences and gift links from that order, including
+				redeemed gifts. We review partial refunds individually. A payment dispute can
+				suspend the order during review. This does not affect rights that cannot be excluded
+				under applicable law.
+			</p>
+			<h3>Cloud retention</h3>
 			<p>
 				Cloud recordings have no scheduled expiry while Plus is active. A verified upgrade
 				also protects eligible recordings still stored at the time of upgrade. When Plus

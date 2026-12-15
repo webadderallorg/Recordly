@@ -1,7 +1,7 @@
-import { LEGAL_VERSION, legalDetails, legalReady } from "./config";
+import { legalDetails, legalReady } from "./config";
 import { RecordlyLegalFooter, RecordlyLegalHeader } from "./RecordlyLegalNavigation";
 
-export function RecordlyLegalDocument({ title, description, children }) {
+export function RecordlyLegalDocument({ title, description, children, revision }) {
 	return (
 		<div className="policy-site">
 			<a className="skip" href="#policy-content">
@@ -32,8 +32,8 @@ export function RecordlyLegalDocument({ title, description, children }) {
 						</p>
 					</section>
 					<p className="policy-version">
-						Version {LEGAL_VERSION}
-						{legalReady && ` · Effective ${legalDetails.effectiveDate}`}
+						Version {revision}
+						{legalReady && ` · Effective ${revision}`}
 					</p>
 				</article>
 			</main>
