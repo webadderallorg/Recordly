@@ -44,7 +44,12 @@ export interface CloudBillingUsage {
 	storageLimitBytes: number | null;
 }
 
-export interface CloudBillingResult {
+interface LicensePreview {
+	/** Informational only. Never a valid checkout interval or entitlement. */
+	licensePreviewUsdCents?: number;
+}
+
+export interface CloudBillingResult extends LicensePreview {
 	success: boolean;
 	httpStatus?: number;
 	billing?: CloudBillingStatus;
@@ -103,7 +108,7 @@ function parsePrices(value: unknown): CloudBillingPrice[] {
 	});
 }
 
-export function parseCloudBillingCatalog(result: unknown): {
+export function parseCloudBillingCatalog(result: unknown): LicensePreview & {
 	prices: CloudBillingPrice[];
 	limits: CloudBillingLimits;
 } {
@@ -128,7 +133,14 @@ export function parseCloudBillingCatalog(result: unknown): {
 		limits.plusMaxRecordingBytes < limits.freeMaxRecordingBytes
 	)
 		throw new Error("Could not verify plan limits.");
+	const cents = value.licensePreviewUsdCents;
 	return {
+		...(typeof cents === "number" &&
+		Number.isSafeInteger(cents) &&
+		cents > 0 &&
+		cents < 100_000_000
+			? { licensePreviewUsdCents: cents }
+			: {}),
 		prices: parsePrices(value.prices),
 		limits: {
 			freeRecordingLimit: limits.freeRecordingLimit,

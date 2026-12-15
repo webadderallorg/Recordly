@@ -285,3 +285,36 @@ it("shows the active plan heading even when pricing was opened from a feature", 
 	expect(all).not.toContain("Get Plus to share");
 	expect(all).not.toContain("For professionals and small teams");
 });
+
+it.each([
+	undefined,
+	7200,
+])("offers only the verified Plus rate with Desktop preview %s", async (licensePreviewUsdCents) => {
+	const { CloudPlanPicker } = await import("./CloudPlanPicker");
+	state.billing.catalog = {
+		prices: [price, yearly],
+		limits: { plusMaxRecordingBytes: 1e10 },
+		licensePreviewUsdCents,
+	};
+	state.billing.billingInterval = "yearly";
+	billing({
+		checkoutAvailable: true,
+		checkoutIntervals: ["monthly", "yearly"],
+		prices: [price, { ...yearly, unitAmount: yearly.unitAmount + 1 }],
+	});
+	const tree = SplitPricingModal({ onSignIn: vi.fn() });
+	function findPlans(node: ReactNode): unknown {
+		if (Array.isArray(node)) return node.map(findPlans).find(Boolean);
+		if (!isValidElement<{ children?: ReactNode }>(node)) return undefined;
+		return node.type === CloudPlanPicker ? node.props : findPlans(node.props.children);
+	}
+	expect(findPlans(tree)).toMatchObject({
+		prices: [price],
+		value: "monthly",
+		licenseCents: licensePreviewUsdCents ?? 6900,
+	});
+	primary(tree)?.onPress();
+	expect(state.startBilling).toHaveBeenCalledWith("checkout", "monthly");
+	state.billing.officialRelease = false;
+	expect(findPlans(SplitPricingModal({ onSignIn: vi.fn() }))).toBeUndefined();
+});

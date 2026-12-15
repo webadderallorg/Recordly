@@ -79,6 +79,7 @@
 		"@fix-webm-duration/fix": "^1.0.1",
 		"@heroui/react": "^3.2.6",
 		"@heroui/styles": "^3.2.6",
+		"@number-flow/react": "^0.6.2",
 		"@phosphor-icons/react": "^2.1.10",
 		"@playwright/test": "^1.63.0",
 		"@solar-icons/react": "^2.3.0",
