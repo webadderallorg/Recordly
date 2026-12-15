@@ -19,6 +19,7 @@ export function DesktopLicenseCard() {
 	function updates(seconds: number) {
 		return t("keyUpdates", "Updates before {{date}}", {
 			date: new Date(seconds * 1000).toLocaleString(locale, {
+				dateStyle: "long",
 				timeStyle: "long",
 				timeZone: "UTC",
 			}),
