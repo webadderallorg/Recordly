@@ -51,7 +51,7 @@
 		"speedUp": "Speed up idle parts",
 		"cut": "Cut idle parts",
 		"noTelemetry": "No cursor activity data for this recording",
-		"noneFound": "No idle parts longer than {{seconds}} s found",
+		"noneFound": "No idle parts longer than {{seconds}} s found in normal-speed clips",
 		"spedUpCount": "Sped up {{count}} idle part(s) to {{speed}}×",
 		"cutCount": "Cut {{count}} idle part(s)"
 	}

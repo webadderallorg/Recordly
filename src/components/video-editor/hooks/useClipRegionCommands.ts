@@ -327,13 +327,18 @@ export function useClipRegionCommands({
 				idleRanges,
 				mode,
 				speed,
+				excludedRanges: speedRegions,
 				createId: () => `clip-${nextClipIdRef.current++}`,
 			});
 			if (!plan) {
 				toast.info(
-					t("timeline.idle.noneFound", "No idle parts longer than {{seconds}} s found", {
-						seconds: DEFAULT_IDLE_MIN_DURATION_MS / 1000,
-					}),
+					t(
+						"timeline.idle.noneFound",
+						"No idle parts longer than {{seconds}} s found in normal-speed clips",
+						{
+							seconds: DEFAULT_IDLE_MIN_DURATION_MS / 1000,
+						},
+					),
 				);
 				return;
 			}
@@ -347,11 +352,15 @@ export function useClipRegionCommands({
 			setAudioRegions((current) => rippleRegionAnchors(current, splitClips, next));
 			setSourceAudioTrackSettingsByClip((current) => {
 				const updated = { ...current };
+				const nextIds = new Set(next.map((clip) => clip.id));
 				for (const [id, parentId] of Object.entries(parentIds)) {
 					if (id === parentId) continue;
-					// Undo can reuse IDs; a new piece must never inherit stale overrides.
+					// Undo can reuse IDs; a new piece must never inherit stale overrides,
+					// and a cut piece must not leave one behind for a later clip.
 					delete updated[id];
-					if (current[parentId]) updated[id] = structuredClone(current[parentId]);
+					if (current[parentId] && nextIds.has(id)) {
+						updated[id] = structuredClone(current[parentId]);
+					}
 				}
 				for (const parentId of new Set(Object.values(parentIds))) {
 					if (!next.some((clip) => clip.id === parentId)) delete updated[parentId];

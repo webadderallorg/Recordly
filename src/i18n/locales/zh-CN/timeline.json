@@ -51,7 +51,7 @@
 		"speedUp": "加速空闲片段",
 		"cut": "剪掉空闲片段",
 		"noTelemetry": "此录制没有光标活动数据",
-		"noneFound": "未找到超过 {{seconds}} 秒的空闲片段",
+		"noneFound": "正常速度的片段中未找到超过 {{seconds}} 秒的空闲部分",
 		"spedUpCount": "已将 {{count}} 个空闲片段加速至 {{speed}}×",
 		"cutCount": "已剪掉 {{count}} 个空闲片段"
 	}

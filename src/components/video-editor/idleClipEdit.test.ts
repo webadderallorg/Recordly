@@ -246,6 +246,24 @@ describe("planIdleClipEdit", () => {
 		]);
 	});
 
+	it("never snaps an idle piece over excluded footage", () => {
+		const excludedRanges = [
+			{ startMs: 0, endMs: 100 },
+			{ startMs: 19_900, endMs: 20_000 },
+		];
+		const plan = planIdleClipEdit({
+			clipRegions: [clip],
+			idleRanges: subtractRanges([{ startMs: 0, endMs: 20_000 }], excludedRanges),
+			mode: "cut",
+			excludedRanges,
+			createId: createIdFactory(),
+		});
+		expect(plan?.clipRegions).toEqual([
+			{ id: "clip-1", startMs: 0, endMs: 100, sourceStartMs: 0, speed: 1 },
+			{ id: "clip-101", startMs: 100, endMs: 200, sourceStartMs: 19_900, speed: 1 },
+		]);
+	});
+
 	it("returns null when nothing is idle or a cut would remove everything", () => {
 		const createId = createIdFactory();
 		expect(

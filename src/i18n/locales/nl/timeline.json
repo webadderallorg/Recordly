@@ -51,7 +51,7 @@
 		"speedUp": "Inactieve delen versnellen",
 		"cut": "Inactieve delen knippen",
 		"noTelemetry": "Geen cursoractiviteitsgegevens voor deze opname",
-		"noneFound": "Geen inactieve delen langer dan {{seconds}} s gevonden",
+		"noneFound": "Geen inactieve delen langer dan {{seconds}} s gevonden in clips op normale snelheid",
 		"spedUpCount": "Inactieve delen versneld naar {{speed}}×: {{count}}",
 		"cutCount": "Inactieve delen geknipt: {{count}}"
 	}

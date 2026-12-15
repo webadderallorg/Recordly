@@ -51,7 +51,7 @@
 		"speedUp": "Acelerar partes inactivas",
 		"cut": "Cortar partes inactivas",
 		"noTelemetry": "No hay datos de actividad del cursor para esta grabación",
-		"noneFound": "No se encontraron partes inactivas de más de {{seconds}} s",
+		"noneFound": "No se encontraron partes inactivas de más de {{seconds}} s en clips a velocidad normal",
 		"spedUpCount": "Partes inactivas aceleradas a {{speed}}×: {{count}}",
 		"cutCount": "Partes inactivas cortadas: {{count}}"
 	}

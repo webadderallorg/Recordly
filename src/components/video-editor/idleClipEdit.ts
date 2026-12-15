@@ -79,8 +79,12 @@ function isInteraction(sample: CursorTelemetryPoint): boolean {
 
 /**
  * Find source-time stretches with no cursor movement, clicks or cursor visibility
- * changes (macOS hides the pointer while typing) that last at least `minIdleMs`.
- * Edges next to activity keep `edgeMarginMs` of normal-speed footage.
+ * changes that last at least `minIdleMs`. Edges next to activity keep
+ * `edgeMarginMs` of normal-speed footage.
+ *
+ * Keyboard input is not recorded, and only the Linux portal telemetry records
+ * pointer visibility, so typing with a still pointer counts as idle on macOS and
+ * Windows. The edit is a single undo step.
  */
 export function detectIdleRanges(
 	samples: CursorTelemetryPoint[],
@@ -184,9 +188,14 @@ export function planIdleClipEdit(params: {
 	idleRanges: TimeRange[];
 	mode: IdleClipEditMode;
 	speed?: number;
+	/** Source ranges that must keep their footage (e.g. legacy speed regions). */
+	excludedRanges?: TimeRange[];
 	createId: () => string;
 }): IdleClipEditPlan | null {
 	const { clipRegions, mode, createId } = params;
+	const excludedRanges = mergeRanges(params.excludedRanges ?? []);
+	const overlapsExcluded = (startMs: number, endMs: number) =>
+		excludedRanges.some((range) => range.startMs < endMs && range.endMs > startMs);
 	const speed = params.speed ?? DEFAULT_IDLE_SPEED;
 	if (mode === "speed" && (!Number.isFinite(speed) || speed <= 1)) return null;
 	const idleRanges = mergeRanges(params.idleRanges);
@@ -206,9 +215,17 @@ export function planIdleClipEdit(params: {
 				let startMs = Math.max(range.startMs, cursor);
 				let endMs = Math.min(range.endMs, sourceEndMs);
 				if (endMs - startMs < MIN_IDLE_PIECE_MS) continue;
-				// Avoid leaving slivers of normal-speed footage at the clip edges.
-				if (startMs - cursor < MIN_IDLE_PIECE_MS) startMs = cursor;
-				if (sourceEndMs - endMs < MIN_IDLE_PIECE_MS) endMs = sourceEndMs;
+				// Avoid leaving slivers of normal-speed footage at the clip edges,
+				// unless the sliver is footage that must be kept.
+				if (startMs - cursor < MIN_IDLE_PIECE_MS && !overlapsExcluded(cursor, startMs)) {
+					startMs = cursor;
+				}
+				if (
+					sourceEndMs - endMs < MIN_IDLE_PIECE_MS &&
+					!overlapsExcluded(endMs, sourceEndMs)
+				) {
+					endMs = sourceEndMs;
+				}
 				if (startMs > cursor) pieces.push({ startMs: cursor, endMs: startMs, idle: false });
 				pieces.push({ startMs, endMs, idle: true });
 				cursor = endMs;
