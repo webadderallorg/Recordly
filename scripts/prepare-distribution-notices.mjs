@@ -259,10 +259,11 @@ export async function prepareDistributionNotices({
 	const metadata = JSON.parse(await readFile(path.join(projectDir, "package.json"), "utf8"));
 	const { RECORDLY_DESKTOP_PUBLIC_KEY: pem, RECORDLY_DESKTOP_FEATURE_AT: timestamp } =
 		process.env;
-	if (releaseProfile === "official" && (pem !== undefined || timestamp !== undefined)) {
+	if (releaseProfile === "official" && (pem || timestamp)) {
 		const featureAt = Number(timestamp);
 		if (
 			!pem?.startsWith("-----BEGIN PUBLIC KEY-----") ||
+			!/^\d{10}$/.test(timestamp ?? "") ||
 			!Number.isSafeInteger(featureAt) ||
 			featureAt <= 0
 		)

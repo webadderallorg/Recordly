@@ -12,6 +12,6 @@ Run `node --test services/desktop-license/registry.test.mjs` for local fixtures.
 
 ## Official checkout
 
-Official builds accept a PEM Ed25519 public key in `RECORDLY_DESKTOP_PUBLIC_KEY` and the release’s feature timestamp in UTC seconds in `RECORDLY_DESKTOP_FEATURE_AT`. Supply both during distribution notice preparation. The private signing key stays on the hosted service. Without the public metadata the app remains in preview mode.
+Official builds accept a PEM Ed25519 public key in `RECORDLY_DESKTOP_PUBLIC_KEY` and the release’s feature timestamp in UTC seconds in `RECORDLY_DESKTOP_FEATURE_AT`. Set both as repository variables for the official build and release workflows or supply them as environment variables locally. Keep the feature timestamp unchanged for maintenance rebuilds. The private signing key stays on the hosted service. Without the public metadata the app remains in preview mode.
 
 The authenticated status must advertise `desktopOffer: "usd69-v1"`. A verified receipt or a signature over `recordly.desktop.checkout.v1:<account>:<device>` confirms compatibility with the configured service. Desktop checkout posts only the device count and quoted total in USD cents to `/api/billing/desktop/checkout`. The service recomputes the total. Only a signed receipt enables desktop access.

@@ -154,7 +154,10 @@ export function BillingSessionProvider({
 		action: "checkout" | "portal" | "desktop";
 	} | null>(null);
 	const [checkoutInterval, setCheckoutInterval] = useState<CloudBillingInterval | null>(null);
-	const [desktopCheckout, setDesktopCheckout] = useState<AccountOwner | null>(null);
+	const [desktopCheckout, setDesktopCheckout] = useState<{
+		owner: AccountOwner;
+		until: number;
+	} | null>(null);
 	const [pollUntil, setPollUntil] = useState(0);
 	useEffect(() => {
 		let cancelled = false;
@@ -501,13 +504,13 @@ export function BillingSessionProvider({
 	const syncDesktop = desktopLicense.run;
 	useEffect(() => {
 		if (!desktopCheckout) return;
-		if (desktopCheckout !== accountKey) {
+		if (desktopCheckout.owner !== accountKey) {
 			setDesktopCheckout(null);
 			return;
 		}
 		let cancelled = false;
 		let timer: number;
-		const end = Date.now() + 120000;
+		const end = desktopCheckout.until;
 		const poll = async () => {
 			const result = await syncDesktop("sync", undefined, false);
 			if (cancelled) return;
@@ -597,7 +600,7 @@ export function BillingSessionProvider({
 						),
 				);
 			if (action === "desktop") {
-				setDesktopCheckout(accountKey);
+				setDesktopCheckout({ owner: accountKey, until: Date.now() + 120_000 });
 				setPricingOpen(false);
 			}
 			if (action === "checkout") {
