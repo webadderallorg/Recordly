@@ -19,7 +19,13 @@ import { useScopedT } from "../../contexts/I18nContext";
 import { getArrowComponent } from "./ArrowSvgs";
 import { AnnotationTextSettings } from "./settings/AnnotationTextSettings";
 import { useScrollFade } from "./settings/useScrollFade";
-import type { AnnotationRegion, AnnotationType, ArrowDirection, FigureData } from "./types";
+import type {
+	AnnotationRegion,
+	AnnotationType,
+	ArrowDirection,
+	BlurMode,
+	FigureData,
+} from "./types";
 
 interface AnnotationSettingsPanelProps {
 	annotation: AnnotationRegion;
@@ -28,6 +34,7 @@ interface AnnotationSettingsPanelProps {
 	onStyleChange: (style: Partial<AnnotationRegion["style"]>) => void;
 	onFigureDataChange?: (figureData: FigureData) => void;
 	onBlurIntensityChange?: (intensity: number) => void;
+	onBlurModeChange?: (mode: BlurMode) => void;
 	onBlurColorChange?: (color: string) => void;
 	onDelete: () => void;
 }
@@ -52,11 +59,14 @@ export function AnnotationSettingsPanel({
 	onStyleChange,
 	onFigureDataChange,
 	onBlurIntensityChange,
+	onBlurModeChange,
 	onBlurColorChange,
 	onDelete,
 }: AnnotationSettingsPanelProps) {
 	const te = useScopedT("editing");
 	const t = useScopedT("editor");
+	const strengthLabelKey =
+		annotation.blurMode === "pixelate" ? "annotations.pixelSize" : "annotations.blurStrength";
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const scrollFade = useScrollFade(scrollRef);
@@ -350,16 +360,34 @@ export function AnnotationSettingsPanel({
 						{annotation.type === "blur" && (
 							<div className="space-y-4">
 								<div className="flex flex-col items-center">
+									<ChoiceGroup
+										aria-label={t("annotations.maskStyle")}
+										value={annotation.blurMode ?? "blur"}
+										onValueChange={(value) =>
+											onBlurModeChange?.(value as BlurMode)
+										}
+										className="mb-5 grid w-full grid-cols-2 gap-2"
+									>
+										<ChoiceItem value="blur" className="min-w-0 px-1 text-xs">
+											{t("annotations.maskBlur")}
+										</ChoiceItem>
+										<ChoiceItem
+											value="pixelate"
+											className="min-w-0 px-1 text-xs"
+										>
+											{t("annotations.maskPixelate")}
+										</ChoiceItem>
+									</ChoiceGroup>
 									<div className="w-full space-y-5">
 										<div className="flex items-center justify-between">
 											<span className="text-sm font-medium text-foreground">
-												{t("annotations.blurStrength", undefined, {
+												{t(strengthLabelKey, undefined, {
 													strength: annotation.blurIntensity ?? 20,
 												})}
 											</span>
 										</div>
 										<Slider
-											aria-label={t("annotations.blurStrength", undefined, {
+											aria-label={t(strengthLabelKey, undefined, {
 												strength: annotation.blurIntensity ?? 20,
 											})}
 											value={[annotation.blurIntensity ?? 20]}

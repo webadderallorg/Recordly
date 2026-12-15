@@ -1,9 +1,11 @@
 import { Container, Sprite } from "pixi.js";
 import {
 	type CursorClickEffectStyle,
+	type CursorPerButtonClickEffects,
 	type CursorStyle,
 	type CursorTelemetryPoint,
 	normalizeCursorClickEffectColor,
+	normalizeCursorPerButtonClickEffects,
 } from "../types";
 import { prepareCinematicCursorTelemetry } from "./cinematicCursorTelemetry";
 import {
@@ -11,7 +13,7 @@ import {
 	getCursorStyleAsset,
 	getStatefulCursorAsset,
 } from "./cursorAssetRegistry";
-import { drawClickEffectGraphics } from "./cursorClickEffects";
+import { drawClickEffectGraphics, resolveRenderClickEffect } from "./cursorClickEffects";
 import {
 	type CursorIdleHideSettings,
 	getCursorIdleAppearance,
@@ -38,7 +40,11 @@ import {
 	isSingleCursorStyle,
 	isStatefulCursorStyle,
 } from "./cursorRenderConfig";
-import { getCursorViewportScale } from "./cursorScale";
+import {
+	getCursorViewportScale,
+	getCursorZoomCompensation,
+	normalizeCursorZoomScaling,
+} from "./cursorScale";
 import { computeCursorSwayRotation } from "./cursorSway";
 import { type CursorViewportRect, projectCursorPositionToViewport } from "./cursorViewport";
 import { getCursorVisualState } from "./cursorVisualState";
@@ -63,12 +69,16 @@ export class PixiCursorOverlay {
 	private cursorVisible = false;
 	private swayRotation = 0;
 	private swaySpring = createSpringState(0);
+	private cameraScale = 1;
 
 	constructor(config: Partial<CursorRenderConfig> = {}) {
 		this.config = {
 			...DEFAULT_CURSOR_CONFIG,
 			...config,
 			idleHide: normalizeCursorIdleHideSettings(config.idleHide),
+			zoomScaling: normalizeCursorZoomScaling(
+				config.zoomScaling ?? DEFAULT_CURSOR_CONFIG.zoomScaling,
+			),
 			springTuning: {
 				...DEFAULT_CURSOR_CONFIG.springTuning,
 				...config.springTuning,
@@ -84,6 +94,16 @@ export class PixiCursorOverlay {
 
 	setDotRadius(dotRadius: number) {
 		this.config.dotRadius = dotRadius;
+	}
+
+	/**
+	 * Tells the overlay how much its parent camera container is scaled for the
+	 * frame about to be drawn, so the cursor can keep its on-screen size (or
+	 * only partly follow the zoom, see setZoomScaling) instead of growing with
+	 * every zoom-in.
+	 */
+	setCameraScale(cameraScale: number) {
+		this.cameraScale = Number.isFinite(cameraScale) && cameraScale > 0 ? cameraScale : 1;
 	}
 
 	setSmoothingFactor(smoothingFactor: number) {
@@ -128,6 +148,11 @@ export class PixiCursorOverlay {
 		this.config.clickEffectColor = normalizeCursorClickEffectColor(clickEffectColor);
 	}
 
+	setPerButtonClickEffects(perButtonClickEffects: CursorPerButtonClickEffects) {
+		this.config.perButtonClickEffects =
+			normalizeCursorPerButtonClickEffects(perButtonClickEffects);
+	}
+
 	setClickEffectScale(clickEffectScale: number) {
 		this.config.clickEffectScale = clamp(clickEffectScale, 0.5, 2);
 	}
@@ -146,6 +171,42 @@ export class PixiCursorOverlay {
 
 	setSway(sway: number) {
 		this.config.sway = clamp(sway, 0, 2);
+	}
+
+	setZoomScaling(zoomScaling: number) {
+		const previous = getCursorZoomCompensation(this.cameraScale, this.config.zoomScaling);
+		this.config.zoomScaling = normalizeCursorZoomScaling(zoomScaling);
+		const next = getCursorZoomCompensation(this.cameraScale, this.config.zoomScaling);
+		if (next === previous || this.lastRenderedTimeMs === null) return;
+
+		// The paused ticker preserves the exact frame. Resize its existing sprites in
+		// place so the camera, cursor springs and click animation keep their pose.
+		const {
+			cursorSprites,
+			cursorShadowSprites,
+			customCursorSprite,
+			customCursorShadowSprite,
+			clickRingGraphics,
+			cursorIdleBlurFilter,
+		} = this.visuals;
+		clickRingGraphics.scale.set(next);
+		// The idle fade blurs relative to the cursor height, so it scales with it.
+		if (cursorIdleBlurFilter.enabled) {
+			cursorIdleBlurFilter.strength *= next / previous;
+		}
+		const resize = (sprite: Sprite, shadow = false) => {
+			if (!sprite.visible) return;
+			sprite.width *= next / previous;
+			sprite.height *= next / previous;
+			if (shadow) {
+				sprite.x += CURSOR_SHADOW_OFFSET_X * (next - previous);
+				sprite.y += CURSOR_SHADOW_OFFSET_Y * (next - previous);
+			}
+		};
+		resize(customCursorSprite);
+		resize(customCursorShadowSprite, true);
+		for (const sprite of Object.values(cursorSprites)) resize(sprite);
+		for (const shadow of Object.values(cursorShadowSprites)) resize(shadow, true);
 	}
 
 	setIdleHideSettings(settings: CursorIdleHideSettings) {
@@ -219,22 +280,37 @@ export class PixiCursorOverlay {
 
 		const projectedTarget = projectCursorPositionToViewport(target, viewport.sourceCrop);
 
+		const zoomCompensation = getCursorZoomCompensation(
+			this.cameraScale,
+			this.config.zoomScaling,
+		);
 		const h =
 			this.config.dotRadius *
-			getCursorViewportScale(viewport.width, this.config.minViewportScale);
-		const { cursorType, clickSample, isPressed, clickBounceProgress, clickProgress } =
-			getCursorVisualState(
-				samples,
-				timeMs,
-				this.config.clickBounceDuration,
-				this.config.clickEffectDurationMs,
-				this.config.style,
-				this.config.clickBounce,
-				this.config.clickEffect,
-			);
+			getCursorViewportScale(viewport.width, this.config.minViewportScale) *
+			zoomCompensation;
+		const shadowOffsetX = CURSOR_SHADOW_OFFSET_X * zoomCompensation;
+		const shadowOffsetY = CURSOR_SHADOW_OFFSET_Y * zoomCompensation;
+		const {
+			cursorType,
+			clickSample,
+			clickButton,
+			isPressed,
+			clickBounceProgress,
+			clickProgress,
+		} = getCursorVisualState(
+			samples,
+			timeMs,
+			this.config.clickBounceDuration,
+			this.config.clickEffectDurationMs,
+			this.config.style,
+			this.config.clickBounce,
+			this.config.clickEffect,
+			(button) => resolveRenderClickEffect(this.config, button),
+		);
+		const clickEffect = resolveRenderClickEffect(this.config, clickButton);
 		const projectedClickSample = clickSample
 			? projectCursorPositionToViewport(
-					isPressed && this.config.clickEffect !== "burst" ? target : clickSample,
+					isPressed && clickEffect.effect !== "burst" ? target : clickSample,
 					viewport.sourceCrop,
 				)
 			: null;
@@ -248,7 +324,7 @@ export class PixiCursorOverlay {
 				: viewport.y + projectedTarget.cy * viewport.height;
 		const shouldShowCursorSprite = visible && projectedTarget.visible;
 		const shouldDrawClickEffect =
-			this.config.clickEffect !== "none" &&
+			clickEffect.effect !== "none" &&
 			clickProgress > 0 &&
 			Boolean(projectedClickSample?.visible);
 
@@ -313,7 +389,7 @@ export class PixiCursorOverlay {
 
 		const bounceScale = Math.max(
 			0.72,
-			1 - Math.sin(clickBounceProgress * Math.PI) * (0.08 * this.config.clickBounce),
+			1 - Math.sin(clickBounceProgress * Math.PI) * (0.08 * clickEffect.bounce),
 		);
 		const scaledH = h * getCursorStyleSizeMultiplier(this.config.style);
 		const idle = getCursorIdleAppearance(
@@ -327,20 +403,26 @@ export class PixiCursorOverlay {
 		if (idleBlur.enabled) idleBlur.strength = idle.blurPx;
 		const swayRotation = this.updateCursorSway(px, py, timeMs, shouldFreezeCursorMotion);
 
-		if (isPressed && this.config.clickEffect !== "burst") {
+		if (isPressed && clickEffect.effect !== "burst") {
 			clickEffectPx = px;
 			clickEffectPy = py;
 		}
+		// Draw the effect at its unzoomed size around the origin, then scale the
+		// whole graphic so the fixed minimum radii and stroke widths in
+		// drawClickEffectGraphics are compensated for the camera zoom too.
+		const clickRingGraphics = this.visuals.clickRingGraphics;
+		clickRingGraphics.position.set(clickEffectPx, clickEffectPy);
+		clickRingGraphics.scale.set(zoomCompensation);
 		drawClickEffectGraphics(
-			this.visuals.clickRingGraphics,
-			this.config.clickEffect,
-			clickEffectPx,
-			clickEffectPy,
-			scaledH,
+			clickRingGraphics,
+			clickEffect.effect,
+			0,
+			0,
+			scaledH / zoomCompensation,
 			clickProgress,
-			this.config.clickEffectScale,
-			this.config.clickEffectOpacity,
-			this.config.clickEffectColor,
+			clickEffect.scale,
+			clickEffect.opacity,
+			clickEffect.color,
 		);
 
 		const spriteKey = (
@@ -374,7 +456,7 @@ export class PixiCursorOverlay {
 			if (shadowSprite) {
 				shadowSprite.height = scaledH * bounceScale;
 				shadowSprite.width = scaledH * bounceScale * asset.aspectRatio;
-				shadowSprite.position.set(px + CURSOR_SHADOW_OFFSET_X, py + CURSOR_SHADOW_OFFSET_Y);
+				shadowSprite.position.set(px + shadowOffsetX, py + shadowOffsetY);
 				shadowSprite.rotation = swayRotation;
 			}
 
@@ -406,8 +488,8 @@ export class PixiCursorOverlay {
 				this.visuals.customCursorShadowSprite.height = drawHeight;
 				this.visuals.customCursorShadowSprite.width = drawHeight * asset.aspectRatio;
 				this.visuals.customCursorShadowSprite.position.set(
-					px + CURSOR_SHADOW_OFFSET_X,
-					py + CURSOR_SHADOW_OFFSET_Y,
+					px + shadowOffsetX,
+					py + shadowOffsetY,
 				);
 				this.visuals.customCursorShadowSprite.rotation = swayRotation;
 			}

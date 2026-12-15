@@ -19,7 +19,16 @@ export function usePreviewRedactionState(
 				annotationRegions
 					.filter((region) => region.type === "blur")
 					.map(
-						({ startMs, endMs, position, size, zIndex, blurIntensity, blurColor }) => ({
+						({
+							startMs,
+							endMs,
+							position,
+							size,
+							zIndex,
+							blurIntensity,
+							blurColor,
+							blurMode,
+						}) => ({
 							startMs,
 							endMs,
 							position: { x: position.x, y: position.y },
@@ -27,6 +36,7 @@ export function usePreviewRedactionState(
 							zIndex,
 							blurIntensity,
 							blurColor,
+							blurMode,
 						}),
 					),
 			),

@@ -47,11 +47,15 @@ function PlanPrice({ price }: { price: CloudBillingPrice }) {
 			? t("thenYearly", "Then {{price}}/year", { price: regularPrice })
 			: t("thenMonthly", "Then {{price}}/month", { price: regularPrice })
 		: null;
+	const yearlyMonthlyRate = yearly && introPeriod === null;
+	const headlinePrice = yearlyMonthlyRate
+		? formatPrice({ ...price, unitAmount: Math.round(price.unitAmount / 12) }, locale)
+		: amount;
 	return (
 		<div className="pricing-price-offer">
 			<p className="text-sm font-medium text-foreground">
-				<span className="pricing-price">{amount}</span>
-				{!yearly && (
+				<span className="pricing-price">{headlinePrice}</span>
+				{(!yearly || yearlyMonthlyRate) && (
 					<>
 						{introPeriod && " "}
 						<span
@@ -68,17 +72,12 @@ function PlanPrice({ price }: { price: CloudBillingPrice }) {
 			</p>
 			{yearly && (
 				<p className="split-upgrade-copy text-[0.5625rem] leading-tight text-muted">
-					{introPeriod ?? t("perYear", "Billed yearly")}
+					{introPeriod ?? t("billedYearly", "{{price}} billed yearly", { price: amount })}
 				</p>
 			)}
 			{renewal && (
-				<p className="split-upgrade-price-note split-upgrade-copy text-xs text-foreground">
+				<p className="split-upgrade-price-note split-upgrade-copy text-xs text-muted">
 					{renewal}
-				</p>
-			)}
-			{price.promotion === "early_bird" && regularPrice && (
-				<p className="split-upgrade-early-bird split-upgrade-copy text-xs text-pretty text-muted">
-					{t("earlyBirdEnds", "Early bird price ends with Recordly 2.0")}
 				</p>
 			)}
 		</div>
@@ -156,6 +155,7 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 		billingInterval,
 		setBillingInterval,
 		pricingReason,
+		officialRelease,
 	} = useBilling();
 	// Offer yearly only once Stripe lists it and the server will check it out at
 	// the displayed price; otherwise the modal stays on monthly as before.
@@ -245,7 +245,9 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 	const yearlySavings = hasIntervalPicker ? getYearlySavingsPercent(catalog) : null;
 	const showAction = showSubscriptionPricing || currentPeriodEnd != null || portalAvailable;
 	const heading = useUpgradeHeading(
-		showSubscriptionPricing ? pricingReason : null,
+		showSubscriptionPricing && (officialRelease || pricingReason !== "commercial")
+			? pricingReason
+			: null,
 		showSubscriptionPricing
 			? t("upgradeHeading", "Upgrade to {{plus}}", { plus: "Plus" })
 			: "Plus",
@@ -253,17 +255,19 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 	// Keep the benefit that prompted the upgrade first.
 	const benefits: Array<{ icon: Icon; label: string; reason?: UpgradeReason }> = [
 		{
-			reason: "commercial",
-			icon: Briefcase,
-			label: t("outcomeLicenseTitle", "Use Recordly for commercial projects"),
-		},
-		{
 			reason: "share",
 			icon: Link,
 			label: t("outcomeLinksTitle", "Unlimited links with 1080p playback"),
 		},
 		{ icon: CloudArrowUp, label: t("outcomeStorageTitle", "Store everything on the cloud") },
 	];
+	if (officialRelease) {
+		benefits.unshift({
+			reason: "commercial",
+			icon: Briefcase,
+			label: t("outcomeLicenseTitle", "Use Recordly for commercial projects"),
+		});
+	}
 	const leadIndex = benefits.findIndex((benefit) => benefit.reason === pricingReason);
 	if (leadIndex > 0) benefits.unshift(...benefits.splice(leadIndex, 1));
 

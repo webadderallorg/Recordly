@@ -394,4 +394,58 @@ describe("ModernFrameRenderer frame sequencing", () => {
 		expect(updateAnnotations).toHaveBeenLastCalledWith(2000);
 		expect(updateCaptions).toHaveBeenLastCalledWith(6000);
 	});
+
+	it("sizes the export cursor against the camera scale of the frame being drawn", async () => {
+		const renderer = createRenderer();
+		const sceneCanvas = createMockCanvas();
+		const cursorOverlay = {
+			setCameraScale: vi.fn(),
+			update: vi.fn(),
+		};
+		Object.assign(renderer, {
+			config: {
+				width: 1920,
+				height: 1080,
+				timelineEffects: true,
+				showCursor: true,
+				cursorTelemetry: [{ timeMs: 0, cx: 0.5, cy: 0.5 }],
+			},
+		});
+		Object.assign(renderer.scene, {
+			app: { canvas: sceneCanvas, render: vi.fn() },
+			videoContainer: {},
+			videoMaskGraphics: {},
+			cameraContainer: { visible: true },
+			videoSprite: {},
+			videoTextureSource: { update: vi.fn() },
+			cursorOverlay,
+		});
+		Object.assign(renderer.geometry, {
+			layoutCache: {
+				stageSize: { width: 1920, height: 1080 },
+				maskRect: { x: 0, y: 0, width: 1920, height: 1080 },
+			},
+		});
+		Object.assign(renderer.textures, {
+			resolveDetachedVideoFrameSource: async (frame: VideoFrame) => frame,
+		});
+		Object.assign(renderer.annotations, {
+			updateAnnotationLayer: vi.fn(),
+		});
+		Object.assign(renderer.captions, { updateCaptionLayer: vi.fn() });
+		Object.assign(renderer.webcam, { updateWebcamOverlay: vi.fn() });
+		Object.assign(renderer.motion, {
+			updateAnimationState: vi.fn(() => {
+				renderer.motion.animationState.appliedScale = 2.5;
+			}),
+		});
+
+		await renderer.renderFrame({} as VideoFrame, 0, 0, 33_333, 0);
+
+		expect(cursorOverlay.setCameraScale).toHaveBeenCalledWith(2.5);
+		expect(cursorOverlay.update).toHaveBeenCalledTimes(1);
+		expect(cursorOverlay.setCameraScale.mock.invocationCallOrder[0]).toBeLessThan(
+			cursorOverlay.update.mock.invocationCallOrder[0],
+		);
+	});
 });

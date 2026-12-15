@@ -12,7 +12,7 @@
 		"url": "https://github.com/webadderallorg/Recordly/issues"
 	},
 	"private": true,
-	"version": "2.0.0-beta.2",
+	"version": "2.0.0",
 	"type": "module",
 	"scripts": {
 		"dev": "vite --config vite.config.ts",
@@ -68,6 +68,7 @@
 		"ffprobe-static": "^3.1.0",
 		"heic2any": "^0.0.4",
 		"proper-lockfile": "^4.1.2",
+		"semver": "7.7.3",
 		"sherpa-onnx-node": "2.0.1",
 		"uiohook-napi": "^1.5.4"
 	},
@@ -87,6 +88,7 @@
 		"@types/proper-lockfile": "^4.1.4",
 		"@types/react": "^19.3.0",
 		"@types/react-dom": "^19.3.0",
+		"@types/semver": "7.8.0",
 		"@vitejs/plugin-react": "^4.2.1",
 		"clsx": "^2.1.1",
 		"dnd-timeline": "^2.2.0",

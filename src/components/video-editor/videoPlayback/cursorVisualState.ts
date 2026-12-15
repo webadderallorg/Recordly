@@ -1,5 +1,10 @@
-import { type CursorClickEffectStyle, type CursorStyle, type CursorTelemetryPoint } from "../types";
-import { getCursorPressState } from "./cursorPress";
+import type {
+	CursorClickEffectStyle,
+	CursorStyle,
+	CursorTelemetryPoint,
+	ResolvedClickEffect,
+} from "../types";
+import { getCursorPressButton, getCursorPressState } from "./cursorPress";
 import { resolvePixelGlovePose } from "./pixelGloveMotion";
 
 export function findLatestSample(samples: CursorTelemetryPoint[], timeMs: number) {
@@ -62,13 +67,28 @@ export function findLatestStableCursorType(samples: CursorTelemetryPoint[], time
 export function getCursorVisualState(
 	samples: CursorTelemetryPoint[],
 	timeMs: number,
-	clickBounceDuration: number,
-	clickEffectDurationMs: number,
+	sharedClickBounceDuration: number,
+	sharedClickEffectDurationMs: number,
 	style?: CursorStyle,
-	clickBounce = 1,
-	clickEffect: CursorClickEffectStyle = "none",
+	sharedClickBounce = 1,
+	sharedClickEffect: CursorClickEffectStyle = "none",
+	/** Settings of the button behind a press; omit to use the shared ones for every button. */
+	resolveClickEffect?: (
+		mouseButton: number,
+	) => Pick<ResolvedClickEffect, "effect" | "durationMs" | "bounce" | "bounceDurationMs">,
 ) {
-	const press = getCursorPressState(samples, timeMs, clickBounceDuration);
+	const sharedPress = getCursorPressState(samples, timeMs, sharedClickBounceDuration);
+	const clickButton = sharedPress.downSample ? getCursorPressButton(sharedPress.downSample) : 1;
+	const resolved = resolveClickEffect?.(clickButton);
+	const clickEffect = resolved?.effect ?? sharedClickEffect;
+	const clickEffectDurationMs = resolved?.durationMs ?? sharedClickEffectDurationMs;
+	const clickBounce = resolved?.bounce ?? sharedClickBounce;
+	const clickBounceDuration = resolved?.bounceDurationMs ?? sharedClickBounceDuration;
+	// The bounce timing depends on the pressed button, so re-read the press with its own duration.
+	const press =
+		clickBounceDuration === sharedClickBounceDuration
+			? sharedPress
+			: getCursorPressState(samples, timeMs, clickBounceDuration);
 	const clickEffectAgeMs = press.ageMs - clickBounceDuration * 0.5;
 	let clickProgress = press.pressed
 		? 0.75
@@ -91,6 +111,8 @@ export function getCursorVisualState(
 			clickBounce,
 		),
 		clickSample: clickEffect === "burst" ? press.downSample : press.sample,
+		clickButton,
+		clickBounce,
 		isPressed: press.pressed,
 		clickBounceProgress: press.bounceProgress,
 		clickProgress,

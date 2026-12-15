@@ -24,6 +24,8 @@ export type UpdateToastPayload = {
 	totalBytes?: number;
 	bytesPerSecond?: number;
 	primaryAction?: "install-and-restart" | "retry-check";
+	preparing?: boolean;
+	restartAfterDownload?: boolean;
 };
 
 function formatBytes(value: number | undefined, locale: string) {
@@ -51,7 +53,9 @@ function getTitle(payload: UpdateToastPayload, t: Translate) {
 					)
 				: t("launch.updateToast.availableTitle", "Update available");
 		case "downloading":
-			return t("launch.updateToast.downloadingTitle", "Downloading your update");
+			return payload.preparing
+				? t("updates.preparing", "Preparing update…")
+				: t("launch.updateToast.downloadingTitle", "Downloading your update");
 		case "ready":
 			return t("launch.updateToast.readyTitle", "Ready to restart");
 		case "error":
@@ -63,6 +67,7 @@ function getTitle(payload: UpdateToastPayload, t: Translate) {
 
 function getDetail(payload: UpdateToastPayload, t: Translate, captureT: Translate) {
 	if (payload.isPreview) return captureT("updatePreviewDetail");
+	if (payload.preparing) return payload.detail;
 	if (payload.phase === "available" && payload.isExperimental) {
 		return t(
 			"launch.updateToast.experimentalDescription",
@@ -98,7 +103,9 @@ function getPrimaryLabel(payload: UpdateToastPayload, t: Translate) {
 		? t("launch.updateToast.restartToUpdate", "Restart to update")
 		: payload.phase === "error"
 			? t("launch.updateToast.tryAgain", "Try again")
-			: t("updates.download", "Download update");
+			: payload.restartAfterDownload
+				? t("updates.updateAndRestart", "Update and restart")
+				: t("updates.download", "Download update");
 }
 
 function PhaseIcon({ payload }: { payload: UpdateToastPayload }) {
@@ -252,7 +259,7 @@ export function UpdateToastWindow({
 					</div>
 					<p>{getDetail(payload, t, captureT)}</p>
 
-					{payload.phase === "downloading" ? (
+					{payload.phase === "downloading" && !payload.preparing ? (
 						<div className={styles.progressBlock}>
 							<ProgressBar
 								aria-label={captureT("downloadingUpdate")}

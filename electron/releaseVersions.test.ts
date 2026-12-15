@@ -1,5 +1,9 @@
 import { expect, it, vi } from "vitest";
-import { collectReleaseVersions, createReleaseVersionCatalog } from "./releaseVersions";
+import {
+	collectReleaseVersions,
+	createReleaseVersionCatalog,
+	findReleaseUpdateFeed,
+} from "./releaseVersions";
 
 const release = (tag = "v1.4.0", name = "Recordly-arm64.dmg") => ({
 	tag_name: tag,
@@ -12,6 +16,55 @@ const release = (tag = "v1.4.0", name = "Recordly-arm64.dmg") => ({
 			browser_download_url: `https://github.com/webadderallorg/Recordly/releases/download/${tag}/${name}`,
 		},
 	],
+});
+
+const releaseWithMetadata = (tag: string, metadata: string) => {
+	const entry = release(tag);
+	entry.assets.push(...release(tag, metadata).assets);
+	return entry;
+};
+
+it("offers the official 2.0 release on the same feed as AGPL stable releases", async () => {
+	const fetcher = vi.fn(async () =>
+		Response.json([
+			releaseWithMetadata("v1.4.0", "latest-mac.yml"),
+			releaseWithMetadata("v2.0.0-beta.3", "beta-mac.yml"),
+			releaseWithMetadata("v2.0.0", "latest-mac.yml"),
+		]),
+	);
+	for (const channel of ["latest", "beta"] as const) {
+		await expect(findReleaseUpdateFeed("darwin", "arm64", channel, fetcher)).resolves.toEqual({
+			url: "https://github.com/webadderallorg/Recordly/releases/download/v2.0.0/",
+			channel: "latest",
+		});
+	}
+});
+
+it("finds a higher compatible version on the next release page", async () => {
+	const older = releaseWithMetadata("v2.0.1", "latest-mac.yml");
+	const firstPage = [older, ...Array.from({ length: 99 }, (_, i) => release(`v1.0.${i}`))];
+	const secondPage = [releaseWithMetadata("v2.0.2", "latest-mac.yml")];
+	const fetcher = vi
+		.fn()
+		.mockResolvedValueOnce(Response.json(firstPage))
+		.mockResolvedValueOnce(Response.json(secondPage));
+	await expect(findReleaseUpdateFeed("darwin", "arm64", "latest", fetcher)).resolves.toEqual({
+		url: "https://github.com/webadderallorg/Recordly/releases/download/v2.0.2/",
+		channel: "latest",
+	});
+	expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+	"v2.0.0-beta.1a",
+	"v2.0.0-beta.10",
+])("selects %s over beta.2 using SemVer precedence", async (newer) => {
+	const entries = ["v2.0.0-beta.2", newer].map((tag) => releaseWithMetadata(tag, "beta-mac.yml"));
+	const fetcher = vi.fn(async () => Response.json(entries));
+	await expect(findReleaseUpdateFeed("darwin", "arm64", "beta", fetcher)).resolves.toEqual({
+		url: `https://github.com/webadderallorg/Recordly/releases/download/${newer}/`,
+		channel: "beta",
+	});
 });
 it("lists published compatible installers, including older and prerelease versions", () => {
 	const result = collectReleaseVersions(

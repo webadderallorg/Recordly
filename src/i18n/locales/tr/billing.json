@@ -50,6 +50,7 @@
 	"personalUse": "Bunu kişisel kullanım için kullanacağım.",
 	"exportUploadToCloud": "Cloud'a Yükle",
 	"forCommercialUse": "ticari kullanım için",
+	"officialCommercialUseNotice": "Resmî Recordly 2.0 sürümünün ticari kullanımı için Plus gerekir. Kendi derlediğiniz sürümler AGPLv3 kapsamında kalır.",
 	"commercialRequirement": "Ticari kullanım aktif bir Recordly Plus aboneliği gerektirir.",
 	"featureShare": "Videoları yüksek çözünürlüklü 1080p olarak paylaşın",
 	"featureStorage": "Sınırsız bulut depolama ve bant genişliği",

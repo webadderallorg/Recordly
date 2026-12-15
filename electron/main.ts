@@ -77,16 +77,18 @@ import {
 	getAutomaticUpdateDownloadsEnabled,
 	getCurrentUpdateToastPayload,
 	getExperimentalUpdatesEnabled,
+	isOfficialRelease,
 	getUpdaterLogPath,
 	getUpdateStatusSummary,
-	installDownloadedUpdateNow,
 	previewNativeUpdateDialog,
 	previewUpdateToast,
+	requestUpdateRestart,
 	setAutomaticUpdateDownloadsEnabled,
 	setExperimentalUpdatesEnabled,
 	setupAutoUpdates,
 	showUpdateNotificationOnOpen,
 	skipAvailableUpdateVersion,
+	supportsExperimentalUpdates,
 } from "./updater";
 import {
 	beginHudCaptureProtection,
@@ -974,13 +976,14 @@ function getUpdateDialogWindow() {
 }
 
 ipcMain.handle("install-downloaded-update", () => {
-	return installDownloadedUpdateNow(sendUpdateToastToWindows);
+	return requestUpdateRestart(sendUpdateToastToWindows);
 });
 
 ipcMain.handle("download-available-update", (_event, installAfterDownload?: boolean) => {
 	return downloadAvailableUpdate(sendUpdateToastToWindows, {
 		installAfterDownload: Boolean(installAfterDownload),
 		canInstall: canRestartForUpdate,
+		prepareWindows: true,
 	});
 });
 
@@ -1025,8 +1028,10 @@ ipcMain.handle("get-update-status-summary", () => {
 	return getUpdateStatusSummary();
 });
 
+ipcMain.handle("is-official-release", () => isOfficialRelease());
+
 ipcMain.handle("get-experimental-updates-enabled", () => {
-	return getExperimentalUpdatesEnabled();
+	return supportsExperimentalUpdates() ? getExperimentalUpdatesEnabled() : null;
 });
 
 ipcMain.handle("get-automatic-update-downloads-enabled", () =>
@@ -1055,7 +1060,7 @@ ipcMain.handle("set-experimental-updates-enabled", async (_event, enabled: unkno
 	try {
 		const savedValue = setExperimentalUpdatesEnabled(enabled);
 		await checkForAppUpdates(getUpdateDialogWindow);
-		return { success: true, enabled: savedValue };
+		return { success: savedValue === enabled, enabled: savedValue };
 	} catch (error) {
 		console.error("Failed to update experimental updates preference:", error);
 		return {

@@ -6,6 +6,7 @@ async function openUpgrade(page: Page, yearly = false) {
 	await installDesktopBridgeOverrides(
 		page,
 		({ yearly }) => {
+			window.electronAPI.isOfficialRelease = async () => true;
 			const prices = [
 				{
 					interval: "monthly",
@@ -96,6 +97,7 @@ for (const viewport of [
 		await expect(dialog.locator("video")).toHaveCount(0);
 		await expect(dialog.getByRole("navigation", { name: "Legal and support" })).toHaveCount(0);
 		await expect(dialog.locator(".pricing-legal-consent")).toHaveCount(0);
+		await expect(dialog.getByText(/self-built versions remain AGPLv3/i)).toHaveCount(0);
 		await expect(dialog.getByRole("switch", { name: "Yearly" })).toHaveCount(0);
 		const benefits = dialog.getByRole("list", { name: "Your Plus benefits" });
 		await expect(benefits).toBeVisible();
@@ -118,10 +120,13 @@ for (const viewport of [
 		await expect(price).not.toHaveCSS("font-family", /^Inter,/);
 		await expect(period).toHaveText("first month");
 		await expect(period).toHaveCSS("font-family", /^Inter,/);
-		await expect(dialog.locator(".split-upgrade-price-note")).toHaveText("Then $15/month");
-		await expect(dialog.locator(".split-upgrade-early-bird")).toHaveText(
-			"Early bird price ends with Recordly 2.0",
+		const renewal = dialog.locator(".split-upgrade-price-note");
+		await expect(renewal).toHaveText("Then $15/month");
+		await expect(renewal).toHaveCSS(
+			"color",
+			await period.evaluate((el) => getComputedStyle(el).color),
 		);
+		await expect(dialog.getByText("Early bird price ends with Recordly 2.0")).toHaveCount(0);
 		const trust = dialog.getByText("Cancel anytime · Secure checkout by Stripe", {
 			exact: true,
 		});
@@ -191,10 +196,10 @@ test("the redesign defaults to verified yearly billing and checks out the picked
 	await expect(savings.getByText("-40%", { exact: true })).toBeVisible();
 	await expect(savings).toHaveCSS("transform", "none");
 	await expect(yearly).toBeChecked();
-	await expect(dialog.locator(".pricing-price")).toHaveText("$108");
-	await expect(dialog.getByText("$9/month", { exact: true })).toHaveCount(0);
+	await expect(dialog.locator(".pricing-price")).toHaveText("$9");
+	await expect(dialog.getByText("$9/month", { exact: true })).toBeVisible();
 	await expect(dialog.locator("del")).toHaveCount(0);
-	await expect(dialog.getByText("Billed yearly", { exact: true })).toBeVisible();
+	await expect(dialog.getByText("$108 billed yearly", { exact: true })).toBeVisible();
 
 	const thumb = period.locator('[data-slot="switch-thumb"]');
 	const yearlyThumb = (await thumb.boundingBox())!;

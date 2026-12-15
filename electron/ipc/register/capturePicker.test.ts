@@ -117,6 +117,49 @@ describe("selection-only picker IPC", () => {
 	});
 });
 
+describe("area picks", () => {
+	it("offers and accepts area picks on Windows like on macOS", async () => {
+		Object.defineProperty(process, "platform", { value: "win32" });
+		expect(await call("get-capture-picker-context", mocks.overlay, 1)).toMatchObject({
+			allowArea: true,
+		});
+		const pending = call("pick-capture-target", mocks.outsider);
+		await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
+		await call("complete-capture-pick", mocks.overlay, {
+			kind: "area",
+			x: 100,
+			y: 200,
+			width: 640,
+			height: 480,
+			displayId: 1,
+		});
+		expect(await pending).toMatchObject({
+			success: true,
+			source: {
+				id: "area:1",
+				sourceType: "area",
+				area: { x: 100, y: 200, width: 640, height: 480 },
+			},
+		});
+	});
+	it("still drops area picks on Linux", async () => {
+		Object.defineProperty(process, "platform", { value: "linux" });
+		vi.stubEnv("XDG_SESSION_TYPE", "x11");
+		expect(await call("get-capture-picker-context", mocks.overlay, 1)).toMatchObject({
+			allowArea: false,
+		});
+		await call("complete-capture-pick", mocks.overlay, {
+			kind: "area",
+			x: 100,
+			y: 200,
+			width: 640,
+			height: 480,
+			displayId: 1,
+		});
+		expect(mocks.selected).not.toHaveBeenCalled();
+	});
+});
+
 it("rejects a window that disappeared while the picker was open", async () => {
 	mocks.list.mockResolvedValue([
 		{

@@ -33,6 +33,7 @@ export const cursorSettingsKeys = [
 	"onCursorSpringMassMultiplierChange",
 	"onCursorClickEffectChange",
 	"onCursorClickEffectColorChange",
+	"onCursorPerButtonClickEffectsChange",
 	"onCursorClickEffectScaleChange",
 	"onCursorClickEffectOpacityChange",
 	"onCursorClickEffectDurationMsChange",
@@ -40,6 +41,7 @@ export const cursorSettingsKeys = [
 	"onCursorClickBounceChange",
 	"onCursorClickBounceDurationChange",
 	"onCursorSwayChange",
+	"onCursorZoomScalingChange",
 	"onCursorIdleHideChange",
 ] as const;
 export function useCursorSettings(
@@ -57,6 +59,7 @@ export function useCursorSettings(
 		onCursorSpringMassMultiplierChange,
 		onCursorClickEffectChange,
 		onCursorClickEffectColorChange,
+		onCursorPerButtonClickEffectsChange,
 		onCursorClickEffectScaleChange,
 		onCursorClickEffectOpacityChange,
 		onCursorClickEffectDurationMsChange,
@@ -64,6 +67,7 @@ export function useCursorSettings(
 		onCursorClickBounceChange,
 		onCursorClickBounceDurationChange,
 		onCursorSwayChange,
+		onCursorZoomScalingChange,
 		onCursorIdleHideChange,
 	} = props;
 	const lastCursorBounceStrength = useRef(
@@ -121,6 +125,9 @@ export function useCursorSettings(
 		onCursorSpringMassMultiplierChange?.(DEFAULT_EDITOR_PREFERENCES.cursorSpringMassMultiplier);
 		onCursorClickEffectChange?.(DEFAULT_EDITOR_PREFERENCES.cursorClickEffect);
 		onCursorClickEffectColorChange?.(DEFAULT_EDITOR_PREFERENCES.cursorClickEffectColor);
+		onCursorPerButtonClickEffectsChange?.(
+			DEFAULT_EDITOR_PREFERENCES.cursorPerButtonClickEffects,
+		);
 		onCursorClickEffectScaleChange?.(DEFAULT_EDITOR_PREFERENCES.cursorClickEffectScale);
 		onCursorClickEffectOpacityChange?.(DEFAULT_EDITOR_PREFERENCES.cursorClickEffectOpacity);
 		onCursorClickEffectDurationMsChange?.(
@@ -129,6 +136,7 @@ export function useCursorSettings(
 		onCursorClickBounceChange?.(DEFAULT_EDITOR_PREFERENCES.cursorClickBounce);
 		onCursorClickBounceDurationChange?.(DEFAULT_EDITOR_PREFERENCES.cursorClickBounceDuration);
 		onCursorSwayChange?.(DEFAULT_EDITOR_PREFERENCES.cursorSway);
+		onCursorZoomScalingChange?.(DEFAULT_EDITOR_PREFERENCES.cursorZoomScaling);
 		onCursorIdleHideChange?.({ ...DEFAULT_EDITOR_PREFERENCES.cursorIdleHide });
 	};
 

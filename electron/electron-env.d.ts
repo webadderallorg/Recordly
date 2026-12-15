@@ -56,6 +56,8 @@ interface UpdateToastState {
 	remainingBytes?: number;
 	bytesPerSecond?: number;
 	primaryAction?: "install-and-restart" | "retry-check";
+	preparing?: boolean;
+	restartAfterDownload?: boolean;
 }
 
 interface UpdateStatusSummary {
@@ -64,6 +66,8 @@ interface UpdateStatusSummary {
 	availableVersion: string | null;
 	progressPercent?: number;
 	detail?: string;
+	preparing?: boolean;
+	restartAfterDownload?: boolean;
 }
 
 type RendererRecordingSessionData = import("./ipc/types").RecordingSessionData;
@@ -1180,7 +1184,8 @@ interface Window {
 		}>;
 		downloadReleaseVersion: (tag: string) => Promise<{ success: boolean }>;
 		getUpdateStatusSummary: () => Promise<UpdateStatusSummary>;
-		getExperimentalUpdatesEnabled: () => Promise<boolean>;
+		isOfficialRelease: () => Promise<boolean>;
+		getExperimentalUpdatesEnabled: () => Promise<boolean | null>;
 		getAutomaticUpdateDownloadsEnabled: () => Promise<boolean>;
 		setAutomaticUpdateDownloadsEnabled: (
 			enabled: boolean,
