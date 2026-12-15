@@ -28,6 +28,7 @@ import {
 	parseCloudBillingCatalog,
 	parseCloudBillingStatus,
 } from "@/types/cloudBilling";
+import { useDesktopLicense } from "./useDesktopLicense";
 import { hasVerifiedCheckoutPrice } from "./pricingOffer";
 import { type CachedCloudUsage, readUsageCache, writeUsageCache } from "./usageCache";
 
@@ -44,6 +45,7 @@ export type UpgradeReason = "share" | "commercial" | "general";
 const UPGRADE_REASONS = new Set<UpgradeReason>(["share", "commercial", "general"]);
 
 interface BillingContextValue {
+	desktopLicense?: ReturnType<typeof useDesktopLicense>;
 	officialRelease: boolean;
 	status: Status | null;
 	catalog: Catalog | null;
@@ -169,6 +171,7 @@ export function BillingSessionProvider({
 	const catalogRequest = useRef<symbol | null>(null);
 	const mounted = useRef(true);
 	const userId = auth.user?.id;
+	const desktopLicense = useDesktopLicense(userId, auth.accessToken);
 	// Token rotation refreshes requests, but does not change who owns a verified
 	// plan or an open checkout. A new account lifetime also guards A → B → A.
 	const accountKey = useMemo<AccountOwner>(() => ({ userId }), [userId]);
@@ -562,6 +565,7 @@ export function BillingSessionProvider({
 	return (
 		<BillingContext.Provider
 			value={{
+				desktopLicense,
 				officialRelease,
 				status: verifiedStatus,
 				catalog,

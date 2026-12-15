@@ -160,5 +160,12 @@
 	"deviceUnit_other": "dispositivi",
 	"paymentCaption": "Pagamento unico",
 	"giftSummary_one": "1 per te · {{count}} link regalo via email",
-	"giftSummary_other": "1 per te · {{count}} link regalo via email"
+	"giftSummary_other": "1 per te · {{count}} link regalo via email",
+	"keyUpdates": "Aggiornamenti precedenti al {{date}}",
+	"keyActive": "Attiva su questo dispositivo",
+	"keyUncovered": "La licenza non copre questa versione.",
+	"keyOffline": "Servizio licenze non raggiungibile.",
+	"keyRestore": "Ripristina acquisto",
+	"transferNotice": "Scegli un computer. Perderà la licenza alla prossima connessione.",
+	"transferHere": "Trasferisci qui"
 }

@@ -160,5 +160,12 @@
 	"deviceUnit_other": "apparaten",
 	"paymentCaption": "Eenmalige betaling",
 	"giftSummary_one": "1 voor jou · {{count}} cadeaulink per e-mail",
-	"giftSummary_other": "1 voor jou · {{count}} cadeaulinks per e-mail"
+	"giftSummary_other": "1 voor jou · {{count}} cadeaulinks per e-mail",
+	"keyUpdates": "Updates vóór {{date}}",
+	"keyActive": "Actief op dit apparaat",
+	"keyUncovered": "Deze versie valt buiten je licentie.",
+	"keyOffline": "De licentieservice is niet bereikbaar.",
+	"keyRestore": "Aankoop herstellen",
+	"transferNotice": "Kies een computer. Deze verliest de licentie zodra hij weer online is.",
+	"transferHere": "Hierheen overzetten"
 }

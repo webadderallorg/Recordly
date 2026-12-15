@@ -160,5 +160,12 @@
 	"deviceUnit_other": "台",
 	"paymentCaption": "一括払い",
 	"giftSummary_one": "自分用 1 台 · ギフトリンク {{count}} 件をメールで送信",
-	"giftSummary_other": "自分用 1 台 · ギフトリンク {{count}} 件をメールで送信"
+	"giftSummary_other": "自分用 1 台 · ギフトリンク {{count}} 件をメールで送信",
+	"keyUpdates": "{{date}} より前のアップデート",
+	"keyActive": "このデバイスで有効",
+	"keyUncovered": "このバージョンはライセンスの対象外です。",
+	"keyOffline": "ライセンスサービスに接続できませんでした。",
+	"keyRestore": "購入を復元",
+	"transferNotice": "移行元の端末を選択してください。次回接続時にライセンスが無効になります。",
+	"transferHere": "この端末に移行"
 }

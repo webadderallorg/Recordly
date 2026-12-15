@@ -160,5 +160,12 @@
 	"deviceUnit_other": "Geräte",
 	"paymentCaption": "Einmalzahlung",
 	"giftSummary_one": "1 für dich · {{count}} Geschenklink per E-Mail",
-	"giftSummary_other": "1 für dich · {{count}} Geschenklinks per E-Mail"
+	"giftSummary_other": "1 für dich · {{count}} Geschenklinks per E-Mail",
+	"keyUpdates": "Updates vor dem {{date}}",
+	"keyActive": "Auf diesem Gerät aktiv",
+	"keyUncovered": "Diese Version ist nicht in deiner Lizenz enthalten.",
+	"keyOffline": "Der Lizenzdienst ist nicht erreichbar.",
+	"keyRestore": "Kauf wiederherstellen",
+	"transferNotice": "Wähle einen Computer aus. Er verliert die Lizenz, sobald er wieder online ist.",
+	"transferHere": "Hierher übertragen"
 }

@@ -4,6 +4,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { AccountPlanCard } from "@/components/billing/AccountPlanCard";
 import { useBilling } from "@/components/billing/BillingProvider";
 import { CloudUsageCard } from "@/components/billing/CloudUsageCard";
+import { DesktopLicenseCard } from "@/components/billing/DesktopLicenseCard";
 import { PlusBadge } from "@/components/billing/PlusBadge";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { AccountAvatar, getAccountProfile } from "@/components/ui/account-avatar";
@@ -297,6 +298,7 @@ export function AccountSettings({
 			className="account-settings-section account-settings-cloud"
 			aria-label={t("billing.accountPlan", "Plan & billing")}
 		>
+			<DesktopLicenseCard key={user.id} />
 			<AccountPlanCard />
 			<CloudUsageCard showUpgrade={false} />
 		</section>

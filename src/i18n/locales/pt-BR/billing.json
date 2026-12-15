@@ -160,5 +160,12 @@
 	"deviceUnit_other": "dispositivos",
 	"paymentCaption": "Pagamento único",
 	"giftSummary_one": "1 para você · {{count}} link de presente por e-mail",
-	"giftSummary_other": "1 para você · {{count}} links de presente por e-mail"
+	"giftSummary_other": "1 para você · {{count}} links de presente por e-mail",
+	"keyUpdates": "Atualizações anteriores a {{date}}",
+	"keyActive": "Ativa neste dispositivo",
+	"keyUncovered": "Sua licença não cobre esta versão.",
+	"keyOffline": "Não foi possível acessar o serviço de licenças.",
+	"keyRestore": "Restaurar compra",
+	"transferNotice": "Escolha um computador. Ele perderá a licença na próxima conexão.",
+	"transferHere": "Transferir para cá"
 }

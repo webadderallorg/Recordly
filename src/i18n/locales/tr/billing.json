@@ -160,5 +160,12 @@
 	"deviceUnit_other": "cihaz",
 	"paymentCaption": "Tek seferlik ödeme",
 	"giftSummary_one": "1 sizin için · E-postayla {{count}} hediye bağlantısı",
-	"giftSummary_other": "1 sizin için · E-postayla {{count}} hediye bağlantısı"
+	"giftSummary_other": "1 sizin için · E-postayla {{count}} hediye bağlantısı",
+	"keyUpdates": "{{date}} öncesindeki güncellemeler",
+	"keyActive": "Bu cihazda etkin",
+	"keyUncovered": "Lisansınız bu sürümü kapsamıyor.",
+	"keyOffline": "Lisans hizmetine ulaşılamadı.",
+	"keyRestore": "Satın alımı geri yükle",
+	"transferNotice": "Bir bilgisayar seçin. Tekrar bağlandığında lisansını kaybedecek.",
+	"transferHere": "Buraya aktar"
 }

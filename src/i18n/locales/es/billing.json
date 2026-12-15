@@ -160,5 +160,12 @@
 	"deviceUnit_other": "dispositivos",
 	"paymentCaption": "Pago único",
 	"giftSummary_one": "1 para ti · {{count}} enlace de regalo por correo",
-	"giftSummary_other": "1 para ti · {{count}} enlaces de regalo por correo"
+	"giftSummary_other": "1 para ti · {{count}} enlaces de regalo por correo",
+	"keyUpdates": "Actualizaciones anteriores al {{date}}",
+	"keyActive": "Activa en este dispositivo",
+	"keyUncovered": "Tu licencia no incluye esta versión.",
+	"keyOffline": "No se pudo conectar con el servicio de licencias.",
+	"keyRestore": "Restaurar compra",
+	"transferNotice": "Elige un equipo. Perderá la licencia cuando vuelva a conectarse.",
+	"transferHere": "Transferir aquí"
 }

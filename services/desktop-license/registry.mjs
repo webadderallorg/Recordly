@@ -1,0 +1,214 @@
+import { createHash, randomBytes, sign } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { desktopQuote } from "../../src/components/billing/pricingOffer.ts";
+
+function validId(value) {
+	return typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
+}
+
+function digest(value) {
+	return createHash("sha256").update(value).digest("hex");
+}
+
+// Only the payment reconciler can issue orders or change their state.
+export function openRegistry(file, signingKey) {
+	if (signingKey.type !== "private" || signingKey.asymmetricKeyType !== "ed25519")
+		throw Error("An Ed25519 signing key is required");
+	const db = new DatabaseSync(file);
+	db.exec(`
+		PRAGMA foreign_keys = ON;
+		PRAGMA busy_timeout = 5000;
+		CREATE TABLE IF NOT EXISTS orders (
+			payment TEXT PRIMARY KEY, buyer TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 10),
+			paid_at INTEGER NOT NULL CHECK(paid_at > 0),
+			updates_before INTEGER GENERATED ALWAYS AS
+				(unixepoch(paid_at, 'unixepoch', '+1 year', 'floor')) STORED NOT NULL,
+			state TEXT NOT NULL DEFAULT 'paid' CHECK(state IN ('paid','disputed','refunded')),
+			emailed INTEGER NOT NULL DEFAULT 0
+		) STRICT;
+		CREATE TABLE IF NOT EXISTS seats (
+			payment TEXT NOT NULL REFERENCES orders(payment), position INTEGER NOT NULL,
+			owner TEXT, gift_hash TEXT UNIQUE, device TEXT, platform TEXT, transfer_id TEXT UNIQUE,
+			PRIMARY KEY(payment,position)
+		) STRICT;
+		CREATE INDEX IF NOT EXISTS owned ON seats(owner,device);
+	`);
+	function transaction(work) {
+		db.exec("BEGIN IMMEDIATE");
+		try {
+			const result = work();
+			db.exec("COMMIT");
+			return result;
+		} catch (error) {
+			db.exec("ROLLBACK");
+			throw error;
+		}
+	}
+	// Deterministic Ed25519 signatures let the delivery job retry without storing bearer links.
+	function giftToken(payment, position) {
+		const message = Buffer.from(JSON.stringify(["recordly.gift.v1", payment, position]));
+		return digest(sign(null, message, signingKey));
+	}
+	return {
+		close: () => db.close(),
+		issue({ payment, account, devices, paidAt, amountCents, currency }) {
+			if (
+				!validId(payment) ||
+				!validId(account) ||
+				currency !== "usd" ||
+				!Number.isSafeInteger(paidAt) ||
+				paidAt <= 0 ||
+				paidAt > Math.floor(Date.now() / 1000) ||
+				desktopQuote(6900, devices).totalCents !== amountCents
+			)
+				throw Error("Invalid order");
+			return transaction(() => {
+				const existing = db.prepare("SELECT * FROM orders WHERE payment=?").get(payment);
+				if (existing) {
+					if (
+						account !== existing.buyer ||
+						devices !== existing.quantity ||
+						paidAt !== existing.paid_at
+					)
+						throw Error("Conflicting payment data");
+					return false;
+				}
+				db.prepare(
+					"INSERT INTO orders(payment,buyer,quantity,paid_at) VALUES(?,?,?,?)",
+				).run(payment, account, devices, paidAt);
+				const add = db.prepare(
+					"INSERT INTO seats(payment,position,owner,gift_hash) VALUES(?,?,?,?)",
+				);
+				add.run(payment, 1, account, null);
+				for (let i = 2; i <= devices; i++)
+					add.run(payment, i, null, digest(giftToken(payment, i)));
+				return true;
+			});
+		},
+		// Private outbox. Resolve the buyer's verified email server-side, never from checkout input.
+		async deliverNext(send) {
+			const order = db
+				.prepare(
+					"SELECT * FROM orders WHERE emailed=0 AND state='paid' ORDER BY paid_at,payment LIMIT 1",
+				)
+				.get();
+			if (!order) return false;
+			const gifts = db
+				.prepare(
+					"SELECT position,gift_hash FROM seats WHERE payment=? AND owner IS NULL ORDER BY position",
+				)
+				.all(order.payment)
+				.map(({ position, gift_hash }) => {
+					const token = giftToken(order.payment, position);
+					if (digest(token) !== gift_hash) throw Error("Use the original gift signer");
+					return token;
+				});
+			await send({
+				buyer: order.buyer,
+				idempotencyKey: "desktop-" + order.payment,
+				gifts,
+				updatesBefore: order.updates_before,
+			});
+			db.prepare("UPDATE orders SET emailed=1 WHERE payment=?").run(order.payment);
+			return true;
+		},
+		setState(payment, state) {
+			if (
+				!db
+					.prepare("UPDATE orders SET state=? WHERE payment=? AND state!='refunded'")
+					.run(state, payment).changes
+			)
+				throw Error("Unknown or refunded order");
+		},
+		// account comes from the verified session. A preview never consumes the gift.
+		gift(account, { action, token }) {
+			if (
+				!validId(account) ||
+				typeof token !== "string" ||
+				!/^[a-f0-9]{64}$/.test(token) ||
+				!["preview", "redeem"].includes(action)
+			)
+				return { state: "invalid" };
+			return transaction(() => {
+				const hash = digest(token);
+				const seat = db
+					.prepare(
+						"SELECT owner,updates_before FROM seats JOIN orders USING(payment) WHERE gift_hash=? AND state='paid'",
+					)
+					.get(hash);
+				if (!seat || (seat.owner && seat.owner !== account))
+					return { state: "unavailable" };
+				if (action === "redeem" && !seat.owner)
+					db.prepare("UPDATE seats SET owner=? WHERE gift_hash=? AND owner IS NULL").run(
+						account,
+						hash,
+					);
+				return {
+					state: seat.owner || action === "redeem" ? "redeemed" : "available",
+					updatesBefore: seat.updates_before,
+				};
+			});
+		},
+		request(account, { action, device, transferId, platform }) {
+			if (
+				!validId(account) ||
+				typeof device !== "string" ||
+				!/^[a-f0-9]{64}$/.test(device) ||
+				!["sync", "transfer"].includes(action)
+			)
+				return { error: "invalid" };
+			return transaction(() => {
+				const seats = db
+					.prepare(`SELECT payment,position,device,platform,transfer_id,updates_before FROM seats JOIN orders USING(payment)
+					WHERE owner=? AND state='paid' ORDER BY updates_before DESC,payment,position`)
+					.all(account);
+				if (!seats.length) return { state: "inactive" };
+				// One installation consumes at most one seat. Never move a seat on background sync.
+				const current = seats.find((s) => s.device === device);
+				const seat =
+					current ??
+					(action === "sync"
+						? seats.find((s) => !s.device)
+						: seats.find((s) => s.device && s.transfer_id === transferId));
+				if (!seat)
+					return {
+						state: "elsewhere",
+						transfers: seats
+							.filter((s) => s.device)
+							.map((s) => ({
+								id: s.transfer_id,
+								device: s.device.slice(0, 8),
+								platform: s.platform,
+								updatesBefore: s.updates_before,
+							})),
+					};
+				if (!current)
+					db.prepare(
+						"UPDATE seats SET device=?,platform=?,transfer_id=? WHERE payment=? AND position=?",
+					).run(
+						device,
+						["macOS", "Windows", "Linux"].includes(platform) ? platform : null,
+						randomBytes(16).toString("hex"),
+						seat.payment,
+						seat.position,
+					);
+				const payload = Buffer.from(
+					JSON.stringify({
+						type: "recordly.desktop.v1",
+						account,
+						device,
+						devices: 1,
+						updatesBefore: seat.updates_before,
+					}),
+				).toString("base64url");
+				return {
+					state: "active",
+					receipt:
+						payload +
+						"." +
+						sign(null, Buffer.from(payload), signingKey).toString("base64url"),
+				};
+			});
+		},
+	};
+}

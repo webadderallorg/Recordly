@@ -65,7 +65,13 @@ export function useExportUpgradePrompt() {
 		timer.current = window.setTimeout(() => {
 			timer.current = undefined;
 			const { free, billing } = latest.current;
-			if (!free || !billing || billing.pricingOpen) return;
+			if (
+				!free ||
+				!billing ||
+				billing.pricingOpen ||
+				billing.desktopLicense?.result?.state === "active"
+			)
+				return;
 			const now = Date.now();
 			const savedAt = loadAppSetting<number>(LAST_EXPORT_UPGRADE_PROMPT_KEY) ?? 0;
 			const lastShownAt = Math.max(

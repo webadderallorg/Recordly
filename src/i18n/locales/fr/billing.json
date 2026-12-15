@@ -160,5 +160,12 @@
 	"deviceUnit_other": "appareils",
 	"paymentCaption": "Paiement unique",
 	"giftSummary_one": "1 pour vous · {{count}} lien cadeau par e-mail",
-	"giftSummary_other": "1 pour vous · {{count}} liens cadeaux par e-mail"
+	"giftSummary_other": "1 pour vous · {{count}} liens cadeaux par e-mail",
+	"keyUpdates": "Mises à jour avant le {{date}}",
+	"keyActive": "Active sur cet appareil",
+	"keyUncovered": "Votre licence ne couvre pas cette version.",
+	"keyOffline": "Le service de licences est inaccessible.",
+	"keyRestore": "Restaurer l’achat",
+	"transferNotice": "Choisissez un ordinateur. Il perdra sa licence à sa prochaine connexion.",
+	"transferHere": "Transférer ici"
 }

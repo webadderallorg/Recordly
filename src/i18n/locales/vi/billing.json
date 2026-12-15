@@ -160,5 +160,12 @@
 	"deviceUnit_other": "thiết bị",
 	"paymentCaption": "Thanh toán một lần",
 	"giftSummary_one": "1 cho bạn · {{count}} liên kết quà tặng qua email",
-	"giftSummary_other": "1 cho bạn · {{count}} liên kết quà tặng qua email"
+	"giftSummary_other": "1 cho bạn · {{count}} liên kết quà tặng qua email",
+	"keyUpdates": "Bản cập nhật trước {{date}}",
+	"keyActive": "Đã kích hoạt trên thiết bị này",
+	"keyUncovered": "Giấy phép của bạn không bao gồm phiên bản này.",
+	"keyOffline": "Không thể kết nối với dịch vụ giấy phép.",
+	"keyRestore": "Khôi phục giao dịch",
+	"transferNotice": "Chọn máy tính. Máy đó sẽ mất giấy phép khi kết nối lại.",
+	"transferHere": "Chuyển sang đây"
 }

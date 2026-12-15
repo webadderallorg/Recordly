@@ -366,7 +366,7 @@ export function ExportSettingsMenu({
 						)}
 					</div>
 				)}
-				{billing?.officialRelease && billing.status?.billing.plan !== "pro" && (
+				{billing?.officialRelease && billing.desktopLicense?.result?.state !== "active" && billing.status?.billing.plan !== "pro" && (
 					<div className="space-y-1">
 						<p className="text-xs text-muted">
 							<Button

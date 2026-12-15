@@ -1288,6 +1288,7 @@ interface Window {
 			}>;
 			nextCursor?: string;
 		}>;
+		desktopLicense: (input: import("../src/types/desktopLicense").LicenseInput) => Promise<import("../src/types/desktopLicense").LicenseResult>;
 		cloudBilling: (
 			input: import("../src/types/cloudBilling").CloudBillingInput,
 		) => Promise<import("../src/types/cloudBilling").CloudBillingResult>;

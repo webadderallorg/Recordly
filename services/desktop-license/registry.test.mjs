@@ -1,0 +1,220 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { createLicenseClient } from "../../electron/desktopLicense.ts";
+import { openRegistry } from "./registry.mjs";
+
+function setup(t, devices = 1, amountCents = 6900) {
+	const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+	const root = mkdtempSync(join(tmpdir(), "recordly-license-"));
+	const db = openRegistry(join(root, "test.db"), privateKey);
+	t.after(() => {
+		db.close();
+		rmSync(root, { recursive: true, force: true });
+	});
+	const account = "account-A";
+	const order = {
+		payment: "payment_1",
+		account,
+		devices,
+		amountCents,
+		currency: "usd",
+		paidAt: Date.UTC(2024, 1, 29) / 1000,
+	};
+	db.issue(order);
+	const serve = async (_url, options) => {
+		const body = JSON.parse(options.body);
+		assert.ok(!("account" in body));
+		return Response.json(db.request(options.headers.Authorization.slice(7), body));
+	};
+	const client = (dir, featureAt = Date.UTC(2025, 1, 27) / 1000, request = serve) => {
+		const call = createLicenseClient(
+			{
+				directory: join(root, dir),
+				endpoint: "https://example.invalid",
+				publicKey: publicKey.export({ format: "pem", type: "spki" }),
+				featureAt,
+			},
+			request,
+		);
+		return (action, other = account, transferId) =>
+			call({ action, account: other, token: other, transferId });
+	};
+	const receipt = (dir) =>
+		join(
+			root,
+			dir,
+			readdirSync(join(root, dir)).find((name) => name.endsWith(".receipt")),
+		);
+	return { client, db, order, root, receipt };
+}
+
+test("validates the price and device count and deduplicates payment retries", (t) => {
+	const { db, order } = setup(t);
+	assert.equal(db.issue(order), false);
+	assert.throws(() => db.issue({ ...order, account: "another" }), /Conflicting/);
+	for (const change of [
+		{ devices: 0 },
+		{ devices: 2 },
+		{ devices: 1.5 },
+		{ amountCents: 6899 },
+		{ currency: "eur" },
+	])
+		assert.throws(
+			() => db.issue({ ...order, payment: "other", account: "other", ...change }),
+			/Invalid order|Invalid Desktop/,
+		);
+});
+test("first sync activates automatically for the purchasing account only", async (t) => {
+	const { client } = setup(t);
+	const a = client("a");
+	assert.equal((await a("sync", "stranger")).state, "inactive");
+	assert.equal((await a("sync")).state, "active");
+	assert.equal((await a("read", "stranger")).state, "inactive");
+	assert.equal((await a("sync")).state, "active");
+});
+test("only an explicit, current transfer can move a seat, even with the old device offline", async (t) => {
+	const { client } = setup(t);
+	const a = client("a"),
+		b = client("b"),
+		c = client("c");
+	const [first, second, third] = await Promise.all([a("sync"), b("sync"), c("sync")]);
+	assert.equal(first.state, "active");
+	assert.equal(second.state, "elsewhere");
+	assert.equal(third.state, "elsewhere");
+	assert.equal((await b("transfer")).error, "invalid");
+	assert.equal((await b("transfer", undefined, second.transfers[0].id)).state, "active");
+	assert.equal((await c("transfer", undefined, third.transfers[0].id)).state, "elsewhere");
+	assert.equal((await a("read")).state, "active");
+	assert.equal((await a("sync")).state, "elsewhere");
+	assert.equal((await a("read")).state, "inactive");
+	assert.equal((await b("sync")).state, "active");
+});
+test("offline access survives restart. The exact release cutoff excludes newer features", async (t) => {
+	const { client } = setup(t);
+	const issued = await client("a")("sync");
+	assert.equal(issued.updatesBefore, Date.UTC(2025, 1, 28) / 1000);
+	const offline = client("a", undefined, async () => {
+		throw Error("offline");
+	});
+	assert.deepEqual(await offline("read"), issued);
+	assert.deepEqual(await offline("sync"), { ...issued, error: "unavailable" });
+	assert.equal((await client("a", issued.updatesBefore)("read")).state, "uncovered");
+});
+test("copied and modified signed receipts do not grant access", async (t) => {
+	const { client, receipt, root } = setup(t);
+	await client("a")("sync");
+	const other = await client("b")("sync");
+	await client("b")("transfer", undefined, other.transfers[0].id);
+	const record = readFileSync(receipt("a"), "utf8");
+
+	writeFileSync(receipt("b"), record);
+	assert.equal((await client("b")("read")).state, "inactive");
+	const [body, sig] = record.split(".");
+	const fake = JSON.parse(Buffer.from(body, "base64url"));
+	fake.devices = 10;
+	writeFileSync(
+		receipt("a"),
+		Buffer.from(JSON.stringify(fake)).toString("base64url") + "." + sig,
+	);
+	assert.equal((await client("a")("read")).state, "inactive");
+	assert.deepEqual(readdirSync(join(root, "a")).length, 2);
+});
+test("disputes suspend, reversal restores, and refunds revoke on next sync", async (t) => {
+	const { client, order, db } = setup(t);
+	const a = client("a");
+	await a("sync");
+	db.setState(order.payment, "disputed");
+	assert.equal((await a("sync")).state, "inactive");
+	db.setState(order.payment, "paid");
+	assert.equal((await a("sync")).state, "active");
+	db.setState(order.payment, "refunded");
+	assert.equal((await a("sync")).state, "inactive");
+	assert.equal((await a("read")).state, "inactive");
+	assert.equal((await a("sync")).state, "inactive");
+	assert.throws(() => db.setState(order.payment, "paid"));
+});
+
+test("verified buyer gets one retry-safe email, gifts can be kept or given away permanently", async (t) => {
+	const { db, client, order } = setup(t, 3, 12834);
+	const { deliverPurchase, handleDesktopRequest } = await import("./gifts.mjs");
+	const lookup = async (id) => {
+		assert.equal(id, order.account);
+		return "buyer@example.invalid";
+	};
+	let first;
+	await assert.rejects(
+		deliverPurchase(db, lookup, async (mail) => {
+			first = mail;
+			throw Error("offline");
+		}),
+		/offline/,
+	);
+	let sent;
+	await deliverPurchase(db, lookup, async (mail) => {
+		sent = mail;
+	});
+	assert.deepEqual(first, sent);
+	assert.equal(sent.to, "buyer@example.invalid");
+	assert.equal(db.issue(order), false);
+	assert.equal(await deliverPurchase(db, lookup, assert.fail), false);
+	const tokens = Array.from(sent.text.matchAll(/#gift=([a-f0-9]{64})/g), (m) => m[1]);
+	assert.equal(tokens.length, 2);
+	assert.notEqual(tokens[0], tokens[1]);
+	const buyer = client("buyer"),
+		second = client("second"),
+		recipient = client("recipient");
+	assert.equal((await buyer("sync")).state, "active");
+	assert.equal((await second("sync")).state, "elsewhere");
+	const post = (id, action, token = tokens[0]) =>
+		handleDesktopRequest(
+			new Request("https://example.invalid/api/billing/desktop/gift", {
+				method: "POST",
+				body: JSON.stringify({ token, action, account: "spoof" }),
+			}),
+			db,
+			async () => (id ? { id, email_confirmed_at: "confirmed" } : null),
+		);
+	assert.equal((await post(null, "redeem")).status, 401);
+	assert.equal((await (await post("recipient", "preview")).json()).state, "available");
+	assert.equal((await recipient("sync", "recipient")).state, "inactive");
+	const results = await Promise.all(
+		["recipient", "competitor"].map(
+			async (id) => (await (await post(id, "redeem")).json()).state,
+		),
+	);
+	assert.deepEqual(results, ["redeemed", "unavailable"]);
+	assert.equal((await (await post("recipient", "redeem")).json()).state, "redeemed");
+	assert.equal((await (await post(order.account, "redeem")).json()).state, "unavailable");
+	assert.equal((await recipient("sync", "recipient")).state, "active");
+	assert.equal((await recipient("sync", "spoof")).state, "inactive");
+	assert.equal((await (await post(order.account, "redeem", tokens[1])).json()).state, "redeemed");
+	assert.equal((await buyer("sync")).state, "active");
+	assert.equal((await second("sync")).state, "active");
+	const extra = client("extra");
+	const seats = await extra("sync");
+	assert.equal(seats.transfers.length, 2);
+	assert.equal((await extra("transfer", undefined, seats.transfers[0].id)).state, "active");
+	assert.equal((await recipient("sync", "recipient")).state, "active");
+	db.setState(order.payment, "refunded");
+	assert.equal((await recipient("sync", "recipient")).state, "inactive");
+	assert.equal((await second("sync")).state, "inactive");
+	assert.equal((await (await post("recipient", "preview")).json()).state, "unavailable");
+});
+
+test("ten seats produce nine links and disputed orders cannot give away seats", async (t) => {
+	const { db, order } = setup(t, 10, 29670);
+	let gifts;
+	await db.deliverNext(async (job) => {
+		gifts = job.gifts;
+	});
+	assert.equal(new Set(gifts).size, 9);
+	db.setState(order.payment, "disputed");
+	const claim = () => db.gift("friend", { action: "redeem", token: gifts[0] });
+	assert.equal(claim().state, "unavailable");
+	db.setState(order.payment, "paid");
+	assert.equal(claim().state, "redeemed");
+});

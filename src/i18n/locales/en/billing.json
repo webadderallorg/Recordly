@@ -160,5 +160,12 @@
 	"deviceUnit_other": "devices",
 	"paymentCaption": "One-time payment",
 	"giftSummary_one": "1 for you · {{count}} gift link by email",
-	"giftSummary_other": "1 for you · {{count}} gift links by email"
+	"giftSummary_other": "1 for you · {{count}} gift links by email",
+	"keyUpdates": "Updates before {{date}}",
+	"keyActive": "Active on this device",
+	"keyUncovered": "This version is outside your license.",
+	"keyOffline": "Couldn’t reach the license service.",
+	"keyRestore": "Restore purchase",
+	"transferNotice": "Choose a computer to move its license here. It will lose access the next time it connects.",
+	"transferHere": "Transfer to this device"
 }
