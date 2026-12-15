@@ -52,6 +52,31 @@ afterEach(async () => {
 });
 
 describe("export save dialog names", () => {
+	it("offers an OTIO file filter and writes the selected timeline", async () => {
+		const dir = await makeTempDir();
+		const destination = path.join(dir, "timeline.otio");
+		vi.spyOn(app, "getPath").mockReturnValue(dir);
+		vi.mocked(dialog.showSaveDialog)
+			.mockClear()
+			.mockResolvedValue({ canceled: false, filePath: destination });
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi
+			.mocked(ipcMain.handle)
+			.mock.calls.find(([name]) => name === "save-exported-video")![1];
+		const event = { sender: {} } as Electron.IpcMainInvokeEvent;
+		const json = JSON.stringify({ OTIO_SCHEMA: "Timeline.1" });
+		await expect(
+			handler(event, new TextEncoder().encode(json).buffer, "timeline.otio"),
+		).resolves.toMatchObject({ success: true, path: destination });
+		expect(dialog.showSaveDialog).toHaveBeenCalledWith(
+			expect.objectContaining({
+				filters: [{ name: "OpenTimelineIO", extensions: ["otio"] }],
+			}),
+		);
+		await expect(fs.readFile(destination, "utf8")).resolves.toBe(json);
+	});
+
 	it("suggests the next available filename without opening a save dialog", async () => {
 		const downloads = await makeTempDir();
 		vi.spyOn(app, "getPath").mockReturnValue(downloads);

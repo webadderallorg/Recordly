@@ -8,12 +8,15 @@ import { useOptionalBilling } from "@/components/billing/BillingProvider";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RecordlyMark } from "@/components/ui/RecordlyMark";
+import { toast } from "@/components/ui/toast";
 import type { useI18n } from "@/contexts/I18nContext";
 import { useShortcuts } from "@/contexts/ShortcutsContext";
 import { captureProjectThumbnailCanvas } from "@/lib/projectThumbnailCanvas";
 import { matchesShortcut, OPEN_EXPORT_MENU_SHORTCUT } from "@/lib/shortcuts";
 import { CloudShareButton } from "../cloud/CloudShareButton";
 import { ExportSettingsMenu } from "../ExportSettingsMenu";
+import { getExportFileName } from "../export/exportFileName";
+import { buildOpenTimeline, type TimelineEdits } from "../export/openTimeline";
 import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
 import type { useExportSettings } from "../export/useExportSettings";
@@ -23,6 +26,7 @@ import { EditorExportCard } from "./EditorExportCard";
 import { PublishLinkIcon, PublishSaveIcon } from "./PublishDestinationIcons";
 
 type Props = {
+	timelineEdits: TimelineEdits;
 	projectRevision?: string;
 	projectPath?: string | null;
 	projectSourcePath?: string | null;
@@ -63,6 +67,37 @@ export function EditorExportMenu(props: Props) {
 	const { publishDestination: destination, setPublishDestination: setDestination } =
 		props.exportSettings;
 	const [shareBusy, setShareBusy] = useState(false);
+	const [savingTimeline, setSavingTimeline] = useState(false);
+	async function saveTimeline() {
+		const sourcePath = props.projectSourcePath;
+		if (!sourcePath || savingTimeline) return;
+		setSavingTimeline(true);
+		try {
+			const { success, metadata } =
+				await window.electronAPI.probeNativeVideoMetadata(sourcePath);
+			if (!success || !metadata || metadata.frameRateSource === "fallback") {
+				toast.error(uiText("ui.timelineProbeFailed"));
+				return;
+			}
+			const timeline = buildOpenTimeline({
+				...props.timelineEdits,
+				name: props.projectTitle,
+				sourcePath,
+				duration: metadata.streamDuration ?? metadata.duration,
+				frameRate: metadata.frameRate,
+			});
+			const result = await window.electronAPI.saveExportedVideo(
+				new TextEncoder().encode(JSON.stringify(timeline)).buffer,
+				getExportFileName(props.projectTitle, "otio"),
+			);
+			if (result.success) toast.success(uiText("ui.timelineSaved"));
+			else if (!result.canceled) toast.error(uiText("ui.timelineSaveFailed"));
+		} catch {
+			toast.error(uiText("ui.timelineSaveFailed"));
+		} finally {
+			setSavingTimeline(false);
+		}
+	}
 	const [hasStartedShare, setHasStartedShare] = useState(false);
 	const [shareContainer, setShareContainer] = useState<HTMLDivElement | null>(null);
 	const [thumbnail, setThumbnail] = useState<string>();
@@ -368,7 +403,31 @@ export function EditorExportMenu(props: Props) {
 								{destination === "link" ? (
 									<div className="px-5 pb-5" ref={setShareContainer} />
 								) : (
-									<>{settingsForm}</>
+									<>
+										{settingsForm}
+										<details className="px-5 pb-4 text-xs text-muted-foreground">
+											<summary className="cursor-pointer">
+												{uiText("ui.timelineExport")}
+											</summary>
+											<p className="my-2">{uiText("ui.timelineScope")}</p>
+											{props.timelineEdits.hasSpeedChanges ||
+											props.timelineEdits.clips.some(
+												(clip) => clip.speed !== 1,
+											) ? (
+												<p>{uiText("ui.timelineSpeed")}</p>
+											) : (
+												<Button
+													type="button"
+													disabled={
+														savingTimeline || !props.projectSourcePath
+													}
+													onClick={saveTimeline}
+												>
+													{uiText("ui.saveTimeline")}
+												</Button>
+											)}
+										</details>
+									</>
 								)}
 							</div>
 						</div>

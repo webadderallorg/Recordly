@@ -1,4 +1,4 @@
-export function getExportFileName(projectName: string | undefined, format: "mp4" | "gif") {
+export function getExportFileName(projectName: string | undefined, format: "mp4" | "gif" | "otio") {
 	// Preserve readable titles, while keeping the suggested name valid on both platforms.
 	const title =
 		(projectName ?? "")

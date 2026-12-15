@@ -86,6 +86,7 @@ function FailedExportMenu() {
 				Fail export
 			</Button>
 			<EditorExportMenu
+				timelineEdits={{ clips: [], trims: [], hasSpeedChanges: false }}
 				t={t}
 				exportSession={exportSession}
 				exportSettings={exportSettings}

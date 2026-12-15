@@ -8,6 +8,7 @@ import { House, ArrowCounterClockwise as Undo2 } from "@/components/ui/icons";
 import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import type { useI18n } from "@/contexts/I18nContext";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
+import type { TimelineEdits } from "../export/openTimeline";
 import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
 import type { useExportSettings } from "../export/useExportSettings";
@@ -23,6 +24,7 @@ type Props = {
 	t: ReturnType<typeof useI18n>["t"];
 	headerLeftControlsPaddingClass: string;
 	project: ReturnType<typeof useProjectState>;
+	timelineEdits: TimelineEdits;
 	projectBrowserTriggerRef: RefObject<HTMLButtonElement | null>;
 	projectNameInputRef: RefObject<HTMLInputElement | null>;
 	projectDisplayName: string;
@@ -236,6 +238,7 @@ export function EditorHeader(props: Props) {
 					onSignIn={props.onRequestFeedbackSignIn}
 				/>
 				<EditorExportMenu
+					timelineEdits={props.timelineEdits}
 					t={t}
 					videoPlaybackRef={props.videoPlaybackRef}
 					exportSettings={exportSettings}

@@ -1,5 +1,20 @@
 import { expect, test } from "@playwright/test";
 
+test("Publish saves a source-linked rough cut without rendering video", async ({ page }) => {
+	await page.goto("/tests/ui/publish.html");
+	await page.getByRole("button", { name: "Publish", exact: true }).click();
+	await page.getByRole("row", { name: "Save to device", exact: true }).click();
+	await page.getByText("Editable timeline (.otio)").click();
+	await page.getByRole("button", { name: "Save timeline" }).click();
+	await expect(page.locator("html")).toHaveAttribute("data-timeline-file", "Preview.otio");
+	const timeline = await page.evaluate(() =>
+		JSON.parse(document.documentElement.dataset.timeline!),
+	);
+	expect(timeline.tracks.children[0].children[0].media_references.DEFAULT_MEDIA.target_url).toBe(
+		"file:///fixture.mp4",
+	);
+});
+
 test("Publish grows with its contents and only scrolls at the window boundary", async ({
 	page,
 }) => {
