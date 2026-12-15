@@ -50,6 +50,7 @@
 		"found": "Vorgeschlagene Schnitte: {{count}}",
 		"ignore": "Ignorieren",
 		"cut": "Fehler herausschneiden",
-		"cutDescription": "Entfernt die Sekunden vor jedem Fehler, den du während der Aufnahme markiert hast."
+		"cutDescription": "Entfernt die Sekunden vor jedem Fehler, den du während der Aufnahme markiert hast.",
+		"unavailable": "Schneiden nicht möglich: Es würde das gesamte Material entfernen."
 	}
 }

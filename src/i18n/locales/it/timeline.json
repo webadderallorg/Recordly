@@ -50,6 +50,7 @@
 		"found": "Tagli suggeriti: {{count}}",
 		"ignore": "Ignora",
 		"cut": "Taglia gli errori",
-		"cutDescription": "Rimuove i secondi prima di ogni errore che hai segnato durante la registrazione."
+		"cutDescription": "Rimuove i secondi prima di ogni errore che hai segnato durante la registrazione.",
+		"unavailable": "Impossibile tagliare: verrebbe rimosso tutto il filmato."
 	}
 }

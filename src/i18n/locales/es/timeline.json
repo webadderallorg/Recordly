@@ -50,6 +50,7 @@
 		"found": "Cortes sugeridos: {{count}}",
 		"ignore": "Ignorar",
 		"cut": "Cortar errores",
-		"cutDescription": "Elimina los segundos previos a cada error que marcaste durante la grabación."
+		"cutDescription": "Elimina los segundos previos a cada error que marcaste durante la grabación.",
+		"unavailable": "No se puede cortar: se eliminaría todo el metraje."
 	}
 }

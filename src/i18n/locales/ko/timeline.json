@@ -50,6 +50,7 @@
 		"found": "추천 컷: {{count}}",
 		"ignore": "무시",
 		"cut": "실수 잘라내기",
-		"cutDescription": "녹화 중 표시한 각 실수 직전의 몇 초를 삭제합니다."
+		"cutDescription": "녹화 중 표시한 각 실수 직전의 몇 초를 삭제합니다.",
+		"unavailable": "잘라낼 수 없습니다: 모든 영상이 삭제됩니다."
 	}
 }

@@ -50,6 +50,7 @@
 		"found": "Coupes suggérées : {{count}}",
 		"ignore": "Ignorer",
 		"cut": "Couper les erreurs",
-		"cutDescription": "Supprime les quelques secondes avant chaque erreur marquée pendant l’enregistrement."
+		"cutDescription": "Supprime les quelques secondes avant chaque erreur marquée pendant l’enregistrement.",
+		"unavailable": "Impossible de couper : cela supprimerait toute la vidéo."
 	}
 }

@@ -10,7 +10,7 @@ import {
 } from "../clipSequence";
 import { changeClipSpan } from "../clipSpanChange";
 import { planClipSplit } from "../clipSplit";
-import { planMistakeCuts, type SourceRange } from "../mistakeCuts";
+import { clampRegionsToEnd, planMistakeCuts, type SourceRange } from "../mistakeCuts";
 import type { ClipSequenceSpan } from "../timeline/core/timelineTypes";
 import type { ClipRegion, EditorEffectSection, ZoomRegion } from "../types";
 import { type AnnotationRegion, type AudioRegion, getClipSourceStartMs } from "../types";
@@ -270,7 +270,12 @@ export function useClipRegionCommands({
 			setClipRegions(next);
 			setZoomRegions((current) => rippleRegions(current, plan.split, next));
 			setAnnotationRegions((current) => rippleRegions(current, plan.split, next));
-			setAudioRegions((current) => rippleRegionAnchors(current, plan.split, next));
+			// Imported audio keeps its length; trim what now runs past the end here, so the
+			// cut stays a single Undo step instead of a cut plus a later timeline fix-up.
+			const sequenceEndMs = next.reduce((end, clip) => Math.max(end, clip.endMs), 0);
+			setAudioRegions((current) =>
+				clampRegionsToEnd(rippleRegionAnchors(current, plan.split, next), sequenceEndMs),
+			);
 			setSourceAudioTrackSettingsByClip((current) => {
 				const updated = { ...current };
 				for (const [id, sourceId] of Object.entries(plan.inheritedIds)) {

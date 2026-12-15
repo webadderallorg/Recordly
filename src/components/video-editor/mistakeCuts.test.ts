@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { packClipSequence, rippleRegions } from "./clipSequence";
 import {
 	buildMistakeCutRanges,
+	clampRegionsToEnd,
 	getMistakeCutTimelineSpans,
 	normalizeMistakeMarkers,
 	planMistakeCuts,
@@ -158,5 +159,34 @@ describe("planMistakeCuts", () => {
 				createId: idFactory(),
 			}),
 		).toBeNull();
+	});
+});
+
+describe("clampRegionsToEnd", () => {
+	it("trims audio that would run past the new timeline end in the same edit", () => {
+		// 30 s clip, audio 0-30 s, mistake at 28 s: the cut removes 23-28 s.
+		const plan = planMistakeCuts({
+			clips: [fullClip(30_000)],
+			ranges: [{ startMs: 23_000, endMs: 28_000 }],
+			createId: idFactory(),
+		});
+		expect(plan).not.toBeNull();
+		const next = packClipSequence(plan?.kept ?? []);
+		const endMs = Math.max(...next.map((clip) => clip.endMs));
+		expect(endMs).toBe(25_000);
+		const audio = [
+			{ id: "audio-1", startMs: 0, endMs: 30_000 },
+			{ id: "audio-2", startMs: 2_000, endMs: 4_000 },
+		];
+		expect(clampRegionsToEnd(audio, endMs)).toEqual([
+			{ id: "audio-1", startMs: 0, endMs: 25_000 },
+			audio[1],
+		]);
+	});
+
+	it("never ends a region before it starts", () => {
+		expect(clampRegionsToEnd([{ startMs: 26_000, endMs: 27_000 }], 25_000)).toEqual([
+			{ startMs: 26_000, endMs: 26_000 },
+		]);
 	});
 });

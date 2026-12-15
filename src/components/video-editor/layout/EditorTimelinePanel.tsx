@@ -11,7 +11,7 @@ import type { useClipRegionCommands } from "../hooks/useClipRegionCommands";
 import type { useEditorPlaybackControls } from "../hooks/useEditorPlaybackControls";
 import type { useTimelineProjection } from "../hooks/useTimelineProjection";
 import type { useZoomRegionCommands } from "../hooks/useZoomRegionCommands";
-import { buildMistakeCutRanges, getMistakeCutTimelineSpans } from "../mistakeCuts";
+import { buildMistakeCutRanges, getMistakeCutTimelineSpans, planMistakeCuts } from "../mistakeCuts";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { ZoomPresentationOptions } from "../timeline/core/zoomPresentation";
 import TimelineEditor, { type TimelineEditorHandle } from "../timeline/TimelineEditor";
@@ -82,6 +82,17 @@ export function EditorTimelinePanel(props: Props) {
 		() =>
 			mistakeMarkersReady ? buildMistakeCutRanges(mistakeMarkers, timeline.clipRegions) : [],
 		[mistakeMarkersReady, mistakeMarkers, timeline.clipRegions],
+	);
+	// A cut that would leave no footage is refused; show that instead of a button that does nothing.
+	const mistakeCutAvailable = useMemo(
+		() =>
+			mistakeCutRanges.length === 0 ||
+			planMistakeCuts({
+				clips: timeline.clipRegions,
+				ranges: mistakeCutRanges,
+				createId: () => "mistake-cut-preview",
+			}) !== null,
+		[mistakeCutRanges, timeline.clipRegions],
 	);
 	const mistakeCutSpans = useMemo(
 		() => getMistakeCutTimelineSpans(mistakeCutRanges, timeline.clipRegions),
@@ -235,6 +246,7 @@ export function EditorTimelinePanel(props: Props) {
 				onSourceAudioTracksMetaChange={audio.onSourceAudioTracksMetaChange}
 				mistakeCutSpans={mistakeCutSpans}
 				mistakeCutCount={mistakeCutRanges.length}
+				mistakeCutAvailable={mistakeCutAvailable}
 				onCutMistakes={() => clipCommands.handleCutSourceRanges(mistakeCutRanges)}
 			/>
 		</div>

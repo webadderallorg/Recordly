@@ -50,6 +50,7 @@
 		"found": "Suggested cuts: {{count}}",
 		"ignore": "Ignore",
 		"cut": "Cut mistakes",
-		"cutDescription": "Remove the few seconds before each mistake you marked while recording."
+		"cutDescription": "Remove the few seconds before each mistake you marked while recording.",
+		"unavailable": "Can't cut: it would remove all the footage."
 	}
 }

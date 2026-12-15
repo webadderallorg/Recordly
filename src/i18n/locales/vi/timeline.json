@@ -50,6 +50,7 @@
 		"found": "Đoạn cắt gợi ý: {{count}}",
 		"ignore": "Bỏ qua",
 		"cut": "Cắt lỗi",
-		"cutDescription": "Xóa vài giây trước mỗi lỗi bạn đã đánh dấu khi ghi hình."
+		"cutDescription": "Xóa vài giây trước mỗi lỗi bạn đã đánh dấu khi ghi hình.",
+		"unavailable": "Không thể cắt: thao tác này sẽ xóa toàn bộ đoạn quay."
 	}
 }

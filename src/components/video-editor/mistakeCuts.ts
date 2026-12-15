@@ -159,3 +159,17 @@ export function planMistakeCuts(params: {
 
 	return changed && kept.length > 0 ? { split, kept, inheritedIds } : null;
 }
+
+/**
+ * Shorten regions that would run past the end of the timeline after a cut, in
+ * the same edit, so one Undo restores the timeline as it was. Regions keep at
+ * least their start; the timeline still applies its minimum length afterwards.
+ */
+export function clampRegionsToEnd<T extends { startMs: number; endMs: number }>(
+	regions: T[],
+	endMs: number,
+): T[] {
+	return regions.map((region) =>
+		region.endMs > endMs ? { ...region, endMs: Math.max(region.startMs, endMs) } : region,
+	);
+}

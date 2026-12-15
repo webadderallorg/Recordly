@@ -50,6 +50,7 @@
 		"found": "Önerilen kesimler: {{count}}",
 		"ignore": "Yoksay",
 		"cut": "Hataları kes",
-		"cutDescription": "Kayıt sırasında işaretlediğiniz her hatadan önceki birkaç saniyeyi kaldırır."
+		"cutDescription": "Kayıt sırasında işaretlediğiniz her hatadan önceki birkaç saniyeyi kaldırır.",
+		"unavailable": "Kesilemiyor: tüm görüntü kaldırılır."
 	}
 }

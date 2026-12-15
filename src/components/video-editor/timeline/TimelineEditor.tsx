@@ -106,6 +106,8 @@ export interface TimelineEditorProps {
 	/** Timeline spans suggested for removal by mistake markers. */
 	mistakeCutSpans?: { startMs: number; endMs: number }[];
 	mistakeCutCount?: number;
+	/** False when cutting would remove all the footage, so the cut is refused. */
+	mistakeCutAvailable?: boolean;
 	onCutMistakes?: () => void;
 }
 
@@ -193,6 +195,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			onSourceAudioTracksMetaChange,
 			mistakeCutSpans = [],
 			mistakeCutCount = 0,
+			mistakeCutAvailable = true,
 			onCutMistakes,
 		},
 		ref,
@@ -558,9 +561,14 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 						className="absolute end-3 top-1 z-30 flex items-center gap-2 rounded-lg bg-editor-surface/95 px-2 py-1 text-xs text-muted-foreground"
 					>
 						<span className="text-foreground/80">
-							{t("timeline.mistakeCuts.found", "Suggested cuts: {{count}}", {
-								count: mistakeCutCount,
-							})}
+							{mistakeCutAvailable
+								? t("timeline.mistakeCuts.found", "Suggested cuts: {{count}}", {
+										count: mistakeCutCount,
+									})
+								: t(
+										"timeline.mistakeCuts.unavailable",
+										"Can't cut: it would remove all the footage.",
+									)}
 						</span>
 						<Button
 							variant="ghost"
@@ -578,6 +586,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 								"timeline.mistakeCuts.cutDescription",
 								"Remove the few seconds before each mistake you marked while recording.",
 							)}
+							disabled={!mistakeCutAvailable}
 							onClick={onCutMistakes}
 						>
 							<Trash className="h-3 w-3" aria-hidden="true" />
