@@ -2,6 +2,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { interpolateCursorPosition } from "../../../src/components/video-editor/videoPlayback/cursorPosition";
+import { writeCursorTelemetry } from "../cursor/telemetry";
 
 const mocks = vi.hoisted(() => ({
 	directory: "",
@@ -45,7 +47,7 @@ vi.mock("../../mediaServer", () => ({
 }));
 vi.mock("../project/manager", () => ({
 	rememberApprovedLocalReadPath: mocks.approve,
-	resolveApprovedLocalMediaPath: async (file: string) => (file === mocks.current ? file : null),
+	resolveApprovedLocalMediaPath: async (file: string) => file,
 }));
 vi.mock("../utils", () => ({
 	getRecordingsDir: async () => mocks.directory,
@@ -53,7 +55,7 @@ vi.mock("../utils", () => ({
 	parseJsonWithByteOrderMark: (value: string) => JSON.parse(value.replace(/^\uFEFF/, "")),
 }));
 vi.mock("../cursor/telemetry", () => ({
-	normalizeCursorTelemetrySamples: () => [],
+	normalizeCursorTelemetrySamples: (samples: unknown) => samples,
 	writeCursorTelemetry: vi.fn(),
 }));
 vi.mock("./library", () => ({ listRecordings: async () => [{ path: mocks.recording }] }));
@@ -66,6 +68,7 @@ beforeEach(async () => {
 	mocks.recording = path.join(mocks.directory, "recording-2.mp4");
 	mocks.args.splice(0);
 	mocks.approve.mockClear();
+	vi.mocked(writeCursorTelemetry).mockClear();
 	for (const file of [mocks.current, mocks.recording]) {
 		const stem = file.replace(/\.mp4$/, "");
 		await Promise.all(
@@ -113,4 +116,63 @@ it("imports both mixed native/browser tracks with retained microphone timing", a
 	expect(result.sourceStartMs).toBe(1000);
 	expect(result.totalDurationMs).toBe(2000);
 	expect(mocks.approve).toHaveBeenCalledExactlyOnceWith(result.path);
+});
+
+function importedCursor() {
+	return vi.mocked(writeCursorTelemetry).mock.calls[0][1] as Parameters<
+		typeof interpolateCursorPosition
+	>[0];
+}
+
+it("stops a stationary recorded cursor at the start of an external video", async () => {
+	const point = { cx: 0.5, cy: 0.9 };
+	await fs.writeFile(
+		`${mocks.current}.cursor.json`,
+		JSON.stringify([
+			{ ...point, timeMs: 50 },
+			{ ...point, timeMs: 1010, cursorVisible: true },
+		]),
+	);
+	await importRecording(mocks.current, path.join(mocks.directory, "external.mp4"));
+	const samples = importedCursor();
+	expect(interpolateCursorPosition(samples, 0)).toEqual(point);
+	expect(interpolateCursorPosition(samples, 999)).toEqual(point);
+	expect(interpolateCursorPosition(samples, 1000)).toBeNull();
+	expect(interpolateCursorPosition(samples, 1500)).toBeNull();
+});
+
+it("does not extend the next recording's cursor backwards into a blank clip", async () => {
+	const point = { cx: 0.25, cy: 0.75 };
+	await fs.writeFile(
+		`${mocks.recording}.cursor.json`,
+		JSON.stringify([{ ...point, timeMs: 40 }]),
+	);
+	await importRecording(mocks.current, mocks.recording);
+	const samples = importedCursor();
+	expect(interpolateCursorPosition(samples, 999)).toBeNull();
+	expect(interpolateCursorPosition(samples, 1000)).toEqual(point);
+});
+
+it("preserves explicit visibility transitions after a cut", async () => {
+	const point = { cx: 0.25, cy: 0.75 };
+	await fs.writeFile(`${mocks.current}.cursor.json`, JSON.stringify([{ ...point, timeMs: 0 }]));
+	await fs.writeFile(
+		`${mocks.recording}.cursor.json`,
+		JSON.stringify([
+			{ ...point, timeMs: 40, cursorVisible: true },
+			{ ...point, timeMs: 200, cursorVisible: false },
+		]),
+	);
+	await importRecording(mocks.current, mocks.recording);
+	const samples = importedCursor();
+	expect(interpolateCursorPosition(samples, 1000)).toBeNull();
+	expect(interpolateCursorPosition(samples, 1040)).toEqual(point);
+	expect(interpolateCursorPosition(samples, 1200)).toBeNull();
+});
+
+it("does not synthesize a pointer for manual zoom markers alone", async () => {
+	const marker = { cx: 0.25, cy: 0.75, timeMs: 50, interactionType: "manual-zoom" };
+	await fs.writeFile(`${mocks.current}.cursor.json`, JSON.stringify([marker]));
+	await importRecording(mocks.current, mocks.recording);
+	expect(importedCursor()).toEqual([marker]);
 });
