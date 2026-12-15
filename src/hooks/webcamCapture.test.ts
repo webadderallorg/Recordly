@@ -229,6 +229,7 @@ it("releases a pending default preview even if its device ID cannot be read", as
 
 it.each([
 	new DOMException("Could not start video source", "NotReadableError"),
+	new DOMException("Timeout starting video source", "AbortError"),
 	Object.assign(new DOMException("Unsupported mode", "OverconstrainedError"), {
 		constraint: "frameRate",
 	}),
@@ -262,6 +263,7 @@ it.each([
 
 it.each([
 	"NotAllowedError",
+	"AbortError",
 	"NotFoundError",
 	"OverconstrainedError",
 	"SecurityError",

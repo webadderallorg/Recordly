@@ -82,7 +82,11 @@ async function openWebcam(deviceId: string | undefined, caller: WebcamStartupCal
 				["frameRate", "width", "height"].includes(
 					(error as OverconstrainedError).constraint,
 				);
-			if (error.name !== "NotReadableError" && !rejectedMode) throw error;
+			// Chromium reports a driver startup timeout as AbortError. Other aborts
+			// (for example, closing the preview) should not reopen the camera.
+			const startupTimeout =
+				error.name === "AbortError" && error.message === "Timeout starting video source";
+			if (error.name !== "NotReadableError" && !rejectedMode && !startupTimeout) throw error;
 			// Some drivers advertise a mode they cannot start. Keep the user's camera
 			// selection and leave the working mode alone if the driver can start it.
 			diagnostic.nativeModeRetry(error);
