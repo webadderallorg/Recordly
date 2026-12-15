@@ -33,7 +33,7 @@ export function RecordlyLegalDocument({ title, description, children, revision }
 					</section>
 					<p className="policy-version">
 						Version {revision}
-						{legalReady && ` · Effective ${revision}`}
+						{legalReady && ` · Effective ${legalDetails.effectiveDate}`}
 					</p>
 				</article>
 			</main>

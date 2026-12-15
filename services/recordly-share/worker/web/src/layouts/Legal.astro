@@ -34,7 +34,7 @@ const links = [
       <div class="legal-eyebrow">Recordly · Version {revision ?? LEGAL_VERSION}</div>
       <h1>{title}</h1>
       <p class="legal-intro">{description}</p>
-      {legalReady && <p class="legal-date">Effective {revision ?? legalDetails.effectiveDate}</p>}
+      {legalReady && <p class="legal-date">Effective {legalDetails.effectiveDate}</p>}
       <slot />
       <section id="contact" class="legal-operator">
         <h2>Contact</h2>
