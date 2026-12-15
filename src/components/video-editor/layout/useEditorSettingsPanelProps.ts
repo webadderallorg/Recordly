@@ -7,6 +7,7 @@ import type { useAudioRegionCommands } from "../hooks/useAudioRegionCommands";
 import type { useCaptionCommands } from "../hooks/useCaptionCommands";
 import type { useClipRegionCommands } from "../hooks/useClipRegionCommands";
 import type { useZoomRegionCommands } from "../hooks/useZoomRegionCommands";
+import { getDefaultBorderRadiusPercent } from "../projectPersistenceUtils";
 import { SettingsPanel } from "../SettingsPanel";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
@@ -164,8 +165,10 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		onZoomClassicModeChange: appearance.setZoomClassicMode,
 		cursorClickEffect: appearance.cursorClickEffect,
 		cursorClickEffectColor: appearance.cursorClickEffectColor,
+		cursorPerButtonClickEffects: appearance.cursorPerButtonClickEffects,
 		onCursorClickEffectChange: appearance.setCursorClickEffect,
 		onCursorClickEffectColorChange: appearance.setCursorClickEffectColor,
+		onCursorPerButtonClickEffectsChange: appearance.setCursorPerButtonClickEffects,
 		cursorClickEffectScale: appearance.cursorClickEffectScale,
 		onCursorClickEffectScaleChange: appearance.setCursorClickEffectScale,
 		cursorClickEffectOpacity: appearance.cursorClickEffectOpacity,
@@ -178,9 +181,12 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		onCursorClickBounceDurationChange: appearance.setCursorClickBounceDuration,
 		cursorSway: appearance.cursorSway,
 		onCursorSwayChange: appearance.setCursorSway,
+		cursorZoomScaling: appearance.cursorZoomScaling,
+		onCursorZoomScalingChange: appearance.setCursorZoomScaling,
 		cursorIdleHide: appearance.cursorIdleHide,
 		onCursorIdleHideChange: appearance.setCursorIdleHide,
 		borderRadius: appearance.borderRadius,
+		defaultBorderRadius: getDefaultBorderRadiusPercent(undefined, sessionCaptureSourceKind),
 		onBorderRadiusChange: appearance.setBorderRadius,
 		webcam: appearance.webcam,
 		webcamPreviewSrc: appearance.webcam.sourcePath ? appearance.resolvedWebcamVideoUrl : null,
@@ -230,6 +236,7 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		onAnnotationStyleChange: annotationCommands.handleAnnotationStyleChange,
 		onAnnotationFigureDataChange: annotationCommands.handleAnnotationFigureDataChange,
 		onAnnotationBlurIntensityChange: annotationCommands.handleAnnotationBlurIntensityChange,
+		onAnnotationBlurModeChange: annotationCommands.handleAnnotationBlurModeChange,
 		onAnnotationBlurColorChange: annotationCommands.handleAnnotationBlurColorChange,
 		onAnnotationDelete: annotationCommands.handleAnnotationDelete,
 	};

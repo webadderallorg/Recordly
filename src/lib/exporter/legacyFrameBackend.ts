@@ -169,6 +169,9 @@ export async function initialize(
 			clickEffect: context.config.cursorClickEffect ?? DEFAULT_CURSOR_CONFIG.clickEffect,
 			clickEffectColor:
 				context.config.cursorClickEffectColor ?? DEFAULT_CURSOR_CONFIG.clickEffectColor,
+			perButtonClickEffects:
+				context.config.cursorPerButtonClickEffects ??
+				DEFAULT_CURSOR_CONFIG.perButtonClickEffects,
 			clickEffectScale:
 				context.config.cursorClickEffectScale ?? DEFAULT_CURSOR_CONFIG.clickEffectScale,
 			clickEffectOpacity:
@@ -181,6 +184,7 @@ export async function initialize(
 				context.config.cursorClickBounceDuration ??
 				DEFAULT_CURSOR_CONFIG.clickBounceDuration,
 			sway: context.config.cursorSway ?? DEFAULT_CURSOR_CONFIG.sway,
+			zoomScaling: context.config.cursorZoomScaling ?? DEFAULT_CURSOR_CONFIG.zoomScaling,
 		});
 	}
 

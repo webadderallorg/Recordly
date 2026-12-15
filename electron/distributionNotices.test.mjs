@@ -204,6 +204,36 @@ describe("desktop distribution notices", () => {
 		);
 	});
 
+	it("requires official terms and replaces only the app-level license for official builds", async () => {
+		const projectDir = await fixture();
+		const options = {
+			projectDir,
+			platform: "darwin",
+			arch: "arm64",
+			releaseProfile: "official",
+		};
+		const licencePath = "build/recordly-official-license.txt";
+		await put(projectDir, licencePath, " ");
+		await expect(prepareDistributionNotices(options)).rejects.toThrow(
+			"The official desktop licence is empty.",
+		);
+		await cp(path.join(root, licencePath), path.join(projectDir, licencePath));
+		const { outputDir, manifest } = await prepareDistributionNotices(options);
+		expect(manifest.releaseProfile).toBe("official");
+		expect(await readFile(path.join(outputDir, "LICENSE.md"))).toEqual(
+			await readFile(path.join(projectDir, licencePath)),
+		);
+		expect(await readFile(path.join(outputDir, "SOURCE_CODE.txt"), "utf8")).toContain(
+			"Third-party components remain available under their respective licenses.",
+		);
+		expect(await readFile(path.join(outputDir, "THIRD_PARTY_NOTICES.md"))).toEqual(
+			await readFile(path.join(projectDir, "THIRD_PARTY_NOTICES.md")),
+		);
+		expect(await readFile(path.join(outputDir, "ffmpeg/sources/source.tar.xz"), "utf8")).toBe(
+			"Source archive fixture\n",
+		);
+	});
+
 	it("includes the Windows FFprobe distribution provenance alongside the separately packaged executable", async () => {
 		const projectDir = await fixture();
 		const { outputDir } = await prepareDistributionNotices({
@@ -228,6 +258,7 @@ describe("desktop distribution notices", () => {
 
 	it("runs notice preparation and adds an external license resource in desktop and Store configurations", async () => {
 		const base = JSON5.parse(await readFile(path.join(root, "electron-builder.json5"), "utf8"));
+		expect(base.publish).toBeNull();
 		const store = storeConfiguration(undefined, {
 			RECORDLY_STORE_IDENTITY_NAME: "12345.TestRecordly",
 			RECORDLY_STORE_PUBLISHER: "CN=00000000-0000-0000-0000-000000000000",

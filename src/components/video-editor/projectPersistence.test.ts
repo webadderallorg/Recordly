@@ -57,6 +57,19 @@ describe("normalizeProjectEditor", () => {
 		expect(normalizeProjectEditor({ shadowIntensity: 0.8 }).shadowIntensity).toBe(0.8);
 	});
 
+	it("defaults new projects to a constant-size cursor and preserves saved zoom scaling", () => {
+		expect(normalizeProjectEditor({}).cursorZoomScaling).toBe(0);
+		expect(normalizeProjectEditor({ cursorZoomScaling: 0.5 }).cursorZoomScaling).toBe(0.5);
+		expect(normalizeProjectEditor({ cursorZoomScaling: 1 }).cursorZoomScaling).toBe(1);
+		expect(normalizeProjectEditor({ cursorZoomScaling: -2 }).cursorZoomScaling).toBe(0);
+		expect(normalizeProjectEditor({ cursorZoomScaling: 9 }).cursorZoomScaling).toBe(1);
+		expect(normalizeProjectEditor({ cursorZoomScaling: Number.NaN }).cursorZoomScaling).toBe(0);
+		const editor = normalizeProjectEditor({ cursorZoomScaling: 0.25 });
+		expect(normalizeProjectEditor(JSON.parse(JSON.stringify(editor))).cursorZoomScaling).toBe(
+			0.25,
+		);
+	});
+
 	it("defaults frame padding to 0% while preserving saved padding", () => {
 		expect(normalizeProjectEditor({}).padding).toEqual({
 			top: 0,
@@ -147,6 +160,15 @@ describe("normalizeProjectEditor", () => {
 		expect(normalizeSavedProjectEditor({ borderRadius: 54 }, 1).borderRadius).toBe(5);
 		expect(normalizeSavedProjectEditor({ borderRadius: 7 }, 2).borderRadius).toBe(7);
 		expect(normalizeProjectEditor({}).borderRadius).toBe(1);
+	});
+
+	it("keeps the cursor growing with zoom in saved projects without zoom scaling", () => {
+		expect(normalizeSavedProjectEditor({}, 1).cursorZoomScaling).toBe(1);
+		expect(normalizeSavedProjectEditor({}, 2).cursorZoomScaling).toBe(1);
+		expect(normalizeSavedProjectEditor({ cursorZoomScaling: 0 }, 2).cursorZoomScaling).toBe(0);
+		expect(normalizeSavedProjectEditor({ cursorZoomScaling: 0.4 }, 2).cursorZoomScaling).toBe(
+			0.4,
+		);
 	});
 
 	it("converts legacy 1080p-relative radius pixels to percentages", () => {
@@ -315,6 +337,25 @@ describe("annotations across the canvas and imported webcam ranges", () => {
 		});
 		expect(reopened.annotationRegions[0]).not.toHaveProperty("blurMode");
 		expect(reopened.annotationRegions[1].blurIntensity).toBe(12);
+	});
+	it("keeps pixelated masks pixelated when a project is reopened", () => {
+		const editor = normalizeProjectEditor({
+			annotationRegions: [
+				{
+					id: "pixels",
+					type: "blur",
+					startMs: 0,
+					endMs: 1000,
+					blurMode: "pixelate",
+					blurIntensity: 30,
+				},
+			] as never,
+		});
+		const reopened = normalizeProjectEditor(JSON.parse(JSON.stringify(editor)));
+		expect(reopened.annotationRegions[0]).toMatchObject({
+			blurMode: "pixelate",
+			blurIntensity: 30,
+		});
 	});
 	it("preserves annotations outside the recording rectangle and webcam visibility when a project is reopened", () => {
 		const editor = normalizeProjectEditor({

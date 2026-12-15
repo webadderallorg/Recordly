@@ -58,14 +58,16 @@ export function AppUpdateButton() {
 			: DownloadSimpleIcon;
 	const label = ready
 		? t("launch.updateToast.restartToUpdate", "Restart to update")
-		: downloading
-			? t("updates.downloadingButton", "Downloading · {{progress}}", {
-					progress: new Intl.NumberFormat(locale, {
-						style: "percent",
-						maximumFractionDigits: 0,
-					}).format(progress / 100),
-				})
-			: t("launch.updateToast.availableTitle", "Update available");
+		: payload.preparing
+			? t("updates.preparing", "Preparing update…")
+			: downloading
+				? t("updates.downloadingButton", "Downloading · {{progress}}", {
+						progress: new Intl.NumberFormat(locale, {
+							style: "percent",
+							maximumFractionDigits: 0,
+						}).format(progress / 100),
+					})
+				: t("launch.updateToast.availableTitle", "Update available");
 	const run = async (
 		action: () => Promise<{ success: boolean; message?: string; code?: string }>,
 		dismiss = false,
@@ -87,13 +89,24 @@ export function AppUpdateButton() {
 			}
 		} catch (error) {
 			setError(error instanceof Error ? error.message : String(error));
+			return false;
 		} finally {
 			lock.current = false;
 			setPending(false);
 		}
 	};
+	const restart = async () => {
+		if ((await run(() => window.electronAPI.installDownloadedUpdate())) === false) {
+			setOpen(true);
+		}
+	};
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
+		<Popover
+			open={open}
+			onOpenChange={(nextOpen) => {
+				if (!nextOpen || !ready) setOpen(nextOpen);
+			}}
+		>
 			<PopoverTrigger>
 				<span className="contents" title={label}>
 					<Button
@@ -101,6 +114,8 @@ export function AppUpdateButton() {
 						size="sm"
 						className={`app-update-button editor-header-icon-button ${styles.trigger}`}
 						aria-label={label}
+						disabled={ready && busy}
+						onClick={ready ? () => void restart() : undefined}
 					>
 						<StatusIcon className="size-4" aria-hidden="true" />
 						<span className="editor-header-button-label">{label}</span>
@@ -120,44 +135,47 @@ export function AppUpdateButton() {
 					</div>
 					<div className={styles.copy}>
 						<p role="status" className={styles.title}>
-							{downloading
-								? t(
-										"updates.backgroundProgress",
-										"Downloading Recordly {{version}} in the background · {{progress}}",
-										{
-											version: payload.version,
-											progress: new Intl.NumberFormat(locale, {
-												style: "percent",
-												maximumFractionDigits: 0,
-											}).format(progress / 100),
-										},
-									)
-								: ready
+							{payload.preparing
+								? payload.detail
+								: downloading
 									? t(
-											"updates.ready",
-											"Recordly {{version}} is ready to install.",
+											"updates.backgroundProgress",
+											"Downloading Recordly {{version}} in the background · {{progress}}",
 											{
 												version: payload.version,
+												progress: new Intl.NumberFormat(locale, {
+													style: "percent",
+													maximumFractionDigits: 0,
+												}).format(progress / 100),
 											},
 										)
-									: payload.phase === "error"
+									: ready
 										? t(
-												"updates.failed",
-												"The update could not finish. You can try again.",
-											)
-										: t(
-												"updates.available",
-												"Recordly {{version}} is available.",
+												"updates.ready",
+												"Recordly {{version}} is ready to install.",
 												{
 													version: payload.version,
 												},
-											)}
+											)
+										: payload.phase === "error"
+											? t(
+													"updates.failed",
+													"The update could not finish. You can try again.",
+												)
+											: t(
+													"updates.available",
+													"Recordly {{version}} is available.",
+													{
+														version: payload.version,
+													},
+												)}
 						</p>
 						{downloading && (
 							<ProgressBar
 								className={styles.progress}
 								aria-label={t("capture.downloadingUpdate")}
-								value={progress}
+								value={payload.preparing ? undefined : progress}
+								isIndeterminate={payload.preparing}
 							>
 								<ProgressBar.Track>
 									<ProgressBar.Fill />
@@ -194,21 +212,25 @@ export function AppUpdateButton() {
 						<Button
 							size="sm"
 							disabled={busy}
-							onClick={() =>
-								void run(() =>
-									ready
-										? window.electronAPI.installDownloadedUpdate()
-										: payload.primaryAction === "retry-check"
+							onClick={() => {
+								if (ready) {
+									void restart();
+								} else {
+									void run(() =>
+										payload.primaryAction === "retry-check"
 											? window.electronAPI.checkForAppUpdates()
 											: window.electronAPI.downloadAvailableUpdate(false),
-								)
-							}
+									);
+								}
+							}}
 						>
 							{ready
 								? t("launch.updateToast.restartToUpdate", "Restart to update")
 								: payload.phase === "error"
 									? t("launch.updateToast.tryAgain", "Try again")
-									: t("updates.download", "Download update")}
+									: payload.restartAfterDownload
+										? t("updates.updateAndRestart", "Update and restart")
+										: t("updates.download", "Download update")}
 						</Button>
 					)}
 				</div>

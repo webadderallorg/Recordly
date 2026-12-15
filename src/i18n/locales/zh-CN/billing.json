@@ -62,6 +62,7 @@
 	"earlyBird": "早鸟优惠：立省 {{percent}}%",
 	"exportUploadToCloud": "上传到 Cloud",
 	"forCommercialUse": "以用于商业用途",
+	"officialCommercialUseNotice": "将 Recordly 2.0 官方二进制版本用于商业用途需要 Plus。自行构建的版本仍适用 AGPLv3。",
 	"upgrade": "升级到 Plus",
 	"upgradeShort": "升级",
 	"upgradeButtonLabel": "升级",

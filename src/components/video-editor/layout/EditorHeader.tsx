@@ -268,6 +268,7 @@ export function EditorHeader(props: Props) {
 					prepareExportForShare={props.prepareExportForShare}
 					onRequestShareSignIn={props.onRequestShareSignIn}
 					shareRequestNonce={props.shareRequestNonce}
+					exportShortcutEnabled={!project.projectBrowserOpen}
 					authToken={props.authToken}
 					accountId={props.accountId}
 				/>

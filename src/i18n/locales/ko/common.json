@@ -82,6 +82,8 @@
 	},
 	"updates": {
 		"download": "업데이트 다운로드",
+		"updateAndRestart": "업데이트 후 다시 시작",
+		"preparing": "업데이트 준비 중…",
 		"actionFailed": "업데이트하지 못했습니다. 다시 시도하세요.",
 		"notification": "앱 업데이트",
 		"backgroundProgress": "백그라운드에서 Recordly {{version}} 다운로드 중 · {{progress}}",

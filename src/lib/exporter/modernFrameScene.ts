@@ -186,6 +186,9 @@ export class FrameScene {
 				clickEffectColor:
 					this.context.config.cursorClickEffectColor ??
 					DEFAULT_CURSOR_CONFIG.clickEffectColor,
+				perButtonClickEffects:
+					this.context.config.cursorPerButtonClickEffects ??
+					DEFAULT_CURSOR_CONFIG.perButtonClickEffects,
 				clickEffectScale:
 					this.context.config.cursorClickEffectScale ??
 					DEFAULT_CURSOR_CONFIG.clickEffectScale,
@@ -201,6 +204,8 @@ export class FrameScene {
 					this.context.config.cursorClickBounceDuration ??
 					DEFAULT_CURSOR_CONFIG.clickBounceDuration,
 				sway: this.context.config.cursorSway ?? DEFAULT_CURSOR_CONFIG.sway,
+				zoomScaling:
+					this.context.config.cursorZoomScaling ?? DEFAULT_CURSOR_CONFIG.zoomScaling,
 			});
 			this.cursorContainer.addChild(this.cursorOverlay.container);
 		}

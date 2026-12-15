@@ -44,6 +44,7 @@ export type UpgradeReason = "share" | "commercial" | "general";
 const UPGRADE_REASONS = new Set<UpgradeReason>(["share", "commercial", "general"]);
 
 interface BillingContextValue {
+	officialRelease: boolean;
 	status: Status | null;
 	catalog: Catalog | null;
 	previewCatalog: Catalog | null;
@@ -129,6 +130,7 @@ export function BillingSessionProvider({
 	children: ReactNode;
 }) {
 	const [status, setStatus] = useState<Status | null>(null);
+	const [officialRelease, setOfficialRelease] = useState(false);
 	const [statusOwner, setStatusOwner] = useState<AccountOwner | null>(null);
 	const [catalog, setCatalog] = useState<Catalog | null>(null);
 	const [previewCatalog, setPreviewCatalog] = useState<Catalog | null>(null);
@@ -146,6 +148,18 @@ export function BillingSessionProvider({
 	);
 	const [checkoutInterval, setCheckoutInterval] = useState<CloudBillingInterval | null>(null);
 	const [pollUntil, setPollUntil] = useState(0);
+	useEffect(() => {
+		let cancelled = false;
+		void window.electronAPI
+			?.isOfficialRelease?.()
+			.then((official) => {
+				if (!cancelled) setOfficialRelease(official);
+			})
+			.catch((error) => console.error("Could not read the packaged release profile:", error));
+		return () => {
+			cancelled = true;
+		};
+	}, []);
 	const request = useRef(0);
 	const usageRequest = useRef<{
 		key: string;
@@ -548,6 +562,7 @@ export function BillingSessionProvider({
 	return (
 		<BillingContext.Provider
 			value={{
+				officialRelease,
 				status: verifiedStatus,
 				catalog,
 				previewCatalog,

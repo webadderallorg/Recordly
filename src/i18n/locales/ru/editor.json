@@ -100,6 +100,10 @@
 		"imageUploadSuccess": "Изображение загружено.",
 		"imageUploadError": "Загрузите файл JPG, PNG, GIF, или WebP.",
 		"blurStrength": "Сила размытия: {{strength}}",
+		"maskStyle": "Стиль маски",
+		"maskBlur": "Размытие",
+		"maskPixelate": "Пикселизация",
+		"pixelSize": "Размер пикселя: {{strength}}",
 		"solidColor": "Сплошной цвет (цензура)",
 		"borderRadius": "Скругление углов"
 	},

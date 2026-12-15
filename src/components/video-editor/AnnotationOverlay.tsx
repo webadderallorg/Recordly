@@ -260,7 +260,9 @@ export function AnnotationOverlay({
 			case "blur": {
 				const currentBlurStrength = annotation.blurIntensity ?? BLUR_ANNOTATION_STRENGTH;
 				const blurPx = currentBlurStrength * sizeScale;
-				const blurStyle = `blur(${blurPx}px)`;
+				// The preview frame is already pixelated at the source; a backdrop blur
+				// on top would soften the blocks the export keeps sharp.
+				const blurStyle = annotation.blurMode === "pixelate" ? "none" : `blur(${blurPx}px)`;
 
 				return (
 					<div

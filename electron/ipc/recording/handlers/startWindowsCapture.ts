@@ -112,8 +112,29 @@ export async function startWindowsCapture(
 			};
 		}
 
+		if (captureTarget.kind === "invalid-area") {
+			return {
+				success: false,
+				message: "Selected area is no longer available. Please choose the area again.",
+			};
+		}
+
 		if (captureTarget.kind === "window") {
 			config.windowHandle = captureTarget.windowHandle;
+		} else if (captureTarget.region) {
+			// Match the exact physical monitor origin in WGC. A nearest-monitor
+			// fallback could record another screen after a display change.
+			const { x, y } = getScreen().dipToScreenPoint({
+				x: captureTarget.bounds.x,
+				y: captureTarget.bounds.y,
+			});
+			config.displayX = x;
+			config.displayY = y;
+			config.regionX = captureTarget.region.x;
+			config.regionY = captureTarget.region.y;
+			config.regionWidth = captureTarget.region.width;
+			config.regionHeight = captureTarget.region.height;
+			config.regionMaxEdgeRounding = captureTarget.region.maxEdgeRounding;
 		} else {
 			// Windows Graphics Capture (WGC) requires a raw HMONITOR handle.
 			// We attempt to resolve the handle by matching the physical coordinates of the target display.

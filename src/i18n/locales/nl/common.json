@@ -82,6 +82,8 @@
 	},
 	"updates": {
 		"download": "Update downloaden",
+		"updateAndRestart": "Bijwerken en opnieuw starten",
+		"preparing": "Update voorbereiden…",
 		"actionFailed": "Bijwerken mislukt. Probeer het opnieuw.",
 		"notification": "App-update",
 		"backgroundProgress": "Recordly {{version}} op de achtergrond downloaden · {{progress}}",

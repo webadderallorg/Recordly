@@ -6,8 +6,16 @@ import { getAssetPath, getRenderableAssetUrl } from "@/lib/assetPath";
 import { getSquircleCssRadius } from "@/lib/geometry/squircle";
 import { getCaptionFontFamily } from "../captionFonts";
 import { prepareCaptionLayout } from "../captionLayout";
-import { CAPTION_STYLE_OPTIONS, getCaptionBackground, getCaptionPreset } from "../captionPresets";
-import { getCaptionPadding, getCaptionScaledRadius } from "../captionStyle";
+import {
+	CAPTION_STYLE_OPTIONS,
+	getCaptionBackground,
+	getCaptionDisplayText,
+	getCaptionPreset,
+	getCaptionWordColor,
+	getCaptionWordEffects,
+	getCaptionWordOutline,
+} from "../captionPresets";
+import { CAPTION_WORD_HIGHLIGHT, getCaptionPadding, getCaptionScaledRadius } from "../captionStyle";
 import { type AutoCaptionStyle, DEFAULT_AUTO_CAPTION_SETTINGS } from "../types";
 import styles from "./CaptionStylePicker.module.css";
 
@@ -59,7 +67,10 @@ function CaptionStylePreview({
 		return () => cancelAnimationFrame(frame);
 	}, [playing]);
 	const preset = getCaptionPreset(style);
-	const fontSize = Math.max(8, Math.min(13, width * 0.1));
+	const fontSize = Math.max(
+		8,
+		Math.min(preset.uppercase ? 10.5 : 13, width * (preset.uppercase ? 0.08 : 0.1)),
+	);
 	const fontFamily = getCaptionFontFamily({ style, fontFamily: "" });
 	const settings = useMemo(
 		() => ({ ...DEFAULT_AUTO_CAPTION_SETTINGS, ...preset.settings, style }),
@@ -93,6 +104,7 @@ function CaptionStylePreview({
 						fontFamily,
 						fontSize,
 						fontWeight: preset.fontWeight,
+						fontStyle: preset.italic ? "italic" : undefined,
 						width: layout.visibleLines[0].width + padding.x * 2,
 						padding: `${padding.y}px ${padding.x}px`,
 						background: getCaptionBackground(settings),
@@ -105,21 +117,59 @@ function CaptionStylePreview({
 							: undefined,
 					}}
 				>
-					{layout.visibleLines[0].words.map((word) => (
-						<span key={word.index}>
-							{word.leadingSpace ? " " : ""}
-							<span
-								data-caption-preview-word=""
-								style={{
-									display: "inline-block",
-									opacity: word.revealProgress,
-									filter: `blur(${(1 - (word.revealProgress ?? 1)) * fontSize * 0.18}px)`,
-								}}
-							>
-								{word.text}
+					{layout.visibleLines[0].words.map((word) => {
+						const isActive = word.state === "active";
+						const isInactive = word.state === "upcoming";
+						const color = getCaptionWordColor(settings, {
+							isHighlighted: isActive,
+							isInactive,
+						});
+						const outline = getCaptionWordOutline(settings, {
+							isHighlighted: isActive,
+						});
+						const effects = getCaptionWordEffects(style, isActive);
+						const outlineShadow = outline
+							? `0 0 ${outline}em #000, ${outline}em ${outline}em 0 #000, -${outline}em -${outline}em 0 #000, ${outline}em -${outline}em 0 #000, -${outline}em ${outline}em 0 #000`
+							: undefined;
+						const combinedShadow =
+							effects.textShadow && outlineShadow
+								? `${effects.textShadow}, ${outlineShadow}`
+								: (effects.textShadow ?? outlineShadow);
+						return (
+							<span key={word.index}>
+								{word.leadingSpace ? " " : ""}
+								<span
+									data-caption-preview-word=""
+									style={{
+										display: "inline-block",
+										position: "relative",
+										color,
+										transform: effects.transform,
+										backgroundColor:
+											isActive && preset.highlightFill
+												? preset.highlightFill
+												: undefined,
+										borderRadius:
+											isActive && preset.highlightFill
+												? `${CAPTION_WORD_HIGHLIGHT.radiusEm}em`
+												: undefined,
+										padding:
+											isActive && preset.highlightFill
+												? `${CAPTION_WORD_HIGHLIGHT.paddingYEm}em ${CAPTION_WORD_HIGHLIGHT.paddingXEm}em`
+												: undefined,
+										borderBottom: effects.underlineColor
+											? `2px solid ${effects.underlineColor}`
+											: undefined,
+										textShadow: combinedShadow,
+										opacity: word.revealProgress,
+										filter: `blur(${(1 - (word.revealProgress ?? 1)) * fontSize * 0.18}px)`,
+									}}
+								>
+									{getCaptionDisplayText(word.text, style)}
+								</span>
 							</span>
-						</span>
-					))}
+						);
+					})}
 				</span>
 			)}
 		</span>
@@ -163,7 +213,9 @@ export function CaptionStylePicker({
 					const label =
 						preset.id === "serif"
 							? te("captionStyleClassic", "Classic")
-							: te("captionStyleReveal", "Reveal");
+							: preset.id === "reveal"
+								? te("captionStyleReveal", "Reveal")
+								: preset.label;
 					return (
 						<Button
 							key={preset.id}
@@ -187,6 +239,7 @@ export function CaptionStylePicker({
 								active={(hovered ?? focused) === preset.id}
 								background={background}
 							/>
+							<span className={styles.label}>{label}</span>
 						</Button>
 					);
 				})}

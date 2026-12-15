@@ -9,6 +9,9 @@
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 10px;
 	min-width: 0;
+	max-height: 360px;
+	overflow-y: auto;
+	padding-right: 4px;
 }
 .card {
 	display: flex;
@@ -59,6 +62,18 @@
 	text-align: center;
 	white-space: nowrap;
 	box-sizing: border-box;
+}
+.label {
+	display: block;
+	padding: 5px 4px 2px;
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 1.2;
+	text-align: center;
+	color: var(--muted-foreground);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 @media (prefers-reduced-motion: reduce) {
 	.card {

@@ -65,12 +65,14 @@ export function useVideoEditorPresets({
 			cursorMotionBlur: appearance.cursorMotionBlur,
 			cursorClickEffect: appearance.cursorClickEffect,
 			cursorClickEffectColor: appearance.cursorClickEffectColor,
+			cursorPerButtonClickEffects: appearance.cursorPerButtonClickEffects,
 			cursorClickEffectScale: appearance.cursorClickEffectScale,
 			cursorClickEffectOpacity: appearance.cursorClickEffectOpacity,
 			cursorClickEffectDurationMs: appearance.cursorClickEffectDurationMs,
 			cursorClickBounce: appearance.cursorClickBounce,
 			cursorClickBounceDuration: appearance.cursorClickBounceDuration,
 			cursorSway: appearance.cursorSway,
+			cursorZoomScaling: appearance.cursorZoomScaling,
 			cursorIdleHide: appearance.cursorIdleHide,
 			borderRadius: appearance.borderRadius,
 			borderRadiusUnit: "percent",
@@ -120,12 +122,14 @@ export function useVideoEditorPresets({
 			appearance.setCursorMotionBlur(snapshot.cursorMotionBlur);
 			appearance.setCursorClickEffect(snapshot.cursorClickEffect);
 			appearance.setCursorClickEffectColor(snapshot.cursorClickEffectColor);
+			appearance.setCursorPerButtonClickEffects(snapshot.cursorPerButtonClickEffects);
 			appearance.setCursorClickEffectScale(snapshot.cursorClickEffectScale);
 			appearance.setCursorClickEffectOpacity(snapshot.cursorClickEffectOpacity);
 			appearance.setCursorClickEffectDurationMs(snapshot.cursorClickEffectDurationMs);
 			appearance.setCursorClickBounce(snapshot.cursorClickBounce);
 			appearance.setCursorClickBounceDuration(snapshot.cursorClickBounceDuration);
 			appearance.setCursorSway(snapshot.cursorSway);
+			appearance.setCursorZoomScaling(snapshot.cursorZoomScaling);
 			appearance.setCursorIdleHide(snapshot.cursorIdleHide);
 			appearance.setBorderRadius(snapshot.borderRadius);
 			appearance.setPadding({ ...snapshot.padding });

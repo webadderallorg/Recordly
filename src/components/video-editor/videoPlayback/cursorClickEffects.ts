@@ -1,9 +1,44 @@
 import { Graphics } from "pixi.js";
 import {
 	type CursorClickEffectStyle,
+	type CursorPerButtonClickEffects,
 	DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
 	normalizeCursorClickEffectColor,
+	type ResolvedClickEffect,
+	resolveClickEffectForButton,
 } from "../types";
+
+/** Renderer config fields that decide how a click is drawn. */
+interface ClickEffectRenderConfig {
+	clickEffect: CursorClickEffectStyle;
+	clickEffectColor: string;
+	clickEffectScale: number;
+	clickEffectOpacity: number;
+	clickEffectDurationMs: number;
+	clickBounce: number;
+	clickBounceDuration: number;
+	perButtonClickEffects?: CursorPerButtonClickEffects;
+}
+
+/** The effect to draw for a press of the given mouse button (1 left, 2 right, 3 middle). */
+export function resolveRenderClickEffect(
+	config: ClickEffectRenderConfig,
+	mouseButton: number,
+): ResolvedClickEffect {
+	return resolveClickEffectForButton(
+		{
+			effect: config.clickEffect,
+			color: config.clickEffectColor,
+			scale: config.clickEffectScale,
+			opacity: config.clickEffectOpacity,
+			durationMs: config.clickEffectDurationMs,
+			bounce: config.clickBounce,
+			bounceDurationMs: config.clickBounceDuration,
+		},
+		config.perButtonClickEffects,
+		mouseButton,
+	);
+}
 
 export function getClickEffectColor(clickEffectColor: string) {
 	const normalized = normalizeCursorClickEffectColor(clickEffectColor);

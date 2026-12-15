@@ -1103,6 +1103,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getUpdateStatusSummary: () => {
 		return ipcRenderer.invoke("get-update-status-summary");
 	},
+	isOfficialRelease: () => ipcRenderer.invoke("is-official-release"),
 	getExperimentalUpdatesEnabled: () => {
 		return ipcRenderer.invoke("get-experimental-updates-enabled");
 	},
