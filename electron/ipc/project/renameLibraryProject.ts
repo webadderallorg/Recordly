@@ -32,9 +32,11 @@ export async function renameLibraryProject(
 	const target = path.join(path.dirname(source), `${clean}${path.extname(source)}`);
 	if (target === source) return target;
 	// Exclusive creation prevents a rename from overwriting another project.
-	await linkOrCopyExclusive(source, target);
+	const copiedMtime = await linkOrCopyExclusive(source, target);
 	const copied: string[] = [];
 	try {
+		// Preview freshness compares the document and thumbnail timestamps.
+		if (copiedMtime !== undefined) await fs.utimes(target, new Date(), copiedMtime / 1000);
 		const previous = (await sidecars(source)).map(sidecarGroup);
 		const next = (await sidecars(target)).map(sidecarGroup);
 		for (let i = 0; i < previous.length; i++) {

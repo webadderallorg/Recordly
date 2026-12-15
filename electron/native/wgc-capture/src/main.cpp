@@ -636,17 +636,6 @@ int wmain(int argc, wchar_t* argv[]) {
         retireWrittenResumeFrames();
     }
 
-    // A device/source failure can happen after minutes of valid capture. Finalize
-    // the same tracks as an ordinary stop; never discard that recoverable take.
-    const bool interrupted = encoderInterrupted || session.hasFatalError();
-    if (interrupted) {
-        std::cout << "CAPTURE_INTERRUPTED: "
-                  << (encoder.hasWriteFailure() ? "Windows video encoder stopped accepting frames"
-                      : encoderInterrupted ? "Could not encode queued window frames"
-                                         : "WGC capture session failed during recording")
-                  << std::endl;
-    }
-
     if (audioActive) {
         writeCompanionAudioTimingMetadata(
             config.audioOutputPath,
@@ -671,6 +660,18 @@ int wmain(int argc, wchar_t* argv[]) {
     std::cerr << "WGC_STAGE: padding final video\n";
     if (!encoder.hasWriteFailure() && !encoder.extendLastFrameTo(adjustedStopTimestampHns)) {
         std::cerr << "WARNING: Failed to extend the last video frame to the stop timestamp" << std::endl;
+    }
+
+    // A device/source failure can happen after minutes of valid capture. Finalize
+    // the same tracks as an ordinary stop; never discard that recoverable take.
+    // Final padding can be the write that trips the failure guard.
+    const bool interrupted = encoderInterrupted || session.hasFatalError() || encoder.hasWriteFailure();
+    if (interrupted) {
+        std::cout << "CAPTURE_INTERRUPTED: "
+                  << (encoder.hasWriteFailure() ? "Windows video encoder stopped accepting frames"
+                      : encoderInterrupted ? "Could not encode queued window frames"
+                                         : "WGC capture session failed during recording")
+                  << std::endl;
     }
 
     std::cerr << "WGC_STAGE: finalizing video\n";

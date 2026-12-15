@@ -17,7 +17,7 @@ vi.mock("react", async (original) => ({
 	useCallback: (callback: unknown) => callback,
 }));
 vi.mock("@/components/ui/toast", () => ({
-	toast: { error: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
+	toast: { error: vi.fn(), warning: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
 vi.mock("../dashboard/useProjectFolders", () => ({ moveProjectFolderReferences: vi.fn() }));
 vi.mock("../cloud/projectShareLinks", () => ({ moveProjectShareLink: vi.fn() }));
@@ -108,7 +108,12 @@ it.each(["save", "copy"])("retains history in the %s payload and saved baseline"
 		selectedClipId: "clip-1",
 	});
 	const history = persistEditorHistory(stack);
-	const result = { success: true, path: "/projects/Saved.recordly", projectId: "A" };
+	const result = {
+		success: true,
+		path: "/projects/Saved.recordly",
+		projectId: "A",
+		warning: "History unavailable",
+	};
 	bridge.saveProjectFile.mockResolvedValue(result);
 	bridge.saveProjectFileNamed.mockResolvedValue(result);
 	const actions = render(
@@ -127,6 +132,8 @@ it.each(["save", "copy"])("retains history in the %s payload and saved baseline"
 		(mode === "save" ? bridge.saveProjectFile : bridge.saveProjectFileNamed).mock.calls[0][0]
 			.history,
 	).toEqual(history);
+	expect(toast.warning).toHaveBeenCalledWith(result.warning, { id: "project-history-warning" });
+	expect(toast.error).not.toHaveBeenCalled();
 	expect(setters.setLastSavedSnapshot).toHaveBeenCalledWith(expect.objectContaining({ history }));
 });
 

@@ -19,6 +19,9 @@ it.each([
 	try {
 		await fs.writeFile(original, "project");
 		await fs.writeFile(`${original}.png`, "preview");
+		const savedAt = 1700000000;
+		await fs.utimes(original, savedAt, savedAt);
+		await fs.utimes(`${original}.png`, savedAt + 1, savedAt + 1);
 		await fs.writeFile(target, "keep");
 		await expect(
 			renameLibraryProject(original, "Renamed", [original], sidecars),
@@ -30,6 +33,8 @@ it.each([
 		).rejects.toThrow();
 		await expect(renameLibraryProject(original, "Renamed", [], sidecars)).rejects.toThrow();
 		expect(await renameLibraryProject(original, "Renamed", [original], sidecars)).toBe(target);
+		expect((await fs.stat(target)).mtimeMs).toBe(savedAt * 1000);
+		expect((await fs.stat(`${target}.png`)).mtimeMs).toBe((savedAt + 1) * 1000);
 		expect(await fs.readFile(target, "utf8")).toBe("project");
 		expect(await fs.readFile(`${target}.png`, "utf8")).toBe("preview");
 		await expect(fs.access(original)).rejects.toThrow();

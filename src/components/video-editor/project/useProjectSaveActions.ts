@@ -188,6 +188,8 @@ export function useProjectSaveActions({
 						return true;
 					saveErrorRef.current = null;
 					toast.dismiss("project-save-error");
+					if (result.warning)
+						toast.warning(result.warning, { id: "project-history-warning" });
 					const savedProjectId = result.projectId ?? projectData.projectId ?? null;
 					if (activeProjectIdRef.current !== savedProjectId) {
 						activeProjectIdRef.current = savedProjectId;
@@ -344,6 +346,8 @@ export function useProjectSaveActions({
 						return true;
 					saveErrorRef.current = null;
 					toast.dismiss("project-save-error");
+					if (result.warning)
+						toast.warning(result.warning, { id: "project-history-warning" });
 					const savedProjectId = result.projectId ?? projectData.projectId ?? null;
 					if (activeProjectIdRef.current !== savedProjectId) {
 						activeProjectIdRef.current = savedProjectId;

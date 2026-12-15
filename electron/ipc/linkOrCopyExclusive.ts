@@ -12,7 +12,9 @@ export async function linkOrCopyExclusive(source: string, target: string) {
 			throw error;
 		}
 		// copyFile would dereference a symlink, unlike link.
-		if (!(await fs.lstat(source)).isFile()) throw error;
+		const sourceStat = await fs.lstat(source);
+		if (!sourceStat.isFile()) throw error;
 		await fs.copyFile(source, target, fs.constants.COPYFILE_EXCL);
+		return sourceStat.mtimeMs;
 	}
 }
