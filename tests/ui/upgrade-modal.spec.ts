@@ -1,12 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
-async function openUpgrade(page: Page, yearly = false) {
+async function openUpgrade(page: Page, yearly = false, official = false) {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(
 		page,
-		({ yearly }) => {
-			window.electronAPI.isOfficialRelease = async () => true;
+		({ yearly, official }) => {
+			window.electronAPI.isOfficialRelease = async () => official;
 			const prices = [
 				{
 					interval: "monthly",
@@ -56,14 +56,20 @@ async function openUpgrade(page: Page, yearly = false) {
 				return { success: true };
 			};
 		},
-		{ yearly },
+		{ yearly, official },
 	);
 	await page.goto("/tests/ui/billing-usage.html");
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
-	const dialog = page.getByRole("dialog", { name: "Recordly Plus", exact: true });
+	const dialog = page.getByRole("dialog", {
+		name: official ? "Upgrade Recordly" : "Recordly Plus",
+		exact: true,
+	});
 	await expect(page.getByTestId("verified-plan")).toHaveText("free");
 	await expect(
-		dialog.getByRole("button", { name: "Continue to checkout", exact: true }),
+		dialog.getByRole("button", {
+			name: official ? "Start subscription" : "Continue to checkout",
+			exact: true,
+		}),
 	).toBeEnabled();
 	return dialog;
 }
@@ -103,7 +109,6 @@ for (const viewport of [
 		await expect(benefits).toBeVisible();
 		await expect(benefits).toHaveCSS("font-family", /^Inter,/);
 		await expect(dialog.locator(".split-upgrade-benefits li")).toHaveText([
-			"Use Recordly for commercial projects",
 			"Unlimited links with 1080p playback",
 			"Store everything on the cloud",
 		]);
@@ -244,3 +249,39 @@ test("the redesign defaults to verified yearly billing and checks out the picked
 	await switchControl.click();
 	await expect(returnToCheckout).toBeVisible();
 });
+
+for (const width of [1440, 390, 320]) {
+	test(
+		"official comparison quotes gifts and keeps subscription checkout separate at " +
+			width +
+			"px",
+		async ({ page }) => {
+			await page.setViewportSize({ width, height: 740 });
+			await page.emulateMedia({ reducedMotion: "reduce" });
+			const dialog = await openUpgrade(page, true, true);
+			const desktop = dialog.getByRole("region", { name: "Desktop license" });
+			const plus = dialog.getByRole("region", { name: "Plus" });
+			await expect(desktop.getByText("$69", { exact: true })).toHaveCount(1);
+			await expect(desktop.getByRole("button", { name: "Not yet available" })).toBeDisabled();
+			const slider = desktop.getByRole("slider");
+			await slider.press("ArrowRight");
+			await expect(desktop.getByText("1 for you · 1 gift link by email")).toBeVisible();
+			await slider.press("ArrowRight");
+			await expect(desktop.getByText("1 for you · 2 gift links by email")).toBeVisible();
+			await expect(desktop.getByText("$128.34", { exact: true })).toHaveCount(1);
+			await expect(plus.getByText("$108 billed yearly")).toBeVisible();
+			await plus.getByText("Monthly", { exact: true }).click();
+			await expect(plus.getByText("Then $15/month")).toBeVisible();
+			await expect(desktop.getByText("$128.34", { exact: true })).toHaveCount(1);
+			if (width < 720) {
+				await desktop.getByRole("button", { name: "What’s included" }).click();
+			}
+			await expect(desktop.getByText("Commercial desktop use")).toBeVisible();
+			expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+			await expect(page.locator("html")).not.toHaveAttribute("data-billing-action");
+			await plus.getByRole("button", { name: "Start subscription" }).click();
+			await expect(page.locator("html")).toHaveAttribute("data-billing-interval", "monthly");
+			await expect(page.getByRole("button", { name: "Return to checkout" })).toBeVisible();
+		},
+	);
+}

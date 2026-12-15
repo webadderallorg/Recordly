@@ -8,7 +8,7 @@ import { createLicenseClient } from "../../desktopLicense";
 import { readPackagedRelease } from "../../packagedRelease";
 import { isTrustedRenderer } from "../../trustedRenderer";
 
-function configure() {
+function configure(pending: Map<string, Promise<LicenseResult>>) {
 	const root = app.getPath("userData");
 	if (!app.isPackaged) {
 		const { port, secret, publicKey } = JSON.parse(
@@ -23,6 +23,7 @@ function configure() {
 		)
 			throw Error("Invalid development configuration");
 		return createLicenseClient({
+			pending,
 			directory: join(root, "desktop-license-dev"),
 			publicKey,
 			featureAt: Date.UTC(2026, 11, 12) / 1000,
@@ -37,6 +38,7 @@ function configure() {
 	);
 	if (version !== app.getVersion() || !encryptionAvailable()) return;
 	return createLicenseClient({
+		pending,
 		directory: join(root, "desktop-license"),
 		storage: safeStorage,
 		publicKey,
@@ -46,16 +48,19 @@ function configure() {
 }
 
 export function registerDesktopLicenseHandlers() {
+	const pending = new Map<string, Promise<LicenseResult>>();
 	let client: ReturnType<typeof configure>;
 	ipcMain.handle(
 		"desktop-license",
 		async (event, input: LicenseInput): Promise<LicenseResult> => {
 			if (!isTrustedRenderer(event)) return { state: "unconfigured" };
 			try {
-				client ??= configure();
+				client ??= configure(pending);
 				if (!client) return { state: "unconfigured" };
-				const result = await client(input);
-				if (!app.isPackaged && result.error === "unavailable") client = undefined;
+				const current = client;
+				const result = await current(input);
+				if (client === current && !app.isPackaged && result.error === "unavailable")
+					client = undefined;
 				return result;
 			} catch {
 				return { state: "unconfigured" };

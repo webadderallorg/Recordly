@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -10,7 +10,8 @@ import { openRegistry } from "./registry.mjs";
 function setup(t, devices = 1, amountCents = 6900) {
 	const { privateKey, publicKey } = generateKeyPairSync("ed25519");
 	const root = mkdtempSync(join(tmpdir(), "recordly-license-"));
-	const db = openRegistry(join(root, "test.db"), privateKey);
+	let clock = Date.now();
+	const db = openRegistry(join(root, "test.db"), privateKey, () => clock);
 	t.after(() => {
 		db.close();
 		rmSync(root, { recursive: true, force: true });
@@ -49,7 +50,16 @@ function setup(t, devices = 1, amountCents = 6900) {
 			dir,
 			readdirSync(join(root, dir)).find((name) => name.endsWith(".receipt")),
 		);
-	return { client, db, order, root, receipt };
+	return {
+		client,
+		db,
+		order,
+		root,
+		receipt,
+		advance: () => {
+			clock += 60000;
+		},
+	};
 }
 
 test("validates the price and device count and deduplicates payment retries", (t) => {
@@ -139,7 +149,7 @@ test("disputes suspend, reversal restores, and refunds revoke on next sync", asy
 });
 
 test("verified buyer gets one retry-safe email, gifts can be kept or given away permanently", async (t) => {
-	const { db, client, order } = setup(t, 3, 12834);
+	const { db, client, order, advance } = setup(t, 3, 12834);
 	const { deliverPurchase, handleDesktopRequest } = await import("./gifts.mjs");
 	const lookup = async (id) => {
 		assert.equal(id, order.account);
@@ -153,6 +163,7 @@ test("verified buyer gets one retry-safe email, gifts can be kept or given away 
 		}),
 		/offline/,
 	);
+	advance();
 	let sent;
 	await deliverPurchase(db, lookup, async (mail) => {
 		sent = mail;
@@ -217,4 +228,104 @@ test("ten seats produce nine links and disputed orders cannot give away seats", 
 	assert.equal(claim().state, "unavailable");
 	db.setState(order.payment, "paid");
 	assert.equal(claim().state, "redeemed");
+});
+
+test("a newer purchase covers this installation without consuming its old seat too", async (t) => {
+	const { db, client, order } = setup(t);
+	const first = client("one", Date.UTC(2025, 3, 1) / 1000);
+	assert.equal((await first("sync")).state, "uncovered");
+	db.issue({ ...order, payment: "later", paidAt: Date.UTC(2025, 2, 1) / 1000 });
+	assert.equal((await first("sync")).state, "active");
+	assert.equal((await client("two")("sync")).state, "active");
+	assert.equal((await client("three")("sync")).state, "elsewhere");
+});
+
+test("a failed delivery does not block the next buyer", async (t) => {
+	const { db, order, advance } = setup(t);
+	const { deliverPurchase } = await import("./gifts.mjs");
+	db.issue({ ...order, payment: "payment_2", account: "other" });
+	await assert.rejects(
+		deliverPurchase(db, async () => null, assert.fail),
+		/verified/,
+	);
+	const delivered = [];
+	const run = () =>
+		deliverPurchase(
+			db,
+			async (id) => id + "@example.invalid",
+			async (mail) => delivered.push(mail.to),
+		);
+	assert.equal(await run(), true);
+	assert.equal(await run(), false);
+	advance();
+	assert.equal(await run(), true);
+	assert.deepEqual(delivered, ["other@example.invalid", "account-A@example.invalid"]);
+});
+test("a dispute during email lookup pauses delivery until reinstatement", async (t) => {
+	const { db, order } = setup(t);
+	const { deliverPurchase } = await import("./gifts.mjs");
+	const lookup = async () => {
+		db.setState(order.payment, "disputed");
+		return "buyer@example.invalid";
+	};
+	assert.equal(await deliverPurchase(db, lookup, assert.fail), false);
+	db.setState(order.payment, "paid");
+	assert.equal(
+		await deliverPurchase(
+			db,
+			async () => "buyer@example.invalid",
+			async () => undefined,
+		),
+		true,
+	);
+});
+test("reinstatement frees a duplicate seat and preserves the replacement", async (t) => {
+	const { db, order, client } = setup(t);
+	const a = client("one");
+	await a("sync");
+	db.setState(order.payment, "disputed");
+	db.issue({ ...order, payment: "replacement", paidAt: order.paidAt + 60 });
+	const replacement = await a("sync");
+	db.setState(order.payment, "paid");
+	assert.deepEqual(await a("sync"), replacement);
+	assert.equal((await client("two")("sync")).updatesBefore, replacement.updatesBefore - 60);
+});
+test("a stale transfer cannot consume an unrelated available seat", async (t) => {
+	const { db, order, client } = setup(t);
+	await client("one")("sync");
+	const b = client("two");
+	const id = (await b("sync")).transfers[0].id;
+	db.issue({ ...order, payment: "other" });
+	db.setState(order.payment, "refunded");
+	assert.deepEqual(await b("transfer", undefined, id), { state: "inactive", error: "stale" });
+	assert.equal((await client("three")("sync")).state, "active");
+});
+test("a revoked receipt remains invalid while disk cleanup retries", async (t) => {
+	const { db, order, client, receipt } = setup(t);
+	const a = client("one");
+	await a("sync");
+	const file = receipt("one");
+	const old = readFileSync(file);
+	rmSync(file);
+	mkdirSync(file);
+	db.setState(order.payment, "refunded");
+	assert.deepEqual(await a("sync"), { state: "inactive", error: "storage" });
+	rmSync(file, { recursive: true });
+	writeFileSync(file, old);
+	assert.deepEqual(await a("read"), { state: "inactive" });
+	assert.deepEqual(await client("one")("read"), { state: "inactive" });
+});
+test("a transferred grant stays active even if caching temporarily fails", async (t) => {
+	const { client, receipt, root } = setup(t);
+	await client("one")("sync");
+	const b = client("two");
+	const id = (await b("sync")).transfers[0].id;
+	const file = receipt("one").replace(join(root, "one"), join(root, "two"));
+	mkdirSync(file);
+	const result = await b("transfer", undefined, id);
+	assert.equal(result.state, "active");
+	assert.equal(result.error, "storage");
+	rmSync(file, { recursive: true });
+	assert.equal((await b("sync")).error, undefined);
+	assert.equal((await client("two")("read")).state, "active");
 });

@@ -164,6 +164,8 @@
 	"keyUpdates": "{{date}} öncesindeki güncellemeler",
 	"keyActive": "Bu cihazda etkin",
 	"keyUncovered": "Lisansınız bu sürümü kapsamıyor.",
+	"keyStorage": "Lisans durumu bu cihaza kaydedilemedi.",
+	"keyStale": "Bu lisans artık aktarılamıyor.",
 	"keyOffline": "Lisans hizmetine ulaşılamadı.",
 	"keyRestore": "Satın alımı geri yükle",
 	"transferNotice": "Bir bilgisayar seçin. Tekrar bağlandığında lisansını kaybedecek.",

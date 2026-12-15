@@ -28,9 +28,9 @@ import {
 	parseCloudBillingCatalog,
 	parseCloudBillingStatus,
 } from "@/types/cloudBilling";
-import { useDesktopLicense } from "./useDesktopLicense";
 import { hasVerifiedCheckoutPrice } from "./pricingOffer";
 import { type CachedCloudUsage, readUsageCache, writeUsageCache } from "./usageCache";
+import { useDesktopLicense } from "./useDesktopLicense";
 
 type Status = ReturnType<typeof parseCloudBillingStatus>;
 type Catalog = ReturnType<typeof parseCloudBillingCatalog>;

@@ -164,6 +164,8 @@
 	"keyUpdates": "{{date}} 이전 업데이트",
 	"keyActive": "이 기기에서 활성화됨",
 	"keyUncovered": "이 버전은 라이선스에 포함되지 않습니다.",
+	"keyStorage": "이 기기에 라이선스 상태를 저장하지 못했습니다.",
+	"keyStale": "이 라이선스는 더 이상 이전할 수 없습니다.",
 	"keyOffline": "라이선스 서비스에 연결할 수 없습니다.",
 	"keyRestore": "구매 복원",
 	"transferNotice": "기존 컴퓨터를 선택하세요. 다음 연결 시 해당 컴퓨터의 라이선스가 해제됩니다.",

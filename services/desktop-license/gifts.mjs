@@ -1,27 +1,29 @@
 // Inject the hosted service's verified account lookup and transactional mail sender.
 export function deliverPurchase(registry, verifiedEmail, send) {
-	return registry.deliverNext(async ({ buyer, idempotencyKey, gifts, updatesBefore }) => {
-		const to = await verifiedEmail(buyer);
-		if (typeof to !== "string" || !/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(to))
-			throw Error("Missing verified buyer email");
-		const date = new Date(updatesBefore * 1000).toLocaleDateString("en-US", {
-			dateStyle: "long",
-			timeZone: "UTC",
-		});
-		const title = "Your desktop license is ready";
-		const activate =
-			"Sign in to Recordly with your purchase account to activate one device automatically.";
-		const updates = "Keep every version released before " + date + ".";
-		const sharing =
-			"Use a link for another computer or send it to a friend. Each gift is permanent. Share just the link you want them to use.";
-		const links = gifts.map((token, index) => ({
-			title: "Gift link " + (index + 1),
-			url: "https://videos.recordly.dev/library#gift=" + token,
-		}));
-		const lines = [title, activate, updates];
-		if (links.length)
-			lines.push(sharing, ...links.map((link) => link.title + " · " + link.url));
-		const html = `<!doctype html><html lang="en"><body style="background:#f4f5f7;padding:28px 12px;font:15px/1.55 -apple-system,BlinkMacSystemFont,Arial,sans-serif;color:#202124">
+	return registry.deliverNext(
+		async ({ eligible, buyer, idempotencyKey, gifts, updatesBefore }) => {
+			const to = await verifiedEmail(buyer);
+			if (typeof to !== "string" || !/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(to))
+				throw Error("Missing verified buyer email");
+			const date = new Date(updatesBefore * 1000).toLocaleString("en-US", {
+				dateStyle: "long",
+				timeStyle: "long",
+				timeZone: "UTC",
+			});
+			const title = "Your desktop license is ready";
+			const activate =
+				"Sign in to Recordly with your purchase account to activate one device automatically.";
+			const updates = "Keep every version released before " + date + ".";
+			const sharing =
+				"Use a link for another computer or send it to a friend. Each gift is permanent. Share just the link you want them to use.";
+			const links = gifts.map((token, index) => ({
+				title: "Gift link " + (index + 1),
+				url: "https://videos.recordly.dev/library#gift=" + token,
+			}));
+			const lines = [title, activate, updates];
+			if (links.length)
+				lines.push(sharing, ...links.map((link) => link.title + " · " + link.url));
+			const html = `<!doctype html><html lang="en"><body style="background:#f4f5f7;padding:28px 12px;font:15px/1.55 -apple-system,BlinkMacSystemFont,Arial,sans-serif;color:#202124">
 <div style="max-width:490px;margin:auto;border:1px solid #e3e6ea;border-radius:20px;background:white;padding:28px">
 <strong style="font-size:18px;letter-spacing:-.6px">Recordly</strong>
 <h1 style="font-size:25px;line-height:1.18;letter-spacing:-.8px;margin:24px 0 12px">${title}</h1>
@@ -35,14 +37,16 @@ ${links.map((link) => `<p style="padding:14px 16px;background:#f2f6fe;border-rad
 		: ""
 }
 </div></body></html>`;
-		await send({
-			html,
-			to,
-			idempotencyKey,
-			subject: "Your Recordly desktop purchase",
-			text: lines.join("\n\n"),
-		});
-	});
+			if (!eligible()) return false;
+			await send({
+				html,
+				to,
+				idempotencyKey,
+				subject: "Your Recordly desktop purchase",
+				text: lines.join("\n\n"),
+			});
+		},
+	);
 }
 
 export async function handleDesktopRequest(request, registry, authenticate) {

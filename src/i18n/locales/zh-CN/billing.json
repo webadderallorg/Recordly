@@ -164,6 +164,8 @@
 	"keyUpdates": "{{date}} 前的更新",
 	"keyActive": "已在此设备上激活",
 	"keyUncovered": "你的许可证不包含此版本。",
+	"keyStorage": "无法在此设备上保存许可证状态。",
+	"keyStale": "此许可证已无法转移。",
 	"keyOffline": "无法连接到许可证服务。",
 	"keyRestore": "恢复购买",
 	"transferNotice": "选择一台电脑。该电脑下次联网时将失去授权。",

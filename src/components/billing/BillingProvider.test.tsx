@@ -300,3 +300,34 @@ it("isolates busy checkout operations and does not let an old account clear the 
 	expect(render().busy).toBeNull();
 	expect(render().awaitingCheckout).toBe(true);
 });
+
+it.each([
+	"sync",
+	"transfer",
+])("keeps %s pending through focus and token refresh", async (action) => {
+	const events = new EventTarget();
+	const desktopLicense = vi.fn().mockResolvedValue({ state: "inactive" });
+	Object.assign(window, {
+		addEventListener: events.addEventListener.bind(events),
+		removeEventListener: events.removeEventListener.bind(events),
+		setInterval,
+		clearInterval,
+	});
+	Object.assign(window.electronAPI, { desktopLicense });
+	render();
+	await flush();
+	const grant = deferred<{ state: string }>();
+	desktopLicense.mockClear().mockReturnValueOnce(grant.promise);
+	const job = render().desktopLicense.run(action);
+	state.auth.accessToken = "rotated";
+	expect(render().desktopLicense.busy).toBe(true);
+	events.dispatchEvent(new Event("focus"));
+	events.dispatchEvent(new Event("online"));
+	await render().desktopLicense.run("sync");
+	expect(desktopLicense).toHaveBeenCalledTimes(1);
+	grant.resolve({ state: "active" });
+	await job;
+	expect(render().desktopLicense).toMatchObject({ busy: false, result: { state: "active" } });
+	await render().desktopLicense.run("sync");
+	expect(desktopLicense).toHaveBeenLastCalledWith(expect.objectContaining({ token: "rotated" }));
+});

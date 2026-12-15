@@ -6,9 +6,9 @@
 	pointer-events: none;
 }
 
-.split-upgrade-copy,
-.split-upgrade-modal :is(.pricing-error, .pricing-feedback) {
-	font-family: var(--app-font-sans);
+.split-upgrade-modal:not(.plan-comparison)
+	:is(.split-upgrade-copy, .pricing-error, .pricing-feedback) {
+	font-family: Inter, var(--app-font-sans);
 }
 
 .split-upgrade-modal .pricing-price-offer {
@@ -71,8 +71,7 @@
 }
 .plan-band {
 	text-align: center;
-	font:
-		600 12px / 16px var(--app-font-sans);
+	font: 600 12px / 16px var(--app-font-sans);
 	color: color-mix(in srgb, var(--foreground) 72%, var(--surface));
 	padding: 10px 12px;
 	text-wrap: balance;
@@ -152,8 +151,7 @@
 }
 .plan-quote .split-upgrade-price-period {
 	margin-inline-start: 3px;
-	font:
-		500 14px var(--app-font-sans);
+	font: 500 14px var(--app-font-sans);
 }
 .plan-quote {
 	margin-block: 18px 24px;
@@ -177,15 +175,13 @@
 	height: 20px;
 	padding-inline: 6px;
 	border-radius: 6px;
-	font:
-		600 12px / 20px var(--app-font-sans);
+	font: 600 12px / 20px var(--app-font-sans);
 	color: color-mix(in srgb, var(--danger) 78%, var(--foreground));
 	background: color-mix(in srgb, var(--danger) 10%, var(--surface));
 }
 .plan-content .split-upgrade-cta {
 	min-height: 44px;
-	font:
-		600 15px / 20px var(--app-font-sans);
+	font: 600 15px / 20px var(--app-font-sans);
 }
 .plan-quote .pricing-price-offer {
 	gap: 0;
@@ -204,8 +200,7 @@
 	display: flex;
 	align-items: center;
 	gap: 10px;
-	font:
-		500 14px / 20px var(--app-font-sans);
+	font: 500 14px / 20px var(--app-font-sans);
 }
 .plan-feature span {
 	display: grid;
@@ -313,8 +308,7 @@
 	align-items: center;
 	gap: 4px;
 	white-space: nowrap;
-	font:
-		500 13px / 20px var(--app-font-sans);
+	font: 500 13px / 20px var(--app-font-sans);
 }
 .device-selector {
 	grid-template-columns: minmax(0, 1fr);

@@ -11,7 +11,7 @@ function digest(value) {
 }
 
 // Only the payment reconciler can issue orders or change their state.
-export function openRegistry(file, signingKey) {
+export function openRegistry(file, signingKey, now = Date.now) {
 	if (signingKey.type !== "private" || signingKey.asymmetricKeyType !== "ed25519")
 		throw Error("An Ed25519 signing key is required");
 	const db = new DatabaseSync(file);
@@ -25,6 +25,9 @@ export function openRegistry(file, signingKey) {
 				(unixepoch(paid_at, 'unixepoch', '+1 year', 'floor')) STORED NOT NULL,
 			state TEXT NOT NULL DEFAULT 'paid' CHECK(state IN ('paid','disputed','refunded')),
 			emailed INTEGER NOT NULL DEFAULT 0
+		) STRICT;
+		CREATE TABLE IF NOT EXISTS deliveries (
+			payment TEXT PRIMARY KEY REFERENCES orders(payment), retry_at INTEGER NOT NULL, attempt TEXT NOT NULL
 		) STRICT;
 		CREATE TABLE IF NOT EXISTS seats (
 			payment TEXT NOT NULL REFERENCES orders(payment), position INTEGER NOT NULL,
@@ -87,12 +90,28 @@ export function openRegistry(file, signingKey) {
 		},
 		// Private outbox. Resolve the buyer's verified email server-side, never from checkout input.
 		async deliverNext(send) {
-			const order = db
-				.prepare(
-					"SELECT * FROM orders WHERE emailed=0 AND state='paid' ORDER BY paid_at,payment LIMIT 1",
-				)
-				.get();
+			const attempt = randomBytes(16).toString("hex");
+			const order = transaction(() => {
+				const at = now();
+				const next = db
+					.prepare(`SELECT orders.* FROM orders LEFT JOIN deliveries USING(payment)
+					WHERE emailed=0 AND state='paid' AND (retry_at IS NULL OR retry_at<=?) ORDER BY paid_at,payment LIMIT 1`)
+					.get(at);
+				if (next)
+					db.prepare(
+						"INSERT OR REPLACE INTO deliveries(payment,retry_at,attempt) VALUES(?,?,?)",
+					).run(next.payment, at + 60000, attempt);
+				return next;
+			});
 			if (!order) return false;
+			const eligible = () =>
+				Boolean(
+					db
+						.prepare(
+							"SELECT 1 FROM orders JOIN deliveries USING(payment) WHERE payment=? AND attempt=? AND state='paid' AND emailed=0",
+						)
+						.get(order.payment, attempt),
+				);
 			const gifts = db
 				.prepare(
 					"SELECT position,gift_hash FROM seats WHERE payment=? AND owner IS NULL ORDER BY position",
@@ -103,22 +122,40 @@ export function openRegistry(file, signingKey) {
 					if (digest(token) !== gift_hash) throw Error("Use the original gift signer");
 					return token;
 				});
-			await send({
+			const delivered = await send({
+				eligible,
 				buyer: order.buyer,
 				idempotencyKey: "desktop-" + order.payment,
 				gifts,
 				updatesBefore: order.updates_before,
 			});
-			db.prepare("UPDATE orders SET emailed=1 WHERE payment=?").run(order.payment);
-			return true;
+			if (delivered === false) return false;
+			return transaction(() => {
+				if (!eligible()) return false;
+				db.prepare("UPDATE orders SET emailed=1 WHERE payment=?").run(order.payment);
+				db.prepare("DELETE FROM deliveries WHERE payment=?").run(order.payment);
+				return true;
+			});
 		},
 		setState(payment, state) {
-			if (
-				!db
-					.prepare("UPDATE orders SET state=? WHERE payment=? AND state!='refunded'")
-					.run(state, payment).changes
-			)
-				throw Error("Unknown or refunded order");
+			transaction(() => {
+				if (
+					!db
+						.prepare("UPDATE orders SET state=? WHERE payment=? AND state!='refunded'")
+						.run(state, payment).changes
+				)
+					throw Error("Unknown or refunded order");
+				if (state !== "paid")
+					db.prepare("DELETE FROM deliveries WHERE payment=?").run(payment);
+				else
+					db.prepare(`UPDATE seats AS restored SET device=NULL,platform=NULL,transfer_id=NULL
+					WHERE restored.payment=? AND restored.device IS NOT NULL AND EXISTS (
+						SELECT 1 FROM seats AS other JOIN orders USING(payment)
+					WHERE other.payment!=restored.payment AND state='paid'
+						AND other.owner=restored.owner AND other.device=restored.device)`).run(
+						payment,
+					);
+			});
 		},
 		// account comes from the verified session. A preview never consumes the gift.
 		gift(account, { action, token }) {
@@ -149,7 +186,7 @@ export function openRegistry(file, signingKey) {
 				};
 			});
 		},
-		request(account, { action, device, transferId, platform }) {
+		request(account, { action, device, transferId, platform, featureAt }) {
 			if (
 				!validId(account) ||
 				typeof device !== "string" ||
@@ -162,14 +199,25 @@ export function openRegistry(file, signingKey) {
 					.prepare(`SELECT payment,position,device,platform,transfer_id,updates_before FROM seats JOIN orders USING(payment)
 					WHERE owner=? AND state='paid' ORDER BY updates_before DESC,payment,position`)
 					.all(account);
-				if (!seats.length) return { state: "inactive" };
+				if (!seats.length && action === "sync") return { state: "inactive" };
 				// One installation consumes at most one seat. Never move a seat on background sync.
 				const current = seats.find((s) => s.device === device);
+				// The build date guides seat selection only. The client still checks the signed cutoff.
+				const available = seats.find((s) => !s.device);
+				const upgrade =
+					current &&
+					available &&
+					Number.isSafeInteger(featureAt) &&
+					current.updates_before <= featureAt &&
+					featureAt < available.updates_before;
 				const seat =
-					current ??
-					(action === "sync"
-						? seats.find((s) => !s.device)
-						: seats.find((s) => s.device && s.transfer_id === transferId));
+					action === "sync"
+						? upgrade
+							? available
+							: (current ?? available)
+						: (current ?? seats.find((s) => s.device && s.transfer_id === transferId));
+				if (!seat && action === "transfer" && !seats.some((s) => s.device))
+					return { error: "stale" };
 				if (!seat)
 					return {
 						state: "elsewhere",
@@ -182,7 +230,11 @@ export function openRegistry(file, signingKey) {
 								updatesBefore: s.updates_before,
 							})),
 					};
-				if (!current)
+				if (seat !== current) {
+					// Release the prior seat when upgrading this installation.
+					db.prepare(
+						"UPDATE seats SET device=NULL,platform=NULL,transfer_id=NULL WHERE owner=? AND device=? AND payment IN (SELECT payment FROM orders WHERE state='paid')",
+					).run(account, device);
 					db.prepare(
 						"UPDATE seats SET device=?,platform=?,transfer_id=? WHERE payment=? AND position=?",
 					).run(
@@ -192,6 +244,7 @@ export function openRegistry(file, signingKey) {
 						seat.payment,
 						seat.position,
 					);
+				}
 				const payload = Buffer.from(
 					JSON.stringify({
 						type: "recordly.desktop.v1",

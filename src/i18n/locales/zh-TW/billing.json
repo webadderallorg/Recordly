@@ -164,6 +164,8 @@
 	"keyUpdates": "{{date}} 之前的更新",
 	"keyActive": "已在此裝置上啟用",
 	"keyUncovered": "你的授權不包含此版本。",
+	"keyStorage": "無法在此裝置上儲存授權狀態。",
+	"keyStale": "此授權已無法移轉。",
 	"keyOffline": "無法連線至授權服務。",
 	"keyRestore": "回復購買項目",
 	"transferNotice": "選擇一部電腦。該電腦下次連線時將失去授權。",

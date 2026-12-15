@@ -1,9 +1,10 @@
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LicenseInput, LicenseResult, LicenseStatus } from "../src/types/desktopLicense";
 
 interface LicenseConfig {
+	pending?: Map<string, Promise<LicenseResult>>;
 	directory: string;
 	publicKey: string;
 	featureAt: number;
@@ -19,16 +20,28 @@ function hash(value: string) {
 function deviceId(directory: string, storage: LicenseConfig["storage"]) {
 	mkdirSync(directory, { recursive: true, mode: 0o700 });
 	const file = join(directory, "installation");
+	let bytes: Buffer;
 	try {
-		const secret = randomBytes(32).toString("hex");
-		writeFileSync(file, storage ? storage.encryptString(secret) : secret, {
-			flag: "wx",
-			mode: 0o600,
-		});
+		bytes = readFileSync(file);
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+		const secret = randomBytes(32).toString("hex");
+		const temp = file + "." + randomBytes(16).toString("hex");
+		try {
+			writeFileSync(temp, storage ? storage.encryptString(secret) : secret, {
+				mode: 0o600,
+				flag: "wx",
+			});
+			try {
+				linkSync(temp, file);
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+			}
+		} finally {
+			rmSync(temp, { force: true });
+		}
+		bytes = readFileSync(file);
 	}
-	const bytes = readFileSync(file);
 	const id = storage ? storage.decryptString(bytes) : bytes.toString("utf8");
 	if (!/^[a-f0-9]{64}$/.test(id)) throw Error("Invalid installation");
 	return id;
@@ -44,7 +57,8 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 	)
 		throw Error("Invalid license configuration");
 	const installation = deviceId(directory, config.storage);
-	const pending = new Map<string, Promise<LicenseResult>>();
+	const pending = config.pending ?? new Map<string, Promise<LicenseResult>>();
+	const unsaved = new Map<string, { status: LicenseStatus; receipt?: string }>();
 	async function run(input: LicenseInput): Promise<LicenseResult> {
 		const { account, action, transferId, token } = input;
 		const device = hash(installation + ":" + account);
@@ -71,14 +85,36 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				installation: device.slice(0, 8),
 			};
 		}
-		let cached: LicenseStatus = { state: "inactive" };
-		try {
-			cached = inspect(readFileSync(file, "utf8"));
-		} catch {
-			/* No valid grant on this installation. */
+		// A verified response supersedes disk state even if persistence fails.
+		function persist(status: LicenseStatus, receipt?: string): LicenseResult {
+			try {
+				if (receipt) {
+					const temp = file + "." + randomBytes(16).toString("hex");
+					try {
+						writeFileSync(temp, receipt, { mode: 0o600, flag: "wx" });
+						renameSync(temp, file);
+					} finally {
+						rmSync(temp, { force: true });
+					}
+				} else rmSync(file, { force: true });
+				unsaved.delete(account);
+				return status;
+			} catch {
+				unsaved.set(account, { status, receipt });
+				return { ...status, error: "storage" };
+			}
 		}
+		const retry = unsaved.get(account);
+		let cached: LicenseResult = { state: "inactive" };
+		if (retry) cached = persist(retry.status, retry.receipt);
+		else
+			try {
+				cached = inspect(readFileSync(file, "utf8"));
+			} catch {
+				/* No valid grant on this installation. */
+			}
 		if (action === "read") return cached;
-		if (!devSecret && !token) return { ...cached, error: "unavailable" };
+		if (!devSecret && !token) return { ...cached, error: cached.error ?? "unavailable" };
 		try {
 			const response = await request(endpoint, {
 				method: "POST",
@@ -91,6 +127,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				body: JSON.stringify({
 					action,
 					device,
+					featureAt,
 					platform:
 						process.platform === "darwin"
 							? "macOS"
@@ -103,6 +140,10 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 			});
 			if (!response.ok) throw Error("Unavailable");
 			const result = await response.json();
+			if (result.error === "stale" && action === "transfer") {
+				const cleared = persist({ state: "inactive" });
+				return { ...cleared, error: cleared.error ?? "stale" };
+			}
 			if (result.error === "invalid") return { ...cached, error: "invalid" };
 			if (
 				result.state === "elsewhere" &&
@@ -123,25 +164,23 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 							item.platform === "Windows" ||
 							item.platform === "Linux") &&
 						"updatesBefore" in item &&
+						typeof item.updatesBefore === "number" &&
+						item.updatesBefore > 0 &&
 						Number.isSafeInteger(item.updatesBefore)
 					);
 				})
 			) {
-				rmSync(file, { force: true });
-				return { state: "elsewhere", transfers: result.transfers };
+				return persist({ state: "elsewhere", transfers: result.transfers });
 			}
 			if (result.state === "inactive") {
-				rmSync(file, { force: true });
-				return { state: "inactive" };
+				return persist({ state: "inactive" });
 			}
 			if (result.state !== "active" || typeof result.receipt !== "string")
 				throw Error("Unexpected reply");
 			const verified = inspect(result.receipt);
-			writeFileSync(file + ".tmp", result.receipt, { mode: 0o600 });
-			renameSync(file + ".tmp", file);
-			return verified;
+			return persist(verified, result.receipt);
 		} catch {
-			return { ...cached, error: "unavailable" };
+			return { ...cached, error: cached.error ?? "unavailable" };
 		}
 	}
 	return async (input: LicenseInput): Promise<LicenseResult> => {

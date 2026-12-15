@@ -1,6 +1,6 @@
 import { Button } from "@heroui/react";
 import type { Session } from "@supabase/supabase-js";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import recordlyFade from "../../../../../../docs/media/recordly-app-fade.png?url";
 import { CenteredCard } from "./ShareUI";
 
@@ -10,18 +10,26 @@ const valid = /^[a-f0-9]{64}$/;
 // Keep the link out of request URLs and preserve it through this tab's OAuth round trip.
 export function pendingGift() {
 	const incoming = new URLSearchParams(location.hash.slice(1)).get("gift");
-	if (incoming !== null) {
-		history.replaceState(null, "", location.pathname + location.search);
-		sessionStorage.removeItem(storageKey);
-		if (valid.test(incoming)) sessionStorage.setItem(storageKey, incoming);
-	}
-	let token;
+	if (incoming !== null) history.replaceState(null, "", location.pathname + location.search);
 	try {
-		token = sessionStorage.getItem(storageKey);
+		if (incoming !== null) {
+			if (valid.test(incoming)) sessionStorage.setItem(storageKey, incoming);
+			else sessionStorage.removeItem(storageKey);
+		}
+		const token = sessionStorage.getItem(storageKey);
+		return token && valid.test(token) ? token : null;
 	} catch {
-		return null;
+		// A same-page claim still works when the browser blocks storage.
+		return incoming && valid.test(incoming) ? incoming : null;
 	}
-	return token && valid.test(token) ? token : null;
+}
+
+function forgetGift(token: string) {
+	try {
+		if (sessionStorage.getItem(storageKey) === token) sessionStorage.removeItem(storageKey);
+	} catch {
+		// Storage availability must not change the outcome of a successful redemption.
+	}
 }
 
 export function DesktopGift({
@@ -40,9 +48,15 @@ export function DesktopGift({
 	>("loading");
 	const [date, setDate] = useState("");
 
-	const access = session.access_token;
+	// CloudLibrary remounts this view for a different account or gift.
+	const access = useRef(session.access_token);
+	useEffect(() => {
+		access.current = session.access_token;
+	}, [session.access_token]);
+	const sequence = useRef(0);
 	const request = useCallback(
 		async (action: "preview" | "redeem", signal?: AbortSignal) => {
+			const id = ++sequence.current;
 			try {
 				const response = await fetch("/api/billing/desktop/gift", {
 					method: "POST",
@@ -50,7 +64,7 @@ export function DesktopGift({
 					cache: "no-store",
 					headers: {
 						"Content-Type": "application/json",
-						Authorization: "Bearer " + access,
+						Authorization: "Bearer " + access.current,
 					},
 					body: JSON.stringify({ token, action }),
 					signal: signal
@@ -59,7 +73,7 @@ export function DesktopGift({
 				});
 				if (!response.ok) throw Error();
 				const data = await response.json();
-				if (signal?.aborted) return;
+				if (id !== sequence.current || signal?.aborted) return;
 				if (data.state === "unavailable" || data.state === "invalid") {
 					setState("unavailable");
 					return;
@@ -70,27 +84,30 @@ export function DesktopGift({
 				)
 					throw Error();
 				setDate(
-					new Date(data.updatesBefore * 1000).toLocaleDateString("en-US", {
+					new Date(data.updatesBefore * 1000).toLocaleString("en-US", {
 						dateStyle: "long",
+						timeStyle: "long",
 						timeZone: "UTC",
 					}),
 				);
 				setState(data.state);
-				if (data.state === "redeemed" && sessionStorage.getItem(storageKey) === token)
-					sessionStorage.removeItem(storageKey);
+				if (data.state === "redeemed") forgetGift(token);
 			} catch {
-				if (!signal?.aborted) setState("error");
+				if (id === sequence.current && !signal?.aborted) setState("error");
 			}
 		},
-		[access, token],
+		[token],
 	);
 	useEffect(() => {
 		const controller = new AbortController();
 		void request("preview", controller.signal);
-		return () => controller.abort();
+		return () => {
+			sequence.current++;
+			controller.abort();
+		};
 	}, [request]);
 	function close() {
-		sessionStorage.removeItem(storageKey);
+		forgetGift(token);
 		onClose();
 	}
 	return (

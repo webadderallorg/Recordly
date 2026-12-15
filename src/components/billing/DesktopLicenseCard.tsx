@@ -1,5 +1,5 @@
 import { Button, Card } from "@heroui/react";
-import { Desktop, CheckCircle } from "@phosphor-icons/react";
+import { CheckCircle, Desktop } from "@phosphor-icons/react";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { useBilling } from "./BillingProvider";
 
@@ -18,7 +18,10 @@ export function DesktopLicenseCard() {
 	const { busy, run } = desktopLicense;
 	function updates(seconds: number) {
 		return t("keyUpdates", "Updates before {{date}}", {
-			date: new Date(seconds * 1000).toLocaleDateString(locale, { timeZone: "UTC" }),
+			date: new Date(seconds * 1000).toLocaleString(locale, {
+				timeStyle: "long",
+				timeZone: "UTC",
+			}),
 		});
 	}
 	return (
@@ -80,7 +83,13 @@ export function DesktopLicenseCard() {
 					</>
 				)}
 				{result.error && (
-					<p role="alert">{t("keyOffline", "Couldn’t reach the license service.")}</p>
+					<p role="alert">
+						{result.error === "storage"
+							? t("keyStorage", "Couldn’t save the license status on this device.")
+							: result.error === "stale"
+								? t("keyStale", "That license is no longer available for transfer.")
+								: t("keyOffline", "Couldn’t reach the license service.")}
+					</p>
 				)}
 				{result.error && (
 					<Button

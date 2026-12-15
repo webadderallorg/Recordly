@@ -164,6 +164,8 @@
 	"keyUpdates": "Mises à jour avant le {{date}}",
 	"keyActive": "Active sur cet appareil",
 	"keyUncovered": "Votre licence ne couvre pas cette version.",
+	"keyStorage": "Impossible d’enregistrer l’état de la licence sur cet appareil.",
+	"keyStale": "Cette licence ne peut plus être transférée.",
 	"keyOffline": "Le service de licences est inaccessible.",
 	"keyRestore": "Restaurer l’achat",
 	"transferNotice": "Choisissez un ordinateur. Il perdra sa licence à sa prochaine connexion.",

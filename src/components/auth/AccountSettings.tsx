@@ -8,8 +8,8 @@ import { DesktopLicenseCard } from "@/components/billing/DesktopLicenseCard";
 import { PlusBadge } from "@/components/billing/PlusBadge";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { AccountAvatar, getAccountProfile } from "@/components/ui/account-avatar";
-import { Check } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
+import { Check } from "@/components/ui/icons";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useI18n } from "@/contexts/I18nContext";
 import {

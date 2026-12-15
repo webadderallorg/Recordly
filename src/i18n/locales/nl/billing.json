@@ -164,6 +164,8 @@
 	"keyUpdates": "Updates vóór {{date}}",
 	"keyActive": "Actief op dit apparaat",
 	"keyUncovered": "Deze versie valt buiten je licentie.",
+	"keyStorage": "Kan de licentiestatus niet opslaan op dit apparaat.",
+	"keyStale": "Deze licentie kan niet meer worden overgedragen.",
 	"keyOffline": "De licentieservice is niet bereikbaar.",
 	"keyRestore": "Aankoop herstellen",
 	"transferNotice": "Kies een computer. Deze verliest de licentie zodra hij weer online is.",

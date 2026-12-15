@@ -366,20 +366,22 @@ export function ExportSettingsMenu({
 						)}
 					</div>
 				)}
-				{billing?.officialRelease && billing.desktopLicense?.result?.state !== "active" && billing.status?.billing.plan !== "pro" && (
-					<div className="space-y-1">
-						<p className="text-xs text-muted">
-							<Button
-								variant="link"
-								className="inline h-auto min-h-0 p-0 text-xs text-accent no-underline hover:underline"
-								onClick={() => billing?.openPricing("commercial")}
-							>
-								{tBilling("upgradeShort", "Upgrade")}
-							</Button>{" "}
-							{tBilling("forCommercialUse", "for commercial use")}
-						</p>
-					</div>
-				)}
+				{billing?.officialRelease &&
+					billing.desktopLicense?.result?.state !== "active" &&
+					billing.status?.billing.plan !== "pro" && (
+						<div className="space-y-1">
+							<p className="text-xs text-muted">
+								<Button
+									variant="link"
+									className="inline h-auto min-h-0 p-0 text-xs text-accent no-underline hover:underline"
+									onClick={() => billing?.openPricing("commercial")}
+								>
+									{tBilling("upgradeShort", "Upgrade")}
+								</Button>{" "}
+								{tBilling("forCommercialUse", "for commercial use")}
+							</p>
+						</div>
+					)}
 			</Card.Content>
 			{!hideAction && (
 				<Card.Footer className="export-settings-footer">

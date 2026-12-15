@@ -164,6 +164,8 @@
 	"keyUpdates": "Updates before {{date}}",
 	"keyActive": "Active on this device",
 	"keyUncovered": "This version is outside your license.",
+	"keyStorage": "Couldn’t save the license status on this device.",
+	"keyStale": "That license is no longer available for transfer.",
 	"keyOffline": "Couldn’t reach the license service.",
 	"keyRestore": "Restore purchase",
 	"transferNotice": "Choose a computer to move its license here. It will lose access the next time it connects.",

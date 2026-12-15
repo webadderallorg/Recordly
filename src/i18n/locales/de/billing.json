@@ -164,6 +164,8 @@
 	"keyUpdates": "Updates vor dem {{date}}",
 	"keyActive": "Auf diesem Gerät aktiv",
 	"keyUncovered": "Diese Version ist nicht in deiner Lizenz enthalten.",
+	"keyStorage": "Lizenzstatus konnte auf diesem Gerät nicht gespeichert werden.",
+	"keyStale": "Diese Lizenz kann nicht mehr übertragen werden.",
 	"keyOffline": "Der Lizenzdienst ist nicht erreichbar.",
 	"keyRestore": "Kauf wiederherstellen",
 	"transferNotice": "Wähle einen Computer aus. Er verliert die Lizenz, sobald er wieder online ist.",

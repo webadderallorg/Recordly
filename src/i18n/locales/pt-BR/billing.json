@@ -164,6 +164,8 @@
 	"keyUpdates": "Atualizações anteriores a {{date}}",
 	"keyActive": "Ativa neste dispositivo",
 	"keyUncovered": "Sua licença não cobre esta versão.",
+	"keyStorage": "Não foi possível salvar o estado da licença neste dispositivo.",
+	"keyStale": "Esta licença não pode mais ser transferida.",
 	"keyOffline": "Não foi possível acessar o serviço de licenças.",
 	"keyRestore": "Restaurar compra",
 	"transferNotice": "Escolha um computador. Ele perderá a licença na próxima conexão.",
