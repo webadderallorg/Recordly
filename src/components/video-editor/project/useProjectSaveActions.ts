@@ -9,6 +9,17 @@ import type { useProjectState } from "../state/useProjectState";
 import { cloneStructured, getErrorMessage } from "../videoEditorUtils";
 import { startProjectAutosave } from "./projectAutosave";
 
+// A save can finish after the editor has switched projects. Identify the
+// saved file without changing the active project's state.
+function showHistoryWarning(result: { success: boolean; warning?: string; path?: string }) {
+	if (!result.success || !result.warning) return;
+	const name = result.path?.split(/[\\/]/).pop();
+	toast.warning(name || result.warning, {
+		id: `project-history-warning-${result.path ?? ""}`,
+		description: name ? result.warning : undefined,
+	});
+}
+
 type SaveProjectOptions = {
 	parentOperationId?: string;
 	silent?: boolean;
@@ -155,6 +166,7 @@ export function useProjectSaveActions({
 								targetPath,
 								thumbnail,
 							);
+					showHistoryWarning(result);
 					if (sessionVersionRef.current !== sessionVersion) {
 						operation.finish(result.success ? "succeeded" : "cancelled");
 						return Boolean(result.success);
@@ -188,8 +200,6 @@ export function useProjectSaveActions({
 						return true;
 					saveErrorRef.current = null;
 					toast.dismiss("project-save-error");
-					if (result.warning)
-						toast.warning(result.warning, { id: "project-history-warning" });
 					const savedProjectId = result.projectId ?? projectData.projectId ?? null;
 					if (activeProjectIdRef.current !== savedProjectId) {
 						activeProjectIdRef.current = savedProjectId;
@@ -324,6 +334,7 @@ export function useProjectSaveActions({
 						thumbnail,
 						mode,
 					);
+					showHistoryWarning(result);
 					if (sessionVersionRef.current !== sessionVersion)
 						return Boolean(result.success);
 					if (result.canceled) {
@@ -346,8 +357,6 @@ export function useProjectSaveActions({
 						return true;
 					saveErrorRef.current = null;
 					toast.dismiss("project-save-error");
-					if (result.warning)
-						toast.warning(result.warning, { id: "project-history-warning" });
 					const savedProjectId = result.projectId ?? projectData.projectId ?? null;
 					if (activeProjectIdRef.current !== savedProjectId) {
 						activeProjectIdRef.current = savedProjectId;

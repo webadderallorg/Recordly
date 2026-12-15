@@ -2,6 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 
+import { queueProjectWrite } from "./atomicSave";
+
 type ProjectSidecar = string | string[] | { paths: string[]; kind: "preview" };
 
 function sidecarGroup(value: ProjectSidecar) {
@@ -31,6 +33,16 @@ export async function renameLibraryProject(
 		throw new Error("Choose a valid project name");
 	const target = path.join(path.dirname(source), `${clean}${path.extname(source)}`);
 	if (target === source) return target;
+	// A concurrent autosave replaces the source atomically. Keep its timestamp,
+	// contents and removal in the same queue as those replacements.
+	return queueProjectWrite(source, () => moveProject(source, target, sidecars));
+}
+
+async function moveProject(
+	source: string,
+	target: string,
+	sidecars: (path: string) => ProjectSidecar[] | Promise<ProjectSidecar[]>,
+) {
 	// Exclusive creation prevents a rename from overwriting another project.
 	const copiedMtime = await linkOrCopyExclusive(source, target);
 	const copied: string[] = [];

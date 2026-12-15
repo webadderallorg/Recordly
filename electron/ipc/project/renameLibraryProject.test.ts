@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { writeProjectFileAtomically } from "./atomicSave";
 import { renameLibraryProject } from "./renameLibraryProject";
 
 it.each([
@@ -211,3 +212,23 @@ it("preserves an orphan target recovery generation rather than overwriting it on
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+it("renames the generation committed by an in-flight save on a copy-only volume", async () => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-rename-queued-"));
+	const source = path.join(dir, "Original.recordly");
+	try {
+		await fs.writeFile(source, '{"version":1}');
+		await fs.utimes(source, 1700000000, 1700000000);
+		vi.spyOn(fs, "link").mockRejectedValue(
+			Object.assign(new Error("Unsupported"), { code: "ENOTSUP" }),
+		);
+		const save = writeProjectFileAtomically(source, '{"version":2}');
+		const rename = renameLibraryProject(source, "Renamed", [source], () => []);
+		const [, target] = await Promise.all([save, rename]);
+		expect(await fs.readFile(target, "utf8")).toBe('{"version":2}');
+		expect((await fs.stat(target)).mtimeMs).toBeGreaterThan(1700000000000);
+		await expect(fs.stat(source)).rejects.toMatchObject({ code: "ENOENT" });
+	} finally {
+		await fs.rm(dir, { recursive: true, force: true });
+	}
+});

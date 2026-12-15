@@ -132,7 +132,10 @@ it.each(["save", "copy"])("retains history in the %s payload and saved baseline"
 		(mode === "save" ? bridge.saveProjectFile : bridge.saveProjectFileNamed).mock.calls[0][0]
 			.history,
 	).toEqual(history);
-	expect(toast.warning).toHaveBeenCalledWith(result.warning, { id: "project-history-warning" });
+	expect(toast.warning).toHaveBeenCalledWith(
+		"Saved.recordly",
+		expect.objectContaining({ description: result.warning }),
+	);
 	expect(toast.error).not.toHaveBeenCalled();
 	expect(setters.setLastSavedSnapshot).toHaveBeenCalledWith(expect.objectContaining({ history }));
 });
@@ -201,15 +204,24 @@ beforeEach(() => {
 });
 
 it("does not overwrite another project sharing the source with a queued old save or restore an old completion", async () => {
-	const disk = deferred<{ success: boolean; path: string; projectId: string }>();
+	const disk = deferred<{ success: boolean; path: string; projectId: string; warning: string }>();
 	bridge.saveProjectFile.mockReturnValue(disk.promise);
 	const a = render();
 	const first = a.saveProject(false, options);
 	const queued = a.saveProject(false, options);
 	await vi.waitFor(() => expect(bridge.saveProjectFile).toHaveBeenCalledOnce());
 	render("/projects/B.recordly", "B");
-	disk.resolve({ success: true, path: "/projects/A.recordly", projectId: "A" });
+	disk.resolve({
+		success: true,
+		path: "/projects/A.recordly",
+		projectId: "A",
+		warning: "History unavailable",
+	});
 	expect(await first).toBe(true);
+	expect(toast.warning).toHaveBeenCalledWith(
+		"A.recordly",
+		expect.objectContaining({ description: "History unavailable" }),
+	);
 	expect(await queued).toBe(false);
 	expect(bridge.saveProjectFile).toHaveBeenCalledOnce();
 	expect(bridge.saveProjectFile.mock.calls[0][2]).toBe("/projects/A.recordly");
