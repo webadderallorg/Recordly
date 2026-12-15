@@ -275,6 +275,36 @@ it.each([
 	expect(getUserMedia).toHaveBeenCalledOnce();
 });
 
+it.each([
+	false,
+	true,
+])("only retries a closed preview when recording still needs it: %s", async (recording) => {
+	const camera = fakeCamera("selected");
+	const opening = Promise.withResolvers<MediaStream>();
+	const getUserMedia = vi
+		.fn()
+		.mockReturnValueOnce(opening.promise)
+		.mockResolvedValue(camera.stream);
+	vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+	let mounted = true;
+	const preview = acquireWebcamCapture("selected", "preview", () => mounted);
+	const recorder = recording ? acquireWebcamCapture("selected", "recording") : undefined;
+	mounted = false;
+	const timeout = new DOMException("Timeout starting video source", "AbortError");
+	opening.reject(timeout);
+	if (!recorder) {
+		await expect(preview).rejects.toBe(timeout);
+		expect(getUserMedia).toHaveBeenCalledOnce();
+		return;
+	}
+	(await preview).release();
+	const active = await recorder;
+	expect(getUserMedia).toHaveBeenCalledTimes(2);
+	expect(camera.stop).not.toHaveBeenCalled();
+	active.release();
+	expect(camera.stop).toHaveBeenCalledOnce();
+});
+
 it("includes a Windows webcam startup failure and available device evidence in the report", async () => {
 	const error = new DOMException("Could not start video source", "NotReadableError");
 	const getUserMedia = vi.fn().mockRejectedValue(error);

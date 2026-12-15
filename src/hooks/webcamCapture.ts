@@ -9,7 +9,7 @@ export interface WebcamCapture {
 interface ActiveWebcam {
 	request: Promise<MediaStream>;
 	stream?: MediaStream;
-	users: number;
+	users: Set<() => boolean>;
 }
 
 const activeWebcams = new Map<string | undefined, ActiveWebcam>();
@@ -28,7 +28,9 @@ export function readWebcamSettings(stream: MediaStream) {
 export async function acquireWebcamCapture(
 	deviceId?: string,
 	caller?: WebcamStartupCaller,
+	isCurrent: () => boolean = () => true,
 ): Promise<WebcamCapture> {
+	if (!isCurrent()) throw new DOMException("Camera no longer requested", "AbortError");
 	if (deviceId === "default") deviceId = undefined;
 	let capture = activeWebcams.get(deviceId);
 	if (!capture && deviceId) {
@@ -39,7 +41,9 @@ export async function acquireWebcamCapture(
 		);
 		const defaultCapture = activeWebcams.get(undefined);
 		if (!capture && defaultCapture && !defaultCapture.stream) {
-			const pendingDefault = await retainWebcam(defaultCapture).catch(() => undefined);
+			const pendingDefault = await retainWebcam(defaultCapture, isCurrent).catch(
+				() => undefined,
+			);
 			if (
 				pendingDefault?.stream.active &&
 				readWebcamSettings(pendingDefault.stream)?.deviceId === deviceId
@@ -47,20 +51,27 @@ export async function acquireWebcamCapture(
 				return pendingDefault;
 			}
 			pendingDefault?.release();
-			return acquireWebcamCapture(deviceId, caller);
+			return acquireWebcamCapture(deviceId, caller, isCurrent);
 		}
 	}
 	if (!capture || capture.stream?.active === false) {
+		const users = new Set<() => boolean>();
 		capture = {
-			request: openWebcam(deviceId, caller),
-			users: 0,
+			request: openWebcam(deviceId, caller, () =>
+				Array.from(users).some((current) => current()),
+			),
+			users,
 		};
 		activeWebcams.set(deviceId, capture);
 	}
-	return retainWebcam(capture);
+	return retainWebcam(capture, isCurrent);
 }
 
-async function openWebcam(deviceId: string | undefined, caller: WebcamStartupCaller | undefined) {
+async function openWebcam(
+	deviceId: string | undefined,
+	caller: WebcamStartupCaller | undefined,
+	stillRequested: () => boolean,
+) {
 	let activeStreams = 0;
 	let pendingOpens = 0;
 	for (const capture of activeWebcams.values()) {
@@ -76,7 +87,7 @@ async function openWebcam(deviceId: string | undefined, caller: WebcamStartupCal
 		try {
 			stream = await requestWebcamStream(deviceId);
 		} catch (error) {
-			if (!(error instanceof DOMException)) throw error;
+			if (!(error instanceof DOMException) || !stillRequested()) throw error;
 			const rejectedMode =
 				error.name === "OverconstrainedError" &&
 				["frameRate", "width", "height"].includes(
@@ -98,7 +109,7 @@ async function openWebcam(deviceId: string | undefined, caller: WebcamStartupCal
 			return stream;
 		}
 		const track = stream.getVideoTracks?.()[0];
-		const attempt = await requestMaximumResolution(track);
+		const attempt = stillRequested() ? await requestMaximumResolution(track) : undefined;
 		if (attempt) {
 			// A timed-out upgrade can still finish later, so discard that stream.
 			const needsReopen = attempt.timedOut || !stream.active || track?.readyState === "ended";
@@ -109,6 +120,8 @@ async function openWebcam(deviceId: string | undefined, caller: WebcamStartupCal
 			);
 			if (needsReopen) {
 				stream.getTracks().forEach((track) => track.stop());
+				if (!stillRequested())
+					throw new DOMException("Camera no longer requested", "AbortError");
 				stream = await requestWebcamStream(deviceId);
 			}
 		}
@@ -168,14 +181,16 @@ async function requestMaximumResolution(track: MediaStreamTrack | undefined) {
 	}
 }
 
-async function retainWebcam(shared: ActiveWebcam): Promise<WebcamCapture> {
-	shared.users++;
-	let released = false;
+async function retainWebcam(
+	shared: ActiveWebcam,
+	isCurrent: () => boolean,
+): Promise<WebcamCapture> {
+	// Each acquisition owns one entry, even if two callers share a predicate.
+	const current = () => isCurrent();
+	shared.users.add(current);
+
 	const release = () => {
-		if (released) return;
-		released = true;
-		shared.users--;
-		if (shared.users !== 0) return;
+		if (!shared.users.delete(current) || shared.users.size !== 0) return;
 		for (const [id, webcam] of activeWebcams) {
 			if (webcam === shared) activeWebcams.delete(id);
 		}

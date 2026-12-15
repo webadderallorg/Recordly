@@ -461,13 +461,13 @@ export function RecordlySignInDialog({
 								}}
 								onRequestCode={async (captchaToken) => {
 									let resendDelay = 0;
-									const ready = await run(
-										"code",
-										() => sendSignInCode(email.trim(), consent, captchaToken),
-										(delay) => {
-											resendDelay = delay;
-										},
-									);
+									const ready = await run("code", async () => {
+										resendDelay = await sendSignInCode(
+											email.trim(),
+											consent,
+											captchaToken,
+										);
+									});
 									return ready && { resendDelay };
 								}}
 								onVerifyCode={(targetEmail, code) =>
