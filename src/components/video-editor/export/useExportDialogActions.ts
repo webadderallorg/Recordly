@@ -16,7 +16,7 @@ import {
 	runAspectRatioBatch,
 } from "./aspectRatioBatch";
 import type { ExportRunOptions } from "./exportBranchContext";
-import { showCaptionSidecarWarning } from "./exportRunnerSupport";
+import { getSaveDialogCanceledMessage, showCaptionSidecarWarning } from "./exportRunnerSupport";
 import type { useExportSession } from "./useExportSession";
 import type { useExportSettings } from "./useExportSettings";
 
@@ -63,10 +63,7 @@ export function useExportDialogActions({
 		if (session.hasPendingExportSave) {
 			session.setShowExportDropdown(true);
 			session.setExportError(
-				translate(
-					"notifications.saveDialogCanceled",
-					"Save dialog canceled. Click Save Again to save without re-rendering.",
-				),
+				getSaveDialogCanceledMessage(session.pendingExportSaveRef.current),
 			);
 			return;
 		}
@@ -149,7 +146,13 @@ export function useExportDialogActions({
 		// One file per ratio, in order. Only the first asks where to save.
 		// Each run clears this marker when it starts; Cancel sets it for the running file.
 		session.cancelledExportRunIdRef.current = null;
-		const wasCancelled = () => session.cancelledExportRunIdRef.current !== null;
+		const batchId = session.exportBatchIdRef.current + 1;
+		session.exportBatchIdRef.current = batchId;
+		const isCurrentBatch = () => session.exportBatchIdRef.current === batchId;
+		const wasCancelled = () =>
+			session.cancelledExportRunIdRef.current !== null || !isCurrentBatch();
+		// Every file renders the project that was open when the export started.
+		const batchProject: NonNullable<ExportRunOptions["batchProject"]> = {};
 		let firstSavedPath: string | undefined;
 		void runAspectRatioBatch(
 			plan,
@@ -168,6 +171,8 @@ export function useExportDialogActions({
 						? deriveBatchSiblingFileName(firstSavedPath, plan[0], item, "mp4")
 						: getBatchItemFileName(projectName, "mp4", item),
 					saveBesidePath: firstSavedPath,
+					batchProject,
+					batchFilesAfter: plan.length - index - 1,
 					onSaved: (path) => {
 						savedPath = path;
 					},
@@ -188,7 +193,9 @@ export function useExportDialogActions({
 					);
 				}
 			})
-			.finally(() => session.setExportBatch(null));
+			.finally(() => {
+				if (isCurrentBatch()) session.setExportBatch(null);
+			});
 	}, [
 		resolveCurrentSettings,
 		session,
@@ -277,12 +284,7 @@ export function useExportDialogActions({
 		if (saveResult.canceled) {
 			diagnostics.record("save-canceled");
 			diagnostics.complete(false);
-			session.setExportError(
-				translate(
-					"notifications.saveDialogCanceled",
-					"Save dialog canceled. Click Save Again to save without re-rendering.",
-				),
-			);
+			session.setExportError(getSaveDialogCanceledMessage(pendingSave));
 			toast.info(
 				translate("notifications.saveCanceled", "Save canceled. You can try again."),
 			);

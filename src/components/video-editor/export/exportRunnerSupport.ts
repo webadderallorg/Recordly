@@ -47,6 +47,21 @@ export type ExportRunnerInput = {
 	nvidiaCudaExportAvailable: boolean;
 };
 
+/** Error line shown while a canceled save waits for Save Again. */
+export function getSaveDialogCanceledMessage(pending?: PendingExportSave | null): string {
+	if (pending?.batchFilesSkipped) {
+		return translate(
+			"notifications.batchSaveDialogCanceled",
+			"Save dialog canceled. Save Again saves only this file; export again to make the other {{count}} sizes.",
+			{ count: pending.batchFilesSkipped },
+		);
+	}
+	return translate(
+		"notifications.saveDialogCanceled",
+		"Save dialog canceled. Click Save Again to save without re-rendering.",
+	);
+}
+
 export function showExportErrorToast(message: string) {
 	const summary = summarizeErrorMessage(message);
 	toast.error(translate("notifications.exportFailed", "Export failed"), {

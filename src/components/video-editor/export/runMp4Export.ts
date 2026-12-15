@@ -19,6 +19,7 @@ import {
 } from "./exportPersistence";
 import { prepareExportRouteMemory } from "./exportRouteMemory";
 import {
+	getSaveDialogCanceledMessage,
 	showCaptionSidecarWarning,
 	showExportErrorToast,
 	trackOmittedExportLayers,
@@ -372,14 +373,11 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 					metrics: result.metrics,
 				});
 			}
+			if (options?.batchFilesAfter)
+				pendingOnCancel.batchFilesSkipped = options.batchFilesAfter;
 			pendingExportSaveRef.current = pendingOnCancel;
 			setHasPendingExportSave(true);
-			setExportError(
-				translate(
-					"notifications.saveDialogCanceled",
-					"Save dialog canceled. Click Save Again to save without re-rendering.",
-				),
-			);
+			setExportError(getSaveDialogCanceledMessage(pendingOnCancel));
 			toast.info(
 				translate(
 					"notifications.saveAgain",

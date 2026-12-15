@@ -35,6 +35,8 @@ export function useExportSession() {
 	const [exportedFilePath, setExportedFilePath] = useState<string>();
 	const [hasPendingExportSave, setHasPendingExportSave] = useState(false);
 	const [exportBatch, setExportBatch] = useState<ExportBatchState | null>(null);
+	/** Identifies the running multi-ratio export, so a finished one can't clear a newer one's state. */
+	const exportBatchIdRef = useRef(0);
 	const exporterRef = useRef<CancelableExporter | null>(null);
 	const exportRunIdRef = useRef(0);
 	const cancelledExportRunIdRef = useRef<number | null>(null);
@@ -85,6 +87,7 @@ export function useExportSession() {
 		setHasPendingExportSave,
 		exportBatch,
 		setExportBatch,
+		exportBatchIdRef,
 		exporterRef,
 		exportRunIdRef,
 		cancelledExportRunIdRef,

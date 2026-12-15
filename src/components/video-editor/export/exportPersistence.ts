@@ -10,6 +10,8 @@ export interface PendingExportSave {
 			text: string;
 		}>;
 	};
+	/** Files of a multi-ratio export skipped because this save was canceled. */
+	batchFilesSkipped?: number;
 }
 
 type SaveDiagnostics = Pick<

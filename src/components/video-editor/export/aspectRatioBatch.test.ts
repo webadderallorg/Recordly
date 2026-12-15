@@ -7,6 +7,7 @@ import {
 	getAspectRatioFileSuffix,
 	getBatchItemFileName,
 	getBatchProgressPercent,
+	isSameExportProject,
 	runAspectRatioBatch,
 } from "./aspectRatioBatch";
 
@@ -148,5 +149,31 @@ describe("runAspectRatioBatch", () => {
 			stopped: "failed",
 		});
 		expect(runItem).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("isSameExportProject", () => {
+	const first = {
+		videoPath: "/videos/demo.mp4",
+		projectId: "a",
+		projectPath: "/p/demo.recordly",
+	};
+
+	it("matches the project the batch started with", () => {
+		expect(isSameExportProject(first, { ...first })).toBe(true);
+	});
+
+	it("rejects another video or another project of the same video", () => {
+		expect(isSameExportProject(first, { ...first, videoPath: "/videos/other.mp4" })).toBe(
+			false,
+		);
+		expect(isSameExportProject(first, { ...first, projectId: "b" })).toBe(false);
+		expect(isSameExportProject(first, { ...first, projectPath: "/p/copy.recordly" })).toBe(
+			false,
+		);
+	});
+
+	it("keeps going when an untitled project gets saved mid-run", () => {
+		expect(isSameExportProject({ videoPath: first.videoPath }, { ...first })).toBe(true);
 	});
 });

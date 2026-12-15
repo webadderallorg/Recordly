@@ -16,7 +16,15 @@ export interface ExportRunOptions {
 	/** Saves next to this previously exported file instead of asking for a path. */
 	saveBesidePath?: string;
 	onSaved?: (path: string) => void;
+	/**
+	 * Multi-ratio exports: the first file pins the open project; later files
+	 * refuse to render if the editor now shows another project.
+	 */
+	batchProject?: { pinned?: ExportProjectKey };
+	/** Multi-ratio exports: how many files would still follow this one. */
+	batchFilesAfter?: number;
 }
+export type ExportProjectKey = { videoPath: string; projectId?: string; projectPath?: string };
 export interface ExportBranchContext {
 	input: ExportRunnerInput & { videoPath: string };
 	settings: ExportSettings;

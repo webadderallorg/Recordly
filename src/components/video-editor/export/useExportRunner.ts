@@ -7,6 +7,7 @@ import { beginAppOperation } from "@/lib/feedback/diagnostics";
 import { createExportDiagnostics } from "@/lib/feedback/exportDiagnostics";
 import { type LibraryExportIdentity, recordLibraryExport } from "../dashboard/libraryExportHistory";
 import { fromFileUrl } from "../projectMediaPaths";
+import { isSameExportProject } from "./aspectRatioBatch";
 import { createSmokeExportProgressSampler } from "../smokeExportProgress";
 import type { ExportBranchContext, ExportRunOptions } from "./exportBranchContext";
 import { getExportFileName } from "./exportFileName";
@@ -75,6 +76,26 @@ export function useExportRunner(input: ExportRunnerInput) {
 				diagnostics.complete(false);
 				toast.error(translate("notifications.videoNotReady", "Video not ready"));
 				return;
+			}
+
+			if (options?.batchProject) {
+				const project = {
+					videoPath,
+					projectId: exportIdentity.projectId,
+					projectPath: exportIdentity.projectPath,
+				};
+				options.batchProject.pinned ??= project;
+				if (!isSameExportProject(options.batchProject.pinned, project)) {
+					diagnostics.block("batch-project-changed");
+					diagnostics.complete(false);
+					const message = translate(
+						"notifications.batchProjectChanged",
+						"Another project was opened, so the remaining sizes were not exported.",
+					);
+					setExportError(message);
+					toast.error(message);
+					return;
+				}
 			}
 
 			if (runInput.exportSession.exportIdentityRef)

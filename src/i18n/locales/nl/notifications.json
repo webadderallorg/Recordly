@@ -12,6 +12,8 @@
 	"tryAgain": "Opnieuw proberen",
 	"exportCanceled": "Export geannuleerd",
 	"batchExportComplete": "{{count}} bestanden geëxporteerd",
+	"batchProjectChanged": "Er is een ander project geopend, dus de overige formaten zijn niet geëxporteerd.",
+	"batchSaveDialogCanceled": "Opslaan geannuleerd. Opnieuw opslaan bewaart alleen dit bestand; exporteer opnieuw voor de andere {{count}} formaten.",
 	"saveCanceled": "Opslaan geannuleerd. Je kunt het opnieuw proberen.",
 	"saveAgain": "Opslaan geannuleerd. Je kunt opnieuw opslaan zonder opnieuw te exporteren.",
 	"saveDialogCanceled": "Opslagvenster geannuleerd. Klik op Opnieuw opslaan om zonder opnieuw renderen op te slaan.",

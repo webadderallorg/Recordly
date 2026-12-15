@@ -54,7 +54,6 @@ import {
 	type NativeVideoExportFinishOptions,
 } from "../nativeVideoExport";
 import { isAllowedLocalReadPath, resolveApprovedLocalMediaPath } from "../project/manager";
-import { approvedLocalReadPaths } from "../state";
 import { approveUserPath } from "../utils";
 import {
 	type CaptionSidecarPayload,
@@ -297,6 +296,18 @@ function isTempPathSafe(tempPath: string): boolean {
 function getExportSaveDialogDefaultPath(fileName: string, sidecarExtensions: readonly string[]) {
 	const requestedPath = path.join(app.getPath("downloads"), fileName);
 	return getAvailableExportPath(requestedPath, sidecarExtensions).catch(() => requestedPath);
+}
+
+/**
+ * Files saved by an export save (the dialog, or an earlier file of the same
+ * multi-ratio export). Only these may receive later multi-ratio files without a
+ * dialog; read approvals (e.g. the project's source video) are not enough.
+ */
+const savedExportPaths = new Set<string>();
+
+function approveSavedExportPath(filePath: string) {
+	approveUserPath(filePath);
+	savedExportPaths.add(path.resolve(filePath));
 }
 
 export function registerExportHandlers() {
@@ -998,7 +1009,7 @@ export function registerExportHandlers() {
 					destinationPath,
 					sidecarPayload,
 				);
-				approveUserPath(destinationPath);
+				approveSavedExportPath(destinationPath);
 				operation.finish("succeeded");
 
 				return {
@@ -1151,7 +1162,7 @@ export function registerExportHandlers() {
 					typeof payload.besidePath === "string"
 						? path.resolve(payload.besidePath)
 						: null;
-				if (besidePath && approvedLocalReadPaths.has(besidePath)) {
+				if (besidePath && savedExportPaths.has(besidePath)) {
 					const requestedPath = path.join(
 						path.dirname(besidePath),
 						path.basename(fileName),
@@ -1169,7 +1180,7 @@ export function registerExportHandlers() {
 						destinationPath,
 						sidecarPayload,
 					);
-					approveUserPath(destinationPath);
+					approveSavedExportPath(destinationPath);
 					operation.finish("succeeded");
 					return {
 						success: true,
@@ -1232,7 +1243,7 @@ export function registerExportHandlers() {
 					destinationPath,
 					sidecarPayload,
 				);
-				approveUserPath(destinationPath);
+				approveSavedExportPath(destinationPath);
 				operation.finish("succeeded");
 
 				return {

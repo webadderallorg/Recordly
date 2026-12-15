@@ -76,7 +76,14 @@ export function ExportProgressIndicator({ label, detail, phase, headlines, value
 				{Boolean(headlines?.length) && <span className="sr-only">{phase}</span>}
 				<ExportProgressHeadline phase={phase} headlines={headlines} />
 			</p>
-			{detail && <p className="export-progress-detail">{detail}</p>}
+			{/* Always mounted so screen readers hear when the next file of a batch starts. */}
+			<p
+				className={detail ? "export-progress-detail" : "sr-only"}
+				aria-live="polite"
+				aria-atomic="true"
+			>
+				{detail ?? ""}
+			</p>
 			<ProgressBar className="export-progress" aria-label={label} value={value}>
 				<ProgressBar.Track className="rounded-full">
 					<ProgressBar.Fill className="export-progress-fill rounded-full" />

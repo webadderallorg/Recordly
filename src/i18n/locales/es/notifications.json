@@ -12,6 +12,8 @@
 	"tryAgain": "Reintentar",
 	"exportCanceled": "Exportación cancelada",
 	"batchExportComplete": "{{count}} archivos exportados",
+	"batchProjectChanged": "Se abrió otro proyecto, así que los demás formatos no se exportaron.",
+	"batchSaveDialogCanceled": "Guardado cancelado. Guardar de nuevo guarda solo este archivo; vuelve a exportar para crear los otros {{count}} formatos.",
 	"saveCanceled": "Guardado cancelado. Puedes intentarlo de nuevo.",
 	"saveAgain": "Guardado cancelado. Puedes guardar de nuevo sin volver a exportar.",
 	"saveDialogCanceled": "Se canceló el diálogo de guardado. Haz clic en Guardar de nuevo para guardar sin volver a renderizar.",

@@ -1,5 +1,6 @@
 import type { ExportFormat } from "@/lib/exporter";
 import { ASPECT_RATIOS, type AspectRatio, isCustomAspectRatio } from "@/utils/aspectRatioUtils";
+import type { ExportProjectKey } from "./exportBranchContext";
 import { getExportFileName } from "./exportFileName";
 
 /** Extra ratios offered next to the project's own ratio when exporting several formats. */
@@ -100,4 +101,16 @@ export async function runAspectRatioBatch(
 		completed += 1;
 	}
 	return { completed, total: plan.length, stopped: null };
+}
+
+/**
+ * Whether two files of one multi-ratio export come from the same project. Ids
+ * only count when both sides have them, so saving an untitled project mid-run
+ * (which gives it a path) doesn't stop the batch.
+ */
+export function isSameExportProject(a: ExportProjectKey, b: ExportProjectKey): boolean {
+	if (a.videoPath !== b.videoPath) return false;
+	if (a.projectId && b.projectId && a.projectId !== b.projectId) return false;
+	if (a.projectPath && b.projectPath && a.projectPath !== b.projectPath) return false;
+	return true;
 }
