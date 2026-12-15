@@ -319,6 +319,7 @@ function DeviceSelector({
 export function CloudPlanPicker({
 	limits,
 	licenseCents,
+	onPurchase,
 	prices,
 	value,
 	onChange,
@@ -327,6 +328,7 @@ export function CloudPlanPicker({
 }: {
 	limits: CloudBillingLimits;
 	licenseCents: number;
+	onPurchase?: (devices: number) => void;
 	prices: CloudBillingPrice[];
 	value: CloudBillingInterval;
 	onChange: (interval: CloudBillingInterval) => void;
@@ -383,9 +385,12 @@ export function CloudPlanPicker({
 					<Button
 						variant="primary"
 						className="split-upgrade-cta mt-auto h-auto min-h-10 w-full rounded-full whitespace-normal py-2 text-center"
-						isDisabled
+						isDisabled={disabled || !onPurchase}
+						onPress={() => onPurchase?.(quantity)}
 					>
-						{t("licenseUnavailable", "Not yet available")}
+						{onPurchase
+							? t("buyDesktop", "Buy once")
+							: t("licenseUnavailable", "Not yet available")}
 					</Button>
 				</div>
 			</section>

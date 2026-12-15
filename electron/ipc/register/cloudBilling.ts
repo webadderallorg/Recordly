@@ -1,4 +1,5 @@
 import { ipcMain, shell } from "electron";
+import { desktopQuote } from "../../../src/components/billing/pricingOffer";
 import {
 	type CloudBillingResult,
 	parseCloudBillingCatalog,
@@ -135,6 +136,7 @@ export function registerCloudBillingHandlers() {
 				action !== "catalog" &&
 				action !== "status" &&
 				action !== "checkout" &&
+				action !== "desktop" &&
 				action !== "portal"
 			)
 				return { success: false, error: "Invalid billing action." };
@@ -144,6 +146,15 @@ export function registerCloudBillingHandlers() {
 				request.interval !== "yearly"
 			)
 				return { success: false, error: "Choose a monthly or yearly plan." };
+			if (
+				action === "desktop" &&
+				(typeof request.devices !== "number" ||
+					!Number.isInteger(request.devices) ||
+					request.devices < 1 ||
+					request.devices > 10 ||
+					desktopQuote(6900, request.devices).totalCents !== request.total)
+			)
+				return { success: false, error: "Invalid desktop offer." };
 			if (owner.isDestroyed()) return { success: false, error: "Billing window is closed." };
 			if (action !== "catalog") latestTokens.set(owner, request.token as string);
 			if (action !== "status" && action !== "catalog") {
@@ -159,7 +170,14 @@ export function registerCloudBillingHandlers() {
 				accountRequestsByOwner.set(owner.id, requests);
 			}
 			const response = await fetch(
-				new URL(action === "status" ? "/api/billing" : `/api/billing/${action}`, endpoint),
+				new URL(
+					action === "desktop"
+						? "/api/billing/desktop/checkout"
+						: action === "status"
+							? "/api/billing"
+							: `/api/billing/${action}`,
+					endpoint,
+				),
 				{
 					method: action === "status" || action === "catalog" ? "GET" : "POST",
 					headers: {
@@ -172,7 +190,11 @@ export function registerCloudBillingHandlers() {
 						? {}
 						: {
 								body: JSON.stringify(
-									action === "checkout" ? { interval: request.interval } : {},
+									action === "desktop"
+										? { devices: request.devices, total: request.total }
+										: action === "checkout"
+											? { interval: request.interval }
+											: {},
 								),
 							}),
 					redirect: "error",
@@ -211,7 +233,10 @@ export function registerCloudBillingHandlers() {
 				};
 			}
 			const url = safeParse(() =>
-				parseStripeBillingUrl((body as { url?: unknown } | null)?.url, action),
+				parseStripeBillingUrl(
+					(body as { url?: unknown } | null)?.url,
+					action === "desktop" ? "checkout" : action,
+				),
 			);
 			await shell.openExternal(url);
 			return { success: true };

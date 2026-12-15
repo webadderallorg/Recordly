@@ -9,3 +9,9 @@ This is a local Node 24 reference implementation. Production checkout, authentic
 - The production service must supply signed release metadata and the public key to packaged builds. Keep checkout disabled until fulfillment, delivery, recovery and the terms for commercial use are verified.
 
 Run `node --test services/desktop-license/registry.test.mjs` for local fixtures. For development only, run `node services/desktop-license/dev.mjs serve` and `node services/desktop-license/dev.mjs issue ACCOUNT_ID 3`. Test messages are written under the private development directory. Simulated links work only with the matching local registry. Use the simulator's `redeem ACCOUNT_ID TEST_LINK` command for local fixtures. Never pass real gifts to the CLI.
+
+## Official checkout
+
+Official builds accept a PEM Ed25519 public key in `RECORDLY_DESKTOP_PUBLIC_KEY` and the release’s feature timestamp in UTC seconds in `RECORDLY_DESKTOP_FEATURE_AT`. Supply both during distribution notice preparation. The private signing key stays on the hosted service. Without the public metadata the app remains in preview mode.
+
+The authenticated status must advertise `desktopOffer: "usd69-v1"`. A verified receipt or a signature over `recordly.desktop.checkout.v1:<account>:<device>` confirms compatibility with the configured service. Desktop checkout posts only the device count and quoted total in USD cents to `/api/billing/desktop/checkout`. The service recomputes the total. Only a signed receipt enables desktop access.

@@ -389,3 +389,17 @@ it("names the failing billing step without reflecting provider details", async (
 		error: expect.stringContaining("could not read the billing response"),
 	});
 });
+
+it("opens a one-time session only for the selected desktop quote", async () => {
+	const purchase = { ...input, action: "desktop", devices: 3, total: 12834 };
+	for (const altered of [{ devices: 0 }, { devices: 11 }, { total: 6900 }])
+		expect(await call({ ...purchase, ...altered })).toMatchObject({ success: false });
+	expect(fetchMock).not.toHaveBeenCalled();
+	const url = "https://checkout.stripe.com/c/pay/cs_test_desktop";
+	fetchMock.mockResolvedValueOnce(Response.json({ url }));
+	expect(await call(purchase)).toEqual({ success: true });
+	const [target, options] = fetchMock.mock.calls[0];
+	expect(target.pathname).toBe("/api/billing/desktop/checkout");
+	expect(JSON.parse(options.body)).toEqual({ devices: 3, total: 12834 });
+	expect(mocks.openExternal).toHaveBeenCalledWith(url);
+});

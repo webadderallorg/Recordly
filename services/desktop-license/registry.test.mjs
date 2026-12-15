@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,6 +56,7 @@ function setup(t, devices = 1, amountCents = 6900) {
 		order,
 		root,
 		receipt,
+		privateKey,
 		advance: () => {
 			clock += 60000;
 		},
@@ -328,4 +329,22 @@ test("a transferred grant stays active even if caching temporarily fails", async
 	rmSync(file, { recursive: true });
 	assert.equal((await b("sync")).error, undefined);
 	assert.equal((await client("two")("read")).state, "active");
+});
+
+test("only a proof signed for the current buyer and device enables checkout", async (t) => {
+	const { privateKey, client, order } = setup(t);
+	let account = order.account;
+	const app = client("checkout", undefined, async (_url, options) => {
+		const { device } = JSON.parse(options.body);
+		const proof = sign(
+			null,
+			Buffer.from("recordly.desktop.checkout.v1:" + account + ":" + device),
+			privateKey,
+		).toString("base64url");
+		return Response.json({ state: "inactive", proof });
+	});
+	assert.deepEqual(await app("sync"), { state: "inactive", checkoutReady: true });
+	assert.deepEqual(await app("read"), { state: "inactive" });
+	account = "a-different-buyer";
+	assert.deepEqual(await app("sync"), { state: "inactive" });
 });

@@ -6,6 +6,7 @@ import type { CloudBillingInterval } from "@/types/cloudBilling";
 import { type UpgradeReason, useBilling } from "./BillingProvider";
 import { CloudPlanPicker, IntervalPicker, PlanPrice, renderBenefits } from "./CloudPlanPicker";
 import {
+	canBuyDesktop,
 	getOfferedIntervals,
 	getPlusPrice,
 	getYearlySavingsPercent,
@@ -36,6 +37,7 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 		needsSignIn,
 		refresh,
 		busy,
+		desktopLicense,
 		startBilling,
 		pendingCheckoutInterval,
 		billingInterval,
@@ -219,6 +221,11 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 					<CloudPlanPicker
 						limits={catalog.limits}
 						licenseCents={licensePreview}
+						onPurchase={
+							canBuyDesktop(status?.billing, desktopLicense?.result, licensePreview)
+								? (devices) => void startBilling("desktop", undefined, devices)
+								: undefined
+						}
 						prices={catalog.prices.filter((entry) =>
 							offeredIntervals.includes(entry.interval),
 						)}

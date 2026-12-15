@@ -21,11 +21,14 @@ export interface CloudBillingLimits {
 export interface CloudBillingInput {
 	endpoint: string;
 	token?: string;
-	action: "catalog" | "status" | "checkout" | "portal";
+	action: "catalog" | "status" | "checkout" | "portal" | "desktop";
+	devices?: number;
+	total?: number;
 	interval?: CloudBillingInterval;
 }
 
 export interface CloudBillingStatus {
+	desktopOffer?: "usd69-v1";
 	plan: "free" | "pro";
 	subscriptionStatus: string | null;
 	currentPeriodEnd: number | null;
@@ -219,6 +222,7 @@ export function parseCloudBillingStatus(result: unknown): {
 			subscriptionStatus: billing.subscriptionStatus,
 			currentPeriodEnd: billing.currentPeriodEnd,
 			cancelAtPeriodEnd: billing.cancelAtPeriodEnd,
+			...(billing.desktopOffer === "usd69-v1" ? { desktopOffer: "usd69-v1" as const } : {}),
 			checkoutAvailable: billing.checkoutAvailable,
 			checkoutIntervals: [...billing.checkoutIntervals],
 			portalAvailable: billing.portalAvailable,

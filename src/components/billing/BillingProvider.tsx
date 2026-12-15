@@ -28,7 +28,7 @@ import {
 	parseCloudBillingCatalog,
 	parseCloudBillingStatus,
 } from "@/types/cloudBilling";
-import { hasVerifiedCheckoutPrice } from "./pricingOffer";
+import { canBuyDesktop, desktopQuote, hasVerifiedCheckoutPrice } from "./pricingOffer";
 import { type CachedCloudUsage, readUsageCache, writeUsageCache } from "./usageCache";
 import { useDesktopLicense } from "./useDesktopLicense";
 
@@ -66,8 +66,12 @@ interface BillingContextValue {
 	/** Plan length picked in the upgrade modal; checkout still re-verifies it. */
 	billingInterval: CloudBillingInterval;
 	setBillingInterval: (interval: CloudBillingInterval) => void;
-	busy: "checkout" | "portal" | null;
-	startBilling: (action: "checkout" | "portal", interval?: CloudBillingInterval) => Promise<void>;
+	busy: "checkout" | "portal" | "desktop" | null;
+	startBilling: (
+		action: "checkout" | "portal" | "desktop",
+		interval?: CloudBillingInterval,
+		devices?: number,
+	) => Promise<void>;
 	awaitingCheckout: boolean;
 	pendingCheckoutInterval: CloudBillingInterval | null;
 }
@@ -145,10 +149,12 @@ export function BillingSessionProvider({
 	const [pricingOpen, setPricingOpen] = useState(false);
 	const [pricingReason, setPricingReason] = useState<UpgradeReason>("general");
 	const [billingInterval, setBillingInterval] = useState<CloudBillingInterval>("yearly");
-	const [busy, setBusy] = useState<{ owner: AccountOwner; action: "checkout" | "portal" } | null>(
-		null,
-	);
+	const [busy, setBusy] = useState<{
+		owner: AccountOwner;
+		action: "checkout" | "portal" | "desktop";
+	} | null>(null);
 	const [checkoutInterval, setCheckoutInterval] = useState<CloudBillingInterval | null>(null);
+	const [desktopCheckout, setDesktopCheckout] = useState<AccountOwner | null>(null);
 	const [pollUntil, setPollUntil] = useState(0);
 	useEffect(() => {
 		let cancelled = false;
@@ -491,9 +497,36 @@ export function BillingSessionProvider({
 		};
 	}, [pollUntil, refresh]);
 
+	// Checkout opening grants nothing. Allow a delayed webhook to catch up after the browser returns.
+	const syncDesktop = desktopLicense.run;
+	useEffect(() => {
+		if (!desktopCheckout) return;
+		if (desktopCheckout !== accountKey) {
+			setDesktopCheckout(null);
+			return;
+		}
+		let cancelled = false;
+		let timer: number;
+		const end = Date.now() + 120000;
+		const poll = async () => {
+			const result = await syncDesktop("sync", undefined, false);
+			if (cancelled) return;
+			if ((result?.state === "active" && !result.error) || Date.now() >= end) {
+				setDesktopCheckout(null);
+				return;
+			}
+			timer = window.setTimeout(poll, 5000);
+		};
+		timer = window.setTimeout(poll, 5000);
+		return () => {
+			cancelled = true;
+			window.clearTimeout(timer);
+		};
+	}, [desktopCheckout, accountKey, syncDesktop]);
 	const startBilling = async (
-		action: "checkout" | "portal",
+		action: "checkout" | "portal" | "desktop",
 		interval: CloudBillingInterval = "monthly",
+		devices?: number,
 	) => {
 		if (busyRef.current?.owner === accountKey) return;
 		if (!auth.user || !auth.accessToken) {
@@ -515,6 +548,20 @@ export function BillingSessionProvider({
 			);
 			return;
 		}
+		if (
+			action === "desktop" &&
+			(!officialRelease ||
+				!canBuyDesktop(
+					verifiedStatus?.billing,
+					desktopLicense.result,
+					catalog?.licensePreviewUsdCents,
+				) ||
+				!devices ||
+				!Number.isInteger(devices) ||
+				devices < 1 ||
+				devices > 10)
+		)
+			return;
 		if (action === "portal" && !verifiedStatus?.billing.portalAvailable) {
 			setError(
 				translate(
@@ -534,7 +581,11 @@ export function BillingSessionProvider({
 				endpoint: CLOUD_SHARE_ENDPOINT,
 				token: auth.accessToken,
 				action,
-				...(action === "checkout" ? { interval } : {}),
+				...(action === "desktop" && devices
+					? { devices, total: desktopQuote(6900, devices).totalCents }
+					: action === "checkout"
+						? { interval }
+						: {}),
 			});
 			if (!mounted.current || currentAccountKey.current !== key) return;
 			if (!result.success)
@@ -545,6 +596,10 @@ export function BillingSessionProvider({
 							"Could not open secure billing. Try again.",
 						),
 				);
+			if (action === "desktop") {
+				setDesktopCheckout(accountKey);
+				setPricingOpen(false);
+			}
 			if (action === "checkout") {
 				setCheckoutInterval(interval);
 				setPollUntil(Date.now() + 120_000);

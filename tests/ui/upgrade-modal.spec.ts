@@ -1,12 +1,17 @@
 import { expect, type Page, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
-async function openUpgrade(page: Page, yearly = false, official = false) {
+async function openUpgrade(page: Page, yearly = false, official = false, sales = false) {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(
 		page,
-		({ yearly, official }) => {
+		({ yearly, official, sales }) => {
 			window.electronAPI.isOfficialRelease = async () => official;
+			if (sales)
+				window.electronAPI.desktopLicense = async () => ({
+					state: "inactive",
+					checkoutReady: true,
+				});
 			const prices = [
 				{
 					interval: "monthly",
@@ -17,7 +22,7 @@ async function openUpgrade(page: Page, yearly = false, official = false) {
 				},
 				...(yearly ? [{ interval: "yearly", unitAmount: 10800, currency: "usd" }] : []),
 			];
-			window.electronAPI.cloudBilling = async ({ action, interval }) => {
+			window.electronAPI.cloudBilling = async ({ action, interval, devices, total }) => {
 				if (action === "catalog")
 					return {
 						success: true,
@@ -35,6 +40,7 @@ async function openUpgrade(page: Page, yearly = false, official = false) {
 						success: true,
 						billing: {
 							plan: "free",
+							...(sales ? { desktopOffer: "usd69-v1" as const } : {}),
 							subscriptionStatus: null,
 							currentPeriodEnd: null,
 							cancelAtPeriodEnd: false,
@@ -52,11 +58,13 @@ async function openUpgrade(page: Page, yearly = false, official = false) {
 						},
 					};
 				document.documentElement.dataset.billingAction = action;
+				if (action === "desktop")
+					document.documentElement.dataset.purchase = JSON.stringify({ devices, total });
 				document.documentElement.dataset.billingInterval = interval;
 				return { success: true };
 			};
 		},
-		{ yearly, official },
+		{ yearly, official, sales },
 	);
 	await page.goto("/tests/ui/billing-usage.html");
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
@@ -285,3 +293,17 @@ for (const width of [1440, 390, 320]) {
 		},
 	);
 }
+
+test("sends the selected desktop quote without starting a subscription", async ({ page }) => {
+	const dialog = await openUpgrade(page, true, true, true);
+	const desktop = dialog.getByRole("region", { name: "Desktop license" });
+	const slider = desktop.getByRole("slider");
+	await slider.press("ArrowRight");
+	await slider.press("ArrowRight");
+	await desktop.getByRole("button", { name: "Buy once" }).click();
+	await expect(page.locator("html")).toHaveAttribute("data-billing-action", "desktop");
+	await expect(page.locator("html")).toHaveAttribute(
+		"data-purchase",
+		JSON.stringify({ devices: 3, total: 12834 }),
+	);
+});

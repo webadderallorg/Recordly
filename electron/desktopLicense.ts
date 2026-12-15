@@ -140,6 +140,17 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 			});
 			if (!response.ok) throw Error("Unavailable");
 			const result = await response.json();
+			const capability =
+				typeof result.proof === "string" &&
+				result.proof.length === 86 &&
+				verify(
+					null,
+					Buffer.from("recordly.desktop.checkout.v1:" + account + ":" + device),
+					publicKey,
+					Buffer.from(result.proof, "base64url"),
+				)
+					? { checkoutReady: true }
+					: {};
 			if (result.error === "stale" && action === "transfer") {
 				const cleared = persist({ state: "inactive" });
 				return { ...cleared, error: cleared.error ?? "stale" };
@@ -170,10 +181,13 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					);
 				})
 			) {
-				return persist({ state: "elsewhere", transfers: result.transfers });
+				return {
+					...persist({ state: "elsewhere", transfers: result.transfers }),
+					...capability,
+				};
 			}
 			if (result.state === "inactive") {
-				return persist({ state: "inactive" });
+				return { ...persist({ state: "inactive" }), ...capability };
 			}
 			if (result.state !== "active" || typeof result.receipt !== "string")
 				throw Error("Unexpected reply");

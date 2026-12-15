@@ -108,3 +108,20 @@ export function getYearlySavingsPercent(
 	const percent = Math.floor((1 - yearlyRenewal / monthlyYear) * 100 + 1e-9);
 	return percent > 0 ? percent : null;
 }
+export function canBuyDesktop(
+	billing: { desktopOffer?: string } | undefined,
+	license: import("@/types/desktopLicense").LicenseResult | undefined,
+	preview?: number,
+) {
+	return (
+		billing?.desktopOffer === "usd69-v1" &&
+		(preview ?? 6900) === 6900 &&
+		Boolean(
+			license &&
+				!license.error &&
+				(license.checkoutReady ||
+					license.state === "active" ||
+					license.state === "uncovered"),
+		)
+	);
+}

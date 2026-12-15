@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey } from "node:crypto";
 import {
 	copyFile,
 	mkdir,
@@ -257,6 +257,24 @@ export async function prepareDistributionNotices({
 			copy(file, path.join(outputDir, "native", path.relative(nativeNotices, file))),
 		);
 	const metadata = JSON.parse(await readFile(path.join(projectDir, "package.json"), "utf8"));
+	const { RECORDLY_DESKTOP_PUBLIC_KEY: pem, RECORDLY_DESKTOP_FEATURE_AT: timestamp } =
+		process.env;
+	if (releaseProfile === "official" && (pem !== undefined || timestamp !== undefined)) {
+		const featureAt = Number(timestamp);
+		if (
+			!pem?.startsWith("-----BEGIN PUBLIC KEY-----") ||
+			!Number.isSafeInteger(featureAt) ||
+			featureAt <= 0
+		)
+			throw Error("Expected desktop public key and feature release UTC seconds");
+		const key = createPublicKey(pem);
+		if (key.asymmetricKeyType !== "ed25519") throw Error("Expected Ed25519 desktop public key");
+		const publicKey = key.export({ type: "spki", format: "pem" });
+		await writeFile(
+			path.join(outputDir, "desktop.json"),
+			JSON.stringify({ version: metadata.version, featureAt, publicKey }),
+		);
+	}
 	const packages = await packageNotices(projectDir, outputDir, metadata);
 	const ffmpeg = path.join(
 		projectDir,
