@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 	write: vi.fn(),
 	thumbnail: vi.fn(),
 	recent: vi.fn(),
+	saveRecent: vi.fn(),
 	unlink: vi.fn(),
 	rm: vi.fn(),
 	stat: vi.fn(),
@@ -53,15 +54,14 @@ vi.mock("../project/createUntitledProject", () => ({ createUntitledProject: mock
 vi.mock("../project/manager", () => ({
 	getProjectsDir: mocks.getProjectsDir,
 	listProjectLibraryEntries: async () => ({ entries: [] }),
-	isTrustedProjectPath: (value: unknown) =>
-		typeof value === "string" && value.startsWith(projectsDirectory + path.sep),
-	isPathInsideDirectory: () => true,
+	isTrustedProjectPath: (value: unknown) => value === currentProjectPath,
+	isPathInsideDirectory: (value: string) => value.startsWith(projectsDirectory + path.sep),
 	saveProjectThumbnail: mocks.thumbnail,
 	rememberRecentProject: mocks.recent,
 	getProjectThumbnailPath: (value: string) => `${value}.png`,
 	getProjectThumbnailPaths: (value: string) => [`${value}.png`],
 	loadRecentProjectPaths: async () => [projectAPath, projectBPath],
-	saveRecentProjectPaths: vi.fn(),
+	saveRecentProjectPaths: mocks.saveRecent,
 }));
 vi.mock("../project/libraryDeletion", () => ({
 	prepareLibraryDeletion: mocks.prepareDeletion,
@@ -101,12 +101,97 @@ beforeEach(() => {
 	mocks.rm.mockResolvedValue(undefined);
 	mocks.getProjectsDir.mockReset().mockResolvedValue(projectsDirectory);
 	mocks.write.mockReset().mockResolvedValue(undefined);
+	mocks.thumbnail.mockReset().mockResolvedValue(undefined);
+	mocks.recent.mockReset().mockResolvedValue(undefined);
 	mocks.create.mockReset().mockResolvedValue(path.resolve("/projects/Untitled Project.recordly"));
 	mocks.saveDialog.mockReset().mockResolvedValue({ filePath: savedProjectPath });
 	setCurrentProjectPath(projectAPath);
 	setCurrentVideoPath(project.videoPath);
 	registerProjectHandlers();
 	handlers = new Map(vi.mocked(ipcMain.handle).mock.calls);
+});
+
+it("saves the open project even when the default library volume is unavailable", async () => {
+	const external = path.resolve("/external/Current.recordly");
+	setCurrentProjectPath(external);
+	mocks.getProjectsDir.mockRejectedValue(new Error("EPERM: library unavailable"));
+	const save = handlers.get("save-project-file")!;
+	expect(await save(event, project, "Current", external)).toMatchObject({
+		success: true,
+		path: external,
+	});
+	expect(mocks.write).toHaveBeenCalledExactlyOnceWith(external, expect.any(String));
+});
+
+it("still rejects other files outside the default library", async () => {
+	const save = handlers.get("save-project-file")!;
+	expect(
+		await save(event, project, "Other", path.resolve("/external/Other.recordly")),
+	).toMatchObject({ success: false });
+	expect(mocks.write).not.toHaveBeenCalled();
+});
+
+it.each([
+	"existing",
+	"dialog",
+	"copy",
+	"rename",
+])("keeps a committed %s save when thumbnail and recent history writes fail", async (mode) => {
+	mocks.thumbnail.mockRejectedValueOnce(new Error("Thumbnail unavailable"));
+	mocks.recent.mockRejectedValueOnce(new Error("History unavailable"));
+	const target = mode === "existing" ? projectAPath : savedProjectPath;
+	const result =
+		mode === "copy" || mode === "rename"
+			? await handlers.get("save-project-file-named")!(event, project, "Saved", null, mode)
+			: await handlers.get("save-project-file")!(
+					event,
+					project,
+					"Saved",
+					mode === "existing" ? projectAPath : undefined,
+				);
+	expect(result).toMatchObject({
+		success: true,
+		path: target,
+		warning: expect.stringContaining("History unavailable"),
+	});
+	expect(currentProjectPath).toBe(target);
+	expect(mocks.write).toHaveBeenCalledExactlyOnceWith(target, expect.any(String));
+	expect(mocks.recent).toHaveBeenCalledWith(target);
+	expect(mocks.thumbnail).toHaveBeenCalled();
+});
+
+it("adopts a renamed project when retiring its previous history entry fails", async () => {
+	mocks.saveRecent.mockRejectedValueOnce(new Error("History unavailable"));
+	const result = await handlers.get("save-project-file-named")!(
+		event,
+		project,
+		"Saved",
+		null,
+		"rename",
+	);
+	expect(mocks.unlink).toHaveBeenCalledExactlyOnceWith(projectAPath);
+	expect(result).toMatchObject({
+		success: true,
+		path: savedProjectPath,
+		warning: expect.stringContaining("History unavailable"),
+	});
+	expect(currentProjectPath).toBe(savedProjectPath);
+});
+
+it("reports a failed project write without updating caches or deleting the source", async () => {
+	mocks.write.mockRejectedValueOnce(new Error("ENOSPC"));
+	const result = await handlers.get("save-project-file-named")!(
+		event,
+		project,
+		"Saved",
+		null,
+		"rename",
+	);
+	expect(result).toMatchObject({ success: false, error: expect.stringContaining("ENOSPC") });
+	expect(mocks.thumbnail).not.toHaveBeenCalled();
+	expect(mocks.recent).not.toHaveBeenCalled();
+	expect(mocks.unlink).not.toHaveBeenCalled();
+	expect(currentProjectPath).toBe(projectAPath);
 });
 
 it.each([

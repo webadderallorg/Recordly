@@ -166,6 +166,18 @@ it("rejects opt-in OAuth before provider initiation when the secure native store
 	expect(migrate).not.toHaveBeenCalled();
 	expect(oauth).not.toHaveBeenCalled();
 	expect(openExternalUrl).not.toHaveBeenCalled();
+
+	// The desktop keyring can be unlocked without restarting Recordly.
+	available.mockResolvedValue(true);
+	oauth.mockResolvedValueOnce({
+		data: { url: "https://auth.example.test/oauth?code_challenge=retry" },
+		error: null,
+	});
+	openExternalUrl.mockResolvedValue({ success: true });
+	await auth.signInWithSocial("google", { legalAccepted: true });
+	expect(available).toHaveBeenCalledTimes(2);
+	expect(migrate).toHaveBeenCalledOnce();
+	expect(openExternalUrl).toHaveBeenCalledOnce();
 });
 
 it.each([
@@ -890,4 +902,22 @@ it("retains an account-scoped consent retry across account switches without writ
 	expect(user.user_metadata.signup_consent).toMatchObject({ legal_accepted: true });
 	expect(exchange).toHaveBeenCalledOnce();
 	warning.mockRestore();
+});
+
+it("reopens code entry during the cooldown without resending or extending the deadline", async () => {
+	const { sendSignInCode } = await import("./recordlyAuth");
+	const now = vi.spyOn(Date, "now").mockReturnValue(100000);
+	const consent = { legalAccepted: true };
+	try {
+		expect(await sendSignInCode("owner@example.test", consent)).toBe(60000);
+		now.mockReturnValue(105000);
+		expect(await sendSignInCode("Owner@example.test", consent)).toBe(55000);
+		expect(emailOtp).toHaveBeenCalledOnce();
+		now.mockReturnValue(160000);
+		await sendSignInCode("owner@example.test", consent);
+		await sendSignInCode("other@example.test", consent);
+		expect(emailOtp).toHaveBeenCalledTimes(3);
+	} finally {
+		now.mockRestore();
+	}
 });

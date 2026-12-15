@@ -534,6 +534,12 @@ export function BillingSessionProvider({
 				...(action === "checkout" ? { interval } : {}),
 			});
 			if (!mounted.current || currentAccountKey.current !== key) return;
+			// A checkout in another window may have changed the plan. Refresh
+			// eligibility without issuing a second billing mutation.
+			if (!result.success && result.httpStatus === 409) {
+				await refresh(true);
+				if (!mounted.current || currentAccountKey.current !== key) return;
+			}
 			if (!result.success)
 				throw new Error(
 					result.error ||

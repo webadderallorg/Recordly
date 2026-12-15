@@ -16,6 +16,15 @@ const activeWebcams = new Map<string | undefined, ActiveWebcam>();
 const resolutionTimeoutMs = 2_000;
 const initialWebcamSettings = { width: 1280, height: 720, idealFrameRate: 60, maxFrameRate: 60 };
 
+export function readWebcamSettings(stream: MediaStream) {
+	try {
+		return stream.getVideoTracks?.()[0]?.getSettings?.();
+	} catch {
+		// Unreadable settings prevent device matching, but the stream can still record.
+		return undefined;
+	}
+}
+
 export async function acquireWebcamCapture(
 	deviceId?: string,
 	caller?: WebcamStartupCaller,
@@ -26,14 +35,14 @@ export async function acquireWebcamCapture(
 		capture = [...activeWebcams.values()].find(
 			(candidate) =>
 				candidate.stream?.active &&
-				candidate.stream.getVideoTracks()[0]?.getSettings().deviceId === deviceId,
+				readWebcamSettings(candidate.stream)?.deviceId === deviceId,
 		);
 		const defaultCapture = activeWebcams.get(undefined);
 		if (!capture && defaultCapture && !defaultCapture.stream) {
 			const pendingDefault = await retainWebcam(defaultCapture).catch(() => undefined);
 			if (
 				pendingDefault?.stream.active &&
-				pendingDefault.stream.getVideoTracks()[0]?.getSettings().deviceId === deviceId
+				readWebcamSettings(pendingDefault.stream)?.deviceId === deviceId
 			) {
 				return pendingDefault;
 			}
@@ -63,7 +72,27 @@ async function openWebcam(deviceId: string | undefined, caller: WebcamStartupCal
 		deviceId,
 	);
 	try {
-		let stream = await requestWebcamStream(deviceId);
+		let stream: MediaStream;
+		try {
+			stream = await requestWebcamStream(deviceId);
+		} catch (error) {
+			if (!(error instanceof DOMException)) throw error;
+			const rejectedMode =
+				error.name === "OverconstrainedError" &&
+				["frameRate", "width", "height"].includes(
+					(error as OverconstrainedError).constraint,
+				);
+			if (error.name !== "NotReadableError" && !rejectedMode) throw error;
+			// Some drivers advertise a mode they cannot start. Keep the user's camera
+			// selection and leave the working mode alone if the driver can start it.
+			diagnostic.nativeModeRetry(error);
+			stream = await navigator.mediaDevices.getUserMedia({
+				audio: false,
+				video: deviceId ? { deviceId: { exact: deviceId } } : true,
+			});
+			diagnostic.succeeded(stream);
+			return stream;
+		}
 		const track = stream.getVideoTracks?.()[0];
 		const attempt = await requestMaximumResolution(track);
 		if (attempt) {

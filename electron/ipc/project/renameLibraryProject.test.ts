@@ -1,10 +1,17 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { renameLibraryProject } from "./renameLibraryProject";
 
-it("renames a library project with its preview without overwriting another project", async () => {
+it.each([
+	true,
+	false,
+])("renames a library project with its preview without overwriting another project (hard links %s)", async (supported) => {
+	if (!supported)
+		vi.spyOn(fs, "link").mockRejectedValue(
+			Object.assign(new Error("Unsupported"), { code: "ENOTSUP" }),
+		);
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-rename-"));
 	const original = path.join(dir, "Original.recordly"),
 		target = path.join(dir, "Renamed.recordly");
@@ -197,3 +204,5 @@ it("preserves an orphan target recovery generation rather than overwriting it on
 		await fs.rm(dir, { recursive: true, force: true });
 	}
 });
+
+afterEach(() => vi.restoreAllMocks());

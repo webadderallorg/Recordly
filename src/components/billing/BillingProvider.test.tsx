@@ -300,3 +300,23 @@ it("isolates busy checkout operations and does not let an old account clear the 
 	expect(render().busy).toBeNull();
 	expect(render().awaitingCheckout).toBe(true);
 });
+
+it("rechecks eligibility after a checkout conflict without repeating the purchase", async () => {
+	state.read.mockImplementation(async (_endpoint, action) =>
+		action === "catalog" ? catalog : status("free"),
+	);
+	render();
+	await flush();
+	vi.mocked(window.electronAPI.cloudBilling).mockResolvedValueOnce({
+		success: false,
+		httpStatus: 409,
+		error: "Already in progress",
+	});
+	state.read.mockImplementation(async (_endpoint, action) =>
+		action === "catalog" ? catalog : status("pro"),
+	);
+	await render().startBilling("checkout");
+	expect(render().status.billing.plan).toBe("pro");
+	expect(window.electronAPI.cloudBilling).toHaveBeenCalledOnce();
+	expect(render().awaitingCheckout).toBe(false);
+});

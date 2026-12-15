@@ -127,8 +127,16 @@ function createAuthStorage() {
 	};
 	return {
 		async requireSecureNative(): Promise<void> {
-			if (oauthFlowIdRedirectsEnabled && !(await nativeStorage()))
-				throw new Error(translate("support.authInsecure"));
+			if (!oauthFlowIdRedirectsEnabled) return;
+			// Startup can run before the Linux keyring unlocks. Re-probe only on
+			// interactive sign-in and share the new probe across concurrent callers.
+			const previous = nativeReady;
+			if (previous && !(await previous) && nativeReady === previous) nativeReady = undefined;
+			if (!(await nativeStorage())) {
+				throw Object.assign(new Error(translate("support.authInsecure")), {
+					code: "secure_storage_unavailable",
+				});
+			}
 		},
 		async getItem(key: string): Promise<string | null> {
 			const native = await nativeStorage();
@@ -300,14 +308,24 @@ export async function signInWithEmail(
 	return data.user;
 }
 
+// Returning to the email form must not invalidate a code that is still in
+// transit. Keep only the latest address, in this renderer, for the resend window.
+let pendingEmailCode: { email: string; sentAt: number } | undefined;
+const EMAIL_CODE_RESEND_MS = 60_000;
+
 export async function sendSignInCode(
 	email: string,
 	consent: SignupConsent,
 	captchaToken?: string,
-): Promise<void> {
+): Promise<number> {
 	const metadata = signupConsentMetadata(consent);
 	const client = requireAuth();
 	await authStorage.requireSecureNative();
+	const address = email.trim().toLowerCase();
+	if (pendingEmailCode?.email === address) {
+		const elapsed = Date.now() - pendingEmailCode.sentAt;
+		if (elapsed >= 0 && elapsed < EMAIL_CODE_RESEND_MS) return EMAIL_CODE_RESEND_MS - elapsed;
+	}
 	const { error } = await client.auth.signInWithOtp({
 		email,
 		// Supabase applies this metadata only when creating a user. Signing in
@@ -320,6 +338,8 @@ export async function sendSignInCode(
 		},
 	});
 	if (error) throw error;
+	pendingEmailCode = { email: address, sentAt: Date.now() };
+	return EMAIL_CODE_RESEND_MS;
 }
 
 /** Email OTPs work even when the inbox is opened on a different device. */
@@ -333,6 +353,7 @@ export async function verifySignInCode(email: string, token: string): Promise<Us
 	if (error) throw error;
 	if (!data.user || !data.session || data.user.is_anonymous)
 		throw new Error(translate("support.authNoUser"));
+	pendingEmailCode = undefined;
 	return data.user;
 }
 

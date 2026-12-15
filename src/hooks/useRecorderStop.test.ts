@@ -78,6 +78,20 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 describe("recording stop editor handoff", () => {
+	it("still muxes Windows audio and saves the microphone if the editor handoff rejects", async () => {
+		const context = createContext();
+		context.nativeWindowsRecording.current = true;
+		api.stopNativeScreenRecording.mockResolvedValue({ success: true, path: "/capture.mp4" });
+		api.finishRecordingEditor.mockRejectedValue(new Error("Editor connection lost"));
+		stop(context);
+		await vi.waitFor(() => expect(api.hudOverlayClose).toHaveBeenCalledOnce());
+		expect(context.storeMicrophoneSidecar).toHaveBeenCalledOnce();
+		expect(api.muxNativeWindowsRecording).toHaveBeenCalledExactlyOnceWith(1000);
+		expect(context.notifyRecordingFinalizationFailure).toHaveBeenCalledExactlyOnceWith(
+			expect.stringContaining("/capture.mp4"),
+		);
+		expect(context.setFinalizing).toHaveBeenLastCalledWith(false);
+	});
 	it.each([
 		"microphone",
 		"mux",

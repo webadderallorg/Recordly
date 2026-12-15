@@ -55,6 +55,7 @@ struct CaptureConfig {
     int displayH = 0;
     bool hasDisplayBounds = false;
     std::optional<window_region::Area> area;
+    bool softwareEncoder = false;
     bool captureSystemAudio = false;
     bool captureMic = false;
 };
@@ -147,6 +148,7 @@ static bool parseSimpleJson(const std::string& json, CaptureConfig& config) {
         return valStart != std::string::npos && json.substr(valStart, 4) == "true";
     };
 
+    config.softwareEncoder = findBool("softwareEncoder");
     config.captureSystemAudio = findBool("captureSystemAudio");
     config.captureMic = findBool("captureMic");
 
@@ -393,7 +395,7 @@ int wmain(int argc, wchar_t* argv[]) {
     MFEncoder encoder;
     std::wstring outputPathW = utf8ToWide(config.outputPath);
     if (!encoder.initialize(outputPathW, captureWidth, captureHeight, config.fps,
-                           session.device(), session.context())) {
+                           session.device(), session.context(), config.softwareEncoder)) {
         std::cerr << "ERROR: Failed to initialize Media Foundation encoder" << std::endl;
         return 1;
     }
@@ -542,7 +544,7 @@ int wmain(int argc, wchar_t* argv[]) {
         if (micActive) micCapture.resume();
     };
 
-    while (!session.hasFatalError()) {
+    while (!session.hasFatalError() && !encoder.hasWriteFailure()) {
         std::vector<CaptureCommand> commands;
         bool stopRequested;
         {
@@ -620,8 +622,8 @@ int wmain(int argc, wchar_t* argv[]) {
     std::cerr << "WGC_STAGE: draining encoder\n";
     encoder.drain();
     retireWrittenResumeFrames();
-    bool encoderInterrupted = false;
-    while (!pendingResumeFrames.empty()) {
+    bool encoderInterrupted = encoder.hasWriteFailure();
+    while (!encoderInterrupted && !pendingResumeFrames.empty()) {
         if (!queueResumedWindowFrame()) {
             encoderInterrupted = true;
             break;
@@ -639,7 +641,8 @@ int wmain(int argc, wchar_t* argv[]) {
     const bool interrupted = encoderInterrupted || session.hasFatalError();
     if (interrupted) {
         std::cout << "CAPTURE_INTERRUPTED: "
-                  << (encoderInterrupted ? "Could not encode queued window frames"
+                  << (encoder.hasWriteFailure() ? "Windows video encoder stopped accepting frames"
+                      : encoderInterrupted ? "Could not encode queued window frames"
                                          : "WGC capture session failed during recording")
                   << std::endl;
     }
@@ -666,7 +669,7 @@ int wmain(int argc, wchar_t* argv[]) {
     }
 
     std::cerr << "WGC_STAGE: padding final video\n";
-    if (!encoder.extendLastFrameTo(adjustedStopTimestampHns)) {
+    if (!encoder.hasWriteFailure() && !encoder.extendLastFrameTo(adjustedStopTimestampHns)) {
         std::cerr << "WARNING: Failed to extend the last video frame to the stop timestamp" << std::endl;
     }
 

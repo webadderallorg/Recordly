@@ -68,6 +68,8 @@ function friendlyAuthError(
 	ot: ReturnType<typeof useScopedT>,
 ): string {
 	const message = error instanceof Error ? error.message : String(error);
+	if ((error as { code?: string } | null)?.code === "secure_storage_unavailable")
+		return ot("secureStorageUnavailable");
 	if (/unsupported provider|provider is not enabled/i.test(message)) {
 		if (action === "google") {
 			return t("editor.cloud.googleUnavailable");
@@ -458,11 +460,17 @@ export function RecordlySignInDialog({
 									setLinkSent(false);
 									setMessage(undefined);
 								}}
-								onRequestCode={(captchaToken) =>
-									run("code", () =>
-										sendSignInCode(email.trim(), consent, captchaToken),
-									)
-								}
+								onRequestCode={async (captchaToken) => {
+									let resendDelay = 0;
+									const ready = await run(
+										"code",
+										() => sendSignInCode(email.trim(), consent, captchaToken),
+										(delay) => {
+											resendDelay = delay;
+										},
+									);
+									return ready && { resendDelay };
+								}}
 								onVerifyCode={(targetEmail, code) =>
 									run("verify", async () => {
 										await verifySignInCode(targetEmail, code);

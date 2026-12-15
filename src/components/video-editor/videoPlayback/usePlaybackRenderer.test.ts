@@ -81,6 +81,7 @@ function playbackInput() {
 		videoSpriteRef: ref(),
 		requestPausedFrameRefresh: vi.fn(),
 		setPixiReady: vi.fn(),
+		setBasicPreview: vi.fn(),
 		onError: vi.fn(),
 	} as unknown as Parameters<typeof usePlaybackRenderer>[0];
 }
@@ -131,4 +132,20 @@ it("updates the open preview when Reduce Motion changes and stops listening on c
 	changePreference(false);
 	expect(mocks.setReduceIdleMotion).toHaveBeenCalledTimes(2);
 	expect(input.requestPausedFrameRefresh).toHaveBeenCalledTimes(2);
+});
+
+it("switches to basic playback if neither Pixi backend is supported", async () => {
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	const input = playbackInput();
+	mocks.initialize.mockRejectedValueOnce(new Error("CanvasRenderer is not yet implemented"));
+	usePlaybackRenderer(input);
+	try {
+		await vi.waitFor(() => expect(input.setBasicPreview).toHaveBeenCalledWith(true));
+		expect(input.setPixiReady).not.toHaveBeenCalledWith(true);
+		expect(input.onError).not.toHaveBeenCalled();
+	} finally {
+		mocks.cleanup?.();
+		warn.mockRestore();
+	}
+	expect(input.setBasicPreview).toHaveBeenLastCalledWith(false);
 });

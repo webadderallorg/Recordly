@@ -34,6 +34,8 @@ export type PlaybackViewInput = Pick<
 	| "containerRef"
 	| "isGap"
 	| "pixiReady"
+	| "basicPreview"
+	| "basicCanvasRef"
 	| "videoReady"
 	| "overlayRef"
 	| "handleOverlayPointerDown"
@@ -198,7 +200,16 @@ export function PlaybackView(input: PlaybackViewInput) {
 					filter: sceneEffects.shadowFilter,
 					visibility: isGap ? "hidden" : "visible",
 				}}
-			/>
+			>
+				{input.basicPreview && (
+					<canvas ref={input.basicCanvasRef} className="h-full w-full object-contain" />
+				)}
+			</div>
+			{input.basicPreview && (
+				<span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/75 px-2 py-1 text-xs text-white">
+					{te("basicPreview", "Basic preview · Effects and overlays unavailable")}
+				</span>
+			)}
 			{/* Only render overlay after PIXI and video are fully initialized */}
 			{pixiReady && videoReady && (
 				<div

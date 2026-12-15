@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 
 type ProjectSidecar = string | string[] | { paths: string[]; kind: "preview" };
 
@@ -30,8 +31,8 @@ export async function renameLibraryProject(
 		throw new Error("Choose a valid project name");
 	const target = path.join(path.dirname(source), `${clean}${path.extname(source)}`);
 	if (target === source) return target;
-	// An exclusive link prevents a rename from overwriting another project.
-	await fs.link(source, target);
+	// Exclusive creation prevents a rename from overwriting another project.
+	await linkOrCopyExclusive(source, target);
 	const copied: string[] = [];
 	try {
 		const previous = (await sidecars(source)).map(sidecarGroup);
@@ -64,7 +65,7 @@ export async function renameLibraryProject(
 				}
 			}
 			if (previous[i].kind === "preview" && next[i].kind === "preview") {
-				// The primary target was absent before our exclusive link. Its old previews
+				// The primary target was absent before exclusive creation. Its old previews
 				// are orphaned caches; unlink them without following possible symlinks.
 				for (const preview of next[i].paths) await fs.rm(preview, { force: true });
 			}

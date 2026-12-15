@@ -4,7 +4,7 @@ import { translate } from "@/i18n/runtime";
 import { diskFullErrorCode, getErrorMessage } from "./recordingError";
 import { RecordingFileWriter } from "./recordingFileWriter";
 import { getVideoExtensionForMimeType, selectWebcamRecordingMimeType } from "./recordingMimeType";
-import { acquireWebcamCapture, type WebcamCapture } from "./webcamCapture";
+import { acquireWebcamCapture, readWebcamSettings, type WebcamCapture } from "./webcamCapture";
 
 const WEBCAM_BITRATE = 8_000_000;
 const RECORDER_TIMESLICE_MS = 250;
@@ -145,7 +145,7 @@ export function useRecorderWebcam({
 			}
 			webcamCapture.current = capture;
 
-			const settings = capture.stream.getVideoTracks?.()[0]?.getSettings?.();
+			const settings = readWebcamSettings(capture.stream);
 			console.info("[Recorder] Webcam capture settings", {
 				requestedFrameRate: 60,
 				frameRate: settings?.frameRate ?? null,
