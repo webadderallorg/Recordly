@@ -22,6 +22,7 @@ import {
 } from "./hudOverlayBounds";
 import { getHudOverlayTaskbarOptions, supportsX11HudWindowDrag } from "./hudOverlayWindowOptions";
 import { startHudPointerRecovery } from "./hudPointerRecovery";
+import { getPrebundledNativeHelperPath } from "./ipc/paths/binaries";
 import { sendNativeHudCaptureExclusions } from "./ipc/recording/nativeCaptureCommand";
 import {
 	recordAppProcessDiagnostic,
@@ -41,6 +42,7 @@ import { permissionAccessoryWindowOwners } from "./permissionAccessoryWindowOwne
 import { recordingEditorLoading } from "./recordingEditorLoading";
 import { outsideRecordingRects } from "./recordingFocus";
 import { getPackagedRendererBaseUrl } from "./rendererServer";
+import { attachX11RecordingPill, canUseX11RecordingPill } from "./x11RecordingPill";
 
 const electronWindowsDir = path.dirname(fileURLToPath(import.meta.url));
 const nodeRequire = createRequire(import.meta.url);
@@ -61,6 +63,7 @@ const WINDOW_ICON_PATH = path.join(
 let hudOverlayWindow: BrowserWindow | null = null;
 let x11HudDraggedBounds: HudOverlayWorkArea | undefined;
 let x11HudRecordingShapeKey = "";
+let closeX11Pill: (() => void) | undefined;
 let hiddenHud: { window: BrowserWindow; restoreOnActivation: boolean } | null = null;
 let hudOverlayHiddenFromCapture = true;
 let hudOverlayCaptureProtectionLoaded = false;
@@ -679,6 +682,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 		hasShadow: false,
 		show: false,
 		webPreferences: {
+			additionalArguments: canUseX11RecordingPill() ? ["--recordly-x11-pill"] : [],
 			preload: path.join(electronWindowsDir, "preload.js"),
 			nodeIntegration: false,
 			contextIsolation: true,
@@ -836,6 +840,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 				})
 			: () => undefined;
 	const handleDisplayRemoved = () => {
+		closeX11Pill?.();
 		hudUserPosition = null;
 		x11HudDraggedBounds = undefined;
 		if (useX11HudWindowDrag()) applyHudOverlayBounds();
@@ -865,6 +870,8 @@ export function createHudOverlayWindow(): BrowserWindow {
 		screen.removeListener("display-removed", handleDisplayRemoved);
 		screen.removeListener("display-metrics-changed", handleDisplayMetricsChanged);
 		if (hudOverlayWindow === win) {
+			closeX11Pill?.();
+			closeX11Pill = undefined;
 			hudOverlayWindow = null;
 			x11HudRecordingShapeKey = "";
 			hiddenHud = null;
@@ -940,6 +947,19 @@ export function reassertHudOverlayMousePassthrough(): void {
 export function setHudOverlayRecordingActive(recording: boolean): void {
 	hudCaptureStarting = false;
 	hudOverlayRecordingActive = Boolean(recording);
+	if (!recording) {
+		closeX11Pill?.();
+		closeX11Pill = undefined;
+	} else if (!closeX11Pill && canUseX11RecordingPill()) {
+		const hud = getHudOverlayWindow();
+		if (hud) {
+			closeX11Pill = attachX11RecordingPill(
+				hud,
+				getPrebundledNativeHelperPath("recordly-x11-pill"),
+				getHudOverlayDisplay().scaleFactor,
+			);
+		}
+	}
 	if (!recording && x11HudRecordingShapeKey) {
 		const win = getHudOverlayWindow();
 		if (win) applyX11HudRecordingShape(win);

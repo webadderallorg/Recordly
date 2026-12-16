@@ -231,6 +231,20 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	hudOverlayRendererReady: () => {
 		ipcRenderer.send("hud-overlay-renderer-ready");
 	},
+	...(process.platform === "linux" && process.argv.includes("--recordly-x11-pill")
+		? {
+				x11PillState: (elapsed: number | null, paused: boolean) => {
+					ipcRenderer.send("x11-pill-state", elapsed, paused);
+				},
+				onX11PillAction: (callback: (action: "pause" | "resume") => void) => {
+					const listener = (_event: Electron.IpcRendererEvent, action: unknown) => {
+						if (action === "pause" || action === "resume") callback(action);
+					};
+					ipcRenderer.on("x11-pill-action", listener);
+					return () => ipcRenderer.removeListener("x11-pill-action", listener);
+				},
+			}
+		: {}),
 	hudOverlaySetWebcamPreviewVisible: (visible: boolean) => {
 		ipcRenderer.send("hud-overlay-set-webcam-preview-visible", visible);
 	},
