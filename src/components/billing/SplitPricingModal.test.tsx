@@ -329,3 +329,31 @@ it.each([
 		vi.unstubAllEnvs();
 	}
 });
+
+it("keeps Plus pricing identical and only enables the one-time offer for verified treatment accounts", () => {
+	state.billing.catalog = {
+		prices: [price],
+		limits: { plusMaxRecordingBytes: 1e10 },
+		desktopPricingTest: "offer-v1",
+	};
+	state.billing.officialRelease = true;
+	state.billing.desktopLicense = { result: { state: "inactive", checkoutReady: true } };
+	const compare = (desktopVariant?: string, desktopOffer?: string) => {
+		billing({
+			desktopVariant,
+			desktopOffer,
+			checkoutAvailable: true,
+			checkoutIntervals: ["monthly"],
+			prices: [price],
+		});
+		const modal = SplitPricingModal({ onSignIn: vi.fn() });
+		expect(primary(modal)?.isDisabled).toBe(false);
+		return modal.props.comparison;
+	};
+	expect(compare()).toBe(false);
+	expect(compare("plus-only", "usd69-v1")).toBe(false);
+	expect(compare("desktop")).toBe(false);
+	expect(compare("desktop", "usd69-v1")).toBe(true);
+	state.billing.desktopLicense = { result: { state: "inactive", checkoutReady: false } };
+	expect(compare("desktop", "usd69-v1")).toBe(false);
+});

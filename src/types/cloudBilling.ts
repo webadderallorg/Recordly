@@ -18,10 +18,13 @@ export interface CloudBillingLimits {
 	storageLimitBytes: number | null;
 }
 
+export type DesktopVariant = "plus-only" | "desktop";
 export interface CloudBillingInput {
 	endpoint: string;
 	token?: string;
-	action: "catalog" | "status" | "checkout" | "portal" | "desktop";
+	action: "catalog" | "status" | "checkout" | "portal" | "desktop" | "pricing-view";
+	variant?: DesktopVariant;
+	surface?: "preview" | "checkout";
 	account?: string;
 	devices?: number;
 	total?: number;
@@ -29,6 +32,7 @@ export interface CloudBillingInput {
 }
 
 export interface CloudBillingStatus {
+	desktopVariant?: DesktopVariant;
 	desktopOffer?: "usd69-v1";
 	plan: "free" | "pro";
 	subscriptionStatus: string | null;
@@ -49,6 +53,7 @@ export interface CloudBillingUsage {
 }
 
 interface LicensePreview {
+	desktopPricingTest?: "offer-v1";
 	/** Informational only. Never a valid checkout interval or entitlement. */
 	licensePreviewUsdCents?: number;
 }
@@ -139,6 +144,9 @@ export function parseCloudBillingCatalog(result: unknown): LicensePreview & {
 		throw new Error("Could not verify plan limits.");
 	const cents = value.licensePreviewUsdCents;
 	return {
+		...(value.desktopPricingTest === "offer-v1"
+			? { desktopPricingTest: "offer-v1" as const }
+			: {}),
 		...(typeof cents === "number" &&
 		Number.isSafeInteger(cents) &&
 		cents > 0 &&
@@ -223,7 +231,12 @@ export function parseCloudBillingStatus(result: unknown): {
 			subscriptionStatus: billing.subscriptionStatus,
 			currentPeriodEnd: billing.currentPeriodEnd,
 			cancelAtPeriodEnd: billing.cancelAtPeriodEnd,
-			...(billing.desktopOffer === "usd69-v1" ? { desktopOffer: "usd69-v1" as const } : {}),
+			...(billing.desktopVariant === "plus-only" || billing.desktopVariant === "desktop"
+				? { desktopVariant: billing.desktopVariant }
+				: {}),
+			...(billing.desktopVariant !== "plus-only" && billing.desktopOffer === "usd69-v1"
+				? { desktopOffer: "usd69-v1" as const }
+				: {}),
 			checkoutAvailable: billing.checkoutAvailable,
 			checkoutIntervals: [...billing.checkoutIntervals],
 			portalAvailable: billing.portalAvailable,

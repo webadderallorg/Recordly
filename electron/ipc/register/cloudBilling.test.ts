@@ -524,3 +524,33 @@ it("recognizes equivalent production URLs with explicit default ports", async ()
 	await call({ ...input, action: "desktop", account: "buyer", devices: 1, total: 6900 });
 	expect(verifyDesktop).toHaveBeenCalledOnce();
 });
+
+it("keeps the control arm subscription-only even with a stale Desktop offer", async () => {
+	fetchMock.mockResolvedValue(
+		Response.json({ ...offer, billing: { ...offer.billing, desktopVariant: "plus-only" } }),
+	);
+	const result = await call();
+	expect(result).toMatchObject({ success: true, billing: { desktopVariant: "plus-only" } });
+	expect(result).not.toHaveProperty("billing.desktopOffer");
+});
+
+it("posts a pricing view without opening a payment URL or trusting a supplied account", async () => {
+	const view = {
+		...input,
+		action: "pricing-view",
+		variant: "desktop",
+		surface: "preview",
+		account: "other",
+	};
+	expect(await call({ ...view, variant: "unknown" })).toMatchObject({ success: false });
+	expect(fetchMock).not.toHaveBeenCalled();
+	fetchMock.mockResolvedValue(
+		Response.json({ success: true, url: "https://checkout.stripe.com/c/pay/x" }),
+	);
+	expect(await call(view)).toEqual({ success: true });
+	const [url, options] = fetchMock.mock.calls[0];
+	expect(String(url)).toBe("https://videos.recordly.dev/api/billing/pricing-view");
+	expect(options.method).toBe("POST");
+	expect(JSON.parse(options.body)).toEqual({ variant: "desktop", surface: "preview" });
+	expect(mocks.openExternal).not.toHaveBeenCalled();
+});

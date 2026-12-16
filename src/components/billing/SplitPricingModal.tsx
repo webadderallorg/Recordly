@@ -1,8 +1,9 @@
 import { Button, Modal } from "@heroui/react";
 import { Briefcase, CloudArrowUp, type Icon, Link } from "@phosphor-icons/react";
+import { useEffect } from "react";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
-import type { CloudBillingInterval } from "@/types/cloudBilling";
+import type { CloudBillingInterval, DesktopVariant } from "@/types/cloudBilling";
 import { type UpgradeReason, useBilling } from "./BillingProvider";
 import { CloudPlanPicker, IntervalPicker, PlanPrice, renderBenefits } from "./CloudPlanPicker";
 import {
@@ -20,6 +21,14 @@ const PAYMENT_FAILED_STATUSES = new Set(["incomplete", "past_due", "unpaid"]);
 // Display-only fallback for official catalogs predating the Desktop offer.
 const DESKTOP_PREVIEW_USD_CENTS = 6900;
 const upgradeIconUrl = `${import.meta.env.BASE_URL}app-icons/recordlymac-512.png`;
+
+function PricingView({ variant }: { variant: DesktopVariant }) {
+	const { recordPricingView } = useBilling();
+	useEffect(() => {
+		recordPricingView(variant);
+	}, [variant, recordPricingView]);
+	return null;
+}
 
 /** Plus upgrade using Recordly styling and the verified billing catalog. */
 export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
@@ -74,13 +83,32 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 	const retryPricing = !(manageSubscription || checkoutReady) || paymentPending;
 	const showSubscriptionPricing = !plus && !manageSubscription;
 	const previewOnly = !officialRelease && import.meta.env.VITE_DESKTOP_PRICE_PREVIEW === "true";
+	const variant = status?.billing.desktopVariant;
+	const testing = catalog?.desktopPricingTest === "offer-v1" || Boolean(variant);
+	const desktopCents = catalog?.licensePreviewUsdCents ?? DESKTOP_PREVIEW_USD_CENTS;
+	const eligible = Boolean(
+		variant &&
+			user &&
+			!needsSignIn &&
+			checkoutReady &&
+			catalog?.limits &&
+			!paymentPending &&
+			desktopCents === 6900 &&
+			(previewOnly ||
+				(officialRelease &&
+					desktopLicense?.result?.state === "inactive" &&
+					!desktopLicense.result.error &&
+					desktopLicense.result.checkoutReady)) &&
+			(variant === "plus-only" || status?.billing.desktopOffer === "usd69-v1"),
+	);
 	const licensePreview =
+		(!testing || (eligible && variant === "desktop")) &&
 		(officialRelease || previewOnly) &&
 		catalog?.limits &&
 		showSubscriptionPricing &&
 		!paymentPending &&
 		offeredIntervals.length > 0
-			? (catalog.licensePreviewUsdCents ?? DESKTOP_PREVIEW_USD_CENTS)
+			? desktopCents
 			: undefined;
 	const currentPeriodEnd = status?.billing.currentPeriodEnd;
 	const showError = Boolean(user && !loading && !needsSignIn && error);
@@ -194,6 +222,7 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 			onOpenChange={setPricingOpen}
 			comparison={Boolean(licensePreview)}
 		>
+			{pricingOpen && eligible && variant && <PricingView variant={variant} />}
 			{!licensePreview && (
 				<Modal.Header
 					className={

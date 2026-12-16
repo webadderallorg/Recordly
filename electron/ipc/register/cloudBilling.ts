@@ -159,6 +159,7 @@ export function registerCloudBillingHandlers(
 				action !== "catalog" &&
 				action !== "status" &&
 				action !== "checkout" &&
+				action !== "pricing-view" &&
 				action !== "desktop" &&
 				action !== "portal"
 			)
@@ -182,9 +183,15 @@ export function registerCloudBillingHandlers(
 					desktopQuote(6900, request.devices).totalCents !== request.total)
 			)
 				return { success: false, error: "Invalid desktop offer." };
+			if (
+				action === "pricing-view" &&
+				((request.variant !== "desktop" && request.variant !== "plus-only") ||
+					(request.surface !== "preview" && request.surface !== "checkout"))
+			)
+				return { success: false, error: "Invalid pricing view." };
 			if (owner.isDestroyed()) return { success: false, error: "Billing window is closed." };
 			if (action !== "catalog") latestTokens.set(owner, request.token as string);
-			if (action !== "status" && action !== "catalog") {
+			if (action !== "pricing-view" && action !== "status" && action !== "catalog") {
 				if (pendingActions.has(owner.id))
 					return { success: false, error: "A billing action is already in progress." };
 				pendingActions.add(owner.id);
@@ -252,9 +259,11 @@ export function registerCloudBillingHandlers(
 								body: JSON.stringify(
 									action === "desktop"
 										? { devices: request.devices, total: request.total }
-										: action === "checkout"
-											? { interval: request.interval }
-											: {},
+										: action === "pricing-view"
+											? { variant: request.variant, surface: request.surface }
+											: action === "checkout"
+												? { interval: request.interval }
+												: {},
 								),
 							}),
 					redirect: "error",
@@ -275,6 +284,7 @@ export function registerCloudBillingHandlers(
 				(action !== "catalog" && latestTokens.get(owner) !== request.token)
 			)
 				return { success: false, error: "Billing window is closed." };
+			if (action === "pricing-view") return { success: true };
 			if (action === "catalog")
 				return {
 					success: true,

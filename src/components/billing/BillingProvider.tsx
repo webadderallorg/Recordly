@@ -25,6 +25,7 @@ import { translate } from "@/contexts/I18nContext";
 import { recoverBillingSession } from "@/lib/auth/recoverBillingSession";
 import {
 	type CloudBillingInterval,
+	type DesktopVariant,
 	parseCloudBillingCatalog,
 	parseCloudBillingStatus,
 } from "@/types/cloudBilling";
@@ -45,6 +46,7 @@ export type UpgradeReason = "share" | "commercial" | "general";
 const UPGRADE_REASONS = new Set<UpgradeReason>(["share", "commercial", "general"]);
 
 interface BillingContextValue {
+	recordPricingView: (variant: DesktopVariant) => void;
 	desktopLicense?: ReturnType<typeof useDesktopLicense>;
 	officialRelease: boolean;
 	status: Status | null;
@@ -628,12 +630,39 @@ export function BillingSessionProvider({
 		}
 	};
 
+	const recordPricingView = useCallback(
+		(variant: DesktopVariant) => {
+			if (
+				!auth.accessToken ||
+				!CLOUD_SHARE_ENDPOINT ||
+				currentAccountKey.current !== accountKey
+			)
+				return;
+			// Exposure failures must never block checkout. The service deduplicates across devices.
+			void window.electronAPI
+				.cloudBilling({
+					endpoint: CLOUD_SHARE_ENDPOINT,
+					token: auth.accessToken,
+					action: "pricing-view",
+					variant,
+					surface: officialRelease ? "checkout" : "preview",
+				})
+				.then(
+					(result) => {
+						if (!result.success) console.warn("Could not record pricing view.");
+					},
+					() => console.warn("Could not record pricing view."),
+				);
+		},
+		[auth.accessToken, accountKey, officialRelease],
+	);
 	const pendingCheckoutInterval = statusOwner === accountKey ? checkoutInterval : null;
 	return (
 		<BillingContext.Provider
 			value={{
 				desktopLicense,
 				officialRelease,
+				recordPricingView,
 				status: verifiedStatus,
 				catalog,
 				previewCatalog,
