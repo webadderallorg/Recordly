@@ -95,11 +95,12 @@ test("Home stays opaque throughout its loading transition over the editor", asyn
 	await installDesktopBridgeOverrides(page, () => {
 		const save = window.electronAPI.saveProjectFile;
 		window.electronAPI.saveProjectFile = async (...args) => {
-			if (args[3])
+			if (document.documentElement.dataset.delayHomeSave)
 				await new Promise<void>((resolve) => {
 					window.addEventListener("test-release-home-save", () => resolve(), {
 						once: true,
 					});
+					document.documentElement.dataset.homeSavePending = "true";
 				});
 			return save(...args);
 		};
@@ -108,6 +109,7 @@ test("Home stays opaque throughout its loading transition over the editor", asyn
 	await expect(page.locator(".editor-inspector")).toBeVisible({ timeout: 30000 });
 	await expect(page.locator("html")).toHaveAttribute("data-project-creates", "1");
 	await page.evaluate(() => {
+		document.documentElement.dataset.delayHomeSave = "true";
 		const samples: number[] = [];
 		Object.assign(window, { homeOpacitySamples: samples });
 		const sample = () => {
@@ -128,6 +130,7 @@ test("Home stays opaque throughout its loading transition over the editor", asyn
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
 	await expect(home).toBeVisible();
+	await expect(page.locator("html")).toHaveAttribute("data-home-save-pending", "true");
 	await expect(home.getByLabel("Loading projects")).toHaveCount(0);
 	const samples = await page.evaluate(async () => {
 		const start = performance.now();

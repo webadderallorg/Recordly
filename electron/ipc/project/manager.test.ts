@@ -531,6 +531,59 @@ describe("local media path policy", () => {
 		).rejects.toThrow();
 	});
 
+	it("prefers a valid WebP cache while retaining the legacy PNG fallback", async () => {
+		vi.doMock("../../mediaServer", () => ({
+			getMediaServerBaseUrl: () => "http://127.0.0.1:1234",
+			buildMediaUrl: (_base: string, file: string) => file,
+		}));
+		const manager = await import("./manager");
+		const projects = await manager.getProjectsDir();
+		const source = path.join(tempRoot, "cached-video.mp4");
+		await fs.writeFile(source, "video");
+		const project = path.join(projects, "mixed.recordly");
+		await fs.writeFile(project, JSON.stringify({ version: 1, videoPath: source, editor: {} }));
+
+		const png = Buffer.alloc(45);
+		Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(png);
+		png.write("IHDR", 12);
+		png.writeUInt32BE(640, 16);
+		png.writeUInt32BE(480, 20);
+		const legacy = await manager.saveProjectThumbnail(
+			project,
+			`data:image/png;base64,${png.toString("base64")}`,
+		);
+		const findThumbnail = async () =>
+			(await manager.buildProjectLibraryEntry(project, projects))?.thumbnailPath;
+		expect(await findThumbnail()).toBe(legacy);
+
+		// Header-only fixture: the real Chromium-encoded image is exercised in the UI suite.
+		const webp = Buffer.alloc(32);
+		webp.write("RIFF", 0);
+		webp.writeUInt32LE(webp.length - 8, 4);
+		webp.write("WEBPVP8 ", 8);
+		webp.writeUInt32LE(12, 16);
+		webp.writeUIntLE(0x2a019d, 23, 3);
+		webp.writeUInt16LE(640, 26);
+		webp.writeUInt16LE(480, 28);
+		const preview = await manager.readProjectPreview(project);
+		const webpUrl = `data:image/webp;base64,${webp.toString("base64")}`;
+		const cached = await manager.cacheProjectThumbnail(project, preview.revision!, webpUrl);
+		expect(cached).toMatch(/\.webp$/);
+		expect(await findThumbnail()).toBe(cached);
+		await expect(fs.readFile(cached!)).resolves.toEqual(webp);
+		await expect(fs.access(legacy!)).resolves.toBeUndefined();
+
+		webp.writeUInt16LE(320, 26);
+		await expect(
+			manager.saveProjectThumbnail(
+				project,
+				`data:image/webp;base64,${webp.toString("base64")}`,
+			),
+		).rejects.toThrow("Invalid WebP");
+		await fs.writeFile(cached!, webp);
+		expect(await findThumbnail()).toBe(legacy);
+	});
+
 	it("preserves an existing project thumbnail when no replacement is provided", async () => {
 		const projectPath = path.join(tempRoot, "Projects", "demo.recordly");
 		const header = Buffer.alloc(45);

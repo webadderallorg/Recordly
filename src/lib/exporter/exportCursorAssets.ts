@@ -18,7 +18,10 @@ type ExportCursorConfig = Pick<ExportDiagnosticCallbacks, "onDiagnostic"> & {
  * shows a cursor the user hears that it is missing or drawn with a stand-in.
  */
 export async function prepareExportCursorAssets(config: ExportCursorConfig): Promise<boolean> {
-	const cursorShown = config.showCursor !== false && (config.cursorTelemetry?.length ?? 0) > 0;
+	// Project cards use this renderer too. A recording without telemetry
+	// can't draw a cursor or click effects; don't wait for the theme atlas.
+	if (!config.cursorTelemetry?.length) return false;
+	const cursorShown = config.showCursor !== false;
 	try {
 		await preloadCursorAssets();
 	} catch (error) {

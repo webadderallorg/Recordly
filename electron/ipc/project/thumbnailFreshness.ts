@@ -1,9 +1,6 @@
 import fs from "node:fs/promises";
-import {
-	PROJECT_THUMBNAIL_HEIGHT,
-	PROJECT_THUMBNAIL_WIDTH,
-} from "../../../src/lib/projectThumbnail";
-import { isComposedThumbnail } from "./composedThumbnail";
+import { isComposedPngThumbnail } from "./composedThumbnail";
+import { isProjectWebpThumbnail } from "./webpThumbnail";
 
 // Older releases wrote 320px previews. Hide those and previews predating edits;
 // the editor replaces them with a current-size render when returning home.
@@ -13,15 +10,12 @@ export async function hasFreshProjectThumbnail(thumbnailPath: string, projectMod
 		file = await fs.open(thumbnailPath, "r");
 		const stat = await file.stat();
 		if (stat.mtimeMs < projectModifiedAt) return false;
-		const header = Buffer.alloc(24);
-		const { bytesRead } = await file.read(header, 0, 24, 0);
-		return (
-			bytesRead === 24 &&
-			header.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
-			header.readUInt32BE(16) >= PROJECT_THUMBNAIL_WIDTH &&
-			header.readUInt32BE(20) >= PROJECT_THUMBNAIL_HEIGHT &&
-			(await isComposedThumbnail(thumbnailPath))
-		);
+		const header = Buffer.alloc(96);
+		const { bytesRead } = await file.read(header, 0, header.length, 0);
+		const bytes = header.subarray(0, bytesRead);
+		return thumbnailPath.endsWith(".webp")
+			? isProjectWebpThumbnail(bytes, stat.size)
+			: isComposedPngThumbnail(bytes);
 	} catch {
 		return false;
 	} finally {

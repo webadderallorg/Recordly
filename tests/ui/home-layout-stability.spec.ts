@@ -78,7 +78,7 @@ for (const empty of [false, true]) {
 				};
 				const save = window.electronAPI.saveProjectFile;
 				window.electronAPI.saveProjectFile = async (...args) => {
-					if (document.documentElement.dataset.delayHomeSave && args[3]) {
+					if (document.documentElement.dataset.delayHomeSave) {
 						document.documentElement.dataset.homeSavePending = "true";
 						await new Promise<void>((resolve) =>
 							window.addEventListener("test-release-save", () => resolve(), {

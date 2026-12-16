@@ -3,6 +3,7 @@ import { realpathSync, type Stats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { app } from "electron";
+import { PROJECT_THUMBNAIL_RENDER_VERSION } from "../../../src/lib/projectThumbnail";
 import type { ProjectPreviewData } from "../../../src/types/projectPreview";
 import { RECORDINGS_DIR, USER_DATA_PATH } from "../../appPaths";
 import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
@@ -237,9 +238,23 @@ export async function getProjectThumbnailPath(projectPath: string) {
 	return projectThumbnailStoragePath(await getProjectStorageKey(projectPath));
 }
 
-function projectThumbnailStoragePath(key: string) {
+function projectThumbnailStoragePath(key: string, webp = false) {
 	const digest = createHash("sha256").update(key).digest("hex");
-	return path.join(USER_DATA_PATH, "project-thumbnails", `${digest}.png`);
+	return path.join(
+		USER_DATA_PATH,
+		"project-thumbnails",
+		webp ? `${digest}.${PROJECT_THUMBNAIL_RENDER_VERSION}.webp` : `${digest}.png`,
+	);
+}
+
+async function getWebpThumbnailPath(projectPath: string) {
+	return projectThumbnailStoragePath(await getProjectStorageKey(projectPath), true);
+}
+
+function composedThumbnailPath(projectPath: string, contents: Buffer) {
+	return contents.toString("ascii", 0, 4) === "RIFF"
+		? getWebpThumbnailPath(projectPath)
+		: getProjectThumbnailPath(projectPath);
 }
 
 export function getLegacyProjectThumbnailPath(projectPath: string) {
@@ -249,9 +264,11 @@ export function getLegacyProjectThumbnailPath(projectPath: string) {
 export async function getProjectThumbnailPaths(projectPath: string) {
 	const resolved = path.resolve(projectPath);
 	const oldKey = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+	const key = await getProjectStorageKey(projectPath);
 	return [
 		...new Set([
-			await getProjectThumbnailPath(projectPath),
+			projectThumbnailStoragePath(key, true),
+			projectThumbnailStoragePath(key),
 			projectThumbnailStoragePath(oldKey),
 			getLegacyProjectThumbnailPath(projectPath),
 		]),
@@ -268,18 +285,24 @@ async function findFreshProjectThumbnail(projectPath: string, modifiedAt: number
 }
 
 export async function saveProjectThumbnail(projectPath: string, thumbnailDataUrl?: string | null) {
-	const thumbnailPath = await getProjectThumbnailPath(projectPath);
 	if (thumbnailDataUrl === undefined) {
 		const revision = await fs.stat(projectPath).catch(() => null);
 		return findFreshProjectThumbnail(projectPath, revision?.mtimeMs ?? 0);
 	}
 
 	if (!thumbnailDataUrl) {
-		await fs.rm(thumbnailPath, { force: true }).catch(() => undefined);
+		const managed = await Promise.all([
+			getWebpThumbnailPath(projectPath),
+			getProjectThumbnailPath(projectPath),
+		]);
+		await Promise.all(
+			managed.map((file) => fs.rm(file, { force: true }).catch(() => undefined)),
+		);
 		return null;
 	}
 
 	const contents = encodeComposedThumbnail(thumbnailDataUrl);
+	const thumbnailPath = await composedThumbnailPath(projectPath, contents);
 	await fs.mkdir(path.dirname(thumbnailPath), { recursive: true, mode: 0o700 });
 	const temporary = `${thumbnailPath}.${randomUUID()}.tmp`;
 	try {
@@ -361,12 +384,12 @@ export async function cacheProjectThumbnail(
 	const normalizedPath = await requireLibraryProject(projectPath);
 	const stats = await fs.stat(normalizedPath);
 	if (projectPreviewRevision(stats) !== revision) return null;
-	const png = encodeComposedThumbnail(dataUrl);
-	const target = await getProjectThumbnailPath(normalizedPath);
+	const contents = encodeComposedThumbnail(dataUrl);
+	const target = await composedThumbnailPath(normalizedPath, contents);
 	const temporary = `${target}.${randomUUID()}.tmp`;
 	try {
 		await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-		await fs.writeFile(temporary, png, { flag: "wx" });
+		await fs.writeFile(temporary, contents, { flag: "wx" });
 		// A subsequent project edit must invalidate the cached frame, even if it races this write.
 		await fs.utimes(temporary, new Date(), Math.ceil(stats.mtimeMs) / 1000);
 		if (!sameProjectRevision(stats, await fs.stat(normalizedPath))) return null;

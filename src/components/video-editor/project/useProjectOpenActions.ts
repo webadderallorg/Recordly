@@ -381,6 +381,9 @@ export function useProjectOpenActions({
 						parentOperationId: operation.id,
 						remountPreviewAfterSave: false,
 						refreshLibraryAfterSave: false,
+						// Home composes missing thumbnails from the saved revision as cards
+						// become visible. Don't block the library on a second video decoder.
+						captureThumbnail: false,
 					});
 					if (!saved) operation.step("autosave-unsuccessful");
 				}

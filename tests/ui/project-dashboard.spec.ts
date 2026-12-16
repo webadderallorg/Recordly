@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { encodeComposedThumbnail } from "../../electron/ipc/project/composedThumbnail";
 import { hasFreshProjectThumbnail } from "../../electron/ipc/project/thumbnailFreshness";
+import type { EditorProjectData } from "../../src/components/video-editor/projectPersistence";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 // These tests exercise the local project library, with healthy unrelated services.
@@ -63,11 +64,11 @@ test("Home retains the loaded library while saving and returns to the main libra
 	await page.evaluate(() => {
 		const save = window.electronAPI.saveProjectFile;
 		window.electronAPI.saveProjectFile = async (...args) => {
-			if (args[3])
-				await new Promise<void>((resolve) => {
-					window.addEventListener("test-release-save", () => resolve(), { once: true });
-					document.documentElement.dataset.savePending = "true";
-				});
+			await new Promise<void>((resolve) => {
+				window.addEventListener("test-release-save", () => resolve(), { once: true });
+				document.documentElement.dataset.savePending = "true";
+				document.documentElement.dataset.inlineThumbnail = String(Boolean(args[3]));
+			});
 			return save(...args);
 		};
 	});
@@ -77,6 +78,8 @@ test("Home retains the loaded library while saving and returns to the main libra
 	await expect(home.getByLabel("Loading projects")).toHaveCount(0);
 	await expect(home.getByRole("heading", { name: "No projects yet", exact: true })).toBeVisible();
 	await expect(page.locator("html")).toHaveAttribute("data-save-pending", "true");
+	await expect(page.locator("html")).toHaveAttribute("data-inline-thumbnail", "false");
+	await expect(page.locator(".editor-preview-frame video").first()).toBeAttached();
 	await page.screenshot({ path: "test-results/home-loading.png", animations: "disabled" });
 	await page.evaluate(() => window.dispatchEvent(new Event("test-release-save")));
 	await expect(home.getByLabel("Loading projects")).toHaveCount(0);
@@ -265,25 +268,41 @@ test("autosave creates one untitled project, stays idle without edits, and refre
 }, testInfo) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
+		let project: EditorProjectData;
 		const save = window.electronAPI.saveProjectFile;
 		window.electronAPI.saveProjectFile = async (...args) => {
-			const result = await save(...args);
-			if (args[3]) document.documentElement.dataset.savedThumbnail = args[3];
-			return result;
+			project = args[0] as EditorProjectData;
+			return save(...args);
+		};
+		window.electronAPI.getProjectPreview = async () => ({
+			success: true,
+			value: {
+				revision: "saved-revision",
+				project,
+				videoUrl: `${location.origin}/tests/ui/fixtures/preview.mp4`,
+				webcamUrl: null,
+			},
+		});
+		window.electronAPI.cacheProjectThumbnail = async (path, revision, thumbnail) => {
+			if (revision === "saved-revision")
+				document.documentElement.dataset.savedThumbnail = thumbnail;
+			return { success: true, value: `${path}.webp` };
 		};
 		window.electronAPI.listProjectFiles = async () => ({
 			success: true,
 			projects: [],
-			entries: [
-				{
-					path: "/projects/preview.recordly",
-					name: "Generated preview",
-					updatedAt: 1,
-					thumbnailPath: document.documentElement.dataset.savedThumbnail ?? null,
-					isCurrent: true,
-					isInProjectsDirectory: true,
-				},
-			],
+			entries: !project
+				? []
+				: [
+						{
+							path: "/projects/preview.recordly",
+							name: "Generated preview",
+							updatedAt: 1,
+							thumbnailPath: null,
+							isCurrent: true,
+							isInProjectsDirectory: true,
+						},
+					],
 		});
 	});
 	await page.goto("/?windowType=editor");
@@ -305,12 +324,12 @@ test("autosave creates one untitled project, stays idle without edits, and refre
 	await expect(page.getByRole("dialog", { name: "Projects dashboard" })).toBeVisible();
 	await expect(page.locator("html")).toHaveAttribute(
 		"data-saved-thumbnail",
-		/^data:image\/png;base64,/,
+		/^data:image\/webp;base64,/,
 	);
 	const thumbnail = await page.locator("html").getAttribute("data-saved-thumbnail");
-	const file = testInfo.outputPath("generated-preview.png");
+	const file = testInfo.outputPath("generated-preview.webp");
 	await fs.mkdir(path.dirname(file), { recursive: true });
-	// Main stamps the composed marker when persisting renderer output.
+	// Main checks the WebP container and dimensions before persisting renderer output.
 	await fs.writeFile(file, encodeComposedThumbnail(thumbnail!));
 	// Exercise the actual main-process acceptance check against its encoded file.
 	expect(await hasFreshProjectThumbnail(file, 0)).toBe(true);
@@ -667,6 +686,12 @@ test("Home opens normally without a current recording", async ({ page }) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.getCurrentVideoPath = async () => ({ success: false });
+		const list = window.electronAPI.listProjectFiles;
+		let reads = 0;
+		window.electronAPI.listProjectFiles = () => {
+			document.documentElement.dataset.libraryReads = String(++reads);
+			return list();
+		};
 		localStorage.setItem("recordly.open-dashboard", String(Date.now()));
 	});
 	await page.goto("/?windowType=editor");
@@ -674,6 +699,9 @@ test("Home opens normally without a current recording", async ({ page }) => {
 	await expect(home).toBeVisible({ timeout: 30000 });
 	await expect(home.getByRole("button", { name: /^Resume / })).toHaveCount(0);
 	await expect(home.getByRole("textbox", { name: "Search projects" })).toBeVisible();
+	await expect(page.locator("html")).toHaveAttribute("data-library-reads", "1");
+	await expect(page.locator(".editor-preview-frame")).toHaveCount(0);
+	await expect(page.locator(".editor-preview-frame video")).toHaveCount(0);
 	await expect(page.getByText("No video to load.", { exact: false })).toHaveCount(0);
 	await expect(page.getByRole("alert")).toHaveCount(0);
 });

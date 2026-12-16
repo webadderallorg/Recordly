@@ -361,6 +361,9 @@ export function EditorShell(props: Props) {
 		<>
 			<LoadingTransition
 				loading={project.loading && !project.error}
+				// A fresh Home has no editor to resume. Keep the hidden sidebar and
+				// timeline from mounting cursor, wallpaper and preview work.
+				deferContent={project.projectBrowserOpen && !project.videoPath}
 				fallback={
 					getStartupView() === "home" ? (
 						<HomeLoadingSkeleton />

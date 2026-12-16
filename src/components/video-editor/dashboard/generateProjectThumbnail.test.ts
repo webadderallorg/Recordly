@@ -85,7 +85,7 @@ it.each([
 		width: 0,
 		height: 0,
 		getContext: () => ({ drawImage }),
-		toDataURL: () => "data:image/png;base64,thumbnail",
+		toDataURL: () => "data:image/webp;base64,thumbnail",
 	};
 	const composed = {};
 	renderer.getCanvas.mockReturnValue(composed);
@@ -118,7 +118,7 @@ it.each([
 		}),
 	);
 	expect(getCursorTelemetry).toHaveBeenCalledWith("/recordings/source.mp4");
-	expect(result).toEqual({ url: "data:image/png;base64,thumbnail", duration: 6 });
+	expect(result).toEqual({ url: "data:image/webp;base64,thumbnail", duration: 6 });
 	expect(canvas).toMatchObject({ width: 640, height: 480 });
 	const [source, x, y, cropWidth, cropHeight, targetX, targetY, targetWidth, targetHeight] =
 		drawImage.mock.calls[0];

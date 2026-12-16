@@ -1,6 +1,6 @@
 /* biome-ignore-all lint/correctness/useExhaustiveDependencies: setters returned by the editor's domain-state hooks are stable React dispatchers. */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BillingProvider } from "@/components/billing/BillingProvider";
 import { useI18n } from "@/contexts/I18nContext";
 import { useShortcuts } from "@/contexts/ShortcutsContext";
@@ -194,8 +194,13 @@ function VideoEditorContent() {
 		};
 	}, []);
 
+	const initialLibraryRequested = useRef(false);
 	useEffect(() => {
-		void refreshProjectLibrary();
+		if (initialLibraryRequested.current) return;
+		initialLibraryRequested.current = true;
+		// When launched from the HUD, useProjectOpenActions already refreshes
+		// the library as it consumes the Home request.
+		if (!localStorage.getItem("recordly.open-dashboard")) void refreshProjectLibrary();
 	}, [refreshProjectLibrary]);
 
 	const exportDimensions = useExportDimensions({
