@@ -98,6 +98,8 @@ describe("clip timeline playback", () => {
 		video.currentTime = 1;
 		advance(1);
 		expect(video.pause).toHaveBeenCalled();
+		expect(video.paused).toBe(true);
+		expect(playback.isPlaying).toBe(true);
 		expect(video.currentTime).toBe(5);
 		expect(video.play).toHaveBeenCalledTimes(playCount);
 		Object.assign(video, { seeking: false });

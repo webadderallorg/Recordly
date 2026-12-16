@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { reportPreviewProxyDiagnostic } from "@/lib/preview-proxy/diagnostics";
 import {
 	DEFAULT_PREVIEW_PROXY_PROFILE,
@@ -11,6 +11,8 @@ import {
 	preparePreviewProxy,
 	previewProxyFailureDetails,
 } from "@/lib/preview-proxy/proxyMedia";
+
+import type { VideoPlaybackRef } from "../videoPlayback/playbackTypes";
 
 export type ProxySourceId = "screen" | "webcam";
 const SOURCE_IDS: ProxySourceId[] = ["screen", "webcam"];
@@ -72,7 +74,7 @@ function getProxyBridge(): PreviewProxyBridge | null {
 }
 
 type PlaybackState = {
-	isPaused: () => boolean;
+	transport: RefObject<Pick<VideoPlaybackRef, "isPlaying"> | null>;
 	getScreenInfo: () => PreviewMediaInfo | undefined;
 	onScreenSwitch: () => void;
 };
@@ -211,7 +213,9 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 					// Make the screen available without waiting for the webcam. Never
 					// remount a playing source merely because a background job finished.
 					const entry = { url, original: id === "screen" ? original : undefined };
-					const activate = playback.isPaused() && state.selected[id];
+					// The decoder briefly pauses at a cut while the transport keeps playing.
+					const activate =
+						playback.transport.current?.isPlaying === false && state.selected[id];
 					if (activate && id === "screen" && screenUrl !== url) {
 						playback.onScreenSwitch();
 						screenUrl = url;

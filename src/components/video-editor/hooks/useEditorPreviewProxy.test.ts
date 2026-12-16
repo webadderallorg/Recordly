@@ -55,7 +55,7 @@ vi.mock("react", () => hooks);
 
 const prepare = vi.mocked(preparePreviewProxy);
 const playback = {
-	isPaused: () => true,
+	transport: { current: { isPlaying: false } },
 	getScreenInfo: () => ({ width: 1920, height: 1080, duration: 123 }),
 	onScreenSwitch: vi.fn(),
 };
@@ -151,7 +151,10 @@ describe("preview proxy regeneration", () => {
 	it("a late decoder error does not mark a newer ready generation as failed", async () => {
 		await render().prepare(playback);
 		prepare.mockResolvedValueOnce("next");
-		await render().prepare({ ...playback, isPaused: () => false }, "screen");
+		await render().prepare(
+			{ ...playback, transport: { current: { isPlaying: true } } },
+			"screen",
+		);
 		expect(render().screen?.url).toBe("screen-720p");
 		render().fallback("screen", "screen-720p");
 		expect(render().screen).toBeUndefined();
@@ -183,5 +186,26 @@ describe("preview proxy regeneration", () => {
 			expect.objectContaining({ path: "screen", regenerate: true }),
 		);
 		expect(render().failed).toBe(false);
+	});
+});
+
+describe("background proxy activation", () => {
+	it("reads the live transport when preparation completes during a cut", async () => {
+		const transport = { current: { isPlaying: false, video: { paused: true } } };
+		const pending = render().prepare({ ...playback, transport });
+		transport.current = { isPlaying: true, video: { paused: true } };
+		await pending;
+		expect(render().ready).toBe(true);
+		expect(render().active).toBe(false);
+		expect(playback.onScreenSwitch).not.toHaveBeenCalled();
+	});
+
+	it("can activate if playback was explicitly paused during preparation", async () => {
+		const transport = { current: { isPlaying: true } };
+		const pending = render().prepare({ ...playback, transport });
+		transport.current.isPlaying = false;
+		await pending;
+		expect(render().active).toBe(true);
+		expect(playback.onScreenSwitch).toHaveBeenCalledOnce();
 	});
 });

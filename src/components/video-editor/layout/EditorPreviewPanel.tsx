@@ -189,7 +189,7 @@ export function EditorPreviewPanel(props: Props) {
 		setIsPreviewReady(false);
 	}
 	const playbackForProxy = {
-		isPaused: () => videoPlaybackRef.current?.video?.paused ?? true,
+		transport: videoPlaybackRef,
 		getScreenInfo: () => {
 			if (proxy.original) return proxy.original;
 			const video = videoPlaybackRef.current?.video;
