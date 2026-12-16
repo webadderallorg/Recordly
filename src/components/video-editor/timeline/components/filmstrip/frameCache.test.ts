@@ -13,7 +13,7 @@ class TestWorker {
 		this.request = request;
 		TestWorker.jobs.push(this);
 	}
-	emit(frame: string) {
+	emit(frame: string | null) {
 		this.onmessage?.({ data: frame });
 	}
 }
@@ -74,6 +74,59 @@ describe("filmstrip preview jobs", () => {
 			[0, "b0"],
 			[1, "b1"],
 		]);
+	});
+
+	it("falls back only for missing tiles after a partial worker failure", async () => {
+		const seeks: number[] = [];
+		const video = new (class extends EventTarget {
+			videoWidth = 640;
+			videoHeight = 360;
+			duration = 30;
+			set src(_value: string) {
+				this.dispatchEvent(new Event("loadeddata"));
+			}
+			get currentTime() {
+				return seeks[seeks.length - 1] ?? 0;
+			}
+			set currentTime(value: number) {
+				seeks.push(value);
+				this.dispatchEvent(new Event("seeked"));
+			}
+			pause = vi.fn();
+			removeAttribute = vi.fn();
+			load = vi.fn();
+		})();
+		const canvas = {
+			getContext: () => ({ drawImage: vi.fn() }),
+			toBlob: (callback: BlobCallback) => callback(new Blob(["jpeg"])),
+		};
+		vi.stubGlobal("document", {
+			createElement: (tag: string) => (tag === "video" ? video : canvas),
+		});
+		vi.stubGlobal(
+			"FileReader",
+			class {
+				result = "native";
+				onload!: () => void;
+				readAsDataURL() {
+					this.onload();
+				}
+			},
+		);
+
+		const result = extractFilmstrip(
+			"https://local.test/fallback",
+			[500, 1500],
+			new AbortController().signal,
+		);
+		const first = await job(0);
+		first.emit("first");
+		first.emit(null);
+		expect(await result).toEqual(["first", "native"]);
+		expect(first.terminate).toHaveBeenCalledOnce();
+		expect(seeks).toEqual([1.5]);
+		expect(video.removeAttribute).toHaveBeenCalledWith("src");
+		expect(video.load).toHaveBeenCalledOnce();
 	});
 
 	it("does not reuse wide keyframes after zooming, and only requests missing slots", async () => {

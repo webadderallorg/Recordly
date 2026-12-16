@@ -1,11 +1,11 @@
 import {
-	CanvasSink,
 	EncodedPacketSink,
 	Input,
 	MATROSKA,
 	MP4,
 	QTFF,
 	UrlSource,
+	VideoSampleSink,
 	WEBM,
 } from "mediabunny";
 import { filmstripRepresentativeTime } from "../../core/filmstrip";
@@ -25,12 +25,14 @@ async function decode({ url, times, toleranceMs }: FilmstripRequest) {
 		const track = await input.getPrimaryVideoTrack();
 		if (!track) throw new Error("Missing video track");
 		const packets = new EncodedPacketSink(track);
-		const sink = new CanvasSink(track, {
-			width: FRAME_WIDTH,
-			height: FRAME_HEIGHT,
-			fit: "cover",
-			poolSize: 1,
-		});
+		const sink = new VideoSampleSink(track);
+		// Read back one tiny JPEG per frame. A single fitted draw avoids the
+		// intermediate full-resolution mipmap canvases in CanvasSink.
+		const canvas = new OffscreenCanvas(FRAME_WIDTH, FRAME_HEIGHT);
+		const context = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
+		if (!context) throw new Error("Missing filmstrip context");
+		context.imageSmoothingQuality = "high";
+		context.globalCompositeOperation = "copy"; // Never blend transparent samples over earlier tiles.
 		// Monotonic queries share one decoder and do not replay a GOP for
 		// every tile when zoomed in. Let WebCodecs choose the hardware path.
 		async function* samples() {
@@ -46,10 +48,14 @@ async function decode({ url, times, toleranceMs }: FilmstripRequest) {
 			}
 		}
 
-		for await (const frame of sink.canvasesAtTimestamps(samples())) {
-			if (!frame || !(frame.canvas instanceof OffscreenCanvas))
-				throw new Error("Missing frame");
-			const blob = await frame.canvas.convertToBlob({
+		for await (const frame of sink.samplesAtTimestamps(samples())) {
+			if (!frame) throw new Error("Missing frame");
+			try {
+				frame.drawWithFit(context, { fit: "cover" });
+			} finally {
+				frame.close();
+			}
+			const blob = await canvas.convertToBlob({
 				type: "image/jpeg",
 				quality: FRAME_QUALITY,
 			});
