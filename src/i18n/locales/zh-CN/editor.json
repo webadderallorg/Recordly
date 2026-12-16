@@ -95,6 +95,13 @@
 		"volume": "预览音量",
 		"seek": "播放位置",
 		"proxy": {
+			"label": "代理",
+			"source": "原始",
+			"mainSource": "主视频",
+			"fast": "快速",
+			"quality": "代理画质",
+			"regenerate": "重新生成代理",
+			"sourceUnavailable": "代理不可用",
 			"cancel": "取消生成代理",
 			"original": "使用原始视频",
 			"use": "使用预览代理",

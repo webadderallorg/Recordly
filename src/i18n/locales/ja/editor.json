@@ -95,6 +95,13 @@
 		"volume": "プレビューの音量",
 		"seek": "再生位置",
 		"proxy": {
+			"label": "プロキシ",
+			"source": "オリジナル",
+			"mainSource": "メイン動画",
+			"fast": "高速",
+			"quality": "プロキシの画質",
+			"regenerate": "プロキシを再生成",
+			"sourceUnavailable": "プロキシを使用できません",
 			"cancel": "プロキシの準備をキャンセル",
 			"original": "元の動画を使用",
 			"use": "プレビュー用プロキシを使用",

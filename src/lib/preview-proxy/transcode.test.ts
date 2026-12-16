@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { proxyDimensions, proxyVideoBitrate } from "./convert";
+import { proxyDimensions, proxyVideoBitrate } from "./profile";
 import { type ProxyEvent, type ProxyJob, transcodePreviewProxy } from "./transcode";
 
 describe("preview dimensions", () => {
@@ -15,6 +15,15 @@ describe("preview dimensions", () => {
 			height: expectedHeight,
 		});
 	});
+
+	it.each([
+		[3840, 2160, 960, 540],
+		[1080, 1920, 540, 960],
+		[1600, 1200, 720, 540],
+		[320, 180, 320, 180],
+	])("fits %i × %i within the fast profile", (width, height, w, h) => {
+		expect(proxyDimensions(width, height, "540p")).toEqual({ width: w, height: h });
+	});
 });
 
 describe("long preview bitrate", () => {
@@ -27,6 +36,13 @@ describe("long preview bitrate", () => {
 		const bitrate = proxyVideoBitrate(duration);
 		expect(bitrate).toBe(873_813);
 		expect((bitrate! * duration) / 8).toBeLessThanOrEqual(750 * 1024 ** 2);
+	});
+
+	it("allocates a smaller budget to long 540p previews", () => {
+		expect(proxyVideoBitrate(30 * 60, "540p")).toBe(900_000);
+		expect(proxyVideoBitrate(2 * 60 * 60, "540p")).toBeLessThan(
+			proxyVideoBitrate(2 * 60 * 60)!,
+		);
 	});
 
 	it("bounds the target to a practical range", () => {

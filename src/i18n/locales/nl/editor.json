@@ -95,6 +95,13 @@
 		"volume": "Voorbeeldvolume",
 		"seek": "Afspeelpositie",
 		"proxy": {
+			"label": "Proxy",
+			"source": "Origineel",
+			"mainSource": "Hoofdvideo",
+			"fast": "Snel",
+			"quality": "Proxykwaliteit",
+			"regenerate": "Proxy opnieuw genereren",
+			"sourceUnavailable": "Proxy niet beschikbaar",
 			"cancel": "Voorbereiding annuleren",
 			"original": "Originele video's gebruiken",
 			"use": "Voorbeeldproxy’s gebruiken",

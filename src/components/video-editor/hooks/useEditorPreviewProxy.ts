@@ -1,26 +1,44 @@
 import { useEffect, useRef, useState } from "react";
 import { reportPreviewProxyDiagnostic } from "@/lib/preview-proxy/diagnostics";
 import {
+	DEFAULT_PREVIEW_PROXY_PROFILE,
+	type PreviewProxyProfile,
+} from "@/lib/preview-proxy/profile";
+import {
 	type PreviewMediaInfo,
 	type PreviewProxyBridge,
 	preparePreviewProxy,
 	previewProxyFailureDetails,
 } from "@/lib/preview-proxy/proxyMedia";
 
-type Request = {
+export type ProxySourceId = "screen" | "webcam";
+const SOURCE_IDS: ProxySourceId[] = ["screen", "webcam"];
+type Entry = { url: string; original?: PreviewMediaInfo };
+type State = {
 	key: string;
-	controller: AbortController;
+	selected: Record<ProxySourceId, boolean>;
+	profile: PreviewProxyProfile;
+	applied: Partial<Record<ProxySourceId, Entry>>;
+	entries: Partial<Record<string, Entry>>;
+	failures: Partial<Record<string, boolean>>;
 };
-
-type Ready = {
-	key: string;
-	videoUrl: string;
-	webcamUrl?: string;
-	original: PreviewMediaInfo;
-	active: boolean;
-};
-
+type Request = { key: string; controller: AbortController };
 type Job = { key: string; progress: number };
+
+function initialState(key: string): State {
+	return {
+		key,
+		selected: { screen: true, webcam: true },
+		profile: DEFAULT_PREVIEW_PROXY_PROFILE,
+		applied: {},
+		entries: {},
+		failures: {},
+	};
+}
+
+function entryKey(id: ProxySourceId, profile: PreviewProxyProfile) {
+	return `${id}:${profile}`;
+}
 
 function getProxyBridge(): PreviewProxyBridge | null {
 	const api = window.electronAPI;
@@ -36,20 +54,24 @@ function getProxyBridge(): PreviewProxyBridge | null {
 	};
 }
 
+type PlaybackState = {
+	isPaused: () => boolean;
+	getScreenInfo: () => PreviewMediaInfo | undefined;
+	onScreenSwitch: () => void;
+};
+
 export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: string | null) {
+	const paths = { screen: sourcePath, webcam: webcamPath };
 	const key = JSON.stringify([sourcePath, webcamPath]);
 	const request = useRef<Request | null>(null);
 	const [job, setJob] = useState<Job | null>(null);
-	const [result, setResult] = useState<Ready | null>(null);
-	const [failedKey, setFailedKey] = useState<string | null>(null);
+	const [stored, setStored] = useState(() => initialState(key));
+	const state = stored.key === key ? stored : initialState(key);
 	const bridge = getProxyBridge();
 
 	useEffect(() => {
-		// Invalidate previous UI state as well as the worker. Returning to a
-		// previously opened source must not revive its canceled job or URL.
 		setJob((value) => (value?.key === key ? value : null));
-		setResult((value) => (value?.key === key ? value : null));
-		setFailedKey((value) => (value === key ? value : null));
+		setStored((value) => (value.key === key ? value : initialState(key)));
 		return () => {
 			if (request.current?.key === key) {
 				request.current.controller.abort();
@@ -58,9 +80,16 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 		};
 	}, [key]);
 
-	const ready = result?.key === key ? result : null;
+	const update = (fn: (value: State) => State) => {
+		setStored((value) => (value.key === key ? fn(value) : value));
+	};
+	const lookup = (id: ProxySourceId) => state.entries[entryKey(id, state.profile)];
+	const ids = SOURCE_IDS.filter((id) => paths[id]);
+	const selected = ids.filter((id) => state.selected[id]);
+	const ready = selected.length > 0 && selected.every(lookup);
+	const failed = selected.some((id) => state.failures[entryKey(id, state.profile)]);
 	const progress = job?.key === key ? job.progress : null;
-	const failed = failedKey === key;
+	const { screen, webcam } = state.applied;
 
 	function cancel() {
 		const pending = request.current;
@@ -71,82 +100,123 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 		reportPreviewProxyDiagnostic({ status: "canceled" });
 	}
 
-	async function prepare(video: HTMLVideoElement, onActivate: () => void) {
-		if (!sourcePath || !bridge || request.current?.key === key) return;
-		const original = {
-			width: video.videoWidth,
-			height: video.videoHeight,
-			duration: video.duration,
-		};
-		if (
-			original.width <= 0 ||
-			original.height <= 0 ||
-			!Number.isFinite(original.duration) ||
-			original.duration <= 0
-		)
-			return;
-		request.current?.controller.abort();
+	function setProfile(profile: PreviewProxyProfile, onScreenSwitch: () => void) {
+		if (request.current || state.profile === profile) return;
+		if (screen) onScreenSwitch();
+		update((value) => ({ ...value, profile, applied: {} }));
+	}
+
+	function setSource(id: ProxySourceId, enabled: boolean, onScreenSwitch: () => void) {
+		if (request.current || !paths[id] || state.selected[id] === enabled) return;
+		const active = Boolean(screen || webcam);
+		const entry = enabled && active ? lookup(id) : undefined;
+		if (id === "screen" && screen?.url !== entry?.url) onScreenSwitch();
+		update((value) => ({
+			...value,
+			selected: { ...value.selected, [id]: enabled },
+			applied: { ...value.applied, [id]: entry },
+		}));
+	}
+
+	function setAll(enabled: boolean, onScreenSwitch: () => void) {
+		if (request.current) return;
+		const active = Boolean(screen || webcam);
+		const applied =
+			enabled && active ? { screen: lookup("screen"), webcam: lookup("webcam") } : {};
+		if (screen?.url !== applied.screen?.url) onScreenSwitch();
+		update((value) => ({
+			...value,
+			selected: { screen: enabled, webcam: enabled },
+			applied,
+		}));
+	}
+
+	function toggle(onScreenSwitch: () => void) {
+		if (request.current) return;
+		const active = Boolean(screen || webcam);
+		if (active ? Boolean(screen) : state.selected.screen && lookup("screen")) onScreenSwitch();
+		update((value) => ({
+			...value,
+			applied: active ? {} : Object.fromEntries(selected.map((id) => [id, lookup(id)])),
+		}));
+	}
+
+	async function prepare(playback: PlaybackState, regenerate?: ProxySourceId) {
+		if (!bridge || request.current) return;
+		const targets = regenerate
+			? ids.filter((id) => id === regenerate)
+			: selected.filter((id) => !lookup(id));
+		if (!targets.length) return;
+		const profile = state.profile;
+		const original = playback.getScreenInfo();
 		const controller = new AbortController();
 		const pending = { key, controller };
 		request.current = pending;
-		setFailedKey(null);
-		setResult(null);
 		setJob({ key, progress: 0 });
 		reportPreviewProxyDiagnostic({ status: "preparing" });
 		const { signal } = controller;
 
+		let screenUrl = screen?.url;
+
+		const alive = () => request.current === pending && !signal.aborted;
 		let lastPercent = 0;
-		function showProgress(progress: number) {
-			if (!Number.isFinite(progress) || request.current !== pending) return;
-			const percent = Math.floor(Math.max(0, Math.min(1, progress)) * 100);
+		function showProgress(fraction: number) {
+			if (!alive() || !Number.isFinite(fraction)) return;
+			const percent = Math.floor(Math.max(0, Math.min(1, fraction)) * 100);
 			if (percent <= lastPercent) return;
 			lastPercent = percent;
 			setJob({ key, progress: percent / 100 });
 		}
 
 		try {
-			const videoUrl = await preparePreviewProxy({
-				bridge,
-				path: sourcePath,
-				regenerate: failed,
-				sourceInfo: original,
-				signal,
-				onProgress: (progress) => showProgress(webcamPath ? progress / 2 : progress),
-				onBackend: (backend) => {
-					if (request.current === pending)
-						reportPreviewProxyDiagnostic({ status: "ready", ...backend });
-				},
-			});
-			// One encode at a time leaves capacity for the editor. A webcam codec
-			// failure must not block an otherwise useful screen proxy.
-			const webcamUrl = webcamPath
-				? await preparePreviewProxy({
+			for (const [index, id] of targets.entries()) {
+				if (!alive()) break;
+				const path = paths[id];
+				if (!path) continue;
+				const slot = entryKey(id, profile);
+				update((value) => ({
+					...value,
+					failures: { ...value.failures, [slot]: false },
+				}));
+				try {
+					const url = await preparePreviewProxy({
 						bridge,
-						path: webcamPath,
-						regenerate: failed,
+						path,
+						profile,
+						regenerate: id === regenerate || state.failures[slot],
+						sourceInfo: id === "screen" ? original : undefined,
 						signal,
-						onProgress: (progress) => showProgress(0.5 + progress / 2),
-					}).catch((error: unknown) => {
-						if (!signal.aborted)
-							console.warn(
-								"[preview-proxy] Webcam",
-								previewProxyFailureDetails(error),
-							);
-						return undefined;
-					})
-				: undefined;
-			if (request.current === pending) {
-				// Don't interrupt playback if the user started it while the worker was running.
-				const active = video.paused;
-				if (active) onActivate();
-				setResult({ key, videoUrl, webcamUrl, original, active });
-			}
-		} catch (error) {
-			if (request.current === pending && !signal.aborted) {
-				const details = previewProxyFailureDetails(error);
-				console.warn("[preview-proxy] Screen", details);
-				reportPreviewProxyDiagnostic({ status: "fallback", ...details });
-				setFailedKey(key);
+						onProgress: (fraction) => showProgress((index + fraction) / targets.length),
+						onBackend: (backend) => {
+							if (alive())
+								reportPreviewProxyDiagnostic({ status: "ready", ...backend });
+						},
+					});
+					if (!alive()) break;
+					// Make the screen available without waiting for the webcam. Never
+					// remount a playing source merely because a background job finished.
+					const entry = { url, original: id === "screen" ? original : undefined };
+					const activate = playback.isPaused() && state.selected[id];
+					if (activate && id === "screen" && screenUrl !== url) {
+						playback.onScreenSwitch();
+						screenUrl = url;
+					}
+					update((value) => ({
+						...value,
+						applied: activate ? { ...value.applied, [id]: entry } : value.applied,
+						entries: { ...value.entries, [slot]: entry },
+					}));
+				} catch (error) {
+					if (!alive()) break;
+					const details = previewProxyFailureDetails(error);
+					console.warn("[preview-proxy]", id, details);
+					reportPreviewProxyDiagnostic({ status: "fallback", ...details });
+					update((value) => ({
+						...value,
+						failures: { ...value.failures, [slot]: true },
+					}));
+				}
+				showProgress((index + 1) / targets.length);
 			}
 		} finally {
 			if (request.current === pending) {
@@ -156,40 +226,46 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 		}
 	}
 
-	function toggle() {
-		setResult((previous) =>
-			previous?.key === key ? { ...previous, active: !previous.active } : previous,
-		);
-	}
-
-	function fallback() {
-		cancel();
+	function fallback(id: ProxySourceId, url: string) {
+		const slot = entryKey(id, state.profile);
 		reportPreviewProxyDiagnostic({
 			status: "fallback",
 			stage: "playback",
 			error: "DecodeError",
 		});
-		setResult(null);
-		setFailedKey(key);
-	}
-
-	function fallbackWebcam(webcamUrl: string) {
-		setResult((previous) =>
-			previous?.key === key && previous.webcamUrl === webcamUrl
-				? { ...previous, webcamUrl: undefined }
-				: previous,
-		);
+		update((value) => {
+			if (value.applied[id]?.url !== url) return value;
+			return {
+				...value,
+				applied: { ...value.applied, [id]: undefined },
+				entries:
+					value.entries[slot]?.url === url
+						? { ...value.entries, [slot]: undefined }
+						: value.entries,
+				failures: { ...value.failures, [slot]: true },
+			};
+		});
 	}
 
 	return {
-		available: Boolean(bridge && sourcePath),
+		available: Boolean(bridge && ids.length),
+		profile: state.profile,
+		selected: state.selected,
+		isReady: (id: ProxySourceId) => Boolean(lookup(id)),
+		isFailed: (id: ProxySourceId) => Boolean(state.failures[entryKey(id, state.profile)]),
+		original: lookup("screen")?.original,
 		ready,
+		active: Boolean(screen || webcam),
+		screen,
+		webcam,
 		progress,
 		failed,
 		cancel,
 		prepare,
 		toggle,
+		setProfile,
+		setSource,
+		setAll,
 		fallback,
-		fallbackWebcam,
 	};
 }

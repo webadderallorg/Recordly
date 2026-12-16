@@ -14,25 +14,8 @@ import {
 	type VideoSample,
 	WEBM,
 } from "mediabunny";
+import { proxyDimensions, proxyVideoBitrate } from "./profile";
 import type { ProxyJob, ProxySourceMetadata } from "./transcode";
-
-/** Fit landscape or portrait footage within 720p, using even encoder dimensions. */
-export function proxyDimensions(width: number, height: number) {
-	if (![width, height].every((n) => Number.isFinite(n) && n >= 2)) {
-		throw new DOMException("Invalid video dimensions", "NotSupportedError");
-	}
-	const scale = Math.min(1, 1280 / Math.max(width, height), 720 / Math.min(width, height));
-	const even = (n: number) =>
-		2 * Math.max(1, Math.min(Math.floor(n / 2), Math.round((n * scale) / 2)));
-	return { width: even(width), height: even(height) };
-}
-
-/** Approximate VBR target, leaving room for two long previews plus copied audio. */
-export function proxyVideoBitrate(duration: number): number | undefined {
-	if (duration < 30 * 60) return undefined;
-	const videoBudgetBits = 8 * 750 * 1024 ** 2;
-	return Math.max(300_000, Math.min(1_500_000, Math.floor(videoBudgetBits / duration)));
-}
 
 // Chromium maps PQ/HLG to the destination canvas color space. Mediabunny
 // already does this when it resizes a frame, but not on a direct encode.
@@ -53,7 +36,7 @@ function sdrPreviewFrame({ width, height }: { width: number; height: number }) {
 }
 
 export async function convertPreviewProxy(
-	{ source, target, toneMapHdr }: ProxyJob,
+	{ source, target, toneMapHdr, profile }: ProxyJob,
 	onProgress: (fraction: number) => void,
 ): Promise<ProxySourceMetadata> {
 	const input = new Input({
@@ -79,13 +62,19 @@ export async function convertPreviewProxy(
 			throw new DOMException("HDR needs tone mapping", "PreviewProxyHdrError");
 		const width = await video.getDisplayWidth();
 		const height = await video.getDisplayHeight();
-		const size = proxyDimensions(width, height);
+		const size = proxyDimensions(width, height, profile);
 		const duration = (await input.getDurationFromMetadata()) ?? (await input.computeDuration());
 		if (!Number.isFinite(duration) || duration <= 0) {
 			throw new DOMException("Invalid video duration", "NotSupportedError");
 		}
-		const bitrate = proxyVideoBitrate(duration);
-		const quality = new Quality(bitrate === undefined ? "medium" : { bitrate });
+		const bitrate = proxyVideoBitrate(duration, profile);
+		// Short clips use Mediabunny's resolution-aware target. For the fast
+		// profile prefer that lower bitrate to an unrestricted quantizer.
+		const quality = new Quality(
+			bitrate === undefined
+				? { quality: "medium", preferBitrate: profile === "540p" }
+				: { bitrate },
+		);
 		const codec = await getFirstEncodableVideoCodec(["avc", "vp9"], { ...size, quality });
 		if (!codec) throw new DOMException("No preview encoder", "NotSupportedError");
 

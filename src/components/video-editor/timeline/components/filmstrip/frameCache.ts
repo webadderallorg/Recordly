@@ -5,6 +5,14 @@ let queue: Promise<unknown> = Promise.resolve();
 const frames = new Map<string, string>();
 const MAX_CACHED_FRAMES = 256;
 
+export function peekFilmstripFrame(path: string) {
+	const prefix = `${path}:`;
+	for (const [key, frame] of frames) {
+		if (key.startsWith(prefix) && /^-?\d+$/.test(key.slice(prefix.length))) return frame;
+	}
+	return undefined;
+}
+
 function waitForVideo(video: HTMLVideoElement, event: string, signal: AbortSignal) {
 	return new Promise<void>((resolve, reject) => {
 		const cleanup = () => {

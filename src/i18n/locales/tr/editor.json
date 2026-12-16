@@ -95,6 +95,13 @@
 		"volume": "Önizleme sesi",
 		"seek": "Oynatma konumu",
 		"proxy": {
+			"label": "Proxy",
+			"source": "Orijinal",
+			"mainSource": "Ana video",
+			"fast": "Hızlı",
+			"quality": "Proxy kalitesi",
+			"regenerate": "Proxy’yi yeniden oluştur",
+			"sourceUnavailable": "Proxy kullanılamıyor",
 			"cancel": "Proxy hazırlamayı iptal et",
 			"original": "Orijinal videoları kullan",
 			"use": "Önizleme proxy’lerini kullan",

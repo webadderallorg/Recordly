@@ -1,4 +1,5 @@
 import type { StreamTargetChunk } from "mediabunny";
+import type { PreviewProxyProfile } from "./profile";
 
 export interface ProxySourceMetadata {
 	width: number;
@@ -10,6 +11,7 @@ export interface ProxySourceMetadata {
 export interface ProxyJob {
 	/** A range-capable local media URL, or a file-backed Blob. */
 	source: string | Blob;
+	profile?: PreviewProxyProfile;
 	target: WritableStream<StreamTargetChunk>;
 	/** Use Chromium's SDR canvas if native HDR conversion was unavailable. */
 	toneMapHdr?: boolean;
@@ -23,6 +25,7 @@ export type ProxyEvent =
 export async function transcodePreviewProxy({
 	source,
 	target,
+	profile,
 	toneMapHdr,
 	signal,
 	onProgress,
@@ -51,9 +54,10 @@ export async function transcodePreviewProxy({
 			};
 			worker.onerror = (error) => reject(new Error(error.message));
 			worker.onmessageerror = () => reject(new Error("Invalid preview proxy response"));
-			worker.postMessage({ source, target: writable, toneMapHdr } satisfies ProxyJob, [
-				writable,
-			]);
+			worker.postMessage(
+				{ source, target: writable, toneMapHdr, profile } satisfies ProxyJob,
+				[writable],
+			);
 		});
 		const [metadata] = await Promise.all([completed, drained]);
 		signal.throwIfAborted();

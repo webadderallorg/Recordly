@@ -1,10 +1,12 @@
 import type { StreamTargetChunk } from "mediabunny";
+import { DEFAULT_PREVIEW_PROXY_PROFILE, type PreviewProxyProfile } from "./profile";
 import { transcodePreviewProxy } from "./transcode";
 
 export type PreviewProxyBridge = {
 	openPreviewProxy(
 		path: string,
 		regenerate?: boolean,
+		profile?: PreviewProxyProfile,
 	): Promise<{ id: string; sourceUrl: string; url?: string }>;
 	writePreviewProxy(id: string, position: number, chunk: Uint8Array): Promise<void>;
 	finishPreviewProxy(id: string, keep: boolean): Promise<{ url?: string }>;
@@ -179,7 +181,8 @@ function workerTarget(bridge: PreviewProxyBridge, id: string, signal: AbortSigna
 export async function preparePreviewProxy({
 	bridge,
 	path,
-	regenerate,
+	regenerate = false,
+	profile = DEFAULT_PREVIEW_PROXY_PROFILE,
 	sourceInfo,
 	signal,
 	onProgress,
@@ -188,6 +191,7 @@ export async function preparePreviewProxy({
 	bridge: PreviewProxyBridge;
 	path: string;
 	regenerate?: boolean;
+	profile?: PreviewProxyProfile;
 	sourceInfo?: PreviewMediaInfo;
 	signal: AbortSignal;
 	onProgress?: (fraction: number) => void;
@@ -197,9 +201,7 @@ export async function preparePreviewProxy({
 	let stage: PreparationStage = "open";
 	let ownedId: string | null = null;
 	try {
-		let session = await (regenerate
-			? bridge.openPreviewProxy(path, true)
-			: bridge.openPreviewProxy(path));
+		let session = await bridge.openPreviewProxy(path, regenerate, profile);
 		ownedId = session.url ? null : session.id;
 		signal.throwIfAborted();
 		stage = "source-metadata";
@@ -211,6 +213,7 @@ export async function preparePreviewProxy({
 			try {
 				await transcodePreviewProxy({
 					source: session.sourceUrl,
+					profile,
 					target: workerTarget(bridge, session.id, signal),
 					signal,
 					onProgress,
@@ -231,10 +234,11 @@ export async function preparePreviewProxy({
 					await bridge.finishPreviewProxy(session.id, false);
 					ownedId = null;
 					signal.throwIfAborted();
-					session = await bridge.openPreviewProxy(path, true);
+					session = await bridge.openPreviewProxy(path, true, profile);
 					ownedId = session.id;
 					await transcodePreviewProxy({
 						source: session.sourceUrl,
+						profile,
 						target: workerTarget(bridge, session.id, signal),
 						signal,
 						onProgress,

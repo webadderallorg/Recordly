@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+import type { PreviewProxyProfile } from "../src/lib/preview-proxy/profile";
 import type { CaptionModelDownloadProgress, CaptionModelId } from "../src/shared/captionModels";
 import type { CloudBillingInput } from "../src/types/cloudBilling";
 import type { HudOverlayRegion } from "./hudOverlayBounds";
@@ -1018,8 +1019,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			{ success: true; url: string } | { success: false }
 		>;
 	},
-	openPreviewProxy: (sourcePath: string, regenerate?: boolean) =>
-		ipcRenderer.invoke("open-preview-proxy", sourcePath, regenerate),
+	openPreviewProxy: (sourcePath: string, regenerate?: boolean, profile?: PreviewProxyProfile) =>
+		ipcRenderer.invoke("open-preview-proxy", sourcePath, regenerate, profile),
 	writePreviewProxy: (id: string, position: number, chunk: Uint8Array) =>
 		ipcRenderer.invoke("write-preview-proxy", id, position, chunk),
 	finishPreviewProxy: (id: string, keep: boolean) =>

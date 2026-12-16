@@ -1,5 +1,6 @@
 import fs, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
+import type { PreviewProxyProfile } from "../../../src/lib/preview-proxy/profile";
 import { approvedLocalReadPaths } from "../state";
 import { type PreviewProxyCache, proxyKey } from "./cache";
 
@@ -16,13 +17,27 @@ export class PreviewProxyWriter {
 		private cache: PreviewProxyCache,
 		private source: string,
 		private key: string,
+		readonly profile: PreviewProxyProfile,
 		private part: string,
 		private handle: FileHandle,
 	) {}
 
-	static async open(cache: PreviewProxyCache, source: string, key: string, id: string) {
+	static async open(
+		cache: PreviewProxyCache,
+		source: string,
+		key: string,
+		id: string,
+		profile: PreviewProxyProfile,
+	) {
 		const part = path.join(cache.directory, `${id}.part`);
-		return new PreviewProxyWriter(cache, source, key, part, await fs.open(part, "wx+", 0o600));
+		return new PreviewProxyWriter(
+			cache,
+			source,
+			key,
+			profile,
+			part,
+			await fs.open(part, "wx+", 0o600),
+		);
 	}
 
 	async write(position: number, data: Uint8Array) {
@@ -85,7 +100,7 @@ export class PreviewProxyWriter {
 			}
 			if (!keep) return;
 			if (
-				(await proxyKey(this.source)) !== this.key ||
+				(await proxyKey(this.source, this.profile)) !== this.key ||
 				!approvedLocalReadPaths.has(this.source)
 			) {
 				throw new Error("Changed preview source");

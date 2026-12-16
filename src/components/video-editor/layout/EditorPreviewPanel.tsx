@@ -48,7 +48,8 @@ import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import type { CaptionEditTarget } from "../captionEditing";
 import type { useAnnotationRegionCommands } from "../hooks/useAnnotationRegionCommands";
 import type { useEditorPlaybackControls } from "../hooks/useEditorPlaybackControls";
-import { useEditorPreviewProxy } from "../hooks/useEditorPreviewProxy";
+import { type ProxySourceId, useEditorPreviewProxy } from "../hooks/useEditorPreviewProxy";
+import { useProxySourceDetails } from "../hooks/useProxySourceDetails";
 import type { useTimelineProjection } from "../hooks/useTimelineProjection";
 import type { useZoomRegionCommands } from "../hooks/useZoomRegionCommands";
 import { formatPlaybackTime } from "../playbackTime";
@@ -165,34 +166,71 @@ export function EditorPreviewPanel(props: Props) {
 		setIsPlaying,
 		setError,
 	} = props;
-	const proxy = useEditorPreviewProxy(
-		videoSourcePath ? fromFileUrl(videoSourcePath) : null,
+	const screenPath = videoSourcePath ? fromFileUrl(videoSourcePath) : null;
+	const webcamPath =
 		appearance.webcam.enabled && appearance.webcam.sourcePath
 			? fromFileUrl(appearance.webcam.sourcePath)
-			: null,
-	);
-	const activeProxy = proxy.ready?.active ? proxy.ready : undefined;
+			: null;
+	const proxy = useEditorPreviewProxy(screenPath, webcamPath);
+	const [proxyMenuOpen, setProxyMenuOpen] = useState(false);
+	const sourceDetails = useProxySourceDetails(proxyMenuOpen, screenPath, webcamPath);
 	const sourceDimensions = getSourceVideoDimensions(videoPlaybackRef.current);
+	function screenSwitch() {
+		videoPlaybackRef.current?.pause();
+		setIsPlaying(false);
+		setIsPreviewReady(false);
+	}
+	const playbackForProxy = {
+		isPaused: () => videoPlaybackRef.current?.video?.paused ?? true,
+		getScreenInfo: () => {
+			if (proxy.original) return proxy.original;
+			const video = videoPlaybackRef.current?.video;
+			if (
+				!video?.videoWidth ||
+				!video.videoHeight ||
+				!Number.isFinite(video.duration) ||
+				video.duration <= 0
+			)
+				return undefined;
+			return { width: video.videoWidth, height: video.videoHeight, duration: video.duration };
+		},
+		onScreenSwitch: screenSwitch,
+	};
+	const sources = (["screen", "webcam"] as const).flatMap((id) => {
+		if (!(id === "screen" ? screenPath : webcamPath)) return [];
+		const details = sourceDetails[id];
+		const dimensions = id === "screen" ? sourceDimensions : details;
+		return [
+			{
+				id,
+				label:
+					id === "screen"
+						? t("editor.playback.proxy.mainSource", "Main video")
+						: t("settings.sections.webcam", "Webcam"),
+				dimensions:
+					dimensions?.width && dimensions.height
+						? `${dimensions.width} × ${dimensions.height}`
+						: undefined,
+				thumbnailUrl: details?.image,
+				selected: proxy.selected[id],
+				ready: proxy.isReady(id),
+				failed: proxy.isFailed(id),
+			},
+		];
+	});
+	const onSource = (id: string, action: (source: ProxySourceId) => void) => {
+		if (id === "screen" || id === "webcam") action(id);
+	};
 	function handleProxyChange() {
-		if (proxy.progress !== null) {
-			proxy.cancel();
-			return;
-		}
-		if (proxy.ready) {
-			videoPlaybackRef.current?.pause();
-			setIsPlaying(false);
-			setIsPreviewReady(false);
-			proxy.toggle();
-			return;
-		}
-		const video = videoPlaybackRef.current?.video;
-		if (video) void proxy.prepare(video, () => setIsPreviewReady(false));
+		if (proxy.progress !== null) proxy.cancel();
+		else if (proxy.ready) proxy.toggle(screenSwitch);
+		else void proxy.prepare(playbackForProxy);
 	}
 	const onPlaybackError: VideoPlaybackProps["onError"] = (error, failure) => {
-		if (activeProxy) {
+		if (proxy.screen) {
 			setIsPlaying(false);
 			setIsPreviewReady(false);
-			proxy.fallback();
+			proxy.fallback("screen", proxy.screen.url);
 		} else {
 			setError(error, failure);
 		}
@@ -257,12 +295,31 @@ export function EditorPreviewPanel(props: Props) {
 						</Button>
 						{proxy.available && (
 							<PreviewProxyControl
-								ready={Boolean(proxy.ready)}
-								active={Boolean(activeProxy)}
+								ready={proxy.ready}
+								active={proxy.active}
 								progress={proxy.progress}
 								failed={proxy.failed}
 								disabled={!isPreviewReady && proxy.progress === null}
 								onClick={handleProxyChange}
+								onUseOriginal={() => proxy.toggle(screenSwitch)}
+								profile={proxy.profile}
+								sources={sources}
+								onOpenChange={setProxyMenuOpen}
+								onProfileChange={(profile) =>
+									proxy.setProfile(profile, screenSwitch)
+								}
+								onSelectSource={(id, enabled) =>
+									onSource(id, (source) =>
+										proxy.setSource(source, enabled, screenSwitch),
+									)
+								}
+								onSelectAll={(enabled) => proxy.setAll(enabled, screenSwitch)}
+								onRegenerate={(id) =>
+									onSource(
+										id,
+										(source) => void proxy.prepare(playbackForProxy, source),
+									)
+								}
 							/>
 						)}
 					</div>
@@ -308,7 +365,7 @@ export function EditorPreviewPanel(props: Props) {
 							{isCropping && (
 								<InlineCropEditor
 									videoElement={videoPlaybackRef.current?.video ?? null}
-									originalVideoDimensions={activeProxy?.original}
+									originalVideoDimensions={proxy.screen?.original}
 									cropRegion={appearance.cropRegion}
 									onCropChange={appearance.setCropRegion}
 									onCancel={onCancelCrop}
@@ -337,8 +394,16 @@ export function EditorPreviewPanel(props: Props) {
 								)}
 								<EditorVideoPreview
 									videoPath={videoPath}
-									proxy={activeProxy}
-									onWebcamProxyError={proxy.fallbackWebcam}
+									proxy={
+										proxy.active
+											? {
+													videoUrl: proxy.screen?.url,
+													webcamUrl: proxy.webcam?.url,
+													original: proxy.screen?.original,
+												}
+											: undefined
+									}
+									onWebcamProxyError={(url) => proxy.fallback("webcam", url)}
 									previewVersion={previewVersion}
 									aspectRatio={aspectRatio}
 									playbackRef={videoPlaybackRef}

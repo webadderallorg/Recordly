@@ -33,8 +33,9 @@ test("crops in original pixels while drawing a cached low-resolution preview", a
 	});
 	await page.goto("/?windowType=editor");
 	const button = (name: string) => page.getByRole("button", { name, exact: true });
-	await button("Prepare preview proxies").click({ timeout: 60000 });
-	await expect(button("Use original videos")).toBeEnabled();
+	await button("Proxy").click({ timeout: 60000 });
+	await button("Prepare preview proxies").click();
+	await expect(page.locator('video[src$="filmstrip.mp4"]')).toHaveCount(1);
 	await button("Crop").click();
 	const details = page.getByRole("button", { name: /^Crop details/ });
 	await expect(details).toContainText("640 × 360 px");
@@ -49,7 +50,8 @@ test("crops in original pixels while drawing a cached low-resolution preview", a
 		.toBe("75%");
 	await page.keyboard.press("Escape");
 	await button("Done").click();
-	await button("Use original videos").click();
+	await button("Proxy").click();
+	await page.getByRole("switch", { name: "Use preview proxies" }).press("Space");
 	await button("Crop").click();
 	await expect(canvas).toHaveAttribute("width", "640");
 	await expect(details).toContainText("480 × 360 px");

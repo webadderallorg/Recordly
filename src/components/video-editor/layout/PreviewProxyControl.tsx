@@ -1,52 +1,265 @@
+import { Checkbox, Label, Separator } from "@heroui/react";
+import { LayersMinimalisticIcon } from "@solar-icons/react/linear/layers-minimalistic";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { ArrowClockwise, DotsThree, FilmStrip, WarningCircleIcon } from "@/components/ui/icons";
+import { Popover, PopoverContent } from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useI18n } from "@/contexts/I18nContext";
+import { isPreviewProxyProfile, type PreviewProxyProfile } from "@/lib/preview-proxy/profile";
 
-export function PreviewProxyControl({
-	ready,
-	active,
-	progress,
-	failed,
-	disabled,
-	onClick,
-}: {
+export type PreviewProxySource = {
+	id: string;
+	label: string;
+	dimensions?: string | null;
+	thumbnailUrl?: string | null;
+	selected: boolean;
+	ready?: boolean;
+	failed?: boolean;
+};
+
+type Props = {
+	sources: readonly PreviewProxySource[];
+	profile: PreviewProxyProfile;
 	ready: boolean;
 	active: boolean;
 	progress: number | null;
 	failed: boolean;
 	disabled: boolean;
+	onOpenChange?: (open: boolean) => void;
+	onProfileChange: (profile: PreviewProxyProfile) => void;
+	onSelectSource: (id: string, selected: boolean) => void;
+	onSelectAll: (selected: boolean) => void;
+	onRegenerate: (id: string) => void;
 	onClick: () => void;
-}) {
+	onUseOriginal: () => void;
+};
+
+function ProxySourceRow({
+	source,
+	disabled,
+	onSelectSource,
+	onRegenerate,
+}: Pick<Props, "disabled" | "onSelectSource" | "onRegenerate"> & { source: PreviewProxySource }) {
 	const { t } = useI18n();
-	const label =
-		progress !== null
-			? t("editor.playback.proxy.cancel", "Cancel proxy preparation")
-			: active
-				? t("editor.playback.proxy.original", "Use original videos")
-				: ready
-					? t("editor.playback.proxy.use", "Use preview proxies")
-					: t("editor.playback.proxy.prepare", "Prepare preview proxies");
-	const unavailable = t(
-		"editor.playback.proxy.unavailable",
-		"Proxy unavailable; using original videos.",
-	);
+	const regenerate = t("editor.playback.proxy.regenerate", "Regenerate proxy");
+	const original = t("editor.playback.proxy.source", "Original");
+	const warning = t("editor.playback.proxy.sourceUnavailable", "Proxy unavailable");
+	const actions = `${t("capture.actions", "Actions")}: ${source.label}`;
 	return (
-		<div className="flex items-center gap-1">
-			<Button
-				variant={active ? "secondary" : "ghost"}
-				size="sm"
-				className="h-7 px-2 text-xs"
-				aria-label={label}
-				disabled={disabled}
-				title={failed ? unavailable : label}
-				onClick={onClick}
+		<li className="flex items-center gap-1 rounded-lg px-1.5 hover:bg-foreground/5">
+			<Checkbox
+				aria-label={source.label}
+				className="min-w-0 flex-1 py-1.5"
+				isDisabled={disabled}
+				isSelected={source.selected}
+				onChange={(selected) => onSelectSource(source.id, selected)}
 			>
-				{progress === null ? label : `${Math.round(progress * 100)}% · ${label}`}
-			</Button>
-			{failed && (
-				<span className="text-xs text-muted-foreground" role="status">
-					{unavailable}
+				<Checkbox.Content className="w-full min-w-0 items-center gap-2">
+					<Checkbox.Control>
+						<Checkbox.Indicator />
+					</Checkbox.Control>
+					<span className="grid h-8 w-14 shrink-0 place-items-center overflow-hidden rounded-md bg-foreground/5">
+						{source.thumbnailUrl ? (
+							<img
+								src={source.thumbnailUrl}
+								alt=""
+								decoding="async"
+								draggable={false}
+								className="size-full object-cover"
+							/>
+						) : (
+							<FilmStrip
+								className="size-4 text-muted-foreground"
+								aria-hidden="true"
+							/>
+						)}
+					</span>
+					<span className="min-w-0">
+						<Label className="block truncate text-xs font-medium" title={source.label}>
+							{source.label}
+						</Label>
+						<span className="block text-[11px] text-muted-foreground tabular-nums">
+							{original}
+							{source.dimensions && ` · ${source.dimensions}`}
+						</span>
+					</span>
+				</Checkbox.Content>
+			</Checkbox>
+			{source.failed && (
+				<span role="status" title={warning} className="text-warning">
+					<WarningCircleIcon aria-hidden="true" className="size-4" />
+					<span className="sr-only">
+						{source.label}: {warning}
+					</span>
 				</span>
 			)}
-		</div>
+			{source.ready && (
+				<DropdownMenu>
+					<Button
+						isIconOnly
+						variant="ghost"
+						size="sm"
+						title={actions}
+						disabled={disabled}
+						className="size-7"
+					>
+						<DotsThree aria-hidden="true" />
+					</Button>
+					<DropdownMenuContent align="end">
+						<DropdownMenuItem
+							textValue={regenerate}
+							onAction={() => onRegenerate(source.id)}
+						>
+							<ArrowClockwise className="size-3.5" aria-hidden="true" />
+							{regenerate}
+						</DropdownMenuItem>
+					</DropdownMenuContent>
+				</DropdownMenu>
+			)}
+		</li>
+	);
+}
+
+export function PreviewProxyControl(props: Props) {
+	const { t } = useI18n();
+	const [open, setOpen] = useState(false);
+	const { sources, profile, ready, active, progress, failed, disabled } = props;
+	const preparing = progress !== null;
+	const label = t("editor.playback.proxy.label", "Proxy");
+	const useProxy = t("editor.playback.proxy.use", "Use preview proxies");
+	const unavailable = active
+		? t("editor.playback.proxy.sourceUnavailable", "Proxy unavailable")
+		: t("editor.playback.proxy.unavailable", "Proxy unavailable; using original videos.");
+	const selected = sources.filter((source) => source.selected).length;
+	const badge = preparing ? `${Math.round(progress * 100)}%` : active ? profile : null;
+
+	function changeOpen(next: boolean) {
+		setOpen(next);
+		props.onOpenChange?.(next);
+	}
+
+	function apply() {
+		changeOpen(false);
+		props.onClick();
+	}
+
+	return (
+		<>
+			<div className="h-4 w-px bg-foreground/20" aria-hidden="true" />
+			<Popover open={open} onOpenChange={changeOpen}>
+				<Button
+					variant="ghost"
+					size="sm"
+					className="h-7 gap-1.5 px-2 text-xs"
+					aria-label={label}
+					aria-description={failed ? unavailable : (badge ?? undefined)}
+					title={failed ? unavailable : label}
+					disabled={disabled && !preparing}
+				>
+					<LayersMinimalisticIcon className="size-4" />
+					<span className="font-medium">{label}</span>
+					{badge && (
+						<span className="w-10 rounded-full bg-accent/10 text-center text-[11px] font-medium tabular-nums">
+							{badge}
+						</span>
+					)}
+					{failed && (
+						<WarningCircleIcon aria-hidden="true" className="size-3.5 text-warning" />
+					)}
+				</Button>
+				<PopoverContent
+					aria-label={label}
+					sideOffset={6}
+					className="flex w-80 flex-col gap-2 p-3"
+				>
+					<ToggleGroup
+						type="single"
+						size="sm"
+						fullWidth
+						disallowEmptySelection
+						disabled={disabled || preparing}
+						aria-label={t("editor.playback.proxy.quality", "Proxy quality")}
+						value={profile}
+						onValueChange={(value) => {
+							if (isPreviewProxyProfile(value)) props.onProfileChange(value);
+						}}
+					>
+						<ToggleGroupItem className="flex-1 text-xs" value="720p">
+							720p
+						</ToggleGroupItem>
+						<ToggleGroupItem className="flex-1 text-xs" value="540p">
+							540p · {t("editor.playback.proxy.fast", "Fast")}
+						</ToggleGroupItem>
+					</ToggleGroup>
+					{sources.length > 1 && (
+						<Checkbox
+							className="px-1.5 pt-1"
+							isSelected={selected === sources.length}
+							isIndeterminate={selected > 0 && selected < sources.length}
+							isDisabled={disabled || preparing}
+							onChange={props.onSelectAll}
+						>
+							<Checkbox.Content>
+								<Checkbox.Control>
+									<Checkbox.Indicator />
+								</Checkbox.Control>
+								<Label className="text-xs text-muted-foreground">
+									{t("ui.selectAll", "Select all")}
+								</Label>
+							</Checkbox.Content>
+						</Checkbox>
+					)}
+					<ul>
+						{sources.map((source) => (
+							<ProxySourceRow
+								key={source.id}
+								source={source}
+								disabled={disabled || preparing}
+								onSelectSource={props.onSelectSource}
+								onRegenerate={props.onRegenerate}
+							/>
+						))}
+					</ul>
+					{failed && !active && (
+						<p role="status" className="text-xs text-warning">
+							{unavailable}
+						</p>
+					)}
+					<Separator />
+					{(ready || active) && !preparing && (
+						<div className="flex items-center justify-between gap-2 px-1.5 py-1">
+							<span className="text-xs font-medium">{useProxy}</span>
+							<Switch
+								size="sm"
+								aria-label={useProxy}
+								checked={active}
+								disabled={disabled}
+								onCheckedChange={(enabled) => {
+									changeOpen(false);
+									if (enabled) props.onClick();
+									else props.onUseOriginal();
+								}}
+							/>
+						</div>
+					)}
+					{(!ready || preparing) && (
+						<Button
+							size="sm"
+							variant="secondary"
+							className="h-8 text-xs"
+							disabled={!preparing && (disabled || !selected)}
+							onPress={apply}
+						>
+							{preparing
+								? t("editor.playback.proxy.cancel", "Cancel proxy preparation")
+								: t("editor.playback.proxy.prepare", "Prepare preview proxies")}
+						</Button>
+					)}
+				</PopoverContent>
+			</Popover>
+		</>
 	);
 }

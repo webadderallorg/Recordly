@@ -22,7 +22,7 @@ type Handlers = Pick<
 
 type Props = {
 	videoPath: string | null;
-	proxy?: { videoUrl: string; webcamUrl?: string; original: PreviewMediaInfo };
+	proxy?: { videoUrl?: string; webcamUrl?: string; original?: PreviewMediaInfo };
 	onWebcamProxyError?: (url: string) => void;
 	previewVersion: number;
 	aspectRatio: AspectRatio;
@@ -81,7 +81,7 @@ export function EditorVideoPreview({
 			ref={playbackRef}
 			videoPath={playbackUrl}
 			originalVideoDimensions={proxy?.original}
-			onDurationChange={(duration) => setDuration(proxy?.original.duration ?? duration)}
+			onDurationChange={(duration) => setDuration(proxy?.original?.duration ?? duration)}
 			onPreviewReadyChange={setIsPreviewReady}
 			onTimeUpdate={setCurrentTime}
 			currentTime={currentTime}

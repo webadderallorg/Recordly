@@ -1028,6 +1028,7 @@ interface Window {
 		openPreviewProxy?: (
 			sourcePath: string,
 			regenerate?: boolean,
+			profile?: import("../src/lib/preview-proxy/profile").PreviewProxyProfile,
 		) => Promise<{
 			id: string;
 			sourceUrl: string;

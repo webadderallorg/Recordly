@@ -1,19 +1,38 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import {
+	DEFAULT_PREVIEW_PROXY_PROFILE,
+	type PreviewProxyProfile,
+} from "../../../src/lib/preview-proxy/profile";
 import { approvedLocalReadPaths } from "../state";
 
 const MAX_ENTRIES = 12;
 const MAX_BYTES = 2 * 1024 ** 3;
-// Bump when changing the preview encoding profile. A proxy is never a project asset.
-const PROFILE = "preview-mp4-v1";
+// Retain the original key for existing 720p files. Version each rendition
+// independently so preparing a second size never replaces the first.
+const CACHE_VERSIONS: Record<PreviewProxyProfile, string> = {
+	"720p": "preview-mp4-v1",
+	"540p": "preview-mp4-540p-v1",
+};
 
-export async function proxyKey(source: string) {
+export async function proxyKey(
+	source: string,
+	profile: PreviewProxyProfile = DEFAULT_PREVIEW_PROXY_PROFILE,
+) {
 	const stat = await fs.lstat(source, { bigint: true });
 	if (!stat.isFile() || !stat.size) throw new Error("Missing preview source");
 	return createHash("sha256")
 		.update(
-			[PROFILE, source, stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join("\0"),
+			[
+				CACHE_VERSIONS[profile],
+				source,
+				stat.dev,
+				stat.ino,
+				stat.size,
+				stat.mtimeNs,
+				stat.ctimeNs,
+			].join("\0"),
 		)
 		.digest("hex");
 }

@@ -95,6 +95,13 @@
 		"volume": "미리보기 볼륨",
 		"seek": "재생 위치",
 		"proxy": {
+			"label": "프록시",
+			"source": "원본",
+			"mainSource": "기본 동영상",
+			"fast": "빠르게",
+			"quality": "프록시 화질",
+			"regenerate": "프록시 다시 생성",
+			"sourceUnavailable": "프록시를 사용할 수 없음",
 			"cancel": "프록시 준비 취소",
 			"original": "원본 동영상 사용",
 			"use": "미리보기 프록시 사용",

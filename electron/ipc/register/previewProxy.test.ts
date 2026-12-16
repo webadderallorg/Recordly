@@ -130,6 +130,34 @@ describe("preview proxy IPC", () => {
 		await finish(changed.id, false);
 	});
 
+	it("reuses existing 720p proxies and caches 540p independently for the same source", async () => {
+		const bytes = await fs.readFile(source);
+		const original = await open();
+		await write(original.id, 0, bytes);
+		const standard = await finish(original.id, true);
+		expect((await run("open", owner, source, false, "720p")).url).toBe(standard.url);
+		const fast = await run("open", owner, source, false, "540p");
+		expect(fast.url).toBeUndefined();
+		runNative.mockImplementationOnce(async ({ write }) => {
+			await write(bytes);
+			return { backend: "ffmpeg-vaapi" };
+		});
+		await run("transcode-native", owner, fast.id);
+		expect(runNative).toHaveBeenCalledWith(expect.objectContaining({ profile: "540p" }));
+		const result = await finish(fast.id, true);
+		expect(result.url).not.toBe(standard.url);
+		expect((await run("open", owner, source, false, "540p")).url).toBe(result.url);
+		expect((await open()).url).toBe(standard.url);
+	});
+
+	it("rejects unknown profiles before opening a file or allocating a job", async () => {
+		for (const value of ["1080p", "__proto__", "toString", null, { height: 540 }]) {
+			await expect(run("open", owner, source, false, value)).rejects.toThrow("unavailable");
+		}
+		expect(owner.sender.listenerCount("destroyed")).toBe(0);
+		expect(await fs.readdir(profile)).toEqual([]);
+	});
+
 	it("requires an approved local video, trusted top frame and matching owner", async () => {
 		await expect(run("open", renderer("https://example.test/"), source)).rejects.toThrow();
 		await expect(

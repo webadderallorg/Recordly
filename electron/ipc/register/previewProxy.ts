@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { app, type IpcMainInvokeEvent, ipcMain, type WebContents } from "electron";
+import {
+	DEFAULT_PREVIEW_PROXY_PROFILE,
+	isPreviewProxyProfile,
+} from "../../../src/lib/preview-proxy/profile";
 import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
 import { getMediaContentType } from "../../mediaTypes";
 import { isTrustedRenderer } from "../../trustedRenderer";
@@ -48,13 +52,19 @@ export function registerPreviewProxyHandlers() {
 
 	ipcMain.handle(
 		"open-preview-proxy",
-		async (event, candidate: unknown, regenerate?: boolean) => {
+		async (
+			event,
+			candidate: unknown,
+			regenerate?: boolean,
+			profile: unknown = DEFAULT_PREVIEW_PROXY_PROFILE,
+		) => {
 			const owner = trustedOwner(event);
 			const base = getMediaServerBaseUrl();
 			if (
 				!base ||
 				typeof candidate !== "string" ||
 				!path.isAbsolute(candidate) ||
+				!isPreviewProxyProfile(profile) ||
 				jobs.size >= 2
 			)
 				throw new Error("Preview proxy unavailable");
@@ -97,11 +107,11 @@ export function registerPreviewProxyHandlers() {
 				if (path.dirname(source) === storage.directory)
 					throw new Error("Cannot proxy a proxy");
 				job.source = source;
-				const key = await proxyKey(source);
+				const key = await proxyKey(source, profile);
 				const hit = await storage.find(key);
 				const sourceUrl = buildMediaUrl(base, source);
 				if (!hit || regenerate === true)
-					job.writer = await PreviewProxyWriter.open(storage, source, key, id);
+					job.writer = await PreviewProxyWriter.open(storage, source, key, id, profile);
 				if (!jobs.has(id) || !approvedLocalReadPaths.has(source))
 					throw new Error("Preview canceled");
 				if (hit && !job.writer) {
@@ -136,6 +146,7 @@ export function registerPreviewProxyHandlers() {
 		job.native = native;
 		native.work = runNativePreviewProxy({
 			source,
+			profile: writer.profile,
 			signal: controller.signal,
 			onProgress: (fraction) => {
 				if (Number.isFinite(fraction))

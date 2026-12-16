@@ -3,16 +3,24 @@ import { constants } from "node:fs";
 import { access, readdir } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import path from "node:path";
+import {
+	DEFAULT_PREVIEW_PROXY_PROFILE,
+	PREVIEW_PROXY_PROFILES,
+	type PreviewProxyProfile,
+	proxyDimensions,
+	proxyVideoBitrate,
+} from "../../../src/lib/preview-proxy/profile";
 import { createFfmpegMuxProgressHandler } from "../export/nativeVideo/audioProgress";
 import { execFileAsync } from "../export/nativeVideo/constants";
 import { getFfmpegBinaryPath, getFfmpegFilterNames, getFfprobeBinaryPath } from "../ffmpeg/binary";
 import { FFMPEG_BT709_VIDEO_COLOR_ARGS } from "../nativeVideoArgs/constants";
 import { getLibx264ModeArgs } from "../nativeVideoArgs/encoding";
-import { createPortableHdrFilter, isHdrSource, PREVIEW_SIZE, STRIP_HDR } from "./portableHdrFilter";
+import { createPortableHdrFilter, isHdrSource, previewSize, STRIP_HDR } from "./portableHdrFilter";
 
 type NativePreview = {
 	/** Canonical, approved local input, resolved by the owning IPC session. */
 	source: string;
+	profile?: PreviewProxyProfile;
 	signal: AbortSignal;
 	onProgress: (fraction: number) => void;
 	write: (chunk: Uint8Array) => Promise<void>;
@@ -113,29 +121,30 @@ async function inspectSource(
 
 type SourceInfo = Awaited<ReturnType<typeof inspectSource>>;
 
-function previewFilter(video: VideoInfo, vaapi: boolean, filters?: ReadonlySet<string>) {
+function previewFilter(
+	video: VideoInfo,
+	profile: PreviewProxyProfile,
+	vaapi: boolean,
+	filters?: ReadonlySet<string>,
+) {
 	if (vaapi && video.width && video.height) {
-		const scale = Math.min(
-			1,
-			1280 / Math.max(video.width, video.height),
-			720 / Math.min(video.width, video.height),
-		);
-		const even = (n: number) => Math.max(2, 2 * Math.round((n * scale) / 2));
+		const { width, height } = proxyDimensions(video.width, video.height, profile);
 		return [
-			`scale_vaapi=w=${even(video.width)}:h=${even(video.height)}:format=p010`,
+			`scale_vaapi=w=${width}:h=${height}:format=p010`,
 			"tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709",
 			STRIP_HDR,
 		].join(",");
 	}
-	if (!isHdrSource(video)) return `scale=${PREVIEW_SIZE}:flags=bilinear,format=yuv420p,setsar=1`;
+	if (!isHdrSource(video))
+		return `scale=${previewSize(profile)}:flags=bilinear,format=yuv420p,setsar=1`;
 	if (filters && (!filters.has("zscale") || !filters.has("tonemap")))
-		return createPortableHdrFilter(video);
+		return createPortableHdrFilter(video, profile);
 	// Resize before the expensive floating-point tone map. Never assume
 	// untagged input is HDR or simply relabel PQ/HLG pixels as SDR.
 	const matrix = video.color_space ? "" : ":min=bt2020nc";
 	const primaries = video.color_primaries ? "" : ":pin=bt2020";
 	return [
-		`zscale=${PREVIEW_SIZE}:filter=bilinear:t=linear:npl=100${matrix}${primaries}`,
+		`zscale=${previewSize(profile)}:filter=bilinear:t=linear:npl=100${matrix}${primaries}`,
 		"format=gbrpf32le",
 		"zscale=p=bt709",
 		"tonemap=tonemap=hable:desat=0",
@@ -157,13 +166,12 @@ function conversionArgs(
 	source: string,
 	{ video, duration, copyAudio }: SourceInfo,
 	filter: string,
+	profile: PreviewProxyProfile,
 	device?: string,
 ) {
 	const threads = String(Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2))));
 	const bitrate =
-		duration >= 1800
-			? Math.max(300_000, Math.min(1_500_000, Math.floor((750 * 1024 ** 2 * 8) / duration)))
-			: 3_000_000;
+		proxyVideoBitrate(duration, profile) ?? PREVIEW_PROXY_PROFILES[profile].nativeBitrate;
 	const hdr = isHdrSource(video);
 	const decode = device
 		? [
@@ -239,17 +247,17 @@ function conversionArgs(
 async function streamPreview(
 	ffmpeg: string,
 	info: SourceInfo,
-	{ source, signal, onProgress, write }: NativePreview,
+	{ source, profile = DEFAULT_PREVIEW_PROXY_PROFILE, signal, onProgress, write }: NativePreview,
 	device?: string,
 ) {
 	signal.throwIfAborted();
 	const filters =
 		!device && isHdrSource(info.video) ? await getFfmpegFilterNames(ffmpeg) : undefined;
-	const filter = previewFilter(info.video, !!device, filters);
+	const filter = previewFilter(info.video, profile, !!device, filters);
 	signal.throwIfAborted();
 	// The MP4 goes directly to the owner's quota-checked writer. No renderer
 	// copies, arbitrary output paths or full-file buffering.
-	const child = spawn(ffmpeg, conversionArgs(source, info, filter, device), {
+	const child = spawn(ffmpeg, conversionArgs(source, info, filter, profile, device), {
 		stdio: ["ignore", "pipe", "pipe"],
 		windowsHide: true,
 	});

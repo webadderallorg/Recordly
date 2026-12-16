@@ -95,6 +95,13 @@
 		"volume": "Volume anteprima",
 		"seek": "Posizione di riproduzione",
 		"proxy": {
+			"label": "Proxy",
+			"source": "Originale",
+			"mainSource": "Video principale",
+			"fast": "Veloce",
+			"quality": "Qualità del proxy",
+			"regenerate": "Rigenera proxy",
+			"sourceUnavailable": "Proxy non disponibile",
 			"cancel": "Annulla preparazione",
 			"original": "Usa i video originali",
 			"use": "Usa i proxy di anteprima",

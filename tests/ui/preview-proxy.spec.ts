@@ -32,11 +32,16 @@ test("proxy playback keeps timeline position, saved media and original export re
 			sessionStorage.setItem("saved-project", JSON.stringify(data));
 			return { success: true, path, projectId: "screen" };
 		};
-		window.electronAPI.openPreviewProxy = async (sourceUrl) => ({
-			id: "cached",
-			sourceUrl,
-			url: proxy + new URL(sourceUrl).search,
-		});
+		window.electronAPI.openPreviewProxy = async (sourceUrl, regenerate, profile) => {
+			const requests = JSON.parse(sessionStorage.getItem("proxy-requests") || "[]");
+			requests.push({
+				sourceUrl,
+				regenerate: Boolean(regenerate),
+				profile: profile ?? "720p",
+			});
+			sessionStorage.setItem("proxy-requests", JSON.stringify(requests));
+			return { id: "cached", sourceUrl, url: proxy + new URL(sourceUrl).search };
+		};
 		window.electronAPI.writePreviewProxy = async () => {
 			throw new Error("unexpected cache write");
 		};
@@ -53,17 +58,24 @@ test("proxy playback keeps timeline position, saved media and original export re
 	});
 	await page.goto("/?windowType=editor", { waitUntil: "domcontentloaded" });
 
+	const proxyMenu = page.getByRole("button", { name: "Proxy", exact: true });
 	const prepare = page.getByRole("button", { name: "Prepare preview proxies" });
 	const original = page.locator('video[src$="preview.mp4"]');
 	const proxy = page.locator('video[src$="filmstrip.mp4"]');
 	const webcam = page.locator("[data-webcam-overlay] video");
 	const playhead = page.getByTestId("playhead-cap");
-	await expect(prepare).toBeEnabled({ timeout: 60000 });
+	await expect(proxyMenu).toBeEnabled({ timeout: 60000 });
 	await expect(original).toHaveCount(1);
 	const row = (await page.locator('[data-timeline-row="row-clip"]').boundingBox())!;
 	await page.mouse.click(row.x + row.width / 2, row.y - 8);
 	await expect(playhead).toHaveAttribute("aria-label", "Playhead 3.0s");
 	// One click prepares and switches the paused preview at the same playhead.
+	await proxyMenu.click();
+	await expect(page.getByText("Original · 640 × 360", { exact: true }).first()).toBeVisible();
+	const dialog = page.getByRole("dialog", { name: "Proxy" });
+	await dialog.getByRole("button", { name: /540p.*Fast/ }).click();
+	// Webcam is not prepared unless selected. Turning it back on later only prepares that source.
+	await dialog.getByRole("checkbox", { name: "Webcam", exact: true }).press("Space");
 	await prepare.click();
 	await expect
 		.poll(
@@ -81,7 +93,28 @@ test("proxy playback keeps timeline position, saved media and original export re
 			{ timeout: 20000 },
 		)
 		.toEqual([320, true, 3]);
+	await expect(webcam).toHaveAttribute("src", /preview\.mp4\?camera/);
+	const requestsBeforeWebcam = await page.evaluate(() =>
+		JSON.parse(sessionStorage.getItem("proxy-requests")!),
+	);
+	expect(requestsBeforeWebcam).toEqual([
+		{ sourceUrl: expect.stringMatching(/preview\.mp4$/), regenerate: false, profile: "540p" },
+	]);
+	await proxyMenu.click();
+	await dialog.getByRole("checkbox", { name: "Webcam", exact: true }).press("Space");
+	await prepare.click();
 	await expect(webcam).toHaveAttribute("src", /filmstrip\.mp4\?camera/);
+	const requestsAfterWebcam = await page.evaluate(() =>
+		JSON.parse(sessionStorage.getItem("proxy-requests")!),
+	);
+	expect(requestsAfterWebcam).toEqual([
+		...requestsBeforeWebcam,
+		{
+			sourceUrl: expect.stringMatching(/preview\.mp4\?camera$/),
+			regenerate: false,
+			profile: "540p",
+		},
+	]);
 	await expect(playhead).toHaveAttribute("aria-label", "Playhead 3.0s");
 	await page.getByRole("button", { name: /^Split Clip \(/ }).click();
 	await expect
@@ -131,7 +164,7 @@ test("proxy playback keeps timeline position, saved media and original export re
 	await expect(proxy).toHaveCount(1);
 
 	await page.reload({ waitUntil: "domcontentloaded" });
-	await expect(prepare).toBeEnabled({ timeout: 60000 });
+	await expect(proxyMenu).toBeEnabled({ timeout: 60000 });
 	await expect(original).toHaveCount(1);
 	await expect(webcam).toHaveAttribute("src", /preview\.mp4\?camera/);
 	await expect(page.locator('[data-variant="clip"]')).toHaveCount(2);

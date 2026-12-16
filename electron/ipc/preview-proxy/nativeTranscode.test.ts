@@ -113,6 +113,31 @@ describe("native preview proxy", () => {
 		expect(filters).not.toHaveBeenCalled();
 	});
 
+	it("keeps the fast profile, audio and timestamps through a VAAPI to CPU retry", async () => {
+		encoder(1);
+		encoder(0);
+		await runNativePreviewProxy({ ...request(), profile: "540p" });
+		const [hardware, cpu] = spawn.mock.calls.map((call) => call[1] as string[]);
+		expect(hardware[hardware.indexOf("-vf") + 1]).toContain("scale_vaapi=w=960:h=540");
+		expect(hardware[hardware.indexOf("-b:v") + 1]).toBe("1800000");
+		expect(cpu[cpu.indexOf("-vf") + 1]).toContain("960/max(dar,1),540/min(dar,1)");
+		expect(cpu[cpu.indexOf("-maxrate") + 1]).toBe("1800000");
+		for (const args of [hardware, cpu]) {
+			expect(args[args.indexOf("-c:a") + 1]).toBe("copy");
+			expect(args[args.indexOf("-fps_mode") + 1]).toBe("passthrough");
+			expect(args[args.indexOf("-enc_time_base:v") + 1]).toBe("-1");
+		}
+	});
+
+	it("passes 540p to the portable HDR filter without libzimg", async () => {
+		devices.mockResolvedValue([]);
+		filters.mockResolvedValue(new Set(["scale"]));
+		encoder(0);
+		await runNativePreviewProxy({ ...request(), profile: "540p" });
+		const args = spawn.mock.calls[0][1] as string[];
+		expect(args[args.indexOf("-vf") + 1]).toContain("960/max(dar,1),540/min(dar,1)");
+	});
+
 	it.each([
 		{ ...video, color_transfer: "arib-std-b67" },
 		{ ...video, sample_aspect_ratio: "4:3" },

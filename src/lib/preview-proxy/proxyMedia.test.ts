@@ -88,6 +88,11 @@ describe("HDR preview fallback", () => {
 				signal: new AbortController().signal,
 			}),
 		).resolves.toBe("http://proxy");
+		expect(bridge.openPreviewProxy).toHaveBeenCalledExactlyOnceWith(
+			"/source.webm",
+			false,
+			"720p",
+		);
 		expect(bridge.transcodeNativePreviewProxy).toHaveBeenCalledExactlyOnceWith("job");
 		expect(bridge.finishPreviewProxy).toHaveBeenCalledExactlyOnceWith("job", true);
 		expect(bridge.writePreviewProxy).not.toHaveBeenCalled();
@@ -109,6 +114,7 @@ describe("HDR preview fallback", () => {
 			preparePreviewProxy({
 				bridge,
 				path: "/source.webm",
+				profile: "540p",
 				signal: new AbortController().signal,
 				onBackend,
 			}),
@@ -117,9 +123,16 @@ describe("HDR preview fallback", () => {
 			["native", false],
 			["retry", true],
 		]);
-		expect(bridge.openPreviewProxy).toHaveBeenLastCalledWith("/source.webm", true);
+		expect(bridge.openPreviewProxy.mock.calls).toEqual([
+			["/source.webm", false, "540p"],
+			["/source.webm", true, "540p"],
+		]);
 		expect(retry).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({ source: "http://renewed", toneMapHdr: true }),
+			expect.objectContaining({
+				source: "http://renewed",
+				toneMapHdr: true,
+				profile: "540p",
+			}),
 		);
 		expect(bridge.writePreviewProxy).toHaveBeenCalledExactlyOnceWith(
 			"retry",
