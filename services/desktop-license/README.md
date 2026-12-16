@@ -43,3 +43,5 @@ For a compromised signer, include previously acknowledged orders with unclaimed 
 Removing a compromised signer from the service cannot change the public key pinned in an offline installation. Ship and require a replacement build with a trusted verifier during incident response. A permanently disconnected old build cannot receive that change. A successful mail send is checked against the verified address again before acknowledgment. Claims already completed before an address change is detected require support review.
 
 Production identity integration must serialize changes to the buyer's verified address with final delivery acknowledgment, for example by using a shared per-buyer lock during the final lookup and acknowledgment. The local simulator has a fixed address. Two asynchronous lookups alone cannot provide that guarantee across separate hosted identity and mail systems.
+
+Unclaimed links become available after the delivery acknowledgment commits. A failed, interrupted or disputed send leaves them unavailable until successful delivery. Existing claimed seats retain their owners during replacement.

@@ -825,7 +825,7 @@ test("a read-only empty transaction database does not obscure an offline receipt
 test("a changed address invalidates the earlier unclaimed links before retry", async (t) => {
 	const { db, advance } = setup(t, 2, 9660);
 	const { deliverPurchase } = await import("./gifts.mjs");
-	let original;
+	let original, replacement;
 	await assert.rejects(
 		deliverPurchase(
 			db,
@@ -834,7 +834,7 @@ test("a changed address invalidates the earlier unclaimed links before retry", a
 				original = mail.text.split("#gift=")[1];
 				assert.equal(
 					db.gift("first", { action: "preview", token: original }).state,
-					"available",
+					"unavailable",
 				);
 				throw Error("lost acknowledgement");
 			},
@@ -846,14 +846,18 @@ test("a changed address invalidates the earlier unclaimed links before retry", a
 		db,
 		async () => "second@example.invalid",
 		async (mail) => {
-			const next = mail.text.split("#gift=")[1];
+			replacement = mail.text.split("#gift=")[1];
 			assert.equal(
 				db.gift("first", { action: "redeem", token: original }).state,
 				"unavailable",
 			);
-			assert.equal(db.gift("second", { action: "redeem", token: next }).state, "redeemed");
+			assert.equal(
+				db.gift("second", { action: "redeem", token: replacement }).state,
+				"unavailable",
+			);
 		},
 	);
+	assert.equal(db.gift("second", { action: "redeem", token: replacement }).state, "redeemed");
 });
 
 test("retirement can replace delivered links without moving an already redeemed seat", async (t) => {
@@ -868,16 +872,15 @@ test("retirement can replace delivered links without moving an already redeemed 
 	assert.equal(next.reissuePendingGifts(order.payment, options), 1);
 	assert.equal(next.gift("friend", { action: "preview", token: original[0] }).state, "redeemed");
 	assert.equal(next.gift("other", { action: "redeem", token: original[1] }).state, "unavailable");
+	let replacement;
 	assert.equal(
 		await next.deliverNext(async ({ gifts }) => {
 			assert.equal(gifts.length, 1);
-			assert.equal(
-				next.gift("other", { action: "redeem", token: gifts[0] }).state,
-				"redeemed",
-			);
+			replacement = gifts[0];
 		}),
 		true,
 	);
+	assert.equal(next.gift("other", { action: "redeem", token: replacement }).state, "redeemed");
 	assert.equal(next.reissuePendingGifts(order.payment, options), 0);
 	assert.equal(await next.deliverNext(assert.fail), false);
 });
@@ -1115,4 +1118,32 @@ test("a partial refund commit is not reported as a confirmed decision", async (t
 	assert.deepEqual(await restarted("read"), { state: "inactive", error: "storage" });
 	assert.equal((await restarted("sync")).state, "inactive");
 	assert.deepEqual(await restarted("read"), { state: "inactive" });
+});
+
+test("reinstatement cannot activate a gift from an interrupted send to a former address", async (t) => {
+	const { db, order } = setup(t, 2, 9660);
+	const { deliverPurchase } = await import("./gifts.mjs");
+	let address = "original@example.invalid";
+	const lookup = async () => address;
+	let original, replacement;
+	assert.equal(
+		await deliverPurchase(db, lookup, async (mail) => {
+			original = mail.text.split("#gift=")[1];
+			db.setState(order.payment, "disputed");
+			address = "current@example.invalid";
+		}),
+		false,
+	);
+	db.setState(order.payment, "paid");
+	const claim = () => db.gift("former", { action: "redeem", token: original });
+	assert.equal(claim().state, "unavailable");
+	assert.equal(
+		await deliverPurchase(db, lookup, async (mail) => {
+			replacement = mail.text.split("#gift=")[1];
+		}),
+		true,
+	);
+	assert.notEqual(original, replacement);
+	assert.equal(claim().state, "unavailable");
+	assert.equal(db.gift("current", { action: "redeem", token: replacement }).state, "redeemed");
 });

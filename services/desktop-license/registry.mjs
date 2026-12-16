@@ -259,9 +259,11 @@ export function openRegistry(file, signingKey, now = Date.now, previousKeys = []
 				return { state: "invalid" };
 			return transaction(() => {
 				const hash = digest(token);
+				// A cancelled or superseded send must never activate a new link.
+				// Already claimed gifts remain visible while replacements are sent.
 				const seat = db
 					.prepare(
-						"SELECT owner,updates_before FROM seats JOIN orders USING(payment) WHERE gift_hash=? AND state='paid'",
+						"SELECT owner,updates_before FROM seats JOIN orders USING(payment) WHERE gift_hash=? AND state='paid' AND (emailed=1 OR owner IS NOT NULL)",
 					)
 					.get(hash);
 				if (!seat || (seat.owner && seat.owner !== account))
