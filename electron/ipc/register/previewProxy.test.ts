@@ -282,6 +282,27 @@ describe("preview proxy IPC", () => {
 		expect(await fs.readdir(directory)).toEqual([]);
 	});
 
+	it("protects a just-published file from eviction while the writer is still finishing", async () => {
+		const { PreviewProxyCache } = await import("../preview-proxy/cache");
+		const cache = await PreviewProxyCache.prepare(profile);
+		vi.spyOn(PreviewProxyCache, "prepare").mockResolvedValueOnce(cache);
+		const { id } = await open();
+		await write(id, 0, await fs.readFile(source));
+
+		// Model another job consuming the entire quota as soon as publish releases the queue.
+		const publish = cache.publish.bind(cache);
+		vi.spyOn(cache, "publish").mockImplementationOnce(async (...args) => {
+			const result = await publish(...args);
+			await expect(
+				cache.reserve(path.join(directory, "next.part"), 2 * 1024 ** 3),
+			).rejects.toThrow("Preview cache full");
+			return result;
+		});
+		const { url } = await finish(id, true);
+		expect(cache.publish).toHaveBeenCalledOnce();
+		expect((await fetch(url, { headers: { Range: "bytes=4-7" } })).status).toBe(206);
+	});
+
 	it("accounts for overlapping conversions before any disk write can exceed the 2 GiB limit", async () => {
 		const { PreviewProxyCache } = await import("../preview-proxy/cache");
 		const cache = await PreviewProxyCache.prepare(profile);

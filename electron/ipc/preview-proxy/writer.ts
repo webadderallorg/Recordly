@@ -84,11 +84,11 @@ export class PreviewProxyWriter {
 		this.size = 0;
 	}
 
-	async finish(keep: boolean) {
-		this.canceled = !keep;
+	async finish(approve?: (file: string) => string) {
+		this.canceled = !approve;
 		try {
 			try {
-				if (!keep) {
+				if (!approve) {
 					// Drain in-flight writes, but report only cleanup errors on discard.
 					// The writer's caller already received any failed write.
 					await this.pending.catch(() => undefined);
@@ -103,11 +103,11 @@ export class PreviewProxyWriter {
 			}
 			if (
 				(await proxyKey(this.source, this.profile)) !== this.key ||
-				!keepdLocalReadPaths.has(this.source)
+				!approvedLocalReadPaths.has(this.source)
 			) {
 				throw new Error("Changed preview source");
 			}
-			return await this.cache.publish(this.part, this.key);
+			return await this.cache.publish(this.part, this.key, approve);
 		} finally {
 			await this.cache.discard(this.part);
 		}

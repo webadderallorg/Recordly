@@ -139,7 +139,7 @@ export class PreviewProxyCache {
 		});
 	}
 
-	publish(part: string, key: string) {
+	publish(part: string, key: string, approve: (file: string) => string) {
 		return this.serial(async () => {
 			await this.checkDirectory();
 			const entry = this.files.get(part);
@@ -152,7 +152,9 @@ export class PreviewProxyCache {
 			await fs.rename(part, file);
 			this.files.delete(part);
 			this.files.set(file, entry);
-			return file;
+			// A waiting reservation must not evict this generation before the
+			// media server has approved its URL. Keep approval in the same turn.
+			return approve(file);
 		});
 	}
 

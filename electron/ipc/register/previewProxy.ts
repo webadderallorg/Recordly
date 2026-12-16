@@ -77,7 +77,7 @@ export function registerPreviewProxyHandlers() {
 				job.native?.controller.abort();
 				void (async () => {
 					await job.native?.work.catch(() => undefined);
-					await job.writer?.finish(false);
+					await job.writer?.finish();
 				})().catch(() => undefined);
 			};
 			const navigate = (
@@ -121,7 +121,7 @@ export function registerPreviewProxyHandlers() {
 				return { id, sourceUrl };
 			} catch (error) {
 				release();
-				await job.writer?.finish(false);
+				await job.writer?.finish();
 				throw error;
 			}
 		},
@@ -176,11 +176,11 @@ export function registerPreviewProxyHandlers() {
 		try {
 			await job.native?.work;
 		} catch (error) {
-			await writer.finish(false);
+			await writer.finish();
 			if (keep === true) throw error;
 			return {};
 		}
-		const file = await writer.finish(keep === true);
-		return file ? { url: proxyUrl(file) } : {};
+		const url = await writer.finish(keep === true ? proxyUrl : undefined);
+		return url ? { url } : {};
 	});
 }
