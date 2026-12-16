@@ -32,7 +32,11 @@ function stamped(buffer: Buffer, ms: number) {
 
 function decodeAll(chunks: Array<[nowMs: number, buffer: Buffer]>) {
 	const events: EvdevPointerEvent[] = [];
-	const { decode, updatePoint } = createEvdevPointerDecoder((event) => events.push(event));
+	const { decode, updatePoint } = createEvdevPointerDecoder((event) => events.push(event), {
+		multitouch: true,
+		x: 20,
+		y: 20,
+	});
 	updatePoint({ x: 10, y: 10 });
 	for (const [nowMs, buffer] of chunks) decode(stamped(buffer, nowMs));
 	return events;
@@ -184,4 +188,49 @@ it("drops an outstanding cursor reply after capture stops", async () => {
 		vi.restoreAllMocks();
 		vi.unstubAllEnvs();
 	}
+});
+
+it("measures diagonal travel in millimeters and ignores legacy axis handoff", () => {
+	const events: EvdevPointerEvent[] = [];
+	const d = createEvdevPointerDecoder((e) => events.push(e), { multitouch: true, x: 37, y: 50 });
+	d.updatePoint({ x: 1, y: 1 });
+	for (const y of [20, 50]) {
+		d.decode(
+			inputEvents(
+				[EV_KEY, 0x14a, 1],
+				[EV_KEY, 0x14d, 1],
+				[3, 0, 100],
+				[3, 0x35, 100],
+				[3, 0x36, 100],
+				[3, 0x35, 137],
+				[3, 0x36, 100 + y],
+				[3, 0x2f, 1],
+				[3, 0x35, 500],
+				[3, 0x2f, 0],
+				[3, 0x39, -1],
+				[3, 0, 500],
+				[EV_KEY, 0x14a, 0],
+			),
+		);
+	}
+	expect(events).toEqual([{ kind: "tap", button: 2 }]);
+});
+
+it("counts a physical press preceding contact exactly once", () => {
+	expect(
+		decodeAll([
+			[
+				0,
+				inputEvents(
+					[EV_KEY, 0x110, 1],
+					[EV_KEY, 0x14a, 1],
+					[EV_KEY, 0x110, 0],
+					[EV_KEY, 0x14a, 0],
+				),
+			],
+		]),
+	).toEqual([
+		{ kind: "button", button: 1, pressed: true },
+		{ kind: "button", button: 1, pressed: false },
+	]);
 });

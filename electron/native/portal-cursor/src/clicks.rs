@@ -888,6 +888,44 @@ fn query_abs_axis(_file: &File, _code: u16) -> Option<AbsAxis> {
     None
 }
 
+// Query once per capture. The compositor can keep the pointer stationary
+// throughout a two-finger scroll, so cursor drift alone cannot identify taps.
+pub(crate) fn touchpad_resolutions() -> serde_json::Value {
+    const ABS_MT_POSITION_X: u16 = 0x35;
+    const ABS_MT_POSITION_Y: u16 = 0x36;
+    let mut devices = serde_json::Map::new();
+    if let Ok(entries) = fs::read_dir("/dev/input") {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if !name.starts_with("event")
+                || !device_is_touchpad(&name)
+                || !entry.file_type().is_ok_and(|kind| kind.is_char_device())
+            {
+                continue;
+            }
+            let Ok(file) = File::open(entry.path()) else {
+                continue;
+            };
+            let mt = query_abs_axis(&file, ABS_MT_POSITION_X)
+                .zip(query_abs_axis(&file, ABS_MT_POSITION_Y));
+            let legacy = query_touchpad_geometry(&file);
+            let Some((x, y)) = mt.or(legacy.x.zip(legacy.y)) else {
+                continue;
+            };
+            devices.insert(
+                entry.path().to_string_lossy().into_owned(),
+                serde_json::json!({
+                    "multitouch": mt.is_some(),
+                    "x": x.resolution,
+                    "y": y.resolution,
+                }),
+            );
+        }
+    }
+    serde_json::Value::Object(devices)
+}
+
 fn query_touchpad_geometry(file: &File) -> TouchpadGeometry {
     TouchpadGeometry {
         x: query_abs_axis(file, ABS_X),

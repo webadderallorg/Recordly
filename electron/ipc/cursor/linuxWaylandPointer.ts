@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import net from "node:net";
@@ -18,9 +19,34 @@ const ABS_MT_SLOT = 0x2f;
 const ABS_MT_POSITION_X = 0x35;
 const ABS_MT_POSITION_Y = 0x36;
 const ABS_MT_TRACKING_ID = 0x39;
-// Raw device units, not screen pixels. Allow minor contact jitter while
-// rejecting scroll gestures that leave the compositor cursor stationary.
-const CONTACT_JITTER = 6;
+const TAP_MAX_TRAVEL_MM = 1.3;
+type TouchpadGeometry = { multitouch: boolean; x: number; y: number };
+type Contact = { x?: number; y?: number; dx: number; dy: number };
+
+async function touchpadResolutions(): Promise<Map<string, TouchpadGeometry>> {
+	const devices = new Map<string, TouchpadGeometry>();
+	try {
+		const { getLinuxPortalCaptureBinaryPath } = await import("../paths/binaries");
+		const { stdout } = await promisify(execFile)(
+			getLinuxPortalCaptureBinaryPath(),
+			["--touchpad-geometry"],
+			{ timeout: 1000 },
+		);
+		const data = JSON.parse(stdout) as Record<string, TouchpadGeometry>;
+		for (const [device, axes] of Object.entries(data)) {
+			if (
+				typeof axes?.multitouch === "boolean" &&
+				Number.isInteger(axes.x) &&
+				Number.isInteger(axes.y)
+			)
+				devices.set(device, axes);
+		}
+	} catch {
+		// The bundled portal helper is optional, including on Hyprland.
+		console.warn("[CursorTelemetry] Touchpad resolution unavailable; using cursor tracking.");
+	}
+	return devices;
+}
 const BTN_LEFT = 0x110;
 const BTN_RIGHT = 0x111;
 const BTN_MIDDLE = 0x112;
@@ -105,13 +131,17 @@ export type EvdevPointerEvent =
  */
 export function createEvdevPointerDecoder(
 	onEvent: (event: EvdevPointerEvent, nowMs: number) => void,
+	geometry?: TouchpadGeometry,
 ) {
 	let touchStartedAtMs: number | null = null;
 	let maxFingers = 0;
 	let point: ScreenPoint | null = null;
 	let start: ScreenPoint | null = null;
 	let slot = 0;
-	const axes = new Map<string, number>();
+	const contacts = new Map<number, Contact>();
+	const held = new Set<PointerButton>();
+	let multitouch = geometry?.multitouch ?? false;
+	let rawMotion = false;
 	const updatePoint = (next: ScreenPoint | null) => {
 		point = next;
 		// Once disqualified, returning to the initial point cannot restore a tap.
@@ -124,20 +154,37 @@ export function createEvdevPointerDecoder(
 	const decodeAxis = (code: number, value: number) => {
 		if (code === ABS_MT_SLOT) {
 			slot = value;
+			multitouch = true;
+			return;
+		}
+		if (code === ABS_MT_TRACKING_ID) {
+			multitouch = true;
+			contacts.delete(slot);
 			return;
 		}
 		if (!start) return;
-		if (code === ABS_MT_TRACKING_ID && value >= 0) {
-			axes.delete(slot + ":" + ABS_MT_POSITION_X);
-			axes.delete(slot + ":" + ABS_MT_POSITION_Y);
-			return;
-		}
 		const multi = code === ABS_MT_POSITION_X || code === ABS_MT_POSITION_Y;
-		if (!multi && code !== ABS_X && code !== ABS_Y) return;
-		const key = (multi ? slot : -1) + ":" + code;
-		const initial = axes.get(key);
-		if (initial === undefined) axes.set(key, value);
-		else if (Math.abs(value - initial) > CONTACT_JITTER) start = null;
+		if (multi) multitouch = true;
+		// Legacy X/Y can jump between stationary fingers on a slot handoff.
+		if (!multi && (multitouch || (code !== ABS_X && code !== ABS_Y))) return;
+		const id = multi ? slot : -1;
+		const contact: Contact = contacts.get(id) ?? { dx: 0, dy: 0 };
+		contacts.set(id, contact);
+		if (code === ABS_X || code === ABS_MT_POSITION_X) {
+			contact.x ??= value;
+			contact.dx = value - contact.x;
+		} else {
+			contact.y ??= value;
+			contact.dy = value - contact.y;
+		}
+		if (geometry && geometry.x > 0 && geometry.y > 0) {
+			if (Math.hypot(contact.dx / geometry.x, contact.dy / geometry.y) > TAP_MAX_TRAVEL_MM)
+				start = null;
+		} else if (contact.dx || contact.dy) {
+			// Without calibration rely on cursor drift for a single finger.
+			// A moving multi-finger gesture may be a scroll, so don't infer a tap.
+			rawMotion = true;
+		}
 	};
 
 	const decodeKey = (code: number, value: number, nowMs: number) => {
@@ -146,7 +193,10 @@ export function createEvdevPointerDecoder(
 		const button =
 			code === BTN_LEFT ? 1 : code === BTN_RIGHT ? 2 : code === BTN_MIDDLE ? 3 : null;
 		if (button) {
-			if (pressed) start = null;
+			if (pressed) {
+				held.add(button);
+				start = null;
+			} else held.delete(button);
 			onEvent({ kind: "button", button, pressed }, nowMs);
 			return;
 		}
@@ -167,8 +217,9 @@ export function createEvdevPointerDecoder(
 		if (pressed) {
 			touchStartedAtMs = nowMs;
 			maxFingers = Math.max(maxFingers, 1);
-			start = point;
-			axes.clear();
+			start = held.size ? null : point;
+			rawMotion = false;
+			contacts.clear();
 			return;
 		}
 
@@ -176,7 +227,8 @@ export function createEvdevPointerDecoder(
 			touchStartedAtMs !== null &&
 			nowMs >= touchStartedAtMs &&
 			nowMs - touchStartedAtMs <= TAP_MAX_DURATION_MS &&
-			start !== null;
+			start !== null &&
+			(maxFingers === 1 || !rawMotion);
 		if (isTap) {
 			onEvent({ kind: "tap", button: maxFingers >= 3 ? 3 : maxFingers === 2 ? 2 : 1 }, nowMs);
 		}
@@ -301,10 +353,16 @@ export function startLinuxWaylandPointerCapture(handlers: {
 
 	void fsp
 		.readFile("/proc/bus/input/devices", "utf8")
-		.then((devices) => {
+		.then(async (devices) => {
+			const paths = parsePointerEventDevices(devices);
+			if (stopped || paths.length === 0) return;
+			const resolutions = await touchpadResolutions();
 			if (stopped) return;
-			for (const devicePath of parsePointerEventDevices(devices)) {
-				const decoder = createEvdevPointerDecoder(onEvdevEvent);
+			for (const devicePath of paths) {
+				const decoder = createEvdevPointerDecoder(
+					onEvdevEvent,
+					resolutions.get(devicePath),
+				);
 				decoder.updatePoint(latestPoint);
 				const stop = pollEvdevDevice(devicePath, decoder.decode);
 				if (stop) {

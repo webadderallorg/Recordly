@@ -25,6 +25,10 @@ enum StdinCommand {
 
 fn main() {
     let cli = Cli::parse();
+    if cli.touchpad_geometry {
+        println!("{}", clicks::touchpad_resolutions());
+        return;
+    }
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
