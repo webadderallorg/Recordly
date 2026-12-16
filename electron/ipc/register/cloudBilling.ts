@@ -5,6 +5,7 @@ import {
 	parseCloudBillingCatalog,
 	parseCloudBillingStatus,
 } from "../../../src/types/cloudBilling";
+import { productionDesktopEnvironment } from "../../desktopLicenseEnvironment";
 import { isTrustedRenderer } from "../../trustedRenderer";
 import { normalizeCloudEndpoint } from "../cloudShareContract";
 
@@ -170,7 +171,8 @@ export function registerCloudBillingHandlers(
 				return { success: false, error: "Choose a monthly or yearly plan." };
 			if (
 				action === "desktop" &&
-				(new URL(endpoint).origin !== "https://videos.recordly.dev" ||
+				(!productionDesktopEnvironment() ||
+					new URL(endpoint).origin !== "https://videos.recordly.dev" ||
 					typeof request.account !== "string" ||
 					!/^[\w-]{1,128}$/.test(request.account) ||
 					typeof request.devices !== "number" ||

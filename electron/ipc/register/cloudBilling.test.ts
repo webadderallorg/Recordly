@@ -44,6 +44,8 @@ const verifyDesktop = vi.fn(async () => true);
 const offer = { ...free, billing: { ...free.billing, desktopOffer: "usd69-v1" } };
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
+	vi.stubEnv("VITE_CLOUD_SHARE_ENDPOINT", endpoint);
+	vi.stubEnv("VITE_SUPABASE_URL", "https://kgmqmaivltdolfzjrjjs.supabase.co");
 	mocks.handle.mockReset();
 	mocks.systemFetch.mockReset().mockRejectedValue(new TypeError("offline"));
 	mocks.openExternal.mockReset().mockResolvedValue(undefined);
@@ -58,7 +60,10 @@ beforeEach(() => {
 	registerCloudBillingHandlers(verifyDesktop);
 	handler = mocks.handle.mock.calls.find(([channel]) => channel === "cloud-billing")![1];
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.unstubAllEnvs();
+});
 const call = (request: unknown = input) =>
 	handler({ sender, senderFrame: sender.mainFrame }, request);
 
@@ -497,4 +502,16 @@ it("cancels an in-flight installation check before the next account checks out",
 		await call({ ...input, token: "next", action: "checkout", interval: "monthly" }),
 	).toEqual({ success: true });
 	expect(mocks.openExternal).toHaveBeenCalledOnce();
+});
+
+it.each([
+	["VITE_SUPABASE_URL", "https://other.supabase.co"],
+	["VITE_CLOUD_SHARE_ENDPOINT", "http://localhost:8787/api/upload"],
+])("rejects a nonproduction %s before sending credentials", async (key, value) => {
+	vi.stubEnv(key, value);
+	expect(
+		await call({ ...input, action: "desktop", account: "buyer", devices: 1, total: 6900 }),
+	).toMatchObject({ success: false });
+	expect(fetchMock).not.toHaveBeenCalled();
+	expect(verifyDesktop).not.toHaveBeenCalled();
 });

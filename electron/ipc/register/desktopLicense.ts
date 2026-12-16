@@ -6,6 +6,7 @@ import type { LicenseInput, LicenseResult } from "../../../src/types/desktopLice
 import { encryptionAvailable } from "../../authStorage";
 import { createLicenseClient } from "../../desktopLicense";
 import { readPackagedRelease } from "../../packagedRelease";
+import { productionDesktopEnvironment } from "../../desktopLicenseEnvironment";
 import { isTrustedRenderer } from "../../trustedRenderer";
 
 function configure(pending: Map<string, Promise<LicenseResult>>) {
@@ -31,7 +32,8 @@ function configure(pending: Map<string, Promise<LicenseResult>>) {
 			devSecret: secret,
 		});
 	}
-	if (!readPackagedRelease(process.resourcesPath).official) return;
+	if (!productionDesktopEnvironment() || !readPackagedRelease(process.resourcesPath).official)
+		return;
 	// Only consume build metadata from the signed application. Never take keys or URLs from IPC.
 	const { publicKey, featureAt, version } = JSON.parse(
 		readFileSync(join(process.resourcesPath, "licenses", "desktop.json"), "utf8"),

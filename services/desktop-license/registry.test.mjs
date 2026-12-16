@@ -505,3 +505,34 @@ test("a failed write in another client cannot replay an old receipt on read", as
 	assert.equal((await client("shared")("sync")).state, "inactive");
 	assert.equal((await a("read")).state, "inactive");
 });
+
+test("a read-only transaction directory still allows offline verification", async (t) => {
+	const { client, root, receipt } = setup(t);
+	const app = client("one");
+	await app("sync");
+	const dir = join(root, "one", "transactions");
+	rmSync(dir, { recursive: true });
+	writeFileSync(dir, "unwritable");
+	assert.equal((await app("read")).state, "active");
+	assert.equal((await app("sync")).state, "active");
+	writeFileSync(receipt("one") + ".revoked", "revoked");
+	assert.equal((await app("read")).state, "inactive");
+});
+test("a refund remains effective in memory if every storage operation fails", async (t) => {
+	const { client, db, order, receipt } = setup(t);
+	const app = client("one");
+	await app("sync");
+	const file = receipt("one");
+	const data = readFileSync(file);
+	rmSync(file);
+	mkdirSync(file);
+	mkdirSync(file + ".revoked");
+	db.setState(order.payment, "refunded");
+	assert.equal((await app("sync")).error, "storage");
+	rmSync(file, { recursive: true });
+	rmSync(file + ".revoked", { recursive: true });
+	writeFileSync(file, data);
+	assert.deepEqual(await app("read"), { state: "inactive", error: "storage" });
+	assert.equal((await app("sync")).state, "inactive");
+	assert.equal((await client("one")("read")).state, "inactive");
+});

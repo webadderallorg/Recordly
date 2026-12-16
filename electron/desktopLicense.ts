@@ -68,6 +68,9 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 	)
 		throw Error("Invalid license configuration");
 	const installation = deviceId(directory, config.storage);
+	// A negative decision that could not reach disk still overrides this
+	// process's cached grant until a fresh service decision is persisted.
+	const blocked = new Set<string>();
 	const pending = config.pending ?? new Map<string, Promise<LicenseResult>>();
 
 	async function run(input: ClientInput, signal?: AbortSignal): Promise<LicenseResult> {
@@ -120,6 +123,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					rmSync(revoked, { force: true });
 				}
 
+				blocked.delete(account);
 				return status;
 			} catch {
 				const failed: LicenseResult = { ...status, error: "storage" };
@@ -133,6 +137,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 						/* The old receipt could still grant more coverage on restart. */
 					}
 				}
+				blocked.add(account);
 				// A signed downgrade supersedes a covering receipt just like a revocation.
 				try {
 					writeFileSync(revoked, "revoked", { mode: 0o600, flush: true });
@@ -150,9 +155,14 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		let cached: LicenseResult = { state: "inactive" };
 		if (action !== "checkout") {
 			try {
-				cached = statSync(revoked, { throwIfNoEntry: false })
-					? persist({ state: "inactive" })
-					: inspect(readFileSync(file, "utf8"));
+				if (blocked.has(account)) cached = { state: "inactive", error: "storage" };
+				else if (!statSync(revoked, { throwIfNoEntry: false })) {
+					const grant = inspect(readFileSync(file, "utf8"));
+					// A read may run without a ticket if storage is read-only. Never mutate
+					// a marker or expose a receipt that was revoked during verification.
+					if (!statSync(revoked, { throwIfNoEntry: false }) && !blocked.has(account))
+						cached = grant;
+				}
 			} catch {
 				/* No valid grant on this installation. */
 			}
@@ -288,7 +298,10 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		const lock = join(directory, "transactions", hash(input.account));
 		const job = (previous ?? Promise.resolve())
 			.then(() => withAuthStorageTransaction(lock, () => run(input), { timeoutMs: 12000 }))
-			.catch((): LicenseResult => ({ state: "inactive", error: "storage" }));
+			.catch(async (): Promise<LicenseResult> => {
+				const offline = await run({ ...input, action: "read" });
+				return input.action === "read" ? offline : { ...offline, error: "storage" };
+			});
 		pending.set(input.account, job);
 		try {
 			return await job;
