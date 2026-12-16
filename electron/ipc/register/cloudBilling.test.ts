@@ -2,10 +2,11 @@ import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { testAppDocument, testAppPath } from "../../testing/rendererFixture";
 
-const mocks = vi.hoisted(() => ({ handle: vi.fn(), openExternal: vi.fn() }));
+const mocks = vi.hoisted(() => ({ handle: vi.fn(), openExternal: vi.fn(), systemFetch: vi.fn() }));
 vi.mock("electron", () => ({
 	app: { getAppPath: () => testAppPath },
 	ipcMain: { handle: mocks.handle },
+	net: { fetch: mocks.systemFetch },
 	shell: { openExternal: mocks.openExternal },
 }));
 
@@ -42,6 +43,7 @@ let handler: (
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
 	mocks.handle.mockReset();
+	mocks.systemFetch.mockReset().mockRejectedValue(new TypeError("offline"));
 	mocks.openExternal.mockReset().mockResolvedValue(undefined);
 	sender = Object.assign(new EventEmitter(), {
 		id: 42,
@@ -402,4 +404,31 @@ it("opens a one-time session only for the selected desktop quote", async () => {
 	expect(target.pathname).toBe("/api/billing/desktop/checkout");
 	expect(JSON.parse(options.body)).toEqual({ devices: 3, total: 12834 });
 	expect(mocks.openExternal).toHaveBeenCalledWith(url);
+});
+
+it("recovers a failed status read through the system proxy within the original deadline", async () => {
+	fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+	mocks.systemFetch.mockResolvedValueOnce(Response.json(free));
+	expect(await call()).toMatchObject({ success: true });
+	expect(mocks.systemFetch).toHaveBeenCalledExactlyOnceWith(
+		"https://videos.recordly.dev/api/billing",
+		expect.objectContaining({
+			method: "GET",
+			redirect: "error",
+			credentials: "omit",
+			signal: fetchMock.mock.calls[0][1].signal,
+			headers: expect.objectContaining({ authorization: "Bearer signed-access-token" }),
+		}),
+	);
+});
+
+it("never replays billing mutations or HTTP rejections through the system proxy", async () => {
+	fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+	await call({ ...input, action: "checkout", interval: "monthly" });
+	fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+	await call({ ...input, action: "desktop", devices: 1, total: 6900 });
+	expect(fetchMock).toHaveBeenCalledTimes(2);
+	fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+	await call();
+	expect(mocks.systemFetch).not.toHaveBeenCalled();
 });

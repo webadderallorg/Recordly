@@ -14,6 +14,7 @@
 	"permissions": "Permissions",
 	"pages": "Onboarding pages",
 	"providerUnavailable": "{{provider}} sign-in is not available yet.",
+	"secureStorageUnavailable": "Unlock your system keyring and try again. On Linux, make sure a keyring service is running.",
 	"signInFailed": "Sign-in failed. Check your connection and try again.",
 	"signInBrowserPending": "Continue in your browser. If it didn’t open, copy the link and open it in another browser.",
 	"signInBrowserOpenFailed": "Recordly couldn’t open the sign-in page. Copy the link and open it in your browser.",

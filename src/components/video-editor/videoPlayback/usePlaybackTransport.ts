@@ -1,6 +1,7 @@
 import { Graphics, Sprite, Texture } from "pixi.js";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { destroyPixiContainer } from "@/lib/pixiApplicationLifecycle";
+import { createBasicPreview } from "./basicPreview";
 import { createClipPlayback, findPreviewClipAtTimelineTime } from "./clipPlayback";
 import type { PlaybackProps } from "./playbackProps";
 import { createPlaybackAnimationState } from "./playbackTypes";
@@ -21,6 +22,9 @@ export type usePlaybackTransportInput = Pick<
 	| "onPreviewReadyChange"
 	| "videoReady"
 	| "pixiReady"
+	| "basicPreview"
+	| "basicCanvasRef"
+	| "cropRegion"
 	| "appRef"
 	| "videoEffectsContainerRef"
 	| "videoContainerRef"
@@ -57,9 +61,12 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		suspendRenderingRef,
 		lockedVideoDimensionsRef,
 		videoPath,
+		cropRegion,
 		onPreviewReadyChange,
 		videoReady,
 		pixiReady,
+		basicPreview,
+		basicCanvasRef,
 		appRef,
 		videoEffectsContainerRef,
 		videoContainerRef,
@@ -111,10 +118,96 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		if (!videoReady || !pixiReady) callbacksRef.current.onPreviewReadyChange?.(false);
 	}, [videoReady, pixiReady]);
 
-	useEffect(() => {
-		if (!pixiReady || !videoReady) return;
+	const cropRef = useRef(cropRegion);
+	useLayoutEffect(() => {
+		cropRef.current = cropRegion;
+		if (basicPreview) updatePreviewTextureRef.current?.();
+	}, [basicPreview, cropRegion, updatePreviewTextureRef]);
 
+	useEffect(() => {
 		const video = videoRef.current;
+		if (!videoReady || !video || (!pixiReady && !basicPreview)) return;
+
+		let preserveCameraAcrossCut = false;
+		function startTransport(video: HTMLVideoElement, render: () => void) {
+			const transport = createClipPlayback({
+				video,
+				getClips: () => clipRegionsRef.current,
+				onSourceSeek: (reason) => {
+					preserveCameraAcrossCut = reason === "cut";
+					// currentTime starts seeking synchronously, before the DOM event.
+					isSeekingRef.current = true;
+					if (!preserveCameraAcrossCut) shouldSnapPausedFrameRef.current = true;
+				},
+				onTime: (time, source) => {
+					timelineTimeRef.current = time;
+					if (source !== null) currentTimeRef.current = source * 1000;
+					callbacksRef.current.onTimeUpdate(time);
+					render();
+				},
+				onPlaying: (playing) => {
+					isPlayingRef.current = playing;
+					callbacksRef.current.onPlayStateChange(playing);
+				},
+				onError: (error) =>
+					onPlaybackErrorRef.current(
+						error instanceof Error ? error.message : String(error),
+					),
+			});
+			clipPlaybackRef.current = transport;
+			transport.seek(timelineTimeRef.current);
+			return transport;
+		}
+
+		if (basicPreview) {
+			const canvas = basicCanvasRef.current;
+			if (!canvas) return;
+			let preview: ReturnType<typeof createBasicPreview>;
+			try {
+				preview = createBasicPreview(canvas, video);
+			} catch (error) {
+				onPlaybackErrorRef.current(String(error));
+				return;
+			}
+			let ready = false;
+			let failed = false;
+			const render = () => {
+				try {
+					const drawn = preview.draw({
+						annotations: sourceRedactionRef.current.annotationRegions,
+						timeMs: timelineTimeRef.current * 1000,
+						cropRegion: cropRef.current ?? { x: 0, y: 0, width: 1, height: 1 },
+					});
+					if (drawn && !ready) {
+						ready = true;
+						callbacksRef.current.onPreviewReadyChange?.(true);
+					}
+					failed = false;
+				} catch (error) {
+					if (!failed) onPlaybackErrorRef.current(String(error));
+					failed = true;
+				}
+			};
+			updatePreviewTextureRef.current = render;
+			const transport = startTransport(video, render);
+			const handleReady = () => {
+				if (!video.seeking) isSeekingRef.current = false;
+				render();
+			};
+			video.addEventListener("seeked", handleReady);
+			video.addEventListener("canplay", handleReady);
+			if (autoPlay)
+				void transport.play().catch((error) => onPlaybackErrorRef.current(String(error)));
+			return () => {
+				video.removeEventListener("seeked", handleReady);
+				video.removeEventListener("canplay", handleReady);
+				transport.dispose();
+				clipPlaybackRef.current = null;
+				updatePreviewTextureRef.current = null;
+				preview.dispose();
+				callbacksRef.current.onPreviewReadyChange?.(false);
+			};
+		}
 		const app = appRef.current;
 		const videoEffectsContainer = videoEffectsContainerRef.current;
 		const videoContainer = videoContainerRef.current;
@@ -122,7 +215,6 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		const cameraContainer = cameraContainerRef.current;
 
 		if (
-			!video ||
 			!app ||
 			!videoEffectsContainer ||
 			!videoContainer ||
@@ -264,31 +356,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		layoutVideoContentRef.current?.();
 		video.pause();
 
-		let preserveCameraAcrossCut = false;
-		const transport = createClipPlayback({
-			video,
-			getClips: () => clipRegionsRef.current,
-			onSourceSeek: (reason) => {
-				preserveCameraAcrossCut = reason === "cut";
-				// currentTime starts seeking synchronously, before the DOM event.
-				isSeekingRef.current = true;
-				if (!preserveCameraAcrossCut) shouldSnapPausedFrameRef.current = true;
-			},
-			onTime: (time, source) => {
-				timelineTimeRef.current = time;
-				if (source !== null) currentTimeRef.current = source * 1000;
-				callbacksRef.current.onTimeUpdate(time);
-				requestPreviewRender();
-			},
-			onPlaying: (playing) => {
-				isPlayingRef.current = playing;
-				callbacksRef.current.onPlayStateChange(playing);
-			},
-			onError: (error) =>
-				onPlaybackErrorRef.current(error instanceof Error ? error.message : String(error)),
-		});
-		clipPlaybackRef.current = transport;
-		transport.seek(timelineTimeRef.current);
+		const transport = startTransport(video, requestPreviewRender);
 		updatePreviewTexture();
 		if (autoPlay)
 			void transport.play().catch((error) => onPlaybackErrorRef.current(String(error)));
@@ -356,6 +424,8 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		requestPreviewRender,
 		regenerateFrame,
 		pixiReady,
+		basicPreview,
+		basicCanvasRef,
 		videoReady,
 		videoRef,
 		appRef,

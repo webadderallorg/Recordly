@@ -69,7 +69,7 @@ function createContext() {
 		getRecordingDurationMs: () => 1000,
 		notifyRecordingFinalizationFailure: vi.fn(),
 		finalizeRecordingSession: vi.fn(),
-		pendingWebcamPathPromise: { current: null },
+		pendingWebcamPathPromise: { current: null as Promise<string | null> | null },
 		resolvedWebcamPath: { current: null },
 		webcamTimeOffsetMs: { current: 0 },
 		hideEditorOverlayCursorByDefault: { current: false },
@@ -352,6 +352,37 @@ describe("browser recording editor boundary", () => {
 			null,
 		);
 		expect(context.setFinalizing).toHaveBeenLastCalledWith(false);
+	});
+	it.each([
+		"stop",
+		"attach",
+	])("keeps the saved screen recording when webcam %s fails", async (failure) => {
+		const context = await start();
+		const diagnostics = vi.fn();
+		Object.assign(window.electronAPI, {
+			recordOperationDiagnostic: diagnostics,
+			setCurrentRecordingSession: vi
+				.fn()
+				.mockRejectedValue(new Error("Manifest unavailable")),
+		});
+		context.pendingWebcamPathPromise.current =
+			failure === "stop"
+				? Promise.reject(new Error("Webcam unavailable"))
+				: Promise.resolve("/recordings/camera.webm");
+		await context.mediaRecorder.current.onstop!();
+		expect(context.finalizeRecordingSession).toHaveBeenCalledExactlyOnceWith(
+			"/recordings/completed.webm",
+			null,
+		);
+		expect(context.notifyRecordingFinalizationFailure).not.toHaveBeenCalled();
+		expect(window.electronAPI.hudOverlayClose).toHaveBeenCalledOnce();
+		expect(context.browserFinalizing.current).toBe(false);
+		expect(diagnostics).toHaveBeenCalledWith(
+			expect.objectContaining({
+				name: "recording.finalize-sidecars",
+				outcome: "failed",
+			}),
+		);
 	});
 	it.each([
 		"failed",

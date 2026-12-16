@@ -51,38 +51,42 @@ export async function encodeRenderedFrame(
 		const backlog = session.flow.getCurrentEncodeBacklog();
 		if (backlog < previousBacklog) idleSince = getNowMs();
 		if (getNowMs() - idleSince >= ENCODER_PROGRESS_TIMEOUT_MS) {
-			throw new Error("WebCodecs encoder made no progress for 30 seconds");
+			throw markWebCodecsEncoderFailure(
+				new Error("WebCodecs encoder made no progress for 30 seconds"),
+			);
 		}
 		previousBacklog = backlog;
 	}
 
 	session.throwIfCancelled();
+	const encoder = session.browser.encoder;
+	if (encoder?.state !== "configured") {
+		throw markWebCodecsEncoderFailure(
+			new Error(
+				`WebCodecs encoder unavailable at frame ${frameIndex} (${encoder?.state ?? "missing"})`,
+			),
+		);
+	}
 	const exportFrame = session.capture.createFrame(session.browser.renderer!.getCanvas(), {
 		timestamp,
 		duration: frameDuration,
 	});
 
 	try {
-		if (session.browser.encoder && session.browser.encoder.state === "configured") {
-			session.metrics.peakEncodeQueueSize = Math.max(
-				session.metrics.peakEncodeQueueSize,
-				session.browser.encoder.encodeQueueSize,
-				session.flow.encodeQueue,
-			);
-			session.flow.encodeQueue++;
-			session.browser.encoder.encode(exportFrame, {
-				keyFrame: frameIndex % Math.max(session.flow.keyFrameInterval, 1) === 0,
-			});
-			session.metrics.peakEncodeQueueSize = Math.max(
-				session.metrics.peakEncodeQueueSize,
-				session.browser.encoder.encodeQueueSize,
-				session.flow.encodeQueue,
-			);
-		} else {
-			console.warn(
-				`[Frame ${frameIndex}] Encoder not ready! State: ${session.browser.encoder?.state}`,
-			);
-		}
+		session.metrics.peakEncodeQueueSize = Math.max(
+			session.metrics.peakEncodeQueueSize,
+			encoder.encodeQueueSize,
+			session.flow.encodeQueue,
+		);
+		session.flow.encodeQueue++;
+		encoder.encode(exportFrame, {
+			keyFrame: frameIndex % Math.max(session.flow.keyFrameInterval, 1) === 0,
+		});
+		session.metrics.peakEncodeQueueSize = Math.max(
+			session.metrics.peakEncodeQueueSize,
+			encoder.encodeQueueSize,
+			session.flow.encodeQueue,
+		);
 	} catch (error) {
 		throw markWebCodecsEncoderFailure(error);
 	} finally {

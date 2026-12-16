@@ -3,7 +3,9 @@ import { translate } from "@/i18n/runtime";
 
 const verifyOtp = vi.hoisted(() => vi.fn());
 const getUser = vi.hoisted(() => vi.fn());
-const emailOtp = vi.hoisted(() => vi.fn(async (_options: unknown) => ({ error: null })));
+const emailOtp = vi.hoisted(() =>
+	vi.fn(async (_options: unknown): Promise<{ error: Error | null }> => ({ error: null })),
+);
 const exchange = vi.hoisted(() =>
 	vi.fn(async (_code: string, _options?: { flowId: string }) => ({ error: null })),
 );
@@ -166,6 +168,18 @@ it("rejects opt-in OAuth before provider initiation when the secure native store
 	expect(migrate).not.toHaveBeenCalled();
 	expect(oauth).not.toHaveBeenCalled();
 	expect(openExternalUrl).not.toHaveBeenCalled();
+
+	// The desktop keyring can be unlocked without restarting Recordly.
+	available.mockResolvedValue(true);
+	oauth.mockResolvedValueOnce({
+		data: { url: "https://auth.example.test/oauth?code_challenge=retry" },
+		error: null,
+	});
+	openExternalUrl.mockResolvedValue({ success: true });
+	await auth.signInWithSocial("google", { legalAccepted: true });
+	expect(available).toHaveBeenCalledTimes(2);
+	expect(migrate).toHaveBeenCalledOnce();
+	expect(openExternalUrl).toHaveBeenCalledOnce();
 });
 
 it.each([
@@ -890,4 +904,72 @@ it("retains an account-scoped consent retry across account switches without writ
 	expect(user.user_metadata.signup_consent).toMatchObject({ legal_accepted: true });
 	expect(exchange).toHaveBeenCalledOnce();
 	warning.mockRestore();
+});
+
+it("does not redeem a code or submit a password while the keyring is locked", async () => {
+	vi.stubEnv("VITE_OAUTH_FLOW_ID_REDIRECTS", "true");
+	const available = vi.fn(async () => true);
+	vi.stubGlobal("window", {
+		electronAPI: {
+			authStorageAvailable: available,
+			authStorageMigrate: vi.fn(),
+			authStorageGetItem: vi.fn(),
+			authStorageSetItem: vi.fn(),
+			authStorageRemoveItem: vi.fn(),
+		},
+	});
+	const auth = await import("./recordlyAuth");
+	const email = "owner@example.test";
+	await auth.sendSignInCode(email, { legalAccepted: true });
+	available.mockResolvedValue(false);
+	const locked = { code: "secure_storage_unavailable" };
+	await expect(auth.verifySignInCode(email, "123456")).rejects.toMatchObject(locked);
+	await expect(auth.signInWithEmail(email, "fixture")).rejects.toMatchObject(locked);
+	expect(password).not.toHaveBeenCalled();
+	expect(verifyOtp).not.toHaveBeenCalled();
+	available.mockResolvedValue(true);
+	verifyOtp.mockResolvedValue({ data: { user: { id: "owner" }, session: {} }, error: null });
+	await expect(auth.verifySignInCode(email, "123456")).resolves.toMatchObject({ id: "owner" });
+	expect(verifyOtp).toHaveBeenCalledOnce();
+});
+
+it("honors the server resend countdown after reopening and propagates general limits", async () => {
+	const { sendSignInCode } = await import("./recordlyAuth");
+	const send = () => sendSignInCode("owner@example.test", { legalAccepted: true });
+	const limit = (message: string) =>
+		Object.assign(new Error(message), { code: "over_email_send_rate_limit", status: 429 });
+	emailOtp.mockResolvedValueOnce({
+		error: limit("For security purposes, you can only request this after 55 seconds."),
+	});
+	const now = vi.spyOn(Date, "now").mockReturnValue(100000);
+	try {
+		expect(await send()).toBe(55000);
+		now.mockReturnValue(110000);
+		expect(await send()).toBe(45000);
+		expect(emailOtp).toHaveBeenCalledOnce();
+		now.mockReturnValue(155000);
+		const general = limit("Email rate limit exceeded");
+		emailOtp.mockResolvedValueOnce({ error: general });
+		await expect(send()).rejects.toBe(general);
+	} finally {
+		now.mockRestore();
+	}
+});
+
+it("reopens code entry during the cooldown without resending or extending the deadline", async () => {
+	const { sendSignInCode } = await import("./recordlyAuth");
+	const now = vi.spyOn(Date, "now").mockReturnValue(100000);
+	const consent = { legalAccepted: true };
+	try {
+		expect(await sendSignInCode("owner@example.test", consent)).toBe(60000);
+		now.mockReturnValue(105000);
+		expect(await sendSignInCode("Owner@example.test", consent)).toBe(55000);
+		expect(emailOtp).toHaveBeenCalledOnce();
+		now.mockReturnValue(160000);
+		await sendSignInCode("owner@example.test", consent);
+		await sendSignInCode("other@example.test", consent);
+		expect(emailOtp).toHaveBeenCalledTimes(3);
+	} finally {
+		now.mockRestore();
+	}
 });
