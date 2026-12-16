@@ -1,14 +1,5 @@
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
-import {
-	statSync,
-	truncateSync,
-	linkSync,
-	mkdirSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
@@ -26,10 +17,10 @@ interface LicenseConfig {
 }
 
 interface LicenseTransaction {
-	saved: boolean;
-	readOnly?: boolean;
-	onRollback?: () => void;
-	afterCommit?: () => void;
+	decision?: string;
+	next?: string;
+	writable: boolean;
+	preserveExisting?: boolean;
 }
 
 async function executeWithRetry(store: DatabaseSync, sql: string) {
@@ -44,6 +35,96 @@ async function executeWithRetry(store: DatabaseSync, sql: string) {
 				throw error;
 			await delay(25);
 		}
+	}
+}
+
+// Each account has three tiny copies of one decision. A writer locks at
+// least two before contacting the service, so any two writers intersect.
+// Reads of two populated copies always see at least one copy of the latest
+// acknowledged revision. An absent copy is never treated as a fresh decision.
+async function withLicenseStore(
+	directory: string,
+	account: string,
+	work: (transaction: LicenseTransaction) => Promise<LicenseResult>,
+	blocked: Set<string>,
+): Promise<LicenseResult> {
+	const writers: DatabaseSync[] = [];
+	const rows: { revision: number; decision: string }[] = [];
+	const name = hash(account) + ".sqlite";
+	try {
+		// Use the same lock order everywhere. SQLite releases locks on exit.
+		for (const folder of ["locks", "transactions", "receipts"]) {
+			const parent = join(directory, folder);
+			const path = join(parent, name);
+			let db: DatabaseSync | undefined;
+			try {
+				try {
+					mkdirSync(parent, { recursive: true, mode: 0o700 });
+					db = new DatabaseSync(path);
+					await executeWithRetry(db, "BEGIN IMMEDIATE");
+					db.exec(
+						"CREATE TABLE IF NOT EXISTS license (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, decision TEXT NOT NULL) STRICT",
+					);
+					db.exec("INSERT OR IGNORE INTO license VALUES (1, 0, '')");
+				} catch {
+					db?.close();
+					db = undefined;
+					db = new DatabaseSync(path, { readOnly: true });
+				}
+				const row = db.prepare("SELECT revision,decision FROM license WHERE id=1").get();
+				if (
+					row &&
+					typeof row.revision === "number" &&
+					Number.isSafeInteger(row.revision) &&
+					row.revision > 0 &&
+					typeof row.decision === "string"
+				)
+					rows.push({ revision: row.revision, decision: row.decision });
+				if (db.isTransaction) {
+					// Roll back on a read or network failure. The final decision
+					// replaces this provisional value before commit.
+					db.exec("UPDATE license SET decision='checking' WHERE id=1");
+					writers.push(db);
+					db = undefined;
+				}
+			} catch {
+				// A damaged or inaccessible replica cannot participate.
+			} finally {
+				db?.close();
+			}
+		}
+
+		rows.sort((a, b) => b.revision - a.revision);
+		const latest = rows[0];
+		const conflict = rows.some(
+			(row) => row.revision === latest.revision && row.decision !== latest.decision,
+		);
+		const transaction: LicenseTransaction = {
+			decision: rows.length >= 2 && !conflict ? latest.decision : undefined,
+			writable: writers.length >= 2,
+		};
+		const result = await work(transaction);
+		if (transaction.next === undefined) return result;
+		let committed = 0;
+		if (transaction.writable) {
+			const revision = (latest?.revision ?? 0) + 1;
+			for (const writer of writers) {
+				try {
+					writer
+						.prepare("UPDATE license SET revision=?,decision=? WHERE id=1")
+						.run(revision, transaction.next);
+					await executeWithRetry(writer, "COMMIT");
+					committed++;
+				} catch {
+					// Continue through the remaining copies before reporting failure.
+				}
+			}
+		}
+		if (committed >= 2) blocked.delete(account);
+		else if (!transaction.preserveExisting) blocked.add(account);
+		return committed === 3 ? result : { ...result, error: "storage" };
+	} finally {
+		for (const writer of writers) writer.close();
 	}
 }
 
@@ -102,26 +183,10 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 	async function run(
 		input: ClientInput,
 		signal?: AbortSignal,
-		store?: DatabaseSync,
 		transaction?: LicenseTransaction,
 	): Promise<LicenseResult> {
 		const { account, action, transferId, token } = input;
 		const device = hash(installation + ":" + account);
-		const file = join(directory, hash(account) + ".receipt");
-		// A failed primary write can leave a signed replacement or a revocation here.
-		const fallback = file + ".revoked";
-		// An absent database can later return with any revision. Keep the
-		// authenticated result ahead of it until a new sync commits.
-		const pendingPath = file + ".pending";
-		let pendingDecision: string | undefined;
-		if (action !== "checkout") {
-			try {
-				pendingDecision = readFileSync(pendingPath, "utf8");
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code !== "ENOENT") pendingDecision = "revoked";
-			}
-		}
-
 		function inspect(receipt: string): LicenseStatus {
 			if (receipt.length > 4096 || !/^[\w-]+(?:\.[\w-]{86}){1,8}$/.test(receipt))
 				throw Error("Invalid receipt");
@@ -153,183 +218,30 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				installation: device.slice(0, 8),
 			};
 		}
-		// Replace the authoritative path atomically. If a prior write failed,
-		// the fallback takes precedence until it can be promoted in one rename.
-		function publish(path: string, decision: string) {
-			const temp = file + "." + randomBytes(16).toString("hex");
-			try {
-				writeFileSync(temp, decision, { mode: 0o600, flag: "wx", flush: true });
-				renameSync(temp, path);
-			} catch (error) {
-				rmSync(temp, { force: true });
-				throw error;
-			}
-		}
-		const hasFallback = () => Boolean(statSync(fallback, { throwIfNoEntry: false }));
-		// The sidecar is a replacement for one specific database revision.
-		// Every committed database update retires all earlier sidecars, even
-		// if their contents were inaccessible during that update.
-		function unpack(value: string, legacy: number) {
-			const split = value.indexOf("\n");
-			if (split < 0) return { revision: "", generation: legacy, decision: value };
-			const header = value.slice(0, split);
-			const decision = value.slice(split + 1);
-			if (/^v[23]:[a-f0-9]{32}$/.test(header))
-				return { revision: header, generation: 0, decision };
-			const generation = Number(header);
-			if (!Number.isSafeInteger(generation) || generation < 2)
-				throw Error("Invalid recovery generation");
-			return { revision: "", generation, decision };
-		}
-		const row = store
-			?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recovery'")
-			.get()
-			? store.prepare("SELECT decision FROM recovery WHERE id=1").get()
-			: undefined;
-		const database = row && unpack(String(row.decision), 0);
-		// Scope the filename itself to the revision. Even a permanently
-		// unreadable old file must not obscure a freshly committed grant.
-		const override =
-			file +
-			".decision" +
-			(database?.revision.startsWith("v3:") ? "." + database.revision.slice(3) : "");
-		let sidecar: ReturnType<typeof unpack> | undefined;
-		let unreadable = false;
-		if (action !== "checkout") {
-			try {
-				sidecar = unpack(readFileSync(override, "utf8"), 1);
-			} catch (error) {
-				unreadable = (error as NodeJS.ErrnoException).code !== "ENOENT";
-			}
-		}
-		const revision = database?.revision || "v2:" + "0".repeat(32);
-		const currentSidecar = sidecar?.revision
-			? sidecar.revision === revision
-			: !database?.revision &&
-				sidecar &&
-				(!database || sidecar.generation > database.generation);
-		const recovery = currentSidecar ? sidecar : database;
-		let preserveExisting = false;
-
-		function recover(decision: string) {
-			if (!preserveExisting) blocked.add(account);
-			function publishSidecar() {
-				try {
-					publish(override, revision + "\n" + decision);
-					blocked.delete(account);
-					return true;
-				} catch {
-					// Invalidate only after both destinations failed. Preserve an
-					// existing renewal that cannot overstate coverage.
-					if (!preserveExisting && !database) {
-						for (const path of [override, fallback, file]) {
-							try {
-								truncateSync(path, 0);
-							} catch {
-								/* The process guard remains if every write is denied. */
-							}
-						}
-					}
-					return false;
-				}
-			}
-			if (unreadable && publishSidecar()) return;
-			if (store && transaction && !transaction.readOnly) {
-				try {
-					const record = "v3:" + randomBytes(16).toString("hex") + "\n" + decision;
-					store.prepare("INSERT OR REPLACE INTO recovery VALUES (1, ?)").run(record);
-					transaction.onRollback = publishSidecar;
-					return;
-				} catch {
-					// The store may become read-only during the network request.
-				}
-			}
-			if (unreadable || !publishSidecar()) throw Error("Cannot persist license decision");
-		}
 		function persist(status: LicenseStatus, receipt?: string): LicenseResult {
-			// Without an exclusive transaction never publish a late positive
-			// response over another process's revocation.
-			preserveExisting =
-				"updatesBefore" in status &&
-				"updatesBefore" in cached &&
-				cached.updatesBefore <= status.updatesBefore;
-			if (!transaction) {
-				// No cross-process lock. Never write a stale response to disk.
-				if (!preserveExisting) blocked.add(account);
-				return { ...status, error: "storage" };
+			if (transaction) {
+				transaction.next = receipt ?? "revoked";
+				transaction.preserveExisting =
+					"updatesBefore" in status &&
+					"updatesBefore" in cached &&
+					cached.updatesBefore <= status.updatesBefore;
 			}
-			if (!store || pendingDecision !== undefined) {
-				try {
-					publish(pendingPath, receipt ?? "revoked");
-				} catch (error) {
-					if (!preserveExisting) blocked.add(account);
-					throw error;
-				}
-				transaction.saved = true;
-				if (!store || transaction.readOnly) return { ...status, error: "storage" };
-				// Keep the pending file through rollback or interruption. Once
-				// committed both destinations have the same decision.
-				recover(receipt ?? "revoked");
-				transaction.afterCommit = () => rmSync(pendingPath, { force: true });
-				return status;
-			}
-			const result = save(status, receipt);
-			transaction.saved = true;
-			return result;
-		}
-		function save(status: LicenseStatus, receipt?: string): LicenseResult {
-			const decision = receipt ?? "revoked";
-			if (unreadable || recovery) {
-				recover(decision);
-				return status;
-			}
-			let published = false;
-			try {
-				if (hasFallback()) {
-					publish(fallback, decision);
-					published = true;
-					renameSync(fallback, file);
-				} else if (receipt) publish(file, receipt);
-				else rmSync(file, { force: true });
-				return status;
-			} catch {
-				// A locked primary must not override a downgrade or refund. A failed
-				// promotion already left the full replacement in the authoritative slot.
-				if (!published) {
-					try {
-						publish(fallback, decision);
-					} catch {
-						// A narrower grant still covers older builds. Preserve its exact
-						// signed cutoff even if neither file can be atomically replaced.
-						recover(decision);
-					}
-				}
-
-				return { ...status, error: "storage" };
-			}
+			return status;
 		}
 
 		let cached: LicenseResult = { state: "inactive" };
 		if (action !== "checkout") {
-			try {
-				if (blocked.has(account)) cached = { state: "inactive", error: "storage" };
-				else if (pendingDecision !== undefined) cached = inspect(pendingDecision);
-				else if (unreadable) cached = { state: "inactive", error: "storage" };
-				else if (recovery) cached = inspect(String(recovery.decision));
-				else {
-					const readGrant = (path: string) => inspect(readFileSync(path, "utf8"));
-					// Prefer the latest signed replacement. A revocation or a partial
-					// fallback write fails verification and cannot expose the old grant.
-					if (hasFallback()) cached = readGrant(fallback);
-					else {
-						const grant = readGrant(file);
-						cached = hasFallback() ? readGrant(fallback) : grant;
-					}
+			if (blocked.has(account)) cached = { state: "inactive", error: "storage" };
+			else if (transaction?.decision && transaction.decision !== "revoked") {
+				try {
+					cached = inspect(transaction.decision);
+				} catch {
+					// Invalid signatures, accounts or installations never grant access.
 				}
-			} catch {
-				/* No valid grant on this installation. */
 			}
 			if (action === "read") return cached;
+			if (!transaction?.writable && action === "transfer")
+				return { ...cached, error: "storage" };
 		}
 		if (!devSecret && !token) return { ...cached, error: cached.error ?? "unavailable" };
 		try {
@@ -344,10 +256,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					"Content-Type": "application/json",
 				},
 				body: JSON.stringify({
-					action:
-						action === "sync" && (!transaction || transaction.readOnly)
-							? "status"
-							: action,
+					action: action === "sync" && !transaction?.writable ? "status" : action,
 					device,
 					featureAt,
 					platform:
@@ -460,97 +369,16 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		if (input.action === "checkout") return run(input, signal);
 		const previous = pending.get(input.account);
 
-		// SQLite releases its OS lock on process exit, even if a PID is reused.
-		// Never hold up Electron's event loop waiting for another process.
-		const folder = join(directory, "transactions");
-		const path = join(folder, hash(input.account) + ".sqlite");
-		const job = (previous ?? Promise.resolve()).then(async (): Promise<LicenseResult> => {
-			let guard: DatabaseSync | undefined;
-			// Normal writers hold both the guard and recovery database. If
-			// either is unavailable, take a common fallback lock so every pair
-			// of writers still has at least one lock in common.
-			let alternate: DatabaseSync | undefined;
-			async function lockAlternate() {
-				alternate = new DatabaseSync(
-					join(directory, hash(input.account) + ".fallback.sqlite"),
-				);
-				await executeWithRetry(alternate, "BEGIN IMMEDIATE");
-			}
-			let locked = false;
-			let store: DatabaseSync | undefined;
-			const transaction: LicenseTransaction = { saved: false };
-			let started = false;
-			try {
-				// Keep the mutex independent of recovery storage. A read-only
-				// recovery database must not bypass cross-process serialization.
-				const locks = join(directory, "locks");
-				try {
-					mkdirSync(locks, { recursive: true, mode: 0o700 });
-					guard = new DatabaseSync(join(locks, hash(input.account) + ".sqlite"));
-					await executeWithRetry(guard, "BEGIN IMMEDIATE");
-					locked = true;
-				} catch (error) {
-					if ((error as { errcode?: number }).errcode === 5) throw error;
-					// A broken lock path can still use the recovery database.
-					// EXCLUSIVE also excludes read-only status transactions.
-				}
-				mkdirSync(folder, { recursive: true, mode: 0o700 });
-				store = new DatabaseSync(path);
-				await executeWithRetry(store, locked ? "BEGIN IMMEDIATE" : "BEGIN EXCLUSIVE");
-				if (!locked) await lockAlternate();
-				store.exec(
-					"CREATE TABLE IF NOT EXISTS recovery (id INTEGER PRIMARY KEY, decision TEXT NOT NULL)",
-				);
-				started = true;
-				const result = await run(input, signal, store, transaction);
-				await executeWithRetry(store, "COMMIT");
-				if (transaction.saved) blocked.delete(input.account);
-				try {
-					transaction.afterCommit?.();
-				} catch {
-					return { ...result, error: "storage" };
-				}
-				return result;
-			} catch (error) {
-				transaction.onRollback?.();
-				store?.close();
-				store = undefined;
-				try {
-					if (statSync(path, { throwIfNoEntry: false }))
-						store = new DatabaseSync(path, { readOnly: true });
-					// A genuinely read-only store must still learn about refunds.
-					// Never retry a mutation or bypass a live writer on contention.
-					if (
-						!started &&
-						input.action === "sync" &&
-						(error as { errcode?: number }).errcode !== 5
-					) {
-						// Hold a read transaction across the request to exclude a
-						// fallback writer using BEGIN EXCLUSIVE.
-						if (locked && store)
-							store.exec("BEGIN; SELECT count(*) FROM sqlite_master");
-						if (locked && !store) await lockAlternate();
-						transaction.readOnly = true;
-						const checked = await run(
-							input,
-							signal,
-							store,
-							locked && (store || alternate) ? transaction : undefined,
-						);
-						if (transaction.saved) blocked.delete(input.account);
-						return { ...checked, error: "storage" };
-					}
-					const offline = await run({ ...input, action: "read" }, undefined, store);
-					return input.action === "read" ? offline : { ...offline, error: "storage" };
-				} catch {
-					return { state: "inactive", error: "storage" };
-				}
-			} finally {
-				alternate?.close();
-				guard?.close();
-				store?.close();
-			}
-		});
+		const job = (previous ?? Promise.resolve())
+			.then(() =>
+				withLicenseStore(
+					directory,
+					input.account,
+					(transaction) => run(input, signal, transaction),
+					blocked,
+				),
+			)
+			.catch((): LicenseResult => ({ state: "inactive", error: "storage" }));
 		pending.set(input.account, job);
 		try {
 			return await job;
