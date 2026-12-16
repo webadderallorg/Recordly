@@ -691,3 +691,20 @@ test("a retired signer can still learn about a refund without moving a seat", as
 	assert.equal((await older("sync")).state, "inactive");
 	assert.equal((await client("owner")("read")).state, "inactive");
 });
+
+test("an expired retry does not jump ahead of waiting buyers after restart", async (t) => {
+	const { db, order, advance } = setup(t);
+	db.issue({ ...order, payment: "payment_2", account: "other" });
+	const attempted = [];
+	const attempt = () =>
+		db.deliverNext(async ({ buyer }) => {
+			attempted.push(buyer);
+			if (buyer === order.account) throw Error("lookup failed");
+			return true;
+		});
+	await assert.rejects(attempt(), /lookup failed/);
+	advance();
+	assert.equal(await attempt(), true);
+	await assert.rejects(attempt(), /lookup failed/);
+	assert.deepEqual(attempted, [order.account, "other", order.account]);
+});

@@ -98,7 +98,8 @@ export function openRegistry(file, signingKey, now = Date.now) {
 				const at = now();
 				const next = db
 					.prepare(`SELECT orders.* FROM orders LEFT JOIN deliveries USING(payment)
-					WHERE emailed=0 AND state='paid' AND (retry_at IS NULL OR retry_at<=?) ORDER BY paid_at,payment LIMIT 1`)
+					WHERE emailed=0 AND state='paid' AND (retry_at IS NULL OR retry_at<=?)
+					ORDER BY COALESCE(retry_at, paid_at * 1000), paid_at, payment LIMIT 1`)
 					.get(at);
 				if (next)
 					db.prepare(
