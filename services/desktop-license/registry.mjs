@@ -203,7 +203,10 @@ export function openRegistry(file, signingKey, now = Date.now) {
 		) {
 			if (
 				!validId(account) ||
-				clientKey !== signingKeyId ||
+				typeof clientKey !== "string" ||
+				!/^[a-f0-9]{64}$/.test(clientKey) ||
+				!Number.isSafeInteger(featureAt) ||
+				featureAt <= 0 ||
 				account !== expectedAccount ||
 				typeof device !== "string" ||
 				!/^[a-f0-9]{64}$/.test(device) ||
@@ -215,6 +218,13 @@ export function openRegistry(file, signingKey, now = Date.now) {
 					.prepare(`SELECT payment,position,device,platform,transfer_id,updates_before FROM seats JOIN orders USING(payment)
 					WHERE owner=? AND state='paid' ORDER BY updates_before DESC,payment,position`)
 					.all(account);
+				const current = seats.find((s) => s.device === device);
+				// Older builds must still learn about refunds and transfers after a
+				// key rotation. Never mutate seats or issue proofs to those builds.
+				if (clientKey !== signingKeyId)
+					return action === "sync" && !current
+						? { account, state: "inactive" }
+						: { error: "invalid" };
 				const proof = () =>
 					sign(
 						null,
@@ -222,20 +232,13 @@ export function openRegistry(file, signingKey, now = Date.now) {
 						signingKey,
 					).toString("base64url");
 				if (action === "checkout") return { account, proof: proof() };
-				if (!seats.length && action === "sync")
-					return { account, state: "inactive", proof: proof() };
 				// One installation consumes at most one seat. Never move a seat on background sync.
-				const current = seats.find((s) => s.device === device);
 				// The build date guides seat selection only. The client still checks the signed cutoff.
 				const available = seats.find((s) => !s.device);
-				const uncovered =
-					current &&
-					Number.isSafeInteger(featureAt) &&
-					current.updates_before <= featureAt;
 				const covers = (s) => s.updates_before > featureAt;
+				const uncovered = current && !covers(current);
 				const sources = seats.filter(
-					(s) =>
-						s.device && s.device !== device && (!current || (uncovered && covers(s))),
+					(s) => s.device && s.device !== device && (!current || uncovered) && covers(s),
 				);
 				const transfers = sources.map((s) => ({
 					id: s.transfer_id,
@@ -250,7 +253,10 @@ export function openRegistry(file, signingKey, now = Date.now) {
 						: uncovered && available && covers(available)
 							? available
 							: (current ?? available);
-				if (!seat && !sources.length) return { account, error: "stale" };
+				if (!seat && !sources.length)
+					return action === "transfer"
+						? { account, error: "stale" }
+						: { account, state: "inactive", proof: proof() };
 				if (!seat)
 					return {
 						account,

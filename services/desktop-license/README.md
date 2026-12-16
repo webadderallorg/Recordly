@@ -21,3 +21,5 @@ Before enabling sales, deploy the matching license endpoint. Derive the account 
 Electron checks the production billing offer and signing compatibility before opening checkout. The hosted checkout handler must independently enforce sale availability, buyer eligibility and the quoted total for every request. A signing proof alone cannot authorize a sale.
 
 License requests must send `expectedAccount` and `signingKeyId`, the lowercase SHA-256 hex digest of the configured public key in SPKI DER format. Check both against the authenticated account and current signing key before selecting or moving any seat. This compatibility check does not replace authentication or signature verification.
+
+After key rotation, keep authenticated sync available for older builds. If the installation no longer has a paid assignment, return the account-bound inactive decision even on a signer mismatch. A mismatched key must never authorize a seat change or checkout. List and accept transfers only when the destination build predates the seat cutoff.

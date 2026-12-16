@@ -397,6 +397,7 @@ test("mismatched account requests cannot claim or transfer a seat", async (t) =>
 	const body = {
 		device: "a".repeat(64),
 		expectedAccount: "another",
+		featureAt: 1,
 		signingKeyId: createHash("sha256")
 			.update(publicKey.export({ type: "spki", format: "der" }))
 			.digest("hex"),
@@ -627,7 +628,7 @@ test("an incompatible signer cannot claim or move a paid seat", async (t) => {
 		async (_url, options) => Response.json(db.request(order.account, JSON.parse(options.body))),
 	);
 	const input = { account: order.account, token: "test" };
-	assert.equal((await request({ ...input, action: "sync" })).error, "invalid");
+	assert.equal((await request({ ...input, action: "sync" })).state, "inactive");
 	const owner = client("owner");
 	assert.equal((await owner("sync")).state, "active");
 	const transferId = (await client("target")("sync")).transfers[0].id;
@@ -662,4 +663,31 @@ test("failed atomic renewal preserves the existing signed fallback", async (t) =
 		mock.mock.restore();
 		syncBuiltinESMExports();
 	}
+});
+
+test("a seat expiring at the destination build cannot be offered or moved", async (t) => {
+	const { client } = setup(t);
+	const owner = client("owner");
+	const { updatesBefore } = await owner("sync");
+	const id = (await client("target")("sync")).transfers[0].id;
+	const newer = client("target", updatesBefore);
+	const result = await newer("sync");
+	assert.equal(result.state, "inactive");
+	assert.equal(result.transfers, undefined);
+	assert.equal((await newer("transfer", undefined, id)).error, "stale");
+	assert.equal((await owner("sync")).state, "active");
+});
+
+test("a retired signer can still learn about a refund without moving a seat", async (t) => {
+	const { client, db, order } = setup(t);
+	await client("owner")("sync");
+	const older = client("owner", undefined, async (_url, options) => {
+		const body = JSON.parse(options.body);
+		body.signingKeyId = "0".repeat(64);
+		return Response.json(db.request(order.account, body));
+	});
+	assert.equal((await older("sync")).state, "active");
+	db.setState(order.payment, "refunded");
+	assert.equal((await older("sync")).state, "inactive");
+	assert.equal((await client("owner")("read")).state, "inactive");
 });
