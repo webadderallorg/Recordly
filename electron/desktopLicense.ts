@@ -1,7 +1,6 @@
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import {
 	statSync,
-	truncateSync,
 	linkSync,
 	mkdirSync,
 	readFileSync,
@@ -10,7 +9,8 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { withAuthStorageTransaction } from "./authStorageTransactionLock.ts";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
 import type { LicenseInput, LicenseResult, LicenseStatus } from "../src/types/desktopLicense";
 
 type ClientInput = Omit<LicenseInput, "action"> & { action: LicenseInput["action"] | "checkout" };
@@ -76,17 +76,31 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 	const blocked = new Set<string>();
 	const pending = config.pending ?? new Map<string, Promise<LicenseResult>>();
 
-	async function run(input: ClientInput, signal?: AbortSignal): Promise<LicenseResult> {
+	async function run(
+		input: ClientInput,
+		signal?: AbortSignal,
+		store?: DatabaseSync,
+		transaction?: { saved: boolean },
+	): Promise<LicenseResult> {
 		const { account, action, transferId, token } = input;
 		const device = hash(installation + ":" + account);
 		const file = join(directory, hash(account) + ".receipt");
 		// A failed primary write can leave a signed replacement or a revocation here.
 		const fallback = file + ".revoked";
 		function inspect(receipt: string): LicenseStatus {
-			if (receipt.length > 4096 || !/^[\w-]+\.[\w-]+$/.test(receipt))
+			if (receipt.length > 4096 || !/^[\w-]+(?:\.[\w-]{86}){1,8}$/.test(receipt))
 				throw Error("Invalid receipt");
-			const [payload, signature] = receipt.split(".");
-			if (!verify(null, Buffer.from(payload), publicKey, Buffer.from(signature, "base64url")))
+			const [payload, ...signatures] = receipt.split(".");
+			if (
+				!signatures.some((signature) =>
+					verify(
+						null,
+						Buffer.from(payload),
+						publicKey,
+						Buffer.from(signature, "base64url"),
+					),
+				)
+			)
 				throw Error("Invalid signature");
 			const data = JSON.parse(Buffer.from(payload, "base64url").toString());
 			if (
@@ -117,8 +131,25 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 			}
 		}
 		const hasFallback = () => Boolean(statSync(fallback, { throwIfNoEntry: false }));
+		// If both atomic file destinations failed, keep using the transaction
+		// database as the authority. Never switch back to a stale file on restart.
+		const recovery = store?.prepare("SELECT decision FROM recovery WHERE id=1").get();
+		function recover(decision: string) {
+			if (!store) throw Error("No license transaction");
+			blocked.add(account);
+			store.prepare("INSERT OR REPLACE INTO recovery VALUES (1, ?)").run(decision);
+		}
 		function persist(status: LicenseStatus, receipt?: string): LicenseResult {
+			const result = save(status, receipt);
+			if (transaction) transaction.saved = true;
+			return result;
+		}
+		function save(status: LicenseStatus, receipt?: string): LicenseResult {
 			const decision = receipt ?? "revoked";
+			if (recovery) {
+				recover(decision);
+				return status;
+			}
 			let published = false;
 			try {
 				if (hasFallback()) {
@@ -127,7 +158,6 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					renameSync(fallback, file);
 				} else if (receipt) publish(file, receipt);
 				else rmSync(file, { force: true });
-				blocked.delete(account);
 				return status;
 			} catch {
 				// A locked primary must not override a downgrade or refund. A failed
@@ -135,35 +165,13 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				if (!published) {
 					try {
 						publish(fallback, decision);
-						published = true;
 					} catch {
-						// Never overwrite a signed receipt in place. Keep the previous
-						// grant if it cannot overstate coverage. Otherwise invalidate it.
-						if (receipt && "updatesBefore" in status) {
-							try {
-								const prior = inspect(
-									readFileSync(hasFallback() ? fallback : file, "utf8"),
-								);
-								if (
-									"updatesBefore" in prior &&
-									prior.updatesBefore <= status.updatesBefore
-								)
-									return { ...status, error: "storage" };
-							} catch {
-								/* Unknown coverage cannot supersede the new decision. */
-							}
-						}
-						for (const path of [fallback, file]) {
-							try {
-								truncateSync(path, 0);
-							} catch {
-								/* Storage may be read-only. */
-							}
-						}
+						// A narrower grant still covers older builds. Preserve its exact
+						// signed cutoff even if neither file can be atomically replaced.
+						recover(decision);
 					}
 				}
-				if (published) blocked.delete(account);
-				else blocked.add(account);
+
 				return { ...status, error: "storage" };
 			}
 		}
@@ -172,6 +180,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		if (action !== "checkout") {
 			try {
 				if (blocked.has(account)) cached = { state: "inactive", error: "storage" };
+				else if (recovery) cached = inspect(String(recovery.decision));
 				else {
 					const readGrant = (path: string) => inspect(readFileSync(path, "utf8"));
 					// Prefer the latest signed replacement. A revocation or a partial
@@ -292,6 +301,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				};
 			return saved;
 		} catch {
+			if (blocked.has(account)) return { state: "inactive", error: "storage" };
 			return { ...cached, error: cached.error ?? "unavailable" };
 		}
 	}
@@ -312,16 +322,52 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		if (input.action === "checkout") return run(input, signal);
 		const previous = pending.get(input.account);
 
-		// Serialize from request through persistence across processes. Otherwise an
-		// earlier server response can arrive last and overwrite a newer revocation.
-		// Retry failed writes via a fresh sync, never by replaying process-local grants.
-		const lock = join(directory, "transactions", hash(input.account));
-		const job = (previous ?? Promise.resolve())
-			.then(() => withAuthStorageTransaction(lock, () => run(input), { timeoutMs: 12000 }))
-			.catch(async (): Promise<LicenseResult> => {
-				const offline = await run({ ...input, action: "read" });
-				return input.action === "read" ? offline : { ...offline, error: "storage" };
-			});
+		// SQLite releases its OS lock on process exit, even if a PID is reused.
+		// Never hold up Electron's event loop waiting for another process.
+		const folder = join(directory, "transactions");
+		const path = join(folder, hash(input.account) + ".sqlite");
+		const job = (previous ?? Promise.resolve()).then(async (): Promise<LicenseResult> => {
+			let store: DatabaseSync | undefined;
+			try {
+				mkdirSync(folder, { recursive: true, mode: 0o700 });
+				store = new DatabaseSync(path);
+				const deadline = performance.now() + 12000;
+				for (;;) {
+					try {
+						store.exec("BEGIN IMMEDIATE");
+						break;
+					} catch (error) {
+						if (
+							(error as { errcode?: number }).errcode !== 5 ||
+							performance.now() >= deadline
+						)
+							throw error;
+						await delay(25);
+					}
+				}
+				store.exec(
+					"CREATE TABLE IF NOT EXISTS recovery (id INTEGER PRIMARY KEY, decision TEXT NOT NULL)",
+				);
+				const transaction = { saved: false };
+				const result = await run(input, signal, store, transaction);
+				store.exec("COMMIT");
+				if (transaction.saved) blocked.delete(input.account);
+				return result;
+			} catch {
+				store?.close();
+				store = undefined;
+				try {
+					if (statSync(path, { throwIfNoEntry: false }))
+						store = new DatabaseSync(path, { readOnly: true });
+					const offline = await run({ ...input, action: "read" }, undefined, store);
+					return input.action === "read" ? offline : { ...offline, error: "storage" };
+				} catch {
+					return { state: "inactive", error: "storage" };
+				}
+			} finally {
+				store?.close();
+			}
+		});
 		pending.set(input.account, job);
 		try {
 			return await job;

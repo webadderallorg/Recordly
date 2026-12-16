@@ -11,12 +11,16 @@ function digest(value) {
 }
 
 // Only the payment reconciler can issue orders or change their state.
-export function openRegistry(file, signingKey, now = Date.now) {
-	if (signingKey.type !== "private" || signingKey.asymmetricKeyType !== "ed25519")
-		throw Error("An Ed25519 signing key is required");
-	const signingKeyId = digest(
-		createPublicKey(signingKey).export({ type: "spki", format: "der" }),
-	);
+export function openRegistry(file, signingKey, now = Date.now, previousKeys = []) {
+	const keys = [signingKey, ...previousKeys];
+	if (keys.length > 8) throw Error("Too many desktop signers");
+	const signers = new Map();
+	for (const key of keys) {
+		if (key.type !== "private" || key.asymmetricKeyType !== "ed25519")
+			throw Error("An Ed25519 signing key is required");
+		const id = digest(createPublicKey(key).export({ type: "spki", format: "der" }));
+		signers.set(id, key);
+	}
 	const db = new DatabaseSync(file);
 	db.exec(`
 		PRAGMA foreign_keys = ON;
@@ -51,9 +55,9 @@ export function openRegistry(file, signingKey, now = Date.now) {
 		}
 	}
 	// Deterministic Ed25519 signatures let the delivery job retry without storing bearer links.
-	function giftToken(payment, position) {
+	function giftToken(payment, position, key = signingKey) {
 		const message = Buffer.from(JSON.stringify(["recordly.gift.v1", payment, position]));
-		return digest(sign(null, message, signingKey));
+		return digest(sign(null, message, key));
 	}
 	return {
 		close: () => db.close(),
@@ -122,9 +126,13 @@ export function openRegistry(file, signingKey, now = Date.now) {
 				)
 				.all(order.payment)
 				.map(({ position, gift_hash }) => {
-					const token = giftToken(order.payment, position);
-					if (digest(token) !== gift_hash) throw Error("Use the original gift signer");
-					return token;
+					// Existing orders predate key IDs. The stored hash identifies the
+					// exact token even across multiple rotations and retries.
+					for (const key of signers.values()) {
+						const token = giftToken(order.payment, position, key);
+						if (digest(token) === gift_hash) return token;
+					}
+					throw Error("Use the original gift signer");
 				});
 			const delivered = await send({
 				eligible,
@@ -222,7 +230,8 @@ export function openRegistry(file, signingKey, now = Date.now) {
 				const current = seats.find((s) => s.device === device);
 				// Older builds must still learn about refunds and transfers after a
 				// key rotation. Never mutate seats or issue proofs to those builds.
-				if (clientKey !== signingKeyId)
+				const signer = signers.get(clientKey);
+				if (!signer)
 					return action === "sync" && !current
 						? { account, state: "inactive" }
 						: { error: "invalid" };
@@ -230,7 +239,7 @@ export function openRegistry(file, signingKey, now = Date.now) {
 					sign(
 						null,
 						Buffer.from("recordly.desktop.checkout.v1:" + account + ":" + device),
-						signingKey,
+						signer,
 					).toString("base64url");
 				if (action === "checkout") return { account, proof: proof() };
 				// One installation consumes at most one seat. Never move a seat on background sync.
@@ -294,10 +303,13 @@ export function openRegistry(file, signingKey, now = Date.now) {
 					state: "active",
 					...(action === "transfer" && !selected ? { stale: true } : {}),
 					...(seat === current && transfers.length ? { transfers } : {}),
-					receipt:
-						payload +
-						"." +
-						sign(null, Buffer.from(payload), signingKey).toString("base64url"),
+					// A single shared receipt must remain usable after a rollback.
+					receipt: [
+						payload,
+						...Array.from(signers.values(), (key) =>
+							sign(null, Buffer.from(payload), key).toString("base64url"),
+						),
+					].join("."),
 				};
 			});
 		},
