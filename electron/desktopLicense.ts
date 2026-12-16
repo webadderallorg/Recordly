@@ -10,6 +10,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { withAuthStorageTransaction } from "./authStorageTransactionLock.ts";
 import type { LicenseInput, LicenseResult, LicenseStatus } from "../src/types/desktopLicense";
 
 type ClientInput = Omit<LicenseInput, "action"> & { action: LicenseInput["action"] | "checkout" };
@@ -68,7 +69,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		throw Error("Invalid license configuration");
 	const installation = deviceId(directory, config.storage);
 	const pending = config.pending ?? new Map<string, Promise<LicenseResult>>();
-	const unsaved = new Map<string, { status: LicenseStatus; receipt?: string }>();
+
 	async function run(input: ClientInput, signal?: AbortSignal): Promise<LicenseResult> {
 		const { account, action, transferId, token } = input;
 		const device = hash(installation + ":" + account);
@@ -118,10 +119,9 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					rmSync(file, { force: true });
 					rmSync(revoked, { force: true });
 				}
-				unsaved.delete(account);
+
 				return status;
 			} catch {
-				unsaved.set(account, { status, receipt });
 				const failed: LicenseResult = { ...status, error: "storage" };
 				// Preserve a readable older grant if the failed update only extended coverage.
 				if (receipt && "updatesBefore" in status) {
@@ -140,24 +140,22 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					try {
 						truncateSync(file, 0);
 					} catch {
-						/* Storage is entirely unavailable. Keep retrying below. */
+						/* Storage is entirely unavailable. A fresh sync is required. */
 					}
 				}
 				return failed;
 			}
 		}
-		const retry = unsaved.get(account);
+
 		let cached: LicenseResult = { state: "inactive" };
 		if (action !== "checkout") {
-			if (retry) cached = persist(retry.status, retry.receipt);
-			else
-				try {
-					cached = statSync(revoked, { throwIfNoEntry: false })
-						? persist({ state: "inactive" })
-						: inspect(readFileSync(file, "utf8"));
-				} catch {
-					/* No valid grant on this installation. */
-				}
+			try {
+				cached = statSync(revoked, { throwIfNoEntry: false })
+					? persist({ state: "inactive" })
+					: inspect(readFileSync(file, "utf8"));
+			} catch {
+				/* No valid grant on this installation. */
+			}
 			if (action === "read") return cached;
 		}
 		if (!devSecret && !token) return { ...cached, error: cached.error ?? "unavailable" };
@@ -284,7 +282,13 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		if (input.action === "checkout") return run(input, signal);
 		const previous = pending.get(input.account);
 
-		const job = (previous ?? Promise.resolve()).then(() => run(input));
+		// Serialize from request through persistence across processes. Otherwise an
+		// earlier server response can arrive last and overwrite a newer revocation.
+		// Retry failed writes via a fresh sync, never by replaying process-local grants.
+		const lock = join(directory, "transactions", hash(input.account));
+		const job = (previous ?? Promise.resolve())
+			.then(() => withAuthStorageTransaction(lock, () => run(input), { timeoutMs: 12000 }))
+			.catch((): LicenseResult => ({ state: "inactive", error: "storage" }));
 		pending.set(input.account, job);
 		try {
 			return await job;

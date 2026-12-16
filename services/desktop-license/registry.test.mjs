@@ -92,7 +92,8 @@ test("only an explicit, current transfer can move a seat, even with the old devi
 	const a = client("a"),
 		b = client("b"),
 		c = client("c");
-	const [first, second, third] = await Promise.all([a("sync"), b("sync"), c("sync")]);
+	const first = await a("sync");
+	const [second, third] = await Promise.all([b("sync"), c("sync")]);
 	assert.equal(first.state, "active");
 	assert.equal(second.state, "elsewhere");
 	assert.equal(third.state, "elsewhere");
@@ -132,7 +133,10 @@ test("copied and modified signed receipts do not grant access", async (t) => {
 		Buffer.from(JSON.stringify(fake)).toString("base64url") + "." + sig,
 	);
 	assert.equal((await client("a")("read")).state, "inactive");
-	assert.deepEqual(readdirSync(join(root, "a")).length, 2);
+	assert.deepEqual(
+		readdirSync(join(root, "a")).filter((name) => name !== "transactions").length,
+		2,
+	);
 });
 test("disputes suspend, reversal restores, and refunds revoke on next sync", async (t) => {
 	const { client, order, db } = setup(t);
@@ -450,7 +454,54 @@ test("restoration never publishes a new receipt under a surviving revocation mar
 	assert.throws(() => readFileSync(file), { code: "ENOENT" });
 	rmSync(marker, { recursive: true });
 	writeFileSync(marker, "revoked");
-	assert.equal((await app("read")).state, "active");
+	assert.equal((await app("sync")).state, "active");
 	assert.throws(() => readFileSync(marker), { code: "ENOENT" });
 	assert.equal((await client("one")("read")).state, "active");
+});
+
+test("independent clients sharing a profile cannot persist a late grant after a refund", async (t) => {
+	const { db, client, order, root } = setup(t);
+	const requested = Promise.withResolvers();
+	const release = Promise.withResolvers();
+	const slow = client("shared", undefined, async (_url, options) => {
+		const decision = db.request(order.account, JSON.parse(options.body));
+		requested.resolve();
+		await release.promise;
+		return Response.json(decision);
+	});
+	const first = slow("sync");
+	await requested.promise;
+	db.setState(order.payment, "refunded");
+	const second = client("shared")("sync");
+	const locks = join(root, "shared", "transactions");
+	const queue = join(locks, readdirSync(locks)[0]);
+	try {
+		await t.waitFor(
+			() =>
+				assert.equal(
+					readdirSync(queue).filter((name) => name.endsWith(".ticket")).length,
+					2,
+				),
+			{ timeout: 2000, interval: 10 },
+		);
+	} finally {
+		release.resolve();
+	}
+	assert.equal((await first).state, "active");
+	assert.equal((await second).state, "inactive");
+	assert.equal((await client("shared")("read")).state, "inactive");
+});
+
+test("a failed write in another client cannot replay an old receipt on read", async (t) => {
+	const { db, client, order, receipt } = setup(t);
+	const a = client("shared");
+	await a("sync");
+	const file = receipt("shared");
+	rmSync(file);
+	mkdirSync(file);
+	assert.equal((await a("sync")).error, "storage");
+	rmSync(file, { recursive: true });
+	db.setState(order.payment, "refunded");
+	assert.equal((await client("shared")("sync")).state, "inactive");
+	assert.equal((await a("read")).state, "inactive");
 });
