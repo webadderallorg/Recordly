@@ -28,6 +28,7 @@ function Fixture() {
 						id: "screen",
 						label: "Main video",
 						filmstripPath: screenPath,
+						durationMs: 4000,
 						thumbnailUrl: details.screen?.image,
 						selected: true,
 					},

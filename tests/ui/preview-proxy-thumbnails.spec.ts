@@ -12,7 +12,7 @@ async function thumbnailPixel(thumbnail: Locator) {
 	});
 }
 
-test("proxy thumbnails skip a black opening and reuse cached filmstrip frames on hover", async ({
+test("proxy thumbnails cycle at rest on hover and only sample on intent when cold", async ({
 	page,
 }) => {
 	// Mount the real menu, metadata hook and decoder without preparing an actual proxy.
@@ -26,8 +26,11 @@ test("proxy thumbnails skip a black opening and reuse cached filmstrip frames on
 		Object.defineProperty(HTMLMediaElement.prototype, "currentTime", {
 			...currentTime,
 			set(time) {
-				if (!this.isConnected && this.src.includes("proxy-black-intro"))
+				if (!this.isConnected && this.src.includes("proxy-black-intro")) {
 					seeks.push({ url: this.src, time });
+					// Leave with a real pending seek; if not aborted, it holds the shared queue.
+					if (window.blockThumbnailSeeks && this.src.endsWith("?camera")) return;
+				}
 				currentTime.set!.call(this, time);
 			},
 		});
@@ -60,26 +63,60 @@ test("proxy thumbnails skip a black opening and reuse cached filmstrip frames on
 	];
 	expect(await page.evaluate(() => window.getThumbnailSeeks())).toEqual(expectedSeeks);
 
-	// Moving over a cached thumbnail changes its image but never seeks a video.
-	await main.hover({ position: { x: 52, y: 10 } });
-	await expect(main).not.toHaveAttribute("src", poster);
-	expect((await thumbnailPixel(main))[2]).toBeGreaterThan(100);
+	// The warm thumbnail loops through its cached images with a stationary pointer.
+	await main.hover();
+	await expect(main).toHaveAttribute("src", cachedFrames[3]);
+	await expect(main).toHaveAttribute("src", cachedFrames[1]);
 	await dialog.getByText("Main video", { exact: true }).hover();
 	await expect(main).toHaveAttribute("src", poster);
 	expect(await page.evaluate(() => window.getThumbnailSeeks())).toEqual(expectedSeeks);
 
+	const webcamPoster = (await webcam.getAttribute("src"))!;
+	const seekCount = () => page.evaluate(() => window.getThumbnailSeeks().length);
 	await page.emulateMedia({ reducedMotion: "reduce" });
-	await main.hover({ position: { x: 52, y: 10 } });
-	await expect(main).toHaveAttribute("src", poster);
+	await webcam.hover();
+	await expect(webcam).toHaveAttribute("src", webcamPoster);
+	// A dwell longer than hover intent and a frame step must not decode anything.
+	await page.waitForTimeout(500);
+	expect(await seekCount()).toBe(expectedSeeks.length);
+
+	const webcamLabel = dialog.getByText("Webcam", { exact: true });
+	await webcamLabel.hover();
+	await page.emulateMedia({ reducedMotion: "no-preference" });
+	await page.evaluate(() => {
+		window.blockThumbnailSeeks = true;
+	});
+	await webcam.hover();
+	await expect.poll(seekCount).toBe(expectedSeeks.length + 1);
+	await webcamLabel.hover();
+	await expect(webcam).toHaveAttribute("src", webcamPoster);
+	await page.evaluate(() => {
+		window.blockThumbnailSeeks = false;
+	});
+
+	// Re-entry must not wait for the canceled seek to hit its eight-second timeout.
+	await webcam.hover();
+	await expect(webcam).not.toHaveAttribute("src", webcamPoster, { timeout: 4000 });
+	await expect(webcam).toHaveAttribute("src", webcamPoster, { timeout: 2000 });
+	const completedSeeks = await seekCount();
+	// One abandoned seek + four samples; the 50% poster is already cached.
+	expect(completedSeeks).toBe(expectedSeeks.length + 5);
+	await webcamLabel.hover();
+	await expect(webcam).toHaveAttribute("src", webcamPoster);
+	await webcam.hover();
+	await expect(webcam).not.toHaveAttribute("src", webcamPoster);
+	expect(await seekCount()).toBe(completedSeeks);
+
 	await page.keyboard.press("Escape");
 	await expect(dialog).toHaveCount(0);
 	await trigger.click();
-	await expect(webcam).toBeVisible();
-	expect(await page.evaluate(() => window.getThumbnailSeeks())).toEqual(expectedSeeks);
+	await expect(webcam).toHaveAttribute("src", webcamPoster);
+	expect(await seekCount()).toBe(completedSeeks);
 });
 
 declare global {
 	interface Window {
+		blockThumbnailSeeks?: boolean;
 		getThumbnailSeeks(): { url: string; time: number }[];
 	}
 }

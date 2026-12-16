@@ -1,6 +1,6 @@
 import { Checkbox, Label, Separator } from "@heroui/react";
 import { LayersMinimalisticIcon } from "@solar-icons/react/linear/layers-minimalistic";
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ArrowClockwise, DotsThree, FilmStrip, WarningCircleIcon } from "@/components/ui/icons";
@@ -10,7 +10,10 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useI18n } from "@/contexts/I18nContext";
 import { isPreviewProxyProfile, type PreviewProxyProfile } from "@/lib/preview-proxy/profile";
 
-import { peekFilmstripFrames } from "../timeline/components/filmstrip/frameCache";
+import {
+	extractFilmstripHover,
+	peekFilmstripHover,
+} from "../timeline/components/filmstrip/frameCache";
 
 export type PreviewProxySource = {
 	id: string;
@@ -18,6 +21,7 @@ export type PreviewProxySource = {
 	dimensions?: string | null;
 	thumbnailUrl?: string | null;
 	filmstripPath?: string;
+	durationMs?: number;
 	selected: boolean;
 	ready?: boolean;
 	failed?: boolean;
@@ -40,39 +44,78 @@ type Props = {
 	onUseOriginal: () => void;
 };
 
-function SourceThumbnail({ poster, path }: { poster?: string | null; path?: string }) {
-	const cachedOnHover = useRef<string[]>([]);
-	const [scrubbed, setScrubbed] = useState<string>();
-	const image = scrubbed ?? poster;
+function SourceThumbnail({
+	poster,
+	path,
+	durationMs,
+	enabled,
+}: {
+	poster?: string | null;
+	path?: string;
+	durationMs?: number;
+	enabled: boolean;
+}) {
+	const [hovering, setHovering] = useState(false);
+	const [frame, setFrame] = useState<string>();
+	const image = (enabled && hovering && frame) || poster;
+
+	useEffect(() => {
+		if (!path || !enabled || !hovering) return;
+		const motion = matchMedia("(prefers-reduced-motion: reduce)");
+		if (motion.matches) return;
+		const controller = new AbortController();
+		let loadTimer: ReturnType<typeof setTimeout> | undefined;
+		let cycle: ReturnType<typeof setInterval> | undefined;
+		const play = (images: string[]) => {
+			if (controller.signal.aborted || images.length < 2) return;
+			clearInterval(cycle);
+			let index = 0;
+			setFrame(images[index]);
+			// More cached frames means shorter steps, not skipping over the strip.
+			const stepMs = Math.max(17, Math.min(250, Math.round(1600 / images.length)));
+			cycle = setInterval(() => {
+				index = (index + 1) % images.length;
+				setFrame(images[index]);
+			}, stepMs);
+		};
+		const cached = peekFilmstripHover(path, durationMs);
+		play(cached.images);
+		if (cached.needsSamples) {
+			// Ignore drive-by pointer movement; a cold strip is only decoded on hover intent.
+			loadTimer = setTimeout(() => {
+				void extractFilmstripHover(path, controller.signal, durationMs)
+					.then(play)
+					.catch(() => undefined);
+			}, 160);
+		}
+		const stop = () => {
+			controller.abort();
+			clearTimeout(loadTimer);
+			clearInterval(cycle);
+		};
+		const onMotionChange = () => {
+			if (motion.matches) {
+				stop();
+				setFrame(undefined);
+			}
+		};
+		motion.addEventListener("change", onMotionChange);
+		return () => {
+			stop();
+			motion.removeEventListener("change", onMotionChange);
+		};
+	}, [durationMs, enabled, hovering, path]);
 
 	return (
 		<span
 			aria-hidden="true"
 			className="grid h-8 w-14 shrink-0 place-items-center overflow-hidden rounded-md bg-foreground/5"
 			onPointerEnter={(event) => {
-				if (
-					!path ||
-					event.pointerType !== "mouse" ||
-					matchMedia("(prefers-reduced-motion: reduce)").matches
-				)
-					return;
-				// Cache inspection only: no video seeks, timers or extra decoding on hover.
-				cachedOnHover.current = [
-					...new Set(peekFilmstripFrames(path).map((frame) => frame.image)),
-				];
-			}}
-			onPointerMove={(event) => {
-				const frames = cachedOnHover.current;
-				if (frames.length < 2) return;
-				const { left, width } = event.currentTarget.getBoundingClientRect();
-				const fraction = Math.max(0, Math.min(1, (event.clientX - left) / width));
-				setScrubbed(
-					frames[Math.min(frames.length - 1, Math.floor(fraction * frames.length))],
-				);
+				if (event.pointerType === "mouse") setHovering(true);
 			}}
 			onPointerLeave={() => {
-				cachedOnHover.current = [];
-				setScrubbed(undefined);
+				setHovering(false);
+				setFrame(undefined);
 			}}
 		>
 			{image ? (
@@ -92,10 +135,14 @@ function SourceThumbnail({ poster, path }: { poster?: string | null; path?: stri
 
 function ProxySourceRow({
 	source,
+	open,
 	disabled,
 	onSelectSource,
 	onRegenerate,
-}: Pick<Props, "disabled" | "onSelectSource" | "onRegenerate"> & { source: PreviewProxySource }) {
+}: Pick<Props, "disabled" | "onSelectSource" | "onRegenerate"> & {
+	source: PreviewProxySource;
+	open: boolean;
+}) {
 	const { t } = useI18n();
 	const regenerate = t("editor.playback.proxy.regenerate", "Regenerate proxy");
 	const original = t("editor.playback.proxy.source", "Original");
@@ -118,6 +165,8 @@ function ProxySourceRow({
 						key={source.filmstripPath}
 						poster={source.thumbnailUrl}
 						path={source.filmstripPath}
+						durationMs={source.durationMs}
+						enabled={open}
 					/>
 					<span className="min-w-0">
 						<Label className="block truncate text-xs font-medium" title={source.label}>
@@ -259,6 +308,7 @@ export function PreviewProxyControl(props: Props) {
 							<ProxySourceRow
 								key={source.id}
 								source={source}
+								open={open}
 								disabled={disabled || preparing}
 								onSelectSource={props.onSelectSource}
 								onRegenerate={props.onRegenerate}

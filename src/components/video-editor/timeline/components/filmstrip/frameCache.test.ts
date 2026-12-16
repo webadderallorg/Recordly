@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	extractFilmstrip,
+	extractFilmstripHover,
 	extractFilmstripPoster,
 	peekFilmstripFrames,
+	peekFilmstripHover,
 	peekFilmstripPoster,
 } from "./frameCache";
 
@@ -79,6 +81,20 @@ describe("preview proxy posters", () => {
 		expect(await extractFilmstripPoster(path, signal)).toBe("green");
 		expect(await extractFilmstripPoster(path, signal)).toBe("green");
 		expect(rendered).toEqual([0, 2]);
+		expect(decoderCount()).toBe(2);
+	});
+
+	it("fills a clustered cache on hover, keeps chronological frames, and reuses them", async () => {
+		const { decoderCount } = simulateDecoder();
+		const path = "cluster.webm";
+		const signal = new AbortController().signal;
+		await extractFilmstrip(path, [950, 1050, 2000], signal);
+		expect(peekFilmstripHover(path, 4000)).toEqual({
+			images: ["black", "green"],
+			needsSamples: true,
+		});
+		expect(await extractFilmstripHover(path, signal, 4000)).toEqual(["black", "green", "blue"]);
+		expect(await extractFilmstripHover(path, signal, 4000)).toEqual(["black", "green", "blue"]);
 		expect(decoderCount()).toBe(2);
 	});
 

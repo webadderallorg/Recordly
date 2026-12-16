@@ -4,16 +4,19 @@ import { getRenderableVideoUrl } from "@/lib/assetPath";
 let queue: Promise<unknown> = Promise.resolve();
 const frames = new Map<string, string>();
 const MAX_CACHED_FRAMES = 256;
+const HOVER_SAMPLE_FRACTIONS = [0.08, 0.29, 0.5, 0.71, 0.92];
+const hoverSampleTimes = new Map<string, number[]>();
 
 type CachedFrame = { timeMs: number; image: string };
 
-export function peekFilmstripFrames(path: string): CachedFrame[] {
+export function peekFilmstripFrames(path: string, includeOpening = false): CachedFrame[] {
 	const prefix = `${path}:`;
 	const matching: CachedFrame[] = [];
 	for (const [key, image] of frames) {
 		if (!key.startsWith(prefix)) continue;
 		const time = key.slice(prefix.length);
-		if (/^\d+$/.test(time) && Number(time) > 0) matching.push({ timeMs: Number(time), image });
+		if (/^\d+$/.test(time) && (includeOpening || Number(time) > 0))
+			matching.push({ timeMs: Number(time), image });
 	}
 	return matching.sort((left, right) => left.timeMs - right.timeMs);
 }
@@ -32,6 +35,26 @@ export function peekFilmstripPoster(path: string, durationMs?: number): string |
 			)[0]?.image;
 	}
 	return matching[Math.floor(matching.length / 2)]?.image;
+}
+
+export function peekFilmstripHover(path: string, durationMs?: number) {
+	const cached = peekFilmstripFrames(path, true);
+	const images = [...new Set(cached.map(({ image }) => image))];
+	const spansClip =
+		!durationMs ||
+		(cached[0]?.timeMs <= durationMs * 0.2 &&
+			cached[cached.length - 1]?.timeMs >= durationMs * 0.8);
+	// A zoomed timeline can have many frames, but only from a tiny part of the clip.
+	return { images, needsSamples: images.length < 2 || !spansClip };
+}
+
+export async function extractFilmstripHover(
+	path: string,
+	signal: AbortSignal,
+	durationMs?: number,
+) {
+	await decodeFilmstrip(path, "hover", signal, durationMs);
+	return signal.aborted ? [] : peekFilmstripHover(path, durationMs).images;
 }
 
 function waitForVideo(video: HTMLVideoElement, event: string, signal: AbortSignal) {
@@ -77,7 +100,7 @@ export async function extractFilmstripPoster(
 
 function decodeFilmstrip(
 	path: string,
-	request: number[] | "midpoint",
+	request: number[] | "midpoint" | "hover",
 	signal: AbortSignal,
 	durationMs?: number,
 ): Promise<string[]> {
@@ -88,6 +111,14 @@ function decodeFilmstrip(
 			// A timeline job may have provided a usable frame while this was queued.
 			const cached = peekFilmstripPoster(path, durationMs);
 			if (cached) return [cached];
+		} else if (request === "hover") {
+			const cached = peekFilmstripHover(path, durationMs);
+			if (!cached.needsSamples) return cached.images;
+			// Static footage can have a fully cached strip but only one distinct image.
+			const sampled = hoverSampleTimes
+				.get(path)
+				?.map((timeMs) => frames.get(cacheKey(timeMs)));
+			if (sampled?.every((frame) => frame !== undefined)) return sampled;
 		} else {
 			const cached = request.map((timeMs) => frames.get(cacheKey(timeMs)));
 			if (cached.every((frame) => frame !== undefined)) return cached;
@@ -108,9 +139,15 @@ function decodeFilmstrip(
 			const loaded = waitForVideo(video, "loadeddata", signal);
 			video.src = url;
 			await loaded;
-			if (request === "midpoint" && (!Number.isFinite(video.duration) || video.duration <= 0))
+			const lengthMs = video.duration * 1000;
+			if (typeof request === "string" && (!Number.isFinite(lengthMs) || lengthMs <= 0))
 				return [];
-			const times = request === "midpoint" ? [video.duration * 500] : request;
+			const times =
+				request === "midpoint"
+					? [lengthMs / 2]
+					: request === "hover"
+						? HOVER_SAMPLE_FRACTIONS.map((fraction) => fraction * lengthMs)
+						: request;
 			const result: string[] = [];
 			for (let index = 0; index < times.length; index++) {
 				if (signal.aborted) return [];
@@ -126,6 +163,7 @@ function decodeFilmstrip(
 					video.currentTime = time;
 					await sought;
 				}
+				if (signal.aborted) return [];
 				// Some non-seekable sources silently reset to zero; don't show misleading copies.
 				if (Math.abs(video.currentTime - time) > 0.12)
 					throw new Error("Source does not support accurate seeking");
@@ -146,6 +184,11 @@ function decodeFilmstrip(
 				frames.set(key, frame);
 				if (frames.size > MAX_CACHED_FRAMES) frames.delete(frames.keys().next().value!);
 				result.push(frame);
+			}
+			if (request === "hover") {
+				hoverSampleTimes.set(path, times);
+				if (hoverSampleTimes.size > 32)
+					hoverSampleTimes.delete(hoverSampleTimes.keys().next().value!);
 			}
 			return result;
 		} finally {

@@ -2,7 +2,7 @@
 
 Related issue: [#1432](https://github.com/webadderallorg/Recordly/issues/1432), proxy preview only.
 
-In an open local project, open **Proxy** beside **Crop**. Choose **720p** (default) or **540p Fast**, and select the main video, the webcam, or both. The source rows show thumbnails when available and the original dimensions. Recordly joins imported clips into the main video; timeline cuts aren't separate source files.
+In an open local project, open **Proxy** beside **Crop**. Choose **720p** (default) or **540p Fast**, and select the main video, the webcam, or both. The source rows show a representative midpoint thumbnail when available and the original dimensions. Hover a thumbnail to loop through its filmstrip; if it isn't cached, Recordly samples a few frames across the source without disturbing playback. The thumbnail stays still with reduced motion. Recordly joins imported clips into the main video; timeline cuts aren't separate source files.
 
 **Prepare preview proxies** encodes only the selected sources, one at a time. If playback is paused, each prepared source can switch immediately at the current playhead, without waiting for the other. The **Use preview proxies** switch only changes which video is displayed. Use the source’s actions menu to regenerate an existing proxy. Neither the cache paths nor the active toggle are written into the project.
 

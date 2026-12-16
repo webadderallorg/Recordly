@@ -174,11 +174,13 @@ export function EditorPreviewPanel(props: Props) {
 	const proxy = useEditorPreviewProxy(screenPath, webcamPath);
 	const [proxyMenuOpen, setProxyMenuOpen] = useState(false);
 	const screenDuration = proxy.original?.duration ?? videoPlaybackRef.current?.video?.duration;
+	const screenDurationMs =
+		screenDuration && Number.isFinite(screenDuration) ? screenDuration * 1000 : undefined;
 	const sourceDetails = useProxySourceDetails(
 		proxyMenuOpen,
 		screenPath,
 		webcamPath,
-		screenDuration && Number.isFinite(screenDuration) ? screenDuration * 1000 : undefined,
+		screenDurationMs,
 	);
 	const sourceDimensions = getSourceVideoDimensions(videoPlaybackRef.current);
 	function screenSwitch() {
@@ -219,6 +221,7 @@ export function EditorPreviewPanel(props: Props) {
 						: undefined,
 				thumbnailUrl: details?.image,
 				filmstripPath: (id === "screen" ? screenPath : webcamPath) ?? undefined,
+				durationMs: id === "screen" ? screenDurationMs : undefined,
 				selected: proxy.selected[id],
 				ready: proxy.isReady(id),
 				failed: proxy.isFailed(id),
