@@ -67,6 +67,9 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		featureAt <= 0
 	)
 		throw Error("Invalid license configuration");
+	const signingKeyId = createHash("sha256")
+		.update(publicKey.export({ format: "der", type: "spki" }))
+		.digest("hex");
 	const installation = deviceId(directory, config.storage);
 	// A negative decision that could not reach disk still overrides this
 	// process's cached grant until a fresh service decision is persisted.
@@ -134,17 +137,27 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 						publish(fallback, decision);
 						published = true;
 					} catch {
-						try {
-							writeFileSync(fallback, decision, { mode: 0o600, flush: true });
-							published = true;
-						} catch {
-							// With no writable path, fail closed until this client can resync.
-							for (const path of [fallback, file]) {
-								try {
-									truncateSync(path, 0);
-								} catch {
-									/* Storage may be read-only. */
-								}
+						// Never overwrite a signed receipt in place. Keep the previous
+						// grant if it cannot overstate coverage. Otherwise invalidate it.
+						if (receipt && "updatesBefore" in status) {
+							try {
+								const prior = inspect(
+									readFileSync(hasFallback() ? fallback : file, "utf8"),
+								);
+								if (
+									"updatesBefore" in prior &&
+									prior.updatesBefore <= status.updatesBefore
+								)
+									return { ...status, error: "storage" };
+							} catch {
+								/* Unknown coverage cannot supersede the new decision. */
+							}
+						}
+						for (const path of [fallback, file]) {
+							try {
+								truncateSync(path, 0);
+							} catch {
+								/* Storage may be read-only. */
 							}
 						}
 					}
@@ -197,6 +210,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 								? "Windows"
 								: "Linux",
 					transferId: action === "transfer" ? transferId : undefined,
+					signingKeyId,
 					expectedAccount: account,
 					account: devSecret ? account : undefined,
 				}),

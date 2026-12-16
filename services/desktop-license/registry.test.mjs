@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, sign } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -57,6 +58,7 @@ function setup(t, devices = 1, amountCents = 6900) {
 		root,
 		receipt,
 		privateKey,
+		publicKey,
 		advance: () => {
 			clock += 60000;
 		},
@@ -391,8 +393,14 @@ test("checkout verifies signing compatibility without assigning a seat", async (
 });
 
 test("mismatched account requests cannot claim or transfer a seat", async (t) => {
-	const { db, client, order } = setup(t);
-	const body = { device: "a".repeat(64), expectedAccount: "another" };
+	const { db, client, order, publicKey } = setup(t);
+	const body = {
+		device: "a".repeat(64),
+		expectedAccount: "another",
+		signingKeyId: createHash("sha256")
+			.update(publicKey.export({ type: "spki", format: "der" }))
+			.digest("hex"),
+	};
 	assert.equal(db.request(order.account, { ...body, action: "sync" }).error, "invalid");
 	assert.equal((await client("owner")("sync")).state, "active");
 	const next = client("other");
@@ -604,4 +612,54 @@ test("a locked primary cannot expose an obsolete signed fallback during renewal 
 	db.setState(order.payment, "refunded");
 	await app("sync");
 	assert.equal((await client("shared")("read")).state, "inactive");
+});
+
+test("an incompatible signer cannot claim or move a paid seat", async (t) => {
+	const { db, client, order, root } = setup(t);
+	const wrong = generateKeyPairSync("ed25519").publicKey;
+	const request = createLicenseClient(
+		{
+			directory: join(root, "wrong"),
+			featureAt: 1,
+			endpoint: "https://example.invalid",
+			publicKey: wrong.export({ format: "pem", type: "spki" }),
+		},
+		async (_url, options) => Response.json(db.request(order.account, JSON.parse(options.body))),
+	);
+	const input = { account: order.account, token: "test" };
+	assert.equal((await request({ ...input, action: "sync" })).error, "invalid");
+	const owner = client("owner");
+	assert.equal((await owner("sync")).state, "active");
+	const transferId = (await client("target")("sync")).transfers[0].id;
+	assert.equal((await request({ ...input, action: "transfer", transferId })).error, "invalid");
+	assert.equal((await owner("sync")).state, "active");
+});
+
+test("failed atomic renewal preserves the existing signed fallback", async (t) => {
+	const { client, order, db, receipt } = setup(t);
+	const app = client("shared");
+	await app("sync");
+	const file = receipt("shared");
+	rmSync(file);
+	mkdirSync(file);
+	const old = await app("sync");
+	const fallback = file + ".revoked";
+	const original = readFileSync(fallback);
+	db.issue({ ...order, payment: "later", paidAt: Date.UTC(2025, 2, 1) / 1000 });
+	const rename = fs.renameSync;
+	const mock = t.mock.method(fs, "renameSync", (from, to) => {
+		if (to === fallback) throw Error("atomic replacement unavailable");
+		return rename(from, to);
+	});
+	syncBuiltinESMExports();
+	try {
+		const renewed = await client("shared", old.updatesBefore)("sync");
+		assert.equal(renewed.error, "storage");
+		assert.ok(renewed.updatesBefore > old.updatesBefore);
+		assert.deepEqual(readFileSync(fallback), original);
+		assert.equal((await app("read")).updatesBefore, old.updatesBefore);
+	} finally {
+		mock.mock.restore();
+		syncBuiltinESMExports();
+	}
 });

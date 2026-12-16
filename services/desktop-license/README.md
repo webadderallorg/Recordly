@@ -19,3 +19,5 @@ The authenticated status must advertise `desktopOffer: "usd69-v1"`. A verified r
 Before enabling sales, deploy the matching license endpoint. Derive the account from the verified bearer token and reject a mismatched `expectedAccount` before changing assignments. Include the authenticated `account` on inactive, elsewhere and stale replies. The read-only `checkout` license action returns that account and the device-bound proof without assigning a seat. An active reply may also list transfer choices when the current seat does not cover the build.
 
 Electron checks the production billing offer and signing compatibility before opening checkout. The hosted checkout handler must independently enforce sale availability, buyer eligibility and the quoted total for every request. A signing proof alone cannot authorize a sale.
+
+License requests must send `expectedAccount` and `signingKeyId`, the lowercase SHA-256 hex digest of the configured public key in SPKI DER format. Check both against the authenticated account and current signing key before selecting or moving any seat. This compatibility check does not replace authentication or signature verification.

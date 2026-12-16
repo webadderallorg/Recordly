@@ -1,4 +1,4 @@
-import { createHash, randomBytes, sign } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, sign } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { desktopQuote } from "../../src/components/billing/pricingOffer.ts";
 
@@ -14,6 +14,9 @@ function digest(value) {
 export function openRegistry(file, signingKey, now = Date.now) {
 	if (signingKey.type !== "private" || signingKey.asymmetricKeyType !== "ed25519")
 		throw Error("An Ed25519 signing key is required");
+	const signingKeyId = digest(
+		createPublicKey(signingKey).export({ type: "spki", format: "der" }),
+	);
 	const db = new DatabaseSync(file);
 	db.exec(`
 		PRAGMA foreign_keys = ON;
@@ -186,10 +189,22 @@ export function openRegistry(file, signingKey, now = Date.now) {
 				};
 			});
 		},
-		request(account, { action, device, transferId, platform, featureAt, expectedAccount }) {
+		request(
+			account,
+			{
+				action,
+				device,
+				transferId,
+				platform,
+				featureAt,
+				expectedAccount,
+				signingKeyId: clientKey,
+			},
+		) {
 			if (
 				!validId(account) ||
-				(expectedAccount !== undefined && account !== expectedAccount) ||
+				clientKey !== signingKeyId ||
+				account !== expectedAccount ||
 				typeof device !== "string" ||
 				!/^[a-f0-9]{64}$/.test(device) ||
 				!["sync", "transfer", "checkout"].includes(action)
