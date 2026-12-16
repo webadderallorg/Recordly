@@ -21,6 +21,11 @@ declare namespace NodeJS {
 	}
 }
 
+interface NativePreviewBackend {
+	backend: "ffmpeg-vaapi" | "ffmpeg-cpu";
+	fallback?: "vaapi-unavailable" | "vaapi-failed" | "vaapi-incompatible";
+}
+
 // Used in Renderer process, expose in `preload.ts`
 interface NativeCaptureDiagnostics {
 	backend: "windows-wgc" | "mac-screencapturekit" | "browser-store" | "ffmpeg";
@@ -1031,6 +1036,8 @@ interface Window {
 		}>;
 		writePreviewProxy?: (id: string, position: number, chunk: Uint8Array) => Promise<void>;
 		finishPreviewProxy?: (id: string, keep: boolean) => Promise<{ url?: string }>;
+		transcodeNativePreviewProxy?: (id: string) => Promise<NativePreviewBackend>;
+		getPreviewProxyProgress?: (id: string) => Promise<number>;
 		inspectMediaPreview?: (previewUrl: string) => Promise<
 			| {
 					success: true;

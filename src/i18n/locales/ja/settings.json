@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "プレビュープロキシの診断",
+		"notRun": "プロキシはまだ作成されていません",
+		"original": "元の動画を使用中",
+		"preparing": "プレビューを準備中",
+		"canceled": "準備をキャンセルしました"
+	},
 	"updates": {
 		"changeVersion": "バージョンを変更",
 		"versionInstallHint": "リリースをダウンロードし、インストーラーを開いてバージョンを変更します。",

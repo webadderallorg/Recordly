@@ -1024,6 +1024,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.invoke("write-preview-proxy", id, position, chunk),
 	finishPreviewProxy: (id: string, keep: boolean) =>
 		ipcRenderer.invoke("finish-preview-proxy", id, keep),
+	transcodeNativePreviewProxy: (id: string) =>
+		ipcRenderer.invoke("transcode-native-preview-proxy", id),
+	getPreviewProxyProgress: (id: string) => ipcRenderer.invoke("progress-preview-proxy", id),
 	inspectMediaPreview: (previewUrl: string) =>
 		ipcRenderer.invoke("inspect-media-preview", previewUrl),
 	saveProjectFile: (

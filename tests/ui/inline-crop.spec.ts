@@ -34,7 +34,7 @@ test("crops in original pixels while drawing a cached low-resolution preview", a
 	await page.goto("/?windowType=editor");
 	const button = (name: string) => page.getByRole("button", { name, exact: true });
 	await button("Prepare preview proxies").click({ timeout: 60000 });
-	await button("Use preview proxies").click();
+	await expect(button("Use original videos")).toBeEnabled();
 	await button("Crop").click();
 	const details = page.getByRole("button", { name: /^Crop details/ });
 	await expect(details).toContainText("640 × 360 px");

@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Preview proxy diagnostics",
+		"notRun": "No proxy prepared yet",
+		"original": "Using original video",
+		"preparing": "Preparing preview",
+		"canceled": "Preparation canceled"
+	},
 	"updates": {
 		"changeVersion": "Change version",
 		"versionInstallHint": "Download a release, then open its installer to change versions.",

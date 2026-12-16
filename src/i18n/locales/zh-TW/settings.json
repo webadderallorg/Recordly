@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "預覽代理診斷",
+		"notRun": "尚未產生代理",
+		"original": "正在使用原始影片",
+		"preparing": "正在準備預覽",
+		"canceled": "已取消準備"
+	},
 	"zoom": {
 		"level": "縮放倍率",
 		"selectRegion": "選取要調整的縮放區域",

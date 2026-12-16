@@ -63,15 +63,22 @@ test("proxy playback keeps timeline position, saved media and original export re
 	const row = (await page.locator('[data-timeline-row="row-clip"]').boundingBox())!;
 	await page.mouse.click(row.x + row.width / 2, row.y - 8);
 	await expect(playhead).toHaveAttribute("aria-label", "Playhead 3.0s");
-	// Preparing a proxy must not change the live preview until the user switches.
+	// One click prepares and switches the paused preview at the same playhead.
 	await prepare.click();
-	const activate = page.getByRole("button", { name: "Use preview proxies" });
-	await expect(activate).toBeEnabled({ timeout: 20000 });
-	await expect(original).toHaveCount(1);
-	await activate.click();
 	await expect
-		.poll(() =>
-			proxy.evaluate((v: HTMLVideoElement) => [v.videoWidth, v.paused, v.currentTime]),
+		.poll(
+			() =>
+				proxy.evaluateAll((elements) => {
+					const video = elements[0] as HTMLVideoElement | undefined;
+					return video
+						? [
+								video.videoWidth,
+								video.paused,
+								Math.round(video.currentTime * 100) / 100,
+							]
+						: [];
+				}),
+			{ timeout: 20000 },
 		)
 		.toEqual([320, true, 3]);
 	await expect(webcam).toHaveAttribute("src", /filmstrip\.mp4\?camera/);

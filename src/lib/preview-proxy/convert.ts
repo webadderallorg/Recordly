@@ -53,9 +53,10 @@ export async function convertPreviewProxy(
 		if (!video) throw new DOMException("No video track", "NotSupportedError");
 		// This MP4 preview is opaque SDR. Keep the original instead of flattening alpha
 		// or silently tone-mapping a project differently from the export.
-		if ((await video.canBeTransparent()) || (await video.hasHighDynamicRange())) {
-			throw new DOMException("Unsupported preview color format", "NotSupportedError");
-		}
+		if (await video.canBeTransparent())
+			throw new DOMException("Transparent preview source", "NotSupportedError");
+		if (await video.hasHighDynamicRange())
+			throw new DOMException("HDR needs tone mapping", "PreviewProxyHdrError");
 		const width = await video.getDisplayWidth();
 		const height = await video.getDisplayHeight();
 		const size = proxyDimensions(width, height);

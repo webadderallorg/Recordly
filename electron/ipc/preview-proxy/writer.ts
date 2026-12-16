@@ -60,6 +60,15 @@ export class PreviewProxyWriter {
 		await this.pending;
 	}
 
+	/** The trusted native encoder has stopped before another backend is tried. */
+	async reset() {
+		await this.pending;
+		if (this.canceled) throw new Error("Preview canceled");
+		await this.handle.truncate(0);
+		await this.cache.reserve(this.part, 0);
+		this.size = 0;
+	}
+
 	async finish(keep: boolean) {
 		this.canceled = !keep;
 		try {

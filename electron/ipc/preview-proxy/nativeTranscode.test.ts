@@ -1,0 +1,248 @@
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runNativePreviewProxy } from "./nativeTranscode";
+
+const { probe, spawn, devices, access } = vi.hoisted(() => ({
+	probe: vi.fn(),
+	spawn: vi.fn(),
+	devices: vi.fn(),
+	access: vi.fn(),
+}));
+
+vi.mock("node:child_process", () => ({ spawn }));
+vi.mock("node:fs/promises", () => ({ readdir: devices, access }));
+vi.mock("../export/nativeVideo/constants", () => ({ execFileAsync: probe }));
+vi.mock("../ffmpeg/binary", () => ({
+	getFfmpegBinaryPath: async () => "/trusted/ffmpeg",
+	getFfprobeBinaryPath: async () => "/bundled/ffprobe",
+}));
+
+const video = {
+	codec_type: "video",
+	codec_name: "av1",
+	pix_fmt: "yuv420p10le",
+	width: 1920,
+	height: 1080,
+	color_transfer: "smpte2084",
+	color_primaries: "bt2020",
+};
+const audio = { codec_type: "audio", codec_name: "opus" };
+const hdr = { side_data_list: [{ side_data_type: "Mastering display metadata" }] };
+
+function metadata(streams: object[], frames: object[] = []) {
+	probe.mockResolvedValue({
+		stdout: JSON.stringify({ streams, frames, format: { duration: "2.000" } }),
+	});
+}
+
+function encoder(code: number, data = "fragment") {
+	const child = Object.assign(new EventEmitter(), {
+		stdout: new PassThrough(),
+		stderr: new PassThrough(),
+		exitCode: null as number | null,
+		signalCode: null,
+		kill: vi.fn(() => {
+			child.stdout.end();
+			child.stderr.end();
+			child.emit("close", null);
+		}),
+	});
+	spawn.mockImplementationOnce(() => {
+		queueMicrotask(() => {
+			child.stderr.end("out_time_us=1000000\n");
+			child.stdout.end(Buffer.from(data));
+			child.exitCode = code;
+			child.emit("close", code);
+		});
+		return child;
+	});
+	return child;
+}
+
+function request() {
+	return {
+		source: "/media/private -name.webm",
+		signal: new AbortController().signal,
+		onProgress: vi.fn(),
+		write: vi.fn(async (_bytes: Uint8Array) => {}),
+		reset: vi.fn(async () => {}),
+	};
+}
+
+describe("native preview proxy", () => {
+	beforeEach(() => {
+		vi.spyOn(process, "platform", "get").mockReturnValue("linux");
+		devices.mockResolvedValue(["card0", "renderD128"]);
+		metadata([video, audio], [hdr]);
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+		vi.resetAllMocks();
+	});
+
+	it("keeps AV1 HDR10 on VAAPI, copying Opus and emitting seekable MP4 to stdout only", async () => {
+		encoder(0);
+		const options = request();
+		expect(await runNativePreviewProxy(options)).toEqual({ backend: "ffmpeg-vaapi" });
+		expect(probe.mock.calls[0][0]).toBe("/trusted/ffprobe");
+		expect(spawn.mock.calls[0][0]).toBe("/trusted/ffmpeg");
+		for (const { 1: args } of [probe.mock.calls[0], spawn.mock.calls[0]]) {
+			expect(args).toContain(options.source);
+			expect(args[args.indexOf("-protocol_whitelist") + 1]).toBe("file");
+			expect(args[args.indexOf("-format_whitelist") + 1]).toBe("mov,matroska,webm");
+		}
+		const args = spawn.mock.calls[0][1] as string[];
+		expect(args).toContain("/dev/dri/renderD128");
+		expect(args).toContain("h264_vaapi");
+		expect(args[args.indexOf("-vf") + 1]).toContain(
+			"scale_vaapi=w=1280:h=720:format=p010,tonemap_vaapi=format=nv12:p=bt709",
+		);
+		expect(args).not.toContain("-color_range");
+		expect(args[args.indexOf("-c:a") + 1]).toBe("copy");
+		expect(args).toContain("+delay_moov+frag_keyframe+default_base_moof");
+		expect(args.at(-1)).toBe("pipe:1");
+		expect(options.onProgress).toHaveBeenCalledWith(0.5);
+		expect(options.write).toHaveBeenCalledWith(Buffer.from("fragment"));
+		expect(options.reset).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ ...video, color_transfer: "arib-std-b67" },
+		{ ...video, sample_aspect_ratio: "4:3" },
+		{ ...video, tags: { rotate: "90" } },
+		{ ...video, codec_name: "h265" },
+	])("tone maps unsupported GPU inputs to BT.709 on CPU", async (source) => {
+		metadata([source], [hdr]);
+		encoder(0);
+		expect(await runNativePreviewProxy(request())).toEqual({
+			backend: "ffmpeg-cpu",
+			fallback: "vaapi-incompatible",
+		});
+		const args = spawn.mock.calls[0][1] as string[];
+		expect(args).not.toContain("-hwaccel");
+		expect(args).toContain("libx264");
+		expect(args[args.indexOf("-vf") + 1]).toContain("tonemap=tonemap=hable");
+		expect(args[args.indexOf("-color_trc") + 1]).toBe("bt709");
+	});
+
+	it("does not attempt VAAPI without mastering data or a Linux render node", async () => {
+		metadata([video]);
+		encoder(0);
+		expect((await runNativePreviewProxy(request())).fallback).toBe("vaapi-incompatible");
+		metadata([video], [hdr]);
+		devices.mockResolvedValue(["card0", "renderD129/other"]);
+		encoder(0);
+		expect((await runNativePreviewProxy(request())).fallback).toBe("vaapi-unavailable");
+	});
+
+	it.each([
+		[{ ...video, pix_fmt: "yuva420p" }],
+		[{ ...video, tags: { ALPHA_MODE: "1" } }],
+		[video, video],
+	])("rejects alpha and ambiguous video streams", async (...streams) => {
+		metadata(streams);
+		await expect(runNativePreviewProxy(request())).rejects.toThrow(
+			"Native preview conversion failed",
+		);
+		expect(spawn).not.toHaveBeenCalled();
+	});
+
+	it("resets the sink after a partial hardware fragment and before restarting on CPU", async () => {
+		encoder(1, "partial");
+		encoder(0, "complete");
+		const options = request();
+		expect(await runNativePreviewProxy(options)).toEqual({
+			backend: "ffmpeg-cpu",
+			fallback: "vaapi-failed",
+		});
+		expect(options.write).toHaveBeenNthCalledWith(1, Buffer.from("partial"));
+		expect(options.write).toHaveBeenNthCalledWith(2, Buffer.from("complete"));
+		const writes = options.write.mock.invocationCallOrder;
+		expect(options.reset.mock.invocationCallOrder[0]).toBeGreaterThan(writes[0]);
+		expect(options.reset.mock.invocationCallOrder[0]).toBeLessThan(writes[1]);
+		expect(spawn.mock.calls[1][1]).toContain("libx264");
+	});
+
+	it("never retries a quota failure or passes the path back to a renderer", async () => {
+		encoder(0);
+		const options = request();
+		options.write.mockRejectedValue(new Error(options.source));
+		await expect(runNativePreviewProxy(options)).rejects.toThrow(
+			/^Native preview conversion failed$/,
+		);
+		expect(options.reset).not.toHaveBeenCalled();
+		expect(spawn).toHaveBeenCalledTimes(1);
+	});
+
+	it("falls back to the packaged probe if the sibling is unavailable", async () => {
+		access.mockRejectedValueOnce(new Error("not executable"));
+		probe.mockResolvedValueOnce({
+			stdout: JSON.stringify({
+				streams: [video],
+				program_version: { version: "4.0.2-static" },
+			}),
+		});
+		encoder(0);
+		expect((await runNativePreviewProxy(request())).backend).toBe("ffmpeg-vaapi");
+		expect(probe.mock.calls[0][0]).toBe("/bundled/ffprobe");
+	});
+
+	it("recovers a stalled driver after partial output, excluding writer backpressure", async () => {
+		vi.useFakeTimers();
+		const child = Object.assign(new EventEmitter(), {
+			stdout: new PassThrough(),
+			stderr: new PassThrough(),
+			kill: vi.fn(() => {
+				child.stdout.end();
+				child.emit("close", null);
+			}),
+		});
+		spawn.mockImplementationOnce(() => {
+			queueMicrotask(() => child.stdout.write(Buffer.from("partial")));
+			return child;
+		});
+		encoder(0, "complete");
+		const options = request();
+		let release!: () => void;
+		options.write.mockImplementationOnce(
+			() =>
+				new Promise<void>((resolve) => {
+					release = resolve;
+				}),
+		);
+		const result = runNativePreviewProxy(options);
+		await vi.advanceTimersByTimeAsync(20000);
+		expect(options.write).toHaveBeenCalledTimes(1);
+		expect(child.kill).not.toHaveBeenCalled();
+		release();
+		await vi.advanceTimersByTimeAsync(16000);
+		expect(await result).toEqual({ backend: "ffmpeg-cpu", fallback: "vaapi-failed" });
+		expect(child.kill).toHaveBeenCalledWith("SIGKILL");
+		expect(options.reset).toHaveBeenCalledTimes(1);
+	});
+
+	it("kills the child on abort without retrying", async () => {
+		const controller = new AbortController();
+		const child = Object.assign(new EventEmitter(), {
+			stdout: new PassThrough(),
+			stderr: new PassThrough(),
+			kill: vi.fn(() => {
+				child.stdout.end();
+				child.emit("close", null);
+			}),
+		});
+		spawn.mockImplementationOnce(() => {
+			queueMicrotask(() => controller.abort());
+			return child;
+		});
+		const options = request();
+		await expect(
+			runNativePreviewProxy({ ...options, signal: controller.signal }),
+		).rejects.toMatchObject({ name: "AbortError" });
+		expect(child.kill).toHaveBeenCalledWith("SIGKILL");
+		expect(spawn).toHaveBeenCalledTimes(1);
+		expect(options.reset).not.toHaveBeenCalled();
+	});
+});

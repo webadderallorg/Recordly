@@ -8,12 +8,56 @@ export type PreviewProxyBridge = {
 	): Promise<{ id: string; sourceUrl: string; url?: string }>;
 	writePreviewProxy(id: string, position: number, chunk: Uint8Array): Promise<void>;
 	finishPreviewProxy(id: string, keep: boolean): Promise<{ url?: string }>;
+	transcodeNativePreviewProxy?(id: string): Promise<NativePreviewBackend>;
+	getPreviewProxyProgress?(id: string): Promise<number>;
 };
+
+export type PreviewBackend = NativePreviewBackend | { backend: "mediabunny" | "cache" };
 
 export type PreviewMediaInfo = { width: number; height: number; duration: number };
 
 const METADATA_TIMEOUT_MS = 15_000;
 const MAX_CHUNK_SIZE = 4 * 1024 * 1024;
+
+type PreparationStage =
+	| "open"
+	| "source-metadata"
+	| "transcode"
+	| "native-transcode"
+	| "publish"
+	| "validate";
+
+export class PreviewProxyPreparationError extends Error {
+	constructor(
+		readonly stage: PreparationStage,
+		readonly preparationCause: unknown,
+	) {
+		super("Preview proxy preparation failed");
+	}
+}
+
+export function previewProxyFailureDetails(error: unknown) {
+	const failure = error instanceof PreviewProxyPreparationError ? error : null;
+	const cause = failure?.preparationCause;
+	// Never log the exception message: IPC and fetch errors can include the
+	// recording path or a signed local media URL.
+	const name = cause instanceof Error ? cause.name : "";
+	const knownNames = [
+		"AbortError",
+		"DataError",
+		"EncodingError",
+		"InvalidStateError",
+		"NetworkError",
+		"NotSupportedError",
+		"OperationError",
+		"SecurityError",
+		"TimeoutError",
+	];
+	return {
+		stage: failure?.stage ?? "unknown",
+		error: knownNames.includes(name) ? name : "Error",
+	};
+}
 
 export function readPreviewMediaInfo(url: string, signal: AbortSignal): Promise<PreviewMediaInfo> {
 	return new Promise((resolve, reject) => {
@@ -61,6 +105,58 @@ export function previewMatchesSource(original: PreviewMediaInfo, proxy: PreviewM
 	);
 }
 
+function runNativeProxy(
+	bridge: PreviewProxyBridge,
+	id: string,
+	signal: AbortSignal,
+	onProgress?: (fraction: number) => void,
+) {
+	const transcode = bridge.transcodeNativePreviewProxy;
+	if (!transcode) throw new Error("Native tone mapping unavailable");
+	signal.throwIfAborted();
+	return new Promise<NativePreviewBackend>((resolve, reject) => {
+		let live = true;
+		let polling = false;
+		const stop = () => {
+			live = false;
+			clearInterval(timer);
+			signal.removeEventListener("abort", onAbort);
+		};
+		const onAbort = () => {
+			stop();
+			reject(signal.reason);
+		};
+		const timer = setInterval(() => {
+			if (polling || !bridge.getPreviewProxyProgress) return;
+			polling = true;
+			void bridge
+				.getPreviewProxyProgress(id)
+				.then(
+					(value) => {
+						if (live) onProgress?.(value);
+					},
+					() => undefined,
+				)
+				.finally(() => {
+					polling = false;
+				});
+		}, 250);
+		signal.addEventListener("abort", onAbort, { once: true });
+		void Promise.resolve()
+			.then(() => transcode(id))
+			.then(
+				(backend) => {
+					stop();
+					resolve(backend);
+				},
+				(error) => {
+					stop();
+					reject(error);
+				},
+			);
+	});
+}
+
 export async function preparePreviewProxy({
 	bridge,
 	path,
@@ -68,6 +164,7 @@ export async function preparePreviewProxy({
 	sourceInfo,
 	signal,
 	onProgress,
+	onBackend,
 }: {
 	bridge: PreviewProxyBridge;
 	path: string;
@@ -75,17 +172,23 @@ export async function preparePreviewProxy({
 	sourceInfo?: PreviewMediaInfo;
 	signal: AbortSignal;
 	onProgress?: (fraction: number) => void;
+	onBackend?: (backend: PreviewBackend) => void;
 }): Promise<string> {
 	signal.throwIfAborted();
-	const session = await (regenerate
-		? bridge.openPreviewProxy(path, true)
-		: bridge.openPreviewProxy(path));
-	let owned = !session.url;
+	let stage: PreparationStage = "open";
+	let ownedId: string | null = null;
 	try {
+		const session = await (regenerate
+			? bridge.openPreviewProxy(path, true)
+			: bridge.openPreviewProxy(path));
+		ownedId = session.url ? null : session.id;
 		signal.throwIfAborted();
+		stage = "source-metadata";
 		const source = sourceInfo ?? (await readPreviewMediaInfo(session.sourceUrl, signal));
 		let url = session.url;
+		let backend: PreviewBackend = { backend: url ? "cache" : "mediabunny" };
 		if (!url) {
+			stage = "transcode";
 			const target = new WritableStream<StreamTargetChunk>({
 				write: async ({ position, data }) => {
 					for (let offset = 0; offset < data.length; offset += MAX_CHUNK_SIZE) {
@@ -98,18 +201,38 @@ export async function preparePreviewProxy({
 					}
 				},
 			});
-			await transcodePreviewProxy({ source: session.sourceUrl, target, signal, onProgress });
+			try {
+				await transcodePreviewProxy({
+					source: session.sourceUrl,
+					target,
+					signal,
+					onProgress,
+				});
+			} catch (error) {
+				if (!(error instanceof Error) || error.name !== "PreviewProxyHdrError") throw error;
+				// The worker identifies HDR before it starts muxing, so the existing
+				// cache writer is still empty. Never mix bytes from two encoders.
+				stage = "native-transcode";
+				backend = await runNativeProxy(bridge, session.id, signal, onProgress);
+				onProgress?.(1);
+			}
 			signal.throwIfAborted();
+			stage = "publish";
 			({ url } = await bridge.finishPreviewProxy(session.id, true));
-			owned = false;
+			ownedId = null;
 		}
+		stage = "validate";
 		if (!url || !previewMatchesSource(source, await readPreviewMediaInfo(url, signal))) {
 			throw new Error("The proxy does not match the original video");
 		}
+		onBackend?.(backend);
 		return url;
+	} catch (error) {
+		signal.throwIfAborted();
+		throw new PreviewProxyPreparationError(stage, error);
 	} finally {
-		if (owned) {
-			await bridge.finishPreviewProxy(session.id, false).catch(() => undefined);
+		if (ownedId) {
+			await bridge.finishPreviewProxy(ownedId, false).catch(() => undefined);
 		}
 	}
 }

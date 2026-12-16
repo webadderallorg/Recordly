@@ -2,12 +2,14 @@
 
 Related issue: [#1432](https://github.com/webadderallorg/Recordly/issues/1432), proxy preview only.
 
-In an open local project, choose **Prepare preview proxies**, then **Use preview proxies**. The first action prepares the screen proxy followed by the webcam proxy if there is one. The second pauses playback and switches the preview at the current timeline position. **Use original videos** switches back. Projects do not store proxy paths or enable the mode for the next editor session.
+In an open local project, choose **Prepare preview proxies**. Recordly prepares the screen proxy, then the webcam proxy if applicable. If playback is paused, the preview switches at the current timeline position as soon as the proxies are ready. If playback is running, choose **Use preview proxies** when you are ready to switch. **Use original videos** switches back. Projects do not store proxy paths or enable the mode for the next editor session.
 
 - The Mediabunny worker uses a range-capable local source and streams positional MP4 writes with backpressure. Footage fits within 1280 × 720 (720 × 1280 for portrait), with frequent keyframes and the source frame timing. The temporary file is discarded on cancellation or conversion failure.
+- HDR sources are tone-mapped to BT.709 for the preview only in a separate FFmpeg process. On Linux a compatible VA-API device can decode, scale, tone-map and encode supported AV1/PQ footage, with a CPU fallback when unavailable. Global Electron GPU settings are untouched.
 - The app reuses its local media server and approved-file policy. Disk cache entries are source-versioned and bounded; no source media is changed. Long previews use a lower target bitrate to leave room for both inputs. Actual file size and conversion time depend on the encoder and footage.
-- Export, waveform, timeline media identity and persistence still read the original. The original size is also used for export resolution choices and crop fields. Unsupported conversions, including detected HDR or transparency, use the originals. If only the webcam cannot be transcoded or decoded, it continues using its original.
+- Export, waveform, timeline media identity and persistence still read the original. The original size is also used for export resolution choices and crop fields. Unsupported conversions, including detected transparency, use the originals. If only the webcam cannot be transcoded or decoded, it continues using its original.
 - Generation is opt-in because it takes time, disk space and encoding resources. This is not export monitoring and makes no claim to speed up final export.
+- In a development build, **Settings → Dev → Preview proxy diagnostics** reports the last editor preview backend or the stage at which preparation failed. Diagnostics never include a media path or signed URL.
 
 ## Verify
 

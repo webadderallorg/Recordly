@@ -32,6 +32,16 @@ describe("preview proxy IPC", () => {
 	let server: Server;
 	let approved: Set<string>;
 	const handlers = new Map<string, Parameters<Electron.IpcMain["handle"]>[1]>();
+	const runNative =
+		vi.fn<
+			(options: {
+				source: string;
+				signal: AbortSignal;
+				onProgress: (progress: number) => void;
+				write: (chunk: Uint8Array) => Promise<void>;
+				reset: () => Promise<void>;
+			}) => Promise<NativePreviewBackend>
+		>();
 	const run = (action: string, sender: ReturnType<typeof renderer>, ...args: unknown[]) =>
 		handlers.get(`${action}-preview-proxy`)!(
 			sender as unknown as Electron.IpcMainInvokeEvent,
@@ -65,6 +75,7 @@ describe("preview proxy IPC", () => {
 		vi.doMock("../../rendererServer", () => ({
 			getPackagedRendererBaseUrl: () => "http://127.0.0.1:43820",
 		}));
+		vi.doMock("../preview-proxy/nativeTranscode", () => ({ runNativePreviewProxy: runNative }));
 		const media = await import("../../mediaServer");
 		server = media.createMediaServer();
 		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -83,6 +94,8 @@ describe("preview proxy IPC", () => {
 		vi.restoreAllMocks();
 		vi.doUnmock("electron");
 		vi.doUnmock("../../rendererServer");
+		vi.doUnmock("../preview-proxy/nativeTranscode");
+		runNative.mockReset();
 		handlers.clear();
 		await fs.rm(root, { recursive: true, force: true });
 	});
@@ -163,6 +176,50 @@ describe("preview proxy IPC", () => {
 		} finally {
 			input.dispose();
 		}
+	});
+
+	it("streams native HDR output through the same bounded writer and approved session", async () => {
+		const original = await fs.readFile(source);
+		const session = await open();
+		let resume!: () => void;
+		const paused = new Promise<void>((resolve) => {
+			resume = resolve;
+		});
+		runNative.mockImplementationOnce(async ({ source: input, onProgress, reset, write }) => {
+			expect(input).toBe(source);
+			onProgress(0.35);
+			await paused;
+			await write(new Uint8Array(64).fill(17));
+			await reset();
+			await write(original.subarray(0, 32));
+			await write(original.subarray(32));
+			return { backend: "ffmpeg-cpu", fallback: "vaapi-failed" };
+		});
+		await expect(run("transcode-native", renderer(), session.id)).rejects.toThrow(
+			"Unknown proxy",
+		);
+		const encoding = run("transcode-native", owner, session.id);
+		expect(await run("progress", owner, session.id)).toBe(0.35);
+		await expect(write(session.id, 0, original)).rejects.toThrow("already transcoding");
+		resume();
+		await encoding;
+		const { url } = await finish(session.id, true);
+		expect(Buffer.from(await (await fetch(url)).arrayBuffer())).toEqual(original);
+		expect(await fs.readFile(source)).toEqual(original);
+	});
+
+	it("aborts native encoding on cancel and removes its partial output", async () => {
+		const { id } = await open();
+		runNative.mockImplementationOnce(
+			({ signal }) =>
+				new Promise((_resolve, reject) => {
+					signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+				}),
+		);
+		const rejected = expect(run("transcode-native", owner, id)).rejects.toThrow();
+		await expect(finish(id, false)).resolves.toEqual({});
+		await rejected;
+		expect(await fs.readdir(directory)).toEqual([]);
 	});
 
 	it("closes a writer even when the owner goes away before open resolves", async () => {

@@ -5,6 +5,7 @@ import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
 import { getMediaContentType } from "../../mediaTypes";
 import { isTrustedRenderer } from "../../trustedRenderer";
 import { PreviewProxyCache, proxyKey } from "../preview-proxy/cache";
+import { runNativePreviewProxy } from "../preview-proxy/nativeTranscode";
 import { PreviewProxyWriter } from "../preview-proxy/writer";
 import { resolveApprovedLocalMediaPath } from "../project/manager";
 import { approvedLocalReadPaths } from "../state";
@@ -13,6 +14,12 @@ type Job = {
 	owner: WebContents;
 	release: () => void;
 	writer?: PreviewProxyWriter;
+	source?: string;
+	native?: {
+		controller: AbortController;
+		work: Promise<NativePreviewBackend | undefined>;
+		progress: number;
+	};
 };
 
 function trustedOwner(event: IpcMainInvokeEvent) {
@@ -36,7 +43,7 @@ export function registerPreviewProxyHandlers() {
 	function ownedWriter(event: IpcMainInvokeEvent, id: string) {
 		const job = jobs.get(id);
 		if (trustedOwner(event) !== job?.owner || !job.writer) throw new Error("Unknown proxy");
-		return { writer: job.writer, release: job.release };
+		return { job, writer: job.writer };
 	}
 
 	ipcMain.handle(
@@ -57,7 +64,11 @@ export function registerPreviewProxyHandlers() {
 			const job: Job = { owner, release };
 			const abandon = () => {
 				release();
-				void job.writer?.finish(false).catch(() => undefined);
+				job.native?.controller.abort();
+				void (async () => {
+					await job.native?.work.catch(() => undefined);
+					await job.writer?.finish(false);
+				})().catch(() => undefined);
 			};
 			const navigate = (
 				details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
@@ -85,6 +96,7 @@ export function registerPreviewProxyHandlers() {
 				const storage = await cache;
 				if (path.dirname(source) === storage.directory)
 					throw new Error("Cannot proxy a proxy");
+				job.source = source;
 				const key = await proxyKey(source);
 				const hit = await storage.find(key);
 				const sourceUrl = buildMediaUrl(base, source);
@@ -104,13 +116,60 @@ export function registerPreviewProxyHandlers() {
 			}
 		},
 	);
-	ipcMain.handle("write-preview-proxy", async (event, id, position, chunk) =>
-		ownedWriter(event, id).writer.write(position, chunk),
-	);
+	ipcMain.handle("write-preview-proxy", async (event, id, position, chunk) => {
+		const { job, writer } = ownedWriter(event, id);
+		if (job.native) throw new Error("Proxy is already transcoding");
+		await writer.write(position, chunk);
+	});
+	ipcMain.handle("transcode-native-preview-proxy", async (event, id) => {
+		const { job, writer } = ownedWriter(event, id);
+		const source = job.source;
+		if (job.native || !source || !approvedLocalReadPaths.has(source))
+			throw new Error("Invalid native preview source");
+		const controller = new AbortController();
+		let position = 0;
+		const native: NonNullable<Job["native"]> = {
+			controller,
+			work: Promise.resolve(undefined),
+			progress: 0,
+		};
+		job.native = native;
+		native.work = runNativePreviewProxy({
+			source,
+			signal: controller.signal,
+			onProgress: (fraction) => {
+				if (Number.isFinite(fraction))
+					native.progress = Math.max(native.progress, Math.min(1, fraction));
+			},
+			reset: async () => {
+				controller.signal.throwIfAborted();
+				await writer.reset();
+				position = 0;
+			},
+			write: async (chunk) => {
+				controller.signal.throwIfAborted();
+				await writer.write(position, chunk);
+				position += chunk.byteLength;
+			},
+		});
+		return await native.work;
+	});
+	ipcMain.handle("progress-preview-proxy", (event, id) => {
+		const { job } = ownedWriter(event, id);
+		return job.native?.progress ?? 0;
+	});
 	ipcMain.handle("finish-preview-proxy", async (event, id, keep) => {
-		const job = ownedWriter(event, id);
+		const { job, writer } = ownedWriter(event, id);
 		job.release();
-		const file = await job.writer.finish(keep === true);
+		if (keep !== true) job.native?.controller.abort();
+		try {
+			await job.native?.work;
+		} catch (error) {
+			await writer.finish(false);
+			if (keep === true) throw error;
+			return {};
+		}
+		const file = await writer.finish(keep === true);
 		return file ? { url: proxyUrl(file) } : {};
 	});
 }

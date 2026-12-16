@@ -186,7 +186,7 @@ export function EditorPreviewPanel(props: Props) {
 			return;
 		}
 		const video = videoPlaybackRef.current?.video;
-		if (video) void proxy.prepare(video);
+		if (video) void proxy.prepare(video, () => setIsPreviewReady(false));
 	}
 	const onPlaybackError: VideoPlaybackProps["onError"] = (error, failure) => {
 		if (activeProxy) {

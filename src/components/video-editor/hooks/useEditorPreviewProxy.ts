@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { reportPreviewProxyDiagnostic } from "@/lib/preview-proxy/diagnostics";
 import {
 	type PreviewMediaInfo,
 	type PreviewProxyBridge,
 	preparePreviewProxy,
+	previewProxyFailureDetails,
 } from "@/lib/preview-proxy/proxyMedia";
 
 type Request = {
@@ -29,6 +31,8 @@ function getProxyBridge(): PreviewProxyBridge | null {
 		openPreviewProxy: api.openPreviewProxy,
 		writePreviewProxy: api.writePreviewProxy,
 		finishPreviewProxy: api.finishPreviewProxy,
+		transcodeNativePreviewProxy: api.transcodeNativePreviewProxy,
+		getPreviewProxyProgress: api.getPreviewProxyProgress,
 	};
 }
 
@@ -64,9 +68,10 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 		request.current = null;
 		pending.controller.abort();
 		setJob(null);
+		reportPreviewProxyDiagnostic({ status: "canceled" });
 	}
 
-	async function prepare(video: HTMLVideoElement) {
+	async function prepare(video: HTMLVideoElement, onActivate: () => void) {
 		if (!sourcePath || !bridge || request.current?.key === key) return;
 		const original = {
 			width: video.videoWidth,
@@ -87,6 +92,7 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 		setFailedKey(null);
 		setResult(null);
 		setJob({ key, progress: 0 });
+		reportPreviewProxyDiagnostic({ status: "preparing" });
 		const { signal } = controller;
 
 		let lastPercent = 0;
@@ -106,6 +112,10 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 				sourceInfo: original,
 				signal,
 				onProgress: (progress) => showProgress(webcamPath ? progress / 2 : progress),
+				onBackend: (backend) => {
+					if (request.current === pending)
+						reportPreviewProxyDiagnostic({ status: "ready", ...backend });
+				},
 			});
 			// One encode at a time leaves capacity for the editor. A webcam codec
 			// failure must not block an otherwise useful screen proxy.
@@ -116,13 +126,28 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 						regenerate: failed,
 						signal,
 						onProgress: (progress) => showProgress(0.5 + progress / 2),
-					}).catch(() => undefined)
+					}).catch((error: unknown) => {
+						if (!signal.aborted)
+							console.warn(
+								"[preview-proxy] Webcam",
+								previewProxyFailureDetails(error),
+							);
+						return undefined;
+					})
 				: undefined;
 			if (request.current === pending) {
-				setResult({ key, videoUrl, webcamUrl, original, active: false });
+				// Don't interrupt playback if the user started it while the worker was running.
+				const active = video.paused;
+				if (active) onActivate();
+				setResult({ key, videoUrl, webcamUrl, original, active });
 			}
-		} catch {
-			if (request.current === pending && !signal.aborted) setFailedKey(key);
+		} catch (error) {
+			if (request.current === pending && !signal.aborted) {
+				const details = previewProxyFailureDetails(error);
+				console.warn("[preview-proxy] Screen", details);
+				reportPreviewProxyDiagnostic({ status: "fallback", ...details });
+				setFailedKey(key);
+			}
 		} finally {
 			if (request.current === pending) {
 				request.current = null;
@@ -139,6 +164,11 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 
 	function fallback() {
 		cancel();
+		reportPreviewProxyDiagnostic({
+			status: "fallback",
+			stage: "playback",
+			error: "DecodeError",
+		});
 		setResult(null);
 		setFailedKey(key);
 	}

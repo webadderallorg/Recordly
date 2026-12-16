@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Diagnóstico del proxy de vista previa",
+		"notRun": "Aún no se ha preparado un proxy",
+		"original": "Se usa el vídeo original",
+		"preparing": "Preparando la vista previa",
+		"canceled": "Preparación cancelada"
+	},
 	"zoom": {
 		"level": "Nivel de zoom",
 		"selectRegion": "Selecciona una región de zoom para ajustar",
