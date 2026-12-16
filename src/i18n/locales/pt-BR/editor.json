@@ -93,7 +93,14 @@
 		"skipForward": "Avançar",
 		"muteUnmute": "Silenciar/ativar som",
 		"volume": "Volume da prévia",
-		"seek": "Posição da reprodução"
+		"seek": "Posição da reprodução",
+		"proxy": {
+			"cancel": "Cancelar preparação",
+			"original": "Usar vídeos originais",
+			"use": "Usar proxies de prévia",
+			"prepare": "Preparar proxies de prévia",
+			"unavailable": "Proxy indisponível; usando os vídeos originais."
+		}
 	},
 	"annotations": {
 		"settings": "Configurações de anotação",

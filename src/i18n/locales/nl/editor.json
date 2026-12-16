@@ -93,7 +93,14 @@
 		"skipForward": "Vooruit springen",
 		"muteUnmute": "Dempen/dempen opheffen",
 		"volume": "Voorbeeldvolume",
-		"seek": "Afspeelpositie"
+		"seek": "Afspeelpositie",
+		"proxy": {
+			"cancel": "Voorbereiding annuleren",
+			"original": "Originele video's gebruiken",
+			"use": "Voorbeeldproxy’s gebruiken",
+			"prepare": "Voorbeeldproxy’s voorbereiden",
+			"unavailable": "Proxy niet beschikbaar; originele video's worden gebruikt."
+		}
 	},
 	"annotations": {
 		"settings": "Annotatie-instellingen",

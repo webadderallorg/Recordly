@@ -1020,6 +1020,17 @@ interface Window {
 		getLocalMediaUrl: (
 			filePath: string,
 		) => Promise<{ success: true; url: string } | { success: false }>;
+		openPreviewProxy?: (
+			sourcePath: string,
+			regenerate?: boolean,
+		) => Promise<{
+			id: string;
+			sourceUrl: string;
+			/** A hit has no open writer; only misses must be finished or discarded. */
+			url?: string;
+		}>;
+		writePreviewProxy?: (id: string, position: number, chunk: Uint8Array) => Promise<void>;
+		finishPreviewProxy?: (id: string, keep: boolean) => Promise<{ url?: string }>;
 		inspectMediaPreview?: (previewUrl: string) => Promise<
 			| {
 					success: true;

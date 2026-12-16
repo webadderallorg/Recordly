@@ -29,6 +29,7 @@ export type usePlaybackWallpaperInput = Pick<
 	| "shadowIntensity"
 	| "autoCaptionSettings"
 	| "lockedVideoDimensionsRef"
+	| "originalVideoDimensions"
 	| "cropRegion"
 	| "videoRef"
 >;
@@ -44,6 +45,7 @@ export function usePlaybackWallpaper(input: usePlaybackWallpaperInput) {
 		shadowIntensity,
 		autoCaptionSettings,
 		lockedVideoDimensionsRef,
+		originalVideoDimensions,
 		cropRegion,
 		videoRef,
 	} = input;
@@ -174,7 +176,7 @@ export function usePlaybackWallpaper(input: usePlaybackWallpaperInput) {
 	const backgroundBlurOverscan = sceneEffects.backgroundOverscanPx;
 
 	const nativeAspectRatio = (() => {
-		const locked = lockedVideoDimensionsRef.current;
+		const locked = originalVideoDimensions ?? lockedVideoDimensionsRef.current;
 		if (locked) {
 			return getEffectiveNativeAspectRatio(locked, cropRegion);
 		}

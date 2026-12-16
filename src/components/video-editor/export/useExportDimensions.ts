@@ -24,6 +24,7 @@ import {
 import type { Mp4ExportRouting } from "../mp4ExportRouting";
 import type { CropRegion } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
+import { getSourceVideoDimensions } from "../videoPlayback/sourceVideoDimensions";
 
 const MP4_CROP_PROBE_DEBOUNCE_MS = 200;
 
@@ -57,10 +58,13 @@ export function useExportDimensions({
 		});
 	const requestRef = useRef(0);
 	const previousProbeRef = useRef<Mp4SupportProbeSnapshot | null>(null);
-	const sourceDimensions = useMemo(() => {
-		const video = isPreviewReady ? videoPlaybackRef.current?.video : null;
-		return { width: video?.videoWidth || 1920, height: video?.videoHeight || 1080 };
-	}, [isPreviewReady, videoPlaybackRef]);
+	const source = getSourceVideoDimensions(videoPlaybackRef.current);
+	const sourceWidth = source?.width || 1920;
+	const sourceHeight = source?.height || 1080;
+	const sourceDimensions = useMemo(
+		() => ({ width: sourceWidth, height: sourceHeight }),
+		[sourceWidth, sourceHeight],
+	);
 	const gifOutputDimensions = useMemo(
 		() =>
 			calculateOutputDimensions(
@@ -82,7 +86,9 @@ export function useExportDimensions({
 		[sourceDimensions, aspectRatio, cropRegion],
 	);
 	useEffect(() => {
+		// A source switch can briefly expose the fallback 16:9 size. Never persist it.
 		if (
+			!isPreviewReady ||
 			!onCustomExportResolutionChange ||
 			!isValidCustomExportResolution(customExportResolution)
 		)
@@ -93,7 +99,12 @@ export function useExportDimensions({
 			next.height !== customExportResolution!.height
 		)
 			onCustomExportResolutionChange(next);
-	}, [customExportResolution, desiredSourceDimensions, onCustomExportResolutionChange]);
+	}, [
+		isPreviewReady,
+		customExportResolution,
+		desiredSourceDimensions,
+		onCustomExportResolutionChange,
+	]);
 	const outputDimensions = useMemo(() => {
 		const width = supportedSourceDimensions.encoderPath
 			? supportedSourceDimensions.width

@@ -93,7 +93,14 @@
 		"skipForward": "向前跳轉",
 		"muteUnmute": "靜音／取消靜音",
 		"volume": "預覽音量",
-		"seek": "播放位置"
+		"seek": "播放位置",
+		"proxy": {
+			"cancel": "取消產生代理",
+			"original": "使用原始影片",
+			"use": "使用預覽代理",
+			"prepare": "產生預覽代理",
+			"unavailable": "預覽代理無法使用，改用原始影片。"
+		}
 	},
 	"annotations": {
 		"settings": "註解設定",

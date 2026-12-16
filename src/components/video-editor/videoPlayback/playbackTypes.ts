@@ -58,6 +58,8 @@ export interface VideoPlaybackProps {
 	autoPlay?: boolean;
 	clipRegions: ClipRegion[];
 	videoPath: string;
+	/** Source pixels when videoPath points to a lower-resolution preview. */
+	originalVideoDimensions?: { width: number; height: number };
 	onDurationChange: (duration: number) => void;
 	onPreviewReadyChange?: (ready: boolean) => void;
 	onTimeUpdate: (time: number) => void;
@@ -87,6 +89,7 @@ export interface VideoPlaybackProps {
 	cropRegion?: import("../types").CropRegion;
 	webcam?: WebcamOverlaySettings;
 	webcamVideoPath?: string | null;
+	onWebcamSourceError?: () => void;
 	aspectRatio: AspectRatio;
 	annotationRegions?: AnnotationRegion[];
 	autoCaptions?: CaptionCue[];
@@ -141,6 +144,7 @@ export type ComposedPreviewFrame = {
 export interface VideoPlaybackRef {
 	readonly isPlaying: boolean;
 	readonly composedFrame: ComposedPreviewFrame | null;
+	readonly originalVideoDimensions?: VideoPlaybackProps["originalVideoDimensions"];
 	seekTimeline: (time: number) => void;
 	video: HTMLVideoElement | null;
 	app: Application | null;

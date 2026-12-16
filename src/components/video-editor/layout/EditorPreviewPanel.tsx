@@ -48,18 +48,22 @@ import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import type { CaptionEditTarget } from "../captionEditing";
 import type { useAnnotationRegionCommands } from "../hooks/useAnnotationRegionCommands";
 import type { useEditorPlaybackControls } from "../hooks/useEditorPlaybackControls";
+import { useEditorPreviewProxy } from "../hooks/useEditorPreviewProxy";
 import type { useTimelineProjection } from "../hooks/useTimelineProjection";
 import type { useZoomRegionCommands } from "../hooks/useZoomRegionCommands";
 import { formatPlaybackTime } from "../playbackTime";
+import { fromFileUrl } from "../projectMediaPaths";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { TimelineEditorHandle } from "../timeline/TimelineEditor";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import type { VideoPlaybackProps } from "../videoPlayback/playbackTypes";
+import { getSourceVideoDimensions } from "../videoPlayback/sourceVideoDimensions";
 import { AnnotationToolbar } from "./AnnotationToolbar";
 import { AspectRatioPicker } from "./AspectRatioPicker";
 import { EditorVideoPreview } from "./EditorVideoPreview";
 import { InlineCropEditor } from "./InlineCropEditor";
+import { PreviewProxyControl } from "./PreviewProxyControl";
 import { TimelineZoomSlider } from "./TimelineZoomSlider";
 
 // Hidden for now; the playback resolution state and preview scaling stay wired up.
@@ -83,6 +87,7 @@ function TimestampDigits({ value }: { value: string }) {
 type Props = {
 	t: ReturnType<typeof useI18n>["t"];
 	videoPath: string | null;
+	videoSourcePath: string | null;
 	previewVersion: number;
 	aspectRatio: AspectRatio;
 	setAspectRatio: Dispatch<SetStateAction<AspectRatio>>;
@@ -127,6 +132,7 @@ export function EditorPreviewPanel(props: Props) {
 	const {
 		t,
 		videoPath,
+		videoSourcePath,
 		previewVersion,
 		aspectRatio,
 		setAspectRatio,
@@ -159,6 +165,38 @@ export function EditorPreviewPanel(props: Props) {
 		setIsPlaying,
 		setError,
 	} = props;
+	const proxy = useEditorPreviewProxy(
+		videoSourcePath ? fromFileUrl(videoSourcePath) : null,
+		appearance.webcam.enabled && appearance.webcam.sourcePath
+			? fromFileUrl(appearance.webcam.sourcePath)
+			: null,
+	);
+	const activeProxy = proxy.ready?.active ? proxy.ready : undefined;
+	const sourceDimensions = getSourceVideoDimensions(videoPlaybackRef.current);
+	function handleProxyChange() {
+		if (proxy.progress !== null) {
+			proxy.cancel();
+			return;
+		}
+		if (proxy.ready) {
+			videoPlaybackRef.current?.pause();
+			setIsPlaying(false);
+			setIsPreviewReady(false);
+			proxy.toggle();
+			return;
+		}
+		const video = videoPlaybackRef.current?.video;
+		if (video) void proxy.prepare(video);
+	}
+	const onPlaybackError: VideoPlaybackProps["onError"] = (error, failure) => {
+		if (activeProxy) {
+			setIsPlaying(false);
+			setIsPreviewReady(false);
+			proxy.fallback();
+		} else {
+			setError(error, failure);
+		}
+	};
 	const cropButton = useRef<HTMLButtonElement>(null);
 	const cropWasOpen = useRef(false);
 	const importFromClipsLabel = t("ui.importFromClips");
@@ -197,8 +235,8 @@ export function EditorPreviewPanel(props: Props) {
 						<AspectRatioPicker
 							value={aspectRatio}
 							onChange={setAspectRatio}
-							sourceWidth={videoPlaybackRef.current?.video?.videoWidth}
-							sourceHeight={videoPlaybackRef.current?.video?.videoHeight}
+							sourceWidth={sourceDimensions?.width}
+							sourceHeight={sourceDimensions?.height}
 						/>
 						<div className="h-4 w-px bg-foreground/20" />
 						<Button
@@ -217,6 +255,16 @@ export function EditorPreviewPanel(props: Props) {
 								{t("settings.sections.crop", "Crop")}
 							</span>
 						</Button>
+						{proxy.available && (
+							<PreviewProxyControl
+								ready={Boolean(proxy.ready)}
+								active={Boolean(activeProxy)}
+								progress={proxy.progress}
+								failed={proxy.failed}
+								disabled={!isPreviewReady && proxy.progress === null}
+								onClick={handleProxyChange}
+							/>
+						)}
 					</div>
 					<div
 						className="flex min-h-0 w-full flex-1 items-stretch gap-3 px-4 py-3"
@@ -260,6 +308,7 @@ export function EditorPreviewPanel(props: Props) {
 							{isCropping && (
 								<InlineCropEditor
 									videoElement={videoPlaybackRef.current?.video ?? null}
+									originalVideoDimensions={activeProxy?.original}
 									cropRegion={appearance.cropRegion}
 									onCropChange={appearance.setCropRegion}
 									onCancel={onCancelCrop}
@@ -288,6 +337,8 @@ export function EditorPreviewPanel(props: Props) {
 								)}
 								<EditorVideoPreview
 									videoPath={videoPath}
+									proxy={activeProxy}
+									onWebcamProxyError={proxy.fallbackWebcam}
 									previewVersion={previewVersion}
 									aspectRatio={aspectRatio}
 									playbackRef={videoPlaybackRef}
@@ -306,7 +357,7 @@ export function EditorPreviewPanel(props: Props) {
 									setIsPreviewReady={setIsPreviewReady}
 									setCurrentTime={setCurrentTime}
 									setIsPlaying={setIsPlaying}
-									setError={setError}
+									setError={onPlaybackError}
 									handlers={{
 										onSelectZoom: zoomCommands.handleSelectZoom,
 										onZoomFocusChange: zoomCommands.handleZoomFocusChange,

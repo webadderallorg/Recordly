@@ -1,0 +1,283 @@
+import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import fs from "node:fs/promises";
+import type { Server } from "node:http";
+import os from "node:os";
+import path from "node:path";
+import {
+	Conversion,
+	Input,
+	MP4,
+	Mp4OutputFormat,
+	Output,
+	StreamTarget,
+	UrlSource,
+} from "mediabunny";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+function renderer(url = "http://127.0.0.1:43820/?windowType=editor") {
+	const mainFrame = { url };
+	return {
+		sender: Object.assign(new EventEmitter(), { mainFrame, isDestroyed: () => false }),
+		senderFrame: mainFrame,
+	};
+}
+
+describe("preview proxy IPC", () => {
+	let root: string;
+	let profile: string;
+	let directory: string;
+	let source: string;
+	let owner: ReturnType<typeof renderer>;
+	let server: Server;
+	let approved: Set<string>;
+	const handlers = new Map<string, Parameters<Electron.IpcMain["handle"]>[1]>();
+	const run = (action: string, sender: ReturnType<typeof renderer>, ...args: unknown[]) =>
+		handlers.get(`${action}-preview-proxy`)!(
+			sender as unknown as Electron.IpcMainInvokeEvent,
+			...args,
+		);
+	const open = () => run("open", owner, source);
+	const write = (id: string, position: number, chunk: Uint8Array) =>
+		run("write", owner, id, position, chunk);
+	const finish = (id: string, keep: boolean) => run("finish", owner, id, keep);
+
+	beforeEach(async () => {
+		root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "recordly-preview-")));
+		profile = path.join(root, "profile");
+		directory = path.join(profile, "preview-proxies");
+		source = path.join(root, "imported.mp4");
+		await fs.mkdir(profile);
+		await fs.copyFile("tests/ui/fixtures/preview.mp4", source);
+		owner = renderer();
+		vi.resetModules();
+		vi.doMock("electron", () => ({
+			app: {
+				getAppPath: () => path.join(root, "app"),
+				getPath: (key: string) =>
+					["userData", "sessionData"].includes(key) ? profile : path.join(root, key),
+			},
+			ipcMain: {
+				handle: (name: string, handler: Parameters<Electron.IpcMain["handle"]>[1]) =>
+					handlers.set(name, handler),
+			},
+		}));
+		vi.doMock("../../rendererServer", () => ({
+			getPackagedRendererBaseUrl: () => "http://127.0.0.1:43820",
+		}));
+		const media = await import("../../mediaServer");
+		server = media.createMediaServer();
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		const address = server.address();
+		if (!address || typeof address === "string") throw new Error("Missing TCP address");
+		vi.spyOn(media, "getMediaServerBaseUrl").mockReturnValue(
+			`http://127.0.0.1:${address.port}`,
+		);
+		approved = (await import("../state")).approvedLocalReadPaths;
+		approved.add(source);
+		(await import("./previewProxy")).registerPreviewProxyHandlers();
+	});
+	afterEach(async () => {
+		server?.closeAllConnections();
+		if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+		vi.restoreAllMocks();
+		vi.doUnmock("electron");
+		vi.doUnmock("../../rendererServer");
+		handlers.clear();
+		await fs.rm(root, { recursive: true, force: true });
+	});
+
+	it("round trips a seekable MP4 through the existing capability/range server, then reuses it", async () => {
+		const original = await fs.readFile(source);
+		const session = await open();
+		expect(session.url).toBeUndefined();
+		expect((await fetch(session.sourceUrl)).status).toBe(200);
+		await Promise.all([
+			write(session.id, 0, new Uint8Array(32)),
+			write(session.id, 32, original.subarray(32)),
+			write(session.id, 0, original.subarray(0, 32)),
+		]);
+		expect(await fs.readdir(directory)).toEqual([`${session.id}.part`]);
+		const { url } = await finish(session.id, true);
+		const range = await fetch(url, { headers: { Range: "bytes=4-7" } });
+		expect(range.status).toBe(206);
+		expect(await range.text()).toBe("ftyp");
+		const unsigned = new URL(url);
+		unsigned.searchParams.delete("token");
+		expect((await fetch(unsigned)).status).toBe(403);
+		expect(await fs.readFile(source)).toEqual(original);
+		expect(await fs.readFile(unsigned.searchParams.get("path")!)).toEqual(original);
+		const hit = await open();
+		expect(hit.url).toBe(url);
+		expect(owner.sender.listenerCount("destroyed")).toBe(0);
+		await expect(write(hit.id, 0, original)).rejects.toThrow("Unknown proxy");
+		await fs.appendFile(source, "changed");
+		const changed = await open();
+		expect(changed.url).toBeUndefined();
+		await finish(changed.id, false);
+	});
+
+	it("requires an approved local video, trusted top frame and matching owner", async () => {
+		await expect(run("open", renderer("https://example.test/"), source)).rejects.toThrow();
+		await expect(
+			run("open", { ...owner, senderFrame: { ...owner.senderFrame } }, source),
+		).rejects.toThrow();
+		await expect(run("open", owner, "relative.mp4")).rejects.toThrow();
+		approved.clear();
+		await expect(open()).rejects.toThrow("Unapproved");
+		approved.add(source);
+		const { id } = await open();
+		await expect(run("write", renderer(), id, 0, new Uint8Array(1))).rejects.toThrow(
+			"Unknown proxy",
+		);
+		await expect(run("finish", renderer(), id, true)).rejects.toThrow("Unknown proxy");
+		await finish(id, false);
+		expect(await fs.readdir(directory)).toEqual([]);
+	});
+
+	it("accepts Mediabunny StreamTarget's actual out-of-order MP4 header writes", async () => {
+		const { id, sourceUrl } = await open();
+		const input = new Input({ formats: [MP4], source: new UrlSource(sourceUrl) });
+		const output = new Output({
+			format: new Mp4OutputFormat({ fastStart: false }),
+			// A small chunk forces a real seek back across chunk boundaries in the fixture.
+			target: new StreamTarget(
+				new WritableStream({
+					write: ({ position, data }) => write(id, position, data),
+				}),
+				{ chunked: true, chunkSize: 1024 },
+			),
+		});
+		try {
+			// Remux without WebCodecs. Renderer tests cover the actual downscale.
+			const conversion = await Conversion.init({ input, output, tracks: "primary" });
+			await conversion.execute();
+			const { url } = await finish(id, true);
+			const proxy = new Input({ formats: [MP4], source: new UrlSource(url) });
+			try {
+				expect(await proxy.getPrimaryVideoTrack()).not.toBeNull();
+				expect(await proxy.computeDuration()).toBeCloseTo(await input.computeDuration(), 2);
+			} finally {
+				proxy.dispose();
+			}
+		} finally {
+			input.dispose();
+		}
+	});
+
+	it("closes a writer even when the owner goes away before open resolves", async () => {
+		const opening = open();
+		owner.sender.emit("destroyed");
+		await expect(opening).rejects.toThrow("Preview canceled");
+		expect(await fs.readdir(directory)).toEqual([]);
+	});
+
+	it("keeps the previous generation readable during a retry and gives the new MP4 its own URL", async () => {
+		const bytes = await fs.readFile(source);
+		const first = await open();
+		await write(first.id, 0, bytes);
+		const { url } = await finish(first.id, true);
+		const retry = await run("open", owner, source, true);
+		expect(retry.url).toBeUndefined();
+		expect((await run("open", renderer(), source)).url).toBe(url);
+		await write(retry.id, 0, bytes);
+		const next = await finish(retry.id, true);
+		expect(next.url).not.toBe(url);
+		expect((await open()).url).toBe(next.url);
+		expect((await fetch(url, { headers: { Range: "bytes=4-7" } })).status).toBe(206);
+	});
+
+	it("drains in-flight writes but rejects new ones as soon as cancellation begins", async () => {
+		const { id } = await open();
+		const chunk = new Uint8Array(1024 ** 2);
+		const writes = [write(id, 0, chunk), write(id, chunk.length, chunk)];
+		const canceled = finish(id, false);
+		await expect(write(id, 0, chunk)).rejects.toThrow("Unknown proxy");
+		await Promise.all([...writes, canceled]);
+		expect(await fs.readdir(directory)).toEqual([]);
+	});
+
+	it("accounts for overlapping conversions before any disk write can exceed the 2 GiB limit", async () => {
+		const { PreviewProxyCache } = await import("../preview-proxy/cache");
+		const cache = await PreviewProxyCache.prepare(profile);
+		const a = path.join(directory, "a.part");
+		const b = path.join(directory, "b.part");
+		await cache.reserve(a, 2 * 1024 ** 3 - 10);
+		await cache.reserve(b, 10);
+		await expect(cache.reserve(b, 11)).rejects.toThrow("Preview cache full");
+		await cache.discard(a);
+		await cache.reserve(b, 11);
+	});
+
+	it("rejects sparse, malformed and oversized writes and never publishes empty or changed files", async () => {
+		const { id } = await open();
+		for (const position of [-1, 0.5, NaN, Infinity, 1]) {
+			await expect(write(id, position, new Uint8Array(1))).rejects.toThrow();
+		}
+		await expect(write(id, 0, new Uint8Array(4 * 1024 ** 2 + 1))).rejects.toThrow();
+		await expect(run("write", owner, id, 0, "text")).rejects.toThrow();
+		await expect(finish(id, true)).rejects.toThrow();
+		const second = await open();
+		await write(second.id, 0, await fs.readFile(source));
+		await fs.appendFile(source, "changed");
+		await expect(finish(second.id, true)).rejects.toThrow("Changed preview source");
+		expect(await fs.readdir(directory)).toEqual([]);
+	});
+
+	it("never publishes a failed write or a proxy for a revoked source", async () => {
+		const { PreviewProxyCache } = await import("../preview-proxy/cache");
+		const bytes = await fs.readFile(source);
+		const first = await open();
+		vi.spyOn(PreviewProxyCache.prototype, "reserve").mockRejectedValueOnce(
+			new Error("Disk full"),
+		);
+		await expect(write(first.id, 0, bytes)).rejects.toThrow("Disk full");
+		await expect(finish(first.id, true)).rejects.toThrow("Disk full");
+		const second = await open();
+		await write(second.id, 0, bytes);
+		approved.clear();
+		await expect(finish(second.id, true)).rejects.toThrow("Changed preview source");
+		expect(await fs.readdir(directory)).toEqual([]);
+	});
+
+	it.each([
+		"destroyed",
+		"render-process-gone",
+		"did-start-navigation",
+	])("cleans up on %s", async (event) => {
+		const { id } = await open();
+		owner.sender.emit("did-start-navigation", { isMainFrame: true, isSameDocument: true });
+		await write(id, 0, new Uint8Array(8));
+		owner.sender.emit(event, { isMainFrame: true, isSameDocument: false });
+		await expect(finish(id, true)).rejects.toThrow("Unknown proxy");
+		await vi.waitFor(async () => expect(await fs.readdir(directory)).toEqual([]));
+		expect(owner.sender.listenerCount("destroyed")).toBe(0);
+	});
+
+	it("cleans orphaned partial files and evicts old proxies, not unrelated files", async () => {
+		await fs.mkdir(directory);
+		await fs.writeFile(path.join(directory, `${randomUUID()}.part`), "stale");
+		await fs.writeFile(path.join(directory, "other.mp4"), "unrelated");
+		for (let i = 0; i < 12; i++) {
+			const file = path.join(
+				directory,
+				`${i.toString(16).padStart(64, "0")}-1000000000000.mp4`,
+			);
+			await fs.writeFile(file, "cached");
+			await fs.utimes(file, i + 1, i + 1);
+		}
+		const { id } = await open();
+		await write(id, 0, await fs.readFile(source));
+		await finish(id, true);
+		const files = await fs.readdir(directory);
+		expect(files).toHaveLength(13);
+		expect(files).toContain("other.mp4");
+		expect(files).not.toContain(`${"0".repeat(64)}-1000000000000.mp4`);
+	});
+
+	it("never follows an unexpected cache directory symlink", async () => {
+		await fs.symlink(root, directory, "junction");
+		await expect(open()).rejects.toThrow("Invalid preview cache");
+		expect(await fs.readdir(root)).toEqual(["imported.mp4", "profile"]);
+	});
+});

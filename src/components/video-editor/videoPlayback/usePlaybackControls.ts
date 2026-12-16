@@ -17,6 +17,7 @@ export type usePlaybackControlsInput = Pick<
 	| "containerRef"
 	| "cancelCaptionEdit"
 	| "videoRef"
+	| "originalVideoDimensions"
 	| "composedFrameRef"
 	| "appRef"
 	| "videoSpriteRef"
@@ -64,6 +65,7 @@ export function usePlaybackControls(input: usePlaybackControlsInput) {
 	} = input;
 
 	useImperativeHandle(ref, () => ({
+		originalVideoDimensions: input.originalVideoDimensions,
 		get composedFrame() {
 			return composedFrameRef.current;
 		},

@@ -39,6 +39,24 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.clearAllMocks();
 });
+it("starts Original GIF exports at the recording size instead of the preview size", () => {
+	const handleExport = vi.fn();
+	const actions = useExportDialogActions({
+		videoPath: "/recording.mp4",
+		videoPlaybackRef: {
+			current: {
+				video: { videoWidth: 720, videoHeight: 1280 },
+				originalVideoDimensions: { width: 2160, height: 3840 },
+			},
+		},
+		settings: { exportFormat: "gif", gifSizePreset: "original", gifFrameRate: 15 },
+		session: { setExportError: vi.fn(), setExportedFilePath: vi.fn() },
+		handleExport,
+	} as unknown as Parameters<typeof useExportDialogActions>[0]);
+	actions.handleStartExportFromDropdown();
+	expect(handleExport.mock.calls[0][0].gifConfig).toMatchObject({ width: 2160, height: 3840 });
+});
+
 it("reopens active export progress without resetting it", () => {
 	const session = {
 		isExporting: true,

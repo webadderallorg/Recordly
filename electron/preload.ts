@@ -1018,6 +1018,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			{ success: true; url: string } | { success: false }
 		>;
 	},
+	openPreviewProxy: (sourcePath: string, regenerate?: boolean) =>
+		ipcRenderer.invoke("open-preview-proxy", sourcePath, regenerate),
+	writePreviewProxy: (id: string, position: number, chunk: Uint8Array) =>
+		ipcRenderer.invoke("write-preview-proxy", id, position, chunk),
+	finishPreviewProxy: (id: string, keep: boolean) =>
+		ipcRenderer.invoke("finish-preview-proxy", id, keep),
 	inspectMediaPreview: (previewUrl: string) =>
 		ipcRenderer.invoke("inspect-media-preview", previewUrl),
 	saveProjectFile: (

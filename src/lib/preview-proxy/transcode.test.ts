@@ -1,0 +1,116 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { proxyDimensions, proxyVideoBitrate } from "./convert";
+import { type ProxyEvent, type ProxyJob, transcodePreviewProxy } from "./transcode";
+
+describe("preview dimensions", () => {
+	it.each([
+		[3840, 2160, 1280, 720],
+		[1080, 1920, 720, 1280],
+		[1600, 1200, 960, 720],
+		[320, 180, 320, 180],
+		[641, 481, 640, 480],
+	])("fits %i × %i without upscaling", (width, height, expectedWidth, expectedHeight) => {
+		expect(proxyDimensions(width, height)).toEqual({
+			width: expectedWidth,
+			height: expectedHeight,
+		});
+	});
+});
+
+describe("long preview bitrate", () => {
+	it("keeps the normal quality profile for clips under 30 minutes", () => {
+		expect(proxyVideoBitrate(30 * 60 - 1)).toBeUndefined();
+	});
+
+	it("leaves room for audio and a second two-hour proxy", () => {
+		const duration = 2 * 60 * 60;
+		const bitrate = proxyVideoBitrate(duration);
+		expect(bitrate).toBe(873_813);
+		expect((bitrate! * duration) / 8).toBeLessThanOrEqual(750 * 1024 ** 2);
+	});
+
+	it("bounds the target to a practical range", () => {
+		expect(proxyVideoBitrate(30 * 60)).toBe(1_500_000);
+		expect(proxyVideoBitrate(10 * 60 * 60)).toBe(300_000);
+	});
+});
+
+describe("proxy worker transport", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	function stubWorker(run: (job: ProxyJob, send: (event: ProxyEvent) => void) => void) {
+		const terminate = vi.fn();
+		vi.stubGlobal(
+			"Worker",
+			class {
+				terminate = terminate;
+				onmessage!: (event: { data: ProxyEvent }) => void;
+				postMessage(job: ProxyJob) {
+					run(job, (data) => this.onmessage({ data }));
+				}
+			},
+		);
+		return terminate;
+	}
+
+	it("drains positional writes before announcing completion", async () => {
+		const metadata = { width: 1920, height: 1080, duration: 5 };
+		const events: string[] = [];
+		stubWorker(({ target }, send) => {
+			const writer = target.getWriter();
+			void writer.write({ type: "write", data: new Uint8Array([0]), position: 1024 });
+			void writer.write({ type: "write", data: new Uint8Array([1]), position: 0 });
+			void writer.close();
+			send({ type: "done", metadata });
+		});
+		const result = await transcodePreviewProxy({
+			source: new Blob(),
+			signal: new AbortController().signal,
+			target: new WritableStream({
+				write: ({ position }) => {
+					events.push(String(position));
+				},
+				close: () => {
+					events.push("closed");
+				},
+			}),
+			onProgress: (progress) => events.push(String(progress)),
+		});
+		expect(result).toEqual(metadata);
+		expect(events).toEqual(["1024", "0", "closed", "1"]);
+	});
+
+	it("aborts pending metadata reads without publishing a partial proxy", async () => {
+		const terminate = stubWorker(() => {});
+		const abort = vi.fn();
+		const controller = new AbortController();
+		const job = transcodePreviewProxy({
+			source: new Blob(),
+			target: new WritableStream({ abort }),
+			signal: controller.signal,
+		});
+		controller.abort();
+		await expect(job).rejects.toMatchObject({ name: "AbortError" });
+		expect(terminate).toHaveBeenCalledOnce();
+		expect(abort).toHaveBeenCalledOnce();
+	});
+
+	it("rejects rather than committing a proxy with missing tracks", async () => {
+		stubWorker((_, send) => {
+			send({
+				type: "error",
+				name: "NotSupportedError",
+				message: "Unsupported preview tracks",
+			});
+		});
+		const close = vi.fn();
+		await expect(
+			transcodePreviewProxy({
+				source: new Blob(),
+				target: new WritableStream({ close }),
+				signal: new AbortController().signal,
+			}),
+		).rejects.toMatchObject({ name: "NotSupportedError" });
+		expect(close).not.toHaveBeenCalled();
+	});
+});

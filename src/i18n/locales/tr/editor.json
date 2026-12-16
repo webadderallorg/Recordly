@@ -93,7 +93,14 @@
 		"skipForward": "İleri Atla",
 		"muteUnmute": "Sesi Kapat/Aç",
 		"volume": "Önizleme sesi",
-		"seek": "Oynatma konumu"
+		"seek": "Oynatma konumu",
+		"proxy": {
+			"cancel": "Proxy hazırlamayı iptal et",
+			"original": "Orijinal videoları kullan",
+			"use": "Önizleme proxy’lerini kullan",
+			"prepare": "Önizleme proxy’lerini hazırla",
+			"unavailable": "Proxy kullanılamıyor; orijinal videolar kullanılıyor."
+		}
 	},
 	"annotations": {
 		"settings": "Açıklama Ayarları",

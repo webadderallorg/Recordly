@@ -1,4 +1,5 @@
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
+import type { PreviewMediaInfo } from "@/lib/preview-proxy/proxyMedia";
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import type { useAppearanceState } from "../state/useAppearanceState";
@@ -21,6 +22,8 @@ type Handlers = Pick<
 
 type Props = {
 	videoPath: string | null;
+	proxy?: { videoUrl: string; webcamUrl?: string; original: PreviewMediaInfo };
+	onWebcamProxyError?: (url: string) => void;
 	previewVersion: number;
 	aspectRatio: AspectRatio;
 	playbackRef: RefObject<VideoPlaybackRef | null>;
@@ -45,6 +48,8 @@ type Props = {
 
 export function EditorVideoPreview({
 	videoPath,
+	proxy,
+	onWebcamProxyError,
 	previewVersion,
 	aspectRatio,
 	playbackRef,
@@ -66,14 +71,17 @@ export function EditorVideoPreview({
 	setError,
 	handlers,
 }: Props) {
+	const playbackUrl = proxy?.videoUrl ?? videoPath ?? "";
+	const webcamProxyUrl = proxy?.webcamUrl;
 	return (
 		<VideoPlayback
 			clipRegions={timeline.clipRegions}
-			key={`${videoPath || "no-video"}:${previewVersion}:inline`}
+			key={`${videoPath || "no-video"}:${previewVersion}:${playbackUrl}:inline`}
 			aspectRatio={aspectRatio}
 			ref={playbackRef}
-			videoPath={videoPath || ""}
-			onDurationChange={setDuration}
+			videoPath={playbackUrl}
+			originalVideoDimensions={proxy?.original}
+			onDurationChange={(duration) => setDuration(proxy?.original.duration ?? duration)}
 			onPreviewReadyChange={setIsPreviewReady}
 			onTimeUpdate={setCurrentTime}
 			currentTime={currentTime}
@@ -101,7 +109,12 @@ export function EditorVideoPreview({
 			cropRegion={appearance.cropRegion}
 			webcam={appearance.webcam}
 			webcamVideoPath={
-				appearance.webcam.sourcePath ? appearance.resolvedWebcamVideoUrl : null
+				appearance.webcam.sourcePath
+					? (webcamProxyUrl ?? appearance.resolvedWebcamVideoUrl)
+					: null
+			}
+			onWebcamSourceError={
+				webcamProxyUrl ? () => onWebcamProxyError?.(webcamProxyUrl) : undefined
 			}
 			annotationRegions={timeline.annotationRegions}
 			autoCaptions={timeline.autoCaptions}

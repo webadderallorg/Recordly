@@ -93,7 +93,14 @@
 		"skipForward": "Tiến lên",
 		"muteUnmute": "Tắt/Bật tiếng",
 		"volume": "Âm lượng xem trước",
-		"seek": "Vị trí phát"
+		"seek": "Vị trí phát",
+		"proxy": {
+			"cancel": "Huỷ chuẩn bị proxy",
+			"original": "Dùng video gốc",
+			"use": "Dùng proxy xem trước",
+			"prepare": "Chuẩn bị proxy xem trước",
+			"unavailable": "Không có proxy; đang dùng video gốc."
+		}
 	},
 	"annotations": {
 		"settings": "Cài đặt chú thích",

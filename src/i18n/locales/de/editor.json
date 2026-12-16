@@ -93,7 +93,14 @@
 		"skipForward": "Vorwärts springen",
 		"muteUnmute": "Stummschalten/Stummschaltung aufheben",
 		"volume": "Vorschaulautstärke",
-		"seek": "Wiedergabeposition"
+		"seek": "Wiedergabeposition",
+		"proxy": {
+			"cancel": "Proxy-Erstellung abbrechen",
+			"original": "Originalvideos verwenden",
+			"use": "Vorschau-Proxys verwenden",
+			"prepare": "Vorschau-Proxys vorbereiten",
+			"unavailable": "Proxy nicht verfügbar; Originalvideos werden verwendet."
+		}
 	},
 	"annotations": {
 		"settings": "Einstellungen für Anmerkungen",

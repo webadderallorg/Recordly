@@ -13,6 +13,7 @@ import { registerExportHandlers } from "./register/export";
 import { registerExportDiagnosticHandlers } from "./register/exportDiagnostics";
 import { registerGifOptimizationHandlers } from "./register/gifOptimization";
 import { registerPermissionHandlers } from "./register/permissions";
+import { registerPreviewProxyHandlers } from "./register/previewProxy";
 import { registerProjectHandlers } from "./register/project";
 import { registerRecordingHandlers } from "./register/recording";
 import { registerSettingsHandlers } from "./register/settings";
@@ -90,6 +91,7 @@ export function registerIpcHandlers(
 	registerCloudShareHandlers();
 	const verifyDesktopCheckout = registerDesktopLicenseHandlers();
 	registerCloudBillingHandlers(verifyDesktopCheckout);
+	registerPreviewProxyHandlers();
 	registerProjectHandlers();
 	registerSettingsHandlers();
 }

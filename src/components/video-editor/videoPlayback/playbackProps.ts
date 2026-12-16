@@ -29,6 +29,7 @@ import { DEFAULT_CURSOR_IDLE_HIDE } from "./cursorIdleVisibility";
 import type { VideoPlaybackProps } from "./playbackTypes";
 export function resolveVideoPlaybackProps({
 	videoPath,
+	originalVideoDimensions,
 	autoPlay = false,
 	onDurationChange,
 	onPreviewReadyChange,
@@ -60,6 +61,7 @@ export function resolveVideoPlaybackProps({
 	cropRegion,
 	webcam,
 	webcamVideoPath,
+	onWebcamSourceError,
 	aspectRatio,
 	annotationRegions = [],
 	autoCaptions = [],
@@ -104,6 +106,7 @@ export function resolveVideoPlaybackProps({
 }: VideoPlaybackProps) {
 	return {
 		videoPath,
+		originalVideoDimensions,
 		autoPlay,
 		onDurationChange,
 		onPreviewReadyChange,
@@ -135,6 +138,7 @@ export function resolveVideoPlaybackProps({
 		cropRegion,
 		webcam,
 		webcamVideoPath,
+		onWebcamSourceError,
 		aspectRatio,
 		annotationRegions,
 		autoCaptions,

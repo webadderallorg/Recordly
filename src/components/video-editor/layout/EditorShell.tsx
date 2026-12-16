@@ -511,6 +511,7 @@ export function EditorShell(props: Props) {
 									!library.importing
 								}
 								videoPath={project.videoPath}
+								videoSourcePath={project.videoSourcePath}
 								previewVersion={ui.previewVersion}
 								aspectRatio={ui.aspectRatio}
 								setAspectRatio={ui.setAspectRatio}

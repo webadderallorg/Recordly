@@ -353,6 +353,45 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 describe("source support probe lifecycle", () => {
+	it("does not rewrite a portrait custom resolution while the preview is remounting", () => {
+		const input = sourceInput();
+		input.customExportResolution = { width: 900, height: 1600 };
+		input.videoPlaybackRef.current = null;
+		input.isPreviewReady = false;
+		hooks.render(() => useExportDimensions(input));
+		expect(input.onCustomExportResolutionChange).not.toHaveBeenCalled();
+	});
+
+	it("keeps the original source for GIFs and cropped MP4s on a lower-resolution preview", async () => {
+		const input = sourceInput();
+		const originalVideoDimensions = { width: 3840, height: 2160 };
+		input.cropRegion = { x: 0, y: 0, width: 0.5, height: 1 };
+		input.videoPlaybackRef.current = {
+			...input.videoPlaybackRef.current!,
+			video: { videoWidth: 1280, videoHeight: 720 } as HTMLVideoElement,
+			originalVideoDimensions,
+		};
+		const dimensions = hooks.render(() => useExportDimensions(input));
+		expect(dimensions.gifOutputDimensions).toEqual(originalVideoDimensions);
+		expect(dimensions.mp4OutputDimensions.source).toEqual({ width: 1920, height: 2160 });
+		await flushProbe();
+
+		// Swapping preview sources must not probe the proxy's resolution.
+		input.isPreviewReady = false;
+		hooks.render(() => useExportDimensions(input));
+		input.videoPlaybackRef.current = {
+			...input.videoPlaybackRef.current,
+			video: { videoWidth: 3840, videoHeight: 2160 } as HTMLVideoElement,
+			originalVideoDimensions: undefined,
+		};
+		input.isPreviewReady = true;
+		hooks.render(() => useExportDimensions(input));
+		expect(probes.probe).toHaveBeenCalledTimes(1);
+		expect(probes.probe).toHaveBeenCalledWith(
+			expect.objectContaining({ width: 1920, height: 2160 }),
+		);
+	});
+
 	it("does not restart source probing for custom edits while explicit validation uses the latest size", async () => {
 		const input = sourceInput();
 		hooks.render(() => useExportDimensions(input));

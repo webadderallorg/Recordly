@@ -93,7 +93,14 @@
 		"skipForward": "Skip Forward",
 		"muteUnmute": "Mute/Unmute",
 		"volume": "Preview volume",
-		"seek": "Playback position"
+		"seek": "Playback position",
+		"proxy": {
+			"cancel": "Cancel proxy preparation",
+			"original": "Use original videos",
+			"use": "Use preview proxies",
+			"prepare": "Prepare preview proxies",
+			"unavailable": "Proxy unavailable; using original videos."
+		}
 	},
 	"annotations": {
 		"settings": "Annotation Settings",
