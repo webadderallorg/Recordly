@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	createEvdevPointerDecoder,
 	type EvdevPointerEvent,
 	getHyprlandSocketPath,
 	parseHyprlandCursorPos,
 	parsePointerEventDevices,
+	startLinuxWaylandPointerCapture,
 	TAP_MAX_DURATION_MS,
 } from "./linuxWaylandPointer";
 
@@ -21,10 +22,19 @@ function inputEvents(...events: Array<[type: number, code: number, value: number
 	return buffer;
 }
 
+function stamped(buffer: Buffer, ms: number) {
+	for (let i = 0; i < buffer.length; i += 24) {
+		buffer.writeBigInt64LE(BigInt(Math.floor(ms / 1000)), i);
+		buffer.writeBigInt64LE(BigInt((ms % 1000) * 1000), i + 8);
+	}
+	return buffer;
+}
+
 function decodeAll(chunks: Array<[nowMs: number, buffer: Buffer]>) {
 	const events: EvdevPointerEvent[] = [];
-	const decode = createEvdevPointerDecoder((event) => events.push(event));
-	for (const [nowMs, buffer] of chunks) decode(buffer, nowMs);
+	const { decode, updatePoint } = createEvdevPointerDecoder((event) => events.push(event));
+	updatePoint({ x: 10, y: 10 });
+	for (const [nowMs, buffer] of chunks) decode(stamped(buffer, nowMs));
 	return events;
 }
 
@@ -81,9 +91,7 @@ describe("evdev pointer decoder", () => {
 				[600, inputEvents([EV_KEY, 0x14d, 0], [EV_KEY, 0x14a, 0])],
 			]),
 		).toEqual([
-			{ kind: "touch-start" },
 			{ kind: "tap", button: 1 },
-			{ kind: "touch-start" },
 			{ kind: "tap", button: 2 },
 		]);
 	});
@@ -98,4 +106,82 @@ describe("evdev pointer decoder", () => {
 		expect(events.filter((event) => event.kind === "tap")).toEqual([]);
 		expect(events.filter((event) => event.kind === "button")).toHaveLength(2);
 	});
+});
+
+it("uses event timestamps when a delayed read contains a whole gesture", () => {
+	const events: EvdevPointerEvent[] = [];
+	const decoder = createEvdevPointerDecoder((e) => events.push(e));
+	decoder.updatePoint({ x: 0, y: 0 });
+	decoder.decode(
+		Buffer.concat([
+			stamped(inputEvents([EV_KEY, 0x14a, 1]), 900),
+			stamped(inputEvents([EV_KEY, 0x14a, 0]), 1200),
+			stamped(inputEvents([EV_KEY, 0x14a, 1]), 1400),
+			stamped(inputEvents([EV_KEY, 0x14a, 0]), 1490),
+		]),
+	);
+	expect(events).toEqual([{ kind: "tap", button: 1 }]);
+});
+
+it("rejects scrolling without cursor movement and tracks touch slots separately", () => {
+	const gesture = (distance: number) =>
+		decodeAll([
+			[
+				0,
+				inputEvents(
+					[EV_KEY, 0x14a, 1],
+					[EV_KEY, 0x14d, 1],
+					[3, 0x36, 40],
+					[3, 0x2f, 1],
+					[3, 0x36, 400],
+				),
+			],
+			[90, inputEvents([3, 0x36, 400 + distance], [3, 0x36, 400], [EV_KEY, 0x14a, 0])],
+		]);
+	expect(gesture(30)).toEqual([]);
+	expect(gesture(1)).toEqual([{ kind: "tap", button: 2 }]);
+});
+
+it("requires a known point throughout the tap and rejects out-and-back motion", () => {
+	const events: EvdevPointerEvent[] = [];
+	const { decode, updatePoint } = createEvdevPointerDecoder((e) => events.push(e));
+	const begin = () => decode(inputEvents([EV_KEY, 0x14a, 1]));
+	const end = () => decode(stamped(inputEvents([EV_KEY, 0x14a, 0]), 100));
+	const point = { x: 2, y: 3 };
+	begin();
+	updatePoint(point);
+	end();
+	begin();
+	updatePoint({ x: 22, y: 3 });
+	updatePoint(point);
+	end();
+	begin();
+	updatePoint(null);
+	end();
+	decode(inputEvents([EV_KEY, 0x110, 1]));
+	expect(events).toEqual([{ kind: "button", button: 1, pressed: true }]);
+});
+
+it("drops an outstanding cursor reply after capture stops", async () => {
+	const { default: net } = await import("node:net");
+	const { default: fs } = await import("node:fs/promises");
+	const socket = new net.Socket();
+	vi.spyOn(net, "createConnection").mockReturnValue(socket);
+	vi.spyOn(fs, "readFile").mockResolvedValue("");
+	vi.stubEnv("HYPRLAND_INSTANCE_SIGNATURE", "fixture");
+	vi.stubEnv("XDG_RUNTIME_DIR", "/run/user/1000");
+	const onPoint = vi.fn();
+	const stop = startLinuxWaylandPointerCapture({ onPoint, onButton: vi.fn() });
+	try {
+		stop();
+		socket.emit("data", Buffer.from('{"x":12,"y":99}'));
+		socket.emit("end");
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		expect(onPoint).not.toHaveBeenCalled();
+	} finally {
+		stop();
+		socket.destroy();
+		vi.restoreAllMocks();
+		vi.unstubAllEnvs();
+	}
 });

@@ -11,6 +11,16 @@ import { promisify } from "node:util";
 
 const INPUT_EVENT_SIZE = 24; // struct input_event on 64-bit Linux
 const EV_KEY = 0x01;
+const EV_ABS = 0x03;
+const ABS_X = 0;
+const ABS_Y = 1;
+const ABS_MT_SLOT = 0x2f;
+const ABS_MT_POSITION_X = 0x35;
+const ABS_MT_POSITION_Y = 0x36;
+const ABS_MT_TRACKING_ID = 0x39;
+// Raw device units, not screen pixels. Allow minor contact jitter while
+// rejecting scroll gestures that leave the compositor cursor stationary.
+const CONTACT_JITTER = 6;
 const BTN_LEFT = 0x110;
 const BTN_RIGHT = 0x111;
 const BTN_MIDDLE = 0x112;
@@ -85,7 +95,6 @@ export function parsePointerEventDevices(procBusInputDevices: string): string[] 
 
 export type EvdevPointerEvent =
 	| { kind: "button"; button: PointerButton; pressed: boolean }
-	| { kind: "touch-start" }
 	| { kind: "tap"; button: PointerButton };
 
 /**
@@ -99,7 +108,37 @@ export function createEvdevPointerDecoder(
 ) {
 	let touchStartedAtMs: number | null = null;
 	let maxFingers = 0;
-	let buttonPressedDuringTouch = false;
+	let point: ScreenPoint | null = null;
+	let start: ScreenPoint | null = null;
+	let slot = 0;
+	const axes = new Map<string, number>();
+	const updatePoint = (next: ScreenPoint | null) => {
+		point = next;
+		// Once disqualified, returning to the initial point cannot restore a tap.
+		if (
+			start &&
+			(!next || Math.hypot(next.x - start.x, next.y - start.y) > TAP_MAX_CURSOR_TRAVEL_PX)
+		)
+			start = null;
+	};
+	const decodeAxis = (code: number, value: number) => {
+		if (code === ABS_MT_SLOT) {
+			slot = value;
+			return;
+		}
+		if (!start) return;
+		if (code === ABS_MT_TRACKING_ID && value >= 0) {
+			axes.delete(slot + ":" + ABS_MT_POSITION_X);
+			axes.delete(slot + ":" + ABS_MT_POSITION_Y);
+			return;
+		}
+		const multi = code === ABS_MT_POSITION_X || code === ABS_MT_POSITION_Y;
+		if (!multi && code !== ABS_X && code !== ABS_Y) return;
+		const key = (multi ? slot : -1) + ":" + code;
+		const initial = axes.get(key);
+		if (initial === undefined) axes.set(key, value);
+		else if (Math.abs(value - initial) > CONTACT_JITTER) start = null;
+	};
 
 	const decodeKey = (code: number, value: number, nowMs: number) => {
 		if (value === 2) return; // key repeat
@@ -107,7 +146,7 @@ export function createEvdevPointerDecoder(
 		const button =
 			code === BTN_LEFT ? 1 : code === BTN_RIGHT ? 2 : code === BTN_MIDDLE ? 3 : null;
 		if (button) {
-			if (touchStartedAtMs !== null) buttonPressedDuringTouch = true;
+			if (pressed) start = null;
 			onEvent({ kind: "button", button, pressed }, nowMs);
 			return;
 		}
@@ -128,32 +167,43 @@ export function createEvdevPointerDecoder(
 		if (pressed) {
 			touchStartedAtMs = nowMs;
 			maxFingers = Math.max(maxFingers, 1);
-			buttonPressedDuringTouch = false;
-			onEvent({ kind: "touch-start" }, nowMs);
+			start = point;
+			axes.clear();
 			return;
 		}
 
 		const isTap =
 			touchStartedAtMs !== null &&
+			nowMs >= touchStartedAtMs &&
 			nowMs - touchStartedAtMs <= TAP_MAX_DURATION_MS &&
-			!buttonPressedDuringTouch;
+			start !== null;
 		if (isTap) {
 			onEvent({ kind: "tap", button: maxFingers >= 3 ? 3 : maxFingers === 2 ? 2 : 1 }, nowMs);
 		}
 		touchStartedAtMs = null;
+		start = null;
 		maxFingers = 0;
 	};
 
-	return (buffer: Buffer, nowMs: number) => {
+	const decode = (buffer: Buffer) => {
 		for (
 			let offset = 0;
 			offset + INPUT_EVENT_SIZE <= buffer.length;
 			offset += INPUT_EVENT_SIZE
 		) {
-			if (buffer.readUInt16LE(offset + 16) !== EV_KEY) continue;
-			decodeKey(buffer.readUInt16LE(offset + 18), buffer.readInt32LE(offset + 20), nowMs);
+			const type = buffer.readUInt16LE(offset + 16);
+			const code = buffer.readUInt16LE(offset + 18);
+			const value = buffer.readInt32LE(offset + 20);
+			if (type === EV_ABS) decodeAxis(code, value);
+			if (type !== EV_KEY) continue;
+			// A single read can contain both ends of a long gesture.
+			const timeMs =
+				Number(buffer.readBigInt64LE(offset)) * 1000 +
+				Number(buffer.readBigInt64LE(offset + 8)) / 1000;
+			decodeKey(code, value, timeMs);
 		}
 	};
+	return { decode, updatePoint };
 }
 
 /** Reads a device without parking a libuv thread on a blocking read. */
@@ -180,7 +230,7 @@ function pollEvdevDevice(devicePath: string, onData: (buffer: Buffer) => void) {
 						throw error;
 					},
 				);
-				if (bytesRead <= 0) break;
+				if (fd === null || bytesRead <= 0) break;
 				onData(buffer.subarray(0, bytesRead));
 			}
 		} catch (error) {
@@ -221,66 +271,56 @@ export function startLinuxWaylandPointerCapture(handlers: {
 	onButton: (button: PointerButton, pressed: boolean) => void;
 }): () => void {
 	const socketPath = getHyprlandSocketPath();
+	if (!socketPath) return () => undefined;
 	const stops: Array<() => void> = [];
+	const decoders: ReturnType<typeof createEvdevPointerDecoder>[] = [];
+	let stopped = false;
+	let polling = false;
 	let latestPoint: ScreenPoint | null = null;
-	let touchStartPoint: ScreenPoint | null = null;
-
-	if (socketPath) {
-		let polling = false;
-		const timer = setInterval(() => {
-			if (polling) return;
-			polling = true;
-			void queryHyprlandCursorPos(socketPath).then((point) => {
-				polling = false;
-				if (!point) return;
-				latestPoint = point;
-				handlers.onPoint(point);
-			});
-		}, CURSOR_POLL_INTERVAL_MS);
-		stops.push(() => clearInterval(timer));
-	}
+	const poll = async () => {
+		if (polling || stopped) return;
+		polling = true;
+		const point = await queryHyprlandCursorPos(socketPath).catch(() => null);
+		polling = false;
+		if (stopped) return;
+		latestPoint = point;
+		for (const decoder of decoders) decoder.updatePoint(point);
+		if (point) handlers.onPoint(point);
+	};
+	void poll();
+	const timer = setInterval(poll, CURSOR_POLL_INTERVAL_MS);
 
 	const onEvdevEvent = (event: EvdevPointerEvent) => {
-		if (event.kind === "button") {
-			handlers.onButton(event.button, event.pressed);
-		} else if (event.kind === "touch-start") {
-			touchStartPoint = latestPoint;
-		} else {
-			const travel =
-				touchStartPoint && latestPoint
-					? Math.hypot(
-							latestPoint.x - touchStartPoint.x,
-							latestPoint.y - touchStartPoint.y,
-						)
-					: 0;
-			if (travel <= TAP_MAX_CURSOR_TRAVEL_PX) {
-				handlers.onButton(event.button, true);
-				handlers.onButton(event.button, false);
-			}
+		if (stopped) return;
+		if (event.kind === "button") handlers.onButton(event.button, event.pressed);
+		else {
+			handlers.onButton(event.button, true);
+			if (!stopped) handlers.onButton(event.button, false);
 		}
 	};
 
-	let stopped = false;
 	void fsp
 		.readFile("/proc/bus/input/devices", "utf8")
 		.then((devices) => {
-			const devicePaths = parsePointerEventDevices(devices);
 			if (stopped) return;
-			for (const devicePath of devicePaths) {
-				const decode = createEvdevPointerDecoder(onEvdevEvent);
-				const stop = pollEvdevDevice(devicePath, (buffer) => decode(buffer, Date.now()));
-				if (stop) stops.push(stop);
+			for (const devicePath of parsePointerEventDevices(devices)) {
+				const decoder = createEvdevPointerDecoder(onEvdevEvent);
+				decoder.updatePoint(latestPoint);
+				const stop = pollEvdevDevice(devicePath, decoder.decode);
+				if (stop) {
+					decoders.push(decoder);
+					stops.push(stop);
+				}
 			}
-			console.log(
-				`[CursorTelemetry] Wayland pointer capture reading ${devicePaths.join(", ")}`,
-			);
+			console.log(`[CursorTelemetry] Wayland pointer capture opened ${stops.length} devices`);
 		})
 		.catch((error) => {
-			console.warn("[CursorTelemetry] Cannot list input devices:", error);
+			if (!stopped) console.warn("[CursorTelemetry] Cannot list input devices:", error);
 		});
 
 	return () => {
 		stopped = true;
+		clearInterval(timer);
 		for (const stop of stops.splice(0)) stop();
 	};
 }
