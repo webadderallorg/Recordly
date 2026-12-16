@@ -221,6 +221,22 @@ describe("native preview proxy", () => {
 		expect(spawn).not.toHaveBeenCalled();
 	});
 
+	it("does not map the first audio stream when another one may be enabled", async () => {
+		const aac = { codec_type: "audio", codec_name: "aac" };
+		metadata(
+			[
+				video,
+				{ ...aac, disposition: { default: 0 } },
+				{ ...aac, disposition: { default: 1 } },
+			],
+			[hdr],
+		);
+		await expect(runNativePreviewProxy(request())).rejects.toThrow(
+			"Native preview conversion failed",
+		);
+		expect(spawn).not.toHaveBeenCalled();
+	});
+
 	it("resets the sink after a partial hardware fragment and before restarting on CPU", async () => {
 		encoder(1, "partial");
 		encoder(0, "complete");

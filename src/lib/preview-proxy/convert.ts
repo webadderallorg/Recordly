@@ -51,6 +51,10 @@ export async function convertPreviewProxy(
 	});
 
 	try {
+		// Neither the native encoder nor Mediabunny's primary track heuristic
+		// knows which audio stream the player selected. Keep the original.
+		if ((await input.getAudioTracks()).length > 1)
+			throw new DOMException("Multiple preview audio tracks", "NotSupportedError");
 		const video = await input.getPrimaryVideoTrack();
 		if (!video) throw new DOMException("No video track", "NotSupportedError");
 		// This MP4 preview is opaque SDR. Never discard alpha. Prefer native HDR

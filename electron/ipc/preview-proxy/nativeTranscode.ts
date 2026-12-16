@@ -92,7 +92,10 @@ async function inspectSource(
 	};
 	const videos = streams?.filter((item) => item.codec_type === "video");
 	const video = videos?.[0];
-	const audio = streams?.find((item) => item.codec_type === "audio");
+	const audioTracks = streams?.filter((item) => item.codec_type === "audio") ?? [];
+	// The HTML player may have enabled a stream other than 0:a:0.
+	if (audioTracks.length > 1) throw new Error("Multiple preview audio tracks");
+	const audio = audioTracks[0];
 	// WebM alpha can be a separate plane even when the pixel format is yuv420p.
 	if (
 		!video ||

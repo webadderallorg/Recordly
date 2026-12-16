@@ -9,11 +9,11 @@ import { approvedLocalReadPaths } from "../state";
 
 const MAX_ENTRIES = 12;
 const MAX_BYTES = 2 * 1024 ** 3;
-// Retain the original key for existing 720p files. Version each rendition
-// independently so preparing a second size never replaces the first.
+// Do not reuse v1 proxies: a multi-audio source may have been cached
+// with the wrong soundtrack. Keep the two renditions independent.
 const CACHE_VERSIONS: Record<PreviewProxyProfile, string> = {
-	"720p": "preview-mp4-v1",
-	"540p": "preview-mp4-540p-v1",
+	"720p": "preview-mp4-v2",
+	"540p": "preview-mp4-540p-v2",
 };
 
 export async function proxyKey(
