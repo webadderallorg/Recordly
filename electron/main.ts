@@ -70,6 +70,7 @@ import { isTrustedRenderer } from "./trustedRenderer";
 import { getUpdatePresentation } from "./updatePresentation";
 import {
 	checkForAppUpdates,
+	checkForUpdatesFromMenu,
 	deferUpdateReminder,
 	dismissUpdateToast,
 	downloadAvailableUpdate,
@@ -735,6 +736,7 @@ function setupApplicationMenu() {
 			label: app.name,
 			submenu: [
 				{ label: nativeT("about"), role: "about" },
+				createUpdateMenuItem(),
 				{ type: "separator" },
 				{ label: nativeT("services"), role: "services" },
 				{ type: "separator" },
@@ -779,19 +781,19 @@ function setupApplicationMenu() {
 		},
 		{
 			label: nativeT("help"),
-			submenu: [
-				{
-					label: nativeT("checkUpdates"),
-					click: () => {
-						void checkForAppUpdates(getUpdateDialogWindow, { manual: true });
-					},
-				},
-			],
+			submenu: [createUpdateMenuItem()],
 		},
 	);
 
 	const menu = Menu.buildFromTemplate(template);
 	Menu.setApplicationMenu(menu);
+}
+
+function createUpdateMenuItem() {
+	return {
+		label: nativeT("checkUpdates"),
+		click: () => void checkForUpdatesFromMenu(getUpdateDialogWindow),
+	};
 }
 
 function isPrimaryTrayClick(event: unknown) {
@@ -1137,6 +1139,7 @@ function updateTrayMenu(recording: boolean = false) {
 						}
 					},
 				},
+				createUpdateMenuItem(),
 				{
 					label: nativeT("quit"),
 					click: () => {

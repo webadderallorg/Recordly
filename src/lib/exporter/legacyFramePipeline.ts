@@ -1,5 +1,6 @@
 import { Sprite, Texture } from "pixi.js";
 import { BASE_PREVIEW_WIDTH } from "@/components/video-editor/types";
+import { webcamReferenceSeconds } from "@/components/video-editor/videoPlayback/webcamSync";
 import { applyZoomTransform } from "@/components/video-editor/videoPlayback/zoomTransform";
 import { renderAnnotations } from "./annotationRenderer";
 import { renderCaptions } from "./captionRenderer";
@@ -110,8 +111,12 @@ export async function renderFrame(
 	}
 
 	if (context.webcamForwardFrameSource || context.webcamVideoElement) {
-		const targetTime = Math.max(0, context.currentVideoTime);
-		await context.syncWebcamFrame(targetTime);
+		const webcamTime = webcamReferenceSeconds(
+			context.config.webcam?.loop,
+			context.currentVideoTime,
+			backgroundTimelineTimestamp / 1_000_000,
+		);
+		await context.syncWebcamFrame(Math.max(0, webcamTime));
 	}
 
 	// Sync video wallpaper frame
@@ -119,7 +124,9 @@ export async function renderFrame(
 		await context.syncBackgroundFrame(Math.max(0, backgroundTimelineTimestamp / 1_000_000));
 	}
 
-	context.webcamMotionTimeMs = timeMs;
+	context.webcamMotionTimeMs = context.config.webcam?.loop
+		? backgroundTimelineTimestamp / 1000
+		: timeMs;
 	const cursorTimeMs = cursorTimestamp / 1000;
 
 	const TICKS_PER_FRAME = 1;

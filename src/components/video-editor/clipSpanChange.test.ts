@@ -50,3 +50,9 @@ it.each([0, -1, NaN, Infinity])("uses normal speed when resizing corrupt speed %
 	);
 	expect(result).toMatchObject({ startMs: 1000, endMs: 3000, sourceStartMs: 1000 });
 });
+
+it("keeps trims inside a split clip while media duration is unavailable", () => {
+	const clip = { id: "tail", startMs: 11000, endMs: 12006, sourceStartMs: 11000, speed: 1 };
+	expect(changeClipSpan(clip, 11000, 11750, 0).endMs).toBe(11750);
+	expect(changeClipSpan(clip, 11000, 14000, 0).endMs).toBe(12006);
+});

@@ -73,8 +73,9 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 	const checkingPricing = Boolean(user && !needsSignIn && pricingLoading);
 	const retryPricing = !(manageSubscription || checkoutReady) || paymentPending;
 	const showSubscriptionPricing = !plus && !manageSubscription;
+	const previewOnly = !officialRelease && import.meta.env.VITE_DESKTOP_PRICE_PREVIEW === "true";
 	const licensePreview =
-		officialRelease &&
+		(officialRelease || previewOnly) &&
 		catalog?.limits &&
 		showSubscriptionPricing &&
 		!paymentPending &&
@@ -221,7 +222,9 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 					<CloudPlanPicker
 						limits={catalog.limits}
 						licenseCents={licensePreview}
+						previewOnly={previewOnly}
 						onPurchase={
+							officialRelease &&
 							canBuyDesktop(status?.billing, desktopLicense?.result, licensePreview)
 								? (devices) => void startBilling("desktop", undefined, devices)
 								: undefined

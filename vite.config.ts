@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
+import { version } from "./package.json";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import { treeKillSync } from "vite-plugin-electron";
 import electron from "vite-plugin-electron/simple";
@@ -130,6 +131,11 @@ const lifecycle = createElectronDevLifecycle(
 );
 
 export default defineConfig(({ mode }) => ({
+	define: {
+		"import.meta.env.VITE_DESKTOP_PRICE_PREVIEW": JSON.stringify(
+			mode === "production" && version.includes("-beta.") ? "true" : "false",
+		),
+	},
 	// Renderer-only UI tests must not invalidate a running Electron dev server.
 	cacheDir: process.env.RECORDLY_VITE_CACHE_DIR
 		? path.resolve(__dirname, process.env.RECORDLY_VITE_CACHE_DIR)

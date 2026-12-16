@@ -1,4 +1,5 @@
 import { Sprite } from "pixi.js";
+import { webcamReferenceSeconds } from "@/components/video-editor/videoPlayback/webcamSync";
 import { applyZoomTransform } from "@/components/video-editor/videoPlayback/zoomTransform";
 import { FrameAnnotations } from "./modernFrameAnnotations";
 import { FrameBackground } from "./modernFrameBackground";
@@ -156,8 +157,13 @@ export class FrameRenderer implements FrameRenderContext {
 			throw new Error("Renderer layout cache is unavailable");
 		}
 
+		const webcamTime = webcamReferenceSeconds(
+			this.config.webcam?.loop,
+			this.currentVideoTime,
+			backgroundTimelineTimestamp / 1_000_000,
+		);
 		if (this.webcamMedia.webcamForwardFrameSource || this.webcamMedia.webcamVideoElement) {
-			await this.webcamMedia.syncWebcamFrame(Math.max(0, this.currentVideoTime));
+			await this.webcamMedia.syncWebcamFrame(Math.max(0, webcamTime));
 		}
 
 		if (
@@ -208,7 +214,7 @@ export class FrameRenderer implements FrameRenderContext {
 
 		this.annotations.updateAnnotationLayer(timeMs);
 		this.captions.updateCaptionLayer(timestamp / 1000);
-		this.webcam.updateWebcamOverlay(this.currentVideoTime, timeMs);
+		this.webcam.updateWebcamOverlay(webcamTime, timeMs);
 		await this.annotations.renderOutput(timeMs);
 	}
 

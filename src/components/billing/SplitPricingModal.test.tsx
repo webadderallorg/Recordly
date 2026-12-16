@@ -317,4 +317,15 @@ it.each([
 	expect(state.startBilling).toHaveBeenCalledWith("checkout", "monthly");
 	state.billing.officialRelease = false;
 	expect(findPlans(SplitPricingModal({ onSignIn: vi.fn() }))).toBeUndefined();
+	vi.stubEnv("VITE_DESKTOP_PRICE_PREVIEW", "true");
+	try {
+		expect(findPlans(SplitPricingModal({ onSignIn: vi.fn() }))).toMatchObject({
+			previewOnly: true,
+			licenseCents: licensePreviewUsdCents ?? 6900,
+			onPurchase: undefined,
+			prices: [price],
+		});
+	} finally {
+		vi.unstubAllEnvs();
+	}
 });

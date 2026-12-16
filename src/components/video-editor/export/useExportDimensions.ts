@@ -101,33 +101,25 @@ export function useExportDimensions({
 		const height = supportedSourceDimensions.encoderPath
 			? supportedSourceDimensions.height
 			: desiredSourceDimensions.height;
-		return {
-			hd: calculateMp4ExportDimensions(
+		const preset = (quality: ExportQuality) =>
+			calculateMp4ExportDimensions(
 				desiredSourceDimensions.width,
 				desiredSourceDimensions.height,
-				"hd",
-			),
+				quality,
+				undefined,
+				aspectRatio,
+			);
+		return {
+			hd: preset("hd"),
 			custom: isValidCustomExportResolution(customExportResolution)
 				? { ...customExportResolution! }
 				: { width: 0, height: 0 },
-			medium: calculateMp4ExportDimensions(
-				desiredSourceDimensions.width,
-				desiredSourceDimensions.height,
-				"medium",
-			),
-			good: calculateMp4ExportDimensions(
-				desiredSourceDimensions.width,
-				desiredSourceDimensions.height,
-				"good",
-			),
-			high: calculateMp4ExportDimensions(
-				desiredSourceDimensions.width,
-				desiredSourceDimensions.height,
-				"high",
-			),
+			medium: preset("medium"),
+			good: preset("good"),
+			high: preset("high"),
 			source: calculateMp4ExportDimensions(width, height, "source"),
 		};
-	}, [supportedSourceDimensions, desiredSourceDimensions, customExportResolution]);
+	}, [supportedSourceDimensions, desiredSourceDimensions, customExportResolution, aspectRatio]);
 	const ensureSupportedSourceDimensions = useCallback(
 		async (
 			frameRate: ExportMp4FrameRate,
@@ -140,6 +132,7 @@ export function useExportDimensions({
 				desiredSourceDimensions.height,
 				quality,
 				customExportResolution,
+				aspectRatio,
 			);
 			const target = shareResolution
 				? capShareDimensions(requested, shareResolution)
@@ -187,7 +180,7 @@ export function useExportDimensions({
 			}
 			return result;
 		},
-		[desiredSourceDimensions, customExportResolution],
+		[desiredSourceDimensions, customExportResolution, aspectRatio],
 	);
 
 	const sourceProbeRef = useRef(ensureSupportedSourceDimensions);

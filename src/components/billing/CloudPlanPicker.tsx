@@ -319,6 +319,7 @@ function DeviceSelector({
 export function CloudPlanPicker({
 	limits,
 	licenseCents,
+	previewOnly = false,
 	onPurchase,
 	prices,
 	value,
@@ -328,6 +329,7 @@ export function CloudPlanPicker({
 }: {
 	limits: CloudBillingLimits;
 	licenseCents: number;
+	previewOnly?: boolean;
 	onPurchase?: (devices: number) => void;
 	prices: CloudBillingPrice[];
 	value: CloudBillingInterval;
@@ -348,7 +350,11 @@ export function CloudPlanPicker({
 	return (
 		<div className="plan-options plan-volume">
 			<section className="plan-option" aria-label={desktop}>
-				<div className="plan-band">{t("oneTimePayment", "One-time purchase")}</div>
+				<div className="plan-band">
+					{previewOnly
+						? t("desktopPreview", "Desktop pricing preview")
+						: t("oneTimePayment", "One-time purchase")}
+				</div>
 				<div className="plan-content">
 					<div className="plan-title">
 						<h3>{desktop}</h3>

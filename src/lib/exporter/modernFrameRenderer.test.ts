@@ -393,6 +393,11 @@ describe("ModernFrameRenderer frame sequencing", () => {
 		expect(syncBackground).toHaveBeenLastCalledWith(2);
 		expect(updateAnnotations).toHaveBeenLastCalledWith(2000);
 		expect(updateCaptions).toHaveBeenLastCalledWith(6000);
+
+		Object.assign(renderer.config, { webcam: { enabled: true, loop: true } });
+		await renderer.renderFrame({} as VideoFrame, 6_000_000, 6_000_000, 33_333, 0);
+		expect(syncWebcam).toHaveBeenLastCalledWith(0);
+		expect(updateWebcam).toHaveBeenLastCalledWith(0, 0);
 	});
 
 	it("sizes the export cursor against the camera scale of the frame being drawn", async () => {

@@ -340,6 +340,7 @@ interface Window {
 			userNotified?: boolean;
 			captureCancelled?: boolean;
 			windowUnavailable?: boolean;
+			displayChanged?: boolean;
 			microphoneFallbackRequired?: boolean;
 			systemAudioCaptureUnavailable?: boolean;
 		}>;
