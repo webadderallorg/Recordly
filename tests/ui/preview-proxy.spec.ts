@@ -73,7 +73,7 @@ test("proxy playback keeps timeline position, saved media and original export re
 	await proxyMenu.click();
 	await expect(page.getByText("Original · 640 × 360", { exact: true }).first()).toBeVisible();
 	const dialog = page.getByRole("dialog", { name: "Proxy" });
-	await dialog.getByRole("button", { name: /540p.*Fast/ }).click();
+	await dialog.getByRole("radio", { name: /540p.*Fast/ }).click();
 	// Webcam is not prepared unless selected. Turning it back on later only prepares that source.
 	await dialog.getByRole("checkbox", { name: "Webcam", exact: true }).press("Space");
 	await prepare.click();
