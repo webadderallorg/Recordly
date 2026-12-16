@@ -1068,3 +1068,51 @@ test("a read-only refresh preserves a verified covering grant", async (t) => {
 	assert.equal((await app("sync")).state, "active");
 	assert.equal((await app("read")).state, "active");
 });
+
+test("one writable copy can check status but cannot claim an unassigned seat", async (t) => {
+	const { client, root, order, db } = setup(t);
+	const actions = [];
+	const app = client("limited", undefined, async (_url, options) => {
+		const body = JSON.parse(options.body);
+		actions.push(body.action);
+		return Response.json(db.request(order.account, body));
+	});
+	for (const name of ["locks", "transactions"])
+		writeFileSync(join(root, "limited", name), "offline");
+	assert.equal((await app("sync")).state, "inactive");
+	assert.deepEqual(actions, ["status"]);
+	assert.equal((await client("other")("sync")).state, "active");
+});
+
+test("one populated copy reports uncertainty instead of a missing license", async (t) => {
+	const { client, root } = setup(t);
+	const app = client("limited");
+	await app("sync");
+	for (const name of ["locks", "transactions"])
+		rmSync(join(root, "limited", name), { recursive: true });
+	assert.deepEqual(await app("read"), { state: "inactive", error: "storage" });
+	assert.equal((await app("sync")).state, "active");
+});
+
+test("a partial refund commit is not reported as a confirmed decision", async (t) => {
+	const { client, db, order } = setup(t);
+	const app = client("partial");
+	await app("sync");
+	db.setState(order.payment, "refunded");
+	const exec = DatabaseSync.prototype.exec;
+	const m = t.mock.method(DatabaseSync.prototype, "exec", function (sql) {
+		if (
+			sql === "COMMIT" &&
+			this.location()?.includes("partial") &&
+			!this.location()?.includes("receipts")
+		)
+			throw Error("write failed");
+		return exec.call(this, sql);
+	});
+	assert.equal((await app("sync")).error, "storage");
+	m.mock.restore();
+	const restarted = client("partial");
+	assert.deepEqual(await restarted("read"), { state: "inactive", error: "storage" });
+	assert.equal((await restarted("sync")).state, "inactive");
+	assert.deepEqual(await restarted("read"), { state: "inactive" });
+});

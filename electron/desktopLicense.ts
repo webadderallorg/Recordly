@@ -20,6 +20,7 @@ interface LicenseTransaction {
 	decision?: string;
 	next?: string;
 	writable: boolean;
+	uncertain: boolean;
 	preserveExisting?: boolean;
 }
 
@@ -49,7 +50,7 @@ async function withLicenseStore(
 	blocked: Set<string>,
 ): Promise<LicenseResult> {
 	const writers: DatabaseSync[] = [];
-	const rows: { revision: number; decision: string }[] = [];
+	const rows: { revision: number; decision: string; published: boolean }[] = [];
 	const name = hash(account) + ".sqlite";
 	try {
 		// Use the same lock order everywhere. SQLite releases locks on exit.
@@ -71,7 +72,11 @@ async function withLicenseStore(
 					db = undefined;
 					db = new DatabaseSync(path, { readOnly: true });
 				}
-				const row = db.prepare("SELECT revision,decision FROM license WHERE id=1").get();
+				const row = db
+					.prepare(`SELECT revision,decision,EXISTS (
+					SELECT 1 FROM license AS proof WHERE proof.id=2 AND proof.revision=current.revision
+					AND proof.decision=current.decision) AS published FROM license AS current WHERE id=1`)
+					.get();
 				if (
 					row &&
 					typeof row.revision === "number" &&
@@ -79,7 +84,11 @@ async function withLicenseStore(
 					row.revision > 0 &&
 					typeof row.decision === "string"
 				)
-					rows.push({ revision: row.revision, decision: row.decision });
+					rows.push({
+						revision: row.revision,
+						decision: row.decision,
+						published: row.published === 1,
+					});
 				if (db.isTransaction) {
 					// Roll back on a read or network failure. The final decision
 					// replaces this provisional value before commit.
@@ -99,13 +108,20 @@ async function withLicenseStore(
 		const conflict = rows.some(
 			(row) => row.revision === latest.revision && row.decision !== latest.decision,
 		);
+		// A single unconfirmed write must never count as a completed sync.
+		// A matching peer or a durable publication record confirms the revision.
+		const confirmed =
+			rows.length >= 2 &&
+			!conflict &&
+			(latest.published || rows[1].revision === latest.revision);
 		const transaction: LicenseTransaction = {
-			decision: rows.length >= 2 && !conflict ? latest.decision : undefined,
+			decision: confirmed ? latest.decision : undefined,
+			uncertain: rows.length > 0 && !confirmed,
 			writable: writers.length >= 2,
 		};
 		const result = await work(transaction);
 		if (transaction.next === undefined) return result;
-		let committed = 0;
+		const committed: DatabaseSync[] = [];
 		if (transaction.writable) {
 			const revision = (latest?.revision ?? 0) + 1;
 			for (const writer of writers) {
@@ -114,15 +130,28 @@ async function withLicenseStore(
 						.prepare("UPDATE license SET revision=?,decision=? WHERE id=1")
 						.run(revision, transaction.next);
 					await executeWithRetry(writer, "COMMIT");
-					committed++;
+					committed.push(writer);
 				} catch {
 					// Continue through the remaining copies before reporting failure.
 				}
 			}
 		}
-		if (committed >= 2) blocked.delete(account);
-		else if (!transaction.preserveExisting) blocked.add(account);
-		return committed === 3 ? result : { ...result, error: "storage" };
+		if (committed.length >= 2) {
+			blocked.delete(account);
+			// If a copy later disappears, a surviving peer can prove publication.
+			// The conditional insert cannot certify a newer concurrent decision.
+			for (const writer of committed) {
+				try {
+					writer
+						.prepare(`INSERT OR REPLACE INTO license (id,revision,decision)
+						SELECT 2,revision,decision FROM license WHERE id=1 AND revision=? AND decision=?`)
+						.run((latest?.revision ?? 0) + 1, transaction.next);
+				} catch {
+					// Two matching decisions remain sufficient while both are readable.
+				}
+			}
+		} else if (!transaction.preserveExisting) blocked.add(account);
+		return committed.length === 3 ? result : { ...result, error: "storage" };
 	} finally {
 		for (const writer of writers) writer.close();
 	}
@@ -231,7 +260,8 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 
 		let cached: LicenseResult = { state: "inactive" };
 		if (action !== "checkout") {
-			if (blocked.has(account)) cached = { state: "inactive", error: "storage" };
+			if (blocked.has(account) || transaction?.uncertain)
+				cached = { state: "inactive", error: "storage" };
 			else if (transaction?.decision && transaction.decision !== "revoked") {
 				try {
 					cached = inspect(transaction.decision);
