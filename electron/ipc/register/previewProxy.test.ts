@@ -309,6 +309,40 @@ describe("preview proxy IPC", () => {
 		expect(await fs.readdir(directory)).toEqual([]);
 	});
 
+	it("lets the HDR worker retry with a fresh writer after a native write fails", async () => {
+		const { PreviewProxyCache } = await import("../preview-proxy/cache");
+		const bytes = await fs.readFile(source);
+		const { id } = await open();
+		runNative.mockImplementationOnce(async ({ write }) => {
+			await write(bytes.subarray(0, 32));
+			vi.spyOn(PreviewProxyCache.prototype, "reserve").mockRejectedValueOnce(
+				new Error("Disk full"),
+			);
+			await write(bytes.subarray(32));
+			return { backend: "ffmpeg-vaapi" };
+		});
+		await expect(run("transcode-native", owner, id)).rejects.toThrow("Disk full");
+		await expect(finish(id, false)).resolves.toEqual({});
+		expect(await fs.readdir(directory)).toEqual([]);
+		const retry = await run("open", owner, source, true);
+		await write(retry.id, 0, bytes);
+		const { url } = await finish(retry.id, true);
+		expect(Buffer.from(await (await fetch(url)).arrayBuffer())).toEqual(bytes);
+	});
+
+	it("still reports cleanup failures when discarding after a failed write", async () => {
+		const { PreviewProxyCache } = await import("../preview-proxy/cache");
+		const { id } = await open();
+		vi.spyOn(PreviewProxyCache.prototype, "reserve").mockRejectedValueOnce(
+			new Error("Disk full"),
+		);
+		await expect(write(id, 0, new Uint8Array(8))).rejects.toThrow("Disk full");
+		vi.spyOn(PreviewProxyCache.prototype, "discard").mockRejectedValueOnce(
+			new Error("Cleanup failed"),
+		);
+		await expect(finish(id, false)).rejects.toThrow("Cleanup failed");
+	});
+
 	it("never publishes a failed write or a proxy for a revoked source", async () => {
 		const { PreviewProxyCache } = await import("../preview-proxy/cache");
 		const bytes = await fs.readFile(source);

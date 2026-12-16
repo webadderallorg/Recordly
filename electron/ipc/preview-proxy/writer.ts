@@ -88,20 +88,22 @@ export class PreviewProxyWriter {
 		this.canceled = !keep;
 		try {
 			try {
-				await this.pending;
-				if (keep) {
-					const header = Buffer.alloc(8);
-					await this.handle.read(header, 0, header.length, 0);
-					if (header.toString("ascii", 4) !== "ftyp")
-						throw new Error("Invalid preview MP4");
+				if (!keep) {
+					// Drain in-flight writes, but report only cleanup errors on discard.
+					// The writer's caller already received any failed write.
+					await this.pending.catch(() => undefined);
+					return;
 				}
+				await this.pending;
+				const header = Buffer.alloc(8);
+				await this.handle.read(header, 0, header.length, 0);
+				if (header.toString("ascii", 4) !== "ftyp") throw new Error("Invalid preview MP4");
 			} finally {
 				await this.handle.close();
 			}
-			if (!keep) return;
 			if (
 				(await proxyKey(this.source, this.profile)) !== this.key ||
-				!approvedLocalReadPaths.has(this.source)
+				!keepdLocalReadPaths.has(this.source)
 			) {
 				throw new Error("Changed preview source");
 			}
