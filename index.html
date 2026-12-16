@@ -18,8 +18,13 @@
       } catch { /* Renderer-only previews have no native window controls. */ }
       if (windowType === "editor") {
         let startupView = new URLSearchParams(location.search).get("startupView");
-        try { startupView = window.electronAPI?.getEditorStartupView?.() || startupView; }
-        catch { /* Fall back to the explicit destination if the bridge is unavailable. */ }
+        try {
+          const nativeView = window.electronAPI?.getEditorStartupView?.();
+          if (nativeView) startupView = nativeView;
+          // The local HUD marker only picks the wireframe, never a document route:
+          // an existing recording or project still needs its editor restored.
+          document.documentElement.dataset.emptyEditorSession = String(nativeView === "home");
+        } catch { /* Fall back to the explicit destination if the bridge is unavailable. */ }
         try { if (localStorage.getItem("recordly.open-dashboard")) startupView = "home"; }
         catch { /* Home metadata can still be resolved through the desktop bridge. */ }
         document.documentElement.dataset.startupView = startupView === "home" ? "home" : "editor";

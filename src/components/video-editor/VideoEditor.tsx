@@ -15,6 +15,7 @@ import { EditorShell } from "./layout/EditorShell";
 import { useEditorSettingsPanelProps } from "./layout/useEditorSettingsPanelProps";
 import { useVideoEditorPresets } from "./presets/useVideoEditorPresets";
 import { useEditorProjectController } from "./project/useEditorProjectController";
+import type { PreparedProject } from "./project/useInitialEditorSource";
 import { useProjectLibraryController } from "./project/useProjectLibraryController";
 import { getDevOpenRecordingConfig, getSmokeExportConfig } from "./smokeExportConfig";
 import { useAppearanceState } from "./state/useAppearanceState";
@@ -24,15 +25,20 @@ import { useTimelineState } from "./state/useTimelineState";
 import { useNvidiaCudaExportOptIn } from "./useNvidiaCudaExportOptIn";
 import { getEffectiveNativeAspectRatio } from "./videoPlayback/playbackTypes";
 
-export default function VideoEditor() {
+type Startup = {
+	preparedProject?: PreparedProject;
+	shareAfterOpen?: string;
+	importedMediaPath?: string;
+};
+export default function VideoEditor(startup: Startup) {
 	return (
 		<BillingProvider>
-			<VideoEditorContent />
+			<VideoEditorContent {...startup} />
 		</BillingProvider>
 	);
 }
 
-function VideoEditorContent() {
+function VideoEditorContent({ preparedProject, shareAfterOpen, importedMediaPath }: Startup) {
 	const { t } = useI18n();
 	const smokeExportConfig = useMemo(
 		() => getSmokeExportConfig(typeof window === "undefined" ? "" : window.location.search),
@@ -216,6 +222,8 @@ function VideoEditorContent() {
 
 	const projectController = useEditorProjectController({
 		t,
+		preparedProject,
+		importedMediaPath,
 		project,
 		appearance,
 		timeline,
@@ -380,6 +388,7 @@ function VideoEditorContent() {
 	});
 	return (
 		<EditorShell
+			shareAfterOpen={shareAfterOpen}
 			t={t}
 			project={project}
 			appearance={appearance}

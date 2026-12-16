@@ -73,7 +73,9 @@ for (const colorScheme of ["light", "dark"] as const) {
 	});
 }
 
-test("Home keeps its dashboard skeleton while the shared editor module loads", async ({ page }) => {
+test("Home keeps its dashboard skeleton while the standalone Home module loads", async ({
+	page,
+}) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.getEditorStartupView = () => "home";
@@ -82,7 +84,7 @@ test("Home keeps its dashboard skeleton while the shared editor module loads", a
 	const paused = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	await page.route("**/components/video-editor/EditorWindow.tsx*", async (route) => {
+	await page.route("**/components/video-editor/dashboard/HomeWindow.tsx*", async (route) => {
 		await paused;
 		await route.continue();
 	});
@@ -95,38 +97,38 @@ test("Home keeps its dashboard skeleton while the shared editor module loads", a
 	await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible();
 });
 
-test("Home retains its skeleton during session lookup and then opens the dashboard", async ({
+test("cold Home exposes controls while its project list loads without restoring the editor", async ({
 	page,
 }) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.getEditorStartupView = () => "home";
 		window.electronAPI.loadCurrentProjectFile = async () => {
+			document.documentElement.dataset.editorRestoreRequested = "true";
+			return { success: false };
+		};
+		window.electronAPI.listProjectFiles = async () => {
 			await new Promise<void>((resolve) => {
-				window.addEventListener("test-release-initial-project", () => resolve(), {
+				window.addEventListener("test-release-initial-projects", () => resolve(), {
 					once: true,
 				});
 				document.documentElement.dataset.homeLookupPending = "true";
 			});
-			return { success: false };
+			return { success: true, entries: [] };
 		};
-		window.electronAPI.getCurrentRecordingSession = async () => ({
-			success: false,
-			session: null,
-		});
-		window.electronAPI.getCurrentVideoPath = async () => ({ success: false, path: null });
 	});
 	await page.goto("/?windowType=editor");
 	await expect(page.locator("html")).toHaveAttribute("data-home-lookup-pending", "true", {
 		timeout: 30000,
 	});
-	await expect(page.getByRole("status", { name: "Loading home", exact: true })).toBeVisible();
+	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
+	await expect(home.getByRole("textbox", { name: "Search projects" })).toBeVisible();
+	await expect(home.getByLabel("Loading projects")).toBeVisible();
+	await expect(page.locator("html")).not.toHaveAttribute("data-editor-restore-requested");
 	await expect(page.getByRole("status", { name: "Loading editor", exact: true })).toHaveCount(0);
-	await page.evaluate(() => window.dispatchEvent(new Event("test-release-initial-project")));
-	await expect(
-		page.getByRole("dialog", { name: "Projects dashboard", exact: true }),
-	).toBeVisible();
-	await expect(page.getByRole("status", { name: "Loading home", exact: true })).toHaveCount(0);
+	await page.evaluate(() => window.dispatchEvent(new Event("test-release-initial-projects")));
+	await expect(home.getByRole("heading", { name: "No projects yet", exact: true })).toBeVisible();
+	await expect(home.getByLabel("Loading projects")).toHaveCount(0);
 });
 
 test("a Home window switches to the editor wireframe on reload after a recording", async ({

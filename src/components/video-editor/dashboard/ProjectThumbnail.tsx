@@ -1,16 +1,19 @@
 import { Skeleton } from "@heroui/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ImageSquare } from "@/components/ui/icons";
 import { PROJECT_THUMBNAIL_RENDER_VERSION } from "@/lib/projectThumbnail";
 import type { ProjectPreviewData } from "@/types/projectPreview";
 import { normalizeProjectEditor } from "../projectPersistence";
 import { getTimelineDurationMs } from "../types";
 import { DurationBadge } from "./DurationBadge";
-import { generateProjectThumbnail } from "./generateProjectThumbnail";
-import { ProjectHoverPreview } from "./ProjectHoverPreview";
 import { getCachedProjectPreview } from "./projectPreviewCache";
 import { getOrCreateProjectThumbnail, peekProjectThumbnail } from "./projectThumbnailCache";
+import { ThumbnailMediaWork } from "./thumbnailWork";
 import { useProjectThumbnailUrl } from "./useProjectThumbnailUrl";
+
+const ProjectHoverPreview = lazy(() =>
+	import("./ProjectHoverPreview").then((module) => ({ default: module.ProjectHoverPreview })),
+);
 export function ProjectThumbnail({
 	path,
 	projectPath,
@@ -27,6 +30,7 @@ export function ProjectThumbnail({
 	const [loadedSource, setLoadedSource] = useState<string | null>(null);
 	const [failedSource, setFailedSource] = useState<string | null>(null);
 	const [visible, setVisible] = useState(false);
+	const canReadMedia = useContext(ThumbnailMediaWork) || previewActive;
 	const thumbnailSource = useProjectThumbnailUrl(path, revision, visible);
 	const sourceKey = `${path}:${revision}`;
 	const sourceFailed = failedSource === sourceKey || thumbnailSource.failed;
@@ -57,6 +61,7 @@ export function ProjectThumbnail({
 	useEffect(() => {
 		if (
 			!visible ||
+			!canReadMedia ||
 			!needsThumbnail ||
 			!metadataSource ||
 			generatedThumbnail ||
@@ -65,6 +70,7 @@ export function ProjectThumbnail({
 			return;
 		let active = true;
 		void getOrCreateProjectThumbnail(cacheKey, async () => {
+			const { generateProjectThumbnail } = await import("./generateProjectThumbnail");
 			const thumbnail = await generateProjectThumbnail(metadataSource, metadata);
 			if (projectPath && metadata?.revision) {
 				// Cache writes are optional: an unwritable/offline project still gets its preview.
@@ -88,6 +94,7 @@ export function ProjectThumbnail({
 		};
 	}, [
 		visible,
+		canReadMedia,
 		needsThumbnail,
 		metadataSource,
 		metadata,
@@ -139,7 +146,7 @@ export function ProjectThumbnail({
 		return () => observer.disconnect();
 	}, []);
 	useEffect(() => {
-		if (!visible || !projectPath || metadata) return;
+		if (!visible || !canReadMedia || !projectPath || metadata) return;
 		let active = true;
 		void getCachedProjectPreview(projectPath, revision)
 			.then((result) => {
@@ -154,7 +161,7 @@ export function ProjectThumbnail({
 		return () => {
 			active = false;
 		};
-	}, [visible, projectPath, metadata, cacheKey, revision]);
+	}, [visible, canReadMedia, projectPath, metadata, cacheKey, revision]);
 
 	return (
 		<div
@@ -206,7 +213,9 @@ export function ProjectThumbnail({
 				<ImageSquare weight="fill" className="size-8 text-muted-foreground/20" />
 			)}
 			{previewActive && preview && preview === metadata && (
-				<ProjectHoverPreview key={cacheKey} data={preview} onFinish={finish} />
+				<Suspense fallback={null}>
+					<ProjectHoverPreview key={cacheKey} data={preview} onFinish={finish} />
+				</Suspense>
 			)}
 			{visible &&
 				metadataSource &&

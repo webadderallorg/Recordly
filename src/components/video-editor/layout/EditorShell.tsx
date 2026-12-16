@@ -45,6 +45,7 @@ import { EditorTimelinePanel } from "./EditorTimelinePanel";
 import { ProjectLoadError } from "./ProjectLoadError";
 
 type Props = {
+	shareAfterOpen?: string;
 	t: ReturnType<typeof useI18n>["t"];
 	project: ReturnType<typeof useProjectState>;
 	appearance: ReturnType<typeof useAppearanceState>;
@@ -131,6 +132,32 @@ export function EditorShell(props: Props) {
 		effectiveShowCursor,
 		previewAspectRatioValue,
 	} = props;
+	const initialShareHandled = useRef(false);
+	useEffect(() => {
+		if (
+			initialShareHandled.current ||
+			!props.shareAfterOpen ||
+			auth.loading ||
+			project.loading ||
+			project.error ||
+			project.currentProjectPath !== props.shareAfterOpen
+		)
+			return;
+		initialShareHandled.current = true;
+		if (auth.user) setShareRequestNonce((value) => value + 1);
+		else {
+			resumeAfterSignIn.current = "share";
+			setSignInReason("share");
+			setSignInOpen(true);
+		}
+	}, [
+		auth.loading,
+		auth.user,
+		project.currentProjectPath,
+		project.error,
+		project.loading,
+		props.shareAfterOpen,
+	]);
 	const shouldNudgeAutoZooms = useAutoZoomNudge(
 		projectController.snapshot.currentSourcePath,
 		projectController.snapshot.currentPersistedEditorState,
