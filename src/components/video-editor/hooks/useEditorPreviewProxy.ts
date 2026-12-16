@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { reportPreviewProxyDiagnostic } from "@/lib/preview-proxy/diagnostics";
 import {
 	DEFAULT_PREVIEW_PROXY_PROFILE,
+	PREVIEW_PROXY_PROFILES,
 	type PreviewProxyProfile,
 } from "@/lib/preview-proxy/profile";
 import {
@@ -14,26 +15,42 @@ import {
 export type ProxySourceId = "screen" | "webcam";
 const SOURCE_IDS: ProxySourceId[] = ["screen", "webcam"];
 type Entry = { url: string; original?: PreviewMediaInfo };
+type Paths = Record<ProxySourceId, string | null>;
 type State = {
-	key: string;
+	paths: Paths;
 	selected: Record<ProxySourceId, boolean>;
 	profile: PreviewProxyProfile;
 	applied: Partial<Record<ProxySourceId, Entry>>;
 	entries: Partial<Record<string, Entry>>;
 	failures: Partial<Record<string, boolean>>;
 };
-type Request = { key: string; controller: AbortController };
-type Job = { key: string; progress: number };
+type Request = { paths: Paths; controller: AbortController };
+type Job = { paths: Paths; progress: number };
 
-function initialState(key: string): State {
-	return {
-		key,
+function stateForPaths(paths: Paths, previous?: State): State {
+	if (previous?.paths === paths) return previous;
+	const next: State = {
+		paths,
 		selected: { screen: true, webcam: true },
 		profile: DEFAULT_PREVIEW_PROXY_PROFILE,
 		applied: {},
 		entries: {},
 		failures: {},
 	};
+	if (!previous) return next;
+	// Hiding a webcam must not change the screen URL (and remount its player).
+	for (const id of SOURCE_IDS) {
+		if (!paths[id] || paths[id] !== previous.paths[id]) continue;
+		next.profile = previous.profile;
+		next.selected[id] = previous.selected[id];
+		next.applied[id] = previous.applied[id];
+		for (const profile of Object.keys(PREVIEW_PROXY_PROFILES) as PreviewProxyProfile[]) {
+			const slot = entryKey(id, profile);
+			next.entries[slot] = previous.entries[slot];
+			next.failures[slot] = previous.failures[slot];
+		}
+	}
+	return next;
 }
 
 function entryKey(id: ProxySourceId, profile: PreviewProxyProfile) {
@@ -61,39 +78,41 @@ type PlaybackState = {
 };
 
 export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: string | null) {
-	const paths = { screen: sourcePath, webcam: webcamPath };
-	const key = JSON.stringify([sourcePath, webcamPath]);
+	const paths = useMemo(
+		() => ({ screen: sourcePath, webcam: webcamPath }),
+		[sourcePath, webcamPath],
+	);
 	const request = useRef<Request | null>(null);
 	const [job, setJob] = useState<Job | null>(null);
-	const [stored, setStored] = useState(() => initialState(key));
-	const state = stored.key === key ? stored : initialState(key);
+	const [stored, setStored] = useState(() => stateForPaths(paths));
+	const state = stateForPaths(paths, stored);
 	const bridge = getProxyBridge();
 
 	useEffect(() => {
-		setJob((value) => (value?.key === key ? value : null));
-		setStored((value) => (value.key === key ? value : initialState(key)));
+		setJob((value) => (value?.paths === paths ? value : null));
+		setStored((value) => stateForPaths(paths, value));
 		return () => {
-			if (request.current?.key === key) {
+			if (request.current?.paths === paths) {
 				request.current.controller.abort();
 				request.current = null;
 			}
 		};
-	}, [key]);
+	}, [paths]);
 
 	const update = (fn: (value: State) => State) => {
-		setStored((value) => (value.key === key ? fn(value) : value));
+		setStored((value) => (value.paths === paths ? fn(value) : value));
 	};
 	const lookup = (id: ProxySourceId) => state.entries[entryKey(id, state.profile)];
 	const ids = SOURCE_IDS.filter((id) => paths[id]);
 	const selected = ids.filter((id) => state.selected[id]);
 	const ready = selected.length > 0 && selected.every(lookup);
 	const failed = selected.some((id) => state.failures[entryKey(id, state.profile)]);
-	const progress = job?.key === key ? job.progress : null;
+	const progress = job?.paths === paths ? job.progress : null;
 	const { screen, webcam } = state.applied;
 
 	function cancel() {
 		const pending = request.current;
-		if (pending?.key !== key) return;
+		if (pending?.paths !== paths) return;
 		request.current = null;
 		pending.controller.abort();
 		setJob(null);
@@ -150,9 +169,9 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 		const profile = state.profile;
 		const original = playback.getScreenInfo();
 		const controller = new AbortController();
-		const pending = { key, controller };
+		const pending = { paths, controller };
 		request.current = pending;
-		setJob({ key, progress: 0 });
+		setJob({ paths, progress: 0 });
 		reportPreviewProxyDiagnostic({ status: "preparing" });
 		const { signal } = controller;
 
@@ -165,7 +184,7 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 			const percent = Math.floor(Math.max(0, Math.min(1, fraction)) * 100);
 			if (percent <= lastPercent) return;
 			lastPercent = percent;
-			setJob({ key, progress: percent / 100 });
+			setJob({ paths, progress: percent / 100 });
 		}
 
 		try {
