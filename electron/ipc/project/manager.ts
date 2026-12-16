@@ -43,6 +43,11 @@ import { encodeComposedThumbnail } from "./composedThumbnail";
 import { createProjectFirstFrameThumbnail } from "./firstFrameThumbnail";
 import { applyRelinkedProjectMedia, resolveProjectMediaSources } from "./projectMedia";
 import { hasFreshProjectThumbnail } from "./thumbnailFreshness";
+import {
+	pruneThumbnailCache,
+	withThumbnailOwners,
+	writeThumbnailOwner,
+} from "./thumbnailOwnership";
 
 setProjectRecoveryDirectory(path.join(USER_DATA_PATH, "project-recovery"), (contents) =>
 	isLoadableProjectData(parseJsonWithByteOrderMark(contents)),
@@ -238,11 +243,16 @@ export async function getProjectThumbnailPath(projectPath: string) {
 	return projectThumbnailStoragePath(await getProjectStorageKey(projectPath));
 }
 
+const thumbnailDirectory = path.join(USER_DATA_PATH, "project-thumbnails");
+
+export function pruneOrphanProjectThumbnails() {
+	return pruneThumbnailCache(thumbnailDirectory);
+}
+
 function projectThumbnailStoragePath(key: string, webp = false) {
 	const digest = createHash("sha256").update(key).digest("hex");
 	return path.join(
-		USER_DATA_PATH,
-		"project-thumbnails",
+		thumbnailDirectory,
 		webp ? `${digest}.${PROJECT_THUMBNAIL_RENDER_VERSION}.webp` : `${digest}.png`,
 	);
 }
@@ -251,10 +261,13 @@ async function getWebpThumbnailPath(projectPath: string) {
 	return projectThumbnailStoragePath(await getProjectStorageKey(projectPath), true);
 }
 
-function composedThumbnailPath(projectPath: string, contents: Buffer) {
-	return contents.toString("ascii", 0, 4) === "RIFF"
-		? getWebpThumbnailPath(projectPath)
-		: getProjectThumbnailPath(projectPath);
+async function prepareComposedThumbnail(projectPath: string, contents: Buffer) {
+	const key = await getProjectStorageKey(projectPath);
+	const webp = contents.toString("ascii", 0, 4) === "RIFF";
+	const target = projectThumbnailStoragePath(key, webp);
+	await fs.mkdir(thumbnailDirectory, { recursive: true, mode: 0o700 });
+	if (webp) await writeThumbnailOwner(target, projectPath);
+	return target;
 }
 
 export function getLegacyProjectThumbnailPath(projectPath: string) {
@@ -296,14 +309,15 @@ export async function saveProjectThumbnail(projectPath: string, thumbnailDataUrl
 			getProjectThumbnailPath(projectPath),
 		]);
 		await Promise.all(
-			managed.map((file) => fs.rm(file, { force: true }).catch(() => undefined)),
+			withThumbnailOwners(managed).map((file) =>
+				fs.rm(file, { force: true }).catch(() => undefined),
+			),
 		);
 		return null;
 	}
 
 	const contents = encodeComposedThumbnail(thumbnailDataUrl);
-	const thumbnailPath = await composedThumbnailPath(projectPath, contents);
-	await fs.mkdir(path.dirname(thumbnailPath), { recursive: true, mode: 0o700 });
+	const thumbnailPath = await prepareComposedThumbnail(projectPath, contents);
 	const temporary = `${thumbnailPath}.${randomUUID()}.tmp`;
 	try {
 		await fs.writeFile(temporary, contents, { flag: "wx" });
@@ -385,10 +399,9 @@ export async function cacheProjectThumbnail(
 	const stats = await fs.stat(normalizedPath);
 	if (projectPreviewRevision(stats) !== revision) return null;
 	const contents = encodeComposedThumbnail(dataUrl);
-	const target = await composedThumbnailPath(normalizedPath, contents);
+	const target = await prepareComposedThumbnail(normalizedPath, contents);
 	const temporary = `${target}.${randomUUID()}.tmp`;
 	try {
-		await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
 		await fs.writeFile(temporary, contents, { flag: "wx" });
 		// A subsequent project edit must invalidate the cached frame, even if it races this write.
 		await fs.utimes(temporary, new Date(), Math.ceil(stats.mtimeMs) / 1000);

@@ -3,6 +3,7 @@ import path from "node:path";
 import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 
 import { queueProjectWrite } from "./atomicSave";
+import { withThumbnailOwners, writeThumbnailOwner } from "./thumbnailOwnership";
 
 type ProjectSidecar = string | string[] | { paths: string[]; kind: "preview" };
 
@@ -81,7 +82,8 @@ async function moveProject(
 			if (previous[i].kind === "preview" && next[i].kind === "preview") {
 				// The primary target was absent before exclusive creation. Its old previews
 				// are orphaned caches; unlink them without following possible symlinks.
-				for (const preview of next[i].paths) await fs.rm(preview, { force: true });
+				for (const preview of withThumbnailOwners(next[i].paths))
+					await fs.rm(preview, { force: true });
 			}
 			if (!existing) continue;
 			let destination = next[i].paths[0];
@@ -94,6 +96,9 @@ async function moveProject(
 				destination = match;
 			}
 			await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
+			if (next[i].kind === "preview" && destination.endsWith(".webp")) {
+				copied.push(await writeThumbnailOwner(destination, target));
+			}
 			await fs.copyFile(existing.path, destination, fs.constants.COPYFILE_EXCL);
 			copied.push(destination);
 			// Renaming must not make an obsolete cached frame appear newer than the document.
@@ -107,7 +112,7 @@ async function moveProject(
 	// Auxiliary files can be cleaned up independently once the project has moved.
 	await Promise.all(
 		(await sidecars(source))
-			.flatMap((value) => sidecarGroup(value).paths)
+			.flatMap((value) => withThumbnailOwners(sidecarGroup(value).paths))
 			.map((file) => fs.rm(file, { force: true }).catch(() => undefined)),
 	);
 	return target;

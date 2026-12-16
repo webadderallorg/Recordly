@@ -553,6 +553,118 @@ describe("local media path policy", () => {
 		return webp;
 	}
 
+	it("cleans a managed WebP after rollback trash without trusting the current library list", async () => {
+		vi.doMock("../../mediaServer", () => ({
+			getMediaServerBaseUrl: () => "http://127.0.0.1:1234",
+			buildMediaUrl: (_base: string, file: string) => file,
+		}));
+		const manager = await import("./manager");
+		const { trashLibraryProjects } = await import("./trashProjects");
+		const project = path.join(await manager.getProjectsDir(), "Trash.recordly");
+		const external = path.join(tempRoot, "External.recordly");
+		const data = `data:image/webp;base64,${webpThumbnail().toString("base64")}`;
+		const videoPath = path.join(tempRoot, "video.mp4");
+		await fs.writeFile(videoPath, "video");
+		await fs.writeFile(project, JSON.stringify({ version: 1, videoPath, editor: {} }));
+		await fs.writeFile(external, "{}");
+		const preview = await manager.readProjectPreview(project);
+		const orphan = await manager.cacheProjectThumbnail(project, preview.revision!, data);
+		const keep = await manager.saveProjectThumbnail(external, data);
+		const sidecar = manager.getLegacyProjectThumbnailPath(external);
+		await fs.writeFile(sidecar, "external PNG");
+		// The old build knows only the PNG, so it reports success with the WebP still present.
+		const deleted = await trashLibraryProjects([project], {
+			list: async () => ({ entries: [{ path: project }] }),
+			thumbnailPath: manager.getProjectThumbnailPath,
+			trash: (file) => fs.unlink(file),
+		});
+		expect(deleted).toEqual({ deleted: [project], errors: [] });
+		await expect(fs.readFile(orphan!)).resolves.toEqual(webpThumbnail());
+
+		vi.resetModules();
+		const reinstalled = await import("./manager");
+		await reinstalled.pruneOrphanProjectThumbnails();
+		await expect(fs.stat(orphan!)).rejects.toMatchObject({ code: "ENOENT" });
+		await expect(fs.stat(`${orphan}.owner`)).rejects.toMatchObject({ code: "ENOENT" });
+		await expect(fs.readFile(keep!)).resolves.toEqual(webpThumbnail());
+		await expect(fs.readFile(sidecar, "utf8")).resolves.toBe("external PNG");
+	});
+
+	it("keeps caches on offline or replaced volumes and ignores forged ownership", async () => {
+		const manager = await import("./manager");
+		const dir = path.join(tempRoot, "mounted");
+		await fs.mkdir(dir);
+		const project = path.join(dir, "Portable.recordly");
+		await fs.writeFile(project, "{}");
+		const data = `data:image/webp;base64,${webpThumbnail().toString("base64")}`;
+		const keep = await manager.saveProjectThumbnail(project, data);
+		const other = await manager.saveProjectThumbnail(
+			path.join(tempRoot, "Missing.recordly"),
+			data,
+		);
+		await fs.rename(dir, `${dir}-offline`);
+		await manager.pruneOrphanProjectThumbnails();
+		await expect(fs.readFile(keep!)).resolves.toEqual(webpThumbnail());
+		await fs.mkdir(dir);
+		await manager.pruneOrphanProjectThumbnails();
+		await expect(fs.readFile(keep!)).resolves.toEqual(webpThumbnail());
+		const forged = await manager.saveProjectThumbnail(
+			path.join(tempRoot, "Other.recordly"),
+			data,
+		);
+		await fs.copyFile(`${forged}.owner`, `${keep}.owner`);
+		await manager.pruneOrphanProjectThumbnails();
+		await expect(fs.readFile(keep!)).resolves.toEqual(webpThumbnail());
+		await expect(fs.stat(other!)).rejects.toMatchObject({ code: "ENOENT" });
+		await expect(fs.stat(forged!)).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
+	it("skips a project restored during cleanup, and caches without an owner", async () => {
+		const manager = await import("./manager");
+		const project = path.join(tempRoot, "Restored.recordly");
+		const data = `data:image/webp;base64,${webpThumbnail().toString("base64")}`;
+		const webp = await manager.saveProjectThumbnail(project, data);
+		const lstat = fs.lstat;
+		const probe = vi.spyOn(fs, "lstat").mockImplementation(async (file, options) => {
+			if (file === webp) await fs.writeFile(project, "{}");
+			return lstat(file, options);
+		});
+		try {
+			await manager.pruneOrphanProjectThumbnails();
+		} finally {
+			probe.mockRestore();
+		}
+		await expect(fs.readFile(project, "utf8")).resolves.toBe("{}");
+		await expect(fs.readFile(webp!)).resolves.toEqual(webpThumbnail());
+		await fs.unlink(project);
+		await fs.unlink(`${webp}.owner`);
+		await manager.pruneOrphanProjectThumbnails();
+		await expect(fs.readFile(webp!)).resolves.toEqual(webpThumbnail());
+	});
+
+	it("does not follow a linked thumbnail or cache directory during cleanup", async () => {
+		const manager = await import("./manager");
+		const data = `data:image/webp;base64,${webpThumbnail().toString("base64")}`;
+		const webp = await manager.saveProjectThumbnail(path.join(tempRoot, "Old.recordly"), data);
+		const victim = path.join(tempRoot, "unrelated");
+		await fs.rename(webp!, victim);
+		try {
+			await fs.symlink(victim, webp!);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "EPERM") return;
+			throw error;
+		}
+		await manager.pruneOrphanProjectThumbnails();
+		expect((await fs.lstat(webp!)).isSymbolicLink()).toBe(true);
+		await fs.unlink(webp!);
+		await fs.rename(victim, webp!);
+		const dir = path.dirname(webp!);
+		await fs.rename(dir, `${dir}-moved`);
+		await fs.symlink(`${dir}-moved`, dir, "junction");
+		await manager.pruneOrphanProjectThumbnails();
+		await expect(fs.readFile(webp!)).resolves.toEqual(webpThumbnail());
+	});
+
 	it("prefers a valid WebP cache while retaining the legacy PNG fallback", async () => {
 		vi.doMock("../../mediaServer", () => ({
 			getMediaServerBaseUrl: () => "http://127.0.0.1:1234",
@@ -627,6 +739,13 @@ describe("local media path policy", () => {
 			: await manager.getProjectThumbnailPath(target);
 		expect(entry?.thumbnailPath).toBe(expected);
 		await expect(fs.access(orphan!)).rejects.toMatchObject({ code: "ENOENT" });
+		await expect(fs.access(`${orphan}.owner`)).rejects.toMatchObject({ code: "ENOENT" });
+		if (isWebp) {
+			await expect(fs.access(`${managed}.owner`)).rejects.toMatchObject({ code: "ENOENT" });
+			await fs.unlink(target);
+			await manager.pruneOrphanProjectThumbnails();
+			await expect(fs.access(expected)).rejects.toMatchObject({ code: "ENOENT" });
+		}
 	});
 
 	it("preserves an existing project thumbnail when no replacement is provided", async () => {
