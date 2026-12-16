@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import fs, {
+	renameSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -538,9 +539,10 @@ test("a read-only transaction directory still allows offline verification", asyn
 	rmSync(dir, { recursive: true });
 	writeFileSync(dir, "unwritable");
 	assert.equal((await app("read")).state, "active");
-	assert.equal((await app("sync")).state, "active");
 	writeFileSync(receipt("one") + ".revoked", "revoked");
 	assert.equal((await app("read")).state, "inactive");
+	assert.equal((await app("sync")).state, "active");
+	assert.equal((await client("one")("read")).state, "active");
 });
 test("a refund survives restart when both file destinations fail", async (t) => {
 	const { client, db, order, receipt } = setup(t);
@@ -1217,4 +1219,31 @@ test("an unavailable transaction directory still allows a durable refund", async
 	db.setState(order.payment, "refunded");
 	assert.equal((await app("sync")).state, "inactive");
 	assert.equal((await client("shared")("read")).state, "inactive");
+});
+
+test("a returning database cannot undo a suspension learned during its absence", async (t) => {
+	const { client, root, receipt, db, order } = setup(t);
+	const app = client("shared");
+	await app("sync");
+	const file = receipt("shared");
+	rmSync(file);
+	mkdirSync(file);
+	mkdirSync(file + ".revoked");
+	await app("sync");
+	rmSync(file, { recursive: true });
+	rmSync(file + ".revoked", { recursive: true });
+	assert.equal((await app("read")).state, "active");
+	const folder = join(root, "shared", "transactions");
+	renameSync(folder, folder + ".away");
+	writeFileSync(folder, "offline");
+	db.setState(order.payment, "disputed");
+	assert.equal((await app("sync")).state, "inactive");
+	rmSync(folder);
+	renameSync(folder + ".away", folder);
+	assert.equal((await client("shared")("read")).state, "inactive");
+	assert.equal((await app("sync")).state, "inactive");
+	assert.equal((await client("shared")("read")).state, "inactive");
+	db.setState(order.payment, "paid");
+	assert.equal((await app("sync")).state, "active");
+	assert.equal((await client("shared")("read")).state, "active");
 });

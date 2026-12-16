@@ -29,6 +29,7 @@ interface LicenseTransaction {
 	saved: boolean;
 	readOnly?: boolean;
 	onRollback?: () => void;
+	afterCommit?: () => void;
 }
 
 async function executeWithRetry(store: DatabaseSync, sql: string) {
@@ -109,6 +110,17 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		const file = join(directory, hash(account) + ".receipt");
 		// A failed primary write can leave a signed replacement or a revocation here.
 		const fallback = file + ".revoked";
+		// An absent database can later return with any revision. Keep the
+		// authenticated result ahead of it until a new sync commits.
+		const pendingPath = file + ".pending";
+		let pendingDecision: string | undefined;
+		if (action !== "checkout") {
+			try {
+				pendingDecision = readFileSync(pendingPath, "utf8");
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "ENOENT") pendingDecision = "revoked";
+			}
+		}
 
 		function inspect(receipt: string): LicenseStatus {
 			if (receipt.length > 4096 || !/^[\w-]+(?:\.[\w-]{86}){1,8}$/.test(receipt))
@@ -246,6 +258,21 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				if (!preserveExisting) blocked.add(account);
 				return { ...status, error: "storage" };
 			}
+			if (!store || pendingDecision !== undefined) {
+				try {
+					publish(pendingPath, receipt ?? "revoked");
+				} catch (error) {
+					if (!preserveExisting) blocked.add(account);
+					throw error;
+				}
+				transaction.saved = true;
+				if (!store || transaction.readOnly) return { ...status, error: "storage" };
+				// Keep the pending file through rollback or interruption. Once
+				// committed both destinations have the same decision.
+				recover(receipt ?? "revoked");
+				transaction.afterCommit = () => rmSync(pendingPath, { force: true });
+				return status;
+			}
 			const result = save(status, receipt);
 			transaction.saved = true;
 			return result;
@@ -285,8 +312,9 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		let cached: LicenseResult = { state: "inactive" };
 		if (action !== "checkout") {
 			try {
-				if (unreadable || blocked.has(account))
-					cached = { state: "inactive", error: "storage" };
+				if (blocked.has(account)) cached = { state: "inactive", error: "storage" };
+				else if (pendingDecision !== undefined) cached = inspect(pendingDecision);
+				else if (unreadable) cached = { state: "inactive", error: "storage" };
 				else if (recovery) cached = inspect(String(recovery.decision));
 				else {
 					const readGrant = (path: string) => inspect(readFileSync(path, "utf8"));
@@ -477,6 +505,11 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				const result = await run(input, signal, store, transaction);
 				await executeWithRetry(store, "COMMIT");
 				if (transaction.saved) blocked.delete(input.account);
+				try {
+					transaction.afterCommit?.();
+				} catch {
+					return { ...result, error: "storage" };
+				}
 				return result;
 			} catch (error) {
 				transaction.onRollback?.();
