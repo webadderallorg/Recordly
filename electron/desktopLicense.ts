@@ -101,48 +101,56 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				installation: device.slice(0, 8),
 			};
 		}
-		// A verified response supersedes disk state even if persistence fails.
-		function persist(status: LicenseStatus, receipt?: string): LicenseResult {
+		// Replace the authoritative path atomically. If a prior write failed,
+		// the fallback takes precedence until it can be promoted in one rename.
+		function publish(path: string, decision: string) {
+			const temp = file + "." + randomBytes(16).toString("hex");
 			try {
-				if (receipt) {
-					const temp = file + "." + randomBytes(16).toString("hex");
-					try {
-						writeFileSync(temp, receipt, { mode: 0o600, flag: "wx", flush: true });
-						// Retire the revoked file first. Once the replacement is visible,
-						// a restart must never mistake it for the revoked grant.
-						if (statSync(fallback, { throwIfNoEntry: false })) {
-							rmSync(file, { force: true });
-							rmSync(fallback, { force: true });
-						}
-						renameSync(temp, file);
-					} catch (error) {
-						rmSync(temp, { force: true });
-						throw error;
-					}
-				} else {
-					rmSync(file, { force: true });
-					rmSync(fallback, { force: true });
-				}
-
+				writeFileSync(temp, decision, { mode: 0o600, flag: "wx", flush: true });
+				renameSync(temp, path);
+			} catch (error) {
+				rmSync(temp, { force: true });
+				throw error;
+			}
+		}
+		const hasFallback = () => Boolean(statSync(fallback, { throwIfNoEntry: false }));
+		function persist(status: LicenseStatus, receipt?: string): LicenseResult {
+			const decision = receipt ?? "revoked";
+			let published = false;
+			try {
+				if (hasFallback()) {
+					publish(fallback, decision);
+					published = true;
+					renameSync(fallback, file);
+				} else if (receipt) publish(file, receipt);
+				else rmSync(file, { force: true });
 				blocked.delete(account);
 				return status;
 			} catch {
-				// A build may be covered by both the old and new receipts while
-				// their update cutoffs differ. Retain the exact signed decision.
-				try {
-					writeFileSync(fallback, receipt ?? "revoked", { mode: 0o600, flush: true });
-					blocked.delete(account);
-				} catch {
-					// Never let an older fallback grant override the latest decision.
-					blocked.add(account);
-					for (const path of [fallback, file]) {
+				// A locked primary must not override a downgrade or refund. A failed
+				// promotion already left the full replacement in the authoritative slot.
+				if (!published) {
+					try {
+						publish(fallback, decision);
+						published = true;
+					} catch {
 						try {
-							truncateSync(path, 0);
+							writeFileSync(fallback, decision, { mode: 0o600, flush: true });
+							published = true;
 						} catch {
-							/* The device may be entirely read-only. */
+							// With no writable path, fail closed until this client can resync.
+							for (const path of [fallback, file]) {
+								try {
+									truncateSync(path, 0);
+								} catch {
+									/* Storage may be read-only. */
+								}
+							}
 						}
 					}
 				}
+				if (published) blocked.delete(account);
+				else blocked.add(account);
 				return { ...status, error: "storage" };
 			}
 		}
@@ -152,8 +160,6 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 			try {
 				if (blocked.has(account)) cached = { state: "inactive", error: "storage" };
 				else {
-					const hasFallback = () =>
-						Boolean(statSync(fallback, { throwIfNoEntry: false }));
 					const readGrant = (path: string) => inspect(readFileSync(path, "utf8"));
 					// Prefer the latest signed replacement. A revocation or a partial
 					// fallback write fails verification and cannot expose the old grant.

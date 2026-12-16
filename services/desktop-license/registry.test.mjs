@@ -451,7 +451,7 @@ test("restoration never publishes a new receipt under a surviving revocation mar
 	const restored = await app("sync");
 	assert.equal(restored.state, "active");
 	assert.equal(restored.error, "storage");
-	assert.throws(() => readFileSync(file), { code: "ENOENT" });
+	assert.equal((await client("one")("read")).state, "inactive");
 	rmSync(marker, { recursive: true });
 	writeFileSync(marker, "revoked");
 	assert.equal((await app("sync")).state, "active");
@@ -586,4 +586,22 @@ test("a failed replacement keeps the reduced signed cutoff even for a covered bu
 	db.setState(order.payment, "refunded");
 	assert.equal((await app("sync")).state, "inactive");
 	assert.equal((await client("first")("read")).state, "inactive");
+});
+
+test("a locked primary cannot expose an obsolete signed fallback during renewal or refund", async (t) => {
+	const { client, order, db, receipt } = setup(t);
+	const app = client("shared");
+	await app("sync");
+	const file = receipt("shared");
+	rmSync(file);
+	mkdirSync(file);
+	const old = await app("sync");
+	db.issue({ ...order, payment: "later", paidAt: Date.UTC(2025, 2, 1) / 1000 });
+	const latest = await client("shared", old.updatesBefore)("sync");
+	assert.ok(latest.updatesBefore > old.updatesBefore);
+	assert.equal((await client("shared")("read")).updatesBefore, latest.updatesBefore);
+	db.setState("later", "refunded");
+	db.setState(order.payment, "refunded");
+	await app("sync");
+	assert.equal((await client("shared")("read")).state, "inactive");
 });
