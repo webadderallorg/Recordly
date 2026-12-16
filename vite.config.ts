@@ -184,6 +184,8 @@ export default defineConfig(({ mode }) => ({
 									},
 									rollupOptions: {
 										external: [
+											// Node 22 omits this Electron runtime module from builtinModules.
+											"node:sqlite",
 											"ffmpeg-static",
 											"uiohook-napi",
 											"sherpa-onnx-node",
