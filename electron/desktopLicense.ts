@@ -155,20 +155,20 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 			}
 		}
 		const hasFallback = () => Boolean(statSync(fallback, { throwIfNoEntry: false }));
-		// Recovery can move between SQLite and the sidecar. The account lock
-		// serializes generation allocation across both destinations. Unversioned
-		// records predate this protocol and the sidecar used to take precedence.
+		// The sidecar is a replacement for one specific database revision.
+		// Every committed database update retires all earlier sidecars, even
+		// if their contents were inaccessible during that update.
 		function unpack(value: string, legacy: number) {
 			const split = value.indexOf("\n");
-			if (split < 0) return { generation: legacy, decision: value };
-			const generation = Number(value.slice(0, split));
-			if (
-				!Number.isSafeInteger(generation) ||
-				generation < 2 ||
-				generation >= Number.MAX_SAFE_INTEGER
-			)
+			if (split < 0) return { revision: "", generation: legacy, decision: value };
+			const header = value.slice(0, split);
+			const decision = value.slice(split + 1);
+			if (/^v2:[a-f0-9]{32}$/.test(header))
+				return { revision: header, generation: 0, decision };
+			const generation = Number(header);
+			if (!Number.isSafeInteger(generation) || generation < 2)
 				throw Error("Invalid recovery generation");
-			return { generation, decision: value.slice(split + 1) };
+			return { revision: "", generation, decision };
 		}
 		const row = store
 			?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recovery'")
@@ -185,16 +185,20 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				unreadable = (error as NodeJS.ErrnoException).code !== "ENOENT";
 			}
 		}
-		const recovery =
-			sidecar && (!database || sidecar.generation > database.generation) ? sidecar : database;
+		const revision = database?.revision || "v2:" + "0".repeat(32);
+		const currentSidecar = sidecar?.revision
+			? sidecar.revision === revision
+			: !database?.revision &&
+				sidecar &&
+				(!database || sidecar.generation > database.generation);
+		const recovery = currentSidecar ? sidecar : database;
 		let preserveExisting = false;
 
 		function recover(decision: string) {
-			const record = Math.max(1, recovery?.generation ?? 0) + 1 + "\n" + decision;
 			if (!preserveExisting) blocked.add(account);
 			function publishSidecar() {
 				try {
-					publish(override, record);
+					publish(override, revision + "\n" + decision);
 					blocked.delete(account);
 					return true;
 				} catch {
@@ -212,10 +216,10 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					return false;
 				}
 			}
-			// An unknown generation cannot be outranked. Replace that file
-			// atomically with a fresh decision newer than the known database row.
-			if (!unreadable && store && transaction && !transaction.readOnly) {
+			if (unreadable && publishSidecar()) return;
+			if (store && transaction && !transaction.readOnly) {
 				try {
+					const record = "v2:" + randomBytes(16).toString("hex") + "\n" + decision;
 					store.prepare("INSERT OR REPLACE INTO recovery VALUES (1, ?)").run(record);
 					transaction.onRollback = publishSidecar;
 					return;
@@ -223,7 +227,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					// The store may become read-only during the network request.
 				}
 			}
-			if (!publishSidecar()) throw Error("Cannot persist license decision");
+			if (unreadable || !publishSidecar()) throw Error("Cannot persist license decision");
 		}
 		function persist(status: LicenseStatus, receipt?: string): LicenseResult {
 			// Without an exclusive transaction never publish a late positive
@@ -481,7 +485,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 							input,
 							signal,
 							store,
-							locked ? transaction : undefined,
+							locked && store ? transaction : undefined,
 						);
 						if (transaction.saved) blocked.delete(input.account);
 						return { ...checked, error: "storage" };

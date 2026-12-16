@@ -886,12 +886,19 @@ test("emergency retirement replaces pending gifts during a dispute without trust
 });
 
 test("a read-only license store checks revocation without claiming a seat", async (t) => {
-	const { client, root, db, order } = setup(t);
+	const { client, db, order } = setup(t);
 	const app = client("shared");
 	await app("sync");
-	const dir = join(root, "shared", "transactions");
-	rmSync(dir, { recursive: true });
-	writeFileSync(dir, "read only");
+	const exec = DatabaseSync.prototype.exec;
+	t.mock.method(DatabaseSync.prototype, "exec", function (sql) {
+		if (
+			sql === "BEGIN IMMEDIATE" &&
+			this.location()?.includes("shared") &&
+			this.location()?.includes("transactions")
+		)
+			throw Object.assign(Error("read only"), { errcode: 8 });
+		return exec.call(this, sql);
+	});
 	db.setState(order.payment, "disputed");
 	assert.equal((await app("sync")).state, "inactive");
 	assert.equal((await client("shared")("read")).state, "inactive");
@@ -1131,4 +1138,53 @@ test("delivery cannot acknowledge an address that changed during send", async (t
 		}),
 		true,
 	);
+});
+
+test("a database refund supersedes a temporarily unreadable and locked signed decision", async (t) => {
+	const { client, db, order, receipt } = setup(t);
+	const app = client("shared");
+	await app("sync");
+	const file = receipt("shared");
+	const sidecar = file + ".decision";
+	const old = "99999\n" + readFileSync(file, "utf8");
+	mkdirSync(sidecar);
+	db.setState(order.payment, "refunded");
+	assert.equal((await app("sync")).state, "inactive");
+	rmSync(sidecar, { recursive: true });
+	writeFileSync(sidecar, old);
+	assert.equal((await client("shared")("read")).state, "inactive");
+});
+
+test("a check without a recovery-store lock cannot delete a newer receipt", async (t) => {
+	const { client, root, db, order } = setup(t);
+	await client("shared")("sync");
+	const dir = join(root, "shared", "transactions");
+	rmSync(dir, { recursive: true });
+	writeFileSync(dir, "unavailable");
+	db.setState(order.payment, "disputed");
+	const requested = Promise.withResolvers();
+	const release = Promise.withResolvers();
+	const previous = client("shared", undefined, async (_url, options) => {
+		const decision = db.request(order.account, JSON.parse(options.body));
+		requested.resolve();
+		await release.promise;
+		return Response.json(decision);
+	});
+	const waiting = previous("sync");
+	await requested.promise;
+	try {
+		rmSync(dir);
+		db.setState(order.payment, "paid");
+		const exec = DatabaseSync.prototype.exec;
+		t.mock.method(DatabaseSync.prototype, "exec", function (sql) {
+			if (this.location()?.includes("locks") && sql === "BEGIN IMMEDIATE")
+				throw Object.assign(Error("read only"), { errcode: 8 });
+			return exec.call(this, sql);
+		});
+		assert.equal((await client("shared")("sync")).state, "active");
+	} finally {
+		release.resolve();
+	}
+	assert.equal((await waiting).state, "inactive");
+	assert.equal((await client("shared")("read")).state, "active");
 });
