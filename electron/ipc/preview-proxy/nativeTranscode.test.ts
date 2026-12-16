@@ -225,15 +225,21 @@ describe("native preview proxy", () => {
 		encoder(1, "partial");
 		encoder(0, "complete");
 		const options = request();
-		expect(await runNativePreviewProxy(options)).toEqual({
+		let release!: () => void;
+		const pending = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		options.reset.mockReturnValueOnce(pending);
+		const result = runNativePreviewProxy(options);
+		await vi.waitFor(() => expect(options.reset).toHaveBeenCalledOnce());
+		expect(spawn).toHaveBeenCalledTimes(1);
+		expect(options.write).toHaveBeenCalledExactlyOnceWith(Buffer.from("partial"));
+		release();
+		expect(await result).toEqual({
 			backend: "ffmpeg-cpu",
 			fallback: "vaapi-failed",
 		});
-		expect(options.write).toHaveBeenNthCalledWith(1, Buffer.from("partial"));
 		expect(options.write).toHaveBeenNthCalledWith(2, Buffer.from("complete"));
-		const writes = options.write.mock.invocationCallOrder;
-		expect(options.reset.mock.invocationCallOrder[0]).toBeGreaterThan(writes[0]);
-		expect(options.reset.mock.invocationCallOrder[0]).toBeLessThan(writes[1]);
 		expect(spawn.mock.calls[1][1]).toContain("libx264");
 	});
 
