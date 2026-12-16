@@ -907,18 +907,28 @@ pub(crate) fn touchpad_resolutions() -> serde_json::Value {
             let Ok(file) = File::open(entry.path()) else {
                 continue;
             };
-            let mt = query_abs_axis(&file, ABS_MT_POSITION_X)
-                .zip(query_abs_axis(&file, ABS_MT_POSITION_Y));
-            let legacy = query_touchpad_geometry(&file);
-            let Some((x, y)) = mt.or(legacy.x.zip(legacy.y)) else {
+            // EVIOCGABS can succeed with zeroed data for an unsupported axis.
+            let Ok(bits) =
+                fs::read_to_string(format!("/sys/class/input/{name}/device/capabilities/abs"))
+            else {
                 continue;
             };
+            let pair = |x, y| bitmap_has_bit(&bits, x) && bitmap_has_bit(&bits, y);
+            let multitouch = pair(ABS_MT_POSITION_X, ABS_MT_POSITION_Y);
+            let (xc, yc) = if multitouch {
+                (ABS_MT_POSITION_X, ABS_MT_POSITION_Y)
+            } else if pair(ABS_X, ABS_Y) {
+                (ABS_X, ABS_Y)
+            } else {
+                continue;
+            };
+            let resolution = |code| query_abs_axis(&file, code).map_or(0, |axis| axis.resolution);
             devices.insert(
                 entry.path().to_string_lossy().into_owned(),
                 serde_json::json!({
-                    "multitouch": mt.is_some(),
-                    "x": x.resolution,
-                    "y": y.resolution,
+                    "multitouch": multitouch,
+                    "x": resolution(xc),
+                    "y": resolution(yc),
                 }),
             );
         }

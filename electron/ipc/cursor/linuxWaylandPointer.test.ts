@@ -7,12 +7,14 @@ import {
 	parsePointerEventDevices,
 	startLinuxWaylandPointerCapture,
 	TAP_MAX_DURATION_MS,
+	tappingEnabled,
 } from "./linuxWaylandPointer";
 
 const EV_KEY = 0x01;
 const EV_SYN = 0x00;
 
 function inputEvents(...events: Array<[type: number, code: number, value: number]>) {
+	events.push([EV_SYN, 0, 0]);
 	const buffer = Buffer.alloc(events.length * 24);
 	events.forEach(([type, code, value], index) => {
 		buffer.writeUInt16LE(type, index * 24 + 16);
@@ -140,7 +142,15 @@ it("rejects scrolling without cursor movement and tracks touch slots separately"
 					[3, 0x36, 400],
 				),
 			],
-			[90, inputEvents([3, 0x36, 400 + distance], [3, 0x36, 400], [EV_KEY, 0x14a, 0])],
+			[
+				90,
+				inputEvents(
+					[3, 0x36, 400 + distance],
+					[EV_SYN, 0, 0],
+					[3, 0x36, 400],
+					[EV_KEY, 0x14a, 0],
+				),
+			],
 		]);
 	expect(gesture(30)).toEqual([]);
 	expect(gesture(1)).toEqual([{ kind: "tap", button: 2 }]);
@@ -202,6 +212,7 @@ it("measures diagonal travel in millimeters and ignores legacy axis handoff", ()
 				[3, 0, 100],
 				[3, 0x35, 100],
 				[3, 0x36, 100],
+				[EV_SYN, 0, 0],
 				[3, 0x35, 137],
 				[3, 0x36, 100 + y],
 				[3, 0x2f, 1],
@@ -233,4 +244,35 @@ it("counts a physical press preceding contact exactly once", () => {
 		{ kind: "button", button: 1, pressed: true },
 		{ kind: "button", button: 1, pressed: false },
 	]);
+});
+
+it("tracks coordinates delivered before touch-down", () => {
+	expect(
+		decodeAll([
+			[0, inputEvents([3, 0x39, 5], [3, 0x36, 100], [EV_KEY, 0x14a, 1], [EV_KEY, 0x14d, 1])],
+			[55, inputEvents([3, 0x36, 200])],
+			[90, inputEvents([3, 0x39, -1], [EV_KEY, 0x14a, 0])],
+		]),
+	).toEqual([]);
+});
+it("evaluates simultaneous axis updates at frame boundaries", () => {
+	expect(
+		decodeAll([
+			[0, inputEvents([EV_KEY, 0x14a, 1], [3, 0x35, 10], [3, 0x36, 10])],
+			[30, inputEvents([3, 0x36, 34])],
+			[60, inputEvents([3, 0x35, 34], [3, 0x36, 10])],
+			[90, inputEvents([EV_KEY, 0x14a, 0])],
+		]),
+	).toEqual([{ kind: "tap", button: 1 }]);
+});
+it("keeps physical clicks when tap-to-click is disabled or unknown", () => {
+	expect(tappingEnabled('{"int":1}')).toBe(true);
+	for (const value of ['{"int":0}', "bad", "{}", null]) expect(tappingEnabled(value)).toBe(false);
+	const events: EvdevPointerEvent[] = [];
+	const decoder = createEvdevPointerDecoder((e) => events.push(e), undefined, false);
+	decoder.updatePoint({ x: 1, y: 1 });
+	decoder.decode(
+		inputEvents([EV_KEY, 0x14a, 1], [EV_KEY, 0x14a, 0], [EV_SYN, 0, 0], [EV_KEY, 0x110, 1]),
+	);
+	expect(events).toEqual([{ kind: "button", button: 1, pressed: true }]);
 });

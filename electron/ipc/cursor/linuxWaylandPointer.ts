@@ -21,7 +21,7 @@ const ABS_MT_POSITION_Y = 0x36;
 const ABS_MT_TRACKING_ID = 0x39;
 const TAP_MAX_TRAVEL_MM = 1.3;
 type TouchpadGeometry = { multitouch: boolean; x: number; y: number };
-type Contact = { x?: number; y?: number; dx: number; dy: number };
+type Contact = { x?: number; y?: number; initialX?: number; initialY?: number };
 
 async function touchpadResolutions(): Promise<Map<string, TouchpadGeometry>> {
 	const devices = new Map<string, TouchpadGeometry>();
@@ -88,22 +88,32 @@ export function parseHyprlandCursorPos(response: string): ScreenPoint | null {
 	}
 }
 
-export function queryHyprlandCursorPos(socketPath: string): Promise<ScreenPoint | null> {
+function queryHyprland(socketPath: string, command: string): Promise<string | null> {
 	return new Promise((resolve) => {
 		let response = "";
 		const socket = net.createConnection(socketPath);
-		const finish = (point: ScreenPoint | null) => {
+		const finish = (point: string | null) => {
 			socket.destroy();
 			resolve(point);
 		};
 		socket.setTimeout(HYPRLAND_REQUEST_TIMEOUT_MS, () => finish(null));
-		socket.on("connect", () => socket.write("j/cursorpos"));
+		socket.on("connect", () => socket.write(command));
 		socket.on("data", (chunk) => {
 			response += chunk.toString("utf8");
 		});
-		socket.on("end", () => finish(parseHyprlandCursorPos(response)));
+		socket.on("end", () => finish(response));
 		socket.on("error", () => finish(null));
 	});
+}
+
+// Hyprland exposes the global setting through getoption. If it is
+// unavailable, keep physical clicks and avoid guessing from raw touches.
+export function tappingEnabled(reply: string | null) {
+	try {
+		return reply !== null && JSON.parse(reply)?.int === 1;
+	} catch {
+		return false;
+	}
 }
 
 /** The evdev nodes of every device the kernel also exposes as a mouse. */
@@ -132,6 +142,7 @@ export type EvdevPointerEvent =
 export function createEvdevPointerDecoder(
 	onEvent: (event: EvdevPointerEvent, nowMs: number) => void,
 	geometry?: TouchpadGeometry,
+	inferTaps = true,
 ) {
 	let touchStartedAtMs: number | null = null;
 	let maxFingers = 0;
@@ -142,6 +153,8 @@ export function createEvdevPointerDecoder(
 	const held = new Set<PointerButton>();
 	let multitouch = geometry?.multitouch ?? false;
 	let rawMotion = false;
+	let release: number | null = null;
+	const lifted = new Set<number>();
 	const updatePoint = (next: ScreenPoint | null) => {
 		point = next;
 		// Once disqualified, returning to the initial point cannot restore a tap.
@@ -159,34 +172,58 @@ export function createEvdevPointerDecoder(
 		}
 		if (code === ABS_MT_TRACKING_ID) {
 			multitouch = true;
-			contacts.delete(slot);
+			if (value < 0) lifted.add(slot);
+			else {
+				lifted.delete(slot);
+				contacts.delete(slot);
+			}
 			return;
 		}
-		if (!start) return;
 		const multi = code === ABS_MT_POSITION_X || code === ABS_MT_POSITION_Y;
 		if (multi) multitouch = true;
 		// Legacy X/Y can jump between stationary fingers on a slot handoff.
 		if (!multi && (multitouch || (code !== ABS_X && code !== ABS_Y))) return;
 		const id = multi ? slot : -1;
-		const contact: Contact = contacts.get(id) ?? { dx: 0, dy: 0 };
+		const contact: Contact = contacts.get(id) ?? {};
 		contacts.set(id, contact);
-		if (code === ABS_X || code === ABS_MT_POSITION_X) {
-			contact.x ??= value;
-			contact.dx = value - contact.x;
-		} else {
-			contact.y ??= value;
-			contact.dy = value - contact.y;
-		}
-		if (geometry && geometry.x > 0 && geometry.y > 0) {
-			if (Math.hypot(contact.dx / geometry.x, contact.dy / geometry.y) > TAP_MAX_TRAVEL_MM)
-				start = null;
-		} else if (contact.dx || contact.dy) {
-			// Without calibration rely on cursor drift for a single finger.
-			// A moving multi-finger gesture may be a scroll, so don't infer a tap.
-			rawMotion = true;
-		}
+		if (code === ABS_X || code === ABS_MT_POSITION_X) contact.x = value;
+		else contact.y = value;
 	};
-
+	// Contact coordinates can precede BTN_TOUCH. Compare only complete
+	// frames, including the final positions of contacts lifted this frame.
+	const finishFrame = () => {
+		for (const [id, c] of contacts) {
+			if (id === -1 && multitouch) continue;
+			if (!start) continue;
+			c.initialX ??= c.x;
+			c.initialY ??= c.y;
+			const dx = (c.x ?? 0) - (c.initialX ?? 0);
+			const dy = (c.y ?? 0) - (c.initialY ?? 0);
+			if (geometry && geometry.x > 0 && geometry.y > 0) {
+				if (Math.hypot(dx / geometry.x, dy / geometry.y) > TAP_MAX_TRAVEL_MM) start = null;
+			} else if (dx || dy) rawMotion = true;
+		}
+		for (const id of lifted) contacts.delete(id);
+		lifted.clear();
+		if (release === null) return;
+		if (
+			start &&
+			touchStartedAtMs !== null &&
+			release >= touchStartedAtMs &&
+			release - touchStartedAtMs <= TAP_MAX_DURATION_MS &&
+			maxFingers <= 3 &&
+			(maxFingers === 1 || !rawMotion)
+		) {
+			onEvent(
+				{ kind: "tap", button: maxFingers === 3 ? 3 : maxFingers === 2 ? 2 : 1 },
+				release,
+			);
+		}
+		touchStartedAtMs = null;
+		start = null;
+		release = null;
+		maxFingers = 0;
+	};
 	const decodeKey = (code: number, value: number, nowMs: number) => {
 		if (value === 2) return; // key repeat
 		const pressed = value === 1;
@@ -201,7 +238,9 @@ export function createEvdevPointerDecoder(
 			return;
 		}
 
+		if (!inferTaps) return;
 		if (pressed) {
+			if (code === 0x14f || code === 0x148) maxFingers = 4;
 			const fingers =
 				code === BTN_TOOL_FINGER
 					? 1
@@ -219,24 +258,14 @@ export function createEvdevPointerDecoder(
 			maxFingers = Math.max(maxFingers, 1);
 			start = held.size ? null : point;
 			rawMotion = false;
-			contacts.clear();
-			return;
-		}
-
-		const isTap =
-			touchStartedAtMs !== null &&
-			nowMs >= touchStartedAtMs &&
-			nowMs - touchStartedAtMs <= TAP_MAX_DURATION_MS &&
-			start !== null &&
-			(maxFingers === 1 || !rawMotion);
-		if (isTap) {
-			onEvent({ kind: "tap", button: maxFingers >= 3 ? 3 : maxFingers === 2 ? 2 : 1 }, nowMs);
-		}
-		touchStartedAtMs = null;
-		start = null;
-		maxFingers = 0;
+			for (const c of contacts.values()) {
+				c.initialX = undefined;
+				c.initialY = undefined;
+			}
+		} else release = nowMs;
 	};
 
+	let dropped = false;
 	const decode = (buffer: Buffer) => {
 		for (
 			let offset = 0;
@@ -246,7 +275,23 @@ export function createEvdevPointerDecoder(
 			const type = buffer.readUInt16LE(offset + 16);
 			const code = buffer.readUInt16LE(offset + 18);
 			const value = buffer.readInt32LE(offset + 20);
-			if (type === EV_ABS) decodeAxis(code, value);
+			if (dropped) {
+				if (type === 0 && code === 0) dropped = false;
+				continue;
+			}
+			if (type === 0 && code === 0) finishFrame();
+			if (type === 0 && code === 3) {
+				start = null;
+				release = null;
+				touchStartedAtMs = null;
+				maxFingers = 0;
+				contacts.clear();
+				lifted.clear();
+				held.clear();
+				dropped = true;
+				slot = 0;
+			}
+			if (inferTaps && type === EV_ABS) decodeAxis(code, value);
 			if (type !== EV_KEY) continue;
 			// A single read can contain both ends of a long gesture.
 			const timeMs =
@@ -332,7 +377,8 @@ export function startLinuxWaylandPointerCapture(handlers: {
 	const poll = async () => {
 		if (polling || stopped) return;
 		polling = true;
-		const point = await queryHyprlandCursorPos(socketPath).catch(() => null);
+		const response = await queryHyprland(socketPath, "j/cursorpos").catch(() => null);
+		const point = response ? parseHyprlandCursorPos(response) : null;
 		polling = false;
 		if (stopped) return;
 		latestPoint = point;
@@ -356,12 +402,23 @@ export function startLinuxWaylandPointerCapture(handlers: {
 		.then(async (devices) => {
 			const paths = parsePointerEventDevices(devices);
 			if (stopped || paths.length === 0) return;
-			const resolutions = await touchpadResolutions();
+			const [resolutions, setting] = await Promise.all([
+				touchpadResolutions(),
+				queryHyprland(socketPath, "j/getoption input:touchpad:tap-to-click").catch(
+					() => null,
+				),
+			]);
+			const inferTaps =
+				tappingEnabled(setting) &&
+				!["0", "false"].includes(
+					process.env.RECORDLY_PORTAL_TOUCHPAD_TAP?.toLowerCase() ?? "",
+				);
 			if (stopped) return;
 			for (const devicePath of paths) {
 				const decoder = createEvdevPointerDecoder(
 					onEvdevEvent,
 					resolutions.get(devicePath),
+					inferTaps && resolutions.has(devicePath),
 				);
 				decoder.updatePoint(latestPoint);
 				const stop = pollEvdevDevice(devicePath, decoder.decode);
