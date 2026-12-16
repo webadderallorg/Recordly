@@ -341,7 +341,7 @@ export function PreviewProxyControl(props: Props) {
 						<Button
 							size="sm"
 							variant="secondary"
-							className="h-8 text-xs"
+							className={preparing ? "h-8 text-xs" : "h-8 self-end text-xs"}
 							disabled={!preparing && (disabled || !selected)}
 							onPress={apply}
 						>
