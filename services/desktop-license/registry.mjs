@@ -236,7 +236,14 @@ export function openRegistry(file, signingKey, now = Date.now) {
 							? available
 							: (current ?? available);
 				if (!seat && !sources.length) return { account, error: "stale" };
-				if (!seat) return { account, state: "elsewhere", transfers, proof: proof() };
+				if (!seat)
+					return {
+						account,
+						state: "elsewhere",
+						transfers,
+						proof: proof(),
+						...(action === "transfer" ? { stale: true } : {}),
+					};
 				if (seat !== current) {
 					// Release the prior seat when upgrading this installation.
 					db.prepare(
@@ -263,6 +270,7 @@ export function openRegistry(file, signingKey, now = Date.now) {
 				).toString("base64url");
 				return {
 					state: "active",
+					...(action === "transfer" && !selected ? { stale: true } : {}),
 					...(seat === current && transfers.length ? { transfers } : {}),
 					receipt:
 						payload +

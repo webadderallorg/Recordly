@@ -69,7 +69,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 	const installation = deviceId(directory, config.storage);
 	const pending = config.pending ?? new Map<string, Promise<LicenseResult>>();
 	const unsaved = new Map<string, { status: LicenseStatus; receipt?: string }>();
-	async function run(input: ClientInput): Promise<LicenseResult> {
+	async function run(input: ClientInput, signal?: AbortSignal): Promise<LicenseResult> {
 		const { account, action, transferId, token } = input;
 		const device = hash(installation + ":" + account);
 		const file = join(directory, hash(account) + ".receipt");
@@ -109,45 +109,59 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					}
 					rmSync(revoked, { force: true });
 				} else {
-					// If the receipt is locked, a separate marker blocks offline reuse on restart.
-					try {
-						rmSync(file, { force: true });
-					} catch (error) {
-						try {
-							writeFileSync(revoked, "revoked", { mode: 0o600, flush: true });
-						} catch {
-							// A full volume may still allow invalidating the existing file.
-							truncateSync(file, 0);
-						}
-						throw error;
-					}
+					rmSync(file, { force: true });
 					rmSync(revoked, { force: true });
 				}
 				unsaved.delete(account);
 				return status;
 			} catch {
 				unsaved.set(account, { status, receipt });
-				return { ...status, error: "storage" };
+				const failed: LicenseResult = { ...status, error: "storage" };
+				// Preserve a readable older grant if the failed update only extended coverage.
+				if (receipt && "updatesBefore" in status) {
+					try {
+						const prior = inspect(readFileSync(file, "utf8"));
+						if ("updatesBefore" in prior && prior.updatesBefore <= status.updatesBefore)
+							return failed;
+					} catch {
+						/* The old receipt could still grant more coverage on restart. */
+					}
+				}
+				// A signed downgrade supersedes a covering receipt just like a revocation.
+				try {
+					writeFileSync(revoked, "revoked", { mode: 0o600, flush: true });
+				} catch {
+					try {
+						truncateSync(file, 0);
+					} catch {
+						/* Storage is entirely unavailable. Keep retrying below. */
+					}
+				}
+				return failed;
 			}
 		}
 		const retry = unsaved.get(account);
 		let cached: LicenseResult = { state: "inactive" };
-		if (retry) cached = persist(retry.status, retry.receipt);
-		else
-			try {
-				cached = statSync(revoked, { throwIfNoEntry: false })
-					? persist({ state: "inactive" })
-					: inspect(readFileSync(file, "utf8"));
-			} catch {
-				/* No valid grant on this installation. */
-			}
-		if (action === "read") return cached;
+		if (action !== "checkout") {
+			if (retry) cached = persist(retry.status, retry.receipt);
+			else
+				try {
+					cached = statSync(revoked, { throwIfNoEntry: false })
+						? persist({ state: "inactive" })
+						: inspect(readFileSync(file, "utf8"));
+				} catch {
+					/* No valid grant on this installation. */
+				}
+			if (action === "read") return cached;
+		}
 		if (!devSecret && !token) return { ...cached, error: cached.error ?? "unavailable" };
 		try {
 			const response = await request(endpoint, {
 				method: "POST",
 				redirect: "error",
-				signal: AbortSignal.timeout(8000),
+				signal: signal
+					? AbortSignal.any([signal, AbortSignal.timeout(8000)])
+					: AbortSignal.timeout(8000),
 				headers: {
 					Authorization: "Bearer " + (devSecret ?? token),
 					"Content-Type": "application/json",
@@ -219,10 +233,11 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					);
 				});
 			if (result.state === "elsewhere" && validTransfers) {
-				return {
-					...persist({ state: "elsewhere", transfers: result.transfers }),
-					...capability,
-				};
+				const moved = persist({ state: "elsewhere", transfers: result.transfers });
+				if (moved.error) return moved;
+				if (action === "transfer" && result.stale === true)
+					return { ...moved, error: "stale" };
+				return { ...moved, ...capability };
 			}
 			if (result.state === "inactive") {
 				const cleared = persist({ state: "inactive" });
@@ -232,6 +247,8 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				throw Error("Unexpected reply");
 			const verified = inspect(result.receipt);
 			const saved = persist(verified, result.receipt);
+			if (action === "transfer" && result.stale === true && !saved.error)
+				saved.error = "stale";
 			if (saved.state === "uncovered" && validTransfers)
 				return {
 					...saved,
@@ -244,7 +261,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 			return { ...cached, error: cached.error ?? "unavailable" };
 		}
 	}
-	return async (input: ClientInput): Promise<LicenseResult> => {
+	return async (input: ClientInput, signal?: AbortSignal): Promise<LicenseResult> => {
 		if (
 			!input ||
 			typeof input.account !== "string" ||
@@ -257,6 +274,8 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				(typeof input.token !== "string" || input.token.length > 16384))
 		)
 			return { state: "inactive", error: "invalid" };
+		// Verification is read-only and must not wait behind an earlier account sync.
+		if (input.action === "checkout") return run(input, signal);
 		const previous = pending.get(input.account);
 
 		const job = (previous ?? Promise.resolve()).then(() => run(input));

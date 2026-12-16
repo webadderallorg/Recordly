@@ -122,7 +122,11 @@ async function fetchBilling(url: URL, init: RequestInit): Promise<Response> {
 }
 
 export function registerCloudBillingHandlers(
-	verifyDesktopCheckout: (account: string, token: string) => Promise<boolean>,
+	verifyDesktopCheckout: (
+		account: string,
+		token: string,
+		signal: AbortSignal,
+	) => Promise<boolean>,
 ) {
 	ipcMain.handle("cloud-billing-cancel", (event) => {
 		if (!isTrustedRenderer(event)) return { success: false };
@@ -215,7 +219,7 @@ export function registerCloudBillingHandlers(
 				if (
 					offer !== "usd69-v1" ||
 					!current() ||
-					!(await verifyDesktopCheckout(request.account as string, token)) ||
+					!(await verifyDesktopCheckout(request.account as string, token, signal)) ||
 					!current()
 				)
 					return {

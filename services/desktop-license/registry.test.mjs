@@ -399,3 +399,39 @@ test("mismatched account requests cannot claim or transfer a seat", async (t) =>
 	);
 	assert.equal((await next("sync")).transfers[0].id, transferId);
 });
+
+test("an interrupted downgrade cannot restore the refunded grant on offline restart", async (t) => {
+	const { client, order, db, receipt } = setup(t);
+	const feature = Date.UTC(2025, 3, 1) / 1000;
+	db.issue({ ...order, payment: "later", paidAt: Date.UTC(2025, 2, 1) / 1000 });
+	const app = client("old", feature);
+	assert.equal((await app("sync")).state, "active");
+	const file = receipt("old");
+	const old = readFileSync(file);
+	rmSync(file);
+	mkdirSync(file);
+	db.setState("later", "refunded");
+	const result = await app("sync");
+	assert.equal(result.state, "uncovered");
+	assert.equal(result.error, "storage");
+	rmSync(file, { recursive: true });
+	writeFileSync(file, old);
+	const restarted = client("old", feature);
+	assert.equal((await restarted("read")).state, "inactive");
+	assert.equal((await restarted("sync")).state, "uncovered");
+});
+test("a stale upgrade preserves the original grant and refreshes the transfer choice", async (t) => {
+	const { client, db, order } = setup(t);
+	const feature = Date.UTC(2025, 3, 1) / 1000;
+	const target = client("first", feature);
+	await target("sync");
+	db.issue({ ...order, payment: "later", paidAt: Date.UTC(2025, 2, 1) / 1000 });
+	await client("second")("sync");
+	const id = (await target("sync")).transfers[0].id;
+	await client("third")("transfer", undefined, id);
+	const result = await target("transfer", undefined, id);
+	assert.equal(result.error, "stale");
+	assert.equal(result.state, "uncovered");
+	assert.notEqual(result.transfers[0].id, id);
+	assert.equal((await client("first", feature)("read")).state, "uncovered");
+});

@@ -405,7 +405,7 @@ it("opens a one-time session only for the selected desktop quote", async () => {
 		.mockResolvedValueOnce(Response.json(offer))
 		.mockResolvedValueOnce(Response.json({ url }));
 	expect(await call(purchase)).toEqual({ success: true });
-	expect(verifyDesktop).toHaveBeenCalledWith("buyer", input.token);
+	expect(verifyDesktop).toHaveBeenCalledWith("buyer", input.token, expect.any(AbortSignal));
 	const [target, options] = fetchMock.mock.calls[1];
 	expect(target.pathname).toBe("/api/billing/desktop/checkout");
 	expect(JSON.parse(options.body)).toEqual({ devices: 3, total: 12834 });
@@ -466,4 +466,35 @@ it("blocks development checkout and abandons verification when the owner closes"
 	expect(await call(request)).toMatchObject({ success: false });
 	expect(fetchMock).toHaveBeenCalledOnce();
 	expect(mocks.openExternal).not.toHaveBeenCalled();
+});
+
+it("cancels an in-flight installation check before the next account checks out", async () => {
+	const started = Promise.withResolvers<void>();
+	fetchMock.mockResolvedValueOnce(Response.json(offer));
+	verifyDesktop.mockImplementationOnce(
+		(...args: unknown[]) =>
+			new Promise<boolean>((resolve) => {
+				const signal = args[2] as AbortSignal;
+				signal.addEventListener("abort", () => resolve(false), { once: true });
+				started.resolve();
+			}),
+	);
+	const pending = call({
+		...input,
+		action: "desktop",
+		account: "buyer",
+		devices: 1,
+		total: 6900,
+	});
+	await started.promise;
+	const cancel = mocks.handle.mock.calls.find(([name]) => name === "cloud-billing-cancel")![1];
+	cancel({ sender, senderFrame: sender.mainFrame });
+	expect(await pending).toMatchObject({ success: false });
+	fetchMock.mockResolvedValueOnce(
+		Response.json({ url: "https://checkout.stripe.com/c/pay/cs_test_next" }),
+	);
+	expect(
+		await call({ ...input, token: "next", action: "checkout", interval: "monthly" }),
+	).toEqual({ success: true });
+	expect(mocks.openExternal).toHaveBeenCalledOnce();
 });
