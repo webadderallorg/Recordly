@@ -28,6 +28,30 @@ export function resolveAudioTimestampOffsetUs(firstChunkTimestampUs: number): nu
 	return 0;
 }
 
+/**
+ * Counts the frames a decoder emits before a stream's first presented sample. AAC
+ * starts with encoder priming, which containers place before the stream's start
+ * time: an edit list gives the first packets negative timestamps, and an iTunSMPB
+ * tag moves the start time later. Kept, it delays the audio by about 44 ms.
+ */
+export function countPrimingFrames(
+	streamStartTimeSec: number | undefined,
+	firstChunkTimestampUs: number | null,
+	sampleRate: number,
+): number {
+	if (
+		typeof streamStartTimeSec !== "number" ||
+		!Number.isFinite(streamStartTimeSec) ||
+		firstChunkTimestampUs === null
+	) {
+		return 0;
+	}
+	return Math.max(
+		0,
+		Math.round((streamStartTimeSec - firstChunkTimestampUs / 1_000_000) * sampleRate),
+	);
+}
+
 const OFFLINE_MIX_SOFT_LIMITER_THRESHOLD = 0.9;
 const OFFLINE_MIX_SOFT_LIMITER_CEILING = 0.985;
 
