@@ -166,7 +166,8 @@ function smokeFixture(platform = "darwin") {
 					if (name === "node:child_process")
 						return { execFileSync: () => "ffmpeg version fixture\n" };
 					if (name === "./smoke-ffmpeg-gif.mjs") return { verifyFfmpegGifOptimization };
-					if (name === "./smoke-ffmpeg-preview-proxy.mjs") return { verifyFfmpegPreviewProxy };
+					if (name === "./smoke-ffmpeg-preview-proxy.mjs")
+						return { verifyFfmpegPreviewProxy };
 					if (name === "./verify-distribution-notices.mjs")
 						return {
 							verifyPackagedDistributionNotices: (resources) =>

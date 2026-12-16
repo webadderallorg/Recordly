@@ -29,13 +29,16 @@ export function verifyFfmpegPreviewProxy(ffmpegPath) {
 				"-color_trc",
 				transfer,
 			];
+			// Only frame 4 (0.5s at 8 fps) has a white corner. Keep the middle row
+			// as an unmodified luminance ramp for the tone-mapping assertions.
+			const luma = "if(lt(X,48)*lt(Y,32),64+876*eq(N,4),64+876*X/(W-1))";
 			invoke(ffmpegPath, [
 				"-f",
 				"lavfi",
 				"-i",
 				"nullsrc=s=320x180:r=8:d=1",
 				"-vf",
-				`format=yuv420p10le,geq=lum='64+876*X/(W-1)':cb=512:cr=512,setparams=range=tv:colorspace=bt2020nc:color_primaries=bt2020:color_trc=${transfer}`,
+				`format=yuv420p10le,geq=lum='${luma}':cb=512:cr=512,setparams=range=tv:colorspace=bt2020nc:color_primaries=bt2020:color_trc=${transfer}`,
 				"-threads",
 				"1",
 				"-c:v",
@@ -94,10 +97,10 @@ export function verifyFfmpegPreviewProxy(ffmpegPath) {
 			)
 				throw new Error(`Packaged FFmpeg returned incorrect SDR colors for ${transfer}.`);
 
-			const seekFrame = (file) =>
+			const seekFrame = (file, time = "0.50") =>
 				invoke(ffmpegPath, [
 					"-ss",
-					"0.50",
+					time,
 					"-i",
 					file,
 					"-frames:v",
@@ -112,9 +115,11 @@ export function verifyFfmpegPreviewProxy(ffmpegPath) {
 				]);
 			const originalFrame = seekFrame(source);
 			const proxyFrame = seekFrame(proxy);
+			const marker = 16 * 320 + 24;
 			const sample = (frame, x) => frame[90 * 320 + x];
 			if (
 				proxyFrame.length !== 320 * 180 ||
+				!(seekFrame(proxy, "0")[marker] < 48 && proxyFrame[marker] > 200) ||
 				!(
 					sample(proxyFrame, 32) < sample(proxyFrame, 160) &&
 					sample(proxyFrame, 160) < sample(proxyFrame, 288)
