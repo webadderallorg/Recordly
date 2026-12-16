@@ -24,10 +24,42 @@ const UpdateToastWindow = lazy(() =>
 		default: module.UpdateToastWindow,
 	})),
 );
-const HomeWindow = lazy(() => {
-	prefetchHomeProjectLibrary();
-	return import("./components/video-editor/dashboard/HomeWindow");
-});
+type HomeModule = typeof import("./components/video-editor/dashboard/HomeWindow");
+type HomeLoad =
+	| { status: "loading" }
+	| { status: "ready"; Home: HomeModule["default"] }
+	| { status: "error"; error: unknown };
+
+let homeImport: Promise<HomeModule> | undefined;
+function loadHome() {
+	if (!homeImport) {
+		prefetchHomeProjectLibrary();
+		homeImport = import("./components/video-editor/dashboard/HomeWindow");
+	}
+	return homeImport;
+}
+
+function InitialHome(props: Parameters<HomeModule["default"]>[0]) {
+	const [module] = useState(loadHome);
+	const [load, setLoad] = useState<HomeLoad>({ status: "loading" });
+	useEffect(() => {
+		let subscribed = true;
+		void module.then(
+			({ default: Home }) => {
+				if (subscribed) setLoad({ status: "ready", Home });
+			},
+			(error: unknown) => {
+				if (subscribed) setLoad({ status: "error", error });
+			},
+		);
+		return () => {
+			subscribed = false;
+		};
+	}, [module]);
+	if (load.status === "error") throw load.error;
+	if (load.status === "loading") return <HomeLoadingSkeleton />;
+	return <load.Home {...props} />;
+}
 const EditorWindow = lazy(() => import("./components/video-editor/EditorWindow"));
 const CapturePicker = lazy(() => import("./components/capture-picker/CapturePicker"));
 const OnboardingWindow = lazy(() => import("./components/auth/OnboardingWindow"));
@@ -125,7 +157,7 @@ export default function App() {
 			break;
 		case "editor":
 			content = showStandaloneHome ? (
-				<HomeWindow onEnterEditor={enterEditor} />
+				<InitialHome onEnterEditor={enterEditor} />
 			) : (
 				<EditorWindow {...editorLaunch} />
 			);
