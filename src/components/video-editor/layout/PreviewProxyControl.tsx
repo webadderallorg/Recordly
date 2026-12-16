@@ -1,6 +1,6 @@
 import { Checkbox, Label, Separator } from "@heroui/react";
 import { LayersMinimalisticIcon } from "@solar-icons/react/linear/layers-minimalistic";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ArrowClockwise, DotsThree, FilmStrip, WarningCircleIcon } from "@/components/ui/icons";
@@ -10,11 +10,14 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useI18n } from "@/contexts/I18nContext";
 import { isPreviewProxyProfile, type PreviewProxyProfile } from "@/lib/preview-proxy/profile";
 
+import { peekFilmstripFrames } from "../timeline/components/filmstrip/frameCache";
+
 export type PreviewProxySource = {
 	id: string;
 	label: string;
 	dimensions?: string | null;
 	thumbnailUrl?: string | null;
+	filmstripPath?: string;
 	selected: boolean;
 	ready?: boolean;
 	failed?: boolean;
@@ -36,6 +39,56 @@ type Props = {
 	onClick: () => void;
 	onUseOriginal: () => void;
 };
+
+function SourceThumbnail({ poster, path }: { poster?: string | null; path?: string }) {
+	const cachedOnHover = useRef<string[]>([]);
+	const [scrubbed, setScrubbed] = useState<string>();
+	const image = scrubbed ?? poster;
+
+	return (
+		<span
+			aria-hidden="true"
+			className="grid h-8 w-14 shrink-0 place-items-center overflow-hidden rounded-md bg-foreground/5"
+			onPointerEnter={(event) => {
+				if (
+					!path ||
+					event.pointerType !== "mouse" ||
+					matchMedia("(prefers-reduced-motion: reduce)").matches
+				)
+					return;
+				// Cache inspection only: no video seeks, timers or extra decoding on hover.
+				cachedOnHover.current = [
+					...new Set(peekFilmstripFrames(path).map((frame) => frame.image)),
+				];
+			}}
+			onPointerMove={(event) => {
+				const frames = cachedOnHover.current;
+				if (frames.length < 2) return;
+				const { left, width } = event.currentTarget.getBoundingClientRect();
+				const fraction = Math.max(0, Math.min(1, (event.clientX - left) / width));
+				setScrubbed(
+					frames[Math.min(frames.length - 1, Math.floor(fraction * frames.length))],
+				);
+			}}
+			onPointerLeave={() => {
+				cachedOnHover.current = [];
+				setScrubbed(undefined);
+			}}
+		>
+			{image ? (
+				<img
+					src={image}
+					alt=""
+					decoding="async"
+					draggable={false}
+					className="size-full object-cover"
+				/>
+			) : (
+				<FilmStrip className="size-4 text-muted-foreground" />
+			)}
+		</span>
+	);
+}
 
 function ProxySourceRow({
 	source,
@@ -61,22 +114,11 @@ function ProxySourceRow({
 					<Checkbox.Control>
 						<Checkbox.Indicator />
 					</Checkbox.Control>
-					<span className="grid h-8 w-14 shrink-0 place-items-center overflow-hidden rounded-md bg-foreground/5">
-						{source.thumbnailUrl ? (
-							<img
-								src={source.thumbnailUrl}
-								alt=""
-								decoding="async"
-								draggable={false}
-								className="size-full object-cover"
-							/>
-						) : (
-							<FilmStrip
-								className="size-4 text-muted-foreground"
-								aria-hidden="true"
-							/>
-						)}
-					</span>
+					<SourceThumbnail
+						key={source.filmstripPath}
+						poster={source.thumbnailUrl}
+						path={source.filmstripPath}
+					/>
 					<span className="min-w-0">
 						<Label className="block truncate text-xs font-medium" title={source.label}>
 							{source.label}

@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { extractFilmstrip, peekFilmstripFrame } from "../timeline/components/filmstrip/frameCache";
+import {
+	extractFilmstripPoster,
+	peekFilmstripPoster,
+} from "../timeline/components/filmstrip/frameCache";
 import type { ProxySourceId } from "./useEditorPreviewProxy";
 
 type SourceDetails = { image?: string; width?: number; height?: number };
@@ -8,6 +11,7 @@ export function useProxySourceDetails(
 	open: boolean,
 	screenPath: string | null,
 	webcamPath: string | null,
+	screenDurationMs?: number,
 ): Partial<Record<ProxySourceId, SourceDetails>> {
 	const cache = useRef(new Map<string, SourceDetails>());
 	const [, refresh] = useState(0);
@@ -28,9 +32,15 @@ export function useProxySourceDetails(
 		// element, and the shared filmstrip decoder serializes uncached frames.
 		const timer = setTimeout(() => {
 			for (const path of new Set([screenPath, webcamPath])) {
-				if (!path || cache.current.get(path)?.image || peekFilmstripFrame(path)) continue;
-				void extractFilmstrip(path, [0], controller.signal)
-					.then(([image]) => {
+				const durationMs = path === screenPath ? screenDurationMs : undefined;
+				if (
+					!path ||
+					cache.current.get(path)?.image ||
+					peekFilmstripPoster(path, durationMs)
+				)
+					continue;
+				void extractFilmstripPoster(path, controller.signal, durationMs)
+					.then((image) => {
 						if (image) save(path, { image });
 					})
 					.catch(() => undefined);
@@ -51,14 +61,14 @@ export function useProxySourceDetails(
 			clearTimeout(timer);
 			controller.abort();
 		};
-	}, [open, screenPath, webcamPath]);
+	}, [open, screenPath, webcamPath, screenDurationMs]);
 
-	const lookup = (path: string | null): SourceDetails | undefined =>
-		path
+	const lookup = (path: string | null, durationMs?: number): SourceDetails | undefined =>
+		open && path
 			? {
 					...cache.current.get(path),
-					image: cache.current.get(path)?.image ?? peekFilmstripFrame(path),
+					image: cache.current.get(path)?.image ?? peekFilmstripPoster(path, durationMs),
 				}
 			: undefined;
-	return { screen: lookup(screenPath), webcam: lookup(webcamPath) };
+	return { screen: lookup(screenPath, screenDurationMs), webcam: lookup(webcamPath) };
 }
