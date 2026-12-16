@@ -421,7 +421,7 @@ test("an interrupted downgrade cannot restore the refunded grant on offline rest
 	rmSync(file, { recursive: true });
 	writeFileSync(file, old);
 	const restarted = client("old", feature);
-	assert.equal((await restarted("read")).state, "inactive");
+	assert.equal((await restarted("read")).state, "uncovered");
 	assert.equal((await restarted("sync")).state, "uncovered");
 });
 test("a stale upgrade preserves the original grant and refreshes the transfer choice", async (t) => {
@@ -564,4 +564,26 @@ test("a covering renewal does not revoke a temporarily inaccessible valid grant"
 	writeFileSync(file, original);
 	assert.equal((await app("read")).state, "active");
 	assert.equal((await client("shared")("read")).state, "active");
+});
+
+test("a failed replacement keeps the reduced signed cutoff even for a covered build", async (t) => {
+	const { client, order, db, receipt } = setup(t);
+	db.issue({ ...order, payment: "later", paidAt: Date.UTC(2025, 2, 1) / 1000 });
+	const app = client("first");
+	const original = await app("sync");
+	const file = receipt("first");
+	const old = readFileSync(file);
+	rmSync(file);
+	mkdirSync(file);
+	db.setState("later", "refunded");
+	const reduced = await app("sync");
+	assert.equal(reduced.state, "active");
+	assert.ok(reduced.updatesBefore < original.updatesBefore);
+	rmSync(file, { recursive: true });
+	writeFileSync(file, old);
+	assert.equal((await client("first")("read")).updatesBefore, reduced.updatesBefore);
+	assert.equal((await client("first", reduced.updatesBefore)("read")).state, "uncovered");
+	db.setState(order.payment, "refunded");
+	assert.equal((await app("sync")).state, "inactive");
+	assert.equal((await client("first")("read")).state, "inactive");
 });

@@ -77,7 +77,8 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		const { account, action, transferId, token } = input;
 		const device = hash(installation + ":" + account);
 		const file = join(directory, hash(account) + ".receipt");
-		const revoked = file + ".revoked";
+		// A failed primary write can leave a signed replacement or a revocation here.
+		const fallback = file + ".revoked";
 		function inspect(receipt: string): LicenseStatus {
 			if (receipt.length > 4096 || !/^[\w-]+\.[\w-]+$/.test(receipt))
 				throw Error("Invalid receipt");
@@ -109,9 +110,9 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 						writeFileSync(temp, receipt, { mode: 0o600, flag: "wx", flush: true });
 						// Retire the revoked file first. Once the replacement is visible,
 						// a restart must never mistake it for the revoked grant.
-						if (statSync(revoked, { throwIfNoEntry: false })) {
+						if (statSync(fallback, { throwIfNoEntry: false })) {
 							rmSync(file, { force: true });
-							rmSync(revoked, { force: true });
+							rmSync(fallback, { force: true });
 						}
 						renameSync(temp, file);
 					} catch (error) {
@@ -120,40 +121,29 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					}
 				} else {
 					rmSync(file, { force: true });
-					rmSync(revoked, { force: true });
+					rmSync(fallback, { force: true });
 				}
 
 				blocked.delete(account);
 				return status;
 			} catch {
-				const failed: LicenseResult = { ...status, error: "storage" };
-				// Preserve a readable older grant if the failed update only extended coverage.
-				if (receipt && "updatesBefore" in status) {
-					try {
-						const prior = inspect(readFileSync(file, "utf8"));
-						if ("updatesBefore" in prior && prior.updatesBefore <= status.updatesBefore)
-							return failed;
-					} catch {
-						// An unreadable receipt cannot grant anything until it verifies again.
-						// A covering renewal alone is no reason to revoke it.
-						if (status.state === "active") return failed;
-					}
-				}
-				blocked.delete(account);
-				// A signed downgrade supersedes a covering receipt just like a revocation.
+				// A build may be covered by both the old and new receipts while
+				// their update cutoffs differ. Retain the exact signed decision.
 				try {
-					writeFileSync(revoked, "revoked", { mode: 0o600, flush: true });
+					writeFileSync(fallback, receipt ?? "revoked", { mode: 0o600, flush: true });
+					blocked.delete(account);
 				} catch {
-					try {
-						truncateSync(file, 0);
-					} catch {
-						// Only a fully unwritable store needs a process-local block.
-						// Otherwise the marker or truncated file is authoritative for
-						// every client until a new receipt is published.
-						blocked.add(account);
+					// Never let an older fallback grant override the latest decision.
+					blocked.add(account);
+					for (const path of [fallback, file]) {
+						try {
+							truncateSync(path, 0);
+						} catch {
+							/* The device may be entirely read-only. */
+						}
 					}
 				}
-				return failed;
+				return { ...status, error: "storage" };
 			}
 		}
 
@@ -161,12 +151,17 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		if (action !== "checkout") {
 			try {
 				if (blocked.has(account)) cached = { state: "inactive", error: "storage" };
-				else if (!statSync(revoked, { throwIfNoEntry: false })) {
-					const grant = inspect(readFileSync(file, "utf8"));
-					// A read may run without a ticket if storage is read-only. Never mutate
-					// a marker or expose a receipt that was revoked during verification.
-					if (!statSync(revoked, { throwIfNoEntry: false }) && !blocked.has(account))
-						cached = grant;
+				else {
+					const hasFallback = () =>
+						Boolean(statSync(fallback, { throwIfNoEntry: false }));
+					const readGrant = (path: string) => inspect(readFileSync(path, "utf8"));
+					// Prefer the latest signed replacement. A revocation or a partial
+					// fallback write fails verification and cannot expose the old grant.
+					if (hasFallback()) cached = readGrant(fallback);
+					else {
+						const grant = readGrant(file);
+						cached = hasFallback() ? readGrant(fallback) : grant;
+					}
 				}
 			} catch {
 				/* No valid grant on this installation. */
