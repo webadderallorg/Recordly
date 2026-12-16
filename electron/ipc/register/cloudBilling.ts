@@ -1,4 +1,4 @@
-import { ipcMain, shell } from "electron";
+import { ipcMain, net, shell } from "electron";
 import {
 	type CloudBillingResult,
 	parseCloudBillingCatalog,
@@ -104,6 +104,22 @@ function billingError(status: number): string {
 	}
 }
 
+async function fetchBilling(url: URL, init: RequestInit): Promise<Response> {
+	try {
+		return await fetch(url, init);
+	} catch (error) {
+		// Chromium uses the system proxy on networks where Node cannot connect
+		// directly. Never replay a checkout or portal request after a lost response.
+		if (!(error instanceof TypeError) || init.method !== "GET" || init.signal?.aborted)
+			throw error;
+		try {
+			return await net.fetch(url.href, { ...init, credentials: "omit", cache: "no-store" });
+		} catch {
+			throw init.signal?.reason ?? error;
+		}
+	}
+}
+
 export function registerCloudBillingHandlers() {
 	ipcMain.handle("cloud-billing-cancel", (event) => {
 		if (!isTrustedRenderer(event)) return { success: false };
@@ -158,7 +174,7 @@ export function registerCloudBillingHandlers() {
 				requests.add(controller);
 				accountRequestsByOwner.set(owner.id, requests);
 			}
-			const response = await fetch(
+			const response = await fetchBilling(
 				new URL(action === "status" ? "/api/billing" : `/api/billing/${action}`, endpoint),
 				{
 					method: action === "status" || action === "catalog" ? "GET" : "POST",

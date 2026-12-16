@@ -434,6 +434,9 @@ export async function getUsableCompanionAudioCandidates(
 		for (const companionPath of [systemPath, micPath]) {
 			try {
 				const stat = await fs.stat(companionPath);
+				// WASAPI writes a 44-byte PCM header even when no audio packets arrive.
+				// Leave the file intact but don't schedule an empty track for export.
+				if (companionPath.endsWith(".wav") && stat.size === 44) continue;
 				if (stat.size > 0) {
 					usablePaths.push(companionPath);
 				}

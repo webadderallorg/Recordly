@@ -405,7 +405,10 @@ export async function updateProjectFileAtomically(
 	});
 }
 
-async function queueProjectWrite<T>(projectPath: string, write: () => Promise<T>): Promise<T> {
+export async function queueProjectWrite<T>(
+	projectPath: string,
+	write: () => Promise<T>,
+): Promise<T> {
 	// Start identity resolution in parallel, and handle rejection immediately even
 	// when an earlier admission is still waiting for its filesystem result.
 	let identityTimeout: ReturnType<typeof setTimeout> | undefined;

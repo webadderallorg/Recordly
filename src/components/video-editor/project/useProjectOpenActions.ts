@@ -481,21 +481,9 @@ export function useProjectOpenActions({
 		},
 		[project, refreshProjectLibrary],
 	);
-	const handleRenameLibraryProject = useCallback(
-		async (path: string, name: string) => {
-			const result = await window.electronAPI.renameLibraryProject(path, name);
-			if (!result.success || !result.path)
-				throw new Error(result.error || "Could not rename project");
-			if (project.currentProjectPath === path) project.setCurrentProjectPath(result.path);
-			await refreshProjectLibrary();
-			return result.path;
-		},
-		[project, refreshProjectLibrary],
-	);
 
 	return {
 		handleRelinkProjectRecording,
-		handleRenameLibraryProject,
 		handleOpenProjectFromLibrary,
 		handleImportMediaOrProject,
 		handleOpenProjectBrowser,

@@ -232,6 +232,23 @@ describe("recorder webcam sidecar", () => {
 		await webcam.stopWebcamRecorder();
 	});
 
+	it("records a working webcam even when its capture settings are unreadable", async () => {
+		stream.getVideoTracks = () =>
+			[
+				{
+					getSettings: () => {
+						throw new Error("Unavailable settings");
+					},
+				},
+			] as MediaStreamTrack[];
+		const webcam = createWebcam();
+		await webcam.prepareWebcamRecorder();
+		webcam.beginWebcamCapture();
+		expect(recorder()?.state).toBe("recording");
+		await expect(webcam.stopWebcamRecorder()).resolves.toBe("/recording-1000-webcam.webm");
+		expect(track.stop).toHaveBeenCalledOnce();
+	});
+
 	it("keeps cameras that negotiate a lower frame rate usable and reports the actual rate", async () => {
 		const settings = { frameRate: 30, width: 1280, height: 720 };
 		stream.getVideoTracks = () => [{ getSettings: () => settings }] as MediaStreamTrack[];

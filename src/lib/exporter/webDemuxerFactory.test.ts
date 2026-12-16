@@ -37,9 +37,20 @@ describe("web-demuxer worker origin", () => {
 		expect(globalThis.Worker).toBe(RecordingWorker);
 	});
 
-	it("keeps the library's own worker on a file:// page", () => {
+	it.each([
+		"file:///C:/Program%20Files/Recordly/resources/app.asar/dist/",
+		"file:///Applications/Recordly.app/Contents/Resources/app.asar/dist/",
+	])("loads the worker alongside the packaged file fallback at %s", (base) => {
 		vi.stubGlobal("Worker", RecordingWorker);
-		vi.stubGlobal("window", { location: new URL("file:///app/dist/index.html") });
+		vi.stubGlobal("window", { location: new URL("index.html?windowType=editor", base) });
+		createWebDemuxer({});
+		expect(constructed).toEqual([`${base}wasm/web-demuxer-worker.js`]);
+		expect(globalThis.Worker).toBe(RecordingWorker);
+	});
+
+	it("keeps the library's own worker outside app protocols", () => {
+		vi.stubGlobal("Worker", RecordingWorker);
+		vi.stubGlobal("window", { location: new URL("about:blank") });
 		createWebDemuxer({});
 		expect(constructed).toEqual(["blob:inline-worker"]);
 	});

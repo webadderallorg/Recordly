@@ -71,6 +71,13 @@ export function useRecorderStop(
 		pendingWebcamPathPromise,
 	} = context;
 	const stopRecording = useRef<() => void>(() => undefined);
+	const stopWebcamForFinalization = () => {
+		const pending = stopWebcamRecorder();
+		// Observe failures immediately. Screen capture can take several seconds
+		// to flush before the sidecar handler awaits the original promise.
+		void pending.catch((error) => console.warn("Could not stop webcam recording:", error));
+		return pending;
+	};
 	const stop = () => {
 		recordingStartGeneration.current += 1;
 		setPaused(false);
@@ -123,7 +130,7 @@ export function useRecorderStop(
 				// Show the editor skeleton while capture flushes its final frames to disk.
 				openLoadingEditor();
 				const micFallbackBlobPromise = stopMicFallbackRecorder();
-				const webcamPathPromise = stopWebcamRecorder();
+				const webcamPathPromise = stopWebcamForFinalization();
 				const result = await stopped;
 				nativeStopRequestInFlight.current = false;
 				console.log(
@@ -187,8 +194,21 @@ export function useRecorderStop(
 				// 1. Finalize the session and switch to editor immediately (Optimistic UI)
 				// We pass null for webcamPath initially to avoid blocking on webcam disk writes/muxing.
 				operation.step("editor-handoff");
-				await finalizeRecordingSession(finalPath, null);
-				operation.finish("succeeded");
+				try {
+					await finalizeRecordingSession(finalPath, null);
+					operation.finish("succeeded");
+				} catch (error) {
+					// A lost editor connection must not prevent the Windows audio
+					// mux or microphone sidecar from completing on disk.
+					operation.finish("failed");
+					console.error("Could not open the saved recording:", error);
+					const savedFile = translate("notifications.savedFile", "Saved file: {{path}}", {
+						path: finalPath,
+					});
+					await notifyRecordingFinalizationFailure(
+						`${savedFile} ${getErrorMessage(error)}`,
+					);
+				}
 
 				// 2. Perform background finalization (webcam, muxing, sidecars)
 				// We don't await this to keep the UI responsive
@@ -320,7 +340,7 @@ export function useRecorderStop(
 					console.warn("Failed to resume recorder before stopping:", error);
 				}
 			}
-			pendingWebcamPathPromise.current = stopWebcamRecorder();
+			pendingWebcamPathPromise.current = stopWebcamForFinalization();
 			try {
 				recorder.requestData();
 			} catch (error) {

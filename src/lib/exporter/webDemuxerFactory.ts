@@ -30,7 +30,11 @@ export function createWebDemuxer(options: WebDemuxerOptions): WebDemuxer {
 
 function getSameOriginWorkerUrl(): string | null {
 	if (typeof window === "undefined" || !window.location) return null;
-	// A file:// page cannot start workers from file URLs; keep the library's own worker.
+	// Electron can load local workers beside index.html when the loopback server
+	// is unavailable. Resolve within dist/ instead of the filesystem or drive root.
+	if (window.location.protocol === "file:") {
+		return new URL(`.${WORKER_PATH}`, window.location.href).href;
+	}
 	if (!/^https?:$/.test(window.location.protocol)) return null;
 	return new URL(WORKER_PATH, window.location.href).href;
 }

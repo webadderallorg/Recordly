@@ -2,10 +2,11 @@ import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { testAppDocument, testAppPath } from "../../testing/rendererFixture";
 
-const mocks = vi.hoisted(() => ({ handle: vi.fn(), openExternal: vi.fn() }));
+const mocks = vi.hoisted(() => ({ handle: vi.fn(), openExternal: vi.fn(), systemFetch: vi.fn() }));
 vi.mock("electron", () => ({
 	app: { getAppPath: () => testAppPath },
 	ipcMain: { handle: mocks.handle },
+	net: { fetch: mocks.systemFetch },
 	shell: { openExternal: mocks.openExternal },
 }));
 
@@ -42,6 +43,7 @@ let handler: (
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
 	mocks.handle.mockReset();
+	mocks.systemFetch.mockReset().mockRejectedValue(new TypeError("offline"));
 	mocks.openExternal.mockReset().mockResolvedValue(undefined);
 	sender = Object.assign(new EventEmitter(), {
 		id: 42,
@@ -388,4 +390,28 @@ it("names the failing billing step without reflecting provider details", async (
 	expect(await call()).toMatchObject({
 		error: expect.stringContaining("could not read the billing response"),
 	});
+});
+
+it("recovers a failed status read through the system proxy within the original deadline", async () => {
+	fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+	mocks.systemFetch.mockResolvedValueOnce(Response.json(free));
+	expect(await call()).toMatchObject({ success: true });
+	expect(mocks.systemFetch).toHaveBeenCalledExactlyOnceWith(
+		"https://videos.recordly.dev/api/billing",
+		expect.objectContaining({
+			method: "GET",
+			redirect: "error",
+			credentials: "omit",
+			signal: fetchMock.mock.calls[0][1].signal,
+			headers: expect.objectContaining({ authorization: "Bearer signed-access-token" }),
+		}),
+	);
+});
+
+it("never replays billing mutations or HTTP rejections through the system proxy", async () => {
+	fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+	await call({ ...input, action: "checkout", interval: "monthly" });
+	fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+	await call();
+	expect(mocks.systemFetch).not.toHaveBeenCalled();
 });

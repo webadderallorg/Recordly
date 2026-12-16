@@ -300,3 +300,51 @@ it("isolates busy checkout operations and does not let an old account clear the 
 	expect(render().busy).toBeNull();
 	expect(render().awaitingCheckout).toBe(true);
 });
+
+it("rechecks eligibility after a checkout conflict without repeating the purchase", async () => {
+	state.read.mockImplementation(async (_endpoint, action) =>
+		action === "catalog" ? catalog : status("free"),
+	);
+	render();
+	await flush();
+	vi.mocked(window.electronAPI.cloudBilling).mockResolvedValueOnce({
+		success: false,
+		httpStatus: 409,
+		error: "Already in progress",
+	});
+	state.read.mockImplementation(async (_endpoint, action) =>
+		action === "catalog" ? catalog : status("pro"),
+	);
+	await render().startBilling("checkout");
+	expect(render().status.billing.plan).toBe("pro");
+	expect(window.electronAPI.cloudBilling).toHaveBeenCalledOnce();
+	expect(render().awaitingCheckout).toBe(false);
+});
+
+it("rechecks a conflicted checkout after a pre-conflict usage read finishes", async () => {
+	state.read.mockImplementation(async (_endpoint, action) =>
+		action === "catalog" ? catalog : status("free"),
+	);
+	render();
+	await flush();
+	const stale = deferred<ReturnType<typeof status>>();
+	state.read.mockImplementation((_endpoint, action) =>
+		action === "catalog" ? Promise.resolve(catalog) : stale.promise,
+	);
+	const billing = render();
+	const pending = billing.refresh();
+	vi.mocked(window.electronAPI.cloudBilling).mockResolvedValueOnce({
+		success: false,
+		httpStatus: 409,
+		error: "Already in progress",
+	});
+	const checkout = billing.startBilling("checkout");
+	await flush();
+	state.read.mockImplementation(async (_endpoint, action) =>
+		action === "catalog" ? catalog : status("pro"),
+	);
+	stale.resolve(status("free"));
+	await Promise.all([pending, checkout]);
+	expect(render().status.billing.plan).toBe("pro");
+	expect(window.electronAPI.cloudBilling).toHaveBeenCalledOnce();
+});
