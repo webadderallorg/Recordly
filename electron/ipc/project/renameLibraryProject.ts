@@ -84,11 +84,20 @@ async function moveProject(
 				for (const preview of next[i].paths) await fs.rm(preview, { force: true });
 			}
 			if (!existing) continue;
-			await fs.mkdir(path.dirname(next[i].paths[0]), { recursive: true, mode: 0o700 });
-			await fs.copyFile(existing.path, next[i].paths[0], fs.constants.COPYFILE_EXCL);
-			copied.push(next[i].paths[0]);
+			let destination = next[i].paths[0];
+			if (next[i].kind === "preview") {
+				// The reader picks a decoder by extension. Keep managed-first ordering
+				// within the selected format, including when moving a legacy PNG.
+				const extension = path.extname(existing.path);
+				const match = next[i].paths.find((file) => path.extname(file) === extension);
+				if (!match) continue;
+				destination = match;
+			}
+			await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
+			await fs.copyFile(existing.path, destination, fs.constants.COPYFILE_EXCL);
+			copied.push(destination);
 			// Renaming must not make an obsolete cached frame appear newer than the document.
-			await fs.utimes(next[i].paths[0], new Date(), existing.modifiedAt / 1000);
+			await fs.utimes(destination, new Date(), existing.modifiedAt / 1000);
 		}
 		await fs.unlink(source);
 	} catch (error) {

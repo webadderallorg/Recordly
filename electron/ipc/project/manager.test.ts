@@ -531,6 +531,28 @@ describe("local media path policy", () => {
 		).rejects.toThrow();
 	});
 
+	// Header-only fixtures: Chromium-encoded images are exercised in the UI suite.
+	function pngThumbnail() {
+		const png = Buffer.alloc(45);
+		Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(png);
+		png.write("IHDR", 12);
+		png.writeUInt32BE(640, 16);
+		png.writeUInt32BE(480, 20);
+		return png;
+	}
+
+	function webpThumbnail() {
+		const webp = Buffer.alloc(32);
+		webp.write("RIFF", 0);
+		webp.writeUInt32LE(webp.length - 8, 4);
+		webp.write("WEBPVP8 ", 8);
+		webp.writeUInt32LE(12, 16);
+		webp.writeUIntLE(0x2a019d, 23, 3);
+		webp.writeUInt16LE(640, 26);
+		webp.writeUInt16LE(480, 28);
+		return webp;
+	}
+
 	it("prefers a valid WebP cache while retaining the legacy PNG fallback", async () => {
 		vi.doMock("../../mediaServer", () => ({
 			getMediaServerBaseUrl: () => "http://127.0.0.1:1234",
@@ -543,11 +565,7 @@ describe("local media path policy", () => {
 		const project = path.join(projects, "mixed.recordly");
 		await fs.writeFile(project, JSON.stringify({ version: 1, videoPath: source, editor: {} }));
 
-		const png = Buffer.alloc(45);
-		Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(png);
-		png.write("IHDR", 12);
-		png.writeUInt32BE(640, 16);
-		png.writeUInt32BE(480, 20);
+		const png = pngThumbnail();
 		const legacy = await manager.saveProjectThumbnail(
 			project,
 			`data:image/png;base64,${png.toString("base64")}`,
@@ -556,15 +574,7 @@ describe("local media path policy", () => {
 			(await manager.buildProjectLibraryEntry(project, projects))?.thumbnailPath;
 		expect(await findThumbnail()).toBe(legacy);
 
-		// Header-only fixture: the real Chromium-encoded image is exercised in the UI suite.
-		const webp = Buffer.alloc(32);
-		webp.write("RIFF", 0);
-		webp.writeUInt32LE(webp.length - 8, 4);
-		webp.write("WEBPVP8 ", 8);
-		webp.writeUInt32LE(12, 16);
-		webp.writeUIntLE(0x2a019d, 23, 3);
-		webp.writeUInt16LE(640, 26);
-		webp.writeUInt16LE(480, 28);
+		const webp = webpThumbnail();
 		const preview = await manager.readProjectPreview(project);
 		const webpUrl = `data:image/webp;base64,${webp.toString("base64")}`;
 		const cached = await manager.cacheProjectThumbnail(project, preview.revision!, webpUrl);
@@ -582,6 +592,41 @@ describe("local media path policy", () => {
 		).rejects.toThrow("Invalid WebP");
 		await fs.writeFile(cached!, webp);
 		expect(await findThumbnail()).toBe(legacy);
+	});
+
+	it.each([
+		"managed PNG",
+		"legacy PNG",
+		"managed WebP",
+	])("keeps a %s preview readable after renaming a project", async (kind) => {
+		const manager = await import("./manager");
+		const { renameLibraryProject } = await import("./renameLibraryProject");
+		const projects = await manager.getProjectsDir();
+		const source = path.join(projects, "Original.recordly");
+		const target = path.join(projects, "Renamed.recordly");
+		await fs.writeFile(
+			source,
+			JSON.stringify({ version: 1, videoPath: "video.mp4", editor: {} }),
+		);
+		const png = `data:image/png;base64,${pngThumbnail().toString("base64")}`;
+		const webp = `data:image/webp;base64,${webpThumbnail().toString("base64")}`;
+		const isWebp = kind === "managed WebP";
+		const managed = await manager.saveProjectThumbnail(source, isWebp ? webp : png);
+		if (kind === "legacy PNG")
+			await fs.rename(managed!, manager.getLegacyProjectThumbnailPath(source));
+		// A leftover WebP for the new name must not shadow the relocated PNG.
+		const orphan = await manager.saveProjectThumbnail(target, isWebp ? png : webp);
+
+		await renameLibraryProject(source, "Renamed", [source], async (file) => [
+			{ kind: "preview", paths: await manager.getProjectThumbnailPaths(file) },
+		]);
+
+		const entry = await manager.buildProjectLibraryEntry(target, projects);
+		const expected = isWebp
+			? (await manager.getProjectThumbnailPaths(target))[0]
+			: await manager.getProjectThumbnailPath(target);
+		expect(entry?.thumbnailPath).toBe(expected);
+		await expect(fs.access(orphan!)).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
 	it("preserves an existing project thumbnail when no replacement is provided", async () => {
