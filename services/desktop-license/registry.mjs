@@ -214,8 +214,15 @@ export function openRegistry(file, signingKey, now = Date.now, previousKeys = []
 				updatesBefore: order.updates_before,
 			});
 			if (delivered === false) return false;
+			// A successful send can outlive the verified address. Invalidate
+			// outstanding links before retrying against the new recipient.
+			const confirmed = verifiedEmail ? await verifiedEmail(order.buyer) : to;
 			return transaction(() => {
 				if (!eligible()) return false;
+				if (confirmed !== to) {
+					replaceLinks(order.payment, null);
+					return false;
+				}
 				db.prepare("UPDATE orders SET emailed=1 WHERE payment=?").run(order.payment);
 				db.prepare("DELETE FROM deliveries WHERE payment=?").run(order.payment);
 				return true;

@@ -110,8 +110,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		// A failed primary write can leave a signed replacement or a revocation here.
 		const fallback = file + ".revoked";
 		const override = file + ".decision";
-		const overridden =
-			action !== "checkout" && Boolean(statSync(override, { throwIfNoEntry: false }));
+
 		function inspect(receipt: string): LicenseStatus {
 			if (receipt.length > 4096 || !/^[\w-]+(?:\.[\w-]{86}){1,8}$/.test(receipt))
 				throw Error("Invalid receipt");
@@ -177,7 +176,15 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 			? store.prepare("SELECT decision FROM recovery WHERE id=1").get()
 			: undefined;
 		const database = row && unpack(String(row.decision), 0);
-		const sidecar = overridden ? unpack(readFileSync(override, "utf8"), 1) : undefined;
+		let sidecar: ReturnType<typeof unpack> | undefined;
+		let unreadable = false;
+		if (action !== "checkout") {
+			try {
+				sidecar = unpack(readFileSync(override, "utf8"), 1);
+			} catch (error) {
+				unreadable = (error as NodeJS.ErrnoException).code !== "ENOENT";
+			}
+		}
 		const recovery =
 			sidecar && (!database || sidecar.generation > database.generation) ? sidecar : database;
 		let preserveExisting = false;
@@ -205,7 +212,9 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					return false;
 				}
 			}
-			if (store && transaction && !transaction.readOnly) {
+			// An unknown generation cannot be outranked. Replace that file
+			// atomically with a fresh decision newer than the known database row.
+			if (!unreadable && store && transaction && !transaction.readOnly) {
 				try {
 					store.prepare("INSERT OR REPLACE INTO recovery VALUES (1, ?)").run(record);
 					transaction.onRollback = publishSidecar;
@@ -234,7 +243,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		}
 		function save(status: LicenseStatus, receipt?: string): LicenseResult {
 			const decision = receipt ?? "revoked";
-			if (recovery) {
+			if (unreadable || recovery) {
 				recover(decision);
 				return status;
 			}
@@ -267,7 +276,8 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		let cached: LicenseResult = { state: "inactive" };
 		if (action !== "checkout") {
 			try {
-				if (blocked.has(account)) cached = { state: "inactive", error: "storage" };
+				if (unreadable || blocked.has(account))
+					cached = { state: "inactive", error: "storage" };
 				else if (recovery) cached = inspect(String(recovery.decision));
 				else {
 					const readGrant = (path: string) => inspect(readFileSync(path, "utf8"));
@@ -427,13 +437,19 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				// Keep the mutex independent of recovery storage. A read-only
 				// recovery database must not bypass cross-process serialization.
 				const locks = join(directory, "locks");
-				mkdirSync(locks, { recursive: true, mode: 0o700 });
-				guard = new DatabaseSync(join(locks, hash(input.account) + ".sqlite"));
-				await executeWithRetry(guard, "BEGIN IMMEDIATE");
-				locked = true;
+				try {
+					mkdirSync(locks, { recursive: true, mode: 0o700 });
+					guard = new DatabaseSync(join(locks, hash(input.account) + ".sqlite"));
+					await executeWithRetry(guard, "BEGIN IMMEDIATE");
+					locked = true;
+				} catch (error) {
+					if ((error as { errcode?: number }).errcode === 5) throw error;
+					// A broken lock path can still use the recovery database.
+					// EXCLUSIVE also excludes read-only status transactions.
+				}
 				mkdirSync(folder, { recursive: true, mode: 0o700 });
 				store = new DatabaseSync(path);
-				await executeWithRetry(store, "BEGIN IMMEDIATE");
+				await executeWithRetry(store, locked ? "BEGIN IMMEDIATE" : "BEGIN EXCLUSIVE");
 				store.exec(
 					"CREATE TABLE IF NOT EXISTS recovery (id INTEGER PRIMARY KEY, decision TEXT NOT NULL)",
 				);
@@ -456,6 +472,10 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 						input.action === "sync" &&
 						(error as { errcode?: number }).errcode !== 5
 					) {
+						// Hold a read transaction across the request to exclude a
+						// fallback writer using BEGIN EXCLUSIVE.
+						if (locked && store)
+							store.exec("BEGIN; SELECT count(*) FROM sqlite_master");
 						transaction.readOnly = true;
 						const checked = await run(
 							input,

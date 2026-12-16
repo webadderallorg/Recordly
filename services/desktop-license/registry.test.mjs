@@ -1085,3 +1085,50 @@ test("a writable database supersedes a locked recovery file for both revocation 
 		syncBuiltinESMExports();
 	}
 });
+
+test("a damaged lock path still permits a serialized refund", async (t) => {
+	const { root, client, order, db } = setup(t);
+	const app = client("broken-lock");
+	await app("sync");
+	const locks = join(root, "broken-lock", "locks");
+	rmSync(locks, { recursive: true });
+	writeFileSync(locks, "not a directory");
+	db.setState(order.payment, "refunded");
+	assert.equal((await app("sync")).state, "inactive");
+	assert.equal((await client("broken-lock")("read")).state, "inactive");
+});
+
+test("a fresh authenticated grant repairs a decision whose generation cannot be read", async (t) => {
+	const { client, receipt } = setup(t);
+	const app = client("repair");
+	await app("sync");
+	const path = receipt("repair") + ".decision";
+	writeFileSync(path, "invalid-generation\nrevoked");
+	assert.equal((await app("read")).state, "inactive");
+	assert.equal((await app("sync")).state, "active");
+	assert.equal((await client("repair")("read")).state, "active");
+});
+
+test("delivery cannot acknowledge an address that changed during send", async (t) => {
+	const { db, advance } = setup(t, 2, 9660);
+	const { deliverPurchase } = await import("./gifts.mjs");
+	let address = "old@example.invalid";
+	const lookup = async () => address;
+	let token;
+	assert.equal(
+		await deliverPurchase(db, lookup, async (mail) => {
+			token = mail.text.split("#gift=")[1];
+			address = "current@example.invalid";
+		}),
+		false,
+	);
+	assert.equal(db.gift("other", { action: "redeem", token }).state, "unavailable");
+	advance();
+	assert.equal(
+		await deliverPurchase(db, lookup, async (mail) => {
+			assert.equal(mail.to, address);
+			assert.notEqual(mail.text.split("#gift=")[1], token);
+		}),
+		true,
+	);
+});
