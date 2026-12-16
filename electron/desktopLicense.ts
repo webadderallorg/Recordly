@@ -27,6 +27,7 @@ interface LicenseConfig {
 
 interface LicenseTransaction {
 	saved: boolean;
+	readOnly?: boolean;
 	invalidate?: () => void;
 }
 
@@ -108,6 +109,10 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		const file = join(directory, hash(account) + ".receipt");
 		// A failed primary write can leave a signed replacement or a revocation here.
 		const fallback = file + ".revoked";
+		// Once a read-only recovery database is superseded, all subsequent
+		// decisions go to this file until the profile is removed.
+		const override = file + ".decision";
+		const overridden = Boolean(statSync(override, { throwIfNoEntry: false }));
 		function inspect(receipt: string): LicenseStatus {
 			if (receipt.length > 4096 || !/^[\w-]+(?:\.[\w-]{86}){1,8}$/.test(receipt))
 				throw Error("Invalid receipt");
@@ -174,7 +179,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		}
 		function recover(decision: string) {
 			if (!preserveExisting) blocked.add(account);
-			if (!store || !transaction) {
+			if (!store || !transaction || transaction.readOnly) {
 				if (!recovery) invalidate();
 				throw Error("No license transaction");
 			}
@@ -193,19 +198,26 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				"updatesBefore" in status &&
 				"updatesBefore" in cached &&
 				cached.updatesBefore <= status.updatesBefore;
-			if (!transaction && receipt) {
-				if ("updatesBefore" in cached && !preserveExisting) {
-					blocked.add(account);
-					if (!recovery) invalidate();
-				}
+			if (!transaction) {
+				// No cross-process lock. Never write a stale response to disk.
+				if (!preserveExisting) blocked.add(account);
 				return { ...status, error: "storage" };
 			}
 			const result = save(status, receipt);
-			if (transaction) transaction.saved = true;
+			transaction.saved = true;
 			return result;
 		}
 		function save(status: LicenseStatus, receipt?: string): LicenseResult {
 			const decision = receipt ?? "revoked";
+			if (overridden || (recovery && transaction?.readOnly)) {
+				try {
+					publish(override, decision);
+					return status;
+				} catch (error) {
+					if (!preserveExisting) blocked.add(account);
+					throw error;
+				}
+			}
 			if (recovery) {
 				recover(decision);
 				return status;
@@ -240,6 +252,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		if (action !== "checkout") {
 			try {
 				if (blocked.has(account)) cached = { state: "inactive", error: "storage" };
+				else if (overridden) cached = inspect(readFileSync(override, "utf8"));
 				else if (recovery) cached = inspect(String(recovery.decision));
 				else {
 					const readGrant = (path: string) => inspect(readFileSync(path, "utf8"));
@@ -269,7 +282,10 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					"Content-Type": "application/json",
 				},
 				body: JSON.stringify({
-					action: action === "sync" && !transaction ? "status" : action,
+					action:
+						action === "sync" && (!transaction || transaction.readOnly)
+							? "status"
+							: action,
 					device,
 					featureAt,
 					platform:
@@ -387,10 +403,19 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		const folder = join(directory, "transactions");
 		const path = join(folder, hash(input.account) + ".sqlite");
 		const job = (previous ?? Promise.resolve()).then(async (): Promise<LicenseResult> => {
+			let guard: DatabaseSync | undefined;
+			let locked = false;
 			let store: DatabaseSync | undefined;
 			const transaction: LicenseTransaction = { saved: false };
 			let started = false;
 			try {
+				// Keep the mutex independent of recovery storage. A read-only
+				// recovery database must not bypass cross-process serialization.
+				const locks = join(directory, "locks");
+				mkdirSync(locks, { recursive: true, mode: 0o700 });
+				guard = new DatabaseSync(join(locks, hash(input.account) + ".sqlite"));
+				await executeWithRetry(guard, "BEGIN IMMEDIATE");
+				locked = true;
 				mkdirSync(folder, { recursive: true, mode: 0o700 });
 				store = new DatabaseSync(path);
 				await executeWithRetry(store, "BEGIN IMMEDIATE");
@@ -416,7 +441,14 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 						input.action === "sync" &&
 						(error as { errcode?: number }).errcode !== 5
 					) {
-						const checked = await run(input, signal, store);
+						transaction.readOnly = true;
+						const checked = await run(
+							input,
+							signal,
+							store,
+							locked ? transaction : undefined,
+						);
+						if (transaction.saved) blocked.delete(input.account);
 						return { ...checked, error: "storage" };
 					}
 					const offline = await run({ ...input, action: "read" }, undefined, store);
@@ -425,6 +457,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					return { state: "inactive", error: "storage" };
 				}
 			} finally {
+				guard?.close();
 				store?.close();
 			}
 		});

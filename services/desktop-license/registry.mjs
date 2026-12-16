@@ -36,6 +36,9 @@ export function openRegistry(file, signingKey, now = Date.now, previousKeys = []
 		CREATE TABLE IF NOT EXISTS deliveries (
 			payment TEXT PRIMARY KEY REFERENCES orders(payment), retry_at INTEGER NOT NULL, attempt TEXT NOT NULL
 		) STRICT;
+		CREATE TABLE IF NOT EXISTS gift_batches (
+			payment TEXT PRIMARY KEY REFERENCES orders(payment), recipient TEXT, nonce TEXT
+		) STRICT;
 		CREATE TABLE IF NOT EXISTS seats (
 			payment TEXT NOT NULL REFERENCES orders(payment), position INTEGER NOT NULL,
 			owner TEXT, gift_hash TEXT UNIQUE, device TEXT, platform TEXT, transfer_id TEXT UNIQUE,
@@ -55,9 +58,30 @@ export function openRegistry(file, signingKey, now = Date.now, previousKeys = []
 		}
 	}
 	// Deterministic Ed25519 signatures let the delivery job retry without storing bearer links.
-	function giftToken(payment, position, key = signingKey) {
-		const message = Buffer.from(JSON.stringify(["recordly.gift.v1", payment, position]));
-		return digest(sign(null, message, key));
+	function giftToken(payment, position, key = signingKey, nonce) {
+		const fields = nonce
+			? ["recordly.gift.v2", payment, position, nonce]
+			: ["recordly.gift.v1", payment, position];
+		return digest(sign(null, Buffer.from(JSON.stringify(fields)), key));
+	}
+	function replaceLinks(payment, recipient) {
+		const nonce = randomBytes(32).toString("hex");
+		const seats = db
+			.prepare("SELECT position FROM seats WHERE payment=? AND owner IS NULL")
+			.all(payment);
+		if (!seats.length) return 0;
+		db.prepare("INSERT OR REPLACE INTO gift_batches VALUES (?,?,?)").run(
+			payment,
+			recipient,
+			nonce,
+		);
+		const replace = db.prepare("UPDATE seats SET gift_hash=? WHERE payment=? AND position=?");
+		for (const { position } of seats)
+			replace.run(digest(giftToken(payment, position, signingKey, nonce)), payment, position);
+		return seats.length;
+	}
+	function batch(payment) {
+		return db.prepare("SELECT recipient,nonce FROM gift_batches WHERE payment=?").get(payment);
 	}
 	return {
 		close: () => db.close(),
@@ -97,28 +121,24 @@ export function openRegistry(file, signingKey, now = Date.now, previousKeys = []
 		},
 		// Private payment reconciliation only. After emergency key retirement,
 		// replace outstanding links without trusting the compromised key again.
-		reissuePendingGifts(payment) {
+		reissuePendingGifts(payment, { includeDelivered = false } = {}) {
 			return transaction(() => {
 				const order = db
-					.prepare(`SELECT payment FROM orders LEFT JOIN deliveries USING(payment)
-					WHERE payment=? AND emailed=0 AND state!='refunded'
-					AND (retry_at IS NULL OR retry_at<=?)`)
+					.prepare(`SELECT emailed FROM orders LEFT JOIN deliveries USING(payment)
+					WHERE payment=? AND state!='refunded' AND (retry_at IS NULL OR retry_at<=?)`)
 					.get(payment, now());
-				if (!order) throw Error("Order unavailable or delivery in progress");
-				const seats = db
-					.prepare("SELECT position FROM seats WHERE payment=? AND owner IS NULL")
-					.all(payment);
-				const replace = db.prepare(
-					"UPDATE seats SET gift_hash=? WHERE payment=? AND position=?",
-				);
-				for (const { position } of seats)
-					replace.run(digest(giftToken(payment, position)), payment, position);
-				db.prepare("DELETE FROM deliveries WHERE payment=?").run(payment);
-				return seats.length;
+				if (!order || (order.emailed && !includeDelivered))
+					throw Error("Order unavailable or delivery in progress");
+				const count = replaceLinks(payment, null);
+				if (count) {
+					db.prepare("UPDATE orders SET emailed=0 WHERE payment=?").run(payment);
+					db.prepare("DELETE FROM deliveries WHERE payment=?").run(payment);
+				}
+				return count;
 			});
 		},
 		// Private outbox. Resolve the buyer's verified email server-side, never from checkout input.
-		async deliverNext(send) {
+		async deliverNext(send, verifiedEmail) {
 			const attempt = randomBytes(16).toString("hex");
 			const order = transaction(() => {
 				const at = now();
@@ -142,6 +162,30 @@ export function openRegistry(file, signingKey, now = Date.now, previousKeys = []
 						)
 						.get(order.payment, attempt),
 				);
+			let to;
+			if (verifiedEmail) {
+				to = await verifiedEmail(order.buyer);
+				if (typeof to !== "string" || !/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(to))
+					throw Error("Missing verified buyer email");
+				if (
+					!transaction(() => {
+						if (!eligible()) return false;
+						const recipient = digest(to);
+						const prior = batch(order.payment);
+						if (prior?.recipient && prior.recipient !== recipient)
+							replaceLinks(order.payment, recipient);
+						else
+							db.prepare(`INSERT INTO gift_batches(payment,recipient) VALUES(?,?)
+						ON CONFLICT(payment) DO UPDATE SET recipient=excluded.recipient`).run(
+								order.payment,
+								recipient,
+							);
+						return true;
+					})
+				)
+					return false;
+			}
+			const nonce = batch(order.payment)?.nonce;
 			const gifts = db
 				.prepare(
 					"SELECT position,gift_hash FROM seats WHERE payment=? AND owner IS NULL ORDER BY position",
@@ -151,7 +195,7 @@ export function openRegistry(file, signingKey, now = Date.now, previousKeys = []
 					// Existing orders predate key IDs. The stored hash identifies the
 					// exact token even across multiple rotations and retries.
 					for (const key of signers.values()) {
-						const token = giftToken(order.payment, position, key);
+						const token = giftToken(order.payment, position, key, nonce);
 						if (digest(token) === gift_hash) return token;
 					}
 					throw Error("Use the original gift signer");
@@ -159,6 +203,7 @@ export function openRegistry(file, signingKey, now = Date.now, previousKeys = []
 			const delivered = await send({
 				eligible,
 				buyer: order.buyer,
+				to,
 				idempotencyKey: "desktop-" + order.payment,
 				gifts,
 				updatesBefore: order.updates_before,

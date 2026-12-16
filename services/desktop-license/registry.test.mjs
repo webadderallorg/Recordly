@@ -151,7 +151,8 @@ test("copied and modified signed receipts do not grant access", async (t) => {
 	);
 	assert.equal((await client("a")("read")).state, "inactive");
 	assert.deepEqual(
-		readdirSync(join(root, "a")).filter((name) => name !== "transactions").length,
+		readdirSync(join(root, "a")).filter((name) => name !== "transactions" && name !== "locks")
+			.length,
 		2,
 	);
 });
@@ -937,4 +938,104 @@ test("a read-only empty transaction database does not obscure an offline receipt
 		return exec.call(this, sql);
 	});
 	assert.equal((await app("read")).state, "active");
+});
+
+test("a changed address invalidates the earlier unclaimed links before retry", async (t) => {
+	const { db, advance } = setup(t, 2, 9660);
+	const { deliverPurchase } = await import("./gifts.mjs");
+	let original;
+	await assert.rejects(
+		deliverPurchase(
+			db,
+			async () => "first@example.invalid",
+			async (mail) => {
+				original = mail.text.split("#gift=")[1];
+				assert.equal(
+					db.gift("first", { action: "preview", token: original }).state,
+					"available",
+				);
+				throw Error("lost acknowledgement");
+			},
+		),
+		/lost acknowledgement/,
+	);
+	advance();
+	await deliverPurchase(
+		db,
+		async () => "second@example.invalid",
+		async (mail) => {
+			const next = mail.text.split("#gift=")[1];
+			assert.equal(
+				db.gift("first", { action: "redeem", token: original }).state,
+				"unavailable",
+			);
+			assert.equal(db.gift("second", { action: "redeem", token: next }).state, "redeemed");
+		},
+	);
+});
+
+test("retirement can replace delivered links without moving an already redeemed seat", async (t) => {
+	const { db, rotate, order } = setup(t, 3, 12834);
+	let original;
+	await db.deliverNext(async ({ gifts }) => {
+		original = gifts;
+	});
+	db.gift("friend", { action: "redeem", token: original[0] });
+	const next = rotate(generateKeyPairSync("ed25519").privateKey);
+	assert.equal(next.reissuePendingGifts(order.payment, { includeDelivered: true }), 1);
+	assert.equal(next.gift("friend", { action: "preview", token: original[0] }).state, "redeemed");
+	assert.equal(next.gift("other", { action: "redeem", token: original[1] }).state, "unavailable");
+	assert.equal(
+		await next.deliverNext(async ({ gifts }) => {
+			assert.equal(gifts.length, 1);
+			assert.equal(
+				next.gift("other", { action: "redeem", token: gifts[0] }).state,
+				"redeemed",
+			);
+		}),
+		true,
+	);
+});
+
+test("a read-only recovery row cannot restore a refunded grant or race a later sync", async (t) => {
+	const { client, receipt, order, db } = setup(t);
+	const app = client("shared");
+	await app("sync");
+	const file = receipt("shared");
+	rmSync(file);
+	mkdirSync(file);
+	mkdirSync(file + ".revoked");
+	await app("sync");
+	rmSync(file, { recursive: true });
+	rmSync(file + ".revoked", { recursive: true });
+	assert.equal((await app("read")).state, "active");
+	const exec = DatabaseSync.prototype.exec;
+	const mock = t.mock.method(DatabaseSync.prototype, "exec", function (sql) {
+		if (sql === "BEGIN IMMEDIATE" && this.location()?.includes("transactions"))
+			throw Object.assign(Error("read only"), { errcode: 8 });
+		return exec.call(this, sql);
+	});
+	db.setState(order.payment, "disputed");
+	const requested = Promise.withResolvers();
+	const release = Promise.withResolvers();
+	const slow = client("shared", undefined, async (_url, options) => {
+		const body = JSON.parse(options.body);
+		requested.resolve(body.action);
+		const decision = db.request(order.account, body);
+		await release.promise;
+		return Response.json(decision);
+	});
+	const first = slow("sync");
+	assert.equal(await requested.promise, "status");
+	mock.mock.restore();
+	db.setState(order.payment, "paid");
+	const second = app("sync");
+	await new Promise((resolve) => setTimeout(resolve, 70));
+	release.resolve();
+	assert.equal((await first).state, "inactive");
+	assert.equal((await second).state, "active");
+	assert.equal((await client("shared")("read")).state, "active");
+	db.setState(order.payment, "refunded");
+	assert.equal((await app("sync")).state, "inactive");
+	assert.equal((await client("shared")("read")).state, "inactive");
 });
