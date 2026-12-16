@@ -536,3 +536,32 @@ test("a refund remains effective in memory if every storage operation fails", as
 	assert.equal((await app("sync")).state, "inactive");
 	assert.equal((await client("one")("read")).state, "inactive");
 });
+
+test("restoration by another client clears a durable revocation for both", async (t) => {
+	const { db, order, client, receipt } = setup(t);
+	const first = client("shared");
+	await first("sync");
+	const file = receipt("shared");
+	rmSync(file);
+	mkdirSync(file);
+	db.setState(order.payment, "disputed");
+	assert.equal((await first("sync")).error, "storage");
+	rmSync(file, { recursive: true });
+	db.setState(order.payment, "paid");
+	assert.equal((await client("shared")("sync")).state, "active");
+	assert.equal((await first("read")).state, "active");
+});
+test("a covering renewal does not revoke a temporarily inaccessible valid grant", async (t) => {
+	const { client, receipt } = setup(t);
+	const app = client("shared");
+	await app("sync");
+	const file = receipt("shared");
+	const original = readFileSync(file);
+	rmSync(file);
+	mkdirSync(file);
+	assert.equal((await app("sync")).error, "storage");
+	rmSync(file, { recursive: true });
+	writeFileSync(file, original);
+	assert.equal((await app("read")).state, "active");
+	assert.equal((await client("shared")("read")).state, "active");
+});

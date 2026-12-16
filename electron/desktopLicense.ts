@@ -134,10 +134,12 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 						if ("updatesBefore" in prior && prior.updatesBefore <= status.updatesBefore)
 							return failed;
 					} catch {
-						/* The old receipt could still grant more coverage on restart. */
+						// An unreadable receipt cannot grant anything until it verifies again.
+						// A covering renewal alone is no reason to revoke it.
+						if (status.state === "active") return failed;
 					}
 				}
-				blocked.add(account);
+				blocked.delete(account);
 				// A signed downgrade supersedes a covering receipt just like a revocation.
 				try {
 					writeFileSync(revoked, "revoked", { mode: 0o600, flush: true });
@@ -145,7 +147,10 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					try {
 						truncateSync(file, 0);
 					} catch {
-						/* Storage is entirely unavailable. A fresh sync is required. */
+						// Only a fully unwritable store needs a process-local block.
+						// Otherwise the marker or truncated file is authoritative for
+						// every client until a new receipt is published.
+						blocked.add(account);
 					}
 				}
 				return failed;

@@ -515,3 +515,12 @@ it.each([
 	expect(fetchMock).not.toHaveBeenCalled();
 	expect(verifyDesktop).not.toHaveBeenCalled();
 });
+
+it("recognizes equivalent production URLs with explicit default ports", async () => {
+	vi.stubEnv("VITE_SUPABASE_URL", "https://kgmqmaivltdolfzjrjjs.supabase.co:443/");
+	vi.stubEnv("VITE_CLOUD_SHARE_ENDPOINT", "https://videos.recordly.dev:443/api/upload");
+	fetchMock.mockResolvedValueOnce(Response.json(offer));
+	verifyDesktop.mockResolvedValueOnce(false);
+	await call({ ...input, action: "desktop", account: "buyer", devices: 1, total: 6900 });
+	expect(verifyDesktop).toHaveBeenCalledOnce();
+});
