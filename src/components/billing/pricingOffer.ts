@@ -4,6 +4,19 @@ import type {
 	CloudBillingStatus,
 } from "@/types/cloudBilling";
 
+// Proposed Desktop volume pricing for the payment-free comparison preview only.
+export const MAX_PREVIEW_LICENSES = 10;
+
+export function desktopQuote(licenseCents: number, quantity: number) {
+	if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_PREVIEW_LICENSES)
+		throw new RangeError("Invalid Desktop license quantity");
+	// Two licenses get 30% off. Each additional license closes a quarter of the gap to 60%.
+	const discountPercent = quantity === 1 ? 0 : Math.round(60 - 30 * 0.75 ** (quantity - 2));
+	const unitCents = Math.round((licenseCents * (100 - discountPercent)) / 100);
+	return { quantity, discountPercent, unitCents, totalCents: unitCents * quantity };
+}
+export type DesktopQuote = ReturnType<typeof desktopQuote>;
+
 const INTERVALS: CloudBillingInterval[] = ["monthly", "yearly"];
 
 /** Display and checkout use the same server-verified catalog entry. */
@@ -94,4 +107,21 @@ export function getYearlySavingsPercent(
 	const yearlyRenewal = yearly.regularUnitAmount ?? yearly.unitAmount;
 	const percent = Math.floor((1 - yearlyRenewal / monthlyYear) * 100 + 1e-9);
 	return percent > 0 ? percent : null;
+}
+export function canBuyDesktop(
+	billing: { desktopOffer?: string } | undefined,
+	license: import("@/types/desktopLicense").LicenseResult | undefined,
+	preview?: number,
+) {
+	return (
+		billing?.desktopOffer === "usd69-v1" &&
+		(preview ?? 6900) === 6900 &&
+		Boolean(
+			license &&
+				!license.error &&
+				(license.checkoutReady ||
+					license.state === "active" ||
+					license.state === "uncovered"),
+		)
+	);
 }

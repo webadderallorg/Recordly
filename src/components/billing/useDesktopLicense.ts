@@ -1,0 +1,80 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { LicenseAction, LicenseResult } from "@/types/desktopLicense";
+
+export function useDesktopLicense(account?: string, token?: string | null) {
+	const [snapshot, setSnapshot] = useState<{ account: string; result: LicenseResult }>();
+	const [busy, setBusy] = useState(false);
+	const access = useRef(token);
+	useEffect(() => {
+		access.current = token;
+	}, [token]);
+	const authenticated = Boolean(token);
+	const sequence = useRef(0);
+	const foreground = useRef(false);
+	const run = useCallback(
+		async (action: LicenseAction, transferId?: string, interactive = true) => {
+			if (foreground.current || !account || !window.electronAPI?.desktopLicense) return;
+			const id = ++sequence.current;
+			foreground.current = interactive;
+			setBusy(interactive);
+			try {
+				const result = await window.electronAPI.desktopLicense({
+					action,
+					account,
+					token: access.current ?? undefined,
+					transferId,
+				});
+				if (id === sequence.current) setSnapshot({ account, result });
+				return result;
+			} catch {
+				if (id === sequence.current && interactive)
+					setSnapshot((old) => ({
+						account,
+						result: {
+							...(old?.account === account
+								? old.result
+								: { state: "inactive" as const }),
+							error: "unavailable",
+						},
+					}));
+			} finally {
+				if (id === sequence.current) {
+					foreground.current = false;
+					setBusy(false);
+				}
+			}
+		},
+		[account],
+	);
+
+	useEffect(() => {
+		if (!account || !window.electronAPI?.desktopLicense) {
+			setSnapshot(undefined);
+			setBusy(false);
+			return;
+		}
+		let cancelled = false;
+		let interval: number | undefined;
+		const sync = () => {
+			void run("sync", undefined, false);
+		};
+		void run("read", undefined, false).then((result) => {
+			if (cancelled || !authenticated || !result || result.state === "unconfigured") return;
+			window.addEventListener("focus", sync);
+			window.addEventListener("online", sync);
+			interval = window.setInterval(sync, 15 * 60 * 1000);
+			sync();
+		});
+		return () => {
+			cancelled = true;
+			window.removeEventListener("focus", sync);
+			window.removeEventListener("online", sync);
+			window.clearInterval(interval);
+			sequence.current++;
+			foreground.current = false;
+		};
+	}, [account, run, authenticated]);
+
+	const result = snapshot && snapshot.account === account ? snapshot.result : undefined;
+	return { result, busy, run };
+}

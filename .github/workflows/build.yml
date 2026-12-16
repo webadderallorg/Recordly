@@ -13,6 +13,8 @@ on:
           - official
 
 env:
+  RECORDLY_DESKTOP_PUBLIC_KEY: ${{ vars.RECORDLY_DESKTOP_PUBLIC_KEY }}
+  RECORDLY_DESKTOP_FEATURE_AT: ${{ vars.RECORDLY_DESKTOP_FEATURE_AT }}
   RECORDLY_RELEASE_PROFILE: ${{ inputs.release_profile }}
 
 permissions:

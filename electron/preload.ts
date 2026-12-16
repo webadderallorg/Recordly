@@ -1258,6 +1258,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		shareCode?: string;
 		cursor?: string;
 	}) => invokeWithDiagnostics("cloud-share-manage", input),
+	desktopLicense: (input: import("../src/types/desktopLicense").LicenseInput) =>
+		ipcRenderer.invoke("desktop-license", input),
 	cloudBilling: (input: CloudBillingInput) => invokeWithDiagnostics("cloud-billing", input),
 	cloudBillingCancel: () => ipcRenderer.invoke("cloud-billing-cancel"),
 	cloudShareUpdateToken: (input: { uploadId: string; token: string }) =>
