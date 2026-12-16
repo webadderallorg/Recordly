@@ -77,7 +77,10 @@ export function SettingsPanel(input: SettingsPanelProps) {
 		pickSettingsProps(props, frameSettingsKeys),
 		initialEditorPreferences,
 	);
-	const cursor = useCursorSettings(pickSettingsProps(props, cursorSettingsKeys));
+	const cursor = useCursorSettings(
+		pickSettingsProps(props, cursorSettingsKeys),
+		!isBackgroundPanel && activeEffectSection === "cursor",
+	);
 	const app = useAppSettings(pickSettingsProps(props, appSettingsKeys));
 	const {
 		webcam,
