@@ -11,6 +11,7 @@ import {
 	Quality,
 	StreamTarget,
 	UrlSource,
+	type VideoSample,
 	WEBM,
 } from "mediabunny";
 import type { ProxyJob, ProxySourceMetadata } from "./transcode";
@@ -33,8 +34,26 @@ export function proxyVideoBitrate(duration: number): number | undefined {
 	return Math.max(300_000, Math.min(1_500_000, Math.floor(videoBudgetBits / duration)));
 }
 
+// Chromium maps PQ/HLG to the destination canvas color space. Mediabunny
+// already does this when it resizes a frame, but not on a direct encode.
+function sdrPreviewFrame({ width, height }: { width: number; height: number }) {
+	let context: OffscreenCanvasRenderingContext2D | null = null;
+	return (sample: VideoSample) => {
+		const { primaries, transfer, matrix } = sample.colorSpace;
+		if (primaries === "bt709" && transfer === "iec61966-2-1" && matrix === "rgb") return sample;
+		context ??= new OffscreenCanvas(width, height).getContext("2d", {
+			alpha: false,
+			colorSpace: "srgb",
+		});
+		if (!context || context.isContextLost())
+			throw new DOMException("SDR canvas unavailable", "NotSupportedError");
+		sample.drawWithFit(context, { fit: "contain" });
+		return context.canvas;
+	};
+}
+
 export async function convertPreviewProxy(
-	{ source, target }: ProxyJob,
+	{ source, target, toneMapHdr }: ProxyJob,
 	onProgress: (fraction: number) => void,
 ): Promise<ProxySourceMetadata> {
 	const input = new Input({
@@ -51,11 +70,12 @@ export async function convertPreviewProxy(
 	try {
 		const video = await input.getPrimaryVideoTrack();
 		if (!video) throw new DOMException("No video track", "NotSupportedError");
-		// This MP4 preview is opaque SDR. Keep the original instead of flattening alpha
-		// or silently tone-mapping a project differently from the export.
+		// This MP4 preview is opaque SDR. Never discard alpha. Prefer native HDR
+		// conversion and only use the worker tone mapper on an explicit retry.
 		if (await video.canBeTransparent())
 			throw new DOMException("Transparent preview source", "NotSupportedError");
-		if (await video.hasHighDynamicRange())
+		const hdr = await video.hasHighDynamicRange();
+		if (hdr && !toneMapHdr)
 			throw new DOMException("HDR needs tone mapping", "PreviewProxyHdrError");
 		const width = await video.getDisplayWidth();
 		const height = await video.getDisplayHeight();
@@ -79,7 +99,14 @@ export async function convertPreviewProxy(
 			tracks: "primary",
 			// Keep original (including variable-rate) timestamps, even for an initial gap.
 			trim: { start: 0 },
-			video: { ...size, fit: "contain", codec, quality, keyFrameInterval: 0.5 },
+			video: {
+				...size,
+				fit: "contain",
+				codec,
+				quality,
+				keyFrameInterval: 0.5,
+				process: hdr ? sdrPreviewFrame(size) : undefined,
+			},
 			// Remux AAC / Opus unchanged. Other MP4 audio codecs (e.g. PCM) may not play.
 			audio: async (track) => ({
 				codec: (await track.getCodec()) === "aac" ? "aac" : "opus",

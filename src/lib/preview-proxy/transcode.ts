@@ -11,6 +11,8 @@ export interface ProxyJob {
 	/** A range-capable local media URL, or a file-backed Blob. */
 	source: string | Blob;
 	target: WritableStream<StreamTargetChunk>;
+	/** Use Chromium's SDR canvas if native HDR conversion was unavailable. */
+	toneMapHdr?: boolean;
 }
 
 export type ProxyEvent =
@@ -21,6 +23,7 @@ export type ProxyEvent =
 export async function transcodePreviewProxy({
 	source,
 	target,
+	toneMapHdr,
 	signal,
 	onProgress,
 }: ProxyJob & {
@@ -48,7 +51,9 @@ export async function transcodePreviewProxy({
 			};
 			worker.onerror = (error) => reject(new Error(error.message));
 			worker.onmessageerror = () => reject(new Error("Invalid preview proxy response"));
-			worker.postMessage({ source, target: writable } satisfies ProxyJob, [writable]);
+			worker.postMessage({ source, target: writable, toneMapHdr } satisfies ProxyJob, [
+				writable,
+			]);
 		});
 		const [metadata] = await Promise.all([completed, drained]);
 		signal.throwIfAborted();

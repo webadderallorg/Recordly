@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { verifyFfmpegGifOptimization } from "./smoke-ffmpeg-gif.mjs";
+import { verifyFfmpegPreviewProxy } from "./smoke-ffmpeg-preview-proxy.mjs";
 import { verifyPackagedDistributionNotices } from "./verify-distribution-notices.mjs";
 
 const projectRoot = process.cwd();
@@ -245,6 +246,10 @@ async function verifyFfmpeg(unpackedRoot) {
 	console.log(output.split(/\r?\n/, 1)[0]);
 	await verifyFfmpegGifOptimization(ffmpegPath);
 	console.log("[packaged-smoke] Packaged FFmpeg optimized a test GIF.");
+	verifyFfmpegPreviewProxy(ffmpegPath);
+	console.log(
+		"[packaged-smoke] Packaged FFmpeg tone-mapped and decoded seekable PQ and HLG proxies.",
+	);
 	return notices;
 }
 

@@ -4,6 +4,7 @@ import {
 	previewMatchesSource,
 	previewProxyFailureDetails,
 } from "./proxyMedia";
+import type { ProxyJob } from "./transcode";
 
 describe("preview proxy compatibility", () => {
 	it("accepts a downscaled source with the same time and display aspect", () => {
@@ -36,12 +37,22 @@ describe("preview proxy compatibility", () => {
 describe("HDR preview fallback", () => {
 	afterEach(() => vi.unstubAllGlobals());
 
-	function stubPreparation(workerError: string) {
+	function stubPreparation(workerError: string, retry?: (job: ProxyJob) => void) {
 		vi.stubGlobal(
 			"Worker",
 			class {
 				onmessage!: (event: { data: unknown }) => void;
-				postMessage() {
+				postMessage(job: ProxyJob) {
+					if (job.toneMapHdr && retry) {
+						retry(job);
+						this.onmessage({
+							data: {
+								type: "done",
+								metadata: { width: 1920, height: 1080, duration: 1.5 },
+							},
+						});
+						return;
+					}
 					this.onmessage({
 						data: { type: "error", name: workerError, message: "private media error" },
 					});
@@ -82,6 +93,62 @@ describe("HDR preview fallback", () => {
 		expect(bridge.writePreviewProxy).not.toHaveBeenCalled();
 	});
 
+	it("retries HDR with WebCodecs in a fresh writer after a native decode failure", async () => {
+		const retry = vi.fn(({ target }: ProxyJob) => {
+			const writer = target.getWriter();
+			void writer.write({ type: "write", data: new Uint8Array([5]), position: 0 });
+			void writer.close();
+		});
+		const bridge = stubPreparation("PreviewProxyHdrError", retry);
+		bridge.openPreviewProxy
+			.mockResolvedValueOnce({ id: "native", sourceUrl: "http://source" })
+			.mockResolvedValueOnce({ id: "retry", sourceUrl: "http://renewed" });
+		bridge.transcodeNativePreviewProxy.mockRejectedValueOnce(new Error("Decoder unavailable"));
+		const onBackend = vi.fn();
+		await expect(
+			preparePreviewProxy({
+				bridge,
+				path: "/source.webm",
+				signal: new AbortController().signal,
+				onBackend,
+			}),
+		).resolves.toBe("http://proxy");
+		expect(bridge.finishPreviewProxy.mock.calls).toEqual([
+			["native", false],
+			["retry", true],
+		]);
+		expect(bridge.openPreviewProxy).toHaveBeenLastCalledWith("/source.webm", true);
+		expect(retry).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ source: "http://renewed", toneMapHdr: true }),
+		);
+		expect(bridge.writePreviewProxy).toHaveBeenCalledExactlyOnceWith(
+			"retry",
+			0,
+			new Uint8Array([5]),
+		);
+		expect(onBackend).toHaveBeenCalledExactlyOnceWith({
+			backend: "mediabunny-hdr",
+			fallback: "native-failed",
+		});
+	});
+
+	it("discards both failed attempts without looping or logging native errors", async () => {
+		const bridge = stubPreparation("PreviewProxyHdrError");
+		bridge.openPreviewProxy.mockResolvedValueOnce({ id: "failed", sourceUrl: "http://source" });
+		bridge.transcodeNativePreviewProxy.mockRejectedValueOnce(new Error("sensitive path"));
+		const error = await preparePreviewProxy({
+			bridge,
+			path: "/source.webm",
+			signal: new AbortController().signal,
+		}).catch((cause) => cause);
+		expect(previewProxyFailureDetails(error)).toEqual({ stage: "worker-hdr", error: "Error" });
+		expect(bridge.transcodeNativePreviewProxy).toHaveBeenCalledOnce();
+		expect(bridge.finishPreviewProxy.mock.calls).toEqual([
+			["failed", false],
+			["job", false],
+		]);
+	});
+
 	it("retains the original on unrelated failures and does not log secrets", async () => {
 		const bridge = stubPreparation("NotSupportedError");
 		const error = await preparePreviewProxy({
@@ -95,6 +162,7 @@ describe("HDR preview fallback", () => {
 		});
 		expect(bridge.transcodeNativePreviewProxy).not.toHaveBeenCalled();
 		expect(bridge.finishPreviewProxy).toHaveBeenCalledExactlyOnceWith("job", false);
+		expect(bridge.openPreviewProxy).toHaveBeenCalledOnce();
 	});
 
 	it("cancels the owned native job even if native encoding is still pending", async () => {
@@ -108,5 +176,27 @@ describe("HDR preview fallback", () => {
 			preparePreviewProxy({ bridge, path: "/source.webm", signal: controller.signal }),
 		).rejects.toMatchObject({ name: "AbortError" });
 		expect(bridge.finishPreviewProxy).toHaveBeenCalledExactlyOnceWith("job", false);
+		expect(bridge.openPreviewProxy).toHaveBeenCalledOnce();
+	});
+
+	it("discards the new writer when canceled during the HDR retry open", async () => {
+		const retry = vi.fn();
+		const bridge = stubPreparation("PreviewProxyHdrError", retry);
+		const controller = new AbortController();
+		bridge.transcodeNativePreviewProxy.mockRejectedValueOnce(new Error("Decoder unavailable"));
+		bridge.openPreviewProxy
+			.mockResolvedValueOnce({ id: "native", sourceUrl: "http://source" })
+			.mockImplementationOnce(async () => {
+				controller.abort();
+				return { id: "retry", sourceUrl: "http://renewed" };
+			});
+		await expect(
+			preparePreviewProxy({ bridge, path: "/source.webm", signal: controller.signal }),
+		).rejects.toMatchObject({ name: "AbortError" });
+		expect(retry).not.toHaveBeenCalled();
+		expect(bridge.finishPreviewProxy.mock.calls).toEqual([
+			["native", false],
+			["retry", false],
+		]);
 	});
 });

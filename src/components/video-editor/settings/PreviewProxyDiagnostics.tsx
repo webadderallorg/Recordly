@@ -9,6 +9,7 @@ import {
 const BACKENDS = {
 	cache: "Cache",
 	mediabunny: "Mediabunny · WebCodecs worker",
+	"mediabunny-hdr": "Mediabunny · WebCodecs HDR → SDR",
 	"ffmpeg-vaapi": "FFmpeg · VA-API (GPU)",
 	"ffmpeg-cpu": "FFmpeg · CPU",
 };

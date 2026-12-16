@@ -2,12 +2,14 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runNativePreviewProxy } from "./nativeTranscode";
+import { createPortableHdrFilter } from "./portableHdrFilter";
 
-const { probe, spawn, devices, access } = vi.hoisted(() => ({
+const { probe, spawn, devices, access, filters } = vi.hoisted(() => ({
 	probe: vi.fn(),
 	spawn: vi.fn(),
 	devices: vi.fn(),
 	access: vi.fn(),
+	filters: vi.fn(),
 }));
 
 vi.mock("node:child_process", () => ({ spawn }));
@@ -15,6 +17,7 @@ vi.mock("node:fs/promises", () => ({ readdir: devices, access }));
 vi.mock("../export/nativeVideo/constants", () => ({ execFileAsync: probe }));
 vi.mock("../ffmpeg/binary", () => ({
 	getFfmpegBinaryPath: async () => "/trusted/ffmpeg",
+	getFfmpegFilterNames: filters,
 	getFfprobeBinaryPath: async () => "/bundled/ffprobe",
 }));
 
@@ -74,6 +77,7 @@ describe("native preview proxy", () => {
 	beforeEach(() => {
 		vi.spyOn(process, "platform", "get").mockReturnValue("linux");
 		devices.mockResolvedValue(["card0", "renderD128"]);
+		filters.mockResolvedValue(new Set(["scale", "zscale", "tonemap"]));
 		metadata([video, audio], [hdr]);
 	});
 	afterEach(() => {
@@ -106,6 +110,7 @@ describe("native preview proxy", () => {
 		expect(options.onProgress).toHaveBeenCalledWith(0.5);
 		expect(options.write).toHaveBeenCalledWith(Buffer.from("fragment"));
 		expect(options.reset).not.toHaveBeenCalled();
+		expect(filters).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -125,6 +130,48 @@ describe("native preview proxy", () => {
 		expect(args).toContain("libx264");
 		expect(args[args.indexOf("-vf") + 1]).toContain("tonemap=tonemap=hable");
 		expect(args[args.indexOf("-color_trc") + 1]).toBe("bt709");
+	});
+
+	it.each([
+		["win32", "smpte2084"],
+		["darwin", "arib-std-b67"],
+		["linux", "smpte2084"],
+	])("uses built-in perceptual HDR conversion without libzimg on %s", async (platform, transfer) => {
+		vi.spyOn(process, "platform", "get").mockReturnValue(platform as NodeJS.Platform);
+		devices.mockResolvedValue([]);
+		filters.mockResolvedValue(new Set(["scale", "tonemap"]));
+		metadata([{ ...video, color_transfer: transfer, color_primaries: undefined }]);
+		encoder(0);
+		expect((await runNativePreviewProxy(request())).backend).toBe("ffmpeg-cpu");
+		expect(filters).toHaveBeenCalledWith("/trusted/ffmpeg");
+		const args = spawn.mock.calls[0][1] as string[];
+		const filter = args[args.indexOf("-vf") + 1];
+		expect(filter).toBe(createPortableHdrFilter({ color_transfer: transfer }));
+		expect(filter).toContain(
+			`in_transfer=${transfer}:in_color_matrix=bt2020:in_primaries=bt2020`,
+		);
+		expect(filter).toContain("intent=perceptual");
+		expect(filter).toContain("out_transfer=bt709:out_primaries=bt709,format=yuv420p");
+		expect(filter).toContain("sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA");
+		expect(filter).toContain("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL");
+		expect(filter).not.toContain("zscale");
+		expect(args[args.indexOf("-color_trc") + 1]).toBe("bt709");
+	});
+
+	it("keeps the original source matrix and primaries when already tagged", () => {
+		const filter = createPortableHdrFilter({ ...video, color_space: "bt2020nc" });
+		expect(filter).not.toContain("in_color_matrix");
+		expect(filter).not.toContain("in_primaries");
+	});
+
+	it("skips HDR processing and filter probes on SDR", async () => {
+		metadata([{ ...video, color_transfer: "bt709" }]);
+		encoder(0);
+		expect((await runNativePreviewProxy(request())).backend).toBe("ffmpeg-cpu");
+		const args = spawn.mock.calls[0][1] as string[];
+		expect(args[args.indexOf("-vf") + 1]).toMatch(/:flags=bilinear,format=yuv420p,setsar=1$/);
+		expect(filters).not.toHaveBeenCalled();
+		expect(args).not.toContain("-color_trc");
 	});
 
 	it("does not attempt VAAPI without mastering data or a Linux render node", async () => {

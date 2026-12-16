@@ -12,7 +12,10 @@ export type PreviewProxyBridge = {
 	getPreviewProxyProgress?(id: string): Promise<number>;
 };
 
-export type PreviewBackend = NativePreviewBackend | { backend: "mediabunny" | "cache" };
+export type PreviewBackend =
+	| NativePreviewBackend
+	| { backend: "mediabunny" | "cache" }
+	| { backend: "mediabunny-hdr"; fallback: "native-failed" };
 
 export type PreviewMediaInfo = { width: number; height: number; duration: number };
 
@@ -24,6 +27,7 @@ type PreparationStage =
 	| "source-metadata"
 	| "transcode"
 	| "native-transcode"
+	| "worker-hdr"
 	| "publish"
 	| "validate";
 
@@ -157,6 +161,21 @@ function runNativeProxy(
 	});
 }
 
+function workerTarget(bridge: PreviewProxyBridge, id: string, signal: AbortSignal) {
+	return new WritableStream<StreamTargetChunk>({
+		write: async ({ position, data }) => {
+			for (let offset = 0; offset < data.length; offset += MAX_CHUNK_SIZE) {
+				signal.throwIfAborted();
+				await bridge.writePreviewProxy(
+					id,
+					position + offset,
+					data.subarray(offset, offset + MAX_CHUNK_SIZE),
+				);
+			}
+		},
+	});
+}
+
 export async function preparePreviewProxy({
 	bridge,
 	path,
@@ -178,7 +197,7 @@ export async function preparePreviewProxy({
 	let stage: PreparationStage = "open";
 	let ownedId: string | null = null;
 	try {
-		const session = await (regenerate
+		let session = await (regenerate
 			? bridge.openPreviewProxy(path, true)
 			: bridge.openPreviewProxy(path));
 		ownedId = session.url ? null : session.id;
@@ -189,22 +208,10 @@ export async function preparePreviewProxy({
 		let backend: PreviewBackend = { backend: url ? "cache" : "mediabunny" };
 		if (!url) {
 			stage = "transcode";
-			const target = new WritableStream<StreamTargetChunk>({
-				write: async ({ position, data }) => {
-					for (let offset = 0; offset < data.length; offset += MAX_CHUNK_SIZE) {
-						signal.throwIfAborted();
-						await bridge.writePreviewProxy(
-							session.id,
-							position + offset,
-							data.subarray(offset, offset + MAX_CHUNK_SIZE),
-						);
-					}
-				},
-			});
 			try {
 				await transcodePreviewProxy({
 					source: session.sourceUrl,
-					target,
+					target: workerTarget(bridge, session.id, signal),
 					signal,
 					onProgress,
 				});
@@ -213,8 +220,28 @@ export async function preparePreviewProxy({
 				// The worker identifies HDR before it starts muxing, so the existing
 				// cache writer is still empty. Never mix bytes from two encoders.
 				stage = "native-transcode";
-				backend = await runNativeProxy(bridge, session.id, signal, onProgress);
-				onProgress?.(1);
+				try {
+					backend = await runNativeProxy(bridge, session.id, signal, onProgress);
+					onProgress?.(1);
+				} catch {
+					signal.throwIfAborted();
+					// Some packaged FFmpeg builds lack a software AV1 decoder. Discard
+					// all native output before letting Chromium decode the original.
+					stage = "worker-hdr";
+					await bridge.finishPreviewProxy(session.id, false);
+					ownedId = null;
+					signal.throwIfAborted();
+					session = await bridge.openPreviewProxy(path, true);
+					ownedId = session.id;
+					await transcodePreviewProxy({
+						source: session.sourceUrl,
+						target: workerTarget(bridge, session.id, signal),
+						signal,
+						onProgress,
+						toneMapHdr: true,
+					});
+					backend = { backend: "mediabunny-hdr", fallback: "native-failed" };
+				}
 			}
 			signal.throwIfAborted();
 			stage = "publish";

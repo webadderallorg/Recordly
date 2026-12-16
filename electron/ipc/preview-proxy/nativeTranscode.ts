@@ -5,9 +5,10 @@ import { availableParallelism } from "node:os";
 import path from "node:path";
 import { createFfmpegMuxProgressHandler } from "../export/nativeVideo/audioProgress";
 import { execFileAsync } from "../export/nativeVideo/constants";
-import { getFfmpegBinaryPath, getFfprobeBinaryPath } from "../ffmpeg/binary";
+import { getFfmpegBinaryPath, getFfmpegFilterNames, getFfprobeBinaryPath } from "../ffmpeg/binary";
 import { FFMPEG_BT709_VIDEO_COLOR_ARGS } from "../nativeVideoArgs/constants";
 import { getLibx264ModeArgs } from "../nativeVideoArgs/encoding";
+import { createPortableHdrFilter, isHdrSource, PREVIEW_SIZE, STRIP_HDR } from "./portableHdrFilter";
 
 type NativePreview = {
 	/** Canonical, approved local input, resolved by the owning IPC session. */
@@ -112,15 +113,7 @@ async function inspectSource(
 
 type SourceInfo = Awaited<ReturnType<typeof inspectSource>>;
 
-const STRIP_HDR =
-	"sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL";
-
-function previewFilter(video: VideoInfo, vaapi: boolean) {
-	// FFmpeg evaluates dar after autorotation. Fit the display aspect (including
-	// anamorphic video) to even dimensions in 1280x720 or 720x1280.
-	const height = "min(ih,min(1280/max(dar,1),720/min(dar,1)))";
-	const size = `w='max(2,2*round(${height}*dar/2))':h='max(2,2*round(${height}/2))'`;
-	const hdr = video.color_transfer === "smpte2084" || video.color_transfer === "arib-std-b67";
+function previewFilter(video: VideoInfo, vaapi: boolean, filters?: ReadonlySet<string>) {
 	if (vaapi && video.width && video.height) {
 		const scale = Math.min(
 			1,
@@ -134,13 +127,15 @@ function previewFilter(video: VideoInfo, vaapi: boolean) {
 			STRIP_HDR,
 		].join(",");
 	}
-	if (!hdr) return `scale=${size}:flags=bilinear,format=yuv420p,setsar=1`;
+	if (!isHdrSource(video)) return `scale=${PREVIEW_SIZE}:flags=bilinear,format=yuv420p,setsar=1`;
+	if (filters && (!filters.has("zscale") || !filters.has("tonemap")))
+		return createPortableHdrFilter(video);
 	// Resize before the expensive floating-point tone map. Never assume
 	// untagged input is HDR or simply relabel PQ/HLG pixels as SDR.
 	const matrix = video.color_space ? "" : ":min=bt2020nc";
 	const primaries = video.color_primaries ? "" : ":pin=bt2020";
 	return [
-		`zscale=${size}:filter=bilinear:t=linear:npl=100${matrix}${primaries}`,
+		`zscale=${PREVIEW_SIZE}:filter=bilinear:t=linear:npl=100${matrix}${primaries}`,
 		"format=gbrpf32le",
 		"zscale=p=bt709",
 		"tonemap=tonemap=hable:desat=0",
@@ -161,6 +156,7 @@ async function renderDevice() {
 function conversionArgs(
 	source: string,
 	{ video, duration, copyAudio }: SourceInfo,
+	filter: string,
 	device?: string,
 ) {
 	const threads = String(Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2))));
@@ -168,7 +164,7 @@ function conversionArgs(
 		duration >= 1800
 			? Math.max(300_000, Math.min(1_500_000, Math.floor((750 * 1024 ** 2 * 8) / duration)))
 			: 3_000_000;
-	const hdr = video.color_transfer === "smpte2084" || video.color_transfer === "arib-std-b67";
+	const hdr = isHdrSource(video);
 	const decode = device
 		? [
 				"-hwaccel",
@@ -221,7 +217,7 @@ function conversionArgs(
 		"-map_chapters",
 		"-1",
 		"-vf",
-		previewFilter(video, !!device),
+		filter,
 		...encode,
 		"-force_key_frames",
 		"expr:gte(t,n_forced*0.5)",
@@ -247,9 +243,13 @@ async function streamPreview(
 	device?: string,
 ) {
 	signal.throwIfAborted();
+	const filters =
+		!device && isHdrSource(info.video) ? await getFfmpegFilterNames(ffmpeg) : undefined;
+	const filter = previewFilter(info.video, !!device, filters);
+	signal.throwIfAborted();
 	// The MP4 goes directly to the owner's quota-checked writer. No renderer
 	// copies, arbitrary output paths or full-file buffering.
-	const child = spawn(ffmpeg, conversionArgs(source, info, device), {
+	const child = spawn(ffmpeg, conversionArgs(source, info, filter, device), {
 		stdio: ["ignore", "pipe", "pipe"],
 		windowsHide: true,
 	});
