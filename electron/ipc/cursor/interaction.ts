@@ -19,9 +19,13 @@ import type {
 	UiohookLike,
 	UiohookModuleNamespace,
 } from "../types";
-import { getScreen } from "../utils";
+import {
+	isLinuxWaylandPointerCaptureAvailable,
+	startLinuxWaylandPointerCapture,
+} from "./linuxWaylandPointer";
 import {
 	getCursorCaptureElapsedMs,
+	getCursorScreenPoint,
 	getHookCursorScreenPoint,
 	getNormalizedCursorPoint,
 	isCursorCapturePaused,
@@ -205,7 +209,7 @@ export function recordCursorMouseDown(button: 1 | 2 | 3) {
 	const hudBounds = getHudOverlayInteractiveBounds();
 	const hud = getHudOverlayWindow();
 	if (hud?.isVisible() && !hud.isMinimized() && hudBounds) {
-		const cursor = getScreen().getCursorScreenPoint();
+		const cursor = getCursorScreenPoint();
 		const isInsideHudInteractiveElement = hudBounds.some(
 			(bounds) =>
 				cursor.x >= bounds.left &&
@@ -268,10 +272,33 @@ export async function startInteractionCapture() {
 		return;
 	}
 
+	if (process.platform === "linux" && isLikelyLinuxWaylandSession(process.env)) {
+		if (isLinuxWaylandPointerCaptureAvailable()) {
+			stopInteractionCapture();
+			setInteractionCaptureCleanup(
+				startLinuxWaylandPointerCapture({
+					onPoint: (point) => {
+						if (!isCursorCaptureActive || isCursorCapturePaused()) return;
+						setLinuxCursorScreenPoint({
+							...point,
+							space: "dip",
+							updatedAt: Date.now(),
+						});
+					},
+					onButton: (button, pressed) => {
+						if (pressed) recordCursorMouseDown(button);
+						else recordCursorMouseUp(button);
+					},
+				}),
+			);
+			return;
+		}
+	}
+
 	if (!shouldStartGlobalInteractionHook()) {
 		console.warn(
 			process.platform === "linux"
-				? "[CursorTelemetry] Skipping the global interaction hook without an X11 session and display."
+				? "[CursorTelemetry] No pointer source for this session: needs X11 or Hyprland."
 				: "[CursorTelemetry] Skipping the blocking global interaction hook on macOS.",
 		);
 		return;
@@ -316,7 +343,12 @@ export async function startInteractionCapture() {
 				return;
 			}
 
-			setLinuxCursorScreenPoint({ x: point.x, y: point.y, updatedAt: Date.now() });
+			setLinuxCursorScreenPoint({
+				x: point.x,
+				y: point.y,
+				space: "x11-root",
+				updatedAt: Date.now(),
+			});
 		};
 
 		hook.on("mousedown", onMouseDown);

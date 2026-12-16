@@ -25,6 +25,7 @@ vi.mock("../utils", () => ({
 
 vi.mock("./telemetry", () => ({
 	getCursorCaptureElapsedMs: () => 42,
+	getCursorScreenPoint: vi.fn(),
 	getNormalizedCursorPoint: () => ({ cx: 0.2, cy: 0.3 }),
 	isCursorCapturePaused: () => false,
 	pushCursorSample: vi.fn(),
@@ -32,13 +33,12 @@ vi.mock("./telemetry", () => ({
 
 import { getHudOverlayInteractiveBounds } from "../../windows";
 import { setIsCursorCaptureActive, setLastLeftClick } from "../state";
-import { getScreen } from "../utils";
 import {
 	recordCursorMouseDown,
 	repairBundledUiohookBinaryForCurrentArch,
 	shouldStartGlobalInteractionHook,
 } from "./interaction";
-import { pushCursorSample } from "./telemetry";
+import { getCursorScreenPoint, pushCursorSample } from "./telemetry";
 
 describe("recordCursorMouseDown with recording overlays", () => {
 	afterEach(() => {
@@ -54,14 +54,10 @@ describe("recordCursorMouseDown with recording overlays", () => {
 			{ left: 100, top: 100, right: 400, bottom: 150 },
 			{ left: 450, top: 200, right: 550, bottom: 300 },
 		]);
-		const getCursorScreenPoint = vi
-			.fn()
+		vi.mocked(getCursorScreenPoint)
 			.mockReturnValueOnce({ x: 200, y: 125 })
 			.mockReturnValueOnce({ x: 500, y: 250 })
 			.mockReturnValueOnce({ x: 425, y: 180 });
-		vi.mocked(getScreen).mockReturnValue({ getCursorScreenPoint } as ReturnType<
-			typeof getScreen
-		>);
 
 		recordCursorMouseDown(1);
 		recordCursorMouseDown(1);

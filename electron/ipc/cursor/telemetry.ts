@@ -199,9 +199,25 @@ export function getCursorCaptureElapsedMs(nowMs = Date.now()) {
 	);
 }
 
+function getFreshLinuxCursor(nowMs = Date.now()) {
+	const cached = process.platform === "linux" ? linuxCursorScreenPoint : null;
+	return cached && nowMs - cached.updatedAt <= 1000 ? cached : null;
+}
+
+/**
+ * The cursor in DIP. Electron cannot read the global pointer on Wayland, so
+ * there the interaction capture's position is the only one that moves.
+ */
+export function getCursorScreenPoint() {
+	const cached = getFreshLinuxCursor();
+	return cached?.space === "dip"
+		? { x: cached.x, y: cached.y }
+		: getScreen().getCursorScreenPoint();
+}
+
 export function getNormalizedCursorPoint() {
 	const screen = getScreen();
-	const screenCursor = screen.getCursorScreenPoint();
+	const screenCursor = getCursorScreenPoint();
 	const isWindowSource = selectedSource?.id?.startsWith("window:") === true;
 	if (isWindowSource && process.platform === "win32" && windowsNativeCaptureActive) {
 		const captureSize = windowsWindowCaptureSize;
@@ -224,10 +240,10 @@ export function getNormalizedCursorPoint() {
 	if (windowBounds) {
 		const primarySf =
 			process.platform !== "darwin" ? screen.getPrimaryDisplay().scaleFactor || 1 : 1;
-		const linuxCursorCache = process.platform === "linux" ? linuxCursorScreenPoint : null;
+		const linuxCursor = getFreshLinuxCursor();
 		const cursor =
-			linuxCursorCache && Date.now() - linuxCursorCache.updatedAt <= 1000
-				? { x: linuxCursorCache.x / primarySf, y: linuxCursorCache.y / primarySf }
+			linuxCursor?.space === "x11-root"
+				? { x: linuxCursor.x / primarySf, y: linuxCursor.y / primarySf }
 				: screenCursor;
 		const sf =
 			process.platform === "win32" || process.platform === "darwin"

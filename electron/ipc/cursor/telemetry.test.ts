@@ -127,7 +127,7 @@ it("normalizes a Linux screen cursor in the selected display's DIP coordinates",
 	Object.defineProperty(process, "platform", { value: "linux" });
 	setSelectedSource({ id: "screen:1:0", name: "Left display", display_id: "2" });
 	// uiohook reports a position in the merged X screen, while Electron uses DIP.
-	setLinuxCursorScreenPoint({ x: 960, y: 540, updatedAt: Date.now() });
+	setLinuxCursorScreenPoint({ x: 960, y: 540, space: "x11-root", updatedAt: Date.now() });
 	const left = { id: 2, bounds: { x: -1536, y: 0, width: 1536, height: 864 } };
 	const cursor = vi.fn(() => ({ x: -768, y: 432 }));
 	const screen = {
@@ -140,6 +140,28 @@ it("normalizes a Linux screen cursor in the selected display's DIP coordinates",
 		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.5, cy: 0.5 });
 		cursor.mockReturnValue({ x: -1152, y: 216 });
 		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.25, cy: 0.25 });
+	} finally {
+		vi.mocked(getScreen).mockReset();
+		Object.defineProperty(process, "platform", { value: platform });
+		setSelectedSource(null);
+		setLinuxCursorScreenPoint(null);
+	}
+});
+
+it("uses the Wayland compositor cursor, already in DIP, for a whole display", () => {
+	const platform = process.platform;
+	Object.defineProperty(process, "platform", { value: "linux" });
+	setSelectedSource({ id: "screen:1:0", name: "Display", display_id: "1" });
+	setLinuxCursorScreenPoint({ x: 683, y: 192, space: "dip", updatedAt: Date.now() });
+	const display = { id: 1, bounds: { x: 0, y: 0, width: 1366, height: 768 } };
+	vi.mocked(getScreen).mockReturnValue({
+		// Electron reports the origin on Wayland whenever the pointer is outside its windows.
+		getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+		getPrimaryDisplay: () => ({ scaleFactor: 1 }),
+		getAllDisplays: () => [display],
+	} as unknown as ReturnType<typeof getScreen>);
+	try {
+		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.5, cy: 0.25 });
 	} finally {
 		vi.mocked(getScreen).mockReset();
 		Object.defineProperty(process, "platform", { value: platform });
