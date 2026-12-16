@@ -193,10 +193,6 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 				const path = paths[id];
 				if (!path) continue;
 				const slot = entryKey(id, profile);
-				update((value) => ({
-					...value,
-					failures: { ...value.failures, [slot]: false },
-				}));
 				try {
 					const url = await preparePreviewProxy({
 						bridge,
@@ -224,6 +220,7 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 						...value,
 						applied: activate ? { ...value.applied, [id]: entry } : value.applied,
 						entries: { ...value.entries, [slot]: entry },
+						failures: { ...value.failures, [slot]: false },
 					}));
 				} catch (error) {
 					if (!alive()) break;
@@ -246,6 +243,8 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 	}
 
 	function fallback(id: ProxySourceId, url: string) {
+		const applied = state.applied[id];
+		if (!applied || applied.url !== url) return;
 		const slot = entryKey(id, state.profile);
 		reportPreviewProxyDiagnostic({
 			status: "fallback",
@@ -253,14 +252,13 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 			error: "DecodeError",
 		});
 		update((value) => {
-			if (value.applied[id]?.url !== url) return value;
+			if (value.applied[id] !== applied) return value;
+			const next = { ...value, applied: { ...value.applied, [id]: undefined } };
+			// A replacement may be ready while the old decoder is still playing.
+			if (value.entries[slot] !== applied) return next;
 			return {
-				...value,
-				applied: { ...value.applied, [id]: undefined },
-				entries:
-					value.entries[slot]?.url === url
-						? { ...value.entries, [slot]: undefined }
-						: value.entries,
+				...next,
+				entries: { ...value.entries, [slot]: undefined },
 				failures: { ...value.failures, [slot]: true },
 			};
 		});

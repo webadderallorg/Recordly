@@ -127,3 +127,61 @@ describe("preview proxy source changes", () => {
 		expect(render("another").isReady("screen")).toBe(false);
 	});
 });
+
+describe("preview proxy regeneration", () => {
+	it.each([
+		"screen",
+		"webcam",
+	] as const)("repairs a %s decode failure during regeneration", async (id) => {
+		await render().prepare(playback);
+		const other = id === "screen" ? "webcam" : "screen";
+		prepare.mockResolvedValueOnce("replacement");
+		const pending = render().prepare(playback, id);
+		render().fallback(id, id + "-720p");
+		render().fallback(other, other + "-720p");
+		expect(render().isFailed(id)).toBe(true);
+		await pending;
+		const repaired = render();
+		expect(repaired[id]?.url).toBe("replacement");
+		expect(repaired.isReady(id)).toBe(true);
+		expect(repaired.isFailed(id)).toBe(false);
+		expect(repaired.isFailed(other)).toBe(true);
+	});
+
+	it("a late decoder error does not mark a newer ready generation as failed", async () => {
+		await render().prepare(playback);
+		prepare.mockResolvedValueOnce("next");
+		await render().prepare({ ...playback, isPaused: () => false }, "screen");
+		expect(render().screen?.url).toBe("screen-720p");
+		render().fallback("screen", "screen-720p");
+		expect(render().screen).toBeUndefined();
+		expect(render().failed).toBe(false);
+		expect(render().ready).toBe(true);
+		render().toggle(playback.onScreenSwitch);
+		render().toggle(playback.onScreenSwitch);
+		expect(render().screen?.url).toBe("next");
+	});
+
+	it("ignores an obsolete decode callback even if the new entry has the same URL", async () => {
+		await render().prepare(playback);
+		const previous = render();
+		await previous.prepare(playback, "screen");
+		previous.fallback("screen", "screen-720p");
+		expect(render().screen?.url).toBe("screen-720p");
+		expect(render().failed).toBe(false);
+	});
+
+	it("keeps forcing a rebuild if a retry after a decode failure was canceled", async () => {
+		await render().prepare(playback);
+		render().fallback("screen", "screen-720p");
+		const pending = render().prepare(playback);
+		render().cancel();
+		await pending;
+		expect(render().failed).toBe(true);
+		await render().prepare(playback);
+		expect(prepare).toHaveBeenLastCalledWith(
+			expect.objectContaining({ path: "screen", regenerate: true }),
+		);
+		expect(render().failed).toBe(false);
+	});
+});
