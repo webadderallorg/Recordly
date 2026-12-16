@@ -435,3 +435,22 @@ test("a stale upgrade preserves the original grant and refreshes the transfer ch
 	assert.notEqual(result.transfers[0].id, id);
 	assert.equal((await client("first", feature)("read")).state, "uncovered");
 });
+
+test("restoration never publishes a new receipt under a surviving revocation marker", async (t) => {
+	const { client, receipt } = setup(t);
+	const app = client("one");
+	await app("sync");
+	const file = receipt("one");
+	const marker = file + ".revoked";
+	// Simulate an undeletable marker during restoration.
+	mkdirSync(marker);
+	const restored = await app("sync");
+	assert.equal(restored.state, "active");
+	assert.equal(restored.error, "storage");
+	assert.throws(() => readFileSync(file), { code: "ENOENT" });
+	rmSync(marker, { recursive: true });
+	writeFileSync(marker, "revoked");
+	assert.equal((await app("read")).state, "active");
+	assert.throws(() => readFileSync(marker), { code: "ENOENT" });
+	assert.equal((await client("one")("read")).state, "active");
+});

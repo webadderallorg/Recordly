@@ -102,12 +102,18 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				if (receipt) {
 					const temp = file + "." + randomBytes(16).toString("hex");
 					try {
-						writeFileSync(temp, receipt, { mode: 0o600, flag: "wx" });
+						writeFileSync(temp, receipt, { mode: 0o600, flag: "wx", flush: true });
+						// Retire the revoked file first. Once the replacement is visible,
+						// a restart must never mistake it for the revoked grant.
+						if (statSync(revoked, { throwIfNoEntry: false })) {
+							rmSync(file, { force: true });
+							rmSync(revoked, { force: true });
+						}
 						renameSync(temp, file);
-					} finally {
+					} catch (error) {
 						rmSync(temp, { force: true });
+						throw error;
 					}
-					rmSync(revoked, { force: true });
 				} else {
 					rmSync(file, { force: true });
 					rmSync(revoked, { force: true });
