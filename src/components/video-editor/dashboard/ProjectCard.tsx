@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SlidingDropdownMenu } from "@/components/ui/dropdown-menu";
 import { Check, DotsThree, FolderSimple, Plus } from "@/components/ui/icons";
+import type { VirtualGridItemProps } from "@/components/ui/virtual-grid";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { CloudShareButton } from "../cloud/CloudShareButton";
 import {
@@ -36,6 +37,7 @@ type Props = Pick<
 	| "assignFolder"
 > & {
 	entry: ProjectLibraryEntry;
+	itemProps?: VirtualGridItemProps;
 	share?: ProjectShareLink;
 	webUrl?: string;
 	webReady?: boolean;
@@ -47,6 +49,7 @@ export function ProjectCard({
 	webReady = true,
 	onDelete,
 	entry,
+	itemProps,
 	busy,
 	selecting,
 	selected,
@@ -93,7 +96,7 @@ export function ProjectCard({
 		});
 	};
 	return (
-		<li className="group min-w-0">
+		<li {...itemProps} className="group min-w-0">
 			<Button
 				variant="ghost"
 				disabled={busy || (Boolean(webUrl) && !webReady)}
@@ -258,11 +261,15 @@ export function ProjectCard({
 						)}
 						{!webUrl && (
 							<>
-								<ProjectFolderChips
-									folders={assignedFolders}
-									name={entry.name}
-									onRemove={(id) => assignFolder(entry.path, id)}
-								/>
+								{assignedFolders.length ? (
+									<ProjectFolderChips
+										folders={assignedFolders}
+										name={entry.name}
+										onRemove={(id) => assignFolder(entry.path, id)}
+									/>
+								) : (
+									<div className="min-w-0 flex-1" />
+								)}
 								<Dropdown>
 									<Button
 										variant="ghost"
