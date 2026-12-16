@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 // Inject the hosted service's verified account lookup and transactional mail sender.
 export function deliverPurchase(registry, verifiedEmail, send) {
 	return registry.deliverNext(
@@ -41,7 +43,11 @@ ${links.map((link) => `<p style="padding:14px 16px;background:#f2f6fe;border-rad
 			await send({
 				html,
 				to,
-				idempotencyKey,
+				idempotencyKey:
+					"desktop-" +
+					createHash("sha256")
+						.update(JSON.stringify([idempotencyKey, to, gifts, updatesBefore]))
+						.digest("hex"),
 				subject: "Your Recordly desktop purchase",
 				text: lines.join("\n\n"),
 			});

@@ -1,6 +1,7 @@
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import {
 	statSync,
+	truncateSync,
 	linkSync,
 	mkdirSync,
 	readFileSync,
@@ -22,6 +23,26 @@ interface LicenseConfig {
 	endpoint: string;
 	devSecret?: string;
 	storage?: { encryptString(value: string): Buffer; decryptString(value: Buffer): string };
+}
+
+interface LicenseTransaction {
+	saved: boolean;
+	invalidate?: () => void;
+}
+
+async function executeWithRetry(store: DatabaseSync, sql: string) {
+	const deadline = performance.now() + 12000;
+	for (;;) {
+		try {
+			store.exec(sql);
+			return;
+		} catch (error) {
+			// SQLITE_BUSY can also occur during COMMIT while a reader finishes.
+			if ((error as { errcode?: number }).errcode !== 5 || performance.now() >= deadline)
+				throw error;
+			await delay(25);
+		}
+	}
 }
 
 function hash(value: string) {
@@ -80,7 +101,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		input: ClientInput,
 		signal?: AbortSignal,
 		store?: DatabaseSync,
-		transaction?: { saved: boolean },
+		transaction?: LicenseTransaction,
 	): Promise<LicenseResult> {
 		const { account, action, transferId, token } = input;
 		const device = hash(installation + ":" + account);
@@ -133,13 +154,52 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		const hasFallback = () => Boolean(statSync(fallback, { throwIfNoEntry: false }));
 		// If both atomic file destinations failed, keep using the transaction
 		// database as the authority. Never switch back to a stale file on restart.
-		const recovery = store?.prepare("SELECT decision FROM recovery WHERE id=1").get();
+		const recovery = store
+			?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recovery'")
+			.get()
+			? store.prepare("SELECT decision FROM recovery WHERE id=1").get()
+			: undefined;
+		let preserveExisting = false;
+		// Last resort only after both atomic publications and SQLite failed.
+		function invalidate() {
+			// Do not destroy an older covering receipt on a failed renewal.
+			if (preserveExisting) return;
+			for (const path of [fallback, file]) {
+				try {
+					truncateSync(path, 0);
+				} catch {
+					/* The process guard remains if every write is denied. */
+				}
+			}
+		}
 		function recover(decision: string) {
-			if (!store) throw Error("No license transaction");
-			blocked.add(account);
-			store.prepare("INSERT OR REPLACE INTO recovery VALUES (1, ?)").run(decision);
+			if (!preserveExisting) blocked.add(account);
+			if (!store || !transaction) {
+				if (!recovery) invalidate();
+				throw Error("No license transaction");
+			}
+			if (!recovery) transaction.invalidate = invalidate;
+			try {
+				store.prepare("INSERT OR REPLACE INTO recovery VALUES (1, ?)").run(decision);
+			} catch (error) {
+				transaction.invalidate?.();
+				throw error;
+			}
 		}
 		function persist(status: LicenseStatus, receipt?: string): LicenseResult {
+			// Without an exclusive transaction never publish a late positive
+			// response over another process's revocation.
+			preserveExisting =
+				"updatesBefore" in status &&
+				"updatesBefore" in cached &&
+				cached.updatesBefore <= status.updatesBefore;
+			if (!transaction && receipt) {
+				if ("updatesBefore" in cached && !preserveExisting) {
+					blocked.add(account);
+					if (!recovery) invalidate();
+				}
+				return { ...status, error: "storage" };
+			}
 			const result = save(status, receipt);
 			if (transaction) transaction.saved = true;
 			return result;
@@ -209,7 +269,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					"Content-Type": "application/json",
 				},
 				body: JSON.stringify({
-					action,
+					action: action === "sync" && !transaction ? "status" : action,
 					device,
 					featureAt,
 					platform:
@@ -328,37 +388,37 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		const path = join(folder, hash(input.account) + ".sqlite");
 		const job = (previous ?? Promise.resolve()).then(async (): Promise<LicenseResult> => {
 			let store: DatabaseSync | undefined;
+			const transaction: LicenseTransaction = { saved: false };
+			let started = false;
 			try {
 				mkdirSync(folder, { recursive: true, mode: 0o700 });
 				store = new DatabaseSync(path);
-				const deadline = performance.now() + 12000;
-				for (;;) {
-					try {
-						store.exec("BEGIN IMMEDIATE");
-						break;
-					} catch (error) {
-						if (
-							(error as { errcode?: number }).errcode !== 5 ||
-							performance.now() >= deadline
-						)
-							throw error;
-						await delay(25);
-					}
-				}
+				await executeWithRetry(store, "BEGIN IMMEDIATE");
 				store.exec(
 					"CREATE TABLE IF NOT EXISTS recovery (id INTEGER PRIMARY KEY, decision TEXT NOT NULL)",
 				);
-				const transaction = { saved: false };
+				started = true;
 				const result = await run(input, signal, store, transaction);
-				store.exec("COMMIT");
+				await executeWithRetry(store, "COMMIT");
 				if (transaction.saved) blocked.delete(input.account);
 				return result;
-			} catch {
+			} catch (error) {
+				transaction.invalidate?.();
 				store?.close();
 				store = undefined;
 				try {
 					if (statSync(path, { throwIfNoEntry: false }))
 						store = new DatabaseSync(path, { readOnly: true });
+					// A genuinely read-only store must still learn about refunds.
+					// Never retry a mutation or bypass a live writer on contention.
+					if (
+						!started &&
+						input.action === "sync" &&
+						(error as { errcode?: number }).errcode !== 5
+					) {
+						const checked = await run(input, signal, store);
+						return { ...checked, error: "storage" };
+					}
 					const offline = await run({ ...input, action: "read" }, undefined, store);
 					return input.action === "read" ? offline : { ...offline, error: "storage" };
 				} catch {

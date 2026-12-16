@@ -95,6 +95,28 @@ export function openRegistry(file, signingKey, now = Date.now, previousKeys = []
 				return true;
 			});
 		},
+		// Private payment reconciliation only. After emergency key retirement,
+		// replace outstanding links without trusting the compromised key again.
+		reissuePendingGifts(payment) {
+			return transaction(() => {
+				const order = db
+					.prepare(`SELECT payment FROM orders LEFT JOIN deliveries USING(payment)
+					WHERE payment=? AND emailed=0 AND state!='refunded'
+					AND (retry_at IS NULL OR retry_at<=?)`)
+					.get(payment, now());
+				if (!order) throw Error("Order unavailable or delivery in progress");
+				const seats = db
+					.prepare("SELECT position FROM seats WHERE payment=? AND owner IS NULL")
+					.all(payment);
+				const replace = db.prepare(
+					"UPDATE seats SET gift_hash=? WHERE payment=? AND position=?",
+				);
+				for (const { position } of seats)
+					replace.run(digest(giftToken(payment, position)), payment, position);
+				db.prepare("DELETE FROM deliveries WHERE payment=?").run(payment);
+				return seats.length;
+			});
+		},
 		// Private outbox. Resolve the buyer's verified email server-side, never from checkout input.
 		async deliverNext(send) {
 			const attempt = randomBytes(16).toString("hex");
@@ -219,7 +241,7 @@ export function openRegistry(file, signingKey, now = Date.now, previousKeys = []
 				account !== expectedAccount ||
 				typeof device !== "string" ||
 				!/^[a-f0-9]{64}$/.test(device) ||
-				!["sync", "transfer", "checkout"].includes(action)
+				!["sync", "status", "transfer", "checkout"].includes(action)
 			)
 				return { error: "invalid" };
 			return transaction(() => {
@@ -228,13 +250,14 @@ export function openRegistry(file, signingKey, now = Date.now, previousKeys = []
 					WHERE owner=? AND state='paid' ORDER BY updates_before DESC,payment,position`)
 					.all(account);
 				const current = seats.find((s) => s.device === device);
-				// Older builds must still learn about refunds and transfers after a
-				// key rotation. Never mutate seats or issue proofs to those builds.
+				// Unknown signers can learn about revocations but cannot change seats.
 				const signer = signers.get(clientKey);
 				if (!signer)
-					return action === "sync" && !current
+					return (action === "sync" || action === "status") && !current
 						? { account, state: "inactive" }
 						: { error: "invalid" };
+				// A read-only profile may check its assignment but cannot claim one.
+				if (action === "status" && !current) return { account, state: "inactive" };
 				const proof = () =>
 					sign(
 						null,
@@ -244,7 +267,7 @@ export function openRegistry(file, signingKey, now = Date.now, previousKeys = []
 				if (action === "checkout") return { account, proof: proof() };
 				// One installation consumes at most one seat. Never move a seat on background sync.
 				// The build date guides seat selection only. The client still checks the signed cutoff.
-				const available = seats.find((s) => !s.device);
+				const available = action === "status" ? undefined : seats.find((s) => !s.device);
 				const covers = (s) => s.updates_before > featureAt;
 				const uncovered = current && !covers(current);
 				const sources = seats.filter(

@@ -11,6 +11,7 @@ import fs, {
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { createLicenseClient } from "../../electron/desktopLicense.ts";
 import { openRegistry } from "./registry.mjs";
@@ -20,8 +21,14 @@ function setup(t, devices = 1, amountCents = 6900) {
 	const root = mkdtempSync(join(tmpdir(), "recordly-license-"));
 	let clock = Date.now();
 	const db = openRegistry(join(root, "test.db"), privateKey, () => clock);
+	const handles = [db];
+	const rotate = (key, previous = []) => {
+		const next = openRegistry(join(root, "test.db"), key, () => clock, previous);
+		handles.push(next);
+		return next;
+	};
 	t.after(() => {
-		db.close();
+		for (const handle of handles) handle.close();
 		rmSync(root, { recursive: true, force: true });
 	});
 	const account = "account-A";
@@ -63,6 +70,7 @@ function setup(t, devices = 1, amountCents = 6900) {
 		db,
 		order,
 		root,
+		rotate,
 		receipt,
 		privateKey,
 		publicKey,
@@ -358,7 +366,8 @@ test("only a proof signed for the current buyer and device enables checkout", as
 	assert.deepEqual(await app("sync"), { state: "inactive", checkoutReady: true });
 	assert.deepEqual(await app("read"), { state: "inactive" });
 	account = "a-different-buyer";
-	assert.equal((await app("sync")).state, "inactive");
+	assert.deepEqual(await app("sync"), { state: "inactive" });
+	assert.deepEqual(await app("checkout"), { state: "inactive" });
 });
 
 test("an uncovered installation can explicitly replace its old seat", async (t) => {
@@ -720,12 +729,11 @@ test("an expired retry does not jump ahead of waiting buyers after restart", asy
 });
 
 test("both builds can roll back offline and sync after a signer rotation", async (t) => {
-	const { client, root, order, privateKey } = setup(t);
+	const { client, root, order, privateKey, rotate } = setup(t);
 	const original = client("shared");
 	assert.equal((await original("sync")).state, "active");
 	const next = generateKeyPairSync("ed25519");
-	const rotated = openRegistry(join(root, "test.db"), next.privateKey, Date.now, [privateKey]);
-	t.after(() => rotated.close());
+	const rotated = rotate(next.privateKey, [privateKey]);
 	const serve = async (_url, options) =>
 		Response.json(rotated.request(order.account, JSON.parse(options.body)));
 	const current = createLicenseClient(
@@ -749,17 +757,15 @@ test("both builds can roll back offline and sync after a signer rotation", async
 });
 
 test("a rotated delivery worker regenerates the original pending gift", async (t) => {
-	const { root, db, privateKey } = setup(t, 2, 9660);
+	const { rotate, advance, db, privateKey } = setup(t, 2, 9660);
 	let token;
 	await db.deliverNext(async ({ gifts }) => {
 		token = gifts[0];
 		return false;
 	});
 	const next = generateKeyPairSync("ed25519");
-	const rotated = openRegistry(join(root, "test.db"), next.privateKey, () => Date.now() + 61000, [
-		privateKey,
-	]);
-	t.after(() => rotated.close());
+	advance();
+	const rotated = rotate(next.privateKey, [privateKey]);
 	assert.equal(
 		await rotated.deliverNext(async ({ gifts }) => {
 			assert.deepEqual(gifts, [token]);
@@ -822,4 +828,113 @@ test("a downgrade survives denied atomic replacements of both signed files", asy
 		mock.mock.restore();
 		syncBuiltinESMExports();
 	}
+});
+
+test("the verified recipient is part of delivery idempotency", async (t) => {
+	const { db, advance } = setup(t);
+	const { deliverPurchase } = await import("./gifts.mjs");
+	const attempts = [];
+	const run = (to) =>
+		deliverPurchase(
+			db,
+			async () => to,
+			async (mail) => {
+				attempts.push(mail.idempotencyKey);
+				if (attempts.length < 3) throw Error("lost acknowledgement");
+			},
+		);
+	await assert.rejects(run("first@example.invalid"));
+	advance();
+	await assert.rejects(run("first@example.invalid"));
+	advance();
+	assert.equal(await run("second@example.invalid"), true);
+	assert.equal(attempts[0], attempts[1]);
+	assert.notEqual(attempts[1], attempts[2]);
+});
+
+test("emergency retirement replaces pending gifts during a dispute without trusting the old key", async (t) => {
+	const { db, order, rotate } = setup(t, 2, 9660);
+	let original;
+	await db.deliverNext(async ({ gifts }) => {
+		original = gifts[0];
+		return false;
+	});
+	const rotated = rotate(generateKeyPairSync("ed25519").privateKey);
+	assert.throws(() => rotated.reissuePendingGifts(order.payment), /in progress/);
+	db.setState(order.payment, "disputed");
+	assert.equal(rotated.reissuePendingGifts(order.payment), 1);
+	rotated.setState(order.payment, "paid");
+	let replacement;
+	await rotated.deliverNext(async ({ gifts }) => {
+		replacement = gifts[0];
+		return true;
+	});
+	assert.notEqual(original, replacement);
+	assert.equal(
+		rotated.gift("friend", { action: "redeem", token: original }).state,
+		"unavailable",
+	);
+	assert.equal(
+		rotated.gift("friend", { action: "redeem", token: replacement }).state,
+		"redeemed",
+	);
+	assert.throws(() => rotated.reissuePendingGifts(order.payment), /unavailable/);
+});
+
+test("a read-only license store checks revocation without claiming a seat", async (t) => {
+	const { client, root, db, order } = setup(t);
+	const app = client("shared");
+	await app("sync");
+	const dir = join(root, "shared", "transactions");
+	rmSync(dir, { recursive: true });
+	writeFileSync(dir, "read only");
+	db.setState(order.payment, "disputed");
+	assert.equal((await app("sync")).state, "inactive");
+	assert.equal((await client("shared")("read")).state, "inactive");
+	db.setState(order.payment, "paid");
+	const other = client("other");
+	const transfers = (await other("sync")).transfers;
+	await other("transfer", undefined, transfers[0].id);
+	assert.equal((await app("sync")).state, "inactive");
+	assert.equal((await other("sync")).state, "active");
+});
+
+test("a busy recovery commit retries without a second seat decision", async (t) => {
+	const { client, receipt, db, order } = setup(t);
+	const app = client("busy");
+	await app("sync");
+	const file = receipt("busy");
+	rmSync(file);
+	mkdirSync(file);
+	mkdirSync(file + ".revoked");
+	db.setState(order.payment, "refunded");
+	const exec = DatabaseSync.prototype.exec;
+	let commits = 0;
+	t.mock.method(DatabaseSync.prototype, "exec", function (sql) {
+		// The first commit belongs to the registry, then the client publishes.
+		if (sql === "COMMIT" && ++commits === 2)
+			throw Object.assign(Error("reader busy"), { errcode: 5 });
+		return exec.call(this, sql);
+	});
+	assert.equal((await app("sync")).state, "inactive");
+	assert.equal(commits, 3);
+	assert.equal((await client("busy")("read")).state, "inactive");
+});
+
+test("a read-only empty transaction database does not obscure an offline receipt", async (t) => {
+	const { client, root } = setup(t);
+	const app = client("empty");
+	await app("sync");
+	const dir = join(root, "empty", "transactions");
+	const path = join(
+		dir,
+		readdirSync(dir).find((name) => name.endsWith(".sqlite")),
+	);
+	writeFileSync(path, "");
+	const exec = DatabaseSync.prototype.exec;
+	t.mock.method(DatabaseSync.prototype, "exec", function (sql) {
+		if (sql === "BEGIN IMMEDIATE") throw Object.assign(Error("read only"), { errcode: 8 });
+		return exec.call(this, sql);
+	});
+	assert.equal((await app("read")).state, "active");
 });
