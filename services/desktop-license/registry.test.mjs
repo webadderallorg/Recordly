@@ -1054,7 +1054,7 @@ test("a read-only recovery row cannot restore a refunded grant or race a later s
 });
 
 test("a writable database supersedes a locked recovery file for both revocation and restoration", async (t) => {
-	const { client, receipt, db, order } = setup(t);
+	const { client, receipt, db, order, root } = setup(t);
 	const app = client("shared");
 	await app("sync");
 	const file = receipt("shared");
@@ -1072,10 +1072,15 @@ test("a writable database supersedes a locked recovery file for both revocation 
 	});
 	assert.equal((await app("sync")).state, "active");
 	readOnly.mock.restore();
-	const locked = readFileSync(file + ".decision");
+	const sidecar = join(
+		root,
+		"shared",
+		readdirSync(join(root, "shared")).find((name) => name.includes(".decision.")),
+	);
+	const locked = readFileSync(sidecar);
 	const rename = fs.renameSync;
 	const mock = t.mock.method(fs, "renameSync", (from, to) => {
-		if (to === file + ".decision") throw Error("locked");
+		if (to === sidecar) throw Error("locked");
 		return rename(from, to);
 	});
 	syncBuiltinESMExports();
@@ -1086,7 +1091,7 @@ test("a writable database supersedes a locked recovery file for both revocation 
 		db.setState(order.payment, "paid");
 		assert.equal((await app("sync")).state, "active");
 		assert.equal((await client("shared")("read")).state, "active");
-		assert.deepEqual(readFileSync(file + ".decision"), locked);
+		assert.deepEqual(readFileSync(sidecar), locked);
 	} finally {
 		mock.mock.restore();
 		syncBuiltinESMExports();
@@ -1171,6 +1176,7 @@ test("a check without a recovery-store lock cannot delete a newer receipt", asyn
 		return Response.json(decision);
 	});
 	const waiting = previous("sync");
+	let next;
 	await requested.promise;
 	try {
 		rmSync(dir);
@@ -1181,10 +1187,34 @@ test("a check without a recovery-store lock cannot delete a newer receipt", asyn
 				throw Object.assign(Error("read only"), { errcode: 8 });
 			return exec.call(this, sql);
 		});
-		assert.equal((await client("shared")("sync")).state, "active");
+		next = client("shared")("sync");
+		await new Promise((resolve) => setTimeout(resolve, 70));
 	} finally {
 		release.resolve();
 	}
 	assert.equal((await waiting).state, "inactive");
+	assert.equal((await next).state, "active");
 	assert.equal((await client("shared")("read")).state, "active");
+});
+
+test("a committed grant is usable while an older decision is still inaccessible", async (t) => {
+	const { client, receipt } = setup(t);
+	const app = client("shared");
+	await app("sync");
+	mkdirSync(receipt("shared") + ".decision");
+	assert.equal((await app("read")).state, "inactive");
+	assert.equal((await app("sync")).state, "active");
+	assert.equal((await client("shared")("read")).state, "active");
+});
+
+test("an unavailable transaction directory still allows a durable refund", async (t) => {
+	const { client, root, order, db } = setup(t);
+	const app = client("shared");
+	await app("sync");
+	const folder = join(root, "shared", "transactions");
+	rmSync(folder, { recursive: true });
+	writeFileSync(folder, "inaccessible");
+	db.setState(order.payment, "refunded");
+	assert.equal((await app("sync")).state, "inactive");
+	assert.equal((await client("shared")("read")).state, "inactive");
 });

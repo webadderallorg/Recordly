@@ -109,7 +109,6 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		const file = join(directory, hash(account) + ".receipt");
 		// A failed primary write can leave a signed replacement or a revocation here.
 		const fallback = file + ".revoked";
-		const override = file + ".decision";
 
 		function inspect(receipt: string): LicenseStatus {
 			if (receipt.length > 4096 || !/^[\w-]+(?:\.[\w-]{86}){1,8}$/.test(receipt))
@@ -163,7 +162,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 			if (split < 0) return { revision: "", generation: legacy, decision: value };
 			const header = value.slice(0, split);
 			const decision = value.slice(split + 1);
-			if (/^v2:[a-f0-9]{32}$/.test(header))
+			if (/^v[23]:[a-f0-9]{32}$/.test(header))
 				return { revision: header, generation: 0, decision };
 			const generation = Number(header);
 			if (!Number.isSafeInteger(generation) || generation < 2)
@@ -176,6 +175,12 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 			? store.prepare("SELECT decision FROM recovery WHERE id=1").get()
 			: undefined;
 		const database = row && unpack(String(row.decision), 0);
+		// Scope the filename itself to the revision. Even a permanently
+		// unreadable old file must not obscure a freshly committed grant.
+		const override =
+			file +
+			".decision" +
+			(database?.revision.startsWith("v3:") ? "." + database.revision.slice(3) : "");
 		let sidecar: ReturnType<typeof unpack> | undefined;
 		let unreadable = false;
 		if (action !== "checkout") {
@@ -219,7 +224,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 			if (unreadable && publishSidecar()) return;
 			if (store && transaction && !transaction.readOnly) {
 				try {
-					const record = "v2:" + randomBytes(16).toString("hex") + "\n" + decision;
+					const record = "v3:" + randomBytes(16).toString("hex") + "\n" + decision;
 					store.prepare("INSERT OR REPLACE INTO recovery VALUES (1, ?)").run(record);
 					transaction.onRollback = publishSidecar;
 					return;
@@ -433,6 +438,16 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		const path = join(folder, hash(input.account) + ".sqlite");
 		const job = (previous ?? Promise.resolve()).then(async (): Promise<LicenseResult> => {
 			let guard: DatabaseSync | undefined;
+			// Normal writers hold both the guard and recovery database. If
+			// either is unavailable, take a common fallback lock so every pair
+			// of writers still has at least one lock in common.
+			let alternate: DatabaseSync | undefined;
+			async function lockAlternate() {
+				alternate = new DatabaseSync(
+					join(directory, hash(input.account) + ".fallback.sqlite"),
+				);
+				await executeWithRetry(alternate, "BEGIN IMMEDIATE");
+			}
 			let locked = false;
 			let store: DatabaseSync | undefined;
 			const transaction: LicenseTransaction = { saved: false };
@@ -454,6 +469,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				mkdirSync(folder, { recursive: true, mode: 0o700 });
 				store = new DatabaseSync(path);
 				await executeWithRetry(store, locked ? "BEGIN IMMEDIATE" : "BEGIN EXCLUSIVE");
+				if (!locked) await lockAlternate();
 				store.exec(
 					"CREATE TABLE IF NOT EXISTS recovery (id INTEGER PRIMARY KEY, decision TEXT NOT NULL)",
 				);
@@ -480,12 +496,13 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 						// fallback writer using BEGIN EXCLUSIVE.
 						if (locked && store)
 							store.exec("BEGIN; SELECT count(*) FROM sqlite_master");
+						if (locked && !store) await lockAlternate();
 						transaction.readOnly = true;
 						const checked = await run(
 							input,
 							signal,
 							store,
-							locked && store ? transaction : undefined,
+							locked && (store || alternate) ? transaction : undefined,
 						);
 						if (transaction.saved) blocked.delete(input.account);
 						return { ...checked, error: "storage" };
@@ -496,6 +513,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					return { state: "inactive", error: "storage" };
 				}
 			} finally {
+				alternate?.close();
 				guard?.close();
 				store?.close();
 			}
