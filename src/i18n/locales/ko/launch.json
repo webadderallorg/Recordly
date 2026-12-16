@@ -35,6 +35,7 @@
 		"showFloatingWebcamPreview": "플로팅 미리보기 표시",
 		"selectWebcamToEnable": "사용할 웹캠을 선택하세요",
 		"noWebcamsFound": "웹캠을 찾을 수 없습니다",
+		"webcamQuality": "화질",
 		"recordingsFolder": "녹화 폴더",
 		"language": "언어",
 		"paused": "일시 정지",

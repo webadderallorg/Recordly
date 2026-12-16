@@ -1,7 +1,7 @@
 import { ToggleButton } from "@heroui/react";
 import { Button } from "@/components/ui/button";
 import { MicrophoneIcon, MicrophoneSlashIcon } from "@/components/ui/icons";
-import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { cloneElement, isValidElement, type ReactElement, type ReactNode, useRef } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useAudioLevelMeter } from "@/hooks/useAudioLevelMeter";
 import { AudioLevelMeter } from "@/components/ui/audio-level-meter";
@@ -100,9 +100,31 @@ export function HudPopover({
 	align?: "start" | "center" | "end";
 }) {
 	const { onMouseEnter } = useHudInteraction();
+	const suppressNextOpenUntilRef = useRef(0);
 	return (
-		<Popover open={open} onOpenChange={onOpenChange} modal={true}>
-			<PopoverTrigger asChild>{trigger}</PopoverTrigger>
+		<Popover
+			open={open}
+			onOpenChange={(nextOpen) => {
+				// Clicking the trigger while open first closes the popover on blur and
+				// then replays the press as an open request. Let the close win.
+				if (nextOpen && Date.now() < suppressNextOpenUntilRef.current) {
+					suppressNextOpenUntilRef.current = 0;
+					return;
+				}
+				onOpenChange(nextOpen);
+			}}
+			modal={false}
+		>
+			<PopoverTrigger asChild>
+				<span
+					className="contents"
+					onPointerDownCapture={() => {
+						if (open) suppressNextOpenUntilRef.current = Date.now() + 250;
+					}}
+				>
+					{trigger}
+				</span>
+			</PopoverTrigger>
 			<PopoverContent
 				className={`launch-theme ${styles.menuCard} ${styles.electronNoDrag}`}
 				data-hud-interactive

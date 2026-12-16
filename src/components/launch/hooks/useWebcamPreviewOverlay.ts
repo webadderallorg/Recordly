@@ -7,7 +7,7 @@ import {
 	WEBCAM_PREVIEW_SIZE_STORAGE_KEY,
 	type WebcamPreviewResizeHandle,
 } from "../floatingWebcamPreview";
-import { shouldRestoreHudMousePassthroughAfterDrag } from "../hudMousePassthrough";
+import { requestHudMousePassthroughRecheck } from "../hudMousePassthrough";
 
 const WEBCAM_PREVIEW_DRAG_THRESHOLD = 6;
 const DEFAULT_WEBCAM_PREVIEW_OFFSET = { x: 0, y: 0 };
@@ -18,12 +18,16 @@ export function useWebcamPreviewOverlay({
 	showWebcamControls,
 	webcamPopoverOpen,
 	hudOverlayMousePassthroughSupported,
+	captureActive = false,
+	captureStream = null,
 }: {
 	webcamEnabled: boolean;
 	webcamDeviceId?: string;
 	showWebcamControls: boolean;
 	webcamPopoverOpen: boolean;
 	hudOverlayMousePassthroughSupported: boolean | null;
+	captureActive?: boolean;
+	captureStream?: MediaStream | null;
 }) {
 	const [editorMode, setEditorMode] = useState(true);
 	useEffect(() => {
@@ -69,6 +73,10 @@ export function useWebcamPreviewOverlay({
 	const recordingWebcamPreviewRef = useRef<HTMLVideoElement | null>(null);
 	const recordingWebcamPreviewContainerRef = useRef<HTMLDivElement | null>(null);
 	const previewStreamRef = useRef<MediaStream | null>(null);
+	const captureActiveRef = useRef(captureActive);
+	captureActiveRef.current = captureActive;
+	const captureStreamRef = useRef<MediaStream | null>(captureStream);
+	captureStreamRef.current = captureStream;
 	const previewDragMoveRafRef = useRef<number | null>(null);
 	const previewDragPendingPointerRef = useRef<{ clientX: number; clientY: number } | null>(null);
 	const webcamPreviewDragStartRef = useRef<{
@@ -92,6 +100,7 @@ export function useWebcamPreviewOverlay({
 		);
 	const shouldStreamWebcamPreview =
 		!editorMode &&
+		!captureActive &&
 		webcamEnabled &&
 		(showRecordingWebcamPreview || (showWebcamControls && webcamPopoverOpen));
 
@@ -210,7 +219,10 @@ export function useWebcamPreviewOverlay({
 			event.currentTarget.releasePointerCapture(event.pointerId);
 		}
 		if (wasDragging) {
-			window.electronAPI?.hudOverlaySetIgnoreMouse?.(true);
+			requestHudMousePassthroughRecheck({
+				clientX: event.clientX,
+				clientY: event.clientY,
+			});
 		}
 	}, []);
 
@@ -289,35 +301,35 @@ export function useWebcamPreviewOverlay({
 			if (event.currentTarget.hasPointerCapture(event.pointerId)) {
 				event.currentTarget.releasePointerCapture(event.pointerId);
 			}
-			const previewBounds =
-				recordingWebcamPreviewContainerRef.current?.getBoundingClientRect();
-			if (
-				shouldRestoreHudMousePassthroughAfterDrag(
-					previewBounds ?? null,
-					event.clientX,
-					event.clientY,
-				)
-			) {
-				window.electronAPI?.hudOverlaySetIgnoreMouse?.(true);
-			}
+			requestHudMousePassthroughRecheck({
+				clientX: event.clientX,
+				clientY: event.clientY,
+			});
 		},
 		[],
 	);
 
-	const attachPreviewStreamToNode = useCallback((videoElement: HTMLVideoElement | null) => {
-		const previewStream = previewStreamRef.current;
-		if (!videoElement || !previewStream || videoElement.srcObject === previewStream) {
-			return;
-		}
+	const attachPreviewStreamToNode = useCallback(
+		(videoElement: HTMLVideoElement | null, streamOverride?: MediaStream | null) => {
+			const previewStream =
+				streamOverride ??
+				(captureActiveRef.current && captureStreamRef.current
+					? captureStreamRef.current
+					: previewStreamRef.current);
+			if (!videoElement || !previewStream || videoElement.srcObject === previewStream) {
+				return;
+			}
 
-		videoElement.srcObject = previewStream;
-		const playPromise = videoElement.play();
-		if (playPromise) {
-			playPromise.catch(() => {
-				// Ignore autoplay interruptions while the preview element mounts.
-			});
-		}
-	}, []);
+			videoElement.srcObject = previewStream;
+			const playPromise = videoElement.play();
+			if (playPromise) {
+				playPromise.catch(() => {
+					// Ignore autoplay interruptions while the preview element mounts.
+				});
+			}
+		},
+		[],
+	);
 
 	const setWebcamPreviewNode = useCallback(
 		(node: HTMLVideoElement | null) => {
@@ -370,7 +382,7 @@ export function useWebcamPreviewOverlay({
 					audio: false,
 				});
 
-				if (!mounted) {
+				if (!mounted || captureActiveRef.current) {
 					previewStream.getTracks().forEach((track) => track.stop());
 					return;
 				}
@@ -387,22 +399,72 @@ export function useWebcamPreviewOverlay({
 
 		return () => {
 			mounted = false;
+			const previewStream = previewStreamRef.current;
+			if (!previewStream) {
+				return;
+			}
 			const previewNode = webcamPreviewRef.current;
 			const recordingPreviewNode = recordingWebcamPreviewRef.current;
-			const previewStream = previewStreamRef.current;
 
 			[previewNode, recordingPreviewNode]
 				.filter((node): node is HTMLVideoElement => Boolean(node))
 				.forEach((videoElement) => {
+					if (videoElement.srcObject !== previewStream) {
+						return;
+					}
 					videoElement.pause();
 					videoElement.srcObject = null;
 				});
-			previewStream?.getTracks().forEach((track) => track.stop());
+			previewStream.getTracks().forEach((track) => track.stop());
 			if (previewStreamRef.current === previewStream) {
 				previewStreamRef.current = null;
 			}
 		};
 	}, [attachPreviewStreamToNode, shouldStreamWebcamPreview, webcamDeviceId]);
+
+	// During recording startup/capture/finalization the capture stream already
+	// owns the camera. Reuse it for the HUD preview instead of opening a second
+	// getUserMedia stream, which contends with capture (especially with iPhone
+	// Continuity Camera) and used to tank the recorded frame rate.
+	useEffect(() => {
+		if (!captureActive) {
+			return;
+		}
+
+		const idlePreviewStream = previewStreamRef.current;
+		if (idlePreviewStream) {
+			idlePreviewStream.getTracks().forEach((track) => track.stop());
+			previewStreamRef.current = null;
+			[webcamPreviewRef.current, recordingWebcamPreviewRef.current]
+				.filter((node): node is HTMLVideoElement => Boolean(node))
+				.forEach((videoElement) => {
+					if (videoElement.srcObject !== idlePreviewStream) {
+						return;
+					}
+					videoElement.pause();
+					videoElement.srcObject = null;
+				});
+		}
+
+		if (!captureStream) {
+			return;
+		}
+
+		attachPreviewStreamToNode(webcamPreviewRef.current, captureStream);
+		attachPreviewStreamToNode(recordingWebcamPreviewRef.current, captureStream);
+
+		return () => {
+			[webcamPreviewRef.current, recordingWebcamPreviewRef.current]
+				.filter((node): node is HTMLVideoElement => Boolean(node))
+				.forEach((videoElement) => {
+					if (videoElement.srcObject !== captureStream) {
+						return;
+					}
+					videoElement.pause();
+					videoElement.srcObject = null;
+				});
+		};
+	}, [attachPreviewStreamToNode, captureActive, captureStream]);
 
 	return {
 		showFloatingWebcamPreview,

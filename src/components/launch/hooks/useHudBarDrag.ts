@@ -1,16 +1,11 @@
 import { type PointerEvent, type RefObject, useCallback, useEffect, useRef, useState } from "react";
-import {
-	mergeHudInteractiveBounds,
-	shouldRestoreHudMousePassthroughAfterDrag,
-} from "../hudMousePassthrough";
+import { requestHudMousePassthroughRecheck } from "../hudMousePassthrough";
 import { clampHudOffsetToViewport } from "../hudViewportBounds";
 
 const DEFAULT_RECORDING_HUD_OFFSET = { x: 0, y: 0 };
 
 export function useHudBarDrag({
-	hudContentRef,
 	hudBarRef,
-	recordingWebcamPreviewContainerRef,
 }: {
 	hudContentRef: RefObject<HTMLDivElement | null>;
 	hudBarRef: RefObject<HTMLDivElement | null>;
@@ -157,75 +152,56 @@ export function useHudBarDrag({
 		});
 	}, []);
 
-	const handleHudBarPointerUp = useCallback(
-		(event: PointerEvent<HTMLDivElement>) => {
-			const dragState = hudDragStartRef.current;
-			if (!dragState || dragState.pointerId !== event.pointerId) {
-				return;
-			}
+	const handleHudBarPointerUp = useCallback((event: PointerEvent<HTMLDivElement>) => {
+		const dragState = hudDragStartRef.current;
+		if (!dragState || dragState.pointerId !== event.pointerId) {
+			return;
+		}
 
-			const pointer = hudDragPendingPointerRef.current || {
+		const pointer = hudDragPendingPointerRef.current || {
+			clientX: event.clientX,
+			clientY: event.clientY,
+		};
+		const deltaX = pointer.clientX - dragState.startX;
+		const deltaY = pointer.clientY - dragState.startY;
+		const viewportWidth = window.innerWidth;
+		const viewportHeight = window.innerHeight;
+
+		const clampedLeft = Math.min(
+			Math.max(0, dragState.initialLeft + deltaX),
+			Math.max(0, viewportWidth - dragState.hudWidth),
+		);
+		const clampedTop = Math.min(
+			Math.max(0, dragState.initialTop + deltaY),
+			Math.max(0, viewportHeight - dragState.hudHeight),
+		);
+
+		recordingHudOffsetRef.current = {
+			x: dragState.originX + (clampedLeft - dragState.initialLeft),
+			y: dragState.originY + (clampedTop - dragState.initialTop),
+		};
+
+		if (hudDragMoveRafRef.current !== null) {
+			cancelAnimationFrame(hudDragMoveRafRef.current);
+			hudDragMoveRafRef.current = null;
+		}
+		hudDragPendingPointerRef.current = null;
+
+		hudDragStartRef.current = null;
+		const wasDragging = isHudDraggingRef.current;
+		isHudDraggingRef.current = false;
+		setRecordingHudOffset({ ...recordingHudOffsetRef.current });
+		setIsHudDragging(false);
+		if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+			event.currentTarget.releasePointerCapture(event.pointerId);
+		}
+		if (wasDragging) {
+			requestHudMousePassthroughRecheck({
 				clientX: event.clientX,
 				clientY: event.clientY,
-			};
-			const deltaX = pointer.clientX - dragState.startX;
-			const deltaY = pointer.clientY - dragState.startY;
-			const viewportWidth = window.innerWidth;
-			const viewportHeight = window.innerHeight;
-
-			const clampedLeft = Math.min(
-				Math.max(0, dragState.initialLeft + deltaX),
-				Math.max(0, viewportWidth - dragState.hudWidth),
-			);
-			const clampedTop = Math.min(
-				Math.max(0, dragState.initialTop + deltaY),
-				Math.max(0, viewportHeight - dragState.hudHeight),
-			);
-
-			recordingHudOffsetRef.current = {
-				x: dragState.originX + (clampedLeft - dragState.initialLeft),
-				y: dragState.originY + (clampedTop - dragState.initialTop),
-			};
-
-			if (hudDragMoveRafRef.current !== null) {
-				cancelAnimationFrame(hudDragMoveRafRef.current);
-				hudDragMoveRafRef.current = null;
-			}
-			hudDragPendingPointerRef.current = null;
-
-			hudDragStartRef.current = null;
-			const wasDragging = isHudDraggingRef.current;
-			isHudDraggingRef.current = false;
-			setRecordingHudOffset({ ...recordingHudOffsetRef.current });
-			setIsHudDragging(false);
-			if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-				event.currentTarget.releasePointerCapture(event.pointerId);
-			}
-			const hudBounds = mergeHudInteractiveBounds(
-				[
-					hudContentRef.current?.getBoundingClientRect(),
-					hudBarRef.current?.getBoundingClientRect(),
-					recordingWebcamPreviewContainerRef.current?.getBoundingClientRect(),
-				].map((bounds) =>
-					bounds
-						? {
-								left: bounds.left,
-								top: bounds.top,
-								right: bounds.right,
-								bottom: bounds.bottom,
-							}
-						: null,
-				),
-			);
-			if (
-				wasDragging &&
-				shouldRestoreHudMousePassthroughAfterDrag(hudBounds, event.clientX, event.clientY)
-			) {
-				window.electronAPI?.hudOverlaySetIgnoreMouse?.(true);
-			}
-		},
-		[hudBarRef, hudContentRef, recordingWebcamPreviewContainerRef],
-	);
+			});
+		}
+	}, []);
 
 	useEffect(() => {
 		return () => {

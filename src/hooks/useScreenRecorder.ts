@@ -5,10 +5,14 @@ import { hasRecordlySession, recordlyAuthConfigured } from "@/lib/auth/recordlyA
 import { getEffectiveRecordingDurationMs } from "@/lib/mediaTiming";
 import {
 	DEFAULT_WEBCAM_QUALITY,
-	getWebcamQualityConfig,
 	WEBCAM_QUALITY_PRESETS,
 	type WebcamQualityPreset,
 } from "@/lib/webcamQuality";
+import {
+	acquireWebcamStream,
+	canUseWebCodecsWebcamRecorder,
+	WebCodecsWebcamRecorder,
+} from "@/lib/webcamRecorder";
 import { acquireBrowserScreenCapture, isCapturePermissionDismissed } from "./browserScreenCapture";
 import {
 	getVideoExtensionForMimeType,
@@ -41,6 +45,8 @@ const AUDIO_BITRATE_VOICE = 128_000;
 const AUDIO_BITRATE_SYSTEM = 192_000;
 const MIC_GAIN_BOOST = 1.4;
 const WEBCAM_SUFFIX = "-webcam";
+const MIC_SAFETY_NET_SUFFIX = "-mic-safety";
+const MAX_PENDING_MIC_SAFETY_NET_CHUNKS = 20;
 const MICROPHONE_FALLBACK_ERROR_TOAST_ID = "recording-microphone-fallback-error";
 const MICROPHONE_SIDECAR_ERROR_TOAST_ID = "recording-microphone-sidecar-error";
 export type BrowserMicrophoneProfile =
@@ -125,8 +131,10 @@ type DesktopCaptureMediaDevices = {
 type UseScreenRecorderReturn = {
 	recording: boolean;
 	paused: boolean;
+	starting: boolean;
 	finalizing: boolean;
 	countdownActive: boolean;
+	webcamCaptureStream: MediaStream | null;
 	toggleRecording: () => void;
 	pauseRecording: () => void;
 	resumeRecording: () => void;
@@ -391,6 +399,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	const [webcamDeviceId, setWebcamDeviceId] = useState<string | undefined>(undefined);
 	const [webcamQuality, setWebcamQualityState] =
 		useState<WebcamQualityPreset>(DEFAULT_WEBCAM_QUALITY);
+	const [webcamCaptureStream, setWebcamCaptureStream] = useState<MediaStream | null>(null);
 	const [countdownDelay, setCountdownDelayState] = useState(3);
 	const mediaRecorder = useRef<MediaRecorder | null>(null);
 	const webcamRecorder = useRef<MediaRecorder | null>(null);
@@ -398,6 +407,8 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	const screenStream = useRef<MediaStream | null>(null);
 	const microphoneStream = useRef<MediaStream | null>(null);
 	const webcamStream = useRef<MediaStream | null>(null);
+	const webcamWebCodecs = useRef<WebCodecsWebcamRecorder | null>(null);
+	const webcamSessionStopRequested = useRef(false);
 	const mixingContext = useRef<AudioContext | null>(null);
 	const chunks = useRef<Blob[]>([]);
 	const webcamRecordingDiscarded = useRef(false);
@@ -441,6 +452,13 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	const micFallbackPauseStartedAt = useRef<number | null>(null);
 	const micFallbackPausedDurationMs = useRef(0);
 	const micFallbackPauseIntervals = useRef<MicrophoneFallbackPauseInterval[]>([]);
+	// Safety-net copy of the fallback mic audio, streamed to disk as chunks
+	// arrive (mirrors the webcam chunk stream) so a renderer crash mid-recording
+	// still leaves recoverable audio on disk, instead of only the in-memory
+	// micFallbackChunks array above.
+	const micSafetyNetActive = useRef(false);
+	const micSafetyNetWriteQueue = useRef<Promise<void>>(Promise.resolve());
+	const micSafetyNetPendingCount = useRef(0);
 	const browserMicrophoneProfile = useRef<BrowserMicrophoneProfile>(
 		DEFAULT_BROWSER_MICROPHONE_PROFILE,
 	);
@@ -505,6 +523,15 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		startTime.current = startedAt;
 		accumulatedPausedDurationMs.current = 0;
 		pauseStartedAtMs.current = null;
+	}, []);
+
+	const releaseWebcamStream = useCallback(() => {
+		const stream = webcamStream.current;
+		webcamStream.current = null;
+		if (stream) {
+			stream.getTracks().forEach((track) => track.stop());
+		}
+		setWebcamCaptureStream((current) => (current === stream ? null : current));
 	}, []);
 
 	const markRecordingPaused = useCallback((pausedAt: number) => {
@@ -620,9 +647,24 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			microphoneStream.current = null;
 		}
 
-		if (webcamStream.current) {
-			webcamStream.current.getTracks().forEach((track) => track.stop());
-			webcamStream.current = null;
+		if (webcamStream.current || webcamWebCodecs.current) {
+			const webcamSession = webcamWebCodecs.current;
+			if (webcamSession && webcamSessionStopRequested.current) {
+				// A stop/finalize is already in flight (normal stop or cancel) and
+				// stopWebcamRecorder owns finalizing/discarding and releasing the
+				// stream. Do not discard the session here or the in-progress file
+				// would be thrown away mid-finalize.
+			} else {
+				webcamWebCodecs.current = null;
+				webcamSessionStopRequested.current = false;
+				if (webcamSession) {
+					void webcamSession.discard();
+					const resolver = webcamStopResolver.current;
+					webcamStopResolver.current = null;
+					resolver?.(null);
+				}
+				releaseWebcamStream();
+			}
 		}
 
 		if (mixingContext.current) {
@@ -647,7 +689,11 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			micFallbackRecorderMetadata.current = null;
 			resetMicFallbackTimingDiagnostics();
 		}
-	}, [resetMicFallbackTimingDiagnostics]);
+		if (micSafetyNetActive.current) {
+			micSafetyNetActive.current = false;
+			void window.electronAPI.discardMicChunkStream();
+		}
+	}, [resetMicFallbackTimingDiagnostics, releaseWebcamStream]);
 
 	const appendMicFallbackChunk = useCallback(
 		(event: BlobEvent) => {
@@ -656,6 +702,29 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			}
 
 			micFallbackChunks.current.push(event.data);
+
+			// Mirror the chunk to the disk-backed safety net (best-effort; the
+			// in-memory array above remains the source of truth for a normal,
+			// non-crash stop). Bounded so a slow IPC/disk doesn't pile up
+			// buffered ArrayBuffers on top of the in-memory chunks array.
+			if (
+				micSafetyNetActive.current &&
+				micSafetyNetPendingCount.current < MAX_PENDING_MIC_SAFETY_NET_CHUNKS
+			) {
+				const chunk = event.data;
+				micSafetyNetPendingCount.current++;
+				micSafetyNetWriteQueue.current = micSafetyNetWriteQueue.current
+					.then(() => chunk.arrayBuffer())
+					.then((buffer) => window.electronAPI.appendMicChunk(buffer))
+					.then(() => undefined)
+					.catch((error) => {
+						console.warn("Failed to append microphone safety-net chunk:", error);
+					})
+					.finally(() => {
+						micSafetyNetPendingCount.current--;
+					});
+			}
+
 			const startedAt = micFallbackRecorderStartedAt.current;
 			if (startedAt === null) {
 				return;
@@ -860,6 +929,10 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				micFallbackAudioInputDevices.current = null;
 				micFallbackRecorderMetadata.current = null;
 				resetMicFallbackTimingDiagnostics();
+				if (micSafetyNetActive.current) {
+					micSafetyNetActive.current = false;
+					void window.electronAPI.discardMicChunkStream();
+				}
 				return;
 			}
 
@@ -929,14 +1002,46 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				micFallbackAudioInputDevices.current = null;
 				micFallbackRecorderMetadata.current = null;
 				resetMicFallbackTimingDiagnostics();
+				if (micSafetyNetActive.current) {
+					micSafetyNetActive.current = false;
+					void window.electronAPI.discardMicChunkStream();
+				}
 			}
 		},
 		[resetMicFallbackTimingDiagnostics],
 	);
 
 	const stopWebcamRecorder = useCallback(async () => {
-		const recorder = webcamRecorder.current;
 		const pending = webcamStopPromise.current;
+		const session = webcamWebCodecs.current;
+
+		if (session) {
+			if (!session.isStarted()) {
+				if (webcamStopResolver.current) {
+					void window.electronAPI.discardWebcamChunkStream();
+					void session.discard();
+					webcamStopResolver.current(null);
+					webcamStopResolver.current = null;
+				}
+			} else if (!webcamSessionStopRequested.current) {
+				webcamSessionStopRequested.current = true;
+				void session.stop().then((path) => {
+					const resolver = webcamStopResolver.current;
+					webcamStopResolver.current = null;
+					resolver?.(path);
+				});
+			}
+			const result = pending ? await pending : resolvedWebcamPath.current;
+			webcamStopPromise.current = null;
+			pendingWebcamPathPromise.current = null;
+			resolvedWebcamPath.current = result ?? null;
+			webcamWebCodecs.current = null;
+			webcamSessionStopRequested.current = false;
+			releaseWebcamStream();
+			return result ?? null;
+		}
+
+		const recorder = webcamRecorder.current;
 
 		if (!recorder) {
 			const result = pending ? await pending : resolvedWebcamPath.current;
@@ -965,7 +1070,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		resolvedWebcamPath.current = result ?? null;
 		webcamRecorder.current = null;
 		return result ?? null;
-	}, []);
+	}, [releaseWebcamStream]);
 
 	const recoverNativeRecordingSession = useCallback(
 		async (
@@ -1016,40 +1121,75 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		}
 
 		try {
-			const quality = getWebcamQualityConfig(webcamQuality);
-			webcamStream.current = await navigator.mediaDevices.getUserMedia({
-				video: webcamDeviceId
-					? {
-							deviceId: { exact: webcamDeviceId },
-							width: { ideal: quality.width },
-							height: { ideal: quality.height },
-							frameRate: { ideal: quality.frameRate, max: quality.frameRate },
-						}
-					: {
-							width: { ideal: quality.width },
-							height: { ideal: quality.height },
-							frameRate: { ideal: quality.frameRate, max: quality.frameRate },
-						},
-				audio: false,
+			const { stream: acquiredStream, quality } = await acquireWebcamStream({
+				deviceId: webcamDeviceId,
+				quality: webcamQuality,
 			});
+			releaseWebcamStream();
+			webcamStream.current = acquiredStream;
+			setWebcamCaptureStream(acquiredStream);
 
-			const mimeType = selectWebcamMimeType();
-			const sessionTimestamp = recordingSessionTimestamp.current ?? Date.now();
-			const webcamFileName = `${RECORDING_FILE_PREFIX}${sessionTimestamp}${WEBCAM_SUFFIX}${getVideoExtensionForMimeType(mimeType)}`;
 			resolvedWebcamPath.current = null;
 			webcamRecordingDiscarded.current = false;
 			webcamRecorderStarted.current = false;
+			webcamSessionStopRequested.current = false;
 			webcamStopPromise.current = new Promise((resolve) => {
 				webcamStopResolver.current = resolve;
 			});
 			pendingWebcamPathPromise.current = webcamStopPromise.current;
 
+			const sessionTimestamp = recordingSessionTimestamp.current ?? Date.now();
+
+			if (canUseWebCodecsWebcamRecorder()) {
+				try {
+					const webcamFileName = `${RECORDING_FILE_PREFIX}${sessionTimestamp}${WEBCAM_SUFFIX}.mp4`;
+					const streamStart =
+						await window.electronAPI.startWebcamChunkStream(webcamFileName);
+					if (!streamStart.success) {
+						throw new Error(streamStart.error ?? "Failed to start webcam chunk stream");
+					}
+					const session = new WebCodecsWebcamRecorder(acquiredStream, quality.id, {
+						writeAt: async (position, chunk) => {
+							const copy = new Uint8Array(chunk.byteLength);
+							copy.set(chunk);
+							const result = await window.electronAPI.writeWebcamChunk(
+								position,
+								copy.buffer,
+							);
+							if (!result.success) {
+								throw new Error(result.error ?? "Failed to write webcam chunk");
+							}
+						},
+						finalize: (options) =>
+							window.electronAPI.finalizeWebcamChunkStream(options),
+						discard: async () => {
+							await window.electronAPI.discardWebcamChunkStream();
+						},
+						isDiscarded: () => webcamRecordingDiscarded.current,
+					});
+					await session.prepare();
+					webcamWebCodecs.current = session;
+					return;
+				} catch (error) {
+					console.warn(
+						"Hardware-accelerated webcam capture unavailable; falling back to MediaRecorder:",
+						error,
+					);
+					webcamWebCodecs.current = null;
+					// Await the discard so its delete cannot race the fallback stream's
+					// file creation at the same session path.
+					await window.electronAPI.discardWebcamChunkStream();
+				}
+			}
+
+			const mimeType = selectWebcamMimeType();
+			const webcamFileName = `${RECORDING_FILE_PREFIX}${sessionTimestamp}${WEBCAM_SUFFIX}${getVideoExtensionForMimeType(mimeType)}`;
 			const streamStart = await window.electronAPI.startWebcamChunkStream(webcamFileName);
 			if (!streamStart.success) {
 				throw new Error(streamStart.error ?? "Failed to start webcam chunk stream");
 			}
 
-			const recorder = new MediaRecorder(webcamStream.current, {
+			const recorder = new MediaRecorder(acquiredStream, {
 				videoBitsPerSecond: quality.bitrate,
 				...(mimeType ? { mimeType } : {}),
 			});
@@ -1132,10 +1272,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					webcamStopResolver.current = null;
 					webcamRecorder.current = null;
 					webcamStartTime.current = null;
-					if (webcamStream.current) {
-						webcamStream.current.getTracks().forEach((track) => track.stop());
-						webcamStream.current = null;
-					}
+					releaseWebcamStream();
 				}
 			};
 		} catch (error) {
@@ -1144,27 +1281,48 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				error,
 			);
 			void window.electronAPI.discardWebcamChunkStream();
+			const failedSession = webcamWebCodecs.current;
+			webcamWebCodecs.current = null;
+			webcamSessionStopRequested.current = false;
+			if (failedSession) {
+				void failedSession.discard();
+			}
 			resolvedWebcamPath.current = null;
 			pendingWebcamPathPromise.current = Promise.resolve(null);
+			webcamStopResolver.current?.(null);
+			webcamStopResolver.current = null;
 			webcamStopPromise.current = Promise.resolve(null);
 			webcamRecorder.current = null;
 			webcamStartTime.current = null;
 			webcamTimeOffsetMs.current = 0;
-			if (webcamStream.current) {
-				webcamStream.current.getTracks().forEach((track) => track.stop());
-				webcamStream.current = null;
-			}
+			releaseWebcamStream();
 		}
 	}, [
 		getRecordingDurationMs,
+		releaseWebcamStream,
 		selectWebcamMimeType,
 		webcamDeviceId,
 		webcamEnabled,
 		webcamQuality,
 	]);
 
-	/** Start the prepared webcam MediaRecorder. Call after main recording begins. */
+	/** Start the prepared webcam recorder. Call after main recording begins. */
 	const beginWebcamCapture = useCallback(() => {
+		const session = webcamWebCodecs.current;
+		if (session && !session.isStarted()) {
+			try {
+				webcamStartTime.current = Date.now();
+				session.start();
+				webcamRecorderStarted.current = true;
+			} catch (error) {
+				console.warn("Failed to start hardware webcam recorder:", error);
+				webcamRecordingDiscarded.current = true;
+				void session.discard();
+				const resolver = webcamStopResolver.current;
+				webcamStopResolver.current = null;
+				resolver?.(null);
+			}
+		}
 		const recorder = webcamRecorder.current;
 		if (recorder && recorder.state === "inactive") {
 			webcamStartTime.current = Date.now();
@@ -1581,9 +1739,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				if (result.webcamDeviceId) {
 					setWebcamDeviceId(result.webcamDeviceId);
 				}
-				if (
-					WEBCAM_QUALITY_PRESETS.some((preset) => preset.id === result.webcamQuality)
-				) {
+				if (WEBCAM_QUALITY_PRESETS.some((preset) => preset.id === result.webcamQuality)) {
 					setWebcamQualityState(result.webcamQuality as WebcamQualityPreset);
 				}
 			}
@@ -1912,8 +2068,23 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 								micFallbackAudioInputDevices.current,
 							);
 							micFallbackChunks.current = [];
+							const micMimeType = "audio/webm;codecs=opus";
+							const micSafetyNetFileName = `${RECORDING_FILE_PREFIX}${recordingSessionTimestamp.current ?? mainStartedAt}${MIC_SAFETY_NET_SUFFIX}${getVideoExtensionForMimeType(micMimeType)}`;
+							try {
+								const micSafetyNetStart =
+									await window.electronAPI.startMicChunkStream(
+										micSafetyNetFileName,
+									);
+								micSafetyNetActive.current = micSafetyNetStart.success;
+							} catch (safetyNetError) {
+								micSafetyNetActive.current = false;
+								console.warn(
+									"Failed to start microphone safety-net stream:",
+									safetyNetError,
+								);
+							}
 							const recorder = new MediaRecorder(micStream, {
-								mimeType: "audio/webm;codecs=opus",
+								mimeType: micMimeType,
 								audioBitsPerSecond: AUDIO_BITRATE_VOICE,
 							});
 							micFallbackRecorderMetadata.current = {
@@ -2399,6 +2570,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				if (webcamRecorder.current?.state === "recording") {
 					webcamRecorder.current.pause();
 				}
+				webcamWebCodecs.current?.pause();
 				pauseMicFallbackRecorder();
 				const boundaryMs = Date.now();
 				markRecordingPaused(boundaryMs);
@@ -2416,6 +2588,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			if (webcamRecorder.current?.state === "recording") {
 				webcamRecorder.current.pause();
 			}
+			webcamWebCodecs.current?.pause();
 			void (async () => {
 				const boundaryMs = Date.now();
 				markRecordingPaused(boundaryMs);
@@ -2445,6 +2618,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				if (webcamRecorder.current?.state === "paused") {
 					webcamRecorder.current.resume();
 				}
+				webcamWebCodecs.current?.resume();
 				resumeMicFallbackRecorder();
 				const boundaryMs = Date.now();
 				markRecordingResumed(boundaryMs);
@@ -2462,6 +2636,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			if (webcamRecorder.current?.state === "paused") {
 				webcamRecorder.current.resume();
 			}
+			webcamWebCodecs.current?.resume();
 			void (async () => {
 				const boundaryMs = Date.now();
 				markRecordingResumed(boundaryMs);
@@ -2490,7 +2665,29 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 
 		// Discard webcam recording regardless of recording mode
 		webcamRecordingDiscarded.current = true;
-		if (webcamRecorder.current && webcamRecorderStarted.current) {
+		const webcamSession = webcamWebCodecs.current;
+		if (webcamSession) {
+			if (webcamSession.isStarted()) {
+				// Let stop() flush and run the discard path (the discarded flag is
+				// set above) so the muxer cleanly aborts the in-progress file.
+				if (!webcamSessionStopRequested.current) {
+					webcamSessionStopRequested.current = true;
+					void webcamSession.stop().then((path) => {
+						const resolver = webcamStopResolver.current;
+						webcamStopResolver.current = null;
+						webcamSessionStopRequested.current = false;
+						resolver?.(path);
+					});
+				}
+			} else {
+				webcamSessionStopRequested.current = false;
+				void window.electronAPI.discardWebcamChunkStream();
+				void webcamSession.discard();
+				webcamStopResolver.current?.(null);
+				webcamStopResolver.current = null;
+			}
+			webcamWebCodecs.current = null;
+		} else if (webcamRecorder.current && webcamRecorderStarted.current) {
 			// Started (even if an error already flipped state to "inactive" ahead
 			// of its onstop event) - its onstop will fire and do the real cleanup,
 			// resolving the pending stop promise. Don't resolve/discard here too,
@@ -2507,8 +2704,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		webcamRecorder.current = null;
 		webcamStartTime.current = null;
 		webcamTimeOffsetMs.current = 0;
-		webcamStream.current?.getTracks().forEach((t) => t.stop());
-		webcamStream.current = null;
+		releaseWebcamStream();
 		pendingWebcamPathPromise.current = null;
 		resolvedWebcamPath.current = null;
 
@@ -2534,6 +2730,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		cleanupCapturedMedia,
 		discardActiveNativeCapture,
 		markRecordingResumed,
+		releaseWebcamStream,
 		setRecording,
 		recording,
 		stopMicFallbackRecorder,
@@ -2555,8 +2752,10 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	return {
 		recording,
 		paused,
+		starting,
 		finalizing,
 		countdownActive,
+		webcamCaptureStream,
 		toggleRecording,
 		pauseRecording,
 		resumeRecording,

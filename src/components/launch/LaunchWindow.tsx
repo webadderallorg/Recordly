@@ -57,8 +57,10 @@ function LaunchWindowContent() {
 	const {
 		recording,
 		paused,
+		starting,
 		finalizing,
 		countdownActive,
+		webcamCaptureStream,
 		toggleRecording,
 		pauseRecording,
 		resumeRecording,
@@ -138,6 +140,8 @@ function LaunchWindowContent() {
 		showWebcamControls,
 		webcamPopoverOpen: openId === "webcam",
 		hudOverlayMousePassthroughSupported,
+		captureActive: starting || countdownActive || recording || finalizing,
+		captureStream: webcamCaptureStream,
 	});
 
 	useEffect(() => {
@@ -164,9 +168,13 @@ function LaunchWindowContent() {
 		recordingWebcamPreviewContainerRef,
 	});
 
+	const hudInteractionKey = `${finalizing ? "finalizing" : recording ? "recording" : "idle"}:${
+		showRecordingWebcamPreview ? "webcam" : "no-webcam"
+	}:${webcamEnabled ? "camera-on" : "camera-off"}:${showWebcamControls ? "controls" : "no-controls"}`;
 	const { handleHudMouseEnter, handleHudMouseLeave, beginInteractiveHudAction } =
 		useLaunchHudInteractionState({
 			openId,
+			interactionKey: hudInteractionKey,
 			isHudDraggingRef,
 			isWebcamPreviewDraggingRef,
 			webcamPreviewDragStartRef,
@@ -473,6 +481,7 @@ function LaunchWindowContent() {
 								layout={shouldAnimateHudLayout}
 								transition={hudStateTransition}
 								className={`${styles.bar} launch-theme mb-2 pointer-events-auto`}
+								data-hud-interactive
 								onMouseEnter={handleHudMouseEnter}
 								onMouseLeave={handleHudMouseLeave}
 							>

@@ -36,6 +36,17 @@ export function LaunchPopoverCoordinatorProvider({ children }: { children: React
 		return () => window.removeEventListener("blur", handleBlur);
 	}, []);
 
+	useEffect(() => {
+		if (!openId) return;
+		const handleKeyDown = (event: KeyboardEvent) => {
+			if (event.key === "Escape" && !event.defaultPrevented) {
+				setOpenId(null);
+			}
+		};
+		window.addEventListener("keydown", handleKeyDown);
+		return () => window.removeEventListener("keydown", handleKeyDown);
+	}, [openId]);
+
 	const value = useMemo(
 		() => ({
 			openId,

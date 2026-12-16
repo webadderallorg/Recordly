@@ -65,6 +65,16 @@ describe("selectRecordingMimeType", () => {
 		expect(mimeType).toBe("video/mp4;codecs=avc1.42E01E");
 	});
 
+	it("prefers unconstrained avc1 over Baseline for webcam captures when both are supported", () => {
+		const mimeType = selectWebcamRecordingMimeType({
+			isTypeSupported: (type) =>
+				["video/mp4;codecs=avc1.42E01E", "video/mp4;codecs=avc1"].includes(type),
+			canPlayType: () => "probably",
+		});
+
+		expect(mimeType).toBe("video/mp4;codecs=avc1");
+	});
+
 	it("falls back to WebM webcam capture when MP4 is unavailable", () => {
 		const mimeType = selectWebcamRecordingMimeType({
 			isTypeSupported: (type) => ["video/webm;codecs=vp9", "video/webm"].includes(type),

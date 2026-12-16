@@ -10,6 +10,7 @@ import { registerProjectHandlers } from "./register/project";
 import { registerRecordingHandlers } from "./register/recording";
 import { registerSettingsHandlers } from "./register/settings";
 import { registerSourceHandlers } from "./register/sources";
+import { registerMicChunkStreamHandlers } from "./register/micChunkStream";
 import { registerWebcamChunkStreamHandlers } from "./register/webcamChunkStream";
 import {
 	selectedSource,
@@ -77,4 +78,5 @@ export function registerIpcHandlers(
 	registerProjectHandlers();
 	registerSettingsHandlers();
 	registerWebcamChunkStreamHandlers();
+	registerMicChunkStreamHandlers();
 }

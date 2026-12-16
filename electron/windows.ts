@@ -5,7 +5,8 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, ipcMain, type WebContents } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, type WebContents } from "electron";
+import { recoverRecordingAfterRendererCrash } from "./ipc/recording/crashRecovery";
 import {
 	supportsHudCaptureProtection,
 	shouldProtectHudCapture,
@@ -253,7 +254,16 @@ function applyHudOverlayBounds() {
 	if (!hudOverlayWindow || hudOverlayWindow.isDestroyed()) {
 		return;
 	}
-	hudOverlayWindow.setBounds(getHudOverlayBounds(), false);
+	const nextBounds = getHudOverlayBounds();
+	const currentBounds = hudOverlayWindow.getBounds();
+	if (
+		currentBounds.x !== nextBounds.x ||
+		currentBounds.y !== nextBounds.y ||
+		currentBounds.width !== nextBounds.width ||
+		currentBounds.height !== nextBounds.height
+	) {
+		hudOverlayWindow.setBounds(nextBounds, false);
+	}
 
 	positionUpdateToastWindow();
 	if (!hudOverlayWindow.isVisible()) {
@@ -328,38 +338,38 @@ function setHudOverlayFallbackExpanded(expanded: boolean) {
 	}
 }
 
-function setHudOverlayMousePassthrough(ignore: boolean) {
-	hudOverlayIgnoringMouse =
-		hudOverlaySourceSelectionActive && !hudOverlayRecordingActive ? true : ignore;
+export function setHudOverlayMousePassthrough(ignore: boolean) {
+	const hud = hudOverlayWindow && !hudOverlayWindow.isDestroyed() ? hudOverlayWindow : null;
+	const forcedPassthrough = hudOverlaySourceSelectionActive && !hudOverlayRecordingActive;
+	// Hidden/minimized windows must never be interactive: when they get shown
+	// again they always start click-through until the renderer hit-tests the pointer.
+	const hudVisible = Boolean(hud?.isVisible() && !hud?.isMinimized());
+	const nextIgnore = forcedPassthrough || !hud || !hudVisible ? true : Boolean(ignore);
+	hudOverlayIgnoringMouse = nextIgnore;
 
 	if (hudOverlayMouseReassertTimer) {
 		clearTimeout(hudOverlayMouseReassertTimer);
 		hudOverlayMouseReassertTimer = null;
 	}
 
-	if (!hudOverlayWindow || hudOverlayWindow.isDestroyed()) {
+	if (!hud) {
 		return;
-	}
-
-	if (hudOverlayRecordingActive) {
-		hudOverlayFallbackExpanded = false;
-		applyHudOverlayBounds();
 	}
 
 	if (!isHudOverlayMousePassthroughSupported()) {
 		if (process.platform !== "linux") {
-			setHudOverlayFallbackExpanded(!ignore);
+			setHudOverlayFallbackExpanded(!nextIgnore);
 		}
-		hudOverlayWindow.setIgnoreMouseEvents(false);
+		hud.setIgnoreMouseEvents(false);
 		return;
 	}
 
-	if (ignore) {
-		hudOverlayWindow.setIgnoreMouseEvents(true, { forward: true });
+	if (nextIgnore) {
+		hud.setIgnoreMouseEvents(true, { forward: true });
 		return;
 	}
 
-	hudOverlayWindow.setIgnoreMouseEvents(false);
+	hud.setIgnoreMouseEvents(false);
 }
 
 ipcMain.on("hud-overlay-set-ignore-mouse", (_event, ignore: boolean) => {
@@ -371,6 +381,7 @@ ipcMain.on("hud-overlay-set-source-selection-active", (_event, active: boolean) 
 	if (hudOverlaySourceSelectionActive) {
 		hudOverlayFallbackExpanded = false;
 		applyHudOverlayBounds();
+		setHudOverlayMousePassthrough(true);
 		return;
 	}
 
@@ -435,9 +446,7 @@ ipcMain.on("hud-overlay-drag", (_event, phase: string, screenX: number, screenY:
 });
 
 ipcMain.on("hud-overlay-hide", () => {
-	if (hudOverlayWindow && !hudOverlayWindow.isDestroyed()) {
-		hudOverlayWindow.minimize();
-	}
+	hideHudOverlayWindow();
 });
 
 ipcMain.handle("get-hud-overlay-capture-protection", () => {
@@ -567,22 +576,66 @@ export function createHudOverlayWindow(): BrowserWindow {
 		}
 		win.moveTop();
 		applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
-		if (process.platform === "win32" && isHudOverlayMousePassthroughSupported()) {
-			win.setIgnoreMouseEvents(false);
-			setTimeout(() => {
-				if (!win.isDestroyed()) {
-					setHudOverlayMousePassthrough(hudOverlayIgnoringMouse);
-				}
-			}, 50);
+		if (isHudOverlayMousePassthroughSupported()) {
+			if (process.platform === "win32") {
+				win.setIgnoreMouseEvents(false);
+				setTimeout(() => {
+					if (!win.isDestroyed() && hudOverlayWindow === win) {
+						setHudOverlayMousePassthrough(hudOverlayIgnoringMouse);
+					}
+				}, 50);
+			} else if (hudOverlayIgnoringMouse) {
+				win.setIgnoreMouseEvents(true, { forward: true });
+			} else {
+				win.setIgnoreMouseEvents(false);
+			}
+		}
+	};
+
+	const forceHudPassthroughForInactiveWindow = () => {
+		if (win.isDestroyed()) {
+			return;
+		}
+		hudOverlayIgnoringMouse = true;
+		if (hudOverlayMouseReassertTimer) {
+			clearTimeout(hudOverlayMouseReassertTimer);
+			hudOverlayMouseReassertTimer = null;
+		}
+		if (isHudOverlayMousePassthroughSupported()) {
+			win.setIgnoreMouseEvents(true, { forward: true });
 		}
 	};
 
 	applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
 	win.on("show", () => {
-		if (!win.isDestroyed()) {
-			applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
+		if (win.isDestroyed()) {
+			return;
+		}
+		applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
+		if (!isHudOverlayMousePassthroughSupported()) {
+			return;
+		}
+		// Showing a transparent always-on-top window can reset native passthrough
+		// flags. Re-apply the stored state immediately.
+		if (process.platform === "win32") {
+			win.setIgnoreMouseEvents(false);
+			if (hudOverlayMouseReassertTimer) {
+				clearTimeout(hudOverlayMouseReassertTimer);
+			}
+			hudOverlayMouseReassertTimer = setTimeout(() => {
+				hudOverlayMouseReassertTimer = null;
+				if (hudOverlayWindow === win && !win.isDestroyed()) {
+					setHudOverlayMousePassthrough(hudOverlayIgnoringMouse);
+				}
+			}, 50);
+		} else if (hudOverlayIgnoringMouse) {
+			win.setIgnoreMouseEvents(true, { forward: true });
+		} else {
+			win.setIgnoreMouseEvents(false);
 		}
 	});
+	win.on("hide", forceHudPassthroughForInactiveWindow);
+	win.on("minimize", forceHudPassthroughForInactiveWindow);
 
 	if (isHudOverlayMousePassthroughSupported()) {
 		if (hudOverlayRecordingActive) {
@@ -599,15 +652,26 @@ export function createHudOverlayWindow(): BrowserWindow {
 	// it permanently click-through without hover detection.  Re-initialise the
 	// pass-through-with-forwarding state whenever the window gains focus by toggling
 	// the flag off then back on so the native WS_EX_TRANSPARENT flag is fully reset.
-	if (process.platform === "win32" && isHudOverlayMousePassthroughSupported()) {
+	if (isHudOverlayMousePassthroughSupported()) {
 		win.on("focus", () => {
-			if (!win.isDestroyed()) {
+			if (win.isDestroyed()) {
+				return;
+			}
+			if (process.platform === "win32") {
 				win.setIgnoreMouseEvents(false);
-				setTimeout(() => {
-					if (!win.isDestroyed()) {
+				if (hudOverlayMouseReassertTimer) {
+					clearTimeout(hudOverlayMouseReassertTimer);
+				}
+				hudOverlayMouseReassertTimer = setTimeout(() => {
+					hudOverlayMouseReassertTimer = null;
+					if (hudOverlayWindow === win && !win.isDestroyed()) {
 						setHudOverlayMousePassthrough(hudOverlayIgnoringMouse);
 					}
 				}, 50);
+			} else if (hudOverlayIgnoringMouse) {
+				win.setIgnoreMouseEvents(true, { forward: true });
+			} else {
+				win.setIgnoreMouseEvents(false);
 			}
 		});
 	}
@@ -686,7 +750,39 @@ export function createHudOverlayWindow(): BrowserWindow {
 			recordingPreparationActive = false;
 			hudCaptureStarting = false;
 			hudOverlayRecordingActive = false;
+			hudOverlayIgnoringMouse = true;
+			hudOverlaySourceSelectionActive = false;
+			if (hudOverlayMouseReassertTimer) {
+				clearTimeout(hudOverlayMouseReassertTimer);
+				hudOverlayMouseReassertTimer = null;
+			}
 		}
+	});
+
+	// The HUD is the only window visible while recording, so if its renderer
+	// crashes (not a normal close - V8/Chromium fatal error), the capture
+	// pipeline on disk is still intact but nothing will ever stop or open it
+	// unless we do it here from the main process.
+	win.webContents.on("render-process-gone", (_event, details) => {
+		console.error("[hud-overlay] render-process-gone", details);
+		void (async () => {
+			const { recovered, hadActiveRecording } = await recoverRecordingAfterRendererCrash();
+			if (recovered) {
+				createEditorWindow();
+				dialog.showMessageBox({
+					type: "info",
+					title: "Recordly crashed",
+					message:
+						"Recordly crashed during recording, but your recording was saved. Opening it now.",
+				});
+			} else if (hadActiveRecording) {
+				dialog.showErrorBox(
+					"Recordly crashed",
+					"Recordly crashed during recording and the recording couldn't be recovered.",
+				);
+			}
+			if (!win.isDestroyed()) win.destroy();
+		})();
 	});
 
 	if (VITE_DEV_SERVER_URL) {
@@ -715,7 +811,7 @@ export function getHudOverlayWindow(): BrowserWindow | null {
  * user to move their mouse over the bar.
  */
 export function reassertHudOverlayMousePassthrough(): void {
-	if (process.platform !== "win32" || !isHudOverlayMousePassthroughSupported()) {
+	if (!isHudOverlayMousePassthroughSupported()) {
 		return;
 	}
 
@@ -724,15 +820,29 @@ export function reassertHudOverlayMousePassthrough(): void {
 		return;
 	}
 
+	if (hudOverlayMouseReassertTimer) {
+		clearTimeout(hudOverlayMouseReassertTimer);
+		hudOverlayMouseReassertTimer = null;
+	}
+
+	if (process.platform !== "win32") {
+		// On macOS, toggling off first would briefly make the full-screen
+		// transparent window interactive. Re-apply the stored state directly.
+		if (hudOverlayIgnoringMouse) {
+			hud.setIgnoreMouseEvents(true, { forward: true });
+		} else {
+			hud.setIgnoreMouseEvents(false);
+		}
+		return;
+	}
+
 	// Toggle off then back on so the native WS_EX_TRANSPARENT flag is fully
 	// re-initialised rather than merely re-asserted in a potentially broken state.
 	hud.setIgnoreMouseEvents(false);
-	if (hudOverlayMouseReassertTimer) {
-		clearTimeout(hudOverlayMouseReassertTimer);
-	}
 	hudOverlayMouseReassertTimer = setTimeout(() => {
 		hudOverlayMouseReassertTimer = null;
-		if (!hud.isDestroyed()) {
+		const latestHud = getHudOverlayWindow();
+		if (latestHud) {
 			setHudOverlayMousePassthrough(hudOverlayIgnoringMouse);
 		}
 	}, 50);
@@ -749,6 +859,39 @@ export function setHudOverlayRecordingActive(recording: boolean): void {
 	// make the visible HUD controls interactive when the pointer reaches them,
 	// while transparent parts never block the recorded application.
 	setHudOverlayMousePassthrough(true);
+}
+
+/**
+ * Hide the HUD window and force it click-through. Used when switching to the
+ * editor/dashboard so a hidden or stale HUD can never keep blocking the screen.
+ */
+export function hideHudOverlayWindow(): void {
+	const hud = getHudOverlayWindow();
+	hudOverlayIgnoringMouse = true;
+	if (hudOverlayMouseReassertTimer) {
+		clearTimeout(hudOverlayMouseReassertTimer);
+		hudOverlayMouseReassertTimer = null;
+	}
+	if (!hud) {
+		return;
+	}
+	if (isHudOverlayMousePassthroughSupported()) {
+		hud.setIgnoreMouseEvents(true, { forward: true });
+	}
+	if (hud.isVisible()) {
+		hud.hide();
+	}
+}
+
+/**
+ * Hide the HUD before opening editor/dashboard windows, unless a recording is
+ * still active (the ongoing recording keeps its controls available).
+ */
+export function hideHudOverlayForEditor(): void {
+	if (hudOverlayRecordingActive) {
+		return;
+	}
+	hideHudOverlayWindow();
 }
 
 export function createUpdateToastWindow(): BrowserWindow {
@@ -850,6 +993,7 @@ function restoreHudAfterUpdateToast(): void {
 	}
 	hud.moveTop();
 	setHudOverlayMousePassthrough(hudOverlayIgnoringMouse);
+	reassertHudOverlayMousePassthrough();
 }
 
 export function hideUpdateToastWindow(): void {
@@ -1316,6 +1460,9 @@ export function showAreaRecordingBorder(area: {
 		webPreferences: { nodeIntegration: false, contextIsolation: true },
 	});
 	win.setIgnoreMouseEvents(true);
+	win.on("show", () => {
+		if (!win.isDestroyed()) win.setIgnoreMouseEvents(true);
+	});
 	win.setAlwaysOnTop(true, "screen-saver");
 	win.setVisibleOnAllWorkspaces(true, {
 		visibleOnFullScreen: true,
@@ -1334,7 +1481,10 @@ div{position:fixed;inset:0;border:2px dashed rgba(255,255,255,.95);box-shadow:0 
 	void win
 		.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
 		.then(() => {
-			if (!win.isDestroyed()) win.showInactive();
+			if (!win.isDestroyed()) {
+				win.setIgnoreMouseEvents(true);
+				win.showInactive();
+			}
 		})
 		.catch(() => {
 			if (!win.isDestroyed()) win.close();

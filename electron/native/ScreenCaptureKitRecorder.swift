@@ -463,6 +463,18 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
 		]
 
+		// Retain sharp text: scale the bitrate with the real pixel rate and frame
+		// rate. The 4K assistant preset is tuned for 30fps (~24 Mbps), which is too
+		// soft for Retina displays captured at 60fps.
+		let pixelsPerSecond = Double(outputWidth) * Double(outputHeight) * Double(requestedFPS)
+		let targetBitrate = min(max(Int((pixelsPerSecond * 0.1).rounded()), 8_000_000), 100_000_000)
+		var compressionSettings =
+			outputSettings[AVVideoCompressionPropertiesKey] as? [String: Any] ?? [:]
+		compressionSettings[AVVideoAverageBitRateKey] = targetBitrate
+		compressionSettings[AVVideoExpectedSourceFrameRateKey] = requestedFPS
+		compressionSettings[AVVideoMaxKeyFrameIntervalKey] = requestedFPS * 2
+		outputSettings[AVVideoCompressionPropertiesKey] = compressionSettings
+
 		let videoInput = AVAssetWriterInput(
 			mediaType: .video,
 			outputSettings: outputSettings,

@@ -7,9 +7,13 @@ const RECORDING_MIME_TYPE_PREFERENCES = [
 ] as const;
 
 const WEBCAM_RECORDING_MIME_TYPE_PREFERENCES = [
-	"video/mp4;codecs=avc1.42E01E",
+	// Unconstrained avc1/h264 let the encoder pick its normal profile (Main/High),
+	// which is sharper than Baseline at the same bitrate. avc1.42E01E (Baseline,
+	// Level 3.0) is kept further down as a compatibility fallback for decoders
+	// that can't handle anything else (e.g. older Windows without a codec pack).
 	"video/mp4;codecs=avc1",
 	"video/mp4;codecs=h264",
+	"video/mp4;codecs=avc1.42E01E",
 	"video/mp4",
 	"video/webm;codecs=h264",
 	"video/webm;codecs=vp9",

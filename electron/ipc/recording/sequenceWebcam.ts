@@ -61,6 +61,12 @@ export async function composeSequenceWebcam(
 	const meta = await probeNativeVideoMetadata(getFfmpegBinaryPath(), firstPath, signal);
 	const width = Math.ceil(meta.width / 2) * 2;
 	const height = Math.ceil(meta.height / 2) * 2;
+	// Preserve the source camera frame rate instead of flattening every
+	// sequenced webcam clip to 30fps (which threw away 60fps smoothness).
+	const fps =
+		Number.isFinite(meta.frameRate) && meta.frameRate > 0
+			? Math.max(1, Math.min(120, Math.round(meta.frameRate)))
+			: 30;
 	const ranges: Range[] = [];
 	for (const [index, source, durationMs, offsetMs] of [
 		[0, base, baseDurationMs, 0],
@@ -68,7 +74,7 @@ export async function composeSequenceWebcam(
 	] as const) {
 		const duration = durationMs / 1000;
 		const args: string[] = [];
-		let filter = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p`;
+		let filter = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps},format=yuv420p`;
 		if (source?.sourcePath) {
 			const info = await probeNativeVideoMetadata(
 				getFfmpegBinaryPath(),
@@ -92,7 +98,12 @@ export async function composeSequenceWebcam(
 					ranges.push({ startMs: offsetMs + startMs, endMs: offsetMs + endMs });
 			}
 		} else {
-			args.push("-f", "lavfi", "-i", `color=c=black:s=${width}x${height}:r=30:d=${duration}`);
+			args.push(
+				"-f",
+				"lavfi",
+				"-i",
+				`color=c=black:s=${width}x${height}:r=${fps}:d=${duration}`,
+			);
 		}
 		await ffmpeg(
 			[

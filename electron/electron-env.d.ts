@@ -332,11 +332,18 @@ interface Window {
 		) => Promise<{ success: boolean; path?: string; message?: string }>;
 		startWebcamChunkStream: (fileName: string) => Promise<{ success: boolean; error?: string }>;
 		appendWebcamChunk: (chunk: ArrayBuffer) => Promise<{ success: boolean; error?: string }>;
+		writeWebcamChunk: (
+			position: number,
+			chunk: ArrayBuffer,
+		) => Promise<{ success: boolean; error?: string }>;
 		finalizeWebcamChunkStream: (options: {
 			mimeType?: string;
 			durationMs?: number;
 		}) => Promise<{ success: boolean; path?: string; error?: string }>;
 		discardWebcamChunkStream: () => Promise<{ success: boolean }>;
+		startMicChunkStream: (fileName: string) => Promise<{ success: boolean; error?: string }>;
+		appendMicChunk: (chunk: ArrayBuffer) => Promise<{ success: boolean; error?: string }>;
+		discardMicChunkStream: () => Promise<{ success: boolean }>;
 		storeMicrophoneSidecar: (
 			audioData: ArrayBuffer,
 			videoPath: string,

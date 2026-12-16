@@ -35,6 +35,7 @@
 		"showFloatingWebcamPreview": "顯示浮動預覽",
 		"selectWebcamToEnable": "選擇要啟用的網路攝影機",
 		"noWebcamsFound": "找不到網路攝影機",
+		"webcamQuality": "畫質",
 		"recordingsFolder": "錄影儲存路徑",
 		"language": "語言",
 		"paused": "已暫停",

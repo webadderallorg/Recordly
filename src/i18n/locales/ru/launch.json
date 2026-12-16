@@ -35,6 +35,7 @@
 		"showFloatingWebcamPreview": "Включить предпросмотр",
 		"selectWebcamToEnable": "Выберите веб-камеру",
 		"noWebcamsFound": "Нет доступных веб-камер",
+		"webcamQuality": "Качество",
 		"recordingsFolder": "Место сохранения",
 		"language": "Язык",
 		"paused": "ПАУЗА",

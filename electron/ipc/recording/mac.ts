@@ -9,6 +9,7 @@ import {
 	lastNativeCaptureDiagnostics,
 	nativeCaptureMicrophonePath,
 	nativeCaptureOutputBuffer,
+	nativeCaptureProcess,
 	nativeCaptureStopRequested,
 	nativeCaptureSystemAudioPath,
 	nativeCaptureTargetPath,
@@ -17,6 +18,7 @@ import {
 	setCurrentProjectPath,
 	setCurrentVideoPath,
 	setNativeCaptureMicrophonePath,
+	setNativeCapturePaused,
 	setNativeCaptureProcess,
 	setNativeCaptureStopRequested,
 	setNativeCaptureSystemAudioPath,
@@ -302,6 +304,60 @@ export async function finalizeStoredVideo(videoPath: string) {
 				? `Video stored successfully (${validation.fileSizeBytes} bytes, ${validation.durationSeconds.toFixed(2)}s)`
 				: `Video stored successfully`,
 	};
+}
+
+/**
+ * Used when the HUD renderer crashes while a macOS native recording is still
+ * running. The capture helper is a separate process, so it's still writing
+ * the video when this runs - mirrors the normal "stop-native-screen-recording"
+ * sequence (ask the helper to stop, mux audio, finalize), but is callable
+ * directly from the main process instead of through an IPC round-trip to the
+ * (now dead) renderer.
+ */
+export async function stopNativeMacCaptureForCrashRecovery() {
+	if (process.platform !== "darwin" || !nativeScreenRecordingActive || !nativeCaptureProcess) {
+		return null;
+	}
+
+	const helperProcess = nativeCaptureProcess;
+	const preferredVideoPath = nativeCaptureTargetPath;
+	const preferredSystemAudioPath = nativeCaptureSystemAudioPath;
+	const preferredMicrophonePath = nativeCaptureMicrophonePath;
+
+	try {
+		setNativeCaptureStopRequested(true);
+		helperProcess.stdin.write("stop\n");
+		const tempVideoPath = await waitForNativeCaptureStop(helperProcess);
+		setNativeCaptureProcess(null);
+		setNativeScreenRecordingActive(false);
+		setNativeCaptureTargetPath(null);
+		setNativeCaptureSystemAudioPath(null);
+		setNativeCaptureMicrophonePath(null);
+		setNativeCaptureStopRequested(false);
+		setNativeCapturePaused(false);
+
+		const finalVideoPath = preferredVideoPath ?? tempVideoPath;
+		if (tempVideoPath !== finalVideoPath) {
+			await moveFileWithOverwrite(tempVideoPath, finalVideoPath);
+		}
+
+		if (preferredSystemAudioPath || preferredMicrophonePath) {
+			try {
+				await muxNativeMacRecordingWithAudio(
+					finalVideoPath,
+					preferredSystemAudioPath,
+					preferredMicrophonePath,
+				);
+			} catch (muxError) {
+				console.warn("[crash-recovery] Audio mux failed:", muxError);
+			}
+		}
+
+		return await finalizeStoredVideo(finalVideoPath);
+	} catch (error) {
+		console.error("[crash-recovery] Failed to stop native capture cleanly:", error);
+		return await recoverNativeMacCaptureOutput();
+	}
 }
 
 export async function recoverNativeMacCaptureOutput() {

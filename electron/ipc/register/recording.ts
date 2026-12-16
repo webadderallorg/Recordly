@@ -401,6 +401,152 @@ async function resolveExistingPath(...candidates: Array<string | null | undefine
 	return null;
 }
 
+/**
+ * Transcodes a browser-recorded fallback microphone track into the `.mic.wav`
+ * sidecar the editor loads alongside the video. Pulled out of the
+ * `store-microphone-sidecar` handler so crash recovery can run the exact same
+ * transcode on a safety-net chunk file, without re-implementing the ffmpeg
+ * filter chain and diagnostics bookkeeping.
+ */
+export async function storeMicrophoneSidecarFromBuffer(
+	audioData: ArrayBuffer | NodeJS.ArrayBufferView,
+	videoPath: string,
+	options?: {
+		startDelayMs?: number;
+		browserMicrophoneProfile?: string;
+		requestedBrowserMicrophoneProfile?: string | null;
+		requestedConstraints?: unknown;
+		mediaTrackSettings?: Record<string, boolean | number | string>;
+		audioInputDevices?: unknown;
+		mediaRecorder?: unknown;
+		chunkEvents?: unknown;
+		pauseIntervals?: unknown;
+	},
+) {
+	const baseName = videoPath.replace(/\.[^.]+$/, "");
+	const sidecarPath = `${baseName}.mic.wav`;
+	const sourceWebmPath = `${baseName}.mic.source.webm`;
+	const tempWebmPath = `${sourceWebmPath}.tmp`;
+
+	try {
+		await fs.writeFile(tempWebmPath, Buffer.from(audioData as ArrayBuffer));
+		await execFileAsync(
+			getFfmpegBinaryPath(),
+			[
+				"-y",
+				"-hide_banner",
+				"-nostdin",
+				"-nostats",
+				"-i",
+				tempWebmPath,
+				"-vn",
+				"-ac",
+				"1",
+				"-ar",
+				"48000",
+				"-af",
+				[
+					...getBrowserMicSidecarFilters(options?.browserMicrophoneProfile),
+					"aresample=async=1:first_pts=0",
+				].join(","),
+				"-c:a",
+				"pcm_s16le",
+				sidecarPath,
+			],
+			{ timeout: 120000, maxBuffer: 10 * 1024 * 1024 },
+		);
+		if (shouldKeepRecordingAudioSidecars()) {
+			await fs.rename(tempWebmPath, sourceWebmPath).catch(async () => {
+				await fs.copyFile(tempWebmPath, sourceWebmPath);
+				await fs.rm(tempWebmPath, { force: true });
+			});
+		} else {
+			await fs.rm(tempWebmPath, { force: true });
+		}
+		const startDelayMs = options?.startDelayMs;
+		const mediaTrackSettings = pickPrimitiveRecord(options?.mediaTrackSettings);
+		const audioInputDevices = pickAudioInputDevices(options?.audioInputDevices);
+		const mediaRecorder = isRecord(options?.mediaRecorder)
+			? {
+					...(typeof options.mediaRecorder.mimeType === "string"
+						? { mimeType: options.mediaRecorder.mimeType }
+						: {}),
+					...(typeof options.mediaRecorder.audioBitsPerSecond === "number"
+						? {
+								audioBitsPerSecond: Math.round(
+									options.mediaRecorder.audioBitsPerSecond,
+								),
+							}
+						: {}),
+					...(typeof options.mediaRecorder.timesliceMs === "number"
+						? { timesliceMs: Math.round(options.mediaRecorder.timesliceMs) }
+						: {}),
+				}
+			: null;
+		const chunkEvents = pickMicrophoneChunkEvents(options?.chunkEvents);
+		const pauseIntervals = pickMicrophonePauseIntervals(options?.pauseIntervals);
+		const chunkTiming =
+			chunkEvents || pauseIntervals
+				? summarizeMicrophoneChunkTiming(
+						chunkEvents,
+						pauseIntervals,
+						mediaRecorder?.timesliceMs,
+					)
+				: null;
+		const metadata = {
+			...(Number.isFinite(startDelayMs) && (startDelayMs ?? 0) >= 0
+				? { startDelayMs: Math.round(startDelayMs ?? 0) }
+				: {}),
+			...(typeof options?.browserMicrophoneProfile === "string"
+				? { browserMicrophoneProfile: options.browserMicrophoneProfile }
+				: {}),
+			...(typeof options?.requestedBrowserMicrophoneProfile === "string"
+				? {
+						requestedBrowserMicrophoneProfile:
+							options.requestedBrowserMicrophoneProfile,
+					}
+				: {}),
+			...(isRecord(options?.requestedConstraints)
+				? { requestedConstraints: options.requestedConstraints }
+				: {}),
+			...(mediaTrackSettings ? { mediaTrackSettings } : {}),
+			...(audioInputDevices ? { audioInputDevices } : {}),
+			...(mediaRecorder && Object.keys(mediaRecorder).length > 0 ? { mediaRecorder } : {}),
+			...(chunkEvents ? { chunkEvents } : {}),
+			...(pauseIntervals ? { pauseIntervals } : {}),
+			...(chunkTiming ? { chunkTiming } : {}),
+		};
+		if (Object.keys(metadata).length > 0) {
+			try {
+				await fs.writeFile(`${sidecarPath}.json`, JSON.stringify(metadata));
+			} catch (metadataError) {
+				console.warn("Failed to store microphone sidecar timing metadata:", metadataError);
+			}
+		}
+		await writeRecordingDiagnosticsSnapshot(videoPath, {
+			backend: "browser-store",
+			phase: "mic-sidecar",
+			outputPath: videoPath,
+			microphonePath: sidecarPath,
+			details: {
+				sourceBytes: (audioData as ArrayBuffer).byteLength,
+				sourceWebmPath: shouldKeepRecordingAudioSidecars() ? sourceWebmPath : null,
+				metadata,
+			},
+		}).catch((diagnosticsError) => {
+			console.warn("Failed to store microphone sidecar diagnostics:", diagnosticsError);
+		});
+		return { success: true, path: sidecarPath };
+	} catch (error) {
+		await Promise.all([
+			fs.rm(tempWebmPath, { force: true }).catch(() => undefined),
+			fs.rm(sidecarPath, { force: true }).catch(() => undefined),
+		]);
+		console.error("Failed to store microphone sidecar:", error);
+		return { success: false, error: String(error) };
+	}
+}
+
 export function registerRecordingHandlers(
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void,
 ) {
@@ -1681,138 +1827,7 @@ export function registerRecordingHandlers(
 				chunkEvents?: unknown;
 				pauseIntervals?: unknown;
 			},
-		) => {
-			const baseName = videoPath.replace(/\.[^.]+$/, "");
-			const sidecarPath = `${baseName}.mic.wav`;
-			const sourceWebmPath = `${baseName}.mic.source.webm`;
-			const tempWebmPath = `${sourceWebmPath}.tmp`;
-
-			try {
-				await fs.writeFile(tempWebmPath, Buffer.from(audioData));
-				await execFileAsync(
-					getFfmpegBinaryPath(),
-					[
-						"-y",
-						"-hide_banner",
-						"-nostdin",
-						"-nostats",
-						"-i",
-						tempWebmPath,
-						"-vn",
-						"-ac",
-						"1",
-						"-ar",
-						"48000",
-						"-af",
-						[
-							...getBrowserMicSidecarFilters(options?.browserMicrophoneProfile),
-							"aresample=async=1:first_pts=0",
-						].join(","),
-						"-c:a",
-						"pcm_s16le",
-						sidecarPath,
-					],
-					{ timeout: 120000, maxBuffer: 10 * 1024 * 1024 },
-				);
-				if (shouldKeepRecordingAudioSidecars()) {
-					await fs.rename(tempWebmPath, sourceWebmPath).catch(async () => {
-						await fs.copyFile(tempWebmPath, sourceWebmPath);
-						await fs.rm(tempWebmPath, { force: true });
-					});
-				} else {
-					await fs.rm(tempWebmPath, { force: true });
-				}
-				const startDelayMs = options?.startDelayMs;
-				const mediaTrackSettings = pickPrimitiveRecord(options?.mediaTrackSettings);
-				const audioInputDevices = pickAudioInputDevices(options?.audioInputDevices);
-				const mediaRecorder = isRecord(options?.mediaRecorder)
-					? {
-							...(typeof options.mediaRecorder.mimeType === "string"
-								? { mimeType: options.mediaRecorder.mimeType }
-								: {}),
-							...(typeof options.mediaRecorder.audioBitsPerSecond === "number"
-								? {
-										audioBitsPerSecond: Math.round(
-											options.mediaRecorder.audioBitsPerSecond,
-										),
-									}
-								: {}),
-							...(typeof options.mediaRecorder.timesliceMs === "number"
-								? { timesliceMs: Math.round(options.mediaRecorder.timesliceMs) }
-								: {}),
-						}
-					: null;
-				const chunkEvents = pickMicrophoneChunkEvents(options?.chunkEvents);
-				const pauseIntervals = pickMicrophonePauseIntervals(options?.pauseIntervals);
-				const chunkTiming =
-					chunkEvents || pauseIntervals
-						? summarizeMicrophoneChunkTiming(
-								chunkEvents,
-								pauseIntervals,
-								mediaRecorder?.timesliceMs,
-							)
-						: null;
-				const metadata = {
-					...(Number.isFinite(startDelayMs) && (startDelayMs ?? 0) >= 0
-						? { startDelayMs: Math.round(startDelayMs ?? 0) }
-						: {}),
-					...(typeof options?.browserMicrophoneProfile === "string"
-						? { browserMicrophoneProfile: options.browserMicrophoneProfile }
-						: {}),
-					...(typeof options?.requestedBrowserMicrophoneProfile === "string"
-						? {
-								requestedBrowserMicrophoneProfile:
-									options.requestedBrowserMicrophoneProfile,
-							}
-						: {}),
-					...(isRecord(options?.requestedConstraints)
-						? { requestedConstraints: options.requestedConstraints }
-						: {}),
-					...(mediaTrackSettings ? { mediaTrackSettings } : {}),
-					...(audioInputDevices ? { audioInputDevices } : {}),
-					...(mediaRecorder && Object.keys(mediaRecorder).length > 0
-						? { mediaRecorder }
-						: {}),
-					...(chunkEvents ? { chunkEvents } : {}),
-					...(pauseIntervals ? { pauseIntervals } : {}),
-					...(chunkTiming ? { chunkTiming } : {}),
-				};
-				if (Object.keys(metadata).length > 0) {
-					try {
-						await fs.writeFile(`${sidecarPath}.json`, JSON.stringify(metadata));
-					} catch (metadataError) {
-						console.warn(
-							"Failed to store microphone sidecar timing metadata:",
-							metadataError,
-						);
-					}
-				}
-				await writeRecordingDiagnosticsSnapshot(videoPath, {
-					backend: "browser-store",
-					phase: "mic-sidecar",
-					outputPath: videoPath,
-					microphonePath: sidecarPath,
-					details: {
-						sourceBytes: audioData.byteLength,
-						sourceWebmPath: shouldKeepRecordingAudioSidecars() ? sourceWebmPath : null,
-						metadata,
-					},
-				}).catch((diagnosticsError) => {
-					console.warn(
-						"Failed to write microphone sidecar diagnostics:",
-						diagnosticsError,
-					);
-				});
-				return { success: true, path: sidecarPath };
-			} catch (error) {
-				await Promise.all([
-					fs.rm(tempWebmPath, { force: true }).catch(() => undefined),
-					fs.rm(sidecarPath, { force: true }).catch(() => undefined),
-				]);
-				console.error("Failed to store microphone sidecar:", error);
-				return { success: false, error: String(error) };
-			}
-		},
+		) => storeMicrophoneSidecarFromBuffer(audioData, videoPath, options),
 	);
 
 	ipcMain.handle("store-recorded-video", async (_, videoData: ArrayBuffer, fileName: unknown) => {

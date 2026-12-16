@@ -56,9 +56,11 @@ import {
 	createSourceSelectorWindow,
 	getHudOverlayWindow,
 	getUpdateToastWindow,
+	hideHudOverlayForEditor,
 	hideUpdateToastWindow,
 	isHudOverlayMousePassthroughSupported,
 	reassertHudOverlayMousePassthrough as reassertHudOverlayMouseState,
+	setHudOverlayMousePassthrough,
 	setHudOverlayRecordingActive,
 	showUpdateToastWindow,
 } from "./windows";
@@ -240,12 +242,20 @@ function restoreWindowSafely(window: BrowserWindow | null) {
 		window.restore();
 	}
 
+	const isHudWindow = !isEditorWindow(window);
+	if (isHudWindow) {
+		setHudOverlayMousePassthrough(true);
+	}
+
 	if (!window.isVisible()) {
 		window.show();
 	}
 
 	window.moveTop();
 	window.focus();
+	if (isHudWindow) {
+		reassertHudOverlayMouseState();
+	}
 }
 
 function getExistingEditorWindow(): BrowserWindow | null {
@@ -296,6 +306,7 @@ function showHudOverlayFromTray() {
 	if (hud.isMinimized()) {
 		hud.restore();
 	}
+	setHudOverlayMousePassthrough(true);
 
 	if (process.platform === "win32" && isHudOverlayMousePassthroughSupported()) {
 		hud.showInactive();
@@ -307,6 +318,7 @@ function showHudOverlayFromTray() {
 	hud.show();
 	hud.moveTop();
 	hud.focus();
+	reassertHudOverlayMouseState();
 	return true;
 }
 
@@ -410,10 +422,17 @@ function focusOrCreateMainWindow() {
 			return;
 		}
 
+		const isHudMainWindow = !isEditorWindow(mainWindow);
+		if (isHudMainWindow) {
+			setHudOverlayMousePassthrough(true);
+		}
 		mainWindow.show();
 		if (mainWindow.isMinimized()) mainWindow.restore();
 		mainWindow.moveTop();
 		mainWindow.focus();
+		if (isHudMainWindow) {
+			reassertHudOverlayMouseState();
+		}
 	}
 }
 
@@ -817,6 +836,11 @@ function createEditorWindowWrapper() {
 		isCreatingEditorWindow = false;
 		isForceClosing = false;
 		editorHasUnsavedChanges = false;
+		if (process.platform === "darwin" && !isAppQuitting) {
+			// Closing the editor on macOS leaves the app running; never leave a
+			// passive HUD hovering over other apps and blocking clicks.
+			hideHudOverlayForEditor();
+		}
 	});
 
 	const closeAfterSave = () => {
@@ -910,7 +934,12 @@ app.on("window-all-closed", () => {
 });
 
 app.on("activate", () => {
-	if (getHudOverlayWindow()?.isVisible()) return;
+	const hud = getHudOverlayWindow();
+	if (hud?.isVisible()) {
+		setHudOverlayMousePassthrough(true);
+		reassertHudOverlayMouseState();
+		return;
+	}
 	// On OS X it's common to re-create a window in the app when the
 	// dock icon is clicked and there are no other windows open.
 	focusOrCreateMainWindow();

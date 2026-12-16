@@ -12,6 +12,12 @@ const mocks = vi.hoisted(() => ({
 	windows: vi.fn(),
 	writeAppSetting: vi.fn(),
 	setHudRecordingPreparationActive: vi.fn(),
+	createHudOverlayWindow: vi.fn(),
+	getHudOverlayWindow: vi.fn(),
+	reassertHudOverlayMousePassthrough: vi.fn(),
+	setHudOverlayMousePassthrough: vi.fn(),
+	hideHudOverlayWindow: vi.fn(),
+	hideHudOverlayForEditor: vi.fn(),
 }));
 vi.mock("electron", () => ({
 	ipcMain: {
@@ -27,6 +33,12 @@ vi.mock("node:util", () => ({ promisify: () => mocks.exec }));
 vi.mock("../../appSettingsStore", () => ({ writeAppSetting: mocks.writeAppSetting }));
 vi.mock("../../windows", () => ({
 	setHudRecordingPreparationActive: mocks.setHudRecordingPreparationActive,
+	createHudOverlayWindow: mocks.createHudOverlayWindow,
+	getHudOverlayWindow: mocks.getHudOverlayWindow,
+	reassertHudOverlayMousePassthrough: mocks.reassertHudOverlayMousePassthrough,
+	setHudOverlayMousePassthrough: mocks.setHudOverlayMousePassthrough,
+	hideHudOverlayWindow: mocks.hideHudOverlayWindow,
+	hideHudOverlayForEditor: mocks.hideHudOverlayForEditor,
 }));
 vi.mock("../constants", () => ({ ALLOW_RECORDLY_WINDOW_CAPTURE: false }));
 vi.mock("../cursor/bounds", () => ({ stopWindowBoundsCapture: vi.fn() }));

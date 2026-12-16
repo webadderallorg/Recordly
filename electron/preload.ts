@@ -608,11 +608,23 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	appendWebcamChunk: (chunk: ArrayBuffer) => {
 		return ipcRenderer.invoke("webcam-chunk-append", chunk);
 	},
+	writeWebcamChunk: (position: number, chunk: ArrayBuffer) => {
+		return ipcRenderer.invoke("webcam-chunk-write", position, chunk);
+	},
 	finalizeWebcamChunkStream: (options: { mimeType?: string; durationMs?: number }) => {
 		return ipcRenderer.invoke("webcam-chunk-finalize", options);
 	},
 	discardWebcamChunkStream: () => {
 		return ipcRenderer.invoke("webcam-chunk-discard");
+	},
+	startMicChunkStream: (fileName: string) => {
+		return ipcRenderer.invoke("mic-chunk-start", fileName);
+	},
+	appendMicChunk: (chunk: ArrayBuffer) => {
+		return ipcRenderer.invoke("mic-chunk-append", chunk);
+	},
+	discardMicChunkStream: () => {
+		return ipcRenderer.invoke("mic-chunk-discard");
 	},
 	storeMicrophoneSidecar: (
 		audioData: ArrayBuffer,

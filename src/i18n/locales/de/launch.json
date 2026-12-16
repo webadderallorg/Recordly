@@ -35,6 +35,7 @@
 		"showFloatingWebcamPreview": "Schwebende Vorschau anzeigen",
 		"selectWebcamToEnable": "Webcam zum Aktivieren auswählen",
 		"noWebcamsFound": "Keine Webcams gefunden",
+		"webcamQuality": "Qualität",
 		"recordingsFolder": "Pfad zu den Aufzeichnungen",
 		"language": "Sprache",
 		"paused": "PAUSIERT",
