@@ -121,7 +121,9 @@ async function fetchBilling(url: URL, init: RequestInit): Promise<Response> {
 	}
 }
 
-export function registerCloudBillingHandlers() {
+export function registerCloudBillingHandlers(
+	verifyDesktopCheckout: (account: string, token: string) => Promise<boolean>,
+) {
 	ipcMain.handle("cloud-billing-cancel", (event) => {
 		if (!isTrustedRenderer(event)) return { success: false };
 		for (const request of accountRequestsByOwner.get(event.sender.id) ?? []) request.abort();
@@ -164,7 +166,10 @@ export function registerCloudBillingHandlers() {
 				return { success: false, error: "Choose a monthly or yearly plan." };
 			if (
 				action === "desktop" &&
-				(typeof request.devices !== "number" ||
+				(new URL(endpoint).origin !== "https://videos.recordly.dev" ||
+					typeof request.account !== "string" ||
+					!/^[\w-]{1,128}$/.test(request.account) ||
+					typeof request.devices !== "number" ||
 					!Number.isInteger(request.devices) ||
 					request.devices < 1 ||
 					request.devices > 10 ||
@@ -184,6 +189,39 @@ export function registerCloudBillingHandlers() {
 				const requests = accountRequestsByOwner.get(owner.id) ?? new Set<AbortController>();
 				requests.add(controller);
 				accountRequestsByOwner.set(owner.id, requests);
+			}
+			const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]);
+			if (action === "desktop") {
+				const token = request.token as string;
+				const current = () =>
+					!signal.aborted && !owner.isDestroyed() && latestTokens.get(owner) === token;
+				const status = await fetchBilling(new URL("/api/billing", endpoint), {
+					method: "GET",
+					headers: { authorization: "Bearer " + token },
+					redirect: "error",
+					signal,
+					cache: "no-store",
+				});
+				if (!status.ok)
+					return {
+						success: false,
+						httpStatus: status.status,
+						error: billingError(status.status),
+					};
+				const data = await boundedJson(status);
+				const offer = safeParse(() =>
+					parseCloudBillingStatus({ ...(data as object), success: true }),
+				).billing.desktopOffer;
+				if (
+					offer !== "usd69-v1" ||
+					!current() ||
+					!(await verifyDesktopCheckout(request.account as string, token)) ||
+					!current()
+				)
+					return {
+						success: false,
+						error: "Desktop checkout could not be verified. Refresh your plan and try again.",
+					};
 			}
 			const response = await fetchBilling(
 				new URL(
@@ -214,7 +252,7 @@ export function registerCloudBillingHandlers() {
 								),
 							}),
 					redirect: "error",
-					signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+					signal,
 				},
 			);
 			// Never reflect provider diagnostics, payment URLs or credentials from an error body.

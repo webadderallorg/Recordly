@@ -585,7 +585,7 @@ export function BillingSessionProvider({
 				token: auth.accessToken,
 				action,
 				...(action === "desktop" && devices
-					? { devices, total: desktopQuote(6900, devices).totalCents }
+					? { account: userId, devices, total: desktopQuote(6900, devices).totalCents }
 					: action === "checkout"
 						? { interval }
 						: {}),

@@ -186,12 +186,13 @@ export function openRegistry(file, signingKey, now = Date.now) {
 				};
 			});
 		},
-		request(account, { action, device, transferId, platform, featureAt }) {
+		request(account, { action, device, transferId, platform, featureAt, expectedAccount }) {
 			if (
 				!validId(account) ||
+				(expectedAccount !== undefined && account !== expectedAccount) ||
 				typeof device !== "string" ||
 				!/^[a-f0-9]{64}$/.test(device) ||
-				!["sync", "transfer"].includes(action)
+				!["sync", "transfer", "checkout"].includes(action)
 			)
 				return { error: "invalid" };
 			return transaction(() => {
@@ -199,37 +200,43 @@ export function openRegistry(file, signingKey, now = Date.now) {
 					.prepare(`SELECT payment,position,device,platform,transfer_id,updates_before FROM seats JOIN orders USING(payment)
 					WHERE owner=? AND state='paid' ORDER BY updates_before DESC,payment,position`)
 					.all(account);
-				if (!seats.length && action === "sync") return { state: "inactive" };
+				const proof = () =>
+					sign(
+						null,
+						Buffer.from("recordly.desktop.checkout.v1:" + account + ":" + device),
+						signingKey,
+					).toString("base64url");
+				if (action === "checkout") return { account, proof: proof() };
+				if (!seats.length && action === "sync")
+					return { account, state: "inactive", proof: proof() };
 				// One installation consumes at most one seat. Never move a seat on background sync.
 				const current = seats.find((s) => s.device === device);
 				// The build date guides seat selection only. The client still checks the signed cutoff.
 				const available = seats.find((s) => !s.device);
-				const upgrade =
+				const uncovered =
 					current &&
-					available &&
 					Number.isSafeInteger(featureAt) &&
-					current.updates_before <= featureAt &&
-					featureAt < available.updates_before;
+					current.updates_before <= featureAt;
+				const covers = (s) => s.updates_before > featureAt;
+				const sources = seats.filter(
+					(s) =>
+						s.device && s.device !== device && (!current || (uncovered && covers(s))),
+				);
+				const transfers = sources.map((s) => ({
+					id: s.transfer_id,
+					device: s.device.slice(0, 8),
+					platform: s.platform,
+					updatesBefore: s.updates_before,
+				}));
+				const selected = sources.find((s) => s.transfer_id === transferId);
 				const seat =
-					action === "sync"
-						? upgrade
+					action === "transfer"
+						? (selected ?? current)
+						: uncovered && available && covers(available)
 							? available
-							: (current ?? available)
-						: (current ?? seats.find((s) => s.device && s.transfer_id === transferId));
-				if (!seat && action === "transfer" && !seats.some((s) => s.device))
-					return { error: "stale" };
-				if (!seat)
-					return {
-						state: "elsewhere",
-						transfers: seats
-							.filter((s) => s.device)
-							.map((s) => ({
-								id: s.transfer_id,
-								device: s.device.slice(0, 8),
-								platform: s.platform,
-								updatesBefore: s.updates_before,
-							})),
-					};
+							: (current ?? available);
+				if (!seat && !sources.length) return { account, error: "stale" };
+				if (!seat) return { account, state: "elsewhere", transfers, proof: proof() };
 				if (seat !== current) {
 					// Release the prior seat when upgrading this installation.
 					db.prepare(
@@ -256,6 +263,7 @@ export function openRegistry(file, signingKey, now = Date.now) {
 				).toString("base64url");
 				return {
 					state: "active",
+					...(seat === current && transfers.length ? { transfers } : {}),
 					receipt:
 						payload +
 						"." +

@@ -88,8 +88,8 @@ export function registerIpcHandlers(
 	registerExportDiagnosticHandlers();
 	registerCaptionHandlers();
 	registerCloudShareHandlers();
-	registerCloudBillingHandlers();
-	registerDesktopLicenseHandlers();
+	const verifyDesktopCheckout = registerDesktopLicenseHandlers();
+	registerCloudBillingHandlers(verifyDesktopCheckout);
 	registerProjectHandlers();
 	registerSettingsHandlers();
 }

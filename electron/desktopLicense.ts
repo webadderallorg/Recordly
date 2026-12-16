@@ -1,8 +1,18 @@
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+	statSync,
+	truncateSync,
+	linkSync,
+	mkdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { LicenseInput, LicenseResult, LicenseStatus } from "../src/types/desktopLicense";
 
+type ClientInput = Omit<LicenseInput, "action"> & { action: LicenseInput["action"] | "checkout" };
 interface LicenseConfig {
 	pending?: Map<string, Promise<LicenseResult>>;
 	directory: string;
@@ -59,10 +69,11 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 	const installation = deviceId(directory, config.storage);
 	const pending = config.pending ?? new Map<string, Promise<LicenseResult>>();
 	const unsaved = new Map<string, { status: LicenseStatus; receipt?: string }>();
-	async function run(input: LicenseInput): Promise<LicenseResult> {
+	async function run(input: ClientInput): Promise<LicenseResult> {
 		const { account, action, transferId, token } = input;
 		const device = hash(installation + ":" + account);
 		const file = join(directory, hash(account) + ".receipt");
+		const revoked = file + ".revoked";
 		function inspect(receipt: string): LicenseStatus {
 			if (receipt.length > 4096 || !/^[\w-]+\.[\w-]+$/.test(receipt))
 				throw Error("Invalid receipt");
@@ -96,7 +107,22 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 					} finally {
 						rmSync(temp, { force: true });
 					}
-				} else rmSync(file, { force: true });
+					rmSync(revoked, { force: true });
+				} else {
+					// If the receipt is locked, a separate marker blocks offline reuse on restart.
+					try {
+						rmSync(file, { force: true });
+					} catch (error) {
+						try {
+							writeFileSync(revoked, "revoked", { mode: 0o600, flush: true });
+						} catch {
+							// A full volume may still allow invalidating the existing file.
+							truncateSync(file, 0);
+						}
+						throw error;
+					}
+					rmSync(revoked, { force: true });
+				}
 				unsaved.delete(account);
 				return status;
 			} catch {
@@ -109,7 +135,9 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		if (retry) cached = persist(retry.status, retry.receipt);
 		else
 			try {
-				cached = inspect(readFileSync(file, "utf8"));
+				cached = statSync(revoked, { throwIfNoEntry: false })
+					? persist({ state: "inactive" })
+					: inspect(readFileSync(file, "utf8"));
 			} catch {
 				/* No valid grant on this installation. */
 			}
@@ -135,11 +163,17 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 								? "Windows"
 								: "Linux",
 					transferId: action === "transfer" ? transferId : undefined,
+					expectedAccount: account,
 					account: devSecret ? account : undefined,
 				}),
 			});
 			if (!response.ok) throw Error("Unavailable");
 			const result = await response.json();
+			// Active grants bind the account in the signed receipt. A negative response
+			// must identify the authenticated owner before it can invalidate a local file.
+			if (result.error === "invalid") return { ...cached, error: "invalid" };
+			if ((result.state !== "active" || result.error) && result.account !== account)
+				throw Error("Wrong license account");
 			const capability =
 				typeof result.proof === "string" &&
 				result.proof.length === 86 &&
@@ -151,13 +185,17 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				)
 					? { checkoutReady: true }
 					: {};
+			if (action === "checkout") {
+				if (result.error || result.account !== account)
+					throw Error("Invalid checkout proof");
+				return { state: "inactive", ...capability };
+			}
 			if (result.error === "stale" && action === "transfer") {
 				const cleared = persist({ state: "inactive" });
 				return { ...cleared, error: cleared.error ?? "stale" };
 			}
-			if (result.error === "invalid") return { ...cached, error: "invalid" };
-			if (
-				result.state === "elsewhere" &&
+			if (result.error) throw Error("Unexpected license error");
+			const validTransfers =
 				Array.isArray(result.transfers) &&
 				result.transfers.length &&
 				result.transfers.every((item: unknown) => {
@@ -179,30 +217,39 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 						item.updatesBefore > 0 &&
 						Number.isSafeInteger(item.updatesBefore)
 					);
-				})
-			) {
+				});
+			if (result.state === "elsewhere" && validTransfers) {
 				return {
 					...persist({ state: "elsewhere", transfers: result.transfers }),
 					...capability,
 				};
 			}
 			if (result.state === "inactive") {
-				return { ...persist({ state: "inactive" }), ...capability };
+				const cleared = persist({ state: "inactive" });
+				return cleared.error ? cleared : { ...cleared, ...capability };
 			}
 			if (result.state !== "active" || typeof result.receipt !== "string")
 				throw Error("Unexpected reply");
 			const verified = inspect(result.receipt);
-			return persist(verified, result.receipt);
+			const saved = persist(verified, result.receipt);
+			if (saved.state === "uncovered" && validTransfers)
+				return {
+					...saved,
+					transfers: result.transfers.filter(
+						(item: { updatesBefore: number }) => item.updatesBefore > featureAt,
+					),
+				};
+			return saved;
 		} catch {
 			return { ...cached, error: cached.error ?? "unavailable" };
 		}
 	}
-	return async (input: LicenseInput): Promise<LicenseResult> => {
+	return async (input: ClientInput): Promise<LicenseResult> => {
 		if (
 			!input ||
 			typeof input.account !== "string" ||
 			!/^[\w-]{1,128}$/.test(input.account) ||
-			!["read", "sync", "transfer"].includes(input.action) ||
+			!["read", "sync", "transfer", "checkout"].includes(input.action) ||
 			(input.action === "transfer" &&
 				(typeof input.transferId !== "string" ||
 					!/^[a-f0-9]{32}$/.test(input.transferId))) ||

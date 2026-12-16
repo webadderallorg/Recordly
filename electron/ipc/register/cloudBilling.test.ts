@@ -40,6 +40,8 @@ let handler: (
 	event: { sender: typeof sender; senderFrame?: Frame },
 	input: unknown,
 ) => Promise<unknown>;
+const verifyDesktop = vi.fn(async () => true);
+const offer = { ...free, billing: { ...free.billing, desktopOffer: "usd69-v1" } };
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
 	mocks.handle.mockReset();
@@ -52,7 +54,8 @@ beforeEach(() => {
 	});
 	fetchMock = vi.fn().mockResolvedValue(Response.json(free));
 	vi.stubGlobal("fetch", fetchMock);
-	registerCloudBillingHandlers();
+	verifyDesktop.mockReset();
+	registerCloudBillingHandlers(verifyDesktop);
 	handler = mocks.handle.mock.calls.find(([channel]) => channel === "cloud-billing")![1];
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -393,14 +396,17 @@ it("names the failing billing step without reflecting provider details", async (
 });
 
 it("opens a one-time session only for the selected desktop quote", async () => {
-	const purchase = { ...input, action: "desktop", devices: 3, total: 12834 };
+	const purchase = { ...input, action: "desktop", account: "buyer", devices: 3, total: 12834 };
 	for (const altered of [{ devices: 0 }, { devices: 11 }, { total: 6900 }])
 		expect(await call({ ...purchase, ...altered })).toMatchObject({ success: false });
 	expect(fetchMock).not.toHaveBeenCalled();
 	const url = "https://checkout.stripe.com/c/pay/cs_test_desktop";
-	fetchMock.mockResolvedValueOnce(Response.json({ url }));
+	fetchMock
+		.mockResolvedValueOnce(Response.json(offer))
+		.mockResolvedValueOnce(Response.json({ url }));
 	expect(await call(purchase)).toEqual({ success: true });
-	const [target, options] = fetchMock.mock.calls[0];
+	expect(verifyDesktop).toHaveBeenCalledWith("buyer", input.token);
+	const [target, options] = fetchMock.mock.calls[1];
 	expect(target.pathname).toBe("/api/billing/desktop/checkout");
 	expect(JSON.parse(options.body)).toEqual({ devices: 3, total: 12834 });
 	expect(mocks.openExternal).toHaveBeenCalledWith(url);
@@ -425,10 +431,39 @@ it("recovers a failed status read through the system proxy within the original d
 it("never replays billing mutations or HTTP rejections through the system proxy", async () => {
 	fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
 	await call({ ...input, action: "checkout", interval: "monthly" });
-	fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
-	await call({ ...input, action: "desktop", devices: 1, total: 6900 });
-	expect(fetchMock).toHaveBeenCalledTimes(2);
+	fetchMock
+		.mockResolvedValueOnce(Response.json(offer))
+		.mockRejectedValueOnce(new TypeError("fetch failed"));
+	await call({ ...input, action: "desktop", account: "buyer", devices: 1, total: 6900 });
+	expect(fetchMock).toHaveBeenCalledTimes(3);
 	fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
 	await call();
 	expect(mocks.systemFetch).not.toHaveBeenCalled();
+});
+
+it("requires both a current desktop offer and verified installation before posting", async () => {
+	const request = { ...input, action: "desktop", account: "buyer", devices: 1, total: 6900 };
+	expect(await call(request)).toMatchObject({ success: false });
+	expect(verifyDesktop).not.toHaveBeenCalled();
+	fetchMock.mockResolvedValueOnce(Response.json(offer));
+	verifyDesktop.mockResolvedValueOnce(false);
+	expect(await call(request)).toMatchObject({ success: false });
+	expect(fetchMock.mock.calls.map(([, options]) => options.method)).toEqual(["GET", "GET"]);
+	expect(mocks.openExternal).not.toHaveBeenCalled();
+});
+
+it("blocks development checkout and abandons verification when the owner closes", async () => {
+	const request = { ...input, action: "desktop", account: "buyer", devices: 1, total: 6900 };
+	expect(await call({ ...request, endpoint: "http://localhost:8787/api/upload" })).toMatchObject({
+		success: false,
+	});
+	expect(fetchMock).not.toHaveBeenCalled();
+	fetchMock.mockResolvedValueOnce(Response.json(offer));
+	verifyDesktop.mockImplementationOnce(async () => {
+		sender.emit("destroyed");
+		return true;
+	});
+	expect(await call(request)).toMatchObject({ success: false });
+	expect(fetchMock).toHaveBeenCalledOnce();
+	expect(mocks.openExternal).not.toHaveBeenCalled();
 });

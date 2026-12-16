@@ -18,6 +18,7 @@ export type LicenseStatus =
 	  }
 	| { state: "active" | "uncovered"; updatesBefore: number; installation: string };
 export type LicenseResult = LicenseStatus & {
+	transfers?: Extract<LicenseStatus, { state: "elsewhere" }>["transfers"];
 	checkoutReady?: boolean;
 	error?: "invalid" | "unavailable" | "storage" | "stale";
 };

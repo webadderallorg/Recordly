@@ -22,6 +22,7 @@ export interface CloudBillingInput {
 	endpoint: string;
 	token?: string;
 	action: "catalog" | "status" | "checkout" | "portal" | "desktop";
+	account?: string;
 	devices?: number;
 	total?: number;
 	interval?: CloudBillingInterval;

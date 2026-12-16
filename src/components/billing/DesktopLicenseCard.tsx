@@ -51,7 +51,7 @@ export function DesktopLicenseCard() {
 						<p>{updates(result.updatesBefore)}</p>
 					</>
 				)}
-				{result.state === "elsewhere" && (
+				{result.transfers && result.transfers.length > 0 && (
 					<>
 						<p>
 							{t(

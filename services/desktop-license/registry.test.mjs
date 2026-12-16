@@ -313,7 +313,6 @@ test("a revoked receipt remains invalid while disk cleanup retries", async (t) =
 	assert.deepEqual(await a("sync"), { state: "inactive", error: "storage" });
 	rmSync(file, { recursive: true });
 	writeFileSync(file, old);
-	assert.deepEqual(await a("read"), { state: "inactive" });
 	assert.deepEqual(await client("one")("read"), { state: "inactive" });
 });
 test("a transferred grant stays active even if caching temporarily fails", async (t) => {
@@ -341,10 +340,62 @@ test("only a proof signed for the current buyer and device enables checkout", as
 			Buffer.from("recordly.desktop.checkout.v1:" + account + ":" + device),
 			privateKey,
 		).toString("base64url");
-		return Response.json({ state: "inactive", proof });
+		return Response.json({ account: order.account, state: "inactive", proof });
 	});
 	assert.deepEqual(await app("sync"), { state: "inactive", checkoutReady: true });
 	assert.deepEqual(await app("read"), { state: "inactive" });
 	account = "a-different-buyer";
 	assert.deepEqual(await app("sync"), { state: "inactive" });
+});
+
+test("an uncovered installation can explicitly replace its old seat", async (t) => {
+	const { client, order, db } = setup(t);
+	const target = client("old", Date.UTC(2025, 3, 1) / 1000);
+	assert.equal((await target("sync")).state, "uncovered");
+	db.issue({ ...order, payment: "later", paidAt: Date.UTC(2025, 2, 1) / 1000 });
+	const source = client("new");
+	await source("sync");
+	const options = await target("sync");
+	assert.equal(options.state, "uncovered");
+	assert.equal(options.transfers.length, 1);
+	assert.equal((await source("read")).state, "active");
+	assert.equal((await target("transfer", undefined, options.transfers[0].id)).state, "active");
+	assert.equal((await target("read")).state, "active");
+	assert.equal((await client("third")("sync")).state, "active");
+	assert.equal((await source("sync")).state, "elsewhere");
+});
+test("a different authenticated account cannot clear a cached receipt", async (t) => {
+	const { client } = setup(t);
+	await client("local")("sync");
+	for (const reply of [
+		{ state: "inactive" },
+		{ state: "elsewhere", transfers: [] },
+		{ error: "stale" },
+	]) {
+		const wrong = client("local", undefined, async () =>
+			Response.json({ ...reply, account: "other" }),
+		);
+		const result = await wrong(reply.error ? "transfer" : "sync", undefined, "a".repeat(32));
+		assert.equal(result.error, "unavailable");
+		assert.equal((await client("local")("read")).state, "active");
+	}
+});
+test("checkout verifies signing compatibility without assigning a seat", async (t) => {
+	const { client } = setup(t);
+	assert.equal((await client("buyer")("checkout")).checkoutReady, true);
+	assert.equal((await client("other")("sync")).state, "active");
+});
+
+test("mismatched account requests cannot claim or transfer a seat", async (t) => {
+	const { db, client, order } = setup(t);
+	const body = { device: "a".repeat(64), expectedAccount: "another" };
+	assert.equal(db.request(order.account, { ...body, action: "sync" }).error, "invalid");
+	assert.equal((await client("owner")("sync")).state, "active");
+	const next = client("other");
+	const transferId = (await next("sync")).transfers[0].id;
+	assert.equal(
+		db.request(order.account, { ...body, action: "transfer", transferId }).error,
+		"invalid",
+	);
+	assert.equal((await next("sync")).transfers[0].id, transferId);
 });

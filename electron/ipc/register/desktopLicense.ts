@@ -67,4 +67,12 @@ export function registerDesktopLicenseHandlers() {
 			}
 		},
 	);
+	// Checkout must verify this installation without claiming an available seat.
+	return async (account: string, token: string) => {
+		if (!app.isPackaged) return false;
+		client ??= configure(pending);
+		if (!client) return false;
+		const result = await client({ action: "checkout", account, token });
+		return !result.error && result.checkoutReady === true;
+	};
 }
