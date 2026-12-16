@@ -861,9 +861,12 @@ test("emergency retirement replaces pending gifts during a dispute without trust
 		return false;
 	});
 	const rotated = rotate(generateKeyPairSync("ed25519").privateKey);
-	assert.throws(() => rotated.reissuePendingGifts(order.payment), /in progress/);
+	assert.throws(
+		() => rotated.reissuePendingGifts(order.payment, { generation: "original" }),
+		/in progress/,
+	);
 	db.setState(order.payment, "disputed");
-	assert.equal(rotated.reissuePendingGifts(order.payment), 1);
+	assert.equal(rotated.reissuePendingGifts(order.payment, { generation: "original" }), 1);
 	rotated.setState(order.payment, "paid");
 	let replacement;
 	await rotated.deliverNext(async ({ gifts }) => {
@@ -879,7 +882,7 @@ test("emergency retirement replaces pending gifts during a dispute without trust
 		rotated.gift("friend", { action: "redeem", token: replacement }).state,
 		"redeemed",
 	);
-	assert.throws(() => rotated.reissuePendingGifts(order.payment), /unavailable/);
+	assert.equal(rotated.reissuePendingGifts(order.payment, { generation: "original" }), 0);
 });
 
 test("a read-only license store checks revocation without claiming a seat", async (t) => {
@@ -982,7 +985,8 @@ test("retirement can replace delivered links without moving an already redeemed 
 	});
 	db.gift("friend", { action: "redeem", token: original[0] });
 	const next = rotate(generateKeyPairSync("ed25519").privateKey);
-	assert.equal(next.reissuePendingGifts(order.payment, { includeDelivered: true }), 1);
+	const options = { generation: next.giftGeneration(order.payment), includeDelivered: true };
+	assert.equal(next.reissuePendingGifts(order.payment, options), 1);
 	assert.equal(next.gift("friend", { action: "preview", token: original[0] }).state, "redeemed");
 	assert.equal(next.gift("other", { action: "redeem", token: original[1] }).state, "unavailable");
 	assert.equal(
@@ -995,6 +999,8 @@ test("retirement can replace delivered links without moving an already redeemed 
 		}),
 		true,
 	);
+	assert.equal(next.reissuePendingGifts(order.payment, options), 0);
+	assert.equal(await next.deliverNext(assert.fail), false);
 });
 
 test("a read-only recovery row cannot restore a refunded grant or race a later sync", async (t) => {
@@ -1038,4 +1044,44 @@ test("a read-only recovery row cannot restore a refunded grant or race a later s
 	db.setState(order.payment, "refunded");
 	assert.equal((await app("sync")).state, "inactive");
 	assert.equal((await client("shared")("read")).state, "inactive");
+});
+
+test("a writable database supersedes a locked recovery file for both revocation and restoration", async (t) => {
+	const { client, receipt, db, order } = setup(t);
+	const app = client("shared");
+	await app("sync");
+	const file = receipt("shared");
+	rmSync(file);
+	mkdirSync(file);
+	mkdirSync(file + ".revoked");
+	await app("sync");
+	rmSync(file, { recursive: true });
+	rmSync(file + ".revoked", { recursive: true });
+	const exec = DatabaseSync.prototype.exec;
+	const readOnly = t.mock.method(DatabaseSync.prototype, "exec", function (sql) {
+		if (sql === "BEGIN IMMEDIATE" && this.location()?.includes("transactions"))
+			throw Object.assign(Error("read only"), { errcode: 8 });
+		return exec.call(this, sql);
+	});
+	assert.equal((await app("sync")).state, "active");
+	readOnly.mock.restore();
+	const locked = readFileSync(file + ".decision");
+	const rename = fs.renameSync;
+	const mock = t.mock.method(fs, "renameSync", (from, to) => {
+		if (to === file + ".decision") throw Error("locked");
+		return rename(from, to);
+	});
+	syncBuiltinESMExports();
+	try {
+		db.setState(order.payment, "disputed");
+		assert.equal((await app("sync")).state, "inactive");
+		assert.equal((await client("shared")("read")).state, "inactive");
+		db.setState(order.payment, "paid");
+		assert.equal((await app("sync")).state, "active");
+		assert.equal((await client("shared")("read")).state, "active");
+		assert.deepEqual(readFileSync(file + ".decision"), locked);
+	} finally {
+		mock.mock.restore();
+		syncBuiltinESMExports();
+	}
 });

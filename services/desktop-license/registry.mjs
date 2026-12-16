@@ -121,8 +121,13 @@ export function openRegistry(file, signingKey, now = Date.now, previousKeys = []
 		},
 		// Private payment reconciliation only. After emergency key retirement,
 		// replace outstanding links without trusting the compromised key again.
-		reissuePendingGifts(payment, { includeDelivered = false } = {}) {
+		giftGeneration(payment) {
+			return batch(payment)?.nonce ?? "original";
+		},
+		reissuePendingGifts(payment, { generation, includeDelivered = false } = {}) {
+			if (!generation) throw Error("Expected gift generation required");
 			return transaction(() => {
+				if (generation !== (batch(payment)?.nonce ?? "original")) return 0;
 				const order = db
 					.prepare(`SELECT emailed FROM orders LEFT JOIN deliveries USING(payment)
 					WHERE payment=? AND state!='refunded' AND (retry_at IS NULL OR retry_at<=?)`)

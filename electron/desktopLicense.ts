@@ -28,7 +28,7 @@ interface LicenseConfig {
 interface LicenseTransaction {
 	saved: boolean;
 	readOnly?: boolean;
-	invalidate?: () => void;
+	onRollback?: () => void;
 }
 
 async function executeWithRetry(store: DatabaseSync, sql: string) {
@@ -109,10 +109,9 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		const file = join(directory, hash(account) + ".receipt");
 		// A failed primary write can leave a signed replacement or a revocation here.
 		const fallback = file + ".revoked";
-		// Once a read-only recovery database is superseded, all subsequent
-		// decisions go to this file until the profile is removed.
 		const override = file + ".decision";
-		const overridden = Boolean(statSync(override, { throwIfNoEntry: false }));
+		const overridden =
+			action !== "checkout" && Boolean(statSync(override, { throwIfNoEntry: false }));
 		function inspect(receipt: string): LicenseStatus {
 			if (receipt.length > 4096 || !/^[\w-]+(?:\.[\w-]{86}){1,8}$/.test(receipt))
 				throw Error("Invalid receipt");
@@ -157,39 +156,65 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 			}
 		}
 		const hasFallback = () => Boolean(statSync(fallback, { throwIfNoEntry: false }));
-		// If both atomic file destinations failed, keep using the transaction
-		// database as the authority. Never switch back to a stale file on restart.
-		const recovery = store
+		// Recovery can move between SQLite and the sidecar. The account lock
+		// serializes generation allocation across both destinations. Unversioned
+		// records predate this protocol and the sidecar used to take precedence.
+		function unpack(value: string, legacy: number) {
+			const split = value.indexOf("\n");
+			if (split < 0) return { generation: legacy, decision: value };
+			const generation = Number(value.slice(0, split));
+			if (
+				!Number.isSafeInteger(generation) ||
+				generation < 2 ||
+				generation >= Number.MAX_SAFE_INTEGER
+			)
+				throw Error("Invalid recovery generation");
+			return { generation, decision: value.slice(split + 1) };
+		}
+		const row = store
 			?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recovery'")
 			.get()
 			? store.prepare("SELECT decision FROM recovery WHERE id=1").get()
 			: undefined;
+		const database = row && unpack(String(row.decision), 0);
+		const sidecar = overridden ? unpack(readFileSync(override, "utf8"), 1) : undefined;
+		const recovery =
+			sidecar && (!database || sidecar.generation > database.generation) ? sidecar : database;
 		let preserveExisting = false;
-		// Last resort only after both atomic publications and SQLite failed.
-		function invalidate() {
-			// Do not destroy an older covering receipt on a failed renewal.
-			if (preserveExisting) return;
-			for (const path of [fallback, file]) {
+
+		function recover(decision: string) {
+			const record = Math.max(1, recovery?.generation ?? 0) + 1 + "\n" + decision;
+			if (!preserveExisting) blocked.add(account);
+			function publishSidecar() {
 				try {
-					truncateSync(path, 0);
+					publish(override, record);
+					blocked.delete(account);
+					return true;
 				} catch {
-					/* The process guard remains if every write is denied. */
+					// Invalidate only after both destinations failed. Preserve an
+					// existing renewal that cannot overstate coverage.
+					if (!preserveExisting && !database) {
+						for (const path of [override, fallback, file]) {
+							try {
+								truncateSync(path, 0);
+							} catch {
+								/* The process guard remains if every write is denied. */
+							}
+						}
+					}
+					return false;
 				}
 			}
-		}
-		function recover(decision: string) {
-			if (!preserveExisting) blocked.add(account);
-			if (!store || !transaction || transaction.readOnly) {
-				if (!recovery) invalidate();
-				throw Error("No license transaction");
+			if (store && transaction && !transaction.readOnly) {
+				try {
+					store.prepare("INSERT OR REPLACE INTO recovery VALUES (1, ?)").run(record);
+					transaction.onRollback = publishSidecar;
+					return;
+				} catch {
+					// The store may become read-only during the network request.
+				}
 			}
-			if (!recovery) transaction.invalidate = invalidate;
-			try {
-				store.prepare("INSERT OR REPLACE INTO recovery VALUES (1, ?)").run(decision);
-			} catch (error) {
-				transaction.invalidate?.();
-				throw error;
-			}
+			if (!publishSidecar()) throw Error("Cannot persist license decision");
 		}
 		function persist(status: LicenseStatus, receipt?: string): LicenseResult {
 			// Without an exclusive transaction never publish a late positive
@@ -209,15 +234,6 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		}
 		function save(status: LicenseStatus, receipt?: string): LicenseResult {
 			const decision = receipt ?? "revoked";
-			if (overridden || (recovery && transaction?.readOnly)) {
-				try {
-					publish(override, decision);
-					return status;
-				} catch (error) {
-					if (!preserveExisting) blocked.add(account);
-					throw error;
-				}
-			}
 			if (recovery) {
 				recover(decision);
 				return status;
@@ -252,7 +268,6 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 		if (action !== "checkout") {
 			try {
 				if (blocked.has(account)) cached = { state: "inactive", error: "storage" };
-				else if (overridden) cached = inspect(readFileSync(override, "utf8"));
 				else if (recovery) cached = inspect(String(recovery.decision));
 				else {
 					const readGrant = (path: string) => inspect(readFileSync(path, "utf8"));
@@ -428,7 +443,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 				if (transaction.saved) blocked.delete(input.account);
 				return result;
 			} catch (error) {
-				transaction.invalidate?.();
+				transaction.onRollback?.();
 				store?.close();
 				store = undefined;
 				try {
