@@ -70,6 +70,11 @@ type Input = {
 	};
 };
 
+export type ApplyProjectOptions = {
+	isCurrent?: () => boolean;
+	refreshLibrary?: boolean;
+};
+
 export function useProjectLifecycle(input: Input) {
 	const { project, appearance } = input;
 	const inputRef = useRef(input);
@@ -80,7 +85,8 @@ export function useProjectLifecycle(input: Input) {
 	} | null>(null);
 
 	const applyLoadedProject = useCallback(
-		async (candidate: unknown, path?: string | null, isCurrent: () => boolean = () => true) => {
+		async (candidate: unknown, path?: string | null, options?: ApplyProjectOptions) => {
+			const isCurrent = options?.isCurrent ?? (() => true);
 			const current = inputRef.current;
 			const { project, appearance, timeline, refs } = current;
 			if (!validateProjectData(candidate)) return false;
@@ -255,7 +261,7 @@ export function useProjectLifecycle(input: Input) {
 					),
 				),
 			);
-			await current.refreshProjectLibrary();
+			if (options?.refreshLibrary !== false) await current.refreshProjectLibrary();
 			return true;
 		},
 		[],
