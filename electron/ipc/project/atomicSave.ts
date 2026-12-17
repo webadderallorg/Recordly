@@ -385,7 +385,16 @@ export function createProjectFileExclusively(projectPath: string, contents: stri
 		const temporary = createTemporaryPath(folder, "project");
 		try {
 			await writeSyncedTemporaryFile(temporary, contents, 0o600);
-			await linkOrCopyExclusive(temporary, projectPath);
+			const copied = await linkOrCopyExclusive(temporary, projectPath);
+			// A hard link publishes the already synced inode. A copied fallback has its own data.
+			if (copied !== undefined) {
+				const handle = await fs.open(projectPath, "r+");
+				try {
+					await handle.sync();
+				} finally {
+					await handle.close();
+				}
+			}
 			await syncParentDirectory(folder);
 		} finally {
 			await fs

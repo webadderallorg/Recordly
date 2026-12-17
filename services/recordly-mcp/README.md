@@ -41,6 +41,8 @@ In Settings choose **Command line**, connect a scope, and copy the CLI command. 
 
 ## Review and editing
 
+A client with inspection access can request a rendered frame from the active library project, including external media you opened yourself. Disconnect the client before opening sensitive footage.
+
 - Give `open_project` the flag `background: true` with no visible editor to work in a hidden renderer. Keep the desktop app running. Call `close_background` when work is saved and exports finish. This never closes a visible editor.
 - `begin_review` creates a named baseline. Keep the reviewId to resume from another connection. The first live edit also creates a baseline automatically. Call `review_changes`, then `accept_changes` or `reject_changes`. `rewind_conversation` restores the same baseline. These commands cover one project, including intervening manual edits. They cannot rewind chat messages, recordings or exported files. Edits autosave during review. Work on a copy to leave the original untouched.
 - For recovery across restarts, wait for a successful `begin_review` before editing. Automatic baselines are staged before the first change and published after it takes effect. A crash between autosave and publication can leave an unconfirmed snapshot in the Recordly user data folder under `mcp/checkpoints/<project hash>/<review ID>.json.<attempt ID>.pending`. These files can also belong to rejected edits, so Recordly excludes them from normal restores. To inspect one, close Recordly, back up the project and pending file, and save the JSON object's `snapshot` value as a separate, newly named `.recordly` file. Verify the project ID, source and edits before using the copy. Never overwrite the current project during recovery.

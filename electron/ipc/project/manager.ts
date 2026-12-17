@@ -657,7 +657,7 @@ async function openProject(projectPath: string, isCurrent: () => boolean, source
 		};
 	}
 	const relinked = applyRelinkedProjectMedia(project, mediaSources);
-	const approvedProjectPaths = [
+	let approvedProjectPaths = [
 		mediaSources.videoPath,
 		mediaSources.webcamPath,
 		...projectAudioPaths(project),
@@ -669,10 +669,20 @@ async function openProject(projectPath: string, isCurrent: () => boolean, source
 				(dir) => fs.realpath(dir).catch(() => null),
 			),
 		);
+		const wallpaper = (project.editor as { wallpaper?: unknown } | undefined)?.wallpaper;
+		const localWallpaper =
+			typeof wallpaper === "string" &&
+			!/^\/wallpapers\/[^/\\]+$/.test(wallpaper) &&
+			(path.isAbsolute(wallpaper) || /^file:/i.test(wallpaper));
+		if (localWallpaper) approvedProjectPaths.push(wallpaper);
+		const exact = new Set<string>();
 		for (const value of new Set(approvedProjectPaths)) {
 			if (!value) continue;
 			const file = normalizeVideoSourcePath(value);
 			const target = file && (await fs.realpath(file).catch(() => null));
+			// A missing optional track grants no access. It should not prevent inspecting
+			// the remaining footage or silently authorize a file added at that path later.
+			if (!target && value !== mediaSources.videoPath && value !== wallpaper) continue;
 			if (
 				!target ||
 				!roots.some((root) => root && isPathInsideDirectory(target, root)) ||
@@ -684,10 +694,11 @@ async function openProject(projectPath: string, isCurrent: () => boolean, source
 					message: "Open this project in Recordly to approve external media.",
 				};
 			}
-			relinked.add(value);
-			if (target !== value) relinked.add(target);
+			exact.add(value);
+			exact.add(target);
 		}
-		approvedProjectPaths.push(...relinked);
+		approvedProjectPaths = [...exact];
+		for (const value of exact) relinked.add(value);
 	}
 	if (!isCurrent()) return { success: false, canceled: true };
 	await rememberRecentProject(normalizedPath);

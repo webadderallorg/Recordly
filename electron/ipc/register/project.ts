@@ -43,6 +43,7 @@ import {
 	saveProjectThumbnail,
 	saveRecentProjectPaths,
 } from "../project/manager";
+import { withProjectAccess } from "../project/projectAccess";
 import { persistRecentMetadata } from "../project/recentMetadata";
 import { relinkProjectRecording } from "../project/relinkRecording";
 import { renameLibraryProject } from "../project/renameLibraryProject";
@@ -751,77 +752,88 @@ export function registerProjectHandlers() {
 				const renaming =
 					isSavingToDifferentPath && activeProjectPath && namedSaveMode === "rename";
 				const contents = JSON.stringify(preparedProject.projectData, null, 2);
-				if (renaming) {
-					try {
-						await fs.stat(await checkpointScopePath(targetProjectPath));
-						return {
-							success: false,
-							message: "A different project already uses this name",
-						};
-					} catch (error) {
-						if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-					}
-					await createProjectFileExclusively(targetProjectPath, contents);
-				} else {
-					const overwriteCheck =
-						await ensureNamedProjectSaveDoesNotOverwriteDifferentProject(
-							targetProjectPath,
-							preparedProject.projectData,
-							activeProjectPath,
-						);
-					if (!overwriteCheck.success) return overwriteCheck;
-					await writeProjectFileAtomically(targetProjectPath, contents);
-				}
-				let warning = await updateSavedProjectLibrary(targetProjectPath, thumbnailDataUrl);
-
-				// A newer session may have reopened the source while this save was pending.
-				// Keep the saved file, but do not remove files belonging to that session.
-				if (
-					currentProjectContextVersion === saveContextVersion &&
-					namedSaveMode === "rename" &&
-					activeProjectPath &&
-					isSavingToDifferentPath &&
-					(await finishNamedRename(
-						activeProjectPath,
-						targetProjectPath,
-						() => currentProjectContextVersion === saveContextVersion,
-					))
-				) {
-					await Promise.all(
-						(await getProjectThumbnailPaths(activeProjectPath)).map((thumbnailPath) =>
-							fs.rm(thumbnailPath, { force: true }).catch(() => undefined),
-						),
-					);
-					await Promise.all(
-						(await getProjectBackupPaths(activeProjectPath)).map((backupPath) =>
-							fs.rm(backupPath, { force: true }).catch(() => undefined),
-						),
-					);
-
-					warning ??= await persistRecentMetadata(async () => {
-						const recentProjectPaths = await loadRecentProjectPaths();
-						const filteredRecentProjectPaths: string[] = [];
-						for (const recentProjectPath of recentProjectPaths) {
-							const recentResolvedPath =
-								await resolveComparablePath(recentProjectPath);
-							if (recentResolvedPath !== activeResolvedPath) {
-								filteredRecentProjectPaths.push(recentProjectPath);
-							}
+				const publish = async () => {
+					if (renaming) {
+						try {
+							await fs.stat(await checkpointScopePath(targetProjectPath));
+							return {
+								success: false,
+								message: "A different project already uses this name",
+							};
+						} catch (error) {
+							if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 						}
-						await saveRecentProjectPaths(filteredRecentProjectPaths);
-					});
-				}
+						await createProjectFileExclusively(targetProjectPath, contents);
+					} else {
+						const overwriteCheck =
+							await ensureNamedProjectSaveDoesNotOverwriteDifferentProject(
+								targetProjectPath,
+								preparedProject.projectData,
+								activeProjectPath,
+							);
+						if (!overwriteCheck.success) return overwriteCheck;
+						await writeProjectFileAtomically(targetProjectPath, contents);
+					}
+					let warning = await updateSavedProjectLibrary(
+						targetProjectPath,
+						thumbnailDataUrl,
+					);
 
-				if (currentProjectContextVersion === saveContextVersion)
-					setCurrentProjectPath(targetProjectPath);
+					// A newer session may have reopened the source while this save was pending.
+					// Keep the saved file, but do not remove files belonging to that session.
+					if (
+						currentProjectContextVersion === saveContextVersion &&
+						namedSaveMode === "rename" &&
+						activeProjectPath &&
+						isSavingToDifferentPath &&
+						(await finishNamedRename(
+							activeProjectPath,
+							targetProjectPath,
+							() => currentProjectContextVersion === saveContextVersion,
+						))
+					) {
+						await Promise.all(
+							(await getProjectThumbnailPaths(activeProjectPath)).map(
+								(thumbnailPath) =>
+									fs.rm(thumbnailPath, { force: true }).catch(() => undefined),
+							),
+						);
+						await Promise.all(
+							(await getProjectBackupPaths(activeProjectPath)).map((backupPath) =>
+								fs.rm(backupPath, { force: true }).catch(() => undefined),
+							),
+						);
 
-				return {
-					success: true,
-					warning,
-					path: targetProjectPath,
-					projectId: preparedProject.projectId,
-					message: "Project saved successfully",
+						warning ??= await persistRecentMetadata(async () => {
+							const recentProjectPaths = await loadRecentProjectPaths();
+							const filteredRecentProjectPaths: string[] = [];
+							for (const recentProjectPath of recentProjectPaths) {
+								const recentResolvedPath =
+									await resolveComparablePath(recentProjectPath);
+								if (recentResolvedPath !== activeResolvedPath) {
+									filteredRecentProjectPaths.push(recentProjectPath);
+								}
+							}
+							await saveRecentProjectPaths(filteredRecentProjectPaths);
+						});
+					}
+
+					if (currentProjectContextVersion === saveContextVersion)
+						setCurrentProjectPath(targetProjectPath);
+
+					return {
+						success: true,
+						warning,
+						path: targetProjectPath,
+						projectId: preparedProject.projectId,
+						message: "Project saved successfully",
+					};
 				};
+				// Reserve the destination from publication through sidecar transfer and adoption.
+				// This also excludes Trash without nesting two project write queues.
+				return await (renaming
+					? withProjectAccess("rename", targetProjectPath, publish)
+					: publish());
 			} catch (error) {
 				console.error("Failed to save named project file:", error);
 				return {

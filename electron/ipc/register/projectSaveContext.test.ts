@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 	trashProjects: vi.fn(),
 	trashSources: vi.fn(),
 	write: vi.fn(),
+	exclusive: vi.fn(),
 	thumbnail: vi.fn(),
 	recent: vi.fn(),
 	saveRecent: vi.fn(),
@@ -47,9 +48,12 @@ vi.mock("node:fs/promises", () => ({
 		rm: mocks.rm,
 	},
 }));
+vi.mock("../project/projectAccess", () => ({
+	withProjectAccess: (_operation: string, _file: string, task: () => Promise<unknown>) => task(),
+}));
 vi.mock("../project/atomicSave", () => ({
 	queueProjectWrite: (_path: string, work: () => Promise<unknown>) => work(),
-	createProjectFileExclusively: mocks.write,
+	createProjectFileExclusively: mocks.exclusive,
 	writeProjectFileAtomically: mocks.write,
 	getProjectBackupPath: (value: string) => `${value}.backup`,
 	getProjectBackupPaths: (value: string) => [`${value}.backup`, `${value}.bak`],
@@ -105,6 +109,7 @@ beforeEach(() => {
 	mocks.rm.mockResolvedValue(undefined);
 	mocks.getProjectsDir.mockReset().mockResolvedValue(projectsDirectory);
 	mocks.write.mockReset().mockResolvedValue(undefined);
+	mocks.exclusive.mockReset().mockImplementation(mocks.write);
 	mocks.thumbnail.mockReset().mockResolvedValue(undefined);
 	mocks.recent.mockReset().mockResolvedValue(undefined);
 	mocks.create.mockReset().mockResolvedValue(path.resolve("/projects/Untitled Project.recordly"));
@@ -164,6 +169,21 @@ it.each([
 	expect(mocks.thumbnail).toHaveBeenCalled();
 });
 
+it("rejects a primary collision even without a checkpoint sidecar", async () => {
+	mocks.exclusive.mockRejectedValueOnce(Object.assign(Error("exists"), { code: "EEXIST" }));
+	mocks.readFile.mockResolvedValue(JSON.stringify(project));
+	const result = await handlers.get("save-project-file-named")!(
+		event,
+		project,
+		"Saved",
+		null,
+		"rename",
+	);
+	expect(result.success).toBe(false);
+	expect(mocks.exclusive).toHaveBeenCalledExactlyOnceWith(savedProjectPath, expect.any(String));
+	expect(mocks.write).not.toHaveBeenCalled();
+	expect(mocks.unlink).not.toHaveBeenCalled();
+});
 it("does not write a same-ID copy with independent checkpoint history", async () => {
 	mocks.stat.mockResolvedValue({});
 	mocks.readFile.mockResolvedValue(JSON.stringify(project));

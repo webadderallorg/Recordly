@@ -751,6 +751,23 @@ describe("local media path policy", () => {
 		expect((await loadProjectFromPath(project, undefined, "agent")).success).toBe(false);
 		expect((await loadProjectFromPath(project)).success).toBe(true);
 	});
+	it("skips missing optional audio but rejects local wallpaper paths outside the connected folders", async () => {
+		const { getProjectsDir, loadProjectFromPath } = await import("./manager");
+		const root = await getProjectsDir();
+		const file = path.join(root, "test.recordly");
+		const videoPath = path.join(root, "video.mp4");
+		const wallpaper = path.join(tempPath, "private.jpg");
+		await fs.writeFile(videoPath, "video");
+		await fs.writeFile(wallpaper, "image");
+		const editor = { audioRegions: [{ audioPath: path.join(tempPath, "missing.wav") }] };
+		await fs.writeFile(file, JSON.stringify({ version: 1, videoPath, editor }));
+		expect((await loadProjectFromPath(file, undefined, "agent")).success).toBe(true);
+		await fs.writeFile(
+			file,
+			JSON.stringify({ version: 1, videoPath, editor: { ...editor, wallpaper } }),
+		);
+		expect((await loadProjectFromPath(file, undefined, "agent")).success).toBe(false);
+	});
 	it("loads a valid managed recovery generation without changing the damaged document", async () => {
 		const { getProjectsDir, loadProjectFromPath } = await import("./manager");
 		const { getProjectBackupPath, writeProjectFileAtomically } = await import("./atomicSave");
