@@ -58,6 +58,12 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 		exportSession,
 	} = input;
 	const { audioRegions, clipRegions } = timeline;
+	// Automation saves straight to a known file instead of showing a save dialog.
+	const fixedOutputPath =
+		settings.outputPath ??
+		(smokeExportConfig.enabled && smokeExportConfig.outputPath
+			? smokeExportConfig.outputPath
+			: null);
 	const {
 		exportQuality,
 		exportEncodingMode,
@@ -310,10 +316,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 			saveResult = await window.electronAPI.finalizeExportedVideo({
 				tempPath: result.tempFilePath,
 				fileName,
-				outputPath:
-					smokeExportConfig.enabled && smokeExportConfig.outputPath
-						? smokeExportConfig.outputPath
-						: null,
+				outputPath: fixedOutputPath,
 				captionSidecar: sidecarForThisExport,
 			});
 			if (exportWasCancelled()) {
@@ -336,7 +339,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 			const blobSave = await saveExportBlob(
 				result.blob,
 				fileName,
-				smokeExportConfig.enabled ? smokeExportConfig.outputPath : null,
+				fixedOutputPath,
 				sidecarForThisExport,
 				diagnostics,
 			);

@@ -79,3 +79,6 @@ aside-react/extracted/
 # Local screenshot-generation harnesses; keep private paths out of source PRs.
 tests/ui/hero-frame.capture.spec.ts
 tests/ui/hero-capture.config.ts
+
+# Personal Claude Code settings
+.claude/settings.local.json

@@ -38,7 +38,12 @@ function rendererContentSecurityPolicy(mode: string): Plugin {
 				);
 				const content = [
 					"default-src 'self'",
-					["script-src 'self' 'wasm-unsafe-eval'", ...hashes].join(" "),
+					// 'unsafe-eval' is required by web-demuxer: its Emscripten bindings build
+					// functions with `new Function`, inside a blob worker that inherits this
+					// policy. Without it every MP4 export fails while reading the video.
+					// Drop it once the demuxer worker loads from a file or is built with
+					// DYNAMIC_EXECUTION=0.
+					["script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'", ...hashes].join(" "),
 					"object-src 'none'",
 					"base-uri 'none'",
 					"form-action 'none'",

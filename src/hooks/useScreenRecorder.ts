@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useRecorderCaptureSetup } from "./useRecorderCaptureSetup";
 import { useRecorderClock } from "./useRecorderClock";
 import { useRecorderControls } from "./useRecorderControls";
@@ -55,6 +56,20 @@ type UseScreenRecorderReturn = {
 	setCountdownDelay: (delay: number) => void;
 };
 
+/** Starts a recording when the main process asks (auto-video scripts). */
+function useStartRecordingFromMain(recording: boolean, toggleRecording: () => void) {
+	const latest = useRef({ recording, toggleRecording });
+	latest.current = { recording, toggleRecording };
+	useEffect(
+		() =>
+			window.electronAPI?.onStartRecordingFromMain?.(() => {
+				// toggleRecording ignores the request while starting or finishing.
+				if (!latest.current.recording) latest.current.toggleRecording();
+			}),
+		[],
+	);
+}
+
 export function useScreenRecorder(): UseScreenRecorderReturn {
 	const preferences = useRecorderPreferences();
 	const clock = useRecorderClock();
@@ -74,6 +89,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	useRecorderSubscriptions({ ...context, ...stop });
 	const startup = useRecorderStartup(context);
 	const controls = useRecorderControls({ ...context, ...stop, ...startup });
+	useStartRecordingFromMain(context.recording, controls.toggleRecording);
 	const {
 		recording,
 		restarting,

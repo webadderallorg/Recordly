@@ -8,6 +8,7 @@
 	"window": "윈도우",
 	"help": "도움말",
 	"checkUpdates": "업데이트 확인…",
+	"runAutoVideoScript": "자동 동영상 스크립트 실행…",
 	"showControls": "컨트롤 표시",
 	"stopRecording": "녹화 중지",
 	"open": "열기",
