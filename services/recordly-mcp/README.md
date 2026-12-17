@@ -80,7 +80,7 @@ After recording, open the project and run native auto zoom. Keep click effects a
 - Set `background: true` on both `list_windows` and `start_recording` to include windows on other Spaces. Use the exact application name and verify the target PID, ID and title. No global pointer samples are collected in this mode. The app must keep rendering while hidden. Verify a short test clip first, especially with minimized windows.
 - Drive Recordly with `control_editor` and `edit_timeline`. Other apps need their own background controls. Click the actual controls and log each position relative to the captured window, including press and release times in milliseconds from capture start. Divide x by window width and y by window height. Leave cursor motion and styling to Recordly. Never inject a cursor overlay into the recorded window. After `stop_recording`, use `set_pointer_track` to create a new copy with synthetic pointer motion and clicks.
 
-For Recordly tutorial captures, check the upper-left window buttons against the Home button in a test frame. Open the feature described in the article, operate it, and show the result. If a step would publish content, stop at the confirmation and label that limit. For the blog series use linked padding of 40, native Water Ripple (`water-ripple`) distortion (no drawn rings or tint) and `cursorClickBounce` of 2.5 on the walkthrough project. Review the final export at article width.
+For Recordly tutorial captures, check the upper-left window buttons against the Home button in a test frame. Open the feature described in the article, operate it, and show the result. If a step would publish content, stop at the confirmation and label that limit. For the blog series use linked padding of 40 and `cursorClickBounce` of 2.5 on the walkthrough project. Use native Water Ripple only if the connected tool lists `water-ripple` under `cursorClickEffect`. Otherwise leave click effects off. Review the final export at article width.
 
 ## Timing and drags
 
@@ -98,9 +98,20 @@ For the packaged app, open **Settings → Agents → Other apps** and copy the g
 
 ### Standalone setup from source
 
-Use this repository’s `services/recordly-mcp/server.mjs` or build a separate local copy with `node build.mjs ./out --development` from this directory. A standalone launch has full access to the folders you provide. Keep it separate from managed client configurations.
+A standalone launch has full access to the folders you provide. Keep it separate from managed client configurations.
 
-Install Node.js 22 or newer and run `npm ci --ignore-scripts` in this directory. In your MCP client, use the absolute path to Node as the command. Pass the absolute path to `server.mjs` and then the absolute path to your Projects directory as separate arguments. On macOS the default location is `~/Library/Application Support/Recordly/recordings/Projects`. If you changed the recordings folder, use its Projects subdirectory.
+Use Node.js 22 or newer. To run from source, run `npm ci --ignore-scripts` in `services/recordly-mcp` and use that directory’s `server.mjs`.
+
+To build a separate development copy instead, start at the repository root. The first install provides `esbuild`. On macOS you also need the Swift compiler for window capture.
+
+```sh
+npm ci --ignore-scripts --include=dev
+cd services/recordly-mcp
+npm ci --ignore-scripts
+node build.mjs ./out --development
+```
+
+For this build, use `out/server.mjs`. In your MCP client, use the absolute path to Node as the command. Pass the absolute path to `server.mjs` and then the absolute path to your Projects directory as separate arguments. On macOS the default location is `~/Library/Application Support/Recordly/recordings/Projects`. If you changed the recordings folder, use its Projects subdirectory.
 
 For Codex, use a trusted project's local `.codex/config.toml`. Replace the example paths before starting a new session.
 
