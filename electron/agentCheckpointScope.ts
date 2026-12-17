@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { link, mkdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CheckpointRequest } from "../src/shared/editorAgent";
 import { type CheckpointMedia, checkpoint } from "./agentCheckpoints";
@@ -27,19 +27,30 @@ export async function finishNamedRename(source: string, target: string, current:
 				if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 			}
 		}
-		try {
-			if (!current()) {
-				if (moved) await unlink(to);
-				return false;
-			}
-			await unlink(source).catch((error: NodeJS.ErrnoException) => {
-				if (error.code !== "ENOENT") throw error;
-			});
-		} catch (error) {
-			if (moved) await rm(to, { force: true });
-			throw error;
+		if (!current()) {
+			if (moved) await unlink(to);
+			return false;
 		}
-		if (moved) await unlink(from);
+		if (moved) {
+			try {
+				await unlink(from);
+			} catch (error) {
+				await rm(to, { force: true });
+				throw error;
+			}
+		}
+		if (!current()) {
+			if (moved) await rename(to, from);
+			return false;
+		}
+		try {
+			await unlink(source);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+				if (moved) await rename(to, from);
+				throw error;
+			}
+		}
 		return true;
 	});
 }

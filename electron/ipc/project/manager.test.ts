@@ -742,10 +742,19 @@ describe("local media path policy", () => {
 		expect((await loadProjectFromPath(file)).success).toBe(true);
 	});
 
+	it("rejects an agent open that would approve an external recording without user selection", async () => {
+		const { getProjectsDir, loadProjectFromPath } = await import("./manager");
+		const project = path.join(await getProjectsDir(), "outside.recordly");
+		const videoPath = path.join(tempRoot, "outside.mp4");
+		await fs.writeFile(videoPath, "video");
+		await fs.writeFile(project, JSON.stringify({ version: 1, videoPath, editor: {} }));
+		expect((await loadProjectFromPath(project, undefined, "agent")).success).toBe(false);
+		expect((await loadProjectFromPath(project)).success).toBe(true);
+	});
 	it("loads a valid managed recovery generation without changing the damaged document", async () => {
 		const { getProjectsDir, loadProjectFromPath } = await import("./manager");
 		const { getProjectBackupPath, writeProjectFileAtomically } = await import("./atomicSave");
-		const videoPath = path.join(tempPath, "recover-video.mp4");
+		const videoPath = path.join(await getProjectsDir(), "..", "recover-video.mp4");
 		const projectPath = path.join(await getProjectsDir(), "recover.recordly");
 		const contents = JSON.stringify({ version: 1, videoPath, editor: { wallpaper: "red" } });
 		await fs.writeFile(videoPath, "video");

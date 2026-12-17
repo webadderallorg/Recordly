@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -79,13 +80,15 @@ it("restores approved media across reopen without approving changed or untrusted
 		const project = JSON.stringify([join(dir, "a.recordly"), "A"]);
 		const restored: string[] = [];
 		const media = checkpointMedia(
-			async (file) => (file === videoPath ? realpath(file) : null),
+			async (file) => (file === videoPath || file === audio ? realpath(file) : null),
 			async (file) => {
 				restored.push(file);
 			},
 			() => true,
 		);
 		const id = randomUUID();
+		const audio = join(dir, "music.wav");
+		await writeFile(audio, "audio");
 		const webcam = join(dir, "unapproved.mp4");
 		await writeFile(webcam, "other");
 		await createProjectCheckpoints(dir)(
@@ -94,16 +97,44 @@ it("restores approved media across reopen without approving changed or untrusted
 				project,
 				reviewId: id,
 				label: "video",
-				snapshot: { videoPath, editor: { webcam: { sourcePath: webcam } } },
+				snapshot: {
+					videoPath,
+					editor: {
+						webcam: { sourcePath: webcam },
+						audioRegions: [{ audioPath: audio }],
+					},
+				},
 			},
 			media,
 		);
 		const reopen = () => createProjectCheckpoints(dir)({ op: "restore", project, id }, media);
 		await reopen();
-		expect(restored).toEqual([await realpath(videoPath)]);
+		expect(restored).toEqual([await realpath(videoPath), await realpath(audio)]);
 		await writeFile(videoPath, "changed");
 		await reopen();
-		expect(restored).toHaveLength(1);
+		expect(restored).toEqual([
+			await realpath(videoPath),
+			await realpath(audio),
+			await realpath(audio),
+		]);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+it("restores the old checkpoint key when the active project changes mid-transfer", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "checkpoint-rollback-"));
+	try {
+		const source = join(dir, "a.recordly"),
+			target = join(dir, "b.recordly");
+		await writeFile(source, "{}");
+		const run = createProjectCheckpoints(dir);
+		const project = JSON.stringify([source, "A"]);
+		await run({ op: "save", project, snapshot: {}, label: "before" });
+		const original = await checkpointScopePath(source);
+		expect(await finishNamedRename(source, target, () => existsSync(original))).toBe(false);
+		expect(await run({ op: "list", project })).toHaveLength(1);
+		expect(await run({ op: "list", project: JSON.stringify([target, "A"]) })).toEqual([]);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

@@ -43,6 +43,7 @@ import { canonicalMediaSources } from "./canonicalMediaSources";
 import { encodeComposedThumbnail } from "./composedThumbnail";
 import { createProjectFirstFrameThumbnail } from "./firstFrameThumbnail";
 import { withProjectAccess } from "./projectAccess";
+import { projectAudioPaths } from "./projectAudioPaths";
 import { applyRelinkedProjectMedia, resolveProjectMediaSources } from "./projectMedia";
 import { hasFreshProjectThumbnail } from "./thumbnailFreshness";
 
@@ -656,36 +657,37 @@ async function openProject(projectPath: string, isCurrent: () => boolean, source
 		};
 	}
 	const relinked = applyRelinkedProjectMedia(project, mediaSources);
-	const projectObj = project as Record<string, unknown>;
-	const editorObj = projectObj?.editor as Record<string, unknown> | undefined;
-	const audioTracks = editorObj?.audioTracks as { sourcePath?: unknown }[] | undefined;
-	const audioRegions = editorObj?.audioRegions as { audioPath?: unknown }[] | undefined;
-	const approvedProjectPaths: Array<string | null | undefined> = [
+	const approvedProjectPaths = [
 		mediaSources.videoPath,
 		mediaSources.webcamPath,
+		...projectAudioPaths(project),
 	];
-	if (Array.isArray(audioTracks)) {
-		for (const track of audioTracks) {
-			if (typeof track?.sourcePath === "string") {
-				approvedProjectPaths.push(track.sourcePath);
+	if (source === "agent") {
+		// A saved reference alone cannot authorize a new external file for an agent.
+		const roots = await Promise.all(
+			[await getRecordingsDirPath(), path.join(app.getPath("videos"), "Recordly-Media")].map(
+				(dir) => fs.realpath(dir).catch(() => null),
+			),
+		);
+		for (const value of new Set(approvedProjectPaths)) {
+			if (!value) continue;
+			const file = normalizeVideoSourcePath(value);
+			const target = file && (await fs.realpath(file).catch(() => null));
+			if (
+				!target ||
+				!roots.some((root) => root && isPathInsideDirectory(target, root)) ||
+				!isSupportedLocalMediaPath(target)
+			) {
+				return {
+					success: false,
+					canceled: false,
+					message: "Open this project in Recordly to approve external media.",
+				};
 			}
+			relinked.add(value);
+			if (target !== value) relinked.add(target);
 		}
-	}
-	if (Array.isArray(audioRegions)) {
-		for (const region of audioRegions) {
-			if (typeof region?.audioPath === "string") {
-				approvedProjectPaths.push(region.audioPath);
-			}
-		}
-	}
-	// Deleted audio can still be restored by undo after the project is reopened.
-	const history = projectObj.history as { version?: unknown; values?: unknown } | undefined;
-	if (history?.version === 1 && Array.isArray(history.values)) {
-		for (const value of history.values) {
-			if (value && typeof value === "object" && typeof value.audioPath === "string") {
-				approvedProjectPaths.push(value.audioPath);
-			}
-		}
+		approvedProjectPaths.push(...relinked);
 	}
 	if (!isCurrent()) return { success: false, canceled: true };
 	await rememberRecentProject(normalizedPath);

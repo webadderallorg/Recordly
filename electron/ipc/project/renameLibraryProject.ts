@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
-
 import { queueProjectWrite } from "./atomicSave";
+import { withProjectAccess } from "./projectAccess";
 
 type ProjectSidecar = string | string[] | { paths: string[]; kind: "preview" | "checkpoint" };
 
@@ -35,7 +35,9 @@ export async function renameLibraryProject(
 	if (target === source) return target;
 	// A concurrent autosave replaces the source atomically. Keep its timestamp,
 	// contents and removal in the same queue as those replacements.
-	return queueProjectWrite(source, () => moveProject(source, target, sidecars));
+	return queueProjectWrite(source, () =>
+		withProjectAccess("rename", target, () => moveProject(source, target, sidecars)),
+	);
 }
 
 async function moveProject(

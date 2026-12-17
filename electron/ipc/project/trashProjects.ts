@@ -1,7 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { checkpointScopePath } from "../../agentCheckpointScope";
-import { getProjectBackupPaths } from "./atomicSave";
+import { getProjectBackupPaths, queueProjectWrite } from "./atomicSave";
+import { withProjectAccess } from "./projectAccess";
 
 type Dependencies = {
 	list: () => Promise<{ entries: Array<{ path: string }> }>;
@@ -25,14 +26,18 @@ export async function trashLibraryProjects(paths: unknown, deps: Dependencies) {
 	const errors: string[] = [];
 	for (const projectPath of selected) {
 		try {
-			await deps.trash(projectPath);
-			deleted.push(projectPath);
-			errors.push(...(await trashProjectRecovery(projectPath, deps.trash)));
-			for (const sidecar of deps.thumbnailPaths
-				? await deps.thumbnailPaths(projectPath)
-				: [await deps.thumbnailPath(projectPath)]) {
-				await trashSidecar(sidecar, deps.trash, errors);
-			}
+			await withProjectAccess("trash", projectPath, () =>
+				queueProjectWrite(projectPath, async () => {
+					await deps.trash(projectPath);
+					deleted.push(projectPath);
+					errors.push(...(await trashProjectRecovery(projectPath, deps.trash)));
+					for (const sidecar of deps.thumbnailPaths
+						? await deps.thumbnailPaths(projectPath)
+						: [await deps.thumbnailPath(projectPath)]) {
+						await trashSidecar(sidecar, deps.trash, errors);
+					}
+				}),
+			);
 		} catch {
 			errors.push(`Could not trash ${path.basename(projectPath)}`);
 		}

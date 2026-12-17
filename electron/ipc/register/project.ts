@@ -9,7 +9,11 @@ import { buildMediaUrl, getMediaServerBaseUrl, inspectMediaPreview } from "../..
 import { nativeT } from "../../nativeI18n";
 import { isTrustedRenderer } from "../../trustedRenderer";
 import { LEGACY_PROJECT_FILE_EXTENSIONS, PROJECT_FILE_EXTENSION } from "../constants";
-import { getProjectBackupPaths, writeProjectFileAtomically } from "../project/atomicSave";
+import {
+	createProjectFileExclusively,
+	getProjectBackupPaths,
+	writeProjectFileAtomically,
+} from "../project/atomicSave";
 import { canonicalMediaSources } from "../project/canonicalMediaSources";
 import { createUntitledProject } from "../project/createUntitledProject";
 import {
@@ -743,19 +747,31 @@ export function registerProjectHandlers() {
 							})()
 						: ensureProjectDataHasProjectId(projectData);
 
-				const overwriteCheck = await ensureNamedProjectSaveDoesNotOverwriteDifferentProject(
-					targetProjectPath,
-					preparedProject.projectData,
-					activeProjectPath,
-				);
-				if (!overwriteCheck.success) {
-					return overwriteCheck;
+				// Filesystem copies can share a document ID, but own independent checkpoints.
+				const renaming =
+					isSavingToDifferentPath && activeProjectPath && namedSaveMode === "rename";
+				const contents = JSON.stringify(preparedProject.projectData, null, 2);
+				if (renaming) {
+					try {
+						await fs.stat(await checkpointScopePath(targetProjectPath));
+						return {
+							success: false,
+							message: "A different project already uses this name",
+						};
+					} catch (error) {
+						if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+					}
+					await createProjectFileExclusively(targetProjectPath, contents);
+				} else {
+					const overwriteCheck =
+						await ensureNamedProjectSaveDoesNotOverwriteDifferentProject(
+							targetProjectPath,
+							preparedProject.projectData,
+							activeProjectPath,
+						);
+					if (!overwriteCheck.success) return overwriteCheck;
+					await writeProjectFileAtomically(targetProjectPath, contents);
 				}
-
-				await writeProjectFileAtomically(
-					targetProjectPath,
-					JSON.stringify(preparedProject.projectData, null, 2),
-				);
 				let warning = await updateSavedProjectLibrary(targetProjectPath, thumbnailDataUrl);
 
 				// A newer session may have reopened the source while this save was pending.

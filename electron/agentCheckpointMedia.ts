@@ -5,6 +5,7 @@ import {
 	rememberApprovedLocalReadPath,
 	resolveApprovedLocalMediaPath,
 } from "./ipc/project/manager";
+import { projectAudioPaths } from "./ipc/project/projectAudioPaths";
 import { isSupportedLocalMediaPath } from "./mediaTypes";
 
 function sources(snapshot: unknown) {
@@ -12,9 +13,13 @@ function sources(snapshot: unknown) {
 		videoPath?: unknown;
 		editor?: { webcam?: { sourcePath?: unknown } };
 	};
-	return [project?.videoPath, project?.editor?.webcam?.sourcePath].filter(
-		(file): file is string => typeof file === "string" && path.isAbsolute(file),
-	);
+	return [
+		...new Set([
+			project?.videoPath,
+			project?.editor?.webcam?.sourcePath,
+			...projectAudioPaths(snapshot),
+		]),
+	].filter((file): file is string => typeof file === "string" && path.isAbsolute(file));
 }
 
 async function identity(file: string) {

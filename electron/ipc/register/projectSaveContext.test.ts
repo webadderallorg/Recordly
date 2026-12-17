@@ -49,6 +49,7 @@ vi.mock("node:fs/promises", () => ({
 }));
 vi.mock("../project/atomicSave", () => ({
 	queueProjectWrite: (_path: string, work: () => Promise<unknown>) => work(),
+	createProjectFileExclusively: mocks.write,
 	writeProjectFileAtomically: mocks.write,
 	getProjectBackupPath: (value: string) => `${value}.backup`,
 	getProjectBackupPaths: (value: string) => [`${value}.backup`, `${value}.bak`],
@@ -163,6 +164,20 @@ it.each([
 	expect(mocks.thumbnail).toHaveBeenCalled();
 });
 
+it("does not write a same-ID copy with independent checkpoint history", async () => {
+	mocks.stat.mockResolvedValue({});
+	mocks.readFile.mockResolvedValue(JSON.stringify(project));
+	const result = await handlers.get("save-project-file-named")!(
+		event,
+		project,
+		"Saved",
+		null,
+		"rename",
+	);
+	expect(result.success).toBe(false);
+	expect(mocks.write).not.toHaveBeenCalled();
+	expect(mocks.unlink).not.toHaveBeenCalled();
+});
 it("adopts a renamed project when retiring its previous history entry fails", async () => {
 	mocks.saveRecent.mockRejectedValueOnce(new Error("History unavailable"));
 	const result = await handlers.get("save-project-file-named")!(

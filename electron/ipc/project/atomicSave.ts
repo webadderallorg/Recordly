@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 
 const pendingWrites = new Map<string, Promise<unknown>>();
 const PROJECT_IDENTITY_TIMEOUT_MS = 5000;
@@ -375,6 +376,23 @@ async function commitProjectFile(projectPath: string, contents: string): Promise
 			fs.rm(backupTemporaryPath, { force: true }).catch(() => undefined),
 		]);
 	}
+}
+
+// Named renames must never replace a copy that appeared after the name check.
+export function createProjectFileExclusively(projectPath: string, contents: string) {
+	return queueProjectWrite(projectPath, async () => {
+		const folder = path.dirname(projectPath);
+		const temporary = createTemporaryPath(folder, "project");
+		try {
+			await writeSyncedTemporaryFile(temporary, contents, 0o600);
+			await linkOrCopyExclusive(temporary, projectPath);
+			await syncParentDirectory(folder);
+		} finally {
+			await fs
+				.rm(temporary, { force: true })
+				.catch((error) => console.warn("Could not retire project staging file", error));
+		}
+	});
 }
 
 export async function writeProjectFileAtomically(
