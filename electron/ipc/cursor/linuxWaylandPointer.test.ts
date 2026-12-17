@@ -354,3 +354,21 @@ it("keeps an overlapping mouse hold open past the end of a tap", () => {
 		[1, false, 250, 100],
 	]);
 });
+
+it("does not replay a touch over a physical click from a previous batch", () => {
+	const onButton = vi.fn(() => true);
+	const { device, flush } = createWaylandButtonRouter(
+		{ onButton, isCurrentPress: () => true },
+		() => false,
+	);
+	const mouse = device("mouse");
+	mouse({ kind: "button", button: 1, pressed: true }, 150);
+	mouse({ kind: "button", button: 1, pressed: false }, 175);
+	flush();
+	device("pad")({ kind: "tap", button: 1 }, 100, 190);
+	flush();
+	expect(onButton.mock.calls).toEqual([
+		[1, true, 150, 150],
+		[1, false, 175, 150],
+	]);
+});

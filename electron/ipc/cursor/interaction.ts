@@ -8,6 +8,7 @@ import {
 	interactionCaptureCleanup,
 	isCursorCaptureActive,
 	lastLeftClick,
+	portalMonitorActive,
 	setHasLoggedInteractionHookFailure,
 	setInteractionCaptureCleanup,
 	setLastLeftClick,
@@ -295,7 +296,7 @@ export async function startInteractionCapture() {
 	}
 
 	if (process.platform === "linux" && isLikelyLinuxWaylandSession(process.env)) {
-		if (isLinuxWaylandPointerCaptureAvailable()) {
+		if (portalMonitorActive && isLinuxWaylandPointerCaptureAvailable()) {
 			stopInteractionCapture();
 			setInteractionCaptureCleanup(
 				startLinuxWaylandPointerCapture({

@@ -18,7 +18,13 @@ import { RecordingOwnerRecovery } from "../recording/ownerRecovery";
 import { RecordingProcessGuard } from "../recording/processGuard";
 import { RecordingSessionLock } from "../recording/sessionLock";
 import { WindowsRecordingFinalizer } from "../recording/windowsFinalizer";
-import { setPortalWindow, setWindowsPendingVideoPath, windowsPendingVideoPath } from "../state";
+import {
+	clearPortalPicker,
+	consumePortalPicker,
+	reservePortalPicker,
+	setWindowsPendingVideoPath,
+	windowsPendingVideoPath,
+} from "../state";
 
 export function registerRecordingHandlers(
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void,
@@ -32,8 +38,10 @@ export function registerRecordingHandlers(
 	ipcMain.handle("reserve-recording-session", (event) => {
 		if (!isTrustedRenderer(event)) throw new Error("Untrusted recording caller");
 		const token = randomUUID();
+		const success = sessionLock.reserve(event.sender, token);
+		if (success && process.platform === "linux") reservePortalPicker(event.sender.id);
 		return {
-			success: sessionLock.reserve(event.sender, token),
+			success,
 			token,
 			message: "Another recording session is already starting or active.",
 		};
@@ -100,13 +108,18 @@ export function registerRecordingHandlers(
 	});
 	ipcMain.handle(
 		"set-recording-state",
-		(event, recording: boolean, startedAtMs?: unknown, portalWindow?: unknown) => {
+		(event, recording: boolean, startedAtMs?: unknown, portalMonitor?: unknown) => {
 			if (!isTrustedRenderer(event) || typeof recording !== "boolean")
 				throw new Error("Invalid recording state caller");
 			if (process.platform === "linux") {
 				if (sessionLock.isOwnedByAnother(event.sender.id))
 					throw new Error("Invalid recording state caller");
-				if (recording) setPortalWindow(portalWindow === true);
+				if (recording)
+					consumePortalPicker(
+						event.sender.id,
+						sessionLock.isOwnedBy(event.sender.id) && portalMonitor === true,
+					);
+				else clearPortalPicker();
 			}
 			setRecordingState(
 				recording,

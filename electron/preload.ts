@@ -733,8 +733,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	},
 	beginWindowsRecordingCursorCapture: () =>
 		ipcRenderer.invoke("begin-windows-recording-cursor-capture"),
-	setRecordingState: (recording: boolean, startedAtMs?: number, portalWindow?: boolean) => {
-		return ipcRenderer.invoke("set-recording-state", recording, startedAtMs, portalWindow);
+	setRecordingState: (recording: boolean, startedAtMs?: number, portalMonitor?: boolean) => {
+		return ipcRenderer.invoke("set-recording-state", recording, startedAtMs, portalMonitor);
 	},
 	setCursorScale: (scale: number) => {
 		return ipcRenderer.invoke("set-cursor-scale", scale);

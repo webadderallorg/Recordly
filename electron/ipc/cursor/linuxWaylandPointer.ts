@@ -398,6 +398,9 @@ export function createWaylandButtonRouter(
 		PointerButton,
 		{ devices: Set<string>; down: number; latestRelease: number }
 	>();
+	// A touch is recognized only on lift. Prefer an already recorded
+	// physical click if it overlapped a touch completed in a later batch.
+	const lastRelease = new Map<PointerButton, number>();
 	const dispatch = (device: string, button: PointerButton, pressed: boolean, eventMs: number) => {
 		if (stopped()) return;
 		const owners = held.get(button);
@@ -408,11 +411,13 @@ export function createWaylandButtonRouter(
 			current.latestRelease = Math.max(current.latestRelease, eventMs);
 			if (!current.devices.size) {
 				held.delete(button);
+				lastRelease.set(button, current.latestRelease);
 				handlers.onButton(button, false, current.latestRelease, current.down);
 			}
 			return;
 		}
 		if (!handlers.isCurrentPress(eventMs)) return;
+		if (device.endsWith(":tap") && eventMs < (lastRelease.get(button) ?? 0)) return;
 		if (current) {
 			if (handlers.canJoinPress?.() !== false) current.devices.add(device);
 			return;

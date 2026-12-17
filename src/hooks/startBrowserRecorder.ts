@@ -177,6 +177,7 @@ export async function startBrowserRecorder(
 	}
 
 	let {
+		displaySurface,
 		width = DEFAULT_WIDTH,
 		height = DEFAULT_HEIGHT,
 		frameRate = TARGET_FRAME_RATE,
@@ -355,7 +356,7 @@ export async function startBrowserRecorder(
 		webcamStartTime.current === null ? 0 : webcamStartTime.current - clockStartedAt;
 	setRecording(true);
 	try {
-		if (portalStart && videoTrack.getSettings().displaySurface === "window")
+		if (portalStart && displaySurface === "monitor")
 			await window.electronAPI?.setRecordingState(true, clockStartedAt, true);
 		else if (portalStart) await window.electronAPI?.setRecordingState(true, clockStartedAt);
 		else await window.electronAPI?.setRecordingState(true);

@@ -21,7 +21,6 @@ import {
 	linuxCursorScreenPoint,
 	pendingCursorSamples,
 	portalDisplayId,
-	portalWindow,
 	selectedSource,
 	selectedWindowBounds,
 	setActiveCursorSamples,
@@ -232,7 +231,7 @@ export function isCurrentWaylandEvent(eventMs: number) {
 
 function capturedDisplay() {
 	const portal = selectedSource?.id === LINUX_PORTAL_SCREEN_SOURCE_ID;
-	if (portal && portalWindow) return null;
+
 	const id = portal ? portalDisplayId : selectedSource?.display_id;
 	if (!id && !portal) return null;
 	const displays = getScreen().getAllDisplays();

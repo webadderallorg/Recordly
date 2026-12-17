@@ -133,16 +133,38 @@ export type { CursorInteractionType, CursorTelemetryPoint };
 // TypeScript exported `let` can be reassigned by the owning module but importers
 // cannot assign to them directly. Provide simple setters for cross-module writes.
 
-export let portalWindow = false;
-export function setPortalWindow(value: boolean) {
-	portalWindow = value;
+// Bind the HUD picker result to one recording startup. The next picker
+// request cannot redirect an active reader.
+let pendingPortal: { owner: number; display: string | null; ready: boolean } | null = null;
+export let portalMonitorActive = false;
+export function reservePortalPicker(owner: number) {
+	pendingPortal = { owner, display: null, ready: false };
+}
+export function beginPortalPicker(owner: number) {
+	if (pendingPortal?.owner !== owner) return;
+	const request = { owner, display: null as string | null, ready: false };
+	pendingPortal = request;
+	return (display: string | null) => {
+		if (pendingPortal === request) {
+			request.display = display;
+			request.ready = true;
+		}
+	};
+}
+export function consumePortalPicker(owner: number, monitor: boolean) {
+	const request = pendingPortal;
+	pendingPortal = null;
+	portalMonitorActive = Boolean(monitor && request?.ready && request.owner === owner);
+	portalDisplayId = portalMonitorActive ? (request?.display ?? null) : null;
+}
+export function clearPortalPicker() {
+	pendingPortal = null;
+	portalMonitorActive = false;
+	portalDisplayId = null;
 }
 export let portalDisplayId: string | null = null;
-export function setPortalDisplayId(id: string | null) {
-	portalDisplayId = id;
-}
 export function setSelectedSource(v: SelectedSource | null) {
-	portalWindow = false;
+	portalMonitorActive = false;
 	portalDisplayId = null;
 	selectedSource = v;
 }

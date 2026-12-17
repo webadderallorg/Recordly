@@ -37,13 +37,17 @@ vi.mock("../utils", () => ({
 
 import {
 	activeCursorSamples,
+	beginPortalPicker,
+	clearPortalPicker,
+	consumePortalPicker,
+	portalDisplayId,
+	portalMonitorActive,
+	reservePortalPicker,
 	setActiveCursorSamples,
 	setCursorCaptureStartTimeMs,
 	setIsCursorCaptureActive,
 	setLinuxCursorScreenPoint,
 	setPendingCursorSamples,
-	setPortalDisplayId,
-	setPortalWindow,
 	setSelectedSource,
 	setSelectedWindowBounds,
 	setWindowsNativeCaptureActive,
@@ -128,6 +132,7 @@ describe("Windows window cursor coordinates", () => {
 });
 
 it("normalizes a Linux screen cursor in the selected display's DIP coordinates", () => {
+	vi.stubEnv("XDG_SESSION_TYPE", "x11");
 	const platform = process.platform;
 	Object.defineProperty(process, "platform", { value: "linux" });
 	setSelectedSource({ id: "screen:1:0", name: "Left display", display_id: "2" });
@@ -146,6 +151,7 @@ it("normalizes a Linux screen cursor in the selected display's DIP coordinates",
 		cursor.mockReturnValue({ x: -1152, y: 216 });
 		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.25, cy: 0.25 });
 	} finally {
+		vi.unstubAllEnvs();
 		vi.mocked(getScreen).mockReset();
 		Object.defineProperty(process, "platform", { value: platform });
 		setSelectedSource(null);
@@ -153,6 +159,32 @@ it("normalizes a Linux screen cursor in the selected display's DIP coordinates",
 	}
 });
 
+function setPortalDisplayId(id: string | null) {
+	reservePortalPicker(1);
+	beginPortalPicker(1)?.(id);
+	consumePortalPicker(1, true);
+}
+it("binds the monitor only to the latest picker for the reserved HUD", () => {
+	try {
+		reservePortalPicker(1);
+		expect(beginPortalPicker(2)).toBeUndefined();
+		const late = beginPortalPicker(1);
+		beginPortalPicker(1)?.("2");
+		late?.("1");
+		consumePortalPicker(1, true);
+		expect(portalMonitorActive).toBe(true);
+		expect(portalDisplayId).toBe("2");
+		late?.("1");
+		expect(portalDisplayId).toBe("2");
+		reservePortalPicker(1);
+		beginPortalPicker(1)?.("3");
+		consumePortalPicker(1, false);
+		expect(portalMonitorActive).toBe(false);
+		expect(portalDisplayId).toBeNull();
+	} finally {
+		clearPortalPicker();
+	}
+});
 it("uses the Wayland compositor cursor, already in DIP, for a whole display", () => {
 	const platform = process.platform;
 	Object.defineProperty(process, "platform", { value: "linux" });
@@ -192,7 +224,7 @@ it("uses the Wayland compositor cursor, already in DIP, for a whole display", ()
 		sampleCursorPoint();
 		expect(activeCursorSamples).toHaveLength(count);
 		setLinuxCursorScreenPoint({ x: 1366, y: 192, space: "dip", updatedAt: Date.now() });
-		setPortalWindow(true);
+		setPortalDisplayId(null);
 		expect(isWaylandPressInCapture()).toBe(false);
 		expect(getNormalizedCursorPoint()).toBeNull();
 	} finally {

@@ -53,7 +53,7 @@ import {
 	installAppProcessDiagnostics,
 } from "./ipc/register/exportDiagnostics";
 import { resolveDisplayMediaSource } from "./ipc/register/sourceMapping";
-import { setPortalDisplayId } from "./ipc/state";
+import { beginPortalPicker } from "./ipc/state";
 import { validateAppLocaleRequest } from "./localeIpc";
 import { ensureMediaServer } from "./mediaServer";
 import { nativeT, setNativeLocale } from "./nativeI18n";
@@ -1596,17 +1596,25 @@ app.whenReady().then(async () => {
 			// resolves, before recording-state-changed is emitted.
 			beginHudCaptureProtection();
 
+			const acceptPortal =
+				requestingWebContents && process.platform === "linux"
+					? beginPortalPicker(requestingWebContents.id)
+					: undefined;
+			let pickedDisplay: string | null = null;
 			video = await resolveDisplayMediaSource({
 				platform: process.platform,
 				env: process.env,
 				selectedSourceId: getSelectedSourceId(),
-				onPortalDisplay: setPortalDisplayId,
+				onPortalDisplay: (id) => {
+					pickedDisplay = id;
+				},
 				getSources: () =>
 					desktopCapturer.getSources({
 						types: ["screen", "window"],
 						thumbnailSize: { width: 0, height: 0 },
 					}),
 			});
+			if (video) acceptPortal?.(pickedDisplay);
 		} catch (error) {
 			console.error("setDisplayMediaRequestHandler error:", error);
 			video = null;
