@@ -70,13 +70,16 @@ function contentHash(contents: string): string {
 export async function readProjectFileWithRecovery<T>(
 	projectPath: string,
 	parse: (contents: string) => T,
+	readRegularFile?: (file: string) => Promise<string>,
 ): Promise<{ project: T; recovered: boolean; contents: string; primaryHash: string | null }> {
 	return queueProjectWrite(projectPath, async () => {
 		const key = await getProjectStorageKey(projectPath);
 		let primary: string | null = null;
 		let primaryError: unknown;
 		try {
-			primary = await fs.readFile(projectPath, "utf-8");
+			primary = readRegularFile
+				? await readRegularFile(projectPath)
+				: await fs.readFile(projectPath, "utf-8");
 			const project = parse(primary);
 			recoveredGenerations.delete(key);
 			return {
@@ -86,6 +89,9 @@ export async function readProjectFileWithRecovery<T>(
 				primaryHash: contentHash(primary),
 			};
 		} catch (error) {
+			// Restricted opens require a readable regular primary. Recovery
+			// remains available for malformed contents, never for a rejected path.
+			if (readRegularFile && primary === null) throw error;
 			primaryError = error;
 			// Never bypass filesystem access failures by opening another path.
 			const code = (error as NodeJS.ErrnoException).code;
@@ -93,7 +99,9 @@ export async function readProjectFileWithRecovery<T>(
 		}
 		for (const backupPath of await getProjectBackupPaths(projectPath)) {
 			try {
-				const contents = await fs.readFile(backupPath, "utf-8");
+				const contents = readRegularFile
+					? await readRegularFile(backupPath)
+					: await fs.readFile(backupPath, "utf-8");
 				const project = parse(contents);
 				recoveredGenerations.set(key, {
 					primaryHash: primary === null ? null : contentHash(primary),

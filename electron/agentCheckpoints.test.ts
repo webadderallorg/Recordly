@@ -212,3 +212,35 @@ it.each([
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+it("lists healthy checkpoints while another review cannot publish", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "review-"));
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const project = "read-only",
+			reviewId = randomUUID(),
+			attemptId = randomUUID();
+		const save = { project, op: "save" as const, label: "Healthy", snapshot: { padding: 2 } };
+		await checkpoint(dir, save);
+		await checkpoint(dir, { ...save, label: "Interrupted", reviewId, attemptId });
+		const denied = Object.assign(Error("Read only"), { code: "EACCES" });
+		vi.mocked(link)
+			.mockRejectedValueOnce(denied)
+			.mockRejectedValueOnce(denied)
+			.mockRejectedValueOnce(denied);
+		await expect(
+			checkpoint(dir, { op: "accept_attempt", project, reviewId, attemptId }),
+		).rejects.toThrow(denied);
+		expect(await checkpoint(dir, { project, op: "list" })).toMatchObject([
+			{ label: "Healthy" },
+		]);
+		expect(warn).toHaveBeenCalledWith("Checkpoint publication deferred", reviewId, denied);
+		await expect(checkpoint(dir, { op: "restore", project, id: reviewId })).rejects.toThrow(
+			denied,
+		);
+		expect(await checkpoint(dir, { project, op: "list" })).toHaveLength(2);
+	} finally {
+		warn.mockRestore();
+		await rm(dir, { recursive: true, force: true });
+	}
+});

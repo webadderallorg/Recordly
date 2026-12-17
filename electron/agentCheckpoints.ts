@@ -56,11 +56,17 @@ async function runCheckpoint(dir: string, request: CheckpointRequest) {
 			for (const entry of await readdir(folder, { withFileTypes: true })) {
 				if (!entry.isFile()) continue;
 				const match = /^([a-f0-9-]{36})\.json\.[a-f0-9-]{36}\.accepted$/.exec(entry.name);
-				if (match && (!id || match[1] === id))
+				if (!match || (id && match[1] !== id)) continue;
+				try {
 					await publishAccepted(
 						path.join(folder, entry.name),
 						path.join(folder, match[1] + ".json"),
 					);
+				} catch (error) {
+					if (request.op !== "list") throw error;
+					// A read-only folder can still contain healthy recovery points.
+					console.warn("Checkpoint publication deferred", match[1], error);
+				}
 			}
 		}
 	}

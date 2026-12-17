@@ -1154,7 +1154,10 @@ interface Window {
 			}>;
 			error?: string;
 		}>;
-		openProjectFileAtPath: (filePath: string) => Promise<{
+		openProjectFileAtPath: (
+			filePath: string,
+			source?: "agent",
+		) => Promise<{
 			success: boolean;
 			path?: string;
 			project?: unknown;

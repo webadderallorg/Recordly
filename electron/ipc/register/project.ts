@@ -1075,9 +1075,9 @@ export function registerProjectHandlers() {
 		}
 	});
 
-	handle("open-project-file-at-path", async (_, filePath: string) => {
+	handle("open-project-file-at-path", async (_, filePath: string, source?: "agent") => {
 		try {
-			return await loadProjectFromPath(filePath);
+			return await loadProjectFromPath(filePath, undefined, source);
 		} catch (error) {
 			console.error("Failed to open project file at path:", error);
 			return {

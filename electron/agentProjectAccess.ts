@@ -1,4 +1,5 @@
-import { lstat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open } from "node:fs/promises";
 import path from "node:path";
 export function isAgentProjectName(name: unknown): name is string {
 	return typeof name === "string" && /^[^/\\:\p{Cc}]+\.recordly$/iu.test(name);
@@ -24,4 +25,23 @@ export async function checkAgentProject(
 		isAgentProjectName(path.basename(current)) &&
 		(await lstat(current)).isFile()
 	);
+}
+
+// Run inside the project queue after any renderer prompts. The earlier
+// socket check cannot protect a later pathname-based read.
+export async function readAgentProjectFile(file: string) {
+	const entry = await lstat(file, { bigint: true });
+	if (!entry.isFile()) throw Error("Expected a regular project file.");
+	const handle = await open(
+		file,
+		constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+	);
+	try {
+		const actual = await handle.stat({ bigint: true });
+		if (!actual.isFile() || actual.ino !== entry.ino || actual.dev !== entry.dev)
+			throw Error("Project replaced while opening.");
+		return await handle.readFile("utf8");
+	} finally {
+		await handle.close();
+	}
 }

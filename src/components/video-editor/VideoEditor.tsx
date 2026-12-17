@@ -342,7 +342,7 @@ function VideoEditorContent() {
 		controller: projectController,
 		presets,
 		playing: isPlaying,
-		open: projectController.openActions.handleOpenProjectFromLibrary,
+		open: (path) => projectController.openActions.handleOpenProjectFromLibrary(path, "agent"),
 		showPanel: (panel) => {
 			if (panel === "export") exportController.dialogActions.handleOpenExportDropdown();
 			else if (panel === "close_export") exportSession.setShowExportDropdown(false);

@@ -5,6 +5,7 @@ import path from "node:path";
 import { app } from "electron";
 import { isLoadableProjectData } from "../../../src/shared/projectVersion";
 import type { ProjectPreviewData } from "../../../src/types/projectPreview";
+import { isAgentProjectName, readAgentProjectFile } from "../../agentProjectAccess";
 import { RECORDINGS_DIR, USER_DATA_PATH } from "../../appPaths";
 import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
 import { isSupportedLocalMediaPath } from "../../mediaTypes";
@@ -590,20 +591,34 @@ export async function readProjectPreview(projectPath: string): Promise<ProjectPr
 	};
 }
 
-export async function loadProjectFromPath(projectPath: string, isCurrent = () => true) {
-	return withProjectAccess("open", () => openProject(projectPath, isCurrent));
+export async function loadProjectFromPath(
+	projectPath: string,
+	isCurrent = () => true,
+	source?: "agent",
+) {
+	return withProjectAccess("open", () => openProject(projectPath, isCurrent, source));
 }
 
-async function openProject(projectPath: string, isCurrent: () => boolean) {
+async function openProject(projectPath: string, isCurrent: () => boolean, source?: "agent") {
 	const normalizedPath = normalizePath(projectPath);
 	let project: unknown;
 	let recovered = false;
 	try {
-		const result = await readProjectFileWithRecovery(normalizedPath, (contents) => {
-			const parsed = parseJsonWithByteOrderMark(contents);
-			if (!isLoadableProjectData(parsed)) throw new Error("Invalid project file format");
-			return parsed;
-		});
+		if (
+			source === "agent" &&
+			(path.dirname(normalizedPath) !== normalizePath(await getProjectsDirPath()) ||
+				!isAgentProjectName(path.basename(normalizedPath)))
+		)
+			throw Error("Expected a project in the connected library.");
+		const result = await readProjectFileWithRecovery(
+			normalizedPath,
+			(contents) => {
+				const parsed = parseJsonWithByteOrderMark(contents);
+				if (!isLoadableProjectData(parsed)) throw new Error("Invalid project file format");
+				return parsed;
+			},
+			source === "agent" ? readAgentProjectFile : undefined,
+		);
 		project = result.project;
 		recovered = result.recovered;
 	} catch (error) {

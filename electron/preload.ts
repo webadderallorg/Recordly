@@ -1075,8 +1075,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	listProjectFiles: () => {
 		return invokeWithDiagnostics("list-project-files");
 	},
-	openProjectFileAtPath: (filePath: string) => {
-		return invokeWithDiagnostics("open-project-file-at-path", filePath);
+	openProjectFileAtPath: (filePath: string, source?: "agent") => {
+		return invokeWithDiagnostics("open-project-file-at-path", filePath, source);
 	},
 	relinkProjectRecording: (filePath: string) => {
 		return invokeWithDiagnostics("relink-project-recording", filePath);
