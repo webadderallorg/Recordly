@@ -476,6 +476,21 @@ describe("legacy motion preset compatibility", () => {
 		expect(result.zoomInDurationMs).toBe(preset.zoomInDurationMs);
 		expect(result.zoomOutDurationMs).toBe(preset.zoomOutDurationMs);
 	});
+	it.each([
+		"focused",
+		"smooth",
+	] as const)("keeps timed pointer paths on reload with %s zoom", (id) => {
+		const preset = CURSOR_MOTION_PRESETS[id];
+		const saved = normalizeProjectEditor({
+			...preset,
+			cursorSmoothing: 0,
+			cursorClickBounce: 0,
+		});
+		const reopened = normalizeProjectEditor(saved);
+		expect(reopened.cursorSmoothing).toBe(0);
+		expect(reopened.cursorClickBounce).toBe(0);
+		expect(reopened.zoomInDurationMs).toBe(preset.zoomInDurationMs);
+	});
 	const legacySmooth = {
 		zoomInDurationMs: 1522.575,
 		zoomOutDurationMs: 1015.05,

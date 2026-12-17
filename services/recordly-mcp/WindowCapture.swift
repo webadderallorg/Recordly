@@ -69,6 +69,7 @@ final class Camera {
 }
 
 struct CaptureReceipt: Encodable {
+  let captureStartUnixMs: Int
   let durationMs: Int
   let webcamOffsetMs: Int?
   let audioTracks: Int
@@ -76,7 +77,29 @@ struct CaptureReceipt: Encodable {
   let systemAudio: Bool
 }
 
-final class Recorder: NSObject, SCRecordingOutputDelegate, SCStreamDelegate {
+final class Recorder: NSObject, SCRecordingOutputDelegate, SCStreamDelegate, SCStreamOutput {
+  // The first complete screen sample is on the host clock. Delegate delivery
+  // and the helper's stdout can both lag behind it under load.
+  private let firstFrame = AsyncStream<Double>.makeStream()
+  private var sentFrame = false // only used on the serial screen sample queue
+  func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
+              of type: SCStreamOutputType) {
+    guard !sentFrame, type == .screen, sample.isValid, sample.imageBuffer != nil,
+          let frames = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+            as? [[SCStreamFrameInfo: Any]],
+          let status = frames.first?[.status] as? Int, status == SCFrameStatus.complete.rawValue,
+          sample.presentationTimeStamp.isNumeric else { return }
+    sentFrame = true
+    firstFrame.continuation.yield(sample.presentationTimeStamp.seconds)
+    firstFrame.continuation.finish()
+  }
+
+  func firstFrameTime() async throws -> Double {
+    var times = firstFrame.stream.makeAsyncIterator()
+    guard let start = await times.next() else { throw WindowCapture.Failure.recordingFailed }
+    return start
+  }
+
   let events = AsyncStream<String>.makeStream()
 
   func recordingOutputDidStartRecording(_ output: SCRecordingOutput) {
@@ -86,9 +109,11 @@ final class Recorder: NSObject, SCRecordingOutputDelegate, SCStreamDelegate {
     events.continuation.yield("finished")
   }
   func recordingOutput(_ output: SCRecordingOutput, didFailWithError error: Error) {
+    firstFrame.continuation.finish()
     events.continuation.yield("failed")
   }
   func stream(_ stream: SCStream, didStopWithError error: Error) {
+    firstFrame.continuation.finish()
     events.continuation.yield("failed")
   }
 }
@@ -176,6 +201,8 @@ struct WindowCapture {
     let recorder = Recorder()
     let stream = SCStream(filter: filter, configuration: config, delegate: recorder)
     let output = SCRecordingOutput(configuration: file, delegate: recorder)
+    try stream.addStreamOutput(recorder, type: .screen,
+                               sampleHandlerQueue: DispatchQueue(label: "recordly.capture.clock"))
     try stream.addRecordingOutput(output)
     var camera: Camera?
     if flags.contains("--webcam") {
@@ -186,9 +213,13 @@ struct WindowCapture {
     try await stream.startCapture()
     var events = recorder.events.stream.makeAsyncIterator()
     guard await events.next() == "started" else { throw Failure.recordingFailed }
-    let start = CACurrentMediaTime()
+    let start = try await recorder.firstFrameTime()
+    let epochMs = Int(((Date().timeIntervalSince1970 - (CACurrentMediaTime() - start)) * 1000).rounded())
     let cameraStart = try await camera?.start()
-    FileHandle.standardOutput.write(Data("ready\n".utf8))
+    // Previously connected clients expect exactly "ready" on the first line.
+    let timed = ProcessInfo.processInfo.environment["RECORDLY_CAPTURE_CLOCK"] == "1"
+    let message = timed ? "ready \(epochMs)\n" : "ready\n"
+    FileHandle.standardOutput.write(Data(message.utf8))
     // Closing the parent pipe also ends a capture if the MCP client disconnects.
     let stop = recorder.events.continuation
     FileHandle.standardInput.readabilityHandler = { handle in
@@ -247,6 +278,7 @@ struct WindowCapture {
     // A disconnected MCP client may no longer be listening to stdout.
     // Leave a receipt only once both video files have been finalized.
     let receipt = CaptureReceipt(
+      captureStartUnixMs: epochMs,
       durationMs: Int(duration * 1000),
       webcamOffsetMs: cameraStart.map { Int(($0 - start) * 1000) },
       audioTracks: audioTracks, microphone: microphone, systemAudio: systemAudio)

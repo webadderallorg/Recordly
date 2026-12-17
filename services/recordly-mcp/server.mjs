@@ -23,7 +23,7 @@ const server = new McpServer(
 	{ name: "recordly", version: "1.0.0" },
 	{
 		instructions:
-			"Start a named begin_review before related edits and save the reviewId. Use preview_frames before editing, compare_preview after, and review_edits before exporting. Use real press and release times. After editing the pointer or clips, run edit_timeline auto_zoom. Recordly shifts both zoom boundaries 500 ms later where space permits. Do not anticipate clicks with manual zooms or add a second offset. Leave click effects and bounce off unless requested. Use drag gestures for continuous adjustments.",
+			"Start a named begin_review before related edits and save the reviewId. Use preview_frames before editing, compare_preview after, and review_edits before exporting. Let Recordly render and style the cursor. Never draw a pointer overlay into a walkthrough. Preserve existing pointer tracks. For background window recordings, operate the real controls and log coordinates and press and release times for set_pointer_track. After editing the pointer or clips, run edit_timeline auto_zoom. Recordly shifts both zoom boundaries 500 ms later where space permits. Do not anticipate clicks with manual zooms or add a second offset. Leave click effects and bounce off unless requested. Use drag gestures for continuous adjustments.",
 	},
 );
 const limit = 32 * 1024 * 1024;
@@ -352,7 +352,7 @@ tool(
 	async (args) => saveCopy(await prepare(args), args.title),
 	false,
 );
-const create = (videoPath, endMs, title, webcam) =>
+const create = (videoPath, endMs, title, webcam, { timedPointer = false } = {}) =>
 	saveCopy(
 		{
 			version: 2,
@@ -360,6 +360,7 @@ const create = (videoPath, endMs, title, webcam) =>
 			editor: {
 				...(webcam ? { webcam } : {}),
 				showCursor: true,
+				...(timedPointer ? { cursorSmoothing: 0 } : {}),
 				cursorClickEffect: "none",
 				cursorClickBounce: 0,
 				clipRegions: [{ id: "clip-1", startMs: 0, endMs, speed: 1, muted: false }],
@@ -372,19 +373,23 @@ const create = (videoPath, endMs, title, webcam) =>
 if (media) {
 	tool(
 		"set_pointer_track",
-		"Create a new project and separate media copy with a natural cursor path. Supply ordered targets at source milliseconds and normalized cx,cy. Use click:true at actual press time or dragTo:{cx,cy,durationMs} for a held drag. Use edit_timeline auto_zoom on the result, without pre-shifting presses. Only use for single uncut videos in the media directory. Does not move the system mouse.",
+		"Create a new project and separate media copy with a natural cursor path. Supply ordered targets at source milliseconds and normalized cx,cy. Use click:true, timeMs at press and releaseTimeMs at release (both relative to captureStartUnixMs). Missing releases use an estimated 85 ms tap. For drags pass dragTo:{cx,cy,durationMs,path?} with measured offsets {offsetMs,cx,cy} inside the drag. Generated tracks disable extra spring smoothing. Use edit_timeline auto_zoom on the result, without pre-shifting presses. Only use for single uncut videos in the media directory. Does not move the system mouse.",
 		{ name, revision, title, targets },
 		async (args) => {
 			const source = await read(args.name);
 			if (source.revision !== args.revision)
 				throw new ProjectError("Inspect the latest project first");
-			return saveWithPointer({
+			const saved = await saveWithPointer({
 				project: source.project,
 				points: args.targets,
 				media,
 				save: (p) => saveCopy(p, args.title),
 				ProjectError,
 			});
+			const estimatedReleases = args.targets.filter(
+				(t) => t.click && t.releaseTimeMs === undefined,
+			).length;
+			return { ...saved, estimatedReleases };
 		},
 		false,
 	);

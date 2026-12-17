@@ -121,7 +121,7 @@ export function registerLive({
 	);
 	tool(
 		"control_editor",
-		"Operate Recordly without focusing the window. Actions change the active project, preview, panels or open a saved project from the same library. Use drag for continuous slider, overlay or timeline motion. Use the returned durationMs for the corresponding pointer dragTo. Enable click effects only on explicit request. The export panel never publishes. Inspect again after each operation.",
+		"Operate Recordly without focusing the window. Actions change the active project, preview, panels or open a saved project from the same library. Use drag for continuous slider, overlay or timeline motion. Use returned pressUnixMs minus captureStartUnixMs as timeMs, then copy the measured durationMs and path into dragTo. Enable click effects only on explicit request. The export panel never publishes. Inspect again after each operation.",
 		{
 			revision,
 			edit: z.discriminatedUnion("action", [

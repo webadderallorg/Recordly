@@ -64,7 +64,9 @@ export function registerDemo({ tool, send, title, media, create, ProjectError })
 			)
 				throw new ProjectError("Invalid demo result");
 			try {
-				const project = await create(join(media, file), durationMs, title);
+				const project = await create(join(media, file), durationMs, title, undefined, {
+					timedPointer: true,
+				});
 				return { ...project, file, durationMs, actions };
 			} catch {
 				throw new ProjectError(

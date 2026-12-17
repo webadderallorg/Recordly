@@ -16,7 +16,7 @@ const args=process.argv.slice(2),video=args.at(-1);
 if(args.at(-3)==="999")process.exit(1);
 if(args.includes("list")){console.log('[]');process.exit(0)}
 fs.writeFileSync(video,JSON.stringify(args));
-console.log("ready");
+console.log(process.env.RECORDLY_CAPTURE_CLOCK==="1" && args.includes("--background") ? "ready 1797318895000" : "ready");
 function finish(){
  const webcam=args.includes("--webcam"),microphone=args.includes("--microphone"),systemAudio=args.includes("--system-audio");
  if(webcam)fs.writeFileSync(video+".webcam.mov","webcam");
@@ -158,4 +158,12 @@ test("recovery refuses symlinks and invalid IDs", async (t) => {
 		call("recover_recording", { recordingId: "../../invalid", title: "Unsafe" }),
 	);
 	assert.equal(projects.length, 0);
+});
+
+test("background status uses the helper clock even when startup was delayed", async (t) => {
+	const { call } = (await setup(t)).connect();
+	const session = await call("start_recording", { ...start, background: true });
+	assert.equal(session.captureStartUnixMs, 1797318895000);
+	assert.equal((await call("recording_status")).captureStartUnixMs, session.captureStartUnixMs);
+	await call("stop_recording", { recordingId: session.recordingId });
 });

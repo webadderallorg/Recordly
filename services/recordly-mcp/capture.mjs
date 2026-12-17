@@ -8,6 +8,7 @@ import { z } from "zod";
 
 const recordingId = z.string().uuid();
 const receiptSchema = z.object({
+	captureStartUnixMs: z.int().positive().optional(),
 	durationMs: z.int().positive(),
 	webcamOffsetMs: z.int().optional(),
 	audioTracks: z.int().nonnegative(),
@@ -62,6 +63,7 @@ export function registerCapture({
 			videoPath,
 			webcamPath,
 			durationMs: info.durationMs,
+			captureStartUnixMs: info.captureStartUnixMs,
 			systemAudio: info.systemAudio,
 			microphone: info.microphone,
 			audioTracks: info.audioTracks,
@@ -115,7 +117,7 @@ export function registerCapture({
 	);
 	tool(
 		"start_recording",
-		"Only on explicit user request. Record one identified window. By default it is silent and camera-free. Enable microphone, systemAudio (may include other app audio), or webcam ONLY when explicitly requested. background=true skips global mouse tracking. Keep recordingId and stop on this connection. Disconnecting ends capture.",
+		"Only on explicit user request. Record one identified window. By default it is silent and camera-free. Enable microphone, systemAudio (may include other app audio), or webcam ONLY when explicitly requested. background=true skips global mouse tracking. Log control positions relative to the captured window. Subtract captureStartUnixMs from event Unix milliseconds for both down and up. Do not time from the tool response. After stopping, use set_pointer_track with normalized coordinates and actual press times. Recordly renders the cursor. For tutorials verify window button alignment, demonstrate the requested feature and check its result on screen. Keep recordingId and stop on this connection. Disconnecting ends capture.",
 		{
 			id: z.int().positive(),
 			pid: z.int().positive(),
@@ -145,6 +147,7 @@ export function registerCapture({
 					videoPath,
 				],
 				{
+					env: { ...process.env, RECORDLY_CAPTURE_CLOCK: "1" },
 					stdio: ["pipe", "pipe", "ignore"],
 					timeout: args.maxSeconds * 1000 + timeout + 18000,
 				},
@@ -159,8 +162,10 @@ export function registerCapture({
 			child.stdout.setEncoding("utf8");
 			child.stdout.on("data", (s) => {
 				output += s;
-				if (!session.startedAt && output.startsWith("ready\n")) {
-					session.startedAt = Date.now();
+				const match = /^ready(?: (\d+))?\n/.exec(output);
+				if (!session.startedAt && match) {
+					session.captureStartUnixMs = match[1] ? Number(match[1]) : undefined;
+					session.startedAt = session.captureStartUnixMs ?? Date.now();
 					session.state = "recording";
 					ready(true);
 				}
@@ -205,6 +210,7 @@ export function registerCapture({
 			return {
 				recordingId: id,
 				recording: true,
+				captureStartUnixMs: session.captureStartUnixMs,
 				maxSeconds: args.maxSeconds,
 				microphone: args.microphone,
 				systemAudio: args.systemAudio,
@@ -224,6 +230,7 @@ export function registerCapture({
 						recordingId: active.id,
 						state: active.state,
 						maxSeconds: active.maxSeconds,
+						captureStartUnixMs: active.captureStartUnixMs,
 						elapsedMs: active.startedAt ? Date.now() - active.startedAt : 0,
 					}
 				);

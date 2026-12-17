@@ -87,21 +87,23 @@ export function normalizeProjectCursorMotion(
 		DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS,
 	);
 
-	// Scale on click is an independent switch. Matching a preset must neither
-	// change the zoom timing nor restore bounce when the switch was saved off.
+	// A recorded path may already be eased. Preserve an explicit zero across
+	// reloads without letting either independent switch change the zoom preset.
 	const bounceOff = editor.cursorClickBounce === 0;
+	const smoothingOff = editor.cursorSmoothing === 0;
 	const preset =
 		CURSOR_MOTION_PRESETS[
-			resolveCursorMotionPresetId(
-				bounceOff
-					? {
-							...normalizedMotionValues,
-							cursorClickBounce: DEFAULT_MOTION_PRESET.cursorClickBounce,
-						}
-					: normalizedMotionValues,
-			)
+			resolveCursorMotionPresetId({
+				...normalizedMotionValues,
+				...(bounceOff && { cursorClickBounce: DEFAULT_MOTION_PRESET.cursorClickBounce }),
+				...(smoothingOff && { cursorSmoothing: DEFAULT_MOTION_PRESET.cursorSmoothing }),
+			})
 		];
-	const normalizedMotionPreset = bounceOff ? { ...preset, cursorClickBounce: 0 } : preset;
+	const normalizedMotionPreset = {
+		...preset,
+		...(bounceOff && { cursorClickBounce: 0 }),
+		...(smoothingOff && { cursorSmoothing: 0 }),
+	};
 	return {
 		normalizedCursorStyle,
 		normalizedCursorClickEffectScale,

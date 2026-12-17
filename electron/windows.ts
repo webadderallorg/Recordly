@@ -1183,6 +1183,8 @@ export function createEditorWindow(inactive = false, background = false): Browse
 	const isMac = process.platform === "darwin";
 	const { workArea } = getScreen().getPrimaryDisplay();
 
+	// Centre the 14-point native buttons in AppFrameHeader's 56-point bar.
+	const trafficLightPosition = { x: 16, y: 21 };
 	const win = new BrowserWindow({
 		...workArea,
 		minWidth: Math.min(800, workArea.width),
@@ -1193,7 +1195,7 @@ export function createEditorWindow(inactive = false, background = false): Browse
 		}),
 		...(isMac && {
 			titleBarStyle: "hiddenInset",
-			trafficLightPosition: { x: 16, y: 20 },
+			trafficLightPosition,
 		}),
 		autoHideMenuBar: !isMac,
 		transparent: false,
@@ -1241,6 +1243,16 @@ export function createEditorWindow(inactive = false, background = false): Browse
 	win.on("maximize", publishWindowChrome);
 	win.on("unmaximize", publishWindowChrome);
 	win.webContents.on("did-finish-load", publishWindowChrome);
+	if (isMac) {
+		// AppKit can reset the inset while showing or repositioning a hidden MCP editor.
+		const alignWindowButtons = () => {
+			if (!win.isDestroyed() && !win.isFullScreen() && !win.isSimpleFullScreen())
+				win.setWindowButtonPosition(trafficLightPosition);
+		};
+		win.on("show", () => setImmediate(alignWindowButtons));
+		win.on("moved", alignWindowButtons);
+		win.on("leave-full-screen", alignWindowButtons);
+	}
 
 	win.once("ready-to-show", () => {
 		console.log(`[PERF:MAIN] Editor Window: ready-to-show in ${Date.now() - perfStart}ms`);

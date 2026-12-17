@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
 import type { AgentAction, AgentClient, AgentStatus, Scope } from "@/shared/editorAgent";
 import { SettingsRow } from "../SettingsRow";
 
@@ -64,42 +71,53 @@ export function AgentSettings() {
 				}
 			>
 				<div className="flex flex-wrap gap-2">
-					<select
-						className="rounded-md border bg-background px-2 text-xs"
+					<Select
 						aria-label="MCP client"
+						className="w-auto max-w-full"
 						value={client}
 						disabled={busy}
-						onChange={(e) => {
-							setClient(e.target.value as AgentClient);
+						onValueChange={(value) => {
+							setClient(value as AgentClient);
 							setNotice("");
 							setChoice(undefined);
 						}}
 					>
-						{Object.entries(clients).map(([id, label]) => (
-							<option key={id} value={id}>
-								{label}
-								{state.clients[id as AgentClient] ? " • Connected" : ""}
-							</option>
-						))}
-					</select>
-					<select
-						className="rounded-md border bg-background px-2 text-xs"
+						<SelectTrigger>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{Object.entries(clients).map(([id, label]) => (
+								<SelectItem key={id} value={id}>
+									{state.clients[id as AgentClient]
+										? `${label} • Connected`
+										: label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					<Select
 						aria-label="Access"
+						className="w-auto max-w-full"
 						disabled={busy}
 						value={scope}
-						onChange={(e) => {
-							setChoice(e.target.value as Scope);
+						onValueChange={(value) => {
+							setChoice(value as Scope);
 							setNotice("");
 						}}
 					>
-						{Object.entries(scopes)
-							.filter(([key]) => key !== "capture" || state.captureSupported)
-							.map(([key, label]) => (
-								<option key={key} value={key}>
-									{label}
-								</option>
-							))}
-					</select>
+						<SelectTrigger>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{Object.entries(scopes)
+								.filter(([key]) => key !== "capture" || state.captureSupported)
+								.map(([key, label]) => (
+									<SelectItem key={key} value={key}>
+										{label}
+									</SelectItem>
+								))}
+						</SelectContent>
+					</Select>
 					{active !== scope && (
 						<Button
 							size="sm"

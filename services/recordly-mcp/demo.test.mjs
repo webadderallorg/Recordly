@@ -48,7 +48,9 @@ test("one isolated demo records actual action times and produces a single editab
 	assert.deepEqual(response, { name: "demo.recordly", ...result });
 	assert.equal(calls[0].kind, "demo");
 	assert.equal(calls[0].script.steps[1].durationMs, 900);
-	assert.deepEqual(projects, [[join("media", result.file), 5890, "demo"]]);
+	assert.deepEqual(projects, [
+		[join("media", result.file), 5890, "demo", undefined, { timedPointer: true }],
+	]);
 });
 test("rejects disallowed protocols, embedded credentials and script injection before dispatch", async () => {
 	const { run, calls } = setup({});

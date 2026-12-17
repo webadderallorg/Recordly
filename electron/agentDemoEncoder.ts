@@ -59,21 +59,23 @@ export function startDemoEncoder(
 	const stop = () => ff.kill();
 	controller.signal.addEventListener("abort", stop, { once: true });
 	let frames = 0;
-	let latest: NativeImage | undefined = first;
+	// A new paint must never replace older frames during encoder backpressure.
+	// Queue compressed changes only, coalescing paints in the same frame.
 	let bytes: Buffer;
+	const changes: { frame: number; bytes: Buffer }[] = [];
 	const started = performance.now();
 	const clock = () => Math.round(performance.now() - started);
-	function write() {
+	function write(until = clock()) {
 		try {
 			if (controller.signal.aborted) return;
-			const target = Math.floor((clock() * fps) / 1000) + 1;
+			const target = Math.floor((until * fps) / 1000) + 1;
 			if (target - frames > fps * 3) throw Error("Encoder fell behind");
 			if (ff.stdin.writableNeedDrain || frames >= target) return;
-			if (latest) {
-				bytes = latest.toJPEG(93);
-				latest = undefined;
-			}
+			if (!frames) bytes = first.toJPEG(93);
 			while (frames < target) {
+				while (changes.length && changes[0].frame <= frames) {
+					bytes = changes.shift()!.bytes;
+				}
 				frames++;
 				if (!ff.stdin.write(bytes)) break;
 			}
@@ -86,15 +88,25 @@ export function startDemoEncoder(
 	return {
 		clock,
 		paint: (image: NativeImage) => {
-			if (!image.isEmpty()) latest = image;
+			if (image.isEmpty() || controller.signal.aborted) return;
+			const frame = Math.ceil((clock() * fps) / 1000);
+			if (frame - frames > fps * 3) return fail();
+			try {
+				const next = { frame, bytes: image.toJPEG(93) };
+				if (changes[changes.length - 1]?.frame === frame)
+					changes[changes.length - 1] = next;
+				else changes.push(next);
+			} catch {
+				fail();
+			}
 		},
 		async finish() {
 			clearInterval(timer);
-			write();
 			const end = clock();
+			write(end);
 			while (frames < Math.floor((end * fps) / 1000) + 1) {
 				await sleep(10, undefined, { signal: controller.signal });
-				write();
+				write(end);
 			}
 			ff.stdin.end();
 			if (!(await exit)) throw new DemoError("The demo could not be finalized.");

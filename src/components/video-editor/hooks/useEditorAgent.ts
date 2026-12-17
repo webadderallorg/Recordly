@@ -110,6 +110,7 @@ export function useEditorAgent({
 						playing,
 						padding: motion.padding,
 						radius: motion.borderRadius,
+						cursorSmoothing: motion.cursorSmoothing,
 						cursorClickEffect: motion.cursorClickEffect,
 						cursorClickBounce: motion.cursorClickBounce,
 						wallpapers: BUILT_IN_WALLPAPERS.map((w) => w.id),
@@ -227,13 +228,18 @@ export function useEditorAgent({
 						)
 							return { error: "Invalid drag duration" };
 						const started = performance.now();
+						const pressUnixMs = Math.round(performance.timeOrigin + started);
+						const path: { offsetMs: number; progress: number }[] = [];
+						let offsetMs = 0;
 						let expected = revision;
 						while (true) {
 							if (current.current !== expected)
 								return { error: "Drag interrupted. Inspect the current editor." };
-							const u = Math.min(1, (performance.now() - started) / e.durationMs);
+							const elapsed = performance.now() - started;
+							const u = Math.min(1, elapsed / e.durationMs);
+							const progress = u * u * (3 - 2 * u);
 							const mix = (a: number, b: number) =>
-								u === 1 ? b : a + (b - a) * u * u * (3 - 2 * u);
+								u === 1 ? b : a + (b - a) * progress;
 							flushSync(() => {
 								if (target.kind === "padding") {
 									const v = mix(motion.padding.top, target.percent);
@@ -264,12 +270,31 @@ export function useEditorAgent({
 									);
 								}
 							});
+							// The UI can stall between commits. Preserve the actual trajectory.
+							offsetMs =
+								Math.round(performance.timeOrigin + performance.now()) -
+								pressUnixMs;
+							// Preserve a stalled slider until the final frame before it jumps.
+							const previous = path[path.length - 1];
+							if (offsetMs - (previous?.offsetMs ?? 0) > 34) {
+								path.push({
+									offsetMs: offsetMs - 16,
+									progress: previous?.progress ?? 0,
+								});
+							}
 							if (u === 1) break;
+							if (offsetMs > 0) path.push({ offsetMs, progress });
 							if (!current.current) return { error: "Editor unavailable" };
 							expected = current.current;
 							await new Promise((resolve) => setTimeout(resolve, 16));
 						}
-						return { applied: e.action, durationMs: e.durationMs };
+						return {
+							applied: e.action,
+							pressUnixMs,
+							releaseUnixMs: pressUnixMs + offsetMs,
+							durationMs: offsetMs,
+							path,
+						};
 					}
 					case "padding":
 						return apply(() =>

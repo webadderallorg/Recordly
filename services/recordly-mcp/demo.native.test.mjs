@@ -92,6 +92,55 @@ test(
 		assert.ok(held.some((s) => s.interactionType === "click"));
 		assert.equal(held.at(-1).interactionType, "mouseup");
 		assert.ok(new Set(held.map((s) => s.cx)).size >= 8);
+		// The options button reveals the blue range control on release. Decode
+		// the actual track pixels at 30 fps, separately from the input log.
+		const click = output.actions.find((a) => a.action === "click");
+		const y = Math.round(held[0].cy * 720);
+		const x = Math.round(held[0].cx * 1280);
+		const width = 256;
+		const strip = execFileSync(
+			ffmpeg,
+			[
+				"-loglevel",
+				"error",
+				"-i",
+				path,
+				"-vf",
+				`crop=${width}:8:${x - 32}:${y - 4}`,
+				"-pix_fmt",
+				"rgb24",
+				"-f",
+				"rawvideo",
+				"pipe:1",
+			],
+			{ maxBuffer: 8 * 1024 * 1024 },
+		);
+		const stride = width * 8 * 3;
+		const ends = [];
+		for (let i = 0; i < strip.length; i += stride) {
+			let right = -1;
+			for (let j = 0; j < stride; j += 3) {
+				if (strip[i + j + 2] - strip[i + j] > 70) right = Math.max(right, (j / 3) % width);
+			}
+			ends.push(right);
+		}
+		const firstAt = (min) => (ends.findIndex((v) => v >= min) * 1000) / 30;
+		const reveal = firstAt(20);
+		t.diagnostic(
+			`Options release to visible slider: ${Math.round(reveal - click.releaseMs)}ms`,
+		);
+		assert.ok(
+			reveal >= click.releaseMs - 34 && reveal <= click.releaseMs + 200,
+			`Range control appeared ${reveal - click.releaseMs}ms after release`,
+		);
+		// Check several points along the slider instead of just its final value.
+		for (const distance of [35, 85, 135]) {
+			const crossing = held.find((s) => s.cx * 1280 >= x + distance);
+			assert.ok(crossing);
+			const delta = firstAt(32 + distance + 7) - crossing.timeMs;
+			t.diagnostic(`Drag at ${distance}px: ${Math.round(delta)}ms`);
+			assert.ok(delta >= -70 && delta <= 200, `Drag drift at ${distance}px: ${delta}ms`);
+		}
 		// Check the actual recording changed, independently of input telemetry.
 		const frames = execFileSync(ffmpeg, [
 			"-loglevel",
