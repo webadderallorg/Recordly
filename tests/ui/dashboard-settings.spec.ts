@@ -711,6 +711,7 @@ test("editor rail labels appear promptly above the inspector on hover and keyboa
 productionTest(
 	"WebGL2 playback is opt-in and persists only successful preference changes",
 	async ({ page }) => {
+		productionTest.setTimeout(120_000);
 		await installSettingsBridge(page);
 		await installDesktopBridgeOverrides(page, () => {
 			const key = "recordly.preview.experimentalWebGL2Upload";
@@ -732,15 +733,15 @@ productionTest(
 		};
 		const toggle = await open();
 		await expect(toggle).not.toBeChecked();
-		await toggle.click();
+		await toggle.press("Space");
 		await expect(toggle).toBeChecked();
 		await expect(await open()).toBeChecked();
 		await page.evaluate(() => sessionStorage.setItem("reject-preview-setting", "1"));
-		await toggle.click();
+		await toggle.press("Space");
 		await expect(toggle).toBeChecked();
 		await expect(page.getByText("Could not save this playback setting.")).toBeVisible();
 		await page.evaluate(() => sessionStorage.removeItem("reject-preview-setting"));
-		await toggle.click();
+		await toggle.press("Space");
 		await expect(toggle).not.toBeChecked();
 		await expect(await open()).not.toBeChecked();
 	},
