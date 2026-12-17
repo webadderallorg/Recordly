@@ -111,6 +111,7 @@ function smokeFixture(platform = "darwin") {
 					platform === "win32" ? "ffmpeg.exe" : "ffmpeg",
 				),
 			);
+			if (platform === "darwin") put(path.join(resources, "ffprobe"));
 			for (const name of packages) {
 				const module = path.join(unpacked, "node_modules", name);
 				put(path.join(module, "sherpa-onnx.node"));
@@ -161,7 +162,12 @@ function smokeFixture(platform = "darwin") {
 					if (name === "node:fs") return fs;
 					if (name === "node:path") return path;
 					if (name === "node:child_process")
-						return { execFileSync: () => "ffmpeg version fixture\n" };
+						return {
+							execFileSync: (file) =>
+								path.basename(file) === "ffprobe"
+									? "ffprobe version fixture\n"
+									: "ffmpeg version fixture\n",
+						};
 					if (name === "./smoke-ffmpeg-gif.mjs") return { verifyFfmpegGifOptimization };
 					if (name === "./verify-distribution-notices.mjs")
 						return {

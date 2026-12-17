@@ -51,6 +51,7 @@ export type NativeVideoExportSession = {
 	currentProcess: ReturnType<typeof spawn> | null;
 	finalization?: Promise<{ outputPath: string }>;
 	cancellation?: Promise<void>;
+	detachOwner?: () => void;
 	outputPath: string;
 	inputByteSize: number;
 	inputMode: "rawvideo" | "h264-stream";
@@ -127,6 +128,11 @@ export interface NativeStaticLayoutExportOptions {
 		aspectRatio: number;
 	}>;
 	cursorAtlasMetadataPath?: string | null;
+	metalFrames?: Float32Array;
+	metalClicks?: string;
+	metalWallpaper?: string;
+	metalShadow?: string;
+	metalShadowPadding?: number;
 	zoomTelemetry?: Array<{ timeMs: number; scale: number; x: number; y: number }>;
 	zoomTelemetryPath?: string | null;
 	timelineSegments?: NativeStaticLayoutTimelineSegment[];

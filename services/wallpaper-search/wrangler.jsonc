@@ -1,0 +1,18 @@
+{
+	// Recordly wallpaper search. Deploy: npm install && npx wrangler secret put UNSPLASH_ACCESS_KEY && npm run deploy
+	"name": "recordly-wallpaper-search",
+	"main": "src/worker.js",
+	"compatibility_date": "2025-11-01",
+	// The Cache API that shares answers between users only works on a custom domain.
+	"routes": [{ "pattern": "wallpapers.recordly.dev", "custom_domain": true }],
+	"workers_dev": false,
+	// Per-IP limit on requests that reach Unsplash. Cached answers do not count.
+	"ratelimits": [
+		{
+			"name": "SEARCH_LIMITER",
+			"namespace_id": "4201",
+			"simple": { "limit": 30, "period": 60 }
+		}
+	],
+	"observability": { "enabled": true }
+}

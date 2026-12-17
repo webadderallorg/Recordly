@@ -54,6 +54,7 @@ electron/native/bin/*/whisper-*
 electron/native/bin/*/whisper-runtime.json
 electron/native/bin/win32-*/*.dll
 electron/native/bin/darwin-*/recordly-saved-sign-in.node
+electron/native/bin/darwin-*/recordly-metal-export
 
 # Local debug helpers
 tmp-*.ps1

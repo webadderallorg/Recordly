@@ -233,7 +233,7 @@ export async function startBrowserRecorder(
 			},
 			{ once: true },
 		);
-	let recordingStarted = !portalStart;
+	let recordingStarted = false;
 	recorder.onstop = async () => {
 		if (!recordingStarted) return;
 		const operation = beginAppOperation("recording.browser-finalize");
@@ -244,7 +244,7 @@ export async function startBrowserRecorder(
 		// Also covers a browser recorder that stops itself before its final write.
 		if (!writer.isCancelled) openLoadingEditor();
 		await window.electronAPI
-			.setRecordingState(false)
+			.setRecordingState(false, undefined, undefined, streamId)
 			.catch((error) => console.warn("Could not reset recording state", error));
 		cleanupCapturedMedia();
 		if (writer.isCancelled) {
@@ -334,11 +334,14 @@ export async function startBrowserRecorder(
 	recorder.onerror = () => {
 		setRecording(false);
 	};
+	// Bind the screen file before enabling input. A short recording can
+	// stop before the first MediaRecorder chunk reaches the writer.
 	const startedAt = portalStart ? await portalStart.startedAt : requestedAt;
-	if (
-		portalStart &&
-		(startWasCancelled() || startedAt === null || recorder.state === "inactive")
-	) {
+	const streamId =
+		startedAt !== null && !startWasCancelled() && recorder.state !== "inactive"
+			? await writer.prepare()
+			: undefined;
+	if (!streamId || startWasCancelled() || startedAt === null || recorder.state === "inactive") {
 		writer.cancel();
 		recorder.ondataavailable = null;
 		recorder.onstop = null;
@@ -364,10 +367,12 @@ export async function startBrowserRecorder(
 		webcamStartTime.current === null ? 0 : webcamStartTime.current - clockStartedAt;
 	setRecording(true);
 	try {
-		if (portalStart && displaySurface === "monitor")
-			await window.electronAPI?.setRecordingState(true, clockStartedAt, true);
-		else if (portalStart) await window.electronAPI?.setRecordingState(true, clockStartedAt);
-		else await window.electronAPI?.setRecordingState(true);
+		await window.electronAPI?.setRecordingState(
+			true,
+			clockStartedAt,
+			Boolean(portalStart && displaySurface === "monitor"),
+			streamId,
+		);
 	} catch (stateError) {
 		console.warn("Failed to notify main process that recording started:", stateError);
 	}

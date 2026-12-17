@@ -2,6 +2,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import fs from "node:fs/promises";
 import { BrowserWindow } from "electron";
 import {
+	persistCursorSnapshot,
 	persistPendingCursorTelemetry,
 	snapshotCursorTelemetryForPersistence,
 } from "../cursor/telemetry";
@@ -242,7 +243,10 @@ export function attachNativeCaptureLifecycle(process: ChildProcessWithoutNullStr
 	});
 }
 
-export async function finalizeStoredVideo(videoPath: string) {
+export async function finalizeStoredVideo(
+	videoPath: string,
+	browserSamples?: Parameters<typeof persistCursorSnapshot>[1],
+) {
 	console.log("[finalize] Optimization active: skipping safety-net muxing.");
 
 	let validation: { fileSizeBytes: number; durationSeconds: number | null };
@@ -276,13 +280,14 @@ export async function finalizeStoredVideo(videoPath: string) {
 		throw error;
 	}
 
-	snapshotCursorTelemetryForPersistence();
+	if (!browserSamples) snapshotCursorTelemetryForPersistence();
 	setCurrentVideoPath(videoPath);
 	setCurrentProjectPath(null);
 	try {
-		await persistPendingCursorTelemetry(videoPath);
+		if (browserSamples) await persistCursorSnapshot(videoPath, browserSamples);
+		else await persistPendingCursorTelemetry(videoPath);
 	} catch (error) {
-		console.warn("[mac-stop] Failed to persist cursor telemetry:", error);
+		console.warn("[finalize] Failed to persist cursor telemetry:", error);
 	}
 
 	if (

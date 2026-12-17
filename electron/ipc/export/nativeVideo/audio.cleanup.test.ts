@@ -41,6 +41,7 @@ beforeEach(async () => {
 	state.mux.mockReset();
 });
 afterEach(async () => {
+	vi.unstubAllEnvs();
 	await fs.rm(state.directory, { recursive: true, force: true });
 });
 for (const reason of ["mux failed", "mux timed out"]) {
@@ -138,6 +139,8 @@ it("removes its edited-audio temporary after output reservation fails, preservin
 });
 
 it("preserves pre-existing media through the static export caller's failure cleanup", async () => {
+	// This fixture provides a synthetic FFmpeg renderer.
+	vi.stubEnv("RECORDLY_METAL_EXPORT", undefined);
 	const audio = path.join(state.directory, "test-session-final.mp4");
 	await fs.writeFile(audio, "selected existing media");
 	await expect(

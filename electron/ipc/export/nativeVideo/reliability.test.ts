@@ -78,7 +78,11 @@ vi.mock("./telemetry", () => ({
 import { muxNativeVideoExportAudio } from "./audio";
 import { probeNativeVideoEncoder, resolveNativeVideoEncoder } from "./encoder";
 import { tryNativeStaticGpuExport } from "./gpuAttempt";
-import { nativeStaticLayoutExportSessions } from "./sessions";
+import {
+	cancelNativeStaticLayoutSession,
+	nativeStaticLayoutExportSessions,
+	watchExportOwner,
+} from "./sessions";
 import { exportNativeStaticLayoutVideo } from "./staticLayout";
 import type { NativeStaticLayoutExportOptions } from "./types";
 
@@ -101,6 +105,7 @@ const options: NativeStaticLayoutExportOptions = {
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.useFakeTimers();
+	vi.stubEnv("RECORDLY_METAL_EXPORT", undefined);
 	mocks.mkdir.mockResolvedValue(undefined);
 	mocks.rm.mockResolvedValue(undefined);
 	mocks.remove.mockResolvedValue(undefined);
@@ -115,6 +120,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	Object.defineProperty(process, "platform", platform);
+	vi.unstubAllEnvs();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
@@ -174,6 +180,32 @@ describe("native static-layout paths", () => {
 			}),
 		).rejects.toThrow("cursor telemetry requires the Windows GPU compositor");
 		expect(mocks.mkdir).not.toHaveBeenCalled();
+	});
+
+	it("aborts static export on renderer loss and detaches the owner after cleanup", async () => {
+		const owner = new EventEmitter();
+		const interrupted = vi.fn();
+		await expect(
+			exportNativeStaticLayoutVideo(
+				"ffmpeg",
+				options,
+				undefined,
+				() => {
+					owner.emit("render-process-gone", {}, { reason: "oom" });
+				},
+				(session) =>
+					watchExportOwner(
+						owner as never,
+						session,
+						() => void cancelNativeStaticLayoutSession(session),
+						interrupted,
+					),
+			),
+		).rejects.toThrow("cancelled");
+		expect(interrupted).toHaveBeenCalledOnce();
+		expect(mocks.source).not.toHaveBeenCalled();
+		expect(owner.eventNames()).toEqual([]);
+		expect(nativeStaticLayoutExportSessions.size).toBe(0);
 	});
 
 	it("removes a retained mux output if cancelled while removing chunks", async () => {
