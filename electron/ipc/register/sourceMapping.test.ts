@@ -117,3 +117,16 @@ describe("display media source resolution", () => {
 		});
 	}
 });
+
+it("retains the portal display identity outside Electron's video object", async () => {
+	const onPortalDisplay = vi.fn();
+	const video = await resolveDisplayMediaSource({
+		platform: "linux",
+		env: { XDG_SESSION_TYPE: "wayland" },
+		selectedSourceId: LINUX_PORTAL_SCREEN_SOURCE_ID,
+		getSources: async () => [{ id: "screen:3:0:s", name: "Screen", display_id: "7" }],
+		onPortalDisplay,
+	});
+	expect(video).toEqual({ id: "screen:3:0:s", name: "Screen" });
+	expect(onPortalDisplay).toHaveBeenLastCalledWith("7");
+});

@@ -300,6 +300,21 @@ describe("recording IPC composition", () => {
 		}
 	});
 
+	it("protects a Linux portal recording from another renderer", () => {
+		Object.defineProperty(process, "platform", { value: "linux" });
+		registerRecordingHandlers();
+		const event = { sender: sender() };
+		invoke("reserve-recording-session", event);
+		expect(() =>
+			invoke(
+				"set-recording-state",
+				{ sender: { id: event.sender.id + 1 } },
+				true,
+				1000,
+				true,
+			),
+		).toThrow(/caller/);
+	});
 	it("keeps Windows cursor samples captured while the microphone is starting", () => {
 		Object.defineProperty(process, "platform", { value: "win32" });
 		registerRecordingHandlers();
