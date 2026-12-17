@@ -398,52 +398,50 @@ export function createWaylandButtonRouter(
 		PointerButton,
 		{ devices: Set<string>; down: number; latestRelease: number }
 	>();
-	const dispatch = (device: string) => {
-		return (event: EvdevPointerEvent, eventMs: number, releaseMs = eventMs) => {
-			if (stopped()) return;
-			const button = event.button;
-			const owners = held.get(button);
-			if (owners && !handlers.isCurrentPress(owners.down)) held.delete(button);
-			const current = held.get(button);
-			if (event.kind === "button" && !event.pressed) {
-				if (!current?.devices.delete(device)) return;
-				current.latestRelease = Math.max(current.latestRelease, eventMs);
-				if (!current.devices.size) {
-					held.delete(button);
-					handlers.onButton(button, false, current.latestRelease, current.down);
-				}
-				return;
+	const dispatch = (device: string, button: PointerButton, pressed: boolean, eventMs: number) => {
+		if (stopped()) return;
+		const owners = held.get(button);
+		if (owners && !handlers.isCurrentPress(owners.down)) held.delete(button);
+		const current = held.get(button);
+		if (!pressed) {
+			if (!current?.devices.delete(device)) return;
+			current.latestRelease = Math.max(current.latestRelease, eventMs);
+			if (!current.devices.size) {
+				held.delete(button);
+				handlers.onButton(button, false, current.latestRelease, current.down);
 			}
-			if (!handlers.isCurrentPress(eventMs)) return;
-			if (current) {
-				if (event.kind === "button" && handlers.canJoinPress?.() !== false)
-					current.devices.add(device);
-				return;
-			}
-			if (!handlers.onButton(button, true, eventMs, eventMs)) return;
-			if (event.kind === "button")
-				held.set(button, {
-					devices: new Set([device]),
-					down: eventMs,
-					latestRelease: eventMs,
-				});
-			else if (!stopped()) handlers.onButton(button, false, releaseMs, eventMs);
-		};
+			return;
+		}
+		if (!handlers.isCurrentPress(eventMs)) return;
+		if (current) {
+			if (handlers.canJoinPress?.() !== false) current.devices.add(device);
+			return;
+		}
+		if (handlers.onButton(button, true, eventMs, eventMs))
+			held.set(button, { devices: new Set([device]), down: eventMs, latestRelease: eventMs });
 	};
-
 	// Drain all devices together. A slow read must not reorder a batch
 	// according to libuv callback order.
-	const pending: Array<{ ms: number; deliver: () => void }> = [];
+	const pending: Array<{ device: string; button: PointerButton; pressed: boolean; ms: number }> =
+		[];
 	return {
-		device: (id: string) => {
-			const send = dispatch(id);
-			return (event: EvdevPointerEvent, ms: number, end?: number) => {
-				pending.push({ ms, deliver: () => send(event, ms, end) });
-			};
-		},
+		device:
+			(id: string) =>
+			(event: EvdevPointerEvent, ms: number, end = ms) => {
+				const button = event.button;
+				if (event.kind === "button")
+					pending.push({ device: id, button, pressed: event.pressed, ms });
+				else {
+					const device = id + ":tap";
+					pending.push(
+						{ device, button, pressed: true, ms },
+						{ device, button, pressed: false, ms: end },
+					);
+				}
+			},
 		flush: () => {
 			const events = pending.splice(0).sort((a, b) => a.ms - b.ms);
-			for (const e of events) e.deliver();
+			for (const e of events) dispatch(e.device, e.button, e.pressed, e.ms);
 		},
 	};
 }

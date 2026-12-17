@@ -172,6 +172,7 @@ it("uses the Wayland compositor cursor, already in DIP, for a whole display", ()
 		expect(isWaylandPressInCapture()).toBe(false);
 		setSelectedSource({ id: "screen:linux-portal", name: "Portal" });
 		vi.stubEnv("HYPRLAND_INSTANCE_SIGNATURE", "test");
+		vi.stubEnv("XDG_SESSION_TYPE", "wayland");
 		vi.mocked(getScreen).mockReturnValue({
 			getAllDisplays: () => [
 				display,
@@ -182,10 +183,15 @@ it("uses the Wayland compositor cursor, already in DIP, for a whole display", ()
 		expect(getNormalizedCursorPoint()).toBeNull();
 		setPortalDisplayId("1");
 		expect(isWaylandPressInCapture()).toBe(false);
-		expect(getNormalizedCursorPoint()).toEqual({ cx: 1, cy: 0.25 });
+		expect(getNormalizedCursorPoint()).toBeNull();
 		setPortalDisplayId("2");
 		expect(isWaylandPressInCapture()).toBe(true);
 		expect(getNormalizedCursorPoint()).toEqual({ cx: 0, cy: 0.32 });
+		setLinuxCursorScreenPoint(null);
+		const count = activeCursorSamples.length;
+		sampleCursorPoint();
+		expect(activeCursorSamples).toHaveLength(count);
+		setLinuxCursorScreenPoint({ x: 1366, y: 192, space: "dip", updatedAt: Date.now() });
 		setPortalWindow(true);
 		expect(isWaylandPressInCapture()).toBe(false);
 		expect(getNormalizedCursorPoint()).toBeNull();

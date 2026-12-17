@@ -103,7 +103,11 @@ export function registerRecordingHandlers(
 		(event, recording: boolean, startedAtMs?: unknown, portalWindow?: unknown) => {
 			if (!isTrustedRenderer(event) || typeof recording !== "boolean")
 				throw new Error("Invalid recording state caller");
-			if (recording && process.platform === "linux") setPortalWindow(portalWindow === true);
+			if (process.platform === "linux") {
+				if (sessionLock.isOwnedByAnother(event.sender.id))
+					throw new Error("Invalid recording state caller");
+				if (recording) setPortalWindow(portalWindow === true);
+			}
 			setRecordingState(
 				recording,
 				event.sender.id,

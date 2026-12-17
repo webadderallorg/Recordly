@@ -5,7 +5,10 @@ import {
 	CURSOR_TELEMETRY_VERSION,
 	MAX_CURSOR_SAMPLES,
 } from "../constants";
-import { LINUX_PORTAL_SCREEN_SOURCE_ID } from "../register/sourceMapping";
+import {
+	isLikelyLinuxWaylandSession,
+	LINUX_PORTAL_SCREEN_SOURCE_ID,
+} from "../register/sourceMapping";
 import { getSourceArea } from "../sourceArea";
 import {
 	activeCursorSamples,
@@ -265,7 +268,16 @@ export function releaseWaylandButton(button: 1 | 2 | 3, eventMs: number) {
 	}
 }
 
+function usingHyprlandPointer() {
+	return (
+		process.platform === "linux" &&
+		Boolean(process.env.HYPRLAND_INSTANCE_SIGNATURE) &&
+		isLikelyLinuxWaylandSession(process.env)
+	);
+}
+
 export function getNormalizedCursorPoint() {
+	if (usingHyprlandPointer() && !isWaylandPressInCapture()) return null;
 	const screen = getScreen();
 	const screenCursor = getCursorScreenPoint();
 	const isWindowSource = selectedSource?.id?.startsWith("window:") === true;
@@ -391,7 +403,9 @@ export function sampleCursorPoint() {
 
 export function captureRecordingZoomMarker(nowMs = Date.now()) {
 	if (!isCursorCaptureActive || isCursorCapturePaused()) return false;
-	const point = getNormalizedCursorPoint();
+	// Manual markers are intentional, even without a usable pointer.
+	const point =
+		getNormalizedCursorPoint() ?? (usingHyprlandPointer() ? { cx: 0.5, cy: 0.5 } : null);
 	if (!point) return false;
 	activeRecordingZoomMarkers.push({
 		...point,

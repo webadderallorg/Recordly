@@ -337,3 +337,20 @@ it("preserves disjoint clicks when devices drain in reverse order", () => {
 		[1, false, 400, 300],
 	]);
 });
+
+it("keeps an overlapping mouse hold open past the end of a tap", () => {
+	const onButton = vi.fn(() => true);
+	const { device, flush } = createWaylandButtonRouter(
+		{ onButton, isCurrentPress: () => true },
+		() => false,
+	);
+	const mouse = device("mouse");
+	mouse({ kind: "button", button: 1, pressed: true }, 150);
+	mouse({ kind: "button", button: 1, pressed: false }, 250);
+	device("pad")({ kind: "tap", button: 1 }, 100, 190);
+	flush();
+	expect(onButton.mock.calls).toEqual([
+		[1, true, 100, 100],
+		[1, false, 250, 100],
+	]);
+});
