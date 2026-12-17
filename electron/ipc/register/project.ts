@@ -1269,9 +1269,13 @@ export function registerProjectHandlers() {
 				if (!options?.preserveProjectPath) setCurrentProjectPath(null);
 			}
 			setCurrentRecordingSession(nextSession);
-			await rememberApprovedLocalReadPath(nextSession.videoPath);
-			await rememberApprovedLocalReadPath(nextSession.webcamPath);
+			// Enqueue the manifest before any asynchronous approval can let a
+			// later removal overtake this update.
 			await persistRecordingSessionManifest(nextSession);
+			if (currentRecordingSession !== nextSession) return { success: true };
+			await rememberApprovedLocalReadPath(nextSession.videoPath);
+			if (currentRecordingSession !== nextSession) return { success: true };
+			await rememberApprovedLocalReadPath(nextSession.webcamPath);
 			if (currentRecordingSession !== nextSession) return { success: true };
 
 			for (const window of BrowserWindow.getAllWindows()) {

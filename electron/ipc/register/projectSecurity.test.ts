@@ -223,3 +223,19 @@ it("persists late sidecars without adopting a recording after the editor kept an
 		session: { videoPath: "/current.mp4" },
 	});
 });
+
+it("does not restore a removed webcam after delayed approval", async () => {
+	const update = handlers.get("set-current-recording-session")!;
+	const pending = Promise.withResolvers<void>();
+	mocks.remember.mockReturnValueOnce(pending.promise);
+	const videoPath = "/recordings/capture.mp4";
+	mocks.remember.mockClear();
+	const earlier = update(trusted, { videoPath, webcamPath: "/camera.mp4" });
+	await vi.waitFor(() => expect(mocks.remember).toHaveBeenCalledOnce());
+	await update(trusted, { videoPath, webcamPath: null });
+	pending.resolve();
+	await earlier;
+	expect(mocks.persistSession).toHaveBeenLastCalledWith(
+		expect.objectContaining({ videoPath, webcamPath: null }),
+	);
+});

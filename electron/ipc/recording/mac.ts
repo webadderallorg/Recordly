@@ -247,6 +247,7 @@ export function attachNativeCaptureLifecycle(process: ChildProcessWithoutNullStr
 export async function finalizeStoredVideo(
 	videoPath: string,
 	browserSamples?: Parameters<typeof persistCursorSnapshot>[1],
+	mode: "initial" | "supplemental" = "initial",
 ) {
 	console.log("[finalize] Optimization active: skipping safety-net muxing.");
 
@@ -282,7 +283,7 @@ export async function finalizeStoredVideo(
 	}
 
 	if (!browserSamples) snapshotCursorTelemetryForPersistence();
-	if (!recordingEditorLoading.handoffBlocked) {
+	if (mode === "initial" && !recordingEditorLoading.handoffBlocked) {
 		setCurrentVideoPath(videoPath);
 		setCurrentProjectPath(null);
 	}

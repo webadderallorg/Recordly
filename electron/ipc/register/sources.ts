@@ -777,7 +777,6 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 			if (!sender.isDestroyed()) sender.removeListener("destroyed", disconnected);
 		});
 		const previousProject = currentProjectPath;
-		setCurrentProjectPath(null);
 		setHudRecordingPreparationActive(false);
 		getHudOverlayWindow()?.hide();
 		try {
@@ -791,7 +790,7 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 					if (error) dialog.showErrorBox("Recordly", error);
 					else if (videoPath) shell.showItemInFolder(videoPath);
 				});
-			}
+			} else setCurrentProjectPath(null);
 			return { success: true };
 		} catch (error) {
 			recordingEditorLoading.finish(owner, "Could not open the editor.");

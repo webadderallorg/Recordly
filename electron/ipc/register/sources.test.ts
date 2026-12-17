@@ -7,6 +7,7 @@ import type { SelectedSource } from "../types";
 const mocks = vi.hoisted(() => ({
 	reveal: vi.fn(),
 	retainEditorSavePath: vi.fn(),
+	setProjectPath: vi.fn(),
 	showError: vi.fn(),
 	handlers: new Map<string, (...args: unknown[]) => unknown>(),
 	sources: vi.fn(),
@@ -54,7 +55,7 @@ vi.mock("../state", () => ({
 	currentVideoPath: "/recordings/old.mp4",
 	currentProjectPath: "/external/old.recordly",
 	retainEditorSavePath: mocks.retainEditorSavePath,
-	setCurrentProjectPath: vi.fn(),
+	setCurrentProjectPath: mocks.setProjectPath,
 	get isCursorCaptureActive() {
 		return mocks.recording;
 	},
@@ -317,6 +318,7 @@ it.each([
 	const open = mocks.handlers.get("open-loading-recording-editor")!;
 	expect(open({ sender })).toEqual({ success: true });
 	expect(editor.reload).not.toHaveBeenCalled();
+	expect(mocks.setProjectPath).not.toHaveBeenCalled();
 	expect(mocks.retainEditorSavePath).toHaveBeenCalledWith(
 		editor.webContents.mainFrame,
 		"/external/old.recordly",
