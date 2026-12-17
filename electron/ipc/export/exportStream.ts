@@ -25,7 +25,7 @@ const SESSION_DIR_PREFIX = "recordly-export-";
 // muxNativeVideoExportAudio). Every renderer-facing handler that moves or
 // deletes a path must assert membership here before touching disk, so a
 // compromised renderer can never route arbitrary file paths into the IPC.
-type ExportOwner = { detach?: () => void; saving?: boolean; abandoned?: boolean };
+type ExportOwner = { detach?: () => void; saving?: () => void; abandoned?: boolean };
 const ownedExportPaths = new Map<string, ExportOwner>();
 
 function normalizeOwnedPath(candidate: string): string {
@@ -69,11 +69,13 @@ export function reserveExportForSave(candidate: string) {
 	const file = normalizeOwnedPath(candidate);
 	const entry = ownedExportPaths.get(file);
 	if (!entry || entry.saving) return null;
-	entry.saving = true;
-	return () => {
-		entry.saving = false;
+	const finish = () => {
+		if (entry.saving !== finish) return;
+		entry.saving = undefined;
 		if (entry.abandoned) abandonOutput(file, entry);
 	};
+	entry.saving = finish;
+	return finish;
 }
 
 export function releaseOwnedExportPath(candidate: string): void {
@@ -82,9 +84,9 @@ export function releaseOwnedExportPath(candidate: string): void {
 	ownedExportPaths.delete(file);
 }
 
-export function isOwnedExportPath(candidate: string): boolean {
+export function isOwnedExportPath(candidate: string, reservation?: () => void): boolean {
 	const entry = ownedExportPaths.get(normalizeOwnedPath(candidate));
-	return !!entry && !entry.saving;
+	return !!entry && entry.saving === reservation;
 }
 
 function generateStreamId() {
@@ -232,7 +234,12 @@ export function hasExportStream(streamId: string): boolean {
 	return exportStreamSessions.has(streamId);
 }
 
-export async function cleanupAllExportStreams(): Promise<void> {
+export function cleanupAllExportStreams() {
+	if (!exportStreamSessions.size && !ownedExportPaths.size) return;
+	return drainExportStreams();
+}
+
+async function drainExportStreams() {
 	const sessions = Array.from(exportStreamSessions.values());
 	exportStreamSessions.clear();
 	const pending: Promise<void>[] = [];

@@ -24,6 +24,15 @@ function readHistory(key: string): unknown {
 				(term: unknown) => typeof term === "string" && term.length <= queryLimit,
 			)
 		) {
+			// Reconcile only against the desktop history that failed to update.
+			// A stale pending marker can survive a successful sync when local storage is full.
+			if (
+				saved != null &&
+				("base" in local
+					? JSON.stringify(saved) !== JSON.stringify(local.base)
+					: Array.isArray(saved) && saved.length > local.pending.length)
+			)
+				return saved;
 			if (saveAppSetting(key, local.pending)) {
 				try {
 					globalThis.localStorage?.setItem(key, JSON.stringify(local.pending));
@@ -70,7 +79,7 @@ export function rememberWallpaperInterest(
 	try {
 		globalThis.localStorage?.setItem(
 			interestsKey,
-			JSON.stringify(saved ? next : { pending: next }),
+			JSON.stringify(saved ? next : { pending: next, base: loadAppSetting(interestsKey) }),
 		);
 	} catch {
 		// Desktop settings also store the history.

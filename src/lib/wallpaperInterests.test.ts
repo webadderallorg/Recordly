@@ -81,8 +81,14 @@ it("retains newer local interests when the desktop write fails and reconciles on
 		rememberWallpaperInterest("account", "new", "search");
 		expect(loadWallpaperInterests("account")).toEqual(["older", "new"]);
 		online = true;
+		vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+			throw Error("quota");
+		});
 		expect(loadWallpaperInterests("account")).toEqual(["older", "new"]);
 		expect(desktop).toEqual(["older", "new"]);
+		rememberWallpaperInterest("account", "latest", "search");
+		expect(loadWallpaperInterests("account")).toEqual(["older", "new", "latest"]);
+		expect(desktop).toEqual(["older", "new", "latest"]);
 	} finally {
 		vi.unstubAllGlobals();
 	}

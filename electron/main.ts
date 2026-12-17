@@ -1313,7 +1313,6 @@ app.on("before-quit", () => {
 	killWindowsCaptureProcess();
 	killLinuxPortalCaptureProcess();
 	showCursor();
-	void cleanupAllExportStreams();
 });
 
 // "quit" cannot be cancelled (unlike before-quit, which an unsaved editor can
@@ -1332,18 +1331,22 @@ app.on("will-quit", (event) => {
 	}
 	const cleanup = cleanupNativeVideoExportSessions();
 	const diagnosticWrites = drainAppProcessDiagnostics();
-	if (!cleanup && !diagnosticWrites) return;
+	// A cancelled before-quit must leave completed outputs available for Save Again.
+	const streams = cleanupAllExportStreams();
+	if (!cleanup && !diagnosticWrites && !streams) return;
 	event.preventDefault();
 	quitCleanupState = "waiting";
 	let timeout: NodeJS.Timeout | undefined;
 	const deadline = new Promise<void>((resolve) => {
 		timeout = setTimeout(resolve, 3000);
 	});
-	void Promise.race([Promise.allSettled([cleanup, diagnosticWrites]), deadline]).finally(() => {
-		clearTimeout(timeout);
-		quitCleanupState = "ready";
-		app.quit();
-	});
+	void Promise.race([Promise.allSettled([cleanup, diagnosticWrites, streams]), deadline]).finally(
+		() => {
+			clearTimeout(timeout);
+			quitCleanupState = "ready";
+			app.quit();
+		},
+	);
 });
 
 app.on("window-all-closed", () => {

@@ -61,9 +61,9 @@ function trimPhoto(photo) {
 	};
 }
 
-async function limited(env, ip) {
-	if (!env.SEARCH_LIMITER) return false;
-	const { success } = await env.SEARCH_LIMITER.limit({ key: ip });
+async function limited(limiter, ip) {
+	if (!limiter) return false;
+	const { success } = await limiter.limit({ key: ip });
 	return !success;
 }
 
@@ -131,7 +131,10 @@ export async function handleRequest(request, env, ctx, deps) {
 		if (!key) return reply(503, { status: "unconfigured" });
 		if (await deps.cache.match(QUOTA_KEY)) return reply(429, { status: "rateLimited" });
 		if (await deps.cache.match(REPORT_RESERVE_KEY)) return reply(429, { status: "throttled" });
-		if (await limited(env, ip)) return reply(429, { status: "throttled" });
+		const feed = discover || url.searchParams.get("feed") === "1";
+		if (feed && (await limited(env.FEED_LIMITER, ip)))
+			return reply(429, { status: "throttled" });
+		if (await limited(env.SEARCH_LIMITER, ip)) return reply(429, { status: "throttled" });
 
 		const target = new URL(discover ? "/photos/random" : "/search/photos", UNSPLASH_ORIGIN);
 		target.search = new URLSearchParams({
@@ -200,8 +203,12 @@ export async function handleRequest(request, env, ctx, deps) {
 		if (!key) return reply(503, { status: "unconfigured" });
 		if (await deps.cache.match(QUOTA_KEY)) return reply(429, { status: "rateLimited" });
 		const limiter = env.DOWNLOAD_LIMITER ?? env.SEARCH_LIMITER;
-		if (limiter && !(await limiter.limit({ key: ip })).success)
+		if (
+			!request.headers.get("Authorization") &&
+			(await limited(env.UNSIGNED_DOWNLOAD_LIMITER, ip))
+		)
 			return reply(429, { status: "throttled" });
+		if (await limited(limiter, ip)) return reply(429, { status: "throttled" });
 		let response;
 		try {
 			response = await unsplash(location);

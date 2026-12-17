@@ -1142,7 +1142,7 @@ export function registerExportHandlers() {
 					destinationKind = exportDestinationKind(resolvedPath);
 					operation.step("write-output-file");
 					if (/\.(wav|m4a)$/i.test(resolvedPath)) {
-						await saveAgentAudio(tempPath, resolvedPath);
+						await saveAgentAudio(tempPath, resolvedPath, finishSave);
 						await removeTemporaryExportFile(tempPath);
 					} else {
 						await moveExportedTempFile(tempPath, resolvedPath);
