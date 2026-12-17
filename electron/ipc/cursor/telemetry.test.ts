@@ -53,6 +53,8 @@ import {
 	clearActiveCursorTelemetry,
 	getCursorCaptureElapsedMs,
 	getNormalizedCursorPoint,
+	isCurrentWaylandEvent,
+	isWaylandPressInCapture,
 	normalizeCursorTelemetrySamples,
 	pauseCursorCapture,
 	pauseCursorCaptureAtBoundary,
@@ -162,6 +164,9 @@ it("uses the Wayland compositor cursor, already in DIP, for a whole display", ()
 	} as unknown as ReturnType<typeof getScreen>);
 	try {
 		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.5, cy: 0.25 });
+		expect(isWaylandPressInCapture()).toBe(true);
+		setLinuxCursorScreenPoint({ x: 1366, y: 192, space: "dip", updatedAt: Date.now() });
+		expect(isWaylandPressInCapture()).toBe(false);
 	} finally {
 		vi.mocked(getScreen).mockReset();
 		Object.defineProperty(process, "platform", { value: platform });
@@ -180,6 +185,12 @@ describe("cursor telemetry pause clock", () => {
 		resetCursorCaptureClock();
 	});
 
+	it("drops evdev presses queued before resume", () => {
+		pauseCursorCapture(1200);
+		resumeCursorCapture(1700);
+		expect(isCurrentWaylandEvent(1600)).toBe(false);
+		expect(isCurrentWaylandEvent(1701)).toBe(true);
+	});
 	it("subtracts paused time from elapsed cursor timestamps", () => {
 		expect(getCursorCaptureElapsedMs(1_120)).toBe(120);
 

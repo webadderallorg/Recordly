@@ -118,7 +118,9 @@ export function clearActiveCursorTelemetry() {
 	activeRecordingZoomMarkers = [];
 }
 
+let lastResumeMs = 0;
 export function resetCursorCaptureClock() {
+	lastResumeMs = 0;
 	setCursorCaptureAccumulatedPausedMs(0);
 	setCursorCapturePauseStartedAtMs(null);
 }
@@ -174,6 +176,7 @@ export function resumeCursorCapture(resumedAtMs: number) {
 		return;
 	}
 
+	lastResumeMs = resumedAtMs;
 	const pauseDurationMs = Math.max(0, resumedAtMs - cursorCapturePauseStartedAtMs);
 	setCursorCaptureAccumulatedPausedMs(cursorCaptureAccumulatedPausedMs + pauseDurationMs);
 	setCursorCapturePauseStartedAtMs(null);
@@ -213,6 +216,24 @@ export function getCursorScreenPoint() {
 	return cached?.space === "dip"
 		? { x: cached.x, y: cached.y }
 		: getScreen().getCursorScreenPoint();
+}
+
+// Newly opened evdev descriptors use CLOCK_REALTIME. Compare the
+// occurrence time, since a queued read may complete after resume.
+export function isCurrentWaylandEvent(eventMs: number) {
+	return !isCursorCapturePaused() && eventMs >= Math.max(cursorCaptureStartTimeMs, lastResumeMs);
+}
+
+export function isWaylandPressInCapture() {
+	const cursor = getFreshLinuxCursor();
+	if (cursor?.space !== "dip" || cursor.updatedAt < lastResumeMs) return false;
+	if (!selectedSource?.id?.startsWith("screen:") || !selectedSource.display_id) return true;
+	const display = getScreen()
+		.getAllDisplays()
+		.find((d) => d.id === Number(selectedSource?.display_id));
+	if (!display) return true;
+	const { x, y, width, height } = display.bounds;
+	return cursor.x >= x && cursor.y >= y && cursor.x < x + width && cursor.y < y + height;
 }
 
 export function getNormalizedCursorPoint() {

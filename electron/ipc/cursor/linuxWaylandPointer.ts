@@ -216,7 +216,7 @@ export function createEvdevPointerDecoder(
 		) {
 			onEvent(
 				{ kind: "tap", button: maxFingers === 3 ? 3 : maxFingers === 2 ? 2 : 1 },
-				release,
+				touchStartedAtMs,
 			);
 		}
 		touchStartedAtMs = null;
@@ -265,6 +265,10 @@ export function createEvdevPointerDecoder(
 		} else release = nowMs;
 	};
 
+	const endPresses = (nowMs: number) => {
+		for (const button of held) onEvent({ kind: "button", button, pressed: false }, nowMs);
+		held.clear();
+	};
 	let dropped = false;
 	const decode = (buffer: Buffer) => {
 		for (
@@ -287,7 +291,11 @@ export function createEvdevPointerDecoder(
 				maxFingers = 0;
 				contacts.clear();
 				lifted.clear();
-				held.clear();
+				// A lost release must not leave the recorded press open. Without
+				// EVIOCGKEY we cannot prove all buttons are up again. Keep physical
+				// events, but disable inferred taps until this device is reopened.
+				endPresses(Date.now());
+				inferTaps = false;
 				dropped = true;
 				slot = 0;
 			}
@@ -300,11 +308,15 @@ export function createEvdevPointerDecoder(
 			decodeKey(code, value, timeMs);
 		}
 	};
-	return { decode, updatePoint };
+	return { decode, updatePoint, endPresses };
 }
 
 /** Reads a device without parking a libuv thread on a blocking read. */
-function pollEvdevDevice(devicePath: string, onData: (buffer: Buffer) => void) {
+function pollEvdevDevice(
+	devicePath: string,
+	onData: (buffer: Buffer) => void,
+	onDisconnect: (ms: number) => void,
+) {
 	let fd: number | null = null;
 	let reading = false;
 	const buffer = Buffer.alloc(INPUT_EVENT_SIZE * 64);
@@ -337,6 +349,7 @@ function pollEvdevDevice(devicePath: string, onData: (buffer: Buffer) => void) {
 					(error as Error).message,
 				);
 				stop();
+				onDisconnect(Date.now());
 			}
 		} finally {
 			reading = false;
@@ -365,7 +378,7 @@ export function isLinuxWaylandPointerCaptureAvailable(env: NodeJS.ProcessEnv = p
  */
 export function startLinuxWaylandPointerCapture(handlers: {
 	onPoint: (point: ScreenPoint) => void;
-	onButton: (button: PointerButton, pressed: boolean) => void;
+	onButton: (button: PointerButton, pressed: boolean, eventMs: number) => boolean;
 }): () => void {
 	const socketPath = getHyprlandSocketPath();
 	if (!socketPath) return () => undefined;
@@ -388,13 +401,22 @@ export function startLinuxWaylandPointerCapture(handlers: {
 	void poll();
 	const timer = setInterval(poll, CURSOR_POLL_INTERVAL_MS);
 
-	const onEvdevEvent = (event: EvdevPointerEvent) => {
-		if (stopped) return;
-		if (event.kind === "button") handlers.onButton(event.button, event.pressed);
-		else {
-			handlers.onButton(event.button, true);
-			if (!stopped) handlers.onButton(event.button, false);
-		}
+	// Pair releases only with presses admitted from the same device.
+	const deviceHandler = () => {
+		const admitted = new Map<PointerButton, number>();
+		return (event: EvdevPointerEvent, eventMs: number) => {
+			if (stopped) return;
+			const button = event.button;
+			if (event.kind === "button" && !event.pressed) {
+				const down = admitted.get(button);
+				admitted.delete(button);
+				if (down !== undefined) handlers.onButton(button, false, down);
+				return;
+			}
+			if (!handlers.onButton(button, true, eventMs)) return;
+			if (event.kind === "button") admitted.set(button, eventMs);
+			else if (!stopped) handlers.onButton(button, false, eventMs);
+		};
 	};
 
 	void fsp
@@ -416,12 +438,12 @@ export function startLinuxWaylandPointerCapture(handlers: {
 			if (stopped) return;
 			for (const devicePath of paths) {
 				const decoder = createEvdevPointerDecoder(
-					onEvdevEvent,
+					deviceHandler(),
 					resolutions.get(devicePath),
 					inferTaps && resolutions.has(devicePath),
 				);
 				decoder.updatePoint(latestPoint);
-				const stop = pollEvdevDevice(devicePath, decoder.decode);
+				const stop = pollEvdevDevice(devicePath, decoder.decode, decoder.endPresses);
 				if (stop) {
 					decoders.push(decoder);
 					stops.push(stop);

@@ -276,3 +276,19 @@ it("keeps physical clicks when tap-to-click is disabled or unknown", () => {
 	);
 	expect(events).toEqual([{ kind: "button", button: 1, pressed: true }]);
 });
+
+it("ends held presses and suppresses uncertain taps after evdev overflow", () => {
+	expect(
+		decodeAll([
+			[0, inputEvents([EV_KEY, 0x110, 1])],
+			[10, inputEvents([EV_SYN, 3, 0], [EV_KEY, 0x111, 1])],
+			[20, inputEvents([EV_KEY, 0x14a, 1])],
+			[90, inputEvents([EV_KEY, 0x14a, 0])],
+			[100, inputEvents([EV_KEY, 0x111, 1])],
+		]),
+	).toEqual([
+		{ kind: "button", button: 1, pressed: true },
+		{ kind: "button", button: 1, pressed: false },
+		{ kind: "button", button: 2, pressed: true },
+	]);
+});

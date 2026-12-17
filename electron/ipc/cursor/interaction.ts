@@ -28,7 +28,9 @@ import {
 	getCursorScreenPoint,
 	getHookCursorScreenPoint,
 	getNormalizedCursorPoint,
+	isCurrentWaylandEvent,
 	isCursorCapturePaused,
+	isWaylandPressInCapture,
 	pushCursorSample,
 } from "./telemetry";
 
@@ -248,6 +250,7 @@ export function recordCursorMouseDown(button: 1 | 2 | 3) {
 	}
 
 	pushCursorSample(point.cx, point.cy, timeMs, interactionType, undefined, button);
+	return true;
 }
 
 export function recordCursorMouseUp(button?: 1 | 2 | 3) {
@@ -285,9 +288,14 @@ export async function startInteractionCapture() {
 							updatedAt: Date.now(),
 						});
 					},
-					onButton: (button, pressed) => {
-						if (pressed) recordCursorMouseDown(button);
-						else recordCursorMouseUp(button);
+					onButton: (button, pressed, eventMs) => {
+						if (!isCurrentWaylandEvent(eventMs)) return false;
+						if (pressed)
+							return (
+								isWaylandPressInCapture() && recordCursorMouseDown(button) === true
+							);
+						recordCursorMouseUp(button);
+						return true;
 					},
 				}),
 			);
