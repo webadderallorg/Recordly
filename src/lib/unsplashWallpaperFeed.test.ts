@@ -18,7 +18,7 @@ const search = vi.fn<(term?: string) => Promise<UnsplashSearchResult>>();
 
 async function loadFeed() {
 	const { loadWallpaperFeed } = await import("./unsplashWallpaperFeed");
-	return loadWallpaperFeed("session", [], () => false);
+	return loadWallpaperFeed("session", () => false);
 }
 
 describe("wallpaper feed", () => {
@@ -37,13 +37,13 @@ describe("wallpaper feed", () => {
 	it("reports an outage when every search fails, and retries on the next load", async () => {
 		search.mockResolvedValueOnce({ status: "error" }).mockRejectedValueOnce(new Error("ipc"));
 		const { loadWallpaperFeed } = await import("./unsplashWallpaperFeed");
-		expect(await loadWallpaperFeed("session", [], () => false)).toEqual({
+		expect(await loadWallpaperFeed("session", () => false)).toEqual({
 			items: [],
 			failure: "error",
 		});
 
 		search.mockResolvedValue({ status: "ok", photos: [photo("a")] });
-		expect(await loadWallpaperFeed("session", [], () => false)).toEqual({
+		expect(await loadWallpaperFeed("session", () => false)).toEqual({
 			items: [{ photo: photo("a"), term: undefined }],
 		});
 	});
@@ -55,12 +55,13 @@ describe("wallpaper feed", () => {
 		expect(await loadFeed()).toEqual({ items: [], failure: "rateLimited" });
 	});
 
-	it("preserves the original query when case folding would exceed the IPC limit", async () => {
-		const term = "İ".repeat(150);
+	it("only requests generic results when opening the wallpaper feed", async () => {
 		search.mockResolvedValue({ status: "ok", photos: [] });
-		const { loadWallpaperFeed } = await import("./unsplashWallpaperFeed");
-		await loadWallpaperFeed("session", [{ term, slots: 2 }], () => false);
-		expect(search).toHaveBeenCalledWith(term, "session");
+		await loadFeed();
+		expect(search.mock.calls).toEqual([
+			[undefined, "session"],
+			["wallpaper", "session"],
+		]);
 	});
 
 	it("asks a fast searcher to wait", async () => {

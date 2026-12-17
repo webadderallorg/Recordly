@@ -65,7 +65,6 @@ export function WebWallpaperSearch({
 		try {
 			const feed = await loadWallpaperFeed(
 				token,
-				feedTopics,
 				(photo) => photo.id === selectedId || isFavorite(unsplashWallpaperKey(photo.id)),
 			);
 			return { ...feed, suggestions };

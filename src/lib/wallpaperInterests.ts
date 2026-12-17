@@ -10,7 +10,7 @@ const defaultSearchSuggestions = ["Mountains", "Abstract", "Pastel"];
 const weights = { search: 1, apply: 3, favorite: 4 } as const;
 
 export type WallpaperInterestSignal = keyof typeof weights;
-export type WallpaperFeedTopic = { term: string; slots: number };
+export type WallpaperFeedTopic = { term: string };
 
 function readHistory(key: string): unknown {
 	const saved = loadAppSetting<unknown>(key);
@@ -72,7 +72,7 @@ export function getWallpaperFeedTopics(history: readonly string[]): WallpaperFee
 	return [...ranking.values()]
 		.sort((first, second) => second.score - first.score)
 		.slice(0, 2)
-		.map(({ term, score }, index) => ({ term, slots: Math.min(5 - index, score + 1) }));
+		.map(({ term }) => ({ term }));
 }
 
 export function getWallpaperSearchSuggestions(feedTopics: readonly WallpaperFeedTopic[]): string[] {

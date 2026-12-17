@@ -54,7 +54,7 @@ test("header actions and background choices track the pointer without moving hit
 		.toBeLessThan(-1);
 	expect(await surfaceShift(image)).toBe(0);
 	await page.emulateMedia({ reducedMotion: "reduce" });
+	await expect(selected).toHaveCSS("translate", "none");
 	await publish.hover({ position: { x: 5, y: 12 } });
 	expect(await surfaceShift(publish)).toBe(0);
-	await expect(selected).toHaveCSS("translate", "none");
 });

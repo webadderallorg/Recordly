@@ -24,13 +24,13 @@ describe("wallpaper interests", () => {
 	afterEach(() => vi.unstubAllGlobals());
 
 	it.each([
-		["search", 2],
-		["apply", 4],
-		["favorite", 5],
-	] as const)("gives an arbitrary topic room in the feed after a %s", (signal, slots) => {
+		"search",
+		"apply",
+		"favorite",
+	] as const)("suggests a local topic after a %s", (signal) => {
 		rememberWallpaperInterest("alice", " Group B rally: 1986 ", signal);
 		const feed = getWallpaperFeedTopics(loadWallpaperInterests("alice"));
-		expect(feed).toEqual([{ term: "Group B rally: 1986", slots }]);
+		expect(feed).toEqual([{ term: "Group B rally: 1986" }]);
 		expect(getWallpaperSearchSuggestions(feed)).toContain("Group B rally: 1986 wallpaper");
 	});
 
@@ -49,8 +49,8 @@ describe("wallpaper interests", () => {
 		rememberWallpaperInterest("alice", "cars", "favorite");
 		rememberWallpaperInterest("alice", "cars", "search");
 		expect(getWallpaperFeedTopics(loadWallpaperInterests("alice"))).toEqual([
-			{ term: "cars", slots: 5 },
-			{ term: "BAUHAUS", slots: 4 },
+			{ term: "cars" },
+			{ term: "BAUHAUS" },
 		]);
 	});
 

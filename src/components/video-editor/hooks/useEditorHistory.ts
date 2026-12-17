@@ -114,9 +114,13 @@ export function useEditorHistory({
 			setSelectedClipId(cloned.selectedClipId);
 			setSelectedAnnotationId(cloned.selectedAnnotationId);
 			setSelectedAudioId(cloned.selectedAudioId);
-			nextZoomIdRef.current = deriveNextId(
-				"zoom",
-				cloned.zoomRegions.map(({ id }) => id),
+			// The automatic zoom toast can still refer to deleted IDs across undo.
+			nextZoomIdRef.current = Math.max(
+				nextZoomIdRef.current,
+				deriveNextId(
+					"zoom",
+					cloned.zoomRegions.map(({ id }) => id),
+				),
 			);
 			nextClipIdRef.current = deriveNextId(
 				"clip",

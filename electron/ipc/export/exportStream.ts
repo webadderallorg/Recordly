@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { app } from "electron";
+import { app, type WebContents } from "electron";
 
 type ExportStreamSession = {
 	streamId: string;
@@ -25,18 +25,42 @@ const SESSION_DIR_PREFIX = "recordly-export-";
 // muxNativeVideoExportAudio). Every renderer-facing handler that moves or
 // deletes a path must assert membership here before touching disk, so a
 // compromised renderer can never route arbitrary file paths into the IPC.
-const ownedExportPaths = new Set<string>();
+const ownedExportPaths = new Map<string, (() => void) | undefined>();
 
 function normalizeOwnedPath(candidate: string): string {
 	return path.resolve(candidate);
 }
 
-export function registerOwnedExportPath(candidate: string): void {
-	ownedExportPaths.add(normalizeOwnedPath(candidate));
+export function registerOwnedExportPath(candidate: string, owner?: WebContents): void {
+	const file = normalizeOwnedPath(candidate);
+	if (!owner) {
+		if (!ownedExportPaths.has(file)) ownedExportPaths.set(file, undefined);
+		return;
+	}
+	// The render session has finished, but its IPC reply can still be lost.
+	// Keep the result tied to the renderer through save, retry or discard.
+	const detach = () => {
+		owner.removeListener("destroyed", abandon);
+		owner.removeListener("render-process-gone", abandon);
+	};
+	const abandon = () => {
+		if (ownedExportPaths.get(file) !== detach) return;
+		releaseOwnedExportPath(file);
+		void fsp
+			.rm(file, { force: true })
+			.catch((error) => console.warn("Could not remove abandoned export", error));
+	};
+	releaseOwnedExportPath(file);
+	ownedExportPaths.set(file, detach);
+	owner.once("destroyed", abandon);
+	owner.once("render-process-gone", abandon);
+	if (owner.isDestroyed() || owner.isCrashed()) abandon();
 }
 
 export function releaseOwnedExportPath(candidate: string): void {
-	ownedExportPaths.delete(normalizeOwnedPath(candidate));
+	const file = normalizeOwnedPath(candidate);
+	ownedExportPaths.get(file)?.();
+	ownedExportPaths.delete(file);
 }
 
 export function isOwnedExportPath(candidate: string): boolean {
@@ -191,7 +215,10 @@ export function hasExportStream(streamId: string): boolean {
 export async function cleanupAllExportStreams(): Promise<void> {
 	const sessions = Array.from(exportStreamSessions.values());
 	exportStreamSessions.clear();
+	const pending = [...ownedExportPaths].filter(([, detach]) => detach);
+	for (const [file] of pending) releaseOwnedExportPath(file);
 	ownedExportPaths.clear();
+	await Promise.allSettled(pending.map(([file]) => fsp.rm(file, { force: true })));
 	await Promise.allSettled(
 		sessions.map(async (session) => {
 			try {

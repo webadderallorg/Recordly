@@ -81,8 +81,32 @@ export function createCursorMotionSampler() {
 		}
 		// Warm the spring on a distant seek without replaying an entire recording.
 		const { a, b, mix, lowerMs, upperMs } = clock(timeMs, (t) => t - 2000);
-		if (mix === 1) return b;
 		if (!isRecordedCursorVisible(samples, timeMs)) return null;
+		// Use exact telemetry for unsmoothed positions and short visible spans
+		// between clock ticks. Retain the clock's sway and velocity when available.
+		const motion =
+			!a || !b
+				? (a ?? b)
+				: {
+						x: a.x + (b.x - a.x) * mix,
+						y: a.y + (b.y - a.y) * mix,
+						dx: a.dx + (b.dx - a.dx) * mix,
+						dy: a.dy + (b.dy - a.dy) * mix,
+						rotation: a.rotation + (b.rotation - a.rotation) * mix,
+					};
+		if (settings.smoothingFactor <= 0 || !a || !b) {
+			const point = interpolateCursorPosition(samples, timeMs);
+			if (!point) return null;
+			const { cx, cy } = projectCursorPositionToViewport(point, crop);
+			return {
+				x: cx,
+				y: cy,
+				dx: motion?.dx ?? 0,
+				dy: motion?.dy ?? 0,
+				rotation: motion?.rotation ?? 0,
+			};
+		}
+		if (mix === 1) return b;
 		if (isFocusedCursorMotion(settings.smoothingFactor, settings.springTuning)) {
 			// A press is a discontinuity, not a movement between clock ticks.
 			const { previous, next } = getSurroundingCursorPresses(samples, timeMs);
@@ -97,13 +121,6 @@ export function createCursorMotionSampler() {
 			)
 				return a;
 		}
-		if (!a || !b) return a ?? b;
-		return {
-			x: a.x + (b.x - a.x) * mix,
-			y: a.y + (b.y - a.y) * mix,
-			dx: a.dx + (b.dx - a.dx) * mix,
-			dy: a.dy + (b.dy - a.dy) * mix,
-			rotation: a.rotation + (b.rotation - a.rotation) * mix,
-		};
+		return motion;
 	};
 }

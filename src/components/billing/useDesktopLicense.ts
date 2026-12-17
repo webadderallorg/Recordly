@@ -56,13 +56,20 @@ export function useDesktopLicense(account?: string, token?: string | null) {
 		let cancelled = false;
 		let interval: number | undefined;
 		let syncing = false;
+		let queued = false;
 		const sync = () => {
 			// Focus, reconnect and timer events can coincide. Keep one background
 			// sync in the account queue so entitlement reads can run promptly.
-			if (syncing || cancelled) return;
+			if (cancelled) return;
+			if (syncing) {
+				queued = true;
+				return;
+			}
+			queued = false;
 			syncing = true;
 			void run("sync", undefined, false).finally(() => {
 				syncing = false;
+				if (queued) sync();
 			});
 		};
 		void run("read", undefined, false).then((result) => {
@@ -74,6 +81,7 @@ export function useDesktopLicense(account?: string, token?: string | null) {
 		});
 		return () => {
 			cancelled = true;
+			queued = false;
 			window.removeEventListener("focus", sync);
 			window.removeEventListener("online", sync);
 			window.clearInterval(interval);

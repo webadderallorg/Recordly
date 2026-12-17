@@ -1,5 +1,4 @@
 import type { UnsplashWallpaper } from "./unsplashWallpapers";
-import type { WallpaperFeedTopic } from "./wallpaperInterests";
 
 export const wallpaperFeedSize = 15;
 const wallpaperQuery = "wallpaper";
@@ -27,22 +26,14 @@ async function searchFeedPhotos(
 
 export async function loadWallpaperFeed(
 	token: string,
-	preferences: readonly WallpaperFeedTopic[],
 	isHidden: (photo: UnsplashWallpaper) => boolean,
 ): Promise<WallpaperFeed> {
-	const queries: { term?: string; slots: number }[] = preferences.filter(
-		({ term }) => term.toLowerCase() !== wallpaperQuery,
-	);
-	if (preferences.length === 0) {
-		queries.push(
-			{ slots: wallpaperFeedSize - starterWallpaperSlots },
-			{ term: wallpaperQuery, slots: starterWallpaperSlots },
-		);
-	} else {
-		const wallpaperSlots =
-			wallpaperFeedSize - queries.reduce((total, query) => total + query.slots, 0);
-		queries.splice(1, 0, { term: wallpaperQuery, slots: wallpaperSlots });
-	}
+	// Search history is for local suggestions only. Do not resubmit past
+	// searches when the Web tab opens.
+	const queries = [
+		{ term: undefined, slots: wallpaperFeedSize - starterWallpaperSlots },
+		{ term: wallpaperQuery, slots: starterWallpaperSlots },
+	];
 	const responses = await Promise.all(queries.map(({ term }) => searchFeedPhotos(token, term)));
 	const failures = responses.filter((response) => typeof response === "string");
 	const sources = queries.map(({ term, slots }, index) => {

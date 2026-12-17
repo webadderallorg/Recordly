@@ -581,7 +581,7 @@ export function registerExportHandlers() {
 						);
 					},
 				);
-				registerOwnedExportPath(result.outputPath);
+				registerOwnedExportPath(result.outputPath, event.sender);
 				const primaryBackend = result.metrics.chunks[0]?.backend;
 				return {
 					success: true,

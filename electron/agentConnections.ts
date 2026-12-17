@@ -480,14 +480,31 @@ export function agentConnections(
 	}
 	async function init() {
 		await mkdir(dir, { recursive: true, mode: 0o700 });
-		const raw = await read(registry);
+		let raw = await read(registry);
 		const { cleanup: prior = {}, ...active } = JSON.parse(raw || "{}");
+		// Retire legacy readers before any per-client operation can fail. Retain
+		// the original credential material until the normal migration can finish.
 		let migrated = false;
+		for (const [client, stored] of Object.entries(active) as [
+			string,
+			Grant & { scopeV2?: Scope },
+		][]) {
+			if (stored?.scope === undefined) continue;
+			const { scope, ...grant } = stored;
+			active[client] = { ...grant, scopeV2: grant.scopeV2 ?? scope };
+			migrated = true;
+		}
+		if (migrated) {
+			const cutover = JSON.stringify({ ...active, cleanup: prior });
+			await replace(registry, raw, cutover);
+			if ((await read(registry)) !== cutover) throw Error("Agent registry migration failed");
+			raw = cutover;
+		}
 		for (const client of Object.keys(files) as AgentClient[]) {
 			const stored = active[client];
 			if (stored) {
 				const { scopeV2, ...grant } = stored;
-				if (grant.scope !== undefined) migrated = true;
+
 				active[client] = { ...grant, scope: scopeV2 ?? grant.scope };
 			}
 			const grant: Grant | undefined = active[client];
