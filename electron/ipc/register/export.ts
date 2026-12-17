@@ -573,6 +573,7 @@ export function registerExportHandlers() {
 					(session) => {
 						if (event.sender.isDestroyed() || !event.senderFrame)
 							throw new Error("Export window closed during setup");
+						session.ownerId = event.sender.id;
 						return watchExportOwner(
 							event.sender,
 							session,
@@ -606,9 +607,9 @@ export function registerExportHandlers() {
 		},
 	);
 
-	ipcMain.handle("native-static-layout-export-cancel", async (_, sessionId: string) => {
+	ipcMain.handle("native-static-layout-export-cancel", async (event, sessionId: string) => {
 		const session = nativeStaticLayoutExportSessions.get(sessionId);
-		if (!session) {
+		if (!session || session.ownerId !== event.sender.id) {
 			return { success: true };
 		}
 

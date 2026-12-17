@@ -160,9 +160,7 @@ describe("native static-layout paths", () => {
 		).rejects.toThrow("source preparation reached");
 		const directory = mocks.mkdir.mock.calls[0][0] as string;
 		expect(path.dirname(directory)).toBe(path.resolve("/recordly-temp"));
-		expect(path.basename(directory)).toMatch(
-			sessionId ? /^recordly-session_01\.v2$/ : /^recordly-static-layout-/,
-		);
+		expect(path.basename(directory)).toMatch(/^recordly-static-layout-/);
 		expect(output).toHaveBeenCalledWith(`${directory}.mp4`);
 		expect(mocks.rm).toHaveBeenCalledWith(directory, {
 			force: true,
@@ -172,6 +170,31 @@ describe("native static-layout paths", () => {
 		expect(nativeStaticLayoutExportSessions.size).toBe(0);
 	});
 
+	it("rejects overlapping IDs without releasing the owner's files or reservation", async () => {
+		const sessionId = "same";
+		const pending = Promise.withResolvers<void>();
+		const started = Promise.withResolvers<void>();
+		mocks.source.mockImplementationOnce(async () => {
+			started.resolve();
+			await pending.promise;
+			throw Error("finished");
+		});
+		const first = exportNativeStaticLayoutVideo("ffmpeg", { ...options, sessionId });
+		await started.promise;
+		const owner = nativeStaticLayoutExportSessions.get(sessionId);
+		expect(owner).toBeDefined();
+		try {
+			await expect(
+				exportNativeStaticLayoutVideo("ffmpeg", { ...options, sessionId }),
+			).rejects.toThrow("already active");
+			expect(nativeStaticLayoutExportSessions.get(sessionId)).toBe(owner);
+			expect(mocks.rm).not.toHaveBeenCalled();
+		} finally {
+			pending.resolve();
+			await expect(first).rejects.toThrow("finished");
+		}
+		expect(nativeStaticLayoutExportSessions.has(sessionId)).toBe(false);
+	});
 	it("rejects cursor telemetry when the static backend cannot render it", async () => {
 		await expect(
 			exportNativeStaticLayoutVideo("ffmpeg", {

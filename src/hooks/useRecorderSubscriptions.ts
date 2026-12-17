@@ -84,13 +84,13 @@ export function useRecorderSubscriptions(
 							console.warn("Could not reset interrupted recording state:", error);
 						}
 						// Keep microphone chunks and timing metadata until recovery stores the sidecar.
-						// Recovery can publish the source from the native finalizer itself.
-						// Wait for the editor's adoption decision before starting that work.
-						if (!(await openLoadingEditor()))
-							throw Error("Recording editor handoff unavailable");
+						// A refused handoff must still preserve the take and microphone.
+						const adopt = await openLoadingEditor().catch(() => false);
 						recoveredPath = await recoverNativeRecordingSession(
 							microphone,
 							startDelayMs,
+							adopt,
+							webcam,
 						);
 					} catch (recoveryError) {
 						console.error(

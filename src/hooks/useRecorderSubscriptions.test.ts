@@ -12,9 +12,10 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 it.each([
-	false,
-	true,
-])("preserves interrupted microphone chunks/timing until recovery stores them (state IPC rejected: %s)", async (stateFails) => {
+	[false, true],
+	[true, true],
+	[false, false],
+])("preserves the interrupted microphone (state IPC rejected %s, editor available %s)", async (stateFails, adopt) => {
 	let interrupted!: (state: { message: string; reason: string }) => void;
 	let finishMicrophone!: (blob: Blob) => void;
 	const microphone = new Promise<Blob>((resolve) => {
@@ -73,10 +74,10 @@ it.each([
 	expect(cleanup).not.toHaveBeenCalled();
 	await vi.waitFor(() => expect(context.openLoadingEditor).toHaveBeenCalledOnce());
 	expect(recover).not.toHaveBeenCalled();
-	handoff.resolve(true);
+	handoff.resolve(adopt);
 	finishMicrophone(new Blob(["retained microphone tail"]));
 	await vi.waitFor(() => expect(cleanup).toHaveBeenCalledOnce());
-	expect(recover).toHaveBeenCalledOnce();
+	expect(recover).toHaveBeenCalledExactlyOnceWith(microphone, 273, adopt, expect.any(Promise));
 	expect(context.notifyRecordingFinalizationFailure).not.toHaveBeenCalled();
 	expect(stopWebcam).toHaveBeenCalledOnce();
 	expect(window.electronAPI.openSourceSelector).not.toHaveBeenCalled();

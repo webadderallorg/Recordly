@@ -328,7 +328,7 @@ export async function finalizeStoredVideo(
 	};
 }
 
-export async function recoverNativeMacCaptureOutput() {
+export async function recoverNativeMacCaptureOutput(mode: "initial" | "supplemental" = "initial") {
 	// Never publish or validate an MP4 whose writer may still be running.
 	if (nativeScreenRecordingActive || nativeCaptureProcess) return null;
 	const macDiagnostics =
@@ -357,7 +357,7 @@ export async function recoverNativeMacCaptureOutput() {
 			}
 		}
 
-		return await finalizeStoredVideo(candidatePath);
+		return await finalizeStoredVideo(candidatePath, undefined, mode);
 	} catch (error) {
 		recordNativeCaptureDiagnostics({
 			backend: "mac-screencapturekit",

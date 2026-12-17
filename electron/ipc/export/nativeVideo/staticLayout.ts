@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { app } from "electron";
@@ -98,9 +99,13 @@ export async function exportNativeStaticLayoutVideo(
 		currentProcess: null,
 		cleanupComplete,
 	};
-	const chunkDirectory = path.join(app.getPath("temp"), sessionId);
+	// Session IDs correlate IPC only. A later job may reuse one while a
+	// completed output is still waiting for the user to choose a save location.
+	if (nativeStaticLayoutExportSessions.has(sessionId))
+		throw Error("Static export session already active");
+	const chunkDirectory = path.join(app.getPath("temp"), "recordly-static-layout-" + randomUUID());
 	const concatListPath = path.join(chunkDirectory, "chunks.txt");
-	const videoOnlyPath = path.join(app.getPath("temp"), `${sessionId}.mp4`);
+	const videoOnlyPath = chunkDirectory + ".mp4";
 	const detachOwner = watchOwner?.(session);
 	let outputPathToKeep: string | null = null;
 	let videoOutputValidated = false;
@@ -293,7 +298,8 @@ export async function exportNativeStaticLayoutVideo(
 				outputPathToKeep = null;
 			}
 		} finally {
-			nativeStaticLayoutExportSessions.delete(sessionId);
+			if (nativeStaticLayoutExportSessions.get(sessionId) === session)
+				nativeStaticLayoutExportSessions.delete(sessionId);
 			signalCleanupComplete();
 			detachOwner?.();
 		}

@@ -437,7 +437,9 @@ export async function startLinuxPortalCapture(options: {
 	return outputPath;
 }
 
-export async function stopLinuxPortalCapture(): Promise<{
+export async function stopLinuxPortalCapture(
+	mode: "initial" | "supplemental" = "initial",
+): Promise<{
 	success: boolean;
 	path?: string;
 	message?: string;
@@ -562,7 +564,7 @@ export async function stopLinuxPortalCapture(): Promise<{
 		child.exitCode !== 0 || child.signalCode
 			? "Wayland screen capture ended unexpectedly. The available footage was saved."
 			: undefined;
-	if (!recordingEditorLoading.handoffBlocked) {
+	if (mode === "initial" && !recordingEditorLoading.handoffBlocked) {
 		setCurrentVideoPath(outputPath);
 		setCurrentProjectPath(null);
 	}

@@ -303,6 +303,7 @@ export interface NativeStaticLayoutExportMetrics extends NativeVideoAudioMuxMetr
 }
 
 export interface NativeStaticLayoutExportSession {
+	ownerId?: number;
 	terminating: boolean;
 	currentProcess: ReturnType<typeof spawn> | null;
 	cleanupComplete?: Promise<void>;
