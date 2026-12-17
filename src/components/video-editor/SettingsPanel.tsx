@@ -69,9 +69,11 @@ export function SettingsPanel(input: SettingsPanelProps) {
 	const background = useBackgroundSettings(
 		pickSettingsProps(props, backgroundSettingsKeys),
 		initialEditorPreferences,
-		isBackgroundPanel ||
-			["scene", "frame", "crop", "extensions"].includes(activeEffectSection) ||
-			activeEffectSection.startsWith("ext:"),
+		props.wallpaperGalleryEnabled !== false &&
+			(isBackgroundPanel ||
+				(!selectedAnnotationId &&
+					(["scene", "frame", "crop", "extensions"].includes(activeEffectSection) ||
+						activeEffectSection.startsWith("ext:")))),
 	);
 	const frame = useFrameSettings(
 		pickSettingsProps(props, frameSettingsKeys),

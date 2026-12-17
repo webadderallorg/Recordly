@@ -495,6 +495,10 @@ export function EditorShell(props: Props) {
 								onOpenSettings={() => setAppSettingsOpen(true)}
 								settingsPanelProps={{
 									...settingsPanelProps,
+									wallpaperGalleryEnabled:
+										!project.projectBrowserOpen &&
+										!appSettingsOpen &&
+										!showProjectError,
 									onClearZooms: () => ui.timelineRef.current?.clearAllZooms(),
 									accountUser: auth.user,
 									onShowOnboarding: showOnboarding,

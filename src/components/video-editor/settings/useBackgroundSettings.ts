@@ -38,8 +38,13 @@ export function useBackgroundSettings(
 ) {
 	const { selected, onWallpaperChange, onBackgroundBlurChange } = props;
 	const { te, tSettings } = useSettingsTranslations();
-	const { wallpapers: builtInWallpapers, previews: wallpaperPreviewPaths } =
-		useWallpaperPreviews(enabled);
+	const [backgroundTab, setBackgroundTab] = useState<BackgroundTab>(() =>
+		getBackgroundTabForWallpaper(selected),
+	);
+	const { wallpapers: builtInWallpapers, previews: wallpaperPreviewPaths } = useWallpaperPreviews(
+		enabled && backgroundTab !== "colors",
+		backgroundTab === "image",
+	);
 	const [customImages, setCustomImages] = useState<string[]>(
 		initialEditorPreferences.customWallpapers,
 	);
@@ -47,9 +52,6 @@ export function useBackgroundSettings(
 	const builtInWallpaperPaths = useMemo(
 		() => builtInWallpapers.map((wallpaper) => wallpaper.publicPath),
 		[builtInWallpapers],
-	);
-	const [backgroundTab, setBackgroundTab] = useState<BackgroundTab>(() =>
-		getBackgroundTabForWallpaper(selected),
 	);
 	useEffect(() => {
 		setBackgroundTab(getBackgroundTabForWallpaper(selected));
