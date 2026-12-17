@@ -48,6 +48,7 @@ export function registerCapture({
 	title,
 	create,
 	read,
+	listProjects,
 	launch = spawn,
 	ProjectError,
 	helper = join(import.meta.dirname, "window-capture"),
@@ -58,21 +59,58 @@ export function registerCapture({
 
 	// A durable intent precedes publication. If the receipt rename fails or a
 	// process exits after creating the project, another client can identify it.
-	async function published(receipt, videoPath) {
+	async function published(receipt, videoPath, findRenamed) {
+		let intent;
 		try {
-			const intent = await readReceipt(receipt + ".claim", z.object({ title }));
-			const name = intent.title + ".recordly";
-			const saved = await read(name);
-			if (saved.project.videoPath === videoPath) return { name, revision: saved.revision };
+			intent = await readReceipt(
+				receipt + ".claim",
+				z.object({ title, projectId: z.string().uuid().optional() }),
+			);
 		} catch (error) {
-			if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+			if (error.code === "ENOENT" || error instanceof SyntaxError) return;
+			throw error;
 		}
+		const original = intent.title + ".recordly";
+		const match = async (name) => {
+			const saved = await read(name).catch((error) => {
+				// Entries can vanish, change during a save, or be invalid project files.
+				if (
+					error.code === "ENOENT" ||
+					error instanceof SyntaxError ||
+					error instanceof FileReplacedError ||
+					error instanceof ProjectError
+				)
+					return;
+				throw error;
+			});
+			if (!saved) return;
+			if (saved.project.videoPath !== videoPath) return;
+			if (intent.projectId && saved.project.projectId !== intent.projectId) return;
+			return { name, revision: saved.revision };
+		};
+		const result = await match(original);
+		if (result) return result;
+		// Only scan for an explicit recovery, never on list or claim polling.
+		// A copy can share the video path. Legacy claims have no stable identity.
+		if (!findRenamed || !intent.projectId) return;
+		let found;
+		for (const name of await listProjects()) {
+			if (name === original) continue;
+			const candidate = await match(name);
+			if (!candidate) continue;
+			if (found)
+				throw new ProjectError(
+					"Multiple projects match this recording. Check the library before recovering.",
+				);
+			found = candidate;
+		}
+		return found;
 	}
-	async function inspect(id, known) {
+	async function inspect(id, known, findRenamed = false) {
 		const videoPath = videoFor(id);
 		const receipt = videoPath + ".capture.json";
 		const info = known ?? (await readReceipt(receipt));
-		if (!known) info.project ??= await published(receipt, videoPath);
+		if (!known) info.project ??= await published(receipt, videoPath, findRenamed);
 		const webcamPath =
 			info.webcamOffsetMs === undefined ? undefined : videoPath + ".webcam.mov";
 		for (const path of [videoPath, webcamPath].filter(Boolean)) {
@@ -103,6 +141,7 @@ export function registerCapture({
 	async function save(id, projectTitle) {
 		const receipt = videoFor(id) + ".capture.json";
 		const claim = receipt + ".claim";
+		const projectId = randomUUID();
 		// Exclusive creation serializes the helper completion and all recoveries,
 		// including clients in other processes using different destination titles.
 		for (let attempt = 0; ; attempt++) {
@@ -110,7 +149,7 @@ export function registerCapture({
 				const handle = await open(claim, "wx", 0o600);
 				try {
 					try {
-						await handle.writeFile(JSON.stringify({ title: projectTitle }));
+						await handle.writeFile(JSON.stringify({ title: projectTitle, projectId }));
 						await handle.sync();
 					} finally {
 						await handle.close();
@@ -122,7 +161,7 @@ export function registerCapture({
 				break;
 			} catch (error) {
 				if (error.code !== "EEXIST") throw error;
-				const existing = await inspect(id);
+				const existing = await inspect(id, undefined, attempt === 0);
 				if (existing.state === "completed") return existing;
 				if (attempt >= 100)
 					throw new ProjectError(
@@ -144,7 +183,13 @@ export function registerCapture({
 						timeOffsetMs: info.webcamOffsetMs,
 					}
 				: undefined;
-			const project = await create(result.videoPath, result.durationMs, projectTitle, webcam);
+			const project = await create(
+				result.videoPath,
+				result.durationMs,
+				projectTitle,
+				webcam,
+				{ projectId },
+			);
 			const temp = receipt + "." + randomUUID() + ".tmp";
 			try {
 				await writeFile(temp, JSON.stringify({ ...info, project }), {
@@ -310,7 +355,7 @@ export function registerCapture({
 					}
 				);
 			}
-			if (id) return inspect(id);
+			if (id) return inspect(id, undefined, true);
 			const recent = [];
 			for (const name of await readdir(media)) {
 				const match = /^recording-([a-f0-9-]{36})\.mp4\.capture\.json$/.exec(name);

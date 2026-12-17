@@ -42,6 +42,7 @@ async function setup(t) {
 			media,
 			helper,
 			launch: (file, args, options) => spawn(process.execPath, [file, ...args], options),
+			listProjects: async () => projects.map((p) => p.title + ".recordly"),
 			async read(name) {
 				const project = projects.find((p) => p.title + ".recordly" === name);
 				if (!project) throw Object.assign(Error("missing"), { code: "ENOENT" });
@@ -53,10 +54,10 @@ async function setup(t) {
 			tool(name, _description, schema, handler) {
 				handlers.set(name, (args) => handler(z.object(schema).parse(args)));
 			},
-			async create(videoPath, durationMs, title, webcam) {
+			async create(videoPath, durationMs, title, webcam, { projectId }) {
 				if (title === "taken") throw Error("title collision");
 				await onCreate?.(videoPath);
-				projects.push({ videoPath, durationMs, title, webcam });
+				projects.push({ videoPath, durationMs, title, webcam, projectId });
 				return { name: title + ".recordly", revision: "a".repeat(64) };
 			},
 		});
@@ -223,4 +224,33 @@ test("receipt rename failure keeps published identity across connections", async
 	const recovered = await connect().call("recover_recording", { recordingId, title: "Other" });
 	assert.equal(recovered.name, "Intro.recordly");
 	assert.equal(projects.length, 1);
+});
+
+test("a retained receipt claim follows a renamed project but never a copy of the take", async (t) => {
+	const { connect, projects } = await setup(t);
+	const { call } = connect(async (video) => {
+		const path = video + ".capture.json";
+		await rename(path, path + ".old");
+		await mkdir(path);
+	});
+	const { recordingId } = await call("start_recording", start);
+	const saved = await call("stop_recording");
+	const path = saved.videoPath + ".capture.json";
+	await rm(path, { recursive: true });
+	await rename(path + ".old", path);
+	const original = projects[0];
+	projects.unshift({ ...original, projectId: randomUUID() });
+	original.title = "Renamed";
+	const fresh = connect();
+	const status = await fresh.call("recording_status", { recordingId });
+	assert.equal(status.name, "Renamed.recordly");
+	const recovered = await fresh.call("recover_recording", { recordingId, title: "Other" });
+	assert.equal(recovered.name, "Renamed.recordly");
+	assert.equal(projects.length, 2);
+	projects.push({ ...original, title: "Duplicate" });
+	await assert.rejects(
+		fresh.call("recover_recording", { recordingId, title: "Other" }),
+		/Multiple projects/,
+	);
+	assert.equal(projects.length, 3);
 });
