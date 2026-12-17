@@ -979,7 +979,7 @@ interface Window {
 				hideOverlayCursorByDefault?: boolean;
 				captureSourceKind?: "screen" | "window";
 			},
-			options?: { preserveProjectPath?: boolean },
+			options?: { preserveProjectPath?: boolean; supplemental?: boolean },
 		) => Promise<{ success: boolean }>;
 		getCurrentRecordingSession: () => Promise<{
 			success: boolean;

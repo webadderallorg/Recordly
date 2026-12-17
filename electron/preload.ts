@@ -1004,7 +1004,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			hideOverlayCursorByDefault?: boolean;
 			captureSourceKind?: "screen" | "window";
 		},
-		options?: { preserveProjectPath?: boolean },
+		options?: { preserveProjectPath?: boolean; supplemental?: boolean },
 	) => {
 		return ipcRenderer.invoke("set-current-recording-session", session, options);
 	},

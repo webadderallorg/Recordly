@@ -2,6 +2,7 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { recordingEditorLoading } from "../../recordingEditorLoading";
 import { getLinuxPortalCaptureBinaryPath } from "../paths/binaries";
 import { rememberApprovedLocalReadPath } from "../project/manager";
 import { isLikelyLinuxWaylandSession } from "../register/sourceMapping";
@@ -561,8 +562,10 @@ export async function stopLinuxPortalCapture(): Promise<{
 		child.exitCode !== 0 || child.signalCode
 			? "Wayland screen capture ended unexpectedly. The available footage was saved."
 			: undefined;
-	setCurrentVideoPath(outputPath);
-	setCurrentProjectPath(null);
+	if (!recordingEditorLoading.handoffBlocked) {
+		setCurrentVideoPath(outputPath);
+		setCurrentProjectPath(null);
+	}
 
 	const warning = [processError, audioWarning].filter(Boolean).join(" ");
 	recordNativeCaptureDiagnostics({

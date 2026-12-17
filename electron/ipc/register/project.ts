@@ -1238,7 +1238,7 @@ export function registerProjectHandlers() {
 				hideOverlayCursorByDefault?: boolean;
 				captureSourceKind?: RecordingSessionData["captureSourceKind"];
 			},
-			options?: { preserveProjectPath?: boolean },
+			options?: { preserveProjectPath?: boolean; supplemental?: boolean },
 		) => {
 			const normalizedVideoPath =
 				normalizeVideoSourcePath(session.videoPath) ?? session.videoPath;
@@ -1256,23 +1256,27 @@ export function registerProjectHandlers() {
 					previousCaptureSourceKind,
 			};
 			if (
+				(options?.supplemental && currentVideoPath !== normalizedVideoPath) ||
 				recordingEditorLoading.stageBlockedRecording(event.sender.id, normalizedVideoPath)
 			) {
 				await persistRecordingSessionManifest(nextSession);
 				return { success: true };
 			}
-			setCurrentVideoPath(normalizedVideoPath);
-			setCurrentRecordingSession(nextSession);
-			await rememberApprovedLocalReadPath(currentRecordingSession!.videoPath);
-			await rememberApprovedLocalReadPath(currentRecordingSession!.webcamPath);
-			if (!options?.preserveProjectPath) {
-				setCurrentProjectPath(null);
+			// A late webcam or audio update belongs to the saved recording. It
+			// must never switch the active editor back or clear a newly saved project.
+			if (!options?.supplemental) {
+				setCurrentVideoPath(normalizedVideoPath);
+				if (!options?.preserveProjectPath) setCurrentProjectPath(null);
 			}
-			await persistRecordingSessionManifest(currentRecordingSession!);
+			setCurrentRecordingSession(nextSession);
+			await rememberApprovedLocalReadPath(nextSession.videoPath);
+			await rememberApprovedLocalReadPath(nextSession.webcamPath);
+			await persistRecordingSessionManifest(nextSession);
+			if (currentRecordingSession !== nextSession) return { success: true };
 
 			for (const window of BrowserWindow.getAllWindows()) {
 				if (!window.isDestroyed()) {
-					window.webContents.send("recording-session-changed", currentRecordingSession);
+					window.webContents.send("recording-session-changed", nextSession);
 				}
 			}
 

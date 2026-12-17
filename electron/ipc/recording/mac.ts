@@ -1,6 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import fs from "node:fs/promises";
 import { BrowserWindow } from "electron";
+import { recordingEditorLoading } from "../../recordingEditorLoading";
 import {
 	persistCursorSnapshot,
 	persistPendingCursorTelemetry,
@@ -281,8 +282,10 @@ export async function finalizeStoredVideo(
 	}
 
 	if (!browserSamples) snapshotCursorTelemetryForPersistence();
-	setCurrentVideoPath(videoPath);
-	setCurrentProjectPath(null);
+	if (!recordingEditorLoading.handoffBlocked) {
+		setCurrentVideoPath(videoPath);
+		setCurrentProjectPath(null);
+	}
 	try {
 		if (browserSamples) await persistCursorSnapshot(videoPath, browserSamples);
 		else await persistPendingCursorTelemetry(videoPath);

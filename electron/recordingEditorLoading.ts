@@ -11,6 +11,9 @@ export function createRecordingEditorLoading() {
 	} | null = null;
 	let result: LoadingResult = {};
 	return {
+		get handoffBlocked() {
+			return pending?.blocked === true;
+		},
 		get active() {
 			return pending !== null;
 		},

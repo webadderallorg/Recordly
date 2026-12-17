@@ -205,3 +205,21 @@ it("preserves external media approvals and binds the reveal to the blocked owner
 	}
 	expect(await completed).toEqual({ videoPath: "/new.mp4" });
 });
+
+it("persists late sidecars without adopting a recording after the editor kept another project", async () => {
+	const update = handlers.get("set-current-recording-session")!;
+	await update(trusted, { videoPath: "/current.mp4" });
+	mocks.remember.mockClear();
+	await update(
+		trusted,
+		{ videoPath: "/background.mp4", webcamPath: "/webcam.mp4" },
+		{ supplemental: true },
+	);
+	expect(mocks.persistSession).toHaveBeenLastCalledWith(
+		expect.objectContaining({ videoPath: "/background.mp4", webcamPath: "/webcam.mp4" }),
+	);
+	expect(mocks.remember).not.toHaveBeenCalled();
+	expect(await handlers.get("get-current-recording-session")!(trusted)).toMatchObject({
+		session: { videoPath: "/current.mp4" },
+	});
+});
