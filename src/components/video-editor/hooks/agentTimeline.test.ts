@@ -176,3 +176,17 @@ it("keeps the existing webcam source when moving it and uses the requested shape
 		shape: "circle",
 	});
 });
+it("round-trips odd source lengths through a faster playback rate", () => {
+	const { input, t } = fixture();
+	t.clipRegions = [{ ...t.clipRegions[0], endMs: 1001 }];
+	vi.stubGlobal("document", { createElement: () => ({ playbackRate: 1 }) });
+	try {
+		for (const speed of [2, 1]) {
+			agentTimeline(input, { action: "timeline", op: "speed", id: "first", speed });
+			t.clipRegions = t.setClipRegions.mock.calls.at(-1)?.[0];
+			expect(t.clipRegions[0].endMs).toBe(speed === 2 ? 501 : 1001);
+		}
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});

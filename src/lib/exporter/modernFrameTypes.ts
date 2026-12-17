@@ -50,6 +50,7 @@ export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDi
 	webcamUrl?: string | null;
 	videoWidth: number;
 	videoHeight: number;
+	clipRegions?: import("@/components/video-editor/types").ClipRegion[];
 	annotationRegions?: AnnotationRegion[];
 	autoCaptions?: CaptionCue[];
 	autoCaptionSettings?: AutoCaptionSettings;

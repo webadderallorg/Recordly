@@ -1,21 +1,12 @@
+import { assertRegion, type Region } from "../shared/agentRegion";
+
 // Only frames inside the approved rectangle enter the recorder. The original
 // monitor stream stays in memory and follows the normal recorder cleanup path.
-type Region = { x: number; y: number; width: number; height: number };
 let pending: { sourceId: string; region: Region } | undefined;
 export function prepareAgentRegion(sourceId: string, region?: Region) {
 	pending = undefined;
-	if (!region) return;
-	if (
-		!sourceId.startsWith("screen:") ||
-		![region.x, region.y, region.width, region.height].every(Number.isFinite) ||
-		region.x < 0 ||
-		region.y < 0 ||
-		region.width <= 0 ||
-		region.height <= 0 ||
-		region.x + region.width > 1 ||
-		region.y + region.height > 1
-	)
-		throw Error("Select a valid region inside a display.");
+	if (region === undefined) return;
+	assertRegion(sourceId, region);
 	pending = { sourceId, region: { ...region } };
 }
 export function clearAgentRegion() {

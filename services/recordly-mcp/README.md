@@ -1,6 +1,6 @@
 # Recordly project editing with MCP
 
-Run this local stdio server on the computer that holds the projects. It works with saved Recordly v2 projects up to 32 MiB. Save any open edits in Recordly first.
+Run this local stdio server on the computer that holds the projects. It works with saved Recordly v2 and v3 projects up to 32 MiB. Projects with alternate captions, language metadata or overlay motion use v3 so older editors cannot overwrite them and discard those edits. Save any open edits in Recordly first.
 
 ## Connect from Settings
 
@@ -65,7 +65,7 @@ After recording, open the project and run native auto zoom. Keep click effects a
 
 ## Working without focus
 
-- With a saved project already loaded, call `get_editor_state` and check `ready`. Use `control_editor` with that revision and an `edit` object such as `{"action":"panel","panel":"cursor"}`. It can switch panels, preview playback, change a built-in wallpaper, padding, corner radius or cursor style, and open another project from the library. Inspect again between edits. Use the `open` action here to avoid the foreground Accessibility helper.
+- With a saved project already loaded, call `get_editor_state` and check `ready`. Use `control_editor` with that revision and an `edit` object such as `{"action":"panel","panel":"cursor"}`. It can switch panels, preview playback, change a built-in wallpaper, padding, corner radius or cursor style, and open another project from the library. Inspect again between edits.
 - Set `background: true` on both `list_windows` and `start_recording` to include windows on other Spaces. Use the exact application name and verify the target PID, ID and title. No global pointer samples are collected in this mode. The app must keep rendering while hidden. Verify a short test clip first, especially with minimized windows.
 - Drive Recordly with `control_editor` and `edit_timeline`. Other apps need their own background controls. Click the actual controls and log each position relative to the captured window, including press and release times in milliseconds from capture start. Divide x by window width and y by window height. Leave cursor motion and styling to Recordly. Never inject a cursor overlay into the recorded window. After `stop_recording`, use `set_pointer_track` to create a new copy with synthetic pointer motion and clicks.
 
@@ -106,7 +106,7 @@ Ask the assistant to “Make a vertical copy of my demo with 7% padding, a navy 
 
 The server can change aspect ratio, solid background, linked padding, corner radius, shadow, cursor visibility and zoom connections. It can replace the entire zoom track or correct individual caption cues. Replacing a cue's text removes its obsolete word timings. Omitted settings stay unchanged. A stale revision or an existing output filename blocks the save.
 
-Run `npm test` to exercise the stdio tools against a temporary project.
+Install FFmpeg on `PATH` or set `RECORDLY_FFMPEG` to its executable path. Run `npm test` to exercise the stdio tools against a temporary project.
 
 ## Media and pointer editing
 
@@ -130,7 +130,7 @@ Example changes for a title card and a logo:
 
 ## Optional window recording on macOS 15 or later
 
-With the macOS SDK installed, run the following inside this directory.
+Install the macOS SDK and run `npm ci --ignore-scripts` at the repository root to install the build dependency `esbuild`. Then return to `services/recordly-mcp` and run the following command.
 
 ```sh
 node build.mjs ./runtime
@@ -145,7 +145,7 @@ Use the generated `runtime/server.mjs`. Append `"--capture"` after the media dir
 
 ## Open and remove projects
 
-Managed connections use Recordly’s own project loader. The standalone Mac fallback needs the built open-project helper beside the server.
+Use a managed desktop connection for these tools. A standalone server cannot verify which project is open.
 
-- Standalone `open_project` takes a filename, brings Recordly forward and verifies the title in its editor. The helper uses macOS Accessibility with the English interface. Home can autosave the current project. Clear library filters and close dialogs if the requested card is hidden. A title match does not reload an already open project.
+- `open_project` takes a project filename and uses Recordly’s project loader. Check `get_editor_state` after opening.
 - `trash_project` requires a filename, the revision from `inspect_project` and `confirm: true`. Only use it for a closed project the user explicitly selected for deletion. It moves that file to the system trash, leaving recordings, cursor files and recovery data alone. Reopen the library to refresh it. Restore it through the operating system if needed.

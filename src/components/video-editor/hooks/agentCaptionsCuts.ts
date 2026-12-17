@@ -40,6 +40,7 @@ export function suggestCuts(cues: CaptionCue[], clips: ClipRegion[], request: Cu
 		const spans = speech
 			.filter((c) => c.clip.id === clip.id)
 			.sort((a, b) => a.startMs - b.startMs);
+		if (!spans.length && !audio) continue;
 		const gaps: Span[] = [];
 		let startMs = clip.startMs;
 		for (const span of spans) {

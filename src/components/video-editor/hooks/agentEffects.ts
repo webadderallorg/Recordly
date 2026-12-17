@@ -1,6 +1,11 @@
 import { flushSync } from "react-dom";
 import { type AnnotationMotion, normalizeAnnotationMotion } from "../annotationMotion";
-import { type AnnotationRegion, DEFAULT_ANNOTATION_STYLE } from "../types";
+import {
+	type AnnotationRegion,
+	DEFAULT_ANNOTATION_STYLE,
+	getClipSourceEndMs,
+	getClipSourceStartMs,
+} from "../types";
 import { isCursorPress } from "../videoPlayback/cursorPress";
 import type { TimelineInput } from "./agentTimeline";
 
@@ -111,8 +116,23 @@ export function agentEffects(
 		const telemetry = editing.cursor.normalizedCursorTelemetry;
 		if (motion.anchor === "cursor" && !telemetry.length)
 			return { error: "No cursor telemetry." };
-		if (motion.trigger === "press" && !telemetry.some(isCursorPress))
-			return { error: "No recorded presses." };
+		if (
+			motion.trigger === "press" &&
+			!telemetry.some((point) => {
+				if (!isCursorPress(point)) return false;
+				const active = (time: number) => time >= span.startMs && time < span.endMs;
+				if (!t.clipRegions.length) return active(point.timeMs);
+				return t.clipRegions.some((clip) => {
+					const start = getClipSourceStartMs(clip);
+					return (
+						point.timeMs >= start &&
+						point.timeMs < getClipSourceEndMs(clip) &&
+						active(clip.startMs + (point.timeMs - start) / clip.speed)
+					);
+				});
+			})
+		)
+			return { error: "No recorded presses inside the overlay." };
 	}
 	if (edit.op === "draw") {
 		const end = t.clipRegions.reduce((max, c) => Math.max(max, c.endMs), 0);

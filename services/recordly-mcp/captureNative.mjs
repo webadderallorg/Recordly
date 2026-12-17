@@ -74,7 +74,8 @@ export function registerNativeCapture({ tool, send, ProjectError }) {
 		},
 		async ({ recordingId, timeoutSeconds }) => {
 			const deadline = Date.now() + timeoutSeconds * 1000;
-			let state = await status();
+			const lookup = (id) => call("status", id ? { recordingId: id } : {});
+			let state = await lookup(recordingId);
 			const before = state.completed?.recordingId;
 			let target = recordingId ?? state.recordingId;
 			while (true) {
@@ -86,11 +87,11 @@ export function registerNativeCapture({ tool, send, ProjectError }) {
 					return { status: "completed", ...completed };
 				if (target && state.recordingId !== target)
 					throw new ProjectError(
-						"Take unavailable, canceled or failed. Inspect Recordly.",
+						"Take unavailable, canceled, failed or receipt expired (last 100 takes this app session). Inspect Recordly.",
 					);
 				if (Date.now() >= deadline) return { status: "timeout", recordingId: target };
 				await delay(Math.min(750, deadline - Date.now()));
-				state = await status();
+				state = await lookup(target);
 				target ??= state.recordingId;
 			}
 		},

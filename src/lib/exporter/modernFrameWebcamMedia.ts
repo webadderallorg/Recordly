@@ -223,6 +223,16 @@ export class FrameWebcamMedia {
 
 		const clampedTime = this.getExpectedWebcamTargetTimeSeconds(targetTime);
 
+		if (this.context.config.sampleSourceTimeMs) {
+			await waitForRendererMediaElement(
+				webcamVideo,
+				this.context.mediaSignal,
+				WEBCAM_MEDIA_ELEMENT_READY_TIMEOUT_MS,
+				clampedTime,
+			);
+			this.lastSyncedWebcamTime = clampedTime;
+			return;
+		}
 		if (Math.abs(webcamVideo.currentTime - clampedTime) <= 0.008) {
 			this.lastSyncedWebcamTime = clampedTime;
 			return;

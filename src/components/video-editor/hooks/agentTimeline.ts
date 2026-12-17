@@ -10,6 +10,7 @@ import {
 	type CropRegion,
 	DEFAULT_ANNOTATION_STYLE,
 	DEFAULT_WEBCAM_OVERLAY,
+	getClipSourceEndMs,
 	getClipSourceStartMs,
 	sortClipRegions,
 	type WebcamShape,
@@ -245,16 +246,15 @@ export function planStep(t: Draft, editing: TimelineInput["editing"], e: Planned
 			if (e.op === "speed") {
 				if (!supportsPreviewPlaybackRate(e.speed))
 					return { error: "This playback speed is unsupported." };
+				const sourceEndMs = getClipSourceEndMs(clip);
 				sequence[at] = {
+					sourceEndMs,
 					...clip,
 					sourceStartMs,
 					speed: e.speed,
 					endMs:
 						clip.startMs +
-						Math.max(
-							1,
-							Math.round(((clip.endMs - clip.startMs) * clip.speed) / e.speed),
-						),
+						Math.max(1, Math.round((sourceEndMs - sourceStartMs) / e.speed)),
 				};
 			} else {
 				sequence.splice(at + 1, 0, {

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -10,7 +11,7 @@ import { z } from "zod";
 import { registerCapture } from "./capture.mjs";
 
 // This executable only writes fixture data. Never invoke native capture or TCC.
-const fixture = `#!/usr/bin/env node
+const fixture = `
 const fs=require("node:fs");
 const args=process.argv.slice(2),video=args.at(-1);
 if(args.at(-3)==="999")process.exit(1);
@@ -34,12 +35,18 @@ async function setup(t) {
 	const helper = join(media, "fixture.cjs");
 	await writeFile(helper, fixture, { mode: 0o700 });
 	const projects = [];
-	function connect() {
+	function connect(onCreate) {
 		const handlers = new Map(),
 			input = new EventEmitter();
 		registerCapture({
 			media,
 			helper,
+			launch: (file, args, options) => spawn(process.execPath, [file, ...args], options),
+			async read(name) {
+				const project = projects.find((p) => p.title + ".recordly" === name);
+				if (!project) throw Object.assign(Error("missing"), { code: "ENOENT" });
+				return { project, revision: "a".repeat(64) };
+			},
 			input,
 			ProjectError: Error,
 			title: z.string(),
@@ -48,6 +55,7 @@ async function setup(t) {
 			},
 			async create(videoPath, durationMs, title, webcam) {
 				if (title === "taken") throw Error("title collision");
+				await onCreate?.(videoPath);
 				projects.push({ videoPath, durationMs, title, webcam });
 				return { name: title + ".recordly", revision: "a".repeat(64) };
 			},
@@ -152,7 +160,12 @@ test("recovery refuses symlinks and invalid IDs", async (t) => {
 		path + ".capture.json",
 		JSON.stringify({ durationMs: 1010, audioTracks: 0, microphone: false, systemAudio: false }),
 	);
-	await symlink(path + ".capture.json", path);
+	try {
+		await symlink(path + ".capture.json", path);
+	} catch (error) {
+		if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+		return t.skip("Creating symlinks requires Windows Developer Mode or elevation.");
+	}
 	await assert.rejects(call("recover_recording", { recordingId, title: "Unsafe" }));
 	await assert.rejects(
 		call("recover_recording", { recordingId: "../../invalid", title: "Unsafe" }),
@@ -166,4 +179,37 @@ test("background status uses the helper clock even when startup was delayed", as
 	assert.equal(session.captureStartUnixMs, 1797318895000);
 	assert.equal((await call("recording_status")).captureStartUnixMs, session.captureStartUnixMs);
 	await call("stop_recording", { recordingId: session.recordingId });
+});
+
+test("different clients racing to recover a recording publish one project", async (t) => {
+	const { connect, projects } = await setup(t);
+	const client = connect();
+	const { recordingId } = await client.call("start_recording", { ...start, title: "taken" });
+	await assert.rejects(client.call("stop_recording"));
+	const [a, b] = await Promise.all(
+		["First", "Second"].map((title) =>
+			connect(() => delay(100)).call("recover_recording", { recordingId, title }),
+		),
+	);
+	assert.equal(projects.length, 1);
+	assert.deepEqual(a, b);
+});
+
+test("receipt rename failure keeps published identity across connections", async (t) => {
+	const { connect, projects } = await setup(t);
+	const { call } = connect(async (video) => {
+		const receipt = video + ".capture.json";
+		await rename(receipt, receipt + ".old");
+		await mkdir(receipt);
+	});
+	const { recordingId } = await call("start_recording", start);
+	const saved = await call("stop_recording");
+	assert.equal(saved.state, "completed");
+	assert.match(saved.warning, /Receipt update failed/);
+	const receipt = saved.videoPath + ".capture.json";
+	await rm(receipt, { recursive: true });
+	await rename(receipt + ".old", receipt);
+	const recovered = await connect().call("recover_recording", { recordingId, title: "Other" });
+	assert.equal(recovered.name, "Intro.recordly");
+	assert.equal(projects.length, 1);
 });

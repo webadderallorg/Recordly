@@ -138,9 +138,13 @@ export async function ffmpeg(asset, args, ProjectError, { seekMs = 0, stdin } = 
 function metadata(log) {
 	const header = log.split("Stream mapping:")[0];
 	const duration = header.match(/^ {2}Duration: (\d+):(\d+):([.\d]+)/m);
-	const video = header.match(/^ {2}Stream #0:.*?Video: (.*)$/m)?.[1];
+	const stream = header
+		.split(/^ {2}Stream #0:/m)
+		.slice(1)
+		.find((block) => /^.*?Video: /.test(block));
+	const video = stream?.match(/^.*?Video: (.*)/)?.[1];
 	const dimensions = video?.match(/\b([1-9]\d{0,4})x([1-9]\d{0,4})\b/);
-	const rotation = Number(header.match(/rotation of ([-.\d]+) degrees/)?.[1]);
+	const rotation = Number(stream?.match(/rotation of ([-.\d]+) degrees/)?.[1]);
 	const rotated = Math.abs(rotation) % 180 === 90;
 	return {
 		durationMs: duration

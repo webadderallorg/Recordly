@@ -316,3 +316,13 @@ it.each([
 	);
 	expect(test.params.setAutoCaptions).toHaveBeenCalledTimes(status === "completed" ? 1 : 0);
 });
+
+it("scopes transcription status to projects sharing a recording", async () => {
+	const test = setup();
+	test.params.projectPath = "/a.recordly";
+	test.render().startAgentTranscription(() => true);
+	test.complete({ success: true, cues });
+	await vi.waitFor(() => expect(test.render().getTranscriptionStatus().status).toBe("completed"));
+	test.params.projectPath = "/b.recordly";
+	expect(test.render().getTranscriptionStatus().status).toBe("idle");
+});

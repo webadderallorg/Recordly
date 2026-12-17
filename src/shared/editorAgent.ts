@@ -1,7 +1,8 @@
 import type { AnnotationRegion } from "../components/video-editor/types";
 
 export type CheckpointRequest = { project: string } & (
-	| { op: "save"; label: string; snapshot: unknown; reviewId?: string }
+	| { op: "save"; label: string; snapshot: unknown; reviewId?: string; attemptId?: string }
+	| { op: "discard_attempt"; reviewId: string; attemptId: string }
 	| { op: "list" }
 	| { op: "restore"; id: string }
 );
@@ -65,7 +66,7 @@ type EditorCommand =
 	| import("../components/video-editor/hooks/agentExport").AgentExportCommand;
 
 export type EditorRequest = EditorCommand & { root: string; conversationId?: string };
-export type EditorListener = (command: EditorRequest) => Promise<unknown>;
+export type EditorListener = (command: EditorRequest, isActive: () => boolean) => Promise<unknown>;
 export type AgentClient = "cli" | "codex" | "claude" | "cursor" | "vscode" | "other";
 export type Scope = "read" | "edit" | "capture" | "full";
 export type AgentAction = {

@@ -163,6 +163,7 @@ export async function renderAnnotations(
 	coordinateRect?: AnnotationCoordinateRect,
 	telemetry?: CursorTelemetryPoint[],
 	cursorTimeMs = currentTimeMs,
+	clips?: import("@/components/video-editor/types").ClipRegion[],
 ): Promise<void> {
 	const activeAnnotations = annotations.filter(
 		(ann) => currentTimeMs >= ann.startMs && currentTimeMs <= ann.endMs,
@@ -184,6 +185,7 @@ export async function renderAnnotations(
 					telemetry,
 					cursorTimeMs,
 					annotationRect.sourceCrop,
+					clips,
 				)
 			: undefined;
 		if (pose?.opacity === 0) continue;

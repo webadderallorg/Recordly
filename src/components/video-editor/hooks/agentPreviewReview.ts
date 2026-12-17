@@ -14,12 +14,13 @@ export function evenSamples({ startMs, endMs, count }: Range) {
 export function reviewTimeline(scene: Scene, totalMs: number, range: Range) {
 	const { startMs, endMs, count } = range;
 	const { entryMs, exitMs } = getZoomPresentationTiming(scene);
-	const { suggestions } = buildInteractionZoomSuggestions({
+	const suggestionInput = {
 		cursorTelemetry: scene.cursorTelemetry,
 		clipRegions: scene.clipRegions,
 		totalMs,
 		motion: scene,
-	});
+	};
+	const { suggestions } = buildInteractionZoomSuggestions(suggestionInput);
 	const candidates = new Set<number>();
 	const add = (ms: number) => {
 		const t = Math.round(ms);
@@ -29,7 +30,8 @@ export function reviewTimeline(scene: Scene, totalMs: number, range: Range) {
 		.filter((z) => z.startMs < endMs && z.endMs > startMs)
 		.sort((a, b) => a.startMs - b.startMs);
 	const findings = [];
-	for (const [i, z] of zooms.entries()) {
+	let longest: (typeof zooms)[number] | undefined;
+	for (const z of zooms) {
 		const duration = z.endMs - z.startMs;
 		add(z.startMs + Math.min(duration, entryMs) / 2);
 		add((z.startMs + z.endMs) / 2);
@@ -42,18 +44,34 @@ export function reviewTimeline(scene: Scene, totalMs: number, range: Range) {
 				durationMs: duration,
 				nominalMs: entryMs + exitMs,
 			});
-		if (i && zooms[i - 1].endMs > z.startMs)
+		if (longest && longest.endMs > z.startMs)
 			findings.push({
 				issue: "overlapping_zooms",
 				id: z.id,
-				previous: zooms[i - 1].id,
+				previous: longest.id,
 				startMs: z.startMs,
 			});
+		if (!longest || z.endMs > longest.endMs) longest = z;
 		if (z.mode === "auto") {
 			// Reuse the editor's click clustering, speed projection, cut boundaries
 			// and delayed release. Manual zooms have no click timing constraint.
-			const reference = suggestions.find((s) => s.start < z.endMs && s.end > z.startMs);
-			if (reference && (z.startMs < reference.start - 50 || z.endMs < reference.end - 50))
+			const overlaps = (s: (typeof suggestions)[number]) =>
+				s.start < z.endMs && s.end > z.startMs;
+			const early = (s: (typeof suggestions)[number]) =>
+				z.startMs < s.start - 50 || z.endMs < s.end - 50;
+			let reference = suggestions.find(overlaps);
+			// Only recompute candidate warnings. Rebuilding the cursor clusters for
+			// every correctly timed zoom would repeatedly scan the full recording.
+			if (reference && early(reference) && scene.zoomRegions.length > 1) {
+				reference = buildInteractionZoomSuggestions({
+					...suggestionInput,
+					reservedSpans: scene.zoomRegions
+						.filter((other) => other !== z)
+						.map((other) => ({ start: other.startMs, end: other.endMs }))
+						.sort((a, b) => a.start - b.start),
+				}).suggestions.find(overlaps);
+			}
+			if (reference && early(reference))
 				findings.push({
 					issue: "early_auto_zoom_boundary",
 					id: z.id,

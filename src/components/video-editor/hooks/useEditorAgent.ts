@@ -72,7 +72,7 @@ export function useEditorAgent({
 	}, [revision, ready, busy]);
 	useLayoutEffect(
 		() =>
-			window.electronAPI.onAgentRequest?.(async (request) => {
+			window.electronAPI.onAgentRequest?.(async (request, isActive) => {
 				if (request.kind === "open") {
 					if (busy || importing)
 						return { error: "Wait for the editor to finish the current operation." };
@@ -136,22 +136,31 @@ export function useEditorAgent({
 					return agentPreview(request, () => current.current === revision);
 				if (request.kind === "export") return agentExport(request);
 				const e = request.edit;
-				const stillCurrent = () => current.current === revision;
+				const stillCurrent = () => current.current === revision && isActive();
 				if (request.conversationId && changesProject(e)) {
 					const baseline = controller.lifecycle.currentProjectSnapshot;
 					if (!baseline) return { error: "Cannot create review checkpoint." };
 					const project = projectKey(path, baseline);
 					const key = project + request.conversationId;
 					if (!baselines.current.has(key)) {
+						const attemptId = crypto.randomUUID();
 						await window.electronAPI.agentCheckpoint({
+							attemptId,
 							op: "save",
 							project,
 							label: "Before agent edits",
 							snapshot: baseline,
 							reviewId: request.conversationId,
 						});
-						if (!stillCurrent())
+						if (!stillCurrent()) {
+							await window.electronAPI.agentCheckpoint({
+								op: "discard_attempt",
+								project,
+								reviewId: request.conversationId,
+								attemptId,
+							});
 							return { error: "Project changed during checkpoint. Inspect again." };
+						}
 						baselines.current.add(key);
 					}
 				}

@@ -1,4 +1,4 @@
-import type { CropRegion, CursorTelemetryPoint } from "../types";
+import type { ClipRegion, CropRegion, CursorTelemetryPoint } from "../types";
 import type { SceneTransformState } from "./playbackTypes";
 
 export type AnnotationFrame = {
@@ -6,6 +6,7 @@ export type AnnotationFrame = {
 	cursorTimeMs?: number;
 	telemetry?: CursorTelemetryPoint[];
 	crop?: CropRegion;
+	clips?: ClipRegion[];
 	transform: SceneTransformState;
 };
 
@@ -28,6 +29,7 @@ export function createAnnotationFrameStore() {
 				snapshot.cursorTimeMs === frame.cursorTimeMs &&
 				snapshot.telemetry === frame.telemetry &&
 				snapshot.crop === frame.crop &&
+				snapshot.clips === frame.clips &&
 				snapshot.transform.scale === frame.transform.scale &&
 				snapshot.transform.x === frame.transform.x &&
 				snapshot.transform.y === frame.transform.y

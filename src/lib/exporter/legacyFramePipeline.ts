@@ -201,6 +201,7 @@ export async function renderFrame(
 			recordingRect,
 			context.config.cursorTelemetry,
 			cursorTimeMs,
+			context.config.clipRegions,
 		);
 	}
 

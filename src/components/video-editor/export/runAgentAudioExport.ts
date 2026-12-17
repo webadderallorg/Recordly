@@ -106,7 +106,8 @@ export async function runAgentAudioExport(
 		});
 		if (!result.success || result.path !== outputPath) throw new Error("Failed to save audio.");
 		tempPath = null;
-		if (current()) session.setExportedFilePath(outputPath);
+		if (!current()) return;
+		session.setExportedFilePath(outputPath);
 		return outputPath;
 	} catch (error) {
 		if (current())

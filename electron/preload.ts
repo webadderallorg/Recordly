@@ -951,6 +951,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	}) => {
 		return invokeWithDiagnostics("generate-auto-captions", options);
 	},
+	restoreCheckpointMedia: (media: RecordingSessionData) =>
+		ipcRenderer.invoke("restore-checkpoint-media", media),
+	rollbackCheckpointMedia: (version: number) =>
+		ipcRenderer.invoke("rollback-checkpoint-media", version),
 	setCurrentVideoPath: (
 		path: string,
 		options?: {
@@ -1189,10 +1193,19 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			id: string,
 			request: import("../src/shared/editorAgent").EditorRequest,
 		) => {
-			const result = await callback(request).catch(() => ({
-				error: "Editor operation failed",
-			}));
-			await ipcRenderer.invoke("agent-response", id, result);
+			let active = true;
+			const cancel = (_event: Electron.IpcRendererEvent, cancelledId: string) => {
+				if (cancelledId === id) active = false;
+			};
+			ipcRenderer.on("agent-request-cancelled", cancel);
+			try {
+				const result = await callback(request, () => active).catch(() => ({
+					error: "Editor operation failed",
+				}));
+				if (active) await ipcRenderer.invoke("agent-response", id, result);
+			} finally {
+				ipcRenderer.removeListener("agent-request-cancelled", cancel);
+			}
 		};
 		ipcRenderer.on("agent-request", listener);
 		if (!agentReady) {

@@ -236,3 +236,21 @@ it("finds pauses inside a timed cue and rejects overlapping audio intervals", ()
 		}),
 	).toHaveProperty("error");
 });
+it("reports status without demanding translations or treating missing speech as a cut", () => {
+	const input = fixture();
+	input.t.clipRegions[1].sourceStartMs = 6000;
+	expect(
+		agentCaptions(input, { action: "captions", op: "read", limit: 0, offset: 0, track: "es" }),
+	).toMatchObject({ status: "idle", cues: [] });
+	expect(
+		agentCaptions(input, { action: "captions", op: "read", limit: 1, offset: 0, track: "es" }),
+	).toHaveProperty("error");
+	const request = { action: "captions", op: "suggest_cuts", minGapMs: 300, padMs: 50 } as const;
+	expect(agentCaptions(input, request)).toMatchObject({ cuts: [{ clipId: "clip" }] });
+	expect(
+		agentCaptions(input, {
+			...request,
+			audio: { durationMs: 2000, silence: [{ startMs: 1000, endMs: 2000 }] },
+		}),
+	).toMatchObject({ cuts: [{ clipId: "repeat" }] });
+});

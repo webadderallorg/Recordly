@@ -237,6 +237,11 @@ struct WindowCapture {
           break
         }
         if !background, let point = CGEvent(source: nil)?.location {
+          // SCWindow.frame is a snapshot. Follow the selected window as it moves.
+          let info = (CGWindowListCopyWindowInfo(.optionIncludingWindow, id)
+            as? [[String: Any]])?.first
+          let bounds = info?[kCGWindowBounds as String] as? [String: Any]
+          let frame = bounds.flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) } ?? .null
           let pressed = CGEventSource.buttonState(.combinedSessionState, button: .left)
           let visible =
             frame.contains(point)

@@ -7,7 +7,7 @@ import test from "node:test";
 import { z } from "zod";
 import { registerTimeline } from "./timeline.mjs";
 
-async function setup(t) {
+async function setup(t, onEdit = (command) => command) {
 	const media = await realpath(await mkdtemp(join(tmpdir(), "recordly-media-")));
 	t.after(() => rm(media, { recursive: true, force: true }));
 	const revision = crypto.randomUUID();
@@ -20,7 +20,7 @@ async function setup(t) {
 			tools[key] = async (edit) => run(z.object(schema).parse({ edit, revision }));
 		},
 		send: async (c) =>
-			c.kind === "inspect" ? { revision, ready: true, clips: [{ endMs: 2000 }] } : c,
+			c.kind === "inspect" ? { revision, ready: true, clips: [{ endMs: 2000 }] } : onEdit(c),
 	});
 	return { media, tools, revision };
 }
@@ -28,8 +28,15 @@ async function setup(t) {
 test("video imports restrict files to regular media children and forward revision", async (t) => {
 	const { tools, media, revision } = await setup(t);
 	await writeFile(join(media, "intro.mp4"), "fixture");
-	await symlink(join(media, "intro.mp4"), join(media, "link.mp4"));
-	for (const file of ["../intro.mp4", "link.mp4", "/intro.mp4", "intro.wav"])
+	const invalid = ["../intro.mp4", "/intro.mp4", "intro.wav"];
+	try {
+		await symlink(join(media, "intro.mp4"), join(media, "link.mp4"));
+		invalid.push("link.mp4");
+	} catch (error) {
+		if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+		t.diagnostic("Windows file symlinks unavailable. Skipping the symlink assertion.");
+	}
+	for (const file of invalid)
 		await assert.rejects(tools.edit_clips({ op: "insert_video", file }));
 	assert.deepEqual(await tools.edit_clips({ op: "insert_video", file: "intro.mp4", index: 0 }), {
 		kind: "edit",
@@ -71,7 +78,11 @@ test("partial updates do not reset unspecified settings", async (t) => {
 });
 
 test("fade import uses an independent clip and resets the source offset", async (t) => {
-	const { tools, media } = await setup(t);
+	let failure;
+	const { tools, media } = await setup(t, (command) => {
+		if (failure) throw failure;
+		return command;
+	});
 	const bin = process.env.RECORDLY_FFMPEG || "ffmpeg";
 	try {
 		execFileSync(bin, ["-version"]);
@@ -104,6 +115,13 @@ test("fade import uses an independent clip and resets the source offset", async 
 	await assert.rejects(tools.edit_audio({ ...params, fadeInMs: 500 }));
 	await assert.rejects(tools.edit_audio({ ...params, endMs: 1600 }));
 	assert.deepEqual(await readdir(media), ["silence.wav"]);
+	failure = Object.assign(Error("stale"), { editorRejected: true });
+	await assert.rejects(tools.edit_audio(params), /stale/);
+	assert.deepEqual(await readdir(media), ["silence.wav"]);
+	failure = Error("disconnected");
+	await assert.rejects(tools.edit_audio(params), /disconnected/);
+	assert.equal((await readdir(media)).length, 2);
+	failure = undefined;
 	const { edit } = await tools.edit_audio(params);
 	assert.notEqual(edit.mediaPath, path);
 	assert.equal(edit.sourceStartMs, 0);

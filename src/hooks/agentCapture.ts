@@ -151,7 +151,10 @@ export function useAgentCapture(context: Recorder) {
 					status,
 					inputs,
 					recordingId: activeId,
-					completed: completed ?? request.lastReceipt,
+					completed:
+						request.recordingId && request.recordingId !== completed?.recordingId
+							? request.lastReceipt
+							: (completed ?? request.lastReceipt),
 				};
 			}
 			if (request.op === "start") {

@@ -359,6 +359,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 			const frame = {
 				timeMs: contentTimeMs,
 				cursorTimeMs: timeMs,
+				clips: clipRegionsRef.current,
 				telemetry: cursorTelemetryRef.current,
 				crop: baseMaskRef.current.sourceCrop,
 				transform: { scale: state.appliedScale, x: state.x, y: state.y },

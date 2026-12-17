@@ -108,6 +108,7 @@ export function PlaybackAnnotations({
 							annotationFrame.telemetry,
 							annotationFrame.cursorTimeMs,
 							annotationFrame.crop,
+							annotationFrame.clips,
 						)
 					: undefined
 			}

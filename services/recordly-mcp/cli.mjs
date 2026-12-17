@@ -45,6 +45,7 @@ async function main([directory, command = "doctor", ...args]) {
 		let value = input;
 		if (input === "-") {
 			value = "";
+			process.stdin.setEncoding("utf8");
 			for await (const chunk of process.stdin) {
 				value += chunk;
 				if (value.length > 24 * 1024 * 1024) throw Error("Input too large");

@@ -56,7 +56,16 @@ export function startDemoEncoder(
 			resolve(code === 0);
 		});
 	});
-	const stop = () => ff.kill();
+	let escalation: ReturnType<typeof setTimeout> | undefined;
+	const stop = () => {
+		if (ff.exitCode !== null || ff.signalCode !== null || escalation) return;
+		ff.kill();
+		// finish() can itself be waiting for close when the deadline expires.
+		escalation = setTimeout(() => {
+			if (ff.exitCode === null && ff.signalCode === null) ff.kill("SIGKILL");
+		}, 1000);
+	};
+	void exit.then(() => clearTimeout(escalation));
 	controller.signal.addEventListener("abort", stop, { once: true });
 	let frames = 0;
 	// A new paint must never replace older frames during encoder backpressure.

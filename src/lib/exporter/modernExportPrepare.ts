@@ -332,6 +332,7 @@ export async function prepareExportAttempt(
 		webcamUrl: session.config.webcamUrl,
 		videoWidth: videoInfo.width,
 		videoHeight: videoInfo.height,
+		clipRegions: session.config.clipRegions,
 		annotationRegions: session.config.annotationRegions,
 		autoCaptions: session.config.autoCaptions,
 		autoCaptionSettings: session.config.autoCaptionSettings,

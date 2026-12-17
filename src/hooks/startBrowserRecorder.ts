@@ -159,23 +159,22 @@ export async function startBrowserRecorder(
 		webcamStartTime,
 	} = context;
 	if (startWasCancelled()) return;
+	let frameAvailable = true;
 	if (runPortalCountdown) {
-		const frameAvailable = await waitForBrowserCaptureFrame(videoTrack);
+		frameAvailable = await waitForBrowserCaptureFrame(videoTrack);
 		if (startWasCancelled()) return;
 		if (frameAvailable && videoTrack.readyState !== "ended") {
 			const continueRecording = await runPortalCountdown();
 			if (!continueRecording || startWasCancelled()) return;
 		}
-		if (!frameAvailable || videoTrack.readyState === "ended") {
-			throw new Error(
-				translate(
-					"notifications.noFrames",
-					"No video frames were captured. Please record again.",
-				),
-			);
-		}
 	}
-
+	if (!frameAvailable || videoTrack.readyState === "ended")
+		throw Error(
+			translate(
+				"notifications.noFrames",
+				"No video frames were captured. Please record again.",
+			),
+		);
 	let {
 		displaySurface,
 		width = DEFAULT_WIDTH,
@@ -225,6 +224,15 @@ export async function startBrowserRecorder(
 	screenWriter.current = writer;
 	mediaRecorder.current = recorder;
 	recorder.ondataavailable = (event) => writer.write(event.data);
+	// A monitor resize ends a crop even if its microphone track stays live.
+	if (hasAudio)
+		videoTrack.addEventListener(
+			"ended",
+			() => {
+				if (recorder.state !== "inactive") recorder.stop();
+			},
+			{ once: true },
+		);
 	let recordingStarted = !portalStart;
 	recorder.onstop = async () => {
 		if (!recordingStarted) return;

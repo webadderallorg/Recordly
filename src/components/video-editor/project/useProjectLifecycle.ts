@@ -115,7 +115,18 @@ export function useProjectLifecycle(input: Input) {
 			if (!isCurrent()) return false;
 			const videoUrl = await resolveVideoUrl(sourcePath);
 			if (!isCurrent()) return false;
-			if (editor.webcam.sourcePath) {
+			let checkpointVersion: number | undefined;
+			let presentation: Parameters<Input["applySessionPresentation"]>[0] = null;
+			if (restoringCheckpoint) {
+				const restored = await window.electronAPI.restoreCheckpointMedia({
+					videoPath: sourcePath,
+					webcamPath: editor.webcam.sourcePath,
+					timeOffsetMs: editor.webcam.timeOffsetMs,
+				});
+				if (!restored.success) return false;
+				checkpointVersion = restored.version;
+				presentation = restored.session;
+			} else if (editor.webcam.sourcePath) {
 				const result = await window.electronAPI.setCurrentRecordingSession?.(
 					{
 						videoPath: sourcePath,
@@ -126,15 +137,19 @@ export function useProjectLifecycle(input: Input) {
 				);
 				if (result && !result.success) throw new Error("Could not load project media");
 				const session = await window.electronAPI.getCurrentRecordingSession?.();
-				current.applySessionPresentation(session?.success ? session.session : null);
+				presentation = session?.success ? session.session : null;
 			} else {
 				const result = await window.electronAPI.setCurrentVideoPath(sourcePath, {
 					preserveProjectPath: Boolean(path),
 				});
 				if (!result.success) throw new Error("Could not load project media");
-				current.applySessionPresentation(null);
 			}
-			if (!isCurrent()) return false;
+			if (!isCurrent()) {
+				if (checkpointVersion !== undefined)
+					await window.electronAPI.rollbackCheckpointMedia(checkpointVersion);
+				return false;
+			}
+			current.applySessionPresentation(presentation);
 			// Keep the current edit intact until the replacement source is ready.
 			try {
 				current.videoPlaybackRef.current?.pause();
@@ -143,7 +158,9 @@ export function useProjectLifecycle(input: Input) {
 			}
 			current.setIsPlaying(false);
 			current.setCurrentTime(0);
-			current.setDuration(0);
+			// An unchanged preview does not emit loadedmetadata again on restore.
+			if (project.videoPath !== videoUrl || current.currentSourcePath !== sourcePath)
+				current.setDuration(0);
 			project.setError(null);
 			project.setVideoSourcePath(sourcePath);
 			project.setCurrentProjectPath(path ?? null);
@@ -257,7 +274,9 @@ export function useProjectLifecycle(input: Input) {
 						createProjectData(
 							sourcePath,
 							current.buildPersistedEditorState(appliedEditor),
-							loadedProject.projectId ?? null,
+							loadedProject.projectId?.trim()
+								? loadedProject.projectId
+								: crypto.randomUUID(),
 							persistEditorHistory(restoredHistory),
 						),
 					),

@@ -22,10 +22,17 @@ function toVttTimestamp(totalMs: number): string {
 	return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(millis).padStart(3, "0")}`;
 }
 
+function cueText(text: string) {
+	return text
+		.split(/\r\n?|\n/)
+		.filter((line) => line.trim())
+		.join("\n");
+}
+
 export function serializeSrt(cues: CaptionSidecarCue[]): string {
 	return cues
 		.map((cue, index) => {
-			return `${index + 1}\n${toSrtTimestamp(cue.startMs)} --> ${toSrtTimestamp(cue.endMs)}\n${cue.text}`;
+			return `${index + 1}\n${toSrtTimestamp(cue.startMs)} --> ${toSrtTimestamp(cue.endMs)}\n${cueText(cue.text)}`;
 		})
 		.join("\n\n");
 }
@@ -33,7 +40,7 @@ export function serializeSrt(cues: CaptionSidecarCue[]): string {
 export function serializeVtt(cues: CaptionSidecarCue[]): string {
 	const body = cues
 		.map((cue) => {
-			return `${toVttTimestamp(cue.startMs)} --> ${toVttTimestamp(cue.endMs)}\n${cue.text}`;
+			return `${toVttTimestamp(cue.startMs)} --> ${toVttTimestamp(cue.endMs)}\n${cueText(cue.text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}`;
 		})
 		.join("\n\n");
 	return `WEBVTT\n\n${body}`;

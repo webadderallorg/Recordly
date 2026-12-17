@@ -127,10 +127,19 @@ test("audio exports decode to the requested format from a verified MP4 only", as
 		"aac",
 		mp4,
 	]);
-	const api = tools({ resolveExport: async (id) => (id === "verified" ? mp4 : null) });
+	const exports = new Map([["verified", mp4]]);
+	const api = tools({
+		resolveExport: async (id) => exports.get(id),
+		rememberExport: async (file) => {
+			const id = randomUUID();
+			exports.set(id, file);
+			return id;
+		},
+	});
 	await assert.rejects(api.export_audio({ exportId: mp4 }), /completed MP4/);
 	for (const format of ["wav", "m4a"]) {
-		const { path } = await api.export_audio({ exportId: "verified", format });
+		const { path, exportId } = await api.export_audio({ exportId: "verified", format });
+		assert.equal(exports.get(exportId), path);
 		assert.ok(path.endsWith("." + format));
 		assert.ok(
 			run(["-f", format === "wav" ? "wav" : "mov", "-i", path, "-f", "s16le", "-"]).length >

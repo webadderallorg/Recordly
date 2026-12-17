@@ -1110,6 +1110,54 @@ export function registerProjectHandlers() {
 			};
 		}
 	});
+	// Restoring a checkpoint is a live edit, not a new recording. Never publish a
+	// session event or overwrite a recording manifest before the editor accepts it.
+	let rollback:
+		| {
+				version: number;
+				senderId: number;
+				video: string | null;
+				session: RecordingSessionData | null;
+		  }
+		| undefined;
+	handle("restore-checkpoint-media", async (event, media: RecordingSessionData) => {
+		const version = currentProjectContextVersion;
+		const videoPath = await resolveApprovedLocalMediaPath(media.videoPath);
+		const webcamPath = media.webcamPath
+			? await resolveApprovedLocalMediaPath(media.webcamPath)
+			: null;
+		if (!videoPath || (media.webcamPath && !webcamPath)) return { success: false };
+		const source = await resolveRecordingSession(videoPath);
+		if (currentProjectContextVersion !== version) return { success: false };
+		const previous = {
+			senderId: event.sender.id,
+			video: currentVideoPath,
+			session: currentRecordingSession,
+		};
+		const session = {
+			...source,
+			videoPath,
+			webcamPath,
+			timeOffsetMs: normalizeRecordingTimeOffsetMs(media.timeOffsetMs),
+		};
+		setCurrentVideoPath(videoPath);
+		setCurrentRecordingSession(session);
+		rollback = { ...previous, version: currentProjectContextVersion };
+		return { success: true, session, version: rollback.version };
+	});
+	handle("rollback-checkpoint-media", (event, version: number) => {
+		if (
+			!rollback ||
+			rollback.senderId !== event.sender.id ||
+			rollback.version !== version ||
+			currentProjectContextVersion !== version
+		)
+			return { success: false };
+		setCurrentVideoPath(rollback.video);
+		setCurrentRecordingSession(rollback.session);
+		rollback = undefined;
+		return { success: true };
+	});
 	handle(
 		"set-current-video-path",
 		async (

@@ -43,10 +43,10 @@ function visibleBoxes(renderer: FrameRenderer) {
 		id: annotation.id,
 		sprite,
 	}));
-	if (renderer.captions.captionSprite)
-		sprites.push({ id: "captions", sprite: renderer.captions.captionSprite });
 	if (renderer.scene.webcamRootContainer?.visible && renderer.webcam.webcamSprite)
 		sprites.push({ id: "webcam", sprite: renderer.webcam.webcamSprite });
+	if (renderer.captions.captionSprite)
+		sprites.push({ id: "captions", sprite: renderer.captions.captionSprite });
 	for (const { id, sprite } of sprites) {
 		if (!sprite.visible || sprite.alpha <= 0) continue;
 		const { x, y, width, height } = sprite.getBounds();

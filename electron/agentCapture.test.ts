@@ -88,6 +88,11 @@ it("offers fractional crop only for non-Mac displays", async () => {
 	for (const platform of ["win32", "linux"]) {
 		Object.defineProperty(process, "platform", { value: platform });
 		expect((await list()).region).toBe(true);
+		for (const invalid of [null, false, {}, { ...region, x: 0.9 }])
+			await expect(
+				prepareAgentCapture({ op: "start", sourceId, region: invalid }),
+			).rejects.toThrow(/region/);
+		expect(mocks.state.setSelectedSource).not.toHaveBeenCalled();
 		await expect(prepareAgentCapture({ op: "start", sourceId, area: region })).rejects.toThrow(
 			/Mac/,
 		);
@@ -106,4 +111,9 @@ it("retains the last trusted main-video receipt after the HUD closes", async () 
 	const status = { op: "status" };
 	await prepareAgentCapture(status);
 	expect(status).toMatchObject({ lastReceipt: completed });
+	onReceipt({ sender: "hud" }, { recordingId: crypto.randomUUID(), fileName: "second.mp4" });
+	expect(closedCaptureStatus(completed.recordingId).completed).toEqual(completed);
+	const prior = { op: "status", recordingId: completed.recordingId };
+	await prepareAgentCapture(prior);
+	expect(prior).toMatchObject({ lastReceipt: completed });
 });

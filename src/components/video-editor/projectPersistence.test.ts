@@ -7,15 +7,39 @@ import {
 	undoEditorHistoryStack,
 } from "./editorHistory";
 import {
+	createProjectData,
 	getDefaultBorderRadiusPercent,
 	legacyBorderRadiusPixelsToPercent,
 	normalizeProjectEditor,
 	normalizeSavedProjectEditor,
 	resolveVideoUrl,
+	validateProjectData,
 } from "./projectPersistence";
 import { ADVANCED_VERTICAL_PADDING_MAX } from "./types";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("keeps plain saves compatible and protects multilingual projects from older readers", () => {
+	expect(createProjectData("clip.mp4", {}).version).toBe(2);
+	const data = createProjectData("clip.mp4", {
+		autoCaptions: [
+			{
+				id: "a",
+				startMs: 0,
+				endMs: 100,
+				text: "Hi",
+				language: "original",
+				alternates: [{ language: "fr", text: "Salut" }],
+			},
+		],
+	});
+	expect(data.version).toBe("3");
+	expect(validateProjectData(data)).toBe(true);
+	expect(validateProjectData({ ...data, version: 4 })).toBe(false);
+	expect(
+		normalizeSavedProjectEditor(data.editor, data.version).autoCaptions[0].alternates?.[0].text,
+	).toBe("Salut");
+});
 
 describe("resolveVideoUrl", () => {
 	it("does not send an already renderable URL through the local-path IPC", async () => {

@@ -56,6 +56,31 @@ test("inspection tools decode scoped media and authorized exports", async (t) =>
 	});
 	const call = (name, args) => commands.get(name)(args);
 
+	await t.test("a second rotated stream does not affect the first video crop", async () => {
+		const file = "multi.mp4";
+		run([
+			"-i",
+			output,
+			"-display_rotation:v:0",
+			"90",
+			"-i",
+			output,
+			"-map",
+			"0:v",
+			"-map",
+			"1:v",
+			"-c",
+			"copy",
+			join(media, file),
+		]);
+		const { content } = await call("get_frames", {
+			source: { file },
+			timesMs: [0],
+			region: { x: 200, y: 0, width: 100, height: 100 },
+		});
+		assert.equal(decodedLength(content[1]), 100 * 100 * 3);
+	});
+
 	await t.test("frame selection, cropping and labeled contact sheets", async () => {
 		const { content } = await call("get_frames", {
 			source,

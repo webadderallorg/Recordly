@@ -21,7 +21,7 @@ export function changeClipSpan(
 	// Keep the existing source window as the limit until metadata is available.
 	const limit = sourceDurationMs > 0 ? sourceDurationMs : getClipSourceEndMs(clip);
 	const end = Math.min(
-		endMs,
+		sourceDurationMs > 0 ? endMs : Math.min(endMs, clip.endMs),
 		Math.floor(start + (Math.min(limit, clip.sourceMaxMs ?? limit) - sourceStartMs) / speed),
 	);
 	return { ...clip, startMs: start, endMs: end, sourceStartMs };

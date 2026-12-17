@@ -63,6 +63,12 @@ test("manual wait ignores earlier takes and returns a newly finalized take", asy
 	assert.deepEqual(await api.wait_for_recording(), { status: "completed", ...completed });
 });
 
+test("wait by ID requests the original receipt after a later take", async () => {
+	const api = client(async ({ recordingId }) => ({
+		completed: { recordingId: recordingId ?? "later", fileName: "first.mp4" },
+	}));
+	assert.equal((await api.wait_for_recording({ recordingId: "first" })).fileName, "first.mp4");
+});
 test("wait by ID resolves after stop and rejects wrong or canceled takes", async () => {
 	const api = client(async () => ({ completed: { recordingId: "done", fileName: "take.mp4" } }));
 	assert.equal((await api.wait_for_recording({ recordingId: "done" })).status, "completed");

@@ -125,6 +125,7 @@ export async function runLegacyVideoExport(
 			webcamUrl: context.config.webcamUrl,
 			videoWidth: videoInfo.width,
 			videoHeight: videoInfo.height,
+			clipRegions: context.config.clipRegions,
 			annotationRegions: context.config.annotationRegions,
 			autoCaptions: context.config.autoCaptions,
 			autoCaptionSettings: context.config.autoCaptionSettings,

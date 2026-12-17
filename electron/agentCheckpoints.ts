@@ -26,6 +26,15 @@ export async function checkpoint(dir: string, request: CheckpointRequest) {
 		if (!/^[a-f0-9-]{36}$/.test(request.id)) throw Error("Invalid checkpoint");
 		return JSON.parse(await readFile(path.join(folder, request.id + ".json"), "utf8")).snapshot;
 	}
+	if (request.op === "discard_attempt") {
+		if (!/^[a-f0-9-]{36}$/.test(request.reviewId) || !/^[a-f0-9-]{36}$/.test(request.attemptId))
+			throw Error("Invalid review attempt");
+		const file = path.join(folder, request.reviewId + ".json");
+		// A retry can encounter a baseline created by a prior edit or explicit review.
+		const saved = JSON.parse(await readFile(file, "utf8"));
+		if (saved.attemptId === request.attemptId) await rm(file);
+		return;
+	}
 	if (request.op !== "save" || !request.snapshot) throw Error("Invalid checkpoint");
 	const checkpointId = request.reviewId ?? randomUUID();
 	if (!/^[a-f0-9-]{36}$/.test(checkpointId)) throw Error("Invalid review ID");
@@ -34,6 +43,7 @@ export async function checkpoint(dir: string, request: CheckpointRequest) {
 		label: request.label,
 		reviewId: request.reviewId,
 		snapshot: request.snapshot,
+		attemptId: request.attemptId,
 	});
 	if (Buffer.byteLength(data) > 128 * 1024 * 1024) throw Error("Checkpoint too large");
 	const tmp = path.join(folder, randomUUID() + ".tmp");

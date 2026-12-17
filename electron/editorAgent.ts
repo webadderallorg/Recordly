@@ -24,16 +24,33 @@ export function registerEditorAgent(
 	const connections = agentConnections(dir, () => listen());
 	const { socketPath, media } = connections;
 	const mounted = new WeakSet<WebContents>();
+	const watched = new WeakSet<WebContents>();
 	const hidden = new WeakMap<BrowserWindow, string>();
 	ipcMain.on("agent-ready", (event) => {
-		if (isTrustedRenderer(event) && event.sender === findEditor()?.webContents)
-			mounted.add(event.sender);
+		const sender = event.sender;
+		if (!isTrustedRenderer(event) || sender !== findEditor()?.webContents) return;
+		if (!watched.has(sender)) {
+			watched.add(sender);
+			const invalidate = () => {
+				mounted.delete(sender);
+				if (pending?.sender === sender) pending.socket.destroy();
+			};
+			sender.on("did-start-navigation", (details) => {
+				if (details.isMainFrame && !details.isSameDocument) invalidate();
+			});
+			sender.on("render-process-gone", invalidate);
+		}
+		mounted.add(sender);
 	});
 	const server = createServer((socket) => {
 		socket.on("error", () => socket.destroy());
 		socket.setTimeout(10000, () => socket.destroy());
 		socket.on("close", () => {
-			if (pending?.socket === socket) pending = undefined;
+			if (pending?.socket === socket) {
+				const { sender, id } = pending;
+				pending = undefined;
+				if (!sender.isDestroyed()) sender.send("agent-request-cancelled", id);
+			}
 		});
 		socket.setEncoding("utf8");
 		let data = "";
@@ -94,7 +111,14 @@ export function registerEditorAgent(
 					if (pending) return fail("Editor busy");
 					try {
 						return socket.end(
-							JSON.stringify(await trashAgentProject(library, request)),
+							JSON.stringify(
+								await trashAgentProject(
+									library,
+									request,
+									() =>
+										connections.scopeFor(token) === "full" && !socket.destroyed,
+								),
+							),
 						);
 					} catch (error) {
 						return fail(
@@ -150,7 +174,7 @@ export function registerEditorAgent(
 				let editor = capture ? getHudOverlayWindow() : findEditor();
 				if (capture) {
 					if (!editor && request.op === "status")
-						return socket.end(JSON.stringify(closedCaptureStatus()));
+						return socket.end(JSON.stringify(closedCaptureStatus(request.recordingId)));
 					if (!editor || (request.op === "start" && !editor.isVisible()))
 						return fail("Open the recording toolbar first");
 					if (
@@ -160,7 +184,12 @@ export function registerEditorAgent(
 					socket.setTimeout(27000);
 				}
 				if (request.kind === "close_background") {
-					if (!editor || editor.isVisible() || hidden.get(editor) !== token)
+					if (
+						!editor ||
+						editor.isVisible() ||
+						hidden.get(editor) !== token ||
+						connections.scopeFor(token) !== scope
+					)
 						return fail("No hidden editor for this client");
 					if (pending || !closeBackground(editor))
 						return fail("Wait for saving and exports to finish.");
@@ -173,6 +202,7 @@ export function registerEditorAgent(
 						!(await lstat(path.join(library, request.name))).isFile()
 					)
 						return fail("Invalid project");
+					if (connections.scopeFor(token) !== scope) return fail("Access revoked");
 					if (editor?.isVisible() && request.background)
 						return fail("Close the visible editor before starting a hidden session.");
 					if (!editor) {
@@ -208,6 +238,9 @@ export function registerEditorAgent(
 				const sender = editor?.webContents;
 				if (!sender || !isTrustedRendererDocument(sender.getURL()))
 					return fail("Open a Recordly project first");
+				if (!capture && !mounted.has(sender)) return fail("Editor did not load");
+				if (e?.action === "workflow" && e.op === "request_share" && !editor?.isVisible())
+					return fail("Show the editor before requesting share approval.");
 				if (pending || !server.listening || socket.destroyed)
 					return fail("Editor unavailable or busy");
 				const id = randomUUID();
@@ -273,7 +306,15 @@ export function registerEditorAgent(
 	ipcMain.handle("agent-settings", async (event, action) => {
 		if (!isTrustedRenderer(event)) throw Error("Invalid renderer");
 		await ready;
-		return connections.settings(action);
+		const result = await connections.settings(action);
+		const editor = findEditor();
+		const owner = editor && hidden.get(editor);
+		if (editor && owner && !connections.scopeFor(owner)) {
+			// Return the window to the user, preserving any unsaved edits.
+			hidden.delete(editor);
+			editor.showInactive();
+		}
+		return result;
 	});
 	ipcMain.handle("agent-checkpoint", (event, request) => {
 		if (!isTrustedRenderer(event) || event.sender !== findEditor()?.webContents)

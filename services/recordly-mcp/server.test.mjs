@@ -3,6 +3,7 @@ import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/prom
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -26,7 +27,15 @@ test("MCP edits only a new copy of the inspected saved revision", async (t) => {
 		},
 	});
 	await writeFile(join(dir, name), original);
-	await symlink(join(dir, name), join(dir, "link.recordly"));
+	const invalidNames = ["../Original.recordly"];
+	try {
+		await symlink(join(dir, name), join(dir, "link.recordly"));
+		invalidNames.push("link.recordly");
+	} catch (error) {
+		if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+		t.diagnostic("Windows file symlinks unavailable. Skipping the symlink assertion.");
+	}
+	const initialFiles = await readdir(dir);
 	await client.connect(
 		new StdioClientTransport({
 			command: process.execPath,
@@ -40,38 +49,27 @@ test("MCP edits only a new copy of the inspected saved revision", async (t) => {
 		return JSON.parse(r.content[0].text);
 	};
 	assert.deepEqual(await data("list_projects", {}), [name]);
-	for (const n of ["../Original.recordly", "link.recordly"])
-		assert.ok((await call("inspect_project", { name: n })).isError);
+	for (const n of invalidNames) assert.ok((await call("inspect_project", { name: n })).isError);
 	const info = await data("inspect_project", { name });
 	assert.ok(!JSON.stringify(info).includes("private"));
-	if (process.platform === "darwin") {
-		const { tools } = await client.listTools();
-		// Unicode property escapes cannot be compiled by several JSON Schema clients.
-		for (const tool of tools) assert.ok(!JSON.stringify(tool.inputSchema).includes("p{Cc}"));
-		assert.ok(
-			(
-				await call("save_edited_copy", {
-					name,
-					revision: info.revision,
-					title: "bad\u0080name",
-					changes: { padding: 10 },
-				})
-			).isError,
-		);
-		assert.equal(
-			tools.find((t) => t.name === "trash_project").annotations.destructiveHint,
-			true,
-		);
-		assert.ok(
-			(await call("trash_project", { name, revision: info.revision, confirm: false }))
-				.isError,
-		);
-		assert.ok(
-			(await call("trash_project", { name, revision: "0".repeat(64), confirm: true }))
-				.isError,
-		);
-		assert.equal(await readFile(join(dir, name), "utf8"), original);
-	}
+
+	const { tools } = await client.listTools();
+	// Unicode property escapes cannot be compiled by several JSON Schema clients.
+	for (const tool of tools) assert.ok(!JSON.stringify(tool.inputSchema).includes("p{Cc}"));
+	assert.ok(
+		(
+			await call("save_edited_copy", {
+				name,
+				revision: info.revision,
+				title: "bad\u0080name",
+				changes: { padding: 10 },
+			})
+		).isError,
+	);
+	assert.equal(
+		tools.some((t) => ["trash_project", "open_project"].includes(t.name)),
+		false,
+	);
 	const changes = {
 		background: "#112233",
 		aspectRatio: "9:16",
@@ -94,7 +92,7 @@ test("MCP edits only a new copy of the inspected saved revision", async (t) => {
 	]) {
 		assert.ok((await call("save_edited_copy", { ...save, ...patch })).isError);
 	}
-	assert.equal((await readdir(dir)).length, 2);
+	assert.deepEqual(await readdir(dir), initialFiles);
 	const result = await data("save_edited_copy", save);
 	assert.ok((await call("save_edited_copy", save)).isError);
 	assert.equal(await readFile(join(dir, name), "utf8"), original);
@@ -115,6 +113,23 @@ test("MCP edits only a new copy of the inspected saved revision", async (t) => {
 		"Corrected",
 	);
 
+	const multilingual = "Translated.recordly";
+	p.version = "3";
+	p.editor.autoCaptions[0].alternates = [{ language: "fr", text: "Salut" }];
+	await writeFile(join(dir, multilingual), JSON.stringify(p));
+	const extended = await data("inspect_project", { name: multilingual });
+	const updated = await data("save_edited_copy", {
+		name: multilingual,
+		revision: extended.revision,
+		title: "Translated copy",
+		changes: { padding: 4 },
+	});
+	const copyData = JSON.parse(await readFile(join(dir, updated.name), "utf8"));
+	assert.equal(copyData.version, "3");
+	assert.deepEqual(
+		copyData.editor.autoCaptions[0].alternates,
+		p.editor.autoCaptions[0].alternates,
+	);
 	await writeFile(join(dir, "source.mp4"), "test source");
 	await writeFile(
 		join(dir, "logo.png"),
@@ -242,7 +257,7 @@ test(
 		await client.connect(
 			new StdioClientTransport({
 				command: process.execPath,
-				args: [join(import.meta.dirname, "server.mjs"), dir],
+				args: [join(import.meta.dirname, "server.mjs"), dir, dir],
 				env: { RECORDLY_EDITOR_SOCKET: socket },
 			}),
 		);
@@ -280,9 +295,87 @@ test(
 		}
 		assert.ok(!(await control({ action: "panel", panel: "cursor" })).isError);
 		assert.equal(requests.at(-1).edit.panel, "cursor");
+		await writeFile(join(dir, "logo.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+		const image = {
+			type: "image",
+			file: "logo.png",
+			startMs: 0,
+			endMs: 1000,
+			x: 0,
+			y: 0,
+			width: 20,
+			height: 20,
+		};
+		assert.ok(
+			!(
+				await call("edit_timeline", {
+					revision,
+					edit: { action: "add_overlays", items: [image] },
+				})
+			).isError,
+		);
+		const [region] = requests.at(-1).edit.regions;
+		assert.match(region.imageContent, /^data:image\/png;base64,/);
+		assert.equal(region.content, undefined);
+		const beforeExport = requests.length;
 		await call("export_mp4", { revision, outputPath: "invalid" });
+		assert.equal(requests.length, beforeExport + 1);
+		assert.equal(requests.at(-1).kind, "export");
 		assert.equal(requests.at(-1).outputPath, undefined);
 		await rm(join(dir, "enabled"));
 		assert.ok((await call("get_editor_state")).isError);
 	},
 );
+
+test("a volume without hard links can publish once even when staging cleanup fails", async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "recordly-no-links-"));
+	const client = new Client({ name: "test", version: "1" });
+	t.after(async () => {
+		await client.close();
+		await rm(dir, { recursive: true, force: true });
+	});
+	// Inject filesystem errors only in this server process. Use real files for
+	// exclusive creation, collisions and the final content check.
+	const preload = join(dir, "no-links.mjs");
+	await writeFile(
+		preload,
+		`
+		import fs from "node:fs/promises";
+		import { syncBuiltinESMExports } from "node:module";
+		fs.link = async () => { throw Object.assign(Error(), {code: "ENOTSUP"}); };
+		fs.unlink = async () => { throw Object.assign(Error(), {code: "EBUSY"}); };
+		syncBuiltinESMExports();
+	`,
+	);
+	const name = "Source.recordly";
+	await writeFile(
+		join(dir, name),
+		JSON.stringify({ version: 2, videoPath: "source.mp4", editor: {} }),
+	);
+	await client.connect(
+		new StdioClientTransport({
+			command: process.execPath,
+			args: [
+				"--import",
+				pathToFileURL(preload).href,
+				join(import.meta.dirname, "server.mjs"),
+				dir,
+			],
+			stderr: "pipe",
+		}),
+	);
+	const inspect = await client.callTool({ name: "inspect_project", arguments: { name } });
+	const { revision } = JSON.parse(inspect.content[0].text);
+	const save = (padding) =>
+		client.callTool({
+			name: "save_edited_copy",
+			arguments: { name, revision, title: "New", changes: { padding } },
+		});
+	const result = await save(10);
+	assert.ok(!result.isError, result.content[0].text);
+	const collision = await save(20);
+	assert.ok(collision.isError);
+	assert.match(collision.content[0].text, /unused title/);
+	const published = JSON.parse(await readFile(join(dir, "New.recordly"), "utf8"));
+	assert.equal(published.editor.padding.left, 10);
+});

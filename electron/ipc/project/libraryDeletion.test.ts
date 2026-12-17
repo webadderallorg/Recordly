@@ -5,6 +5,7 @@ import path from "node:path";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
+import { isLoadableProjectData } from "../../../src/shared/projectVersion";
 import { getProjectBackupPaths } from "./atomicSave";
 import { canonicalMediaSources } from "./canonicalMediaSources";
 import {
@@ -32,7 +33,6 @@ function productionDependencies(projects: string[], recordings: string[]) {
 	};
 	// Execute the real main-process reader and validator without booting Electron.
 	const source = [
-		declaration("./manager.ts", "isLoadableProjectData"),
 		declaration("../register/project.ts", "libraryDeletionDependencies"),
 		"libraryDeletionDependencies();",
 	].join("\n");
@@ -41,6 +41,7 @@ function productionDependencies(projects: string[], recordings: string[]) {
 			.outputText,
 		{
 			fs,
+			isLoadableProjectData,
 			listProjectLibraryEntries: async () => ({
 				entries: projects.map((file) => ({ path: file })),
 			}),
@@ -72,7 +73,7 @@ it("protects moved sources referenced by another project's recovery copy", async
 		await Promise.all([
 			fs.writeFile(source, "video"),
 			fs.writeFile(mic, "mic"),
-			fs.writeFile(selected, JSON.stringify({ version: 1, videoPath: source, editor: {} })),
+			fs.writeFile(selected, JSON.stringify({ version: "3", videoPath: source, editor: {} })),
 			fs.writeFile(
 				other,
 				JSON.stringify({ version: 1, videoPath: path.join(root, "other.mp4"), editor: {} }),

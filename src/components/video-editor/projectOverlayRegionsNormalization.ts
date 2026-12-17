@@ -40,7 +40,12 @@ export function normalizeProjectOverlayRegions(editor: Partial<ProjectEditorStat
 							region.type === "blur"
 								? region.type
 								: "text",
-						content: typeof region.content === "string" ? region.content : "",
+						content:
+							typeof region.content === "string"
+								? region.content
+								: region.type === "image" && typeof region.imageContent === "string"
+									? region.imageContent
+									: "",
 						textContent:
 							typeof region.textContent === "string" ? region.textContent : undefined,
 						imageContent:

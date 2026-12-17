@@ -289,10 +289,11 @@ export function AnnotationOverlay({
 		}
 	};
 
+	const hidden = pose?.opacity === 0 && !isSelected;
 	return (
 		<Rnd
 			ref={rndRef}
-			tabIndex={0}
+			tabIndex={hidden ? -1 : 0}
 			aria-label={
 				annotation.type === "text"
 					? te("textAnnotation", "Text annotation")
@@ -348,7 +349,7 @@ export function AnnotationOverlay({
 			)}
 			style={{
 				zIndex: isSelectedBoost ? zIndex + 1000 : zIndex, // Boost selected annotation to ensure it's on top
-				pointerEvents: pose?.opacity === 0 && !isSelected ? "none" : "auto",
+				pointerEvents: hidden ? "none" : "auto",
 				// Selection chrome must not shrink or tint the pixels being censored.
 				outline: isSelected ? "2px solid rgba(37, 99, 235, 0.8)" : "none",
 				backgroundColor:

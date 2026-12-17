@@ -46,12 +46,14 @@ function browserDriver(wc: WebContents, script: Script, signal: AbortSignal): Br
  const x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);
  if(x<0||x>=innerWidth||y<0||y>=innerHeight||!el.contains(document.elementFromPoint(x,y)))return null;
  if(value!==undefined){
- if(!(el instanceof HTMLSelectElement)||!Array.from(el.options).some(option=>option.value===value&&!option.disabled))return null;
+ if(!(el instanceof HTMLSelectElement))return null;
  el.focus({preventScroll:true});
- el.value=value;
+ const option=Array.from(el.options).find(option=>option.value===value&&!option.matches(":disabled"));
+ if(!option)return null;
+ el.selectedIndex=option.index;
  el.dispatchEvent(new Event("input",{bubbles:true}));
  el.dispatchEvent(new Event("change",{bubbles:true}));
- if(el.value!==value)return null;
+ if(el.options[el.selectedIndex]!==option||el.value!==value||option.matches(":disabled"))return null;
  }
  return {x,y};
  })(${JSON.stringify({ selector, value })})`;
@@ -174,7 +176,12 @@ export async function recordDemo(script: Script, media: string, signal: AbortSig
 		);
 		const durationMs = await encoder.finish();
 		controller.signal.throwIfAborted();
-		await writeFile(cursor, JSON.stringify(samples), { flag: "wx", mode: 0o600 });
+		await writeFile(cursor, JSON.stringify(samples), {
+			flag: "wx",
+			mode: 0o600,
+			signal: controller.signal,
+		});
+		controller.signal.throwIfAborted();
 		saved = true;
 		return { file, durationMs, actions };
 	} catch (e) {

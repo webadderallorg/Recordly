@@ -67,6 +67,7 @@ export function AgentSettings() {
 				descriptionInline
 				description={
 					notice ||
+					state.error ||
 					"Choose the actions your agent can perform. Permissions apply to the entire Recordly library. Sharing requires approval in Recordly."
 				}
 			>

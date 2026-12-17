@@ -56,3 +56,7 @@ it("keeps trims inside a split clip while media duration is unavailable", () => 
 	expect(changeClipSpan(clip, 11000, 11750, 0).endMs).toBe(11750);
 	expect(changeClipSpan(clip, 11000, 14000, 0).endMs).toBe(12006);
 });
+it("does not round a slow clip past its existing end without metadata", () => {
+	const clip = { id: "slow", startMs: 0, endMs: 3002, speed: 0.25 };
+	expect(changeClipSpan(clip, 0, 4000, 0).endMs).toBe(3002);
+});

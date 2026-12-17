@@ -183,6 +183,7 @@ export function registerTimeline({ tool, send, media, ProjectError, revision }) 
 					if (Object.keys(edit).length <= 2)
 						throw new ProjectError("Supply a property to update.");
 				}
+				let generatedFade;
 				if (file) {
 					if (!media) throw new ProjectError("Configure a media directory first.");
 					const folder = await realpath(media);
@@ -202,11 +203,25 @@ export function registerTimeline({ tool, send, media, ProjectError, revision }) 
 							throw new ProjectError(
 								"Inspect the current timeline before applying fades.",
 							);
-						params.mediaPath = await fade(path, stat, edit, ProjectError);
+						generatedFade = await fade(path, stat, edit, ProjectError);
+						params.mediaPath = generatedFade;
 						params.sourceStartMs = 0;
 					}
 				}
-				return send({ kind: "edit", revision, edit: { action: "timeline", ...params } });
+				try {
+					return await send({
+						kind: "edit",
+						revision,
+						edit: { action: "timeline", ...params },
+					});
+				} catch (error) {
+					// On transport loss the editor may already reference this file.
+					if (generatedFade && error.editorRejected)
+						await rm(generatedFade, { force: true }).catch(() =>
+							console.warn("Could not remove unused fade audio"),
+						);
+					throw error;
+				}
 			},
 			false,
 			true,

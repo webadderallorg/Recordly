@@ -1,10 +1,11 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
 import { lstat, open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { z } from "zod";
+import { openLocalFile } from "./localFile.mjs";
 
 const recordingId = z.string().uuid();
 const receiptSchema = z.object({
@@ -24,12 +25,12 @@ const receiptSchema = z.object({
 
 // Receipts contain timing and recording options, never a path to follow.
 // The native helper finalizes these even if the stdio client is gone.
-async function readReceipt(path) {
-	const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+async function readReceipt(path, schema = receiptSchema) {
+	const file = await openLocalFile(path);
 	try {
 		const stat = await file.stat();
 		if (!stat.isFile() || stat.size > 4096) throw Error("Invalid capture receipt");
-		return receiptSchema.parse(JSON.parse(await file.readFile("utf8")));
+		return schema.parse(JSON.parse(await file.readFile("utf8")));
 	} finally {
 		await file.close();
 	}
@@ -40,6 +41,8 @@ export function registerCapture({
 	media,
 	title,
 	create,
+	read,
+	launch = spawn,
 	ProjectError,
 	helper = join(import.meta.dirname, "window-capture"),
 	input = process.stdin,
@@ -47,9 +50,23 @@ export function registerCapture({
 	let active;
 	const videoFor = (id) => join(media, "recording-" + recordingId.parse(id) + ".mp4");
 
-	async function inspect(id) {
+	// A durable intent precedes publication. If the receipt rename fails or a
+	// process exits after creating the project, another client can identify it.
+	async function published(receipt, videoPath) {
+		try {
+			const intent = await readReceipt(receipt + ".claim", z.object({ title }));
+			const name = intent.title + ".recordly";
+			const saved = await read(name);
+			if (saved.project.videoPath === videoPath) return { name, revision: saved.revision };
+		} catch (error) {
+			if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+		}
+	}
+	async function inspect(id, known) {
 		const videoPath = videoFor(id);
-		const info = await readReceipt(videoPath + ".capture.json");
+		const receipt = videoPath + ".capture.json";
+		const info = known ?? (await readReceipt(receipt));
+		if (!known) info.project ??= await published(receipt, videoPath);
 		const webcamPath =
 			info.webcamOffsetMs === undefined ? undefined : videoPath + ".webcam.mov";
 		for (const path of [videoPath, webcamPath].filter(Boolean)) {
@@ -75,31 +92,80 @@ export function registerCapture({
 	}
 
 	async function save(id, projectTitle) {
-		const result = await inspect(id);
-		if (result.state === "completed") return result;
-		const receipt = result.videoPath + ".capture.json";
-		const info = await readReceipt(receipt);
-		if (info.project) return inspect(id);
-		const webcam = result.webcamPath
-			? {
-					enabled: true,
-					sourcePath: result.webcamPath,
-					loop: false,
-					timeOffsetMs: info.webcamOffsetMs,
+		const receipt = videoFor(id) + ".capture.json";
+		const claim = receipt + ".claim";
+		// Exclusive creation serializes the helper completion and all recoveries,
+		// including clients in other processes using different destination titles.
+		for (let attempt = 0; ; attempt++) {
+			try {
+				const handle = await open(claim, "wx", 0o600);
+				try {
+					try {
+						await handle.writeFile(JSON.stringify({ title: projectTitle }));
+						await handle.sync();
+					} finally {
+						await handle.close();
+					}
+				} catch (error) {
+					await rm(claim, { force: true });
+					throw error;
 				}
-			: undefined;
-		const project = await create(result.videoPath, result.durationMs, projectTitle, webcam);
-		const temp = receipt + "." + randomUUID() + ".tmp";
-		try {
-			await writeFile(temp, JSON.stringify({ ...info, project }), {
-				flag: "wx",
-				mode: 0o600,
-			});
-			await rename(temp, receipt);
-		} finally {
-			await rm(temp, { force: true });
+				break;
+			} catch (error) {
+				if (error.code !== "EEXIST") throw error;
+				const existing = await inspect(id);
+				if (existing.state === "completed") return existing;
+				if (attempt >= 100)
+					throw new ProjectError(
+						"Recording save still claimed. Check recording_status. If interrupted before publication, close all capture clients and inspect the .capture.json.claim file before moving it aside.",
+					);
+				await delay(50);
+			}
 		}
-		return { ...result, state: "completed", ...project };
+		let keepClaim = false;
+		try {
+			const info = await readReceipt(receipt);
+			const result = await inspect(id, info);
+			if (result.state === "completed") return result;
+			const webcam = result.webcamPath
+				? {
+						enabled: true,
+						sourcePath: result.webcamPath,
+						loop: false,
+						timeOffsetMs: info.webcamOffsetMs,
+					}
+				: undefined;
+			const project = await create(result.videoPath, result.durationMs, projectTitle, webcam);
+			const temp = receipt + "." + randomUUID() + ".tmp";
+			try {
+				await writeFile(temp, JSON.stringify({ ...info, project }), {
+					flag: "wx",
+					mode: 0o600,
+				});
+				await rename(temp, receipt);
+			} catch {
+				keepClaim = true;
+				await rm(temp, { force: true }).catch((error) =>
+					console.warn("Could not remove receipt staging file", error.code),
+				);
+			}
+			return {
+				...result,
+				state: "completed",
+				...project,
+				...(keepClaim
+					? {
+							warning:
+								"Project saved. Receipt update failed. Keep the capture claim for recovery.",
+						}
+					: {}),
+			};
+		} finally {
+			if (!keepClaim)
+				await rm(claim, { force: true }).catch((error) =>
+					console.warn("Could not remove recording claim", error.code),
+				);
+		}
 	}
 
 	tool(
@@ -134,7 +200,7 @@ export function registerCapture({
 			const id = randomUUID();
 			const videoPath = videoFor(id);
 			const timeout = args.microphone || args.webcam ? 60000 : 12000;
-			const child = spawn(
+			const child = launch(
 				helper,
 				[
 					...(args.background ? ["--background"] : []),

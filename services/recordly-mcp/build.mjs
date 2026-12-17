@@ -27,49 +27,38 @@ await build({
 		js: 'import {createRequire} from "node:module";const require=createRequire(import.meta.url);',
 	},
 });
-if (process.platform === "darwin")
-	for (const [source, target, flags] of [
-		["OpenProject.swift", "open-project", []],
-		[
-			"WindowCapture.swift",
-			"window-capture",
-			[
-				"-parse-as-library",
-				...[
-					"-sectcreate",
-					"__TEXT",
-					"__info_plist",
-					join(import.meta.dirname, "WindowCapture.plist"),
-				].flatMap((arg) => ["-Xlinker", arg]),
-			],
-		],
-	]) {
-		const universal = process.argv.includes("--universal");
-		const architectures = universal
-			? ["arm64", "x86_64"]
-			: [process.arch === "arm64" ? "arm64" : "x86_64"];
-		const outputs = [];
-		try {
-			for (const arch of architectures) {
-				const binary = join(out, universal ? target + "-" + arch : target);
-				execFileSync("/usr/bin/swiftc", [
-					"-target",
-					arch + "-apple-macos" + (target === "window-capture" ? "15" : "13"),
-					...flags,
-					join(import.meta.dirname, source),
-					"-o",
-					binary,
-				]);
-				outputs.push(binary);
-			}
-			if (universal)
-				execFileSync("/usr/bin/lipo", [
-					"-create",
-					...outputs,
-					"-output",
-					join(out, target),
-				]);
-		} finally {
-			if (universal) for (const file of outputs) unlinkSync(file);
+if (process.platform === "darwin") {
+	const target = "window-capture";
+	const flags = [
+		"-parse-as-library",
+		...[
+			"-sectcreate",
+			"__TEXT",
+			"__info_plist",
+			join(import.meta.dirname, "WindowCapture.plist"),
+		].flatMap((arg) => ["-Xlinker", arg]),
+	];
+	const universal = process.argv.includes("--universal");
+	const architectures = universal
+		? ["arm64", "x86_64"]
+		: [process.arch === "arm64" ? "arm64" : "x86_64"];
+	const outputs = [];
+	try {
+		for (const arch of architectures) {
+			const binary = join(out, universal ? target + "-" + arch : target);
+			execFileSync("/usr/bin/swiftc", [
+				"-target",
+				arch + "-apple-macos15",
+				...flags,
+				join(import.meta.dirname, "WindowCapture.swift"),
+				"-o",
+				binary,
+			]);
+			outputs.push(binary);
 		}
+		if (universal)
+			execFileSync("/usr/bin/lipo", ["-create", ...outputs, "-output", join(out, target)]);
+	} finally {
+		if (universal) for (const file of outputs) unlinkSync(file);
 	}
+}

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { ipcMain, systemPreferences } from "electron";
+import { assertRegion } from "../src/shared/agentRegion";
 import { listCapturePickerWindows } from "./ipc/capturePickerSources";
 import { validateCaptureSource } from "./ipc/captureSelection";
 import { stopWindowBoundsCapture } from "./ipc/cursor/bounds";
@@ -12,9 +13,11 @@ import { getScreen } from "./ipc/utils";
 import { isTrustedRenderer } from "./trustedRenderer";
 import { getHudOverlayWindow } from "./windows";
 
-// The app destroys the HUD after completing webcam and audio work. Retain one
-// in-memory main-video receipt so a polling client cannot miss the handoff.
-let completed: { recordingId: string; fileName: string } | undefined;
+// The app destroys the HUD after completing webcam and audio work. Retain recent
+// receipts across HUD replacements and concurrent client waits.
+type Receipt = { recordingId: string; fileName: string };
+const receipts = new Map<string, Receipt>();
+let completed: Receipt | undefined;
 export function registerCaptureReceipts() {
 	ipcMain.on("agent-capture-receipt", (event, receipt) => {
 		if (!isTrustedRenderer(event) || event.sender !== getHudOverlayWindow()?.webContents)
@@ -27,11 +30,13 @@ export function registerCaptureReceipts() {
 		)
 			return;
 		completed = { recordingId: receipt.recordingId, fileName: receipt.fileName };
+		receipts.set(completed.recordingId, completed);
+		if (receipts.size > 100) receipts.delete(receipts.keys().next().value!);
 	});
 }
 
-export function closedCaptureStatus() {
-	return { status: "closed", completed };
+export function closedCaptureStatus(id?: unknown) {
+	return { status: "closed", completed: typeof id === "string" ? receipts.get(id) : completed };
 }
 
 function checkIdle() {
@@ -99,11 +104,12 @@ export async function prepareAgentCapture(
 		sources?: unknown;
 		selected?: unknown;
 		lastReceipt?: unknown;
+		recordingId?: unknown;
 	},
 	stillConnected: () => boolean = () => true,
 ) {
 	if (request.op === "status") {
-		request.lastReceipt = completed;
+		request.lastReceipt = closedCaptureStatus(request.recordingId).completed;
 		return;
 	}
 	if (["pause", "resume", "stop"].includes(request.op)) return;
@@ -123,6 +129,7 @@ export async function prepareAgentCapture(
 	if (!match) throw Error("Source unavailable or changed. List capture sources again.");
 	if (request.region !== undefined && !match.info.region)
 		throw Error("Region requires a Windows or Linux desktop display.");
+	if (request.region !== undefined) assertRegion(match.source.id, request.region);
 	let source: SelectedSource = match.source;
 	if (request.area !== undefined) {
 		if (!match.info.area)

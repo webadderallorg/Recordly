@@ -1,6 +1,13 @@
-import type { AnnotationRegion, CropRegion, CursorTelemetryPoint } from "./types";
+import {
+	type AnnotationRegion,
+	type ClipRegion,
+	type CropRegion,
+	type CursorTelemetryPoint,
+	findClipAtTimelineTime,
+	getClipSourceStartMs,
+} from "./types";
 import { interpolateCursorPosition } from "./videoPlayback/cursorPosition";
-import { getCursorPressState } from "./videoPlayback/cursorPress";
+import { getLatestCursorPress } from "./videoPlayback/cursorPress";
 import { projectCursorPositionToViewport } from "./videoPlayback/cursorViewport";
 
 export interface MotionKey {
@@ -16,13 +23,15 @@ export interface AnnotationMotion {
 	trigger: "start" | "press";
 	easing: "linear" | "smooth" | "easeOut";
 	keys: MotionKey[];
+	offsetMs?: number;
+	playbackRate?: number;
 }
 const between = (v: unknown, min: number, max: number) =>
 	typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
 // Projects are untrusted. Keep only finite numeric transforms and bounded key counts.
 export function normalizeAnnotationMotion(value: unknown): AnnotationMotion | undefined {
 	if (!value || typeof value !== "object") return;
-	const { anchor, trigger, easing, keys } = value as AnnotationMotion;
+	const { anchor, trigger, easing, keys, offsetMs, playbackRate } = value as AnnotationMotion;
 	if (
 		(anchor !== "overlay" && anchor !== "cursor") ||
 		(trigger !== "start" && trigger !== "press") ||
@@ -52,7 +61,15 @@ export function normalizeAnnotationMotion(value: unknown): AnnotationMotion | un
 		previous = atMs;
 	}
 	if (result[0].atMs !== 0) return;
-	return { anchor, trigger, easing, keys: result };
+	return {
+		anchor,
+		trigger,
+		easing,
+		keys: result,
+		...(trigger === "start" && between(offsetMs, 0, 86400000) && { offsetMs }),
+		...(trigger === "start" &&
+			between(playbackRate, Number.MIN_VALUE, 1e6) && { playbackRate }),
+	};
 }
 
 export function resolveAnnotationMotion(
@@ -61,6 +78,7 @@ export function resolveAnnotationMotion(
 	telemetry: CursorTelemetryPoint[] = [],
 	cursorTimeMs = timeMs,
 	crop?: CropRegion,
+	clips?: ClipRegion[],
 ) {
 	const base = { ...a.position, opacity: 1, scale: 1, rotation: 0 };
 	const m = a.motion;
@@ -68,9 +86,19 @@ export function resolveAnnotationMotion(
 	let elapsed = timeMs - a.startMs;
 	const last = m.keys[m.keys.length - 1];
 	if (m.trigger === "press") {
-		const { ageMs } = getCursorPressState(telemetry, cursorTimeMs, last.atMs);
-		if (ageMs > elapsed || ageMs > last.atMs) return { ...base, opacity: 0 };
+		const press = getLatestCursorPress(telemetry, cursorTimeMs);
+		if (!press) return { ...base, opacity: 0 };
+		// Resolve within this occurrence of the clip, even if its source is reused.
+		const clip = clips?.length ? findClipAtTimelineTime(timeMs, clips) : null;
+		if (clip && press.timeMs < getClipSourceStartMs(clip)) return { ...base, opacity: 0 };
+		const speed = clip && Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
+		const ageMs = clip
+			? timeMs - (clip.startMs + (press.timeMs - getClipSourceStartMs(clip)) / speed)
+			: cursorTimeMs - press.timeMs;
+		if (ageMs < 0 || ageMs > elapsed || ageMs > last.atMs) return { ...base, opacity: 0 };
 		elapsed = ageMs;
+	} else {
+		elapsed = elapsed * (m.playbackRate ?? 1) + (m.offsetMs ?? 0);
 	}
 	if (m.anchor === "cursor") {
 		const cursor = interpolateCursorPosition(telemetry, cursorTimeMs);

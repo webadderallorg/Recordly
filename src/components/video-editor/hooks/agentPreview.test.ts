@@ -151,3 +151,35 @@ it("reports overlay clipping and occlusion in rendered coordinates and draw orde
 		{ issue: "clipped_overlay", timeMs: 300, id: "image", visiblePercent: 50 },
 	]);
 });
+it("accepts reserved boundaries and detects overlaps with earlier long zooms", () => {
+	const scene = {
+		cursorTelemetry: [{ cx: 0.4, cy: 0.5, timeMs: 1000, interactionType: "click" }],
+		clipRegions: [],
+		annotationRegions: [],
+		zoomRegions: [{ id: "manual", startMs: 2000, endMs: 6000, mode: "manual" }],
+	} as unknown as Parameters<typeof reviewTimeline>[0];
+	const {
+		suggestions: [auto],
+	} = buildInteractionZoomSuggestions({
+		cursorTelemetry: scene.cursorTelemetry,
+		totalMs: 8000,
+		reservedSpans: [{ start: 2000, end: 6000 }],
+	});
+	const manual = scene.zoomRegions[0];
+	scene.zoomRegions.push({
+		...manual,
+		id: "auto",
+		mode: "auto",
+		startMs: auto.start,
+		endMs: auto.end,
+	});
+	const check = () => reviewTimeline(scene, 8000, { startMs: 0, endMs: 8000, count: 5 }).findings;
+	expect(check().map((f) => f.issue)).not.toContain("early_auto_zoom_boundary");
+	scene.zoomRegions.push(
+		{ ...manual, id: "b", startMs: 2500, endMs: 3100 },
+		{ ...manual, id: "c", startMs: 3300, endMs: 4000 },
+	);
+	expect(check()).toContainEqual(
+		expect.objectContaining({ id: "c", previous: "manual", issue: "overlapping_zooms" }),
+	);
+});

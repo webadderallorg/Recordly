@@ -29,3 +29,35 @@ it("keeps the first conversation baseline across reconnects and isolates other p
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+it("drops a stale first edit without deleting an existing conversation baseline", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "review-"));
+	try {
+		const reviewId = randomUUID(),
+			attemptId = randomUUID();
+		const save = {
+			project: "legacy",
+			op: "save" as const,
+			reviewId,
+			label: "Before agent edits",
+			snapshot: { padding: 1 },
+		};
+		const discard = {
+			project: save.project,
+			op: "discard_attempt" as const,
+			reviewId,
+			attemptId,
+		};
+		await checkpoint(dir, { ...save, attemptId });
+		await checkpoint(dir, discard);
+		expect(await checkpoint(dir, { op: "list", project: save.project })).toEqual([]);
+		await checkpoint(dir, { ...save, snapshot: { padding: 2 } });
+		await checkpoint(dir, { ...save, attemptId });
+		await checkpoint(dir, discard);
+		expect(
+			await checkpoint(dir, { op: "restore", project: save.project, id: reviewId }),
+		).toEqual({ padding: 2 });
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});

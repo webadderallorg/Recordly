@@ -1,4 +1,5 @@
-import { packClipSequence, rippleRegions } from "../clipSequence";
+import type { AnnotationMotion } from "../annotationMotion";
+import { packClipSequence, retainedMotion, rippleRegions } from "../clipSequence";
 import type { EditorHistorySnapshot } from "../editorHistory";
 import { type ClipRegion, getClipSourceStartMs, sortClipRegions } from "../types";
 
@@ -68,10 +69,9 @@ export function planRetake(
 	const clipRegions = packClipSequence([...left, replacement, ...right]);
 	const mix = original && before.sourceAudioTrackSettingsByClip[original.id];
 	if (mix) settings[replacement.id] = { ...mix };
-	function effects<T extends { id: string; startMs: number; endMs: number }>(
-		items: T[],
-		prefix: string,
-	) {
+	function effects<
+		T extends { id: string; startMs: number; endMs: number; motion?: AnnotationMotion },
+	>(items: T[], prefix: string) {
 		// Trim retained effects at both cuts; no old zoom should run on a new take.
 		const result: T[] = [];
 		for (const item of items) {
@@ -80,6 +80,9 @@ export function planRetake(
 			if (item.endMs > endMs)
 				result.push({
 					...item,
+					...(item.motion && {
+						motion: retainedMotion(item.motion, Math.max(0, endMs - item.startMs)),
+					}),
 					id: hasLeft ? prefix + crypto.randomUUID() : item.id,
 					startMs: Math.max(item.startMs, endMs) + delta,
 					endMs: item.endMs + delta,

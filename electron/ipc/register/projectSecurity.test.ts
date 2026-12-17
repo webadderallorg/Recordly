@@ -158,3 +158,20 @@ it("mints media capabilities only for a trusted document and approved canonical 
 	expect(await getUrl(trusted, {})).toEqual({ success: false });
 	expect(mocks.buildUrl).not.toHaveBeenCalled();
 });
+
+it("rolls back stale checkpoint media only while it still owns the native session", async () => {
+	const open = handlers.get("set-current-video-path")!;
+	const restore = handlers.get("restore-checkpoint-media")!;
+	const rollback = handlers.get("rollback-checkpoint-media")!;
+	const session = handlers.get("get-current-recording-session")!;
+	await open(trusted, "/before.mp4");
+	const first = await restore(trusted, { videoPath: "/approved/video.mp4" });
+	expect(first.success).toBe(true);
+	expect(await rollback(trusted, first.version)).toMatchObject({ success: true });
+	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/before.mp4" } });
+	const second = await restore(trusted, { videoPath: "/approved/video.mp4" });
+	await open(trusted, "/newer.mp4");
+	expect(await rollback(trusted, second.version)).toMatchObject({ success: false });
+	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/newer.mp4" } });
+	expect(mocks.persistSession).not.toHaveBeenCalled();
+});

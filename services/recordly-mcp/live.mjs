@@ -31,9 +31,9 @@ export function registerLive({
 	function send(command) {
 		return new Promise((accept, reject) => {
 			const client = createConnection(socket);
-			const fail = (message) => {
+			const fail = (message, editorRejected = false) => {
 				client.destroy();
-				reject(new ProjectError(message));
+				reject(Object.assign(new ProjectError(message), { editorRejected }));
 			};
 			let reply = "";
 			client.setTimeout(
@@ -66,7 +66,7 @@ export function registerLive({
 			client.on("end", () => {
 				try {
 					const result = JSON.parse(reply);
-					if (result.error) fail(result.error);
+					if (result.error) fail(result.error, true);
 					else accept(result);
 				} catch {
 					fail("Editor disconnected");
@@ -209,6 +209,11 @@ export function registerLive({
 					throw new ProjectError("Inspect the latest revision first");
 				const editor = { clipRegions: info.clips };
 				await addOverlays(editor, edit.items, media, ProjectError);
+				// The editor normalizer restores content from imageContent. Sending
+				// both copies of a 15 MiB selection exceeds the 24 MiB socket limit.
+				for (const region of editor.annotationRegions) {
+					if (region.type === "image") delete region.content;
+				}
 				edit = { action: edit.action, regions: editor.annotationRegions };
 			}
 			return send({ kind: "edit", revision, edit });

@@ -2,8 +2,10 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
 import { app } from "electron";
+import { applyEdits, modify, type ParseError, parse as parseJsonc } from "jsonc-parser";
+import { parse as parseToml } from "smol-toml";
 import type {
 	AgentAction,
 	AgentClient,
@@ -41,6 +43,31 @@ async function replace(file: string, original: string, next: string) {
 	}
 }
 class ConfigConflict extends Error {}
+function serversIn(client: AgentClient, original: string) {
+	try {
+		if (client === "codex") return parseToml(original).mcp_servers;
+		if (client === "vscode") {
+			const errors: ParseError[] = [];
+			const obj = parseJsonc(original || "{}", errors, { allowTrailingComma: true });
+			if (errors.length || !obj || typeof obj !== "object" || Array.isArray(obj))
+				throw Error();
+			return obj.servers;
+		}
+		return JSON.parse(original || "{}").mcpServers;
+	} catch {
+		throw new ConfigConflict("Check the syntax of your MCP settings.");
+	}
+}
+export function matchesLaunch(client: AgentClient, original: string, saved: Connection) {
+	const servers = serversIn(client, original);
+	const entry = servers?.recordly;
+	return (
+		entry?.command === saved.command &&
+		isDeepStrictEqual(entry.args, saved.args) &&
+		isDeepStrictEqual({ ...entry.env }, saved.env) &&
+		(client !== "vscode" || entry.type === "stdio")
+	);
+}
 export function updateConfig(
 	client: AgentClient,
 	original: string,
@@ -67,9 +94,17 @@ export function updateConfig(
 				return conflict();
 			text = text.slice(0, i) + text.slice(j + end.length).replace(/^\r?\n/, "");
 		}
-		if (/\[\s*mcp_servers\s*\.\s*["']?recordly["']?\s*[.\]]/.test(text)) return conflict();
+		const servers = serversIn(client, text);
+		if (
+			servers !== undefined &&
+			(!servers ||
+				typeof servers !== "object" ||
+				Array.isArray(servers) ||
+				"recordly" in servers)
+		)
+			return conflict();
 		if (!next) return text;
-		return (
+		const result =
 			text +
 			(text && !text.endsWith("\n") ? "\n" : "") +
 			[
@@ -82,7 +117,35 @@ export function updateConfig(
 				...Object.entries(next.env).map(([k, v]) => k + " = " + JSON.stringify(v)),
 				end,
 				"",
-			].join("\n")
+			].join("\n");
+		// Inline tables are immutable, even if they only define other servers.
+		if (!matchesLaunch(client, result, next)) return conflict();
+		return result;
+	}
+	if (client === "vscode") {
+		const servers = serversIn(client, original);
+		if (
+			servers !== undefined &&
+			(!servers || typeof servers !== "object" || Array.isArray(servers))
+		)
+			return conflict();
+		if (
+			servers &&
+			"recordly" in servers &&
+			(!previous ||
+				servers.recordly?.env?.RECORDLY_AGENT_TOKEN !== previous.env.RECORDLY_AGENT_TOKEN)
+		)
+			return conflict();
+		if (!next && !servers?.recordly) return original;
+		const text = original || "{}";
+		return applyEdits(
+			text,
+			modify(
+				text,
+				["servers", "recordly"],
+				next ? { type: "stdio", ...next } : undefined,
+				{},
+			),
 		);
 	}
 	let json;
@@ -91,7 +154,7 @@ export function updateConfig(
 	} catch {
 		return conflict();
 	}
-	const key = client === "vscode" ? "servers" : "mcpServers";
+	const key = "mcpServers";
 	if (!json || typeof json !== "object" || Array.isArray(json)) return conflict();
 	json[key] ??= {};
 	const hosts = json[key];
@@ -102,7 +165,7 @@ export function updateConfig(
 			hosts.recordly?.env?.RECORDLY_AGENT_TOKEN !== previous.env.RECORDLY_AGENT_TOKEN)
 	)
 		return conflict();
-	if (next) hosts.recordly = client === "vscode" ? { type: "stdio", ...next } : next;
+	if (next) hosts.recordly = next;
 	else delete hosts.recordly;
 	return JSON.stringify(json, null, 2) + "\n";
 }
@@ -142,6 +205,16 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 		cli: "",
 	};
 	let grants: Grants = {};
+	let cleanup: Partial<Record<AgentClient, Connection[]>> = {};
+	async function commitRegistry(raw: string, active: Grants, revoked: typeof cleanup) {
+		const serialized = JSON.stringify(
+			Object.keys(revoked).length ? { ...active, cleanup: revoked } : active,
+		);
+		await replace(registry, raw, serialized);
+		grants = active;
+		cleanup = revoked;
+		return serialized;
+	}
 	let changing = false;
 	const captureSupported =
 		process.platform === "linux" ||
@@ -160,6 +233,11 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 						app.isPackaged,
 					)
 				: undefined,
+			...(Object.keys(cleanup).length && {
+				error:
+					"Incomplete MCP setup. Reconnect these revoked clients: " +
+					Object.keys(cleanup).join(", "),
+			}),
 			...extra,
 		};
 	}
@@ -170,9 +248,10 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 			!["connect", "disconnect", "test"].includes(op)
 		)
 			throw Error("Invalid action");
-		const previous = grants[client]?.connection;
+		const grant = grants[client]?.connection;
 		const file = files[client];
 		if (op === "test") {
+			const previous = grant;
 			if (!previous) throw Error("Missing client");
 			const command = app.isPackaged ? process.execPath : process.env.npm_node_execpath;
 			if (
@@ -181,7 +260,7 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 				previous.args[0] !== path.join(runtime, "server.mjs")
 			)
 				throw Error("Reconnect after changing runtime");
-			if (file && !(await read(file)).includes(previous.env.RECORDLY_AGENT_TOKEN))
+			if (file && !matchesLaunch(client, await read(file), previous))
 				throw Error("Configuration changed");
 			const { stdout } = await execute(
 				command,
@@ -196,7 +275,10 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 				throw Error("Unavailable");
 			return status({ tested: names.length });
 		}
-		const raw = await read(registry);
+		let raw = await read(registry);
+		const owned = grant ? [grant] : (cleanup[client] ?? []);
+		const remaining = { ...cleanup };
+		delete remaining[client];
 		const updated = { ...grants };
 		let next: Connection | undefined;
 		if (op === "connect") {
@@ -232,27 +314,39 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 			updated[client] = { hash: hash(token), scope, connection: next };
 			await listen();
 		} else delete updated[client];
-		const serialized = JSON.stringify(updated);
-		if (op === "disconnect") {
-			await replace(registry, raw, serialized);
-			grants = updated;
+		if (!file) {
+			await commitRegistry(raw, updated, remaining);
+			return status();
 		}
-		if (file) {
+		// A file update spans two independent atomic renames. Revoke before
+		// touching the client file, keeping both possible launch entries as
+		// non-authorizing cleanup metadata. After a crash neither token works,
+		// and the next attempt recognizes whichever entry made it to disk.
+		const inactive = { ...grants };
+		delete inactive[client];
+		if (!next && owned.length)
+			raw = await commitRegistry(raw, inactive, { ...remaining, [client]: owned });
+		let staged = !next && owned.length > 0;
+		try {
 			const original = await read(file);
+			const token = serversIn(client, original)?.recordly?.env?.RECORDLY_AGENT_TOKEN;
+			const previous = owned.find((entry) => token === entry.env.RECORDLY_AGENT_TOKEN);
 			const content = updateConfig(client, original, previous, next, legacy);
-			if (original !== content && (next || original)) await replace(file, original, content);
 			if (next) {
-				try {
-					await replace(registry, raw, serialized);
-				} catch (error) {
-					await replace(file, content, original);
-					throw error;
-				}
+				raw = await commitRegistry(raw, inactive, {
+					...remaining,
+					[client]: previous ? [previous, next] : [next],
+				});
+				staged = true;
 			}
-		}
-		if (op === "connect") {
-			if (!file) await replace(registry, raw, serialized);
-			grants = updated;
+			if (original !== content && (next || original)) await replace(file, original, content);
+			await commitRegistry(raw, updated, remaining);
+		} catch (error) {
+			if (staged)
+				return status({
+					error: "Access revoked. Reconnect to replace the stale client entry.",
+				});
+			throw error;
 		}
 		return status();
 	}
@@ -261,7 +355,7 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 	}
 	async function init() {
 		await mkdir(dir, { recursive: true, mode: 0o700 });
-		grants = JSON.parse((await read(registry)) || "{}");
+		({ cleanup = {}, ...grants } = JSON.parse((await read(registry)) || "{}"));
 		if (serverConfigured()) await listen();
 		else if (!app.isPackaged) {
 			const text = await read(files.codex);

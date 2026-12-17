@@ -125,3 +125,13 @@ it("discards uncommitted PCM when cancelled while streaming", async () => {
 	expect(mocks.discard).toHaveBeenCalledWith("/tmp/cancel.wav");
 	expect(mocks.finalize).not.toHaveBeenCalled();
 });
+it("does not report a saved file for a run cancelled during finalization", async () => {
+	const input = context();
+	mocks.finalize.mockImplementation(async () => {
+		input.session.exportRunIdRef.current++;
+		return { success: true, path: start.outputPath };
+	});
+	expect(await runAgentAudioExport(start, input)).toBeUndefined();
+	expect(input.session.setExportedFilePath).not.toHaveBeenCalledWith(start.outputPath);
+	expect(mocks.discard).not.toHaveBeenCalled();
+});

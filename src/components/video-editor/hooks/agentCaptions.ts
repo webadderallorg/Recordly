@@ -95,7 +95,7 @@ export function agentCaptions(
 	}
 	if (edit.op === "read" || edit.op === "export") {
 		const fragments = projectCaptionCues(t.autoCaptions, t.clipRegions);
-		const track = edit.op === "read" ? edit.track : undefined;
+		const track = edit.op === "read" && edit.limit > 0 ? edit.track : undefined;
 		if (track && fragments.some((c) => !chooseVariant(c.sourceCue, track)))
 			return { error: "Requested language track is incomplete." };
 		const cues = fragments
@@ -167,7 +167,11 @@ export function agentCaptions(
 			});
 			startMs = mapped.startMs;
 			endMs = mapped.endMs;
-			if (startMs >= endMs) return { error: "Caption is too short for this clip speed." };
+			if (
+				startMs >= endMs ||
+				cue.alternates?.some((track) => (track.words?.length ?? 0) > endMs - startMs)
+			)
+				return { error: "Caption is too short for this clip speed." };
 		}
 		cues.push(
 			text === cue.text && startMs === cue.startMs && endMs === cue.endMs
@@ -179,7 +183,7 @@ export function agentCaptions(
 						endMs,
 						words: undefined,
 						...(startMs !== cue.startMs || endMs !== cue.endMs
-							? retimedAlternates(cue)
+							? retimedAlternates(cue, startMs, endMs)
 							: {}),
 					},
 		);

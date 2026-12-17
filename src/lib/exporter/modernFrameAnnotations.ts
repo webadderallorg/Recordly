@@ -118,6 +118,7 @@ export class FrameAnnotations {
 			this.context.geometry.layoutCache?.maskRect,
 			this.context.config.cursorTelemetry,
 			cursorTimeMs,
+			this.context.config.clipRegions,
 		);
 
 		this.context.captions.drawCaptionOverlay(context);
@@ -190,6 +191,7 @@ export class FrameAnnotations {
 				this.context.config.cursorTelemetry,
 				cursorTimeMs,
 				mask.sourceCrop,
+				this.context.config.clipRegions,
 			);
 			sprite.alpha = pose.opacity;
 			sprite.angle = pose.rotation;

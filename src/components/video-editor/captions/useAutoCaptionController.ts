@@ -26,6 +26,7 @@ type Translator = (
 
 interface UseAutoCaptionControllerParams {
 	t: Translator;
+	projectPath: string | null;
 	videoPath: string | null;
 	setVideoPath: Dispatch<SetStateAction<string | null>>;
 	videoSourcePath: string | null;
@@ -49,6 +50,7 @@ interface UseAutoCaptionControllerParams {
 }
 
 export function useAutoCaptionController({
+	projectPath,
 	t,
 	videoPath,
 	setVideoPath,
@@ -405,6 +407,7 @@ export function useAutoCaptionController({
 	// discard results if another project or revision became current meanwhile.
 	const agentJob = useRef<{
 		source: string;
+		projectPath: string | null;
 		status: "running" | "completed" | "failed" | "stale" | "no_speech";
 	} | null>(null);
 	const modelInstalled = Boolean(
@@ -415,7 +418,10 @@ export function useAutoCaptionController({
 		return {
 			model: captionModelId,
 			modelInstalled,
-			status: job && job.source === videoSourcePath ? job.status : "idle",
+			status:
+				job && job.source === videoSourcePath && job.projectPath === projectPath
+					? job.status
+					: "idle",
 		};
 	};
 	const startAgentTranscription = (isCurrent: () => boolean) => {
@@ -428,7 +434,7 @@ export function useAutoCaptionController({
 		if (!videoSourcePath) return { error: "Wait for a local source video." };
 		if (!modelInstalled)
 			return { error: "Install the selected local speech model in Recordly first." };
-		agentJob.current = { source: videoSourcePath, status: "running" };
+		agentJob.current = { projectPath, source: videoSourcePath, status: "running" };
 		const job = agentJob.current;
 		void generate(isCurrent).then(
 			(status) => {
