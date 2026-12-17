@@ -2,8 +2,13 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { checkpoint } from "./agentCheckpoints";
+
+vi.mock(import("node:fs/promises"), async (importOriginal) => {
+	const fs = await importOriginal();
+	return { ...fs, rm: vi.fn(fs.rm) };
+});
 
 it("keeps the first conversation baseline across reconnects and isolates other projects", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "review-"));
@@ -135,6 +140,36 @@ it("can retry a failed discard without losing ownership", async () => {
 			}),
 		).toEqual({ padding: 7 });
 	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+it("retains a published checkpoint when its private name cannot be removed", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "review-"));
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const project = "published",
+			reviewId = randomUUID(),
+			attemptId = randomUUID();
+		const save = {
+			project,
+			reviewId,
+			op: "save" as const,
+			label: "Start",
+			snapshot: { padding: 3 },
+		};
+		await checkpoint(dir, { ...save, attemptId });
+		vi.mocked(rm).mockRejectedValueOnce(new Error("Temporary cleanup failure"));
+		await checkpoint(dir, { project, reviewId, attemptId, op: "accept_attempt" });
+		expect(warn).toHaveBeenCalledOnce();
+		const folder = join(dir, "checkpoints", (await readdir(join(dir, "checkpoints")))[0]);
+		expect(await readdir(folder)).toHaveLength(2);
+		expect(await checkpoint(dir, { project, op: "restore", id: reviewId })).toEqual(
+			save.snapshot,
+		);
+		expect(await readdir(folder)).toEqual([reviewId + ".json"]);
+	} finally {
+		warn.mockRestore();
 		await rm(dir, { recursive: true, force: true });
 	}
 });

@@ -183,3 +183,49 @@ it("retries an abandoned discard before saving the next edit's baseline", async 
 	]);
 	expect(agentCheckpoint.mock.calls[1]).toEqual(agentCheckpoint.mock.calls[3]);
 });
+
+it("orders a disconnected edit, its checkpoint, and a late transcription before the next edit", async () => {
+	let commit!: (apply: () => boolean) => Promise<boolean>;
+	const { send, request, agentCheckpoint, setBorderRadius } = mountEditor("saved", {
+		startAgentTranscription: (_current: unknown, callback: typeof commit) => {
+			commit = callback;
+			return { status: "running" };
+		},
+	});
+	await send(
+		{ ...request, edit: { action: "captions", op: "transcribe", replaceExisting: false } },
+		() => true,
+	);
+	let release!: () => void;
+	const blocked = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let started!: () => void;
+	const publishing = new Promise<void>((resolve) => {
+		started = resolve;
+	});
+	agentCheckpoint.mockResolvedValueOnce({}).mockImplementationOnce(async () => {
+		started();
+		await blocked;
+		return {};
+	});
+	let active = true;
+	const first = send({ ...request, edit: { action: "radius", percent: 8 } }, () => active);
+	await publishing;
+	active = false;
+	const apply = vi.fn(() => true);
+	const speech = commit(apply);
+	const next = send({ ...request, edit: { action: "radius", percent: 12 } }, () => true);
+	await Promise.resolve();
+	expect(setBorderRadius).toHaveBeenCalledOnce();
+	expect(apply).not.toHaveBeenCalled();
+	expect(agentCheckpoint).toHaveBeenCalledTimes(2);
+	release();
+	await first;
+	expect(await speech).toBe(true);
+	expect(await next).toMatchObject({ applied: "radius" });
+	expect(apply.mock.invocationCallOrder[0]).toBeLessThan(
+		setBorderRadius.mock.invocationCallOrder[1],
+	);
+	expect(agentCheckpoint.mock.calls.map(([call]) => call.op)).toEqual(["save", "accept_attempt"]);
+});

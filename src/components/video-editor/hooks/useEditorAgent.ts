@@ -69,6 +69,9 @@ export function useEditorAgent({
 	const current = useRef<string | null>(null);
 	const baselines = useRef(new Set<string>());
 	const pendingFinalizations = useRef(new Set<Finalization>());
+	// A disconnected socket can release the main-process slot while its edit is
+	// still applying. Keep mutation and checkpoint publication in a single turn.
+	const editTail = useRef(Promise.resolve());
 	useLayoutEffect(() => {
 		current.current = ready && !busy ? revision : null;
 		return () => {
@@ -143,42 +146,70 @@ export function useEditorAgent({
 				if (request.kind === "export") return agentExport(request);
 				const e = request.edit;
 				const stillCurrent = () => current.current === revision && isActive();
-				// Retry only the finalization message, never the edit itself.
-				for (const pending of pendingFinalizations.current) {
-					const snapshot = controller.lifecycle.currentProjectSnapshot;
-					if (!snapshot || pending.project !== projectKey(path, snapshot)) continue;
-					try {
-						await window.electronAPI.agentCheckpoint(pending);
-						pendingFinalizations.current.delete(pending);
-						if (pending.op === "accept_attempt")
-							baselines.current.add(pending.project + pending.reviewId);
-					} catch {
-						if (
-							pending.reviewId === request.conversationId ||
-							(e.action === "workflow" &&
-								"reviewId" in e &&
-								pending.reviewId === e.reviewId)
-						)
-							return {
-								error: "Could not finalize the prior review checkpoint. Check storage and retry.",
-							};
-					}
-					if (!stillCurrent())
-						return { error: "Project changed during checkpoint. Inspect again." };
-				}
 				const automatic = request.conversationId && changesProject(e);
 				const createsCheckpoint =
 					e.action === "workflow" && ["save_checkpoint", "begin_review"].includes(e.op);
+				const baseline =
+					automatic || createsCheckpoint
+						? controller.lifecycle.currentProjectSnapshot
+						: null;
 				if (automatic || createsCheckpoint) {
-					const { lifecycle } = controller;
-					const baseline = lifecycle.currentProjectSnapshot;
 					if (!baseline) return { error: "Cannot create review checkpoint." };
 					if (!baseline.projectId?.trim())
 						return {
 							error: "Save this legacy project once and inspect again before creating a checkpoint.",
 						};
-					if (automatic && request.conversationId) {
-						const project = projectKey(path, baseline);
+				}
+				function enqueue<T>(operation: () => Promise<T>) {
+					const result = editTail.current.then(operation);
+					editTail.current = result.then(
+						() => undefined,
+						() => undefined,
+					);
+					return result;
+				}
+				// A transcription can finish well after the initial response. Queue only
+				// its actual mutation, so status and other edits remain available.
+				if (e.action === "captions" && e.op === "transcribe") {
+					return runEdit(
+						async (apply) => (await enqueue(() => orderedEdit(apply))) === true,
+					);
+				}
+				return enqueue(() => orderedEdit());
+				async function orderedEdit(apply?: () => boolean) {
+					const valid = apply
+						? () => current.current === revision
+						: e.action === "open"
+							? isActive
+							: stillCurrent;
+					if (!valid())
+						return { error: "Project changed or request cancelled. Inspect again." };
+					// Retry only the finalization message, never the edit itself.
+					for (const pending of pendingFinalizations.current) {
+						const snapshot = controller.lifecycle.currentProjectSnapshot;
+						if (!snapshot || pending.project !== projectKey(projectPath, snapshot))
+							continue;
+						try {
+							await window.electronAPI.agentCheckpoint(pending);
+							pendingFinalizations.current.delete(pending);
+							if (pending.op === "accept_attempt")
+								baselines.current.add(pending.project + pending.reviewId);
+						} catch {
+							if (
+								pending.reviewId === request.conversationId ||
+								(e.action === "workflow" &&
+									"reviewId" in e &&
+									pending.reviewId === e.reviewId)
+							)
+								return {
+									error: "Could not finalize the prior review checkpoint. Check storage and retry.",
+								};
+						}
+						if (!valid())
+							return { error: "Project changed during checkpoint. Inspect again." };
+					}
+					if (automatic && request.conversationId && baseline) {
+						const project = projectKey(projectPath, baseline);
 						const key = project + request.conversationId;
 						if (!baselines.current.has(key)) {
 							const attempt = {
@@ -210,20 +241,16 @@ export function useEditorAgent({
 								}
 								if (keep) baselines.current.add(key);
 							};
-							// Transcription replies immediately. Wait for nonempty speech before
-							// taking a baseline, then recheck job identity after the save.
-							if (e.action === "captions" && e.op === "transcribe") {
-								return runEdit(async (apply) => {
-									await save();
 
-									let committed = false;
-									try {
-										committed = apply();
-										return committed;
-									} finally {
-										await settle(committed);
-									}
-								});
+							if (apply) {
+								await save();
+								let committed = false;
+								try {
+									committed = apply();
+									return committed;
+								} finally {
+									await settle(committed);
+								}
 							}
 							await save();
 							let keep = false;
@@ -248,8 +275,8 @@ export function useEditorAgent({
 							}
 						}
 					}
+					return apply ? apply() : runEdit();
 				}
-				return runEdit();
 				async function runEdit(commitTranscription?: CommitTranscription) {
 					if (e.action === "batch")
 						return agentBatch(

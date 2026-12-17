@@ -6,6 +6,19 @@ import type { CheckpointRequest } from "../src/shared/editorAgent";
 // Reserve the review ID before publishing. A disconnected caller can still be
 // completing its write when a retry arrives, so serialize publication and cleanup.
 const writes = new Map<string, Promise<unknown>>();
+const pendingCleanup = new Set<string>();
+
+async function removePublishedCandidate(file: string) {
+	try {
+		await rm(file, { force: true });
+		pendingCleanup.delete(file);
+	} catch (error) {
+		// Publication already succeeded. Only retry unlinking this attempt's
+		// private name, never the accepted checkpoint or the edit.
+		pendingCleanup.add(file);
+		console.warn("Could not remove the published checkpoint candidate", error);
+	}
+}
 
 export async function checkpoint(dir: string, request: CheckpointRequest) {
 	if (request.op === "list" || request.op === "restore" || !request.reviewId)
@@ -24,6 +37,9 @@ export async function checkpoint(dir: string, request: CheckpointRequest) {
 async function runCheckpoint(dir: string, request: CheckpointRequest) {
 	const key = createHash("sha256").update(request.project).digest("hex");
 	const folder = path.join(dir, "checkpoints", key);
+	for (const file of [...pendingCleanup]) {
+		if (path.dirname(file) === folder) await removePublishedCandidate(file);
+	}
 	if (request.op === "list" || request.op === "save")
 		await mkdir(folder, { recursive: true, mode: 0o700 });
 	if (request.op === "list") {
@@ -59,6 +75,8 @@ async function runCheckpoint(dir: string, request: CheckpointRequest) {
 				if (code === "ENOENT") await access(file);
 				else if (code !== "EEXIST") throw error;
 			}
+			await removePublishedCandidate(pending);
+			return;
 		}
 		await rm(pending, { force: true });
 		return;
