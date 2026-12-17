@@ -74,10 +74,10 @@ export function ApplicationSettings() {
 		: t("settings.application.hideTaskbar", "Hide from taskbar while recording");
 	const toggle = (
 		label: string,
-		description: string,
 		selected: boolean,
 		disabled: boolean,
 		onChange: (selected: boolean) => void,
+		description?: string,
 	) => (
 		<Switch
 			aria-label={label}
@@ -110,15 +110,6 @@ export function ApplicationSettings() {
 					<div className="settings-group">
 						{toggle(
 							showLabel,
-							isMac
-								? t(
-										"settings.application.dockDescription",
-										"Keep Recordly available in the Dock while the app is open.",
-									)
-								: t(
-										"settings.application.taskbarDescription",
-										"Keep Recordly available in the taskbar while the app is open.",
-									),
 							preferences.showInDock,
 							false,
 							(showInDock) => void run({ showInDock }),
@@ -126,6 +117,9 @@ export function ApplicationSettings() {
 						<div className="settings-dependent-row">
 							{toggle(
 								hideLabel,
+								preferences.hideWhileRecording,
+								!preferences.showInDock,
+								(hideWhileRecording) => void run({ hideWhileRecording }),
 								!preferences.showInDock
 									? isMac
 										? t(
@@ -145,18 +139,11 @@ export function ApplicationSettings() {
 												"settings.application.trayDescription",
 												"Recording controls stay available in the system tray and on screen.",
 											),
-								preferences.hideWhileRecording,
-								!preferences.showInDock,
-								(hideWhileRecording) => void run({ hideWhileRecording }),
 							)}
 						</div>
 						{preferences.launchAtLoginSupported &&
 							toggle(
 								t("settings.application.launch", "Launch at login"),
-								t(
-									"settings.application.launchDescription",
-									"Open Recordly automatically when you sign in to your computer.",
-								),
 								preferences.launchAtLogin,
 								false,
 								(launchAtLogin) => void run({ launchAtLogin }),

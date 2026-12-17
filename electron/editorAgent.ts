@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, realpath, rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import path from "node:path";
-import { app, type BrowserWindow, ipcMain, type WebContents } from "electron";
+import { app, type BrowserWindow, dialog, ipcMain, type WebContents } from "electron";
+import { allowsEditorRequest } from "../services/recordly-mcp/permissions.mjs";
 import { closedCaptureStatus, prepareAgentCapture, registerCaptureReceipts } from "./agentCapture";
 import { projectCheckpointMedia } from "./agentCheckpointMedia";
 import { createProjectCheckpoints } from "./agentCheckpointScope";
@@ -10,6 +11,7 @@ import { agentConnections } from "./agentConnections";
 import { recordDemo } from "./agentDemo";
 import { checkAgentProject } from "./agentProjectAccess";
 import { trashAgentProject } from "./agentTrash";
+import { detectAgents } from "./detectAgents";
 import { getProjectsDir } from "./ipc/project/manager";
 import { currentProjectContextVersion, currentProjectPath } from "./ipc/state";
 import { approveUserPath } from "./ipc/utils";
@@ -23,8 +25,26 @@ export function registerEditorAgent(
 ) {
 	registerCaptureReceipts();
 	const dir = path.join(app.getPath("userData"), "mcp");
-	let pending: { id: string; sender: WebContents; socket: Socket } | undefined;
-	const connections = agentConnections(dir, () => listen());
+	let pending:
+		| { id: string; sender: WebContents; socket: Socket; authorized: () => boolean }
+		| undefined;
+	function cancelPending(socket: Socket) {
+		if (pending?.socket !== socket) return;
+		const { sender, id } = pending;
+		pending = undefined;
+		if (!sender.isDestroyed()) sender.send("agent-request-cancelled", id);
+	}
+	const connections = agentConnections(
+		dir,
+		() => listen(),
+		() => {
+			if (pending && !pending.authorized()) {
+				const { socket } = pending;
+				socket.destroy();
+				cancelPending(socket);
+			}
+		},
+	);
 	const { socketPath, media } = connections;
 	const mounted = new WeakSet<WebContents>();
 	const watched = new WeakSet<WebContents>();
@@ -48,13 +68,7 @@ export function registerEditorAgent(
 	const server = createServer((socket) => {
 		socket.on("error", () => socket.destroy());
 		socket.setTimeout(10000, () => socket.destroy());
-		socket.on("close", () => {
-			if (pending?.socket === socket) {
-				const { sender, id } = pending;
-				pending = undefined;
-				if (!sender.isDestroyed()) sender.send("agent-request-cancelled", id);
-			}
-		});
+		socket.on("close", () => cancelPending(socket));
 		socket.setEncoding("utf8");
 		let data = "";
 		socket.on("data", async (part) => {
@@ -68,28 +82,10 @@ export function registerEditorAgent(
 				const token = request.token;
 				const scope = connections.scopeFor(token);
 				delete request.token;
+				if (!scope) return fail("Access denied. Check your Recordly agent permissions.");
+				if (request.kind === "access") return socket.end(JSON.stringify({ scope }));
 				const e = request.edit;
-				const readOnly =
-					request.kind === "inspect" ||
-					request.kind === "preview" ||
-					request.kind === "doctor" ||
-					(request.kind === "edit" &&
-						((e?.action === "workflow" &&
-							["list_checkpoints", "list_presets", "review_changes"].includes(
-								e.op,
-							)) ||
-							(e?.action === "captions" && ["read", "suggest_cuts"].includes(e.op))));
-				if (
-					!scope ||
-					(scope === "capture" && !["capture", "doctor"].includes(request.kind)) ||
-					(request.kind === "capture" && !["full", "capture"].includes(scope)) ||
-					(["demo", "trash"].includes(request.kind) && scope !== "full") ||
-					(scope === "read" && !readOnly) ||
-					(scope !== "full" &&
-						e?.action === "workflow" &&
-						["share_status", "request_share"].includes(e.op))
-				)
-					return fail("Access denied");
+				if (!allowsEditorRequest(scope, request)) return fail("Access denied");
 				const library = await getProjectsDir();
 				if (
 					![
@@ -119,7 +115,7 @@ export function registerEditorAgent(
 									library,
 									request,
 									() =>
-										connections.scopeFor(token) === "full" && !socket.destroyed,
+										connections.scopeFor(token) === scope && !socket.destroyed,
 								),
 							),
 						);
@@ -275,9 +271,10 @@ export function registerEditorAgent(
 						"Recordly-" + id + "." + request.format,
 					);
 				}
-				pending = { id, sender, socket };
+				const authorized = () => connections.scopeFor(token) === scope;
+				pending = { id, sender, socket, authorized };
 				if (capture) {
-					const active = () => pending?.id === id && !socket.destroyed;
+					const active = () => pending?.id === id && !socket.destroyed && authorized();
 					try {
 						await prepareAgentCapture(request, active);
 					} catch (error) {
@@ -322,12 +319,28 @@ export function registerEditorAgent(
 			});
 		});
 	};
-	const ready = connections
-		.init()
-		.catch(() => console.error("[agent] Failed to load local connections"));
+	const ready = connections.init().then(
+		() => true,
+		() => {
+			dialog.showErrorBox(
+				"Recordly could not load agent permissions",
+				"Quit connected agent apps now. Older sessions may still have access to saved projects. Check access to the MCP settings folder and restart Recordly before reconnecting.",
+			);
+			return false;
+		},
+	);
+	ipcMain.handle("detect-agents", (event) => {
+		if (!isTrustedRenderer(event)) throw Error("Invalid renderer");
+		return detectAgents(app.getPath("home"));
+	});
 	ipcMain.handle("agent-settings", async (event, action) => {
 		if (!isTrustedRenderer(event)) throw Error("Invalid renderer");
-		await ready;
+		if (!(await ready))
+			return {
+				clients: {},
+				captureSupported: false,
+				error: "Agent permissions unavailable. Quit connected agents and restart Recordly.",
+			};
 		const result = await connections.settings(action);
 		const editor = findEditor();
 		const owner = editor && hidden.get(editor);

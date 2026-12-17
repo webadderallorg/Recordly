@@ -6,14 +6,20 @@ Run this local stdio server on the computer that holds the projects. It works wi
 
 ## Connect from Settings
 
-Open **Settings → General → Model Context Protocol (MCP)**. Choose Codex, Claude Desktop, Cursor or VS Code and select an access level. Choose **Connect** and restart that client. **Test server** runs a new local MCP handshake and lists available tools. Check that the host itself has loaded Recordly in a new session.
+Local MCP is free and requires no Recordly account. Keep Recordly running so managed clients can verify their permissions on each request. You can revoke connections in Settings. If permission migration fails, quit connected agents before restarting Recordly. Older sessions may retain access to the local library until they exit.
 
-- **Inspect only** reads saved projects, live state, captions and media. Frame inspection can send images to the connected client.
-- **Inspect, edit and export** adds project creation, live edits, recovery and rendering.
+Publishing a share link still uses your account and its upload limits. Remote MCP for Recordly-hosted libraries is reserved for Cloud and is not yet available.
+
+Open **Connect agents** (or **Manage agents** for existing connections) in the editor or dashboard. Search for a client, choose a permission preset or adjust individual switches, then connect and restart the client. **Test server** runs a new local MCP handshake and lists available tools. Check that the host has loaded Recordly in a new session.
+
+Project access is required for editing, exporting, sharing requests and moving projects to Trash. You can allow local exports of the current project without granting edits, or allow editing without export tools. Browser demos create projects and require editing. Screen recording can be granted independently. Sharing requests always require approval before upload.
+
+- **View only** lets the agent read saved projects, live state, captions and media. Frame inspection can send images to the connected client.
+- **View, edit and export** adds project creation, live edits, recovery and rendering.
 - **Record only** controls the desktop recorder on macOS, Windows and Linux. macOS 15 or newer also supports a separate background window recorder. Microphone, system audio and camera are off by default. Request them only with explicit permission.
 - **Full access** combines these permissions and allows moving closed projects to the system trash, scripted browser demos and cloud sharing requests. Uploads require approval inside Recordly.
 
-Access covers the connected library and Recordly-Media. Use a trusted local client. These permissions govern MCP requests and cannot restrict a program that independently has shell or filesystem access. **Disconnect** revokes the selected token for new requests. Finish existing recordings and exports separately. **Other** provides private JSON for one manually configured connection. Never commit or share its token. A standalone server launched outside Settings has independent access to its configured folders.
+Access covers the connected library and Recordly-Media. Use a trusted local client. These permissions govern MCP requests and cannot restrict a program that independently has shell or filesystem access. **Disconnect** revokes the selected token for new requests. Finish existing recordings and exports separately. **Other apps** provides JSON, TOML or separate launch fields for local stdio clients. Manual apps share one grant. Updating or disconnecting it invalidates the previous token for every manual app. Never commit or share its token. The standalone source server has independent access to its configured folders. The server bundled with Recordly always requires a desktop grant.
 
 The desktop migrates older grants at startup. The authorization registry contains token hashes. Managed clients keep credentials in their own settings. **Other** uses Electron secure storage when available. Without it, copy the JSON before quitting or reconnect to get a new token. The CLI reads a separate private token file. Programs running as the same user may be able to read client settings and CLI credentials. Reconnect Command line to rebuild an older development CLI after updating.
 
@@ -77,7 +83,7 @@ After recording, open the project and run native auto zoom. Keep click effects a
 - Set `background: true` on both `list_windows` and `start_recording` to include windows on other Spaces. Use the exact application name and verify the target PID, ID and title. No global pointer samples are collected in this mode. The app must keep rendering while hidden. Verify a short test clip first, especially with minimized windows.
 - Drive Recordly with `control_editor` and `edit_timeline`. Other apps need their own background controls. Click the actual controls and log each position relative to the captured window, including press and release times in milliseconds from capture start. Divide x by window width and y by window height. Leave cursor motion and styling to Recordly. Never inject a cursor overlay into the recorded window. After `stop_recording`, use `set_pointer_track` to create a new copy with synthetic pointer motion and clicks.
 
-For Recordly tutorial captures, check the upper-left window buttons against the Home button in a test frame. Open the feature described in the article, operate it, and show the result. If a step would publish content, stop at the confirmation and label that limit. Review the final export at article width.
+For Recordly tutorial captures, check the upper-left window buttons against the Home button in a test frame. Open the feature described in the article, operate it, and show the result. If a step would publish content, stop at the confirmation and label that limit. For the blog series use linked padding of 40 and `cursorClickBounce` of 2.5 on the walkthrough project. Use native Water Ripple only if the connected tool lists `water-ripple` under `cursorClickEffect`. Otherwise leave click effects off. Review the final export at article width.
 
 ## Timing and drags
 
@@ -91,7 +97,24 @@ Keep click effects and scale-on-click disabled unless requested. A recorded pres
 
 ## Manual setup
 
-Install Node.js 22 or newer and run `npm ci --ignore-scripts` in this directory. In your MCP client, use the absolute path to Node as the command. Pass the absolute path to `server.mjs` and then the absolute path to your Projects directory as separate arguments. On macOS the default location is `~/Library/Application Support/Recordly/recordings/Projects`. If you changed the recordings folder, use its Projects subdirectory.
+For the packaged app, open **Settings → Agents → Other apps** and copy the generated configuration. Keep Recordly open. Passing a folder alone to the packaged server does not grant access.
+
+### Standalone setup from source
+
+A standalone launch has full access to the folders you provide. Keep it separate from managed client configurations.
+
+Use Node.js 22 or newer. To run from source, run `npm ci --ignore-scripts` in `services/recordly-mcp` and use that directory’s `server.mjs`.
+
+To build a separate development copy instead, start at the repository root. The first install provides `esbuild`. On macOS you also need the Swift compiler for window capture.
+
+```sh
+npm ci --ignore-scripts --include=dev
+cd services/recordly-mcp
+npm ci --ignore-scripts
+node build.mjs ./out --development
+```
+
+For this build, use `out/server.mjs`. In your MCP client, use the absolute path to Node as the command. Pass the absolute path to `server.mjs` and then the absolute path to your Projects directory as separate arguments. On macOS the default location is `~/Library/Application Support/Recordly/recordings/Projects`. If you changed the recordings folder, use its Projects subdirectory.
 
 For Codex, use a trusted project's local `.codex/config.toml`. Replace the example paths before starting a new session.
 
@@ -143,7 +166,7 @@ Example changes for a title card and a logo:
 Install the macOS SDK and run `npm ci --ignore-scripts` at the repository root to install the build dependency `esbuild`. Then return to `services/recordly-mcp` and run the following command.
 
 ```sh
-node build.mjs ./runtime
+node build.mjs ./runtime --development
 ```
 
 Use the generated `runtime/server.mjs`. Append `"--capture"` after the media directory in the MCP argument list. Enable only for a trusted agent. macOS Screen Recording permission is required. A connected client can start captures without another in-app confirmation. Keep sensitive information out of the selected window.

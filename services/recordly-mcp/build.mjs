@@ -19,6 +19,9 @@ await build({
 		join(import.meta.dirname, file),
 	),
 	platform: "node",
+	define: {
+		"import.meta.requireDesktopGrant": JSON.stringify(!process.argv.includes("--development")),
+	},
 	format: "esm",
 	bundle: true,
 	outdir: out,

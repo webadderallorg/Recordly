@@ -243,7 +243,7 @@ export function ShortcutsConfigDialog({
 											className={[
 												"px-2 py-1 text-xs min-w-[90px] text-center select-none",
 												isCapturing
-													? "animate-pulse"
+													? "motion-safe:animate-pulse"
 													: hasConflict
 														? "text-warning"
 														: "cursor-pointer",

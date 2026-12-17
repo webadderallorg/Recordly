@@ -69,7 +69,7 @@ async function openUpgrade(page: Page, yearly = false, official = false, sales =
 	await page.goto("/tests/ui/billing-usage.html");
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
 	const dialog = page.getByRole("dialog", {
-		name: official ? "Upgrade Recordly" : "Recordly Plus",
+		name: official ? "Upgrade Recordly" : "Recordly Cloud",
 		exact: true,
 	});
 	await expect(page.getByTestId("verified-plan")).toHaveText("free");
@@ -93,7 +93,7 @@ for (const viewport of [
 		await page.setViewportSize(viewport);
 		await page.emulateMedia({ reducedMotion: "reduce" });
 		const dialog = await openUpgrade(page);
-		const heading = dialog.getByRole("heading", { name: "Upgrade to Plus", exact: true });
+		const heading = dialog.getByRole("heading", { name: "Upgrade to Cloud", exact: true });
 		await expect(heading).toBeVisible();
 		const icon = dialog.locator(".split-upgrade-icon");
 		await expect(icon).toBeInViewport();
@@ -102,10 +102,12 @@ for (const viewport of [
 		await expect(
 			dialog.getByText("For professionals and small teams", { exact: true }),
 		).toBeVisible();
-		await expect(heading).not.toHaveCSS("font-family", /^Inter,/);
+		await expect(heading).toHaveCSS("font-family", /^"Open Runde",/);
 		await expect
 			.poll(() =>
-				page.evaluate(async () => (await document.fonts.load("400 13px Inter")).length),
+				page.evaluate(
+					async () => (await document.fonts.load('400 13px "Open Runde"')).length,
+				),
 			)
 			.toBeGreaterThan(0);
 		await expect(dialog.locator("video")).toHaveCount(0);
@@ -113,7 +115,7 @@ for (const viewport of [
 		await expect(dialog.locator(".pricing-legal-consent")).toHaveCount(0);
 		await expect(dialog.getByText(/self-built versions remain AGPLv3/i)).toHaveCount(0);
 		await expect(dialog.getByRole("switch", { name: "Yearly" })).toHaveCount(0);
-		const benefits = dialog.getByRole("list", { name: "Your Plus benefits" });
+		const benefits = dialog.getByRole("list", { name: "Your Cloud benefits" });
 		await expect(benefits).toBeVisible();
 		await expect(benefits).toHaveCSS("font-family", /^Inter,/);
 		await expect(dialog.locator(".split-upgrade-benefits li")).toHaveText([
@@ -128,9 +130,9 @@ for (const viewport of [
 		const price = plan.locator(".pricing-price");
 		const period = plan.locator(".split-upgrade-price-period");
 		const purchase = footer.getByRole("button", { name: "Continue to checkout", exact: true });
-		await expect(purchase).not.toHaveCSS("font-family", /^Inter,/);
+		await expect(purchase).toHaveCSS("font-family", /^"Open Runde",/);
 		await expect(price).toHaveText("$9");
-		await expect(price).not.toHaveCSS("font-family", /^Inter,/);
+		await expect(price).toHaveCSS("font-family", /^"Open Runde",/);
 		await expect(period).toHaveText("first month");
 		await expect(period).toHaveCSS("font-family", /^Inter,/);
 		const renewal = dialog.locator(".split-upgrade-price-note");
@@ -260,26 +262,28 @@ test("the redesign defaults to verified yearly billing and checks out the picked
 
 for (const width of [1440, 390, 320]) {
 	test(
-		"official comparison quotes gifts and keeps subscription checkout separate at " +
-			width +
-			"px",
+		"changing devices preserves the one-time caption and Cloud checkout at " + width + "px",
 		async ({ page }) => {
 			await page.setViewportSize({ width, height: 740 });
 			await page.emulateMedia({ reducedMotion: "reduce" });
 			const dialog = await openUpgrade(page, true, true);
 			const desktop = dialog.getByRole("region", { name: "Desktop license" });
-			const plus = dialog.getByRole("region", { name: "Plus" });
+			const cloud = dialog.getByRole("region", { name: "Cloud" });
 			await expect(desktop.getByText("$69", { exact: true })).toHaveCount(1);
-			await expect(desktop.getByRole("button", { name: "Not yet available" })).toBeDisabled();
+			await expect(
+				desktop.getByRole("button", { name: "Retry loading pricing" }),
+			).toBeEnabled();
+			const caption = desktop.getByText("One-time payment", { exact: true });
+			await expect(caption).toBeVisible();
 			const slider = desktop.getByRole("slider");
 			await slider.press("ArrowRight");
-			await expect(desktop.getByText("1 for you · 1 gift link by email")).toBeVisible();
+			await expect(caption).toBeVisible();
 			await slider.press("ArrowRight");
-			await expect(desktop.getByText("1 for you · 2 gift links by email")).toBeVisible();
+			await expect(caption).toBeVisible();
 			await expect(desktop.getByText("$128.34", { exact: true })).toHaveCount(1);
-			await expect(plus.getByText("$108 billed yearly")).toBeVisible();
-			await plus.getByText("Monthly", { exact: true }).click();
-			await expect(plus.getByText("Then $15/month")).toBeVisible();
+			await expect(cloud.getByText("$108 billed yearly")).toBeVisible();
+			await cloud.getByText("Monthly", { exact: true }).click();
+			await expect(cloud.getByText("Then $15/month")).toBeVisible();
 			await expect(desktop.getByText("$128.34", { exact: true })).toHaveCount(1);
 			if (width < 720) {
 				await desktop.getByRole("button", { name: "What’s included" }).click();
@@ -287,7 +291,7 @@ for (const width of [1440, 390, 320]) {
 			await expect(desktop.getByText("Commercial desktop use")).toBeVisible();
 			expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 			await expect(page.locator("html")).not.toHaveAttribute("data-billing-action");
-			await plus.getByRole("button", { name: "Start subscription" }).click();
+			await cloud.getByRole("button", { name: "Start subscription" }).click();
 			await expect(page.locator("html")).toHaveAttribute("data-billing-interval", "monthly");
 			await expect(page.getByRole("button", { name: "Return to checkout" })).toBeVisible();
 		},
@@ -300,7 +304,7 @@ test("sends the selected desktop quote without starting a subscription", async (
 	const slider = desktop.getByRole("slider");
 	await slider.press("ArrowRight");
 	await slider.press("ArrowRight");
-	await desktop.getByRole("button", { name: "Buy once" }).click();
+	await desktop.getByRole("button", { name: "Buy now" }).click();
 	await expect(page.locator("html")).toHaveAttribute("data-billing-action", "desktop");
 	await expect(page.locator("html")).toHaveAttribute(
 		"data-purchase",

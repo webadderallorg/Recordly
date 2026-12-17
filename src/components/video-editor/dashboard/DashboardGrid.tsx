@@ -217,9 +217,6 @@ export function DashboardGrid({
 							onViewAll={() => setSection("shared")}
 						/>
 					)}
-				{section === "projects" && !hasActiveFilters && (
-					<h2 className="mb-4 text-lg font-medium text-foreground">{uiText("ui.all")}</h2>
-				)}
 				{section === "settings" ? (
 					<DashboardSettings
 						key={settingsRequest}

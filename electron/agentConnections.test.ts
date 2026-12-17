@@ -15,8 +15,8 @@ vi.mock("electron", () => ({
 	},
 	app: { getPath: () => paths.home, getAppPath: () => paths.home },
 }));
-vi.mock("./ipc/ffmpeg/binary", () => ({}));
-vi.mock("./ipc/project/manager", () => ({}));
+vi.mock("./ipc/ffmpeg/binary", () => ({ getFfmpegBinaryPath: async () => "ffmpeg" }));
+vi.mock("./ipc/project/manager", () => ({ getProjectsDir: async () => paths.home }));
 const old = {
 	command: "node",
 	args: ["a folder/server.mjs"],
@@ -175,6 +175,99 @@ it("migrates CLI and manual credentials without exposing them in the authorizati
 		await restarted.settings({ client: "cli", scope: "read", op: "disconnect" });
 		expect(restarted.scopeFor(old.env.RECORDLY_AGENT_TOKEN)).toBeUndefined();
 		await expect(readFile(tokenFile)).rejects.toMatchObject({ code: "ENOENT" });
+	} finally {
+		vi.unstubAllGlobals();
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+it("installs Antigravity in an empty profile, rotates its grant and disconnects independently", async () => {
+	const home = await mkdtemp(join(tmpdir(), "recordly-antigravity-"));
+	const dir = join(home, "registry");
+	const config = join(home, ".gemini", "config", "mcp_config.json");
+	try {
+		paths.home = home;
+		const { app } = await import("electron");
+		vi.stubGlobal(
+			"process",
+			Object.assign(Object.create(process), {
+				resourcesPath: home,
+				getSystemVersion: () => "15",
+			}),
+		);
+		Object.assign(app, { isPackaged: true });
+		await mkdir(join(home, ".gemini", "config"), { recursive: true });
+		await writeFile(config, "");
+		const changed = vi.fn();
+		const connections = agentConnections(dir, async () => {}, changed);
+		await connections.init();
+		const action = { client: "antigravity", scope: "read", op: "connect" } as const;
+		const installed = await connections.settings(action);
+		expect(installed.error).toBeUndefined();
+		expect(installed.clients.antigravity).toBe("read");
+		expect(installed.needsRepair).toBeUndefined();
+		const entry = JSON.parse(await readFile(config, "utf8")).mcpServers.recordly;
+		expect(entry.env.ELECTRON_RUN_AS_NODE).toBe("1");
+		const token = entry.env.RECORDLY_AGENT_TOKEN;
+		expect(connections.scopeFor(token)).toBe("read");
+		expect((await connections.settings({ ...action, client: "gemini" })).error).toBeUndefined();
+		await writeFile(config, "{}");
+		expect((await connections.settings()).needsRepair).toEqual(["antigravity"]);
+		const duringRotation: (string | undefined)[] = [];
+		changed.mockImplementation(() => duringRotation.push(connections.scopeFor(token)));
+		const repaired = await connections.settings({ ...action, scope: "edit" });
+		expect(repaired.error).toBeUndefined();
+		expect(duringRotation.length).toBeGreaterThan(0);
+		expect(duringRotation.every((scope) => scope === undefined)).toBe(true);
+		expect(repaired.needsRepair).toBeUndefined();
+		expect(connections.scopeFor(token)).toBeUndefined();
+		const custom = await connections.settings({ ...action, scope: "custom:read,export" });
+		expect(custom.error).toBeUndefined();
+		const stored = JSON.parse(await readFile(join(dir, "clients.json"), "utf8"));
+		expect(stored.antigravity.scope).toBeUndefined();
+		expect(stored.gemini.scope).toBeUndefined();
+		const invalid = await connections.settings({ ...action, scope: "custom:trash" });
+		expect(invalid.error).toBeTruthy();
+		const restarted = agentConnections(dir, async () => {});
+		await restarted.init();
+		expect((await restarted.settings()).clients.antigravity).toBe("custom:read,export");
+		expect((await restarted.settings({ ...action, op: "disconnect" })).clients).toEqual({
+			gemini: "read",
+		});
+		expect(JSON.parse(await readFile(config, "utf8")).mcpServers.recordly).toBeUndefined();
+	} finally {
+		const { app } = await import("electron");
+		Object.assign(app, { isPackaged: false });
+		vi.unstubAllGlobals();
+		await rm(home, { recursive: true, force: true });
+	}
+});
+
+it("retires legacy scopes before a credential migration failure and resumes after repair", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "recordly-cutover-"));
+	try {
+		paths.home = dir;
+		vi.stubGlobal(
+			"process",
+			Object.assign(Object.create(process), { getSystemVersion: () => "15" }),
+		);
+		const registry = join(dir, "clients.json");
+		const hash = createHash("sha256").update(old.env.RECORDLY_AGENT_TOKEN).digest("hex");
+		const tokenFile = join(dir, "cli-" + hash + ".token");
+		await mkdir(tokenFile);
+		await writeFile(
+			registry,
+			JSON.stringify({ cli: { scope: "full", hash, connection: old } }),
+		);
+		await expect(agentConnections(dir, async () => {}).init()).rejects.toThrow();
+		const interrupted = JSON.parse(await readFile(registry, "utf8"));
+		expect(interrupted.cli.scope).toBeUndefined();
+		expect(interrupted.cli.scopeV2).toBe("full");
+		await rm(tokenFile, { recursive: true });
+		const recovered = agentConnections(dir, async () => {});
+		await recovered.init();
+		expect(recovered.scopeFor(old.env.RECORDLY_AGENT_TOKEN)).toBe("full");
+		expect(await readFile(registry, "utf8")).not.toContain("old-grant");
 	} finally {
 		vi.unstubAllGlobals();
 		await rm(dir, { recursive: true, force: true });

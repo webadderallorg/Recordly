@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ArrowLeft } from "@/components/ui/icons";
+import { MotionPanel } from "@/components/ui/MotionPanel";
 import {
 	Select,
 	SelectContent,
@@ -7,194 +9,257 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { agentClients as clients } from "@/shared/agentClients";
 import type { AgentAction, AgentClient, AgentStatus, Scope } from "@/shared/editorAgent";
-import { SettingsRow } from "../SettingsRow";
+import { AgentPermissions } from "./AgentPermissions";
+import { AgentPicker } from "./AgentPicker";
+import { notifyAgentSetup, publishAgentChange, subscribeAgentForm } from "./agentSetup";
+import { type ConfigFormat, formatConnection, formats } from "./mcpConfig";
 
-const clients = {
-	codex: import.meta.env.DEV ? "Codex (workspace)" : "Codex",
-	claude: "Claude Desktop",
-	cursor: "Cursor",
-	vscode: "VS Code",
-	cli: "Command line",
-	other: "Other (manual JSON)",
-};
-const scopes = {
-	read: "Inspect only",
-	edit: "Inspect, edit and export",
-	capture: "Record only",
-	full: "Full access, including trash and sharing requests",
-};
-export function AgentSettings() {
+export function AgentSettings({ inDialog = false }: { inDialog?: boolean }) {
+	const configure = window.electronAPI?.agentSettings;
+	if (!configure) return null;
+	return <ConnectionForm configure={configure} inDialog={inDialog} />;
+}
+
+function ConnectionForm({
+	configure,
+	inDialog,
+}: {
+	configure: NonNullable<Window["electronAPI"]["agentSettings"]>;
+	inDialog: boolean;
+}) {
 	const [state, setState] = useState<AgentStatus>();
-	const [client, setClient] = useState<AgentClient>("codex");
-	const [choice, setChoice] = useState<Scope>();
+
+	const [detected, setDetected] = useState<AgentClient[]>([]);
+	const [client, setClient] = useState<AgentClient>();
+	const [format, setFormat] = useState<ConfigFormat>("json");
+	const [choice, setChoice] = useState<Scope | null>();
 	const [busy, setBusy] = useState(false);
 	const [notice, setNotice] = useState("");
-	const configure = window.electronAPI?.agentSettings;
 	useEffect(() => {
-		void configure?.()
-			.then(setState)
-			.catch(() => setState(undefined));
-	}, [configure]);
-	if (!configure || !state) return null;
-	const active = state.clients[client];
-	const scope = choice ?? active ?? "read";
-	async function apply(op: AgentAction["op"]) {
+		let cancelled = false;
+		let changed = false;
+		const unsubscribe = subscribeAgentForm((result) => {
+			changed = true;
+			setState(result);
+			if (!result.error) setChoice(undefined);
+			setNotice("");
+		});
+		void window.electronAPI
+			?.detectAgents?.()
+			.then((ids) => {
+				if (!cancelled) setDetected(ids);
+			})
+			.catch(() => {
+				// Detection is optional. The picker still offers every agent.
+			});
+		void configure()
+			.then((result) => {
+				if (cancelled || changed) return;
+				setState(result);
+				notifyAgentSetup(result);
+				if (inDialog && result.needsRepair?.length) setClient(result.needsRepair[0]);
+			})
+			.catch(() => {
+				if (!cancelled && !changed) setNotice("Could not load MCP connections.");
+			});
+		return () => {
+			cancelled = true;
+			unsubscribe();
+		};
+	}, [configure, inDialog]);
+	if (!state)
+		return (
+			<MotionPanel view="loading">
+				<p role="status">{notice || "Loading MCP connections…"}</p>
+			</MotionPanel>
+		);
+	const active = client && state.clients[client];
+	const repair = client && state.needsRepair?.includes(client);
+	const scope = choice === undefined ? (active ?? "read") : choice;
+	async function apply(op: AgentAction["op"], target = client) {
+		if (!target || (!scope && op !== "disconnect")) return;
 		setBusy(true);
 		try {
-			const result = await configure!({ op, client, scope });
-			setState(result);
-			setNotice(
-				result.error ??
-					(result.tested
-						? `Server ready with ${result.tested} tools.`
-						: op === "disconnect"
-							? "Access revoked."
-							: "Restart your client to load these permissions."),
-			);
-			setChoice(undefined);
+			const result = await configure({
+				op,
+				client: target,
+				scope: scope ?? active ?? "read",
+			});
+			publishAgentChange(result);
+			if (result.error) setNotice(result.error);
+			else if (result.tested) setNotice(`Server ready with ${result.tested} tools.`);
+			else if (op === "disconnect") setNotice("Access revoked.");
+			else if (manual)
+				setNotice("Copy the new settings into each manual app and restart it.");
+			else if (cli) setNotice("Command line access enabled.");
+			else if (client === "vscode" || client === "insiders")
+				setNotice(`In ${name}, run “MCP: List Servers”, select recordly and choose Start.`);
+			else if (client === "claude")
+				setNotice("Quit and reopen Claude Desktop to load these permissions.");
+			else setNotice(`Restart ${name} to load these permissions.`);
 		} catch {
 			setNotice("Could not update this connection.");
 		} finally {
 			setBusy(false);
 		}
 	}
-	return (
-		<div className="settings-group">
-			<SettingsRow
-				title="Model Context Protocol (MCP)"
-				stacked
-				descriptionInline
-				description={
-					notice ||
-					state.error ||
-					"Choose the actions your agent can perform. Permissions apply to the entire Recordly library. Sharing requires approval in Recordly."
-				}
-			>
-				<div className="flex flex-wrap gap-2">
+	const manual = client === "other";
+	const cli = client === "cli";
+	const name = client && clients[client];
+	const changed = repair || active !== scope;
+	const connectLabel = manual
+		? "Create settings"
+		: cli
+			? "Enable command line"
+			: `Connect ${name}`;
+	const copyText =
+		manual && state.manual
+			? formatConnection(state.manual, format)
+			: cli && state.cliCommand
+				? state.cliCommand + " doctor"
+				: undefined;
+
+	function choose(id?: AgentClient) {
+		setClient(id);
+		setFormat("json");
+		setChoice(undefined);
+		setNotice("");
+	}
+
+	const form = !client ? (
+		<AgentPicker state={state} detected={detected} onChoose={choose} inDialog={inDialog} />
+	) : (
+		<div className="flex w-full flex-col gap-4 text-sm">
+			<div className="flex items-center gap-2">
+				<Button
+					size="icon"
+					variant="ghost"
+					aria-label="All agents"
+					disabled={busy}
+					onPress={() => choose()}
+				>
+					<ArrowLeft />
+				</Button>
+				<span className="font-semibold">{clients[client]}</span>
+				{active && !repair && (
+					<span className="ml-auto text-xs text-success">
+						{manual ? "Settings ready" : "Configured"}
+					</span>
+				)}
+			</div>
+			<AgentPermissions
+				scope={scope}
+				captureSupported={state.captureSupported}
+				busy={busy}
+				onChange={(value) => {
+					setChoice(value);
+					setNotice("");
+				}}
+			/>
+			{manual && (
+				<div className="flex flex-col gap-2">
+					<span className="font-medium">Manual setup</span>
 					<Select
-						aria-label="MCP client"
-						className="w-auto max-w-full"
-						value={client}
+						aria-label="Configuration format"
+						className="w-full"
+						value={format}
 						disabled={busy}
 						onValueChange={(value) => {
-							setClient(value as AgentClient);
+							setFormat(value as ConfigFormat);
 							setNotice("");
-							setChoice(undefined);
 						}}
 					>
-						<SelectTrigger>
+						<SelectTrigger className="w-full rounded-xl border border-separator bg-default/40">
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							{Object.entries(clients).map(([id, label]) => (
+							{Object.entries(formats).map(([id, label]) => (
 								<SelectItem key={id} value={id}>
-									{state.clients[id as AgentClient]
-										? `${label} • Connected`
-										: label}
+									{label}
 								</SelectItem>
 							))}
 						</SelectContent>
 					</Select>
-					<Select
-						aria-label="Access"
-						className="w-auto max-w-full"
+					<p className="text-xs leading-relaxed text-muted-foreground">
+						{active && !state.manual
+							? "Disconnect and create new settings to recover access."
+							: "Paste these settings into your local stdio app’s MCP configuration. Keep the token private."}{" "}
+						All manual apps share one token. Updating or disconnecting revokes it for
+						every app.
+					</p>
+				</div>
+			)}
+			{repair && !notice && !state.error && (
+				<p className="text-sm text-warning">
+					Recordly couldn’t verify the saved setup for {name}. Repair it to restore
+					access.
+				</p>
+			)}
+			{(notice || state.error) && (
+				<p role="status" className="text-sm">
+					{notice || state.error}
+				</p>
+			)}
+			<div className="flex flex-wrap items-center justify-end gap-2 border-t border-separator pt-4">
+				{active && (
+					<Button
+						size="sm"
+						variant="ghost"
+						className="mr-auto text-danger"
 						disabled={busy}
-						value={scope}
-						onValueChange={(value) => {
-							setChoice(value as Scope);
-							setNotice("");
+						onPress={() => apply("disconnect")}
+					>
+						Disconnect
+					</Button>
+				)}
+				{active && !changed && (
+					<Button
+						size="sm"
+						variant="secondary"
+						disabled={busy}
+						onPress={() => apply("test")}
+					>
+						Test server
+					</Button>
+				)}
+				{active && !changed && copyText && (
+					<Button
+						size="sm"
+						disabled={busy}
+						onPress={async () => {
+							setBusy(true);
+							const result = await window.electronAPI
+								.writeClipboardText(copyText)
+								.catch(() => ({ success: false }));
+							setBusy(false);
+							setNotice(
+								result.success
+									? manual
+										? "Copied. Keep your private settings secret."
+										: "Command copied. Run it in your terminal to check the connection."
+									: "Copy failed.",
+							);
 						}}
 					>
-						<SelectTrigger>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{Object.entries(scopes)
-								.filter(([key]) => key !== "capture" || state.captureSupported)
-								.map(([key, label]) => (
-									<SelectItem key={key} value={key}>
-										{label}
-									</SelectItem>
-								))}
-						</SelectContent>
-					</Select>
-					{active !== scope && (
-						<Button
-							size="sm"
-							variant="outline"
-							disabled={busy}
-							onClick={() => apply("connect")}
-						>
-							{active ? "Update access" : "Connect"}
-						</Button>
-					)}
-					{active && (
-						<>
-							{client === "cli" && state.cliCommand && (
-								<Button
-									size="sm"
-									variant="outline"
-									disabled={busy}
-									onClick={async () => {
-										const result = await window.electronAPI
-											.writeClipboardText(state.cliCommand + " doctor")
-											.catch(() => ({ success: false }));
-										setNotice(
-											result.success
-												? "Copied the doctor command. Use list, describe or call to run tools."
-												: "Copy failed.",
-										);
-									}}
-								>
-									Copy CLI command
-								</Button>
-							)}
-							{client === "other" && state.manual && (
-								<Button
-									size="sm"
-									variant="outline"
-									disabled={busy}
-									onClick={async () => {
-										const result = await window.electronAPI
-											.writeClipboardText(
-												JSON.stringify(
-													{ mcpServers: { recordly: state.manual } },
-													null,
-													2,
-												),
-											)
-											.catch(() => ({ success: false }));
-										setNotice(
-											result.success
-												? "Copied private configuration. Keep the token secret."
-												: "Copy failed.",
-										);
-									}}
-								>
-									Copy private JSON
-								</Button>
-							)}
-							<Button
-								size="sm"
-								variant="outline"
-								disabled={busy}
-								onClick={() => apply("test")}
-							>
-								Test server
-							</Button>
-							<Button
-								size="sm"
-								variant="outline"
-								disabled={busy}
-								onClick={() => apply("disconnect")}
-							>
-								Disconnect
-							</Button>
-						</>
-					)}
-				</div>
-			</SettingsRow>
+						{manual ? "Copy settings" : "Copy CLI command"}
+					</Button>
+				)}
+				{changed && (
+					<Button size="sm" disabled={busy || !scope} onPress={() => apply("connect")}>
+						{busy
+							? "Working…"
+							: repair
+								? "Repair setup"
+								: active
+									? "Update access"
+									: connectLabel}
+					</Button>
+				)}
+			</div>
 		</div>
 	);
+	if (!inDialog && !client) return form;
+	return <MotionPanel view={client ?? "picker"}>{form}</MotionPanel>;
 }

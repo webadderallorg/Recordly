@@ -72,8 +72,8 @@ type EditorCommand =
 
 export type EditorRequest = EditorCommand & { root: string; conversationId?: string };
 export type EditorListener = (command: EditorRequest, isActive: () => boolean) => Promise<unknown>;
-export type AgentClient = "cli" | "codex" | "claude" | "cursor" | "vscode" | "other";
-export type Scope = "read" | "edit" | "capture" | "full";
+export type AgentClient = keyof typeof import("./agentClients").agentClients;
+export type Scope = import("../../services/recordly-mcp/permissions.mjs").Scope;
 export type AgentAction = {
 	client: AgentClient;
 	op: "connect" | "disconnect" | "test";
@@ -81,6 +81,7 @@ export type AgentAction = {
 };
 export type Connection = { command: string; args: string[]; env: Record<string, string> };
 export type AgentStatus = {
+	needsRepair?: AgentClient[];
 	clients: Partial<Record<AgentClient, Scope>>;
 	error?: string;
 	tested?: number;

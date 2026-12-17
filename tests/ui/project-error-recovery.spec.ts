@@ -1,5 +1,6 @@
 import { expect, type Locator, test } from "@playwright/test";
 import { PREVIEW_LOAD_QUERY } from "../../src/shared/previewDiagnostics";
+import { resumeEditorFromHome } from "./account-navigation";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 async function failPreviewAsUnsupported(preview: Locator) {
@@ -337,8 +338,7 @@ test("failed project opens preserve the editor and retry the selected project", 
 		page.getByText("We couldn’t open this file: demo.recordly", { exact: true }),
 	).toBeVisible();
 	await expect(home).toBeVisible();
-	await page.keyboard.press("Escape");
-	await expect(home).not.toBeVisible();
+	await resumeEditorFromHome(page);
 	await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible();
 	await expect(
 		page.getByRole("heading", { level: 1, name: "We couldn’t open this file" }),

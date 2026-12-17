@@ -6,6 +6,7 @@ import { RecordlyDemoVideo } from "@/components/ui/RecordlyDemoVideo";
 import { RecordlyMark } from "@/components/ui/RecordlyMark";
 import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useScopedT } from "@/contexts/I18nContext";
+import { uiEntrance, uiSpring } from "@/lib/uiSpring";
 import "./Onboarding.css";
 
 export type OnboardingStage = "account" | "permissions";
@@ -37,7 +38,7 @@ export function OnboardingLayout({
 	const reduceMotion = useReducedMotion();
 	const withIntro =
 		new URLSearchParams(window.location.search).get("welcomeSoundtrack") === "intro";
-	const transition = { duration: reduceMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] as const };
+	const transition = reduceMotion ? { duration: 0 } : uiSpring;
 	return (
 		<div
 			data-onboarding-stage={stage}
@@ -138,7 +139,7 @@ export function OnboardingHeader({
 		<motion.div
 			initial={reduceMotion || !animated ? false : { opacity: 0, y: 12 }}
 			animate={{ opacity: 1, y: 0 }}
-			transition={{ duration: reduceMotion ? 0 : 0.34, ease: [0.22, 1, 0.36, 1] }}
+			transition={reduceMotion ? { duration: 0 } : uiEntrance}
 		>
 			<Modal.Header
 				className={`onboarding-header p-0 ${centered ? "items-center text-center" : "items-start text-left"}`}
@@ -210,7 +211,6 @@ export function OnboardingPrimaryAction({
 	isDisabled: boolean;
 	onPress: () => void;
 }) {
-	const reduceMotion = useReducedMotion();
 	// HeroUI mounts render-prop content after the surrounding footer.
 	const [label, setLabel] = useState<HTMLSpanElement | null>(null);
 	const [width, setWidth] = useState<number>();
@@ -235,13 +235,7 @@ export function OnboardingPrimaryAction({
 		return () => observer.disconnect();
 	}, [label]);
 	return (
-		<div
-			style={{
-				width,
-				transition: reduceMotion ? "none" : "width 280ms cubic-bezier(0.22, 1, 0.36, 1)",
-			}}
-			className="min-w-0 shrink-0"
-		>
+		<div style={{ width }} className="motion-width min-w-0 shrink-0">
 			<Button
 				data-onboarding-primary-action
 				className="h-11 rounded-xl"

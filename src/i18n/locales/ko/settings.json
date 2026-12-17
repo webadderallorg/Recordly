@@ -117,6 +117,7 @@
 				"picker": "편집할 마우스 버튼"
 			},
 			"size": "효과 크기",
+			"distortion": "왜곡",
 			"opacity": "효과 불투명도",
 			"duration": "효과 지속 시간",
 			"none": {
@@ -125,7 +126,11 @@
 			},
 			"ripple": {
 				"label": "물결",
-				"description": "클릭한 지점에서 채워진 원이 커지며 부드럽게 사라집니다."
+				"description": "점이 고리 모양으로 퍼지며 점점 가늘어지다가 사라집니다."
+			},
+			"water-ripple": {
+				"label": "물결",
+				"description": "클릭한 지점에서 물결이 퍼지며 지나가는 부분의 화면이 일렁입니다."
 			},
 			"spotlight": {
 				"label": "스포트라이트",
@@ -324,6 +329,29 @@
 		"wallpaperImportError": "배경화면을 추가하지 못했습니다",
 		"unsupportedWallpaper": "이 배경화면을 열지 못했습니다. JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF 또는 MP4, WebM 등의 지원되는 동영상을 사용해 보세요.",
 		"video": "동영상",
+		"web": "웹",
+		"savedWallpapers": "저장됨",
+		"favoriteWallpaper": "{{name}} 즐겨찾기에 추가",
+		"savedWallpapersEmpty": "배경을 즐겨찾기에 추가하면 여기에 표시됩니다.",
+		"wallpaperSignIn": "로그인하여 배경 검색",
+		"wallpaperBetaNotice": "베타 기능으로, 서비스가 일시적으로 중단될 수 있습니다.",
+		"wallpaperSearchQuery": "Unsplash 검색",
+		"wallpaperSuggestions": "추천 검색어",
+		"wallpaperSearchAction": "검색",
+		"wallpaperSearchUnconfigured": "이 버전에는 Unsplash가 설정되어 있지 않습니다.",
+		"wallpaperSearching": "Unsplash 검색 중…",
+		"wallpaperSearchFailed": "현재 배경 검색을 사용할 수 없습니다. 다시 시도하세요.",
+		"wallpaperSearchRateLimited": "많은 이용으로 인해 이 서비스의 사용 한도에 도달했습니다. 문제를 해결하기 위해 Unsplash와 협의 중입니다. 일시적인 문제입니다!",
+		"wallpaperSearchThrottled": "검색 속도가 너무 빠릅니다. 1분 후에 다시 시도해 주세요.",
+		"wallpaperSearchEmpty": "일치하는 배경이 없습니다. 다른 검색어를 입력하세요.",
+		"wallpaperResults": "배경 검색 결과",
+		"wallpaperApplyFailed": "이 배경을 적용할 수 없습니다",
+		"unsplashPhotoCredit": "{{source}}의 {{photographer}} 사진",
+		"wallpaperLinkFailed": "출처 링크를 열 수 없습니다",
+		"wallpaperSource": "출처",
+		"copyWallpaperCredit": "저작자 표시 복사",
+		"wallpaperCreditCopied": "저작자 표시를 복사했습니다",
+		"wallpaperCreditFailed": "저작자 표시를 복사할 수 없습니다",
 		"addWallpaper": "배경화면 추가",
 		"addVideoWallpaper": "동영상 배경화면 추가",
 		"customWallpaper": "사용자 지정 배경화면",
@@ -414,6 +442,7 @@
 		"saveFailed": "업데이트 채널을 변경하지 못했습니다."
 	},
 	"categories": {
+		"agents": "에이전트",
 		"general": "일반",
 		"shortcuts": "단축키",
 		"account": "계정",
@@ -482,7 +511,7 @@
 		"menu": "계정 메뉴",
 		"manage": "계정 관리",
 		"settingsLabel": "계정 설정",
-		"plusPlan": "Plus 요금제",
+		"plusPlan": "Cloud 요금제",
 		"yourAccount": "내 계정",
 		"loggingOut": "로그아웃 중…",
 		"logOut": "로그아웃",
@@ -596,7 +625,7 @@
 	},
 	"cloudUsage": {
 		"label": "클라우드 사용량",
-		"plus": "Plus 클라우드 저장 공간",
+		"plus": "클라우드 저장 공간",
 		"recordings": "클라우드 녹화",
 		"signIn": "로그인하여 녹화를 공유하고 클라우드 사용량을 확인하세요.",
 		"loading": "사용량 불러오는 중…",
