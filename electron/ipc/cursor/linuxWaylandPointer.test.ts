@@ -395,3 +395,25 @@ it.each([
 	expect(onButton).toHaveBeenCalledWith(1, false, 100, 50);
 	expect(onButton).toHaveBeenCalledWith(1, false, 175, 150);
 });
+
+it("coalesces late touches across pads without ending a newer physical press", () => {
+	const onButton = vi.fn(() => true);
+	const { device, flush } = createWaylandButtonRouter(
+		{ onButton, isCurrentPress: () => true },
+		() => false,
+	);
+	const mouse = device("mouse");
+	mouse({ kind: "button", button: 1, pressed: true }, 150);
+	flush();
+	device("pad2")({ kind: "tap", button: 1 }, 70, 120);
+	device("pad1")({ kind: "tap", button: 1 }, 50, 100);
+	flush();
+	mouse({ kind: "button", button: 1, pressed: false }, 190);
+	flush();
+	expect(onButton.mock.calls).toEqual([
+		[1, true, 150, 150],
+		[1, true, 50, 50],
+		[1, false, 120, 50],
+		[1, false, 190, 150],
+	]);
+});

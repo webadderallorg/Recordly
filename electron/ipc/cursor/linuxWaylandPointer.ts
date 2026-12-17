@@ -432,13 +432,15 @@ export function createWaylandButtonRouter(
 	};
 	// Drain all devices together. A slow read must not reorder a batch
 	// according to libuv callback order.
-	const pending: Array<{
+	type Transition = {
 		device: string;
 		button: PointerButton;
 		pressed: boolean;
 		ms: number;
 		tapEnd?: number;
-	}> = [];
+	};
+	const pending: Transition[] = [];
+	const taps: Array<{ button: PointerButton; start: number; end: number }> = [];
 	return {
 		device:
 			(id: string) =>
@@ -446,22 +448,32 @@ export function createWaylandButtonRouter(
 				const button = event.button;
 				if (event.kind === "button")
 					pending.push({ device: id, button, pressed: event.pressed, ms });
-				else {
-					if (
-						recent.some(
-							(click) =>
-								click.button === button && ms < click.end && end > click.start,
-						)
+				else if (
+					handlers.isCurrentPress(ms) &&
+					!recent.some(
+						(click) => click.button === button && ms < click.end && end > click.start,
 					)
-						return;
-					const device = id + ":tap";
-					pending.push(
-						{ device, button, pressed: true, ms, tapEnd: end },
-						{ device, button, pressed: false, ms: end },
-					);
-				}
+				)
+					taps.push({ button, start: ms, end });
 			},
 		flush: () => {
+			// Coalesce each button's touch intervals before emitting transitions.
+			// This also covers taps completed before a newer held mouse press.
+			const merged: typeof taps = [];
+			for (const tap of taps
+				.splice(0)
+				.sort((a, b) => a.button - b.button || a.start - b.start)) {
+				const previous = merged[merged.length - 1];
+				if (previous && previous.button === tap.button && tap.start < previous.end)
+					previous.end = Math.max(previous.end, tap.end);
+				else merged.push(tap);
+			}
+			for (const { button, start, end } of merged) {
+				pending.push(
+					{ device: "tap", button, pressed: true, ms: start, tapEnd: end },
+					{ device: "tap", button, pressed: false, ms: end },
+				);
+			}
 			const events = pending.splice(0).sort((a, b) => a.ms - b.ms);
 			for (const e of events) {
 				const owner = held.get(e.button);
