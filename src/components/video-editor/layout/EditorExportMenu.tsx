@@ -12,12 +12,15 @@ import type { useI18n } from "@/contexts/I18nContext";
 import { useShortcuts } from "@/contexts/ShortcutsContext";
 import { captureProjectThumbnailCanvas } from "@/lib/projectThumbnailCanvas";
 import { matchesShortcut, OPEN_EXPORT_MENU_SHORTCUT } from "@/lib/shortcuts";
+import { uiSpring } from "@/lib/uiSpring";
 import { CloudShareButton } from "../cloud/CloudShareButton";
+import { getProjectShare, isProjectShareStale } from "../cloud/projectShareLinks";
 import { ExportSettingsMenu } from "../ExportSettingsMenu";
 import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
 import type { useExportSettings } from "../export/useExportSettings";
 import type { useExportStatusViewModel } from "../export/useExportStatusViewModel";
+import type { ShareEvent } from "../hooks/agentWorkflow";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import { EditorExportCard } from "./EditorExportCard";
 import { PublishLinkIcon, PublishSaveIcon } from "./PublishDestinationIcons";
@@ -113,6 +116,36 @@ export function EditorExportMenu(props: Props) {
 		(showExportDropdown || (destination === "link" && shareBusy)) && !showLocalExportCard;
 	const reducedMotion = useReducedMotion();
 	const handledShareRequest = useRef(0);
+	useEffect(() => {
+		function handle(event: Event) {
+			const detail = (event as CustomEvent<ShareEvent>).detail;
+			if (!detail || detail.path !== props.projectPath) return;
+			if (shareBusy) {
+				detail.result = { state: "uploading" };
+				return;
+			}
+			const link = props.accountId
+				? getProjectShare(detail.path, props.accountId)
+				: undefined;
+			if (
+				link &&
+				props.projectRevision &&
+				!isProjectShareStale(link, props.projectRevision)
+			) {
+				detail.result = { state: "shared", url: link.url };
+				return;
+			}
+			if (detail.open && !isExporting) {
+				setDestination("link");
+				props.handleOpenExportDropdown();
+			}
+			detail.result = {
+				state: props.authToken ? "awaiting_user_approval" : "sign_in_required",
+			};
+		}
+		window.addEventListener("recordly-agent-share", handle);
+		return () => window.removeEventListener("recordly-agent-share", handle);
+	}, [props, shareBusy, isExporting, setDestination]);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const [contentHeight, setContentHeight] = useState<number>();
 	useLayoutEffect(() => {
@@ -219,6 +252,10 @@ export function EditorExportMenu(props: Props) {
 
 	const settingsForm = (
 		<ExportSettingsMenu
+			nativeMetalExport={
+				exportSettings.metalAvailable ? exportSettings.nativeMetalExport : undefined
+			}
+			onNativeMetalExportChange={exportSettings.setNativeMetalExport}
 			advancedExportSettings={exportSettings.advancedExportSettings}
 			onAdvancedExportSettingsChange={exportSettings.setAdvancedExportSettings}
 			customExportResolution={exportSettings.customExportResolution}
@@ -294,7 +331,7 @@ export function EditorExportMenu(props: Props) {
 					<motion.div
 						initial={false}
 						animate={{ height: contentHeight ?? "auto" }}
-						transition={{ duration: reducedMotion ? 0 : 0.22, ease: "easeInOut" }}
+						transition={reducedMotion ? { duration: 0 } : uiSpring}
 						className="max-h-[inherit] overflow-hidden"
 					>
 						<div

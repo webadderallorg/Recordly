@@ -26,7 +26,9 @@ export async function renderEditedAudioForNativeMux(
 	onProgress: (progress: number) => void,
 	sourceAudioFallbackPaths: string[] | undefined = session.config.sourceAudioFallbackPaths,
 ): Promise<RenderedEditedAudio> {
-	const audioProcessor = new AudioProcessor();
+	const audioProcessor = new AudioProcessor(() =>
+		session.progress.activeFinalizationProgressWatchdog?.refreshProgress(),
+	);
 	session.browser.audioProcessor?.cancel();
 	session.browser.audioProcessor = audioProcessor;
 	audioProcessor.setOnProgress(onProgress);
@@ -108,6 +110,8 @@ export async function getNativeStaticLayoutAudioOptions(
 	}
 }
 
+export class EditedAudioRenderError extends Error {}
+
 export async function finishNativeVideoExport(
 	session: Session,
 	hooks: Hooks,
@@ -126,17 +130,22 @@ export async function finishNativeVideoExport(
 		audioPlan.audioMode === "edited-track" &&
 		audioPlan.strategy === "offline-render-fallback"
 	) {
-		const renderedAudio = await hooks.renderEditedAudioForNativeMux(
-			`${NATIVE_EXPORT_ENGINE_NAME} edited audio rendering`,
-			(progress) =>
-				session.progress.reportFinalizingProgress(
-					session.metrics.processedFrameCount,
-					99,
-					progress,
-				),
-			audioPlan.sourceAudioFallbackPaths,
-		);
-		editedAudio = renderedAudio;
+		try {
+			editedAudio = await hooks.renderEditedAudioForNativeMux(
+				`${NATIVE_EXPORT_ENGINE_NAME} edited audio rendering`,
+				(progress) =>
+					session.progress.reportFinalizingProgress(
+						session.metrics.processedFrameCount,
+						99,
+						progress,
+					),
+				audioPlan.sourceAudioFallbackPaths,
+			);
+		} catch (error) {
+			throw new EditedAudioRenderError(
+				error instanceof Error ? error.message : String(error),
+			);
+		}
 	}
 
 	const sessionId = session.native.nativeExportSessionId;

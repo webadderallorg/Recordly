@@ -128,11 +128,14 @@ function deferred<T>() {
 const flush = async () => {
 	for (let i = 0; i < 12; i++) await Promise.resolve();
 };
-function render() {
+function renderProvider() {
 	state.index = 0;
 	const result = BillingSessionProvider({ auth: useRecordlyAuth(), children: null });
 	for (const effect of state.effects.splice(0)) effect();
-	return result.props.value;
+	return result.props;
+}
+function render() {
+	return renderProvider().value;
 }
 
 beforeEach(() => {
@@ -409,4 +412,119 @@ it("rechecks a conflicted checkout after a pre-conflict usage read finishes", as
 	await Promise.all([pending, checkout]);
 	expect(render().status.billing.plan).toBe("pro");
 	expect(window.electronAPI.cloudBilling).toHaveBeenCalledOnce();
+});
+
+it("uses the signed-in price for checkout and clears it on account switch", async () => {
+	const desktopLicense = vi.fn().mockResolvedValue({ state: "inactive", checkoutReady: true });
+	const cloudBilling = vi.fn().mockResolvedValue({ success: true });
+	Object.assign(window, { setTimeout, clearTimeout, setInterval, clearInterval });
+	Object.assign(window.electronAPI, {
+		desktopLicense,
+		cloudBilling,
+		isOfficialRelease: async () => true,
+	});
+	const free = status("free");
+	state.read.mockImplementation(async (_endpoint, action) =>
+		action === "catalog"
+			? { ...catalog, desktopPricingTest: "price-v3" }
+			: {
+					...free,
+					billing: {
+						...free.billing,
+						desktopOffer: "usd79-v2",
+						desktopVariant: "usd79-v2",
+					},
+				},
+	);
+	render();
+	await flush();
+	await render().startBilling("desktop", undefined, 1);
+	expect(cloudBilling).toHaveBeenCalledWith(
+		expect.objectContaining({ account: "alice", total: 7900 }),
+	);
+	state.auth.user = { id: "bob" };
+	state.auth.accessToken = "token-2";
+	expect(render().status).toBeNull();
+	await render().startBilling("desktop", undefined, 1);
+	expect(cloudBilling).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+	1, 3,
+])("waits for the specific paid order before displaying allocation for %i devices", async (devices) => {
+	const storage = new Map<string, unknown>();
+	vi.stubGlobal("electronAPI", window.electronAPI);
+	Object.assign(window.electronAPI, {
+		getAppSetting: (key: string) => storage.get(key),
+		setAppSetting: (key: string, value: unknown, expected?: { value: unknown }) => {
+			if (expected) expect(storage.get(key)).toEqual(expected.value);
+			storage.set(key, value);
+			return true;
+		},
+	});
+	vi.stubGlobal("localStorage", undefined);
+	const order = "a".repeat(32);
+	const purchase = { id: order, devices, created: 1797470000, remaining: devices - 1 };
+	const desktopLicense = vi.fn().mockResolvedValue({ state: "active", installation: "12345678" });
+	const cloudBilling = vi
+		.fn()
+		.mockResolvedValueOnce({ success: true, order })
+		.mockResolvedValueOnce({ success: true, purchase: null })
+		.mockResolvedValueOnce({ success: true, purchase });
+	Object.assign(window, { setTimeout, clearTimeout, setInterval, clearInterval });
+	Object.assign(window.electronAPI, {
+		desktopLicense,
+		cloudBilling,
+		isOfficialRelease: async () => true,
+	});
+	const active = status("pro");
+	state.read.mockImplementation(async (_endpoint, action) =>
+		action === "catalog"
+			? catalog
+			: {
+					...active,
+					billing: {
+						...active.billing,
+						desktopVariant: "usd79-v2",
+						desktopOffer: "usd79-v2",
+					},
+				},
+	);
+	render();
+	await flush();
+	await render().startBilling("desktop", undefined, devices);
+	expect(cloudBilling).toHaveBeenCalledWith(
+		expect.objectContaining({ action: "desktop", total: devices === 1 ? 7900 : 17700 }),
+	);
+	render();
+	await vi.advanceTimersByTimeAsync(5000);
+	expect(cloudBilling).toHaveBeenLastCalledWith(
+		expect.objectContaining({ action: "purchase", order, account: "alice" }),
+	);
+	expect(renderProvider().children[1]).toBeFalsy();
+	expect(storage.size).toBe(1);
+	// Reopen the app with the same account while the payment is processing.
+	for (const slot of state.slots) slot.cleanup?.();
+	state.slots = [];
+	render();
+	await flush();
+	render().manageDevices();
+	const manage = renderProvider().children[1];
+	await vi.advanceTimersByTimeAsync(5000);
+	manage.props.close();
+	expect([...storage.values()]).toEqual([null]);
+	desktopLicense.mockClear().mockResolvedValueOnce({ state: "inactive", error: "unavailable" });
+	const dialog = renderProvider().children[1];
+	if (devices === 1) expect(dialog).toBeFalsy();
+	else expect(dialog.props.purchase).toEqual(purchase);
+	await vi.advanceTimersByTimeAsync(4999);
+	expect(desktopLicense).toHaveBeenCalledTimes(1);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(desktopLicense).toHaveBeenCalledTimes(2);
+	render();
+	await vi.advanceTimersByTimeAsync(10_000);
+	expect(desktopLicense).toHaveBeenCalledTimes(2);
+	expect(cloudBilling).toHaveBeenCalledTimes(3);
+	state.auth.user = { id: "bob" };
+	expect(renderProvider().children[1]).toBeFalsy();
 });

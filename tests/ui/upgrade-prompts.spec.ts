@@ -70,7 +70,7 @@ async function openShareLink(page: Page) {
 	return publish;
 }
 
-const pricing = (page: Page) => page.getByRole("dialog", { name: "Recordly Plus", exact: true });
+const pricing = (page: Page) => page.getByRole("dialog", { name: "Recordly Cloud", exact: true });
 
 test("opening the editor does not show the upgrade modal", async ({ page }) => {
 	await openEditor(page, "free", 0);
@@ -101,7 +101,7 @@ async function openShareUpgrade(page: Page) {
 	await publish.getByRole("button", { name: "Upgrade", exact: true }).click();
 	const modal = pricing(page);
 	await expect(
-		modal.getByRole("heading", { name: "Get Plus to share", exact: true }),
+		modal.getByRole("heading", { name: "Get Cloud to share", exact: true }),
 	).toBeVisible();
 	return modal;
 }
@@ -121,7 +121,7 @@ test("a general upgrade clears the previous share heading", async ({ page }) => 
 	await modal.getByRole("button", { name: "Close", exact: true }).click();
 	await page.getByRole("button", { name: "Upgrade", exact: true }).click();
 	await expect(
-		modal.getByRole("heading", { name: "Upgrade to Plus", exact: true }),
+		modal.getByRole("heading", { name: "Upgrade to Cloud", exact: true }),
 	).toBeVisible();
 });
 

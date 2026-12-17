@@ -24,6 +24,7 @@
 	"openRecordlyProject": "Ouvrir un projet Recordly",
 	"allFiles": "Tous les fichiers",
 	"saveGif": "Enregistrer le GIF exporté",
+	"exportInterrupted": "L’exportation a été interrompue car l’éditeur a planté. Rouvrez le projet et réessayez.",
 	"saveVideo": "Enregistrer la vidéo exportée",
 	"gifImage": "Image GIF",
 	"mp4Video": "Vidéo MP4",

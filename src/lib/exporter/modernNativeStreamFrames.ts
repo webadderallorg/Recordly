@@ -88,7 +88,12 @@ export async function encodeRenderedFrameNative(
 		session.metrics.peakEncodeQueueSize,
 		previousQueueSize,
 	);
-	while (session.native.nativeH264Encoder!.encodeQueueSize >= NATIVE_ENCODER_QUEUE_LIMIT) {
+	// Dequeue only means WebCodecs accepted the frame. Hardware can retain
+	// surfaces after dequeue, so also bound submissions awaiting Annex B output.
+	while (
+		session.native.nativeH264Encoder!.encodeQueueSize >= NATIVE_ENCODER_QUEUE_LIMIT ||
+		frameIndex - session.native.nativeOutputChunkCount >= NATIVE_ENCODER_QUEUE_LIMIT
+	) {
 		session.flow.flushPendingNativeWriteBatch(session.native.nativeExportSessionId);
 		const waitStarted = getNowMs();
 		session.metrics.encodeWaitEvents++;

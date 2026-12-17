@@ -64,6 +64,7 @@
     "!LICENSE"
   ],
   "extraResources": [
+    { "from": ".tmp/recordly-mcp", "to": "recordly-mcp" },
     {
       "from": ".tmp/distribution-notices/${os}-${arch}",
       "to": "licenses",
@@ -77,6 +78,9 @@
   "publish": null,
 
   "mac": {
+    "extraResources": [
+      { "from": "node_modules/ffmpeg-static/ffmpeg.ffprobe", "to": "ffprobe" }
+    ],
     "hardenedRuntime": true,
     "entitlements": "build/entitlements.mac.plist",
     "entitlementsInherit": "build/entitlements.mac.inherit.plist",

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>dev.recordly.app.mcp.capture</string>
+  <key>CFBundleName</key>
+  <string>Recordly Capture</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Recordly uses your camera for the webcam track you requested.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Recordly captures your microphone when you request narration.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Recordly includes app audio when you request it for a recording.</string>
+</dict>
+</plist>

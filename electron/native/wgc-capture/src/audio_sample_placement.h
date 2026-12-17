@@ -3,6 +3,39 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <vector>
+
+// A contiguous device stream can run slightly slower than QPC. Bridge its
+// occasional one-frame correction without punching a zero into the waveform.
+class AudioClockBridge {
+public:
+    explicit AudioClockBridge(uint16_t channels) : lastFrame_(channels) {}
+
+    const int16_t* interpolate(uint64_t missingFrames, uint64_t devicePosition,
+                              int64_t pausedHns, bool discontinuity, const int16_t* firstFrame) {
+        if (missingFrames != 1 || discontinuity || !valid_ ||
+            devicePosition != nextPosition_ || pausedHns != pausedHns_) return nullptr;
+        for (size_t i = 0; i < lastFrame_.size(); ++i) {
+            lastFrame_[i] = static_cast<int16_t>((lastFrame_[i] + firstFrame[i]) / 2);
+        }
+        return lastFrame_.data();
+    }
+
+    void remember(uint64_t devicePosition, uint32_t frames, int64_t pausedHns,
+                  const int16_t* samples) {
+        valid_ = samples && frames > 0;
+        if (!valid_) return;
+        nextPosition_ = devicePosition + frames;
+        pausedHns_ = pausedHns;
+        std::copy_n(samples + (frames - 1) * lastFrame_.size(), lastFrame_.size(), lastFrame_.begin());
+    }
+
+private:
+    std::vector<int16_t> lastFrame_;
+    uint64_t nextPosition_ = 0;
+    int64_t pausedHns_ = 0;
+    bool valid_ = false;
+};
 
 inline bool shouldFadeAfterAudioGap(uint64_t gapFrames, uint32_t sampleRate) {
     if (sampleRate == 0) return false;

@@ -15,22 +15,34 @@ import { EditorPresetMenu } from "./EditorPresetMenu";
 function IconRailTooltip({ label, children }: { label: string; children: ReactNode }) {
 	const [open, setOpen] = useState(false);
 	const triggerRef = useRef<HTMLSpanElement>(null);
+	function showForTrigger(target: EventTarget) {
+		// React bubbles events from the portalled presets menu through this wrapper.
+		const trigger = triggerRef.current;
+		if (
+			target instanceof Node &&
+			trigger?.contains(target) &&
+			!trigger.querySelector('[aria-expanded="true"]')
+		) {
+			setOpen(true);
+		}
+	}
 	return (
 		<Tooltip isOpen={open} onOpenChange={setOpen}>
 			<span
 				ref={triggerRef}
-				className="inline-flex"
-				onMouseEnter={() => setOpen(true)}
+				className="inline-flex [&_button:not(:hover,:focus-visible,[aria-checked=true],[aria-expanded=true])_svg]:opacity-60"
+				onMouseEnter={(event) => showForTrigger(event.target)}
 				onMouseLeave={() => setOpen(false)}
 				onFocus={(event) => {
-					if (event.target.matches(":focus-visible")) setOpen(true);
+					if (event.target.matches(":focus-visible")) showForTrigger(event.target);
 				}}
 				onBlur={() => setOpen(false)}
 				onPointerDown={() => setOpen(false)}
+				onClick={() => setOpen(false)}
 			>
 				{children}
 			</span>
-			<Tooltip.Content triggerRef={triggerRef} placement="right" offset={8} className="z-50">
+			<Tooltip.Content triggerRef={triggerRef} placement="left" offset={8} className="z-50">
 				{label}
 			</Tooltip.Content>
 		</Tooltip>
@@ -85,10 +97,10 @@ export function EditorSidebar({
 		[t],
 	);
 	return (
-		<div className="flex min-h-0 shrink-0 pb-3 pr-2">
+		<div className="col-start-2 row-start-1 flex min-h-0 pr-3">
 			<nav
 				aria-label={t("settings.sections.title", "Editor tools")}
-				className="flex w-16 shrink-0 flex-col items-center gap-3 py-2.5"
+				className="relative z-10 flex w-16 shrink-0 flex-col items-center gap-3 overflow-y-auto py-2.5"
 			>
 				<SlidingToggleButtonGroup
 					previewSelection

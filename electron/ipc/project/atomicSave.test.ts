@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+	createProjectFileExclusively,
 	getLegacyProjectBackupPath,
 	getProjectBackupPath,
 	getProjectStorageKey,
@@ -16,6 +17,33 @@ describe("writeProjectFileAtomically", () => {
 	let tempDir: string;
 	let projectPath: string;
 
+	it("syncs the copied file on volumes without hard links", async () => {
+		vi.spyOn(fs, "link").mockRejectedValueOnce(
+			Object.assign(Error("unsupported"), { code: "ENOTSUP" }),
+		);
+		const open = fs.open;
+		const synced = vi.fn();
+		vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+			const handle = await open(...args);
+			if (args[0] === projectPath) {
+				const sync = handle.sync.bind(handle);
+				vi.spyOn(handle, "sync").mockImplementation(async () => {
+					await sync();
+					synced();
+				});
+			}
+			return handle;
+		});
+		await createProjectFileExclusively(projectPath, "{}");
+		expect(synced).toHaveBeenCalledOnce();
+	});
+	it("keeps the winning file when another rename claims the same destination", async () => {
+		await createProjectFileExclusively(projectPath, '{"version":1}');
+		await expect(
+			createProjectFileExclusively(projectPath, '{"version":2}'),
+		).rejects.toMatchObject({ code: "EEXIST" });
+		expect(await fs.readFile(projectPath, "utf8")).toBe('{"version":1}');
+	});
 	beforeEach(async () => {
 		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-atomic-project-"));
 		projectPath = path.join(tempDir, "demo.recordly");

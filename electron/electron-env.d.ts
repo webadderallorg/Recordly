@@ -130,6 +130,7 @@ interface RendererNativeStaticLayoutChunkMetric {
 		| "cuda-scale-cpu-pad"
 		| "cuda-static-composite"
 		| "nvidia-cuda-compositor"
+		| "macos-metal-compositor"
 		| "windows-d3d11-compositor";
 	elapsedMs: number;
 	outputBytes: number;
@@ -237,6 +238,7 @@ interface RendererExportHardwareInfo {
 
 interface Window {
 	electronAPI: {
+		metalExportEnabled?: boolean;
 		setAppLocale: (locale: string) => Promise<boolean>;
 		optimizeGif: (
 			requestId: string,
@@ -342,6 +344,7 @@ interface Window {
 			userNotified?: boolean;
 			captureCancelled?: boolean;
 			windowUnavailable?: boolean;
+			displayChanged?: boolean;
 			microphoneFallbackRequired?: boolean;
 			systemAudioCaptureUnavailable?: boolean;
 		}>;
@@ -542,6 +545,11 @@ interface Window {
 				anchorY: number;
 				aspectRatio: number;
 			}>;
+			metalFrames?: Float32Array;
+			metalClicks?: string;
+			metalWallpaper?: string;
+			metalShadow?: string;
+			metalShadowPadding?: number;
 			zoomTelemetry?: Array<{ timeMs: number; scale: number; x: number; y: number }>;
 			timelineSegments?: Array<{
 				sourceStartMs: number;
@@ -715,7 +723,12 @@ interface Window {
 			startDelayMsByPath?: Record<string, number>;
 			error?: string;
 		}>;
-		setRecordingState: (recording: boolean, startedAtMs?: number) => Promise<void>;
+		setRecordingState: (
+			recording: boolean,
+			startedAtMs?: number,
+			portalMonitor?: boolean,
+			screenStreamId?: string,
+		) => Promise<void>;
 		getCursorTelemetry: (videoPath?: string) => Promise<{
 			success: boolean;
 			samples: CursorTelemetryPoint[];
@@ -838,6 +851,14 @@ interface Window {
 			canceled?: boolean;
 		}>;
 		importWallpaperVideo: (file: File) => Promise<{ success: boolean; path?: string }>;
+		searchUnsplashWallpapers: (
+			query: string | undefined,
+			token: string,
+			feed?: boolean,
+		) => Promise<import("../src/lib/unsplashWallpapers").UnsplashSearchResult>;
+		trackUnsplashWallpaper: (downloadLocation: string) => Promise<boolean>;
+		saveUnsplashWallpaperCopy: (imageUrl: string, downloadLocation: string) => Promise<boolean>;
+		findUnsplashWallpaperCopy: (imageUrl: string) => Promise<string | null>;
 		openVideoFilePicker: (options?: {
 			includeProjects?: boolean;
 			preserveProjectPath?: boolean;
@@ -936,6 +957,15 @@ interface Window {
 			message?: string;
 			error?: string;
 		}>;
+		prepareCheckpointMedia: (media: {
+			videoPath: string;
+			webcamPath?: string | null;
+			timeOffsetMs?: number;
+		}) => Promise<
+			| { success: false }
+			| { success: true; token: string; session: { hideOverlayCursorByDefault?: boolean } }
+		>;
+		commitCheckpointMedia: (token: string) => boolean;
 		setCurrentVideoPath: (
 			path: string,
 			options?: {
@@ -952,7 +982,7 @@ interface Window {
 				hideOverlayCursorByDefault?: boolean;
 				captureSourceKind?: "screen" | "window";
 			},
-			options?: { preserveProjectPath?: boolean },
+			options?: { preserveProjectPath?: boolean; supplemental?: boolean },
 		) => Promise<{ success: boolean }>;
 		getCurrentRecordingSession: () => Promise<{
 			success: boolean;
@@ -1143,7 +1173,10 @@ interface Window {
 			}>;
 			error?: string;
 		}>;
-		openProjectFileAtPath: (filePath: string) => Promise<{
+		openProjectFileAtPath: (
+			filePath: string,
+			source?: "agent",
+		) => Promise<{
 			success: boolean;
 			path?: string;
 			project?: unknown;
@@ -1188,7 +1221,7 @@ interface Window {
 		}>;
 		downloadReleaseVersion: (tag: string) => Promise<{ success: boolean }>;
 		getUpdateStatusSummary: () => Promise<UpdateStatusSummary>;
-		isOfficialRelease: () => Promise<boolean>;
+	isOfficialRelease: () => Promise<boolean>;
 		getExperimentalUpdatesEnabled: () => Promise<boolean | null>;
 		getAutomaticUpdateDownloadsEnabled: () => Promise<boolean>;
 		setAutomaticUpdateDownloadsEnabled: (
@@ -1225,6 +1258,17 @@ interface Window {
 				delayMs: number;
 				isPreview?: boolean;
 			}) => void,
+		) => () => void;
+		agentCheckpoint: (
+			request: import("../src/shared/editorAgent").CheckpointRequest,
+		) => Promise<unknown>;
+		detectAgents?: () => Promise<import("../src/shared/editorAgent").AgentClient[]>;
+		agentSettings?: (
+			action?: import("../src/shared/editorAgent").AgentAction,
+		) => Promise<import("../src/shared/editorAgent").AgentStatus>;
+		agentCaptureReceipt?: (receipt: { recordingId: string; fileName: string }) => void;
+		onAgentRequest?: (
+			callback: import("../src/shared/editorAgent").EditorListener,
 		) => () => void;
 		onMenuLoadProject: (callback: () => void) => () => void;
 		onMenuSaveProject: (callback: () => void) => () => void;

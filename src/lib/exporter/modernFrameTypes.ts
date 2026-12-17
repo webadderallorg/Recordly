@@ -20,6 +20,8 @@ import type { CursorIdleHideSettings } from "@/components/video-editor/videoPlay
 import type { ExportDiagnosticCallbacks, ExportRenderBackend } from "./types";
 
 export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDiagnostic"> {
+	/** Random-access previews map output time to source time while warming up motion. */
+	sampleSourceTimeMs?: (timelineMs: number) => number;
 	timelineEffects?: boolean;
 	width: number;
 	height: number;
@@ -48,6 +50,7 @@ export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDi
 	webcamUrl?: string | null;
 	videoWidth: number;
 	videoHeight: number;
+	clipRegions?: import("@/components/video-editor/types").ClipRegion[];
 	annotationRegions?: AnnotationRegion[];
 	autoCaptions?: CaptionCue[];
 	autoCaptionSettings?: AutoCaptionSettings;

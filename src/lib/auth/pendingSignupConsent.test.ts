@@ -234,3 +234,17 @@ it("rejects a retry receipt bound to a different account", async () => {
 	);
 	expect(await createSignupConsentRetryStore(durable, prefix).get("account-a")).toBeNull();
 });
+
+it("preserves the original notice version through callback and account retries after an update", async () => {
+	const durable = storage();
+	const previous = metadata();
+	previous.signup_consent.version = "2026-10-29.1";
+	const key = `${prefix}-signup-consent-${challenge}`;
+	durable.values.set(key, JSON.stringify(previous));
+	expect(await createPendingSignupConsentStore(durable, prefix).get(challenge)).toEqual(previous);
+	await createSignupConsentRetryStore(durable, prefix).set("alice", previous);
+	expect(await createSignupConsentRetryStore(durable, prefix).get("alice")).toEqual(previous);
+	previous.signup_consent.legal_wording = "Different terms";
+	durable.values.set(key, JSON.stringify(previous));
+	expect(await createPendingSignupConsentStore(durable, prefix).get(challenge)).toBeNull();
+});

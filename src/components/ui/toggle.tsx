@@ -13,9 +13,9 @@ export function Toggle({ pressed, onPressedChange, disabled, size, variant, ...p
 	return (
 		<ToggleButton
 			{...props}
-			isSelected={pressed}
-			onChange={onPressedChange}
-			isDisabled={disabled}
+			isSelected={pressed ?? props.isSelected}
+			onChange={onPressedChange ?? props.onChange}
+			isDisabled={disabled ?? props.isDisabled}
 			size={size === "default" ? "md" : size}
 			variant="ghost"
 			className={(state) =>

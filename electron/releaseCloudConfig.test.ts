@@ -6,16 +6,24 @@ const valid = {
 	VITE_CLOUD_SHARE_ENDPOINT: "https://videos.recordly.dev/api/upload",
 	VITE_SUPABASE_URL: "https://project.supabase.co",
 	VITE_SUPABASE_PUBLISHABLE_KEY: `sb_publishable_${"a".repeat(24)}`,
+	RECORDLY_WALLPAPER_SEARCH_URL: "https://wallpapers.recordly.dev",
 };
 
 describe("production release cloud configuration", () => {
 	it("accepts explicit public production settings", () => {
 		expect(releaseCloudConfigErrors(valid)).toEqual([]);
+		expect(
+			releaseCloudConfigErrors({
+				...valid,
+				VITE_CLOUD_SHARE_ENDPOINT: "https://recordly.dev/api/upload",
+			}),
+		).toEqual([]);
 	});
 	it.each([
 		"",
 		"http://localhost:8787/api/upload",
 		"https://recordly-share-staging.youngchen3442.workers.dev/api/upload",
+		"https://recordly.dev.evil.test/api/upload",
 		"https://videos.recordly.dev.evil.test/api/upload",
 		"https://videos.recordly.dev/api/upload?token=private",
 		"https://user:secret@videos.recordly.dev/api/upload",
@@ -38,6 +46,16 @@ describe("production release cloud configuration", () => {
 			expect(errors.length).toBeGreaterThan(0);
 			if (key) expect(errors.join()).not.toContain(key);
 		}
+	});
+	it.each([
+		"",
+		"http://wallpapers.recordly.dev",
+		"https://wallpapers.recordly.dev/v1/photos",
+		"https://wallpapers.recordly.dev/?key=secret",
+	])("requires a safe wallpaper search service: %j", (address) => {
+		expect(
+			releaseCloudConfigErrors({ ...valid, RECORDLY_WALLPAPER_SEARCH_URL: address }),
+		).not.toEqual([]);
 	});
 	it("supports existing anon keys", () => {
 		expect(

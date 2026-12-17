@@ -6,16 +6,58 @@ import {
 	recordEditorHistorySnapshot,
 	undoEditorHistoryStack,
 } from "./editorHistory";
+import { createProjectHistorySnapshot, persistEditorHistory } from "./editorHistoryPersistence";
 import {
+	createProjectData,
 	getDefaultBorderRadiusPercent,
 	legacyBorderRadiusPixelsToPercent,
 	normalizeProjectEditor,
 	normalizeSavedProjectEditor,
 	resolveVideoUrl,
+	validateProjectData,
 } from "./projectPersistence";
-import { ADVANCED_VERTICAL_PADDING_MAX } from "./types";
+import { ADVANCED_VERTICAL_PADDING_MAX, getClipSourceEndMs } from "./types";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("keeps plain saves compatible and protects multilingual projects from older readers", () => {
+	expect(createProjectData("clip.mp4", {}).version).toBe(2);
+	const data = createProjectData("clip.mp4", {
+		autoCaptions: [
+			{
+				id: "a",
+				startMs: 0,
+				endMs: 100,
+				text: "Hi",
+				language: "original",
+				alternates: [{ language: "fr", text: "Salut" }],
+			},
+		],
+	});
+	expect(data.version).toBe("3");
+	expect(validateProjectData(data)).toBe(true);
+	expect(validateProjectData({ ...data, version: 4 })).toBe(false);
+	expect(
+		normalizeSavedProjectEditor(data.editor, data.version).autoCaptions[0].alternates?.[0].text,
+	).toBe("Salut");
+});
+
+it("protects the exact source endpoint even when only undo history references it", () => {
+	const clip = { id: "a", startMs: 0, endMs: 501, speed: 2 };
+	const plain = { clipRegions: [clip] };
+	const exact = { clipRegions: [{ ...clip, sourceEndMs: 1001 }] };
+	expect(createProjectData("clip.mp4", plain).version).toBe(2);
+	const saved = createProjectData("clip.mp4", exact);
+	expect(saved.version).toBe("3");
+	const reopened = normalizeSavedProjectEditor(saved.editor, saved.version);
+	expect(getClipSourceEndMs(reopened.clipRegions[0])).toBe(1001);
+	const history = createEditorHistoryStack();
+	recordEditorHistorySnapshot(history, createProjectHistorySnapshot(exact));
+	recordEditorHistorySnapshot(history, createProjectHistorySnapshot({}));
+	expect(createProjectData("clip.mp4", {}, null, persistEditorHistory(history)).version).toBe(
+		"3",
+	);
+});
 
 describe("resolveVideoUrl", () => {
 	it("does not send an already renderable URL through the local-path IPC", async () => {
@@ -466,6 +508,24 @@ it("ignores legacy export preferences when opening and resaving a project", asyn
 });
 
 describe("legacy motion preset compatibility", () => {
+	it.each([
+		"focused",
+		"smooth",
+	] as const)("preserves disabled click bounce and %s zoom timing", (id) => {
+		const preset = CURSOR_MOTION_PRESETS[id];
+		const result = normalizeProjectEditor({ ...preset, cursorClickBounce: 0 });
+		expect(result.cursorClickBounce).toBe(0);
+		expect(result.zoomInDurationMs).toBe(preset.zoomInDurationMs);
+		expect(result.zoomOutDurationMs).toBe(preset.zoomOutDurationMs);
+	});
+	it.each(["focused", "smooth"] as const)("keeps timed pointer paths on reload with %s zoom", (id) => {
+		const preset = CURSOR_MOTION_PRESETS[id];
+		const saved = normalizeProjectEditor({ ...preset, cursorSmoothing: 0, cursorClickBounce: 0 });
+		const reopened = normalizeProjectEditor(saved);
+		expect(reopened.cursorSmoothing).toBe(0);
+		expect(reopened.cursorClickBounce).toBe(0);
+		expect(reopened.zoomInDurationMs).toBe(preset.zoomInDurationMs);
+	});
 	const legacySmooth = {
 		zoomInDurationMs: 1522.575,
 		zoomOutDurationMs: 1015.05,
@@ -478,13 +538,15 @@ describe("legacy motion preset compatibility", () => {
 		cursorClickBounceDuration: 350,
 	};
 
-	it.each(["focused", "smooth"] as const)("keeps the %s preset saved with 2× strength", (id) => {
-		const saved = { ...CURSOR_MOTION_PRESETS[id], cursorClickBounce: 2 };
-		expect(getMatchingCursorMotionPresetId(saved)).toBe(id);
-		const result = normalizeProjectEditor(saved);
-		expect(getMatchingCursorMotionPresetId(result)).toBe(id);
-		expect(result.cursorClickBounce).toBe(2.5);
-	});
+	for (const id of ["focused", "smooth"] as const) {
+		it.each([2, 2.5])(`keeps the ${id} preset saved with %s× strength`, (cursorClickBounce) => {
+			const saved = { ...CURSOR_MOTION_PRESETS[id], cursorClickBounce };
+			expect(getMatchingCursorMotionPresetId(saved)).toBe(id);
+			const result = normalizeProjectEditor(saved);
+			expect(getMatchingCursorMotionPresetId(result)).toBe(id);
+			expect(result.cursorClickBounce).toBe(1.5);
+		});
+	}
 
 	it("loads a published Smooth tuple as Cinematic rather than Focused", () => {
 		expect(getMatchingCursorMotionPresetId(legacySmooth)).toBe("smooth");
@@ -508,7 +570,7 @@ describe("legacy motion preset compatibility", () => {
 		).toBeNull();
 		const focused = CURSOR_MOTION_PRESETS.focused;
 		expect(normalizeProjectEditor({})).toMatchObject({
-			cursorClickBounce: 2.5,
+			cursorClickBounce: 1.5,
 			zoomInDurationMs: focused.zoomInDurationMs,
 			zoomOutDurationMs: focused.zoomOutDurationMs,
 			cursorSpringStiffnessMultiplier: focused.cursorSpringStiffnessMultiplier,

@@ -78,6 +78,17 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 describe("recording stop editor handoff", () => {
+	it("persists a refused handoff without adopting it or finishing another editor", async () => {
+		const context = createContext();
+		await context.finalizeRecordingSession("/saved.mp4", "/camera.mp4", false);
+		expect(api.setCurrentRecordingSession).toHaveBeenCalledWith(
+			expect.objectContaining({ videoPath: "/saved.mp4", webcamPath: "/camera.mp4" }),
+			{ supplemental: true },
+		);
+		expect(api.switchToEditor).not.toHaveBeenCalled();
+		expect(api.finishRecordingEditor).not.toHaveBeenCalled();
+		expect(api.setCurrentVideoPath).not.toHaveBeenCalled();
+	});
 	it("still muxes Windows audio and saves the microphone if the editor handoff rejects", async () => {
 		const context = createContext();
 		context.nativeWindowsRecording.current = true;

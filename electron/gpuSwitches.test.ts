@@ -63,9 +63,8 @@ describe("getGpuSwitches", () => {
 		});
 	});
 
-	it("leaves Windows audio process isolation enabled and allows software WebGL", () => {
+	it("lets Chromium select ANGLE on Windows while allowing software WebGL", () => {
 		expect(getGpuSwitches("win32", {})).toEqual({
-			useAngle: "d3d11",
 			enableSoftwareWebGl: true,
 			allowWebGlAfterGpuReset: true,
 		});

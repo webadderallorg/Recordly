@@ -116,11 +116,12 @@ export function waitForRendererMediaElement(
 	video: HTMLVideoElement,
 	signal: AbortSignal,
 	timeoutMs: number,
+	targetTime?: number,
 ) {
 	return withMediaDeadline(
 		(attemptSignal) =>
 			new Promise<void>((resolve, reject) => {
-				const events = ["loadeddata", "canplay", "canplaythrough"];
+				const events = ["loadeddata", "canplay", "canplaythrough", "seeked"];
 				const cleanup = () => {
 					for (const event of events) video.removeEventListener(event, ready);
 					video.removeEventListener("error", failed);
@@ -128,6 +129,11 @@ export function waitForRendererMediaElement(
 				};
 				const ready = () => {
 					if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+					if (
+						targetTime !== undefined &&
+						(video.seeking || Math.abs(video.currentTime - targetTime) > 0.008)
+					)
+						return;
 					cleanup();
 					resolve();
 				};
@@ -142,8 +148,17 @@ export function waitForRendererMediaElement(
 				for (const event of events) video.addEventListener(event, ready);
 				video.addEventListener("error", failed);
 				attemptSignal.addEventListener("abort", aborted, { once: true });
-				if (video.error) failed();
-				else ready();
+				if (video.error) return failed();
+				try {
+					if (
+						targetTime !== undefined &&
+						Math.abs(video.currentTime - targetTime) > 0.008
+					)
+						video.currentTime = targetTime;
+					ready();
+				} catch {
+					failed();
+				}
 			}),
 		{ signal, timeoutMs, message: "Timed out waiting for media element fallback" },
 	);

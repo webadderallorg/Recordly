@@ -39,7 +39,7 @@
 		"allowReply": "Reageer op mijn feedback (deelt mijn e-mailadres)",
 		"sentTitle": "Ondersteuningsverzoek verzonden",
 		"sentDescription": "Je verzoek is geregistreerd bij Recordly.",
-		"replyConfirmation": "Ik neem contact met je op vanaf {{senderEmail}}.",
+		"replyConfirmation": "Recordly-support kan reageren via het e-mailadres van je account.",
 		"replyUnavailable": "Je e-mailadres kon niet worden gedeeld.",
 		"signInRequired": "Meld je aan om feedback te verzenden.",
 		"openHome": "Open Start om je aan te melden.",

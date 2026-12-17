@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { dialog, ipcMain, shell } from "electron";
 import { isTrustedRenderer } from "../../trustedRenderer";
+import { snapshotBrowserCursor } from "../cursor/telemetry";
 import { discardRecordingFiles } from "../recording/discardFiles";
 import { registerCursorHandlers } from "../recording/handlers/cursorHandlers";
 import { registerFfmpegHandlers } from "../recording/handlers/ffmpegHandlers";
@@ -16,9 +17,16 @@ import { stopNativeCapture } from "../recording/handlers/stopNativeCapture";
 import { performWindowsMux } from "../recording/handlers/windowsMux";
 import { RecordingOwnerRecovery } from "../recording/ownerRecovery";
 import { RecordingProcessGuard } from "../recording/processGuard";
+import { RecordingFileStreams } from "../recording/recordingFileStreams";
 import { RecordingSessionLock } from "../recording/sessionLock";
 import { WindowsRecordingFinalizer } from "../recording/windowsFinalizer";
-import { setWindowsPendingVideoPath, windowsPendingVideoPath } from "../state";
+import {
+	clearPortalPicker,
+	consumePortalPicker,
+	reservePortalPicker,
+	setWindowsPendingVideoPath,
+	windowsPendingVideoPath,
+} from "../state";
 
 export function registerRecordingHandlers(
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void,
@@ -32,8 +40,10 @@ export function registerRecordingHandlers(
 	ipcMain.handle("reserve-recording-session", (event) => {
 		if (!isTrustedRenderer(event)) throw new Error("Untrusted recording caller");
 		const token = randomUUID();
+		const success = sessionLock.reserve(event.sender, token);
+		if (success && process.platform === "linux") reservePortalPicker(event.sender.id);
 		return {
-			success: sessionLock.reserve(event.sender, token),
+			success,
 			token,
 			message: "Another recording session is already starting or active.",
 		};
@@ -91,24 +101,74 @@ export function registerRecordingHandlers(
 	registerNativeControls(context);
 	registerFfmpegHandlers(context);
 	registerMicrophoneSidecar();
-	registerRecordingFiles();
+	const streams = new RecordingFileStreams();
+	let activeBrowser: { seal: () => void; id: string; owner: number } | undefined;
+	registerRecordingFiles(streams);
 	ipcMain.handle("begin-windows-recording-cursor-capture", (event) => {
 		if (!isTrustedRenderer(event) || !sessionLock.isOwnedBy(event.sender.id)) {
 			throw new Error("Invalid recording cursor capture caller");
 		}
 		beginWindowsRecordingCursorCapture();
 	});
-	ipcMain.handle("set-recording-state", (event, recording: boolean, startedAtMs?: unknown) => {
-		if (!isTrustedRenderer(event) || typeof recording !== "boolean")
-			throw new Error("Invalid recording state caller");
-		setRecordingState(
-			recording,
-			event.sender.id,
-			typeof startedAtMs === "number" ? startedAtMs : undefined,
-		);
-	});
+	ipcMain.handle(
+		"set-recording-state",
+		(
+			event,
+			recording: boolean,
+			startedAtMs?: unknown,
+			portalMonitor?: unknown,
+			screenStreamId?: unknown,
+		) => {
+			if (!isTrustedRenderer(event) || typeof recording !== "boolean")
+				throw new Error("Invalid recording state caller");
+			if (activeBrowser && (recording || activeBrowser.owner !== event.sender.id))
+				throw new Error("Invalid browser recording state");
+			if (!recording && screenStreamId !== undefined && activeBrowser?.id !== screenStreamId)
+				return;
+			if (recording && screenStreamId !== undefined) {
+				if (typeof screenStreamId !== "string" || !sessionLock.isOwnedBy(event.sender.id))
+					throw new Error("Invalid screen recording owner");
+				activeBrowser = {
+					id: screenStreamId,
+					owner: event.sender.id,
+					seal: streams.bindCursor(
+						screenStreamId,
+						event.sender.id,
+						snapshotBrowserCursor,
+					),
+				};
+			}
+			if (process.platform === "linux") {
+				if (sessionLock.isOwnedByAnother(event.sender.id))
+					throw new Error("Invalid recording state caller");
+				if (recording)
+					consumePortalPicker(
+						event.sender.id,
+						Boolean(activeBrowser) && portalMonitor === true,
+					);
+			}
+			setRecordingState(
+				recording,
+				event.sender.id,
+				typeof startedAtMs === "number" ? startedAtMs : undefined,
+			);
+		},
+	);
 	registerCursorHandlers();
 	function setRecordingState(recording: boolean, ownerId?: number, startedAtMs?: number) {
-		applyRecordingState(context, recording, ownerId, onRecordingStateChange, startedAtMs);
+		const browser = Boolean(activeBrowser);
+		if (!recording) {
+			activeBrowser?.seal();
+			activeBrowser = undefined;
+			clearPortalPicker();
+		}
+		applyRecordingState(
+			context,
+			recording,
+			ownerId,
+			onRecordingStateChange,
+			startedAtMs,
+			browser,
+		);
 	}
 }

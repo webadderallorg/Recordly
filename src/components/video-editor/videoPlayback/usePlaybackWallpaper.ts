@@ -155,8 +155,9 @@ export function usePlaybackWallpaper(input: usePlaybackWallpaperInput) {
 					resolvedWallpaper.startsWith("data:")),
 		);
 
+	// At fractional frame sizes, repeating a cover image can sample the opposite edge.
 	const backgroundStyle = isImageUrl
-		? { backgroundImage: `url(${resolvedWallpaper || ""})` }
+		? { backgroundImage: `url(${resolvedWallpaper || ""})`, backgroundRepeat: "no-repeat" }
 		: resolvedWallpaperKind === "video"
 			? {}
 			: { background: resolvedWallpaper || "" };
@@ -168,10 +169,6 @@ export function usePlaybackWallpaper(input: usePlaybackWallpaperInput) {
 	});
 
 	const captionFontFamily = getCaptionFontFamily(autoCaptionSettings);
-
-	// Overscan blurred wallpaper layers so the browser never samples transparent
-	// pixels beyond the preview bounds, which otherwise looks like a vignette.
-	const backgroundBlurOverscan = sceneEffects.backgroundOverscanPx;
 
 	const nativeAspectRatio = (() => {
 		const locked = lockedVideoDimensionsRef.current;
@@ -200,7 +197,6 @@ export function usePlaybackWallpaper(input: usePlaybackWallpaperInput) {
 		backgroundStyle,
 		sceneEffects,
 		captionFontFamily,
-		backgroundBlurOverscan,
 		nativeAspectRatio,
 	};
 }

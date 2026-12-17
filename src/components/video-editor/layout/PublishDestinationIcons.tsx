@@ -1,6 +1,11 @@
 import { motion, type Transition } from "motion/react";
 
-const poseTransition: Transition = { duration: 0.24, ease: "easeOut" };
+import { uiSpring } from "@/lib/uiSpring";
+
+const poseTransition: Transition = {
+	default: uiSpring,
+	opacity: { duration: 0.15, ease: "easeOut" },
+};
 
 export function PublishLinkIcon({ hovered }: { hovered: boolean }) {
 	return (
