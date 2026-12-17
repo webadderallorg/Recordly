@@ -452,12 +452,17 @@ it("uses the signed-in price for checkout and clears it on account switch", asyn
 it.each([
 	1, 3,
 ])("waits for the specific paid order before displaying allocation for %i devices", async (devices) => {
-	const storage = new Map<string, string>();
-	vi.stubGlobal("localStorage", {
-		getItem: (key: string) => storage.get(key),
-		setItem: (key: string, value: string) => storage.set(key, value),
-		removeItem: (key: string) => storage.delete(key),
+	const storage = new Map<string, unknown>();
+	vi.stubGlobal("electronAPI", window.electronAPI);
+	Object.assign(window.electronAPI, {
+		getAppSetting: (key: string) => storage.get(key),
+		setAppSetting: (key: string, value: unknown, expected?: { value: unknown }) => {
+			if (expected) expect(storage.get(key)).toEqual(expected.value);
+			storage.set(key, value);
+			return true;
+		},
 	});
+	vi.stubGlobal("localStorage", undefined);
 	const order = "a".repeat(32);
 	const purchase = { id: order, devices, created: 1797470000, remaining: devices - 1 };
 	const desktopLicense = vi.fn().mockResolvedValue({ state: "active", installation: "12345678" });
@@ -507,10 +512,19 @@ it.each([
 	const manage = renderProvider().children[1];
 	await vi.advanceTimersByTimeAsync(5000);
 	manage.props.close();
-	expect(storage.size).toBe(0);
+	expect([...storage.values()]).toEqual([null]);
+	desktopLicense.mockClear().mockResolvedValueOnce({ state: "inactive", error: "unavailable" });
 	const dialog = renderProvider().children[1];
 	if (devices === 1) expect(dialog).toBeFalsy();
 	else expect(dialog.props.purchase).toEqual(purchase);
+	await vi.advanceTimersByTimeAsync(4999);
+	expect(desktopLicense).toHaveBeenCalledTimes(1);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(desktopLicense).toHaveBeenCalledTimes(2);
+	render();
+	await vi.advanceTimersByTimeAsync(10_000);
+	expect(desktopLicense).toHaveBeenCalledTimes(2);
+	expect(cloudBilling).toHaveBeenCalledTimes(3);
 	state.auth.user = { id: "bob" };
 	expect(renderProvider().children[1]).toBeFalsy();
 });

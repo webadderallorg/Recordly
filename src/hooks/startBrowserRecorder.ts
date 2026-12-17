@@ -235,6 +235,7 @@ export async function startBrowserRecorder(
 		);
 	let recordingStarted = false;
 	let stoppedDuringPreparation = false;
+	let activated = false;
 	const finalize = async () => {
 		const operation = beginAppOperation("recording.browser-finalize");
 		// Also covers MediaRecorder stopping itself after a write/encoder failure.
@@ -244,7 +245,7 @@ export async function startBrowserRecorder(
 		// Also covers a browser recorder that stops itself before its final write.
 		if (!writer.isCancelled) openLoadingEditor();
 		await window.electronAPI
-			.setRecordingState(false, undefined, undefined, streamId)
+			.setRecordingState(false, undefined, undefined, activated ? streamId : undefined)
 			.catch((error) => console.warn("Could not reset recording state", error));
 		cleanupCapturedMedia();
 		if (writer.isCancelled) {
@@ -378,6 +379,7 @@ export async function startBrowserRecorder(
 	webcamTimeOffsetMs.current =
 		webcamStartTime.current === null ? 0 : webcamStartTime.current - clockStartedAt;
 	setRecording(true);
+	activated = true;
 	try {
 		await window.electronAPI?.setRecordingState(
 			true,

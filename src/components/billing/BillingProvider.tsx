@@ -22,6 +22,7 @@ import {
 } from "@/components/video-editor/cloud/endpoint";
 import { subscribeShareCapacityChanges } from "@/components/video-editor/cloud/shareCapacity";
 import { translate } from "@/contexts/I18nContext";
+import { hasElectronAppSettings, loadAppSetting, saveAppSetting } from "@/lib/appSettings";
 import { recoverBillingSession } from "@/lib/auth/recoverBillingSession";
 import {
 	type CloudBillingInterval,
@@ -521,10 +522,13 @@ export function BillingSessionProvider({
 	useEffect(() => {
 		if (!pendingKey) return;
 		try {
-			const record = JSON.parse(localStorage.getItem(pendingKey) ?? "null");
+			const record = hasElectronAppSettings()
+				? loadAppSetting<{ order: string; until: number }>(pendingKey)
+				: JSON.parse(localStorage.getItem(pendingKey) ?? "null");
 			if (
 				isOrder(record?.order) &&
 				Number.isSafeInteger(record.until) &&
+				record.until <= Date.now() + 120_000 &&
 				record.until + 86400000 > Date.now()
 			) {
 				setDesktopCheckout({ owner: accountKey, order: record.order, until: record.until });
@@ -562,16 +566,24 @@ export function BillingSessionProvider({
 				if (cancelled) return;
 				if (response?.purchase) {
 					try {
-						if (
+						if (pendingKey && hasElectronAppSettings()) {
+							// A different window may already have started another checkout.
+							window.electronAPI.setAppSetting(pendingKey, null, {
+								found: true,
+								value: { order, until: end },
+							});
+						} else if (
 							pendingKey &&
 							JSON.parse(localStorage.getItem(pendingKey) ?? "null")?.order === order
-						)
+						) {
 							localStorage.removeItem(pendingKey);
+						}
 					} catch {
 						/* Nothing in storage authorizes a purchase. */
 					}
-					setDesktopCheckout(null);
-					void syncDesktop("sync", undefined, false);
+					// Poll only the license after confirmation, even if the webhook
+					// arrived after the initial checkout deadline.
+					setDesktopCheckout({ owner: accountKey, until: Date.now() + 120_000 });
 					if (response.purchase.remaining > 0) {
 						setPricingOpen(false);
 						setDeviceDialog({ owner: accountKey, purchase: response.purchase });
@@ -593,7 +605,8 @@ export function BillingSessionProvider({
 			}
 			timer = window.setTimeout(poll, 5000);
 		};
-		timer = window.setTimeout(poll, 5000);
+		if (desktopCheckout.order) timer = window.setTimeout(poll, 5000);
+		else void poll();
 		return () => {
 			cancelled = true;
 			window.clearTimeout(timer);
@@ -694,8 +707,10 @@ export function BillingSessionProvider({
 				const pending = { order: result.order, until: Date.now() + 120_000 };
 				setDesktopCheckout({ owner: accountKey, ...pending });
 				try {
-					if (pendingKey && pending.order)
-						localStorage.setItem(pendingKey, JSON.stringify(pending));
+					if (pendingKey && pending.order) {
+						if (hasElectronAppSettings()) saveAppSetting(pendingKey, pending);
+						else localStorage.setItem(pendingKey, JSON.stringify(pending));
+					}
 				} catch {
 					/* Continue polling in memory. */
 				}

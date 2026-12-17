@@ -198,7 +198,8 @@ it("installs Antigravity in an empty profile, rotates its grant and disconnects 
 		Object.assign(app, { isPackaged: true });
 		await mkdir(join(home, ".gemini", "config"), { recursive: true });
 		await writeFile(config, "");
-		const connections = agentConnections(dir, async () => {});
+		const changed = vi.fn();
+		const connections = agentConnections(dir, async () => {}, changed);
 		await connections.init();
 		const action = { client: "antigravity", scope: "read", op: "connect" } as const;
 		const installed = await connections.settings(action);
@@ -212,8 +213,12 @@ it("installs Antigravity in an empty profile, rotates its grant and disconnects 
 		expect((await connections.settings({ ...action, client: "gemini" })).error).toBeUndefined();
 		await writeFile(config, "{}");
 		expect((await connections.settings()).needsRepair).toEqual(["antigravity"]);
+		const duringRotation: (string | undefined)[] = [];
+		changed.mockImplementation(() => duringRotation.push(connections.scopeFor(token)));
 		const repaired = await connections.settings({ ...action, scope: "edit" });
 		expect(repaired.error).toBeUndefined();
+		expect(duringRotation.length).toBeGreaterThan(0);
+		expect(duringRotation.every((scope) => scope === undefined)).toBe(true);
 		expect(repaired.needsRepair).toBeUndefined();
 		expect(connections.scopeFor(token)).toBeUndefined();
 		const custom = await connections.settings({ ...action, scope: "custom:read,export" });

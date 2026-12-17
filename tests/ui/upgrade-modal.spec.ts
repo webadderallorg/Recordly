@@ -270,7 +270,9 @@ for (const width of [1440, 390, 320]) {
 			const desktop = dialog.getByRole("region", { name: "Desktop license" });
 			const cloud = dialog.getByRole("region", { name: "Cloud" });
 			await expect(desktop.getByText("$69", { exact: true })).toHaveCount(1);
-			await expect(desktop.getByRole("button", { name: "Not yet available" })).toBeDisabled();
+			await expect(
+				desktop.getByRole("button", { name: "Retry loading pricing" }),
+			).toBeEnabled();
 			const caption = desktop.getByText("One-time payment", { exact: true });
 			await expect(caption).toBeVisible();
 			const slider = desktop.getByRole("slider");
@@ -302,7 +304,7 @@ test("sends the selected desktop quote without starting a subscription", async (
 	const slider = desktop.getByRole("slider");
 	await slider.press("ArrowRight");
 	await slider.press("ArrowRight");
-	await desktop.getByRole("button", { name: "Buy once" }).click();
+	await desktop.getByRole("button", { name: "Buy now" }).click();
 	await expect(page.locator("html")).toHaveAttribute("data-billing-action", "desktop");
 	await expect(page.locator("html")).toHaveAttribute(
 		"data-purchase",

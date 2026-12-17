@@ -186,7 +186,7 @@ export function canSaveRetainedProject(frame: Electron.WebFrameMain | null, path
 	return Boolean(frame && retainedEditor?.frame === frame && retainedEditor.path === path);
 }
 export function setCurrentProjectPath(v: string | null) {
-	if (v) retainedEditor = undefined;
+	if (v && v !== retainedEditor?.path) retainedEditor = undefined;
 	if (currentProjectPath !== v) currentProjectContextVersion++;
 	currentProjectPath = v;
 }
