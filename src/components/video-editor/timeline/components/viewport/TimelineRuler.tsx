@@ -23,7 +23,7 @@ export default function TimelineRuler({ videoDurationMs }: { videoDurationMs: nu
 		<div
 			aria-hidden="true"
 			data-testid="timeline-ruler"
-			className="pointer-events-none relative shrink-0 opacity-0 transition-[opacity,translate] duration-300 ease-in-out pointer-fine:group-hover/timeline:opacity-100 pointer-fine:group-hover/timeline:duration-250 pointer-fine:group-hover/timeline:ease-[cubic-bezier(0.23,1,0.32,1)] motion-safe:translate-y-0.5 motion-safe:pointer-fine:group-hover/timeline:translate-y-0"
+			className="pointer-events-none relative shrink-0 opacity-0 motion-safe:[transition:opacity_var(--ui-feedback),translate_var(--ui-spring,250ms_ease-out)] pointer-fine:group-hover/timeline:opacity-100 motion-safe:translate-y-0.5 motion-safe:pointer-fine:group-hover/timeline:translate-y-0"
 			style={{ height: TIMELINE_AXIS_HEIGHT_PX, marginInlineStart: sidebarWidth }}
 		>
 			{Array.from({ length: tickCount }, (_, index) => {

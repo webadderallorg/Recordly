@@ -2,15 +2,24 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 import { queueProjectWrite } from "./atomicSave";
+import { withProjectAccess } from "./projectAccess";
 import { removeThumbnail } from "./thumbnailOwnership";
 
-type RecoveryPaths = string | string[];
+type ProjectSidecar = string | string[] | { paths: string[]; kind: "preview" | "checkpoint" };
+
+function sidecarGroup(value: ProjectSidecar) {
+	return typeof value === "string"
+		? { paths: [value], kind: "recovery" as const }
+		: Array.isArray(value)
+			? { paths: value, kind: "recovery" as const }
+			: value;
+}
 
 export async function renameLibraryProject(
 	source: string,
 	name: string,
 	allowedPaths: string[],
-	recoveryPaths: (path: string) => RecoveryPaths[] | Promise<RecoveryPaths[]>,
+	sidecars: (path: string) => ProjectSidecar[] | Promise<ProjectSidecar[]>,
 	previewPaths?: (path: string) => string[] | Promise<string[]>,
 ) {
 	if (!allowedPaths.includes(source)) throw new Error("Project is not in the library");
@@ -28,54 +37,96 @@ export async function renameLibraryProject(
 	if (target === source) return target;
 	// A concurrent autosave replaces the source atomically. Keep its timestamp,
 	// contents and removal in the same queue as those replacements.
-	await queueProjectWrite(source, async () => {
-		const previous = (await recoveryPaths(source)).map((group) => [group].flat());
-		const next = (await recoveryPaths(target)).map((group) => [group].flat());
-		await moveProject(source, target, previous, next);
-	});
-
-	// A rename is already committed before doing any disposable preview work.
-	// An offline cache or failed move must never be reported as a project failure.
+	await queueProjectWrite(source, () =>
+		withProjectAccess("rename", target, () => moveProject(source, target, sidecars)),
+	);
 	if (previewPaths) await movePreviews(source, target, previewPaths).catch(() => undefined);
 	return target;
 }
 
-async function moveProject(source: string, target: string, previous: string[][], next: string[][]) {
+async function moveProject(
+	source: string,
+	target: string,
+	sidecars: (path: string) => ProjectSidecar[] | Promise<ProjectSidecar[]>,
+) {
 	// Exclusive creation prevents a rename from overwriting another project.
 	const copiedMtime = await linkOrCopyExclusive(source, target);
 	const copied: string[] = [];
+	let checkpoint: { from: string; to: string } | undefined;
 	try {
+		// Preview freshness compares the document and thumbnail timestamps.
 		if (copiedMtime !== undefined) await fs.utimes(target, new Date(), copiedMtime / 1000);
+		const previous = (await sidecars(source)).map(sidecarGroup);
+		const next = (await sidecars(target)).map(sidecarGroup);
 		for (let i = 0; i < previous.length; i++) {
 			let existing: { path: string; contents: Buffer; modifiedAt: number } | undefined;
-			for (const candidate of previous[i]) {
+			for (const candidate of previous[i].paths) {
 				try {
 					const contents = await fs.readFile(candidate);
 					const modifiedAt = (await fs.stat(candidate)).mtimeMs;
-					if (existing && !contents.equals(existing.contents))
+					if (
+						existing &&
+						previous[i].kind !== "preview" &&
+						!contents.equals(existing.contents)
+					) {
 						throw new Error(
 							"Project recovery files conflict. Save the project before renaming it.",
 						);
-					existing ??= { path: candidate, contents, modifiedAt };
+					}
+					// Previews are disposable cached alternatives, not distinct recovery generations.
+					// Prefer the newest; equal timestamps retain the managed-first ordering.
+					if (
+						!existing ||
+						(previous[i].kind === "preview" && modifiedAt > existing.modifiedAt)
+					) {
+						existing = { path: candidate, contents, modifiedAt };
+					}
 				} catch (error) {
 					if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 				}
 			}
+			if (next[i].kind === "checkpoint") {
+				// Exclusive creation proved the destination had no live project.
+				// Detach any orphan identity without deleting its checkpoint data.
+				await fs.rm(next[i].paths[0], { force: true });
+			}
+			if (previous[i].kind === "preview" && next[i].kind === "preview") {
+				// The primary target was absent before exclusive creation. Its old previews
+				// are orphaned caches; unlink them without following possible symlinks.
+				for (const preview of next[i].paths) await fs.rm(preview, { force: true });
+			}
 			if (!existing) continue;
-			const destination = next[i][0];
-			await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
-			await fs.copyFile(existing.path, destination, fs.constants.COPYFILE_EXCL);
-			copied.push(destination);
-			await fs.utimes(destination, new Date(), existing.modifiedAt / 1000);
+			await fs.mkdir(path.dirname(next[i].paths[0]), { recursive: true, mode: 0o700 });
+			if (next[i].kind === "checkpoint") {
+				checkpoint = { from: existing.path, to: next[i].paths[0] };
+				continue;
+			}
+			await fs.copyFile(existing.path, next[i].paths[0], fs.constants.COPYFILE_EXCL);
+			copied.push(next[i].paths[0]);
+			// Renaming must not make an obsolete cached frame appear newer than the document.
+			await fs.utimes(next[i].paths[0], new Date(), existing.modifiedAt / 1000);
 		}
-		await fs.unlink(source);
+		// Transfer identity only after all other fallible copies have completed.
+		if (checkpoint) await fs.rename(checkpoint.from, checkpoint.to);
+		try {
+			await fs.unlink(source);
+		} catch (error) {
+			if (checkpoint) {
+				await fs.rename(checkpoint.to, checkpoint.from);
+			}
+			throw error;
+		}
 	} catch (error) {
 		await Promise.all([target, ...copied].map((file) => fs.rm(file, { force: true })));
 		throw error;
 	}
+	// Auxiliary files can be cleaned up independently once the project has moved.
 	await Promise.all(
-		previous.flat().map((file) => fs.rm(file, { force: true }).catch(() => undefined)),
+		(await sidecars(source))
+			.flatMap((value) => sidecarGroup(value).paths)
+			.map((file) => fs.rm(file, { force: true }).catch(() => undefined)),
 	);
+	return target;
 }
 
 async function movePreviews(

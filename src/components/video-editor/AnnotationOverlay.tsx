@@ -4,6 +4,7 @@ import { useScopedT } from "@/contexts/I18nContext";
 import { getSquircleCssRadius } from "@/lib/geometry/squircle";
 import { cn } from "@/lib/utils";
 import { getArrowComponent } from "./ArrowSvgs";
+import type { resolveAnnotationMotion } from "./annotationMotion";
 import { type AnnotationRegion, BASE_PREVIEW_WIDTH, BLUR_ANNOTATION_STRENGTH } from "./types";
 
 type Rect = {
@@ -21,6 +22,7 @@ type SceneTransform = {
 
 interface AnnotationOverlayProps {
 	annotation: AnnotationRegion;
+	pose?: ReturnType<typeof resolveAnnotationMotion>;
 	isSelected: boolean;
 	containerWidth: number;
 	containerHeight: number;
@@ -48,6 +50,7 @@ function positivePercent(value: number) {
 /** Render an annotation in preview space with editor drag and resize controls. */
 export function AnnotationOverlay({
 	annotation,
+	pose,
 	isSelected,
 	containerWidth,
 	containerHeight,
@@ -68,8 +71,9 @@ export function AnnotationOverlay({
 		recordingRect.width > 0 && recordingRect.height > 0
 			? recordingRect
 			: { x: 0, y: 0, width: containerWidth, height: containerHeight };
-	const sceneX = safeRecordingRect.x + (annotation.position.x / 100) * safeRecordingRect.width;
-	const sceneY = safeRecordingRect.y + (annotation.position.y / 100) * safeRecordingRect.height;
+	const position = pose ?? annotation.position;
+	const sceneX = safeRecordingRect.x + (position.x / 100) * safeRecordingRect.width;
+	const sceneY = safeRecordingRect.y + (position.y / 100) * safeRecordingRect.height;
 	const sceneWidth = (annotation.size.width / 100) * safeRecordingRect.width;
 	const sceneHeight = (annotation.size.height / 100) * safeRecordingRect.height;
 	const x = sceneX * sceneTransform.scale + sceneTransform.x;
@@ -136,10 +140,12 @@ export function AnnotationOverlay({
 			position: {
 				x:
 					((nextSceneX - safeRecordingRect.x) / Math.max(1, safeRecordingRect.width)) *
-					100,
+						100 -
+					(position.x - annotation.position.x),
 				y:
 					((nextSceneY - safeRecordingRect.y) / Math.max(1, safeRecordingRect.height)) *
-					100,
+						100 -
+					(position.y - annotation.position.y),
 			},
 			size: {
 				width: positivePercent(
@@ -283,17 +289,18 @@ export function AnnotationOverlay({
 		}
 	};
 
+	const hidden = pose?.opacity === 0 && !isSelected;
 	return (
 		<Rnd
 			ref={rndRef}
-			tabIndex={0}
+			tabIndex={hidden ? -1 : 0}
 			aria-label={
 				annotation.type === "text"
 					? te("textAnnotation", "Text annotation")
 					: te("annotation", "Annotation")
 			}
 			onDoubleClick={beginTextEdit}
-			disableDragging={isEditing}
+			disableDragging={isEditing || annotation.motion?.anchor === "cursor"}
 			cancel="textarea"
 			data-annotation-id={annotation.id}
 			position={{ x, y }}
@@ -342,7 +349,7 @@ export function AnnotationOverlay({
 			)}
 			style={{
 				zIndex: isSelectedBoost ? zIndex + 1000 : zIndex, // Boost selected annotation to ensure it's on top
-				pointerEvents: "auto",
+				pointerEvents: hidden ? "none" : "auto",
 				// Selection chrome must not shrink or tint the pixels being censored.
 				outline: isSelected ? "2px solid rgba(37, 99, 235, 0.8)" : "none",
 				backgroundColor:
@@ -421,6 +428,15 @@ export function AnnotationOverlay({
 			}}
 		>
 			<div
+				style={
+					pose
+						? {
+								opacity: pose.opacity,
+								transform:
+									"rotate(" + pose.rotation + "deg) scale(" + pose.scale + ")",
+							}
+						: undefined
+				}
 				className={cn(
 					"w-full h-full",
 					annotation.type !== "blur" && "rounded-lg",

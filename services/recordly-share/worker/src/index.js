@@ -7,9 +7,9 @@ import { handleRequest } from "./router.js";
 import { ensureSchema } from "./schema.js";
 
 export default {
-	async fetch(request, env) {
+	async fetch(request, env, ctx) {
 		try {
-			return await handleRequest(request, env);
+			return await handleRequest(request, env, ctx);
 		} catch (e) {
 			if (e.message === "BODY_TOO_LARGE")
 				return errorResponse("Request body is too large", 413);

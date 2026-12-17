@@ -1,28 +1,34 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
+import { Heart } from "@/components/ui/icons";
 import { ColorBackgroundPicker } from "@/components/video-editor/ColorBackgroundPicker";
 import { GradientPicker } from "@/components/video-editor/GradientPicker";
+import {
+	wallpaperGalleryScrollerClassName,
+	wallpaperGridLayout,
+} from "@/components/video-editor/WallpaperGlassGrid";
 import { WallpaperGrid } from "@/components/video-editor/WallpaperGrid";
-import { DESKTOP_WALLPAPER } from "@/lib/desktopWallpaper";
-import { isVideoWallpaperSource } from "@/lib/wallpapers";
 import { WALLPAPER_UPLOAD_ACCEPT } from "@/lib/wallpaperUpload";
-import { loadEditorPreferences } from "../editorPreferences";
-
-import { colorPalette, GRADIENTS, isHexWallpaper } from "./backgroundPresets";
-import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
+import { type BackgroundTab, colorPalette, GRADIENTS } from "./backgroundPresets";
+import { CommonsWallpaperCredit } from "./CommonsWallpaperCredit";
+import type { SettingsPanelProps } from "./settingsPanelProps";
 import type { useBackgroundSettings } from "./useBackgroundSettings";
-import { useScrollFade } from "./useScrollFade";
+import { useScrollableOverflow } from "./useScrollFade";
 import { useSettingsTranslations } from "./useSettingsTranslations";
+import { WebWallpaperSearch } from "./WebWallpaperSearch";
 
-export const backgroundSettingsKeys = ["onWallpaperChange"] as const;
-type Props = Pick<ResolvedSettingsPanelProps, (typeof backgroundSettingsKeys)[number]> & {
+type Props = {
+	wallpaperAccess?: SettingsPanelProps["wallpaperAccess"];
+	accountId?: string;
 	background: ReturnType<typeof useBackgroundSettings>;
 };
-export function BackgroundSettings(props: Props) {
-	const { onWallpaperChange } = props;
+
+// Reserve five rows regardless of how many wallpapers the current tab contains.
+const gallerySlots = 25;
+
+export function BackgroundSettings({ background, wallpaperAccess, accountId }: Props) {
 	const [gradientOpen, setGradientOpen] = useState(false);
-	const [swatchRevision, setSwatchRevision] = useState(0);
-	const refreshCustomSwatches = () => setSwatchRevision((revision) => revision + 1);
 	const { tSettings, t } = useSettingsTranslations();
 	const {
 		backgroundTab,
@@ -32,103 +38,166 @@ export function BackgroundSettings(props: Props) {
 		handleVideoUpload,
 		handleRemoveCustomImage,
 		getWallpaperTileState,
-		customImages,
+		isFavorite,
+		toggleFavorite,
+		learnWallpaperInterest,
+		feedTopics,
+		toggleUnsplashFavorite,
+		applyUnsplashWallpaper,
+		selectWallpaper,
+		selectedUnsplash,
+		selectedCommons,
 		imageWallpaperTiles,
 		videoWallpaperTiles,
+		savedTiles,
 		selected,
 		wallpaperTileClass,
-	} = props.background;
+	} = background;
 	const galleryRef = useRef<HTMLDivElement>(null);
-	const galleryFade = useScrollFade(galleryRef, backgroundTab);
-	// Reserve the same gallery footprint for every tab without mounting hidden media.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: refresh saved custom swatches on tab/selection/custom list changes, not every playback tick.
-	const preferences = useMemo(
-		() => loadEditorPreferences(),
-		[backgroundTab, selected, swatchRevision],
-	);
-	const colors = new Set(
-		[
-			...colorPalette,
-			...preferences.customColors,
-			...(isHexWallpaper(selected) ? [selected] : []),
-		].map((color) => color.toLowerCase()),
-	);
-	const extraGradient =
-		(selected.startsWith("linear-gradient(") || selected.startsWith("radial-gradient(")) &&
-		!GRADIENTS.includes(selected) &&
-		!preferences.customGradients.includes(selected)
-			? 1
-			: 0;
-	const gallerySlots = Math.max(
-		1 +
-			imageWallpaperTiles.length +
-			customImages.filter((url) => !isVideoWallpaperSource(url)).length,
-		1 + videoWallpaperTiles.length + customImages.filter(isVideoWallpaperSource).length,
-		1 + colors.size + GRADIENTS.length + preferences.customGradients.length + extraGradient,
-	);
-	return (
-		<div className="space-y-5">
-			<div className="w-full">
-				<ChoiceGroup
-					type="single"
-					value={backgroundTab}
-					onValueChange={(value) => {
-						if (value) {
-							setBackgroundTab(value as typeof backgroundTab);
-						}
-					}}
-					aria-label={tSettings("background.title", "Background type")}
-					className="grid w-full grid-cols-3 gap-2"
-				>
-					{(
-						[
-							{ value: "image", label: tSettings("background.image") },
-							{ value: "video", label: tSettings("background.video", "Video") },
-							{ value: "colors", label: t("capture.colors") },
-						] as const
-					).map((option) => (
-						<ChoiceItem
-							key={option.value}
-							value={option.value}
-							className="flex-1 min-w-0 px-2"
-						>
-							{option.label}
-						</ChoiceItem>
-					))}
-				</ChoiceGroup>
+	const galleryOverflows = useScrollableOverflow(galleryRef, backgroundTab);
+	const savedLabel = tSettings("background.savedWallpapers", "Saved");
+	const imageTab = backgroundTab === "image";
+	const savedTab = backgroundTab === "saved";
+	const activeTiles = imageTab
+		? imageWallpaperTiles
+		: savedTab
+			? savedTiles
+			: videoWallpaperTiles;
 
-				<input
-					type="file"
-					ref={fileInputRef}
-					onChange={handleImageUpload}
-					accept={WALLPAPER_UPLOAD_ACCEPT}
-					className="hidden"
-				/>
-				<div className="grid pt-4 overflow-hidden" data-testid="background-slider">
-					<div
-						aria-hidden="true"
-						className="invisible pointer-events-none grid max-h-64 grid-cols-5 gap-2 overflow-hidden [grid-area:1/1]"
+	return (
+		<div className="min-w-0 w-full">
+			<ChoiceGroup
+				type="single"
+				value={backgroundTab}
+				onValueChange={(value) => setBackgroundTab(value as BackgroundTab)}
+				aria-label={tSettings("background.title", "Background type")}
+				className="custom-scrollbar flex min-w-0 w-full flex-nowrap gap-2 overflow-x-auto overscroll-x-contain pb-1"
+			>
+				<ChoiceItem
+					value="saved"
+					aria-label={savedLabel}
+					title={savedLabel}
+					className="shrink-0 px-2.5"
+				>
+					<span title={savedLabel}>
+						<Heart className="size-4" weight="fill" aria-hidden="true" />
+					</span>
+				</ChoiceItem>
+				{(
+					[
+						{ value: "image", label: tSettings("background.image") },
+						{ value: "video", label: tSettings("background.video", "Video") },
+						{ value: "colors", label: t("capture.colors") },
+						{ value: "web", label: tSettings("background.web", "Web") },
+					] as const
+				).map((option) => (
+					<ChoiceItem
+						key={option.value}
+						value={option.value}
+						className="shrink-0 grow whitespace-nowrap px-2.5"
 					>
-						{Array.from({ length: gallerySlots }, (_, slot) => (
-							<div key={slot} className="aspect-[4/3]" />
-						))}
-					</div>
-					<div
-						key={backgroundTab}
-						ref={galleryRef}
-						data-background-scroller={backgroundTab}
-						data-scroll-shadow-mode={galleryFade}
-						className="min-w-0 max-h-64 self-start overflow-y-auto overscroll-contain [grid-area:1/1] scroll-shadow scroll-shadow--vertical scroll-shadow--fade scroll-shadow--hide-scrollbar [--scroll-shadow-size:12px]"
-					>
+						{option.label}
+					</ChoiceItem>
+				))}
+			</ChoiceGroup>
+
+			<input
+				type="file"
+				ref={fileInputRef}
+				onChange={handleImageUpload}
+				accept={WALLPAPER_UPLOAD_ACCEPT}
+				className="hidden"
+			/>
+
+			<div className="relative mt-3" data-testid="background-slider">
+				<div
+					aria-hidden="true"
+					className={`${wallpaperGridLayout} invisible pointer-events-none py-1`}
+				>
+					{Array.from({ length: gallerySlots }, (_, slot) => (
+						<div key={slot} className="aspect-[4/3]" />
+					))}
+				</div>
+				<div className="absolute inset-0 flex min-h-0 min-w-0 flex-col gap-2">
+					{wallpaperAccess?.token && accountId ? (
+						<WebWallpaperSearch
+							key={accountId}
+							token={wallpaperAccess.token}
+							active={backgroundTab === "web"}
+							selectedId={selectedUnsplash?.id}
+							isFavorite={isFavorite}
+							feedTopics={feedTopics}
+							onSearch={(term) => learnWallpaperInterest(term, "search")}
+							onSelect={(photo, term) => void applyUnsplashWallpaper(photo, term)}
+							onFavorite={(photo, term) => void toggleUnsplashFavorite(photo, term)}
+						/>
+					) : (
+						backgroundTab === "web" && (
+							<div
+								data-background-panel="web"
+								className="flex flex-1 flex-col items-center justify-center gap-2 px-2 text-center"
+							>
+								<Button
+									size="sm"
+									variant="secondary"
+									className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-balance"
+									onPress={wallpaperAccess?.onSignIn}
+								>
+									{tSettings(
+										"background.wallpaperSignIn",
+										"Sign in to search for backgrounds",
+									)}
+								</Button>
+								<p className="max-w-60 text-balance text-xs leading-4 text-muted-foreground">
+									{tSettings(
+										"background.wallpaperBetaNotice",
+										"This feature is in beta; uninterrupted access not guaranteed.",
+									)}
+								</p>
+							</div>
+						)
+					)}
+					{backgroundTab !== "web" && (
 						<div
-							data-background-panel={backgroundTab}
-							className="editor-section-enter min-w-0"
+							key={backgroundTab}
+							ref={galleryRef}
+							data-background-scroller={backgroundTab}
+							data-overflow={galleryOverflows || undefined}
+							className={wallpaperGalleryScrollerClassName}
 						>
-							{backgroundTab === "image" || backgroundTab === "video" ? (
-								<>
+							<div
+								data-background-panel={backgroundTab}
+								className="motion-enter min-w-0"
+							>
+								{backgroundTab === "colors" ? (
+									<ColorBackgroundPicker
+										value={selected}
+										presets={colorPalette}
+										tileClassName={wallpaperTileClass}
+										onChange={selectWallpaper}
+										onCreateGradient={() => setGradientOpen(true)}
+									>
+										<GradientPicker
+											value={selected}
+											presets={GRADIENTS}
+											tileClassName={wallpaperTileClass}
+											onChange={selectWallpaper}
+											embedded
+											open={gradientOpen}
+											onOpenChange={setGradientOpen}
+										/>
+									</ColorBackgroundPicker>
+								) : savedTab && savedTiles.length === 0 ? (
+									<p className="py-2 text-xs text-muted-foreground">
+										{tSettings(
+											"background.savedWallpapersEmpty",
+											"Favorite a wallpaper to find it here.",
+										)}
+									</p>
+								) : (
 									<WallpaperGrid
 										addLabel={
-											backgroundTab === "image"
+											imageTab
 												? tSettings(
 														"background.addWallpaper",
 														"Add wallpaper",
@@ -139,72 +208,26 @@ export function BackgroundSettings(props: Props) {
 													)
 										}
 										onAdd={
-											backgroundTab === "image"
-												? () => fileInputRef.current?.click()
-												: handleVideoUpload
+											savedTab
+												? undefined
+												: imageTab
+													? () => fileInputRef.current?.click()
+													: handleVideoUpload
 										}
-										onSelect={onWallpaperChange}
-										onRemove={handleRemoveCustomImage}
+										onSelect={selectWallpaper}
+										onRemove={savedTab ? undefined : handleRemoveCustomImage}
 										isSelected={getWallpaperTileState}
-										items={[
-											...(backgroundTab === "image"
-												? imageWallpaperTiles.filter(
-														(tile) =>
-															tile.key ===
-															`builtin/${DESKTOP_WALLPAPER}`,
-													)
-												: []),
-											...customImages
-												.filter(
-													(url) =>
-														isVideoWallpaperSource(url) ===
-														(backgroundTab === "video"),
-												)
-												.map((url, index) => ({
-													key: `custom-${index}`,
-													value: url,
-													previewUrl: url,
-													label: isVideoWallpaperSource(url)
-														? (url.split(/[\\/]/).pop() ??
-															"Custom video wallpaper")
-														: `${tSettings("background.customWallpaper", "Custom wallpaper")} ${index + 1}`,
-													removable: true,
-												})),
-											...(backgroundTab === "image"
-												? imageWallpaperTiles.filter(
-														(tile) =>
-															tile.key !==
-															`builtin/${DESKTOP_WALLPAPER}`,
-													)
-												: videoWallpaperTiles),
-										]}
+										isFavorite={isFavorite}
+										onFavorite={toggleFavorite}
+										items={activeTiles}
 									/>
-								</>
-							) : (
-								<ColorBackgroundPicker
-									value={selected}
-									presets={colorPalette}
-									tileClassName={wallpaperTileClass}
-									onChange={onWallpaperChange}
-									onCreateGradient={() => setGradientOpen(true)}
-									onCustomChange={refreshCustomSwatches}
-								>
-									<GradientPicker
-										value={selected}
-										presets={GRADIENTS}
-										tileClassName={wallpaperTileClass}
-										onChange={onWallpaperChange}
-										embedded
-										onCustomChange={refreshCustomSwatches}
-										open={gradientOpen}
-										onOpenChange={setGradientOpen}
-									/>
-								</ColorBackgroundPicker>
-							)}
+								)}
+							</div>
 						</div>
-					</div>
+					)}
 				</div>
 			</div>
+			{selectedCommons && <CommonsWallpaperCredit wallpaper={selectedCommons} />}
 		</div>
 	);
 }

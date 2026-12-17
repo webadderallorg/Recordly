@@ -65,7 +65,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
 	});
 }
 
-for (const width of [1440, 800]) {
+for (const width of [1440, 1060, 800]) {
 	test(`Home bootstrap, React skeleton and loaded frame align at ${width}px`, async ({
 		page,
 	}) => {
@@ -73,6 +73,18 @@ for (const width of [1440, 800]) {
 		await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
 		await installDesktopBridgeOverrides(page, () => {
 			window.electronAPI.getEditorStartupView = () => "home";
+			window.electronAPI.listProjectFiles = async () => ({
+				success: true,
+				projects: [],
+				entries: Array.from({ length: 4 }, (_, index) => ({
+					path: `/projects/demo-${index}.recordly`,
+					name: `Demo ${index}`,
+					updatedAt: 1759000000000,
+					thumbnailPath: `${location.origin}/tests/ui/fixtures/recording-thumbnail.jpg`,
+					isCurrent: false,
+					isInProjectsDirectory: true,
+				})),
+			});
 			window.electronAPI.getCurrentUpdateToastPayload = async () => null;
 		});
 		let releaseHomeModule!: () => void;
@@ -89,6 +101,10 @@ for (const width of [1440, 800]) {
 			header: await page.locator(".boot-home .boot-header").boundingBox(),
 			sidebar: await page.locator(".boot-home-sidebar").boundingBox(),
 			panel: await page.locator(".boot-home-panel").boundingBox(),
+			navigation: await page.locator(".boot-home-nav").boundingBox(),
+			toolbar: await page.locator(".boot-home-toolbar").boundingBox(),
+			firstCard: await page.locator(".boot-home-grid > div").first().boundingBox(),
+			lastCard: await page.locator(".boot-home-grid > div").last().boundingBox(),
 		};
 		await page.unroute("**/src/main.tsx*");
 		await page.reload({ waitUntil: "domcontentloaded" });
@@ -98,18 +114,41 @@ for (const width of [1440, 800]) {
 			header: await page.locator(".app-frame-header").boundingBox(),
 			sidebar: await page.locator("[data-loading-home-sidebar]").boundingBox(),
 			panel: await page.locator("[data-loading-home-panel]").boundingBox(),
+			navigation: await page.locator("[data-loading-home-sidebar] nav").boundingBox(),
+			toolbar: await page.locator("[data-loading-home-panel] header").boundingBox(),
+			firstCard: await page
+				.locator("[data-loading-home-panel] .grid > div")
+				.first()
+				.boundingBox(),
+			lastCard: await page
+				.locator("[data-loading-home-panel] .grid > div")
+				.last()
+				.boundingBox(),
 		};
 		releaseHomeModule();
 		const dashboard = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 		await expect(dashboard).toBeVisible();
+		await expect(dashboard.locator("main ul > li")).toHaveCount(4);
 		const live = {
 			header: await dashboard.locator(".app-frame-header").boundingBox(),
 			sidebar: await dashboard
 				.getByRole("complementary", { name: "Library navigation" })
 				.boundingBox(),
 			panel: await dashboard.locator(".app-frame-surface").boundingBox(),
+			navigation: await dashboard.locator("aside nav").boundingBox(),
+			toolbar: await dashboard.locator(".app-frame-surface header").boundingBox(),
+			firstCard: await dashboard.locator("main ul > li").first().boundingBox(),
+			lastCard: await dashboard.locator("main ul > li").last().boundingBox(),
 		};
-		for (const region of ["header", "sidebar", "panel"] as const) {
+		for (const region of [
+			"header",
+			"sidebar",
+			"panel",
+			"navigation",
+			"toolbar",
+			"firstCard",
+			"lastCard",
+		] as const) {
 			for (const dimension of ["x", "y", "width", "height"] as const) {
 				for (const placeholder of [bootstrap, skeleton]) {
 					expect(

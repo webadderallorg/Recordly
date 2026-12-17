@@ -161,6 +161,7 @@ export function useEditorProjectController(input: Input) {
 		captureSourceKind: input.captureSourceKind,
 	});
 	const autoCaption = useAutoCaptionController({
+		projectPath: input.project.currentProjectPath,
 		t: input.t,
 		videoPath: input.videoPath,
 		setVideoPath: input.setVideoPath,

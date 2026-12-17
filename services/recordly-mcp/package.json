@@ -1,0 +1,16 @@
+{
+	"name": "recordly-mcp",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"@modelcontextprotocol/sdk": "1.32.2",
+		"zod": "4.6.7"
+	},
+	"scripts": {
+		"start": "node server.mjs",
+		"test": "node --test"
+	},
+	"engines": {
+		"node": ">=22"
+	}
+}

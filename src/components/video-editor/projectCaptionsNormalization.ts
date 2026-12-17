@@ -1,4 +1,5 @@
 import { getCaptionPreset } from "./captionPresets";
+import { validTrack } from "./captionTracks";
 import type { ProjectEditorState } from "./projectPersistenceTypes";
 import { clamp, isFiniteNumber, normalizeAutoCaptionAnimation } from "./projectPersistenceUtils";
 import {
@@ -9,6 +10,32 @@ import {
 	getDefaultCaptionFontFamily,
 } from "./types";
 
+function normalizeWords(words: CaptionCueWord[] | undefined, startMs: number, endMs: number) {
+	return Array.isArray(words)
+		? words
+				.filter((word): word is CaptionCueWord =>
+					Boolean(word && typeof word.text === "string"),
+				)
+				.map((word) => {
+					const rawWordStart = isFiniteNumber(word.startMs)
+						? Math.round(word.startMs)
+						: startMs;
+					const rawWordEnd = isFiniteNumber(word.endMs)
+						? Math.round(word.endMs)
+						: rawWordStart + 1;
+					const normalizedWordStart = clamp(rawWordStart, startMs, endMs - 1);
+					const normalizedWordEnd = clamp(rawWordEnd, normalizedWordStart + 1, endMs);
+
+					return {
+						text: word.text.trim(),
+						startMs: normalizedWordStart,
+						endMs: normalizedWordEnd,
+						...(word.leadingSpace ? { leadingSpace: true } : {}),
+					};
+				})
+				.filter((word) => word.text.length > 0)
+		: undefined;
+}
 export function normalizeProjectCaptions(editor: Partial<ProjectEditorState>) {
 	const normalizedAutoCaptions: CaptionCue[] = Array.isArray(
 		(editor as Partial<ProjectEditorState>).autoCaptions,
@@ -22,41 +49,34 @@ export function normalizeProjectCaptions(editor: Partial<ProjectEditorState>) {
 						: rawStart + 1000;
 					const startMs = Math.max(0, Math.min(rawStart, rawEnd));
 					const endMs = Math.max(startMs + 1, rawEnd);
-					const words: CaptionCueWord[] | undefined = Array.isArray(cue.words)
-						? cue.words
-								.filter((word): word is CaptionCueWord =>
-									Boolean(word && typeof word.text === "string"),
+					const words = normalizeWords(cue.words, startMs, endMs);
+					const language = validTrack(cue.language) ? cue.language : "original";
+					const seen = new Set([language]);
+					const alternates = Array.isArray(cue.alternates)
+						? cue.alternates.flatMap((track) => {
+								if (
+									!validTrack(track?.language) ||
+									seen.has(track.language) ||
+									typeof track.text !== "string" ||
+									!track.text.trim()
 								)
-								.map((word) => {
-									const rawWordStart = isFiniteNumber(word.startMs)
-										? Math.round(word.startMs)
-										: startMs;
-									const rawWordEnd = isFiniteNumber(word.endMs)
-										? Math.round(word.endMs)
-										: rawWordStart + 1;
-									const normalizedWordStart = clamp(
-										rawWordStart,
-										startMs,
-										endMs - 1,
-									);
-									const normalizedWordEnd = clamp(
-										rawWordEnd,
-										normalizedWordStart + 1,
-										endMs,
-									);
-
-									return {
-										text: word.text.trim(),
-										startMs: normalizedWordStart,
-										endMs: normalizedWordEnd,
-										...(word.leadingSpace ? { leadingSpace: true } : {}),
-									};
-								})
-								.filter((word) => word.text.length > 0)
-						: undefined;
-
+									return [];
+								seen.add(track.language);
+								const words = normalizeWords(track.words, startMs, endMs);
+								return [
+									{
+										language: track.language,
+										text: track.text.trim(),
+										...(words?.length ? { words } : {}),
+									},
+								];
+							})
+						: [];
 					return {
 						id: cue.id,
+						...(alternates.length && seen.has("original")
+							? { language, alternates }
+							: {}),
 						startMs,
 						endMs,
 						text: typeof cue.text === "string" ? cue.text.trim() : "",

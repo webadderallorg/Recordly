@@ -35,7 +35,7 @@ export function RawThumbnail({ entry, active }: { entry: RecordingLibraryEntry; 
 		const timer = window.setTimeout(() => {
 			element.currentTime = 0;
 			void element.play().catch(() => undefined);
-		}, 300);
+		}, 600);
 		const stop = () => {
 			if (document.hidden) element.pause();
 		};

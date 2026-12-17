@@ -22,8 +22,13 @@ vi.mock("../diagnostics", () => ({ validateRecordedVideo: mocks.validate }));
 vi.mock("../mac", () => ({ finalizeStoredVideo: mocks.finalize }));
 vi.mock("../webmDuration", () => ({ finishWebmRecording: mocks.finish }));
 
+vi.mock("../../cursor/telemetry", () => ({ persistCursorSnapshot: vi.fn() }));
+
+import { persistCursorSnapshot } from "../../cursor/telemetry";
+import { RecordingFileStreams } from "../recordingFileStreams";
 import { registerRecordingFiles } from "./recordingFiles";
 
+let streams: RecordingFileStreams;
 let invoke: Parameters<typeof ipcMain.handle>[1];
 beforeEach(async () => {
 	vi.clearAllMocks();
@@ -38,7 +43,8 @@ beforeEach(async () => {
 		.mockImplementation(async (source) => ({ success: true, path: source }));
 	vi.spyOn(console, "warn").mockImplementation(() => {});
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	registerRecordingFiles();
+	streams = new RecordingFileStreams();
+	registerRecordingFiles(streams);
 	invoke = new Map(vi.mocked(ipcMain.handle).mock.calls).get("store-recorded-video")!;
 });
 afterEach(async () => {
@@ -85,7 +91,7 @@ it.each([
 		path: screenPath,
 	});
 	expect(mocks.validate).toHaveBeenCalledExactlyOnceWith(webcamPath);
-	expect(mocks.finalize).toHaveBeenCalledExactlyOnceWith(screenPath);
+	expect(mocks.finalize).toHaveBeenCalledExactlyOnceWith(screenPath, []);
 	expect(mocks.approve.mock.calls).toEqual([[webcamPath], [screenPath]]);
 });
 it("rejects an untrusted whole-file store before creating or approving a recording", async () => {
@@ -180,4 +186,41 @@ it.each([
 	expect(await fs.readFile(existing, "utf8")).toBe("earlier recording");
 	expect(mocks.finish).not.toHaveBeenCalled();
 	expect(mocks.finalize).not.toHaveBeenCalled();
+});
+
+it.each([
+	true,
+	false,
+])("keeps the original screen snapshot through remux (interrupted=%s)", async (interrupted) => {
+	const ipc = new Map(vi.mocked(ipcMain.handle).mock.calls);
+	const frame = {};
+	const sender = Object.assign(new EventEmitter(), {
+		id: 7,
+		mainFrame: frame,
+		isDestroyed: () => false,
+	});
+	const owner = { sender, senderFrame: frame } as unknown as Electron.IpcMainInvokeEvent;
+	const { streamId } = await ipc.get("open-recording-file-stream")!(
+		owner,
+		"recording-10.webm",
+		"video/webm",
+	);
+	await ipc.get("append-recording-file-stream")!(owner, streamId, data());
+	const first = [{ cx: 0.3, cy: 0.2, timeMs: 12 }];
+	let live = first;
+	const seal = streams.bindCursor(streamId, 7, () => live);
+	const saved = path.join(mocks.directory, "recording-10.mp4");
+	mocks.finish.mockResolvedValue(saved);
+	if (interrupted) {
+		sender.emit("destroyed");
+		live = [];
+		await vi.waitFor(() =>
+			expect(persistCursorSnapshot).toHaveBeenCalledExactlyOnceWith(saved, first),
+		);
+	} else {
+		seal();
+		live = [];
+		await ipc.get("close-recording-file-stream")!(owner, streamId);
+		expect(mocks.finalize).toHaveBeenCalledExactlyOnceWith(saved, first);
+	}
 });

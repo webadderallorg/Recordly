@@ -226,14 +226,17 @@ export function useRecorderStop(
 
 							if (webcamPath) {
 								try {
-									await window.electronAPI.setCurrentRecordingSession({
-										videoPath: finalPath,
-										webcamPath,
-										timeOffsetMs: webcamTimeOffsetMs.current,
-										hideOverlayCursorByDefault:
-											hideEditorOverlayCursorByDefault.current,
-										captureSourceKind: stopCaptureSourceKind,
-									});
+									await window.electronAPI.setCurrentRecordingSession(
+										{
+											videoPath: finalPath,
+											webcamPath,
+											timeOffsetMs: webcamTimeOffsetMs.current,
+											hideOverlayCursorByDefault:
+												hideEditorOverlayCursorByDefault.current,
+											captureSourceKind: stopCaptureSourceKind,
+										},
+										{ supplemental: true },
+									);
 								} catch (sessionError) {
 									console.error(
 										"Failed to publish the asynchronously finalized webcam:",
@@ -282,13 +285,17 @@ export function useRecorderStop(
 						// Update the session state to notify the editor that all background assets (webcam, mic, etc.) are now ready.
 						// This broadcasts a 'recording-session-changed' event that the open editor listens to for re-scanning assets.
 						supplemental.step("update-editor-session");
-						await window.electronAPI.setCurrentRecordingSession({
-							videoPath: finalPath,
-							webcamPath,
-							timeOffsetMs: webcamTimeOffsetMs.current,
-							hideOverlayCursorByDefault: hideEditorOverlayCursorByDefault.current,
-							captureSourceKind: stopCaptureSourceKind,
-						});
+						await window.electronAPI.setCurrentRecordingSession(
+							{
+								videoPath: finalPath,
+								webcamPath,
+								timeOffsetMs: webcamTimeOffsetMs.current,
+								hideOverlayCursorByDefault:
+									hideEditorOverlayCursorByDefault.current,
+								captureSourceKind: stopCaptureSourceKind,
+							},
+							{ supplemental: true },
+						);
 						const failedSidecar =
 							(microphoneResult.status === "fulfilled" && !microphoneResult.value) ||
 							(muxResult.status === "fulfilled" &&

@@ -1,3 +1,4 @@
+import type { AnnotationMotion } from "./annotationMotion";
 import { type ClipRegion, getClipSourceStartMs, sortClipRegions } from "./types";
 
 /** Primary footage is a sequence. Source in-points survive every ripple edit. */
@@ -89,30 +90,63 @@ export function rippleRegionAnchors<T extends { startMs: number; endMs: number }
 	});
 }
 
+// Keep easing intact when a cut lands between two keys. Clipping and
+// resampling the keys themselves would restart a nonlinear transition.
+export function retainedMotion(motion: AnnotationMotion | undefined, elapsed: number, rate = 1) {
+	if (!motion || motion.trigger !== "start" || (elapsed === 0 && rate === 1)) return motion;
+	const speed = motion.playbackRate ?? 1;
+	return {
+		...motion,
+		offsetMs: Math.min(
+			motion.keys[motion.keys.length - 1].atMs,
+			(motion.offsetMs ?? 0) + elapsed * speed,
+		),
+		playbackRate: speed * rate,
+	};
+}
+
 /** Map the retained footage covered by each connected effect through a sequence edit. */
-export function rippleRegions<T extends { id?: string; startMs: number; endMs: number }>(
-	regions: T[],
-	before: ClipRegion[],
-	after: ClipRegion[],
-): T[] {
+export function rippleRegions<
+	T extends { id?: string; startMs: number; endMs: number; motion?: AnnotationMotion },
+>(regions: T[], before: ClipRegion[], after: ClipRegion[]): T[] {
+	const byId = new Map(after.map((clip) => [clip.id, clip]));
 	const usedIds = new Set(regions.flatMap((region) => (region.id ? [region.id] : [])));
 	return regions.flatMap((region) => {
 		const retainedSpans = before.flatMap((clip) => {
-			const next = after.find((candidate) => candidate.id === clip.id);
-			const start = Math.max(region.startMs, clip.startMs);
+			const next = byId.get(clip.id);
+			if (!next) return [];
+			const retainedStart =
+				clip.startMs +
+				(getClipSourceStartMs(next) - getClipSourceStartMs(clip)) / safeSpeed(clip);
+			const start = Math.max(region.startMs, clip.startMs, retainedStart);
 			const end = Math.min(region.endMs, clip.endMs);
-			if (!next || end <= start) return [];
+			if (end <= start) return [];
 			const startMs = mapWithinClip(start, clip, next);
 			const endMs = mapWithinClip(end, clip, next);
-			return endMs > startMs ? [{ startMs, endMs }] : [];
+			const motion = retainedMotion(
+				region.motion,
+				start - region.startMs,
+				safeSpeed(next) / safeSpeed(clip),
+			);
+			return endMs > startMs ? [{ startMs, endMs, ...(motion && { motion }) }] : [];
 		});
 		if (retainedSpans.length === 0) return [];
 		// Keep disconnected footage disconnected: a bounding span would apply the
 		// effect to clips inserted between its original pieces after a reorder.
-		const merged: { startMs: number; endMs: number }[] = [];
+		const merged: typeof retainedSpans = [];
 		for (const span of retainedSpans.sort((left, right) => left.startMs - right.startMs)) {
 			const previous = merged[merged.length - 1];
-			if (previous && span.startMs <= previous.endMs) {
+			// Only merge animated spans if the next part continues the same clock.
+			const rate = previous?.motion?.playbackRate ?? 1;
+			const continuous =
+				region.motion?.trigger !== "start" ||
+				(previous &&
+					rate === (span.motion?.playbackRate ?? 1) &&
+					Math.min(
+						region.motion.keys[region.motion.keys.length - 1].atMs,
+						(previous.motion?.offsetMs ?? 0) + (span.startMs - previous.startMs) * rate,
+					) === (span.motion?.offsetMs ?? 0));
+			if (previous && span.startMs <= previous.endMs && continuous) {
 				previous.endMs = Math.max(previous.endMs, span.endMs);
 			} else {
 				merged.push({ ...span });

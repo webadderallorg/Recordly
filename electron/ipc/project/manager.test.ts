@@ -1101,11 +1101,71 @@ describe("local media path policy", () => {
 		expect(result.project).toMatchObject({ videoPath });
 	});
 
+	it("rejects an MCP target swapped for a symlink after admission while allowing interactive links", async () => {
+		const { getProjectsDir, loadProjectFromPath } = await import("./manager");
+		const { checkAgentProject } = await import("../../agentProjectAccess");
+		const { writeProjectFileAtomically } = await import("./atomicSave");
+		const root = await getProjectsDir();
+		const name = "Demo.recordly";
+		const file = path.join(root, name);
+		const outside = path.join(tempPath, "Outside.recordly");
+		const videoPath = path.join(tempPath, "video.mp4");
+		await fs.writeFile(videoPath, "video");
+		const contents = JSON.stringify({ version: 1, videoPath, editor: {} });
+		await fs.writeFile(outside, contents);
+		await writeProjectFileAtomically(file, contents);
+		await writeProjectFileAtomically(file, contents);
+		expect((await loadProjectFromPath(outside, undefined, "agent")).success).toBe(false);
+		for (const request of [
+			{ kind: "open", name },
+			{ kind: "edit", edit: { action: "open", name } },
+		]) {
+			expect(await checkAgentProject(root, request, null)).toBe(true);
+		}
+		await fs.unlink(file);
+		try {
+			await fs.symlink(outside, file);
+		} catch (error) {
+			if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM")
+				return;
+			throw error;
+		}
+		// Even a previously saved recovery generation cannot bypass this rejection.
+		expect((await loadProjectFromPath(file, undefined, "agent")).success).toBe(false);
+		expect((await loadProjectFromPath(file)).success).toBe(true);
+	});
+
+	it("rejects an agent open that would approve an external recording without user selection", async () => {
+		const { getProjectsDir, loadProjectFromPath } = await import("./manager");
+		const project = path.join(await getProjectsDir(), "outside.recordly");
+		const videoPath = path.join(tempRoot, "outside.mp4");
+		await fs.writeFile(videoPath, "video");
+		await fs.writeFile(project, JSON.stringify({ version: 1, videoPath, editor: {} }));
+		expect((await loadProjectFromPath(project, undefined, "agent")).success).toBe(false);
+		expect((await loadProjectFromPath(project)).success).toBe(true);
+	});
+	it("skips missing optional audio but rejects local wallpaper paths outside the connected folders", async () => {
+		const { getProjectsDir, loadProjectFromPath } = await import("./manager");
+		const root = await getProjectsDir();
+		const file = path.join(root, "test.recordly");
+		const videoPath = path.join(root, "video.mp4");
+		const wallpaper = path.join(tempPath, "private.jpg");
+		await fs.writeFile(videoPath, "video");
+		await fs.writeFile(wallpaper, "image");
+		const editor = { audioRegions: [{ audioPath: path.join(tempPath, "missing.wav") }] };
+		await fs.writeFile(file, JSON.stringify({ version: 1, videoPath, editor }));
+		expect((await loadProjectFromPath(file, undefined, "agent")).success).toBe(true);
+		await fs.writeFile(
+			file,
+			JSON.stringify({ version: 1, videoPath, editor: { ...editor, wallpaper } }),
+		);
+		expect((await loadProjectFromPath(file, undefined, "agent")).success).toBe(false);
+	});
 	it("loads a valid managed recovery generation without changing the damaged document", async () => {
-		const { loadProjectFromPath } = await import("./manager");
+		const { getProjectsDir, loadProjectFromPath } = await import("./manager");
 		const { getProjectBackupPath, writeProjectFileAtomically } = await import("./atomicSave");
-		const videoPath = path.join(tempPath, "recover-video.mp4");
-		const projectPath = path.join(tempPath, "recover.recordly");
+		const videoPath = path.join(await getProjectsDir(), "..", "recover-video.mp4");
+		const projectPath = path.join(await getProjectsDir(), "recover.recordly");
 		const contents = JSON.stringify({ version: 1, videoPath, editor: { wallpaper: "red" } });
 		await fs.writeFile(videoPath, "video");
 		await writeProjectFileAtomically(projectPath, contents);
@@ -1114,6 +1174,10 @@ describe("local media path policy", () => {
 			path.join(userDataPath, "project-recovery"),
 		);
 		await fs.writeFile(projectPath, "damaged");
+		await expect(loadProjectFromPath(projectPath, undefined, "agent")).resolves.toMatchObject({
+			success: true,
+			recovered: true,
+		});
 		const result = await loadProjectFromPath(projectPath);
 		expect(result.success).toBe(true);
 		expect(result.recovered).toBe(true);

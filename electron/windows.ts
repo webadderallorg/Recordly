@@ -17,6 +17,7 @@ import {
 	getX11HudRecordingShape,
 	type HudOverlayRegion,
 	type HudOverlayWorkArea,
+	isHudPositionOnDisplays,
 	resizeHudOverlayFallbackBounds,
 	shouldExpandHudOverlayFallback,
 } from "./hudOverlayBounds";
@@ -838,30 +839,28 @@ export function createHudOverlayWindow(): BrowserWindow {
 	const handleDisplayRemoved = () => {
 		hudUserPosition = null;
 		x11HudDraggedBounds = undefined;
-		if (useX11HudWindowDrag()) applyHudOverlayBounds();
+		applyHudOverlayBounds();
 	};
 	const handleDisplayMetricsChanged = () => {
-		if (hudUserPosition) {
-			const displays = screen.getAllDisplays();
-			const onScreen = displays.some(
-				(d) =>
-					hudUserPosition!.x >= d.workArea.x &&
-					hudUserPosition!.x < d.workArea.x + d.workArea.width &&
-					hudUserPosition!.y >= d.workArea.y &&
-					hudUserPosition!.y < d.workArea.y + d.workArea.height,
-			);
-			if (!onScreen) {
-				hudUserPosition = null;
-			}
+		if (
+			hudUserPosition &&
+			!isHudPositionOnDisplays(
+				hudUserPosition,
+				screen.getAllDisplays().map((display) => display.workArea),
+			)
+		) {
+			hudUserPosition = null;
 		}
 		applyHudOverlayBounds();
 	};
+	screen.on("display-added", handleDisplayMetricsChanged);
 	screen.on("display-removed", handleDisplayRemoved);
 	screen.on("display-metrics-changed", handleDisplayMetricsChanged);
 
 	win.on("closed", () => {
 		stopPointerRecovery();
 		ipcMain.removeListener("hud-overlay-renderer-ready", handleHudRendererReady);
+		screen.removeListener("display-added", handleDisplayMetricsChanged);
 		screen.removeListener("display-removed", handleDisplayRemoved);
 		screen.removeListener("display-metrics-changed", handleDisplayMetricsChanged);
 		if (hudOverlayWindow === win) {
@@ -1177,12 +1176,14 @@ function loadPackagedRendererWindow(
 	});
 }
 
-export function createEditorWindow(): BrowserWindow {
+export function createEditorWindow(inactive = false, background = false): BrowserWindow {
 	const perfStart = Date.now();
 	console.log("[PERF:MAIN] createEditorWindow: STARTED");
 	const isMac = process.platform === "darwin";
 	const { workArea } = getScreen().getPrimaryDisplay();
 
+	// Centre the 14-point native buttons in AppFrameHeader's 56-point bar.
+	const trafficLightPosition = { x: 16, y: 21 };
 	const win = new BrowserWindow({
 		...workArea,
 		minWidth: Math.min(800, workArea.width),
@@ -1193,7 +1194,7 @@ export function createEditorWindow(): BrowserWindow {
 		}),
 		...(isMac && {
 			titleBarStyle: "hiddenInset",
-			trafficLightPosition: { x: 16, y: 20 },
+			trafficLightPosition,
 		}),
 		autoHideMenuBar: !isMac,
 		transparent: false,
@@ -1241,10 +1242,22 @@ export function createEditorWindow(): BrowserWindow {
 	win.on("maximize", publishWindowChrome);
 	win.on("unmaximize", publishWindowChrome);
 	win.webContents.on("did-finish-load", publishWindowChrome);
+	if (isMac) {
+		// AppKit can reset the inset while showing or repositioning a hidden MCP editor.
+		const alignWindowButtons = () => {
+			if (!win.isDestroyed() && !win.isFullScreen() && !win.isSimpleFullScreen())
+				win.setWindowButtonPosition(trafficLightPosition);
+		};
+		win.on("show", () => setImmediate(alignWindowButtons));
+		win.on("moved", alignWindowButtons);
+		win.on("leave-full-screen", alignWindowButtons);
+	}
 
 	win.once("ready-to-show", () => {
 		console.log(`[PERF:MAIN] Editor Window: ready-to-show in ${Date.now() - perfStart}ms`);
-		win.show();
+		if (background) return;
+		if (inactive) win.showInactive();
+		else win.show();
 	});
 
 	win.webContents.on("did-finish-load", () => {
@@ -1256,9 +1269,10 @@ export function createEditorWindow(): BrowserWindow {
 		);
 		win?.webContents.send("main-process-message", new Date().toLocaleString());
 		// Fallback for Linux/Wayland where `ready-to-show` may not fire reliably.
-		if (!win.isDestroyed() && !win.isVisible()) {
+		if (!background && !win.isDestroyed() && !win.isVisible()) {
 			console.log("[editor-window] forcing show after did-finish-load");
-			win.show();
+			if (inactive) win.showInactive();
+			else win.show();
 		}
 	});
 

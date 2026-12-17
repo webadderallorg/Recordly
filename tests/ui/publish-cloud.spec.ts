@@ -170,6 +170,7 @@ test("shared cards open ready links and delete incomplete uploads", async ({ pag
 	await expect(
 		page.getByRole("button", { name: "An interrupted upload", exact: true }),
 	).toHaveCount(0);
+	await page.getByRole("button", { name: "Search projects", exact: true }).click();
 	await page.getByRole("textbox", { name: "Search projects" }).fill("missing");
 	await expect(page.getByText("No matching shared recordings", { exact: true })).toBeVisible();
 });

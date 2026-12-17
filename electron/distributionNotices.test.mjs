@@ -22,6 +22,24 @@ async function put(directory, name, content) {
 async function fixture() {
 	const directory = await mkdtemp(path.join(os.tmpdir(), "recordly-notices-"));
 	directories.push(directory);
+	const service = path.join(directory, "services/recordly-mcp");
+	await put(service, "package.json", JSON.stringify({ dependencies: { "mcp-sdk": "1.0.0" } }));
+	await put(
+		service,
+		"node_modules/mcp-sdk/package.json",
+		JSON.stringify({
+			name: "mcp-sdk",
+			version: "1.0.0",
+			dependencies: { "mcp-child": "2.0.0" },
+		}),
+	);
+	await put(service, "node_modules/mcp-sdk/LICENSE", "SDK license");
+	await put(
+		service,
+		"node_modules/mcp-child/package.json",
+		JSON.stringify({ name: "mcp-child", version: "2.0.0" }),
+	);
+	await put(service, "node_modules/mcp-child/LICENSE", "Child license");
 	for (const name of [
 		"LICENSE.md",
 		"THIRD_PARTY_NOTICES.md",
@@ -30,6 +48,8 @@ async function fixture() {
 		"src/assets/cursors/pixel-glove",
 		"src/assets/fonts/dm-sans",
 		"src/assets/fonts/inter",
+		"src/assets/fonts/open-runde",
+		"src/assets/mcp",
 		"src/assets/fonts/tiktok-sans",
 		"src/assets/liquid-glass",
 	]) {
@@ -158,6 +178,8 @@ describe("desktop distribution notices", () => {
 			["src/assets/cursors/pixel-glove/arrow.svg", "assets/cursors/pixel-glove/arrow.svg"],
 			["src/assets/fonts/dm-sans/OFL.txt", "assets/fonts/dm-sans/OFL.txt"],
 			["src/assets/fonts/inter/OFL.txt", "assets/fonts/inter/OFL.txt"],
+			["src/assets/fonts/open-runde/LICENSE.txt", "assets/fonts/open-runde/LICENSE.txt"],
+			["src/assets/mcp/NOTICES.txt", "assets/mcp/NOTICES.txt"],
 			["src/assets/fonts/tiktok-sans/OFL.txt", "assets/fonts/tiktok-sans/OFL.txt"],
 			[
 				"build/legal/onnxruntime/ThirdPartyNotices.txt",
@@ -175,6 +197,8 @@ describe("desktop distribution notices", () => {
 			"@scope/renderer",
 			"@scope/styles",
 			"demo-runtime",
+			"mcp-child",
+			"mcp-sdk",
 			"nested-runtime",
 		]);
 		const runtime = manifest.packages.find((pkg) => pkg.name === "demo-runtime");

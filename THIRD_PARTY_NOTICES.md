@@ -84,6 +84,14 @@ DM Sans is licensed under the SIL Open Font License, Version 1.1. The unmodified
 
 Copyright 2016 The Inter Project Authors. Recordly bundles the Inter variable font under the SIL Open Font License, Version 1.1. The full license is included in [src/assets/fonts/inter/OFL.txt](src/assets/fonts/inter/OFL.txt). [Inter project](https://github.com/rsms/inter)
 
+## Open Runde
+
+Recordly bundles the regular, medium, semibold and bold weights of Open Runde. The [font license](src/assets/fonts/open-runde/LICENSE.txt) is included in the desktop distribution under `licenses/assets/fonts/open-runde/LICENSE.txt`.
+
+## Agent icons
+
+The agent picker uses third-party logos to identify supported clients. See the [icon sources and notices](src/assets/mcp/NOTICES.txt), included in the desktop distribution under `licenses/assets/mcp/NOTICES.txt`.
+
 ## Parakeet captions
 
 Automatic captions use NVIDIA Parakeet TDT 0.6B v3, licensed under

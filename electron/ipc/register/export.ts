@@ -18,9 +18,11 @@ import {
 	openExportStream,
 	registerOwnedExportPath,
 	releaseOwnedExportPath,
+	reserveExportForSave,
 	writeToExportStream,
 } from "../export/exportStream";
 import {
+	cancelNativeStaticLayoutSession,
 	cancelNativeVideoExportSession,
 	enqueueNativeVideoExportFrameWrite,
 	enqueueNativeVideoExportFrameWrites,
@@ -39,11 +41,15 @@ import {
 	nativeStaticLayoutExportSessions,
 	nativeVideoExportSessions,
 	probeNativeVideoMetadata,
+	registerNativeVideoExportSession,
+	releaseNativeVideoExportSession,
 	removeTemporaryExportFile,
 	resolveNativeVideoEncoder,
 	sendNativeVideoExportWriteFrameResult,
 	settleNativeVideoExportWriteFrameRequest,
+	watchExportOwner,
 } from "../export/native-video";
+import { saveAgentAudio } from "../export/saveAgentAudio";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { observeShareExportSource, progressiveShareFfmpegArgs } from "../growingShareUpload";
 import {
@@ -298,6 +304,10 @@ function getExportSaveDialogDefaultPath(fileName: string, sidecarExtensions: rea
 	return getAvailableExportPath(requestedPath, sidecarExtensions).catch(() => requestedPath);
 }
 
+function reportExportCrash() {
+	dialog.showErrorBox(app.getName(), nativeT("exportInterrupted"));
+}
+
 export function registerExportHandlers() {
 	ipcMain.handle(
 		"suggest-export-file-name",
@@ -363,6 +373,10 @@ export function registerExportHandlers() {
 					ffmpegArgs = buildNativeVideoExportArgs(encoderName, options, outputPath);
 				}
 
+				// The renderer may have exited while probing the encoder.
+				if (event.sender.isDestroyed() || !event.senderFrame) {
+					throw new Error("Export window closed during setup");
+				}
 				const ffmpegProcess = spawn(ffmpegPath, progressiveShareFfmpegArgs(ffmpegArgs), {
 					stdio: ["pipe", "ignore", "pipe"],
 				}) as ChildProcessByStdio<Writable, null, Readable>;
@@ -456,7 +470,7 @@ export function registerExportHandlers() {
 					session.stderrOutput = (session.stderrOutput + chunk.toString()).slice(-8192);
 				});
 
-				nativeVideoExportSessions.set(sessionId, session);
+				registerNativeVideoExportSession(sessionId, session, reportExportCrash);
 
 				console.log(
 					`[native-export] Started ${isHardwareAcceleratedVideoEncoder(encoderName) ? "hardware" : "software"} session ${sessionId} with ${encoderName}`,
@@ -557,20 +571,31 @@ export function registerExportHandlers() {
 						event.sender.send("native-static-layout-export-progress", progress);
 					},
 					(filePath) => observeShareExportSource(event.sender.id, filePath),
+					(session) => {
+						if (event.sender.isDestroyed() || !event.senderFrame)
+							throw new Error("Export window closed during setup");
+						session.ownerId = event.sender.id;
+						return watchExportOwner(
+							event.sender,
+							session,
+							() => void cancelNativeStaticLayoutSession(session),
+							reportExportCrash,
+						);
+					},
 				);
-				registerOwnedExportPath(result.outputPath);
+				registerOwnedExportPath(result.outputPath, event.sender);
 				const primaryBackend = result.metrics.chunks[0]?.backend;
 				return {
 					success: true,
 					tempPath: result.outputPath,
 					encoderName:
-						primaryBackend === "nvidia-cuda-compositor"
-							? "nvidia-cuda-compositor"
-							: primaryBackend === "windows-d3d11-compositor"
-								? "windows-d3d11-compositor"
-								: result.metrics.chunkCount > 1
-									? "chunked-h264-nvenc"
-									: "static-layout-h264-nvenc",
+						primaryBackend === "macos-metal-compositor" ||
+						primaryBackend === "nvidia-cuda-compositor" ||
+						primaryBackend === "windows-d3d11-compositor"
+							? primaryBackend
+							: result.metrics.chunkCount > 1
+								? "chunked-h264-nvenc"
+								: "static-layout-h264-nvenc",
 					metrics: result.metrics,
 				};
 			} catch (error) {
@@ -583,19 +608,13 @@ export function registerExportHandlers() {
 		},
 	);
 
-	ipcMain.handle("native-static-layout-export-cancel", async (_, sessionId: string) => {
+	ipcMain.handle("native-static-layout-export-cancel", async (event, sessionId: string) => {
 		const session = nativeStaticLayoutExportSessions.get(sessionId);
-		if (!session) {
+		if (!session || session.ownerId !== event.sender.id) {
 			return { success: true };
 		}
 
-		session.terminating = true;
-		try {
-			session.currentProcess?.kill("SIGKILL");
-		} catch {
-			// Process may already be closed.
-		}
-
+		await cancelNativeStaticLayoutSession(session);
 		return { success: true };
 	});
 
@@ -771,7 +790,7 @@ export function registerExportHandlers() {
 				if (session.terminating) {
 					throw new Error("Native video export session was cancelled");
 				}
-				nativeVideoExportSessions.delete(sessionId);
+				releaseNativeVideoExportSession(sessionId);
 				// Register the finalized path so only app-produced paths can flow back
 				// through finalize-exported-video / discard-exported-temp.
 				registerOwnedExportPath(finalized.outputPath);
@@ -795,7 +814,7 @@ export function registerExportHandlers() {
 				flushNativeVideoExportPendingWriteRequests(sessionId, session, String(error));
 				if (!session.terminating) {
 					await removeTemporaryExportFile(session.outputPath);
-					if (!session.terminating) nativeVideoExportSessions.delete(sessionId);
+					if (!session.terminating) releaseNativeVideoExportSession(sessionId);
 				}
 				return {
 					success: false,
@@ -1095,7 +1114,8 @@ export function registerExportHandlers() {
 				return { success: false, error: "Invalid finalize-exported-video payload" };
 			}
 
-			if (!isTempPathSafe(tempPath) || !isOwnedExportPath(tempPath)) {
+			const finishSave = isTempPathSafe(tempPath) ? reserveExportForSave(tempPath) : null;
+			if (!finishSave) {
 				operation.finish("blocked");
 				return {
 					success: false,
@@ -1103,26 +1123,31 @@ export function registerExportHandlers() {
 				};
 			}
 
-			operation.step("check-temp-output");
-			try {
-				await fs.access(tempPath);
-			} catch {
-				operation.finish("failed");
-				return {
-					success: false,
-					error: `Exported video temp file is missing: ${tempPath}`,
-				};
-			}
-
 			let destinationKind: ExportDestinationKind | undefined;
 			try {
+				operation.step("check-temp-output");
+				try {
+					await fs.access(tempPath);
+				} catch {
+					operation.finish("failed");
+					return {
+						success: false,
+						error: `Exported video temp file is missing: ${tempPath}`,
+					};
+				}
+
 				operation.step("prepare-output");
 				const sidecarPayload = parseCaptionSidecarPayload(payload.captionSidecar);
 				if (payload.outputPath) {
 					const resolvedPath = path.resolve(payload.outputPath);
 					destinationKind = exportDestinationKind(resolvedPath);
 					operation.step("write-output-file");
-					await moveExportedTempFile(tempPath, resolvedPath);
+					if (/\.(wav|m4a)$/i.test(resolvedPath)) {
+						await saveAgentAudio(tempPath, resolvedPath, finishSave);
+						await removeTemporaryExportFile(tempPath);
+					} else {
+						await moveExportedTempFile(tempPath, resolvedPath);
+					}
 					releaseOwnedExportPath(tempPath);
 					if (sidecarPayload) operation.step("write-caption-sidecars");
 					const captionSidecarResult = await writeCaptionSidecarsBestEffort(
@@ -1216,6 +1241,8 @@ export function registerExportHandlers() {
 					message: "Failed to save exported video",
 					error: String(error),
 				};
+			} finally {
+				finishSave();
 			}
 		},
 	);
