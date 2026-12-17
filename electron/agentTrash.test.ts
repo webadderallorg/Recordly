@@ -93,3 +93,27 @@ it("refuses a sync replacement during the active project check", async () => {
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+it("retires recovery data and checkpoint identities after moving the primary", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "recordly-recovery-"));
+	try {
+		const name = "closed.recordly",
+			file = join(dir, name);
+		const { checkpointScopePath } = await import("./agentCheckpointScope");
+		const { getProjectBackupPath } = await import("./ipc/project/atomicSave");
+		const { mkdir } = await import("node:fs/promises");
+		await mkdir(join(dir, ".recordly-recovery"));
+		const files = [file, await getProjectBackupPath(file), await checkpointScopePath(file)];
+		for (const item of files) await writeFile(item, "{}");
+		mock.currentProjectPath = "";
+		mock.trashItem.mockClear();
+		await trashAgentProject(dir, {
+			name,
+			confirm: true,
+			revision: createHash("sha256").update("{}").digest("hex"),
+		});
+		expect(mock.trashItem.mock.calls.map(([p]) => p)).toEqual(files);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});

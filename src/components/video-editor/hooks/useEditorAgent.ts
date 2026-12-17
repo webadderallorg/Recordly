@@ -68,7 +68,7 @@ export function useEditorAgent({
 	const revision = useMemo(() => crypto.randomUUID(), [path, snapshot]);
 	const current = useRef<string | null>(null);
 	const baselines = useRef(new Set<string>());
-	const pendingFinalizations = useRef(new Set<Finalization>());
+	const pendingFinalizations = useRef(new Map<Finalization, string>());
 	// A disconnected socket can release the main-process slot while its edit is
 	// still applying. Keep mutation and checkpoint publication in a single turn.
 	const editTail = useRef(Promise.resolve());
@@ -192,10 +192,11 @@ export function useEditorAgent({
 					if (!valid())
 						return { error: "Project changed or request cancelled. Inspect again." };
 					// Retry only the finalization message, never the edit itself.
-					for (const pending of pendingFinalizations.current) {
-						const snapshot = controller.lifecycle.currentProjectSnapshot;
-						if (!snapshot || pending.project !== projectKey(projectPath, snapshot))
+					for (const [pending, projectId] of pendingFinalizations.current) {
+						if (projectId !== controller.lifecycle.currentProjectSnapshot?.projectId)
 							continue;
+						// The main process binds the attempt to its original sidecar.
+						// Retry with that key even after a rename, without replaying the edit.
 						try {
 							await finalizeCheckpoint(pending);
 						} catch {
@@ -244,7 +245,7 @@ export function useEditorAgent({
 									await finalize().catch(() => finalize());
 								} catch (error) {
 									console.warn("Could not finalize the review checkpoint", error);
-									pendingFinalizations.current.add(message);
+									pendingFinalizations.current.set(message, projectId);
 									if (keep)
 										barriers.set(attempt.attemptId, {
 											projectId,

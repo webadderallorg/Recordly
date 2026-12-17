@@ -256,3 +256,10 @@ it("holds autosave through acceptance and retries publication without repeating 
 	expect(setBorderRadius).toHaveBeenCalledOnce();
 	expect(agentCheckpoint.mock.calls[3]).toEqual(agentCheckpoint.mock.calls[1]);
 });
+
+it("preserves literal POSIX backslashes in checkpoint paths", () => {
+	const snapshot = { projectId: "same" } as Parameters<typeof projectKey>[1];
+	expect(projectKey("/tmp/a\\b.recordly", snapshot)).not.toBe(
+		projectKey("/tmp/a/b.recordly", snapshot),
+	);
+});

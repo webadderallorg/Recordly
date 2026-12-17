@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CheckpointRequest } from "../src/shared/editorAgent";
 import { checkpoint } from "./agentCheckpoints";
@@ -21,7 +21,13 @@ async function resolveScope(file: string, id: string, create: boolean) {
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT" || !create) throw error;
 			scope = randomUUID();
 			await mkdir(path.dirname(location), { recursive: true, mode: 0o700 });
-			await writeFile(location, scope, { flag: "wx", mode: 0o600 });
+			const temporary = location + "." + scope + ".tmp";
+			try {
+				await writeFile(temporary, scope, { flag: "wx", mode: 0o600 });
+				await link(temporary, location);
+			} finally {
+				await rm(temporary, { force: true });
+			}
 		}
 		if (!/^[a-f0-9-]{36}$/.test(scope)) throw Error("Invalid checkpoint identity");
 		return JSON.stringify([scope, id]);

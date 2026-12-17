@@ -1,5 +1,5 @@
 import { realpath } from "node:fs/promises";
-import { getProjectStorageKey } from "./atomicSave";
+import { boundedProjectIdentity, getProjectStorageKey } from "./atomicSave";
 
 // Include the full open handoff, even recovery from a missing primary.
 // Resolve leaf aliases while present and keep the same key after Trash.
@@ -9,11 +9,14 @@ export async function withProjectAccess<T>(
 	file: string,
 	run: () => Promise<T>,
 ) {
-	const resolved = await realpath(file).catch((error: NodeJS.ErrnoException) => {
-		if (error.code !== "ENOENT") throw error;
-		return file;
-	});
-	const key = await getProjectStorageKey(resolved);
+	const key = await boundedProjectIdentity(
+		realpath(file)
+			.catch((error: NodeJS.ErrnoException) => {
+				if (error.code !== "ENOENT") throw error;
+				return file;
+			})
+			.then(getProjectStorageKey),
+	);
 	const state = access.get(key) ?? { opening: 0, trashing: false };
 	if (state.trashing || (operation === "trash" && state.opening))
 		throw Error("Project library busy. Try again.");

@@ -24,8 +24,9 @@ it("moves checkpoint history only on library rename, including an in-flight deci
 		await expect(
 			run({ op: "restore", id: attempt.reviewId, project: key(duplicate) }),
 		).rejects.toThrow();
+		await writeFile(await checkpointScopePath(join(dir, "renamed.recordly")), randomUUID());
 		const target = await renameLibraryProject(original, "renamed", [original], async (file) => [
-			await checkpointScopePath(file),
+			{ paths: [await checkpointScopePath(file)], kind: "checkpoint" },
 		]);
 		await run({ ...attempt, op: "accept_attempt" });
 		const reopened = createProjectCheckpoints(dir);

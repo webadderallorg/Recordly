@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { checkpointScopePath } from "../../agentCheckpointScope";
 import { getProjectBackupPaths } from "./atomicSave";
 
 type Dependencies = {
@@ -26,23 +27,40 @@ export async function trashLibraryProjects(paths: unknown, deps: Dependencies) {
 		try {
 			await deps.trash(projectPath);
 			deleted.push(projectPath);
-			for (const sidecar of [
-				...(deps.thumbnailPaths
-					? await deps.thumbnailPaths(projectPath)
-					: [await deps.thumbnailPath(projectPath)]),
-				...(await getProjectBackupPaths(projectPath)),
-			]) {
-				try {
-					await fs.access(sidecar);
-					await deps.trash(sidecar);
-				} catch (e) {
-					if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-						errors.push(`Could not trash project sidecar: ${sidecar}`);
-				}
+			errors.push(...(await trashProjectRecovery(projectPath, deps.trash)));
+			for (const sidecar of deps.thumbnailPaths
+				? await deps.thumbnailPaths(projectPath)
+				: [await deps.thumbnailPath(projectPath)]) {
+				await trashSidecar(sidecar, deps.trash, errors);
 			}
 		} catch {
 			errors.push(`Could not trash ${path.basename(projectPath)}`);
 		}
 	}
 	return { deleted, errors };
+}
+
+async function trashSidecar(file: string, trash: Dependencies["trash"], errors: string[]) {
+	try {
+		await fs.access(file);
+		await trash(file);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+			errors.push("Could not trash project sidecar: " + file);
+	}
+}
+export async function trashProjectRecovery(file: string, trash: Dependencies["trash"]) {
+	const errors: string[] = [];
+	try {
+		for (const sidecar of [
+			...(await getProjectBackupPaths(file)),
+			await checkpointScopePath(file),
+		]) {
+			await trashSidecar(sidecar, trash, errors);
+		}
+	} catch {
+		// The primary has already moved. Do not report the operation as uncommitted.
+		errors.push("Could not locate all recovery files for " + path.basename(file));
+	}
+	return errors;
 }

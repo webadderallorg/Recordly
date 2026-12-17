@@ -322,7 +322,7 @@ export function registerProjectHandlers() {
 				async (value) => [
 					{ paths: await getProjectThumbnailPaths(value), kind: "preview" },
 					await getProjectBackupPaths(value),
-					await checkpointScopePath(value),
+					{ paths: [await checkpointScopePath(value)], kind: "checkpoint" },
 				],
 			);
 			if (currentProjectPath && normalizePath(currentProjectPath) === normalizePath(source))
