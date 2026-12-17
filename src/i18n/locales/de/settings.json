@@ -1,4 +1,9 @@
 {
+	"preview": {
+		"upload": "Experimentelle WebGL2-Wiedergabe",
+		"uploadHint": "Teste eine andere Methode zur Anzeige von Videobildern. Starte Recordly dafür neu. Der Export bleibt unverändert.",
+		"saveFailed": "Diese Wiedergabeeinstellung konnte nicht gespeichert werden."
+	},
 	"zoom": {
 		"level": "Zoomstufe",
 		"selectRegion": "Zoombereich zum Anpassen auswählen",

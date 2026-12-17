@@ -707,3 +707,41 @@ test("editor rail labels appear promptly above the inspector on hover and keyboa
 	await expect(page.getByRole("dialog", { name: "Settings", exact: true })).toBeVisible();
 	await expect(page.getByRole("tooltip")).toBeHidden();
 });
+
+productionTest(
+	"WebGL2 playback is opt-in and persists only successful preference changes",
+	async ({ page }) => {
+		await installSettingsBridge(page);
+		await installDesktopBridgeOverrides(page, () => {
+			const key = "recordly.preview.experimentalWebGL2Upload";
+			const { getAppSetting, setAppSetting } = window.electronAPI;
+			window.electronAPI.getAppSetting = (name) =>
+				name === key ? localStorage.getItem(key) === "true" : getAppSetting(name);
+			window.electronAPI.setAppSetting = (name, value) => {
+				if (name !== key) return setAppSetting(name, value);
+				if (sessionStorage.getItem("reject-preview-setting")) return false;
+				localStorage.setItem(key, String(value));
+				return true;
+			};
+		});
+		const open = async () => {
+			await page.goto("/?windowType=editor");
+			await page.getByRole("button", { name: "Settings", exact: true }).click();
+			const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+			return dialog.getByRole("switch", { name: "Experimental WebGL2 playback" });
+		};
+		const toggle = await open();
+		await expect(toggle).not.toBeChecked();
+		await toggle.click();
+		await expect(toggle).toBeChecked();
+		await expect(await open()).toBeChecked();
+		await page.evaluate(() => sessionStorage.setItem("reject-preview-setting", "1"));
+		await toggle.click();
+		await expect(toggle).toBeChecked();
+		await expect(page.getByText("Could not save this playback setting.")).toBeVisible();
+		await page.evaluate(() => sessionStorage.removeItem("reject-preview-setting"));
+		await toggle.click();
+		await expect(toggle).not.toBeChecked();
+		await expect(await open()).not.toBeChecked();
+	},
+);

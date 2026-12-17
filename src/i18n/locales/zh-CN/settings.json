@@ -1,4 +1,9 @@
 {
+	"preview": {
+		"upload": "实验性 WebGL2 播放",
+		"uploadHint": "尝试用另一种方式显示视频帧。重启 Recordly 后生效。此设置不影响导出。",
+		"saveFailed": "无法保存此播放设置。"
+	},
 	"zoom": {
 		"level": "缩放级别",
 		"selectRegion": "选择缩放区域以调整",

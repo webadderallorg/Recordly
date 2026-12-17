@@ -3,6 +3,10 @@ import {
 	destroyPixiApplication,
 	initializePixiApplicationWithTimeout,
 } from "@/lib/pixiApplicationLifecycle";
+import {
+	enableExperimentalVideoUpload,
+	registerExperimentalVideoUpload,
+} from "./previewVideoUpload";
 
 type PixiPreviewBackend = "webgpu" | "webgl";
 type PixiRendererAttempt = {
@@ -45,6 +49,7 @@ export const initializePixiRenderer = async (container: HTMLDivElement): Promise
 			continue;
 		}
 
+		const experimentalVideoUpload = backend === "webgl" && registerExperimentalVideoUpload();
 		const rendererApp = new Application();
 		const initStarted = performance.now();
 		try {
@@ -65,6 +70,7 @@ export const initializePixiRenderer = async (container: HTMLDivElement): Promise
 				timeout,
 				backend,
 			);
+			if (experimentalVideoUpload) enableExperimentalVideoUpload(rendererApp.renderer);
 			return rendererApp;
 		} catch (error) {
 			const elapsed = Math.round(performance.now() - initStarted);
