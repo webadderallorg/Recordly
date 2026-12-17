@@ -135,7 +135,10 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 				encodingMode,
 				useModernNativeStaticLayout: useExperimentalNativeExport,
 			});
+	const nativeMetalExport =
+		!sharing && useExperimentalNativeExport && exportSettings.nativeMetalExport === true;
 	diagnostics.record("configured", {
+		nativeMetalExport,
 		width: exportWidth,
 		height: exportHeight,
 		frameRate: selectedMp4FrameRate,
@@ -161,6 +164,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 		preferredEncoderPath: supportedSourceDimensions.encoderPath,
 		preferredRenderBackend: smokeExportConfig.renderBackend,
 		experimentalNativeExport: useExperimentalNativeExport,
+		nativeMetalExport,
 		experimentalNvidiaCudaExport: useExperimentalNvidiaCudaExport,
 		maxEncodeQueue: smokeExportConfig.maxEncodeQueue,
 		maxDecodeQueue: smokeExportConfig.maxDecodeQueue,

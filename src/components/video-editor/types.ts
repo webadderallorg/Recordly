@@ -70,7 +70,17 @@ export type CursorStyle =
 	| (string & {});
 export const DEFAULT_CURSOR_STYLE: CursorStyle = "tahoe";
 
-export type CursorClickEffectStyle = "none" | "spotlight" | "ripple" | "echo" | "burst";
+export type ClickPulseStyle = "ripple" | "ink";
+export type CursorClickEffectStyle =
+	| "none"
+	| "spotlight"
+	| "water-ripple"
+	| "echo"
+	| "burst"
+	| ClickPulseStyle;
+export function isClickPulse(value: unknown): value is ClickPulseStyle {
+	return value === "ripple" || value === "ink";
+}
 export const DEFAULT_CURSOR_CLICK_EFFECT: CursorClickEffectStyle = "none";
 export const DEFAULT_CURSOR_CLICK_EFFECT_COLOR = "#9CA3AF";
 export const DEFAULT_CURSOR_RIPPLE_COLOR = DEFAULT_CURSOR_CLICK_EFFECT_COLOR;
@@ -85,7 +95,8 @@ export function normalizeCursorClickEffectStyle(
 ): CursorClickEffectStyle {
 	return value === "none" ||
 		value === "spotlight" ||
-		value === "ripple" ||
+		isClickPulse(value) ||
+		value === "water-ripple" ||
 		value === "echo" ||
 		value === "burst"
 		? value
@@ -296,7 +307,7 @@ export interface WebcamOverlaySettings {
 export const DEFAULT_CURSOR_SIZE = 3.0;
 export const DEFAULT_CURSOR_SMOOTHING = 0.67;
 export const DEFAULT_CURSOR_MOTION_BLUR = 0.6;
-export const DEFAULT_CURSOR_CLICK_BOUNCE = 2.5;
+export const DEFAULT_CURSOR_CLICK_BOUNCE = 1.5;
 export const DEFAULT_CURSOR_CLICK_BOUNCE_DURATION = 230;
 export const DEFAULT_CURSOR_SWAY = 0.4;
 /** 0 keeps the cursor's on-screen size fixed through zooms; 1 magnifies it with the camera. */

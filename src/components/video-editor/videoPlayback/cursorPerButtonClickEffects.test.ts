@@ -70,11 +70,12 @@ describe("per-button click effects", () => {
 			getCursorVisualState(samples, timeMs, 350, 600, "tahoe", 1, "ripple", resolve);
 		expect(at(50).clickButton).toBe(1);
 		expect(at(1050).clickButton).toBe(2);
-		// Burst anchors to where the button went down, unlike the shared ripple.
+		// Both effects stay at the press even after release.
 		expect(at(1150).clickSample).toBe(samples[2]);
-		expect(at(150).clickSample).toBe(samples[1]);
+		expect(at(150).clickSample).toBe(samples[0]);
 		// The right button has its bounce turned off; the left keeps the shared bounce.
-		expect(at(1050).clickBounce).toBe(0);
+		expect(at(1050).bounceScale).toBe(1);
+		expect(at(100).bounceScale).toBeCloseTo(0.8);
 		expect(at(50).clickBounce).toBe(2.5);
 	});
 
@@ -93,8 +94,11 @@ describe("per-button click effects", () => {
 			resolve,
 		);
 		const sharedOnly = getCursorVisualState(samples, 300, 230, 600, "tahoe", 2.5, "ripple");
-		expect(sharedOnly.clickBounceProgress).toBe(0);
-		expect(middle.clickBounceProgress).toBeCloseTo(0.25);
+		expect(sharedOnly.bounceScale).toBe(1);
+		expect(middle.bounceScale).toBeLessThan(1);
+		expect(getCursorVisualState(samples, 0, 230, 600, "tahoe", 0, "echo").clickProgress).toBe(
+			1,
+		);
 	});
 
 	it("recognizes right clicks in recordings made before buttons were recorded", () => {
@@ -128,7 +132,7 @@ describe("per-button click effects", () => {
 					scale: 1,
 					opacity: 1,
 					durationMs: 600,
-					bounce: 2.5,
+					bounce: 1.5,
 					bounceDurationMs: 230,
 				},
 			},

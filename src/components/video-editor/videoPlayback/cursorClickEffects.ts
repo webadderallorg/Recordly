@@ -1,6 +1,8 @@
-import { Graphics } from "pixi.js";
+import { clickPulse } from "./clickPulse";
+import type { Graphics } from "pixi.js";
 import {
 	type CursorClickEffectStyle,
+	isClickPulse,
 	type CursorPerButtonClickEffects,
 	DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
 	normalizeCursorClickEffectColor,
@@ -45,20 +47,6 @@ export function getClickEffectColor(clickEffectColor: string) {
 	return Number.parseInt(normalized.slice(1), 16);
 }
 
-export function getRippleMetrics(
-	cursorSize: number,
-	clickProgress: number,
-	effectScale: number,
-	effectOpacity: number,
-) {
-	const eased = 1 - Math.pow(clickProgress, 3);
-
-	return {
-		radius: Math.max(0.5, eased * cursorSize * 1.95 * effectScale),
-		alpha: Math.max(0, Math.min(1, clickProgress * 0.35 * effectOpacity)),
-	};
-}
-
 export function getBurstRays(cursorSize: number, clickProgress: number, effectScale: number) {
 	const radius = Math.max(12, cursorSize * effectScale);
 	const phase = Math.max(0, Math.min(1, 1 - clickProgress));
@@ -93,7 +81,8 @@ export function drawClickEffectGraphics(
 	effectColor: string = DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
 ) {
 	graphics.clear();
-	if (effect === "none" || clickProgress <= 0) {
+	// Water Ripple displaces the footage without drawing over it.
+	if (effect === "none" || effect === "water-ripple" || clickProgress <= 0) {
 		return;
 	}
 
@@ -134,10 +123,17 @@ export function drawClickEffectGraphics(
 		return;
 	}
 
-	if (effect === "ripple") {
-		const ripple = getRippleMetrics(cursorSize, clickProgress, effectScale, effectOpacity);
-		graphics.circle(px, py, ripple.radius);
-		graphics.fill({ color, alpha: ripple.alpha });
+	if (isClickPulse(effect)) {
+		const size = cursorSize * effectScale;
+		for (const mark of clickPulse(effect, clickProgress)) {
+			const x = px + mark.x * size,
+				y = py + mark.y * size,
+				width = mark.width * size;
+			const ink = { color, alpha: mark.alpha * effectOpacity };
+			graphics.circle(x, y, mark.radius * size);
+			if (width) graphics.stroke({ ...ink, width });
+			else graphics.fill(ink);
+		}
 		return;
 	}
 
@@ -172,7 +168,7 @@ export function drawClickEffectOnCanvas(
 	effectOpacity: number,
 	effectColor: string = DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
 ) {
-	if (effect === "none" || clickProgress <= 0) {
+	if (effect === "none" || effect === "water-ripple" || clickProgress <= 0) {
 		return;
 	}
 
@@ -199,12 +195,24 @@ export function drawClickEffectOnCanvas(
 		return;
 	}
 
-	if (effect === "ripple") {
-		const ripple = getRippleMetrics(cursorSize, clickProgress, effectScale, effectOpacity);
-		ctx.fillStyle = `${strokeColor}${ripple.alpha.toFixed(3)})`;
-		ctx.beginPath();
-		ctx.arc(px, py, ripple.radius, 0, Math.PI * 2);
-		ctx.fill();
+	if (isClickPulse(effect)) {
+		const size = cursorSize * effectScale;
+		for (const mark of clickPulse(effect, clickProgress)) {
+			const x = px + mark.x * size,
+				y = py + mark.y * size,
+				width = mark.width * size;
+			const ink = strokeColor + mark.alpha * effectOpacity + ")";
+			ctx.beginPath();
+			ctx.arc(x, y, mark.radius * size, 0, Math.PI * 2);
+			if (width) {
+				ctx.strokeStyle = ink;
+				ctx.lineWidth = width;
+				ctx.stroke();
+			} else {
+				ctx.fillStyle = ink;
+				ctx.fill();
+			}
+		}
 		ctx.restore();
 		return;
 	}

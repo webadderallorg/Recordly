@@ -46,7 +46,6 @@ describe("getSceneEffectMetrics", () => {
 		});
 
 		expect(metrics.backgroundBlurPx).toBe(0);
-		expect(metrics.backgroundOverscanPx).toBe(0);
 		expect(metrics.shadowFilter).toBe("none");
 	});
 });

@@ -1,6 +1,6 @@
 import type { CursorTelemetryPoint } from "../types";
 
-type Press = { down: CursorTelemetryPoint; up?: CursorTelemetryPoint };
+type Press = { down: CursorTelemetryPoint; up?: CursorTelemetryPoint; previousUpMs?: number };
 type Index = { length: number; presses: Press[]; buttons: Map<number, Press[]> };
 const indexes = new WeakMap<CursorTelemetryPoint[], Index>();
 
@@ -38,9 +38,9 @@ function pressIndex(samples: CursorTelemetryPoint[]) {
 			const previous = active.get(button);
 			// Old unpaired clicks are pulses; only known downs imply a held button.
 			if (previous?.down.mouseButton) previous.up = sample;
-			const press = { down: sample };
-			presses.push(press);
 			const group = buttons.get(button) ?? [];
+			const press = { down: sample, previousUpMs: group[group.length - 1]?.up?.timeMs };
+			presses.push(press);
 			group.push(press);
 			buttons.set(button, group);
 			active.set(button, press);
@@ -58,7 +58,7 @@ function pressIndex(samples: CursorTelemetryPoint[]) {
 	return index;
 }
 
-function latestPress(presses: Press[], timeMs: number) {
+function firstPressAfter(presses: Press[], timeMs: number) {
 	let lo = 0;
 	let hi = presses.length;
 	while (lo < hi) {
@@ -66,7 +66,17 @@ function latestPress(presses: Press[], timeMs: number) {
 		if (presses[mid].down.timeMs <= timeMs) lo = mid + 1;
 		else hi = mid;
 	}
-	return presses[lo - 1];
+	return lo;
+}
+
+function latestPress(presses: Press[], timeMs: number) {
+	return presses[firstPressAfter(presses, timeMs) - 1];
+}
+
+export function getSurroundingCursorPresses(samples: CursorTelemetryPoint[], timeMs: number) {
+	const { presses } = pressIndex(samples);
+	const next = firstPressAfter(presses, timeMs);
+	return { previous: presses[next - 1]?.down, next: presses[next]?.down };
 }
 
 /** A held button is one interaction, including its full drag before release. */
@@ -125,16 +135,20 @@ export function getCursorPressState(
 	const pressed = hasReleaseTracking && (!press.up || timeMs < press.up.timeMs);
 	const releaseAgeMs = press.up && !pressed ? timeMs - press.up.timeMs : null;
 	const duration = Math.max(1, bounceMs);
-	const extendsBounce = press.up
-		? press.up.timeMs - press.down.timeMs > duration
-		: hasReleaseTracking;
-	// Short clicks use the same pulse. Only a hold past its full duration
-	// keeps the cursor compressed until the recorded release.
-	const bounceProgress = extendsBounce
-		? releaseAgeMs === null
-			? Math.min(0.5, ageMs / duration)
-			: Math.max(0, 0.5 - releaseAgeMs / duration)
-		: Math.max(0, 1 - ageMs / duration);
+	// A quick squeeze and a softer return. Even a sub-frame tap reaches full
+	// compression at release. Only old clicks without an up need a synthetic release.
+	const attackMs = duration / 4;
+	const recoveryMs = duration - attackMs;
+	const downMs = press.down.timeMs;
+	const upMs = press.up?.timeMs ?? (hasReleaseTracking ? Infinity : downMs + attackMs);
+	const attack = Math.min(attackMs, upMs - downMs);
+	const recovery = (elapsed: number) => Math.max(0, 1 - elapsed / recoveryMs) ** 2;
+	// A second press interrupts the return at its current size, including on seek.
+	const initial = recovery(downMs - (press.previousUpMs ?? -Infinity));
+	const bounceProgress =
+		timeMs >= upMs
+			? recovery(timeMs - upMs)
+			: 1 - (1 - initial) * Math.max(0, 1 - ageMs / attack) ** 2;
 	return {
 		sample: press.up && !pressed ? press.up : press.down,
 		downSample: press.down,
@@ -143,4 +157,9 @@ export function getCursorPressState(
 		bounceProgress,
 		releaseAgeMs,
 	};
+}
+
+/** Shared by preview, canvas and native export. Progress is compression from 0 to 1. */
+export function cursorBounceScale(progress: number, amount: number) {
+	return Math.max(0.72, 1 - progress * 0.08 * Math.max(0, amount));
 }

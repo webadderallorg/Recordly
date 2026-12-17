@@ -1,0 +1,74 @@
+import { expect, it } from "vitest";
+import type { VideoExporterConfig } from "@/lib/exporter/modernVideoExporterConfig";
+import { getNativeStaticLayoutZoomTelemetry } from "@/lib/exporter/nativeStaticLayoutOverlays";
+import { createCursorMotionSampler } from "./cursorMotionSampler";
+import { DEFAULT_CURSOR_CONFIG } from "./cursorRenderConfig";
+import { createCameraSampler } from "./mediaMotion";
+
+const cursorTelemetry = [
+	{ timeMs: 0, cx: 0.22, cy: 0.5 },
+	{ timeMs: 1200, cx: 0.22, cy: 0.5 },
+	{ timeMs: 1216, cx: 0.92, cy: 0.4 },
+	{ timeMs: 1233, cx: 0.55, cy: 0.5 },
+	{ timeMs: 3400, cx: 0.55, cy: 0.5 },
+];
+const options = {
+	zoomRegions: [
+		{
+			id: "a",
+			startMs: 50,
+			endMs: 4000,
+			mode: "auto" as const,
+			depth: 3 as const,
+			focus: { cx: 0.22, cy: 0.5 },
+		},
+	],
+	stageSize: { width: 960, height: 540 },
+	baseMask: { x: 80, y: 0, width: 800, height: 540 },
+	cursorTelemetry,
+};
+it("keeps a safe-zone crossing between encoded frames when playback skips ticks or seeks", () => {
+	const layout = {
+		centerOffsetX: 160,
+		centerOffsetY: 0,
+		croppedDisplayWidth: 1600,
+		croppedDisplayHeight: 1080,
+	} as Parameters<typeof getNativeStaticLayoutZoomTelemetry>[1];
+	const preview = createCameraSampler();
+	for (const t of [0, 104, 1050, 1100, 1250, 1400, 3010, 1500]) {
+		const pose = preview(options, t);
+		const seek = createCameraSampler()(options, t);
+		expect(pose).toEqual(seek);
+	}
+	const pose = preview(options, 1500);
+	expect(pose.transform.x).toBeLessThan(-100);
+	for (const frameRate of [24, 30, 60]) {
+		const frames = getNativeStaticLayoutZoomTelemetry(
+			{
+				...options,
+				width: 1920,
+				height: 1080,
+				frameRate,
+				nativeMetalExport: true,
+			} as VideoExporterConfig,
+			layout,
+			1.5 * frameRate + 1,
+		)!;
+		const last = frames[frames.length - 1];
+		expect(last.x).toBeCloseTo(pose.transform.x * 2);
+		expect(last.y).toBeCloseTo(pose.transform.y * 2);
+		expect(last.previousTransform?.x).toBeCloseTo(pose.previousTransform.x * 2);
+	}
+});
+it("samples the same cursor position and blur after a jump and at different display rates", () => {
+	const sample = (times: number[]) => {
+		const cursor = createCursorMotionSampler();
+		return times
+			.map((t) => cursor(cursorTelemetry, t, options.baseMask, DEFAULT_CURSOR_CONFIG))
+			.at(-1);
+	};
+	const frame = sample([1250]);
+	expect(frame).toBeDefined();
+	expect(sample([0, 300, 1000, 1216, 1233, 1250])).toEqual(frame);
+	expect(sample([2060, 1250])).toEqual(frame);
+});

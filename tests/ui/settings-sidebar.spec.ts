@@ -1,14 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge } from "./bridge";
 
-test("settings anchors account actions below compact navigation", async ({ page }) => {
+test("Settings keeps account access in a single tab across window sizes", async ({ page }) => {
 	await installDesktopBridge(page);
 	await page.goto("/?windowType=editor");
 	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 	await settings.getByRole("tab", { name: "General", exact: true }).click();
 	const navigation = settings.locator(".dashboard-settings-navigation");
-	const account = navigation.getByRole("button", { name: "Manage account", exact: true }).last();
+	const account = navigation.getByRole("tab", { name: "Account", exact: true });
+	await expect(navigation.getByRole("button", { name: "Manage account" })).toHaveCount(0);
 	await expect(account).toBeVisible();
 	await settings.screenshot({ path: test.info().outputPath("settings-sidebar.png") });
 	await page.emulateMedia({ colorScheme: "dark" });
@@ -28,13 +29,10 @@ test("settings anchors account actions below compact navigation", async ({ page 
 	}
 	await settings.screenshot({ path: test.info().outputPath("settings-sidebar-narrow.png") });
 	await account.click();
-	await expect(settings.getByRole("tab", { name: "Account", exact: true })).toHaveAttribute(
-		"aria-selected",
-		"true",
-	);
+	await expect(account).toHaveAttribute("aria-selected", "true");
+	await expect(settings.getByRole("tabpanel", { name: "Account settings" })).toBeVisible();
 	await page.setViewportSize({ width: 600, height: 720 });
-	await expect(settings.locator(".dashboard-settings-sidebar-footer")).toBeHidden();
-	await expect(settings.getByRole("tab", { name: "Account", exact: true })).toBeVisible();
+	await expect(account).toBeInViewport();
 	await page.setViewportSize({ width: 1440, height: 1000 });
 	await expect(account).toBeVisible();
 });

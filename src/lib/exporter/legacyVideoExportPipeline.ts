@@ -42,6 +42,7 @@ export async function runLegacyVideoExport(
 		| "finishNativeVideoExport"
 		| "finalizationTimeMs"
 		| "encoder"
+		| "activeFinalizationProgressWatchdog"
 		| "awaitWithFinalizationTimeout"
 		| "pendingMuxing"
 		| "audioProcessor"
@@ -306,7 +307,9 @@ export async function runLegacyVideoExport(
 		if (hasAudio && !shouldUseFfmpegAudioFallback && !context.cancelled) {
 			const demuxer = context.streamingDecoder.getDemuxer();
 			if (demuxer || hasAudioRegions || hasSourceAudioFallback) {
-				context.audioProcessor = new AudioProcessor();
+				context.audioProcessor = new AudioProcessor(() =>
+					context.activeFinalizationProgressWatchdog?.refreshProgress(),
+				);
 				context.audioProcessor.setOnProgress((progress) => {
 					context.reportFinalizingProgress(totalFrames, 99, progress);
 				});

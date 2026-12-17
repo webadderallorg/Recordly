@@ -124,7 +124,9 @@ export async function finalizeExportAttempt(
 			(session.config.audioRegions ?? []).length > 0 ||
 			(session.config.sourceAudioFallbackPaths ?? []).length > 0
 		) {
-			session.browser.audioProcessor = new AudioProcessor();
+			session.browser.audioProcessor = new AudioProcessor(() =>
+				session.progress.activeFinalizationProgressWatchdog?.refreshProgress(),
+			);
 			session.browser.audioProcessor.setOnProgress((progress) => {
 				session.progress.reportFinalizingProgress(totalFrames, 99, progress);
 			});

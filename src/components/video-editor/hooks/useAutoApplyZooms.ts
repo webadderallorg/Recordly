@@ -1,5 +1,7 @@
 import type { Span } from "dnd-timeline";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "@/components/ui/toast";
+import { translate } from "@/i18n/runtime";
 import type { ZoomPresentationOptions } from "../timeline/core/zoomPresentation";
 import {
 	buildManualRecordingZoomRegions,
@@ -20,11 +22,11 @@ interface Input {
 	cursorTelemetrySourcePath: string | null;
 	recordingZoomMarkers: RecordingZoomMarker[];
 	motion?: ZoomPresentationOptions;
-	onZoomSuggested: (span: Span, focus: ZoomFocus, mode?: ZoomMode) => void;
+	onZoomSuggested: (span: Span, focus: ZoomFocus, mode?: ZoomMode) => string;
 }
 
 /** Returns false while media or matching cursor data is still hydrating. */
-export function applyAutomaticZooms(input: Input): boolean {
+export function applyAutomaticZooms(input: Input, onAdded?: (ids: string[]) => void): boolean {
 	if (!input.ready || !input.sourcePath || !Number.isFinite(input.totalMs) || input.totalMs <= 0)
 		return false;
 	if (input.isSavedProject || input.zoomRegions.length > 0) return true;
@@ -59,17 +61,65 @@ export function applyAutomaticZooms(input: Input): boolean {
 		totalMs: input.totalMs,
 		motion: input.motion,
 	});
-	for (const { focus, ...span } of result.suggestions) {
-		input.onZoomSuggested(span, focus);
-	}
+	const ids = result.suggestions.map(({ focus, ...span }) => input.onZoomSuggested(span, focus));
+	if (ids.length) onAdded?.(ids);
 	return true;
 }
 
-export function useAutoApplyZooms(input: Input) {
+type Controls = {
+	setEnabled: (enabled: boolean) => void;
+	removeZooms: (ids: readonly string[]) => void;
+};
+
+export function useAutoApplyZooms(input: Input & Controls) {
 	const checked = useRef(new Set<string>());
+	const [batch, setBatch] = useState<{ source: string; ids: string[] } | null>(null);
+	const { sourcePath, setEnabled, removeZooms } = input;
 	useEffect(() => {
-		if (!input.sourcePath || checked.current.has(input.sourcePath)) return;
+		if (!sourcePath || checked.current.has(sourcePath)) return;
 		// Latch per source through StrictMode, undo, preference changes and autosaves.
-		if (applyAutomaticZooms(input)) checked.current.add(input.sourcePath);
-	}, [input]);
+		if (applyAutomaticZooms(input, (ids) => setBatch({ source: sourcePath, ids })))
+			checked.current.add(sourcePath);
+	}, [input, sourcePath]);
+
+	useEffect(() => {
+		if (!batch) return;
+		if (batch.source !== sourcePath) {
+			setBatch(null);
+			return;
+		}
+		let active = true;
+		const count = batch.ids.length;
+		const message =
+			count === 1
+				? translate(
+						"timeline.zoom.automaticOne",
+						"Added 1 interaction-based zoom suggestion",
+					)
+				: translate(
+						"timeline.zoom.automaticMany",
+						"Added {{count}} interaction-based zoom suggestions",
+						{ count },
+					);
+		const id = toast.success(message, {
+			duration: 9000,
+			action: {
+				label: translate("timeline.zoom.stopAutomatic", "Turn off"),
+				onClick: () => {
+					if (!active) return;
+					active = false;
+					setEnabled(false);
+					removeZooms(batch.ids);
+					setBatch(null);
+				},
+			},
+			onDismiss: () => {
+				if (active) setBatch(null);
+			},
+		});
+		return () => {
+			active = false;
+			toast.dismiss(id);
+		};
+	}, [batch, sourcePath, setEnabled, removeZooms]);
 }

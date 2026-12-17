@@ -3,7 +3,7 @@ import { installDesktopBridge } from "./bridge";
 
 for (const free of [false, true]) {
 	for (const portrait of [false, true]) {
-		test(`shared encoding is capped before probing (${free ? "free" : "Plus"}, ${portrait ? "portrait" : "landscape"})`, async ({
+		test(`shared encoding is capped before probing (${free ? "free" : "Cloud"}, ${portrait ? "portrait" : "landscape"})`, async ({
 			page,
 		}) => {
 			await page.goto(
@@ -26,10 +26,10 @@ test("upgrade modal explains shared video quality", async ({ page }, testInfo) =
 	await installDesktopBridge(page, "preview.mp4", { signedIn: false });
 	await page.goto("/tests/ui/billing-usage.html");
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
-	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
+	const dialog = page.getByRole("dialog", { name: "Recordly Cloud" });
 	await expect(
 		dialog
-			.getByRole("list", { name: "Your Plus benefits" })
+			.getByRole("list", { name: "Your Cloud benefits" })
 			.getByRole("listitem")
 			.filter({ hasText: "Unlimited links with 1080p playback" }),
 	).toBeVisible();

@@ -83,7 +83,7 @@ const KeyframeMarkers: React.FC<KeyframeMarkersProps> = ({
 						style={{
 							left: `${sidebarWidth + offset - 8}px`,
 							zIndex: isDragging ? 50 : 40,
-							transition: isDragging ? "none" : "left 0.1s ease-out",
+							transition: isDragging ? "none" : "left var(--ui-pointer)",
 						}}
 						onMouseDown={(e) => {
 							e.stopPropagation();
@@ -101,6 +101,7 @@ const KeyframeMarkers: React.FC<KeyframeMarkersProps> = ({
 						title={`Keyframe @ ${Math.round(kf.time)}ms (drag to move, Delete/Backspace to remove)`}
 					>
 						<div
+							className="motion-opacity"
 							style={{
 								width: "10px",
 								height: "10px",
@@ -108,7 +109,6 @@ const KeyframeMarkers: React.FC<KeyframeMarkersProps> = ({
 								transform: "rotate(45deg)",
 								border: "none",
 								opacity: isSelected ? 1 : 0.6,
-								transition: "opacity 0.15s",
 							}}
 						/>
 					</div>

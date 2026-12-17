@@ -14,16 +14,16 @@ describe("held cursor presses", () => {
 		expect(getCursorPressState(samples, 50, 350).pressed).toBe(false);
 		expect(getCursorPressState(samples, 4000, 350)).toMatchObject({
 			pressed: true,
-			bounceProgress: 0.5,
+			bounceProgress: 1,
 		});
 		expect(getCursorPressState(samples, 5000, 350)).toMatchObject({
 			pressed: false,
-			bounceProgress: 0.5,
+			bounceProgress: 1,
 			releaseAgeMs: 0,
 			sample: samples[2],
 		});
-		expect(getCursorPressState(samples, 5087.5, 350).bounceProgress).toBe(0.25);
-		expect(getCursorPressState(samples, 5175, 350).bounceProgress).toBe(0);
+		expect(getCursorPressState(samples, 5131.25, 350).bounceProgress).toBe(0.25);
+		expect(getCursorPressState(samples, 5262.5, 350).bounceProgress).toBe(0);
 		expect(getCursorPressState(samples, 5500, 350).bounceProgress).toBe(0);
 		// Seeking backwards must reconstruct the held state.
 		expect(getCursorPressState(samples, 2000, 350).pressed).toBe(true);
@@ -62,11 +62,16 @@ describe("held cursor presses", () => {
 		expect(getCursorPressState(samples, 3000, 350).pressed).toBe(false);
 	});
 
-	it.each([0, 20, 180, 350])("plays the full bounce for a %d ms click", (holdMs) => {
+	it.each([
+		0, 5, 20, 85, 180, 229, 230, 231, 5000,
+	])("releases a %d ms click exactly at mouse-up", (holdMs) => {
 		const samples = [point(0, "click", 1), point(holdMs, "mouseup", 1)];
-		for (const time of [0, 87.5, 175, 262.5, 350]) {
-			expect(getCursorPressState(samples, time, 350).bounceProgress).toBe(1 - time / 350);
-		}
+		const at = (ms: number) => getCursorPressState(samples, ms, 230).bounceProgress;
+		expect(at(-1)).toBe(0);
+		expect(at(Math.min(holdMs, 58))).toBe(1);
+		expect(at(holdMs)).toBe(1);
+		expect(at(holdMs + 1)).toBeLessThan(1);
+		expect(at(holdMs + 173)).toBe(0);
 	});
 
 	it("handles quick and double clicks without losing the release or sticking", () => {
@@ -81,7 +86,11 @@ describe("held cursor presses", () => {
 			releaseAgeMs: 0,
 			sample: samples[1],
 		});
-		expect(getCursorPressState(samples, 275, 350).bounceProgress).toBe(0.5);
+		const at = (ms: number) => getCursorPressState(samples, ms, 350).bounceProgress;
+		expect(at(275)).toBeLessThan(1);
+		expect(at(100)).toBeCloseTo(at(99.999));
+		expect(at(120)).toBeGreaterThan(at(100));
+		expect(at(150)).toBe(1);
 		expect(getCursorPressState(samples, 120, 350).pressed).toBe(true);
 		expect(getCursorPressState(samples, 1000, 350)).toMatchObject({
 			pressed: false,

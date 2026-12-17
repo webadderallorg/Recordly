@@ -1,22 +1,14 @@
 import { BlurFilter, Sprite, Texture } from "pixi.js";
 import { getSceneEffectMetrics } from "@/components/video-editor/videoPlayback/sceneEffects";
-import { getAssetPath, getExportableVideoUrl, getRenderableAssetUrl } from "@/lib/assetPath";
+import { getAssetPath } from "@/lib/assetPath";
 import { getEffectiveVideoStreamDurationSeconds } from "@/lib/mediaTiming";
 import { isVideoWallpaperSource } from "@/lib/wallpapers";
-import { drawCssGradientBackground } from "./cssGradientBackground";
 import { ForwardFrameSource } from "./forwardFrameSource";
 import type { FrameRenderContext } from "./modernFrameRenderer";
 import type { MutableVideoTextureSource } from "./modernFrameTypes";
-import {
-	applyCoverLayoutToSprite,
-	configureHighQuality2DContext,
-	drawSourceCoverToCanvas,
-} from "./modernFrameUtils";
-import {
-	loadExportWallpaperImage,
-	reportRendererMediaFailure,
-	resolveExportWallpaper,
-} from "./rendererMedia";
+import { applyCoverLayoutToSprite, configureHighQuality2DContext } from "./modernFrameUtils";
+import { reportRendererMediaFailure, resolveExportWallpaper } from "./rendererMedia";
+import { renderStaticBackground, resolveWallpaperForExport } from "./staticBackgroundCanvas";
 
 /** Owns background resources for one export renderer. */
 export class FrameBackground {
@@ -69,7 +61,7 @@ export class FrameBackground {
 			: "wallpaper-image";
 		try {
 			const wallpaper = await resolveExportWallpaper(
-				() => this.resolveWallpaperForExport(this.context.config.wallpaper),
+				() => resolveWallpaperForExport(this.context.config.wallpaper),
 				this.context.mediaSignal,
 			);
 			if (isVideoWallpaperSource(wallpaper)) {
@@ -129,56 +121,11 @@ export class FrameBackground {
 				return;
 			}
 
-			const bgCanvas = document.createElement("canvas");
-			bgCanvas.width = this.context.config.width;
-			bgCanvas.height = this.context.config.height;
-			const bgCtx = configureHighQuality2DContext(bgCanvas.getContext("2d"));
-
-			if (!bgCtx) {
-				throw new Error("Failed to get 2D context for background canvas");
-			}
-
-			if (
-				wallpaper.startsWith("file://") ||
-				wallpaper.startsWith("data:") ||
-				wallpaper.startsWith("/") ||
-				wallpaper.startsWith("http")
-			) {
-				const img = await loadExportWallpaperImage(
-					() => this.resolveWallpaperImageUrl(wallpaper),
-					this.context.mediaSignal,
-				);
-
-				drawSourceCoverToCanvas(
-					bgCtx,
-					img,
-					img.width,
-					img.height,
-					this.context.config.width,
-					this.context.config.height,
-				);
-			} else if (wallpaper.startsWith("#")) {
-				bgCtx.fillStyle = wallpaper;
-				bgCtx.fillRect(0, 0, this.context.config.width, this.context.config.height);
-			} else if (
-				drawCssGradientBackground(
-					bgCtx,
-					wallpaper,
-					this.context.config.width,
-					this.context.config.height,
-				)
-			) {
-				// Shared with native export so preview colors and CSS stop positions survive export.
-			} else {
-				bgCtx.fillStyle = wallpaper;
-				bgCtx.fillRect(0, 0, this.context.config.width, this.context.config.height);
-			}
-
-			const blurredCanvas =
-				this.context.config.backgroundBlur > 0
-					? this.createPreblurredBackgroundCanvas(bgCanvas)
-					: null;
-			const backgroundSource = blurredCanvas ?? bgCanvas;
+			const backgroundSource = await renderStaticBackground(
+				wallpaper,
+				this.context.config,
+				this.context.mediaSignal,
+			);
 			const backgroundTexture = Texture.from(backgroundSource);
 			this.backgroundSprite = new Sprite(backgroundTexture);
 			this.context.scene.backgroundContainer?.addChild(this.backgroundSprite);
@@ -299,81 +246,5 @@ export class FrameBackground {
 			this.context.config.width / 2,
 			this.context.config.height / 2,
 		);
-	}
-
-	createPreblurredBackgroundCanvas(sourceCanvas: HTMLCanvasElement): HTMLCanvasElement | null {
-		const blurredCanvas = document.createElement("canvas");
-		blurredCanvas.width = sourceCanvas.width;
-		blurredCanvas.height = sourceCanvas.height;
-		const blurredCtx = configureHighQuality2DContext(blurredCanvas.getContext("2d"));
-		if (!blurredCtx) {
-			return null;
-		}
-
-		blurredCtx.save();
-		const sceneEffects = getSceneEffectMetrics({
-			viewportWidth: this.context.config.width,
-			backgroundBlur: this.context.config.backgroundBlur,
-			shadowIntensity: 0,
-		});
-		const blurPx = sceneEffects.backgroundBlurPx;
-		const overscan = sceneEffects.backgroundOverscanPx;
-		blurredCtx.filter = `blur(${blurPx}px)`;
-		blurredCtx.drawImage(
-			sourceCanvas,
-			-overscan,
-			-overscan,
-			blurredCanvas.width + overscan * 2,
-			blurredCanvas.height + overscan * 2,
-		);
-		blurredCtx.restore();
-
-		return blurredCanvas;
-	}
-
-	async resolveWallpaperImageUrl(wallpaper: string): Promise<string> {
-		if (
-			wallpaper.startsWith("file://") ||
-			wallpaper.startsWith("data:") ||
-			wallpaper.startsWith("http")
-		) {
-			return wallpaper;
-		}
-
-		const resolved = await getAssetPath(wallpaper.replace(/^\/+/, ""));
-		if (resolved.startsWith("/") && window.location.protocol.startsWith("http")) {
-			return `${window.location.origin}${resolved}`;
-		}
-
-		return resolved;
-	}
-
-	async resolveWallpaperForExport(wallpaper: string): Promise<string> {
-		if (!wallpaper) {
-			return wallpaper;
-		}
-
-		if (isVideoWallpaperSource(wallpaper)) {
-			return getExportableVideoUrl(wallpaper);
-		}
-
-		if (
-			wallpaper.startsWith("#") ||
-			wallpaper.startsWith("linear-gradient") ||
-			wallpaper.startsWith("radial-gradient")
-		) {
-			return wallpaper;
-		}
-
-		const looksLikeAbsoluteFilePath =
-			wallpaper.startsWith("/") &&
-			!wallpaper.startsWith("//") &&
-			!wallpaper.startsWith("/wallpapers/") &&
-			!wallpaper.startsWith("/app-icons/");
-
-		const wallpaperAsset = looksLikeAbsoluteFilePath
-			? `file://${encodeURI(wallpaper)}`
-			: wallpaper;
-		return getRenderableAssetUrl(wallpaperAsset);
 	}
 }

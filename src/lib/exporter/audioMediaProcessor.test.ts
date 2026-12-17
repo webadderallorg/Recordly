@@ -1,20 +1,24 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { AudioMediaProcessor } from "./audioMediaProcessor";
 import { DECODE_BACKPRESSURE_LIMIT } from "./audioProcessorShared";
+import { type FinalizationProgressWatchdog, withFinalizationTimeout } from "./finalizationTimeout";
 
+const loadWorker = vi.fn(async () => {});
+let stalledStream: ReadableStream | undefined;
 const packetCount = DECODE_BACKPRESSURE_LIMIT + 2;
 const closeFrame = vi.fn();
 const destroyDemuxer = vi.fn();
 
 vi.mock("web-demuxer", () => ({
 	WebDemuxer: class {
-		async load() {}
+		load = loadWorker;
 
 		async getDecoderConfig() {
 			return { codec: "opus", numberOfChannels: 1, sampleRate: 48_000 };
 		}
 
 		read() {
+			if (stalledStream) return stalledStream;
 			return new ReadableStream({
 				start(controller) {
 					for (let index = 0; index < packetCount; index++) {
@@ -33,6 +37,8 @@ vi.mock("web-demuxer", () => ({
 
 class TestAudioMediaProcessor extends AudioMediaProcessor {
 	streamDecode = this.streamDecodeFromUrl;
+	decodeSource = this.decodeAudioFromUrl;
+	bulkDecodeFromUrl = vi.fn(async (): Promise<AudioBuffer | null> => null);
 }
 
 class BufferedAudioDecoder {
@@ -74,9 +80,86 @@ class BufferedAudioDecoder {
 	}
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	stalledStream = undefined;
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+});
+
+it("falls back to bulk audio decoding if the demuxer worker never starts", async () => {
+	vi.useFakeTimers();
+	vi.stubGlobal("window", { location: { href: "https://recordly.example/editor" } });
+	loadWorker.mockImplementationOnce(() => new Promise<void>(() => {}));
+	const processor = new TestAudioMediaProcessor();
+	const recovered = { length: 48000 } as AudioBuffer;
+	processor.bulkDecodeFromUrl.mockResolvedValue(recovered);
+	destroyDemuxer.mockClear();
+	const result = processor.decodeSource("https://recordly.example/source.opus");
+	await vi.advanceTimersByTimeAsync(31_000);
+	expect(destroyDemuxer).toHaveBeenCalledOnce();
+	expect(await result).toBe(recovered);
+});
+
+it("recovers when a stalled packet reader never acknowledges cancellation", async () => {
+	vi.useFakeTimers();
+	vi.stubGlobal("window", { location: { href: "https://recordly.example/editor" } });
+	vi.stubGlobal("AudioDecoder", BufferedAudioDecoder);
+	const cancel = vi.fn(() => new Promise<void>(() => {}));
+	stalledStream = new ReadableStream({ cancel });
+	const processor = new TestAudioMediaProcessor();
+	const recovered = { length: 48000 } as AudioBuffer;
+	processor.bulkDecodeFromUrl.mockResolvedValue(recovered);
+	destroyDemuxer.mockClear();
+	const result = processor.decodeSource("https://recordly.example/source.opus");
+	await vi.advanceTimersByTimeAsync(61_000);
+	expect(cancel).toHaveBeenCalledOnce();
+	expect(destroyDemuxer).toHaveBeenCalledOnce();
+	expect(await result).toBe(recovered);
+	expect(vi.getTimerCount()).toBe(0);
+});
+
+it("keeps the five-minute idle watchdog alive while a long source produces decoded frames", async () => {
+	vi.useFakeTimers();
+	vi.stubGlobal("window", { location: { href: "https://recordly.example/editor" } });
+	vi.stubGlobal(
+		"AudioBuffer",
+		class {
+			getChannelData() {
+				return new Float32Array(packetCount * 3);
+			}
+		},
+	);
+	vi.stubGlobal(
+		"AudioDecoder",
+		class extends BufferedAudioDecoder {
+			override async flush() {
+				for (let i = 0; i < 3; i++) {
+					await new Promise((resolve) => setTimeout(resolve, 120_000));
+					await super.flush();
+				}
+			}
+		},
+	);
+	let watchdog: FinalizationProgressWatchdog | null = null;
+	const processor = new TestAudioMediaProcessor(() => watchdog?.refreshProgress());
+	const result = withFinalizationTimeout({
+		promise: processor.streamDecode("https://recordly.example/source.opus"),
+		stage: "edited audio rendering",
+		effectiveDurationSec: 1380,
+		workload: "audio",
+		progressAware: true,
+		onWatchdogChanged: (value) => {
+			watchdog = value;
+		},
+	});
+	const check = expect(result).resolves.toBeTruthy();
+	await vi.advanceTimersByTimeAsync(361_000);
+	await check;
+});
 
 it("drains the source audio decoder when input capacity changes before output", async () => {
+	closeFrame.mockClear();
+	destroyDemuxer.mockClear();
 	vi.stubGlobal("window", { location: { href: "https://recordly.example/editor" } });
 	vi.stubGlobal("AudioDecoder", BufferedAudioDecoder);
 	vi.stubGlobal(
