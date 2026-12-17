@@ -16,7 +16,7 @@ export async function trashAgentProject(
 	if (request.confirm !== true || !isAgentProjectName(request.name))
 		throw Error("Confirm a single project filename.");
 	const project = path.join(library, request.name);
-	return withProjectAccess("trash", () =>
+	return withProjectAccess("trash", project, () =>
 		queueProjectWrite(project, async () => {
 			const entry = await lstat(project, { bigint: true });
 			if (!entry.isFile() || entry.size > 32 * 1024 * 1024)

@@ -4,7 +4,7 @@ import { createServer, type Socket } from "node:net";
 import path from "node:path";
 import { app, type BrowserWindow, ipcMain, type WebContents } from "electron";
 import { closedCaptureStatus, prepareAgentCapture, registerCaptureReceipts } from "./agentCapture";
-import { checkpoint } from "./agentCheckpoints";
+import { createProjectCheckpoints } from "./agentCheckpointScope";
 import { agentConnections } from "./agentConnections";
 import { recordDemo } from "./agentDemo";
 import { checkAgentProject } from "./agentProjectAccess";
@@ -337,10 +337,11 @@ export function registerEditorAgent(
 		}
 		return result;
 	});
+	const projectCheckpoint = createProjectCheckpoints(dir);
 	ipcMain.handle("agent-checkpoint", (event, request) => {
 		if (!isTrustedRenderer(event) || event.sender !== findEditor()?.webContents)
 			throw Error("Invalid renderer");
-		return checkpoint(dir, request);
+		return projectCheckpoint(request);
 	});
 	app.once("quit", () => {
 		if (server.listening) server.close();

@@ -55,10 +55,11 @@ it("requires a closed, unchanged and confirmed project, and uses system trash on
 		);
 		const trash = trashAgentProject(dir, project);
 		await vi.waitFor(() => expect(mock.trashItem).toHaveBeenCalled());
-		await expect(withProjectAccess("open", async () => {})).rejects.toThrow(/busy/);
+		await expect(withProjectAccess("open", file, async () => {})).rejects.toThrow(/busy/);
+		await withProjectAccess("open", join(dir, "another.recordly"), async () => {});
 		finish();
 		await trash;
-		await withProjectAccess("open", async () => {});
+		await withProjectAccess("open", file, async () => {});
 		expect(mock.trashItem).toHaveBeenCalledWith(file);
 	} finally {
 		await rm(dir, { recursive: true, force: true });

@@ -256,11 +256,3 @@ it("holds autosave through acceptance and retries publication without repeating 
 	expect(setBorderRadius).toHaveBeenCalledOnce();
 	expect(agentCheckpoint.mock.calls[3]).toEqual(agentCheckpoint.mock.calls[1]);
 });
-
-it("keeps recovery points through library renames without sharing them across libraries", () => {
-	const snapshot = { projectId: "saved" } as Parameters<typeof projectKey>[1];
-	const key = projectKey("/projects/a.recordly", snapshot);
-	expect(projectKey("/projects/b.recordly", snapshot)).toBe(key);
-	expect(projectKey("/other/a.recordly", snapshot)).not.toBe(key);
-	expect(projectKey("/projects/a.recordly", { ...snapshot, projectId: "copy" })).not.toBe(key);
-});

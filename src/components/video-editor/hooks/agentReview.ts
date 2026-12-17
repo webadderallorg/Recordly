@@ -3,12 +3,7 @@ import type { createProjectData } from "../projectPersistence";
 
 type Snapshot = ReturnType<typeof createProjectData>;
 export function projectKey(path: string, snapshot: Snapshot) {
-	// Library renames keep the ID and directory. Save As and MCP copies get new IDs.
-	const normalized = path.split("\\").join("/");
-	const scope = snapshot.projectId
-		? normalized.slice(0, normalized.lastIndexOf("/") + 1)
-		: normalized;
-	return JSON.stringify([scope, snapshot.projectId ?? null]);
+	return JSON.stringify([path.split("\\").join("/"), snapshot.projectId ?? null]);
 }
 export function changesProject(edit: Extract<EditorRequest, { kind: "edit" }>["edit"]) {
 	switch (edit.action) {
