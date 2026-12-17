@@ -116,6 +116,8 @@
 	"planUnavailable": "Không tải được thông tin gói. Vui lòng thử lại.",
 	"monthly": "Hằng tháng",
 	"upgradeHeading": "Nâng cấp lên {{plus}}",
+	"upgradeHeadingAgents": "Nâng cấp để kết nối tác nhân",
+	"agentAutomation": "Cho phép tác nhân ghi, chỉnh sửa và xuất khi bạn đồng ý.",
 	"upgradeHeadingShare": "Nâng cấp lên Cloud để chia sẻ",
 	"upgradeHeadingCommercial": "Nâng cấp lên Cloud để sử dụng thương mại",
 	"upgradeAudience": "Dành cho người dùng chuyên nghiệp và nhóm nhỏ",

@@ -113,6 +113,8 @@
 	"monthly": "Mensual",
 	"personalUse": "Lo usaré para fines personales.",
 	"upgradeHeading": "Pásate a {{plus}}",
+	"upgradeHeadingAgents": "Mejora tu plan para conectar agentes",
+	"agentAutomation": "Permite que los agentes graben, editen y exporten con tu autorización.",
 	"upgradeHeadingShare": "Consigue Cloud para compartir",
 	"upgradeHeadingCommercial": "Consigue Cloud para uso comercial",
 	"upgradeAudience": "Para profesionales y equipos pequeños",

@@ -412,7 +412,9 @@ export function CloudPlanPicker({
 							}
 						}}
 					>
-						{t("chooseDesktop", "Buy now")}
+						{onRetryDesktop && !onPreviewDesktop && !onPurchase
+							? t("retryPricing", "Retry loading pricing")
+							: t("chooseDesktop", "Buy now")}
 					</Button>
 					{onRetryDesktop && verification && (
 						<p className="text-center text-xs text-muted" role="status">

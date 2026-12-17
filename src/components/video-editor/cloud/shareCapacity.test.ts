@@ -214,7 +214,7 @@ it("applies the hosted account check on the primary domain", async () => {
 	const manage = mockList({ success: true, videos: [] });
 	window.electronAPI.cloudBilling = vi
 		.fn()
-		.mockResolvedValue({ success: false, error: "unavailable" });
+		.mockResolvedValue({ success: false, httpStatus: 404, error: "unavailable" });
 	await expect(checkShareCapacity("https://recordly.dev/api/upload", "token")).rejects.toThrow();
 	expect(window.electronAPI.cloudBilling).toHaveBeenCalled();
 	expect(manage).not.toHaveBeenCalled();

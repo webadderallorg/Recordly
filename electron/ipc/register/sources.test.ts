@@ -5,6 +5,7 @@ import type { SelectedSource } from "../types";
 
 const mocks = vi.hoisted(() => ({
 	reveal: vi.fn(),
+	retainEditorSavePath: vi.fn(),
 	showError: vi.fn(),
 	handlers: new Map<string, (...args: unknown[]) => unknown>(),
 	sources: vi.fn(),
@@ -50,6 +51,8 @@ vi.mock("../captureSelection", () => ({
 }));
 vi.mock("../state", () => ({
 	currentVideoPath: "/recordings/new.mp4",
+	currentProjectPath: "/external/old.recordly",
+	retainEditorSavePath: mocks.retainEditorSavePath,
 	setCurrentProjectPath: vi.fn(),
 	get isCursorCaptureActive() {
 		return mocks.recording;
@@ -302,6 +305,7 @@ it.each([
 	"Capture failed",
 ])("waits for finalization before handling a recording with a busy editor (error: %s)", async (error) => {
 	const editor = {
+		webContents: { mainFrame: {} },
 		isMinimized: () => false,
 		reload: vi.fn(),
 		show: vi.fn(),
@@ -312,6 +316,10 @@ it.each([
 	const open = mocks.handlers.get("open-loading-recording-editor")!;
 	expect(open({ sender })).toEqual({ success: true });
 	expect(editor.reload).not.toHaveBeenCalled();
+	expect(mocks.retainEditorSavePath).toHaveBeenCalledWith(
+		editor.webContents.mainFrame,
+		"/external/old.recordly",
+	);
 	expect(mocks.reveal).not.toHaveBeenCalled();
 	expect(mocks.showError).not.toHaveBeenCalled();
 	await mocks.handlers.get("finish-recording-editor")!({ sender }, error);

@@ -12,6 +12,11 @@
 			"name": "SEARCH_LIMITER",
 			"namespace_id": "4201",
 			"simple": { "limit": 30, "period": 60 }
+		},
+		{
+			"name": "DOWNLOAD_LIMITER",
+			"namespace_id": "4202",
+			"simple": { "limit": 6, "period": 60 }
 		}
 	],
 	"observability": { "enabled": true }

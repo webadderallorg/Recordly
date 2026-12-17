@@ -49,6 +49,7 @@ import { discardRecordingImport, importRecording } from "../recording/importReco
 import { listRecordings, setRecordingsRemoved, trashRecordingSources } from "../recording/library";
 import { getRecordingThumbnail } from "../recording/thumbnail";
 import {
+	canSaveRetainedProject,
 	currentProjectContextVersion,
 	currentProjectPath,
 	currentRecordingSession,
@@ -599,7 +600,7 @@ export function registerProjectHandlers() {
 	handle(
 		"save-project-file",
 		async (
-			_,
+			event,
 			projectData: unknown,
 			suggestedName?: string,
 			existingProjectPath?: string,
@@ -614,6 +615,7 @@ export function registerProjectHandlers() {
 					path.extname(existingProjectPath).toLowerCase() ===
 						`.${PROJECT_FILE_EXTENSION}` &&
 					(isTrustedProjectPath(existingProjectPath) ||
+						canSaveRetainedProject(event.senderFrame, existingProjectPath) ||
 						isPathInsideDirectory(existingProjectPath, await getProjectsDir()))
 						? path.resolve(existingProjectPath)
 						: null;

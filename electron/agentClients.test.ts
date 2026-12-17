@@ -16,6 +16,13 @@ const launch = {
 };
 const next = { ...launch, env: { RECORDLY_AGENT_TOKEN: "new" } };
 const files = clientFiles("/home/test", "/data", "/codex");
+it("uses Zed's configuration root outside Windows", () => {
+	expect(files.zed).toBe(
+		process.platform === "win32"
+			? join("/data", "Zed", "settings.json")
+			: join(process.env.XDG_CONFIG_HOME || "/home/test/.config", "zed", "settings.json"),
+	);
+});
 it("targets current Antigravity and keeps managed client files separate", () => {
 	expect(files.antigravity).toBe(join("/home/test", ".gemini", "config", "mcp_config.json"));
 	const paths = Object.values(files).filter(Boolean);

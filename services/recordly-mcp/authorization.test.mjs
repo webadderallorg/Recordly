@@ -17,7 +17,7 @@ test("managed client filters permissions and checks revocation between calls", a
 	const set = (scope) =>
 		writeFile(
 			join(dir, "clients.json"),
-			JSON.stringify(scope ? { other: { hash, scope } } : {}),
+			JSON.stringify(scope ? { other: { hash, scopeV2: scope } } : {}),
 		);
 	for (const scope of [
 		"read",

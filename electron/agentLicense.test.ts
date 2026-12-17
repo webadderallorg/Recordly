@@ -58,6 +58,14 @@ it("allows a signed desktop license offline", async () => {
 	expect(await hasAgentAccess()).toBe(true);
 	expect(mocks.cloud).not.toHaveBeenCalled();
 });
+it("accepts verified Cloud access while a desktop sync is pending", async () => {
+	vi.useFakeTimers();
+	mocks.desktop.mockReturnValueOnce(new Promise(() => {}));
+	mocks.cloud.mockResolvedValue(true);
+	const access = hasAgentAccess();
+	await vi.advanceTimersByTimeAsync(500);
+	expect(await access).toBe(true);
+});
 it("expires Cloud access and stops granting immediately on logout", async () => {
 	vi.useFakeTimers();
 	mocks.cloud.mockResolvedValue(true);

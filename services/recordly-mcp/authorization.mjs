@@ -70,5 +70,6 @@ export async function accessLevel({ connecting = false } = {}) {
 	if (!token) return null;
 	const grants = JSON.parse(await readFile(join(dir, "clients.json"), "utf8"));
 	const hash = createHash("sha256").update(token).digest("hex");
-	return Object.values(grants).find((g) => g.hash === hash)?.scope ?? null;
+	const grant = Object.values(grants).find((g) => g.hash === hash);
+	return grant?.scopeV2 ?? grant?.scope ?? null;
 }

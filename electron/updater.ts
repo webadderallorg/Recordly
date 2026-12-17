@@ -1068,7 +1068,16 @@ export async function checkForAppUpdates(
 		return;
 	}
 
-	updateCheckInProgress = runUpdateCheck(Boolean(options?.manual));
+	// Keep menu callers joined until the result belongs to the selected channel.
+	updateCheckInProgress = (async () => {
+		await runUpdateCheck(Boolean(options?.manual));
+		while (channelRecheckRequested && !downloadInProgress && !pendingDownloadedVersion) {
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			if (downloadInProgress || pendingDownloadedVersion) break;
+			channelRecheckRequested = false;
+			await runUpdateCheck(Boolean(options?.manual));
+		}
+	})();
 	try {
 		await updateCheckInProgress;
 	} finally {

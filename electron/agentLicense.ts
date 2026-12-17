@@ -37,7 +37,15 @@ export async function hasAgentAccess({ connecting = false } = {}) {
 			return false;
 		}
 		const { account, token } = session;
-		let allowed = await hasDesktopLicense(account).catch(() => false);
+		// Prefer offline verification, but leave room for the 6s Cloud request
+		// inside the 9s socket deadline when a sync blocks the desktop queue.
+		const desktop = hasDesktopLicense(account).catch(() => false);
+		let timeout: ReturnType<typeof setTimeout> | undefined;
+		const grace = new Promise<boolean>((resolve) => {
+			timeout = setTimeout(() => resolve(false), 250);
+		});
+		let allowed = await Promise.race([desktop, grace]);
+		clearTimeout(timeout);
 		if (!allowed) {
 			// Recheck new grants and stdio sessions even when an existing client
 			// has recently used the same account.
@@ -49,8 +57,15 @@ export async function hasAgentAccess({ connecting = false } = {}) {
 				};
 			}
 			const check = cloud;
-			allowed = await check.allowed;
-			if (!allowed && cloud === check) cloud = undefined;
+			const subscription = check.allowed.then((active) => {
+				if (!active && cloud === check) cloud = undefined;
+				return active;
+			});
+			// Either verified entitlement is enough, even if the other is still pending.
+			allowed =
+				(await Promise.race([desktop, subscription])) ||
+				(await desktop) ||
+				(await subscription);
 		}
 		if (!allowed) return false;
 		const current = await currentSession();

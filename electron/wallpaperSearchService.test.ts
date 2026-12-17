@@ -159,6 +159,25 @@ describe("wallpaper search worker", () => {
 		expect(upstream).not.toHaveBeenCalled();
 	});
 
+	it("throttles unsigned download reports separately from signed-in searches", async () => {
+		const location = encodeURIComponent(photo.links.download_location);
+		const fallback = { DOWNLOAD_LIMITER: { limit: vi.fn(async () => ({ success: false })) } };
+		const unsigned = await call(
+			`/v1/downloads?location=${location}`,
+			{
+				method: "POST",
+				headers: { Authorization: "" },
+			},
+			fallback,
+		);
+		expect(unsigned.status).toBe(429);
+		expect(fallback.DOWNLOAD_LIMITER.limit).toHaveBeenCalledWith({ key: "203.0.113.7" });
+		expect(env.SEARCH_LIMITER.limit).not.toHaveBeenCalled();
+		expect(upstream).not.toHaveBeenCalled();
+		upstream.mockResolvedValueOnce(Response.json([photo]));
+		expect((await call("/v1/photos", {}, fallback)).status).toBe(200);
+	});
+
 	it("reports downloads only for Unsplash download locations", async () => {
 		const location = encodeURIComponent(photo.links.download_location);
 		for (const bad of [
@@ -176,7 +195,7 @@ describe("wallpaper search worker", () => {
 		upstream.mockResolvedValueOnce(Response.json({ url: photo.urls.raw }));
 		expect(await call(`/v1/downloads?location=${location}`, { method: "POST" })).toMatchObject({
 			status: 200,
-			body: { status: "ok" },
+			body: { status: "ok", url: photo.urls.raw },
 		});
 		expect(upstream.mock.calls[0][0]).toBe(photo.links.download_location);
 	});

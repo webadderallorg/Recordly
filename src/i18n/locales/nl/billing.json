@@ -113,6 +113,8 @@
 	"monthly": "Maandelijks",
 	"personalUse": "Ik zal dit voor persoonlijke doeleinden gebruiken.",
 	"upgradeHeading": "Upgraden naar {{plus}}",
+	"upgradeHeadingAgents": "Upgrade om agents te koppelen",
+	"agentAutomation": "Laat agents met je toestemming opnemen, bewerken en exporteren.",
 	"upgradeHeadingShare": "Neem Cloud om te delen",
 	"upgradeHeadingCommercial": "Neem Cloud voor commercieel gebruik",
 	"upgradeAudience": "Voor professionals en kleine teams",

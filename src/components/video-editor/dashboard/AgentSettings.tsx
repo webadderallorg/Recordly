@@ -38,6 +38,9 @@ function ConnectionForm({
 }) {
 	const billing = useOptionalBilling();
 	const [state, setState] = useState<AgentStatus>();
+	useEffect(() => {
+		if (state) notifyAgentSetup(state);
+	}, [state]);
 	const [detected, setDetected] = useState<AgentClient[]>([]);
 	const [client, setClient] = useState<AgentClient>();
 	const [format, setFormat] = useState<ConfigFormat>("json");
@@ -58,7 +61,6 @@ function ConnectionForm({
 			.then((result) => {
 				if (cancelled) return;
 				setState(result);
-				notifyAgentSetup(result);
 				if (inDialog && result.needsRepair?.length) setClient(result.needsRepair[0]);
 			})
 			.catch(() => {
@@ -87,7 +89,6 @@ function ConnectionForm({
 				scope: scope ?? active ?? "read",
 			});
 			setState(result);
-			notifyAgentSetup(result);
 			if (result.error) setNotice(result.error);
 			else if (result.tested) setNotice(`Server ready with ${result.tested} tools.`);
 			else if (op === "disconnect") setNotice("Access revoked.");
@@ -147,7 +148,6 @@ function ConnectionForm({
 							await billing?.refresh();
 							const result = await configure();
 							setState(result);
-							notifyAgentSetup(result);
 							setNotice(
 								result.locked ? "No active license or subscription found." : "",
 							);

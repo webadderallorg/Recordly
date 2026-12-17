@@ -117,7 +117,7 @@ for (const viewport of [
 		await expect(dialog.getByRole("switch", { name: "Yearly" })).toHaveCount(0);
 		const benefits = dialog.getByRole("list", { name: "Your Cloud benefits" });
 		await expect(benefits).toBeVisible();
-		await expect(benefits).toHaveCSS("font-family", /^"Open Runde",/);
+		await expect(benefits).toHaveCSS("font-family", /^Inter,/);
 		await expect(dialog.locator(".split-upgrade-benefits li")).toHaveText([
 			"Unlimited links with 1080p playback",
 			"Store everything on the cloud",
@@ -134,7 +134,7 @@ for (const viewport of [
 		await expect(price).toHaveText("$9");
 		await expect(price).toHaveCSS("font-family", /^"Open Runde",/);
 		await expect(period).toHaveText("first month");
-		await expect(period).toHaveCSS("font-family", /^"Open Runde",/);
+		await expect(period).toHaveCSS("font-family", /^Inter,/);
 		const renewal = dialog.locator(".split-upgrade-price-note");
 		await expect(renewal).toHaveText("Then $15/month");
 		await expect(renewal).toHaveCSS(

@@ -48,7 +48,10 @@ export function clientFiles(
 		vscode: join(code, "mcp.json"),
 		insiders: join(data, "Code - Insiders", "User", "mcp.json"),
 		windsurf: join(home, ".codeium", "windsurf", "mcp_config.json"),
-		zed: join(data, process.platform === "linux" ? "zed" : "Zed", "settings.json"),
+		zed:
+			process.platform === "win32"
+				? join(data, "Zed", "settings.json")
+				: join(config, "zed", "settings.json"),
 		other: "",
 		cli: "",
 	};
