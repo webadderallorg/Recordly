@@ -203,10 +203,8 @@ export async function handleRequest(request, env, ctx, deps) {
 		if (!key) return reply(503, { status: "unconfigured" });
 		if (await deps.cache.match(QUOTA_KEY)) return reply(429, { status: "rateLimited" });
 		const limiter = env.DOWNLOAD_LIMITER ?? env.SEARCH_LIMITER;
-		if (
-			!request.headers.get("Authorization") &&
-			(await limited(env.UNSIGNED_DOWNLOAD_LIMITER, ip))
-		)
+		const caller = request.headers.get("Authorization") ? "signed" : "unsigned";
+		if (await limited(env.REPORT_CLASS_LIMITER, caller + ":" + ip))
 			return reply(429, { status: "throttled" });
 		if (await limited(limiter, ip)) return reply(429, { status: "throttled" });
 		let response;

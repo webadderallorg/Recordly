@@ -1,4 +1,4 @@
-import { loadAppSetting, saveAppSetting } from "./appSettings";
+import { readAppSetting, saveAppSetting } from "./appSettings";
 
 // Device-wide histories have no verifiable owner. Never replay them as account searches.
 function historyKey(accountId: string) {
@@ -12,55 +12,64 @@ const weights = { search: 1, apply: 3, favorite: 4 } as const;
 export type WallpaperInterestSignal = keyof typeof weights;
 export type WallpaperFeedTopic = { term: string };
 
-function readHistory(key: string): unknown {
-	const saved = loadAppSetting<unknown>(key);
-
-	try {
-		const local = JSON.parse(globalThis.localStorage?.getItem(key) ?? "null");
-		if (
-			Array.isArray(local?.pending) &&
-			local.pending.length <= historyLimit &&
-			local.pending.every(
-				(term: unknown) => typeof term === "string" && term.length <= queryLimit,
-			)
-		) {
-			// Reconcile only against the desktop history that failed to update.
-			// A stale pending marker can survive a successful sync when local storage is full.
-			if (
-				saved != null &&
-				("base" in local
-					? JSON.stringify(saved) !== JSON.stringify(local.base)
-					: Array.isArray(saved) && saved.length > local.pending.length)
-			)
-				return saved;
-			if (saveAppSetting(key, local.pending)) {
-				try {
-					globalThis.localStorage?.setItem(key, JSON.stringify(local.pending));
-				} catch {
-					// The repaired desktop value is already durable.
-				}
-			}
-			return local.pending;
-		}
-		return saved ?? local;
-	} catch {
-		return saved;
-	}
-}
-
 function normalizeTerm(term: string): string {
 	return term.normalize("NFKC").trim().replace(/\s+/g, " ").slice(0, queryLimit).trimEnd();
 }
 
-export function loadWallpaperInterests(accountId: string): string[] {
-	if (!accountId) return [];
-	const stored = readHistory(historyKey(accountId));
-	if (!Array.isArray(stored)) return [];
-	return stored
+function terms(value: unknown): string[] {
+	if (!Array.isArray(value)) return [];
+	return value
+		.slice(-historyLimit)
 		.filter((term): term is string => typeof term === "string")
 		.map(normalizeTerm)
-		.filter(Boolean)
-		.slice(-historyLimit);
+		.filter(Boolean);
+}
+
+function writeLocal(key: string, value: unknown) {
+	try {
+		globalThis.localStorage?.setItem(key, JSON.stringify(value));
+	} catch {
+		// Desktop settings may still be available when local storage is full.
+	}
+}
+
+function history(key: string, additions: string[] = []) {
+	const saved = readAppSetting<string[] | { terms: string[]; ack: string }>(key);
+	let local;
+	try {
+		local = JSON.parse(globalThis.localStorage?.getItem(key) ?? "null");
+	} catch {
+		// Ignore unreadable browser storage.
+	}
+	const cached = terms(local?.pending ?? local);
+	const desktop = Array.isArray(saved) ? saved : saved?.terms;
+	const ack = Array.isArray(saved) ? undefined : saved?.ack;
+	// Only journal new signals. A failed read cannot supply a safe desktop baseline.
+	// Acknowledge the batch in the same write as the terms so even a failed
+	// local repair cannot replay it, including repeated searches for one term.
+	const pending = typeof local?.id === "string" && local.id !== ack ? terms(local.delta) : [];
+	const delta = [...pending, ...additions].slice(-historyLimit);
+	const history = saved === undefined ? cached : terms(desktop ?? local);
+	const next = [...history, ...delta].slice(-historyLimit);
+	if (delta.length && (saved !== undefined || additions.length)) {
+		const acknowledged = pending.length ? local.id : ack;
+		if (
+			saved !== undefined &&
+			saveAppSetting(key, acknowledged ? { terms: next, ack: acknowledged } : next)
+		)
+			writeLocal(key, next);
+		else
+			writeLocal(key, {
+				pending: history,
+				delta,
+				id: additions.length ? crypto.randomUUID() : local.id,
+			});
+	}
+	return next;
+}
+
+export function loadWallpaperInterests(accountId: string): string[] {
+	return accountId ? history(historyKey(accountId)) : [];
 }
 
 export function rememberWallpaperInterest(
@@ -70,21 +79,7 @@ export function rememberWallpaperInterest(
 ) {
 	const term = normalizeTerm(text);
 	if (!term || !accountId) return;
-	const interestsKey = historyKey(accountId);
-	const next = [
-		...loadWallpaperInterests(accountId),
-		...Array<string>(weights[signal]).fill(term),
-	].slice(-historyLimit);
-	const saved = saveAppSetting(interestsKey, next);
-	try {
-		globalThis.localStorage?.setItem(
-			interestsKey,
-			JSON.stringify(saved ? next : { pending: next, base: loadAppSetting(interestsKey) }),
-		);
-	} catch {
-		// Desktop settings also store the history.
-	}
-	return next;
+	return history(historyKey(accountId), Array<string>(weights[signal]).fill(term));
 }
 
 export function getWallpaperFeedTopics(history: readonly string[]): WallpaperFeedTopic[] {

@@ -20,7 +20,7 @@
 		},
 		{ "name": "FEED_LIMITER", "namespace_id": "4203", "simple": { "limit": 22, "period": 60 } },
 		{
-			"name": "UNSIGNED_DOWNLOAD_LIMITER",
+			"name": "REPORT_CLASS_LIMITER",
 			"namespace_id": "4204",
 			"simple": { "limit": 5, "period": 60 }
 		}

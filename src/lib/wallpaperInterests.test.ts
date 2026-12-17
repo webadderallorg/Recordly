@@ -85,10 +85,46 @@ it("retains newer local interests when the desktop write fails and reconciles on
 			throw Error("quota");
 		});
 		expect(loadWallpaperInterests("account")).toEqual(["older", "new"]);
-		expect(desktop).toEqual(["older", "new"]);
+		expect(desktop).toMatchObject({ terms: ["older", "new"] });
 		rememberWallpaperInterest("account", "latest", "search");
 		expect(loadWallpaperInterests("account")).toEqual(["older", "new", "latest"]);
-		expect(desktop).toEqual(["older", "new", "latest"]);
+		expect(desktop).toMatchObject({ terms: ["older", "new", "latest"] });
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});
+
+it("reconciles a failed save and subsequent offline searches without a second desktop read", () => {
+	let desktop: unknown = ["older"];
+	let online = false;
+	let local: string | null = null;
+	const read = vi
+		.fn()
+		.mockReturnValueOnce(desktop)
+		.mockImplementation(() => {
+			if (!online) throw Error("offline");
+			return desktop;
+		});
+	vi.stubGlobal("localStorage", {
+		getItem: () => local,
+		setItem: (_: string, value: string) => {
+			local = value;
+		},
+	});
+	vi.stubGlobal("electronAPI", {
+		getAppSetting: read,
+		setAppSetting: (_: string, value: unknown) => {
+			if (online) desktop = value;
+			return online;
+		},
+	});
+	try {
+		rememberWallpaperInterest("account", "new", "search");
+		expect(read).toHaveBeenCalledOnce();
+		rememberWallpaperInterest("account", "offline", "search");
+		online = true;
+		expect(loadWallpaperInterests("account")).toEqual(["older", "new", "offline"]);
+		expect(desktop).toMatchObject({ terms: ["older", "new", "offline"] });
 	} finally {
 		vi.unstubAllGlobals();
 	}

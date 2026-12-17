@@ -19,16 +19,21 @@ export function hasElectronAppSettings(): boolean {
 }
 
 export function loadAppSetting<T>(key: string): T | null {
+	return readAppSetting<T>(key) ?? null;
+}
+
+// A missing key is null. An unavailable settings bridge is undefined.
+export function readAppSetting<T>(key: string): T | null | undefined {
 	const api = getElectronSettingsApi();
 	if (!api) {
-		return null;
+		return undefined;
 	}
 
 	try {
 		const value = api.getAppSetting(key);
 		return value === undefined ? null : (value as T | null);
 	} catch {
-		return null;
+		return undefined;
 	}
 }
 

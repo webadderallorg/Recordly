@@ -180,7 +180,14 @@ describe("wallpaper search worker", () => {
 
 	it("keeps manual searches and signed reports available when background and unsigned limits are full", async () => {
 		const full = { limit: vi.fn(async () => ({ success: false })) };
-		const limits = { FEED_LIMITER: full, UNSIGNED_DOWNLOAD_LIMITER: full };
+		const limits = {
+			FEED_LIMITER: full,
+			REPORT_CLASS_LIMITER: {
+				limit: vi.fn(async ({ key }: { key: string }) => ({
+					success: key.startsWith("signed:"),
+				})),
+			},
+		};
 		expect((await call("/v1/photos", {}, limits)).status).toBe(429);
 		expect((await call("/v1/photos?query=Sea&feed=1", {}, limits)).status).toBe(429);
 		upstream.mockResolvedValueOnce(Response.json({ results: [photo] }));
