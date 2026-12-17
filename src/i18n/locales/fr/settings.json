@@ -1,9 +1,4 @@
 {
-	"preview": {
-		"upload": "Lecture WebGL2 expérimentale",
-		"uploadHint": "Essayez une autre méthode d’affichage des images vidéo. Redémarrez Recordly pour appliquer ce changement. Les exports ne sont pas affectés.",
-		"saveFailed": "Impossible d’enregistrer ce réglage de lecture."
-	},
 	"zoom": {
 		"level": "Niveau de zoom",
 		"selectRegion": "Sélectionnez une zone de zoom à ajuster",

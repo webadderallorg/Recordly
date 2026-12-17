@@ -1,9 +1,4 @@
 {
-	"preview": {
-		"upload": "Phát video bằng WebGL2 (thử nghiệm)",
-		"uploadHint": "Thử cách khác để hiển thị khung hình video. Khởi động lại Recordly để áp dụng. Việc xuất video không bị ảnh hưởng.",
-		"saveFailed": "Không thể lưu cài đặt phát video này."
-	},
 	"updates": {
 		"changeVersion": "Đổi phiên bản",
 		"versionInstallHint": "Tải bản phát hành rồi mở trình cài đặt để đổi phiên bản.",

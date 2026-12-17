@@ -1,5 +1,4 @@
-import { type Renderer, VideoSource } from "pixi.js";
-import { previewVideoUploadMethod } from "./previewVideoUpload";
+import { VideoSource } from "pixi.js";
 
 /** Own the GPU source for the lifetime of React's persistent video element. */
 export class PreviewVideoSource {
@@ -17,12 +16,9 @@ export class PreviewVideoSource {
 		this.video = video;
 	}
 
-	getSource(renderer?: Renderer): VideoSource {
+	getSource(): VideoSource {
 		if (!this.video) throw new Error("Preview video element is not attached");
 		this.source ??= new VideoSource({ resource: this.video, autoPlay: false });
-		this.source.uploadMethodId = renderer
-			? previewVideoUploadMethod(renderer, this.source)
-			: "video";
 		this.source.autoUpdate = true;
 		// React can load another media URL into the same element.
 		this.source.update();

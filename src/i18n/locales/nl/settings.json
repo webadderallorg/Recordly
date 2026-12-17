@@ -1,9 +1,4 @@
 {
-	"preview": {
-		"upload": "Experimentele WebGL2-weergave",
-		"uploadHint": "Probeer een andere manier om videobeelden weer te geven. Start Recordly opnieuw om de wijziging toe te passen. Dit heeft geen invloed op de export.",
-		"saveFailed": "Deze afspeelinstelling kan niet worden opgeslagen."
-	},
 	"zoom": {
 		"level": "Zoomniveau",
 		"selectRegion": "Selecteer een zoomgebied om aan te passen",

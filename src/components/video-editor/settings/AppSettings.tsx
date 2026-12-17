@@ -14,7 +14,6 @@ import { SUPPORTED_LOCALES } from "@/i18n/config";
 
 import { DeveloperMotionSettings, developerMotionSettingsKeys } from "./DeveloperMotionSettings";
 import { MotionPresetCards } from "./MotionPresetCards";
-import { PreviewUploadSetting } from "./PreviewUploadSetting";
 import { SectionLabel } from "./SettingsSectionLabel";
 import { ShortcutsSettingsSection } from "./ShortcutsSettingsSection";
 import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
@@ -175,7 +174,6 @@ export function AppSettings(props: Props) {
 					</HeroSelect.Popover>
 				</HeroSelect>
 				<ApplicationSettings />
-				<PreviewUploadSetting />
 			</SettingsCategory>
 			<SettingsCategory category="updates">
 				{advanced && showUpdateChannel && (

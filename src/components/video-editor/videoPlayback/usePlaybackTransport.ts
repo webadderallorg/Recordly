@@ -224,7 +224,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 			return;
 		if (video.videoWidth === 0 || video.videoHeight === 0) return;
 
-		const source = previewVideoSourceRef.current.getSource(app.renderer);
+		const source = previewVideoSourceRef.current.getSource();
 		let frameTexture = new PreviewFrameTexture(source);
 		const videoSprite = new Sprite(Texture.EMPTY);
 		videoSprite.visible = false;

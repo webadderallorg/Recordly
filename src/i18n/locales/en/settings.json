@@ -1,9 +1,4 @@
 {
-	"preview": {
-		"upload": "Experimental WebGL2 playback",
-		"uploadHint": "Try a different way to display video frames. Restart Recordly to apply. Exports are unaffected.",
-		"saveFailed": "Could not save this playback setting."
-	},
 	"updates": {
 		"changeVersion": "Change version",
 		"versionInstallHint": "Download a release, then open its installer to change versions.",

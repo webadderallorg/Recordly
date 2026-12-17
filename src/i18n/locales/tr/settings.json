@@ -1,9 +1,4 @@
 {
-	"preview": {
-		"upload": "Deneysel WebGL2 oynatma",
-		"uploadHint": "Video karelerini farklı bir yöntemle görüntülemeyi dene. Uygulamak için Recordly’yi yeniden başlat. Dışa aktarma etkilenmez.",
-		"saveFailed": "Bu oynatma ayarı kaydedilemedi."
-	},
 	"updates": {
 		"changeVersion": "Sürümü değiştir",
 		"versionInstallHint": "Sürümleri değiştirmek için bir sürüm indirin ve ardından yükleyicisini açın.",

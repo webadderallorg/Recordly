@@ -1,9 +1,4 @@
 {
-	"preview": {
-		"upload": "實驗性 WebGL2 播放",
-		"uploadHint": "試用另一種影片影格顯示方式。重新啟動 Recordly 後生效，不影響匯出。",
-		"saveFailed": "無法儲存此播放設定。"
-	},
 	"zoom": {
 		"level": "縮放倍率",
 		"selectRegion": "選取要調整的縮放區域",

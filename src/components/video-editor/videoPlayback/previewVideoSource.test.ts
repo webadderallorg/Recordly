@@ -1,8 +1,7 @@
-import { DOMAdapter, type Renderer, RendererType, Texture } from "pixi.js";
+import { DOMAdapter, Texture } from "pixi.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createPreviewRenderLoop } from "./previewRenderLoop";
 import { PreviewVideoSource } from "./previewVideoSource";
-import { enableExperimentalVideoUpload } from "./previewVideoUpload";
 
 class TestVideo extends EventTarget {
 	videoWidth = 5120;
@@ -132,24 +131,6 @@ describe("preview element detach lifetime", () => {
 afterAll(() => DOMAdapter.set(originalAdapter));
 
 describe("PreviewVideoSource", () => {
-	it("drops the preview-only method when the same video moves to a fallback renderer", async () => {
-		const owner = new PreviewVideoSource();
-		owner.setVideo(new TestVideo().asElement());
-		const enabled = { type: RendererType.WEBGL, context: { webGLVersion: 2 } } as Renderer;
-		enableExperimentalVideoUpload(enabled);
-		const source = owner.getSource(enabled);
-		await source.load();
-		expect(source.uploadMethodId).toBe("recordly-preview-video-image");
-		owner.suspend();
-		expect(owner.getSource({ type: RendererType.WEBGPU } as Renderer)).toBe(source);
-		expect(source.uploadMethodId).toBe("video");
-		owner.suspend();
-		expect(owner.getSource(enabled).uploadMethodId).toBe("recordly-preview-video-image");
-		owner.suspend();
-		expect(owner.getSource().uploadMethodId).toBe("video");
-		owner.setVideo(null);
-	});
-
 	it("reuses a single source and listener set across repeated texture lifecycles", async () => {
 		const video = new TestVideo();
 		const owner = new PreviewVideoSource();

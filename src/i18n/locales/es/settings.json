@@ -1,9 +1,4 @@
 {
-	"preview": {
-		"upload": "Reproducción experimental con WebGL2",
-		"uploadHint": "Prueba otra forma de mostrar los fotogramas de vídeo. Reinicia Recordly para aplicar el cambio. No afecta a las exportaciones.",
-		"saveFailed": "No se ha podido guardar este ajuste de reproducción."
-	},
 	"zoom": {
 		"level": "Nivel de zoom",
 		"selectRegion": "Selecciona una región de zoom para ajustar",

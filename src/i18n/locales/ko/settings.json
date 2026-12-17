@@ -1,9 +1,4 @@
 {
-	"preview": {
-		"upload": "실험적 WebGL2 재생",
-		"uploadHint": "동영상 프레임을 표시하는 다른 방식을 사용해 보세요. 적용하려면 Recordly를 다시 시작하세요. 내보내기에는 영향을 주지 않습니다.",
-		"saveFailed": "이 재생 설정을 저장하지 못했습니다."
-	},
 	"zoom": {
 		"level": "확대 레벨",
 		"selectRegion": "조정할 확대 구간을 선택하세요",

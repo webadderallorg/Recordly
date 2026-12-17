@@ -1,9 +1,4 @@
 {
-	"preview": {
-		"upload": "WebGL2 再生（試験機能）",
-		"uploadHint": "動画フレームの表示方法を変更します。適用するには Recordly を再起動してください。書き出しには影響しません。",
-		"saveFailed": "この再生設定を保存できませんでした。"
-	},
 	"updates": {
 		"changeVersion": "バージョンを変更",
 		"versionInstallHint": "リリースをダウンロードし、インストーラーを開いてバージョンを変更します。",
