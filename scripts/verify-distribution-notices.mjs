@@ -71,6 +71,7 @@ export function verifyPackagedDistributionNotices(resourcesDir, binaryPath) {
 			arch,
 			metadataPath: metadata,
 			sourcesPath: sources,
+			macProbePath: path.join(resourcesDir, "ffprobe"),
 		});
 	return manifest;
 }

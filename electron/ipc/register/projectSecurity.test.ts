@@ -44,6 +44,7 @@ vi.mock("../project/session", () => ({
 	persistRecordingSessionManifest: mocks.persistSession,
 }));
 
+import { recordingEditorLoading } from "../../recordingEditorLoading";
 import { registerProjectHandlers } from "./project";
 
 let handlers: Map<string, Parameters<typeof ipcMain.handle>[1]>;
@@ -184,4 +185,80 @@ it("keeps abandoned restores inert and accepts a prepared session only in its or
 	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/approved/video.mp4" } });
 	expect(commit(second.token)).toBe(false);
 	expect(mocks.persistSession).not.toHaveBeenCalled();
+});
+
+it("preserves external media approvals and binds the reveal to the blocked owner", async () => {
+	const owner = { ...trusted, sender: { ...trusted.sender, id: 42 } };
+	recordingEditorLoading.begin(42);
+	recordingEditorLoading.blockHandoff(42);
+	const completed = recordingEditorLoading.wait();
+	try {
+		await handlers.get("set-current-video-path")!(owner, "/new.mp4");
+		expect(mocks.replace).not.toHaveBeenCalled();
+		await handlers.get("set-current-recording-session")!(
+			trusted,
+			{ videoPath: "/old.mp4" },
+			{ preserveProjectPath: true },
+		);
+	} finally {
+		recordingEditorLoading.finish(42);
+	}
+	expect(await completed).toEqual({ videoPath: "/new.mp4" });
+});
+
+it("keeps the new take's reveal when the same HUD finishes the retained editor's webcam", async () => {
+	const owner = { ...trusted, sender: { ...trusted.sender, id: 42 } };
+	const update = handlers.get("set-current-recording-session")!;
+	await update(owner, { videoPath: "/old.mp4" });
+	recordingEditorLoading.begin(42);
+	recordingEditorLoading.blockHandoff(42);
+	const completed = recordingEditorLoading.wait();
+	try {
+		await update(owner, { videoPath: "/new.mp4" });
+		await update(
+			owner,
+			{ videoPath: "/old.mp4", webcamPath: "/late.mp4" },
+			{ supplemental: true },
+		);
+		expect(await handlers.get("get-current-recording-session")!(trusted)).toMatchObject({
+			session: { videoPath: "/old.mp4", webcamPath: "/late.mp4" },
+		});
+	} finally {
+		recordingEditorLoading.finish(42);
+	}
+	expect(await completed).toEqual({ videoPath: "/new.mp4" });
+});
+
+it("persists late sidecars without adopting a recording after the editor kept another project", async () => {
+	const update = handlers.get("set-current-recording-session")!;
+	await update(trusted, { videoPath: "/current.mp4" });
+	mocks.remember.mockClear();
+	await update(
+		trusted,
+		{ videoPath: "/background.mp4", webcamPath: "/webcam.mp4" },
+		{ supplemental: true },
+	);
+	expect(mocks.persistSession).toHaveBeenLastCalledWith(
+		expect.objectContaining({ videoPath: "/background.mp4", webcamPath: "/webcam.mp4" }),
+	);
+	expect(mocks.remember).not.toHaveBeenCalled();
+	expect(await handlers.get("get-current-recording-session")!(trusted)).toMatchObject({
+		session: { videoPath: "/current.mp4" },
+	});
+});
+
+it("does not restore a removed webcam after delayed approval", async () => {
+	const update = handlers.get("set-current-recording-session")!;
+	const pending = Promise.withResolvers<void>();
+	mocks.remember.mockReturnValueOnce(pending.promise);
+	const videoPath = "/recordings/capture.mp4";
+	mocks.remember.mockClear();
+	const earlier = update(trusted, { videoPath, webcamPath: "/camera.mp4" });
+	await vi.waitFor(() => expect(mocks.remember).toHaveBeenCalledOnce());
+	await update(trusted, { videoPath, webcamPath: null });
+	pending.resolve();
+	await earlier;
+	expect(mocks.persistSession).toHaveBeenLastCalledWith(
+		expect.objectContaining({ videoPath, webcamPath: null }),
+	);
 });

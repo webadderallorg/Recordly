@@ -315,10 +315,21 @@ export async function getFfmpegBinaryPath(excludedPath?: string): Promise<string
 }
 
 export function getFfprobeBinaryPath(): Promise<string> {
-	const sourceBuilt =
-		process.platform === "linux"
-			? path.join(app.getAppPath(), "node_modules", "ffmpeg-static", "ffprobe-recordly")
-			: null;
+	// The npm darwin/arm64 probe can be an Intel executable. Prefer the native
+	// companion built alongside Recordly's FFmpeg, including for full-frame scans.
+	let sourceBuilt: string | null = null;
+	if (process.platform === "darwin") {
+		sourceBuilt = app.isPackaged
+			? path.join(path.dirname(app.getAppPath()), "ffprobe")
+			: path.join(app.getAppPath(), "node_modules", "ffmpeg-static", "ffmpeg.ffprobe");
+	} else if (process.platform === "linux") {
+		sourceBuilt = path.join(
+			app.getAppPath(),
+			"node_modules",
+			"ffmpeg-static",
+			"ffprobe-recordly",
+		);
+	}
 	return resolveBinaryPath("ffprobe", [sourceBuilt, loadFfprobeStatic()], async () =>
 		probeSystemBinaries("ffprobe", await findSystemBinaries("ffprobe")),
 	);

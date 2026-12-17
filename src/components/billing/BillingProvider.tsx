@@ -27,6 +27,7 @@ import {
 	type CloudBillingInterval,
 	parseCloudBillingCatalog,
 	parseCloudBillingStatus,
+	verifiedDesktopPrice,
 } from "@/types/cloudBilling";
 import { canBuyDesktop, desktopQuote, hasVerifiedCheckoutPrice } from "./pricingOffer";
 import { type CachedCloudUsage, readUsageCache, writeUsageCache } from "./usageCache";
@@ -551,9 +552,11 @@ export function BillingSessionProvider({
 			);
 			return;
 		}
+		const desktopCents = verifiedDesktopPrice(verifiedStatus?.billing);
 		if (
 			action === "desktop" &&
 			(!officialRelease ||
+				!desktopCents ||
 				!canBuyDesktop(
 					verifiedStatus?.billing,
 					desktopLicense.result,
@@ -584,8 +587,12 @@ export function BillingSessionProvider({
 				endpoint: CLOUD_SHARE_ENDPOINT,
 				token: auth.accessToken,
 				action,
-				...(action === "desktop" && devices
-					? { account: userId, devices, total: desktopQuote(6900, devices).totalCents }
+				...(action === "desktop" && devices && desktopCents
+					? {
+							account: userId,
+							devices,
+							total: desktopQuote(desktopCents, devices).totalCents,
+						}
 					: action === "checkout"
 						? { interval }
 						: {}),

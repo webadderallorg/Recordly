@@ -5,8 +5,8 @@ import { app, ipcMain, safeStorage } from "electron";
 import type { LicenseInput, LicenseResult } from "../../../src/types/desktopLicense";
 import { encryptionAvailable } from "../../authStorage";
 import { createLicenseClient } from "../../desktopLicense";
+import { productionDesktopOrigin } from "../../desktopLicenseEnvironment";
 import { readPackagedRelease } from "../../packagedRelease";
-import { productionDesktopEnvironment } from "../../desktopLicenseEnvironment";
 import { isTrustedRenderer } from "../../trustedRenderer";
 
 function configure(pending: Map<string, Promise<LicenseResult>>) {
@@ -32,8 +32,8 @@ function configure(pending: Map<string, Promise<LicenseResult>>) {
 			devSecret: secret,
 		});
 	}
-	if (!productionDesktopEnvironment() || !readPackagedRelease(process.resourcesPath).official)
-		return;
+	const origin = productionDesktopOrigin();
+	if (!origin || !readPackagedRelease(process.resourcesPath).official) return;
 	// Only consume build metadata from the signed application. Never take keys or URLs from IPC.
 	const { publicKey, featureAt, version } = JSON.parse(
 		readFileSync(join(process.resourcesPath, "licenses", "desktop.json"), "utf8"),
@@ -45,13 +45,20 @@ function configure(pending: Map<string, Promise<LicenseResult>>) {
 		storage: safeStorage,
 		publicKey,
 		featureAt,
-		endpoint: "https://videos.recordly.dev/api/billing/desktop/license",
+		endpoint: `${origin}/api/billing/desktop/license`,
 	});
 }
 
+const pending = new Map<string, Promise<LicenseResult>>();
+let client: ReturnType<typeof configure>;
+
+export async function hasDesktopLicense(account: string) {
+	client ??= configure(pending);
+	const result = await client?.({ action: "read", account });
+	return result?.state === "active" && !result.error;
+}
+
 export function registerDesktopLicenseHandlers() {
-	const pending = new Map<string, Promise<LicenseResult>>();
-	let client: ReturnType<typeof configure>;
 	ipcMain.handle(
 		"desktop-license",
 		async (event, input: LicenseInput): Promise<LicenseResult> => {

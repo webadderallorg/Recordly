@@ -3,6 +3,8 @@ import { startBrowserRecorder } from "./startBrowserRecorder";
 
 const writer = vi.hoisted(() => ({
 	isCancelled: false,
+	failureMessage: undefined as string | undefined,
+	prepare: vi.fn().mockResolvedValue("screen-stream"),
 	cancel: vi.fn(),
 	write: vi.fn(),
 	discard: vi.fn(),
@@ -92,6 +94,7 @@ async function start(context = createContext()) {
 beforeEach(() => {
 	vi.clearAllMocks();
 	writer.isCancelled = false;
+	writer.failureMessage = undefined;
 	writer.finish.mockResolvedValue({ success: true, path: "/recordings/completed.webm" });
 	vi.stubGlobal("MediaRecorder", TestMediaRecorder);
 	vi.stubGlobal("window", {
@@ -109,6 +112,50 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 describe("browser recording editor boundary", () => {
+	it("reports a failed file open instead of missing frames", async () => {
+		writer.failureMessage = "No space left on disk";
+		writer.prepare.mockResolvedValueOnce(undefined);
+		await expect(start()).rejects.toThrow("No space left on disk");
+		expect(writer.discard).toHaveBeenCalledOnce();
+	});
+	it("waits for the file binding before starting video and input together", async () => {
+		const open = Promise.withResolvers<string>();
+		writer.prepare.mockReturnValueOnce(open.promise);
+		const begin = vi.spyOn(TestMediaRecorder.prototype, "start");
+		const pending = start();
+		await vi.waitFor(() => expect(writer.prepare).toHaveBeenCalledOnce());
+		expect(begin).not.toHaveBeenCalled();
+		expect(window.electronAPI.setRecordingState).not.toHaveBeenCalled();
+		open.resolve("bound-stream");
+		await pending;
+		expect(begin).toHaveBeenCalledOnce();
+		expect(window.electronAPI.setRecordingState).toHaveBeenCalledWith(
+			true,
+			expect.any(Number),
+			false,
+			"bound-stream",
+		);
+	});
+	it("discards a file opened after the user cancelled without starting video", async () => {
+		let cancelled = false;
+		writer.prepare.mockImplementationOnce(async () => {
+			cancelled = true;
+			return "cancelled-stream";
+		});
+		const begin = vi.spyOn(TestMediaRecorder.prototype, "start");
+		const context = createContext();
+		await startBrowserRecorder(
+			context as unknown as Parameters<typeof startBrowserRecorder>[0],
+			{
+				videoTrack: { getSettings: () => ({}) } as MediaStreamTrack,
+				systemAudioIncluded: false,
+				startWasCancelled: () => cancelled,
+			},
+		);
+		expect(begin).not.toHaveBeenCalled();
+		expect(writer.discard).toHaveBeenCalledOnce();
+		expect(window.electronAPI.setRecordingState).not.toHaveBeenCalled();
+	});
 	it("finalizes when the cropped video ends with an active microphone", async () => {
 		const context = createContext();
 		const track = Object.assign(new EventTarget(), {
@@ -166,7 +213,8 @@ describe("browser recording editor boundary", () => {
 		expect(attempts).toEqual([preferred, fallback]);
 		expect(context.mediaRecorder.current.mimeType).toBe(fallback);
 		expect(context.mediaRecorder.current.state).toBe("recording");
-		expect(createWriter).toHaveBeenCalledExactlyOnceWith(
+		expect(writer.discard).toHaveBeenCalledTimes(stage === "start" ? 1 : 0);
+		expect(createWriter).toHaveBeenLastCalledWith(
 			window.electronAPI,
 			expect.stringMatching(/\.webm$/),
 			fallback,
@@ -174,7 +222,12 @@ describe("browser recording editor boundary", () => {
 		);
 		expect(context.beginWebcamCapture).toHaveBeenCalledOnce();
 		expect(context.resetRecordingClock).toHaveBeenCalledOnce();
-		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(true);
+		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(
+			true,
+			expect.any(Number),
+			false,
+			"screen-stream",
+		);
 	});
 
 	it("reports a recording permission error without retrying or starting a companion", async () => {
@@ -196,7 +249,7 @@ describe("browser recording editor boundary", () => {
 		await expect(start(context)).rejects.toBe(denied);
 		expect(attempt).toHaveBeenCalledOnce();
 		expect(context.mediaRecorder.current).toBeNull();
-		expect(createWriter).not.toHaveBeenCalled();
+		expect(writer.discard).toHaveBeenCalledOnce();
 		expect(context.beginWebcamCapture).not.toHaveBeenCalled();
 		expect(context.resetRecordingClock).not.toHaveBeenCalled();
 		expect(window.electronAPI.setRecordingState).not.toHaveBeenCalled();
@@ -233,7 +286,12 @@ describe("browser recording editor boundary", () => {
 		expect(earlyTelemetry).toBe(0);
 		expect(recorder.state).toBe("recording");
 		expect(context.resetRecordingClock).toHaveBeenCalledExactlyOnceWith(1800);
-		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(true, 1800);
+		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(
+			true,
+			1800,
+			false,
+			"screen-stream",
+		);
 		expect(video.srcObject).toBeNull();
 	});
 	it.each([
@@ -284,7 +342,12 @@ describe("browser recording editor boundary", () => {
 		await vi.advanceTimersByTimeAsync(2000);
 		await pending;
 		expect(context.resetRecordingClock).toHaveBeenCalledExactlyOnceWith(1000);
-		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(true, 1000);
+		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(
+			true,
+			1000,
+			false,
+			"screen-stream",
+		);
 	});
 	it("does not start when the portal countdown is cancelled", async () => {
 		const context = createContext();

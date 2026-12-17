@@ -130,6 +130,7 @@ interface RendererNativeStaticLayoutChunkMetric {
 		| "cuda-scale-cpu-pad"
 		| "cuda-static-composite"
 		| "nvidia-cuda-compositor"
+		| "macos-metal-compositor"
 		| "windows-d3d11-compositor";
 	elapsedMs: number;
 	outputBytes: number;
@@ -237,6 +238,7 @@ interface RendererExportHardwareInfo {
 
 interface Window {
 	electronAPI: {
+		metalExportEnabled?: boolean;
 		setAppLocale: (locale: string) => Promise<boolean>;
 		optimizeGif: (
 			requestId: string,
@@ -340,6 +342,7 @@ interface Window {
 			userNotified?: boolean;
 			captureCancelled?: boolean;
 			windowUnavailable?: boolean;
+			displayChanged?: boolean;
 			microphoneFallbackRequired?: boolean;
 			systemAudioCaptureUnavailable?: boolean;
 		}>;
@@ -540,6 +543,11 @@ interface Window {
 				anchorY: number;
 				aspectRatio: number;
 			}>;
+			metalFrames?: Float32Array;
+			metalClicks?: string;
+			metalWallpaper?: string;
+			metalShadow?: string;
+			metalShadowPadding?: number;
 			zoomTelemetry?: Array<{ timeMs: number; scale: number; x: number; y: number }>;
 			timelineSegments?: Array<{
 				sourceStartMs: number;
@@ -717,6 +725,7 @@ interface Window {
 			recording: boolean,
 			startedAtMs?: number,
 			portalMonitor?: boolean,
+			screenStreamId?: string,
 		) => Promise<void>;
 		getCursorTelemetry: (videoPath?: string) => Promise<{
 			success: boolean;
@@ -840,6 +849,13 @@ interface Window {
 			canceled?: boolean;
 		}>;
 		importWallpaperVideo: (file: File) => Promise<{ success: boolean; path?: string }>;
+		searchUnsplashWallpapers: (
+			query: string | undefined,
+			token: string,
+		) => Promise<import("../src/lib/unsplashWallpapers").UnsplashSearchResult>;
+		trackUnsplashWallpaper: (downloadLocation: string) => Promise<boolean>;
+		saveUnsplashWallpaperCopy: (imageUrl: string, downloadLocation: string) => Promise<boolean>;
+		findUnsplashWallpaperCopy: (imageUrl: string) => Promise<string | null>;
 		openVideoFilePicker: (options?: {
 			includeProjects?: boolean;
 			preserveProjectPath?: boolean;
@@ -963,7 +979,7 @@ interface Window {
 				hideOverlayCursorByDefault?: boolean;
 				captureSourceKind?: "screen" | "window";
 			},
-			options?: { preserveProjectPath?: boolean },
+			options?: { preserveProjectPath?: boolean; supplemental?: boolean },
 		) => Promise<{ success: boolean }>;
 		getCurrentRecordingSession: () => Promise<{
 			success: boolean;
@@ -1202,7 +1218,7 @@ interface Window {
 		}>;
 		downloadReleaseVersion: (tag: string) => Promise<{ success: boolean }>;
 		getUpdateStatusSummary: () => Promise<UpdateStatusSummary>;
-		isOfficialRelease: () => Promise<boolean>;
+	isOfficialRelease: () => Promise<boolean>;
 		getExperimentalUpdatesEnabled: () => Promise<boolean | null>;
 		getAutomaticUpdateDownloadsEnabled: () => Promise<boolean>;
 		setAutomaticUpdateDownloadsEnabled: (

@@ -78,6 +78,9 @@
   "publish": null,
 
   "mac": {
+    "extraResources": [
+      { "from": "node_modules/ffmpeg-static/ffmpeg.ffprobe", "to": "ffprobe" }
+    ],
     "hardenedRuntime": true,
     "entitlements": "build/entitlements.mac.plist",
     "entitlementsInherit": "build/entitlements.mac.inherit.plist",

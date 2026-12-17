@@ -12,6 +12,7 @@ import { checkpointSnapshots, withStableCheckpoints } from "../../agentCheckpoin
 import { RECORDINGS_DIR } from "../../appPaths";
 import { buildMediaUrl, getMediaServerBaseUrl, inspectMediaPreview } from "../../mediaServer";
 import { nativeT } from "../../nativeI18n";
+import { recordingEditorLoading } from "../../recordingEditorLoading";
 import { isTrustedRenderer } from "../../trustedRenderer";
 import { LEGACY_PROJECT_FILE_EXTENSIONS, PROJECT_FILE_EXTENSION } from "../constants";
 import {
@@ -60,6 +61,8 @@ import { discardRecordingImport, importRecording } from "../recording/importReco
 import { listRecordings, setRecordingsRemoved, trashRecordingSources } from "../recording/library";
 import { getRecordingThumbnail } from "../recording/thumbnail";
 import {
+	anotherEditorRetainedProject,
+	canSaveRetainedProject,
 	currentProjectContextVersion,
 	currentProjectPath,
 	currentRecordingSession,
@@ -699,12 +702,17 @@ export function registerProjectHandlers() {
 	handle(
 		"save-project-file",
 		async (
-			_,
+			event,
 			projectData: unknown,
 			suggestedName?: string,
 			existingProjectPath?: string,
 			thumbnailDataUrl?: string | null,
 		) => {
+			if (anotherEditorRetainedProject(event.senderFrame))
+				return {
+					success: false,
+					message: "Save from the editor that kept this project open.",
+				};
 			const saveContextVersion = currentProjectContextVersion;
 			try {
 				const preparedProject = ensureProjectDataHasProjectId(projectData);
@@ -714,6 +722,7 @@ export function registerProjectHandlers() {
 					path.extname(existingProjectPath).toLowerCase() ===
 						`.${PROJECT_FILE_EXTENSION}` &&
 					(isTrustedProjectPath(existingProjectPath) ||
+						canSaveRetainedProject(event.senderFrame, existingProjectPath) ||
 						isPathInsideDirectory(existingProjectPath, await getProjectsDir()))
 						? path.resolve(existingProjectPath)
 						: null;
@@ -796,12 +805,17 @@ export function registerProjectHandlers() {
 	handle(
 		"save-project-file-named",
 		async (
-			_,
+			event,
 			projectData: unknown,
 			projectName: string,
 			thumbnailDataUrl?: string | null,
 			mode?: unknown,
 		) => {
+			if (anotherEditorRetainedProject(event.senderFrame))
+				return {
+					success: false,
+					message: "Save from the editor that kept this project open.",
+				};
 			const saveContextVersion = currentProjectContextVersion;
 			const sourceProjectPath = currentProjectPath;
 			try {
@@ -1287,7 +1301,7 @@ export function registerProjectHandlers() {
 	handle(
 		"set-current-video-path",
 		async (
-			_,
+			event,
 			path: string,
 			options?: {
 				preserveProjectPath?: boolean;
@@ -1295,10 +1309,19 @@ export function registerProjectHandlers() {
 				captureSourceKind?: RecordingSessionData["captureSourceKind"];
 			},
 		) => {
-			setCurrentVideoPath(normalizeVideoSourcePath(path) ?? path);
-			approveUserPath(currentVideoPath);
-			const resolvedSession = (await resolveRecordingSession(currentVideoPath)) ?? {
-				videoPath: currentVideoPath!,
+			const videoPath = normalizeVideoSourcePath(path) ?? path;
+			// A busy editor keeps its media permissions and session. Persist the new
+			// recording separately for the HUD's folder reveal.
+			const blocked = recordingEditorLoading.stageBlockedRecording(
+				event.sender.id,
+				videoPath,
+			);
+			if (!blocked) {
+				setCurrentVideoPath(videoPath);
+				approveUserPath(videoPath);
+			}
+			const resolvedSession = (await resolveRecordingSession(videoPath)) ?? {
+				videoPath,
 				webcamPath: null,
 				timeOffsetMs: 0,
 			};
@@ -1313,18 +1336,19 @@ export function registerProjectHandlers() {
 					resolvedSession.captureSourceKind,
 			};
 
-			setCurrentRecordingSession(nextSession);
-			if (options?.preserveProjectPath) {
-				// Project loading already approved its audio, including undo/redo media.
-				await rememberApprovedLocalReadPath(resolvedSession.videoPath);
-				await rememberApprovedLocalReadPath(resolvedSession.webcamPath);
-			} else {
-				await replaceApprovedSessionLocalReadPaths([
-					resolvedSession.videoPath,
-					resolvedSession.webcamPath,
-				]);
+			if (!blocked) {
+				setCurrentRecordingSession(nextSession);
+				if (options?.preserveProjectPath) {
+					// Project loading already approved its audio, including undo/redo media.
+					await rememberApprovedLocalReadPath(resolvedSession.videoPath);
+					await rememberApprovedLocalReadPath(resolvedSession.webcamPath);
+				} else {
+					await replaceApprovedSessionLocalReadPaths([
+						resolvedSession.videoPath,
+						resolvedSession.webcamPath,
+					]);
+				}
 			}
-
 			if (
 				nextSession.webcamPath ||
 				nextSession.captureSourceKind !== resolvedSession.captureSourceKind
@@ -1332,6 +1356,7 @@ export function registerProjectHandlers() {
 				await persistRecordingSessionManifest(nextSession);
 			}
 
+			if (blocked) return { success: true, webcamPath: nextSession.webcamPath ?? null };
 			if (!options?.preserveProjectPath) {
 				setCurrentProjectPath(null);
 			}
@@ -1349,7 +1374,7 @@ export function registerProjectHandlers() {
 	handle(
 		"set-current-recording-session",
 		async (
-			_,
+			event,
 			session: {
 				videoPath: string;
 				webcamPath?: string | null;
@@ -1357,7 +1382,7 @@ export function registerProjectHandlers() {
 				hideOverlayCursorByDefault?: boolean;
 				captureSourceKind?: RecordingSessionData["captureSourceKind"];
 			},
-			options?: { preserveProjectPath?: boolean },
+			options?: { preserveProjectPath?: boolean; supplemental?: boolean },
 		) => {
 			const normalizedVideoPath =
 				normalizeVideoSourcePath(session.videoPath) ?? session.videoPath;
@@ -1365,8 +1390,7 @@ export function registerProjectHandlers() {
 				currentRecordingSession?.videoPath === normalizedVideoPath
 					? currentRecordingSession.captureSourceKind
 					: undefined;
-			setCurrentVideoPath(normalizedVideoPath);
-			setCurrentRecordingSession({
+			const nextSession: RecordingSessionData = {
 				videoPath: normalizedVideoPath,
 				webcamPath: normalizeVideoSourcePath(session.webcamPath ?? null),
 				timeOffsetMs: normalizeRecordingTimeOffsetMs(session.timeOffsetMs),
@@ -1374,17 +1398,37 @@ export function registerProjectHandlers() {
 				captureSourceKind:
 					normalizeCaptureSourceKind(session.captureSourceKind) ??
 					previousCaptureSourceKind,
-			});
-			await rememberApprovedLocalReadPath(currentRecordingSession!.videoPath);
-			await rememberApprovedLocalReadPath(currentRecordingSession!.webcamPath);
-			if (!options?.preserveProjectPath) {
-				setCurrentProjectPath(null);
+			};
+			if (
+				options?.supplemental
+					? currentVideoPath !== normalizedVideoPath
+					: recordingEditorLoading.stageBlockedRecording(
+							event.sender.id,
+							normalizedVideoPath,
+						)
+			) {
+				await persistRecordingSessionManifest(nextSession);
+				return { success: true };
 			}
-			await persistRecordingSessionManifest(currentRecordingSession!);
+			// A late webcam or audio update belongs to the saved recording. It
+			// must never switch the active editor back or clear a newly saved project.
+			if (!options?.supplemental) {
+				setCurrentVideoPath(normalizedVideoPath);
+				if (!options?.preserveProjectPath) setCurrentProjectPath(null);
+			}
+			setCurrentRecordingSession(nextSession, options?.supplemental);
+			// Enqueue the manifest before any asynchronous approval can let a
+			// later removal overtake this update.
+			await persistRecordingSessionManifest(nextSession);
+			if (currentRecordingSession !== nextSession) return { success: true };
+			await rememberApprovedLocalReadPath(nextSession.videoPath);
+			if (currentRecordingSession !== nextSession) return { success: true };
+			await rememberApprovedLocalReadPath(nextSession.webcamPath);
+			if (currentRecordingSession !== nextSession) return { success: true };
 
 			for (const window of BrowserWindow.getAllWindows()) {
 				if (!window.isDestroyed()) {
-					window.webContents.send("recording-session-changed", currentRecordingSession);
+					window.webContents.send("recording-session-changed", nextSession);
 				}
 			}
 

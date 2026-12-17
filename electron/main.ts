@@ -10,6 +10,7 @@ import {
 	ipcMain,
 	Menu,
 	nativeImage,
+	screen,
 	session,
 	shell,
 	systemPreferences,
@@ -38,6 +39,7 @@ import {
 	withHiddenDockEditorMenus,
 } from "./editorCommandMenu";
 import { getGpuBlocklistOverrideSwitches, getGpuSwitches } from "./gpuSwitches";
+import { isLinuxWaylandPointerCaptureAvailable } from "./ipc/cursor/linuxWaylandPointer";
 import {
 	cleanupAllExportStreams,
 	cleanupNativeVideoExportSessions,
@@ -54,7 +56,11 @@ import {
 	drainAppProcessDiagnostics,
 	installAppProcessDiagnostics,
 } from "./ipc/register/exportDiagnostics";
-import { resolveDisplayMediaSource } from "./ipc/register/sourceMapping";
+import {
+	confirmPortalDisplay,
+	isLikelyLinuxWaylandSession,
+	resolveDisplayMediaSource,
+} from "./ipc/register/sourceMapping";
 import { beginPortalPicker } from "./ipc/state";
 import { validateAppLocaleRequest } from "./localeIpc";
 import { ensureMediaServer } from "./mediaServer";
@@ -73,6 +79,7 @@ import { isTrustedRenderer } from "./trustedRenderer";
 import { getUpdatePresentation } from "./updatePresentation";
 import {
 	checkForAppUpdates,
+	checkForUpdatesFromMenu,
 	deferUpdateReminder,
 	dismissUpdateToast,
 	downloadAvailableUpdate,
@@ -738,6 +745,7 @@ function setupApplicationMenu() {
 			label: app.name,
 			submenu: [
 				{ label: nativeT("about"), role: "about" },
+				createUpdateMenuItem(),
 				{ type: "separator" },
 				{ label: nativeT("services"), role: "services" },
 				{ type: "separator" },
@@ -782,19 +790,19 @@ function setupApplicationMenu() {
 		},
 		{
 			label: nativeT("help"),
-			submenu: [
-				{
-					label: nativeT("checkUpdates"),
-					click: () => {
-						void checkForAppUpdates(getUpdateDialogWindow, { manual: true });
-					},
-				},
-			],
+			submenu: [createUpdateMenuItem()],
 		},
 	);
 
 	const menu = Menu.buildFromTemplate(template);
 	Menu.setApplicationMenu(menu);
+}
+
+function createUpdateMenuItem() {
+	return {
+		label: nativeT("checkUpdates"),
+		click: () => void checkForUpdatesFromMenu(getUpdateDialogWindow),
+	};
 }
 
 function isPrimaryTrayClick(event: unknown) {
@@ -1140,6 +1148,7 @@ function updateTrayMenu(recording: boolean = false) {
 						}
 					},
 				},
+				createUpdateMenuItem(),
 				{
 					label: nativeT("quit"),
 					click: () => {
@@ -1523,7 +1532,10 @@ app.whenReady().then(async () => {
 			else createEditorWindowWrapper();
 		},
 		createSourceSelectorWindowWrapper,
-		() => mainWindow,
+		{
+			findEditor: () => (getOnboardingWindow() ? null : getExistingEditorWindow()),
+			canReload: () => !editorHasUnsavedChanges && exportingRenderers.size === 0,
+		},
 		() => sourceSelectorWindow,
 		(recording: boolean, sourceName: string) => {
 			selectedSourceName = sourceName;
@@ -1618,7 +1630,10 @@ app.whenReady().then(async () => {
 			beginHudCaptureProtection();
 
 			const acceptPortal =
-				requestingWebContents && process.platform === "linux"
+				requestingWebContents &&
+				process.platform === "linux" &&
+				isLikelyLinuxWaylandSession(process.env) &&
+				isLinuxWaylandPointerCaptureAvailable()
 					? beginPortalPicker(requestingWebContents.id)
 					: undefined;
 			let pickedDisplay: string | null = null;
@@ -1635,7 +1650,30 @@ app.whenReady().then(async () => {
 						thumbnailSize: { width: 0, height: 0 },
 					}),
 			});
-			if (video) acceptPortal?.(pickedDisplay);
+			if (video && acceptPortal && requestingWebContents) {
+				try {
+					const display = await confirmPortalDisplay(
+						pickedDisplay,
+						screen.getAllDisplays(),
+						(options) => dialog.showMessageBox(options),
+					);
+					if (
+						!frame ||
+						frame.isDestroyed() ||
+						requestingWebContents.isDestroyed() ||
+						requestingWebContents.mainFrame !== frame ||
+						!isHudWebContents(requestingWebContents)
+					) {
+						respond(null);
+						return;
+					}
+					acceptPortal(display);
+				} catch (error) {
+					// Pointer tracking is optional. Preserve a valid video grant.
+					console.warn("Could not confirm the shared monitor", error);
+					acceptPortal(null);
+				}
+			}
 		} catch (error) {
 			console.error("setDisplayMediaRequestHandler error:", error);
 			video = null;

@@ -20,8 +20,8 @@ export function useRecorderEditorSession(
 	} = context;
 	const loadingEditorOpen = useRef<Promise<boolean> | null>(null);
 
-	const openLoadingEditor = () => {
-		if (loadingEditorOpen.current) return;
+	const openLoadingEditor = useCallback(() => {
+		if (loadingEditorOpen.current) return loadingEditorOpen.current;
 		loadingEditorOpen.current =
 			window.electronAPI
 				.openLoadingRecordingEditor?.()
@@ -30,7 +30,8 @@ export function useRecorderEditorSession(
 					console.warn("Could not open loading editor:", error);
 					return false;
 				}) ?? Promise.resolve(false);
-	};
+		return loadingEditorOpen.current;
+	}, []);
 
 	const notifyRecordingFinalizationFailure = useCallback(
 		async (message: string) => {
@@ -104,19 +105,32 @@ export function useRecorderEditorSession(
 	);
 
 	const finalizeRecordingSession = useCallback(
-		async (videoPath: string, webcamPath: string | null) => {
+		async (videoPath: string, webcamPath: string | null, adopt = true) => {
+			const session = {
+				videoPath,
+				webcamPath,
+				timeOffsetMs: webcamTimeOffsetMs.current,
+				hideOverlayCursorByDefault: hideEditorOverlayCursorByDefault.current,
+				captureSourceKind: captureSourceKind.current,
+			};
+			if (!adopt) {
+				loadingEditorOpen.current = null;
+				try {
+					await window.electronAPI.setCurrentRecordingSession(session, {
+						supplemental: true,
+					});
+				} finally {
+					setFinalizing(false);
+				}
+				agentCaptureFinished(videoPath);
+				return;
+			}
 			const start = performance.now();
 			console.log("[PERF:RENDERER] Finalize Session & Switch to Editor: STARTED");
-			const shouldHideOverlayCursor = hideEditorOverlayCursorByDefault.current;
+			const shouldHideOverlayCursor = session.hideOverlayCursorByDefault;
 			try {
 				if (webcamPath) {
-					await window.electronAPI.setCurrentRecordingSession({
-						videoPath,
-						webcamPath,
-						timeOffsetMs: webcamTimeOffsetMs.current,
-						hideOverlayCursorByDefault: shouldHideOverlayCursor,
-						captureSourceKind: captureSourceKind.current,
-					});
+					await window.electronAPI.setCurrentRecordingSession(session);
 				} else {
 					await window.electronAPI.setCurrentVideoPath(videoPath, {
 						hideOverlayCursorByDefault: shouldHideOverlayCursor,

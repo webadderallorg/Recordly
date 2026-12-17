@@ -3,6 +3,7 @@ import { ipcMain } from "electron";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
 	currentProjectPath,
+	retainEditorSavePath,
 	setCurrentProjectPath,
 	setCurrentRecordingSession,
 	setCurrentVideoPath,
@@ -461,4 +462,60 @@ it("counts a newly protected source once when another media deletion fails", asy
 		sourcesKept: ["/video/already-protected.mp4", protectedSource, failedSource],
 	});
 	expect(mocks.trashSources).toHaveBeenCalledExactlyOnceWith([failedSource]);
+});
+
+it("restores a retained external save path only for the editor blocked from reloading", async () => {
+	const external = path.resolve("/external/Retained.recordly");
+	const frame = {} as Electron.WebFrameMain;
+	setCurrentProjectPath(null);
+	retainEditorSavePath(frame, external);
+	const save = handlers.get("save-project-file")!;
+	expect(await save({ senderFrame: {} }, project, "Retained", external)).toMatchObject({
+		success: false,
+	});
+	expect(await save({ senderFrame: frame }, project, "Retained", external)).toMatchObject({
+		success: true,
+	});
+	expect(currentProjectPath).toBe(external);
+	expect(await save({ senderFrame: {} }, project, "Retained", external)).toMatchObject({
+		success: false,
+	});
+	expect(
+		await handlers.get("save-project-file-named")!(
+			{ senderFrame: {} },
+			project,
+			"Other",
+			null,
+			"rename",
+		),
+	).toMatchObject({ success: false });
+	// Native recording finalization can clear the global path after an autosave.
+	setCurrentProjectPath(null);
+	expect(await save({ senderFrame: frame }, project, "Retained", external)).toMatchObject({
+		success: true,
+	});
+	setCurrentProjectPath(projectBPath);
+	setCurrentProjectPath(null);
+	expect(await save({ senderFrame: frame }, project, "Retained", external)).toMatchObject({
+		success: false,
+	});
+});
+
+it("completes a rename across a supplemental webcam update for the same video", async () => {
+	setCurrentVideoPath(project.videoPath);
+	const writing = deferred<void>();
+	mocks.write.mockReturnValueOnce(writing.promise);
+	const saving = handlers.get("save-project-file-named")!(
+		event,
+		project,
+		"Saved",
+		null,
+		"rename",
+	);
+	await vi.waitFor(() => expect(mocks.write).toHaveBeenCalled());
+	setCurrentRecordingSession({ videoPath: project.videoPath, webcamPath: "/new.webm" }, true);
+	writing.resolve();
+	expect(await saving).toMatchObject({ success: true });
+	expect(currentProjectPath).toBe(savedProjectPath);
+	expect(mocks.unlink).toHaveBeenCalledWith(projectAPath);
 });

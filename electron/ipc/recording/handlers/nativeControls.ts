@@ -69,7 +69,7 @@ export function registerNativeControls(
 			const token = ownerRecovery.sessionToken;
 			let recovered = false;
 			try {
-				const result = await ownerRecovery.stop();
+				const result = await ownerRecovery.stop("supplemental");
 				recovered = result.success;
 				return result;
 			} finally {
@@ -83,7 +83,7 @@ export function registerNativeControls(
 			return { success: false, message: "No recoverable native recording was found." };
 		}
 
-		const recovered = await recoverNativeMacCaptureOutput();
+		const recovered = await recoverNativeMacCaptureOutput("supplemental");
 		if (recovered) {
 			return recovered;
 		}

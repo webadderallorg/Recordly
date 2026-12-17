@@ -109,6 +109,8 @@ export function useRecorderCaptureSetup(
 		async (
 			micFallbackBlobPromise?: Promise<Blob | null> | null,
 			startDelayMs?: number | null,
+			adopt = true,
+			stoppedWebcam?: Promise<string | null>,
 		) => {
 			if (typeof window.electronAPI?.recoverNativeScreenRecording !== "function") {
 				return null;
@@ -121,9 +123,9 @@ export function useRecorderCaptureSetup(
 
 			const resolvedMicFallbackBlobPromise =
 				micFallbackBlobPromise ?? stopMicFallbackRecorder();
-			const webcamPath = await stopWebcamRecorder();
 			await storeMicrophoneSidecar(resolvedMicFallbackBlobPromise, result.path, startDelayMs);
-			await finalizeRecordingSession(result.path, webcamPath);
+			const webcamPath = await (stoppedWebcam ?? stopWebcamRecorder());
+			await finalizeRecordingSession(result.path, webcamPath, adopt);
 
 			if (typeof window.electronAPI?.hudOverlayClose === "function") {
 				window.electronAPI.hudOverlayClose();
@@ -163,6 +165,7 @@ export function useRecorderCaptureSetup(
 		// The availability probe does not depend on permissions, so overlap the two.
 		const nativeWindowsCheck =
 			platform === "win32" &&
+			!region &&
 			!fixedRegion &&
 			!region &&
 			shouldUseNativeWindowsCaptureForSource(selectedSource) &&

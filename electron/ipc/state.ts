@@ -142,6 +142,12 @@ export function reservePortalPicker(owner: number) {
 }
 export function beginPortalPicker(owner: number) {
 	if (pendingPortal?.owner !== owner) return;
+	// Two successful requests in one reservation cannot be distinguished
+	// at recorder startup. Never redirect telemetry to the later request.
+	if (pendingPortal.ready) {
+		pendingPortal = null;
+		return;
+	}
 	const request = { owner, display: null as string | null, ready: false };
 	pendingPortal = request;
 	return (display: string | null) => {
@@ -154,7 +160,9 @@ export function beginPortalPicker(owner: number) {
 export function consumePortalPicker(owner: number, monitor: boolean) {
 	const request = pendingPortal;
 	pendingPortal = null;
-	portalMonitorActive = Boolean(monitor && request?.ready && request.owner === owner);
+	portalMonitorActive = Boolean(
+		monitor && request?.ready && request.display && request.owner === owner,
+	);
 	portalDisplayId = portalMonitorActive ? (request?.display ?? null) : null;
 }
 export function clearPortalPicker() {
@@ -168,7 +176,22 @@ export function setSelectedSource(v: SelectedSource | null) {
 	portalDisplayId = null;
 	selectedSource = v;
 }
+// A blocked recording handoff leaves the previous editor alive. Only that
+// frame may save back to its old file, never the incoming recording.
+let retainedEditor: { frame: Electron.WebFrameMain; path: string } | undefined;
+export function retainEditorSavePath(frame: Electron.WebFrameMain, path: string) {
+	retainedEditor = { frame, path };
+}
+export function anotherEditorRetainedProject(frame: Electron.WebFrameMain | null) {
+	return Boolean(
+		retainedEditor && !retainedEditor.frame.detached && retainedEditor.frame !== frame,
+	);
+}
+export function canSaveRetainedProject(frame: Electron.WebFrameMain | null, path: string) {
+	return Boolean(frame && retainedEditor?.frame === frame && retainedEditor.path === path);
+}
 export function setCurrentProjectPath(v: string | null) {
+	if (v && v !== retainedEditor?.path) retainedEditor = undefined;
 	if (currentProjectPath !== v) currentProjectContextVersion++;
 	currentProjectPath = v;
 }
@@ -178,8 +201,10 @@ export function setCurrentVideoPath(v: string | null) {
 	currentProjectContextVersion++;
 	currentVideoPath = v;
 }
-export function setCurrentRecordingSession(v: RecordingSessionData | null) {
-	if (currentRecordingSession !== v) currentProjectContextVersion++;
+export function setCurrentRecordingSession(v: RecordingSessionData | null, supplemental = false) {
+	// Updating a sidecar for the current video does not start a project load.
+	if (currentRecordingSession !== v && !(supplemental && v && v.videoPath === currentVideoPath))
+		currentProjectContextVersion++;
 	currentRecordingSession = v;
 }
 
