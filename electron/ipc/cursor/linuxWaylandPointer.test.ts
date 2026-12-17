@@ -509,3 +509,22 @@ it.skipIf(process.platform === "win32")(
 		expect(disconnect).not.toHaveBeenCalled();
 	},
 );
+
+it.skipIf(process.platform === "win32")(
+	"reports EOF once when an active device disconnects",
+	async () => {
+		const fs = await import("node:fs/promises");
+		const onData = vi.fn();
+		const disconnect = vi.fn();
+		const reader = await openEvdevDevice(
+			"/dev/null",
+			await fs.stat("/dev/null", { bigint: true }),
+			onData,
+			disconnect,
+		);
+		expect(reader).not.toBeNull();
+		await reader!.drain();
+		expect(onData).not.toHaveBeenCalled();
+		expect(disconnect).toHaveBeenCalledOnce();
+	},
+);

@@ -19,7 +19,7 @@ When someone selects “Reply to my feedback (shares email)” for a report, the
 
 ### Feedback inbox
 
-Apply `202612170001_feedback_inbox.sql` and deploy the matching `submit-feedback` function together during a quiet window. Check for reports created during rollout. The previous handler cannot acknowledge queue items. Historical reports are marked `historical` and do not generate mail. Run `tests/feedback_inbox.sql` only in a disposable database.
+Pause submissions and drain in-flight requests before applying `202612170001_feedback_inbox.sql` in step 1. Keep submissions paused until the matching `submit-feedback` function is live. If a request can overlap the migration, disable the new `recordly-feedback-retry` cron job in the migration transaction before commit. Before enabling retries, reconcile every overlapping report ID with Resend. Mark confirmed sends `accepted` with their `accepted_at` timestamp and uncertain deliveries `review`. Leave only confirmed unsent reports pending. The previous handler cannot acknowledge queue items, and retrying with the new subject and old idempotency key can cause a 409. Historical reports are marked `historical` and do not generate mail. Run `tests/feedback_inbox.sql` only in a disposable database.
 
 Each new report and its staff-only inbox row commit together. Staff can update `feedback_inbox.status` in the Supabase table editor using `new`, `in_progress`, `replied` or `resolved`. This is manual. Gmail replies do not change the status. The subject includes the first eight report ID characters and category. Use the full ID in the message to locate a report. Check the Reply-To address before responding. Without consent the notification has no customer Reply-To.
 

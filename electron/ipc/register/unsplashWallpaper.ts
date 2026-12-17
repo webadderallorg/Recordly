@@ -155,7 +155,11 @@ async function searchPhotos(
 	};
 }
 
-async function reportDownload(backend: SearchBackend, location: URL): Promise<boolean> {
+async function reportDownload(
+	backend: SearchBackend,
+	location: URL,
+	image?: URL,
+): Promise<boolean> {
 	const response =
 		backend.kind === "service"
 			? await request(
@@ -163,7 +167,11 @@ async function reportDownload(backend: SearchBackend, location: URL): Promise<bo
 					{ method: "POST" },
 				)
 			: await request(location, { key: backend.key });
-	return response.ok;
+	if (!response.ok || !image) return response.ok;
+	// Unsplash identifies the photo by its CDN path. Query parameters vary
+	// between the reporting response and resized images.
+	const payload = await response.json().catch(() => null);
+	return getUnsplashImageUrl(payload?.url)?.pathname === image.pathname;
 }
 
 export function registerUnsplashWallpaperHandlers() {
@@ -202,7 +210,7 @@ export function registerUnsplashWallpaperHandlers() {
 			const save = (async () => {
 				if (await hasCopy(filename)) return true;
 				const backend = getSearchBackend();
-				if (!backend || !(await reportDownload(backend, download))) return false;
+				if (!backend || !(await reportDownload(backend, download, url))) return false;
 				url.searchParams.set("w", "1920");
 				url.searchParams.set("fit", "max");
 				url.searchParams.set("fm", "jpg");

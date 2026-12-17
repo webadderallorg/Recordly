@@ -181,13 +181,15 @@ export async function exportNativeStaticLayoutVideo(
 		};
 		const usePrecompositedLayout = shouldUsePrecompositedStaticLayout(options);
 
-		if (metal)
+		if (metal) {
 			validation = createMetalValidation(
 				ffprobePath,
 				videoOnlyPath,
 				options.durationSec,
 				options.frameRate,
 			);
+			session.cancelValidation = validation?.cancel;
+		}
 		const renderGpu = metal ? renderMetalLayout : tryNativeStaticGpuExport;
 		const { didRenderVideo, didMuxAudioInline } = await renderGpu({
 			validation,
@@ -226,6 +228,7 @@ export async function exportNativeStaticLayoutVideo(
 		const videoOnlyStat = await fs.stat(videoOnlyPath);
 		metrics.videoOnlyBytes = videoOnlyStat.size;
 		if (!videoOutputValidated && !(await validation?.finish())) {
+			if (session.terminating) throw new Error("Native static layout export was cancelled");
 			await validateRenderedVideoOutput();
 		}
 		if (session.terminating) throw new Error("Native static layout export was cancelled");

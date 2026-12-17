@@ -348,6 +348,16 @@ it("falls back to the Unsplash key bundled into development builds", async () =>
 	}
 });
 
+it("rejects offline copies when the download report identifies another photo", async () => {
+	vi.stubEnv("RECORDLY_WALLPAPER_SEARCH_URL", "https://wallpapers.recordly.dev");
+	const save = handlers.get("save-unsplash-wallpaper-copy")!;
+	state.fetchUnsplash.mockResolvedValueOnce(
+		Response.json({ status: "ok", url: "https://images.unsplash.com/photo-other" }),
+	);
+	expect(await save(trusted, unsplashPhoto.urls.raw, trackingUrl)).toBe(false);
+	expect(state.fetchUnsplash).toHaveBeenCalledTimes(1);
+});
+
 it("saves a favorite as a reusable offline JPEG after reporting the download", async () => {
 	vi.stubEnv("RECORDLY_UNSPLASH_ACCESS_KEY", "test-key");
 	const save = handlers.get("save-unsplash-wallpaper-copy")!;
