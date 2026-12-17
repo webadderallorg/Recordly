@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
@@ -162,14 +161,11 @@ async function movePreviews(
 	const [destination] = newPngs;
 	if (newest && destination) {
 		await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
-		const staged = destination + "." + randomUUID() + ".tmp";
-		await fs.copyFile(newest.path, staged, fs.constants.COPYFILE_EXCL);
-		try {
-			await fs.utimes(staged, new Date(), newest.modifiedAt / 1000);
-			await fs.rename(staged, destination);
-		} finally {
-			await fs.rm(staged, { force: true });
-		}
+		// Move the existing PNG atomically with its original freshness timestamp.
+		// Across filesystems leave it for regeneration rather than staging a private copy.
+		await fs.rename(newest.path, destination).catch((error: NodeJS.ErrnoException) => {
+			if (error.code !== "EXDEV") throw error;
+		});
 	}
 	for (const file of oldPngs) await fs.rm(file, { force: true });
 }
