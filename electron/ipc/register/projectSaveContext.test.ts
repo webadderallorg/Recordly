@@ -365,30 +365,6 @@ it("invalidates a pending save as soon as the same recording starts loading agai
 	expect(mocks.unlink).not.toHaveBeenCalled();
 });
 
-it("counts a newly protected source once when another media deletion fails", async () => {
-	const selected = projectAPath;
-	const protectedSource = "/video/newly-protected.mp4",
-		failedSource = "/video/delete-failed.mp4";
-	mocks.prepareDeletion.mockResolvedValue({
-		preservedSources: ["/video/already-protected.mp4"],
-		sourceOwners: { [protectedSource]: [selected], [failedSource]: [selected] },
-	});
-	mocks.trashProjects.mockResolvedValue({ deleted: [selected], errors: [] });
-	mocks.protectedSources.mockResolvedValue(new Set([protectedSource]));
-	mocks.removableSources.mockReturnValue({ removable: [failedSource], kept: [protectedSource] });
-	mocks.trashSources.mockResolvedValue({ deleted: [], errors: ["Could not trash recording"] });
-	const result = await handlers.get("trash-project-files")!(event, [selected], {
-		includeSources: true,
-	});
-	expect(result).toMatchObject({
-		success: false,
-		deleted: [selected],
-		sourcesDeleted: [],
-		sourcesKept: ["/video/already-protected.mp4", protectedSource, failedSource],
-	});
-	expect(mocks.trashSources).toHaveBeenCalledExactlyOnceWith([failedSource]);
-});
-
 it("keeps source media while an MCP copy is publishing after Trash", async () => {
 	const source = "/recordings/take.mp4";
 	mocks.prepareDeletion.mockResolvedValue({
@@ -422,4 +398,28 @@ it("rolls back the new name if orphan cleanup fails", async () => {
 	expect(result.success).toBe(false);
 	expect(mocks.unlink).toHaveBeenCalledExactlyOnceWith(savedProjectPath);
 	expect(currentProjectPath).toBe(projectAPath);
+});
+
+it("counts a newly protected source once when another media deletion fails", async () => {
+	const selected = projectAPath;
+	const protectedSource = "/video/newly-protected.mp4",
+		failedSource = "/video/delete-failed.mp4";
+	mocks.prepareDeletion.mockResolvedValue({
+		preservedSources: ["/video/already-protected.mp4"],
+		sourceOwners: { [protectedSource]: [selected], [failedSource]: [selected] },
+	});
+	mocks.trashProjects.mockResolvedValue({ deleted: [selected], errors: [] });
+	mocks.protectedSources.mockResolvedValue(new Set([protectedSource]));
+	mocks.removableSources.mockReturnValue({ removable: [failedSource], kept: [protectedSource] });
+	mocks.trashSources.mockResolvedValue({ deleted: [], errors: ["Could not trash recording"] });
+	const result = await handlers.get("trash-project-files")!(event, [selected], {
+		includeSources: true,
+	});
+	expect(result).toMatchObject({
+		success: false,
+		deleted: [selected],
+		sourcesDeleted: [],
+		sourcesKept: ["/video/already-protected.mp4", protectedSource, failedSource],
+	});
+	expect(mocks.trashSources).toHaveBeenCalledExactlyOnceWith([failedSource]);
 });
