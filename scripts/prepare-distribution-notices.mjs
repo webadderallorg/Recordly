@@ -265,8 +265,12 @@ export async function prepareDistributionNotices({
 			copy(file, path.join(outputDir, "native", path.relative(nativeNotices, file))),
 		);
 	const metadata = JSON.parse(await readFile(path.join(projectDir, "package.json"), "utf8"));
-	const { RECORDLY_DESKTOP_PUBLIC_KEY: pem, RECORDLY_DESKTOP_FEATURE_AT: timestamp } =
-		process.env;
+	// Keep legacy local builds working without mixing keys and dates from different configurations.
+	const { RECORDLY_DESKTOP_PUBLIC_KEY, RECORDLY_DESKTOP_FEATURE_AT } = process.env;
+	const [pem, timestamp] =
+		RECORDLY_DESKTOP_PUBLIC_KEY || RECORDLY_DESKTOP_FEATURE_AT
+			? [RECORDLY_DESKTOP_PUBLIC_KEY, RECORDLY_DESKTOP_FEATURE_AT]
+			: [process.env.RECORDLY_LICENSE_PUBLIC_KEY, process.env.RECORDLY_LICENSE_FEATURE_EPOCH];
 	if (releaseProfile === "official" && (pem || timestamp)) {
 		const featureAt = Number(timestamp);
 		if (

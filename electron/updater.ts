@@ -86,8 +86,8 @@ type UpdateToastSender = (
 type UpdateActionResult = { success: boolean; message?: string; code?: "restart-blocked" };
 
 let updaterInitialized = false;
-let updateCheckInProgress = false;
-let manualCheckRequested = false;
+let updateCheckInProgress: Promise<void> | undefined;
+let menuCheckInProgress = false;
 let periodicCheckTimer: NodeJS.Timeout | null = null;
 let initialCheckTimer: NodeJS.Timeout | null = null;
 let deferredReminderTimer: NodeJS.Timeout | null = null;
@@ -227,7 +227,7 @@ export function setExperimentalUpdatesEnabled(enabled: boolean) {
 	writeAppSetting(EXPERIMENTAL_UPDATES_SETTING_KEY, enabled);
 	applyExperimentalUpdatesPreference();
 	skippedVersion = null;
-	channelRecheckRequested = downloadInProgress || updateCheckInProgress;
+	channelRecheckRequested = downloadInProgress || Boolean(updateCheckInProgress);
 	if (
 		!enabled &&
 		(isExperimentalVersion(availableVersion) || isExperimentalVersion(pendingDownloadedVersion))
@@ -1011,6 +1011,33 @@ async function showUpdateErrorDialog(
 	});
 }
 
+// The tray and Help menu have no inline status, and a hidden renderer can
+// accept a toast without displaying it. Give these checks a native result.
+export async function checkForUpdatesFromMenu(getMainWindow: () => BrowserWindow | null) {
+	if (menuCheckInProgress) return;
+	menuCheckInProgress = true;
+	try {
+		await checkForAppUpdates(getMainWindow, { manual: true });
+		if (!canUseAutoUpdates()) return;
+		const { status, detail, availableVersion: version } = getUpdateStatusSummary();
+		if (status === "ready" && version) {
+			await showDownloadedUpdateDialog(getMainWindow, version);
+		} else if (status === "available" && version) {
+			await showAvailableUpdateDialog(getMainWindow, version, updaterSender);
+		} else if (status === "error") {
+			await showMessageBox(getMainWindow, {
+				type: "error",
+				message: nativeT("updateFailed"),
+				detail,
+			});
+		} else if (detail) {
+			await showMessageBox(getMainWindow, { type: "info", message: detail });
+		}
+	} finally {
+		menuCheckInProgress = false;
+	}
+}
+
 export async function checkForAppUpdates(
 	getMainWindow: () => BrowserWindow | null,
 	options?: { manual?: boolean },
@@ -1034,24 +1061,32 @@ export async function checkForAppUpdates(
 		return;
 	}
 
-	if (updateCheckInProgress || downloadInProgress || pendingDownloadedVersion) {
+	if (options?.manual) skippedVersion = null;
+	if (updateCheckInProgress) return updateCheckInProgress;
+	if (downloadInProgress || pendingDownloadedVersion) {
 		writeUpdaterLog("Skipped update check because a previous check is still running.");
 		return;
 	}
 
-	manualCheckRequested = Boolean(options?.manual);
-	updateCheckInProgress = true;
+	updateCheckInProgress = runUpdateCheck(Boolean(options?.manual));
+	try {
+		await updateCheckInProgress;
+	} finally {
+		updateCheckInProgress = undefined;
+		recheckChangedChannel();
+	}
+}
+
+async function runUpdateCheck(manual: boolean) {
 	const experimental = applyExperimentalUpdatesPreference();
 	setUpdateStatusSummary({ status: "checking", detail: nativeT("checkingUpdates") });
-	writeUpdaterLog(`Starting ${manualCheckRequested ? "manual" : "automatic"} update check.`);
+	writeUpdaterLog(`Starting ${manual ? "manual" : "automatic"} update check.`);
 
 	try {
 		if (!UPDATE_FEED_URL_OVERRIDE || isOfficialRelease()) {
 			const { channel } = getUpdateChannelConfiguration(experimental, isOfficialRelease());
 			const feed = await findReleaseUpdateFeed(process.platform, process.arch, channel);
 			if (channelRecheckRequested) {
-				updateCheckInProgress = false;
-				manualCheckRequested = false;
 				return;
 			}
 			if (!feed) {
@@ -1069,8 +1104,6 @@ export async function checkForAppUpdates(
 		await autoUpdater.checkForUpdates();
 		writeUpdaterLog("Update check request completed.");
 	} catch (error) {
-		updateCheckInProgress = false;
-		manualCheckRequested = false;
 		setUpdateStatusSummary({
 			status: "error",
 			availableVersion,
@@ -1078,14 +1111,11 @@ export async function checkForAppUpdates(
 		});
 		writeUpdaterLog("Update check failed.", error);
 		console.error("Auto-update check failed:", error);
-	} finally {
-		recheckChangedChannel();
 	}
 }
 
 function markAppUpToDate(sendToRenderer?: UpdateToastSender) {
 	writeUpdaterLog("No update available.");
-	updateCheckInProgress = false;
 	availableVersion = null;
 	cancelWindowsPreparation();
 	pendingDownloadedVersion = null;
@@ -1097,7 +1127,6 @@ function markAppUpToDate(sendToRenderer?: UpdateToastSender) {
 		detail: nativeT("upToDate", { version: app.getVersion() ?? "" }),
 	});
 	clearVisibleUpdateToast(sendToRenderer);
-	manualCheckRequested = false;
 }
 
 export function setupAutoUpdates(
@@ -1135,14 +1164,11 @@ export function setupAutoUpdates(
 
 	autoUpdater.on("update-available", (info) => {
 		writeUpdaterLog(`Update available: version=${info.version}`);
-		updateCheckInProgress = false;
 		if (isExperimentalVersion(info.version) && !getExperimentalUpdatesEnabled()) {
-			manualCheckRequested = false;
 			setUpdateStatusSummary({ status: "idle", availableVersion: null, detail: undefined });
 			return;
 		}
 		if (downloadInProgress || pendingDownloadedVersion) {
-			manualCheckRequested = false;
 			return;
 		}
 		availableVersion = info.version;
@@ -1155,18 +1181,17 @@ export function setupAutoUpdates(
 			detail: nativeT("versionAvailable", { version: info.version ?? "" }),
 		});
 		if (skippedVersion === info.version) {
-			manualCheckRequested = false;
 			return;
 		}
 
 		if (getAutomaticUpdateDownloadsEnabled()) {
 			void downloadAvailableUpdate(sendToRenderer);
 		} else if (
+			!menuCheckInProgress &&
 			!emitUpdateToastState(sendToRenderer, createAvailableUpdateToastPayload(info.version))
 		) {
 			void showAvailableUpdateDialog(getMainWindow, info.version, sendToRenderer);
 		}
-		manualCheckRequested = false;
 	});
 
 	autoUpdater.on("update-not-available", () => {
@@ -1204,8 +1229,6 @@ export function setupAutoUpdates(
 	});
 
 	autoUpdater.on("error", (error) => {
-		updateCheckInProgress = false;
-		manualCheckRequested = false;
 		if (channelRecheckRequested && !availableVersion) {
 			writeUpdaterLog("Ignored error from an update invalidated by a channel change.", error);
 			return;
@@ -1232,8 +1255,6 @@ export function setupAutoUpdates(
 
 	autoUpdater.on("update-downloaded", (info) => {
 		writeUpdaterLog(`Update downloaded: version=${info.version}`);
-		updateCheckInProgress = false;
-		manualCheckRequested = false;
 		downloadInProgress = false;
 		downloadToastDismissed = false;
 		if (isExperimentalVersion(info.version) && !getExperimentalUpdatesEnabled()) return;

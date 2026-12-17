@@ -15,8 +15,8 @@ vi.mock("electron", () => ({
 	},
 	app: { getPath: () => paths.home, getAppPath: () => paths.home },
 }));
-vi.mock("./ipc/ffmpeg/binary", () => ({}));
-vi.mock("./ipc/project/manager", () => ({}));
+vi.mock("./ipc/ffmpeg/binary", () => ({ getFfmpegBinaryPath: async () => "ffmpeg" }));
+vi.mock("./ipc/project/manager", () => ({ getProjectsDir: async () => paths.home }));
 const old = {
 	command: "node",
 	args: ["a folder/server.mjs"],
@@ -178,5 +178,59 @@ it("migrates CLI and manual credentials without exposing them in the authorizati
 	} finally {
 		vi.unstubAllGlobals();
 		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+it("installs Antigravity in an empty profile, rotates its grant and disconnects independently", async () => {
+	const home = await mkdtemp(join(tmpdir(), "recordly-antigravity-"));
+	const dir = join(home, "registry");
+	const config = join(home, ".gemini", "config", "mcp_config.json");
+	try {
+		paths.home = home;
+		const { app } = await import("electron");
+		vi.stubGlobal(
+			"process",
+			Object.assign(Object.create(process), {
+				resourcesPath: home,
+				getSystemVersion: () => "15",
+			}),
+		);
+		Object.assign(app, { isPackaged: true });
+		await mkdir(join(home, ".gemini", "config"), { recursive: true });
+		await writeFile(config, "");
+		const connections = agentConnections(dir, async () => {});
+		await connections.init();
+		const action = { client: "antigravity", scope: "read", op: "connect" } as const;
+		const installed = await connections.settings(action);
+		expect(installed.error).toBeUndefined();
+		expect(installed.clients.antigravity).toBe("read");
+		expect(installed.needsRepair).toBeUndefined();
+		const entry = JSON.parse(await readFile(config, "utf8")).mcpServers.recordly;
+		expect(entry.env.ELECTRON_RUN_AS_NODE).toBe("1");
+		const token = entry.env.RECORDLY_AGENT_TOKEN;
+		expect(connections.scopeFor(token)).toBe("read");
+		expect((await connections.settings({ ...action, client: "gemini" })).error).toBeUndefined();
+		await writeFile(config, "{}");
+		expect((await connections.settings()).needsRepair).toEqual(["antigravity"]);
+		const repaired = await connections.settings({ ...action, scope: "edit" });
+		expect(repaired.error).toBeUndefined();
+		expect(repaired.needsRepair).toBeUndefined();
+		expect(connections.scopeFor(token)).toBeUndefined();
+		const custom = await connections.settings({ ...action, scope: "custom:read,export" });
+		expect(custom.error).toBeUndefined();
+		const invalid = await connections.settings({ ...action, scope: "custom:trash" });
+		expect(invalid.error).toBeTruthy();
+		const restarted = agentConnections(dir, async () => {});
+		await restarted.init();
+		expect((await restarted.settings()).clients.antigravity).toBe("custom:read,export");
+		expect((await restarted.settings({ ...action, op: "disconnect" })).clients).toEqual({
+			gemini: "read",
+		});
+		expect(JSON.parse(await readFile(config, "utf8")).mcpServers.recordly).toBeUndefined();
+	} finally {
+		const { app } = await import("electron");
+		Object.assign(app, { isPackaged: false });
+		vi.unstubAllGlobals();
+		await rm(home, { recursive: true, force: true });
 	}
 });
