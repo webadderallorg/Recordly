@@ -1256,8 +1256,12 @@ export function registerProjectHandlers() {
 					previousCaptureSourceKind,
 			};
 			if (
-				(options?.supplemental && currentVideoPath !== normalizedVideoPath) ||
-				recordingEditorLoading.stageBlockedRecording(event.sender.id, normalizedVideoPath)
+				options?.supplemental
+					? currentVideoPath !== normalizedVideoPath
+					: recordingEditorLoading.stageBlockedRecording(
+							event.sender.id,
+							normalizedVideoPath,
+						)
 			) {
 				await persistRecordingSessionManifest(nextSession);
 				return { success: true };

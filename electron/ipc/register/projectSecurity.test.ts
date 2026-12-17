@@ -206,6 +206,29 @@ it("preserves external media approvals and binds the reveal to the blocked owner
 	expect(await completed).toEqual({ videoPath: "/new.mp4" });
 });
 
+it("keeps the new take's reveal when the same HUD finishes the retained editor's webcam", async () => {
+	const owner = { ...trusted, sender: { ...trusted.sender, id: 42 } };
+	const update = handlers.get("set-current-recording-session")!;
+	await update(owner, { videoPath: "/old.mp4" });
+	recordingEditorLoading.begin(42);
+	recordingEditorLoading.blockHandoff(42);
+	const completed = recordingEditorLoading.wait();
+	try {
+		await update(owner, { videoPath: "/new.mp4" });
+		await update(
+			owner,
+			{ videoPath: "/old.mp4", webcamPath: "/late.mp4" },
+			{ supplemental: true },
+		);
+		expect(await handlers.get("get-current-recording-session")!(trusted)).toMatchObject({
+			session: { videoPath: "/old.mp4", webcamPath: "/late.mp4" },
+		});
+	} finally {
+		recordingEditorLoading.finish(42);
+	}
+	expect(await completed).toEqual({ videoPath: "/new.mp4" });
+});
+
 it("persists late sidecars without adopting a recording after the editor kept another project", async () => {
 	const update = handlers.get("set-current-recording-session")!;
 	await update(trusted, { videoPath: "/current.mp4" });
