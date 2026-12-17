@@ -99,6 +99,26 @@ export function isAllowedLocalReadPath(candidatePath: string) {
 	// allowed prefix that points outside the allowlist is rejected. Previously
 	// this returned true for any existing file, which made the allowlist a no-op
 	// for read-local-file and the local media URL handler.
+	// Proxy access comes from the active source grant. In development the
+	// session cache can itself sit inside an otherwise readable app directory.
+	const proxyRoot = path.join(app.getPath("sessionData"), "preview-proxies");
+	let canonicalProxyRoot = proxyRoot;
+	if (path.basename(path.dirname(canonicalCandidatePath)) === "preview-proxies") {
+		try {
+			canonicalProxyRoot = realpathSync(proxyRoot);
+		} catch {
+			// The cache may not have been created yet.
+		}
+	}
+	if (
+		isPathInsideDirectory(canonicalCandidatePath, canonicalProxyRoot) ||
+		isPathInsideDirectory(normalizedCandidatePath, proxyRoot)
+	) {
+		return (
+			approvedLocalReadPaths.has(canonicalCandidatePath) &&
+			approvedLocalReadPaths.has(normalizedCandidatePath)
+		);
+	}
 	const lexicalAllowed =
 		allowedPrefixes.some((prefix) => isPathInsideDirectory(normalizedCandidatePath, prefix)) ||
 		approvedLocalReadPaths.has(normalizedCandidatePath);

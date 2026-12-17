@@ -500,14 +500,12 @@ export function registerExportHandlers() {
 				throw new Error("Native metadata probe requires a file path");
 			}
 
+			const ffmpegPath = await getFfmpegBinaryPath();
 			const resolvedFilePath = await resolveAllowedReadableFilePath(
 				filePath,
 				"Native metadata probe",
 			);
-			const metadata = await probeNativeVideoMetadata(
-				await getFfmpegBinaryPath(),
-				resolvedFilePath,
-			);
+			const metadata = await probeNativeVideoMetadata(ffmpegPath, resolvedFilePath);
 			return {
 				success: true,
 				metadata,

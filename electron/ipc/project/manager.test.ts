@@ -33,6 +33,7 @@ describe("local media path policy", () => {
 				getAppPath: () => appPath,
 				getPath: (name: string) => {
 					if (name === "appData") return appDataPath;
+					if (name === "sessionData") return userDataPath;
 					if (name === "userData") return userDataPath;
 					if (name === "temp") return tempPath;
 					return tempRoot;
@@ -42,6 +43,18 @@ describe("local media path policy", () => {
 		}));
 	});
 
+	it("does not reopen a revoked proxy through the user data allowlist", async () => {
+		const dir = path.join(userDataPath, "preview-proxies");
+		await fs.mkdir(dir, { recursive: true });
+		const proxy = path.join(dir, "preview.mp4");
+		await fs.writeFile(proxy, "media");
+		const { resolveApprovedLocalMediaPath, replaceApprovedSessionLocalReadPaths } =
+			await import("./manager");
+		await replaceApprovedSessionLocalReadPaths([proxy]);
+		expect(await resolveApprovedLocalMediaPath(proxy)).toBeTruthy();
+		await replaceApprovedSessionLocalReadPaths([]);
+		expect(await resolveApprovedLocalMediaPath(proxy)).toBeNull();
+	});
 	afterEach(async () => {
 		vi.resetModules();
 		vi.doUnmock("electron");
