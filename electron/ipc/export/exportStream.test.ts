@@ -25,6 +25,7 @@ import {
 	openExportStream,
 	registerOwnedExportPath,
 	releaseOwnedExportPath,
+	reserveExportForSave,
 	writeToExportStream,
 } from "./exportStream";
 
@@ -60,6 +61,23 @@ describe("exportStream", () => {
 			0,
 		);
 		await fs.rm(saved);
+	});
+	it("keeps the source alive through an accepted save even if the renderer crashes", async () => {
+		const owner = Object.assign(new EventEmitter(), {
+			isDestroyed: () => false,
+			isCrashed: () => false,
+		});
+		const file = path.join(TMP_ROOT, "active-save.mp4");
+		await fs.writeFile(file, "video");
+		registerOwnedExportPath(file, owner as unknown as Electron.WebContents);
+		const finish = reserveExportForSave(file)!;
+		owner.emit("render-process-gone");
+		expect(reserveExportForSave(file)).toBeNull();
+		expect(await fs.readFile(file, "utf8")).toBe("video");
+		finish();
+		await vi.waitFor(async () =>
+			expect(fs.stat(file)).rejects.toMatchObject({ code: "ENOENT" }),
+		);
 	});
 	beforeAll(async () => {
 		await fs.mkdir(TMP_ROOT, { recursive: true });

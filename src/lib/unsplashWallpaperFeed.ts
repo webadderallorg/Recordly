@@ -17,7 +17,7 @@ async function searchFeedPhotos(
 	term?: string,
 ): Promise<UnsplashWallpaper[] | FeedFailure> {
 	try {
-		const result = await window.electronAPI.searchUnsplashWallpapers(term, token);
+		const result = await window.electronAPI.searchUnsplashWallpapers(term, token, true);
 		return result.status === "ok" ? result.photos : result.status;
 	} catch {
 		return "error";

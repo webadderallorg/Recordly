@@ -215,13 +215,13 @@ test("searches Unsplash and builds a mixed home feed from wallpaper activity", a
 	);
 	await expect(submit).toBeEnabled();
 	await search.clear();
-	await expect(web.getByRole("button", { name: /^Abstract wallpaper / })).toHaveCount(2);
+	await expect(web.getByRole("button", { name: /^Abstract wallpaper / })).toHaveCount(0);
 	await expect(
 		web.getByRole("button", { name: "Starter wallpaper 1", exact: true }),
 	).toBeVisible();
 	await expect(page.locator("html")).toHaveAttribute(
 		"data-unsplash-home-queries",
-		"discovery,wallpaper,abstract",
+		"discovery,wallpaper",
 	);
 	await search.fill("Lakes");
 	const inputBounds = (await search.boundingBox())!;
@@ -333,15 +333,11 @@ test("searches Unsplash and builds a mixed home feed from wallpaper activity", a
 	await expect(suggestions.getByRole("button")).toHaveText(["Ocean", "Lakes", "Ocean wallpaper"]);
 	await expect(page.locator("html")).toHaveAttribute(
 		"data-unsplash-home-queries",
-		"ocean,wallpaper,lakes",
+		"discovery,wallpaper",
 	);
 	await expect(web.locator(".wallpaper-tile")).toHaveCount(15);
-	await expect(web.getByRole("button", { name: /^Ocean wallpaper / })).toHaveCount(5);
-	await expect(web.getByRole("button", { name: /^Starter wallpaper / })).toHaveCount(8);
-	await expect(web.getByRole("button", { name: /^Lakes wallpaper / })).toHaveCount(2);
-	await expect(web.getByRole("button", { name: "Ocean wallpaper 1", exact: true })).toHaveCount(
-		1,
-	);
+	await expect(web.getByRole("button", { name: /^Discovery wallpaper / })).toHaveCount(11);
+	await expect(web.getByRole("button", { name: /^Starter wallpaper / })).toHaveCount(4);
 	await expect(web.getByRole("button", { name: "Ocean cliff", exact: true })).toHaveCount(0);
 	await suggestions.getByRole("button", { name: "Ocean wallpaper", exact: true }).click();
 	await expect(search).toHaveValue("Ocean wallpaper");

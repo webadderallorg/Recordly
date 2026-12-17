@@ -873,8 +873,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	importWallpaperVideo: (file: File) => {
 		return ipcRenderer.invoke("import-wallpaper-video", webUtils.getPathForFile(file));
 	},
-	searchUnsplashWallpapers: (query: string | undefined, token: string) => {
-		return ipcRenderer.invoke("search-unsplash-wallpapers", query, token);
+	searchUnsplashWallpapers: (query: string | undefined, token: string, feed?: boolean) => {
+		return ipcRenderer.invoke("search-unsplash-wallpapers", query, token, feed);
 	},
 	trackUnsplashWallpaper: (downloadLocation: string) => {
 		return ipcRenderer.invoke("track-unsplash-wallpaper", downloadLocation);

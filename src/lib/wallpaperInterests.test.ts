@@ -60,3 +60,30 @@ describe("wallpaper interests", () => {
 		expect(loadWallpaperInterests("alice")).toEqual(["Ventura"]);
 	});
 });
+
+it("retains newer local interests when the desktop write fails and reconciles on recovery", () => {
+	const storage = new Map<string, string>();
+	vi.stubGlobal("localStorage", {
+		getItem: (key: string) => storage.get(key),
+		setItem: (key: string, value: string) => storage.set(key, value),
+		removeItem: (key: string) => storage.delete(key),
+	});
+	let desktop: unknown = ["older"];
+	let online = false;
+	vi.stubGlobal("electronAPI", {
+		getAppSetting: () => desktop,
+		setAppSetting: (_: string, value: unknown) => {
+			if (online) desktop = value;
+			return online;
+		},
+	});
+	try {
+		rememberWallpaperInterest("account", "new", "search");
+		expect(loadWallpaperInterests("account")).toEqual(["older", "new"]);
+		online = true;
+		expect(loadWallpaperInterests("account")).toEqual(["older", "new"]);
+		expect(desktop).toEqual(["older", "new"]);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});

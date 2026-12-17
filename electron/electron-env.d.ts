@@ -852,6 +852,7 @@ interface Window {
 		searchUnsplashWallpapers: (
 			query: string | undefined,
 			token: string,
+			feed?: boolean,
 		) => Promise<import("../src/lib/unsplashWallpapers").UnsplashSearchResult>;
 		trackUnsplashWallpaper: (downloadLocation: string) => Promise<boolean>;
 		saveUnsplashWallpaperCopy: (imageUrl: string, downloadLocation: string) => Promise<boolean>;

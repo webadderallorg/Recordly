@@ -109,6 +109,12 @@ it("snaps to a Focused press without blending across the event", () => {
 		{ timeMs: 130, cx: 0.8, cy: 0.5, interactionType: "click" as const },
 	];
 	expect(cursor(reappearing, 125, options.baseMask, settings)).not.toBeNull();
+	const pressed = [
+		...reappearing.slice(0, 2),
+		{ ...reappearing[2], timeMs: 122 },
+		{ timeMs: 130, cx: 0.2, cy: 0.5 },
+	];
+	expect(cursor(pressed, 125, options.baseMask, settings)?.x).toBeCloseTo(0.8);
 });
 it("replays frozen focus through an extended connected exit after a stall", () => {
 	const region = options.zoomRegions[0];
@@ -141,4 +147,23 @@ it("tracks exact telemetry around a corner with smoothing disabled", () => {
 	});
 	expect(frame?.x).toBeCloseTo(0.8);
 	expect(frame?.y).toBeCloseTo(0.5);
+});
+
+it("keeps a slow cursor spring consistent after a seek", () => {
+	const samples = [
+		{ timeMs: 0, cx: 0.2, cy: 0.2 },
+		{ timeMs: 3000, cx: 0.2, cy: 0.2 },
+		{ timeMs: 3017, cx: 0.8, cy: 0.2 },
+	];
+	const settings = {
+		sway: 0,
+		smoothingFactor: 0.67,
+		springTuning: { stiffnessMultiplier: 0.25, dampingMultiplier: 3, massMultiplier: 3 },
+	};
+	const continuous = createCursorMotionSampler();
+	for (let t = 0; t < 5500; t += 100) continuous(samples, t, options.baseMask, settings);
+	expect(createCursorMotionSampler()(samples, 5500, options.baseMask, settings)?.x).toBeCloseTo(
+		continuous(samples, 5500, options.baseMask, settings)!.x,
+		5,
+	);
 });

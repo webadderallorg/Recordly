@@ -7,10 +7,7 @@ What it does:
 
 - Keeps the key in a Worker secret.
 - Requires a signed-in Recordly account for search and discovery, including cache hits. Free accounts qualify. The Worker checks the session with Supabase before contacting Unsplash. Download reporting remains available for existing projects.
-- Limits each IP address to 30 Unsplash requests a minute (`SEARCH_LIMITER` in `wrangler.jsonc`).
-  Answers served from the cache don't count. Unsigned download reports, including those
-  from existing projects, are also limited to six per IP per minute. Both paths still share
-  the upstream hourly quota.
+- Reserves six of each IP’s 30 upstream requests per minute for download reports. The remaining 24 are for search and discovery. Cache hits do not count. When an upstream search reports three or fewer requests left, uncached queries pause for ten minutes to leave capacity for reports. Concurrent requests and other locations still share Unsplash’s hourly quota.
 - Shares answers between all users through the Cache API: searches for an hour, random
   discovery photos for 10 minutes.
 - Stops calling Unsplash for 10 minutes once the hourly quota is spent, and tells the app,

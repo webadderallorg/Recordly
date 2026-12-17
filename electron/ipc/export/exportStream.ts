@@ -25,7 +25,8 @@ const SESSION_DIR_PREFIX = "recordly-export-";
 // muxNativeVideoExportAudio). Every renderer-facing handler that moves or
 // deletes a path must assert membership here before touching disk, so a
 // compromised renderer can never route arbitrary file paths into the IPC.
-const ownedExportPaths = new Map<string, (() => void) | undefined>();
+type ExportOwner = { detach?: () => void; saving?: boolean; abandoned?: boolean };
+const ownedExportPaths = new Map<string, ExportOwner>();
 
 function normalizeOwnedPath(candidate: string): string {
 	return path.resolve(candidate);
@@ -34,7 +35,7 @@ function normalizeOwnedPath(candidate: string): string {
 export function registerOwnedExportPath(candidate: string, owner?: WebContents): void {
 	const file = normalizeOwnedPath(candidate);
 	if (!owner) {
-		if (!ownedExportPaths.has(file)) ownedExportPaths.set(file, undefined);
+		if (!ownedExportPaths.has(file)) ownedExportPaths.set(file, {});
 		return;
 	}
 	// The render session has finished, but its IPC reply can still be lost.
@@ -43,28 +44,47 @@ export function registerOwnedExportPath(candidate: string, owner?: WebContents):
 		owner.removeListener("destroyed", abandon);
 		owner.removeListener("render-process-gone", abandon);
 	};
-	const abandon = () => {
-		if (ownedExportPaths.get(file) !== detach) return;
-		releaseOwnedExportPath(file);
-		void fsp
-			.rm(file, { force: true })
-			.catch((error) => console.warn("Could not remove abandoned export", error));
-	};
+	const entry: ExportOwner = { detach };
+	const abandon = () => abandonOutput(file, entry);
 	releaseOwnedExportPath(file);
-	ownedExportPaths.set(file, detach);
+	ownedExportPaths.set(file, entry);
 	owner.once("destroyed", abandon);
 	owner.once("render-process-gone", abandon);
 	if (owner.isDestroyed() || owner.isCrashed()) abandon();
 }
 
+function abandonOutput(file: string, entry: ExportOwner) {
+	if (ownedExportPaths.get(file) !== entry) return;
+	entry.abandoned = true;
+	if (entry.saving) return;
+	releaseOwnedExportPath(file);
+	void fsp
+		.rm(file, { force: true })
+		.catch((error) => console.warn("Could not remove abandoned export", error));
+}
+
+// Reserve the source synchronously, before even the initial access check.
+// Cancelled or failed saves remain retryable while their renderer is alive.
+export function reserveExportForSave(candidate: string) {
+	const file = normalizeOwnedPath(candidate);
+	const entry = ownedExportPaths.get(file);
+	if (!entry || entry.saving) return null;
+	entry.saving = true;
+	return () => {
+		entry.saving = false;
+		if (entry.abandoned) abandonOutput(file, entry);
+	};
+}
+
 export function releaseOwnedExportPath(candidate: string): void {
 	const file = normalizeOwnedPath(candidate);
-	ownedExportPaths.get(file)?.();
+	ownedExportPaths.get(file)?.detach?.();
 	ownedExportPaths.delete(file);
 }
 
 export function isOwnedExportPath(candidate: string): boolean {
-	return ownedExportPaths.has(normalizeOwnedPath(candidate));
+	const entry = ownedExportPaths.get(normalizeOwnedPath(candidate));
+	return !!entry && !entry.saving;
 }
 
 function generateStreamId() {
@@ -215,10 +235,16 @@ export function hasExportStream(streamId: string): boolean {
 export async function cleanupAllExportStreams(): Promise<void> {
 	const sessions = Array.from(exportStreamSessions.values());
 	exportStreamSessions.clear();
-	const pending = [...ownedExportPaths].filter(([, detach]) => detach);
-	for (const [file] of pending) releaseOwnedExportPath(file);
-	ownedExportPaths.clear();
-	await Promise.allSettled(pending.map(([file]) => fsp.rm(file, { force: true })));
+	const pending: Promise<void>[] = [];
+	for (const [file, entry] of ownedExportPaths) {
+		if (entry.saving) {
+			entry.abandoned = true;
+			continue;
+		}
+		releaseOwnedExportPath(file);
+		if (entry.detach) pending.push(fsp.rm(file, { force: true }));
+	}
+	await Promise.allSettled(pending);
 	await Promise.allSettled(
 		sessions.map(async (session) => {
 			try {

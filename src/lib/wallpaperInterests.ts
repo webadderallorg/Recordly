@@ -14,11 +14,28 @@ export type WallpaperFeedTopic = { term: string };
 
 function readHistory(key: string): unknown {
 	const saved = loadAppSetting<unknown>(key);
-	if (saved !== null) return saved;
+
 	try {
-		return JSON.parse(globalThis.localStorage?.getItem(key) ?? "null");
+		const local = JSON.parse(globalThis.localStorage?.getItem(key) ?? "null");
+		if (
+			Array.isArray(local?.pending) &&
+			local.pending.length <= historyLimit &&
+			local.pending.every(
+				(term: unknown) => typeof term === "string" && term.length <= queryLimit,
+			)
+		) {
+			if (saveAppSetting(key, local.pending)) {
+				try {
+					globalThis.localStorage?.setItem(key, JSON.stringify(local.pending));
+				} catch {
+					// The repaired desktop value is already durable.
+				}
+			}
+			return local.pending;
+		}
+		return saved ?? local;
 	} catch {
-		return null;
+		return saved;
 	}
 }
 
@@ -49,9 +66,12 @@ export function rememberWallpaperInterest(
 		...loadWallpaperInterests(accountId),
 		...Array<string>(weights[signal]).fill(term),
 	].slice(-historyLimit);
-	saveAppSetting(interestsKey, next);
+	const saved = saveAppSetting(interestsKey, next);
 	try {
-		globalThis.localStorage?.setItem(interestsKey, JSON.stringify(next));
+		globalThis.localStorage?.setItem(
+			interestsKey,
+			JSON.stringify(saved ? next : { pending: next }),
+		);
 	} catch {
 		// Desktop settings also store the history.
 	}

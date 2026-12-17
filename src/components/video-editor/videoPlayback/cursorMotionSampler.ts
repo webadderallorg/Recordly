@@ -6,7 +6,7 @@ import { type CursorRenderConfig, getCursorSwaySpringConfig } from "./cursorRend
 import { computeCursorSwayRotation } from "./cursorSway";
 import { type CursorViewportRect, projectCursorPositionToViewport } from "./cursorViewport";
 import { createMotionClock, MOTION_STEP_MS } from "./mediaMotion";
-import { createSpringState, stepSpringValue } from "./motionSmoothing";
+import { createSpringState, getCursorSpringConfig, stepSpringValue } from "./motionSmoothing";
 import { SmoothedCursorState } from "./smoothedCursorState";
 
 type Settings = Pick<CursorRenderConfig, "smoothingFactor" | "springTuning" | "sway">;
@@ -53,6 +53,7 @@ function buildClock(
 export function createCursorMotionSampler() {
 	let clock: ReturnType<typeof buildClock> | undefined;
 	let last: unknown[] = [];
+	let historyMs = 2000;
 	return (
 		samples: CursorTelemetryPoint[],
 		timeMs: number,
@@ -78,9 +79,16 @@ export function createCursorMotionSampler() {
 		if (!clock || keys.some((k, i) => k !== last[i])) {
 			last = keys;
 			clock = buildClock(samples, viewport, settings);
+			// Allow 16 time constants for the slowest spring mode on a seek.
+			// d/k bounds the overdamped decay time and 2m/d is the oscillatory envelope.
+			const { stiffness, damping, mass } = getCursorSpringConfig(
+				settings.smoothingFactor,
+				settings.springTuning,
+			);
+			historyMs = Math.max(2000, 16000 * Math.max(damping / stiffness, (2 * mass) / damping));
 		}
 		// Warm the spring on a distant seek without replaying an entire recording.
-		const { a, b, mix, lowerMs, upperMs } = clock(timeMs, (t) => t - 2000);
+		const { a, b, mix, lowerMs, upperMs } = clock(timeMs, (t) => t - historyMs);
 		if (!isRecordedCursorVisible(samples, timeMs)) return null;
 		// Use exact telemetry for unsmoothed positions and short visible spans
 		// between clock ticks. Retain the clock's sway and velocity when available.
@@ -94,6 +102,22 @@ export function createCursorMotionSampler() {
 						dy: a.dy + (b.dy - a.dy) * mix,
 						rotation: a.rotation + (b.rotation - a.rotation) * mix,
 					};
+		if (mix !== 1 && isFocusedCursorMotion(settings.smoothingFactor, settings.springTuning)) {
+			// A press is a discontinuity, not a movement between clock ticks.
+			const { previous, next } = getSurroundingCursorPresses(samples, timeMs);
+			if (previous && previous.timeMs > lowerMs) {
+				const press = projectCursorPositionToViewport(previous, crop);
+				if (press.visible)
+					return { ...(b ?? { dx: 0, dy: 0, rotation: 0 }), x: press.cx, y: press.cy };
+			}
+			if (
+				a &&
+				next &&
+				next.timeMs <= upperMs &&
+				projectCursorPositionToViewport(next, crop).visible
+			)
+				return a;
+		}
 		if (settings.smoothingFactor <= 0 || !a || !b) {
 			const point = interpolateCursorPosition(samples, timeMs);
 			if (!point) return null;
@@ -107,20 +131,6 @@ export function createCursorMotionSampler() {
 			};
 		}
 		if (mix === 1) return b;
-		if (isFocusedCursorMotion(settings.smoothingFactor, settings.springTuning)) {
-			// A press is a discontinuity, not a movement between clock ticks.
-			const { previous, next } = getSurroundingCursorPresses(samples, timeMs);
-			if (previous && previous.timeMs > lowerMs) {
-				const press = projectCursorPositionToViewport(previous, crop);
-				if (press.visible && b) return { ...b, x: press.cx, y: press.cy };
-			}
-			if (
-				next &&
-				next.timeMs <= upperMs &&
-				projectCursorPositionToViewport(next, crop).visible
-			)
-				return a;
-		}
 		return motion;
 	};
 }

@@ -18,6 +18,7 @@ import {
 	openExportStream,
 	registerOwnedExportPath,
 	releaseOwnedExportPath,
+	reserveExportForSave,
 	writeToExportStream,
 } from "../export/exportStream";
 import {
@@ -1112,7 +1113,8 @@ export function registerExportHandlers() {
 				return { success: false, error: "Invalid finalize-exported-video payload" };
 			}
 
-			if (!isTempPathSafe(tempPath) || !isOwnedExportPath(tempPath)) {
+			const finishSave = isTempPathSafe(tempPath) ? reserveExportForSave(tempPath) : null;
+			if (!finishSave) {
 				operation.finish("blocked");
 				return {
 					success: false,
@@ -1120,19 +1122,19 @@ export function registerExportHandlers() {
 				};
 			}
 
-			operation.step("check-temp-output");
-			try {
-				await fs.access(tempPath);
-			} catch {
-				operation.finish("failed");
-				return {
-					success: false,
-					error: `Exported video temp file is missing: ${tempPath}`,
-				};
-			}
-
 			let destinationKind: ExportDestinationKind | undefined;
 			try {
+				operation.step("check-temp-output");
+				try {
+					await fs.access(tempPath);
+				} catch {
+					operation.finish("failed");
+					return {
+						success: false,
+						error: `Exported video temp file is missing: ${tempPath}`,
+					};
+				}
+
 				operation.step("prepare-output");
 				const sidecarPayload = parseCaptionSidecarPayload(payload.captionSidecar);
 				if (payload.outputPath) {
@@ -1238,6 +1240,8 @@ export function registerExportHandlers() {
 					message: "Failed to save exported video",
 					error: String(error),
 				};
+			} finally {
+				finishSave();
 			}
 		},
 	);

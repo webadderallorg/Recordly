@@ -178,6 +178,24 @@ describe("wallpaper search worker", () => {
 		expect((await call("/v1/photos", {}, fallback)).status).toBe(200);
 	});
 
+	it("reserves the last known upstream requests for reporting downloads", async () => {
+		upstream.mockResolvedValueOnce(
+			Response.json({ results: [photo] }, { headers: { "X-Ratelimit-Remaining": "2" } }),
+		);
+		expect((await call("/v1/photos?query=Ocean")).status).toBe(200);
+		expect((await call("/v1/photos")).status).toBe(429);
+		allowed = false;
+		const limit = vi.fn(async () => ({ success: true }));
+		upstream.mockResolvedValueOnce(Response.json({ url: photo.urls.raw }));
+		const result = await call(
+			"/v1/downloads?location=" + encodeURIComponent(photo.links.download_location),
+			{ method: "POST" },
+			{ DOWNLOAD_LIMITER: { limit } },
+		);
+		expect(result.status).toBe(200);
+		expect(limit).toHaveBeenCalledOnce();
+		expect(upstream).toHaveBeenCalledTimes(2);
+	});
 	it("reports downloads only for Unsplash download locations", async () => {
 		const location = encodeURIComponent(photo.links.download_location);
 		for (const bad of [

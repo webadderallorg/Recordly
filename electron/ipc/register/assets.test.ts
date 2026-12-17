@@ -240,6 +240,14 @@ it("reuses recent answers and caps bursts of Unsplash searches", async () => {
 	expect(state.fetchUnsplash).toHaveBeenCalledTimes(1);
 
 	for (let index = 1; index < 10; index += 1) {
+		if (index === 8) {
+			expect(await search(trusted, undefined, "test-session")).toEqual({
+				status: "throttled",
+			});
+			expect(await search(trusted, "wallpaper", "test-session", true)).toEqual({
+				status: "throttled",
+			});
+		}
 		expect(await search(trusted, `term ${index}`, "test-session")).toMatchObject({
 			status: "ok",
 		});

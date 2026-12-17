@@ -251,7 +251,12 @@ export function registerUnsplashWallpaperHandlers() {
 
 	ipcMain.handle(
 		"search-unsplash-wallpapers",
-		async (event, query: unknown, token: unknown): Promise<UnsplashSearchResult> => {
+		async (
+			event,
+			query: unknown,
+			token: unknown,
+			automatic?: boolean,
+		): Promise<UnsplashSearchResult> => {
 			if (
 				!isTrustedRenderer(event) ||
 				typeof token !== "string" ||
@@ -280,7 +285,10 @@ export function registerUnsplashWallpaperHandlers() {
 			while (recentSearches.length && recentSearches[0] <= now - SEARCH_BURST_WINDOW_MS) {
 				recentSearches.shift();
 			}
-			if (recentSearches.length >= SEARCH_BURST_LIMIT) return { status: "throttled" };
+			// Leave capacity for explicit searches when the automatic feed is cold.
+			const feed = discover || automatic === true;
+			if (recentSearches.length >= SEARCH_BURST_LIMIT - (feed ? 2 : 0))
+				return { status: "throttled" };
 			recentSearches.push(now);
 
 			try {

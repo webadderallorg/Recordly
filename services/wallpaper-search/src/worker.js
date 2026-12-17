@@ -10,6 +10,7 @@ const QUOTA_COOLDOWN_SECONDS = 10 * 60;
 const UPSTREAM_TIMEOUT_MS = 10_000;
 // Cache keys only; this host is never contacted.
 const CACHE_ORIGIN = "https://wallpaper-search.cache";
+const REPORT_RESERVE_KEY = `${CACHE_ORIGIN}/reserve-downloads`;
 const QUOTA_KEY = `${CACHE_ORIGIN}/quota-spent`;
 const DOWNLOAD_PATH = /^\/photos\/[A-Za-z0-9_-]+\/download$/;
 
@@ -105,10 +106,10 @@ export async function handleRequest(request, env, ctx, deps) {
 			redirect: "manual",
 			signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
 		});
-	const markQuotaSpent = () =>
+	const markQuotaSpent = (cacheKey = QUOTA_KEY) =>
 		later(
 			deps.cache.put(
-				QUOTA_KEY,
+				cacheKey,
 				new Response("1", {
 					headers: { "Cache-Control": `max-age=${QUOTA_COOLDOWN_SECONDS}` },
 				}),
@@ -129,6 +130,7 @@ export async function handleRequest(request, env, ctx, deps) {
 		if (cached) return reply(200, await cached.json());
 		if (!key) return reply(503, { status: "unconfigured" });
 		if (await deps.cache.match(QUOTA_KEY)) return reply(429, { status: "rateLimited" });
+		if (await deps.cache.match(REPORT_RESERVE_KEY)) return reply(429, { status: "throttled" });
 		if (await limited(env, ip)) return reply(429, { status: "throttled" });
 
 		const target = new URL(discover ? "/photos/random" : "/search/photos", UNSPLASH_ORIGIN);
@@ -146,6 +148,11 @@ export async function handleRequest(request, env, ctx, deps) {
 			return reply(502, { status: "error" });
 		}
 		if (quotaSpent(response)) markQuotaSpent();
+		else if (
+			response.ok &&
+			Number(response.headers.get("x-ratelimit-remaining") ?? Infinity) <= 3
+		)
+			markQuotaSpent(REPORT_RESERVE_KEY);
 		if (!response.ok) return upstreamFailure(response);
 		const payload = await response.json().catch(() => null);
 		const results = discover ? payload : payload?.results;
@@ -184,20 +191,17 @@ export async function handleRequest(request, env, ctx, deps) {
 		) {
 			return reply(400, { status: "error" });
 		}
-		// Existing projects can report without a session. Limit that compatibility
-		// path separately so a burst cannot consume an IP's entire search allowance.
+		// Reserve a separate share of the per-IP budget for mandatory reports.
+		// Older deployments without the binding still enforce the shared limit.
 		if (request.headers.get("Authorization")) {
 			const denied = await verifySession(request, env, deps.fetch);
 			if (denied) return denied;
-		} else if (
-			env.DOWNLOAD_LIMITER &&
-			!(await env.DOWNLOAD_LIMITER.limit({ key: ip })).success
-		) {
-			return reply(429, { status: "throttled" });
 		}
 		if (!key) return reply(503, { status: "unconfigured" });
 		if (await deps.cache.match(QUOTA_KEY)) return reply(429, { status: "rateLimited" });
-		if (await limited(env, ip)) return reply(429, { status: "throttled" });
+		const limiter = env.DOWNLOAD_LIMITER ?? env.SEARCH_LIMITER;
+		if (limiter && !(await limiter.limit({ key: ip })).success)
+			return reply(429, { status: "throttled" });
 		let response;
 		try {
 			response = await unsplash(location);

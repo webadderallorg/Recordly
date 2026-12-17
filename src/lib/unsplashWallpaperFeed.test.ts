@@ -59,8 +59,8 @@ describe("wallpaper feed", () => {
 		search.mockResolvedValue({ status: "ok", photos: [] });
 		await loadFeed();
 		expect(search.mock.calls).toEqual([
-			[undefined, "session"],
-			["wallpaper", "session"],
+			[undefined, "session", true],
+			["wallpaper", "session", true],
 		]);
 	});
 
