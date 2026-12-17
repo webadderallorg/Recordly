@@ -196,8 +196,10 @@ export class AudioProcessor extends AudioTranscodeProcessor {
 			requiresLegacyMacMicSidecarMix ||
 			hasTimedCompanionAudio;
 
-		// When speed edits, audio regions, or multiple audio sources need mixing, use offline AudioContext pipeline.
+		// When speed edits, audio regions, multiple audio sources, or loudness normalization
+		// need the full mix, use the offline AudioContext pipeline.
 		if (
+			this.hasLoudnessTarget() ||
 			requiresClipTimelineRendering(clipRegions) ||
 			sortedSpeedRegions.length > 0 ||
 			sortedAudioRegions.length > 0 ||

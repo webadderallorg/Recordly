@@ -369,6 +369,13 @@
 			"title": "Ondertitelbestand exporteren",
 			"hint": "Sla .srt- en .vtt-bestanden op naast de geëxporteerde video."
 		},
+		"loudness": {
+			"title": "Luidheid",
+			"off": "Uit",
+			"social": "Sociale media",
+			"podcast": "Podcast",
+			"hint": "Brengt het audiovolume richting het gekozen doel en beperkt pieken tot ongeveer -1 dBTP."
+		},
 		"size": "Grootte",
 		"optimizeTargetHint": "Streeft naar 90% kleiner door kleuren en resolutie te verminderen. De werkelijke grootte kan afwijken.",
 		"optimizeSize": "Grootte optimaliseren",

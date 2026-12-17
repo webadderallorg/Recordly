@@ -71,4 +71,11 @@ describe.each([
 			plan({ ...base, sourceAudioFallbackPaths: ["file:///tmp/source.mp4"] }).audioMode,
 		).toBe("copy-source");
 	});
+	it("renders the edited track when loudness normalization is requested", () => {
+		expect(plan({ ...base, loudnessTargetLufs: -14 })).toMatchObject({
+			audioMode: "edited-track",
+			strategy: "offline-render-fallback",
+		});
+		expect(plan({ ...base, loudnessTargetLufs: null }).audioMode).toBe("copy-source");
+	});
 });

@@ -387,6 +387,13 @@
 			"title": "Export captions file",
 			"hint": "Save .srt and .vtt files next to your exported video."
 		},
+		"loudness": {
+			"title": "Loudness",
+			"off": "Off",
+			"social": "Social",
+			"podcast": "Podcast",
+			"hint": "Moves audio volume toward the selected target and limits peaks to about -1 dBTP."
+		},
 		"size": "Size",
 		"optimizeTargetHint": "Targets 90% smaller by reducing colors and resolution. Actual size may vary.",
 		"optimizeSize": "Optimize size",

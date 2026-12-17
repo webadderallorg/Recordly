@@ -1,3 +1,5 @@
+import type { ExportLoudnessNormalization } from "./loudness";
+
 export interface ExportDiagnosticCallbacks {
 	onStage?: (stage: string, frame?: number) => void;
 	onDiagnostic?: (event: string, details: Record<string, unknown>) => void;
@@ -270,6 +272,7 @@ export interface ExportSettings {
 	format: ExportFormat;
 	includeCaptionSidecar?: boolean;
 	// MP4 settings
+	loudnessNormalization?: ExportLoudnessNormalization;
 	quality?: ExportQuality;
 	encodingMode?: ExportEncodingMode;
 	mp4FrameRate?: ExportMp4FrameRate;

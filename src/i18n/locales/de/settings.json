@@ -369,6 +369,13 @@
 			"title": "Untertiteldatei exportieren",
 			"hint": "Speichere .srt- und .vtt-Dateien neben dem exportierten Video."
 		},
+		"loudness": {
+			"title": "Lautheit",
+			"off": "Aus",
+			"social": "Social Media",
+			"podcast": "Podcast",
+			"hint": "Bringt die Lautstärke in Richtung des gewählten Ziels und begrenzt Spitzen auf etwa -1 dBTP."
+		},
 		"size": "Größe",
 		"optimizeTargetHint": "Strebt durch weniger Farben und geringere Auflösung eine Größenreduzierung um 90 % an. Die tatsächliche Größe kann abweichen.",
 		"optimizeSize": "Größe optimieren",

@@ -7,6 +7,7 @@ import { useScopedT } from "@/contexts/I18nContext";
 import type {
 	ExportEncodingMode,
 	ExportFormat,
+	ExportLoudnessNormalization,
 	ExportMp4FrameRate,
 	ExportPipelineModel,
 	ExportQuality,
@@ -33,6 +34,8 @@ interface ExportSettingsMenuProps {
 	onExportEncodingModeChange?: (encodingMode: ExportEncodingMode) => void;
 	mp4FrameRate: ExportMp4FrameRate;
 	onMp4FrameRateChange?: (frameRate: ExportMp4FrameRate) => void;
+	loudnessNormalization?: ExportLoudnessNormalization;
+	onLoudnessNormalizationChange?: (value: ExportLoudnessNormalization) => void;
 	exportPipelineModel?: ExportPipelineModel;
 	experimentalNvidiaCudaExport?: boolean;
 	onExperimentalNvidiaCudaExportChange?: (enabled: boolean) => void;
@@ -70,6 +73,8 @@ export function ExportSettingsMenu({
 	onExportEncodingModeChange,
 	mp4FrameRate,
 	onMp4FrameRateChange,
+	loudnessNormalization = "off",
+	onLoudnessNormalizationChange,
 	exportPipelineModel = "modern",
 	experimentalNvidiaCudaExport = false,
 	onExperimentalNvidiaCudaExportChange,
@@ -284,6 +289,41 @@ export function ExportSettingsMenu({
 										}),
 									)}
 								/>
+								<div className="flex flex-col gap-1">
+									<ExportChoices<ExportLoudnessNormalization>
+										label={tSettings("export.loudness.title", "Loudness")}
+										value={loudnessNormalization}
+										onChange={onLoudnessNormalizationChange}
+										options={[
+											{
+												value: "off",
+												label: tSettings("export.loudness.off", "Off"),
+											},
+											{
+												value: "social",
+												label: tSettings(
+													"export.loudness.social",
+													"Social",
+												),
+												description: "-14 LUFS",
+											},
+											{
+												value: "podcast",
+												label: tSettings(
+													"export.loudness.podcast",
+													"Podcast",
+												),
+												description: "-16 LUFS",
+											},
+										]}
+									/>
+									<Description>
+										{tSettings(
+											"export.loudness.hint",
+											"Evens out audio volume for the selected target and keeps peaks below -1 dBTP.",
+										)}
+									</Description>
+								</div>
 								{!isLegacyModel && nvidiaCudaExportAvailable && (
 									<Switch
 										disabled={!nvidiaCudaExportAvailable}

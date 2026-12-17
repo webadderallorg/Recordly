@@ -2,12 +2,14 @@ import type {
 	ExportBackendPreference,
 	ExportEncodingMode,
 	ExportFormat,
+	ExportLoudnessNormalization,
 	ExportMp4FrameRate,
 	ExportPipelineModel,
 	ExportQuality,
 	GifFrameRate,
 	GifSizePreset,
 } from "@/lib/exporter";
+import { normalizeExportLoudnessNormalization } from "@/lib/exporter/loudness";
 import { isValidMp4FrameRate } from "@/lib/exporter/types";
 import { isValidCustomExportResolution } from "./exportDimensions";
 
@@ -25,6 +27,7 @@ export interface ExportPreferences {
 	gifSizePreset: GifSizePreset;
 	publishDestination: "link" | "local";
 	includeCaptionSidecar: boolean;
+	loudnessNormalization: ExportLoudnessNormalization;
 }
 
 export const DEFAULT_MP4_EXPORT_FRAME_RATE: ExportMp4FrameRate = 30;
@@ -96,5 +99,6 @@ export function normalizeExportPreferences(raw: Partial<ExportPreferences>): Exp
 				: "medium",
 		publishDestination: raw.publishDestination === "local" ? "local" : "link",
 		includeCaptionSidecar: raw.includeCaptionSidecar === true,
+		loudnessNormalization: normalizeExportLoudnessNormalization(raw.loudnessNormalization),
 	};
 }

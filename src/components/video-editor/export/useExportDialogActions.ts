@@ -115,6 +115,7 @@ export function useExportDialogActions({
 				gifLoop: settings.gifLoop,
 				gifOptimizeSize: settings.gifOptimizeSize,
 				gifSizePreset: settings.gifSizePreset,
+				loudnessNormalization: settings.loudnessNormalization,
 			});
 		},
 		[videoPath, videoPlaybackRef, hasCaptionsForSidecar, settings],

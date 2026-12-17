@@ -3,6 +3,7 @@ import {
 	type ExportBackendPreference,
 	type ExportEncodingMode,
 	type ExportFormat,
+	type ExportLoudnessNormalization,
 	type ExportMp4FrameRate,
 	type ExportPipelineModel,
 	type ExportQuality,
@@ -26,6 +27,7 @@ export function resolveExportStartSettings({
 	gifOptimizeSize = false,
 	gifLoop,
 	gifSizePreset,
+	loudnessNormalization = "off",
 }: {
 	sourceWidth: number;
 	sourceHeight: number;
@@ -40,6 +42,7 @@ export function resolveExportStartSettings({
 	gifOptimizeSize?: boolean;
 	gifLoop: boolean;
 	gifSizePreset: GifSizePreset;
+	loudnessNormalization?: ExportLoudnessNormalization;
 }): ExportSettings {
 	const gifDimensions =
 		exportFormat === "gif"
@@ -54,6 +57,7 @@ export function resolveExportStartSettings({
 		backendPreference: exportFormat === "mp4" ? exportBackendPreference : undefined,
 		pipelineModel: exportFormat === "mp4" ? exportPipelineModel : undefined,
 		quality: exportFormat === "mp4" ? exportQuality : undefined,
+		loudnessNormalization: exportFormat === "mp4" ? loudnessNormalization : undefined,
 		gifConfig:
 			exportFormat === "gif" && gifDimensions
 				? {

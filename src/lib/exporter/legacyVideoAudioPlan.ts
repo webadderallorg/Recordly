@@ -80,6 +80,11 @@ export function buildNativeAudioPlan(
 		return { audioMode: "none" };
 	}
 
+	// Loudness normalization measures the final mix, which only the offline renderer produces.
+	if (typeof context.config.loudnessTargetLufs === "number") {
+		return { audioMode: "edited-track", strategy: "offline-render-fallback" };
+	}
+
 	if (
 		requiresClipTimelineRendering(context.config.clipRegions) ||
 		speedRegions.length > 0 ||

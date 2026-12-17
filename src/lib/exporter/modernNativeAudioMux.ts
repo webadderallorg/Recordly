@@ -27,6 +27,7 @@ export async function renderEditedAudioForNativeMux(
 	sourceAudioFallbackPaths: string[] | undefined = session.config.sourceAudioFallbackPaths,
 ): Promise<RenderedEditedAudio> {
 	const audioProcessor = new AudioProcessor();
+	audioProcessor.setLoudnessTarget(session.config.loudnessTargetLufs);
 	session.browser.audioProcessor?.cancel();
 	session.browser.audioProcessor = audioProcessor;
 	audioProcessor.setOnProgress(onProgress);
