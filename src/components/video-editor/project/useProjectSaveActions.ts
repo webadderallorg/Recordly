@@ -105,7 +105,7 @@ export function useProjectSaveActions({
 		wasLoadingRef.current = project.loading;
 	}, [currentProjectPath, currentSourcePath, lastSavedSnapshot?.projectId, project.loading]);
 	// An agent's first mutation can span several autosave ticks. Hold only
-	// this project's automatic writes until its baseline is recoverable.
+	// this project's automatic writes while the first decision is in flight.
 	const autosaveBarriers = useRef(
 		new Map<string, { projectId: string; retry?: () => Promise<void> }>(),
 	);
@@ -156,20 +156,17 @@ export function useProjectSaveActions({
 				if (options?.silent) {
 					for (const barrier of autosaveBarriers.current.values()) {
 						if (barrier.projectId !== currentProjectSnapshot?.projectId) continue;
+						if (!barrier.retry) return false;
 						try {
-							await barrier.retry?.();
+							await barrier.retry();
+							// Sample fresh state on the next tick after recovery.
+							return false;
 						} catch (error) {
-							reportSaveError(
-								translate(
-									"notifications.saveProjectFailed",
-									"Failed to save project",
-								),
-								getErrorMessage(error),
-								true,
-							);
+							// Keep the retry for later, but don't lose subsequent edits when
+							// checkpoint storage fails independently of the project volume.
+							console.warn("Checkpoint still unavailable during autosave", error);
+							if (sessionVersionRef.current !== sessionVersion) return false;
 						}
-						// The next tick samples the latest snapshot, even after a successful retry.
-						return false;
 					}
 				}
 				const captureThumbnail = options?.captureThumbnail ?? true;

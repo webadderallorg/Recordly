@@ -369,3 +369,14 @@ it("defers only the affected project's autosave and samples fresh state after re
 	expect(await actions.saveProject(false, options)).toBe(true);
 	expect(bridge.saveProjectFile).toHaveBeenCalledOnce();
 });
+
+it("keeps saving edits when checkpoint publication remains unavailable", async () => {
+	bridge.saveProjectFile.mockResolvedValue({ success: true });
+	const actions = render();
+	const retry = vi.fn().mockRejectedValue(Error("offline"));
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+	actions.autosaveBarriers.current.set("attempt", { projectId: "A", retry });
+	expect(await actions.saveProject(false, options)).toBe(true);
+	expect(retry).toHaveBeenCalledOnce();
+	expect(bridge.saveProjectFile).toHaveBeenCalledOnce();
+});
