@@ -4,13 +4,14 @@ import { createServer, type Socket } from "node:net";
 import path from "node:path";
 import { app, type BrowserWindow, ipcMain, type WebContents } from "electron";
 import { closedCaptureStatus, prepareAgentCapture, registerCaptureReceipts } from "./agentCapture";
+import { projectCheckpointMedia } from "./agentCheckpointMedia";
 import { createProjectCheckpoints } from "./agentCheckpointScope";
 import { agentConnections } from "./agentConnections";
 import { recordDemo } from "./agentDemo";
 import { checkAgentProject } from "./agentProjectAccess";
 import { trashAgentProject } from "./agentTrash";
 import { getProjectsDir } from "./ipc/project/manager";
-import { currentProjectPath } from "./ipc/state";
+import { currentProjectContextVersion, currentProjectPath } from "./ipc/state";
 import { approveUserPath } from "./ipc/utils";
 import { isTrustedRenderer, isTrustedRendererDocument } from "./trustedRenderer";
 import { getHudOverlayWindow } from "./windows";
@@ -341,7 +342,17 @@ export function registerEditorAgent(
 	ipcMain.handle("agent-checkpoint", (event, request) => {
 		if (!isTrustedRenderer(event) || event.sender !== findEditor()?.webContents)
 			throw Error("Invalid renderer");
-		return projectCheckpoint(request);
+		const version = currentProjectContextVersion;
+		return projectCheckpoint(
+			request,
+			projectCheckpointMedia(
+				() =>
+					version === currentProjectContextVersion &&
+					!!currentProjectPath &&
+					path.resolve(currentProjectPath) ===
+						path.resolve(JSON.parse(request.project)[0]),
+			),
+		);
 	});
 	app.once("quit", () => {
 		if (server.listening) server.close();

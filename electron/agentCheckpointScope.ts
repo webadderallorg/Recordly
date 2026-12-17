@@ -1,14 +1,47 @@
 import { randomUUID } from "node:crypto";
-import { link, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CheckpointRequest } from "../src/shared/editorAgent";
-import { checkpoint } from "./agentCheckpoints";
+import { type CheckpointMedia, checkpoint } from "./agentCheckpoints";
 import { getProjectBackupPath, queueProjectWrite } from "./ipc/project/atomicSave";
 
-// Only Recordly library renames move this private sidecar. A filesystem
+// Only Recordly renames move this private sidecar. A filesystem
 // copy can keep the document ID but must never inherit its restore targets.
 export async function checkpointScopePath(file: string) {
 	return (await getProjectBackupPath(file)) + ".checkpoint-id";
+}
+
+// The new primary is already saved. Preserve the source on a sidecar conflict,
+// and roll back the identity transfer if the old primary cannot be removed.
+export async function finishNamedRename(source: string, target: string, current: () => boolean) {
+	return queueProjectWrite(source, async () => {
+		const from = await checkpointScopePath(source);
+		const to = await checkpointScopePath(target);
+		if (!current()) return false;
+		let moved = false;
+		if (from !== to) {
+			try {
+				await link(from, to);
+				moved = true;
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+			}
+		}
+		try {
+			if (!current()) {
+				if (moved) await unlink(to);
+				return false;
+			}
+			await unlink(source).catch((error: NodeJS.ErrnoException) => {
+				if (error.code !== "ENOENT") throw error;
+			});
+		} catch (error) {
+			if (moved) await rm(to, { force: true });
+			throw error;
+		}
+		if (moved) await unlink(from);
+		return true;
+	});
 }
 
 async function resolveScope(file: string, id: string, create: boolean) {
@@ -37,7 +70,7 @@ async function resolveScope(file: string, id: string, create: boolean) {
 export function createProjectCheckpoints(dir: string) {
 	// A rename can happen between staging an edit and its final decision.
 	const attempts = new Map<string, string>();
-	return async (request: CheckpointRequest) => {
+	return async (request: CheckpointRequest, media?: CheckpointMedia) => {
 		const pair = JSON.parse(request.project);
 		if (
 			!Array.isArray(pair) ||
@@ -61,7 +94,17 @@ export function createProjectCheckpoints(dir: string) {
 				throw error;
 			}
 		}
-		const result = await checkpoint(dir, { ...request, project });
+		if ("currentPath" in request && request.currentPath) {
+			const file = request.currentPath;
+			if (!path.isAbsolute(file)) return false;
+			try {
+				if ((await resolveScope(file, pair[1], false)) !== project) return false;
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+				throw error;
+			}
+		}
+		const result = await checkpoint(dir, { ...request, project }, media);
 		if (attempt) {
 			if (request.op === "save") attempts.set(attempt, project);
 			else attempts.delete(attempt);

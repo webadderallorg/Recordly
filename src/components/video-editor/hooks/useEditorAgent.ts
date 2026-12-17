@@ -176,8 +176,10 @@ export function useEditorAgent({
 					);
 				}
 				return enqueue(() => orderedEdit());
-				async function finalizeCheckpoint(message: Finalization) {
-					await window.electronAPI.agentCheckpoint(message);
+				async function finalizeCheckpoint(message: Finalization, activePath?: string) {
+					const decision = activePath ? { ...message, currentPath: activePath } : message;
+					if ((await window.electronAPI.agentCheckpoint(decision)) === false)
+						return false;
 					pendingFinalizations.current.delete(message);
 					controller.saveActions.autosaveBarriers.current.delete(message.attemptId);
 					if (message.op === "accept_attempt")
@@ -198,7 +200,7 @@ export function useEditorAgent({
 						// The main process binds the attempt to its original sidecar.
 						// Retry with that key even after a rename, without replaying the edit.
 						try {
-							await finalizeCheckpoint(pending);
+							await finalizeCheckpoint(pending, projectPath);
 						} catch {
 							if (
 								pending.reviewId === request.conversationId ||
@@ -249,7 +251,8 @@ export function useEditorAgent({
 									if (keep)
 										barriers.set(attempt.attemptId, {
 											projectId,
-											retry: finalize,
+											retry: (activePath) =>
+												finalizeCheckpoint(message, activePath),
 										});
 									else barriers.delete(attempt.attemptId);
 								}

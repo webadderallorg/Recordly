@@ -107,7 +107,10 @@ export function useProjectSaveActions({
 	// An agent's first mutation can span several autosave ticks. Hold only
 	// this project's automatic writes while the first decision is in flight.
 	const autosaveBarriers = useRef(
-		new Map<string, { projectId: string; retry?: () => Promise<void> }>(),
+		new Map<
+			string,
+			{ projectId: string; retry?: (activePath: string) => Promise<void | false> }
+		>(),
 	);
 	const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
 	const queueSave = useCallback(<T>(task: () => Promise<T>) => {
@@ -158,7 +161,11 @@ export function useProjectSaveActions({
 						if (barrier.projectId !== currentProjectSnapshot?.projectId) continue;
 						if (!barrier.retry) return false;
 						try {
-							await barrier.retry();
+							if (
+								!activePathRef.current ||
+								(await barrier.retry(activePathRef.current)) === false
+							)
+								continue;
 							// Sample fresh state on the next tick after recovery.
 							return false;
 						} catch (error) {

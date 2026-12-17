@@ -186,7 +186,10 @@ it("retries an abandoned discard before saving the next edit's baseline", async 
 		"save",
 		"accept_attempt",
 	]);
-	expect(agentCheckpoint.mock.calls[1]).toEqual(agentCheckpoint.mock.calls[3]);
+	expect(agentCheckpoint).toHaveBeenNthCalledWith(
+		4,
+		expect.objectContaining({ op: "discard_attempt", currentPath: "/projects/demo.recordly" }),
+	);
 });
 
 it("orders a disconnected edit, its checkpoint, and a late transcription before the next edit", async () => {

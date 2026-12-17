@@ -26,10 +26,15 @@ async function publishAccepted(accepted: string, file: string) {
 	}
 }
 
-export async function checkpoint(dir: string, request: CheckpointRequest) {
+export type CheckpointMedia = {
+	capture: (snapshot: unknown) => Promise<unknown>;
+	restore: (snapshot: unknown, grants: unknown) => Promise<void>;
+};
+
+export async function checkpoint(dir: string, request: CheckpointRequest, media?: CheckpointMedia) {
 	const key = JSON.stringify([dir, request.project]);
 	const previous = writes.get(key) ?? Promise.resolve();
-	const write = previous.catch(() => undefined).then(() => runCheckpoint(dir, request));
+	const write = previous.catch(() => undefined).then(() => runCheckpoint(dir, request, media));
 	writes.set(key, write);
 	try {
 		return await write;
@@ -38,7 +43,7 @@ export async function checkpoint(dir: string, request: CheckpointRequest) {
 	}
 }
 
-async function runCheckpoint(dir: string, request: CheckpointRequest) {
+async function runCheckpoint(dir: string, request: CheckpointRequest, media?: CheckpointMedia) {
 	const key = createHash("sha256").update(request.project).digest("hex");
 	const folder = path.join(dir, "checkpoints", key);
 	if (request.op === "list" || request.op === "save")
@@ -87,7 +92,9 @@ async function runCheckpoint(dir: string, request: CheckpointRequest) {
 	}
 	if (request.op === "restore") {
 		if (!/^[a-f0-9-]{36}$/.test(request.id)) throw Error("Invalid checkpoint");
-		return JSON.parse(await readFile(path.join(folder, request.id + ".json"), "utf8")).snapshot;
+		const saved = JSON.parse(await readFile(path.join(folder, request.id + ".json"), "utf8"));
+		await media?.restore(saved.snapshot, saved.grants);
+		return saved.snapshot;
 	}
 	if (request.op === "discard_attempt" || request.op === "accept_attempt") {
 		if (!/^[a-f0-9-]{36}$/.test(request.reviewId) || !/^[a-f0-9-]{36}$/.test(request.attemptId))
@@ -118,6 +125,7 @@ async function runCheckpoint(dir: string, request: CheckpointRequest) {
 		label: request.label,
 		reviewId: request.reviewId,
 		snapshot: request.snapshot,
+		grants: await media?.capture(request.snapshot),
 	});
 	if (Buffer.byteLength(data) > 128 * 1024 * 1024) throw Error("Checkpoint too large");
 	const tmp = path.join(folder, randomUUID() + ".tmp");
