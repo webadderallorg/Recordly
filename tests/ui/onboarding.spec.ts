@@ -37,7 +37,7 @@ test("dedicated onboarding route fills its own window", async ({ page }) => {
 	await expect(page.locator("html")).toHaveAttribute("data-onboarding-closed", "true");
 });
 
-test("onboarding keeps boxed actions separate from its sliding page and footer highlights", async ({
+test("onboarding keeps boxed actions separate from its page and footer highlights", async ({
 	page,
 }) => {
 	await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: false });
@@ -46,7 +46,7 @@ test("onboarding keeps boxed actions separate from its sliding page and footer h
 		Element.prototype.animate = function (...args) {
 			const animation = animate.apply(this, args);
 			if (this.classList.contains("sliding-highlight")) {
-				this.setAttribute("data-test-motion", animation.id);
+				if (animation.id === "highlight-slide") this.setAttribute("data-test-slide", "");
 			}
 			return animation;
 		};
@@ -70,7 +70,8 @@ test("onboarding keeps boxed actions separate from its sliding page and footer h
 	await expect(preview).toHaveAttribute("data-visible", "");
 	await permissions.click();
 	await expect(permissions).toHaveAttribute("aria-current", "page");
-	await expect(selection).toHaveAttribute("data-test-motion", "highlight-slide");
+	await expect(selection).toHaveAttribute("data-visible", "");
+	await expect(selection).toHaveAttribute("data-test-slide", "");
 	await expect(preview).not.toHaveAttribute("data-visible");
 
 	const allow = tour.getByRole("button", { name: "Allow Screen Recording" });

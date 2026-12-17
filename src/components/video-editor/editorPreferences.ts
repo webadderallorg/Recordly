@@ -1,4 +1,9 @@
+import {
+	type DownloadedCommonsWallpaper,
+	normalizeDownloadedCommonsWallpapers,
+} from "@/lib/commonsWallpapers";
 import { DESKTOP_WALLPAPER } from "@/lib/desktopWallpaper";
+import { normalizeUnsplashWallpapers, type UnsplashWallpaper } from "@/lib/unsplashWallpapers";
 import { hasElectronAppSettings, loadAppSetting, saveAppSetting } from "../../lib/appSettings";
 import { normalizeCustomGradients } from "./customGradients";
 import { type ExportPreferences, normalizeExportPreferences } from "./exportPreferences";
@@ -109,6 +114,9 @@ export interface EditorPreferences
 	customAspectWidth: string;
 	customAspectHeight: string;
 	customWallpapers: string[];
+	downloadedCommonsWallpapers: DownloadedCommonsWallpaper[];
+	unsplashWallpapers: UnsplashWallpaper[];
+	favoriteWallpaperKeys: string[];
 	customGradients: string[];
 	customColors: string[];
 	whisperExecutablePath: string | null;
@@ -172,6 +180,9 @@ export const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
 	customAspectWidth: "16",
 	customAspectHeight: "9",
 	customWallpapers: [],
+	downloadedCommonsWallpapers: [],
+	unsplashWallpapers: [],
+	favoriteWallpaperKeys: [],
 	customGradients: [],
 	customColors: [],
 	whisperExecutablePath: null,
@@ -491,6 +502,16 @@ export function normalizeEditorPreferences(
 		customWallpapers: normalizeCustomWallpapers(
 			raw.customWallpapers,
 			fallback.customWallpapers,
+		),
+		downloadedCommonsWallpapers: normalizeDownloadedCommonsWallpapers(
+			raw.downloadedCommonsWallpapers ?? fallback.downloadedCommonsWallpapers,
+		),
+		unsplashWallpapers: normalizeUnsplashWallpapers(
+			raw.unsplashWallpapers ?? fallback.unsplashWallpapers,
+		),
+		favoriteWallpaperKeys: normalizeCustomWallpapers(
+			raw.favoriteWallpaperKeys,
+			fallback.favoriteWallpaperKeys,
 		),
 		customGradients: normalizeCustomGradients(raw.customGradients ?? fallback.customGradients),
 		customColors: normalizeCustomColors(raw.customColors ?? fallback.customColors),

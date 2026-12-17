@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { flattenCaptionWords } from "./captionLayout";
-import { deleteCue, mergeCues, retimeCue, splitCue } from "./captionOps";
+import {
+	canSplitCue,
+	compatibleCaptionTracks,
+	deleteCue,
+	mergeCues,
+	retimeCue,
+	splitCue,
+} from "./captionOps";
 import type { CaptionCue } from "./types";
 
 function makeCues(): CaptionCue[] {
@@ -158,5 +165,50 @@ describe("captionOps.deleteCue", () => {
 	it("is a no-op for an unknown id", () => {
 		const cues = makeCues();
 		expect(deleteCue(cues, "missing")).toBe(cues);
+	});
+});
+
+describe("alternate caption tracks", () => {
+	const cue: CaptionCue = {
+		...makeCues()[0],
+		alternates: [
+			{
+				language: "es",
+				text: "uno dos tres",
+				words: [
+					{ text: "uno", startMs: 100, endMs: 900 },
+					{ text: "dos", startMs: 1200, endMs: 1350, leadingSpace: true },
+					{ text: "tres", startMs: 1500, endMs: 1900, leadingSpace: true },
+				],
+			},
+		],
+	};
+	it("splits on alternate word boundaries and preserves their timings", () => {
+		const [left, right] = splitCue([cue], "a", 1000);
+		expect(left.alternates?.[0].text).toBe("uno");
+		expect(right.alternates?.[0]).toMatchObject({
+			text: "dos tres",
+			words: [
+				{ startMs: 1200, endMs: 1350 },
+				{ startMs: 1500, endMs: 1900 },
+			],
+		});
+	});
+	it("retimes pauses across tracks", () => {
+		expect(
+			retimeCue([cue], "a", { startMs: 100, endMs: 1100 })[0].alternates?.[0].words,
+		).toMatchObject([
+			{ startMs: 150, endMs: 550 },
+			{ startMs: 700, endMs: 775 },
+			{ startMs: 850, endMs: 1050 },
+		]);
+	});
+	it("requires splittable text in every language and matching tracks for merge", () => {
+		expect(canSplitCue(cue)).toBe(true);
+		expect(canSplitCue({ ...cue, alternates: [{ language: "es", text: "gracias" }] })).toBe(
+			false,
+		);
+		expect(compatibleCaptionTracks(cue, makeCues()[1])).toBe(false);
+		expect(compatibleCaptionTracks(cue, { ...cue, id: "next" })).toBe(true);
 	});
 });

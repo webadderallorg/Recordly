@@ -7,6 +7,7 @@ const hooks = vi.hoisted(() => ({
 }));
 vi.mock("react", async (original) => ({
 	...(await original<typeof import("react")>()),
+	useMemo: (compute: () => unknown) => compute(),
 	useRef: (value: unknown) => ({ current: value }),
 	useEffect: (effect: () => unknown) => hooks.effects.push(effect),
 	useLayoutEffect: (effect: () => void | (() => void)) => hooks.layoutEffects.push(effect),
@@ -24,6 +25,7 @@ vi.mock("../projectPersistence", async (original) => ({
 
 import { toast } from "@/components/ui/toast";
 import { useInitialEditorSource } from "./useInitialEditorSource";
+import { useProjectLifecycle } from "./useProjectLifecycle";
 import { useProjectOpenActions } from "./useProjectOpenActions";
 
 const recoveredProject = {
@@ -221,4 +223,38 @@ it.each([
 		expect(setBorderRadius).toHaveBeenCalledExactlyOnceWith(radius);
 		expect(restoringPreferencesRef.current).toBe(true);
 	}
+});
+
+it("leaves renderer state and active transcription untouched when the native session changed", async () => {
+	const commitCheckpointMedia = vi.fn(() => false);
+	vi.stubGlobal("window", {
+		electronAPI: {
+			prepareCheckpointMedia: vi.fn(async () => ({
+				success: true,
+				token: "deferred",
+				session: {},
+			})),
+			commitCheckpointMedia,
+		},
+	});
+	const applySessionPresentation = vi.fn(),
+		beforeRestore = vi.fn();
+	const lifecycle = useProjectLifecycle({
+		project: {},
+		appearance: { webcam: {} },
+		applySessionPresentation,
+	} as unknown as Parameters<typeof useProjectLifecycle>[0]);
+	const project = { ...recoveredProject, version: 2, editor: { clipRegions: [] } };
+	expect(
+		await lifecycle.applyLoadedProject(
+			project,
+			path,
+			{ isCurrent: () => true },
+			true,
+			beforeRestore,
+		),
+	).toBe(false);
+	expect(commitCheckpointMedia).toHaveBeenCalledWith("deferred");
+	expect(applySessionPresentation).not.toHaveBeenCalled();
+	expect(beforeRestore).not.toHaveBeenCalled();
 });

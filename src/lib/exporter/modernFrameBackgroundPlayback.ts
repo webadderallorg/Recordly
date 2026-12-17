@@ -198,7 +198,14 @@ export class FrameBackgroundPlayback {
 
 		if (video.duration && Number.isFinite(video.duration)) {
 			const targetTime = timeSeconds % video.duration;
-			if (Math.abs(video.currentTime - targetTime) > 0.008) {
+			if (this.context.config.sampleSourceTimeMs) {
+				await waitForRendererMediaElement(
+					video,
+					this.context.mediaSignal,
+					BACKGROUND_MEDIA_ELEMENT_READY_TIMEOUT_MS,
+					targetTime,
+				);
+			} else if (Math.abs(video.currentTime - targetTime) > 0.008) {
 				if (this.backgroundSeekPromise) {
 					await this.backgroundSeekPromise;
 				}
@@ -320,7 +327,11 @@ export class FrameBackgroundPlayback {
 			}
 		}
 
-		this.context.background.ensureBackgroundSprite(video, video.videoWidth, video.videoHeight);
+		await this.context.background.ensureBackgroundSprite(
+			video,
+			video.videoWidth,
+			video.videoHeight,
+		);
 	}
 
 	async fallbackBackgroundForwardFrameSourceToMediaElement(): Promise<boolean> {

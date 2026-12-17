@@ -93,7 +93,7 @@ Resend (or the equivalent `multipart/alternative` parts with SMTP).
 
 ```js
 const message = renderBillingEmail(activationTemplate, {
-  PlanName: "Recordly Plus",
+  PlanName: "Recordly Cloud",
   Amount: formattedActualPrice,
   Interval: formattedActualBillingInterval,
   RenewalDate: formattedActualRenewalDate,

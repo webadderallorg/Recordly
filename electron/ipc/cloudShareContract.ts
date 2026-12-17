@@ -26,7 +26,11 @@ export function normalizeCloudEndpoint(value: unknown): string {
 		throw new Error("Enter a cloud share endpoint.");
 	}
 	const url = parseUrl(value.trim(), "Cloud share endpoint");
-	if (!TRUSTED_SHARE_ORIGINS.has(url.origin)) {
+	const primarySite =
+		url.origin === "https://recordly.dev" &&
+		URL.parse(import.meta.env.VITE_CLOUD_SHARE_ENDPOINT)?.href ===
+			"https://recordly.dev/api/upload";
+	if (!primarySite && !TRUSTED_SHARE_ORIGINS.has(url.origin)) {
 		throw new Error("Cloud sharing is only allowed through the Recordly service.");
 	}
 	if (url.pathname !== "/api/upload" || url.search) {

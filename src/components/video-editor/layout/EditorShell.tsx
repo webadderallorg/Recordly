@@ -24,7 +24,7 @@ import { useAutoApplyZooms } from "../hooks/useAutoApplyZooms";
 import type { useTimelineEditingController } from "../hooks/useTimelineEditingController";
 import { useVideoSourceRecovery } from "../hooks/useVideoSourceRecovery";
 import { RecordingLibraryPanel } from "../library/RecordingLibraryPanel";
-import { useRecordingLibrary } from "../library/useRecordingLibrary";
+import type { useRecordingLibrary } from "../library/useRecordingLibrary";
 import type { useVideoEditorPresets } from "../presets/useVideoEditorPresets";
 import { isMissingProjectRecording } from "../project/projectLoadError";
 import type { useEditorProjectController } from "../project/useEditorProjectController";
@@ -45,6 +45,7 @@ import { EditorTimelinePanel } from "./EditorTimelinePanel";
 import { ProjectLoadError } from "./ProjectLoadError";
 
 type Props = {
+	library: ReturnType<typeof useRecordingLibrary>;
 	t: ReturnType<typeof useI18n>["t"];
 	project: ReturnType<typeof useProjectState>;
 	appearance: ReturnType<typeof useAppearanceState>;
@@ -140,6 +141,8 @@ export function EditorShell(props: Props) {
 	);
 	useAutoApplyZooms({
 		enabled: appearance.autoApplyFreshRecordingAutoZooms,
+		setEnabled: appearance.setAutoApplyFreshRecordingAutoZooms,
+		removeZooms: editing.zoomCommands.handleZoomDelete,
 		sourcePath: project.videoSourcePath,
 		ready: !project.loading && ui.isPreviewReady && ui.clipInitializedRef.current,
 		isSavedProject: project.openedSavedProject,
@@ -156,7 +159,7 @@ export function EditorShell(props: Props) {
 		setDashboardInitialSection(section);
 		void projectController.openActions.handleOpenProjectBrowser();
 	};
-	const library = useRecordingLibrary(project, timeline, ui, appearance);
+	const library = props.library;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: Changing the active inspector closes the Videos view.
 	useEffect(() => {
 		library.setOpen(false);
@@ -469,7 +472,7 @@ export function EditorShell(props: Props) {
 								void library.addToTimeline(paths, index);
 						}}
 					>
-						<div className="relative z-10 flex min-h-0 flex-1 pt-3">
+						<div className="editor-workspace relative z-10 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto] pt-3">
 							<EditorSidebar
 								presets={presets}
 								panelContent={
@@ -503,6 +506,14 @@ export function EditorShell(props: Props) {
 										!showProjectError,
 									onClearZooms: clearAllZooms,
 									accountUser: auth.user,
+									wallpaperAccess: {
+										token:
+											auth.user && !auth.user.is_anonymous
+												? auth.accessToken
+												: undefined,
+										onSignIn: () =>
+											requestSignIn(auth.user ? "reauthenticate" : "account"),
+									},
 									onShowOnboarding: showOnboarding,
 								}}
 							/>

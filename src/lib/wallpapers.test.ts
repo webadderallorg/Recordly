@@ -138,6 +138,7 @@ vi.mock("react", async (original) => ({
 		];
 	},
 	useEffect: (effect: () => void) => wallpaperHooks.effects.push(effect),
+	useLayoutEffect: (effect: () => void) => wallpaperHooks.effects.push(effect),
 	useMemo: (factory: () => unknown) => factory(),
 	useRef: (value: unknown) => ({ current: value }),
 }));
@@ -179,7 +180,12 @@ describe("uploaded wallpaper list", () => {
 		// biome-ignore lint/correctness/useHookAtTopLevel: React hooks are intentionally mocked to exercise the upload callbacks and state commits.
 		const settings = useBackgroundSettings(
 			{ selected: "#000000", onWallpaperChange },
-			{ customWallpapers: ["older"] } as never,
+			{
+				customWallpapers: ["older"],
+				downloadedCommonsWallpapers: [],
+				unsplashWallpapers: [],
+				favoriteWallpaperKeys: [],
+			} as never,
 			true,
 		);
 		for (const effect of wallpaperHooks.effects) effect();
@@ -203,6 +209,8 @@ describe("uploaded wallpaper list", () => {
 			.mockResolvedValueOnce({ success: true, path: paths[1] })
 			.mockResolvedValueOnce({ success: true, path: paths[2] });
 		vi.stubGlobal("window", {
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
 			electronAPI: {
 				openVideoFilePicker: picker,
 				importWallpaperVideo: vi.fn(async (file: File) => ({
@@ -229,7 +237,11 @@ describe("uploaded wallpaper list", () => {
 		}
 		const expected =
 			kind === "image" ? ["older", paths[0], paths[1]] : [paths[1], paths[0], "older"];
-		expect(settings.customImages).toEqual(expected);
+		const tiles =
+			kind === "image" ? settings.imageWallpaperTiles : settings.videoWallpaperTiles;
+		expect(tiles.filter((tile) => tile.removable).map((tile) => tile.value)).toEqual(
+			kind === "image" ? expected : expected.slice(0, 2),
+		);
 		expect(wallpaperHooks.save).toHaveBeenLastCalledWith({ customWallpapers: expected });
 		expect(onWallpaperChange.mock.calls.map(([path]) => path)).toEqual(paths);
 	});

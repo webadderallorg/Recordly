@@ -54,6 +54,7 @@ test("Home reveals a loaded project grid immediately and batches share settings 
 	await page.goto("/?windowType=editor&startupView=home");
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
 	await expect(home.getByLabel("Loading projects")).toBeVisible({ timeout: 45000 });
+	await expect(home).toHaveCSS("width", `${page.viewportSize()!.width}px`);
 	const result = await page.evaluate(() => {
 		const doc = document.documentElement;
 		const before = Number(doc.dataset.shareReads ?? 0);
@@ -158,9 +159,13 @@ test("Home stays opaque throughout its loading transition over the editor", asyn
 	});
 	expect(samples.length).toBeGreaterThan(2);
 	expect(Math.min(...samples), "Home must never fade through to the editor").toBe(1);
+	await expect.poll(async () => (await home.boundingBox())?.x).toBe(0);
+	await expect(home).toHaveCSS("width", `${page.viewportSize()!.width}px`);
+	await expect.poll(async () => (await page.locator(".editor-header").boundingBox())?.x).toBe(0);
 	await page.evaluate(() => window.dispatchEvent(new Event("test-release-home-save")));
 	await expect(home.getByLabel("Loading projects")).toHaveCount(0);
 	await home.getByRole("button", { name: "Resume Untitled Project", exact: true }).click();
 	await expect(home).not.toBeVisible();
+	await expect.poll(async () => (await page.locator(".editor-header").boundingBox())?.x).toBe(0);
 	await expect(page.locator(".editor-inspector")).toBeVisible();
 });

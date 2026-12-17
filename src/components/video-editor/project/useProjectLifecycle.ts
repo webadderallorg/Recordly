@@ -78,6 +78,7 @@ export type ApplyProjectOptions = {
 export function useProjectLifecycle(input: Input) {
 	const { project, appearance } = input;
 	const inputRef = useRef(input);
+
 	inputRef.current = input;
 	const pendingSaveDialogRef = useRef<{ resolve(saved: boolean): void } | null>(null);
 	const pendingUnsavedDialogRef = useRef<{
@@ -85,7 +86,13 @@ export function useProjectLifecycle(input: Input) {
 	} | null>(null);
 
 	const applyLoadedProject = useCallback(
-		async (candidate: unknown, path?: string | null, options?: ApplyProjectOptions) => {
+		async (
+			candidate: unknown,
+			path?: string | null,
+			options?: ApplyProjectOptions,
+			restoringCheckpoint = false,
+			beforeRestore?: () => void,
+		) => {
 			const isCurrent = options?.isCurrent ?? (() => true);
 			const current = inputRef.current;
 			const { project, appearance, timeline, refs } = current;
@@ -116,7 +123,18 @@ export function useProjectLifecycle(input: Input) {
 			if (!isCurrent()) return false;
 			const videoUrl = await resolveVideoUrl(sourcePath);
 			if (!isCurrent()) return false;
-			if (editor.webcam.sourcePath) {
+			let checkpointToken: string | undefined;
+			let presentation: Parameters<Input["applySessionPresentation"]>[0] = null;
+			if (restoringCheckpoint) {
+				const restored = await window.electronAPI.prepareCheckpointMedia({
+					videoPath: sourcePath,
+					webcamPath: editor.webcam.sourcePath,
+					timeOffsetMs: editor.webcam.timeOffsetMs,
+				});
+				if (!restored.success) return false;
+				checkpointToken = restored.token;
+				presentation = restored.session;
+			} else if (editor.webcam.sourcePath) {
 				const result = await window.electronAPI.setCurrentRecordingSession?.(
 					{
 						videoPath: sourcePath,
@@ -127,15 +145,20 @@ export function useProjectLifecycle(input: Input) {
 				);
 				if (result && !result.success) throw new Error("Could not load project media");
 				const session = await window.electronAPI.getCurrentRecordingSession?.();
-				current.applySessionPresentation(session?.success ? session.session : null);
+				presentation = session?.success ? session.session : null;
 			} else {
 				const result = await window.electronAPI.setCurrentVideoPath(sourcePath, {
 					preserveProjectPath: Boolean(path),
 				});
 				if (!result.success) throw new Error("Could not load project media");
-				current.applySessionPresentation(null);
 			}
 			if (!isCurrent()) return false;
+			if (restoringCheckpoint) {
+				if (!checkpointToken || !window.electronAPI.commitCheckpointMedia(checkpointToken))
+					return false;
+				beforeRestore?.();
+			}
+			current.applySessionPresentation(presentation);
 			// Keep the current edit intact until the replacement source is ready.
 			try {
 				current.videoPlaybackRef.current?.pause();
@@ -144,7 +167,9 @@ export function useProjectLifecycle(input: Input) {
 			}
 			current.setIsPlaying(false);
 			current.setCurrentTime(0);
-			current.setDuration(0);
+			// An unchanged preview does not emit loadedmetadata again on restore.
+			if (project.videoPath !== videoUrl || current.currentSourcePath !== sourcePath)
+				current.setDuration(0);
 			project.setError(null);
 			project.setVideoSourcePath(sourcePath);
 			project.setCurrentProjectPath(path ?? null);
@@ -251,16 +276,19 @@ export function useProjectLifecycle(input: Input) {
 			const appliedEditor = { ...editor, webcam };
 			const restoredHistory = restoreEditorHistory(loadedProject.history, appliedEditor);
 			current.restoreHistory(restoredHistory);
-			project.setLastSavedSnapshot(
-				cloneStructured(
-					createProjectData(
-						sourcePath,
-						current.buildPersistedEditorState(appliedEditor),
-						loadedProject.projectId ?? null,
-						persistEditorHistory(restoredHistory),
+			// A checkpoint is a live edit. Keep the on-disk baseline for autosave.
+			if (!restoringCheckpoint) {
+				project.setLastSavedSnapshot(
+					cloneStructured(
+						createProjectData(
+							sourcePath,
+							current.buildPersistedEditorState(appliedEditor),
+							loadedProject.projectId,
+							persistEditorHistory(restoredHistory),
+						),
 					),
-				),
-			);
+				);
+			}
 			if (options?.refreshLibrary !== false) await current.refreshProjectLibrary();
 			return true;
 		},

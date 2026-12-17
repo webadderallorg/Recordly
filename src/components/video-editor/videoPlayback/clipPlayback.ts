@@ -120,7 +120,10 @@ export function createClipPlayback({
 						Number.isFinite(video.duration)
 							? Math.max(0, video.duration - 0.000001)
 							: Infinity,
-						targetMs / 1000,
+						// Chromium truncates seeks to microseconds. Round fractional
+						// frame times first so a seek to 44/30 doesn't land one
+						// microsecond before the frame's presentation timestamp.
+						atEnd ? targetMs / 1000 : Math.round(targetMs * 1000) / 1_000_000,
 					),
 				);
 				// Assigning currentTime even to its current value starts another

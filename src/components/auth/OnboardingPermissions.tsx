@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { useScopedT } from "@/contexts/I18nContext";
 import { saveAppSetting } from "@/lib/appSettings";
+import { uiEntrance } from "@/lib/uiSpring";
 import {
 	OnboardingBody,
 	OnboardingFooter,
@@ -251,9 +252,8 @@ export function OnboardingPermissions({
 							initial={reduceMotion ? false : { opacity: 0, y: 10 }}
 							animate={{ opacity: 1, y: 0 }}
 							transition={{
-								duration: reduceMotion ? 0 : 0.3,
+								...(reduceMotion ? { duration: 0 } : uiEntrance),
 								delay: reduceMotion ? 0 : 0.1 + index * 0.07,
-								ease: [0.22, 1, 0.36, 1],
 							}}
 							className="onboarding-permission-row"
 						>

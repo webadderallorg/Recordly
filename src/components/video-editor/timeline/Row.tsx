@@ -1,17 +1,21 @@
 import type { RowDefinition } from "dnd-timeline";
 import { useRow } from "dnd-timeline";
+import { cn } from "@/lib/utils";
 import { TIMELINE_CLIP_ROW_HEIGHT_PX, TIMELINE_ROW_MIN_HEIGHT_PX } from "./timelineLayout";
+
+const OVERLAY_HEIGHT = 20;
 
 interface RowProps extends RowDefinition {
 	embedded?: boolean;
 	caption?: boolean;
 	compact?: boolean;
-	filmstrip?: boolean;
+	enteringTrack?: boolean;
 	children: React.ReactNode;
 	label?: string;
 	hint?: string;
 	isEmpty?: boolean;
 	labelColor?: string;
+	onBlockHover: (rowId: string) => void;
 	onMouseEnter?: React.MouseEventHandler<HTMLDivElement>;
 	onMouseMove?: React.MouseEventHandler<HTMLDivElement>;
 	onMouseLeave?: React.MouseEventHandler<HTMLDivElement>;
@@ -25,12 +29,13 @@ export default function Row({
 	embedded = false,
 	caption = false,
 	compact = true,
-	filmstrip = false,
+	enteringTrack = false,
 	children,
 	label,
 	hint,
 	isEmpty,
 	labelColor = "#666",
+	onBlockHover,
 	onMouseEnter,
 	onMouseMove,
 	onMouseLeave,
@@ -39,18 +44,36 @@ export default function Row({
 	onClick,
 }: RowProps) {
 	const { setNodeRef, rowWrapperStyle, rowStyle } = useRow({ id });
+	const trackHeight = compact ? TIMELINE_ROW_MIN_HEIGHT_PX : TIMELINE_CLIP_ROW_HEIGHT_PX;
 
 	return (
 		<div
 			data-timeline-row={id}
-			className="bg-transparent relative"
+			onPointerOverCapture={(event) => {
+				if (event.buttons || event.pointerType === "touch") return;
+				if (
+					event.target instanceof Element &&
+					(event.target.closest("[data-timeline-item]") ||
+						(caption && compact && event.target.closest("[data-caption-add-target]")))
+				) {
+					onBlockHover(String(id));
+				}
+			}}
+			className={cn(
+				"bg-transparent relative",
+				caption ? "motion-safe:[transition:top_var(--ui-spring)]" : "motion-height",
+				// Grow a new track as the existing tracks give up space.
+				enteringTrack && "motion-safe:starting:h-0!",
+			)}
 			style={{
 				...rowWrapperStyle,
 				...(embedded || caption
 					? {
 							position: "absolute" as const,
 							insetInline: 0,
-							...(caption ? { top: 36 } : { bottom: 7 }),
+							...(caption
+								? { top: trackHeight - OVERLAY_HEIGHT - 8 }
+								: { bottom: 7 }),
 							zIndex: 15,
 							pointerEvents: "none" as const,
 						}
@@ -58,17 +81,7 @@ export default function Row({
 				marginBottom: 2,
 				flexGrow: 0,
 				flexShrink: 0,
-				height:
-					embedded || caption
-						? 20
-						: filmstrip || !compact
-							? TIMELINE_CLIP_ROW_HEIGHT_PX
-							: TIMELINE_ROW_MIN_HEIGHT_PX,
-				flexBasis: caption
-					? 20
-					: filmstrip || !compact
-						? TIMELINE_CLIP_ROW_HEIGHT_PX
-						: TIMELINE_ROW_MIN_HEIGHT_PX,
+				height: embedded || caption ? OVERLAY_HEIGHT : trackHeight,
 			}}
 		>
 			{label && (

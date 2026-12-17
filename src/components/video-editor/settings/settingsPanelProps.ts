@@ -24,6 +24,7 @@ import type { CursorIdleHideSettings } from "../videoPlayback/cursorIdleVisibili
 
 export interface SettingsPanelProps {
 	accountUser?: User | null;
+	wallpaperAccess?: { token?: string; onSignIn: () => void };
 	onShowOnboarding?: () => void;
 	hideAppearance?: boolean;
 	advanced?: boolean;

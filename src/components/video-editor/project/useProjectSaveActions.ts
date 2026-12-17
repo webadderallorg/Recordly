@@ -104,6 +104,31 @@ export function useProjectSaveActions({
 		activeProjectIdRef.current = projectId;
 		wasLoadingRef.current = project.loading;
 	}, [currentProjectPath, currentSourcePath, lastSavedSnapshot?.projectId, project.loading]);
+	// An agent's first mutation can span several autosave ticks. Hold only
+	// this project's writes while the first decision is in flight.
+	const autosaveBarriers = useRef(
+		new Map<
+			string,
+			{ projectId: string; retry?: (activePath: string) => Promise<void | false> }
+		>(),
+	);
+	// Save-before-close must also leave the editor open until the decision is
+	// recorded. Once publication has failed, allow manual rescue saves.
+	const checkpointInFlight = useCallback(() => {
+		const id = currentProjectSnapshot?.projectId ?? lastSavedSnapshot?.projectId;
+		for (const barrier of autosaveBarriers.current.values()) {
+			if (barrier.projectId === id && !barrier.retry) {
+				toast.info(
+					translate(
+						"notifications.checkpointPending",
+						"An agent edit is in progress. Save again when it finishes.",
+					),
+				);
+				return true;
+			}
+		}
+		return false;
+	}, [currentProjectSnapshot?.projectId, lastSavedSnapshot?.projectId]);
 	const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
 	const queueSave = useCallback(<T>(task: () => Promise<T>) => {
 		const run = saveQueueRef.current.catch(() => undefined).then(task);
@@ -148,6 +173,27 @@ export function useProjectSaveActions({
 					return false;
 				}
 
+				if (!options?.silent && checkpointInFlight()) return false;
+				if (options?.silent) {
+					for (const barrier of autosaveBarriers.current.values()) {
+						if (barrier.projectId !== currentProjectSnapshot?.projectId) continue;
+						if (!barrier.retry) return false;
+						try {
+							if (
+								!activePathRef.current ||
+								(await barrier.retry(activePathRef.current)) === false
+							)
+								continue;
+							// Sample fresh state on the next tick after recovery.
+							return false;
+						} catch (error) {
+							// Keep the retry for later, but don't lose subsequent edits when
+							// checkpoint storage fails independently of the project volume.
+							console.warn("Checkpoint still unavailable during autosave", error);
+							if (sessionVersionRef.current !== sessionVersion) return false;
+						}
+					}
+				}
 				const captureThumbnail = options?.captureThumbnail ?? true;
 				const refreshLibrary = options?.refreshLibraryAfterSave ?? true;
 				const remount = options?.remountPreviewAfterSave ?? true;
@@ -261,6 +307,7 @@ export function useProjectSaveActions({
 			});
 		},
 		[
+			checkpointInFlight,
 			queueSave,
 			reportSaveError,
 			currentSourcePath,
@@ -334,6 +381,7 @@ export function useProjectSaveActions({
 					activeSourceRef.current !== currentSourcePath
 				)
 					return false;
+				if (checkpointInFlight()) return false;
 				try {
 					const projectData =
 						currentProjectSnapshot?.videoPath === currentSourcePath
@@ -421,6 +469,7 @@ export function useProjectSaveActions({
 			});
 		},
 		[
+			checkpointInFlight,
 			queueSave,
 			currentSourcePath,
 			currentProjectSnapshot,
@@ -524,6 +573,7 @@ export function useProjectSaveActions({
 	}, [saveProject, setProjectBrowserOpen]);
 
 	return {
+		autosaveBarriers,
 		handleRenameLibraryProject,
 		saveProject,
 		handleSaveProject,

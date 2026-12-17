@@ -237,6 +237,7 @@ export function useTimelineEditorRuntime({
 		addZoomAtMs,
 		handleAddZoom,
 		handleSuggestZooms,
+		onApplyAutoZooms,
 	} = useTimelineZoomActions({
 		timeline: { videoDuration, totalMs, currentTimeMs },
 		regions: { zoom: zoomRegions, clip: clipRegions },
@@ -400,6 +401,7 @@ export function useTimelineEditorRuntime({
 		resolveCaptionSpanAtMs,
 		handleAddZoom,
 		handleSuggestZooms,
+		onApplyAutoZooms,
 		handleSplitClip,
 		handleAddAudio,
 		handleAddAnnotation,

@@ -25,7 +25,12 @@ export function releaseCloudConfigErrors(env) {
 		}
 	};
 	const endpoint = httpsUrl("VITE_CLOUD_SHARE_ENDPOINT");
-	if (endpoint && endpoint.href !== "https://videos.recordly.dev/api/upload") {
+	if (
+		endpoint &&
+		!["https://recordly.dev/api/upload", "https://videos.recordly.dev/api/upload"].includes(
+			endpoint.href,
+		)
+	) {
 		errors.push(
 			"VITE_CLOUD_SHARE_ENDPOINT must target the production Recordly upload service.",
 		);
@@ -47,6 +52,10 @@ export function releaseCloudConfigErrors(env) {
 	}
 	if (!publicKey)
 		errors.push("VITE_SUPABASE_PUBLISHABLE_KEY must be a public publishable key or anon JWT.");
+	// Release builds search wallpapers through this service, which keeps the Unsplash key.
+	const wallpaperSearch = httpsUrl("RECORDLY_WALLPAPER_SEARCH_URL");
+	if (wallpaperSearch && wallpaperSearch.pathname !== "/")
+		errors.push("RECORDLY_WALLPAPER_SEARCH_URL must be the wallpaper search service origin.");
 	return errors;
 }
 

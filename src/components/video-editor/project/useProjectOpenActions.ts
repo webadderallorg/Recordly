@@ -194,14 +194,14 @@ export function useProjectOpenActions({
 	}, [handleRelinkProjectRecording]);
 
 	const handleOpenProjectFromLibrary = useCallback(
-		async (projectPath: string) => {
+		async (projectPath: string, source?: "agent") => {
 			if (opening.current) return;
 			const operation = beginAppOperation("project.open");
 			opening.current = true;
 			try {
 				if (!(await confirmReplaceSourceWithUnsavedChanges("open another project"))) return;
 				operation.step("read-project");
-				const result = await window.electronAPI.openProjectFileAtPath(projectPath);
+				const result = await window.electronAPI.openProjectFileAtPath(projectPath, source);
 				if (result.canceled) return;
 				if (!result.success) {
 					operation.finish("failed");

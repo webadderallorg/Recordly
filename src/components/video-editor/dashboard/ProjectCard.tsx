@@ -110,7 +110,7 @@ export function ProjectCard({
 					selecting ? toggleSelected(entry.path) : openEntry(entry);
 				}}
 				aria-pressed={selecting ? selected.includes(entry.path) : undefined}
-				className={`project-preview-glass relative block h-auto w-full min-w-0 rounded-xl p-0 transition-none ${dragging ? "opacity-50" : ""} ${hovering ? "ring-2 ring-accent/40 shadow-sm" : ""}`}
+				className={`project-preview-glass relative block h-auto w-full min-w-0 rounded-xl p-0 transition-none focus-visible:ring-2 focus-visible:ring-accent ${dragging ? "opacity-50" : ""}`}
 			>
 				<div
 					className="w-full rounded-[inherit]"

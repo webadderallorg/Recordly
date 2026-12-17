@@ -351,3 +351,48 @@ it.each([
 			"/projects/Renamed.recordly",
 		);
 });
+
+it("defers only the affected project's autosave and samples fresh state after recovery", async () => {
+	bridge.saveProjectFile.mockResolvedValue({ success: true });
+	const actions = render();
+	const retry = vi.fn(async () => {
+		actions.autosaveBarriers.current.delete("attempt");
+	});
+	actions.autosaveBarriers.current.set("attempt", { projectId: "A" });
+	expect(await actions.saveProject(false, options)).toBe(false);
+	expect(bridge.saveProjectFile).not.toHaveBeenCalled();
+	actions.autosaveBarriers.current.set("attempt", { projectId: "A", retry });
+	expect(await actions.saveProject(false, options)).toBe(false);
+	expect(retry).toHaveBeenCalledOnce();
+	expect(bridge.saveProjectFile).not.toHaveBeenCalled();
+	actions.autosaveBarriers.current.set("other", { projectId: "B" });
+	expect(await actions.saveProject(false, options)).toBe(true);
+	expect(bridge.saveProjectFile).toHaveBeenCalledOnce();
+});
+
+it("keeps saving edits when checkpoint publication remains unavailable", async () => {
+	bridge.saveProjectFile.mockResolvedValue({ success: true });
+	const actions = render();
+	const retry = vi.fn().mockRejectedValue(Error("offline"));
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+	actions.autosaveBarriers.current.set("attempt", { projectId: "A", retry });
+	expect(await actions.saveProject(false, options)).toBe(true);
+	expect(retry).toHaveBeenCalledOnce();
+	expect(bridge.saveProjectFile).toHaveBeenCalledOnce();
+});
+
+it("keeps explicit saves and Save As from persisting an undecided agent edit", async () => {
+	const actions = render(undefined, undefined, undefined, {
+		projectSaveDialogDraft: "Copy",
+		setIsSavingProjectDialog: vi.fn(),
+	});
+	actions.autosaveBarriers.current.set("attempt", { projectId: "A" });
+	expect(await actions.saveProject(false)).toBe(false);
+	await actions.handleProjectSaveDialogSubmit();
+	expect(bridge.saveProjectFile).not.toHaveBeenCalled();
+	expect(bridge.saveProjectFileNamed).not.toHaveBeenCalled();
+	expect(toast.info).toHaveBeenCalled();
+	actions.autosaveBarriers.current.clear();
+	bridge.saveProjectFile.mockResolvedValue({ success: true });
+	expect(await actions.saveProject(false)).toBe(true);
+});

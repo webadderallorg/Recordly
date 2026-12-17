@@ -7,8 +7,7 @@
 	transform-origin: center;
 }
 @media (prefers-reduced-motion: no-preference) {
-	.effectTile:is(:hover, :focus-visible) .effectPreview,
-	.effectPreviewPlaying {
+	.effectPreviewPlaying:not(.waterPreview) {
 		animation: preview-click 900ms ease-out infinite;
 	}
 }
@@ -42,7 +41,7 @@
 	transform: translate(-50%, -50%) scale(0.46);
 }
 /* The card drawings' faint, thin marks vanish at chip size, so draw them bolder. */
-.effectIconScale :is(g[stroke] > *, [stroke]:not(g)) {
+.effectIconScale .effectPreview:not(.waterPreview) :is(g[stroke] > *, [stroke]:not(g)) {
 	opacity: 1;
 	stroke-width: 3.6;
 }
@@ -55,4 +54,33 @@
 	width: 14px;
 	height: 14px;
 	color: var(--muted);
+}
+
+.waterPreview > svg {
+	color: var(--muted-foreground, #9ca3af);
+}
+
+.effectIconScale .wave {
+	stroke-width: 2.8;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.effectPreviewPlaying .wave {
+		animation: water-wave 1350ms ease-out infinite backwards;
+	}
+	@keyframes water-wave {
+		from {
+			rx: 2px;
+			ry: 1.24px;
+			opacity: 0;
+		}
+		12% {
+			opacity: 1;
+		}
+		75%,
+		100% {
+			rx: 22px;
+			ry: 13.64px;
+			opacity: 0;
+		}
+	}
 }
