@@ -8,6 +8,7 @@ export type LibraryDeletionDependencies = {
 		path: string,
 		kind: "primary" | "recovery",
 		projectPath: string,
+		includeCheckpoints?: boolean,
 	) => Promise<Sources | null>;
 	backupPaths: (path: string) => string[] | Promise<string[]>;
 	recordings: () => Promise<Array<{ path: string }>>;
@@ -59,6 +60,7 @@ export async function protectedLibrarySources(
 				file,
 				file === entry.path ? "primary" : "recovery",
 				entry.path,
+				file === entry.path,
 			);
 			if (!data && file !== entry.path) continue;
 			if (!data || !data.sourcePathsComplete)

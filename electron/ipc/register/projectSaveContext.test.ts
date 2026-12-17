@@ -43,6 +43,7 @@ vi.mock("node:fs/promises", () => ({
 	lstat: vi.fn().mockRejectedValue({ code: "ENOENT" }),
 	default: {
 		readdir: mocks.readdir,
+		writeFile: vi.fn(async () => {}),
 		stat: mocks.stat,
 		readFile: mocks.readFile,
 		realpath: vi.fn(async (value: string) => value),

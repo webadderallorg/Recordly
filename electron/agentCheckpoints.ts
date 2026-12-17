@@ -32,6 +32,7 @@ export type CheckpointMedia = {
 };
 
 export async function checkpoint(dir: string, request: CheckpointRequest, media?: CheckpointMedia) {
+	if (deletingSources) throw Error("Source deletion in progress. Retry the checkpoint.");
 	const key = JSON.stringify([dir, request.project]);
 	const previous = writes.get(key) ?? Promise.resolve();
 	const write = previous.catch(() => undefined).then(() => runCheckpoint(dir, request, media));
@@ -43,9 +44,44 @@ export async function checkpoint(dir: string, request: CheckpointRequest, media?
 	}
 }
 
+let deletingSources = false;
+export async function withStableCheckpoints<T>(task: () => Promise<T>) {
+	if (deletingSources || writes.size)
+		throw Error("Checkpoint activity in progress. Retry source deletion.");
+	deletingSources = true;
+	try {
+		return await task();
+	} finally {
+		deletingSources = false;
+	}
+}
+
+function checkpointFolder(dir: string, project: string) {
+	return path.join(dir, "checkpoints", createHash("sha256").update(project).digest("hex"));
+}
+
+// Stream snapshots individually, including decisions still in flight. Never
+// publish pending attempts or restore permissions while inspecting ownership.
+export async function* checkpointSnapshots(dir: string, project: string) {
+	const folder = checkpointFolder(dir, project);
+	const entries = await readdir(folder, { withFileTypes: true }).catch(
+		(error: NodeJS.ErrnoException) => {
+			if (error.code === "ENOENT") return [];
+			throw error;
+		},
+	);
+	for (const entry of entries) {
+		if (!/^[a-f0-9-]{36}\.json(?:\.[a-f0-9-]{36}\.(?:accepted|pending))?$/.test(entry.name))
+			continue;
+		if (!entry.isFile()) throw Error("Invalid checkpoint file");
+		const { snapshot } = JSON.parse(await readFile(path.join(folder, entry.name), "utf8"));
+		if (!snapshot || typeof snapshot !== "object") throw Error("Invalid checkpoint snapshot");
+		yield snapshot;
+	}
+}
+
 async function runCheckpoint(dir: string, request: CheckpointRequest, media?: CheckpointMedia) {
-	const key = createHash("sha256").update(request.project).digest("hex");
-	const folder = path.join(dir, "checkpoints", key);
+	const folder = checkpointFolder(dir, request.project);
 	if (request.op === "list" || request.op === "save")
 		await mkdir(folder, { recursive: true, mode: 0o700 });
 	// Recover only confirmed edits. Private .pending files can belong to edits

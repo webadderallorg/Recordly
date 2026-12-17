@@ -166,6 +166,16 @@ test("MCP edits only a new copy of the inspected saved revision", async (t) => {
 			"base64",
 		),
 	);
+	const marker = join(
+		dir,
+		`.recordly-trash-${process.pid}-a24e2910-4dc8-417a-947b-c4e8ef7813d2.tmp`,
+	);
+	await writeFile(marker, "");
+	assert.ok(
+		(await call("import_video", { title: "Demo", file: "source.mp4", durationMs: 4000 }))
+			.isError,
+	);
+	await rm(marker);
 	const imported = await data("import_video", {
 		title: "Demo",
 		file: "source.mp4",

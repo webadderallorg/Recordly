@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { link, lstat, mkdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CheckpointRequest } from "../src/shared/editorAgent";
-import { type CheckpointMedia, checkpoint } from "./agentCheckpoints";
+import { type CheckpointMedia, checkpoint, checkpointSnapshots } from "./agentCheckpoints";
 import { getProjectBackupPath, queueProjectWrite } from "./ipc/project/atomicSave";
 
 // Only Recordly renames move this private sidecar. A filesystem
@@ -73,6 +73,17 @@ async function resolveScope(file: string, id: string, create: boolean) {
 		if (!/^[a-f0-9-]{36}$/.test(scope)) throw Error("Invalid checkpoint identity");
 		return JSON.stringify([scope, id]);
 	});
+}
+
+export async function* projectCheckpointSnapshots(dir: string, file: string, id: string) {
+	let project: string;
+	try {
+		project = await resolveScope(file, id, false);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+		throw error;
+	}
+	yield* checkpointSnapshots(dir, project);
 }
 
 export function createProjectCheckpoints(dir: string) {

@@ -6,6 +6,7 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import { isLoadableProjectData } from "../../../src/shared/projectVersion";
+import { createProjectCheckpoints, projectCheckpointSnapshots } from "../../agentCheckpointScope";
 import { getProjectBackupPaths } from "./atomicSave";
 import { canonicalMediaSources } from "./canonicalMediaSources";
 import {
@@ -33,6 +34,7 @@ function productionDependencies(projects: string[], recordings: string[]) {
 	};
 	// Execute the real main-process reader and validator without booting Electron.
 	const source = [
+		declaration("../register/project.ts", "getProjectId"),
 		declaration("../register/project.ts", "libraryDeletionDependencies"),
 		"libraryDeletionDependencies();",
 	].join("\n");
@@ -41,6 +43,9 @@ function productionDependencies(projects: string[], recordings: string[]) {
 			.outputText,
 		{
 			fs,
+			path,
+			projectCheckpointSnapshots,
+			app: { getPath: () => path.dirname(projects[0]) },
 			isLoadableProjectData,
 			listProjectLibraryEntries: async () => ({
 				entries: projects.map((file) => ({ path: file })),
@@ -362,5 +367,35 @@ it("protects companions of a missing active main recording through a symlinked f
 		expect((await prepareLibraryDeletion(["/p/a"], deps)).preservedSources).toEqual([mic]);
 	} finally {
 		await fs.rm(dir, { recursive: true, force: true });
+	}
+});
+
+it("protects recordings owned only by a retained checkpoint without adding them to deletion candidates", async () => {
+	const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "checkpoint-source-")));
+	try {
+		const file = path.join(root, "active.recordly"),
+			old = path.join(root, "before.mp4"),
+			other = path.join(root, "unrelated.mp4");
+		const doc = {
+			version: 2,
+			projectId: "id",
+			videoPath: path.join(root, "now.mp4"),
+			editor: {},
+		};
+		await fs.writeFile(file, JSON.stringify(doc));
+		await fs.writeFile(old, "saved");
+		await createProjectCheckpoints(path.join(root, "mcp"))({
+			op: "save",
+			label: "Before",
+			project: JSON.stringify([file, "id"]),
+			snapshot: { ...doc, videoPath: old },
+		});
+		const deps = productionDependencies([file], [old, other]);
+		const sources = await protectedLibrarySources(deps);
+		expect(sources.has(old)).toBe(true);
+		expect(sources.has(other)).toBe(false);
+		expect((await prepareLibraryDeletion([file], deps)).sourceOwners).toEqual({});
+	} finally {
+		await fs.rm(root, { recursive: true, force: true });
 	}
 });

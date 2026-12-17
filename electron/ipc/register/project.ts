@@ -2,8 +2,13 @@ import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { BrowserWindow, dialog, ipcMain, shell } from "electron";
-import { checkpointScopePath, finishNamedRename } from "../../agentCheckpointScope";
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import {
+	checkpointScopePath,
+	finishNamedRename,
+	projectCheckpointSnapshots,
+} from "../../agentCheckpointScope";
+import { withStableCheckpoints } from "../../agentCheckpoints";
 import { RECORDINGS_DIR } from "../../appPaths";
 import { buildMediaUrl, getMediaServerBaseUrl, inspectMediaPreview } from "../../mediaServer";
 import { nativeT } from "../../nativeI18n";
@@ -80,20 +85,33 @@ import {
 	parseJsonWithByteOrderMark,
 } from "../utils";
 
-// MCP saveCopy keeps a staging file from before source revalidation through
-// publication. After Trash, new copies cannot revalidate a deleted original.
-// A completed copy will be visible to the reference scan that follows.
-async function checkPendingProjectWrites() {
-	for (const name of await fs.readdir(await getProjectsDir())) {
-		const match = /^\.recordly-write-([1-9]\d{0,9})-[a-f0-9-]{36}\.tmp$/.exec(name);
-		if (!match) continue;
+// Reserve source deletion before scanning writers. MCP publishes its staging
+// file before checking this marker and revalidating media. At least one side
+// sees the other, or the reference scan observes the completed project.
+async function withSourceDeletion<T>(task: () => Promise<T>) {
+	return withStableCheckpoints(async () => {
+		const root = await getProjectsDir();
+		const marker = path.join(root, `.recordly-trash-${process.pid}-${randomUUID()}.tmp`);
+		await fs.writeFile(marker, "", { flag: "wx", mode: 0o600 });
 		try {
-			process.kill(Number(match[1]), 0); // Existence probe only. Ignore crashed writers.
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === "ESRCH") continue;
+			for (const name of await fs.readdir(root)) {
+				const match = /^\.recordly-write-([1-9]\d{0,9})-[a-f0-9-]{36}\.tmp$/.exec(name);
+				if (!match) continue;
+				try {
+					process.kill(Number(match[1]), 0); // Existence probe only. Ignore crashed writers.
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code === "ESRCH") continue;
+				}
+				throw new Error("A project is being saved. Source files were kept.");
+			}
+
+			return await task();
+		} finally {
+			await fs
+				.rm(marker, { force: true })
+				.catch((error) => console.warn("Could not remove source deletion marker", error));
 		}
-		throw new Error("A project is being saved. Source files were kept.");
-	}
+	});
 }
 
 function libraryDeletionDependencies(protectedSources: unknown = []) {
@@ -122,7 +140,12 @@ function libraryDeletionDependencies(protectedSources: unknown = []) {
 			]
 				.map((file) => normalizeVideoSourcePath(file))
 				.filter((file): file is string => Boolean(file)),
-		readSources: async (file: string, kind: "primary" | "recovery", projectPath: string) => {
+		readSources: async (
+			file: string,
+			kind: "primary" | "recovery",
+			projectPath: string,
+			includeCheckpoints = false,
+		) => {
 			try {
 				// Listed primaries may be leaf symlinks; recovery generations remain strict.
 				const stat = kind === "primary" ? await fs.stat(file) : await fs.lstat(file);
@@ -130,7 +153,23 @@ function libraryDeletionDependencies(protectedSources: unknown = []) {
 				const project = parseJsonWithByteOrderMark(await fs.readFile(file, "utf-8"));
 				if (!isLoadableProjectData(project))
 					throw new Error("Project reference could not be read");
-				return canonicalMediaSources(project, { preserveMissing: true, projectPath });
+				const options = { preserveMissing: true, projectPath };
+				const result = await canonicalMediaSources(project, options);
+				// Checkpoints protect retained projects but must never expand the set of
+				// recordings proposed for deletion with a selected project.
+				const id = includeCheckpoints && getProjectId(project);
+				if (id) {
+					const dir = path.join(app.getPath("userData"), "mcp");
+					const references = new Set(result.sourcePaths);
+					for await (const snapshot of projectCheckpointSnapshots(dir, projectPath, id)) {
+						const media = await canonicalMediaSources(snapshot, options);
+						if (!media.sourcePathsComplete)
+							throw Error("Checkpoint references could not be checked");
+						for (const source of media.sourcePaths) references.add(source);
+					}
+					result.sourcePaths = [...references];
+				}
+				return result;
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
 				throw error;
@@ -460,22 +499,23 @@ export function registerProjectHandlers() {
 				paths.some((file) => typeof file !== "string")
 			)
 				throw new Error("Invalid source file selection");
-			await checkPendingProjectWrites();
-			const protectedReferences = await protectedLibrarySources(
-				libraryDeletionDependencies(protectedSources),
-			);
-			const preserved = (paths as string[]).filter((file) =>
-				recordingUsesSources(file, protectedReferences),
-			);
-			const removable = (paths as string[]).filter((file) => !preserved.includes(file));
-			const result = removable.length
-				? await trashRecordingSources(removable)
-				: { deleted: [], errors: [] as string[] };
-			if (preserved.length)
-				result.errors.push(
-					`Kept ${preserved.length} source files used by saved projects or the current editor.`,
+			return await withSourceDeletion(async () => {
+				const protectedReferences = await protectedLibrarySources(
+					libraryDeletionDependencies(protectedSources),
 				);
-			return { success: true, value: result };
+				const preserved = (paths as string[]).filter((file) =>
+					recordingUsesSources(file, protectedReferences),
+				);
+				const removable = (paths as string[]).filter((file) => !preserved.includes(file));
+				const result = removable.length
+					? await trashRecordingSources(removable)
+					: { deleted: [], errors: [] as string[] };
+				if (preserved.length)
+					result.errors.push(
+						`Kept ${preserved.length} source files used by saved projects or the current editor.`,
+					);
+				return { success: true, value: result };
+			});
 		} catch (error) {
 			return { success: false, error: String(error) };
 		}
@@ -1001,21 +1041,22 @@ export function registerProjectHandlers() {
 				if (plan && result.deleted.length && !result.errors.length) {
 					try {
 						// Re-read remaining projects/recovery copies after Trash, before touching media.
-						await checkPendingProjectWrites();
-						const protectedSources = await protectedLibrarySources(deps);
-						const { removable, kept } = removableLibrarySources(
-							plan.sourceOwners,
-							result.deleted,
-							protectedSources,
-						);
-						sourcesKept.push(...kept);
-						for (let index = 0; index < removable.length; index += 500) {
-							const media = await trashRecordingSources(
-								removable.slice(index, index + 500),
+						await withSourceDeletion(async () => {
+							const protectedSources = await protectedLibrarySources(deps);
+							const { removable, kept } = removableLibrarySources(
+								plan.sourceOwners,
+								result.deleted,
+								protectedSources,
 							);
-							sourcesDeleted.push(...media.deleted);
-							result.errors.push(...media.errors);
-						}
+							sourcesKept.push(...kept);
+							for (let index = 0; index < removable.length; index += 500) {
+								const media = await trashRecordingSources(
+									removable.slice(index, index + 500),
+								);
+								sourcesDeleted.push(...media.deleted);
+								result.errors.push(...media.errors);
+							}
+						});
 					} catch {
 						result.errors.push(
 							"Some source files could not be safely removed and were kept.",

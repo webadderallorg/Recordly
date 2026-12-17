@@ -185,6 +185,28 @@ async function saveCopy(project, title, { projectId = randomUUID(), source } = {
 		} finally {
 			await file.close();
 		}
+		// Electron holds its marker from before its final reference scan until
+		// Trash completes. Recheck detached imports and recovered takes here.
+		for (const entry of await readdir(root)) {
+			const match = /^\.recordly-trash-([1-9]\d{0,9})-[a-f0-9-]{36}\.tmp$/.exec(entry);
+			if (!match) continue;
+			try {
+				process.kill(Number(match[1]), 0);
+			} catch (error) {
+				if (error.code === "ESRCH") continue;
+			}
+			throw new ProjectError(
+				"Recordly is moving recordings to Trash. Retry after it finishes.",
+			);
+		}
+		if (!source) {
+			for (const mediaPath of [project.videoPath, project.editor.webcam?.sourcePath].filter(
+				Boolean,
+			)) {
+				const mediaFile = await openLocalFile(mediaPath);
+				await mediaFile.close();
+			}
+		}
 		if (source && (await read(source.name)).revision !== source.revision)
 			throw new ProjectError("Project changed. Inspect the latest revision first.");
 		const destination = path.join(root, title + ".recordly");
