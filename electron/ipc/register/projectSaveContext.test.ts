@@ -37,6 +37,8 @@ vi.mock("../../trustedRenderer", () => ({ isTrustedRenderer: () => true }));
 vi.mock("../../nativeI18n", () => ({ nativeT: (key: string) => key }));
 vi.mock("../../mediaServer", () => ({ getMediaServerBaseUrl: vi.fn(), buildMediaUrl: vi.fn() }));
 vi.mock("node:fs/promises", () => ({
+	unlink: mocks.unlink,
+	link: vi.fn().mockRejectedValue({ code: "ENOENT" }),
 	default: {
 		stat: mocks.stat,
 		readFile: mocks.readFile,
@@ -46,6 +48,7 @@ vi.mock("node:fs/promises", () => ({
 	},
 }));
 vi.mock("../project/atomicSave", () => ({
+	queueProjectWrite: (_path: string, work: () => Promise<unknown>) => work(),
 	writeProjectFileAtomically: mocks.write,
 	getProjectBackupPath: (value: string) => `${value}.backup`,
 	getProjectBackupPaths: (value: string) => [`${value}.backup`, `${value}.bak`],
