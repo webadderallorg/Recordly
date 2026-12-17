@@ -40,6 +40,7 @@ it("does not reap owned files until the encoder and mux settle, and waits for st
 	} as unknown as NativeVideoExportSession;
 	const staticLayout = {
 		currentProcess: staticProcess,
+		cancelValidation: vi.fn(),
 		cleanupComplete: new Promise<void>((resolve) => {
 			staticCleaned = resolve;
 		}),
@@ -55,6 +56,7 @@ it("does not reap owned files until the encoder and mux settle, and waits for st
 	const cleanup = cleanupNativeVideoExportSessions()?.then(finished);
 	expect(streaming.terminating).toBe(true);
 	expect(staticLayout.terminating).toBe(true);
+	expect(staticLayout.cancelValidation).toHaveBeenCalledOnce();
 	expect(encoder.stdin.destroy).toHaveBeenCalledOnce();
 	for (const process of [encoder, mux, staticProcess]) {
 		expect(process.kill).toHaveBeenCalledWith("SIGKILL");

@@ -75,7 +75,7 @@ const changes = z
 		cursorSmoothing: z.number().min(0).max(2).optional(),
 		cursorSize: z.number().min(0.5).max(10).optional(),
 		cursorClickBounce: z.number().min(0).max(5).optional(),
-		cursorClickEffect: z.enum(["none", "spotlight", "ripple", "echo", "burst", "water-ripple", "ink"]).optional(),
+		cursorClickEffect: z.enum(["none", "spotlight", "ripple", "echo", "burst"]).optional(),
 		cursorStyle: z
 			.enum(["macos", "tahoe", "windows11", "dot", "figma", "bold-outline", "pixel-hand"])
 			.optional(),
@@ -225,7 +225,8 @@ function tool(key, description, inputSchema, run, readOnlyHint = true, destructi
 			try {
 				// A managed client can outlive its workspace entry. Recheck consent
 				// before starting each operation, but always allow recording cleanup.
-				if (process.env.RECORDLY_AGENT_DIR && key !== "stop_recording") {
+				const finalizing = key === "stop_recording" || key === "stop_native_recording";
+				if (process.env.RECORDLY_AGENT_DIR && !finalizing) {
 					if (!allowed(await accessLevel(), key, readOnlyHint))
 						throw new ProjectError("Access revoked. Check Recordly Settings.");
 				} else if (!process.env.RECORDLY_AGENT_DIR && desktop && key !== "stop_recording") {

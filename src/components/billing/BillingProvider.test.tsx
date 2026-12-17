@@ -488,6 +488,9 @@ it.each([
 	render();
 	await flush();
 	await render().startBilling("desktop", undefined, devices);
+	expect(cloudBilling).toHaveBeenCalledWith(
+		expect.objectContaining({ action: "desktop", total: devices === 1 ? 7900 : 17700 }),
+	);
 	render();
 	await vi.advanceTimersByTimeAsync(5000);
 	expect(cloudBilling).toHaveBeenLastCalledWith(
@@ -500,8 +503,10 @@ it.each([
 	state.slots = [];
 	render();
 	await flush();
-	render();
+	render().manageDevices();
+	const manage = renderProvider().children[1];
 	await vi.advanceTimersByTimeAsync(5000);
+	manage.props.close();
 	expect(storage.size).toBe(0);
 	const dialog = renderProvider().children[1];
 	if (devices === 1) expect(dialog).toBeFalsy();

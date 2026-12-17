@@ -21,7 +21,14 @@ afterEach(() => {
 
 async function mountWithExpiredSession({ lifetime = 3600, clockAhead = 0, dev = false } = {}) {
 	vi.useFakeTimers({
-		toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+		toFake: [
+			"performance",
+			"Date",
+			"setInterval",
+			"clearInterval",
+			"setTimeout",
+			"clearTimeout",
+		],
 	});
 	vi.stubEnv("DEV", dev);
 	vi.stubEnv("VITE_SUPABASE_URL", "https://auth.example.test");
@@ -80,5 +87,19 @@ it("preserves the server deadline for a normal session with minor clock drift", 
 	await vi.advanceTimersByTimeAsync(56 * 60_000);
 	expect(rotations()).toBe(1);
 	await vi.advanceTimersByTimeAsync(90_000);
+	expect(rotations()).toBe(2);
+});
+
+it.each([
+	3_480_000, 1_800_000,
+])("rotates a translated deadline after a %i ms clock correction late in a session", async (correction) => {
+	const rotations = await mountWithExpiredSession({ clockAhead: 3480 });
+	await vi.advanceTimersByTimeAsync(57 * 60_000);
+	expect(rotations()).toBe(1);
+	vi.setSystemTime(Date.now() - correction);
+	const { recordlyAuth } = await import("../../lib/auth/recordlyAuth");
+	await recordlyAuth!.auth.getSession();
+	expect(rotations()).toBe(2);
+	await recordlyAuth!.auth.getSession();
 	expect(rotations()).toBe(2);
 });

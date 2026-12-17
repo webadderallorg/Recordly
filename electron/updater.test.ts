@@ -606,6 +606,21 @@ describe("background updates", () => {
 		expect(mocks.install).not.toHaveBeenCalled();
 	});
 
+	it("waits for the selected channel when the menu joins an invalidated feed lookup", async () => {
+		const { updater, autoUpdater } = await setup(false);
+		const background = updater.checkForAppUpdates(() => null);
+		updater.setExperimentalUpdatesEnabled(true);
+		mocks.check.mockImplementationOnce(async () => {
+			autoUpdater.emit("update-not-available");
+			return null;
+		});
+		const menu = updater.checkForUpdatesFromMenu(() => null);
+		await vi.advanceTimersByTimeAsync(0);
+		await Promise.all([background, menu]);
+		expect(mocks.dialog).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ message: "upToDate" }),
+		);
+	});
 	it("ignores a beta discovered by an old channel check and checks stable afterward", async () => {
 		const { updater, autoUpdater } = await setup(false);
 		updater.setExperimentalUpdatesEnabled(true);
@@ -623,8 +638,8 @@ describe("background updates", () => {
 		await Promise.resolve();
 		updater.setExperimentalUpdatesEnabled(false);
 		finish();
-		await check;
 		await vi.advanceTimersByTimeAsync(0);
+		await check;
 		expect(mocks.check).toHaveBeenCalledTimes(2);
 		expect(updater.getCurrentUpdateToastPayload()).toBeNull();
 		expect(mocks.download).not.toHaveBeenCalled();

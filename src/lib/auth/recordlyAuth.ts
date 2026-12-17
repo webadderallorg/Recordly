@@ -28,6 +28,27 @@ const callbackUrl = usesLoopbackReturn
 
 export const recordlyAuthConfigured = Boolean(supabaseUrl && supabasePublishableKey);
 
+// A translated deadline is only valid while the device clock stays fast.
+// Detect a backwards correction even late in a session using elapsed time.
+// After a renderer restart only the persisted wall-clock start is comparable.
+function checkRefreshClock(value: string | null) {
+	if (!value) return value;
+	try {
+		const session = JSON.parse(value);
+		const timing = session?.recordlyRefreshClock;
+		if (!timing) return value;
+		const elapsed =
+			timing.origin === performance.timeOrigin ? performance.now() - timing.tick : 0;
+		if (Date.now() + 5000 < timing.started + elapsed) {
+			// Force the SDK to rotate once, without extending or rewriting the saved session.
+			return JSON.stringify({ ...session, expires_at: 1 });
+		}
+	} catch {
+		// Leave malformed values for the SDK's normal storage handling.
+	}
+	return value;
+}
+
 function createAuthStorage() {
 	// Packaged renderer ports change between launches. Keep desktop credentials
 	// in the main process's encrypted store rather than an origin-bound session.
@@ -154,10 +175,12 @@ function createAuthStorage() {
 				if (native === false && key === storageKey) return null;
 				throw new Error(translate("support.authInsecure"));
 			}
-			if (native) return native.authStorageGetItem(key);
-			return memoryOnly
-				? (memory.get(key) ?? null)
-				: (browserStorage()?.getItem(key) ?? memory.get(key) ?? null);
+			const value = native
+				? await native.authStorageGetItem(key)
+				: memoryOnly
+					? (memory.get(key) ?? null)
+					: (browserStorage()?.getItem(key) ?? memory.get(key) ?? null);
+			return key === storageKey ? checkRefreshClock(value) : value;
 		},
 		async setItem(key: string, value: string): Promise<void> {
 			const native = await nativeStorage();
@@ -215,7 +238,12 @@ const consentRetryInFlight = new Map<string, Promise<void>>();
 // SDK tick. Translate the server lifetime only on fresh refresh responses,
 // never on storage reads (which would slide the deadline indefinitely).
 const fetchWithRefreshTiming: typeof fetch = async (input, init) => {
-	const started = Math.floor(Date.now() / 1000);
+	const recordlyRefreshClock = {
+		started: Date.now(),
+		tick: performance.now(),
+		origin: performance.timeOrigin,
+	};
+	const started = Math.floor(recordlyRefreshClock.started / 1000);
 	const response = await fetch(input, init);
 	if (
 		!response.ok ||
@@ -238,7 +266,11 @@ const fetchWithRefreshTiming: typeof fetch = async (input, init) => {
 
 	// Only the SDK's local scheduling hint changes. The signed JWT and the
 	// server's enforcement of its expiry remain untouched.
-	return Response.json({ ...session, expires_at: started + session.expires_in });
+	return Response.json({
+		...session,
+		recordlyRefreshClock,
+		expires_at: started + session.expires_in,
+	});
 };
 
 export const recordlyAuth = recordlyAuthConfigured

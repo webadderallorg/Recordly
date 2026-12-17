@@ -8,7 +8,9 @@ What it does:
 - Keeps the key in a Worker secret.
 - Requires a signed-in Recordly account for search and discovery, including cache hits. Free accounts qualify. The Worker checks the session with Supabase before contacting Unsplash. Download reporting remains available for existing projects.
 - Limits each IP address to 30 Unsplash requests a minute (`SEARCH_LIMITER` in `wrangler.jsonc`).
-  Answers served from the cache don't count.
+  Answers served from the cache don't count. Unsigned download reports, including those
+  from existing projects, are also limited to six per IP per minute. Both paths still share
+  the upstream hourly quota.
 - Shares answers between all users through the Cache API: searches for an hour, random
   discovery photos for 10 minutes.
 - Stops calling Unsplash for 10 minutes once the hourly quota is spent, and tells the app,
@@ -43,7 +45,7 @@ npm run deploy
 Then set the `RECORDLY_WALLPAPER_SEARCH_URL` repository variable (not secret) in GitHub to the
 Worker's address, for example `https://wallpapers.recordly.dev`. Release builds read it.
 
-Use the same Supabase project and public publishable key as the app. Never use a service-role key. Update the app before enforcing authentication on the Worker because older clients omit the session header.
+Use the same Supabase project and public publishable key as the app. Never use a service-role key. Deploy the Worker with download URL responses before releasing clients that verify offline copies. Older clients ignore the extra response field.
 
 An unsigned request should return HTTP 401. Check the signed-in path from Background → Web in the editor.
 

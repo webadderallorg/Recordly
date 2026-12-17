@@ -98,6 +98,9 @@ export class RecordingFileWriter {
 	cancel() {
 		this.cancelled = true;
 	}
+	get failureMessage() {
+		return this.failure;
+	}
 	get isCancelled() {
 		return this.cancelled;
 	}

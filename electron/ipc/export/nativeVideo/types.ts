@@ -306,6 +306,7 @@ export interface NativeStaticLayoutExportSession {
 	terminating: boolean;
 	currentProcess: ReturnType<typeof spawn> | null;
 	cleanupComplete?: Promise<void>;
+	cancelValidation?: () => void;
 }
 
 export interface NativeExportCapabilities {

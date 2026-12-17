@@ -290,7 +290,7 @@
 	}
 }
 
-.editor-workspace {
+.editor-preview-panel {
 	container: editor-preview / inline-size;
 }
 .editor-playback {

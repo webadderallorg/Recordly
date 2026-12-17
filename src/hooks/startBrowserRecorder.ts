@@ -234,8 +234,8 @@ export async function startBrowserRecorder(
 			{ once: true },
 		);
 	let recordingStarted = false;
-	recorder.onstop = async () => {
-		if (!recordingStarted) return;
+	let stoppedDuringPreparation = false;
+	const finalize = async () => {
 		const operation = beginAppOperation("recording.browser-finalize");
 		// Also covers MediaRecorder stopping itself after a write/encoder failure.
 		browserFinalizing.current = true;
@@ -331,6 +331,13 @@ export async function startBrowserRecorder(
 			setFinalizing(false);
 		}
 	};
+	recorder.onstop = () => {
+		if (!recordingStarted) {
+			stoppedDuringPreparation = true;
+			return;
+		}
+		return finalize();
+	};
 	recorder.onerror = () => {
 		setRecording(false);
 	};
@@ -341,7 +348,7 @@ export async function startBrowserRecorder(
 		startedAt !== null && !startWasCancelled() && recorder.state !== "inactive"
 			? await writer.prepare()
 			: undefined;
-	if (!streamId || startWasCancelled() || startedAt === null || recorder.state === "inactive") {
+	if (!streamId || startWasCancelled() || startedAt === null) {
 		writer.cancel();
 		recorder.ondataavailable = null;
 		recorder.onstop = null;
@@ -351,6 +358,7 @@ export async function startBrowserRecorder(
 		screenWriter.current = null;
 		await writer.discard();
 		if (startWasCancelled()) return;
+		if (writer.failureMessage) throw new Error(writer.failureMessage);
 		throw new Error(
 			translate(
 				"notifications.noFrames",
@@ -361,8 +369,12 @@ export async function startBrowserRecorder(
 
 	recordingStarted = true;
 	const clockStartedAt = startedAt ?? requestedAt;
-	beginWebcamCapture();
 	resetRecordingClock(clockStartedAt);
+	// Inactive can precede the final dataavailable and stop events. Replay only
+	// an already delivered stop, otherwise let onstop drain those last chunks.
+	if (stoppedDuringPreparation) return finalize();
+	if (recorder.state === "inactive") return;
+	beginWebcamCapture();
 	webcamTimeOffsetMs.current =
 		webcamStartTime.current === null ? 0 : webcamStartTime.current - clockStartedAt;
 	setRecording(true);

@@ -70,10 +70,12 @@ export function registerEditorAgent(
 				const token = request.token;
 				const scope = connections.scopeFor(token);
 				delete request.token;
+				// Stopping a take still requires a current capture grant and matching HUD ID.
+				const finalizing = request.kind === "capture" && request.op === "stop";
 				const connecting = request.kind === "access" && request.connecting === true;
 				if (
 					!scope ||
-					!(await hasAgentAccess({ connecting })) ||
+					(!finalizing && !(await hasAgentAccess({ connecting }))) ||
 					connections.scopeFor(token) !== scope
 				)
 					return fail(

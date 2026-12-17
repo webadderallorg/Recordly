@@ -98,6 +98,24 @@ it.each([
 	])
 		expect(html).toContain(label);
 });
+it("labels a pricing retry separately from a purchase", () => {
+	const catalog = parseCloudBillingCatalog(response);
+	const html = renderToStaticMarkup(
+		<CloudPlanPicker
+			limits={catalog.limits}
+			licenseCents={6900}
+			prices={catalog.prices}
+			value="monthly"
+			onChange={vi.fn()}
+			disabled={false}
+			onRetryDesktop={vi.fn()}
+		>
+			<button type="button">Start subscription</button>
+		</CloudPlanPicker>,
+	);
+	expect(html).toContain("Retry loading pricing");
+	expect(html).not.toContain("Buy now");
+});
 it("shows a finite storage allowance when the catalog specifies one", () => {
 	const catalog = parseCloudBillingCatalog(response);
 	const html = renderToStaticMarkup(

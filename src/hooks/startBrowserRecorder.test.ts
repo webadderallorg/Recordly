@@ -3,6 +3,7 @@ import { startBrowserRecorder } from "./startBrowserRecorder";
 
 const writer = vi.hoisted(() => ({
 	isCancelled: false,
+	failureMessage: undefined as string | undefined,
 	prepare: vi.fn().mockResolvedValue("screen-stream"),
 	cancel: vi.fn(),
 	write: vi.fn(),
@@ -93,6 +94,7 @@ async function start(context = createContext()) {
 beforeEach(() => {
 	vi.clearAllMocks();
 	writer.isCancelled = false;
+	writer.failureMessage = undefined;
 	writer.finish.mockResolvedValue({ success: true, path: "/recordings/completed.webm" });
 	vi.stubGlobal("MediaRecorder", TestMediaRecorder);
 	vi.stubGlobal("window", {
@@ -110,6 +112,29 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 describe("browser recording editor boundary", () => {
+	it("reports a failed file open instead of missing frames", async () => {
+		writer.failureMessage = "No space left on disk";
+		writer.prepare.mockResolvedValueOnce(undefined);
+		await expect(start()).rejects.toThrow("No space left on disk");
+		expect(writer.discard).toHaveBeenCalledOnce();
+	});
+	it.each([
+		true,
+		false,
+	])("preserves a natural stop during preparation (stop delivered early: %s)", async (early) => {
+		const context = createContext();
+		writer.prepare.mockImplementationOnce(async () => {
+			const recorder = context.mediaRecorder.current;
+			recorder.stop();
+			if (early) await recorder.onstop!();
+			return "screen-stream";
+		});
+		await start(context);
+		if (!early) await context.mediaRecorder.current.onstop!();
+		expect(writer.discard).not.toHaveBeenCalled();
+		expect(context.beginWebcamCapture).not.toHaveBeenCalled();
+		expect(context.finalizeRecordingSession).toHaveBeenCalledOnce();
+	});
 	it("finalizes when the cropped video ends with an active microphone", async () => {
 		const context = createContext();
 		const track = Object.assign(new EventTarget(), {

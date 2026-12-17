@@ -85,6 +85,7 @@ export function cancelNativeVideoExportSession(
 
 export function cancelNativeStaticLayoutSession(session: NativeStaticLayoutExportSession) {
 	session.terminating = true;
+	session.cancelValidation?.();
 	return stopProcess(session.currentProcess);
 }
 

@@ -722,6 +722,7 @@ test("MCP access follows the selected client and available capabilities", async 
 		.getByRole("dialog", { name: "Account menu" })
 		.getByRole("button", { name: "Settings", exact: true })
 		.click();
+	await home.getByRole("tab", { name: "Agents", exact: true }).click();
 	const agents = home.getByRole("listbox", { name: "Agents" });
 	await agents.getByRole("option", { name: "Claude Desktop" }).click();
 	const access = home.getByRole("button", { name: /Permission preset/ });
@@ -730,7 +731,7 @@ test("MCP access follows the selected client and available capabilities", async 
 	await page.getByRole("option", { name: /Full access/ }).click();
 	await home.getByRole("button", { name: "All agents" }).click();
 	await agents.getByRole("option", { name: /Cursor/ }).click();
-	await expect(access).toContainText("Inspect, edit and export");
+	await expect(access).toContainText("View, edit and export");
 	await expect(home.getByRole("button", { name: "Update access" })).toHaveCount(0);
 });
 

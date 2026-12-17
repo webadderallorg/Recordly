@@ -176,7 +176,17 @@ export function setSelectedSource(v: SelectedSource | null) {
 	portalDisplayId = null;
 	selectedSource = v;
 }
+// A blocked recording handoff leaves the previous editor alive. Only that
+// frame may save back to its old file, never the incoming recording.
+let retainedEditor: { frame: Electron.WebFrameMain; path: string } | undefined;
+export function retainEditorSavePath(frame: Electron.WebFrameMain, path: string) {
+	retainedEditor = { frame, path };
+}
+export function canSaveRetainedProject(frame: Electron.WebFrameMain | null, path: string) {
+	return Boolean(frame && retainedEditor?.frame === frame && retainedEditor.path === path);
+}
 export function setCurrentProjectPath(v: string | null) {
+	if (v) retainedEditor = undefined;
 	if (currentProjectPath !== v) currentProjectContextVersion++;
 	currentProjectPath = v;
 }

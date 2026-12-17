@@ -211,7 +211,7 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 	let grants: Grants = {};
 	let cleanup: Partial<Record<AgentClient, string[]>> = {};
 	let manualToken: string | undefined;
-	// Every managed service reads clients.json for authorization. Keep plaintext
+	// The registry is shared with the CLI and development server. Keep plaintext
 	// credentials out of it, including interrupted connection and cleanup records.
 	async function prepareCredential(client: AgentClient, grant: Grant) {
 		const token = grant.connection.env.RECORDLY_AGENT_TOKEN;
@@ -231,8 +231,16 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 		}
 	}
 	async function commitRegistry(raw: string, active: Grants, revoked: typeof cleanup) {
+		// Old sockets treat unknown nonempty scopes as writable. Omit their
+		// scope field so rolled-back desktops and pre-upgrade MCP clients deny access.
+		const stored = Object.fromEntries(
+			Object.entries(active).map(([client, { scope, ...grant }]) => [
+				client,
+				{ ...grant, scopeV2: scope },
+			]),
+		);
 		const serialized = JSON.stringify(
-			Object.keys(revoked).length ? { ...active, cleanup: revoked } : active,
+			Object.keys(revoked).length ? { ...stored, cleanup: revoked } : stored,
 		);
 		await replace(registry, raw, serialized);
 		grants = active;
@@ -447,6 +455,12 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 		const { cleanup: prior = {}, ...active } = JSON.parse(raw || "{}");
 		let migrated = false;
 		for (const client of Object.keys(files) as AgentClient[]) {
+			const stored = active[client];
+			if (stored) {
+				const { scopeV2, ...grant } = stored;
+				if (grant.scope !== undefined) migrated = true;
+				active[client] = { ...grant, scope: scopeV2 ?? grant.scope };
+			}
 			const grant: Grant | undefined = active[client];
 			const token = grant?.connection?.env?.RECORDLY_AGENT_TOKEN;
 			if (grant && token) {

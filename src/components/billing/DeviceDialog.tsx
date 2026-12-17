@@ -93,7 +93,7 @@ export function DeviceDialog({
 	const [keep, setKeep] = useState(purchase?.remaining ?? 0);
 	const [quantity, setQuantity] = useState(1);
 	const [pending, setPending] = useState(false);
-	const [failure, setFailure] = useState(false);
+	const [failure, setFailure] = useState<"inventory" | "transfer" | null>(null);
 	const [expanded, setExpanded] = useState<"links" | "purchase" | null>(null);
 	const active = inventory?.installations.length ?? 0;
 	const available = (inventory?.total ?? 0) - active;
@@ -136,7 +136,7 @@ export function DeviceDialog({
 				if (!cancelled) setInventory(inventory);
 			})
 			.catch(() => {
-				if (!cancelled) setFailure(true);
+				if (!cancelled) setFailure("inventory");
 			});
 		return () => {
 			cancelled = true;
@@ -158,7 +158,7 @@ export function DeviceDialog({
 			setSelection(undefined);
 			void desktopLicense?.run("sync", undefined, false);
 		} catch {
-			setFailure(true);
+			setFailure("inventory");
 		} finally {
 			setPending(false);
 		}
@@ -371,7 +371,10 @@ export function DeviceDialog({
 																				!result.error
 																			)
 																				close();
-																			else setFailure(true);
+																			else
+																				setFailure(
+																					"transfer",
+																				);
 																		}}
 																	>
 																		{t(
@@ -453,9 +456,14 @@ export function DeviceDialog({
 						</Modal.Body>
 						{failure ? (
 							<Button
-								onPress={() => {
+								isDisabled={disabled}
+								onPress={async () => {
+									if (failure === "transfer") {
+										const result = await desktopLicense?.run("sync");
+										if (!result || result.error) return;
+									}
 									setInventory(undefined);
-									setFailure(false);
+									setFailure(null);
 									setSelection(undefined);
 								}}
 							>

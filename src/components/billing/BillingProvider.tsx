@@ -793,7 +793,9 @@ export function BillingSessionProvider({
 					key={deviceDialog.purchase?.id ?? "manage"}
 					purchase={deviceDialog.purchase}
 					request={deviceRequest}
-					close={() => setDeviceDialog(null)}
+					close={() =>
+						setDeviceDialog((current) => (current === deviceDialog ? null : current))
+					}
 				/>
 			)}
 		</BillingContext.Provider>

@@ -113,6 +113,8 @@
 	"monthly": "월간",
 	"personalUse": "개인 용도로 사용하겠습니다.",
 	"upgradeHeading": "{{plus}}로 업그레이드",
+	"upgradeHeadingAgents": "업그레이드하여 에이전트 연결",
+	"agentAutomation": "사용자의 허가를 받아 에이전트가 녹화, 편집, 내보내기를 수행할 수 있습니다.",
 	"upgradeHeadingShare": "공유하려면 Cloud로 업그레이드",
 	"upgradeHeadingCommercial": "상업적 이용을 위한 Cloud",
 	"upgradeAudience": "전문가와 소규모 팀을 위한 요금제",

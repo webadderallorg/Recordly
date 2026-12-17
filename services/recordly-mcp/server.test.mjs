@@ -103,7 +103,7 @@ test("MCP edits only a new copy of the inspected saved revision", async (t) => {
 		aspectRatio: "9:16",
 		padding: 0,
 		showCursor: false,
-		cursorClickEffect: "water-ripple",
+		cursorClickEffect: "ripple",
 		captions: [{ id: "a", text: "Corrected" }],
 		replaceZooms: [{ startMs: 500, endMs: 1500, depth: 2, cx: 0.4, cy: 0.6 }],
 	};
@@ -132,7 +132,7 @@ test("MCP edits only a new copy of the inspected saved revision", async (t) => {
 	assert.equal(p.editor.padding.left, 0);
 	assert.equal(p.editor.wallpaper, "#112233");
 	assert.equal(p.editor.showCursor, false);
-	assert.equal(p.editor.cursorClickEffect, "water-ripple");
+	assert.equal(p.editor.cursorClickEffect, "ripple");
 	assert.equal(p.editor.zoomRegions[0].focus.cx, 0.4);
 	assert.equal(p.editor.autoCaptions[0].words, undefined);
 	assert.equal(

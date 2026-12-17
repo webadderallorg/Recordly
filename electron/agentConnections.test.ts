@@ -218,6 +218,9 @@ it("installs Antigravity in an empty profile, rotates its grant and disconnects 
 		expect(connections.scopeFor(token)).toBeUndefined();
 		const custom = await connections.settings({ ...action, scope: "custom:read,export" });
 		expect(custom.error).toBeUndefined();
+		const stored = JSON.parse(await readFile(join(dir, "clients.json"), "utf8"));
+		expect(stored.antigravity.scope).toBeUndefined();
+		expect(stored.gemini.scope).toBeUndefined();
 		const invalid = await connections.settings({ ...action, scope: "custom:trash" });
 		expect(invalid.error).toBeTruthy();
 		const restarted = agentConnections(dir, async () => {});

@@ -184,6 +184,17 @@ export async function handleRequest(request, env, ctx, deps) {
 		) {
 			return reply(400, { status: "error" });
 		}
+		// Existing projects can report without a session. Limit that compatibility
+		// path separately so a burst cannot consume an IP's entire search allowance.
+		if (request.headers.get("Authorization")) {
+			const denied = await verifySession(request, env, deps.fetch);
+			if (denied) return denied;
+		} else if (
+			env.DOWNLOAD_LIMITER &&
+			!(await env.DOWNLOAD_LIMITER.limit({ key: ip })).success
+		) {
+			return reply(429, { status: "throttled" });
+		}
 		if (!key) return reply(503, { status: "unconfigured" });
 		if (await deps.cache.match(QUOTA_KEY)) return reply(429, { status: "rateLimited" });
 		if (await limited(env, ip)) return reply(429, { status: "throttled" });
@@ -194,7 +205,10 @@ export async function handleRequest(request, env, ctx, deps) {
 			return reply(502, { status: "error" });
 		}
 		if (quotaSpent(response)) markQuotaSpent();
-		return response.ok ? reply(200, { status: "ok" }) : upstreamFailure(response);
+		if (!response.ok) return upstreamFailure(response);
+		const payload = await response.json().catch(() => null);
+		// Electron compares the CDN path with the requested photo before saving.
+		return reply(200, { status: "ok", url: payload?.url });
 	}
 
 	return reply(404, { status: "error" });
