@@ -44,7 +44,7 @@ test("the last hovered block expands its track independently of selection", asyn
 	await expect(clipRow).toHaveCSS("height", full);
 });
 
-test("zoom hover, adaptive lanes, clip edges, volume and playhead", async ({ page }) => {
+test("zoom hover, adaptive lanes, clip edges, keyboard zoom and playhead", async ({ page }) => {
 	test.setTimeout(90000);
 	await installDesktopBridge(page, "filmstrip.mp4");
 	await page.goto("/?windowType=editor");
@@ -70,7 +70,10 @@ test("zoom hover, adaptive lanes, clip edges, volume and playhead", async ({ pag
 	const zoom = page.locator('[data-variant="zoom"]');
 	await expect(zoom).toHaveCount(1);
 	expect((await zoom.boundingBox())!.width).toBeCloseTo(hoverPreview.width, 0);
-	await expect(zoom.locator(".timeline-block")).toHaveCSS("background-image", "none");
+	await expect(zoom.locator(".timeline-block")).toHaveCSS(
+		"background-image",
+		/^linear-gradient\(/,
+	);
 	const normalHeight = (await zoomRow.boundingBox())!.height;
 	await scroll.click({ position: { x: 600, y: 5 } });
 	await page.keyboard.press("a");
@@ -109,6 +112,7 @@ test("zoom hover, adaptive lanes, clip edges, volume and playhead", async ({ pag
 	);
 	const before = (await clip.boundingBox())!;
 	const beforeLabel = await clip.getAttribute("aria-label");
+	const startMs = await clip.getAttribute("data-start-ms");
 	await page.mouse.move(before.x + before.width - 2, before.y + before.height / 2);
 	await page.mouse.down();
 	await page.mouse.move(before.x + before.width - 90, before.y + before.height / 2, {
@@ -116,19 +120,15 @@ test("zoom hover, adaptive lanes, clip edges, volume and playhead", async ({ pag
 	});
 	await page.mouse.up();
 	await expect(clip).not.toHaveAttribute("aria-label", beforeLabel!);
-	expect((await clip.boundingBox())!.x).toBeCloseTo(before.x, 0);
-	await page.getByRole("button", { name: "Preview volume", exact: true }).click();
-	const dialog = page.getByRole("dialog", { name: "Preview volume" });
-	await expect(dialog).toBeVisible();
-	const volume = dialog.getByRole("slider");
-	await volume.focus();
-	await page.keyboard.press("ArrowDown");
-	await expect(volume).toHaveValue("0.99");
-	expect((await dialog.boundingBox())!.y + (await dialog.boundingBox())!.height).toBeLessThan(
-		(await page.getByRole("button", { name: "Preview volume", exact: true }).boundingBox())!.y,
-	);
-	await page.keyboard.press("Escape");
-	await expect(dialog).toHaveCount(0);
+	await expect(clip).toHaveAttribute("data-start-ms", startMs!);
+	await expect.poll(async () => (await clip.boundingBox())!.x).toBeCloseTo(before.x, 0);
+	const slider = page.getByRole("slider", { name: "Zoom Timeline" });
+	await slider.press("Home");
+	await expect(slider).toHaveAttribute("aria-valuenow", "0");
+	await slider.press("PageUp");
+	await expect(slider).toHaveAttribute("aria-valuenow", "10");
+	await slider.press("Home");
+	await expect(slider).toHaveAttribute("aria-valuenow", "0");
 	const cap = page.getByTestId("playhead-cap");
 	await cap.hover();
 	await expect(cap).toHaveCSS("width", "68px");
