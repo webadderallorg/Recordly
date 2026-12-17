@@ -9,7 +9,6 @@ import {
 	Infinity as InfinityIcon,
 	Link,
 	PlayCircle,
-	Robot,
 } from "@phosphor-icons/react";
 import { type ReactNode, useId, useState } from "react";
 import { Slider } from "@/components/ui/slider";
@@ -382,9 +381,6 @@ export function CloudPlanPicker({
 						<Feature icon={Desktop}>
 							{t("desktopCommercial", "Commercial desktop use")}
 						</Feature>
-						<Feature icon={Robot}>
-							{t("localAgents", "AI agent integration (MCP)")}
-						</Feature>
 						<Feature icon={ArrowsClockwise}>
 							{t("desktopUpdates", "12 months of feature updates")}
 						</Feature>
@@ -473,9 +469,6 @@ export function CloudPlanPicker({
 					</div>
 					<PlanFeatures>
 						<Feature icon={Desktop}>{t("cloudAccess", "Commercial use")}</Feature>
-						<Feature icon={Robot}>
-							{t("localAgents", "AI agent integration (MCP)")}
-						</Feature>
 						<Feature icon={ArrowsClockwise}>
 							{t("cloudUpdates", "Feature updates while subscribed")}
 						</Feature>

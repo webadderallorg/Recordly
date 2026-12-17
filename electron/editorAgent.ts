@@ -8,7 +8,6 @@ import { closedCaptureStatus, prepareAgentCapture, registerCaptureReceipts } fro
 import { checkpoint } from "./agentCheckpoints";
 import { agentConnections } from "./agentConnections";
 import { recordDemo } from "./agentDemo";
-import { hasAgentAccess, licensedSettings } from "./agentLicense";
 import { checkAgentProject } from "./agentProjectAccess";
 import { trashAgentProject } from "./agentTrash";
 import { detectAgents } from "./detectAgents";
@@ -82,17 +81,7 @@ export function registerEditorAgent(
 				const token = request.token;
 				const scope = connections.scopeFor(token);
 				delete request.token;
-				// Stopping a take still requires a current capture grant and matching HUD ID.
-				const finalizing = request.kind === "capture" && request.op === "stop";
-				const connecting = request.kind === "access" && request.connecting === true;
-				if (
-					!scope ||
-					(!finalizing && !(await hasAgentAccess({ connecting }))) ||
-					connections.scopeFor(token) !== scope
-				)
-					return fail(
-						"Access denied. Check your Recordly license and agent permissions.",
-					);
+				if (!scope) return fail("Access denied. Check your Recordly agent permissions.");
 				if (request.kind === "access") return socket.end(JSON.stringify({ scope }));
 				const e = request.edit;
 				if (!allowsEditorRequest(scope, request)) return fail("Access denied");
@@ -351,7 +340,7 @@ export function registerEditorAgent(
 				captureSupported: false,
 				error: "Agent permissions unavailable. Quit connected agents and restart Recordly.",
 			};
-		const result = await licensedSettings(connections.settings, action);
+		const result = await connections.settings(action);
 		const editor = findEditor();
 		const owner = editor && hidden.get(editor);
 		if (editor && owner && !connections.scopeFor(owner)) {

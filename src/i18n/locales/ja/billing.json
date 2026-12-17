@@ -113,8 +113,6 @@
 	"monthly": "月額",
 	"personalUse": "個人用途で使用します。",
 	"upgradeHeading": "{{plus}}にアップグレード",
-	"upgradeHeadingAgents": "アップグレードしてエージェントを接続",
-	"agentAutomation": "許可した場合にエージェントが録画、編集、書き出しを行えます。",
 	"upgradeHeadingShare": "共有するにはCloudにアップグレード",
 	"upgradeHeadingCommercial": "商用利用にはCloudにアップグレード",
 	"upgradeAudience": "プロフェッショナルや小規模チーム向け",

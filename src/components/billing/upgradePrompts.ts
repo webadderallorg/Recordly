@@ -28,8 +28,6 @@ export function isKnownFreePlan({ loading, signedIn, plan }: BillingSnapshot): b
 export function useUpgradeHeading(reason: UpgradeReason | null, fallback: string) {
 	const t = useScopedT("billing");
 	switch (reason) {
-		case "agents":
-			return t("upgradeHeadingAgents", "Upgrade to connect agents");
 		case "share":
 			return t("upgradeHeadingShare", "Get Cloud to share");
 		case "commercial":

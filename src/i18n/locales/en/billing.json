@@ -113,8 +113,6 @@
 	"planUnavailable": "We couldn’t load your plan. Refresh to try again.",
 	"monthly": "Monthly",
 	"upgradeHeading": "Upgrade to {{plus}}",
-	"upgradeHeadingAgents": "Upgrade to connect agents",
-	"agentAutomation": "Let agents record, edit and export with your permission.",
 	"upgradeHeadingShare": "Get Cloud to share",
 	"upgradeHeadingCommercial": "Get Cloud for commercial use",
 	"upgradeAudience": "For professionals and small teams",

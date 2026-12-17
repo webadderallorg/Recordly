@@ -46,8 +46,8 @@ const usePublicPreviewCatalog =
 type LegacyUsage = { recordings: number; storageBytes: number };
 
 /** What the user was doing when Cloud was offered; the modal leads with it. */
-export type UpgradeReason = "share" | "commercial" | "agents" | "general";
-const UPGRADE_REASONS = new Set<UpgradeReason>(["share", "commercial", "agents", "general"]);
+export type UpgradeReason = "share" | "commercial" | "general";
+const UPGRADE_REASONS = new Set<UpgradeReason>(["share", "commercial", "general"]);
 
 interface BillingContextValue {
 	manageDevices?: () => void;

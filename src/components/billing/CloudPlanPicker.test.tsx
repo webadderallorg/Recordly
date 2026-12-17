@@ -75,7 +75,7 @@ it.each([
 	expect(html).toContain("For professionals and small teams");
 	expect(html).toContain("12 months of feature updates");
 	expect(html).toContain("Commercial use");
-	expect(html.match(/AI agent integration \(MCP\)/g)).toHaveLength(2);
+	expect(html).not.toContain("AI agent integration (MCP)");
 	expect(html).toContain("Feature updates while subscribed");
 	expect(html).toContain("Keep covered versions forever");
 	expect(html).toContain("Unlimited share links");

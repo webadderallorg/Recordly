@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { useOptionalBilling } from "@/components/billing/BillingProvider";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "@/components/ui/icons";
 import { MotionPanel } from "@/components/ui/MotionPanel";
@@ -18,15 +17,9 @@ import { notifyAgentSetup } from "./agentSetup";
 import { type ConfigFormat, formatConnection, formats } from "./mcpConfig";
 
 export function AgentSettings({ inDialog = false }: { inDialog?: boolean }) {
-	const billing = useOptionalBilling();
-	const key = [
-		billing?.user?.id,
-		billing?.status?.billing.plan,
-		billing?.desktopLicense?.result?.state,
-	].join("/");
 	const configure = window.electronAPI?.agentSettings;
 	if (!configure) return null;
-	return <ConnectionForm key={key} configure={configure} inDialog={inDialog} />;
+	return <ConnectionForm configure={configure} inDialog={inDialog} />;
 }
 
 function ConnectionForm({
@@ -36,7 +29,6 @@ function ConnectionForm({
 	configure: NonNullable<Window["electronAPI"]["agentSettings"]>;
 	inDialog: boolean;
 }) {
-	const billing = useOptionalBilling();
 	const [state, setState] = useState<AgentStatus>();
 	useEffect(() => {
 		if (state) notifyAgentSetup(state);
@@ -92,7 +84,6 @@ function ConnectionForm({
 			if (result.error) setNotice(result.error);
 			else if (result.tested) setNotice(`Server ready with ${result.tested} tools.`);
 			else if (op === "disconnect") setNotice("Access revoked.");
-			else if (result.locked) setNotice("Check your license to continue.");
 			else if (manual)
 				setNotice("Copy the new settings into each manual app and restart it.");
 			else if (cli) setNotice("Command line access enabled.");
@@ -131,50 +122,7 @@ function ConnectionForm({
 		setNotice("");
 	}
 
-	const form = state.locked ? (
-		<div className="flex flex-col gap-3 text-sm">
-			<p>Connect agents with a Desktop license or Recordly Cloud.</p>
-			<div className="flex gap-2">
-				<Button size="sm" onPress={() => billing?.openPricing("agents")}>
-					View plans
-				</Button>
-				<Button
-					size="sm"
-					variant="ghost"
-					disabled={busy}
-					onPress={async () => {
-						setBusy(true);
-						try {
-							await billing?.refresh();
-							const result = await configure();
-							setState(result);
-							setNotice(
-								result.locked ? "No active license or subscription found." : "",
-							);
-						} catch {
-							setNotice("Could not check access. Try again.");
-						} finally {
-							setBusy(false);
-						}
-					}}
-				>
-					Check access
-				</Button>
-			</div>
-			{(Object.keys(state.clients) as AgentClient[]).map((id) => (
-				<Button
-					key={id}
-					size="sm"
-					variant="ghost"
-					disabled={busy}
-					onPress={() => apply("disconnect", id)}
-				>
-					Disconnect {clients[id]}
-				</Button>
-			))}
-			{(notice || state.error) && <p role="status">{notice || state.error}</p>}
-		</div>
-	) : !client ? (
+	const form = !client ? (
 		<AgentPicker state={state} detected={detected} onChoose={choose} inDialog={inDialog} />
 	) : (
 		<div className="flex w-full flex-col gap-4 text-sm">
@@ -306,6 +254,6 @@ function ConnectionForm({
 			</div>
 		</div>
 	);
-	if (!inDialog && !state.locked && !client) return form;
-	return <MotionPanel view={state.locked ? "locked" : (client ?? "picker")}>{form}</MotionPanel>;
+	if (!inDialog && !client) return form;
+	return <MotionPanel view={client ?? "picker"}>{form}</MotionPanel>;
 }

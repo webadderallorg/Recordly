@@ -131,21 +131,6 @@ async function fetchBilling(url: URL, init: RequestInit): Promise<Response> {
 	}
 }
 
-export async function hasCloudSubscription(token: string) {
-	const origin = productionDesktopOrigin();
-	if (!origin) return false;
-	const response = await fetchBilling(new URL("/api/billing", origin), {
-		method: "GET",
-		headers: { authorization: "Bearer " + token },
-		redirect: "error",
-		cache: "no-store",
-		signal: AbortSignal.timeout(6000),
-	});
-	if (!response.ok) return false;
-	const data = await boundedJson(response);
-	return parseCloudBillingStatus({ ...(data as object), success: true }).billing.plan === "pro";
-}
-
 export function registerCloudBillingHandlers(
 	verifyDesktopCheckout: (
 		account: string,

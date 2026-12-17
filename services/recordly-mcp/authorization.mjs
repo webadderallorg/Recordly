@@ -30,7 +30,7 @@ export function allowed(scope, key, readOnly) {
 	return permissions.has(readOnly ? "read" : "edit");
 }
 // Recheck the local grant after permission changes or disconnects, even for saved files.
-function desktopScope(token, connecting) {
+function desktopScope(token) {
 	const path = process.env.RECORDLY_EDITOR_SOCKET;
 	if (!path || !token) return null;
 	return new Promise((resolve) => {
@@ -42,9 +42,7 @@ function desktopScope(token, connecting) {
 		};
 		socket.setTimeout(9000, () => finish());
 		socket.on("error", () => finish());
-		socket.on("connect", () =>
-			socket.write(JSON.stringify({ kind: "access", token, connecting }) + "\n"),
-		);
+		socket.on("connect", () => socket.write(JSON.stringify({ kind: "access", token }) + "\n"));
 		socket.setEncoding("utf8");
 		socket.on("data", (part) => {
 			reply += part;
@@ -61,10 +59,10 @@ function desktopScope(token, connecting) {
 	});
 }
 
-export async function accessLevel({ connecting = false } = {}) {
+export async function accessLevel() {
 	const dir = process.env.RECORDLY_AGENT_DIR;
 	if (import.meta.requireDesktopGrant)
-		return dir ? desktopScope(process.env.RECORDLY_AGENT_TOKEN, connecting) : null;
+		return dir ? desktopScope(process.env.RECORDLY_AGENT_TOKEN) : null;
 	if (!dir) return "full"; // Standalone installation scoped by the command line.
 	const token = process.env.RECORDLY_AGENT_TOKEN;
 	if (!token) return null;

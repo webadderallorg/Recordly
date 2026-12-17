@@ -76,7 +76,6 @@ export type AgentAction = {
 };
 export type Connection = { command: string; args: string[]; env: Record<string, string> };
 export type AgentStatus = {
-	locked?: boolean;
 	needsRepair?: AgentClient[];
 	clients: Partial<Record<AgentClient, Scope>>;
 	error?: string;

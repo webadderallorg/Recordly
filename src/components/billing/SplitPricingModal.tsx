@@ -253,12 +253,7 @@ export function SplitPricingModal({
 					<Modal.Heading>{heading}</Modal.Heading>
 					{showSubscriptionPricing && (
 						<p className="split-upgrade-copy text-sm text-muted">
-							{pricingReason === "agents"
-								? t(
-										"agentAutomation",
-										"Let agents record, edit and export with your permission.",
-									)
-								: t("upgradeAudience", "For professionals and small teams")}
+							{t("upgradeAudience", "For professionals and small teams")}
 						</p>
 					)}
 				</Modal.Header>

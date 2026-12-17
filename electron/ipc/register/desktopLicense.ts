@@ -52,12 +52,6 @@ function configure(pending: Map<string, Promise<LicenseResult>>) {
 const pending = new Map<string, Promise<LicenseResult>>();
 let client: ReturnType<typeof configure>;
 
-export async function hasDesktopLicense(account: string) {
-	client ??= configure(pending);
-	const result = await client?.({ action: "read", account });
-	return result?.state === "active" && !result.error;
-}
-
 export function registerDesktopLicenseHandlers() {
 	ipcMain.handle(
 		"desktop-license",
