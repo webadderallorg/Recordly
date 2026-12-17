@@ -46,7 +46,7 @@ async function setup(t) {
 			async read(name) {
 				const project = projects.find((p) => p.title + ".recordly" === name);
 				if (!project) throw Object.assign(Error("missing"), { code: "ENOENT" });
-				return { project, revision: "a".repeat(64) };
+				return { project, revision: project.revision ?? "a".repeat(64) };
 			},
 			input,
 			ProjectError: Error,
@@ -253,4 +253,29 @@ test("a retained receipt claim follows a renamed project but never a copy of the
 		/Multiple projects/,
 	);
 	assert.equal(projects.length, 3);
+});
+
+test("completed receipts resolve the latest revision after a rename and never recreate deleted projects", async (t) => {
+	const { connect, projects } = await setup(t);
+	const { call } = connect();
+	const { recordingId } = await call("start_recording", start);
+	await call("stop_recording");
+	const original = projects[0];
+	projects.unshift({ ...original, projectId: randomUUID() });
+	original.title = "Moved";
+	original.revision = "b".repeat(64);
+	const fresh = connect();
+	for (const status of [call, fresh.call]) {
+		const result = await status("recording_status", { recordingId });
+		assert.equal(result.name, "Moved.recordly");
+		assert.equal(result.revision, original.revision);
+	}
+	const recover = () => fresh.call("recover_recording", { recordingId, title: "Other" });
+	assert.equal((await recover()).name, "Moved.recordly");
+	projects.pop();
+	const missing = await recover();
+	assert.equal(missing.state, "completed");
+	assert.equal(missing.name, undefined);
+	assert.match(missing.projectWarning, /already saved/);
+	assert.equal(projects.length, 1);
 });

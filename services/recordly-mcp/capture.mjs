@@ -19,6 +19,7 @@ const receiptSchema = z.object({
 	project: z
 		.object({
 			name: z.string().max(100),
+			projectId: z.string().uuid().optional(),
 			revision: z.string().regex(/^[a-f0-9]{64}$/),
 		})
 		.optional(),
@@ -70,7 +71,9 @@ export function registerCapture({
 			if (error.code === "ENOENT" || error instanceof SyntaxError) return;
 			throw error;
 		}
-		const original = intent.title + ".recordly";
+		return lookupProject(intent.title + ".recordly", intent.projectId, videoPath, findRenamed);
+	}
+	async function lookupProject(original, projectId, videoPath, findRenamed) {
 		const match = async (name) => {
 			const saved = await read(name).catch((error) => {
 				// Entries can vanish, change during a save, or be invalid project files.
@@ -85,14 +88,14 @@ export function registerCapture({
 			});
 			if (!saved) return;
 			if (saved.project.videoPath !== videoPath) return;
-			if (intent.projectId && saved.project.projectId !== intent.projectId) return;
+			if (projectId && saved.project.projectId !== projectId) return;
 			return { name, revision: saved.revision };
 		};
 		const result = await match(original);
 		if (result) return result;
 		// Only scan for an explicit recovery, never on list or claim polling.
 		// A copy can share the video path. Legacy claims have no stable identity.
-		if (!findRenamed || !intent.projectId) return;
+		if (!findRenamed || !projectId) return;
 		let found;
 		for (const name of await listProjects()) {
 			if (name === original) continue;
@@ -110,7 +113,21 @@ export function registerCapture({
 		const videoPath = videoFor(id);
 		const receipt = videoPath + ".capture.json";
 		const info = known ?? (await readReceipt(receipt));
-		if (!known) info.project ??= await published(receipt, videoPath, findRenamed);
+		// A receipt is evidence of publication, not authority to open a path.
+		// Never republish a completed take if the user moved or removed its project.
+		let project;
+		if (info.project) {
+			const { name, projectId } = info.project;
+			const extension = ".recordly";
+			if (
+				!name.endsWith(extension) ||
+				!title.safeParse(name.slice(0, -extension.length)).success
+			)
+				throw new ProjectError("Invalid project name in capture receipt.");
+			project = await lookupProject(name, projectId, videoPath, findRenamed);
+		} else if (!known) {
+			project = await published(receipt, videoPath, findRenamed);
+		}
 		const webcamPath =
 			info.webcamOffsetMs === undefined ? undefined : videoPath + ".webcam.mov";
 		for (const path of [videoPath, webcamPath].filter(Boolean)) {
@@ -120,7 +137,7 @@ export function registerCapture({
 		}
 		return {
 			recordingId: id,
-			state: info.project ? "completed" : "recoverable",
+			state: project || info.project ? "completed" : "recoverable",
 			videoPath,
 			webcamPath,
 			durationMs: info.durationMs,
@@ -134,7 +151,13 @@ export function registerCapture({
 			...(info.cursorWriteFailed
 				? { cursorWarning: "Video saved, but the cursor track could not be written." }
 				: {}),
-			...info.project,
+			...project,
+			...(info.project && !project
+				? {
+						projectWarning:
+							"Project already saved but no longer at the recorded name. Check the library.",
+					}
+				: {}),
 		};
 	}
 
@@ -173,7 +196,7 @@ export function registerCapture({
 		let keepClaim = false;
 		try {
 			const info = await readReceipt(receipt);
-			const result = await inspect(id, info);
+			const result = await inspect(id, info, true);
 			if (result.state === "completed") return result;
 			const webcam = result.webcamPath
 				? {
@@ -192,10 +215,14 @@ export function registerCapture({
 			);
 			const temp = receipt + "." + randomUUID() + ".tmp";
 			try {
-				await writeFile(temp, JSON.stringify({ ...info, project }), {
-					flag: "wx",
-					mode: 0o600,
-				});
+				await writeFile(
+					temp,
+					JSON.stringify({ ...info, project: { ...project, projectId } }),
+					{
+						flag: "wx",
+						mode: 0o600,
+					},
+				);
 				await rename(temp, receipt);
 			} catch {
 				keepClaim = true;
@@ -345,6 +372,8 @@ export function registerCapture({
 		{ recordingId: recordingId.optional() },
 		async ({ recordingId: id }) => {
 			if (active && (!id || id === active.id)) {
+				if (active.result?.state === "completed")
+					return inspect(active.id, undefined, true);
 				return (
 					active.result ?? {
 						recordingId: active.id,
