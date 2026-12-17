@@ -56,20 +56,33 @@ export async function withStableCheckpoints<T>(task: () => Promise<T>) {
 	}
 }
 
-function checkpointFolder(dir: string, project: string) {
+export function checkpointFolder(dir: string, project: string) {
 	return path.join(dir, "checkpoints", createHash("sha256").update(project).digest("hex"));
 }
 
 // Stream snapshots individually, including decisions still in flight. Never
 // publish pending attempts or restore permissions while inspecting ownership.
-export async function* checkpointSnapshots(dir: string, project: string) {
-	const folder = checkpointFolder(dir, project);
-	const entries = await readdir(folder, { withFileTypes: true }).catch(
+export async function* checkpointSnapshots(dir: string, owners: ReadonlyMap<string, string>) {
+	// Trashing a project removes its identity sidecar, not its private snapshots.
+	// Scan each folder once, using the live owner's location for nearby relinks.
+	const root = path.join(dir, "checkpoints");
+	const folders = await readdir(root, { withFileTypes: true }).catch(
 		(error: NodeJS.ErrnoException) => {
 			if (error.code === "ENOENT") return [];
 			throw error;
 		},
 	);
+	for (const entry of folders) {
+		if (!/^[a-f0-9]{64}$/.test(entry.name)) continue;
+		if (!entry.isDirectory()) throw Error("Invalid checkpoint directory");
+		const folder = path.join(root, entry.name);
+		for await (const snapshot of folderSnapshots(folder))
+			yield { snapshot, projectPath: owners.get(folder) };
+	}
+}
+
+async function* folderSnapshots(folder: string) {
+	const entries = await readdir(folder, { withFileTypes: true });
 	for (const entry of entries) {
 		if (!/^[a-f0-9-]{36}\.json(?:\.[a-f0-9-]{36}\.(?:accepted|pending))?$/.test(entry.name))
 			continue;

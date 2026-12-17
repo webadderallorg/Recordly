@@ -373,9 +373,12 @@ it("checks recording ownership before staging Remove but always allows Undo", as
 	const remove = handlers.get("set-recordings-removed")!;
 	const files = ["/recordings/video.mp4"];
 	mocks.protectedSources.mockResolvedValue(new Set(files));
-	mocks.uses.mockReturnValueOnce(true).mockReturnValueOnce(false);
+	mocks.removed.mockImplementationOnce((_paths, _removed, isProtected) => {
+		if (isProtected("/recordings/video.mic.wav")) throw Error("protected");
+	});
+	mocks.uses.mockReturnValueOnce(true);
 	expect(await remove(event, files, true)).toMatchObject({ success: false });
-	expect(mocks.removed).not.toHaveBeenCalled();
+	expect(mocks.uses).toHaveBeenCalledWith("/recordings/video.mic.wav", new Set(files));
 	expect(await remove(event, files, true)).toMatchObject({ success: true });
 	expect(await remove(event, files, false)).toMatchObject({ success: true });
 	expect(mocks.protectedSources).toHaveBeenCalledTimes(2);

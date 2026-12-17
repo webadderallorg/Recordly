@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { link, lstat, mkdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CheckpointRequest } from "../src/shared/editorAgent";
-import { type CheckpointMedia, checkpoint, checkpointSnapshots } from "./agentCheckpoints";
+import { type CheckpointMedia, checkpoint, checkpointFolder } from "./agentCheckpoints";
 import { getProjectBackupPath, queueProjectWrite } from "./ipc/project/atomicSave";
 
 // Only Recordly renames move this private sidecar. A filesystem
@@ -75,7 +75,7 @@ async function resolveScope(file: string, id: string, create: boolean) {
 	});
 }
 
-export async function* projectCheckpointSnapshots(dir: string, file: string, id: string) {
+export async function projectCheckpointFolder(dir: string, file: string, id: string) {
 	let project: string;
 	try {
 		project = await resolveScope(file, id, false);
@@ -83,7 +83,7 @@ export async function* projectCheckpointSnapshots(dir: string, file: string, id:
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
 		throw error;
 	}
-	yield* checkpointSnapshots(dir, project);
+	return checkpointFolder(dir, project);
 }
 
 export function createProjectCheckpoints(dir: string) {

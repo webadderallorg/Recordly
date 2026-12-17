@@ -6,9 +6,9 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import {
 	checkpointScopePath,
 	finishNamedRename,
-	projectCheckpointSnapshots,
+	projectCheckpointFolder,
 } from "../../agentCheckpointScope";
-import { withStableCheckpoints } from "../../agentCheckpoints";
+import { checkpointSnapshots, withStableCheckpoints } from "../../agentCheckpoints";
 import { RECORDINGS_DIR } from "../../appPaths";
 import { buildMediaUrl, getMediaServerBaseUrl, inspectMediaPreview } from "../../mediaServer";
 import { nativeT } from "../../nativeI18n";
@@ -152,6 +152,20 @@ function libraryDeletionDependencies(protectedSources: unknown = []) {
 			]
 				.map((file) => normalizeVideoSourcePath(file))
 				.filter((file): file is string => Boolean(file)),
+		checkpointSources: async (owners: ReadonlyMap<string, string>) => {
+			const sources = new Set<string>();
+			const dir = path.join(app.getPath("userData"), "mcp");
+			for await (const { snapshot, projectPath } of checkpointSnapshots(dir, owners)) {
+				const media = await canonicalMediaSources(snapshot, {
+					preserveMissing: true,
+					projectPath,
+				});
+				if (!media.sourcePathsComplete)
+					throw Error("Checkpoint references could not be checked");
+				for (const source of media.sourcePaths) sources.add(source);
+			}
+			return sources;
+		},
 		readSources: async (
 			file: string,
 			kind: "primary" | "recovery",
@@ -165,23 +179,17 @@ function libraryDeletionDependencies(protectedSources: unknown = []) {
 				const project = parseJsonWithByteOrderMark(await fs.readFile(file, "utf-8"));
 				if (!isLoadableProjectData(project))
 					throw new Error("Project reference could not be read");
-				const options = { preserveMissing: true, projectPath };
-				const result = await canonicalMediaSources(project, options);
-				// Checkpoints protect retained projects but must never expand the set of
-				// recordings proposed for deletion with a selected project.
+				const result = await canonicalMediaSources(project, {
+					preserveMissing: true,
+					projectPath,
+				});
 				const id = includeCheckpoints && getProjectId(project);
-				if (id) {
-					const dir = path.join(app.getPath("userData"), "mcp");
-					const references = new Set(result.sourcePaths);
-					for await (const snapshot of projectCheckpointSnapshots(dir, projectPath, id)) {
-						const media = await canonicalMediaSources(snapshot, options);
-						if (!media.sourcePathsComplete)
-							throw Error("Checkpoint references could not be checked");
-						for (const source of media.sourcePaths) references.add(source);
-					}
-					result.sourcePaths = [...references];
-				}
-				return result;
+				if (!id) return result;
+				const dir = path.join(app.getPath("userData"), "mcp");
+				return {
+					...result,
+					checkpointFolder: await projectCheckpointFolder(dir, projectPath, id),
+				};
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
 				throw error;
@@ -500,11 +508,9 @@ export function registerProjectHandlers() {
 					throw Error("Invalid recording selection");
 				await withSourceDeletion(async () => {
 					const references = await protectedLibrarySources(libraryDeletionDependencies());
-					if (paths.some((file) => recordingUsesSources(file, references)))
-						throw Error(
-							"A recording is still used by a project, checkpoint or the current editor.",
-						);
-					await setRecordingsRemoved(paths, true);
+					await setRecordingsRemoved(paths, true, (file) =>
+						recordingUsesSources(file, references),
+					);
 				});
 			} else {
 				// Undo restores files and must remain available even if a project is unreadable.

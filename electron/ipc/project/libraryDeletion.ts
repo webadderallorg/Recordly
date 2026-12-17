@@ -1,7 +1,7 @@
 import path from "node:path";
 import { canonicalSourceReference } from "./canonicalSourceReference";
 
-type Sources = { sourcePaths: string[]; sourcePathsComplete: boolean };
+type Sources = { sourcePaths: string[]; sourcePathsComplete: boolean; checkpointFolder?: string };
 export type LibraryDeletionDependencies = {
 	list: () => Promise<{ entries: Array<{ path: string }>; warning?: string }>;
 	readSources: (
@@ -10,6 +10,7 @@ export type LibraryDeletionDependencies = {
 		projectPath: string,
 		includeCheckpoints?: boolean,
 	) => Promise<Sources | null>;
+	checkpointSources?: (owners: ReadonlyMap<string, string>) => Promise<Set<string>>;
 	backupPaths: (path: string) => string[] | Promise<string[]>;
 	recordings: () => Promise<Array<{ path: string }>>;
 	activeSources?: () => string[] | Promise<string[]>;
@@ -53,6 +54,7 @@ export async function protectedLibrarySources(
 			throw new Error("Active source files could not be checked. Source files were kept.");
 		}
 	}
+	const owners = new Map<string, string>();
 	for (const entry of await listProjectsForSourceDeletion(deps)) {
 		if (excluding.has(path.resolve(entry.path))) continue;
 		for (const file of [entry.path, ...(await deps.backupPaths(entry.path))]) {
@@ -67,9 +69,11 @@ export async function protectedLibrarySources(
 				throw new Error(
 					"Some saved projects or recovery copies could not be checked. Source files were kept.",
 				);
+			if (data.checkpointFolder) owners.set(data.checkpointFolder, entry.path);
 			for (const source of data.sourcePaths) references.add(source);
 		}
 	}
+	for (const source of (await deps.checkpointSources?.(owners)) ?? []) references.add(source);
 	return references;
 }
 

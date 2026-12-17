@@ -6,7 +6,12 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import { isLoadableProjectData } from "../../../src/shared/projectVersion";
-import { createProjectCheckpoints, projectCheckpointSnapshots } from "../../agentCheckpointScope";
+import {
+	checkpointScopePath,
+	createProjectCheckpoints,
+	projectCheckpointFolder,
+} from "../../agentCheckpointScope";
+import { checkpointSnapshots } from "../../agentCheckpoints";
 import { getProjectBackupPaths } from "./atomicSave";
 import { canonicalMediaSources } from "./canonicalMediaSources";
 import {
@@ -44,7 +49,8 @@ function productionDependencies(projects: string[], recordings: string[]) {
 		{
 			fs,
 			path,
-			projectCheckpointSnapshots,
+			projectCheckpointFolder,
+			checkpointSnapshots,
 			app: { getPath: () => path.dirname(projects[0]) },
 			isLoadableProjectData,
 			listProjectLibraryEntries: async () => ({
@@ -395,6 +401,11 @@ it("protects recordings owned only by a retained checkpoint without adding them 
 		expect(sources.has(old)).toBe(true);
 		expect(sources.has(other)).toBe(false);
 		expect((await prepareLibraryDeletion([file], deps)).sourceOwners).toEqual({});
+		// A separate source removal must respect the checkpoint even after project Trash.
+		await fs.unlink(file);
+		await fs.unlink(await checkpointScopePath(file));
+		deps.list = async () => ({ entries: [] });
+		expect(await protectedLibrarySources(deps)).toEqual(new Set([old]));
 	} finally {
 		await fs.rm(root, { recursive: true, force: true });
 	}
