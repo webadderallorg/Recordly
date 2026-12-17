@@ -269,7 +269,8 @@
 	"timeline": {
 		"expand": "展开时间轴",
 		"collapse": "折叠时间轴",
-		"unsupportedSpeed": "此设备不支持以该速度预览。"
+		"unsupportedSpeed": "此设备不支持以该速度预览。",
+		"fillersSilencesRemoved": "已移除：语气词 {{fillers}} 个，停顿 {{silences}} 段（{{seconds}} 秒）"
 	},
 	"openRecordingsFolder": "打开录制文件夹",
 	"theme": {

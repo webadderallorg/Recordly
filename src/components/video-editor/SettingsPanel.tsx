@@ -99,6 +99,8 @@ export function SettingsPanel(input: SettingsPanelProps) {
 		onPickWhisperModel,
 		onGenerateAutoCaptions,
 		onClearAutoCaptions,
+		clipRegions,
+		onRemoveFillersAndSilences,
 		onDeleteWhisperSmallModel,
 	} = props;
 	const backgroundScrollRef = useRef<HTMLDivElement>(null);
@@ -236,6 +238,9 @@ export function SettingsPanel(input: SettingsPanelProps) {
 					<CaptionGenerationSettings
 						advanced={advanced}
 						captionCueCount={autoCaptions.length}
+						captionCues={autoCaptions}
+						clipRegions={clipRegions}
+						onRemoveFillersAndSilences={onRemoveFillersAndSilences}
 						autoCaptionSettings={autoCaptionSettings}
 						captionModelId={captionModelId}
 						captionModelLoading={captionModelLoading}
