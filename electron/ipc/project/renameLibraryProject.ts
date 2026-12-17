@@ -3,7 +3,13 @@ import path from "node:path";
 import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 
 import { queueProjectWrite } from "./atomicSave";
-import { withThumbnailOwners, writeThumbnailOwner } from "./thumbnailOwnership";
+import {
+	matchesThumbnailOwner,
+	projectPreviewRevision,
+	withThumbnailLocks,
+	withThumbnailOwners,
+	writeThumbnailOwner,
+} from "./thumbnailOwnership";
 
 type ProjectSidecar = string | string[] | { paths: string[]; kind: "preview" };
 
@@ -36,26 +42,45 @@ export async function renameLibraryProject(
 	if (target === source) return target;
 	// A concurrent autosave replaces the source atomically. Keep its timestamp,
 	// contents and removal in the same queue as those replacements.
-	return queueProjectWrite(source, () => moveProject(source, target, sidecars));
+	return queueProjectWrite(source, async () => {
+		const previous = (await sidecars(source)).map(sidecarGroup);
+		const next = (await sidecars(target)).map(sidecarGroup);
+		const previews = [...previous, ...next].flatMap((group) =>
+			group.kind === "preview" ? group.paths : [],
+		);
+		return withThumbnailLocks(previews, (lease) =>
+			moveProject(source, target, previous, next, lease),
+		);
+	});
 }
 
 async function moveProject(
 	source: string,
 	target: string,
-	sidecars: (path: string) => ProjectSidecar[] | Promise<ProjectSidecar[]>,
+	previous: ReturnType<typeof sidecarGroup>[],
+	next: ReturnType<typeof sidecarGroup>[],
+	lease: AbortSignal,
 ) {
+	// Creating/removing a hard link changes ctime. Validate against the original
+	// project revision and publish the target owner only after the final unlink.
+	const revision = projectPreviewRevision(await fs.stat(source));
+	let relocatedWebp: string | undefined;
 	// Exclusive creation prevents a rename from overwriting another project.
 	const copiedMtime = await linkOrCopyExclusive(source, target);
 	const copied: string[] = [];
 	try {
 		// Preview freshness compares the document and thumbnail timestamps.
 		if (copiedMtime !== undefined) await fs.utimes(target, new Date(), copiedMtime / 1000);
-		const previous = (await sidecars(source)).map(sidecarGroup);
-		const next = (await sidecars(target)).map(sidecarGroup);
 		for (let i = 0; i < previous.length; i++) {
 			let existing: { path: string; contents: Buffer; modifiedAt: number } | undefined;
 			for (const candidate of previous[i].paths) {
 				try {
+					if (
+						previous[i].kind === "preview" &&
+						candidate.endsWith(".webp") &&
+						!(await matchesThumbnailOwner(candidate, revision))
+					)
+						continue;
 					const contents = await fs.readFile(candidate);
 					const modifiedAt = (await fs.stat(candidate)).mtimeMs;
 					if (
@@ -82,8 +107,10 @@ async function moveProject(
 			if (previous[i].kind === "preview" && next[i].kind === "preview") {
 				// The primary target was absent before exclusive creation. Its old previews
 				// are orphaned caches; unlink them without following possible symlinks.
-				for (const preview of withThumbnailOwners(next[i].paths))
+				for (const preview of withThumbnailOwners(next[i].paths)) {
+					lease.throwIfAborted();
 					await fs.rm(preview, { force: true });
+				}
 			}
 			if (!existing) continue;
 			let destination = next[i].paths[0];
@@ -97,7 +124,8 @@ async function moveProject(
 			}
 			await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
 			if (next[i].kind === "preview" && destination.endsWith(".webp")) {
-				copied.push(await writeThumbnailOwner(destination, target));
+				lease.throwIfAborted();
+				relocatedWebp = destination;
 			}
 			await fs.copyFile(existing.path, destination, fs.constants.COPYFILE_EXCL);
 			copied.push(destination);
@@ -106,14 +134,37 @@ async function moveProject(
 		}
 		await fs.unlink(source);
 	} catch (error) {
-		await Promise.all([target, ...copied].map((file) => fs.rm(file, { force: true })));
+		await Promise.all(
+			[target, ...copied]
+				.filter((file) => !lease.aborted || file !== relocatedWebp)
+				.map((file) => fs.rm(file, { force: true })),
+		);
 		throw error;
+	}
+	if (relocatedWebp) {
+		try {
+			await writeThumbnailOwner(
+				relocatedWebp,
+				target,
+				projectPreviewRevision(await fs.stat(target)),
+				relocatedWebp,
+				lease,
+			);
+		} catch {
+			// The project has moved; discard the unusable cache, never roll the project back.
+			if (!lease.aborted) await fs.rm(relocatedWebp, { force: true }).catch(() => undefined);
+		}
 	}
 	// Auxiliary files can be cleaned up independently once the project has moved.
 	await Promise.all(
-		(await sidecars(source))
-			.flatMap((value) => withThumbnailOwners(sidecarGroup(value).paths))
-			.map((file) => fs.rm(file, { force: true }).catch(() => undefined)),
+		previous
+			.map(async (group) => {
+				for (const file of withThumbnailOwners(group.paths)) {
+					if (group.kind === "preview") lease.throwIfAborted();
+					await fs.rm(file, { force: true });
+				}
+			})
+			.map((task) => task.catch(() => undefined)),
 	);
 	return target;
 }

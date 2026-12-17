@@ -590,6 +590,134 @@ describe("local media path policy", () => {
 		await expect(fs.readFile(sidecar, "utf8")).resolves.toBe("external PNG");
 	});
 
+	it("serializes publication and both prune unlinks under the same filesystem lock", async () => {
+		const manager = await import("./manager");
+		const project = path.join(tempRoot, "Republished.recordly");
+		const data = `data:image/webp;base64,${webpThumbnail().toString("base64")}`;
+		const [webp] = await manager.getProjectThumbnailPaths(project);
+		const observed: string[] = [];
+		const { rename, unlink } = fs;
+		const checkKey = async (target: Parameters<typeof fs.unlink>[0]) => {
+			if (target !== webp && target !== webp + ".owner") return;
+			if ((await fs.lstat(webp + ".lock")).isDirectory()) observed.push(String(target));
+		};
+		const publish = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+			await checkKey(to);
+			return rename(from, to);
+		});
+		const prune = vi.spyOn(fs, "unlink").mockImplementation(async (file) => {
+			await checkKey(file);
+			return unlink(file);
+		});
+		try {
+			await fs.writeFile(project, "{}");
+			await manager.saveProjectThumbnail(project, data);
+			await fs.unlink(project);
+			await manager.pruneOrphanProjectThumbnails();
+			expect(observed).toEqual([webp + ".owner", webp, webp, webp + ".owner"]);
+			await expect(fs.stat(webp + ".lock")).rejects.toMatchObject({ code: "ENOENT" });
+		} finally {
+			publish.mockRestore();
+			prune.mockRestore();
+		}
+	});
+
+	it("rejects a previous project's WebP at a reused path and still uses the successor PNG", async () => {
+		const manager = await import("./manager");
+		const project = path.join(tempRoot, "Reused.recordly");
+		const data = `data:image/webp;base64,${webpThumbnail().toString("base64")}`;
+		await fs.writeFile(project, "first");
+		await fs.utimes(project, 1700000000, 1700000000);
+		const webp = await manager.saveProjectThumbnail(project, data);
+		await fs.rename(project, project + ".old");
+		await fs.writeFile(project, "other");
+		await fs.utimes(project, 1700000000, 1700000000);
+		await manager.pruneOrphanProjectThumbnails();
+		await expect(fs.access(webp!)).resolves.toBeUndefined();
+		expect(await manager.saveProjectThumbnail(project)).toBeNull();
+		const png = await manager.saveProjectThumbnail(
+			project,
+			`data:image/png;base64,${pngThumbnail().toString("base64")}`,
+		);
+		expect((await manager.buildProjectLibraryEntry(project, tempRoot))?.thumbnailPath).toBe(
+			png,
+		);
+	});
+
+	it("does not relabel an old image when the final WebP rename fails", async () => {
+		const manager = await import("./manager");
+		const project = path.join(tempRoot, "Failed.recordly");
+		const data = `data:image/webp;base64,${webpThumbnail().toString("base64")}`;
+		await fs.writeFile(project, "first");
+		const webp = await manager.saveProjectThumbnail(project, data);
+		await fs.writeFile(project, "second");
+		await fs.utimes(project, 1700000000, 1700000000);
+		const rename = fs.rename;
+		const fail = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+			if (to === webp) throw new Error("locked image");
+			return rename(from, to);
+		});
+		try {
+			await expect(manager.saveProjectThumbnail(project, data)).rejects.toThrow(
+				"locked image",
+			);
+		} finally {
+			fail.mockRestore();
+		}
+		expect(await manager.saveProjectThumbnail(project)).toBeNull();
+		await expect(manager.saveProjectThumbnail(project, data)).resolves.toBe(webp);
+		expect(await manager.saveProjectThumbnail(project)).toBe(webp);
+	});
+
+	it("retains the owner if trashing the WebP fails, allowing the sweep to finish", async () => {
+		const manager = await import("./manager");
+		const { trashLibraryProjects } = await import("./trashProjects");
+		const project = path.join(tempRoot, "Trash.recordly");
+		await fs.writeFile(project, "{}");
+		const webp = await manager.saveProjectThumbnail(
+			project,
+			`data:image/webp;base64,${webpThumbnail().toString("base64")}`,
+		);
+		const result = await trashLibraryProjects([project], {
+			list: async () => ({ entries: [{ path: project }] }),
+			thumbnailPath: manager.getProjectThumbnailPath,
+			thumbnailPaths: manager.getProjectThumbnailPaths,
+			trash: async (file) => {
+				if (file === webp) throw Object.assign(new Error("locked"), { code: "EBUSY" });
+				await fs.unlink(file);
+			},
+		});
+		expect(result).toEqual({
+			deleted: [project],
+			errors: [`Could not trash project sidecar: ${webp}`],
+		});
+		await expect(fs.access(webp + ".owner")).resolves.toBeUndefined();
+		await manager.pruneOrphanProjectThumbnails();
+		await expect(fs.stat(webp!)).rejects.toMatchObject({ code: "ENOENT" });
+		await expect(fs.stat(webp + ".owner")).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
+	it("does not trash a replacement's preview at the same project path", async () => {
+		const manager = await import("./manager");
+		const { trashLibraryProjects } = await import("./trashProjects");
+		const project = path.join(tempRoot, "Restored.recordly");
+		const data = `data:image/webp;base64,${webpThumbnail().toString("base64")}`;
+		await fs.writeFile(project, "first");
+		const webp = await manager.saveProjectThumbnail(project, data);
+		await trashLibraryProjects([project], {
+			list: async () => ({ entries: [{ path: project }] }),
+			thumbnailPath: manager.getProjectThumbnailPath,
+			thumbnailPaths: manager.getProjectThumbnailPaths,
+			trash: async (file) => {
+				await fs.unlink(file);
+				if (file !== project) return;
+				await fs.writeFile(project, "replacement");
+				await manager.saveProjectThumbnail(project, data);
+			},
+		});
+		expect(await manager.saveProjectThumbnail(project)).toBe(webp);
+	});
+
 	it("keeps caches on offline or replaced volumes and ignores forged ownership", async () => {
 		const manager = await import("./manager");
 		const dir = path.join(tempRoot, "mounted");

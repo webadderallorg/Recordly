@@ -42,7 +42,7 @@ import { persistRecentMetadata } from "../project/recentMetadata";
 import { relinkProjectRecording } from "../project/relinkRecording";
 import { renameLibraryProject } from "../project/renameLibraryProject";
 import { persistRecordingSessionManifest, resolveRecordingSession } from "../project/session";
-import { withThumbnailOwners } from "../project/thumbnailOwnership";
+import { removeThumbnail } from "../project/thumbnailOwnership";
 import { trashLibraryProjects } from "../project/trashProjects";
 import { discardRecordingFiles } from "../recording/discardFiles";
 import { findDuplicateRecordingSources } from "../recording/duplicateSources";
@@ -773,9 +773,12 @@ export function registerProjectHandlers() {
 							}
 						});
 					await Promise.all(
-						withThumbnailOwners(await getProjectThumbnailPaths(activeProjectPath)).map(
-							(thumbnailPath) =>
-								fs.rm(thumbnailPath, { force: true }).catch(() => undefined),
+						(await getProjectThumbnailPaths(activeProjectPath)).map((thumbnailPath) =>
+							removeThumbnail(
+								thumbnailPath,
+								(item) => fs.rm(item, { force: true }),
+								activeProjectPath,
+							).catch(() => undefined),
 						),
 					);
 					await Promise.all(
@@ -938,8 +941,7 @@ export function registerProjectHandlers() {
 					list: listProjectLibraryEntries,
 					trash: (filePath) => shell.trashItem(filePath),
 					thumbnailPath: getProjectThumbnailPath,
-					thumbnailPaths: async (project) =>
-						withThumbnailOwners(await getProjectThumbnailPaths(project)),
+					thumbnailPaths: getProjectThumbnailPaths,
 				});
 				const sourcesDeleted: string[] = [];
 				const sourcesKept = [...(plan?.preservedSources ?? [])];

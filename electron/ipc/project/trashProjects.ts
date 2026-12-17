@@ -1,6 +1,6 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 import { getProjectBackupPaths } from "./atomicSave";
+import { removeThumbnail } from "./thumbnailOwnership";
 
 type Dependencies = {
 	list: () => Promise<{ entries: Array<{ path: string }> }>;
@@ -32,12 +32,19 @@ export async function trashLibraryProjects(paths: unknown, deps: Dependencies) {
 					: [await deps.thumbnailPath(projectPath)]),
 				...(await getProjectBackupPaths(projectPath)),
 			]) {
+				let current = sidecar;
 				try {
-					await fs.access(sidecar);
-					await deps.trash(sidecar);
+					await removeThumbnail(
+						sidecar,
+						async (file) => {
+							current = file;
+							await deps.trash(file);
+						},
+						projectPath,
+					);
 				} catch (e) {
 					if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-						errors.push(`Could not trash project sidecar: ${sidecar}`);
+						errors.push(`Could not trash project sidecar: ${current}`);
 				}
 			}
 		} catch {

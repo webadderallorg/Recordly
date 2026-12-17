@@ -44,8 +44,10 @@ import { createProjectFirstFrameThumbnail } from "./firstFrameThumbnail";
 import { applyRelinkedProjectMedia, resolveProjectMediaSources } from "./projectMedia";
 import { hasFreshProjectThumbnail } from "./thumbnailFreshness";
 import {
+	projectPreviewRevision,
 	pruneThumbnailCache,
-	withThumbnailOwners,
+	removeThumbnail,
+	withThumbnailLocks,
 	writeThumbnailOwner,
 } from "./thumbnailOwnership";
 
@@ -261,13 +263,38 @@ async function getWebpThumbnailPath(projectPath: string) {
 	return projectThumbnailStoragePath(await getProjectStorageKey(projectPath), true);
 }
 
-async function prepareComposedThumbnail(projectPath: string, contents: Buffer) {
-	const key = await getProjectStorageKey(projectPath);
+async function publishComposedThumbnail(projectPath: string, contents: Buffer, stats?: Stats) {
 	const webp = contents.toString("ascii", 0, 4) === "RIFF";
-	const target = projectThumbnailStoragePath(key, webp);
+	const revision =
+		stats ??
+		(webp
+			? await fs.stat(projectPath).catch((error: NodeJS.ErrnoException) => {
+					if (error.code !== "ENOENT") throw error;
+				})
+			: undefined);
+	const target = projectThumbnailStoragePath(await getProjectStorageKey(projectPath), webp);
 	await fs.mkdir(thumbnailDirectory, { recursive: true, mode: 0o700 });
-	if (webp) await writeThumbnailOwner(target, projectPath);
-	return target;
+	const temporary = `${target}.${randomUUID()}.tmp`;
+	try {
+		await fs.writeFile(temporary, contents, { flag: "wx" });
+		if (stats) await fs.utimes(temporary, new Date(), Math.ceil(stats.mtimeMs) / 1000);
+		return await withThumbnailLocks([target], async (lease) => {
+			if (revision && !sameProjectRevision(revision, await fs.stat(projectPath))) return null;
+			if (webp)
+				await writeThumbnailOwner(
+					target,
+					projectPath,
+					revision ? projectPreviewRevision(revision) : null,
+					temporary,
+					lease,
+				);
+			lease.throwIfAborted();
+			await fs.rename(temporary, target);
+			return target;
+		});
+	} finally {
+		await fs.rm(temporary, { force: true }).catch(() => undefined);
+	}
 }
 
 export function getLegacyProjectThumbnailPath(projectPath: string) {
@@ -288,10 +315,17 @@ export async function getProjectThumbnailPaths(projectPath: string) {
 	];
 }
 
-async function findFreshProjectThumbnail(projectPath: string, modifiedAt: number) {
+async function findFreshProjectThumbnail(projectPath: string, revision: Stats | null) {
 	for (const thumbnailPath of await getProjectThumbnailPaths(projectPath)) {
 		const stats = await fs.lstat(thumbnailPath).catch(() => null);
-		if (stats?.isFile() && (await hasFreshProjectThumbnail(thumbnailPath, modifiedAt)))
+		if (!stats?.isFile()) continue;
+		if (
+			await hasFreshProjectThumbnail(
+				thumbnailPath,
+				revision?.mtimeMs ?? 0,
+				revision ? projectPreviewRevision(revision) : null,
+			)
+		)
 			return thumbnailPath;
 	}
 	return null;
@@ -300,7 +334,7 @@ async function findFreshProjectThumbnail(projectPath: string, modifiedAt: number
 export async function saveProjectThumbnail(projectPath: string, thumbnailDataUrl?: string | null) {
 	if (thumbnailDataUrl === undefined) {
 		const revision = await fs.stat(projectPath).catch(() => null);
-		return findFreshProjectThumbnail(projectPath, revision?.mtimeMs ?? 0);
+		return findFreshProjectThumbnail(projectPath, revision);
 	}
 
 	if (!thumbnailDataUrl) {
@@ -309,23 +343,16 @@ export async function saveProjectThumbnail(projectPath: string, thumbnailDataUrl
 			getProjectThumbnailPath(projectPath),
 		]);
 		await Promise.all(
-			withThumbnailOwners(managed).map((file) =>
-				fs.rm(file, { force: true }).catch(() => undefined),
+			managed.map((file) =>
+				removeThumbnail(file, (item) => fs.rm(item, { force: true })).catch(
+					() => undefined,
+				),
 			),
 		);
 		return null;
 	}
 
-	const contents = encodeComposedThumbnail(thumbnailDataUrl);
-	const thumbnailPath = await prepareComposedThumbnail(projectPath, contents);
-	const temporary = `${thumbnailPath}.${randomUUID()}.tmp`;
-	try {
-		await fs.writeFile(temporary, contents, { flag: "wx" });
-		await fs.rename(temporary, thumbnailPath);
-		return thumbnailPath;
-	} finally {
-		await fs.rm(temporary, { force: true }).catch(() => undefined);
-	}
+	return publishComposedThumbnail(projectPath, encodeComposedThumbnail(thumbnailDataUrl));
 }
 
 export async function loadRecentProjectPaths() {
@@ -383,10 +410,6 @@ export async function requireLibraryProject(projectPath: string) {
 	return normalized;
 }
 
-function projectPreviewRevision(stats: Stats) {
-	return JSON.stringify([stats.mtimeMs, stats.ctimeMs, stats.size, stats.ino, stats.dev]);
-}
-
 /** Persist generated previews without changing the project or overwriting a newer edit. */
 export async function cacheProjectThumbnail(
 	projectPath: string,
@@ -398,19 +421,7 @@ export async function cacheProjectThumbnail(
 	const normalizedPath = await requireLibraryProject(projectPath);
 	const stats = await fs.stat(normalizedPath);
 	if (projectPreviewRevision(stats) !== revision) return null;
-	const contents = encodeComposedThumbnail(dataUrl);
-	const target = await prepareComposedThumbnail(normalizedPath, contents);
-	const temporary = `${target}.${randomUUID()}.tmp`;
-	try {
-		await fs.writeFile(temporary, contents, { flag: "wx" });
-		// A subsequent project edit must invalidate the cached frame, even if it races this write.
-		await fs.utimes(temporary, new Date(), Math.ceil(stats.mtimeMs) / 1000);
-		if (!sameProjectRevision(stats, await fs.stat(normalizedPath))) return null;
-		await fs.rename(temporary, target);
-		return target;
-	} finally {
-		await fs.rm(temporary, { force: true }).catch(() => undefined);
-	}
+	return publishComposedThumbnail(normalizedPath, encodeComposedThumbnail(dataUrl), stats);
 }
 
 function sameProjectRevision(left: Stats, right: Stats) {
@@ -475,7 +486,7 @@ export async function buildProjectLibraryEntry(
 			return null;
 		}
 
-		const thumbnailPath = await findFreshProjectThumbnail(normalizedPath, stats.mtimeMs);
+		const thumbnailPath = await findFreshProjectThumbnail(normalizedPath, stats);
 		const thumbnailExists = thumbnailPath !== null;
 		// Listed projects may live outside the default recordings directory.
 		// Approve only their validated regular sidecar, never its siblings or a symlink target.
