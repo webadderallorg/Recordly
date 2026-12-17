@@ -20,8 +20,8 @@ export function useRecorderEditorSession(
 	} = context;
 	const loadingEditorOpen = useRef<Promise<boolean> | null>(null);
 
-	const openLoadingEditor = () => {
-		if (loadingEditorOpen.current) return;
+	const openLoadingEditor = useCallback(() => {
+		if (loadingEditorOpen.current) return loadingEditorOpen.current;
 		loadingEditorOpen.current =
 			window.electronAPI
 				.openLoadingRecordingEditor?.()
@@ -30,7 +30,8 @@ export function useRecorderEditorSession(
 					console.warn("Could not open loading editor:", error);
 					return false;
 				}) ?? Promise.resolve(false);
-	};
+		return loadingEditorOpen.current;
+	}, []);
 
 	const notifyRecordingFinalizationFailure = useCallback(
 		async (message: string) => {

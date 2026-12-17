@@ -45,7 +45,10 @@ it.each([
 		},
 	});
 	vi.spyOn(console, "warn").mockImplementation(() => {});
+	const handoff = Promise.withResolvers<boolean>();
 	const context = {
+		openLoadingEditor: vi.fn(() => handoff.promise),
+		notifyRecordingFinalizationFailure: vi.fn(),
 		stopRecording: { current: vi.fn() },
 		setRecording: vi.fn(),
 		recordingStartGeneration: { current: 1 },
@@ -68,9 +71,13 @@ it.each([
 	interrupted({ message: "Capture interrupted", reason: "window-unavailable" });
 	expect(stopMic).toHaveBeenCalledOnce();
 	expect(cleanup).not.toHaveBeenCalled();
+	await vi.waitFor(() => expect(context.openLoadingEditor).toHaveBeenCalledOnce());
+	expect(recover).not.toHaveBeenCalled();
+	handoff.resolve(true);
 	finishMicrophone(new Blob(["retained microphone tail"]));
 	await vi.waitFor(() => expect(cleanup).toHaveBeenCalledOnce());
 	expect(recover).toHaveBeenCalledOnce();
+	expect(context.notifyRecordingFinalizationFailure).not.toHaveBeenCalled();
 	expect(stopWebcam).toHaveBeenCalledOnce();
 	expect(window.electronAPI.openSourceSelector).not.toHaveBeenCalled();
 });

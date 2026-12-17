@@ -14,6 +14,8 @@ export function useRecorderSubscriptions(
 		| "nativeWindowsRecording"
 		| "nativeWarmStartActive"
 		| "cleanupCapturedMedia"
+		| "openLoadingEditor"
+		| "notifyRecordingFinalizationFailure"
 		| "recoverNativeRecordingSession"
 		| "hasPromptedForReselect"
 		| "nativeStopRequestInFlight"
@@ -33,6 +35,8 @@ export function useRecorderSubscriptions(
 		nativeWindowsRecording,
 		nativeWarmStartActive,
 		cleanupCapturedMedia,
+		openLoadingEditor,
+		notifyRecordingFinalizationFailure,
 		recoverNativeRecordingSession,
 		hasPromptedForReselect,
 		nativeStopRequestInFlight,
@@ -80,7 +84,10 @@ export function useRecorderSubscriptions(
 							console.warn("Could not reset interrupted recording state:", error);
 						}
 						// Keep microphone chunks and timing metadata until recovery stores the sidecar.
-						toast.error(state.message);
+						// Recovery can publish the source from the native finalizer itself.
+						// Wait for the editor's adoption decision before starting that work.
+						if (!(await openLoadingEditor()))
+							throw Error("Recording editor handoff unavailable");
 						recoveredPath = await recoverNativeRecordingSession(
 							microphone,
 							startDelayMs,
@@ -94,7 +101,11 @@ export function useRecorderSubscriptions(
 						await Promise.allSettled([microphone, webcam]);
 						cleanupCapturedMedia();
 					}
-					if (recoveredPath) return;
+					if (recoveredPath) {
+						toast.error(state.message);
+						return;
+					}
+					await notifyRecordingFinalizationFailure(state.message);
 
 					if (state.reason === "window-unavailable" && !hasPromptedForReselect.current) {
 						hasPromptedForReselect.current = true;
@@ -102,7 +113,6 @@ export function useRecorderSubscriptions(
 						await window.electronAPI.openSourceSelector();
 					} else {
 						console.error(state.message);
-						toast.error(state.message);
 					}
 				})();
 			},
@@ -176,6 +186,8 @@ export function useRecorderSubscriptions(
 	}, [
 		cleanupCapturedMedia,
 		discardActiveNativeCapture,
+		openLoadingEditor,
+		notifyRecordingFinalizationFailure,
 		recoverNativeRecordingSession,
 		setRecording,
 		stopRecording,
