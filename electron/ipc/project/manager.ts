@@ -596,7 +596,9 @@ export async function loadProjectFromPath(
 	isCurrent = () => true,
 	source?: "agent",
 ) {
-	return withProjectAccess("open", () => openProject(projectPath, isCurrent, source));
+	return withProjectAccess("open", projectPath, () =>
+		openProject(projectPath, isCurrent, source),
+	);
 }
 
 async function openProject(projectPath: string, isCurrent: () => boolean, source?: "agent") {

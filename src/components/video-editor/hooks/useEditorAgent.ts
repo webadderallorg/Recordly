@@ -68,7 +68,7 @@ export function useEditorAgent({
 	const revision = useMemo(() => crypto.randomUUID(), [path, snapshot]);
 	const current = useRef<string | null>(null);
 	const baselines = useRef(new Set<string>());
-	const pendingFinalizations = useRef(new Set<Finalization>());
+	const pendingFinalizations = useRef(new Map<Finalization, string>());
 	// A disconnected socket can release the main-process slot while its edit is
 	// still applying. Keep mutation and checkpoint publication in a single turn.
 	const editTail = useRef(Promise.resolve());
@@ -176,6 +176,15 @@ export function useEditorAgent({
 					);
 				}
 				return enqueue(() => orderedEdit());
+				async function finalizeCheckpoint(message: Finalization, activePath?: string) {
+					const decision = activePath ? { ...message, currentPath: activePath } : message;
+					if ((await window.electronAPI.agentCheckpoint(decision)) === false)
+						return false;
+					pendingFinalizations.current.delete(message);
+					controller.saveActions.autosaveBarriers.current.delete(message.attemptId);
+					if (message.op === "accept_attempt")
+						baselines.current.add(message.project + message.reviewId);
+				}
 				async function orderedEdit(apply?: () => boolean) {
 					const valid = apply
 						? () => current.current === revision
@@ -185,15 +194,13 @@ export function useEditorAgent({
 					if (!valid())
 						return { error: "Project changed or request cancelled. Inspect again." };
 					// Retry only the finalization message, never the edit itself.
-					for (const pending of pendingFinalizations.current) {
-						const snapshot = controller.lifecycle.currentProjectSnapshot;
-						if (!snapshot || pending.project !== projectKey(projectPath, snapshot))
+					for (const [pending, projectId] of pendingFinalizations.current) {
+						if (projectId !== controller.lifecycle.currentProjectSnapshot?.projectId)
 							continue;
+						// The main process binds the attempt to its original sidecar.
+						// Retry with that key even after a rename, without replaying the edit.
 						try {
-							await window.electronAPI.agentCheckpoint(pending);
-							pendingFinalizations.current.delete(pending);
-							if (pending.op === "accept_attempt")
-								baselines.current.add(pending.project + pending.reviewId);
+							await finalizeCheckpoint(pending, projectPath);
 						} catch {
 							if (
 								pending.reviewId === request.conversationId ||
@@ -208,7 +215,7 @@ export function useEditorAgent({
 						if (!valid())
 							return { error: "Project changed during checkpoint. Inspect again." };
 					}
-					if (automatic && request.conversationId && baseline) {
+					if (automatic && request.conversationId && baseline?.projectId) {
 						const project = projectKey(projectPath, baseline);
 						const key = project + request.conversationId;
 						if (!baselines.current.has(key)) {
@@ -217,29 +224,38 @@ export function useEditorAgent({
 								reviewId: request.conversationId,
 								attemptId: crypto.randomUUID(),
 							};
-							const save = () =>
-								window.electronAPI.agentCheckpoint({
+							const barriers = controller.saveActions.autosaveBarriers.current;
+							const projectId = baseline.projectId;
+							const save = async () => {
+								await window.electronAPI.agentCheckpoint({
 									...attempt,
 									op: "save",
 									label: "Before agent edits",
 									snapshot: baseline,
 								});
+								barriers.set(attempt.attemptId, { projectId });
+							};
 							const settle = async (keep: boolean) => {
 								const message: Finalization = {
 									...attempt,
 									op: keep ? "accept_attempt" : "discard_attempt",
 								};
-								const finalize = () => window.electronAPI.agentCheckpoint(message);
+								const finalize = () => finalizeCheckpoint(message);
 								// Finalization is idempotent for the same attempt. Never replay an edit
 								// or report a failed transcription after its captions have been applied.
 								try {
 									await finalize().catch(() => finalize());
 								} catch (error) {
 									console.warn("Could not finalize the review checkpoint", error);
-									pendingFinalizations.current.add(message);
-									return;
+									pendingFinalizations.current.set(message, projectId);
+									if (keep)
+										barriers.set(attempt.attemptId, {
+											projectId,
+											retry: (activePath) =>
+												finalizeCheckpoint(message, activePath),
+										});
+									else barriers.delete(attempt.attemptId);
 								}
-								if (keep) baselines.current.add(key);
 							};
 
 							if (apply) {

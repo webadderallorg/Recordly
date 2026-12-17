@@ -3,7 +3,7 @@ import type { createProjectData } from "../projectPersistence";
 
 type Snapshot = ReturnType<typeof createProjectData>;
 export function projectKey(path: string, snapshot: Snapshot) {
-	return JSON.stringify([path.split("\\").join("/"), snapshot.projectId ?? null]);
+	return JSON.stringify([path, snapshot.projectId ?? null]);
 }
 export function changesProject(edit: Extract<EditorRequest, { kind: "edit" }>["edit"]) {
 	switch (edit.action) {

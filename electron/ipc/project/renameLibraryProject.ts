@@ -4,7 +4,7 @@ import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 
 import { queueProjectWrite } from "./atomicSave";
 
-type ProjectSidecar = string | string[] | { paths: string[]; kind: "preview" };
+type ProjectSidecar = string | string[] | { paths: string[]; kind: "preview" | "checkpoint" };
 
 function sidecarGroup(value: ProjectSidecar) {
 	return typeof value === "string"
@@ -77,6 +77,11 @@ async function moveProject(
 				} catch (error) {
 					if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 				}
+			}
+			if (next[i].kind === "checkpoint") {
+				// Exclusive creation proved the destination had no live project.
+				// Detach any orphan identity without deleting its checkpoint data.
+				await fs.rm(next[i].paths[0], { force: true });
 			}
 			if (previous[i].kind === "preview" && next[i].kind === "preview") {
 				// The primary target was absent before exclusive creation. Its old previews

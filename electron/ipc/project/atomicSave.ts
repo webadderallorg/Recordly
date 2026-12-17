@@ -413,17 +413,12 @@ export async function updateProjectFileAtomically(
 	});
 }
 
-export async function queueProjectWrite<T>(
-	projectPath: string,
-	write: () => Promise<T>,
-): Promise<T> {
-	// Start identity resolution in parallel, and handle rejection immediately even
-	// when an earlier admission is still waiting for its filesystem result.
+export function boundedProjectIdentity(lookup: Promise<string>) {
 	let identityTimeout: ReturnType<typeof setTimeout> | undefined;
 	// Race the identity itself, not just the returned save promise: a timed-out
 	// lookup must release admission and must never enqueue a late write.
-	const identity = Promise.race([
-		getProjectStorageKey(projectPath),
+	return Promise.race([
+		lookup,
 		new Promise<never>((_, reject) => {
 			identityTimeout = setTimeout(
 				() =>
@@ -436,15 +431,17 @@ export async function queueProjectWrite<T>(
 			);
 			identityTimeout.unref?.();
 		}),
-	]).then(
-		(key) => {
-			clearTimeout(identityTimeout);
-			return { key };
-		},
-		(error: unknown) => {
-			clearTimeout(identityTimeout);
-			return { error };
-		},
+	]).finally(() => clearTimeout(identityTimeout));
+}
+export async function queueProjectWrite<T>(
+	projectPath: string,
+	write: () => Promise<T>,
+): Promise<T> {
+	// Start identity resolution in parallel, and handle rejection immediately even
+	// when an earlier admission is still waiting for its filesystem result.
+	const identity = boundedProjectIdentity(getProjectStorageKey(projectPath)).then(
+		(key) => ({ key }),
+		(error: unknown) => ({ error }),
 	);
 	const admission = pendingIdentityAdmissions.then(async () => {
 		const resolved = await identity;

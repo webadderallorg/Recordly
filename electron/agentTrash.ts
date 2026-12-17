@@ -6,6 +6,7 @@ import { shell } from "electron";
 import { isAgentProjectName } from "./agentProjectAccess";
 import { queueProjectWrite } from "./ipc/project/atomicSave";
 import { withProjectAccess } from "./ipc/project/projectAccess";
+import { trashProjectRecovery } from "./ipc/project/trashProjects";
 import { currentProjectPath } from "./ipc/state";
 
 export async function trashAgentProject(
@@ -16,7 +17,7 @@ export async function trashAgentProject(
 	if (request.confirm !== true || !isAgentProjectName(request.name))
 		throw Error("Confirm a single project filename.");
 	const project = path.join(library, request.name);
-	return withProjectAccess("trash", () =>
+	return withProjectAccess("trash", project, () =>
 		queueProjectWrite(project, async () => {
 			const entry = await lstat(project, { bigint: true });
 			if (!entry.isFile() || entry.size > 32 * 1024 * 1024)
@@ -69,7 +70,17 @@ export async function trashAgentProject(
 					throw Error("Project changed while checking the library.");
 				if (!isAuthorized()) throw Error("Access revoked");
 				await shell.trashItem(project);
-				return { trashed: request.name, sourceMediaPreserved: true };
+				const errors = await trashProjectRecovery(project, (file) => shell.trashItem(file));
+				return {
+					trashed: request.name,
+					sourceMediaPreserved: true,
+					...(errors.length
+						? {
+								warning:
+									"Project moved to Trash but some recovery files could not be removed.",
+							}
+						: {}),
+				};
 			} finally {
 				await handle.close();
 			}

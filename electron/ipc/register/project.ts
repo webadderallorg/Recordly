@@ -3,6 +3,7 @@ import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { checkpointScopePath, finishNamedRename } from "../../agentCheckpointScope";
 import { RECORDINGS_DIR } from "../../appPaths";
 import { buildMediaUrl, getMediaServerBaseUrl, inspectMediaPreview } from "../../mediaServer";
 import { nativeT } from "../../nativeI18n";
@@ -323,6 +324,7 @@ export function registerProjectHandlers() {
 				async (value) => [
 					{ paths: await getProjectThumbnailPaths(value), kind: "preview" },
 					await getProjectBackupPaths(value),
+					{ paths: [await checkpointScopePath(value)], kind: "checkpoint" },
 				],
 			);
 			if (currentProjectPath && normalizePath(currentProjectPath) === normalizePath(source))
@@ -765,15 +767,13 @@ export function registerProjectHandlers() {
 					currentProjectContextVersion === saveContextVersion &&
 					namedSaveMode === "rename" &&
 					activeProjectPath &&
-					isSavingToDifferentPath
+					isSavingToDifferentPath &&
+					(await finishNamedRename(
+						activeProjectPath,
+						targetProjectPath,
+						() => currentProjectContextVersion === saveContextVersion,
+					))
 				) {
-					await fs
-						.unlink(activeProjectPath)
-						.catch((unlinkError: NodeJS.ErrnoException) => {
-							if (unlinkError.code !== "ENOENT") {
-								throw unlinkError;
-							}
-						});
 					await Promise.all(
 						(await getProjectThumbnailPaths(activeProjectPath)).map((thumbnailPath) =>
 							fs.rm(thumbnailPath, { force: true }).catch(() => undefined),
