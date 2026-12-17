@@ -231,7 +231,6 @@ it.each([
 	expect(all.filter((text) => benefits.includes(text))[0]).toBe(firstBenefit);
 });
 it.each([
-	["agents", "Upgrade to connect agents"],
 	["commercial", "Get a commercial license"],
 	["share", "Share videos with a link"],
 	["general", "Upgrade Recordly"],

@@ -28,9 +28,6 @@ export function UpgradeDialog({
 			case "commercial":
 				title = t("headingCommercial", "Get a commercial license");
 				break;
-			case "agents":
-				title = t("upgradeHeadingAgents", "Upgrade to connect agents");
-				break;
 			case "share":
 				title = t("headingShare", "Share videos with a link");
 				break;
@@ -55,14 +52,6 @@ export function UpgradeDialog({
 							<Modal.Header className="items-center gap-1 px-7 text-center">
 								<BillingLogo />
 								<Modal.Heading>{title}</Modal.Heading>
-								{reason === "agents" && (
-									<p className="text-sm text-muted">
-										{t(
-											"agentAutomation",
-											"Let agents record, edit and export with your permission.",
-										)}
-									</p>
-								)}
 							</Modal.Header>
 						)}
 						{children}

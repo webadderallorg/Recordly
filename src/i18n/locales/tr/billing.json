@@ -116,8 +116,6 @@
 	"planUnavailable": "Planınız yüklenemedi. Tekrar denemek için yenileyin.",
 	"monthly": "Aylık",
 	"upgradeHeading": "{{plus}} planına yükseltin",
-	"upgradeHeadingAgents": "Ajanları bağlamak için yükseltin",
-	"agentAutomation": "Ajanların izninizle kayıt, düzenleme ve dışa aktarma yapmasına izin verin.",
 	"upgradeHeadingShare": "Paylaşmak için Cloud’a geçin",
 	"upgradeHeadingCommercial": "Ticari kullanım için Cloud’a geçin",
 	"upgradeAudience": "Profesyoneller ve küçük ekipler için",

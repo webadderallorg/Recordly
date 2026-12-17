@@ -6,7 +6,7 @@ Run this local stdio server on the computer that holds the projects. It works wi
 
 ## Connect from Settings
 
-In the official app, sign in with a Desktop license covering this build or an active Cloud subscription to connect agents. Keep Recordly running even to list or inspect saved projects. Managed agents verify access through the app on each request. An offline Desktop license still requires the app to be open. If permission migration fails, quit connected agents before restarting Recordly. Older sessions may retain access to the local library until they exit. You can always revoke connections in Settings. Running Recordly with `npm run dev` skips billing checks and keeps the same permission controls.
+Local MCP is free and requires no Recordly account. Keep Recordly running so managed clients can verify their permissions on each request. You can revoke connections in Settings. If permission migration fails, quit connected agents before restarting Recordly. Older sessions may retain access to the local library until they exit.
 
 Publishing a share link still uses your account and its upload limits. Remote MCP for Recordly-hosted libraries is reserved for Cloud and is not yet available.
 

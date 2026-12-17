@@ -204,11 +204,9 @@ async function saveCopy(project, title) {
 	return { name: title + ".recordly", revision: digest(data) };
 }
 
-const scope = await accessLevel({ connecting: true });
+const scope = await accessLevel();
 if (import.meta.requireDesktopGrant && !scope) {
-	console.error(
-		"Open Recordly and connect this agent with a Desktop license or an active Cloud subscription.",
-	);
+	console.error("Open Recordly and connect this agent in Settings.");
 	process.exit(1);
 }
 function tool(key, description, inputSchema, run, readOnlyHint = true, destructiveHint = false) {

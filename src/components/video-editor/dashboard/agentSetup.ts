@@ -7,23 +7,18 @@ function agentSetupLabel(status: AgentStatus) {
 
 // Both the settings page and the dialog can change the header. Never cache
 // the full settings response here because it can contain a manual token.
-export type AgentSetup = { label: string; locked: boolean };
-type Listener = (setup: AgentSetup) => void;
-
-function summary(status: AgentStatus): AgentSetup {
-	return { label: agentSetupLabel(status), locked: status.locked === true };
-}
+type Listener = (label: string) => void;
 
 const listeners = new Set<Listener>();
 
 export function notifyAgentSetup(status: AgentStatus) {
-	const setup = summary(status);
+	const setup = agentSetupLabel(status);
 	for (const listener of listeners) listener(setup);
 }
 
 export function subscribeAgentSetup(listener: Listener) {
 	let pending = true;
-	const update = (setup: AgentSetup) => {
+	const update = (setup: string) => {
 		pending = false;
 		listener(setup);
 	};
@@ -31,11 +26,11 @@ export function subscribeAgentSetup(listener: Listener) {
 	void window.electronAPI
 		?.agentSettings?.()
 		.then((status) => {
-			if (pending) update(summary(status));
+			if (pending) update(agentSetupLabel(status));
 		})
 		.catch(() => {
 			// Keep the dialog accessible so it can retry and show any error.
-			if (pending) update({ label: "Manage agents", locked: false });
+			if (pending) update("Manage agents");
 		});
 	return () => {
 		pending = false;

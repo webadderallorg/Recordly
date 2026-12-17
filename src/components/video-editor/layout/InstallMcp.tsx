@@ -1,9 +1,8 @@
 import { Button } from "@heroui/react";
 import { useEffect, useState } from "react";
-import { useOptionalBilling } from "@/components/billing/BillingProvider";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AgentSettings } from "../dashboard/AgentSettings";
-import { type AgentSetup, subscribeAgentSetup } from "../dashboard/agentSetup";
+import { subscribeAgentSetup } from "../dashboard/agentSetup";
 import { mcpApps } from "../dashboard/mcpApps";
 import styles from "./InstallMcp.module.css";
 
@@ -11,33 +10,16 @@ import styles from "./InstallMcp.module.css";
 const stackedApps = [...mcpApps].reverse();
 
 export function InstallMcp() {
-	const billing = useOptionalBilling();
-	const key = [
-		billing?.user?.id,
-		billing?.status?.billing.plan,
-		billing?.desktopLicense?.result?.state,
-	].join("/");
 	if (!window.electronAPI?.agentSettings) return null;
-	return <AgentButton key={key} openPricing={billing?.openPricing} />;
+	return <AgentButton />;
 }
-
-function AgentButton({ openPricing }: { openPricing?: (reason: "agents") => void }) {
-	const [setup, setSetup] = useState<AgentSetup>();
+function AgentButton() {
+	const [label, setLabel] = useState("Connect agents");
 	const [requested, setRequested] = useState(false);
-	useEffect(() => subscribeAgentSetup(setSetup), []);
-	const upgrade = setup?.locked && openPricing;
-	useEffect(() => {
-		if (requested && upgrade) {
-			setRequested(false);
-			upgrade("agents");
-		}
-	}, [requested, upgrade]);
-	const label = setup?.label ?? "Connect agents";
-
+	useEffect(() => subscribeAgentSetup(setLabel), []);
 	return (
-		<Dialog open={requested && !!setup && !upgrade} onOpenChange={setRequested}>
+		<Dialog open={requested} onOpenChange={setRequested}>
 			<Button
-				isPending={requested && !setup}
 				variant="secondary"
 				size="sm"
 				className="ml-2 h-9 shrink-0 gap-1.5 bg-editor-surface text-foreground! hover:bg-editor-surface-alt"
