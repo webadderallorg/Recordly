@@ -81,6 +81,15 @@ export class FrameBackground {
 					);
 				}
 
+				if (
+					this.context.config.sampleSourceTimeMs &&
+					(await this.context.backgroundPlayback.loadBackgroundMediaElementSource(
+						videoSrc,
+						wallpaper,
+					))
+				)
+					return;
+
 				try {
 					const frameSource = new ForwardFrameSource(this.context.mediaSignal);
 					const metadata = await frameSource.initialize(videoSrc);

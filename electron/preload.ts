@@ -189,6 +189,7 @@ function settleNativeVideoExportPendingRequests(
 	}
 }
 
+let agentReady = false;
 contextBridge.exposeInMainWorld("electronAPI", {
 	setAppLocale: (locale: string) => ipcRenderer.invoke("set-app-locale", locale),
 	optimizeGif: (requestId: string, data: ArrayBuffer) =>
@@ -950,6 +951,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	}) => {
 		return invokeWithDiagnostics("generate-auto-captions", options);
 	},
+	prepareCheckpointMedia: (media: RecordingSessionData) =>
+		ipcRenderer.invoke("prepare-checkpoint-media", media),
+	commitCheckpointMedia: (token: string) =>
+		ipcRenderer.sendSync("commit-checkpoint-media", token) === true,
 	setCurrentVideoPath: (
 		path: string,
 		options?: {
@@ -1070,8 +1075,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	listProjectFiles: () => {
 		return invokeWithDiagnostics("list-project-files");
 	},
-	openProjectFileAtPath: (filePath: string) => {
-		return invokeWithDiagnostics("open-project-file-at-path", filePath);
+	openProjectFileAtPath: (filePath: string, source?: "agent") => {
+		return invokeWithDiagnostics("open-project-file-at-path", filePath, source);
 	},
 	relinkProjectRecording: (filePath: string) => {
 		return invokeWithDiagnostics("relink-project-recording", filePath);
@@ -1176,6 +1181,40 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.on("update-ready-toast", listener);
 		return () => ipcRenderer.removeListener("update-ready-toast", listener);
 	},
+	agentCheckpoint: (request: import("../src/shared/editorAgent").CheckpointRequest) =>
+		ipcRenderer.invoke("agent-checkpoint", request),
+	agentSettings: (action?: import("../src/shared/editorAgent").AgentAction) =>
+		ipcRenderer.invoke("agent-settings", action),
+	agentCaptureReceipt: (receipt: { recordingId: string; fileName: string }) =>
+		ipcRenderer.send("agent-capture-receipt", receipt),
+	onAgentRequest: (callback: import("../src/shared/editorAgent").EditorListener) => {
+		const listener = async (
+			_event: Electron.IpcRendererEvent,
+			id: string,
+			request: import("../src/shared/editorAgent").EditorRequest,
+		) => {
+			let active = true;
+			const cancel = (_event: Electron.IpcRendererEvent, cancelledId: string) => {
+				if (cancelledId === id) active = false;
+			};
+			ipcRenderer.on("agent-request-cancelled", cancel);
+			try {
+				const result = await callback(request, () => active).catch(() => ({
+					error: "Editor operation failed",
+				}));
+				if (active) await ipcRenderer.invoke("agent-response", id, result);
+			} finally {
+				ipcRenderer.removeListener("agent-request-cancelled", cancel);
+			}
+		};
+		ipcRenderer.on("agent-request", listener);
+		if (!agentReady) {
+			agentReady = true;
+			ipcRenderer.send("agent-ready");
+		}
+		return () => ipcRenderer.removeListener("agent-request", listener);
+	},
+
 	onMenuLoadProject: (callback: () => void) => {
 		const listener = () => callback();
 		ipcRenderer.on("menu-load-project", listener);

@@ -938,6 +938,15 @@ interface Window {
 			message?: string;
 			error?: string;
 		}>;
+		prepareCheckpointMedia: (media: {
+			videoPath: string;
+			webcamPath?: string | null;
+			timeOffsetMs?: number;
+		}) => Promise<
+			| { success: false }
+			| { success: true; token: string; session: { hideOverlayCursorByDefault?: boolean } }
+		>;
+		commitCheckpointMedia: (token: string) => boolean;
 		setCurrentVideoPath: (
 			path: string,
 			options?: {
@@ -1145,7 +1154,10 @@ interface Window {
 			}>;
 			error?: string;
 		}>;
-		openProjectFileAtPath: (filePath: string) => Promise<{
+		openProjectFileAtPath: (
+			filePath: string,
+			source?: "agent",
+		) => Promise<{
 			success: boolean;
 			path?: string;
 			project?: unknown;
@@ -1227,6 +1239,16 @@ interface Window {
 				delayMs: number;
 				isPreview?: boolean;
 			}) => void,
+		) => () => void;
+		agentCheckpoint: (
+			request: import("../src/shared/editorAgent").CheckpointRequest,
+		) => Promise<unknown>;
+		agentSettings?: (
+			action?: import("../src/shared/editorAgent").AgentAction,
+		) => Promise<import("../src/shared/editorAgent").AgentStatus>;
+		agentCaptureReceipt?: (receipt: { recordingId: string; fileName: string }) => void;
+		onAgentRequest?: (
+			callback: import("../src/shared/editorAgent").EditorListener,
 		) => () => void;
 		onMenuLoadProject: (callback: () => void) => () => void;
 		onMenuSaveProject: (callback: () => void) => () => void;

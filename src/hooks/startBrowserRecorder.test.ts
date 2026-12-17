@@ -109,6 +109,27 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 describe("browser recording editor boundary", () => {
+	it("finalizes when the cropped video ends with an active microphone", async () => {
+		const context = createContext();
+		const track = Object.assign(new EventTarget(), {
+			getSettings: () => ({ width: 800, height: 600 }),
+		});
+		await startBrowserRecorder(
+			{
+				...context,
+				stream: { current: { getAudioTracks: () => [{}] } },
+			} as unknown as Parameters<typeof startBrowserRecorder>[0],
+			{
+				videoTrack: track as unknown as MediaStreamTrack,
+				systemAudioIncluded: false,
+				startWasCancelled: () => false,
+			},
+		);
+		track.dispatchEvent(new Event("ended"));
+		expect(context.mediaRecorder.current.state).toBe("inactive");
+		await context.mediaRecorder.current.onstop!();
+		expect(context.finalizeRecordingSession).toHaveBeenCalledOnce();
+	});
 	it.each([
 		"construct",
 		"start",

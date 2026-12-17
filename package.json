@@ -30,7 +30,8 @@
 		"rebuild:native": "node ./node_modules/@electron/rebuild/lib/cli.js --force --only uiohook-napi",
 		"build:native-helpers": "node scripts/build-native-helpers.mjs",
 		"build:whisper-runtime": "node scripts/build-whisper-runtime.mjs",
-		"build:platform-native-helpers": "npm run build:whisper-runtime && npm run build:native-helpers && npm run build:windows-capture && npm run build:windows-gpu-export && npm run build:nvidia-cuda-compositor && npm run build:cursor-monitor && npm run build:portal-cursor",
+		"build:mcp": "node services/recordly-mcp/build.mjs .tmp/recordly-mcp --universal",
+		"build:platform-native-helpers": "npm run build:mcp && npm run build:whisper-runtime && npm run build:native-helpers && npm run build:windows-capture && npm run build:windows-gpu-export && npm run build:nvidia-cuda-compositor && npm run build:cursor-monitor && npm run build:portal-cursor",
 		"build:windows-gpu-export": "node scripts/build-windows-gpu-export.mjs",
 		"build:nvidia-cuda-compositor": "node scripts/build-nvidia-cuda-compositor.mjs",
 		"build:windows-capture": "node scripts/build-windows-capture.mjs",
@@ -67,9 +68,11 @@
 		"ffmpeg-static": "^5.3.0",
 		"ffprobe-static": "^3.1.0",
 		"heic2any": "^0.0.4",
+		"jsonc-parser": "3.3.1",
 		"proper-lockfile": "^4.1.2",
 		"semver": "7.7.3",
 		"sherpa-onnx-node": "2.0.1",
+		"smol-toml": "1.9.1",
 		"uiohook-napi": "^1.5.4"
 	},
 	"devDependencies": {

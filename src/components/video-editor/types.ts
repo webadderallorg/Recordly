@@ -382,6 +382,8 @@ export interface ClipRegion {
 	 * left-trimming a sped-up clip moves the source in without moving the clip.
 	 */
 	sourceStartMs?: number;
+	/** Exact out-point when rounding playback duration would lose source time. */
+	sourceEndMs?: number;
 	/** Bounds of this recording within the shared media source. */
 	sourceMinMs?: number;
 	sourceMaxMs?: number;
@@ -397,7 +399,19 @@ export function getClipSourceStartMs(clip: ClipRegion): number {
 export function getClipSourceEndMs(clip: ClipRegion): number {
 	const displayDurationMs = Math.max(0, clip.endMs - clip.startMs);
 	const speed = Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
-	return Math.round(getClipSourceStartMs(clip) + displayDurationMs * speed);
+	const start = getClipSourceStartMs(clip);
+	// Trims and splits may copy a stale out-point. Only honor it if it still
+	// projects to this exact display duration.
+	const end = clip.sourceEndMs;
+	if (
+		end !== undefined &&
+		Number.isSafeInteger(end) &&
+		end > start &&
+		end <= (clip.sourceMaxMs ?? Infinity) &&
+		Math.max(1, Math.round((end - start) / speed)) === displayDurationMs
+	)
+		return end;
+	return Math.round(start + displayDurationMs * speed);
 }
 
 export function getTimelineDurationMs(clips: ClipRegion[], sourceDurationMs: number): number {
@@ -621,6 +635,7 @@ export function getDefaultCaptionFontFamily() {
 }
 
 export interface AnnotationRegion {
+	motion?: import("./annotationMotion").AnnotationMotion;
 	id: string;
 	startMs: number;
 	endMs: number;
@@ -737,7 +752,16 @@ export function getAudioRegionEarliestStartMs(
 	return Math.max(0, region.startMs - (region.sourceStartMs ?? 0));
 }
 
+export interface CaptionVariant {
+	language: string;
+	text: string;
+	words?: CaptionCueWord[];
+}
+
 export interface CaptionCue {
+	/** Active text and words render normally. Inactive languages stay on the source cue. */
+	language?: string;
+	alternates?: CaptionVariant[];
 	id: string;
 	startMs: number;
 	endMs: number;

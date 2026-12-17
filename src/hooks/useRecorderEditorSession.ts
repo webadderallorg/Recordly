@@ -1,6 +1,7 @@
 import { useCallback, useRef } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
+import { agentCaptureFinished } from "./agentCapture";
 import type { RecorderCoreContext } from "./recorderContext";
 export function useRecorderEditorSession(
 	context: Pick<
@@ -135,6 +136,7 @@ export function useRecorderEditorSession(
 				}
 			}
 
+			agentCaptureFinished(videoPath);
 			setFinalizing(false);
 			if (await loadingEditorOpen.current) await window.electronAPI.finishRecordingEditor();
 			else await window.electronAPI.switchToEditor();

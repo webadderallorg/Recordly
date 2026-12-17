@@ -1,10 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
-
 import { queueProjectWrite } from "./atomicSave";
+import { withProjectAccess } from "./projectAccess";
 
-type ProjectSidecar = string | string[] | { paths: string[]; kind: "preview" };
+type ProjectSidecar = string | string[] | { paths: string[]; kind: "preview" | "checkpoint" };
 
 function sidecarGroup(value: ProjectSidecar) {
 	return typeof value === "string"
@@ -35,7 +35,9 @@ export async function renameLibraryProject(
 	if (target === source) return target;
 	// A concurrent autosave replaces the source atomically. Keep its timestamp,
 	// contents and removal in the same queue as those replacements.
-	return queueProjectWrite(source, () => moveProject(source, target, sidecars));
+	return queueProjectWrite(source, () =>
+		withProjectAccess("rename", target, () => moveProject(source, target, sidecars)),
+	);
 }
 
 async function moveProject(
@@ -46,6 +48,7 @@ async function moveProject(
 	// Exclusive creation prevents a rename from overwriting another project.
 	const copiedMtime = await linkOrCopyExclusive(source, target);
 	const copied: string[] = [];
+	let checkpoint: { from: string; to: string } | undefined;
 	try {
 		// Preview freshness compares the document and thumbnail timestamps.
 		if (copiedMtime !== undefined) await fs.utimes(target, new Date(), copiedMtime / 1000);
@@ -78,6 +81,11 @@ async function moveProject(
 					if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 				}
 			}
+			if (next[i].kind === "checkpoint") {
+				// Exclusive creation proved the destination had no live project.
+				// Detach any orphan identity without deleting its checkpoint data.
+				await fs.rm(next[i].paths[0], { force: true });
+			}
 			if (previous[i].kind === "preview" && next[i].kind === "preview") {
 				// The primary target was absent before exclusive creation. Its old previews
 				// are orphaned caches; unlink them without following possible symlinks.
@@ -85,12 +93,25 @@ async function moveProject(
 			}
 			if (!existing) continue;
 			await fs.mkdir(path.dirname(next[i].paths[0]), { recursive: true, mode: 0o700 });
+			if (next[i].kind === "checkpoint") {
+				checkpoint = { from: existing.path, to: next[i].paths[0] };
+				continue;
+			}
 			await fs.copyFile(existing.path, next[i].paths[0], fs.constants.COPYFILE_EXCL);
 			copied.push(next[i].paths[0]);
 			// Renaming must not make an obsolete cached frame appear newer than the document.
 			await fs.utimes(next[i].paths[0], new Date(), existing.modifiedAt / 1000);
 		}
-		await fs.unlink(source);
+		// Transfer identity only after all other fallible copies have completed.
+		if (checkpoint) await fs.rename(checkpoint.from, checkpoint.to);
+		try {
+			await fs.unlink(source);
+		} catch (error) {
+			if (checkpoint) {
+				await fs.rename(checkpoint.to, checkpoint.from);
+			}
+			throw error;
+		}
 	} catch (error) {
 		await Promise.all([target, ...copied].map((file) => fs.rm(file, { force: true })));
 		throw error;

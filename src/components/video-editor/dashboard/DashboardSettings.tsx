@@ -7,6 +7,7 @@ import { useI18n } from "@/contexts/I18nContext";
 import { supportsHudCaptureProtection } from "@/lib/hudCaptureProtection";
 import { SettingsRow } from "../SettingsRow";
 import { SettingsCategory, type SettingsSection, SettingsSections } from "../SettingsSections";
+import { AgentSettings } from "./AgentSettings";
 import { AppUpdateSettings } from "./AppUpdateSettings";
 import { SettingsSidebarFooter } from "./SettingsSidebarFooter";
 import { ThemeAppearancePicker } from "./ThemeAppearancePicker";
@@ -411,6 +412,7 @@ export function DashboardSettings({
 					)}
 				</SettingsCategory>
 				<SettingsCategory category="general">
+					<AgentSettings />
 					<AppUpdateSettings />
 				</SettingsCategory>
 				<SettingsCategory category="developer">

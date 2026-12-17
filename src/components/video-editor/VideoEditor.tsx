@@ -10,9 +10,11 @@ import { useEditorExportController } from "./export/useEditorExportController";
 import { useExportDimensions } from "./export/useExportDimensions";
 import { useExportSession } from "./export/useExportSession";
 import { useExportSettings } from "./export/useExportSettings";
+import { useEditorAgent } from "./hooks/useEditorAgent";
 import { useTimelineEditingController } from "./hooks/useTimelineEditingController";
 import { EditorShell } from "./layout/EditorShell";
 import { useEditorSettingsPanelProps } from "./layout/useEditorSettingsPanelProps";
+import { useRecordingLibrary } from "./library/useRecordingLibrary";
 import { useVideoEditorPresets } from "./presets/useVideoEditorPresets";
 import { useEditorProjectController } from "./project/useEditorProjectController";
 import { useProjectLibraryController } from "./project/useProjectLibraryController";
@@ -333,6 +335,35 @@ function VideoEditorContent() {
 		experimentalNvidiaCudaExport,
 		nvidiaCudaExportAvailable,
 	});
+	const library = useRecordingLibrary(project, timeline, ui, appearance);
+	useEditorAgent({
+		addVideo: library.addToTimeline,
+		importing: Boolean(library.importing),
+		controller: projectController,
+		presets,
+		playing: isPlaying,
+		open: (path) => projectController.openActions.handleOpenProjectFromLibrary(path, "agent"),
+		showPanel: (panel) => {
+			if (panel === "export") exportController.dialogActions.handleOpenExportDropdown();
+			else if (panel === "close_export") exportSession.setShowExportDropdown(false);
+			else {
+				timeline.setSelectedClipId(null);
+				timeline.setSelectedZoomId(null);
+				timeline.setSelectedAnnotationId(null);
+				setActiveEffectSection(panel);
+			}
+		},
+		path: project.currentProjectPath,
+		snapshot: projectController.snapshot.currentPersistedEditorState,
+		ready: isPreviewReady && !loading && !error,
+		busy: exportSession.isExporting || exportSession.hasPendingExportSave,
+		timeline,
+		editing,
+		motion: appearance,
+		agentExport: exportController.agentExport,
+		agentPreview: exportController.agentPreview,
+		nextLayer: nextAnnotationZIndexRef,
+	});
 	const previewAspectRatioValue = getAspectRatioValue(
 		aspectRatio,
 		(() => {
@@ -375,6 +406,7 @@ function VideoEditorContent() {
 	});
 	return (
 		<EditorShell
+			library={library}
 			t={t}
 			project={project}
 			appearance={appearance}

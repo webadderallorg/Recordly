@@ -3,7 +3,9 @@ import { realpathSync, type Stats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { app } from "electron";
+import { isLoadableProjectData } from "../../../src/shared/projectVersion";
 import type { ProjectPreviewData } from "../../../src/types/projectPreview";
+import { isAgentProjectName, readAgentProjectFile } from "../../agentProjectAccess";
 import { RECORDINGS_DIR, USER_DATA_PATH } from "../../appPaths";
 import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
 import { isSupportedLocalMediaPath } from "../../mediaTypes";
@@ -40,6 +42,8 @@ import {
 import { canonicalMediaSources } from "./canonicalMediaSources";
 import { encodeComposedThumbnail } from "./composedThumbnail";
 import { createProjectFirstFrameThumbnail } from "./firstFrameThumbnail";
+import { withProjectAccess } from "./projectAccess";
+import { projectAudioPaths } from "./projectAudioPaths";
 import { applyRelinkedProjectMedia, resolveProjectMediaSources } from "./projectMedia";
 import { hasFreshProjectThumbnail } from "./thumbnailFreshness";
 
@@ -558,33 +562,7 @@ async function isAbsentProjectsDir(projectsDir: string): Promise<boolean> {
 	}
 }
 
-export function isLoadableProjectData(projectData: unknown): projectData is {
-	version: number;
-	videoPath: string;
-	editor: Record<string, unknown>;
-	[key: string]: unknown;
-} {
-	if (!projectData || typeof projectData !== "object" || Array.isArray(projectData)) {
-		return false;
-	}
-
-	const candidate = projectData as {
-		version?: unknown;
-		projectId?: unknown;
-		videoPath?: unknown;
-		editor?: unknown;
-	};
-
-	return (
-		typeof candidate.version === "number" &&
-		(candidate.projectId === undefined || typeof candidate.projectId === "string") &&
-		typeof candidate.videoPath === "string" &&
-		candidate.videoPath.trim().length > 0 &&
-		candidate.editor != null &&
-		typeof candidate.editor === "object" &&
-		!Array.isArray(candidate.editor)
-	);
-}
+export { isLoadableProjectData };
 
 /** Read a listed project's preview without changing the active project or recording session. */
 export async function readProjectPreview(projectPath: string): Promise<ProjectPreviewData> {
@@ -614,16 +592,36 @@ export async function readProjectPreview(projectPath: string): Promise<ProjectPr
 	};
 }
 
-export async function loadProjectFromPath(projectPath: string, isCurrent = () => true) {
+export async function loadProjectFromPath(
+	projectPath: string,
+	isCurrent = () => true,
+	source?: "agent",
+) {
+	return withProjectAccess("open", projectPath, () =>
+		openProject(projectPath, isCurrent, source),
+	);
+}
+
+async function openProject(projectPath: string, isCurrent: () => boolean, source?: "agent") {
 	const normalizedPath = normalizePath(projectPath);
 	let project: unknown;
 	let recovered = false;
 	try {
-		const result = await readProjectFileWithRecovery(normalizedPath, (contents) => {
-			const parsed = parseJsonWithByteOrderMark(contents);
-			if (!isLoadableProjectData(parsed)) throw new Error("Invalid project file format");
-			return parsed;
-		});
+		if (
+			source === "agent" &&
+			(path.dirname(normalizedPath) !== normalizePath(await getProjectsDirPath()) ||
+				!isAgentProjectName(path.basename(normalizedPath)))
+		)
+			throw Error("Expected a project in the connected library.");
+		const result = await readProjectFileWithRecovery(
+			normalizedPath,
+			(contents) => {
+				const parsed = parseJsonWithByteOrderMark(contents);
+				if (!isLoadableProjectData(parsed)) throw new Error("Invalid project file format");
+				return parsed;
+			},
+			source === "agent" ? readAgentProjectFile : undefined,
+		);
 		project = result.project;
 		recovered = result.recovered;
 	} catch (error) {
@@ -659,36 +657,48 @@ export async function loadProjectFromPath(projectPath: string, isCurrent = () =>
 		};
 	}
 	const relinked = applyRelinkedProjectMedia(project, mediaSources);
-	const projectObj = project as Record<string, unknown>;
-	const editorObj = projectObj?.editor as Record<string, unknown> | undefined;
-	const audioTracks = editorObj?.audioTracks as { sourcePath?: unknown }[] | undefined;
-	const audioRegions = editorObj?.audioRegions as { audioPath?: unknown }[] | undefined;
-	const approvedProjectPaths: Array<string | null | undefined> = [
+	let approvedProjectPaths = [
 		mediaSources.videoPath,
 		mediaSources.webcamPath,
+		...projectAudioPaths(project),
 	];
-	if (Array.isArray(audioTracks)) {
-		for (const track of audioTracks) {
-			if (typeof track?.sourcePath === "string") {
-				approvedProjectPaths.push(track.sourcePath);
+	if (source === "agent") {
+		// A saved reference alone cannot authorize a new external file for an agent.
+		const roots = await Promise.all(
+			[await getRecordingsDirPath(), path.join(app.getPath("videos"), "Recordly-Media")].map(
+				(dir) => fs.realpath(dir).catch(() => null),
+			),
+		);
+		const wallpaper = (project.editor as { wallpaper?: unknown } | undefined)?.wallpaper;
+		const localWallpaper =
+			typeof wallpaper === "string" &&
+			!/^\/wallpapers\/[^/\\]+$/.test(wallpaper) &&
+			(path.isAbsolute(wallpaper) || /^file:/i.test(wallpaper));
+		if (localWallpaper) approvedProjectPaths.push(wallpaper);
+		const exact = new Set<string>();
+		for (const value of new Set(approvedProjectPaths)) {
+			if (!value) continue;
+			const file = normalizeVideoSourcePath(value);
+			const target = file && (await fs.realpath(file).catch(() => null));
+			// A missing optional track grants no access. It should not prevent inspecting
+			// the remaining footage or silently authorize a file added at that path later.
+			if (!target && value !== mediaSources.videoPath && value !== wallpaper) continue;
+			if (
+				!target ||
+				!roots.some((root) => root && isPathInsideDirectory(target, root)) ||
+				!isSupportedLocalMediaPath(target)
+			) {
+				return {
+					success: false,
+					canceled: false,
+					message: "Open this project in Recordly to approve external media.",
+				};
 			}
+			exact.add(value);
+			exact.add(target);
 		}
-	}
-	if (Array.isArray(audioRegions)) {
-		for (const region of audioRegions) {
-			if (typeof region?.audioPath === "string") {
-				approvedProjectPaths.push(region.audioPath);
-			}
-		}
-	}
-	// Deleted audio can still be restored by undo after the project is reopened.
-	const history = projectObj.history as { version?: unknown; values?: unknown } | undefined;
-	if (history?.version === 1 && Array.isArray(history.values)) {
-		for (const value of history.values) {
-			if (value && typeof value === "object" && typeof value.audioPath === "string") {
-				approvedProjectPaths.push(value.audioPath);
-			}
-		}
+		approvedProjectPaths = [...exact];
+		for (const value of exact) relinked.add(value);
 	}
 	if (!isCurrent()) return { success: false, canceled: true };
 	await rememberRecentProject(normalizedPath);

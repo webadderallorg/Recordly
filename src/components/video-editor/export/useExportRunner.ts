@@ -34,7 +34,7 @@ export function useExportRunner(input: ExportRunnerInput) {
 	const handleExport = useCallback(
 		async (
 			settings: ExportSettings,
-			options?: { destination?: "download" | "share" },
+			options?: { destination?: "download" | "share"; agentOutputPath?: string },
 		): Promise<string | undefined> => {
 			const operation = beginAppOperation("export.run");
 			const diagnostics = createExportDiagnostics(

@@ -15,12 +15,16 @@ const mocks = vi.hoisted(() => ({
 	removableSources: vi.fn(),
 	trashProjects: vi.fn(),
 	trashSources: vi.fn(),
+	removed: vi.fn(),
+	uses: vi.fn(),
 	write: vi.fn(),
+	exclusive: vi.fn(),
 	thumbnail: vi.fn(),
 	recent: vi.fn(),
 	saveRecent: vi.fn(),
 	unlink: vi.fn(),
 	rm: vi.fn(),
+	readdir: vi.fn(),
 	stat: vi.fn(),
 	readFile: vi.fn(),
 	create: vi.fn(),
@@ -28,7 +32,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({
 	app: { isPackaged: false, getPath: () => "/recordly-user", getAppPath: () => "/recordly" },
-	ipcMain: { handle: vi.fn() },
+	ipcMain: { handle: vi.fn(), on: vi.fn() },
 	BrowserWindow: {},
 	dialog: { showSaveDialog: mocks.saveDialog },
 	shell: {},
@@ -37,7 +41,11 @@ vi.mock("../../trustedRenderer", () => ({ isTrustedRenderer: () => true }));
 vi.mock("../../nativeI18n", () => ({ nativeT: (key: string) => key }));
 vi.mock("../../mediaServer", () => ({ getMediaServerBaseUrl: vi.fn(), buildMediaUrl: vi.fn() }));
 vi.mock("node:fs/promises", () => ({
+	unlink: mocks.unlink,
+	lstat: vi.fn().mockRejectedValue({ code: "ENOENT" }),
 	default: {
+		readdir: mocks.readdir,
+		writeFile: vi.fn(async () => {}),
 		stat: mocks.stat,
 		readFile: mocks.readFile,
 		realpath: vi.fn(async (value: string) => value),
@@ -45,7 +53,13 @@ vi.mock("node:fs/promises", () => ({
 		rm: mocks.rm,
 	},
 }));
+vi.mock("../project/projectAccess", () => ({
+	withStableProjectNames: (task: () => Promise<unknown>) => task(),
+	withProjectAccess: (_operation: string, _file: string, task: () => Promise<unknown>) => task(),
+}));
 vi.mock("../project/atomicSave", () => ({
+	queueProjectWrite: (_path: string, work: () => Promise<unknown>) => work(),
+	createProjectFileExclusively: mocks.exclusive,
 	writeProjectFileAtomically: mocks.write,
 	getProjectBackupPath: (value: string) => `${value}.backup`,
 	getProjectBackupPaths: (value: string) => [`${value}.backup`, `${value}.bak`],
@@ -67,12 +81,12 @@ vi.mock("../project/libraryDeletion", () => ({
 	prepareLibraryDeletion: mocks.prepareDeletion,
 	protectedLibrarySources: mocks.protectedSources,
 	removableLibrarySources: mocks.removableSources,
-	recordingUsesSources: vi.fn(),
+	recordingUsesSources: mocks.uses,
 }));
 vi.mock("../project/trashProjects", () => ({ trashLibraryProjects: mocks.trashProjects }));
 vi.mock("../recording/library", () => ({
 	listRecordings: vi.fn(),
-	setRecordingsRemoved: vi.fn(),
+	setRecordingsRemoved: mocks.removed,
 	trashRecordingSources: mocks.trashSources,
 }));
 
@@ -95,12 +109,14 @@ function deferred<T>() {
 }
 beforeEach(() => {
 	vi.clearAllMocks();
+	mocks.readdir.mockResolvedValue([]);
 	mocks.stat.mockReset().mockRejectedValue({ code: "ENOENT" });
 	mocks.readFile.mockReset();
 	mocks.unlink.mockResolvedValue(undefined);
 	mocks.rm.mockResolvedValue(undefined);
 	mocks.getProjectsDir.mockReset().mockResolvedValue(projectsDirectory);
 	mocks.write.mockReset().mockResolvedValue(undefined);
+	mocks.exclusive.mockReset().mockImplementation(mocks.write);
 	mocks.thumbnail.mockReset().mockResolvedValue(undefined);
 	mocks.recent.mockReset().mockResolvedValue(undefined);
 	mocks.create.mockReset().mockResolvedValue(path.resolve("/projects/Untitled Project.recordly"));
@@ -158,6 +174,52 @@ it.each([
 	expect(mocks.write).toHaveBeenCalledExactlyOnceWith(target, expect.any(String));
 	expect(mocks.recent).toHaveBeenCalledWith(target);
 	expect(mocks.thumbnail).toHaveBeenCalled();
+});
+
+it("rejects a primary collision even without a checkpoint sidecar", async () => {
+	mocks.exclusive.mockRejectedValueOnce(Object.assign(Error("exists"), { code: "EEXIST" }));
+	mocks.readFile.mockResolvedValue(JSON.stringify(project));
+	const result = await handlers.get("save-project-file-named")!(
+		event,
+		project,
+		"Saved",
+		null,
+		"rename",
+	);
+	expect(result.success).toBe(false);
+	expect(result.message).toContain("inspect both projects");
+	expect(mocks.rm).not.toHaveBeenCalled();
+	expect(mocks.exclusive).toHaveBeenCalledExactlyOnceWith(savedProjectPath, expect.any(String));
+	expect(mocks.write).not.toHaveBeenCalled();
+	expect(mocks.unlink).not.toHaveBeenCalled();
+});
+it("does not write a same-ID copy with independent checkpoint history", async () => {
+	mocks.exclusive.mockRejectedValueOnce(Object.assign(Error("exists"), { code: "EEXIST" }));
+	mocks.readFile.mockResolvedValue(JSON.stringify(project));
+	const result = await handlers.get("save-project-file-named")!(
+		event,
+		project,
+		"Saved",
+		null,
+		"rename",
+	);
+	expect(result.success).toBe(false);
+	expect(mocks.write).not.toHaveBeenCalled();
+	expect(mocks.unlink).not.toHaveBeenCalled();
+});
+it("detaches an orphan checkpoint only after claiming a vacant name", async () => {
+	const result = await handlers.get("save-project-file-named")!(
+		event,
+		project,
+		"Saved",
+		null,
+		"rename",
+	);
+	expect(result.success).toBe(true);
+	expect(mocks.rm).toHaveBeenCalledWith(savedProjectPath + ".backup.checkpoint-id", {
+		force: true,
+	});
+	expect(mocks.exclusive).toHaveBeenCalledBefore(mocks.rm);
 });
 
 it("adopts a renamed project when retiring its previous history entry fails", async () => {
@@ -305,6 +367,76 @@ it("invalidates a pending save as soon as the same recording starts loading agai
 	expect(await saving).toMatchObject({ success: true });
 	expect(currentProjectPath).toBe(projectAPath);
 	expect(mocks.unlink).not.toHaveBeenCalled();
+});
+
+it("checks recording ownership before staging Remove but always allows Undo", async () => {
+	const remove = handlers.get("set-recordings-removed")!;
+	const files = ["/recordings/video.mp4"];
+	mocks.protectedSources.mockResolvedValue(new Set(files));
+	mocks.removed.mockImplementationOnce((_paths, _removed, isProtected) => {
+		if (isProtected("/recordings/video.mic.wav")) throw Error("protected");
+	});
+	mocks.uses.mockReturnValueOnce(true);
+	expect(await remove(event, files, true)).toMatchObject({ success: false });
+	expect(mocks.uses).toHaveBeenCalledWith("/recordings/video.mic.wav", new Set(files));
+	expect(await remove(event, files, true)).toMatchObject({ success: true });
+	expect(await remove(event, files, false)).toMatchObject({ success: true });
+	expect(mocks.protectedSources).toHaveBeenCalledTimes(2);
+	expect(mocks.removed).toHaveBeenLastCalledWith(files, false);
+});
+
+it("retries transient deletion marker cleanup without repeating removal", async () => {
+	vi.useFakeTimers();
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		mocks.rm.mockRejectedValueOnce(Error("busy"));
+		const remove = handlers.get("set-recordings-removed")!;
+		expect(await remove(event, ["/recordings/take.mp4"], true)).toMatchObject({
+			success: true,
+		});
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(mocks.rm).toHaveBeenCalledTimes(2);
+		expect(mocks.rm.mock.calls[0]).toEqual(mocks.rm.mock.calls[1]);
+		expect(mocks.removed).toHaveBeenCalledOnce();
+	} finally {
+		warn.mockRestore();
+		vi.useRealTimers();
+	}
+});
+
+it("keeps source media while an MCP copy is publishing after Trash", async () => {
+	const source = "/recordings/take.mp4";
+	mocks.prepareDeletion.mockResolvedValue({
+		preservedSources: [],
+		sourceOwners: { [source]: [projectAPath] },
+	});
+	mocks.trashProjects.mockResolvedValue({ deleted: [projectAPath], errors: [] });
+	mocks.readdir.mockResolvedValueOnce([
+		`.recordly-write-${process.pid}-a24e2910-4dc8-417a-947b-c4e8ef7813d2.tmp`,
+	]);
+	const result = await handlers.get("trash-project-files")!(event, [projectAPath], {
+		includeSources: true,
+	});
+	expect(result).toMatchObject({
+		success: false,
+		deleted: [projectAPath],
+		sourcesKept: [source],
+	});
+	expect(mocks.trashSources).not.toHaveBeenCalled();
+});
+
+it("rolls back the new name if orphan cleanup fails", async () => {
+	mocks.rm.mockRejectedValueOnce(new Error("unavailable"));
+	const result = await handlers.get("save-project-file-named")!(
+		event,
+		project,
+		"Saved",
+		null,
+		"rename",
+	);
+	expect(result.success).toBe(false);
+	expect(mocks.unlink).toHaveBeenCalledExactlyOnceWith(savedProjectPath);
+	expect(currentProjectPath).toBe(projectAPath);
 });
 
 it("counts a newly protected source once when another media deletion fails", async () => {

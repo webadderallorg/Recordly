@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 
 const pendingWrites = new Map<string, Promise<unknown>>();
 const PROJECT_IDENTITY_TIMEOUT_MS = 5000;
@@ -70,13 +71,16 @@ function contentHash(contents: string): string {
 export async function readProjectFileWithRecovery<T>(
 	projectPath: string,
 	parse: (contents: string) => T,
+	readRegularFile?: (file: string) => Promise<string>,
 ): Promise<{ project: T; recovered: boolean; contents: string; primaryHash: string | null }> {
 	return queueProjectWrite(projectPath, async () => {
 		const key = await getProjectStorageKey(projectPath);
 		let primary: string | null = null;
 		let primaryError: unknown;
 		try {
-			primary = await fs.readFile(projectPath, "utf-8");
+			primary = readRegularFile
+				? await readRegularFile(projectPath)
+				: await fs.readFile(projectPath, "utf-8");
 			const project = parse(primary);
 			recoveredGenerations.delete(key);
 			return {
@@ -86,6 +90,9 @@ export async function readProjectFileWithRecovery<T>(
 				primaryHash: contentHash(primary),
 			};
 		} catch (error) {
+			// Restricted opens require a readable regular primary. Recovery
+			// remains available for malformed contents, never for a rejected path.
+			if (readRegularFile && primary === null) throw error;
 			primaryError = error;
 			// Never bypass filesystem access failures by opening another path.
 			const code = (error as NodeJS.ErrnoException).code;
@@ -93,7 +100,9 @@ export async function readProjectFileWithRecovery<T>(
 		}
 		for (const backupPath of await getProjectBackupPaths(projectPath)) {
 			try {
-				const contents = await fs.readFile(backupPath, "utf-8");
+				const contents = readRegularFile
+					? await readRegularFile(backupPath)
+					: await fs.readFile(backupPath, "utf-8");
 				const project = parse(contents);
 				recoveredGenerations.set(key, {
 					primaryHash: primary === null ? null : contentHash(primary),
@@ -369,6 +378,32 @@ async function commitProjectFile(projectPath: string, contents: string): Promise
 	}
 }
 
+// Named renames must never replace a copy that appeared after the name check.
+export function createProjectFileExclusively(projectPath: string, contents: string) {
+	return queueProjectWrite(projectPath, async () => {
+		const folder = path.dirname(projectPath);
+		const temporary = createTemporaryPath(folder, "project");
+		try {
+			await writeSyncedTemporaryFile(temporary, contents, 0o600);
+			const copied = await linkOrCopyExclusive(temporary, projectPath);
+			// A hard link publishes the already synced inode. A copied fallback has its own data.
+			if (copied !== undefined) {
+				const handle = await fs.open(projectPath, "r+");
+				try {
+					await handle.sync();
+				} finally {
+					await handle.close();
+				}
+			}
+			await syncParentDirectory(folder);
+		} finally {
+			await fs
+				.rm(temporary, { force: true })
+				.catch((error) => console.warn("Could not retire project staging file", error));
+		}
+	});
+}
+
 export async function writeProjectFileAtomically(
 	projectPath: string,
 	contents: string,
@@ -405,17 +440,12 @@ export async function updateProjectFileAtomically(
 	});
 }
 
-export async function queueProjectWrite<T>(
-	projectPath: string,
-	write: () => Promise<T>,
-): Promise<T> {
-	// Start identity resolution in parallel, and handle rejection immediately even
-	// when an earlier admission is still waiting for its filesystem result.
+export function boundedProjectIdentity(lookup: Promise<string>) {
 	let identityTimeout: ReturnType<typeof setTimeout> | undefined;
 	// Race the identity itself, not just the returned save promise: a timed-out
 	// lookup must release admission and must never enqueue a late write.
-	const identity = Promise.race([
-		getProjectStorageKey(projectPath),
+	return Promise.race([
+		lookup,
 		new Promise<never>((_, reject) => {
 			identityTimeout = setTimeout(
 				() =>
@@ -428,15 +458,17 @@ export async function queueProjectWrite<T>(
 			);
 			identityTimeout.unref?.();
 		}),
-	]).then(
-		(key) => {
-			clearTimeout(identityTimeout);
-			return { key };
-		},
-		(error: unknown) => {
-			clearTimeout(identityTimeout);
-			return { error };
-		},
+	]).finally(() => clearTimeout(identityTimeout));
+}
+export async function queueProjectWrite<T>(
+	projectPath: string,
+	write: () => Promise<T>,
+): Promise<T> {
+	// Start identity resolution in parallel, and handle rejection immediately even
+	// when an earlier admission is still waiting for its filesystem result.
+	const identity = boundedProjectIdentity(getProjectStorageKey(projectPath)).then(
+		(key) => ({ key }),
+		(error: unknown) => ({ error }),
 	);
 	const admission = pendingIdentityAdmissions.then(async () => {
 		const resolved = await identity;

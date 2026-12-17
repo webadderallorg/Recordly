@@ -71,6 +71,15 @@ afterEach(async () => {
 	await fs.rm(state.root, { recursive: true, force: true });
 });
 
+it("keeps the entire removal batch when only a companion track is protected", async () => {
+	const files = ["a.mp4", "b.mp4", "b.mic.wav"].map((name) => path.join(state.root, name));
+	for (const file of files) await fs.writeFile(file, "media");
+	await expect(
+		setRecordingsRemoved(files.slice(0, 2), true, (file) => file === files[2]),
+	).rejects.toThrow(/still used/);
+	for (const file of files) expect(await fs.readFile(file, "utf8")).toBe("media");
+});
+
 it("lists recordings, moves recordings and their companions to Trash with reversible removals, and excludes companion media and symlinks", async () => {
 	const first = path.join(state.root, "recording-old.mp4");
 	const second = path.join(state.root, "recording-new.mov");

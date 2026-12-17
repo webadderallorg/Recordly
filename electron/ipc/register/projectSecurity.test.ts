@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({
 	app: { isPackaged: false, getPath: () => "/recordly-user", getAppPath: () => "/recordly" },
-	ipcMain: { handle: vi.fn() },
+	ipcMain: { handle: vi.fn(), on: vi.fn() },
 	BrowserWindow: { getAllWindows: () => [] },
 	dialog: { showOpenDialog: mocks.chooseDirectory },
 	shell: {},
@@ -51,6 +51,7 @@ const frame = { url: "http://127.0.0.1:43820/?windowType=editor" };
 const trusted = { sender: { mainFrame: frame }, senderFrame: frame } as Electron.IpcMainInvokeEvent;
 beforeEach(() => {
 	vi.mocked(ipcMain.handle).mockClear();
+	vi.mocked(ipcMain.on).mockClear();
 	mocks.resolve.mockReset().mockResolvedValue("/approved/video.mp4");
 	mocks.buildUrl.mockReset().mockReturnValue("http://127.0.0.1:43822/video?token=capability");
 	mocks.remember.mockClear();
@@ -157,4 +158,30 @@ it("mints media capabilities only for a trusted document and approved canonical 
 	expect(await getUrl(trusted, "/private/file.txt")).toEqual({ success: false });
 	expect(await getUrl(trusted, {})).toEqual({ success: false });
 	expect(mocks.buildUrl).not.toHaveBeenCalled();
+});
+
+it("keeps abandoned restores inert and accepts a prepared session only in its original context", async () => {
+	const open = handlers.get("set-current-video-path")!;
+	const prepare = handlers.get("prepare-checkpoint-media")!;
+	const listener = vi
+		.mocked(ipcMain.on)
+		.mock.calls.find(([channel]) => channel === "commit-checkpoint-media")![1];
+	const commit = (token: string) => {
+		const event = { ...trusted, returnValue: undefined };
+		listener(event, token);
+		return event.returnValue;
+	};
+	const session = handlers.get("get-current-recording-session")!;
+	await open(trusted, "/before.mp4");
+	const first = await prepare(trusted, { videoPath: "/approved/video.mp4" });
+	expect(first.success).toBe(true);
+	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/before.mp4" } });
+	await open(trusted, "/newer.mp4");
+	expect(commit(first.token)).toBe(false);
+	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/newer.mp4" } });
+	const second = await prepare(trusted, { videoPath: "/approved/video.mp4" });
+	expect(commit(second.token)).toBe(true);
+	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/approved/video.mp4" } });
+	expect(commit(second.token)).toBe(false);
+	expect(mocks.persistSession).not.toHaveBeenCalled();
 });

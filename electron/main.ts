@@ -16,6 +16,7 @@ import {
 	Tray,
 } from "electron";
 import { hasCompletedOnboarding } from "../src/shared/onboarding";
+import { isDemoSession } from "./agentDemo";
 import { activateFromDesktopIcon } from "./appActivation";
 import { createAppLinkRelay, findActivationLink, shouldForwardPlainLaunch } from "./appLinkRelay";
 import { initializeInstanceSession, RECORDINGS_DIR } from "./appPaths";
@@ -29,6 +30,7 @@ import {
 	setDesktopPresenceRecording,
 	stopRecordingFromDesktopIcon,
 } from "./desktopPresence";
+import { registerEditorAgent } from "./editorAgent";
 import {
 	captureEditorMenuTarget,
 	createEditorCommandMenus,
@@ -172,7 +174,7 @@ for (const gpuSwitch of getGpuBlocklistOverrideSwitches()) {
 }
 
 app.on("web-contents-created", (_event, contents) => {
-	if (!shouldHardenWebContentsType(contents.getType())) {
+	if (isDemoSession(contents.session) || !shouldHardenWebContentsType(contents.getType())) {
 		return;
 	}
 
@@ -1173,7 +1175,7 @@ function updateTrayMenu(recording: boolean = false) {
 	}
 }
 
-function createEditorWindowWrapper() {
+function createEditorWindowWrapper(inactive = false, background = false) {
 	cancelHiddenHudRestoreOnActivation();
 	const existingEditorWindow = getExistingEditorWindow();
 	if (existingEditorWindow) {
@@ -1215,7 +1217,7 @@ function createEditorWindowWrapper() {
 			mainWindow = null;
 		}
 	}
-	const editorWindow = createEditorWindow();
+	const editorWindow = createEditorWindow(inactive, background);
 	mainWindow = editorWindow;
 	editorHasUnsavedChanges = false;
 
@@ -1496,6 +1498,25 @@ app.whenReady().then(async () => {
 		}),
 	]);
 
+	registerEditorAgent(
+		getExistingEditorWindow,
+		(background) => {
+			if (desktopRecordingActive || getOnboardingWindow() || isCreatingEditorWindow)
+				return null;
+			return createEditorWindowWrapper(true, background);
+		},
+		(editor) => {
+			if (
+				editorHasUnsavedChanges ||
+				desktopRecordingActive ||
+				exportingRenderers.size > 0 ||
+				editor !== getExistingEditorWindow()
+			)
+				return false;
+			closeEditorWindowToHud(editor);
+			return true;
+		},
+	);
 	registerIpcHandlers(
 		() => {
 			if (getOnboardingWindow()) focusOnboardingWindow();

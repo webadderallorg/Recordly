@@ -78,6 +78,10 @@ export function getCursorPressIntervals(samples: CursorTelemetryPoint[], recordi
 	}));
 }
 
+export function getLatestCursorPress(samples: CursorTelemetryPoint[], timeMs: number) {
+	return latestPress(pressIndex(samples).presses, timeMs)?.down;
+}
+
 export function getCursorPressState(
 	samples: CursorTelemetryPoint[],
 	timeMs: number,

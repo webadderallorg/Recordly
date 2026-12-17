@@ -87,8 +87,23 @@ export function normalizeProjectCursorMotion(
 		DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS,
 	);
 
-	const normalizedMotionPreset =
-		CURSOR_MOTION_PRESETS[resolveCursorMotionPresetId(normalizedMotionValues)];
+	// A recorded path may already be eased. Preserve an explicit zero across
+	// reloads without letting either independent switch change the zoom preset.
+	const bounceOff = editor.cursorClickBounce === 0;
+	const smoothingOff = editor.cursorSmoothing === 0;
+	const preset =
+		CURSOR_MOTION_PRESETS[
+			resolveCursorMotionPresetId({
+				...normalizedMotionValues,
+				...(bounceOff && { cursorClickBounce: DEFAULT_MOTION_PRESET.cursorClickBounce }),
+				...(smoothingOff && { cursorSmoothing: DEFAULT_MOTION_PRESET.cursorSmoothing }),
+			})
+		];
+	const normalizedMotionPreset = {
+		...preset,
+		...(bounceOff && { cursorClickBounce: 0 }),
+		...(smoothingOff && { cursorSmoothing: 0 }),
+	};
 	return {
 		normalizedCursorStyle,
 		normalizedCursorClickEffectScale,

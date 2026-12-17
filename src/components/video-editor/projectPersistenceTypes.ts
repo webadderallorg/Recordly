@@ -81,7 +81,7 @@ export interface ProjectEditorState {
 }
 
 export interface EditorProjectData {
-	version: number;
+	version: number | "3";
 	projectId?: string;
 	videoPath: string;
 	editor: Partial<ProjectEditorState>;

@@ -119,13 +119,21 @@ async function importedPackages(projectDir, metadata) {
 
 async function packageNotices(projectDir, outputDir, metadata) {
 	const queue = [];
-	for (const name of await importedPackages(projectDir, metadata)) {
-		const directory = await findPackage(name, projectDir);
-		if (!directory)
-			throw new Error(
-				`Cannot prepare distribution notices: package ${name} is not installed.`,
-			);
-		queue.push(directory);
+	// The bundled stdio service has its own lockfile and dependency tree.
+	const mcpDir = path.join(projectDir, "services/recordly-mcp");
+	const mcp = JSON.parse(await readFile(path.join(mcpDir, "package.json"), "utf8"));
+	for (const [base, names] of [
+		[projectDir, await importedPackages(projectDir, metadata)],
+		[mcpDir, Object.keys(mcp.dependencies)],
+	]) {
+		for (const name of names) {
+			const directory = await findPackage(name, base);
+			if (!directory)
+				throw new Error(
+					`Cannot prepare distribution notices: package ${name} is not installed.`,
+				);
+			queue.push(directory);
+		}
 	}
 	const visited = new Set();
 	const records = [];
