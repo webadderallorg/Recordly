@@ -1,6 +1,8 @@
 # Recordly project editing with MCP
 
-Run this local stdio server on the computer that holds the projects. It works with saved Recordly v2 and v3 projects up to 32 MiB. Projects with alternate captions, language metadata, exact clip endpoints or overlay motion use v3 so older editors cannot overwrite them and discard those edits. Save any open edits in Recordly first.
+Run this local stdio server on the computer that holds the projects. It works with saved Recordly v2 and v3 projects up to 32 MiB. Projects with alternate captions, language metadata, exact clip endpoints or overlay motion use v3. Save any open edits in Recordly first.
+
+**Before downgrading**, close Recordly and back up your projects and media. Open only a separate, known-compatible copy in an older editor. It can reject a v3 project, recover a previous version at the same path and overwrite the newer edits when you save. See the [rollback guide](../../docs/beta-upgrade.md).
 
 ## Connect from Settings
 
