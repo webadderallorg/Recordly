@@ -400,7 +400,12 @@ export function createWaylandButtonRouter(
 	>();
 	// A touch is recognized only on lift. Prefer an already recorded
 	// physical click if it overlapped a touch completed in a later batch.
-	const lastRelease = new Map<PointerButton, number>();
+	const recent: Array<{ button: PointerButton; start: number; end: number }> = [];
+	const remember = (button: PointerButton, start: number, end: number) => {
+		recent.push({ button, start, end });
+		// Bound the history even during a long recording with a stalled reader.
+		if (recent.length > 128) recent.shift();
+	};
 	const dispatch = (device: string, button: PointerButton, pressed: boolean, eventMs: number) => {
 		if (stopped()) return;
 		const owners = held.get(button);
@@ -411,13 +416,13 @@ export function createWaylandButtonRouter(
 			current.latestRelease = Math.max(current.latestRelease, eventMs);
 			if (!current.devices.size) {
 				held.delete(button);
-				lastRelease.set(button, current.latestRelease);
+				remember(button, current.down, current.latestRelease);
 				handlers.onButton(button, false, current.latestRelease, current.down);
 			}
 			return;
 		}
 		if (!handlers.isCurrentPress(eventMs)) return;
-		if (device.endsWith(":tap") && eventMs < (lastRelease.get(button) ?? 0)) return;
+
 		if (current) {
 			if (handlers.canJoinPress?.() !== false) current.devices.add(device);
 			return;
@@ -427,8 +432,13 @@ export function createWaylandButtonRouter(
 	};
 	// Drain all devices together. A slow read must not reorder a batch
 	// according to libuv callback order.
-	const pending: Array<{ device: string; button: PointerButton; pressed: boolean; ms: number }> =
-		[];
+	const pending: Array<{
+		device: string;
+		button: PointerButton;
+		pressed: boolean;
+		ms: number;
+		tapEnd?: number;
+	}> = [];
 	return {
 		device:
 			(id: string) =>
@@ -437,16 +447,40 @@ export function createWaylandButtonRouter(
 				if (event.kind === "button")
 					pending.push({ device: id, button, pressed: event.pressed, ms });
 				else {
+					if (
+						recent.some(
+							(click) =>
+								click.button === button && ms < click.end && end > click.start,
+						)
+					)
+						return;
 					const device = id + ":tap";
 					pending.push(
-						{ device, button, pressed: true, ms },
+						{ device, button, pressed: true, ms, tapEnd: end },
 						{ device, button, pressed: false, ms: end },
 					);
 				}
 			},
 		flush: () => {
 			const events = pending.splice(0).sort((a, b) => a.ms - b.ms);
-			for (const e of events) dispatch(e.device, e.button, e.pressed, e.ms);
+			for (const e of events) {
+				const owner = held.get(e.button);
+				// A late, completed tap can predate a still-held physical press.
+				// Record its pair without disturbing the newer press.
+				if (e.tapEnd !== undefined && owner && e.tapEnd <= owner.down) {
+					if (
+						!stopped() &&
+						handlers.isCurrentPress(e.ms) &&
+						handlers.onButton(e.button, true, e.ms, e.ms) &&
+						!stopped()
+					) {
+						remember(e.button, e.ms, e.tapEnd);
+						handlers.onButton(e.button, false, e.tapEnd, e.ms);
+					}
+					continue;
+				}
+				dispatch(e.device, e.button, e.pressed, e.ms);
+			}
 		},
 	};
 }

@@ -372,3 +372,26 @@ it("does not replay a touch over a physical click from a previous batch", () => 
 		[1, false, 175, 150],
 	]);
 });
+
+it.each([
+	true,
+	false,
+])("retains a delayed earlier tap when the newer mouse press is closed=%s", (closed) => {
+	const onButton = vi.fn(() => true);
+	const { device, flush } = createWaylandButtonRouter(
+		{ onButton, isCurrentPress: () => true },
+		() => false,
+	);
+	const mouse = device("mouse");
+	mouse({ kind: "button", button: 1, pressed: true }, 150);
+	if (closed) mouse({ kind: "button", button: 1, pressed: false }, 175);
+	flush();
+	device("pad")({ kind: "tap", button: 1 }, 50, 100);
+	flush();
+	if (!closed) mouse({ kind: "button", button: 1, pressed: false }, 175);
+	flush();
+	expect(onButton.mock.calls).toHaveLength(4);
+	expect(onButton).toHaveBeenCalledWith(1, true, 50, 50);
+	expect(onButton).toHaveBeenCalledWith(1, false, 100, 50);
+	expect(onButton).toHaveBeenCalledWith(1, false, 175, 150);
+});
