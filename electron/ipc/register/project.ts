@@ -6,6 +6,7 @@ import { BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { RECORDINGS_DIR } from "../../appPaths";
 import { buildMediaUrl, getMediaServerBaseUrl, inspectMediaPreview } from "../../mediaServer";
 import { nativeT } from "../../nativeI18n";
+import { recordingEditorLoading } from "../../recordingEditorLoading";
 import { isTrustedRenderer } from "../../trustedRenderer";
 import { LEGACY_PROJECT_FILE_EXTENSIONS, PROJECT_FILE_EXTENSION } from "../constants";
 import { getProjectBackupPaths, writeProjectFileAtomically } from "../project/atomicSave";
@@ -1156,7 +1157,7 @@ export function registerProjectHandlers() {
 	handle(
 		"set-current-video-path",
 		async (
-			_,
+			event,
 			path: string,
 			options?: {
 				preserveProjectPath?: boolean;
@@ -1164,10 +1165,19 @@ export function registerProjectHandlers() {
 				captureSourceKind?: RecordingSessionData["captureSourceKind"];
 			},
 		) => {
-			setCurrentVideoPath(normalizeVideoSourcePath(path) ?? path);
-			approveUserPath(currentVideoPath);
-			const resolvedSession = (await resolveRecordingSession(currentVideoPath)) ?? {
-				videoPath: currentVideoPath!,
+			const videoPath = normalizeVideoSourcePath(path) ?? path;
+			// A busy editor keeps its media permissions and session. Persist the new
+			// recording separately for the HUD's folder reveal.
+			const blocked = recordingEditorLoading.stageBlockedRecording(
+				event.sender.id,
+				videoPath,
+			);
+			if (!blocked) {
+				setCurrentVideoPath(videoPath);
+				approveUserPath(videoPath);
+			}
+			const resolvedSession = (await resolveRecordingSession(videoPath)) ?? {
+				videoPath,
 				webcamPath: null,
 				timeOffsetMs: 0,
 			};
@@ -1182,18 +1192,19 @@ export function registerProjectHandlers() {
 					resolvedSession.captureSourceKind,
 			};
 
-			setCurrentRecordingSession(nextSession);
-			if (options?.preserveProjectPath) {
-				// Project loading already approved its audio, including undo/redo media.
-				await rememberApprovedLocalReadPath(resolvedSession.videoPath);
-				await rememberApprovedLocalReadPath(resolvedSession.webcamPath);
-			} else {
-				await replaceApprovedSessionLocalReadPaths([
-					resolvedSession.videoPath,
-					resolvedSession.webcamPath,
-				]);
+			if (!blocked) {
+				setCurrentRecordingSession(nextSession);
+				if (options?.preserveProjectPath) {
+					// Project loading already approved its audio, including undo/redo media.
+					await rememberApprovedLocalReadPath(resolvedSession.videoPath);
+					await rememberApprovedLocalReadPath(resolvedSession.webcamPath);
+				} else {
+					await replaceApprovedSessionLocalReadPaths([
+						resolvedSession.videoPath,
+						resolvedSession.webcamPath,
+					]);
+				}
 			}
-
 			if (
 				nextSession.webcamPath ||
 				nextSession.captureSourceKind !== resolvedSession.captureSourceKind
@@ -1201,6 +1212,7 @@ export function registerProjectHandlers() {
 				await persistRecordingSessionManifest(nextSession);
 			}
 
+			if (blocked) return { success: true, webcamPath: nextSession.webcamPath ?? null };
 			if (!options?.preserveProjectPath) {
 				setCurrentProjectPath(null);
 			}
@@ -1218,7 +1230,7 @@ export function registerProjectHandlers() {
 	handle(
 		"set-current-recording-session",
 		async (
-			_,
+			event,
 			session: {
 				videoPath: string;
 				webcamPath?: string | null;
@@ -1234,8 +1246,7 @@ export function registerProjectHandlers() {
 				currentRecordingSession?.videoPath === normalizedVideoPath
 					? currentRecordingSession.captureSourceKind
 					: undefined;
-			setCurrentVideoPath(normalizedVideoPath);
-			setCurrentRecordingSession({
+			const nextSession: RecordingSessionData = {
 				videoPath: normalizedVideoPath,
 				webcamPath: normalizeVideoSourcePath(session.webcamPath ?? null),
 				timeOffsetMs: normalizeRecordingTimeOffsetMs(session.timeOffsetMs),
@@ -1243,7 +1254,15 @@ export function registerProjectHandlers() {
 				captureSourceKind:
 					normalizeCaptureSourceKind(session.captureSourceKind) ??
 					previousCaptureSourceKind,
-			});
+			};
+			if (
+				recordingEditorLoading.stageBlockedRecording(event.sender.id, normalizedVideoPath)
+			) {
+				await persistRecordingSessionManifest(nextSession);
+				return { success: true };
+			}
+			setCurrentVideoPath(normalizedVideoPath);
+			setCurrentRecordingSession(nextSession);
 			await rememberApprovedLocalReadPath(currentRecordingSession!.videoPath);
 			await rememberApprovedLocalReadPath(currentRecordingSession!.webcamPath);
 			if (!options?.preserveProjectPath) {

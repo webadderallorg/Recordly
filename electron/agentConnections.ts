@@ -4,6 +4,7 @@ import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import path from "node:path";
 import { isDeepStrictEqual, promisify } from "node:util";
 import { app, safeStorage } from "electron";
+import JSON5 from "json5";
 import { applyEdits, modify, type ParseError, parse as parseJsonc } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
 import { permissionsForScope } from "../services/recordly-mcp/permissions.mjs";
@@ -62,11 +63,25 @@ async function replace(file: string, original: string, next: string) {
 class ConfigConflict extends Error {}
 function jsonSettings(client: AgentClient, original: string) {
 	const errors: ParseError[] = [];
-	const document = parseJsonc(original || "{}", errors, { allowTrailingComma: true });
+	let document = parseJsonc(original || "{}", errors, { allowTrailingComma: true });
 	const invalid = () => {
 		throw new ConfigConflict("Check the syntax of your MCP settings.");
 	};
-	if (errors.length || !document || typeof document !== "object" || Array.isArray(document))
+	// Preserve comments and formatting through jsonc-parser whenever possible.
+	const useJson5 = client === "openclaw" && errors.length > 0;
+	if (useJson5) {
+		try {
+			document = JSON5.parse(original);
+		} catch {
+			invalid();
+		}
+	}
+	if (
+		(!useJson5 && errors.length) ||
+		!document ||
+		typeof document !== "object" ||
+		Array.isArray(document)
+	)
 		invalid();
 	const keys = serverPath(client, document);
 	let servers = document;
@@ -78,7 +93,7 @@ function jsonSettings(client: AgentClient, original: string) {
 		)
 			invalid();
 	}
-	return { keys, servers };
+	return { keys, servers, document, useJson5 };
 }
 function serversIn(client: AgentClient, original: string) {
 	if (client !== "codex") return jsonSettings(client, original).servers;
@@ -159,7 +174,7 @@ export function updateConfig(
 		if (!matchesLaunch(client, result, next)) return conflict();
 		return result;
 	}
-	const { keys, servers } = jsonSettings(client, original);
+	const { keys, servers, document, useJson5 } = jsonSettings(client, original);
 	if (
 		servers &&
 		"recordly" in servers &&
@@ -169,7 +184,16 @@ export function updateConfig(
 	if (!next && !servers?.recordly) return original;
 	const text = original || "{}";
 	const entry = next ? launchEntry(client, next, keys.length > 1) : undefined;
-	const result = applyEdits(text, modify(text, [...keys, "recordly"], entry, {}));
+	let result: string;
+	if (useJson5) {
+		let target = document;
+		for (const key of keys) target = target[key] ??= {};
+		if (next) target.recordly = entry;
+		else delete target.recordly;
+		result = JSON5.stringify(document, null, 2) + "\n";
+	} else {
+		result = applyEdits(text, modify(text, [...keys, "recordly"], entry, {}));
+	}
 	if (
 		next
 			? !matchesLaunch(client, result, next)
@@ -190,7 +214,11 @@ export function cliCommand(command: string, cli: string, dir: string, packaged: 
 		" @args } finally { $env:ELECTRON_RUN_AS_NODE=$prior } }"
 	);
 }
-export function agentConnections(dir: string, listen: () => Promise<void>) {
+export function agentConnections(
+	dir: string,
+	listen: () => Promise<void>,
+	onGrantsChanged?: () => void,
+) {
 	const media = path.join(app.getPath("videos"), "Recordly-Media");
 	const socketPath =
 		process.platform === "win32"
@@ -245,6 +273,7 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 		await replace(registry, raw, serialized);
 		grants = active;
 		cleanup = revoked;
+		onGrantsChanged?.();
 		return serialized;
 	}
 	let changing = false;
@@ -475,8 +504,11 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 					return hash(item.env.RECORDLY_AGENT_TOKEN);
 				});
 		}
-		if (migrated) await commitRegistry(raw, active, cleanup);
-		else grants = active;
+		if (migrated) {
+			const serialized = await commitRegistry(raw, active, cleanup);
+			if ((await read(registry)) !== serialized)
+				throw Error("Agent registry migration failed");
+		} else grants = active;
 		if (!manualToken && grants.other?.sealed) {
 			try {
 				const token = safeStorage.decryptString(Buffer.from(grants.other.sealed, "base64"));

@@ -55,8 +55,15 @@ export function useDesktopLicense(account?: string, token?: string | null) {
 		}
 		let cancelled = false;
 		let interval: number | undefined;
+		let syncing = false;
 		const sync = () => {
-			void run("sync", undefined, false);
+			// Focus, reconnect and timer events can coincide. Keep one background
+			// sync in the account queue so entitlement reads can run promptly.
+			if (syncing || cancelled) return;
+			syncing = true;
+			void run("sync", undefined, false).finally(() => {
+				syncing = false;
+			});
 		};
 		void run("read", undefined, false).then((result) => {
 			if (cancelled || !authenticated || !result || result.state === "unconfigured") return;

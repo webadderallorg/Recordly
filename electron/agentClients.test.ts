@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import JSON5 from "json5";
 import { expect, it, vi } from "vitest";
 import { agentClients } from "../src/shared/agentClients";
 import type { AgentClient } from "../src/shared/editorAgent";
@@ -44,6 +45,15 @@ it.each(
 	const removed = updateConfig(client, rotated, next);
 	expect(JSON.parse(removed).custom).toBe(42);
 	expect(removed).not.toContain("RECORDLY_AGENT_TOKEN");
+});
+it("edits OpenClaw JSON5 without dropping unrelated values or claiming another entry", () => {
+	const base = "{ limit: Infinity, mcp: { servers: { other: { command: 'test' }, }, }, }";
+	const added = updateConfig("openclaw", base, undefined, launch);
+	expect(matchesLaunch("openclaw", added, launch)).toBe(true);
+	expect(() => updateConfig("openclaw", added, undefined, next)).toThrow();
+	const removed = updateConfig("openclaw", added, launch);
+	expect(JSON5.parse(removed)).toEqual(JSON5.parse(base));
+	expect(() => updateConfig("cursor", base, undefined, launch)).toThrow();
 });
 it("retains native OpenCode server layout and comments", () => {
 	const added = updateConfig("opencode", '{// keep\n"mcp":{"servers":{}}}', undefined, launch);

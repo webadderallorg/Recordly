@@ -87,7 +87,13 @@ export async function exportNativeStaticLayoutVideo(
 	const cleanupComplete = new Promise<void>((resolve) => {
 		signalCleanupComplete = resolve;
 	});
+	const probe = new AbortController();
+	let validation: ReturnType<typeof createMetalValidation>;
 	const session: NativeStaticLayoutExportSession = {
+		cancelValidation() {
+			probe.abort();
+			validation?.cancel();
+		},
 		terminating: false,
 		currentProcess: null,
 		cleanupComplete,
@@ -98,7 +104,6 @@ export async function exportNativeStaticLayoutVideo(
 	const detachOwner = watchOwner?.(session);
 	let outputPathToKeep: string | null = null;
 	let videoOutputValidated = false;
-	let validation: ReturnType<typeof createMetalValidation>;
 	const metrics: NativeStaticLayoutExportMetrics = {
 		chunkCount: chunks.length,
 		chunkDurationSec,
@@ -114,6 +119,7 @@ export async function exportNativeStaticLayoutVideo(
 		const validateRenderedVideoOutput = async () => {
 			await validateNativeVideoOutputFile(ffprobePath, videoOnlyPath, {
 				...(metal ? { parallelDecode: true } : {}),
+				signal: probe.signal,
 				durationSec: options.durationSec,
 				targetFrames: Math.ceil(options.durationSec * options.frameRate),
 			});
@@ -188,7 +194,6 @@ export async function exportNativeStaticLayoutVideo(
 				options.durationSec,
 				options.frameRate,
 			);
-			session.cancelValidation = validation?.cancel;
 		}
 		const renderGpu = metal ? renderMetalLayout : tryNativeStaticGpuExport;
 		const { didRenderVideo, didMuxAudioInline } = await renderGpu({

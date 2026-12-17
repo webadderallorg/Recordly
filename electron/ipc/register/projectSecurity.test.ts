@@ -44,6 +44,7 @@ vi.mock("../project/session", () => ({
 	persistRecordingSessionManifest: mocks.persistSession,
 }));
 
+import { recordingEditorLoading } from "../../recordingEditorLoading";
 import { registerProjectHandlers } from "./project";
 
 let handlers: Map<string, Parameters<typeof ipcMain.handle>[1]>;
@@ -184,4 +185,23 @@ it("keeps abandoned restores inert and accepts a prepared session only in its or
 	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/approved/video.mp4" } });
 	expect(commit(second.token)).toBe(false);
 	expect(mocks.persistSession).not.toHaveBeenCalled();
+});
+
+it("preserves external media approvals and binds the reveal to the blocked owner", async () => {
+	const owner = { ...trusted, sender: { ...trusted.sender, id: 42 } };
+	recordingEditorLoading.begin(42);
+	recordingEditorLoading.blockHandoff(42);
+	const completed = recordingEditorLoading.wait();
+	try {
+		await handlers.get("set-current-video-path")!(owner, "/new.mp4");
+		expect(mocks.replace).not.toHaveBeenCalled();
+		await handlers.get("set-current-recording-session")!(
+			trusted,
+			{ videoPath: "/old.mp4" },
+			{ preserveProjectPath: true },
+		);
+	} finally {
+		recordingEditorLoading.finish(42);
+	}
+	expect(await completed).toEqual({ videoPath: "/new.mp4" });
 });
