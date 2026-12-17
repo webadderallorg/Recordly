@@ -137,11 +137,12 @@ export function getProjectShareLookup(accountId?: string) {
 			return entry;
 		};
 	} catch {
-		return () => undefined;
+		// A failed settings read is not evidence that a recording is local.
+		return () => null;
 	}
 }
 export function getProjectShare(path: string, accountId?: string): ProjectShareLink | undefined {
-	return getProjectShareLookup(accountId)(path);
+	return getProjectShareLookup(accountId)(path) ?? undefined;
 }
 export function getProjectShareLink(path: string): string | undefined {
 	try {

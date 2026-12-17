@@ -79,7 +79,7 @@ export function useBackgroundSettings(
 	);
 	const { wallpapers: builtInWallpapers, previews: wallpaperPreviewPaths } = useWallpaperPreviews(
 		enabled && backgroundTab !== "colors",
-		backgroundTab === "image",
+		backgroundTab === "image" || backgroundTab === "saved",
 	);
 	const [customImages, setCustomImages] = useState<string[]>(
 		initialEditorPreferences.customWallpapers,
