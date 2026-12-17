@@ -27,6 +27,7 @@ function getTargetConfigs() {
 }
 
 const helpers = [
+	{ source: "MetalVideoExport.swift", output: "recordly-metal-export" },
 	{
 		source: "PermissionDragHelper.swift",
 		output: "recordly-permission-drag-helper",

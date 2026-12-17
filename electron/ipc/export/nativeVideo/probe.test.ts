@@ -66,3 +66,23 @@ it("still rejects incomplete frame counts after a scan completes", async () => {
 		}),
 	).rejects.toThrow("video frames 50");
 });
+
+it("rejects an incomplete parallel decode even when the container declares all frames", async () => {
+	state.exec.mockResolvedValueOnce({
+		stdout: JSON.stringify({
+			streams: [
+				{ duration: "30", nb_frames: "900", nb_read_frames: "700", avg_frame_rate: "30/1" },
+			],
+		}),
+	});
+	await expect(
+		validateNativeVideoOutputFile("ffprobe", "/metal.mp4", {
+			durationSec: 30,
+			targetFrames: 900,
+			parallelDecode: true,
+		}),
+	).rejects.toThrow("video frames 700");
+	expect(state.exec.mock.calls[0][1]).toEqual(
+		expect.arrayContaining(["-threads", "0", "-count_frames"]),
+	);
+});

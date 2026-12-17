@@ -91,6 +91,7 @@ export class FrameRenderer {
 	protected videoTextureSource: VideoTextureSource | null = null;
 
 	protected backgroundSprite: HTMLCanvasElement | null = null;
+	private backgroundBlurCanvas?: HTMLCanvasElement;
 
 	protected maskGraphics: Graphics | null = null;
 
@@ -287,7 +288,14 @@ export class FrameRenderer {
 	}
 
 	protected compositeWithShadows(includeWebcam = true): void {
-		return compositeWithShadowsOperation(this.context, includeWebcam);
+		if (this.config.backgroundBlur > 0) {
+			this.backgroundBlurCanvas ??= document.createElement("canvas");
+		}
+		return compositeWithShadowsOperation(
+			this.context,
+			includeWebcam,
+			this.backgroundBlurCanvas,
+		);
 	}
 
 	protected drawWebcamOverlay(
@@ -307,6 +315,7 @@ export class FrameRenderer {
 	}
 
 	destroy(): void {
+		this.backgroundBlurCanvas = undefined;
 		return destroyOperation(this.context);
 	}
 }

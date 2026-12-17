@@ -5,6 +5,52 @@ import type { NativeStaticLayoutExportSession, NativeVideoExportSession } from "
 
 export const nativeVideoExportSessions = new Map<string, NativeVideoExportSession>();
 
+export function watchExportOwner(
+	owner: NonNullable<NativeVideoExportSession["sender"]>,
+	session: { terminating: boolean },
+	cancel: () => void,
+	onCrash: () => void,
+) {
+	const abandon = () => {
+		if (!session.terminating) cancel();
+	};
+	const gone = (_event: unknown, details: { reason: string }) => {
+		if (session.terminating) return;
+		abandon();
+		if (details.reason !== "clean-exit") onCrash();
+	};
+	owner.once("render-process-gone", gone);
+	owner.once("destroyed", abandon);
+	return () => {
+		owner.removeListener("render-process-gone", gone);
+		owner.removeListener("destroyed", abandon);
+	};
+}
+
+export function registerNativeVideoExportSession(
+	sessionId: string,
+	session: NativeVideoExportSession,
+	onCrash: () => void,
+) {
+	if (!session.sender) throw new Error("Missing export owner");
+	session.detachOwner = watchExportOwner(
+		session.sender,
+		session,
+		() => {
+			void cancelNativeVideoExportSession(sessionId, session).catch((error) =>
+				console.error("[native-export] Failed to clean up abandoned export", error),
+			);
+		},
+		onCrash,
+	);
+	nativeVideoExportSessions.set(sessionId, session);
+}
+
+export function releaseNativeVideoExportSession(sessionId: string) {
+	nativeVideoExportSessions.get(sessionId)?.detachOwner?.();
+	nativeVideoExportSessions.delete(sessionId);
+}
+
 export function cancelNativeVideoExportSession(
 	sessionId: string,
 	session: NativeVideoExportSession,
@@ -32,9 +78,14 @@ export function cancelNativeVideoExportSession(
 			await removeTemporaryExportFile(muxed.outputPath, true);
 		}
 	})().finally(() => {
-		nativeVideoExportSessions.delete(sessionId);
+		releaseNativeVideoExportSession(sessionId);
 	});
 	return session.cancellation;
+}
+
+export function cancelNativeStaticLayoutSession(session: NativeStaticLayoutExportSession) {
+	session.terminating = true;
+	return stopProcess(session.currentProcess);
 }
 
 export function cleanupNativeVideoExportSessions() {
@@ -44,8 +95,9 @@ export function cleanupNativeVideoExportSessions() {
 	}
 
 	for (const session of nativeStaticLayoutExportSessions.values()) {
-		session.terminating = true;
-		cleanup.push(Promise.all([stopProcess(session.currentProcess), session.cleanupComplete]));
+		cleanup.push(
+			Promise.all([cancelNativeStaticLayoutSession(session), session.cleanupComplete]),
+		);
 	}
 	nativeStaticLayoutExportSessions.clear();
 

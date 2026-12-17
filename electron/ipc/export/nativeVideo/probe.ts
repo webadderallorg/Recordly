@@ -8,7 +8,7 @@ import {
 export async function probeNativeVideoStreamStats(
 	ffprobePath: string,
 	inputPath: string,
-	expected?: { durationSec: number; targetFrames: number },
+	expected?: { durationSec: number; targetFrames: number; parallelDecode?: boolean },
 ): Promise<NativeVideoStreamStatsProbe> {
 	// Counting frames scans the completed video. Allow real-time decoding at
 	// half speed (or 15 fps for high-frame-rate video), plus startup overhead.
@@ -29,6 +29,9 @@ export async function probeNativeVideoStreamStats(
 			"error",
 			"-select_streams",
 			"v:0",
+			// FFprobe otherwise defaults to a single decoder thread. Keep the full
+			// decoded-frame scan, including for MP4 files with a declared frame count.
+			...(expected?.parallelDecode ? ["-threads", "0"] : []),
 			"-count_frames",
 			"-show_entries",
 			"stream=duration,nb_frames,nb_read_frames,avg_frame_rate,r_frame_rate",
@@ -52,6 +55,7 @@ export async function validateNativeVideoOutputFile(
 	expected: {
 		durationSec: number;
 		targetFrames: number;
+		parallelDecode?: boolean;
 	},
 ) {
 	const stats = await probeNativeVideoStreamStats(ffprobePath, videoPath, expected);

@@ -13,6 +13,7 @@ import type { ModernExportHooks } from "./modernExportHooks";
 import { cleanup } from "./modernExportResources";
 import type { ModernExportSession } from "./modernExportSession";
 import { FrameRenderer as ModernFrameRenderer } from "./modernFrameRenderer";
+import { usesMetalExport } from "./modernNativeStaticEligibility";
 import { VideoMuxer } from "./muxer";
 
 import { StreamingVideoDecoder } from "./streamingDecoder";
@@ -97,11 +98,17 @@ export async function prepareExportAttempt(
 		session.config.deliveryProfile === "cloud" &&
 		!control.nativeFailure &&
 		!session.config.forceSoftwareEncoding;
+	const tryMetal =
+		runtimePlatform === "darwin" &&
+		backendPreference === "auto" &&
+		session.config.experimentalNativeExport === true &&
+		usesMetalExport(session.config);
 	const shouldTryNativeStaticLayout =
 		!session.config.forceSoftwareEncoding &&
 		!cloudCompression &&
 		!control.nativeFailure &&
-		(backendPreference === "breeze" ||
+		(tryMetal ||
+			backendPreference === "breeze" ||
 			session.config.experimentalNvidiaCudaExport === true ||
 			prefersNativeStaticLayoutBeforeBreeze);
 	let shouldDeferNativeEncoderStart = shouldTryNativeStaticLayout;
