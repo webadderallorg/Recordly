@@ -129,3 +129,47 @@ it("reconciles a failed save and subsequent offline searches without a second de
 		vi.unstubAllGlobals();
 	}
 });
+
+it("keeps offline additions separate from a batch acknowledged before a failed local repair", () => {
+	let desktop: unknown = ["first"];
+	let local: string | null = null;
+	let available = true,
+		writable = false,
+		localWritable = true;
+	const set = vi.fn((_: string, value: unknown) => {
+		if (writable) desktop = value;
+		return writable;
+	});
+	vi.stubGlobal("electronAPI", {
+		getAppSetting: () => null,
+		getAppSettingWithStatus: () => ({
+			success: available,
+			found: true,
+			value: available ? desktop : null,
+		}),
+		setAppSetting: set,
+	});
+	vi.stubGlobal("localStorage", {
+		getItem: () => local,
+		setItem: (_: string, value: string) => {
+			if (!localWritable) throw Error("full");
+			local = value;
+		},
+	});
+	try {
+		rememberWallpaperInterest("A", "second", "search");
+		writable = true;
+		localWritable = false;
+		expect(loadWallpaperInterests("A")).toEqual(["first", "second"]);
+		available = false;
+		localWritable = true;
+		set.mockClear();
+		rememberWallpaperInterest("A", "third", "search");
+		expect(set).not.toHaveBeenCalled();
+		available = true;
+		expect(loadWallpaperInterests("A")).toEqual(["first", "second", "third"]);
+		expect(loadWallpaperInterests("A")).toEqual(["first", "second", "third"]);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});

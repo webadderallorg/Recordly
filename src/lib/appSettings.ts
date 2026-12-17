@@ -1,4 +1,7 @@
-type ElectronSettingsApi = Pick<Window["electronAPI"], "getAppSetting" | "setAppSetting">;
+type ElectronSettingsApi = Pick<
+	Window["electronAPI"],
+	"getAppSetting" | "getAppSettingWithStatus" | "setAppSetting"
+>;
 
 function getElectronSettingsApi(): ElectronSettingsApi | null {
 	const api = (globalThis as typeof globalThis & { electronAPI?: ElectronSettingsApi })
@@ -19,32 +22,37 @@ export function hasElectronAppSettings(): boolean {
 }
 
 export function loadAppSetting<T>(key: string): T | null {
-	return readAppSetting<T>(key) ?? null;
+	try {
+		return (getElectronSettingsApi()?.getAppSetting(key) as T | undefined) ?? null;
+	} catch {
+		return null;
+	}
 }
 
-// A missing key is null. An unavailable settings bridge is undefined.
-export function readAppSetting<T>(key: string): T | null | undefined {
+type SettingSnapshot = { found: boolean; value: unknown };
+export function readAppSetting(key: string): SettingSnapshot | undefined {
 	const api = getElectronSettingsApi();
-	if (!api) {
-		return undefined;
-	}
-
+	if (!api) return;
 	try {
+		if (api.getAppSettingWithStatus) {
+			const result = api.getAppSettingWithStatus(key);
+			return result.success ? { found: result.found, value: result.value } : undefined;
+		}
 		const value = api.getAppSetting(key);
-		return value === undefined ? null : (value as T | null);
+		return { found: value != null, value: value ?? null };
 	} catch {
 		return undefined;
 	}
 }
 
-export function saveAppSetting(key: string, value: unknown): boolean {
+export function saveAppSetting(key: string, value: unknown, expected?: SettingSnapshot): boolean {
 	const api = getElectronSettingsApi();
 	if (!api) {
 		return false;
 	}
 
 	try {
-		return api.setAppSetting(key, value);
+		return expected ? api.setAppSetting(key, value, expected) : api.setAppSetting(key, value);
 	} catch {
 		return false;
 	}

@@ -34,7 +34,8 @@ function writeLocal(key: string, value: unknown) {
 }
 
 function history(key: string, additions: string[] = []) {
-	const saved = readAppSetting<string[] | { terms: string[]; ack: string }>(key);
+	const snapshot = readAppSetting(key);
+	const saved = snapshot?.value as { terms?: unknown; ack?: string } | null;
 	let local;
 	try {
 		local = JSON.parse(globalThis.localStorage?.getItem(key) ?? "null");
@@ -42,28 +43,34 @@ function history(key: string, additions: string[] = []) {
 		// Ignore unreadable browser storage.
 	}
 	const cached = terms(local?.pending ?? local);
-	const desktop = Array.isArray(saved) ? saved : saved?.terms;
-	const ack = Array.isArray(saved) ? undefined : saved?.ack;
-	// Only journal new signals. A failed read cannot supply a safe desktop baseline.
-	// Acknowledge the batch in the same write as the terms so even a failed
-	// local repair cannot replay it, including repeated searches for one term.
-	const pending = typeof local?.id === "string" && local.id !== ack ? terms(local.delta) : [];
-	const delta = [...pending, ...additions].slice(-historyLimit);
-	const history = saved === undefined ? cached : terms(desktop ?? local);
-	const next = [...history, ...delta].slice(-historyLimit);
-	if (delta.length && (saved !== undefined || additions.length)) {
-		const acknowledged = pending.length ? local.id : ack;
+	const baseline = snapshot?.found ? terms(Array.isArray(saved) ? saved : saved?.terms) : cached;
+	// Keep each offline action distinct, even when its term repeats. A desktop
+	// acknowledgement covers the prefix through that action if local cleanup failed.
+	const batches: Array<{ id: string; delta: string[] }> = Array.isArray(local?.batches)
+		? local.batches
+				.slice(-historyLimit)
+				.filter(
+					(item: unknown) => item && typeof (item as { id?: unknown }).id === "string",
+				)
+		: [];
+	const ack = saved?.ack;
+	const pending = batches.slice(batches.findIndex((batch) => batch.id === ack) + 1);
+	const next = [
+		...baseline,
+		...pending.flatMap((batch) => terms(batch.delta)),
+		...additions,
+	].slice(-historyLimit);
+	if (pending.length || additions.length) {
+		const acknowledged = pending[pending.length - 1]?.id ?? ack;
 		if (
-			saved !== undefined &&
-			saveAppSetting(key, acknowledged ? { terms: next, ack: acknowledged } : next)
-		)
+			snapshot &&
+			saveAppSetting(key, acknowledged ? { terms: next, ack: acknowledged } : next, snapshot)
+		) {
 			writeLocal(key, next);
-		else
-			writeLocal(key, {
-				pending: history,
-				delta,
-				id: additions.length ? crypto.randomUUID() : local.id,
-			});
+		} else if (additions.length) {
+			pending.push({ id: crypto.randomUUID(), delta: additions });
+			writeLocal(key, { pending: baseline, batches: pending.slice(-historyLimit) });
+		}
 	}
 	return next;
 }
