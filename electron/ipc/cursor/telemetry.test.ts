@@ -316,7 +316,11 @@ describe("cursor telemetry pause clock", () => {
 
 	it("keeps a newer recording's snapshot when an older sidecar write finishes", async () => {
 		let finishWrite!: () => void;
-		writeFile.mockReturnValueOnce(new Promise<void>((resolve) => (finishWrite = resolve)));
+		writeFile.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				finishWrite = resolve;
+			}),
+		);
 		pushCursorSample(0.1, 0.1, 10);
 		snapshotCursorTelemetryForPersistence();
 		const older = persistPendingCursorTelemetry("/tmp/older.mp4");
