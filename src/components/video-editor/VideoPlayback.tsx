@@ -37,7 +37,7 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>((props, r
 	});
 	usePlaybackRenderer({ ...input, ...state, ...layout });
 	const cursorReady = usePlaybackCursorOverlay({ ...input, ...state });
-	usePlaybackTransport({ ...input, ...state });
+	usePlaybackTransport({ ...input, ...state, onPreviewReadyChange: controls.handlePreviewReady });
 	usePlaybackTicker({ ...input, ...state, ...webcamLayout });
 	usePlaybackCursorSettings({ ...input, ...state, cursorReady });
 	const wallpaper = usePlaybackWallpaper({ ...input, ...state });
