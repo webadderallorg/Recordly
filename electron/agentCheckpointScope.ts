@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { link, mkdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CheckpointRequest } from "../src/shared/editorAgent";
 import { type CheckpointMedia, checkpoint } from "./agentCheckpoints";
@@ -18,25 +18,22 @@ export async function finishNamedRename(source: string, target: string, current:
 		const from = await checkpointScopePath(source);
 		const to = await checkpointScopePath(target);
 		if (!current()) return false;
+		// Both keys live in the same managed recovery directory. A single rename
+		// leaves exactly one owner even if the process exits before primary cleanup.
 		let moved = false;
 		if (from !== to) {
-			try {
-				await link(from, to);
+			const exists = async (file: string) =>
+				lstat(file).catch((error: NodeJS.ErrnoException) => {
+					if (error.code === "ENOENT") return null;
+					throw error;
+				});
+			const [original, destination] = await Promise.all([exists(from), exists(to)]);
+			if (destination) throw Error("The destination already owns checkpoint history.");
+			if (original) {
+				if (!original.isFile()) throw Error("Invalid checkpoint identity");
+				if (!current()) return false;
+				await rename(from, to);
 				moved = true;
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-			}
-		}
-		if (!current()) {
-			if (moved) await unlink(to);
-			return false;
-		}
-		if (moved) {
-			try {
-				await unlink(from);
-			} catch (error) {
-				await rm(to, { force: true });
-				throw error;
 			}
 		}
 		if (!current()) {

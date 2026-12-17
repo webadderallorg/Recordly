@@ -48,6 +48,7 @@ async function moveProject(
 	// Exclusive creation prevents a rename from overwriting another project.
 	const copiedMtime = await linkOrCopyExclusive(source, target);
 	const copied: string[] = [];
+	let checkpoint: { from: string; to: string } | undefined;
 	try {
 		// Preview freshness compares the document and thumbnail timestamps.
 		if (copiedMtime !== undefined) await fs.utimes(target, new Date(), copiedMtime / 1000);
@@ -92,12 +93,25 @@ async function moveProject(
 			}
 			if (!existing) continue;
 			await fs.mkdir(path.dirname(next[i].paths[0]), { recursive: true, mode: 0o700 });
+			if (next[i].kind === "checkpoint") {
+				checkpoint = { from: existing.path, to: next[i].paths[0] };
+				continue;
+			}
 			await fs.copyFile(existing.path, next[i].paths[0], fs.constants.COPYFILE_EXCL);
 			copied.push(next[i].paths[0]);
 			// Renaming must not make an obsolete cached frame appear newer than the document.
 			await fs.utimes(next[i].paths[0], new Date(), existing.modifiedAt / 1000);
 		}
-		await fs.unlink(source);
+		// Transfer identity only after all other fallible copies have completed.
+		if (checkpoint) await fs.rename(checkpoint.from, checkpoint.to);
+		try {
+			await fs.unlink(source);
+		} catch (error) {
+			if (checkpoint) {
+				await fs.rename(checkpoint.to, checkpoint.from);
+			}
+			throw error;
+		}
 	} catch (error) {
 		await Promise.all([target, ...copied].map((file) => fs.rm(file, { force: true })));
 		throw error;

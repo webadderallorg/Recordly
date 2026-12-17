@@ -139,3 +139,29 @@ it("restores the old checkpoint key when the active project changes mid-transfer
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+it("does not overwrite another project's checkpoint identity during handoff", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "checkpoint-existing-"));
+	try {
+		const run = createProjectCheckpoints(dir);
+		const paths = [join(dir, "a.recordly"), join(dir, "b.recordly")];
+		for (const file of paths) {
+			await writeFile(file, "{}");
+			await run({
+				op: "save",
+				project: JSON.stringify([file, "same"]),
+				label: file,
+				snapshot: {},
+			});
+		}
+		await expect(finishNamedRename(paths[0], paths[1], () => true)).rejects.toThrow(
+			/already owns/,
+		);
+		for (const file of paths)
+			expect(
+				await run({ op: "list", project: JSON.stringify([file, "same"]) }),
+			).toMatchObject([{ label: file }]);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
