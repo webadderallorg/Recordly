@@ -351,3 +351,21 @@ it.each([
 			"/projects/Renamed.recordly",
 		);
 });
+
+it("defers only the affected project's autosave and samples fresh state after recovery", async () => {
+	bridge.saveProjectFile.mockResolvedValue({ success: true });
+	const actions = render();
+	const retry = vi.fn(async () => {
+		actions.autosaveBarriers.current.delete("attempt");
+	});
+	actions.autosaveBarriers.current.set("attempt", { projectId: "A" });
+	expect(await actions.saveProject(false, options)).toBe(false);
+	expect(bridge.saveProjectFile).not.toHaveBeenCalled();
+	actions.autosaveBarriers.current.set("attempt", { projectId: "A", retry });
+	expect(await actions.saveProject(false, options)).toBe(false);
+	expect(retry).toHaveBeenCalledOnce();
+	expect(bridge.saveProjectFile).not.toHaveBeenCalled();
+	actions.autosaveBarriers.current.set("other", { projectId: "B" });
+	expect(await actions.saveProject(false, options)).toBe(true);
+	expect(bridge.saveProjectFile).toHaveBeenCalledOnce();
+});

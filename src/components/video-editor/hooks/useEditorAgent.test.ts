@@ -75,11 +75,16 @@ function mountEditor(projectId?: string, autoCaption = {}) {
 	});
 	const open = vi.fn(async () => true);
 	const setBorderRadius = vi.fn();
+	const autosaveBarriers = { current: new Map() };
 	useEditorAgent({
 		path: "/projects/demo.recordly",
 		ready: true,
 		open,
-		controller: { autoCaption, lifecycle: { currentProjectSnapshot: { projectId } } },
+		controller: {
+			saveActions: { autosaveBarriers },
+			autoCaption,
+			lifecycle: { currentProjectSnapshot: { projectId } },
+		},
 		timeline: { autoCaptions: [], clipRegions: [{ id: "clip-1", startMs: 0, endMs: 1000 }] },
 		editing: { clipCommands: {} },
 		motion: { setBorderRadius, borderRadius: 2 },
@@ -90,7 +95,7 @@ function mountEditor(projectId?: string, autoCaption = {}) {
 		revision,
 		conversationId: crypto.randomUUID(),
 	};
-	return { send, request, agentCheckpoint, open, setBorderRadius };
+	return { send, request, agentCheckpoint, open, setBorderRadius, autosaveBarriers };
 }
 
 it("discards a rejected first trim and accepts a new baseline on the next edit", async () => {
@@ -228,4 +233,26 @@ it("orders a disconnected edit, its checkpoint, and a late transcription before 
 		setBorderRadius.mock.invocationCallOrder[1],
 	);
 	expect(agentCheckpoint.mock.calls.map(([call]) => call.op)).toEqual(["save", "accept_attempt"]);
+});
+
+it("holds autosave through acceptance and retries publication without repeating the edit", async () => {
+	const { send, request, agentCheckpoint, setBorderRadius, autosaveBarriers } =
+		mountEditor("saved");
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+	const blocked = Promise.withResolvers<object>();
+	agentCheckpoint
+		.mockResolvedValueOnce({})
+		.mockImplementationOnce(() => blocked.promise)
+		.mockRejectedValueOnce(Error("offline"));
+	const edit = send({ ...request, edit: { action: "radius", percent: 8 } }, () => true);
+	await vi.waitFor(() => expect(agentCheckpoint).toHaveBeenCalledTimes(2));
+	expect(autosaveBarriers.current.size).toBe(1);
+	blocked.reject(Error("offline"));
+	await edit;
+	const [barrier] = autosaveBarriers.current.values();
+	expect(barrier.projectId).toBe("saved");
+	await barrier.retry();
+	expect(autosaveBarriers.current.size).toBe(0);
+	expect(setBorderRadius).toHaveBeenCalledOnce();
+	expect(agentCheckpoint.mock.calls[3]).toEqual(agentCheckpoint.mock.calls[1]);
 });

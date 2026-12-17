@@ -104,6 +104,11 @@ export function useProjectSaveActions({
 		activeProjectIdRef.current = projectId;
 		wasLoadingRef.current = project.loading;
 	}, [currentProjectPath, currentSourcePath, lastSavedSnapshot?.projectId, project.loading]);
+	// An agent's first mutation can span several autosave ticks. Hold only
+	// this project's automatic writes until its baseline is recoverable.
+	const autosaveBarriers = useRef(
+		new Map<string, { projectId: string; retry?: () => Promise<void> }>(),
+	);
 	const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
 	const queueSave = useCallback(<T>(task: () => Promise<T>) => {
 		const run = saveQueueRef.current.catch(() => undefined).then(task);
@@ -148,6 +153,25 @@ export function useProjectSaveActions({
 					return false;
 				}
 
+				if (options?.silent) {
+					for (const barrier of autosaveBarriers.current.values()) {
+						if (barrier.projectId !== currentProjectSnapshot?.projectId) continue;
+						try {
+							await barrier.retry?.();
+						} catch (error) {
+							reportSaveError(
+								translate(
+									"notifications.saveProjectFailed",
+									"Failed to save project",
+								),
+								getErrorMessage(error),
+								true,
+							);
+						}
+						// The next tick samples the latest snapshot, even after a successful retry.
+						return false;
+					}
+				}
 				const captureThumbnail = options?.captureThumbnail ?? true;
 				const refreshLibrary = options?.refreshLibraryAfterSave ?? true;
 				const remount = options?.remountPreviewAfterSave ?? true;
@@ -524,6 +548,7 @@ export function useProjectSaveActions({
 	}, [saveProject, setProjectBrowserOpen]);
 
 	return {
+		autosaveBarriers,
 		handleRenameLibraryProject,
 		saveProject,
 		handleSaveProject,
