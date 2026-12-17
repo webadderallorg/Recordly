@@ -37,7 +37,6 @@ import { recordingFocus } from "../recording/focus";
 import { getSourceArea } from "../sourceArea";
 import {
 	currentProjectPath,
-	currentVideoPath,
 	isCursorCaptureActive,
 	retainEditorSavePath,
 	selectedSource,
@@ -783,13 +782,14 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 		getHudOverlayWindow()?.hide();
 		try {
 			if (openRecordingEditor() === "blocked") {
+				recordingEditorLoading.blockHandoff(owner);
 				const frame = recordingEditor.findEditor()?.webContents.mainFrame;
 				if (frame && previousProject) retainEditorSavePath(frame, previousProject);
 				// Preserve unsaved edits and exports. Reveal the file only after the
 				// HUD finishes writing it, when the editor cannot hydrate the session.
-				void recordingEditorLoading.wait().then(({ error }) => {
+				void recordingEditorLoading.wait().then(({ error, videoPath }) => {
 					if (error) dialog.showErrorBox("Recordly", error);
-					else if (currentVideoPath) shell.showItemInFolder(currentVideoPath);
+					else if (videoPath) shell.showItemInFolder(videoPath);
 				});
 			}
 			return { success: true };

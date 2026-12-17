@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { BrowserWindow } from "electron";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { recordingEditorLoading } from "../../recordingEditorLoading";
 import type { SelectedSource } from "../types";
 
 const mocks = vi.hoisted(() => ({
@@ -50,7 +51,7 @@ vi.mock("../captureSelection", () => ({
 	getSessionCaptureSource: () => mocks.selected,
 }));
 vi.mock("../state", () => ({
-	currentVideoPath: "/recordings/new.mp4",
+	currentVideoPath: "/recordings/old.mp4",
 	currentProjectPath: "/external/old.recordly",
 	retainEditorSavePath: mocks.retainEditorSavePath,
 	setCurrentProjectPath: vi.fn(),
@@ -322,6 +323,10 @@ it.each([
 	);
 	expect(mocks.reveal).not.toHaveBeenCalled();
 	expect(mocks.showError).not.toHaveBeenCalled();
+	expect(recordingEditorLoading.stageBlockedRecording(sender.id, "/recordings/new.mp4")).toBe(
+		true,
+	);
+	expect(recordingEditorLoading.stageBlockedRecording(43, "/recordings/old.mp4")).toBe(false);
 	await mocks.handlers.get("finish-recording-editor")!({ sender }, error);
 	if (error) {
 		expect(mocks.showError).toHaveBeenCalledWith("Recordly", error);

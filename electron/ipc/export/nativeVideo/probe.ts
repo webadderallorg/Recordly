@@ -8,7 +8,12 @@ import {
 export async function probeNativeVideoStreamStats(
 	ffprobePath: string,
 	inputPath: string,
-	expected?: { durationSec: number; targetFrames: number; parallelDecode?: boolean },
+	expected?: {
+		durationSec: number;
+		targetFrames: number;
+		parallelDecode?: boolean;
+		signal?: AbortSignal;
+	},
 ): Promise<NativeVideoStreamStatsProbe> {
 	// Counting frames scans the completed video. Allow real-time decoding at
 	// half speed (or 15 fps for high-frame-rate video), plus startup overhead.
@@ -39,7 +44,7 @@ export async function probeNativeVideoStreamStats(
 			"json",
 			inputPath,
 		],
-		{ timeout, maxBuffer: 2 * 1024 * 1024 },
+		{ signal: expected?.signal, timeout, maxBuffer: 2 * 1024 * 1024 },
 	);
 	const stats = parseNativeVideoStreamStatsProbeOutput(result.stdout);
 	if (!stats) {
@@ -56,6 +61,7 @@ export async function validateNativeVideoOutputFile(
 		durationSec: number;
 		targetFrames: number;
 		parallelDecode?: boolean;
+		signal?: AbortSignal;
 	},
 ) {
 	const stats = await probeNativeVideoStreamStats(ffprobePath, videoPath, expected);

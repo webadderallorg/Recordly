@@ -131,6 +131,12 @@ describe("browser recording editor boundary", () => {
 		});
 		await start(context);
 		if (!early) await context.mediaRecorder.current.onstop!();
+		expect(window.electronAPI.setRecordingState).toHaveBeenCalledWith(
+			false,
+			undefined,
+			undefined,
+			undefined,
+		);
 		expect(writer.discard).not.toHaveBeenCalled();
 		expect(context.beginWebcamCapture).not.toHaveBeenCalled();
 		expect(context.finalizeRecordingSession).toHaveBeenCalledOnce();

@@ -345,6 +345,12 @@ it("restores a retained external save path only for the editor blocked from relo
 		success: true,
 	});
 	expect(currentProjectPath).toBe(external);
+	// Native recording finalization can clear the global path after an autosave.
+	setCurrentProjectPath(null);
+	expect(await save({ senderFrame: frame }, project, "Retained", external)).toMatchObject({
+		success: true,
+	});
+	setCurrentProjectPath(projectBPath);
 	setCurrentProjectPath(null);
 	expect(await save({ senderFrame: frame }, project, "Retained", external)).toMatchObject({
 		success: false,

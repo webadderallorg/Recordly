@@ -86,3 +86,20 @@ it("rejects an incomplete parallel decode even when the container declares all f
 		expect.arrayContaining(["-threads", "0", "-count_frames"]),
 	);
 });
+
+it("propagates cancellation through the full decoded frame scan", async () => {
+	const controller = new AbortController();
+	state.exec.mockImplementation(
+		(_cmd, _args, options) =>
+			new Promise((_resolve, reject) => {
+				options.signal.addEventListener("abort", () => reject(new Error("scan cancelled")));
+			}),
+	);
+	const scan = validateNativeVideoOutputFile("ffprobe", "/completed.mp4", {
+		durationSec: 600,
+		targetFrames: 18000,
+		signal: controller.signal,
+	});
+	controller.abort();
+	await expect(scan).rejects.toThrow("scan cancelled");
+});
