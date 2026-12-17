@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SelectedSource } from "../types";
 
 const mocks = vi.hoisted(() => ({
+	reveal: vi.fn(),
+	showError: vi.fn(),
 	handlers: new Map<string, (...args: unknown[]) => unknown>(),
 	sources: vi.fn(),
 	validate: vi.fn(),
@@ -16,6 +18,8 @@ const mocks = vi.hoisted(() => ({
 	getHudOverlayWindow: vi.fn(),
 }));
 vi.mock("electron", () => ({
+	shell: { showItemInFolder: mocks.reveal },
+	dialog: { showErrorBox: mocks.showError },
 	ipcMain: {
 		handle: (name: string, handler: (...args: unknown[]) => unknown) =>
 			mocks.handlers.set(name, handler),
@@ -30,6 +34,7 @@ vi.mock("electron", () => ({
 vi.mock("node:child_process", () => ({ execFile: mocks.exec }));
 vi.mock("node:util", () => ({ promisify: () => mocks.exec }));
 vi.mock("../../windows", () => ({
+	cancelHiddenHudRestoreOnActivation: vi.fn(),
 	getHudOverlayWindow: mocks.getHudOverlayWindow,
 	setHudRecordingPreparationActive: mocks.setHudRecordingPreparationActive,
 	showOnboardingWindow: mocks.showOnboardingWindow,
@@ -44,6 +49,8 @@ vi.mock("../captureSelection", () => ({
 	getSessionCaptureSource: () => mocks.selected,
 }));
 vi.mock("../state", () => ({
+	currentVideoPath: "/recordings/new.mp4",
+	setCurrentProjectPath: vi.fn(),
 	get isCursorCaptureActive() {
 		return mocks.recording;
 	},
@@ -68,6 +75,7 @@ const platform = process.platform;
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.handlers.clear();
+	mocks.getHudOverlayWindow.mockReset();
 	mocks.recording = false;
 	mocks.selected = null;
 	mocks.validate.mockImplementation(async (source) => source);
@@ -80,7 +88,7 @@ afterEach(() => {
 	Object.defineProperty(process, "platform", { value: platform });
 	vi.unstubAllEnvs();
 });
-function pickerFixture() {
+function pickerFixture(editor: BrowserWindow | null = null) {
 	let current: BrowserWindow | null = null;
 	const win = Object.assign(new EventEmitter(), {
 		webContents: {},
@@ -96,6 +104,7 @@ function pickerFixture() {
 	const createEditor = vi.fn();
 	const { pickSourceList } = registerSourceHandlers({
 		createEditorWindow: createEditor,
+		recordingEditor: { findEditor: () => editor, canReload: () => false },
 		createSourceSelectorWindow: create,
 		getSourceSelectorWindow: () => current,
 	});
@@ -286,4 +295,30 @@ it("does not probe Win32 window styles on other platforms", async () => {
 	mocks.sources.mockResolvedValue([]);
 	await getDesktopSources({ types: ["window"] }, { strict: true });
 	expect(mocks.geometry).not.toHaveBeenCalled();
+});
+
+it.each([
+	undefined,
+	"Capture failed",
+])("waits for finalization before handling a recording with a busy editor (error: %s)", async (error) => {
+	const editor = {
+		isMinimized: () => false,
+		reload: vi.fn(),
+		show: vi.fn(),
+		focus: vi.fn(),
+	} as unknown as BrowserWindow;
+	pickerFixture(editor);
+	const sender = Object.assign(new EventEmitter(), { id: 42, isDestroyed: () => false });
+	const open = mocks.handlers.get("open-loading-recording-editor")!;
+	expect(open({ sender })).toEqual({ success: true });
+	expect(editor.reload).not.toHaveBeenCalled();
+	expect(mocks.reveal).not.toHaveBeenCalled();
+	expect(mocks.showError).not.toHaveBeenCalled();
+	await mocks.handlers.get("finish-recording-editor")!({ sender }, error);
+	if (error) {
+		expect(mocks.showError).toHaveBeenCalledWith("Recordly", error);
+		expect(mocks.reveal).not.toHaveBeenCalled();
+	} else {
+		expect(mocks.reveal).toHaveBeenCalledExactlyOnceWith("/recordings/new.mp4");
+	}
 });

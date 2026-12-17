@@ -1,8 +1,19 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { app, BrowserWindow, desktopCapturer, ipcMain, systemPreferences } from "electron";
+import {
+	app,
+	BrowserWindow,
+	desktopCapturer,
+	dialog,
+	ipcMain,
+	shell,
+	systemPreferences,
+} from "electron";
 import { recordingEditorLoading } from "../../recordingEditorLoading";
-import { createRecordingEditorNavigation } from "../../recordingEditorNavigation";
+import {
+	createRecordingEditorNavigation,
+	type RecordingEditorOptions,
+} from "../../recordingEditorNavigation";
 import { createSourceListPicker } from "../../sourceListPicker";
 import {
 	cancelHiddenHudRestoreOnActivation,
@@ -25,6 +36,7 @@ import { getDisplayBoundsForSource, getDisplayWorkAreaForSource } from "../recor
 import { recordingFocus } from "../recording/focus";
 import { getSourceArea } from "../sourceArea";
 import {
+	currentVideoPath,
 	isCursorCaptureActive,
 	selectedSource,
 	setCurrentProjectPath,
@@ -428,17 +440,22 @@ export async function getDesktopSources(
 
 export function registerSourceHandlers({
 	createEditorWindow,
+	recordingEditor,
 	createSourceSelectorWindow,
 	getSourceSelectorWindow,
 }: {
 	createEditorWindow: () => void;
+	recordingEditor: RecordingEditorOptions;
 	createSourceSelectorWindow: () => BrowserWindow;
 	getSourceSelectorWindow: () => BrowserWindow | null;
 }) {
-	const recordingNavigation = createRecordingEditorNavigation(createEditorWindow);
+	const recordingNavigation = createRecordingEditorNavigation(
+		createEditorWindow,
+		recordingEditor,
+	);
 	function openRecordingEditor(reload = true) {
 		cancelHiddenHudRestoreOnActivation();
-		recordingNavigation.open(reload);
+		return recordingNavigation.open(reload);
 	}
 	const sourceListPicker = createSourceListPicker(
 		() => getSourceSelectorWindow() ?? createSourceSelectorWindow(),
@@ -762,7 +779,14 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 		setHudRecordingPreparationActive(false);
 		getHudOverlayWindow()?.hide();
 		try {
-			openRecordingEditor();
+			if (openRecordingEditor() === "blocked") {
+				// Preserve unsaved edits and exports. Reveal the file only after the
+				// HUD finishes writing it, when the editor cannot hydrate the session.
+				void recordingEditorLoading.wait().then(({ error }) => {
+					if (error) dialog.showErrorBox("Recordly", error);
+					else if (currentVideoPath) shell.showItemInFolder(currentVideoPath);
+				});
+			}
 			return { success: true };
 		} catch (error) {
 			recordingEditorLoading.finish(owner, "Could not open the editor.");

@@ -3,6 +3,7 @@ import { startBrowserRecorder } from "./startBrowserRecorder";
 
 const writer = vi.hoisted(() => ({
 	isCancelled: false,
+	prepare: vi.fn().mockResolvedValue("screen-stream"),
 	cancel: vi.fn(),
 	write: vi.fn(),
 	discard: vi.fn(),
@@ -174,7 +175,12 @@ describe("browser recording editor boundary", () => {
 		);
 		expect(context.beginWebcamCapture).toHaveBeenCalledOnce();
 		expect(context.resetRecordingClock).toHaveBeenCalledOnce();
-		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(true);
+		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(
+			true,
+			expect.any(Number),
+			false,
+			"screen-stream",
+		);
 	});
 
 	it("reports a recording permission error without retrying or starting a companion", async () => {
@@ -233,7 +239,12 @@ describe("browser recording editor boundary", () => {
 		expect(earlyTelemetry).toBe(0);
 		expect(recorder.state).toBe("recording");
 		expect(context.resetRecordingClock).toHaveBeenCalledExactlyOnceWith(1800);
-		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(true, 1800);
+		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(
+			true,
+			1800,
+			false,
+			"screen-stream",
+		);
 		expect(video.srcObject).toBeNull();
 	});
 	it.each([
@@ -284,7 +295,12 @@ describe("browser recording editor boundary", () => {
 		await vi.advanceTimersByTimeAsync(2000);
 		await pending;
 		expect(context.resetRecordingClock).toHaveBeenCalledExactlyOnceWith(1000);
-		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(true, 1000);
+		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(
+			true,
+			1000,
+			false,
+			"screen-stream",
+		);
 	});
 	it("does not start when the portal countdown is cancelled", async () => {
 		const context = createContext();

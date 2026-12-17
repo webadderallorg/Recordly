@@ -163,6 +163,7 @@ export function useRecorderCaptureSetup(
 		// The availability probe does not depend on permissions, so overlap the two.
 		const nativeWindowsCheck =
 			platform === "win32" &&
+			!region &&
 			!fixedRegion &&
 			!region &&
 			shouldUseNativeWindowsCaptureForSource(selectedSource) &&

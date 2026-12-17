@@ -142,6 +142,12 @@ export function reservePortalPicker(owner: number) {
 }
 export function beginPortalPicker(owner: number) {
 	if (pendingPortal?.owner !== owner) return;
+	// Two successful requests in one reservation cannot be distinguished
+	// at recorder startup. Never redirect telemetry to the later request.
+	if (pendingPortal.ready) {
+		pendingPortal = null;
+		return;
+	}
 	const request = { owner, display: null as string | null, ready: false };
 	pendingPortal = request;
 	return (display: string | null) => {
@@ -154,7 +160,9 @@ export function beginPortalPicker(owner: number) {
 export function consumePortalPicker(owner: number, monitor: boolean) {
 	const request = pendingPortal;
 	pendingPortal = null;
-	portalMonitorActive = Boolean(monitor && request?.ready && request.owner === owner);
+	portalMonitorActive = Boolean(
+		monitor && request?.ready && request.display && request.owner === owner,
+	);
 	portalDisplayId = portalMonitorActive ? (request?.display ?? null) : null;
 }
 export function clearPortalPicker() {

@@ -23,29 +23,99 @@ const TAP_MAX_TRAVEL_MM = 1.3;
 type TouchpadGeometry = { multitouch: boolean; x: number; y: number };
 type Contact = { x?: number; y?: number; initialX?: number; initialY?: number };
 
-async function touchpadResolutions(): Promise<Map<string, TouchpadGeometry>> {
-	const devices = new Map<string, TouchpadGeometry>();
+type DeviceIdentity = Pick<fs.BigIntStats, "dev" | "ino" | "rdev" | "ctimeNs">;
+type PointerDevice = { path: string; identity: DeviceIdentity; geometry?: TouchpadGeometry };
+export function parsePointerDevices(reply: string): PointerDevice[] {
+	const devices: PointerDevice[] = [];
+	const data = JSON.parse(reply);
+	if (!data || typeof data !== "object" || Array.isArray(data)) return devices;
+	for (const [name, value] of Object.entries(data)) {
+		if (!/^event[0-9]+$/.test(name) || !value || typeof value !== "object") continue;
+		const { dev, ino, rdev, ctimeNs, geometry } = value as Record<string, unknown>;
+		if (
+			![dev, ino, rdev, ctimeNs].every(
+				(n) => typeof n === "string" && /^[0-9]{1,20}$/.test(n),
+			)
+		)
+			continue;
+		const axes = geometry as TouchpadGeometry | undefined;
+		devices.push({
+			path: "/dev/input/" + name,
+			identity: {
+				dev: BigInt(String(dev)),
+				ino: BigInt(String(ino)),
+				rdev: BigInt(String(rdev)),
+				ctimeNs: BigInt(String(ctimeNs)),
+			},
+			geometry:
+				typeof axes?.multitouch === "boolean" &&
+				Number.isInteger(axes.x) &&
+				Number.isInteger(axes.y)
+					? axes
+					: undefined,
+		});
+	}
+	return devices;
+}
+
+// Some builds omit the PipeWire helper. In those builds only admit
+// physical buttons, with the same seat restriction as native capture.
+export function matchesPointerSeat(properties: string, seat: string) {
+	const assigned = properties.match(/^E:ID_SEAT=(.*)$/m)?.[1] ?? "seat0";
+	return assigned === seat && !/^E:LIBINPUT_IGNORE_DEVICE=1$/m.test(properties);
+}
+async function fallbackPointerDevices(): Promise<PointerDevice[]> {
+	const seat = process.env.XDG_SEAT || "seat0";
+	const paths = parsePointerEventDevices(await fsp.readFile("/proc/bus/input/devices", "utf8"));
+	const devices = await Promise.all(
+		paths.map(async (devicePath) => {
+			try {
+				const identity = await fsp.lstat(devicePath, { bigint: true });
+				if (!identity.isCharacterDevice()) return null;
+				const dev = (
+					await fsp.readFile(
+						"/sys/class/input/" + path.basename(devicePath) + "/dev",
+						"utf8",
+					)
+				).trim();
+				if (!/^\d+:\d+$/.test(dev)) return null;
+				let properties: string;
+				try {
+					properties = await fsp.readFile("/run/udev/data/c" + dev, "utf8");
+				} catch (error) {
+					if (
+						(error as NodeJS.ErrnoException).code !== "ENOENT" ||
+						fs.existsSync("/run/udev/data")
+					)
+						return null;
+					properties = "";
+				}
+				return matchesPointerSeat(properties, seat) ? { path: devicePath, identity } : null;
+			} catch {
+				return null;
+			}
+		}),
+	);
+	const current = new Set(
+		parsePointerEventDevices(await fsp.readFile("/proc/bus/input/devices", "utf8")),
+	);
+	return devices.filter((device) => device !== null).filter((device) => current.has(device.path));
+}
+async function pointerDevices(): Promise<PointerDevice[]> {
 	try {
 		const { getLinuxPortalCaptureBinaryPath } = await import("../paths/binaries");
 		const { stdout } = await promisify(execFile)(
 			getLinuxPortalCaptureBinaryPath(),
-			["--touchpad-geometry"],
+			["--pointer-devices"],
 			{ timeout: 1000 },
 		);
-		const data = JSON.parse(stdout) as Record<string, TouchpadGeometry>;
-		for (const [device, axes] of Object.entries(data)) {
-			if (
-				typeof axes?.multitouch === "boolean" &&
-				Number.isInteger(axes.x) &&
-				Number.isInteger(axes.y)
-			)
-				devices.set(device, axes);
-		}
+		return parsePointerDevices(stdout);
 	} catch {
-		// The bundled portal helper is optional, including on Hyprland.
-		console.warn("[CursorTelemetry] Touchpad resolution unavailable; using cursor tracking.");
+		console.warn(
+			"[CursorTelemetry] Native device discovery unavailable. Using physical buttons only.",
+		);
+		return fallbackPointerDevices();
 	}
-	return devices;
 }
 const BTN_LEFT = 0x110;
 const BTN_RIGHT = 0x111;
@@ -62,7 +132,6 @@ export const TAP_MAX_CURSOR_TRAVEL_PX = 6;
 const CURSOR_POLL_INTERVAL_MS = 16;
 const EVDEV_POLL_INTERVAL_MS = 10;
 const HYPRLAND_REQUEST_TIMEOUT_MS = 250;
-const readFd = promisify(fs.read);
 
 export type PointerButton = 1 | 2 | 3;
 export type ScreenPoint = { x: number; y: number };
@@ -313,22 +382,19 @@ export function createEvdevPointerDecoder(
 }
 
 /** Reads a device without parking a libuv thread on a blocking read. */
-function openEvdevDevice(
+export async function openEvdevDevice(
 	devicePath: string,
-	expected: fs.BigIntStats,
+	expected: DeviceIdentity,
 	onData: (buffer: Buffer) => void,
 	onDisconnect: (ms: number) => void,
 ) {
-	let fd: number | null = null;
-	let reading = false;
-	const buffer = Buffer.alloc(INPUT_EVENT_SIZE * 64);
-
+	let handle: fsp.FileHandle | undefined;
 	try {
-		fd = fs.openSync(
+		handle = await fsp.open(
 			devicePath,
 			fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW,
 		);
-		const actual = fs.fstatSync(fd, { bigint: true });
+		const actual = await handle.stat({ bigint: true });
 		if (
 			!actual.isCharacterDevice() ||
 			actual.dev !== expected.dev ||
@@ -338,44 +404,41 @@ function openEvdevDevice(
 		)
 			throw new Error("Input device changed during discovery");
 	} catch (error) {
-		if (fd !== null) fs.close(fd, () => undefined);
+		await handle?.close().catch(() => undefined);
 		console.warn(`[CursorTelemetry] Cannot read ${devicePath}:`, (error as Error).message);
 		return null;
 	}
-
+	const file = handle;
+	const buffer = Buffer.alloc(INPUT_EVENT_SIZE * 64);
+	let stopped = false;
+	const stop = () => {
+		if (stopped) return;
+		stopped = true;
+		// FileHandle.close waits for pending reads before releasing the descriptor.
+		void file
+			.close()
+			.catch((error) => console.warn("[CursorTelemetry] Input close failed", error));
+	};
 	const drain = async () => {
-		if (fd === null || reading) return;
-		reading = true;
 		try {
-			for (let batch = 0; batch < 16 && fd !== null; batch++) {
-				const { bytesRead } = await readFd(fd, buffer, 0, buffer.length, null).catch(
-					(error: NodeJS.ErrnoException) => {
-						if (error.code === "EAGAIN") return { bytesRead: 0 };
-						throw error;
-					},
-				);
-				if (fd === null || bytesRead <= 0) break;
+			for (let batch = 0; batch < 16 && !stopped; batch++) {
+				const { bytesRead } = await file.read(buffer, 0, buffer.length, null);
+				if (stopped) return;
+				if (!bytesRead) {
+					stop();
+					onDisconnect(Date.now());
+					return;
+				}
 				onData(buffer.subarray(0, bytesRead));
 			}
 		} catch (error) {
-			if (fd !== null) {
-				console.warn(
-					`[CursorTelemetry] Stopped reading ${devicePath}:`,
-					(error as Error).message,
-				);
-				stop();
-				onDisconnect(Date.now());
-			}
-		} finally {
-			reading = false;
-		}
-	};
-
-	const stop = () => {
-		if (fd !== null) {
-			const closingFd = fd;
-			fd = null;
-			fs.close(closingFd, () => undefined);
+			if (stopped || (error as NodeJS.ErrnoException).code === "EAGAIN") return;
+			console.warn(
+				`[CursorTelemetry] Stopped reading ${devicePath}:`,
+				(error as Error).message,
+			);
+			stop();
+			onDisconnect(Date.now());
 		}
 	};
 	return { stop, drain };
@@ -530,57 +593,44 @@ export function startLinuxWaylandPointerCapture(handlers: {
 	const timer = setInterval(poll, CURSOR_POLL_INTERVAL_MS);
 
 	const router = createWaylandButtonRouter(handlers, () => stopped);
-	void fsp
-		.readFile("/proc/bus/input/devices", "utf8")
-		.then(async (devices) => {
-			const paths = parsePointerEventDevices(devices);
-			if (stopped || paths.length === 0) return;
-			const identities = new Map<string, fs.BigIntStats>();
-			for (const device of paths) {
-				try {
-					identities.set(device, fs.lstatSync(device, { bigint: true }));
-				} catch {
-					/* removed during discovery */
-				}
-			}
-			const [resolutions, setting] = await Promise.all([
-				touchpadResolutions(),
-				queryHyprland(socketPath, "j/getoption input:touchpad:tap-to-click").catch(
-					() => null,
-				),
-			]);
+	void Promise.all([
+		pointerDevices(),
+		queryHyprland(socketPath, "j/getoption input:touchpad:tap-to-click").catch(() => null),
+	])
+		.then(async ([devices, setting]) => {
+			if (stopped) return;
 			const inferTaps =
 				tappingEnabled(setting) &&
 				!["0", "false"].includes(
 					process.env.RECORDLY_PORTAL_TOUCHPAD_TAP?.toLowerCase() ?? "",
 				);
-			if (stopped) return;
-			// Recheck the kernel pointer classification after the async probes.
-			const pointers = new Set(
-				parsePointerEventDevices(await fsp.readFile("/proc/bus/input/devices", "utf8")),
+			const drains: Array<() => Promise<void>> = [];
+			await Promise.all(
+				devices.map(async ({ path: devicePath, identity, geometry }) => {
+					const decoder = createEvdevPointerDecoder(
+						router.device(devicePath),
+						geometry,
+						inferTaps && geometry !== undefined,
+					);
+					const reader = await openEvdevDevice(
+						devicePath,
+						identity,
+						decoder.decode,
+						decoder.endPresses,
+					);
+					if (stopped) {
+						reader?.stop();
+						return;
+					}
+					if (reader) {
+						decoder.updatePoint(latestPoint);
+						decoders.push(decoder);
+						stops.push(reader.stop);
+						drains.push(reader.drain);
+					}
+				}),
 			);
 			if (stopped) return;
-			const drains: Array<() => Promise<void>> = [];
-			for (const [devicePath, identity] of identities) {
-				if (!pointers.has(devicePath)) continue;
-				const decoder = createEvdevPointerDecoder(
-					router.device(devicePath),
-					resolutions.get(devicePath),
-					inferTaps && resolutions.has(devicePath),
-				);
-				decoder.updatePoint(latestPoint);
-				const reader = openEvdevDevice(
-					devicePath,
-					identity,
-					decoder.decode,
-					decoder.endPresses,
-				);
-				if (reader) {
-					decoders.push(decoder);
-					stops.push(reader.stop);
-					drains.push(reader.drain);
-				}
-			}
 			console.log(`[CursorTelemetry] Wayland pointer capture opened ${stops.length} devices`);
 			if (!drains.length) return;
 			let draining = false;

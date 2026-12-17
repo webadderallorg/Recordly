@@ -57,6 +57,7 @@ vi.mock("../cursor/telemetry", () => ({
 	clearActiveCursorTelemetry: vi.fn(),
 	resetCursorCaptureClock: vi.fn(),
 	sampleCursorPoint: vi.fn(),
+	snapshotBrowserCursor: vi.fn(() => []),
 	snapshotCursorTelemetryForPersistence: vi.fn(),
 	persistPendingCursorTelemetry: vi.fn(),
 	normalizeCursorTelemetrySamples: vi.fn(),
@@ -101,10 +102,14 @@ vi.mock("../recording/windows", () => ({
 	muxNativeWindowsVideoWithAudio: vi.fn(),
 }));
 
+import { snapshotBrowserCursor, snapshotCursorTelemetryForPersistence } from "../cursor/telemetry";
+import { RecordingFileStreams } from "../recording/recordingFileStreams";
 import {
 	activeCursorSamples,
+	beginPortalPicker,
 	cursorCaptureStartTimeMs,
 	isCursorCaptureActive,
+	portalMonitorActive,
 	setActiveCursorSamples,
 	setCurrentVideoPath,
 	setIsCursorCaptureActive,
@@ -134,6 +139,34 @@ describe("recording IPC composition", () => {
 	});
 	afterEach(() => Object.defineProperty(process, "platform", { value: platform }));
 
+	it("seals only the matching screen stream and ignores delayed duplicate stops", () => {
+		const bind = vi
+			.spyOn(RecordingFileStreams.prototype, "bindCursor")
+			.mockImplementation((_id, _owner, collect) => () => {
+				collect();
+			});
+		try {
+			registerRecordingHandlers();
+			const event = { sender: sender() };
+			expect(() => invoke("set-recording-state", event, true, 1000, true, "bad")).toThrow();
+			for (const id of ["first", "second"]) {
+				invoke("reserve-recording-session", event);
+				beginPortalPicker(event.sender.id)?.("42");
+				invoke("set-recording-state", event, true, 1000, true, id);
+				expect(portalMonitorActive).toBe(true);
+				if (id === "second") {
+					invoke("set-recording-state", event, false, undefined, undefined, "first");
+					expect(isCursorCaptureActive).toBe(true);
+				}
+				invoke("set-recording-state", event, false, undefined, undefined, id);
+				expect(portalMonitorActive).toBe(false);
+			}
+			expect(snapshotBrowserCursor).toHaveBeenCalledTimes(2);
+			expect(snapshotCursorTelemetryForPersistence).not.toHaveBeenCalled();
+		} finally {
+			bind.mockRestore();
+		}
+	});
 	it("registers every recording route once without acquiring hardware or ownership", () => {
 		registerRecordingHandlers();
 		expect([...mocks.handlers.keys()].sort()).toEqual(
