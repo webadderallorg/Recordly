@@ -71,6 +71,10 @@ export function isPathInsideDirectory(candidatePath: string, directoryPath: stri
 	);
 }
 
+function isPreviewCacheFile(file: string) {
+	return path.basename(path.dirname(file)).toLowerCase() === "preview-proxies";
+}
+
 export function isAllowedLocalReadPath(candidatePath: string) {
 	const allowedPrefixes = [
 		RECORDINGS_DIR,
@@ -101,19 +105,8 @@ export function isAllowedLocalReadPath(candidatePath: string) {
 	// for read-local-file and the local media URL handler.
 	// Proxy access comes from the active source grant. In development the
 	// session cache can itself sit inside an otherwise readable app directory.
-	const proxyRoot = path.join(app.getPath("sessionData"), "preview-proxies");
-	let canonicalProxyRoot = proxyRoot;
-	if (path.basename(path.dirname(canonicalCandidatePath)) === "preview-proxies") {
-		try {
-			canonicalProxyRoot = realpathSync(proxyRoot);
-		} catch {
-			// The cache may not have been created yet.
-		}
-	}
-	if (
-		isPathInsideDirectory(canonicalCandidatePath, canonicalProxyRoot) ||
-		isPathInsideDirectory(normalizedCandidatePath, proxyRoot)
-	) {
+	// All instance slots share userData, but each owns a separate cache.
+	if (isPreviewCacheFile(canonicalCandidatePath) || isPreviewCacheFile(normalizedCandidatePath)) {
 		return (
 			approvedLocalReadPaths.has(canonicalCandidatePath) &&
 			approvedLocalReadPaths.has(normalizedCandidatePath)
