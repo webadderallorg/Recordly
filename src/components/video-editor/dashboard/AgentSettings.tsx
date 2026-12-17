@@ -13,7 +13,7 @@ import { agentClients as clients } from "@/shared/agentClients";
 import type { AgentAction, AgentClient, AgentStatus, Scope } from "@/shared/editorAgent";
 import { AgentPermissions } from "./AgentPermissions";
 import { AgentPicker } from "./AgentPicker";
-import { notifyAgentSetup } from "./agentSetup";
+import { notifyAgentSetup, publishAgentChange, subscribeAgentForm } from "./agentSetup";
 import { type ConfigFormat, formatConnection, formats } from "./mcpConfig";
 
 export function AgentSettings({ inDialog = false }: { inDialog?: boolean }) {
@@ -30,9 +30,7 @@ function ConnectionForm({
 	inDialog: boolean;
 }) {
 	const [state, setState] = useState<AgentStatus>();
-	useEffect(() => {
-		if (state) notifyAgentSetup(state);
-	}, [state]);
+
 	const [detected, setDetected] = useState<AgentClient[]>([]);
 	const [client, setClient] = useState<AgentClient>();
 	const [format, setFormat] = useState<ConfigFormat>("json");
@@ -41,6 +39,13 @@ function ConnectionForm({
 	const [notice, setNotice] = useState("");
 	useEffect(() => {
 		let cancelled = false;
+		let changed = false;
+		const unsubscribe = subscribeAgentForm((result) => {
+			changed = true;
+			setState(result);
+			setChoice(undefined);
+			setNotice("");
+		});
 		void window.electronAPI
 			?.detectAgents?.()
 			.then((ids) => {
@@ -51,15 +56,17 @@ function ConnectionForm({
 			});
 		void configure()
 			.then((result) => {
-				if (cancelled) return;
+				if (cancelled || changed) return;
 				setState(result);
+				notifyAgentSetup(result);
 				if (inDialog && result.needsRepair?.length) setClient(result.needsRepair[0]);
 			})
 			.catch(() => {
-				if (!cancelled) setNotice("Could not load MCP connections.");
+				if (!cancelled && !changed) setNotice("Could not load MCP connections.");
 			});
 		return () => {
 			cancelled = true;
+			unsubscribe();
 		};
 	}, [configure, inDialog]);
 	if (!state)
@@ -80,7 +87,7 @@ function ConnectionForm({
 				client: target,
 				scope: scope ?? active ?? "read",
 			});
-			setState(result);
+			publishAgentChange(result);
 			if (result.error) setNotice(result.error);
 			else if (result.tested) setNotice(`Server ready with ${result.tested} tools.`);
 			else if (op === "disconnect") setNotice("Access revoked.");

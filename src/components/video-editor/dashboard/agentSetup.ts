@@ -11,6 +11,18 @@ type Listener = (label: string) => void;
 
 const listeners = new Set<Listener>();
 
+const forms = new Set<(status: AgentStatus) => void>();
+export function subscribeAgentForm(listener: (status: AgentStatus) => void) {
+	forms.add(listener);
+	return () => {
+		forms.delete(listener);
+	};
+}
+export function publishAgentChange(status: AgentStatus) {
+	for (const form of forms) form(status);
+	notifyAgentSetup(status);
+}
+
 export function notifyAgentSetup(status: AgentStatus) {
 	const setup = agentSetupLabel(status);
 	for (const listener of listeners) listener(setup);

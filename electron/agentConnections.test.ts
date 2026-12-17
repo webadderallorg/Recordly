@@ -242,3 +242,34 @@ it("installs Antigravity in an empty profile, rotates its grant and disconnects 
 		await rm(home, { recursive: true, force: true });
 	}
 });
+
+it("retires legacy scopes before a credential migration failure and resumes after repair", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "recordly-cutover-"));
+	try {
+		paths.home = dir;
+		vi.stubGlobal(
+			"process",
+			Object.assign(Object.create(process), { getSystemVersion: () => "15" }),
+		);
+		const registry = join(dir, "clients.json");
+		const hash = createHash("sha256").update(old.env.RECORDLY_AGENT_TOKEN).digest("hex");
+		const tokenFile = join(dir, "cli-" + hash + ".token");
+		await mkdir(tokenFile);
+		await writeFile(
+			registry,
+			JSON.stringify({ cli: { scope: "full", hash, connection: old } }),
+		);
+		await expect(agentConnections(dir, async () => {}).init()).rejects.toThrow();
+		const interrupted = JSON.parse(await readFile(registry, "utf8"));
+		expect(interrupted.cli.scope).toBeUndefined();
+		expect(interrupted.cli.scopeV2).toBe("full");
+		await rm(tokenFile, { recursive: true });
+		const recovered = agentConnections(dir, async () => {});
+		await recovered.init();
+		expect(recovered.scopeFor(old.env.RECORDLY_AGENT_TOKEN)).toBe("full");
+		expect(await readFile(registry, "utf8")).not.toContain("old-grant");
+	} finally {
+		vi.unstubAllGlobals();
+		await rm(dir, { recursive: true, force: true });
+	}
+});
