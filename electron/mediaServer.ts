@@ -13,7 +13,7 @@ import {
 	previewFileSystemCode,
 } from "../src/shared/previewDiagnostics";
 import { resolveHttpByteRange } from "./httpByteRange";
-import { approvedLocalReadPaths } from "./ipc/state";
+import { hasMediaGrant } from "./ipc/preview-proxy/approval";
 import { probePreviewFile } from "./mediaPreviewProbe";
 import { getMediaContentType } from "./mediaTypes";
 import { getPackagedRendererBaseUrl } from "./rendererServer";
@@ -79,7 +79,7 @@ let mediaServerBaseUrl: string | null = null;
 let mediaServerStartPromise: Promise<string> | null = null;
 
 export function isAllowedMediaPath(realPath: string): boolean {
-	return approvedLocalReadPaths.has(realPath);
+	return hasMediaGrant(realPath);
 }
 
 async function handleMediaRequest(

@@ -8,6 +8,7 @@ import {
 import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
 import { getMediaContentType } from "../../mediaTypes";
 import { isTrustedRenderer } from "../../trustedRenderer";
+import { approveProxy } from "../preview-proxy/approval";
 import { PreviewProxyCache, proxyKey } from "../preview-proxy/cache";
 import { runNativePreviewProxy } from "../preview-proxy/nativeTranscode";
 import { PreviewProxyWriter } from "../preview-proxy/writer";
@@ -48,9 +49,9 @@ export function registerPreviewProxyHandlers() {
 		if (!base) throw new Error("Preview server unavailable");
 		// The project can change during cache I/O. Grant the main-generated
 		// derivative only in the same turn as the live source check.
-		approvedSource(id);
+		const source = approvedSource(id);
 		const url = buildMediaUrl(base, file);
-		approvedLocalReadPaths.add(file);
+		approveProxy(file, source);
 		return url;
 	}
 

@@ -17,6 +17,7 @@ import {
 	PROJECTS_DIRECTORY_NAME,
 	RECENT_PROJECTS_FILE,
 } from "../constants";
+import { clearProxyApprovals, hasMediaGrant, isPreviewCacheFile } from "../preview-proxy/approval";
 import { recordingPreferencesStore } from "../settings/recordingPreferencesStore";
 import {
 	approvedLocalReadPaths,
@@ -71,10 +72,6 @@ export function isPathInsideDirectory(candidatePath: string, directoryPath: stri
 	);
 }
 
-function isPreviewCacheFile(file: string) {
-	return path.basename(path.dirname(file)).toLowerCase() === "preview-proxies";
-}
-
 export function isAllowedLocalReadPath(candidatePath: string) {
 	const allowedPrefixes = [
 		RECORDINGS_DIR,
@@ -107,10 +104,7 @@ export function isAllowedLocalReadPath(candidatePath: string) {
 	// session cache can itself sit inside an otherwise readable app directory.
 	// All instance slots share userData, but each owns a separate cache.
 	if (isPreviewCacheFile(canonicalCandidatePath) || isPreviewCacheFile(normalizedCandidatePath)) {
-		return (
-			approvedLocalReadPaths.has(canonicalCandidatePath) &&
-			approvedLocalReadPaths.has(normalizedCandidatePath)
-		);
+		return hasMediaGrant(canonicalCandidatePath) && hasMediaGrant(normalizedCandidatePath);
 	}
 	const lexicalAllowed =
 		allowedPrefixes.some((prefix) => isPathInsideDirectory(normalizedCandidatePath, prefix)) ||
@@ -221,6 +215,7 @@ export async function replaceApprovedSessionLocalReadPaths(
 	}
 
 	if (!isCurrent()) return false;
+	clearProxyApprovals();
 	approvedLocalReadPaths.clear();
 	for (const approvedPath of nextApprovedPaths) {
 		approvedLocalReadPaths.add(approvedPath);

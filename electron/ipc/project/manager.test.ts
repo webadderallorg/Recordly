@@ -45,17 +45,23 @@ describe("local media path policy", () => {
 
 	it.each([
 		".",
-		"instances/2",
+		"instance-sessions/slot-2",
 	])("does not reopen a revoked proxy in session %s", async (session) => {
 		const dir = path.join(userDataPath, session, "preview-proxies");
 		await fs.mkdir(dir, { recursive: true });
-		const proxy = path.join(dir, "preview.mp4");
+		const ordinary = path.join(dir, "preview.mp4");
+		await fs.writeFile(ordinary, "media");
+		const proxy = path.join(dir, "a".repeat(64) + "-1700000000000.mp4");
 		await fs.writeFile(proxy, "media");
 		const { resolveApprovedLocalMediaPath, replaceApprovedSessionLocalReadPaths } =
 			await import("./manager");
-		await replaceApprovedSessionLocalReadPaths([proxy]);
+		const { approveProxy } = await import("../preview-proxy/approval");
+		expect(await resolveApprovedLocalMediaPath(ordinary)).toBe(ordinary);
+		approveProxy(proxy, ordinary);
 		expect(await resolveApprovedLocalMediaPath(proxy)).toBeTruthy();
 		await replaceApprovedSessionLocalReadPaths([]);
+		expect(await resolveApprovedLocalMediaPath(proxy)).toBeNull();
+		await replaceApprovedSessionLocalReadPaths([proxy]);
 		expect(await resolveApprovedLocalMediaPath(proxy)).toBeNull();
 	});
 	afterEach(async () => {
