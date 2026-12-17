@@ -1,5 +1,5 @@
-import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile, realpath } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -15,23 +15,26 @@ async function main([directory, command = "doctor", ...args]) {
 	const connection = grants.cli?.connection;
 	if (!connection) throw Error("Connect CLI in Recordly Settings first.");
 	const server = join(import.meta.dirname, "server.mjs");
+	const [configuredServer, ...serverArgs] = connection.args;
 	if (
-		connection.args[0] !== server ||
 		connection.command !== process.execPath ||
-		dirname(connection.args[0]) !== import.meta.dirname
+		!isAbsolute(configuredServer) ||
+		(await realpath(configuredServer).catch(() => null)) !== server
 	)
 		throw Error("Reconnect CLI after moving or updating Recordly.");
+	// Launch the verified runtime directly even if a config symlink changes later.
+	const runtime = [server, ...serverArgs];
 	const env = { ...process.env, ...connection.env };
 	if (command === "serve") {
 		Object.assign(process.env, connection.env);
-		process.argv = [process.execPath, ...connection.args];
+		process.argv = [process.execPath, ...runtime];
 		await import("./server.mjs");
 		return;
 	}
 	const client = new Client({ name: "recordly-cli", version: "1.0.0" });
 	try {
 		await client.connect(
-			new StdioClientTransport({ command: process.execPath, args: connection.args, env }),
+			new StdioClientTransport({ command: process.execPath, args: runtime, env }),
 		);
 		const { tools } = await client.listTools();
 		if (command === "list") return console.log(tools.map((t) => t.name).join("\n"));

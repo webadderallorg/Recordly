@@ -55,7 +55,7 @@ test("native controls require IDs and never issue a start or toggle", async () =
 
 test("manual wait ignores earlier takes and returns a newly finalized take", async () => {
 	const completed = { recordingId: "new", fileName: "take.mp4" };
-	const states = [{ completed: { recordingId: "old" } }, { completed }];
+	const states = [{ completed: { recordingId: "old" } }, { completed, recordingId: "next" }];
 	const api = client(async (args) => {
 		assert.deepEqual(args, { kind: "capture", op: "status" });
 		return states.shift();
@@ -63,6 +63,28 @@ test("manual wait ignores earlier takes and returns a newly finalized take", asy
 	assert.deepEqual(await api.wait_for_recording(), { status: "completed", ...completed });
 });
 
+test("a stalled first lookup is cancelled without stopping the take", async () => {
+	const ops = [];
+	const api = client(({ op }, signal) => {
+		ops.push(op);
+		return new Promise((resolve, reject) => {
+			const late = setTimeout(() => resolve({ completed: { recordingId: "take" } }), 2500);
+			signal.addEventListener(
+				"abort",
+				() => {
+					clearTimeout(late);
+					reject(signal.reason);
+				},
+				{ once: true },
+			);
+		});
+	});
+	assert.deepEqual(await api.wait_for_recording({ recordingId: "take", timeoutSeconds: 1 }), {
+		status: "timeout",
+		recordingId: "take",
+	});
+	assert.deepEqual(ops, ["status"]);
+});
 test("wait by ID requests the original receipt after a later take", async () => {
 	const api = client(async ({ recordingId }) => ({
 		completed: { recordingId: recordingId ?? "later", fileName: "first.mp4" },

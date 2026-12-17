@@ -146,10 +146,13 @@ function metadata(log) {
 	const dimensions = video?.match(/\b([1-9]\d{0,4})x([1-9]\d{0,4})\b/);
 	const rotation = Number(stream?.match(/rotation of ([-.\d]+) degrees/)?.[1]);
 	const rotated = Math.abs(rotation) % 180 === 90;
+	const sar = video?.match(/\bSAR ([1-9]\d*):([1-9]\d*)\b/);
+	const pixelAspect = sar ? Number(sar[rotated ? 2 : 1]) / Number(sar[rotated ? 1 : 2]) : 1;
 	return {
 		durationMs: duration
 			? toMs(Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3]))
 			: null,
+		pixelAspect,
 		width: dimensions ? Number(dimensions[rotated ? 2 : 1]) : null,
 		height: dimensions ? Number(dimensions[rotated ? 1 : 2]) : null,
 		fps: Number(video?.match(/([.\d]+) fps\b/)?.[1]) || null,
@@ -230,11 +233,13 @@ export function registerInspection({ tool, media, ProjectError, resolveExport })
 				throw new ProjectError("Crop must fit the video.");
 			filters.push(`crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}:exact=1`);
 		}
-		filters.push(
-			`scale=${width}:${height}:force_original_aspect_ratio=decrease`,
-			`pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2`,
-			"setsar=1",
-		);
+		// Crop coordinates are coded pixels. Fit the display dimensions into
+		// each square-pixel tile before padding, including for anamorphic video.
+		const rect = crop ?? info;
+		const aspect = (rect.width * info.pixelAspect) / rect.height;
+		const w = Math.max(1, Math.min(width, Math.round(height * aspect)));
+		const h = Math.max(1, Math.min(height, Math.round(width / aspect)));
+		filters.push(`scale=${w}:${h}`, "setsar=1", `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2`);
 		const { bytes } = await ffmpeg(
 			asset,
 			[
@@ -314,8 +319,9 @@ export function registerInspection({ tool, media, ProjectError, resolveExport })
 		async ({ source, timesMs, width, region }) => {
 			const asset = await inspect(source);
 			const rect = region ?? asset.info;
-			const scale = Math.min(1, width / rect.width, 1080 / rect.height);
-			const w = Math.max(2, Math.round(rect.width * scale)),
+			const displayWidth = rect.width * asset.info.pixelAspect;
+			const scale = Math.min(1, width / displayWidth, 1080 / rect.height);
+			const w = Math.max(2, Math.round(displayWidth * scale)),
 				h = Math.max(2, Math.round(rect.height * scale));
 			const content = [text({ ...asset.info, timesMs })];
 			for (const ms of timesMs)

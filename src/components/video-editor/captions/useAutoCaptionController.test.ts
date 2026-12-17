@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { toast } from "@/components/ui/toast";
+import { agentWorkflow } from "../hooks/agentWorkflow";
 import { useAutoCaptionController } from "./useAutoCaptionController";
 
 const state = vi.hoisted(() => ({
@@ -324,5 +325,30 @@ it("scopes transcription status to projects sharing a recording", async () => {
 	test.complete({ success: true, cues });
 	await vi.waitFor(() => expect(test.render().getTranscriptionStatus().status).toBe("completed"));
 	test.params.projectPath = "/b.recordly";
+	expect(test.render().getTranscriptionStatus().status).toBe("idle");
+});
+
+it("clears completed transcription only after a successful restore in the same project", async () => {
+	const test = setup();
+	test.params.projectPath = "/a.recordly";
+	test.render().startAgentTranscription(() => true);
+	test.complete({ success: true, cues });
+	await vi.waitFor(() => expect(test.render().getTranscriptionStatus().status).toBe("completed"));
+	window.electronAPI.agentCheckpoint = vi.fn().mockResolvedValue({});
+	const applyLoadedProject = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+	const restore = () =>
+		agentWorkflow(
+			{
+				autoCaption: test.render(),
+				lifecycle: { currentProjectSnapshot: {}, applyLoadedProject },
+			} as unknown as Parameters<typeof agentWorkflow>[0],
+			{} as Parameters<typeof agentWorkflow>[1],
+			"/a.recordly",
+			{ action: "workflow", op: "restore_checkpoint", checkpointId: "start" },
+			() => true,
+		);
+	expect(await restore()).toHaveProperty("error");
+	expect(test.render().getTranscriptionStatus().status).toBe("completed");
+	expect(await restore()).toMatchObject({ restored: "start" });
 	expect(test.render().getTranscriptionStatus().status).toBe("idle");
 });

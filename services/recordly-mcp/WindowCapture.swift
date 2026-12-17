@@ -50,7 +50,15 @@ final class Camera {
     session.startRunning()
   }
 
-  func start() async throws -> Double {
+  func start(deadline: Double) async throws -> Double {
+    guard CACurrentMediaTime() < deadline else { throw WindowCapture.Failure.recordingFailed }
+    // End the startup wait even when AVFoundation never delivers its callback.
+    let timeout = Task.detached { [events = callbacks.stream.continuation] in
+      let remaining = max(0, deadline - CACurrentMediaTime())
+      do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+      events.finish()
+    }
+    defer { timeout.cancel() }
     movie.startRecording(to: url, recordingDelegate: callbacks)
     var events = callbacks.stream.stream.makeAsyncIterator()
     guard case .started(let timestamp) = await events.next() else {
@@ -73,6 +81,7 @@ struct CaptureReceipt: Encodable {
   let durationMs: Int
   let webcamOffsetMs: Int?
   let audioTracks: Int
+  let cursorWriteFailed: Bool
   let microphone: Bool
   let systemAudio: Bool
 }
@@ -215,7 +224,15 @@ struct WindowCapture {
     guard await events.next() == "started" else { throw Failure.recordingFailed }
     let start = try await recorder.firstFrameTime()
     let epochMs = Int(((Date().timeIntervalSince1970 - (CACurrentMediaTime() - start)) * 1000).rounded())
-    let cameraStart = try await camera?.start()
+    let deadline = start + Double(seconds)
+    let cameraStart: Double?
+    do {
+      cameraStart = try await camera?.start(deadline: deadline)
+      guard CACurrentMediaTime() < deadline else { throw Failure.recordingFailed }
+    } catch {
+      try? await stream.stopCapture()
+      throw error
+    }
     // Previously connected clients expect exactly "ready" on the first line.
     let timed = ProcessInfo.processInfo.environment["RECORDLY_CAPTURE_CLOCK"] == "1"
     let message = timed ? "ready \(epochMs)\n" : "ready\n"
@@ -276,9 +293,14 @@ struct WindowCapture {
     let duration = try await asset.load(.duration).seconds
     let audioTracks = try await asset.loadTracks(withMediaType: .audio).count
     guard duration.isFinite && duration > 0 else { throw Failure.recordingFailed }
+    var cursorWriteFailed = false
     if !background {
-      try JSONEncoder().encode(samples).write(
-        to: URL(fileURLWithPath: args[4] + ".cursor.json"), options: .withoutOverwriting)
+      do {
+        try JSONEncoder().encode(samples).write(
+          to: URL(fileURLWithPath: args[4] + ".cursor.json"), options: .withoutOverwriting)
+      } catch {
+        cursorWriteFailed = true
+      }
     }
     // A disconnected MCP client may no longer be listening to stdout.
     // Leave a receipt only once both video files have been finalized.
@@ -286,7 +308,7 @@ struct WindowCapture {
       captureStartUnixMs: epochMs,
       durationMs: Int(duration * 1000),
       webcamOffsetMs: cameraStart.map { Int(($0 - start) * 1000) },
-      audioTracks: audioTracks, microphone: microphone, systemAudio: systemAudio)
+      audioTracks: audioTracks, cursorWriteFailed: cursorWriteFailed, microphone: microphone, systemAudio: systemAudio)
     try JSONEncoder().encode(receipt).write(
       to: URL(fileURLWithPath: args[4] + ".capture.json"), options: .withoutOverwriting)
     print(receipt.durationMs)

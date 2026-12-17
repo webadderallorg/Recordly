@@ -1,7 +1,13 @@
 import type { AnnotationMotion } from "../annotationMotion";
 import { packClipSequence, retainedMotion, rippleRegions } from "../clipSequence";
+import { withSourceEnd } from "../clipSpanChange";
 import type { EditorHistorySnapshot } from "../editorHistory";
-import { type ClipRegion, getClipSourceStartMs, sortClipRegions } from "../types";
+import {
+	type ClipRegion,
+	getClipSourceEndMs,
+	getClipSourceStartMs,
+	sortClipRegions,
+} from "../types";
 
 export type RetakeRange = { startMs: number; endMs: number };
 export type SequenceSnapshot = Pick<
@@ -52,17 +58,26 @@ export function planRetake(
 			continue;
 		}
 		const keepLeft = clip.startMs < startMs;
-		if (keepLeft) left.push({ ...clip, endMs: startMs });
+		const sourceStart = getClipSourceStartMs(clip);
+		const sourceEnd = Math.min(getClipSourceEndMs(clip), clip.sourceMaxMs ?? Infinity);
+		function validateFragment(fragment: ClipRegion) {
+			const start = getClipSourceStartMs(fragment);
+			const end = getClipSourceEndMs(fragment);
+			if (start < sourceStart || end > sourceEnd || start >= end)
+				throw new Error("Retake leaves an invalid source interval. Adjust the cut.");
+			return withSourceEnd(fragment, end);
+		}
+		if (keepLeft) left.push(validateFragment({ ...clip, endMs: startMs }));
 		if (clip.endMs > endMs) {
 			const id = keepLeft ? "clip-" + crypto.randomUUID() : clip.id;
-			right.push({
-				...clip,
-				id,
-				startMs: endMs,
-				sourceStartMs: Math.round(
-					getClipSourceStartMs(clip) + (endMs - clip.startMs) * clip.speed,
-				),
-			});
+			right.push(
+				validateFragment({
+					...clip,
+					id,
+					startMs: endMs,
+					sourceStartMs: Math.round(sourceStart + (endMs - clip.startMs) * clip.speed),
+				}),
+			);
 			if (keepLeft && settings[clip.id]) settings[id] = { ...settings[clip.id] };
 		} else if (!keepLeft) delete settings[clip.id];
 	}

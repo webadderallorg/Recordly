@@ -8,11 +8,16 @@ import {
 	rippleRegionAnchors,
 	rippleRegions,
 } from "../clipSequence";
-import { changeClipSpan } from "../clipSpanChange";
+import { changeClipSpan, changeClipSpeed } from "../clipSpanChange";
 import { planClipSplit } from "../clipSplit";
 import type { ClipSequenceSpan } from "../timeline/core/timelineTypes";
-import type { ClipRegion, EditorEffectSection, ZoomRegion } from "../types";
-import { type AnnotationRegion, type AudioRegion, getClipSourceStartMs } from "../types";
+import type {
+	AnnotationRegion,
+	AudioRegion,
+	ClipRegion,
+	EditorEffectSection,
+	ZoomRegion,
+} from "../types";
 import { supportsPreviewPlaybackRate } from "../videoPlayback/playbackRate";
 
 type Translator = (
@@ -189,21 +194,7 @@ export function useClipRegionCommands({
 
 			applySequence(
 				clipRegions.map((clip) =>
-					clip.id === selectedClipId
-						? {
-								...clip,
-								sourceStartMs: getClipSourceStartMs(clip),
-								speed,
-								endMs:
-									clip.startMs +
-									Math.max(
-										1,
-										Math.round(
-											((clip.endMs - clip.startMs) * clip.speed) / speed,
-										),
-									),
-							}
-						: clip,
+					clip.id === selectedClipId ? changeClipSpeed(clip, speed) : clip,
 				),
 			);
 		},

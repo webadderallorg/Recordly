@@ -157,6 +157,7 @@ export function agentEffects(
 			startMs,
 			endMs,
 			content,
+			imageContent: content,
 			position: { x, y },
 			size: { width, height },
 			style: { ...DEFAULT_ANNOTATION_STYLE },

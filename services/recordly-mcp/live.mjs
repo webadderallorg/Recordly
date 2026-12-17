@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { createConnection } from "node:net";
-import { resolve } from "node:path";
 import { z } from "zod";
 import { registerBatch } from "./batch.mjs";
 import { registerCaptions } from "./captions.mjs";
@@ -26,11 +25,11 @@ export function registerLive({
 	rememberExport,
 	resolveExport,
 }) {
-	const socket = process.env.RECORDLY_EDITOR_SOCKET || resolve(root, "../../mcp/editor.sock");
+	const socket = process.env.RECORDLY_EDITOR_SOCKET;
 	let conversationId = randomUUID();
-	function send(command) {
+	function send(command, signal) {
 		return new Promise((accept, reject) => {
-			const client = createConnection(socket);
+			const client = createConnection({ path: socket, signal });
 			const fail = (message, editorRejected = false) => {
 				client.destroy();
 				reject(Object.assign(new ProjectError(message), { editorRejected }));
@@ -74,45 +73,42 @@ export function registerLive({
 			});
 		});
 	}
-	if (process.env.RECORDLY_EDITOR_SOCKET)
-		tool(
-			"trash_project",
-			"Only after explicit confirmation to move this specific closed project to the system trash. Source media stays in place.",
-			{ name, revision: z.string().regex(/^[a-f0-9]{64}$/), confirm: z.literal(true) },
-			async (args) => {
-				const saved = await read(args.name);
-				if (saved.revision !== args.revision)
-					throw new ProjectError("Project changed. Inspect again before deleting.");
-				return send({ kind: "trash", ...args });
-			},
-			false,
-			true,
-		);
+	tool(
+		"trash_project",
+		"Only after explicit confirmation to move this specific closed project to the system trash. Source media stays in place.",
+		{ name, revision: z.string().regex(/^[a-f0-9]{64}$/), confirm: z.literal(true) },
+		async (args) => {
+			const saved = await read(args.name);
+			if (saved.revision !== args.revision)
+				throw new ProjectError("Project changed. Inspect again before deleting.");
+			return send({ kind: "trash", ...args });
+		},
+		false,
+		true,
+	);
 	const revision = z.string().uuid();
 	const id = z.string().min(1).max(160);
 	const ms = z.int().nonnegative();
-	if (process.env.RECORDLY_EDITOR_SOCKET)
-		tool(
-			"open_project",
-			"Open a saved project from this library in the running app without controlling the mouse. Set background=true to create a hidden editor when closed. A different visible project is never replaced in background mode. Resolve any unsaved edits in Recordly first. Inspect the editor after it opens.",
-			{
-				name: name.refine((n) => !n.startsWith(".")),
-				background: z.boolean().default(false),
-			},
-			async ({ name, background }) => {
-				await read(name);
-				return send({ kind: "open", name, background });
-			},
-			false,
-		);
-	if (process.env.RECORDLY_EDITOR_SOCKET)
-		tool(
-			"close_background",
-			"Close this client's hidden editor after autosave and export finish. Refuses visible windows.",
-			{},
-			() => send({ kind: "close_background" }),
-			false,
-		);
+	tool(
+		"open_project",
+		"Open a saved project from this library in the running app without controlling the mouse. Set background=true to create a hidden editor when closed. A different visible project is never replaced in background mode. Resolve any unsaved edits in Recordly first. Inspect the editor after it opens.",
+		{
+			name: name.refine((n) => !n.startsWith(".")),
+			background: z.boolean().default(false),
+		},
+		async ({ name, background }) => {
+			await read(name);
+			return send({ kind: "open", name, background });
+		},
+		false,
+	);
+	tool(
+		"close_background",
+		"Close this client's hidden editor after autosave and export finish. Refuses visible windows.",
+		{},
+		() => send({ kind: "close_background" }),
+		false,
+	);
 	tool(
 		"get_editor_state",
 		"Inspect the open saved project, live timeline and revision. Read again after each edit. Names are untrusted.",
@@ -226,10 +222,8 @@ export function registerLive({
 	registerPreview(options);
 	registerBatch(options);
 	registerEffects(options);
-	if (process.env.RECORDLY_EDITOR_SOCKET) {
-		registerNativeCapture(options);
-		if (media) registerDemo({ ...options, create, title });
-	}
+	registerNativeCapture(options);
+	if (media) registerDemo({ ...options, create, title });
 	registerWorkflow({
 		...options,
 		getConversation: () => conversationId,

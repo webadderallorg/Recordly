@@ -73,6 +73,7 @@ type Input = {
 export function useProjectLifecycle(input: Input) {
 	const { project, appearance } = input;
 	const inputRef = useRef(input);
+
 	inputRef.current = input;
 	const pendingSaveDialogRef = useRef<{ resolve(saved: boolean): void } | null>(null);
 	const pendingUnsavedDialogRef = useRef<{
@@ -115,16 +116,16 @@ export function useProjectLifecycle(input: Input) {
 			if (!isCurrent()) return false;
 			const videoUrl = await resolveVideoUrl(sourcePath);
 			if (!isCurrent()) return false;
-			let checkpointVersion: number | undefined;
+			let checkpointToken: string | undefined;
 			let presentation: Parameters<Input["applySessionPresentation"]>[0] = null;
 			if (restoringCheckpoint) {
-				const restored = await window.electronAPI.restoreCheckpointMedia({
+				const restored = await window.electronAPI.prepareCheckpointMedia({
 					videoPath: sourcePath,
 					webcamPath: editor.webcam.sourcePath,
 					timeOffsetMs: editor.webcam.timeOffsetMs,
 				});
 				if (!restored.success) return false;
-				checkpointVersion = restored.version;
+				checkpointToken = restored.token;
 				presentation = restored.session;
 			} else if (editor.webcam.sourcePath) {
 				const result = await window.electronAPI.setCurrentRecordingSession?.(
@@ -144,11 +145,7 @@ export function useProjectLifecycle(input: Input) {
 				});
 				if (!result.success) throw new Error("Could not load project media");
 			}
-			if (!isCurrent()) {
-				if (checkpointVersion !== undefined)
-					await window.electronAPI.rollbackCheckpointMedia(checkpointVersion);
-				return false;
-			}
+			if (!isCurrent()) return false;
 			current.applySessionPresentation(presentation);
 			// Keep the current edit intact until the replacement source is ready.
 			try {
@@ -268,19 +265,23 @@ export function useProjectLifecycle(input: Input) {
 			const restoredHistory = restoreEditorHistory(loadedProject.history, appliedEditor);
 			current.restoreHistory(restoredHistory);
 			// A checkpoint is a live edit. Keep the on-disk baseline for autosave.
-			if (!restoringCheckpoint)
+			if (!restoringCheckpoint) {
 				project.setLastSavedSnapshot(
 					cloneStructured(
 						createProjectData(
 							sourcePath,
 							current.buildPersistedEditorState(appliedEditor),
-							loadedProject.projectId?.trim()
-								? loadedProject.projectId
-								: crypto.randomUUID(),
+							loadedProject.projectId,
 							persistEditorHistory(restoredHistory),
 						),
 					),
 				);
+			}
+			if (
+				checkpointToken &&
+				!(await window.electronAPI.commitCheckpointMedia(checkpointToken)).success
+			)
+				return false;
 			await current.refreshProjectLibrary();
 			return true;
 		},

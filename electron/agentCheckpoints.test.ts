@@ -61,3 +61,35 @@ it("drops a stale first edit without deleting an existing conversation baseline"
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+it("keeps a retry recoverable when a disconnected attempt tries to discard its baseline", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "review-"));
+	try {
+		const reviewId = randomUUID(),
+			attemptId = randomUUID();
+		const save = {
+			project: "a",
+			op: "save" as const,
+			label: "Before",
+			snapshot: { padding: 1 },
+			reviewId,
+			attemptId,
+		};
+		const discard = {
+			project: save.project,
+			op: "discard_attempt" as const,
+			reviewId,
+			attemptId,
+		};
+		await checkpoint(dir, save);
+		await Promise.all([
+			checkpoint(dir, { ...save, attemptId: randomUUID() }),
+			checkpoint(dir, discard),
+		]);
+		expect(
+			await checkpoint(dir, { project: save.project, op: "restore", id: reviewId }),
+		).toEqual(save.snapshot);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});

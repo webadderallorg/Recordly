@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 
 export function registerNativeCapture({ tool, send, ProjectError }) {
-	const call = (op, args = {}) => send({ ...args, kind: "capture", op });
+	const call = (op, args = {}, signal) => send({ ...args, kind: "capture", op }, signal);
 	const status = () => call("status");
 	const recordingId = z.string().min(1).max(80);
 	tool(
@@ -73,27 +73,41 @@ export function registerNativeCapture({ tool, send, ProjectError }) {
 			timeoutSeconds: z.int().min(1).max(300).default(45),
 		},
 		async ({ recordingId, timeoutSeconds }) => {
-			const deadline = Date.now() + timeoutSeconds * 1000;
-			const lookup = (id) => call("status", id ? { recordingId: id } : {});
-			let state = await lookup(recordingId);
-			const before = state.completed?.recordingId;
-			let target = recordingId ?? state.recordingId;
-			while (true) {
+			const deadline = performance.now() + timeoutSeconds * 1000;
+			let target = recordingId;
+			let first = true;
+			let before;
+			while (performance.now() < deadline) {
+				const remaining = Math.ceil(deadline - performance.now());
+				if (remaining <= 0) break;
+				const signal = AbortSignal.timeout(remaining);
+				let state;
+				try {
+					state = await call("status", target ? { recordingId: target } : {}, signal);
+				} catch (error) {
+					if (signal.aborted) break;
+					throw error;
+				}
+				if (signal.aborted || performance.now() >= deadline) break;
 				const completed = state.completed;
+				if (first) {
+					before = completed?.recordingId;
+					first = false;
+				}
+				// A later take may already be active when the previous receipt arrives.
 				if (
 					completed &&
 					(target ? completed.recordingId === target : completed.recordingId !== before)
 				)
 					return { status: "completed", ...completed };
+				target ??= state.recordingId;
 				if (target && state.recordingId !== target)
 					throw new ProjectError(
 						"Take unavailable, canceled, failed or receipt expired (last 100 takes this app session). Inspect Recordly.",
 					);
-				if (Date.now() >= deadline) return { status: "timeout", recordingId: target };
-				await delay(Math.min(750, deadline - Date.now()));
-				state = await lookup(target);
-				target ??= state.recordingId;
+				await delay(Math.min(750, Math.ceil(deadline - performance.now())));
 			}
+			return { status: "timeout", recordingId: target };
 		},
 	);
 }

@@ -18,7 +18,10 @@ test(
 		else process.env.RECORDLY_AGENT_DIR = before;
 		const file = join(dir, "video.mp4");
 		await writeFile(file, "media");
-		const id = await rememberExport(file);
+		const poll = () => Promise.all(Array.from({ length: 16 }, () => rememberExport(file)));
+		const ids = await poll();
+		const id = ids[0];
+		assert.ok(ids.every((value) => value === id));
 		assert.equal(await rememberExport(file), id);
 		assert.equal(await resolveExport(id), file);
 		const folder = join(
@@ -26,6 +29,11 @@ test(
 			(await readdir(dir)).find((name) => name.startsWith("renders-")),
 		);
 		const marker = join(folder, id);
+		await writeFile(marker, file.slice(0, 3));
+		await assert.rejects(resolveExport(id));
+		assert.ok((await poll()).every((value) => value === id));
+		assert.equal(await resolveExport(id), file);
+		assert.deepEqual(await readdir(folder), [id]);
 		for (const [entry, mode] of [
 			[folder, 0o700],
 			[marker, 0o600],

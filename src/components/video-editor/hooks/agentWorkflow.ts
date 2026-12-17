@@ -53,6 +53,7 @@ export async function agentWorkflow(
 			const backup = await save("Before restore");
 			if (!current() || !(await lifecycle.applyLoadedProject(data, path, current, true)))
 				return { error: "Restore failed. Check project and source files." };
+			controller.autoCaption.resetTranscriptionStatus();
 			return { restored: id, backup };
 		}
 		case "undo_edit":

@@ -3,9 +3,11 @@ import {
 	type ClipRegion,
 	type CropRegion,
 	type CursorTelemetryPoint,
-	findClipAtTimelineTime,
+	getClipSourceEndMs,
 	getClipSourceStartMs,
+	sortClipRegions,
 } from "./types";
+import { findPreviewClipAtTimelineTime } from "./videoPlayback/clipPlayback";
 import { interpolateCursorPosition } from "./videoPlayback/cursorPosition";
 import { getLatestCursorPress } from "./videoPlayback/cursorPress";
 import { projectCursorPositionToViewport } from "./videoPlayback/cursorViewport";
@@ -72,6 +74,25 @@ export function normalizeAnnotationMotion(value: unknown): AnnotationMotion | un
 	};
 }
 
+// Only cross a split when both the timeline and the source continue without a cut.
+function findPressClip(clips: ClipRegion[], timeMs: number, pressMs: number) {
+	let clip = findPreviewClipAtTimelineTime(timeMs, clips);
+	if (!clip || pressMs >= getClipSourceStartMs(clip)) return clip;
+	const sorted = sortClipRegions(clips);
+	let index = sorted.indexOf(clip);
+	while (pressMs < getClipSourceStartMs(clip)) {
+		const previous = sorted[--index];
+		if (
+			!previous ||
+			previous.endMs !== clip.startMs ||
+			getClipSourceEndMs(previous) !== getClipSourceStartMs(clip)
+		)
+			return null;
+		clip = previous;
+	}
+	return clip;
+}
+
 export function resolveAnnotationMotion(
 	a: AnnotationRegion,
 	timeMs: number,
@@ -89,8 +110,8 @@ export function resolveAnnotationMotion(
 		const press = getLatestCursorPress(telemetry, cursorTimeMs);
 		if (!press) return { ...base, opacity: 0 };
 		// Resolve within this occurrence of the clip, even if its source is reused.
-		const clip = clips?.length ? findClipAtTimelineTime(timeMs, clips) : null;
-		if (clip && press.timeMs < getClipSourceStartMs(clip)) return { ...base, opacity: 0 };
+		const clip = clips?.length ? findPressClip(clips, timeMs, press.timeMs) : null;
+		if (clips?.length && !clip) return { ...base, opacity: 0 };
 		const speed = clip && Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
 		const ageMs = clip
 			? timeMs - (clip.startMs + (press.timeMs - getClipSourceStartMs(clip)) / speed)

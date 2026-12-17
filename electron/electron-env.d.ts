@@ -938,15 +938,15 @@ interface Window {
 			message?: string;
 			error?: string;
 		}>;
-		restoreCheckpointMedia: (media: {
+		prepareCheckpointMedia: (media: {
 			videoPath: string;
 			webcamPath?: string | null;
 			timeOffsetMs?: number;
 		}) => Promise<
 			| { success: false }
-			| { success: true; version: number; session: { hideOverlayCursorByDefault?: boolean } }
+			| { success: true; token: string; session: { hideOverlayCursorByDefault?: boolean } }
 		>;
-		rollbackCheckpointMedia: (version: number) => Promise<{ success: boolean }>;
+		commitCheckpointMedia: (token: string) => Promise<{ success: boolean }>;
 		setCurrentVideoPath: (
 			path: string,
 			options?: {

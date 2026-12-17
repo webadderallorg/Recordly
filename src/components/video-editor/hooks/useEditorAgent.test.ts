@@ -59,3 +59,79 @@ it("invalidates the final import guard if the agent disconnects during media pre
 	expect(addVideo).toHaveBeenCalledOnce();
 	expect(result).toMatchObject({ error: expect.stringMatching(/cancelled/) });
 });
+
+function mountEditor(projectId?: string) {
+	let send!: EditorListener;
+	const revision = crypto.randomUUID();
+	vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(revision);
+	const agentCheckpoint = vi.fn(async () => ({}));
+	vi.stubGlobal("window", {
+		electronAPI: {
+			onAgentRequest: (callback: EditorListener) => {
+				send = callback;
+			},
+			agentCheckpoint,
+		},
+	});
+	const open = vi.fn(async () => true);
+	const setBorderRadius = vi.fn();
+	useEditorAgent({
+		path: "/projects/demo.recordly",
+		ready: true,
+		open,
+		controller: { lifecycle: { currentProjectSnapshot: { projectId } } },
+		timeline: { clipRegions: [{ id: "clip-1", startMs: 0, endMs: 1000 }] },
+		editing: { clipCommands: {} },
+		motion: { setBorderRadius, borderRadius: 2 },
+	} as unknown as Parameters<typeof useEditorAgent>[0]);
+	const request = {
+		kind: "edit" as const,
+		root: "/projects",
+		revision,
+		conversationId: crypto.randomUUID(),
+	};
+	return { send, request, agentCheckpoint, open, setBorderRadius };
+}
+
+it("discards a rejected first trim and accepts a new baseline on the next edit", async () => {
+	const { send, request, agentCheckpoint } = mountEditor("saved");
+	const result = await send(
+		{ ...request, edit: { action: "trim", id: "clip-1", startMs: 0, endMs: 1200 } },
+		() => true,
+	);
+	expect(result).toMatchObject({ error: expect.stringMatching(/Trim/) });
+	await send({ ...request, edit: { action: "radius", percent: 5 } }, () => true);
+	expect(agentCheckpoint.mock.calls.map(([call]) => call.op)).toEqual([
+		"save",
+		"discard_attempt",
+		"save",
+		"accept_attempt",
+	]);
+});
+
+it("requires the first save for a legacy project without persisting user edits", async () => {
+	const { send, request, agentCheckpoint, setBorderRadius } = mountEditor();
+	expect(
+		await send({ ...request, edit: { action: "radius", percent: 5 } }, () => true),
+	).toMatchObject({ error: expect.stringMatching(/Save/) });
+	expect(agentCheckpoint).not.toHaveBeenCalled();
+	expect(setBorderRadius).not.toHaveBeenCalled();
+});
+it("allows mixed-case extensions and rejects hidden or nested names", async () => {
+	const { send, request, open } = mountEditor();
+	for (const name of ["Demo.RECORDLY", ".Demo.RECORDLY", "../test.RECORDLY"])
+		await send({ ...request, edit: { action: "open", name } }, () => true);
+	expect(open).toHaveBeenCalledExactlyOnceWith("/projects/Demo.RECORDLY");
+});
+it("stops a drag when the client disconnects", async () => {
+	const { send, request, setBorderRadius } = mountEditor("saved");
+	const result = await send(
+		{
+			...request,
+			edit: { action: "drag", durationMs: 150, target: { kind: "radius", percent: 8 } },
+		},
+		() => setBorderRadius.mock.calls.length === 0,
+	);
+	expect(result).toMatchObject({ error: expect.stringMatching(/interrupted/) });
+	expect(setBorderRadius).toHaveBeenCalledOnce();
+});

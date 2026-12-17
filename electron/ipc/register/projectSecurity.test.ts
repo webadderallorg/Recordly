@@ -159,19 +159,21 @@ it("mints media capabilities only for a trusted document and approved canonical 
 	expect(mocks.buildUrl).not.toHaveBeenCalled();
 });
 
-it("rolls back stale checkpoint media only while it still owns the native session", async () => {
+it("keeps abandoned restores inert and accepts a prepared session only in its original context", async () => {
 	const open = handlers.get("set-current-video-path")!;
-	const restore = handlers.get("restore-checkpoint-media")!;
-	const rollback = handlers.get("rollback-checkpoint-media")!;
+	const prepare = handlers.get("prepare-checkpoint-media")!;
+	const commit = handlers.get("commit-checkpoint-media")!;
 	const session = handlers.get("get-current-recording-session")!;
 	await open(trusted, "/before.mp4");
-	const first = await restore(trusted, { videoPath: "/approved/video.mp4" });
+	const first = await prepare(trusted, { videoPath: "/approved/video.mp4" });
 	expect(first.success).toBe(true);
-	expect(await rollback(trusted, first.version)).toMatchObject({ success: true });
 	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/before.mp4" } });
-	const second = await restore(trusted, { videoPath: "/approved/video.mp4" });
 	await open(trusted, "/newer.mp4");
-	expect(await rollback(trusted, second.version)).toMatchObject({ success: false });
+	expect(await commit(trusted, first.token)).toMatchObject({ success: false });
 	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/newer.mp4" } });
+	const second = await prepare(trusted, { videoPath: "/approved/video.mp4" });
+	expect(await commit(trusted, second.token)).toMatchObject({ success: true });
+	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/approved/video.mp4" } });
+	expect(await commit(trusted, second.token)).toMatchObject({ success: false });
 	expect(mocks.persistSession).not.toHaveBeenCalled();
 });

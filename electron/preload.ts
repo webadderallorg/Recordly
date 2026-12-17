@@ -951,10 +951,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	}) => {
 		return invokeWithDiagnostics("generate-auto-captions", options);
 	},
-	restoreCheckpointMedia: (media: RecordingSessionData) =>
-		ipcRenderer.invoke("restore-checkpoint-media", media),
-	rollbackCheckpointMedia: (version: number) =>
-		ipcRenderer.invoke("rollback-checkpoint-media", version),
+	prepareCheckpointMedia: (media: RecordingSessionData) =>
+		ipcRenderer.invoke("prepare-checkpoint-media", media),
+	commitCheckpointMedia: (token: string) => ipcRenderer.invoke("commit-checkpoint-media", token),
 	setCurrentVideoPath: (
 		path: string,
 		options?: {

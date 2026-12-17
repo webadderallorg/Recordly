@@ -26,7 +26,10 @@ afterEach(() => {
 	vi.clearAllMocks();
 });
 function mount(recording = false) {
-	let send!: (command: unknown) => Promise<{
+	let send!: (
+		command: unknown,
+		isActive?: () => boolean,
+	) => Promise<{
 		error?: string;
 		recordingId?: string;
 		status?: string;
@@ -37,7 +40,7 @@ function mount(recording = false) {
 	vi.stubGlobal("window", {
 		electronAPI: {
 			onAgentRequest: (cb: typeof send) => {
-				send = cb;
+				send = (command, isActive = () => true) => cb(command, isActive);
 			},
 			getPlatform: async () => "linux",
 			getSelectedSource,
@@ -81,6 +84,22 @@ it("refuses missing permissions, changed sources, and unrequested inputs", async
 	recorder.webcamEnabled = true;
 	expect((await send(start)).error).toMatch(/must match/);
 	expect(mocks.start).not.toHaveBeenCalled();
+});
+it("does not stage a region or start after losing the client during validation", async () => {
+	const { send, start, getSelectedSource } = mount();
+	let connected = true;
+	getSelectedSource.mockImplementationOnce(async () => {
+		connected = false;
+		return start.selected;
+	});
+	const response = await send(
+		{ ...start, region: { x: 0, y: 0, width: 0.5, height: 0.5 } },
+		() => connected,
+	);
+	expect(response.error).toMatch(/disconnect/);
+	expect(mocks.region).not.toHaveBeenCalled();
+	expect(mocks.start).not.toHaveBeenCalled();
+	expect((await send({ kind: "capture", op: "status" })).recordingId).toBeUndefined();
 });
 it("prepares region before startup and clears it on failed start", async () => {
 	const { send, start } = mount();

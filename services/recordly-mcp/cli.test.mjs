@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -29,6 +29,13 @@ test("CLI discovery, read-only calls, stdio serving and revocation", async (t) =
 		(await promisify(execFile)(process.execPath, [entry, dir, ...args], { timeout: 15000 }))
 			.stdout;
 	assert.equal(JSON.parse(await run("describe", "doctor")).name, "doctor");
+	const alias = join(dir, "runtime");
+	await symlink(import.meta.dirname, alias, process.platform === "win32" ? "junction" : "dir");
+	grant.connection.args[0] = join(alias, "cli.mjs");
+	await writeFile(file, JSON.stringify({ cli: grant }));
+	await assert.rejects(run("list"), /Reconnect CLI/);
+	grant.connection.args[0] = join(alias, "server.mjs");
+	await writeFile(file, JSON.stringify({ cli: grant }));
 	assert.deepEqual(JSON.parse(await run("call", "list_projects", "{}")), []);
 	assert.equal(JSON.parse(await run("doctor")).scope, "read");
 	await assert.rejects(run("call", "save_edited_copy", "{}"), /unavailable/);

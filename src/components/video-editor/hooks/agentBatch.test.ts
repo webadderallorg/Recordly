@@ -187,3 +187,24 @@ it("validates bounds before opening an import and retains a revision guard", asy
 		endMs: 1500,
 	});
 });
+it("rejects a retake tail that starts at EOF but keeps a representable source millisecond", () => {
+	const { original } = fixture();
+	const clip = {
+		id: "slow",
+		speed: 0.5,
+		startMs: 0,
+		endMs: 2000,
+		sourceStartMs: 0,
+		sourceMaxMs: 1000,
+	};
+	original.clipRegions = [clip];
+	const plan = (endMs: number) =>
+		planRetake(
+			original,
+			{ startMs: 0, endMs },
+			{ id: "replace", speed: 1, startMs: 0, endMs: 500 },
+		);
+	expect(() => plan(1999)).toThrow("invalid source interval");
+	expect(original.clipRegions).toEqual([clip]);
+	expect(plan(1998).clipRegions[1]).toMatchObject({ sourceStartMs: 999, endMs: 502 });
+});

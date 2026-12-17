@@ -144,6 +144,7 @@ it("creates a layered PNG in one edit and allows the animation to be removed", (
 	expect(t.setAnnotationRegions.mock.calls[0][0][1]).toMatchObject({
 		type: "image",
 		content: overlay.content,
+		imageContent: overlay.content,
 		motion,
 	});
 	agentEffects(input, { action: "effects", op: "clear", id: overlay.id });
@@ -240,4 +241,25 @@ it("uses the latest press on the active clip's timeline even while another butto
 		75 / 400,
 	);
 	expect(resolveAnnotationMotion(a, 210, clicks, 120, undefined, clips).opacity).toBe(0);
+});
+
+it("keeps a press through contiguous splits and the final endpoint, but not source cuts", () => {
+	const effect: AnnotationRegion = { ...overlay, motion: { ...motion, trigger: "press" } };
+	const press: CursorTelemetryPoint[] = [
+		{ timeMs: 900, cx: 0.5, cy: 0.5, interactionType: "click" },
+	];
+	const left = { id: "left", startMs: 0, endMs: 500, speed: 2 };
+	const right = { id: "right", startMs: 500, endMs: 1000, sourceStartMs: 1000, speed: 1 };
+	expect(
+		resolveAnnotationMotion(effect, 500, press, 1000, undefined, [left]).opacity,
+	).toBeCloseTo(50 / 400);
+	expect(
+		resolveAnnotationMotion(effect, 600, press, 1100, undefined, [right, left]).opacity,
+	).toBeCloseTo(150 / 400);
+	expect(
+		resolveAnnotationMotion(effect, 500, press, 1300, undefined, [
+			left,
+			{ ...right, sourceStartMs: 1300 },
+		]).opacity,
+	).toBe(0);
 });

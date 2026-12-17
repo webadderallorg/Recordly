@@ -16,13 +16,54 @@ export function changeClipSpan(
 		startMs,
 		Math.ceil(clip.startMs - (sourceStart - (clip.sourceMinMs ?? 0)) / speed),
 	);
+	// A left trim keeps the source out-point. Round the retained duration
+	// once, so a half-millisecond tail cannot round up to the exclusive end.
+	const out = getClipSourceEndMs(clip);
 	const sourceStartMs = Math.round(sourceStart + (start - clip.startMs) * speed);
+	if (
+		start > clip.startMs &&
+		start < endMs &&
+		endMs === clip.endMs &&
+		out <=
+			Math.min(
+				clip.sourceMaxMs ?? Infinity,
+				sourceDurationMs > 0 ? sourceDurationMs : Infinity,
+			)
+	) {
+		const trimmed = { ...clip, startMs: start, sourceStartMs };
+		if (sourceStartMs < out && getClipSourceEndMs(trimmed) === out)
+			return withSourceEnd(trimmed, out);
+		const retained = Math.round((endMs - start) * speed);
+		if (retained > 0 && out - retained >= sourceStart)
+			return withSourceEnd({ ...trimmed, sourceStartMs: out - retained }, out);
+	}
 	// A loaded project can be edited before the media reports its duration.
 	// Keep the existing source window as the limit until metadata is available.
-	const limit = sourceDurationMs > 0 ? sourceDurationMs : getClipSourceEndMs(clip);
+	const limit = sourceDurationMs > 0 ? sourceDurationMs : out;
 	const end = Math.min(
 		sourceDurationMs > 0 ? endMs : Math.min(endMs, clip.endMs),
 		Math.floor(start + (Math.min(limit, clip.sourceMaxMs ?? limit) - sourceStartMs) / speed),
 	);
-	return { ...clip, startMs: start, endMs: end, sourceStartMs };
+	const resized = { ...clip, startMs: start, endMs: end, sourceStartMs };
+	return withSourceEnd(resized, getClipSourceEndMs(resized));
+}
+
+// Avoid upgrading ordinary projects when duration and speed already
+// describe the source window exactly. Discard stale out-points after cuts.
+export function withSourceEnd(clip: ClipRegion, sourceEndMs: number): ClipRegion {
+	const { sourceEndMs: _old, ...implicit } = clip;
+	return getClipSourceEndMs(implicit) === sourceEndMs ? implicit : { ...implicit, sourceEndMs };
+}
+export function changeClipSpeed(clip: ClipRegion, speed: number): ClipRegion {
+	const sourceStartMs = getClipSourceStartMs(clip);
+	const sourceEndMs = getClipSourceEndMs(clip);
+	return withSourceEnd(
+		{
+			...clip,
+			sourceStartMs,
+			speed,
+			endMs: clip.startMs + Math.max(1, Math.round((sourceEndMs - sourceStartMs) / speed)),
+		},
+		sourceEndMs,
+	);
 }

@@ -260,7 +260,8 @@ function needsExtendedFormat(value: unknown) {
 	return (
 		!!value &&
 		typeof value === "object" &&
-		(("motion" in value && value.motion != null) ||
+		(("sourceEndMs" in value && Number.isSafeInteger(value.sourceEndMs)) ||
+			("motion" in value && value.motion != null) ||
 			("language" in value && value.language != null) ||
 			("alternates" in value &&
 				Array.isArray(value.alternates) &&
@@ -276,6 +277,7 @@ export function createProjectData(
 ): EditorProjectData {
 	return {
 		version:
+			editor.clipRegions?.some(needsExtendedFormat) ||
 			editor.autoCaptions?.some(needsExtendedFormat) ||
 			editor.annotationRegions?.some(needsExtendedFormat) ||
 			history?.values.some(needsExtendedFormat)

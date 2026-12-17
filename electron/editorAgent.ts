@@ -7,7 +7,7 @@ import { closedCaptureStatus, prepareAgentCapture, registerCaptureReceipts } fro
 import { checkpoint } from "./agentCheckpoints";
 import { agentConnections } from "./agentConnections";
 import { recordDemo } from "./agentDemo";
-import { trashAgentProject } from "./agentTrash";
+import { isAgentProjectName, trashAgentProject } from "./agentTrash";
 import { getProjectsDir } from "./ipc/project/manager";
 import { approveUserPath } from "./ipc/utils";
 import { isTrustedRenderer, isTrustedRendererDocument } from "./trustedRenderer";
@@ -197,17 +197,19 @@ export function registerEditorAgent(
 				}
 				if (request.kind === "open") {
 					if (
-						typeof request.name !== "string" ||
-						!/^(?!\.)[^/\\:\p{Cc}]+\.recordly$/iu.test(request.name) ||
+						!isAgentProjectName(request.name) ||
 						!(await lstat(path.join(library, request.name))).isFile()
 					)
 						return fail("Invalid project");
 					if (connections.scopeFor(token) !== scope) return fail("Access revoked");
+					editor = findEditor();
+					let provisional = false;
 					if (editor?.isVisible() && request.background)
 						return fail("Close the visible editor before starting a hidden session.");
 					if (!editor) {
 						editor = createEditor(request.background === true);
 						if (editor && request.background) {
+							provisional = true;
 							hidden.set(editor, token);
 							const created = editor;
 							created.once("show", () => hidden.delete(created));
@@ -228,8 +230,17 @@ export function registerEditorAgent(
 						Date.now() < deadline
 					)
 						await new Promise((resolve) => setTimeout(resolve, 50));
-					if (!mounted.has(target) || editor !== findEditor())
+					if (!mounted.has(target) || editor !== findEditor()) {
+						if (
+							provisional &&
+							editor === findEditor() &&
+							hidden.get(editor) === token &&
+							!editor.isDestroyed() &&
+							!editor.isVisible()
+						)
+							closeBackground(editor);
 						return fail("Editor did not load");
+					}
 					if (!request.background && !editor.isVisible()) editor.showInactive();
 				}
 				if (editor && hidden.has(editor) && hidden.get(editor) !== token)
@@ -321,7 +332,7 @@ export function registerEditorAgent(
 			throw Error("Invalid renderer");
 		return checkpoint(dir, request);
 	});
-	app.once("before-quit", () => {
+	app.once("quit", () => {
 		if (server.listening) server.close();
 	});
 }

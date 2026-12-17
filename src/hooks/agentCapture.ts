@@ -99,7 +99,6 @@ async function checkStart(request: Command, recorder: () => Recorder) {
 	if (request.region !== undefined) {
 		if (!["win32", "linux"].includes(platform) || !source.id.startsWith("screen:"))
 			throw Error("Region requires a Windows or Linux desktop display.");
-		prepareAgentRegion(source.id, request.region);
 	}
 	return source;
 }
@@ -132,7 +131,7 @@ export function useAgentCapture(context: Recorder) {
 	});
 	useLayoutEffect(() => {
 		if (typeof window === "undefined" || !window.electronAPI?.onAgentRequest) return;
-		const handle = async (request: Command) => {
+		const handle = async (request: Command, isActive: () => boolean) => {
 			const c = current.current;
 			if (request.kind !== "capture") throw Error("Unsupported recorder operation.");
 			const inputs = inputSettings(c);
@@ -158,7 +157,10 @@ export function useAgentCapture(context: Recorder) {
 				};
 			}
 			if (request.op === "start") {
-				expected.current = await checkStart(request, () => current.current);
+				const source = await checkStart(request, () => current.current);
+				if (!isActive()) throw Error("Capture request disconnected.");
+				if (request.region !== undefined) prepareAgentRegion(source.id, request.region);
+				expected.current = source;
 				const recordingId = crypto.randomUUID();
 				activeId = recordingId;
 				void start.current().finally(() => {
@@ -202,9 +204,9 @@ export function useAgentCapture(context: Recorder) {
 			}
 			return { status: pause ? "paused" : "recording", recordingId: activeId };
 		};
-		return window.electronAPI.onAgentRequest(async (command) => {
+		return window.electronAPI.onAgentRequest(async (command, isActive) => {
 			try {
-				return await handle(command as unknown as Command);
+				return await handle(command as unknown as Command, isActive);
 			} catch (error) {
 				return {
 					error: error instanceof Error ? error.message : "Recorder operation failed.",

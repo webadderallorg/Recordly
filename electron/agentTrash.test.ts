@@ -1,19 +1,33 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { trashAgentProject } from "./agentTrash";
 import { withProjectAccess } from "./ipc/project/projectAccess";
 
-const mock = vi.hoisted(() => ({ trashItem: vi.fn(), currentProjectPath: "" }));
+const mock = vi.hoisted(() => ({
+	beforeResolve: vi.fn(),
+	trashItem: vi.fn(),
+	currentProjectPath: "",
+}));
+vi.mock("node:fs/promises", async (original) => {
+	const fs = await original<typeof import("node:fs/promises")>();
+	return {
+		...fs,
+		realpath: async (name: string) => {
+			await mock.beforeResolve(name);
+			return fs.realpath(name);
+		},
+	};
+});
 vi.mock("electron", () => ({ shell: mock }));
 vi.mock("./ipc/state", () => mock);
 it("requires a closed, unchanged and confirmed project, and uses system trash only", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "recordly-trash-"));
 	try {
 		const project = {
-			name: "sample.recordly",
+			name: ".draft.recordly",
 			confirm: true,
 			revision: createHash("sha256").update("{}").digest("hex"),
 		};
@@ -24,6 +38,9 @@ it("requires a closed, unchanged and confirmed project, and uses system trash on
 		mock.currentProjectPath = join(dir, "missing.recordly");
 		for (const change of [
 			{ name: "../sample.recordly" },
+			{ name: "x:y.recordly" },
+			{ name: "x\ny.recordly" },
+			{ name: "x\\y.recordly" },
 			{ revision: "wrong" },
 			{ confirm: false },
 		])
@@ -44,6 +61,34 @@ it("requires a closed, unchanged and confirmed project, and uses system trash on
 		await withProjectAccess("open", async () => {});
 		expect(mock.trashItem).toHaveBeenCalledWith(file);
 	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+it("refuses a sync replacement during the active project check", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "recordly-sync-"));
+	try {
+		const name = "synced.recordly";
+		const file = join(dir, name);
+		await writeFile(file, "{}");
+		const replacement = join(dir, "incoming");
+		await writeFile(replacement, "[]");
+		mock.currentProjectPath = join(dir, "active.recordly");
+		mock.trashItem.mockClear();
+		mock.beforeResolve.mockImplementation(async (target: string) => {
+			if (target === mock.currentProjectPath) await rename(replacement, file);
+		});
+		await expect(
+			trashAgentProject(dir, {
+				name,
+				confirm: true,
+				revision: createHash("sha256").update("{}").digest("hex"),
+			}),
+		).rejects.toThrow(/replaced/);
+		expect(mock.trashItem).not.toHaveBeenCalled();
+		expect(await readFile(file, "utf8")).toBe("[]");
+	} finally {
+		mock.beforeResolve.mockReset();
 		await rm(dir, { recursive: true, force: true });
 	}
 });

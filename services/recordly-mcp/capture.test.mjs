@@ -21,7 +21,7 @@ console.log(process.env.RECORDLY_CAPTURE_CLOCK==="1" && args.includes("--backgro
 function finish(){
  const webcam=args.includes("--webcam"),microphone=args.includes("--microphone"),systemAudio=args.includes("--system-audio");
  if(webcam)fs.writeFileSync(video+".webcam.mov","webcam");
- fs.writeFileSync(video+".capture.json",JSON.stringify({durationMs:1024,webcamOffsetMs:webcam?65:undefined,audioTracks:microphone||systemAudio?1:0,microphone,systemAudio}));
+ fs.writeFileSync(video+".capture.json",JSON.stringify({durationMs:1024,cursorWriteFailed:args.at(-3)==="333",webcamOffsetMs:webcam?65:undefined,audioTracks:microphone||systemAudio?1:0,microphone,systemAudio}));
  console.log("1024");
  process.exit(0)
 }
@@ -95,6 +95,17 @@ test("capture defaults, status, mismatched session and successful stop", async (
 	assert.equal((await call("recording_status")).recent.length, 1);
 });
 
+test("a missing cursor sidecar warns without losing the saved project", async (t) => {
+	const { connect } = await setup(t);
+	const { call } = connect();
+	const { recordingId } = await call("start_recording", { ...start, pid: 333 });
+	const result = await call("stop_recording");
+	assert.equal(result.state, "completed");
+	assert.match(result.cursorWarning, /cursor track/);
+	const recovered = await connect().call("recover_recording", { recordingId, title: "Other" });
+	assert.equal(recovered.name, result.name);
+	assert.equal(recovered.cursorWarning, result.cursorWarning);
+});
 test("capture forwards only explicit device flags and associates the camera track", async (t) => {
 	const { connect, projects } = await setup(t);
 	const { call } = connect();

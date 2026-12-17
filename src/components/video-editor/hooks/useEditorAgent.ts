@@ -86,6 +86,7 @@ export function useEditorAgent({
 				}
 				if (!path || !t.clipRegions.length)
 					return { error: "Open a saved project and wait for the preview." };
+				const projectPath = path;
 				const normalized = path.split("\\").join("/");
 				if (
 					normalized.slice(0, normalized.lastIndexOf("/")) !==
@@ -137,290 +138,330 @@ export function useEditorAgent({
 				if (request.kind === "export") return agentExport(request);
 				const e = request.edit;
 				const stillCurrent = () => current.current === revision && isActive();
-				if (request.conversationId && changesProject(e)) {
-					const baseline = controller.lifecycle.currentProjectSnapshot;
+				const automatic = request.conversationId && changesProject(e);
+				const createsCheckpoint =
+					e.action === "workflow" && ["save_checkpoint", "begin_review"].includes(e.op);
+				if (automatic || createsCheckpoint) {
+					const { lifecycle } = controller;
+					const baseline = lifecycle.currentProjectSnapshot;
 					if (!baseline) return { error: "Cannot create review checkpoint." };
-					const project = projectKey(path, baseline);
-					const key = project + request.conversationId;
-					if (!baselines.current.has(key)) {
-						const attemptId = crypto.randomUUID();
-						await window.electronAPI.agentCheckpoint({
-							attemptId,
-							op: "save",
-							project,
-							label: "Before agent edits",
-							snapshot: baseline,
-							reviewId: request.conversationId,
-						});
-						if (!stillCurrent()) {
-							await window.electronAPI.agentCheckpoint({
-								op: "discard_attempt",
+					if (!baseline.projectId?.trim())
+						return {
+							error: "Save this legacy project once and inspect again before creating a checkpoint.",
+						};
+					if (automatic && request.conversationId) {
+						const project = projectKey(path, baseline);
+						const key = project + request.conversationId;
+						if (!baselines.current.has(key)) {
+							const attempt = {
 								project,
 								reviewId: request.conversationId,
-								attemptId,
+								attemptId: crypto.randomUUID(),
+							};
+							await window.electronAPI.agentCheckpoint({
+								...attempt,
+								op: "save",
+								label: "Before agent edits",
+								snapshot: baseline,
 							});
-							return { error: "Project changed during checkpoint. Inspect again." };
+							let keep = false;
+							try {
+								if (!stillCurrent())
+									return {
+										error: "Project changed during checkpoint. Inspect again.",
+									};
+								try {
+									const result = await runEdit();
+									keep =
+										!!result &&
+										typeof result === "object" &&
+										!("error" in result);
+									return result;
+								} finally {
+									// An interrupted gesture may already have changed the editor.
+									if (current.current !== revision) keep = true;
+								}
+							} finally {
+								await window.electronAPI.agentCheckpoint({
+									...attempt,
+									op: keep ? "accept_attempt" : "discard_attempt",
+								});
+								if (keep) baselines.current.add(key);
+							}
 						}
-						baselines.current.add(key);
 					}
 				}
-				if (e.action === "batch")
-					return agentBatch({ t, editing, motion, nextLayer, addVideo, stillCurrent }, e);
-				if (e.action === "effects") return agentEffects({ t, editing, nextLayer }, e);
-				if (e.action === "workflow")
-					return agentWorkflow(controller, presets, path, e, stillCurrent);
-				if (e.action === "timeline")
-					return agentTimeline(
-						{ t, editing, motion, nextLayer, addVideo, stillCurrent },
-						e,
-					);
-				if (e.action === "captions")
-					return agentCaptions(
-						{ t, autoCaptionController: controller.autoCaption, revision, current },
-						e,
-					);
-				const commands = editing.clipCommands;
-				const end = clips[clips.length - 1].endMs;
-				const apply = (fn: () => void) => {
-					flushSync(fn);
-					return { applied: e.action };
-				};
-				switch (e.action) {
-					case "open": {
-						if (
-							!e.name.endsWith(".recordly") ||
-							e.name.startsWith(".") ||
-							/[\\/]/.test(e.name)
-						)
-							return { error: "Invalid project name" };
-						if (await open(request.root + "/" + e.name)) return { opened: e.name };
-						return { error: "Could not open project. Check pending changes." };
-					}
-					case "panel":
-						return apply(() => showPanel(e.panel));
-					case "playback": {
-						const button =
-							document.querySelector<HTMLButtonElement>("[data-playback-toggle]");
-						if (!button || button.disabled) return { error: "Playback unavailable" };
-						if (e.play !== playing) button.click();
-						return { requested: e.play };
-					}
-					case "wallpaper": {
-						const item = BUILT_IN_WALLPAPERS.find((w) => w.id === e.id);
-						if (!item) return { error: "Unknown built-in wallpaper" };
-						return apply(() => motion.setWallpaper(item.publicPath));
-					}
-					case "drag": {
-						const target = e.target;
-						const overlay =
-							"id" in target
-								? t.annotationRegions.find((r) => r.id === target.id)
-								: undefined;
-						if ("id" in target && !overlay) return { error: "Unknown overlay" };
-						if (
-							target.kind === "overlay_time" &&
-							overlay &&
-							target.startMs + overlay.endMs - overlay.startMs > end
-						)
-							return { error: "Keep the overlay inside the timeline." };
-						if (
-							target.kind === "overlay" &&
-							overlay &&
-							(target.x + overlay.size.width > 100 ||
-								target.y + overlay.size.height > 100)
-						)
-							return { error: "Keep the overlay inside the recording." };
-						if (
-							!Number.isInteger(e.durationMs) ||
-							e.durationMs < 150 ||
-							e.durationMs > 5000
-						)
-							return { error: "Invalid drag duration" };
-						const started = performance.now();
-						const pressUnixMs = Math.round(performance.timeOrigin + started);
-						const path: { offsetMs: number; progress: number }[] = [];
-						let offsetMs = 0;
-						let expected = revision;
-						while (true) {
-							if (current.current !== expected)
-								return { error: "Drag interrupted. Inspect the current editor." };
-							const elapsed = performance.now() - started;
-							const u = Math.min(1, elapsed / e.durationMs);
-							const progress = u * u * (3 - 2 * u);
-							const mix = (a: number, b: number) =>
-								u === 1 ? b : a + (b - a) * progress;
-							flushSync(() => {
-								if (target.kind === "padding") {
-									const v = mix(motion.padding.top, target.percent);
-									motion.setPadding({
-										linked: true,
-										top: v,
-										bottom: v,
-										left: v,
-										right: v,
-									});
-								} else if (target.kind === "radius")
-									motion.setBorderRadius(
-										mix(motion.borderRadius, target.percent),
-									);
-								else if (target.kind === "overlay" && overlay)
-									editing.annotationCommands.handleAnnotationPositionChange(
-										overlay.id,
-										{
-											x: mix(overlay.position.x, target.x),
-											y: mix(overlay.position.y, target.y),
-										},
-									);
-								else if (target.kind === "overlay_time" && overlay) {
-									const start = Math.round(mix(overlay.startMs, target.startMs));
-									editing.annotationCommands.handleAnnotationSpanChange(
-										overlay.id,
-										{ start, end: start + overlay.endMs - overlay.startMs },
-									);
-								}
-							});
-							// The UI can stall between commits. Preserve the actual trajectory.
-							offsetMs =
-								Math.round(performance.timeOrigin + performance.now()) -
-								pressUnixMs;
-							// Preserve a stalled slider until the final frame before it jumps.
-							const previous = path[path.length - 1];
-							if (offsetMs - (previous?.offsetMs ?? 0) > 34) {
-								path.push({
-									offsetMs: offsetMs - 16,
-									progress: previous?.progress ?? 0,
+				return runEdit();
+				async function runEdit() {
+					if (e.action === "batch")
+						return agentBatch(
+							{ t, editing, motion, nextLayer, addVideo, stillCurrent },
+							e,
+						);
+					if (e.action === "effects") return agentEffects({ t, editing, nextLayer }, e);
+					if (e.action === "workflow")
+						return agentWorkflow(controller, presets, projectPath, e, stillCurrent);
+					if (e.action === "timeline")
+						return agentTimeline(
+							{ t, editing, motion, nextLayer, addVideo, stillCurrent },
+							e,
+						);
+					if (e.action === "captions")
+						return agentCaptions(
+							{ t, autoCaptionController: controller.autoCaption, revision, current },
+							e,
+						);
+					const commands = editing.clipCommands;
+					const end = clips[clips.length - 1].endMs;
+					const apply = (fn: () => void) => {
+						flushSync(fn);
+						return { applied: e.action };
+					};
+					switch (e.action) {
+						case "open": {
+							if (
+								!e.name.toLowerCase().endsWith(".recordly") ||
+								e.name.startsWith(".") ||
+								/[\\/]/.test(e.name)
+							)
+								return { error: "Invalid project name" };
+							if (await open(request.root + "/" + e.name)) return { opened: e.name };
+							return { error: "Could not open project. Check pending changes." };
+						}
+						case "panel":
+							return apply(() => showPanel(e.panel));
+						case "playback": {
+							const button =
+								document.querySelector<HTMLButtonElement>("[data-playback-toggle]");
+							if (!button || button.disabled)
+								return { error: "Playback unavailable" };
+							if (e.play !== playing) button.click();
+							return { requested: e.play };
+						}
+						case "wallpaper": {
+							const item = BUILT_IN_WALLPAPERS.find((w) => w.id === e.id);
+							if (!item) return { error: "Unknown built-in wallpaper" };
+							return apply(() => motion.setWallpaper(item.publicPath));
+						}
+						case "drag": {
+							const target = e.target;
+							const overlay =
+								"id" in target
+									? t.annotationRegions.find((r) => r.id === target.id)
+									: undefined;
+							if ("id" in target && !overlay) return { error: "Unknown overlay" };
+							if (
+								target.kind === "overlay_time" &&
+								overlay &&
+								target.startMs + overlay.endMs - overlay.startMs > end
+							)
+								return { error: "Keep the overlay inside the timeline." };
+							if (
+								target.kind === "overlay" &&
+								overlay &&
+								(target.x + overlay.size.width > 100 ||
+									target.y + overlay.size.height > 100)
+							)
+								return { error: "Keep the overlay inside the recording." };
+							if (
+								!Number.isInteger(e.durationMs) ||
+								e.durationMs < 150 ||
+								e.durationMs > 5000
+							)
+								return { error: "Invalid drag duration" };
+							const started = performance.now();
+							const pressUnixMs = Math.round(performance.timeOrigin + started);
+							const path: { offsetMs: number; progress: number }[] = [];
+							let offsetMs = 0;
+							let expected = revision;
+							while (true) {
+								if (!isActive() || current.current !== expected)
+									return {
+										error: "Drag interrupted. Inspect the current editor.",
+									};
+								const elapsed = performance.now() - started;
+								const u = Math.min(1, elapsed / e.durationMs);
+								const progress = u * u * (3 - 2 * u);
+								const mix = (a: number, b: number) =>
+									u === 1 ? b : a + (b - a) * progress;
+								flushSync(() => {
+									if (target.kind === "padding") {
+										const v = mix(motion.padding.top, target.percent);
+										motion.setPadding({
+											linked: true,
+											top: v,
+											bottom: v,
+											left: v,
+											right: v,
+										});
+									} else if (target.kind === "radius")
+										motion.setBorderRadius(
+											mix(motion.borderRadius, target.percent),
+										);
+									else if (target.kind === "overlay" && overlay)
+										editing.annotationCommands.handleAnnotationPositionChange(
+											overlay.id,
+											{
+												x: mix(overlay.position.x, target.x),
+												y: mix(overlay.position.y, target.y),
+											},
+										);
+									else if (target.kind === "overlay_time" && overlay) {
+										const start = Math.round(
+											mix(overlay.startMs, target.startMs),
+										);
+										editing.annotationCommands.handleAnnotationSpanChange(
+											overlay.id,
+											{ start, end: start + overlay.endMs - overlay.startMs },
+										);
+									}
 								});
+								// The UI can stall between commits. Preserve the actual trajectory.
+								offsetMs =
+									Math.round(performance.timeOrigin + performance.now()) -
+									pressUnixMs;
+								// Preserve a stalled slider until the final frame before it jumps.
+								const previous = path[path.length - 1];
+								if (offsetMs - (previous?.offsetMs ?? 0) > 34) {
+									path.push({
+										offsetMs: offsetMs - 16,
+										progress: previous?.progress ?? 0,
+									});
+								}
+								if (u === 1) break;
+								if (offsetMs > 0) path.push({ offsetMs, progress });
+								if (!current.current) return { error: "Editor unavailable" };
+								expected = current.current;
+								await new Promise((resolve) => setTimeout(resolve, 16));
 							}
-							if (u === 1) break;
-							if (offsetMs > 0) path.push({ offsetMs, progress });
-							if (!current.current) return { error: "Editor unavailable" };
-							expected = current.current;
-							await new Promise((resolve) => setTimeout(resolve, 16));
+							return {
+								applied: e.action,
+								pressUnixMs,
+								releaseUnixMs: pressUnixMs + offsetMs,
+								durationMs: offsetMs,
+								path,
+							};
 						}
-						return {
-							applied: e.action,
-							pressUnixMs,
-							releaseUnixMs: pressUnixMs + offsetMs,
-							durationMs: offsetMs,
-							path,
-						};
-					}
-					case "padding":
-						return apply(() =>
-							motion.setPadding({
-								linked: true,
-								top: e.percent,
-								bottom: e.percent,
-								left: e.percent,
-								right: e.percent,
-							}),
-						);
-					case "radius":
-						return apply(() => motion.setBorderRadius(e.percent));
-					case "cursor":
-						return apply(() => {
-							if (e.style) motion.setCursorStyle(e.style);
-							if (e.effect) motion.setCursorClickEffect(e.effect);
-						});
-
-					case "split":
-						if (
-							!Number.isInteger(e.atMs) ||
-							!clips.some((c) => c.startMs < e.atMs && e.atMs < c.endMs)
-						)
-							return { error: "Split inside a clip." };
-						return apply(() => commands.handleClipSplit(e.atMs));
-					case "mute":
-					case "delete_clip":
-					case "trim": {
-						const clip = clips.find((c) => c.id === e.id);
-						if (!clip) return { error: "Unknown clip" };
-						if (e.action === "mute")
+						case "padding":
 							return apply(() =>
-								t.setClipRegions(
-									clips.map((c) =>
-										c === clip ? { ...clip, muted: e.muted } : c,
+								motion.setPadding({
+									linked: true,
+									top: e.percent,
+									bottom: e.percent,
+									left: e.percent,
+									right: e.percent,
+								}),
+							);
+						case "radius":
+							return apply(() => motion.setBorderRadius(e.percent));
+						case "cursor":
+							return apply(() => {
+								if (e.style) motion.setCursorStyle(e.style);
+								if (e.effect) motion.setCursorClickEffect(e.effect);
+							});
+
+						case "split":
+							if (
+								!Number.isInteger(e.atMs) ||
+								!clips.some((c) => c.startMs < e.atMs && e.atMs < c.endMs)
+							)
+								return { error: "Split inside a clip." };
+							return apply(() => commands.handleClipSplit(e.atMs));
+						case "mute":
+						case "delete_clip":
+						case "trim": {
+							const clip = clips.find((c) => c.id === e.id);
+							if (!clip) return { error: "Unknown clip" };
+							if (e.action === "mute")
+								return apply(() =>
+									t.setClipRegions(
+										clips.map((c) =>
+											c === clip ? { ...clip, muted: e.muted } : c,
+										),
 									),
-								),
-							);
-						if (e.action === "delete_clip") {
-							if (clips.length === 1) return { error: "Keep at least one clip." };
-							return apply(() => commands.handleClipDelete(e.id));
-						}
-						if (
-							!(
-								clip.startMs <= e.startMs &&
-								e.startMs < e.endMs &&
-								e.endMs <= clip.endMs
-							)
-						)
-							return { error: "Trim must be inside the clip." };
-						return apply(() =>
-							commands.handleClipSpanChange(e.id, { start: e.startMs, end: e.endMs }),
-						);
-					}
-					case "auto_zoom": {
-						const result = buildInteractionZoomSuggestions({
-							clipRegions: clips,
-							totalMs: end,
-							cursorTelemetry: editing.cursor.normalizedCursorTelemetry,
-							motion,
-						});
-						if (!result.suggestions.length)
-							return { error: "No zooms available. " + result.status };
-						return apply(() => {
-							t.setZoomRegions([]);
-							t.setSelectedZoomId(null);
-							for (const { start, end, focus } of result.suggestions)
-								editing.zoomCommands.handleZoomSuggested({ start, end }, focus);
-							const depth = e.depth;
-							if (depth)
-								t.setZoomRegions((regions) =>
-									regions.map((r) => ({ ...r, depth })),
 								);
-						});
-					}
-					case "add_overlays": {
-						const added = normalizeProjectOverlayRegions({
-							annotationRegions: e.regions,
-						}).normalizedAnnotationRegions;
-						if (
-							!added.length ||
-							added.some(
-								(r) => r.startMs < 0 || r.startMs >= r.endMs || r.endMs > end,
+							if (e.action === "delete_clip") {
+								if (clips.length === 1) return { error: "Keep at least one clip." };
+								return apply(() => commands.handleClipDelete(e.id));
+							}
+							if (
+								!(
+									clip.startMs <= e.startMs &&
+									e.startMs < e.endMs &&
+									e.endMs <= clip.endMs
+								)
 							)
-						)
-							return { error: "Invalid overlay" };
-						const layer = t.annotationRegions.reduce(
-							(max, r) => Math.max(max, r.zIndex, (r.trackIndex ?? 0) + 1),
-							0,
-						);
-						return apply(() => {
-							t.setAnnotationRegions([
-								...t.annotationRegions,
-								...added.map((r, i) => ({
-									...r,
-									trackIndex: layer + i,
-									zIndex: layer + i + 1,
-								})),
-							]);
-							nextLayer.current = Math.max(
-								nextLayer.current,
-								layer + added.length + 1,
+								return { error: "Trim must be inside the clip." };
+							return apply(() =>
+								commands.handleClipSpanChange(e.id, {
+									start: e.startMs,
+									end: e.endMs,
+								}),
 							);
-						});
+						}
+						case "auto_zoom": {
+							const result = buildInteractionZoomSuggestions({
+								clipRegions: clips,
+								totalMs: end,
+								cursorTelemetry: editing.cursor.normalizedCursorTelemetry,
+								motion,
+							});
+							if (!result.suggestions.length)
+								return { error: "No zooms available. " + result.status };
+							return apply(() => {
+								t.setZoomRegions([]);
+								t.setSelectedZoomId(null);
+								for (const { start, end, focus } of result.suggestions)
+									editing.zoomCommands.handleZoomSuggested({ start, end }, focus);
+								const depth = e.depth;
+								if (depth)
+									t.setZoomRegions((regions) =>
+										regions.map((r) => ({ ...r, depth })),
+									);
+							});
+						}
+						case "add_overlays": {
+							const added = normalizeProjectOverlayRegions({
+								annotationRegions: e.regions,
+							}).normalizedAnnotationRegions;
+							if (
+								!added.length ||
+								added.some(
+									(r) => r.startMs < 0 || r.startMs >= r.endMs || r.endMs > end,
+								)
+							)
+								return { error: "Invalid overlay" };
+							const layer = t.annotationRegions.reduce(
+								(max, r) => Math.max(max, r.zIndex, (r.trackIndex ?? 0) + 1),
+								0,
+							);
+							return apply(() => {
+								t.setAnnotationRegions([
+									...t.annotationRegions,
+									...added.map((r, i) => ({
+										...r,
+										trackIndex: layer + i,
+										zIndex: layer + i + 1,
+									})),
+								]);
+								nextLayer.current = Math.max(
+									nextLayer.current,
+									layer + added.length + 1,
+								);
+							});
+						}
+						case "remove_overlay":
+							if (!t.annotationRegions.some((r) => r.id === e.id))
+								return { error: "Unknown overlay" };
+							return apply(() => {
+								t.setSelectedAnnotationId(null);
+								t.setAnnotationRegions(
+									t.annotationRegions.filter((r) => r.id !== e.id),
+								);
+							});
+						default:
+							return { error: "Unknown action" };
 					}
-					case "remove_overlay":
-						if (!t.annotationRegions.some((r) => r.id === e.id))
-							return { error: "Unknown overlay" };
-						return apply(() => {
-							t.setSelectedAnnotationId(null);
-							t.setAnnotationRegions(
-								t.annotationRegions.filter((r) => r.id !== e.id),
-							);
-						});
-					default:
-						return { error: "Unknown action" };
 				}
 			}),
 		[

@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { lstat, mkdir, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { openLocalFile } from "./localFile.mjs";
@@ -33,11 +33,33 @@ export function renderRegistry(root, ProjectError) {
 		const id = await identity(path);
 		await mkdir(folder, { mode: 0o700, recursive: true });
 		await checkFolder();
+		const marker = join(folder, id);
+		const entry = await lstat(marker).catch((error) => {
+			if (error.code !== "ENOENT") throw error;
+		});
+		if (entry) {
+			if (!entry.isFile()) throw new ProjectError("Expected a regular file");
+			checkPrivate(entry);
+			// Older writers could leave a truncated marker after a failed write.
+			if (entry.size >= Buffer.byteLength(path)) {
+				await resolveExport(id);
+				return id;
+			}
+		}
+		// Concurrent polls for this identity publish the same path. Never expose
+		// partially written data, including while repairing a truncated marker.
+		const staging = join(folder, randomUUID());
+		const file = await open(staging, "wx", 0o600);
 		try {
-			await writeFile(join(folder, id), path, { mode: 0o600, flag: "wx" });
-		} catch (e) {
-			if (e.code !== "EEXIST") throw e;
-			await resolveExport(id);
+			try {
+				await file.writeFile(path);
+			} finally {
+				await file.close();
+			}
+			await rename(staging, marker);
+		} catch (error) {
+			await rm(staging, { force: true });
+			throw error;
 		}
 		return id;
 	}

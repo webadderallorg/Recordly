@@ -50,46 +50,60 @@ it("rejects cross-origin navigation and out-of-bounds actions at the desktop bou
 		}),
 	).toThrow();
 });
-it("uses actual press and release times including slow target lookup and uninterrupted drag", async () => {
-	const events: { type: string; timeMs: number; buttons: number }[] = [];
-	const start = performance.now();
-	const now = () => Math.round(performance.now() - start);
-	const driver: BrowserDriver = {
-		async locate() {
-			await sleep(100);
-			return { x: 500, y: 200 };
-		},
-		async dispatch(e) {
-			events.push({ ...e, timeMs: now() });
-		},
-		async select() {},
-		async type() {},
-		async navigate() {},
-	};
-	const result = await play(
-		{
-			url: "recordly:demo",
-			steps: [
-				{ action: "drag", target: "#slider", to: { cx: 0.7, cy: 0.4 }, durationMs: 300 },
-			],
-		},
-		driver,
-		now,
-		new AbortController().signal,
-	);
-	const press = events.findIndex((e) => e.type === "mousePressed"),
-		release = events.findIndex((e) => e.type === "mouseReleased");
-	expect(press).toBeGreaterThan(1);
-	expect(release - press).toBeGreaterThan(2);
-	expect(events.slice(press, release).every((e) => e.buttons === 1)).toBe(true);
-	expect(events[release].buttons).toBe(0);
-	expect(Math.abs(result.samples[press].timeMs - events[press].timeMs)).toBeLessThan(8);
-	expect(result.samples[press].interactionType).toBe("click");
-	expect(result.samples[release].interactionType).toBe("mouseup");
-	expect(result.samples[release].timeMs - result.samples[press].timeMs).toBeGreaterThanOrEqual(
-		300,
-	);
-});
+it(
+	"uses actual press and release times including slow target lookup and uninterrupted drag",
+	{ timeout: 10000 },
+	async () => {
+		const events: { type: string; timeMs: number; buttons: number }[] = [];
+		const start = performance.now();
+		const now = () => Math.round(performance.now() - start);
+		let firstLookup = true;
+		const driver: BrowserDriver = {
+			async locate() {
+				await sleep(100);
+				// A small layout shift settles before we look up the destination.
+				const x = firstLookup ? 500 : 502;
+				firstLookup = false;
+				return { x, y: 200 };
+			},
+			async dispatch(e) {
+				events.push({ ...e, timeMs: now() });
+			},
+			async select() {},
+			async type() {},
+			async navigate() {},
+		};
+		const result = await play(
+			{
+				url: "recordly:demo",
+				steps: [
+					{
+						action: "drag",
+						target: "#slider",
+						to: { cx: 0.7, cy: 0.4 },
+						durationMs: 300,
+					},
+				],
+			},
+			driver,
+			now,
+			new AbortController().signal,
+		);
+		const press = events.findIndex((e) => e.type === "mousePressed"),
+			release = events.findIndex((e) => e.type === "mouseReleased");
+		expect(press).toBeGreaterThan(1);
+		expect(result.samples[press].cx).toBe(502 / 1280);
+		expect(release - press).toBeGreaterThan(2);
+		expect(events.slice(press, release).every((e) => e.buttons === 1)).toBe(true);
+		expect(events[release].buttons).toBe(0);
+		expect(Math.abs(result.samples[press].timeMs - events[press].timeMs)).toBeLessThan(8);
+		expect(result.samples[press].interactionType).toBe("click");
+		expect(result.samples[release].interactionType).toBe("mouseup");
+		expect(
+			result.samples[release].timeMs - result.samples[press].timeMs,
+		).toBeGreaterThanOrEqual(300);
+	},
+);
 it.skipIf(!ffmpeg)("encodes a silent frame stream and decodes a changing picture", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "demo-test-"));
 	const video = join(dir, "test.mp4");

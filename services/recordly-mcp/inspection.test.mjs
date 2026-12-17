@@ -56,6 +56,24 @@ test("inspection tools decode scoped media and authorized exports", async (t) =>
 	});
 	const call = (name, args) => commands.get(name)(args);
 
+	await t.test("anamorphic video uses display dimensions in frames and comparisons", async () => {
+		const file = "anamorphic.mp4";
+		run([
+			"-f",
+			"lavfi",
+			"-i",
+			"color=c=white:s=320x180:r=20:d=1",
+			"-vf",
+			"setsar=2",
+			"-c:v",
+			"libx264",
+			join(media, file),
+		]);
+		const { content } = await call("get_frames", { source: { file }, timesMs: [0] });
+		assert.equal(decodedLength(content[1]), 640 * 180 * 3);
+		const pair = await call("compare_edits", { before: { file }, after, timesMs: [0] });
+		assert.ok(Math.abs(JSON.parse(pair.content[0].text).changedPercent[0] - 50) < 1);
+	});
 	await t.test("a second rotated stream does not affect the first video crop", async () => {
 		const file = "multi.mp4";
 		run([

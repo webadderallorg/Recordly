@@ -21,3 +21,11 @@ export async function openLocalFile(path) {
 		throw error;
 	}
 }
+
+// Windows device names remain reserved with extensions, including .recordly.
+export function isWindowsProjectTitle(title) {
+	return (
+		!/[<>:"/\\|?*]/.test(title) &&
+		!/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(title)
+	);
+}

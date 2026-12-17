@@ -436,7 +436,7 @@ export function useAutoCaptionController({
 			return { error: "Install the selected local speech model in Recordly first." };
 		agentJob.current = { projectPath, source: videoSourcePath, status: "running" };
 		const job = agentJob.current;
-		void generate(isCurrent).then(
+		void generate(() => agentJob.current === job && isCurrent()).then(
 			(status) => {
 				job.status = status ?? "failed";
 			},
@@ -465,6 +465,9 @@ export function useAutoCaptionController({
 		handleDeleteWhisperSmallModel,
 		handleGenerateAutoCaptions,
 		getTranscriptionStatus,
+		resetTranscriptionStatus: () => {
+			agentJob.current = null;
+		},
 		startAgentTranscription,
 		handleSaveAutoCaptionEdit,
 	};

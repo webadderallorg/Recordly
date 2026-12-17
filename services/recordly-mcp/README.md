@@ -1,6 +1,6 @@
 # Recordly project editing with MCP
 
-Run this local stdio server on the computer that holds the projects. It works with saved Recordly v2 and v3 projects up to 32 MiB. Projects with alternate captions, language metadata or overlay motion use v3 so older editors cannot overwrite them and discard those edits. Save any open edits in Recordly first.
+Run this local stdio server on the computer that holds the projects. It works with saved Recordly v2 and v3 projects up to 32 MiB. Projects with alternate captions, language metadata, exact clip endpoints or overlay motion use v3 so older editors cannot overwrite them and discard those edits. Save any open edits in Recordly first.
 
 ## Connect from Settings
 
@@ -105,6 +105,8 @@ Ask the assistant to “Make a vertical copy of my demo with 7% padding, a navy 
 4. `save_edited_copy` uses the same filename, revision and changes plus an unused title. It creates a new project with fresh undo history. Reopen Projects to see it. The copy references the same media, so keep the source files.
 
 The server can change aspect ratio, solid background, linked padding, corner radius, shadow, cursor visibility and zoom connections. It can replace the entire zoom track or correct individual caption cues. Replacing a cue's text removes its obsolete word timings. Omitted settings stay unchanged. A stale revision or an existing output filename blocks the save.
+
+Project saves publish the completed file atomically when the library supports hard links. On volumes without hard links, including exFAT, Recordly creates an exclusive copy. It still refuses to overwrite an occupied title, but other readers can see the file during the copy. Wait for the save to finish before opening or inspecting the new project.
 
 Install FFmpeg on `PATH` or set `RECORDLY_FFMPEG` to its executable path. Run `npm test` to exercise the stdio tools against a temporary project.
 

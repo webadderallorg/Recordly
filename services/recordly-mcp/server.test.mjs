@@ -6,6 +6,25 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { isWindowsProjectTitle } from "./localFile.mjs";
+
+test("Windows project titles exclude reserved device names and filename characters", () => {
+	for (const title of [
+		"Quarter?1",
+		"A*B",
+		"NUL",
+		"con.2026",
+		"LPT¹",
+		"com1 .part",
+		"a|b",
+		"x:y",
+		"a/b",
+		"a\\b",
+	])
+		assert.equal(isWindowsProjectTitle(title), false, title);
+	for (const title of ["Quarter 1", "COM10", "Console"])
+		assert.equal(isWindowsProjectTitle(title), true, title);
+});
 
 test("MCP edits only a new copy of the inspected saved revision", async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "recordly-mcp-"));
@@ -67,9 +86,18 @@ test("MCP edits only a new copy of the inspected saved revision", async (t) => {
 		).isError,
 	);
 	assert.equal(
-		tools.some((t) => ["trash_project", "open_project"].includes(t.name)),
+		tools.some((t) =>
+			[
+				"trash_project",
+				"open_project",
+				"get_editor_state",
+				"control_editor",
+				"export_mp4",
+			].includes(t.name),
+		),
 		false,
 	);
+	assert.ok(tools.some((t) => t.name === "doctor"));
 	const changes = {
 		background: "#112233",
 		aspectRatio: "9:16",
@@ -146,7 +174,7 @@ test("MCP edits only a new copy of the inspected saved revision", async (t) => {
 	const defaults = JSON.parse(await readFile(join(dir, imported.name), "utf8")).editor;
 	assert.equal(defaults.cursorClickEffect, "none");
 	assert.equal(defaults.cursorClickBounce, 0);
-	assert.match(client.getInstructions(), /500 ms later/);
+	assert.doesNotMatch(client.getInstructions(), /begin_review|edit_timeline/);
 	const area = { x: 50, y: 40, width: 30, height: 12, startMs: 100, endMs: 2000 };
 	const overlay = await data("save_edited_copy", {
 		...imported,
@@ -258,10 +286,11 @@ test(
 			new StdioClientTransport({
 				command: process.execPath,
 				args: [join(import.meta.dirname, "server.mjs"), dir, dir],
-				env: { RECORDLY_EDITOR_SOCKET: socket },
+				env: { RECORDLY_EDITOR_SOCKET: socket, RECORDLY_AGENT_TOKEN: randomUUID() },
 			}),
 		);
 		const call = (name, args = {}) => client.callTool({ name, arguments: args });
+		assert.match(client.getInstructions(), /500 ms later/);
 		assert.ok((await call("list_projects")).isError);
 		await writeFile(join(dir, "enabled"), "enabled");
 		const edit = {
@@ -371,11 +400,12 @@ test("a volume without hard links can publish once even when staging cleanup fai
 			name: "save_edited_copy",
 			arguments: { name, revision, title: "New", changes: { padding } },
 		});
-	const result = await save(10);
-	assert.ok(!result.isError, result.content[0].text);
-	const collision = await save(20);
+	const attempts = await Promise.all([save(10), save(20)]);
+	const successes = attempts.filter((result) => !result.isError);
+	assert.equal(successes.length, 1);
+	const collision = attempts.find((result) => result.isError);
 	assert.ok(collision.isError);
 	assert.match(collision.content[0].text, /unused title/);
 	const published = JSON.parse(await readFile(join(dir, "New.recordly"), "utf8"));
-	assert.equal(published.editor.padding.left, 10);
+	assert.equal(published.editor.padding.left, attempts[0].isError ? 20 : 10);
 });

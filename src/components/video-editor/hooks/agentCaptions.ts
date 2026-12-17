@@ -35,6 +35,14 @@ interface Input {
 	current: { current: string | null };
 }
 
+// MCP exposes millisecond ranges. A sub-millisecond fragment may round away,
+// so it must not require a translation that the client cannot discover.
+function visibleCaptionFragments(t: Input["t"]) {
+	return projectCaptionCues(t.autoCaptions, t.clipRegions).filter(
+		({ startMs, endMs }) => Math.round(endMs) > Math.round(startMs),
+	);
+}
+
 export function agentCaptions(
 	{ t, autoCaptionController, revision, current }: Input,
 	edit: AgentCaptionsEdit,
@@ -43,9 +51,7 @@ export function agentCaptions(
 	if (edit.op === "translate" || edit.op === "switch_track") {
 		if (!validTrack(edit.language) || (edit.op === "translate" && edit.language === "original"))
 			return { error: "Invalid language track." };
-		const visible = new Set(
-			projectCaptionCues(t.autoCaptions, t.clipRegions).map((c) => c.sourceCueId),
-		);
+		const visible = new Set(visibleCaptionFragments(t).map((c) => c.sourceCueId));
 		if (!visible.size) return { error: "No captions in this timeline." };
 		const translations = new Map<string, string>();
 		if (edit.op === "translate") {
@@ -94,22 +100,20 @@ export function agentCaptions(
 		return autoCaptionController.startAgentTranscription(() => current.current === revision);
 	}
 	if (edit.op === "read" || edit.op === "export") {
-		const fragments = projectCaptionCues(t.autoCaptions, t.clipRegions);
+		const fragments = visibleCaptionFragments(t);
 		const track = edit.op === "read" && edit.limit > 0 ? edit.track : undefined;
 		if (track && fragments.some((c) => !chooseVariant(c.sourceCue, track)))
 			return { error: "Requested language track is incomplete." };
-		const cues = fragments
-			.map(({ sourceCueId, sourceCue, clip, text, startMs, endMs }) => ({
-				language: track ?? sourceCue.language ?? "original",
-				activeLanguage: sourceCue.language ?? "original",
-				tracks: variants(sourceCue).map((track) => track.language),
-				clipId: clip.id,
-				id: sourceCueId,
-				text: track ? (chooseVariant(sourceCue, track)?.text ?? text) : text,
-				startMs: Math.round(startMs),
-				endMs: Math.round(endMs),
-			}))
-			.filter((cue) => cue.endMs > cue.startMs);
+		const cues = fragments.map(({ sourceCueId, sourceCue, clip, text, startMs, endMs }) => ({
+			language: track ?? sourceCue.language ?? "original",
+			activeLanguage: sourceCue.language ?? "original",
+			tracks: variants(sourceCue).map((track) => track.language),
+			clipId: clip.id,
+			id: sourceCueId,
+			text: track ? (chooseVariant(sourceCue, track)?.text ?? text) : text,
+			startMs: Math.round(startMs),
+			endMs: Math.round(endMs),
+		}));
 		if (edit.op === "export")
 			return {
 				count: cues.length,

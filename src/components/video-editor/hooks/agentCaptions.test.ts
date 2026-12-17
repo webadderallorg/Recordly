@@ -254,3 +254,25 @@ it("reports status without demanding translations or treating missing speech as 
 		}),
 	).toMatchObject({ cuts: [{ clipId: "repeat" }] });
 });
+
+it("does not demand translations for fragments that round to zero duration", () => {
+	const input = fixture();
+	input.t.autoCaptions.push({ id: "short", text: "brief", startMs: 3001, endMs: 3002 });
+	input.t.setAutoCaptions = (value) => {
+		if (Array.isArray(value)) input.t.autoCaptions = value;
+	};
+	expect(
+		agentCaptions(input, {
+			action: "captions",
+			op: "translate",
+			language: "es",
+			translations: [{ id: "a", text: "hola" }],
+		}),
+	).toMatchObject({ missing: 0 });
+	expect(
+		agentCaptions(input, { action: "captions", op: "read", track: "es", limit: 10, offset: 0 }),
+	).toMatchObject({ count: 2, cues: [{ id: "a" }, { id: "a" }] });
+	expect(
+		agentCaptions(input, { action: "captions", op: "switch_track", language: "es" }),
+	).toMatchObject({ activated: true });
+});

@@ -371,7 +371,11 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 		await rm(path.join(dir, "enabled"), { force: true });
 	}
 	async function settings(action?: AgentAction) {
-		if (!action || changing) return status();
+		if (!action) return status();
+		if (changing)
+			return status({
+				error: "Wait for the current MCP operation to finish, then try again.",
+			});
 		changing = true;
 		try {
 			return await configure(action);

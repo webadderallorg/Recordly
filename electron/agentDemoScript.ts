@@ -186,7 +186,10 @@ export async function play(
 				await pause(75);
 				if (typeof step.target === "string") {
 					const actual = await point(step.target);
-					if (Math.hypot(actual.x - current.x, actual.y - current.y) > 3)
+					if (
+						Math.hypot(actual.x - current.x, actual.y - current.y) >
+						(step.action === "drag" ? 0 : 3)
+					)
 						await glide(actual);
 				}
 				if (step.action === "select") await driver.select(step.target, step.value);

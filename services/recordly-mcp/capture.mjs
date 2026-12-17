@@ -9,6 +9,7 @@ import { openLocalFile } from "./localFile.mjs";
 
 const recordingId = z.string().uuid();
 const receiptSchema = z.object({
+	cursorWriteFailed: z.boolean().optional(),
 	captureStartUnixMs: z.int().positive().optional(),
 	durationMs: z.int().positive(),
 	webcamOffsetMs: z.int().optional(),
@@ -86,6 +87,9 @@ export function registerCapture({
 			audioTracks: info.audioTracks,
 			...(info.audioTracks === 0 && (info.microphone || info.systemAudio)
 				? { warning: "Requested audio was not present in the recorded file." }
+				: {}),
+			...(info.cursorWriteFailed
+				? { cursorWarning: "Video saved, but the cursor track could not be written." }
 				: {}),
 			...info.project,
 		};

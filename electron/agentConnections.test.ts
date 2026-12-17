@@ -102,6 +102,10 @@ it("revokes immediately and retries cleanup after restart", async () => {
 		await clients.init();
 		expect(clients.scopeFor(token)).toBe("full");
 		const action = { client: "codex", scope: "full", op: "disconnect" } as const;
+		const testing = clients.settings({ ...action, op: "test" });
+		expect((await clients.settings(action)).error).toMatch(/Wait/);
+		await testing;
+		expect(clients.scopeFor(token)).toBe("full");
 		expect((await clients.settings(action)).error).toMatch(/revoked/);
 		expect(clients.scopeFor(token)).toBeUndefined();
 		const restarted = agentConnections(dir, async () => {});

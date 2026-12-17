@@ -19,7 +19,7 @@ import { registerCapture } from "./capture.mjs";
 import { registerDoctor } from "./doctor.mjs";
 import { registerInspection } from "./inspection.mjs";
 import { registerLive } from "./live.mjs";
-import { openLocalFile } from "./localFile.mjs";
+import { isWindowsProjectTitle, openLocalFile } from "./localFile.mjs";
 import { addOverlays, overlays, registerMedia } from "./media.mjs";
 import { saveWithPointer, targets } from "./pointer.mjs";
 import { renderRegistry } from "./renderRegistry.mjs";
@@ -27,11 +27,13 @@ import { renderRegistry } from "./renderRegistry.mjs";
 if (!path.isAbsolute(process.argv[2] ?? ""))
 	throw Error("Specify an absolute Recordly Projects directory");
 const root = await realpath(process.argv[2]);
+const desktop = process.env.RECORDLY_EDITOR_SOCKET && process.env.RECORDLY_AGENT_TOKEN;
 const server = new McpServer(
 	{ name: "recordly", version: "1.0.0" },
 	{
-		instructions:
-			"Start a named begin_review before related edits and save the reviewId. Use preview_frames before editing, compare_preview after, and review_edits before exporting. Let Recordly render and style the cursor. Never draw a pointer overlay into a walkthrough. Preserve existing pointer tracks. For background window recordings, operate the real controls and log coordinates and press and release times for set_pointer_track. After editing the pointer or clips, run edit_timeline auto_zoom. Recordly shifts both zoom boundaries 500 ms later where space permits. Do not anticipate clicks with manual zooms or add a second offset. Leave click effects and bounce off unless requested. Use drag gestures for continuous adjustments.",
+		instructions: desktop
+			? "Start a named begin_review before related edits and save the reviewId. Use preview_frames before editing, compare_preview after, and review_edits before exporting. Let Recordly render and style the cursor. Never draw a pointer overlay into a walkthrough. Preserve existing pointer tracks. For background window recordings, operate the real controls and log coordinates and press and release times for set_pointer_track. After editing the pointer or clips, run edit_timeline auto_zoom. Recordly shifts both zoom boundaries 500 ms later where space permits. Do not anticipate clicks with manual zooms or add a second offset. Leave click effects and bounce off unless requested. Use drag gestures for continuous adjustments."
+			: "Inspect the saved revision before editing. Save edits under a new title. Use a managed desktop connection for live editing and export.",
 	},
 );
 const limit = 32 * 1024 * 1024;
@@ -52,7 +54,11 @@ const title = z
 	.min(1)
 	.max(75)
 	.refine((value) => /^(?!\.)[^/\\:\p{Cc}]+$/u.test(value), "Expected a plain filename")
-	.refine((t) => !t.toLowerCase().endsWith(".recordly"));
+	.refine((t) => !t.toLowerCase().endsWith(".recordly"))
+	.refine(
+		(value) => process.platform !== "win32" || isWindowsProjectTitle(value),
+		"Choose a different title that is valid for Windows filenames.",
+	);
 const changes = z
 	.strictObject({
 		aspectRatio: z
@@ -181,7 +187,8 @@ async function saveCopy(project, title) {
 		try {
 			await link(temp, destination);
 		} catch (error) {
-			// Match the desktop's exclusive publication fallback on external volumes.
+			// Node has no portable rename-if-absent. Prefer exclusive creation to
+			// risking an overwrite. On copy-only volumes readers must wait for completion.
 			if (!["ENOTSUP", "EOPNOTSUPP", "EPERM", "EXDEV", "ENOSYS"].includes(error.code))
 				throw error;
 			if (!(await lstat(temp)).isFile()) throw error;
@@ -215,11 +222,7 @@ function tool(key, description, inputSchema, run, readOnlyHint = true, destructi
 				if (process.env.RECORDLY_AGENT_DIR && key !== "stop_recording") {
 					if (!allowed(await accessLevel(), key, readOnlyHint))
 						throw new ProjectError("Access revoked. Check Recordly Settings.");
-				} else if (
-					!process.env.RECORDLY_AGENT_DIR &&
-					process.env.RECORDLY_EDITOR_SOCKET &&
-					key !== "stop_recording"
-				) {
+				} else if (!process.env.RECORDLY_AGENT_DIR && desktop && key !== "stop_recording") {
 					try {
 						await access(
 							path.join(path.dirname(process.env.RECORDLY_EDITOR_SOCKET), "enabled"),
@@ -313,7 +316,7 @@ async function prepare({ name, revision, changes }) {
 }
 tool(
 	"preview_edits",
-	"Validate edits without writing. For automatic timing use edit_timeline auto_zoom instead. Only for explicit manual overrides, replaceZooms replaces the entire zoom track in timeline milliseconds with normalized viewport centers. Overlay top-left x/y, width, height, padding and radius are percentages. Image files come from list_media. Changed captions lose word timing.",
+	"Validate edits without writing. For automatic timing use edit_timeline auto_zoom in a managed desktop connection. Only for explicit manual overrides, replaceZooms replaces the entire zoom track in timeline milliseconds with normalized viewport centers. Overlay top-left x/y, width, height, padding and radius are percentages. Image files come from list_media. Changed captions lose word timing.",
 	inputs,
 	async (args) => {
 		await prepare(args);
@@ -351,7 +354,7 @@ const create = (videoPath, endMs, title, webcam, { timedPointer = false } = {}) 
 if (media) {
 	tool(
 		"set_pointer_track",
-		"Create a new project and separate media copy with a natural cursor path. Supply ordered targets at source milliseconds and normalized cx,cy. Use click:true, timeMs at press and releaseTimeMs at release (both relative to captureStartUnixMs). Missing releases use an estimated 85 ms tap. For drags pass dragTo:{cx,cy,durationMs,path?} with measured offsets {offsetMs,cx,cy} inside the drag. Generated tracks disable extra spring smoothing. Use edit_timeline auto_zoom on the result, without pre-shifting presses. Only use for single uncut videos in the media directory. Does not move the system mouse.",
+		"Create a new project and separate media copy with a natural cursor path. Supply ordered targets at source milliseconds and normalized cx,cy. Use click:true, timeMs at press and releaseTimeMs at release (both relative to captureStartUnixMs). Missing releases use an estimated 85 ms tap. For drags pass dragTo:{cx,cy,durationMs,path?} with measured offsets {offsetMs,cx,cy} inside the drag. Generated tracks disable extra spring smoothing. In a managed desktop connection use edit_timeline auto_zoom on the result, without pre-shifting presses. Only use for single uncut videos in the media directory. Does not move the system mouse.",
 		{ name, revision, title, targets },
 		async (args) => {
 			const source = await read(args.name);
@@ -378,7 +381,7 @@ if (media) {
 }
 const registry = renderRegistry(root, ProjectError);
 if (media) registerInspection({ tool, media, ProjectError, resolveExport: registry.resolveExport });
-if (process.env.RECORDLY_EDITOR_SOCKET || process.platform === "darwin")
+if (desktop)
 	registerLive({ tool, root, media, ProjectError, read, name, create, title, ...registry });
 else registerDoctor({ tool, root, media });
 await server.connect(new StdioServerTransport());

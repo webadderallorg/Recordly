@@ -6,6 +6,7 @@ import {
 	recordEditorHistorySnapshot,
 	undoEditorHistoryStack,
 } from "./editorHistory";
+import { createProjectHistorySnapshot, persistEditorHistory } from "./editorHistoryPersistence";
 import {
 	createProjectData,
 	getDefaultBorderRadiusPercent,
@@ -15,7 +16,7 @@ import {
 	resolveVideoUrl,
 	validateProjectData,
 } from "./projectPersistence";
-import { ADVANCED_VERTICAL_PADDING_MAX } from "./types";
+import { ADVANCED_VERTICAL_PADDING_MAX, getClipSourceEndMs } from "./types";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -39,6 +40,23 @@ it("keeps plain saves compatible and protects multilingual projects from older r
 	expect(
 		normalizeSavedProjectEditor(data.editor, data.version).autoCaptions[0].alternates?.[0].text,
 	).toBe("Salut");
+});
+
+it("protects the exact source endpoint even when only undo history references it", () => {
+	const clip = { id: "a", startMs: 0, endMs: 501, speed: 2 };
+	const plain = { clipRegions: [clip] };
+	const exact = { clipRegions: [{ ...clip, sourceEndMs: 1001 }] };
+	expect(createProjectData("clip.mp4", plain).version).toBe(2);
+	const saved = createProjectData("clip.mp4", exact);
+	expect(saved.version).toBe("3");
+	const reopened = normalizeSavedProjectEditor(saved.editor, saved.version);
+	expect(getClipSourceEndMs(reopened.clipRegions[0])).toBe(1001);
+	const history = createEditorHistoryStack();
+	recordEditorHistorySnapshot(history, createProjectHistorySnapshot(exact));
+	recordEditorHistorySnapshot(history, createProjectHistorySnapshot({}));
+	expect(createProjectData("clip.mp4", {}, null, persistEditorHistory(history)).version).toBe(
+		"3",
+	);
 });
 
 describe("resolveVideoUrl", () => {

@@ -2,7 +2,7 @@ import type { AnnotationRegion } from "../components/video-editor/types";
 
 export type CheckpointRequest = { project: string } & (
 	| { op: "save"; label: string; snapshot: unknown; reviewId?: string; attemptId?: string }
-	| { op: "discard_attempt"; reviewId: string; attemptId: string }
+	| { op: "discard_attempt" | "accept_attempt"; reviewId: string; attemptId: string }
 	| { op: "list" }
 	| { op: "restore"; id: string }
 );
