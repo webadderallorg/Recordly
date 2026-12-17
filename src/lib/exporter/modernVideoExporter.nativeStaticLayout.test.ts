@@ -58,6 +58,24 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 describe("ModernVideoExporter native static-layout eligibility", () => {
+	it("discards completed native output when cancellation wins the handoff", async () => {
+		const exporter = createExporter({ nativeMetalExport: true });
+		const { session, operations } = exporterInternals(exporter);
+		const discard = vi.fn().mockResolvedValue({ success: true });
+		Object.assign(window.electronAPI, {
+			metalExportEnabled: true,
+			discardExportedTemp: discard,
+		});
+		vi.mocked(window.electronAPI.nativeStaticLayoutExport).mockImplementationOnce(async () => {
+			session.cancelled = true;
+			return { success: true, tempPath: "/tmp/finished.mp4" };
+		});
+		await expect(
+			operations.tryExportNativeStaticLayout(videoInfo, { audioMode: "none" }, 60, 1800),
+		).resolves.toMatchObject({ success: false, error: "Export cancelled" });
+		expect(discard).toHaveBeenCalledExactlyOnceWith("/tmp/finished.mp4");
+	});
+
 	it.each([
 		"details",
 		"no-error",

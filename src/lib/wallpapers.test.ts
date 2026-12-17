@@ -123,6 +123,7 @@ vi.mock("react", async (original) => ({
 		];
 	},
 	useEffect: (effect: () => void) => wallpaperHooks.effects.push(effect),
+	useLayoutEffect: (effect: () => void) => wallpaperHooks.effects.push(effect),
 	useMemo: (factory: () => unknown) => factory(),
 	useRef: (value: unknown) => ({ current: value }),
 }));

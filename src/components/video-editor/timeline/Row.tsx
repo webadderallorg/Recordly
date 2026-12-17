@@ -53,7 +53,8 @@ export default function Row({
 				if (event.buttons || event.pointerType === "touch") return;
 				if (
 					event.target instanceof Element &&
-					event.target.closest("[data-timeline-item]")
+					(event.target.closest("[data-timeline-item]") ||
+						(caption && compact && event.target.closest("[data-caption-add-target]")))
 				) {
 					onBlockHover(String(id));
 				}

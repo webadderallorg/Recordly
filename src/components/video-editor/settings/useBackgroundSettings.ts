@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast";
 import {
 	DEFAULT_EDITOR_PREFERENCES,
@@ -43,6 +43,7 @@ import { useSettingsTranslations } from "./useSettingsTranslations";
 
 export const backgroundSettingsKeys = [
 	"selected",
+	"accountUser",
 	"onWallpaperChange",
 	"onBackgroundBlurChange",
 ] as const;
@@ -62,14 +63,8 @@ function readWallpaperLibrary(preferences: EditorPreferences): WallpaperLibrary 
 function unsplashInterest(photo: UnsplashWallpaper, searchTerm?: string): string | null {
 	const isTopic = (term?: string): term is string =>
 		Boolean(term?.trim()) && term?.toLowerCase() !== "wallpaper" && term !== photo.title;
-	if (isTopic(searchTerm)) return searchTerm;
-	return isTopic(photo.searchTerm) ? photo.searchTerm : null;
-}
-
-// Only Unsplash activity says anything useful about what to search Unsplash for;
-// built-in, uploaded and color wallpapers would surface their local labels as searches.
-function wallpaperInterest(tile: WallpaperTile): string | null {
-	return tile.unsplash ? unsplashInterest(tile.unsplash) : null;
+	// A saved photo may have been picked by another account on this device.
+	return isTopic(searchTerm) ? searchTerm : null;
 }
 
 export function useBackgroundSettings(
@@ -85,7 +80,13 @@ export function useBackgroundSettings(
 		initialEditorPreferences.customWallpapers,
 	);
 	const [library, setLibrary] = useState(() => readWallpaperLibrary(initialEditorPreferences));
-	const [wallpaperInterests, setWallpaperInterests] = useState(loadWallpaperInterests);
+	const accountId = props.accountUser?.id ?? "";
+	const [history, setHistory] = useState<{ accountId: string; terms: string[] }>();
+	const wallpaperInterests = useMemo(
+		() =>
+			history?.accountId === accountId ? history.terms : loadWallpaperInterests(accountId),
+		[accountId, history],
+	);
 	const {
 		downloadedCommonsWallpapers: downloadedCommons,
 		favoriteWallpaperKeys: favoriteKeys,
@@ -103,8 +104,13 @@ export function useBackgroundSettings(
 	const [backgroundTab, setBackgroundTab] = useState<BackgroundTab>(() =>
 		getBackgroundTabForWallpaper(selected),
 	);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		latestSelection.current = selected;
+		return () => {
+			selectionVersion.current += 1;
+		};
+	}, [selected]);
+	useEffect(() => {
 		const next = getBackgroundTabForWallpaper(selected);
 		setBackgroundTab((current) =>
 			current === "saved" || (current === "web" && next === "image") ? current : next,
@@ -261,13 +267,10 @@ export function useBackgroundSettings(
 	};
 	const isFavorite = (key: string) => favoriteKeys.includes(key);
 	const learnWallpaperInterest = (term: string, signal: WallpaperInterestSignal) => {
-		const next = rememberWallpaperInterest(term, signal);
-		if (next) setWallpaperInterests(next);
+		const next = rememberWallpaperInterest(accountId, term, signal);
+		if (next) setHistory({ accountId, terms: next });
 	};
 	const toggleFavorite = (key: string) => {
-		const tile = tilesByFavorite.get(key);
-		const term = tile ? wallpaperInterest(tile) : null;
-		if (term && !isFavorite(key)) learnWallpaperInterest(term, "favorite");
 		updateLibrary((current) => ({
 			...current,
 			favoriteWallpaperKeys: current.favoriteWallpaperKeys.includes(key)
@@ -501,10 +504,7 @@ export function useBackgroundSettings(
 		const item = tilesByFavorite.get(key);
 		return item ? [item] : [];
 	});
-	const feedTopics = getWallpaperFeedTopics(
-		wallpaperInterests,
-		savedTiles.flatMap((tile) => wallpaperInterest(tile) ?? []),
-	);
+	const feedTopics = getWallpaperFeedTopics(wallpaperInterests);
 
 	return {
 		backgroundTab,

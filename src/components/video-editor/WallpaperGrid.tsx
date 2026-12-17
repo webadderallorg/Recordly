@@ -69,7 +69,11 @@ export function WallpaperGrid({
 							<WallpaperVideoPreview src={item.previewUrl} />
 						) : (
 							<WallpaperImagePreview
-								key={item.previewUrl}
+								key={
+									favorite && item.unsplash
+										? `offline:${item.previewUrl}`
+										: item.previewUrl
+								}
 								src={item.previewUrl}
 								desktop={Boolean(item.badge)}
 								offlineImageUrl={favorite ? item.unsplash?.imageUrl : undefined}

@@ -55,7 +55,8 @@ export function ClickPreview({
 		settings: { color, scale, opacity, durationMs },
 		size,
 	} = preview;
-	const bleed = Math.min(96, Math.ceil(size * scale * 2.2));
+	// Allow room for the full ripple and for burst rays at their minimum pixel size.
+	const bleed = Math.max(48, Math.ceil(size * scale * 2.2));
 	const range = Math.max(1, size * scale * 0.4);
 
 	useEffect(() => {

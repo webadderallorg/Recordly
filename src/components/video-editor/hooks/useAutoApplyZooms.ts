@@ -74,7 +74,7 @@ type Controls = {
 export function useAutoApplyZooms(input: Input & Controls) {
 	const checked = useRef(new Set<string>());
 	const [batch, setBatch] = useState<{ source: string; ids: string[] } | null>(null);
-	const { sourcePath, setEnabled, removeZooms } = input;
+	const { sourcePath, isSavedProject, setEnabled, removeZooms } = input;
 	useEffect(() => {
 		if (!sourcePath || checked.current.has(sourcePath)) return;
 		// Latch per source through StrictMode, undo, preference changes and autosaves.
@@ -84,7 +84,8 @@ export function useAutoApplyZooms(input: Input & Controls) {
 
 	useEffect(() => {
 		if (!batch) return;
-		if (batch.source !== sourcePath) {
+		// Only fresh takes create batches. A saved timeline can reuse both the path and zoom IDs.
+		if (isSavedProject || batch.source !== sourcePath) {
 			setBatch(null);
 			return;
 		}
@@ -121,5 +122,5 @@ export function useAutoApplyZooms(input: Input & Controls) {
 			active = false;
 			toast.dismiss(id);
 		};
-	}, [batch, sourcePath, setEnabled, removeZooms]);
+	}, [batch, sourcePath, isSavedProject, setEnabled, removeZooms]);
 }

@@ -3,6 +3,7 @@ import { computeCameraTransform } from "./cameraTransform";
 import { createCursorFollowCameraState } from "./cursorFollowCamera";
 import { createSpringState } from "./motionSmoothing";
 import { resolveSceneZoomTarget } from "./sceneMotion";
+import { getConnectedRegionPairs, getConnectedZoomEndMs } from "./zoomRegionUtils";
 
 export const MOTION_STEP_MS = 1000 / 60;
 
@@ -30,6 +31,8 @@ export function createMotionClock<T>(createStep: () => (timeMs: number) => T) {
 			recent.delete(index - 4);
 		}
 		return {
+			lowerMs: lower * MOTION_STEP_MS,
+			upperMs: upper * MOTION_STEP_MS,
 			a: recent.get(lower)!,
 			b: recent.get(upper)!,
 			mix: upper - position < 1e-7 ? 1 : position - lower,
@@ -111,6 +114,13 @@ export function createCameraSampler() {
 		const start = (t: number) => {
 			// Replay only the current chain of connected zooms after a seek.
 			let from = t;
+			if (options.connectZooms) {
+				// Short destinations can keep their frozen focus past the block's end.
+				for (const { nextRegion } of getConnectedRegionPairs(zoomRegions, options)) {
+					if (nextRegion.startMs <= t && t <= getConnectedZoomEndMs(nextRegion, options))
+						from = Math.min(from, nextRegion.startMs);
+				}
+			}
 			for (const region of [...zoomRegions].sort((a, b) => b.startMs - a.startMs)) {
 				if (region.startMs <= from && region.endMs + DEFAULT_CONNECTED_ZOOM_GAP_MS >= from)
 					from = region.startMs;

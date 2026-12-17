@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import type { VideoExporterConfig } from "@/lib/exporter/modernVideoExporterConfig";
 import { getNativeStaticLayoutZoomTelemetry } from "@/lib/exporter/nativeStaticLayoutOverlays";
+import { CURSOR_MOTION_PRESETS } from "../cursorMotionPresets";
 import { createCursorMotionSampler } from "./cursorMotionSampler";
 import { DEFAULT_CURSOR_CONFIG } from "./cursorRenderConfig";
 import { createCameraSampler } from "./mediaMotion";
@@ -71,4 +72,52 @@ it("samples the same cursor position and blur after a jump and at different disp
 	expect(frame).toBeDefined();
 	expect(sample([0, 300, 1000, 1216, 1233, 1250])).toEqual(frame);
 	expect(sample([2060, 1250])).toEqual(frame);
+});
+
+it("switches cursor visibility between motion ticks", () => {
+	const samples = [
+		{ timeMs: 0, cx: 0.2, cy: 0.5, cursorVisible: true },
+		{ timeMs: 120, cx: 0.2, cy: 0.5, cursorVisible: false },
+		{ timeMs: 140, cx: 0.8, cy: 0.5, cursorVisible: true },
+	];
+	const cursor = createCursorMotionSampler();
+	expect(cursor(samples, 125, options.baseMask, DEFAULT_CURSOR_CONFIG)).toBeNull();
+	expect(cursor(samples, 142, options.baseMask, DEFAULT_CURSOR_CONFIG)?.x).toBeCloseTo(0.8);
+});
+it("snaps to a Focused press without blending across the event", () => {
+	const p = CURSOR_MOTION_PRESETS.focused;
+	const settings = {
+		sway: 0,
+		smoothingFactor: p.cursorSmoothing,
+		springTuning: {
+			stiffnessMultiplier: p.cursorSpringStiffnessMultiplier,
+			dampingMultiplier: p.cursorSpringDampingMultiplier,
+			massMultiplier: p.cursorSpringMassMultiplier,
+		},
+	};
+	const samples = [
+		{ timeMs: 0, cx: 0.2, cy: 0.5 },
+		{ timeMs: 117, cx: 0.2, cy: 0.5 },
+		{ timeMs: 120, cx: 0.8, cy: 0.5, interactionType: "click" as const },
+	];
+	const cursor = createCursorMotionSampler();
+	expect(cursor(samples, 117, options.baseMask, settings)?.x).toBeCloseTo(0.2);
+	expect(cursor(samples, 125, options.baseMask, settings)?.x).toBeCloseTo(0.8);
+});
+it("replays frozen focus through an extended connected exit after a stall", () => {
+	const region = options.zoomRegions[0];
+	const input = {
+		...options,
+		connectZooms: true,
+		zoomOutDurationMs: 4000,
+		zoomRegions: [
+			{ ...region, startMs: 0, endMs: 1000 },
+			{ ...region, id: "b", startMs: 1100, endMs: 2100 },
+		],
+	};
+	const continuous = createCameraSampler();
+	const stalled = createCameraSampler();
+	stalled(input, 1200);
+	for (let t = 0; t < 3500; t += 100) continuous(input, t);
+	expect(stalled(input, 3500)).toEqual(continuous(input, 3500));
 });

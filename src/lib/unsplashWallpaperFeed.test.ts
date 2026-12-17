@@ -55,6 +55,14 @@ describe("wallpaper feed", () => {
 		expect(await loadFeed()).toEqual({ items: [], failure: "rateLimited" });
 	});
 
+	it("preserves the original query when case folding would exceed the IPC limit", async () => {
+		const term = "İ".repeat(150);
+		search.mockResolvedValue({ status: "ok", photos: [] });
+		const { loadWallpaperFeed } = await import("./unsplashWallpaperFeed");
+		await loadWallpaperFeed("session", [{ term, slots: 2 }], () => false);
+		expect(search).toHaveBeenCalledWith(term, "session");
+	});
+
 	it("asks a fast searcher to wait", async () => {
 		search.mockResolvedValue({ status: "throttled" });
 		expect(await loadFeed()).toEqual({ items: [], failure: "throttled" });

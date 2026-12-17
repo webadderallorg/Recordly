@@ -1,5 +1,6 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { DEFAULT_WEBCAM_OVERLAY } from "@/components/video-editor/types";
+import type { NativeCursorAtlas } from "@/components/video-editor/videoPlayback/cursorRenderConfig";
 import { METAL_FRAME_FLOATS } from "@/shared/metalFrame";
 import { buildMetalFrames, metalVideoCoversOutput } from "./metalFrames";
 import type { VideoExporterConfig } from "./modernVideoExporterConfig";
@@ -45,6 +46,71 @@ it("blurs the webcam and screen only during zoom and respects webcam visibility"
 	expect(row(2)[50]).toBe(0);
 	expect(row(3)[14]).toBe(0);
 });
+const cursorAtlas: NativeCursorAtlas = {
+	style: "macos",
+	heightScale: 1.5,
+	width: 32,
+	height: 32,
+	dataUrl: "",
+	entries: [
+		{
+			index: 0,
+			cursorType: "arrow",
+			x: 0,
+			y: 0,
+			width: 32,
+			height: 32,
+			aspectRatio: 1,
+			anchorX: 0,
+			anchorY: 0,
+		},
+	],
+};
+it("keeps minimum click dimensions for small cursors in output pixels", () => {
+	const arc = vi.fn();
+	const scale = vi.fn();
+	const noop = () => {};
+	const ctx = {
+		save: noop,
+		restore: noop,
+		rect: noop,
+		clip: noop,
+		translate: noop,
+		beginPath: noop,
+		stroke: noop,
+		arc,
+		scale,
+		lineWidth: 0,
+	};
+	vi.stubGlobal("document", {
+		createElement: () => ({ getContext: () => ctx, toDataURL: () => "atlas" }),
+	});
+	try {
+		const { metalFrames } = buildMetalFrames(
+			{
+				width: 1920,
+				height: 1080,
+				frameRate: 30,
+				cursorClickEffect: "spotlight",
+				cursorTelemetry: [
+					{ timeMs: 0, cx: 0.2, cy: 0.2, interactionType: "click", mouseButton: 1 },
+				],
+			} as VideoExporterConfig,
+			{ x: 0, y: 0, width: 1920, height: 1080 },
+			undefined,
+			cursorAtlas,
+			15.6,
+			1,
+			0,
+			0,
+		);
+		const pixelScale = (scale.mock.calls[0][0] * metalFrames[34]) / metalFrames[38];
+		expect(arc.mock.calls[0][2] * pixelScale).toBeCloseTo(12);
+		expect(ctx.lineWidth * pixelScale).toBeCloseTo(1.5);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});
 it("carries pointer velocity and water ripple displacement without a click texture", () => {
 	const config = {
 		width: 1920,
@@ -63,26 +129,7 @@ it("carries pointer velocity and water ripple displacement without a click textu
 		config,
 		{ x: 0, y: 0, width: 1920, height: 1080 },
 		undefined,
-		{
-			style: "macos",
-			heightScale: 1.5,
-			width: 32,
-			height: 32,
-			dataUrl: "",
-			entries: [
-				{
-					index: 0,
-					cursorType: "arrow",
-					x: 0,
-					y: 0,
-					width: 32,
-					height: 32,
-					aspectRatio: 1,
-					anchorX: 0,
-					anchorY: 0,
-				},
-			],
-		},
+		cursorAtlas,
 		48,
 		2,
 		0,

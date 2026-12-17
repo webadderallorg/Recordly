@@ -459,6 +459,9 @@ export async function exportNativeStaticLayout(
 		});
 
 		if (session.cancelled) {
+			// Native finalization may already have retired the session, leaving
+			// cancellation with no handle to the completed temporary file.
+			if (result.tempPath) await window.electronAPI.discardExportedTemp(result.tempPath);
 			return {
 				success: false,
 				error: "Export cancelled",

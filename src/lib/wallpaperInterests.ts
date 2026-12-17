@@ -1,28 +1,13 @@
 import { loadAppSetting, saveAppSetting } from "./appSettings";
-import { BUILT_IN_WALLPAPERS } from "./wallpapers";
 
-const interestsKey = "recordly.wallpaper-interests.v3";
-const legacyInterestsKeys = [
-	"recordly.wallpaper-interests.v2",
-	"recordly.wallpaper-interests.v1",
-] as const;
+// Device-wide histories have no verifiable owner. Never replay them as account searches.
+function historyKey(accountId: string) {
+	return `recordly.wallpaper-interests.v4.${accountId}`;
+}
 const historyLimit = 36;
 const queryLimit = 150;
 const defaultSearchSuggestions = ["Mountains", "Abstract", "Pastel"];
 const weights = { search: 1, apply: 3, favorite: 4 } as const;
-
-// v1/v2 also recorded picks of local wallpapers (built-ins, uploads, colors, gradients).
-// Those labels are not Unsplash topics, so they are dropped once when migrating; v3 only
-// ever holds Unsplash activity, so a real search for e.g. "Ventura" is kept.
-const localWallpaperTerms = new Set(
-	[
-		...BUILT_IN_WALLPAPERS.map((wallpaper) => wallpaper.label),
-		"Custom wallpaper",
-		"Video wallpaper",
-		"Solid colors",
-		"Gradient",
-	].map((term) => term.toLowerCase()),
-);
 
 export type WallpaperInterestSignal = keyof typeof weights;
 export type WallpaperFeedTopic = { term: string; slots: number };
@@ -41,31 +26,29 @@ function normalizeTerm(term: string): string {
 	return term.normalize("NFKC").trim().replace(/\s+/g, " ").slice(0, queryLimit).trimEnd();
 }
 
-function toTerms(stored: unknown, legacy: boolean): string[] {
+export function loadWallpaperInterests(accountId: string): string[] {
+	if (!accountId) return [];
+	const stored = readHistory(historyKey(accountId));
 	if (!Array.isArray(stored)) return [];
 	return stored
 		.filter((term): term is string => typeof term === "string")
-		.map((term) => normalizeTerm(legacy ? term.replace(/^(search|apply|favorite):/, "") : term))
-		.filter((term) => term && !(legacy && localWallpaperTerms.has(term.toLowerCase())))
+		.map(normalizeTerm)
+		.filter(Boolean)
 		.slice(-historyLimit);
 }
 
-export function loadWallpaperInterests(): string[] {
-	const current = readHistory(interestsKey);
-	if (current !== null) return toTerms(current, false);
-	for (const key of legacyInterestsKeys) {
-		const legacy = readHistory(key);
-		if (legacy !== null) return toTerms(legacy, true);
-	}
-	return [];
-}
-
-export function rememberWallpaperInterest(text: string, signal: WallpaperInterestSignal) {
+export function rememberWallpaperInterest(
+	accountId: string,
+	text: string,
+	signal: WallpaperInterestSignal,
+) {
 	const term = normalizeTerm(text);
-	if (!term) return;
-	const next = [...loadWallpaperInterests(), ...Array<string>(weights[signal]).fill(term)].slice(
-		-historyLimit,
-	);
+	if (!term || !accountId) return;
+	const interestsKey = historyKey(accountId);
+	const next = [
+		...loadWallpaperInterests(accountId),
+		...Array<string>(weights[signal]).fill(term),
+	].slice(-historyLimit);
 	saveAppSetting(interestsKey, next);
 	try {
 		globalThis.localStorage?.setItem(interestsKey, JSON.stringify(next));
@@ -75,23 +58,16 @@ export function rememberWallpaperInterest(text: string, signal: WallpaperInteres
 	return next;
 }
 
-export function getWallpaperFeedTopics(
-	history: readonly string[],
-	savedTitles: readonly string[],
-): WallpaperFeedTopic[] {
+export function getWallpaperFeedTopics(history: readonly string[]): WallpaperFeedTopic[] {
 	const ranking = new Map<string, { term: string; score: number }>();
-	const add = (term: string, weight: number) => {
+	for (const term of [...history].reverse()) {
 		const cleaned = normalizeTerm(term);
-		if (!cleaned) return;
+		if (!cleaned) continue;
 		const key = cleaned.toLowerCase();
 		const entry = ranking.get(key);
-		if (entry) entry.score += weight;
-		else ranking.set(key, { term: cleaned, score: weight });
-	};
-
-	// Preserve the most recent wording and use recency to break ties.
-	for (const term of [...history].reverse()) add(term, 1);
-	for (const title of savedTitles.slice(0, 5)) add(title, weights.favorite);
+		if (entry) entry.score += 1;
+		else ranking.set(key, { term: cleaned, score: 1 });
+	}
 
 	return [...ranking.values()]
 		.sort((first, second) => second.score - first.score)

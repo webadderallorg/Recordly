@@ -42,6 +42,24 @@ test("the last hovered block expands its track independently of selection", asyn
 	await expect(annotation).toHaveCount(0);
 	await expect(zoomRow).toHaveCSS("height", full);
 	await expect(clipRow).toHaveCSS("height", full);
+
+	await page.getByRole("radio", { name: "Captions", exact: true }).click();
+	await page
+		.locator('[data-slot="switch"]')
+		.filter({
+			has: page.getByRole("switch", { name: "Show", exact: true }),
+		})
+		.locator('[data-slot="switch-control"]')
+		.click();
+	await scroll.click({ position: { x: 600, y: 5 } });
+	await page.keyboard.press("a");
+	await annotation.hover();
+	await expect(clipRow).toHaveCSS("height", compact);
+	const target = page.locator("[data-caption-add-target]").first();
+	await target.hover({ position: { x: 100, y: 8 } });
+	await expect(clipRow).toHaveCSS("height", full);
+	await target.click({ position: { x: 100, y: 8 } });
+	await expect(page.locator('[data-variant="caption"]')).toHaveCount(1);
 });
 
 test("zoom hover, adaptive lanes, clip edges, keyboard zoom and playhead", async ({ page }) => {

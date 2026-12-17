@@ -1,6 +1,6 @@
 import type { CursorTelemetryPoint } from "../types";
 
-type Press = { down: CursorTelemetryPoint; up?: CursorTelemetryPoint; previousUpMs?: number };
+type Press = { down: CursorTelemetryPoint; up?: CursorTelemetryPoint; previous?: Press };
 type Index = { length: number; presses: Press[]; buttons: Map<number, Press[]> };
 const indexes = new WeakMap<CursorTelemetryPoint[], Index>();
 
@@ -39,7 +39,7 @@ function pressIndex(samples: CursorTelemetryPoint[]) {
 			// Old unpaired clicks are pulses; only known downs imply a held button.
 			if (previous?.down.mouseButton) previous.up = sample;
 			const group = buttons.get(button) ?? [];
-			const press = { down: sample, previousUpMs: group[group.length - 1]?.up?.timeMs };
+			const press = { down: sample, previous: group[group.length - 1] };
 			presses.push(press);
 			group.push(press);
 			buttons.set(button, group);
@@ -144,11 +144,22 @@ export function getCursorPressState(
 	const attack = Math.min(attackMs, upMs - downMs);
 	const recovery = (elapsed: number) => Math.max(0, 1 - elapsed / recoveryMs) ** 2;
 	// A second press interrupts the return at its current size, including on seek.
-	const initial = recovery(downMs - (press.previousUpMs ?? -Infinity));
+	let remaining = 1;
+	let at = downMs;
+	for (let prior = press.previous; prior; prior = prior.previous) {
+		const release = prior.up?.timeMs ?? prior.down.timeMs + attackMs;
+		if (at >= release) {
+			remaining *= 1 - recovery(at - release);
+			break;
+		}
+		// Legacy pulses can interrupt an earlier squeeze before its synthetic release.
+		remaining *= (1 - (at - prior.down.timeMs) / attackMs) ** 2;
+		at = prior.down.timeMs;
+	}
 	const bounceProgress =
 		timeMs >= upMs
 			? recovery(timeMs - upMs)
-			: 1 - (1 - initial) * Math.max(0, 1 - ageMs / attack) ** 2;
+			: 1 - remaining * Math.max(0, 1 - ageMs / attack) ** 2;
 	return {
 		sample: press.up && !pressed ? press.up : press.down,
 		downSample: press.down,

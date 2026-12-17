@@ -30,9 +30,9 @@ export async function loadWallpaperFeed(
 	preferences: readonly WallpaperFeedTopic[],
 	isHidden: (photo: UnsplashWallpaper) => boolean,
 ): Promise<WallpaperFeed> {
-	const queries: { term?: string; slots: number }[] = preferences
-		.map(({ term, slots }) => ({ term: term.toLowerCase(), slots }))
-		.filter(({ term }) => term !== wallpaperQuery);
+	const queries: { term?: string; slots: number }[] = preferences.filter(
+		({ term }) => term.toLowerCase() !== wallpaperQuery,
+	);
 	if (preferences.length === 0) {
 		queries.push(
 			{ slots: wallpaperFeedSize - starterWallpaperSlots },

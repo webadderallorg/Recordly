@@ -1,4 +1,4 @@
-import { DEFAULT_ZOOM_MOTION_BLUR_TUNING } from "@/components/video-editor/types";
+import { DEFAULT_ZOOM_MOTION_BLUR_TUNING, isClickPulse } from "@/components/video-editor/types";
 import {
 	analyzeCameraStep,
 	computeDirectionalMotionBlur,
@@ -20,7 +20,10 @@ import {
 	type NativeCursorAtlas,
 } from "@/components/video-editor/videoPlayback/cursorRenderConfig";
 import { getCursorZoomCompensation } from "@/components/video-editor/videoPlayback/cursorScale";
-import { getCursorVisualState } from "@/components/video-editor/videoPlayback/cursorVisualState";
+import {
+	getCursorVisualState,
+	hasStableCursorType,
+} from "@/components/video-editor/videoPlayback/cursorVisualState";
 import { isWebcamVisibleAtSourceTime } from "@/components/video-editor/videoPlayback/webcamSync";
 import { getWebcamEdgeFeatherPixels } from "@/components/video-editor/webcamEdgeFeather";
 import {
@@ -48,7 +51,7 @@ const steps = 48;
 
 function clickAtlas() {
 	let canvas: HTMLCanvasElement | undefined;
-	const painted = new Set<number>();
+	const painted = new Map<string, number>();
 	return {
 		get dataUrl() {
 			return canvas?.toDataURL("image/png");
@@ -57,11 +60,24 @@ function clickAtlas() {
 			button: number,
 			effect: ReturnType<typeof resolveRenderClickEffect>,
 			progress: number,
+			height: number,
 		) {
 			const step = Math.min(steps - 1, Math.floor(progress * steps));
-			const key = (button - 1) * steps + step;
-			const x = (key % 12) * tile,
-				y = Math.floor(key / 12) * tile;
+			// Render at output size before fitting to a tile. Scaling a fixed-size
+			// sprite would also scale the minimum stroke widths and radii.
+			const side = Math.max(64, height * Math.max(1, effect.scale) * 5);
+			// Above the shared renderer's stroke and radius floors the artwork
+			// scales proportionally, so zooms can reuse the same atlas entry.
+			const scalable =
+				side > 64 &&
+				(isClickPulse(effect.effect) || (height >= 25 && height * effect.scale >= 32));
+			const key = `${button}:${step}:${scalable ? "scaled" : Math.fround(height)}`;
+			const slot = painted.get(key) ?? painted.size;
+			// Fall back to the shared renderer if a zoom needs more distinct
+			// click sizes than the bounded texture can hold.
+			if (slot >= 12 * 12) throw new Error("Click texture capacity exceeded");
+			const x = (slot % 12) * tile,
+				y = Math.floor(slot / 12) * tile;
 			if (!canvas) {
 				canvas = document.createElement("canvas");
 				canvas.width = canvas.height = 12 * tile;
@@ -74,23 +90,23 @@ function clickAtlas() {
 				ctx.rect(x, y, tile, tile);
 				ctx.clip();
 				ctx.translate(x + tile / 2, y + tile / 2);
-				const resolution = 1 / Math.max(1, effect.scale);
+				const resolution = tile / side;
 				ctx.scale(resolution, resolution);
 				drawClickEffectOnCanvas(
 					ctx,
 					effect.effect,
 					0,
 					0,
-					48,
+					height,
 					progress,
 					effect.scale,
 					effect.opacity,
 					effect.color,
 				);
 				ctx.restore();
-				painted.add(key);
+				painted.set(key, slot);
 			}
-			return [x, y, tile, tile];
+			return { side, rect: [x, y, tile, tile] };
 		},
 	};
 }
@@ -110,6 +126,8 @@ function cursorSampler(
 		massMultiplier: config.cursorSpringMassMultiplier,
 	};
 	const samples = prepareCinematicCursorTelemetry(raw, smoothingFactor, springTuning);
+	// Index once so untyped recordings never scan the full history per frame.
+	const stableTypes = samples.filter(hasStableCursorType);
 	const sampleMotion = createCursorMotionSampler();
 	const previewScale = (config.previewWidth || config.width) / config.width;
 	const viewport = {
@@ -148,6 +166,7 @@ function cursorSampler(
 			settings.clickBounce,
 			settings.clickEffect,
 			resolve,
+			stableTypes,
 		);
 		const asset =
 			atlas.entries.find((e) => e.cursorType === state.cursorType) ?? atlas.entries[0];
@@ -200,17 +219,8 @@ function cursorSampler(
 				Math.min(wave * 0.19, radius * 0.4) *
 				row[45];
 		} else {
-			const side = (h * tile * Math.max(1, effect.scale)) / 48;
-			row.set(
-				[
-					cx - side / 2,
-					cy - side / 2,
-					side,
-					side,
-					...clicks.draw(state.clickButton, effect, state.clickProgress),
-				],
-				32,
-			);
+			const { side, rect } = clicks.draw(state.clickButton, effect, state.clickProgress, h);
+			row.set([cx - side / 2, cy - side / 2, side, side, ...rect], 32);
 		}
 	};
 }

@@ -1,5 +1,7 @@
+import { isFocusedCursorMotion } from "../cursorMotionPresets";
 import type { CursorTelemetryPoint } from "../types";
-import { interpolateCursorPosition } from "./cursorPosition";
+import { interpolateCursorPosition, isRecordedCursorVisible } from "./cursorPosition";
+import { getSurroundingCursorPresses } from "./cursorPress";
 import { type CursorRenderConfig, getCursorSwaySpringConfig } from "./cursorRenderConfig";
 import { computeCursorSwayRotation } from "./cursorSway";
 import { type CursorViewportRect, projectCursorPositionToViewport } from "./cursorViewport";
@@ -78,9 +80,24 @@ export function createCursorMotionSampler() {
 			clock = buildClock(samples, viewport, settings);
 		}
 		// Warm the spring on a distant seek without replaying an entire recording.
-		const { a, b, mix } = clock(timeMs, (t) => t - 2000);
+		const { a, b, mix, lowerMs, upperMs } = clock(timeMs, (t) => t - 2000);
 		if (mix === 1) return b;
-		if (!a || !b) return a;
+		if (!isRecordedCursorVisible(samples, timeMs)) return null;
+		if (isFocusedCursorMotion(settings.smoothingFactor, settings.springTuning)) {
+			// A press is a discontinuity, not a movement between clock ticks.
+			const { previous, next } = getSurroundingCursorPresses(samples, timeMs);
+			if (previous && previous.timeMs > lowerMs) {
+				const press = projectCursorPositionToViewport(previous, crop);
+				if (press.visible && b) return { ...b, x: press.cx, y: press.cy };
+			}
+			if (
+				next &&
+				next.timeMs <= upperMs &&
+				projectCursorPositionToViewport(next, crop).visible
+			)
+				return a;
+		}
+		if (!a || !b) return a ?? b;
 		return {
 			x: a.x + (b.x - a.x) * mix,
 			y: a.y + (b.y - a.y) * mix,

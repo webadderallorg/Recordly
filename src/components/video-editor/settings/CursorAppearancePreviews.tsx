@@ -4,10 +4,10 @@ import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
 import { cn } from "@/lib/utils";
 import {
 	type ClickPulseStyle,
-	isClickPulse,
 	type CursorClickEffectStyle,
 	type CursorStyle,
 	DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
+	isClickPulse,
 } from "../types";
 import { clickPulse } from "../videoPlayback/clickPulse";
 import type { CursorStylePreviewAsset } from "../videoPlayback/cursorRenderer";
@@ -44,15 +44,29 @@ function PulsePreview({ effect, playing }: { effect: ClickPulseStyle; playing: b
 	const still = 0.66;
 	const [remaining, setRemaining] = useState(still);
 	useEffect(() => {
-		if (!playing || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-		let frame: number;
-		const start = performance.now();
+		if (!playing) return;
+		const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+		let frame = 0;
+		let start = 0;
 		function tick(now: number) {
 			setRemaining(Math.max(0, 1 - (Math.max(0, now - start) % 1100) / 680));
 			frame = requestAnimationFrame(tick);
 		}
-		frame = requestAnimationFrame(tick);
-		return () => cancelAnimationFrame(frame);
+		function syncMotion() {
+			cancelAnimationFrame(frame);
+			if (reduced.matches) {
+				setRemaining(still);
+				return;
+			}
+			start = performance.now();
+			frame = requestAnimationFrame(tick);
+		}
+		syncMotion();
+		reduced.addEventListener("change", syncMotion);
+		return () => {
+			cancelAnimationFrame(frame);
+			reduced.removeEventListener("change", syncMotion);
+		};
 	}, [playing]);
 	return (
 		<svg viewBox="-2.2 -2.2 4.4 4.4" className="size-full" aria-hidden="true">

@@ -14,8 +14,12 @@ test("Web wallpapers prompt guests to sign in before loading the feed", async ({
 	await page.getByRole("row", { name: "Web", exact: true }).click();
 	const web = page.locator('[data-background-panel="web"]');
 	await expect(web.getByRole("searchbox")).toHaveCount(0);
-	await expect(web.getByText("This feature is in beta; uninterrupted access not guaranteed.")).toBeVisible();
-	await web.getByRole("button", { name: "Sign in to search for backgrounds", exact: true }).click();
+	await expect(
+		web.getByText("This feature is in beta; uninterrupted access not guaranteed."),
+	).toBeVisible();
+	await web
+		.getByRole("button", { name: "Sign in to search for backgrounds", exact: true })
+		.click();
 	await expect(page.getByRole("dialog").getByRole("textbox", { name: /^Email/ })).toBeVisible();
 	await expect(page.locator("html")).not.toHaveAttribute("data-guest-search", "called");
 });
@@ -47,7 +51,10 @@ test("searches Unsplash and builds a mixed home feed from wallpaper activity", a
 				return true;
 			};
 			window.electronAPI.findUnsplashWallpaperCopy = async (url) =>
-				url === localStorage.getItem(savedKey) ? offlineFile : null;
+				!document.documentElement.hasAttribute("data-delay-copy") &&
+				url === localStorage.getItem(savedKey)
+					? offlineFile
+					: null;
 			window.electronAPI.readLocalFile = readCopy;
 			window.electronAPI.generateWallpaperThumbnail = readCopy;
 			const feedTitles: Record<string, string> = {
@@ -57,10 +64,19 @@ test("searches Unsplash and builds a mixed home feed from wallpaper activity", a
 				ocean: "Ocean",
 				lakes: "Lakes",
 			};
+			// The main process caches successful lookups per session, including
+			// the starter query shared across successive feed loads.
+			const feedCache = new Map<string, (typeof photo)[]>();
 			window.electronAPI.searchUnsplashWallpapers = async (query) => {
-				const source = query ?? "discovery";
-				const feedTitle = feedTitles[source];
+				// The feed reuses the original spelling after a successful search.
+				const source = query?.toLowerCase() ?? "discovery";
+				const feedTitle =
+					!query || query === "wallpaper" || sessionStorage.getItem(`searched:${query}`)
+						? feedTitles[source]
+						: undefined;
 				if (feedTitle) {
+					const cached = feedCache.get(source);
+					if (cached) return { status: "ok", photos: cached };
 					const counts = document.documentElement.dataset;
 					counts.unsplashHomeQueries = [counts.unsplashHomeQueries, source]
 						.filter(Boolean)
@@ -70,15 +86,17 @@ test("searches Unsplash and builds a mixed home feed from wallpaper activity", a
 						id: `${source}-${index + 1}`,
 						title: `${feedTitle} wallpaper ${index + 1}`,
 					}));
-					if (query === "ocean") photos.unshift(photo);
-					if (query === "lakes") {
+					if (source === "ocean") photos.unshift(photo);
+					if (source === "lakes") {
 						photos.unshift({ ...photo, id: "ocean-1", title: "Ocean wallpaper 1" });
 					}
+					feedCache.set(source, photos);
 					return {
 						status: "ok",
 						photos,
 					};
 				}
+				sessionStorage.setItem(`searched:${query}`, "1");
 				document.documentElement.dataset.unsplashQuery = query;
 				return {
 					status: "ok",
@@ -248,6 +266,8 @@ test("searches Unsplash and builds a mixed home feed from wallpaper activity", a
 	await saved.click();
 	const gallery = page.locator('[data-background-panel="saved"]');
 	const savedTile = gallery.getByRole("button", { name: "Ocean cliff", exact: true });
+	// Avoid the offline resolver's short probe timeout while the remote decode is gated.
+	await page.evaluate(() => document.documentElement.setAttribute("data-delay-copy", ""));
 	const wallpaperRequested = page.waitForRequest(imageUrl);
 	await savedTile.click();
 	try {
@@ -264,6 +284,7 @@ test("searches Unsplash and builds a mixed home feed from wallpaper activity", a
 		await saved.click();
 	} finally {
 		wallpaperReady.resolve();
+		await page.evaluate(() => document.documentElement.removeAttribute("data-delay-copy"));
 	}
 	await expect(savedTile).toHaveAttribute("aria-pressed", "true");
 	await expect(page.locator("html")).toHaveAttribute("data-unsplash-download", downloadLocation);

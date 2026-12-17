@@ -36,6 +36,17 @@ export function findLatestSample(samples: CursorTelemetryPoint[], timeMs: number
 	return samples[lo]?.timeMs <= timeMs ? samples[lo] : null;
 }
 
+// Ignore transient re-types during clicks, but keep mouse-up samples.
+export function hasStableCursorType(sample: CursorTelemetryPoint) {
+	return (
+		Boolean(sample.cursorType) &&
+		sample.interactionType !== "click" &&
+		sample.interactionType !== "double-click" &&
+		sample.interactionType !== "right-click" &&
+		sample.interactionType !== "middle-click"
+	);
+}
+
 export function findLatestStableCursorType(samples: CursorTelemetryPoint[], timeMs: number) {
 	// Binary search to find position at timeMs, then scan backwards
 	let lo = 0;
@@ -57,20 +68,8 @@ export function findLatestStableCursorType(samples: CursorTelemetryPoint[], time
 			continue;
 		}
 
-		if (!sample.cursorType) {
-			continue;
-		}
-
-		if (
-			sample.interactionType === "click" ||
-			sample.interactionType === "double-click" ||
-			sample.interactionType === "right-click" ||
-			sample.interactionType === "middle-click"
-		) {
-			continue;
-		}
-
-		return sample.cursorType;
+		if (!hasStableCursorType(sample)) continue;
+		return sample.cursorType ?? "arrow";
 	}
 
 	return findLatestSample(samples, timeMs)?.cursorType ?? "arrow";
@@ -88,6 +87,7 @@ export function getCursorVisualState(
 	resolveClickEffect?: (
 		mouseButton: number,
 	) => Pick<ResolvedClickEffect, "effect" | "durationMs" | "bounce" | "bounceDurationMs">,
+	stableTypes?: CursorTelemetryPoint[],
 ) {
 	const sharedPress = getCursorPressState(samples, timeMs, sharedClickBounceDuration);
 	const clickButton = sharedPress.downSample ? getCursorPressButton(sharedPress.downSample) : 1;
@@ -115,7 +115,11 @@ export function getCursorVisualState(
 	return {
 		cursorType: resolvePixelGlovePose(
 			style,
-			findLatestStableCursorType(samples, timeMs),
+			stableTypes
+				? (findLatestSample(stableTypes, timeMs)?.cursorType ??
+						findLatestSample(samples, timeMs)?.cursorType ??
+						"arrow")
+				: findLatestStableCursorType(samples, timeMs),
 			press.pressed ? 0 : press.ageMs,
 			clickBounceDuration,
 			clickBounce,

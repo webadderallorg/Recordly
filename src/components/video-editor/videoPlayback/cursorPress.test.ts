@@ -98,3 +98,12 @@ describe("held cursor presses", () => {
 		});
 	});
 });
+
+it.each([
+	40, 100,
+])("keeps the preceding legacy pulse when seeking to another click at %d ms", (at) => {
+	const first = point(0, "click");
+	const continued = getCursorPressState([first], at, 350);
+	const repeated = getCursorPressState([first, point(at, "click")], at, 350);
+	expect(repeated.bounceProgress).toBeCloseTo(continued.bounceProgress);
+});
