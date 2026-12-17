@@ -48,7 +48,7 @@ import {
 	saveProjectThumbnail,
 	saveRecentProjectPaths,
 } from "../project/manager";
-import { withProjectAccess } from "../project/projectAccess";
+import { withProjectAccess, withStableProjectNames } from "../project/projectAccess";
 import { persistRecentMetadata } from "../project/recentMetadata";
 import { relinkProjectRecording } from "../project/relinkRecording";
 import { renameLibraryProject } from "../project/renameLibraryProject";
@@ -85,33 +85,45 @@ import {
 	parseJsonWithByteOrderMark,
 } from "../utils";
 
+async function retireDeletionMarker(marker: string, delay = 1000): Promise<void> {
+	try {
+		await fs.rm(marker, { force: true });
+	} catch (error) {
+		if (delay === 1000) console.warn("Retrying source deletion marker cleanup", error);
+		setTimeout(
+			() => void retireDeletionMarker(marker, Math.min(60000, delay * 2)),
+			delay,
+		).unref();
+	}
+}
+
 // Reserve source deletion before scanning writers. MCP publishes its staging
 // file before checking this marker and revalidating media. At least one side
 // sees the other, or the reference scan observes the completed project.
 async function withSourceDeletion<T>(task: () => Promise<T>) {
-	return withStableCheckpoints(async () => {
-		const root = await getProjectsDir();
-		const marker = path.join(root, `.recordly-trash-${process.pid}-${randomUUID()}.tmp`);
-		await fs.writeFile(marker, "", { flag: "wx", mode: 0o600 });
-		try {
-			for (const name of await fs.readdir(root)) {
-				const match = /^\.recordly-write-([1-9]\d{0,9})-[a-f0-9-]{36}\.tmp$/.exec(name);
-				if (!match) continue;
-				try {
-					process.kill(Number(match[1]), 0); // Existence probe only. Ignore crashed writers.
-				} catch (error) {
-					if ((error as NodeJS.ErrnoException).code === "ESRCH") continue;
+	return withStableProjectNames(() =>
+		withStableCheckpoints(async () => {
+			const root = await getProjectsDir();
+			const marker = path.join(root, `.recordly-trash-${process.pid}-${randomUUID()}.tmp`);
+			await fs.writeFile(marker, "", { flag: "wx", mode: 0o600 });
+			try {
+				for (const name of await fs.readdir(root)) {
+					const match = /^\.recordly-write-([1-9]\d{0,9})-[a-f0-9-]{36}\.tmp$/.exec(name);
+					if (!match) continue;
+					try {
+						process.kill(Number(match[1]), 0); // Existence probe only. Ignore crashed writers.
+					} catch (error) {
+						if ((error as NodeJS.ErrnoException).code === "ESRCH") continue;
+					}
+					throw new Error("A project is being saved. Source files were kept.");
 				}
-				throw new Error("A project is being saved. Source files were kept.");
-			}
 
-			return await task();
-		} finally {
-			await fs
-				.rm(marker, { force: true })
-				.catch((error) => console.warn("Could not remove source deletion marker", error));
-		}
-	});
+				return await task();
+			} finally {
+				await retireDeletionMarker(marker);
+			}
+		}),
+	);
 }
 
 function libraryDeletionDependencies(protectedSources: unknown = []) {
@@ -479,7 +491,25 @@ export function registerProjectHandlers() {
 	});
 	handle("set-recordings-removed", async (_, paths: string[], removed: boolean) => {
 		try {
-			await setRecordingsRemoved(paths, removed);
+			if (removed === true) {
+				if (
+					!Array.isArray(paths) ||
+					!paths.length ||
+					paths.some((file) => typeof file !== "string")
+				)
+					throw Error("Invalid recording selection");
+				await withSourceDeletion(async () => {
+					const references = await protectedLibrarySources(libraryDeletionDependencies());
+					if (paths.some((file) => recordingUsesSources(file, references)))
+						throw Error(
+							"A recording is still used by a project, checkpoint or the current editor.",
+						);
+					await setRecordingsRemoved(paths, true);
+				});
+			} else {
+				// Undo restores files and must remain available even if a project is unreadable.
+				await setRecordingsRemoved(paths, removed);
+			}
 			return { success: true, value: null };
 		} catch (error) {
 			return { success: false, error: String(error) };

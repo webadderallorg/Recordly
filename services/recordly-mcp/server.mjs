@@ -169,6 +169,16 @@ function edit(editor, patch) {
 		}
 	}
 }
+async function retireStagingFile(file, delay = 1000) {
+	try {
+		await unlink(file);
+	} catch (error) {
+		if (error.code === "ENOENT") return;
+		if (delay === 1000) console.warn("Retrying project staging cleanup", error.code);
+		setTimeout(() => void retireStagingFile(file, Math.min(60000, delay * 2)), delay).unref();
+	}
+}
+
 async function saveCopy(project, title, { projectId = randomUUID(), source } = {}) {
 	project.projectId = projectId;
 	delete project.history; // Undo/redo belongs to the original revision.
@@ -223,9 +233,7 @@ async function saveCopy(project, title, { projectId = randomUUID(), source } = {
 	} finally {
 		// Cleanup cannot roll back a published project. Rejecting here would
 		// cause callers to delete media already referenced by the new file.
-		await unlink(temp).catch((error) =>
-			console.warn("Could not remove project staging file", error.code),
-		);
+		await retireStagingFile(temp);
 	}
 	return { name: title + ".recordly", revision: digest(data) };
 }

@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
 	removableSources: vi.fn(),
 	trashProjects: vi.fn(),
 	trashSources: vi.fn(),
+	removed: vi.fn(),
+	uses: vi.fn(),
 	write: vi.fn(),
 	exclusive: vi.fn(),
 	thumbnail: vi.fn(),
@@ -52,6 +54,7 @@ vi.mock("node:fs/promises", () => ({
 	},
 }));
 vi.mock("../project/projectAccess", () => ({
+	withStableProjectNames: (task: () => Promise<unknown>) => task(),
 	withProjectAccess: (_operation: string, _file: string, task: () => Promise<unknown>) => task(),
 }));
 vi.mock("../project/atomicSave", () => ({
@@ -78,12 +81,12 @@ vi.mock("../project/libraryDeletion", () => ({
 	prepareLibraryDeletion: mocks.prepareDeletion,
 	protectedLibrarySources: mocks.protectedSources,
 	removableLibrarySources: mocks.removableSources,
-	recordingUsesSources: vi.fn(),
+	recordingUsesSources: mocks.uses,
 }));
 vi.mock("../project/trashProjects", () => ({ trashLibraryProjects: mocks.trashProjects }));
 vi.mock("../recording/library", () => ({
 	listRecordings: vi.fn(),
-	setRecordingsRemoved: vi.fn(),
+	setRecordingsRemoved: mocks.removed,
 	trashRecordingSources: mocks.trashSources,
 }));
 
@@ -364,6 +367,38 @@ it("invalidates a pending save as soon as the same recording starts loading agai
 	expect(await saving).toMatchObject({ success: true });
 	expect(currentProjectPath).toBe(projectAPath);
 	expect(mocks.unlink).not.toHaveBeenCalled();
+});
+
+it("checks recording ownership before staging Remove but always allows Undo", async () => {
+	const remove = handlers.get("set-recordings-removed")!;
+	const files = ["/recordings/video.mp4"];
+	mocks.protectedSources.mockResolvedValue(new Set(files));
+	mocks.uses.mockReturnValueOnce(true).mockReturnValueOnce(false);
+	expect(await remove(event, files, true)).toMatchObject({ success: false });
+	expect(mocks.removed).not.toHaveBeenCalled();
+	expect(await remove(event, files, true)).toMatchObject({ success: true });
+	expect(await remove(event, files, false)).toMatchObject({ success: true });
+	expect(mocks.protectedSources).toHaveBeenCalledTimes(2);
+	expect(mocks.removed).toHaveBeenLastCalledWith(files, false);
+});
+
+it("retries transient deletion marker cleanup without repeating removal", async () => {
+	vi.useFakeTimers();
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		mocks.rm.mockRejectedValueOnce(Error("busy"));
+		const remove = handlers.get("set-recordings-removed")!;
+		expect(await remove(event, ["/recordings/take.mp4"], true)).toMatchObject({
+			success: true,
+		});
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(mocks.rm).toHaveBeenCalledTimes(2);
+		expect(mocks.rm.mock.calls[0]).toEqual(mocks.rm.mock.calls[1]);
+		expect(mocks.removed).toHaveBeenCalledOnce();
+	} finally {
+		warn.mockRestore();
+		vi.useRealTimers();
+	}
 });
 
 it("keeps source media while an MCP copy is publishing after Trash", async () => {

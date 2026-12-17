@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { trashAgentProject } from "./agentTrash";
-import { withProjectAccess } from "./ipc/project/projectAccess";
+import { withProjectAccess, withStableProjectNames } from "./ipc/project/projectAccess";
 
 const mock = vi.hoisted(() => ({
 	beforeResolve: vi.fn(),
@@ -116,4 +116,16 @@ it("retires recovery data and checkpoint identities after moving the primary", a
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
+});
+
+it("keeps checkpoint names stable across the final source scan in either order", async () => {
+	const file = join(tmpdir(), "scan.recordly");
+	const ok = async () => true;
+	await withStableProjectNames(async () => {
+		await expect(withProjectAccess("rename", file, ok)).rejects.toThrow(/busy/);
+	});
+	await withProjectAccess("rename", file, async () => {
+		await expect(withStableProjectNames(ok)).rejects.toThrow(/busy/);
+	});
+	await expect(withStableProjectNames(ok)).resolves.toBe(true);
 });
