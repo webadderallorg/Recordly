@@ -180,6 +180,7 @@ it("rejects a primary collision even without a checkpoint sidecar", async () => 
 		"rename",
 	);
 	expect(result.success).toBe(false);
+	expect(result.message).toContain("inspect both projects");
 	expect(mocks.exclusive).toHaveBeenCalledExactlyOnceWith(savedProjectPath, expect.any(String));
 	expect(mocks.write).not.toHaveBeenCalled();
 	expect(mocks.unlink).not.toHaveBeenCalled();

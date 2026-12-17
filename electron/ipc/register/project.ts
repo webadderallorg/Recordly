@@ -754,16 +754,25 @@ export function registerProjectHandlers() {
 				const contents = JSON.stringify(preparedProject.projectData, null, 2);
 				const publish = async () => {
 					if (renaming) {
+						// Even identical files can be independent copies. Never resume a
+						// suspected interrupted rename by overwriting either project.
+						const conflict = {
+							success: false,
+							message:
+								"That name is already in use. If a rename was interrupted, inspect both projects and their checkpoints before removing either one.",
+						};
 						try {
 							await fs.stat(await checkpointScopePath(targetProjectPath));
-							return {
-								success: false,
-								message: "A different project already uses this name",
-							};
+							return conflict;
 						} catch (error) {
 							if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 						}
-						await createProjectFileExclusively(targetProjectPath, contents);
+						try {
+							await createProjectFileExclusively(targetProjectPath, contents);
+						} catch (error) {
+							if ((error as NodeJS.ErrnoException).code === "EEXIST") return conflict;
+							throw error;
+						}
 					} else {
 						const overwriteCheck =
 							await ensureNamedProjectSaveDoesNotOverwriteDifferentProject(

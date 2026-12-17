@@ -380,3 +380,19 @@ it("keeps saving edits when checkpoint publication remains unavailable", async (
 	expect(retry).toHaveBeenCalledOnce();
 	expect(bridge.saveProjectFile).toHaveBeenCalledOnce();
 });
+
+it("keeps explicit saves and Save As from persisting an undecided agent edit", async () => {
+	const actions = render(undefined, undefined, undefined, {
+		projectSaveDialogDraft: "Copy",
+		setIsSavingProjectDialog: vi.fn(),
+	});
+	actions.autosaveBarriers.current.set("attempt", { projectId: "A" });
+	expect(await actions.saveProject(false)).toBe(false);
+	await actions.handleProjectSaveDialogSubmit();
+	expect(bridge.saveProjectFile).not.toHaveBeenCalled();
+	expect(bridge.saveProjectFileNamed).not.toHaveBeenCalled();
+	expect(toast.info).toHaveBeenCalled();
+	actions.autosaveBarriers.current.clear();
+	bridge.saveProjectFile.mockResolvedValue({ success: true });
+	expect(await actions.saveProject(false)).toBe(true);
+});
