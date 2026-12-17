@@ -9,6 +9,7 @@ import type {
 	GifFrameRate,
 	GifSizePreset,
 } from "@/lib/exporter";
+import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import { projectCaptionCues } from "../captionTimeline";
 import { type EditorPreferences, saveEditorPreferences } from "../editorPreferences";
 import { DEFAULT_MP4_EXPORT_FRAME_RATE } from "../exportPreferences";
@@ -47,6 +48,8 @@ export function useExportSettings(
 	const [gifOptimizeSize, setGifOptimizeSize] = useState(false);
 	const [gifLoop, setGifLoop] = useState(preferences.gifLoop);
 	const [gifSizePreset, setGifSizePreset] = useState<GifSizePreset>(preferences.gifSizePreset);
+	// Extra ratios exported alongside the project's own; kept for this editor session only.
+	const [extraExportAspectRatios, setExtraExportAspectRatios] = useState<AspectRatio[]>([]);
 	useEffect(() => {
 		saveEditorPreferences({
 			advancedExportSettings,
@@ -123,6 +126,8 @@ export function useExportSettings(
 		setGifOptimizeSize,
 		gifSizePreset,
 		setGifSizePreset,
+		extraExportAspectRatios,
+		setExtraExportAspectRatios,
 		captionSidecarCues,
 	};
 }

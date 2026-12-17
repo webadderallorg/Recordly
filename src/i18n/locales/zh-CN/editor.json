@@ -255,7 +255,8 @@
 		"cursorOmitted": "无法加载光标图片，因此本次导出不显示光标。",
 		"cursorSubstituted": "部分光标图片无法加载，因此本次导出的某些片段可能显示不同的光标。",
 		"errorCopyFailed": "无法复制。请选择错误文本并手动复制。",
-		"copyError": "复制错误"
+		"copyError": "复制错误",
+		"batchProgress": "第 {{current}}/{{total}} 个文件 · {{ratio}}"
 	},
 	"export": {
 		"processingAudioEdits": "正在处理带有速度/叠加编辑的音频"

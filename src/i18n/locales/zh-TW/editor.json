@@ -255,7 +255,8 @@
 		"cursorOmitted": "無法載入游標圖片，因此這次匯出不會顯示游標。",
 		"cursorSubstituted": "部分游標圖片無法載入，因此這次匯出的某些片段可能會顯示不同的游標。",
 		"errorCopyFailed": "無法複製。請選取錯誤文字並手動複製。",
-		"copyError": "複製錯誤"
+		"copyError": "複製錯誤",
+		"batchProgress": "第 {{current}}/{{total}} 個檔案 · {{ratio}}"
 	},
 	"export": {
 		"processingAudioEdits": "正在處理含變速／疊加編輯的音訊"

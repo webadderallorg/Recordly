@@ -32,6 +32,7 @@ vi.mock("../ffmpeg/binary", () => ({
 }));
 
 import { registerOwnedExportPath, releaseOwnedExportPath } from "../export/exportStream";
+import { approveUserPath } from "../utils";
 import { moveExportedTempFile, registerExportHandlers } from "./export";
 import { drainAppProcessDiagnostics } from "./exportDiagnostics";
 
@@ -416,6 +417,110 @@ describe("export save dialog names", () => {
 			expect(canceledResult).toMatchObject({ success: false, canceled: true });
 			expect(await fs.readdir(selectedFolder)).toEqual(filesBefore);
 			await expect(fs.readFile(tempPath, "utf8")).resolves.toBe("canceled export");
+		} finally {
+			releaseOwnedExportPath(tempPath);
+		}
+	});
+
+	it("saves multi-ratio files beside an exported file without a dialog or overwrite", async () => {
+		const dir = await makeTempDir();
+		const chosen = path.join(dir, "Chosen folder");
+		await fs.mkdir(chosen);
+		vi.spyOn(app, "getPath").mockReturnValue(dir);
+		const first = path.join(chosen, "Demo-16x9.mp4");
+		const existing = path.join(chosen, "Demo-9x16.mp4");
+		await fs.writeFile(existing, "older video");
+		const tempPath = path.join(dir, "export-temp.mp4");
+		vi.mocked(dialog.showSaveDialog)
+			.mockClear()
+			.mockResolvedValue({ canceled: false, filePath: first });
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi
+			.mocked(ipcMain.handle)
+			.mock.calls.find(([name]) => name === "finalize-exported-video")![1];
+		try {
+			const event = { sender: {} } as Electron.IpcMainInvokeEvent;
+			// The first file goes through the save dialog.
+			await fs.writeFile(tempPath, "wide video");
+			registerOwnedExportPath(tempPath);
+			const firstResult = await handler(event, { tempPath, fileName: "Demo-16x9.mp4" });
+			expect(firstResult).toMatchObject({ success: true, path: first });
+			expect(dialog.showSaveDialog).toHaveBeenCalledTimes(1);
+
+			await fs.writeFile(tempPath, "tall video");
+			registerOwnedExportPath(tempPath);
+			const result = await handler(event, {
+				tempPath,
+				fileName: "../Demo-9x16.mp4",
+				besidePath: first,
+			});
+			const destination = path.join(chosen, "Demo-9x16 1.mp4");
+			expect(dialog.showSaveDialog).toHaveBeenCalledTimes(1);
+			expect(result).toMatchObject({ success: true, path: destination });
+			await expect(fs.readFile(destination, "utf8")).resolves.toBe("tall video");
+			await expect(fs.readFile(existing, "utf8")).resolves.toBe("older video");
+		} finally {
+			releaseOwnedExportPath(tempPath);
+		}
+	});
+
+	it("asks for a path when the beside path is only approved for reading", async () => {
+		const dir = await makeTempDir();
+		vi.spyOn(app, "getPath").mockReturnValue(dir);
+		// e.g. the project's source video: readable, but never saved by an export
+		const source = path.join(dir, "Recording.mp4");
+		await fs.writeFile(source, "source video");
+		approveUserPath(source);
+		const tempPath = path.join(dir, "export-temp.mp4");
+		await fs.writeFile(tempPath, "video");
+		registerOwnedExportPath(tempPath);
+		vi.mocked(dialog.showSaveDialog)
+			.mockClear()
+			.mockResolvedValue({ canceled: true, filePath: undefined });
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi
+			.mocked(ipcMain.handle)
+			.mock.calls.find(([name]) => name === "finalize-exported-video")![1];
+		try {
+			const event = { sender: {} } as Electron.IpcMainInvokeEvent;
+			const result = await handler(event, {
+				tempPath,
+				fileName: "Demo-1x1.mp4",
+				besidePath: source,
+			});
+			expect(dialog.showSaveDialog).toHaveBeenCalledTimes(1);
+			expect(result).toMatchObject({ success: false, canceled: true });
+			await expect(fs.readdir(dir)).resolves.not.toContain("Demo-1x1.mp4");
+		} finally {
+			releaseOwnedExportPath(tempPath);
+		}
+	});
+
+	it("asks for a path when the beside path was not exported by the app", async () => {
+		const dir = await makeTempDir();
+		vi.spyOn(app, "getPath").mockReturnValue(dir);
+		const tempPath = path.join(dir, "export-temp.mp4");
+		await fs.writeFile(tempPath, "video");
+		registerOwnedExportPath(tempPath);
+		vi.mocked(dialog.showSaveDialog)
+			.mockClear()
+			.mockResolvedValue({ canceled: true, filePath: undefined });
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi
+			.mocked(ipcMain.handle)
+			.mock.calls.find(([name]) => name === "finalize-exported-video")![1];
+		try {
+			const event = { sender: {} } as Electron.IpcMainInvokeEvent;
+			const result = await handler(event, {
+				tempPath,
+				fileName: "Demo-1x1.mp4",
+				besidePath: path.join(dir, "not-approved", "Demo-16x9.mp4"),
+			});
+			expect(dialog.showSaveDialog).toHaveBeenCalledTimes(1);
+			expect(result).toMatchObject({ success: false, canceled: true });
 		} finally {
 			releaseOwnedExportPath(tempPath);
 		}

@@ -255,7 +255,8 @@
 		"cursorOmitted": "Non è stato possibile caricare le immagini del cursore, quindi questa esportazione non mostra il cursore.",
 		"cursorSubstituted": "Non è stato possibile caricare alcune immagini del cursore, quindi in alcune parti di questa esportazione potrebbe comparire un cursore diverso.",
 		"errorCopyFailed": "Impossibile copiare. Seleziona il testo dell’errore e copialo manualmente.",
-		"copyError": "Copia errore"
+		"copyError": "Copia errore",
+		"batchProgress": "File {{current}} di {{total}} · {{ratio}}"
 	},
 	"export": {
 		"processingAudioEdits": "Elaborazione audio con modifiche di velocità/overlay"

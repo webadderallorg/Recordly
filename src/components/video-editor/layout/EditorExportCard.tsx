@@ -40,7 +40,7 @@ export function EditorExportCard({
 	onRecordNew,
 }: Props) {
 	const { isExporting, exportError, exportedFilePath, hasPendingExportSave } = session;
-	const { exportDisplayProgress, exportPhaseLabel, exportHeadlines } = status;
+	const { exportDisplayProgress, exportPhaseLabel, exportHeadlines, exportBatchLabel } = status;
 	const label = t("editor.exportStatus.exporting", "Exporting");
 	const closeLabel = isExporting
 		? t("common.actions.cancel", "Cancel")
@@ -65,6 +65,7 @@ export function EditorExportCard({
 			{isExporting ? (
 				<ExportProgressIndicator
 					label={label}
+					detail={exportBatchLabel}
 					phase={exportPhaseLabel}
 					headlines={exportHeadlines}
 					value={exportDisplayProgress}

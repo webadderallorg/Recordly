@@ -255,7 +255,8 @@
 		"cursorOmitted": "Les images du curseur n’ont pas pu être chargées : cet export n’affiche donc pas le curseur.",
 		"cursorSubstituted": "Certaines images du curseur n’ont pas pu être chargées : un autre curseur peut donc apparaître par endroits dans cet export.",
 		"errorCopyFailed": "Impossible de copier. Sélectionnez le texte de l’erreur et copiez-le manuellement.",
-		"copyError": "Copier l’erreur"
+		"copyError": "Copier l’erreur",
+		"batchProgress": "Fichier {{current}} sur {{total}} · {{ratio}}"
 	},
 	"export": {
 		"processingAudioEdits": "Traitement de l’audio avec modifications de vitesse/superposition"

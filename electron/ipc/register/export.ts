@@ -298,6 +298,18 @@ function getExportSaveDialogDefaultPath(fileName: string, sidecarExtensions: rea
 	return getAvailableExportPath(requestedPath, sidecarExtensions).catch(() => requestedPath);
 }
 
+/**
+ * Files saved by an export save (the dialog, or an earlier file of the same
+ * multi-ratio export). Only these may receive later multi-ratio files without a
+ * dialog; read approvals (e.g. the project's source video) are not enough.
+ */
+const savedExportPaths = new Set<string>();
+
+function approveSavedExportPath(filePath: string) {
+	approveUserPath(filePath);
+	savedExportPaths.add(path.resolve(filePath));
+}
+
 export function registerExportHandlers() {
 	ipcMain.handle(
 		"suggest-export-file-name",
@@ -997,7 +1009,7 @@ export function registerExportHandlers() {
 					destinationPath,
 					sidecarPayload,
 				);
-				approveUserPath(destinationPath);
+				approveSavedExportPath(destinationPath);
 				operation.finish("succeeded");
 
 				return {
@@ -1080,6 +1092,7 @@ export function registerExportHandlers() {
 				tempPath: string;
 				fileName: string;
 				outputPath?: string | null;
+				besidePath?: string | null;
 				captionSidecar?: CaptionSidecarPayload;
 			},
 		) => {
@@ -1143,6 +1156,44 @@ export function registerExportHandlers() {
 					};
 				}
 
+				// Multi-ratio exports save later files beside one this app already wrote,
+				// without asking again. Never overwrite: number the name like the dialog path.
+				const besidePath =
+					typeof payload.besidePath === "string"
+						? path.resolve(payload.besidePath)
+						: null;
+				if (besidePath && savedExportPaths.has(besidePath)) {
+					const requestedPath = path.join(
+						path.dirname(besidePath),
+						path.basename(fileName),
+					);
+					destinationKind = exportDestinationKind(requestedPath);
+					operation.step("write-output-file");
+					const destinationPath = await saveExportToAvailablePath(
+						requestedPath,
+						(destination) => moveExportedTempFile(tempPath, destination),
+						getCaptionSidecarExtensions(sidecarPayload),
+					);
+					releaseOwnedExportPath(tempPath);
+					if (sidecarPayload) operation.step("write-caption-sidecars");
+					const captionSidecarResult = await writeCaptionSidecarsBestEffort(
+						destinationPath,
+						sidecarPayload,
+					);
+					approveSavedExportPath(destinationPath);
+					operation.finish("succeeded");
+					return {
+						success: true,
+						path: destinationPath,
+						canceled: false,
+						message: withCaptionSidecarMessage(
+							"Video exported successfully",
+							captionSidecarResult,
+						),
+						captionSidecarFailed: Boolean(captionSidecarResult.error),
+					};
+				}
+
 				const isGif = fileName.toLowerCase().endsWith(".gif");
 				const filters = isGif
 					? [{ name: nativeT("gifImage"), extensions: ["gif"] }]
@@ -1192,7 +1243,7 @@ export function registerExportHandlers() {
 					destinationPath,
 					sidecarPayload,
 				);
-				approveUserPath(destinationPath);
+				approveSavedExportPath(destinationPath);
 				operation.finish("succeeded");
 
 				return {

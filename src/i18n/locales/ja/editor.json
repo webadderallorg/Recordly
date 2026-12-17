@@ -255,7 +255,8 @@
 		"cursorOmitted": "カーソル画像を読み込めなかったため、この書き出しにはカーソルが表示されません。",
 		"cursorSubstituted": "一部のカーソル画像を読み込めなかったため、この書き出しでは場所によって別のカーソルが表示される場合があります。",
 		"errorCopyFailed": "コピーできませんでした。エラーテキストを選択して手動でコピーしてください。",
-		"copyError": "エラーをコピー"
+		"copyError": "エラーをコピー",
+		"batchProgress": "ファイル {{current}} / {{total}} · {{ratio}}"
 	},
 	"export": {
 		"processingAudioEdits": "速度変更とオーバーレイを音声に適用中"

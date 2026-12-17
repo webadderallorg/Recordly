@@ -255,7 +255,8 @@
 		"cursorOmitted": "커서 이미지를 불러올 수 없어 이번 내보내기에는 커서가 표시되지 않습니다.",
 		"cursorSubstituted": "일부 커서 이미지를 불러올 수 없어 이번 내보내기의 일부 구간에 다른 커서가 표시될 수 있습니다.",
 		"errorCopyFailed": "복사하지 못했습니다. 오류 텍스트를 선택하여 직접 복사하세요.",
-		"copyError": "오류 복사"
+		"copyError": "오류 복사",
+		"batchProgress": "파일 {{current}}/{{total}} · {{ratio}}"
 	},
 	"export": {
 		"processingAudioEdits": "속도/오버레이 편집으로 오디오 처리 중"
