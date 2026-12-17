@@ -32,17 +32,27 @@ function trustedOwner(event: IpcMainInvokeEvent) {
 	return event.sender;
 }
 
-function proxyUrl(file: string) {
-	const base = getMediaServerBaseUrl();
-	if (!base) throw new Error("Preview server unavailable");
-	// This is a main-generated canonical path, never a renderer-supplied filename.
-	approvedLocalReadPaths.add(file);
-	return buildMediaUrl(base, file);
-}
-
 export function registerPreviewProxyHandlers() {
 	let cache: Promise<PreviewProxyCache> | undefined;
 	const jobs = new Map<string, Job>();
+
+	function approvedSource(id: string) {
+		const job = jobs.get(id);
+		if (!job?.source || job.owner.isDestroyed() || !approvedLocalReadPaths.has(job.source))
+			throw new Error("Preview canceled");
+		return job.source;
+	}
+
+	function proxyUrl(id: string, file: string) {
+		const base = getMediaServerBaseUrl();
+		if (!base) throw new Error("Preview server unavailable");
+		// The project can change during cache I/O. Grant the main-generated
+		// derivative only in the same turn as the live source check.
+		approvedSource(id);
+		const url = buildMediaUrl(base, file);
+		approvedLocalReadPaths.add(file);
+		return url;
+	}
 
 	function ownedWriter(event: IpcMainInvokeEvent, id: string) {
 		const job = jobs.get(id);
@@ -109,14 +119,13 @@ export function registerPreviewProxyHandlers() {
 				job.source = source;
 				const key = await proxyKey(source, profile);
 				const hit = await storage.find(key);
-				const sourceUrl = buildMediaUrl(base, source);
 				if (!hit || regenerate === true)
 					job.writer = await PreviewProxyWriter.open(storage, source, key, id, profile);
-				if (!jobs.has(id) || !approvedLocalReadPaths.has(source))
-					throw new Error("Preview canceled");
+				const sourceUrl = buildMediaUrl(base, approvedSource(id));
 				if (hit && !job.writer) {
+					const url = proxyUrl(id, hit);
 					release();
-					return { id, sourceUrl, url: proxyUrl(hit) };
+					return { id, sourceUrl, url };
 				}
 				return { id, sourceUrl };
 			} catch (error) {
@@ -171,16 +180,24 @@ export function registerPreviewProxyHandlers() {
 	});
 	ipcMain.handle("finish-preview-proxy", async (event, id, keep) => {
 		const { job, writer } = ownedWriter(event, id);
-		job.release();
-		if (keep !== true) job.native?.controller.abort();
+		// Refuse further IPC on this writer, but keep watching its owner until
+		// publication settles. Only this handler now owns writer cleanup.
+		job.writer = undefined;
 		try {
-			await job.native?.work;
-		} catch (error) {
-			await writer.finish();
-			if (keep === true) throw error;
-			return {};
+			if (keep !== true) job.native?.controller.abort();
+			try {
+				await job.native?.work;
+			} catch (error) {
+				await writer.finish();
+				if (keep === true) throw error;
+				return {};
+			}
+			const url = await writer.finish(
+				keep === true ? (file) => proxyUrl(id, file) : undefined,
+			);
+			return url ? { url } : {};
+		} finally {
+			job.release();
 		}
-		const url = await writer.finish(keep === true ? proxyUrl : undefined);
-		return url ? { url } : {};
 	});
 }

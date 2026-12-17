@@ -154,7 +154,13 @@ export class PreviewProxyCache {
 			this.files.set(file, entry);
 			// A waiting reservation must not evict this generation before the
 			// media server has approved its URL. Keep approval in the same turn.
-			return approve(file);
+			try {
+				return approve(file);
+			} catch (error) {
+				// Publication lost its grant after the rename. Do not retain this generation.
+				await this.discard(file);
+				throw error;
+			}
 		});
 	}
 

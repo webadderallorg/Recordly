@@ -303,6 +303,36 @@ describe("preview proxy IPC", () => {
 		expect((await fetch(url, { headers: { Range: "bytes=4-7" } })).status).toBe(206);
 	});
 
+	it.each([
+		"project replacement",
+		"owner navigation",
+	])("does not grant or retain a proxy after %s during publication", async (change) => {
+		const { id } = await open();
+		await write(id, 0, await fs.readFile(source));
+		const media = await import("../../mediaServer");
+		const sign = vi.spyOn(media, "buildMediaUrl");
+		const replacement = path.join(root, "another.mp4");
+		const rename = fs.rename;
+		vi.spyOn(fs, "rename").mockImplementationOnce(async (from, to) => {
+			await rename(from, to);
+			if (change === "project replacement") {
+				approved.clear();
+				approved.add(replacement);
+			} else {
+				owner.sender.emit("did-start-navigation", {
+					isMainFrame: true,
+					isSameDocument: false,
+				});
+			}
+		});
+
+		await expect(finish(id, true)).rejects.toThrow("Preview canceled");
+		expect(sign).not.toHaveBeenCalled();
+		expect([...approved]).toEqual([change === "project replacement" ? replacement : source]);
+		expect(await fs.readdir(directory)).toEqual([]);
+		expect(owner.sender.listenerCount("destroyed")).toBe(0);
+	});
+
 	it("accounts for overlapping conversions before any disk write can exceed the 2 GiB limit", async () => {
 		const { PreviewProxyCache } = await import("../preview-proxy/cache");
 		const cache = await PreviewProxyCache.prepare(profile);
