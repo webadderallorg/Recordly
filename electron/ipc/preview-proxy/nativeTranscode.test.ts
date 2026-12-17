@@ -63,9 +63,15 @@ function encoder(code: number, data = "fragment") {
 	return child;
 }
 
+const source = "/media/private -name.webm";
+
+function revoked(): never {
+	throw new Error("Preview canceled");
+}
+
 function request() {
 	return {
-		source: "/media/private -name.webm",
+		getApprovedSource: vi.fn(() => source),
 		signal: new AbortController().signal,
 		onProgress: vi.fn(),
 		write: vi.fn(async (_bytes: Uint8Array) => {}),
@@ -93,7 +99,7 @@ describe("native preview proxy", () => {
 		expect(probe.mock.calls[0][0]).toBe("/trusted/ffprobe");
 		expect(spawn.mock.calls[0][0]).toBe("/trusted/ffmpeg");
 		for (const { 1: args } of [probe.mock.calls[0], spawn.mock.calls[0]]) {
-			expect(args).toContain(options.source);
+			expect(args).toContain(source);
 			expect(args[args.indexOf("-protocol_whitelist") + 1]).toBe("file");
 			expect(args[args.indexOf("-format_whitelist") + 1]).toBe("mov,matroska,webm");
 		}
@@ -237,6 +243,59 @@ describe("native preview proxy", () => {
 		expect(spawn).not.toHaveBeenCalled();
 	});
 
+	it("checks approval after probe discovery and before the first read", async () => {
+		const options = request();
+		access.mockImplementationOnce(async () => {
+			options.getApprovedSource.mockImplementation(revoked);
+		});
+		await expect(runNativePreviewProxy(options)).rejects.toThrow(
+			"Native preview conversion failed",
+		);
+		expect(probe).not.toHaveBeenCalled();
+		expect(spawn).not.toHaveBeenCalled();
+	});
+
+	it("does not reopen a withdrawn source with the fallback probe", async () => {
+		const options = request();
+		probe.mockImplementationOnce(async () => {
+			options.getApprovedSource.mockImplementation(revoked);
+			throw new Error("Probe unavailable");
+		});
+		await expect(runNativePreviewProxy(options)).rejects.toThrow(
+			"Native preview conversion failed",
+		);
+		expect(probe).toHaveBeenCalledOnce();
+		expect(spawn).not.toHaveBeenCalled();
+	});
+
+	it("checks approval again between the probe and the first encoder", async () => {
+		const options = request();
+		probe.mockImplementationOnce(async () => {
+			options.getApprovedSource.mockImplementation(revoked);
+			return { stdout: JSON.stringify({ streams: [video], frames: [hdr] }) };
+		});
+		await expect(runNativePreviewProxy(options)).rejects.toThrow(
+			"Native preview conversion failed",
+		);
+		expect(probe).toHaveBeenCalledOnce();
+		expect(spawn).not.toHaveBeenCalled();
+	});
+
+	it("checks approval after CPU filter discovery on a hardware retry", async () => {
+		encoder(1, "partial");
+		const options = request();
+		filters.mockImplementationOnce(async () => {
+			options.getApprovedSource.mockImplementation(revoked);
+			return new Set(["zscale", "tonemap"]);
+		});
+		await expect(runNativePreviewProxy(options)).rejects.toThrow(
+			"Native preview conversion failed",
+		);
+		expect(options.reset).toHaveBeenCalledOnce();
+		expect(filters).toHaveBeenCalledOnce();
+		expect(spawn).toHaveBeenCalledOnce();
+	});
+
 	it("resets the sink after a partial hardware fragment and before restarting on CPU", async () => {
 		encoder(1, "partial");
 		encoder(0, "complete");
@@ -262,7 +321,7 @@ describe("native preview proxy", () => {
 	it("never retries a quota failure or passes the path back to a renderer", async () => {
 		encoder(0);
 		const options = request();
-		options.write.mockRejectedValue(new Error(options.source));
+		options.write.mockRejectedValue(new Error(source));
 		await expect(runNativePreviewProxy(options)).rejects.toThrow(
 			/^Native preview conversion failed$/,
 		);

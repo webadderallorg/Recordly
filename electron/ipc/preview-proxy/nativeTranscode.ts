@@ -18,8 +18,8 @@ import { getLibx264ModeArgs } from "../nativeVideoArgs/encoding";
 import { createPortableHdrFilter, isHdrSource, previewSize, STRIP_HDR } from "./portableHdrFilter";
 
 type NativePreview = {
-	/** Canonical, approved local input, resolved by the owning IPC session. */
-	source: string;
+	/** Resolve synchronously on each subprocess launch, never across an await. */
+	getApprovedSource: () => string;
 	profile?: PreviewProxyProfile;
 	signal: AbortSignal;
 	onProgress: (fraction: number) => void;
@@ -47,12 +47,12 @@ const LOCAL_INPUT = ["-protocol_whitelist", "file", "-format_whitelist", "mov,ma
 async function inspectSource(
 	ffmpeg: string,
 	device: string | undefined,
-	source: string,
-	signal: AbortSignal,
+	{ getApprovedSource, signal }: NativePreview,
 ) {
 	// HDR mastering data can be attached to a frame rather than the container.
-	const read = (ffprobe: string) =>
-		execFileAsync(
+	const read = (ffprobe: string) => {
+		signal.throwIfAborted();
+		return execFileAsync(
 			ffprobe,
 			[
 				"-v",
@@ -67,10 +67,11 @@ async function inspectSource(
 				"-of",
 				"json",
 				"-i",
-				source,
+				getApprovedSource(),
 			],
 			{ signal, timeout: 15_000, maxBuffer: 128 * 1024, windowsHide: true },
 		);
+	};
 	// The bundled ffprobe 4.0 does not expose AV1 mastering side data.
 	// Only try the sibling of the trusted Linux FFmpeg, never a renderer path.
 	let result;
@@ -250,7 +251,13 @@ function conversionArgs(
 async function streamPreview(
 	ffmpeg: string,
 	info: SourceInfo,
-	{ source, profile = DEFAULT_PREVIEW_PROXY_PROFILE, signal, onProgress, write }: NativePreview,
+	{
+		getApprovedSource,
+		profile = DEFAULT_PREVIEW_PROXY_PROFILE,
+		signal,
+		onProgress,
+		write,
+	}: NativePreview,
 	device?: string,
 ) {
 	signal.throwIfAborted();
@@ -260,7 +267,8 @@ async function streamPreview(
 	signal.throwIfAborted();
 	// The MP4 goes directly to the owner's quota-checked writer. No renderer
 	// copies, arbitrary output paths or full-file buffering.
-	const child = spawn(ffmpeg, conversionArgs(source, info, filter, profile, device), {
+	const args = conversionArgs(getApprovedSource(), info, filter, profile, device);
+	const child = spawn(ffmpeg, args, {
 		stdio: ["ignore", "pipe", "pipe"],
 		windowsHide: true,
 	});
@@ -313,12 +321,12 @@ async function streamPreview(
 }
 
 export async function runNativePreviewProxy(options: NativePreview): Promise<NativePreviewBackend> {
-	const { source, signal } = options;
+	const { signal } = options;
 	try {
 		signal.throwIfAborted();
 		const [ffmpeg, device] = await Promise.all([getFfmpegBinaryPath(), renderDevice()]);
 		signal.throwIfAborted();
-		const info = await inspectSource(ffmpeg, device, source, signal);
+		const info = await inspectSource(ffmpeg, device, options);
 		let fallback: NativePreviewBackend["fallback"] = device
 			? "vaapi-incompatible"
 			: "vaapi-unavailable";

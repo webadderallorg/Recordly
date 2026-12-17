@@ -142,9 +142,8 @@ export function registerPreviewProxyHandlers() {
 	});
 	ipcMain.handle("transcode-native-preview-proxy", async (event, id) => {
 		const { job, writer } = ownedWriter(event, id);
-		const source = job.source;
-		if (job.native || !source || !approvedLocalReadPaths.has(source))
-			throw new Error("Invalid native preview source");
+		if (job.native) throw new Error("Invalid native preview source");
+		approvedSource(id);
 		const controller = new AbortController();
 		let position = 0;
 		const native: NonNullable<Job["native"]> = {
@@ -154,7 +153,7 @@ export function registerPreviewProxyHandlers() {
 		};
 		job.native = native;
 		native.work = runNativePreviewProxy({
-			source,
+			getApprovedSource: () => approvedSource(id),
 			profile: writer.profile,
 			signal: controller.signal,
 			onProgress: (fraction) => {
