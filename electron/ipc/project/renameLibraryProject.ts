@@ -39,9 +39,14 @@ export async function renameLibraryProject(
 	// A concurrent autosave replaces the source atomically. Keep its timestamp,
 	// contents and removal in the same queue as those replacements.
 	await queueProjectWrite(source, () =>
-		withProjectAccess("rename", target, () => moveProject(source, target, sidecars)),
+		withProjectAccess("rename", target, async () => {
+			await moveProject(source, target, sidecars);
+			// Keep the destination reserved until disposable PNG transfer finishes.
+			// WebP cleanup remains independent and checks ownership under its cache lock.
+			if (previewPaths)
+				await movePreviews(source, target, previewPaths).catch(() => undefined);
+		}),
 	);
-	if (previewPaths) await movePreviews(source, target, previewPaths).catch(() => undefined);
 	return target;
 }
 
