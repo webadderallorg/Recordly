@@ -43,6 +43,7 @@ import {
 	setLinuxCursorScreenPoint,
 	setPendingCursorSamples,
 	setPortalDisplayId,
+	setPortalWindow,
 	setSelectedSource,
 	setSelectedWindowBounds,
 	setWindowsNativeCaptureActive,
@@ -61,6 +62,7 @@ import {
 	pauseCursorCaptureAtBoundary,
 	persistPendingCursorTelemetry,
 	pushCursorSample,
+	releaseWaylandButton,
 	resetCursorCaptureClock,
 	resumeCursorCapture,
 	sampleCursorPoint,
@@ -184,6 +186,9 @@ it("uses the Wayland compositor cursor, already in DIP, for a whole display", ()
 		setPortalDisplayId("2");
 		expect(isWaylandPressInCapture()).toBe(true);
 		expect(getNormalizedCursorPoint()).toEqual({ cx: 0, cy: 0.32 });
+		setPortalWindow(true);
+		expect(isWaylandPressInCapture()).toBe(false);
+		expect(getNormalizedCursorPoint()).toBeNull();
 	} finally {
 		vi.unstubAllEnvs();
 		vi.mocked(getScreen).mockReset();
@@ -203,6 +208,16 @@ describe("cursor telemetry pause clock", () => {
 		resetCursorCaptureClock();
 	});
 
+	it("uses the press location when the Wayland release has no coordinates", () => {
+		pushCursorSample(0.25, 0.75, 100, "click", undefined, 1);
+		releaseWaylandButton(1, 1250);
+		expect(activeCursorSamples.at(-1)).toMatchObject({
+			cx: 0.25,
+			cy: 0.75,
+			timeMs: 250,
+			interactionType: "mouseup",
+		});
+	});
 	it("drops evdev presses queued before resume", () => {
 		pauseCursorCapture(1200);
 		resumeCursorCapture(1700);

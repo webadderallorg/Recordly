@@ -32,6 +32,7 @@ import {
 	isCursorCapturePaused,
 	isWaylandPressInCapture,
 	pushCursorSample,
+	releaseWaylandButton,
 } from "./telemetry";
 
 const nodeRequire = createRequire(import.meta.url);
@@ -203,11 +204,7 @@ export function shouldStartGlobalInteractionHook(
 	return platform !== "darwin";
 }
 
-export function recordCursorMouseDown(button: 1 | 2 | 3, eventMs?: number) {
-	if (!isCursorCaptureActive || isCursorCapturePaused()) {
-		return;
-	}
-
+function overInteractiveHud() {
 	const hudBounds = getHudOverlayInteractiveBounds();
 	const hud = getHudOverlayWindow();
 	if (hud?.isVisible() && !hud.isMinimized() && hudBounds) {
@@ -220,10 +217,19 @@ export function recordCursorMouseDown(button: 1 | 2 | 3, eventMs?: number) {
 				cursor.y <= bounds.bottom,
 		);
 		if (isInsideHudInteractiveElement) {
-			return;
+			return true;
 		}
 	}
 
+	return false;
+}
+
+export function recordCursorMouseDown(button: 1 | 2 | 3, eventMs?: number) {
+	if (!isCursorCaptureActive || isCursorCapturePaused()) {
+		return;
+	}
+
+	if (overInteractiveHud()) return;
 	const point = getNormalizedCursorPoint();
 	if (!point) {
 		return;
@@ -294,6 +300,8 @@ export async function startInteractionCapture() {
 			setInteractionCaptureCleanup(
 				startLinuxWaylandPointerCapture({
 					isCurrentPress: isCurrentWaylandEvent,
+					canJoinPress: () => isWaylandPressInCapture() && !overInteractiveHud(),
+					onUnavailable: () => setLinuxCursorScreenPoint(null),
 					onPoint: (point) => {
 						if (!isCursorCaptureActive || isCursorCapturePaused()) return;
 						setLinuxCursorScreenPoint({
@@ -309,7 +317,7 @@ export async function startInteractionCapture() {
 								isWaylandPressInCapture() &&
 								recordCursorMouseDown(button, eventMs) === true
 							);
-						recordCursorMouseUp(button, eventMs);
+						releaseWaylandButton(button, eventMs);
 						return true;
 					},
 				}),

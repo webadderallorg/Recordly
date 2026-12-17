@@ -891,6 +891,7 @@ fn query_abs_axis(_file: &File, _code: u16) -> Option<AbsAxis> {
 // Query once per capture. The compositor can keep the pointer stationary
 // throughout a two-finger scroll, so cursor drift alone cannot identify taps.
 pub(crate) fn touchpad_resolutions() -> serde_json::Value {
+    use std::os::unix::fs::MetadataExt;
     const ABS_MT_POSITION_X: u16 = 0x35;
     const ABS_MT_POSITION_Y: u16 = 0x36;
     let mut devices = serde_json::Map::new();
@@ -898,15 +899,27 @@ pub(crate) fn touchpad_resolutions() -> serde_json::Value {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
+            let Ok(before) = entry.metadata() else {
+                continue;
+            };
             if !name.starts_with("event")
+                || !before.file_type().is_char_device()
                 || !device_is_touchpad(&name)
-                || !entry.file_type().is_ok_and(|kind| kind.is_char_device())
             {
                 continue;
             }
             let Ok(file) = File::open(entry.path()) else {
                 continue;
             };
+            let Ok(opened) = file.metadata() else {
+                continue;
+            };
+            if before.dev() != opened.dev()
+                || before.ino() != opened.ino()
+                || before.rdev() != opened.rdev()
+            {
+                continue;
+            }
             // EVIOCGABS can succeed with zeroed data for an unsupported axis.
             let Ok(bits) =
                 fs::read_to_string(format!("/sys/class/input/{name}/device/capabilities/abs"))

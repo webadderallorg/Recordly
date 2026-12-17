@@ -300,14 +300,39 @@ it("ends held presses and suppresses uncertain taps after evdev overflow", () =>
 
 it("ends a shared press at the latest release even with out-of-order device reads", () => {
 	const onButton = vi.fn(() => true);
-	const device = createWaylandButtonRouter({ onButton, isCurrentPress: () => true }, () => false);
+	const { device, flush } = createWaylandButtonRouter(
+		{ onButton, isCurrentPress: () => true },
+		() => false,
+	);
 	const a = device("a"),
 		b = device("b");
 	b({ kind: "button", button: 1, pressed: true }, 300);
 	a({ kind: "button", button: 1, pressed: true }, 100);
 	b({ kind: "button", button: 1, pressed: false }, 400);
-	a({ kind: "button", button: 1, pressed: false }, 200);
+	a({ kind: "button", button: 1, pressed: false }, 350);
+	flush();
 	expect(onButton.mock.calls).toEqual([
+		[1, true, 100, 100],
+		[1, false, 400, 100],
+	]);
+});
+
+it("preserves disjoint clicks when devices drain in reverse order", () => {
+	const onButton = vi.fn(() => true);
+	const { device, flush } = createWaylandButtonRouter(
+		{ onButton, isCurrentPress: () => true },
+		() => false,
+	);
+	const a = device("a"),
+		b = device("b");
+	b({ kind: "button", button: 1, pressed: true }, 300);
+	a({ kind: "button", button: 1, pressed: true }, 100);
+	a({ kind: "button", button: 1, pressed: false }, 200);
+	b({ kind: "button", button: 1, pressed: false }, 400);
+	flush();
+	expect(onButton.mock.calls).toEqual([
+		[1, true, 100, 100],
+		[1, false, 200, 100],
 		[1, true, 300, 300],
 		[1, false, 400, 300],
 	]);

@@ -18,6 +18,7 @@ import {
 	linuxCursorScreenPoint,
 	pendingCursorSamples,
 	portalDisplayId,
+	portalWindow,
 	selectedSource,
 	selectedWindowBounds,
 	setActiveCursorSamples,
@@ -228,6 +229,7 @@ export function isCurrentWaylandEvent(eventMs: number) {
 
 function capturedDisplay() {
 	const portal = selectedSource?.id === LINUX_PORTAL_SCREEN_SOURCE_ID;
+	if (portal && portalWindow) return null;
 	const id = portal ? portalDisplayId : selectedSource?.display_id;
 	if (!id && !portal) return null;
 	const displays = getScreen().getAllDisplays();
@@ -243,6 +245,24 @@ export function isWaylandPressInCapture() {
 	if (!display) return false;
 	const { x, y, width, height } = display.bounds;
 	return cursor.x >= x && cursor.y >= y && cursor.x < x + width && cursor.y < y + height;
+}
+
+export function releaseWaylandButton(button: 1 | 2 | 3, eventMs: number) {
+	const timeMs = getCursorCaptureElapsedMs(eventMs);
+	const point = getFreshLinuxCursor()?.space === "dip" ? getNormalizedCursorPoint() : null;
+	if (point) {
+		pushCursorSample(point.cx, point.cy, timeMs, "mouseup", undefined, button);
+		return;
+	}
+	// An IPC failure is not movement to the origin. End the hold at the
+	// recorded press location if no valid endpoint is available.
+	for (let i = activeCursorSamples.length - 1; i >= 0; i--) {
+		const press = activeCursorSamples[i];
+		if (press.mouseButton !== button || press.timeMs > timeMs) continue;
+		if (press.interactionType !== "mouseup")
+			pushCursorSample(press.cx, press.cy, timeMs, "mouseup", undefined, button);
+		break;
+	}
 }
 
 export function getNormalizedCursorPoint() {

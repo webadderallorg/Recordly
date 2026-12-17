@@ -313,7 +313,7 @@ export function createEvdevPointerDecoder(
 }
 
 /** Reads a device without parking a libuv thread on a blocking read. */
-function pollEvdevDevice(
+function openEvdevDevice(
 	devicePath: string,
 	expected: fs.BigIntStats,
 	onData: (buffer: Buffer) => void,
@@ -347,7 +347,7 @@ function pollEvdevDevice(
 		if (fd === null || reading) return;
 		reading = true;
 		try {
-			while (fd !== null) {
+			for (let batch = 0; batch < 16 && fd !== null; batch++) {
 				const { bytesRead } = await readFd(fd, buffer, 0, buffer.length, null).catch(
 					(error: NodeJS.ErrnoException) => {
 						if (error.code === "EAGAIN") return { bytesRead: 0 };
@@ -371,16 +371,14 @@ function pollEvdevDevice(
 		}
 	};
 
-	const timer = setInterval(() => void drain(), EVDEV_POLL_INTERVAL_MS);
 	const stop = () => {
-		clearInterval(timer);
 		if (fd !== null) {
 			const closingFd = fd;
 			fd = null;
 			fs.close(closingFd, () => undefined);
 		}
 	};
-	return stop;
+	return { stop, drain };
 }
 
 export function isLinuxWaylandPointerCaptureAvailable(env: NodeJS.ProcessEnv = process.env) {
@@ -390,7 +388,7 @@ export function isLinuxWaylandPointerCaptureAvailable(env: NodeJS.ProcessEnv = p
 export function createWaylandButtonRouter(
 	handlers: Pick<
 		Parameters<typeof startLinuxWaylandPointerCapture>[0],
-		"onButton" | "isCurrentPress"
+		"onButton" | "isCurrentPress" | "canJoinPress"
 	>,
 	stopped: () => boolean,
 ) {
@@ -400,7 +398,7 @@ export function createWaylandButtonRouter(
 		PointerButton,
 		{ devices: Set<string>; down: number; latestRelease: number }
 	>();
-	const deviceHandler = (device: string) => {
+	const dispatch = (device: string) => {
 		return (event: EvdevPointerEvent, eventMs: number, releaseMs = eventMs) => {
 			if (stopped()) return;
 			const button = event.button;
@@ -418,7 +416,8 @@ export function createWaylandButtonRouter(
 			}
 			if (!handlers.isCurrentPress(eventMs)) return;
 			if (current) {
-				if (event.kind === "button") current.devices.add(device);
+				if (event.kind === "button" && handlers.canJoinPress?.() !== false)
+					current.devices.add(device);
 				return;
 			}
 			if (!handlers.onButton(button, true, eventMs, eventMs)) return;
@@ -432,7 +431,21 @@ export function createWaylandButtonRouter(
 		};
 	};
 
-	return deviceHandler;
+	// Drain all devices together. A slow read must not reorder a batch
+	// according to libuv callback order.
+	const pending: Array<{ ms: number; deliver: () => void }> = [];
+	return {
+		device: (id: string) => {
+			const send = dispatch(id);
+			return (event: EvdevPointerEvent, ms: number, end?: number) => {
+				pending.push({ ms, deliver: () => send(event, ms, end) });
+			};
+		},
+		flush: () => {
+			const events = pending.splice(0).sort((a, b) => a.ms - b.ms);
+			for (const e of events) e.deliver();
+		},
+	};
 }
 /**
  * Streams the Hyprland cursor position to `onPoint` and pointer presses to
@@ -440,8 +453,10 @@ export function createWaylandButtonRouter(
  */
 export function startLinuxWaylandPointerCapture(handlers: {
 	onPoint: (point: ScreenPoint) => void;
+	onUnavailable?: () => void;
 	onButton: (button: PointerButton, pressed: boolean, eventMs: number, downMs: number) => boolean;
 	isCurrentPress: (time: number) => boolean;
+	canJoinPress?: () => boolean;
 }): () => void {
 	const socketPath = getHyprlandSocketPath();
 	if (!socketPath) return () => undefined;
@@ -460,11 +475,12 @@ export function startLinuxWaylandPointerCapture(handlers: {
 		latestPoint = point;
 		for (const decoder of decoders) decoder.updatePoint(point);
 		if (point) handlers.onPoint(point);
+		else handlers.onUnavailable?.();
 	};
 	void poll();
 	const timer = setInterval(poll, CURSOR_POLL_INTERVAL_MS);
 
-	const deviceHandler = createWaylandButtonRouter(handlers, () => stopped);
+	const router = createWaylandButtonRouter(handlers, () => stopped);
 	void fsp
 		.readFile("/proc/bus/input/devices", "utf8")
 		.then(async (devices) => {
@@ -495,26 +511,45 @@ export function startLinuxWaylandPointerCapture(handlers: {
 				parsePointerEventDevices(await fsp.readFile("/proc/bus/input/devices", "utf8")),
 			);
 			if (stopped) return;
+			const drains: Array<() => Promise<void>> = [];
 			for (const [devicePath, identity] of identities) {
 				if (!pointers.has(devicePath)) continue;
 				const decoder = createEvdevPointerDecoder(
-					deviceHandler(devicePath),
+					router.device(devicePath),
 					resolutions.get(devicePath),
 					inferTaps && resolutions.has(devicePath),
 				);
 				decoder.updatePoint(latestPoint);
-				const stop = pollEvdevDevice(
+				const reader = openEvdevDevice(
 					devicePath,
 					identity,
 					decoder.decode,
 					decoder.endPresses,
 				);
-				if (stop) {
+				if (reader) {
 					decoders.push(decoder);
-					stops.push(stop);
+					stops.push(reader.stop);
+					drains.push(reader.drain);
 				}
 			}
 			console.log(`[CursorTelemetry] Wayland pointer capture opened ${stops.length} devices`);
+			if (!drains.length) return;
+			let draining = false;
+			const drain = async () => {
+				if (stopped || draining) return;
+				draining = true;
+				try {
+					await Promise.all(drains.map((read) => read()));
+					if (!stopped) router.flush();
+				} catch (error) {
+					console.warn("[CursorTelemetry] Input batch failed:", error);
+				} finally {
+					draining = false;
+				}
+			};
+			const inputTimer = setInterval(() => void drain(), EVDEV_POLL_INTERVAL_MS);
+			stops.push(() => clearInterval(inputTimer));
+			void drain();
 		})
 		.catch((error) => {
 			if (!stopped) console.warn("[CursorTelemetry] Cannot list input devices:", error);

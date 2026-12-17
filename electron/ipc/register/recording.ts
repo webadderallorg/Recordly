@@ -18,7 +18,7 @@ import { RecordingOwnerRecovery } from "../recording/ownerRecovery";
 import { RecordingProcessGuard } from "../recording/processGuard";
 import { RecordingSessionLock } from "../recording/sessionLock";
 import { WindowsRecordingFinalizer } from "../recording/windowsFinalizer";
-import { setWindowsPendingVideoPath, windowsPendingVideoPath } from "../state";
+import { setPortalWindow, setWindowsPendingVideoPath, windowsPendingVideoPath } from "../state";
 
 export function registerRecordingHandlers(
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void,
@@ -98,15 +98,19 @@ export function registerRecordingHandlers(
 		}
 		beginWindowsRecordingCursorCapture();
 	});
-	ipcMain.handle("set-recording-state", (event, recording: boolean, startedAtMs?: unknown) => {
-		if (!isTrustedRenderer(event) || typeof recording !== "boolean")
-			throw new Error("Invalid recording state caller");
-		setRecordingState(
-			recording,
-			event.sender.id,
-			typeof startedAtMs === "number" ? startedAtMs : undefined,
-		);
-	});
+	ipcMain.handle(
+		"set-recording-state",
+		(event, recording: boolean, startedAtMs?: unknown, portalWindow?: unknown) => {
+			if (!isTrustedRenderer(event) || typeof recording !== "boolean")
+				throw new Error("Invalid recording state caller");
+			if (recording && process.platform === "linux") setPortalWindow(portalWindow === true);
+			setRecordingState(
+				recording,
+				event.sender.id,
+				typeof startedAtMs === "number" ? startedAtMs : undefined,
+			);
+		},
+	);
 	registerCursorHandlers();
 	function setRecordingState(recording: boolean, ownerId?: number, startedAtMs?: number) {
 		applyRecordingState(context, recording, ownerId, onRecordingStateChange, startedAtMs);
