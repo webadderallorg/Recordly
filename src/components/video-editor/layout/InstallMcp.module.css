@@ -1,0 +1,48 @@
+.stack {
+	opacity: 0.6;
+}
+
+button:is(:hover, :focus-visible) .stack {
+	opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.stack {
+		transition: opacity var(--ui-feedback);
+	}
+}
+
+.stack img {
+	grid-area: 1 / 1;
+	filter: drop-shadow(-1px 1px 1.5px rgb(0 0 0 / 45%));
+}
+
+.stack img:first-child {
+	transform: translate(-4px, -3px) rotate(-12deg);
+}
+
+.stack img:nth-child(2) {
+	transform: rotate(-4deg);
+}
+
+.stack img:last-child {
+	transform: translate(4px, 3px) rotate(6deg);
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+	.stack img {
+		transition: transform var(--ui-spring, 250ms ease-out);
+	}
+
+	button:hover .stack img:first-child {
+		transform: translate(-6px, -5px) rotate(-5deg);
+	}
+
+	button:hover .stack img:nth-child(2) {
+		transform: translateY(-1px);
+	}
+
+	button:hover .stack img:last-child {
+		transform: translate(6px, 3px) rotate(2deg) scale(1.05);
+	}
+}

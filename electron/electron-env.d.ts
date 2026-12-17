@@ -1259,6 +1259,7 @@ interface Window {
 		agentCheckpoint: (
 			request: import("../src/shared/editorAgent").CheckpointRequest,
 		) => Promise<unknown>;
+		detectAgents?: () => Promise<import("../src/shared/editorAgent").AgentClient[]>;
 		agentSettings?: (
 			action?: import("../src/shared/editorAgent").AgentAction,
 		) => Promise<import("../src/shared/editorAgent").AgentStatus>;

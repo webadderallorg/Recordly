@@ -23,6 +23,7 @@ import {
 } from "@/lib/auth/recordlyAuth";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { beginAppOperation } from "@/lib/feedback/diagnostics";
+import { uiEntrance } from "@/lib/uiSpring";
 import { isMac } from "@/utils/platformUtils";
 import {
 	OnboardingBody,
@@ -352,9 +353,9 @@ export function RecordlySignInDialog({
 			: "signInBrowserPending";
 
 	const reduceMotion = useReducedMotion();
-	const transition = { duration: reduceMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] as const };
+	const transition = reduceMotion ? { duration: 0 } : uiEntrance;
 	const reveal = {
-		initial: { opacity: 0, y: reduceMotion ? 0 : 10 },
+		initial: { opacity: reduceMotion ? 1 : 0, y: reduceMotion ? 0 : 10 },
 		animate: { opacity: 1, y: 0 },
 		transition,
 	};

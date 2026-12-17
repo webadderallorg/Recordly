@@ -125,8 +125,8 @@
 	opacity: 0;
 	transform: scale(0.75);
 	transition:
-		opacity 120ms ease,
-		transform 120ms ease;
+		opacity var(--ui-feedback),
+		transform var(--ui-spring, 250ms ease-out);
 }
 
 .recordControl[data-countdown]:is(:hover, :focus-visible) .countdownValue {
@@ -253,7 +253,6 @@
 	border-radius: 50%;
 	corner-shape: round;
 	background: #fff;
-	transition: all 0.2s ease;
 }
 
 .stopSquare {

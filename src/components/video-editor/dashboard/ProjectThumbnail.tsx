@@ -115,7 +115,7 @@ export function ProjectThumbnail({
 		let active = true;
 		const timer = window.setTimeout(() => {
 			if (metadata && active && !document.hidden) setPreview(metadata);
-		}, 300);
+		}, 600);
 		const observer = new IntersectionObserver((entries) => {
 			if (entries.every((entry) => !entry.isIntersecting)) {
 				active = false;

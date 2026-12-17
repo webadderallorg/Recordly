@@ -371,6 +371,7 @@ test("generated thumbnails survive scrolling and filtering without another rende
 	});
 	await expect(image).toBeVisible();
 	await expect(image).toHaveAttribute("src", source!);
+	await home.getByRole("button", { name: "Search projects", exact: true }).click();
 	const search = home.getByPlaceholder("Search projects…");
 	await search.fill("Scroll project 31");
 	await expect(first).toHaveCount(0);

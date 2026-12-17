@@ -19,7 +19,14 @@ test("managed client filters permissions and checks revocation between calls", a
 			join(dir, "clients.json"),
 			JSON.stringify(scope ? { other: { hash, scope } } : {}),
 		);
-	for (const scope of ["read", "edit", "capture", "full"]) {
+	for (const scope of [
+		"read",
+		"edit",
+		"capture",
+		"full",
+		"custom:read,export",
+		"custom:read,edit",
+	]) {
 		await set(scope);
 		const client = new Client({ name: "test", version: "1" });
 		try {
@@ -39,12 +46,18 @@ test("managed client filters permissions and checks revocation between calls", a
 				assert.ok(!JSON.stringify(tool.inputSchema).includes("p{Cc}"), tool.name);
 			const names = tools.map((t) => t.name);
 			assert.equal(names.includes("request_share"), scope === "full");
-			assert.equal(names.includes("export_mp4"), ["full", "edit"].includes(scope));
+			assert.equal(
+				names.includes("export_mp4"),
+				["full", "edit", "custom:read,export"].includes(scope),
+			);
 			assert.equal(names.includes("list_projects"), scope !== "capture");
 			assert.equal(names.includes("record_demo"), scope === "full");
 			assert.equal(names.includes("doctor"), true);
 			assert.equal(names.includes("preview_frames"), scope !== "capture");
-			assert.equal(names.includes("rewind_conversation"), ["edit", "full"].includes(scope));
+			assert.equal(
+				names.includes("rewind_conversation"),
+				["edit", "full", "custom:read,edit"].includes(scope),
+			);
 			assert.equal(
 				names.includes("start_native_recording"),
 				["full", "capture"].includes(scope),

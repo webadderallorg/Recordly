@@ -6,6 +6,7 @@ import { isDeepStrictEqual, promisify } from "node:util";
 import { app, safeStorage } from "electron";
 import { applyEdits, modify, type ParseError, parse as parseJsonc } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
+import { permissionsForScope } from "../services/recordly-mcp/permissions.mjs";
 import type {
 	AgentAction,
 	AgentClient,
@@ -13,6 +14,7 @@ import type {
 	Connection,
 	Scope,
 } from "../src/shared/editorAgent";
+import { clientFiles, launchEntry, serverPath } from "./agentClients";
 import { getFfmpegBinaryPath } from "./ipc/ffmpeg/binary";
 import { getProjectsDir } from "./ipc/project/manager";
 
@@ -58,35 +60,55 @@ async function replace(file: string, original: string, next: string) {
 	}
 }
 class ConfigConflict extends Error {}
+function jsonSettings(client: AgentClient, original: string) {
+	const errors: ParseError[] = [];
+	const document = parseJsonc(original || "{}", errors, { allowTrailingComma: true });
+	const invalid = () => {
+		throw new ConfigConflict("Check the syntax of your MCP settings.");
+	};
+	if (errors.length || !document || typeof document !== "object" || Array.isArray(document))
+		invalid();
+	const keys = serverPath(client, document);
+	let servers = document;
+	for (const key of keys) {
+		servers = servers?.[key];
+		if (
+			servers !== undefined &&
+			(!servers || typeof servers !== "object" || Array.isArray(servers))
+		)
+			invalid();
+	}
+	return { keys, servers };
+}
 function serversIn(client: AgentClient, original: string) {
+	if (client !== "codex") return jsonSettings(client, original).servers;
 	try {
-		if (client === "codex") return parseToml(original).mcp_servers;
-		if (client === "vscode") {
-			const errors: ParseError[] = [];
-			const obj = parseJsonc(original || "{}", errors, { allowTrailingComma: true });
-			if (errors.length || !obj || typeof obj !== "object" || Array.isArray(obj))
-				throw Error();
-			return obj.servers;
-		}
-		return JSON.parse(original || "{}").mcpServers;
+		return parseToml(original).mcp_servers;
 	} catch {
 		throw new ConfigConflict("Check the syntax of your MCP settings.");
 	}
 }
+function entryToken(client: AgentClient, original: string) {
+	const entry = serversIn(client, original)?.recordly;
+	return (client === "opencode" || client === "kilo" ? entry?.environment : entry?.env)
+		?.RECORDLY_AGENT_TOKEN;
+}
 export function matchesLaunch(client: AgentClient, original: string, saved: Connection) {
-	const servers = serversIn(client, original);
-	const entry = servers?.recordly;
+	if (client !== "codex") {
+		const { keys, servers } = jsonSettings(client, original);
+		return isDeepStrictEqual(servers?.recordly, launchEntry(client, saved, keys.length > 1));
+	}
+	const entry = serversIn(client, original)?.recordly;
 	return (
 		entry?.command === saved.command &&
 		isDeepStrictEqual(entry.args, saved.args) &&
-		isDeepStrictEqual({ ...entry.env }, saved.env) &&
-		(client !== "vscode" || entry.type === "stdio")
+		isDeepStrictEqual({ ...entry.env }, saved.env)
 	);
 }
 export function updateConfig(
 	client: AgentClient,
 	original: string,
-	previous: Connection | undefined,
+	previous: Pick<Connection, "env"> | undefined,
 	next?: Connection,
 	legacy = false,
 ) {
@@ -137,52 +159,24 @@ export function updateConfig(
 		if (!matchesLaunch(client, result, next)) return conflict();
 		return result;
 	}
-	if (client === "vscode") {
-		const servers = serversIn(client, original);
-		if (
-			servers !== undefined &&
-			(!servers || typeof servers !== "object" || Array.isArray(servers))
-		)
-			return conflict();
-		if (
-			servers &&
-			"recordly" in servers &&
-			(!previous ||
-				servers.recordly?.env?.RECORDLY_AGENT_TOKEN !== previous.env.RECORDLY_AGENT_TOKEN)
-		)
-			return conflict();
-		if (!next && !servers?.recordly) return original;
-		const text = original || "{}";
-		return applyEdits(
-			text,
-			modify(
-				text,
-				["servers", "recordly"],
-				next ? { type: "stdio", ...next } : undefined,
-				{},
-			),
-		);
-	}
-	let json;
-	try {
-		json = JSON.parse(original || "{}");
-	} catch {
-		return conflict();
-	}
-	const key = "mcpServers";
-	if (!json || typeof json !== "object" || Array.isArray(json)) return conflict();
-	json[key] ??= {};
-	const hosts = json[key];
-	if (typeof hosts !== "object" || Array.isArray(hosts)) return conflict();
+	const { keys, servers } = jsonSettings(client, original);
 	if (
-		"recordly" in hosts &&
-		(!previous ||
-			hosts.recordly?.env?.RECORDLY_AGENT_TOKEN !== previous.env.RECORDLY_AGENT_TOKEN)
+		servers &&
+		"recordly" in servers &&
+		(!previous || entryToken(client, original) !== previous.env.RECORDLY_AGENT_TOKEN)
 	)
 		return conflict();
-	if (next) hosts.recordly = next;
-	else delete hosts.recordly;
-	return JSON.stringify(json, null, 2) + "\n";
+	if (!next && !servers?.recordly) return original;
+	const text = original || "{}";
+	const entry = next ? launchEntry(client, next, keys.length > 1) : undefined;
+	const result = applyEdits(text, modify(text, [...keys, "recordly"], entry, {}));
+	if (
+		next
+			? !matchesLaunch(client, result, next)
+			: serversIn(client, result)?.recordly !== undefined
+	)
+		return conflict();
+	return result;
 }
 export function cliCommand(command: string, cli: string, dir: string, packaged: boolean) {
 	const windows = process.platform === "win32";
@@ -206,19 +200,14 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 		? path.join(process.resourcesPath, "recordly-mcp")
 		: path.join(dir, "runtime");
 	const registry = path.join(dir, "clients.json");
-	const files = {
-		codex: path.join(
-			app.isPackaged
-				? process.env.CODEX_HOME || path.join(app.getPath("home"), ".codex")
-				: path.join(app.getAppPath(), ".codex"),
-			"config.toml",
-		),
-		claude: path.join(app.getPath("appData"), "Claude", "claude_desktop_config.json"),
-		cursor: path.join(app.getPath("home"), ".cursor", "mcp.json"),
-		vscode: path.join(app.getPath("appData"), "Code", "User", "mcp.json"),
-		other: "",
-		cli: "",
-	};
+	const home = app.getPath("home");
+	const files = clientFiles(
+		home,
+		app.getPath("appData"),
+		app.isPackaged
+			? process.env.CODEX_HOME || path.join(home, ".codex")
+			: path.join(app.getAppPath(), ".codex"),
+	);
 	let grants: Grants = {};
 	let cleanup: Partial<Record<AgentClient, string[]>> = {};
 	let manualToken: string | undefined;
@@ -255,8 +244,44 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 		process.platform === "linux" ||
 		process.platform === "win32" ||
 		(process.platform === "darwin" && Number(process.getSystemVersion().split(".")[0]) >= 15);
-	function status(extra: Partial<AgentStatus> = {}): AgentStatus {
+	async function configuredLaunch(client: AgentClient, grant: Grant) {
+		const file = files[client];
+		const original = file ? await read(file) : "";
+		const token = file
+			? entryToken(client, original)
+			: client === "cli"
+				? await read(cliTokenPath(dir, grant.hash))
+				: manualToken;
+		if (typeof token !== "string" || hash(token) !== grant.hash) return;
+		const saved = {
+			...grant.connection,
+			env: { ...grant.connection.env, RECORDLY_AGENT_TOKEN: token },
+		};
+		const command = app.isPackaged ? process.execPath : process.env.npm_node_execpath;
+		if (
+			!command ||
+			saved.command !== command ||
+			saved.args[0] !== path.join(runtime, "server.mjs")
+		)
+			return;
+		if (file && !matchesLaunch(client, original, saved)) return;
+		return saved;
+	}
+
+	async function status(extra: Partial<AgentStatus> = {}): Promise<AgentStatus> {
+		// A grant can outlive a client reset, migration, or a moved Recordly installation.
+		const clients = Object.keys(grants) as AgentClient[];
+		const checks = await Promise.all(
+			clients.map(async (client) => {
+				const grant = grants[client];
+				if (!grant || !files[client]) return;
+				const launch = await configuredLaunch(client, grant).catch(() => undefined);
+				return launch ? undefined : client;
+			}),
+		);
+		const needsRepair = checks.filter((id): id is AgentClient => !!id);
 		return {
+			...(needsRepair.length && { needsRepair }),
 			captureSupported,
 			clients: Object.fromEntries(Object.entries(grants).map(([k, g]) => [k, g.scope])),
 			manual:
@@ -288,7 +313,7 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 	async function configure({ client, scope, op }: AgentAction, legacy = false) {
 		if (
 			!Object.keys(files).includes(client) ||
-			!["read", "edit", "capture", "full"].includes(scope) ||
+			!permissionsForScope(scope).size ||
 			!["connect", "disconnect", "test"].includes(op)
 		)
 			throw Error("Invalid action");
@@ -296,29 +321,10 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 		const file = files[client];
 		if (op === "test") {
 			if (!grant) throw Error("Missing client");
-			const original = file ? await read(file) : "";
-			const token = file
-				? serversIn(client, original)?.recordly?.env?.RECORDLY_AGENT_TOKEN
-				: client === "cli"
-					? await read(cliTokenPath(dir, grant.hash))
-					: manualToken;
-			if (typeof token !== "string" || hash(token) !== grant.hash)
-				return status({ error: "Reconnect this client to test the server." });
-			const previous = {
-				...grant.connection,
-				env: { ...grant.connection.env, RECORDLY_AGENT_TOKEN: token },
-			};
-			const command = app.isPackaged ? process.execPath : process.env.npm_node_execpath;
-			if (
-				!command ||
-				previous.command !== command ||
-				previous.args[0] !== path.join(runtime, "server.mjs")
-			)
-				throw Error("Reconnect after changing runtime");
-			if (file && !matchesLaunch(client, original, previous))
-				throw Error("Configuration changed");
+			const previous = await configuredLaunch(client, grant);
+			if (!previous) return status({ error: "Reconnect this client to test the server." });
 			const { stdout } = await execute(
-				command,
+				previous.command,
 				[path.join(runtime, "probe.mjs"), ...previous.args],
 				{
 					env: { ...process.env, ...previous.env },
@@ -337,14 +343,19 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 		const updated = { ...grants };
 		let next: Connection | undefined;
 		if (op === "connect") {
-			if (scope === "capture" && !captureSupported) throw Error("Unavailable");
+			if (!captureSupported && scope !== "full" && permissionsForScope(scope).has("capture"))
+				throw Error("Unavailable");
 			const command = app.isPackaged ? process.execPath : process.env.npm_node_execpath;
 			if (!command) throw Error("Start with npm run dev");
 			await mkdir(media, { recursive: true });
 			if (!app.isPackaged)
 				await execute(
 					command,
-					[path.join(app.getAppPath(), "services/recordly-mcp/build.mjs"), runtime],
+					[
+						path.join(app.getAppPath(), "services/recordly-mcp/build.mjs"),
+						runtime,
+						"--development",
+					],
 					{ timeout: 120000 },
 				);
 			const token = randomUUID();
@@ -400,10 +411,11 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 		let staged = !next && owned.length > 0;
 		try {
 			const original = await read(file);
-			const entry = serversIn(client, original)?.recordly;
-			const token = entry?.env?.RECORDLY_AGENT_TOKEN;
+			const token = entryToken(client, original);
 			const previous =
-				typeof token === "string" && owned.includes(hash(token)) ? entry : undefined;
+				typeof token === "string" && owned.includes(hash(token))
+					? { env: { RECORDLY_AGENT_TOKEN: token } }
+					: undefined;
 			const content = updateConfig(client, original, previous, next, legacy);
 			if (next) {
 				raw = await commitRegistry(raw, inactive, {
@@ -462,6 +474,8 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 		}
 		if (serverConfigured()) await listen();
 		else if (!app.isPackaged) {
+			// Leave the legacy workspace marker for the next development launch.
+			if (!process.env.VITE_DEV_SERVER_URL) return;
 			const text = await read(files.codex);
 			if (
 				text.startsWith(start) &&

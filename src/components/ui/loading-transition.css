@@ -7,10 +7,10 @@
 	inset: 0;
 	pointer-events: none;
 	z-index: 1;
-	animation: loading-placeholder-exit 180ms ease-out both;
+	animation: loading-placeholder-exit var(--ui-enter) both;
 }
 .loading-content-enter {
-	animation: loading-content-enter 180ms ease-out both;
+	animation: loading-content-enter var(--ui-enter) both;
 }
 .loading-transition > .loading-content-enter {
 	position: relative;

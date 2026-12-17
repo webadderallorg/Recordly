@@ -3,12 +3,15 @@ import { chmod, lstat, mkdir, realpath, rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import path from "node:path";
 import { app, type BrowserWindow, ipcMain, type WebContents } from "electron";
+import { allowsEditorRequest } from "../services/recordly-mcp/permissions.mjs";
 import { closedCaptureStatus, prepareAgentCapture, registerCaptureReceipts } from "./agentCapture";
 import { checkpoint } from "./agentCheckpoints";
 import { agentConnections } from "./agentConnections";
 import { recordDemo } from "./agentDemo";
+import { hasAgentAccess, licensedSettings } from "./agentLicense";
 import { checkAgentProject } from "./agentProjectAccess";
 import { trashAgentProject } from "./agentTrash";
+import { detectAgents } from "./detectAgents";
 import { getProjectsDir } from "./ipc/project/manager";
 import { currentProjectPath } from "./ipc/state";
 import { approveUserPath } from "./ipc/utils";
@@ -67,28 +70,18 @@ export function registerEditorAgent(
 				const token = request.token;
 				const scope = connections.scopeFor(token);
 				delete request.token;
-				const e = request.edit;
-				const readOnly =
-					request.kind === "inspect" ||
-					request.kind === "preview" ||
-					request.kind === "doctor" ||
-					(request.kind === "edit" &&
-						((e?.action === "workflow" &&
-							["list_checkpoints", "list_presets", "review_changes"].includes(
-								e.op,
-							)) ||
-							(e?.action === "captions" && ["read", "suggest_cuts"].includes(e.op))));
+				const connecting = request.kind === "access" && request.connecting === true;
 				if (
 					!scope ||
-					(scope === "capture" && !["capture", "doctor"].includes(request.kind)) ||
-					(request.kind === "capture" && !["full", "capture"].includes(scope)) ||
-					(["demo", "trash"].includes(request.kind) && scope !== "full") ||
-					(scope === "read" && !readOnly) ||
-					(scope !== "full" &&
-						e?.action === "workflow" &&
-						["share_status", "request_share"].includes(e.op))
+					!(await hasAgentAccess({ connecting })) ||
+					connections.scopeFor(token) !== scope
 				)
-					return fail("Access denied");
+					return fail(
+						"Access denied. Check your Recordly license and agent permissions.",
+					);
+				if (request.kind === "access") return socket.end(JSON.stringify({ scope }));
+				const e = request.edit;
+				if (!allowsEditorRequest(scope, request)) return fail("Access denied");
 				const library = await getProjectsDir();
 				if (
 					![
@@ -118,7 +111,7 @@ export function registerEditorAgent(
 									library,
 									request,
 									() =>
-										connections.scopeFor(token) === "full" && !socket.destroyed,
+										connections.scopeFor(token) === scope && !socket.destroyed,
 								),
 							),
 						);
@@ -324,10 +317,14 @@ export function registerEditorAgent(
 	const ready = connections
 		.init()
 		.catch(() => console.error("[agent] Failed to load local connections"));
+	ipcMain.handle("detect-agents", (event) => {
+		if (!isTrustedRenderer(event)) throw Error("Invalid renderer");
+		return detectAgents(app.getPath("home"));
+	});
 	ipcMain.handle("agent-settings", async (event, action) => {
 		if (!isTrustedRenderer(event)) throw Error("Invalid renderer");
 		await ready;
-		const result = await connections.settings(action);
+		const result = await licensedSettings(connections.settings, action);
 		const editor = findEditor();
 		const owner = editor && hidden.get(editor);
 		if (editor && owner && !connections.scopeFor(owner)) {

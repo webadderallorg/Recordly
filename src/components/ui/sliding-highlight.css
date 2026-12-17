@@ -3,6 +3,7 @@
 	isolation: isolate;
 }
 
+.highlight-exit-layer,
 .sliding-highlight {
 	position: absolute;
 	z-index: -1;
@@ -83,8 +84,11 @@
 }
 
 .sliding-highlight-group[data-sliding-highlight-ready]:has(> .sliding-highlight[data-selection]) {
+	/* A selected choice uses the shared pill. Never leave a second colored
+	   surface behind it when the selection changes. */
 	.tag[data-selected="true"] {
 		background-color: transparent;
+		transition-property: color, scale, opacity, box-shadow;
 	}
 
 	.toggle-button[data-selected="true"] {
@@ -102,5 +106,12 @@
 	.sliding-highlight-group:has(.tag[data-selected="true"][data-hovered="true"])
 		> .sliding-highlight[data-selection] {
 		background: var(--accent-soft-hover);
+	}
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+	.sliding-highlight,
+	.sliding-highlight-cutout {
+		transition: translate var(--ui-pointer);
 	}
 }

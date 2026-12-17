@@ -75,7 +75,7 @@ const changes = z
 		cursorSmoothing: z.number().min(0).max(2).optional(),
 		cursorSize: z.number().min(0.5).max(10).optional(),
 		cursorClickBounce: z.number().min(0).max(5).optional(),
-		cursorClickEffect: z.enum(["none", "spotlight", "ripple", "echo", "burst"]).optional(),
+		cursorClickEffect: z.enum(["none", "spotlight", "ripple", "echo", "burst", "water-ripple", "ink"]).optional(),
 		cursorStyle: z
 			.enum(["macos", "tahoe", "windows11", "dot", "figma", "bold-outline", "pixel-hand"])
 			.optional(),
@@ -204,7 +204,13 @@ async function saveCopy(project, title) {
 	return { name: title + ".recordly", revision: digest(data) };
 }
 
-const scope = await accessLevel();
+const scope = await accessLevel({ connecting: true });
+if (import.meta.requireDesktopGrant && !scope) {
+	console.error(
+		"Open Recordly and connect this agent with a Desktop license or an active Cloud subscription.",
+	);
+	process.exit(1);
+}
 function tool(key, description, inputSchema, run, readOnlyHint = true, destructiveHint = false) {
 	if (!allowed(scope, key, readOnlyHint)) return;
 
