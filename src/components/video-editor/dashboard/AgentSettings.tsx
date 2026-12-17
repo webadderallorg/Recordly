@@ -43,7 +43,7 @@ function ConnectionForm({
 		const unsubscribe = subscribeAgentForm((result) => {
 			changed = true;
 			setState(result);
-			setChoice(undefined);
+			if (!result.error) setChoice(undefined);
 			setNotice("");
 		});
 		void window.electronAPI
@@ -99,7 +99,6 @@ function ConnectionForm({
 			else if (client === "claude")
 				setNotice("Quit and reopen Claude Desktop to load these permissions.");
 			else setNotice(`Restart ${name} to load these permissions.`);
-			if (!result.error) setChoice(undefined);
 		} catch {
 			setNotice("Could not update this connection.");
 		} finally {

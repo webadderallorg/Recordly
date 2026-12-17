@@ -19,7 +19,7 @@ Project access is required for editing, exporting, sharing requests and moving p
 - **Record only** controls the desktop recorder on macOS, Windows and Linux. macOS 15 or newer also supports a separate background window recorder. Microphone, system audio and camera are off by default. Request them only with explicit permission.
 - **Full access** combines these permissions and allows moving closed projects to the system trash, scripted browser demos and cloud sharing requests. Uploads require approval inside Recordly.
 
-Access covers the connected library and Recordly-Media. Use a trusted local client. These permissions govern MCP requests and cannot restrict a program that independently has shell or filesystem access. **Disconnect** revokes the selected token for new requests. Finish existing recordings and exports separately. **Other apps** provides JSON, TOML or separate launch fields for local stdio clients. Manual apps share one grant. Updating or disconnecting it invalidates the previous token for every manual app. Never commit or share its token. A standalone server launched outside Settings has independent access to its configured folders.
+Access covers the connected library and Recordly-Media. Use a trusted local client. These permissions govern MCP requests and cannot restrict a program that independently has shell or filesystem access. **Disconnect** revokes the selected token for new requests. Finish existing recordings and exports separately. **Other apps** provides JSON, TOML or separate launch fields for local stdio clients. Manual apps share one grant. Updating or disconnecting it invalidates the previous token for every manual app. Never commit or share its token. The standalone source server has independent access to its configured folders. The server bundled with Recordly always requires a desktop grant.
 
 The desktop migrates older grants at startup. The authorization registry contains token hashes. Managed clients keep credentials in their own settings. **Other** uses Electron secure storage when available. Without it, copy the JSON before quitting or reconnect to get a new token. The CLI reads a separate private token file. Programs running as the same user may be able to read client settings and CLI credentials. Reconnect Command line to rebuild an older development CLI after updating.
 
@@ -93,6 +93,12 @@ Keep click effects and scale-on-click disabled unless requested. A recorded pres
 3. Open the resulting copy and finish clip edits before using `edit_timeline` with `{"action":"auto_zoom"}`. Use optional `depth` from 1 to 6 to control magnification. The editor groups presses within 2500 ms of a release. It shifts zoom-in and zoom-out 500 ms later together where boundaries permit. The selected motion preset determines the ramp, so the block may begin before the press. Never pre-shift timestamps, add an extra delay or substitute manual zooms for this calculation. Inspect the resulting zooms before export.
 
 ## Manual setup
+
+For the packaged app, open **Settings → Agents → Other apps** and copy the generated configuration. Keep Recordly open. Passing a folder alone to the packaged server does not grant access.
+
+### Standalone setup from source
+
+Use this repository’s `services/recordly-mcp/server.mjs` or build a separate local copy with `node build.mjs ./out --development` from this directory. A standalone launch has full access to the folders you provide. Keep it separate from managed client configurations.
 
 Install Node.js 22 or newer and run `npm ci --ignore-scripts` in this directory. In your MCP client, use the absolute path to Node as the command. Pass the absolute path to `server.mjs` and then the absolute path to your Projects directory as separate arguments. On macOS the default location is `~/Library/Application Support/Recordly/recordings/Projects`. If you changed the recordings folder, use its Projects subdirectory.
 
