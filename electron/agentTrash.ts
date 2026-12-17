@@ -3,13 +3,10 @@ import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import path from "node:path";
 import { shell } from "electron";
+import { isAgentProjectName } from "./agentProjectAccess";
 import { queueProjectWrite } from "./ipc/project/atomicSave";
 import { withProjectAccess } from "./ipc/project/projectAccess";
 import { currentProjectPath } from "./ipc/state";
-
-export function isAgentProjectName(name: unknown): name is string {
-	return typeof name === "string" && /^[^/\\:\p{Cc}]+\.recordly$/iu.test(name);
-}
 
 export async function trashAgentProject(
 	library: string,

@@ -7,8 +7,10 @@ import { closedCaptureStatus, prepareAgentCapture, registerCaptureReceipts } fro
 import { checkpoint } from "./agentCheckpoints";
 import { agentConnections } from "./agentConnections";
 import { recordDemo } from "./agentDemo";
-import { isAgentProjectName, trashAgentProject } from "./agentTrash";
+import { checkAgentProject } from "./agentProjectAccess";
+import { trashAgentProject } from "./agentTrash";
 import { getProjectsDir } from "./ipc/project/manager";
+import { currentProjectPath } from "./ipc/state";
 import { approveUserPath } from "./ipc/utils";
 import { isTrustedRenderer, isTrustedRendererDocument } from "./trustedRenderer";
 import { getHudOverlayWindow } from "./windows";
@@ -195,12 +197,13 @@ export function registerEditorAgent(
 						return fail("Wait for saving and exports to finish.");
 					return socket.end(JSON.stringify({ closed: true }));
 				}
+				const activePath = currentProjectPath;
+				if (
+					!(await checkAgentProject(library, request, activePath)) ||
+					activePath !== currentProjectPath
+				)
+					return fail("Open a regular project in the connected library.");
 				if (request.kind === "open") {
-					if (
-						!isAgentProjectName(request.name) ||
-						!(await lstat(path.join(library, request.name))).isFile()
-					)
-						return fail("Invalid project");
 					if (connections.scopeFor(token) !== scope) return fail("Access revoked");
 					editor = findEditor();
 					let provisional = false;
@@ -230,7 +233,14 @@ export function registerEditorAgent(
 						Date.now() < deadline
 					)
 						await new Promise((resolve) => setTimeout(resolve, 50));
-					if (!mounted.has(target) || editor !== findEditor()) {
+					// A new renderer can take several seconds to mount. Validate the
+					// entry again after that wait, before handing it to the editor.
+					const validTarget = await checkAgentProject(
+						library,
+						request,
+						currentProjectPath,
+					).catch(() => false);
+					if (!validTarget || !mounted.has(target) || editor !== findEditor()) {
 						if (
 							provisional &&
 							editor === findEditor() &&
@@ -239,7 +249,7 @@ export function registerEditorAgent(
 							!editor.isVisible()
 						)
 							closeBackground(editor);
-						return fail("Editor did not load");
+						return fail(validTarget ? "Editor did not load" : "Project file changed");
 					}
 					if (!request.background && !editor.isVisible()) editor.showInactive();
 				}

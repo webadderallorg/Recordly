@@ -1,29 +1,33 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, link, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CheckpointRequest } from "../src/shared/editorAgent";
 
-// Reserve the review ID before publishing. A disconnected caller can still be
-// completing its write when a retry arrives, so serialize publication and cleanup.
+// Serialize recovery with publication. A list may recover any review in this project.
 const writes = new Map<string, Promise<unknown>>();
-const pendingCleanup = new Set<string>();
 
-async function removePublishedCandidate(file: string) {
+async function verifyPublished(file: string) {
+	if (!(await lstat(file)).isFile()) throw Error("Invalid checkpoint destination");
+}
+
+async function publishAccepted(accepted: string, file: string) {
 	try {
-		await rm(file, { force: true });
-		pendingCleanup.delete(file);
+		await link(accepted, file);
 	} catch (error) {
-		// Publication already succeeded. Only retry unlinking this attempt's
-		// private name, never the accepted checkpoint or the edit.
-		pendingCleanup.add(file);
+		if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+		// A previous attempt may already own the conversation's first baseline.
+		await verifyPublished(file);
+	}
+	try {
+		await rm(accepted, { force: true });
+	} catch (error) {
+		// The accepted name itself records that cleanup must be retried on next access.
 		console.warn("Could not remove the published checkpoint candidate", error);
 	}
 }
 
 export async function checkpoint(dir: string, request: CheckpointRequest) {
-	if (request.op === "list" || request.op === "restore" || !request.reviewId)
-		return runCheckpoint(dir, request);
-	const key = JSON.stringify([dir, request.project, request.reviewId]);
+	const key = JSON.stringify([dir, request.project]);
 	const previous = writes.get(key) ?? Promise.resolve();
 	const write = previous.catch(() => undefined).then(() => runCheckpoint(dir, request));
 	writes.set(key, write);
@@ -37,11 +41,29 @@ export async function checkpoint(dir: string, request: CheckpointRequest) {
 async function runCheckpoint(dir: string, request: CheckpointRequest) {
 	const key = createHash("sha256").update(request.project).digest("hex");
 	const folder = path.join(dir, "checkpoints", key);
-	for (const file of [...pendingCleanup]) {
-		if (path.dirname(file) === folder) await removePublishedCandidate(file);
-	}
 	if (request.op === "list" || request.op === "save")
 		await mkdir(folder, { recursive: true, mode: 0o700 });
+	// Recover only confirmed edits. Private .pending files can belong to edits
+	// which never ran, so neither age nor creation order establishes acceptance.
+	if (request.op !== "discard_attempt") {
+		const id =
+			request.op === "list"
+				? undefined
+				: request.op === "restore"
+					? request.id
+					: request.reviewId;
+		if (id || request.op === "list") {
+			for (const entry of await readdir(folder, { withFileTypes: true })) {
+				if (!entry.isFile()) continue;
+				const match = /^([a-f0-9-]{36})\.json\.[a-f0-9-]{36}\.accepted$/.exec(entry.name);
+				if (match && (!id || match[1] === id))
+					await publishAccepted(
+						path.join(folder, entry.name),
+						path.join(folder, match[1] + ".json"),
+					);
+			}
+		}
+	}
 	if (request.op === "list") {
 		const files = await readdir(folder);
 		const entries = [];
@@ -67,15 +89,16 @@ async function runCheckpoint(dir: string, request: CheckpointRequest) {
 		const file = path.join(folder, request.reviewId + ".json");
 		const pending = file + "." + request.attemptId + ".pending";
 		if (request.op === "accept_attempt") {
+			// Record the main process's decision before attempting publication. If the
+			// link fails or the app exits, recovery precedes any subsequent publication.
+			const accepted = file + "." + request.attemptId + ".accepted";
 			try {
-				await link(pending, file);
+				await rename(pending, accepted);
 			} catch (error) {
-				const code = (error as NodeJS.ErrnoException).code;
-				// A retry after a lost reply may already have published and cleaned up.
-				if (code === "ENOENT") await access(file);
-				else if (code !== "EEXIST") throw error;
+				if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+				return verifyPublished(file);
 			}
-			await removePublishedCandidate(pending);
+			await publishAccepted(accepted, file);
 			return;
 		}
 		await rm(pending, { force: true });

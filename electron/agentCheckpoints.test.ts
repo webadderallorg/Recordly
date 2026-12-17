@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import { checkpoint } from "./agentCheckpoints";
 
 vi.mock(import("node:fs/promises"), async (importOriginal) => {
 	const fs = await importOriginal();
-	return { ...fs, rm: vi.fn(fs.rm) };
+	return { ...fs, link: vi.fn(fs.link), rm: vi.fn(fs.rm) };
 });
 
 it("keeps the first conversation baseline across reconnects and isolates other projects", async () => {
@@ -170,6 +170,45 @@ it("retains a published checkpoint when its private name cannot be removed", asy
 		expect(await readdir(folder)).toEqual([reviewId + ".json"]);
 	} finally {
 		warn.mockRestore();
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+it.each([
+	"list",
+	"restore",
+	"save",
+] as const)("recovers a confirmed edit on %s after restarting without publishing abandoned attempts", async (operation) => {
+	const dir = await mkdtemp(join(tmpdir(), "review-"));
+	try {
+		const project = "recovery",
+			reviewId = randomUUID(),
+			attemptId = randomUUID();
+		const base = {
+			project,
+			reviewId,
+			op: "save" as const,
+			label: "Before edit",
+			snapshot: { padding: 3 },
+		};
+		await checkpoint(dir, { ...base, attemptId: randomUUID(), snapshot: { padding: 1 } });
+		await checkpoint(dir, { ...base, attemptId });
+		vi.mocked(link).mockRejectedValueOnce(new Error("Publication interrupted"));
+		await expect(
+			checkpoint(dir, { project, reviewId, attemptId, op: "accept_attempt" }),
+		).rejects.toThrow("Publication interrupted");
+		vi.resetModules();
+		const { checkpoint: reopened } = await import("./agentCheckpoints");
+		const restore = { project, op: "restore" as const, id: reviewId };
+		if (operation === "list") {
+			expect(await reopened(dir, { project, op: "list" })).toMatchObject([{ reviewId }]);
+		} else if (operation === "save") {
+			await reopened(dir, { ...base, snapshot: { padding: 8 } });
+		}
+		expect(await reopened(dir, restore)).toEqual(base.snapshot);
+		await reopened(dir, { project, reviewId, attemptId, op: "accept_attempt" });
+		expect(await reopened(dir, restore)).toEqual(base.snapshot);
+	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
 });
