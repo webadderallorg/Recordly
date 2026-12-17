@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
 	createEvdevPointerDecoder,
+	createWaylandButtonRouter,
 	type EvdevPointerEvent,
 	getHyprlandSocketPath,
 	parseHyprlandCursorPos,
@@ -294,5 +295,20 @@ it("ends held presses and suppresses uncertain taps after evdev overflow", () =>
 		{ kind: "button", button: 1, pressed: true },
 		{ kind: "button", button: 1, pressed: false },
 		{ kind: "button", button: 2, pressed: true },
+	]);
+});
+
+it("ends a shared press at the latest release even with out-of-order device reads", () => {
+	const onButton = vi.fn(() => true);
+	const device = createWaylandButtonRouter({ onButton, isCurrentPress: () => true }, () => false);
+	const a = device("a"),
+		b = device("b");
+	b({ kind: "button", button: 1, pressed: true }, 300);
+	a({ kind: "button", button: 1, pressed: true }, 100);
+	b({ kind: "button", button: 1, pressed: false }, 400);
+	a({ kind: "button", button: 1, pressed: false }, 200);
+	expect(onButton.mock.calls).toEqual([
+		[1, true, 300, 300],
+		[1, false, 400, 300],
 	]);
 });

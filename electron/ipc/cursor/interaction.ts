@@ -251,7 +251,8 @@ export function recordCursorMouseDown(button: 1 | 2 | 3, eventMs?: number) {
 			interactionType = "double-click";
 		}
 
-		setLastLeftClick({ timeMs, cx: point.cx, cy: point.cy });
+		if (!lastLeftClick || timeMs >= lastLeftClick.timeMs)
+			setLastLeftClick({ timeMs, cx: point.cx, cy: point.cy });
 	}
 
 	pushCursorSample(point.cx, point.cy, timeMs, interactionType, undefined, button);

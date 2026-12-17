@@ -47,6 +47,20 @@ describe("recordCursorMouseDown with recording overlays", () => {
 		vi.clearAllMocks();
 	});
 
+	it("does not rewind the double-click interval when a touch arrives late", () => {
+		setIsCursorCaptureActive(true);
+		recordCursorMouseDown(1, 1100);
+		recordCursorMouseDown(1, 1000);
+		recordCursorMouseDown(1, 1400);
+		expect(pushCursorSample).toHaveBeenLastCalledWith(
+			0.2,
+			0.3,
+			1400,
+			"double-click",
+			undefined,
+			1,
+		);
+	});
 	it("keeps delayed clicks 400 ms apart distinct", () => {
 		setIsCursorCaptureActive(true);
 		recordCursorMouseDown(1, 1000);

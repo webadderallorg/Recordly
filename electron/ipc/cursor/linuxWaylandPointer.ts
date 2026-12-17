@@ -387,6 +387,53 @@ export function isLinuxWaylandPointerCaptureAvailable(env: NodeJS.ProcessEnv = p
 	return getHyprlandSocketPath(env) !== null;
 }
 
+export function createWaylandButtonRouter(
+	handlers: Pick<
+		Parameters<typeof startLinuxWaylandPointerCapture>[0],
+		"onButton" | "isCurrentPress"
+	>,
+	stopped: () => boolean,
+) {
+	// The editor has one logical button per seat. Release it only when
+	// the last contributing device lets go.
+	const held = new Map<
+		PointerButton,
+		{ devices: Set<string>; down: number; latestRelease: number }
+	>();
+	const deviceHandler = (device: string) => {
+		return (event: EvdevPointerEvent, eventMs: number, releaseMs = eventMs) => {
+			if (stopped()) return;
+			const button = event.button;
+			const owners = held.get(button);
+			if (owners && !handlers.isCurrentPress(owners.down)) held.delete(button);
+			const current = held.get(button);
+			if (event.kind === "button" && !event.pressed) {
+				if (!current?.devices.delete(device)) return;
+				current.latestRelease = Math.max(current.latestRelease, eventMs);
+				if (!current.devices.size) {
+					held.delete(button);
+					handlers.onButton(button, false, current.latestRelease, current.down);
+				}
+				return;
+			}
+			if (!handlers.isCurrentPress(eventMs)) return;
+			if (current) {
+				if (event.kind === "button") current.devices.add(device);
+				return;
+			}
+			if (!handlers.onButton(button, true, eventMs, eventMs)) return;
+			if (event.kind === "button")
+				held.set(button, {
+					devices: new Set([device]),
+					down: eventMs,
+					latestRelease: eventMs,
+				});
+			else if (!stopped()) handlers.onButton(button, false, releaseMs, eventMs);
+		};
+	};
+
+	return deviceHandler;
+}
 /**
  * Streams the Hyprland cursor position to `onPoint` and pointer presses to
  * `onButton`. Returns a function that stops every poller.
@@ -417,35 +464,7 @@ export function startLinuxWaylandPointerCapture(handlers: {
 	void poll();
 	const timer = setInterval(poll, CURSOR_POLL_INTERVAL_MS);
 
-	// The editor has one logical button per seat. Release it only when
-	// the last contributing device lets go.
-	const held = new Map<PointerButton, { devices: Set<string>; down: number }>();
-	const deviceHandler = (device: string) => {
-		return (event: EvdevPointerEvent, eventMs: number, releaseMs = eventMs) => {
-			if (stopped) return;
-			const button = event.button;
-			const owners = held.get(button);
-			if (owners && !handlers.isCurrentPress(owners.down)) held.delete(button);
-			const current = held.get(button);
-			if (event.kind === "button" && !event.pressed) {
-				if (current?.devices.delete(device) && !current.devices.size) {
-					held.delete(button);
-					handlers.onButton(button, false, eventMs, current.down);
-				}
-				return;
-			}
-			if (!handlers.isCurrentPress(eventMs)) return;
-			if (current) {
-				if (event.kind === "button") current.devices.add(device);
-				return;
-			}
-			if (!handlers.onButton(button, true, eventMs, eventMs)) return;
-			if (event.kind === "button")
-				held.set(button, { devices: new Set([device]), down: eventMs });
-			else if (!stopped) handlers.onButton(button, false, releaseMs, eventMs);
-		};
-	};
-
+	const deviceHandler = createWaylandButtonRouter(handlers, () => stopped);
 	void fsp
 		.readFile("/proc/bus/input/devices", "utf8")
 		.then(async (devices) => {
