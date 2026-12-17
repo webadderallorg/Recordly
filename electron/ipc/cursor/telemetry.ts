@@ -416,13 +416,14 @@ export function captureRecordingZoomMarker(nowMs = Date.now()) {
 
 export async function persistPendingCursorTelemetry(videoPath: string) {
 	const telemetryPath = getTelemetryPathForVideo(videoPath);
-	if (pendingCursorSamples.length > 0) {
+	const samples = pendingCursorSamples;
+	if (samples.length > 0) {
 		await fs.writeFile(
 			telemetryPath,
 			JSON.stringify(
 				{
 					version: CURSOR_TELEMETRY_VERSION,
-					samples: [...pendingCursorSamples].sort((a, b) => a.timeMs - b.timeMs),
+					samples: [...samples].sort((a, b) => a.timeMs - b.timeMs),
 				},
 				null,
 				2,
@@ -430,7 +431,8 @@ export async function persistPendingCursorTelemetry(videoPath: string) {
 			"utf-8",
 		);
 	}
-	setPendingCursorSamples([]);
+	// A recording that stopped while this write ran owns the newer snapshot.
+	if (pendingCursorSamples === samples) setPendingCursorSamples([]);
 }
 
 export function snapshotCursorTelemetryForPersistence() {

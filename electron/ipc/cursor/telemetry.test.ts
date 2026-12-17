@@ -314,6 +314,28 @@ describe("cursor telemetry pause clock", () => {
 		}
 	});
 
+	it("keeps a newer recording's snapshot when an older sidecar write finishes", async () => {
+		let finishWrite!: () => void;
+		writeFile.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				finishWrite = resolve;
+			}),
+		);
+		pushCursorSample(0.1, 0.1, 10);
+		snapshotCursorTelemetryForPersistence();
+		const older = persistPendingCursorTelemetry("/tmp/older.mp4");
+		clearActiveCursorTelemetry();
+		setPendingCursorSamples([]);
+		pushCursorSample(0.9, 0.9, 20);
+		snapshotCursorTelemetryForPersistence();
+		finishWrite();
+		await older;
+		await persistPendingCursorTelemetry("/tmp/newer.mp4");
+		expect(JSON.parse(writeFile.mock.calls[1][1]).samples).toMatchObject([
+			{ cx: 0.9, cy: 0.9, timeMs: 20 },
+		]);
+	});
+
 	it("ignores duplicate pause or resume transitions", () => {
 		pauseCursorCapture(1_150);
 		pauseCursorCapture(1_250);
