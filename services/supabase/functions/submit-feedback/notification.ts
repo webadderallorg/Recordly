@@ -24,7 +24,7 @@ export async function sendFeedbackNotification(
 	const body = JSON.stringify({
 		from: "Recordly Feedback <feedback@auth.recordly.dev>",
 		to: ["support@recordly.dev"],
-		subject: "New Recordly feedback",
+		subject: `[Recordly #${id.slice(0, 8)}] Feedback (${subject})`,
 		text: `${details}\n\n${message}\n\nReport ID: ${id}`,
 		...(replyEmail ? { reply_to: [replyEmail] } : {}),
 	});

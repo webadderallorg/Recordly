@@ -21,6 +21,12 @@ pub struct Cli {
     #[arg(long, help = "Check xdg-desktop-portal cursor mode support and exit")]
     pub probe: bool,
 
+    #[arg(
+        long,
+        help = "List accessible pointer devices and touchpad resolutions, then exit"
+    )]
+    pub pointer_devices: bool,
+
     #[arg(long, help = "Print cursor metadata events to stdout")]
     pub print: bool,
 

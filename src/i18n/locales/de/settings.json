@@ -124,6 +124,7 @@
 				"picker": "Maustaste zum Bearbeiten"
 			},
 			"size": "Effektgröße",
+			"distortion": "Verzerrung",
 			"opacity": "Effektdeckkraft",
 			"duration": "Effektdauer",
 			"none": {
@@ -132,7 +133,11 @@
 			},
 			"ripple": {
 				"label": "Wellen",
-				"description": "Ein gefüllter Kreis breitet sich vom Klickpunkt aus und verblasst sanft."
+				"description": "Ein Punkt öffnet sich zu einem Ring, der dünner wird und verblasst."
+			},
+			"water-ripple": {
+				"label": "Wasserwelle",
+				"description": "Bei jedem Klick breitet sich eine Welle aus, die das Bild kurz verzerrt."
 			},
 			"spotlight": {
 				"label": "Scheinwerfer",
@@ -331,6 +336,29 @@
 		"wallpaperImportError": "Hintergrundbild konnte nicht hinzugefügt werden",
 		"unsupportedWallpaper": "Dieser Hintergrund konnte nicht geöffnet werden. Versuche JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF oder ein unterstütztes Video wie MP4 oder WebM.",
 		"video": "Video",
+		"web": "Web",
+		"savedWallpapers": "Gespeichert",
+		"favoriteWallpaper": "{{name}} zu Favoriten hinzufügen",
+		"savedWallpapersEmpty": "Markiere einen Hintergrund als Favorit, um ihn hier wiederzufinden.",
+		"wallpaperSignIn": "Anmelden, um Hintergründe zu suchen",
+		"wallpaperBetaNotice": "Diese Funktion ist in der Beta-Phase. Ein unterbrechungsfreier Zugriff ist nicht garantiert.",
+		"wallpaperSearchQuery": "Unsplash durchsuchen",
+		"wallpaperSuggestions": "Suchvorschläge",
+		"wallpaperSearchAction": "Suchen",
+		"wallpaperSearchUnconfigured": "Unsplash ist in dieser Version nicht konfiguriert.",
+		"wallpaperSearching": "Unsplash wird durchsucht…",
+		"wallpaperSearchFailed": "Die Hintergrundsuche ist vorübergehend nicht verfügbar. Versuche es erneut.",
+		"wallpaperSearchRateLimited": "Aufgrund der hohen Nachfrage haben wir das Nutzungslimit dieses Dienstes erreicht. Wir arbeiten an einer Vereinbarung mit Unsplash, um das zu beheben. Das ist nur ein vorübergehendes Problem!",
+		"wallpaperSearchThrottled": "Du suchst sehr schnell. Warte eine Minute und versuche es dann erneut.",
+		"wallpaperSearchEmpty": "Keine passenden Hintergründe. Suche nach einem anderen Begriff.",
+		"wallpaperResults": "Gefundene Hintergründe",
+		"wallpaperApplyFailed": "Dieser Hintergrund konnte nicht angewendet werden",
+		"unsplashPhotoCredit": "Foto von {{photographer}} auf {{source}}",
+		"wallpaperLinkFailed": "Der Quellenlink konnte nicht geöffnet werden",
+		"wallpaperSource": "Quelle",
+		"copyWallpaperCredit": "Namensnennung kopieren",
+		"wallpaperCreditCopied": "Namensnennung kopiert",
+		"wallpaperCreditFailed": "Namensnennung konnte nicht kopiert werden",
 		"addWallpaper": "Hintergrund hinzufügen",
 		"addVideoWallpaper": "Videohintergrund hinzufügen",
 		"customWallpaper": "Eigener Hintergrund",
@@ -421,6 +449,7 @@
 		"saveFailed": "Update-Kanal konnte nicht geändert werden."
 	},
 	"categories": {
+		"agents": "Agenten",
 		"general": "Allgemein",
 		"shortcuts": "Tastenkürzel",
 		"account": "Konto",
@@ -489,7 +518,7 @@
 		"menu": "Kontomenü",
 		"manage": "Konto verwalten",
 		"settingsLabel": "Kontoeinstellungen",
-		"plusPlan": "Plus-Tarif",
+		"plusPlan": "Cloud-Tarif",
 		"yourAccount": "Dein Konto",
 		"loggingOut": "Abmeldung läuft…",
 		"logOut": "Abmelden",

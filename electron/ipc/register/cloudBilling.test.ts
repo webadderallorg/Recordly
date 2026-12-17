@@ -524,3 +524,105 @@ it("recognizes equivalent production URLs with explicit default ports", async ()
 	await call({ ...input, action: "desktop", account: "buyer", devices: 1, total: 6900 });
 	expect(verifyDesktop).toHaveBeenCalledOnce();
 });
+
+it("keeps the control arm subscription-only even with a stale Desktop offer", async () => {
+	fetchMock.mockResolvedValue(
+		Response.json({ ...offer, billing: { ...offer.billing, desktopVariant: "plus-only" } }),
+	);
+	const result = await call();
+	expect(result).toMatchObject({ success: true, billing: { desktopVariant: "plus-only" } });
+	expect(result).not.toHaveProperty("billing.desktopOffer");
+});
+
+it("posts a pricing view without opening a payment URL or trusting a supplied account", async () => {
+	const view = {
+		...input,
+		action: "pricing-view",
+		variant: "desktop",
+		surface: "preview",
+		account: "other",
+	};
+	expect(await call({ ...view, variant: "unknown" })).toMatchObject({ success: false });
+	expect(fetchMock).not.toHaveBeenCalled();
+	fetchMock.mockResolvedValue(
+		Response.json({ success: true, url: "https://checkout.stripe.com/c/pay/x" }),
+	);
+	expect(await call(view)).toEqual({ success: true });
+	const [url, options] = fetchMock.mock.calls[0];
+	expect(String(url)).toBe("https://videos.recordly.dev/api/billing/pricing-view");
+	expect(options.method).toBe("POST");
+	expect(JSON.parse(options.body)).toEqual({ variant: "desktop", surface: "preview" });
+	expect(mocks.openExternal).not.toHaveBeenCalled();
+});
+
+it("pins Desktop billing to the selected production origin during the domain migration", async () => {
+	const apex = "https://recordly.dev/api/upload";
+	const buy = { ...input, action: "desktop", account: "buyer", devices: 1, total: 6900 };
+	expect(await call({ ...buy, endpoint: apex })).toMatchObject({ success: false });
+	vi.stubEnv("VITE_CLOUD_SHARE_ENDPOINT", apex);
+	expect(await call(buy)).toMatchObject({ success: false });
+	expect(fetchMock).not.toHaveBeenCalled();
+	fetchMock.mockResolvedValueOnce(Response.json(offer));
+	verifyDesktop.mockResolvedValueOnce(false);
+	await call({ ...buy, endpoint: apex });
+	expect(String(fetchMock.mock.calls[0][0])).toBe("https://recordly.dev/api/billing");
+	expect(verifyDesktop).toHaveBeenCalledOnce();
+});
+
+it.each([
+	["usd59-v2", 5900],
+	["usd79-v2", 7900],
+	["usd99-v2", 9900],
+])("rechecks %s before posting the assigned amount", async (variant, total) => {
+	const status = {
+		...free,
+		billing: { ...free.billing, desktopVariant: variant, desktopOffer: variant },
+	};
+	const purchase = { ...input, action: "desktop", account: "buyer", devices: 1, total };
+	const url = "https://checkout.stripe.com/c/pay/cs_test_assigned";
+	fetchMock
+		.mockResolvedValueOnce(Response.json(status))
+		.mockResolvedValueOnce(Response.json(status))
+		.mockResolvedValueOnce(Response.json({ url }));
+	expect(await call({ ...purchase, total: total === 5900 ? 7900 : 5900 })).toMatchObject({
+		success: false,
+	});
+	expect(fetchMock).toHaveBeenCalledTimes(1);
+	expect(await call(purchase)).toEqual({ success: true });
+	expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ devices: 1, total });
+});
+
+it("checks the paid order and validates allocation before returning gift links", async () => {
+	const order = "b".repeat(32);
+	const request = { ...input, account: "buyer", order, action: "purchase" };
+	const purchase = { id: order, created: 1797470000, devices: 3, remaining: 2 };
+	fetchMock
+		.mockResolvedValueOnce(Response.json({ purchase: { ...purchase, id: "c".repeat(32) } }))
+		.mockResolvedValueOnce(Response.json({ purchase }));
+	expect((await call(request)).success).toBe(false);
+	expect(await call(request)).toEqual({ success: true, purchase });
+	const allocation = { ...request, action: "allocate", remaining: 2, keep: 1 };
+	expect((await call({ ...allocation, keep: 3 })).success).toBe(false);
+	expect(fetchMock).toHaveBeenCalledTimes(2);
+	const snapshot = (link: string) => ({
+		total: 2,
+		installations: [],
+		orders: [{ id: order, created: purchase.created, devices: 3, links: [link] }],
+	});
+	const inventory = snapshot("https://recordly.dev/library?desktop=1#gift=" + "a".repeat(64));
+	fetchMock
+		.mockResolvedValueOnce(Response.json(inventory))
+		.mockResolvedValueOnce(Response.json(snapshot("https://example.org/")));
+	expect(await call(allocation)).toEqual({ success: true, inventory });
+	const [url, options] = fetchMock.mock.calls[2];
+	expect(url.pathname).toBe("/api/billing/desktop/license");
+	expect(JSON.parse(options.body)).toEqual({
+		action: "allocate",
+		expectedAccount: "buyer",
+		order,
+		remaining: 2,
+		keep: 1,
+	});
+	expect((await call({ ...request, action: "devices" })).success).toBe(false);
+	expect(mocks.openExternal).not.toHaveBeenCalled();
+});

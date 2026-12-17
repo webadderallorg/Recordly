@@ -3,6 +3,7 @@ import {
 	type RefObject,
 	type SetStateAction,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -46,6 +47,7 @@ import { bindingsEqual, CLEAR_ALL_ZOOMS_SHORTCUT, formatBinding } from "@/lib/sh
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import type { CaptionEditTarget } from "../captionEditing";
+import { loadEditorPreferences } from "../editorPreferences";
 import type { useAnnotationRegionCommands } from "../hooks/useAnnotationRegionCommands";
 import type { useEditorPlaybackControls } from "../hooks/useEditorPlaybackControls";
 import { type ProxySourceId, useEditorPreviewProxy } from "../hooks/useEditorPreviewProxy";
@@ -54,6 +56,7 @@ import type { useTimelineProjection } from "../hooks/useTimelineProjection";
 import type { useZoomRegionCommands } from "../hooks/useZoomRegionCommands";
 import { formatPlaybackTime } from "../playbackTime";
 import { fromFileUrl } from "../projectMediaPaths";
+import { UnsplashWallpaperCredit } from "../settings/UnsplashWallpaperCredit";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { TimelineEditorHandle } from "../timeline/TimelineEditor";
@@ -245,6 +248,15 @@ export function EditorPreviewPanel(props: Props) {
 			setError(error, failure);
 		}
 	};
+	const { wallpaper } = appearance;
+	const selectedUnsplash = useMemo(
+		() =>
+			loadEditorPreferences().unsplashWallpapers.find(
+				(photo) => photo.imageUrl === wallpaper,
+			),
+		[wallpaper],
+	);
+	const wallpaperCredit = isCropping ? undefined : selectedUnsplash;
 	const cropButton = useRef<HTMLButtonElement>(null);
 	const cropWasOpen = useRef(false);
 	const importFromClipsLabel = t("ui.importFromClips");
@@ -269,14 +281,14 @@ export function EditorPreviewPanel(props: Props) {
 	const timestampWidth = `${Math.max(6, durationTimestamp.length)}ch`;
 
 	return (
-		<div className="editor-preview-panel flex min-h-0 min-w-0 flex-1 flex-col">
-			<div className="flex min-h-0 flex-1 flex-col">
+		<>
+			<div className="editor-preview-panel col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col">
 				<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
 					<div
 						className={
 							isCropping
 								? "hidden"
-								: "sliding-highlight-group flex h-10 shrink-0 items-center justify-center gap-3"
+								: "sliding-highlight-group relative flex h-10 shrink-0 items-center justify-center gap-3"
 						}
 					>
 						<SlidingHighlight />
@@ -332,6 +344,7 @@ export function EditorPreviewPanel(props: Props) {
 								}
 							/>
 						)}
+						{wallpaperCredit && <UnsplashWallpaperCredit photo={wallpaperCredit} />}
 					</div>
 					<div
 						className="flex min-h-0 w-full flex-1 items-stretch gap-3 px-4 py-3"
@@ -358,7 +371,7 @@ export function EditorPreviewPanel(props: Props) {
 							/>
 						)}
 						<div
-							className="editor-preview-stage relative flex min-h-0 min-w-0 flex-1 items-center justify-center"
+							className="editor-preview-stage relative flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center"
 							style={{ containerType: "size" }}
 							onPointerDownCapture={(event) => {
 								if (
@@ -454,7 +467,7 @@ export function EditorPreviewPanel(props: Props) {
 				</div>
 			</div>
 
-			<div className="editor-playback relative grid min-h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 px-4">
+			<div className="editor-playback relative col-span-full row-start-2 grid min-h-14 grid-cols-[1fr_auto_1fr] items-center gap-3 px-4">
 				<div className="editor-playback-tools sliding-highlight-group z-10 flex min-w-0 items-center gap-2">
 					<SlidingHighlight />
 					<DropdownMenu>
@@ -570,11 +583,11 @@ export function EditorPreviewPanel(props: Props) {
 
 				<div className="editor-playback-center z-10 flex items-center justify-center">
 					<div className="sliding-highlight-group pointer-events-auto flex items-center gap-1.5">
-						<SlidingHighlight items=":scope > button:not([data-playback-toggle])" />
+						<SlidingHighlight items=":scope > button" />
 						<span
 							role="timer"
 							aria-label={currentTimestamp}
-							className="mr-1 shrink-0 whitespace-nowrap text-right text-[10px] font-medium tabular-nums text-muted-foreground"
+							className="mr-1 shrink-0 whitespace-nowrap text-right text-[10px] font-medium tabular-nums text-foreground"
 							style={{ width: timestampWidth }}
 						>
 							<TimestampDigits value={currentTimestamp} />
@@ -596,22 +609,22 @@ export function EditorPreviewPanel(props: Props) {
 								playback.handleSeek(0);
 							}}
 						>
-							<SkipBack className="h-3.5 w-3.5" weight="fill" />
+							<SkipBack className="size-4" weight="fill" />
 						</Button>
 						<Button
 							variant="ghost"
 							size="icon"
 							data-playback-toggle
-							className={`h-9 w-9 rounded-full ${isPlaying ? "bg-foreground/10 text-foreground hover:bg-foreground/20" : "bg-neutral-800 text-white hover:bg-neutral-700 dark:bg-white dark:text-black dark:hover:bg-white/90"}`}
+							className="h-9 w-9"
 							onClick={playback.togglePlayPause}
 							title={
 								isPlaying ? t("editor.playback.pause") : t("editor.playback.play")
 							}
 						>
 							{isPlaying ? (
-								<Pause className="h-3.5 w-3.5" weight="fill" />
+								<Pause className="size-4" weight="fill" />
 							) : (
-								<Play className="h-3.5 w-3.5" weight="fill" />
+								<Play className="size-4" weight="fill" />
 							)}
 						</Button>
 						<Button
@@ -621,7 +634,7 @@ export function EditorPreviewPanel(props: Props) {
 							title={t("editor.playback.skipForward")}
 							onClick={() => playback.handlePreviewSkip("forward")}
 						>
-							<SkipForward className="h-3.5 w-3.5" weight="fill" />
+							<SkipForward className="size-4" weight="fill" />
 						</Button>
 						<span
 							role="timer"
@@ -676,6 +689,6 @@ export function EditorPreviewPanel(props: Props) {
 					</Button>
 				</div>
 			</div>
-		</div>
+		</>
 	);
 }

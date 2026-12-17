@@ -1,0 +1,47 @@
+name: Recordly MCP smoke tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm rebuild electron ffmpeg-static
+      - run: npm run build:mcp
+      - name: Check managed stdio, permissions, CLI and native controls
+        run: >-
+          node --test services/recordly-mcp/managed.test.mjs
+          services/recordly-mcp/authorization.test.mjs services/recordly-mcp/cli.test.mjs
+          services/recordly-mcp/captureNative.test.mjs services/recordly-mcp/demo.test.mjs
+      - name: Check recording, review and timeline logic
+        run: >-
+          npm test -- electron/agentCapture.test.ts electron/agentCheckpoints.test.ts
+          electron/agentConnections.test.ts electron/agentTrash.test.ts
+          src/hooks/agentCapture.test.ts src/hooks/agentRegion.test.ts
+          src/components/video-editor/hooks/agentBatch.test.ts
+          src/components/video-editor/hooks/agentPreview.test.ts
+          --maxWorkers=2
+      - name: Record offline demo through Electron
+        shell: bash
+        env:
+          RECORDLY_NATIVE_DEMO_TEST: '1'
+        run: |
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            xvfb-run -a node --test services/recordly-mcp/demo.native.test.mjs services/recordly-mcp/region.native.test.mjs
+          else
+            node --test services/recordly-mcp/demo.native.test.mjs services/recordly-mcp/region.native.test.mjs
+          fi

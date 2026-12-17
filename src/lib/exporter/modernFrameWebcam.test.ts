@@ -201,6 +201,42 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 		});
 	});
 
+	it.each([
+		"webcam",
+		"background",
+	])("waits for the sampled %s frame past the export fallback deadline", async (layer) => {
+		vi.useFakeTimers();
+		try {
+			const renderer = createRenderer();
+			renderer.config.sampleSourceTimeMs = (t: number) => t;
+			const video = Object.assign(new EventTarget(), {
+				duration: 10,
+				currentTime: 0,
+				seeking: true,
+				readyState: 2,
+				videoWidth: 640,
+				videoHeight: 360,
+			});
+			renderer.webcamMedia.webcamVideoElement = video;
+			renderer.backgroundPlayback.backgroundVideoElement = video;
+			renderer.background.ensureBackgroundSprite = vi.fn();
+			const done = vi.fn();
+			const pending = (
+				layer === "webcam"
+					? renderer.webcamMedia.syncWebcamFrame(1)
+					: renderer.backgroundPlayback.syncBackgroundFrame(1)
+			).then(done);
+			await vi.advanceTimersByTimeAsync(100);
+			expect(done).not.toHaveBeenCalled();
+			video.seeking = false;
+			video.dispatchEvent(new Event("seeked"));
+			await pending;
+			expect(done).toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("restarts the webcam decoder at the loop boundary", async () => {
 		const renderer = createRenderer();
 		renderer.config.webcam = { ...DEFAULT_WEBCAM_OVERLAY, enabled: true, loop: true };
@@ -319,15 +355,20 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 		}
 	});
 
-	it("keeps the webcam live when sync uses an offset timeline", () => {
+	it.each([
+		false,
+		true,
+	])("uses source visibility and media offsets when looping is %s", (loop) => {
 		const renderer = createRenderer();
 		renderer.config.webcam = {
 			...DEFAULT_WEBCAM_OVERLAY,
 			enabled: true,
 			timeOffsetMs: 500,
+			loop,
+			visibleRanges: [{ startMs: 9000, endMs: 11000 }],
 		};
 		renderer.currentVideoTime = 10;
-		renderer.webcamMedia.lastSyncedWebcamTime = 9.5;
+		renderer.webcamMedia.lastSyncedWebcamTime = loop ? 0 : 9.5;
 		renderer.webcamMedia.webcamVideoElement = {
 			readyState: 2,
 			seeking: false,
@@ -355,7 +396,7 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 			appliedScale: 1,
 		};
 
-		renderer.webcam.updateWebcamOverlay();
+		renderer.webcam.updateWebcamOverlay(loop ? 0 : 10);
 
 		expect(renderer.scene.webcamRootContainer.visible).toBe(true);
 		expect(renderer.webcam.webcamSprite).toBeTruthy();

@@ -124,6 +124,7 @@
 				"picker": "Bouton de la souris à modifier"
 			},
 			"size": "Taille de l’effet",
+			"distortion": "Distorsion",
 			"opacity": "Opacité de l’effet",
 			"duration": "Durée de l’effet",
 			"none": {
@@ -132,7 +133,11 @@
 			},
 			"ripple": {
 				"label": "Ondes",
-				"description": "Un cercle plein s’agrandit à partir du point du clic et s’estompe doucement."
+				"description": "Un point devient un anneau qui s’affine et disparaît."
+			},
+			"water-ripple": {
+				"label": "Onde aquatique",
+				"description": "Chaque clic crée une onde qui déforme l’image sur son passage."
 			},
 			"spotlight": {
 				"label": "Projecteur",
@@ -331,6 +336,29 @@
 		"wallpaperImportError": "Impossible d’ajouter le fond d’écran",
 		"unsupportedWallpaper": "Impossible d’ouvrir ce fond d’écran. Essayez JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF ou une vidéo prise en charge comme MP4 ou WebM.",
 		"video": "Vidéo",
+		"web": "Web",
+		"savedWallpapers": "Favoris",
+		"favoriteWallpaper": "Ajouter {{name}} aux favoris",
+		"savedWallpapersEmpty": "Ajoutez un fond d’écran aux favoris pour le retrouver ici.",
+		"wallpaperSignIn": "Connectez-vous pour rechercher des arrière-plans",
+		"wallpaperBetaNotice": "Cette fonctionnalité est en bêta. L’accès continu n’est pas garanti.",
+		"wallpaperSearchQuery": "Rechercher dans Unsplash",
+		"wallpaperSuggestions": "Suggestions de recherche",
+		"wallpaperSearchAction": "Rechercher",
+		"wallpaperSearchUnconfigured": "Unsplash n’est pas configuré dans cette version.",
+		"wallpaperSearching": "Recherche dans Unsplash…",
+		"wallpaperSearchFailed": "La recherche de fonds d’écran est temporairement indisponible. Réessayez.",
+		"wallpaperSearchRateLimited": "En raison d'une forte demande, nous avons atteint la limite d'utilisation de ce service. Nous travaillons à un accord avec Unsplash pour résoudre ce problème. Ce n'est que temporaire !",
+		"wallpaperSearchThrottled": "Vous effectuez des recherches trop rapidement. Patientez une minute, puis réessayez.",
+		"wallpaperSearchEmpty": "Aucun fond d’écran ne correspond. Essayez une autre recherche.",
+		"wallpaperResults": "Résultats des fonds d’écran",
+		"wallpaperApplyFailed": "Impossible d’appliquer ce fond d’écran",
+		"unsplashPhotoCredit": "Photo de {{photographer}} sur {{source}}",
+		"wallpaperLinkFailed": "Impossible d’ouvrir le lien de la source",
+		"wallpaperSource": "Source",
+		"copyWallpaperCredit": "Copier l’attribution",
+		"wallpaperCreditCopied": "Attribution copiée",
+		"wallpaperCreditFailed": "Impossible de copier l’attribution",
 		"addWallpaper": "Ajouter un fond d’écran",
 		"addVideoWallpaper": "Ajouter un fond vidéo",
 		"customWallpaper": "Fond d’écran personnalisé",
@@ -421,6 +449,7 @@
 		"saveFailed": "Impossible de changer le canal de mise à jour."
 	},
 	"categories": {
+		"agents": "Agents",
 		"general": "Général",
 		"shortcuts": "Raccourcis",
 		"account": "Compte",
@@ -489,7 +518,7 @@
 		"menu": "Menu du compte",
 		"manage": "Gérer le compte",
 		"settingsLabel": "Paramètres du compte",
-		"plusPlan": "Offre Plus",
+		"plusPlan": "Offre Cloud",
 		"yourAccount": "Votre compte",
 		"loggingOut": "Déconnexion…",
 		"logOut": "Se déconnecter",

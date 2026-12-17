@@ -369,7 +369,7 @@ describe("clip and zoom splitting history", () => {
 		expect(replacement.timeline.zoomRegions).toEqual([
 			{ ...zoom, endMs: 501 },
 			{ ...zoom, id: "zoom-2", startMs: 501, endMs: 3000 },
-			{ ...zoom, id: "zoom-3", startMs: 3000 },
+			{ ...zoom, id: "zoom-4", startMs: 3000 },
 		]);
 		replacement.clips.handleClipDelete(replacement.timeline.clipRegions[1].id);
 		expect(render().timeline.zoomRegions.map(({ startMs, endMs }) => [startMs, endMs])).toEqual(

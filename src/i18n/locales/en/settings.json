@@ -142,6 +142,7 @@
 				"picker": "Mouse button to edit"
 			},
 			"size": "Effect Size",
+			"distortion": "Distortion",
 			"opacity": "Effect Opacity",
 			"duration": "Effect Duration",
 			"none": {
@@ -150,7 +151,15 @@
 			},
 			"ripple": {
 				"label": "Ripple",
-				"description": "A filled circle expands from the click point and gently fades away."
+				"description": "A solid dot opens into a thinning ring and fades away."
+			},
+			"ink": {
+				"label": "Ink",
+				"description": "A splash of ink scatters into droplets."
+			},
+			"water-ripple": {
+				"label": "Water ripple",
+				"description": "A wave spreads from each click, bending the image as it passes."
 			},
 			"spotlight": {
 				"label": "Spotlight",
@@ -349,6 +358,29 @@
 		"wallpaperImportError": "Could not add wallpaper",
 		"unsupportedWallpaper": "Could not open this wallpaper. Try JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF, or a supported video such as MP4 or WebM.",
 		"video": "Video",
+		"web": "Web",
+		"savedWallpapers": "Saved",
+		"favoriteWallpaper": "Favorite {{name}}",
+		"savedWallpapersEmpty": "Favorite a wallpaper to find it here.",
+		"wallpaperSignIn": "Sign in to search for backgrounds",
+		"wallpaperBetaNotice": "This feature is in beta; uninterrupted access not guaranteed.",
+		"wallpaperSearchQuery": "Search Unsplash",
+		"wallpaperSuggestions": "Suggested searches",
+		"wallpaperSearchAction": "Search",
+		"wallpaperSearchUnconfigured": "Unsplash is not configured in this build.",
+		"wallpaperSearching": "Searching Unsplash…",
+		"wallpaperSearchFailed": "Wallpaper search is temporarily unavailable. Try again.",
+		"wallpaperSearchRateLimited": "Due to popular demand, we've hit the rate limit for this service. We're working on an agreement with Unsplash to get this fixed. This will be a temporary issue!",
+		"wallpaperSearchThrottled": "You're searching quickly. Wait a minute, then try again.",
+		"wallpaperSearchEmpty": "No matching wallpapers. Try a different search.",
+		"wallpaperResults": "Wallpaper results",
+		"wallpaperApplyFailed": "Could not apply this wallpaper",
+		"unsplashPhotoCredit": "Photo by {{photographer}} on {{source}}",
+		"wallpaperLinkFailed": "Could not open source link",
+		"wallpaperSource": "Source",
+		"copyWallpaperCredit": "Copy credit",
+		"wallpaperCreditCopied": "Credit copied",
+		"wallpaperCreditFailed": "Could not copy credit",
 		"addWallpaper": "Add wallpaper",
 		"addVideoWallpaper": "Add video wallpaper",
 		"customWallpaper": "Custom wallpaper",
@@ -421,6 +453,7 @@
 		"deleteRegion": "Delete Audio"
 	},
 	"categories": {
+		"agents": "Agents",
 		"general": "General",
 		"shortcuts": "Shortcuts",
 		"account": "Account",
@@ -489,7 +522,7 @@
 		"menu": "Account menu",
 		"manage": "Manage account",
 		"settingsLabel": "Account settings",
-		"plusPlan": "Plus plan",
+		"plusPlan": "Cloud plan",
 		"yourAccount": "Your account",
 		"loggingOut": "Logging out…",
 		"logOut": "Log out",

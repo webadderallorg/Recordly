@@ -81,24 +81,51 @@ function playbackInput() {
 		videoSpriteRef: ref(),
 		requestPausedFrameRefresh: vi.fn(),
 		setPixiReady: vi.fn(),
+		setCursorReady: vi.fn(),
 		setBasicPreview: vi.fn(),
 		onError: vi.fn(),
 	} as unknown as Parameters<typeof usePlaybackRenderer>[0];
 }
 
-it("does not allocate a GPU context after a hover leaves during shared asset loading", async () => {
+it("does not allocate a GPU context for an immediately detached hover", async () => {
+	usePlaybackRenderer(playbackInput());
+	mocks.cleanup?.();
+	await Promise.resolve();
+	expect(mocks.initialize).not.toHaveBeenCalled();
+	expect(mocks.preload).not.toHaveBeenCalled();
+});
+
+it.each([
+	true,
+	false,
+])("opens video before slow cursors and respects teardown (mounted=%s)", async (stayMounted) => {
+	vi.stubGlobal("window", { matchMedia: () => new EventTarget() });
 	let finishLoading = () => {};
 	mocks.preload.mockReturnValueOnce(
 		new Promise<void>((resolve) => {
 			finishLoading = resolve;
 		}),
 	);
-	usePlaybackRenderer(playbackInput());
-	mocks.cleanup?.();
-	finishLoading();
-	await Promise.resolve();
-	await Promise.resolve();
-	expect(mocks.initialize).not.toHaveBeenCalled();
+	mocks.initialize.mockResolvedValueOnce({
+		canvas: {},
+		ticker: {},
+		renderer: { resolution: 1 },
+		stage: { addChild: vi.fn() },
+	});
+	const input = playbackInput();
+	usePlaybackRenderer(input);
+	try {
+		await vi.waitFor(() => expect(input.setPixiReady).toHaveBeenCalledWith(true));
+		expect(mocks.createCursorOverlay).not.toHaveBeenCalled();
+		if (!stayMounted) mocks.cleanup?.();
+		finishLoading();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(mocks.createCursorOverlay).toHaveBeenCalledTimes(stayMounted ? 1 : 0);
+		if (stayMounted) expect(input.setCursorReady).toHaveBeenCalledWith(true);
+		else expect(input.setCursorReady).not.toHaveBeenCalledWith(true);
+	} finally {
+		if (stayMounted) mocks.cleanup?.();
+	}
 });
 
 it("updates the open preview when Reduce Motion changes and stops listening on cleanup", async () => {

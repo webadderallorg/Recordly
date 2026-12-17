@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
+import { springTiming } from "@/lib/uiSpring";
 
 export function useHudStateTransition(
 	barRef: RefObject<HTMLDivElement | null>,
@@ -47,7 +48,7 @@ export function useHudStateTransition(
 					{ width: `${fromWidth}px`, borderRadius: fromRadius },
 					{ width: `${width}px`, borderRadius: radius },
 				],
-				{ duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+				springTiming,
 			),
 		);
 		const content = node.firstElementChild;
@@ -58,7 +59,7 @@ export function useHudStateTransition(
 						{ opacity: 0.35, transform: "translateY(3px)" },
 						{ opacity: 1, transform: "translateY(0)" },
 					],
-					{ duration: 180, easing: "ease-out" },
+					springTiming,
 				),
 			);
 	}, [barRef, state, docked]);

@@ -70,6 +70,15 @@ describe("calculateMp4ExportDimensions", () => {
 			fitCustomExportResolution({ width: 2400, height: 1350 }, { width: 1000, height: 1000 }),
 		).toEqual({ width: 2400, height: 2400 });
 	});
+	it.each([
+		["16:9", 1920, 1080],
+		["9:16", 1080, 1920],
+	] as const)("uses exact %s preset dimensions after rounding source bounds", (ratio, width, height) => {
+		const source = calculateMp4SourceDimensions(2860, 1660, ratio);
+		expect(
+			calculateMp4ExportDimensions(source.width, source.height, "medium", undefined, ratio),
+		).toEqual({ width, height });
+	});
 	it("exports HD at 720p", () => {
 		expect(calculateMp4ExportDimensions(3840, 2160, "hd")).toEqual({
 			width: 1280,

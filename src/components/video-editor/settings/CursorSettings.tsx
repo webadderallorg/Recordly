@@ -18,6 +18,7 @@ import {
 	fromCursorSwaySliderValue,
 	toCursorSwaySliderValue,
 } from "@/components/video-editor/videoPlayback/cursorSway";
+import { getCursorStyleSizeMultiplier } from "../videoPlayback/uploadedCursorAssets";
 import { cn } from "@/lib/utils";
 import {
 	type ClickEffectEditableButton,
@@ -287,7 +288,11 @@ export function CursorSettings(props: Props) {
 				)}
 				<CursorClickEffectCards
 					title={tSettings("effects.cursorClickEffects.title", "Click Effects")}
-					activeEffectId={editedClickEffect.effect}
+					preview={{
+						settings: editedClickEffect,
+						// Use a 28px preview cursor at the default 3× size.
+						size: (28 / 3) * cursorSize * getCursorStyleSizeMultiplier(cursorStyle),
+					}}
 					onApply={(effect) => editClickEffect({ effect })}
 					tSettings={tSettings}
 				>
@@ -339,23 +344,25 @@ export function CursorSettings(props: Props) {
 				</CursorClickEffectCards>
 				{advanced ? (
 					<div className="grid gap-3">
-						<div className="grid gap-1">
-							<div className="text-xs text-muted-foreground">
-								{tSettings("effects.cursorClickEffects.color", "Effect Color")}
+						{editedClickEffect.effect !== "water-ripple" && (
+							<div className="grid gap-1">
+								<div className="text-xs text-muted-foreground">
+									{tSettings("effects.cursorClickEffects.color", "Effect Color")}
+								</div>
+								<div className="flex flex-col gap-3">
+									<ColorPalette
+										color={editedClickEffect.color}
+										colors={CLICK_EFFECT_COLOR_OPTIONS}
+										onChange={({ hex }) => editClickEffect({ color: hex })}
+									/>
+									<ColorControl
+										label={te("customEffectColor", "Custom effect color")}
+										value={editedClickEffect.color}
+										onChange={(color) => editClickEffect({ color })}
+									/>
+								</div>
 							</div>
-							<div className="flex flex-col gap-3">
-								<ColorPalette
-									color={editedClickEffect.color}
-									colors={CLICK_EFFECT_COLOR_OPTIONS}
-									onChange={({ hex }) => editClickEffect({ color: hex })}
-								/>
-								<ColorControl
-									label={te("customEffectColor", "Custom effect color")}
-									value={editedClickEffect.color}
-									onChange={(color) => editClickEffect({ color })}
-								/>
-							</div>
-						</div>
+						)}
 						<SliderControl
 							label={tSettings("effects.cursorClickEffects.size", "Effect Size")}
 							value={editedClickEffect.scale}
@@ -366,10 +373,17 @@ export function CursorSettings(props: Props) {
 							formatValue={(v) => `${formatNumber(v, 2)}×`}
 						/>
 						<SliderControl
-							label={tSettings(
-								"effects.cursorClickEffects.opacity",
-								"Effect Opacity",
-							)}
+							label={
+								editedClickEffect.effect === "water-ripple"
+									? tSettings(
+											"effects.cursorClickEffects.distortion",
+											"Distortion",
+										)
+									: tSettings(
+											"effects.cursorClickEffects.opacity",
+											"Effect Opacity",
+										)
+							}
 							value={editedClickEffect.opacity}
 							min={0}
 							max={1}

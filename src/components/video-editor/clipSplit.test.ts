@@ -177,3 +177,11 @@ describe("planClipSplit", () => {
 		expect(plan?.left.id).not.toBe(plan?.right.id);
 	});
 });
+it("preserves the original out-point when both halves round up", () => {
+	const clip = { id: "fractional", speed: 1.5, startMs: 0, endMs: 1000 };
+	const plan = planClipSplit({ clipRegions: [clip], splitMs: 1, createId: createIdFactory() });
+	if (!plan) throw Error("Expected a valid split");
+	expect(getClipSourceEndMs(plan.left)).toBe(2);
+	expect(getClipSourceStartMs(plan.right)).toBe(2);
+	expect(getClipSourceEndMs(plan.right)).toBe(1500);
+});

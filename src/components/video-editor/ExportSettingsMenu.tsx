@@ -1,4 +1,4 @@
-import { Card, Description, Input, Label } from "@heroui/react";
+import { Card, Checkbox, Description, Input, Label } from "@heroui/react";
 import { useOptionalBilling } from "@/components/billing/BillingProvider";
 import { Button } from "@/components/ui/button";
 import { DownloadSimple as Download, FilmSlate as Film, Image } from "@/components/ui/icons";
@@ -34,6 +34,8 @@ interface ExportSettingsMenuProps {
 	mp4FrameRate: ExportMp4FrameRate;
 	onMp4FrameRateChange?: (frameRate: ExportMp4FrameRate) => void;
 	exportPipelineModel?: ExportPipelineModel;
+	nativeMetalExport?: boolean;
+	onNativeMetalExportChange?: (enabled: boolean) => void;
 	experimentalNvidiaCudaExport?: boolean;
 	onExperimentalNvidiaCudaExportChange?: (enabled: boolean) => void;
 	nvidiaCudaExportAvailable?: boolean;
@@ -71,6 +73,8 @@ export function ExportSettingsMenu({
 	mp4FrameRate,
 	onMp4FrameRateChange,
 	exportPipelineModel = "modern",
+	nativeMetalExport,
+	onNativeMetalExportChange,
 	experimentalNvidiaCudaExport = false,
 	onExperimentalNvidiaCudaExportChange,
 	nvidiaCudaExportAvailable = false,
@@ -194,6 +198,24 @@ export function ExportSettingsMenu({
 								label: String(value),
 							}))}
 						/>
+						{!linkMode && !isLegacyModel && nativeMetalExport !== undefined && (
+							<Checkbox
+								isSelected={nativeMetalExport}
+								onChange={onNativeMetalExportChange}
+							>
+								<Checkbox.Content>
+									<Checkbox.Control>
+										<Checkbox.Indicator />
+									</Checkbox.Control>
+									<Label className="text-xs">
+										{tSettings(
+											"export.nativeMetal",
+											"Use Native Metal export (beta)",
+										)}
+									</Label>
+								</Checkbox.Content>
+							</Checkbox>
+						)}
 						{advancedExportSettings && (
 							<>
 								<ExportChoices<ExportQuality>

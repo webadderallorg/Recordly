@@ -24,6 +24,7 @@
 	"openRecordlyProject": "Mở dự án Recordly",
 	"allFiles": "Tất cả tệp",
 	"saveGif": "Lưu GIF đã xuất",
+	"exportInterrupted": "Quá trình xuất đã dừng do trình chỉnh sửa gặp sự cố. Hãy mở lại dự án và thử lại.",
 	"saveVideo": "Lưu video đã xuất",
 	"gifImage": "Ảnh GIF",
 	"mp4Video": "Video MP4",

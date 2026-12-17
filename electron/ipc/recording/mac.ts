@@ -1,7 +1,9 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import fs from "node:fs/promises";
 import { BrowserWindow } from "electron";
+import { recordingEditorLoading } from "../../recordingEditorLoading";
 import {
+	persistCursorSnapshot,
 	persistPendingCursorTelemetry,
 	snapshotCursorTelemetryForPersistence,
 } from "../cursor/telemetry";
@@ -242,7 +244,11 @@ export function attachNativeCaptureLifecycle(process: ChildProcessWithoutNullStr
 	});
 }
 
-export async function finalizeStoredVideo(videoPath: string) {
+export async function finalizeStoredVideo(
+	videoPath: string,
+	browserSamples?: Parameters<typeof persistCursorSnapshot>[1],
+	mode: "initial" | "supplemental" = "initial",
+) {
 	console.log("[finalize] Optimization active: skipping safety-net muxing.");
 
 	let validation: { fileSizeBytes: number; durationSeconds: number | null };
@@ -276,13 +282,16 @@ export async function finalizeStoredVideo(videoPath: string) {
 		throw error;
 	}
 
-	snapshotCursorTelemetryForPersistence();
-	setCurrentVideoPath(videoPath);
-	setCurrentProjectPath(null);
+	if (!browserSamples) snapshotCursorTelemetryForPersistence();
+	if (mode === "initial" && !recordingEditorLoading.handoffBlocked) {
+		setCurrentVideoPath(videoPath);
+		setCurrentProjectPath(null);
+	}
 	try {
-		await persistPendingCursorTelemetry(videoPath);
+		if (browserSamples) await persistCursorSnapshot(videoPath, browserSamples);
+		else await persistPendingCursorTelemetry(videoPath);
 	} catch (error) {
-		console.warn("[mac-stop] Failed to persist cursor telemetry:", error);
+		console.warn("[finalize] Failed to persist cursor telemetry:", error);
 	}
 
 	if (
@@ -319,7 +328,7 @@ export async function finalizeStoredVideo(videoPath: string) {
 	};
 }
 
-export async function recoverNativeMacCaptureOutput() {
+export async function recoverNativeMacCaptureOutput(mode: "initial" | "supplemental" = "initial") {
 	// Never publish or validate an MP4 whose writer may still be running.
 	if (nativeScreenRecordingActive || nativeCaptureProcess) return null;
 	const macDiagnostics =
@@ -348,7 +357,7 @@ export async function recoverNativeMacCaptureOutput() {
 			}
 		}
 
-		return await finalizeStoredVideo(candidatePath);
+		return await finalizeStoredVideo(candidatePath, undefined, mode);
 	} catch (error) {
 		recordNativeCaptureDiagnostics({
 			backend: "mac-screencapturekit",

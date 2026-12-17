@@ -60,6 +60,11 @@ describe("clip timeline playback", () => {
 		});
 		return { video, playback, onTime, onPlaying, onError, onSourceSeek };
 	}
+	it("lands on the presentation timestamp at a fractional 30 fps boundary", () => {
+		const { playback, video } = setup([{ id: "a", startMs: 0, endMs: 3000, speed: 1 }]);
+		playback.seek(44 / 30);
+		expect(video.currentTime).toBe(1.466667);
+	});
 	it("crosses a source cut at the same 2.8s timeline timestamp without playing the removed footage", async () => {
 		const { video, playback, onTime, onSourceSeek } = setup([
 			{ id: "a", startMs: 0, endMs: 2800, sourceStartMs: 0, speed: 1 },

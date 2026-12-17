@@ -151,7 +151,7 @@ export class FrameWebcam {
 		const webcamShape = webcam?.shape ?? "squircle";
 		if (
 			!webcam?.enabled ||
-			!isWebcamVisibleAtSourceTime(webcam, referenceTimeSeconds) ||
+			!isWebcamVisibleAtSourceTime(webcam, this.context.currentVideoTime) ||
 			!this.context.scene.webcamRootContainer ||
 			!this.context.scene.webcamMaskGraphics
 		) {

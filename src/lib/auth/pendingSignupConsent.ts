@@ -1,5 +1,5 @@
 import type { signupConsentMetadata } from "./signupConsent";
-import { LEGAL_CONSENT_LABEL, SIGNUP_CONSENT_VERSION } from "./signupConsentCopy";
+import { matchesSignupNotice } from "./signupConsentCopy";
 
 type Metadata = ReturnType<typeof signupConsentMetadata>;
 type Storage = {
@@ -16,10 +16,9 @@ function parseMetadata(value: string | null): Metadata | null {
 		const candidate = JSON.parse(value ?? "null")?.signup_consent;
 		if (
 			candidate?.legal_accepted !== true ||
-			candidate.version !== SIGNUP_CONSENT_VERSION ||
+			!matchesSignupNotice(candidate.version, candidate.legal_wording) ||
 			candidate.source !== "desktop-signup" ||
 			candidate.acceptance_method !== "continue-with-notice" ||
-			candidate.legal_wording !== LEGAL_CONSENT_LABEL ||
 			typeof candidate.recorded_at !== "string" ||
 			!Number.isFinite(Date.parse(candidate.recorded_at))
 		)
@@ -27,12 +26,12 @@ function parseMetadata(value: string | null): Metadata | null {
 		// Pending legal acknowledgement must never carry an inferred marketing choice.
 		return {
 			signup_consent: {
-				version: SIGNUP_CONSENT_VERSION,
+				version: candidate.version,
 				recorded_at: candidate.recorded_at,
 				source: "desktop-signup",
 				legal_accepted: true,
 				acceptance_method: "continue-with-notice",
-				legal_wording: LEGAL_CONSENT_LABEL,
+				legal_wording: candidate.legal_wording,
 			},
 		};
 	} catch {

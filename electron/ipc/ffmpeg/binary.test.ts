@@ -388,6 +388,16 @@ it("continues with the bundle when an executable override cannot run", async () 
 	expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("RECORDLY_FFMPEG_PATH"));
 });
 
+it("prefers the packaged macOS companion probe over the npm binary", async () => {
+	Object.defineProperty(process, "platform", { value: "darwin" });
+	const nativeProbe = path.join("/installed", "ffprobe");
+	installed.add(nativeProbe);
+	installed.add(bundledFfprobe);
+	const { getFfprobeBinaryPath } = await import("./binary");
+	await expect(getFfprobeBinaryPath()).resolves.toBe(nativeProbe);
+	expect(mocks.commandResult).toHaveBeenCalledTimes(1);
+});
+
 it("falls through a broken source-built Linux FFprobe to the bundled alternative", async () => {
 	const sourceBuilt = path.join(
 		"/installed/app.asar.unpacked",

@@ -233,6 +233,13 @@ async function verifyFfmpeg(unpackedRoot) {
 		`[packaged-smoke] Verified distribution notices and FFmpeg provenance for ${notices.platform}/${notices.arch}.`,
 	);
 
+	if (notices.platform === "darwin") {
+		const probe = path.join(path.dirname(unpackedRoot), "ffprobe");
+		assertFile(probe, "packaged FFprobe binary", { executable: true });
+		const version = execFileSync(probe, ["-version"], { encoding: "utf8", timeout: 15000 });
+		if (!version.startsWith("ffprobe version"))
+			fail("Unexpected macOS FFprobe version output.");
+	}
 	const output = execFileSync(ffmpegPath, ["-version"], {
 		encoding: "utf8",
 		timeout: 15000,

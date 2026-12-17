@@ -1,11 +1,11 @@
 import { useEffect } from "react";
-import { DEFAULT_CURSOR_CONFIG, preloadCursorAssets } from "./cursorRenderer";
+import { DEFAULT_CURSOR_CONFIG } from "./cursorRenderer";
 import type { PlaybackProps } from "./playbackProps";
 import type { usePlaybackState } from "./usePlaybackState";
 export type usePlaybackCursorSettingsInput = Pick<
 	ReturnType<typeof usePlaybackState> & PlaybackProps,
 	| "cursorOverlayRef"
-	| "pixiReady"
+	| "cursorReady"
 	| "cursorSize"
 	| "cursorSmoothing"
 	| "cursorSpringStiffnessMultiplier"
@@ -30,7 +30,7 @@ export type usePlaybackCursorSettingsInput = Pick<
 export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput) {
 	const {
 		cursorOverlayRef,
-		pixiReady,
+		cursorReady,
 		cursorSize,
 		cursorSmoothing,
 		cursorSpringStiffnessMultiplier,
@@ -55,15 +55,15 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 
 	useEffect(() => {
 		const overlay = cursorOverlayRef.current;
-		if (!pixiReady || !overlay) return;
+		if (!cursorReady || !overlay) return;
 		overlay.setZoomScaling(cursorZoomScaling);
 		// Cursor-only edits must preserve the paused camera spring position.
 		requestPreviewRender();
-	}, [pixiReady, cursorOverlayRef, cursorZoomScaling, requestPreviewRender]);
+	}, [cursorReady, cursorOverlayRef, cursorZoomScaling, requestPreviewRender]);
 
 	useEffect(() => {
 		const overlay = cursorOverlayRef.current;
-		if (!pixiReady || !overlay) {
+		if (!cursorReady || !overlay) {
 			return;
 		}
 
@@ -93,7 +93,7 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		});
 		requestPausedFrameRefresh();
 	}, [
-		pixiReady,
+		cursorReady,
 		requestPausedFrameRefresh,
 		cursorOverlayRef,
 		cursorSize,
@@ -120,28 +120,10 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 
 	useEffect(() => {
 		const overlay = cursorOverlayRef.current;
-		if (!pixiReady || !overlay) return;
-		let cancelled = false;
-		void (async () => {
-			try {
-				await preloadCursorAssets();
-			} catch (error) {
-				console.warn("Failed to refresh cursor assets for preview:", error);
-				return;
-			}
-
-			if (cancelled || cursorOverlayRef.current !== overlay) {
-				return;
-			}
-
-			overlay.setStyle(cursorStyle);
-			overlay.reset();
-			requestPausedFrameRefresh();
-		})();
-
-		return () => {
-			cancelled = true;
-		};
-	}, [pixiReady, requestPausedFrameRefresh, cursorStyle, cursorOverlayRef]);
+		if (!cursorReady || !overlay) return;
+		overlay.setStyle(cursorStyle);
+		overlay.reset();
+		requestPausedFrameRefresh();
+	}, [cursorReady, requestPausedFrameRefresh, cursorStyle, cursorOverlayRef]);
 	return {};
 }
