@@ -6,7 +6,11 @@ import path from "node:path";
 import { app } from "electron";
 import ffmpeg from "ffmpeg-static";
 import { expect, it, vi } from "vitest";
-import { registerOwnedExportPath, releaseOwnedExportPath } from "./exportStream";
+import {
+	registerOwnedExportPath,
+	releaseOwnedExportPath,
+	reserveExportForSave,
+} from "./exportStream";
 import { saveAgentAudio } from "./saveAgentAudio";
 
 vi.mock("electron", () => ({ app: { getPath: vi.fn() } }));
@@ -27,9 +31,12 @@ it("saves managed PCM as WAV and playable AAC, and rejects collisions and invali
 		await expect(
 			saveAgentAudio(source, path.join(downloads, "..", path.basename(wav))),
 		).rejects.toThrow(/Invalid/);
-		await saveAgentAudio(source, wav);
+		const finish = reserveExportForSave(source)!;
+		await expect(saveAgentAudio(source, wav)).rejects.toThrow(/Invalid/);
+		await saveAgentAudio(source, wav, finish);
 		expect(await fs.readFile(wav)).toEqual(await fs.readFile(source));
-		await saveAgentAudio(source, m4a);
+		await saveAgentAudio(source, m4a, finish);
+		finish();
 		expect(run(["-f", "mov", "-i", m4a, "-f", "s16le", "-"]).length).toBeGreaterThan(0);
 		await fs.writeFile(wav, "existing");
 		await expect(saveAgentAudio(source, wav)).rejects.toMatchObject({ code: "EEXIST" });

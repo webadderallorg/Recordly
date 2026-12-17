@@ -108,10 +108,12 @@ async function searchPhotos(
 	backend: SearchBackend,
 	token: string,
 	query?: string,
+	automatic = false,
 ): Promise<PhotoSearch> {
 	if (backend.kind === "service") {
 		const url = new URL(`${backend.base}/v1/photos`);
 		if (query !== undefined) url.searchParams.set("query", query);
+		if (automatic && query !== undefined) url.searchParams.set("feed", "1");
 		// A runtime URL override must never redirect a Recordly session to another server.
 		const bundled =
 			typeof __RECORDLY_WALLPAPER_SEARCH_URL__ === "string"
@@ -251,7 +253,12 @@ export function registerUnsplashWallpaperHandlers() {
 
 	ipcMain.handle(
 		"search-unsplash-wallpapers",
-		async (event, query: unknown, token: unknown): Promise<UnsplashSearchResult> => {
+		async (
+			event,
+			query: unknown,
+			token: unknown,
+			automatic?: boolean,
+		): Promise<UnsplashSearchResult> => {
 			if (
 				!isTrustedRenderer(event) ||
 				typeof token !== "string" ||
@@ -280,7 +287,10 @@ export function registerUnsplashWallpaperHandlers() {
 			while (recentSearches.length && recentSearches[0] <= now - SEARCH_BURST_WINDOW_MS) {
 				recentSearches.shift();
 			}
-			if (recentSearches.length >= SEARCH_BURST_LIMIT) return { status: "throttled" };
+			// Leave capacity for explicit searches when the automatic feed is cold.
+			const feed = discover || automatic === true;
+			if (recentSearches.length >= SEARCH_BURST_LIMIT - (feed ? 2 : 0))
+				return { status: "throttled" };
 			recentSearches.push(now);
 
 			try {
@@ -288,6 +298,7 @@ export function registerUnsplashWallpaperHandlers() {
 					backend,
 					token,
 					discover ? undefined : query.trim(),
+					feed,
 				);
 				if (quotaSpent) rateLimitedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
 				if (result.status !== "ok") return result;

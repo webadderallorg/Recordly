@@ -11,10 +11,10 @@ const run = promisify(execFile);
 // finalize-exported-video has already checked membership and the temp root.
 // Keep the streamed PCM local and publish only a complete file, without
 // replacing an existing file even if a destination was created concurrently.
-export async function saveAgentAudio(wav: string, destination: string) {
+export async function saveAgentAudio(wav: string, destination: string, reservation?: () => void) {
 	const downloads = path.resolve(app.getPath("downloads"));
 	if (
-		!isOwnedExportPath(wav) ||
+		!isOwnedExportPath(wav, reservation) ||
 		path.extname(wav) !== ".wav" ||
 		!(await lstat(wav)).isFile() ||
 		path.dirname(destination) !== downloads ||

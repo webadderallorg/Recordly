@@ -113,7 +113,7 @@ export function DeveloperMotionSettings(props: Props) {
 						<div>
 							<SectionLabel>{tSettings("effects.devSection", "Dev")}</SectionLabel>
 						</div>
-						<span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-medium uppercase tracking-wider text-accent">
+						<span className="rounded-full bg-default px-2 py-0.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
 							DEV
 						</span>
 					</div>

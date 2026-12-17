@@ -1,11 +1,21 @@
+.glassGreen,
+.glassRed,
+.glassYellow,
+.glassAmber,
+.glassBlue,
+.glassCyan,
+.glassDarkGreen,
+.glassCaption {
+	transition:
+		background-color var(--ui-feedback),
+		border-color var(--ui-feedback);
+}
+
 .glassGreen {
 	position: relative;
 	border-radius: 8px;
 	background: #183065;
 	border: 1px solid #1b3a7f;
-	transition:
-		background 0.15s ease,
-		border-color 0.15s ease;
 }
 
 .glassGreen:hover {
@@ -25,9 +35,6 @@
 	border-radius: 8px;
 	background: #652425;
 	border: 1px solid #802a2b;
-	transition:
-		background 0.15s ease,
-		border-color 0.15s ease;
 }
 
 .glassRed:hover {
@@ -47,9 +54,6 @@
 	border-radius: 8px;
 	background: #4e4726;
 	border: 1px solid #62582c;
-	transition:
-		background 0.15s ease,
-		border-color 0.15s ease;
 }
 
 .glassYellow:hover {
@@ -69,9 +73,6 @@
 	border-radius: 8px;
 	background: #67460f;
 	border: 1px solid #83570f;
-	transition:
-		background 0.15s ease,
-		border-color 0.15s ease;
 }
 
 .glassAmber:hover {
@@ -103,9 +104,6 @@
 		inset 0 -1px 2px rgb(0 26 128 / 8%),
 		inset 1px 0 3px rgb(255 255 255 / 10%),
 		inset -1px 0 3px rgb(255 255 255 / 10%);
-	transition:
-		background-color 0.15s ease,
-		border-color 0.15s ease;
 }
 
 .glassBlue:hover {
@@ -122,9 +120,6 @@
 	border-radius: 8px;
 	background: #183065;
 	border: 1px solid #1b3a7f;
-	transition:
-		background 0.15s ease,
-		border-color 0.15s ease;
 }
 
 .glassCyan:hover {
@@ -144,9 +139,6 @@
 	border-radius: 8px;
 	background: #164f2d;
 	border: 1px solid #196b38;
-	transition:
-		background 0.15s ease,
-		border-color 0.15s ease;
 }
 
 .glassDarkGreen:hover {
@@ -166,9 +158,6 @@
 	border-radius: 8px;
 	background: #5b2746;
 	border: 1px solid #7a3157;
-	transition:
-		background 0.15s ease,
-		border-color 0.15s ease;
 }
 
 .glassCaption:hover {
@@ -201,8 +190,8 @@
 	corner-shape: round;
 	background: rgba(255, 255, 255, 0.88);
 	transition:
-		opacity 0.15s ease,
-		background 0.15s ease;
+		opacity var(--ui-feedback),
+		background var(--ui-feedback);
 }
 
 /* --- Light-mode overrides --- */

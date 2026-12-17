@@ -18,6 +18,7 @@ import {
 	openExportStream,
 	registerOwnedExportPath,
 	releaseOwnedExportPath,
+	reserveExportForSave,
 	writeToExportStream,
 } from "../export/exportStream";
 import {
@@ -582,7 +583,7 @@ export function registerExportHandlers() {
 						);
 					},
 				);
-				registerOwnedExportPath(result.outputPath);
+				registerOwnedExportPath(result.outputPath, event.sender);
 				const primaryBackend = result.metrics.chunks[0]?.backend;
 				return {
 					success: true,
@@ -1113,7 +1114,8 @@ export function registerExportHandlers() {
 				return { success: false, error: "Invalid finalize-exported-video payload" };
 			}
 
-			if (!isTempPathSafe(tempPath) || !isOwnedExportPath(tempPath)) {
+			const finishSave = isTempPathSafe(tempPath) ? reserveExportForSave(tempPath) : null;
+			if (!finishSave) {
 				operation.finish("blocked");
 				return {
 					success: false,
@@ -1121,19 +1123,19 @@ export function registerExportHandlers() {
 				};
 			}
 
-			operation.step("check-temp-output");
-			try {
-				await fs.access(tempPath);
-			} catch {
-				operation.finish("failed");
-				return {
-					success: false,
-					error: `Exported video temp file is missing: ${tempPath}`,
-				};
-			}
-
 			let destinationKind: ExportDestinationKind | undefined;
 			try {
+				operation.step("check-temp-output");
+				try {
+					await fs.access(tempPath);
+				} catch {
+					operation.finish("failed");
+					return {
+						success: false,
+						error: `Exported video temp file is missing: ${tempPath}`,
+					};
+				}
+
 				operation.step("prepare-output");
 				const sidecarPayload = parseCaptionSidecarPayload(payload.captionSidecar);
 				if (payload.outputPath) {
@@ -1141,7 +1143,7 @@ export function registerExportHandlers() {
 					destinationKind = exportDestinationKind(resolvedPath);
 					operation.step("write-output-file");
 					if (/\.(wav|m4a)$/i.test(resolvedPath)) {
-						await saveAgentAudio(tempPath, resolvedPath);
+						await saveAgentAudio(tempPath, resolvedPath, finishSave);
 						await removeTemporaryExportFile(tempPath);
 					} else {
 						await moveExportedTempFile(tempPath, resolvedPath);
@@ -1239,6 +1241,8 @@ export function registerExportHandlers() {
 					message: "Failed to save exported video",
 					error: String(error),
 				};
+			} finally {
+				finishSave();
 			}
 		},
 	);

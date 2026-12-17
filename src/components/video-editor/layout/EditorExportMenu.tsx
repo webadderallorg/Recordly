@@ -12,6 +12,7 @@ import type { useI18n } from "@/contexts/I18nContext";
 import { useShortcuts } from "@/contexts/ShortcutsContext";
 import { captureProjectThumbnailCanvas } from "@/lib/projectThumbnailCanvas";
 import { matchesShortcut, OPEN_EXPORT_MENU_SHORTCUT } from "@/lib/shortcuts";
+import { uiSpring } from "@/lib/uiSpring";
 import { CloudShareButton } from "../cloud/CloudShareButton";
 import { getProjectShare, isProjectShareStale } from "../cloud/projectShareLinks";
 import { ExportSettingsMenu } from "../ExportSettingsMenu";
@@ -251,6 +252,10 @@ export function EditorExportMenu(props: Props) {
 
 	const settingsForm = (
 		<ExportSettingsMenu
+			nativeMetalExport={
+				exportSettings.metalAvailable ? exportSettings.nativeMetalExport : undefined
+			}
+			onNativeMetalExportChange={exportSettings.setNativeMetalExport}
 			advancedExportSettings={exportSettings.advancedExportSettings}
 			onAdvancedExportSettingsChange={exportSettings.setAdvancedExportSettings}
 			customExportResolution={exportSettings.customExportResolution}
@@ -326,7 +331,7 @@ export function EditorExportMenu(props: Props) {
 					<motion.div
 						initial={false}
 						animate={{ height: contentHeight ?? "auto" }}
-						transition={{ duration: reducedMotion ? 0 : 0.22, ease: "easeInOut" }}
+						transition={reducedMotion ? { duration: 0 } : uiSpring}
 						className="max-h-[inherit] overflow-hidden"
 					>
 						<div

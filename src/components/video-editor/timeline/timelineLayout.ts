@@ -12,7 +12,7 @@ function normalizeRowCount(rowCount: number) {
 
 export function getTimelineRowsMinHeightPx(rowCount: number) {
 	const count = normalizeRowCount(rowCount);
-	// Clip stays full height. Zoom shares its space only when another lane exists.
+	// Two lanes fit at full height. With more lanes, only the last hovered track is full height.
 	return count
 		? TIMELINE_CLIP_ROW_HEIGHT_PX +
 				(count === 2 ? 2 : count - 1) * TIMELINE_ROW_MIN_HEIGHT_PX +

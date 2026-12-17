@@ -17,6 +17,7 @@ import type { VideoPlaybackRef } from "../VideoPlayback";
 import { AppFrameHeader } from "./AppFrameHeader";
 import { AppUpdateButton } from "./AppUpdateButton";
 import { EditorExportMenu } from "./EditorExportMenu";
+import { InstallMcp } from "./InstallMcp";
 
 type Props = {
 	projectRevision?: string;
@@ -117,7 +118,7 @@ export function EditorHeader(props: Props) {
 			<div
 				className={`editor-header-start sliding-highlight-group flex min-w-0 items-center gap-1 ${headerLeftControlsPaddingClass}`}
 			>
-				<SlidingHighlight items=".button--ghost" />
+				<SlidingHighlight items=".editor-header-icon-button" />
 				<span className="contents" title={uiText("ui.home")}>
 					<Button
 						ref={projectBrowserTriggerRef}
@@ -182,7 +183,7 @@ export function EditorHeader(props: Props) {
 							variant="ghost"
 							type="button"
 							onClick={() => setIsEditingProjectName(true)}
-							className="inline-flex h-9 min-w-0 max-w-full cursor-text items-center gap-1.5 rounded-lg px-2 hover:bg-transparent"
+							className="inline-flex h-9 min-w-0 max-w-full cursor-text items-center gap-1.5 rounded-lg bg-transparent! px-2"
 							aria-label={t("editor.project.renameTitle", "Rename project")}
 							aria-describedby={projectTitleId}
 						>
@@ -195,6 +196,7 @@ export function EditorHeader(props: Props) {
 						</Button>
 					)}
 				</div>
+				<InstallMcp />
 			</div>
 
 			<div className="editor-header-end sliding-highlight-group flex min-w-0 items-center justify-self-end gap-3">
@@ -203,7 +205,7 @@ export function EditorHeader(props: Props) {
 					label={uiText("billing.upgradeButtonLabel", "Upgrade")}
 					variant="secondary"
 					size="sm"
-					className="h-9 gap-1.5"
+					className="h-9 gap-1.5 text-foreground!"
 				/>
 				<div className="flex items-center gap-1">
 					<Button

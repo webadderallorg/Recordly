@@ -170,7 +170,7 @@ export function registerLive({
 							"pixel-hand",
 						])
 						.optional(),
-					effect: z.enum(["none", "ripple", "spotlight", "echo", "burst"]).optional(),
+					effect: z.enum(["none", "ripple", "spotlight", "echo", "burst", "water-ripple", "ink"]).optional(),
 				}),
 			]),
 		},
