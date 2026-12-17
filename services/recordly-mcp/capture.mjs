@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { openLocalFile } from "./localFile.mjs";
+import { FileReplacedError, openLocalFile } from "./localFile.mjs";
 
 const recordingId = z.string().uuid();
 const receiptSchema = z.object({
@@ -27,7 +27,12 @@ const receiptSchema = z.object({
 // Receipts contain timing and recording options, never a path to follow.
 // The native helper finalizes these even if the stdio client is gone.
 async function readReceipt(path, schema = receiptSchema) {
-	const file = await openLocalFile(path);
+	// A competing recovery can atomically publish the completed receipt between
+	// lstat and open. Reopen once with the same identity and regular-file checks.
+	const file = await openLocalFile(path).catch((error) => {
+		if (!(error instanceof FileReplacedError)) throw error;
+		return openLocalFile(path);
+	});
 	try {
 		const stat = await file.stat();
 		if (!stat.isFile() || stat.size > 4096) throw Error("Invalid capture receipt");
