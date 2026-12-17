@@ -18,7 +18,14 @@ test(
 		else process.env.RECORDLY_AGENT_DIR = before;
 		const file = join(dir, "video.mp4");
 		await writeFile(file, "media");
-		const poll = () => Promise.all(Array.from({ length: 16 }, () => rememberExport(file)));
+		const poll = () =>
+			Promise.all(
+				Array.from({ length: 16 }, async () => {
+					const id = await rememberExport(file);
+					assert.equal(await resolveExport(id), file);
+					return id;
+				}),
+			);
 		const ids = await poll();
 		const id = ids[0];
 		assert.ok(ids.every((value) => value === id));

@@ -86,6 +86,7 @@ export function useProjectLifecycle(input: Input) {
 			path?: string | null,
 			isCurrent: () => boolean = () => true,
 			restoringCheckpoint = false,
+			beforeRestore?: () => void,
 		) => {
 			const current = inputRef.current;
 			const { project, appearance, timeline, refs } = current;
@@ -146,6 +147,11 @@ export function useProjectLifecycle(input: Input) {
 				if (!result.success) throw new Error("Could not load project media");
 			}
 			if (!isCurrent()) return false;
+			if (restoringCheckpoint) {
+				if (!checkpointToken || !window.electronAPI.commitCheckpointMedia(checkpointToken))
+					return false;
+				beforeRestore?.();
+			}
 			current.applySessionPresentation(presentation);
 			// Keep the current edit intact until the replacement source is ready.
 			try {
@@ -277,11 +283,6 @@ export function useProjectLifecycle(input: Input) {
 					),
 				);
 			}
-			if (
-				checkpointToken &&
-				!(await window.electronAPI.commitCheckpointMedia(checkpointToken)).success
-			)
-				return false;
 			await current.refreshProjectLibrary();
 			return true;
 		},

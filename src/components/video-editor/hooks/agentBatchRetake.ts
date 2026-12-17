@@ -1,6 +1,6 @@
 import type { AnnotationMotion } from "../annotationMotion";
 import { packClipSequence, retainedMotion, rippleRegions } from "../clipSequence";
-import { withSourceEnd } from "../clipSpanChange";
+import { hasSourceFootage, retainedTail, withSourceEnd } from "../clipSpanChange";
 import type { EditorHistorySnapshot } from "../editorHistory";
 import {
 	type ClipRegion,
@@ -59,25 +59,23 @@ export function planRetake(
 		}
 		const keepLeft = clip.startMs < startMs;
 		const sourceStart = getClipSourceStartMs(clip);
-		const sourceEnd = Math.min(getClipSourceEndMs(clip), clip.sourceMaxMs ?? Infinity);
-		function validateFragment(fragment: ClipRegion) {
-			const start = getClipSourceStartMs(fragment);
-			const end = getClipSourceEndMs(fragment);
-			if (start < sourceStart || end > sourceEnd || start >= end)
-				throw new Error("Retake leaves an invalid source interval. Adjust the cut.");
-			return withSourceEnd(fragment, end);
+		const invalidCut = "Retake leaves an invalid source interval. Adjust the cut.";
+		if (keepLeft) {
+			const head = { ...clip, endMs: startMs };
+			const out = getClipSourceEndMs(head);
+			if (!hasSourceFootage(head) || out > getClipSourceEndMs(clip))
+				throw new Error(invalidCut);
+			left.push(withSourceEnd(head, out));
 		}
-		if (keepLeft) left.push(validateFragment({ ...clip, endMs: startMs }));
 		if (clip.endMs > endMs) {
-			const id = keepLeft ? "clip-" + crypto.randomUUID() : clip.id;
-			right.push(
-				validateFragment({
-					...clip,
-					id,
-					startMs: endMs,
-					sourceStartMs: Math.round(sourceStart + (endMs - clip.startMs) * clip.speed),
-				}),
+			const tail = retainedTail(
+				clip,
+				endMs,
+				Math.round(sourceStart + (endMs - clip.startMs) * clip.speed),
 			);
+			if (!tail) throw new Error(invalidCut);
+			const id = keepLeft ? "clip-" + crypto.randomUUID() : clip.id;
+			right.push({ ...tail, id });
 			if (keepLeft && settings[clip.id]) settings[id] = { ...settings[clip.id] };
 		} else if (!keepLeft) delete settings[clip.id];
 	}

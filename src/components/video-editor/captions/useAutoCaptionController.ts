@@ -24,6 +24,8 @@ type Translator = (
 	params?: Record<string, string | number>,
 ) => string;
 
+export type CommitTranscription = (apply: () => boolean) => Promise<boolean>;
+
 interface UseAutoCaptionControllerParams {
 	t: Translator;
 	projectPath: string | null;
@@ -270,6 +272,7 @@ export function useAutoCaptionController({
 	const generate = useCallback(
 		async (
 			isCurrent?: () => boolean,
+			commitTranscription?: CommitTranscription,
 		): Promise<"completed" | "stale" | "no_speech" | undefined> => {
 			if (
 				captionGenerationInFlightRef.current ||
@@ -358,11 +361,19 @@ export function useAutoCaptionController({
 					return;
 				}
 				if (isCurrent && !result.cues.length) return "no_speech";
-				toast.dismiss(captionFailureToast.id);
-				setAutoCaptions(result.cues);
-				if (result.cues.length > 0) {
-					setAutoCaptionSettings((current) => ({ ...current, enabled: true }));
-				}
+				const cues = result.cues;
+				const apply = () => {
+					if (isCurrent && !isCurrent()) return false;
+					toast.dismiss(captionFailureToast.id);
+					setAutoCaptions(cues);
+					if (cues.length > 0) {
+						setAutoCaptionSettings((current) => ({ ...current, enabled: true }));
+					}
+
+					return true;
+				};
+				if (!(commitTranscription ? await commitTranscription(apply) : apply()))
+					return "stale";
 				toast.success(
 					te("captionsGenerated", "Captions generated: {{count}}", {
 						count: result.cues.length,
@@ -424,7 +435,10 @@ export function useAutoCaptionController({
 					: "idle",
 		};
 	};
-	const startAgentTranscription = (isCurrent: () => boolean) => {
+	const startAgentTranscription = (
+		isCurrent: () => boolean,
+		commitTranscription?: CommitTranscription,
+	) => {
 		if (
 			captionGenerationInFlightRef.current ||
 			modelOperationRef.current ||
@@ -436,7 +450,7 @@ export function useAutoCaptionController({
 			return { error: "Install the selected local speech model in Recordly first." };
 		agentJob.current = { projectPath, source: videoSourcePath, status: "running" };
 		const job = agentJob.current;
-		void generate(() => agentJob.current === job && isCurrent()).then(
+		void generate(() => agentJob.current === job && isCurrent(), commitTranscription).then(
 			(status) => {
 				job.status = status ?? "failed";
 			},
@@ -465,8 +479,11 @@ export function useAutoCaptionController({
 		handleDeleteWhisperSmallModel,
 		handleGenerateAutoCaptions,
 		getTranscriptionStatus,
-		resetTranscriptionStatus: () => {
-			agentJob.current = null;
+		captureTranscriptionReset: () => {
+			const previous = agentJob.current;
+			return () => {
+				if (agentJob.current === previous) agentJob.current = null;
+			};
 		},
 		startAgentTranscription,
 		handleSaveAutoCaptionEdit,

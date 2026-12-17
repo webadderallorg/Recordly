@@ -5,7 +5,7 @@ import {
 	rippleRegionAnchors,
 	rippleRegions,
 } from "../clipSequence";
-import { changeClipSpan } from "../clipSpanChange";
+import { changeClipSpan, hasSourceFootage } from "../clipSpanChange";
 import { planClipSplit } from "../clipSplit";
 import { normalizeProjectOverlayRegions } from "../projectOverlayRegionsNormalization";
 import { buildInteractionZoomSuggestions } from "../timeline/zoomSuggestionUtils";
@@ -167,7 +167,7 @@ function plan(draft: Draft, step: Step, { editing, motion }: TimelineInput) {
 				)
 					throw new Error("Trim inside the clip.");
 				const trimmed = changeClipSpan(clip, step.startMs, step.endMs, 0);
-				if (trimmed.endMs <= trimmed.startMs) throw new Error("Trim too short.");
+				if (!hasSourceFootage(trimmed)) throw new Error("Trim too short.");
 				next = packClipSequence(clips.map((c) => (c === clip ? trimmed : c)));
 			}
 			draft.clipRegions = next;

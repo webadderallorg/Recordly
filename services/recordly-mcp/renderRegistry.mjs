@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
+import { link, lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { openLocalFile } from "./localFile.mjs";
+import { FileReplacedError, openLocalFile } from "./localFile.mjs";
 
 export function renderRegistry(root, ProjectError) {
 	const hash = (s) => createHash("sha256").update(s).digest("hex");
@@ -34,18 +34,19 @@ export function renderRegistry(root, ProjectError) {
 		await mkdir(folder, { mode: 0o700, recursive: true });
 		await checkFolder();
 		const marker = join(folder, id);
-		const entry = await lstat(marker).catch((error) => {
-			if (error.code !== "ENOENT") throw error;
-		});
-		if (entry) {
+		async function markerState() {
+			const entry = await lstat(marker).catch((error) => {
+				if (error.code !== "ENOENT") throw error;
+			});
+			if (!entry) return "missing";
 			if (!entry.isFile()) throw new ProjectError("Expected a regular file");
 			checkPrivate(entry);
-			// Older writers could leave a truncated marker after a failed write.
-			if (entry.size >= Buffer.byteLength(path)) {
-				await resolveExport(id);
-				return id;
-			}
+			if (entry.size < Buffer.byteLength(path)) return "truncated";
+			await resolveExport(id);
+			return "complete";
 		}
+		const state = await markerState();
+		if (state === "complete") return id;
 		// Concurrent polls for this identity publish the same path. Never expose
 		// partially written data, including while repairing a truncated marker.
 		const staging = join(folder, randomUUID());
@@ -56,17 +57,40 @@ export function renderRegistry(root, ProjectError) {
 			} finally {
 				await file.close();
 			}
+			if (state === "missing") {
+				try {
+					await link(staging, marker);
+					return id;
+				} catch (error) {
+					if (error.code === "EEXIST") {
+						await resolveExport(id);
+						return id;
+					}
+					if (!["ENOTSUP", "EOPNOTSUPP", "EPERM", "ENOSYS", "EXDEV"].includes(error.code))
+						throw error;
+				}
+			}
+			// Recheck before repairing a legacy marker or publishing on a volume
+			// without hard links. Another poll may have finished while we wrote.
+			if ((await markerState()) === "complete") return id;
 			await rename(staging, marker);
-		} catch (error) {
-			await rm(staging, { force: true });
-			throw error;
+		} finally {
+			await rm(staging, { force: true }).catch((error) =>
+				console.warn("Export marker cleanup failed", error.code),
+			);
 		}
 		return id;
 	}
 	async function resolveExport(id) {
 		if (!/^[a-f0-9]{64}$/.test(id)) throw new ProjectError("Invalid export ID");
 		await checkFolder();
-		const marker = await openLocalFile(join(folder, id));
+		const file = join(folder, id);
+		// Simultaneous repairs can exchange two identical complete files. Reopen
+		// with all identity and permission checks if the first lookup raced.
+		const marker = await openLocalFile(file).catch((error) => {
+			if (!(error instanceof FileReplacedError)) throw error;
+			return openLocalFile(file);
+		});
 		try {
 			checkPrivate(await marker.stat());
 			const path = await marker.readFile("utf8");

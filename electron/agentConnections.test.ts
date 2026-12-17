@@ -1,12 +1,20 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { agentConnections, matchesLaunch, updateConfig } from "./agentConnections";
 
 const paths = vi.hoisted(() => ({ home: "" }));
-vi.mock("electron", () => ({ app: { getPath: () => paths.home, getAppPath: () => paths.home } }));
+vi.mock("electron", () => ({
+	safeStorage: {
+		isEncryptionAvailable: () => true,
+		getSelectedStorageBackend: () => "test",
+		encryptString: (s: string) => Buffer.from(s),
+		decryptString: (b: Buffer) => b.toString(),
+	},
+	app: { getPath: () => paths.home, getAppPath: () => paths.home },
+}));
 vi.mock("./ipc/ffmpeg/binary", () => ({}));
 vi.mock("./ipc/project/manager", () => ({}));
 const old = {
@@ -100,6 +108,7 @@ it("revokes immediately and retries cleanup after restart", async () => {
 		await writeFile(config, good.replace("old-grant", "manual-entry"));
 		const clients = agentConnections(dir, async () => {});
 		await clients.init();
+		expect(await readFile(registry, "utf8")).not.toContain("old-grant");
 		expect(clients.scopeFor(token)).toBe("full");
 		const action = { client: "codex", scope: "full", op: "disconnect" } as const;
 		const testing = clients.settings({ ...action, op: "test" });
@@ -122,6 +131,7 @@ it("revokes immediately and retries cleanup after restart", async () => {
 			const listen = vi.fn(async () => {});
 			const recovering = agentConnections(dir, listen);
 			await recovering.init();
+			expect(await readFile(registry, "utf8")).not.toMatch(/old-grant|replacement-grant/);
 			expect(listen).not.toHaveBeenCalled();
 			expect(recovering.scopeFor(token)).toBeUndefined();
 			expect(recovering.scopeFor(updated.env.RECORDLY_AGENT_TOKEN)).toBeUndefined();
@@ -129,6 +139,42 @@ it("revokes immediately and retries cleanup after restart", async () => {
 			expect((await recovering.settings(action)).error).toBeUndefined();
 			expect(await readFile(config, "utf8")).toBe("");
 		}
+	} finally {
+		vi.unstubAllGlobals();
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+it("migrates CLI and manual credentials without exposing them in the authorization registry", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "recordly-legacy-"));
+	try {
+		paths.home = dir;
+		vi.stubGlobal(
+			"process",
+			Object.assign(Object.create(process), { getSystemVersion: () => "15" }),
+		);
+		const registry = join(dir, "clients.json");
+		const grant = (connection: typeof old) => ({
+			connection,
+			hash: createHash("sha256").update(connection.env.RECORDLY_AGENT_TOKEN).digest("hex"),
+			scope: "read",
+		});
+		const cli = grant(old);
+		await writeFile(registry, JSON.stringify({ cli, other: grant(updated) }));
+		const listen = async () => {
+			expect(await readFile(registry, "utf8")).not.toContain("RECORDLY_AGENT_TOKEN");
+		};
+		await agentConnections(dir, listen).init();
+		const tokenFile = join(dir, "cli-" + cli.hash + ".token");
+		expect(await readFile(tokenFile, "utf8")).toBe(old.env.RECORDLY_AGENT_TOKEN);
+		if (process.platform !== "win32") expect((await stat(tokenFile)).mode & 0o777).toBe(0o600);
+		const restarted = agentConnections(dir, listen);
+		await restarted.init();
+		expect((await restarted.settings()).manual).toEqual(updated);
+		expect(restarted.scopeFor(old.env.RECORDLY_AGENT_TOKEN)).toBe("read");
+		await restarted.settings({ client: "cli", scope: "read", op: "disconnect" });
+		expect(restarted.scopeFor(old.env.RECORDLY_AGENT_TOKEN)).toBeUndefined();
+		await expect(readFile(tokenFile)).rejects.toMatchObject({ code: "ENOENT" });
 	} finally {
 		vi.unstubAllGlobals();
 		await rm(dir, { recursive: true, force: true });

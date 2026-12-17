@@ -1135,14 +1135,21 @@ export function registerProjectHandlers() {
 		prepared.set(event.sender, { token, version, session });
 		return { success: true, token, session };
 	});
-	handle("commit-checkpoint-media", (event, token: string) => {
+	// Keep only the in-memory compare-and-set synchronous. A renderer edit must
+	// not interleave between its revision guard and committing the prepared source.
+	ipcMain.on("commit-checkpoint-media", (event, token: string) => {
 		const item = prepared.get(event.sender);
-		if (!item || item.token !== token) return { success: false };
+		if (!isTrustedRenderer(event) || !item || item.token !== token) {
+			event.returnValue = false;
+			return;
+		}
 		prepared.delete(event.sender);
-		if (item.version !== currentProjectContextVersion) return { success: false };
-		setCurrentVideoPath(item.session.videoPath);
-		setCurrentRecordingSession(item.session);
-		return { success: true };
+		const accepted = item.version === currentProjectContextVersion;
+		if (accepted) {
+			setCurrentVideoPath(item.session.videoPath);
+			setCurrentRecordingSession(item.session);
+		}
+		event.returnValue = accepted;
 	});
 	handle(
 		"set-current-video-path",

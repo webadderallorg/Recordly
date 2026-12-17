@@ -1,7 +1,10 @@
 import { flushSync } from "react-dom";
 import { serializeSrt, serializeVtt } from "@/shared/captionSidecars";
 import { getCaptionPreset } from "../captionPresets";
-import type { useAutoCaptionController } from "../captions/useAutoCaptionController";
+import type {
+	CommitTranscription,
+	useAutoCaptionController,
+} from "../captions/useAutoCaptionController";
 import { captionSpanToSource, projectCaptionCues, retimeCaptionFragment } from "../captionTimeline";
 import { chooseVariant, retimedAlternates, validTrack, variants } from "../captionTracks";
 import type { useTimelineState } from "../state/useTimelineState";
@@ -32,6 +35,7 @@ interface Input {
 	t: ReturnType<typeof useTimelineState>;
 	autoCaptionController: ReturnType<typeof useAutoCaptionController>;
 	revision: string;
+	commitTranscription?: CommitTranscription;
 	current: { current: string | null };
 }
 
@@ -44,7 +48,7 @@ function visibleCaptionFragments(t: Input["t"]) {
 }
 
 export function agentCaptions(
-	{ t, autoCaptionController, revision, current }: Input,
+	{ t, autoCaptionController, revision, current, commitTranscription }: Input,
 	edit: AgentCaptionsEdit,
 ) {
 	if (edit.op === "suggest_cuts") return suggestCuts(t.autoCaptions, t.clipRegions, edit);
@@ -97,7 +101,10 @@ export function agentCaptions(
 	if (edit.op === "transcribe") {
 		if (t.autoCaptions.length && !edit.replaceExisting)
 			return { error: "Confirm replacement of existing captions first." };
-		return autoCaptionController.startAgentTranscription(() => current.current === revision);
+		return autoCaptionController.startAgentTranscription(
+			() => current.current === revision,
+			commitTranscription,
+		);
 	}
 	if (edit.op === "read" || edit.op === "export") {
 		const fragments = visibleCaptionFragments(t);

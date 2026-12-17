@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual, promisify } from "node:util";
-import { app } from "electron";
+import { app, safeStorage } from "electron";
 import { applyEdits, modify, type ParseError, parse as parseJsonc } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
 import type {
@@ -16,12 +16,27 @@ import type {
 import { getFfmpegBinaryPath } from "./ipc/ffmpeg/binary";
 import { getProjectsDir } from "./ipc/project/manager";
 
-type Grant = { hash: string; scope: Scope; connection: Connection };
+type Grant = { hash: string; scope: Scope; connection: Connection; sealed?: string };
 type Grants = Partial<Record<AgentClient, Grant>>;
 const start = "# Recordly managed MCP begin",
 	end = "# Recordly managed MCP end";
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const execute = promisify(execFile);
+function canSeal() {
+	return (
+		safeStorage.isEncryptionAvailable() &&
+		(process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text")
+	);
+}
+function cliTokenPath(dir: string, digest: string) {
+	if (!/^[0-9a-f]{64}$/.test(digest)) throw Error("Invalid CLI credential");
+	return path.join(dir, "cli-" + digest + ".token");
+}
+function withoutToken(connection: Connection) {
+	const env = { ...connection.env };
+	delete env.RECORDLY_AGENT_TOKEN;
+	return { ...connection, env };
+}
 async function read(file: string) {
 	try {
 		if (!(await lstat(file)).isFile()) throw Error("Invalid configuration path");
@@ -205,7 +220,27 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 		cli: "",
 	};
 	let grants: Grants = {};
-	let cleanup: Partial<Record<AgentClient, Connection[]>> = {};
+	let cleanup: Partial<Record<AgentClient, string[]>> = {};
+	let manualToken: string | undefined;
+	// Every managed service reads clients.json for authorization. Keep plaintext
+	// credentials out of it, including interrupted connection and cleanup records.
+	async function prepareCredential(client: AgentClient, grant: Grant) {
+		const token = grant.connection.env.RECORDLY_AGENT_TOKEN;
+		if (hash(token) !== grant.hash) throw Error("Invalid credential");
+		grant.connection = withoutToken(grant.connection);
+		if (client === "cli") {
+			// A standalone Node CLI cannot use Electron's safeStorage. Stage its
+			// private token before publishing the hash, so rotation is atomic.
+			const file = cliTokenPath(dir, grant.hash);
+			await replace(file, await read(file), token);
+		} else if (client === "other") {
+			try {
+				if (canSeal()) grant.sealed = safeStorage.encryptString(token).toString("base64");
+			} catch {
+				console.warn("Manual MCP configuration will be available only for this session.");
+			}
+		}
+	}
 	async function commitRegistry(raw: string, active: Grants, revoked: typeof cleanup) {
 		const serialized = JSON.stringify(
 			Object.keys(revoked).length ? { ...active, cleanup: revoked } : active,
@@ -224,7 +259,16 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 		return {
 			captureSupported,
 			clients: Object.fromEntries(Object.entries(grants).map(([k, g]) => [k, g.scope])),
-			manual: grants.other?.connection,
+			manual:
+				grants.other && manualToken
+					? {
+							...grants.other.connection,
+							env: {
+								...grants.other.connection.env,
+								RECORDLY_AGENT_TOKEN: manualToken,
+							},
+						}
+					: undefined,
 			cliCommand: grants.cli
 				? cliCommand(
 						grants.cli.connection.command,
@@ -248,11 +292,22 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 			!["connect", "disconnect", "test"].includes(op)
 		)
 			throw Error("Invalid action");
-		const grant = grants[client]?.connection;
+		const grant = grants[client];
 		const file = files[client];
 		if (op === "test") {
-			const previous = grant;
-			if (!previous) throw Error("Missing client");
+			if (!grant) throw Error("Missing client");
+			const original = file ? await read(file) : "";
+			const token = file
+				? serversIn(client, original)?.recordly?.env?.RECORDLY_AGENT_TOKEN
+				: client === "cli"
+					? await read(cliTokenPath(dir, grant.hash))
+					: manualToken;
+			if (typeof token !== "string" || hash(token) !== grant.hash)
+				return status({ error: "Reconnect this client to test the server." });
+			const previous = {
+				...grant.connection,
+				env: { ...grant.connection.env, RECORDLY_AGENT_TOKEN: token },
+			};
 			const command = app.isPackaged ? process.execPath : process.env.npm_node_execpath;
 			if (
 				!command ||
@@ -260,7 +315,7 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 				previous.args[0] !== path.join(runtime, "server.mjs")
 			)
 				throw Error("Reconnect after changing runtime");
-			if (file && !matchesLaunch(client, await read(file), previous))
+			if (file && !matchesLaunch(client, original, previous))
 				throw Error("Configuration changed");
 			const { stdout } = await execute(
 				command,
@@ -276,7 +331,7 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 			return status({ tested: names.length });
 		}
 		let raw = await read(registry);
-		const owned = grant ? [grant] : (cleanup[client] ?? []);
+		const owned = grant ? [grant.hash] : (cleanup[client] ?? []);
 		const remaining = { ...cleanup };
 		delete remaining[client];
 		const updated = { ...grants };
@@ -311,11 +366,27 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 				],
 				env,
 			};
-			updated[client] = { hash: hash(token), scope, connection: next };
 			await listen();
+			const replacement = { hash: hash(token), scope, connection: next };
+			await prepareCredential(client, replacement);
+			updated[client] = replacement;
 		} else delete updated[client];
 		if (!file) {
-			await commitRegistry(raw, updated, remaining);
+			try {
+				await commitRegistry(raw, updated, remaining);
+			} catch (error) {
+				if (client === "cli" && updated.cli) {
+					await rm(cliTokenPath(dir, updated.cli.hash), { force: true }).catch(() =>
+						console.warn("Could not remove unused CLI token"),
+					);
+				}
+				throw error;
+			}
+			if (client === "other") manualToken = next?.env.RECORDLY_AGENT_TOKEN;
+			if (client === "cli" && grant)
+				await rm(cliTokenPath(dir, grant.hash), { force: true }).catch(() =>
+					console.warn("Could not remove revoked CLI token"),
+				);
 			return status();
 		}
 		// A file update spans two independent atomic renames. Revoke before
@@ -329,13 +400,18 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 		let staged = !next && owned.length > 0;
 		try {
 			const original = await read(file);
-			const token = serversIn(client, original)?.recordly?.env?.RECORDLY_AGENT_TOKEN;
-			const previous = owned.find((entry) => token === entry.env.RECORDLY_AGENT_TOKEN);
+			const entry = serversIn(client, original)?.recordly;
+			const token = entry?.env?.RECORDLY_AGENT_TOKEN;
+			const previous =
+				typeof token === "string" && owned.includes(hash(token)) ? entry : undefined;
 			const content = updateConfig(client, original, previous, next, legacy);
 			if (next) {
 				raw = await commitRegistry(raw, inactive, {
 					...remaining,
-					[client]: previous ? [previous, next] : [next],
+					[client]: [
+						...(previous ? [hash(token)] : []),
+						hash(next.env.RECORDLY_AGENT_TOKEN),
+					],
 				});
 				staged = true;
 			}
@@ -355,7 +431,35 @@ export function agentConnections(dir: string, listen: () => Promise<void>) {
 	}
 	async function init() {
 		await mkdir(dir, { recursive: true, mode: 0o700 });
-		({ cleanup = {}, ...grants } = JSON.parse((await read(registry)) || "{}"));
+		const raw = await read(registry);
+		const { cleanup: prior = {}, ...active } = JSON.parse(raw || "{}");
+		let migrated = false;
+		for (const client of Object.keys(files) as AgentClient[]) {
+			const grant: Grant | undefined = active[client];
+			const token = grant?.connection?.env?.RECORDLY_AGENT_TOKEN;
+			if (grant && token) {
+				if (client === "other") manualToken = token;
+				await prepareCredential(client, grant);
+				migrated = true;
+			}
+			if (prior[client])
+				cleanup[client] = prior[client].map((item: Connection | string) => {
+					if (typeof item === "string") return item;
+					migrated = true;
+					return hash(item.env.RECORDLY_AGENT_TOKEN);
+				});
+		}
+		if (migrated) await commitRegistry(raw, active, cleanup);
+		else grants = active;
+		if (!manualToken && grants.other?.sealed) {
+			try {
+				const token = safeStorage.decryptString(Buffer.from(grants.other.sealed, "base64"));
+				if (hash(token) === grants.other.hash) manualToken = token;
+			} catch {
+				// A locked keychain must not prevent other grants from starting.
+				console.warn("Reconnect Other to copy its private MCP configuration.");
+			}
+		}
 		if (serverConfigured()) await listen();
 		else if (!app.isPackaged) {
 			const text = await read(files.codex);

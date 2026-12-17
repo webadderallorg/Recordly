@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -24,6 +25,15 @@ async function main([directory, command = "doctor", ...args]) {
 		throw Error("Reconnect CLI after moving or updating Recordly.");
 	// Launch the verified runtime directly even if a config symlink changes later.
 	const runtime = [server, ...serverArgs];
+	const hash = grants.cli.hash;
+	if (!/^[0-9a-f]{64}$/.test(hash)) throw Error("Invalid CLI credential");
+	// Accept an existing pre-migration configuration until the desktop restarts.
+	const token =
+		connection.env.RECORDLY_AGENT_TOKEN ??
+		(await readFile(join(directory, "cli-" + hash + ".token"), "utf8"));
+	if (createHash("sha256").update(token).digest("hex") !== hash)
+		throw Error("Invalid CLI credential");
+	connection.env.RECORDLY_AGENT_TOKEN = token;
 	const env = { ...process.env, ...connection.env };
 	if (command === "serve") {
 		Object.assign(process.env, connection.env);

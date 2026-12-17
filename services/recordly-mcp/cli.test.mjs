@@ -29,6 +29,12 @@ test("CLI discovery, read-only calls, stdio serving and revocation", async (t) =
 		(await promisify(execFile)(process.execPath, [entry, dir, ...args], { timeout: 15000 }))
 			.stdout;
 	assert.equal(JSON.parse(await run("describe", "doctor")).name, "doctor");
+	delete grant.connection.env.RECORDLY_AGENT_TOKEN;
+	const credential = join(dir, "cli-" + grant.hash + ".token");
+	await writeFile(file, JSON.stringify({ cli: grant }));
+	await writeFile(credential, "unrelated");
+	await assert.rejects(run("list"), /Invalid CLI credential/);
+	await writeFile(credential, token);
 	const alias = join(dir, "runtime");
 	await symlink(import.meta.dirname, alias, process.platform === "win32" ? "junction" : "dir");
 	grant.connection.args[0] = join(alias, "cli.mjs");

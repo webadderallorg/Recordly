@@ -67,3 +67,26 @@ export function changeClipSpeed(clip: ClipRegion, speed: number): ClipRegion {
 		sourceEndMs,
 	);
 }
+
+export function hasSourceFootage(clip: ClipRegion) {
+	const start = getClipSourceStartMs(clip);
+	const end = getClipSourceEndMs(clip);
+	return (
+		clip.endMs > clip.startMs &&
+		start >= (clip.sourceMinMs ?? 0) &&
+		start < end &&
+		end <= (clip.sourceMaxMs ?? Infinity)
+	);
+}
+
+// Splits and retakes must preserve the source out-point without moving the
+// timeline boundary. Some rounded cuts cannot satisfy both constraints.
+export function retainedTail(clip: ClipRegion, startMs: number, sourceStartMs: number) {
+	const end = getClipSourceEndMs(clip);
+	const tail = withSourceEnd({ ...clip, startMs, sourceStartMs }, end);
+	return sourceStartMs >= getClipSourceStartMs(clip) &&
+		hasSourceFootage(tail) &&
+		getClipSourceEndMs(tail) === end
+		? tail
+		: null;
+}

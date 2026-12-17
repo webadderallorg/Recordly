@@ -8,7 +8,7 @@ import {
 	rippleRegionAnchors,
 	rippleRegions,
 } from "../clipSequence";
-import { changeClipSpan, changeClipSpeed } from "../clipSpanChange";
+import { changeClipSpan, changeClipSpeed, hasSourceFootage } from "../clipSpanChange";
 import { planClipSplit } from "../clipSplit";
 import type { ClipSequenceSpan } from "../timeline/core/timelineTypes";
 import type {
@@ -112,7 +112,7 @@ export function useClipRegionCommands({
 				splitMs,
 				createId: () => `clip-${nextClipIdRef.current++}`,
 			});
-			if (!plan) return;
+			if (!plan) return false;
 			// Zooms use timeline time, including when the clip plays at another speed.
 			// Allocate IDs outside the state updater so Strict Mode cannot consume them twice.
 			const splitAtMs = plan.left.endMs;
@@ -144,6 +144,7 @@ export function useClipRegionCommands({
 				return next;
 			});
 			handleSelectClip(plan.left.id);
+			return true;
 		},
 		[
 			clipRegions,
@@ -163,18 +164,15 @@ export function useClipRegionCommands({
 			const newStart = Math.round(span.start);
 			const newEnd = Math.round(span.end);
 
-			if (!oldClip) return;
+			if (!oldClip) return false;
 			if (span.sequenceIndex !== undefined) {
 				applySequence(reorderClipSequence(clipRegions, id, span.sequenceIndex));
-				return;
+				return true;
 			}
-			applySequence(
-				clipRegions.map((clip) =>
-					clip.id === id
-						? changeClipSpan(clip, newStart, newEnd, sourceDurationMs)
-						: clip,
-				),
-			);
+			const resized = changeClipSpan(oldClip, newStart, newEnd, sourceDurationMs);
+			if (!hasSourceFootage(resized)) return false;
+			applySequence(clipRegions.map((clip) => (clip === oldClip ? resized : clip)));
+			return true;
 		},
 		[clipRegions, applySequence, sourceDurationMs],
 	);

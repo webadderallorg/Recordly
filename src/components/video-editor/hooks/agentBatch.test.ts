@@ -208,3 +208,32 @@ it("rejects a retake tail that starts at EOF but keeps a representable source mi
 	expect(original.clipRegions).toEqual([clip]);
 	expect(plan(1998).clipRegions[1]).toMatchObject({ sourceStartMs: 999, endMs: 502 });
 });
+it("rejects a retake when its retained tail would lose a source millisecond", () => {
+	const { original } = fixture();
+	original.clipRegions = [
+		{ id: "a", startMs: 0, endMs: 802, speed: 1.25, sourceStartMs: 0, sourceEndMs: 1003 },
+	];
+	expect(() =>
+		planRetake(
+			original,
+			{ startMs: 0, endMs: 1 },
+			{ id: "new", speed: 1, startMs: 0, endMs: 40 },
+		),
+	).toThrow("invalid source interval");
+});
+it.each(["trim", "split"] as const)("rejects an empty source after a slow %s", async (op) => {
+	const { input, setters } = fixture();
+	input.t.clipRegions = [{ id: "slow", speed: 0.25, startMs: 0, endMs: 1000 }];
+	const run = (time: number) =>
+		agentBatch(input, {
+			action: "batch",
+			op: "apply",
+			dryRun: false,
+			steps: [
+				op === "split" ? { op, atMs: time } : { op, id: "slow", startMs: 0, endMs: time },
+			],
+		});
+	expect(await run(1)).toHaveProperty("error");
+	expect(setters.setClipRegions).not.toHaveBeenCalled();
+	expect(await run(4)).toMatchObject({ applied: true });
+});

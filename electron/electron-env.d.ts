@@ -946,7 +946,7 @@ interface Window {
 			| { success: false }
 			| { success: true; token: string; session: { hideOverlayCursorByDefault?: boolean } }
 		>;
-		commitCheckpointMedia: (token: string) => Promise<{ success: boolean }>;
+		commitCheckpointMedia: (token: string) => boolean;
 		setCurrentVideoPath: (
 			path: string,
 			options?: {

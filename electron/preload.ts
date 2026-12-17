@@ -953,7 +953,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	},
 	prepareCheckpointMedia: (media: RecordingSessionData) =>
 		ipcRenderer.invoke("prepare-checkpoint-media", media),
-	commitCheckpointMedia: (token: string) => ipcRenderer.invoke("commit-checkpoint-media", token),
+	commitCheckpointMedia: (token: string) =>
+		ipcRenderer.sendSync("commit-checkpoint-media", token) === true,
 	setCurrentVideoPath: (
 		path: string,
 		options?: {

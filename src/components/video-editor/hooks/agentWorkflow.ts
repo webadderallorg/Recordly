@@ -35,6 +35,7 @@ export async function agentWorkflow(
 		case "reject_changes":
 		case "rewind_conversation":
 		case "restore_checkpoint": {
+			const resetTranscription = controller.autoCaption.captureTranscriptionReset();
 			const id = edit.op === "restore_checkpoint" ? edit.checkpointId : edit.reviewId;
 			const data = await window.electronAPI
 				.agentCheckpoint({
@@ -51,9 +52,12 @@ export async function agentWorkflow(
 			if (edit.op === "accept_changes")
 				return { accepted: id, version: await save("Accepted changes") };
 			const backup = await save("Before restore");
-			if (!current() || !(await lifecycle.applyLoadedProject(data, path, current, true)))
+			if (
+				!current() ||
+				!(await lifecycle.applyLoadedProject(data, path, current, true, resetTranscription))
+			)
 				return { error: "Restore failed. Check project and source files." };
-			controller.autoCaption.resetTranscriptionStatus();
+
 			return { restored: id, backup };
 		}
 		case "undo_edit":

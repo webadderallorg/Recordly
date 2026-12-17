@@ -13,6 +13,8 @@ Open **Settings → General → Model Context Protocol (MCP)**. Choose Codex, Cl
 
 Access covers the connected library and Recordly-Media. Use a trusted local client. These permissions govern MCP requests and cannot restrict a program that independently has shell or filesystem access. **Disconnect** revokes the selected token for new requests. Finish existing recordings and exports separately. **Other** provides private JSON for one manually configured connection. Never commit or share its token. A standalone server launched outside Settings has independent access to its configured folders.
 
+The desktop migrates older grants at startup. The authorization registry contains token hashes. Managed clients keep credentials in their own settings. **Other** uses Electron secure storage when available. Without it, copy the JSON before quitting or reconnect to get a new token. The CLI reads a separate private token file. Programs running as the same user may be able to read client settings and CLI credentials. Reconnect Command line to rebuild an older development CLI after updating.
+
 Development uses Node 22+, npm and, on macOS, Swift command line tools. Start with `npm run dev`. Codex uses this workspace’s configuration in development and the user's Codex configuration in packaged builds. The desktop build bundles the server and both architectures of the Mac helpers. Reconnect after moving the app or library.
 
 ## Live workflow

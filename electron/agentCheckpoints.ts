@@ -6,7 +6,7 @@ import type { CheckpointRequest } from "../src/shared/editorAgent";
 // Reserve the review ID before publishing. A disconnected caller can still be
 // completing its write when a retry arrives, so serialize publication and cleanup.
 const writes = new Map<string, Promise<unknown>>();
-const provisional = new Map<string, string>();
+const provisional = new Map<string, Set<string>>();
 export async function checkpoint(dir: string, request: CheckpointRequest) {
 	if (request.op === "list" || request.op === "restore" || !request.reviewId)
 		return runCheckpoint(dir, request);
@@ -48,10 +48,17 @@ async function runCheckpoint(dir: string, request: CheckpointRequest) {
 		if (!/^[a-f0-9-]{36}$/.test(request.reviewId) || !/^[a-f0-9-]{36}$/.test(request.attemptId))
 			throw Error("Invalid review attempt");
 		const file = path.join(folder, request.reviewId + ".json");
-		if (provisional.get(file) === request.attemptId) {
-			provisional.delete(file);
-			if (request.op === "discard_attempt") await rm(file);
+		const owners = provisional.get(file);
+		if (!owners?.has(request.attemptId)) return;
+		if (request.op === "discard_attempt") {
+			if (owners.size > 1) {
+				owners.delete(request.attemptId);
+				return;
+			}
+			// Preserve ownership if unlink fails so cleanup can be retried.
+			await rm(file, { force: true });
 		}
+		provisional.delete(file);
 		return;
 	}
 	if (request.op !== "save" || !request.snapshot) throw Error("Invalid checkpoint");
@@ -70,12 +77,15 @@ async function runCheckpoint(dir: string, request: CheckpointRequest) {
 		try {
 			const file = path.join(folder, checkpointId + ".json");
 			await link(tmp, file);
-			if (request.attemptId && request.reviewId) provisional.set(file, request.attemptId);
+			if (request.attemptId && request.reviewId)
+				provisional.set(file, new Set([request.attemptId]));
 		} catch (error) {
 			if (!request.reviewId || (error as NodeJS.ErrnoException).code !== "EEXIST")
 				throw error;
-			// The retry adopted this baseline. The previous attempt may no longer discard it.
-			provisional.delete(path.join(folder, checkpointId + ".json"));
+			// Only an explicit checkpoint or an accepted edit makes a baseline permanent.
+			const file = path.join(folder, checkpointId + ".json");
+			if (request.attemptId) provisional.get(file)?.add(request.attemptId);
+			else provisional.delete(file);
 		}
 	} finally {
 		await rm(tmp, { force: true }).catch((error) =>

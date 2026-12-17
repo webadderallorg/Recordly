@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
 import { BUILT_IN_WALLPAPERS } from "@/lib/wallpapers";
+import type { CommitTranscription } from "../captions/useAutoCaptionController";
 import type { useEditorExportController } from "../export/useEditorExportController";
 import type { useVideoEditorPresets } from "../presets/useVideoEditorPresets";
 import type { useEditorProjectController } from "../project/useEditorProjectController";
@@ -158,12 +159,36 @@ export function useEditorAgent({
 								reviewId: request.conversationId,
 								attemptId: crypto.randomUUID(),
 							};
-							await window.electronAPI.agentCheckpoint({
-								...attempt,
-								op: "save",
-								label: "Before agent edits",
-								snapshot: baseline,
-							});
+							const save = () =>
+								window.electronAPI.agentCheckpoint({
+									...attempt,
+									op: "save",
+									label: "Before agent edits",
+									snapshot: baseline,
+								});
+							const settle = async (keep: boolean) => {
+								await window.electronAPI.agentCheckpoint({
+									...attempt,
+									op: keep ? "accept_attempt" : "discard_attempt",
+								});
+								if (keep) baselines.current.add(key);
+							};
+							// Transcription replies immediately. Wait for nonempty speech before
+							// taking a baseline, then recheck job identity after the save.
+							if (e.action === "captions" && e.op === "transcribe") {
+								return runEdit(async (apply) => {
+									await save();
+
+									let committed = false;
+									try {
+										committed = apply();
+										return committed;
+									} finally {
+										await settle(committed);
+									}
+								});
+							}
+							await save();
 							let keep = false;
 							try {
 								if (!stillCurrent())
@@ -182,17 +207,13 @@ export function useEditorAgent({
 									if (current.current !== revision) keep = true;
 								}
 							} finally {
-								await window.electronAPI.agentCheckpoint({
-									...attempt,
-									op: keep ? "accept_attempt" : "discard_attempt",
-								});
-								if (keep) baselines.current.add(key);
+								await settle(keep);
 							}
 						}
 					}
 				}
 				return runEdit();
-				async function runEdit() {
+				async function runEdit(commitTranscription?: CommitTranscription) {
 					if (e.action === "batch")
 						return agentBatch(
 							{ t, editing, motion, nextLayer, addVideo, stillCurrent },
@@ -208,7 +229,13 @@ export function useEditorAgent({
 						);
 					if (e.action === "captions")
 						return agentCaptions(
-							{ t, autoCaptionController: controller.autoCaption, revision, current },
+							{
+								t,
+								autoCaptionController: controller.autoCaption,
+								revision,
+								current,
+								commitTranscription,
+							},
 							e,
 						);
 					const commands = editing.clipCommands;
@@ -363,10 +390,12 @@ export function useEditorAgent({
 						case "split":
 							if (
 								!Number.isInteger(e.atMs) ||
-								!clips.some((c) => c.startMs < e.atMs && e.atMs < c.endMs)
+								!flushSync(() => commands.handleClipSplit(e.atMs))
 							)
-								return { error: "Split inside a clip." };
-							return apply(() => commands.handleClipSplit(e.atMs));
+								return {
+									error: "Split inside a clip and leave source footage on both sides.",
+								};
+							return { applied: e.action };
 						case "mute":
 						case "delete_clip":
 						case "trim": {
@@ -392,12 +421,16 @@ export function useEditorAgent({
 								)
 							)
 								return { error: "Trim must be inside the clip." };
-							return apply(() =>
-								commands.handleClipSpanChange(e.id, {
-									start: e.startMs,
-									end: e.endMs,
-								}),
-							);
+							if (
+								!flushSync(() =>
+									commands.handleClipSpanChange(e.id, {
+										start: e.startMs,
+										end: e.endMs,
+									}),
+								)
+							)
+								return { error: "Trim must retain source footage." };
+							return { applied: e.action };
 						}
 						case "auto_zoom": {
 							const result = buildInteractionZoomSuggestions({

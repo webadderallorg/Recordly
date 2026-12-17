@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({
 	app: { isPackaged: false, getPath: () => "/recordly-user", getAppPath: () => "/recordly" },
-	ipcMain: { handle: vi.fn() },
+	ipcMain: { handle: vi.fn(), on: vi.fn() },
 	BrowserWindow: {},
 	dialog: { showSaveDialog: mocks.saveDialog },
 	shell: {},

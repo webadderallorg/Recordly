@@ -335,7 +335,13 @@ it("clears completed transcription only after a successful restore in the same p
 	test.complete({ success: true, cues });
 	await vi.waitFor(() => expect(test.render().getTranscriptionStatus().status).toBe("completed"));
 	window.electronAPI.agentCheckpoint = vi.fn().mockResolvedValue({});
-	const applyLoadedProject = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+	const applyLoadedProject = vi
+		.fn()
+		.mockResolvedValueOnce(false)
+		.mockImplementationOnce(async (_data, _path, _current, _restore, reset) => {
+			reset();
+			return true;
+		});
 	const restore = () =>
 		agentWorkflow(
 			{
@@ -351,4 +357,37 @@ it("clears completed transcription only after a successful restore in the same p
 	expect(test.render().getTranscriptionStatus().status).toBe("completed");
 	expect(await restore()).toMatchObject({ restored: "start" });
 	expect(test.render().getTranscriptionStatus().status).toBe("idle");
+});
+
+it("does not take a checkpoint for silent speech and rechecks freshness after saving", async () => {
+	const test = setup();
+	let current = true;
+	const checkpoint = vi.fn(async (apply: () => boolean) => {
+		current = false;
+		return apply();
+	});
+	test.render().startAgentTranscription(() => current, checkpoint);
+	test.complete({ success: true, cues: [] });
+	await vi.waitFor(() => expect(test.render().getTranscriptionStatus().status).toBe("no_speech"));
+	expect(checkpoint).not.toHaveBeenCalled();
+	test.render().startAgentTranscription(() => current, checkpoint);
+	test.complete({ success: true, cues });
+	await vi.waitFor(() => expect(test.render().getTranscriptionStatus().status).toBe("stale"));
+	expect(checkpoint).toHaveReturned();
+	expect(test.params.setAutoCaptions).not.toHaveBeenCalled();
+});
+
+it("invalidates the pre-restore job before applying cues and leaves newer jobs intact", async () => {
+	const test = setup();
+	test.render().startAgentTranscription(() => true);
+	const reset = test.render().captureTranscriptionReset();
+	reset();
+	test.complete({ success: true, cues });
+	await vi.waitFor(() => expect(test.params.setIsGeneratingCaptions).toHaveBeenCalledWith(false));
+	expect(test.params.setAutoCaptions).not.toHaveBeenCalled();
+	test.render().startAgentTranscription(() => true);
+	reset();
+	test.complete({ success: true, cues });
+	await vi.waitFor(() => expect(test.render().getTranscriptionStatus().status).toBe("completed"));
+	expect(test.params.setAutoCaptions).toHaveBeenCalledTimes(1);
 });

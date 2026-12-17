@@ -1,6 +1,8 @@
 import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { basename } from "node:path";
+export class FileReplacedError extends Error {}
+
 // Windows lacks O_NOFOLLOW. Check the directory entry before opening, then
 // confirm the opened handle still refers to that regular file on every OS.
 export async function openLocalFile(path) {
@@ -14,7 +16,7 @@ export async function openLocalFile(path) {
 	try {
 		const actual = await handle.stat();
 		if (!actual.isFile() || entry.ino !== actual.ino || entry.dev !== actual.dev)
-			throw Error("File replaced");
+			throw new FileReplacedError("File replaced");
 		return handle;
 	} catch (error) {
 		await handle.close();
