@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 	saveRecent: vi.fn(),
 	unlink: vi.fn(),
 	rm: vi.fn(),
+	readdir: vi.fn(),
 	stat: vi.fn(),
 	readFile: vi.fn(),
 	create: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("node:fs/promises", () => ({
 	unlink: mocks.unlink,
 	lstat: vi.fn().mockRejectedValue({ code: "ENOENT" }),
 	default: {
+		readdir: mocks.readdir,
 		stat: mocks.stat,
 		readFile: mocks.readFile,
 		realpath: vi.fn(async (value: string) => value),
@@ -103,6 +105,7 @@ function deferred<T>() {
 }
 beforeEach(() => {
 	vi.clearAllMocks();
+	mocks.readdir.mockResolvedValue([]);
 	mocks.stat.mockReset().mockRejectedValue({ code: "ENOENT" });
 	mocks.readFile.mockReset();
 	mocks.unlink.mockResolvedValue(undefined);
@@ -181,12 +184,13 @@ it("rejects a primary collision even without a checkpoint sidecar", async () => 
 	);
 	expect(result.success).toBe(false);
 	expect(result.message).toContain("inspect both projects");
+	expect(mocks.rm).not.toHaveBeenCalled();
 	expect(mocks.exclusive).toHaveBeenCalledExactlyOnceWith(savedProjectPath, expect.any(String));
 	expect(mocks.write).not.toHaveBeenCalled();
 	expect(mocks.unlink).not.toHaveBeenCalled();
 });
 it("does not write a same-ID copy with independent checkpoint history", async () => {
-	mocks.stat.mockResolvedValue({});
+	mocks.exclusive.mockRejectedValueOnce(Object.assign(Error("exists"), { code: "EEXIST" }));
 	mocks.readFile.mockResolvedValue(JSON.stringify(project));
 	const result = await handlers.get("save-project-file-named")!(
 		event,
@@ -199,6 +203,21 @@ it("does not write a same-ID copy with independent checkpoint history", async ()
 	expect(mocks.write).not.toHaveBeenCalled();
 	expect(mocks.unlink).not.toHaveBeenCalled();
 });
+it("detaches an orphan checkpoint only after claiming a vacant name", async () => {
+	const result = await handlers.get("save-project-file-named")!(
+		event,
+		project,
+		"Saved",
+		null,
+		"rename",
+	);
+	expect(result.success).toBe(true);
+	expect(mocks.rm).toHaveBeenCalledWith(savedProjectPath + ".backup.checkpoint-id", {
+		force: true,
+	});
+	expect(mocks.exclusive).toHaveBeenCalledBefore(mocks.rm);
+});
+
 it("adopts a renamed project when retiring its previous history entry fails", async () => {
 	mocks.saveRecent.mockRejectedValueOnce(new Error("History unavailable"));
 	const result = await handlers.get("save-project-file-named")!(
@@ -368,4 +387,39 @@ it("counts a newly protected source once when another media deletion fails", asy
 		sourcesKept: ["/video/already-protected.mp4", protectedSource, failedSource],
 	});
 	expect(mocks.trashSources).toHaveBeenCalledExactlyOnceWith([failedSource]);
+});
+
+it("keeps source media while an MCP copy is publishing after Trash", async () => {
+	const source = "/recordings/take.mp4";
+	mocks.prepareDeletion.mockResolvedValue({
+		preservedSources: [],
+		sourceOwners: { [source]: [projectAPath] },
+	});
+	mocks.trashProjects.mockResolvedValue({ deleted: [projectAPath], errors: [] });
+	mocks.readdir.mockResolvedValueOnce([
+		`.recordly-write-${process.pid}-a24e2910-4dc8-417a-947b-c4e8ef7813d2.tmp`,
+	]);
+	const result = await handlers.get("trash-project-files")!(event, [projectAPath], {
+		includeSources: true,
+	});
+	expect(result).toMatchObject({
+		success: false,
+		deleted: [projectAPath],
+		sourcesKept: [source],
+	});
+	expect(mocks.trashSources).not.toHaveBeenCalled();
+});
+
+it("rolls back the new name if orphan cleanup fails", async () => {
+	mocks.rm.mockRejectedValueOnce(new Error("unavailable"));
+	const result = await handlers.get("save-project-file-named")!(
+		event,
+		project,
+		"Saved",
+		null,
+		"rename",
+	);
+	expect(result.success).toBe(false);
+	expect(mocks.unlink).toHaveBeenCalledExactlyOnceWith(savedProjectPath);
+	expect(currentProjectPath).toBe(projectAPath);
 });

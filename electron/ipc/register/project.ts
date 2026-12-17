@@ -80,6 +80,22 @@ import {
 	parseJsonWithByteOrderMark,
 } from "../utils";
 
+// MCP saveCopy keeps a staging file from before source revalidation through
+// publication. After Trash, new copies cannot revalidate a deleted original.
+// A completed copy will be visible to the reference scan that follows.
+async function checkPendingProjectWrites() {
+	for (const name of await fs.readdir(await getProjectsDir())) {
+		const match = /^\.recordly-write-([1-9]\d{0,9})-[a-f0-9-]{36}\.tmp$/.exec(name);
+		if (!match) continue;
+		try {
+			process.kill(Number(match[1]), 0); // Existence probe only. Ignore crashed writers.
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ESRCH") continue;
+		}
+		throw new Error("A project is being saved. Source files were kept.");
+	}
+}
+
 function libraryDeletionDependencies(protectedSources: unknown = []) {
 	if (
 		!Array.isArray(protectedSources) ||
@@ -444,6 +460,7 @@ export function registerProjectHandlers() {
 				paths.some((file) => typeof file !== "string")
 			)
 				throw new Error("Invalid source file selection");
+			await checkPendingProjectWrites();
 			const protectedReferences = await protectedLibrarySources(
 				libraryDeletionDependencies(protectedSources),
 			);
@@ -762,15 +779,19 @@ export function registerProjectHandlers() {
 								"That name is already in use. If a rename was interrupted, inspect both projects and their checkpoints before removing either one.",
 						};
 						try {
-							await fs.stat(await checkpointScopePath(targetProjectPath));
-							return conflict;
-						} catch (error) {
-							if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-						}
-						try {
 							await createProjectFileExclusively(targetProjectPath, contents);
 						} catch (error) {
 							if ((error as NodeJS.ErrnoException).code === "EEXIST") return conflict;
+							throw error;
+						}
+						// Only exclusive creation proves there was no live destination.
+						// As in Library Rename, detach an orphan key, never its snapshots.
+						try {
+							await fs.rm(await checkpointScopePath(targetProjectPath), {
+								force: true,
+							});
+						} catch (error) {
+							await fs.unlink(targetProjectPath);
 							throw error;
 						}
 					} else {
@@ -980,10 +1001,8 @@ export function registerProjectHandlers() {
 				if (plan && result.deleted.length && !result.errors.length) {
 					try {
 						// Re-read remaining projects/recovery copies after Trash, before touching media.
-						const protectedSources = await protectedLibrarySources(
-							deps,
-							new Set(result.deleted),
-						);
+						await checkPendingProjectWrites();
+						const protectedSources = await protectedLibrarySources(deps);
 						const { removable, kept } = removableLibrarySources(
 							plan.sourceOwners,
 							result.deleted,

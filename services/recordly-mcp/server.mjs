@@ -169,12 +169,14 @@ function edit(editor, patch) {
 		}
 	}
 }
-async function saveCopy(project, title, projectId = randomUUID()) {
+async function saveCopy(project, title, { projectId = randomUUID(), source } = {}) {
 	project.projectId = projectId;
 	delete project.history; // Undo/redo belongs to the original revision.
 	const data = JSON.stringify(project, null, 2);
 	if (Buffer.byteLength(data) > limit) throw new ProjectError("Result exceeds 32 MiB");
-	const temp = path.join(root, "." + randomUUID() + ".tmp");
+	// Electron checks these staging files after trashing the original and
+	// before scanning for remaining owners. Revalidate while the marker exists.
+	const temp = path.join(root, ".recordly-write-" + process.pid + "-" + randomUUID() + ".tmp");
 	const file = await open(temp, "wx", 0o600);
 	try {
 		try {
@@ -183,6 +185,8 @@ async function saveCopy(project, title, projectId = randomUUID()) {
 		} finally {
 			await file.close();
 		}
+		if (source && (await read(source.name)).revision !== source.revision)
+			throw new ProjectError("Project changed. Inspect the latest revision first.");
 		const destination = path.join(root, title + ".recordly");
 		try {
 			await link(temp, destination);
@@ -331,7 +335,7 @@ tool(
 		...inputs,
 		title,
 	},
-	async (args) => saveCopy(await prepare(args), args.title),
+	async (args) => saveCopy(await prepare(args), args.title, { source: args }),
 	false,
 );
 const create = (videoPath, endMs, title, webcam, { timedPointer = false, projectId } = {}) =>
@@ -351,7 +355,7 @@ const create = (videoPath, endMs, title, webcam, { timedPointer = false, project
 			},
 		},
 		title,
-		projectId,
+		{ projectId },
 	);
 if (media) {
 	tool(
@@ -366,7 +370,7 @@ if (media) {
 				project: source.project,
 				points: args.targets,
 				media,
-				save: (p) => saveCopy(p, args.title),
+				save: (p) => saveCopy(p, args.title, { source: args }),
 				ProjectError,
 			});
 			const estimatedReleases = args.targets.filter(
