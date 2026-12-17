@@ -358,6 +358,7 @@ export function ProjectCard({
 									{!entry.rawSource && (
 										<Dropdown.Item
 											id="share"
+											isDisabled={share === null}
 											onAction={() =>
 												void run(async () => {
 													if (shareUrl && !staleShare)

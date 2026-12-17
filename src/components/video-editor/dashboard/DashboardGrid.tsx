@@ -28,9 +28,25 @@ function useProjectShares(enabled: boolean, accountId?: string) {
 	// at that point can stall the renderer behind media work in Electron.
 	useLayoutEffect(() => {
 		if (!enabled) return;
-		const refresh = () => setSnapshot({ accountId, lookup: getProjectShareLookup(accountId) });
+		let retry: ReturnType<typeof setTimeout> | undefined;
+		let delay = 1000;
+		const refresh = () => {
+			clearTimeout(retry);
+			const lookup = getProjectShareLookup(accountId);
+			setSnapshot({ accountId, lookup });
+			if (lookup) {
+				delay = 1000;
+				return;
+			}
+			retry = setTimeout(refresh, delay);
+			delay = Math.min(delay * 2, 30000);
+		};
 		refresh();
-		return subscribeProjectShareChanges(refresh);
+		const unsubscribe = subscribeProjectShareChanges(refresh);
+		return () => {
+			clearTimeout(retry);
+			unsubscribe();
+		};
 	}, [enabled, accountId]);
 	return enabled && snapshot?.accountId === accountId ? snapshot?.lookup : undefined;
 }
@@ -273,7 +289,7 @@ export function DashboardGrid({
 						{visible.map((entry) => (
 							<ProjectCard
 								key={entry.path}
-								share={getShare?.(entry.path)}
+								share={getShare ? getShare(entry.path) : null}
 								onDelete={() => void deleteEntries([entry.path])}
 								{...{
 									accountLabel,
