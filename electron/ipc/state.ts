@@ -182,6 +182,11 @@ let retainedEditor: { frame: Electron.WebFrameMain; path: string } | undefined;
 export function retainEditorSavePath(frame: Electron.WebFrameMain, path: string) {
 	retainedEditor = { frame, path };
 }
+export function anotherEditorRetainedProject(frame: Electron.WebFrameMain | null) {
+	return Boolean(
+		retainedEditor && !retainedEditor.frame.detached && retainedEditor.frame !== frame,
+	);
+}
 export function canSaveRetainedProject(frame: Electron.WebFrameMain | null, path: string) {
 	return Boolean(frame && retainedEditor?.frame === frame && retainedEditor.path === path);
 }
@@ -196,8 +201,10 @@ export function setCurrentVideoPath(v: string | null) {
 	currentProjectContextVersion++;
 	currentVideoPath = v;
 }
-export function setCurrentRecordingSession(v: RecordingSessionData | null) {
-	if (currentRecordingSession !== v) currentProjectContextVersion++;
+export function setCurrentRecordingSession(v: RecordingSessionData | null, supplemental = false) {
+	// Updating a sidecar for the current video does not start a project load.
+	if (currentRecordingSession !== v && !(supplemental && v && v.videoPath === currentVideoPath))
+		currentProjectContextVersion++;
 	currentRecordingSession = v;
 }
 

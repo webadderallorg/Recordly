@@ -51,6 +51,7 @@ import { discardRecordingImport, importRecording } from "../recording/importReco
 import { listRecordings, setRecordingsRemoved, trashRecordingSources } from "../recording/library";
 import { getRecordingThumbnail } from "../recording/thumbnail";
 import {
+	anotherEditorRetainedProject,
 	canSaveRetainedProject,
 	currentProjectContextVersion,
 	currentProjectPath,
@@ -609,6 +610,11 @@ export function registerProjectHandlers() {
 			existingProjectPath?: string,
 			thumbnailDataUrl?: string | null,
 		) => {
+			if (anotherEditorRetainedProject(event.senderFrame))
+				return {
+					success: false,
+					message: "Save from the editor that kept this project open.",
+				};
 			const saveContextVersion = currentProjectContextVersion;
 			try {
 				const preparedProject = ensureProjectDataHasProjectId(projectData);
@@ -701,12 +707,17 @@ export function registerProjectHandlers() {
 	handle(
 		"save-project-file-named",
 		async (
-			_,
+			event,
 			projectData: unknown,
 			projectName: string,
 			thumbnailDataUrl?: string | null,
 			mode?: unknown,
 		) => {
+			if (anotherEditorRetainedProject(event.senderFrame))
+				return {
+					success: false,
+					message: "Save from the editor that kept this project open.",
+				};
 			const saveContextVersion = currentProjectContextVersion;
 			const sourceProjectPath = currentProjectPath;
 			try {
@@ -1272,7 +1283,7 @@ export function registerProjectHandlers() {
 				setCurrentVideoPath(normalizedVideoPath);
 				if (!options?.preserveProjectPath) setCurrentProjectPath(null);
 			}
-			setCurrentRecordingSession(nextSession);
+			setCurrentRecordingSession(nextSession, options?.supplemental);
 			// Enqueue the manifest before any asynchronous approval can let a
 			// later removal overtake this update.
 			await persistRecordingSessionManifest(nextSession);

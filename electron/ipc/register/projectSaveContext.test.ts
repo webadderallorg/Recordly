@@ -348,6 +348,18 @@ it("restores a retained external save path only for the editor blocked from relo
 		success: true,
 	});
 	expect(currentProjectPath).toBe(external);
+	expect(await save({ senderFrame: {} }, project, "Retained", external)).toMatchObject({
+		success: false,
+	});
+	expect(
+		await handlers.get("save-project-file-named")!(
+			{ senderFrame: {} },
+			project,
+			"Other",
+			null,
+			"rename",
+		),
+	).toMatchObject({ success: false });
 	// Native recording finalization can clear the global path after an autosave.
 	setCurrentProjectPath(null);
 	expect(await save({ senderFrame: frame }, project, "Retained", external)).toMatchObject({
@@ -358,4 +370,23 @@ it("restores a retained external save path only for the editor blocked from relo
 	expect(await save({ senderFrame: frame }, project, "Retained", external)).toMatchObject({
 		success: false,
 	});
+});
+
+it("completes a rename across a supplemental webcam update for the same video", async () => {
+	setCurrentVideoPath(project.videoPath);
+	const writing = deferred<void>();
+	mocks.write.mockReturnValueOnce(writing.promise);
+	const saving = handlers.get("save-project-file-named")!(
+		event,
+		project,
+		"Saved",
+		null,
+		"rename",
+	);
+	await vi.waitFor(() => expect(mocks.write).toHaveBeenCalled());
+	setCurrentRecordingSession({ videoPath: project.videoPath, webcamPath: "/new.webm" }, true);
+	writing.resolve();
+	expect(await saving).toMatchObject({ success: true });
+	expect(currentProjectPath).toBe(savedProjectPath);
+	expect(mocks.unlink).toHaveBeenCalledWith(projectAPath);
 });
