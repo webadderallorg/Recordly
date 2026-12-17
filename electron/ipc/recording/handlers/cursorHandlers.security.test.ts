@@ -37,6 +37,8 @@ vi.mock("../../../trustedRenderer", () => ({
 }));
 
 vi.mock("../../cursor/telemetry", () => ({
+	isRecordingMarkerSample: (sample: { interactionType?: string }) =>
+		sample.interactionType === "manual-zoom" || sample.interactionType === "mistake-marker",
 	normalizeCursorTelemetrySamples: mocks.normalizeCursorTelemetrySamples,
 	pauseCursorCaptureAtBoundary: mocks.pauseCursorCaptureAtBoundary,
 	resumeCursorCapture: mocks.resumeCursorCapture,
@@ -127,6 +129,19 @@ describe("cursorHandlers IPC security and validation", () => {
 			samples: [{ timeMs: 10, cx: 0.5, cy: 0.5 }],
 		});
 		expect(mocks.readFile).toHaveBeenCalledWith("/tmp/recording.mp4.cursor.json", "utf-8");
+
+		mocks.readFile.mockResolvedValueOnce(
+			JSON.stringify([
+				{ timeMs: 10, cx: 0.5, cy: 0.5 },
+				{ timeMs: 20, cx: 0.5, cy: 0.5, interactionType: "mistake-marker" },
+			]),
+		);
+		await expect(invoke("get-cursor-telemetry", trustedEvent)).resolves.toEqual({
+			success: true,
+			samples: [{ timeMs: 10, cx: 0.5, cy: 0.5 }],
+			recordingZoomMarkers: [],
+			recordingMistakeMarkers: [{ timeMs: 20 }],
+		});
 
 		mocks.writeCursorTelemetry.mockResolvedValueOnce([]);
 		await expect(invoke("set-cursor-telemetry", trustedEvent, undefined, [])).resolves.toEqual({

@@ -87,6 +87,8 @@ Recordly uses cursor activity to suggest where to zoom in. Drag a zoom on the ti
 
 You can also mark a spot while recording. Point at it and press **⌘ + Option + Z** on macOS or **Ctrl + Alt + Z** on Windows and Linux.
 
+Made a mistake while recording? Press **⌘ + Option + X** on macOS or **Ctrl + Alt + X** on Windows and Linux. The editor then suggests cutting the few seconds before the mark. (Not available yet when recording through the Wayland system picker on Linux.)
+
 ### Cursor effects
 
 Adjust the cursor’s size and smooth out shaky movements. The cursor keeps the same size on screen when the video zooms in; lower **Keep cursor size constant** in Advanced cursor settings if you’d rather it scale with the zoom. Add motion blur, a slight sway or a bounce on click. For looping GIFs, enable **Loop cursor** to bring the pointer back to its starting position at the end of the clip.
