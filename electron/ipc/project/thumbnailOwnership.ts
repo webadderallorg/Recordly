@@ -15,7 +15,7 @@ export function projectPreviewRevision(stats: Stats) {
 }
 
 /** A process-local queue cannot cover other Recordly instances or the startup sweep.
- * Lock the stable cache name (the file itself is atomically replaced). Sort rename pairs.
+ * Lock the stable cache name (the file itself is atomically replaced).
  */
 export async function withThumbnailLocks<T>(
 	files: string[],

@@ -837,7 +837,6 @@ describe("local media path policy", () => {
 	it.each([
 		"managed PNG",
 		"legacy PNG",
-		"managed WebP",
 	])("keeps a %s preview readable after renaming a project", async (kind) => {
 		const manager = await import("./manager");
 		const { renameLibraryProject } = await import("./renameLibraryProject");
@@ -848,32 +847,81 @@ describe("local media path policy", () => {
 			source,
 			JSON.stringify({ version: 1, videoPath: "video.mp4", editor: {} }),
 		);
-		const png = `data:image/png;base64,${pngThumbnail().toString("base64")}`;
-		const webp = `data:image/webp;base64,${webpThumbnail().toString("base64")}`;
-		const isWebp = kind === "managed WebP";
-		const managed = await manager.saveProjectThumbnail(source, isWebp ? webp : png);
+		const managed = await manager.saveProjectThumbnail(
+			source,
+			`data:image/png;base64,${pngThumbnail().toString("base64")}`,
+		);
 		if (kind === "legacy PNG")
 			await fs.rename(managed!, manager.getLegacyProjectThumbnailPath(source));
 		// A leftover WebP for the new name must not shadow the relocated PNG.
-		const orphan = await manager.saveProjectThumbnail(target, isWebp ? png : webp);
+		await manager.saveProjectThumbnail(
+			target,
+			`data:image/webp;base64,${webpThumbnail().toString("base64")}`,
+		);
 
-		await renameLibraryProject(source, "Renamed", [source], async (file) => [
-			{ kind: "preview", paths: await manager.getProjectThumbnailPaths(file) },
-		]);
+		await renameLibraryProject(
+			source,
+			"Renamed",
+			[source],
+			() => [],
+			manager.getProjectThumbnailPaths,
+		);
+		expect((await manager.buildProjectLibraryEntry(target, projects))?.thumbnailPath).toBe(
+			await manager.getProjectThumbnailPath(target),
+		);
+	});
 
-		const entry = await manager.buildProjectLibraryEntry(target, projects);
-		const expected = isWebp
-			? (await manager.getProjectThumbnailPaths(target))[0]
-			: await manager.getProjectThumbnailPath(target);
-		expect(entry?.thumbnailPath).toBe(expected);
-		await expect(fs.access(orphan!)).rejects.toMatchObject({ code: "ENOENT" });
-		await expect(fs.access(`${orphan}.owner`)).rejects.toMatchObject({ code: "ENOENT" });
-		if (isWebp) {
-			await expect(fs.access(`${managed}.owner`)).rejects.toMatchObject({ code: "ENOENT" });
-			await fs.unlink(target);
-			await manager.pruneOrphanProjectThumbnails();
-			await expect(fs.access(expected)).rejects.toMatchObject({ code: "ENOENT" });
+	it("renames with both WebP keys locked and lets Home regenerate the target preview", async () => {
+		vi.doMock("../../mediaServer", () => ({
+			getMediaServerBaseUrl: () => "http://127.0.0.1:1234",
+			buildMediaUrl: (_base: string, file: string) => file,
+		}));
+		const { lock } = await import("proper-lockfile");
+		const manager = await import("./manager");
+		const { renameLibraryProject } = await import("./renameLibraryProject");
+		const projects = await manager.getProjectsDir();
+		const source = path.join(projects, "Original.recordly");
+		const target = path.join(projects, "Renamed.recordly");
+		const videoPath = path.join(tempRoot, "video.mp4");
+		const project = JSON.stringify({ version: 1, videoPath, editor: {} });
+		await fs.writeFile(videoPath, "video");
+		await fs.writeFile(source, project);
+		const data = `data:image/webp;base64,${webpThumbnail().toString("base64")}`;
+		const [sourceWebp] = await manager.getProjectThumbnailPaths(source);
+		const [targetWebp] = await manager.getProjectThumbnailPaths(target);
+		await manager.saveProjectThumbnail(source, data);
+		const unlockSource = await lock(sourceWebp, { realpath: false });
+		const unlockTarget = await lock(targetWebp, { realpath: false });
+		try {
+			await expect(
+				renameLibraryProject(
+					source,
+					"Renamed",
+					[source],
+					() => [],
+					manager.getProjectThumbnailPaths,
+				),
+			).resolves.toBe(target);
+			await expect(fs.readFile(target, "utf8")).resolves.toBe(project);
+			await expect(fs.stat(source)).rejects.toMatchObject({ code: "ENOENT" });
+			await expect(fs.stat(targetWebp)).rejects.toMatchObject({ code: "ENOENT" });
+			await expect(fs.stat(targetWebp + ".owner")).rejects.toMatchObject({ code: "ENOENT" });
+			// Rename did not circumvent the lock to retire the previous WebP.
+			await expect(fs.access(sourceWebp + ".owner")).resolves.toBeUndefined();
+		} finally {
+			await unlockTarget();
+			await unlockSource();
 		}
+		await expect.poll(async () => fs.stat(sourceWebp + ".owner").catch(() => null)).toBeNull();
+		const entry = await manager.buildProjectLibraryEntry(target, projects);
+		expect(entry?.thumbnailPath).toBeNull();
+		const preview = await manager.readProjectPreview(target);
+		await expect(manager.cacheProjectThumbnail(target, preview.revision!, data)).resolves.toBe(
+			targetWebp,
+		);
+		expect((await manager.buildProjectLibraryEntry(target, projects))?.thumbnailPath).toBe(
+			targetWebp,
+		);
 	});
 
 	it("preserves an existing project thumbnail when no replacement is provided", async () => {

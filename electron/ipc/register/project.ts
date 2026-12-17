@@ -319,10 +319,8 @@ export function registerProjectHandlers() {
 				source,
 				name,
 				entries.entries.map((entry) => entry.path),
-				async (value) => [
-					{ paths: await getProjectThumbnailPaths(value), kind: "preview" },
-					await getProjectBackupPaths(value),
-				],
+				async (value) => [await getProjectBackupPaths(value)],
+				getProjectThumbnailPaths,
 			);
 			if (currentProjectPath && normalizePath(currentProjectPath) === normalizePath(source))
 				setCurrentProjectPath(target);
