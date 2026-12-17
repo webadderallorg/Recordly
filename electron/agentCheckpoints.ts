@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { link, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, link, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CheckpointRequest } from "../src/shared/editorAgent";
 
 // Reserve the review ID before publishing. A disconnected caller can still be
 // completing its write when a retry arrives, so serialize publication and cleanup.
 const writes = new Map<string, Promise<unknown>>();
-const provisional = new Map<string, Set<string>>();
+
 export async function checkpoint(dir: string, request: CheckpointRequest) {
 	if (request.op === "list" || request.op === "restore" || !request.reviewId)
 		return runCheckpoint(dir, request);
@@ -49,17 +49,18 @@ async function runCheckpoint(dir: string, request: CheckpointRequest) {
 		if (!/^[a-f0-9-]{36}$/.test(request.reviewId) || !/^[a-f0-9-]{36}$/.test(request.attemptId))
 			throw Error("Invalid review attempt");
 		const file = path.join(folder, request.reviewId + ".json");
-		const owners = provisional.get(file);
-		if (!owners?.has(request.attemptId)) return;
-		if (request.op === "discard_attempt") {
-			if (owners.size > 1) {
-				owners.delete(request.attemptId);
-				return;
+		const pending = file + "." + request.attemptId + ".pending";
+		if (request.op === "accept_attempt") {
+			try {
+				await link(pending, file);
+			} catch (error) {
+				const code = (error as NodeJS.ErrnoException).code;
+				// A retry after a lost reply may already have published and cleaned up.
+				if (code === "ENOENT") await access(file);
+				else if (code !== "EEXIST") throw error;
 			}
-			// Preserve ownership if unlink fails so cleanup can be retried.
-			await rm(file, { force: true });
 		}
-		provisional.delete(file);
+		await rm(pending, { force: true });
 		return;
 	}
 	if (request.op !== "save" || !request.snapshot) throw Error("Invalid checkpoint");
@@ -75,18 +76,20 @@ async function runCheckpoint(dir: string, request: CheckpointRequest) {
 	const tmp = path.join(folder, randomUUID() + ".tmp");
 	try {
 		await writeFile(tmp, data, { flag: "wx", mode: 0o600 });
-		try {
-			const file = path.join(folder, checkpointId + ".json");
-			await link(tmp, file);
-			if (request.attemptId && request.reviewId)
-				provisional.set(file, new Set([request.attemptId]));
-		} catch (error) {
-			if (!request.reviewId || (error as NodeJS.ErrnoException).code !== "EEXIST")
-				throw error;
-			// Only an explicit checkpoint or an accepted edit makes a baseline permanent.
-			const file = path.join(folder, checkpointId + ".json");
-			if (request.attemptId) provisional.get(file)?.add(request.attemptId);
-			else provisional.delete(file);
+		const file = path.join(folder, checkpointId + ".json");
+		// Each automatic edit owns a private candidate. A failed discard or a
+		// crash cannot expose it to list/restore or to a later edit's acceptance.
+		if (request.attemptId !== undefined) {
+			if (!request.reviewId || !/^[a-f0-9-]{36}$/.test(request.attemptId))
+				throw Error("Invalid review attempt");
+			await link(tmp, file + "." + request.attemptId + ".pending");
+		} else {
+			try {
+				await link(tmp, file);
+			} catch (error) {
+				if (!request.reviewId || (error as NodeJS.ErrnoException).code !== "EEXIST")
+					throw error;
+			}
 		}
 	} finally {
 		await rm(tmp, { force: true }).catch((error) =>

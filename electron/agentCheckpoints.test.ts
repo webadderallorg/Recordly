@@ -90,9 +90,9 @@ it.each([
 			checkpoint(dir, { ...save, attemptId: retryId }),
 			checkpoint(dir, discard),
 		]);
-		expect(
-			await checkpoint(dir, { project: save.project, op: "restore", id: reviewId }),
-		).toEqual(save.snapshot);
+		await expect(
+			checkpoint(dir, { project: save.project, op: "restore", id: reviewId }),
+		).rejects.toThrow();
 		await checkpoint(dir, { ...discard, op, attemptId: retryId });
 		await checkpoint(dir, discard);
 		expect(await checkpoint(dir, { project: save.project, op: "list" })).toHaveLength(
@@ -109,15 +109,31 @@ it("can retry a failed discard without losing ownership", async () => {
 		const attempt = { project: "test", reviewId: randomUUID(), attemptId: randomUUID() };
 		await checkpoint(dir, { ...attempt, op: "save", label: "a", snapshot: { padding: 1 } });
 		const folder = join(dir, "checkpoints", (await readdir(join(dir, "checkpoints")))[0]);
-		const file = join(folder, attempt.reviewId + ".json");
+		const file = join(folder, attempt.reviewId + ".json." + attempt.attemptId + ".pending");
 		await rename(file, join(folder, "moved"));
 		await mkdir(file);
 		const discard = { ...attempt, op: "discard_attempt" as const };
 		await expect(checkpoint(dir, discard)).rejects.toThrow();
+		expect(await checkpoint(dir, { project: attempt.project, op: "list" })).toEqual([]);
+		const later = { ...attempt, attemptId: randomUUID() };
+		await checkpoint(dir, {
+			...later,
+			op: "save",
+			label: "after manual edit",
+			snapshot: { padding: 7 },
+		});
+		await checkpoint(dir, { ...later, op: "accept_attempt" });
+		await checkpoint(dir, { ...later, op: "accept_attempt" });
 		await rm(file, { recursive: true });
 		await rename(join(folder, "moved"), file);
 		await checkpoint(dir, discard);
-		expect(await checkpoint(dir, { project: attempt.project, op: "list" })).toEqual([]);
+		expect(
+			await checkpoint(dir, {
+				project: attempt.project,
+				op: "restore",
+				id: attempt.reviewId,
+			}),
+		).toEqual({ padding: 7 });
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

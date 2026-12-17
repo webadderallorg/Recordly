@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
 import { BUILT_IN_WALLPAPERS } from "@/lib/wallpapers";
+import type { CheckpointRequest } from "@/shared/editorAgent";
 import type { CommitTranscription } from "../captions/useAutoCaptionController";
 import type { useEditorExportController } from "../export/useEditorExportController";
 import type { useVideoEditorPresets } from "../presets/useVideoEditorPresets";
@@ -16,6 +17,8 @@ import { changesProject, projectKey } from "./agentReview";
 import { agentTimeline, inspectAgentTimeline } from "./agentTimeline";
 import { agentWorkflow } from "./agentWorkflow";
 import type { useTimelineEditingController } from "./useTimelineEditingController";
+
+type Finalization = Extract<CheckpointRequest, { attemptId: string }>;
 
 interface Input {
 	controller: ReturnType<typeof useEditorProjectController>;
@@ -65,6 +68,7 @@ export function useEditorAgent({
 	const revision = useMemo(() => crypto.randomUUID(), [path, snapshot]);
 	const current = useRef<string | null>(null);
 	const baselines = useRef(new Set<string>());
+	const pendingFinalizations = useRef(new Set<Finalization>());
 	useLayoutEffect(() => {
 		current.current = ready && !busy ? revision : null;
 		return () => {
@@ -139,6 +143,29 @@ export function useEditorAgent({
 				if (request.kind === "export") return agentExport(request);
 				const e = request.edit;
 				const stillCurrent = () => current.current === revision && isActive();
+				// Retry only the finalization message, never the edit itself.
+				for (const pending of pendingFinalizations.current) {
+					const snapshot = controller.lifecycle.currentProjectSnapshot;
+					if (!snapshot || pending.project !== projectKey(path, snapshot)) continue;
+					try {
+						await window.electronAPI.agentCheckpoint(pending);
+						pendingFinalizations.current.delete(pending);
+						if (pending.op === "accept_attempt")
+							baselines.current.add(pending.project + pending.reviewId);
+					} catch {
+						if (
+							pending.reviewId === request.conversationId ||
+							(e.action === "workflow" &&
+								"reviewId" in e &&
+								pending.reviewId === e.reviewId)
+						)
+							return {
+								error: "Could not finalize the prior review checkpoint. Check storage and retry.",
+							};
+					}
+					if (!stillCurrent())
+						return { error: "Project changed during checkpoint. Inspect again." };
+				}
 				const automatic = request.conversationId && changesProject(e);
 				const createsCheckpoint =
 					e.action === "workflow" && ["save_checkpoint", "begin_review"].includes(e.op);
@@ -167,18 +194,18 @@ export function useEditorAgent({
 									snapshot: baseline,
 								});
 							const settle = async (keep: boolean) => {
-								const finalize = () =>
-									window.electronAPI.agentCheckpoint({
-										...attempt,
-										op: keep ? "accept_attempt" : "discard_attempt",
-									});
+								const message: Finalization = {
+									...attempt,
+									op: keep ? "accept_attempt" : "discard_attempt",
+								};
+								const finalize = () => window.electronAPI.agentCheckpoint(message);
 								// Finalization is idempotent for the same attempt. Never replay an edit
 								// or report a failed transcription after its captions have been applied.
 								try {
 									await finalize().catch(() => finalize());
 								} catch (error) {
 									console.warn("Could not finalize the review checkpoint", error);
-									// Leave the key uncached so a later edit can adopt the saved baseline.
+									pendingFinalizations.current.add(message);
 									return;
 								}
 								if (keep) baselines.current.add(key);

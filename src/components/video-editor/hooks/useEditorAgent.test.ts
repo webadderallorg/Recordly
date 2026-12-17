@@ -160,3 +160,26 @@ it.each([
 	expect(agentCheckpoint.mock.calls[1]).toEqual(agentCheckpoint.mock.calls[2]);
 	expect(warn).toHaveBeenCalledTimes(failures === 2 ? 1 : 0);
 });
+
+it("retries an abandoned discard before saving the next edit's baseline", async () => {
+	const { send, request, agentCheckpoint } = mountEditor("saved");
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+	agentCheckpoint
+		.mockResolvedValueOnce({})
+		.mockRejectedValueOnce(new Error("busy"))
+		.mockRejectedValueOnce(new Error("busy"));
+	await send(
+		{ ...request, edit: { action: "trim", id: "clip-1", startMs: 0, endMs: 1200 } },
+		() => true,
+	);
+	await send({ ...request, edit: { action: "radius", percent: 5 } }, () => true);
+	expect(agentCheckpoint.mock.calls.map(([call]) => call.op)).toEqual([
+		"save",
+		"discard_attempt",
+		"discard_attempt",
+		"discard_attempt",
+		"save",
+		"accept_attempt",
+	]);
+	expect(agentCheckpoint.mock.calls[1]).toEqual(agentCheckpoint.mock.calls[3]);
+});
