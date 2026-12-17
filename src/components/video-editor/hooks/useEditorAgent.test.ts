@@ -60,7 +60,7 @@ it("invalidates the final import guard if the agent disconnects during media pre
 	expect(result).toMatchObject({ error: expect.stringMatching(/cancelled/) });
 });
 
-function mountEditor(projectId?: string) {
+function mountEditor(projectId?: string, autoCaption = {}) {
 	let send!: EditorListener;
 	const revision = crypto.randomUUID();
 	vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(revision);
@@ -79,8 +79,8 @@ function mountEditor(projectId?: string) {
 		path: "/projects/demo.recordly",
 		ready: true,
 		open,
-		controller: { lifecycle: { currentProjectSnapshot: { projectId } } },
-		timeline: { clipRegions: [{ id: "clip-1", startMs: 0, endMs: 1000 }] },
+		controller: { autoCaption, lifecycle: { currentProjectSnapshot: { projectId } } },
+		timeline: { autoCaptions: [], clipRegions: [{ id: "clip-1", startMs: 0, endMs: 1000 }] },
 		editing: { clipCommands: {} },
 		motion: { setBorderRadius, borderRadius: 2 },
 	} as unknown as Parameters<typeof useEditorAgent>[0]);
@@ -134,4 +134,29 @@ it("stops a drag when the client disconnects", async () => {
 	);
 	expect(result).toMatchObject({ error: expect.stringMatching(/interrupted/) });
 	expect(setBorderRadius).toHaveBeenCalledOnce();
+});
+
+it.each([
+	1, 2,
+])("keeps transcription applied after %i checkpoint acceptance failures", async (failures) => {
+	const apply = vi.fn(() => true);
+	const { send, request, agentCheckpoint } = mountEditor("saved", {
+		startAgentTranscription: async (
+			_current: unknown,
+			commit: (apply: () => boolean) => Promise<boolean>,
+		) => ({ applied: await commit(apply) }),
+	});
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	agentCheckpoint.mockResolvedValueOnce({});
+	for (let i = 0; i < failures; i++)
+		agentCheckpoint.mockRejectedValueOnce(new Error("IPC interrupted"));
+	const result = await send(
+		{ ...request, edit: { action: "captions", op: "transcribe", replaceExisting: false } },
+		() => true,
+	);
+	expect(result).toEqual({ applied: true });
+	expect(apply).toHaveBeenCalledOnce();
+	expect(agentCheckpoint).toHaveBeenCalledTimes(3);
+	expect(agentCheckpoint.mock.calls[1]).toEqual(agentCheckpoint.mock.calls[2]);
+	expect(warn).toHaveBeenCalledTimes(failures === 2 ? 1 : 0);
 });

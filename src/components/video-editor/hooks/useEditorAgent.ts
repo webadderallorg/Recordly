@@ -167,10 +167,20 @@ export function useEditorAgent({
 									snapshot: baseline,
 								});
 							const settle = async (keep: boolean) => {
-								await window.electronAPI.agentCheckpoint({
-									...attempt,
-									op: keep ? "accept_attempt" : "discard_attempt",
-								});
+								const finalize = () =>
+									window.electronAPI.agentCheckpoint({
+										...attempt,
+										op: keep ? "accept_attempt" : "discard_attempt",
+									});
+								// Finalization is idempotent for the same attempt. Never replay an edit
+								// or report a failed transcription after its captions have been applied.
+								try {
+									await finalize().catch(() => finalize());
+								} catch (error) {
+									console.warn("Could not finalize the review checkpoint", error);
+									// Leave the key uncached so a later edit can adopt the saved baseline.
+									return;
+								}
 								if (keep) baselines.current.add(key);
 							};
 							// Transcription replies immediately. Wait for nonempty speech before

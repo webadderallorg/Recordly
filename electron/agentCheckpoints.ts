@@ -24,7 +24,8 @@ export async function checkpoint(dir: string, request: CheckpointRequest) {
 async function runCheckpoint(dir: string, request: CheckpointRequest) {
 	const key = createHash("sha256").update(request.project).digest("hex");
 	const folder = path.join(dir, "checkpoints", key);
-	await mkdir(folder, { recursive: true, mode: 0o700 });
+	if (request.op === "list" || request.op === "save")
+		await mkdir(folder, { recursive: true, mode: 0o700 });
 	if (request.op === "list") {
 		const files = await readdir(folder);
 		const entries = [];
