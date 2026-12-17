@@ -6,6 +6,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import { treeKillSync } from "vite-plugin-electron";
 import electron from "vite-plugin-electron/simple";
+import "./scripts/generate-wallpaper-thumbnails.mjs";
 import {
 	createElectronDevLifecycle,
 	type ElectronDevQueue,

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import previews from "@/assets/wallpaper-thumbnails.json";
 import {
@@ -39,8 +40,11 @@ describe("wallpapers", () => {
 			(path) => !isVideoWallpaperSource(path),
 		);
 		expect(Object.keys(previews).sort()).toEqual(stills.sort());
-		for (const value of Object.values(previews))
-			expect(value).toMatch(/^data:image\/webp;base64,UklGR/);
+		for (const url of Object.values(previews)) {
+			expect(url).toMatch(/^\/wallpaper-thumbnails\/[\w-]+\.webp\?v=[a-f0-9]{16}$/);
+			const file = readFileSync(`public${url.split("?")[0]}`);
+			expect(file.toString("ascii", 8, 12)).toBe("WEBP");
+		}
 	});
 
 	it("preserves the curated order when asset discovery returns extra files", async () => {

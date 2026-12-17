@@ -2,7 +2,7 @@ import { Button, ToggleButton } from "@heroui/react";
 import { useEffect, useState } from "react";
 import { DesktopIcon, Plus, X } from "@/components/ui/icons";
 import { useScopedT } from "@/contexts/I18nContext";
-import { getRenderableVideoUrl } from "@/lib/assetPath";
+import { getRenderableVideoUrl, getWallpaperThumbnailUrl } from "@/lib/assetPath";
 import { isVideoWallpaperSource } from "@/lib/wallpapers";
 import { WallpaperGlassGrid } from "./WallpaperGlassGrid";
 
@@ -61,6 +61,7 @@ export function WallpaperGrid({
 								<WallpaperImagePreview
 									key={item.previewUrl}
 									src={item.previewUrl}
+									original={item.value}
 									desktop={Boolean(item.badge)}
 								/>
 							)}
@@ -85,21 +86,38 @@ export function WallpaperGrid({
 	);
 }
 
-function WallpaperImagePreview({ src, desktop }: { src: string; desktop: boolean }) {
-	const [failed, setFailed] = useState(false);
+function WallpaperImagePreview({
+	src,
+	original,
+	desktop,
+}: {
+	src: string;
+	original: string;
+	desktop: boolean;
+}) {
+	const bundled = src.startsWith("/wallpaper-thumbnails/");
+	// Renderer assets live beside index.html, also when Electron falls back to loadFile.
+	const [image, setImage] = useState(bundled && location.protocol === "file:" ? `.${src}` : src);
 
-	if (!src || failed) {
+	if (!image) {
 		return desktop ? <DesktopIcon className="size-4 text-muted" aria-hidden="true" /> : null;
 	}
 
 	return (
 		<img
-			src={src}
+			src={image}
 			alt=""
 			loading="lazy"
 			decoding="async"
 			draggable={false}
-			onError={() => setFailed(true)}
+			onError={() => {
+				setImage("");
+				if (bundled && original.startsWith("/wallpapers/") && image.endsWith(src)) {
+					void getWallpaperThumbnailUrl(original)
+						.then(setImage)
+						.catch(() => undefined);
+				}
+			}}
 			className="absolute inset-0 h-full w-full select-none object-cover"
 		/>
 	);
