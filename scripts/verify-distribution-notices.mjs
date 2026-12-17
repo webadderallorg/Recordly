@@ -51,6 +51,8 @@ export function verifyPackagedDistributionNotices(resourcesDir, binaryPath) {
 		"assets/cursors/pixel-glove/arrow.svg",
 		"assets/fonts/dm-sans/OFL.txt",
 		"assets/fonts/inter/OFL.txt",
+		"assets/fonts/open-runde/LICENSE.txt",
+		"assets/mcp/NOTICES.txt",
 		"assets/fonts/tiktok-sans/OFL.txt",
 		"native/sherpa-onnx/LICENSE",
 		"native/onnxruntime/LICENSE",

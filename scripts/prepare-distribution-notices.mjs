@@ -24,6 +24,8 @@ const assetDirectories = [
 	"src/assets/cursors/pixel-glove",
 	"src/assets/fonts/dm-sans",
 	"src/assets/fonts/inter",
+	"src/assets/fonts/open-runde",
+	"src/assets/mcp",
 	"src/assets/fonts/tiktok-sans",
 	"src/assets/liquid-glass",
 ];
@@ -39,6 +41,8 @@ const requiredLegalFiles = [
 	"src/assets/cursors/pixel-glove/AUTHORS",
 	"src/assets/fonts/dm-sans/OFL.txt",
 	"src/assets/fonts/inter/OFL.txt",
+	"src/assets/fonts/open-runde/LICENSE.txt",
+	"src/assets/mcp/NOTICES.txt",
 	"src/assets/fonts/tiktok-sans/OFL.txt",
 	"src/assets/liquid-glass/LICENSE",
 	"build/legal/sherpa-onnx/LICENSE",
