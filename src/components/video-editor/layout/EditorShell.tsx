@@ -259,6 +259,8 @@ export function EditorShell(props: Props) {
 		handleSelectAnnotation,
 	} = editing;
 	const { dialogActions, status: exportStatus } = exportController;
+	const { timelineRef } = ui;
+	const clearAllZooms = useCallback(() => timelineRef.current?.clearAllZooms(), [timelineRef]);
 	const dashboardSettingsContent = useMemo(
 		() => (
 			<SettingsPanel
@@ -499,7 +501,7 @@ export function EditorShell(props: Props) {
 										!project.projectBrowserOpen &&
 										!appSettingsOpen &&
 										!showProjectError,
-									onClearZooms: () => ui.timelineRef.current?.clearAllZooms(),
+									onClearZooms: clearAllZooms,
 									accountUser: auth.user,
 									onShowOnboarding: showOnboarding,
 								}}

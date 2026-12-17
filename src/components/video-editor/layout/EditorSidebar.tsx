@@ -1,6 +1,6 @@
 import { Button, Card, Label, Separator, Switch, ToggleButton, Tooltip } from "@heroui/react";
 import type { ComponentProps, ReactNode } from "react";
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { Camera, ClosedCaptioning, Cursor, FrameCorners, Gear } from "@/components/ui/icons";
 import { SlidingHighlightGroup } from "@/components/ui/sliding-highlight";
 import { SlidingToggleButtonGroup } from "@/components/ui/toggle-group";
@@ -11,6 +11,10 @@ import type { useVideoEditorPresets } from "../presets/useVideoEditorPresets";
 import { SettingsPanel } from "../SettingsPanel";
 import type { EditorEffectSection } from "../types";
 import { EditorPresetMenu } from "./EditorPresetMenu";
+
+// The editor shell follows every playback tick. The active inspector only
+// needs to rerender when one of its values, callbacks or contexts changes.
+const InspectorPanel = memo(SettingsPanel);
 
 function IconRailTooltip({ label, children }: { label: string; children: ReactNode }) {
 	const [open, setOpen] = useState(false);
@@ -190,7 +194,7 @@ export function EditorSidebar({
 							{activeSection === "extensions" ? (
 								<ExtensionManager />
 							) : (
-								<SettingsPanel {...settingsPanelProps} advanced={advanced} />
+								<InspectorPanel {...settingsPanelProps} advanced={advanced} />
 							)}
 						</>
 					)}
