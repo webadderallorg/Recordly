@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
-import { constants } from "node:fs";
-import { access, readdir } from "node:fs/promises";
+
+import { readdir } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import path from "node:path";
+
 import {
 	DEFAULT_PREVIEW_PROXY_PROFILE,
 	PREVIEW_PROXY_PROFILES,
@@ -44,11 +44,7 @@ type VideoInfo = Metadata & {
 // Do not let a renamed playlist, URL or media manifest open other resources.
 const LOCAL_INPUT = ["-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm"];
 
-async function inspectSource(
-	ffmpeg: string,
-	device: string | undefined,
-	{ getApprovedSource, signal }: NativePreview,
-) {
+async function inspectSource({ getApprovedSource, signal }: NativePreview) {
 	// HDR mastering data can be attached to a frame rather than the container.
 	const read = (ffprobe: string) => {
 		signal.throwIfAborted();
@@ -72,19 +68,8 @@ async function inspectSource(
 			{ signal, timeout: 15_000, maxBuffer: 128 * 1024, windowsHide: true },
 		);
 	};
-	// The bundled ffprobe 4.0 does not expose AV1 mastering side data.
-	// Only try the sibling of the trusted Linux FFmpeg, never a renderer path.
-	let result;
-	if (device && path.isAbsolute(ffmpeg) && path.basename(ffmpeg) === "ffmpeg") {
-		const sibling = path.join(path.dirname(ffmpeg), "ffprobe");
-		try {
-			await access(sibling, constants.X_OK);
-			result = await read(sibling);
-		} catch {
-			signal.throwIfAborted();
-		}
-	}
-	const { stdout } = result ?? (await read(await getFfprobeBinaryPath()));
+	// Resolve FFprobe independently: an FFmpeg selection does not authorize sibling executables.
+	const { stdout } = await read(await getFfprobeBinaryPath());
 	const { streams, format, frames, program_version } = JSON.parse(stdout) as {
 		program_version?: { version?: string };
 		streams?: VideoInfo[];
@@ -326,7 +311,7 @@ export async function runNativePreviewProxy(options: NativePreview): Promise<Nat
 		signal.throwIfAborted();
 		const [ffmpeg, device] = await Promise.all([getFfmpegBinaryPath(), renderDevice()]);
 		signal.throwIfAborted();
-		const info = await inspectSource(ffmpeg, device, options);
+		const info = await inspectSource(options);
 		let fallback: NativePreviewBackend["fallback"] = device
 			? "vaapi-incompatible"
 			: "vaapi-unavailable";

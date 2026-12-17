@@ -4,21 +4,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runNativePreviewProxy } from "./nativeTranscode";
 import { createPortableHdrFilter } from "./portableHdrFilter";
 
-const { probe, spawn, devices, access, filters } = vi.hoisted(() => ({
+const { probe, spawn, devices, resolveProbe, filters } = vi.hoisted(() => ({
 	probe: vi.fn(),
 	spawn: vi.fn(),
 	devices: vi.fn(),
-	access: vi.fn(),
+	resolveProbe: vi.fn(),
 	filters: vi.fn(),
 }));
 
 vi.mock("node:child_process", () => ({ spawn }));
-vi.mock("node:fs/promises", () => ({ readdir: devices, access }));
+vi.mock("node:fs/promises", () => ({ readdir: devices }));
 vi.mock("../export/nativeVideo/constants", () => ({ execFileAsync: probe }));
 vi.mock("../ffmpeg/binary", () => ({
 	getFfmpegBinaryPath: async () => "/trusted/ffmpeg",
 	getFfmpegFilterNames: filters,
-	getFfprobeBinaryPath: async () => "/bundled/ffprobe",
+	getFfprobeBinaryPath: resolveProbe,
 }));
 
 const video = {
@@ -83,6 +83,7 @@ describe("native preview proxy", () => {
 	beforeEach(() => {
 		vi.spyOn(process, "platform", "get").mockReturnValue("linux");
 		devices.mockResolvedValue(["card0", "renderD128"]);
+		resolveProbe.mockResolvedValue("/bundled/ffprobe");
 		filters.mockResolvedValue(new Set(["scale", "zscale", "tonemap"]));
 		metadata([video, audio], [hdr]);
 	});
@@ -96,7 +97,7 @@ describe("native preview proxy", () => {
 		encoder(0);
 		const options = request();
 		expect(await runNativePreviewProxy(options)).toEqual({ backend: "ffmpeg-vaapi" });
-		expect(probe.mock.calls[0][0]).toBe("/trusted/ffprobe");
+		expect(probe.mock.calls[0][0]).toBe("/bundled/ffprobe");
 		expect(spawn.mock.calls[0][0]).toBe("/trusted/ffmpeg");
 		for (const { 1: args } of [probe.mock.calls[0], spawn.mock.calls[0]]) {
 			expect(args).toContain(source);
@@ -245,7 +246,7 @@ describe("native preview proxy", () => {
 
 	it("checks approval after probe discovery and before the first read", async () => {
 		const options = request();
-		access.mockImplementationOnce(async () => {
+		resolveProbe.mockImplementationOnce(async () => {
 			options.getApprovedSource.mockImplementation(revoked);
 		});
 		await expect(runNativePreviewProxy(options)).rejects.toThrow(
@@ -255,7 +256,7 @@ describe("native preview proxy", () => {
 		expect(spawn).not.toHaveBeenCalled();
 	});
 
-	it("does not reopen a withdrawn source with the fallback probe", async () => {
+	it("does not retry a failed probe after source revocation", async () => {
 		const options = request();
 		probe.mockImplementationOnce(async () => {
 			options.getApprovedSource.mockImplementation(revoked);
@@ -329,8 +330,7 @@ describe("native preview proxy", () => {
 		expect(spawn).toHaveBeenCalledTimes(1);
 	});
 
-	it("falls back to the packaged probe if the sibling is unavailable", async () => {
-		access.mockRejectedValueOnce(new Error("not executable"));
+	it("supports legacy packaged probes without AV1 mastering data", async () => {
 		probe.mockResolvedValueOnce({
 			stdout: JSON.stringify({
 				streams: [video],

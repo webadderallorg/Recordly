@@ -49,7 +49,9 @@ describe("local media path policy", () => {
 	])("does not reopen a revoked proxy in session %s", async (session) => {
 		const dir = path.join(userDataPath, session, "preview-proxies");
 		await fs.mkdir(dir, { recursive: true });
-		const ordinary = path.join(dir, "preview.mp4");
+		const outside = path.join(userDataPath, "Videos", "preview-proxies");
+		await fs.mkdir(outside, { recursive: true });
+		const ordinary = path.join(outside, "a".repeat(64) + "-1700000000000.mp4");
 		await fs.writeFile(ordinary, "media");
 		const proxy = path.join(dir, "a".repeat(64) + "-1700000000000.mp4");
 		await fs.writeFile(proxy, "media");

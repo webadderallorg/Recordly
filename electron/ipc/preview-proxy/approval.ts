@@ -1,14 +1,31 @@
+import { realpathSync } from "node:fs";
 import path from "node:path";
+import { app } from "electron";
 import { approvedLocalReadPaths } from "../state";
 
 // Generic recording grants are insufficient for cached derivatives. Only
 // the proxy handler knows which approved original produced a generation.
 const sources = new Map<string, string>();
 export function isPreviewCacheFile(file: string) {
-	return (
-		path.basename(path.dirname(file)).toLowerCase() === "preview-proxies" &&
-		/^(?:[a-f0-9]{64}-[0-9]+\.mp4|[a-f0-9-]{36}\.part)$/i.test(path.basename(file))
-	);
+	const directory = path.dirname(file);
+	if (path.basename(directory).toLowerCase() !== "preview-proxies") return false;
+	// Other instances have separate session directories under the same profile.
+	// A user's own similarly named folder must keep ordinary picker semantics.
+	const session = path.dirname(directory);
+	const canonical = (root: string) => {
+		try {
+			return realpathSync(root);
+		} catch {
+			return path.resolve(root);
+		}
+	};
+	const candidate = canonical(session);
+	if (candidate === canonical(app.getPath("sessionData"))) return true;
+	const relative = path
+		.relative(canonical(app.getPath("userData")), candidate)
+		.split(path.sep)
+		.join("/");
+	return /^(?:session|instance-sessions\/slot-\d+)?$/i.test(relative);
 }
 export function approveProxy(file: string, source: string) {
 	if (!approvedLocalReadPaths.has(source) || isPreviewCacheFile(source))
