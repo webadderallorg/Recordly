@@ -1,10 +1,12 @@
 const subject = "Hi from Young";
 const senderName = "Young from Recordly";
-const signOff = "Young (@webadderall)";
-const bookingUrl = "https://calendly.com/webadderall/30min?back=1&month=2026-12";
+const replyTo = "support@recordly.dev";
+const signOff = "Young";
 const alternatives = "recordly_welcome_alternative";
 const related = "recordly_welcome_related";
+const logoId = "recordly-logo@recordly.dev";
 const signatureId = "young-signature@recordly.dev";
+const logoPng = Deno.readFileSync(new URL("./recordly-128.png", import.meta.url));
 const signaturePng = Deno.readFileSync(new URL("./signature.png", import.meta.url));
 const encoder = new TextEncoder();
 
@@ -46,6 +48,17 @@ function mimePart(headers: string[], content: Uint8Array): string[] {
 	];
 }
 
+function inlinePng(contentId: string, filename: string, content: Uint8Array): string[] {
+	return mimePart(
+		[
+			"Content-Type: image/png",
+			`Content-ID: <${contentId}>`,
+			`Content-Disposition: inline; filename="${filename}"`,
+		],
+		content,
+	);
+}
+
 export interface WelcomeRecipient {
 	user_id: string;
 	email: string;
@@ -53,25 +66,23 @@ export interface WelcomeRecipient {
 }
 
 export function welcomeMessage(recipient: WelcomeRecipient, from: string): string {
-	const greeting = `Yo ${firstName(recipient.name_metadata)}!`;
+	const greeting = `Hey ${firstName(recipient.name_metadata)}!`;
 	const paragraph =
 		"I noticed you signed up to Recordly. " +
 		"If you need something, just reply to this email. " +
 		"I hope you find Recordly as delightful as it was for me to design it.";
-	const bookingIntro = "If you're using Recordly at work, feel free to ";
-	const bookingLabel = "book a quick call";
-	const text =
-		`${greeting} ${paragraph}\r\n\r\n` +
-		`${bookingIntro}${bookingLabel}.\r\n${bookingUrl}\r\n\r\nCheers!\r\n${signOff}`;
+	const text = `${greeting} ${paragraph}\r\n\r\nCheers!\r\n${signOff}`;
+	const logo = `<img src="cid:${logoId}" alt="Recordly" width="36" height="36" style="vertical-align:middle">`;
 	// Frame the ink within the PNG's wide transparent canvas.
 	const signature = `<img src="cid:${signatureId}" alt="Young’s signature" width="37" style="height:48px;object-fit:cover;object-position:45% center;vertical-align:top">`;
 	const html =
+		`<p>${logo}</p>` +
 		`<p>${escapeHtml(greeting)} ${paragraph}</p>` +
-		`<p>${bookingIntro}<a href="${escapeHtml(bookingUrl)}">${bookingLabel}</a>.</p>` +
 		`<p>Cheers!<br>${signOff}<br>${signature}</p>`;
 	const mime = [
 		`From: ${senderName} <${from}>`,
 		`To: <${recipient.email}>`,
+		`Reply-To: ${replyTo}`,
 		`Subject: ${subject}`,
 		`Message-ID: <welcome.${recipient.user_id}@recordly.dev>`,
 		"MIME-Version: 1.0",
@@ -85,14 +96,9 @@ export function welcomeMessage(recipient: WelcomeRecipient, from: string): strin
 		`--${related}`,
 		...mimePart(["Content-Type: text/html; charset=UTF-8"], encoder.encode(html)),
 		`--${related}`,
-		...mimePart(
-			[
-				"Content-Type: image/png",
-				`Content-ID: <${signatureId}>`,
-				'Content-Disposition: inline; filename="signature.png"',
-			],
-			signaturePng,
-		),
+		...inlinePng(logoId, "recordly-128.png", logoPng),
+		`--${related}`,
+		...inlinePng(signatureId, "signature.png", signaturePng),
 		`--${related}--`,
 		`--${alternatives}--`,
 		"",
