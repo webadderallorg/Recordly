@@ -10,6 +10,10 @@ test("Home reveals a loaded project grid immediately and batches share settings 
 	await installDesktopBridgeOverrides(page, () => {
 		const readSetting = window.electronAPI.getAppSettingWithStatus;
 		window.electronAPI.getEditorStartupView = () => "home";
+		window.electronAPI.openProjectFileAtPath = async (path) => {
+			document.documentElement.dataset.openedProject = path;
+			return { success: false, canceled: true };
+		};
 		window.electronAPI.getCurrentVideoPath = async () => ({ success: false });
 		window.electronAPI.getAppSettingWithStatus = (key) => {
 			if (key !== "recordly.project-share-links.v1") return readSetting(key);
@@ -87,6 +91,18 @@ test("Home reveals a loaded project grid immediately and batches share settings 
 	await expect(
 		home.getByRole("button", { name: "View share link for Home project 1" }),
 	).toHaveCount(0);
+
+	// Opening a project repeatedly renders Home while the editor is busy. Don't
+	// queue synchronous settings reads behind media work in the main process.
+	const reads = await page.locator("html").getAttribute("data-share-reads");
+	const project = home.getByRole("button", { name: "Home project 0", exact: true });
+	await project.click();
+	await expect(page.locator("html")).toHaveAttribute(
+		"data-opened-project",
+		"/projects/0.recordly",
+	);
+	await expect(project).toBeEnabled();
+	expect(await page.locator("html").getAttribute("data-share-reads")).toBe(reads);
 });
 
 test("Home stays opaque throughout its loading transition over the editor", async ({ page }) => {

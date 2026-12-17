@@ -106,7 +106,28 @@ function writeLinks(links: Record<string, ProjectShareLink>) {
 	if (nativeSettingsAvailable && !savedNatively)
 		throw new Error("Could not save share links to desktop settings");
 }
-/** Read the synchronous settings bridge once when rendering a collection of projects. */
+const projectShareListeners = new Set<() => void>();
+
+function notifyProjectShareChanges() {
+	for (const listener of projectShareListeners) listener();
+}
+
+/** Follow local mutations and refresh after changes from another window. */
+export function subscribeProjectShareChanges(listener: () => void) {
+	const onStorage = (event: StorageEvent) => {
+		if (event.key === KEY || event.key === null) listener();
+	};
+	projectShareListeners.add(listener);
+	window.addEventListener("storage", onStorage);
+	window.addEventListener("focus", listener);
+	return () => {
+		projectShareListeners.delete(listener);
+		window.removeEventListener("storage", onStorage);
+		window.removeEventListener("focus", listener);
+	};
+}
+
+/** Take a read-only snapshot for displaying project cards, never for destructive decisions. */
 export function getProjectShareLookup(accountId?: string) {
 	try {
 		const links = readLinks();
@@ -166,6 +187,7 @@ export function saveProjectShareLink(
 	metadata: { revision?: string; accountId?: string } = {},
 ) {
 	writeLinks({ ...readLinks(), [path]: { url, sharedAt: Date.now(), ...metadata } });
+	notifyProjectShareChanges();
 }
 export function moveProjectShareLink(previous: string, next: string) {
 	if (previous === next) return;
@@ -174,11 +196,13 @@ export function moveProjectShareLink(previous: string, next: string) {
 	links[next] = links[previous];
 	delete links[previous];
 	writeLinks(links);
+	notifyProjectShareChanges();
 }
 export function removeProjectShareLinks(paths: string[]) {
 	const links = readLinks();
 	for (const path of paths) delete links[path];
 	writeLinks(links);
+	notifyProjectShareChanges();
 }
 
 const deletedShareLinkListeners = new Set<(url: string) => void>();
@@ -207,6 +231,7 @@ export function removeProjectShareLinksByUrl(url: string): void {
 	} finally {
 		// The service deletion succeeded even if local persistence is unavailable.
 		deletedShareUrls.add(url);
+		notifyProjectShareChanges();
 		for (const listener of deletedShareLinkListeners) listener(url);
 	}
 }
