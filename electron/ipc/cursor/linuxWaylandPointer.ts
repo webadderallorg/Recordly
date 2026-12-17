@@ -140,7 +140,7 @@ export type EvdevPointerEvent =
  * the button like libinput's default map (1 left, 2 right, 3 middle).
  */
 export function createEvdevPointerDecoder(
-	onEvent: (event: EvdevPointerEvent, nowMs: number) => void,
+	onEvent: (event: EvdevPointerEvent, nowMs: number, releaseMs?: number) => void,
 	geometry?: TouchpadGeometry,
 	inferTaps = true,
 ) {
@@ -217,6 +217,7 @@ export function createEvdevPointerDecoder(
 			onEvent(
 				{ kind: "tap", button: maxFingers === 3 ? 3 : maxFingers === 2 ? 2 : 1 },
 				touchStartedAtMs,
+				release,
 			);
 		}
 		touchStartedAtMs = null;
@@ -314,6 +315,7 @@ export function createEvdevPointerDecoder(
 /** Reads a device without parking a libuv thread on a blocking read. */
 function pollEvdevDevice(
 	devicePath: string,
+	expected: fs.BigIntStats,
 	onData: (buffer: Buffer) => void,
 	onDisconnect: (ms: number) => void,
 ) {
@@ -322,8 +324,21 @@ function pollEvdevDevice(
 	const buffer = Buffer.alloc(INPUT_EVENT_SIZE * 64);
 
 	try {
-		fd = fs.openSync(devicePath, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+		fd = fs.openSync(
+			devicePath,
+			fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW,
+		);
+		const actual = fs.fstatSync(fd, { bigint: true });
+		if (
+			!actual.isCharacterDevice() ||
+			actual.dev !== expected.dev ||
+			actual.ino !== expected.ino ||
+			actual.rdev !== expected.rdev ||
+			actual.ctimeNs !== expected.ctimeNs
+		)
+			throw new Error("Input device changed during discovery");
 	} catch (error) {
+		if (fd !== null) fs.close(fd, () => undefined);
 		console.warn(`[CursorTelemetry] Cannot read ${devicePath}:`, (error as Error).message);
 		return null;
 	}
@@ -378,7 +393,8 @@ export function isLinuxWaylandPointerCaptureAvailable(env: NodeJS.ProcessEnv = p
  */
 export function startLinuxWaylandPointerCapture(handlers: {
 	onPoint: (point: ScreenPoint) => void;
-	onButton: (button: PointerButton, pressed: boolean, eventMs: number) => boolean;
+	onButton: (button: PointerButton, pressed: boolean, eventMs: number, downMs: number) => boolean;
+	isCurrentPress: (time: number) => boolean;
 }): () => void {
 	const socketPath = getHyprlandSocketPath();
 	if (!socketPath) return () => undefined;
@@ -401,21 +417,32 @@ export function startLinuxWaylandPointerCapture(handlers: {
 	void poll();
 	const timer = setInterval(poll, CURSOR_POLL_INTERVAL_MS);
 
-	// Pair releases only with presses admitted from the same device.
-	const deviceHandler = () => {
-		const admitted = new Map<PointerButton, number>();
-		return (event: EvdevPointerEvent, eventMs: number) => {
+	// The editor has one logical button per seat. Release it only when
+	// the last contributing device lets go.
+	const held = new Map<PointerButton, { devices: Set<string>; down: number }>();
+	const deviceHandler = (device: string) => {
+		return (event: EvdevPointerEvent, eventMs: number, releaseMs = eventMs) => {
 			if (stopped) return;
 			const button = event.button;
+			const owners = held.get(button);
+			if (owners && !handlers.isCurrentPress(owners.down)) held.delete(button);
+			const current = held.get(button);
 			if (event.kind === "button" && !event.pressed) {
-				const down = admitted.get(button);
-				admitted.delete(button);
-				if (down !== undefined) handlers.onButton(button, false, down);
+				if (current?.devices.delete(device) && !current.devices.size) {
+					held.delete(button);
+					handlers.onButton(button, false, eventMs, current.down);
+				}
 				return;
 			}
-			if (!handlers.onButton(button, true, eventMs)) return;
-			if (event.kind === "button") admitted.set(button, eventMs);
-			else if (!stopped) handlers.onButton(button, false, eventMs);
+			if (!handlers.isCurrentPress(eventMs)) return;
+			if (current) {
+				if (event.kind === "button") current.devices.add(device);
+				return;
+			}
+			if (!handlers.onButton(button, true, eventMs, eventMs)) return;
+			if (event.kind === "button")
+				held.set(button, { devices: new Set([device]), down: eventMs });
+			else if (!stopped) handlers.onButton(button, false, releaseMs, eventMs);
 		};
 	};
 
@@ -424,6 +451,14 @@ export function startLinuxWaylandPointerCapture(handlers: {
 		.then(async (devices) => {
 			const paths = parsePointerEventDevices(devices);
 			if (stopped || paths.length === 0) return;
+			const identities = new Map<string, fs.BigIntStats>();
+			for (const device of paths) {
+				try {
+					identities.set(device, fs.lstatSync(device, { bigint: true }));
+				} catch {
+					/* removed during discovery */
+				}
+			}
 			const [resolutions, setting] = await Promise.all([
 				touchpadResolutions(),
 				queryHyprland(socketPath, "j/getoption input:touchpad:tap-to-click").catch(
@@ -436,14 +471,25 @@ export function startLinuxWaylandPointerCapture(handlers: {
 					process.env.RECORDLY_PORTAL_TOUCHPAD_TAP?.toLowerCase() ?? "",
 				);
 			if (stopped) return;
-			for (const devicePath of paths) {
+			// Recheck the kernel pointer classification after the async probes.
+			const pointers = new Set(
+				parsePointerEventDevices(await fsp.readFile("/proc/bus/input/devices", "utf8")),
+			);
+			if (stopped) return;
+			for (const [devicePath, identity] of identities) {
+				if (!pointers.has(devicePath)) continue;
 				const decoder = createEvdevPointerDecoder(
-					deviceHandler(),
+					deviceHandler(devicePath),
 					resolutions.get(devicePath),
 					inferTaps && resolutions.has(devicePath),
 				);
 				decoder.updatePoint(latestPoint);
-				const stop = pollEvdevDevice(devicePath, decoder.decode, decoder.endPresses);
+				const stop = pollEvdevDevice(
+					devicePath,
+					identity,
+					decoder.decode,
+					decoder.endPresses,
+				);
 				if (stop) {
 					decoders.push(decoder);
 					stops.push(stop);

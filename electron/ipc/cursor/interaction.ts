@@ -203,7 +203,7 @@ export function shouldStartGlobalInteractionHook(
 	return platform !== "darwin";
 }
 
-export function recordCursorMouseDown(button: 1 | 2 | 3) {
+export function recordCursorMouseDown(button: 1 | 2 | 3, eventMs?: number) {
 	if (!isCursorCaptureActive || isCursorCapturePaused()) {
 		return;
 	}
@@ -229,7 +229,7 @@ export function recordCursorMouseDown(button: 1 | 2 | 3) {
 		return;
 	}
 
-	const timeMs = getCursorCaptureElapsedMs();
+	const timeMs = getCursorCaptureElapsedMs(eventMs);
 	let interactionType: CursorInteractionType = "click";
 
 	if (button === 2) {
@@ -242,7 +242,12 @@ export function recordCursorMouseDown(button: 1 | 2 | 3) {
 			? Math.hypot(point.cx - lastLeftClick.cx, point.cy - lastLeftClick.cy)
 			: Number.POSITIVE_INFINITY;
 
-		if (lastLeftClick && timeMs - lastLeftClick.timeMs <= thresholdMs && distance <= 0.04) {
+		if (
+			lastLeftClick &&
+			timeMs >= lastLeftClick.timeMs &&
+			timeMs - lastLeftClick.timeMs <= thresholdMs &&
+			distance <= 0.04
+		) {
 			interactionType = "double-click";
 		}
 
@@ -253,7 +258,7 @@ export function recordCursorMouseDown(button: 1 | 2 | 3) {
 	return true;
 }
 
-export function recordCursorMouseUp(button?: 1 | 2 | 3) {
+export function recordCursorMouseUp(button?: 1 | 2 | 3, eventMs?: number) {
 	if (!isCursorCaptureActive || isCursorCapturePaused()) {
 		return;
 	}
@@ -263,7 +268,14 @@ export function recordCursorMouseUp(button?: 1 | 2 | 3) {
 		return;
 	}
 
-	pushCursorSample(point.cx, point.cy, getCursorCaptureElapsedMs(), "mouseup", undefined, button);
+	pushCursorSample(
+		point.cx,
+		point.cy,
+		getCursorCaptureElapsedMs(eventMs),
+		"mouseup",
+		undefined,
+		button,
+	);
 }
 
 export async function startInteractionCapture() {
@@ -280,6 +292,7 @@ export async function startInteractionCapture() {
 			stopInteractionCapture();
 			setInteractionCaptureCleanup(
 				startLinuxWaylandPointerCapture({
+					isCurrentPress: isCurrentWaylandEvent,
 					onPoint: (point) => {
 						if (!isCursorCaptureActive || isCursorCapturePaused()) return;
 						setLinuxCursorScreenPoint({
@@ -288,13 +301,14 @@ export async function startInteractionCapture() {
 							updatedAt: Date.now(),
 						});
 					},
-					onButton: (button, pressed, eventMs) => {
-						if (!isCurrentWaylandEvent(eventMs)) return false;
+					onButton: (button, pressed, eventMs, downMs) => {
+						if (!isCurrentWaylandEvent(downMs)) return false;
 						if (pressed)
 							return (
-								isWaylandPressInCapture() && recordCursorMouseDown(button) === true
+								isWaylandPressInCapture() &&
+								recordCursorMouseDown(button, eventMs) === true
 							);
-						recordCursorMouseUp(button);
+						recordCursorMouseUp(button, eventMs);
 						return true;
 					},
 				}),

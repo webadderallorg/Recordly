@@ -185,7 +185,11 @@ it("drops an outstanding cursor reply after capture stops", async () => {
 	vi.stubEnv("HYPRLAND_INSTANCE_SIGNATURE", "fixture");
 	vi.stubEnv("XDG_RUNTIME_DIR", "/run/user/1000");
 	const onPoint = vi.fn();
-	const stop = startLinuxWaylandPointerCapture({ onPoint, onButton: vi.fn() });
+	const stop = startLinuxWaylandPointerCapture({
+		onPoint,
+		onButton: vi.fn(),
+		isCurrentPress: () => true,
+	});
 	try {
 		stop();
 		socket.emit("data", Buffer.from('{"x":12,"y":99}'));

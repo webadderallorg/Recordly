@@ -53,6 +53,7 @@ import {
 	installAppProcessDiagnostics,
 } from "./ipc/register/exportDiagnostics";
 import { resolveDisplayMediaSource } from "./ipc/register/sourceMapping";
+import { setPortalDisplayId } from "./ipc/state";
 import { validateAppLocaleRequest } from "./localeIpc";
 import { ensureMediaServer } from "./mediaServer";
 import { nativeT, setNativeLocale } from "./nativeI18n";
@@ -76,9 +77,9 @@ import {
 	getAutomaticUpdateDownloadsEnabled,
 	getCurrentUpdateToastPayload,
 	getExperimentalUpdatesEnabled,
-	isOfficialRelease,
 	getUpdaterLogPath,
 	getUpdateStatusSummary,
+	isOfficialRelease,
 	previewNativeUpdateDialog,
 	previewUpdateToast,
 	requestUpdateRestart,
@@ -1599,6 +1600,7 @@ app.whenReady().then(async () => {
 				platform: process.platform,
 				env: process.env,
 				selectedSourceId: getSelectedSourceId(),
+				onPortalDisplay: setPortalDisplayId,
 				getSources: () =>
 					desktopCapturer.getSources({
 						types: ["screen", "window"],

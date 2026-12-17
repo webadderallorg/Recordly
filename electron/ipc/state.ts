@@ -133,7 +133,12 @@ export type { CursorInteractionType, CursorTelemetryPoint };
 // TypeScript exported `let` can be reassigned by the owning module but importers
 // cannot assign to them directly. Provide simple setters for cross-module writes.
 
+export let portalDisplayId: string | null = null;
+export function setPortalDisplayId(id: string | null) {
+	portalDisplayId = id;
+}
 export function setSelectedSource(v: SelectedSource | null) {
+	portalDisplayId = null;
 	selectedSource = v;
 }
 export function setCurrentProjectPath(v: string | null) {

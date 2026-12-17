@@ -5,6 +5,7 @@ import {
 	CURSOR_TELEMETRY_VERSION,
 	MAX_CURSOR_SAMPLES,
 } from "../constants";
+import { LINUX_PORTAL_SCREEN_SOURCE_ID } from "../register/sourceMapping";
 import { getSourceArea } from "../sourceArea";
 import {
 	activeCursorSamples,
@@ -16,6 +17,7 @@ import {
 	isCursorCaptureActive,
 	linuxCursorScreenPoint,
 	pendingCursorSamples,
+	portalDisplayId,
 	selectedSource,
 	selectedWindowBounds,
 	setActiveCursorSamples,
@@ -224,14 +226,21 @@ export function isCurrentWaylandEvent(eventMs: number) {
 	return !isCursorCapturePaused() && eventMs >= Math.max(cursorCaptureStartTimeMs, lastResumeMs);
 }
 
+function capturedDisplay() {
+	const portal = selectedSource?.id === LINUX_PORTAL_SCREEN_SOURCE_ID;
+	const id = portal ? portalDisplayId : selectedSource?.display_id;
+	if (!id && !portal) return null;
+	const displays = getScreen().getAllDisplays();
+	if (!id) return displays.length === 1 ? displays[0] : null;
+	return displays.find((d) => d.id === Number(id)) ?? null;
+}
+
 export function isWaylandPressInCapture() {
 	const cursor = getFreshLinuxCursor();
 	if (cursor?.space !== "dip" || cursor.updatedAt < lastResumeMs) return false;
-	if (!selectedSource?.id?.startsWith("screen:") || !selectedSource.display_id) return true;
-	const display = getScreen()
-		.getAllDisplays()
-		.find((d) => d.id === Number(selectedSource?.display_id));
-	if (!display) return true;
+	if (!selectedSource?.id?.startsWith("screen:")) return true;
+	const display = capturedDisplay();
+	if (!display) return false;
 	const { x, y, width, height } = display.bounds;
 	return cursor.x >= x && cursor.y >= y && cursor.x < x + width && cursor.y < y + height;
 }
@@ -282,12 +291,16 @@ export function getNormalizedCursorPoint() {
 		};
 	}
 
-	const sourceDisplayId = Number(selectedSource?.display_id);
-	const sourceDisplay = Number.isFinite(sourceDisplayId)
-		? (getScreen()
-				.getAllDisplays()
-				.find((display) => display.id === sourceDisplayId) ?? null)
-		: null;
+	const sourceDisplay = capturedDisplay();
+	// A portal selection can be opaque. Never jump between monitors based
+	// on pointer position when we cannot identify the recorded monitor.
+	if (
+		!sourceDisplay &&
+		selectedSource?.id === LINUX_PORTAL_SCREEN_SOURCE_ID &&
+		process.platform === "linux" &&
+		process.env.HYPRLAND_INSTANCE_SIGNATURE
+	)
+		return null;
 	const display = sourceDisplay ?? screen.getDisplayNearestPoint(screenCursor);
 	const bounds = display.bounds;
 	const width = Math.max(1, bounds.width);
@@ -333,7 +346,10 @@ export function pushCursorSample(
 	cursorType?: CursorVisualType,
 	mouseButton?: 1 | 2 | 3,
 ) {
-	activeCursorSamples.push({
+	// evdev batches can arrive after a newer cursor sample.
+	let index = activeCursorSamples.length;
+	while (index > 0 && activeCursorSamples[index - 1].timeMs > timeMs) index--;
+	activeCursorSamples.splice(index, 0, {
 		timeMs: Math.max(0, timeMs),
 		cx,
 		cy,

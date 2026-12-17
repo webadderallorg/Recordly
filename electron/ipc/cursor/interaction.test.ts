@@ -24,7 +24,7 @@ vi.mock("../utils", () => ({
 }));
 
 vi.mock("./telemetry", () => ({
-	getCursorCaptureElapsedMs: () => 42,
+	getCursorCaptureElapsedMs: (ms?: number) => ms ?? 42,
 	getCursorScreenPoint: vi.fn(),
 	getNormalizedCursorPoint: () => ({ cx: 0.2, cy: 0.3 }),
 	isCursorCapturePaused: () => false,
@@ -47,6 +47,12 @@ describe("recordCursorMouseDown with recording overlays", () => {
 		vi.clearAllMocks();
 	});
 
+	it("keeps delayed clicks 400 ms apart distinct", () => {
+		setIsCursorCaptureActive(true);
+		recordCursorMouseDown(1, 1000);
+		recordCursorMouseDown(1, 1400);
+		expect(pushCursorSample).toHaveBeenLastCalledWith(0.2, 0.3, 1400, "click", undefined, 1);
+	});
 	it("skips clicks on the HUD and webcam preview and records clicks outside both", () => {
 		setIsCursorCaptureActive(true);
 		setLastLeftClick(null);
