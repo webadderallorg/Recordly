@@ -39,7 +39,7 @@
 		"allowReply": "フィードバックへの返信を希望する（メールアドレスを共有）",
 		"sentTitle": "サポートリクエストを送信しました",
 		"sentDescription": "Recordly にリクエストが登録されました。",
-		"replyConfirmation": "{{senderEmail}} からご連絡します。",
+		"replyConfirmation": "Recordly サポートはアカウントのメールアドレスに返信できます。",
 		"replyUnavailable": "メールアドレスを共有できませんでした。",
 		"signInRequired": "フィードバックを送信するにはログインしてください。",
 		"openHome": "ホームを開いてログインしてください。",

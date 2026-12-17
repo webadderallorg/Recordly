@@ -191,7 +191,7 @@ export function WebcamSettings({
 	if (!webcam?.sourcePath) {
 		return (
 			<section className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-default/40 px-5 py-6 text-center">
-				<div className="flex size-10 items-center justify-center rounded-xl bg-accent/10 text-accent">
+				<div className="flex size-10 items-center justify-center rounded-xl bg-default text-muted-foreground">
 					<VideoCamera className="size-5" aria-hidden="true" />
 				</div>
 				<p className="text-sm font-medium">

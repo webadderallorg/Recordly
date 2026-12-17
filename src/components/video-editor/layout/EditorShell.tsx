@@ -141,6 +141,8 @@ export function EditorShell(props: Props) {
 	);
 	useAutoApplyZooms({
 		enabled: appearance.autoApplyFreshRecordingAutoZooms,
+		setEnabled: appearance.setAutoApplyFreshRecordingAutoZooms,
+		removeZooms: editing.zoomCommands.handleZoomDelete,
 		sourcePath: project.videoSourcePath,
 		ready: !project.loading && ui.isPreviewReady && ui.clipInitializedRef.current,
 		isSavedProject: project.openedSavedProject,
@@ -468,7 +470,7 @@ export function EditorShell(props: Props) {
 								void library.addToTimeline(paths, index);
 						}}
 					>
-						<div className="relative z-10 flex min-h-0 flex-1 pt-3">
+						<div className="editor-workspace relative z-10 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto] pt-3">
 							<EditorSidebar
 								presets={presets}
 								panelContent={
@@ -498,6 +500,14 @@ export function EditorShell(props: Props) {
 									...settingsPanelProps,
 									onClearZooms: () => ui.timelineRef.current?.clearAllZooms(),
 									accountUser: auth.user,
+									wallpaperAccess: {
+										token:
+											auth.user && !auth.user.is_anonymous
+												? auth.accessToken
+												: undefined,
+										onSignIn: () =>
+											requestSignIn(auth.user ? "reauthenticate" : "account"),
+									},
 									onShowOnboarding: showOnboarding,
 								}}
 							/>

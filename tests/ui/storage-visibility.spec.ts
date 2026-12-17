@@ -41,7 +41,7 @@ for (const storageBytes of [
 		await expect(
 			settings.getByRole("region", { name: "Cloud usage", exact: true }),
 		).toHaveCount(0);
-		await settings.getByRole("button", { name: "Manage account", exact: true }).click();
+		await settings.getByRole("tab", { name: "Account", exact: true }).click();
 		await expect(settings.getByLabel("Cloud usage", { exact: true })).toContainText(
 			"Cloud storage",
 		);

@@ -76,8 +76,7 @@ export function AppSettings(props: Props) {
 	} = props.app;
 	const { locale, setLocale } = useI18n();
 	const showDevMotionControls = import.meta.env.DEV;
-	const showUpdateChannel =
-		typeof experimentalUpdatesEnabled === "boolean" || updateChannelLoadFailed;
+	const showUpdateChannel = typeof experimentalUpdatesEnabled === "boolean" || updateChannelLoadFailed;
 	return (
 		<SettingsSections
 			categories={
@@ -187,29 +186,20 @@ export function AppSettings(props: Props) {
 							)}
 						>
 							{updateChannelLoadFailed ? (
-								<Button
-									size="sm"
-									variant="secondary"
-									onPress={() => void loadExperimentalUpdatesPreference()}
-								>
-									{tSettings(
-										"updates.loadFailed",
-										"Could not load the update channel. Try again.",
-									)}
+								<Button size="sm" variant="secondary" onPress={() => void loadExperimentalUpdatesPreference()}>
+									{tSettings("updates.loadFailed", "Could not load the update channel. Try again.")}
 								</Button>
-							) : (
-								<Switch
-									checked={experimentalUpdatesEnabled === true}
-									disabled={savingExperimentalUpdates}
-									onCheckedChange={(enabled) =>
-										void updateExperimentalUpdatesPreference(enabled)
-									}
-									aria-label={tSettings(
-										"updates.experimental",
-										"Experimental updates",
-									)}
-								/>
-							)}
+							) : <Switch
+								checked={experimentalUpdatesEnabled === true}
+								disabled={savingExperimentalUpdates}
+								onCheckedChange={(enabled) =>
+									void updateExperimentalUpdatesPreference(enabled)
+								}
+								aria-label={tSettings(
+									"updates.experimental",
+									"Experimental updates",
+								)}
+							/>}
 						</SettingsRow>
 					</section>
 				)}

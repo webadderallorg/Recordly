@@ -24,6 +24,7 @@
 	"openRecordlyProject": "Recordlyプロジェクトを開く",
 	"allFiles": "すべてのファイル",
 	"saveGif": "書き出したGIFを保存",
+	"exportInterrupted": "エディタがクラッシュしたため、書き出しが停止しました。プロジェクトを開き直してもう一度お試しください。",
 	"saveVideo": "書き出した動画を保存",
 	"gifImage": "GIF画像",
 	"mp4Video": "MP4動画",

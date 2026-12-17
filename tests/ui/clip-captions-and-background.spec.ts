@@ -139,6 +139,7 @@ test("background swaps use the section fade without sliding or overlapping panel
 	page,
 }) => {
 	await installDesktopBridge(page);
+	await page.emulateMedia({ reducedMotion: "no-preference" });
 	await page.goto("/?windowType=editor");
 	await expect(page.locator('[data-background-panel="image"]')).toBeVisible({ timeout: 20000 });
 	for (const name of ["Colors", "Video", "Image"]) {
@@ -147,6 +148,12 @@ test("background swaps use the section fade without sliding or overlapping panel
 		await expect(panel).toHaveCount(1);
 		await expect(panel).toHaveAttribute("data-background-panel", name.toLowerCase());
 		await expect(panel).toHaveCSS("transform", "none");
-		await expect(panel).toHaveCSS("animation-name", "editor-section-enter");
+		await expect(panel).toHaveCSS("animation-name", "motion-enter");
 	}
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await page.getByRole("row", { name: "Colors", exact: true }).click();
+	await expect(page.locator('[data-background-panel="colors"]')).toHaveCSS(
+		"animation-name",
+		"none",
+	);
 });

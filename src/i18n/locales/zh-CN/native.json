@@ -24,6 +24,7 @@
 	"openRecordlyProject": "打开 Recordly 项目",
 	"allFiles": "所有文件",
 	"saveGif": "保存导出的 GIF",
+	"exportInterrupted": "编辑器崩溃，导出已停止。请重新打开项目并重试。",
 	"saveVideo": "保存导出的视频",
 	"gifImage": "GIF 图像",
 	"mp4Video": "MP4 视频",
