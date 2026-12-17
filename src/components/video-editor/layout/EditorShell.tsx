@@ -135,15 +135,12 @@ export function EditorShell(props: Props) {
 	} = props;
 	const initialShareHandled = useRef(false);
 	useEffect(() => {
-		if (
-			initialShareHandled.current ||
-			!props.shareAfterOpen ||
-			auth.loading ||
-			project.loading ||
-			project.error ||
-			project.currentProjectPath !== props.shareAfterOpen
-		)
+		if (initialShareHandled.current || !props.shareAfterOpen || project.loading) return;
+		if (project.error || project.currentProjectPath !== props.shareAfterOpen) {
+			initialShareHandled.current = true;
 			return;
+		}
+		if (auth.loading) return;
 		initialShareHandled.current = true;
 		if (auth.user) setShareRequestNonce((value) => value + 1);
 		else {

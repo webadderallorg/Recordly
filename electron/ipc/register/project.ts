@@ -913,6 +913,18 @@ export function registerProjectHandlers() {
 							() => currentProjectContextVersion === saveContextVersion,
 						))
 					) {
+						// Retire recovery files before a contended preview lock can delay cleanup.
+						const backups = await getProjectBackupPaths(activeProjectPath);
+						const vacant = await fs.stat(activeProjectPath).then(
+							() => false,
+							(error: NodeJS.ErrnoException) => error.code === "ENOENT",
+						);
+						if (vacant)
+							await Promise.all(
+								backups.map((backupPath) =>
+									fs.rm(backupPath, { force: true }).catch(() => undefined),
+								),
+							);
 						await Promise.all(
 							(await getProjectThumbnailPaths(activeProjectPath)).map(
 								(thumbnailPath) =>
@@ -923,12 +935,6 @@ export function registerProjectHandlers() {
 									).catch(() => undefined),
 							),
 						);
-						await Promise.all(
-							(await getProjectBackupPaths(activeProjectPath)).map((backupPath) =>
-								fs.rm(backupPath, { force: true }).catch(() => undefined),
-							),
-						);
-
 						warning ??= await persistRecentMetadata(async () => {
 							const recentProjectPaths = await loadRecentProjectPaths();
 							const filteredRecentProjectPaths: string[] = [];

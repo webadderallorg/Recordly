@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
@@ -156,8 +157,14 @@ async function movePreviews(
 	const [destination] = newPngs;
 	if (newest && destination) {
 		await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
-		await fs.copyFile(newest.path, destination, fs.constants.COPYFILE_EXCL);
-		await fs.utimes(destination, new Date(), newest.modifiedAt / 1000);
+		const staged = destination + "." + randomUUID() + ".tmp";
+		await fs.copyFile(newest.path, staged, fs.constants.COPYFILE_EXCL);
+		try {
+			await fs.utimes(staged, new Date(), newest.modifiedAt / 1000);
+			await fs.rename(staged, destination);
+		} finally {
+			await fs.rm(staged, { force: true });
+		}
 	}
 	for (const file of oldPngs) await fs.rm(file, { force: true });
 }

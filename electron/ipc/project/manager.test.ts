@@ -912,7 +912,8 @@ describe("local media path policy", () => {
 			await unlockTarget();
 			await unlockSource();
 		}
-		await expect.poll(async () => fs.stat(sourceWebp + ".owner").catch(() => null)).toBeNull();
+		await manager.pruneOrphanProjectThumbnails();
+		await expect(fs.stat(sourceWebp + ".owner")).rejects.toMatchObject({ code: "ENOENT" });
 		const entry = await manager.buildProjectLibraryEntry(target, projects);
 		expect(entry?.thumbnailPath).toBeNull();
 		const preview = await manager.readProjectPreview(target);
