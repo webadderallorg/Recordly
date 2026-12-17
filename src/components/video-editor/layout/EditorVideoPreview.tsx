@@ -125,12 +125,14 @@ export function EditorVideoPreview({
 			cursorMotionBlur={appearance.cursorMotionBlur}
 			cursorClickEffect={appearance.cursorClickEffect}
 			cursorClickEffectColor={appearance.cursorClickEffectColor}
+			cursorPerButtonClickEffects={appearance.cursorPerButtonClickEffects}
 			cursorClickEffectScale={appearance.cursorClickEffectScale}
 			cursorClickEffectOpacity={appearance.cursorClickEffectOpacity}
 			cursorClickEffectDurationMs={appearance.cursorClickEffectDurationMs}
 			cursorClickBounce={appearance.cursorClickBounce}
 			cursorClickBounceDuration={appearance.cursorClickBounceDuration}
 			cursorSway={appearance.cursorSway}
+			cursorZoomScaling={appearance.cursorZoomScaling}
 			cursorIdleHide={appearance.cursorIdleHide}
 			volume={
 				audio.shouldMutePreviewVideo || audio.isCurrentClipMuted

@@ -1,9 +1,9 @@
-import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { shell } from "electron";
 import type { RecordingLibraryEntry } from "../../../src/types/recordingLibrary";
 import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
+import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 import { rememberApprovedLocalReadPath } from "../project/manager";
 import { getRecordingsDir } from "../utils";
 import { stripFileExtension } from "./discardFiles";
@@ -161,17 +161,7 @@ export function setRecordingsRemoved(paths: string[], removed: boolean): Promise
 			try {
 				for (const file of batch.files) {
 					const staged = path.join(batch.bundle, path.basename(file));
-					try {
-						await fs.link(staged, file);
-					} catch (error) {
-						if (
-							!["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV"].includes(
-								(error as NodeJS.ErrnoException).code ?? "",
-							)
-						)
-							throw error;
-						await fs.copyFile(staged, file, constants.COPYFILE_EXCL);
-					}
+					await linkOrCopyExclusive(staged, file);
 					restored.push(file);
 				}
 			} catch (error) {

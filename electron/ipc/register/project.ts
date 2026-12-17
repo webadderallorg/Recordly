@@ -218,6 +218,17 @@ async function resolveComparablePath(filePath: string) {
 	return fs.realpath(filePath).catch(() => path.resolve(filePath));
 }
 
+// Once the project is durable, a cache failure must not trigger another save.
+async function updateSavedProjectLibrary(projectPath: string, thumbnailDataUrl?: string | null) {
+	const warning = await persistRecentMetadata(() => rememberRecentProject(projectPath));
+	try {
+		await saveProjectThumbnail(projectPath, thumbnailDataUrl);
+	} catch (error) {
+		console.warn("Could not save project thumbnail", error);
+	}
+	return warning;
+}
+
 /**
  * Prevents a named save from silently overwriting a different project file.
  */
@@ -596,14 +607,14 @@ export function registerProjectHandlers() {
 		) => {
 			const saveContextVersion = currentProjectContextVersion;
 			try {
-				const projectsDir = await getProjectsDir();
 				const preparedProject = ensureProjectDataHasProjectId(projectData);
+				// The open project may still be writable when the library volume is offline.
 				const trustedExistingProjectPath =
 					existingProjectPath &&
 					path.extname(existingProjectPath).toLowerCase() ===
 						`.${PROJECT_FILE_EXTENSION}` &&
 					(isTrustedProjectPath(existingProjectPath) ||
-						isPathInsideDirectory(existingProjectPath, projectsDir))
+						isPathInsideDirectory(existingProjectPath, await getProjectsDir()))
 						? path.resolve(existingProjectPath)
 						: null;
 
@@ -614,10 +625,13 @@ export function registerProjectHandlers() {
 					);
 					if (currentProjectContextVersion === saveContextVersion)
 						setCurrentProjectPath(trustedExistingProjectPath);
-					await saveProjectThumbnail(trustedExistingProjectPath, thumbnailDataUrl);
-					await rememberRecentProject(trustedExistingProjectPath);
+					const warning = await updateSavedProjectLibrary(
+						trustedExistingProjectPath,
+						thumbnailDataUrl,
+					);
 					return {
 						success: true,
+						warning,
 						path: trustedExistingProjectPath,
 						projectId: preparedProject.projectId,
 						message: "Project saved successfully",
@@ -637,7 +651,7 @@ export function registerProjectHandlers() {
 
 				const result = await dialog.showSaveDialog({
 					title: nativeT("saveRecordlyProject"),
-					defaultPath: path.join(projectsDir, defaultName),
+					defaultPath: path.join(await getProjectsDir(), defaultName),
 					filters: [
 						{ name: nativeT("recordlyProject"), extensions: [PROJECT_FILE_EXTENSION] },
 						{ name: "JSON", extensions: ["json"] },
@@ -659,11 +673,11 @@ export function registerProjectHandlers() {
 				);
 				if (currentProjectContextVersion === saveContextVersion)
 					setCurrentProjectPath(result.filePath);
-				await saveProjectThumbnail(result.filePath, thumbnailDataUrl);
-				await rememberRecentProject(result.filePath);
+				const warning = await updateSavedProjectLibrary(result.filePath, thumbnailDataUrl);
 
 				return {
 					success: true,
+					warning,
 					path: result.filePath,
 					projectId: preparedProject.projectId,
 					message: "Project saved successfully",
@@ -740,8 +754,7 @@ export function registerProjectHandlers() {
 					targetProjectPath,
 					JSON.stringify(preparedProject.projectData, null, 2),
 				);
-				await saveProjectThumbnail(targetProjectPath, thumbnailDataUrl);
-				await rememberRecentProject(targetProjectPath);
+				let warning = await updateSavedProjectLibrary(targetProjectPath, thumbnailDataUrl);
 
 				// A newer session may have reopened the source while this save was pending.
 				// Keep the saved file, but do not remove files belonging to that session.
@@ -769,15 +782,18 @@ export function registerProjectHandlers() {
 						),
 					);
 
-					const recentProjectPaths = await loadRecentProjectPaths();
-					const filteredRecentProjectPaths: string[] = [];
-					for (const recentProjectPath of recentProjectPaths) {
-						const recentResolvedPath = await resolveComparablePath(recentProjectPath);
-						if (recentResolvedPath !== activeResolvedPath) {
-							filteredRecentProjectPaths.push(recentProjectPath);
+					warning ??= await persistRecentMetadata(async () => {
+						const recentProjectPaths = await loadRecentProjectPaths();
+						const filteredRecentProjectPaths: string[] = [];
+						for (const recentProjectPath of recentProjectPaths) {
+							const recentResolvedPath =
+								await resolveComparablePath(recentProjectPath);
+							if (recentResolvedPath !== activeResolvedPath) {
+								filteredRecentProjectPaths.push(recentProjectPath);
+							}
 						}
-					}
-					await saveRecentProjectPaths(filteredRecentProjectPaths);
+						await saveRecentProjectPaths(filteredRecentProjectPaths);
+					});
 				}
 
 				if (currentProjectContextVersion === saveContextVersion)
@@ -785,6 +801,7 @@ export function registerProjectHandlers() {
 
 				return {
 					success: true,
+					warning,
 					path: targetProjectPath,
 					projectId: preparedProject.projectId,
 					message: "Project saved successfully",
@@ -874,12 +891,7 @@ export function registerProjectHandlers() {
 				);
 				if (currentProjectContextVersion === saveContextVersion)
 					setCurrentProjectPath(target);
-				const warning = await persistRecentMetadata(() => rememberRecentProject(target));
-				try {
-					await saveProjectThumbnail(target, thumbnailDataUrl);
-				} catch (error) {
-					console.warn("Could not save project thumbnail", error);
-				}
+				const warning = await updateSavedProjectLibrary(target, thumbnailDataUrl);
 				return { success: true, path: target, projectId: prepared.projectId, warning };
 			} catch (error) {
 				return { success: false, message: String(error) };

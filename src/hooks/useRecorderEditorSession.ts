@@ -35,9 +35,13 @@ export function useRecorderEditorSession(
 	const notifyRecordingFinalizationFailure = useCallback(
 		async (message: string) => {
 			setFinalizing(false);
-			if (await loadingEditorOpen.current)
-				await window.electronAPI.finishRecordingEditor?.(message);
+			const loading = loadingEditorOpen.current;
 			loadingEditorOpen.current = null;
+			try {
+				if (await loading) await window.electronAPI.finishRecordingEditor?.(message);
+			} catch (error) {
+				console.warn("Could not notify the loading editor:", error);
+			}
 			toast.error(message, { duration: 10000 });
 		},
 		[setFinalizing],

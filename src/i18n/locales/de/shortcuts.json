@@ -14,6 +14,7 @@
 		"cycleBackward": "Anmerkungen rückwärts durchlaufen",
 		"deleteSelectedAlt": "Ausgewählte löschen (Alt)",
 		"panTimeline": "Zeitleiste verschieben",
-		"zoomTimeline": "Zeitleiste zoomen"
+		"zoomTimeline": "Zeitleiste zoomen",
+		"openExportMenu": "Exportmenü öffnen"
 	}
 }

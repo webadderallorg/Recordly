@@ -43,6 +43,9 @@ import type { RecordingHandlerContext } from "./handlerContext";
 const WINDOW_UNAVAILABLE =
 	"Selected window is no longer available. Please choose the window again.";
 const MAX_CAPTURE_OUTPUT_LENGTH = 64 * 1024;
+// Preserve the selected capture bounds. Only change the Media Foundation encoder
+// for subsequent takes in this app process after a sustained sink writer failure.
+let useSoftwareEncoder = false;
 
 export async function startWindowsCapture(
 	context: Pick<
@@ -102,6 +105,7 @@ export async function startWindowsCapture(
 		const config: Record<string, unknown> = {
 			outputPath: tempVideoPath,
 			fps: 60,
+			softwareEncoder: useSoftwareEncoder,
 		};
 
 		if (captureTarget.kind === "invalid-window") {
@@ -235,6 +239,7 @@ export async function startWindowsCapture(
 		for (const input of [wcProc.stdout, wcProc.stderr]) {
 			const lines = createInterface({ input, crlfDelay: Infinity });
 			lines.on("line", (line) => {
+				if (line === "ENCODER_WRITE_FAILED") useSoftwareEncoder = true;
 				captureOutput += `${line}\n`;
 				if (captureOutput.length > MAX_CAPTURE_OUTPUT_LENGTH) {
 					const boundary = captureOutput.indexOf(

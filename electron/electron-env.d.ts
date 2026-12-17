@@ -56,6 +56,8 @@ interface UpdateToastState {
 	remainingBytes?: number;
 	bytesPerSecond?: number;
 	primaryAction?: "install-and-restart" | "retry-check";
+	preparing?: boolean;
+	restartAfterDownload?: boolean;
 }
 
 interface UpdateStatusSummary {
@@ -64,6 +66,8 @@ interface UpdateStatusSummary {
 	availableVersion: string | null;
 	progressPercent?: number;
 	detail?: string;
+	preparing?: boolean;
+	restartAfterDownload?: boolean;
 }
 
 type RendererRecordingSessionData = import("./ipc/types").RecordingSessionData;
@@ -709,7 +713,11 @@ interface Window {
 			startDelayMsByPath?: Record<string, number>;
 			error?: string;
 		}>;
-		setRecordingState: (recording: boolean, startedAtMs?: number) => Promise<void>;
+		setRecordingState: (
+			recording: boolean,
+			startedAtMs?: number,
+			portalMonitor?: boolean,
+		) => Promise<void>;
 		getCursorTelemetry: (videoPath?: string) => Promise<{
 			success: boolean;
 			samples: CursorTelemetryPoint[];
@@ -1031,6 +1039,7 @@ interface Window {
 		) => Promise<{
 			success: boolean;
 			path?: string;
+			warning?: string;
 			projectId?: string;
 			message?: string;
 			canceled?: boolean;
@@ -1044,6 +1053,7 @@ interface Window {
 		) => Promise<{
 			success: boolean;
 			path?: string;
+			warning?: string;
 			projectId?: string;
 			message?: string;
 			canceled?: boolean;
@@ -1089,6 +1099,7 @@ interface Window {
 		) => Promise<{
 			success: boolean;
 			path?: string;
+			warning?: string;
 			projectId?: string;
 			message?: string;
 			canceled?: boolean;
@@ -1294,6 +1305,9 @@ interface Window {
 			}>;
 			nextCursor?: string;
 		}>;
+		desktopLicense: (
+			input: import("../src/types/desktopLicense").LicenseInput,
+		) => Promise<import("../src/types/desktopLicense").LicenseResult>;
 		cloudBilling: (
 			input: import("../src/types/cloudBilling").CloudBillingInput,
 		) => Promise<import("../src/types/cloudBilling").CloudBillingResult>;

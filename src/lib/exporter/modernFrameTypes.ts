@@ -6,6 +6,7 @@ import type {
 	CaptionCue,
 	CropRegion,
 	CursorClickEffectStyle,
+	CursorPerButtonClickEffects,
 	CursorStyle,
 	CursorTelemetryPoint,
 	Padding,
@@ -69,12 +70,14 @@ export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDi
 	cursorMotionBlur?: number;
 	cursorClickEffect?: CursorClickEffectStyle;
 	cursorClickEffectColor?: string;
+	cursorPerButtonClickEffects?: CursorPerButtonClickEffects;
 	cursorClickEffectScale?: number;
 	cursorClickEffectOpacity?: number;
 	cursorClickEffectDurationMs?: number;
 	cursorClickBounce?: number;
 	cursorClickBounceDuration?: number;
 	cursorSway?: number;
+	cursorZoomScaling?: number;
 	cursorIdleHide?: CursorIdleHideSettings;
 	zoomSmoothness?: number;
 	zoomClassicMode?: boolean;
@@ -154,6 +157,7 @@ export interface ExportCompositeCanvasState {
 export type ResolvedCaptionLayout = NonNullable<ReturnType<typeof buildActiveCaptionLayout>>;
 
 export interface CaptionRenderState {
+	rasterMargin: { x: number; y: number };
 	key: string;
 	layout: ResolvedCaptionLayout;
 	fontFamily: string;

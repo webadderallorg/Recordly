@@ -337,6 +337,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 			const timeMs = currentTimeRef.current;
 			const cursorOverlay = cursorOverlayRef.current;
 			if (cursorOverlay) {
+				cursorOverlay.setCameraScale(animationStateRef.current.appliedScale || 1);
 				cursorOverlay.update(
 					cursorTelemetryRef.current,
 					timeMs,

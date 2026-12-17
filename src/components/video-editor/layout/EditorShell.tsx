@@ -336,7 +336,7 @@ export function EditorShell(props: Props) {
 						requestSignIn(auth.user ? "reauthenticate" : "account")
 					}
 					onDeleteProjects={openActions.handleDeleteProjects}
-					onRenameProject={openActions.handleRenameLibraryProject}
+					onRenameProject={saveActions.handleRenameLibraryProject}
 					onShareProject={async (path) => {
 						if (
 							path !== project.currentProjectPath &&

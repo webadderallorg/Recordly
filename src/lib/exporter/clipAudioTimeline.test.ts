@@ -8,7 +8,7 @@ class TestAudioProcessor extends OfflineAudioProcessor {
 	schedule = this.scheduleBufferThroughTimeline.bind(this);
 	scheduleOverlay = this.scheduleRegionForChunk.bind(this);
 	render = this.renderChunked.bind(this);
-	protected decodeAudioFromUrl = vi.fn(async () => buffer);
+	decodeAudioFromUrl = vi.fn(async (): Promise<AudioBuffer | null> => buffer);
 	protected getMediaDurationSec = vi.fn(async () => 12);
 	protected stretchAudioBuffer = vi.fn(() => buffer);
 	get stretches() {
@@ -43,6 +43,14 @@ function context() {
 
 describe("clip audio timeline", () => {
 	afterEach(() => vi.unstubAllGlobals());
+
+	it("identifies an unreadable microphone on a video-only recording", async () => {
+		const processor = new TestAudioProcessor();
+		processor.decodeAudioFromUrl.mockResolvedValue(null);
+		await expect(
+			processor.prepare("file:///tmp/source.mp4", [], [], [], ["/tmp/source.mic.wav"]),
+		).rejects.toThrow(/microphone/i);
+	});
 
 	it.each<{
 		mic: boolean;

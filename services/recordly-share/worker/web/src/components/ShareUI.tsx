@@ -24,13 +24,21 @@ export function Notice({ children }: { children: ReactNode }) {
 	);
 }
 
-export function CenteredCard({ children }: { children: ReactNode }) {
+export function CenteredCard({
+	children,
+	showBrand = true,
+}: {
+	children: ReactNode;
+	showBrand?: boolean;
+}) {
 	return (
 		<main className="gate-page">
 			<Card className="gate-card">
-				<Card.Header>
-					<Brand />
-				</Card.Header>
+				{showBrand && (
+					<Card.Header>
+						<Brand />
+					</Card.Header>
+				)}
 				<Card.Content className="gate-content">{children}</Card.Content>
 			</Card>
 		</main>

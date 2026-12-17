@@ -14,6 +14,7 @@
 	"backToPermissions": "Zurück zu den Berechtigungen",
 	"pages": "Einführungsseiten",
 	"providerUnavailable": "Die Anmeldung mit {{provider}} ist noch nicht verfügbar.",
+	"secureStorageUnavailable": "Entsperre deinen Schlüsselbund und versuche es erneut. Unter Linux muss ein Schlüsselbunddienst laufen.",
 	"signInFailed": "Anmeldung fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
 	"signInBrowserPending": "Setze die Anmeldung in deinem Browser fort. Falls er sich nicht geöffnet hat, kopiere den Link und öffne ihn in einem anderen Browser.",
 	"signInBrowserOpenFailed": "Recordly konnte die Anmeldeseite nicht öffnen. Kopiere den Link und öffne ihn in deinem Browser.",

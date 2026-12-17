@@ -44,7 +44,7 @@ MFEncoder::~MFEncoder() {
 }
 
 bool MFEncoder::initialize(const std::wstring& outputPath, int width, int height, int fps,
-                           ID3D11Device* device, ID3D11DeviceContext* context) {
+                           ID3D11Device* device, ID3D11DeviceContext* context, bool softwareEncoder) {
     std::unique_lock<std::mutex> lock(mutex_);
 
     if (initialized_) return false;
@@ -108,7 +108,7 @@ bool MFEncoder::initialize(const std::wstring& outputPath, int width, int height
     hr = MFCreateAttributes(&writerAttrs, 1);
     if (FAILED(hr)) return false;
 
-    writerAttrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+    writerAttrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, softwareEncoder ? FALSE : TRUE);
 
     hr = MFCreateSinkWriterFromURL(outputPath.c_str(), nullptr, writerAttrs.Get(), &sinkWriter_);
     if (FAILED(hr)) {
@@ -580,9 +580,13 @@ bool MFEncoder::writeNv12SampleLocked(
     sample->SetSampleTime(timestampHns);
     sample->SetSampleDuration(durationHns);
 
+    if (hasWriteFailure()) return false;
     hr = sinkWriter_->WriteSample(streamIndex_, sample.Get());
+    // Only latch repeated E_FAIL, not a transient error or a disk-full HRESULT.
+    writeGuard_.record(hr == E_FAIL);
+    if (hasWriteFailure()) std::cout << "ENCODER_WRITE_FAILED" << std::endl;
     if (FAILED(hr)) {
-        std::cerr << "ERROR: WriteSample failed: 0x" << std::hex << hr << std::endl;
+        std::cerr << "ERROR: WriteSample failed: 0x" << std::hex << hr << std::dec << std::endl;
     }
     if (SUCCEEDED(hr)) {
         lastSampleEndTimeHns_ = timestampHns + durationHns;

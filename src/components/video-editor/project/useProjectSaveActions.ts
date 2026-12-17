@@ -9,6 +9,17 @@ import type { useProjectState } from "../state/useProjectState";
 import { cloneStructured, getErrorMessage } from "../videoEditorUtils";
 import { startProjectAutosave } from "./projectAutosave";
 
+// A save can finish after the editor has switched projects. Identify the
+// saved file without changing the active project's state.
+function showHistoryWarning(result: { success: boolean; warning?: string; path?: string }) {
+	if (!result.success || !result.warning) return;
+	const name = result.path?.split(/[\\/]/).pop();
+	toast.warning(name || result.warning, {
+		id: `project-history-warning-${result.path ?? ""}`,
+		description: name ? result.warning : undefined,
+	});
+}
+
 type SaveProjectOptions = {
 	parentOperationId?: string;
 	silent?: boolean;
@@ -94,11 +105,29 @@ export function useProjectSaveActions({
 		wasLoadingRef.current = project.loading;
 	}, [currentProjectPath, currentSourcePath, lastSavedSnapshot?.projectId, project.loading]);
 	const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
-	const queueSave = useCallback((task: () => Promise<boolean>) => {
+	const queueSave = useCallback(<T>(task: () => Promise<T>) => {
 		const run = saveQueueRef.current.catch(() => undefined).then(task);
 		saveQueueRef.current = run.catch(() => undefined);
 		return run;
 	}, []);
+
+	// Update the destination before releasing queued autosaves. A project switch
+	// while the IPC call is pending must not redirect the newly opened project.
+	const handleRenameLibraryProject = useCallback(
+		(path: string, name: string) =>
+			queueSave(async () => {
+				const result = await window.electronAPI.renameLibraryProject(path, name);
+				if (!result.success || !result.path)
+					throw new Error(result.error || "Could not rename project");
+				if (activePathRef.current === path) {
+					activePathRef.current = result.path;
+					setCurrentProjectPath(result.path);
+				}
+				await refreshProjectLibrary();
+				return result.path;
+			}),
+		[queueSave, refreshProjectLibrary, setCurrentProjectPath],
+	);
 
 	const saveProject = useCallback(
 		async (forceSaveAs: boolean, options?: SaveProjectOptions) => {
@@ -155,6 +184,7 @@ export function useProjectSaveActions({
 								targetPath,
 								thumbnail,
 							);
+					showHistoryWarning(result);
 					if (sessionVersionRef.current !== sessionVersion) {
 						operation.finish(result.success ? "succeeded" : "cancelled");
 						return Boolean(result.success);
@@ -322,6 +352,7 @@ export function useProjectSaveActions({
 						thumbnail,
 						mode,
 					);
+					showHistoryWarning(result);
 					if (sessionVersionRef.current !== sessionVersion)
 						return Boolean(result.success);
 					if (result.canceled) {
@@ -493,6 +524,7 @@ export function useProjectSaveActions({
 	}, [saveProject, setProjectBrowserOpen]);
 
 	return {
+		handleRenameLibraryProject,
 		saveProject,
 		handleSaveProject,
 		handleSaveProjectAs,

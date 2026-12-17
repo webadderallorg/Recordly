@@ -89,7 +89,7 @@ You can also mark a spot while recording. Point at it and press **⌘ + Option +
 
 ### Cursor effects
 
-Adjust the cursor’s size and smooth out shaky movements. Add motion blur, a slight sway or a bounce on click. For looping GIFs, enable **Loop cursor** to bring the pointer back to its starting position at the end of the clip.
+Adjust the cursor’s size and smooth out shaky movements. The cursor keeps the same size on screen when the video zooms in; lower **Keep cursor size constant** in Advanced cursor settings if you’d rather it scale with the zoom. Add motion blur, a slight sway or a bounce on click. For looping GIFs, enable **Loop cursor** to bring the pointer back to its starting position at the end of the clip.
 
 Choose a cursor style and preview movement presets. Highlight clicks with a ripple, spotlight, burst or pair of rings. Adjust the colour, size, opacity and duration of the effect, then fine-tune the strength and speed of the click bounce.
 

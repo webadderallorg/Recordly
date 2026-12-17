@@ -177,6 +177,7 @@ export async function startBrowserRecorder(
 	}
 
 	let {
+		displaySurface,
 		width = DEFAULT_WIDTH,
 		height = DEFAULT_HEIGHT,
 		frameRate = TARGET_FRAME_RATE,
@@ -269,37 +270,34 @@ export async function startBrowserRecorder(
 				const finalVideoPath = videoResult.path;
 				// 1. Launch editor immediately (Optimistic UI)
 				await finalizeRecordingSession(finalVideoPath, null);
-				operation.step("finalize-webcam");
+				operation.finish("succeeded");
 
-				// 2. Background webcam processing
-				await (async () => {
+				// Once the editor has the screen recording, a missing webcam must
+				// not turn that successful handoff into a recording failure.
+				const supplemental = beginAppOperation("recording.finalize-sidecars");
+				try {
 					const webcamPath = pendingWebcamPathPromise.current
 						? await pendingWebcamPathPromise.current
 						: resolvedWebcamPath.current;
-
-					try {
-						if (webcamPath) {
-							await window.electronAPI.setCurrentRecordingSession({
-								videoPath: finalVideoPath,
-								webcamPath,
-								timeOffsetMs: webcamTimeOffsetMs.current,
-								hideOverlayCursorByDefault:
-									hideEditorOverlayCursorByDefault.current,
-								captureSourceKind: captureSourceKind.current,
-							});
-						}
-					} finally {
-						// After all background tasks are done (webcam),
-						// we can safely close the HUD window to release hardware and resources.
-						if (typeof window.electronAPI?.hudOverlayClose === "function") {
-							console.log(
-								"[useScreenRecorder:browser] All background tasks finished, closing HUD",
-							);
-							window.electronAPI.hudOverlayClose();
-						}
+					if (webcamPath) {
+						const result = await window.electronAPI.setCurrentRecordingSession({
+							videoPath: finalVideoPath,
+							webcamPath,
+							timeOffsetMs: webcamTimeOffsetMs.current,
+							hideOverlayCursorByDefault: hideEditorOverlayCursorByDefault.current,
+							captureSourceKind: captureSourceKind.current,
+						});
+						if (!result.success)
+							throw new Error("Could not attach the webcam recording.");
 					}
-				})();
-				operation.finish("succeeded");
+					supplemental.finish("succeeded");
+				} catch (error) {
+					supplemental.finish("failed");
+					console.warn("Could not attach the webcam recording:", error);
+					toast.error(translate("notifications.webcamUnavailable", "Webcam unavailable"));
+				} finally {
+					window.electronAPI.hudOverlayClose?.();
+				}
 			} else {
 				operation.finish("failed");
 				await notifyRecordingFinalizationFailure(
@@ -358,7 +356,9 @@ export async function startBrowserRecorder(
 		webcamStartTime.current === null ? 0 : webcamStartTime.current - clockStartedAt;
 	setRecording(true);
 	try {
-		if (portalStart) await window.electronAPI?.setRecordingState(true, clockStartedAt);
+		if (portalStart && displaySurface === "monitor")
+			await window.electronAPI?.setRecordingState(true, clockStartedAt, true);
+		else if (portalStart) await window.electronAPI?.setRecordingState(true, clockStartedAt);
 		else await window.electronAPI?.setRecordingState(true);
 	} catch (stateError) {
 		console.warn("Failed to notify main process that recording started:", stateError);

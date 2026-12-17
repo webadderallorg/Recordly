@@ -39,21 +39,25 @@ export async function resolveDisplayMediaSource({
 	env,
 	selectedSourceId,
 	getSources,
+	onPortalDisplay,
 }: {
 	platform: string;
 	env: NodeJS.ProcessEnv;
 	selectedSourceId: string | null | undefined;
-	getSources: () => Promise<Array<{ id: string; name: string }>>;
+	getSources: () => Promise<Array<{ id: string; name: string; display_id?: string }>>;
+	onPortalDisplay?: (id: string | null) => void;
 }): Promise<{ id: string; name: string } | null> {
 	const usePortal = platform === "linux" && isLikelyLinuxWaylandSession(env);
 	if (!usePortal && (!selectedSourceId || selectedSourceId === LINUX_PORTAL_SCREEN_SOURCE_ID)) {
 		return null;
 	}
+	if (usePortal) onPortalDisplay?.(null);
 	const sources = await getSources();
 	// Chromium marks sources chosen through a native picker session with :s.
 	const source = usePortal
 		? sources.find((source) => source.id.endsWith(":s"))
 		: sources.find((source) => source.id === selectedSourceId);
+	if (usePortal && source?.display_id?.trim()) onPortalDisplay?.(source.display_id.trim());
 	// A vanished source must never silently become a different window or the whole screen.
 	return source ? { id: source.id, name: source.name } : null;
 }

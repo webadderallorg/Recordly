@@ -37,6 +37,12 @@ vi.mock("../utils", () => ({
 
 import {
 	activeCursorSamples,
+	beginPortalPicker,
+	clearPortalPicker,
+	consumePortalPicker,
+	portalDisplayId,
+	portalMonitorActive,
+	reservePortalPicker,
 	setActiveCursorSamples,
 	setCursorCaptureStartTimeMs,
 	setIsCursorCaptureActive,
@@ -53,11 +59,14 @@ import {
 	clearActiveCursorTelemetry,
 	getCursorCaptureElapsedMs,
 	getNormalizedCursorPoint,
+	isCurrentWaylandEvent,
+	isWaylandPressInCapture,
 	normalizeCursorTelemetrySamples,
 	pauseCursorCapture,
 	pauseCursorCaptureAtBoundary,
 	persistPendingCursorTelemetry,
 	pushCursorSample,
+	releaseWaylandButton,
 	resetCursorCaptureClock,
 	resumeCursorCapture,
 	sampleCursorPoint,
@@ -123,11 +132,12 @@ describe("Windows window cursor coordinates", () => {
 });
 
 it("normalizes a Linux screen cursor in the selected display's DIP coordinates", () => {
+	vi.stubEnv("XDG_SESSION_TYPE", "x11");
 	const platform = process.platform;
 	Object.defineProperty(process, "platform", { value: "linux" });
 	setSelectedSource({ id: "screen:1:0", name: "Left display", display_id: "2" });
 	// uiohook reports a position in the merged X screen, while Electron uses DIP.
-	setLinuxCursorScreenPoint({ x: 960, y: 540, updatedAt: Date.now() });
+	setLinuxCursorScreenPoint({ x: 960, y: 540, space: "x11-root", updatedAt: Date.now() });
 	const left = { id: 2, bounds: { x: -1536, y: 0, width: 1536, height: 864 } };
 	const cursor = vi.fn(() => ({ x: -768, y: 432 }));
 	const screen = {
@@ -141,6 +151,84 @@ it("normalizes a Linux screen cursor in the selected display's DIP coordinates",
 		cursor.mockReturnValue({ x: -1152, y: 216 });
 		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.25, cy: 0.25 });
 	} finally {
+		vi.unstubAllEnvs();
+		vi.mocked(getScreen).mockReset();
+		Object.defineProperty(process, "platform", { value: platform });
+		setSelectedSource(null);
+		setLinuxCursorScreenPoint(null);
+	}
+});
+
+function setPortalDisplayId(id: string | null) {
+	reservePortalPicker(1);
+	beginPortalPicker(1)?.(id);
+	consumePortalPicker(1, true);
+}
+it("binds the monitor only to the latest picker for the reserved HUD", () => {
+	try {
+		reservePortalPicker(1);
+		expect(beginPortalPicker(2)).toBeUndefined();
+		const late = beginPortalPicker(1);
+		beginPortalPicker(1)?.("2");
+		late?.("1");
+		consumePortalPicker(1, true);
+		expect(portalMonitorActive).toBe(true);
+		expect(portalDisplayId).toBe("2");
+		late?.("1");
+		expect(portalDisplayId).toBe("2");
+		reservePortalPicker(1);
+		beginPortalPicker(1)?.("3");
+		consumePortalPicker(1, false);
+		expect(portalMonitorActive).toBe(false);
+		expect(portalDisplayId).toBeNull();
+	} finally {
+		clearPortalPicker();
+	}
+});
+it("uses the Wayland compositor cursor, already in DIP, for a whole display", () => {
+	const platform = process.platform;
+	Object.defineProperty(process, "platform", { value: "linux" });
+	setSelectedSource({ id: "screen:1:0", name: "Display", display_id: "1" });
+	setLinuxCursorScreenPoint({ x: 683, y: 192, space: "dip", updatedAt: Date.now() });
+	const display = { id: 1, bounds: { x: 0, y: 0, width: 1366, height: 768 } };
+	vi.mocked(getScreen).mockReturnValue({
+		// Electron reports the origin on Wayland whenever the pointer is outside its windows.
+		getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+		getPrimaryDisplay: () => ({ scaleFactor: 1 }),
+		getAllDisplays: () => [display],
+	} as unknown as ReturnType<typeof getScreen>);
+	try {
+		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.5, cy: 0.25 });
+		expect(isWaylandPressInCapture()).toBe(true);
+		setLinuxCursorScreenPoint({ x: 1366, y: 192, space: "dip", updatedAt: Date.now() });
+		expect(isWaylandPressInCapture()).toBe(false);
+		setSelectedSource({ id: "screen:linux-portal", name: "Portal" });
+		vi.stubEnv("HYPRLAND_INSTANCE_SIGNATURE", "test");
+		vi.stubEnv("XDG_SESSION_TYPE", "wayland");
+		vi.mocked(getScreen).mockReturnValue({
+			getAllDisplays: () => [
+				display,
+				{ id: 2, bounds: { x: 1366, y: 0, width: 800, height: 600 } },
+			],
+		} as unknown as ReturnType<typeof getScreen>);
+		expect(isWaylandPressInCapture()).toBe(false);
+		expect(getNormalizedCursorPoint()).toBeNull();
+		setPortalDisplayId("1");
+		expect(isWaylandPressInCapture()).toBe(false);
+		expect(getNormalizedCursorPoint()).toBeNull();
+		setPortalDisplayId("2");
+		expect(isWaylandPressInCapture()).toBe(true);
+		expect(getNormalizedCursorPoint()).toEqual({ cx: 0, cy: 0.32 });
+		setLinuxCursorScreenPoint(null);
+		const count = activeCursorSamples.length;
+		sampleCursorPoint();
+		expect(activeCursorSamples).toHaveLength(count);
+		setLinuxCursorScreenPoint({ x: 1366, y: 192, space: "dip", updatedAt: Date.now() });
+		setPortalDisplayId(null);
+		expect(isWaylandPressInCapture()).toBe(false);
+		expect(getNormalizedCursorPoint()).toBeNull();
+	} finally {
+		vi.unstubAllEnvs();
 		vi.mocked(getScreen).mockReset();
 		Object.defineProperty(process, "platform", { value: platform });
 		setSelectedSource(null);
@@ -158,6 +246,22 @@ describe("cursor telemetry pause clock", () => {
 		resetCursorCaptureClock();
 	});
 
+	it("uses the press location when the Wayland release has no coordinates", () => {
+		pushCursorSample(0.25, 0.75, 100, "click", undefined, 1);
+		releaseWaylandButton(1, 1250);
+		expect(activeCursorSamples.at(-1)).toMatchObject({
+			cx: 0.25,
+			cy: 0.75,
+			timeMs: 250,
+			interactionType: "mouseup",
+		});
+	});
+	it("drops evdev presses queued before resume", () => {
+		pauseCursorCapture(1200);
+		resumeCursorCapture(1700);
+		expect(isCurrentWaylandEvent(1600)).toBe(false);
+		expect(isCurrentWaylandEvent(1701)).toBe(true);
+	});
 	it("subtracts paused time from elapsed cursor timestamps", () => {
 		expect(getCursorCaptureElapsedMs(1_120)).toBe(120);
 

@@ -15,7 +15,14 @@ import {
 
 const nodeRequire = createRequire(import.meta.url);
 const execFileAsync = promisify(execFile);
-const binaryProblems = new Map<string, Promise<string | null>>();
+type BinaryProbe = {
+	result: Promise<string | null>;
+	retry: boolean;
+	expiresAt?: number;
+};
+const binaryProbes = new Map<string, BinaryProbe>();
+const TRANSIENT_FAILURE_TTL_MS = 30_000;
+const RETRY_TIMEOUT_MS = 15_000;
 const systemFfmpegCapabilities = new Map<string, Promise<boolean>>();
 const FFMPEG_PATH_OVERRIDE_ENV = "RECORDLY_FFMPEG_PATH";
 const BINARY_PROBE_OPTIONS = {
@@ -134,18 +141,30 @@ async function findSystemBinaries(tool: MediaTool, excludedPath?: string): Promi
 	});
 }
 
+function isTransientProbeFailure(problem: string) {
+	return problem === "ETIMEDOUT" || problem === "UNKNOWN";
+}
+
 function probeBinary(
 	tool: MediaTool,
 	binaryPath: string,
 	source: MediaToolSource,
+	retry = false,
 ): Promise<string | null> {
 	const key = binaryPathKey(binaryPath);
-	const cached = binaryProblems.get(key);
-	if (cached) return cached;
+	const cached = binaryProbes.get(key);
+	if (cached && (!cached.expiresAt || cached.expiresAt > Date.now())) {
+		// Only replace a completed transient failure. Concurrent requests and
+		// immediate capture recovery share the same slow launch attempt.
+		if (!retry || cached.retry || !cached.expiresAt) return cached.result;
+	}
 
 	// Node's promisified execFile can still throw synchronously at spawn().
-	const probe = Promise.resolve()
-		.then(() => execFileAsync(binaryPath, ["-version"], BINARY_PROBE_OPTIONS))
+	const options = retry
+		? { ...BINARY_PROBE_OPTIONS, timeout: RETRY_TIMEOUT_MS }
+		: BINARY_PROBE_OPTIONS;
+	const result = Promise.resolve()
+		.then(() => execFileAsync(binaryPath, ["-version"], options))
 		.then(
 			() => null,
 			(error: unknown) => {
@@ -159,12 +178,15 @@ function probeBinary(
 							? `exit status ${failure.code}`
 							: (failure.code ?? "process launch failed");
 				const label = source === "override" ? FFMPEG_PATH_OVERRIDE_ENV : source;
+				if (isTransientProbeFailure(problem))
+					probe.expiresAt = Date.now() + TRANSIENT_FAILURE_TTL_MS;
 				console.warn(`[${tool}] Skipping unusable ${label} binary (${problem}).`);
 				return problem;
 			},
 		);
-	binaryProblems.set(key, probe);
-	return probe;
+	const probe: BinaryProbe = { result, retry };
+	binaryProbes.set(key, probe);
+	return result;
 }
 
 async function probeSystemBinaries(tool: MediaTool, candidates: string[]) {
@@ -181,6 +203,7 @@ async function resolveBinaryPath(
 	excludedPath?: string,
 ): Promise<string> {
 	let bundledFailure: string | undefined;
+	let retryPath: string | undefined;
 	for (const candidate of bundledPaths) {
 		if (!candidate) continue;
 		const bundledPath = app.isPackaged
@@ -190,6 +213,7 @@ async function resolveBinaryPath(
 		if (!existsSync(bundledPath)) continue;
 		const problem = await probeBinary(tool, bundledPath, "bundled");
 		if (problem === null) return bundledPath;
+		if (isTransientProbeFailure(problem)) retryPath ??= bundledPath;
 		bundledFailure ??= problem;
 	}
 
@@ -205,6 +229,10 @@ async function resolveBinaryPath(
 		);
 	}
 	if (systemBinary) return systemBinary;
+	// Prefer a working fallback immediately. Otherwise allow a cold executable
+	// more time to start before declaring a recording impossible to validate.
+	if (retryPath && (await probeBinary(tool, retryPath, "bundled", true)) === null)
+		return retryPath;
 	const label = tool === "ffmpeg" ? "FFmpeg" : "FFprobe";
 	if (bundledFailure !== undefined) {
 		throw new Error(
@@ -254,7 +282,11 @@ async function checkRecordlyExportSupport(binaryPath: string): Promise<boolean> 
 		),
 	);
 	const supported = ["scale", "palettegen", "paletteuse"].every((name) => filters.has(name));
-	if (supported) binaryProblems.set(binaryPathKey(binaryPath), Promise.resolve(null));
+	if (supported)
+		binaryProbes.set(binaryPathKey(binaryPath), {
+			result: Promise.resolve(null),
+			retry: false,
+		});
 	return supported;
 }
 

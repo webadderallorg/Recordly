@@ -129,7 +129,14 @@ export async function renderFrame(
 		: timeMs;
 	const cursorTimeMs = cursorTimestamp / 1000;
 
+	const TICKS_PER_FRAME = 1;
+
+	for (let i = 0; i < TICKS_PER_FRAME; i++) {
+		context.updateAnimationState(timeMs, cursorTimeMs);
+	}
+
 	if (context.cursorOverlay) {
+		context.cursorOverlay.setCameraScale(context.animationState.appliedScale || 1);
 		context.cursorOverlay.update(
 			context.config.cursorTelemetry ?? [],
 			cursorTimeMs,
@@ -137,12 +144,6 @@ export async function renderFrame(
 			context.config.showCursor ?? true,
 			false,
 		);
-	}
-
-	const TICKS_PER_FRAME = 1;
-
-	for (let i = 0; i < TICKS_PER_FRAME; i++) {
-		context.updateAnimationState(timeMs, cursorTimeMs);
 	}
 
 	applyZoomTransform({

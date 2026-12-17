@@ -6,8 +6,10 @@ import {
 	DEFAULT_CURSOR_CLICK_EFFECT_DURATION_MS,
 	DEFAULT_CURSOR_CLICK_EFFECT_OPACITY,
 	DEFAULT_CURSOR_CLICK_EFFECT_SCALE,
+	DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS,
 	DEFAULT_CURSOR_STYLE,
 	normalizeCursorClickEffectColor,
+	normalizeCursorPerButtonClickEffects,
 } from "./types";
 
 export function normalizeProjectCursorMotion(
@@ -80,6 +82,10 @@ export function normalizeProjectCursorMotion(
 		(editor as Partial<ProjectEditorState>).cursorClickEffectColor,
 		DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
 	);
+	const normalizedCursorPerButtonClickEffects = normalizeCursorPerButtonClickEffects(
+		(editor as Partial<ProjectEditorState>).cursorPerButtonClickEffects,
+		DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS,
+	);
 
 	// Scale on click is an independent switch. Matching a preset must neither
 	// change the zoom timing nor restore bounce when the switch was saved off.
@@ -102,6 +108,7 @@ export function normalizeProjectCursorMotion(
 		normalizedCursorClickEffectOpacity,
 		normalizedCursorClickEffectDurationMs,
 		normalizedCursorClickEffectColor,
+		normalizedCursorPerButtonClickEffects,
 		normalizedMotionPreset,
 	};
 }

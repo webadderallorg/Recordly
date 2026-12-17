@@ -26,10 +26,11 @@ async function openUsage(
 	monthlyAmount = 900,
 	paidPeriodDays = 1,
 	cancelAtPeriodEnd = false,
+	officialRelease = false,
 ) {
 	await installDesktopBridge(page);
 	await page.addInitScript(
-		({ plan, monthlyAmount, paidPeriodDays, cancelAtPeriodEnd }) => {
+		({ plan, monthlyAmount, paidPeriodDays, cancelAtPeriodEnd, officialRelease }) => {
 			const prices = [
 				{
 					interval: "monthly",
@@ -107,6 +108,7 @@ async function openUsage(
 					},
 				},
 			});
+			window.electronAPI.isOfficialRelease = async () => officialRelease;
 			window.electronAPI.cloudBilling = async ({ action }) => {
 				if (action === "checkout" || action === "portal") {
 					document.documentElement.dataset.billingAction = action;
@@ -134,7 +136,7 @@ async function openUsage(
 				],
 			});
 		},
-		{ plan, monthlyAmount, paidPeriodDays, cancelAtPeriodEnd },
+		{ plan, monthlyAmount, paidPeriodDays, cancelAtPeriodEnd, officialRelease },
 	);
 	await page.goto("/tests/ui/billing-usage.html");
 	await expect.poll(() => page.evaluate(() => window.billingUsageTest.state.statusCalls)).toBe(1);
@@ -206,24 +208,22 @@ productionTest("production export upgrades use a delay and a cooldown", async ({
 
 productionTest("production export offers a commercial-use upgrade", async ({ page }) => {
 	const notice = "Commercial use requires an active Recordly Plus subscription.";
-	await openUsage(page);
+	await openUsage(page, "free", 900, 1, false, true);
 	await page.evaluate(() => {
 		window.billingUsageTest.releaseStatus(2);
 		window.billingUsageTest.releaseCatalog();
 	});
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
-	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
+	const dialog = page.getByRole("dialog", { name: "Upgrade Recordly" });
 	await expect(dialog).toBeVisible();
 	await expect(dialog.getByText(notice, { exact: true })).toHaveCount(0);
-	await expect(
-		dialog.getByText("Use Recordly for commercial projects", { exact: true }),
-	).toBeVisible();
-	await page.goto("/tests/ui/export-resolution-presets.html?free");
+	await expect(dialog.getByText("Commercial desktop use", { exact: true })).toBeVisible();
+	await page.goto("/tests/ui/export-resolution-presets.html?free&captions");
 	await expect(page.getByText(notice, { exact: true })).toHaveCount(0);
 	await expect(
 		page.getByRole("checkbox", { name: "I’ll use this for personal use.", exact: true }),
 	).toHaveCount(0);
-	await expect(page.getByText("Upgrade for commercial use", { exact: true })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Upgrade", exact: true })).toBeVisible();
 	await page.getByRole("button", { name: "Export Video", exact: true }).click();
 	await expect(page.getByTestId("export-result")).toHaveText("1920 × 1080");
 	await page.goto("/tests/ui/export-resolution-presets.html?free&captions");
@@ -603,13 +603,13 @@ test("changed offer amounts update price, renewal copy and promotion percentage"
 		window.billingUsageTest.releaseStatus(2);
 		window.billingUsageTest.releaseCatalog();
 	});
-	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
+	await page.getByRole("button", { name: "Upgrade, 20% off", exact: true }).click();
 	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
 	// Yearly is the default plan; these checks cover the monthly offer.
 	await dialog.getByRole("switch", { name: "Yearly" }).press("Space");
 	await expect(dialog.locator(".pricing-price")).toHaveText("$12");
 	await expect(dialog.locator(".split-upgrade-price-note")).toHaveText("Then $15/month");
-	await expect(dialog.locator(".split-upgrade-early-bird")).toBeVisible();
+	await expect(dialog.getByText("first month", { exact: true })).toBeVisible();
 	await expect(dialog.locator(".pricing-renewal")).toHaveCount(0);
 });
 

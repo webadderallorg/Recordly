@@ -242,6 +242,55 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 			),
 		).toBe("native-zoom-motion-blur-mismatch");
 	});
+	it("uses rendered frames when the cursor grows with zoom and keeps native export otherwise", () => {
+		const zoomRegions: ZoomRegion[] = [
+			{
+				id: "zoom",
+				startMs: 0,
+				endMs: 4000,
+				depth: 2,
+				focus: { cx: 0.5, cy: 0.5 },
+				mode: "manual",
+			},
+		];
+		const options = {
+			zoomMotionBlur: 0,
+			zoomRegions,
+			showCursor: true,
+			cursorTelemetry: [
+				{ timeMs: 0, cx: 0.1, cy: 0.5 },
+				{ timeMs: 3000, cx: 0.9, cy: 0.5 },
+			],
+		};
+		const skipReasons = (override: Record<string, unknown>) => {
+			const { session, operations } = exporterInternals(
+				createExporter({ ...options, ...override }),
+			);
+			return getNativeStaticLayoutSkipReasons(
+				session,
+				operations,
+				{ audioMode: "none" },
+				videoInfo,
+				60,
+			);
+		};
+
+		expect(skipReasons({ cursorZoomScaling: 0.5 })).toContain(
+			"native-cursor-zoom-scaling-mismatch",
+		);
+		expect(skipReasons({ cursorZoomScaling: 1 })).toContain(
+			"native-cursor-zoom-scaling-mismatch",
+		);
+		for (const override of [
+			{},
+			{ cursorZoomScaling: 0 },
+			{ cursorZoomScaling: 0.5, showCursor: false },
+			{ cursorZoomScaling: 0.5, zoomRegions: [] },
+			{ cursorZoomScaling: 0.5, cursorTelemetry: [] },
+		]) {
+			expect(skipReasons(override)).not.toContain("native-cursor-zoom-scaling-mismatch");
+		}
+	});
 	it("centers a source click in a cropped native export", () => {
 		const exporter = createExporter({
 			cropRegion: { x: 0.5, y: 0.2, width: 0.5, height: 0.6 },
@@ -547,6 +596,46 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 				60,
 			),
 		).toBe("unsupported-cursor-click-effect");
+	});
+	it("skips native static-layout when a right or middle click has its own effect or bounce", () => {
+		const right = {
+			effect: "none" as const,
+			color: "#EF4444",
+			scale: 1,
+			opacity: 1,
+			durationMs: 600,
+			bounce: 2.5,
+			bounceDurationMs: 230,
+		};
+		const skipReason = (
+			buttons: Record<string, typeof right>,
+			enabled = true,
+		): string | null => {
+			const exporter = createExporter({
+				showCursor: true,
+				cursorClickBounce: 2.5,
+				cursorClickBounceDuration: 230,
+				cursorPerButtonClickEffects: { enabled, buttons },
+				cursorTelemetry: [
+					{ timeMs: 0, cx: 0.25, cy: 0.35 },
+					{ timeMs: 1000, cx: 0.5, cy: 0.55, interactionType: "right-click" },
+				],
+			});
+			return exporterInternals(exporter).operations.getNativeStaticLayoutSkipReason(
+				{ audioMode: "copy-source", audioSourcePath: "recording.mp4" },
+				videoInfo,
+				60,
+			);
+		};
+		expect(skipReason({ right: { ...right, effect: "burst" } })).toBe(
+			"unsupported-per-button-click-effects",
+		);
+		expect(skipReason({ middle: { ...right, bounce: 0 } })).toBe(
+			"unsupported-per-button-click-effects",
+		);
+		// Turned off, or matching what the native route draws, stays eligible.
+		expect(skipReason({ right: { ...right, effect: "burst" } }, false)).toBeNull();
+		expect(skipReason({ right })).toBeNull();
 	});
 	it("allows native static-layout with background blur", () => {
 		const exporter = createExporter({ backgroundBlur: 12 });

@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import fs from "node:fs/promises";
+import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 
 export const MAX_RECORDING_CHUNK_BYTES = 8 * 1024 * 1024;
 const MAX_PENDING_BYTES = 32 * 1024 * 1024;
@@ -214,7 +215,7 @@ export class RecordingFileStreams {
 		let finalPath = stream.path;
 		if (targetPath && targetPath !== stream.path) {
 			try {
-				await fs.link(stream.path, targetPath);
+				await linkOrCopyExclusive(stream.path, targetPath);
 				await fs.unlink(stream.path);
 			} catch (error) {
 				throw new RecordingFileCloseError(String(error), stream.path);

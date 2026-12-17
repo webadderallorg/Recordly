@@ -1,9 +1,10 @@
+import { generateKeyPairSync } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { prepareDistributionNotices } from "../scripts/prepare-distribution-notices.mjs";
 
 const require = createRequire(import.meta.url);
@@ -204,6 +205,40 @@ describe("desktop distribution notices", () => {
 		);
 	});
 
+	it("packages only the trusted verification key and feature date in official builds", async () => {
+		const projectDir = await fixture();
+		const options = {
+			projectDir,
+			platform: "darwin",
+			arch: "arm64",
+			releaseProfile: "official",
+		};
+		await put(projectDir, "build/recordly-official-license.txt", "test terms");
+		const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+		const pem = publicKey.export({ format: "pem", type: "spki" });
+		try {
+			vi.stubEnv("RECORDLY_DESKTOP_PUBLIC_KEY", pem);
+			vi.stubEnv("RECORDLY_DESKTOP_FEATURE_AT", "1797206400");
+			const { outputDir } = await prepareDistributionNotices(options);
+			const file = path.join(outputDir, "desktop.json");
+			expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+				version: "2.0.0",
+				publicKey: pem,
+				featureAt: 1797206400,
+			});
+			await prepareDistributionNotices({ ...options, releaseProfile: "agpl" });
+			await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
+			vi.stubEnv(
+				"RECORDLY_DESKTOP_PUBLIC_KEY",
+				privateKey.export({ format: "pem", type: "pkcs8" }),
+			);
+			await expect(prepareDistributionNotices(options)).rejects.toThrow(
+				"Expected desktop public key",
+			);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
 	it("requires official terms and replaces only the app-level license for official builds", async () => {
 		const projectDir = await fixture();
 		const options = {

@@ -1,6 +1,6 @@
 Recordly 2.0 Official Desktop Licence
 
-Effective 7 December 2026
+Effective 15 December 2026
 Legal operator: Young Yu Chen
 
 Personal use
@@ -9,11 +9,19 @@ You may install and use the official Recordly desktop app for personal, non-comm
 
 Commercial use
 
-Each person who uses the official Recordly desktop app for commercial purposes must be covered by an active Recordly Plus subscription. Commercial use includes paid or monetised work and work done for a business, government body or other organisation, even when the recording is for internal use. This includes client projects, product demos, marketing, training and customer support.
+Each person who uses the official Recordly desktop app for commercial purposes must have an active Recordly Plus subscription or a desktop licence covering that device and version. Commercial use includes paid or monetised work and work done for a business, government body or other organisation, even when the recording is for internal use. This includes client projects, product demos, marketing, training and customer support.
+
+One-time desktop licences
+
+A one-time purchase of US$69 covers one device. Volume discounts apply to additional devices as shown at checkout. The buyer receives one activation and an email with a single-use link for each additional device. Each link permanently assigns that licence to the account that redeems it. You can transfer an activation between your computers, with one activated device per licence.
+
+You can use covered versions for commercial work indefinitely. Coverage includes feature releases before the first anniversary of payment. Transferring or redeeming a licence does not restart that period. A desktop licence does not include Plus cloud storage or renew automatically.
+
+A full refund revokes all desktop licences and gift links from that order, including redeemed gifts. We review partial refunds individually. A payment dispute can suspend the order during review. This does not affect rights that cannot be excluded under applicable law.
 
 When Plus ends
 
-If you cancel, your commercial-use licence continues until the end of your current paid period. After that, you need active Plus coverage to use the official app for commercial work, including work on an existing project. You may continue to use, publish, sell and distribute recordings and exports you lawfully created while covered. You retain any rights you hold in your recordings and projects.
+If you cancel, your commercial-use licence continues until the end of your current paid period. After that, you need a covering desktop licence or active Plus coverage to use the official app for commercial work, including work on an existing project. You may continue to use, publish, sell and distribute recordings and exports you lawfully created while covered. You retain any rights you hold in your recordings and projects.
 
 Open-source versions and components
 

@@ -21,11 +21,15 @@ export interface CloudBillingLimits {
 export interface CloudBillingInput {
 	endpoint: string;
 	token?: string;
-	action: "catalog" | "status" | "checkout" | "portal";
+	action: "catalog" | "status" | "checkout" | "portal" | "desktop";
+	account?: string;
+	devices?: number;
+	total?: number;
 	interval?: CloudBillingInterval;
 }
 
 export interface CloudBillingStatus {
+	desktopOffer?: "usd69-v1";
 	plan: "free" | "pro";
 	subscriptionStatus: string | null;
 	currentPeriodEnd: number | null;
@@ -44,7 +48,12 @@ export interface CloudBillingUsage {
 	storageLimitBytes: number | null;
 }
 
-export interface CloudBillingResult {
+interface LicensePreview {
+	/** Informational only. Never a valid checkout interval or entitlement. */
+	licensePreviewUsdCents?: number;
+}
+
+export interface CloudBillingResult extends LicensePreview {
 	success: boolean;
 	httpStatus?: number;
 	billing?: CloudBillingStatus;
@@ -103,7 +112,7 @@ function parsePrices(value: unknown): CloudBillingPrice[] {
 	});
 }
 
-export function parseCloudBillingCatalog(result: unknown): {
+export function parseCloudBillingCatalog(result: unknown): LicensePreview & {
 	prices: CloudBillingPrice[];
 	limits: CloudBillingLimits;
 } {
@@ -128,7 +137,14 @@ export function parseCloudBillingCatalog(result: unknown): {
 		limits.plusMaxRecordingBytes < limits.freeMaxRecordingBytes
 	)
 		throw new Error("Could not verify plan limits.");
+	const cents = value.licensePreviewUsdCents;
 	return {
+		...(typeof cents === "number" &&
+		Number.isSafeInteger(cents) &&
+		cents > 0 &&
+		cents < 100_000_000
+			? { licensePreviewUsdCents: cents }
+			: {}),
 		prices: parsePrices(value.prices),
 		limits: {
 			freeRecordingLimit: limits.freeRecordingLimit,
@@ -207,6 +223,7 @@ export function parseCloudBillingStatus(result: unknown): {
 			subscriptionStatus: billing.subscriptionStatus,
 			currentPeriodEnd: billing.currentPeriodEnd,
 			cancelAtPeriodEnd: billing.cancelAtPeriodEnd,
+			...(billing.desktopOffer === "usd69-v1" ? { desktopOffer: "usd69-v1" as const } : {}),
 			checkoutAvailable: billing.checkoutAvailable,
 			checkoutIntervals: [...billing.checkoutIntervals],
 			portalAvailable: billing.portalAvailable,

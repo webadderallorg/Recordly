@@ -300,3 +300,113 @@ it("isolates busy checkout operations and does not let an old account clear the 
 	expect(render().busy).toBeNull();
 	expect(render().awaitingCheckout).toBe(true);
 });
+
+it.each([
+	"sync",
+	"transfer",
+])("keeps %s pending through focus and token refresh", async (action) => {
+	const events = new EventTarget();
+	const desktopLicense = vi.fn().mockResolvedValue({ state: "inactive" });
+	Object.assign(window, {
+		addEventListener: events.addEventListener.bind(events),
+		removeEventListener: events.removeEventListener.bind(events),
+		setInterval,
+		clearInterval,
+	});
+	Object.assign(window.electronAPI, { desktopLicense });
+	render();
+	await flush();
+	const grant = deferred<{ state: string }>();
+	desktopLicense.mockClear().mockReturnValueOnce(grant.promise);
+	const job = render().desktopLicense.run(action);
+	state.auth.accessToken = "rotated";
+	expect(render().desktopLicense.busy).toBe(true);
+	events.dispatchEvent(new Event("focus"));
+	events.dispatchEvent(new Event("online"));
+	await render().desktopLicense.run("sync");
+	expect(desktopLicense).toHaveBeenCalledTimes(1);
+	grant.resolve({ state: "active" });
+	await job;
+	expect(render().desktopLicense).toMatchObject({ busy: false, result: { state: "active" } });
+	await render().desktopLicense.run("sync");
+	expect(desktopLicense).toHaveBeenLastCalledWith(expect.objectContaining({ token: "rotated" }));
+});
+
+it("starts a new polling window for a second desktop checkout on the same account", async () => {
+	const desktopLicense = vi.fn().mockResolvedValue({ state: "inactive", checkoutReady: true });
+	const cloudBilling = vi.fn().mockResolvedValue({ success: true });
+	Object.assign(window, { setTimeout, clearTimeout, setInterval, clearInterval });
+	Object.assign(window.electronAPI, {
+		desktopLicense,
+		cloudBilling,
+		isOfficialRelease: async () => true,
+	});
+	const free = status("free");
+	state.read.mockImplementation(async (_endpoint, action) =>
+		action === "catalog"
+			? catalog
+			: { ...free, billing: { ...free.billing, desktopOffer: "usd69-v1" } },
+	);
+	render();
+	await flush();
+	await render().startBilling("desktop", undefined, 1);
+	render();
+	await vi.advanceTimersByTimeAsync(110_000);
+	await render().startBilling("desktop", undefined, 3);
+	render();
+	expect(cloudBilling).toHaveBeenCalledTimes(2);
+	await vi.advanceTimersByTimeAsync(15_000);
+	desktopLicense.mockClear();
+	await vi.advanceTimersByTimeAsync(5_000);
+	expect(desktopLicense).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({ action: "sync", account: "alice" }),
+	);
+});
+
+it("rechecks eligibility after a checkout conflict without repeating the purchase", async () => {
+	state.read.mockImplementation(async (_endpoint, action) =>
+		action === "catalog" ? catalog : status("free"),
+	);
+	render();
+	await flush();
+	vi.mocked(window.electronAPI.cloudBilling).mockResolvedValueOnce({
+		success: false,
+		httpStatus: 409,
+		error: "Already in progress",
+	});
+	state.read.mockImplementation(async (_endpoint, action) =>
+		action === "catalog" ? catalog : status("pro"),
+	);
+	await render().startBilling("checkout");
+	expect(render().status.billing.plan).toBe("pro");
+	expect(window.electronAPI.cloudBilling).toHaveBeenCalledOnce();
+	expect(render().awaitingCheckout).toBe(false);
+});
+
+it("rechecks a conflicted checkout after a pre-conflict usage read finishes", async () => {
+	state.read.mockImplementation(async (_endpoint, action) =>
+		action === "catalog" ? catalog : status("free"),
+	);
+	render();
+	await flush();
+	const stale = deferred<ReturnType<typeof status>>();
+	state.read.mockImplementation((_endpoint, action) =>
+		action === "catalog" ? Promise.resolve(catalog) : stale.promise,
+	);
+	const billing = render();
+	const pending = billing.refresh();
+	vi.mocked(window.electronAPI.cloudBilling).mockResolvedValueOnce({
+		success: false,
+		httpStatus: 409,
+		error: "Already in progress",
+	});
+	const checkout = billing.startBilling("checkout");
+	await flush();
+	state.read.mockImplementation(async (_endpoint, action) =>
+		action === "catalog" ? catalog : status("pro"),
+	);
+	stale.resolve(status("free"));
+	await Promise.all([pending, checkout]);
+	expect(render().status.billing.plan).toBe("pro");
+	expect(window.electronAPI.cloudBilling).toHaveBeenCalledOnce();
+});

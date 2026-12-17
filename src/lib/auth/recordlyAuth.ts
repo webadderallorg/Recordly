@@ -36,7 +36,9 @@ function createAuthStorage() {
 		? `sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`
 		: "";
 	const keys = [storageKey, `${storageKey}-code-verifier`, `${storageKey}-user`];
-	let nativeReady: Promise<Window["electronAPI"] | null> | undefined;
+	// false means the OS reported an unavailable keyring. Keep this distinct
+	// from missing IPC or migration failures, which must still surface on reads.
+	let nativeReady: Promise<Window["electronAPI"] | false | null> | undefined;
 	let memoryOnly = false;
 	const browserStorage = (): Storage | undefined => {
 		try {
@@ -93,7 +95,7 @@ function createAuthStorage() {
 				if (memoryOnly) removeLegacyCopies(local, owned);
 				return null;
 			}
-			let available = false;
+			let available: boolean | undefined;
 			try {
 				available = await bridge.authStorageAvailable();
 			} catch {
@@ -101,7 +103,7 @@ function createAuthStorage() {
 			}
 			if (!available) {
 				removeLegacyCopies(local, owned);
-				return null;
+				return available === false ? false : null;
 			}
 			const snapshot: Record<string, string> = {};
 			for (const key of owned) {
@@ -127,13 +129,31 @@ function createAuthStorage() {
 	};
 	return {
 		async requireSecureNative(): Promise<void> {
-			if (oauthFlowIdRedirectsEnabled && !(await nativeStorage()))
-				throw new Error(translate("support.authInsecure"));
+			if (!oauthFlowIdRedirectsEnabled) return;
+			// Startup can run before the Linux keyring unlocks. Re-probe only on
+			// interactive sign-in and share the new probe across concurrent callers.
+			const previous = nativeReady;
+			const cached = previous && (await previous);
+			if (previous && !cached && nativeReady === previous) nativeReady = undefined;
+			// A keyring can lock between requesting an email code and redeeming it.
+			const available = cached
+				? await cached.authStorageAvailable().catch(() => false)
+				: await nativeStorage();
+			if (!available) {
+				throw Object.assign(new Error(translate("support.authInsecure")), {
+					code: "secure_storage_unavailable",
+				});
+			}
 		},
 		async getItem(key: string): Promise<string | null> {
 			const native = await nativeStorage();
-			if (oauthFlowIdRedirectsEnabled && !native)
+			if (oauthFlowIdRedirectsEnabled && !native) {
+				// Supabase reads the session on subscription without catching storage
+				// rejections. A locked keyring exposes no session. Keep verifier reads,
+				// mutations and failures reading an existing encrypted store strict.
+				if (native === false && key === storageKey) return null;
 				throw new Error(translate("support.authInsecure"));
+			}
 			if (native) return native.authStorageGetItem(key);
 			return memoryOnly
 				? (memory.get(key) ?? null)
@@ -290,6 +310,7 @@ export async function signInWithEmail(
 	captchaToken?: string,
 ): Promise<User> {
 	const client = requireAuth();
+	await authStorage.requireSecureNative();
 	const { data, error } = await client.auth.signInWithPassword({
 		email,
 		password,
@@ -300,14 +321,24 @@ export async function signInWithEmail(
 	return data.user;
 }
 
+// Returning to the email form must not invalidate a code that is still in
+// transit. Keep only the latest address, in this renderer, for the resend window.
+let pendingEmailCode: { email: string; resendAt: number } | undefined;
+const EMAIL_CODE_RESEND_MS = 60_000;
+
 export async function sendSignInCode(
 	email: string,
 	consent: SignupConsent,
 	captchaToken?: string,
-): Promise<void> {
+): Promise<number> {
 	const metadata = signupConsentMetadata(consent);
 	const client = requireAuth();
 	await authStorage.requireSecureNative();
+	const address = email.trim().toLowerCase();
+	if (pendingEmailCode?.email === address) {
+		const remaining = pendingEmailCode.resendAt - Date.now();
+		if (remaining > 0 && remaining <= EMAIL_CODE_RESEND_MS) return remaining;
+	}
 	const { error } = await client.auth.signInWithOtp({
 		email,
 		// Supabase applies this metadata only when creating a user. Signing in
@@ -319,13 +350,27 @@ export async function sendSignInCode(
 			...(captchaToken ? { captchaToken } : {}),
 		},
 	});
-	if (error) throw error;
+	let delay = EMAIL_CODE_RESEND_MS;
+	if (error) {
+		// Another window may have requested the code. Only resume code entry for
+		// the short per-address resend cooldown, never a general provider limit.
+		if (error.status !== 429 || error.code !== "over_email_send_rate_limit") throw error;
+		const cooldown =
+			/^For security purposes, you can only request this after (\d+) seconds?\.?$/i;
+		const seconds = Number(cooldown.exec(error.message)?.[1]);
+		if (!seconds || seconds * 1000 > EMAIL_CODE_RESEND_MS) throw error;
+		delay = seconds * 1000;
+	}
+	pendingEmailCode = { email: address, resendAt: Date.now() + delay };
+	return delay;
 }
 
 /** Email OTPs work even when the inbox is opened on a different device. */
 export async function verifySignInCode(email: string, token: string): Promise<User> {
 	if (!/^[0-9]{6}$/.test(token)) throw new Error(translate("onboarding.invalidCode"));
-	const { data, error } = await requireAuth().auth.verifyOtp({
+	const client = requireAuth();
+	await authStorage.requireSecureNative();
+	const { data, error } = await client.auth.verifyOtp({
 		email: email.trim(),
 		token,
 		type: "email",
@@ -333,6 +378,7 @@ export async function verifySignInCode(email: string, token: string): Promise<Us
 	if (error) throw error;
 	if (!data.user || !data.session || data.user.is_anonymous)
 		throw new Error(translate("support.authNoUser"));
+	pendingEmailCode = undefined;
 	return data.user;
 }
 
@@ -352,6 +398,7 @@ export const sendSignInLink = sendSignInCode;
 
 export async function sendPasswordReset(email: string, captchaToken?: string): Promise<void> {
 	const client = requireAuth();
+	await authStorage.requireSecureNative();
 	const { error } = await client.auth.resetPasswordForEmail(email, {
 		redirectTo: callbackUrl,
 		...(captchaToken ? { captchaToken } : {}),

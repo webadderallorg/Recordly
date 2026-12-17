@@ -2,10 +2,11 @@ import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { testAppDocument, testAppPath } from "../../testing/rendererFixture";
 
-const mocks = vi.hoisted(() => ({ handle: vi.fn(), openExternal: vi.fn() }));
+const mocks = vi.hoisted(() => ({ handle: vi.fn(), openExternal: vi.fn(), systemFetch: vi.fn() }));
 vi.mock("electron", () => ({
 	app: { getAppPath: () => testAppPath },
 	ipcMain: { handle: mocks.handle },
+	net: { fetch: mocks.systemFetch },
 	shell: { openExternal: mocks.openExternal },
 }));
 
@@ -39,9 +40,14 @@ let handler: (
 	event: { sender: typeof sender; senderFrame?: Frame },
 	input: unknown,
 ) => Promise<unknown>;
+const verifyDesktop = vi.fn(async () => true);
+const offer = { ...free, billing: { ...free.billing, desktopOffer: "usd69-v1" } };
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
+	vi.stubEnv("VITE_CLOUD_SHARE_ENDPOINT", endpoint);
+	vi.stubEnv("VITE_SUPABASE_URL", "https://kgmqmaivltdolfzjrjjs.supabase.co");
 	mocks.handle.mockReset();
+	mocks.systemFetch.mockReset().mockRejectedValue(new TypeError("offline"));
 	mocks.openExternal.mockReset().mockResolvedValue(undefined);
 	sender = Object.assign(new EventEmitter(), {
 		id: 42,
@@ -50,10 +56,14 @@ beforeEach(() => {
 	});
 	fetchMock = vi.fn().mockResolvedValue(Response.json(free));
 	vi.stubGlobal("fetch", fetchMock);
-	registerCloudBillingHandlers();
+	verifyDesktop.mockReset();
+	registerCloudBillingHandlers(verifyDesktop);
 	handler = mocks.handle.mock.calls.find(([channel]) => channel === "cloud-billing")![1];
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.unstubAllEnvs();
+});
 const call = (request: unknown = input) =>
 	handler({ sender, senderFrame: sender.mainFrame }, request);
 
@@ -388,4 +398,129 @@ it("names the failing billing step without reflecting provider details", async (
 	expect(await call()).toMatchObject({
 		error: expect.stringContaining("could not read the billing response"),
 	});
+});
+
+it("opens a one-time session only for the selected desktop quote", async () => {
+	const purchase = { ...input, action: "desktop", account: "buyer", devices: 3, total: 12834 };
+	for (const altered of [{ devices: 0 }, { devices: 11 }, { total: 6900 }])
+		expect(await call({ ...purchase, ...altered })).toMatchObject({ success: false });
+	expect(fetchMock).not.toHaveBeenCalled();
+	const url = "https://checkout.stripe.com/c/pay/cs_test_desktop";
+	fetchMock
+		.mockResolvedValueOnce(Response.json(offer))
+		.mockResolvedValueOnce(Response.json({ url }));
+	expect(await call(purchase)).toEqual({ success: true });
+	expect(verifyDesktop).toHaveBeenCalledWith("buyer", input.token, expect.any(AbortSignal));
+	const [target, options] = fetchMock.mock.calls[1];
+	expect(target.pathname).toBe("/api/billing/desktop/checkout");
+	expect(JSON.parse(options.body)).toEqual({ devices: 3, total: 12834 });
+	expect(mocks.openExternal).toHaveBeenCalledWith(url);
+});
+
+it("recovers a failed status read through the system proxy within the original deadline", async () => {
+	fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+	mocks.systemFetch.mockResolvedValueOnce(Response.json(free));
+	expect(await call()).toMatchObject({ success: true });
+	expect(mocks.systemFetch).toHaveBeenCalledExactlyOnceWith(
+		"https://videos.recordly.dev/api/billing",
+		expect.objectContaining({
+			method: "GET",
+			redirect: "error",
+			credentials: "omit",
+			signal: fetchMock.mock.calls[0][1].signal,
+			headers: expect.objectContaining({ authorization: "Bearer signed-access-token" }),
+		}),
+	);
+});
+
+it("never replays billing mutations or HTTP rejections through the system proxy", async () => {
+	fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+	await call({ ...input, action: "checkout", interval: "monthly" });
+	fetchMock
+		.mockResolvedValueOnce(Response.json(offer))
+		.mockRejectedValueOnce(new TypeError("fetch failed"));
+	await call({ ...input, action: "desktop", account: "buyer", devices: 1, total: 6900 });
+	expect(fetchMock).toHaveBeenCalledTimes(3);
+	fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+	await call();
+	expect(mocks.systemFetch).not.toHaveBeenCalled();
+});
+
+it("requires both a current desktop offer and verified installation before posting", async () => {
+	const request = { ...input, action: "desktop", account: "buyer", devices: 1, total: 6900 };
+	expect(await call(request)).toMatchObject({ success: false });
+	expect(verifyDesktop).not.toHaveBeenCalled();
+	fetchMock.mockResolvedValueOnce(Response.json(offer));
+	verifyDesktop.mockResolvedValueOnce(false);
+	expect(await call(request)).toMatchObject({ success: false });
+	expect(fetchMock.mock.calls.map(([, options]) => options.method)).toEqual(["GET", "GET"]);
+	expect(mocks.openExternal).not.toHaveBeenCalled();
+});
+
+it("blocks development checkout and abandons verification when the owner closes", async () => {
+	const request = { ...input, action: "desktop", account: "buyer", devices: 1, total: 6900 };
+	expect(await call({ ...request, endpoint: "http://localhost:8787/api/upload" })).toMatchObject({
+		success: false,
+	});
+	expect(fetchMock).not.toHaveBeenCalled();
+	fetchMock.mockResolvedValueOnce(Response.json(offer));
+	verifyDesktop.mockImplementationOnce(async () => {
+		sender.emit("destroyed");
+		return true;
+	});
+	expect(await call(request)).toMatchObject({ success: false });
+	expect(fetchMock).toHaveBeenCalledOnce();
+	expect(mocks.openExternal).not.toHaveBeenCalled();
+});
+
+it("cancels an in-flight installation check before the next account checks out", async () => {
+	const started = Promise.withResolvers<void>();
+	fetchMock.mockResolvedValueOnce(Response.json(offer));
+	verifyDesktop.mockImplementationOnce(
+		(...args: unknown[]) =>
+			new Promise<boolean>((resolve) => {
+				const signal = args[2] as AbortSignal;
+				signal.addEventListener("abort", () => resolve(false), { once: true });
+				started.resolve();
+			}),
+	);
+	const pending = call({
+		...input,
+		action: "desktop",
+		account: "buyer",
+		devices: 1,
+		total: 6900,
+	});
+	await started.promise;
+	const cancel = mocks.handle.mock.calls.find(([name]) => name === "cloud-billing-cancel")![1];
+	cancel({ sender, senderFrame: sender.mainFrame });
+	expect(await pending).toMatchObject({ success: false });
+	fetchMock.mockResolvedValueOnce(
+		Response.json({ url: "https://checkout.stripe.com/c/pay/cs_test_next" }),
+	);
+	expect(
+		await call({ ...input, token: "next", action: "checkout", interval: "monthly" }),
+	).toEqual({ success: true });
+	expect(mocks.openExternal).toHaveBeenCalledOnce();
+});
+
+it.each([
+	["VITE_SUPABASE_URL", "https://other.supabase.co"],
+	["VITE_CLOUD_SHARE_ENDPOINT", "http://localhost:8787/api/upload"],
+])("rejects a nonproduction %s before sending credentials", async (key, value) => {
+	vi.stubEnv(key, value);
+	expect(
+		await call({ ...input, action: "desktop", account: "buyer", devices: 1, total: 6900 }),
+	).toMatchObject({ success: false });
+	expect(fetchMock).not.toHaveBeenCalled();
+	expect(verifyDesktop).not.toHaveBeenCalled();
+});
+
+it("recognizes equivalent production URLs with explicit default ports", async () => {
+	vi.stubEnv("VITE_SUPABASE_URL", "https://kgmqmaivltdolfzjrjjs.supabase.co:443/");
+	vi.stubEnv("VITE_CLOUD_SHARE_ENDPOINT", "https://videos.recordly.dev:443/api/upload");
+	fetchMock.mockResolvedValueOnce(Response.json(offer));
+	verifyDesktop.mockResolvedValueOnce(false);
+	await call({ ...input, action: "desktop", account: "buyer", devices: 1, total: 6900 });
+	expect(verifyDesktop).toHaveBeenCalledOnce();
 });

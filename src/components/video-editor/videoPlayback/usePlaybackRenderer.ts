@@ -29,6 +29,7 @@ export type usePlaybackRendererInput = Pick<
 	| "cursorMotionBlurRef"
 	| "cursorClickEffectRef"
 	| "cursorClickEffectColorRef"
+	| "cursorPerButtonClickEffectsRef"
 	| "cursorClickEffectScaleRef"
 	| "cursorClickEffectOpacityRef"
 	| "cursorClickEffectDurationMsRef"
@@ -37,6 +38,7 @@ export type usePlaybackRendererInput = Pick<
 	| "cursorSwayRef"
 	| "cursorOverlayRef"
 	| "setPixiReady"
+	| "setBasicPreview"
 	| "onError"
 	| "videoSpriteRef"
 >;
@@ -61,6 +63,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 		cursorMotionBlurRef,
 		cursorClickEffectRef,
 		cursorClickEffectColorRef,
+		cursorPerButtonClickEffectsRef,
 		cursorClickEffectScaleRef,
 		cursorClickEffectOpacityRef,
 		cursorClickEffectDurationMsRef,
@@ -69,6 +72,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 		cursorSwayRef,
 		cursorOverlayRef,
 		setPixiReady,
+		setBasicPreview,
 		onError,
 		videoSpriteRef,
 	} = input;
@@ -101,7 +105,16 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 			// Do not allocate a GPU context for an already detached preview.
 			if (!mounted) return;
 			operation.step("initialize-pixi");
-			app = await initializePixiRenderer(container);
+			try {
+				app = await initializePixiRenderer(container);
+			} catch (error) {
+				if (!mounted) return;
+				console.warn("Using basic 2D recording preview:", error);
+				operation.step("basic-preview");
+				setBasicPreview(true);
+				operation.finish("succeeded");
+				return;
+			}
 
 			app.ticker.maxFPS = 60;
 
@@ -160,6 +173,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 					motionBlur: cursorMotionBlurRef.current,
 					clickEffect: cursorClickEffectRef.current,
 					clickEffectColor: cursorClickEffectColorRef.current,
+					perButtonClickEffects: cursorPerButtonClickEffectsRef.current,
 					clickEffectScale: cursorClickEffectScaleRef.current,
 					clickEffectOpacity: cursorClickEffectOpacityRef.current,
 					clickEffectDurationMs: cursorClickEffectDurationMsRef.current,
@@ -198,6 +212,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 			cursorListeners.abort();
 			operation.finish("cancelled");
 			setPixiReady(false);
+			setBasicPreview(false);
 			if (cursorOverlayRef.current) {
 				cursorOverlayRef.current.destroy();
 				cursorOverlayRef.current = null;
@@ -247,6 +262,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 		cursorMotionBlurRef,
 		cursorClickEffectRef,
 		cursorClickEffectColorRef,
+		cursorPerButtonClickEffectsRef,
 		cursorClickEffectScaleRef,
 		cursorClickEffectOpacityRef,
 		cursorClickEffectDurationMsRef,
@@ -255,6 +271,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 		cursorSwayRef,
 		cursorOverlayRef,
 		setPixiReady,
+		setBasicPreview,
 		videoSpriteRef,
 	]);
 	return {};

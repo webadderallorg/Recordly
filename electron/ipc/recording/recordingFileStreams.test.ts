@@ -50,7 +50,14 @@ describe("RecordingFileStreams", () => {
 		expect(closed).toEqual({ path: filePath, bytesWritten: 6 });
 	});
 
-	it("renames the file on close when the final name differs", async () => {
+	it.each([
+		true,
+		false,
+	])("renames the file on close when the final name differs (hard links %s)", async (supported) => {
+		if (!supported)
+			vi.spyOn(fs, "link").mockRejectedValue(
+				Object.assign(new Error("Unsupported"), { code: "ENOTSUP" }),
+			);
 		const openedPath = path.join(dir, "recording-1-webcam.mp4");
 		const finalPath = path.join(dir, "recording-2-webcam.mp4");
 		const streamId = await streams.open(openedPath, OWNER);
@@ -332,3 +339,5 @@ describe("finalizeKeepingPath", () => {
 		expect(result).toMatchObject({ success: false, path: "/rec/recording-1.webm" });
 	});
 });
+
+afterEach(() => vi.restoreAllMocks());

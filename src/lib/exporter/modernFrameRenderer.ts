@@ -201,7 +201,10 @@ export class FrameRenderer implements FrameRenderContext {
 			}
 		}
 
+		this.motion.updateAnimationState(timeMs, cursorTimeMs);
+
 		if (this.scene.cursorOverlay) {
+			this.scene.cursorOverlay.setCameraScale(this.motion.animationState.appliedScale || 1);
 			this.scene.cursorOverlay.update(
 				this.config.cursorTelemetry ?? [],
 				cursorTimeMs,
@@ -210,8 +213,6 @@ export class FrameRenderer implements FrameRenderContext {
 				false,
 			);
 		}
-
-		this.motion.updateAnimationState(timeMs, cursorTimeMs);
 
 		applyZoomTransform({
 			cameraContainer: this.scene.cameraContainer,
