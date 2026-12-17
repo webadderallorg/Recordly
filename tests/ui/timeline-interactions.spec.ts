@@ -1,6 +1,49 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge } from "./bridge";
 
+test("the last hovered block expands its track independently of selection", async ({ page }) => {
+	await installDesktopBridge(page, "filmstrip.mp4");
+	await page.goto("/?windowType=editor");
+	const scroll = page.getByTestId("timeline-scroll");
+	const clipRow = page.locator('[data-timeline-row="row-clip"]');
+	const zoomRow = page.locator('[data-timeline-row="row-zoom"]');
+	const zoom = page.locator('[data-variant="zoom"]');
+	const annotation = page.locator('[data-variant="annotation"]');
+	await expect(clipRow).toBeVisible({ timeout: 20000 });
+	const normalHeight = (await clipRow.boundingBox())!.height;
+	const full = `${normalHeight}px`;
+	const compact = `${normalHeight / 2}px`;
+	await expect(zoomRow).toHaveCSS("height", full);
+	await zoomRow.click({ position: { x: 250, y: 25 } });
+	await scroll.click({ position: { x: 600, y: 5 } });
+	await page.keyboard.press("a");
+	await annotation.hover();
+	await expect(annotation).toHaveCSS("height", full);
+	await expect(clipRow).toHaveCSS("height", compact);
+	await expect(zoomRow).toHaveCSS("height", compact);
+
+	await zoom.hover();
+	await expect(annotation).toHaveAttribute("data-selected", "true");
+	await expect(zoomRow).toHaveCSS("height", full);
+	await expect(annotation).toHaveCSS("height", compact);
+	await scroll.hover({ position: { x: 950, y: 5 } });
+	await expect(zoom).toHaveAttribute("data-selected", "false");
+	await expect(zoomRow).toHaveCSS("height", full);
+	await page.locator('[data-variant="clip"]').hover();
+	await expect(clipRow).toHaveCSS("height", full);
+	await expect(zoomRow).toHaveCSS("height", compact);
+
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await zoomRow.hover({ position: { x: 5, y: 10 } });
+	await expect(clipRow).toHaveCSS("height", full);
+	await annotation.hover();
+	expect(await annotation.evaluate((node) => node.offsetHeight)).toBe(normalHeight);
+	await page.keyboard.press("Backspace");
+	await expect(annotation).toHaveCount(0);
+	await expect(zoomRow).toHaveCSS("height", full);
+	await expect(clipRow).toHaveCSS("height", full);
+});
+
 test("zoom hover, adaptive lanes, clip edges, volume and playhead", async ({ page }) => {
 	test.setTimeout(90000);
 	await installDesktopBridge(page, "filmstrip.mp4");
@@ -33,7 +76,12 @@ test("zoom hover, adaptive lanes, clip edges, volume and playhead", async ({ pag
 	await page.keyboard.press("a");
 	const annotation = page.locator('[data-variant="annotation"]');
 	await expect(annotation).toHaveCount(1);
-	expect((await zoomRow.boundingBox())!.height).toBe(normalHeight / 2);
+	const full = `${normalHeight}px`;
+	const compact = `${normalHeight / 2}px`;
+	await annotation.hover();
+	await expect(annotation).toHaveCSS("height", full);
+	await expect(clipRow).toHaveCSS("height", compact);
+	await expect(zoomRow).toHaveCSS("height", compact);
 	const annotationBox = (await annotation.boundingBox())!;
 	const zoomBox = (await zoomRow.boundingBox())!;
 	const scrollBox = (await scroll.boundingBox())!;
@@ -48,6 +96,10 @@ test("zoom hover, adaptive lanes, clip edges, volume and playhead", async ({ pag
 		).toBeLessThanOrEqual(1);
 	}
 	await expect(annotation.locator(".timeline-block")).toHaveCSS("background-image", "none");
+	await clip.hover();
+	await expect(clipRow).toHaveCSS("height", full);
+	await expect(zoomRow).toHaveCSS("height", compact);
+
 	// Clip grips are decoration outside the true clip boundaries.
 	const block = clip.locator(".timeline-block");
 	const blockBox = (await block.boundingBox())!;
@@ -94,5 +146,6 @@ test("zoom hover, adaptive lanes, clip edges, volume and playhead", async ({ pag
 	await annotation.click();
 	await page.getByRole("button", { name: "Delete Annotation", exact: true }).click();
 	await expect(annotation).toHaveCount(0);
-	expect((await zoomRow.boundingBox())!.height).toBe(normalHeight);
+	await expect(zoomRow).toHaveCSS("height", full);
+	await expect(clipRow).toHaveCSS("height", full);
 });

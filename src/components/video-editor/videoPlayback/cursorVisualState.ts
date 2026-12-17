@@ -4,8 +4,20 @@ import type {
 	CursorTelemetryPoint,
 	ResolvedClickEffect,
 } from "../types";
-import { getCursorPressButton, getCursorPressState } from "./cursorPress";
+import { isClickPulse } from "../types";
+import { cursorBounceScale, getCursorPressButton, getCursorPressState } from "./cursorPress";
 import { resolvePixelGlovePose } from "./pixelGloveMotion";
+
+export function clickEffectProgress(
+	effect: CursorClickEffectStyle,
+	durationMs: number,
+	elapsedMs: number,
+) {
+	const fast = isClickPulse(effect) || effect === "water-ripple" || effect === "burst";
+	return Math.max(0, 1 - elapsedMs / Math.max(1, fast ? durationMs * 0.5 : durationMs));
+}
+
+const LONG_HOLD_MS = 1500;
 
 export function findLatestSample(samples: CursorTelemetryPoint[], timeMs: number) {
 	if (samples.length === 0) return null;
@@ -89,19 +101,17 @@ export function getCursorVisualState(
 		clickBounceDuration === sharedClickBounceDuration
 			? sharedPress
 			: getCursorPressState(samples, timeMs, clickBounceDuration);
-	const clickEffectAgeMs = press.ageMs - clickBounceDuration * 0.5;
-	let clickProgress = press.pressed
-		? 0.75
-		: press.releaseAgeMs !== null
-			? 0.75 * Math.max(0, 1 - press.releaseAgeMs / clickEffectDurationMs)
-			: clickEffectAgeMs >= 0
-				? Math.max(0, 1 - clickEffectAgeMs / clickEffectDurationMs)
-				: 0;
-	if ((clickEffect === "ripple" || clickEffect === "burst") && press.sample) {
-		// Each click is a short expanding pulse that fades completely, even
-		// when the mouse remains held. Time-based progress also supports seeking.
-		clickProgress = Math.max(0, 1 - press.ageMs / (clickEffectDurationMs * 0.5));
-	}
+	// Short taps keep playing the original effect. A long drag gets a second
+	// effect anchored at mouse-up, even when seeking straight into its fade.
+	const clickSample =
+		press.sample?.interactionType === "mouseup" &&
+		press.downSample &&
+		press.sample.timeMs - press.downSample.timeMs >= LONG_HOLD_MS
+			? press.sample
+			: press.downSample;
+	const clickProgress = clickSample
+		? clickEffectProgress(clickEffect, clickEffectDurationMs, timeMs - clickSample.timeMs)
+		: 0;
 	return {
 		cursorType: resolvePixelGlovePose(
 			style,
@@ -110,11 +120,11 @@ export function getCursorVisualState(
 			clickBounceDuration,
 			clickBounce,
 		),
-		clickSample: clickEffect === "burst" ? press.downSample : press.sample,
+		clickSample,
 		clickButton,
 		clickBounce,
 		isPressed: press.pressed,
-		clickBounceProgress: press.bounceProgress,
+		bounceScale: cursorBounceScale(press.bounceProgress, clickBounce),
 		clickProgress,
 	};
 }

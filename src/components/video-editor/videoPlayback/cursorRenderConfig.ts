@@ -72,6 +72,8 @@ export type NativeCursorAtlasEntry = {
 };
 
 export type NativeCursorAtlas = {
+	/** Includes optional shadow padding around the artwork. */
+	heightScale?: number;
 	style: CursorStyle;
 	width: number;
 	height: number;

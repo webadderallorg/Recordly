@@ -45,8 +45,8 @@
 	stroke: transparent;
 	stroke-width: 1.6;
 	transition:
-		fill-opacity 150ms ease,
-		stroke 150ms ease;
+		fill-opacity var(--ui-feedback),
+		stroke var(--ui-feedback);
 }
 .button:hover,
 .wheel:hover {
