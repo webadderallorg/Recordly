@@ -5,10 +5,18 @@ type AuthStorage = {
 	setItem: (key: string, value: string) => Promise<void>;
 	removeItem: (key: string) => Promise<void>;
 };
-const captured = vi.hoisted(() => ({ storage: undefined as AuthStorage | undefined }));
+const captured = vi.hoisted(() => ({
+	storage: undefined as AuthStorage | undefined,
+	storageKey: "",
+}));
 vi.mock("@supabase/supabase-js", () => ({
-	createClient: (_url: string, _key: string, options: { auth: { storage: AuthStorage } }) => {
+	createClient: (
+		_url: string,
+		_key: string,
+		options: { auth: { storage: AuthStorage; storageKey: string } },
+	) => {
 		captured.storage = options.auth.storage;
+		captured.storageKey = options.auth.storageKey;
 		return { auth: {} };
 	},
 }));
@@ -55,6 +63,28 @@ beforeEach(() => {
 afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.unstubAllEnvs();
+});
+
+it.each([
+	"https://kgmqmaivltdolfzjrjjs.supabase.co",
+	"https://recordly.supabase.co",
+])("reuses the production session and pending sign-in keys from %s", async (url) => {
+	vi.stubEnv("VITE_SUPABASE_URL", url);
+	const originalKey = "sb-kgmqmaivltdolfzjrjjs-auth-token";
+	const pendingFlow = `${originalKey}-flow-0123456789abcdef-code-verifier`;
+	const native = bridge();
+	native.authStorageGetItem.mockImplementation(async (key) =>
+		key === originalKey ? "saved-session" : null,
+	);
+	values.set(pendingFlow, "saved-verifier");
+
+	const auth = await storage(native);
+
+	expect(captured.storageKey).toBe(originalKey);
+	expect(await auth.getItem(captured.storageKey)).toBe("saved-session");
+	expect(native.authStorageMigrate).toHaveBeenCalledExactlyOnceWith({
+		[pendingFlow]: "saved-verifier",
+	});
 });
 
 it.each([

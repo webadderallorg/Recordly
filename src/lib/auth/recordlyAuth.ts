@@ -6,6 +6,7 @@ import {
 	createPendingSignupConsentStore,
 	createSignupConsentRetryStore,
 } from "./pendingSignupConsent";
+import { getRecordlyAuthStorageKey } from "./productionSupabase";
 import { isSavedSignInLocked } from "./savedSignIn";
 import { marketingEmailMetadata, type SignupConsent, signupConsentMetadata } from "./signupConsent";
 import {
@@ -49,13 +50,10 @@ function checkRefreshClock(value: string | null) {
 	return value;
 }
 
-function createAuthStorage() {
+function createAuthStorage(storageKey: string) {
 	// Packaged renderer ports change between launches. Keep desktop credentials
 	// in the main process's encrypted store rather than an origin-bound session.
 	const memory = new Map<string, string>();
-	const storageKey = supabaseUrl
-		? `sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`
-		: "";
 	const keys = [storageKey, `${storageKey}-code-verifier`, `${storageKey}-user`];
 	// false means the OS reported an unavailable keyring. Keep this distinct
 	// from missing IPC or migration failures, which must still surface on reads.
@@ -226,10 +224,8 @@ export async function getEnabledSignInProviders(
 	);
 }
 
-const authStorage = createAuthStorage();
-const authStorageKey = supabaseUrl
-	? `sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`
-	: "";
+const authStorageKey = supabaseUrl ? getRecordlyAuthStorageKey(supabaseUrl) : "";
+const authStorage = createAuthStorage(authStorageKey);
 const pendingSignupConsent = createPendingSignupConsentStore(authStorage, authStorageKey);
 const signupConsentRetries = createSignupConsentRetryStore(authStorage, authStorageKey);
 const consentRetryInFlight = new Map<string, Promise<void>>();
@@ -277,6 +273,7 @@ export const recordlyAuth = recordlyAuthConfigured
 	? createClient(supabaseUrl!, supabasePublishableKey!, {
 			global: { fetch: fetchWithRefreshTiming },
 			auth: {
+				storageKey: authStorageKey,
 				storage: authStorage,
 				flowType: "pkce",
 				...(oauthFlowIdRedirectsEnabled
@@ -613,9 +610,9 @@ async function exchangeAuthCallback(url: string): Promise<void> {
 	}
 }
 
-export async function signOutRecordly(): Promise<void> {
+export async function signOutRecordly(scope: "local" | "global" = "local"): Promise<void> {
 	const client = requireAuth();
-	const { error } = await client.auth.signOut();
+	const { error } = await client.auth.signOut({ scope });
 	if (error) throw error;
 }
 

@@ -516,8 +516,11 @@ it.each([
 	expect(verifyDesktop).not.toHaveBeenCalled();
 });
 
-it("recognizes equivalent production URLs with explicit default ports", async () => {
-	vi.stubEnv("VITE_SUPABASE_URL", "https://kgmqmaivltdolfzjrjjs.supabase.co:443/");
+it.each([
+	"https://kgmqmaivltdolfzjrjjs.supabase.co:443/",
+	"https://recordly.supabase.co:443/",
+])("recognizes the production Supabase URL %s with an explicit default port", async (url) => {
+	vi.stubEnv("VITE_SUPABASE_URL", url);
 	vi.stubEnv("VITE_CLOUD_SHARE_ENDPOINT", "https://videos.recordly.dev:443/api/upload");
 	fetchMock.mockResolvedValueOnce(Response.json(offer));
 	verifyDesktop.mockResolvedValueOnce(false);
