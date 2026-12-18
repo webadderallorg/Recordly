@@ -75,6 +75,7 @@ export function WallpaperGrid({
 										: item.previewUrl
 								}
 								src={item.previewUrl}
+								original={item.value}
 								desktop={Boolean(item.badge)}
 								offlineImageUrl={favorite ? item.unsplash?.imageUrl : undefined}
 							/>
@@ -163,28 +164,43 @@ function WallpaperImagePreview({
 	src,
 	desktop,
 	offlineImageUrl,
+	original,
 }: {
 	src: string;
 	desktop: boolean;
 	offlineImageUrl?: string;
+	original?: string;
 }) {
 	const [failed, setFailed] = useState(false);
 	const [offlinePreview, setOfflinePreview] = useState<string>();
 
+	const bundled = src.startsWith("/wallpaper-thumbnails/");
 	if (!src || failed) {
 		return desktop ? <DesktopIcon className="size-4 text-muted" aria-hidden="true" /> : null;
 	}
 
 	return (
 		<img
-			src={offlinePreview ?? src}
+			src={offlinePreview ?? (bundled && location.protocol === "file:" ? "." + src : src)}
 			alt=""
 			loading="lazy"
 			decoding="async"
 			draggable={false}
 			onError={() => {
 				setFailed(true);
-				if (!offlineImageUrl || offlinePreview) return;
+				if (offlinePreview) return;
+				if (bundled && original?.startsWith("/wallpapers/")) {
+					void getWallpaperThumbnailUrl(original)
+						.then((url) => {
+							if (url) {
+								setOfflinePreview(url);
+								setFailed(false);
+							}
+						})
+						.catch(() => undefined);
+					return;
+				}
+				if (!offlineImageUrl) return;
 				void findUnsplashWallpaperCopy(offlineImageUrl)
 					.then((file) => (file ? getWallpaperThumbnailUrl(file) : undefined))
 					.then((preview) => {

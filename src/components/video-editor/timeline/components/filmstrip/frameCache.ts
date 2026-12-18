@@ -1,4 +1,6 @@
 import { getRenderableVideoUrl } from "@/lib/assetPath";
+import { decodeInWorker } from "./filmstripWorker";
+import { FRAME_HEIGHT, FRAME_QUALITY, FRAME_WIDTH, readFrame } from "./frameEncoding";
 
 // One background decoder at a time; never seek the editor's playback element.
 let queue: Promise<unknown> = Promise.resolve();
@@ -7,18 +9,30 @@ const MAX_CACHED_FRAMES = 256;
 const HOVER_SAMPLE_FRACTIONS = [0.08, 0.29, 0.5, 0.71, 0.92];
 const hoverSampleTimes = new Map<string, number[]>();
 
+function frameKey(path: string, timeMs: number, toleranceMs = 0) {
+	return JSON.stringify([path, Math.round(timeMs), toleranceMs]);
+}
+
+function cacheFrame(key: string, frame: string) {
+	frames.set(key, frame);
+	if (frames.size > MAX_CACHED_FRAMES) frames.delete(frames.keys().next().value!);
+}
+
 type CachedFrame = { timeMs: number; image: string };
 
 export function peekFilmstripFrames(path: string, includeOpening = false): CachedFrame[] {
-	const prefix = `${path}:`;
-	const matching: CachedFrame[] = [];
+	const prefix = JSON.stringify([path]).slice(0, -1) + ",";
+	const matching = new Map<number, { image: string; tolerance: number }>();
 	for (const [key, image] of frames) {
 		if (!key.startsWith(prefix)) continue;
-		const time = key.slice(prefix.length);
-		if (/^\d+$/.test(time) && (includeOpening || Number(time) > 0))
-			matching.push({ timeMs: Number(time), image });
+		const [, timeMs, tolerance] = JSON.parse(key) as [string, number, number];
+		if (!includeOpening && timeMs <= 0) continue;
+		const existing = matching.get(timeMs);
+		if (!existing || tolerance < existing.tolerance) matching.set(timeMs, { image, tolerance });
 	}
-	return matching.sort((left, right) => left.timeMs - right.timeMs);
+	return Array.from(matching, ([timeMs, { image }]) => ({ timeMs, image })).sort(
+		(left, right) => left.timeMs - right.timeMs,
+	);
 }
 
 export function peekFilmstripPoster(path: string, durationMs?: number): string | undefined {
@@ -53,7 +67,7 @@ export async function extractFilmstripHover(
 	signal: AbortSignal,
 	durationMs?: number,
 ) {
-	await decodeFilmstrip(path, "hover", signal, durationMs);
+	await decodeProxyPreview(path, "hover", signal, durationMs);
 	return signal.aborted ? [] : peekFilmstripHover(path, durationMs).images;
 }
 
@@ -81,12 +95,64 @@ function waitForVideo(video: HTMLVideoElement, event: string, signal: AbortSigna
 	});
 }
 
+interface FilmstripOptions {
+	onFrame?: (index: number, frame: string) => void;
+	toleranceMs?: number;
+}
+
 export function extractFilmstrip(
 	path: string,
 	times: number[],
 	signal: AbortSignal,
+	{ onFrame, toleranceMs = 0 }: FilmstripOptions = {},
 ): Promise<string[]> {
-	return decodeFilmstrip(path, times, signal);
+	if (signal.aborted || times.length === 0) return Promise.resolve([]);
+	// Never serve a broad representative sample to a precise query at the same time.
+	const keys = times.map((time) => frameKey(path, time, toleranceMs));
+	const result = new Array<string>(times.length);
+	const readMissing = () => {
+		const missing: number[] = [];
+		for (let index = 0; index < keys.length; index++) {
+			if (result[index]) continue;
+			const hit = frames.get(keys[index]);
+			if (hit) {
+				result[index] = hit;
+				onFrame?.(index, hit);
+			} else missing.push(index);
+		}
+		return missing;
+	};
+	const emit = (index: number, frame: string) => {
+		if (signal.aborted) return;
+		result[index] = frame;
+		cacheFrame(keys[index], frame);
+		onFrame?.(index, frame);
+	};
+	// Paint cache hits immediately, even while another clip owns the decoder.
+	if (!readMissing().length) return Promise.resolve(result);
+	const job = queue.then(async () => {
+		if (signal.aborted) return [];
+		const missing = readMissing();
+		if (missing.length === 0) return result;
+		const url = await getRenderableVideoUrl(path);
+		if (signal.aborted) return [];
+		if (missing.length > 1) {
+			await decodeInWorker(
+				{ url, times: missing.map((index) => times[index]), toleranceMs },
+				signal,
+				(slot, frame) => emit(missing[slot], frame),
+			).catch(() => {
+				// Worker creation can fail under a restrictive CSP. Keep the native fallback.
+			});
+		}
+		if (signal.aborted) return [];
+		const remaining = missing.filter((index) => !result[index]);
+		if (remaining.length)
+			await decodeWithVideo(url, signal, () => ({ times, indices: remaining }), emit);
+		return signal.aborted ? [] : result;
+	});
+	queue = job.catch(() => undefined);
+	return job;
 }
 
 export async function extractFilmstripPoster(
@@ -94,109 +160,125 @@ export async function extractFilmstripPoster(
 	signal: AbortSignal,
 	durationMs?: number,
 ): Promise<string | undefined> {
-	const [image] = await decodeFilmstrip(path, "midpoint", signal, durationMs);
+	const [image] = await decodeProxyPreview(path, "midpoint", signal, durationMs);
 	return image;
 }
 
-function decodeFilmstrip(
+function decodeProxyPreview(
 	path: string,
-	request: number[] | "midpoint" | "hover",
+	request: "midpoint" | "hover",
 	signal: AbortSignal,
 	durationMs?: number,
 ): Promise<string[]> {
-	const cacheKey = (timeMs: number) => `${path}:${Math.round(timeMs)}`;
 	const job = queue.then(async () => {
 		if (signal.aborted) return [];
 		if (request === "midpoint") {
-			// A timeline job may have provided a usable frame while this was queued.
 			const cached = peekFilmstripPoster(path, durationMs);
 			if (cached) return [cached];
-		} else if (request === "hover") {
+		} else {
 			const cached = peekFilmstripHover(path, durationMs);
 			if (!cached.needsSamples) return cached.images;
-			// Static footage can have a fully cached strip but only one distinct image.
+			// Static footage can have five cached samples with only one distinct image.
 			const sampled = hoverSampleTimes
 				.get(path)
-				?.map((timeMs) => frames.get(cacheKey(timeMs)));
+				?.map((time) => frames.get(frameKey(path, time)));
 			if (sampled?.every((frame) => frame !== undefined)) return sampled;
-		} else {
-			const cached = request.map((timeMs) => frames.get(cacheKey(timeMs)));
-			if (cached.every((frame) => frame !== undefined)) return cached;
 		}
+
 		const url = await getRenderableVideoUrl(path);
 		if (signal.aborted) return [];
-		const video = document.createElement("video");
-		video.muted = true;
-		video.playsInline = true;
-		video.preload = "auto";
-		video.crossOrigin = "anonymous";
-		const canvas = document.createElement("canvas");
-		canvas.width = 160;
-		canvas.height = 90;
-		const context = canvas.getContext("2d");
-		if (!context) return [];
-		try {
-			const loaded = waitForVideo(video, "loadeddata", signal);
-			video.src = url;
-			await loaded;
-			const lengthMs = video.duration * 1000;
-			if (typeof request === "string" && (!Number.isFinite(lengthMs) || lengthMs <= 0))
-				return [];
-			const times =
-				request === "midpoint"
-					? [lengthMs / 2]
-					: request === "hover"
-						? HOVER_SAMPLE_FRACTIONS.map((fraction) => fraction * lengthMs)
-						: request;
-			const result: string[] = [];
-			for (let index = 0; index < times.length; index++) {
-				if (signal.aborted) return [];
-				const key = cacheKey(times[index]);
-				const cached = frames.get(key);
-				if (cached) {
-					result.push(cached);
-					continue;
+		const result: string[] = [];
+		let times: number[] = [];
+		await decodeWithVideo(
+			url,
+			signal,
+			(length) => {
+				if (Number.isFinite(length) && length > 0) {
+					times =
+						request === "midpoint"
+							? [length / 2]
+							: HOVER_SAMPLE_FRACTIONS.map((fraction) => fraction * length);
 				}
-				const time = Math.max(0, Math.min(times[index] / 1000, video.duration - 0.001));
-				if (Math.abs(video.currentTime - time) > 0.0001) {
-					const sought = waitForVideo(video, "seeked", signal);
-					video.currentTime = time;
-					await sought;
-				}
-				if (signal.aborted) return [];
-				// Some non-seekable sources silently reset to zero; don't show misleading copies.
-				if (Math.abs(video.currentTime - time) > 0.12)
-					throw new Error("Source does not support accurate seeking");
-				const scale = Math.max(
-					canvas.width / video.videoWidth,
-					canvas.height / video.videoHeight,
-				);
-				const width = video.videoWidth * scale;
-				const height = video.videoHeight * scale;
-				context.drawImage(
-					video,
-					(canvas.width - width) / 2,
-					(canvas.height - height) / 2,
-					width,
-					height,
-				);
-				const frame = canvas.toDataURL("image/jpeg", 0.7);
-				frames.set(key, frame);
-				if (frames.size > MAX_CACHED_FRAMES) frames.delete(frames.keys().next().value!);
-				result.push(frame);
-			}
-			if (request === "hover") {
-				hoverSampleTimes.set(path, times);
-				if (hoverSampleTimes.size > 32)
-					hoverSampleTimes.delete(hoverSampleTimes.keys().next().value!);
-			}
-			return result;
-		} finally {
-			video.pause();
-			video.removeAttribute("src");
-			video.load();
+				const indices = times.flatMap((time, index) => {
+					const hit = frames.get(frameKey(path, time));
+					if (!hit) return [index];
+					result[index] = hit;
+					return [];
+				});
+				return { times, indices };
+			},
+			(index, frame) => {
+				if (signal.aborted) return;
+				cacheFrame(frameKey(path, times[index]), frame);
+				result[index] = frame;
+			},
+		);
+		if (signal.aborted) return [];
+		if (request === "hover" && times.length && times.every((_, index) => result[index])) {
+			hoverSampleTimes.set(path, times);
+			if (hoverSampleTimes.size > 32)
+				hoverSampleTimes.delete(hoverSampleTimes.keys().next().value!);
 		}
+		return result;
 	});
 	queue = job.catch(() => undefined);
 	return job;
+}
+
+async function decodeWithVideo(
+	url: string,
+	signal: AbortSignal,
+	getSamples: (durationMs: number) => { times: number[]; indices: number[] },
+	emit: (index: number, frame: string) => void,
+) {
+	const video = document.createElement("video");
+	video.muted = true;
+	video.playsInline = true;
+	video.preload = "auto";
+	video.crossOrigin = "anonymous";
+	const canvas = document.createElement("canvas");
+	canvas.width = FRAME_WIDTH;
+	canvas.height = FRAME_HEIGHT;
+	const context = canvas.getContext("2d");
+	if (!context) throw new Error("Frame canvas unavailable");
+	try {
+		const loaded = waitForVideo(video, "loadeddata", signal);
+		video.src = url;
+		await loaded;
+		const { times, indices } = getSamples(video.duration * 1000);
+		for (const index of indices) {
+			if (signal.aborted) return;
+			const time = Math.max(0, Math.min(times[index] / 1000, video.duration - 0.001));
+			if (Math.abs(video.currentTime - time) > 0.0001) {
+				const sought = waitForVideo(video, "seeked", signal);
+				video.currentTime = time;
+				await sought;
+			}
+			// Some non-seekable sources silently reset to zero; don't show misleading copies.
+			if (Math.abs(video.currentTime - time) > 0.12)
+				throw new Error("Source does not support accurate seeking");
+			const scale = Math.max(
+				canvas.width / video.videoWidth,
+				canvas.height / video.videoHeight,
+			);
+			const width = video.videoWidth * scale;
+			const height = video.videoHeight * scale;
+			context.drawImage(
+				video,
+				(canvas.width - width) / 2,
+				(canvas.height - height) / 2,
+				width,
+				height,
+			);
+			const blob = await new Promise<Blob | null>((resolve) =>
+				canvas.toBlob(resolve, "image/jpeg", FRAME_QUALITY),
+			);
+			if (!blob) throw new Error("Frame encoding failed");
+			emit(index, await readFrame(blob));
+		}
+	} finally {
+		video.pause();
+		video.removeAttribute("src");
+		video.load();
+	}
 }

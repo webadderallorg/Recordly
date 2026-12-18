@@ -30,6 +30,11 @@ export function useEditorPlaybackControls({
 		const playback = getActivePlayback();
 		if (!playback?.video) return;
 
+		if (playback.isPlayPending) {
+			playback.pause();
+			return;
+		}
+
 		playSourceAudioPreview();
 		playback.play().catch((error) => console.error("Video play failed:", error));
 	}, [getActivePlayback, playSourceAudioPreview]);

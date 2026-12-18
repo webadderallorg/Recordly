@@ -3,6 +3,7 @@ import path from "node:path";
 import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 import { queueProjectWrite } from "./atomicSave";
 import { withProjectAccess } from "./projectAccess";
+import { removeThumbnail } from "./thumbnailOwnership";
 
 type ProjectSidecar = string | string[] | { paths: string[]; kind: "preview" | "checkpoint" };
 
@@ -19,6 +20,7 @@ export async function renameLibraryProject(
 	name: string,
 	allowedPaths: string[],
 	sidecars: (path: string) => ProjectSidecar[] | Promise<ProjectSidecar[]>,
+	previewPaths?: (path: string) => string[] | Promise<string[]>,
 ) {
 	if (!allowedPaths.includes(source)) throw new Error("Project is not in the library");
 	const clean = name.trim();
@@ -35,9 +37,16 @@ export async function renameLibraryProject(
 	if (target === source) return target;
 	// A concurrent autosave replaces the source atomically. Keep its timestamp,
 	// contents and removal in the same queue as those replacements.
-	return queueProjectWrite(source, () =>
-		withProjectAccess("rename", target, () => moveProject(source, target, sidecars)),
+	await queueProjectWrite(source, () =>
+		withProjectAccess("rename", target, async () => {
+			await moveProject(source, target, sidecars);
+			// Keep the destination reserved until disposable PNG transfer finishes.
+			// WebP cleanup remains independent and checks ownership under its cache lock.
+			if (previewPaths)
+				await movePreviews(source, target, previewPaths).catch(() => undefined);
+		}),
 	);
+	return target;
 }
 
 async function moveProject(
@@ -123,4 +132,40 @@ async function moveProject(
 			.map((file) => fs.rm(file, { force: true }).catch(() => undefined)),
 	);
 	return target;
+}
+
+async function movePreviews(
+	source: string,
+	target: string,
+	previewPaths: (path: string) => string[] | Promise<string[]>,
+) {
+	const previous = await previewPaths(source);
+	// A managed WebP is tied to a path and a project revision. Never publish it at
+	// the new key here; Home can regenerate it through the owner-first writer.
+	for (const file of previous.filter((file) => file.endsWith(".webp"))) {
+		void removeThumbnail(file, (item) => fs.rm(item, { force: true }), source).catch(
+			() => undefined,
+		);
+	}
+
+	const oldPngs = previous.filter((file) => file.endsWith(".png"));
+	const newPngs = (await previewPaths(target)).filter((file) => file.endsWith(".png"));
+	let newest: { path: string; modifiedAt: number } | undefined;
+	for (const file of oldPngs) {
+		const stat = await fs.lstat(file).catch(() => null);
+		if (stat?.isFile() && (!newest || stat.mtimeMs > newest.modifiedAt))
+			newest = { path: file, modifiedAt: stat.mtimeMs };
+	}
+	// A PNG from a previous project with the new name isn't a valid preview.
+	for (const file of newPngs) await fs.rm(file, { force: true });
+	const [destination] = newPngs;
+	if (newest && destination) {
+		await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
+		// Move the existing PNG atomically with its original freshness timestamp.
+		// Across filesystems leave it for regeneration rather than staging a private copy.
+		await fs.rename(newest.path, destination).catch((error: NodeJS.ErrnoException) => {
+			if (error.code !== "EXDEV") throw error;
+		});
+	}
+	for (const file of oldPngs) await fs.rm(file, { force: true });
 }

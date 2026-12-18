@@ -19,7 +19,11 @@ type SessionPresentation = {
 	nativeCaptureUnavailable?: boolean;
 };
 
+export type PreparedProject = { project: unknown; path?: string; recovered?: boolean };
+
 type Input = {
+	preparedProject?: PreparedProject;
+	importedMediaPath?: string;
 	project: ReturnType<typeof useProjectState>;
 	appearance: ReturnType<typeof useAppearanceState>;
 	timeline: ReturnType<typeof useTimelineState>;
@@ -33,6 +37,8 @@ type Input = {
 };
 
 export function useInitialEditorSource({
+	preparedProject,
+	importedMediaPath,
 	project,
 	appearance,
 	timeline,
@@ -171,7 +177,15 @@ export function useInitialEditorSource({
 				}
 
 				operation.step("restore-project");
-				const currentProject = await window.electronAPI.loadCurrentProjectFile();
+				const currentProject = preparedProject
+					? {
+							success: true,
+							...preparedProject,
+							missingRecordingPath: undefined,
+							error: undefined,
+							message: undefined,
+						}
+					: await window.electronAPI.loadCurrentProjectFile();
 				if (
 					currentProject.success &&
 					currentProject.project &&
@@ -201,7 +215,9 @@ export function useInitialEditorSource({
 					return;
 				}
 				operation.step("restore-recording-session");
-				const sessionResult = await window.electronAPI.getCurrentRecordingSession?.();
+				const sessionResult = importedMediaPath
+					? null
+					: await window.electronAPI.getCurrentRecordingSession?.();
 				if (sessionResult?.success && sessionResult.session?.videoPath) {
 					const sourcePath = fromFileUrl(sessionResult.session.videoPath);
 					const sourceUrl = await resolveVideoUrl(sourcePath);
@@ -236,7 +252,9 @@ export function useInitialEditorSource({
 				}
 
 				operation.step("restore-media");
-				const currentVideo = await window.electronAPI.getCurrentVideoPath();
+				const currentVideo = importedMediaPath
+					? { success: true, path: importedMediaPath }
+					: await window.electronAPI.getCurrentVideoPath();
 				if (!currentVideo.success || !currentVideo.path) {
 					// An empty session is the normal dashboard launch, not a load failure.
 					operation.step("open-home");
@@ -276,6 +294,8 @@ export function useInitialEditorSource({
 		applyLoadedProject,
 		applySessionPresentation,
 		devConfig,
+		importedMediaPath,
+		preparedProject,
 		resetSourceScopedEditorState,
 		smokeConfig,
 	]);

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SlidingDropdownMenu } from "@/components/ui/dropdown-menu";
 import { Check, DotsThree, FolderSimple, Plus } from "@/components/ui/icons";
+import type { VirtualGridItemProps } from "@/components/ui/virtual-grid";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { CloudShareButton } from "../cloud/CloudShareButton";
 import {
@@ -36,7 +37,8 @@ type Props = Pick<
 	| "assignFolder"
 > & {
 	entry: ProjectLibraryEntry;
-	share?: ProjectShareLink;
+	itemProps?: VirtualGridItemProps;
+	share?: ProjectShareLink | null;
 	webUrl?: string;
 	webReady?: boolean;
 	onDelete?: () => void;
@@ -47,6 +49,7 @@ export function ProjectCard({
 	webReady = true,
 	onDelete,
 	entry,
+	itemProps,
 	busy,
 	selecting,
 	selected,
@@ -69,7 +72,7 @@ export function ProjectCard({
 	const assignedFolders = folders.filter((folder) => folder.paths.includes(entry.path));
 	const folder = assignedFolders[0];
 	const shareUrl = share?.url;
-	const staleShare = isProjectShareStale(share, undefined, entry.updatedAt);
+	const staleShare = isProjectShareStale(share ?? undefined, undefined, entry.updatedAt);
 	const [showShareLink, setShowShareLink] = useState(false);
 	const rename = () => {
 		if (renaming.current) return;
@@ -93,7 +96,7 @@ export function ProjectCard({
 		});
 	};
 	return (
-		<li className="group min-w-0">
+		<li {...itemProps} className="group min-w-0">
 			<Button
 				variant="ghost"
 				disabled={busy || (Boolean(webUrl) && !webReady)}
@@ -246,7 +249,7 @@ export function ProjectCard({
 								{staleShare ? uiText("ui.changesUnpublished") : uiText("ui.shared")}
 							</button>
 						)}
-						{!webUrl && !shareUrl && !entry.rawSource && (
+						{!webUrl && share !== null && !shareUrl && !entry.rawSource && (
 							<span className="rounded-full bg-default/50 px-2 py-1 text-xs text-muted-foreground">
 								{uiText("ui.localOnly")}
 							</span>
@@ -258,11 +261,15 @@ export function ProjectCard({
 						)}
 						{!webUrl && (
 							<>
-								<ProjectFolderChips
-									folders={assignedFolders}
-									name={entry.name}
-									onRemove={(id) => assignFolder(entry.path, id)}
-								/>
+								{assignedFolders.length ? (
+									<ProjectFolderChips
+										folders={assignedFolders}
+										name={entry.name}
+										onRemove={(id) => assignFolder(entry.path, id)}
+									/>
+								) : (
+									<div className="min-w-0 flex-1" />
+								)}
 								<Dropdown>
 									<Button
 										variant="ghost"
@@ -358,6 +365,7 @@ export function ProjectCard({
 									{!entry.rawSource && (
 										<Dropdown.Item
 											id="share"
+											isDisabled={share === null}
 											onAction={() =>
 												void run(async () => {
 													if (shareUrl && !staleShare)

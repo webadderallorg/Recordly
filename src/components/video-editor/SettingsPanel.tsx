@@ -66,15 +66,20 @@ export function SettingsPanel(input: SettingsPanelProps) {
 	const background = useBackgroundSettings(
 		pickSettingsProps(props, backgroundSettingsKeys),
 		initialEditorPreferences,
-		isBackgroundPanel ||
-			["scene", "frame", "crop", "extensions"].includes(activeEffectSection) ||
-			activeEffectSection.startsWith("ext:"),
+		props.wallpaperGalleryEnabled !== false &&
+			(isBackgroundPanel ||
+				(!selectedAnnotationId &&
+					(["scene", "frame", "crop", "extensions"].includes(activeEffectSection) ||
+						activeEffectSection.startsWith("ext:")))),
 	);
 	const frame = useFrameSettings(
 		pickSettingsProps(props, frameSettingsKeys),
 		initialEditorPreferences,
 	);
-	const cursor = useCursorSettings(pickSettingsProps(props, cursorSettingsKeys));
+	const cursor = useCursorSettings(
+		pickSettingsProps(props, cursorSettingsKeys),
+		!isBackgroundPanel && activeEffectSection === "cursor",
+	);
 	const app = useAppSettings(pickSettingsProps(props, appSettingsKeys));
 	const {
 		webcam,

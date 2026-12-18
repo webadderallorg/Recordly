@@ -71,12 +71,15 @@ export function EditorVideoPreview({
 	setError,
 	handlers,
 }: Props) {
-	const playbackUrl = proxy?.videoUrl ?? videoPath ?? "";
+	// Home can open before any recording is loaded. Don’t initialize Pixi or
+	// preload cursor textures for a player that has nothing to preview.
+	if (!videoPath) return null;
+	const playbackUrl = proxy?.videoUrl ?? videoPath;
 	const webcamProxyUrl = proxy?.webcamUrl;
 	return (
 		<VideoPlayback
 			clipRegions={timeline.clipRegions}
-			key={`${videoPath || "no-video"}:${previewVersion}:${playbackUrl}:inline`}
+			key={`${videoPath}:${previewVersion}:${playbackUrl}:inline`}
 			aspectRatio={aspectRatio}
 			ref={playbackRef}
 			videoPath={playbackUrl}

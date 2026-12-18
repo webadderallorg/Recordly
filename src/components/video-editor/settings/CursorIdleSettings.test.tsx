@@ -18,7 +18,7 @@ afterEach(() => {
 	vi.resetModules();
 	vi.restoreAllMocks();
 });
-async function loadPreviewFixture() {
+async function loadPreviewFixture(previewsVisible = true) {
 	previews.urls = null;
 	// Scope mocked hooks to this dynamic hook import; existing section SSR stays real.
 	vi.doMock("react", async (importOriginal) => ({
@@ -37,7 +37,10 @@ async function loadPreviewFixture() {
 	}));
 	const { useCursorSettings } = await import("./useCursorSettings");
 	// The dynamic hook fixture evaluates asynchronous preview availability with mocked hooks.
-	return useCursorSettings({ cursorClickBounce: 1 } as Parameters<typeof useCursorSettings>[0]);
+	return useCursorSettings(
+		{ cursorClickBounce: 1 } as Parameters<typeof useCursorSettings>[0],
+		previewsVisible,
+	);
 }
 
 vi.mock("@/contexts/I18nContext", () => ({
@@ -93,6 +96,11 @@ describe("cursor idle controls", () => {
 });
 
 describe("cursor preview availability", () => {
+	it("does not rasterize cursor previews for a hidden panel", async () => {
+		previews.get.mockClear();
+		await loadPreviewFixture(false);
+		expect(previews.get).not.toHaveBeenCalled();
+	});
 	it("keeps arrow previews and other pointer images when one optional pointer fails", async () => {
 		previews.get.mockImplementation(async (style: string, kind = "arrow") => {
 			if (style === "tahoe" && kind === "pointer")

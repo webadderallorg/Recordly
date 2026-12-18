@@ -69,7 +69,7 @@ it.each([
 	} as unknown as Parameters<typeof useProjectOpenActions>[0]);
 	commitLayoutEffects();
 	await actions.handleOpenProjectFromLibrary(path);
-	expect(apply).toHaveBeenCalledWith(recoveredProject, path);
+	expect(apply).toHaveBeenCalledWith(recoveredProject, path, { refreshLibrary: false });
 	if (applied) {
 		expect(closeBrowser).toHaveBeenCalledWith(false);
 		expect(toast.warning).toHaveBeenCalledWith("Recovered the previous saved version");
@@ -99,6 +99,50 @@ it("does not show a recovery warning for a normal project open", async () => {
 	commitLayoutEffects();
 	await actions.handleOpenProjectFromLibrary(path);
 	expect(toast.warning).not.toHaveBeenCalled();
+});
+
+it("defers the hidden library refresh until Home is reopened after saving the active project", async () => {
+	vi.stubGlobal("window", {
+		electronAPI: {
+			openProjectFileAtPath: vi.fn().mockResolvedValue({
+				success: true,
+				project: recoveredProject,
+				path,
+			}),
+		},
+	});
+	const project = {
+		projectBrowserOpen: true,
+		videoPath: "/recordings/old.mp4",
+		setProjectBrowserOpen: vi.fn((open: boolean) => {
+			project.projectBrowserOpen = open;
+		}),
+		setProjectLibraryLoading: vi.fn(),
+	};
+	const refreshLibrary = vi.fn().mockResolvedValue(undefined);
+	const apply = vi.fn().mockResolvedValue(true);
+	const save = vi.fn().mockResolvedValue(true);
+	const actions = useProjectOpenActions({
+		project,
+		videoPlaybackRef: { current: { pause: vi.fn() } },
+		setIsPlaying: vi.fn(),
+		applyLoadedProject: apply,
+		hasUnsavedChanges: false,
+		saveProject: save,
+		refreshProjectLibrary: refreshLibrary,
+	} as unknown as Parameters<typeof useProjectOpenActions>[0]);
+	commitLayoutEffects();
+	expect(await actions.handleOpenProjectFromLibrary(path)).toBe(true);
+	expect(apply).toHaveBeenCalledWith(recoveredProject, path, { refreshLibrary: false });
+	expect(project.setProjectBrowserOpen).toHaveBeenCalledExactlyOnceWith(false);
+	expect(refreshLibrary).not.toHaveBeenCalled();
+
+	await actions.handleOpenProjectBrowser();
+	expect(project.setProjectBrowserOpen).toHaveBeenLastCalledWith(true);
+	expect(refreshLibrary).toHaveBeenCalledTimes(1);
+	expect(save.mock.invocationCallOrder[0]).toBeLessThan(
+		refreshLibrary.mock.invocationCallOrder[0],
+	);
 });
 
 it("hydrates the recovered launch project and reports recovery after application", async () => {
@@ -201,9 +245,15 @@ it("leaves renderer state and active transcription untouched when the native ses
 		applySessionPresentation,
 	} as unknown as Parameters<typeof useProjectLifecycle>[0]);
 	const project = { ...recoveredProject, version: 2, editor: { clipRegions: [] } };
-	expect(await lifecycle.applyLoadedProject(project, path, () => true, true, beforeRestore)).toBe(
-		false,
-	);
+	expect(
+		await lifecycle.applyLoadedProject(
+			project,
+			path,
+			{ isCurrent: () => true },
+			true,
+			beforeRestore,
+		),
+	).toBe(false);
 	expect(commitCheckpointMedia).toHaveBeenCalledWith("deferred");
 	expect(applySessionPresentation).not.toHaveBeenCalled();
 	expect(beforeRestore).not.toHaveBeenCalled();

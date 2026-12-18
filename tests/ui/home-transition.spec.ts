@@ -10,6 +10,10 @@ test("Home reveals a loaded project grid immediately and batches share settings 
 	await installDesktopBridgeOverrides(page, () => {
 		const readSetting = window.electronAPI.getAppSettingWithStatus;
 		window.electronAPI.getEditorStartupView = () => "home";
+		window.electronAPI.openProjectFileAtPath = async (path) => {
+			document.documentElement.dataset.openedProject = path;
+			return { success: false, canceled: true };
+		};
 		window.electronAPI.getCurrentVideoPath = async () => ({ success: false });
 		window.electronAPI.getAppSettingWithStatus = (key) => {
 			if (key !== "recordly.project-share-links.v1") return readSetting(key);
@@ -88,6 +92,18 @@ test("Home reveals a loaded project grid immediately and batches share settings 
 	await expect(
 		home.getByRole("button", { name: "View share link for Home project 1" }),
 	).toHaveCount(0);
+
+	// Opening a project repeatedly renders Home while the editor is busy. Don't
+	// queue synchronous settings reads behind media work in the main process.
+	const reads = await page.locator("html").getAttribute("data-share-reads");
+	const project = home.getByRole("button", { name: "Home project 0", exact: true });
+	await project.click();
+	await expect(page.locator("html")).toHaveAttribute(
+		"data-opened-project",
+		"/projects/0.recordly",
+	);
+	await expect(project).toBeEnabled();
+	expect(await page.locator("html").getAttribute("data-share-reads")).toBe(reads);
 });
 
 test("Home stays opaque throughout its loading transition over the editor", async ({ page }) => {
@@ -96,11 +112,12 @@ test("Home stays opaque throughout its loading transition over the editor", asyn
 	await installDesktopBridgeOverrides(page, () => {
 		const save = window.electronAPI.saveProjectFile;
 		window.electronAPI.saveProjectFile = async (...args) => {
-			if (args[3])
+			if (document.documentElement.dataset.delayHomeSave)
 				await new Promise<void>((resolve) => {
 					window.addEventListener("test-release-home-save", () => resolve(), {
 						once: true,
 					});
+					document.documentElement.dataset.homeSavePending = "true";
 				});
 			return save(...args);
 		};
@@ -109,6 +126,7 @@ test("Home stays opaque throughout its loading transition over the editor", asyn
 	await expect(page.locator(".editor-inspector")).toBeVisible({ timeout: 30000 });
 	await expect(page.locator("html")).toHaveAttribute("data-project-creates", "1");
 	await page.evaluate(() => {
+		document.documentElement.dataset.delayHomeSave = "true";
 		const samples: number[] = [];
 		Object.assign(window, { homeOpacitySamples: samples });
 		const sample = () => {
@@ -129,6 +147,7 @@ test("Home stays opaque throughout its loading transition over the editor", asyn
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
 	await expect(home).toBeVisible();
+	await expect(page.locator("html")).toHaveAttribute("data-home-save-pending", "true");
 	await expect(home.getByLabel("Loading projects")).toHaveCount(0);
 	const samples = await page.evaluate(async () => {
 		const start = performance.now();

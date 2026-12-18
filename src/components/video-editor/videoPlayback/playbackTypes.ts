@@ -143,6 +143,7 @@ export type ComposedPreviewFrame = {
 
 export interface VideoPlaybackRef {
 	readonly isPlaying: boolean;
+	readonly isPlayPending: boolean;
 	readonly isHoverPreviewing: boolean;
 	readonly composedFrame: ComposedPreviewFrame | null;
 	readonly originalVideoDimensions?: VideoPlaybackProps["originalVideoDimensions"];

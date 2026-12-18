@@ -29,6 +29,7 @@ export interface SettingsPanelProps {
 	hideAppearance?: boolean;
 	advanced?: boolean;
 	panelMode?: "editor" | "background";
+	wallpaperGalleryEnabled?: boolean;
 	activeEffectSection?: EditorEffectSection;
 	selected: string;
 	onWallpaperChange: (path: string) => void;

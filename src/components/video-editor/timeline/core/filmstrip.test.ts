@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { filmstripSampleTimes } from "./filmstrip";
+import {
+	filmstripKeyframeTolerance,
+	filmstripRepresentativeTime,
+	filmstripSampleTimes,
+} from "./filmstrip";
 
 describe("filmstrip source sampling", () => {
 	it("samples a trimmed and sped-up clip in its original source", () => {
@@ -39,5 +43,30 @@ describe("filmstrip source sampling", () => {
 				10,
 			),
 		).toEqual([]);
+	});
+});
+
+describe("representative filmstrip sampling", () => {
+	it("keeps precise centers when zoomed in or requesting a single thumbnail", () => {
+		expect(filmstripKeyframeTolerance([1000])).toBe(0);
+		expect(filmstripKeyframeTolerance([1000, 1150, 1300])).toBe(0);
+		expect(filmstripRepresentativeTime(1000, 980, 0)).toBe(1000);
+	});
+
+	it("bounds approximation to each tile even on a trimmed sped-up source", () => {
+		const times = filmstripSampleTimes(
+			{ start: 0, end: 10000 },
+			{ start: 6000, end: 26000 },
+			{ start: 2000, end: 8000 },
+			2,
+		);
+		expect(times).toEqual([13000, 19000]);
+		const tolerance = filmstripKeyframeTolerance(times);
+		expect(tolerance).toBe(1500);
+		expect(filmstripRepresentativeTime(times[0], 11500, tolerance)).toBe(11500);
+		expect(filmstripRepresentativeTime(times[0], 11499, tolerance)).toBe(13000);
+		expect(filmstripRepresentativeTime(times[1], undefined, tolerance)).toBe(19000);
+		expect(filmstripRepresentativeTime(times[1], 19001, tolerance)).toBe(19000);
+		expect(filmstripKeyframeTolerance([30000, 90000])).toBe(2000);
 	});
 });
