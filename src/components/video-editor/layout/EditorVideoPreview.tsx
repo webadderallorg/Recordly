@@ -66,13 +66,16 @@ export function EditorVideoPreview({
 	setError,
 	handlers,
 }: Props) {
+	// Home can open before any recording is loaded. Don’t initialize Pixi or
+	// preload cursor textures for a player that has nothing to preview.
+	if (!videoPath) return null;
 	return (
 		<VideoPlayback
 			clipRegions={timeline.clipRegions}
-			key={`${videoPath || "no-video"}:${previewVersion}:inline`}
+			key={`${videoPath}:${previewVersion}:inline`}
 			aspectRatio={aspectRatio}
 			ref={playbackRef}
-			videoPath={videoPath || ""}
+			videoPath={videoPath}
 			onDurationChange={setDuration}
 			onPreviewReadyChange={setIsPreviewReady}
 			onTimeUpdate={setCurrentTime}

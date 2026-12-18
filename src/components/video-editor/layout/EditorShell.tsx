@@ -45,6 +45,7 @@ import { EditorTimelinePanel } from "./EditorTimelinePanel";
 import { ProjectLoadError } from "./ProjectLoadError";
 
 type Props = {
+	shareAfterOpen?: string;
 	library: ReturnType<typeof useRecordingLibrary>;
 	t: ReturnType<typeof useI18n>["t"];
 	project: ReturnType<typeof useProjectState>;
@@ -142,6 +143,29 @@ export function EditorShell(props: Props) {
 		effectiveShowCursor,
 		previewAspectRatioValue,
 	} = props;
+	const initialShareHandled = useRef(false);
+	useEffect(() => {
+		if (initialShareHandled.current || !props.shareAfterOpen || project.loading) return;
+		if (project.error || project.currentProjectPath !== props.shareAfterOpen) {
+			initialShareHandled.current = true;
+			return;
+		}
+		if (auth.loading) return;
+		initialShareHandled.current = true;
+		if (auth.user) setShareRequestNonce((value) => value + 1);
+		else {
+			resumeAfterSignIn.current = "share";
+			setSignInReason("share");
+			setSignInOpen(true);
+		}
+	}, [
+		auth.loading,
+		auth.user,
+		project.currentProjectPath,
+		project.error,
+		project.loading,
+		props.shareAfterOpen,
+	]);
 	const shouldNudgeAutoZooms = useAutoZoomNudge(
 		projectController.snapshot.currentSourcePath,
 		projectController.snapshot.currentPersistedEditorState,
@@ -376,6 +400,9 @@ export function EditorShell(props: Props) {
 		<>
 			<LoadingTransition
 				loading={project.loading && !project.error}
+				// A fresh Home has no editor to resume. Keep the hidden sidebar and
+				// timeline from mounting cursor, wallpaper and preview work.
+				deferContent={project.projectBrowserOpen && !project.videoPath}
 				fallback={
 					getStartupView() === "home" ? (
 						<HomeLoadingSkeleton />

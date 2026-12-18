@@ -3,6 +3,7 @@ import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { LocalizedError } from "@/components/feedback/LocalizedError";
 import { Button } from "@/components/ui/button";
 import { Cloud, ImageSquare } from "@/components/ui/icons";
+import { VirtualGrid } from "@/components/ui/virtual-grid";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { CLOUD_SHARE_ENDPOINT } from "../cloud/endpoint";
 import { getProjectShareLookup, subscribeProjectShareChanges } from "../cloud/projectShareLinks";
@@ -50,6 +51,9 @@ function useProjectShares(enabled: boolean, accountId?: string) {
 	}, [enabled, accountId]);
 	return enabled && snapshot?.accountId === accountId ? snapshot?.lookup : undefined;
 }
+
+const projectKey = (entry: DashboardModel["visible"][number]) => entry.path;
+const estimateCardHeight = (width: number) => width * 0.75 + 62;
 
 export function DashboardGrid({
 	open,
@@ -282,13 +286,17 @@ export function DashboardGrid({
 				) : showLibrarySkeleton ? (
 					<LibrarySkeleton />
 				) : visible.length ? (
-					<ul
-						aria-label={isRaw ? uiText("ui.rawFiles") : uiText("ui.yourProjects")}
-						className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] min-[1440px]:grid-cols-4 gap-x-7 gap-y-10 pt-2 lg:gap-x-9"
-					>
-						{visible.map((entry) => (
+					<VirtualGrid
+						items={visible}
+						getKey={projectKey}
+						estimateItemHeight={estimateCardHeight}
+						scrollRef={scrollRef}
+						label={isRaw ? uiText("ui.rawFiles") : uiText("ui.yourProjects")}
+						gridClassName="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] min-[1440px]:grid-cols-4 gap-x-7 gap-y-10 lg:gap-x-9"
+						renderItem={(entry, itemProps) => (
 							<ProjectCard
 								key={entry.path}
+								itemProps={itemProps}
 								share={getShare ? getShare(entry.path) : null}
 								onDelete={() => void deleteEntries([entry.path])}
 								{...{
@@ -307,8 +315,8 @@ export function DashboardGrid({
 									assignFolder,
 								}}
 							/>
-						))}
-					</ul>
+						)}
+					/>
 				) : (isRaw ? rawError : error || libraryError) ? null : (
 					<div className="flex min-h-64 flex-col items-center justify-center gap-3 py-8 text-center text-sm text-muted-foreground">
 						<ImageSquare

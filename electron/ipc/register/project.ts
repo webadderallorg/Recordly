@@ -54,6 +54,7 @@ import { persistRecentMetadata } from "../project/recentMetadata";
 import { relinkProjectRecording } from "../project/relinkRecording";
 import { renameLibraryProject } from "../project/renameLibraryProject";
 import { persistRecordingSessionManifest, resolveRecordingSession } from "../project/session";
+import { removeThumbnail } from "../project/thumbnailOwnership";
 import { trashLibraryProjects } from "../project/trashProjects";
 import { discardRecordingFiles } from "../recording/discardFiles";
 import { findDuplicateRecordingSources } from "../recording/duplicateSources";
@@ -403,10 +404,10 @@ export function registerProjectHandlers() {
 				name,
 				entries.entries.map((entry) => entry.path),
 				async (value) => [
-					{ paths: await getProjectThumbnailPaths(value), kind: "preview" },
 					await getProjectBackupPaths(value),
 					{ paths: [await checkpointScopePath(value)], kind: "checkpoint" },
 				],
+				getProjectThumbnailPaths,
 			);
 			if (currentProjectPath && normalizePath(currentProjectPath) === normalizePath(source))
 				setCurrentProjectPath(target);
@@ -912,18 +913,28 @@ export function registerProjectHandlers() {
 							() => currentProjectContextVersion === saveContextVersion,
 						))
 					) {
+						// Retire recovery files before a contended preview lock can delay cleanup.
+						const backups = await getProjectBackupPaths(activeProjectPath);
+						const vacant = await fs.stat(activeProjectPath).then(
+							() => false,
+							(error: NodeJS.ErrnoException) => error.code === "ENOENT",
+						);
+						if (vacant)
+							await Promise.all(
+								backups.map((backupPath) =>
+									fs.rm(backupPath, { force: true }).catch(() => undefined),
+								),
+							);
 						await Promise.all(
 							(await getProjectThumbnailPaths(activeProjectPath)).map(
 								(thumbnailPath) =>
-									fs.rm(thumbnailPath, { force: true }).catch(() => undefined),
+									removeThumbnail(
+										thumbnailPath,
+										(item) => fs.rm(item, { force: true }),
+										activeProjectPath,
+									).catch(() => undefined),
 							),
 						);
-						await Promise.all(
-							(await getProjectBackupPaths(activeProjectPath)).map((backupPath) =>
-								fs.rm(backupPath, { force: true }).catch(() => undefined),
-							),
-						);
-
 						warning ??= await persistRecentMetadata(async () => {
 							const recentProjectPaths = await loadRecentProjectPaths();
 							const filteredRecentProjectPaths: string[] = [];

@@ -71,13 +71,25 @@ describe("prepareExportCursorAssets", () => {
 		expect(registry.hasCursorStyleLoadFailure).toHaveBeenCalledWith("tahoe");
 	});
 
-	it.each([
-		["the cursor is hidden", { showCursor: false, cursorTelemetry: telemetry }],
-		["the recording has no cursor data", { cursorTelemetry: [] }],
-	])("stays quiet when %s", async (_label, config) => {
-		registry.preloadCursorAssets.mockRejectedValue(new Error("no arrow"));
+	it("skips cursor loading when the recording has no cursor data", async () => {
 		const onDiagnostic = vi.fn();
-		await expect(prepareExportCursorAssets({ ...config, onDiagnostic })).resolves.toBe(false);
+		await expect(
+			prepareExportCursorAssets({ cursorTelemetry: [], onDiagnostic }),
+		).resolves.toBe(false);
+		expect(registry.preloadCursorAssets).not.toHaveBeenCalled();
+		expect(onDiagnostic).not.toHaveBeenCalled();
+	});
+
+	it("keeps the click overlay available when the pointer itself is hidden", async () => {
+		const onDiagnostic = vi.fn();
+		await expect(
+			prepareExportCursorAssets({
+				showCursor: false,
+				cursorTelemetry: telemetry,
+				onDiagnostic,
+			}),
+		).resolves.toBe(true);
+		expect(registry.preloadCursorAssets).toHaveBeenCalledOnce();
 		expect(onDiagnostic).not.toHaveBeenCalled();
 	});
 });

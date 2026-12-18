@@ -3,6 +3,7 @@ import path from "node:path";
 import { checkpointScopePath } from "../../agentCheckpointScope";
 import { getProjectBackupPaths, queueProjectWrite } from "./atomicSave";
 import { withProjectAccess } from "./projectAccess";
+import { removeThumbnail } from "./thumbnailOwnership";
 
 type Dependencies = {
 	list: () => Promise<{ entries: Array<{ path: string }> }>;
@@ -34,7 +35,20 @@ export async function trashLibraryProjects(paths: unknown, deps: Dependencies) {
 					for (const sidecar of deps.thumbnailPaths
 						? await deps.thumbnailPaths(projectPath)
 						: [await deps.thumbnailPath(projectPath)]) {
-						await trashSidecar(sidecar, deps.trash, errors);
+						let current = sidecar;
+						try {
+							await removeThumbnail(
+								sidecar,
+								async (file) => {
+									current = file;
+									await deps.trash(file);
+								},
+								projectPath,
+							);
+						} catch (error) {
+							if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+								errors.push("Could not trash project sidecar: " + current);
+						}
 					}
 				}),
 			);
