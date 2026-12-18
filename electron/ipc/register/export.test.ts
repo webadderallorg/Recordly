@@ -584,6 +584,19 @@ describe("temporary export save diagnostics", () => {
 });
 
 describe("moveExportedTempFile", () => {
+	it("allows a completed export to replace a linked directory entry without changing its target", async () => {
+		const dir = await makeTempDir();
+		const target = path.join(dir, "original.mp4");
+		const output = path.join(dir, "output.mp4");
+		const temp = path.join(dir, "temp.mp4");
+		await fs.writeFile(target, "original");
+		await fs.link(target, output);
+		await fs.writeFile(temp, "export");
+		await moveExportedTempFile(temp, output);
+		expect(await fs.readFile(target, "utf8")).toBe("original");
+		expect(await fs.readFile(output, "utf8")).toBe("export");
+	});
+
 	it("protects live preview files from streamed and in-memory exports", async () => {
 		const dir = await makeTempDir();
 		vi.spyOn(app, "getPath").mockReturnValue(dir);

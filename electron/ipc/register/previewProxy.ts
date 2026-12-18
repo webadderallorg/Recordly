@@ -4,6 +4,7 @@ import { app, type IpcMainInvokeEvent, ipcMain, type WebContents } from "electro
 import {
 	DEFAULT_PREVIEW_PROXY_PROFILE,
 	isPreviewProxyProfile,
+	type PreviewProxyProfile,
 } from "../../../src/lib/preview-proxy/profile";
 import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
 import { getMediaContentType } from "../../mediaTypes";
@@ -100,7 +101,7 @@ export function registerPreviewProxyHandlers() {
 		return job.source;
 	}
 
-	function proxyUrl(id: string, file: string) {
+	function proxyUrl(id: string, file: string, profile: PreviewProxyProfile) {
 		const base = getMediaServerBaseUrl();
 		if (!base) throw new Error("Preview server unavailable");
 		// The project can change during cache I/O. Grant the main-generated
@@ -108,7 +109,7 @@ export function registerPreviewProxyHandlers() {
 		const source = approvedSource(id);
 		const url = buildMediaUrl(base, file);
 		const owner = jobs.get(id)!.owner;
-		const release = approveProxy(file, source);
+		const release = approveProxy(file, source, profile);
 		const reader = readers.get(owner) ?? watchReader(owner);
 		readers.set(owner, reader);
 		reader.leases.set(id, release);
@@ -194,7 +195,7 @@ export function registerPreviewProxyHandlers() {
 					);
 				const sourceUrl = buildMediaUrl(base, approvedSource(id));
 				if (hit && !job.writer) {
-					const url = proxyUrl(id, hit);
+					const url = proxyUrl(id, hit, profile);
 					release();
 					return { id, sourceUrl, url };
 				}
@@ -266,7 +267,7 @@ export function registerPreviewProxyHandlers() {
 				return {};
 			}
 			const url = await writer.finish(
-				keep === true ? (file) => proxyUrl(id, file) : undefined,
+				keep === true ? (file) => proxyUrl(id, file, writer.profile) : undefined,
 			);
 			return url ? { url } : {};
 		} finally {

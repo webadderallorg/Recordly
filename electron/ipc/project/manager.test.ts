@@ -59,7 +59,7 @@ describe("local media path policy", () => {
 			await import("./manager");
 		const { approveProxy } = await import("../preview-proxy/approval");
 		expect(await resolveApprovedLocalMediaPath(ordinary)).toBe(ordinary);
-		approveProxy(proxy, ordinary);
+		approveProxy(proxy, ordinary, "720p");
 		expect(await resolveApprovedLocalMediaPath(proxy)).toBeNull();
 		await replaceApprovedSessionLocalReadPaths([]);
 		expect(await resolveApprovedLocalMediaPath(proxy)).toBeNull();

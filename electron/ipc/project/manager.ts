@@ -17,7 +17,7 @@ import {
 	PROJECTS_DIRECTORY_NAME,
 	RECENT_PROJECTS_FILE,
 } from "../constants";
-import { clearProxyApprovals, isPreviewCacheFile } from "../preview-proxy/approval";
+import { isPreviewCacheFile, replaceSessionApprovals } from "../preview-proxy/approval";
 import { recordingPreferencesStore } from "../settings/recordingPreferencesStore";
 import {
 	approvedLocalReadPaths,
@@ -213,13 +213,7 @@ export async function replaceApprovedSessionLocalReadPaths(
 		}
 	}
 
-	if (!isCurrent()) return false;
-	clearProxyApprovals();
-	approvedLocalReadPaths.clear();
-	for (const approvedPath of nextApprovedPaths) {
-		approvedLocalReadPaths.add(approvedPath);
-	}
-	return true;
+	return replaceSessionApprovals(nextApprovedPaths, isCurrent);
 }
 
 export async function getProjectsDirPath() {

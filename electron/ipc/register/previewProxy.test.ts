@@ -133,6 +133,21 @@ describe("preview proxy IPC", () => {
 		await finish(changed.id, false);
 	});
 
+	it("keeps a live URL on reopen only while the approved recording version matches", async () => {
+		const { replaceApprovedSessionLocalReadPaths: reopen } = await import("../project/manager");
+		const { id } = await open();
+		await write(id, 0, await fs.readFile(source));
+		const { url } = await finish(id, true);
+		await reopen([source]);
+		expect((await fetch(url)).status).toBe(200);
+		await reopen([], () => false);
+		expect((await fetch(url)).status).toBe(200);
+		await fs.appendFile(source, "changed");
+		await reopen([source]);
+		expect((await fetch(url)).status).toBe(403);
+		await run("release", owner, id);
+	});
+
 	it("never reuses worker output across documents even after all readers leave", async () => {
 		const first = await open();
 		await write(first.id, 0, await fs.readFile(source));
