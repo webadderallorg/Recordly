@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import type { PreviewMediaInfo } from "@/lib/preview-proxy/proxyMedia";
+import { type PreviewMediaInfo, readPreviewMediaInfo } from "@/lib/preview-proxy/proxyMedia";
 import type { PlaybackState, useEditorPreviewProxy } from "./useEditorPreviewProxy";
 
 // Resolution alone misses imported videos with widely spaced keyframes.
@@ -66,18 +66,20 @@ export function useAutomaticPreviewProxy({
 
 	useEffect(() => {
 		if (!cameraPending || !webcamPath || exporting) return;
-		let stale = false;
+		const controller = new AbortController();
+		const { signal } = controller;
 		const timer = setTimeout(() => {
 			void window.electronAPI
-				.probeNativeVideoMetadata?.(webcamPath)
-				.then(({ success, metadata }) => {
-					if (!stale && success && metadata && needsPreviewProxy(metadata))
-						setHeavyCamera(webcamPath);
+				.getLocalMediaUrl?.(webcamPath)
+				.then(async (result) => {
+					if (!result.success || signal.aborted) return;
+					const info = await readPreviewMediaInfo(result.url, signal);
+					if (!signal.aborted && needsPreviewProxy(info)) setHeavyCamera(webcamPath);
 				})
 				.catch(() => undefined);
 		}, 1500);
 		return () => {
-			stale = true;
+			controller.abort();
 			clearTimeout(timer);
 		};
 	}, [cameraPending, webcamPath, exporting]);

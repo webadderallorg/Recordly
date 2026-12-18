@@ -584,6 +584,27 @@ describe("temporary export save diagnostics", () => {
 });
 
 describe("moveExportedTempFile", () => {
+	it("protects live preview files from streamed and in-memory exports", async () => {
+		const dir = await makeTempDir();
+		vi.spyOn(app, "getPath").mockReturnValue(dir);
+		const cache = path.join(dir, "preview-proxies");
+		await fs.mkdir(cache);
+		const destination = path.join(cache, "live.mp4");
+		const temp = path.join(dir, "temp.mp4");
+		await fs.writeFile(destination, "preview");
+		await fs.writeFile(temp, "export");
+		await expect(moveExportedTempFile(temp, destination)).rejects.toThrow("preview cache");
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi
+			.mocked(ipcMain.handle)
+			.mock.calls.find(([name]) => name === "write-exported-video-to-path")![1];
+		const event = { sender: {} } as Electron.IpcMainInvokeEvent;
+		await expect(handler(event, new ArrayBuffer(10), destination)).resolves.toMatchObject({
+			success: false,
+		});
+		expect(await fs.readFile(destination, "utf8")).toBe("preview");
+	});
 	it("creates missing destination folders before moving the completed export", async () => {
 		const dir = await makeTempDir();
 		const tempPath = path.join(dir, "export-temp.mp4");

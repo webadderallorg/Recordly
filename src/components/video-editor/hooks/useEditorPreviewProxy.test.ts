@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { preparePreviewProxy } from "@/lib/preview-proxy/proxyMedia";
+import { preparePreviewProxy, readPreviewMediaInfo } from "@/lib/preview-proxy/proxyMedia";
 import { needsPreviewProxy, useAutomaticPreviewProxy } from "./useAutomaticPreviewProxy";
 import { useEditorPreviewProxy } from "./useEditorPreviewProxy";
 
-vi.mock("@/lib/preview-proxy/proxyMedia", () => ({ preparePreviewProxy: vi.fn() }));
+vi.mock("@/lib/preview-proxy/proxyMedia", () => ({
+	preparePreviewProxy: vi.fn(),
+	readPreviewMediaInfo: vi.fn(),
+}));
 
 // Keep hook state across explicit renders without mounting the editor or decoding video.
 const hooks = vi.hoisted(() => {
@@ -336,10 +339,25 @@ describe("automatic preview proxies", () => {
 		expect(prepare).toHaveBeenCalledOnce();
 	});
 
-	it("only prepares the demanding webcam when the screen is light", async () => {
-		window.electronAPI.probeNativeVideoMetadata = vi
+	it("cancels pending webcam metadata when export starts", async () => {
+		window.electronAPI.getLocalMediaUrl = vi
 			.fn()
-			.mockResolvedValue({ success: true, metadata: large });
+			.mockResolvedValue({ success: true, url: "camera-url" });
+		vi.mocked(readPreviewMediaInfo).mockImplementationOnce(() => new Promise(() => {}));
+		editor({ webcamPath: "camera" });
+		await vi.advanceTimersByTimeAsync(1600);
+		const call = vi.mocked(readPreviewMediaInfo).mock.lastCall!;
+		expect(call[0]).toBe("camera-url");
+		expect(call[1].aborted).toBe(false);
+		editor({ webcamPath: "camera", exporting: true });
+		expect(call[1].aborted).toBe(true);
+	});
+
+	it("only prepares the demanding webcam when the screen is light", async () => {
+		window.electronAPI.getLocalMediaUrl = vi
+			.fn()
+			.mockResolvedValue({ success: true, url: "camera-url" });
+		vi.mocked(readPreviewMediaInfo).mockResolvedValue(large);
 		const options = { webcamPath: "camera", info: playback.getScreenInfo() };
 		editor(options);
 		await vi.advanceTimersByTimeAsync(1600);

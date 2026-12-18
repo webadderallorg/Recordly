@@ -17,7 +17,7 @@ import {
 	PROJECTS_DIRECTORY_NAME,
 	RECENT_PROJECTS_FILE,
 } from "../constants";
-import { clearProxyApprovals, hasMediaGrant, isPreviewCacheFile } from "../preview-proxy/approval";
+import { clearProxyApprovals, isPreviewCacheFile } from "../preview-proxy/approval";
 import { recordingPreferencesStore } from "../settings/recordingPreferencesStore";
 import {
 	approvedLocalReadPaths,
@@ -100,11 +100,10 @@ export function isAllowedLocalReadPath(candidatePath: string) {
 	// allowed prefix that points outside the allowlist is rejected. Previously
 	// this returned true for any existing file, which made the allowlist a no-op
 	// for read-local-file and the local media URL handler.
-	// Proxy access comes from the active source grant. In development the
-	// session cache can itself sit inside an otherwise readable app directory.
-	// All instance slots share userData, but each owns a separate cache.
+	// Only the proxy lease can issue a media URL. Never grant a generic file
+	// read or sign another URL, even while the media server has an active reader.
 	if (isPreviewCacheFile(canonicalCandidatePath) || isPreviewCacheFile(normalizedCandidatePath)) {
-		return hasMediaGrant(canonicalCandidatePath) && hasMediaGrant(normalizedCandidatePath);
+		return false;
 	}
 	const lexicalAllowed =
 		allowedPrefixes.some((prefix) => isPathInsideDirectory(normalizedCandidatePath, prefix)) ||

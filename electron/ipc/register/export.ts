@@ -59,6 +59,7 @@ import {
 	type NativeExportEncodingMode,
 	type NativeVideoExportFinishOptions,
 } from "../nativeVideoExport";
+import { isPreviewCacheFile } from "../preview-proxy/approval";
 import { isAllowedLocalReadPath, resolveApprovedLocalMediaPath } from "../project/manager";
 import { approveUserPath } from "../utils";
 import {
@@ -114,12 +115,26 @@ function getInMemoryExportTooLargeMessage(byteLength: number) {
 	return "Export is too large for the legacy in-memory save path. Please retry with temp-file streaming enabled.";
 }
 
+async function checkExportDestination(destination: string) {
+	const directory = await fs.realpath(path.dirname(destination));
+	if (isPreviewCacheFile(path.join(directory, path.basename(destination))))
+		throw new Error("Cannot export into the preview cache");
+	// A direct write follows file links, including links into the preview cache.
+	const existing = await fs.lstat(destination).catch((error: NodeJS.ErrnoException) => {
+		if (error.code !== "ENOENT") throw error;
+		return null;
+	});
+	if (existing && (existing.isSymbolicLink() || existing.nlink > 1))
+		throw new Error("Cannot export over a linked file");
+}
+
 async function ensureExportDirectory(destinationPath: string) {
 	const directory = path.dirname(destinationPath);
 	// On Windows, mkdir throws EPERM on volume roots even with recursive enabled.
 	if (!isVolumeRoot(directory)) {
 		await fs.mkdir(directory, { recursive: true });
 	}
+	await checkExportDestination(destinationPath);
 }
 
 export async function moveExportedTempFile(tempPath: string, destinationPath: string) {
@@ -1006,7 +1021,10 @@ export function registerExportHandlers() {
 						saveDialogOptions.defaultPath!,
 						fileName,
 					),
-					(destination) => fs.writeFile(destination, Buffer.from(videoData)),
+					async (destination) => {
+						await checkExportDestination(destination);
+						await fs.writeFile(destination, Buffer.from(videoData));
+					},
 					getCaptionSidecarExtensions(sidecarPayload),
 				);
 				if (sidecarPayload) operation.step("write-caption-sidecars");
@@ -1141,6 +1159,7 @@ export function registerExportHandlers() {
 					destinationKind = exportDestinationKind(resolvedPath);
 					operation.step("write-output-file");
 					if (/\.(wav|m4a)$/i.test(resolvedPath)) {
+						await ensureExportDirectory(resolvedPath);
 						await saveAgentAudio(tempPath, resolvedPath, finishSave);
 						await removeTemporaryExportFile(tempPath);
 					} else {
