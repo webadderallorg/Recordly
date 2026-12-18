@@ -102,10 +102,16 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 	const state = stateForPaths(paths, stored);
 	const bridge = getProxyBridge();
 	const retained = useRef(new Set<Entry>());
+	// Invalidation can arrive before React commits the removal. Guard the
+	// synchronous player reset as well as the queued state update.
+	const revoked = useRef(new WeakSet<Entry>());
 	useEffect(
 		() =>
 			window.electronAPI?.onPreviewProxyInvalidated?.((lease) => {
 				request.current?.invalidated.add(lease);
+				for (const entry of retained.current) {
+					if (entry.id === lease) revoked.current.add(entry);
+				}
 				setStored((value) => {
 					const applied = { ...value.applied };
 					const entries = { ...value.entries };
@@ -329,7 +335,8 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 	function activatePrepared(onScreenSwitch: () => void) {
 		if (state.manual || request.current) return;
 		const nextScreen = state.selected.screen && lookup("screen");
-		if (nextScreen && screen?.url !== nextScreen.url) onScreenSwitch();
+		if (nextScreen && !revoked.current.has(nextScreen) && screen?.url !== nextScreen.url)
+			onScreenSwitch();
 		update((value) => {
 			if (value.manual) return value;
 			const applied = { ...value.applied };

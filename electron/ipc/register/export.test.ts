@@ -74,6 +74,39 @@ describe("export save dialog names", () => {
 	it.each([
 		"save-exported-video",
 		"finalize-exported-video",
+	])("%s rejects the preview folder before reserving a name", async (channel) => {
+		const dir = await makeTempDir();
+		vi.spyOn(app, "getPath").mockReturnValue(dir);
+		const cache = path.join(dir, "preview-proxies");
+		await fs.mkdir(cache);
+		const destination = path.join(cache, "clip.mp4");
+		const tempPath = path.join(dir, "export-temp.mp4");
+		await fs.writeFile(tempPath, "new video");
+		registerOwnedExportPath(tempPath);
+		vi.mocked(dialog.showSaveDialog).mockResolvedValue({
+			canceled: false,
+			filePath: destination,
+		});
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi.mocked(ipcMain.handle).mock.calls.find(([name]) => name === channel)![1];
+		const open = vi.spyOn(fs, "open");
+		try {
+			const event = { sender: {} } as Electron.IpcMainInvokeEvent;
+			const result =
+				channel === "save-exported-video"
+					? await handler(event, new TextEncoder().encode("new video").buffer, "clip.mp4")
+					: await handler(event, { tempPath, fileName: "clip.mp4" });
+			expect(result.success).toBe(false);
+			expect(open).not.toHaveBeenCalledWith(destination, "wx");
+			expect(await fs.readFile(tempPath, "utf8")).toBe("new video");
+		} finally {
+			releaseOwnedExportPath(tempPath);
+		}
+	});
+	it.each([
+		"save-exported-video",
+		"finalize-exported-video",
 	])("%s lets the user choose a working folder when Downloads cannot be inspected", async (channel) => {
 		const dir = await makeTempDir();
 		const downloads = path.join(dir, "Downloads");

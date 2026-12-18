@@ -1058,6 +1058,8 @@ export function registerExportHandlers() {
 				}
 
 				operation.step("write-output-file");
+				// The allocator creates a file before the write callback runs.
+				await checkExportDestination(result.filePath);
 				const destinationPath = await saveExportToAvailablePath(
 					getSelectedExportPath(
 						result.filePath,
@@ -1268,6 +1270,8 @@ export function registerExportHandlers() {
 				);
 				destinationKind = exportDestinationKind(selectedPath);
 				operation.step("write-output-file");
+				// The allocator creates a file before the write callback runs.
+				await checkExportDestination(result.filePath);
 				const destinationPath = await saveExportToAvailablePath(
 					selectedPath,
 					async (destination, reservation) => {

@@ -21,6 +21,7 @@ import { approvedLocalReadPaths } from "../state";
 type Job = {
 	owner: WebContents;
 	canceled?: boolean;
+	writes: number;
 	setIdle: (idle: boolean) => void;
 	release: () => void;
 	writer?: PreviewProxyWriter;
@@ -186,9 +187,11 @@ export function registerPreviewProxyHandlers() {
 			const job: Job = {
 				owner,
 				release,
+				writes: 0,
 				setIdle(idle) {
 					clearTimeout(timer);
-					if (idle && job.writer && !job.canceled) timer = setTimeout(abandon, 120_000);
+					if (idle && !job.writes && job.writer && !job.canceled)
+						timer = setTimeout(abandon, 120_000);
 				},
 			};
 			const abandon = () => {
@@ -278,14 +281,16 @@ export function registerPreviewProxyHandlers() {
 		if (job.native) throw new Error("Proxy is already transcoding");
 		job.setIdle(false);
 		try {
+			job.writes++;
 			await writer.write(position, chunk);
 		} finally {
+			job.writes--;
 			job.setIdle(true);
 		}
 	});
 	ipcMain.handle("transcode-native-preview-proxy", async (event, id) => {
 		const { job, writer } = ownedWriter(event, id);
-		if (job.native) throw new Error("Invalid native preview source");
+		if (job.native || job.writes) throw new Error("Invalid native preview source");
 		approvedSource(id);
 		const controller = new AbortController();
 		let position = 0;

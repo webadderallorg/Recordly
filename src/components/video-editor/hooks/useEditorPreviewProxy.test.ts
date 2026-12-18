@@ -122,6 +122,7 @@ describe("preview proxy source changes", () => {
 		const ready = render();
 		invalidate("screen-1440p");
 		ready.activatePrepared(playback.onScreenSwitch);
+		expect(playback.onScreenSwitch).not.toHaveBeenCalled();
 		expect(render().screen).toBeUndefined();
 	});
 	it("does not adopt a lease revoked while preparation was pending", async () => {
