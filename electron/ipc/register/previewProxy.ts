@@ -36,6 +36,29 @@ function trustedOwner(event: IpcMainInvokeEvent) {
 export function registerPreviewProxyHandlers() {
 	let cache: Promise<PreviewProxyCache> | undefined;
 	const jobs = new Map<string, Job>();
+	// Worker-written bytes have no trusted provenance outside this document.
+	const scopes = new WeakMap<WebContents, symbol>();
+	function documentScope(owner: WebContents) {
+		const current = scopes.get(owner);
+		if (current) return current;
+		const scope = Symbol();
+		scopes.set(owner, scope);
+		function expire() {
+			scopes.delete(owner);
+			owner.removeListener("did-start-navigation", navigate);
+			owner.removeListener("render-process-gone", expire);
+			owner.removeListener("did-navigate", expire);
+		}
+		function navigate(
+			details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+		) {
+			if (details.isMainFrame && !details.isSameDocument) expire();
+		}
+		owner.on("did-start-navigation", navigate);
+		owner.on("render-process-gone", expire);
+		owner.on("did-navigate", expire);
+		return scope;
+	}
 
 	// Each open, including a cache hit, owns one independent read lease.
 	// A renderer can release only its own IDs. Watch its lifetime once.
@@ -50,6 +73,7 @@ export function registerPreviewProxyHandlers() {
 		function close() {
 			owner.removeListener("destroyed", close);
 			owner.removeListener("render-process-gone", close);
+			owner.removeListener("did-navigate", close);
 			owner.removeListener("did-start-navigation", navigate);
 			readers.delete(owner);
 			for (const drop of leases.values()) drop();
@@ -57,6 +81,7 @@ export function registerPreviewProxyHandlers() {
 		}
 		owner.on("destroyed", close);
 		owner.on("render-process-gone", close);
+		owner.on("did-navigate", close);
 		owner.on("did-start-navigation", navigate);
 		return { leases, close };
 	}
@@ -116,6 +141,7 @@ export function registerPreviewProxyHandlers() {
 				throw new Error("Preview proxy unavailable");
 
 			// Watch before the first await: a reload can race even the source stat.
+			const scope = documentScope(owner);
 			const id = randomUUID();
 			const job: Job = { owner, release };
 			const abandon = () => {
@@ -135,11 +161,13 @@ export function registerPreviewProxyHandlers() {
 				jobs.delete(id);
 				owner.removeListener("destroyed", abandon);
 				owner.removeListener("render-process-gone", abandon);
+				owner.removeListener("did-navigate", abandon);
 				owner.removeListener("did-start-navigation", navigate);
 			}
 			jobs.set(id, job);
 			owner.on("destroyed", abandon);
 			owner.on("render-process-gone", abandon);
+			owner.on("did-navigate", abandon);
 			owner.on("did-start-navigation", navigate);
 			try {
 				const source = await resolveApprovedLocalMediaPath(candidate);
@@ -154,9 +182,16 @@ export function registerPreviewProxyHandlers() {
 					throw new Error("Cannot proxy a proxy");
 				job.source = source;
 				const key = await proxyKey(source, profile);
-				const hit = await storage.find(key);
+				const hit = await storage.find(key, scope);
 				if (!hit || regenerate === true)
-					job.writer = await PreviewProxyWriter.open(storage, source, key, id, profile);
+					job.writer = await PreviewProxyWriter.open(
+						storage,
+						source,
+						key,
+						id,
+						scope,
+						profile,
+					);
 				const sourceUrl = buildMediaUrl(base, approvedSource(id));
 				if (hit && !job.writer) {
 					const url = proxyUrl(id, hit);
@@ -189,7 +224,10 @@ export function registerPreviewProxyHandlers() {
 		};
 		job.native = native;
 		native.work = runNativePreviewProxy({
-			getApprovedSource: () => approvedSource(id),
+			openApprovedSource: () => {
+				approvedSource(id);
+				return writer.openNativeInput();
+			},
 			profile: writer.profile,
 			signal: controller.signal,
 			onProgress: (fraction) => {

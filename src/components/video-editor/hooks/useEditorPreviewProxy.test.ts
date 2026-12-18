@@ -57,7 +57,7 @@ const hooks = vi.hoisted(() => {
 		},
 	};
 });
-vi.mock("react", () => hooks);
+vi.mock("react", () => ({ ...hooks, useLayoutEffect: hooks.useEffect }));
 
 const prepare = vi.mocked(preparePreviewProxy);
 const playback = {

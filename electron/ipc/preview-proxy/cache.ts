@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { BigIntStats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -20,7 +21,10 @@ export async function proxyKey(
 	source: string,
 	profile: PreviewProxyProfile = DEFAULT_PREVIEW_PROXY_PROFILE,
 ) {
-	const stat = await fs.lstat(source, { bigint: true });
+	return sourceKey(source, profile, await fs.lstat(source, { bigint: true }));
+}
+
+export function sourceKey(source: string, profile: PreviewProxyProfile, stat: BigIntStats) {
 	if (!stat.isFile() || !stat.size) throw new Error("Missing preview source");
 	return createHash("sha256")
 		.update(
@@ -37,7 +41,7 @@ export async function proxyKey(
 		.digest("hex");
 }
 
-type Entry = { size: number; used: number };
+type Entry = { scope?: symbol; size: number; used: number };
 
 /** The sessionData profile is exclusively reserved by this Recordly instance. */
 export class PreviewProxyCache {
@@ -83,11 +87,15 @@ export class PreviewProxyCache {
 		return next;
 	}
 
-	find(key: string) {
+	find(key: string, scope: symbol) {
 		return this.serial(async () => {
 			await this.checkDirectory();
 			const file = [...this.files.keys()]
-				.filter((file) => path.basename(file).startsWith(key + "-"))
+				.filter(
+					(file) =>
+						this.files.get(file)?.scope === scope &&
+						path.basename(file).startsWith(key + "-"),
+				)
 				.sort()
 				.pop();
 			if (!file) return;
@@ -102,7 +110,7 @@ export class PreviewProxyCache {
 				return;
 			const now = new Date();
 			await fs.lutimes(file, now, now);
-			this.files.set(file, { size: stat.size, used: now.getTime() });
+			this.files.set(file, { scope, size: stat.size, used: now.getTime() });
 			return file;
 		});
 	}
@@ -139,7 +147,7 @@ export class PreviewProxyCache {
 		});
 	}
 
-	publish(part: string, key: string, approve: (file: string) => string) {
+	publish(part: string, key: string, scope: symbol, approve: (file: string) => string) {
 		return this.serial(async () => {
 			await this.checkDirectory();
 			const entry = this.files.get(part);
@@ -151,7 +159,7 @@ export class PreviewProxyCache {
 			const file = path.join(this.directory, `${key}-${++this.generation}.mp4`);
 			await fs.rename(part, file);
 			this.files.delete(part);
-			this.files.set(file, entry);
+			this.files.set(file, { ...entry, scope });
 			// A waiting reservation must not evict this generation before the
 			// media server has approved its URL. Keep approval in the same turn.
 			try {

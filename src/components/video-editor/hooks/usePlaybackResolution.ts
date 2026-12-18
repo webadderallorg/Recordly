@@ -4,8 +4,9 @@ import type { VideoPlaybackRef } from "../VideoPlayback";
 const scales = [1, 0.75, 0.5];
 
 // Measure Pixi composition cadence, independent of the source video's frame rate.
-// A 60 Hz ticker needs sustained pressure before resizing its drawing buffer.
+// Learn the display cadence before treating sustained drops as render pressure.
 export function createResolutionMonitor() {
+	let baseline = 0;
 	let level = 0;
 	let start = 0;
 	let frames = 0;
@@ -27,8 +28,9 @@ export function createResolutionMonitor() {
 		const fps = (frames * 1000) / elapsed;
 		start = now;
 		frames = 0;
-		slow = fps < 48 ? slow + 1 : 0;
-		smooth = fps >= 56 ? smooth + 1 : 0;
+		baseline = Math.min(60, Math.max(baseline, fps));
+		slow = fps < baseline * 0.8 ? slow + 1 : 0;
+		smooth = fps >= baseline * 0.93 ? smooth + 1 : 0;
 		if (slow >= 2 && level < scales.length - 1) {
 			level++;
 			slow = smooth = 0;

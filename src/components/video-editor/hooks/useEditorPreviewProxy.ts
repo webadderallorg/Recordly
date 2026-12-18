@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { reportPreviewProxyDiagnostic } from "@/lib/preview-proxy/diagnostics";
 import {
 	DEFAULT_PREVIEW_PROXY_PROFILE,
@@ -104,7 +104,7 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 	const retained = useRef(new Set<Entry>());
 	// A rebuilt entry may be ready while the old decoder is still playing.
 	// Release after React commits the swap, keeping both references until then.
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const keep = new Set<Entry>();
 		for (const entry of [...Object.values(stored.entries), ...Object.values(stored.applied)]) {
 			if (entry) keep.add(entry);
@@ -257,6 +257,8 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 					// Make the screen available without waiting for the webcam. Never
 					// remount a playing source merely because a background job finished.
 					const entry = { ...prepared, original: id === "screen" ? original : undefined };
+					// Unmount can win the race with the next React commit.
+					retained.current.add(entry);
 					// The decoder briefly pauses at a cut while the transport keeps playing.
 					const activate =
 						!automatic &&

@@ -12,9 +12,9 @@ const { probe, spawn, devices, resolveProbe, filters } = vi.hoisted(() => ({
 	filters: vi.fn(),
 }));
 
-vi.mock("node:child_process", () => ({ spawn }));
+vi.mock("./nativeInput", () => ({ spawnWithInput: spawn, probeWithInput: probe }));
 vi.mock("node:fs/promises", () => ({ readdir: devices }));
-vi.mock("../export/nativeVideo/constants", () => ({ execFileAsync: probe }));
+
 vi.mock("../ffmpeg/binary", () => ({
 	getFfmpegBinaryPath: async () => "/trusted/ffmpeg",
 	getFfmpegFilterNames: filters,
@@ -71,7 +71,7 @@ function revoked(): never {
 
 function request() {
 	return {
-		getApprovedSource: vi.fn(() => source),
+		openApprovedSource: vi.fn(() => 42),
 		signal: new AbortController().signal,
 		onProgress: vi.fn(),
 		write: vi.fn(async (_bytes: Uint8Array) => {}),
@@ -100,8 +100,11 @@ describe("native preview proxy", () => {
 		expect(probe.mock.calls[0][0]).toBe("/bundled/ffprobe");
 		expect(spawn.mock.calls[0][0]).toBe("/trusted/ffmpeg");
 		for (const { 1: args } of [probe.mock.calls[0], spawn.mock.calls[0]]) {
-			expect(args).toContain(source);
-			expect(args[args.indexOf("-protocol_whitelist") + 1]).toBe("file");
+			expect(args).not.toContain(source);
+			expect(args).toContain(process.platform === "win32" ? "fd:" : "/dev/fd/0");
+			expect(args[args.indexOf("-protocol_whitelist") + 1]).toBe(
+				process.platform === "win32" ? "fd" : "file",
+			);
 			expect(args[args.indexOf("-format_whitelist") + 1]).toBe("mov,matroska,webm");
 		}
 		const args = spawn.mock.calls[0][1] as string[];
@@ -247,7 +250,7 @@ describe("native preview proxy", () => {
 	it("checks approval after probe discovery and before the first read", async () => {
 		const options = request();
 		resolveProbe.mockImplementationOnce(async () => {
-			options.getApprovedSource.mockImplementation(revoked);
+			options.openApprovedSource.mockImplementation(revoked);
 		});
 		await expect(runNativePreviewProxy(options)).rejects.toThrow(
 			"Native preview conversion failed",
@@ -259,7 +262,7 @@ describe("native preview proxy", () => {
 	it("does not retry a failed probe after source revocation", async () => {
 		const options = request();
 		probe.mockImplementationOnce(async () => {
-			options.getApprovedSource.mockImplementation(revoked);
+			options.openApprovedSource.mockImplementation(revoked);
 			throw new Error("Probe unavailable");
 		});
 		await expect(runNativePreviewProxy(options)).rejects.toThrow(
@@ -272,7 +275,7 @@ describe("native preview proxy", () => {
 	it("checks approval again between the probe and the first encoder", async () => {
 		const options = request();
 		probe.mockImplementationOnce(async () => {
-			options.getApprovedSource.mockImplementation(revoked);
+			options.openApprovedSource.mockImplementation(revoked);
 			return { stdout: JSON.stringify({ streams: [video], frames: [hdr] }) };
 		});
 		await expect(runNativePreviewProxy(options)).rejects.toThrow(
@@ -286,7 +289,7 @@ describe("native preview proxy", () => {
 		encoder(1, "partial");
 		const options = request();
 		filters.mockImplementationOnce(async () => {
-			options.getApprovedSource.mockImplementation(revoked);
+			options.openApprovedSource.mockImplementation(revoked);
 			return new Set(["zscale", "tonemap"]);
 		});
 		await expect(runNativePreviewProxy(options)).rejects.toThrow(

@@ -157,6 +157,10 @@ export function useTimelineHover({
 		caption.reset();
 	}, [zoom.reset, caption.reset, onHoverSeek]);
 
+	// Pan and zoom can move the timeline underneath a stationary pointer.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: range changes invalidate the previous pointer mapping
+	useEffect(() => handleTimelineMouseLeave(), [rangeStart, rangeEnd, handleTimelineMouseLeave]);
+
 	const timelineGhostOffsetPx =
 		timelineHoverMs === null
 			? 0

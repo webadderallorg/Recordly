@@ -1,5 +1,3 @@
-import { spawn } from "node:child_process";
-
 import { readdir } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 
@@ -11,15 +9,15 @@ import {
 	proxyVideoBitrate,
 } from "../../../src/lib/preview-proxy/profile";
 import { createFfmpegMuxProgressHandler } from "../export/nativeVideo/audioProgress";
-import { execFileAsync } from "../export/nativeVideo/constants";
 import { getFfmpegBinaryPath, getFfmpegFilterNames, getFfprobeBinaryPath } from "../ffmpeg/binary";
 import { FFMPEG_BT709_VIDEO_COLOR_ARGS } from "../nativeVideoArgs/constants";
 import { getLibx264ModeArgs } from "../nativeVideoArgs/encoding";
+import { probeWithInput, spawnWithInput } from "./nativeInput";
 import { createPortableHdrFilter, isHdrSource, previewSize, STRIP_HDR } from "./portableHdrFilter";
 
 type NativePreview = {
 	/** Resolve synchronously on each subprocess launch, never across an await. */
-	getApprovedSource: () => string;
+	openApprovedSource: () => number;
 	profile?: PreviewProxyProfile;
 	signal: AbortSignal;
 	onProgress: (fraction: number) => void;
@@ -42,13 +40,19 @@ type VideoInfo = Metadata & {
 };
 
 // Do not let a renamed playlist, URL or media manifest open other resources.
-const LOCAL_INPUT = ["-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm"];
+const INPUT = process.platform === "win32" ? "fd:" : "/dev/fd/0";
+const LOCAL_INPUT = [
+	"-protocol_whitelist",
+	INPUT === "fd:" ? "fd" : "file",
+	"-format_whitelist",
+	"mov,matroska,webm",
+];
 
-async function inspectSource({ getApprovedSource, signal }: NativePreview) {
+async function inspectSource({ openApprovedSource, signal }: NativePreview) {
 	// HDR mastering data can be attached to a frame rather than the container.
 	const read = (ffprobe: string) => {
 		signal.throwIfAborted();
-		return execFileAsync(
+		return probeWithInput(
 			ffprobe,
 			[
 				"-v",
@@ -63,9 +67,10 @@ async function inspectSource({ getApprovedSource, signal }: NativePreview) {
 				"-of",
 				"json",
 				"-i",
-				getApprovedSource(),
+				INPUT,
 			],
-			{ signal, timeout: 15_000, maxBuffer: 128 * 1024, windowsHide: true },
+			openApprovedSource(),
+			signal,
 		);
 	};
 	// Resolve FFprobe independently: an FFmpeg selection does not authorize sibling executables.
@@ -237,7 +242,7 @@ async function streamPreview(
 	ffmpeg: string,
 	info: SourceInfo,
 	{
-		getApprovedSource,
+		openApprovedSource,
 		profile = DEFAULT_PREVIEW_PROXY_PROFILE,
 		signal,
 		onProgress,
@@ -252,11 +257,8 @@ async function streamPreview(
 	signal.throwIfAborted();
 	// The MP4 goes directly to the owner's quota-checked writer. No renderer
 	// copies, arbitrary output paths or full-file buffering.
-	const args = conversionArgs(getApprovedSource(), info, filter, profile, device);
-	const child = spawn(ffmpeg, args, {
-		stdio: ["ignore", "pipe", "pipe"],
-		windowsHide: true,
-	});
+	const args = conversionArgs(INPUT, info, filter, profile, device);
+	const child = spawnWithInput(ffmpeg, args, openApprovedSource());
 	const finished = new Promise<boolean>((resolve) => {
 		let failed = false;
 		child.once("error", () => {

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
+import { closeSync } from "node:fs";
 import fs from "node:fs/promises";
 import type { Server } from "node:http";
 import os from "node:os";
@@ -35,7 +36,7 @@ describe("preview proxy IPC", () => {
 	const runNative =
 		vi.fn<
 			(options: {
-				getApprovedSource: () => string;
+				openApprovedSource: () => number;
 				signal: AbortSignal;
 				onProgress: (progress: number) => void;
 				write: (chunk: Uint8Array) => Promise<void>;
@@ -132,14 +133,42 @@ describe("preview proxy IPC", () => {
 		await finish(changed.id, false);
 	});
 
-	it("evicts superseded generations without revoking another renderer's active preview", async () => {
+	it("never reuses worker output across documents even after all readers leave", async () => {
+		const first = await open();
+		await write(first.id, 0, await fs.readFile(source));
+		await finish(first.id, true);
+		await run("release", owner, first.id);
+		const other = renderer();
+		const foreign = await run("open", other, source);
+		expect(foreign.url).toBeUndefined();
+		await run("finish", other, foreign.id, false);
+		owner.sender.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+		const next = await open();
+		expect(next.url).toBeUndefined();
+		await finish(next.id, false);
+	});
+
+	it("rejects replacement footage before native reads", async () => {
+		const { id } = await open();
+		await fs.rename(source, source + ".old");
+		await fs.copyFile(source + ".old", source);
+		runNative.mockImplementationOnce(async ({ openApprovedSource }) => {
+			closeSync(openApprovedSource());
+			return { backend: "ffmpeg-vaapi" };
+		});
+		await expect(run("transcode-native", owner, id)).rejects.toThrow("Changed preview source");
+		await finish(id, false);
+	});
+
+	it("evicts superseded generations without revoking a second active lease", async () => {
 		const bytes = await fs.readFile(source);
 		const first = await open();
 		await write(first.id, 0, bytes);
 		const { url } = await finish(first.id, true);
 		const other = renderer();
-		const hit = await run("open", other, source);
-		await run("release", owner, hit.id);
+		const hit = await open();
+		expect(hit.url).toBe(url);
+		await run("release", other, hit.id);
 		await run("release", owner, first.id);
 		await run("release", owner, first.id);
 		for (let i = 0; i < 14; i++) {
@@ -150,9 +179,9 @@ describe("preview proxy IPC", () => {
 		}
 		expect((await fs.readdir(directory)).length).toBeLessThanOrEqual(12);
 		expect((await fetch(url)).status).toBe(200);
-		other.sender.emit("render-process-gone");
+		owner.sender.emit("render-process-gone");
 		expect(approved.has(new URL(url).searchParams.get("path")!)).toBe(false);
-		expect(other.sender.listenerCount("destroyed")).toBe(0);
+		expect(owner.sender.listenerCount("destroyed")).toBe(0);
 	});
 
 	it("reuses existing 720p proxies and caches 540p independently for the same source", async () => {
@@ -239,8 +268,8 @@ describe("preview proxy IPC", () => {
 			resume = resolve;
 		});
 		runNative.mockImplementationOnce(
-			async ({ getApprovedSource, onProgress, reset, write }) => {
-				expect(getApprovedSource()).toBe(source);
+			async ({ openApprovedSource, onProgress, reset, write }) => {
+				closeSync(openApprovedSource());
 				onProgress(0.35);
 				await paused;
 				await write(new Uint8Array(64).fill(17));
@@ -265,11 +294,11 @@ describe("preview proxy IPC", () => {
 
 	it("binds native input to the live approval set even before renderer cancellation", async () => {
 		const { id } = await open();
-		runNative.mockImplementationOnce(async ({ getApprovedSource }) => {
-			expect(getApprovedSource()).toBe(source);
+		runNative.mockImplementationOnce(async ({ openApprovedSource }) => {
+			closeSync(openApprovedSource());
 			approved.clear();
 			approved.add(path.join(root, "another.mp4"));
-			getApprovedSource();
+			openApprovedSource();
 			return { backend: "ffmpeg-vaapi" };
 		});
 		await expect(run("transcode-native", owner, id)).rejects.toThrow("Preview canceled");
@@ -305,7 +334,7 @@ describe("preview proxy IPC", () => {
 		const { url } = await finish(first.id, true);
 		const retry = await run("open", owner, source, true);
 		expect(retry.url).toBeUndefined();
-		expect((await run("open", renderer(), source)).url).toBe(url);
+		expect((await open()).url).toBe(url);
 		await write(retry.id, 0, bytes);
 		const next = await finish(retry.id, true);
 		expect(next.url).not.toBe(url);

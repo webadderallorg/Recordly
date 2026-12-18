@@ -4,6 +4,8 @@ Related issue: [#1432](https://github.com/webadderallorg/Recordly/issues/1432), 
 
 Recordly automatically prepares 720p previews for demanding local sources after two seconds of paused, settled editing. Screen and webcam qualify independently at 2560 × 1440 pixels or equivalent for at least 15 seconds, or full HD for at least five minutes. Three consecutive paused seeks taking at least 75 ms also qualify screen footage above 720p. The editor measures existing seeks without moving the playhead.
 
+Packaged builds use automatic preparation without a manual picker. Previews are local recording copies. Only the creating editor document can reuse them. Files can remain on disk until eviction under the 12-file, 2 GiB cache limit.
+
 Preparation runs one source at a time. Playback can continue on the original until the next settled pause. Export cancels automatic preparation. Manual changes and cancellation take priority for the current screen source.
 
 In a development build, open **Proxy** beside **Crop**. Choose **720p** (default) or **540p Fast**, and select the main video, the webcam, or both. The source rows show a representative midpoint thumbnail when available and the original dimensions. Hover a thumbnail to loop through its filmstrip; if it isn't cached, Recordly samples a few frames across the source without disturbing playback. The thumbnail stays still with reduced motion. Recordly joins imported clips into the main video; timeline cuts aren't separate source files.

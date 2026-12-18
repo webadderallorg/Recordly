@@ -1,8 +1,9 @@
+import { closeSync, constants, fstatSync, openSync } from "node:fs";
 import fs, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import type { PreviewProxyProfile } from "../../../src/lib/preview-proxy/profile";
 import { approvedLocalReadPaths } from "../state";
-import { type PreviewProxyCache, proxyKey } from "./cache";
+import { type PreviewProxyCache, proxyKey, sourceKey } from "./cache";
 
 const MAX_CHUNK_BYTES = 4 * 1024 ** 2;
 
@@ -17,6 +18,7 @@ export class PreviewProxyWriter {
 		private cache: PreviewProxyCache,
 		private source: string,
 		private key: string,
+		private scope: symbol,
 		readonly profile: PreviewProxyProfile,
 		private part: string,
 		private handle: FileHandle,
@@ -27,6 +29,7 @@ export class PreviewProxyWriter {
 		source: string,
 		key: string,
 		id: string,
+		scope: symbol,
 		profile: PreviewProxyProfile,
 	) {
 		const part = path.join(cache.directory, `${id}.part`);
@@ -34,10 +37,27 @@ export class PreviewProxyWriter {
 			cache,
 			source,
 			key,
+			scope,
 			profile,
 			part,
 			await fs.open(part, "wx+", 0o600),
 		);
+	}
+
+	// The child inherits the inspected descriptor, never a mutable pathname.
+	openNativeInput() {
+		const fd = openSync(
+			this.source,
+			constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+		);
+		try {
+			if (sourceKey(this.source, this.profile, fstatSync(fd, { bigint: true })) !== this.key)
+				throw new Error("Changed preview source");
+			return fd;
+		} catch (error) {
+			closeSync(fd);
+			throw error;
+		}
 	}
 
 	async write(position: number, data: Uint8Array) {
@@ -107,7 +127,7 @@ export class PreviewProxyWriter {
 			) {
 				throw new Error("Changed preview source");
 			}
-			return await this.cache.publish(this.part, this.key, approve);
+			return await this.cache.publish(this.part, this.key, this.scope, approve);
 		} finally {
 			await this.cache.discard(this.part);
 		}
