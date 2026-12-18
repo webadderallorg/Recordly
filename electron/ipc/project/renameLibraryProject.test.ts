@@ -257,3 +257,34 @@ it("renames the generation committed by an in-flight save on a copy-only volume"
 		await fs.rm(dir, { recursive: true, force: true });
 	}
 });
+
+it("preserves an external PNG sidecar when the managed cache is on another volume", async () => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-rename-cross-device-"));
+	const original = path.join(dir, "Source.recordly");
+	const target = path.join(dir, "Target.recordly");
+	const cache = path.join(dir, "cache");
+	const previews = (file: string) => [
+		path.join(cache, path.basename(file) + ".png"),
+		file + ".png",
+	];
+	const rename = fs.rename.bind(fs);
+	vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+		if (from === previews(original)[1] && to === previews(target)[0]) {
+			throw Object.assign(new Error("Different volume"), { code: "EXDEV" });
+		}
+		await rename(from, to);
+	});
+	try {
+		await fs.writeFile(original, "project");
+		await fs.writeFile(previews(original)[1], "external PNG");
+		await fs.utimes(previews(original)[1], 1700000000, 1700000000);
+		expect(await renameLibraryProject(original, "Target", [original], () => [], previews)).toBe(
+			target,
+		);
+		expect(await fs.readFile(previews(target)[1], "utf8")).toBe("external PNG");
+		expect((await fs.stat(previews(target)[1])).mtimeMs).toBe(1700000000000);
+		await expect(fs.access(previews(original)[1])).rejects.toMatchObject({ code: "ENOENT" });
+	} finally {
+		await fs.rm(dir, { recursive: true, force: true });
+	}
+});

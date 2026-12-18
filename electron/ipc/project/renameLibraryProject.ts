@@ -161,11 +161,18 @@ async function movePreviews(
 	const [destination] = newPngs;
 	if (newest && destination) {
 		await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
-		// Move the existing PNG atomically with its original freshness timestamp.
-		// Across filesystems leave it for regeneration rather than staging a private copy.
-		await fs.rename(newest.path, destination).catch((error: NodeJS.ErrnoException) => {
-			if (error.code !== "EXDEV") throw error;
-		});
+		const { path: sourcePng } = newest;
+		try {
+			await fs.rename(sourcePng, destination);
+		} catch (error) {
+			// A legacy sidecar can stay with the external project if the managed cache
+			// lives on another volume. Rename within that directory to preserve freshness.
+			const localDestination = newPngs.find(
+				(file) => path.dirname(file) === path.dirname(sourcePng),
+			);
+			if ((error as NodeJS.ErrnoException).code !== "EXDEV" || !localDestination) throw error;
+			await fs.rename(sourcePng, localDestination);
+		}
 	}
 	for (const file of oldPngs) await fs.rm(file, { force: true });
 }

@@ -1,5 +1,15 @@
 import { Skeleton } from "@heroui/react";
-import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+	type ComponentProps,
+	type ComponentType,
+	lazy,
+	Suspense,
+	useCallback,
+	useContext,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { ImageSquare } from "@/components/ui/icons";
 import { PROJECT_THUMBNAIL_RENDER_VERSION } from "@/lib/projectThumbnail";
 import type { ProjectPreviewData } from "@/types/projectPreview";
@@ -11,8 +21,12 @@ import { getOrCreateProjectThumbnail, peekProjectThumbnail } from "./projectThum
 import { ThumbnailMediaWork } from "./thumbnailWork";
 import { useProjectThumbnailUrl } from "./useProjectThumbnailUrl";
 
-const ProjectHoverPreview = lazy(() =>
-	import("./ProjectHoverPreview").then((module) => ({ default: module.ProjectHoverPreview })),
+type HoverPreviewProps = ComponentProps<typeof import("./ProjectHoverPreview").ProjectHoverPreview>;
+const ProjectHoverPreview = lazy<ComponentType<HoverPreviewProps>>(() =>
+	import("./ProjectHoverPreview").then(
+		(module) => ({ default: module.ProjectHoverPreview }),
+		() => ({ default: () => null }),
+	),
 );
 export function ProjectThumbnail({
 	path,
