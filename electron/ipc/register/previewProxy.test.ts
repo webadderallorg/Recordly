@@ -133,6 +133,18 @@ describe("preview proxy IPC", () => {
 		await finish(changed.id, false);
 	});
 
+	it("refuses to issue a URL if the source changes during publication", async () => {
+		const { id } = await open();
+		await write(id, 0, await fs.readFile(source));
+		const rename = fs.rename;
+		vi.spyOn(fs, "rename").mockImplementationOnce(async (from, to) => {
+			await rename(from, to);
+			await fs.appendFile(source, "changed");
+		});
+		await expect(finish(id, true)).rejects.toThrow("Mismatched preview source");
+		expect(await fs.readdir(directory)).toEqual([]);
+	});
+
 	it("keeps a live URL on reopen only while the approved recording version matches", async () => {
 		const { replaceApprovedSessionLocalReadPaths: reopen } = await import("../project/manager");
 		const { id } = await open();

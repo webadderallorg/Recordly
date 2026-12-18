@@ -1,9 +1,9 @@
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { app } from "electron";
 import type { PreviewProxyProfile } from "../../../src/lib/preview-proxy/profile";
 import { approvedLocalReadPaths } from "../state";
-import { proxyKey } from "./cache";
+import { sourceKey } from "./cache";
 
 // Generic recording grants are insufficient for cached derivatives. Only
 // the proxy handler knows which approved original produced a generation.
@@ -34,7 +34,8 @@ export function approveProxy(file: string, source: string, profile: PreviewProxy
 	if (!approvedLocalReadPaths.has(source) || isPreviewCacheFile(source))
 		throw Error("Unapproved preview source");
 	const grant = sources.get(file) ?? { source, profile, readers: 0 };
-	if (grant.source !== source) throw Error("Mismatched preview source");
+	if (grant.source !== source || !matchesSourceVersion(file, grant))
+		throw Error("Mismatched preview source");
 	sources.set(file, grant);
 	grant.readers++;
 	approvedLocalReadPaths.add(file);
@@ -48,23 +49,27 @@ export function approveProxy(file: string, source: string, profile: PreviewProxy
 }
 // Reopening the same project retains the renderer’s decoder. Keep only live
 // leases whose source version is still approved by the incoming project.
-export async function replaceSessionApprovals(next: Set<string>, isCurrent: () => boolean) {
-	const valid = new Set<Grant>();
-	await Promise.all(
-		Array.from(sources, async ([file, grant]) => {
-			if (!next.has(grant.source)) return;
-			const key = await proxyKey(grant.source, grant.profile).catch(() => null);
-			if (key && path.basename(file).startsWith(key + "-")) valid.add(grant);
-		}),
-	);
+export function replaceSessionApprovals(next: Set<string>, isCurrent: () => boolean) {
 	if (!isCurrent()) return false;
+	// Inspect only leased files at project handoff (at most 12). Keep the
+	// version check and grant replacement in one turn so a new lease cannot
+	// arrive between the two. No filesystem work on the playback hot path.
 	for (const [file, grant] of sources) {
-		if (valid.has(grant)) next.add(file);
+		if (next.has(grant.source) && matchesSourceVersion(file, grant)) next.add(file);
 		else sources.delete(file);
 	}
 	approvedLocalReadPaths.clear();
 	for (const file of next) approvedLocalReadPaths.add(file);
 	return true;
+}
+
+function matchesSourceVersion(file: string, { source, profile }: Grant) {
+	try {
+		const key = sourceKey(source, profile, lstatSync(source, { bigint: true }));
+		return path.basename(file).startsWith(key + "-");
+	} catch {
+		return false;
+	}
 }
 export function hasMediaGrant(file: string) {
 	if (!approvedLocalReadPaths.has(file)) return false;

@@ -53,7 +53,8 @@ describe("local media path policy", () => {
 		await fs.mkdir(outside, { recursive: true });
 		const ordinary = path.join(outside, "a".repeat(64) + "-1700000000000.mp4");
 		await fs.writeFile(ordinary, "media");
-		const proxy = path.join(dir, "a".repeat(64) + "-1700000000000.mp4");
+		const { proxyKey } = await import("../preview-proxy/cache");
+		const proxy = path.join(dir, (await proxyKey(ordinary)) + "-1700000000000.mp4");
 		await fs.writeFile(proxy, "media");
 		const { resolveApprovedLocalMediaPath, replaceApprovedSessionLocalReadPaths } =
 			await import("./manager");
