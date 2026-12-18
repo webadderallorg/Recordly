@@ -24,6 +24,12 @@ export function isHdrSource(video: ColorInfo) {
 	return video.color_transfer === "smpte2084" || video.color_transfer === "arib-std-b67";
 }
 
+export function portableHdrCpuArgs(platform = process.platform, arch = process.arch) {
+	// FFmpeg 8.1's optimized scaler lifts blacks and compresses highlights on Intel Macs.
+	// Use its scalar path only for portable HDR tone mapping on that target.
+	return platform === "darwin" && arch === "x64" ? ["-cpuflags", "0"] : [];
+}
+
 // Recordly ships FFmpeg 8.1 without libzimg. Its built-in scaler defaults to
 // colorimetric clipping; perceptual intent compresses HDR highlights into SDR.
 export function createPortableHdrFilter(video: ColorInfo, profile?: PreviewProxyProfile): string {
