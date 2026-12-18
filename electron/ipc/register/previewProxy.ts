@@ -18,6 +18,7 @@ import { approvedLocalReadPaths } from "../state";
 
 type Job = {
 	owner: WebContents;
+	canceled?: boolean;
 	release: () => void;
 	writer?: PreviewProxyWriter;
 	source?: string;
@@ -96,7 +97,12 @@ export function registerPreviewProxyHandlers() {
 
 	function approvedSource(id: string) {
 		const job = jobs.get(id);
-		if (!job?.source || job.owner.isDestroyed() || !approvedLocalReadPaths.has(job.source))
+		if (
+			!job?.source ||
+			job.canceled ||
+			job.owner.isDestroyed() ||
+			!approvedLocalReadPaths.has(job.source)
+		)
 			throw new Error("Preview canceled");
 		return job.source;
 	}
@@ -146,12 +152,24 @@ export function registerPreviewProxyHandlers() {
 			const id = randomUUID();
 			const job: Job = { owner, release };
 			const abandon = () => {
-				release();
+				if (job.canceled) return;
+				job.canceled = true;
 				job.native?.controller.abort();
+				// Open and finish own cleanup while the writer is absent. Otherwise
+				// detach it immediately, but retain the job slot until all writes drain.
+				const writer = job.writer;
+				if (!writer) return;
+				job.writer = undefined;
 				void (async () => {
-					await job.native?.work.catch(() => undefined);
-					await job.writer?.finish();
-				})().catch(() => undefined);
+					try {
+						await job.native?.work.catch(() => undefined);
+						await writer.finish();
+					} finally {
+						release();
+					}
+				})().catch(() =>
+					console.warn("[preview-proxy] Failed to discard canceled preview"),
+				);
 			};
 			const navigate = (
 				details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
@@ -201,8 +219,13 @@ export function registerPreviewProxyHandlers() {
 				}
 				return { id, sourceUrl };
 			} catch (error) {
-				release();
-				await job.writer?.finish();
+				const writer = job.writer;
+				job.writer = undefined;
+				try {
+					await writer?.finish();
+				} finally {
+					release();
+				}
 				throw error;
 			}
 		},

@@ -333,6 +333,31 @@ describe("preview proxy IPC", () => {
 		expect(await fs.readdir(directory)).toEqual([]);
 	});
 
+	it("holds a canceled native slot until teardown completes", async () => {
+		const { id } = await open();
+		const next = renderer();
+		const second = await run("open", next, source);
+		let resume!: () => void;
+		runNative.mockImplementationOnce(async ({ signal }) => {
+			await new Promise<void>((resolve) => {
+				resume = resolve;
+			});
+			signal.throwIfAborted();
+			return { backend: "ffmpeg-vaapi" };
+		});
+		const encoding = run("transcode-native", owner, id);
+		owner.sender.emit("render-process-gone");
+		await expect(write(id, 0, new Uint8Array(8))).rejects.toThrow("Unknown proxy");
+		await expect(run("open", next, source)).rejects.toThrow("unavailable");
+		resume();
+		await expect(encoding).rejects.toThrow();
+		await vi.waitFor(() => expect(owner.sender.listenerCount("destroyed")).toBe(0));
+		const third = await run("open", next, source);
+		await run("finish", next, second.id, false);
+		await run("finish", next, third.id, false);
+		expect(await fs.readdir(directory)).toEqual([]);
+	});
+
 	it("aborts native encoding on cancel and removes its partial output", async () => {
 		const { id } = await open();
 		runNative.mockImplementationOnce(
