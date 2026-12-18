@@ -2,7 +2,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createPortableHdrFilter } from "../electron/ipc/preview-proxy/portableHdrFilter.ts";
+import {
+	createPortableHdrFilter,
+	portableHdrCpuArgs,
+} from "../electron/ipc/preview-proxy/portableHdrFilter.ts";
 
 function invoke(ffmpegPath, args, options = {}) {
 	return execFileSync(
@@ -13,7 +16,7 @@ function invoke(ffmpegPath, args, options = {}) {
 }
 
 /** Run the same portable filter used by the desktop proxy against a real bundled binary. */
-export function verifyFfmpegPreviewProxy(ffmpegPath) {
+export function verifyFfmpegPreviewProxy(ffmpegPath, { platform, arch } = {}) {
 	const workspace = mkdtempSync(path.join(os.tmpdir(), "recordly-preview-smoke-"));
 	try {
 		for (const transfer of ["smpte2084", "arib-std-b67"]) {
@@ -48,6 +51,7 @@ export function verifyFfmpegPreviewProxy(ffmpegPath) {
 			]);
 			const filter = createPortableHdrFilter({ color_transfer: transfer });
 			invoke(ffmpegPath, [
+				...portableHdrCpuArgs(platform, arch),
 				"-i",
 				source,
 				"-vf",

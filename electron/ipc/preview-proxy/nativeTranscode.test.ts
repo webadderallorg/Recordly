@@ -168,11 +168,14 @@ describe("native preview proxy", () => {
 	});
 
 	it.each([
-		["win32", "smpte2084"],
-		["darwin", "arib-std-b67"],
-		["linux", "smpte2084"],
-	])("uses built-in perceptual HDR conversion without libzimg on %s", async (platform, transfer) => {
+		["win32", "x64", "smpte2084"],
+		["darwin", "x64", "smpte2084"],
+		["darwin", "x64", "arib-std-b67"],
+		["darwin", "arm64", "arib-std-b67"],
+		["linux", "x64", "smpte2084"],
+	] as const)("uses built-in perceptual HDR conversion without libzimg on %s/%s (%s)", async (platform, arch, transfer) => {
 		vi.spyOn(process, "platform", "get").mockReturnValue(platform as NodeJS.Platform);
+		vi.spyOn(process, "arch", "get").mockReturnValue(arch);
 		devices.mockResolvedValue([]);
 		filters.mockResolvedValue(new Set(["scale", "tonemap"]));
 		metadata([{ ...video, color_transfer: transfer, color_primaries: undefined }]);
@@ -180,6 +183,11 @@ describe("native preview proxy", () => {
 		expect((await runNativePreviewProxy(request())).backend).toBe("ffmpeg-cpu");
 		expect(filters).toHaveBeenCalledWith("/trusted/ffmpeg");
 		const args = spawn.mock.calls[0][1] as string[];
+		if (platform === "darwin" && arch === "x64") {
+			expect(args.slice(0, 2)).toEqual(["-cpuflags", "0"]);
+		} else {
+			expect(args).not.toContain("-cpuflags");
+		}
 		const filter = args[args.indexOf("-vf") + 1];
 		expect(filter).toBe(createPortableHdrFilter({ color_transfer: transfer }));
 		expect(filter).toContain(
@@ -200,6 +208,8 @@ describe("native preview proxy", () => {
 	});
 
 	it("skips HDR processing and filter probes on SDR", async () => {
+		vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
+		vi.spyOn(process, "arch", "get").mockReturnValue("x64");
 		metadata([{ ...video, color_transfer: "bt709" }]);
 		encoder(0);
 		expect((await runNativePreviewProxy(request())).backend).toBe("ffmpeg-cpu");
@@ -207,6 +217,7 @@ describe("native preview proxy", () => {
 		expect(args[args.indexOf("-vf") + 1]).toMatch(/:flags=bilinear,format=yuv420p,setsar=1$/);
 		expect(filters).not.toHaveBeenCalled();
 		expect(args).not.toContain("-color_trc");
+		expect(args).not.toContain("-cpuflags");
 	});
 
 	it("does not attempt VAAPI without mastering data or a Linux render node", async () => {
