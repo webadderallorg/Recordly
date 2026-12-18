@@ -4,7 +4,19 @@ Related issue: [#1432](https://github.com/webadderallorg/Recordly/issues/1432), 
 
 Development and packaged builds automatically prepare previews for every supported local screen recording, imported video and enabled webcam after two seconds of paused, settled editing. Even short clips and small videos benefit from frequent keyframes when scrubbing. The default profile fits the source within 2560 × 1440 (2K) without upscaling. Three consecutive completed paused seeks taking at least 75 ms on the active screen proxy request the next smaller size at a settled pause. The current preview stays active during preparation. A new screen recording starts at the default ceiling again. Playback also scales its drawing buffer under sustained rendering pressure and restores it as performance recovers. Preparing a preview costs encoding time and local storage, and a second encode can soften detail. The editor keeps the original when conversion is unsupported or fails.
 
-Packaged builds use automatic preparation without a manual picker. Previews are local recording copies. Only the creating editor document can reuse them. Recordly stores previews in a private, per-session folder beside the app profile, outside the folders older builds can read by default. At startup Recordly moves files matching legacy preview names in its session and idle slots to the system Trash or Recycle Bin. Check there to recover a matching export. If the move fails, Recordly leaves the file in place. Before downgrading from a preview build, close other instances and check the old session folders for leftover previews even if there was no warning. Check the primary profile, its session folder and each instance-sessions/slot-N folder for a preview-proxies directory. Files can remain on disk until eviction under the 12-file, 2 GiB cache limit.
+Packaged builds use automatic preparation without a manual picker. Previews are local recording copies. Only the creating editor document can reuse them. Recordly stores previews in a private, per-session folder beside the app profile, outside the folders older builds can read by default. The active cache can retain up to 12 files and 2 GiB on disk.
+
+### Recover files from older builds
+
+At startup Recordly moves files matching legacy preview names in its session and idle slots to the system Trash or Recycle Bin. If the move fails, the file remains in place. Before downgrading, close all instances and check for leftover files in the `preview-proxies` directories under the primary profile, its session folder and each `instance-sessions/slot-N` folder, even if no warning appeared.
+
+Recordly reserves those directories for cache management. Saving exports there is blocked, and a project or checkpoint that uses a recording there can fail to reopen, even if cleanup left the file in place.
+
+1. Quit Recordly and check both the original folder and the system Trash or Recycle Bin for missing media.
+2. **Move any recovered exports or original recordings outside all preview folders before restarting Recordly.** Restoring a matching filename to its old location can send it back to the Trash at the next startup.
+3. Reopen Recordly and relink or reimport the media from its new location. Choose a normal media folder for future exports.
+
+## Preparation and development controls
 
 Preparation runs one source at a time. Playback can continue on the original until the next settled pause. Export cancels automatic preparation. Manual changes and cancellation take priority for the current screen source.
 
