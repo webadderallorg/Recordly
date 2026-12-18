@@ -1,6 +1,6 @@
 /** @vitest-environment node */
 
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -36,4 +36,11 @@ it("leaves staging and development requests without an installation identifier",
 	runtime.isPackaged = false;
 	expect(cloudInstallationHeaders("https://videos.recordly.dev/api/billing")).toEqual({});
 	expect(existsSync(join(runtime.directory, "cloud-session"))).toBe(false);
+});
+
+it("allows Cloud requests when the installation file is corrupt", () => {
+	const directory = join(runtime.directory, "cloud-session");
+	mkdirSync(directory);
+	writeFileSync(join(directory, "installation"), "corrupt");
+	expect(cloudInstallationHeaders("https://videos.recordly.dev/api/billing")).toEqual({});
 });

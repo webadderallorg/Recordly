@@ -328,9 +328,11 @@ export function registerCloudShareHandlers() {
 				const controlHeaders: Record<string, string> = {
 					"content-type": "application/json",
 				};
-				Object.assign(controlHeaders, cloudInstallationHeaders(endpoint));
 				controlHeaders.authorization = `Bearer ${getToken()}`;
-				if (!growingTicket) operation.step("request-upload");
+				if (!growingTicket) {
+					operation.step("request-upload");
+					Object.assign(controlHeaders, cloudInstallationHeaders(endpoint));
+				}
 				const ticketResponse = growingTicket
 					? undefined
 					: await fetch(endpoint, {
