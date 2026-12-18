@@ -16,6 +16,7 @@ import {
 } from "../../../src/types/desktopDevices";
 import { productionDesktopOrigin } from "../../desktopLicenseEnvironment";
 import { isTrustedRenderer } from "../../trustedRenderer";
+import { cloudInstallationHeaders } from "../cloudInstallation";
 import { normalizeCloudEndpoint } from "../cloudShareContract";
 
 const MAX_RESPONSE_BYTES = 32 * 1024;
@@ -239,7 +240,10 @@ export function registerCloudBillingHandlers(
 					!signal.aborted && !owner.isDestroyed() && latestTokens.get(owner) === token;
 				const status = await fetchBilling(new URL("/api/billing", endpoint), {
 					method: "GET",
-					headers: { authorization: "Bearer " + token },
+					headers: {
+						authorization: "Bearer " + token,
+						...cloudInstallationHeaders(endpoint),
+					},
 					redirect: "error",
 					signal,
 					cache: "no-store",
@@ -283,7 +287,10 @@ export function registerCloudBillingHandlers(
 					headers: {
 						...(action === "catalog"
 							? {}
-							: { authorization: `Bearer ${request.token}` }),
+							: {
+									authorization: `Bearer ${request.token}`,
+									...cloudInstallationHeaders(endpoint),
+								}),
 						"content-type": "application/json",
 					},
 					...(action === "status" || action === "catalog"

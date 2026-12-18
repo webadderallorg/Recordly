@@ -1,9 +1,11 @@
-import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, createPublicKey, verify } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import type { LicenseInput, LicenseResult, LicenseStatus } from "../src/types/desktopLicense";
+
+import { readInstallationId } from "./installationId";
 
 type ClientInput = Omit<LicenseInput, "action"> & { action: LicenseInput["action"] | "checkout" };
 interface LicenseConfig {
@@ -161,36 +163,6 @@ function hash(value: string) {
 	return createHash("sha256").update(value).digest("hex");
 }
 
-function deviceId(directory: string, storage: LicenseConfig["storage"]) {
-	mkdirSync(directory, { recursive: true, mode: 0o700 });
-	const file = join(directory, "installation");
-	let bytes: Buffer;
-	try {
-		bytes = readFileSync(file);
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-		const secret = randomBytes(32).toString("hex");
-		const temp = file + "." + randomBytes(16).toString("hex");
-		try {
-			writeFileSync(temp, storage ? storage.encryptString(secret) : secret, {
-				mode: 0o600,
-				flag: "wx",
-			});
-			try {
-				linkSync(temp, file);
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-			}
-		} finally {
-			rmSync(temp, { force: true });
-		}
-		bytes = readFileSync(file);
-	}
-	const id = storage ? storage.decryptString(bytes) : bytes.toString("utf8");
-	if (!/^[a-f0-9]{64}$/.test(id)) throw Error("Invalid installation");
-	return id;
-}
-
 export function createLicenseClient(config: LicenseConfig, request = fetch) {
 	const { directory, featureAt, endpoint, devSecret } = config;
 	const publicKey = createPublicKey(config.publicKey);
@@ -203,7 +175,7 @@ export function createLicenseClient(config: LicenseConfig, request = fetch) {
 	const signingKeyId = createHash("sha256")
 		.update(publicKey.export({ format: "der", type: "spki" }))
 		.digest("hex");
-	const installation = deviceId(directory, config.storage);
+	const installation = readInstallationId(directory, config.storage);
 	// A negative decision that could not reach disk still overrides this
 	// process's cached grant until a fresh service decision is persisted.
 	const blocked = new Set<string>();

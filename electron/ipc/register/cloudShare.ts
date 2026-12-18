@@ -4,6 +4,7 @@ import path from "node:path";
 import { Transform } from "node:stream";
 import { ipcMain } from "electron";
 import { isTrustedRenderer } from "../../trustedRenderer";
+import { cloudInstallationHeaders } from "../cloudInstallation";
 import {
 	normalizeCloudEndpoint,
 	parseCloudRecordingCursor,
@@ -198,7 +199,10 @@ export function registerCloudShareHandlers() {
 				}
 				const response = await fetch(url, {
 					method: input.action === "list" ? "GET" : "DELETE",
-					headers: { authorization: `Bearer ${input.token}` },
+					headers: {
+						authorization: `Bearer ${input.token}`,
+						...cloudInstallationHeaders(endpoint),
+					},
 					redirect: "error",
 					signal: AbortSignal.timeout(30000),
 				});
@@ -324,6 +328,7 @@ export function registerCloudShareHandlers() {
 				const controlHeaders: Record<string, string> = {
 					"content-type": "application/json",
 				};
+				Object.assign(controlHeaders, cloudInstallationHeaders(endpoint));
 				controlHeaders.authorization = `Bearer ${getToken()}`;
 				if (!growingTicket) operation.step("request-upload");
 				const ticketResponse = growingTicket

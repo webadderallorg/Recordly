@@ -94,7 +94,7 @@ it("does not permit recording when Supabase is unconfigured", async () => {
 it("signs out through Supabase", async () => {
 	const { signOutRecordly } = await import("./recordlyAuth");
 	await signOutRecordly();
-	expect(signOut).toHaveBeenCalledOnce();
+	expect(signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
 });
 
 it.each([false, true])("offers Apple only when enabled (%s) and excludes GitHub", async (apple) => {
