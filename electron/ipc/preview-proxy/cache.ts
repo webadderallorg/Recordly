@@ -7,6 +7,7 @@ import {
 	type PreviewProxyProfile,
 } from "../../../src/lib/preview-proxy/profile";
 import { approvedLocalReadPaths } from "../state";
+import { previewDirectory } from "./storage";
 
 const MAX_ENTRIES = 12;
 const MAX_BYTES = 2 * 1024 ** 3;
@@ -52,7 +53,7 @@ export class PreviewProxyCache {
 	private constructor(readonly directory: string) {}
 
 	static async prepare(sessionData: string) {
-		const directory = path.join(await fs.realpath(sessionData), "preview-proxies");
+		const directory = previewDirectory(sessionData);
 		await fs.mkdir(directory, { recursive: true, mode: 0o700 });
 		const cache = new PreviewProxyCache(directory);
 		await cache.checkDirectory();

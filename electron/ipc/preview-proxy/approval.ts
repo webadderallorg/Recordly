@@ -1,35 +1,16 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import path from "node:path";
-import { app } from "electron";
 import type { PreviewProxyProfile } from "../../../src/lib/preview-proxy/profile";
 import { approvedLocalReadPaths } from "../state";
 import { sourceKey } from "./cache";
+import { isPreviewCacheFile } from "./storage";
+
+export { isPreviewCacheFile };
 
 // Generic recording grants are insufficient for cached derivatives. Only
 // the proxy handler knows which approved original produced a generation.
 type Grant = { source: string; profile: PreviewProxyProfile; readers: number };
 const sources = new Map<string, Grant>();
-export function isPreviewCacheFile(file: string) {
-	const directory = path.dirname(file);
-	if (path.basename(directory).toLowerCase() !== "preview-proxies") return false;
-	// Other instances have separate session directories under the same profile.
-	// A user's own similarly named folder must keep ordinary picker semantics.
-	const session = path.dirname(directory);
-	const canonical = (root: string) => {
-		try {
-			return realpathSync(root);
-		} catch {
-			return path.resolve(root);
-		}
-	};
-	const candidate = canonical(session);
-	if (candidate === canonical(app.getPath("sessionData"))) return true;
-	const relative = path
-		.relative(canonical(app.getPath("userData")), candidate)
-		.split(path.sep)
-		.join("/");
-	return /^(?:session|instance-sessions\/slot-\d+)?$/i.test(relative);
-}
 export function approveProxy(file: string, source: string, profile: PreviewProxyProfile) {
 	if (!approvedLocalReadPaths.has(source) || isPreviewCacheFile(source))
 		throw Error("Unapproved preview source");

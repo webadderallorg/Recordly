@@ -597,6 +597,42 @@ describe("moveExportedTempFile", () => {
 		expect(await fs.readFile(output, "utf8")).toBe("export");
 	});
 
+	it.each([
+		"hard",
+		"symbolic",
+	])("updates ordinary %s links but protects linked preview bytes", async (kind) => {
+		const dir = await makeTempDir();
+		const profile = path.join(dir, "profile");
+		await fs.mkdir(profile);
+		vi.spyOn(app, "getPath").mockImplementation((name) =>
+			name === "temp" ? path.join(dir, "temp") : profile,
+		);
+		const { previewDirectory } = await import("../preview-proxy/storage");
+		const cache = previewDirectory(profile);
+		await fs.mkdir(cache);
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi
+			.mocked(ipcMain.handle)
+			.mock.calls.find(([name]) => name === "write-exported-video-to-path")![1];
+		for (const folder of [dir, cache]) {
+			const target = path.join(folder, "video.mp4");
+			const link = path.join(dir, folder === cache ? "protected.mp4" : "ordinary.mp4");
+			await fs.writeFile(target, "old footage");
+			if (kind === "hard") await fs.link(target, link);
+			else await fs.symlink(target, link);
+			const result = await handler(
+				{ sender: {} } as Electron.IpcMainInvokeEvent,
+				new TextEncoder().encode("new").buffer,
+				link,
+			);
+			expect(result.success).toBe(folder !== cache);
+			expect(await fs.readFile(target, "utf8")).toBe(
+				folder === cache ? "old footage" : "new",
+			);
+		}
+	});
+
 	it("protects live preview files from streamed and in-memory exports", async () => {
 		const dir = await makeTempDir();
 		vi.spyOn(app, "getPath").mockReturnValue(dir);

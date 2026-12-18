@@ -12,6 +12,7 @@ import { isTrustedRenderer } from "../../trustedRenderer";
 import { approveProxy } from "../preview-proxy/approval";
 import { PreviewProxyCache, proxyKey } from "../preview-proxy/cache";
 import { runNativePreviewProxy } from "../preview-proxy/nativeTranscode";
+import { clearLegacyPreviews } from "../preview-proxy/storage";
 import { PreviewProxyWriter } from "../preview-proxy/writer";
 import { resolveApprovedLocalMediaPath } from "../project/manager";
 import { approvedLocalReadPaths } from "../state";
@@ -37,6 +38,9 @@ function trustedOwner(event: IpcMainInvokeEvent) {
 
 export function registerPreviewProxyHandlers() {
 	let cache: Promise<PreviewProxyCache> | undefined;
+	void clearLegacyPreviews(app.getPath("sessionData")).catch(() =>
+		console.warn("[preview-proxy] Could not remove legacy previews"),
+	);
 	const jobs = new Map<string, Job>();
 	// Worker-written bytes have no trusted provenance outside this document.
 	const scopes = new WeakMap<WebContents, symbol>();

@@ -1,5 +1,6 @@
 import type { ChildProcessByStdio } from "node:child_process";
 import { spawn } from "node:child_process";
+import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -59,7 +60,7 @@ import {
 	type NativeExportEncodingMode,
 	type NativeVideoExportFinishOptions,
 } from "../nativeVideoExport";
-import { isPreviewCacheFile } from "../preview-proxy/approval";
+import { isLinkedPreview, isPreviewCacheFile } from "../preview-proxy/storage";
 import { isAllowedLocalReadPath, resolveApprovedLocalMediaPath } from "../project/manager";
 import { approveUserPath } from "../utils";
 import {
@@ -115,32 +116,51 @@ function getInMemoryExportTooLargeMessage(byteLength: number) {
 	return "Export is too large for the legacy in-memory save path. Please retry with temp-file streaming enabled.";
 }
 
-async function checkExportDestination(destination: string, replaceEntry = false) {
+async function checkExportDestination(destination: string) {
 	const directory = await fs.realpath(path.dirname(destination));
 	if (isPreviewCacheFile(path.join(directory, path.basename(destination))))
 		throw new Error("Cannot export into the preview cache");
-	// A rename replaces the link itself without modifying its target.
-	if (replaceEntry) return;
-	// A direct write follows file links, including links into the preview cache.
-	const existing = await fs.lstat(destination).catch((error: NodeJS.ErrnoException) => {
-		if (error.code !== "ENOENT") throw error;
-		return null;
-	});
-	if (existing && (existing.isSymbolicLink() || existing.nlink > 1))
-		throw new Error("Cannot export over a linked file");
 }
 
-async function ensureExportDirectory(destinationPath: string, replaceEntry = false) {
+async function ensureExportDirectory(destinationPath: string) {
 	const directory = path.dirname(destinationPath);
 	// On Windows, mkdir throws EPERM on volume roots even with recursive enabled.
-	if (!isVolumeRoot(directory)) {
-		await fs.mkdir(directory, { recursive: true });
+	if (!isVolumeRoot(directory)) await fs.mkdir(directory, { recursive: true });
+	await checkExportDestination(destinationPath);
+}
+
+async function writeDirectExport(destination: string, data: ArrayBuffer) {
+	await ensureExportDirectory(destination);
+	// Never truncate before checking the actual target. An exclusive create
+	// also prevents following a dangling link into a managed directory.
+	const target = await fs.realpath(destination).catch((error: NodeJS.ErrnoException) => {
+		if (error.code !== "ENOENT") throw error;
+	});
+	if (!target) return fs.writeFile(destination, Buffer.from(data), { flag: "wx" });
+	if (isPreviewCacheFile(target)) throw new Error("Cannot export into the preview cache");
+	const expected = await fs.lstat(target, { bigint: true });
+	if (!expected.isFile()) throw new Error("Invalid export file");
+	const handle = await fs.open(
+		target,
+		constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+	);
+	try {
+		const actual = await handle.stat({ bigint: true });
+		if (
+			actual.dev !== expected.dev ||
+			actual.ino !== expected.ino ||
+			(await isLinkedPreview(actual))
+		)
+			throw new Error("Invalid export target");
+		await handle.truncate(0);
+		await handle.writeFile(Buffer.from(data));
+	} finally {
+		await handle.close();
 	}
-	await checkExportDestination(destinationPath, replaceEntry);
 }
 
 export async function moveExportedTempFile(tempPath: string, destinationPath: string) {
-	await ensureExportDirectory(destinationPath, true);
+	await ensureExportDirectory(destinationPath);
 	try {
 		await fs.rename(tempPath, destinationPath);
 		return;
@@ -1079,8 +1099,7 @@ export function registerExportHandlers() {
 				}
 
 				const resolvedPath = path.resolve(outputPath);
-				await ensureExportDirectory(resolvedPath);
-				await fs.writeFile(resolvedPath, Buffer.from(videoData));
+				await writeDirectExport(resolvedPath, videoData);
 				const captionSidecarResult = await writeCaptionSidecarsBestEffort(
 					resolvedPath,
 					sidecarPayload,

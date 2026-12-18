@@ -56,7 +56,7 @@ describe("preview proxy IPC", () => {
 	beforeEach(async () => {
 		root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "recordly-preview-")));
 		profile = path.join(root, "profile");
-		directory = path.join(profile, "preview-proxies");
+
 		source = path.join(root, "imported.mp4");
 		await fs.mkdir(profile);
 		await fs.copyFile("tests/ui/fixtures/preview.mp4", source);
@@ -77,6 +77,7 @@ describe("preview proxy IPC", () => {
 			getPackagedRendererBaseUrl: () => "http://127.0.0.1:43820",
 		}));
 		vi.doMock("../preview-proxy/nativeTranscode", () => ({ runNativePreviewProxy: runNative }));
+		directory = (await import("../preview-proxy/storage")).previewDirectory(profile);
 		const media = await import("../../mediaServer");
 		server = media.createMediaServer();
 		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -567,9 +568,39 @@ describe("preview proxy IPC", () => {
 		expect(files).not.toContain(`${"0".repeat(64)}-1000000000000.mp4`);
 	});
 
+	it("stores new previews outside legacy readable roots and cleans only obsolete generations", async () => {
+		const { clearLegacyPreviews, previewDirectory } = await import("../preview-proxy/storage");
+		expect(path.dirname(directory)).toBe(root);
+		expect(previewDirectory(path.join(profile, "instance-sessions", "slot-1"))).not.toBe(
+			directory,
+		);
+		const legacy = path.join(profile, "preview-proxies");
+		await fs.mkdir(legacy);
+		await fs.writeFile(path.join(legacy, "a".repeat(64) + "-1700000000000.mp4"), "old");
+		await fs.writeFile(path.join(legacy, randomUUID() + ".part"), "old");
+		await fs.writeFile(path.join(legacy, "personal.mp4"), "user");
+		await clearLegacyPreviews(profile);
+		expect(await fs.readdir(legacy)).toEqual(["personal.mp4"]);
+		const { id } = await open();
+		expect(await fs.readdir(directory)).toEqual([id + ".part"]);
+		await finish(id, false);
+	});
+
+	it("falls back if the profile parent is readable by older builds", async () => {
+		const { app } = await import("electron");
+		const getPath = app.getPath;
+		vi.spyOn(app, "getPath").mockImplementation((name) =>
+			name === "temp" ? root : getPath(name),
+		);
+		await expect(open()).rejects.toThrow("No isolated preview directory");
+		expect(await fs.readdir(profile)).toEqual([]);
+	});
+
 	it("never follows an unexpected cache directory symlink", async () => {
 		await fs.symlink(root, directory, "junction");
 		await expect(open()).rejects.toThrow("Invalid preview cache");
-		expect(await fs.readdir(root)).toEqual(["imported.mp4", "profile"]);
+		expect((await fs.readdir(root)).sort()).toEqual(
+			[path.basename(directory), "imported.mp4", "profile"].sort(),
+		);
 	});
 });
