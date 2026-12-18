@@ -71,6 +71,40 @@ describe("export save dialog names", () => {
 		expect(dialog.showSaveDialog).not.toHaveBeenCalled();
 	});
 
+	it("refuses audio staging when Downloads is inside the preview cache", async () => {
+		const dir = await makeTempDir();
+		const downloads = path.join(dir, "preview-proxies", "nested");
+		await fs.mkdir(downloads, { recursive: true });
+		vi.spyOn(app, "getPath").mockImplementation((name) =>
+			name === "downloads" ? downloads : dir,
+		);
+		const outputPath = path.join(
+			downloads,
+			"Recordly-12345678-1234-1234-1234-123456789abc.wav",
+		);
+		const tempPath = path.join(dir, "export-temp.wav");
+		await fs.writeFile(tempPath, "audio");
+		registerOwnedExportPath(tempPath);
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi
+			.mocked(ipcMain.handle)
+			.mock.calls.find(([name]) => name === "finalize-exported-video")![1];
+		try {
+			const event = { sender: {} } as Electron.IpcMainInvokeEvent;
+			const result = await handler(event, {
+				tempPath,
+				outputPath,
+				fileName: path.basename(outputPath),
+			});
+			expect(result.success).toBe(false);
+			expect(result.error).toContain("preview cache");
+			expect(await fs.readdir(downloads)).toEqual([]);
+			expect(await fs.readFile(tempPath, "utf8")).toBe("audio");
+		} finally {
+			releaseOwnedExportPath(tempPath);
+		}
+	});
 	it.each([
 		"save-exported-video",
 		"finalize-exported-video",

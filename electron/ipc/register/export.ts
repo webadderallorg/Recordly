@@ -116,14 +116,43 @@ function getInMemoryExportTooLargeMessage(byteLength: number) {
 	return "Export is too large for the legacy in-memory save path. Please retry with temp-file streaming enabled.";
 }
 
+// Check each ancestor because isPreviewCacheFile identifies direct cache entries.
+function rejectPreviewDestination(candidate: string) {
+	while (true) {
+		if (isPreviewCacheFile(candidate)) throw new Error("Cannot export into the preview cache");
+		const parent = path.dirname(candidate);
+		if (candidate === parent) return;
+		candidate = parent;
+	}
+}
+
 async function checkExportDestination(destination: string) {
 	const directory = await fs.realpath(path.dirname(destination));
-	if (isPreviewCacheFile(path.join(directory, path.basename(destination))))
-		throw new Error("Cannot export into the preview cache");
+	rejectPreviewDestination(path.join(directory, path.basename(destination)));
 }
 
 async function ensureExportDirectory(destinationPath: string) {
 	const directory = path.dirname(destinationPath);
+	// Check the nearest existing parent before creating missing folders.
+	let ancestor = directory;
+	while (true) {
+		try {
+			const existing = await fs.realpath(ancestor);
+			rejectPreviewDestination(
+				path.join(
+					existing,
+					path.relative(ancestor, directory),
+					path.basename(destinationPath),
+				),
+			);
+			break;
+		} catch (error) {
+			const parent = path.dirname(ancestor);
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT" || parent === ancestor)
+				throw error;
+			ancestor = parent;
+		}
+	}
 	// On Windows, mkdir throws EPERM on volume roots even with recursive enabled.
 	if (!isVolumeRoot(directory)) await fs.mkdir(directory, { recursive: true });
 	await checkExportDestination(destinationPath);
@@ -137,7 +166,7 @@ async function resolveExportTarget(destination: string) {
 	while (seen.size < 40) {
 		const directory = await fs.realpath(path.dirname(candidate));
 		candidate = path.join(directory, path.basename(candidate));
-		if (isPreviewCacheFile(candidate)) throw new Error("Cannot export into the preview cache");
+		rejectPreviewDestination(candidate);
 		if (seen.has(candidate)) break;
 		seen.add(candidate);
 		const stat = await fs
@@ -1207,6 +1236,7 @@ export function registerExportHandlers() {
 					destinationKind = exportDestinationKind(resolvedPath);
 					operation.step("write-output-file");
 					if (/\.(wav|m4a)$/i.test(resolvedPath)) {
+						await checkExportDestination(resolvedPath);
 						await saveAgentAudio(tempPath, resolvedPath, finishSave);
 						await removeTemporaryExportFile(tempPath);
 					} else {
