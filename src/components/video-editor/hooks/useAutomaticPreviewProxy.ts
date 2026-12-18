@@ -21,9 +21,17 @@ export function useAutomaticPreviewProxy({
 }) {
 	const enabled = proxy.available && !proxy.manual;
 	const screenPending =
-		enabled && !!screenPath && !proxy.isReady("screen") && !proxy.isFailed("screen");
+		enabled &&
+		proxy.selected.screen &&
+		!!screenPath &&
+		!proxy.isReady("screen") &&
+		!proxy.isFailed("screen");
 	const cameraPending =
-		enabled && !!webcamPath && !proxy.isReady("webcam") && !proxy.isFailed("webcam");
+		enabled &&
+		proxy.selected.webcam &&
+		!!webcamPath &&
+		!proxy.isReady("webcam") &&
+		!proxy.isFailed("webcam");
 	const transport = playback.transport;
 	const [slow, setSlow] = useState<{ lease: string; profile: PreviewProxyProfile }>();
 	const lease = proxy.screen?.id;

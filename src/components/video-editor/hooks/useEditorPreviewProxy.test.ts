@@ -91,6 +91,39 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("preview proxy source changes", () => {
+	it("preserves webcam deselection across screen changes and automatic swaps", async () => {
+		await render().prepare(playback);
+		render().setSource("webcam", false, playback.onScreenSwitch);
+		const changed = render("new");
+		expect(changed.pendingSwap).toBe(false);
+		render("new");
+		await render("new").prepareAutomatic(playback, "screen");
+		render("new").activatePrepared(playback.onScreenSwitch);
+		expect(render("new").webcam).toBeUndefined();
+		expect(render("new").screen).toBeDefined();
+	});
+	it("removes a failed webcam from its original profile after the screen drops a tier", async () => {
+		await render().prepareAutomatic(playback, "webcam");
+		render().activatePrepared(playback.onScreenSwitch);
+		await render().prepareAutomatic(playback, "screen", "1080p");
+		render().activatePrepared(playback.onScreenSwitch);
+		render().fallback("webcam", "webcam-1440p");
+		render().setProfile("1440p", playback.onScreenSwitch);
+		expect(render().isReady("webcam")).toBe(false);
+		expect(render().isFailed("webcam")).toBe(true);
+	});
+	it("does not activate a revoked entry from an earlier render", async () => {
+		let invalidate!: (id: string) => void;
+		window.electronAPI.onPreviewProxyInvalidated = (listener) => {
+			invalidate = listener;
+			return () => undefined;
+		};
+		await render().prepareAutomatic(playback, "screen");
+		const ready = render();
+		invalidate("screen-1440p");
+		ready.activatePrepared(playback.onScreenSwitch);
+		expect(render().screen).toBeUndefined();
+	});
 	it("does not adopt a lease revoked while preparation was pending", async () => {
 		let invalidate!: (id: string) => void;
 		window.electronAPI.onPreviewProxyInvalidated = (listener) => {

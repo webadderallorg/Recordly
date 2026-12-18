@@ -47,9 +47,13 @@ export function proxyVideoBitrate(
 	duration: number,
 	profile: PreviewProxyProfile = DEFAULT_PREVIEW_PROXY_PROFILE,
 ): number | undefined {
-	if (!Number.isFinite(duration) || duration < 30 * 60) return undefined;
+	if (!Number.isFinite(duration) || duration <= 0) return undefined;
 	const videoBudgetBits = 8 * 750 * 1024 ** 2;
-	const target = Math.max(300_000, Math.min(1_500_000, Math.floor(videoBudgetBits / duration)));
+	const cap = Math.floor(videoBudgetBits / duration);
+	if (duration < 30 * 60) {
+		return cap < PREVIEW_PROXY_PROFILES[profile].nativeBitrate ? cap : undefined;
+	}
+	const target = Math.max(300_000, Math.min(1_500_000, cap));
 	const ratio =
 		PREVIEW_PROXY_PROFILES[profile].nativeBitrate /
 		PREVIEW_PROXY_PROFILES["720p"].nativeBitrate;

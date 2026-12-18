@@ -21,6 +21,7 @@ import { approvedLocalReadPaths } from "../state";
 type Job = {
 	owner: WebContents;
 	canceled?: boolean;
+	setIdle: (idle: boolean) => void;
 	release: () => void;
 	writer?: PreviewProxyWriter;
 	source?: string;
@@ -179,10 +180,21 @@ export function registerPreviewProxyHandlers() {
 			// Watch before the first await: a reload can race even the source stat.
 			const scope = documentScope(owner);
 			const id = randomUUID();
-			const job: Job = { owner, release };
+			// A renderer may disappear logically without navigating (for example
+			// a failed project load). Reclaim unclaimed writers after inactivity.
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const job: Job = {
+				owner,
+				release,
+				setIdle(idle) {
+					clearTimeout(timer);
+					if (idle && job.writer && !job.canceled) timer = setTimeout(abandon, 120_000);
+				},
+			};
 			const abandon = () => {
 				if (job.canceled) return;
 				job.canceled = true;
+				job.setIdle(false);
 				job.native?.controller.abort();
 				// Open and finish own cleanup while the writer is absent. Otherwise
 				// detach it immediately, but retain the job slot until all writes drain.
@@ -206,6 +218,7 @@ export function registerPreviewProxyHandlers() {
 				if (details.isMainFrame && !details.isSameDocument) abandon();
 			};
 			function release() {
+				clearTimeout(timer);
 				jobs.delete(id);
 				owner.removeListener("destroyed", abandon);
 				owner.removeListener("render-process-gone", abandon);
@@ -246,6 +259,7 @@ export function registerPreviewProxyHandlers() {
 					release();
 					return { id, sourceUrl, url };
 				}
+				job.setIdle(true);
 				return { id, sourceUrl };
 			} catch (error) {
 				const writer = job.writer;
@@ -262,7 +276,12 @@ export function registerPreviewProxyHandlers() {
 	ipcMain.handle("write-preview-proxy", async (event, id, position, chunk) => {
 		const { job, writer } = ownedWriter(event, id);
 		if (job.native) throw new Error("Proxy is already transcoding");
-		await writer.write(position, chunk);
+		job.setIdle(false);
+		try {
+			await writer.write(position, chunk);
+		} finally {
+			job.setIdle(true);
+		}
 	});
 	ipcMain.handle("transcode-native-preview-proxy", async (event, id) => {
 		const { job, writer } = ownedWriter(event, id);
@@ -275,6 +294,7 @@ export function registerPreviewProxyHandlers() {
 			work: Promise.resolve(undefined),
 			progress: 0,
 		};
+		job.setIdle(false);
 		job.native = native;
 		native.work = runNativePreviewProxy({
 			openApprovedSource: () => {
@@ -298,7 +318,11 @@ export function registerPreviewProxyHandlers() {
 				position += chunk.byteLength;
 			},
 		});
-		return await native.work;
+		try {
+			return await native.work;
+		} finally {
+			job.setIdle(true);
+		}
 	});
 	ipcMain.handle("progress-preview-proxy", (event, id) => {
 		const { job } = ownedWriter(event, id);
@@ -308,6 +332,7 @@ export function registerPreviewProxyHandlers() {
 		const { job, writer } = ownedWriter(event, id);
 		// Refuse further IPC on this writer, but keep watching its owner until
 		// publication settles. Only this handler now owns writer cleanup.
+		job.setIdle(false);
 		job.writer = undefined;
 		try {
 			if (keep !== true) job.native?.controller.abort();

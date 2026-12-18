@@ -278,9 +278,13 @@ export function PreviewProxyControl(props: Props) {
 							if (isPreviewProxyProfile(value)) props.onProfileChange(value);
 						}}
 					>
-						<ToggleGroupItem className="flex-1 text-xs" value="1440p">1440p</ToggleGroupItem>
- <ToggleGroupItem className="flex-1 text-xs" value="1080p">1080p</ToggleGroupItem>
- <ToggleGroupItem className="flex-1 text-xs" value="720p">
+						<ToggleGroupItem className="flex-1 text-xs" value="1440p">
+							1440p
+						</ToggleGroupItem>
+						<ToggleGroupItem className="flex-1 text-xs" value="1080p">
+							1080p
+						</ToggleGroupItem>
+						<ToggleGroupItem className="flex-1 text-xs" value="720p">
 							720p
 						</ToggleGroupItem>
 						<ToggleGroupItem className="flex-1 text-xs" value="540p">

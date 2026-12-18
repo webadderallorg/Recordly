@@ -146,7 +146,11 @@ async function resolveExportTarget(destination: string) {
 				if (error.code !== "ENOENT") throw error;
 			});
 		if (!stat?.isSymbolicLink()) return { target: candidate, expected: stat };
-		candidate = path.resolve(directory, await fs.readlink(candidate));
+		// Keep ".." intact until realpath resolves any intermediate symlinks.
+		const link = await fs.readlink(candidate);
+		if (link.endsWith(path.sep) || [".", ".."].includes(path.basename(link)))
+			throw new Error("Invalid export file");
+		candidate = path.isAbsolute(link) ? link : directory + path.sep + link;
 	}
 	throw new Error("Too many export links");
 }

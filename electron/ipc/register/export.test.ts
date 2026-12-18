@@ -635,6 +635,31 @@ describe("moveExportedTempFile", () => {
 		}
 	});
 
+	it.skipIf(process.platform === "win32")(
+		"resolves a linked parent before traversing up a directory",
+		async () => {
+			const dir = await makeTempDir();
+			vi.spyOn(app, "getPath").mockReturnValue(dir);
+			await fs.mkdir(path.join(dir, "real", "sub"), { recursive: true });
+			await fs.symlink("real/sub", path.join(dir, "alias"));
+			const destination = path.join(dir, "linked.mp4");
+			await fs.symlink("alias/../target.mp4", destination);
+			await fs.writeFile(path.join(dir, "target.mp4"), "unrelated");
+			vi.mocked(ipcMain.handle).mockClear();
+			registerExportHandlers();
+			const handler = vi
+				.mocked(ipcMain.handle)
+				.mock.calls.find(([name]) => name === "write-exported-video-to-path")![1];
+			const result = await handler(
+				{ sender: {} } as Electron.IpcMainInvokeEvent,
+				new TextEncoder().encode("video").buffer,
+				destination,
+			);
+			expect(result.success).toBe(true);
+			expect(await fs.readFile(path.join(dir, "real", "target.mp4"), "utf8")).toBe("video");
+			expect(await fs.readFile(path.join(dir, "target.mp4"), "utf8")).toBe("unrelated");
+		},
+	);
 	it("creates safe missing symlink targets without creating files in the cache", async () => {
 		const dir = await makeTempDir();
 		vi.spyOn(app, "getPath").mockReturnValue(dir);

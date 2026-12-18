@@ -28,8 +28,15 @@ describe("preview dimensions", () => {
 });
 
 describe("long preview bitrate", () => {
-	it("keeps the normal quality profile for clips under 30 minutes", () => {
-		expect(proxyVideoBitrate(30 * 60 - 1)).toBeUndefined();
+	it("keeps normal quality when the profile fits the cache budget", () => {
+		expect(proxyVideoBitrate(60)).toBeUndefined();
+		expect(proxyVideoBitrate(29 * 60, "720p")).toBeUndefined();
+	});
+	it("budgets for high resolution clips even below 30 minutes", () => {
+		const duration = 29 * 60;
+		expect(proxyVideoBitrate(duration, "1440p")).toBe(
+			Math.floor((8 * 750 * 1024 ** 2) / duration),
+		);
 	});
 
 	it("leaves room for audio and a second two-hour proxy", () => {

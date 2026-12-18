@@ -328,18 +328,23 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 	// interrupt playback, scrubbing, cropping or an active scan.
 	function activatePrepared(onScreenSwitch: () => void) {
 		if (state.manual || request.current) return;
-		const nextScreen = lookup("screen");
+		const nextScreen = state.selected.screen && lookup("screen");
 		if (nextScreen && screen?.url !== nextScreen.url) onScreenSwitch();
-		update((value) => ({
-			...value,
-			applied: { screen: nextScreen ?? screen, webcam: lookup("webcam") ?? webcam },
-		}));
+		update((value) => {
+			if (value.manual) return value;
+			const applied = { ...value.applied };
+			for (const id of SOURCE_IDS) {
+				applied[id] = value.selected[id]
+					? (value.entries[entryKey(id, value.profile)] ?? value.applied[id])
+					: undefined;
+			}
+			return { ...value, applied };
+		});
 	}
 
 	function fallback(id: ProxySourceId, url: string) {
 		const applied = state.applied[id];
 		if (!applied || applied.url !== url) return;
-		const slot = entryKey(id, state.profile);
 		reportPreviewProxyDiagnostic({
 			status: "fallback",
 			stage: "playback",
@@ -349,7 +354,8 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 			if (value.applied[id] !== applied) return value;
 			const next = { ...value, applied: { ...value.applied, [id]: undefined } };
 			// A replacement may be ready while the old decoder is still playing.
-			if (value.entries[slot] !== applied) return next;
+			const slot = Object.keys(value.entries).find((key) => value.entries[key] === applied);
+			if (!slot) return next;
 			return {
 				...next,
 				entries: { ...value.entries, [slot]: undefined },
@@ -362,7 +368,7 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 		available: Boolean(bridge && ids.length),
 		manual: state.manual,
 		activatePrepared,
-		pendingSwap: SOURCE_IDS.some((id) => lookup(id) && lookup(id) !== state.applied[id]),
+		pendingSwap: selected.some((id) => lookup(id) && lookup(id) !== state.applied[id]),
 		prepareAutomatic: (
 			playback: PlaybackState,
 			id: ProxySourceId,

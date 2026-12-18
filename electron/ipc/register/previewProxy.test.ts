@@ -360,6 +360,21 @@ describe("preview proxy IPC", () => {
 		expect(await fs.readdir(directory)).toEqual([]);
 	});
 
+	it("reclaims abandoned writers while allowing active work to continue", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			const a = await open();
+			const b = await open();
+			vi.advanceTimersByTime(90000);
+			await write(b.id, 0, new Uint8Array(8));
+			vi.advanceTimersByTime(31000);
+			await expect(write(a.id, 0, new Uint8Array(8))).rejects.toThrow("Unknown proxy");
+			await finish(b.id, false);
+		} finally {
+			vi.useRealTimers();
+		}
+		await vi.waitFor(async () => expect(await fs.readdir(directory)).toEqual([]));
+	});
 	it("holds a canceled native slot until teardown completes", async () => {
 		const { id } = await open();
 		const next = renderer();
