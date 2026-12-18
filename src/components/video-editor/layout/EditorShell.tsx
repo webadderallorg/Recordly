@@ -531,6 +531,7 @@ export function EditorShell(props: Props) {
 								timelineRef={ui.timelineRef}
 								timelineZoomPosition={timelineZoomPosition}
 								currentTime={ui.currentTime}
+								isExporting={exportSession.isExporting}
 								isPlaying={ui.isPlaying}
 								previewVolume={ui.previewVolume}
 								appearance={appearance}

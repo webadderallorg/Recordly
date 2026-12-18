@@ -1059,6 +1059,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.invoke("open-preview-proxy", sourcePath, regenerate, profile),
 	writePreviewProxy: (id: string, position: number, chunk: Uint8Array) =>
 		ipcRenderer.invoke("write-preview-proxy", id, position, chunk),
+	releasePreviewProxy: (id: string) => ipcRenderer.invoke("release-preview-proxy", id),
 	finishPreviewProxy: (id: string, keep: boolean) =>
 		ipcRenderer.invoke("finish-preview-proxy", id, keep),
 	transcodeNativePreviewProxy: (id: string) =>

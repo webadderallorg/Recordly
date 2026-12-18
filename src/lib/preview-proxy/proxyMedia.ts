@@ -9,6 +9,7 @@ export type PreviewProxyBridge = {
 		profile?: PreviewProxyProfile,
 	): Promise<{ id: string; sourceUrl: string; url?: string }>;
 	writePreviewProxy(id: string, position: number, chunk: Uint8Array): Promise<void>;
+	releasePreviewProxy?(id: string): Promise<void>;
 	finishPreviewProxy(id: string, keep: boolean): Promise<{ url?: string }>;
 	transcodeNativePreviewProxy?(id: string): Promise<NativePreviewBackend>;
 	getPreviewProxyProgress?(id: string): Promise<number>;
@@ -196,13 +197,15 @@ export async function preparePreviewProxy({
 	signal: AbortSignal;
 	onProgress?: (fraction: number) => void;
 	onBackend?: (backend: PreviewBackend) => void;
-}): Promise<string> {
+}) {
 	signal.throwIfAborted();
 	let stage: PreparationStage = "open";
 	let ownedId: string | null = null;
+	let publishedId: string | null = null;
 	try {
 		let session = await bridge.openPreviewProxy(path, regenerate, profile);
 		ownedId = session.url ? null : session.id;
+		if (session.url) publishedId = session.id;
 		signal.throwIfAborted();
 		stage = "source-metadata";
 		const source = sourceInfo ?? (await readPreviewMediaInfo(session.sourceUrl, signal));
@@ -250,6 +253,7 @@ export async function preparePreviewProxy({
 			signal.throwIfAborted();
 			stage = "publish";
 			({ url } = await bridge.finishPreviewProxy(session.id, true));
+			if (url) publishedId = session.id;
 			ownedId = null;
 		}
 		stage = "validate";
@@ -257,11 +261,14 @@ export async function preparePreviewProxy({
 			throw new Error("The proxy does not match the original video");
 		}
 		onBackend?.(backend);
-		return url;
+		signal.throwIfAborted();
+		publishedId = null;
+		return { url, id: session.id };
 	} catch (error) {
 		signal.throwIfAborted();
 		throw new PreviewProxyPreparationError(stage, error);
 	} finally {
+		if (publishedId) await bridge.releasePreviewProxy?.(publishedId).catch(() => undefined);
 		if (ownedId) {
 			await bridge.finishPreviewProxy(ownedId, false).catch(() => undefined);
 		}

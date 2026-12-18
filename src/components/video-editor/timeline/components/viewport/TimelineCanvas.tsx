@@ -24,6 +24,7 @@ export default function TimelineCanvas({
 	videoDurationMs,
 	currentTimeMs,
 	onSeek,
+	onHoverSeek,
 	onApplyAutoZooms,
 	onAddZoomAtMs,
 	canPlaceZoomAtMs,
@@ -269,6 +270,8 @@ export default function TimelineCanvas({
 		handleCaptionRowMouseDown,
 		handleCaptionRowClick,
 	} = useTimelineHover({
+		onHoverSeek,
+		blocked: isSeeking || isDragging || !!isLoading,
 		clipPresentation,
 		direction,
 		sidebarWidth,
@@ -297,6 +300,7 @@ export default function TimelineCanvas({
 				overflow: "visible",
 			}}
 			className="select-none bg-editor-bg relative cursor-pointer group group/timeline flex flex-col"
+			onPointerDownCapture={() => onHoverSeek?.(null)}
 			onMouseDown={handleTimelineMouseDown}
 			onClick={handleTimelineClick}
 			onMouseEnter={handleTimelineMouseEnter}

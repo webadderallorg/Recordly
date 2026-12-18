@@ -37,6 +37,37 @@ export function registerPreviewProxyHandlers() {
 	let cache: Promise<PreviewProxyCache> | undefined;
 	const jobs = new Map<string, Job>();
 
+	// Each open, including a cache hit, owns one independent read lease.
+	// A renderer can release only its own IDs. Watch its lifetime once.
+	const readers = new Map<WebContents, ReturnType<typeof watchReader>>();
+	function watchReader(owner: WebContents) {
+		const leases = new Map<string, () => void>();
+		function navigate(
+			details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+		) {
+			if (details.isMainFrame && !details.isSameDocument) close();
+		}
+		function close() {
+			owner.removeListener("destroyed", close);
+			owner.removeListener("render-process-gone", close);
+			owner.removeListener("did-start-navigation", navigate);
+			readers.delete(owner);
+			for (const drop of leases.values()) drop();
+			leases.clear();
+		}
+		owner.on("destroyed", close);
+		owner.on("render-process-gone", close);
+		owner.on("did-start-navigation", navigate);
+		return { leases, close };
+	}
+	ipcMain.handle("release-preview-proxy", (event, id) => {
+		const reader = readers.get(trustedOwner(event));
+		if (!reader) return;
+		reader.leases.get(id)?.();
+		reader.leases.delete(id);
+		if (!reader.leases.size) reader.close();
+	});
+
 	function approvedSource(id: string) {
 		const job = jobs.get(id);
 		if (!job?.source || job.owner.isDestroyed() || !approvedLocalReadPaths.has(job.source))
@@ -51,7 +82,11 @@ export function registerPreviewProxyHandlers() {
 		// derivative only in the same turn as the live source check.
 		const source = approvedSource(id);
 		const url = buildMediaUrl(base, file);
-		approveProxy(file, source);
+		const owner = jobs.get(id)!.owner;
+		const release = approveProxy(file, source);
+		const reader = readers.get(owner) ?? watchReader(owner);
+		readers.set(owner, reader);
+		reader.leases.set(id, release);
 		return url;
 	}
 

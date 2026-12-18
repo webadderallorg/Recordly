@@ -73,11 +73,34 @@ describe("HDR preview fallback", () => {
 		vi.stubGlobal("document", { createElement: () => media });
 		return {
 			openPreviewProxy: vi.fn().mockResolvedValue({ id: "job", sourceUrl: "http://source" }),
+			releasePreviewProxy: vi.fn().mockResolvedValue(undefined),
 			finishPreviewProxy: vi.fn().mockResolvedValue({ url: "http://proxy" }),
 			writePreviewProxy: vi.fn(),
 			transcodeNativePreviewProxy: vi.fn().mockResolvedValue({ backend: "ffmpeg-cpu" }),
 		};
 	}
+
+	it.each([
+		true,
+		false,
+	])("releases a mismatched proxy after validation (cached=%s)", async (cached) => {
+		const bridge = stubPreparation("PreviewProxyHdrError");
+		if (cached)
+			bridge.openPreviewProxy.mockResolvedValue({
+				id: "job",
+				sourceUrl: "http://source",
+				url: "http://proxy",
+			});
+		await expect(
+			preparePreviewProxy({
+				bridge,
+				path: "/source.webm",
+				sourceInfo: { width: 1920, height: 1080, duration: 10 },
+				signal: new AbortController().signal,
+			}),
+		).rejects.toMatchObject({ stage: "validate" });
+		expect(bridge.releasePreviewProxy).toHaveBeenCalledExactlyOnceWith("job");
+	});
 
 	it("tone maps only an explicit HDR rejection and commits once", async () => {
 		const bridge = stubPreparation("PreviewProxyHdrError");
@@ -87,7 +110,7 @@ describe("HDR preview fallback", () => {
 				path: "/source.webm",
 				signal: new AbortController().signal,
 			}),
-		).resolves.toBe("http://proxy");
+		).resolves.toEqual({ url: "http://proxy", id: "job" });
 		expect(bridge.openPreviewProxy).toHaveBeenCalledExactlyOnceWith(
 			"/source.webm",
 			false,
@@ -118,7 +141,7 @@ describe("HDR preview fallback", () => {
 				signal: new AbortController().signal,
 				onBackend,
 			}),
-		).resolves.toBe("http://proxy");
+		).resolves.toEqual({ url: "http://proxy", id: "retry" });
 		expect(bridge.finishPreviewProxy.mock.calls).toEqual([
 			["native", false],
 			["retry", true],

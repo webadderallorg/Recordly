@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { preparePreviewProxy } from "@/lib/preview-proxy/proxyMedia";
+import { needsPreviewProxy, useAutomaticPreviewProxy } from "./useAutomaticPreviewProxy";
 import { useEditorPreviewProxy } from "./useEditorPreviewProxy";
 
 vi.mock("@/lib/preview-proxy/proxyMedia", () => ({ preparePreviewProxy: vi.fn() }));
@@ -26,6 +27,11 @@ const hooks = vi.hoisted(() => {
 		render<T>(fn: () => T) {
 			cursor = 0;
 			return fn();
+		},
+		useEffectEvent(callback: () => void) {
+			const latest = useRef(callback);
+			latest.current = callback;
+			return () => latest.current();
 		},
 		useRef,
 		useMemo,
@@ -73,13 +79,37 @@ beforeEach(() => {
 			finishPreviewProxy: vi.fn(),
 		},
 	});
-	prepare.mockReset().mockImplementation(async ({ path, profile }) => path + "-" + profile);
+	prepare.mockReset().mockImplementation(async ({ path, profile }) => ({
+		url: path + "-" + profile,
+		id: path + "-" + profile,
+	}));
 	playback.onScreenSwitch.mockClear();
 });
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("preview proxy source changes", () => {
+	it("retains a superseded generation until playback switches and releases removed sources", async () => {
+		const release = vi.fn().mockResolvedValue(undefined);
+		window.electronAPI.releasePreviewProxy = release;
+		await render().prepare(playback);
+		prepare.mockResolvedValueOnce({ url: "new", id: "new" });
+		await render().prepare(
+			{ ...playback, transport: { current: { isPlaying: true } } },
+			"screen",
+		);
+		const playing = render();
+		expect(playing.screen?.url).toBe("screen-720p");
+		expect(release).not.toHaveBeenCalled();
+		playing.toggle(playback.onScreenSwitch);
+		render();
+		expect(release).toHaveBeenCalledExactlyOnceWith("screen-720p");
+		render("other", null);
+		render("other", null);
+		expect(release).toHaveBeenCalledWith("new");
+		expect(release).toHaveBeenCalledWith("webcam-720p");
+	});
+
 	it("retains the active screen and other profile when the webcam is hidden and shown", async () => {
 		await render().prepare(playback);
 		render().setProfile("540p", playback.onScreenSwitch);
@@ -135,7 +165,7 @@ describe("preview proxy regeneration", () => {
 	] as const)("repairs a %s decode failure during regeneration", async (id) => {
 		await render().prepare(playback);
 		const other = id === "screen" ? "webcam" : "screen";
-		prepare.mockResolvedValueOnce("replacement");
+		prepare.mockResolvedValueOnce({ url: "replacement", id: "replacement" });
 		const pending = render().prepare(playback, id);
 		render().fallback(id, id + "-720p");
 		render().fallback(other, other + "-720p");
@@ -150,7 +180,7 @@ describe("preview proxy regeneration", () => {
 
 	it("a late decoder error does not mark a newer ready generation as failed", async () => {
 		await render().prepare(playback);
-		prepare.mockResolvedValueOnce("next");
+		prepare.mockResolvedValueOnce({ url: "next", id: "next" });
 		await render().prepare(
 			{ ...playback, transport: { current: { isPlaying: true } } },
 			"screen",
@@ -207,5 +237,133 @@ describe("background proxy activation", () => {
 		await pending;
 		expect(render().active).toBe(true);
 		expect(playback.onScreenSwitch).toHaveBeenCalledOnce();
+	});
+});
+
+describe("automatic preview proxies", () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	const large = { width: 2940, height: 1912, duration: 26 };
+	function editor({
+		idle = true,
+		hovering = false,
+		exporting = false,
+		currentTime = 0,
+		info = large,
+		video = new EventTarget(),
+		webcamPath = null as string | null,
+	} = {}) {
+		return hooks.render(() => {
+			const proxy = useEditorPreviewProxy("screen", webcamPath);
+			const transport = hooks.useRef({
+				isPlaying: !idle,
+				video: video as HTMLVideoElement,
+				isHoverPreviewing: hovering,
+				isPlayPending: false,
+			});
+			transport.current.isHoverPreviewing = hovering;
+			transport.current.isPlaying = !idle;
+			useAutomaticPreviewProxy({
+				proxy,
+				playback: { ...playback, transport, getScreenInfo: () => info },
+				screenPath: "screen",
+				webcamPath,
+				idle,
+				exporting,
+				currentTime,
+			});
+			return proxy;
+		});
+	}
+
+	it("skips light media but handles portrait and long recordings", () => {
+		expect(needsPreviewProxy({ width: 720, height: 1280, duration: 7200 }, true)).toBe(false);
+		expect(needsPreviewProxy({ ...large, duration: 5 })).toBe(false);
+		expect(needsPreviewProxy({ width: 1440, height: 2560, duration: 60 })).toBe(true);
+		expect(needsPreviewProxy({ width: 1920, height: 1080, duration: 600 })).toBe(true);
+	});
+
+	it("waits for a settled playhead and respects switching back to originals", async () => {
+		editor();
+		await vi.advanceTimersByTimeAsync(1500);
+		editor({ currentTime: 1 });
+		await vi.advanceTimersByTimeAsync(1500);
+		expect(prepare).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(600);
+		expect(prepare).toHaveBeenCalledOnce();
+		expect(editor({ idle: false }).active).toBe(false);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(playback.onScreenSwitch).not.toHaveBeenCalled();
+		editor();
+		await vi.advanceTimersByTimeAsync(500);
+		expect(editor().active).toBe(true);
+		editor().toggle(playback.onScreenSwitch);
+		editor();
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(editor().active).toBe(false);
+		expect(prepare).toHaveBeenCalledOnce();
+	});
+
+	it("holds a prepared proxy until a stationary hover ends", async () => {
+		editor();
+		await vi.advanceTimersByTimeAsync(2100);
+		editor({ hovering: true });
+		await vi.advanceTimersByTimeAsync(1200);
+		expect(playback.onScreenSwitch).not.toHaveBeenCalled();
+		editor();
+		await vi.advanceTimersByTimeAsync(500);
+		expect(editor().active).toBe(true);
+	});
+
+	it("responds to repeated slow seeks on otherwise light footage", async () => {
+		const video = new EventTarget();
+		const options = { video, info: playback.getScreenInfo() };
+		editor(options);
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(prepare).not.toHaveBeenCalled();
+		for (let i = 0; i < 3; i++) {
+			video.dispatchEvent(new Event("seeking"));
+			vi.advanceTimersByTime(100);
+			video.dispatchEvent(new Event("seeked"));
+		}
+		editor(options);
+		await vi.advanceTimersByTimeAsync(2100);
+		expect(prepare).toHaveBeenCalledOnce();
+	});
+
+	it("only prepares the demanding webcam when the screen is light", async () => {
+		window.electronAPI.probeNativeVideoMetadata = vi
+			.fn()
+			.mockResolvedValue({ success: true, metadata: large });
+		const options = { webcamPath: "camera", info: playback.getScreenInfo() };
+		editor(options);
+		await vi.advanceTimersByTimeAsync(1600);
+		editor(options);
+		await vi.advanceTimersByTimeAsync(2100);
+		expect(prepare).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ path: "camera" }),
+		);
+	});
+
+	it("yields to export and does not restart a developer-canceled job", async () => {
+		prepare.mockImplementation(() => new Promise(() => {}));
+		editor();
+		await vi.advanceTimersByTimeAsync(2100);
+		editor({ exporting: true });
+		expect(prepare.mock.calls[0][0].signal.aborted).toBe(true);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(prepare).toHaveBeenCalledOnce();
+		editor();
+		await vi.advanceTimersByTimeAsync(2100);
+		editor().cancel();
+		editor();
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(prepare).toHaveBeenCalledTimes(2);
+		expect(prepare.mock.calls[1][0].signal.aborted).toBe(true);
 	});
 });

@@ -5,7 +5,7 @@ import { approvedLocalReadPaths } from "../state";
 
 // Generic recording grants are insufficient for cached derivatives. Only
 // the proxy handler knows which approved original produced a generation.
-const sources = new Map<string, string>();
+const sources = new Map<string, { source: string; readers: number }>();
 export function isPreviewCacheFile(file: string) {
 	const directory = path.dirname(file);
 	if (path.basename(directory).toLowerCase() !== "preview-proxies") return false;
@@ -30,8 +30,18 @@ export function isPreviewCacheFile(file: string) {
 export function approveProxy(file: string, source: string) {
 	if (!approvedLocalReadPaths.has(source) || isPreviewCacheFile(source))
 		throw Error("Unapproved preview source");
-	sources.set(file, source);
+	const grant = sources.get(file) ?? { source, readers: 0 };
+	if (grant.source !== source) throw Error("Mismatched preview source");
+	sources.set(file, grant);
+	grant.readers++;
 	approvedLocalReadPaths.add(file);
+	// Clearing a project invalidates its grants. An old release must never
+	// revoke a new reader of the same cached file after reopening.
+	return () => {
+		if (sources.get(file) !== grant || --grant.readers > 0) return;
+		sources.delete(file);
+		approvedLocalReadPaths.delete(file);
+	};
 }
 export function clearProxyApprovals() {
 	sources.clear();
@@ -39,6 +49,6 @@ export function clearProxyApprovals() {
 export function hasMediaGrant(file: string) {
 	if (!approvedLocalReadPaths.has(file)) return false;
 	if (!isPreviewCacheFile(file)) return true;
-	const source = sources.get(file);
+	const source = sources.get(file)?.source;
 	return !!source && approvedLocalReadPaths.has(source);
 }

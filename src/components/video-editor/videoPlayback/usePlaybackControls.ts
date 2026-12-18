@@ -13,6 +13,7 @@ export type usePlaybackControlsInput = Pick<
 		ReturnType<typeof usePlaybackLayout> &
 		ReturnType<typeof usePlaybackCaptions> &
 		PlaybackProps,
+	| "suspendRenderingRef"
 	| "clipPlaybackRef"
 	| "containerRef"
 	| "cancelCaptionEdit"
@@ -71,6 +72,13 @@ export function usePlaybackControls(input: usePlaybackControlsInput) {
 		},
 		get isPlaying() {
 			return clipPlaybackRef.current?.isPlaying ?? false;
+		},
+		get isHoverPreviewing() {
+			return clipPlaybackRef.current?.isPreviewing ?? false;
+		},
+		previewTimeline: (time) => {
+			if (time !== null && input.suspendRenderingRef.current) return;
+			clipPlaybackRef.current?.preview(time);
 		},
 		seekTimeline: (time) => {
 			// Seeking to an already-decoded source frame may emit no media event.

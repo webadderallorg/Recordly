@@ -143,9 +143,11 @@ export type ComposedPreviewFrame = {
 
 export interface VideoPlaybackRef {
 	readonly isPlaying: boolean;
+	readonly isHoverPreviewing: boolean;
 	readonly composedFrame: ComposedPreviewFrame | null;
 	readonly originalVideoDimensions?: VideoPlaybackProps["originalVideoDimensions"];
 	seekTimeline: (time: number) => void;
+	previewTimeline: (time: number | null) => void;
 	video: HTMLVideoElement | null;
 	app: Application | null;
 	videoSprite: Sprite | null;

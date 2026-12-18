@@ -108,6 +108,7 @@ export function EditorTimelinePanel(props: Props) {
 				currentTime={currentTime}
 				playheadTime={projection.timelinePlayheadTime}
 				onSeek={playback.handleTimelineSeek}
+				onHoverSeek={playback.handleTimelineHover}
 				videoPath={videoPath}
 				videoSourcePath={videoSourcePath}
 				cursorTelemetrySourcePath={cursorTelemetrySourcePath}

@@ -1066,6 +1066,7 @@ interface Window {
 			url?: string;
 		}>;
 		writePreviewProxy?: (id: string, position: number, chunk: Uint8Array) => Promise<void>;
+		releasePreviewProxy?: (id: string) => Promise<void>;
 		finishPreviewProxy?: (id: string, keep: boolean) => Promise<{ url?: string }>;
 		transcodeNativePreviewProxy?: (id: string) => Promise<NativePreviewBackend>;
 		getPreviewProxyProgress?: (id: string) => Promise<number>;
@@ -1238,7 +1239,7 @@ interface Window {
 		}>;
 		downloadReleaseVersion: (tag: string) => Promise<{ success: boolean }>;
 		getUpdateStatusSummary: () => Promise<UpdateStatusSummary>;
-	isOfficialRelease: () => Promise<boolean>;
+		isOfficialRelease: () => Promise<boolean>;
 		getExperimentalUpdatesEnabled: () => Promise<boolean | null>;
 		getAutomaticUpdateDownloadsEnabled: () => Promise<boolean>;
 		setAutomaticUpdateDownloadsEnabled: (

@@ -56,6 +56,11 @@ export function useEditorPlaybackControls({
 		[getActivePlayback, onPreviewSeek],
 	);
 
+	const handleTimelineHover = useCallback(
+		(time: number | null) => getActivePlayback()?.previewTimeline(time),
+		[getActivePlayback],
+	);
+
 	const handleTimelineSeek = useCallback(
 		(time: number) => handleSeek(time, { pause: true }),
 		[handleSeek],
@@ -88,6 +93,7 @@ export function useEditorPlaybackControls({
 		togglePlayPause,
 		handleSeek,
 		handleTimelineSeek,
+		handleTimelineHover,
 		handlePreviewSkip,
 	};
 }

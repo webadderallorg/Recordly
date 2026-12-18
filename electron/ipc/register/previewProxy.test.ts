@@ -122,12 +122,37 @@ describe("preview proxy IPC", () => {
 		expect(await fs.readFile(unsigned.searchParams.get("path")!)).toEqual(original);
 		const hit = await open();
 		expect(hit.url).toBe(url);
+		await run("release", owner, session.id);
+		await run("release", owner, hit.id);
 		expect(owner.sender.listenerCount("destroyed")).toBe(0);
 		await expect(write(hit.id, 0, original)).rejects.toThrow("Unknown proxy");
 		await fs.appendFile(source, "changed");
 		const changed = await open();
 		expect(changed.url).toBeUndefined();
 		await finish(changed.id, false);
+	});
+
+	it("evicts superseded generations without revoking another renderer's active preview", async () => {
+		const bytes = await fs.readFile(source);
+		const first = await open();
+		await write(first.id, 0, bytes);
+		const { url } = await finish(first.id, true);
+		const other = renderer();
+		const hit = await run("open", other, source);
+		await run("release", owner, hit.id);
+		await run("release", owner, first.id);
+		await run("release", owner, first.id);
+		for (let i = 0; i < 14; i++) {
+			const next = await run("open", owner, source, true);
+			await write(next.id, 0, bytes);
+			await finish(next.id, true);
+			await run("release", owner, next.id);
+		}
+		expect((await fs.readdir(directory)).length).toBeLessThanOrEqual(12);
+		expect((await fetch(url)).status).toBe(200);
+		other.sender.emit("render-process-gone");
+		expect(approved.has(new URL(url).searchParams.get("path")!)).toBe(false);
+		expect(other.sender.listenerCount("destroyed")).toBe(0);
 	});
 
 	it("reuses existing 720p proxies and caches 540p independently for the same source", async () => {
