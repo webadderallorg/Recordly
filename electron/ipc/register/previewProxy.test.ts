@@ -67,6 +67,11 @@ describe("preview proxy IPC", () => {
 		owner = renderer();
 		vi.resetModules();
 		vi.doMock("electron", () => ({
+			shell: {
+				trashItem: vi.fn(async (file: string) =>
+					fs.rename(file, path.join(root, "trashed-" + path.basename(file))),
+				),
+			},
 			app: {
 				getAppPath: () => path.join(root, "app"),
 				getPath: (key: string) =>
@@ -622,6 +627,14 @@ describe("preview proxy IPC", () => {
 		await fs.writeFile(path.join(legacy, "personal.mp4"), "user");
 		await clearLegacyPreviews(profile);
 		expect(await fs.readdir(legacy)).toEqual(["personal.mp4"]);
+		const name = "a".repeat(64) + "-1700000000000.mp4";
+		expect(await fs.readFile(path.join(root, "trashed-" + name), "utf8")).toBe("old");
+		const { shell } = await import("electron");
+		vi.mocked(shell.trashItem).mockRejectedValueOnce(new Error("Trash unavailable"));
+		const ambiguous = path.join(legacy, name);
+		await fs.writeFile(ambiguous, "export");
+		await expect(clearLegacyPreviews(profile)).rejects.toThrow("Trash unavailable");
+		expect(await fs.readFile(ambiguous, "utf8")).toBe("export");
 		const { id } = await open();
 		expect(await fs.readdir(directory)).toEqual([id + ".part"]);
 		await finish(id, false);

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { type BigIntStats, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { app } from "electron";
+import { app, shell } from "electron";
 import { withIdleSession } from "../../instanceSession";
 
 const CACHE_NAME = /^Recordly-Previews-[a-f0-9]{64}$/i;
@@ -117,7 +117,8 @@ export async function clearLegacyPreviews(sessionData: string, signal?: AbortSig
 		const file = path.join(directory, name);
 		if ((await fs.lstat(file)).isFile()) {
 			signal?.throwIfAborted();
-			await fs.unlink(file);
+			// Legacy exports could share this naming pattern. Keep cleanup recoverable.
+			await shell.trashItem(file);
 		}
 	}
 }
