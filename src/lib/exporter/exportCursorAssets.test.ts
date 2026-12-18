@@ -18,6 +18,19 @@ beforeEach(() => {
 });
 
 describe("prepareExportCursorAssets", () => {
+	it("skips cursor rasterization entirely for thumbnails and exports without samples", async () => {
+		await expect(prepareExportCursorAssets({})).resolves.toBe(false);
+		await expect(prepareExportCursorAssets({ cursorTelemetry: [] })).resolves.toBe(false);
+		expect(registry.preloadCursorAssets).not.toHaveBeenCalled();
+	});
+
+	it("keeps click effects available for recordings with a hidden cursor", async () => {
+		await expect(
+			prepareExportCursorAssets({ showCursor: false, cursorTelemetry: telemetry }),
+		).resolves.toBe(true);
+		expect(registry.preloadCursorAssets).toHaveBeenCalledOnce();
+	});
+
 	it("draws the cursor without reporting anything when every image loaded", async () => {
 		const onDiagnostic = vi.fn();
 		await expect(

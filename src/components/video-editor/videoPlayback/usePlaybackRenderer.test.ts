@@ -1,16 +1,18 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS } from "../types";
-import { usePlaybackRenderer } from "./usePlaybackRenderer";
+import { usePlaybackCursorOverlay, usePlaybackRenderer } from "./usePlaybackRenderer";
 
 const mocks = vi.hoisted(() => ({
 	cleanup: undefined as (() => void) | undefined,
-	preload: vi.fn(),
+	preload: vi.fn().mockResolvedValue(undefined),
+	setCursorReady: vi.fn(),
 	initialize: vi.fn(),
 	createCursorOverlay: vi.fn(),
 	setReduceIdleMotion: vi.fn(),
 }));
 vi.mock("react", () => ({
 	useRef: (current: unknown) => ({ current }),
+	useState: () => [false, mocks.setCursorReady],
 	useEffect: (effect: () => () => void) => {
 		mocks.cleanup = effect();
 	},
@@ -81,31 +83,20 @@ function playbackInput() {
 		videoSpriteRef: ref(),
 		requestPausedFrameRefresh: vi.fn(),
 		setPixiReady: vi.fn(),
-		setCursorReady: vi.fn(),
 		setBasicPreview: vi.fn(),
 		onError: vi.fn(),
-	} as unknown as Parameters<typeof usePlaybackRenderer>[0];
+	} as unknown as Parameters<typeof usePlaybackRenderer>[0] &
+		Parameters<typeof usePlaybackCursorOverlay>[0];
 }
 
-it("does not allocate a GPU context for an immediately detached hover", async () => {
+it("does not allocate a GPU context after a hover preview immediately leaves", async () => {
 	usePlaybackRenderer(playbackInput());
 	mocks.cleanup?.();
 	await Promise.resolve();
 	expect(mocks.initialize).not.toHaveBeenCalled();
-	expect(mocks.preload).not.toHaveBeenCalled();
 });
 
-it.each([
-	true,
-	false,
-])("opens video before slow cursors and respects teardown (mounted=%s)", async (stayMounted) => {
-	vi.stubGlobal("window", { matchMedia: () => new EventTarget() });
-	let finishLoading = () => {};
-	mocks.preload.mockReturnValueOnce(
-		new Promise<void>((resolve) => {
-			finishLoading = resolve;
-		}),
-	);
+it("opens the renderer without decoding cursor images for a plain video", async () => {
 	mocks.initialize.mockResolvedValueOnce({
 		canvas: {},
 		ticker: {},
@@ -114,18 +105,38 @@ it.each([
 	});
 	const input = playbackInput();
 	usePlaybackRenderer(input);
+	const cleanup = mocks.cleanup;
+	await vi.waitFor(() => expect(input.setPixiReady).toHaveBeenCalledWith(true));
+	usePlaybackCursorOverlay({ ...input, pixiReady: true, cursorTelemetry: [] });
 	try {
-		await vi.waitFor(() => expect(input.setPixiReady).toHaveBeenCalledWith(true));
+		expect(mocks.preload).not.toHaveBeenCalled();
 		expect(mocks.createCursorOverlay).not.toHaveBeenCalled();
-		if (!stayMounted) mocks.cleanup?.();
-		finishLoading();
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(mocks.createCursorOverlay).toHaveBeenCalledTimes(stayMounted ? 1 : 0);
-		if (stayMounted) expect(input.setCursorReady).toHaveBeenCalledWith(true);
-		else expect(input.setCursorReady).not.toHaveBeenCalledWith(true);
 	} finally {
-		if (stayMounted) mocks.cleanup?.();
+		cleanup?.();
 	}
+});
+
+it("does not attach a late cursor overlay after the recording was closed", async () => {
+	let finishLoading = () => {};
+	mocks.preload.mockReturnValueOnce(
+		new Promise<void>((resolve) => {
+			finishLoading = resolve;
+		}),
+	);
+	const input = playbackInput();
+	input.appRef.current = {} as NonNullable<typeof input.appRef.current>;
+	input.cursorContainerRef.current = {} as NonNullable<typeof input.cursorContainerRef.current>;
+	usePlaybackCursorOverlay({
+		...input,
+		pixiReady: true,
+		cursorTelemetry: [{ timeMs: 0, cx: 0.5, cy: 0.5 }],
+	});
+	expect(mocks.preload).toHaveBeenCalledOnce();
+	mocks.cleanup?.();
+	finishLoading();
+	await Promise.resolve();
+	expect(mocks.createCursorOverlay).not.toHaveBeenCalled();
+	expect(mocks.setCursorReady).not.toHaveBeenCalledWith(true);
 });
 
 it("updates the open preview when Reduce Motion changes and stops listening on cleanup", async () => {
@@ -143,8 +154,16 @@ it("updates the open preview when Reduce Motion changes and stops listening on c
 	});
 	const input = playbackInput();
 	usePlaybackRenderer(input);
+	const cleanupRenderer = mocks.cleanup;
+	await vi.waitFor(() => expect(input.setPixiReady).toHaveBeenCalledWith(true));
+	usePlaybackCursorOverlay({
+		...input,
+		pixiReady: true,
+		cursorTelemetry: [{ timeMs: 0, cx: 0.5, cy: 0.5 }],
+	});
 	try {
-		await vi.waitFor(() => expect(input.setPixiReady).toHaveBeenCalledWith(true));
+		await vi.waitFor(() => expect(mocks.setCursorReady).toHaveBeenCalledWith(true));
+		expect(mocks.initialize).toHaveBeenCalledOnce();
 		expect(mocks.createCursorOverlay).toHaveBeenCalledWith(
 			expect.objectContaining({ reduceIdleMotion: true }),
 		);
@@ -155,6 +174,7 @@ it("updates the open preview when Reduce Motion changes and stops listening on c
 		expect(input.requestPausedFrameRefresh).toHaveBeenCalledTimes(2);
 	} finally {
 		mocks.cleanup?.();
+		cleanupRenderer?.();
 	}
 	changePreference(false);
 	expect(mocks.setReduceIdleMotion).toHaveBeenCalledTimes(2);

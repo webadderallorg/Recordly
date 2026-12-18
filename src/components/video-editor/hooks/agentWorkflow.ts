@@ -54,7 +54,13 @@ export async function agentWorkflow(
 			const backup = await save("Before restore");
 			if (
 				!current() ||
-				!(await lifecycle.applyLoadedProject(data, path, current, true, resetTranscription))
+				!(await lifecycle.applyLoadedProject(
+					data,
+					path,
+					{ isCurrent: current },
+					true,
+					resetTranscription,
+				))
 			)
 				return { error: "Restore failed. Check project and source files." };
 

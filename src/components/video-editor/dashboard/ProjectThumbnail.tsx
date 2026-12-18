@@ -63,28 +63,33 @@ export function ProjectThumbnail({
 			failedGenerationKey === cacheKey
 		)
 			return;
-		let active = true;
-		void getOrCreateProjectThumbnail(cacheKey, async () => {
-			const thumbnail = await generateProjectThumbnail(metadataSource, metadata);
-			if (projectPath && metadata?.revision) {
-				// Cache writes are optional: an unwritable/offline project still gets its preview.
-				void window.electronAPI
-					.cacheProjectThumbnail?.(projectPath, metadata.revision, thumbnail.url)
-					.catch(() => undefined);
-			}
-			return thumbnail;
-		})
+		const card = new AbortController();
+		void getOrCreateProjectThumbnail(
+			cacheKey,
+			async (signal) => {
+				const thumbnail = await generateProjectThumbnail(metadataSource, metadata, signal);
+				signal.throwIfAborted();
+				if (projectPath && metadata?.revision) {
+					// Cache writes are optional: an unwritable/offline project still gets its preview.
+					void window.electronAPI
+						.cacheProjectThumbnail?.(projectPath, metadata.revision, thumbnail.url)
+						.catch(() => undefined);
+				}
+				return thumbnail;
+			},
+			card.signal,
+		)
 			.then((thumbnail) => {
-				if (active) {
+				if (!card.signal.aborted) {
 					setGenerated({ key: cacheKey, ...thumbnail });
 					setSourceDuration(thumbnail.duration);
 				}
 			})
 			.catch(() => {
-				if (active) setFailedGenerationKey(cacheKey);
+				if (!card.signal.aborted) setFailedGenerationKey(cacheKey);
 			});
 		return () => {
-			active = false;
+			card.abort();
 		};
 	}, [
 		visible,
