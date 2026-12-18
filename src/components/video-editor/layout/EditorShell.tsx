@@ -87,15 +87,25 @@ export function EditorShell(props: Props) {
 	const auth = useRecordlyAuth();
 	const { setPricingOpen, refreshAfterSignIn } = useBilling();
 	const resumeAfterSignIn = useRef<"share" | "pricing" | undefined>(undefined);
-	const requestSignIn = (reason: SignInReason, resume?: "share" | "pricing") => {
-		if (reason === "share" && auth.user) {
-			setShareRequestNonce((value) => value + 1);
-			return;
-		}
-		resumeAfterSignIn.current = resume ?? (reason === "share" ? "share" : undefined);
-		setSignInReason(reason);
-		setSignInOpen(true);
-	};
+	const requestSignIn = useCallback(
+		(reason: SignInReason, resume?: "share" | "pricing") => {
+			if (reason === "share" && auth.user) {
+				setShareRequestNonce((value) => value + 1);
+				return;
+			}
+			resumeAfterSignIn.current = resume ?? (reason === "share" ? "share" : undefined);
+			setSignInReason(reason);
+			setSignInOpen(true);
+		},
+		[auth.user],
+	);
+	const wallpaperAccess = useMemo(
+		() => ({
+			token: auth.user && !auth.user.is_anonymous ? auth.accessToken : undefined,
+			onSignIn: () => requestSignIn(auth.user ? "reauthenticate" : "account"),
+		}),
+		[auth.user, auth.accessToken, requestSignIn],
+	);
 	const handleSignInOpenChange = useCallback((open: boolean) => {
 		if (!open) resumeAfterSignIn.current = undefined;
 		setSignInOpen(open);
@@ -286,6 +296,8 @@ export function EditorShell(props: Props) {
 		handleSelectAnnotation,
 	} = editing;
 	const { dialogActions, status: exportStatus } = exportController;
+	const { timelineRef } = ui;
+	const clearAllZooms = useCallback(() => timelineRef.current?.clearAllZooms(), [timelineRef]);
 	const dashboardSettingsContent = useMemo(
 		() => (
 			<SettingsPanel
@@ -525,16 +537,13 @@ export function EditorShell(props: Props) {
 								onOpenSettings={() => setAppSettingsOpen(true)}
 								settingsPanelProps={{
 									...settingsPanelProps,
-									onClearZooms: () => ui.timelineRef.current?.clearAllZooms(),
+									wallpaperGalleryEnabled:
+										!project.projectBrowserOpen &&
+										!appSettingsOpen &&
+										!showProjectError,
+									onClearZooms: clearAllZooms,
 									accountUser: auth.user,
-									wallpaperAccess: {
-										token:
-											auth.user && !auth.user.is_anonymous
-												? auth.accessToken
-												: undefined,
-										onSignIn: () =>
-											requestSignIn(auth.user ? "reauthenticate" : "account"),
-									},
+									wallpaperAccess,
 									onShowOnboarding: showOnboarding,
 								}}
 							/>

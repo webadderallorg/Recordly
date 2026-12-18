@@ -38,7 +38,7 @@ type Props = Pick<
 > & {
 	entry: ProjectLibraryEntry;
 	itemProps?: VirtualGridItemProps;
-	share?: ProjectShareLink;
+	share?: ProjectShareLink | null;
 	webUrl?: string;
 	webReady?: boolean;
 	onDelete?: () => void;
@@ -72,7 +72,7 @@ export function ProjectCard({
 	const assignedFolders = folders.filter((folder) => folder.paths.includes(entry.path));
 	const folder = assignedFolders[0];
 	const shareUrl = share?.url;
-	const staleShare = isProjectShareStale(share, undefined, entry.updatedAt);
+	const staleShare = isProjectShareStale(share ?? undefined, undefined, entry.updatedAt);
 	const [showShareLink, setShowShareLink] = useState(false);
 	const rename = () => {
 		if (renaming.current) return;
@@ -249,7 +249,7 @@ export function ProjectCard({
 								{staleShare ? uiText("ui.changesUnpublished") : uiText("ui.shared")}
 							</button>
 						)}
-						{!webUrl && !shareUrl && !entry.rawSource && (
+						{!webUrl && share !== null && !shareUrl && !entry.rawSource && (
 							<span className="rounded-full bg-default/50 px-2 py-1 text-xs text-muted-foreground">
 								{uiText("ui.localOnly")}
 							</span>
@@ -365,6 +365,7 @@ export function ProjectCard({
 									{!entry.rawSource && (
 										<Dropdown.Item
 											id="share"
+											isDisabled={share === null}
 											onAction={() =>
 												void run(async () => {
 													if (shareUrl && !staleShare)

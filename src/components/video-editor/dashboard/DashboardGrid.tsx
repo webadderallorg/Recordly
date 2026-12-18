@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { LocalizedError } from "@/components/feedback/LocalizedError";
 import { Button } from "@/components/ui/button";
@@ -6,10 +6,7 @@ import { Cloud, ImageSquare } from "@/components/ui/icons";
 import { VirtualGrid } from "@/components/ui/virtual-grid";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { CLOUD_SHARE_ENDPOINT } from "../cloud/endpoint";
-import {
-	getProjectShareLookup,
-	subscribeDeletedProjectShareLinks,
-} from "../cloud/projectShareLinks";
+import { getProjectShareLookup, subscribeProjectShareChanges } from "../cloud/projectShareLinks";
 import { SharedRecordings } from "../cloud/SharedRecordings";
 import { errorSourceName, projectLoadError } from "../project/projectLoadError";
 import { useScrollFade } from "../settings/useScrollFade";
@@ -23,10 +20,43 @@ import type { DashboardProps } from "./types";
 
 import type { DashboardModel } from "./useDashboardModel";
 
+function useProjectShares(enabled: boolean, accountId?: string) {
+	const [snapshot, setSnapshot] = useState<{
+		accountId?: string;
+		lookup: ReturnType<typeof getProjectShareLookup>;
+	}>();
+	// Home keeps rendering while a project opens. A synchronous settings call
+	// at that point can stall the renderer behind media work in Electron.
+	useLayoutEffect(() => {
+		if (!enabled) return;
+		let retry: ReturnType<typeof setTimeout> | undefined;
+		let delay = 1000;
+		const refresh = () => {
+			clearTimeout(retry);
+			const lookup = getProjectShareLookup(accountId);
+			setSnapshot({ accountId, lookup });
+			if (lookup) {
+				delay = 1000;
+				return;
+			}
+			retry = setTimeout(refresh, delay);
+			delay = Math.min(delay * 2, 30000);
+		};
+		refresh();
+		const unsubscribe = subscribeProjectShareChanges(refresh);
+		return () => {
+			clearTimeout(retry);
+			unsubscribe();
+		};
+	}, [enabled, accountId]);
+	return enabled && snapshot?.accountId === accountId ? snapshot?.lookup : undefined;
+}
+
 const projectKey = (entry: DashboardModel["visible"][number]) => entry.path;
 const estimateCardHeight = (width: number) => width * 0.75 + 62;
 
 export function DashboardGrid({
+	open,
 	onImportFile,
 	initialLibraryLoading,
 	loading,
@@ -70,6 +100,7 @@ export function DashboardGrid({
 	deleteEntries,
 }: Pick<
 	DashboardProps & DashboardModel,
+	| "open"
 	| "loading"
 	| "initialLibraryLoading"
 	| "libraryError"
@@ -115,17 +146,16 @@ export function DashboardGrid({
 	const { t: uiText } = useUiLocale();
 	const scrollRef = useRef<HTMLElement>(null);
 	const scrollFade = useScrollFade(scrollRef, section);
-	const [, refreshShares] = useReducer((revision: number) => revision + 1, 0);
-	useEffect(() => subscribeDeletedProjectShareLinks(refreshShares), []);
 	const showLibrarySkeleton = isRaw ? rawLoading && !visible.length : initialLibraryLoading;
-	const getShare =
-		!isRaw &&
-		section !== "settings" &&
-		section !== "shared" &&
-		!showLibrarySkeleton &&
-		visible.length
-			? getProjectShareLookup(accountId)
-			: undefined;
+	const getShare = useProjectShares(
+		open &&
+			!isRaw &&
+			section !== "settings" &&
+			section !== "shared" &&
+			!showLibrarySkeleton &&
+			visible.length > 0,
+		accountId,
+	);
 	return (
 		<>
 			<main
@@ -267,7 +297,7 @@ export function DashboardGrid({
 							<ProjectCard
 								key={entry.path}
 								itemProps={itemProps}
-								share={getShare?.(entry.path)}
+								share={getShare ? getShare(entry.path) : null}
 								onDelete={() => void deleteEntries([entry.path])}
 								{...{
 									accountLabel,

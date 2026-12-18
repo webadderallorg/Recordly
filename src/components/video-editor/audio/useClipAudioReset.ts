@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import type { useTimelineState } from "../state/useTimelineState";
 
 type Input = Pick<
@@ -22,7 +23,7 @@ export function useClipAudioReset({
 		hasClipAudioOverrides:
 			selectedClipId !== null &&
 			Object.values(settings).some((setting) => setting.volume !== 1 || setting.normalize),
-		onResetClipAudio: () => {
+		onResetClipAudio: useCallback(() => {
 			if (!selectedClipId) return;
 			setSourceAudioTrackSettingsByClip((current) => {
 				const effective = {
@@ -37,6 +38,6 @@ export function useClipAudioReset({
 					),
 				};
 			});
-		},
+		}, [selectedClipId, defaultSourceAudioTrackSettings, setSourceAudioTrackSettingsByClip]),
 	};
 }
