@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import type { LicenseInput, LicenseResult, LicenseStatus } from "../src/types/desktopLicense";
 
-import { readInstallationId } from "./installationId";
+import { readInstallationId } from "./installationId.ts";
 
 type ClientInput = Omit<LicenseInput, "action"> & { action: LicenseInput["action"] | "checkout" };
 interface LicenseConfig {
