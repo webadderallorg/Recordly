@@ -9,21 +9,28 @@ export { isPreviewCacheFile };
 
 // Generic recording grants are insufficient for cached derivatives. Only
 // the proxy handler knows which approved original produced a generation.
-type Grant = { source: string; profile: PreviewProxyProfile; readers: number };
+type Grant = { source: string; profile: PreviewProxyProfile; readers: Set<() => void> };
 const sources = new Map<string, Grant>();
-export function approveProxy(file: string, source: string, profile: PreviewProxyProfile) {
+export function approveProxy(
+	file: string,
+	source: string,
+	profile: PreviewProxyProfile,
+	onRevoke?: () => void,
+) {
 	if (!approvedLocalReadPaths.has(source) || isPreviewCacheFile(source))
 		throw Error("Unapproved preview source");
-	const grant = sources.get(file) ?? { source, profile, readers: 0 };
+	const grant = sources.get(file) ?? { source, profile, readers: new Set<() => void>() };
 	if (grant.source !== source || !matchesSourceVersion(file, grant))
 		throw Error("Mismatched preview source");
 	sources.set(file, grant);
-	grant.readers++;
+	const notify = () => onRevoke?.();
+	grant.readers.add(notify);
 	approvedLocalReadPaths.add(file);
 	// Clearing a project invalidates its grants. An old release must never
 	// revoke a new reader of the same cached file after reopening.
 	return () => {
-		if (sources.get(file) !== grant || --grant.readers > 0) return;
+		grant.readers.delete(notify);
+		if (sources.get(file) !== grant || grant.readers.size) return;
 		sources.delete(file);
 		approvedLocalReadPaths.delete(file);
 	};
@@ -37,7 +44,10 @@ export function replaceSessionApprovals(next: Set<string>, isCurrent: () => bool
 	// arrive between the two. No filesystem work on the playback hot path.
 	for (const [file, grant] of sources) {
 		if (next.has(grant.source) && matchesSourceVersion(file, grant)) next.add(file);
-		else sources.delete(file);
+		else {
+			sources.delete(file);
+			for (const notify of grant.readers) notify();
+		}
 	}
 	approvedLocalReadPaths.clear();
 	for (const file of next) approvedLocalReadPaths.add(file);

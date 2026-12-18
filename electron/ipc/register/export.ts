@@ -129,22 +129,33 @@ async function ensureExportDirectory(destinationPath: string) {
 	await checkExportDestination(destinationPath);
 }
 
+async function resolveExportTarget(destination: string) {
+	// realpath cannot resolve a chain ending in a missing file. Resolve
+	// each link relative to its physical parent before exclusive creation.
+	let candidate = destination;
+	const seen = new Set<string>();
+	while (seen.size < 40) {
+		const directory = await fs.realpath(path.dirname(candidate));
+		candidate = path.join(directory, path.basename(candidate));
+		if (isPreviewCacheFile(candidate)) throw new Error("Cannot export into the preview cache");
+		if (seen.has(candidate)) break;
+		seen.add(candidate);
+		const stat = await fs
+			.lstat(candidate, { bigint: true })
+			.catch((error: NodeJS.ErrnoException) => {
+				if (error.code !== "ENOENT") throw error;
+			});
+		if (!stat?.isSymbolicLink()) return { target: candidate, expected: stat };
+		candidate = path.resolve(directory, await fs.readlink(candidate));
+	}
+	throw new Error("Too many export links");
+}
+
 async function writeDirectExport(destination: string, data: ArrayBuffer) {
 	await ensureExportDirectory(destination);
-	// Resolve a dangling final link before creating its target. Exclusive
-	// creation refuses any new link introduced during the check.
-	const target = await fs.realpath(destination).catch(async (error: NodeJS.ErrnoException) => {
-		if (error.code !== "ENOENT") throw error;
-		const link = await fs.readlink(destination).catch((readError: NodeJS.ErrnoException) => {
-			if (readError.code !== "ENOENT") throw readError;
-		});
-		const output = link ? path.resolve(path.dirname(destination), link) : destination;
-		await checkExportDestination(output);
-		await fs.writeFile(output, Buffer.from(data), { flag: "wx" });
-	});
-	if (!target) return;
-	if (isPreviewCacheFile(target)) throw new Error("Cannot export into the preview cache");
-	const expected = await fs.lstat(target, { bigint: true });
+	const { target, expected } = await resolveExportTarget(destination);
+	if (!expected) return fs.writeFile(target, Buffer.from(data), { flag: "wx" });
+
 	if (!expected.isFile()) throw new Error("Invalid export file");
 	const handle = await fs.open(
 		target,

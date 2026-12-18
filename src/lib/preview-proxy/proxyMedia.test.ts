@@ -114,7 +114,7 @@ describe("HDR preview fallback", () => {
 		expect(bridge.openPreviewProxy).toHaveBeenCalledExactlyOnceWith(
 			"/source.webm",
 			false,
-			"720p",
+			"1440p",
 		);
 		expect(bridge.transcodeNativePreviewProxy).toHaveBeenCalledExactlyOnceWith("job");
 		expect(bridge.finishPreviewProxy).toHaveBeenCalledExactlyOnceWith("job", true);

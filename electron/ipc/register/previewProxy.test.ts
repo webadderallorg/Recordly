@@ -151,6 +151,15 @@ describe("preview proxy IPC", () => {
 		expect(await fs.readdir(directory)).toEqual([]);
 	});
 
+	it("notifies buffered readers immediately on a project change", async () => {
+		const { replaceApprovedSessionLocalReadPaths } = await import("../project/manager");
+		const { id } = await open();
+		await write(id, 0, await fs.readFile(source));
+		const { url } = await finish(id, true);
+		await replaceApprovedSessionLocalReadPaths([]);
+		expect(owner.sender.send).toHaveBeenCalledWith("preview-proxy-invalidated", id);
+		expect((await fetch(url)).status).toBe(403);
+	});
 	it("retires an active preview when its recording changes without reopening", async () => {
 		const { id } = await open();
 		await write(id, 0, await fs.readFile(source));
@@ -229,12 +238,12 @@ describe("preview proxy IPC", () => {
 		expect(owner.sender.listenerCount("destroyed")).toBe(0);
 	});
 
-	it("reuses existing 720p proxies and caches 540p independently for the same source", async () => {
+	it("reuses existing 1440p proxies and caches 540p independently for the same source", async () => {
 		const bytes = await fs.readFile(source);
 		const original = await open();
 		await write(original.id, 0, bytes);
 		const standard = await finish(original.id, true);
-		expect((await run("open", owner, source, false, "720p")).url).toBe(standard.url);
+		expect((await run("open", owner, source, false, "1440p")).url).toBe(standard.url);
 		const fast = await run("open", owner, source, false, "540p");
 		expect(fast.url).toBeUndefined();
 		runNative.mockImplementationOnce(async ({ write }) => {
@@ -250,7 +259,7 @@ describe("preview proxy IPC", () => {
 	});
 
 	it("rejects unknown profiles before opening a file or allocating a job", async () => {
-		for (const value of ["1080p", "__proto__", "toString", null, { height: 540 }]) {
+		for (const value of ["2160p", "__proto__", "toString", null, { height: 540 }]) {
 			await expect(run("open", owner, source, false, value)).rejects.toThrow("unavailable");
 		}
 		expect(owner.sender.listenerCount("destroyed")).toBe(0);

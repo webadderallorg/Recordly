@@ -1,20 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { type PreviewMediaInfo, readPreviewMediaInfo } from "@/lib/preview-proxy/proxyMedia";
+import { type PreviewProxyProfile, smallerPreview } from "@/lib/preview-proxy/profile";
 import type { PlaybackState, useEditorPreviewProxy } from "./useEditorPreviewProxy";
-
-// Resolution alone misses imported videos with widely spaced keyframes.
-// Use actual paused seek latency for those, without issuing any extra seeks.
-export function needsPreviewProxy(info: PreviewMediaInfo, slow = false) {
-	const { width, height, duration } = info;
-	if (![width, height, duration].every((n) => Number.isFinite(n) && n > 0)) return false;
-	const pixels = width * height;
-	if (pixels <= 1280 * 720) return false;
-	return (
-		slow ||
-		(duration >= 15 && pixels >= 2560 * 1440) ||
-		(duration >= 300 && pixels >= 1920 * 1080)
-	);
-}
 
 export function useAutomaticPreviewProxy({
 	proxy,
@@ -34,27 +20,46 @@ export function useAutomaticPreviewProxy({
 	currentTime: number;
 }) {
 	const enabled = proxy.available && !proxy.manual;
-	const [slowSource, setSlowSource] = useState<string>();
-	const [heavyCamera, setHeavyCamera] = useState<string>();
 	const screenPending =
 		enabled && !!screenPath && !proxy.isReady("screen") && !proxy.isFailed("screen");
 	const cameraPending =
 		enabled && !!webcamPath && !proxy.isReady("webcam") && !proxy.isFailed("webcam");
 	const transport = playback.transport;
+	const [slow, setSlow] = useState<{ lease: string; profile: PreviewProxyProfile }>();
+	const lease = proxy.screen?.id;
+	const profile = proxy.profile;
+	const lower =
+		enabled &&
+		slow &&
+		slow.lease === lease &&
+		!proxy.isFailed("screen", slow.profile) &&
+		slow.profile !== profile
+			? slow.profile
+			: undefined;
 	useEffect(() => {
-		if (!screenPending || !idle || slowSource === screenPath) return;
 		const video = transport.current?.video;
-		if (!video) return;
+		if (!enabled || !lease || !idle || exporting || !video || lower || proxy.pendingSwap)
+			return;
 		let start: number | undefined;
-		let slow = 0;
+		let consecutive = 0;
 		function seeking() {
+			// Count a burst of superseding drag seeks only once.
 			start = performance.now();
 		}
 		function seeked() {
 			if (start === undefined) return;
-			slow = performance.now() - start >= 75 ? slow + 1 : 0;
+			consecutive = performance.now() - start >= 75 ? consecutive + 1 : 0;
 			start = undefined;
-			if (slow >= 3 && screenPath) setSlowSource(screenPath);
+			if (
+				consecutive < 3 ||
+				!video ||
+				!lease ||
+				video.videoWidth < 2 ||
+				video.videoHeight < 2
+			)
+				return;
+			const next = smallerPreview(profile, video.videoWidth, video.videoHeight);
+			if (next) setSlow({ lease, profile: next });
 		}
 		video.addEventListener("seeking", seeking);
 		video.addEventListener("seeked", seeked);
@@ -62,37 +67,14 @@ export function useAutomaticPreviewProxy({
 			video.removeEventListener("seeking", seeking);
 			video.removeEventListener("seeked", seeked);
 		};
-	}, [screenPending, idle, transport, screenPath, slowSource]);
-
-	useEffect(() => {
-		if (!cameraPending || !webcamPath || exporting) return;
-		const controller = new AbortController();
-		const { signal } = controller;
-		const timer = setTimeout(() => {
-			void window.electronAPI
-				.getLocalMediaUrl?.(webcamPath)
-				.then(async (result) => {
-					if (!result.success || signal.aborted) return;
-					const info = await readPreviewMediaInfo(result.url, signal);
-					if (!signal.aborted && needsPreviewProxy(info)) setHeavyCamera(webcamPath);
-				})
-				.catch(() => undefined);
-		}, 1500);
-		return () => {
-			controller.abort();
-			clearTimeout(timer);
-		};
-	}, [cameraPending, webcamPath, exporting]);
-
+	}, [enabled, lease, idle, exporting, transport, profile, lower, proxy.pendingSwap]);
 	const cancel = useEffectEvent(() => proxy.cancelAutomatic());
 	useEffect(() => {
 		if (exporting) cancel();
 	}, [exporting]);
 
-	const swap =
-		enabled &&
-		((proxy.isReady("screen") && !proxy.screen) || (proxy.isReady("webcam") && !proxy.webcam));
-	const camera = cameraPending && heavyCamera === webcamPath;
+	const swap = enabled && proxy.pendingSwap;
+
 	const busy = proxy.progress !== null;
 	const run = useEffectEvent(() => {
 		const player = transport.current;
@@ -101,18 +83,18 @@ export function useAutomaticPreviewProxy({
 			proxy.activatePrepared(playback.onScreenSwitch);
 			return;
 		}
-		const info = playback.getScreenInfo();
-		if (screenPending && info && needsPreviewProxy(info, slowSource === screenPath)) {
-			void proxy.prepareAutomatic(playback, "screen");
-		} else if (camera) {
-			void proxy.prepareAutomatic(playback, "webcam");
-		}
+		// Every local source can benefit from shorter keyframe spacing.
+		// Preparation validates the original and never scales small clips up.
+		if (lower) void proxy.prepareAutomatic(playback, "screen", lower);
+		else if (screenPending) void proxy.prepareAutomatic(playback, "screen");
+		else if (cameraPending) void proxy.prepareAutomatic(playback, "webcam");
 	});
 	// Let initial playback settle and debounce the playhead so a decoder
 	// replacement cannot land mid-drag. A running worker can finish during play.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: source and playhead changes must restart the idle delay.
 	useEffect(() => {
-		if (!idle || exporting || busy || !(swap || screenPending || camera)) return;
+		if (!idle || exporting || busy || !(swap || screenPending || cameraPending || lower))
+			return;
 		const video = transport.current?.video;
 		let timer: ReturnType<typeof setTimeout>;
 		function schedule() {
@@ -137,12 +119,12 @@ export function useAutomaticPreviewProxy({
 		idle,
 		exporting,
 		busy,
+		lower,
 		swap,
 		screenPending,
-		camera,
+		cameraPending,
 		screenPath,
 		webcamPath,
-		slowSource,
 		currentTime,
 	]);
 }

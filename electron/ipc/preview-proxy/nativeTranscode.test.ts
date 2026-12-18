@@ -111,7 +111,7 @@ describe("native preview proxy", () => {
 		expect(args).toContain("/dev/dri/renderD128");
 		expect(args).toContain("h264_vaapi");
 		expect(args[args.indexOf("-vf") + 1]).toContain(
-			"scale_vaapi=w=1280:h=720:format=p010,tonemap_vaapi=format=nv12:p=bt709",
+			"scale_vaapi=w=1920:h=1080:format=p010,tonemap_vaapi=format=nv12:p=bt709",
 		);
 		expect(args).not.toContain("-color_range");
 		expect(args[args.indexOf("-c:a") + 1]).toBe("copy");

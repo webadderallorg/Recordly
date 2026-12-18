@@ -264,7 +264,7 @@ export function PreviewProxyControl(props: Props) {
 				<PopoverContent
 					aria-label={label}
 					sideOffset={6}
-					className="flex w-80 flex-col gap-2 p-3"
+					className="flex w-96 max-w-[95vw] flex-col gap-2 p-3"
 				>
 					<ToggleGroup
 						type="single"
@@ -278,7 +278,9 @@ export function PreviewProxyControl(props: Props) {
 							if (isPreviewProxyProfile(value)) props.onProfileChange(value);
 						}}
 					>
-						<ToggleGroupItem className="flex-1 text-xs" value="720p">
+						<ToggleGroupItem className="flex-1 text-xs" value="1440p">1440p</ToggleGroupItem>
+ <ToggleGroupItem className="flex-1 text-xs" value="1080p">1080p</ToggleGroupItem>
+ <ToggleGroupItem className="flex-1 text-xs" value="720p">
 							720p
 						</ToggleGroupItem>
 						<ToggleGroupItem className="flex-1 text-xs" value="540p">

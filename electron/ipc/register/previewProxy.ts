@@ -120,17 +120,28 @@ export function registerPreviewProxyHandlers() {
 		const source = approvedSource(id);
 		const url = buildMediaUrl(base, file);
 		const owner = jobs.get(id)!.owner;
-		const release = approveProxy(file, source, profile);
+
+		const release = approveProxy(file, source, profile, invalidate);
 		const reader = readers.get(owner) ?? watchReader(owner);
 		readers.set(owner, reader);
 		// The decoder can buffer an entire preview, so a rejected future
 		// range request alone cannot retire a stale displayed frame.
-		const changed = async () => {
-			if ((await canServeMedia(file)) || !reader.leases.has(id)) return;
+		function invalidate() {
+			if (!reader.leases.has(id)) return;
 			reader.leases.get(id)?.();
 			reader.leases.delete(id);
 			if (!reader.leases.size) reader.close();
-			if (!owner.isDestroyed()) owner.send("preview-proxy-invalidated", id);
+			if (!owner.isDestroyed()) {
+				try {
+					owner.send("preview-proxy-invalidated", id);
+				} catch {
+					console.warn("[preview-proxy] Could not notify preview owner");
+				}
+			}
+		}
+
+		const changed = async () => {
+			if (!(await canServeMedia(file))) invalidate();
 		};
 		reader.leases.set(id, () => {
 			unwatchFile(source, changed);

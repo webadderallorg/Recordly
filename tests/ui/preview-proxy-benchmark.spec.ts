@@ -157,6 +157,6 @@ test("compare the same paused seeks before and after the proxy worker", async ({
 	expect(Math.abs(result.original.duration - result.audioDuration)).toBeLessThan(1 / 30);
 	expect(result.metadata).toMatchObject({ width: 2560, height: 1440 });
 	expect(result.original).toMatchObject({ width: 2560, height: 1440 });
-	expect(result.proxy).toMatchObject({ width: 1280, height: 720 });
+	expect(result.proxy).toMatchObject({ width: 2560, height: 1440 });
 	expect(Math.abs(result.original.duration - result.proxy.duration)).toBeLessThan(1 / 30);
 });

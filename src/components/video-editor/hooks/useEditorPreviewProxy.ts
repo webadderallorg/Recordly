@@ -27,7 +27,7 @@ type State = {
 	entries: Partial<Record<string, Entry>>;
 	failures: Partial<Record<string, boolean>>;
 };
-type Request = { paths: Paths; controller: AbortController };
+type Request = { paths: Paths; controller: AbortController; invalidated: Set<string> };
 type Job = { paths: Paths; progress: number };
 
 function stateForPaths(paths: Paths, previous?: State): State {
@@ -45,7 +45,7 @@ function stateForPaths(paths: Paths, previous?: State): State {
 	// Hiding a webcam must not change the screen URL (and remount its player).
 	for (const id of SOURCE_IDS) {
 		if (!paths[id] || paths[id] !== previous.paths[id]) continue;
-		next.profile = previous.profile;
+		if (id === "screen") next.profile = previous.profile;
 		next.selected[id] = previous.selected[id];
 		next.applied[id] = previous.applied[id];
 		for (const profile of Object.keys(PREVIEW_PROXY_PROFILES) as PreviewProxyProfile[]) {
@@ -105,6 +105,7 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 	useEffect(
 		() =>
 			window.electronAPI?.onPreviewProxyInvalidated?.((lease) => {
+				request.current?.invalidated.add(lease);
 				setStored((value) => {
 					const applied = { ...value.applied };
 					const entries = { ...value.entries };
@@ -224,18 +225,22 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 
 	async function prepare(
 		playback: PlaybackState,
-		{ regenerate, automatic }: { regenerate?: ProxySourceId; automatic?: ProxySourceId },
+		{
+			regenerate,
+			automatic,
+			lower,
+		}: { regenerate?: ProxySourceId; automatic?: ProxySourceId; lower?: PreviewProxyProfile },
 	) {
 		if (!bridge || request.current) return;
 		const targets = regenerate
 			? ids.filter((id) => id === regenerate)
-			: selected.filter((id) => !lookup(id) && (!automatic || id === automatic));
+			: selected.filter((id) => (!automatic || id === automatic) && (lower || !lookup(id)));
 		if (!targets.length) return;
 		if (!automatic) update((value) => ({ ...value, manual: true }));
-		const profile = state.profile;
+		const profile = lower ?? state.profile;
 		const original = playback.getScreenInfo();
 		const controller = new AbortController();
-		const pending = { paths, controller };
+		const pending = { paths, controller, invalidated: new Set<string>() };
 		request.current = pending;
 		setJob({ paths, progress: 0 });
 		reportPreviewProxyDiagnostic({ status: "preparing" });
@@ -273,7 +278,7 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 								reportPreviewProxyDiagnostic({ status: "ready", ...backend });
 						},
 					});
-					if (!alive()) {
+					if (!alive() || pending.invalidated.has(prepared.id)) {
 						releaseEntry(prepared);
 						break;
 					}
@@ -294,6 +299,7 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 					}
 					update((value) => ({
 						...value,
+						profile,
 						applied: activate ? { ...value.applied, [id]: entry } : value.applied,
 						entries: { ...value.entries, [slot]: entry },
 						failures: { ...value.failures, [slot]: false },
@@ -323,10 +329,10 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 	function activatePrepared(onScreenSwitch: () => void) {
 		if (state.manual || request.current) return;
 		const nextScreen = lookup("screen");
-		if (nextScreen && !screen) onScreenSwitch();
+		if (nextScreen && screen?.url !== nextScreen.url) onScreenSwitch();
 		update((value) => ({
 			...value,
-			applied: { screen: nextScreen, webcam: lookup("webcam") },
+			applied: { screen: nextScreen ?? screen, webcam: lookup("webcam") ?? webcam },
 		}));
 	}
 
@@ -356,16 +362,21 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 		available: Boolean(bridge && ids.length),
 		manual: state.manual,
 		activatePrepared,
-		prepareAutomatic: (playback: PlaybackState, id: ProxySourceId) =>
-			prepare(playback, { automatic: id }),
+		pendingSwap: SOURCE_IDS.some((id) => lookup(id) && lookup(id) !== state.applied[id]),
+		prepareAutomatic: (
+			playback: PlaybackState,
+			id: ProxySourceId,
+			lower?: PreviewProxyProfile,
+		) => prepare(playback, { automatic: id, lower }),
 		cancelAutomatic: () => {
 			if (!state.manual) cancel(true);
 		},
 		profile: state.profile,
 		selected: state.selected,
 		isReady: (id: ProxySourceId) => Boolean(lookup(id)),
-		isFailed: (id: ProxySourceId) => Boolean(state.failures[entryKey(id, state.profile)]),
-		original: lookup("screen")?.original,
+		isFailed: (id: ProxySourceId, profile = state.profile) =>
+			Boolean(state.failures[entryKey(id, profile)]),
+		original: lookup("screen")?.original ?? screen?.original,
 		ready,
 		active: Boolean(screen || webcam),
 		screen,

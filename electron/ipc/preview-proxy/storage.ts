@@ -91,7 +91,9 @@ export async function clearLegacySessions(current: string) {
 				continue;
 			if (session === current || slot === ownSlot) await clearLegacyPreviews(session);
 			else if (
-				!(await withIdleSession(profile, slot, session, () => clearLegacyPreviews(session)))
+				!(await withIdleSession(profile, slot, session, (signal) =>
+					clearLegacyPreviews(session, signal),
+				))
 			)
 				pending = true;
 		} catch {
@@ -103,7 +105,7 @@ export async function clearLegacySessions(current: string) {
 
 // Clean only Recordly generations in a reserved session.
 // Never descend through links or remove other files in the legacy folder.
-export async function clearLegacyPreviews(sessionData: string) {
+export async function clearLegacyPreviews(sessionData: string, signal?: AbortSignal) {
 	const directory = path.join(sessionData, "preview-proxies");
 	for (const name of await entries(directory)) {
 		if (
@@ -113,7 +115,10 @@ export async function clearLegacyPreviews(sessionData: string) {
 		)
 			continue;
 		const file = path.join(directory, name);
-		if ((await fs.lstat(file)).isFile()) await fs.unlink(file);
+		if ((await fs.lstat(file)).isFile()) {
+			signal?.throwIfAborted();
+			await fs.unlink(file);
+		}
 	}
 }
 

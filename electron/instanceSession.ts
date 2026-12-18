@@ -122,13 +122,15 @@ export async function withIdleSession(
 	userData: string,
 	slot: string,
 	session: string,
-	work: () => Promise<void>,
+	work: (signal: AbortSignal) => Promise<void>,
 ) {
 	const locks = path.join(userData, "instance-sessions", ".locks");
 	if (hasLiveOwner(path.join(locks, slot + ".owner.json"))) return false;
+	const controller = new AbortController();
 	let unlock: () => void;
 	try {
 		unlock = lockSync(session, {
+			onCompromised: (error) => controller.abort(error),
 			lockfilePath: path.join(locks, slot + ".lock"),
 			stale: STALE_MS,
 		});
@@ -137,10 +139,10 @@ export async function withIdleSession(
 		throw error;
 	}
 	try {
-		await work();
-		return true;
+		await work(controller.signal);
+		return !controller.signal.aborted;
 	} finally {
-		unlock();
+		if (!controller.signal.aborted) unlock();
 	}
 }
 

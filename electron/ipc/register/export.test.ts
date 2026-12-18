@@ -647,7 +647,8 @@ describe("moveExportedTempFile", () => {
 		for (const safe of [true, false]) {
 			const link = path.join(dir, safe ? "safe.mp4" : "blocked.mp4");
 			const target = safe ? "new.mp4" : "preview-proxies/new.mp4";
-			await fs.symlink(target, link);
+			await fs.symlink(target, link + "-middle");
+			await fs.symlink(path.basename(link) + "-middle", link);
 			const result = await handler(
 				{ sender: {} } as Electron.IpcMainInvokeEvent,
 				new TextEncoder().encode("data").buffer,

@@ -4,9 +4,10 @@ import { type ProxyEvent, type ProxyJob, transcodePreviewProxy } from "./transco
 
 describe("preview dimensions", () => {
 	it.each([
-		[3840, 2160, 1280, 720],
-		[1080, 1920, 720, 1280],
-		[1600, 1200, 960, 720],
+		[3840, 2160, 2560, 1440],
+		[2160, 3840, 1440, 2560],
+		[1080, 1920, 1080, 1920],
+		[1600, 1200, 1600, 1200],
 		[320, 180, 320, 180],
 		[641, 481, 640, 480],
 	])("fits %i × %i without upscaling", (width, height, expectedWidth, expectedHeight) => {

@@ -37,7 +37,7 @@ test("proxy playback keeps timeline position, saved media and original export re
 			requests.push({
 				sourceUrl,
 				regenerate: Boolean(regenerate),
-				profile: profile ?? "720p",
+				profile: profile ?? "1440p",
 			});
 			sessionStorage.setItem("proxy-requests", JSON.stringify(requests));
 			return { id: "cached", sourceUrl, url: proxy + new URL(sourceUrl).search };

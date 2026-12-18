@@ -12,8 +12,10 @@ import { previewDirectory } from "./storage";
 const MAX_ENTRIES = 12;
 const MAX_BYTES = 2 * 1024 ** 3;
 // Do not reuse v1 proxies: a multi-audio source may have been cached
-// with the wrong soundtrack. Keep the two renditions independent.
+// with the wrong soundtrack. Keep the renditions independent.
 const CACHE_VERSIONS: Record<PreviewProxyProfile, string> = {
+	"1440p": "preview-mp4-1440p-v1",
+	"1080p": "preview-mp4-1080p-v1",
 	"720p": "preview-mp4-v2",
 	"540p": "preview-mp4-540p-v2",
 };
