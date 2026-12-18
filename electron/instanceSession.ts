@@ -117,6 +117,33 @@ export function shareSafeStorageKeyWhenReady(
 	return result;
 }
 
+/** Run cache maintenance only while a dormant Chromium slot is reserved. */
+export async function withIdleSession(
+	userData: string,
+	slot: string,
+	session: string,
+	work: () => Promise<void>,
+) {
+	const locks = path.join(userData, "instance-sessions", ".locks");
+	if (hasLiveOwner(path.join(locks, slot + ".owner.json"))) return false;
+	let unlock: () => void;
+	try {
+		unlock = lockSync(session, {
+			lockfilePath: path.join(locks, slot + ".lock"),
+			stale: STALE_MS,
+		});
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ELOCKED") return false;
+		throw error;
+	}
+	try {
+		await work();
+		return true;
+	} finally {
+		unlock();
+	}
+}
+
 /** Reserve durable Chromium storage without opening another process's profile. */
 export function reserveInstanceSession(userDataPath: string, primarySessionPath: string) {
 	const sessionsPath = path.join(userDataPath, "instance-sessions");

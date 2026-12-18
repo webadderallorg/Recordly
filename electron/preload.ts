@@ -1059,6 +1059,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.invoke("open-preview-proxy", sourcePath, regenerate, profile),
 	writePreviewProxy: (id: string, position: number, chunk: Uint8Array) =>
 		ipcRenderer.invoke("write-preview-proxy", id, position, chunk),
+	onPreviewProxyInvalidated: (callback: (id: string) => void) => {
+		const listener = (_event: Electron.IpcRendererEvent, id: string) => callback(id);
+		ipcRenderer.on("preview-proxy-invalidated", listener);
+		return () => ipcRenderer.removeListener("preview-proxy-invalidated", listener);
+	},
 	releasePreviewProxy: (id: string) => ipcRenderer.invoke("release-preview-proxy", id),
 	finishPreviewProxy: (id: string, keep: boolean) =>
 		ipcRenderer.invoke("finish-preview-proxy", id, keep),

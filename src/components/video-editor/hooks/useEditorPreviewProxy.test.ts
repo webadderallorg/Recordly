@@ -92,6 +92,20 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("preview proxy source changes", () => {
+	it("drops a changed source even when its previous preview was fully buffered", async () => {
+		let invalidate!: (id: string) => void;
+		window.electronAPI.onPreviewProxyInvalidated = (listener) => {
+			invalidate = listener;
+			return () => undefined;
+		};
+		await render().prepare(playback);
+		const active = render();
+		invalidate(active.screen!.id);
+		const next = render();
+		expect(next.screen).toBeUndefined();
+		expect(next.isReady("screen")).toBe(false);
+		expect(next.webcam).toBe(active.webcam);
+	});
 	it("retains a superseded generation until playback switches and releases removed sources", async () => {
 		const release = vi.fn().mockResolvedValue(undefined);
 		window.electronAPI.releasePreviewProxy = release;

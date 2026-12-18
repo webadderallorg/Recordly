@@ -102,6 +102,30 @@ export function useEditorPreviewProxy(sourcePath: string | null, webcamPath: str
 	const state = stateForPaths(paths, stored);
 	const bridge = getProxyBridge();
 	const retained = useRef(new Set<Entry>());
+	useEffect(
+		() =>
+			window.electronAPI?.onPreviewProxyInvalidated?.((lease) => {
+				setStored((value) => {
+					const applied = { ...value.applied };
+					const entries = { ...value.entries };
+					let removed = false;
+					for (const id of SOURCE_IDS) {
+						if (applied[id]?.id === lease) {
+							delete applied[id];
+							removed = true;
+						}
+					}
+					for (const [slot, entry] of Object.entries(entries)) {
+						if (entry?.id === lease) {
+							delete entries[slot];
+							removed = true;
+						}
+					}
+					return removed ? { ...value, applied, entries } : value;
+				});
+			}),
+		[],
+	);
 	// A rebuilt entry may be ready while the old decoder is still playing.
 	// Release after React commits the swap, keeping both references until then.
 	useLayoutEffect(() => {

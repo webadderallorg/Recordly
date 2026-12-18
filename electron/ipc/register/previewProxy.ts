@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { unwatchFile, watchFile } from "node:fs";
 import path from "node:path";
 import { app, type IpcMainInvokeEvent, ipcMain, type WebContents } from "electron";
 import {
@@ -9,10 +10,10 @@ import {
 import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
 import { getMediaContentType } from "../../mediaTypes";
 import { isTrustedRenderer } from "../../trustedRenderer";
-import { approveProxy } from "../preview-proxy/approval";
+import { approveProxy, canServeMedia } from "../preview-proxy/approval";
 import { PreviewProxyCache, proxyKey } from "../preview-proxy/cache";
 import { runNativePreviewProxy } from "../preview-proxy/nativeTranscode";
-import { clearLegacyPreviews } from "../preview-proxy/storage";
+import { clearLegacySessions } from "../preview-proxy/storage";
 import { PreviewProxyWriter } from "../preview-proxy/writer";
 import { resolveApprovedLocalMediaPath } from "../project/manager";
 import { approvedLocalReadPaths } from "../state";
@@ -38,7 +39,7 @@ function trustedOwner(event: IpcMainInvokeEvent) {
 
 export function registerPreviewProxyHandlers() {
 	let cache: Promise<PreviewProxyCache> | undefined;
-	void clearLegacyPreviews(app.getPath("sessionData")).catch(() =>
+	void clearLegacySessions(app.getPath("sessionData")).catch(() =>
 		console.warn("[preview-proxy] Could not remove legacy previews"),
 	);
 	const jobs = new Map<string, Job>();
@@ -122,7 +123,20 @@ export function registerPreviewProxyHandlers() {
 		const release = approveProxy(file, source, profile);
 		const reader = readers.get(owner) ?? watchReader(owner);
 		readers.set(owner, reader);
-		reader.leases.set(id, release);
+		// The decoder can buffer an entire preview, so a rejected future
+		// range request alone cannot retire a stale displayed frame.
+		const changed = async () => {
+			if ((await canServeMedia(file)) || !reader.leases.has(id)) return;
+			reader.leases.get(id)?.();
+			reader.leases.delete(id);
+			if (!reader.leases.size) reader.close();
+			if (!owner.isDestroyed()) owner.send("preview-proxy-invalidated", id);
+		};
+		reader.leases.set(id, () => {
+			unwatchFile(source, changed);
+			release();
+		});
+		watchFile(source, { interval: 1000, persistent: false }, changed);
 		return url;
 	}
 

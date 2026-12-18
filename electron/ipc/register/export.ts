@@ -131,12 +131,18 @@ async function ensureExportDirectory(destinationPath: string) {
 
 async function writeDirectExport(destination: string, data: ArrayBuffer) {
 	await ensureExportDirectory(destination);
-	// Never truncate before checking the actual target. An exclusive create
-	// also prevents following a dangling link into a managed directory.
-	const target = await fs.realpath(destination).catch((error: NodeJS.ErrnoException) => {
+	// Resolve a dangling final link before creating its target. Exclusive
+	// creation refuses any new link introduced during the check.
+	const target = await fs.realpath(destination).catch(async (error: NodeJS.ErrnoException) => {
 		if (error.code !== "ENOENT") throw error;
+		const link = await fs.readlink(destination).catch((readError: NodeJS.ErrnoException) => {
+			if (readError.code !== "ENOENT") throw readError;
+		});
+		const output = link ? path.resolve(path.dirname(destination), link) : destination;
+		await checkExportDestination(output);
+		await fs.writeFile(output, Buffer.from(data), { flag: "wx" });
 	});
-	if (!target) return fs.writeFile(destination, Buffer.from(data), { flag: "wx" });
+	if (!target) return;
 	if (isPreviewCacheFile(target)) throw new Error("Cannot export into the preview cache");
 	const expected = await fs.lstat(target, { bigint: true });
 	if (!expected.isFile()) throw new Error("Invalid export file");
@@ -1043,9 +1049,13 @@ export function registerExportHandlers() {
 						saveDialogOptions.defaultPath!,
 						fileName,
 					),
-					async (destination) => {
+					async (destination, reservation) => {
 						await checkExportDestination(destination);
-						await fs.writeFile(destination, Buffer.from(videoData));
+						await reservation.writeFile(Buffer.from(videoData));
+						const written = await reservation.stat({ bigint: true });
+						const current = await fs.lstat(destination, { bigint: true });
+						if (written.dev !== current.dev || written.ino !== current.ino)
+							throw new Error("Export destination changed");
 					},
 					getCaptionSidecarExtensions(sidecarPayload),
 				);
@@ -1245,7 +1255,10 @@ export function registerExportHandlers() {
 				operation.step("write-output-file");
 				const destinationPath = await saveExportToAvailablePath(
 					selectedPath,
-					(destination) => moveExportedTempFile(tempPath, destination),
+					async (destination, reservation) => {
+						await reservation.close();
+						await moveExportedTempFile(tempPath, destination);
+					},
 					getCaptionSidecarExtensions(sidecarPayload),
 				);
 				releaseOwnedExportPath(tempPath);

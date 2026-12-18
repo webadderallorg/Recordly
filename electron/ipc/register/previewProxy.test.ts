@@ -19,7 +19,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 function renderer(url = "http://127.0.0.1:43820/?windowType=editor") {
 	const mainFrame = { url };
 	return {
-		sender: Object.assign(new EventEmitter(), { mainFrame, isDestroyed: () => false }),
+		sender: Object.assign(new EventEmitter(), {
+			mainFrame,
+			send: vi.fn(),
+			isDestroyed: () => false,
+		}),
 		senderFrame: mainFrame,
 	};
 }
@@ -91,6 +95,7 @@ describe("preview proxy IPC", () => {
 		(await import("./previewProxy")).registerPreviewProxyHandlers();
 	});
 	afterEach(async () => {
+		owner.sender.emit("destroyed");
 		server?.closeAllConnections();
 		if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
 		vi.restoreAllMocks();
@@ -146,6 +151,18 @@ describe("preview proxy IPC", () => {
 		expect(await fs.readdir(directory)).toEqual([]);
 	});
 
+	it("retires an active preview when its recording changes without reopening", async () => {
+		const { id } = await open();
+		await write(id, 0, await fs.readFile(source));
+		const { url } = await finish(id, true);
+		expect((await fetch(url)).status).toBe(200);
+		await fs.appendFile(source, "changed");
+		expect((await fetch(url)).status).toBe(403);
+		await vi.waitFor(
+			() => expect(owner.sender.send).toHaveBeenCalledWith("preview-proxy-invalidated", id),
+			{ timeout: 5000 },
+		);
+	});
 	it("keeps a live URL on reopen only while the approved recording version matches", async () => {
 		const { replaceApprovedSessionLocalReadPaths: reopen } = await import("../project/manager");
 		const { id } = await open();
@@ -586,6 +603,25 @@ describe("preview proxy IPC", () => {
 		await finish(id, false);
 	});
 
+	it("cleans idle legacy slots without touching a live process", async () => {
+		const { clearLegacySessions } = await import("../preview-proxy/storage");
+		const slots = path.join(profile, "instance-sessions");
+		const locks = path.join(slots, ".locks");
+		await fs.mkdir(locks, { recursive: true });
+		await fs.writeFile(
+			path.join(locks, "slot-2.owner.json"),
+			JSON.stringify({ pid: process.pid }),
+		);
+		const file = "b".repeat(64) + "-1700000000001.mp4";
+		for (const slot of ["slot-1", "slot-2"]) {
+			const folder = path.join(slots, slot, "preview-proxies");
+			await fs.mkdir(folder, { recursive: true });
+			await fs.writeFile(path.join(folder, file), "preview");
+		}
+		await expect(clearLegacySessions(profile)).rejects.toThrow("cleanup pending");
+		expect(await fs.readdir(path.join(slots, "slot-1", "preview-proxies"))).toEqual([]);
+		expect(await fs.readdir(path.join(slots, "slot-2", "preview-proxies"))).toEqual([file]);
+	});
 	it("falls back if the profile parent is readable by older builds", async () => {
 		const { app } = await import("electron");
 		const getPath = app.getPath;

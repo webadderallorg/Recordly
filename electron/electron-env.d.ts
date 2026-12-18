@@ -1066,6 +1066,7 @@ interface Window {
 			url?: string;
 		}>;
 		writePreviewProxy?: (id: string, position: number, chunk: Uint8Array) => Promise<void>;
+		onPreviewProxyInvalidated?: (callback: (id: string) => void) => () => void;
 		releasePreviewProxy?: (id: string) => Promise<void>;
 		finishPreviewProxy?: (id: string, keep: boolean) => Promise<{ url?: string }>;
 		transcodeNativePreviewProxy?: (id: string) => Promise<NativePreviewBackend>;

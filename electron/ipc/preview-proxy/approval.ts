@@ -2,7 +2,7 @@ import { lstatSync } from "node:fs";
 import path from "node:path";
 import type { PreviewProxyProfile } from "../../../src/lib/preview-proxy/profile";
 import { approvedLocalReadPaths } from "../state";
-import { sourceKey } from "./cache";
+import { proxyKey, sourceKey } from "./cache";
 import { isPreviewCacheFile } from "./storage";
 
 export { isPreviewCacheFile };
@@ -52,6 +52,21 @@ function matchesSourceVersion(file: string, { source, profile }: Grant) {
 		return false;
 	}
 }
+// Revalidate at HTTP range boundaries, including before the source
+// change notification arrives. Ordinary media requires no extra I/O.
+export async function canServeMedia(file: string) {
+	if (!hasMediaGrant(file)) return false;
+	const grant = sources.get(file);
+	if (!grant) return true;
+	const key = await proxyKey(grant.source, grant.profile).catch(() => null);
+	return (
+		!!key &&
+		path.basename(file).startsWith(key + "-") &&
+		sources.get(file) === grant &&
+		hasMediaGrant(file)
+	);
+}
+
 export function hasMediaGrant(file: string) {
 	if (!approvedLocalReadPaths.has(file)) return false;
 	if (!isPreviewCacheFile(file)) return true;
