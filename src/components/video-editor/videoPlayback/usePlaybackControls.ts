@@ -13,6 +13,7 @@ export type usePlaybackControlsInput = Pick<
 		ReturnType<typeof usePlaybackLayout> &
 		ReturnType<typeof usePlaybackCaptions> &
 		PlaybackProps,
+	| "suspendRenderingRef"
 	| "clipPlaybackRef"
 	| "clipRegions"
 	| "clipRegionsRef"
@@ -23,6 +24,7 @@ export type usePlaybackControlsInput = Pick<
 	| "containerRef"
 	| "cancelCaptionEdit"
 	| "videoRef"
+	| "originalVideoDimensions"
 	| "composedFrameRef"
 	| "appRef"
 	| "videoSpriteRef"
@@ -121,11 +123,19 @@ export function usePlaybackControls(input: usePlaybackControlsInput) {
 		get isPlayPending() {
 			return pendingPlay.current;
 		},
+		originalVideoDimensions: input.originalVideoDimensions,
 		get composedFrame() {
 			return composedFrameRef.current;
 		},
 		get isPlaying() {
 			return clipPlaybackRef.current?.isPlaying ?? false;
+		},
+		get isHoverPreviewing() {
+			return clipPlaybackRef.current?.isPreviewing ?? false;
+		},
+		previewTimeline: (time) => {
+			if (time !== null && input.suspendRenderingRef.current) return;
+			clipPlaybackRef.current?.preview(time);
 		},
 		seekTimeline: (time) => {
 			pendingPlay.current = false;

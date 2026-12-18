@@ -33,6 +33,7 @@ describe("local media path policy", () => {
 				getAppPath: () => appPath,
 				getPath: (name: string) => {
 					if (name === "appData") return appDataPath;
+
 					if (name === "userData") return userDataPath;
 					if (name === "temp") return tempPath;
 					return tempRoot;
@@ -42,6 +43,30 @@ describe("local media path policy", () => {
 		}));
 	});
 
+	it.each([
+		".",
+		"instance-sessions/slot-2",
+	])("denies generic reads of live and revoked proxies in session %s", async (session) => {
+		const dir = path.join(userDataPath, session, "preview-proxies");
+		await fs.mkdir(dir, { recursive: true });
+		const outside = path.join(userDataPath, "Videos", "preview-proxies");
+		await fs.mkdir(outside, { recursive: true });
+		const ordinary = path.join(outside, "a".repeat(64) + "-1700000000000.mp4");
+		await fs.writeFile(ordinary, "media");
+		const { proxyKey } = await import("../preview-proxy/cache");
+		const proxy = path.join(dir, (await proxyKey(ordinary)) + "-1700000000000.mp4");
+		await fs.writeFile(proxy, "media");
+		const { resolveApprovedLocalMediaPath, replaceApprovedSessionLocalReadPaths } =
+			await import("./manager");
+		const { approveProxy } = await import("../preview-proxy/approval");
+		expect(await resolveApprovedLocalMediaPath(ordinary)).toBe(ordinary);
+		approveProxy(proxy, ordinary, "1440p");
+		expect(await resolveApprovedLocalMediaPath(proxy)).toBeNull();
+		await replaceApprovedSessionLocalReadPaths([]);
+		expect(await resolveApprovedLocalMediaPath(proxy)).toBeNull();
+		await replaceApprovedSessionLocalReadPaths([proxy]);
+		expect(await resolveApprovedLocalMediaPath(proxy)).toBeNull();
+	});
 	afterEach(async () => {
 		vi.resetModules();
 		vi.doUnmock("electron");

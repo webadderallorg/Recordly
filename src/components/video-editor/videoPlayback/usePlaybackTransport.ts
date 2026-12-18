@@ -10,6 +10,7 @@ import { subscribePreviewReadiness } from "./previewReadiness";
 import type { usePlaybackState } from "./usePlaybackState";
 export type usePlaybackTransportInput = Pick<
 	ReturnType<typeof usePlaybackState> & PlaybackProps,
+	| "previewRenderLoopRef"
 	| "requestPreviewRender"
 	| "regenerateFrame"
 	| "videoRef"
@@ -37,6 +38,7 @@ export type usePlaybackTransportInput = Pick<
 	| "animationStateRef"
 	| "layoutVideoContentRef"
 	| "clipRegionsRef"
+	| "setHoverTime"
 	| "timelineTimeRef"
 	| "currentTimeRef"
 	| "onTimeUpdate"
@@ -52,6 +54,7 @@ export type usePlaybackTransportInput = Pick<
 >;
 export function usePlaybackTransport(input: usePlaybackTransportInput) {
 	const {
+		previewRenderLoopRef,
 		requestPreviewRender,
 		regenerateFrame,
 		videoRef,
@@ -79,6 +82,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		animationStateRef,
 		layoutVideoContentRef,
 		clipRegionsRef,
+		setHoverTime,
 		timelineTimeRef,
 		currentTimeRef,
 		onTimeUpdate,
@@ -130,6 +134,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 
 		let preserveCameraAcrossCut = false;
 		function startTransport(video: HTMLVideoElement, render: () => void) {
+			let wasPreviewing = false;
 			const transport = createClipPlayback({
 				video,
 				getClips: () => clipRegionsRef.current,
@@ -142,8 +147,15 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 				onTime: (time, source) => {
 					timelineTimeRef.current = time;
 					if (source !== null) currentTimeRef.current = source * 1000;
-					callbacksRef.current.onTimeUpdate(time);
-					render();
+					// Hover drives only the composed preview. Editing, audio and the
+					// real playhead retain the committed timeline position.
+					if (transport.isPreviewing) setHoverTime(time);
+					else {
+						if (wasPreviewing) setHoverTime(null);
+						callbacksRef.current.onTimeUpdate(time);
+					}
+					wasPreviewing = transport.isPreviewing;
+					if (!wasPreviewing || !video.seeking) render();
 				},
 				onPlaying: (playing) => {
 					isPlayingRef.current = playing;
@@ -362,14 +374,19 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 			void transport.play().catch((error) => onPlaybackErrorRef.current(String(error)));
 		const handleSeeked = () => {
 			if (video.seeking) return;
-			// Pixi's default seek handler only updates paused videos. Scrubbing
-			// while playing must also upload the decoded frame with its new pose.
-			updatePreviewTexture();
 			isSeekingRef.current = false;
 			// A source seek at a contiguous cut must not reset the camera springs.
 			if (!preserveCameraAcrossCut || !isPlayingRef.current)
 				shouldSnapPausedFrameRef.current = true;
 			preserveCameraAcrossCut = false;
+			// A newer pointer target may start decoding before the next RAF.
+			// Compose now, while this frame and its privacy masks still match.
+			if (transport.isPreviewing && previewRenderLoopRef.current) {
+				previewRenderLoopRef.current.renderNow();
+				return;
+			}
+			// Pixi's default seek handler only updates paused videos.
+			updatePreviewTexture();
 			requestPreviewRender();
 		};
 		const handleSeeking = () => {
@@ -421,6 +438,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		};
 	}, [
 		autoPlay,
+		previewRenderLoopRef,
 		requestPreviewRender,
 		regenerateFrame,
 		pixiReady,
@@ -440,6 +458,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		animationStateRef,
 		layoutVideoContentRef,
 		clipRegionsRef,
+		setHoverTime,
 		timelineTimeRef,
 		currentTimeRef,
 		isPlayingRef,

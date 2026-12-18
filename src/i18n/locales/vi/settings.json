@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Chẩn đoán proxy xem trước",
+		"notRun": "Chưa tạo proxy",
+		"original": "Đang dùng video gốc",
+		"preparing": "Đang chuẩn bị bản xem trước",
+		"canceled": "Đã hủy chuẩn bị"
+	},
 	"updates": {
 		"changeVersion": "Đổi phiên bản",
 		"versionInstallHint": "Tải bản phát hành rồi mở trình cài đặt để đổi phiên bản.",

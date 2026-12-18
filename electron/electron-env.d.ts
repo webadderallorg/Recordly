@@ -21,6 +21,11 @@ declare namespace NodeJS {
 	}
 }
 
+interface NativePreviewBackend {
+	backend: "ffmpeg-vaapi" | "ffmpeg-cpu";
+	fallback?: "vaapi-unavailable" | "vaapi-failed" | "vaapi-incompatible";
+}
+
 // Used in Renderer process, expose in `preload.ts`
 interface NativeCaptureDiagnostics {
 	backend: "windows-wgc" | "mac-screencapturekit" | "browser-store" | "ffmpeg";
@@ -1050,6 +1055,22 @@ interface Window {
 		getLocalMediaUrl: (
 			filePath: string,
 		) => Promise<{ success: true; url: string } | { success: false }>;
+		openPreviewProxy?: (
+			sourcePath: string,
+			regenerate?: boolean,
+			profile?: import("../src/lib/preview-proxy/profile").PreviewProxyProfile,
+		) => Promise<{
+			id: string;
+			sourceUrl: string;
+			/** A hit has no open writer; only misses must be finished or discarded. */
+			url?: string;
+		}>;
+		writePreviewProxy?: (id: string, position: number, chunk: Uint8Array) => Promise<void>;
+		onPreviewProxyInvalidated?: (callback: (id: string) => void) => () => void;
+		releasePreviewProxy?: (id: string) => Promise<void>;
+		finishPreviewProxy?: (id: string, keep: boolean) => Promise<{ url?: string }>;
+		transcodeNativePreviewProxy?: (id: string) => Promise<NativePreviewBackend>;
+		getPreviewProxyProgress?: (id: string) => Promise<number>;
 		inspectMediaPreview?: (previewUrl: string) => Promise<
 			| {
 					success: true;
@@ -1219,7 +1240,7 @@ interface Window {
 		}>;
 		downloadReleaseVersion: (tag: string) => Promise<{ success: boolean }>;
 		getUpdateStatusSummary: () => Promise<UpdateStatusSummary>;
-	isOfficialRelease: () => Promise<boolean>;
+		isOfficialRelease: () => Promise<boolean>;
 		getExperimentalUpdatesEnabled: () => Promise<boolean | null>;
 		getAutomaticUpdateDownloadsEnabled: () => Promise<boolean>;
 		setAutomaticUpdateDownloadsEnabled: (

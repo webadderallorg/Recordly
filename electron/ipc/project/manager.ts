@@ -18,6 +18,7 @@ import {
 	PROJECTS_DIRECTORY_NAME,
 	RECENT_PROJECTS_FILE,
 } from "../constants";
+import { isPreviewCacheFile, replaceSessionApprovals } from "../preview-proxy/approval";
 import { recordingPreferencesStore } from "../settings/recordingPreferencesStore";
 import {
 	approvedLocalReadPaths,
@@ -107,6 +108,11 @@ export function isAllowedLocalReadPath(candidatePath: string) {
 	// allowed prefix that points outside the allowlist is rejected. Previously
 	// this returned true for any existing file, which made the allowlist a no-op
 	// for read-local-file and the local media URL handler.
+	// Only the proxy lease can issue a media URL. Never grant a generic file
+	// read or sign another URL, even while the media server has an active reader.
+	if (isPreviewCacheFile(canonicalCandidatePath) || isPreviewCacheFile(normalizedCandidatePath)) {
+		return false;
+	}
 	const lexicalAllowed =
 		allowedPrefixes.some((prefix) => isPathInsideDirectory(normalizedCandidatePath, prefix)) ||
 		approvedLocalReadPaths.has(normalizedCandidatePath);
@@ -215,12 +221,7 @@ export async function replaceApprovedSessionLocalReadPaths(
 		}
 	}
 
-	if (!isCurrent()) return false;
-	approvedLocalReadPaths.clear();
-	for (const approvedPath of nextApprovedPaths) {
-		approvedLocalReadPaths.add(approvedPath);
-	}
-	return true;
+	return replaceSessionApprovals(nextApprovedPaths, isCurrent);
 }
 
 export async function getProjectsDirPath() {

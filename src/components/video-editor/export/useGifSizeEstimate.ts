@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { calculateOutputDimensions, GIF_SIZE_PRESETS } from "@/lib/exporter";
 import type { GifSizeEstimate } from "@/lib/exporter/gifExporter";
+import { getSourceVideoDimensions } from "../videoPlayback/sourceVideoDimensions";
 import { buildExportRenderOptions } from "./buildExportRenderOptions";
 import type { ExportRunnerInput } from "./exportRunnerSupport";
 import {
@@ -21,10 +22,9 @@ export type GifSizeEstimateState =
 /** A short, cancellable preflight; never saves files or moves the playback element. */
 export function useGifSizeEstimate(input: ExportRunnerInput) {
 	const { exportSession: session, exportSettings: settings } = input;
-	const video = input.videoPlaybackRef.current?.video;
-	const width = video?.videoWidth ?? 0;
-	const height = video?.videoHeight ?? 0;
-	const enabled =
+	const playback = input.videoPlaybackRef.current;
+	const video = playback?.video;
+	const shouldEstimate =
 		session.showExportDropdown &&
 		!session.isExporting &&
 		!session.exportedFilePath &&
@@ -32,15 +32,16 @@ export function useGifSizeEstimate(input: ExportRunnerInput) {
 		settings.publishDestination === "local" &&
 		settings.exportFormat === "gif" &&
 		!!input.videoPath &&
-		width > 0 &&
-		height > 0;
-	const preview = input.videoPlaybackRef.current?.containerRef?.current;
+		!!video;
+	const source = shouldEstimate ? getSourceVideoDimensions(playback) : null;
+	const enabled = source !== null && source.width > 0 && source.height > 0;
+	const preview = playback?.containerRef?.current;
 	const config = enabled
 		? {
 				videoUrl: input.videoPath ?? "",
 				...calculateOutputDimensions(
-					width,
-					height,
+					source.width,
+					source.height,
 					settings.gifSizePreset,
 					GIF_SIZE_PRESETS,
 				),

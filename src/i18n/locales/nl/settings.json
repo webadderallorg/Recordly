@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Diagnose van voorbeeldproxy",
+		"notRun": "Nog geen proxy voorbereid",
+		"original": "Originele video in gebruik",
+		"preparing": "Voorbeeld voorbereiden",
+		"canceled": "Voorbereiding geannuleerd"
+	},
 	"zoom": {
 		"level": "Zoomniveau",
 		"selectRegion": "Selecteer een zoomgebied om aan te passen",

@@ -33,7 +33,7 @@ describe("clip timeline playback", () => {
 			{ id: "right", startMs: 2000, endMs: 4000, sourceStartMs: 6000, speed: 3 },
 		],
 	) {
-		const video = {
+		const video = Object.assign(new EventTarget(), {
 			duration: 12,
 			currentTime: 0,
 			seeking: false,
@@ -45,7 +45,7 @@ describe("clip timeline playback", () => {
 			pause: vi.fn(() => {
 				video.paused = true;
 			}),
-		} as unknown as HTMLVideoElement;
+		}) as unknown as HTMLVideoElement;
 		const onTime = vi.fn();
 		const onPlaying = vi.fn();
 		const onError = vi.fn();
@@ -60,6 +60,66 @@ describe("clip timeline playback", () => {
 		});
 		return { video, playback, onTime, onPlaying, onError, onSourceSeek };
 	}
+	it("starts a hover immediately, crosses cuts and restores the pinned playhead", () => {
+		const { playback, video, onTime } = setup();
+		playback.seek(0.25);
+		playback.preview(2.5);
+		expect(playback.isPreviewing).toBe(true);
+		expect(video.currentTime).toBe(7.5);
+		playback.preview(1.5);
+		expect(onTime).toHaveBeenLastCalledWith(1.5, null);
+		playback.preview(null);
+		expect(playback.isPreviewing).toBe(false);
+		expect(video.currentTime).toBe(0.75);
+		expect(video.play).not.toHaveBeenCalled();
+	});
+	it("draws the decoded frame before jumping directly to the latest pointer target", () => {
+		const { playback, video, onSourceSeek } = setup();
+		const drawn: number[] = [];
+		video.addEventListener("seeked", () => drawn.push(video.currentTime));
+		video.addEventListener("seeking", () => Object.assign(video, { seeking: true }));
+		onSourceSeek.mockImplementation(() => video.dispatchEvent(new Event("seeking")));
+		playback.preview(0.5);
+		for (let i = 0; i < 100; i++) playback.preview(i / 100);
+		playback.preview(2.2);
+		expect(video.currentTime).toBe(1.5);
+		expect(onSourceSeek).toHaveBeenCalledOnce();
+		Object.assign(video, { seeking: false });
+		video.dispatchEvent(new Event("seeked"));
+		expect(drawn).toEqual([1.5]);
+		expect(video.currentTime).toBe(6.6);
+		expect(onSourceSeek).toHaveBeenCalledTimes(2);
+		playback.preview(2.7);
+		playback.seek(0.2);
+		Object.assign(video, { seeking: false });
+		video.dispatchEvent(new Event("seeked"));
+		playback.preview(null);
+		expect(video.currentTime).toBe(0.6);
+	});
+	it("drops a queued hover if the pointer leaves or the player closes during an existing seek", () => {
+		for (const close of [false, true]) {
+			const { playback, video } = setup();
+			Object.assign(video, { seeking: true });
+			playback.preview(0.5);
+			if (close) playback.dispose();
+			else playback.preview(null);
+			Object.assign(video, { seeking: false });
+			video.dispatchEvent(new Event("seeked"));
+			expect(video.currentTime).toBe(0);
+		}
+	});
+	it("starts playback at the pinned time and ignores hover while playing", async () => {
+		const { playback, video } = setup();
+		playback.seek(0.25);
+		playback.preview(3);
+		advance(16);
+		await playback.play();
+		playback.preview(0.6);
+		advance(16);
+		expect(video.currentTime).toBe(0.75);
+		expect(playback.isPlaying).toBe(true);
+		expect(playback.isPreviewing).toBe(false);
+	});
 	it("lands on the presentation timestamp at a fractional 30 fps boundary", () => {
 		const { playback, video } = setup([{ id: "a", startMs: 0, endMs: 3000, speed: 1 }]);
 		playback.seek(44 / 30);
@@ -103,6 +163,8 @@ describe("clip timeline playback", () => {
 		video.currentTime = 1;
 		advance(1);
 		expect(video.pause).toHaveBeenCalled();
+		expect(video.paused).toBe(true);
+		expect(playback.isPlaying).toBe(true);
 		expect(video.currentTime).toBe(5);
 		expect(video.play).toHaveBeenCalledTimes(playCount);
 		Object.assign(video, { seeking: false });

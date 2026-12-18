@@ -11,6 +11,7 @@ export interface TimelineCanvasProps {
 	videoDurationMs: number;
 	currentTimeMs: number;
 	onSeek?: (time: number) => void;
+	onHoverSeek?: (time: number | null) => void;
 	canPlaceZoomAtMs?: (startMs: number) => boolean;
 	onApplyAutoZooms?: () => void;
 	onSelectZoom?: (id: string | null) => void;

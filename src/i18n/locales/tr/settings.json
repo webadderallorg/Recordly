@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Önizleme proxy tanılaması",
+		"notRun": "Henüz proxy hazırlanmadı",
+		"original": "Orijinal video kullanılıyor",
+		"preparing": "Önizleme hazırlanıyor",
+		"canceled": "Hazırlama iptal edildi"
+	},
 	"updates": {
 		"changeVersion": "Sürümü değiştir",
 		"versionInstallHint": "Sürümleri değiştirmek için bir sürüm indirin ve ardından yükleyicisini açın.",

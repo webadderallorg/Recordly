@@ -26,6 +26,7 @@ import { useProjectState } from "./state/useProjectState";
 import { useTimelineState } from "./state/useTimelineState";
 import { useNvidiaCudaExportOptIn } from "./useNvidiaCudaExportOptIn";
 import { getEffectiveNativeAspectRatio } from "./videoPlayback/playbackTypes";
+import { getSourceVideoDimensions } from "./videoPlayback/sourceVideoDimensions";
 
 type Startup = {
 	preparedProject?: PreparedProject;
@@ -379,16 +380,10 @@ function VideoEditorContent({ preparedProject, shareAfterOpen, importedMediaPath
 	});
 	const previewAspectRatioValue = getAspectRatioValue(
 		aspectRatio,
-		(() => {
-			const previewVideo = videoPlaybackRef.current?.video;
-			if (previewVideo && previewVideo.videoHeight > 0) {
-				return getEffectiveNativeAspectRatio(
-					{ width: previewVideo.videoWidth, height: previewVideo.videoHeight },
-					cropRegion,
-				);
-			}
-			return 16 / 9;
-		})(),
+		getEffectiveNativeAspectRatio(
+			getSourceVideoDimensions(videoPlaybackRef.current),
+			cropRegion,
+		),
 	);
 	const settingsPanelProps = useEditorSettingsPanelProps({
 		activeEffectSection,

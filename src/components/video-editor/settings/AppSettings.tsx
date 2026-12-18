@@ -14,6 +14,7 @@ import { SUPPORTED_LOCALES } from "@/i18n/config";
 
 import { DeveloperMotionSettings, developerMotionSettingsKeys } from "./DeveloperMotionSettings";
 import { MotionPresetCards } from "./MotionPresetCards";
+import { PreviewProxyDiagnostics } from "./PreviewProxyDiagnostics";
 import { SectionLabel } from "./SettingsSectionLabel";
 import { ShortcutsSettingsSection } from "./ShortcutsSettingsSection";
 import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
@@ -261,6 +262,7 @@ export function AppSettings(props: Props) {
 				<ShortcutsSettingsSection />
 			</SettingsCategory>
 			<SettingsCategory category="developer">
+				<PreviewProxyDiagnostics />
 				<DeveloperMotionSettings
 					{...pickSettingsProps(props, developerMotionSettingsKeys)}
 				/>

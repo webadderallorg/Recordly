@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "미리보기 프록시 진단",
+		"notRun": "아직 프록시를 준비하지 않았습니다",
+		"original": "원본 동영상 사용 중",
+		"preparing": "미리보기 준비 중",
+		"canceled": "준비가 취소되었습니다"
+	},
 	"zoom": {
 		"level": "확대 레벨",
 		"selectRegion": "조정할 확대 구간을 선택하세요",

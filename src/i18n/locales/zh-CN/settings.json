@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "预览代理诊断",
+		"notRun": "尚未生成代理",
+		"original": "正在使用原始视频",
+		"preparing": "正在准备预览",
+		"canceled": "已取消准备"
+	},
 	"zoom": {
 		"level": "缩放级别",
 		"selectRegion": "选择缩放区域以调整",
