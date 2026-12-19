@@ -108,7 +108,6 @@
       .loading-track .loading-track-line { position: absolute; inset: 10px auto 0 0; width: 2px; }
       .boot-home-body { display: flex; flex: 1; min-height: 0; }
       .boot-home-sidebar { width: 192px; flex-shrink: 0; display: flex; flex-direction: column; padding: 12px 16px 20px; }
-      .boot-home-sidebar > i:first-child { height: 40px; margin-bottom: 20px; }
       .boot-home-nav { display: flex; flex-direction: column; gap: 4px; }
       .boot-home-nav i { height: 40px; }
       .boot-home-folders { display: flex; align-items: center; justify-content: space-between; margin: 36px 0 8px; padding-left: 12px; }
@@ -116,21 +115,34 @@
       .boot-home-folders i:last-child { width: 28px; height: 28px; }
       .boot-home-sidebar > i:nth-last-child(2) { height: 40px; margin-top: auto; }
       .boot-home-sidebar > i:last-child { height: 40px; margin-top: 4px; }
+      .boot-home .loading-upgrade, .home-header-upgrade { min-width: 80px; }
+      .home-header-update-slot { display: grid; width: 36px; flex: none; }
+      .home-header-update-slot .app-update-button { width: 100%; min-width: 0; padding-inline: 0; }
+      .home-header-update-slot .editor-header-button-label { display: none; }
       .boot-home-panel { flex: 1; min-width: 0; margin: 12px 12px 12px 0; border-radius: 24px; background: var(--boot-surface); box-shadow: 0 1px 3px #0001; overflow: hidden; }
-      .boot-home-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 28px 20px; }
-      .boot-home-heading { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
-      .boot-home-heading i:first-child { width: 128px; height: 28px; flex-shrink: 1; }
-      .boot-home-heading i:last-child { width: 64px; height: 16px; }
-      .boot-home-actions { display: flex; gap: 4px; }
-      .boot-home-actions i { width: 36px; height: 36px; }
-      .boot-home-actions i:last-child { width: 96px; margin-left: 8px; }
-      .boot-home-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,280px),1fr)); gap: 40px 28px; padding: 8px 28px 0; }
+      .boot-home-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 12px 28px; }
+      .boot-home-heading { display: flex; align-items: center; height: 40px; }
+      .boot-home-heading i { width: 128px; height: 20px; border-radius: 6px; }
+      .boot-home-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; max-width: 100%; min-width: 0; }
+      .boot-home-import, .home-import { min-width: 84px; }
+      .boot-home-import { height: 32px; }
+      .boot-home-search { width: 176px; height: 32px; max-width: 100%; }
+      .boot-home-grid { display: grid; grid-template-columns: minmax(0,1fr); gap: 32px; padding: 8px 28px 0; }
       .boot-home-grid > div { display: flex; flex-direction: column; }
       .boot-home-grid i:first-child { aspect-ratio: 4/3; border-radius: 12px; }
-      .boot-home-grid i:nth-child(2) { width: 75%; height: 20px; margin-top: 12px; }
-      .boot-home-grid i:nth-child(3) { width: 50%; height: 24px; margin-top: 6px; border-radius: 24px; }
-      @media (min-width: 1024px) { .boot-home-sidebar { width: 224px; } .boot-home-toolbar, .boot-home-grid { padding-inline: 40px; } .boot-home-grid { column-gap: 36px; } }
-      @media (min-width: 1440px) { .boot-home-grid { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+      .boot-home-grid i:nth-child(2) { width: 75%; height: 20px; margin: 12px auto 0; }
+      .boot-home-grid i:nth-child(3) { visibility: hidden; height: 24px; margin-top: 6px; }
+      @media (min-width: 680px) { .boot-home-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+      @media (min-width: 940px) { .boot-home-grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+      @media (min-width: 1024px) {
+        .boot-home-sidebar { width: 224px; }
+        .boot-home-toolbar, .boot-home-grid { padding-inline: 40px; }
+        .home-header-update-slot { width: 160px; }
+        .home-header-update-slot .app-update-button { padding-inline: 12px; }
+        .home-header-update-slot .editor-header-button-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      }
+      @media (min-width: 1240px) { .boot-home-grid { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+      @media (min-width: 1280px) { .boot-home-grid { column-gap: 48px; } .boot-home-search { width: 208px; } }
 
       /* Shared geometry keeps the pre-JavaScript and React placeholders aligned. */
       .loading-workspace { container-type: inline-size; }
@@ -174,14 +186,14 @@
       <div class="boot-shell boot-home" role="status" aria-label="Loading home" aria-busy="true">
         <div class="boot-header" aria-hidden="true">
           <div class="boot-header-start"><i class="loading-title"></i><i class="loading-mcp"></i></div>
-          <div class="boot-header-end loading-header-end"><i class="loading-upgrade"></i><i class="loading-account"></i></div>
+          <div class="boot-header-end loading-header-end"><span class="home-header-update-slot"></span><i class="loading-upgrade"></i><i class="loading-account"></i></div>
         </div>
         <div class="boot-home-body" aria-hidden="true">
-          <div class="boot-home-sidebar"><i></i><div class="boot-home-nav"><i></i><i></i></div><div class="boot-home-folders"><i></i><i></i></div><i></i><i></i></div>
+          <div class="boot-home-sidebar"><div class="boot-home-nav"><i></i><i></i></div><div class="boot-home-folders"><i></i><i></i></div><i></i><i></i></div>
           <div class="boot-home-panel">
             <div class="boot-home-toolbar">
-              <div class="boot-home-heading"><i></i><i></i></div>
-              <div class="boot-home-actions"><i></i><i></i><i></i></div>
+              <div class="boot-home-heading"><i></i></div>
+              <div class="boot-home-tools"><i class="boot-home-search"></i><i class="boot-home-import"></i></div>
             </div>
             <div class="boot-home-grid"><div><i></i><i></i><i></i></div><div><i></i><i></i><i></i></div><div><i></i><i></i><i></i></div><div><i></i><i></i><i></i></div></div>
           </div>

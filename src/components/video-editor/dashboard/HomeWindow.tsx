@@ -24,6 +24,7 @@ import { Dashboard } from "./Dashboard";
 import { DashboardSettingsContext } from "./DashboardSettings";
 import { readStartupProjectLibrary } from "./startupProjectLibrary";
 import { ThumbnailMediaWork } from "./thumbnailWork";
+import type { ProjectOpenPresentation } from "./types";
 
 const HomeSettingsContent = lazy(() => import("./HomeSettingsContent"));
 
@@ -33,7 +34,8 @@ type Props = {
 		project?: PreparedProject,
 		sharePath?: string,
 		importedMediaPath?: string,
-	) => void;
+		animate?: () => void,
+	) => Promise<void> | void;
 };
 
 export default function HomeWindow(props: Props) {
@@ -137,10 +139,12 @@ function HomeProjects({ onEnterEditor, auth }: Props & { auth: Auth }) {
 		read: () => Promise<Awaited<ReturnType<Window["electronAPI"]["openVideoFilePicker"]>>>,
 		fallbackPath?: string,
 		share = false,
+		presentation?: ProjectOpenPresentation,
 	) => {
 		if (actionPending.current) return;
 		actionPending.current = true;
 		try {
+			presentation?.showLoading();
 			const result = await read();
 			if (result.canceled) return;
 			const path = result.path ?? fallbackPath;
@@ -150,9 +154,11 @@ function HomeProjects({ onEnterEditor, auth }: Props & { auth: Auth }) {
 			}
 			if (result.project) {
 				toast.dismiss("project-open-error");
-				onEnterEditor(
+				await onEnterEditor(
 					{ project: result.project, path, recovered: result.recovered },
 					share ? path : undefined,
+					undefined,
+					presentation?.animate,
 				);
 				return;
 			}
@@ -208,8 +214,13 @@ function HomeProjects({ onEnterEditor, auth }: Props & { auth: Auth }) {
 						authToken={auth.accessToken}
 						headerLeftControlsPaddingClass={trafficLightsVisible ? "pl-[76px]" : ""}
 						onImportFile={importFile}
-						onOpenProject={(path) =>
-							runOpen(() => window.electronAPI.openProjectFileAtPath(path), path)
+						onOpenProject={(path, presentation) =>
+							runOpen(
+								() => window.electronAPI.openProjectFileAtPath(path),
+								path,
+								false,
+								presentation,
+							)
 						}
 						onShareProject={(path) =>
 							runOpen(

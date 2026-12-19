@@ -1,9 +1,10 @@
 import { Card } from "@heroui/react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { RecordlyMark } from "./components/ui/RecordlyMark";
 import { HomeLoadingSkeleton } from "./components/video-editor/dashboard/HomeLoadingSkeleton";
 import { prefetchHomeProjectLibrary } from "./components/video-editor/dashboard/startupProjectLibrary";
 import { EditorLoadingSkeleton } from "./components/video-editor/layout/EditorLoadingSkeleton";
+import { ProjectLoadingStatus } from "./components/video-editor/layout/ProjectLoadingStatus";
 import type { PreparedProject } from "./components/video-editor/project/useInitialEditorSource";
 import { useI18n } from "./contexts/I18nContext";
 import { getStartupView } from "./lib/startupView";
@@ -80,16 +81,35 @@ export default function App() {
 		preparedProject?: PreparedProject;
 		shareAfterOpen?: string;
 		importedMediaPath?: string;
+		onProjectReady?: (ready: boolean) => void;
 	}>({});
+	const finishEditorLaunch = useCallback(() => {
+		document.documentElement.dataset.startupView = "editor";
+		setShowStandaloneHome(false);
+	}, []);
 	const enterEditor = (
 		preparedProject?: PreparedProject,
 		shareAfterOpen?: string,
 		importedMediaPath?: string,
+		animate?: () => void,
 	) => {
 		localStorage.removeItem("recordly.open-dashboard");
-		setEditorLaunch({ preparedProject, shareAfterOpen, importedMediaPath });
-		document.documentElement.dataset.startupView = "editor";
-		setShowStandaloneHome(false);
+		const launch = { preparedProject, shareAfterOpen, importedMediaPath };
+		if (preparedProject && animate) {
+			return new Promise<void>((resolve) => {
+				setEditorLaunch({
+					...launch,
+					onProjectReady: (ready) => {
+						if (ready) animate();
+						setEditorLaunch(launch);
+						finishEditorLaunch();
+						resolve();
+					},
+				});
+			});
+		}
+		setEditorLaunch(launch);
+		finishEditorLaunch();
 	};
 
 	useEffect(() => {
@@ -156,10 +176,25 @@ export default function App() {
 			content = <UpdateToastWindow />;
 			break;
 		case "editor":
-			content = showStandaloneHome ? (
-				<InitialHome onEnterEditor={enterEditor} />
-			) : (
-				<EditorWindow {...editorLaunch} />
+			content = (
+				<>
+					{(!showStandaloneHome || editorLaunch.onProjectReady) && (
+						<Suspense
+							fallback={
+								showStandaloneHome ? null : editorLaunch.preparedProject ? (
+									<ProjectLoadingStatus />
+								) : getStartupView() === "home" ? (
+									<HomeLoadingSkeleton />
+								) : (
+									<EditorLoadingSkeleton />
+								)
+							}
+						>
+							<EditorWindow {...editorLaunch} />
+						</Suspense>
+					)}
+					{showStandaloneHome && <InitialHome onEnterEditor={enterEditor} />}
+				</>
 			);
 			break;
 		case "capture-picker":

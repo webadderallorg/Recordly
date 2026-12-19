@@ -1,11 +1,18 @@
 import { Dropdown } from "@heroui/react";
 import { Globe } from "@phosphor-icons/react";
+import { motion, useReducedMotion } from "motion/react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SlidingDropdownMenu } from "@/components/ui/dropdown-menu";
 import { Check, DotsThree, FolderSimple, Plus } from "@/components/ui/icons";
+import {
+	isContextMenuKey,
+	isMenuTextTarget,
+	useContextDropdown,
+} from "@/components/ui/use-context-dropdown";
 import type { VirtualGridItemProps } from "@/components/ui/virtual-grid";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
+import { uiEntrance } from "@/lib/uiSpring";
 import { CloudShareButton } from "../cloud/CloudShareButton";
 import {
 	isProjectShareStale,
@@ -20,6 +27,7 @@ import { PROJECT_DRAG_TYPE } from "./projectDrag";
 import { RawThumbnail } from "./RawRecordings";
 import type { DashboardProps } from "./types";
 import type { DashboardModel } from "./useDashboardModel";
+import "./ProjectCard.css";
 
 type Props = Pick<
 	DashboardProps & DashboardModel,
@@ -38,6 +46,8 @@ type Props = Pick<
 > & {
 	entry: ProjectLibraryEntry;
 	itemProps?: VirtualGridItemProps;
+	opening?: boolean;
+	quietDetails?: boolean;
 	share?: ProjectShareLink | null;
 	webUrl?: string;
 	webReady?: boolean;
@@ -50,6 +60,8 @@ export function ProjectCard({
 	onDelete,
 	entry,
 	itemProps,
+	opening = false,
+	quietDetails = false,
 	busy,
 	selecting,
 	selected,
@@ -63,6 +75,8 @@ export function ProjectCard({
 	assignFolder,
 }: Props) {
 	const { locale, t: uiText } = useUiLocale();
+	const centerTitle = quietDetails;
+	const [durationTarget, setDurationTarget] = useState<HTMLSpanElement | null>(null);
 	const [hovering, setHovering] = useState(false);
 	const [dragging, setDragging] = useState(false);
 	const suppressClickUntil = useRef(0);
@@ -71,9 +85,18 @@ export function ProjectCard({
 	const [name, setName] = useState(entry.name);
 	const assignedFolders = folders.filter((folder) => folder.paths.includes(entry.path));
 	const folder = assignedFolders[0];
+	const reduceMotion = useReducedMotion();
+	const metadataLayout = {
+		layout: !webUrl && !reduceMotion ? ("position" as const) : false,
+		layoutDependency: JSON.stringify(assignedFolders.map(({ id, name }) => [id, name])),
+		transition: { layout: uiEntrance },
+	};
 	const shareUrl = share?.url;
 	const staleShare = isProjectShareStale(share ?? undefined, undefined, entry.updatedAt);
 	const [showShareLink, setShowShareLink] = useState(false);
+	const primaryActionRef = useRef<HTMLButtonElement>(null);
+	const optionsRef = useRef<HTMLButtonElement>(null);
+	const contextMenu = useContextDropdown();
 	const rename = () => {
 		if (renaming.current) return;
 		renaming.current = true;
@@ -96,8 +119,33 @@ export function ProjectCard({
 		});
 	};
 	return (
-		<li {...itemProps} className="group min-w-0">
+		<li
+			{...itemProps}
+			data-quiet-project={quietDetails || undefined}
+			className="group relative min-w-0"
+			onKeyDownCapture={(event) => {
+				const button = primaryActionRef.current;
+				if (button && event.target === button && isContextMenuKey(event))
+					contextMenu.openAt(event, button);
+			}}
+			onContextMenu={(event) => {
+				if (
+					event.defaultPrevented ||
+					editing ||
+					dragging ||
+					!event.currentTarget.contains(event.target as Node) ||
+					isMenuTextTarget(event.target)
+				)
+					return;
+				const target = primaryActionRef.current?.disabled
+					? optionsRef.current
+					: primaryActionRef.current;
+				if (target) contextMenu.openAt(event, target);
+			}}
+		>
+			{contextMenu.anchor}
 			<Button
+				ref={primaryActionRef}
 				variant="ghost"
 				disabled={busy || (Boolean(webUrl) && !webReady)}
 				aria-label={entry.name}
@@ -108,9 +156,13 @@ export function ProjectCard({
 				onPointerLeave={() => setHovering(false)}
 				onFocus={() => setHovering(true)}
 				onBlur={() => setHovering(false)}
-				onClick={() => {
+				onClick={(event) => {
 					if (Date.now() < suppressClickUntil.current) return;
-					selecting ? toggleSelected(entry.path) : openEntry(entry);
+					if (selecting) {
+						toggleSelected(entry.path);
+						return;
+					}
+					openEntry(entry, event.detail > 0 && !webUrl ? event.currentTarget : undefined);
 				}}
 				aria-pressed={selecting ? selected.includes(entry.path) : undefined}
 				className={`project-preview-glass relative block h-auto w-full min-w-0 rounded-xl p-0 transition-none focus-visible:ring-2 focus-visible:ring-accent ${dragging ? "opacity-50" : ""}`}
@@ -138,6 +190,7 @@ export function ProjectCard({
 						<RawThumbnail
 							entry={entry.rawSource}
 							active={hovering && !dragging && !selecting && !busy}
+							durationTarget={centerTitle ? durationTarget : undefined}
 						/>
 					) : (
 						<ProjectThumbnail
@@ -151,9 +204,21 @@ export function ProjectCard({
 							}
 							projectPath={webUrl ? undefined : entry.path}
 							previewActive={!webUrl && hovering && !dragging && !selecting && !busy}
+							durationTarget={centerTitle ? durationTarget : undefined}
 						/>
 					)}
 					<ProjectPreviewGlass />
+					{opening && (
+						<div
+							aria-hidden="true"
+							className="pointer-events-none absolute inset-0 z-10 rounded-[inherit] bg-default"
+							data-project-thumbnail-loading
+						>
+							<div className="loading-preview-stage h-full">
+								<span className="loading-recordly-mark" />
+							</div>
+						</div>
+					)}
 					{selecting && (
 						<span
 							className={`absolute right-2 top-2 z-10 flex size-5 items-center justify-center rounded-md ${selected.includes(entry.path) ? "bg-accent text-white" : "bg-background/90"}`}
@@ -163,7 +228,7 @@ export function ProjectCard({
 					)}
 				</div>
 			</Button>
-			<div className="relative flex items-start justify-between gap-3 pt-3">
+			<div className="relative flex min-w-0 items-start justify-between gap-3 pt-3">
 				<div data-project-caption className="min-w-0 flex-1">
 					{editing ? (
 						<form
@@ -180,7 +245,7 @@ export function ProjectCard({
 										? uiText("ui.rawFileName")
 										: uiText("ui.projectName")
 								}
-								className="inline-project-name h-6 w-full pr-9 text-sm font-medium"
+								className={`inline-project-name w-full pr-9 text-sm font-medium ${centerTitle ? "h-5" : "h-6"}`}
 								value={name}
 								disabled={busy}
 								maxLength={120}
@@ -208,23 +273,35 @@ export function ProjectCard({
 								selecting ? toggleSelected(entry.path) : openEntry(entry)
 							}
 							title={entry.name}
-							className="block w-full rounded-sm pr-9 text-left text-sm font-medium leading-5 text-foreground disabled:opacity-50"
+							className={`block w-full rounded-sm text-sm font-medium leading-5 text-foreground disabled:opacity-50 ${centerTitle ? "px-8 text-center" : "pr-9 text-left"}`}
 						>
-							<span className="line-clamp-2 break-words">{entry.name}</span>
+							<span
+								className={
+									centerTitle ? "block truncate" : "line-clamp-2 break-words"
+								}
+							>
+								{entry.name}
+							</span>
 						</button>
 					)}
-					<div className="mt-1.5 flex min-h-6 min-w-0 flex-wrap items-center gap-2">
-						{!webUrl && !entry.rawSource && entry.isCurrent && (
-							<span className="rounded-full bg-accent/10 px-2 py-1 text-xs text-foreground">
-								{uiText("ui.currentlyEditing")}
-							</span>
-						)}
-						<p className="shrink-0 text-xs text-muted-foreground">
+					<div
+						data-project-details
+						data-project-reveal
+						className={`mt-1.5 flex min-w-0 items-center gap-x-2 ${!webUrl ? "h-6 justify-center" : "min-h-6 flex-wrap gap-y-1"}`}
+					>
+						<motion.p
+							{...metadataLayout}
+							className={`text-xs text-muted-foreground tabular-nums ${!webUrl ? "min-w-0 truncate" : "shrink-0 whitespace-nowrap"}`}
+						>
+							{centerTitle && (
+								<span className="project-card-duration" ref={setDurationTarget} />
+							)}
 							{new Date(entry.updatedAt).toLocaleDateString(locale, {
 								month: "short",
 								day: "numeric",
+								year: centerTitle ? "numeric" : undefined,
 							})}
-						</p>
+						</motion.p>
 						{webUrl && (
 							<Globe
 								aria-label={uiText("ui.webProject")}
@@ -232,27 +309,27 @@ export function ProjectCard({
 							/>
 						)}
 						{!webUrl && shareUrl && (
-							<button
+							<motion.button
+								{...metadataLayout}
 								type="button"
 								aria-label={uiText("ui.viewShareLinkFor", undefined, {
 									name: entry.name,
 								})}
 								onClick={() => setShowShareLink(true)}
-								className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-accent ${staleShare ? "bg-warning/10 text-foreground" : "bg-default/50 text-foreground"}`}
+								className={`inline-flex min-w-0 items-center gap-1 rounded-full px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-accent ${staleShare ? "bg-warning/10 text-foreground" : "bg-default/50 text-foreground"}`}
 								title={
 									staleShare
 										? uiText("ui.theSharedLinkContainsAnOlderVersionPublish")
 										: uiText("ui.viewTheSharedVersion")
 								}
 							>
-								<Globe className="size-3.5" />
-								{staleShare ? uiText("ui.changesUnpublished") : uiText("ui.shared")}
-							</button>
-						)}
-						{!webUrl && share !== null && !shareUrl && !entry.rawSource && (
-							<span className="rounded-full bg-default/50 px-2 py-1 text-xs text-muted-foreground">
-								{uiText("ui.localOnly")}
-							</span>
+								<Globe className="size-3.5 shrink-0" />
+								<span className="truncate">
+									{staleShare
+										? uiText("ui.changesUnpublished")
+										: uiText("ui.shared")}
+								</span>
+							</motion.button>
 						)}
 						{webUrl && !webReady && (
 							<span className="text-xs text-muted-foreground">
@@ -260,27 +337,28 @@ export function ProjectCard({
 							</span>
 						)}
 						{!webUrl && (
-							<>
-								{assignedFolders.length ? (
+							<motion.div
+								{...metadataLayout}
+								className={`flex max-w-max items-center gap-1.5 ${assignedFolders.length ? "min-w-[min(4.5rem,100%)] flex-1" : ""}`}
+							>
+								{assignedFolders.length > 0 && (
 									<ProjectFolderChips
 										folders={assignedFolders}
 										name={entry.name}
 										onRemove={(id) => assignFolder(entry.path, id)}
 									/>
-								) : (
-									<div className="min-w-0 flex-1" />
 								)}
 								<Dropdown>
 									<Button
 										variant="ghost"
-										size="sm"
+										size="icon"
 										aria-label={uiText("ui.addFolderTo", undefined, {
 											name: entry.name,
 										})}
-										className="h-6 min-w-0 shrink-0 gap-1.5 rounded-full px-2.5 text-[11px] text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100"
+										title={uiText("ui.addFolder")}
+										className="size-6 min-w-6 shrink-0 p-0 text-muted-foreground"
 									>
 										<Plus className="size-3" />
-										{uiText("ui.addFolder")}
 									</Button>
 									<Dropdown.Popover>
 										<SlidingDropdownMenu
@@ -323,21 +401,26 @@ export function ProjectCard({
 										</SlidingDropdownMenu>
 									</Dropdown.Popover>
 								</Dropdown>
-							</>
+							</motion.div>
 						)}
 					</div>
 				</div>
-				<Dropdown>
+				<Dropdown {...contextMenu.dropdownProps}>
 					<Button
+						ref={optionsRef}
 						variant="ghost"
 						size="icon"
 						aria-label={uiText("ui.optionsFor", undefined, { name: entry.name })}
-						className="absolute right-0 top-3 size-8 min-w-8 text-muted-foreground"
+						data-project-reveal
+						className={`absolute right-0 size-8 min-w-8 text-muted-foreground ${centerTitle ? "top-1.5" : "top-3"}`}
 					>
-						<DotsThree weight="bold" className="size-5" />
+						<DotsThree weight="bold" className={centerTitle ? "size-4" : "size-5"} />
 					</Button>
-					<Dropdown.Popover>
-						<SlidingDropdownMenu aria-label={uiText("ui.projectOptions")}>
+					<Dropdown.Popover {...contextMenu.popoverProps}>
+						<SlidingDropdownMenu
+							aria-label={uiText("ui.projectOptions")}
+							autoFocus="first"
+						>
 							<Dropdown.Item
 								id="open"
 								isDisabled={Boolean(webUrl) && !webReady}

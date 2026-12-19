@@ -49,6 +49,7 @@ export default function Row({
 	return (
 		<div
 			data-timeline-row={id}
+			data-timeline-row-expanded={!compact}
 			onPointerOverCapture={(event) => {
 				if (event.buttons || event.pointerType === "touch") return;
 				if (

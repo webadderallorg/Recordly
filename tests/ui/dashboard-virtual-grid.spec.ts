@@ -36,7 +36,7 @@ test("Home keeps a bounded grid and searches projects that have never mounted", 
 }) => {
 	const { home, list, scroller, card } = await openLibrary(page);
 	const mounted = list.getByRole("listitem");
-	await expect(mounted.first()).toHaveAttribute("aria-setsize", "100");
+	await expect(mounted.first()).toHaveAttribute("aria-setsize", "101");
 	await expect(mounted.first()).toHaveAttribute("aria-posinset", "1");
 	await expect.poll(() => mounted.count()).toBeLessThan(40);
 	await expect(card(100)).toHaveCount(0);
@@ -60,7 +60,7 @@ test("Home keeps a bounded grid and searches projects that have never mounted", 
 		el.scrollTop = el.scrollHeight;
 	});
 	await expect(card(100)).toBeInViewport();
-	await expect(mounted.last()).toHaveAttribute("aria-posinset", "100");
+	await expect(mounted.last()).toHaveAttribute("aria-posinset", "101");
 	await expect(card(1)).toHaveCount(0);
 	expect(await mounted.count()).toBeLessThan(40);
 	const desktopHeight = await scroller.evaluate((el) => el.scrollHeight);
@@ -80,7 +80,7 @@ test("Home keeps a bounded grid and searches projects that have never mounted", 
 });
 
 test("Home keeps keyboard focus across unmounted rows", async ({ page }) => {
-	const { card } = await openLibrary(page);
+	const { card, list } = await openLibrary(page);
 	await card(1).focus();
 	await page.keyboard.press("ArrowRight");
 	await expect(card(2)).toBeFocused();
@@ -90,6 +90,9 @@ test("Home keeps keyboard focus across unmounted rows", async ({ page }) => {
 	await page.keyboard.press("ArrowLeft");
 	await expect(card(99)).toBeFocused();
 	await page.keyboard.press("Home");
+	const recordTile = list.getByRole("button", { name: "Record new", exact: true });
+	await expect(recordTile).toBeFocused();
+	await page.keyboard.press("ArrowRight");
 	await expect(card(1)).toBeFocused();
 	await expect(card(1)).toBeInViewport();
 	await page.keyboard.press("Tab");
@@ -99,13 +102,16 @@ test("Tab reaches the next project even when its row is not mounted", async ({ p
 	const { list, card } = await openLibrary(page);
 	const last = list.getByRole("listitem").last();
 	const boundary = Number(await last.getAttribute("aria-posinset"));
-	const options = list.getByRole("button", { name: `Options for Clip ${boundary}`, exact: true });
+	const options = list.getByRole("button", {
+		name: `Options for Clip ${boundary - 1}`,
+		exact: true,
+	});
 	// Focus an overscanned control without triggering the browser's automatic scroll.
 	await options.evaluate((button) => button.focus({ preventScroll: true }));
-	await expect(card(boundary + 1)).toHaveCount(0);
+	await expect(card(boundary)).toHaveCount(0);
 	await page.keyboard.press("Tab");
-	await expect(card(boundary + 1)).toBeFocused();
-	await expect(card(boundary + 1)).toBeInViewport();
+	await expect(card(boundary)).toBeFocused();
+	await expect(card(boundary)).toBeInViewport();
 	await page.keyboard.press("Shift+Tab");
 	await expect(options).toBeFocused();
 });

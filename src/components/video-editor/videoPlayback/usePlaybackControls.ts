@@ -134,7 +134,11 @@ export function usePlaybackControls(input: usePlaybackControlsInput) {
 			return clipPlaybackRef.current?.isPreviewing ?? false;
 		},
 		previewTimeline: (time) => {
-			if (time !== null && input.suspendRenderingRef.current) return;
+			if (
+				time !== null &&
+				(!previewReady.current || pendingPlay.current || suspendRenderingRef.current)
+			)
+				return;
 			clipPlaybackRef.current?.preview(time);
 		},
 		seekTimeline: (time) => {

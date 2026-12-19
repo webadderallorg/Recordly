@@ -309,7 +309,7 @@ export function SharedRecordings({
 					) : entries.length ? (
 						<ul
 							aria-label={uiText("ui.sharedProjects")}
-							className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] min-[1440px]:grid-cols-4 gap-x-7 gap-y-10 lg:gap-x-9"
+							className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,248px),1fr))] lg:grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] min-[1440px]:grid-cols-4 gap-x-7 gap-y-10 lg:gap-x-9"
 						>
 							{entries.map((entry) => (
 								<Fragment key={entry.path}>

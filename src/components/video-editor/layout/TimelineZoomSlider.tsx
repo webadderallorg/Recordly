@@ -80,7 +80,7 @@ export function TimelineZoomSlider({ zoomPosition, onChange }: Props) {
 	return (
 		<div className="flex shrink-0 items-center gap-2" dir="ltr">
 			<div
-				className="editor-timeline-zoom-slider"
+				className="editor-timeline-zoom-slider rounded-md focus-visible:ring-2 focus-visible:ring-accent"
 				role="slider"
 				tabIndex={disabled ? -1 : 0}
 				aria-disabled={disabled || undefined}
@@ -106,7 +106,7 @@ export function TimelineZoomSlider({ zoomPosition, onChange }: Props) {
 				</div>
 			</div>
 			<span
-				className="grid text-right text-[11px] font-medium tabular-nums text-muted-foreground"
+				className="grid text-right text-xs font-medium tabular-nums text-foreground/70"
 				aria-hidden="true"
 			>
 				<span className="invisible col-start-1 row-start-1">{formatPercent.format(1)}</span>

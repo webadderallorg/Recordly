@@ -101,6 +101,38 @@ it("does not show a recovery warning for a normal project open", async () => {
 	expect(toast.warning).not.toHaveBeenCalled();
 });
 
+it("keeps Home open until the project is applied and the preview is ready", async () => {
+	const applied = Promise.withResolvers<boolean>();
+	const preview = Promise.withResolvers<void>();
+	const showLoading = vi.fn();
+	const waitForPreview = vi.fn(() => preview.promise);
+	const read = vi.fn().mockResolvedValue({ success: true, project: recoveredProject, path });
+	vi.stubGlobal("window", { electronAPI: { openProjectFileAtPath: read } });
+	const closeBrowser = vi.fn();
+	const apply = vi.fn(() => applied.promise);
+	const actions = useProjectOpenActions({
+		project: { setProjectBrowserOpen: closeBrowser },
+		applyLoadedProject: apply,
+		hasUnsavedChanges: false,
+	} as unknown as Parameters<typeof useProjectOpenActions>[0]);
+	commitLayoutEffects();
+
+	const opened = actions.handleOpenProjectFromLibrary(path, undefined, {
+		showLoading,
+		waitForPreview,
+	});
+	await vi.waitFor(() => expect(apply).toHaveBeenCalled());
+	expect(showLoading.mock.invocationCallOrder[0]).toBeLessThan(read.mock.invocationCallOrder[0]);
+	expect(closeBrowser).not.toHaveBeenCalled();
+
+	applied.resolve(true);
+	await vi.waitFor(() => expect(waitForPreview).toHaveBeenCalled());
+	expect(closeBrowser).not.toHaveBeenCalled();
+	preview.resolve();
+	await expect(opened).resolves.toBe(true);
+	expect(closeBrowser).toHaveBeenCalledExactlyOnceWith(false);
+});
+
 it("defers the hidden library refresh until Home is reopened after saving the active project", async () => {
 	vi.stubGlobal("window", {
 		electronAPI: {

@@ -104,7 +104,7 @@ test("a recording finalized from standalone Home reloads directly into the edito
 
 	await page.goto("/?windowType=editor");
 	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
-	await home.getByRole("button", { name: "Record your first video", exact: true }).click();
+	await home.getByRole("button", { name: "Record new", exact: true }).click();
 	await expect(page.locator("html")).toHaveAttribute("data-hud-opened", "true");
 	await expect(page.locator(".editor-inspector")).toHaveCount(0);
 

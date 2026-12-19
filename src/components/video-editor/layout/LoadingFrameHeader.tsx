@@ -16,7 +16,10 @@ export function LoadingFrameHeader({ home = false }: { home?: boolean }) {
 				)}
 			</div>
 			<div aria-hidden="true" className="loading-header-end flex items-center gap-3">
-				<Skeleton className="loading-upgrade rounded-lg" />
+				{home && <span className="home-header-update-slot" />}
+				<Skeleton
+					className={`loading-upgrade rounded-lg${home ? " home-header-upgrade" : ""}`}
+				/>
 				{home ? (
 					<Skeleton className="loading-account rounded-full" />
 				) : (

@@ -11,10 +11,12 @@ export default function EditorWindow({
 	preparedProject,
 	shareAfterOpen,
 	importedMediaPath,
+	onProjectReady,
 }: {
 	preparedProject?: PreparedProject;
 	shareAfterOpen?: string;
 	importedMediaPath?: string;
+	onProjectReady?: (ready: boolean) => void;
 }) {
 	useEffect(() => {
 		loadAllCustomFonts().catch((error) => {
@@ -29,6 +31,7 @@ export default function EditorWindow({
 					preparedProject={preparedProject}
 					shareAfterOpen={shareAfterOpen}
 					importedMediaPath={importedMediaPath}
+					onProjectReady={onProjectReady}
 				/>
 				<ShortcutsConfigDialog />
 			</ShortcutsProvider>

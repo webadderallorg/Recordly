@@ -11,7 +11,9 @@
 	min-width: 0;
 	max-height: 360px;
 	overflow-y: auto;
-	padding-right: 4px;
+	/* Leave space inside the scrollport for selection and focus rings. */
+	padding: 4px;
+	scroll-padding: 4px;
 }
 .card {
 	display: flex;

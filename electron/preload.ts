@@ -572,7 +572,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		return await ipcRenderer.invoke("get-sources", opts);
 	},
 	showRecordingPermissions: () => invokeWithDiagnostics("show-recording-permissions"),
-	showRecordingHud: () => invokeWithDiagnostics("show-recording-hud"),
+	showRecordingHud: (options?: { hideEditor?: boolean }) =>
+		invokeWithDiagnostics("show-recording-hud", options),
 	showOnboardingWindow: (options?: { preview?: boolean }) =>
 		invokeWithDiagnostics("show-onboarding-window", options),
 	...(process.platform === "darwin" || process.platform === "win32"
