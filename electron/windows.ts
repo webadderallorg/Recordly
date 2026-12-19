@@ -21,7 +21,11 @@ import {
 	resizeHudOverlayFallbackBounds,
 	shouldExpandHudOverlayFallback,
 } from "./hudOverlayBounds";
-import { getHudOverlayTaskbarOptions, supportsX11HudWindowDrag } from "./hudOverlayWindowOptions";
+import {
+	getHudOverlayTaskbarOptions,
+	supportsResizableHudOverlay,
+	supportsX11HudWindowDrag,
+} from "./hudOverlayWindowOptions";
 import { startHudPointerRecovery } from "./hudPointerRecovery";
 import { sendNativeHudCaptureExclusions } from "./ipc/recording/nativeCaptureCommand";
 import {
@@ -301,7 +305,20 @@ function applyHudOverlayBounds() {
 	if (!hudOverlayWindow || hudOverlayWindow.isDestroyed()) {
 		return;
 	}
-	hudOverlayWindow.setBounds(getHudOverlayBounds(), false);
+	if (isHudOverlayResizable()) {
+		// Wayland clients cannot shift (x, y) upward to keep the bottom-aligned bar
+		// anchored across height changes; preserve the user/compositor size unless it
+		// exceeds the current work area.
+		const { workArea } = getHudOverlayDisplay();
+		const current = hudOverlayWindow.getBounds();
+		const clampedWidth = Math.min(current.width, workArea.width);
+		const clampedHeight = Math.min(current.height, workArea.height);
+		if (clampedWidth !== current.width || clampedHeight !== current.height) {
+			hudOverlayWindow.setSize(clampedWidth, clampedHeight, false);
+		}
+	} else {
+		hudOverlayWindow.setBounds(getHudOverlayBounds(), false);
+	}
 
 	positionUpdateToastWindow();
 	if (!hudOverlayWindow.isVisible()) {
@@ -418,6 +435,14 @@ ipcMain.on("hud-overlay-set-ignore-mouse", (_event, ignore: boolean) => {
 
 function useX11HudWindowDrag() {
 	return supportsX11HudWindowDrag(
+		process.platform,
+		process.env,
+		app.commandLine.getSwitchValue("ozone-platform"),
+	);
+}
+
+function isHudOverlayResizable() {
+	return supportsResizableHudOverlay(
 		process.platform,
 		process.env,
 		app.commandLine.getSwitchValue("ozone-platform"),
@@ -662,6 +687,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 	hudDragLastCursor = null;
 	hudDragStartBounds = null;
 	const initialBounds = getHudOverlayBounds();
+	const resizableHud = isHudOverlayResizable();
 	let hasShownHudWindow = false;
 
 	const win = new BrowserWindow({
@@ -672,7 +698,10 @@ export function createHudOverlayWindow(): BrowserWindow {
 		frame: false,
 		transparent: true,
 		backgroundColor: "#00000000",
-		resizable: false,
+		// Allow user/compositor resizing on non-X11 Linux (Wayland), where mouse
+		// passthrough and client-side window positioning are unavailable.
+		resizable: resizableHud,
+		...(resizableHud ? { minWidth: 460, minHeight: 110 } : {}),
 		alwaysOnTop: true,
 		// The HUD is Recordly's persistent top-level window, so it owns the
 		// Windows taskbar entry while auxiliary overlays stay hidden there.
