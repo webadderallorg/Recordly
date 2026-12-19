@@ -204,9 +204,12 @@ it("retains a verified plan immediately and during a same-account token refresh"
 	expect(render().status.billing.plan).toBe("pro");
 });
 
-it("keeps the initial Desktop entitlement pending after the free Cloud plan loads", async () => {
+it.each([
+	false,
+	true,
+])("waits for the first sync after an inactive or failed read (failed: %s)", async (failed) => {
 	const grant = { state: "active", installation: "12345678" };
-	const initialRead = deferred<{ state: "inactive" }>();
+	const initialRead = Promise.withResolvers<{ state: "inactive" }>();
 	const initialSync = deferred<typeof grant>();
 	const desktopLicense = vi
 		.fn()
@@ -225,12 +228,46 @@ it("keeps the initial Desktop entitlement pending after the free Cloud plan load
 	expect(pending.status.billing.plan).toBe("free");
 	expect(pending.desktopLicense.loading).toBe(true);
 
-	initialRead.resolve({ state: "inactive" });
+	if (failed) initialRead.reject(new Error("Desktop bridge read failed"));
+	else initialRead.resolve({ state: "inactive" });
 	await flush();
 	expect(desktopLicense).toHaveBeenLastCalledWith(expect.objectContaining({ action: "sync" }));
 	expect(render().desktopLicense.loading).toBe(true);
 
 	initialSync.resolve(grant);
+	await flush();
+	expect(render().desktopLicense).toMatchObject({ loading: false, result: grant });
+});
+
+it("retries an initial sync superseded by an unsuccessful restore without showing Upgrade", async () => {
+	const grant = { state: "active", installation: "12345678" };
+	const initialSync = deferred<typeof grant>();
+	const restore = Promise.withResolvers<never>();
+	const retry = deferred<typeof grant>();
+	const desktopLicense = vi
+		.fn()
+		.mockResolvedValueOnce({ state: "inactive", error: "unavailable" })
+		.mockReturnValueOnce(initialSync.promise)
+		.mockReturnValueOnce(restore.promise)
+		.mockReturnValueOnce(retry.promise);
+	Object.assign(window.electronAPI, { desktopLicense });
+	Object.assign(window, { setInterval, clearInterval });
+
+	render();
+	await flush();
+	expect(desktopLicense).toHaveBeenCalledTimes(2);
+	const pending = render().desktopLicense.run("sync");
+	initialSync.resolve(grant);
+	await flush();
+	expect(render().desktopLicense).toMatchObject({ loading: true, busy: true });
+
+	restore.reject(new Error("Desktop restore failed"));
+	await pending;
+	await flush();
+	expect(desktopLicense).toHaveBeenCalledTimes(4);
+	expect(render().desktopLicense).toMatchObject({ loading: true, busy: false });
+
+	retry.resolve(grant);
 	await flush();
 	expect(render().desktopLicense).toMatchObject({ loading: false, result: grant });
 });
