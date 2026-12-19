@@ -716,7 +716,7 @@ interface Window {
 		setRecordingState: (
 			recording: boolean,
 			startedAtMs?: number,
-			portalMonitor?: boolean,
+			portalFrame?: { width: number; height: number },
 		) => Promise<void>;
 		getCursorTelemetry: (videoPath?: string) => Promise<{
 			success: boolean;

@@ -110,7 +110,10 @@ function queryHyprland(socketPath: string, command: string): Promise<string | nu
 // unavailable, keep physical clicks and avoid guessing from raw touches.
 export function tappingEnabled(reply: string | null) {
 	try {
-		return reply !== null && JSON.parse(reply)?.int === 1;
+		if (reply === null) return false;
+		// Older Hyprland reports this option as an int, 0.57 as a bool.
+		const option = JSON.parse(reply);
+		return option?.int === 1 || option?.bool === true;
 	} catch {
 		return false;
 	}

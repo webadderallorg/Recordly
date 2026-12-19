@@ -272,7 +272,11 @@ it("evaluates simultaneous axis updates at frame boundaries", () => {
 });
 it("keeps physical clicks when tap-to-click is disabled or unknown", () => {
 	expect(tappingEnabled('{"int":1}')).toBe(true);
-	for (const value of ['{"int":0}', "bad", "{}", null]) expect(tappingEnabled(value)).toBe(false);
+	expect(
+		tappingEnabled('{"option": "input:touchpad:tap-to-click", "bool": true, "set": false }'),
+	).toBe(true);
+	for (const value of ['{"int":0}', '{"bool":false}', "bad", "{}", null])
+		expect(tappingEnabled(value)).toBe(false);
 	const events: EvdevPointerEvent[] = [];
 	const decoder = createEvdevPointerDecoder((e) => events.push(e), undefined, false);
 	decoder.updatePoint({ x: 1, y: 1 });

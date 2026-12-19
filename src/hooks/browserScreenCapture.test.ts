@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { acquireBrowserScreenCapture } from "./browserScreenCapture";
+import { acquireBrowserScreenCapture, waitForBrowserCaptureFrame } from "./browserScreenCapture";
 
 describe("browser screen capture fallback", () => {
 	for (const usePortal of [true, false]) {
@@ -92,5 +92,50 @@ describe("browser screen capture fallback", () => {
 			}),
 		).toBe(stream);
 		expect(request.mock.calls).toEqual([[true], [false]]);
+	});
+});
+
+describe("first portal frame", () => {
+	function fakeCapture() {
+		const video = new EventTarget() as EventTarget & {
+			muted: boolean;
+			srcObject: unknown;
+			play: () => Promise<void>;
+		};
+		video.play = () => Promise.resolve();
+		const track = Object.assign(new EventTarget(), { readyState: "live" });
+		vi.stubGlobal("document", { createElement: () => video });
+		vi.stubGlobal(
+			"MediaStream",
+			class {
+				constructor(readonly tracks: unknown[]) {}
+			},
+		);
+		return { video, track: track as unknown as MediaStreamTrack };
+	}
+
+	it("waits while a second system picker is still open", async () => {
+		vi.useFakeTimers();
+		try {
+			const { video, track } = fakeCapture();
+			const frame = waitForBrowserCaptureFrame(track);
+			await vi.advanceTimersByTimeAsync(8000);
+			video.dispatchEvent(new Event("loadeddata"));
+			await expect(frame).resolves.toBe(true);
+		} finally {
+			vi.useRealTimers();
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("fails when the picker is dismissed and the track ends", async () => {
+		const { track } = fakeCapture();
+		try {
+			const frame = waitForBrowserCaptureFrame(track);
+			track.dispatchEvent(new Event("ended"));
+			await expect(frame).resolves.toBe(false);
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 });

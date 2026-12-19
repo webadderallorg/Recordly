@@ -61,3 +61,34 @@ export async function resolveDisplayMediaSource({
 	// A vanished source must never silently become a different window or the whole screen.
 	return source ? { id: source.id, name: source.name } : null;
 }
+
+/**
+ * Electron reports every portal stream as a window, so identify a monitor share
+ * by its first frame: it is exactly one display's size in physical pixels.
+ * A window that size covers that display, so treating it as one is harmless.
+ */
+export function findPortalDisplayForFrame(
+	frame: unknown,
+	displays: ReadonlyArray<{
+		id: number;
+		bounds: { width: number; height: number };
+		scaleFactor: number;
+	}>,
+): string | null {
+	const { width, height } = (frame ?? {}) as { width?: unknown; height?: unknown };
+	if (
+		typeof width !== "number" ||
+		typeof height !== "number" ||
+		!Number.isInteger(width) ||
+		!Number.isInteger(height) ||
+		width <= 0 ||
+		height <= 0
+	)
+		return null;
+	const matches = displays.filter((display) => {
+		const w = Math.round(display.bounds.width * display.scaleFactor);
+		const h = Math.round(display.bounds.height * display.scaleFactor);
+		return (w === width && h === height) || (w === height && h === width);
+	});
+	return matches.length === 1 ? String(matches[0].id) : null;
+}

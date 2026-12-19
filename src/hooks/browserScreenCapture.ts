@@ -7,7 +7,10 @@ export function isCapturePermissionDismissed(error: unknown): boolean {
 	);
 }
 
-const FIRST_PORTAL_FRAME_TIMEOUT_MS = 3000;
+// Without a portal restore token, Chromium opens a second portal session when
+// capture starts, so the system picker can still be waiting for the user here.
+// The track ends if that picker is dismissed; this cap only bounds a stalled stream.
+const FIRST_PORTAL_FRAME_TIMEOUT_MS = 60_000;
 
 export async function waitForBrowserCaptureFrame(track: MediaStreamTrack): Promise<boolean> {
 	if (track.readyState === "ended") return false;

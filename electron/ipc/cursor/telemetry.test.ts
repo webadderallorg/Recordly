@@ -161,8 +161,8 @@ it("normalizes a Linux screen cursor in the selected display's DIP coordinates",
 
 function setPortalDisplayId(id: string | null) {
 	reservePortalPicker(1);
-	beginPortalPicker(1)?.(id);
-	consumePortalPicker(1, true);
+	beginPortalPicker(1)?.(null);
+	consumePortalPicker(1, id);
 }
 it("binds the monitor only to the latest picker for the reserved HUD", () => {
 	try {
@@ -171,14 +171,20 @@ it("binds the monitor only to the latest picker for the reserved HUD", () => {
 		const late = beginPortalPicker(1);
 		beginPortalPicker(1)?.("2");
 		late?.("1");
-		consumePortalPicker(1, true);
+		consumePortalPicker(1, "2");
 		expect(portalMonitorActive).toBe(true);
 		expect(portalDisplayId).toBe("2");
 		late?.("1");
 		expect(portalDisplayId).toBe("2");
 		reservePortalPicker(1);
 		beginPortalPicker(1)?.("3");
-		consumePortalPicker(1, false);
+		consumePortalPicker(1, null);
+		expect(portalMonitorActive).toBe(false);
+		expect(portalDisplayId).toBeNull();
+		// The frame must agree with a display the picker names.
+		reservePortalPicker(1);
+		beginPortalPicker(1)?.("3");
+		consumePortalPicker(1, "2");
 		expect(portalMonitorActive).toBe(false);
 		expect(portalDisplayId).toBeNull();
 	} finally {

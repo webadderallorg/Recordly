@@ -25,6 +25,8 @@ import {
 	setWindowsPendingVideoPath,
 	windowsPendingVideoPath,
 } from "../state";
+import { getScreen } from "../utils";
+import { findPortalDisplayForFrame } from "./sourceMapping";
 
 export function registerRecordingHandlers(
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void,
@@ -108,7 +110,7 @@ export function registerRecordingHandlers(
 	});
 	ipcMain.handle(
 		"set-recording-state",
-		(event, recording: boolean, startedAtMs?: unknown, portalMonitor?: unknown) => {
+		(event, recording: boolean, startedAtMs?: unknown, portalFrame?: unknown) => {
 			if (!isTrustedRenderer(event) || typeof recording !== "boolean")
 				throw new Error("Invalid recording state caller");
 			if (process.platform === "linux") {
@@ -117,7 +119,9 @@ export function registerRecordingHandlers(
 				if (recording)
 					consumePortalPicker(
 						event.sender.id,
-						sessionLock.isOwnedBy(event.sender.id) && portalMonitor === true,
+						sessionLock.isOwnedBy(event.sender.id)
+							? findPortalDisplayForFrame(portalFrame, getScreen().getAllDisplays())
+							: null,
 					);
 				else clearPortalPicker();
 			}
