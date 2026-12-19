@@ -47,6 +47,7 @@ export function SplitPricingModal({
 	const {
 		status,
 		catalog,
+		previewCatalog,
 		catalogLoading,
 		pricingOpen,
 		setPricingOpen,
@@ -65,13 +66,22 @@ export function SplitPricingModal({
 		officialRelease,
 		isMac,
 	} = useBilling();
+	const devCatalog = import.meta.env.DEV ? (catalog ?? previewCatalog) : null;
+	const previewOnly =
+		!officialRelease &&
+		(import.meta.env.VITE_DESKTOP_PRICE_PREVIEW === "true" ||
+			devCatalog?.licensePreviewUsdCents != null);
+	const displayCatalog = catalog ?? (previewOnly ? devCatalog : null);
 	// Offer yearly only once Stripe lists it and the server will check it out at
-	// the displayed price; otherwise the modal stays on monthly as before.
-	const offeredIntervals = getOfferedIntervals(catalog, status?.billing);
+	// the displayed price. A public fallback catalog is for display only.
+	const offeredIntervals = getOfferedIntervals(
+		displayCatalog,
+		catalog ? status?.billing : undefined,
+	);
 	const interval: CloudBillingInterval = offeredIntervals.includes(billingInterval)
 		? billingInterval
 		: (offeredIntervals[0] ?? "monthly");
-	const price = getPlusPrice(catalog, interval);
+	const price = getPlusPrice(displayCatalog, interval);
 	const plus = status?.billing.plan === "pro";
 	const checkoutReady = Boolean(
 		!plus &&
@@ -93,13 +103,12 @@ export function SplitPricingModal({
 	const checkingPricing = Boolean(user && !needsSignIn && pricingLoading);
 	const retryPricing = !(manageSubscription || checkoutReady) || paymentPending;
 	const showSubscriptionPricing = !plus && !manageSubscription;
-	const previewOnly = !officialRelease && import.meta.env.VITE_DESKTOP_PRICE_PREVIEW === "true";
 	const variant = status?.billing.desktopVariant;
-	const testing = Boolean(catalog?.desktopPricingTest || variant);
+	const testing = Boolean(displayCatalog?.desktopPricingTest || variant);
 	const assigned = verifiedDesktopPrice(status?.billing);
 	const desktopCents = testing
 		? assigned
-		: (catalog?.licensePreviewUsdCents ?? DESKTOP_PREVIEW_USD_CENTS);
+		: (displayCatalog?.licensePreviewUsdCents ?? DESKTOP_PREVIEW_USD_CENTS);
 	const eligible = Boolean(
 		variant &&
 			user &&
@@ -117,7 +126,7 @@ export function SplitPricingModal({
 	const licensePreview =
 		(!testing || eligible) &&
 		(officialRelease || previewOnly) &&
-		catalog?.limits &&
+		displayCatalog?.limits &&
 		showSubscriptionPricing &&
 		!paymentPending &&
 		offeredIntervals.length > 0
@@ -184,7 +193,7 @@ export function SplitPricingModal({
 								: t("retryPricing", "Retry loading pricing");
 	const pending = Boolean(busy) || checkingPricing;
 	const hasIntervalPicker = offeredIntervals.length > 1;
-	const yearlySavings = hasIntervalPicker ? getYearlySavingsPercent(catalog) : null;
+	const yearlySavings = hasIntervalPicker ? getYearlySavingsPercent(displayCatalog) : null;
 	const showAction = showSubscriptionPricing || currentPeriodEnd != null || portalAvailable;
 	const heading = useUpgradeHeading(
 		showSubscriptionPricing && (officialRelease || pricingReason !== "commercial")
@@ -272,9 +281,9 @@ export function SplitPricingModal({
 				</Modal.Header>
 			)}
 			<Modal.Body className="flex min-w-0 flex-col gap-3">
-				{licensePreview && catalog ? (
+				{licensePreview && displayCatalog ? (
 					<CloudPlanPicker
-						limits={catalog.limits}
+						limits={displayCatalog.limits}
 						licenseCents={licensePreview}
 						previewOnly={previewOnly}
 						showAutomaticRedaction={isMac}
@@ -295,7 +304,7 @@ export function SplitPricingModal({
 									}
 								: undefined
 						}
-						prices={catalog.prices.filter((entry) =>
+						prices={displayCatalog.prices.filter((entry) =>
 							offeredIntervals.includes(entry.interval),
 						)}
 						value={interval}
