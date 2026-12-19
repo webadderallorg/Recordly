@@ -1,4 +1,10 @@
 import type { AnnotationMotion } from "./annotationMotion";
+import {
+	advanceMaskClock,
+	type MaskClock,
+	type MaskGroup,
+	type MaskTrack,
+} from "./annotations/tracking";
 import { type ClipRegion, getClipSourceStartMs, sortClipRegions } from "./types";
 
 /** Primary footage is a sequence. Source in-points survive every ripple edit. */
@@ -105,9 +111,41 @@ export function retainedMotion(motion: AnnotationMotion | undefined, elapsed: nu
 	};
 }
 
+export type EffectClocks = {
+	motion?: AnnotationMotion;
+	maskTrack?: MaskTrack;
+	maskGroup?: MaskGroup;
+};
+
+export function retainedClocks(
+	{ motion, maskTrack, maskGroup }: EffectClocks,
+	elapsed: number,
+	rate = 1,
+	elapsedForMasks = elapsed,
+) {
+	return {
+		...(motion && { motion: retainedMotion(motion, elapsed, rate) }),
+		...(maskTrack && { maskTrack: advanceMaskClock(maskTrack, elapsedForMasks, rate) }),
+		...(maskGroup && { maskGroup: advanceMaskClock(maskGroup, elapsedForMasks, rate) }),
+	};
+}
+
+function clockContinues(
+	previous: MaskClock | undefined,
+	next: MaskClock | undefined,
+	elapsed: number,
+) {
+	return (
+		!next ||
+		(previous &&
+			previous.rate === next.rate &&
+			Math.abs(previous.offsetMs + elapsed * previous.rate - next.offsetMs) < 1e-7)
+	);
+}
+
 /** Map the retained footage covered by each connected effect through a sequence edit. */
 export function rippleRegions<
-	T extends { id?: string; startMs: number; endMs: number; motion?: AnnotationMotion },
+	T extends { id?: string; startMs: number; endMs: number } & EffectClocks,
 >(regions: T[], before: ClipRegion[], after: ClipRegion[]): T[] {
 	const byId = new Map(after.map((clip) => [clip.id, clip]));
 	const usedIds = new Set(regions.flatMap((region) => (region.id ? [region.id] : [])));
@@ -123,12 +161,23 @@ export function rippleRegions<
 			if (end <= start) return [];
 			const startMs = mapWithinClip(start, clip, next);
 			const endMs = mapWithinClip(end, clip, next);
-			const motion = retainedMotion(
-				region.motion,
+			// Anchor masks to the source frame at the rounded timeline in-point.
+			const oldSpeed = safeSpeed(clip);
+			const newSpeed = safeSpeed(next);
+			const elapsedForMasks =
+				clip.startMs -
+				region.startMs +
+				(getClipSourceStartMs(next) -
+					getClipSourceStartMs(clip) +
+					(startMs - next.startMs) * newSpeed) /
+					oldSpeed;
+			const clocks = retainedClocks(
+				region,
 				start - region.startMs,
-				safeSpeed(next) / safeSpeed(clip),
+				newSpeed / oldSpeed,
+				elapsedForMasks,
 			);
-			return endMs > startMs ? [{ startMs, endMs, ...(motion && { motion }) }] : [];
+			return endMs > startMs ? [{ startMs, endMs, ...clocks }] : [];
 		});
 		if (retainedSpans.length === 0) return [];
 		// Keep disconnected footage disconnected: a bounding span would apply the
@@ -146,21 +195,35 @@ export function rippleRegions<
 						region.motion.keys[region.motion.keys.length - 1].atMs,
 						(previous.motion?.offsetMs ?? 0) + (span.startMs - previous.startMs) * rate,
 					) === (span.motion?.offsetMs ?? 0));
-			if (previous && span.startMs <= previous.endMs && continuous) {
+			const elapsed = previous ? span.startMs - previous.startMs : 0;
+			if (
+				previous &&
+				span.startMs <= previous.endMs &&
+				continuous &&
+				clockContinues(previous.maskTrack, span.maskTrack, elapsed) &&
+				clockContinues(previous.maskGroup, span.maskGroup, elapsed)
+			) {
 				previous.endMs = Math.max(previous.endMs, span.endMs);
 			} else {
 				merged.push({ ...span });
 			}
 		}
 		let part = 1;
-		return merged.map((span, index) => {
-			if (index === 0 || !region.id) return { ...region, ...span };
-			let id: string;
-			do {
-				id = `${region.id}-part-${part++}`;
-			} while (usedIds.has(id));
-			usedIds.add(id);
-			return { ...region, ...span, id };
-		});
+		return merged
+			.filter(({ maskGroup, startMs, endMs }) => {
+				if (!maskGroup) return true;
+				const { offsetMs, rate, areas } = maskGroup;
+				const end = offsetMs + (endMs - startMs) * rate;
+				return areas.some((area) => area.endMs >= offsetMs && area.startMs <= end);
+			})
+			.map((span, index) => {
+				if (index === 0 || !region.id) return { ...region, ...span };
+				let id: string;
+				do {
+					id = `${region.id}-part-${part++}`;
+				} while (usedIds.has(id));
+				usedIds.add(id);
+				return { ...region, ...span, id };
+			});
 	});
 }

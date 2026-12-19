@@ -90,6 +90,16 @@
 	"cropsw": "Resize crop: bottom left",
 	"cropse": "Resize crop: bottom right",
 	"splitClip": "Split Clip",
+	"redact": "Redact",
+	"autoMask": {
+		"description": "Recordly can scan and apply masks to sensitive information in your recordings. Accuracy is not 100%",
+		"empty": "No sensitive info was detected.",
+		"scanPending": "Scanning...",
+		"upgrade": "Upgrade to automatically redact sensitive data"
+	},
+	"maskPicker": {
+		"clear": "Clear"
+	},
 	"spaceKey": "Space",
 	"scrollKey": "Scroll",
 	"changeShortcut": "Change {{action}} shortcut, currently {{binding}}",
@@ -161,6 +171,7 @@
 	"editAnnotationText": "Edit annotation text",
 	"textAnnotation": "Text annotation",
 	"deleteMask": "Delete mask",
+	"clearAllMasks": "Clear all masks",
 	"captionModelDownloadFailed": "Failed to download caption model",
 	"captionModelDeleted": "Caption model removed",
 	"captionModelDeleteFailed": "Could not remove caption model",

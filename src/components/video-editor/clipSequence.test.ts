@@ -181,3 +181,27 @@ it("reveals footage on a clip's left edge without changing sequence order", () =
 		{ startMs: 5200, endMs: 5600 },
 	]);
 });
+
+it("merges contiguous tracked spans only when mask sample time and rate agree", () => {
+	const mask = {
+		id: "mask",
+		startMs: 0,
+		endMs: 6000,
+		maskTrack: {
+			offsetMs: 100,
+			rate: 2,
+			keys: [{ atMs: 0, dx: 0, dy: 0, width: 10, height: 10 }],
+		},
+	};
+	expect(rippleRegions([mask], clips, clips)).toEqual([mask]);
+	const cut = closeClipGaps([{ ...clips[0], endMs: 2400 }, clips[1]]);
+	expect(rippleRegions([mask], clips, cut)).toMatchObject([
+		{ startMs: 0, endMs: 2400, maskTrack: { offsetMs: 100, rate: 2 } },
+		{ startMs: 2400, endMs: 5600, maskTrack: { offsetMs: 5700, rate: 2 } },
+	]);
+	const fast = closeClipGaps([clips[0], { ...clips[1], speed: 2, endMs: 4400 }]);
+	expect(rippleRegions([mask], clips, fast)).toMatchObject([
+		{ startMs: 0, endMs: 2800, maskTrack: { offsetMs: 100, rate: 2 } },
+		{ startMs: 2800, endMs: 4400, maskTrack: { offsetMs: 5700, rate: 4 } },
+	]);
+});
