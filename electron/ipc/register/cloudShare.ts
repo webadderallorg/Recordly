@@ -26,13 +26,31 @@ type ActiveUpload = {
 	token: string;
 	finishing?: boolean;
 	growing?: ReturnType<typeof startGrowingShareUpload>;
+	/** Restart the stall timer once the finished file is uploading. */
+	keepAlive?: () => void;
 };
+const EXPORT_LIFETIME_MS = 12 * 60 * 60 * 1000;
+const UPLOAD_STALL_MS = 30 * 60 * 1000;
 const activeUploads = new Map<string, ActiveUpload>();
 
 /** Attach before any awaited file/network work, including finished-file uploads. */
 function trackUploadLifetime(uploadId: string, upload: ActiveUpload, sender: Electron.WebContents) {
-	const timeout = setTimeout(() => upload.controller.abort(), 30 * 60 * 1000);
-	timeout.unref();
+	// Long exports and slow connections are healthy: only abort an upload that has
+	// stopped making progress, never one that has merely been running for a while.
+	let timeout: ReturnType<typeof setTimeout> | undefined;
+	const arm = (delayMs: number) => {
+		clearTimeout(timeout);
+		if (upload.controller.signal.aborted) return;
+		timeout = setTimeout(
+			() => upload.controller.abort(new Error("The upload stalled. Try sharing again.")),
+			delayMs,
+		);
+		timeout.unref();
+	};
+	upload.keepAlive = () => {
+		if (upload.finishing) arm(UPLOAD_STALL_MS);
+	};
+	arm(upload.finishing ? UPLOAD_STALL_MS : EXPORT_LIFETIME_MS);
 	const destroyed = () => upload.controller.abort();
 	sender.once("destroyed", destroyed);
 	upload.controller.signal.addEventListener(
@@ -141,6 +159,7 @@ export function registerCloudShareHandlers() {
 					getToken: () => upload.token,
 					signal: upload.controller.signal,
 					onProgress: (uploadedBytes, totalBytes) => {
+						upload.keepAlive?.();
 						if (!event.sender.isDestroyed())
 							event.sender.send("cloud-share-progress", {
 								uploadId,
@@ -291,7 +310,8 @@ export function registerCloudShareHandlers() {
 				activeUpload.finishing = true;
 				const controller = activeUpload.controller;
 				activeUploads.set(uploadId, activeUpload);
-				if (!existing) trackUploadLifetime(uploadId, activeUpload, event.sender);
+				if (existing) existing.keepAlive?.();
+				else trackUploadLifetime(uploadId, activeUpload, event.sender);
 				const getToken = () => activeUpload!.token;
 				operation.step("read-export");
 				if (typeof input?.filePath !== "string" || input.filePath.trim().length === 0) {
@@ -374,6 +394,7 @@ export function registerCloudShareHandlers() {
 				}
 				const contentType = contentTypeFor(resolvedPath);
 				const sendProgress = (uploadedBytes: number) => {
+					activeUpload?.keepAlive?.();
 					if (event.sender.isDestroyed()) return;
 					event.sender.send("cloud-share-progress", {
 						uploadId,

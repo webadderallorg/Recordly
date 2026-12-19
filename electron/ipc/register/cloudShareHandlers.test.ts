@@ -464,6 +464,22 @@ describe("cloud share IPC lifecycle", () => {
 		expect(await pending).toMatchObject({ success: true });
 	});
 
+	it("keeps a share alive when its export runs longer than 30 minutes", async () => {
+		const remote = server();
+		const id = uploadId();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			await begin(id);
+			vi.advanceTimersByTime(31 * 60 * 1000);
+		} finally {
+			vi.useRealTimers();
+		}
+		expect(await finish(id)).toMatchObject({ success: true });
+		expect(remote.requests.some((request) => request.path.includes("/api/delete/"))).toBe(
+			false,
+		);
+	});
+
 	it("cancels and deletes a reservation before the export produces a final result", async () => {
 		const remote = server();
 		const id = uploadId();

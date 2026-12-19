@@ -9,7 +9,16 @@ import { ensureSchema } from "./schema.js";
 export default {
 	async fetch(request, env, ctx) {
 		try {
-			return await handleRequest(request, env, ctx);
+			const handled = handleRequest(request, env, ctx);
+			// A client disconnect can cancel the request before finally blocks run,
+			// leaking recording locks. Keep it alive long enough to release them.
+			ctx?.waitUntil?.(
+				handled.then(
+					() => undefined,
+					() => undefined,
+				),
+			);
+			return await handled;
 		} catch (e) {
 			if (e.message === "BODY_TOO_LARGE")
 				return errorResponse("Request body is too large", 413);

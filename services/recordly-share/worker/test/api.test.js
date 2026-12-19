@@ -940,6 +940,35 @@ it("keeps an old live lock exclusive and recovers an orphan only by its exact ob
 			.bind(code)
 			.first(),
 	).toBeNull();
+	// Each blocked contender waits for a release before reporting busy.
+}, 20_000);
+
+it("waits for a disconnected request to release its lock instead of failing the retry", async () => {
+	const code = crypto.randomUUID();
+	let entered;
+	const started = new Promise((resolve) => {
+		entered = resolve;
+	});
+	const running = withRecordingLock(env, code, async () => {
+		entered();
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		return new Response("first");
+	});
+	await started;
+	const retry = await withRecordingLock(env, code, async () => new Response("retried"));
+	expect(retry.status).toBe(200);
+	expect(await retry.text()).toBe("retried");
+	await running;
+});
+
+it("keeps request work alive past a client disconnect so locks are released", async () => {
+	const waitUntil = vi.fn();
+	const response = await worker.fetch(new Request("https://share.test/terms"), env, {
+		waitUntil,
+	});
+	await response.arrayBuffer();
+	expect(waitUntil).toHaveBeenCalledOnce();
+	await expect(waitUntil.mock.calls[0][0]).resolves.toBeUndefined();
 });
 
 describe("report IP cleanup", () => {
