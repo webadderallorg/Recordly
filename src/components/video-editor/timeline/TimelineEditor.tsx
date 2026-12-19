@@ -41,6 +41,7 @@ export interface TimelineEditorProps {
 	currentTime: number;
 	playheadTime?: number;
 	onSeek?: (time: number) => void;
+	onHoverSeek?: (time: number | null) => void;
 	cursorTelemetry?: CursorTelemetryPoint[];
 	zoomRegions: ZoomRegion[];
 	onZoomAdded: (span: Span) => void;
@@ -129,6 +130,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			currentTime,
 			playheadTime,
 			onSeek,
+			onHoverSeek,
 			cursorTelemetry = [],
 			zoomRegions,
 			zoomPresentationOptions,
@@ -351,7 +353,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			handleItemSpanChange,
 			canPlaceZoomAtMs,
 			addZoomAtMs,
-			handleSuggestZooms,
+			onApplyAutoZooms,
 			canPlaceCaptionAtMs,
 			addCaptionAtMs,
 			resolveCaptionSpanAtMs,
@@ -630,11 +632,8 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 							videoDurationMs={totalMs}
 							currentTimeMs={currentTimeMs}
 							onSeek={onSeek}
-							onApplyAutoZooms={
-								onZoomSuggested && autoZoomTelemetry.length >= 2
-									? handleSuggestZooms
-									: undefined
-							}
+							onHoverSeek={onHoverSeek}
+							onApplyAutoZooms={onApplyAutoZooms}
 							onAddZoomAtMs={addZoomAtMs}
 							canPlaceZoomAtMs={canPlaceZoomAtMs}
 							onAddCaptionAtMs={addCaptionAtMs}

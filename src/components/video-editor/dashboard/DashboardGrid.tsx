@@ -1,14 +1,12 @@
-import { useEffect, useReducer, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { LocalizedError } from "@/components/feedback/LocalizedError";
 import { Button } from "@/components/ui/button";
 import { Cloud, ImageSquare } from "@/components/ui/icons";
+import { VirtualGrid } from "@/components/ui/virtual-grid";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { CLOUD_SHARE_ENDPOINT } from "../cloud/endpoint";
-import {
-	getProjectShareLookup,
-	subscribeDeletedProjectShareLinks,
-} from "../cloud/projectShareLinks";
+import { getProjectShareLookup, subscribeProjectShareChanges } from "../cloud/projectShareLinks";
 import { SharedRecordings } from "../cloud/SharedRecordings";
 import { errorSourceName, projectLoadError } from "../project/projectLoadError";
 import { useScrollFade } from "../settings/useScrollFade";
@@ -22,7 +20,43 @@ import type { DashboardProps } from "./types";
 
 import type { DashboardModel } from "./useDashboardModel";
 
+function useProjectShares(enabled: boolean, accountId?: string) {
+	const [snapshot, setSnapshot] = useState<{
+		accountId?: string;
+		lookup: ReturnType<typeof getProjectShareLookup>;
+	}>();
+	// Home keeps rendering while a project opens. A synchronous settings call
+	// at that point can stall the renderer behind media work in Electron.
+	useLayoutEffect(() => {
+		if (!enabled) return;
+		let retry: ReturnType<typeof setTimeout> | undefined;
+		let delay = 1000;
+		const refresh = () => {
+			clearTimeout(retry);
+			const lookup = getProjectShareLookup(accountId);
+			setSnapshot({ accountId, lookup });
+			if (lookup) {
+				delay = 1000;
+				return;
+			}
+			retry = setTimeout(refresh, delay);
+			delay = Math.min(delay * 2, 30000);
+		};
+		refresh();
+		const unsubscribe = subscribeProjectShareChanges(refresh);
+		return () => {
+			clearTimeout(retry);
+			unsubscribe();
+		};
+	}, [enabled, accountId]);
+	return enabled && snapshot?.accountId === accountId ? snapshot?.lookup : undefined;
+}
+
+const projectKey = (entry: DashboardModel["visible"][number]) => entry.path;
+const estimateCardHeight = (width: number) => width * 0.75 + 62;
+
 export function DashboardGrid({
+	open,
 	onImportFile,
 	initialLibraryLoading,
 	loading,
@@ -66,6 +100,7 @@ export function DashboardGrid({
 	deleteEntries,
 }: Pick<
 	DashboardProps & DashboardModel,
+	| "open"
 	| "loading"
 	| "initialLibraryLoading"
 	| "libraryError"
@@ -111,17 +146,16 @@ export function DashboardGrid({
 	const { t: uiText } = useUiLocale();
 	const scrollRef = useRef<HTMLElement>(null);
 	const scrollFade = useScrollFade(scrollRef, section);
-	const [, refreshShares] = useReducer((revision: number) => revision + 1, 0);
-	useEffect(() => subscribeDeletedProjectShareLinks(refreshShares), []);
 	const showLibrarySkeleton = isRaw ? rawLoading && !visible.length : initialLibraryLoading;
-	const getShare =
-		!isRaw &&
-		section !== "settings" &&
-		section !== "shared" &&
-		!showLibrarySkeleton &&
-		visible.length
-			? getProjectShareLookup(accountId)
-			: undefined;
+	const getShare = useProjectShares(
+		open &&
+			!isRaw &&
+			section !== "settings" &&
+			section !== "shared" &&
+			!showLibrarySkeleton &&
+			visible.length > 0,
+		accountId,
+	);
 	return (
 		<>
 			<main
@@ -217,9 +251,6 @@ export function DashboardGrid({
 							onViewAll={() => setSection("shared")}
 						/>
 					)}
-				{section === "projects" && !hasActiveFilters && (
-					<h2 className="mb-4 text-lg font-medium text-foreground">{uiText("ui.all")}</h2>
-				)}
 				{section === "settings" ? (
 					<DashboardSettings
 						key={settingsRequest}
@@ -255,14 +286,18 @@ export function DashboardGrid({
 				) : showLibrarySkeleton ? (
 					<LibrarySkeleton />
 				) : visible.length ? (
-					<ul
-						aria-label={isRaw ? uiText("ui.rawFiles") : uiText("ui.yourProjects")}
-						className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] min-[1440px]:grid-cols-4 gap-x-7 gap-y-10 pt-2 lg:gap-x-9"
-					>
-						{visible.map((entry) => (
+					<VirtualGrid
+						items={visible}
+						getKey={projectKey}
+						estimateItemHeight={estimateCardHeight}
+						scrollRef={scrollRef}
+						label={isRaw ? uiText("ui.rawFiles") : uiText("ui.yourProjects")}
+						gridClassName="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] min-[1440px]:grid-cols-4 gap-x-7 gap-y-10 lg:gap-x-9"
+						renderItem={(entry, itemProps) => (
 							<ProjectCard
 								key={entry.path}
-								share={getShare?.(entry.path)}
+								itemProps={itemProps}
+								share={getShare ? getShare(entry.path) : null}
 								onDelete={() => void deleteEntries([entry.path])}
 								{...{
 									accountLabel,
@@ -280,8 +315,8 @@ export function DashboardGrid({
 									assignFolder,
 								}}
 							/>
-						))}
-					</ul>
+						)}
+					/>
 				) : (isRaw ? rawError : error || libraryError) ? null : (
 					<div className="flex min-h-64 flex-col items-center justify-center gap-3 py-8 text-center text-sm text-muted-foreground">
 						<ImageSquare

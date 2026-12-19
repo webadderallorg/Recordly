@@ -6,11 +6,13 @@ export function LoadingTransition({
 	loading,
 	fallback,
 	children,
+	deferContent = false,
 	className = "",
 }: {
 	loading: boolean;
 	fallback: ReactNode;
 	children: ReactNode;
+	deferContent?: boolean;
 	className?: string;
 }) {
 	const [retainingPlaceholder, setRetainingPlaceholder] = useState(loading);
@@ -24,7 +26,7 @@ export function LoadingTransition({
 	}, [loading]);
 	return (
 		<div className={`loading-transition ${className}`} data-loading={loading}>
-			{!loading && (
+			{!loading && !deferContent && (
 				<div className={retainingPlaceholder ? "loading-content-enter" : undefined}>
 					{children}
 				</div>

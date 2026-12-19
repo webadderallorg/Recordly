@@ -17,9 +17,15 @@
         }).catch(() => { /* Startup can continue without native window chrome details. */ });
       } catch { /* Renderer-only previews have no native window controls. */ }
       if (windowType === "editor") {
+        document.documentElement.dataset.hasMcp = String(!!window.electronAPI?.agentSettings);
         let startupView = new URLSearchParams(location.search).get("startupView");
-        try { startupView = window.electronAPI?.getEditorStartupView?.() || startupView; }
-        catch { /* Fall back to the explicit destination if the bridge is unavailable. */ }
+        try {
+          const nativeView = window.electronAPI?.getEditorStartupView?.();
+          if (nativeView) startupView = nativeView;
+          // The local HUD marker only picks the wireframe, never a document route:
+          // an existing recording or project still needs its editor restored.
+          document.documentElement.dataset.emptyEditorSession = String(nativeView === "home");
+        } catch { /* Fall back to the explicit destination if the bridge is unavailable. */ }
         try { if (localStorage.getItem("recordly.open-dashboard")) startupView = "home"; }
         catch { /* Home metadata can still be resolved through the desktop bridge. */ }
         document.documentElement.dataset.startupView = startupView === "home" ? "home" : "editor";
@@ -57,75 +63,77 @@
       .boot-header-start, .boot-header-end { display: flex; align-items: center; gap: 12px; }
       .boot-header-start { min-width: 0; overflow: hidden; }
       html[data-native-traffic-lights="true"] :is(.boot-header-start, .loading-frame-start) { padding-left: 76px; }
-      .boot-header-start i:first-child { width: 80px; height: 36px; }
-      .boot-header-start i:nth-child(2) { width: 112px; height: 16px; }
-      .boot-header-start i:nth-child(3) { width: 64px; height: 32px; }
-      .boot-header-end i { width: 112px; height: 36px; }
-      .boot-header-end .boot-history { width: 76px; }
-      .boot-header-end i:last-child { width: 36px; height: 36px; border-radius: 50%; }
+      .loading-home-button { width: 80px; height: 36px; }
+      .loading-title { width: 112px; height: 16px; }
+      .boot-shell .loading-title { flex-shrink: 1; }
+      .loading-mcp { width: 160px; height: 36px; }
+      html:not([data-has-mcp="true"]) .boot-shell .loading-mcp { display: none; }
+      .loading-upgrade { width: 76px; height: 36px; }
+      .loading-history { width: 76px; height: 36px; }
+      .loading-feedback, .loading-account { width: 36px; height: 36px; }
+      .loading-publish { width: 104px; height: 36px; }
+      .boot-shell .loading-account { border-radius: 50%; }
+      @media (max-width: 892px) {
+        .loading-home-button { width: 36px; }
+        .loading-workspace .loading-mcp { width: 100px; }
+        .loading-workspace .loading-header-end { gap: 4px; }
+      }
       .boot-body { display: flex; flex: 1; min-height: 0; padding-top: 12px; }
       .boot-rail { width: 64px; flex-shrink: 0; display: flex; align-items: center; flex-direction: column; gap: 8px; padding: 10px 0; }
       .boot-rail i { width: 40px; height: 40px; }
       @media (min-width: 768px) { .boot-rail i { width: 36px; height: 36px; } }
-      .boot-settings { width: 320px; flex-shrink: 0; margin: 0 8px 12px 0; display: flex; flex-direction: column; border-radius: 24px; background: var(--boot-surface); box-shadow: 0 1px 3px #0001; overflow: hidden; }
+      .boot-rail i:nth-last-child(2) { margin-top: auto; margin-bottom: 9px; }
+      .boot-settings { width: 320px; flex-shrink: 0; margin-right: 12px; display: flex; flex-direction: column; border-radius: 24px; background: var(--boot-surface); box-shadow: 0 1px 3px #0001; overflow: hidden; }
       .boot-settings-header { height: 56px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; }
       .boot-settings-header i:first-child { width: 64px; height: 16px; }
       .boot-settings-header i:last-child { width: 80px; height: 20px; border-radius: 24px; }
       .boot-settings-body { padding: 4px 20px 24px; }
-      .boot-settings-body > i { height: 32px; }
-      .boot-background-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 20px; }
-      .boot-background-tabs i { height: 32px; border-radius: 24px; }
-      .boot-swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 16px; }
+      .boot-background-tabs { display: grid; grid-template-columns: 36px repeat(4, 1fr); gap: 8px; }
+      .boot-background-tabs i { height: 32px; }
+      .boot-swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 16px 0 24px; padding: 4px 0; }
       .boot-swatches i { aspect-ratio: 4/3; border-radius: 6px; }
-      .boot-settings-body > .boot-frame-heading { margin-top: 20px; }
-      .boot-setting-slider { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+      .boot-setting-slider { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
       .boot-setting-slider i:first-child { height: 12px; width: 80px; }
-      .boot-setting-slider i:last-child { height: 20px; border-radius: 24px; }
+      .boot-setting-slider i:last-child { height: 6px; margin-block: 7px; border-radius: 24px; }
       .boot-preview { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
       .boot-preview-tools { height: 40px; display: flex; align-items: center; justify-content: center; gap: 12px; flex-shrink: 0; }
       .boot-preview-tools i { width: 64px; height: 28px; }
       .boot-canvas { display: flex; flex: 1; min-height: 0; padding: 12px 16px; }
       .boot-canvas i { width: 100%; flex: 1; border-radius: 12px; }
-      .boot-playback { height: 56px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px; }
-      .boot-playback i:first-child { width: 96px; height: 32px; }
-      .boot-playback i:nth-child(2) { width: 160px; height: 36px; border-radius: 24px; }
-      .boot-playback i:last-child { width: 32px; height: 32px; }
-      .boot-timeline { height: clamp(188px, calc(22% - 4.32px), 288px); flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; padding: 8px 16px 16px; }
-      .boot-timeline i { height: 28px; width: 256px; }
-      .boot-timeline i:nth-child(2) { height: 12px; width: 100%; }
-      .boot-timeline i:nth-child(3) { height: 54px; width: 80%; }
-      .boot-timeline i:nth-child(4) { height: 24px; width: 33%; }
+      .boot-timeline { height: clamp(188px, calc(22% - 4.32px), 288px); flex-shrink: 0; padding: 8px 16px 16px; }
+      .loading-track { position: relative; height: 100%; margin-inline: 12px; }
+      .loading-track-ruler { height: 8px; }
+      .loading-track-clip { margin-top: 26px; height: 54px; }
+      .loading-track .loading-track-head { position: absolute; top: -3px; left: -8px; width: 16px; height: 16px; }
+      .loading-track .loading-track-line { position: absolute; inset: 10px auto 0 0; width: 2px; }
       .boot-home-body { display: flex; flex: 1; min-height: 0; }
       .boot-home-sidebar { width: 192px; flex-shrink: 0; display: flex; flex-direction: column; padding: 12px 16px 20px; }
       .boot-home-sidebar > i:first-child { height: 40px; margin-bottom: 20px; }
       .boot-home-nav { display: flex; flex-direction: column; gap: 4px; }
       .boot-home-nav i { height: 40px; }
-      .boot-home-folders { display: flex; flex-direction: column; gap: 16px; margin-top: 36px; }
-      .boot-home-folders i { height: 24px; }
-      .boot-home-folders i:first-child { width: 80px; height: 16px; }
-      .boot-home-sidebar > i:nth-last-child(2) { height: 88px; margin-top: auto; }
+      .boot-home-folders { display: flex; align-items: center; justify-content: space-between; margin: 36px 0 8px; padding-left: 12px; }
+      .boot-home-folders i:first-child { width: 64px; height: 16px; }
+      .boot-home-folders i:last-child { width: 28px; height: 28px; }
+      .boot-home-sidebar > i:nth-last-child(2) { height: 40px; margin-top: auto; }
       .boot-home-sidebar > i:last-child { height: 40px; margin-top: 4px; }
-      .boot-home-panel { flex: 1; min-width: 0; margin: 12px 12px 12px 0; padding: 0 28px; border-radius: 24px; background: var(--boot-surface); box-shadow: 0 1px 3px #0001; overflow: hidden; }
-      .boot-home-heading { display: flex; align-items: baseline; gap: 12px; padding-top: 28px; }
-      .boot-home-heading i:first-child { width: 144px; height: 28px; }
-      .boot-home-heading i:last-child { width: 80px; height: 16px; }
-      .boot-home-toolbar { display: flex; gap: 20px; padding: 16px 0 20px; }
-      .boot-home-toolbar i:first-child { flex: 1; height: 44px; }
-      .boot-home-toolbar i:last-child { width: 96px; height: 40px; }
-      .boot-home-filters { display: flex; gap: 8px; padding-bottom: 28px; }
-      .boot-home-filters i { width: 112px; height: 28px; }
-      .boot-home-filters i:first-child { width: 80px; }
-      .boot-home-filters i:last-child { width: 80px; margin-left: auto; }
-      .boot-home-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,280px),1fr)); gap: 40px 28px; padding-top: 8px; }
+      .boot-home-panel { flex: 1; min-width: 0; margin: 12px 12px 12px 0; border-radius: 24px; background: var(--boot-surface); box-shadow: 0 1px 3px #0001; overflow: hidden; }
+      .boot-home-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 28px 20px; }
+      .boot-home-heading { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+      .boot-home-heading i:first-child { width: 128px; height: 28px; flex-shrink: 1; }
+      .boot-home-heading i:last-child { width: 64px; height: 16px; }
+      .boot-home-actions { display: flex; gap: 4px; }
+      .boot-home-actions i { width: 36px; height: 36px; }
+      .boot-home-actions i:last-child { width: 96px; margin-left: 8px; }
+      .boot-home-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,280px),1fr)); gap: 40px 28px; padding: 8px 28px 0; }
       .boot-home-grid > div { display: flex; flex-direction: column; }
       .boot-home-grid i:first-child { aspect-ratio: 4/3; border-radius: 12px; }
       .boot-home-grid i:nth-child(2) { width: 75%; height: 20px; margin-top: 12px; }
       .boot-home-grid i:nth-child(3) { width: 50%; height: 24px; margin-top: 6px; border-radius: 24px; }
-      @media (min-width: 1024px) { .boot-home-sidebar { width: 224px; } .boot-home-panel { padding: 0 40px; } .boot-home-grid { column-gap: 36px; } }
+      @media (min-width: 1024px) { .boot-home-sidebar { width: 224px; } .boot-home-toolbar, .boot-home-grid { padding-inline: 40px; } .boot-home-grid { column-gap: 36px; } }
       @media (min-width: 1440px) { .boot-home-grid { grid-template-columns: repeat(4,minmax(0,1fr)); } }
 
       /* Shared geometry keeps the pre-JavaScript and React placeholders aligned. */
-      .loading-preview { container-type: inline-size; }
+      .loading-workspace { container-type: inline-size; }
       .loading-preview-stage { position: relative; container-type: size; display: flex; align-items: center; justify-content: center; flex: 1; min-width: 0; min-height: 0; }
       .loading-preview-stage .loading-preview-frame { width: min(100cqw, calc(100cqh * 16 / 9)); height: min(100cqh, calc(100cqw * 9 / 16)); max-width: 100%; flex: none; }
       .loading-recordly-mark { position: absolute; inset: 0; margin: auto; width: min(64px, 20cqw, 40cqh); height: min(64px, 20cqw, 40cqh); background: var(--foreground, #252527); mask: url('/app-icons/recordly-mark.svg') center / contain no-repeat; -webkit-mask: url('/app-icons/recordly-mark.svg') center / contain no-repeat; animation: loading-recordly-rotate 2.4s linear infinite; pointer-events: none; }
@@ -134,7 +142,7 @@
       @media (prefers-reduced-motion: reduce) { .loading-recordly-mark { animation: none; } }
       .loading-playback { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; min-height: 56px; flex-shrink: 0; padding: 0 16px; }
       .loading-playback-tools, .loading-playback-center { width: 192px; height: 36px; }
-      .loading-playback-volume { width: 36px; height: 36px; justify-self: end; }
+      .loading-playback-volume { width: 152px; height: 36px; justify-self: end; }
       .loading-playback-center { border-radius: 24px; }
       @container (max-width: 760px) {
         .loading-playback { grid-template-columns: auto minmax(max-content, 1fr) auto; }
@@ -146,29 +154,35 @@
         .loading-playback-center { width: 168px; }
         .loading-playback-volume { width: 28px; height: 28px; }
       }
-      .boot-home-section-title { width: 32px; height: 28px; margin-bottom: 16px; }
     </style>
   </head>
   <body>
     <div id="root">
-      <div class="boot-shell boot-editor" role="status" aria-label="Loading editor" aria-busy="true">
-        <div class="boot-header" aria-hidden="true"><div class="boot-header-start"><i></i><i></i><i></i></div><div class="boot-header-end"><i></i><i class="boot-history"></i><i></i></div></div>
-        <div class="boot-body" aria-hidden="true">
-          <div class="boot-rail"><i></i><i></i><i></i><i></i></div>
-          <div class="boot-settings"><div class="boot-settings-header"><i></i><i></i></div><div class="boot-settings-body"><i></i><div class="boot-background-tabs"><i></i><i></i><i></i><i></i></div><div class="boot-swatches"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><i class="boot-frame-heading"></i><div class="boot-setting-slider"><i></i><i></i></div><div class="boot-setting-slider"><i></i><i></i></div><div class="boot-setting-slider"><i></i><i></i></div></div></div>
-          <div class="boot-preview loading-preview"><div class="boot-preview-tools"><i></i><i></i></div><div class="boot-canvas"><div class="loading-preview-stage"><i class="loading-preview-frame"></i><span class="loading-recordly-mark"></span></div></div><div class="loading-playback"><i class="loading-playback-tools"></i><i class="loading-playback-center"></i><i class="loading-playback-volume"></i></div></div>
+      <div class="boot-shell boot-editor loading-workspace" role="status" aria-label="Loading editor" aria-busy="true">
+        <div class="boot-header" aria-hidden="true">
+          <div class="boot-header-start"><i class="loading-home-button"></i><i class="loading-title"></i><i class="loading-mcp"></i></div>
+          <div class="boot-header-end loading-header-end"><i class="loading-upgrade"></i><i class="loading-history"></i><i class="loading-feedback"></i><i class="loading-publish"></i></div>
         </div>
-        <div class="boot-timeline" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <div class="boot-body" aria-hidden="true">
+          <div class="boot-preview"><div class="boot-preview-tools"><i></i><i></i></div><div class="boot-canvas"><div class="loading-preview-stage"><i class="loading-preview-frame"></i><span class="loading-recordly-mark"></span></div></div></div>
+          <div class="boot-rail"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="boot-settings"><div class="boot-settings-header"><i></i><i></i></div><div class="boot-settings-body"><div class="boot-background-tabs"><i></i><i></i><i></i><i></i><i></i></div><div class="boot-swatches"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="boot-setting-slider"><i></i><i></i></div><div class="boot-setting-slider"><i></i><i></i></div><div class="boot-setting-slider"><i></i><i></i></div><div class="boot-setting-slider"><i></i><i></i></div></div></div>
+        </div>
+        <div class="loading-playback" aria-hidden="true"><i class="loading-playback-tools"></i><i class="loading-playback-center"></i><i class="loading-playback-volume"></i></div>
+        <div class="boot-timeline" aria-hidden="true"><div class="loading-track"><i class="loading-track-ruler"></i><i class="loading-track-clip"></i><i class="loading-track-head"></i><i class="loading-track-line"></i></div></div>
       </div>
       <div class="boot-shell boot-home" role="status" aria-label="Loading home" aria-busy="true">
-        <div class="boot-header" aria-hidden="true"><div class="boot-header-start"><i></i><i></i></div><div class="boot-header-end"><i></i><i></i></div></div>
+        <div class="boot-header" aria-hidden="true">
+          <div class="boot-header-start"><i class="loading-title"></i><i class="loading-mcp"></i></div>
+          <div class="boot-header-end loading-header-end"><i class="loading-upgrade"></i><i class="loading-account"></i></div>
+        </div>
         <div class="boot-home-body" aria-hidden="true">
-          <div class="boot-home-sidebar"><i></i><div class="boot-home-nav"><i></i><i></i><i></i></div><div class="boot-home-folders"><i></i><i></i><i></i><i></i></div><i></i><i></i></div>
+          <div class="boot-home-sidebar"><i></i><div class="boot-home-nav"><i></i><i></i></div><div class="boot-home-folders"><i></i><i></i></div><i></i><i></i></div>
           <div class="boot-home-panel">
-            <div class="boot-home-heading"><i></i><i></i></div>
-            <div class="boot-home-toolbar"><i></i><i></i></div>
-            <div class="boot-home-filters"><i></i><i></i><i></i><i></i></div>
-            <i class="boot-home-section-title"></i>
+            <div class="boot-home-toolbar">
+              <div class="boot-home-heading"><i></i><i></i></div>
+              <div class="boot-home-actions"><i></i><i></i><i></i></div>
+            </div>
             <div class="boot-home-grid"><div><i></i><i></i><i></i></div><div><i></i><i></i><i></i></div><div><i></i><i></i><i></i></div><div><i></i><i></i><i></i></div></div>
           </div>
         </div>

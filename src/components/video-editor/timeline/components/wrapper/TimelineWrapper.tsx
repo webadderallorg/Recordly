@@ -347,8 +347,8 @@ export default function TimelineWrapper({
 				<div
 					ref={tooltipRef}
 					data-clip-resize-tooltip
-					className="absolute top-1 pointer-events-none z-[60] px-1.5 py-0.5 rounded bg-editor-bg/90 text-[10px] text-foreground/90 font-medium tabular-nums whitespace-nowrap border border-foreground/10 shadow-lg"
-					style={{ opacity: 0, transition: "opacity 0.1s" }}
+					className="motion-opacity absolute top-1 pointer-events-none z-[60] px-1.5 py-0.5 rounded bg-editor-bg/90 text-[10px] text-foreground/90 font-medium tabular-nums whitespace-nowrap border border-foreground/10 shadow-lg"
+					style={{ opacity: 0 }}
 				/>
 			</div>
 		</TimelineContext>

@@ -57,6 +57,7 @@ vi.mock("../cursor/telemetry", () => ({
 	clearActiveCursorTelemetry: vi.fn(),
 	resetCursorCaptureClock: vi.fn(),
 	sampleCursorPoint: vi.fn(),
+	snapshotBrowserCursor: vi.fn(() => []),
 	snapshotCursorTelemetryForPersistence: vi.fn(),
 	persistPendingCursorTelemetry: vi.fn(),
 	normalizeCursorTelemetrySamples: vi.fn(),
@@ -118,13 +119,15 @@ vi.mock("../recording/windows", () => ({
 	muxNativeWindowsVideoWithAudio: vi.fn(),
 }));
 
+import { snapshotBrowserCursor, snapshotCursorTelemetryForPersistence } from "../cursor/telemetry";
+import { RecordingFileStreams } from "../recording/recordingFileStreams";
 import {
 	activeCursorSamples,
 	beginPortalPicker,
-	portalDisplayId,
-	portalMonitorActive,
 	cursorCaptureStartTimeMs,
 	isCursorCaptureActive,
+	portalDisplayId,
+	portalMonitorActive,
 	setActiveCursorSamples,
 	setCurrentVideoPath,
 	setIsCursorCaptureActive,
@@ -154,6 +157,34 @@ describe("recording IPC composition", () => {
 	});
 	afterEach(() => Object.defineProperty(process, "platform", { value: platform }));
 
+	it("seals only the matching screen stream and ignores delayed duplicate stops", () => {
+		const bind = vi
+			.spyOn(RecordingFileStreams.prototype, "bindCursor")
+			.mockImplementation((_id, _owner, collect) => () => {
+				collect();
+			});
+		try {
+			registerRecordingHandlers();
+			const event = { sender: sender() };
+			expect(() => invoke("set-recording-state", event, true, 1000, true, "bad")).toThrow();
+			for (const id of ["first", "second"]) {
+				invoke("reserve-recording-session", event);
+				beginPortalPicker(event.sender.id)?.("7");
+				invoke("set-recording-state", event, true, 1000, { width: 1366, height: 768 }, id);
+				expect(portalMonitorActive).toBe(true);
+				if (id === "second") {
+					invoke("set-recording-state", event, false, undefined, undefined, "first");
+					expect(isCursorCaptureActive).toBe(true);
+				}
+				invoke("set-recording-state", event, false, undefined, undefined, id);
+				expect(portalMonitorActive).toBe(false);
+			}
+			expect(snapshotBrowserCursor).toHaveBeenCalledTimes(2);
+			expect(snapshotCursorTelemetryForPersistence).not.toHaveBeenCalled();
+		} finally {
+			bind.mockRestore();
+		}
+	});
 	it("registers every recording route once without acquiring hardware or ownership", () => {
 		registerRecordingHandlers();
 		expect([...mocks.handlers.keys()].sort()).toEqual(
@@ -325,23 +356,26 @@ describe("recording IPC composition", () => {
 		[true, false],
 	])("on Hyprland, a frame that a window also matches (%s) keeps pointer capture %s", async (windowSized, active) => {
 		hyprland.available.mockReturnValue(true);
+		vi.spyOn(RecordingFileStreams.prototype, "bindCursor").mockReturnValue(() => {});
 		hyprland.windowMatchesFrame.mockResolvedValue(windowSized);
 		registerRecordingHandlers();
 		const event = { sender: sender() };
 		invoke("reserve-recording-session", event);
-		beginPortalPicker(event.sender.id)?.(null);
+		beginPortalPicker(event.sender.id)?.("7");
 		const frame = { width: 1366, height: 768 };
-		await invoke("set-recording-state", event, true, 1000, frame);
+		await invoke("set-recording-state", event, true, 1000, frame, "screen-stream");
 		expect(hyprland.windowMatchesFrame).toHaveBeenCalledWith(frame);
 		expect(portalMonitorActive).toBe(active);
 		expect(portalDisplayId).toBe(active ? "7" : null);
 		expect(isCursorCaptureActive).toBe(true);
-		invoke("set-recording-state", event, false);
+		invoke("set-recording-state", event, false, undefined, undefined, "screen-stream");
 		hyprland.available.mockReturnValue(false);
+		vi.restoreAllMocks();
 	});
 
 	it("drops a Hyprland start that a stop overtook during the window check", async () => {
 		hyprland.available.mockReturnValue(true);
+		vi.spyOn(RecordingFileStreams.prototype, "bindCursor").mockReturnValue(() => {});
 		let finishCheck = (_windowSized: boolean) => {};
 		hyprland.windowMatchesFrame.mockReturnValue(
 			new Promise((resolve) => {
@@ -362,6 +396,7 @@ describe("recording IPC composition", () => {
 		expect(isCursorCaptureActive).toBe(false);
 		expect(portalMonitorActive).toBe(false);
 		hyprland.available.mockReturnValue(false);
+		vi.restoreAllMocks();
 	});
 
 	it("protects a Linux portal recording from another renderer", () => {

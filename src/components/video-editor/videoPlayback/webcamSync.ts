@@ -2,6 +2,15 @@ import { clampMediaTimeToDuration } from "@/lib/mediaTiming";
 
 const HAVE_CURRENT_DATA_READY_STATE = 2;
 
+/** Standalone uploads follow the project clock. Paired captures follow screen edits. */
+export function webcamReferenceSeconds(
+	loop: boolean | undefined,
+	sourceSeconds: number,
+	timelineSeconds: number,
+): number {
+	return loop ? timelineSeconds : sourceSeconds;
+}
+
 /**
  * Maps the editor timeline time to the corresponding webcam media timestamp,
  * accounting for the webcam start offset and whether the footage repeats.
@@ -83,6 +92,8 @@ export function shouldSeekWebcamMedia({
 	if (isSeeking) {
 		return false;
 	}
+
+	if (desiredTime === 0) return webcamCurrentTime !== 0;
 
 	const timelineJumped =
 		previousTimelineTime === null || Math.abs(timelineTime - previousTimelineTime) > 0.25;

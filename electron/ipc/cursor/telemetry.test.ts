@@ -70,6 +70,7 @@ import {
 	resetCursorCaptureClock,
 	resumeCursorCapture,
 	sampleCursorPoint,
+	snapshotBrowserCursor,
 	snapshotCursorTelemetryForPersistence,
 	writeCursorTelemetry,
 } from "./telemetry";
@@ -161,7 +162,7 @@ it("normalizes a Linux screen cursor in the selected display's DIP coordinates",
 
 function setPortalDisplayId(id: string | null) {
 	reservePortalPicker(1);
-	beginPortalPicker(1)?.(null);
+	beginPortalPicker(1)?.(id);
 	consumePortalPicker(1, id);
 }
 it("binds the monitor only to the latest picker for the reserved HUD", () => {
@@ -187,6 +188,21 @@ it("binds the monitor only to the latest picker for the reserved HUD", () => {
 		consumePortalPicker(1, "2");
 		expect(portalMonitorActive).toBe(false);
 		expect(portalDisplayId).toBeNull();
+	} finally {
+		clearPortalPicker();
+	}
+});
+it("disables tracking on a second successful picker request or an unknown display", () => {
+	try {
+		reservePortalPicker(7);
+		beginPortalPicker(7)?.("1");
+		beginPortalPicker(7)?.("2");
+		consumePortalPicker(7, "2");
+		expect(portalMonitorActive).toBe(false);
+		reservePortalPicker(7);
+		beginPortalPicker(7)?.(null);
+		consumePortalPicker(7, "1");
+		expect(portalMonitorActive).toBe(false);
 	} finally {
 		clearPortalPicker();
 	}
@@ -252,6 +268,23 @@ describe("cursor telemetry pause clock", () => {
 		resetCursorCaptureClock();
 	});
 
+	it("keeps the next recording's clicks when a previous save finishes late", async () => {
+		let finish!: () => void;
+		writeFile.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+		);
+		setPendingCursorSamples([{ timeMs: 10, cx: 0.1, cy: 0.2, interactionType: "click" }]);
+		const first = persistPendingCursorTelemetry("/tmp/first.mp4");
+		const next = [{ timeMs: 20, cx: 0.7, cy: 0.8, interactionType: "click" as const }];
+		setPendingCursorSamples(next);
+		finish();
+		await first;
+		await persistPendingCursorTelemetry("/tmp/second.mp4");
+		expect(writeFile).toHaveBeenCalledTimes(2);
+		expect(JSON.parse(writeFile.mock.calls[1][1]).samples).toEqual(next);
+	});
 	it("uses the press location when the Wayland release has no coordinates", () => {
 		pushCursorSample(0.25, 0.75, 100, "click", undefined, 1);
 		releaseWaylandButton(1, 1250);
@@ -261,6 +294,21 @@ describe("cursor telemetry pause clock", () => {
 			timeMs: 250,
 			interactionType: "mouseup",
 		});
+	});
+	it("seals a held button at stop without sharing samples with the next recording", () => {
+		pushCursorSample(0.1, 0.2, 10, "click", undefined, 1);
+		const clock = vi.spyOn(Date, "now").mockReturnValue(1200);
+		try {
+			const batch = snapshotBrowserCursor();
+			clearActiveCursorTelemetry();
+			pushCursorSample(0.8, 0.9, 1, "move");
+			expect(batch.map((point) => [point.interactionType, point.timeMs])).toEqual([
+				["click", 10],
+				["mouseup", 200],
+			]);
+		} finally {
+			clock.mockRestore();
+		}
 	});
 	it("drops evdev presses queued before resume", () => {
 		pauseCursorCapture(1200);

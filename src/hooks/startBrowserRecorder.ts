@@ -53,32 +53,66 @@ function observeRecorderStart(recorder: MediaRecorder, requestedAt: number) {
 	return { startedAt, cancel };
 }
 
-function startScreenRecorder(
+async function startScreenRecorder(
 	stream: MediaStream,
 	videoTrack: MediaStreamTrack,
 	mimeTypes: string[],
 	bitrates: { videoBitsPerSecond: number; audioBitsPerSecond: number | undefined },
 	waitForStart: boolean,
+	timestamp: number,
+	startWasCancelled: () => boolean,
 ) {
-	const startWithType = (mimeType?: string) => {
+	const startWithType = async (mimeType?: string) => {
 		const recorder = new MediaRecorder(
 			stream,
 			createBrowserRecordingOptions({ ...bitrates, mimeType }),
 		);
+		// Bind storage before video starts so slow file creation cannot drop the
+		// first clicks. Each codec attempt owns and cleans up its own output.
+		const recordingBlobType = recorder.mimeType || mimeType || "video/webm";
+
+		const writer = new RecordingFileWriter(
+			window.electronAPI,
+			`${RECORDING_FILE_PREFIX}${timestamp}${getVideoExtensionForMimeType(recordingBlobType)}`,
+			recordingBlobType,
+			(message) => {
+				toast.error(message);
+				if (recorder.state !== "inactive") recorder.stop();
+			},
+		);
+
+		const streamId = await writer.prepare();
+		if (
+			!streamId ||
+			startWasCancelled() ||
+			videoTrack.readyState === "ended" ||
+			stream.active === false
+		) {
+			await writer.discard();
+			if (startWasCancelled()) return null;
+			throw Error(
+				writer.failureMessage ||
+					translate(
+						"notifications.noFrames",
+						"No video frames were captured. Please record again.",
+					),
+			);
+		}
 		const requestedAt = Date.now();
 		const portalStart = waitForStart ? observeRecorderStart(recorder, requestedAt) : undefined;
 		try {
 			recorder.start(RECORDER_TIMESLICE_MS);
 		} catch (error) {
 			portalStart?.cancel();
+			await writer.discard();
 			throw error;
 		}
-		return { recorder, mimeType, requestedAt, portalStart };
+		return { recorder, mimeType, requestedAt, portalStart, writer, streamId };
 	};
 
 	for (const mimeType of mimeTypes.slice(0, -1)) {
 		try {
-			return startWithType(mimeType);
+			return await startWithType(mimeType);
 		} catch (error) {
 			if (
 				stream.active === false ||
@@ -159,27 +193,26 @@ export async function startBrowserRecorder(
 		webcamStartTime,
 	} = context;
 	if (startWasCancelled()) return;
+	let frameAvailable = true;
 	if (runPortalCountdown) {
-		const frameAvailable = await waitForBrowserCaptureFrame(videoTrack, startWasCancelled);
+		frameAvailable = await waitForBrowserCaptureFrame(videoTrack, startWasCancelled);
 		if (startWasCancelled()) return;
 		if (frameAvailable && videoTrack.readyState !== "ended") {
 			const continueRecording = await runPortalCountdown();
 			if (!continueRecording || startWasCancelled()) return;
 		}
-		if (!frameAvailable || videoTrack.readyState === "ended") {
-			throw new Error(
-				translate(
-					"notifications.noFrames",
-					"No video frames were captured. Please record again.",
-				),
-			);
-		}
 	}
-
+	if (!frameAvailable || videoTrack.readyState === "ended")
+		throw Error(
+			translate(
+				"notifications.noFrames",
+				"No video frames were captured. Please record again.",
+			),
+		);
 	const settings = videoTrack.getSettings();
 	// After the first frame this is the shared surface's real size. Main matches
 	// it to a display, since Electron labels every portal stream as a window.
-	const portalFrame =
+	const frameSize =
 		settings.width && settings.height
 			? { width: settings.width, height: settings.height }
 			: undefined;
@@ -200,7 +233,7 @@ export async function startBrowserRecorder(
 			? AUDIO_BITRATE_SYSTEM
 			: AUDIO_BITRATE_VOICE
 		: undefined;
-	const { recorder, mimeType, requestedAt, portalStart } = startScreenRecorder(
+	const started = await startScreenRecorder(
 		capturedStream,
 		videoTrack,
 		getMimeTypes(),
@@ -209,7 +242,11 @@ export async function startBrowserRecorder(
 			videoBitsPerSecond,
 		},
 		Boolean(runPortalCountdown),
+		recordingSessionTimestamp.current ?? Date.now(),
+		startWasCancelled,
 	);
+	if (!started) return;
+	const { recorder, mimeType, requestedAt, portalStart, writer, streamId } = started;
 
 	console.log(
 		`Recording at ${width}x${height} @ ${frameRate ?? TARGET_FRAME_RATE}fps using ${mimeType ?? "browser default"} / ${Math.round(
@@ -217,23 +254,22 @@ export async function startBrowserRecorder(
 		)} Mbps`,
 	);
 
-	const recordingBlobType = recorder.mimeType || mimeType || "video/webm";
-	const timestamp = recordingSessionTimestamp.current ?? Date.now();
-	const writer = new RecordingFileWriter(
-		window.electronAPI,
-		`${RECORDING_FILE_PREFIX}${timestamp}${getVideoExtensionForMimeType(recordingBlobType)}`,
-		recordingBlobType,
-		(message) => {
-			toast.error(message);
-			if (recorder.state !== "inactive") recorder.stop();
-		},
-	);
 	screenWriter.current = writer;
 	mediaRecorder.current = recorder;
 	recorder.ondataavailable = (event) => writer.write(event.data);
-	let recordingStarted = !portalStart;
-	recorder.onstop = async () => {
-		if (!recordingStarted) return;
+	// A monitor resize ends a crop even if its microphone track stays live.
+	if (hasAudio)
+		videoTrack.addEventListener(
+			"ended",
+			() => {
+				if (recorder.state !== "inactive") recorder.stop();
+			},
+			{ once: true },
+		);
+	let recordingStarted = false;
+	let stoppedDuringStartup = false;
+	let activated = false;
+	const finalize = async () => {
 		const operation = beginAppOperation("recording.browser-finalize");
 		// Also covers MediaRecorder stopping itself after a write/encoder failure.
 		browserFinalizing.current = true;
@@ -242,7 +278,7 @@ export async function startBrowserRecorder(
 		// Also covers a browser recorder that stops itself before its final write.
 		if (!writer.isCancelled) openLoadingEditor();
 		await window.electronAPI
-			.setRecordingState(false)
+			.setRecordingState(false, undefined, undefined, activated ? streamId : undefined)
 			.catch((error) => console.warn("Could not reset recording state", error));
 		cleanupCapturedMedia();
 		if (writer.isCancelled) {
@@ -286,13 +322,17 @@ export async function startBrowserRecorder(
 						? await pendingWebcamPathPromise.current
 						: resolvedWebcamPath.current;
 					if (webcamPath) {
-						const result = await window.electronAPI.setCurrentRecordingSession({
-							videoPath: finalVideoPath,
-							webcamPath,
-							timeOffsetMs: webcamTimeOffsetMs.current,
-							hideOverlayCursorByDefault: hideEditorOverlayCursorByDefault.current,
-							captureSourceKind: captureSourceKind.current,
-						});
+						const result = await window.electronAPI.setCurrentRecordingSession(
+							{
+								videoPath: finalVideoPath,
+								webcamPath,
+								timeOffsetMs: webcamTimeOffsetMs.current,
+								hideOverlayCursorByDefault:
+									hideEditorOverlayCursorByDefault.current,
+								captureSourceKind: captureSourceKind.current,
+							},
+							{ supplemental: true },
+						);
 						if (!result.success)
 							throw new Error("Could not attach the webcam recording.");
 					}
@@ -329,14 +369,18 @@ export async function startBrowserRecorder(
 			setFinalizing(false);
 		}
 	};
+	recorder.onstop = () => {
+		if (!recordingStarted) {
+			stoppedDuringStartup = true;
+			return;
+		}
+		return finalize();
+	};
 	recorder.onerror = () => {
 		setRecording(false);
 	};
 	const startedAt = portalStart ? await portalStart.startedAt : requestedAt;
-	if (
-		portalStart &&
-		(startWasCancelled() || startedAt === null || recorder.state === "inactive")
-	) {
+	if (startWasCancelled() || startedAt === null) {
 		writer.cancel();
 		recorder.ondataavailable = null;
 		recorder.onstop = null;
@@ -346,6 +390,7 @@ export async function startBrowserRecorder(
 		screenWriter.current = null;
 		await writer.discard();
 		if (startWasCancelled()) return;
+		if (writer.failureMessage) throw new Error(writer.failureMessage);
 		throw new Error(
 			translate(
 				"notifications.noFrames",
@@ -356,15 +401,23 @@ export async function startBrowserRecorder(
 
 	recordingStarted = true;
 	const clockStartedAt = startedAt ?? requestedAt;
-	beginWebcamCapture();
 	resetRecordingClock(clockStartedAt);
+	// Inactive can precede the final dataavailable and stop events. Replay only
+	// an already delivered stop, otherwise let onstop drain those last chunks.
+	if (stoppedDuringStartup) return finalize();
+	if (recorder.state === "inactive") return;
+	beginWebcamCapture();
 	webcamTimeOffsetMs.current =
 		webcamStartTime.current === null ? 0 : webcamStartTime.current - clockStartedAt;
 	setRecording(true);
+	activated = true;
 	try {
-		if (portalStart)
-			await window.electronAPI?.setRecordingState(true, clockStartedAt, portalFrame);
-		else await window.electronAPI?.setRecordingState(true);
+		await window.electronAPI?.setRecordingState(
+			true,
+			clockStartedAt,
+			portalStart ? frameSize : undefined,
+			streamId,
+		);
 	} catch (stateError) {
 		console.warn("Failed to notify main process that recording started:", stateError);
 	}

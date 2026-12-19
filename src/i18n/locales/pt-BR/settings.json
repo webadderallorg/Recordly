@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Diagnóstico do proxy de prévia",
+		"notRun": "Nenhum proxy preparado",
+		"original": "Usando o vídeo original",
+		"preparing": "Preparando a prévia",
+		"canceled": "Preparação cancelada"
+	},
 	"zoom": {
 		"level": "Nível de zoom",
 		"selectRegion": "Selecione uma região de zoom para ajustar",
@@ -117,6 +124,7 @@
 				"picker": "Botão do mouse para editar"
 			},
 			"size": "Tamanho do efeito",
+			"distortion": "Distorção",
 			"opacity": "Opacidade do efeito",
 			"duration": "Duração do efeito",
 			"none": {
@@ -125,7 +133,11 @@
 			},
 			"ripple": {
 				"label": "Ondas",
-				"description": "Um círculo preenchido se expande a partir do ponto do clique e desaparece suavemente."
+				"description": "Um ponto se abre em um anel que se afina e desaparece."
+			},
+			"water-ripple": {
+				"label": "Ondulação na água",
+				"description": "Cada clique gera uma onda que distorce a imagem ao passar."
 			},
 			"spotlight": {
 				"label": "Destaque",
@@ -324,6 +336,29 @@
 		"wallpaperImportError": "Não foi possível adicionar o papel de parede",
 		"unsupportedWallpaper": "Não foi possível abrir este papel de parede. Tente JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF ou um vídeo compatível como MP4 ou WebM.",
 		"video": "Vídeo",
+		"web": "Web",
+		"savedWallpapers": "Salvos",
+		"favoriteWallpaper": "Favoritar {{name}}",
+		"savedWallpapersEmpty": "Favorite um plano de fundo para encontrá-lo aqui.",
+		"wallpaperSignIn": "Entre para pesquisar fundos",
+		"wallpaperBetaNotice": "Este recurso está em versão beta. O acesso ininterrupto não é garantido.",
+		"wallpaperSearchQuery": "Pesquisar no Unsplash",
+		"wallpaperSuggestions": "Sugestões de pesquisa",
+		"wallpaperSearchAction": "Pesquisar",
+		"wallpaperSearchUnconfigured": "O Unsplash não está configurado nesta versão.",
+		"wallpaperSearching": "Pesquisando no Unsplash…",
+		"wallpaperSearchFailed": "A pesquisa de planos de fundo está temporariamente indisponível. Tente novamente.",
+		"wallpaperSearchRateLimited": "Devido à alta demanda, atingimos o limite de uso deste serviço. Estamos trabalhando em um acordo com o Unsplash para resolver isso. Será um problema temporário!",
+		"wallpaperSearchThrottled": "Você está pesquisando muito rápido. Aguarde um minuto e tente novamente.",
+		"wallpaperSearchEmpty": "Nenhum plano de fundo encontrado. Tente outra pesquisa.",
+		"wallpaperResults": "Resultados de planos de fundo",
+		"wallpaperApplyFailed": "Não foi possível aplicar este plano de fundo",
+		"unsplashPhotoCredit": "Foto de {{photographer}} no {{source}}",
+		"wallpaperLinkFailed": "Não foi possível abrir o link da fonte",
+		"wallpaperSource": "Fonte",
+		"copyWallpaperCredit": "Copiar atribuição",
+		"wallpaperCreditCopied": "Atribuição copiada",
+		"wallpaperCreditFailed": "Não foi possível copiar a atribuição",
 		"addWallpaper": "Adicionar papel de parede",
 		"addVideoWallpaper": "Adicionar papel de parede em vídeo",
 		"customWallpaper": "Papel de parede personalizado",
@@ -414,6 +449,7 @@
 		"saveFailed": "Falha ao alterar o canal de atualização."
 	},
 	"categories": {
+		"agents": "Agentes",
 		"general": "Geral",
 		"shortcuts": "Atalhos",
 		"account": "Conta",
@@ -482,7 +518,7 @@
 		"menu": "Menu da conta",
 		"manage": "Gerenciar conta",
 		"settingsLabel": "Configurações da conta",
-		"plusPlan": "Plano Plus",
+		"plusPlan": "Plano Cloud",
 		"yourAccount": "Sua conta",
 		"loggingOut": "Saindo…",
 		"logOut": "Sair",
@@ -596,7 +632,7 @@
 	},
 	"cloudUsage": {
 		"label": "Uso da nuvem",
-		"plus": "Armazenamento na nuvem Plus",
+		"plus": "Armazenamento na nuvem",
 		"recordings": "Gravações na nuvem",
 		"signIn": "Entre para compartilhar gravações e ver seu uso da nuvem.",
 		"loading": "Carregando uso…",

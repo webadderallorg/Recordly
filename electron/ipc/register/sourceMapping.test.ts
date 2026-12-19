@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+	confirmPortalDisplay,
 	findPortalDisplayForFrame,
 	getScreenSourceIdForDisplay,
 	LINUX_PORTAL_SCREEN_SOURCE_ID,
@@ -155,5 +156,25 @@ describe("findPortalDisplayForFrame", () => {
 			{ width: 0, height: 0 },
 		])
 			expect(findPortalDisplayForFrame(frame, [laptop])).toBeNull();
+	});
+});
+
+describe("opaque portal selections", () => {
+	const displays = [
+		{ id: 7, label: "Left", bounds: { x: -1920, y: 0, width: 1920, height: 1080 } },
+		{ id: 3, label: "Right", bounds: { x: 0, y: 0, width: 1920, height: 1080 } },
+	];
+	it("uses an identified display without a second picker", async () => {
+		const ask = vi.fn();
+		expect(await confirmPortalDisplay("7", displays, ask)).toBe("7");
+		expect(ask).not.toHaveBeenCalled();
+	});
+	it("uses the explicitly confirmed display even when sizes match", async () => {
+		expect(await confirmPortalDisplay(null, displays, async () => ({ response: 2 }))).toBe("3");
+	});
+	it("does not assume an opaque stream is the only display", async () => {
+		expect(
+			await confirmPortalDisplay(null, displays.slice(0, 1), async () => ({ response: 0 })),
+		).toBeNull();
 	});
 });

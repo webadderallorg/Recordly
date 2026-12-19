@@ -50,6 +50,22 @@ describe("preview rendering", () => {
 		expect(s.ticker.start).not.toHaveBeenCalled();
 	});
 
+	it("presents decoded hover frames immediately and consumes any queued redraw", () => {
+		const s = setup();
+		s.loop.requestRender();
+		s.loop.renderNow();
+		expect(s.compose).toHaveBeenCalledOnce();
+		expect(s.render).toHaveBeenCalledOnce();
+		s.flush();
+		s.loop.setState(true, false);
+		s.loop.renderNow();
+		s.loop.setState(false, true);
+		s.loop.renderNow();
+		s.loop.dispose();
+		s.loop.renderNow();
+		expect(s.render).toHaveBeenCalledOnce();
+	});
+
 	it("starts once for playback, cancels pending paused work, and stops once on pause", () => {
 		const s = setup();
 		s.loop.requestRender();

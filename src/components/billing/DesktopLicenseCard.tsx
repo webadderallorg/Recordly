@@ -4,7 +4,7 @@ import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { useBilling } from "./BillingProvider";
 
 export function DesktopLicenseCard() {
-	const { desktopLicense } = useBilling();
+	const { desktopLicense, manageDevices } = useBilling();
 	const { locale } = useI18n();
 	const t = useScopedT("billing");
 	const result = desktopLicense?.result;
@@ -101,6 +101,16 @@ export function DesktopLicenseCard() {
 						onPress={() => void run("sync")}
 					>
 						{t("keyRestore", "Restore purchase")}
+					</Button>
+				)}
+				{result.state !== "inactive" && manageDevices && (
+					<Button
+						size="sm"
+						variant="secondary"
+						className="self-start"
+						onPress={manageDevices}
+					>
+						{t("manageDevices", "Manage devices")}
 					</Button>
 				)}
 			</Card.Content>

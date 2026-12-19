@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { dialog, ipcMain, shell } from "electron";
 import { isTrustedRenderer } from "../../trustedRenderer";
+import {
+	hyprlandWindowMatchesFrame,
+	isLinuxWaylandPointerCaptureAvailable,
+} from "../cursor/linuxWaylandPointer";
+import { snapshotBrowserCursor } from "../cursor/telemetry";
 import { discardRecordingFiles } from "../recording/discardFiles";
 import { registerCursorHandlers } from "../recording/handlers/cursorHandlers";
 import { registerFfmpegHandlers } from "../recording/handlers/ffmpegHandlers";
@@ -16,6 +21,7 @@ import { stopNativeCapture } from "../recording/handlers/stopNativeCapture";
 import { performWindowsMux } from "../recording/handlers/windowsMux";
 import { RecordingOwnerRecovery } from "../recording/ownerRecovery";
 import { RecordingProcessGuard } from "../recording/processGuard";
+import { RecordingFileStreams } from "../recording/recordingFileStreams";
 import { RecordingSessionLock } from "../recording/sessionLock";
 import { WindowsRecordingFinalizer } from "../recording/windowsFinalizer";
 import {
@@ -25,10 +31,6 @@ import {
 	setWindowsPendingVideoPath,
 	windowsPendingVideoPath,
 } from "../state";
-import {
-	hyprlandWindowMatchesFrame,
-	isLinuxWaylandPointerCaptureAvailable,
-} from "../cursor/linuxWaylandPointer";
 import { getScreen } from "../utils";
 import { findPortalDisplayForFrame } from "./sourceMapping";
 
@@ -105,7 +107,9 @@ export function registerRecordingHandlers(
 	registerNativeControls(context);
 	registerFfmpegHandlers(context);
 	registerMicrophoneSidecar();
-	registerRecordingFiles();
+	const streams = new RecordingFileStreams();
+	let activeBrowser: { seal: () => void; id: string; owner: number } | undefined;
+	registerRecordingFiles(streams);
 	ipcMain.handle("begin-windows-recording-cursor-capture", (event) => {
 		if (!isTrustedRenderer(event) || !sessionLock.isOwnedBy(event.sender.id)) {
 			throw new Error("Invalid recording cursor capture caller");
@@ -115,26 +119,46 @@ export function registerRecordingHandlers(
 	let recordingStateCalls = 0;
 	ipcMain.handle(
 		"set-recording-state",
-		(event, recording: boolean, startedAtMs?: unknown, portalFrame?: unknown) => {
+		(
+			event,
+			recording: boolean,
+			startedAtMs?: unknown,
+			portalFrame?: unknown,
+			screenStreamId?: unknown,
+		) => {
 			if (!isTrustedRenderer(event) || typeof recording !== "boolean")
 				throw new Error("Invalid recording state caller");
+			if (activeBrowser && (recording || activeBrowser.owner !== event.sender.id))
+				throw new Error("Invalid browser recording state");
+			if (!recording && screenStreamId !== undefined && activeBrowser?.id !== screenStreamId)
+				return;
+			if (process.platform === "linux" && sessionLock.isOwnedByAnother(event.sender.id))
+				throw new Error("Invalid recording state caller");
+			if (recording && screenStreamId !== undefined) {
+				if (typeof screenStreamId !== "string" || !sessionLock.isOwnedBy(event.sender.id))
+					throw new Error("Invalid screen recording owner");
+				activeBrowser = {
+					id: screenStreamId,
+					owner: event.sender.id,
+					seal: streams.bindCursor(
+						screenStreamId,
+						event.sender.id,
+						snapshotBrowserCursor,
+					),
+				};
+			}
 			const call = ++recordingStateCalls;
 			const apply = (display: string | null) => {
-				if (process.platform === "linux") {
-					if (recording) consumePortalPicker(event.sender.id, display);
-					else clearPortalPicker();
-				}
+				if (process.platform === "linux" && recording)
+					consumePortalPicker(event.sender.id, display);
 				setRecordingState(
 					recording,
 					event.sender.id,
 					typeof startedAtMs === "number" ? startedAtMs : undefined,
 				);
 			};
-			if (process.platform !== "linux") return apply(null);
-			if (sessionLock.isOwnedByAnother(event.sender.id))
-				throw new Error("Invalid recording state caller");
 			const display =
-				recording && sessionLock.isOwnedBy(event.sender.id)
+				process.platform === "linux" && recording && activeBrowser
 					? findPortalDisplayForFrame(portalFrame, getScreen().getAllDisplays())
 					: null;
 			if (!display || !isLinuxWaylandPointerCaptureAvailable()) return apply(display);
@@ -150,6 +174,19 @@ export function registerRecordingHandlers(
 	);
 	registerCursorHandlers();
 	function setRecordingState(recording: boolean, ownerId?: number, startedAtMs?: number) {
-		applyRecordingState(context, recording, ownerId, onRecordingStateChange, startedAtMs);
+		const browser = Boolean(activeBrowser);
+		if (!recording) {
+			activeBrowser?.seal();
+			activeBrowser = undefined;
+			clearPortalPicker();
+		}
+		applyRecordingState(
+			context,
+			recording,
+			ownerId,
+			onRecordingStateChange,
+			startedAtMs,
+			browser,
+		);
 	}
 }

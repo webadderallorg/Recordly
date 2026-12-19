@@ -3,6 +3,7 @@ import {
 	type RefObject,
 	type SetStateAction,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -30,13 +31,6 @@ import {
 	TextT,
 	Trash,
 } from "@/components/ui/icons";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import type { useI18n } from "@/contexts/I18nContext";
@@ -46,24 +40,30 @@ import { bindingsEqual, CLEAR_ALL_ZOOMS_SHORTCUT, formatBinding } from "@/lib/sh
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import type { CaptionEditTarget } from "../captionEditing";
+import { loadEditorPreferences } from "../editorPreferences";
 import type { useAnnotationRegionCommands } from "../hooks/useAnnotationRegionCommands";
+import { useAutomaticPreviewProxy } from "../hooks/useAutomaticPreviewProxy";
 import type { useEditorPlaybackControls } from "../hooks/useEditorPlaybackControls";
+import { type ProxySourceId, useEditorPreviewProxy } from "../hooks/useEditorPreviewProxy";
+import { usePlaybackResolution } from "../hooks/usePlaybackResolution";
+import { useProxySourceDetails } from "../hooks/useProxySourceDetails";
 import type { useTimelineProjection } from "../hooks/useTimelineProjection";
 import type { useZoomRegionCommands } from "../hooks/useZoomRegionCommands";
 import { formatPlaybackTime } from "../playbackTime";
+import { fromFileUrl } from "../projectMediaPaths";
+import { UnsplashWallpaperCredit } from "../settings/UnsplashWallpaperCredit";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { TimelineEditorHandle } from "../timeline/TimelineEditor";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import type { VideoPlaybackProps } from "../videoPlayback/playbackTypes";
+import { getSourceVideoDimensions } from "../videoPlayback/sourceVideoDimensions";
 import { AnnotationToolbar } from "./AnnotationToolbar";
 import { AspectRatioPicker } from "./AspectRatioPicker";
 import { EditorVideoPreview } from "./EditorVideoPreview";
 import { InlineCropEditor } from "./InlineCropEditor";
+import { PreviewProxyControl } from "./PreviewProxyControl";
 import { TimelineZoomSlider } from "./TimelineZoomSlider";
-
-// Hidden for now; the playback resolution state and preview scaling stay wired up.
-const SHOW_PLAYBACK_RESOLUTION_PICKER = false;
 
 // Temporarily hide the toolbar while retaining the annotation tools.
 const SHOW_ANNOTATION_TOOLBAR = false;
@@ -83,6 +83,7 @@ function TimestampDigits({ value }: { value: string }) {
 type Props = {
 	t: ReturnType<typeof useI18n>["t"];
 	videoPath: string | null;
+	videoSourcePath: string | null;
 	previewVersion: number;
 	aspectRatio: AspectRatio;
 	setAspectRatio: Dispatch<SetStateAction<AspectRatio>>;
@@ -92,6 +93,7 @@ type Props = {
 	timelineZoomPosition: number | null;
 	currentTime: number;
 	isPlaying: boolean;
+	isExporting: boolean;
 	previewVolume: number;
 	appearance: ReturnType<typeof useAppearanceState>;
 	timeline: ReturnType<typeof useTimelineState>;
@@ -123,10 +125,10 @@ type Props = {
 export function EditorPreviewPanel(props: Props) {
 	const { t: uiText } = useUiLocale();
 	const { shortcuts, isMac } = useShortcuts();
-	const [playbackResolution, setPlaybackResolution] = useState("1");
 	const {
 		t,
 		videoPath,
+		videoSourcePath,
 		previewVersion,
 		aspectRatio,
 		setAspectRatio,
@@ -159,6 +161,99 @@ export function EditorPreviewPanel(props: Props) {
 		setIsPlaying,
 		setError,
 	} = props;
+	const screenPath = videoSourcePath ? fromFileUrl(videoSourcePath) : null;
+	const webcamPath =
+		appearance.webcam.enabled && appearance.webcam.sourcePath
+			? fromFileUrl(appearance.webcam.sourcePath)
+			: null;
+	const proxy = useEditorPreviewProxy(screenPath, webcamPath);
+	const playbackScale = usePlaybackResolution(
+		videoPlaybackRef,
+		isPlaying && !isCropping,
+		proxy.screen?.url ?? videoPath,
+	);
+	const [proxyMenuOpen, setProxyMenuOpen] = useState(false);
+	const screenDuration = proxy.original?.duration ?? videoPlaybackRef.current?.video?.duration;
+	const screenDurationMs =
+		screenDuration && Number.isFinite(screenDuration) ? screenDuration * 1000 : undefined;
+	const sourceDetails = useProxySourceDetails(
+		proxyMenuOpen,
+		screenPath,
+		webcamPath,
+		screenDurationMs,
+	);
+	const sourceDimensions = getSourceVideoDimensions(videoPlaybackRef.current);
+	function screenSwitch() {
+		videoPlaybackRef.current?.pause();
+		setIsPlaying(false);
+		setIsPreviewReady(false);
+	}
+	const playbackForProxy = {
+		transport: videoPlaybackRef,
+		getScreenInfo: () => {
+			if (proxy.original) return proxy.original;
+			const video = videoPlaybackRef.current?.video;
+			if (
+				!video?.videoWidth ||
+				!video.videoHeight ||
+				!Number.isFinite(video.duration) ||
+				video.duration <= 0
+			)
+				return undefined;
+			return { width: video.videoWidth, height: video.videoHeight, duration: video.duration };
+		},
+		onScreenSwitch: screenSwitch,
+	};
+	const sources = (["screen", "webcam"] as const).flatMap((id) => {
+		if (!(id === "screen" ? screenPath : webcamPath)) return [];
+		const details = sourceDetails[id];
+		const dimensions = id === "screen" ? sourceDimensions : details;
+		return [
+			{
+				id,
+				label:
+					id === "screen"
+						? t("editor.playback.proxy.mainSource", "Main video")
+						: t("settings.sections.webcam", "Webcam"),
+				dimensions:
+					dimensions?.width && dimensions.height
+						? `${dimensions.width} × ${dimensions.height}`
+						: undefined,
+				thumbnailUrl: details?.image,
+				filmstripPath: (id === "screen" ? screenPath : webcamPath) ?? undefined,
+				durationMs: id === "screen" ? screenDurationMs : undefined,
+				selected: proxy.selected[id],
+				ready: proxy.isReady(id),
+				failed: proxy.isFailed(id),
+			},
+		];
+	});
+	const onSource = (id: string, action: (source: ProxySourceId) => void) => {
+		if (id === "screen" || id === "webcam") action(id);
+	};
+	function handleProxyChange() {
+		if (proxy.progress !== null) proxy.cancel();
+		else if (proxy.ready) proxy.toggle(screenSwitch);
+		else void proxy.prepare(playbackForProxy);
+	}
+	const onPlaybackError: VideoPlaybackProps["onError"] = (error, failure) => {
+		if (proxy.screen) {
+			setIsPlaying(false);
+			setIsPreviewReady(false);
+			proxy.fallback("screen", proxy.screen.url);
+		} else {
+			setError(error, failure);
+		}
+	};
+	const { wallpaper } = appearance;
+	const selectedUnsplash = useMemo(
+		() =>
+			loadEditorPreferences().unsplashWallpapers.find(
+				(photo) => photo.imageUrl === wallpaper,
+			),
+		[wallpaper],
+	);
+	const wallpaperCredit = isCropping ? undefined : selectedUnsplash;
 	const cropButton = useRef<HTMLButtonElement>(null);
 	const cropWasOpen = useRef(false);
 	const importFromClipsLabel = t("ui.importFromClips");
@@ -176,29 +271,37 @@ export function EditorPreviewPanel(props: Props) {
 		? clearZoomsLabel
 		: `${clearZoomsLabel} (${formatBinding(CLEAR_ALL_ZOOMS_SHORTCUT, isMac)})`;
 	const splitClipLabel = `${uiText("editing.splitClip", "Split Clip")} (${formatBinding(shortcuts.splitClip, isMac)})`;
-	const playbackResolutionLabel = t("editor.playback.resolution");
+	useAutomaticPreviewProxy({
+		proxy,
+		playback: playbackForProxy,
+		screenPath,
+		webcamPath,
+		idle: isPreviewReady && !isPlaying && !isCropping && !proxyMenuOpen,
+		exporting: props.isExporting,
+		currentTime,
+	});
 	const currentTimestamp = formatPlaybackTime(projection.timelinePlayheadTime);
 	const durationTimestamp = formatPlaybackTime(projection.timelineDuration);
 	// Reserve label and digit space without changing the inherited UI typography.
 	const timestampWidth = `${Math.max(6, durationTimestamp.length)}ch`;
 
 	return (
-		<div className="editor-preview-panel flex min-h-0 min-w-0 flex-1 flex-col">
-			<div className="flex min-h-0 flex-1 flex-col">
+		<>
+			<div className="editor-preview-panel col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col">
 				<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
 					<div
 						className={
 							isCropping
 								? "hidden"
-								: "sliding-highlight-group flex h-10 shrink-0 items-center justify-center gap-3"
+								: "sliding-highlight-group relative flex h-10 shrink-0 items-center justify-center gap-3"
 						}
 					>
 						<SlidingHighlight />
 						<AspectRatioPicker
 							value={aspectRatio}
 							onChange={setAspectRatio}
-							sourceWidth={videoPlaybackRef.current?.video?.videoWidth}
-							sourceHeight={videoPlaybackRef.current?.video?.videoHeight}
+							sourceWidth={sourceDimensions?.width}
+							sourceHeight={sourceDimensions?.height}
 						/>
 						<div className="h-4 w-px bg-foreground/20" />
 						<Button
@@ -217,6 +320,36 @@ export function EditorPreviewPanel(props: Props) {
 								{t("settings.sections.crop", "Crop")}
 							</span>
 						</Button>
+						{import.meta.env.DEV && proxy.available && (
+							<PreviewProxyControl
+								ready={proxy.ready}
+								active={proxy.active}
+								progress={proxy.progress}
+								failed={proxy.failed}
+								disabled={!isPreviewReady && proxy.progress === null}
+								onClick={handleProxyChange}
+								onUseOriginal={() => proxy.toggle(screenSwitch)}
+								profile={proxy.profile}
+								sources={sources}
+								onOpenChange={setProxyMenuOpen}
+								onProfileChange={(profile) =>
+									proxy.setProfile(profile, screenSwitch)
+								}
+								onSelectSource={(id, enabled) =>
+									onSource(id, (source) =>
+										proxy.setSource(source, enabled, screenSwitch),
+									)
+								}
+								onSelectAll={(enabled) => proxy.setAll(enabled, screenSwitch)}
+								onRegenerate={(id) =>
+									onSource(
+										id,
+										(source) => void proxy.prepare(playbackForProxy, source),
+									)
+								}
+							/>
+						)}
+						{wallpaperCredit && <UnsplashWallpaperCredit photo={wallpaperCredit} />}
 					</div>
 					<div
 						className="flex min-h-0 w-full flex-1 items-stretch gap-3 px-4 py-3"
@@ -243,7 +376,7 @@ export function EditorPreviewPanel(props: Props) {
 							/>
 						)}
 						<div
-							className="editor-preview-stage relative flex min-h-0 min-w-0 flex-1 items-center justify-center"
+							className="editor-preview-stage relative flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center"
 							style={{ containerType: "size" }}
 							onPointerDownCapture={(event) => {
 								if (
@@ -260,6 +393,7 @@ export function EditorPreviewPanel(props: Props) {
 							{isCropping && (
 								<InlineCropEditor
 									videoElement={videoPlaybackRef.current?.video ?? null}
+									originalVideoDimensions={proxy.screen?.original}
 									cropRegion={appearance.cropRegion}
 									onCropChange={appearance.setCropRegion}
 									onCancel={onCancelCrop}
@@ -288,13 +422,23 @@ export function EditorPreviewPanel(props: Props) {
 								)}
 								<EditorVideoPreview
 									videoPath={videoPath}
+									proxy={
+										proxy.active
+											? {
+													videoUrl: proxy.screen?.url,
+													webcamUrl: proxy.webcam?.url,
+													original: proxy.screen?.original,
+												}
+											: undefined
+									}
+									onWebcamProxyError={(url) => proxy.fallback("webcam", url)}
 									previewVersion={previewVersion}
 									aspectRatio={aspectRatio}
 									playbackRef={videoPlaybackRef}
 									currentTime={currentTime}
 									isPlaying={isPlaying && !isCropping}
 									previewVolume={previewVolume}
-									previewResolutionScale={Number(playbackResolution) || 1}
+									previewResolutionScale={playbackScale}
 									suspendRendering={isCropping}
 									appearance={appearance}
 									timeline={timeline}
@@ -306,7 +450,7 @@ export function EditorPreviewPanel(props: Props) {
 									setIsPreviewReady={setIsPreviewReady}
 									setCurrentTime={setCurrentTime}
 									setIsPlaying={setIsPlaying}
-									setError={setError}
+									setError={onPlaybackError}
 									handlers={{
 										onSelectZoom: zoomCommands.handleSelectZoom,
 										onZoomFocusChange: zoomCommands.handleZoomFocusChange,
@@ -328,7 +472,7 @@ export function EditorPreviewPanel(props: Props) {
 				</div>
 			</div>
 
-			<div className="editor-playback relative grid min-h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 px-4">
+			<div className="editor-playback relative col-span-full row-start-2 grid min-h-14 grid-cols-[1fr_auto_1fr] items-center gap-3 px-4">
 				<div className="editor-playback-tools sliding-highlight-group z-10 flex min-w-0 items-center gap-2">
 					<SlidingHighlight />
 					<DropdownMenu>
@@ -444,11 +588,11 @@ export function EditorPreviewPanel(props: Props) {
 
 				<div className="editor-playback-center z-10 flex items-center justify-center">
 					<div className="sliding-highlight-group pointer-events-auto flex items-center gap-1.5">
-						<SlidingHighlight items=":scope > button:not([data-playback-toggle])" />
+						<SlidingHighlight items=":scope > button" />
 						<span
 							role="timer"
 							aria-label={currentTimestamp}
-							className="mr-1 shrink-0 whitespace-nowrap text-right text-[10px] font-medium tabular-nums text-muted-foreground"
+							className="mr-1 shrink-0 whitespace-nowrap text-right text-[10px] font-medium tabular-nums text-foreground"
 							style={{ width: timestampWidth }}
 						>
 							<TimestampDigits value={currentTimestamp} />
@@ -470,22 +614,22 @@ export function EditorPreviewPanel(props: Props) {
 								playback.handleSeek(0);
 							}}
 						>
-							<SkipBack className="h-3.5 w-3.5" weight="fill" />
+							<SkipBack className="size-4" weight="fill" />
 						</Button>
 						<Button
 							variant="ghost"
 							size="icon"
 							data-playback-toggle
-							className={`h-9 w-9 rounded-full ${isPlaying ? "bg-foreground/10 text-foreground hover:bg-foreground/20" : "bg-neutral-800 text-white hover:bg-neutral-700 dark:bg-white dark:text-black dark:hover:bg-white/90"}`}
+							className="h-9 w-9"
 							onClick={playback.togglePlayPause}
 							title={
 								isPlaying ? t("editor.playback.pause") : t("editor.playback.play")
 							}
 						>
 							{isPlaying ? (
-								<Pause className="h-3.5 w-3.5" weight="fill" />
+								<Pause className="size-4" weight="fill" />
 							) : (
-								<Play className="h-3.5 w-3.5" weight="fill" />
+								<Play className="size-4" weight="fill" />
 							)}
 						</Button>
 						<Button
@@ -495,7 +639,7 @@ export function EditorPreviewPanel(props: Props) {
 							title={t("editor.playback.skipForward")}
 							onClick={() => playback.handlePreviewSkip("forward")}
 						>
-							<SkipForward className="h-3.5 w-3.5" weight="fill" />
+							<SkipForward className="size-4" weight="fill" />
 						</Button>
 						<span
 							role="timer"
@@ -516,27 +660,6 @@ export function EditorPreviewPanel(props: Props) {
 							timelineRef.current?.setTimelineZoomPosition(position)
 						}
 					/>
-					{SHOW_PLAYBACK_RESOLUTION_PICKER && (
-						<div title={playbackResolutionLabel}>
-							<Select
-								aria-label={playbackResolutionLabel}
-								value={playbackResolution}
-								onValueChange={setPlaybackResolution}
-								disabled={!videoPath || isCropping}
-							>
-								<SelectTrigger className="editor-playback-resolution text-xs">
-									<SelectValue className="truncate" />
-								</SelectTrigger>
-								<SelectContent placement="top end" className="min-w-24">
-									<SelectItem value="1">
-										{t("editor.playback.fullResolution")}
-									</SelectItem>
-									<SelectItem value="0.5">1/2</SelectItem>
-									<SelectItem value="0.25">1/4</SelectItem>
-								</SelectContent>
-							</Select>
-						</div>
-					)}
 					<Button
 						onClick={() => timelineRef.current?.clearAllZooms()}
 						disabled={timeline.zoomRegions.length === 0}
@@ -550,6 +673,6 @@ export function EditorPreviewPanel(props: Props) {
 					</Button>
 				</div>
 			</div>
-		</div>
+		</>
 	);
 }

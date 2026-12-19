@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { encodeComposedThumbnail } from "../../electron/ipc/project/composedThumbnail";
 import { hasFreshProjectThumbnail } from "../../electron/ipc/project/thumbnailFreshness";
+import type { EditorProjectData } from "../../src/components/video-editor/projectPersistence";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 // These tests exercise the local project library, with healthy unrelated services.
@@ -63,11 +64,11 @@ test("Home retains the loaded library while saving and returns to the main libra
 	await page.evaluate(() => {
 		const save = window.electronAPI.saveProjectFile;
 		window.electronAPI.saveProjectFile = async (...args) => {
-			if (args[3])
-				await new Promise<void>((resolve) => {
-					window.addEventListener("test-release-save", () => resolve(), { once: true });
-					document.documentElement.dataset.savePending = "true";
-				});
+			await new Promise<void>((resolve) => {
+				window.addEventListener("test-release-save", () => resolve(), { once: true });
+				document.documentElement.dataset.savePending = "true";
+				document.documentElement.dataset.inlineThumbnail = String(Boolean(args[3]));
+			});
 			return save(...args);
 		};
 	});
@@ -77,6 +78,8 @@ test("Home retains the loaded library while saving and returns to the main libra
 	await expect(home.getByLabel("Loading projects")).toHaveCount(0);
 	await expect(home.getByRole("heading", { name: "No projects yet", exact: true })).toBeVisible();
 	await expect(page.locator("html")).toHaveAttribute("data-save-pending", "true");
+	await expect(page.locator("html")).toHaveAttribute("data-inline-thumbnail", "false");
+	await expect(page.locator(".editor-preview-frame video").first()).toBeAttached();
 	await page.screenshot({ path: "test-results/home-loading.png", animations: "disabled" });
 	await page.evaluate(() => window.dispatchEvent(new Event("test-release-save")));
 	await expect(home.getByLabel("Loading projects")).toHaveCount(0);
@@ -88,7 +91,7 @@ test("Home retains the loaded library while saving and returns to the main libra
 		delete document.documentElement.dataset.savePending;
 	});
 	await page.getByRole("button", { name: "Home", exact: true }).click();
-	await expect(home.getByRole("textbox", { name: "Search projects" })).toBeVisible();
+	await expect(home.getByRole("button", { name: "Search projects" })).toBeVisible();
 	await expect(page.locator("html")).toHaveAttribute("data-save-pending", "true");
 	await page.evaluate(() => window.dispatchEvent(new Event("test-release-save")));
 	await expect(home.getByLabel("Loading projects")).toHaveCount(0);
@@ -146,10 +149,22 @@ test("home dashboard searches, sorts, opens projects and returns to the editor",
 	const cards = home.getByRole("list", { name: "Your projects" }).locator("li > button");
 	await expect(cards).toHaveCount(3);
 	await expect(cards.first()).toHaveAccessibleName("App walkthrough");
+	await home.getByRole("button", { name: "Library options", exact: true }).click();
 	await home.getByRole("button", { name: "Sort projects" }).click();
 	await page.getByRole("menuitemradio", { name: "Name", exact: true }).click();
 	await expect(cards.nth(1)).toHaveAccessibleName("Getting started");
 	const normalCardWidth = (await cards.first().boundingBox())!.width;
+	await expect(home.getByRole("textbox", { name: "Search projects" })).toHaveCount(0);
+	await page.keyboard.press("ControlOrMeta+f");
+	const search = home.getByRole("textbox", { name: "Search projects" });
+	await expect(search).toBeFocused();
+	await search.fill("missing");
+	await search.press("Escape");
+	await expect(home).toBeVisible();
+	await expect(search).toHaveCount(0);
+	await expect(cards).toHaveCount(3);
+	await expect(home.getByRole("button", { name: "Search projects" })).toBeFocused();
+	await home.getByRole("button", { name: "Search projects", exact: true }).click();
 	await home.getByRole("textbox", { name: "Search projects" }).fill("launch");
 	await expect(cards).toHaveCount(1);
 	expect(Math.abs((await cards.first().boundingBox())!.width - normalCardWidth)).toBeLessThan(1);
@@ -193,6 +208,7 @@ test("home dashboard searches, sorts, opens projects and returns to the editor",
 	await expect(cards).toHaveCount(1);
 	await expect(cards.first()).toHaveAccessibleName("App walkthrough");
 	await home.getByRole("button", { name: "Home", exact: true }).click();
+	await home.getByRole("button", { name: "Library options", exact: true }).click();
 	await home.getByRole("button", { name: "Last 7 days", exact: true }).click();
 	await expect(cards).toHaveCount(0);
 	await home.getByRole("button", { name: "All", exact: true }).click();
@@ -205,6 +221,7 @@ test("home dashboard searches, sorts, opens projects and returns to the editor",
 		.getByRole("button", { name: "Record new", exact: true })
 		.click();
 	await expect(page.locator("html")).toHaveAttribute("data-hud-opened", "true");
+	await home.getByRole("button", { name: "Library options", exact: true }).click();
 	await home.getByRole("button", { name: "Select projects" }).click();
 	await cards.first().click();
 	await expect(cards.first()).toHaveAttribute("aria-pressed", "true");
@@ -253,10 +270,10 @@ test("home dashboard explains an empty library", async ({ page }) => {
 		.click();
 	await expect(page.locator("html")).toHaveAttribute("data-hud-opened", "true");
 	await page.screenshot({ path: "test-results/dashboard-empty.png", animations: "disabled" });
-	await expect(
-		page.getByRole("button", { name: "Resume Untitled Project", exact: true }),
-	).toBeVisible();
+	const resume = page.getByRole("button", { name: "Resume Untitled Project", exact: true });
+	await expect(resume).toBeVisible();
 	await page.keyboard.press("Escape");
+	await resume.click();
 	await expect(page.getByRole("button", { name: "Rename project" })).toBeVisible();
 });
 
@@ -265,25 +282,41 @@ test("autosave creates one untitled project, stays idle without edits, and refre
 }, testInfo) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
+		let project: EditorProjectData;
 		const save = window.electronAPI.saveProjectFile;
 		window.electronAPI.saveProjectFile = async (...args) => {
-			const result = await save(...args);
-			if (args[3]) document.documentElement.dataset.savedThumbnail = args[3];
-			return result;
+			project = args[0] as EditorProjectData;
+			return save(...args);
+		};
+		window.electronAPI.getProjectPreview = async () => ({
+			success: true,
+			value: {
+				revision: "saved-revision",
+				project,
+				videoUrl: `${location.origin}/tests/ui/fixtures/preview.mp4`,
+				webcamUrl: null,
+			},
+		});
+		window.electronAPI.cacheProjectThumbnail = async (path, revision, thumbnail) => {
+			if (revision === "saved-revision")
+				document.documentElement.dataset.savedThumbnail = thumbnail;
+			return { success: true, value: `${path}.webp` };
 		};
 		window.electronAPI.listProjectFiles = async () => ({
 			success: true,
 			projects: [],
-			entries: [
-				{
-					path: "/projects/preview.recordly",
-					name: "Generated preview",
-					updatedAt: 1,
-					thumbnailPath: document.documentElement.dataset.savedThumbnail ?? null,
-					isCurrent: true,
-					isInProjectsDirectory: true,
-				},
-			],
+			entries: !project
+				? []
+				: [
+						{
+							path: "/projects/preview.recordly",
+							name: "Generated preview",
+							updatedAt: 1,
+							thumbnailPath: null,
+							isCurrent: true,
+							isInProjectsDirectory: true,
+						},
+					],
 		});
 	});
 	await page.goto("/?windowType=editor");
@@ -305,12 +338,12 @@ test("autosave creates one untitled project, stays idle without edits, and refre
 	await expect(page.getByRole("dialog", { name: "Projects dashboard" })).toBeVisible();
 	await expect(page.locator("html")).toHaveAttribute(
 		"data-saved-thumbnail",
-		/^data:image\/png;base64,/,
+		/^data:image\/webp;base64,/,
 	);
 	const thumbnail = await page.locator("html").getAttribute("data-saved-thumbnail");
-	const file = testInfo.outputPath("generated-preview.png");
+	const file = testInfo.outputPath("generated-preview.webp");
 	await fs.mkdir(path.dirname(file), { recursive: true });
-	// Main stamps the composed marker when persisting renderer output.
+	// Main checks the WebP container and dimensions before persisting renderer output.
 	await fs.writeFile(file, encodeComposedThumbnail(thumbnail!));
 	// Exercise the actual main-process acceptance check against its encoded file.
 	expect(await hasFreshProjectThumbnail(file, 0)).toBe(true);
@@ -344,6 +377,7 @@ test("deletion refreshes the grid and keeps unselected projects", async ({ page 
 	await page.goto("/?windowType=editor");
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
+	await home.getByRole("button", { name: "Library options", exact: true }).click();
 	await home.getByRole("button", { name: "Select projects" }).click();
 	await home.getByRole("list").getByRole("button", { name: "Delete", exact: true }).click();
 	await home
@@ -474,6 +508,7 @@ test("dashboard supports creation sort, independent folders, shared settings and
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
 	await expect(home.getByLabel("Announcements", { exact: true })).toHaveCount(0);
+	await home.getByRole("button", { name: "Library options", exact: true }).click();
 	await home.getByRole("button", { name: "Sort projects" }).click();
 	await page.getByRole("menuitemradio", { name: "Last created", exact: true }).click();
 	await expect(
@@ -667,13 +702,24 @@ test("Home opens normally without a current recording", async ({ page }) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.getCurrentVideoPath = async () => ({ success: false });
+		const list = window.electronAPI.listProjectFiles;
+		let reads = 0;
+		window.electronAPI.listProjectFiles = () => {
+			document.documentElement.dataset.libraryReads = String(++reads);
+			return list();
+		};
 		localStorage.setItem("recordly.open-dashboard", String(Date.now()));
 	});
 	await page.goto("/?windowType=editor");
 	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 	await expect(home).toBeVisible({ timeout: 30000 });
 	await expect(home.getByRole("button", { name: /^Resume / })).toHaveCount(0);
-	await expect(home.getByRole("textbox", { name: "Search projects" })).toBeVisible();
+	await page.keyboard.press("Escape");
+	await home.getByRole("button", { name: "Search projects" }).click();
+	await expect(home.getByRole("textbox", { name: "Search projects" })).toBeFocused();
+	await expect(page.locator("html")).toHaveAttribute("data-library-reads", "1");
+	await expect(page.locator(".editor-preview-frame")).toHaveCount(0);
+	await expect(page.locator(".editor-preview-frame video")).toHaveCount(0);
 	await expect(page.getByText("No video to load.", { exact: false })).toHaveCount(0);
 	await expect(page.getByRole("alert")).toHaveCount(0);
 });
@@ -780,6 +826,8 @@ test("sidebar cards, separate Import, and shortcut settings use the dashboard fl
 	await expect(settingsButton).toHaveCount(1);
 	await expect(settingsButton).toBeVisible();
 	const importButton = home.getByRole("button", { name: "Import", exact: true });
+	await expect(home.getByRole("button", { name: "All", exact: true })).toHaveCount(0);
+	await home.getByRole("button", { name: "Library options", exact: true }).click();
 	const all = home.getByRole("button", { name: "All", exact: true });
 	expect((await importButton.boundingBox())!.y - (await all.boundingBox())!.y).toBeLessThan(0);
 	expect(await all.evaluate((element) => element.parentElement!.textContent)).not.toContain(
@@ -831,6 +879,7 @@ test("empty filtered libraries do not prompt for a first recording", async ({ pa
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
 	const first = home.getByRole("button", { name: "Record your first video", exact: true });
 	await expect(first).toBeVisible();
+	await home.getByRole("button", { name: "Library options", exact: true }).click();
 	await home.getByRole("button", { name: "Last 7 days", exact: true }).click();
 	await expect(home.getByText("No matching projects", { exact: true })).toBeVisible();
 	await expect(first).toHaveCount(0);

@@ -78,7 +78,7 @@ export function EditorTimelinePanel(props: Props) {
 			tabIndex={-1}
 			data-timeline-panel
 			data-expanded={expanded || undefined}
-			className="relative outline-none flex flex-shrink-0 flex-col bg-transparent px-4 pb-4 transition-[height,max-height] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
+			className="relative outline-none flex flex-shrink-0 flex-col bg-transparent px-4 pb-4 motion-height"
 			style={{
 				height: expanded ? "48%" : "calc(22% + 8px)",
 				minHeight: 188,
@@ -90,16 +90,13 @@ export function EditorTimelinePanel(props: Props) {
 					type="button"
 					variant="ghost"
 					size="icon"
-					className="absolute top-0 left-1/2 z-40 h-5 w-10 -translate-x-1/2 -translate-y-1/2 rounded-md border border-separator bg-editor-bg text-muted-foreground animate-in fade-in zoom-in-95 duration-200 motion-reduce:animate-none"
+					className="absolute top-0 left-1/2 z-40 h-5 w-10 -translate-x-1/2 -translate-y-1/2 rounded-md border border-separator bg-editor-bg text-muted-foreground motion-enter"
 					title={toggleLabel}
 					aria-label={toggleLabel}
 					aria-expanded={expanded}
 					onClick={() => setExpandRequested(!expanded)}
 				>
-					<CaretUpIcon
-						className={`size-3 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`}
-						aria-hidden="true"
-					/>
+					<CaretUpIcon className="motion-caret size-3" aria-hidden="true" />
 				</Button>
 			) : null}
 			<TimelineEditor
@@ -111,6 +108,7 @@ export function EditorTimelinePanel(props: Props) {
 				currentTime={currentTime}
 				playheadTime={projection.timelinePlayheadTime}
 				onSeek={playback.handleTimelineSeek}
+				onHoverSeek={playback.handleTimelineHover}
 				videoPath={videoPath}
 				videoSourcePath={videoSourcePath}
 				cursorTelemetrySourcePath={cursorTelemetrySourcePath}

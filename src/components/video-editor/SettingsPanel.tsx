@@ -15,10 +15,7 @@ import type { EditorEffectSection } from "@/components/video-editor/types";
 import { AppSettings, appSettingsKeys as appSettingsKeysForView } from "./settings/AppSettings";
 import { AudioSettings, audioSettingsKeys } from "./settings/AudioSettings";
 import { BackgroundDetails, backgroundDetailsKeys } from "./settings/BackgroundDetails";
-import {
-	BackgroundSettings,
-	backgroundSettingsKeys as backgroundSettingsKeysForView,
-} from "./settings/BackgroundSettings";
+import { BackgroundSettings } from "./settings/BackgroundSettings";
 import { CaptionItemSettings, captionItemSettingsKeys } from "./settings/CaptionItemSettings";
 import { ClipSettings, clipSettingsKeys } from "./settings/ClipSettings";
 import { CropSettings, cropSettingsKeys } from "./settings/CropSettings";
@@ -69,15 +66,20 @@ export function SettingsPanel(input: SettingsPanelProps) {
 	const background = useBackgroundSettings(
 		pickSettingsProps(props, backgroundSettingsKeys),
 		initialEditorPreferences,
-		isBackgroundPanel ||
-			["scene", "frame", "crop", "extensions"].includes(activeEffectSection) ||
-			activeEffectSection.startsWith("ext:"),
+		props.wallpaperGalleryEnabled !== false &&
+			(isBackgroundPanel ||
+				(!selectedAnnotationId &&
+					(["scene", "frame", "crop", "extensions"].includes(activeEffectSection) ||
+						activeEffectSection.startsWith("ext:")))),
 	);
 	const frame = useFrameSettings(
 		pickSettingsProps(props, frameSettingsKeys),
 		initialEditorPreferences,
 	);
-	const cursor = useCursorSettings(pickSettingsProps(props, cursorSettingsKeys));
+	const cursor = useCursorSettings(
+		pickSettingsProps(props, cursorSettingsKeys),
+		!isBackgroundPanel && activeEffectSection === "cursor",
+	);
 	const app = useAppSettings(pickSettingsProps(props, appSettingsKeys));
 	const {
 		webcam,
@@ -105,8 +107,9 @@ export function SettingsPanel(input: SettingsPanelProps) {
 	const backgroundScrollFade = useScrollFade(backgroundScrollRef, isBackgroundPanel);
 	const backgroundSettingsContent = (
 		<BackgroundSettings
-			{...pickSettingsProps(props, backgroundSettingsKeysForView)}
 			background={background}
+			wallpaperAccess={props.wallpaperAccess}
+			accountId={props.accountUser?.id}
 		/>
 	);
 	const backgroundDetails = (
@@ -170,7 +173,7 @@ export function SettingsPanel(input: SettingsPanelProps) {
 					style={{ scrollbarGutter: "stable" }}
 				>
 					<div className="mb-4 flex items-center gap-2">
-						<Palette className="w-4 h-4 text-accent" />
+						<Palette className="w-4 h-4 text-muted-foreground" />
 						<span className="text-sm font-medium text-foreground">
 							{tSettings("background.title")}
 						</span>

@@ -15,17 +15,22 @@ export function createPreviewRenderLoop(options: {
 		if (pendingFrame !== null) options.cancelFrame(pendingFrame);
 		pendingFrame = null;
 	};
+	const renderNow = () => {
+		if (disposed || suspended || continuous) return;
+		cancelPending();
+		options.compose();
+		options.render();
+	};
 	const requestRender = () => {
 		if (disposed || suspended || continuous || pendingFrame !== null) return;
 		pendingFrame = options.requestFrame(() => {
 			pendingFrame = null;
-			if (disposed || suspended || continuous) return;
-			options.compose();
-			options.render();
+			renderNow();
 		});
 	};
 	return {
 		requestRender,
+		renderNow,
 		setState(playing: boolean, suspendRendering: boolean) {
 			if (disposed) return;
 			const changed =

@@ -4,7 +4,10 @@ import {
 	createWaylandButtonRouter,
 	type EvdevPointerEvent,
 	getHyprlandSocketPath,
+	matchesPointerSeat,
+	openEvdevDevice,
 	parseHyprlandCursorPos,
+	parsePointerDevices,
 	parsePointerEventDevices,
 	startLinuxWaylandPointerCapture,
 	TAP_MAX_DURATION_MS,
@@ -12,6 +15,11 @@ import {
 	windowMatchesFrame,
 } from "./linuxWaylandPointer";
 
+vi.mock("../paths/binaries", () => ({
+	getLinuxPortalCaptureBinaryPath: () => {
+		throw new Error("no native helper");
+	},
+}));
 const EV_KEY = 0x01;
 const EV_SYN = 0x00;
 
@@ -422,6 +430,109 @@ it("coalesces late touches across pads without ending a newer physical press", (
 		[1, false, 190, 150],
 	]);
 });
+
+it("retains exact device identities, ignoring invalid input paths and incomplete metadata", () => {
+	const id = { dev: "1", ino: "9007199254740993", rdev: "900", ctimeNs: "1790000000000000001" };
+	const geometry = { x: 12, y: 20, multitouch: true };
+	const input = JSON.stringify({
+		event2: { ...id, geometry },
+		event5: { ...id, geometry: null },
+		"../event6": id,
+		event9: { ...id, dev: 9 },
+		event8: {},
+	});
+	const devices = parsePointerDevices(input);
+	expect(devices.map((d) => d.path)).toEqual(["/dev/input/event2", "/dev/input/event5"]);
+	expect(devices[0].identity.ino).toBe(9007199254740993n);
+	expect(devices[0].identity.ctimeNs).toBe(1790000000000000001n);
+	expect(devices[0].geometry).toEqual(geometry);
+	expect(devices[1].geometry).toBeUndefined();
+	expect(parsePointerDevices("{}")).toEqual([]);
+});
+it("ignores other seats and devices excluded from libinput", () => {
+	expect(matchesPointerSeat("E:ID_INPUT_MOUSE=1", "seat0")).toBe(true);
+	expect(matchesPointerSeat("", "seat2")).toBe(false);
+	expect(matchesPointerSeat("E:ID_SEAT=seat2", "seat0")).toBe(false);
+	expect(matchesPointerSeat("E:ID_SEAT=seat2", "seat2")).toBe(true);
+	expect(matchesPointerSeat("E:LIBINPUT_IGNORE_DEVICE=1", "seat0")).toBe(false);
+});
+
+it("closes a replaced input node without reading and drops late data on shutdown", async () => {
+	const { default: fsp } = await import("node:fs/promises");
+	const identity = { dev: 1n, ino: 2n, rdev: 3n, ctimeNs: 4n };
+	const close = vi.fn(async () => undefined);
+	const read = vi.fn(async () => ({ bytesRead: 24 }));
+	const handle = {
+		stat: async () => ({ ...identity, isCharacterDevice: () => true }),
+		close,
+		read,
+	};
+	const open = vi
+		.spyOn(fsp, "open")
+		.mockResolvedValue(handle as unknown as import("node:fs/promises").FileHandle);
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const data = vi.fn(),
+			disconnect = vi.fn();
+		expect(
+			await openEvdevDevice("/dev/input/event4", { ...identity, ino: 9n }, data, disconnect),
+		).toBeNull();
+		expect(close).toHaveBeenCalledOnce();
+		expect(read).not.toHaveBeenCalled();
+		const reader = await openEvdevDevice("/dev/input/event4", identity, data, disconnect);
+		const draining = reader!.drain();
+		reader!.stop();
+		reader!.stop();
+		await draining;
+		expect(close).toHaveBeenCalledTimes(2);
+		expect(data).not.toHaveBeenCalled();
+		expect(disconnect).not.toHaveBeenCalled();
+	} finally {
+		open.mockRestore();
+		warn.mockRestore();
+	}
+});
+
+it.skipIf(process.platform === "win32")(
+	"discards pending reads from a real device on shutdown",
+	async () => {
+		const fs = await import("node:fs/promises");
+		const onData = vi.fn();
+		const disconnect = vi.fn();
+		const reader = await openEvdevDevice(
+			"/dev/null",
+			await fs.stat("/dev/null", { bigint: true }),
+			onData,
+			disconnect,
+		);
+		expect(reader).not.toBeNull();
+		const drain = reader!.drain();
+		reader!.stop();
+		reader!.stop();
+		await drain;
+		expect(onData).not.toHaveBeenCalled();
+		expect(disconnect).not.toHaveBeenCalled();
+	},
+);
+
+it.skipIf(process.platform === "win32")(
+	"reports EOF once when an active device disconnects",
+	async () => {
+		const fs = await import("node:fs/promises");
+		const onData = vi.fn();
+		const disconnect = vi.fn();
+		const reader = await openEvdevDevice(
+			"/dev/null",
+			await fs.stat("/dev/null", { bigint: true }),
+			onData,
+			disconnect,
+		);
+		expect(reader).not.toBeNull();
+		await reader!.drain();
+		expect(onData).not.toHaveBeenCalled();
+		expect(disconnect).toHaveBeenCalledOnce();
+	},
+);
 
 it("treats a frame as window-sized when a window has that physical size", () => {
 	const monitors = [

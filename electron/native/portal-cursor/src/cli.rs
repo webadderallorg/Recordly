@@ -23,9 +23,9 @@ pub struct Cli {
 
     #[arg(
         long,
-        help = "Print touchpad axis resolutions for Hyprland capture and exit"
+        help = "List accessible pointer devices and touchpad resolutions, then exit"
     )]
-    pub touchpad_geometry: bool,
+    pub pointer_devices: bool,
 
     #[arg(long, help = "Print cursor metadata events to stdout")]
     pub print: bool,

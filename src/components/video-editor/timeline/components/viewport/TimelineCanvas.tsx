@@ -24,6 +24,7 @@ export default function TimelineCanvas({
 	videoDurationMs,
 	currentTimeMs,
 	onSeek,
+	onHoverSeek,
 	onApplyAutoZooms,
 	onAddZoomAtMs,
 	canPlaceZoomAtMs,
@@ -246,7 +247,6 @@ export default function TimelineCanvas({
 	}, [onTrackCountChange, timelineRowCount]);
 	const timelineRowsMinHeightPx = getTimelineRowsMinHeightPx(timelineRowCount);
 	const timelineContentMinHeightPx = getTimelineContentMinHeightPx(timelineRowCount);
-	const sideProperty = direction === "rtl" ? "right" : "left";
 	const {
 		canShowGhostPlayhead,
 		timelineGhostOffsetPx,
@@ -270,6 +270,8 @@ export default function TimelineCanvas({
 		handleCaptionRowMouseDown,
 		handleCaptionRowClick,
 	} = useTimelineHover({
+		onHoverSeek,
+		blocked: isSeeking || isDragging || !!isLoading,
 		clipPresentation,
 		direction,
 		sidebarWidth,
@@ -298,6 +300,7 @@ export default function TimelineCanvas({
 				overflow: "visible",
 			}}
 			className="select-none bg-editor-bg relative cursor-pointer group group/timeline flex flex-col"
+			onPointerDownCapture={() => onHoverSeek?.(null)}
 			onMouseDown={handleTimelineMouseDown}
 			onClick={handleTimelineClick}
 			onMouseEnter={handleTimelineMouseEnter}
@@ -306,6 +309,7 @@ export default function TimelineCanvas({
 		>
 			<TimelineRuler videoDurationMs={videoDurationMs} />
 			<PlaybackCursor
+				ghostOffset={canShowGhostPlayhead ? timelineGhostOffsetPx : undefined}
 				clips={clipPresentation}
 				currentTimeMs={currentTimeMs}
 				videoDurationMs={videoDurationMs}
@@ -314,21 +318,6 @@ export default function TimelineCanvas({
 				keyframes={keyframes}
 				isLoading={isLoading}
 			/>
-			{canShowGhostPlayhead && (
-				<div
-					data-testid="timeline-ghost-playhead"
-					className="absolute top-0 bottom-0 z-[45] pointer-events-none group-has-[[data-playhead-active]]/timeline:hidden"
-					style={{
-						[sideProperty === "right" ? "marginRight" : "marginLeft"]:
-							`${sidebarWidth - 1}px`,
-					}}
-				>
-					<div
-						className="absolute top-0 bottom-0 w-px bg-foreground/35"
-						style={{ [sideProperty]: `${timelineGhostOffsetPx}px` }}
-					/>
-				</div>
-			)}
 
 			<div
 				className="relative z-10 flex flex-1 min-h-0 flex-col"

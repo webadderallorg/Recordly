@@ -15,6 +15,7 @@ export interface ExportConfig extends ExportDiagnosticCallbacks {
 	backendPreference?: ExportBackendPreference;
 	preferredRenderBackend?: ExportRenderBackend;
 	experimentalNativeExport?: boolean;
+	nativeMetalExport?: boolean;
 	experimentalNvidiaCudaExport?: boolean;
 	maxEncodeQueue?: number;
 	maxDecodeQueue?: number;

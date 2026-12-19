@@ -18,6 +18,13 @@ test("desktop image is the first choice after add, selected by default, with the
 	await expect(tiles.nth(1)).toBeEnabled();
 	await expect(tiles.nth(1)).toHaveText("");
 	await expect(tiles.nth(2)).toHaveAttribute("aria-label", "Custom wallpaper 1");
+	const gallery = page.locator('[data-background-scroller="image"]');
+	await expect(gallery).toHaveCSS("mask-image", "none");
+	const galleryBounds = (await gallery.boundingBox())!;
+	const fifthRowTile = (await tiles.nth(24).boundingBox())!;
+	expect(fifthRowTile.y + fifthRowTile.height).toBeLessThanOrEqual(
+		galleryBounds.y + galleryBounds.height - 4 + 0.5,
+	);
 	await expect(
 		page.getByRole("button", { name: "macOS Hello Black", exact: true }),
 	).toBeVisible();

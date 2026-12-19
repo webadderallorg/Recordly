@@ -448,15 +448,15 @@ describe("source preview seek completion", () => {
 				}
 			},
 		);
-		const render = (playing = true, muted = false) => {
+		const render = (playing = true, muted = false, time = 2) => {
 			harness.index = 0;
 			harness.effects = [];
 			useAudioPreviewSync({
 				audioRegions: [],
 				previewVolume: 1,
 				isPlaying: playing,
-				currentTime: 2,
-				timelineTime: 2,
+				currentTime: time,
+				timelineTime: time,
 				previewSeekVersion: 0,
 				duration: 10,
 				sourcePlaybackRate: 1,
@@ -470,6 +470,28 @@ describe("source preview seek completion", () => {
 		};
 		return { audio, render };
 	}
+
+	it("skips the muted interval before resuming a contiguous source track", async () => {
+		const { audio, render } = setup();
+		render();
+		for (const effect of harness.effects) effect();
+		await Promise.resolve();
+		audio.position = 2;
+		audio.paused = false;
+		render(true, true);
+		harness.effects.at(-1)?.();
+		expect(audio.paused).toBe(true);
+
+		render(true, false, 2.4);
+		const cleanup = harness.effects.at(-1)?.();
+		await Promise.resolve();
+		expect(audio.currentTime).toBeCloseTo(2.4);
+		expect(audio.play).not.toHaveBeenCalled();
+		audio.finishSeek();
+		await Promise.resolve();
+		expect(audio.play).toHaveBeenCalledOnce();
+		cleanup?.();
+	});
 
 	it("waits for native seeking to finish and resumes without another timeline update", async () => {
 		const { audio, render } = setup();

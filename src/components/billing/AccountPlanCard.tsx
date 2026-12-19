@@ -9,12 +9,13 @@ import { UpgradeButton } from "./UpgradeButton";
 
 const supportUrl = "mailto:support@recordly.dev";
 
-/** Account controls use the same verified plan and portal flow as the Plus screen. */
+/** Account controls use the same verified plan and portal flow as the Cloud screen. */
 export function AccountPlanCard() {
 	const { t, locale } = useI18n();
 	const portalHelpId = useId();
 	const [showPortalHelp, setShowPortalHelp] = useState(false);
 	const {
+		desktopLicense,
 		status,
 		loading,
 		error,
@@ -44,7 +45,11 @@ export function AccountPlanCard() {
 			aria-label={t("billing.accountPlan", "Plan & billing")}
 		>
 			<Card.Header className="flex-row items-center justify-between gap-3">
-				<Card.Title>{t("billing.currentPlan", "Current plan")}</Card.Title>
+				<Card.Title>
+					{desktopLicense?.result?.state === "active"
+						? t("billing.cloudName", "Cloud")
+						: t("billing.currentPlan", "Current plan")}
+				</Card.Title>
 				{billing &&
 					(plus ? (
 						<PlusBadge />
@@ -58,7 +63,7 @@ export function AccountPlanCard() {
 				<p role={!billing ? (loading ? "status" : "alert") : undefined}>
 					{billing
 						? plus
-							? t("billing.active", "Your Plus plan is active.")
+							? t("billing.active", "Your Cloud plan is active.")
 							: t("billing.freeActive", "You’re on the Free plan.")
 						: loading
 							? t("billing.loadingPlan", "Loading your plan…")
@@ -137,7 +142,8 @@ export function AccountPlanCard() {
 						<p
 							id={portalHelpId}
 							hidden={!showPortalHelp}
-							className="w-full text-xs leading-relaxed text-muted"
+							inert={!showPortalHelp}
+							className="motion-disclosure w-full text-xs leading-relaxed text-muted"
 						>
 							{portalHelpBefore}
 							<a

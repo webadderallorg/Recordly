@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "预览代理诊断",
+		"notRun": "尚未生成代理",
+		"original": "正在使用原始视频",
+		"preparing": "正在准备预览",
+		"canceled": "已取消准备"
+	},
 	"zoom": {
 		"level": "缩放级别",
 		"selectRegion": "选择缩放区域以调整",
@@ -117,6 +124,7 @@
 				"picker": "要编辑的鼠标按键"
 			},
 			"size": "效果大小",
+			"distortion": "扭曲强度",
 			"opacity": "效果不透明度",
 			"duration": "效果持续时间",
 			"none": {
@@ -125,7 +133,11 @@
 			},
 			"ripple": {
 				"label": "涟漪",
-				"description": "实心圆从点击位置向外扩展，然后渐渐淡出。"
+				"description": "圆点扩展成圆环，逐渐变细并淡出。"
+			},
+			"water-ripple": {
+				"label": "水波纹",
+				"description": "每次点击都会产生向外扩散的水波纹，波纹经过时画面会随之扭曲。"
 			},
 			"spotlight": {
 				"label": "聚光",
@@ -324,6 +336,29 @@
 		"wallpaperImportError": "无法添加壁纸",
 		"unsupportedWallpaper": "无法打开此壁纸。请尝试 JPEG、PNG、WebP、AVIF、GIF、SVG、BMP、HEIC/HEIF，或 MP4、WebM 等受支持的视频。",
 		"video": "视频",
+		"web": "网络",
+		"savedWallpapers": "已收藏",
+		"favoriteWallpaper": "收藏{{name}}",
+		"savedWallpapersEmpty": "收藏的壁纸会显示在这里。",
+		"wallpaperSignIn": "登录以搜索背景",
+		"wallpaperBetaNotice": "此功能处于测试阶段，无法保证服务不中断。",
+		"wallpaperSearchQuery": "搜索 Unsplash",
+		"wallpaperSuggestions": "搜索建议",
+		"wallpaperSearchAction": "搜索",
+		"wallpaperSearchUnconfigured": "此版本尚未配置 Unsplash。",
+		"wallpaperSearching": "正在搜索 Unsplash…",
+		"wallpaperSearchFailed": "壁纸搜索暂不可用，请重试。",
+		"wallpaperSearchRateLimited": "由于使用量激增，我们已达到该服务的请求上限。我们正在与 Unsplash 洽谈协议以解决此问题。这只是暂时的！",
+		"wallpaperSearchThrottled": "搜索过于频繁。请稍等一分钟后再试。",
+		"wallpaperSearchEmpty": "没有匹配的壁纸，请尝试其他关键词。",
+		"wallpaperResults": "壁纸搜索结果",
+		"wallpaperApplyFailed": "无法应用此壁纸",
+		"unsplashPhotoCredit": "照片由 {{photographer}} 在 {{source}} 提供",
+		"wallpaperLinkFailed": "无法打开来源链接",
+		"wallpaperSource": "来源",
+		"copyWallpaperCredit": "复制署名信息",
+		"wallpaperCreditCopied": "已复制署名信息",
+		"wallpaperCreditFailed": "无法复制署名信息",
 		"addWallpaper": "添加壁纸",
 		"addVideoWallpaper": "添加视频壁纸",
 		"customWallpaper": "自定义壁纸",
@@ -414,6 +449,7 @@
 		"saveFailed": "无法更改更新频道。"
 	},
 	"categories": {
+		"agents": "智能体",
 		"general": "通用",
 		"shortcuts": "快捷键",
 		"account": "账户",
@@ -482,7 +518,7 @@
 		"menu": "账户菜单",
 		"manage": "管理账户",
 		"settingsLabel": "账户设置",
-		"plusPlan": "Plus 方案",
+		"plusPlan": "Cloud 方案",
 		"yourAccount": "你的账户",
 		"loggingOut": "正在退出…",
 		"logOut": "退出登录",
@@ -596,7 +632,7 @@
 	},
 	"cloudUsage": {
 		"label": "云端用量",
-		"plus": "Plus 云存储",
+		"plus": "云存储",
 		"recordings": "云端录制",
 		"signIn": "登录以分享录制视频并查看云端用量。",
 		"loading": "正在加载用量…",

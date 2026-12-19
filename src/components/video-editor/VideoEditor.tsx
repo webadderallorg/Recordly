@@ -1,6 +1,6 @@
 /* biome-ignore-all lint/correctness/useExhaustiveDependencies: setters returned by the editor's domain-state hooks are stable React dispatchers. */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BillingProvider } from "@/components/billing/BillingProvider";
 import { useI18n } from "@/contexts/I18nContext";
 import { useShortcuts } from "@/contexts/ShortcutsContext";
@@ -10,11 +10,14 @@ import { useEditorExportController } from "./export/useEditorExportController";
 import { useExportDimensions } from "./export/useExportDimensions";
 import { useExportSession } from "./export/useExportSession";
 import { useExportSettings } from "./export/useExportSettings";
+import { useEditorAgent } from "./hooks/useEditorAgent";
 import { useTimelineEditingController } from "./hooks/useTimelineEditingController";
 import { EditorShell } from "./layout/EditorShell";
 import { useEditorSettingsPanelProps } from "./layout/useEditorSettingsPanelProps";
+import { useRecordingLibrary } from "./library/useRecordingLibrary";
 import { useVideoEditorPresets } from "./presets/useVideoEditorPresets";
 import { useEditorProjectController } from "./project/useEditorProjectController";
+import type { PreparedProject } from "./project/useInitialEditorSource";
 import { useProjectLibraryController } from "./project/useProjectLibraryController";
 import { getDevOpenRecordingConfig, getSmokeExportConfig } from "./smokeExportConfig";
 import { useAppearanceState } from "./state/useAppearanceState";
@@ -23,16 +26,22 @@ import { useProjectState } from "./state/useProjectState";
 import { useTimelineState } from "./state/useTimelineState";
 import { useNvidiaCudaExportOptIn } from "./useNvidiaCudaExportOptIn";
 import { getEffectiveNativeAspectRatio } from "./videoPlayback/playbackTypes";
+import { getSourceVideoDimensions } from "./videoPlayback/sourceVideoDimensions";
 
-export default function VideoEditor() {
+type Startup = {
+	preparedProject?: PreparedProject;
+	shareAfterOpen?: string;
+	importedMediaPath?: string;
+};
+export default function VideoEditor(startup: Startup) {
 	return (
 		<BillingProvider>
-			<VideoEditorContent />
+			<VideoEditorContent {...startup} />
 		</BillingProvider>
 	);
 }
 
-function VideoEditorContent() {
+function VideoEditorContent({ preparedProject, shareAfterOpen, importedMediaPath }: Startup) {
 	const { t } = useI18n();
 	const smokeExportConfig = useMemo(
 		() => getSmokeExportConfig(typeof window === "undefined" ? "" : window.location.search),
@@ -194,8 +203,13 @@ function VideoEditorContent() {
 		};
 	}, []);
 
+	const initialLibraryRequested = useRef(false);
 	useEffect(() => {
-		void refreshProjectLibrary();
+		if (initialLibraryRequested.current) return;
+		initialLibraryRequested.current = true;
+		// When launched from the HUD, useProjectOpenActions already refreshes
+		// the library as it consumes the Home request.
+		if (!localStorage.getItem("recordly.open-dashboard")) void refreshProjectLibrary();
 	}, [refreshProjectLibrary]);
 
 	const exportDimensions = useExportDimensions({
@@ -211,6 +225,8 @@ function VideoEditorContent() {
 
 	const projectController = useEditorProjectController({
 		t,
+		preparedProject,
+		importedMediaPath,
 		project,
 		appearance,
 		timeline,
@@ -333,18 +349,41 @@ function VideoEditorContent() {
 		experimentalNvidiaCudaExport,
 		nvidiaCudaExportAvailable,
 	});
+	const library = useRecordingLibrary(project, timeline, ui, appearance);
+	useEditorAgent({
+		addVideo: library.addToTimeline,
+		importing: Boolean(library.importing),
+		controller: projectController,
+		presets,
+		playing: isPlaying,
+		open: (path) => projectController.openActions.handleOpenProjectFromLibrary(path, "agent"),
+		showPanel: (panel) => {
+			if (panel === "export") exportController.dialogActions.handleOpenExportDropdown();
+			else if (panel === "close_export") exportSession.setShowExportDropdown(false);
+			else {
+				timeline.setSelectedClipId(null);
+				timeline.setSelectedZoomId(null);
+				timeline.setSelectedAnnotationId(null);
+				setActiveEffectSection(panel);
+			}
+		},
+		path: project.currentProjectPath,
+		snapshot: projectController.snapshot.currentPersistedEditorState,
+		ready: isPreviewReady && !loading && !error,
+		busy: exportSession.isExporting || exportSession.hasPendingExportSave,
+		timeline,
+		editing,
+		motion: appearance,
+		agentExport: exportController.agentExport,
+		agentPreview: exportController.agentPreview,
+		nextLayer: nextAnnotationZIndexRef,
+	});
 	const previewAspectRatioValue = getAspectRatioValue(
 		aspectRatio,
-		(() => {
-			const previewVideo = videoPlaybackRef.current?.video;
-			if (previewVideo && previewVideo.videoHeight > 0) {
-				return getEffectiveNativeAspectRatio(
-					{ width: previewVideo.videoWidth, height: previewVideo.videoHeight },
-					cropRegion,
-				);
-			}
-			return 16 / 9;
-		})(),
+		getEffectiveNativeAspectRatio(
+			getSourceVideoDimensions(videoPlaybackRef.current),
+			cropRegion,
+		),
 	);
 	const settingsPanelProps = useEditorSettingsPanelProps({
 		activeEffectSection,
@@ -375,6 +414,8 @@ function VideoEditorContent() {
 	});
 	return (
 		<EditorShell
+			shareAfterOpen={shareAfterOpen}
+			library={library}
 			t={t}
 			project={project}
 			appearance={appearance}

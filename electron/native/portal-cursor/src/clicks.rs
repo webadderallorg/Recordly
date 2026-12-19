@@ -314,9 +314,6 @@ pub fn start(
     cursor_history: &Arc<Mutex<telemetry::CursorHistory>>,
     verbose: bool,
 ) {
-    let Ok(entries) = fs::read_dir("/dev/input") else {
-        return;
-    };
     let tap_enabled = touchpad_tap_enabled();
     let tap_button_map = if tap_enabled {
         touchpad_tap_button_map()
@@ -325,28 +322,12 @@ pub fn start(
     };
     let mut matched_devices = 0usize;
     let mut devices = 0usize;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy().to_string();
-        if !name.starts_with("event") {
-            continue;
-        }
-        let path = entry.path();
-        let has_buttons = device_has_pointer_buttons(&name);
-        let is_touchpad = tap_enabled && device_is_touchpad(&name);
-        if !has_buttons && !is_touchpad {
-            continue;
-        }
-        matched_devices += 1;
-        let Ok(metadata) = fs::metadata(&path) else {
-            continue;
-        };
-        if !metadata.file_type().is_char_device() {
-            continue;
-        }
-        let Ok(file) = File::open(&path) else {
-            continue;
-        };
+    for pointer in discover_pointers(tap_enabled, &mut matched_devices) {
+        let PointerDevice {
+            name,
+            file,
+            is_touchpad,
+        } = pointer;
         let clock = EvdevClock::for_device(&file);
         let tap_tracker = is_touchpad.then(|| {
             TouchTapTracker::with_button_map(query_touchpad_geometry(&file), tap_button_map)
@@ -358,17 +339,18 @@ pub fn start(
             cursor_history: Arc::clone(cursor_history),
             verbose,
         };
-        std::thread::Builder::new()
+        match std::thread::Builder::new()
             .name(format!("recordly-clicks-{name}"))
             .spawn(move || {
                 read_device(file, tap_tracker, &context, clock);
-            })
-            .ok();
-        devices += 1;
+            }) {
+            Ok(_) => devices += 1,
+            Err(error) => eprintln!("[clicks] Could not start reader for {name}: {error}"),
+        }
     }
     if matched_devices > 0 && devices == 0 {
         eprintln!(
-            "[clicks] unable to read any /dev/input/event* pointer device; add your user to the `input` group for Wayland click capture"
+            "[clicks] No readable pointer devices for this seat. Click capture is unavailable."
         );
     }
     if verbose {
@@ -888,65 +870,155 @@ fn query_abs_axis(_file: &File, _code: u16) -> Option<AbsAxis> {
     None
 }
 
-// Query once per capture. The compositor can keep the pointer stationary
-// throughout a two-finger scroll, so cursor drift alone cannot identify taps.
-pub(crate) fn touchpad_resolutions() -> serde_json::Value {
+struct PointerDevice {
+    name: String,
+    file: File,
+    is_touchpad: bool,
+}
+
+fn matches_seat(properties: &str, seat: &str) -> bool {
+    let assigned = properties
+        .lines()
+        .find_map(|line| line.strip_prefix("E:ID_SEAT="))
+        .unwrap_or("seat0");
+    assigned == seat
+        && !properties
+            .lines()
+            .any(|line| line == "E:LIBINPUT_IGNORE_DEVICE=1")
+}
+
+fn on_session_seat(name: &str, seat: &str) -> bool {
+    let Ok(dev) = fs::read_to_string(format!("/sys/class/input/{name}/dev")) else {
+        return false;
+    };
+    match fs::read_to_string(format!("/run/udev/data/c{}", dev.trim())) {
+        Ok(properties) => matches_seat(&properties, seat),
+        Err(err) => {
+            err.kind() == std::io::ErrorKind::NotFound
+                && seat == "seat0"
+                && !std::path::Path::new("/run/udev/data").exists()
+        }
+    }
+}
+
+// Both capture backends must agree on which devices can supply clicks.
+// Inspect capabilities before opening, then reject changed device nodes.
+fn discover_pointers(taps: bool, matched: &mut usize) -> Vec<PointerDevice> {
     use std::os::unix::fs::MetadataExt;
-    const ABS_MT_POSITION_X: u16 = 0x35;
-    const ABS_MT_POSITION_Y: u16 = 0x36;
-    let mut devices = serde_json::Map::new();
-    if let Ok(entries) = fs::read_dir("/dev/input") {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            let Ok(before) = entry.metadata() else {
-                continue;
-            };
-            if !name.starts_with("event")
-                || !before.file_type().is_char_device()
-                || !device_is_touchpad(&name)
-            {
-                continue;
+    let seat = std::env::var("XDG_SEAT")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "seat0".to_owned());
+    let Ok(entries) = fs::read_dir("/dev/input") else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let suffix = name.strip_prefix("event")?;
+            if suffix.is_empty() || !suffix.bytes().all(|c| c.is_ascii_digit()) {
+                return None;
             }
-            let Ok(file) = File::open(entry.path()) else {
-                continue;
-            };
-            let Ok(opened) = file.metadata() else {
-                continue;
-            };
+            let before = entry.metadata().ok()?;
+            if !before.file_type().is_char_device() || !on_session_seat(&name, &seat) {
+                return None;
+            }
+            let keys =
+                fs::read_to_string(format!("/sys/class/input/{name}/device/capabilities/key"))
+                    .ok()?;
+            let is_touchpad = taps
+                && bitmap_has_bit(&keys, BTN_TOUCH)
+                && fs::read_to_string(format!("/sys/class/input/{name}/device/properties"))
+                    .is_ok_and(|props| is_touchpad_capabilities(&keys, &props));
+            if !is_touchpad
+                && ![BTN_LEFT, BTN_RIGHT, BTN_MIDDLE]
+                    .iter()
+                    .any(|code| key_bitmap_has_button(&keys, *code))
+            {
+                return None;
+            }
+            *matched += 1;
+            let mut options = File::options();
+            options.read(true);
+            #[cfg(target_os = "linux")]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.custom_flags(libc::O_NOFOLLOW);
+            }
+            let file = options.open(entry.path()).ok()?;
+            let opened = file.metadata().ok()?;
             if before.dev() != opened.dev()
                 || before.ino() != opened.ino()
                 || before.rdev() != opened.rdev()
+                || before.ctime() != opened.ctime()
+                || before.ctime_nsec() != opened.ctime_nsec()
             {
-                continue;
+                return None;
             }
-            // EVIOCGABS can succeed with zeroed data for an unsupported axis.
-            let Ok(bits) =
-                fs::read_to_string(format!("/sys/class/input/{name}/device/capabilities/abs"))
-            else {
-                continue;
-            };
-            let pair = |x, y| bitmap_has_bit(&bits, x) && bitmap_has_bit(&bits, y);
-            let multitouch = pair(ABS_MT_POSITION_X, ABS_MT_POSITION_Y);
-            let (xc, yc) = if multitouch {
-                (ABS_MT_POSITION_X, ABS_MT_POSITION_Y)
-            } else if pair(ABS_X, ABS_Y) {
-                (ABS_X, ABS_Y)
-            } else {
-                continue;
-            };
-            let resolution = |code| query_abs_axis(&file, code).map_or(0, |axis| axis.resolution);
-            devices.insert(
-                entry.path().to_string_lossy().into_owned(),
-                serde_json::json!({
-                    "multitouch": multitouch,
-                    "x": resolution(xc),
-                    "y": resolution(yc),
-                }),
-            );
-        }
+            Some(PointerDevice {
+                name,
+                file,
+                is_touchpad,
+            })
+        })
+        .collect()
+}
+
+// The compositor can keep the pointer stationary during a two-finger scroll.
+fn pointer_geometry(name: &str, file: &File) -> Option<serde_json::Value> {
+    const ABS_MT_POSITION_X: u16 = 0x35;
+    const ABS_MT_POSITION_Y: u16 = 0x36;
+    // EVIOCGABS can succeed with zeroed data for an unsupported axis.
+    let Ok(bits) = fs::read_to_string(format!("/sys/class/input/{name}/device/capabilities/abs"))
+    else {
+        return None;
+    };
+    let pair = |x, y| bitmap_has_bit(&bits, x) && bitmap_has_bit(&bits, y);
+    let multitouch = pair(ABS_MT_POSITION_X, ABS_MT_POSITION_Y);
+    let (xc, yc) = if multitouch {
+        (ABS_MT_POSITION_X, ABS_MT_POSITION_Y)
+    } else if pair(ABS_X, ABS_Y) {
+        (ABS_X, ABS_Y)
+    } else {
+        return None;
+    };
+    let resolution = |code| query_abs_axis(file, code).map_or(0, |axis| axis.resolution);
+    Some(serde_json::json!({"multitouch":multitouch,"x":resolution(xc),"y":resolution(yc)}))
+}
+
+pub(crate) fn pointer_devices() -> serde_json::Value {
+    use std::os::unix::fs::MetadataExt;
+    let mut result = serde_json::Map::new();
+    let mut matched = 0;
+    for PointerDevice {
+        name,
+        file,
+        is_touchpad,
+    } in discover_pointers(true, &mut matched)
+    {
+        let Ok(meta) = file.metadata() else {
+            continue;
+        };
+        let geometry = if is_touchpad {
+            pointer_geometry(&name, &file)
+        } else {
+            None
+        };
+        // Use decimal strings so JS never rounds 64-bit device identifiers.
+        let ctime_ns = i128::from(meta.ctime()) * 1_000_000_000 + i128::from(meta.ctime_nsec());
+        result.insert(
+            name,
+            serde_json::json!({
+                "dev":meta.dev().to_string(),
+                "ino":meta.ino().to_string(),
+                "rdev":meta.rdev().to_string(),
+                "ctimeNs":ctime_ns.to_string(),
+                "geometry":geometry
+            }),
+        );
     }
-    serde_json::Value::Object(devices)
+    serde_json::Value::Object(result)
 }
 
 fn query_touchpad_geometry(file: &File) -> TouchpadGeometry {
@@ -1029,28 +1101,17 @@ pub(crate) fn is_touchpad_capabilities(key_bitmap: &str, props_bitmap: &str) -> 
         && !bitmap_has_bit(props_bitmap, INPUT_PROP_DIRECT_BIT)
 }
 
-fn device_has_pointer_buttons(event_name: &str) -> bool {
-    let path = format!("/sys/class/input/{event_name}/device/capabilities/key");
-    fs::read_to_string(path).is_ok_and(|bitmap| {
-        key_bitmap_has_button(&bitmap, BTN_LEFT)
-            || key_bitmap_has_button(&bitmap, BTN_RIGHT)
-            || key_bitmap_has_button(&bitmap, BTN_MIDDLE)
-    })
-}
-
-fn device_is_touchpad(event_name: &str) -> bool {
-    let key_path = format!("/sys/class/input/{event_name}/device/capabilities/key");
-    let props_path = format!("/sys/class/input/{event_name}/device/properties");
-    let Ok(key_bitmap) = fs::read_to_string(key_path) else {
-        return false;
-    };
-    let props_bitmap = fs::read_to_string(props_path).unwrap_or_default();
-    is_touchpad_capabilities(&key_bitmap, &props_bitmap)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pointer_seat_is_scoped_to_the_current_login() {
+        assert!(matches_seat("E:ID_INPUT_MOUSE=1", "seat0"));
+        assert!(!matches_seat("", "seat1"));
+        assert!(!matches_seat("E:ID_SEAT=seat1", "seat0"));
+        assert!(matches_seat("E:ID_SEAT=seat1", "seat1"));
+        assert!(!matches_seat("E:LIBINPUT_IGNORE_DEVICE=1", "seat0"));
+    }
     use std::time::Duration;
 
     fn touchpad_geometry() -> TouchpadGeometry {

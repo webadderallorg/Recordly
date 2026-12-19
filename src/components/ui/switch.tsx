@@ -21,10 +21,10 @@ export function Switch({
 	return (
 		<HeroSwitch
 			{...props}
-			isSelected={checked}
-			defaultSelected={defaultChecked}
+			isSelected={checked ?? props.isSelected}
+			defaultSelected={defaultChecked ?? props.defaultSelected}
 			onChange={onCheckedChange}
-			isDisabled={disabled}
+			isDisabled={disabled ?? props.isDisabled}
 		>
 			<HeroSwitch.Content>
 				<HeroSwitch.Control>

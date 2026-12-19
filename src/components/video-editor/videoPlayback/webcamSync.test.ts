@@ -6,6 +6,7 @@ import {
 	isWebcamVisibleAtSourceTime,
 	shouldLoopWebcamSource,
 	shouldSeekWebcamMedia,
+	webcamReferenceSeconds,
 } from "./webcamSync";
 
 describe("getWebcamPreviewTargetTimeSeconds", () => {
@@ -81,7 +82,24 @@ it("repeats older uploads while preserving timing for paired webcam recordings",
 	expect(shouldLoopWebcamSource("/clips/demo.mp4", "/camera.mp4", 150)).toBe(false);
 });
 
+it("starts an upload at zero even if the first screen clip is trimmed", () => {
+	expect(webcamReferenceSeconds(true, 6, 0)).toBe(0);
+	expect(webcamReferenceSeconds(true, 10, 2)).toBe(2);
+	expect(webcamReferenceSeconds(false, 6, 0)).toBe(6);
+});
+
 describe("shouldSeekWebcamMedia", () => {
+	it("corrects even a one-frame lead when returning to zero", () => {
+		const start = {
+			desiredTime: 0,
+			isPlaying: true,
+			isSeeking: false,
+			previousTimelineTime: 0.1,
+			timelineTime: 0,
+		};
+		expect(shouldSeekWebcamMedia({ ...start, webcamCurrentTime: 1 / 60 })).toBe(true);
+		expect(shouldSeekWebcamMedia({ ...start, webcamCurrentTime: 0 })).toBe(false);
+	});
 	it("does not issue another corrective seek while the webcam element is already seeking", () => {
 		expect(
 			shouldSeekWebcamMedia({
