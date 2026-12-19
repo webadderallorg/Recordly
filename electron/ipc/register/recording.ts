@@ -147,7 +147,9 @@ export function registerRecordingHandlers(
 					),
 				};
 			}
-			const call = ++recordingStateCalls;
+			// Every applied state change, including owner-loss cleanup, advances this.
+			const call = recordingStateCalls;
+			const browser = activeBrowser;
 			const apply = (display: string | null) => {
 				if (process.platform === "linux" && recording)
 					consumePortalPicker(event.sender.id, display);
@@ -166,14 +168,20 @@ export function registerRecordingHandlers(
 			return hyprlandWindowMatchesFrame(
 				portalFrame as { width: number; height: number },
 			).then((windowSized) => {
-				// A later state change already applied; this start is stale.
-				if (call !== recordingStateCalls) return;
+				// A state change applied meanwhile, or the owner lost its session.
+				if (
+					call !== recordingStateCalls ||
+					activeBrowser !== browser ||
+					!sessionLock.isOwnedBy(event.sender.id)
+				)
+					return;
 				apply(windowSized ? null : display);
 			});
 		},
 	);
 	registerCursorHandlers();
 	function setRecordingState(recording: boolean, ownerId?: number, startedAtMs?: number) {
+		recordingStateCalls += 1;
 		const browser = Boolean(activeBrowser);
 		if (!recording) {
 			activeBrowser?.seal();

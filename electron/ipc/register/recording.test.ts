@@ -373,7 +373,11 @@ describe("recording IPC composition", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("drops a Hyprland start that a stop overtook during the window check", async () => {
+	it.each([
+		["a stop", false],
+		["owner loss", false],
+		["a rejected call from another renderer", true],
+	] as const)("a Hyprland start pending its window check after %s applies: %s", async (interruption, applies) => {
 		hyprland.available.mockReturnValue(true);
 		vi.spyOn(RecordingFileStreams.prototype, "bindCursor").mockReturnValue(() => {});
 		let finishCheck = (_windowSized: boolean) => {};
@@ -382,21 +386,36 @@ describe("recording IPC composition", () => {
 				finishCheck = resolve;
 			}),
 		);
-		registerRecordingHandlers();
-		const event = { sender: sender() };
-		invoke("reserve-recording-session", event);
-		beginPortalPicker(event.sender.id)?.(null);
-		const start = invoke("set-recording-state", event, true, 1000, {
-			width: 1366,
-			height: 768,
-		});
-		invoke("set-recording-state", event, false);
-		finishCheck(false);
-		await start;
-		expect(isCursorCaptureActive).toBe(false);
-		expect(portalMonitorActive).toBe(false);
-		hyprland.available.mockReturnValue(false);
-		vi.restoreAllMocks();
+		try {
+			registerRecordingHandlers();
+			const event = { sender: sender() };
+			invoke("reserve-recording-session", event);
+			beginPortalPicker(event.sender.id)?.("7");
+			const start = invoke(
+				"set-recording-state",
+				event,
+				true,
+				1000,
+				{ width: 1366, height: 768 },
+				"screen-stream",
+			);
+			if (interruption === "a stop")
+				invoke("set-recording-state", event, false, undefined, undefined, "screen-stream");
+			else if (interruption === "owner loss") event.sender.emit("destroyed");
+			else
+				expect(() =>
+					invoke("set-recording-state", { sender: { id: 99 } }, false),
+				).toThrow();
+			finishCheck(false);
+			await start;
+			expect(isCursorCaptureActive).toBe(applies);
+			expect(portalMonitorActive).toBe(applies);
+			if (applies)
+				invoke("set-recording-state", event, false, undefined, undefined, "screen-stream");
+		} finally {
+			hyprland.available.mockReturnValue(false);
+			vi.restoreAllMocks();
+		}
 	});
 
 	it("protects a Linux portal recording from another renderer", () => {
