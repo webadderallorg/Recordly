@@ -7,7 +7,9 @@ test.use({ video: auditUrl ? "on" : "off" });
 test.describe("cold Home geometry", () => {
 	test.describe.configure({ mode: "parallel" });
 	for (const width of [390, 1440]) {
-		test(`boot and loaded Library tiles align at ${width}px`, async ({ page }, testInfo) => {
+		test(`Home wireframe and loaded Library align at ${width}px`, async ({
+			page,
+		}, testInfo) => {
 			test.setTimeout(120000);
 			await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
 			await installDesktopBridge(page);
@@ -30,16 +32,29 @@ test.describe("cold Home geometry", () => {
 				window.electronAPI.cloudShareManage = async () => ({ success: true, videos: [] });
 			});
 			await page.addInitScript(() => {
-				const shifts: Array<{ time: number; score: number }> = [];
+				const shifts: Array<{ time: number; score: number; sources: string[] }> = [];
 				document.addEventListener("test-home-shifts", () => {
 					document.documentElement.dataset.testHomeShifts = JSON.stringify(shifts);
 				});
 				new PerformanceObserver((observer) => {
 					for (const entry of observer.getEntries() as Array<
-						PerformanceEntry & { value: number; hadRecentInput: boolean }
+						PerformanceEntry & {
+							value: number;
+							hadRecentInput: boolean;
+							sources: Array<{ node: Node | null }>;
+						}
 					>) {
 						if (!entry.hadRecentInput)
-							shifts.push({ time: entry.startTime, score: entry.value });
+							shifts.push({
+								time: entry.startTime,
+								score: entry.value,
+								sources: entry.sources.map(({ node }) => {
+									const el = node instanceof Element ? node : node?.parentElement;
+									return el
+										? `${el.tagName}.${Array.from(el.classList).slice(0, 5).join(".")}`
+										: "";
+								}),
+							});
 					}
 				}).observe({ type: "layout-shift", buffered: true });
 			});
@@ -74,15 +89,48 @@ test.describe("cold Home geometry", () => {
 			await page.goto(`${auditUrl ?? ""}/?windowType=editor&startupView=home`, {
 				waitUntil: "commit",
 			});
-			const firstBootTile = page.locator(".boot-home-grid > div > i").first();
-			await expect(firstBootTile).toBeVisible({ timeout: 20000 });
-			const before = await firstBootTile.boundingBox();
+			const bootTiles = page.locator(".boot-home-grid > div > i:first-child");
+			await expect(bootTiles.first()).toBeVisible({ timeout: 20000 });
+			const before = {
+				record: await bootTiles.nth(0).boundingBox(),
+				project: await bootTiles.nth(1).boundingBox(),
+				search: await page.locator(".boot-home-search").boundingBox(),
+				import: await page.locator(".boot-home-import").boundingBox(),
+				upgrade: await page.locator(".boot-home .loading-upgrade").boundingBox(),
+				feedback: await page.locator(".boot-home-sidebar > i").first().boundingBox(),
+				settings: await page.locator(".boot-home-sidebar > i").last().boundingBox(),
+			};
 			if (auditUrl) await page.waitForTimeout(1000);
 			startRenderer();
 			const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 			const firstTile = home.getByRole("button", { name: "Record new", exact: true });
 			await expect(firstTile).toBeVisible({ timeout: 90000 });
-			const after = await firstTile.locator("span[aria-hidden]").boundingBox();
+			const nav = home.getByRole("complementary", { name: "Library navigation" });
+			const readLoaded = async () => ({
+				record: await firstTile.locator("span[aria-hidden]").boundingBox(),
+				project: await home
+					.getByRole("button", { name: "Stable demo", exact: true })
+					.boundingBox(),
+				search: await home
+					.getByRole("textbox", { name: "Search projects" })
+					.locator("..")
+					.boundingBox(),
+				import: await home
+					.getByRole("button", { name: "Import", exact: true })
+					.boundingBox(),
+				upgrade: await home
+					.getByRole("button", { name: "Upgrade", exact: true })
+					.boundingBox(),
+				feedback: await nav
+					.getByRole("button", { name: "Feedback", exact: true })
+					.boundingBox(),
+				settings: await nav
+					.getByRole("button", { name: "Settings", exact: true })
+					.boundingBox(),
+			});
+			const firstPaint = await readLoaded();
+			await page.evaluate(() => document.fonts.ready.then(() => undefined));
+			const after = await readLoaded();
 			if (auditUrl) {
 				await page.waitForLoadState("networkidle");
 				await page.waitForTimeout(3000);
@@ -91,14 +139,32 @@ test.describe("cold Home geometry", () => {
 					return document.documentElement.dataset.testHomeShifts;
 				});
 				await testInfo.attach("home-shifts.json", {
-					body: JSON.stringify({ before, after, shifts: JSON.parse(shifts ?? "[]") }),
+					body: JSON.stringify({
+						before,
+						firstPaint,
+						after,
+						shifts: JSON.parse(shifts ?? "[]"),
+					}),
 					contentType: "application/json",
 				});
 			}
-			expect(before).not.toBeNull();
-			expect(after).not.toBeNull();
-			for (const axis of ["y", "width", "x", "height"] as const) {
-				expect(Math.abs(before![axis] - after![axis]), axis).toBeLessThanOrEqual(1);
+			for (const landmark of Object.keys(before) as Array<keyof typeof before>) {
+				const boot = before[landmark];
+				const loaded = after[landmark];
+				if (!boot || !loaded) throw new Error(`Missing ${landmark} in Home layout`);
+				for (const axis of ["y", "x", "width", "height"] as const) {
+					expect
+						.soft(Math.abs(boot[axis] - loaded[axis]), `${landmark} ${axis}`)
+						.toBeLessThanOrEqual(1);
+					const initial = firstPaint[landmark];
+					if (initial)
+						expect
+							.soft(
+								Math.abs(initial[axis] - loaded[axis]),
+								`${landmark} ${axis} after fonts load`,
+							)
+							.toBeLessThanOrEqual(1);
+				}
 			}
 		});
 	}

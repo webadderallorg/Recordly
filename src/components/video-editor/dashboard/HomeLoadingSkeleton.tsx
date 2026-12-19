@@ -46,7 +46,7 @@ export function HomeLoadingSkeleton() {
 						</div>
 						<div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
 							<Skeleton className="h-8 w-44 max-w-full rounded-lg xl:w-52" />
-							<Skeleton className="h-8 w-20 shrink-0 rounded-lg" />
+							<Skeleton className="home-import h-8 shrink-0 rounded-lg" />
 						</div>
 					</header>
 					<div className="overflow-hidden px-7 pb-10 lg:px-10">

@@ -143,11 +143,11 @@ export function DashboardSidebar({
 						))}
 					</div>
 				</div>
-				<div className="sliding-highlight-group flex min-h-0 flex-col gap-1 pt-6">
+				<div className="min-h-0 overflow-y-auto">
+					<SidebarCards onSignIn={onSignIn} />
+				</div>
+				<div className="sliding-highlight-group flex shrink-0 flex-col gap-1">
 					<SlidingHighlight />
-					<div className="min-h-0 overflow-y-auto">
-						<SidebarCards onSignIn={onSignIn} />
-					</div>
 					<Button
 						variant="ghost"
 						className={navClass(false)}

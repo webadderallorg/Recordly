@@ -64,12 +64,14 @@ export function Dashboard(props: DashboardProps) {
 								<div className="sliding-highlight-group flex items-center gap-3">
 									<SlidingHighlight items=".button--ghost" />
 									{/* Keep the account and existing actions anchored when update status arrives. */}
-									<AppUpdateButton />
+									<div className="home-header-update-slot">
+										<AppUpdateButton />
+									</div>
 									<UpgradeButton
 										label={uiText("billing.upgradeButtonLabel", "Upgrade")}
 										variant="ghost"
 										size="sm"
-										className="h-9 gap-1.5"
+										className="home-header-upgrade h-9 gap-1.5"
 									/>
 									{props.editorTitle && (
 										<Button

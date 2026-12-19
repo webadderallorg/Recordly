@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type MouseEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { focusContextTrigger } from "@/lib/pointerFocus";
 
 export function isContextMenuKey(event: KeyboardEvent) {
 	return event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
@@ -21,8 +22,8 @@ export function useContextDropdown() {
 	const openAt = (event: MouseEvent | KeyboardEvent, target: HTMLElement) => {
 		event.preventDefault();
 		event.stopPropagation();
-		target.focus({ preventScroll: true });
 		const keyboard = "key" in event || (event.clientX === 0 && event.clientY === 0);
+		focusContextTrigger(target, keyboard);
 		const { left, bottom } = target.getBoundingClientRect();
 		setPoint({
 			x: keyboard ? left : event.clientX,

@@ -3,14 +3,6 @@
 	white-space: pre;
 }
 
-[data-quiet-project] :is([data-project-reveal], [data-thumbnail-duration="badge"]) {
-	opacity: 0;
-}
-
-[data-quiet-project] [data-thumbnail-duration="badge"] {
-	visibility: hidden;
-}
-
 [data-quiet-project]:is(:focus-within, :has([aria-expanded="true"]))
 	:is([data-project-reveal], [data-thumbnail-duration="badge"]) {
 	opacity: 1;
@@ -25,6 +17,15 @@
 }
 
 @media (hover: hover) {
+	[data-quiet-project] :is([data-project-reveal], [data-thumbnail-duration="badge"]) {
+		opacity: 0;
+	}
+
+	[data-quiet-project]:not(:hover, :focus-within, :has([aria-expanded="true"]))
+		[data-thumbnail-duration="badge"] {
+		visibility: hidden;
+	}
+
 	[data-quiet-project]:hover :is([data-project-reveal], [data-thumbnail-duration="badge"]) {
 		opacity: 1;
 		visibility: visible;

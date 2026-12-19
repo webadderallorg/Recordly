@@ -185,10 +185,18 @@ test("home dashboard searches, sorts, opens projects and returns to the editor",
 	await page.keyboard.press("Escape");
 	await expect(projectMenu).toBeHidden();
 	await expect(card).toBeFocused();
+	await expect(card).toHaveCSS("outline-style", "none");
+	await expect(card).toHaveCSS("--tw-ring-color", "transparent");
+	await page.keyboard.press("Tab");
+	await page.keyboard.press("Shift+Tab");
+	await expect(card).toBeFocused();
+	await expect(card).not.toHaveCSS("--tw-ring-color", "transparent");
 	await page.keyboard.press("Shift+F10");
 	await expect(projectMenu.getByRole("menuitem", { name: "Show in folder" })).toBeVisible();
 	await page.keyboard.press("Escape");
 	await expect(projectMenu).toBeHidden();
+	await expect(card).toBeFocused();
+	await expect(card).not.toHaveCSS("--tw-ring-color", "transparent");
 	await options.click();
 	await expect(projectMenu.getByRole("menuitem", { name: "Open project" })).toBeFocused();
 	await page.keyboard.press("Escape");
@@ -807,6 +815,7 @@ test("folder actions stay inside narrow project cards without clipping", async (
 			has: page.getByRole("button", { name: "Project 1", exact: true }),
 		});
 	const add = card.getByRole("button", { name: "Add folder to Project 1", exact: true });
+	await card.getByRole("button", { name: "Project 1", exact: true }).hover();
 	await expect(card.locator("[data-project-details]")).toHaveCSS("opacity", "1");
 	await expect(add).toHaveCSS("opacity", "1");
 	await expect(

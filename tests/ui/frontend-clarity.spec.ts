@@ -1,9 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
-test("upgrade stays secondary and project titles open or select the recording", async ({
-	page,
-}) => {
+test("upgrade stays quiet and project titles open or select the recording", async ({ page }) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.cloudShareManage = async () => ({ success: true, videos: [] });
@@ -54,7 +52,7 @@ test("upgrade stays secondary and project titles open or select the recording", 
 	const upgrade = page
 		.locator(".editor-header")
 		.getByRole("button", { name: "Upgrade, 40% off", exact: true });
-	await expect(upgrade).toHaveClass(/button--secondary/);
+	await expect(upgrade).toHaveClass(/button--ghost/);
 	await expect(upgrade).not.toHaveClass(/plus-badge/);
 	await expect(upgrade.getByText("40% off", { exact: true })).toBeVisible();
 	await expect(page.getByRole("button", { name: "Publish", exact: true })).toHaveClass(
@@ -78,8 +76,9 @@ test("upgrade stays secondary and project titles open or select the recording", 
 	const thumbnail = home.getByRole("button", { name: title, exact: true });
 	const beforeHover = await thumbnail.boundingBox();
 	const details = thumbnail.locator("..").locator("[data-project-details]");
-	await expect(details).toHaveCSS("opacity", "1");
+	await expect(details).toHaveCSS("opacity", "0");
 	await thumbnail.hover();
+	await expect(details).toHaveCSS("opacity", "1");
 	await expect.poll(async () => (await thumbnail.boundingBox())?.width).toBe(beforeHover?.width);
 	await page.screenshot({
 		path: test.info().outputPath("library-navigation.png"),

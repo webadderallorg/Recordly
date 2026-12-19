@@ -1,9 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
-test("project options fade on hover and reveal instantly with keyboard or reduced motion", async ({
-	page,
-}) => {
+test("project details and options reveal without moving the grid", async ({ page }) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.getEditorStartupView = () => "home";
@@ -34,21 +32,29 @@ test("project options fade on hover and reveal instantly with keyboard or reduce
 	expect((await fifth.boundingBox())!.y).toBe((await fourth.boundingBox())!.y);
 	const details = title.locator("..").locator("[data-project-details]");
 	const options = home.getByRole("button", { name: "Options for Example project 1" });
-	await expect(details).toHaveCSS("opacity", "1");
+	await expect(details).toHaveCSS("opacity", "0");
 	await expect(options).toHaveCSS("opacity", "0");
 	const card = title.locator("..");
 	const rest = await card.boundingBox();
+	const nextRow = await fourth.boundingBox();
 	await expect(options).toHaveCSS("transition-duration", "0.12s");
 	await title.hover();
 	await expect(options).toHaveCSS("transition-duration", "0.24s");
+	await expect(details).toHaveCSS("transition-duration", "0.24s");
 	await expect(options).toHaveCSS("opacity", "1");
+	await expect(details).toHaveCSS("opacity", "1");
 	expect(await card.boundingBox()).toEqual(rest);
+	expect(await fourth.boundingBox()).toEqual(nextRow);
 	const thumbnail = (await title.boundingBox())!;
 	expect((await details.boundingBox())!.y).toBeGreaterThan(thumbnail.y + thumbnail.height);
 	await page.mouse.move(0, 0);
 	await expect(options).toHaveCSS("opacity", "0");
+	await expect(details).toHaveCSS("opacity", "0");
 
-	await title.focus();
+	const addFolder = card.getByRole("button", { name: "Add folder to Example project 1" });
+	await addFolder.focus();
+	await expect(addFolder).toBeFocused();
+	await expect(details).toHaveCSS("opacity", "1");
 	await expect(options).toHaveCSS("transition-duration", "0s");
 	await expect(options).toHaveCSS("opacity", "1");
 	await home.getByRole("textbox", { name: "Search projects" }).focus();
@@ -56,4 +62,5 @@ test("project options fade on hover and reveal instantly with keyboard or reduce
 	await title.hover();
 	await expect(options).toHaveCSS("transition-duration", "0s");
 	await expect(options).toHaveCSS("opacity", "1");
+	await expect(details).toHaveCSS("opacity", "1");
 });

@@ -177,7 +177,7 @@ export function DashboardToolbar({
 							size="sm"
 							disabled={busy}
 							onPress={() => void run(onImportFile)}
-							className="h-8 shrink-0 gap-1.5 rounded-lg px-3 text-[13px]"
+							className="home-import h-8 shrink-0 gap-1.5 rounded-lg px-3 text-[13px]"
 						>
 							<UploadSimple aria-hidden="true" className="size-4" />
 							{uiText("ui.import")}

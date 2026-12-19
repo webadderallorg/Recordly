@@ -286,6 +286,7 @@ export function ProjectCard({
 					)}
 					<div
 						data-project-details
+						data-project-reveal
 						className={`mt-1.5 flex min-w-0 items-center gap-x-2 ${!webUrl ? "h-6 justify-center" : "min-h-6 flex-wrap gap-y-1"}`}
 					>
 						<motion.p
@@ -416,7 +417,10 @@ export function ProjectCard({
 						<DotsThree weight="bold" className={centerTitle ? "size-4" : "size-5"} />
 					</Button>
 					<Dropdown.Popover {...contextMenu.popoverProps}>
-						<SlidingDropdownMenu aria-label={uiText("ui.projectOptions")} autoFocus="first">
+						<SlidingDropdownMenu
+							aria-label={uiText("ui.projectOptions")}
+							autoFocus="first"
+						>
 							<Dropdown.Item
 								id="open"
 								isDisabled={Boolean(webUrl) && !webReady}
