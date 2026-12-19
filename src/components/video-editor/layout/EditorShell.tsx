@@ -16,6 +16,7 @@ import { getProjectShareRevision } from "../cloud/projectShareLinks";
 import { DashboardSettingsContext } from "../dashboard/DashboardSettings";
 import { HomeLoadingSkeleton } from "../dashboard/HomeLoadingSkeleton";
 import { collectLibrarySourceProtection } from "../dashboard/librarySourceProtection";
+import type { ProjectOpenPresentation } from "../dashboard/types";
 import type { useEditorExportController } from "../export/useEditorExportController";
 import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
@@ -43,8 +44,11 @@ import { EditorPreviewPanel } from "./EditorPreviewPanel";
 import { EditorSidebar } from "./EditorSidebar";
 import { EditorTimelinePanel } from "./EditorTimelinePanel";
 import { ProjectLoadError } from "./ProjectLoadError";
+import { ProjectLoadingStatus } from "./ProjectLoadingStatus";
 
 type Props = {
+	launchingSavedProject: boolean;
+	onProjectReady?: (ready: boolean) => void;
 	shareAfterOpen?: string;
 	library: ReturnType<typeof useRecordingLibrary>;
 	t: ReturnType<typeof useI18n>["t"];
@@ -143,6 +147,47 @@ export function EditorShell(props: Props) {
 		effectiveShowCursor,
 		previewAspectRatioValue,
 	} = props;
+	const editorSource = project.videoPath
+		? JSON.stringify([project.currentProjectPath, project.videoPath])
+		: null;
+	const [visibleEditorSource, setVisibleEditorSource] = useState<string | null>(null);
+	const [completeProjectOpen, setCompleteProjectOpen] = useState<
+		((ready: boolean) => void) | null
+	>(null);
+	const reportedLaunch = useRef(false);
+	const { onProjectReady } = props;
+	const awaitingEditorFrame = Boolean(
+		editorSource &&
+			editorSource !== visibleEditorSource &&
+			((onProjectReady && !reportedLaunch.current) || completeProjectOpen) &&
+			!project.error,
+	);
+	const editorLoading = (project.loading && !project.error) || awaitingEditorFrame;
+	useEffect(() => {
+		if (
+			!awaitingEditorFrame ||
+			project.loading ||
+			!ui.isPreviewReady ||
+			!Number.isFinite(ui.duration) ||
+			ui.duration <= 0
+		)
+			return;
+		// Let the metadata-driven preview dimensions commit before revealing the editor.
+		const frame = requestAnimationFrame(() => setVisibleEditorSource(editorSource));
+		return () => cancelAnimationFrame(frame);
+	}, [awaitingEditorFrame, project.loading, ui.isPreviewReady, ui.duration, editorSource]);
+	useEffect(() => {
+		if (editorLoading) return;
+		const ready = Boolean(editorSource && !project.error);
+		if (onProjectReady && !reportedLaunch.current) {
+			reportedLaunch.current = true;
+			onProjectReady(ready);
+		}
+		if (completeProjectOpen) {
+			setCompleteProjectOpen(null);
+			completeProjectOpen(ready);
+		}
+	}, [completeProjectOpen, editorLoading, editorSource, onProjectReady, project.error]);
 	const initialShareHandled = useRef(false);
 	useEffect(() => {
 		if (initialShareHandled.current || !props.shareAfterOpen || project.loading) return;
@@ -389,7 +434,21 @@ export function EditorShell(props: Props) {
 					accountId={auth.user?.id}
 					authToken={auth.accessToken}
 					handleImportMediaOrProject={openActions.handleImportMediaOrProject}
-					handleOpenProjectFromLibrary={openActions.handleOpenProjectFromLibrary}
+					handleOpenProjectFromLibrary={(
+						path: string,
+						presentation: ProjectOpenPresentation,
+					) =>
+						openActions.handleOpenProjectFromLibrary(path, undefined, {
+							showLoading: presentation.showLoading,
+							waitForPreview: () =>
+								new Promise<void>((resolve) => {
+									setCompleteProjectOpen(() => (ready: boolean) => {
+										if (ready) presentation.animate();
+										resolve();
+									});
+								}),
+						})
+					}
 					nativeCaptureUnavailableModalOpen={ui.nativeCaptureUnavailableModalOpen}
 					setNativeCaptureUnavailableModalOpen={ui.setNativeCaptureUnavailableModalOpen}
 				/>
@@ -399,12 +458,17 @@ export function EditorShell(props: Props) {
 	return (
 		<>
 			<LoadingTransition
-				loading={project.loading && !project.error}
+				loading={editorLoading}
+				prepareContent={awaitingEditorFrame && !project.loading}
+				instant={Boolean(editorSource)}
 				// A fresh Home has no editor to resume. Keep the hidden sidebar and
 				// timeline from mounting cursor, wallpaper and preview work.
 				deferContent={project.projectBrowserOpen && !project.videoPath}
 				fallback={
-					getStartupView() === "home" ? (
+					(project.loading && props.launchingSavedProject) ||
+					(awaitingEditorFrame && project.currentProjectPath) ? (
+						<ProjectLoadingStatus />
+					) : !awaitingEditorFrame && getStartupView() === "home" ? (
 						<HomeLoadingSkeleton />
 					) : (
 						<EditorLoadingSkeleton />

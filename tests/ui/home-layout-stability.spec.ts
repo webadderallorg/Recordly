@@ -1,11 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
-test("unknown or empty shared content never displaces local projects, including focus refreshes", async ({
-	page,
-}) => {
+test("shared results and refresh failures leave local projects in place", async ({ page }) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.getEditorStartupView = () => "home";
 		window.electronAPI.listProjectFiles = async () => ({
 			success: true,
 			projects: [],
@@ -26,25 +25,59 @@ test("unknown or empty shared content never displaces local projects, including 
 				window.addEventListener("test-release-shares", () => resolve(), { once: true }),
 			);
 			delete document.documentElement.dataset.sharesPending;
-			return { success: true, videos: [] };
+			if (document.documentElement.dataset.failedShares)
+				return { success: false, error: "Cloud is temporarily unavailable" };
+			return {
+				success: true,
+				videos: document.documentElement.dataset.emptyShares
+					? []
+					: [
+							{
+								code: "stable-share",
+								title: "Stable share",
+								url: "https://example.test/s/stable-share",
+								ready: true,
+							},
+						],
+			};
 		};
 	});
-	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Home", exact: true }).click();
+	await page.goto("/?windowType=editor&startupView=home");
 	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 	const card = home.getByRole("button", { name: "Stable demo", exact: true });
 	await expect(card).toBeVisible();
 	await expect(page.locator("html")).toHaveAttribute("data-shares-pending", "true");
-	await expect(home.getByRole("region", { name: "Recently shared videos" })).toHaveCount(0);
-	const before = await card.boundingBox();
+	const shared = home.getByRole("region", { name: "Recently shared videos" });
+	const record = home.getByRole("button", { name: "Record new", exact: true });
+	await expect(shared).toHaveCount(0);
+	const before = { card: await card.boundingBox(), record: await record.boundingBox() };
 	await page.evaluate(() => window.dispatchEvent(new Event("test-release-shares")));
-	await expect(page.locator("html")).not.toHaveAttribute("data-shares-pending");
-	await expect.poll(async () => (await card.boundingBox())!.y).toBe(before!.y);
-	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+	const sharedVideo = shared.getByRole("button", { name: "Open shared video: Stable share" });
+	await expect(sharedVideo).toBeVisible();
+	const sharedBounds = await sharedVideo.boundingBox();
+	expect(await card.boundingBox()).toEqual(before.card);
+	expect(await record.boundingBox()).toEqual(before.record);
+	await page.evaluate(() => {
+		document.documentElement.dataset.failedShares = "true";
+		window.dispatchEvent(new Event("focus"));
+	});
 	await expect(page.locator("html")).toHaveAttribute("data-shares-pending", "true");
-	await expect(home.getByRole("region", { name: "Recently shared videos" })).toHaveCount(0);
-	expect((await card.boundingBox())!.y).toBe(before!.y);
 	await page.evaluate(() => window.dispatchEvent(new Event("test-release-shares")));
+	await expect(shared.getByRole("status")).toHaveText("Could not load shared videos.");
+	expect(await sharedVideo.boundingBox()).toEqual(sharedBounds);
+	expect(await card.boundingBox()).toEqual(before.card);
+	await page.evaluate(() => {
+		delete document.documentElement.dataset.failedShares;
+		document.documentElement.dataset.emptyShares = "true";
+		window.dispatchEvent(new Event("focus"));
+	});
+	await expect(page.locator("html")).toHaveAttribute("data-shares-pending", "true");
+	await expect(shared).toBeVisible();
+	expect(await card.boundingBox()).toEqual(before.card);
+	await page.evaluate(() => window.dispatchEvent(new Event("test-release-shares")));
+	await expect(shared).toHaveCount(0);
+	expect(await card.boundingBox()).toEqual(before.card);
+	expect(await record.boundingBox()).toEqual(before.record);
 });
 
 for (const empty of [false, true]) {

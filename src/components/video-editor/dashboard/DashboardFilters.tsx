@@ -94,7 +94,7 @@ export function DashboardFilters({
 
 	return (
 		<>
-			<div className="flex flex-wrap items-center gap-3 px-7 pb-7 lg:px-10">
+			<div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-7 pb-4 lg:px-10">
 				<div className="flex flex-wrap gap-2" aria-label={uiText("ui.timeFilters")}>
 					<div className="sliding-highlight-group sliding-highlight-neutral flex flex-wrap gap-2 [--sliding-selection-opacity:60%]">
 						<SlidingHighlight selection previewSelection />
@@ -151,74 +151,80 @@ export function DashboardFilters({
 						</SlidingHighlightGroup>
 					)}
 				</div>
-				<div className="sliding-highlight-group ml-auto flex flex-wrap items-center justify-end gap-2">
-					<SlidingHighlight />
+				<div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
 					{sortMetadataLoading && (
 						<span role="status" className="text-xs text-muted-foreground">
 							{uiText("ui.readingMediaInfo", "Reading media info…")}
 						</span>
 					)}
-					<Dropdown>
-						<Button
-							variant="ghost"
-							size="sm"
-							aria-label={
-								isRaw ? uiText("ui.sortRawFiles") : uiText("ui.sortProjects")
-							}
-							className="h-7 gap-2 text-xs text-muted-foreground"
-						>
-							{options.find((option) => option.id === selectedSort)?.label}
-							<CaretDown className="size-3" />
-						</Button>
-						<Dropdown.Popover
-							placement="bottom end"
-							offset={6}
-							className="w-60 min-w-0 max-w-[calc(100vw-24px)] rounded-xl p-1"
-						>
-							<SlidingDropdownMenu
+					<div className="flex min-w-0 items-center gap-0.5 rounded-lg bg-default/35 p-0.5">
+						<Dropdown>
+							<Button
+								variant="ghost"
+								size="sm"
 								aria-label={
 									isRaw ? uiText("ui.sortRawFiles") : uiText("ui.sortProjects")
 								}
-								selectionMode="single"
-								disallowEmptySelection
-								selectedKeys={[selectedSort]}
-								onSelectionChange={(keys) => {
-									if (keys === "all") return;
-									const option = options.find((item) => keys.has(item.id));
-									if (option) setSort(option.id);
-								}}
+								className="h-7 min-w-0 gap-1.5 rounded-md px-2.5 text-xs text-muted-foreground"
 							>
-								{options.map((option) => (
-									<Dropdown.Item
-										key={option.id}
-										id={option.id}
-										textValue={option.label}
-										className="min-h-8 gap-2 rounded-lg ps-8 pe-3 py-2 text-sm"
-									>
-										<Dropdown.ItemIndicator />
-										<span className="flex-1">{option.label}</span>
-									</Dropdown.Item>
-								))}
-							</SlidingDropdownMenu>
-						</Dropdown.Popover>
-					</Dropdown>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						className="size-7 min-w-7 text-muted-foreground"
-						aria-label={directionAction}
-						aria-describedby={directionDescriptionId}
-						title={`${currentOrder} · ${directionAction}`}
-						data-sort-direction={sortDirection}
-						onClick={() => setSortDirection(ascending ? "desc" : "asc")}
-					>
-						{ascending ? (
-							<ArrowUp className="size-4" aria-hidden="true" />
-						) : (
-							<ArrowDown className="size-4" aria-hidden="true" />
-						)}
-					</Button>
+								<span className="truncate">
+									{options.find((option) => option.id === selectedSort)?.label}
+								</span>
+								<CaretDown aria-hidden="true" className="size-3 shrink-0" />
+							</Button>
+							<Dropdown.Popover
+								placement="bottom end"
+								offset={6}
+								className="w-60 min-w-0 max-w-[calc(100vw-24px)] rounded-xl p-1"
+							>
+								<SlidingDropdownMenu
+									aria-label={
+										isRaw
+											? uiText("ui.sortRawFiles")
+											: uiText("ui.sortProjects")
+									}
+									selectionMode="single"
+									disallowEmptySelection
+									selectedKeys={[selectedSort]}
+									onSelectionChange={(keys) => {
+										if (keys === "all") return;
+										const option = options.find((item) => keys.has(item.id));
+										if (option) setSort(option.id);
+									}}
+								>
+									{options.map((option) => (
+										<Dropdown.Item
+											key={option.id}
+											id={option.id}
+											textValue={option.label}
+											className="min-h-8 gap-2 rounded-lg ps-8 pe-3 py-2 text-sm"
+										>
+											<Dropdown.ItemIndicator />
+											<span className="flex-1">{option.label}</span>
+										</Dropdown.Item>
+									))}
+								</SlidingDropdownMenu>
+							</Dropdown.Popover>
+						</Dropdown>
+						<span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-foreground/10" />
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon"
+							className="size-7 min-w-7 shrink-0 rounded-md text-muted-foreground"
+							aria-label={directionAction}
+							aria-describedby={directionDescriptionId}
+							title={`${currentOrder} · ${directionAction}`}
+							data-sort-direction={sortDirection}
+							onClick={() => setSortDirection(ascending ? "desc" : "asc")}
+						>
+							{ascending ? (
+								<ArrowUp className="size-4" aria-hidden="true" />
+							) : (
+								<ArrowDown className="size-4" aria-hidden="true" />
+							)}
+						</Button>
+					</div>
 					<span id={directionDescriptionId} className="sr-only">
 						{currentOrder}
 					</span>

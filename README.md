@@ -131,7 +131,7 @@ Enable comments on a shared video so signed-in viewers can leave feedback at a s
 
 ### Projects and preferences
 
-Search original recordings, sort saved projects and organise them into folders. Import clips from your device or reuse a recording from the library.
+Start a recording from the **Record new** tile, or use **Library options** to sort saved projects. Right-click a project or folder for its actions, or open the same menu with Shift+F10. Search original recordings, import clips from your device or reuse a recording from the library.
 
 Customise keyboard shortcuts, change the interface language and choose a light or dark theme, or follow your system settings.
 

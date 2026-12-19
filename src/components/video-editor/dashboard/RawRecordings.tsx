@@ -7,7 +7,15 @@ import type { ProjectLibraryEntry } from "../ProjectBrowserDialog";
 import { DurationBadge } from "./DurationBadge";
 
 const isAudio = (name: string) => /\.(wav|m4a|mp3|ogg|flac)$/i.test(name);
-export function RawThumbnail({ entry, active }: { entry: RecordingLibraryEntry; active: boolean }) {
+export function RawThumbnail({
+	entry,
+	active,
+	durationTarget,
+}: {
+	entry: RecordingLibraryEntry;
+	active: boolean;
+	durationTarget?: HTMLElement | null;
+}) {
 	const video = useRef<HTMLVideoElement>(null);
 	const [poster, setPoster] = useState<string>();
 	const [duration, setDuration] = useState<number>();
@@ -66,7 +74,7 @@ export function RawThumbnail({ entry, active }: { entry: RecordingLibraryEntry; 
 					}}
 				/>
 			)}
-			<DurationBadge seconds={duration} />
+			<DurationBadge seconds={duration} target={durationTarget} />
 		</div>
 	);
 }

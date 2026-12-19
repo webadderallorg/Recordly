@@ -4,6 +4,9 @@
 	--ui-spring: 250ms ease-out;
 	--ui-feedback: 150ms ease-out;
 	--ui-enter: 180ms ease-out;
+	--ui-fade-out-duration: 120ms;
+	--ui-fade-in-duration: calc(var(--ui-fade-out-duration) * 2);
+	--ui-fade-ease: cubic-bezier(0.23, 1, 0.32, 1);
 	--ui-pointer: 100ms var(--ease-out-cubic, ease-out);
 }
 
@@ -11,6 +14,7 @@
 	:root {
 		--ui-feedback: 0ms linear;
 		--ui-enter: 0ms linear;
+		--ui-fade-out-duration: 0ms;
 		--ui-pointer: 0ms linear;
 	}
 }
@@ -22,6 +26,14 @@
 }
 .motion-opacity {
 	transition: opacity var(--ui-feedback);
+}
+
+.motion-opacity[data-fade-visible] {
+	transition: opacity var(--ui-fade-in-duration) var(--ui-fade-ease);
+}
+
+.motion-opacity[data-fade-visible="false"] {
+	transition-duration: var(--ui-fade-out-duration);
 }
 
 @keyframes motion-enter {

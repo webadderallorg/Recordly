@@ -1,0 +1,65 @@
+.project-card-duration:not(:empty)::after {
+	content: " · ";
+	white-space: pre;
+}
+
+[data-quiet-project] :is([data-project-reveal], [data-thumbnail-duration="badge"]) {
+	opacity: 0;
+}
+
+[data-quiet-project] [data-thumbnail-duration="badge"] {
+	visibility: hidden;
+}
+
+[data-quiet-project]:is(:focus-within, :has([aria-expanded="true"]))
+	:is([data-project-reveal], [data-thumbnail-duration="badge"]) {
+	opacity: 1;
+	visibility: visible;
+	transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	[data-quiet-project] :is([data-project-reveal], [data-thumbnail-duration="badge"]) {
+		transition: none;
+	}
+}
+
+@media (hover: hover) {
+	[data-quiet-project]:hover :is([data-project-reveal], [data-thumbnail-duration="badge"]) {
+		opacity: 1;
+		visibility: visible;
+		transition-delay: 0s;
+	}
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+	[data-quiet-project]:not(:focus-within)
+		:is([data-project-reveal], [data-thumbnail-duration="badge"]) {
+		transition: opacity var(--ui-fade-out-duration) var(--ui-fade-ease);
+	}
+
+	[data-quiet-project]:hover:not(:focus-within)
+		:is([data-project-reveal], [data-thumbnail-duration="badge"]) {
+		transition-duration: var(--ui-fade-in-duration);
+	}
+
+	[data-quiet-project]:not(:focus-within, :hover, :has([aria-expanded="true"]))
+		[data-thumbnail-duration="badge"] {
+		transition:
+			opacity var(--ui-fade-out-duration) var(--ui-fade-ease),
+			visibility 0s linear var(--ui-fade-out-duration);
+	}
+}
+.project-open-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: calc(var(--z-index-overlay) + 1);
+	overflow: hidden;
+	pointer-events: none;
+}
+
+.project-open-overlay > img {
+	position: absolute;
+	max-width: none;
+	object-fit: cover;
+}
