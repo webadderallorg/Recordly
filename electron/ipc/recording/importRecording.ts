@@ -12,6 +12,7 @@ import { normalizeCursorTelemetrySamples, writeCursorTelemetry } from "../cursor
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { probeNativeVideoMetadata } from "../ffmpeg/metadata";
 import { rememberApprovedLocalReadPath, resolveApprovedLocalMediaPath } from "../project/manager";
+import type { CursorTelemetryPoint } from "../types";
 import { getRecordingsDir, getTelemetryPathForVideo } from "../utils";
 import { getCompanionAudioStartDelayMs, getUsableCompanionAudioCandidates } from "./diagnostics";
 import { listRecordings } from "./library";
@@ -185,7 +186,7 @@ export async function importRecording(
 			signal,
 		);
 		const sourceStartMs = Math.round(baseMeta.duration * 1000);
-		const samples = [];
+		const samples: CursorTelemetryPoint[] = [];
 		const telemetrySources = [{ file: current, offset: 0, meta: base }];
 		if (entry)
 			telemetrySources.push({
@@ -203,8 +204,9 @@ export async function importRecording(
 				/* Recording may not contain cursor telemetry. */
 			}
 			const scale = Math.min(format.width / meta.width, format.height / meta.height);
-			samples.push(
-				...points.map((point) => ({
+			const mapped = points
+				.filter((point) => offset !== 0 || point.timeMs < sourceStartMs)
+				.map((point) => ({
 					...point,
 					timeMs: point.timeMs + offset,
 					cx:
@@ -214,8 +216,25 @@ export async function importRecording(
 						(point.cy * meta.height * scale +
 							(format.height - meta.height * scale) / 2) /
 						format.height,
-				})),
-			);
+				}));
+			// The renderer holds the first and last positions outside the sampled
+			// range. Bound visibility to each recording, including legacy sidecars
+			// which implicitly show the cursor for the whole recording.
+			const pointer = mapped.filter((point) => point.interactionType !== "manual-zoom");
+			const first = pointer[0];
+			if (first && !pointer.some((point) => point.cursorVisible !== undefined)) {
+				samples.push({ timeMs: offset, cx: first.cx, cy: first.cy, cursorVisible: true });
+			}
+			for (const point of mapped) samples.push(point);
+			const last = pointer.at(-1);
+			if (offset === 0 && last) {
+				samples.push({
+					timeMs: sourceStartMs,
+					cx: last.cx,
+					cy: last.cy,
+					cursorVisible: false,
+				});
+			}
 		}
 		await writeCursorTelemetry(output, samples);
 		const webcam = await composeSequenceWebcam(
