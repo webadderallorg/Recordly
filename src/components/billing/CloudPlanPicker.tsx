@@ -5,6 +5,7 @@ import {
 	CaretDown,
 	Cloud,
 	Desktop,
+	EyeSlash,
 	type Icon,
 	Infinity as InfinityIcon,
 	Link,
@@ -319,6 +320,7 @@ export function CloudPlanPicker({
 	limits,
 	licenseCents,
 	previewOnly = false,
+	showAutomaticRedaction = false,
 	onPurchase,
 	onRetryDesktop,
 	prices,
@@ -331,6 +333,7 @@ export function CloudPlanPicker({
 	limits: CloudBillingLimits;
 	licenseCents: number;
 	previewOnly?: boolean;
+	showAutomaticRedaction?: boolean;
 	onPurchase?: (devices: number) => void;
 	onRetryDesktop?: () => Promise<void>;
 	prices: CloudBillingPrice[];
@@ -350,6 +353,7 @@ export function CloudPlanPicker({
 	if (!price) return null;
 	const desktop = t("desktopLicense", "Desktop license");
 	const cloud = t("cloudName", "Cloud");
+	const automaticRedaction = t("automaticRedaction", "Automatically redact sensitive data");
 	const savings = getYearlySavingsPercent({ prices });
 	return (
 		<div className="plan-options plan-volume">
@@ -381,6 +385,9 @@ export function CloudPlanPicker({
 						<Feature icon={Desktop}>
 							{t("desktopCommercial", "Commercial desktop use")}
 						</Feature>
+						{showAutomaticRedaction && (
+							<Feature icon={EyeSlash}>{automaticRedaction}</Feature>
+						)}
 						<Feature icon={ArrowsClockwise}>
 							{t("desktopUpdates", "12 months of feature updates")}
 						</Feature>
@@ -469,6 +476,9 @@ export function CloudPlanPicker({
 					</div>
 					<PlanFeatures>
 						<Feature icon={Desktop}>{t("cloudAccess", "Commercial use")}</Feature>
+						{showAutomaticRedaction && (
+							<Feature icon={EyeSlash}>{automaticRedaction}</Feature>
+						)}
 						<Feature icon={ArrowsClockwise}>
 							{t("cloudUpdates", "Feature updates while subscribed")}
 						</Feature>

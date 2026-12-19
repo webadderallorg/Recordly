@@ -31,6 +31,9 @@ export function UpgradeDialog({
 			case "share":
 				title = t("headingShare", "Share videos with a link");
 				break;
+			case "redact":
+				title = t("upgradeHeadingRedact", "Unlock Redact");
+				break;
 			default:
 				title = t("upgradeRecordly", "Upgrade Recordly");
 		}

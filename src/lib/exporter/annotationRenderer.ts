@@ -1,4 +1,4 @@
-import { resolveAnnotationMotion } from "@/components/video-editor/annotationMotion";
+import { annotationRect, evaluateScene } from "@/components/video-editor/annotations/scene";
 import {
 	type AnnotationRegion,
 	BASE_PREVIEW_WIDTH,
@@ -165,38 +165,24 @@ export async function renderAnnotations(
 	cursorTimeMs = currentTimeMs,
 	clips?: import("@/components/video-editor/types").ClipRegion[],
 ): Promise<void> {
-	const activeAnnotations = annotations.filter(
-		(ann) => currentTimeMs >= ann.startMs && currentTimeMs <= ann.endMs,
-	);
-
-	const sortedAnnotations = [...activeAnnotations].sort((a, b) => a.zIndex - b.zIndex);
-	const annotationRect = coordinateRect ?? {
+	const bounds = coordinateRect ?? {
 		x: 0,
 		y: 0,
 		width: canvasWidth,
 		height: canvasHeight,
 	};
 
-	for (const annotation of sortedAnnotations) {
-		const pose = annotation.motion
-			? resolveAnnotationMotion(
-					annotation,
-					currentTimeMs,
-					telemetry,
-					cursorTimeMs,
-					annotationRect.sourceCrop,
-					clips,
-				)
-			: undefined;
+	const layers = evaluateScene(annotations, {
+		timeMs: currentTimeMs,
+		telemetry,
+		cursorTimeMs,
+		crop: bounds.sourceCrop,
+		clips,
+	});
+	for (const { annotation, pose } of layers) {
 		if (pose?.opacity === 0) continue;
-		const position = pose ?? annotation.position;
 		const rect = transformAnnotationRect(
-			{
-				x: annotationRect.x + (position.x / 100) * annotationRect.width,
-				y: annotationRect.y + (position.y / 100) * annotationRect.height,
-				width: (annotation.size.width / 100) * annotationRect.width,
-				height: (annotation.size.height / 100) * annotationRect.height,
-			},
+			annotationRect(annotation, bounds, pose),
 			sceneTransform,
 		);
 		const { x, y, width, height } = rect;

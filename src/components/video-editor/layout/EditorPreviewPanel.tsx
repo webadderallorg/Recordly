@@ -7,6 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useBilling } from "@/components/billing/BillingProvider";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -38,6 +39,7 @@ import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { useShortcuts } from "@/contexts/ShortcutsContext";
 import { bindingsEqual, CLEAR_ALL_ZOOMS_SHORTCUT, formatBinding } from "@/lib/shortcuts";
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
+import { AutoMask } from "../annotations/AutoMask";
 import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import type { CaptionEditTarget } from "../captionEditing";
 import { loadEditorPreferences } from "../editorPreferences";
@@ -55,6 +57,7 @@ import { UnsplashWallpaperCredit } from "../settings/UnsplashWallpaperCredit";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { TimelineEditorHandle } from "../timeline/TimelineEditor";
+import type { ClipRegion } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import type { VideoPlaybackProps } from "../videoPlayback/playbackTypes";
 import { getSourceVideoDimensions } from "../videoPlayback/sourceVideoDimensions";
@@ -125,6 +128,7 @@ type Props = {
 export function EditorPreviewPanel(props: Props) {
 	const { t: uiText } = useUiLocale();
 	const { shortcuts, isMac } = useShortcuts();
+	const billing = useBilling();
 	const {
 		t,
 		videoPath,
@@ -271,12 +275,34 @@ export function EditorPreviewPanel(props: Props) {
 		? clearZoomsLabel
 		: `${clearZoomsLabel} (${formatBinding(CLEAR_ALL_ZOOMS_SHORTCUT, isMac)})`;
 	const splitClipLabel = `${uiText("editing.splitClip", "Split Clip")} (${formatBinding(shortcuts.splitClip, isMac)})`;
+	const [scan, setScan] = useState<{
+		video: HTMLVideoElement;
+		clips: ClipRegion[];
+		path: string;
+		crop: typeof appearance.cropRegion;
+	}>();
+	const redactLabel = uiText("editing.redact", "Redact");
+	const canRedact =
+		import.meta.env.DEV ||
+		billing.status?.billing.plan === "pro" ||
+		billing.desktopLicense?.result?.state === "active";
+	const showRedactDialog =
+		scan &&
+		scan.video === videoPlaybackRef.current?.video &&
+		scan.path === screenPath &&
+		scan.clips === timeline.clipRegions &&
+		scan.crop === appearance.cropRegion &&
+		!isPlaying &&
+		!isCropping;
+	useEffect(() => {
+		if (scan && !showRedactDialog) setScan(undefined);
+	}, [scan, showRedactDialog]);
 	useAutomaticPreviewProxy({
 		proxy,
 		playback: playbackForProxy,
 		screenPath,
 		webcamPath,
-		idle: isPreviewReady && !isPlaying && !isCropping && !proxyMenuOpen,
+		idle: isPreviewReady && !isPlaying && !isCropping && !showRedactDialog && !proxyMenuOpen,
 		exporting: props.isExporting,
 		currentTime,
 	});
@@ -287,6 +313,30 @@ export function EditorPreviewPanel(props: Props) {
 
 	return (
 		<>
+			{showRedactDialog && (
+				<AutoMask
+					video={scan.video}
+					durationMs={Math.round((screenDuration ?? scan.video.duration) * 1000)}
+					path={scan.path}
+					clips={scan.clips}
+					crop={scan.crop}
+					scanAccess={canRedact ? "allowed" : billing.loading ? "checking" : "upgrade"}
+					onUpgrade={() => {
+						setScan(undefined);
+						billing.openPricing("redact");
+					}}
+					onClose={() => setScan(undefined)}
+					onAdd={(boxes) =>
+						annotationCommands.addPrivacyMasks(
+							boxes,
+							timeline.annotationRegions.reduce(
+								(next, region) => Math.max(next, (region.trackIndex ?? 0) + 1),
+								0,
+							),
+						)
+					}
+				/>
+			)}
 			<div className="editor-preview-panel col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col">
 				<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
 					<div
@@ -462,6 +512,8 @@ export function EditorPreviewPanel(props: Props) {
 											annotationCommands.handleAnnotationDelete,
 										onAnnotationPositionChange:
 											annotationCommands.handleAnnotationPositionChange,
+										onAnnotationBoundsChange:
+											annotationCommands.handleAnnotationBoundsChange,
 										onAnnotationSizeChange:
 											annotationCommands.handleAnnotationSizeChange,
 									}}
@@ -584,6 +636,33 @@ export function EditorPreviewPanel(props: Props) {
 					>
 						<MagicWand className="h-4 w-4" />
 					</Button>
+					{isMac && typeof window.electronAPI?.scanMaskRegions === "function" && (
+						<Button
+							variant="ghost"
+							size="sm"
+							className="editor-playback-redact h-9 shrink-0 whitespace-nowrap px-3 aria-expanded:bg-default/50"
+							aria-haspopup="dialog"
+							aria-expanded={Boolean(showRedactDialog)}
+							disabled={
+								!isPreviewReady || !screenPath || !timeline.clipRegions.length
+							}
+							onClick={() => {
+								const player = videoPlaybackRef.current;
+								const video = player?.video;
+								if (!video || !screenPath) return;
+								player.pause();
+								setIsPlaying(false);
+								setScan({
+									video,
+									clips: timeline.clipRegions,
+									path: screenPath,
+									crop: appearance.cropRegion,
+								});
+							}}
+						>
+							{redactLabel}
+						</Button>
+					)}
 				</div>
 
 				<div className="editor-playback-center z-10 flex items-center justify-center">

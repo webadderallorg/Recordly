@@ -1,224 +1,109 @@
 import type { Span } from "dnd-timeline";
-import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from "react";
+import { type Dispatch, type MutableRefObject, useMemo } from "react";
 import { useScopedT } from "@/contexts/I18nContext";
+import { groupMaskMatches, type MaskMatch } from "../annotations/detection";
 import {
-	type AnnotationRegion,
-	type BlurMode,
-	DEFAULT_ANNOTATION_POSITION,
-	DEFAULT_ANNOTATION_SIZE,
-	DEFAULT_ANNOTATION_STYLE,
-	DEFAULT_FIGURE_DATA,
-	type FigureData,
-} from "../types";
+	type AnnotationCommand,
+	type AnnotationEdit,
+	type Bounds,
+	createAnnotation,
+} from "../annotations/model";
+import type { AnnotationRegion, AnnotationType, BlurMode, FigureData } from "../types";
 
-interface UseAnnotationRegionCommandsParams {
+interface Params {
 	onSelectAnnotation: (id: string | null) => void;
-	setAnnotationRegions: Dispatch<SetStateAction<AnnotationRegion[]>>;
-	selectedAnnotationId: string | null;
-	setSelectedAnnotationId: Dispatch<SetStateAction<string | null>>;
-	setSelectedZoomId: Dispatch<SetStateAction<string | null>>;
+	dispatchAnnotation: Dispatch<AnnotationCommand>;
 	nextAnnotationIdRef: MutableRefObject<number>;
 	nextAnnotationZIndexRef: MutableRefObject<number>;
 }
 
 export function useAnnotationRegionCommands({
+	dispatchAnnotation,
 	onSelectAnnotation,
-	setAnnotationRegions,
-	selectedAnnotationId,
-	setSelectedAnnotationId,
-	setSelectedZoomId,
 	nextAnnotationIdRef,
 	nextAnnotationZIndexRef,
-}: UseAnnotationRegionCommandsParams) {
+}: Params) {
 	const te = useScopedT("editing");
-	const handleAnnotationAdded = useCallback(
-		(
-			span: Span,
-			trackIndex = 0,
-			type: AnnotationRegion["type"] = "text",
-			placement?: Pick<AnnotationRegion, "position" | "size">,
-		) => {
-			const id = `annotation-${nextAnnotationIdRef.current++}`;
-			const newRegion: AnnotationRegion = {
-				id,
-				startMs: Math.round(span.start),
-				endMs: Math.round(span.end),
-				type,
-				content: type === "text" ? te("enterText", "Enter text...") : "",
-				position: { ...(placement?.position ?? DEFAULT_ANNOTATION_POSITION) },
-				size: { ...(placement?.size ?? DEFAULT_ANNOTATION_SIZE) },
-				style: { ...DEFAULT_ANNOTATION_STYLE },
-				zIndex: nextAnnotationZIndexRef.current++,
-				trackIndex,
-				...(type === "figure" ? { figureData: { ...DEFAULT_FIGURE_DATA } } : {}),
-				...(type === "blur" ? { blurIntensity: 20 } : {}),
-			};
-			setAnnotationRegions((current) => [...current, newRegion]);
-			onSelectAnnotation(id);
-			setSelectedZoomId(null);
-		},
-		[
-			te,
-			onSelectAnnotation,
-			nextAnnotationIdRef,
-			nextAnnotationZIndexRef,
-			setAnnotationRegions,
-			setSelectedZoomId,
-		],
-	);
-
-	const handleAnnotationSpanChange = useCallback(
-		(id: string, span: Span, trackIndex?: number) => {
-			const normalizedTrackIndex =
-				typeof trackIndex === "number" && Number.isFinite(trackIndex)
-					? Math.max(0, Math.floor(trackIndex))
-					: undefined;
-			setAnnotationRegions((current) =>
-				current.map((region) =>
-					region.id === id
-						? {
-								...region,
-								startMs: Math.round(span.start),
-								endMs: Math.round(span.end),
-								...(normalizedTrackIndex === undefined
-									? {}
-									: { trackIndex: normalizedTrackIndex }),
-							}
-						: region,
-				),
-			);
-		},
-		[setAnnotationRegions],
-	);
-
-	const handleAnnotationDelete = useCallback(
-		(id: string) => {
-			setAnnotationRegions((current) => current.filter((region) => region.id !== id));
-			if (selectedAnnotationId === id) setSelectedAnnotationId(null);
-		},
-		[selectedAnnotationId, setAnnotationRegions, setSelectedAnnotationId],
-	);
-
-	const handleAnnotationContentChange = useCallback(
-		(id: string, content: string) => {
-			setAnnotationRegions((current) =>
-				current.map((region) => {
-					if (region.id !== id) return region;
-					if (region.type === "text") return { ...region, content, textContent: content };
-					if (region.type === "image")
-						return { ...region, content, imageContent: content };
-					return { ...region, content };
+	return useMemo(() => {
+		const edit = (id: string, edit: AnnotationEdit) =>
+			dispatchAnnotation({ op: "edit", id, edit });
+		const placeholder = te("enterText", "Enter text...");
+		function insert(
+			inputs: Array<
+				Partial<AnnotationRegion> & Pick<AnnotationRegion, "startMs" | "endMs" | "type">
+			>,
+		) {
+			const regions = inputs.map((input) =>
+				createAnnotation({
+					...input,
+					id: `annotation-${nextAnnotationIdRef.current++}`,
+					zIndex: nextAnnotationZIndexRef.current++,
 				}),
 			);
-		},
-		[setAnnotationRegions],
-	);
-
-	const handleAnnotationTypeChange = useCallback(
-		(id: string, type: AnnotationRegion["type"]) => {
-			setAnnotationRegions((current) =>
-				current.map((region) => {
-					if (region.id !== id) return region;
-					const updated = { ...region, type };
-					if (type === "text")
-						updated.content = region.textContent || te("enterText", "Enter text...");
-					else if (type === "image") updated.content = region.imageContent || "";
-					else if (type === "figure") {
-						updated.content = "";
-						if (!region.figureData) updated.figureData = { ...DEFAULT_FIGURE_DATA };
-					} else if (type === "blur") {
-						updated.content = "";
-						if (region.blurIntensity === undefined) updated.blurIntensity = 20;
-					}
-					return updated;
-				}),
-			);
-		},
-		[setAnnotationRegions, te],
-	);
-
-	const updateRegion = useCallback(
-		(id: string, patch: Partial<AnnotationRegion>) => {
-			setAnnotationRegions((current) =>
-				current.map((region) => (region.id === id ? { ...region, ...patch } : region)),
-			);
-		},
-		[setAnnotationRegions],
-	);
-
-	const handleAnnotationStyleChange = useCallback(
-		(id: string, style: Partial<AnnotationRegion["style"]>) => {
-			setAnnotationRegions((current) =>
-				current.map((region) => {
-					if (region.id !== id) return region;
-					const fontScale =
-						region.type === "text" &&
-						style.fontSize !== undefined &&
-						Number.isFinite(style.fontSize) &&
-						style.fontSize > 0 &&
-						region.style.fontSize > 0
-							? style.fontSize / region.style.fontSize
-							: 1;
-					return {
-						...region,
-						style: { ...region.style, ...style },
-						...(fontScale !== 1
-							? {
-									size: {
-										width: region.size.width * fontScale,
-										height: region.size.height * fontScale,
-									},
-									position: {
-										x:
-											region.position.x +
-											(region.size.width * (1 - fontScale)) / 2,
-										y: region.position.y,
-									},
-								}
-							: {}),
-					};
-				}),
-			);
-		},
-		[setAnnotationRegions],
-	);
-	const handleAnnotationFigureDataChange = useCallback(
-		(id: string, figureData: FigureData) => updateRegion(id, { figureData }),
-		[updateRegion],
-	);
-	const handleAnnotationBlurIntensityChange = useCallback(
-		(id: string, blurIntensity: number) => updateRegion(id, { blurIntensity }),
-		[updateRegion],
-	);
-	const handleAnnotationBlurModeChange = useCallback(
-		(id: string, blurMode: BlurMode) => updateRegion(id, { blurMode }),
-		[updateRegion],
-	);
-	const handleAnnotationBlurColorChange = useCallback(
-		(id: string, blurColor: string) => updateRegion(id, { blurColor }),
-		[updateRegion],
-	);
-	const handleAnnotationPositionChange = useCallback(
-		(id: string, position: { x: number; y: number }) => updateRegion(id, { position }),
-		[updateRegion],
-	);
-	const handleAnnotationSizeChange = useCallback(
-		(id: string, size: { width: number; height: number }) => updateRegion(id, { size }),
-		[updateRegion],
-	);
-
-	return {
-		handleAnnotationAdded,
-		handleAnnotationSpanChange,
-		handleAnnotationDelete,
-		handleAnnotationContentChange,
-		handleAnnotationTypeChange,
-		handleAnnotationStyleChange,
-		handleAnnotationFigureDataChange,
-		handleAnnotationBlurIntensityChange,
-		handleAnnotationBlurModeChange,
-		handleAnnotationBlurColorChange,
-		handleAnnotationPositionChange,
-		handleAnnotationSizeChange,
-	};
+			if (regions.length) {
+				dispatchAnnotation({ op: "insert", regions });
+				onSelectAnnotation(regions[0].id);
+			}
+			return regions;
+		}
+		return {
+			handleAnnotationAdded(
+				span: Span,
+				trackIndex = 0,
+				type: AnnotationType = "text",
+				placement?: Bounds,
+			) {
+				insert([
+					{
+						startMs: span.start,
+						endMs: span.end,
+						type,
+						trackIndex,
+						content: type === "text" ? placeholder : "",
+						...placement,
+					},
+				]);
+			},
+			duplicateAnnotation(
+				region: AnnotationRegion,
+				span: Pick<AnnotationRegion, "startMs" | "endMs">,
+			) {
+				return insert([{ ...region, ...span }])[0];
+			},
+			addPrivacyMasks(matches: MaskMatch[], firstTrack: number) {
+				const group = groupMaskMatches(matches);
+				if (group)
+					insert([
+						{ ...group, trackIndex: firstTrack, type: "blur", blurColor: "#000000" },
+					]);
+			},
+			handleAnnotationSpanChange: (id: string, span: Span, trackIndex?: number) =>
+				edit(id, { op: "span", ...span, trackIndex }),
+			handleAnnotationDelete: (id: string) => dispatchAnnotation({ op: "delete", id }),
+			handleClearMasks: () => dispatchAnnotation({ op: "clear-masks" }),
+			handleAnnotationContentChange: (
+				id: string,
+				content: string,
+				target?: "text" | "image",
+			) => edit(id, { op: "content", content, target }),
+			handleAnnotationTypeChange: (id: string, type: AnnotationType) =>
+				edit(id, { op: "type", type, placeholder }),
+			handleAnnotationStyleChange: (id: string, style: Partial<AnnotationRegion["style"]>) =>
+				edit(id, { op: "style", style }),
+			handleAnnotationFigureDataChange: (id: string, data: FigureData) =>
+				edit(id, { op: "figure", data }),
+			handleAnnotationBlurIntensityChange: (id: string, blurIntensity: number) =>
+				edit(id, { op: "mask", settings: { blurIntensity } }),
+			handleAnnotationBlurModeChange: (id: string, blurMode: BlurMode) =>
+				edit(id, { op: "mask", settings: { blurMode } }),
+			handleAnnotationBlurColorChange: (id: string, blurColor: string) =>
+				edit(id, { op: "mask", settings: { blurColor } }),
+			handleAnnotationPositionChange: (id: string, position: AnnotationRegion["position"]) =>
+				edit(id, { op: "bounds", bounds: { position } }),
+			handleAnnotationSizeChange: (id: string, size: AnnotationRegion["size"]) =>
+				edit(id, { op: "bounds", bounds: { size } }),
+			handleAnnotationBoundsChange: (id: string, bounds: Bounds, areaIndex?: number) =>
+				edit(id, { op: "bounds", bounds, areaIndex }),
+		};
+	}, [te, dispatchAnnotation, onSelectAnnotation, nextAnnotationIdRef, nextAnnotationZIndexRef]);
 }

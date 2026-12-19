@@ -1,12 +1,19 @@
 import { expect, type Page, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
-async function openUpgrade(page: Page, yearly = false, official = false, sales = false) {
+async function openUpgrade(
+	page: Page,
+	yearly = false,
+	official = false,
+	sales = false,
+	platform: "darwin" | "win32" | "linux" = "darwin",
+) {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(
 		page,
-		({ yearly, official, sales }) => {
+		({ yearly, official, sales, platform }) => {
 			window.electronAPI.isOfficialRelease = async () => official;
+			window.electronAPI.getPlatform = async () => platform;
 			if (sales)
 				window.electronAPI.desktopLicense = async () => ({
 					state: "inactive",
@@ -64,7 +71,7 @@ async function openUpgrade(page: Page, yearly = false, official = false, sales =
 				return { success: true };
 			};
 		},
-		{ yearly, official, sales },
+		{ yearly, official, sales, platform },
 	);
 	await page.goto("/tests/ui/billing-usage.html");
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
@@ -121,6 +128,7 @@ for (const viewport of [
 		await expect(dialog.locator(".split-upgrade-benefits li")).toHaveText([
 			"Unlimited links with 1080p playback",
 			"Store everything on the cloud",
+			"Automatically redact sensitive data",
 		]);
 		await expect(
 			dialog.locator(".split-upgrade-preview, .split-upgrade-window-bar"),
@@ -296,6 +304,30 @@ for (const width of [1440, 390, 320]) {
 			await expect(page.getByRole("button", { name: "Return to checkout" })).toBeVisible();
 		},
 	);
+}
+
+for (const platform of ["darwin", "win32", "linux"] as const) {
+	test(`lists the Cloud-only redaction benefit only on macOS (${platform})`, async ({ page }) => {
+		const dialog = await openUpgrade(page, false, false, false, platform);
+		const list = dialog.getByRole("list", { name: "Your Cloud benefits" });
+		await expect(list).toBeVisible();
+		const redaction = list.getByText("Automatically redact sensitive data", { exact: true });
+		if (platform === "darwin") await expect(redaction).toBeVisible();
+		else await expect(redaction).toHaveCount(0);
+	});
+
+	test(`lists the redaction benefit only on macOS (${platform})`, async ({ page }) => {
+		const dialog = await openUpgrade(page, true, true, true, platform);
+		for (const name of ["Desktop license", "Cloud"]) {
+			const plan = dialog.getByRole("region", { name, exact: true });
+			await expect(plan).toBeVisible();
+			const redaction = plan.getByText("Automatically redact sensitive data", {
+				exact: true,
+			});
+			if (platform === "darwin") await expect(redaction).toBeVisible();
+			else await expect(redaction).toHaveCount(0);
+		}
+	});
 }
 
 test("sends the selected desktop quote without starting a subscription", async ({ page }) => {

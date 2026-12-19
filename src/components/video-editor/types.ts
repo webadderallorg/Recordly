@@ -646,14 +646,16 @@ export function getDefaultCaptionFontFamily() {
 }
 
 export interface AnnotationRegion {
+	maskGroup?: import("./annotations/tracking").MaskGroup;
+	maskTrack?: import("./annotations/tracking").MaskTrack;
 	motion?: import("./annotationMotion").AnnotationMotion;
 	id: string;
 	startMs: number;
 	endMs: number;
 	type: AnnotationType;
-	content: string; // Legacy - still used for current type
-	textContent?: string; // Separate storage for text
-	imageContent?: string; // Separate storage for image data URL
+	content: string; // Active text or image payload
+	textContent?: string; // Inactive text draft
+	imageContent?: string; // Inactive image draft
 	position: AnnotationPosition;
 	size: AnnotationSize;
 	style: AnnotationTextStyle;

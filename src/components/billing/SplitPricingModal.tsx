@@ -1,5 +1,5 @@
 import { Button, Modal } from "@heroui/react";
-import { Briefcase, CloudArrowUp, type Icon, Link } from "@phosphor-icons/react";
+import { Briefcase, CloudArrowUp, EyeSlash, type Icon, Link } from "@phosphor-icons/react";
 import { useEffect } from "react";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
@@ -63,6 +63,7 @@ export function SplitPricingModal({
 		setBillingInterval,
 		pricingReason,
 		officialRelease,
+		isMac,
 	} = useBilling();
 	// Offer yearly only once Stripe lists it and the server will check it out at
 	// the displayed price; otherwise the modal stays on monthly as before.
@@ -232,6 +233,13 @@ export function SplitPricingModal({
 			label: t("outcomeLicenseTitle", "Use Recordly for commercial projects"),
 		});
 	}
+	if (isMac) {
+		benefits.push({
+			reason: "redact",
+			icon: EyeSlash,
+			label: t("automaticRedaction", "Automatically redact sensitive data"),
+		});
+	}
 	const leadIndex = benefits.findIndex((benefit) => benefit.reason === pricingReason);
 	if (leadIndex > 0) benefits.unshift(...benefits.splice(leadIndex, 1));
 
@@ -253,7 +261,12 @@ export function SplitPricingModal({
 					<Modal.Heading>{heading}</Modal.Heading>
 					{showSubscriptionPricing && (
 						<p className="split-upgrade-copy text-sm text-muted">
-							{t("upgradeAudience", "For professionals and small teams")}
+							{pricingReason === "redact"
+								? t(
+										"upgradeDescriptionRedact",
+										"Find and mask sensitive details in recordings.",
+									)
+								: t("upgradeAudience", "For professionals and small teams")}
 						</p>
 					)}
 				</Modal.Header>
@@ -264,6 +277,7 @@ export function SplitPricingModal({
 						limits={catalog.limits}
 						licenseCents={licensePreview}
 						previewOnly={previewOnly}
+						showAutomaticRedaction={isMac}
 						onPurchase={
 							!officialRelease
 								? undefined
