@@ -1,6 +1,109 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
+const auditUrl = process.env.RECORDLY_HOME_AUDIT_URL;
+test.use({ video: auditUrl ? "on" : "off" });
+
+test.describe("cold Home geometry", () => {
+	test.describe.configure({ mode: "parallel" });
+	for (const width of [390, 1440]) {
+		test(`boot and loaded Library tiles align at ${width}px`, async ({ page }, testInfo) => {
+			test.setTimeout(120000);
+			await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+			await installDesktopBridge(page);
+			await installDesktopBridgeOverrides(page, () => {
+				window.electronAPI.getEditorStartupView = () => "home";
+				window.electronAPI.getCurrentVideoPath = async () => ({ success: false });
+				window.electronAPI.listProjectFiles = async () => ({
+					success: true,
+					entries: [
+						{
+							path: "/projects/demo.recordly",
+							name: "Stable demo",
+							updatedAt: 1759000000000,
+							thumbnailPath: `${location.origin}/tests/ui/fixtures/recording-thumbnail.jpg`,
+							isCurrent: false,
+							isInProjectsDirectory: true,
+						},
+					],
+				});
+				window.electronAPI.cloudShareManage = async () => ({ success: true, videos: [] });
+			});
+			await page.addInitScript(() => {
+				const shifts: Array<{ time: number; score: number }> = [];
+				document.addEventListener("test-home-shifts", () => {
+					document.documentElement.dataset.testHomeShifts = JSON.stringify(shifts);
+				});
+				new PerformanceObserver((observer) => {
+					for (const entry of observer.getEntries() as Array<
+						PerformanceEntry & { value: number; hadRecentInput: boolean }
+					>) {
+						if (!entry.hadRecentInput)
+							shifts.push({ time: entry.startTime, score: entry.value });
+					}
+				}).observe({ type: "layout-shift", buffered: true });
+			});
+			const cdp = await page.context().newCDPSession(page);
+			await cdp.send("Network.enable");
+			await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
+			if (auditUrl) {
+				await cdp.send("Network.emulateNetworkConditions", {
+					offline: false,
+					latency: 562.5,
+					downloadThroughput: 180000,
+					uploadThroughput: 84375,
+				});
+				if (width === 390) await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+			}
+			let startRenderer!: () => void;
+			const renderer = new Promise<void>((resolve) => {
+				startRenderer = resolve;
+			});
+			await page.route(
+				auditUrl ? /\/assets\/index-[^/]+\.js$/ : "**/src/main.tsx",
+				async (route) => {
+					await renderer;
+					await route.continue();
+				},
+			);
+			if (auditUrl) {
+				await page.route("**/tests/ui/fixtures/recording-thumbnail.jpg", (route) =>
+					route.fulfill({ path: "tests/ui/fixtures/recording-thumbnail.jpg" }),
+				);
+			}
+			await page.goto(`${auditUrl ?? ""}/?windowType=editor&startupView=home`, {
+				waitUntil: "commit",
+			});
+			const firstBootTile = page.locator(".boot-home-grid > div > i").first();
+			await expect(firstBootTile).toBeVisible({ timeout: 20000 });
+			const before = await firstBootTile.boundingBox();
+			if (auditUrl) await page.waitForTimeout(1000);
+			startRenderer();
+			const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
+			const firstTile = home.getByRole("button", { name: "Record new", exact: true });
+			await expect(firstTile).toBeVisible({ timeout: 90000 });
+			const after = await firstTile.locator("span[aria-hidden]").boundingBox();
+			if (auditUrl) {
+				await page.waitForLoadState("networkidle");
+				await page.waitForTimeout(3000);
+				const shifts = await page.evaluate(() => {
+					document.dispatchEvent(new Event("test-home-shifts"));
+					return document.documentElement.dataset.testHomeShifts;
+				});
+				await testInfo.attach("home-shifts.json", {
+					body: JSON.stringify({ before, after, shifts: JSON.parse(shifts ?? "[]") }),
+					contentType: "application/json",
+				});
+			}
+			expect(before).not.toBeNull();
+			expect(after).not.toBeNull();
+			for (const axis of ["y", "width", "x", "height"] as const) {
+				expect(Math.abs(before![axis] - after![axis]), axis).toBeLessThanOrEqual(1);
+			}
+		});
+	}
+});
+
 test("shared results and refresh failures leave local projects in place", async ({ page }) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {

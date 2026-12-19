@@ -2,13 +2,24 @@ import "./buttonMotion.css";
 
 const POINTER_PULL = 2;
 
-export function pointerOffset(target: HTMLElement, event: PointerEvent) {
+export function pointerOffset(target: HTMLElement, event: PointerEvent, bounds?: DOMRect) {
 	const box = target.getBoundingClientRect();
 	if (!box.width || !box.height) return "";
 	const x = ((event.clientX - box.left) / box.width - 0.5) * 2;
 	const y = ((event.clientY - box.top) / box.height - 0.5) * 2;
 	const strength = POINTER_PULL / Math.max(1, Math.hypot(x, y));
-	return `${x * strength}px ${y * strength}px`;
+	const dx = x * strength;
+	const dy = y * strength;
+	if (!bounds) return `${dx}px ${dy}px`;
+	const boundedX = Math.max(
+		Math.min(0, bounds.left - box.left),
+		Math.min(Math.max(0, bounds.right - box.right), dx),
+	);
+	const boundedY = Math.max(
+		Math.min(0, bounds.top - box.top),
+		Math.min(Math.max(0, bounds.bottom - box.bottom), dy),
+	);
+	return `${boundedX}px ${boundedY}px`;
 }
 
 // Shared by direct HeroUI imports, wrappers and portals. Custom controls can

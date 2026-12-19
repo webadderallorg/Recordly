@@ -485,6 +485,18 @@ test("Home highlights follow borderless navigation, folders, and filters", async
 	const work = home.getByRole("button", { name: "Work", exact: true });
 	const archive = home.getByRole("button", { name: "Archive", exact: true });
 	const folders = home.locator('[data-project-drop-target="work"]').locator("..");
+	await expect
+		.poll(() =>
+			folders.evaluate((group) => {
+				const viewport = group.parentElement!;
+				return {
+					horizontal: viewport.scrollWidth - viewport.clientWidth,
+					vertical:
+						viewport.scrollHeight - Math.max(viewport.clientHeight, group.offsetHeight),
+				};
+			}),
+		)
+		.toEqual({ horizontal: 0, vertical: 0 });
 	await work.hover();
 	await archive.hover();
 	const folderPreview = folders.locator(".sliding-highlight[data-preview]");
