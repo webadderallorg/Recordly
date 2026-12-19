@@ -55,6 +55,7 @@ const gradientLocale = vi.hoisted(() => ({ value: "en" as AppLocale }));
 vi.mock("react", async (original) => ({
 	...(await original<typeof import("react")>()),
 	useEffect: () => undefined,
+	useContext: () => null,
 	useState: (initial: unknown) => [typeof initial === "function" ? initial() : initial, () => {}],
 }));
 vi.mock("@/contexts/I18nContext", () => ({

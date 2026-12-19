@@ -16,6 +16,8 @@
 	"extensionsAreNoLongerAvailable": "Le estensioni non sono più disponibili",
 	"gradients": "Sfumature",
 	"createCustomGradient": "Crea sfumatura personalizzata",
+	"matchFrame": "Abbina al fotogramma corrente",
+	"frameUnavailable": "Impossibile leggere il fotogramma corrente",
 	"customGradient": "Sfumatura personalizzata",
 	"gradientPreview": "Anteprima sfumatura",
 	"color": "Colore",
