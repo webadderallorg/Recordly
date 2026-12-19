@@ -25,6 +25,10 @@ import {
 	setWindowsPendingVideoPath,
 	windowsPendingVideoPath,
 } from "../state";
+import {
+	hyprlandWindowMatchesFrame,
+	isLinuxWaylandPointerCaptureAvailable,
+} from "../cursor/linuxWaylandPointer";
 import { getScreen } from "../utils";
 import { findPortalDisplayForFrame } from "./sourceMapping";
 
@@ -108,28 +112,40 @@ export function registerRecordingHandlers(
 		}
 		beginWindowsRecordingCursorCapture();
 	});
+	let recordingStateCalls = 0;
 	ipcMain.handle(
 		"set-recording-state",
 		(event, recording: boolean, startedAtMs?: unknown, portalFrame?: unknown) => {
 			if (!isTrustedRenderer(event) || typeof recording !== "boolean")
 				throw new Error("Invalid recording state caller");
-			if (process.platform === "linux") {
-				if (sessionLock.isOwnedByAnother(event.sender.id))
-					throw new Error("Invalid recording state caller");
-				if (recording)
-					consumePortalPicker(
-						event.sender.id,
-						sessionLock.isOwnedBy(event.sender.id)
-							? findPortalDisplayForFrame(portalFrame, getScreen().getAllDisplays())
-							: null,
-					);
-				else clearPortalPicker();
-			}
-			setRecordingState(
-				recording,
-				event.sender.id,
-				typeof startedAtMs === "number" ? startedAtMs : undefined,
-			);
+			const call = ++recordingStateCalls;
+			const apply = (display: string | null) => {
+				if (process.platform === "linux") {
+					if (recording) consumePortalPicker(event.sender.id, display);
+					else clearPortalPicker();
+				}
+				setRecordingState(
+					recording,
+					event.sender.id,
+					typeof startedAtMs === "number" ? startedAtMs : undefined,
+				);
+			};
+			if (process.platform !== "linux") return apply(null);
+			if (sessionLock.isOwnedByAnother(event.sender.id))
+				throw new Error("Invalid recording state caller");
+			const display =
+				recording && sessionLock.isOwnedBy(event.sender.id)
+					? findPortalDisplayForFrame(portalFrame, getScreen().getAllDisplays())
+					: null;
+			if (!display || !isLinuxWaylandPointerCaptureAvailable()) return apply(display);
+			// The frame was validated by findPortalDisplayForFrame.
+			return hyprlandWindowMatchesFrame(
+				portalFrame as { width: number; height: number },
+			).then((windowSized) => {
+				// A later state change already applied; this start is stale.
+				if (call !== recordingStateCalls) return;
+				apply(windowSized ? null : display);
+			});
 		},
 	);
 	registerCursorHandlers();

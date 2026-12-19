@@ -160,7 +160,7 @@ export async function startBrowserRecorder(
 	} = context;
 	if (startWasCancelled()) return;
 	if (runPortalCountdown) {
-		const frameAvailable = await waitForBrowserCaptureFrame(videoTrack);
+		const frameAvailable = await waitForBrowserCaptureFrame(videoTrack, startWasCancelled);
 		if (startWasCancelled()) return;
 		if (frameAvailable && videoTrack.readyState !== "ended") {
 			const continueRecording = await runPortalCountdown();

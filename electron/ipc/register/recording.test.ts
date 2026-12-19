@@ -92,6 +92,23 @@ vi.mock("../recording/linuxPortal", async () => {
 		isLinuxPortalCaptureActive: isLinuxPortalActive,
 	};
 });
+const hyprland = vi.hoisted(() => ({
+	available: vi.fn(() => false),
+	windowMatchesFrame: vi.fn(async () => false),
+}));
+vi.mock("../cursor/linuxWaylandPointer", () => ({
+	isLinuxWaylandPointerCaptureAvailable: hyprland.available,
+	hyprlandWindowMatchesFrame: hyprland.windowMatchesFrame,
+}));
+vi.mock("../utils", async () => {
+	const actual = await vi.importActual<typeof import("../utils")>("../utils");
+	return {
+		...actual,
+		getScreen: () => ({
+			getAllDisplays: () => [{ id: 7, bounds: { width: 1366, height: 768 }, scaleFactor: 1 }],
+		}),
+	};
+});
 vi.mock("../recording/windows", () => ({
 	isNativeWindowsCaptureAvailable: vi.fn(),
 	recoverNativeWindowsCaptureOutput: mocks.recoverWindows,
@@ -103,6 +120,9 @@ vi.mock("../recording/windows", () => ({
 
 import {
 	activeCursorSamples,
+	beginPortalPicker,
+	portalDisplayId,
+	portalMonitorActive,
 	cursorCaptureStartTimeMs,
 	isCursorCaptureActive,
 	setActiveCursorSamples,
@@ -298,6 +318,50 @@ describe("recording IPC composition", () => {
 		} finally {
 			vi.restoreAllMocks();
 		}
+	});
+
+	it.each([
+		[false, true],
+		[true, false],
+	])("on Hyprland, a frame that a window also matches (%s) keeps pointer capture %s", async (windowSized, active) => {
+		hyprland.available.mockReturnValue(true);
+		hyprland.windowMatchesFrame.mockResolvedValue(windowSized);
+		registerRecordingHandlers();
+		const event = { sender: sender() };
+		invoke("reserve-recording-session", event);
+		beginPortalPicker(event.sender.id)?.(null);
+		const frame = { width: 1366, height: 768 };
+		await invoke("set-recording-state", event, true, 1000, frame);
+		expect(hyprland.windowMatchesFrame).toHaveBeenCalledWith(frame);
+		expect(portalMonitorActive).toBe(active);
+		expect(portalDisplayId).toBe(active ? "7" : null);
+		expect(isCursorCaptureActive).toBe(true);
+		invoke("set-recording-state", event, false);
+		hyprland.available.mockReturnValue(false);
+	});
+
+	it("drops a Hyprland start that a stop overtook during the window check", async () => {
+		hyprland.available.mockReturnValue(true);
+		let finishCheck = (_windowSized: boolean) => {};
+		hyprland.windowMatchesFrame.mockReturnValue(
+			new Promise((resolve) => {
+				finishCheck = resolve;
+			}),
+		);
+		registerRecordingHandlers();
+		const event = { sender: sender() };
+		invoke("reserve-recording-session", event);
+		beginPortalPicker(event.sender.id)?.(null);
+		const start = invoke("set-recording-state", event, true, 1000, {
+			width: 1366,
+			height: 768,
+		});
+		invoke("set-recording-state", event, false);
+		finishCheck(false);
+		await start;
+		expect(isCursorCaptureActive).toBe(false);
+		expect(portalMonitorActive).toBe(false);
+		hyprland.available.mockReturnValue(false);
 	});
 
 	it("protects a Linux portal recording from another renderer", () => {

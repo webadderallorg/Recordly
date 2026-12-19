@@ -128,6 +128,22 @@ describe("first portal frame", () => {
 		}
 	});
 
+	it("stops waiting when startup is cancelled while the picker is open", async () => {
+		vi.useFakeTimers();
+		try {
+			const { track } = fakeCapture();
+			let cancelled = false;
+			const frame = waitForBrowserCaptureFrame(track, () => cancelled);
+			await vi.advanceTimersByTimeAsync(1000);
+			cancelled = true;
+			await vi.advanceTimersByTimeAsync(200);
+			await expect(frame).resolves.toBe(false);
+		} finally {
+			vi.useRealTimers();
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("fails when the picker is dismissed and the track ends", async () => {
 		const { track } = fakeCapture();
 		try {
