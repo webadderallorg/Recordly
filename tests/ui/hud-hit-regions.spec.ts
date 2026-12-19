@@ -67,6 +67,16 @@ for (const webcam of [false, true]) {
 		const popupBounds = (await popup.boundingBox())!;
 		await page.mouse.move(popupBounds.x + 3, popupBounds.y + 3);
 		await expect(page.locator("html")).toHaveAttribute("data-ignore-mouse", "false");
+		// The overlay is the full work area on macOS. Clicks outside the open picker
+		// must pass through, and moving back onto the panel must make it clickable again.
+		await page.mouse.move(8, 8);
+		await expect(popup).toBeVisible();
+		await expect(page.locator("html")).toHaveAttribute("data-ignore-mouse", "true");
+		await page.mouse.move(
+			popupBounds.x + popupBounds.width / 2,
+			popupBounds.y + popupBounds.height / 2,
+		);
+		await expect(page.locator("html")).toHaveAttribute("data-ignore-mouse", "false");
 		await expect(
 			page.getByRole("button", { name: "Computer audio", exact: true }),
 		).toHaveAttribute("aria-pressed", "false");
