@@ -82,7 +82,18 @@ const hooks = vi.hoisted(() => {
 	};
 });
 
-vi.mock("react", () => ({ ...hooks, default: hooks }));
+vi.mock("react", () => ({
+	...hooks,
+	default: hooks,
+	useReducer<S, A>(reduce: (state: S, action: A) => S, initial: S) {
+		const [value, set] = hooks.useState(initial);
+		const dispatch = hooks.useCallback(
+			(action: A) => set((previous) => reduce(previous, action)),
+			[reduce, set],
+		);
+		return [value, dispatch] as const;
+	},
+}));
 vi.mock("@/components/ui/toast", () => ({ toast: { error: vi.fn() } }));
 
 function setup(
