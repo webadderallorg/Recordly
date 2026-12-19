@@ -613,9 +613,9 @@ async function exchangeAuthCallback(url: string): Promise<void> {
 	}
 }
 
-export async function signOutRecordly(): Promise<void> {
+export async function signOutRecordly(scope: "local" | "global" = "local"): Promise<void> {
 	const client = requireAuth();
-	const { error } = await client.auth.signOut();
+	const { error } = await client.auth.signOut({ scope });
 	if (error) throw error;
 }
 
