@@ -192,6 +192,21 @@ function LaunchWindowContent() {
 		};
 	}, []);
 
+	const compactRecording =
+		recording && !showRecordingWebcamPreview && !finalizing && !discarding && !restarting;
+	useEffect(() => {
+		if (!compactRecording) return;
+		return window.electronAPI?.onX11PillAction?.((action) => {
+			if (action === "pause") pauseRecording();
+			else resumeRecording();
+		});
+	}, [compactRecording, pauseRecording, resumeRecording]);
+
+	useEffect(() => {
+		if (recording)
+			window.electronAPI?.x11PillState?.(compactRecording ? elapsed : null, paused);
+	}, [recording, compactRecording, elapsed, paused]);
+
 	const {
 		recordingHudOffset,
 		isHudDragging,
