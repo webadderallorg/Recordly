@@ -418,6 +418,11 @@ export function EditorShell(props: Props) {
 						headerLeftControlsPaddingClass={headerLeftControlsPaddingClass}
 						project={project}
 						projectRevision={projectShareRevision}
+						timelineEdits={{
+							clips: timeline.clipRegions,
+							trims: timeline.trimRegions,
+							hasSpeedChanges: projection.effectiveSpeedRegions.length > 0,
+						}}
 						projectBrowserTriggerRef={ui.projectBrowserTriggerRef}
 						projectNameInputRef={ui.projectNameInputRef}
 						projectDisplayName={snapshot.projectDisplayName}

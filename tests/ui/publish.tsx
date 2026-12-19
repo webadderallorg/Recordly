@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BillingSessionProvider, useOptionalBilling } from "@/components/billing/BillingProvider";
 import { EditorExportMenu } from "@/components/video-editor/layout/EditorExportMenu";
 import { I18nProvider, useI18n } from "@/contexts/I18nContext";
+import { ShortcutsProvider } from "@/contexts/ShortcutsContext";
 import "@/index.css";
 import { CloudShareButton } from "@/components/video-editor/cloud/CloudShareButton";
 import { removeProjectShareLinksByUrl } from "@/components/video-editor/cloud/projectShareLinks";
@@ -28,6 +29,15 @@ let reportUpload:
 	| ((event: { uploadId: string; uploadedBytes: number; totalBytes: number }) => void)
 	| undefined;
 window.electronAPI = {
+	probeNativeVideoMetadata: async () => ({
+		success: true,
+		metadata: { duration: 10, frameRate: 30 },
+	}),
+	saveExportedVideo: async (data: ArrayBuffer, name: string) => {
+		document.documentElement.dataset.timelineFile = name;
+		document.documentElement.dataset.timeline = new TextDecoder().decode(data);
+		return { success: true };
+	},
 	writeClipboardText: async (text: string) => {
 		document.documentElement.dataset.copiedShareUrl = text;
 		return { success: true };
@@ -105,6 +115,7 @@ function Preview() {
 	const props = {
 		projectPath,
 		projectSourcePath: "/fixture.mp4",
+		timelineEdits: { clips: [], trims: [], hasSpeedChanges: false },
 		openedSavedProject,
 		projectRevision: new URLSearchParams(location.search).has("edited")
 			? "revision-2"
@@ -243,7 +254,9 @@ function Preview() {
 						existingShareUrl="https://example.test/s/original"
 					/>
 				) : (
-					<EditorExportMenu {...props} />
+					<ShortcutsProvider>
+						<EditorExportMenu {...props} />
+					</ShortcutsProvider>
 				))}
 		</div>
 	);

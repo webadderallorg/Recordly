@@ -109,6 +109,7 @@ function Fixture() {
 				Editor action
 			</button>
 			<EditorExportMenu
+				timelineEdits={{ clips: [], trims: [], hasSpeedChanges: false }}
 				t={t}
 				exportSettings={exportSettings}
 				exportSession={exportSession}

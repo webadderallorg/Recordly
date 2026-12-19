@@ -1057,13 +1057,20 @@ export function registerExportHandlers() {
 				}
 
 				// Determine file type from extension
+				const isTimeline = fileName.toLowerCase().endsWith(".otio");
 				const isGif = fileName.toLowerCase().endsWith(".gif");
-				const filters = isGif
-					? [{ name: nativeT("gifImage"), extensions: ["gif"] }]
-					: [{ name: nativeT("mp4Video"), extensions: ["mp4"] }];
+				const filters = isTimeline
+					? [{ name: "OpenTimelineIO", extensions: ["otio"] }]
+					: isGif
+						? [{ name: nativeT("gifImage"), extensions: ["gif"] }]
+						: [{ name: nativeT("mp4Video"), extensions: ["mp4"] }];
 				const parentWindow = BrowserWindow.fromWebContents(event.sender);
 				const saveDialogOptions: SaveDialogOptions = {
-					title: isGif ? nativeT("saveGif") : nativeT("saveVideo"),
+					title: isTimeline
+						? "OpenTimelineIO"
+						: isGif
+							? nativeT("saveGif")
+							: nativeT("saveVideo"),
 					defaultPath: await getExportSaveDialogDefaultPath(
 						fileName,
 						getCaptionSidecarExtensions(sidecarPayload),
