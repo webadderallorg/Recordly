@@ -8,6 +8,8 @@ import { House, ArrowCounterClockwise as Undo2 } from "@/components/ui/icons";
 import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import type { useI18n } from "@/contexts/I18nContext";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
+import { useShortcuts } from "@/contexts/ShortcutsContext";
+import { formatBinding, REDO_SHORTCUT, UNDO_SHORTCUT } from "@/lib/shortcuts";
 import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
 import type { useExportSettings } from "../export/useExportSettings";
@@ -61,6 +63,7 @@ type Props = {
 
 export function EditorHeader(props: Props) {
 	const { t: uiText } = useUiLocale();
+	const { isMac } = useShortcuts();
 	const {
 		t,
 		headerLeftControlsPaddingClass,
@@ -172,7 +175,7 @@ export function EditorHeader(props: Props) {
 									}
 								}}
 								disabled={isSavingProjectName}
-								className="inline-project-name h-9 min-w-0 max-w-full text-sm font-semibold tracking-tight text-foreground/90 disabled:cursor-wait"
+								className="inline-project-name h-9 min-w-0 max-w-full text-[15px] font-semibold tracking-tight text-foreground disabled:cursor-wait"
 								data-focus-visible={isFocusVisible || undefined}
 								aria-label={t("editor.project.renameInput", "Project name")}
 							/>
@@ -189,7 +192,7 @@ export function EditorHeader(props: Props) {
 						>
 							<span
 								id={projectTitleId}
-								className="truncate text-sm font-semibold tracking-tight text-foreground/90"
+								className="truncate text-[15px] font-semibold tracking-tight text-foreground"
 							>
 								{projectDisplayName}
 							</span>
@@ -203,9 +206,9 @@ export function EditorHeader(props: Props) {
 				<SlidingHighlight items=".button--ghost" />
 				<UpgradeButton
 					label={uiText("billing.upgradeButtonLabel", "Upgrade")}
-					variant="secondary"
+					variant="ghost"
 					size="sm"
-					className="h-9 gap-1.5 text-foreground!"
+					className="h-9 gap-1.5"
 				/>
 				<div className="flex items-center gap-1">
 					<Button
@@ -214,7 +217,7 @@ export function EditorHeader(props: Props) {
 						onClick={handleUndo}
 						disabled={!canUndo}
 						className="inline-flex h-9 w-9 min-w-9 items-center justify-center p-0 disabled:cursor-not-allowed"
-						title={t("common.actions.undo", "Undo")}
+						title={`${t("common.actions.undo", "Undo")} (${formatBinding(UNDO_SHORTCUT, isMac)})`}
 						aria-label={t("common.actions.undo", "Undo")}
 					>
 						<Undo2 className="h-4 w-4" />
@@ -225,7 +228,7 @@ export function EditorHeader(props: Props) {
 						onClick={handleRedo}
 						disabled={!canRedo}
 						className="inline-flex h-9 w-9 min-w-9 items-center justify-center p-0 disabled:cursor-not-allowed"
-						title={t("common.actions.redo", "Redo")}
+						title={`${t("common.actions.redo", "Redo")} (${formatBinding(REDO_SHORTCUT, isMac)})`}
 						aria-label={t("common.actions.redo", "Redo")}
 					>
 						<Undo2 mirrored className="h-4 w-4" />

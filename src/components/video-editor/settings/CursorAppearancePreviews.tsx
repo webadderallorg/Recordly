@@ -24,6 +24,11 @@ const CURSOR_CLICK_EFFECT_OPTIONS: Array<{
 	description: string;
 }> = [
 	{
+		id: "none",
+		label: "None",
+		description: "No click graphic. Only the cursor motion changes when you click.",
+	},
+	{
 		id: "ripple",
 		label: "Ripple",
 		description: "A solid dot opens into a thinning ring and fades away.",
@@ -225,24 +230,17 @@ export function CursorClickEffectCards({
 	const activeEffectId = preview.settings.effect;
 	return (
 		<div className="flex flex-col gap-4">
-			<div className="flex items-center justify-between">
-				<Label>{title}</Label>
-				{activeEffectId === "none" && (
-					<span className="text-xs text-muted-foreground">
-						{tSettings("effects.cursorClickEffects.none.label", "Off")}
-					</span>
-				)}
-			</div>
+			<Label>{title}</Label>
 			{children}
 			<ClickPreview preview={preview}>
 				<ChoiceGroup
 					type="single"
 					allowDeselect
-					value={activeEffectId === "none" ? "" : activeEffectId}
+					value={activeEffectId}
 					onValueChange={(value) => {
 						onApply((value || "none") as CursorClickEffectStyle);
 					}}
-					className="grid grid-cols-3 gap-1"
+					className="grid grid-cols-[1fr_1fr_1.65fr_1fr] gap-1"
 					aria-label={title}
 				>
 					{CURSOR_CLICK_EFFECT_OPTIONS.map((effect) => {
@@ -258,7 +256,7 @@ export function CursorClickEffectCards({
 						return (
 							<ChoiceItem
 								key={effect.id}
-								data-click-preview={effect.id}
+								data-click-preview={effect.id === "none" ? undefined : effect.id}
 								value={effect.id}
 								aria-label={label}
 								aria-description={description}

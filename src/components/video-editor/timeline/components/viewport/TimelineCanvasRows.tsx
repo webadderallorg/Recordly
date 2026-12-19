@@ -1,5 +1,14 @@
 import { useTimelineContext } from "dnd-timeline";
-import { memo, type PointerEvent, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+	memo,
+	type PointerEvent,
+	useContext,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { MagicWand, MinusIcon, Plus } from "@/components/ui/icons";
 import { useScopedT } from "@/contexts/I18nContext";
@@ -51,6 +60,7 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 	onDismissAutoZooms,
 	onSelectZoom,
 	onSelectClip,
+	onOpenTransitions,
 	onSelectAnnotation,
 	onSelectAudio,
 	onSelectCaption,
@@ -156,6 +166,31 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 	const hasExtraTracks = annotationRows.length + audioRows.length + sourceRows.length > 0;
 	// Keep the last hovered block's row open across gaps and selection changes.
 	const [hoveredRow, setHoveredRow] = useState<string>(CLIP_ROW_ID);
+	// Adding a block acts like hovering it once. Selecting or moving an existing
+	// block must not steal the row back from the pointer.
+	const previousItems = useRef(items);
+	useLayoutEffect(() => {
+		const previous = previousItems.current;
+		previousItems.current = items;
+		if (previous === items) return;
+		const added = items.find(
+			({ id }) =>
+				(id === selectedZoomId ||
+					id === selectedAnnotationId ||
+					id === selectedAudioId ||
+					id === selectedCaptionId ||
+					id === selectedClipId) &&
+				!previous.some((item) => item.id === id),
+		);
+		if (added) setHoveredRow(added.rowId === CAPTION_ROW_ID ? CLIP_ROW_ID : added.rowId);
+	}, [
+		items,
+		selectedZoomId,
+		selectedAnnotationId,
+		selectedAudioId,
+		selectedCaptionId,
+		selectedClipId,
+	]);
 	const expandedRow =
 		hoveredRow === CLIP_ROW_ID ||
 		hoveredRow === ZOOM_ROW_ID ||
@@ -393,6 +428,7 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 							selectedClipIds?.includes(item.id) ?? item.id === selectedClipId
 						}
 						onSelectId={onSelectClip}
+						onOpenTransitions={onOpenTransitions}
 						variant="clip"
 						playheadMsRef={playheadMsRef}
 						displaySpan={item.displaySpan}
@@ -594,6 +630,7 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 							isSelected={item.id === selectedAnnotationId}
 							onSelectId={onSelectAnnotation}
 							variant="annotation"
+							annotationType={item.annotationType}
 						>
 							{item.label}
 						</Item>

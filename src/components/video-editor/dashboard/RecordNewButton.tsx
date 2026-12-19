@@ -13,7 +13,7 @@ export function RecordNewButton({
 	tile?: boolean;
 }) {
 	const { t: uiText } = useUiLocale();
-	const record = () => void run(() => window.electronAPI.showRecordingHud());
+	const record = () => void run(() => window.electronAPI.showRecordingHud({ hideEditor: true }));
 	const label = uiText("ui.recordNew");
 	if (tile) {
 		return (

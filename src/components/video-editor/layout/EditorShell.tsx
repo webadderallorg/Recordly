@@ -36,6 +36,7 @@ import type { useEditorUiState } from "../state/useEditorUiState";
 import type { useProjectState } from "../state/useProjectState";
 import type { useTimelineState } from "../state/useTimelineState";
 import { AutoZoomNudgeContext, useAutoZoomNudge } from "../timeline/useAutoZoomNudge";
+import type { EditorEffectSection } from "../types";
 import { AppSettingsDialog } from "./AppSettingsDialog";
 import { EditorDialogs } from "./EditorDialogs";
 import { EditorHeader } from "./EditorHeader";
@@ -244,6 +245,15 @@ export function EditorShell(props: Props) {
 		library.setOpen(false);
 	}, [ui.activeEffectSection, library.setOpen]);
 	const timelinePanelRef = useRef<HTMLDivElement>(null);
+	const selectInspectorSection = (section: EditorEffectSection) => {
+		library.setOpen(false);
+		timeline.setSelectedAnnotationId(null);
+		timeline.setSelectedZoomId(null);
+		timeline.setSelectedClipId(null);
+		timeline.setSelectedAudioId(null);
+		timeline.setSelectedCaptionId(null);
+		ui.setActiveEffectSection(section);
+	};
 	const wasImporting = useRef(false);
 	useEffect(() => {
 		if (wasImporting.current && !library.importing) timelinePanelRef.current?.focus();
@@ -589,15 +599,7 @@ export function EditorShell(props: Props) {
 								}
 								t={t}
 								activeSection={ui.activeEffectSection}
-								setActiveSection={(section) => {
-									library.setOpen(false);
-									timeline.setSelectedAnnotationId(null);
-									timeline.setSelectedZoomId(null);
-									timeline.setSelectedClipId(null);
-									timeline.setSelectedAudioId(null);
-									timeline.setSelectedCaptionId(null);
-									ui.setActiveEffectSection(section);
-								}}
+								setActiveSection={selectInspectorSection}
 								onOpenSettings={() => setAppSettingsOpen(true)}
 								settingsPanelProps={{
 									...settingsPanelProps,
@@ -659,6 +661,7 @@ export function EditorShell(props: Props) {
 						</div>
 						<AutoZoomNudgeContext.Provider value={shouldNudgeAutoZooms}>
 							<EditorTimelinePanel
+								history={history}
 								getAnnotationPlacement={() =>
 									ui.videoPlaybackRef.current?.getAnnotationPlacement?.() ?? null
 								}
@@ -672,6 +675,7 @@ export function EditorShell(props: Props) {
 								audio={audio}
 								zoomCommands={zoomCommands}
 								clipCommands={clipCommands}
+								onOpenTransitions={() => selectInspectorSection("transitions")}
 								audioCommands={audioCommands}
 								captionCommands={captionCommands}
 								annotationCommands={annotationCommands}

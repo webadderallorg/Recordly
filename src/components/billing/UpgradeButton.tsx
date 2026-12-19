@@ -30,7 +30,7 @@ export function UpgradeButton({
 		<Button
 			variant={variant}
 			size={size}
-			className={`gap-2 bg-editor-surface text-accent hover:bg-editor-surface-alt ${className ?? ""}`}
+			className={`gap-2 ${variant === "ghost" ? "text-foreground/80" : "bg-editor-surface text-accent hover:bg-editor-surface-alt"} ${className ?? ""}`}
 			aria-label={[text, discount].filter(Boolean).join(", ")}
 			onPress={() => openPricing()}
 		>

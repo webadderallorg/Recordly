@@ -835,39 +835,87 @@ test("the timeline expand control stays hidden with three or fewer tracks", asyn
 	await expect(page.getByRole("button", { name: "Expand Timeline", exact: true })).toHaveCount(0);
 });
 
-test("the timeline can expand for editing and return to its default height", async ({ page }) => {
+async function openTimelineWithAnnotationTracks(page: Page, annotationTrackCount: number) {
 	await page.setViewportSize({ width: 1000, height: 700 });
 	await installDesktopBridge(page, "filmstrip.mp4");
-	await installDesktopBridgeOverrides(page, () => {
-		const videoPath = location.origin + "/tests/ui/fixtures/filmstrip.mp4";
-		const note = (id: string, trackIndex: number) => ({
-			id,
-			startMs: 500,
-			endMs: 1500,
-			type: "text",
-			content: id,
-			position: { x: 20, y: 20 },
-			trackIndex,
-		});
-		window.electronAPI.loadCurrentProjectFile = async () => ({
-			success: true,
-			path: "/projects/tracks.recordly",
-			project: {
-				version: 2,
-				videoPath,
-				editor: {
-					clipRegions: [{ id: "clip-1", startMs: 0, endMs: 6000, speed: 1 }],
-					annotationRegions: [note("annotation-1", 0), note("annotation-2", 1)],
+	await installDesktopBridgeOverrides(
+		page,
+		(trackCount) => {
+			const videoPath = location.origin + "/tests/ui/fixtures/filmstrip.mp4";
+			window.electronAPI.loadCurrentProjectFile = async () => ({
+				success: true,
+				path: "/projects/tracks.recordly",
+				project: {
+					version: 2,
+					videoPath,
+					editor: {
+						clipRegions: [{ id: "clip-1", startMs: 0, endMs: 6000, speed: 1 }],
+						annotationRegions: Array.from({ length: trackCount }, (_, trackIndex) => ({
+							id: `annotation-${trackIndex}`,
+							startMs: 500,
+							endMs: 1500,
+							type: "text",
+							content: `Note ${trackIndex + 1}`,
+							position: { x: 20, y: 20 },
+							trackIndex,
+						})),
+					},
 				},
-			},
-		});
-	});
+			});
+		},
+		annotationTrackCount,
+	);
 	await page.goto("/?windowType=editor");
 	await expect(page.locator('[data-variant="clip"]')).toBeVisible({ timeout: 20000 });
+}
 
+test("four timeline tracks and their timestamps fit without scrolling or expanding", async ({
+	page,
+}) => {
+	await openTimelineWithAnnotationTracks(page, 2);
+	const scroll = page.getByTestId("timeline-scroll");
+	const rows = scroll.locator("[data-timeline-row]");
+	await expect(rows).toHaveCount(4);
+	await expect
+		.poll(() => scroll.evaluate((element) => element.scrollHeight - element.clientHeight))
+		.toBe(0);
+	await rows.last().locator("[data-timeline-item]").hover();
+	await expect
+		.poll(() => scroll.evaluate((element) => element.scrollHeight - element.clientHeight))
+		.toBe(0);
+	await expect(page.getByRole("button", { name: "Expand Timeline", exact: true })).toHaveCount(0);
+	const timestamp = scroll.getByTestId("timeline-ruler").locator("bdi").nth(1);
+	const [label, viewport, clip] = await Promise.all([
+		timestamp.boundingBox(),
+		scroll.boundingBox(),
+		rows.first().boundingBox(),
+	]);
+	expect(label!.y).toBeGreaterThanOrEqual(viewport!.y);
+	expect(label!.y + label!.height).toBeLessThan(clip!.y);
+});
+
+test("the timeline can expand for editing and return to its default height", async ({ page }) => {
+	await openTimelineWithAnnotationTracks(page, 3);
 	const panel = page.locator("[data-timeline-panel]");
 	const height = async () => (await panel.boundingBox())!.height;
 	const defaultHeight = await height();
+	const scroll = panel.getByTestId("timeline-scroll");
+	const timestamp = panel.getByTestId("timeline-ruler").locator("bdi").nth(1);
+	await scroll.focus();
+	const initialTimestamp = (await timestamp.boundingBox())!;
+	await scroll.evaluate((element) => {
+		element.scrollTop = element.scrollHeight;
+	});
+	expect(await scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+	const scrolledTimestamp = (await timestamp.boundingBox())!;
+	const scrollBounds = (await scroll.boundingBox())!;
+	expect(scrolledTimestamp.y).toBeCloseTo(initialTimestamp.y, 0);
+	expect(scrolledTimestamp.y).toBeGreaterThanOrEqual(scrollBounds.y);
+	await expect(panel).not.toHaveAttribute("data-expanded", "true");
+	await scroll.evaluate((element) => {
+		element.scrollTop = 0;
+	});
+
 	const expand = page.getByRole("button", { name: "Expand Timeline", exact: true });
 	await expect(expand).toBeVisible();
 	await expand.focus();

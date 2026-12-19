@@ -107,7 +107,7 @@ Trim out a false start, speed through a loading screen or slow down a quick gest
 
 On macOS, **Redact** scans recordings on your device for email addresses, phone numbers, faces, or text. With a Desktop license or Cloud subscription, you can review what it finds and add masks. Applied masks stay aligned when you change the crop, but newly visible areas may need another scan. Check the entire export before sharing: automatic detection can miss details. Projects with tracked masks require a version of Recordly that supports Redact.
 
-Drag several recordings from the Clips library onto one timeline. Split a clip at the playhead, rearrange the pieces and undo or redo edits as you go.
+Drag several recordings from the Clips library onto one timeline. Right-click a timeline item, or focus it and press **Shift + F10**, to see the available edits and their shortcuts. Split a clip at the playhead, rearrange the pieces and undo or redo edits as you go.
 
 For a callout, import a typeface from Google Fonts, point an arrow at the relevant control and adjust the blur strength over any distracting details.
 

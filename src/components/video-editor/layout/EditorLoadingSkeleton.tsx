@@ -42,7 +42,7 @@ export function EditorLoadingSkeleton() {
 								))}
 							</div>
 							<div className="mt-4 mb-6 grid grid-cols-5 gap-2 py-1">
-								{Array.from({ length: 25 }, (_, i) => (
+								{Array.from({ length: 15 }, (_, i) => (
 									<Skeleton key={i} className="aspect-[4/3] rounded-md" />
 								))}
 							</div>

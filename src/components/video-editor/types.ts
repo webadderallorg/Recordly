@@ -258,6 +258,7 @@ export type EditorEffectSection =
 	| "crop"
 	| "extensions"
 	| "clip"
+	| "transitions"
 	| "audio"
 	| `ext:${string}`;
 
