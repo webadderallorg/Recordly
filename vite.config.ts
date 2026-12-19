@@ -158,7 +158,9 @@ export default defineConfig(({ command, mode }) => {
 				? { host: "127.0.0.1", strictPort: true }
 				: {}),
 			// Agent builds and landing page output must not reload an active editor capture.
-			watch: { ignored: ["**/.codex/**", "**/services/recordly-mcp/**", "**/landing/dist/**"] },
+			watch: {
+				ignored: ["**/.codex/**", "**/services/recordly-mcp/**", "**/landing/dist/**"],
+			},
 			// Keep browser scenarios stable while other workers edit the shared checkout.
 			...(process.env.RECORDLY_UI_TEST_RUN === "1" ? { hmr: false, watch: null } : {}),
 		},

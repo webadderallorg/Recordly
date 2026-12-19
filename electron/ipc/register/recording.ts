@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { dialog, ipcMain, shell } from "electron";
 import { isTrustedRenderer } from "../../trustedRenderer";
+import {
+	hyprlandWindowMatchesFrame,
+	isLinuxWaylandPointerCaptureAvailable,
+} from "../cursor/linuxWaylandPointer";
 import { snapshotBrowserCursor } from "../cursor/telemetry";
 import { discardRecordingFiles } from "../recording/discardFiles";
 import { registerCursorHandlers } from "../recording/handlers/cursorHandlers";
@@ -27,6 +31,8 @@ import {
 	setWindowsPendingVideoPath,
 	windowsPendingVideoPath,
 } from "../state";
+import { getScreen } from "../utils";
+import { findPortalDisplayForFrame } from "./sourceMapping";
 
 export function registerRecordingHandlers(
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void,
@@ -110,13 +116,14 @@ export function registerRecordingHandlers(
 		}
 		beginWindowsRecordingCursorCapture();
 	});
+	let recordingStateCalls = 0;
 	ipcMain.handle(
 		"set-recording-state",
 		(
 			event,
 			recording: boolean,
 			startedAtMs?: unknown,
-			portalMonitor?: unknown,
+			portalFrame?: unknown,
 			screenStreamId?: unknown,
 		) => {
 			if (!isTrustedRenderer(event) || typeof recording !== "boolean")
@@ -125,6 +132,8 @@ export function registerRecordingHandlers(
 				throw new Error("Invalid browser recording state");
 			if (!recording && screenStreamId !== undefined && activeBrowser?.id !== screenStreamId)
 				return;
+			if (process.platform === "linux" && sessionLock.isOwnedByAnother(event.sender.id))
+				throw new Error("Invalid recording state caller");
 			if (recording && screenStreamId !== undefined) {
 				if (typeof screenStreamId !== "string" || !sessionLock.isOwnedBy(event.sender.id))
 					throw new Error("Invalid screen recording owner");
@@ -138,24 +147,41 @@ export function registerRecordingHandlers(
 					),
 				};
 			}
-			if (process.platform === "linux") {
-				if (sessionLock.isOwnedByAnother(event.sender.id))
-					throw new Error("Invalid recording state caller");
-				if (recording)
-					consumePortalPicker(
-						event.sender.id,
-						Boolean(activeBrowser) && portalMonitor === true,
-					);
-			}
-			setRecordingState(
-				recording,
-				event.sender.id,
-				typeof startedAtMs === "number" ? startedAtMs : undefined,
-			);
+			// Every applied state change, including owner-loss cleanup, advances this.
+			const call = recordingStateCalls;
+			const browser = activeBrowser;
+			const apply = (display: string | null) => {
+				if (process.platform === "linux" && recording)
+					consumePortalPicker(event.sender.id, display);
+				setRecordingState(
+					recording,
+					event.sender.id,
+					typeof startedAtMs === "number" ? startedAtMs : undefined,
+				);
+			};
+			const display =
+				process.platform === "linux" && recording && activeBrowser
+					? findPortalDisplayForFrame(portalFrame, getScreen().getAllDisplays())
+					: null;
+			if (!display || !isLinuxWaylandPointerCaptureAvailable()) return apply(display);
+			// The frame was validated by findPortalDisplayForFrame.
+			return hyprlandWindowMatchesFrame(
+				portalFrame as { width: number; height: number },
+			).then((windowSized) => {
+				// A state change applied meanwhile, or the owner lost its session.
+				if (
+					call !== recordingStateCalls ||
+					activeBrowser !== browser ||
+					!sessionLock.isOwnedBy(event.sender.id)
+				)
+					return;
+				apply(windowSized ? null : display);
+			});
 		},
 	);
 	registerCursorHandlers();
 	function setRecordingState(recording: boolean, ownerId?: number, startedAtMs?: number) {
+		recordingStateCalls += 1;
 		const browser = Boolean(activeBrowser);
 		if (!recording) {
 			activeBrowser?.seal();

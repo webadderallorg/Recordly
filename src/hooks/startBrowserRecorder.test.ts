@@ -132,7 +132,7 @@ describe("browser recording editor boundary", () => {
 		expect(window.electronAPI.setRecordingState).toHaveBeenCalledWith(
 			true,
 			expect.any(Number),
-			false,
+			undefined,
 			"bound-stream",
 		);
 	});
@@ -225,7 +225,7 @@ describe("browser recording editor boundary", () => {
 		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(
 			true,
 			expect.any(Number),
-			false,
+			undefined,
 			"screen-stream",
 		);
 	});
@@ -289,7 +289,7 @@ describe("browser recording editor boundary", () => {
 		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(
 			true,
 			1800,
-			false,
+			{ width: 1920, height: 1080 },
 			"screen-stream",
 		);
 		expect(video.srcObject).toBeNull();
@@ -345,7 +345,7 @@ describe("browser recording editor boundary", () => {
 		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(
 			true,
 			1000,
-			false,
+			{ width: 1920, height: 1080 },
 			"screen-stream",
 		);
 	});

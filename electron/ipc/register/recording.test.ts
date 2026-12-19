@@ -93,6 +93,23 @@ vi.mock("../recording/linuxPortal", async () => {
 		isLinuxPortalCaptureActive: isLinuxPortalActive,
 	};
 });
+const hyprland = vi.hoisted(() => ({
+	available: vi.fn(() => false),
+	windowMatchesFrame: vi.fn(async () => false),
+}));
+vi.mock("../cursor/linuxWaylandPointer", () => ({
+	isLinuxWaylandPointerCaptureAvailable: hyprland.available,
+	hyprlandWindowMatchesFrame: hyprland.windowMatchesFrame,
+}));
+vi.mock("../utils", async () => {
+	const actual = await vi.importActual<typeof import("../utils")>("../utils");
+	return {
+		...actual,
+		getScreen: () => ({
+			getAllDisplays: () => [{ id: 7, bounds: { width: 1366, height: 768 }, scaleFactor: 1 }],
+		}),
+	};
+});
 vi.mock("../recording/windows", () => ({
 	isNativeWindowsCaptureAvailable: vi.fn(),
 	recoverNativeWindowsCaptureOutput: mocks.recoverWindows,
@@ -109,6 +126,7 @@ import {
 	beginPortalPicker,
 	cursorCaptureStartTimeMs,
 	isCursorCaptureActive,
+	portalDisplayId,
 	portalMonitorActive,
 	setActiveCursorSamples,
 	setCurrentVideoPath,
@@ -151,8 +169,8 @@ describe("recording IPC composition", () => {
 			expect(() => invoke("set-recording-state", event, true, 1000, true, "bad")).toThrow();
 			for (const id of ["first", "second"]) {
 				invoke("reserve-recording-session", event);
-				beginPortalPicker(event.sender.id)?.("42");
-				invoke("set-recording-state", event, true, 1000, true, id);
+				beginPortalPicker(event.sender.id)?.("7");
+				invoke("set-recording-state", event, true, 1000, { width: 1366, height: 768 }, id);
 				expect(portalMonitorActive).toBe(true);
 				if (id === "second") {
 					invoke("set-recording-state", event, false, undefined, undefined, "first");
@@ -329,6 +347,73 @@ describe("recording IPC composition", () => {
 			invoke("set-recording-state", event, true, origin);
 			expect(cursorCaptureStartTimeMs).toBe(expected);
 		} finally {
+			vi.restoreAllMocks();
+		}
+	});
+
+	it.each([
+		[false, true],
+		[true, false],
+	])("on Hyprland, a frame that a window also matches (%s) keeps pointer capture %s", async (windowSized, active) => {
+		hyprland.available.mockReturnValue(true);
+		vi.spyOn(RecordingFileStreams.prototype, "bindCursor").mockReturnValue(() => {});
+		hyprland.windowMatchesFrame.mockResolvedValue(windowSized);
+		registerRecordingHandlers();
+		const event = { sender: sender() };
+		invoke("reserve-recording-session", event);
+		beginPortalPicker(event.sender.id)?.("7");
+		const frame = { width: 1366, height: 768 };
+		await invoke("set-recording-state", event, true, 1000, frame, "screen-stream");
+		expect(hyprland.windowMatchesFrame).toHaveBeenCalledWith(frame);
+		expect(portalMonitorActive).toBe(active);
+		expect(portalDisplayId).toBe(active ? "7" : null);
+		expect(isCursorCaptureActive).toBe(true);
+		invoke("set-recording-state", event, false, undefined, undefined, "screen-stream");
+		hyprland.available.mockReturnValue(false);
+		vi.restoreAllMocks();
+	});
+
+	it.each([
+		["a stop", false],
+		["owner loss", false],
+		["a rejected call from another renderer", true],
+	] as const)("a Hyprland start pending its window check after %s applies: %s", async (interruption, applies) => {
+		hyprland.available.mockReturnValue(true);
+		vi.spyOn(RecordingFileStreams.prototype, "bindCursor").mockReturnValue(() => {});
+		let finishCheck = (_windowSized: boolean) => {};
+		hyprland.windowMatchesFrame.mockReturnValue(
+			new Promise((resolve) => {
+				finishCheck = resolve;
+			}),
+		);
+		try {
+			registerRecordingHandlers();
+			const event = { sender: sender() };
+			invoke("reserve-recording-session", event);
+			beginPortalPicker(event.sender.id)?.("7");
+			const start = invoke(
+				"set-recording-state",
+				event,
+				true,
+				1000,
+				{ width: 1366, height: 768 },
+				"screen-stream",
+			);
+			if (interruption === "a stop")
+				invoke("set-recording-state", event, false, undefined, undefined, "screen-stream");
+			else if (interruption === "owner loss") event.sender.emit("destroyed");
+			else
+				expect(() =>
+					invoke("set-recording-state", { sender: { id: 99 } }, false),
+				).toThrow();
+			finishCheck(false);
+			await start;
+			expect(isCursorCaptureActive).toBe(applies);
+			expect(portalMonitorActive).toBe(applies);
+			if (applies)
+				invoke("set-recording-state", event, false, undefined, undefined, "screen-stream");
+		} finally {
+			hyprland.available.mockReturnValue(false);
 			vi.restoreAllMocks();
 		}
 	});

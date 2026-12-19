@@ -813,7 +813,9 @@ for (const subscription of [
 		});
 		await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
 		const dialog = page.getByRole("dialog", { name: "Recordly Cloud", exact: true });
-		await expect(dialog.getByText("Your Cloud plan is active.", { exact: false })).toBeVisible();
+		await expect(
+			dialog.getByText("Your Cloud plan is active.", { exact: false }),
+		).toBeVisible();
 		await expect(dialog.locator(".pricing-price-offer")).toHaveCount(0);
 		await expect(dialog.locator(".split-upgrade-early-bird")).toHaveCount(0);
 		await expect(dialog.getByText(/USD \/ month/)).toHaveCount(0);

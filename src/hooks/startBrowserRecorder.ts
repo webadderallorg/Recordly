@@ -195,7 +195,7 @@ export async function startBrowserRecorder(
 	if (startWasCancelled()) return;
 	let frameAvailable = true;
 	if (runPortalCountdown) {
-		frameAvailable = await waitForBrowserCaptureFrame(videoTrack);
+		frameAvailable = await waitForBrowserCaptureFrame(videoTrack, startWasCancelled);
 		if (startWasCancelled()) return;
 		if (frameAvailable && videoTrack.readyState !== "ended") {
 			const continueRecording = await runPortalCountdown();
@@ -209,12 +209,18 @@ export async function startBrowserRecorder(
 				"No video frames were captured. Please record again.",
 			),
 		);
+	const settings = videoTrack.getSettings();
+	// After the first frame this is the shared surface's real size. Main matches
+	// it to a display, since Electron labels every portal stream as a window.
+	const frameSize =
+		settings.width && settings.height
+			? { width: settings.width, height: settings.height }
+			: undefined;
 	let {
-		displaySurface,
 		width = DEFAULT_WIDTH,
 		height = DEFAULT_HEIGHT,
 		frameRate = TARGET_FRAME_RATE,
-	} = videoTrack.getSettings();
+	} = settings;
 
 	width = Math.floor(width / CODEC_ALIGNMENT) * CODEC_ALIGNMENT;
 	height = Math.floor(height / CODEC_ALIGNMENT) * CODEC_ALIGNMENT;
@@ -409,7 +415,7 @@ export async function startBrowserRecorder(
 		await window.electronAPI?.setRecordingState(
 			true,
 			clockStartedAt,
-			Boolean(portalStart && displaySurface === "monitor"),
+			portalStart ? frameSize : undefined,
 			streamId,
 		);
 	} catch (stateError) {

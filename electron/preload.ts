@@ -748,14 +748,14 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	setRecordingState: (
 		recording: boolean,
 		startedAtMs?: number,
-		portalMonitor?: boolean,
+		portalFrame?: { width: number; height: number },
 		screenStreamId?: string,
 	) => {
 		return ipcRenderer.invoke(
 			"set-recording-state",
 			recording,
 			startedAtMs,
-			portalMonitor,
+			portalFrame,
 			screenStreamId,
 		);
 	},

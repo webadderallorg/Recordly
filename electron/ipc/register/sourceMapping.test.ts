@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
 	confirmPortalDisplay,
+	findPortalDisplayForFrame,
 	getScreenSourceIdForDisplay,
 	LINUX_PORTAL_SCREEN_SOURCE_ID,
 	resolveDisplayMediaSource,
@@ -130,6 +131,32 @@ it("retains the portal display identity outside Electron's video object", async 
 	});
 	expect(video).toEqual({ id: "screen:3:0:s", name: "Screen" });
 	expect(onPortalDisplay).toHaveBeenLastCalledWith("7");
+});
+
+describe("findPortalDisplayForFrame", () => {
+	const laptop = { id: 1, bounds: { width: 1366, height: 768 }, scaleFactor: 1 };
+	const hidpi = { id: 2, bounds: { width: 1280, height: 800 }, scaleFactor: 2 };
+
+	it("identifies a monitor share by its physical size, including rotation", () => {
+		expect(findPortalDisplayForFrame({ width: 1366, height: 768 }, [laptop, hidpi])).toBe("1");
+		expect(findPortalDisplayForFrame({ width: 2560, height: 1600 }, [laptop, hidpi])).toBe("2");
+		expect(findPortalDisplayForFrame({ width: 768, height: 1366 }, [laptop])).toBe("1");
+	});
+
+	it("treats a window-sized frame, an ambiguous size or bad input as no monitor", () => {
+		expect(findPortalDisplayForFrame({ width: 1354, height: 716 }, [laptop])).toBeNull();
+		expect(
+			findPortalDisplayForFrame({ width: 1366, height: 768 }, [laptop, { ...laptop, id: 3 }]),
+		).toBeNull();
+		for (const frame of [
+			undefined,
+			null,
+			{},
+			{ width: "1366", height: 768 },
+			{ width: 0, height: 0 },
+		])
+			expect(findPortalDisplayForFrame(frame, [laptop])).toBeNull();
+	});
 });
 
 describe("opaque portal selections", () => {

@@ -26,7 +26,9 @@ function decodeMessage(raw: string) {
 }
 
 Deno.test("welcome email preserves the copy and includes the attached PNG inline below the sender's name", () => {
-	const { mime, text, html, logo, signature } = decodeMessage(welcomeMessage(recipient, config.from));
+	const { mime, text, html, logo, signature } = decodeMessage(
+		welcomeMessage(recipient, config.from),
+	);
 	assert.match(
 		mime,
 		/^From: Young from Recordly <sender@gmail.com>\r\nTo: <customer@example.com>\r\nReply-To: support@recordly\.dev\r\nSubject: Hi from Young\r\n/,
@@ -49,10 +51,7 @@ Deno.test("welcome email preserves the copy and includes the attached PNG inline
 		Buffer.from(Deno.readFileSync(new URL("./recordly-128.png", import.meta.url))),
 	);
 	assert.doesNotMatch(html, /book a quick call|calendly\.com/);
-	assert.match(
-		html,
-		/Cheers!<br>Young<br><img src="cid:young-signature@recordly\.dev"[^>]+>/,
-	);
+	assert.match(html, /Cheers!<br>Young<br><img src="cid:young-signature@recordly\.dev"[^>]+>/);
 	assert.match(mime, /Content-Type: multipart\/related; type="text\/html"/);
 	assert.match(
 		mime,

@@ -45,7 +45,11 @@ export function AccountPlanCard() {
 			aria-label={t("billing.accountPlan", "Plan & billing")}
 		>
 			<Card.Header className="flex-row items-center justify-between gap-3">
-				<Card.Title>{desktopLicense?.result?.state === "active" ? t("billing.cloudName", "Cloud") : t("billing.currentPlan", "Current plan")}</Card.Title>
+				<Card.Title>
+					{desktopLicense?.result?.state === "active"
+						? t("billing.cloudName", "Cloud")
+						: t("billing.currentPlan", "Current plan")}
+				</Card.Title>
 				{billing &&
 					(plus ? (
 						<PlusBadge />

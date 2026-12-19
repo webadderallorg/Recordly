@@ -75,7 +75,9 @@ const changes = z
 		cursorSmoothing: z.number().min(0).max(2).optional(),
 		cursorSize: z.number().min(0.5).max(10).optional(),
 		cursorClickBounce: z.number().min(0).max(5).optional(),
-		cursorClickEffect: z.enum(["none", "spotlight", "ripple", "echo", "burst", "water-ripple", "ink"]).optional(),
+		cursorClickEffect: z
+			.enum(["none", "spotlight", "ripple", "echo", "burst", "water-ripple", "ink"])
+			.optional(),
 		cursorStyle: z
 			.enum(["macos", "tahoe", "windows11", "dot", "figma", "bold-outline", "pixel-hand"])
 			.optional(),

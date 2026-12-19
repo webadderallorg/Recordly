@@ -62,6 +62,37 @@ export async function resolveDisplayMediaSource({
 	return source ? { id: source.id, name: source.name } : null;
 }
 
+/**
+ * Electron reports every portal stream as a window, so identify a monitor share
+ * by its first frame: it is exactly one display's size in physical pixels.
+ * A window can be that size too, so callers must still rule one out.
+ */
+export function findPortalDisplayForFrame(
+	frame: unknown,
+	displays: ReadonlyArray<{
+		id: number;
+		bounds: { width: number; height: number };
+		scaleFactor: number;
+	}>,
+): string | null {
+	const { width, height } = (frame ?? {}) as { width?: unknown; height?: unknown };
+	if (
+		typeof width !== "number" ||
+		typeof height !== "number" ||
+		!Number.isInteger(width) ||
+		!Number.isInteger(height) ||
+		width <= 0 ||
+		height <= 0
+	)
+		return null;
+	const matches = displays.filter((display) => {
+		const w = Math.round(display.bounds.width * display.scaleFactor);
+		const h = Math.round(display.bounds.height * display.scaleFactor);
+		return (w === width && h === height) || (w === height && h === width);
+	});
+	return matches.length === 1 ? String(matches[0].id) : null;
+}
+
 // Chromium can return an opaque PipeWire source for both monitors and
 // windows. Do not infer which display was shared from cursor position.
 export async function confirmPortalDisplay(

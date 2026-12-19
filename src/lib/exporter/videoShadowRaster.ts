@@ -15,13 +15,11 @@ export function videoShadowRaster(
 ) {
 	if (width <= 0 || height <= 0 || strength <= 0) return null;
 	const scale = Math.max(1, viewportWidth) / VIDEO_SHADOW_REFERENCE_WIDTH;
-	const passes = VIDEO_SHADOW_LAYER_PROFILES
-		.map((profile) => ({
-			offsetY: profile.offsetScale * scale * strength,
-			alpha: Math.min(1, profile.alphaScale * strength),
-			blur: Math.max(0, profile.blurScale * scale * strength),
-		}))
-		.filter((pass) => pass.alpha > 0);
+	const passes = VIDEO_SHADOW_LAYER_PROFILES.map((profile) => ({
+		offsetY: profile.offsetScale * scale * strength,
+		alpha: Math.min(1, profile.alphaScale * strength),
+		blur: Math.max(0, profile.blurScale * scale * strength),
+	})).filter((pass) => pass.alpha > 0);
 	if (!passes.length) return null;
 	const padding = Math.max(
 		...passes.map((pass) => getShadowFilterPadding(pass.blur, pass.offsetY)),
