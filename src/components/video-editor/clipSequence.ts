@@ -121,11 +121,12 @@ export function retainedClocks(
 	{ motion, maskTrack, maskGroup }: EffectClocks,
 	elapsed: number,
 	rate = 1,
+	elapsedForMasks = elapsed,
 ) {
 	return {
 		...(motion && { motion: retainedMotion(motion, elapsed, rate) }),
-		...(maskTrack && { maskTrack: advanceMaskClock(maskTrack, elapsed, rate) }),
-		...(maskGroup && { maskGroup: advanceMaskClock(maskGroup, elapsed, rate) }),
+		...(maskTrack && { maskTrack: advanceMaskClock(maskTrack, elapsedForMasks, rate) }),
+		...(maskGroup && { maskGroup: advanceMaskClock(maskGroup, elapsedForMasks, rate) }),
 	};
 }
 
@@ -160,10 +161,21 @@ export function rippleRegions<
 			if (end <= start) return [];
 			const startMs = mapWithinClip(start, clip, next);
 			const endMs = mapWithinClip(end, clip, next);
+			// Anchor masks to the source frame at the rounded timeline in-point.
+			const oldSpeed = safeSpeed(clip);
+			const newSpeed = safeSpeed(next);
+			const elapsedForMasks =
+				clip.startMs -
+				region.startMs +
+				(getClipSourceStartMs(next) -
+					getClipSourceStartMs(clip) +
+					(startMs - next.startMs) * newSpeed) /
+					oldSpeed;
 			const clocks = retainedClocks(
 				region,
 				start - region.startMs,
-				safeSpeed(next) / safeSpeed(clip),
+				newSpeed / oldSpeed,
+				elapsedForMasks,
 			);
 			return endMs > startMs ? [{ startMs, endMs, ...clocks }] : [];
 		});

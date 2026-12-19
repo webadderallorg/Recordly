@@ -8,7 +8,7 @@ import {
 	type Bounds,
 	createAnnotation,
 } from "../annotations/model";
-import type { AnnotationRegion, AnnotationType, BlurMode, FigureData } from "../types";
+import type { AnnotationRegion, AnnotationType, BlurMode, CropRegion, FigureData } from "../types";
 
 interface Params {
 	onSelectAnnotation: (id: string | null) => void;
@@ -70,8 +70,8 @@ export function useAnnotationRegionCommands({
 			) {
 				return insert([{ ...region, ...span }])[0];
 			},
-			addPrivacyMasks(matches: MaskMatch[], firstTrack: number) {
-				const group = groupMaskMatches(matches);
+			addPrivacyMasks(matches: MaskMatch[], scanCrop: CropRegion, firstTrack: number) {
+				const group = groupMaskMatches(matches, scanCrop);
 				if (group)
 					insert([
 						{ ...group, trackIndex: firstTrack, type: "blur", blurColor: "#000000" },

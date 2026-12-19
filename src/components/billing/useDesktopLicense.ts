@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LicenseAction, LicenseResult } from "@/types/desktopLicense";
 
 export function useDesktopLicense(account?: string, token?: string | null) {
@@ -9,6 +9,8 @@ export function useDesktopLicense(account?: string, token?: string | null) {
 		access.current = token;
 	}, [token]);
 	const authenticated = Boolean(token);
+	const initialRead = useMemo(() => ({ account, authenticated }), [account, authenticated]);
+	const [completedRead, setCompletedRead] = useState<typeof initialRead>();
 	const sequence = useRef(0);
 	const foreground = useRef(false);
 	const run = useCallback(
@@ -73,7 +75,9 @@ export function useDesktopLicense(account?: string, token?: string | null) {
 			});
 		};
 		void run("read", undefined, false).then((result) => {
-			if (cancelled || !authenticated || !result || result.state === "unconfigured") return;
+			if (cancelled) return;
+			setCompletedRead(initialRead);
+			if (!authenticated || !result || result.state === "unconfigured") return;
 			window.addEventListener("focus", sync);
 			window.addEventListener("online", sync);
 			interval = window.setInterval(sync, 15 * 60 * 1000);
@@ -88,8 +92,14 @@ export function useDesktopLicense(account?: string, token?: string | null) {
 			sequence.current++;
 			foreground.current = false;
 		};
-	}, [account, run, authenticated]);
+	}, [account, run, authenticated, initialRead]);
 
 	const result = snapshot && snapshot.account === account ? snapshot.result : undefined;
-	return { result, busy, run };
+	const loading = Boolean(
+		account &&
+			typeof window !== "undefined" &&
+			typeof window.electronAPI?.desktopLicense === "function" &&
+			completedRead !== initialRead,
+	);
+	return { result, busy, loading, run };
 }

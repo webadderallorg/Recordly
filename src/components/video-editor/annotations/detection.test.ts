@@ -70,6 +70,33 @@ it("maps duplicate footage to both edits at their respective playback rates", as
 		activeMasks([block], 500)[0].position.y,
 	);
 });
+
+it("scans inside short trims between grid samples without shifting neighboring samples", async () => {
+	const sampled: number[] = [];
+	const matches = await scanRecording(
+		input,
+		250,
+		[
+			{ ...clip, sourceStartMs: 50, endMs: 30 },
+			{ ...clip, id: "short", sourceStartMs: 80, startMs: 30, endMs: 40 },
+			{ ...clip, id: "regular", sourceStartMs: 100, startMs: 40, endMs: 190 },
+		],
+		new AbortController().signal,
+		vi.fn(),
+		async ({ startMs, endMs }) =>
+			Array.from({ length: Math.ceil((endMs - startMs) / 100) }, (_, index) => {
+				const timeMs = startMs + index * 100;
+				sampled.push(timeMs);
+				return { timeMs, boxes: timeMs === 65 || timeMs === 200 ? [box] : [] };
+			}),
+	);
+	expect(sampled).toEqual([0, 65, 85, 100, 200]);
+	expect(matches.map(({ previewMs, startMs, endMs }) => [previewMs, startMs, endMs])).toEqual([
+		[65, 0, 30],
+		[200, 40, 190],
+	]);
+});
+
 it("cancels without publishing partial results", async () => {
 	const controller = new AbortController();
 	const run = vi.fn(async () => {

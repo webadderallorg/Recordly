@@ -89,3 +89,20 @@ it("keeps grouped areas independently editable and aligned through reopen, trim 
 	);
 	expect(activeMasks(retimed, 300).map((r) => r.position.x)).toEqual([70]);
 });
+
+it("keeps the last masked frame covered when a speed change rounds down the mask start", () => {
+	const motion = trackedMask(box, [{ ...box, timeMs: 0 }], 0, 1);
+	const mask = createAnnotation({
+		id: "scan",
+		type: "blur",
+		startMs: 100,
+		endMs: 600,
+		maskGroup: { offsetMs: 0, rate: 1, areas: [{ ...motion, startMs: 0, endMs: 200 }] },
+	});
+	const clip = { id: "clip", startMs: 0, endMs: 900, speed: 1 };
+	const retimed = rippleRegions([mask], [clip], [{ ...clip, endMs: 300, speed: 3 }]);
+	expect(activeMasks(retimed, 33)).toHaveLength(0);
+	expect(activeMasks(retimed, 34)).toHaveLength(1);
+	expect(activeMasks(retimed, 100)).toHaveLength(1);
+	expect(activeMasks(retimed, 101)).toHaveLength(0);
+});

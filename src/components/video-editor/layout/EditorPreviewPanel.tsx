@@ -320,7 +320,13 @@ export function EditorPreviewPanel(props: Props) {
 					path={scan.path}
 					clips={scan.clips}
 					crop={scan.crop}
-					scanAccess={canRedact ? "allowed" : billing.loading ? "checking" : "upgrade"}
+					scanAccess={
+						canRedact
+							? "allowed"
+							: billing.loading || billing.desktopLicense?.loading
+								? "checking"
+								: "upgrade"
+					}
 					onUpgrade={() => {
 						setScan(undefined);
 						billing.openPricing("redact");
@@ -329,6 +335,7 @@ export function EditorPreviewPanel(props: Props) {
 					onAdd={(boxes) =>
 						annotationCommands.addPrivacyMasks(
 							boxes,
+							scan.crop,
 							timeline.annotationRegions.reduce(
 								(next, region) => Math.max(next, (region.trackIndex ?? 0) + 1),
 								0,

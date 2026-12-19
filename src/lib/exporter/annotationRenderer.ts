@@ -181,6 +181,9 @@ export async function renderAnnotations(
 	});
 	for (const { annotation, pose } of layers) {
 		if (pose?.opacity === 0) continue;
+		// These masks were already applied to the source. Drawing them again can
+		// paint outside the recording when a later crop cuts through a mask.
+		if (annotation.maskGroup?.scanCrop) continue;
 		const rect = transformAnnotationRect(
 			annotationRect(annotation, bounds, pose),
 			sceneTransform,

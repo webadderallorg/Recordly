@@ -77,4 +77,34 @@ describe("annotation scene", () => {
 		expect(changed.position).toEqual({ x: 25, y: 13 });
 		expect(region.position.x).toBe(20);
 	});
+
+	it("projects an approved mask into a new crop and writes edits in the original coordinates", () => {
+		const scanCrop = { x: 0.125, y: 0.25, width: 0.75, height: 0.5 };
+		const crop = { x: 0.25, y: 0.25, width: 0.5, height: 0.5 };
+		const area = {
+			startMs: 0,
+			endMs: 200,
+			position: { x: 25, y: 20 },
+			size: { width: 25, height: 20 },
+			maskTrack: {
+				offsetMs: 0,
+				rate: 1,
+				keys: [
+					{ atMs: 0, dx: 0, dy: 0, width: 1, height: 1 },
+					{ atMs: 100, dx: 12.5, dy: 0, width: 0.5, height: 1 },
+				],
+			},
+		};
+		const region = { ...mask, maskGroup: { offsetMs: 0, rate: 1, scanCrop, areas: [area] } };
+		const [layer] = evaluateScene([region], { timeMs: 200, crop });
+		const [sampled] = activeMasks([region], 200);
+		expect(annotationRect(layer.annotation, crop)).toEqual(annotationRect(sampled, scanCrop));
+		const edit = { position: { x: 50, y: 20 }, size: { width: 37.5, height: 20 } };
+		const edited = authoredBounds(layer.base, layer.annotation, edit, crop);
+		expect(edited.position.x).toBeCloseTo(37.5);
+		expect(edited.size.width).toBeCloseTo(50);
+		expect(
+			evaluateScene([region], { timeMs: 200, crop: { ...crop, x: 0.75, width: 0.25 } }),
+		).toEqual([]);
+	});
 });

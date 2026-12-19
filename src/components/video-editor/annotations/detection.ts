@@ -60,6 +60,25 @@ export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRe
 
 export type ScanProgress = { percent: number; remainingSeconds?: number };
 
+const sampleMs = 100;
+const batchMs = 5000;
+
+function scanBoundaries(durationMs: number, clips: readonly ClipRegion[]) {
+	const boundaries = new Set<number>();
+	for (let time = batchMs; time < durationMs; time += batchMs) boundaries.add(time);
+	for (const clip of clips) {
+		const from = Math.max(0, getClipSourceStartMs(clip));
+		const to = Math.min(durationMs, getClipSourceEndMs(clip));
+		const nextSample = Math.ceil(from / sampleMs) * sampleMs;
+		if (from >= to || nextSample < to) continue;
+		// Start a batch inside a trim that the regular grid would miss, then
+		// resume that grid so sampling for neighboring clips is unchanged.
+		boundaries.add(from + (to - from) / 2);
+		if (nextSample < durationMs) boundaries.add(nextSample);
+	}
+	return [...boundaries, durationMs].sort((a, b) => a - b);
+}
+
 export async function scanRecording(
 	input: Pick<ScanRequest, "path" | "crop" | "modes">,
 	durationMs: number,
@@ -76,28 +95,34 @@ export async function scanRecording(
 	);
 	// Exclude Vision's cold start from the rate used for the remaining footage.
 	let firstBatchAt = 0;
-	const batchMs = 5000;
-	for (let startMs = 0; startMs < durationMs; startMs += batchMs) {
+	let firstBatchEnd = 0;
+	let startMs = 0;
+	for (const endMs of scanBoundaries(durationMs, clips)) {
 		signal.throwIfAborted();
-		const endMs = Math.min(durationMs, startMs + batchMs);
 		const batch = await run({ ...input, modes, startMs, endMs, more: endMs < durationMs });
 		signal.throwIfAborted();
 		frames.push(...batch);
 		const now = performance.now();
-		if (startMs === 0) firstBatchAt = now;
+		if (startMs === 0) {
+			firstBatchAt = now;
+			firstBatchEnd = endMs;
+		}
 		const percent = (100 * endMs) / durationMs;
 		const remainingSeconds =
 			startMs > 0 && endMs < durationMs
 				? Math.ceil(
-						((now - firstBatchAt) * (durationMs - endMs)) / (endMs - batchMs) / 1000,
+						((now - firstBatchAt) * (durationMs - endMs)) /
+							(endMs - firstBatchEnd) /
+							1000,
 					)
 				: undefined;
 		progress({ percent, remainingSeconds });
+		startMs = endMs;
 	}
 	return timelineMatches(frames, clips);
 }
 
-export function groupMaskMatches(matches: MaskMatch[]) {
+export function groupMaskMatches(matches: MaskMatch[], scanCrop?: CropRegion) {
 	if (!matches.length) return;
 	let startMs = Infinity;
 	let endMs = -Infinity;
@@ -112,6 +137,6 @@ export function groupMaskMatches(matches: MaskMatch[]) {
 		size: match.size,
 		maskTrack: match.maskTrack,
 	}));
-	const maskGroup: MaskGroup = { offsetMs: 0, rate: 1, areas };
+	const maskGroup: MaskGroup = { offsetMs: 0, rate: 1, areas, scanCrop };
 	return { startMs, endMs, maskGroup };
 }

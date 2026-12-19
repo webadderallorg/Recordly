@@ -26,7 +26,8 @@ interface PixelRect {
 }
 
 function sourceRect(annotation: AnnotationRegion, options: SourceRedactionOptions): PixelRect {
-	const { width, height, cropRegion: crop } = options;
+	const { width, height } = options;
+	const crop = annotation.maskGroup?.scanCrop ?? options.cropRegion;
 	return {
 		x: (crop.x + (annotation.position.x / 100) * crop.width) * width,
 		y: (crop.y + (annotation.position.y / 100) * crop.height) * height,
@@ -182,7 +183,8 @@ export class SourceRedactionCanvas {
 				const strength = Math.max(
 					0,
 					(annotation.blurIntensity ?? BLUR_ANNOTATION_STRENGTH) *
-						((width * options.cropRegion.width) / BASE_PREVIEW_WIDTH),
+						((width * (annotation.maskGroup?.scanCrop ?? options.cropRegion).width) /
+							BASE_PREVIEW_WIDTH),
 				);
 				if (!Number.isFinite(strength))
 					throw new Error("Redaction blur strength is invalid");

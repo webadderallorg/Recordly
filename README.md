@@ -105,7 +105,7 @@ Create a custom gradient with your own colours and angle, or use a video as the 
 
 Trim out a false start, speed through a loading screen or slow down a quick gesture. Add text, arrows and images to point out details, or blur part of the screen. Save a `.recordly` project to pick up where you left off.
 
-On macOS, **Redact** scans recordings on your device for email addresses, phone numbers, faces, or text. With a Desktop license or Cloud subscription, you can review what it finds and add masks. Check the entire export before sharing: automatic detection can miss details. Projects with tracked masks require a version of Recordly that supports Redact.
+On macOS, **Redact** scans recordings on your device for email addresses, phone numbers, faces, or text. With a Desktop license or Cloud subscription, you can review what it finds and add masks. Applied masks stay aligned when you change the crop, but newly visible areas may need another scan. Check the entire export before sharing: automatic detection can miss details. Projects with tracked masks require a version of Recordly that supports Redact.
 
 Drag several recordings from the Clips library onto one timeline. Split a clip at the playhead, rearrange the pieces and undo or redo edits as you go.
 

@@ -26,6 +26,7 @@ type MaskArea = Pick<AnnotationRegion, "position" | "size" | "startMs" | "endMs"
 // pinned to the right footage when the block is trimmed or a clip is retimed.
 export interface MaskGroup extends MaskClock {
 	areas: MaskArea[];
+	scanCrop?: CropRegion;
 }
 
 function validClock(clock: MaskClock) {
@@ -67,7 +68,21 @@ export function readMaskGroup(group: MaskGroup): MaskGroup {
 			throw new Error("Invalid mask area");
 		return { ...area, maskTrack };
 	});
-	return { offsetMs: group.offsetMs, rate: group.rate, areas };
+	const scanCrop = group.scanCrop;
+	if (scanCrop !== undefined) {
+		if (
+			!scanCrop ||
+			![scanCrop.x, scanCrop.y, scanCrop.width, scanCrop.height].every(Number.isFinite) ||
+			scanCrop.x < 0 ||
+			scanCrop.y < 0 ||
+			scanCrop.width <= 0 ||
+			scanCrop.height <= 0 ||
+			scanCrop.x + scanCrop.width > 1.000001 ||
+			scanCrop.y + scanCrop.height > 1.000001
+		)
+			throw new Error("Invalid mask scan crop");
+	}
+	return { offsetMs: group.offsetMs, rate: group.rate, areas, ...(scanCrop && { scanCrop }) };
 }
 
 export function readMaskTrack(track: MaskTrack): MaskTrack | undefined {

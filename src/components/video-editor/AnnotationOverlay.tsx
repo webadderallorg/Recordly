@@ -35,6 +35,13 @@ interface AnnotationOverlayProps {
 }
 
 const handleStyle = { width: 22, height: 22, display: "grid", placeItems: "center" };
+
+function maskCropClipPath({ position: { x, y }, size: { width, height } }: AnnotationBounds) {
+	const edges = [-y / height, (x + width - 100) / width, (y + height - 100) / height, -x / width];
+	if (edges.some((edge) => edge > 0))
+		return `inset(${edges.map((edge) => `${Math.max(0, edge) * 100}%`).join(" ")})`;
+}
+
 function resizeHandle(corner: string) {
 	return (
 		<span
@@ -242,6 +249,9 @@ export function AnnotationOverlay({
 					annotation.blurMode === "pixelate" || isOpaqueHexColor(annotation.blurColor)
 						? "none"
 						: `blur(${blurPx}px)`;
+				const clipPath = annotation.maskGroup?.scanCrop
+					? maskCropClipPath(annotation)
+					: undefined;
 
 				return (
 					<div
@@ -252,6 +262,7 @@ export function AnnotationOverlay({
 							WebkitBackdropFilter: blurStyle,
 							backgroundColor: annotation.blurColor || "transparent",
 							borderRadius: 0,
+							clipPath,
 						}}
 					/>
 				);
@@ -303,6 +314,7 @@ export function AnnotationOverlay({
 				gesture.current = snapshot;
 				// re-resizable retains the previous delta when a handle is clicked without moving.
 				resizeDelta.current = { width: 0, height: 0 };
+				onClick(annotation.id);
 			}}
 			onResize={(_, _direction, _element, delta) => {
 				resizeDelta.current = delta;

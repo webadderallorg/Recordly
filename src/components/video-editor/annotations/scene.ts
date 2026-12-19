@@ -42,14 +42,20 @@ type Layer = {
 	areaIndex?: number;
 };
 
-function maskLayers(region: AnnotationRegion, timeMs: number): Layer[] {
+function maskLayers(region: AnnotationRegion, timeMs: number, crop?: CropRegion): Layer[] {
 	const group = region.maskGroup;
 	if (!group) return [{ base: region, annotation: maskAtTime(region, timeMs) }];
 	const elapsed = maskElapsed(group, region.startMs, timeMs);
 	return group.areas.flatMap((area, areaIndex) => {
 		if (!isAnnotationActiveAtTime(area, elapsed)) return [];
 		const base = { ...region, ...area };
-		return [{ base, annotation: maskAtTime(base, elapsed), areaIndex }];
+		const sampled = maskAtTime(base, elapsed);
+		if (!crop || !group.scanCrop) return [{ base, annotation: sampled, areaIndex }];
+		const bounds = reprojectBounds(sampled, group.scanCrop, crop);
+		const { x, y } = bounds.position;
+		if (x >= 100 || y >= 100 || x + bounds.size.width <= 0 || y + bounds.size.height <= 0)
+			return [];
+		return [{ base, annotation: { ...sampled, ...bounds }, areaIndex }];
 	});
 }
 
@@ -79,17 +85,38 @@ export function evaluateScene(regions: readonly AnnotationRegion[], frame: Scene
 		.sort(byLayer)
 		.flatMap((base): Layer[] =>
 			base.type === "blur"
-				? maskLayers(base, frame.timeMs)
+				? maskLayers(base, frame.timeMs, frame.crop)
 				: [{ base, annotation: base, pose: annotationPose(base, frame) }],
 		);
 }
 
 type Bounds = Pick<AnnotationRegion, "position" | "size">;
 
+function reprojectBounds(bounds: Bounds, from: CropRegion, to: CropRegion): Bounds {
+	const source = annotationRect(bounds, from);
+	return {
+		position: {
+			x: ((source.x - to.x) / to.width) * 100,
+			y: ((source.y - to.y) / to.height) * 100,
+		},
+		size: { width: (source.width / to.width) * 100, height: (source.height / to.height) * 100 },
+	};
+}
+
 // Gesture coordinates already contain this frame's tracking offsets and scale.
 // Undo them before persisting, otherwise the next frame applies the track twice.
-export function authoredBounds(base: Bounds, sampled: Bounds, edit: Bounds): Bounds {
+export function authoredBounds(
+	base: Bounds & Pick<AnnotationRegion, "maskGroup">,
+	sampled: Bounds,
+	edit: Bounds,
+	crop?: CropRegion,
+): Bounds {
 	if (base === sampled) return edit;
+	const scanCrop = base.maskGroup?.scanCrop;
+	if (crop && scanCrop) {
+		sampled = reprojectBounds(sampled, crop, scanCrop);
+		edit = reprojectBounds(edit, crop, scanCrop);
+	}
 	return {
 		position: {
 			x: base.position.x + (edit.position.x - sampled.position.x),

@@ -38,6 +38,7 @@ export function PlaybackAnnotations({
 		annotationFrameStore.getSnapshot,
 	);
 	const layers = evaluateScene(annotationRegions ?? [], annotationFrame);
+	const { crop } = annotationFrame;
 	const [pickedArea, setPickedArea] = useState<{ id: string; index: number }>();
 	const selectedLayers = layers.filter(
 		({ annotation }) => annotation.id === selectedAnnotationId,
@@ -91,10 +92,12 @@ export function PlaybackAnnotations({
 					Math.min(100 - selected.size.height / 2, selected.position.y + dy),
 				),
 			};
-			const bounds = authoredBounds(selectedBase, selected, {
-				position,
-				size: selected.size,
-			});
+			const bounds = authoredBounds(
+				selectedBase,
+				selected,
+				{ position, size: selected.size },
+				crop,
+			);
 			if (selectedAreaIndex === undefined)
 				onAnnotationPositionChange?.(selected.id, bounds.position);
 			else onAnnotationBoundsChange?.(selected.id, bounds, selectedAreaIndex);
@@ -105,6 +108,7 @@ export function PlaybackAnnotations({
 		selectedBase,
 		selected,
 		selectedAreaIndex,
+		crop,
 		onSelectAnnotation,
 		onAnnotationBoundsChange,
 		onAnnotationPositionChange,
@@ -129,18 +133,22 @@ export function PlaybackAnnotations({
 			}}
 			sceneTransform={annotationFrame.transform}
 			onPositionChange={(id, position) => {
-				const bounds = authoredBounds(base, annotation, {
-					position,
-					size: annotation.size,
-				});
+				const bounds = authoredBounds(
+					base,
+					annotation,
+					{ position, size: annotation.size },
+					crop,
+				);
 				if (areaIndex === undefined) onAnnotationPositionChange?.(id, bounds.position);
 				else onAnnotationBoundsChange?.(id, bounds, areaIndex);
 			}}
 			onSizeChange={(id, size) => {
-				const bounds = authoredBounds(base, annotation, {
-					position: annotation.position,
-					size,
-				});
+				const bounds = authoredBounds(
+					base,
+					annotation,
+					{ position: annotation.position, size },
+					crop,
+				);
 				if (areaIndex === undefined) onAnnotationSizeChange?.(id, bounds.size);
 				else onAnnotationBoundsChange?.(id, bounds, areaIndex);
 			}}
@@ -149,7 +157,7 @@ export function PlaybackAnnotations({
 				((id, bounds) =>
 					onAnnotationBoundsChange(
 						id,
-						authoredBounds(base, annotation, bounds),
+						authoredBounds(base, annotation, bounds, crop),
 						areaIndex,
 					))
 			}
