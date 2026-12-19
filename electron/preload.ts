@@ -762,6 +762,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	setCursorScale: (scale: number) => {
 		return ipcRenderer.invoke("set-cursor-scale", scale);
 	},
+	scanMaskRegions: (request: import("./ipc/register/visionMasks").ScanRequest) =>
+		ipcRenderer.invoke("scan-mask-regions", request),
+	cancelMaskTracking: () => ipcRenderer.invoke("cancel-mask-tracking"),
 	getCursorTelemetry: (videoPath?: string) => {
 		return ipcRenderer.invoke("get-cursor-telemetry", videoPath);
 	},

@@ -1,3 +1,5 @@
+import { isOpaqueHexColor } from "@/components/video-editor/annotations/mask";
+import { activeMasks } from "@/components/video-editor/annotations/scene";
 import {
 	type AnnotationRegion,
 	BASE_PREVIEW_WIDTH,
@@ -131,16 +133,6 @@ function copyClampedSource(
 	}
 }
 
-function isOpaqueHexColor(color: string | undefined): boolean {
-	return (
-		!!color &&
-		(/^#[\da-f]{3}$/i.test(color) ||
-			/^#[\da-f]{6}$/i.test(color) ||
-			/^#[\da-f]{3}f$/i.test(color) ||
-			/^#[\da-f]{6}ff$/i.test(color))
-	);
-}
-
 /**
  * Removes private pixels before camera transforms and decorative motion filters.
  * Each owner reuses its source canvas and mask buffers; no GPU readback is needed.
@@ -154,14 +146,7 @@ export class SourceRedactionCanvas {
 		source: CanvasImageSource | VideoFrame,
 		options: SourceRedactionOptions,
 	): HTMLCanvasElement | null {
-		const active = options.annotations
-			.filter(
-				(annotation) =>
-					annotation.type === "blur" &&
-					options.timeMs >= annotation.startMs &&
-					options.timeMs <= annotation.endMs,
-			)
-			.sort((left, right) => left.zIndex - right.zIndex);
+		const active = activeMasks(options.annotations, options.timeMs);
 		if (active.length === 0) return null;
 		const width = Math.floor(options.width);
 		const height = Math.floor(options.height);

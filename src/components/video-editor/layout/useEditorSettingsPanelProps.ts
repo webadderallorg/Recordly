@@ -247,5 +247,6 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		onAnnotationBlurModeChange: annotationCommands.handleAnnotationBlurModeChange,
 		onAnnotationBlurColorChange: annotationCommands.handleAnnotationBlurColorChange,
 		onAnnotationDelete: annotationCommands.handleAnnotationDelete,
+		onClearMasks: annotationCommands.handleClearMasks,
 	};
 }

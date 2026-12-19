@@ -732,6 +732,10 @@ interface Window {
 			portalMonitor?: boolean,
 			screenStreamId?: string,
 		) => Promise<void>;
+		scanMaskRegions: (
+			request: import("./ipc/register/visionMasks").ScanRequest,
+		) => Promise<import("./ipc/register/visionMasks").ScanFrame[]>;
+		cancelMaskTracking: () => Promise<void>;
 		getCursorTelemetry: (videoPath?: string) => Promise<{
 			success: boolean;
 			samples: CursorTelemetryPoint[];

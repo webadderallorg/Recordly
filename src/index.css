@@ -352,6 +352,10 @@
 		min-width: 28px;
 		height: 28px;
 	}
+	.editor-playback .editor-playback-redact {
+		width: auto;
+		padding-inline: 8px;
+	}
 	.editor-playback-tools {
 		gap: 2px;
 	}
