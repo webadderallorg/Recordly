@@ -206,11 +206,12 @@ it("retains a verified plan immediately and during a same-account token refresh"
 
 it("keeps the initial Desktop entitlement pending after the free Cloud plan loads", async () => {
 	const grant = { state: "active", installation: "12345678" };
-	const initialRead = deferred<typeof grant>();
+	const initialRead = deferred<{ state: "inactive" }>();
+	const initialSync = deferred<typeof grant>();
 	const desktopLicense = vi
 		.fn()
 		.mockReturnValueOnce(initialRead.promise)
-		.mockResolvedValue(grant);
+		.mockReturnValueOnce(initialSync.promise);
 	Object.assign(window.electronAPI, { desktopLicense });
 	Object.assign(window, { setInterval, clearInterval });
 	state.read.mockImplementation(async (_endpoint, action) =>
@@ -224,7 +225,12 @@ it("keeps the initial Desktop entitlement pending after the free Cloud plan load
 	expect(pending.status.billing.plan).toBe("free");
 	expect(pending.desktopLicense.loading).toBe(true);
 
-	initialRead.resolve(grant);
+	initialRead.resolve({ state: "inactive" });
+	await flush();
+	expect(desktopLicense).toHaveBeenLastCalledWith(expect.objectContaining({ action: "sync" }));
+	expect(render().desktopLicense.loading).toBe(true);
+
+	initialSync.resolve(grant);
 	await flush();
 	expect(render().desktopLicense).toMatchObject({ loading: false, result: grant });
 });

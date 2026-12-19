@@ -69,19 +69,24 @@ export function useDesktopLicense(account?: string, token?: string | null) {
 			}
 			queued = false;
 			syncing = true;
-			void run("sync", undefined, false).finally(() => {
+			return run("sync", undefined, false).finally(() => {
 				syncing = false;
-				if (queued) sync();
+				if (queued) void sync();
 			});
 		};
 		void run("read", undefined, false).then((result) => {
 			if (cancelled) return;
-			setCompletedRead(initialRead);
-			if (!authenticated || !result || result.state === "unconfigured") return;
+			if (!authenticated || !result || result.state === "unconfigured") {
+				setCompletedRead(initialRead);
+				return;
+			}
 			window.addEventListener("focus", sync);
 			window.addEventListener("online", sync);
 			interval = window.setInterval(sync, 15 * 60 * 1000);
-			sync();
+			if (result.state === "active") setCompletedRead(initialRead);
+			void sync()?.finally(() => {
+				if (!cancelled) setCompletedRead(initialRead);
+			});
 		});
 		return () => {
 			cancelled = true;

@@ -6,7 +6,7 @@ import {
 	validateProjectData,
 } from "../projectPersistence";
 import { applyAnnotationCommand, createAnnotation } from "./model";
-import { activeMasks } from "./scene";
+import { activeMask, activeMasks } from "./scene";
 import { maskAtTime, trackedMask } from "./tracking";
 
 const box = { x: 0.25, y: 0.4, width: 0.2, height: 0.1 };
@@ -105,4 +105,20 @@ it("keeps the last masked frame covered when a speed change rounds down the mask
 	expect(activeMasks(retimed, 34)).toHaveLength(1);
 	expect(activeMasks(retimed, 100)).toHaveLength(1);
 	expect(activeMasks(retimed, 101)).toHaveLength(0);
+});
+
+it("keeps inclusive area endpoints at fractional playback rates", () => {
+	const motion = trackedMask(box, [{ ...box, timeMs: 0 }], 0, 1);
+	const mask = createAnnotation({
+		id: "scan",
+		type: "blur",
+		startMs: 1,
+		endMs: 100,
+		maskGroup: { offsetMs: 0, rate: 1, areas: [{ ...motion, startMs: 0, endMs: 21 }] },
+	});
+	const clip = { id: "clip", startMs: 0, endMs: 110, speed: 1 };
+	const retimed = rippleRegions([mask], [clip], [{ ...clip, endMs: 100, speed: 1.1 }]);
+	expect(activeMask(retimed[0], 20)).toBe(true);
+	expect(activeMasks(retimed, 20)).toHaveLength(1);
+	expect(activeMasks(retimed, 21)).toHaveLength(0);
 });

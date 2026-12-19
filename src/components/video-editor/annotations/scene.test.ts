@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { type AnnotationRegion, DEFAULT_ANNOTATION_STYLE } from "../types";
-import { activeMasks, annotationRect, authoredBounds, evaluateScene } from "./scene";
+import {
+	activeMasks,
+	annotationRect,
+	authoredBounds,
+	evaluateScene,
+	nudgeProjectedMaskAxis,
+} from "./scene";
 
 const layer: AnnotationRegion = {
 	id: "title",
@@ -106,5 +112,12 @@ describe("annotation scene", () => {
 		expect(
 			evaluateScene([region], { timeMs: 200, crop: { ...crop, x: 0.75, width: 0.25 } }),
 		).toEqual([]);
+	});
+
+	it("nudges partially cropped masks without snapping them or hiding the last visible strip", () => {
+		expect(nudgeProjectedMaskAxis(-50, 66, -1)).toBe(-51);
+		expect(nudgeProjectedMaskAxis(-50, 66, 1)).toBe(-49);
+		expect(nudgeProjectedMaskAxis(-50, 66, 0)).toBe(-50);
+		expect(nudgeProjectedMaskAxis(-64, 66, -5)).toBe(-65);
 	});
 });

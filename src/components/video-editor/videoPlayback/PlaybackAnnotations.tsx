@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AnnotationOverlay } from "../AnnotationOverlay";
-import { authoredBounds, evaluateScene } from "../annotations/scene";
+import { authoredBounds, evaluateScene, nudgeProjectedMaskAxis } from "../annotations/scene";
 import type { PlaybackViewInput } from "./PlaybackView";
 
 type Props = Pick<
@@ -82,16 +82,21 @@ export function PlaybackAnnotations({
 			const dy = event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0;
 			if (!dx && !dy) return;
 			event.preventDefault();
-			const position = {
-				x: Math.max(
-					-selected.size.width / 2,
-					Math.min(100 - selected.size.width / 2, selected.position.x + dx),
-				),
-				y: Math.max(
-					-selected.size.height / 2,
-					Math.min(100 - selected.size.height / 2, selected.position.y + dy),
-				),
-			};
+			const position = selected.maskGroup?.scanCrop
+				? {
+						x: nudgeProjectedMaskAxis(selected.position.x, selected.size.width, dx),
+						y: nudgeProjectedMaskAxis(selected.position.y, selected.size.height, dy),
+					}
+				: {
+						x: Math.max(
+							-selected.size.width / 2,
+							Math.min(100 - selected.size.width / 2, selected.position.x + dx),
+						),
+						y: Math.max(
+							-selected.size.height / 2,
+							Math.min(100 - selected.size.height / 2, selected.position.y + dy),
+						),
+					};
 			const bounds = authoredBounds(
 				selectedBase,
 				selected,

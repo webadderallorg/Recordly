@@ -27,12 +27,18 @@ export function byLayer(a: AnnotationRegion, b: AnnotationRegion) {
 	return a.zIndex - b.zIndex;
 }
 
+function isMaskAreaActive(area: Pick<AnnotationRegion, "startMs" | "endMs">, elapsed: number) {
+	// Fractional clip rates can put an exact endpoint a few ULPs out of range.
+	const epsilon = 1e-7;
+	return elapsed >= area.startMs - epsilon && elapsed <= area.endMs + epsilon;
+}
+
 export function activeMask(annotation: AnnotationRegion, timeMs: number) {
 	if (annotation.type !== "blur" || !isAnnotationActiveAtTime(annotation, timeMs)) return false;
 	const group = annotation.maskGroup;
 	if (!group) return true;
 	const elapsed = maskElapsed(group, annotation.startMs, timeMs);
-	return group.areas.some((area) => isAnnotationActiveAtTime(area, elapsed));
+	return group.areas.some((area) => isMaskAreaActive(area, elapsed));
 }
 
 type Layer = {
@@ -47,7 +53,7 @@ function maskLayers(region: AnnotationRegion, timeMs: number, crop?: CropRegion)
 	if (!group) return [{ base: region, annotation: maskAtTime(region, timeMs) }];
 	const elapsed = maskElapsed(group, region.startMs, timeMs);
 	return group.areas.flatMap((area, areaIndex) => {
-		if (!isAnnotationActiveAtTime(area, elapsed)) return [];
+		if (!isMaskAreaActive(area, elapsed)) return [];
 		const base = { ...region, ...area };
 		const sampled = maskAtTime(base, elapsed);
 		if (!crop || !group.scanCrop) return [{ base, annotation: sampled, areaIndex }];
@@ -91,6 +97,13 @@ export function evaluateScene(regions: readonly AnnotationRegion[], frame: Scene
 }
 
 type Bounds = Pick<AnnotationRegion, "position" | "size">;
+
+export function nudgeProjectedMaskAxis(position: number, size: number, delta: number) {
+	const inset = Math.min(1, size / 2);
+	const min = Math.min(position, inset - size);
+	const max = Math.max(position, 100 - inset);
+	return Math.max(min, Math.min(max, position + delta));
+}
 
 function reprojectBounds(bounds: Bounds, from: CropRegion, to: CropRegion): Bounds {
 	const source = annotationRect(bounds, from);

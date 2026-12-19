@@ -145,7 +145,10 @@ productionTest(
 		await expect(items).toHaveCount(1);
 		await expect(items.first()).toHaveAttribute("data-start-ms", "400");
 		await button("Skip Forward").click();
-		await expect(page.locator("[data-annotation-id] [data-blur-redaction]")).toHaveCount(2);
+		const maskOverlays = page.locator("[data-annotation-id] [data-blur-redaction]");
+		await expect(maskOverlays).toHaveCount(2);
+		await expect(maskOverlays.first()).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+		await expect(maskOverlays.first()).toHaveCSS("backdrop-filter", "none");
 		const inspector = page.locator("aside");
 		const styles = inspector.getByRole("grid", { name: "Mask style" });
 		await expect(styles.getByRole("row", { name: "Solid" })).toHaveAttribute(
