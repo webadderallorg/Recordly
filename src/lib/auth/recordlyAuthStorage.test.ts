@@ -215,3 +215,11 @@ it("separates a rejected session save from preflight or verifier failures", asyn
 	await expect(auth.setItem(project + "-code-verifier", "verifier")).rejects.toBe(locked);
 	expect(values.size).toBe(0);
 });
+
+it.each(["ENOSPC", "EDQUOT"])("keeps %s actionable on a session write", async (code) => {
+	const native = bridge();
+	const cause = new Error(code);
+	native.authStorageSetItem.mockRejectedValue(cause);
+	const auth = await storage(native);
+	await expect(auth.setItem(project, "new-session")).rejects.toBe(cause);
+});

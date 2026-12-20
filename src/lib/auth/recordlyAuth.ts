@@ -1,4 +1,5 @@
 import { createClient, type Provider, type Session, type User } from "@supabase/supabase-js";
+import { diskFullErrorCode } from "@/hooks/recordingError";
 import { translate } from "@/i18n/runtime";
 import { traceAuthOperation } from "./authDiagnostics";
 import { oauthFlowIdRedirectsEnabled } from "./oauthFlowRedirects";
@@ -195,7 +196,7 @@ function createAuthStorage() {
 					if (oauthFlowIdRedirectsEnabled)
 						throw new Error(translate("support.authInsecure"));
 				} catch (cause) {
-					if (key !== storageKey) throw cause;
+					if (key !== storageKey || diskFullErrorCode(String(cause))) throw cause;
 					throw Object.assign(new Error(SESSION_SAVE_FAILED), { cause });
 				}
 			}
@@ -599,11 +600,18 @@ async function exchangeAuthCallback(url: string): Promise<void> {
 	const { data } = await traceAuthOperation("callback-token-exchange", async () => {
 		// The browser may have been open for minutes since the verifier was saved.
 		await authStorage.requireSecureNative();
-		const result = flowId
-			? await client.auth.exchangeCodeForSession(code, { flowId })
-			: await client.auth.exchangeCodeForSession(code);
-		if (result.error) throw result.error;
-		return result;
+		try {
+			const result = flowId
+				? await client.auth.exchangeCodeForSession(code, { flowId })
+				: await client.auth.exchangeCodeForSession(code);
+			if (result.error) throw result.error;
+			return result;
+		} catch (cause) {
+			// Supabase removes the verifier after sending the code but before
+			// saving the session. Never suggest retrying that one-time code.
+			if (!isSavedSignInLocked(cause)) throw cause;
+			throw Object.assign(new Error(SESSION_SAVE_FAILED), { cause });
+		}
 	});
 	// Record the acknowledgement made in this exact successful PKCE flow. Account
 	// age and client clocks cannot establish whether the notice was accepted.

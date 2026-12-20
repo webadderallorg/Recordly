@@ -137,3 +137,17 @@ it("publishes an update reservation until cancellation or exit", () => {
 	expect(session.beginUpdate()).toBe(false);
 	expect(updating()).toBe(false);
 });
+
+it("ignores an abandoned partial owner only after both marker and lock are stale", () => {
+	const { userData, primary } = setup();
+	reserve(userData, primary);
+	const slot = path.join(userData, "instance-sessions", ".locks", "slot-1");
+	writeFileSync(slot + ".owner.json", "{");
+	expect(hasOtherLiveInstance(userData)).toBe(true);
+	const old = new Date(Date.now() - 60000);
+	utimesSync(slot + ".owner.json", old, old);
+	mkdirSync(slot + ".lock");
+	expect(hasOtherLiveInstance(userData)).toBe(true);
+	utimesSync(slot + ".lock", old, old);
+	expect(hasOtherLiveInstance(userData)).toBe(false);
+});

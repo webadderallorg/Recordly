@@ -79,6 +79,7 @@ import { createSaveBeforeCloseController } from "./saveBeforeClose";
 import { isTrustedRenderer } from "./trustedRenderer";
 import { getUpdatePresentation } from "./updatePresentation";
 import {
+	cancelUpdateRestart,
 	checkForAppUpdates,
 	checkForUpdatesFromMenu,
 	deferUpdateReminder,
@@ -129,7 +130,7 @@ const IS_SMOKE_EXPORT = process.env.RECORDLY_SMOKE_EXPORT === "1";
 let startupWindowsReady = false;
 let firstRunIntroStarted = false;
 let devOnboardingShown = false;
-initializeInstanceSession();
+const deferForUpdate = initializeInstanceSession();
 
 function ignoreBrokenConsolePipe(stream: NodeJS.WritableStream | undefined) {
 	stream?.on("error", (error: NodeJS.ErrnoException) => {
@@ -1270,6 +1271,7 @@ function createEditorWindowWrapper(inactive = false, background = false) {
 		},
 		close: closeAfterSave,
 		cancel: () => {
+			cancelUpdateRestart();
 			isAppQuitting = false;
 		},
 	});
@@ -1392,9 +1394,9 @@ app.whenReady().then(async () => {
 	}
 	const routedStartupAuth = await authCallbacks.routeStartup(startupAuthCallback);
 	if (isAppQuitting) return;
-	if (routedStartupAuth === "forwarded") {
-		// A separate protocol launcher exits only after the exact existing owner
-		// accepted the callback into its private in-memory queue.
+	if (routedStartupAuth === "forwarded" || deferForUpdate) {
+		// Let the existing owner acknowledge an OAuth return before exiting,
+		// even when an update reservation prevents opening another window.
 		app.quit();
 		return;
 	}

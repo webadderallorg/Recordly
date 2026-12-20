@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { MessageBoxOptions, MessageBoxReturnValue } from "electron";
-import { app, BrowserWindow, dialog, shell } from "electron";
+import { app, BrowserWindow, dialog, autoUpdater as nativeUpdater, shell } from "electron";
 import { autoUpdater } from "electron-updater";
 import { beginMacUpdate, cancelMacUpdate, USER_DATA_PATH } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
@@ -107,9 +107,22 @@ let downloadToastDismissed = false;
 let skippedVersion: string | null = null;
 let canInstallUpdate = () => false;
 let macInstallPending = false;
+let closingForUpdate = false;
+const markUpdateQuit = () => {
+	closingForUpdate = true;
+};
+
+export function cancelUpdateRestart() {
+	if (!closingForUpdate) return;
+	cancelMacInstall();
+	if (pendingDownloadedVersion) publishDownloadedUpdate(pendingDownloadedVersion, updaterSender);
+}
+
 function cancelMacInstall() {
 	if (!macInstallPending) return;
 	macInstallPending = false;
+	closingForUpdate = false;
+	nativeUpdater.removeListener("before-quit-for-update", markUpdateQuit);
 	cancelMacUpdate();
 }
 let updaterWindow: (() => BrowserWindow | null) | undefined;
@@ -599,6 +612,7 @@ export function installDownloadedUpdateNow(sendToRenderer?: UpdateToastSender) {
 		autoUpdater.quitAndInstall(true, true);
 	} else {
 		macInstallPending = process.platform === "darwin";
+		if (macInstallPending) nativeUpdater.once("before-quit-for-update", markUpdateQuit);
 		try {
 			autoUpdater.quitAndInstall();
 		} catch (error) {

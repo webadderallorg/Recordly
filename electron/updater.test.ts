@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 	packagedRelease: { official: false, hasUpdateFeed: true },
 }));
 vi.mock("electron", () => ({
+	autoUpdater: new EventEmitter(),
 	app: { getVersion: () => "1.4.0", isPackaged: true, on: vi.fn(), quit: mocks.quit },
 	BrowserWindow: {},
 	dialog: { showMessageBox: mocks.dialog },
@@ -243,6 +244,22 @@ describe("background updates", () => {
 		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
 		autoUpdater.emit("error", new Error("native handoff failed"));
 		expect(mocks.cancelMacUpdate).toHaveBeenCalledOnce();
+	});
+	it("releases the Mac reservation and retries after cancelling an update quit", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		const { autoUpdater: native } = await import("electron");
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		await updater.requestUpdateRestart(send);
+		updater.cancelUpdateRestart();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		native.emit("before-quit-for-update");
+		updater.cancelUpdateRestart();
+		expect(mocks.cancelMacUpdate).toHaveBeenCalledOnce();
+		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
+		await updater.requestUpdateRestart(send);
+		expect(mocks.install).toHaveBeenCalledTimes(2);
 	});
 	it("prepares Windows updates before asking Recordly to quit", async () => {
 		Object.defineProperty(process, "platform", { value: "win32" });

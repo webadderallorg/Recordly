@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("electron", () => ({
 	app: {
 		isPackaged: true,
-		exit: vi.fn(),
+		once: vi.fn(),
 		getPath: (name: string) => `/test/${name}`,
 		setPath: vi.fn(),
 	},
@@ -38,7 +38,7 @@ describe("recording storage", () => {
 });
 
 it.skipIf(process.platform !== "darwin")(
-	"releases a late launch before opening a Mac profile during installation",
+	"defers a late Mac launch but leaves its isolated callback relay available until quit",
 	async () => {
 		vi.resetModules();
 		vi.stubEnv("VITE_DEV_SERVER_URL", "");
@@ -53,10 +53,10 @@ it.skipIf(process.platform !== "darwin")(
 		});
 		vi.mocked(hasOtherLiveInstance).mockReturnValue(true);
 		const { initializeInstanceSession } = await import("./appPaths");
-		initializeInstanceSession();
-		expect(release).toHaveBeenCalledOnce();
-		expect(app.exit).toHaveBeenCalledWith(0);
-		expect(app.setPath).not.toHaveBeenCalled();
+		expect(initializeInstanceSession()).toBe(true);
+		expect(release).not.toHaveBeenCalled();
+		expect(app.setPath).toHaveBeenCalledWith("sessionData", "/test/slot");
+		expect(app.once).toHaveBeenCalledWith("quit", expect.any(Function));
 		vi.unstubAllEnvs();
 	},
 );

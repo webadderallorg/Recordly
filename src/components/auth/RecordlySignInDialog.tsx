@@ -21,11 +21,7 @@ import {
 	signOutRecordly,
 	verifySignInCode,
 } from "@/lib/auth/recordlyAuth";
-import {
-	isSavedSignInLocked,
-	SAVED_SIGN_IN_LOCKED,
-	SESSION_SAVE_FAILED,
-} from "@/lib/auth/savedSignIn";
+import { SAVED_SIGN_IN_LOCKED, SESSION_SAVE_FAILED } from "@/lib/auth/savedSignIn";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { beginAppOperation } from "@/lib/feedback/diagnostics";
 import { uiEntrance } from "@/lib/uiSpring";
@@ -76,10 +72,13 @@ function friendlyAuthError(
 ): string {
 	const message = error instanceof Error ? error.message : String(error);
 	if (diskFullErrorCode(message)) return t("notifications.diskFull");
-	if ((error as { code?: string } | null)?.code === "secure_storage_unavailable")
+	if (
+		(error as { code?: string } | null)?.code === "secure_storage_unavailable" ||
+		message.includes("code: secure_storage_unavailable")
+	)
 		return ot("secureStorageUnavailable");
-	if (message === SESSION_SAVE_FAILED) return ot("sessionSaveFailed");
-	if (isSavedSignInLocked(error)) return ot("unlockSavedSignInHelp");
+	if (message.includes(SESSION_SAVE_FAILED)) return ot("sessionSaveFailed");
+	if (message.includes(SAVED_SIGN_IN_LOCKED)) return ot("unlockSavedSignInHelp");
 	if (action === "verify") return ot("invalidCode");
 	if (/unsupported provider|provider is not enabled/i.test(message)) {
 		if (action === "google") {
@@ -234,17 +233,11 @@ export function RecordlySignInDialog({
 	useEffect(() => {
 		if (open && callbackError) {
 			setBrowserSignIn(undefined);
-			setMessage(
-				callbackError.includes(SESSION_SAVE_FAILED)
-					? ot("sessionSaveFailed")
-					: callbackError.includes(SAVED_SIGN_IN_LOCKED)
-						? ot("unlockSavedSignInHelp")
-						: ot("signInFailed"),
-			);
+			setMessage(friendlyAuthError(callbackError, "callback", t, ot));
 			setReportDiagnostic(callbackError);
 			setLinkSent(false);
 		}
-	}, [open, callbackError, ot]);
+	}, [open, callbackError, t, ot]);
 
 	useEffect(() => {
 		if (!open) {
