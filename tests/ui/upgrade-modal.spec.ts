@@ -128,7 +128,7 @@ for (const viewport of [
 		await expect(dialog.locator(".split-upgrade-benefits li")).toHaveText([
 			"Unlimited links with 1080p playback",
 			"Store everything on the cloud",
-			"Automatically redact sensitive data",
+			"Mask sensitive data in recordings",
 		]);
 		await expect(
 			dialog.locator(".split-upgrade-preview, .split-upgrade-window-bar"),
@@ -311,7 +311,7 @@ for (const platform of ["darwin", "win32", "linux"] as const) {
 		const dialog = await openUpgrade(page, false, false, false, platform);
 		const list = dialog.getByRole("list", { name: "Your Cloud benefits" });
 		await expect(list).toBeVisible();
-		const redaction = list.getByText("Automatically redact sensitive data", { exact: true });
+		const redaction = list.getByText("Mask sensitive data in recordings", { exact: true });
 		if (platform === "darwin") await expect(redaction).toBeVisible();
 		else await expect(redaction).toHaveCount(0);
 	});
@@ -321,7 +321,7 @@ for (const platform of ["darwin", "win32", "linux"] as const) {
 		for (const name of ["Desktop license", "Cloud"]) {
 			const plan = dialog.getByRole("region", { name, exact: true });
 			await expect(plan).toBeVisible();
-			const redaction = plan.getByText("Automatically redact sensitive data", {
+			const redaction = plan.getByText("Mask sensitive data in recordings", {
 				exact: true,
 			});
 			if (platform === "darwin") await expect(redaction).toBeVisible();
