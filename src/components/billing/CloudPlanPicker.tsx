@@ -353,7 +353,7 @@ export function CloudPlanPicker({
 	if (!price) return null;
 	const desktop = t("desktopLicense", "Desktop license");
 	const cloud = t("cloudName", "Cloud");
-	const automaticRedaction = t("automaticRedaction", "Automatically redact sensitive data");
+	const automaticRedaction = t("automaticRedaction", "Mask sensitive data in recordings");
 	const savings = getYearlySavingsPercent({ prices });
 	return (
 		<div className="plan-options plan-volume">

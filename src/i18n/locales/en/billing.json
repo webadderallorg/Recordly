@@ -148,7 +148,7 @@
 	"desktopLicense": "Desktop license",
 	"cloudName": "Cloud",
 	"desktopCommercial": "Commercial desktop use",
-	"automaticRedaction": "Automatically redact sensitive data",
+	"automaticRedaction": "Mask sensitive data in recordings",
 	"oneTimePayment": "One-time purchase",
 	"desktopPreview": "Desktop pricing preview",
 	"desktopUpdates": "12 months of feature updates",
