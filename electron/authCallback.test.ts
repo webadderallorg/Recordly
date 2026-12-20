@@ -212,13 +212,16 @@ it("reopens the app without replacing its pending sign-in callback", async () =>
 		focusApp,
 		flowRoutingEnabled: false,
 	});
-	controller.dispatch("recordly://auth/callback?code=pending-private-code");
+	expect(await controller.routeStartup(null)).toBe("invalid");
 	const ready = vi.spyOn(app, "isReady").mockReturnValue(true);
 	const open = vi
 		.mocked(app.on)
 		.mock.calls.filter(([name]) => name === "open-url")
 		.at(-1)?.[1] as (event: { preventDefault: () => void }, url: string) => void;
 	const event = { preventDefault: vi.fn() };
+	open(event, "recordly://auth/callback?code=pending-private-code");
+	expect(await controller.routeStartup(null)).toBe("local");
+	focusApp.mockClear();
 	state.send.mockClear();
 	open(event, "recordly://app/open");
 	expect(focusApp).toHaveBeenCalledOnce();

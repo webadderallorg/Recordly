@@ -15,6 +15,7 @@
 	"pages": "Pagine introduttive",
 	"providerUnavailable": "L’accesso con {{provider}} non è ancora disponibile.",
 	"secureStorageUnavailable": "Sblocca il portachiavi di sistema e riprova. Su Linux, verifica che il servizio portachiavi sia attivo.",
+	"sessionSaveFailed": "Recordly non ha potuto salvare la nuova sessione. Riavvia Recordly e accedi con un nuovo codice o link.",
 	"signInFailed": "Accesso non riuscito. Controlla la connessione e riprova.",
 	"signInBrowserPending": "Continua nel browser. Se non si è aperto, copia il link e aprilo in un altro browser.",
 	"signInBrowserOpenFailed": "Recordly non è riuscito ad aprire la pagina di accesso. Copia il link e aprilo nel browser.",

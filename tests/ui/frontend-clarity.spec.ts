@@ -6,6 +6,10 @@ prod("upgrade stays quiet and project titles open or select the recording", asyn
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.cloudShareManage = async () => ({ success: true, videos: [] });
+		window.electronAPI.agentSettings = async () => ({
+			clients: { cursor: "edit" },
+			captureSupported: false,
+		});
 		// Discounts are shown only when returned by a verified public catalog.
 		window.electronAPI.cloudBilling = async ({ action }) => {
 			if (action !== "catalog") return { success: false, httpStatus: 404 };
@@ -54,6 +58,13 @@ prod("upgrade stays quiet and project titles open or select the recording", asyn
 		.locator(".editor-header")
 		.getByRole("button", { name: "Upgrade, 40% off", exact: true });
 	await expect(upgrade).toHaveClass(/button--ghost/);
+	const manageAgents = { name: "Manage agents", exact: true };
+	const transparent = "rgba(0, 0, 0, 0)";
+	await expect(upgrade).toHaveCSS("background-color", transparent);
+	await expect(page.locator(".editor-header").getByRole("button", manageAgents)).toHaveCSS(
+		"background-color",
+		transparent,
+	);
 	await expect(upgrade).not.toHaveClass(/plus-badge/);
 	await expect(upgrade.getByText("40% off", { exact: true })).toBeVisible();
 	await expect(page.getByRole("button", { name: "Publish", exact: true })).toHaveClass(
@@ -65,6 +76,8 @@ prod("upgrade stays quiet and project titles open or select the recording", asyn
 	});
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
+	await expect(home.getByRole("button", manageAgents)).toHaveCSS("background-color", transparent);
+	await expect(home.locator(".home-header-upgrade")).toHaveCSS("background-color", transparent);
 	await expect(home.getByRole("heading", { name: "Your projects", exact: true })).toBeVisible();
 	await expect(home.getByRole("textbox", { name: "Search projects" })).toBeVisible();
 	await expect(home.getByRole("button", { name: "Shared links", exact: true })).toBeVisible();

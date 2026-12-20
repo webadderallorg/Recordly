@@ -15,6 +15,7 @@
 	"pages": "Các trang hướng dẫn bắt đầu",
 	"providerUnavailable": "Chưa thể đăng nhập bằng {{provider}}.",
 	"secureStorageUnavailable": "Mở khóa kho khóa hệ thống rồi thử lại. Trên Linux, hãy đảm bảo dịch vụ kho khóa đang chạy.",
+	"sessionSaveFailed": "Recordly không thể lưu phiên mới. Hãy khởi động lại Recordly và đăng nhập bằng mã hoặc liên kết mới.",
 	"signInFailed": "Đăng nhập thất bại. Kiểm tra kết nối rồi thử lại.",
 	"signInBrowserPending": "Tiếp tục trong trình duyệt. Nếu trình duyệt không mở, hãy sao chép liên kết và mở trong trình duyệt khác.",
 	"signInBrowserOpenFailed": "Recordly không mở được trang đăng nhập. Hãy sao chép liên kết và mở trong trình duyệt của bạn.",

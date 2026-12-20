@@ -743,20 +743,21 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 	});
 	ipcMain.handle("show-recording-hud", (event, options?: { hideEditor?: boolean }) => {
 		recordingEditorLoading.clearError();
-		setHudRecordingPreparationActive(true);
 		const origin = BrowserWindow.fromWebContents(event.sender);
 		recordingNavigation.setReturnWindow(origin);
+		// Keep the originating editor visible until the HUD has usable controls.
+		setHudRecordingPreparationActive(
+			true,
+			options?.hideEditor === true && origin && origin === recordingEditor.findEditor()
+				? origin
+				: undefined,
+		);
 		const hud = getHudOverlayWindow();
 		if (hud && !hud.isDestroyed()) {
 			hud.show();
 			hud.focus();
 		} else {
 			createHudOverlayWindow();
-		}
-		// Hide Home while recording controls are active. The saved return window
-		// lets the HUD reopen Home or load the recording without closing the editor.
-		if (options?.hideEditor === true && origin && origin === recordingEditor.findEditor()) {
-			origin.hide();
 		}
 	});
 	ipcMain.handle("show-recording-permissions", () => {

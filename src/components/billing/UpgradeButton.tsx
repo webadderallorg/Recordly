@@ -12,14 +12,12 @@ export function UpgradeButton({
 	label,
 	showDiscount = true,
 	truncateLabel = false,
-	variant = "secondary",
 	size = "sm",
 }: {
 	className?: string;
 	label?: string;
 	showDiscount?: boolean;
 	truncateLabel?: boolean;
-	variant?: "primary" | "secondary" | "ghost";
 	size?: "sm" | "md" | "lg";
 }) {
 	const t = useScopedT("billing");
@@ -32,9 +30,9 @@ export function UpgradeButton({
 
 	return (
 		<Button
-			variant={variant}
+			variant="ghost"
 			size={size}
-			className={`gap-2 ${variant === "ghost" ? "text-foreground/80" : "bg-editor-surface text-accent hover:bg-editor-surface-alt"} ${className ?? ""}`}
+			className={`gap-2 text-foreground/80 ${className ?? ""}`}
 			aria-label={[text, discount].filter(Boolean).join(", ")}
 			onPress={() => openPricing()}
 		>

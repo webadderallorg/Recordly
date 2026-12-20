@@ -172,5 +172,7 @@
 	"mergeClipsUnavailable": "Zum Zusammenführen muss das Material zusammenhängend sein und dieselbe Geschwindigkeit und dieselben Audioeinstellungen haben.",
 	"mergeClips": "Clips zusammenführen",
 	"captionStyleClassic": "Klassisch",
-	"captionStyleReveal": "Einblenden"
+	"captionStyleReveal": "Einblenden",
+	"captionStyleSeeMore": "Mehr Stile anzeigen",
+	"captionStyleShowFewer": "Weniger Stile anzeigen"
 }

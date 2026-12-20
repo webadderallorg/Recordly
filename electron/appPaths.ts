@@ -1,7 +1,11 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { app } from "electron";
-import { reserveInstanceSession, shareSafeStorageKeyWhenReady } from "./instanceSession";
+import {
+	hasOtherLiveInstance,
+	reserveInstanceSession,
+	shareSafeStorageKeyWhenReady,
+} from "./instanceSession";
 
 if (process.env["VITE_DEV_SERVER_URL"]) {
 	const devUserDataPath = path.join(app.getPath("appData"), "Recordly-dev");
@@ -12,19 +16,34 @@ if (process.env["VITE_DEV_SERVER_URL"]) {
 
 let instanceSession: ReturnType<typeof reserveInstanceSession> | undefined;
 let isPrimarySession = false;
+let deferForUpdate = false;
 
 /** True when this process owns the profile's primary Chromium storage and its secure-storage key. */
 export function usesPrimaryInstanceSession(): boolean {
 	return isPrimarySession;
 }
 
+export function beginMacUpdate() {
+	return instanceSession?.beginUpdate() ?? false;
+}
+
+export function cancelMacUpdate() {
+	instanceSession?.cancelUpdate();
+}
+
 // Reuse existing Chromium storage for the primary process and durable isolated
 // slots for additional processes. Projects and account storage remain shared.
 export function initializeInstanceSession() {
-	if (instanceSession) return;
+	if (instanceSession) return deferForUpdate;
 	const primarySessionPath = app.getPath("sessionData");
 	const reservation = reserveInstanceSession(app.getPath("userData"), primarySessionPath);
 	try {
+		// A protocol-only launch may still have to relay an OAuth return.
+		// Remember the conflict now, but wait for the startup queue to drain.
+		deferForUpdate =
+			process.platform === "darwin" &&
+			app.isPackaged &&
+			hasOtherLiveInstance(app.getPath("userData"), "updates");
 		if (process.platform === "win32") {
 			try {
 				const shared = shareSafeStorageKeyWhenReady(
@@ -48,8 +67,10 @@ export function initializeInstanceSession() {
 	instanceSession = reservation;
 	isPrimarySession = reservation.sessionPath === primarySessionPath;
 	const release = () => reservation.release();
-	app.once("will-quit", release);
+	if (process.platform === "darwin") app.once("quit", release);
+	else app.once("will-quit", release);
 	process.once("exit", release);
+	return deferForUpdate;
 }
 
 export const USER_DATA_PATH = app.getPath("userData");

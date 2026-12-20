@@ -246,7 +246,7 @@ export function SplitPricingModal({
 		benefits.push({
 			reason: "redact",
 			icon: EyeSlash,
-			label: t("automaticRedaction", "Automatically redact sensitive data"),
+			label: t("automaticRedaction", "Mask sensitive data in recordings"),
 		});
 	}
 	const leadIndex = benefits.findIndex((benefit) => benefit.reason === pricingReason);

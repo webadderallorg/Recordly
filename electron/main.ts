@@ -79,6 +79,7 @@ import { createSaveBeforeCloseController } from "./saveBeforeClose";
 import { isTrustedRenderer } from "./trustedRenderer";
 import { getUpdatePresentation } from "./updatePresentation";
 import {
+	cancelUpdateRestart,
 	checkForAppUpdates,
 	checkForUpdatesFromMenu,
 	deferUpdateReminder,
@@ -129,7 +130,7 @@ const IS_SMOKE_EXPORT = process.env.RECORDLY_SMOKE_EXPORT === "1";
 let startupWindowsReady = false;
 let firstRunIntroStarted = false;
 let devOnboardingShown = false;
-initializeInstanceSession();
+const deferForUpdate = initializeInstanceSession();
 
 function ignoreBrokenConsolePipe(stream: NodeJS.WritableStream | undefined) {
 	stream?.on("error", (error: NodeJS.ErrnoException) => {
@@ -1270,6 +1271,7 @@ function createEditorWindowWrapper(inactive = false, background = false) {
 		},
 		close: closeAfterSave,
 		cancel: () => {
+			cancelUpdateRestart();
 			isAppQuitting = false;
 		},
 	});
@@ -1307,7 +1309,6 @@ function createSourceSelectorWindowWrapper() {
 app.on("before-quit", () => {
 	recordingFocus.stop();
 	isAppQuitting = true;
-	authCallbacks.close();
 	void clearRecordingTrashUndo().catch((error) =>
 		console.warn("Could not clear recording undo cache", error),
 	);
@@ -1317,8 +1318,9 @@ app.on("before-quit", () => {
 });
 
 // "quit" cannot be cancelled (unlike before-quit, which an unsaved editor can
-// cancel), so the activation relay stays available until the app really exits.
+// cancel), so both relays stay available until the app really exits.
 app.on("quit", () => {
+	authCallbacks.close();
 	void appLinks.close();
 });
 
@@ -1392,9 +1394,12 @@ app.whenReady().then(async () => {
 	}
 	const routedStartupAuth = await authCallbacks.routeStartup(startupAuthCallback);
 	if (isAppQuitting) return;
-	if (routedStartupAuth === "forwarded") {
-		// A separate protocol launcher exits only after the exact existing owner
-		// accepted the callback into its private in-memory queue.
+	if (routedStartupAuth === "forwarded" || deferForUpdate) {
+		// An undelivered browser return cannot outlive this launcher. Give
+		// recovery guidance without opening a session in the updating bundle.
+		if (routedStartupAuth === "local" || routedStartupAuth === "unavailable") {
+			dialog.showMessageBoxSync({ type: "info", message: nativeT("retrySignInAfterUpdate") });
+		}
 		app.quit();
 		return;
 	}

@@ -1,5 +1,37 @@
 import { expect, test } from "@playwright/test";
-import { installDesktopBridge } from "./bridge";
+import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+
+test("a seam too narrow for Transitions still shows the shared trim handle", async ({ page }) => {
+	await installDesktopBridge(page, "filmstrip.mp4");
+	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.loadCurrentProjectFile = async () => ({
+			success: true,
+			path: "/projects/short-clip.recordly",
+			project: {
+				version: 2,
+				videoPath: `${location.origin}/tests/ui/fixtures/filmstrip.mp4`,
+				editor: {
+					clipRegions: [
+						{ id: "short", startMs: 0, endMs: 90, speed: 1 },
+						{ id: "long", startMs: 90, endMs: 6000, speed: 1 },
+					],
+				},
+			},
+		});
+	});
+	await page.goto("/?windowType=editor");
+	const seam = page.getByTestId("clip-seam-grip");
+	const clip = page.locator('[data-variant="clip"]').filter({ has: seam });
+	await expect(seam).toHaveCount(1, { timeout: 20000 });
+	await expect(seam.getByRole("button", { name: "Transitions" })).toHaveCount(0);
+	const marker = clip.locator("[data-clip-trim-marker]");
+	await expect(marker).toBeVisible();
+	await expect(marker).toHaveCSS("opacity", "1");
+	const gap = await seam.evaluate((element) => element.getBoundingClientRect().toJSON());
+	const grip = (await marker.boundingBox())!;
+	expect(grip.x).toBeGreaterThanOrEqual(gap.x);
+	expect(grip.x + grip.width).toBeLessThanOrEqual(gap.x + gap.width + 1);
+});
 
 test("split clips share one grip and captions live inside the filmstrip", async ({ page }) => {
 	test.setTimeout(120000);
@@ -58,8 +90,19 @@ test("split clips share one grip and captions live inside the filmstrip", async 
 	expect(Number(await second.getAttribute("data-end-ms"))).toBe(6000);
 
 	const transitions = seamGrip.getByRole("button", { name: "Transitions" });
+	const transitionHeading = page.getByRole("heading", { name: "Transitions", exact: true });
 	await transitions.press("Space");
-	await expect(page.getByRole("heading", { name: "Transitions", exact: true })).toBeVisible();
+	await expect(transitionHeading).toBeVisible();
+	await transitionHeading.click();
+	await expect(transitionHeading).toBeVisible();
+	await page.mouse.click(left.x + left.width + 3, rowBox.y - 8);
+	await expect(transitionHeading).toBeHidden();
+	await expect(page.getByTestId("playhead-cap")).toHaveAttribute("aria-label", "Playhead 3.0s");
+	await transitions.click();
+	await expect(transitionHeading).toBeVisible();
+	await page.locator(".editor-preview-frame").click();
+	await expect(transitionHeading).toBeHidden();
+	await expect(page.getByRole("radio", { name: "Scene", exact: true })).toBeChecked();
 	const transitionButton = (await transitions.boundingBox())!;
 	const transitionX = transitionButton.x + transitionButton.width / 2;
 	const transitionY = transitionButton.y + transitionButton.height / 2;

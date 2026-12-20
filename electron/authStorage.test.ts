@@ -27,6 +27,9 @@ vi.mock("electron", () => ({
 	},
 	safeStorage: {
 		isEncryptionAvailable: () => true,
+		isAsyncEncryptionAvailable: async () => true,
+		decryptStringAsync: async (value: Buffer) => ({ result: value.toString() }),
+		encryptStringAsync: async (value: string) => Buffer.from(value),
 		getSelectedStorageBackend: () => "test",
 		encryptString: (value: string) => Buffer.from(value),
 		decryptString: (value: Buffer) => value.toString(),
@@ -814,6 +817,7 @@ it("keeps an unreadable store when this instance does not own the profile key", 
 });
 
 it("never moves a macOS store aside after a Keychain denial", async () => {
+	native.isPackaged = true;
 	const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
 	Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
 	onTestFinished(() => Object.defineProperty(process, "platform", platform));
@@ -841,4 +845,184 @@ it("does not move aside a store that decrypts but fails validation", async () =>
 	await fs.writeFile(file, unsupported);
 	await expect(invoke("set", key, "x")).rejects.toThrow("Could not unlock");
 	expect(await fs.readFile(file, "utf8")).toBe(unsupported);
+});
+
+it("recovers a dev Mac session through async safeStorage when sync decryption fails", async () => {
+	usePackagedMac();
+	native.isPackaged = false;
+	const key = "sb-recordlytest-auth-token";
+	await invoke("set", key, "existing");
+	const decrypt = vi.spyOn(safeStorage, "decryptString").mockImplementation(() => {
+		throw new Error("sync decryption failed");
+	});
+	onTestFinished(() => decrypt.mockRestore());
+	expect(await invoke("get", key)).toBe("existing");
+	await invoke("set", key + "-code-verifier", "new verifier");
+	decrypt.mockRestore();
+	await restartAuthStorage();
+	expect(await invoke("get", key)).toBe("existing");
+	expect(await invoke("get", key + "-code-verifier")).toBe("new verifier");
+});
+
+it("preserves the encrypted dev store if neither Mac encryptor can unlock it", async () => {
+	usePackagedMac();
+	native.isPackaged = false;
+	await registerWithRecovery(true);
+	const key = "sb-recordlytest-auth-token";
+	await invoke("set", key, "existing");
+	const file = path.join(native.directory, "private-auth", "session.enc");
+	const before = await fs.readFile(file);
+	const syncRead = vi.spyOn(safeStorage, "decryptString").mockImplementation(() => {
+		throw new Error("locked");
+	});
+	const asyncRead = vi
+		.spyOn(safeStorage, "decryptStringAsync")
+		.mockRejectedValue(Object.assign(new Error("Keychain item missing"), { code: "ENOENT" }));
+	onTestFinished(() => {
+		syncRead.mockRestore();
+		asyncRead.mockRestore();
+	});
+	await expect(invoke("set", key + "-code-verifier", "pending")).rejects.toThrow(
+		"[auth-store:decrypt] Could not unlock saved authentication",
+	);
+	expect(await fs.readFile(file)).toEqual(before);
+});
+
+it("recovers a packaged Mac session after a stale Keychain read without restarting", async () => {
+	usePackagedMac();
+	const key = "sb-recordlytest-auth-token";
+	await invoke("set", key, "original");
+	await restartAuthStorage();
+	native.readKey.mockReturnValueOnce(Buffer.alloc(32, 19));
+	await expect(invoke("get", key)).rejects.toThrow("Could not unlock");
+	expect(await invoke("get", key)).toBe("original");
+	await invoke("set", key + "-code-verifier", "next");
+	await restartAuthStorage();
+	expect(await invoke("get", key + "-code-verifier")).toBe("next");
+});
+
+it("can sign out with the authenticated cached key when Keychain locks", async () => {
+	usePackagedMac();
+	const key = "sb-recordlytest-auth-token";
+	await invoke("set", key, "original");
+	await invoke("set", key + "-code-verifier", "pending");
+	const saved = native.key;
+	native.key = null;
+	await invoke("remove", key);
+	native.key = saved;
+	await restartAuthStorage();
+	expect(await invoke("get", key)).toBeNull();
+	expect(await invoke("get", key + "-code-verifier")).toBe("pending");
+});
+
+it("retains a rotated session across a temporary Keychain denial without accepting another login", async () => {
+	usePackagedMac();
+	const key = "sb-recordlytest-auth-token";
+	const session = (sub: string, id: string, refresh: string) => {
+		const claims = Buffer.from(JSON.stringify({ sub, session_id: id })).toString("base64url");
+		return JSON.stringify({
+			access_token: `header.${claims}.signature`,
+			refresh_token: refresh,
+		});
+	};
+	await invoke("set", key, session("user", "same", "old"));
+	const saved = native.key;
+	native.key = null;
+	const rotated = session("user", "same", "new");
+	await invoke("set", key, rotated);
+	for (const other of [
+		session("user", "different", "new"),
+		session("other", "same", "new"),
+		"invalid",
+	]) {
+		await expect(invoke("set", key, other)).rejects.toThrow("Could not unlock");
+	}
+	native.key = saved;
+	await restartAuthStorage();
+	expect(await invoke("get", key)).toBe(rotated);
+});
+
+it("never commits a packaged Mac session with a key that Keychain can no longer supply", async () => {
+	usePackagedMac();
+	const key = "sb-recordlytest-auth-token";
+	await invoke("set", key, "original");
+	const file = path.join(native.directory, "private-auth", "session.enc");
+	const original = await fs.readFile(file);
+	const savedKey = native.key;
+	native.key = null;
+	await expect(invoke("set", key + "-code-verifier", "next")).rejects.toThrow("Could not unlock");
+	expect(await fs.readFile(file)).toEqual(original);
+	native.key = savedKey;
+	expect(await invoke("get", key)).toBe("original");
+});
+
+it.each([
+	"missing",
+	"replaced",
+])("protects a packaged Mac session when its executable is %s", async (change) => {
+	usePackagedMac();
+	const originalPath = process.execPath;
+	const binary = path.join(native.directory, "Recordly");
+	await fs.writeFile(binary, "running");
+	process.execPath = binary;
+	try {
+		await restartAuthStorage();
+		const key = "sb-recordlytest-auth-token";
+		await invoke("set", key, "saved");
+		const file = path.join(native.directory, "private-auth", "session.enc");
+		const original = await fs.readFile(file);
+		await fs.rename(binary, binary + ".old");
+		if (change === "replaced") await fs.writeFile(binary, "new");
+		native.readKey.mockClear();
+		await expect(invoke("get", key)).rejects.toThrow("[auth-store:runtime-replaced]");
+		await expect(invoke("set", key, "updated")).rejects.toThrow(
+			"[auth-store:runtime-replaced]",
+		);
+		expect(native.readKey).not.toHaveBeenCalled();
+		expect(await fs.readFile(file)).toEqual(original);
+		if (change === "replaced") {
+			await restartAuthStorage();
+			expect(await invoke("get", key)).toBe("saved");
+		}
+	} finally {
+		process.execPath = originalPath;
+	}
+});
+
+it("requires a fresh Keychain read before a packaged sign-in consumes a code", async () => {
+	usePackagedMac();
+	const key = "sb-recordlytest-auth-token";
+	await invoke("set", key, "original");
+	const saved = native.key;
+	native.key = null;
+	expect(await invoke("get", key)).toBe("original");
+	await expect(invoke("get", key, true)).rejects.toThrow("Could not unlock");
+	native.key = saved;
+	expect(await invoke("get", key, true)).toBe("original");
+});
+
+it("allows a temporary first sign-in only without secure flow routing", async () => {
+	usePackagedMac();
+	const key = "sb-recordlytest-auth-token";
+	native.readKey.mockImplementation(() => {
+		throw new Error("denied");
+	});
+	expect(await invoke("get", key, true)).toBeNull();
+	expect(await invoke("set", key, "temporary")).toBe(false);
+	expect(await invoke("get", key)).toBeNull();
+});
+
+it("checks first sign-in key access without writing an empty session for routed flows", async () => {
+	usePackagedMac();
+	const { registerAuthStorageHandlers } = await import("./authStorage");
+	registerAuthStorageHandlers({ prepareSet: vi.fn(), didRemove: vi.fn() });
+	native.readKey.mockImplementationOnce(() => {
+		throw new Error("denied");
+	});
+	await expect(invoke("get", "sb-recordlytest-auth-token", true)).rejects.toThrow(
+		"Could not unlock",
+	);
+	await expect(
+		fs.stat(path.join(native.directory, "private-auth", "session.enc")),
+	).rejects.toMatchObject({ code: "ENOENT" });
 });

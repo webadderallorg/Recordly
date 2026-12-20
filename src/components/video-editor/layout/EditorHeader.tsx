@@ -121,7 +121,7 @@ export function EditorHeader(props: Props) {
 			<div
 				className={`editor-header-start sliding-highlight-group flex min-w-0 items-center gap-1 ${headerLeftControlsPaddingClass}`}
 			>
-				<SlidingHighlight items=".editor-header-icon-button" />
+				<SlidingHighlight items=".editor-header-icon-button, .editor-header-agent-button" />
 				<span className="contents" title={uiText("ui.home")}>
 					<Button
 						ref={projectBrowserTriggerRef}
@@ -206,7 +206,6 @@ export function EditorHeader(props: Props) {
 				<SlidingHighlight items=".button--ghost" />
 				<UpgradeButton
 					label={uiText("billing.upgradeButtonLabel", "Upgrade")}
-					variant="ghost"
 					size="sm"
 					className="h-9 gap-1.5"
 				/>
