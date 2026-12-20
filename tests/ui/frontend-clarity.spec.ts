@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { productionTest as prod } from "./production";
 
-test("upgrade stays quiet and project titles open or select the recording", async ({ page }) => {
+prod("upgrade stays quiet and project titles open or select the recording", async ({ page }) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.cloudShareManage = async () => ({ success: true, videos: [] });

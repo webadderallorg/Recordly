@@ -1,15 +1,21 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { productionTest } from "./production";
 
 const auditUrl = process.env.RECORDLY_HOME_AUDIT_URL;
 test.use({ video: auditUrl ? "on" : "off" });
 
 test.describe("cold Home geometry", () => {
 	test.describe.configure({ mode: "parallel" });
-	for (const width of [390, 1440]) {
-		test(`Home wireframe and loaded Library align at ${width}px`, async ({
-			page,
-		}, testInfo) => {
+	for (const { width, dev } of [
+		{ width: 390, dev: false },
+		{ width: 1440, dev: false },
+		{ width: 390, dev: true },
+	]) {
+		const run = dev ? test : productionTest;
+		const title = `Home wireframe and loaded Library align at ${width}px${dev ? " in Dev" : ""}`;
+		run(title, async ({ page }, testInfo) => {
+			test.skip(dev && Boolean(auditUrl), "The external audit URL serves a release build.");
 			test.setTimeout(120000);
 			await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
 			await installDesktopBridge(page);
@@ -29,7 +35,10 @@ test.describe("cold Home geometry", () => {
 						},
 					],
 				});
-				window.electronAPI.cloudShareManage = async () => ({ success: true, videos: [] });
+				window.electronAPI.cloudShareManage = async () => ({
+					success: true,
+					videos: [],
+				});
 			});
 			await page.addInitScript(() => {
 				const shifts: Array<{ time: number; score: number; sources: string[] }> = [];
@@ -91,6 +100,7 @@ test.describe("cold Home geometry", () => {
 			});
 			const bootTiles = page.locator(".boot-home-grid > div > i:first-child");
 			await expect(bootTiles.first()).toBeVisible({ timeout: 20000 });
+			if (dev) await expect(page.locator(".boot-home .loading-upgrade")).toBeHidden();
 			const before = {
 				record: await bootTiles.nth(0).boundingBox(),
 				project: await bootTiles.nth(1).boundingBox(),
@@ -105,6 +115,7 @@ test.describe("cold Home geometry", () => {
 			const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 			const firstTile = home.getByRole("button", { name: "Record new", exact: true });
 			await expect(firstTile).toBeVisible({ timeout: 90000 });
+			if (dev) await expect(home.getByRole("button", { name: /^Upgrade\b/ })).toHaveCount(0);
 			const nav = home.getByRole("complementary", { name: "Library navigation" });
 			const readLoaded = async () => ({
 				record: await firstTile.locator("span[aria-hidden]").boundingBox(),
@@ -118,9 +129,11 @@ test.describe("cold Home geometry", () => {
 				import: await home
 					.getByRole("button", { name: "Import", exact: true })
 					.boundingBox(),
-				upgrade: await home
-					.getByRole("button", { name: "Upgrade", exact: true })
-					.boundingBox(),
+				upgrade: dev
+					? null
+					: await home
+							.getByRole("button", { name: "Upgrade", exact: true })
+							.boundingBox(),
 				feedback: await nav
 					.getByRole("button", { name: "Feedback", exact: true })
 					.boundingBox(),
@@ -151,6 +164,7 @@ test.describe("cold Home geometry", () => {
 			for (const landmark of Object.keys(before) as Array<keyof typeof before>) {
 				const boot = before[landmark];
 				const loaded = after[landmark];
+				if (dev && landmark === "upgrade" && !boot && !loaded) continue;
 				if (!boot || !loaded) throw new Error(`Missing ${landmark} in Home layout`);
 				for (const axis of ["y", "x", "width", "height"] as const) {
 					expect

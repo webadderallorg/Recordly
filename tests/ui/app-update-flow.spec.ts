@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { productionTest as prod } from "./production";
 
 test.setTimeout(90000);
 
-test("update available stays at the right edge of the editor and Home headers", async ({
-	page,
-}) => {
+const updatePlacementTitle =
+	"update available stays at the right edge of the editor and Home headers";
+prod(updatePlacementTitle, async ({ page }) => {
 	await installDesktopBridge(page);
 	await page.goto("/?windowType=editor");
 	const editor = page.locator(".editor-header");
@@ -34,7 +35,10 @@ test("update available stays at the right edge of the editor and Home headers", 
 	await expect(home).toBeVisible();
 	await expect(home).not.toHaveAttribute("data-entering");
 	const homeHeader = home.locator(".app-frame-header");
-	const homeUpdate = homeHeader.getByRole("button", { name: "Update available", exact: true });
+	const homeUpdate = homeHeader.getByRole("button", {
+		name: "Update available",
+		exact: true,
+	});
 	const upgrade = homeHeader.getByRole("button", { name: "Upgrade", exact: true });
 	await expect(homeUpdate).toHaveClass(/button--danger/);
 	const updateBox = (await homeUpdate.boundingBox())!;
@@ -59,7 +63,7 @@ test("update available stays at the right edge of the editor and Home headers", 
 	await expect(home).toBeVisible();
 });
 
-test("a late update does not move the Home header controls", async ({ page }) => {
+prod("a late update does not move the Home header controls", async ({ page }) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.getEditorStartupView = () => "home";
@@ -79,6 +83,7 @@ test("a late update does not move the Home header controls", async ({ page }) =>
 	const upgrade = header.getByRole("button", { name: "Upgrade", exact: true });
 	const account = header.getByRole("button", { name: "Recordly account", exact: true });
 	await expect(account).toBeVisible();
+	await expect(upgrade).toBeVisible();
 	await page.evaluate(() => document.fonts.ready.then(() => undefined));
 	const before = await Promise.all([upgrade.boundingBox(), account.boundingBox()]);
 	await page.evaluate(() => window.dispatchEvent(new Event("test-show-update")));

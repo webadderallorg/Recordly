@@ -3,6 +3,10 @@ import { useScopedT } from "@/contexts/I18nContext";
 import { useBilling } from "./BillingProvider";
 import { getDiscountPercent, getPlusPrice } from "./pricingOffer";
 
+export function showUpgradePromotion() {
+	return !import.meta.env.DEV;
+}
+
 export function UpgradeButton({
 	className,
 	label,
@@ -23,7 +27,7 @@ export function UpgradeButton({
 	const percent = getDiscountPercent(getPlusPrice(catalog));
 	const discount =
 		!showDiscount || percent === null ? null : t("discount", "{{percent}}% off", { percent });
-	if (status?.billing.plan === "pro") return null;
+	if (!showUpgradePromotion() || status?.billing.plan === "pro") return null;
 	const text = label ?? t("upgradeButtonLabel", "Upgrade");
 
 	return (

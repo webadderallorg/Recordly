@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { openHomeAccount } from "./account-navigation";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { productionTest as prod } from "./production";
 
 type PlanMode =
 	| "free"
@@ -96,9 +97,9 @@ async function openPlan(page: Page, mode: PlanMode) {
 	return { account, card: account.locator(".account-plan-card") };
 }
 
-test("Free accounts can view their plan and upgrade options without starting checkout", async ({
-	page,
-}) => {
+const freePlanTitle =
+	"Free accounts can view their plan and upgrade options without starting checkout";
+prod(freePlanTitle, async ({ page }) => {
 	const { account, card } = await openPlan(page, "free");
 	await expect(card.getByText("Free", { exact: true })).toBeVisible();
 	const usage = account.getByLabel("Cloud usage", { exact: true });
@@ -121,6 +122,13 @@ test("Free accounts can view their plan and upgrade options without starting che
 		path: test.info().outputPath("account-plan-free.png"),
 		animations: "disabled",
 	});
+});
+
+test("Dev account settings show plan and usage without Upgrade promotions", async ({ page }) => {
+	const { account, card } = await openPlan(page, "free");
+	await expect(card.getByText("Free", { exact: true })).toBeVisible();
+	await expect(account.getByLabel("Cloud usage")).toContainText("2 cloud recordings");
+	await expect(account.getByRole("button", { name: /^Upgrade\b/ })).toHaveCount(0);
 });
 
 for (const mode of ["paid", "ending"] as const) {

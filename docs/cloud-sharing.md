@@ -25,10 +25,11 @@ deployed and verified before release. Publishing requires the user's Recordly
 access token. No share API secret is exposed in the app. Hosted deployment and
 subscription operations are maintained with the separate private service.
 
-In the development app, **Upgrade** shows the Desktop and Cloud comparison when
-the catalog lists a Desktop offer. Desktop pricing is a preview only. Cloud
-checkout still requires sign-in and a verified price from the configured billing
-service; the public catalog fallback is for display only.
+The development app hides standalone **Upgrade** buttons. Feature-specific
+upgrade flows still work, and `/tests/ui/cloud-plans.html` previews the plan
+comparison without sign-in or payments. Cloud checkout requires sign-in and a
+verified price from the configured billing service; the public catalog fallback
+is for display only.
 
 Under **Account settings → Plan & billing**, **Manage subscription** opens Stripe when the
 billing portal is available. If a Cloud account has no portal, as can happen with

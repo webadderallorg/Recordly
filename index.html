@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-recordly-dev="%DEV%">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/app-icons/recordly-32.png" />
@@ -69,6 +69,7 @@
       .loading-mcp { width: 160px; height: 36px; }
       html:not([data-has-mcp="true"]) .boot-shell .loading-mcp { display: none; }
       .loading-upgrade { width: 76px; height: 36px; }
+      html[data-recordly-dev="true"] .loading-upgrade { display: none; }
       .loading-history { width: 76px; height: 36px; }
       .loading-feedback, .loading-account { width: 36px; height: 36px; }
       .loading-publish { width: 104px; height: 36px; }
