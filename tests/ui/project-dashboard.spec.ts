@@ -227,8 +227,11 @@ test("home dashboard searches, sorts, opens projects and returns to the editor",
 		name: "Options for App walkthrough",
 		exact: true,
 	});
+	const firstAction = projectMenu.getByRole("menuitem", { name: "Open project" });
 	await card.click({ button: "right" });
 	await expect(projectMenu.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+	await expect(firstAction).toBeFocused();
+	await expect(firstAction).toHaveCSS("outline-style", "none");
 	await page.keyboard.press("Escape");
 	await expect(projectMenu).toBeHidden();
 	await expect(card).toBeFocused();
@@ -238,6 +241,33 @@ test("home dashboard searches, sorts, opens projects and returns to the editor",
 	await page.keyboard.press("Shift+Tab");
 	await expect(card).toBeFocused();
 	await expect(card).not.toHaveCSS("--tw-ring-color", "transparent");
+	// A pointer context-menu event can arrive after the window focus changes,
+	// without a preceding pointerdown in this renderer.
+	await card.evaluate((element) => {
+		const { x, y } = element.getBoundingClientRect();
+		element.dispatchEvent(
+			new MouseEvent("contextmenu", {
+				bubbles: true,
+				cancelable: true,
+				button: 2,
+				clientX: x + 8,
+				clientY: y + 8,
+			}),
+		);
+	});
+	await expect(firstAction).toBeFocused();
+	await expect(firstAction).toHaveCSS("outline-style", "none");
+	await expect(firstAction).toHaveCSS("--tw-ring-color", "transparent");
+	await page.keyboard.press("ArrowDown");
+	await expect(projectMenu.getByRole("menuitem", { name: "Rename" })).toBeFocused();
+	await expect(projectMenu.getByRole("menuitem", { name: "Rename" })).not.toHaveCSS(
+		"--tw-ring-color",
+		"transparent",
+	);
+	await page.keyboard.press("Escape");
+	await expect(projectMenu).toBeHidden();
+	await expect(card).toBeFocused();
+	await expect(card).toHaveCSS("--tw-ring-color", "transparent");
 	await page.keyboard.press("Shift+F10");
 	await expect(projectMenu.getByRole("menuitem", { name: "Show in folder" })).toBeVisible();
 	await page.keyboard.press("Escape");

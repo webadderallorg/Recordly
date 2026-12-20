@@ -29,7 +29,7 @@ export function installPointerFocusGuard() {
 		pointerFocused = element;
 		element.setAttribute("data-pointer-focus", "");
 	};
-	const onPointerDown = (event: PointerEvent) => {
+	const onPointerDown = (event: MouseEvent) => {
 		pointerInput = true;
 		contextPointerTarget = null;
 		clear();
@@ -41,6 +41,11 @@ export function installPointerFocusGuard() {
 			active.contains(event.target)
 		)
 			mark(active);
+	};
+	const onContextMenu = (event: MouseEvent) => {
+		// A secondary click can reach the renderer without a matching pointerdown.
+		// Leave keyboard-triggered context menus in keyboard modality.
+		if (event.button === 2 || (event.button === 0 && event.ctrlKey)) onPointerDown(event);
 	};
 	const onFocusIn = (event: FocusEvent) => {
 		clear();
@@ -69,6 +74,7 @@ export function installPointerFocusGuard() {
 		clear();
 	};
 	window.addEventListener("pointerdown", onPointerDown, true);
+	window.addEventListener("contextmenu", onContextMenu, true);
 	window.addEventListener("focusin", onFocusIn, true);
 	window.addEventListener("focusout", onFocusOut, true);
 	window.addEventListener("keydown", onKeyDown, true);
@@ -77,6 +83,7 @@ export function installPointerFocusGuard() {
 		contextPointerTarget = null;
 		clear();
 		window.removeEventListener("pointerdown", onPointerDown, true);
+		window.removeEventListener("contextmenu", onContextMenu, true);
 		window.removeEventListener("focusin", onFocusIn, true);
 		window.removeEventListener("focusout", onFocusOut, true);
 		window.removeEventListener("keydown", onKeyDown, true);
