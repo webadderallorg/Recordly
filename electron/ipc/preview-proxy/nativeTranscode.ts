@@ -13,7 +13,13 @@ import { getFfmpegBinaryPath, getFfmpegFilterNames, getFfprobeBinaryPath } from 
 import { FFMPEG_BT709_VIDEO_COLOR_ARGS } from "../nativeVideoArgs/constants";
 import { getLibx264ModeArgs } from "../nativeVideoArgs/encoding";
 import { probeWithInput, spawnWithInput } from "./nativeInput";
-import { createPortableHdrFilter, isHdrSource, previewSize, STRIP_HDR } from "./portableHdrFilter";
+import {
+	createPortableHdrFilter,
+	isHdrSource,
+	portableHdrCpuArgs,
+	previewSize,
+	STRIP_HDR,
+} from "./portableHdrFilter";
 
 type NativePreview = {
 	/** Resolve synchronously on each subprocess launch, never across an await. */
@@ -119,7 +125,7 @@ function previewFilter(
 	video: VideoInfo,
 	profile: PreviewProxyProfile,
 	vaapi: boolean,
-	filters?: ReadonlySet<string>,
+	portableHdr: boolean,
 ) {
 	if (vaapi && video.width && video.height) {
 		const { width, height } = proxyDimensions(video.width, video.height, profile);
@@ -131,8 +137,7 @@ function previewFilter(
 	}
 	if (!isHdrSource(video))
 		return `scale=${previewSize(profile)}:flags=bilinear,format=yuv420p,setsar=1`;
-	if (filters && (!filters.has("zscale") || !filters.has("tonemap")))
-		return createPortableHdrFilter(video, profile);
+	if (portableHdr) return createPortableHdrFilter(video, profile);
 	// Resize before the expensive floating-point tone map. Never assume
 	// untagged input is HDR or simply relabel PQ/HLG pixels as SDR.
 	const matrix = video.color_space ? "" : ":min=bt2020nc";
@@ -253,11 +258,15 @@ async function streamPreview(
 	signal.throwIfAborted();
 	const filters =
 		!device && isHdrSource(info.video) ? await getFfmpegFilterNames(ffmpeg) : undefined;
-	const filter = previewFilter(info.video, profile, !!device, filters);
+	const portableHdr = !!filters && (!filters.has("zscale") || !filters.has("tonemap"));
+	const filter = previewFilter(info.video, profile, !!device, portableHdr);
 	signal.throwIfAborted();
 	// The MP4 goes directly to the owner's quota-checked writer. No renderer
 	// copies, arbitrary output paths or full-file buffering.
-	const args = conversionArgs(INPUT, info, filter, profile, device);
+	const args = [
+		...(portableHdr ? portableHdrCpuArgs() : []),
+		...conversionArgs(INPUT, info, filter, profile, device),
+	];
 	const child = spawnWithInput(ffmpeg, args, openApprovedSource());
 	const finished = new Promise<boolean>((resolve) => {
 		let failed = false;
