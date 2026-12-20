@@ -1,7 +1,11 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { app } from "electron";
-import { reserveInstanceSession, shareSafeStorageKeyWhenReady } from "./instanceSession";
+import {
+	hasOtherLiveInstance,
+	reserveInstanceSession,
+	shareSafeStorageKeyWhenReady,
+} from "./instanceSession";
 
 if (process.env["VITE_DEV_SERVER_URL"]) {
 	const devUserDataPath = path.join(app.getPath("appData"), "Recordly-dev");
@@ -18,6 +22,14 @@ export function usesPrimaryInstanceSession(): boolean {
 	return isPrimarySession;
 }
 
+export function beginMacUpdate() {
+	return instanceSession?.beginUpdate() ?? false;
+}
+
+export function cancelMacUpdate() {
+	instanceSession?.cancelUpdate();
+}
+
 // Reuse existing Chromium storage for the primary process and durable isolated
 // slots for additional processes. Projects and account storage remain shared.
 export function initializeInstanceSession() {
@@ -25,6 +37,15 @@ export function initializeInstanceSession() {
 	const primarySessionPath = app.getPath("sessionData");
 	const reservation = reserveInstanceSession(app.getPath("userData"), primarySessionPath);
 	try {
+		if (
+			process.platform === "darwin" &&
+			app.isPackaged &&
+			hasOtherLiveInstance(app.getPath("userData"), "updates")
+		) {
+			reservation.release();
+			app.exit(0);
+			return;
+		}
 		if (process.platform === "win32") {
 			try {
 				const shared = shareSafeStorageKeyWhenReady(
@@ -48,7 +69,8 @@ export function initializeInstanceSession() {
 	instanceSession = reservation;
 	isPrimarySession = reservation.sessionPath === primarySessionPath;
 	const release = () => reservation.release();
-	app.once("will-quit", release);
+	if (process.platform === "darwin") app.once("quit", release);
+	else app.once("will-quit", release);
 	process.once("exit", release);
 }
 

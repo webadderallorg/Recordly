@@ -6,7 +6,7 @@ import {
 	createPendingSignupConsentStore,
 	createSignupConsentRetryStore,
 } from "./pendingSignupConsent";
-import { isSavedSignInLocked } from "./savedSignIn";
+import { isSavedSignInLocked, SESSION_SAVE_FAILED } from "./savedSignIn";
 import { marketingEmailMetadata, type SignupConsent, signupConsentMetadata } from "./signupConsent";
 import {
 	SignupConsentScopeChangedError,
@@ -168,7 +168,7 @@ function createAuthStorage() {
 			}
 			// Availability alone cannot tell us whether the existing encrypted file
 			// opens. Check before consuming a one-time code or starting OAuth.
-			if (native) await native.authStorageGetItem(storageKey);
+			if (native) await native.authStorageGetItem(storageKey, true);
 		},
 		async getItem(key: string): Promise<string | null> {
 			const native = await nativeStorage();
@@ -189,8 +189,15 @@ function createAuthStorage() {
 		async setItem(key: string, value: string): Promise<void> {
 			const native = await nativeStorage();
 			if (native) {
-				if ((await native.authStorageSetItem(key, value)) !== false) return;
-				nativeReady = Promise.resolve(null);
+				try {
+					if ((await native.authStorageSetItem(key, value)) !== false) return;
+					nativeReady = Promise.resolve(null);
+					if (oauthFlowIdRedirectsEnabled)
+						throw new Error(translate("support.authInsecure"));
+				} catch (cause) {
+					if (key !== storageKey) throw cause;
+					throw Object.assign(new Error(SESSION_SAVE_FAILED), { cause });
+				}
 			}
 			if (oauthFlowIdRedirectsEnabled) throw new Error(translate("support.authInsecure"));
 			const local = memoryOnly ? undefined : browserStorage();
@@ -590,6 +597,8 @@ async function exchangeAuthCallback(url: string): Promise<void> {
 	const consentConfig = { url: supabaseUrl!, publishableKey: supabasePublishableKey! };
 	if (pendingConsent) validateSignupConsentAuthConfig(consentConfig);
 	const { data } = await traceAuthOperation("callback-token-exchange", async () => {
+		// The browser may have been open for minutes since the verifier was saved.
+		await authStorage.requireSecureNative();
 		const result = flowId
 			? await client.auth.exchangeCodeForSession(code, { flowId })
 			: await client.auth.exchangeCodeForSession(code);

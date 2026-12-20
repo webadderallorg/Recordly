@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
 	settings: new Map<string, unknown>(),
 	canInstall: vi.fn(() => true),
-	otherInstance: vi.fn(() => false),
+	beginMacUpdate: vi.fn(() => true),
+	cancelMacUpdate: vi.fn(),
 	download: vi.fn(async () => []),
 	check: vi.fn(async () => null),
 	setFeedURL: vi.fn(),
@@ -37,8 +38,11 @@ vi.mock("./nativeI18n", () => ({
 	nativeT: (key: string) => key,
 	nativeNumber: (value: number) => new Intl.NumberFormat("en").format(value),
 }));
-vi.mock("./instanceSession", () => ({ hasOtherLiveInstance: mocks.otherInstance }));
-vi.mock("./appPaths", () => ({ USER_DATA_PATH: "/tmp/recordly-updater-test" }));
+vi.mock("./appPaths", () => ({
+	beginMacUpdate: mocks.beginMacUpdate,
+	cancelMacUpdate: mocks.cancelMacUpdate,
+	USER_DATA_PATH: "/tmp/recordly-updater-test",
+}));
 vi.mock("./packagedRelease", () => ({
 	readPackagedRelease: () => mocks.packagedRelease,
 }));
@@ -227,7 +231,7 @@ describe("background updates", () => {
 		const { updater, autoUpdater, send } = await setup(false);
 		autoUpdater.emit("update-available", { version: "1.5.0" });
 		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
-		mocks.otherInstance.mockReturnValueOnce(true);
+		mocks.beginMacUpdate.mockReturnValueOnce(false);
 		expect(await updater.requestUpdateRestart(send)).toMatchObject({
 			success: false,
 			message: "closeOtherInstances",
@@ -236,6 +240,9 @@ describe("background updates", () => {
 		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
 		expect(await updater.requestUpdateRestart(send)).toEqual({ success: true });
 		expect(mocks.install).toHaveBeenCalledOnce();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		autoUpdater.emit("error", new Error("native handoff failed"));
+		expect(mocks.cancelMacUpdate).toHaveBeenCalledOnce();
 	});
 	it("prepares Windows updates before asking Recordly to quit", async () => {
 		Object.defineProperty(process, "platform", { value: "win32" });

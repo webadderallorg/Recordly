@@ -1013,3 +1013,17 @@ it.each([
 	await auth.sendSignInCode("owner@example.test", { legalAccepted: true });
 	expect(emailOtp).toHaveBeenCalledOnce();
 });
+
+it("rechecks Keychain on browser return before exchanging the single-use code", async () => {
+	const { auth, get } = await pendingOAuthFixture(false);
+	const { SAVED_SIGN_IN_LOCKED } = await import("./savedSignIn");
+	const original = get.getMockImplementation()!;
+	get.mockImplementation(async (key, forSignIn?: boolean) => {
+		if (forSignIn) throw new Error(SAVED_SIGN_IN_LOCKED);
+		return original(key);
+	});
+	await expect(
+		auth.completeAuthCallback("recordly://auth/callback?code=single-use"),
+	).rejects.toThrow(SAVED_SIGN_IN_LOCKED);
+	expect(exchange).not.toHaveBeenCalled();
+});

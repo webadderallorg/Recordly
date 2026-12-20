@@ -1,36 +1,58 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { lockSync } from "proper-lockfile";
 
 const STALE_MS = 30_000;
 
-function hasLiveOwner(ownerPath: string, excludePid?: number): boolean {
+// A heartbeat cannot distinguish sleep from a crash. Match the recorded
+// start time as well as the PID, retaining old markers if ps is unavailable.
+function macStartTime(pid: number): string | undefined {
+	if (process.platform !== "darwin") return;
 	try {
-		const pid: unknown = JSON.parse(readFileSync(ownerPath, "utf8")).pid;
-		if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0 || pid === excludePid)
-			return false;
-		try {
-			process.kill(pid, 0);
-			return true;
-		} catch (error) {
-			return (error as NodeJS.ErrnoException).code !== "ESRCH";
-		}
+		return (
+			execFileSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], {
+				encoding: "utf8",
+				env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+				timeout: 1000,
+				stdio: ["ignore", "pipe", "ignore"],
+			}).trim() || undefined
+		);
 	} catch {
-		return false;
+		return undefined;
 	}
 }
 
-/** Updating a shared Mac bundle invalidates the running peers' Keychain identity. */
-export function hasOtherLiveInstance(userData: string): boolean {
+function hasLiveOwner(ownerPath: string, scan?: "peers" | "updates"): boolean {
+	try {
+		const { pid, started, updating } = JSON.parse(readFileSync(ownerPath, "utf8"));
+		if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return false;
+		if (scan && (pid === process.pid || (scan === "updates" && !updating))) return false;
+		try {
+			process.kill(pid, 0);
+		} catch (error) {
+			return (error as NodeJS.ErrnoException).code !== "ESRCH";
+		}
+		const current = typeof started === "string" ? macStartTime(pid) : undefined;
+		return !current || current === started;
+	} catch (error) {
+		return scan === "peers" && (error as NodeJS.ErrnoException).code !== "ENOENT";
+	}
+}
+
+export function hasOtherLiveInstance(
+	userData: string,
+	scan: "peers" | "updates" = "peers",
+): boolean {
 	const locks = path.join(userData, "instance-sessions", ".locks");
 	try {
 		return readdirSync(locks).some(
 			(name) =>
 				/^(primary|slot-\d+)\.owner\.json$/.test(name) &&
-				hasLiveOwner(path.join(locks, name), process.pid),
+				hasLiveOwner(path.join(locks, name), scan),
 		);
 	} catch (error) {
-		return (error as NodeJS.ErrnoException).code !== "ENOENT";
+		return scan === "peers" && (error as NodeJS.ErrnoException).code !== "ENOENT";
 	}
 }
 
@@ -182,8 +204,14 @@ export function reserveInstanceSession(userDataPath: string, primarySessionPath:
 			if ((error as NodeJS.ErrnoException).code === "ELOCKED") continue;
 			throw error;
 		}
+		const owner = { pid: process.pid, started: macStartTime(process.pid) };
+		const publish = (updating: boolean) => {
+			const temp = ownerPath + ".tmp";
+			writeFileSync(temp, JSON.stringify({ ...owner, updating }), { mode: 0o600 });
+			renameSync(temp, ownerPath);
+		};
 		try {
-			writeFileSync(ownerPath, JSON.stringify({ pid: process.pid }), { mode: 0o600 });
+			publish(false);
 		} catch (error) {
 			unlock();
 			throw error;
@@ -191,6 +219,18 @@ export function reserveInstanceSession(userDataPath: string, primarySessionPath:
 		let released = false;
 		return {
 			sessionPath,
+			// Both launch and update publish before checking for the other. At
+			// least one sees the conflict even during a simultaneous startup.
+			beginUpdate() {
+				if (released) return false;
+				publish(true);
+				if (!hasOtherLiveInstance(userDataPath)) return true;
+				publish(false);
+				return false;
+			},
+			cancelUpdate() {
+				if (!released) publish(false);
+			},
 			release() {
 				if (released) return;
 				released = true;

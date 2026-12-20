@@ -195,7 +195,7 @@ function emptyStore(): LoadedAuthStore {
 	};
 }
 
-async function load(): Promise<LoadedAuthStore> {
+async function load(verifyKeychain = false): Promise<LoadedAuthStore> {
 	checkMacRuntime();
 	let stage: "read" | "keyring" | "decrypt" | "parse" | "validate" = "read";
 	try {
@@ -212,7 +212,7 @@ async function load(): Promise<LoadedAuthStore> {
 		let encoding: AuthEncoding = named ? "saved-sign-in" : "safe-storage";
 		let plaintext: string;
 		if (named) {
-			plaintext = openSavedSignIn(encrypted);
+			plaintext = openSavedSignIn(encrypted, verifyKeychain);
 		} else {
 			try {
 				plaintext = safeStorage.decryptString(encrypted);
@@ -238,8 +238,7 @@ async function load(): Promise<LoadedAuthStore> {
 			migrationAttempted = true;
 			try {
 				const migrated = sealSavedSignIn(plaintext);
-				if (openSavedSignIn(migrated, true) !== plaintext)
-					throw new Error("Saved sign-in verification failed.");
+				verifySavedSignIn(migrated, plaintext);
 				// All callers hold the cross-process transaction lock. The old
 				// file remains readable until the verified replacement is durable.
 				await writeEncryptedStore(migrated);
@@ -287,9 +286,19 @@ async function loadForWrite(): Promise<LoadedAuthStore> {
  * as signed out, without touching the file, so the sign-in form appears and the
  * next sign-in write can recover it through `loadForWrite`.
  */
-async function loadForRead(): Promise<LoadedAuthStore> {
+async function loadForRead(forSignIn = false): Promise<LoadedAuthStore> {
 	try {
-		return await load();
+		const store = await load(forSignIn);
+		if (forSignIn && !store.persisted && prefersNamedKeychain()) {
+			// First-time email sign-in has no verifier write to exercise Keychain
+			// before the server consumes the code. Leave the session file absent.
+			try {
+				verifySavedSignIn(sealSavedSignIn("probe"), "probe");
+			} catch {
+				throw new UnreadableAuthStoreError(false, "keyring");
+			}
+		}
+		return store;
 	} catch (error) {
 		if (!isRecoverable(error)) throw error;
 		return emptyStore();
@@ -300,6 +309,15 @@ function isRecoverable(error: unknown): boolean {
 	return (
 		error instanceof UnreadableAuthStoreError && error.permanent && canRecoverUnreadableStore()
 	);
+}
+
+function verifySavedSignIn(encrypted: Buffer, plaintext: string) {
+	try {
+		if (openSavedSignIn(encrypted, true) === plaintext) return;
+	} catch {
+		// Only expose the failure stage, never the native error or payload.
+	}
+	throw new UnreadableAuthStoreError(false, "verify");
 }
 
 class AuthEncryptionUnavailableError extends Error {}
@@ -316,11 +334,7 @@ async function save(next: AuthEntries, encoding: AuthEncoding): Promise<void> {
 		}
 		// A running copy may still hold an old key after the bundle or Keychain
 		// item changes. Never publish ciphertext that a fresh launch cannot open.
-		try {
-			if (openSavedSignIn(encrypted, true) !== plaintext) throw new Error();
-		} catch {
-			throw new UnreadableAuthStoreError(false, "verify");
-		}
+		verifySavedSignIn(encrypted, plaintext);
 	} else {
 		if (!encryptionAvailable())
 			throw new AuthEncryptionUnavailableError(
@@ -405,13 +419,15 @@ export function registerAuthStorageHandlers(
 			}),
 		);
 	});
-	ipcMain.handle("auth-storage:get", (event, key: unknown) => {
+	ipcMain.handle("auth-storage:get", (event, key: unknown, forSignIn?: boolean) => {
 		assertTrustedRenderer(event);
 		assertKey(key);
 		return serialize(async () =>
 			completedCallback?.key === key
 				? completedCallback.fingerprint
-				: transaction(async () => readStoredValue((await loadForRead()).entries, key)),
+				: transaction(async () =>
+						readStoredValue((await loadForRead(forSignIn === true)).entries, key),
+					),
 		);
 	});
 	ipcMain.handle("auth-storage:set", (event, key: unknown, value: unknown) => {

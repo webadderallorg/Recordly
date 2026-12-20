@@ -3,9 +3,8 @@ import path from "node:path";
 import type { MessageBoxOptions, MessageBoxReturnValue } from "electron";
 import { app, BrowserWindow, dialog, shell } from "electron";
 import { autoUpdater } from "electron-updater";
-import { USER_DATA_PATH } from "./appPaths";
+import { beginMacUpdate, cancelMacUpdate, USER_DATA_PATH } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
-import { hasOtherLiveInstance } from "./instanceSession";
 import { nativeNumber, nativeT } from "./nativeI18n";
 import { readPackagedRelease } from "./packagedRelease";
 import { findReleaseUpdateFeed } from "./releaseVersions";
@@ -107,6 +106,12 @@ let downloadInProgress = false;
 let downloadToastDismissed = false;
 let skippedVersion: string | null = null;
 let canInstallUpdate = () => false;
+let macInstallPending = false;
+function cancelMacInstall() {
+	if (!macInstallPending) return;
+	macInstallPending = false;
+	cancelMacUpdate();
+}
 let updaterWindow: (() => BrowserWindow | null) | undefined;
 let updaterSender: UpdateToastSender | undefined;
 let channelRecheckRequested = false;
@@ -562,7 +567,8 @@ export function installDownloadedUpdateNow(sendToRenderer?: UpdateToastSender) {
 			code: "restart-blocked" as const,
 			message: nativeT("restartBlocked"),
 		};
-	if (process.platform === "darwin" && hasOtherLiveInstance(USER_DATA_PATH))
+	if (macInstallPending) return { success: true };
+	if (process.platform === "darwin" && !beginMacUpdate())
 		return {
 			success: false,
 			code: "restart-blocked" as const,
@@ -592,7 +598,13 @@ export function installDownloadedUpdateNow(sendToRenderer?: UpdateToastSender) {
 		// The assisted NSIS installer needs both silent mode and an explicit relaunch.
 		autoUpdater.quitAndInstall(true, true);
 	} else {
-		autoUpdater.quitAndInstall();
+		macInstallPending = process.platform === "darwin";
+		try {
+			autoUpdater.quitAndInstall();
+		} catch (error) {
+			cancelMacInstall();
+			throw error;
+		}
 	}
 	return { success: true };
 }
@@ -1245,6 +1257,7 @@ export function setupAutoUpdates(
 	});
 
 	autoUpdater.on("error", (error) => {
+		cancelMacInstall();
 		if (channelRecheckRequested && !availableVersion) {
 			writeUpdaterLog("Ignored error from an update invalidated by a channel change.", error);
 			return;

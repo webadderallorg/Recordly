@@ -947,3 +947,28 @@ it.each([
 		process.execPath = originalPath;
 	}
 });
+
+it("requires a fresh Keychain read before a packaged sign-in consumes a code", async () => {
+	usePackagedMac();
+	const key = "sb-recordlytest-auth-token";
+	await invoke("set", key, "original");
+	const saved = native.key;
+	native.key = null;
+	expect(await invoke("get", key)).toBe("original");
+	await expect(invoke("get", key, true)).rejects.toThrow("Could not unlock");
+	native.key = saved;
+	expect(await invoke("get", key, true)).toBe("original");
+});
+
+it("checks first sign-in key access without writing an empty session", async () => {
+	usePackagedMac();
+	native.readKey.mockImplementationOnce(() => {
+		throw new Error("denied");
+	});
+	await expect(invoke("get", "sb-recordlytest-auth-token", true)).rejects.toThrow(
+		"Could not unlock",
+	);
+	await expect(
+		fs.stat(path.join(native.directory, "private-auth", "session.enc")),
+	).rejects.toMatchObject({ code: "ENOENT" });
+});

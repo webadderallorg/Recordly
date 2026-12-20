@@ -106,3 +106,34 @@ it("counts other live profile owners but ignores this process and released slots
 	rmSync(peer);
 	expect(hasOtherLiveInstance(userData)).toBe(false);
 });
+
+it.skipIf(process.platform !== "darwin")(
+	"ignores a PID reused since the owner marker was written",
+	() => {
+		const { userData, primary } = setup();
+		const session = reserve(userData, primary);
+		const peer = path.join(userData, "instance-sessions", ".locks", "slot-1.owner.json");
+		writeFileSync(
+			peer,
+			JSON.stringify({ pid: process.ppid, started: "Sat Jan 1 00:00:00 2000" }),
+		);
+		expect(session.beginUpdate()).toBe(true);
+		session.cancelUpdate();
+	},
+);
+
+it("publishes an update reservation until cancellation or exit", () => {
+	const { userData, primary } = setup();
+	const session = reserve(userData, primary);
+	const marker = path.join(userData, "instance-sessions", ".locks", "primary.owner.json");
+	const updating = () => JSON.parse(readFileSync(marker, "utf8")).updating;
+	expect(session.beginUpdate()).toBe(true);
+	expect(updating()).toBe(true);
+	session.cancelUpdate();
+	expect(updating()).toBe(false);
+	const peer = path.join(userData, "instance-sessions", ".locks", "slot-1.owner.json");
+	writeFileSync(peer, JSON.stringify({ pid: process.ppid, updating: true }));
+	expect(hasOtherLiveInstance(userData, "updates")).toBe(true);
+	expect(session.beginUpdate()).toBe(false);
+	expect(updating()).toBe(false);
+});

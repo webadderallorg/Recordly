@@ -206,7 +206,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	authStorageAvailable: () => ipcRenderer.invoke("auth-storage:available"),
 	authStorageMigrate: (items: Record<string, string>) =>
 		ipcRenderer.invoke("auth-storage:migrate", items),
-	authStorageGetItem: (key: string) => ipcRenderer.invoke("auth-storage:get", key),
+	authStorageGetItem: (key: string, forSignIn?: boolean) =>
+		ipcRenderer.invoke("auth-storage:get", key, forSignIn),
 	authStorageSetItem: (key: string, value: string) =>
 		ipcRenderer.invoke("auth-storage:set", key, value),
 	authStorageRemoveItem: (key: string) => ipcRenderer.invoke("auth-storage:remove", key),
