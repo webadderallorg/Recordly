@@ -103,7 +103,7 @@ it("does not show a recovery warning for a normal project open", async () => {
 
 it("keeps Home open until the project is applied and the preview is ready", async () => {
 	const applied = Promise.withResolvers<boolean>();
-	const preview = Promise.withResolvers<void>();
+	const preview = Promise.withResolvers<string | null>();
 	const showLoading = vi.fn();
 	const waitForPreview = vi.fn(() => preview.promise);
 	const read = vi.fn().mockResolvedValue({ success: true, project: recoveredProject, path });
@@ -128,8 +128,35 @@ it("keeps Home open until the project is applied and the preview is ready", asyn
 	applied.resolve(true);
 	await vi.waitFor(() => expect(waitForPreview).toHaveBeenCalled());
 	expect(closeBrowser).not.toHaveBeenCalled();
-	preview.resolve();
+	preview.resolve(null);
 	await expect(opened).resolves.toBe(true);
+	expect(closeBrowser).toHaveBeenCalledExactlyOnceWith(false);
+});
+
+it("reports preview failure without closing Home or blocking the next open", async () => {
+	const read = vi.fn().mockResolvedValue({ success: true, project: recoveredProject, path });
+	vi.stubGlobal("window", { electronAPI: { openProjectFileAtPath: read } });
+	const closeBrowser = vi.fn();
+	const actions = useProjectOpenActions({
+		project: { setProjectBrowserOpen: closeBrowser },
+		applyLoadedProject: vi.fn().mockResolvedValue(true),
+		hasUnsavedChanges: false,
+	} as unknown as Parameters<typeof useProjectOpenActions>[0]);
+	commitLayoutEffects();
+
+	await expect(
+		actions.handleOpenProjectFromLibrary(path, undefined, {
+			showLoading: vi.fn(),
+			waitForPreview: async () => "Failed to load video: decode error",
+		}),
+	).resolves.not.toBe(true);
+	expect(toast.error).toHaveBeenCalledWith(
+		expect.stringContaining("recording couldn’t be played"),
+		expect.anything(),
+	);
+	expect(closeBrowser).not.toHaveBeenCalled();
+
+	await expect(actions.handleOpenProjectFromLibrary(path)).resolves.toBe(true);
 	expect(closeBrowser).toHaveBeenCalledExactlyOnceWith(false);
 });
 

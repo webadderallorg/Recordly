@@ -32,7 +32,7 @@ type Startup = {
 	preparedProject?: PreparedProject;
 	shareAfterOpen?: string;
 	importedMediaPath?: string;
-	onProjectReady?: (ready: boolean) => void;
+	onProjectReady?: (error: string | null) => void;
 };
 export default function VideoEditor(startup: Startup) {
 	return (

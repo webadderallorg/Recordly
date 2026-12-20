@@ -19,7 +19,7 @@ test("playback timestamps keep digits and transport buttons stationary", async (
 		});
 		expect(typography.family).toBe(typography.inheritedFamily);
 		expect(typography.family).toContain("Open Runde");
-		expect(typography.size).toBe("10px");
+		expect(typography.size).toBe("12px");
 		expect(typography.weight).toBe("500");
 	}
 	const measurements = await transport.evaluate((root) => {

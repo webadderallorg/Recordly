@@ -849,7 +849,11 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 						<KeyframeMarkers
 							keyframes={keyframes}
 							selectedKeyframeId={selectedKeyframeId}
-							setSelectedKeyframeId={setSelectedKeyframeId}
+							setSelectedKeyframeId={(id) => {
+								setSelectAllBlocksActive(false);
+								setSelectedZoomIds([]);
+								setSelectedKeyframeId(id);
+							}}
 							onKeyframeMove={handleKeyframeMove}
 							videoDurationMs={totalMs}
 							timelineRef={timelineContainerRef}

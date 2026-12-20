@@ -197,7 +197,10 @@ export function useProjectOpenActions({
 		async (
 			projectPath: string,
 			source?: "agent",
-			presentation?: { showLoading: () => void; waitForPreview?: () => Promise<void> },
+			presentation?: {
+				showLoading: () => void;
+				waitForPreview?: () => Promise<string | null>;
+			},
 		) => {
 			if (opening.current) return;
 			const operation = beginAppOperation("project.open");
@@ -227,7 +230,8 @@ export function useProjectOpenActions({
 					reportOpenError("Invalid project file format", projectPath);
 					return;
 				}
-				await presentation?.waitForPreview?.();
+				const previewError = await presentation?.waitForPreview?.();
+				if (previewError) throw new Error(previewError);
 				project.setProjectBrowserOpen(false);
 				toast.dismiss("project-open-error");
 				if (result.recovered)

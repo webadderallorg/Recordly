@@ -57,9 +57,22 @@ test("split clips share one grip and captions live inside the filmstrip", async 
 	expect(Number(await first.getAttribute("data-end-ms"))).toBe(savedStart);
 	expect(Number(await second.getAttribute("data-end-ms"))).toBe(6000);
 
+	const transitions = seamGrip.getByRole("button", { name: "Transitions" });
+	await transitions.press("Space");
+	await expect(page.getByRole("heading", { name: "Transitions", exact: true })).toBeVisible();
+	const transitionButton = (await transitions.boundingBox())!;
+	const transitionX = transitionButton.x + transitionButton.width / 2;
+	const transitionY = transitionButton.y + transitionButton.height / 2;
+	await page.mouse.move(transitionX, transitionY);
+	await page.mouse.down();
+	await page.mouse.move(transitionX + 28, transitionY, { steps: 6 });
+	await page.mouse.up();
+	await expect(second).toHaveAttribute("data-end-ms", "6000");
+
 	// The shared grip starts a trim without a gutter-size jump in timing.
 	const gripX = grip.x + grip.width / 2;
-	const gripY = grip.y + grip.height / 2;
+	const trimHandle = (await second.locator('[data-clip-grab="start"]').boundingBox())!;
+	const gripY = trimHandle.y + 2;
 	await page.mouse.move(gripX, gripY);
 	await page.mouse.down();
 	await page.mouse.move(gripX + 30, gripY, { steps: 8 });

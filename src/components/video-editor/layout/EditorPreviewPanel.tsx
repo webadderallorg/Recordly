@@ -76,7 +76,7 @@ function TimestampDigits({ value }: { value: string }) {
 		<span
 			key={value.length - index}
 			aria-hidden="true"
-			className={/[0-9]/.test(character) ? "inline-block w-[1ch] text-center" : undefined}
+			className={/[0-9]/.test(character) ? "inline-block w-[0.65em] text-center" : undefined}
 		>
 			{character}
 		</span>
@@ -309,7 +309,7 @@ export function EditorPreviewPanel(props: Props) {
 	const currentTimestamp = formatPlaybackTime(projection.timelinePlayheadTime);
 	const durationTimestamp = formatPlaybackTime(projection.timelineDuration);
 	// Reserve label and digit space without changing the inherited UI typography.
-	const timestampWidth = `${Math.max(6, durationTimestamp.length)}ch`;
+	const timestampWidth = `calc(${Math.max(6, durationTimestamp.length)} * 0.65em)`;
 
 	return (
 		<>

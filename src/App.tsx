@@ -81,7 +81,7 @@ export default function App() {
 		preparedProject?: PreparedProject;
 		shareAfterOpen?: string;
 		importedMediaPath?: string;
-		onProjectReady?: (ready: boolean) => void;
+		onProjectReady?: (error: string | null) => void;
 	}>({});
 	const finishEditorLaunch = useCallback(() => {
 		document.documentElement.dataset.startupView = "editor";
@@ -96,11 +96,16 @@ export default function App() {
 		localStorage.removeItem("recordly.open-dashboard");
 		const launch = { preparedProject, shareAfterOpen, importedMediaPath };
 		if (preparedProject && animate) {
-			return new Promise<void>((resolve) => {
+			return new Promise<void>((resolve, reject) => {
 				setEditorLaunch({
 					...launch,
-					onProjectReady: (ready) => {
-						if (ready) animate();
+					onProjectReady: (error) => {
+						if (error) {
+							setEditorLaunch({});
+							reject(new Error(error));
+							return;
+						}
+						animate();
 						setEditorLaunch(launch);
 						finishEditorLaunch();
 						resolve();

@@ -49,7 +49,7 @@ import { ProjectLoadingStatus } from "./ProjectLoadingStatus";
 
 type Props = {
 	launchingSavedProject: boolean;
-	onProjectReady?: (ready: boolean) => void;
+	onProjectReady?: (error: string | null) => void;
 	shareAfterOpen?: string;
 	library: ReturnType<typeof useRecordingLibrary>;
 	t: ReturnType<typeof useI18n>["t"];
@@ -148,47 +148,56 @@ export function EditorShell(props: Props) {
 		effectiveShowCursor,
 		previewAspectRatioValue,
 	} = props;
-	const editorSource = project.videoPath
-		? JSON.stringify([project.currentProjectPath, project.videoPath])
-		: null;
-	const [visibleEditorSource, setVisibleEditorSource] = useState<string | null>(null);
 	const [completeProjectOpen, setCompleteProjectOpen] = useState<
-		((ready: boolean) => void) | null
+		((error: string | null) => void) | null
 	>(null);
 	const reportedLaunch = useRef(false);
 	const { onProjectReady } = props;
-	const awaitingEditorFrame = Boolean(
-		editorSource &&
-			editorSource !== visibleEditorSource &&
-			((onProjectReady && !reportedLaunch.current) || completeProjectOpen) &&
-			!project.error,
+	const { loading, error, setError, videoPath } = project;
+	const waitingForProject = Boolean(
+		(onProjectReady && !reportedLaunch.current) || completeProjectOpen,
 	);
-	const editorLoading = (project.loading && !project.error) || awaitingEditorFrame;
+	const awaitingEditorFrame = Boolean(waitingForProject && videoPath && !error);
+	const editorLoading = (loading && !error) || awaitingEditorFrame;
 	useEffect(() => {
-		if (
-			!awaitingEditorFrame ||
-			project.loading ||
-			!ui.isPreviewReady ||
-			!Number.isFinite(ui.duration) ||
-			ui.duration <= 0
-		)
+		if (!awaitingEditorFrame || loading) return;
+		// Decoders can stall without raising a media error.
+		const timeout = window.setTimeout(
+			() => setError("Failed to load video: the preview did not become ready in time."),
+			15_000,
+		);
+		return () => window.clearTimeout(timeout);
+	}, [awaitingEditorFrame, loading, setError]);
+	useEffect(() => {
+		if (!waitingForProject || (loading && !error)) return;
+		const finish = (openError: string | null) => {
+			if (onProjectReady && !reportedLaunch.current) {
+				reportedLaunch.current = true;
+				onProjectReady(openError);
+			}
+			if (completeProjectOpen) {
+				setCompleteProjectOpen(null);
+				completeProjectOpen(openError);
+			}
+		};
+		if (error || !videoPath) {
+			finish(error || "Failed to load video: the project has no preview source.");
 			return;
+		}
+		if (!ui.isPreviewReady || !Number.isFinite(ui.duration) || ui.duration <= 0) return;
 		// Let the metadata-driven preview dimensions commit before revealing the editor.
-		const frame = requestAnimationFrame(() => setVisibleEditorSource(editorSource));
+		const frame = requestAnimationFrame(() => finish(null));
 		return () => cancelAnimationFrame(frame);
-	}, [awaitingEditorFrame, project.loading, ui.isPreviewReady, ui.duration, editorSource]);
-	useEffect(() => {
-		if (editorLoading) return;
-		const ready = Boolean(editorSource && !project.error);
-		if (onProjectReady && !reportedLaunch.current) {
-			reportedLaunch.current = true;
-			onProjectReady(ready);
-		}
-		if (completeProjectOpen) {
-			setCompleteProjectOpen(null);
-			completeProjectOpen(ready);
-		}
-	}, [completeProjectOpen, editorLoading, editorSource, onProjectReady, project.error]);
+	}, [
+		completeProjectOpen,
+		error,
+		loading,
+		onProjectReady,
+		ui.duration,
+		ui.isPreviewReady,
+		videoPath,
+		waitingForProject,
+	]);
 	const initialShareHandled = useRef(false);
 	useEffect(() => {
 		if (initialShareHandled.current || !props.shareAfterOpen || project.loading) return;
@@ -451,10 +460,10 @@ export function EditorShell(props: Props) {
 						openActions.handleOpenProjectFromLibrary(path, undefined, {
 							showLoading: presentation.showLoading,
 							waitForPreview: () =>
-								new Promise<void>((resolve) => {
-									setCompleteProjectOpen(() => (ready: boolean) => {
-										if (ready) presentation.animate();
-										resolve();
+								new Promise<string | null>((resolve) => {
+									setCompleteProjectOpen(() => (error: string | null) => {
+										if (!error) presentation.animate();
+										resolve(error);
 									});
 								}),
 						})
@@ -470,7 +479,7 @@ export function EditorShell(props: Props) {
 			<LoadingTransition
 				loading={editorLoading}
 				prepareContent={awaitingEditorFrame && !project.loading}
-				instant={Boolean(editorSource)}
+				instant={Boolean(videoPath)}
 				// A fresh Home has no editor to resume. Keep the hidden sidebar and
 				// timeline from mounting cursor, wallpaper and preview work.
 				deferContent={project.projectBrowserOpen && !project.videoPath}

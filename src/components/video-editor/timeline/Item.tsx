@@ -534,7 +534,9 @@ export default function Item({
 									className={glassStyles.clipSeamButton}
 									style={{ width: TRANSITION_BUTTON_WIDTH_PX }}
 									data-transition-seam=""
+									data-retain-space=""
 									aria-label={tSettings("sections.transitions", "Transitions")}
+									onPointerDown={(event) => event.stopPropagation()}
 									onKeyDown={(event) => event.stopPropagation()}
 									onClick={(event) => {
 										event.stopPropagation();

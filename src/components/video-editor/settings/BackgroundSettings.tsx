@@ -273,6 +273,7 @@ export function BackgroundSettings({ background, wallpaperAccess, accountId }: P
 				variant="ghost"
 				size="sm"
 				aria-expanded={expanded}
+				data-retain-space=""
 				className="mt-1 h-7 w-full text-xs text-foreground/75 aria-[expanded=false]:group-not-has-[[data-background-scroller][data-overflow=true]]/backgrounds:hidden"
 				onPress={(event) =>
 					toggleGallery(

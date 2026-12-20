@@ -40,6 +40,53 @@ async function openDashboardSettings(page: Page, home: Locator) {
 		.click();
 	await expect(page.getByRole("dialog", { name: "Account menu", exact: true })).not.toBeVisible();
 }
+
+test("a stalled preview releases standalone Home so another project can open", async ({ page }) => {
+	test.setTimeout(65_000);
+	await installDesktopBridge(page, "filmstrip.mp4");
+	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.getEditorStartupView = () => "home";
+		window.electronAPI.getCurrentVideoPath = async () => ({ success: false });
+		window.electronAPI.listProjectFiles = async () => ({
+			success: true,
+			entries: ["Stalled", "Playable"].map((name) => ({
+				path: `/projects/${name}.recordly`,
+				name,
+				updatedAt: 1758000000000,
+				thumbnailPath: null,
+				isCurrent: false,
+				isInProjectsDirectory: true,
+			})),
+		});
+		window.electronAPI.openProjectFileAtPath = async (path) => ({
+			success: true,
+			path,
+			project: {
+				version: 2,
+				videoPath: `${location.origin}/tests/ui/fixtures/${path.includes("Stalled") ? "stalled" : "filmstrip"}.mp4`,
+				editor: {},
+			},
+		});
+	});
+	await page.route("**/stalled.mp4", () => {
+		// Leave the request pending so the decoder gets neither data nor an error.
+	});
+	await page.goto("/?windowType=editor&startupView=home");
+	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
+	const stalled = home.getByRole("button", { name: "Stalled", exact: true });
+	const requested = page.waitForRequest("**/stalled.mp4");
+	await stalled.click({ timeout: 20000 });
+	await requested;
+	await expect(page.getByText(/The recording couldn’t be played: Stalled\.recordly/)).toBeVisible(
+		{
+			timeout: 20000,
+		},
+	);
+	await home.getByRole("button", { name: "Playable", exact: true }).click();
+	await expect(home).toBeHidden({ timeout: 20000 });
+	await expect(page.locator("[data-preview-overlay]")).toBeVisible();
+});
+
 async function waitForInitialProject(page: Page) {
 	await expect(page.locator("html")).toHaveAttribute("data-project-creates", "1", {
 		timeout: 20000,

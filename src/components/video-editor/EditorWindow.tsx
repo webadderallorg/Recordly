@@ -16,7 +16,7 @@ export default function EditorWindow({
 	preparedProject?: PreparedProject;
 	shareAfterOpen?: string;
 	importedMediaPath?: string;
-	onProjectReady?: (ready: boolean) => void;
+	onProjectReady?: (error: string | null) => void;
 }) {
 	useEffect(() => {
 		loadAllCustomFonts().catch((error) => {

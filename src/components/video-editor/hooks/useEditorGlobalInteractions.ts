@@ -80,6 +80,7 @@ export function useEditorGlobalInteractions({
 			const spaceOnSlider =
 				key === " " && target instanceof HTMLInputElement && target.type === "range";
 			if (editable && !spaceOnSlider) return;
+			if (key === " " && target?.closest?.("[data-retain-space]")) return;
 			if (
 				target?.closest?.(
 					'[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
