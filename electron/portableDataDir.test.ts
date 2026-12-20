@@ -31,8 +31,7 @@ describe("portable data directory (#1469)", () => {
 			resolvePortableDataDir({
 				platform: "darwin",
 				packaged: true,
-				portableExecutableDir: path.join(root, "Recordly
-c"),
+				portableExecutableDir: path.join(root, "Recordly"),
 			}),
 		).toBeNull();
 		expect(
