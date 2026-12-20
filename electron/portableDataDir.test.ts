@@ -224,7 +224,7 @@ describe("portable data directory (#1469)", () => {
 		}
 	});
 
-	it("swallows probe delete errors so startup still falls back cleanly", async () => {
+	it("swallows rmdirSync errors so startup still falls back cleanly", async () => {
 		const root = workspace();
 		const portable = path.join(root, "RecordlyPortable");
 		mkdirSync(portable);
@@ -250,6 +250,37 @@ describe("portable data directory (#1469)", () => {
 					portableExecutableDir: portable,
 				}),
 			).toBeNull();
+		} finally {
+			vi.doUnmock("node:fs");
+			vi.resetModules();
+		}
+	});
+
+	it("swallows probe file delete errors after a successful write", async () => {
+		const root = workspace();
+		const portable = path.join(root, "RecordlyPortable");
+		mkdirSync(portable);
+		const rmSyncMock = vi.fn(() => {
+			throw Object.assign(new Error("EACCES: delete denied"), { code: "EACCES" });
+		});
+		vi.resetModules();
+		vi.doMock("node:fs", async (importOriginal) => {
+			const actual = await importOriginal<typeof import("node:fs")>();
+			return {
+				...actual,
+				rmSync: rmSyncMock,
+			};
+		});
+		try {
+			const { resolvePortableDataDir: resolveMocked } = await import("./portableDataDir");
+			expect(
+				resolveMocked({
+					platform: "win32",
+					packaged: true,
+					portableExecutableDir: portable,
+				}),
+			).toBe(path.join(portable, "data"));
+			expect(rmSyncMock).toHaveBeenCalledTimes(1);
 		} finally {
 			vi.doUnmock("node:fs");
 			vi.resetModules();
