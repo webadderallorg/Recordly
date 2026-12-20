@@ -1175,7 +1175,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 		}
 	});
 
-	handle("relink-project-recording", async (_, filePath: string) => {
+	handle("relink-project-recording", async (event, filePath: string) => {
 		let key: string | undefined;
 		let acquired = false;
 		try {
@@ -1191,6 +1191,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 				!windowsNativeCaptureActive &&
 				!ffmpegScreenRecordingActive;
 			if (!isCurrent()) return { success: false, canceled: true };
+			onEditorOpen?.(event.sender);
 			const result = await relinkProjectRecording(
 				key,
 				async (missingPath) => {
@@ -1237,7 +1238,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 	handle("open-project-file-at-path", async (event, filePath: string, source?: "agent") => {
 		try {
 			// A late HUD-ready event must not hide a project opened from Home.
-			if (source !== "agent") onEditorOpen?.(event.sender);
+			onEditorOpen?.(event.sender);
 			return await loadProjectFromPath(filePath, undefined, source);
 		} catch (error) {
 			console.error("Failed to open project file at path:", error);
