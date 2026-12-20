@@ -286,10 +286,15 @@ async function loadForWrite(): Promise<LoadedAuthStore> {
  * as signed out, without touching the file, so the sign-in form appears and the
  * next sign-in write can recover it through `loadForWrite`.
  */
-async function loadForRead(forSignIn = false): Promise<LoadedAuthStore> {
+async function loadForRead(
+	forSignIn = false,
+	requirePersistentStore = false,
+): Promise<LoadedAuthStore> {
 	try {
 		const store = await load(forSignIn);
-		if (forSignIn && !store.persisted && prefersNamedKeychain()) {
+		// Legacy flows can keep a first sign-in in memory. Existing stores
+		// must always unlock, regardless of whether callback routing is enabled.
+		if (forSignIn && requirePersistentStore && !store.persisted && prefersNamedKeychain()) {
 			// First-time email sign-in has no verifier write to exercise Keychain
 			// before the server consumes the code. Leave the session file absent.
 			try {
@@ -426,7 +431,10 @@ export function registerAuthStorageHandlers(
 			completedCallback?.key === key
 				? completedCallback.fingerprint
 				: transaction(async () =>
-						readStoredValue((await loadForRead(forSignIn === true)).entries, key),
+						readStoredValue(
+							(await loadForRead(forSignIn === true, Boolean(flowHooks))).entries,
+							key,
+						),
 					),
 		);
 	});

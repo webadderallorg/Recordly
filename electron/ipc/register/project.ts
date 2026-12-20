@@ -386,7 +386,7 @@ async function ensureNamedProjectSaveDoesNotOverwriteDifferentProject(
 	}
 }
 
-export function registerProjectHandlers() {
+export function registerProjectHandlers(onEditorOpen?: () => void) {
 	const relinkingProjects = new Set<string>();
 	// Project handlers expose private recordings, files and media capabilities.
 	// Apply the document boundary to every entry point, including read-only IPC.
@@ -996,6 +996,7 @@ export function registerProjectHandlers() {
 				return { success: false, canceled: true, message: "Open project canceled" };
 			}
 
+			onEditorOpen?.();
 			return await loadProjectFromPath(result.filePaths[0]);
 		} catch (error) {
 			console.error("Failed to load project file:", error);
@@ -1235,6 +1236,8 @@ export function registerProjectHandlers() {
 
 	handle("open-project-file-at-path", async (_, filePath: string, source?: "agent") => {
 		try {
+			// A late HUD-ready event must not hide a project opened from Home.
+			if (source !== "agent") onEditorOpen?.();
 			return await loadProjectFromPath(filePath, undefined, source);
 		} catch (error) {
 			console.error("Failed to open project file at path:", error);

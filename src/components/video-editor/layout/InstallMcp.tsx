@@ -22,7 +22,7 @@ function AgentButton() {
 			<Button
 				variant="ghost"
 				size="sm"
-				className="ml-2 h-9 shrink-0 gap-1.5 text-foreground!"
+				className="editor-header-agent-button ml-2 h-9 shrink-0 gap-1.5 text-foreground!"
 			>
 				{label}
 				<span

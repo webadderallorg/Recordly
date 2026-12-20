@@ -1028,10 +1028,24 @@ it("rechecks Keychain on browser return before exchanging the single-use code", 
 	expect(exchange).not.toHaveBeenCalled();
 });
 
+it("keeps the unlock error when the SDK cannot reread the verifier before exchange", async () => {
+	const { auth } = await pendingOAuthFixture(false);
+	const { SAVED_SIGN_IN_LOCKED } = await import("./savedSignIn");
+	exchange.mockRejectedValueOnce(new Error(SAVED_SIGN_IN_LOCKED));
+	await expect(auth.completeAuthCallback("recordly://auth/callback?code=unused")).rejects.toThrow(
+		SAVED_SIGN_IN_LOCKED,
+	);
+	expect(exchange).toHaveBeenCalledOnce();
+});
+
 it("requests a fresh flow when Keychain access fails during verifier removal", async () => {
 	const { auth } = await pendingOAuthFixture(false);
 	const { SAVED_SIGN_IN_LOCKED, SESSION_SAVE_FAILED } = await import("./savedSignIn");
-	exchange.mockRejectedValueOnce(new Error(SAVED_SIGN_IN_LOCKED));
+	const sdkFetch = clientConfiguration.mock.calls[0][2].global.fetch;
+	exchange.mockImplementationOnce(async () => {
+		await sdkFetch("https://auth.example.test/auth/v1/token?grant_type=pkce");
+		throw new Error(SAVED_SIGN_IN_LOCKED);
+	});
 	await expect(
 		auth.completeAuthCallback("recordly://auth/callback?code=exchanged"),
 	).rejects.toThrow(SESSION_SAVE_FAILED);

@@ -1309,7 +1309,6 @@ function createSourceSelectorWindowWrapper() {
 app.on("before-quit", () => {
 	recordingFocus.stop();
 	isAppQuitting = true;
-	authCallbacks.close();
 	void clearRecordingTrashUndo().catch((error) =>
 		console.warn("Could not clear recording undo cache", error),
 	);
@@ -1319,8 +1318,9 @@ app.on("before-quit", () => {
 });
 
 // "quit" cannot be cancelled (unlike before-quit, which an unsaved editor can
-// cancel), so the activation relay stays available until the app really exits.
+// cancel), so both relays stay available until the app really exits.
 app.on("quit", () => {
+	authCallbacks.close();
 	void appLinks.close();
 });
 
@@ -1395,8 +1395,11 @@ app.whenReady().then(async () => {
 	const routedStartupAuth = await authCallbacks.routeStartup(startupAuthCallback);
 	if (isAppQuitting) return;
 	if (routedStartupAuth === "forwarded" || deferForUpdate) {
-		// Let the existing owner acknowledge an OAuth return before exiting,
-		// even when an update reservation prevents opening another window.
+		// An undelivered browser return cannot outlive this launcher. Give
+		// recovery guidance without opening a session in the updating bundle.
+		if (routedStartupAuth === "local" || routedStartupAuth === "unavailable") {
+			dialog.showMessageBoxSync({ type: "info", message: nativeT("retrySignInAfterUpdate") });
+		}
 		app.quit();
 		return;
 	}

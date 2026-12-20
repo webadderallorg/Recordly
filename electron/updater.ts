@@ -114,16 +114,23 @@ const markUpdateQuit = () => {
 
 export function cancelUpdateRestart() {
 	if (!closingForUpdate) return;
-	cancelMacInstall();
+	// Cancelling editor close does not unstage Squirrel's native update.
+	// Permit a retry but keep new instances out until this process exits.
+	clearMacInstallAttempt();
 	if (pendingDownloadedVersion) publishDownloadedUpdate(pendingDownloadedVersion, updaterSender);
 }
 
 function cancelMacInstall() {
 	if (!macInstallPending) return;
+	clearMacInstallAttempt();
+	cancelMacUpdate();
+}
+
+function clearMacInstallAttempt() {
 	macInstallPending = false;
 	closingForUpdate = false;
 	nativeUpdater.removeListener("before-quit-for-update", markUpdateQuit);
-	cancelMacUpdate();
+	nativeUpdater.removeListener("error", cancelMacInstall);
 }
 let updaterWindow: (() => BrowserWindow | null) | undefined;
 let updaterSender: UpdateToastSender | undefined;
@@ -612,7 +619,12 @@ export function installDownloadedUpdateNow(sendToRenderer?: UpdateToastSender) {
 		autoUpdater.quitAndInstall(true, true);
 	} else {
 		macInstallPending = process.platform === "darwin";
-		if (macInstallPending) nativeUpdater.once("before-quit-for-update", markUpdateQuit);
+		if (macInstallPending) {
+			// Feed checks also emit electron-updater errors. Only a native
+			// failure can end the reservation while Squirrel fetches the bundle.
+			nativeUpdater.once("before-quit-for-update", markUpdateQuit);
+			nativeUpdater.once("error", cancelMacInstall);
+		}
 		try {
 			autoUpdater.quitAndInstall();
 		} catch (error) {
@@ -1271,7 +1283,6 @@ export function setupAutoUpdates(
 	});
 
 	autoUpdater.on("error", (error) => {
-		cancelMacInstall();
 		if (channelRecheckRequested && !availableVersion) {
 			writeUpdaterLog("Ignored error from an update invalidated by a channel change.", error);
 			return;

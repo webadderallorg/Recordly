@@ -94,6 +94,7 @@ describe("background updates", () => {
 		const updater = await import("./updater");
 		const { autoUpdater } = await import("electron-updater");
 		autoUpdater.removeAllListeners();
+		(await import("electron")).autoUpdater.removeAllListeners();
 		const send = vi.fn(() => true);
 		updater.setupAutoUpdates(() => null, send, mocks.canInstall);
 		return { updater, autoUpdater, send };
@@ -242,10 +243,13 @@ describe("background updates", () => {
 		expect(await updater.requestUpdateRestart(send)).toEqual({ success: true });
 		expect(mocks.install).toHaveBeenCalledOnce();
 		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
-		autoUpdater.emit("error", new Error("native handoff failed"));
+		autoUpdater.emit("error", new Error("unrelated feed error"));
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		const { autoUpdater: native } = await import("electron");
+		native.emit("error", new Error("native handoff failed"));
 		expect(mocks.cancelMacUpdate).toHaveBeenCalledOnce();
 	});
-	it("releases the Mac reservation and retries after cancelling an update quit", async () => {
+	it("keeps the staged Mac update reserved while allowing a cancelled quit to retry", async () => {
 		Object.defineProperty(process, "platform", { value: "darwin" });
 		const { updater, autoUpdater, send } = await setup(false);
 		const { autoUpdater: native } = await import("electron");
@@ -256,7 +260,7 @@ describe("background updates", () => {
 		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
 		native.emit("before-quit-for-update");
 		updater.cancelUpdateRestart();
-		expect(mocks.cancelMacUpdate).toHaveBeenCalledOnce();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
 		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
 		await updater.requestUpdateRestart(send);
 		expect(mocks.install).toHaveBeenCalledTimes(2);

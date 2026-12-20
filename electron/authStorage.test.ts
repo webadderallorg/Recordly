@@ -960,8 +960,21 @@ it("requires a fresh Keychain read before a packaged sign-in consumes a code", a
 	expect(await invoke("get", key, true)).toBe("original");
 });
 
-it("checks first sign-in key access without writing an empty session", async () => {
+it("allows a temporary first sign-in only without secure flow routing", async () => {
 	usePackagedMac();
+	const key = "sb-recordlytest-auth-token";
+	native.readKey.mockImplementation(() => {
+		throw new Error("denied");
+	});
+	expect(await invoke("get", key, true)).toBeNull();
+	expect(await invoke("set", key, "temporary")).toBe(false);
+	expect(await invoke("get", key)).toBeNull();
+});
+
+it("checks first sign-in key access without writing an empty session for routed flows", async () => {
+	usePackagedMac();
+	const { registerAuthStorageHandlers } = await import("./authStorage");
+	registerAuthStorageHandlers({ prepareSet: vi.fn(), didRemove: vi.fn() });
 	native.readKey.mockImplementationOnce(() => {
 		throw new Error("denied");
 	});

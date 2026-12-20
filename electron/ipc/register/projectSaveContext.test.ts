@@ -11,6 +11,8 @@ import {
 
 const mocks = vi.hoisted(() => ({
 	getProjectsDir: vi.fn(),
+	load: vi.fn(),
+	resumeEditor: vi.fn(),
 	prepareDeletion: vi.fn(),
 	protectedSources: vi.fn(),
 	removableSources: vi.fn(),
@@ -68,6 +70,7 @@ vi.mock("../project/atomicSave", () => ({
 vi.mock("../project/createUntitledProject", () => ({ createUntitledProject: mocks.create }));
 vi.mock("../project/manager", () => ({
 	getProjectsDir: mocks.getProjectsDir,
+	loadProjectFromPath: mocks.load,
 	listProjectLibraryEntries: async () => ({ entries: [] }),
 	isTrustedProjectPath: (value: unknown) => value === currentProjectPath,
 	isPathInsideDirectory: (value: string) => value.startsWith(projectsDirectory + path.sep),
@@ -124,8 +127,15 @@ beforeEach(() => {
 	mocks.saveDialog.mockReset().mockResolvedValue({ filePath: savedProjectPath });
 	setCurrentProjectPath(projectAPath);
 	setCurrentVideoPath(project.videoPath);
-	registerProjectHandlers();
+	registerProjectHandlers(mocks.resumeEditor);
 	handlers = new Map(vi.mocked(ipcMain.handle).mock.calls);
+});
+
+it("cancels a pending HUD handoff before loading a project from Home", async () => {
+	const open = handlers.get("open-project-file-at-path")!;
+	mocks.load.mockResolvedValue({ success: true });
+	await open(event, projectBPath);
+	expect(mocks.resumeEditor).toHaveBeenCalledBefore(mocks.load);
 });
 
 it("saves the open project even when the default library volume is unavailable", async () => {

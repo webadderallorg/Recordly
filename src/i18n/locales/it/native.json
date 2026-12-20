@@ -96,6 +96,7 @@
 	"zoom": "Ingrandisci",
 	"front": "Porta tutto in primo piano",
 	"close": "Chiudi",
+	"retrySignInAfterUpdate": "Aggiornamento di Recordly in corso. Riprova ad accedere al termine dell’aggiornamento.",
 	"closeOtherInstances": "Chiudi le altre istanze di Recordly e riprova ad aggiornare.",
 	"restartBlocked": "Termina la registrazione o l’esportazione e salva il progetto prima di riavviare per aggiornare.",
 	"downloadUpdate": "Scarica aggiornamento",

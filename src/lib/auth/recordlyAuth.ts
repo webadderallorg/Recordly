@@ -246,6 +246,10 @@ const pendingSignupConsent = createPendingSignupConsentStore(authStorage, authSt
 const signupConsentRetries = createSignupConsentRetryStore(authStorage, authStorageKey);
 const consentRetryInFlight = new Map<string, Promise<void>>();
 
+// Desktop exchanges are serialized by the recordly-auth-callback Web Lock.
+// Count successful responses without retaining codes, verifiers or tokens.
+let successfulPkceResponses = 0;
+
 // A fast device clock can make a freshly rotated token look expired on every
 // SDK tick. Translate the server lifetime only on fresh refresh responses,
 // never on storage reads (which would slide the deadline indefinitely).
@@ -257,12 +261,10 @@ const fetchWithRefreshTiming: typeof fetch = async (input, init) => {
 	};
 	const started = Math.floor(recordlyRefreshClock.started / 1000);
 	const response = await fetch(input, init);
-	if (
-		!response.ok ||
-		String(input) !==
-			`${supabaseUrl?.replace(/\/$/, "")}/auth/v1/token?grant_type=refresh_token`
-	)
-		return response;
+	if (!response.ok) return response;
+	const tokenEndpoint = `${supabaseUrl?.replace(/\/$/, "")}/auth/v1/token`;
+	if (String(input) === `${tokenEndpoint}?grant_type=pkce`) successfulPkceResponses++;
+	if (String(input) !== `${tokenEndpoint}?grant_type=refresh_token`) return response;
 
 	const session = await response
 		.clone()
@@ -600,6 +602,7 @@ async function exchangeAuthCallback(url: string): Promise<void> {
 	const { data } = await traceAuthOperation("callback-token-exchange", async () => {
 		// The browser may have been open for minutes since the verifier was saved.
 		await authStorage.requireSecureNative();
+		const beforeExchange = successfulPkceResponses;
 		try {
 			const result = flowId
 				? await client.auth.exchangeCodeForSession(code, { flowId })
@@ -607,9 +610,10 @@ async function exchangeAuthCallback(url: string): Promise<void> {
 			if (result.error) throw result.error;
 			return result;
 		} catch (cause) {
-			// Supabase removes the verifier after sending the code but before
-			// saving the session. Never suggest retrying that one-time code.
-			if (!isSavedSignInLocked(cause)) throw cause;
+			// The SDK reads the verifier before sending the code and removes
+			// it after the response. Only the latter requires a new sign-in.
+			if (!isSavedSignInLocked(cause) || successfulPkceResponses === beforeExchange)
+				throw cause;
 			throw Object.assign(new Error(SESSION_SAVE_FAILED), { cause });
 		}
 	});

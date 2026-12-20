@@ -96,6 +96,7 @@
 	"zoom": "Büyüt",
 	"front": "Tümünü Öne Getir",
 	"close": "Kapat",
+	"retrySignInAfterUpdate": "Recordly güncelleniyor. Güncelleme tamamlandığında tekrar oturum açmayı deneyin.",
 	"closeOtherInstances": "Diğer Recordly örneklerini kapatıp güncellemeyi yeniden deneyin.",
 	"restartBlocked": "Güncellemek için yeniden başlatmadan önce kaydı veya dışa aktarmayı bitirin ve projenizi kaydedin.",
 	"downloadUpdate": "Güncellemeyi indir",

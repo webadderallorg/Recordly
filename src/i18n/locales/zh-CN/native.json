@@ -96,6 +96,7 @@
 	"zoom": "缩放",
 	"front": "全部置于前面",
 	"close": "关闭",
+	"retrySignInAfterUpdate": "Recordly 正在更新。请在更新完成后重新尝试登录。",
 	"closeOtherInstances": "请退出其他正在运行的 Recordly，然后重试更新。",
 	"restartBlocked": "请先完成录制或导出并保存项目，然后重新启动以更新。",
 	"downloadUpdate": "下载更新",
