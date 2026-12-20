@@ -248,8 +248,10 @@
 		"crop": "Recorte",
 		"settings": "Ajustes",
 		"appearance": "Apariencia",
+		"transitions": "Transiciones",
 		"title": "Herramientas de edición"
 	},
+	"transitionsComingSoon": "Próximamente",
 	"captions": {
 		"firstDownload": "El primer uso descarga {{size}} MB de archivos de voz y luego genera los subtítulos.",
 		"downloadAndGenerate": "Descargar {{size}} MB y generar subtítulos",
@@ -338,6 +340,8 @@
 		"video": "Vídeo",
 		"web": "Web",
 		"savedWallpapers": "Guardados",
+		"showMore": "Mostrar más fondos",
+		"showFewer": "Mostrar menos fondos",
 		"favoriteWallpaper": "Marcar {{name}} como favorito",
 		"savedWallpapersEmpty": "Marca un fondo como favorito para encontrarlo aquí.",
 		"wallpaperSignIn": "Inicia sesión para buscar fondos",

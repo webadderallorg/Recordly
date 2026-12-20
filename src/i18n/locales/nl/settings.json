@@ -248,8 +248,10 @@
 		"crop": "Bijsnijden",
 		"settings": "Instellingen",
 		"appearance": "Weergave",
+		"transitions": "Overgangen",
 		"title": "Bewerkingsgereedschap"
 	},
+	"transitionsComingSoon": "Binnenkort beschikbaar",
 	"captions": {
 		"firstDownload": "Bij het eerste gebruik wordt {{size}} MB aan spraakbestanden gedownload en daarna worden ondertitels gegenereerd.",
 		"downloadAndGenerate": "{{size}} MB downloaden en ondertitels genereren",
@@ -338,6 +340,8 @@
 		"video": "Video",
 		"web": "Web",
 		"savedWallpapers": "Opgeslagen",
+		"showMore": "Meer achtergronden tonen",
+		"showFewer": "Minder achtergronden tonen",
 		"favoriteWallpaper": "Voeg {{name}} toe aan favorieten",
 		"savedWallpapersEmpty": "Voeg een achtergrond toe aan je favorieten om die hier terug te vinden.",
 		"wallpaperSignIn": "Log in om achtergronden te zoeken",
