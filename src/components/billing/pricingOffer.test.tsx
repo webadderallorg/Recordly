@@ -62,6 +62,10 @@ describe("catalog-driven pricing and promotions", () => {
 		expect(renderToStaticMarkup(<UpgradeButton />)).toBe("");
 	});
 
+	it("renders Upgrade without a filled button surface", () => {
+		expect(renderToStaticMarkup(<UpgradeButton />)).toContain("button--ghost");
+	});
+
 	it("preserves a custom label in the visible and accessible names, including its discount", () => {
 		const markup = renderToStaticMarkup(
 			<UpgradeButton label="Get Recordly Cloud" truncateLabel />,
