@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { lockSync } from "proper-lockfile";
 
@@ -23,10 +31,24 @@ function macStartTime(pid: number): string | undefined {
 	}
 }
 
+// Earlier versions could crash mid-write. Ignore only an old malformed
+// marker with no recent lock heartbeat. Never age out a valid live PID.
+function malformedOwnerBusy(ownerPath: string) {
+	for (const file of [ownerPath, ownerPath.replace(/\.owner\.json$/, ".lock")]) {
+		try {
+			if (Date.now() - statSync(file).mtimeMs < STALE_MS) return true;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") return true;
+		}
+	}
+	return false;
+}
+
 function hasLiveOwner(ownerPath: string, scan?: "peers" | "updates"): boolean {
 	try {
-		const { pid, started, updating } = JSON.parse(readFileSync(ownerPath, "utf8"));
-		if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return false;
+		const { pid, started, updating } = JSON.parse(readFileSync(ownerPath, "utf8")) ?? {};
+		if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0)
+			return scan === "peers" && malformedOwnerBusy(ownerPath);
 		if (scan && (pid === process.pid || (scan === "updates" && !updating))) return false;
 		try {
 			process.kill(pid, 0);
@@ -36,6 +58,7 @@ function hasLiveOwner(ownerPath: string, scan?: "peers" | "updates"): boolean {
 		const current = typeof started === "string" ? macStartTime(pid) : undefined;
 		return !current || current === started;
 	} catch (error) {
+		if (error instanceof SyntaxError) return scan === "peers" && malformedOwnerBusy(ownerPath);
 		return scan === "peers" && (error as NodeJS.ErrnoException).code !== "ENOENT";
 	}
 }

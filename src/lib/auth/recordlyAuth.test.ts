@@ -1027,3 +1027,13 @@ it("rechecks Keychain on browser return before exchanging the single-use code", 
 	).rejects.toThrow(SAVED_SIGN_IN_LOCKED);
 	expect(exchange).not.toHaveBeenCalled();
 });
+
+it("requests a fresh flow when Keychain access fails during verifier removal", async () => {
+	const { auth } = await pendingOAuthFixture(false);
+	const { SAVED_SIGN_IN_LOCKED, SESSION_SAVE_FAILED } = await import("./savedSignIn");
+	exchange.mockRejectedValueOnce(new Error(SAVED_SIGN_IN_LOCKED));
+	await expect(
+		auth.completeAuthCallback("recordly://auth/callback?code=exchanged"),
+	).rejects.toThrow(SESSION_SAVE_FAILED);
+	expect(exchange).toHaveBeenCalledOnce();
+});
