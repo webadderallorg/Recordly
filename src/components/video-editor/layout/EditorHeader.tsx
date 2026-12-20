@@ -206,7 +206,6 @@ export function EditorHeader(props: Props) {
 				<SlidingHighlight items=".button--ghost" />
 				<UpgradeButton
 					label={uiText("billing.upgradeButtonLabel", "Upgrade")}
-					variant="ghost"
 					size="sm"
 					className="h-9 gap-1.5"
 				/>

@@ -69,7 +69,6 @@ export function Dashboard(props: DashboardProps) {
 									</div>
 									<UpgradeButton
 										label={uiText("billing.upgradeButtonLabel", "Upgrade")}
-										variant="ghost"
 										size="sm"
 										className="home-header-upgrade h-9 gap-1.5"
 									/>
