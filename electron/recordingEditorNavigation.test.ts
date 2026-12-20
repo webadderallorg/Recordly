@@ -36,6 +36,20 @@ it("keeps Home visible until the HUD renderer is ready and its window is visible
 	expect(editor.hide).toHaveBeenCalledOnce();
 });
 
+it("only lets the originating editor cancel its pending hide", () => {
+	const handoff = createRecordingHudHandoff();
+	const editor = { isDestroyed: () => false, hide: vi.fn() };
+	const hud = { isDestroyed: () => false, isVisible: () => true };
+	handoff.waitForHud(editor);
+	handoff.cancelFor({ ...editor });
+	handoff.complete(hud);
+	expect(editor.hide).toHaveBeenCalledOnce();
+	handoff.waitForHud(editor);
+	handoff.cancelFor(editor);
+	handoff.complete(hud);
+	expect(editor.hide).toHaveBeenCalledOnce();
+});
+
 it("does not hide Home when a cancelled HUD startup signals ready late", () => {
 	const handoff = createRecordingHudHandoff();
 	const editor = { isDestroyed: () => false, hide: vi.fn() };

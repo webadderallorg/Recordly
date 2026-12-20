@@ -637,6 +637,10 @@ const editorWindows = new Set<BrowserWindow>();
 let recordingPreparationActive = false;
 let readyRecordingHud: BrowserWindow | null = null;
 const recordingHudHandoff = createRecordingHudHandoff();
+// Project work supersedes a pending hide, not the recording or webcam preview.
+export function cancelPendingEditorHide(sender: Electron.WebContents) {
+	recordingHudHandoff.cancelFor(BrowserWindow.fromWebContents(sender));
+}
 function getHudEditorMode() {
 	return isHudInEditorMode(
 		editorWindows.size,

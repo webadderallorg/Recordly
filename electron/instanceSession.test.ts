@@ -138,6 +138,18 @@ it("publishes an update reservation until cancellation or exit", () => {
 	expect(updating()).toBe(false);
 });
 
+it("keeps an existing reservation when a callback launcher blocks a retry", () => {
+	const { userData, primary } = setup();
+	const session = reserve(userData, primary);
+	const locks = path.join(userData, "instance-sessions", ".locks");
+	expect(session.beginUpdate()).toBe(true);
+	writeFileSync(path.join(locks, "slot-1.owner.json"), JSON.stringify({ pid: process.ppid }));
+	expect(session.beginUpdate()).toBe(false);
+	expect(JSON.parse(readFileSync(path.join(locks, "primary.owner.json"), "utf8")).updating).toBe(
+		true,
+	);
+});
+
 it("ignores an abandoned partial owner only after both marker and lock are stale", () => {
 	const { userData, primary } = setup();
 	reserve(userData, primary);

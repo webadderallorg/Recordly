@@ -2,7 +2,7 @@ import { BrowserWindow } from "electron";
 import { usesPrimaryInstanceSession } from "../appPaths";
 import { type AuthFlowStorageHooks, registerAuthStorageHandlers } from "../authStorage";
 import type { RecordingEditorOptions } from "../recordingEditorNavigation";
-import { setHudRecordingPreparationActive } from "../windows";
+import { cancelPendingEditorHide } from "../windows";
 import { registerAnnouncementHandlers } from "./register/announcements";
 import { registerAssetHandlers } from "./register/assets";
 import { registerCaptionHandlers } from "./register/captions";
@@ -92,11 +92,11 @@ export function registerIpcHandlers(
 	registerExportHandlers();
 	registerGifOptimizationHandlers();
 	registerExportDiagnosticHandlers();
-	registerCaptionHandlers();
+	registerCaptionHandlers(cancelPendingEditorHide);
 	registerCloudShareHandlers();
 	const verifyDesktopCheckout = registerDesktopLicenseHandlers();
 	registerCloudBillingHandlers(verifyDesktopCheckout);
 	registerPreviewProxyHandlers();
-	registerProjectHandlers(() => setHudRecordingPreparationActive(false));
+	registerProjectHandlers(cancelPendingEditorHide);
 	registerSettingsHandlers();
 }

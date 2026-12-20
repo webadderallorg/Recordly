@@ -11,6 +11,9 @@ export function createRecordingHudHandoff() {
 		waitForHud(target: typeof editor) {
 			editor = target;
 		},
+		cancelFor(target: typeof editor) {
+			if (target === editor) editor = null;
+		},
 		complete(readyHud: Pick<BrowserWindow, "isDestroyed" | "isVisible"> | null) {
 			if (!editor || !readyHud || readyHud.isDestroyed() || !readyHud.isVisible()) return;
 			const target = editor;

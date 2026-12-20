@@ -316,9 +316,9 @@ function isRecoverable(error: unknown): boolean {
 	);
 }
 
-function verifySavedSignIn(encrypted: Buffer, plaintext: string) {
+function verifySavedSignIn(encrypted: Buffer, plaintext: string, fresh = true) {
 	try {
-		if (openSavedSignIn(encrypted, true) === plaintext) return;
+		if (openSavedSignIn(encrypted, fresh) === plaintext) return;
 	} catch {
 		// Only expose the failure stage, never the native error or payload.
 	}
@@ -327,7 +327,7 @@ function verifySavedSignIn(encrypted: Buffer, plaintext: string) {
 
 class AuthEncryptionUnavailableError extends Error {}
 
-async function save(next: AuthEntries, encoding: AuthEncoding): Promise<void> {
+async function save(next: AuthEntries, encoding: AuthEncoding, removalOnly = false): Promise<void> {
 	const validated = validateEntries(next);
 	const plaintext = JSON.stringify({ version: 1, entries: validated });
 	let encrypted: Buffer;
@@ -339,7 +339,9 @@ async function save(next: AuthEntries, encoding: AuthEncoding): Promise<void> {
 		}
 		// A running copy may still hold an old key after the bundle or Keychain
 		// item changes. Never publish ciphertext that a fresh launch cannot open.
-		verifySavedSignIn(encrypted, plaintext);
+		// Removing credentials only reuses the key that just authenticated
+		// the file in this transaction. A locked Keychain must not prevent logout.
+		verifySavedSignIn(encrypted, plaintext, !removalOnly);
 	} else {
 		if (!encryptionAvailable())
 			throw new AuthEncryptionUnavailableError(
@@ -509,7 +511,7 @@ export function registerAuthStorageHandlers(
 				const { entries, encoding } = await loadForRead();
 				if (key in entries) {
 					delete entries[key];
-					await save(entries, encoding);
+					await save(entries, encoding, true);
 				}
 				if (completedCallback?.key === key) completedCallback = undefined;
 			});

@@ -386,7 +386,7 @@ async function ensureNamedProjectSaveDoesNotOverwriteDifferentProject(
 	}
 }
 
-export function registerProjectHandlers(onEditorOpen?: () => void) {
+export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebContents) => void) {
 	const relinkingProjects = new Set<string>();
 	// Project handlers expose private recordings, files and media capabilities.
 	// Apply the document boundary to every entry point, including read-only IPC.
@@ -976,7 +976,8 @@ export function registerProjectHandlers(onEditorOpen?: () => void) {
 		},
 	);
 
-	handle("load-project-file", async () => {
+	handle("load-project-file", async (event) => {
+		onEditorOpen?.(event.sender);
 		try {
 			const result = await dialog.showOpenDialog({
 				title: nativeT("openRecordlyProject"),
@@ -996,7 +997,6 @@ export function registerProjectHandlers(onEditorOpen?: () => void) {
 				return { success: false, canceled: true, message: "Open project canceled" };
 			}
 
-			onEditorOpen?.();
 			return await loadProjectFromPath(result.filePaths[0]);
 		} catch (error) {
 			console.error("Failed to load project file:", error);
@@ -1234,10 +1234,10 @@ export function registerProjectHandlers(onEditorOpen?: () => void) {
 		}
 	});
 
-	handle("open-project-file-at-path", async (_, filePath: string, source?: "agent") => {
+	handle("open-project-file-at-path", async (event, filePath: string, source?: "agent") => {
 		try {
 			// A late HUD-ready event must not hide a project opened from Home.
-			if (source !== "agent") onEditorOpen?.();
+			if (source !== "agent") onEditorOpen?.(event.sender);
 			return await loadProjectFromPath(filePath, undefined, source);
 		} catch (error) {
 			console.error("Failed to open project file at path:", error);

@@ -264,6 +264,8 @@ describe("background updates", () => {
 		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
 		await updater.requestUpdateRestart(send);
 		expect(mocks.install).toHaveBeenCalledTimes(2);
+		native.emit("error", new Error("retry failed"));
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
 	});
 	it("prepares Windows updates before asking Recordly to quit", async () => {
 		Object.defineProperty(process, "platform", { value: "win32" });

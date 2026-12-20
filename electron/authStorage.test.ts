@@ -901,6 +901,20 @@ it("recovers a packaged Mac session after a stale Keychain read without restarti
 	expect(await invoke("get", key + "-code-verifier")).toBe("next");
 });
 
+it("can sign out with the authenticated cached key when Keychain locks", async () => {
+	usePackagedMac();
+	const key = "sb-recordlytest-auth-token";
+	await invoke("set", key, "original");
+	await invoke("set", key + "-code-verifier", "pending");
+	const saved = native.key;
+	native.key = null;
+	await invoke("remove", key);
+	native.key = saved;
+	await restartAuthStorage();
+	expect(await invoke("get", key)).toBeNull();
+	expect(await invoke("get", key + "-code-verifier")).toBe("pending");
+});
+
 it("never commits a packaged Mac session with a key that Keychain can no longer supply", async () => {
 	usePackagedMac();
 	const key = "sb-recordlytest-auth-token";

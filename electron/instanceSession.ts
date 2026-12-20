@@ -228,10 +228,12 @@ export function reserveInstanceSession(userDataPath: string, primarySessionPath:
 			throw error;
 		}
 		const owner = { pid: process.pid, started: macStartTime(process.pid) };
+		let reserved = false;
 		const publish = (updating: boolean) => {
 			const temp = ownerPath + ".tmp";
 			writeFileSync(temp, JSON.stringify({ ...owner, updating }), { mode: 0o600 });
 			renameSync(temp, ownerPath);
+			reserved = updating;
 		};
 		try {
 			publish(false);
@@ -246,6 +248,8 @@ export function reserveInstanceSession(userDataPath: string, primarySessionPath:
 			// least one sees the conflict even during a simultaneous startup.
 			beginUpdate() {
 				if (released) return false;
+				// A refused retry does not undo a previously staged native update.
+				if (reserved) return !hasOtherLiveInstance(userDataPath);
 				publish(true);
 				if (!hasOtherLiveInstance(userDataPath)) return true;
 				publish(false);

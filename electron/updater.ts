@@ -108,7 +108,9 @@ let skippedVersion: string | null = null;
 let canInstallUpdate = () => false;
 let macInstallPending = false;
 let closingForUpdate = false;
+let nativeUpdateStaged = false;
 const markUpdateQuit = () => {
+	nativeUpdateStaged = true;
 	closingForUpdate = true;
 };
 
@@ -123,7 +125,7 @@ export function cancelUpdateRestart() {
 function cancelMacInstall() {
 	if (!macInstallPending) return;
 	clearMacInstallAttempt();
-	cancelMacUpdate();
+	if (!nativeUpdateStaged) cancelMacUpdate();
 }
 
 function clearMacInstallAttempt() {
