@@ -588,6 +588,8 @@ jobs:
           npm run smoke:electron-main-cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npx electron-builder --win dir nsis zip --x64 --publish never --config "$env:RECORDLY_BUILDER_CONFIG"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/windows-portable-marker.mjs release/Recordly-windows-x64.zip
 
       - name: Smoke test the extracted Windows x64 ZIP
         shell: pwsh
