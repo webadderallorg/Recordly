@@ -124,7 +124,7 @@ function pickerFixture(editor: BrowserWindow | null = null) {
 			mocks.handlers.get("select-source")!({ sender: win.webContents }, source),
 	};
 }
-it("shows the recording HUD and hides Home until it is reopened", () => {
+it("hands Home off to the recording HUD without hiding it from the IPC handler", () => {
 	const editor = {
 		hide: vi.fn(),
 		show: vi.fn(),
@@ -139,11 +139,12 @@ it("shows the recording HUD and hides Home until it is reopened", () => {
 
 	const showRecordingHud = mocks.handlers.get("show-recording-hud")!;
 	showRecordingHud({ sender: {} });
-	expect(editor.hide).not.toHaveBeenCalled();
+	expect(mocks.setHudRecordingPreparationActive).toHaveBeenLastCalledWith(true, undefined);
 	showRecordingHud({ sender: {} }, { hideEditor: true });
 	expect(hud.show).toHaveBeenCalledTimes(2);
 	expect(hud.focus).toHaveBeenCalledTimes(2);
-	expect(editor.hide).toHaveBeenCalledOnce();
+	expect(mocks.setHudRecordingPreparationActive).toHaveBeenLastCalledWith(true, editor);
+	expect(editor.hide).not.toHaveBeenCalled();
 
 	mocks.handlers.get("show-project-dashboard")!();
 	expect(editor.show).toHaveBeenCalledOnce();

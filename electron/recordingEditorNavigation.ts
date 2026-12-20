@@ -5,6 +5,21 @@ export type RecordingEditorOptions = {
 	canReload: () => boolean;
 };
 
+export function createRecordingHudHandoff() {
+	let editor: Pick<BrowserWindow, "isDestroyed" | "hide"> | null = null;
+	return {
+		waitForHud(target: typeof editor) {
+			editor = target;
+		},
+		complete(readyHud: Pick<BrowserWindow, "isDestroyed" | "isVisible"> | null) {
+			if (!editor || !readyHud || readyHud.isDestroyed() || !readyHud.isVisible()) return;
+			const target = editor;
+			editor = null;
+			if (!target.isDestroyed()) target.hide();
+		},
+	};
+}
+
 export function createRecordingEditorNavigation(
 	createEditor: () => void,
 	{ findEditor, canReload }: RecordingEditorOptions,

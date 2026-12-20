@@ -1,6 +1,9 @@
 import type { BrowserWindow } from "electron";
 import { expect, it, vi } from "vitest";
-import { createRecordingEditorNavigation } from "./recordingEditorNavigation";
+import {
+	createRecordingEditorNavigation,
+	createRecordingHudHandoff,
+} from "./recordingEditorNavigation";
 
 function editorWindow(minimized = false) {
 	return {
@@ -16,6 +19,31 @@ function editorWindow(minimized = false) {
 function editorOptions() {
 	return { findEditor: vi.fn(() => null), canReload: () => true };
 }
+
+it("keeps Home visible until the HUD renderer is ready and its window is visible", () => {
+	const handoff = createRecordingHudHandoff();
+	const editor = { isDestroyed: () => false, hide: vi.fn() };
+	const visible = vi.fn().mockReturnValue(false);
+	const hud = { isDestroyed: () => false, isVisible: visible };
+	handoff.waitForHud(editor);
+	handoff.complete(null);
+	handoff.complete(hud);
+	expect(editor.hide).not.toHaveBeenCalled();
+
+	visible.mockReturnValue(true);
+	handoff.complete(hud);
+	handoff.complete(hud);
+	expect(editor.hide).toHaveBeenCalledOnce();
+});
+
+it("does not hide Home when a cancelled HUD startup signals ready late", () => {
+	const handoff = createRecordingHudHandoff();
+	const editor = { isDestroyed: () => false, hide: vi.fn() };
+	handoff.waitForHud(editor);
+	handoff.waitForHud(null);
+	handoff.complete({ isDestroyed: () => false, isVisible: () => true });
+	expect(editor.hide).not.toHaveBeenCalled();
+});
 
 it("returns a finished HUD recording to its originating editor and consumes the destination", () => {
 	const create = vi.fn();

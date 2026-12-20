@@ -172,5 +172,7 @@
 	"mergeClipsUnavailable": "Birleştirme, eşleşen hız ve ses ayarlarına sahip kesintisiz çekim gerektirir.",
 	"mergeClips": "Klipleri birleştir",
 	"captionStyleClassic": "Klasik",
-	"captionStyleReveal": "Açığa Çıkarma"
+	"captionStyleReveal": "Açığa Çıkarma",
+	"captionStyleSeeMore": "Daha fazla stil gör",
+	"captionStyleShowFewer": "Daha az stil göster"
 }

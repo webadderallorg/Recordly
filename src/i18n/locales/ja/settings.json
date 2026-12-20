@@ -266,8 +266,10 @@
 		"crop": "切り抜き",
 		"settings": "設定",
 		"appearance": "外観",
+		"transitions": "トランジション",
 		"title": "編集ツール"
 	},
+	"transitionsComingSoon": "近日公開",
 	"captions": {
 		"firstDownload": "初回は音声認識モデル {{size}} MB をダウンロードしてから字幕を生成します。",
 		"downloadAndGenerate": "{{size}} MB をダウンロードして字幕を生成",
@@ -356,6 +358,8 @@
 		"video": "動画",
 		"web": "ウェブ",
 		"savedWallpapers": "保存済み",
+		"showMore": "背景をもっと表示",
+		"showFewer": "背景の表示を減らす",
 		"favoriteWallpaper": "{{name}} をお気に入りに登録",
 		"savedWallpapersEmpty": "背景をお気に入りに登録すると、ここに表示されます。",
 		"wallpaperSignIn": "ログインして背景を検索",

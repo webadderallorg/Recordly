@@ -266,8 +266,10 @@
 		"crop": "Cắt",
 		"settings": "Cài đặt",
 		"appearance": "Giao diện",
+		"transitions": "Chuyển cảnh",
 		"title": "Công cụ chỉnh sửa"
 	},
+	"transitionsComingSoon": "Sắp ra mắt",
 	"captions": {
 		"firstDownload": "Lần đầu, ứng dụng tải {{size}} MB dữ liệu nhận dạng giọng nói rồi tạo phụ đề.",
 		"downloadAndGenerate": "Tải {{size}} MB và tạo phụ đề",
@@ -356,6 +358,8 @@
 		"video": "Video",
 		"web": "Web",
 		"savedWallpapers": "Đã lưu",
+		"showMore": "Hiện thêm hình nền",
+		"showFewer": "Hiện ít hình nền hơn",
 		"favoriteWallpaper": "Thêm {{name}} vào mục yêu thích",
 		"savedWallpapersEmpty": "Thêm hình nền vào mục yêu thích để tìm lại ở đây.",
 		"wallpaperSignIn": "Đăng nhập để tìm hình nền",
