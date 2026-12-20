@@ -1,5 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { accessSync, constants, mkdirSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+	accessSync,
+	constants,
+	mkdirSync,
+	rmdirSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 /** Folder name beside a portable copy. Relative, so the USB stick can move. */
@@ -99,29 +107,45 @@ function tryRemoveFile(filePath: string) {
 	}
 }
 
+function ensureDirectory(directory: string) {
+	try {
+		mkdirSync(directory);
+		return true;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+			return mkdirSync(directory, { recursive: true }) !== undefined;
+		}
+		if (!statSync(directory).isDirectory()) throw error;
+		return false;
+	}
+}
+
 function canWriteDirectory(directory: string) {
 	let created = false;
+	let createdSession = false;
 	let probeFile: string | undefined;
+	const sessionDir = portableDataPaths(directory).sessionData;
 	try {
-		try {
-			mkdirSync(directory);
-			created = true;
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-				created = mkdirSync(directory, { recursive: true }) !== undefined;
-			}
-		}
+		created = ensureDirectory(directory);
 		probeFile = path.join(directory, `.write-probe-${randomBytes(8).toString("hex")}`);
 		writeFileSync(probeFile, "", { flag: "wx" });
 		tryRemoveFile(probeFile);
 		probeFile = undefined;
+		createdSession = ensureDirectory(sessionDir);
 		return true;
 	} catch {
 		if (probeFile) {
 			tryRemoveFile(probeFile);
 			probeFile = undefined;
 		}
-		// Only remove an empty folder that this probe created; another launch may have populated it.
+		// Only remove empty folders that this probe created; another launch may have populated them.
+		if (createdSession) {
+			try {
+				rmdirSync(sessionDir);
+			} catch {
+				// Another launch wrote into the folder, or deletion is denied.
+			}
+		}
 		if (created) {
 			try {
 				rmdirSync(directory);

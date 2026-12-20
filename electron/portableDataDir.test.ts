@@ -1,4 +1,13 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -250,6 +259,70 @@ describe("portable data directory (#1469)", () => {
 					portableExecutableDir: portable,
 				}),
 			).toBeNull();
+		} finally {
+			vi.doUnmock("node:fs");
+			vi.resetModules();
+		}
+	});
+
+	it("falls back to AppData when data/session is a regular file or broken symlink", () => {
+		const root = workspace();
+		const portable = path.join(root, "RecordlyPortable");
+		const dataDir = path.join(portable, "data");
+		const sessionPath = path.join(dataDir, "session");
+		mkdirSync(dataDir, { recursive: true });
+		writeFileSync(sessionPath, "not-a-directory");
+		expect(
+			resolvePortableDataDir({
+				platform: "win32",
+				packaged: true,
+				portableExecutableDir: portable,
+			}),
+		).toBeNull();
+		expect(readFileSync(sessionPath, "utf8")).toBe("not-a-directory");
+
+		rmSync(sessionPath);
+		symlinkSync(path.join(root, "missing-target"), sessionPath);
+		expect(
+			resolvePortableDataDir({
+				platform: "win32",
+				packaged: true,
+				portableExecutableDir: portable,
+			}),
+		).toBeNull();
+	});
+
+	it("removes a newly created data folder when creating data/session fails", async () => {
+		const root = workspace();
+		const portable = path.join(root, "RecordlyPortable");
+		const sessionPath = path.join(portable, "data", "session");
+		mkdirSync(portable);
+		vi.resetModules();
+		vi.doMock("node:fs", async (importOriginal) => {
+			const actual = await importOriginal<typeof import("node:fs")>();
+			return {
+				...actual,
+				mkdirSync: (
+					target: Parameters<typeof actual.mkdirSync>[0],
+					options?: Parameters<typeof actual.mkdirSync>[1],
+				) => {
+					if (String(target) === sessionPath) {
+						throw Object.assign(new Error("EACCES: denied"), { code: "EACCES" });
+					}
+					return actual.mkdirSync(target, options);
+				},
+			};
+		});
+		try {
+			const { resolvePortableDataDir: resolveMocked } = await import("./portableDataDir");
+			expect(
+				resolveMocked({
+					platform: "win32",
+					packaged: true,
+					portableExecutableDir: portable,
+				}),
+			).toBeNull();
+			expect(existsSync(path.join(portable, "data"))).toBe(false);
 		} finally {
 			vi.doUnmock("node:fs");
 			vi.resetModules();

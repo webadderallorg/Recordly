@@ -20,7 +20,6 @@ const portableDir = resolvePortableDataDir({
 });
 if (portableDir) {
 	const portable = portableDataPaths(portableDir);
-	mkdirSync(portable.sessionData, { recursive: true });
 	app.setPath("userData", portable.userData);
 	app.setPath("sessionData", portable.sessionData);
 	app.setPath("cache", portable.cache);
