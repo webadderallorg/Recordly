@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 	packagedRelease: { official: false, hasUpdateFeed: true },
 }));
 vi.mock("electron", () => ({
-	autoUpdater: new EventEmitter(),
+	autoUpdater: Object.assign(new EventEmitter(), { checkForUpdates: vi.fn() }),
 	app: { getVersion: () => "1.4.0", isPackaged: true, on: vi.fn(), quit: mocks.quit },
 	BrowserWindow: {},
 	dialog: { showMessageBox: mocks.dialog },
@@ -94,7 +94,11 @@ describe("background updates", () => {
 		const updater = await import("./updater");
 		const { autoUpdater } = await import("electron-updater");
 		autoUpdater.removeAllListeners();
-		(await import("electron")).autoUpdater.removeAllListeners();
+		const { autoUpdater: native } = await import("electron");
+		native.removeAllListeners();
+		vi.mocked(native.checkForUpdates).mockImplementation(() => {
+			native.emit("update-downloaded");
+		});
 		const send = vi.fn(() => true);
 		updater.setupAutoUpdates(() => null, send, mocks.canInstall);
 		return { updater, autoUpdater, send };
@@ -233,6 +237,8 @@ describe("background updates", () => {
 		const { updater, autoUpdater, send } = await setup(false);
 		autoUpdater.emit("update-available", { version: "1.5.0" });
 		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		const { autoUpdater: native } = await import("electron");
+		vi.mocked(native.checkForUpdates).mockImplementationOnce(() => {});
 		mocks.beginMacUpdate.mockReturnValueOnce(false);
 		expect(await updater.requestUpdateRestart(send)).toMatchObject({
 			success: false,
@@ -241,13 +247,34 @@ describe("background updates", () => {
 		expect(mocks.install).not.toHaveBeenCalled();
 		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
 		expect(await updater.requestUpdateRestart(send)).toEqual({ success: true });
-		expect(mocks.install).toHaveBeenCalledOnce();
+		expect(mocks.install).not.toHaveBeenCalled();
 		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
 		autoUpdater.emit("error", new Error("unrelated feed error"));
 		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
-		const { autoUpdater: native } = await import("electron");
 		native.emit("error", new Error("native handoff failed"));
 		expect(mocks.cancelMacUpdate).toHaveBeenCalledOnce();
+		native.emit("update-downloaded");
+		expect(mocks.install).not.toHaveBeenCalled();
+		await updater.requestUpdateRestart(send);
+		expect(mocks.install).toHaveBeenCalledOnce();
+	});
+	it("defers a staged Mac restart when the editor becomes busy during the fetch", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		const { autoUpdater: native } = await import("electron");
+		vi.mocked(native.checkForUpdates).mockImplementationOnce(() => {});
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		await updater.requestUpdateRestart(send);
+		mocks.canInstall.mockReturnValue(false);
+		native.emit("update-downloaded");
+		expect(mocks.install).not.toHaveBeenCalled();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
+		mocks.canInstall.mockReturnValue(true);
+		await updater.requestUpdateRestart(send);
+		expect(native.checkForUpdates).toHaveBeenCalledOnce();
+		expect(mocks.install).toHaveBeenCalledOnce();
 	});
 	it("keeps the staged Mac update reserved while allowing a cancelled quit to retry", async () => {
 		Object.defineProperty(process, "platform", { value: "darwin" });
