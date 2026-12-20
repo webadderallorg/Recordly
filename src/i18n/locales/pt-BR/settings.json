@@ -558,6 +558,8 @@
 		"behavior": "Comportamento do app"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Escurecer outras telas",
+		"dimmingIntensity": "Intensidade do escurecimento",
 		"folderUnavailable": "O local da pasta não está disponível.",
 		"openFolderFailed": "Não foi possível abrir esta pasta.",
 		"appearance": "Aparência",

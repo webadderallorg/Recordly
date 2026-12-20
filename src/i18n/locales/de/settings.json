@@ -558,6 +558,8 @@
 		"behavior": "App-Verhalten"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Andere Bildschirme abdunkeln",
+		"dimmingIntensity": "Stärke der Abdunklung",
 		"folderUnavailable": "Der Ordnerpfad ist nicht verfügbar.",
 		"openFolderFailed": "Dieser Ordner konnte nicht geöffnet werden.",
 		"appearance": "Erscheinungsbild",

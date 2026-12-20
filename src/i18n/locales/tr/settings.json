@@ -558,6 +558,8 @@
 		"behavior": "Uygulama davranışı"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Diğer ekranları karart",
+		"dimmingIntensity": "Karartma düzeyi",
 		"folderUnavailable": "Klasör konumu kullanılamıyor.",
 		"openFolderFailed": "Bu klasör açılamadı.",
 		"appearance": "Görünüm",

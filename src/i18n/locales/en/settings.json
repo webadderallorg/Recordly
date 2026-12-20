@@ -562,6 +562,8 @@
 		"behavior": "App behavior"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Dim other displays",
+		"dimmingIntensity": "Dimming intensity",
 		"folderUnavailable": "Folder location is unavailable.",
 		"openFolderFailed": "Could not open this folder.",
 		"appearance": "Appearance",

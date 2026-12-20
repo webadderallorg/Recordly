@@ -2,9 +2,15 @@ import { createContext, type ReactNode, useContext, useEffect, useState } from "
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { LocalizedError } from "@/components/feedback/LocalizedError";
 import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/contexts/I18nContext";
+import { loadAppSetting, saveAppSetting } from "@/lib/appSettings";
 import { supportsHudCaptureProtection } from "@/lib/hudCaptureProtection";
+import {
+	parseRecordingDisplayDimming,
+	RECORDING_DISPLAY_DIMMING_KEY,
+} from "@/lib/recordingDisplayDimming";
 import { SettingsRow } from "../SettingsRow";
 import { SettingsCategory, type SettingsSection, SettingsSections } from "../SettingsSections";
 import { AgentSettings } from "./AgentSettings";
@@ -23,6 +29,27 @@ export function DashboardSettings({
 	const [directory, setDirectory] = useState("");
 	const [recordings, setRecordings] = useState("");
 	const [hideHud, setHideHud] = useState<boolean>();
+	const [displayDimming, setDisplayDimming] = useState(() =>
+		parseRecordingDisplayDimming(loadAppSetting(RECORDING_DISPLAY_DIMMING_KEY)),
+	);
+	const [intensityPreview, setIntensityPreview] = useState<number>();
+	const dimDisplaysLabel = t("settings.appPreferences.dimOtherDisplays", "Dim other displays");
+	const dimIntensityLabel = t("settings.appPreferences.dimmingIntensity", "Dimming intensity");
+	const updateDisplayDimming = (next: typeof displayDimming) => {
+		setIntensityPreview(undefined);
+		if (saveAppSetting(RECORDING_DISPLAY_DIMMING_KEY, next)) {
+			setDisplayDimming(next);
+			setFeedback(undefined);
+		} else {
+			setFeedback({
+				area: "displayDimming",
+				error: t(
+					"settings.application.updateFailed",
+					"Could not update application preferences. Try again.",
+				),
+			});
+		}
+	};
 	const [captureSupported, setCaptureSupported] = useState(false);
 	const [busy, setBusy] = useState<string>();
 	const [feedback, setFeedback] = useState<{ area: string; error?: string; message?: string }>();
@@ -212,6 +239,40 @@ export function DashboardSettings({
 					{settingsContent}
 				</SettingsCategory>
 				<SettingsCategory category="recording">
+					<div className="settings-group">
+						<SettingsRow title={dimDisplaysLabel} descriptionInline>
+							<Switch
+								aria-label={dimDisplaysLabel}
+								checked={displayDimming.enabled}
+								onCheckedChange={(enabled) =>
+									updateDisplayDimming({ ...displayDimming, enabled })
+								}
+							/>
+						</SettingsRow>
+						{displayDimming.enabled && (
+							<SettingsRow title={dimIntensityLabel} descriptionInline>
+								<div className="flex items-center gap-3">
+									<Slider
+										aria-label={dimIntensityLabel}
+										className="w-28"
+										min={1}
+										max={100}
+										value={[intensityPreview ?? displayDimming.intensity]}
+										onValueChange={([intensity]) =>
+											setIntensityPreview(intensity)
+										}
+										onValueCommit={([intensity]) =>
+											updateDisplayDimming({ ...displayDimming, intensity })
+										}
+									/>
+									<span className="w-9 text-right text-xs tabular-nums">
+										{intensityPreview ?? displayDimming.intensity}%
+									</span>
+								</div>
+							</SettingsRow>
+						)}
+						{status("displayDimming")}
+					</div>
 					{captureSupported && (
 						<div className="settings-group">
 							<SettingsRow

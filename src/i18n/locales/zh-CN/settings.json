@@ -558,6 +558,8 @@
 		"behavior": "应用行为"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "调暗其他显示器",
+		"dimmingIntensity": "调暗强度",
 		"folderUnavailable": "无法获取文件夹位置。",
 		"openFolderFailed": "无法打开此文件夹。",
 		"appearance": "外观",
