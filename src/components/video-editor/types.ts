@@ -258,7 +258,6 @@ export type EditorEffectSection =
 	| "crop"
 	| "extensions"
 	| "clip"
-	| "transitions"
 	| "audio"
 	| `ext:${string}`;
 
@@ -311,8 +310,8 @@ export const DEFAULT_CURSOR_MOTION_BLUR = 0.6;
 export const DEFAULT_CURSOR_CLICK_BOUNCE = 1.5;
 export const DEFAULT_CURSOR_CLICK_BOUNCE_DURATION = 230;
 export const DEFAULT_CURSOR_SWAY = 0.4;
-/** 0 keeps the cursor's on-screen size fixed through zooms; 1 magnifies it with the camera. */
-export const DEFAULT_CURSOR_ZOOM_SCALING = 0;
+/** Full zoom scaling is 0% on the editor's inverse "Keep cursor size constant" slider. */
+export const DEFAULT_CURSOR_ZOOM_SCALING = 1;
 export const DEFAULT_ZOOM_SMOOTHNESS = 0.5;
 export const DEFAULT_ZOOM_MOTION_BLUR = 0.35;
 export interface ZoomMotionBlurTuning {

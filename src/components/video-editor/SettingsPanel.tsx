@@ -229,12 +229,6 @@ export function SettingsPanel(input: SettingsPanelProps) {
 				);
 			case "audio":
 				return <AudioSettings {...pickSettingsProps(props, audioSettingsKeys)} />;
-			case "transitions":
-				return (
-					<p className="py-8 text-center text-sm text-muted-foreground">
-						{tSettings("transitionsComingSoon", "Coming Soon")}
-					</p>
-				);
 			case "caption":
 				return (
 					<CaptionItemSettings {...pickSettingsProps(props, captionItemSettingsKeys)} />

@@ -248,10 +248,8 @@
 		"crop": "裁剪",
 		"settings": "设置",
 		"appearance": "外观",
-		"transitions": "转场",
 		"title": "编辑工具"
 	},
-	"transitionsComingSoon": "即将推出",
 	"captions": {
 		"firstDownload": "首次使用会下载 {{size}} MB 的语音文件，然后自动生成字幕。",
 		"downloadAndGenerate": "下载 {{size}} MB 并生成字幕",

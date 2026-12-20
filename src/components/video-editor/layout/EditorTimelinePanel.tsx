@@ -44,7 +44,6 @@ type Props = {
 	normalizedCursorTelemetry: ReturnType<typeof useTimelineState>["cursorTelemetry"];
 	currentTime: number;
 	handleSelectAnnotation: (id: string | null) => void;
-	onOpenTransitions: () => void;
 	onDuplicateSelectedRegion: () => void;
 	onCopySelectedRegion: () => boolean;
 	onPasteCopiedRegion: () => boolean;
@@ -138,7 +137,6 @@ export function EditorTimelinePanel(props: Props) {
 				onClipMerge={clipCommands.handleClipMerge}
 				canMergeClips={clipCommands.canMergeClips}
 				onClipDelete={clipCommands.handleClipDelete}
-				onOpenTransitions={props.onOpenTransitions}
 				onClipSpanChange={clipCommands.handleClipSpanChange}
 				selectedClipId={timeline.selectedClipId}
 				onSelectClip={clipCommands.handleSelectClip}

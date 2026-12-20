@@ -248,10 +248,8 @@
 		"crop": "Recadrage",
 		"settings": "Paramètres",
 		"appearance": "Apparence",
-		"transitions": "Transitions",
 		"title": "Outils de montage"
 	},
-	"transitionsComingSoon": "Bientôt disponible",
 	"captions": {
 		"firstDownload": "La première utilisation télécharge {{size}} Mo de fichiers vocaux, puis génère les sous-titres.",
 		"downloadAndGenerate": "Télécharger {{size}} Mo et générer les sous-titres",

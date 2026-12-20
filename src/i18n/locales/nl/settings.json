@@ -248,10 +248,8 @@
 		"crop": "Bijsnijden",
 		"settings": "Instellingen",
 		"appearance": "Weergave",
-		"transitions": "Overgangen",
 		"title": "Bewerkingsgereedschap"
 	},
-	"transitionsComingSoon": "Binnenkort beschikbaar",
 	"captions": {
 		"firstDownload": "Bij het eerste gebruik wordt {{size}} MB aan spraakbestanden gedownload en daarna worden ondertitels gegenereerd.",
 		"downloadAndGenerate": "{{size}} MB downloaden en ondertitels genereren",

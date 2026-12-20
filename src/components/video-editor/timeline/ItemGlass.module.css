@@ -326,61 +326,6 @@
 	visibility: visible;
 }
 
-.clipSeam {
-	position: absolute;
-	top: 50%;
-	z-index: 21;
-	display: grid;
-	place-items: center;
-	transform: translateY(-50%);
-	pointer-events: none;
-}
-
-.clipSeamButton {
-	display: grid;
-	height: 18px;
-	place-items: center;
-	padding: 0;
-	border: 1px solid var(--border);
-	border-radius: 5px;
-	corner-shape: squircle;
-	background: transparent;
-	color: var(--muted-foreground);
-	pointer-events: auto;
-	cursor: pointer;
-	transition:
-		color var(--ui-pointer),
-		border-color var(--ui-pointer),
-		scale var(--ui-pointer);
-}
-
-.clipSeamButton svg {
-	width: 10px;
-	height: 10px;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 1.5;
-	stroke-linejoin: round;
-}
-
-@media (hover: hover) and (pointer: fine) {
-	.clipSeamButton:hover {
-		color: var(--accent);
-		border-color: var(--accent);
-	}
-}
-
-@media (prefers-reduced-motion: no-preference) {
-	.clipSeamButton:active:not(:focus-visible) {
-		scale: 0.94;
-	}
-}
-
-.clipSeamButton:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
-}
-
 .zoomEndCap.clipHandle {
 	opacity: 1;
 }

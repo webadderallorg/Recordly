@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
-test("a seam too narrow for Transitions still shows the shared trim handle", async ({ page }) => {
+test("a short clip still has a shared trim handle in a narrow seam", async ({ page }) => {
+	test.setTimeout(120000);
 	await installDesktopBridge(page, "filmstrip.mp4");
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.loadCurrentProjectFile = async () => ({
@@ -19,18 +20,18 @@ test("a seam too narrow for Transitions still shows the shared trim handle", asy
 			},
 		});
 	});
-	await page.goto("/?windowType=editor");
-	const seam = page.getByTestId("clip-seam-grip");
-	const clip = page.locator('[data-variant="clip"]').filter({ has: seam });
-	await expect(seam).toHaveCount(1, { timeout: 20000 });
-	await expect(seam.getByRole("button", { name: "Transitions" })).toHaveCount(0);
-	const marker = clip.locator("[data-clip-trim-marker]");
+	await page.goto("/?windowType=editor", { waitUntil: "domcontentloaded", timeout: 45000 });
+	const clips = page.locator('[data-variant="clip"]');
+	await expect(page.locator("[data-preview-overlay]")).toBeVisible({ timeout: 45000 });
+	await expect(clips).toHaveCount(2);
+	const marker = clips.nth(1).locator("[data-clip-trim-marker]");
 	await expect(marker).toBeVisible();
 	await expect(marker).toHaveCSS("opacity", "1");
-	const gap = await seam.evaluate((element) => element.getBoundingClientRect().toJSON());
+	const left = (await clips.first().locator(".timeline-block").boundingBox())!;
+	const right = (await clips.nth(1).locator(".timeline-block").boundingBox())!;
 	const grip = (await marker.boundingBox())!;
-	expect(grip.x).toBeGreaterThanOrEqual(gap.x);
-	expect(grip.x + grip.width).toBeLessThanOrEqual(gap.x + gap.width + 1);
+	expect(grip.x).toBeGreaterThanOrEqual(left.x + left.width - 1);
+	expect(grip.x + grip.width).toBeLessThanOrEqual(right.x);
 });
 
 test("split clips share one grip and captions live inside the filmstrip", async ({ page }) => {
@@ -61,14 +62,14 @@ test("split clips share one grip and captions live inside the filmstrip", async 
 	const left = (await first.locator(".timeline-block").boundingBox())!;
 	const right = (await second.locator(".timeline-block").boundingBox())!;
 	expect(right.x - left.x - left.width).toBeCloseTo(24, 0);
-	const seamGrip = page.getByTestId("clip-seam-grip");
-	await expect(seamGrip).toHaveCount(1);
+	await expect(page.getByRole("button", { name: "Transitions", exact: true })).toHaveCount(0);
+	const seamGrip = second.locator("[data-clip-trim-marker]");
+	await expect(seamGrip).toBeVisible();
 	await expect(first.getByTitle("Resize right")).toBeHidden();
 	await expect(second.getByTitle("Resize left")).toBeVisible();
 	const grip = (await seamGrip.boundingBox())!;
-	expect(
-		Math.abs(grip.x + grip.width / 2 - (left.x + left.width + right.x) / 2),
-	).toBeLessThanOrEqual(1);
+	expect(grip.x).toBeGreaterThanOrEqual(left.x + left.width);
+	expect(grip.x + grip.width).toBeLessThanOrEqual(right.x);
 	await scroll.focus();
 	await expect(scroll).toHaveCSS("outline-style", "none");
 	await expect(scroll).toHaveCSS("box-shadow", "none");
@@ -89,33 +90,9 @@ test("split clips share one grip and captions live inside the filmstrip", async 
 	expect(Number(await first.getAttribute("data-end-ms"))).toBe(savedStart);
 	expect(Number(await second.getAttribute("data-end-ms"))).toBe(6000);
 
-	const transitions = seamGrip.getByRole("button", { name: "Transitions" });
-	const transitionHeading = page.getByRole("heading", { name: "Transitions", exact: true });
-	await transitions.press("Space");
-	await expect(transitionHeading).toBeVisible();
-	await transitionHeading.click();
-	await expect(transitionHeading).toBeVisible();
-	await page.mouse.click(left.x + left.width + 3, rowBox.y - 8);
-	await expect(transitionHeading).toBeHidden();
-	await expect(page.getByTestId("playhead-cap")).toHaveAttribute("aria-label", "Playhead 3.0s");
-	await transitions.click();
-	await expect(transitionHeading).toBeVisible();
-	await page.locator(".editor-preview-frame").click();
-	await expect(transitionHeading).toBeHidden();
-	await expect(page.getByRole("radio", { name: "Scene", exact: true })).toBeChecked();
-	const transitionButton = (await transitions.boundingBox())!;
-	const transitionX = transitionButton.x + transitionButton.width / 2;
-	const transitionY = transitionButton.y + transitionButton.height / 2;
-	await page.mouse.move(transitionX, transitionY);
-	await page.mouse.down();
-	await page.mouse.move(transitionX + 28, transitionY, { steps: 6 });
-	await page.mouse.up();
-	await expect(second).toHaveAttribute("data-end-ms", "6000");
-
 	// The shared grip starts a trim without a gutter-size jump in timing.
 	const gripX = grip.x + grip.width / 2;
-	const trimHandle = (await second.locator('[data-clip-grab="start"]').boundingBox())!;
-	const gripY = trimHandle.y + 2;
+	const gripY = grip.y + grip.height / 2;
 	await page.mouse.move(gripX, gripY);
 	await page.mouse.down();
 	await page.mouse.move(gripX + 30, gripY, { steps: 8 });

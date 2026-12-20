@@ -60,7 +60,6 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 	onDismissAutoZooms,
 	onSelectZoom,
 	onSelectClip,
-	onOpenTransitions,
 	onSelectAnnotation,
 	onSelectAudio,
 	onSelectCaption,
@@ -428,7 +427,6 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 							selectedClipIds?.includes(item.id) ?? item.id === selectedClipId
 						}
 						onSelectId={onSelectClip}
-						onOpenTransitions={onOpenTransitions}
 						variant="clip"
 						playheadMsRef={playheadMsRef}
 						displaySpan={item.displaySpan}

@@ -35,7 +35,6 @@ export default function TimelineCanvas({
 	captionQuickAddEnabled,
 	onSelectZoom,
 	onSelectClip,
-	onOpenTransitions,
 	onSelectAnnotation,
 	onSelectAudio,
 	onSelectCaption,
@@ -342,7 +341,6 @@ export default function TimelineCanvas({
 					selectedCaptionId={selectedCaptionId}
 					onSelectZoom={onSelectZoom}
 					onSelectClip={onSelectClip}
-					onOpenTransitions={onOpenTransitions}
 					onSelectAnnotation={onSelectAnnotation}
 					onSelectAudio={onSelectAudio}
 					onSelectCaption={onSelectCaption}

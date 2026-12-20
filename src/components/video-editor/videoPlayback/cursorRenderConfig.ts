@@ -16,6 +16,7 @@ import {
 	DEFAULT_CURSOR_CLICK_EFFECT_SCALE,
 	DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS,
 	DEFAULT_CURSOR_STYLE,
+	DEFAULT_CURSOR_ZOOM_SCALING,
 } from "../types";
 import { type CursorIdleHideSettings, DEFAULT_CURSOR_IDLE_HIDE } from "./cursorIdleVisibility";
 import { type CursorSpringTuning, getCursorSpringConfig } from "./motionSmoothing";
@@ -181,7 +182,7 @@ export const DEFAULT_CURSOR_CONFIG: CursorRenderConfig = {
 	clickEffectOpacity: DEFAULT_CURSOR_CLICK_EFFECT_OPACITY,
 	clickEffectDurationMs: DEFAULT_CURSOR_CLICK_EFFECT_DURATION_MS,
 	sway: 0,
-	zoomScaling: 0,
+	zoomScaling: DEFAULT_CURSOR_ZOOM_SCALING,
 	style: DEFAULT_CURSOR_STYLE,
 };
 

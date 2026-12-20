@@ -248,10 +248,8 @@
 		"crop": "Ritaglio",
 		"settings": "Impostazioni",
 		"appearance": "Aspetto",
-		"transitions": "Transizioni",
 		"title": "Strumenti di modifica"
 	},
-	"transitionsComingSoon": "Disponibile a breve",
 	"captions": {
 		"firstDownload": "Al primo utilizzo vengono scaricati {{size}} MB di file vocali, poi vengono generati i sottotitoli.",
 		"downloadAndGenerate": "Scarica {{size}} MB e genera sottotitoli",

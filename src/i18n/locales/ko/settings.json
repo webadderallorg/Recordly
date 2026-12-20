@@ -248,10 +248,8 @@
 		"crop": "자르기",
 		"settings": "설정",
 		"appearance": "모양",
-		"transitions": "전환",
 		"title": "편집 도구"
 	},
-	"transitionsComingSoon": "곧 제공 예정",
 	"captions": {
 		"firstDownload": "처음 사용하면 {{size}} MB의 음성 파일을 다운로드한 후 자막을 생성합니다.",
 		"downloadAndGenerate": "{{size}}MB 다운로드 및 자막 생성",

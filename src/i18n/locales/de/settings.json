@@ -248,10 +248,8 @@
 		"crop": "Zuschneiden",
 		"settings": "Einstellungen",
 		"appearance": "Erscheinungsbild",
-		"transitions": "Übergänge",
 		"title": "Bearbeitungswerkzeuge"
 	},
-	"transitionsComingSoon": "Demnächst verfügbar",
 	"captions": {
 		"firstDownload": "Bei der ersten Nutzung werden {{size}} MB Sprachdateien heruntergeladen und dann Untertitel erstellt.",
 		"downloadAndGenerate": "{{size}} MB herunterladen und Untertitel erstellen",
