@@ -11,6 +11,10 @@ import {
 	startGrowingShareUpload,
 } from "./growingShareUpload";
 
+vi.mock("./cloudInstallation", () => ({
+	cloudInstallationHeaders: () => ({ "x-recordly-installation": "installation-id" }),
+}));
+
 const json = (body: unknown) => new Response(JSON.stringify(body));
 const endpoint = "http://localhost:8787/api/upload";
 const ticket = {
@@ -177,6 +181,11 @@ describe("growing share upload orchestration", () => {
 		expect(remote.paths).toEqual(["/api/upload", "/api/delete/abc123"]);
 		const calls = vi.mocked(fetch).mock.calls;
 		expect(calls[1][1]?.method).toBe("DELETE");
+		for (const [, init] of calls)
+			expect(init?.headers).toMatchObject({
+				authorization: "Bearer secret-token",
+				"x-recordly-installation": "installation-id",
+			});
 	});
 
 	it("aborts multipart and deletes the reservation when cancelled while waiting for export bytes", async () => {

@@ -140,6 +140,4 @@ Recordly 供个人免费使用。
 
 本项目由 Young Yu Chen 创建。你可以通过 youngchen3442@gmail.com 联系我。如果你在使用应用时遇到问题，请发邮件至 support@recordly.dev。
 
-本项目最初是从 OpenScreen 分叉而来的（约 10%）。需要说明的是，你看到的自动缩放和其他所有视觉效果均由 Recordly 开发。
-
 Recordly 采用 AGPL-3.0 许可证。使用官方下载的应用需要商业许可证，自行在本地构建的开发版则可按需使用。
