@@ -141,6 +141,4 @@ Recordly is free for personal use.
 
 This project was created by Young Yu Chen. You can contact me at youngchen3442@gmail.com. If it's about an app issue or similar, please email support@recordly.dev
 
-This project started as a fork of Openscreen (~10%). It should be noted that auto-zooms and all the other visual effects you see are by Recordly.
-
 Recordly is licensed under AGPL-3.0. You'll need to have a commercial license for the official app downloads, but you're free to use local dev builds however you see fit.
