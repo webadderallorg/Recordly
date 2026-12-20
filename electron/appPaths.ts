@@ -6,8 +6,27 @@ import {
 	reserveInstanceSession,
 	shareSafeStorageKeyWhenReady,
 } from "./instanceSession";
+import { portableDataPaths, resolvePortableDataDir } from "./portableDataDir";
 
-if (process.env["VITE_DEV_SERVER_URL"]) {
+// Must run before Chromium starts. A later setPath still leaves an empty
+// AppData folder behind and keeps cookies, cache, and crash dumps there.
+const portableDir = resolvePortableDataDir({
+	portableExecutableDir: process.env.PORTABLE_EXECUTABLE_DIR,
+	executablePath: process.execPath,
+	platform: process.platform,
+	packaged: app.isPackaged,
+	windowsStore: process.windowsStore,
+	devServer: Boolean(process.env.VITE_DEV_SERVER_URL),
+});
+if (portableDir) {
+	const portable = portableDataPaths(portableDir);
+	mkdirSync(portable.sessionData, { recursive: true });
+	app.setPath("userData", portable.userData);
+	app.setPath("sessionData", portable.sessionData);
+	app.setPath("cache", portable.cache);
+	app.setPath("logs", portable.logs);
+	app.setPath("crashDumps", portable.crashDumps);
+} else if (process.env.VITE_DEV_SERVER_URL) {
 	const devUserDataPath = path.join(app.getPath("appData"), "Recordly-dev");
 	mkdirSync(path.join(devUserDataPath, "session"), { recursive: true });
 	app.setPath("userData", devUserDataPath);
