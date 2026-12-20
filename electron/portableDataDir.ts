@@ -107,54 +107,69 @@ function tryRemoveFile(filePath: string) {
 	}
 }
 
-function ensureDirectory(directory: string) {
+function tryRemoveEmptyDir(directory: string) {
 	try {
-		mkdirSync(directory);
-		return true;
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-			return mkdirSync(directory, { recursive: true }) !== undefined;
-		}
-		if (!statSync(directory).isDirectory()) throw error;
-		return false;
+		rmdirSync(directory);
+	} catch {
+		// Another launch wrote into the folder, or deletion is denied.
 	}
 }
 
+function ensureDirectory(directory: string, created: string[]) {
+	const target = path.resolve(directory);
+	try {
+		mkdirSync(target);
+		created.push(target);
+		return;
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "EEXIST") {
+			if (!statSync(target).isDirectory()) throw error;
+			return;
+		}
+		if (code !== "ENOENT") throw error;
+		const parent = path.dirname(target);
+		if (parent === target) throw error;
+		ensureDirectory(parent, created);
+		try {
+			mkdirSync(target);
+			created.push(target);
+		} catch (retryError) {
+			if ((retryError as NodeJS.ErrnoException).code === "EEXIST") {
+				if (!statSync(target).isDirectory()) throw retryError;
+				return;
+			}
+			throw retryError;
+		}
+	}
+}
+
+function probeWritableDirectory(directory: string) {
+	const probeFile = path.join(directory, `.write-probe-${randomBytes(8).toString("hex")}`);
+	try {
+		writeFileSync(probeFile, "", { flag: "wx" });
+	} catch (error) {
+		tryRemoveFile(probeFile);
+		throw error;
+	}
+	tryRemoveFile(probeFile);
+}
+
 function canWriteDirectory(directory: string) {
-	let created = false;
-	let createdSession = false;
-	let probeFile: string | undefined;
+	const created: string[] = [];
 	const sessionDir = portableDataPaths(directory).sessionData;
 	try {
-		created = ensureDirectory(directory);
-		probeFile = path.join(directory, `.write-probe-${randomBytes(8).toString("hex")}`);
-		writeFileSync(probeFile, "", { flag: "wx" });
-		tryRemoveFile(probeFile);
-		probeFile = undefined;
-		createdSession = ensureDirectory(sessionDir);
+		ensureDirectory(directory, created);
+		probeWritableDirectory(directory);
+		ensureDirectory(sessionDir, created);
+		probeWritableDirectory(sessionDir);
 		return true;
 	} catch {
-		if (probeFile) {
-			tryRemoveFile(probeFile);
-			probeFile = undefined;
-		}
-		// Only remove empty folders that this probe created; another launch may have populated them.
-		if (createdSession) {
-			try {
-				rmdirSync(sessionDir);
-			} catch {
-				// Another launch wrote into the folder, or deletion is denied.
-			}
-		}
-		if (created) {
-			try {
-				rmdirSync(directory);
-			} catch {
-				// Another launch wrote into the folder, or deletion is denied.
-			}
+		// Only remove empty folders that this probe created, deepest first;
+		// another launch may have populated them.
+		for (let i = created.length - 1; i >= 0; i--) {
+			tryRemoveEmptyDir(created[i]);
 		}
 		return false;
-	} finally {
-		if (probeFile) tryRemoveFile(probeFile);
 	}
 }

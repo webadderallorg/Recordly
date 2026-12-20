@@ -265,7 +265,7 @@ describe("portable data directory (#1469)", () => {
 		}
 	});
 
-	it("falls back to AppData when data/session is a regular file or broken symlink", () => {
+	it("falls back to AppData when data/session is a regular file", () => {
 		const root = workspace();
 		const portable = path.join(root, "RecordlyPortable");
 		const dataDir = path.join(portable, "data");
@@ -280,9 +280,24 @@ describe("portable data directory (#1469)", () => {
 			}),
 		).toBeNull();
 		expect(readFileSync(sessionPath, "utf8")).toBe("not-a-directory");
+	});
 
-		rmSync(sessionPath);
-		symlinkSync(path.join(root, "missing-target"), sessionPath);
+	it("falls back to AppData when data/session is a broken symlink", (ctx) => {
+		const root = workspace();
+		const portable = path.join(root, "RecordlyPortable");
+		const dataDir = path.join(portable, "data");
+		const sessionPath = path.join(dataDir, "session");
+		mkdirSync(dataDir, { recursive: true });
+		try {
+			symlinkSync(path.join(root, "missing-target"), sessionPath);
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (process.platform === "win32" && (code === "EPERM" || code === "EACCES")) {
+				ctx.skip();
+				return;
+			}
+			throw error;
+		}
 		expect(
 			resolvePortableDataDir({
 				platform: "win32",
@@ -290,6 +305,78 @@ describe("portable data directory (#1469)", () => {
 				portableExecutableDir: portable,
 			}),
 		).toBeNull();
+	});
+
+	it("removes empty ancestor folders created when the launch folder is missing and probe fails", async () => {
+		const root = workspace();
+		const missingParent = path.join(root, "missing-parent");
+		const portable = path.join(missingParent, "RecordlyPortable");
+		vi.resetModules();
+		vi.doMock("node:fs", async (importOriginal) => {
+			const actual = await importOriginal<typeof import("node:fs")>();
+			return {
+				...actual,
+				writeFileSync: () => {
+					throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+				},
+			};
+		});
+		try {
+			const { resolvePortableDataDir: resolveMocked } = await import("./portableDataDir");
+			expect(
+				resolveMocked({
+					platform: "win32",
+					packaged: true,
+					portableExecutableDir: portable,
+				}),
+			).toBeNull();
+			expect(existsSync(path.join(portable, "data"))).toBe(false);
+			expect(existsSync(portable)).toBe(false);
+			expect(existsSync(missingParent)).toBe(false);
+		} finally {
+			vi.doUnmock("node:fs");
+			vi.resetModules();
+		}
+	});
+
+	it("falls back to AppData when data is writable but data/session is unwritable", async () => {
+		const root = workspace();
+		const portable = path.join(root, "RecordlyPortable");
+		const sessionDir = path.join(portable, "data", "session");
+		mkdirSync(sessionDir, { recursive: true });
+		vi.resetModules();
+		vi.doMock("node:fs", async (importOriginal) => {
+			const actual = await importOriginal<typeof import("node:fs")>();
+			return {
+				...actual,
+				writeFileSync: (
+					target: Parameters<typeof actual.writeFileSync>[0],
+					data: Parameters<typeof actual.writeFileSync>[1],
+					options?: Parameters<typeof actual.writeFileSync>[2],
+				) => {
+					if (path.dirname(String(target)) === sessionDir) {
+						throw Object.assign(new Error("EACCES: session denied"), {
+							code: "EACCES",
+						});
+					}
+					return actual.writeFileSync(target, data, options);
+				},
+			};
+		});
+		try {
+			const { resolvePortableDataDir: resolveMocked } = await import("./portableDataDir");
+			expect(
+				resolveMocked({
+					platform: "win32",
+					packaged: true,
+					portableExecutableDir: portable,
+				}),
+			).toBeNull();
+			expect(existsSync(sessionDir)).toBe(true);
+		} finally {
+			vi.doUnmock("node:fs");
+			vi.resetModules();
+		}
 	});
 
 	it("removes a newly created data folder when creating data/session fails", async () => {
@@ -353,7 +440,7 @@ describe("portable data directory (#1469)", () => {
 					portableExecutableDir: portable,
 				}),
 			).toBe(path.join(portable, "data"));
-			expect(rmSyncMock).toHaveBeenCalledTimes(1);
+			expect(rmSyncMock).toHaveBeenCalledTimes(2);
 		} finally {
 			vi.doUnmock("node:fs");
 			vi.resetModules();

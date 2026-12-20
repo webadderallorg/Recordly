@@ -22,7 +22,10 @@ if (portableDir) {
 	const portable = portableDataPaths(portableDir);
 	app.setPath("userData", portable.userData);
 	app.setPath("sessionData", portable.sessionData);
-	app.setPath("cache", portable.cache);
+	// On Windows, Electron aliases "cache" to base::DIR_ROAMING_APP_DATA, which
+	// also backs "appData". Override "userCache" so app.getPath("appData") keeps
+	// pointing at the real roaming AppData folder.
+	app.setPath("userCache", portable.cache);
 	app.setPath("logs", portable.logs);
 	app.setPath("crashDumps", portable.crashDumps);
 } else if (process.env.VITE_DEV_SERVER_URL) {
