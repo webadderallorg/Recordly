@@ -276,6 +276,35 @@ describe("background updates", () => {
 		expect(native.checkForUpdates).toHaveBeenCalledOnce();
 		expect(mocks.install).toHaveBeenCalledOnce();
 	});
+	it("rechecks peers at native completion and stages a new version after a skip", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		const { autoUpdater: native } = await import("electron");
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		mocks.beginMacUpdate.mockReturnValueOnce(true).mockReturnValueOnce(false);
+		await updater.requestUpdateRestart(send);
+		expect(mocks.install).not.toHaveBeenCalled();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		updater.skipAvailableUpdateVersion(send);
+		autoUpdater.emit("update-downloaded", { version: "1.6.0" });
+		vi.mocked(native.checkForUpdates).mockImplementationOnce(() => {});
+		await updater.requestUpdateRestart(send);
+		expect(native.checkForUpdates).toHaveBeenCalledTimes(2);
+		expect(mocks.install).not.toHaveBeenCalled();
+		native.emit("update-downloaded");
+		expect(mocks.install).toHaveBeenCalledOnce();
+	});
+	it("does not restart for a version skipped during native staging", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		const { autoUpdater: native } = await import("electron");
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		vi.mocked(native.checkForUpdates).mockImplementationOnce(() => {});
+		await updater.requestUpdateRestart(send);
+		updater.skipAvailableUpdateVersion(send);
+		native.emit("update-downloaded");
+		expect(mocks.install).not.toHaveBeenCalled();
+	});
 	it("keeps the staged Mac update reserved while allowing a cancelled quit to retry", async () => {
 		Object.defineProperty(process, "platform", { value: "darwin" });
 		const { updater, autoUpdater, send } = await setup(false);
