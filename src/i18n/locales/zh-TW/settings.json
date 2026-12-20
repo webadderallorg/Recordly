@@ -248,10 +248,8 @@
 		"crop": "裁切",
 		"settings": "設定",
 		"appearance": "外觀",
-		"transitions": "轉場",
 		"title": "編輯工具"
 	},
-	"transitionsComingSoon": "即將推出",
 	"captions": {
 		"firstDownload": "首次使用會下載 {{size}} MB 的語音檔案，然後自動產生字幕。",
 		"downloadAndGenerate": "下載 {{size}} MB 並產生字幕",

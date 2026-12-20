@@ -37,7 +37,6 @@ import glassStyles from "./ItemGlass.module.css";
 interface ItemProps {
 	clipPresentation?: ClipPresentation[];
 	sharedLeftGrip?: boolean;
-	onOpenTransitions?: () => void;
 	sharedRightGrip?: boolean;
 	displaySpan?: Span;
 	embedded?: boolean;
@@ -71,8 +70,6 @@ interface ItemProps {
 /** Width of the zone around a clip edge that starts a trim, half inside and half outside. */
 const MAX_CLIP_GRAB_RADIUS_PX = 16;
 const MIN_ITEM_PX = 6;
-const TRANSITION_BUTTON_WIDTH_PX = 16;
-const TRANSITION_BUTTON_CLEARANCE_PX = 3;
 /** How close a dragged clip edge has to come to the playhead to snap to it. It covers
  * the 9 px between a clip grip and its edge, so a grip dropped on the playhead snaps. */
 const PLAYHEAD_SNAP_PX = 14;
@@ -91,7 +88,6 @@ export default function Item({
 	clipPresentation: suppliedPresentation,
 	id,
 	sharedLeftGrip = false,
-	onOpenTransitions,
 	sharedRightGrip = false,
 	embedded = false,
 	videoPath,
@@ -325,10 +321,7 @@ export default function Item({
 		sharedLeftGrip ? Math.min(sharedGapPx, sharedGapPx / 2 + 2) : 9,
 	);
 	const clipStartGrabPx = sharedLeftGrip ? clipStartGripPx : clipGrabRadiusPx;
-	const hasTransitionButton =
-		sharedGapPx >= TRANSITION_BUTTON_WIDTH_PX + TRANSITION_BUTTON_CLEARANCE_PX * 2;
-	const showStartTrimMarker =
-		!sharedLeftGrip || (clipStartGripPx > 0 && (!onOpenTransitions || !hasTransitionButton));
+	const showStartTrimMarker = !sharedLeftGrip || clipStartGripPx > 0;
 	const { setNodeRef, attributes, listeners, itemStyle, itemContentStyle } = useItem({
 		id,
 		// Keep the measured layout fixed during pickup. Moving it as part of a
@@ -433,8 +426,6 @@ export default function Item({
 
 	const handleSelect = (event: React.PointerEvent) => {
 		if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith("Mac"))) return;
-		if (event.target instanceof Element && event.target.closest("button[data-transition-seam]"))
-			return;
 		onSelect?.();
 		onSelectId?.(id, event.shiftKey);
 	};
@@ -520,37 +511,6 @@ export default function Item({
 							span={span}
 							sourceSpan={sourceSpan ?? span}
 						/>
-					)}
-					{isClip && sharedLeftGrip && (
-						<span
-							className={glassStyles.clipSeam}
-							style={{
-								[clipStartSide]: `calc(-${sharedGapPx}px - var(--clip-border-width))`,
-								width: sharedGapPx,
-							}}
-							data-testid="clip-seam-grip"
-						>
-							{onOpenTransitions && hasTransitionButton && (
-								<button
-									type="button"
-									className={glassStyles.clipSeamButton}
-									style={{ width: TRANSITION_BUTTON_WIDTH_PX }}
-									data-transition-seam=""
-									data-retain-space=""
-									aria-label={tSettings("sections.transitions", "Transitions")}
-									onPointerDown={(event) => event.stopPropagation()}
-									onKeyDown={(event) => event.stopPropagation()}
-									onClick={(event) => {
-										event.stopPropagation();
-										onOpenTransitions();
-									}}
-								>
-									<svg viewBox="0 0 16 16" focusable="false" aria-hidden="true">
-										<path d="M2 4 6.5 8 2 12zm12 0-4.5 4 4.5 4z" />
-									</svg>
-								</button>
-							)}
-						</span>
 					)}
 					{(!isClip || showStartTrimMarker) && (
 						<div

@@ -306,8 +306,8 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 		expect(skipReasons({ cursorZoomScaling: 1 })).toContain(
 			"native-cursor-zoom-scaling-mismatch",
 		);
+		expect(skipReasons({})).toContain("native-cursor-zoom-scaling-mismatch");
 		for (const override of [
-			{},
 			{ cursorZoomScaling: 0 },
 			{ cursorZoomScaling: 0.5, showCursor: false },
 			{ cursorZoomScaling: 0.5, zoomRegions: [] },

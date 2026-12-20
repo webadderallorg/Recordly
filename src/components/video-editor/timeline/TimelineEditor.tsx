@@ -91,7 +91,6 @@ export interface TimelineEditorProps {
 	onClipDelete?: (id: string) => void;
 	selectedClipId?: string | null;
 	onSelectClip?: (id: string | null) => void;
-	onOpenTransitions?: () => void;
 	annotationRegions?: AnnotationRegion[];
 	onAnnotationAdded?: (
 		span: Span,
@@ -183,7 +182,6 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			onClipDelete,
 			selectedClipId,
 			onSelectClip,
-			onOpenTransitions,
 			annotationRegions = [],
 			onAnnotationAdded,
 			onAnnotationSpanChange,
@@ -505,7 +503,6 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			if (event.defaultPrevented || isDragging || isMenuTextTarget(event.target)) return;
 			const target = event.target;
 			if (!(target instanceof Element) || !event.currentTarget.contains(target)) return;
-			if (target.closest("button[data-transition-seam]")) return;
 			const element = target.closest<HTMLElement>("[data-timeline-item-id]");
 			const item = timelineItems.find(({ id }) => id === element?.dataset.timelineItemId);
 			switch (item?.variant) {
@@ -875,7 +872,6 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 							captionQuickAddEnabled={captionQuickAddEnabled}
 							onSelectZoom={handleSelectZoom}
 							onSelectClip={selectClip}
-							onOpenTransitions={onOpenTransitions}
 							onSelectAnnotation={handleSelectAnnotation}
 							onSelectAudio={handleSelectAudio}
 							onSelectCaption={handleSelectCaption}

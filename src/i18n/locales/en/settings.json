@@ -270,10 +270,8 @@
 		"crop": "Crop",
 		"settings": "Settings",
 		"appearance": "Appearance",
-		"transitions": "Transitions",
 		"title": "Editor tools"
 	},
-	"transitionsComingSoon": "Coming Soon",
 	"captions": {
 		"firstDownload": "First use downloads {{size}} MB of speech files, then generates captions.",
 		"downloadAndGenerate": "Download {{size}} MB & generate captions",

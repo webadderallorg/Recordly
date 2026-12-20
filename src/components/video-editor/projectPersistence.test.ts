@@ -147,13 +147,13 @@ describe("normalizeProjectEditor", () => {
 		expect(normalizeProjectEditor({ shadowIntensity: 0.8 }).shadowIntensity).toBe(0.8);
 	});
 
-	it("defaults new projects to a constant-size cursor and preserves saved zoom scaling", () => {
-		expect(normalizeProjectEditor({}).cursorZoomScaling).toBe(0);
+	it("defaults new projects to scaling the cursor with zoom and preserves saved zoom scaling", () => {
+		expect(normalizeProjectEditor({}).cursorZoomScaling).toBe(1);
 		expect(normalizeProjectEditor({ cursorZoomScaling: 0.5 }).cursorZoomScaling).toBe(0.5);
 		expect(normalizeProjectEditor({ cursorZoomScaling: 1 }).cursorZoomScaling).toBe(1);
 		expect(normalizeProjectEditor({ cursorZoomScaling: -2 }).cursorZoomScaling).toBe(0);
 		expect(normalizeProjectEditor({ cursorZoomScaling: 9 }).cursorZoomScaling).toBe(1);
-		expect(normalizeProjectEditor({ cursorZoomScaling: Number.NaN }).cursorZoomScaling).toBe(0);
+		expect(normalizeProjectEditor({ cursorZoomScaling: Number.NaN }).cursorZoomScaling).toBe(1);
 		const editor = normalizeProjectEditor({ cursorZoomScaling: 0.25 });
 		expect(normalizeProjectEditor(JSON.parse(JSON.stringify(editor))).cursorZoomScaling).toBe(
 			0.25,

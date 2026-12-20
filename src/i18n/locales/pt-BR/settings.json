@@ -248,10 +248,8 @@
 		"crop": "Corte",
 		"settings": "Configurações",
 		"appearance": "Aparência",
-		"transitions": "Transições",
 		"title": "Ferramentas de edição"
 	},
-	"transitionsComingSoon": "Em breve",
 	"captions": {
 		"firstDownload": "No primeiro uso, são baixados {{size}} MB de arquivos de voz e, em seguida, as legendas são geradas.",
 		"downloadAndGenerate": "Baixar {{size}} MB e gerar legendas",

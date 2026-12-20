@@ -495,19 +495,7 @@ export function EditorShell(props: Props) {
 				}
 				className="h-screen overflow-hidden bg-editor-bg"
 			>
-				<div
-					className="flex h-screen flex-col overflow-hidden bg-editor-bg text-foreground selection:bg-accent/20"
-					onClickCapture={(event) => {
-						const { target, currentTarget } = event;
-						if (
-							ui.activeEffectSection === "transitions" &&
-							target instanceof Element &&
-							currentTarget.contains(target) &&
-							!target.closest(".editor-inspector, [data-transition-seam]")
-						)
-							ui.setActiveEffectSection("scene");
-					}}
-				>
+				<div className="flex h-screen flex-col overflow-hidden bg-editor-bg text-foreground selection:bg-accent/20">
 					<EditorHeader
 						t={t}
 						headerLeftControlsPaddingClass={headerLeftControlsPaddingClass}
@@ -696,7 +684,6 @@ export function EditorShell(props: Props) {
 								audio={audio}
 								zoomCommands={zoomCommands}
 								clipCommands={clipCommands}
-								onOpenTransitions={() => selectInspectorSection("transitions")}
 								audioCommands={audioCommands}
 								captionCommands={captionCommands}
 								annotationCommands={annotationCommands}

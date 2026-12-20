@@ -266,10 +266,8 @@
 		"crop": "Kırpma",
 		"settings": "Ayarlar",
 		"appearance": "Görünüm",
-		"transitions": "Geçişler",
 		"title": "Düzenleyici araçları"
 	},
-	"transitionsComingSoon": "Çok yakında",
 	"captions": {
 		"firstDownload": "İlk kullanım {{size}} MB boyutundaki konuşma dosyalarını indirir, ardından altyazılar oluşturur.",
 		"downloadAndGenerate": "{{size}} MB indir ve altyazı oluştur",

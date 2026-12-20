@@ -1,6 +1,7 @@
 import {
 	DEFAULT_CURSOR_CLICK_BOUNCE,
 	DEFAULT_CURSOR_CLICK_BOUNCE_DURATION,
+	DEFAULT_CURSOR_ZOOM_SCALING,
 	hasCustomButtonClickEffects,
 } from "@/components/video-editor/types";
 import {
@@ -210,7 +211,9 @@ export function getNativeStaticLayoutSkipReasons(
 		hasZoomRegions &&
 		session.config.showCursor === true &&
 		(session.config.cursorTelemetry?.length ?? 0) > 0 &&
-		normalizeCursorZoomScaling(session.config.cursorZoomScaling ?? 0) > 0
+		normalizeCursorZoomScaling(
+			session.config.cursorZoomScaling ?? DEFAULT_CURSOR_ZOOM_SCALING,
+		) > 0
 	) {
 		// Native compositors draw the cursor at a constant on-screen size. Keep
 		// exports where the cursor grows with zoom on the shared renderer.
