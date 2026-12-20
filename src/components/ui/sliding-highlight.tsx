@@ -4,23 +4,56 @@ import { springTiming, UI_SPRING_DURATION, uiSpringEasing } from "@/lib/uiSpring
 import { cn } from "@/lib/utils";
 import "./sliding-highlight.css";
 
-function offsetWithin(item: HTMLElement, group: HTMLElement) {
-	let x = 0;
-	let y = 0;
-	for (let node: HTMLElement | null = item; node && node !== group; ) {
-		x += node.offsetLeft;
-		y += node.offsetTop;
-		node = node.offsetParent as HTMLElement | null;
-	}
-	for (
-		let parent = item.parentElement;
-		parent && parent !== group;
-		parent = parent.parentElement
-	) {
-		x -= parent.scrollLeft;
-		y -= parent.scrollTop;
-	}
-	return { x, y };
+function borderBoxSize(element: HTMLElement, style: CSSStyleDeclaration) {
+	const px = (value: string) => Number.parseFloat(value) || 0;
+	const width = Number.parseFloat(style.width);
+	const height = Number.parseFloat(style.height);
+	const contentBox = style.boxSizing !== "border-box";
+	return {
+		width: Number.isNaN(width)
+			? element.offsetWidth
+			: width +
+				(contentBox
+					? px(style.paddingLeft) +
+						px(style.paddingRight) +
+						px(style.borderLeftWidth) +
+						px(style.borderRightWidth)
+					: 0),
+		height: Number.isNaN(height)
+			? element.offsetHeight
+			: height +
+				(contentBox
+					? px(style.paddingTop) +
+						px(style.paddingBottom) +
+						px(style.borderTopWidth) +
+						px(style.borderBottomWidth)
+					: 0),
+	};
+}
+
+function boundsWithin(item: HTMLElement, style: CSSStyleDeclaration, group: HTMLElement) {
+	const box = item.getBoundingClientRect();
+	if (!box.width || !box.height) return;
+	const container = group.getBoundingClientRect();
+	const groupSize = borderBoxSize(group, getComputedStyle(group));
+	const scaleX = container.width / groupSize.width || 1;
+	const scaleY = container.height / groupSize.height || 1;
+	const { width, height } = borderBoxSize(item, style);
+	// Keep the highlight at layout size when a press scales its control.
+	return {
+		x:
+			(box.left + box.width / 2 - container.left) / scaleX -
+			width / 2 -
+			group.clientLeft +
+			group.scrollLeft,
+		y:
+			(box.top + box.height / 2 - container.top) / scaleY -
+			height / 2 -
+			group.clientTop +
+			group.scrollTop,
+		width,
+		height,
+	};
 }
 
 const selected =
@@ -30,7 +63,6 @@ const boxedControl =
 const POINTER_MOTION_WINDOW = 100;
 const HOVER_ENTRY_TRAVEL = 24;
 const HIGHLIGHT_SCALE = 0.94;
-const PREVIEW_GUTTER = HOVER_ENTRY_TRAVEL * 2;
 const HOVER_ENTRY_OPACITY = 0.7;
 const HOVER_ENTRY_MAX_VELOCITY = 12;
 
@@ -78,6 +110,8 @@ type Indicator = {
 	element: HTMLSpanElement;
 	previous?: HTMLElement;
 	destination?: string;
+	width?: number;
+	height?: number;
 	entry?: { offset: Vector; easing: string };
 	animation?: Animation;
 };
@@ -115,6 +149,7 @@ export function SlidingHighlight({
 		const main: Indicator = { element: highlight };
 		const preview: Indicator | undefined =
 			previewSelection && previewRef.current ? { element: previewRef.current } : undefined;
+		const previewLayer = preview?.element.parentElement;
 		const cutout = cutoutRef.current;
 		let cutoutAnimation: Animation | undefined;
 		const clearCutout = () => {
@@ -124,6 +159,10 @@ export function SlidingHighlight({
 		const animateHover = document.documentElement.dataset.platform === "macos";
 		const unsubscribe =
 			animateHover && (!selection || preview) ? subscribeToPointerMotion() : undefined;
+		const keepPreviewInBounds = (position: Vector, width: number, height: number) => ({
+			x: Math.max(0, Math.min(position.x, group.clientWidth - width)),
+			y: Math.max(0, Math.min(position.y, group.clientHeight - height)),
+		});
 
 		const pull = (indicator: Indicator, value: string) => {
 			if (indicator.element.style.translate === value) return;
@@ -149,7 +188,9 @@ export function SlidingHighlight({
 					pull(indicator, "");
 					return;
 				}
-				pull(indicator, pointerOffset(target, event));
+				const bounds =
+					indicator === preview ? previewLayer?.getBoundingClientRect() : undefined;
+				pull(indicator, pointerOffset(target, event, bounds));
 			};
 			follow(main);
 			if (preview) follow(preview);
@@ -242,11 +283,20 @@ export function SlidingHighlight({
 								y: (velocity.y * HOVER_ENTRY_TRAVEL) / speed,
 							}
 						: (entry?.offset ?? still);
-					const end = new DOMMatrixReadOnly(transform)
+					const endMatrix = new DOMMatrixReadOnly(transform)
 						.translate(offset.x, offset.y)
-						.translate(element.offsetWidth * inset, element.offsetHeight * inset)
-						.scale(HIGHLIGHT_SCALE)
-						.toString();
+						.translate((indicator.width ?? 0) * inset, (indicator.height ?? 0) * inset)
+						.scale(HIGHLIGHT_SCALE);
+					if (indicator === preview) {
+						const end = keepPreviewInBounds(
+							{ x: endMatrix.e, y: endMatrix.f },
+							(indicator.width ?? 0) * endMatrix.a,
+							(indicator.height ?? 0) * endMatrix.d,
+						);
+						endMatrix.e = end.x;
+						endMatrix.f = end.y;
+					}
+					const end = endMatrix.toString();
 					const timing: KeyframeAnimationOptions = {
 						duration: entry ? UI_SPRING_DURATION : 150,
 						easing: entry?.easing ?? enterEasing,
@@ -273,12 +323,16 @@ export function SlidingHighlight({
 				return;
 			}
 
-			const { x, y } = offsetWithin(target, group);
-			const width = target.offsetWidth;
-			const height = target.offsetHeight;
-			if (!width || !height) return;
+			const targetStyle = getComputedStyle(target);
+			const bounds = boundsWithin(target, targetStyle, group);
+			if (!bounds) {
+				place(indicator, undefined, false);
+				return;
+			}
+			const { x, y, width, height } = bounds;
 			const transform = `translate(${x}px, ${y}px)`;
-			const nextDestination = `${transform} ${width} ${height}`;
+			const cornerShape = targetStyle.getPropertyValue("corner-shape");
+			const nextDestination = `${transform} ${width} ${height} ${targetStyle.borderRadius} ${cornerShape}`;
 			const wasVisible = element.hasAttribute("data-visible");
 			if (!wasVisible || target !== previous || nextDestination !== indicator.destination) {
 				const style = getComputedStyle(element);
@@ -313,7 +367,7 @@ export function SlidingHighlight({
 					const { a, d, e, f } = new DOMMatrixReadOnly(style.transform);
 					from = {
 						opacity,
-						transform: `translate(${e}px, ${f}px) scale(${(element.offsetWidth * a) / width}, ${(element.offsetHeight * d) / height})`,
+						transform: `translate(${e}px, ${f}px) scale(${((indicator.width ?? width) * a) / width}, ${((indicator.height ?? height) * d) / height})`,
 					};
 					displacement = { x: x - e, y: y - f };
 				} else if (enter && changed && wasVisible && !springToHover) {
@@ -324,9 +378,15 @@ export function SlidingHighlight({
 					const inset = (1 - scale) / 2;
 					const speed = Math.hypot(impulse.x, impulse.y);
 					const travel = speed ? HOVER_ENTRY_TRAVEL / speed : 0;
-					const startX = x + width * inset - impulse.x * travel;
 					const lift = springToHover && !speed ? HOVER_ENTRY_TRAVEL / 2 : 0;
-					const startY = y + height * inset - impulse.y * travel + lift;
+					const start = {
+						x: x + width * inset - impulse.x * travel,
+						y: y + height * inset - impulse.y * travel + lift,
+					};
+					const { x: startX, y: startY } =
+						indicator === preview
+							? keepPreviewInBounds(start, width * scale, height * scale)
+							: start;
 					from = {
 						opacity: springToHover ? HOVER_ENTRY_OPACITY : 0,
 						transform: `translate(${startX}px, ${startY}px) scale(${scale})`,
@@ -352,8 +412,8 @@ export function SlidingHighlight({
 				element.style.width = `${width}px`;
 				element.style.height = `${height}px`;
 				element.style.transform = transform;
-				const targetStyle = getComputedStyle(target);
 				element.style.borderRadius = targetStyle.borderRadius;
+				element.style.setProperty("corner-shape", cornerShape);
 				element.setAttribute("data-visible", "");
 				const timing =
 					slide && displacement
@@ -397,11 +457,17 @@ export function SlidingHighlight({
 				}
 				indicator.previous = target;
 				indicator.destination = nextDestination;
+				indicator.width = width;
+				indicator.height = height;
 			}
 		};
 
+		const size = new ResizeObserver(() => refresh(false));
+		let measured = new Set<HTMLElement>();
 		const refresh = (animate: boolean) => {
-			const controls = Array.from(group.querySelectorAll<HTMLElement>(items));
+			const controls = Array.from(group.querySelectorAll<HTMLElement>(items)).filter(
+				(control) => control.closest(".sliding-highlight-group") === group,
+			);
 			const current = selection
 				? controls.find((control) => control.matches(selected))
 				: undefined;
@@ -416,6 +482,14 @@ export function SlidingHighlight({
 					? available.find((control) => control.matches('[data-hovered="true"]'))
 					: undefined) ??
 				available.find((control) => control.matches('[aria-expanded="true"]'));
+			const targets = new Set([current, active].filter((target) => target !== undefined));
+			for (const target of measured) {
+				if (!targets.has(target)) size.unobserve(target);
+			}
+			for (const target of targets) {
+				if (!measured.has(target)) size.observe(target, { box: "border-box" });
+			}
+			measured = targets;
 			place(main, selection ? current : active, animate);
 			if (!preview) return;
 			// Once the pointer reaches the selected control, retire the gray layer
@@ -453,7 +527,6 @@ export function SlidingHighlight({
 			characterData: true,
 			subtree: true,
 		});
-		const size = new ResizeObserver(update);
 		size.observe(group);
 		const handleMotionChange = () => {
 			center();
@@ -507,25 +580,17 @@ export function SlidingHighlight({
 							height="1"
 							style={{ maskType: "alpha" }}
 						>
-							<g transform={`translate(${PREVIEW_GUTTER} ${PREVIEW_GUTTER})`}>
-								<rect className="sliding-highlight-cutout" ref={cutoutRef} />
-							</g>
+							<rect className="sliding-highlight-cutout" ref={cutoutRef} />
 						</mask>
 					</svg>
 					<span
 						aria-hidden="true"
 						className="sliding-highlight-preview-layer"
 						style={{
-							inset: -PREVIEW_GUTTER,
 							maskImage: `linear-gradient(black, black), url("#${maskId}")`,
 						}}
 					>
-						<span
-							ref={previewRef}
-							className="sliding-highlight"
-							style={{ left: PREVIEW_GUTTER, top: PREVIEW_GUTTER }}
-							data-preview
-						/>
+						<span ref={previewRef} className="sliding-highlight" data-preview />
 					</span>
 				</>
 			)}

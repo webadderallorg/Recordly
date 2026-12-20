@@ -290,6 +290,13 @@
 	}
 }
 
+/* Keyboard focus can land on the scroll area, a marker, or the playhead. */
+.timeline-scroll:is(:focus-visible, :has(:focus-visible)) .timeline-ruler {
+	opacity: 1;
+	translate: none;
+	transition: none;
+}
+
 .editor-workspace {
 	container: editor-preview / inline-size;
 }
@@ -329,18 +336,6 @@
 	background: var(--foreground);
 	transform: translate(-50%, -50%);
 }
-.editor-playback-resolution {
-	align-items: center;
-	height: 28px;
-	min-height: 28px;
-	padding-block: 0;
-	padding-inline: 7px 22px;
-}
-.editor-playback-resolution .select__indicator {
-	inset-inline-end: 6px;
-	width: 12px;
-	height: 12px;
-}
 @container editor-preview (max-width: 760px) {
 	.editor-playback {
 		grid-template-columns: max-content minmax(max-content, 1fr) max-content;
@@ -359,19 +354,20 @@
 		gap: 4px;
 		padding-inline: 8px;
 	}
-	.editor-playback button:not(.editor-playback-resolution) {
+	.editor-playback button {
 		width: 28px;
 		min-width: 28px;
 		height: 28px;
+	}
+	.editor-playback .editor-playback-redact {
+		width: auto;
+		padding-inline: 8px;
 	}
 	.editor-playback-tools {
 		gap: 2px;
 	}
 	.editor-playback-volume {
 		gap: 0;
-	}
-	.editor-playback-resolution {
-		max-width: 56px;
 	}
 	.editor-playback-center > div {
 		gap: 2px;
@@ -481,6 +477,10 @@
 .zoom-icon {
 	inline-size: clamp(0px, calc(100cqi - 12px), 14px);
 	block-size: auto;
+	scale: 1;
+}
+[data-timeline-row-expanded="false"] .zoom-icon {
+	scale: calc(11 / 14);
 }
 
 /* Reveal more metadata as space opens up, with an inline layout for short rows. */
@@ -504,9 +504,25 @@
 		display: inline-flex;
 	}
 }
-@container timeline-zoom (width <= 110px) or (height <= 39px) {
+@container timeline-zoom (width <= 110px) {
 	.zoom-details {
 		font-size: 11px;
+	}
+}
+@container timeline-zoom (width > 110px) {
+	.zoom-value,
+	.zoom-mode > :is(svg, span) {
+		scale: 1;
+	}
+	[data-timeline-row-expanded="false"] :is(.zoom-value, .zoom-mode > :is(svg, span)) {
+		scale: calc(11 / 14);
+	}
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+	.zoom-icon,
+	.zoom-value,
+	.zoom-mode > :is(svg, span) {
+		transition: scale var(--ui-spring);
 	}
 }
 

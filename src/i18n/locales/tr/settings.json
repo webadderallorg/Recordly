@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Önizleme proxy tanılaması",
+		"notRun": "Henüz proxy hazırlanmadı",
+		"original": "Orijinal video kullanılıyor",
+		"preparing": "Önizleme hazırlanıyor",
+		"canceled": "Hazırlama iptal edildi"
+	},
 	"updates": {
 		"changeVersion": "Sürümü değiştir",
 		"versionInstallHint": "Sürümleri değiştirmek için bir sürüm indirin ve ardından yükleyicisini açın.",
@@ -349,6 +356,8 @@
 		"video": "Video",
 		"web": "Web",
 		"savedWallpapers": "Kaydedilenler",
+		"showMore": "Daha fazla arka plan göster",
+		"showFewer": "Daha az arka plan göster",
 		"favoriteWallpaper": "{{name}} duvar kâğıdını favorilere ekle",
 		"savedWallpapersEmpty": "Burada bulmak için bir duvar kâğıdını favorilerinize ekleyin.",
 		"wallpaperSignIn": "Arka plan aramak için oturum açın",

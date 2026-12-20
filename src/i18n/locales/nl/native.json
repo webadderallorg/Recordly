@@ -96,6 +96,8 @@
 	"zoom": "Vergroten",
 	"front": "Alles naar voren",
 	"close": "Sluiten",
+	"retrySignInAfterUpdate": "Recordly wordt bijgewerkt. Probeer opnieuw in te loggen zodra de update is voltooid.",
+	"closeOtherInstances": "Sluit andere exemplaren van Recordly en probeer opnieuw bij te werken.",
 	"restartBlocked": "Rond de opname of export af en sla je project op voordat je opnieuw opstart om bij te werken.",
 	"downloadUpdate": "Update downloaden",
 	"locateProjectRecording": "Oorspronkelijke opname zoeken",

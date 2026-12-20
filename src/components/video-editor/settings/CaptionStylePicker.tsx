@@ -1,9 +1,10 @@
 import { useReducedMotion } from "motion/react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useScopedT } from "@/contexts/I18nContext";
 import { getAssetPath, getRenderableAssetUrl } from "@/lib/assetPath";
 import { getSquircleCssRadius } from "@/lib/geometry/squircle";
+import { springTiming } from "@/lib/uiSpring";
 import { getCaptionFontFamily } from "../captionFonts";
 import { prepareCaptionLayout } from "../captionLayout";
 import {
@@ -187,10 +188,27 @@ export function CaptionStylePicker({
 }) {
 	const te = useScopedT("editing");
 	const optionsId = useId();
+	const optionsRef = useRef<HTMLDivElement>(null);
+	const startHeight = useRef<number | null>(null);
 	const [expanded, setExpanded] = useState(false);
 	const [hovered, setHovered] = useState<AutoCaptionStyle | null>(null);
 	const [focused, setFocused] = useState<AutoCaptionStyle | null>(null);
 	const [background, setBackground] = useState<string>();
+	useLayoutEffect(() => {
+		const list = optionsRef.current;
+		const from = startHeight.current;
+		startHeight.current = null;
+		if (!list) return;
+		if (!expanded) list.scrollTop = 0;
+		if (from === null) return;
+		const to = list.getBoundingClientRect().height;
+		if (from === to) return;
+		const animation = list.animate(
+			[{ height: `${from}px` }, { height: `${to}px` }],
+			springTiming,
+		);
+		return () => animation.cancel();
+	}, [expanded]);
 	useEffect(() => {
 		let active = true;
 		void getAssetPath("wallpapers/macos-hello-black.jpg")
@@ -213,6 +231,7 @@ export function CaptionStylePicker({
 		<div className={styles.picker}>
 			<div
 				id={optionsId}
+				ref={optionsRef}
 				role="group"
 				aria-label={te("captionStyle", "Caption style")}
 				className={styles.options}
@@ -259,7 +278,13 @@ export function CaptionStylePicker({
 				aria-expanded={expanded}
 				aria-controls={optionsId}
 				className="mt-1 h-7 w-full text-xs text-foreground/75"
-				onPress={() => {
+				onPress={(event) => {
+					const pointer = ["mouse", "touch", "pen"].includes(event.pointerType);
+					// Read the visible height before any previous transition is cancelled.
+					startHeight.current =
+						pointer && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+							? (optionsRef.current?.getBoundingClientRect().height ?? null)
+							: null;
 					setHovered(null);
 					setFocused(null);
 					setExpanded((previous) => !previous);

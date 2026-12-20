@@ -86,20 +86,14 @@ for (const width of [1440, 1060, 800]) {
 				})),
 			});
 			window.electronAPI.getCurrentUpdateToastPayload = async () => null;
-			window.electronAPI.loadCurrentProjectFile = async () => ({ success: false });
-			window.electronAPI.getCurrentRecordingSession = async () => ({
-				success: false,
-				session: null,
-			});
-			window.electronAPI.getCurrentVideoPath = async () => {
-				await new Promise<void>((resolve) => {
-					window.addEventListener("test-release-home-frame", () => resolve(), {
-						once: true,
-					});
-					document.documentElement.dataset.homeFrameHeld = "true";
-				});
-				return { success: false, path: null };
-			};
+		});
+		let releaseHomeModule!: () => void;
+		const pausedHomeModule = new Promise<void>((resolve) => {
+			releaseHomeModule = resolve;
+		});
+		await page.route("**/components/video-editor/dashboard/HomeWindow.tsx*", async (route) => {
+			await pausedHomeModule;
+			await route.continue();
 		});
 		await page.route("**/src/main.tsx*", (route) => route.abort());
 		await page.goto("/?windowType=editor&startupView=home");
@@ -113,8 +107,9 @@ for (const width of [1440, 1060, 800]) {
 			lastCard: await page.locator(".boot-home-grid > div").last().boundingBox(),
 		};
 		await page.unroute("**/src/main.tsx*");
-		await page.reload();
-		await expect(page.locator("html")).toHaveAttribute("data-home-frame-held", "true");
+		await page.reload({ waitUntil: "domcontentloaded" });
+		await expect(page.getByRole("status", { name: "Loading home", exact: true })).toBeVisible();
+		await expect(page.locator(".boot-home")).toHaveCount(0);
 		const skeleton = {
 			header: await page.locator(".app-frame-header").boundingBox(),
 			sidebar: await page.locator("[data-loading-home-sidebar]").boundingBox(),
@@ -130,7 +125,7 @@ for (const width of [1440, 1060, 800]) {
 				.last()
 				.boundingBox(),
 		};
-		await page.evaluate(() => window.dispatchEvent(new Event("test-release-home-frame")));
+		releaseHomeModule();
 		const dashboard = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 		await expect(dashboard).toBeVisible();
 		await expect(dashboard.locator("main ul > li")).toHaveCount(4);

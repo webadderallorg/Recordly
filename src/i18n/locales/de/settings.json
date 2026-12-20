@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Vorschau-Proxy-Diagnose",
+		"notRun": "Noch kein Proxy vorbereitet",
+		"original": "Originalvideo wird verwendet",
+		"preparing": "Vorschau wird vorbereitet",
+		"canceled": "Vorbereitung abgebrochen"
+	},
 	"zoom": {
 		"level": "Zoomstufe",
 		"selectRegion": "Zoombereich zum Anpassen auswählen",
@@ -331,6 +338,8 @@
 		"video": "Video",
 		"web": "Web",
 		"savedWallpapers": "Gespeichert",
+		"showMore": "Mehr Hintergründe anzeigen",
+		"showFewer": "Weniger Hintergründe anzeigen",
 		"favoriteWallpaper": "{{name}} zu Favoriten hinzufügen",
 		"savedWallpapersEmpty": "Markiere einen Hintergrund als Favorit, um ihn hier wiederzufinden.",
 		"wallpaperSignIn": "Anmelden, um Hintergründe zu suchen",

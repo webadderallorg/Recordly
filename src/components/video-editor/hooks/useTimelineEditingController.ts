@@ -198,10 +198,7 @@ export function useTimelineEditingController(input: Input) {
 	});
 	const annotationCommands = useAnnotationRegionCommands({
 		onSelectAnnotation: handleSelectAnnotation,
-		setAnnotationRegions: timeline.setAnnotationRegions,
-		selectedAnnotationId: timeline.selectedAnnotationId,
-		setSelectedAnnotationId: timeline.setSelectedAnnotationId,
-		setSelectedZoomId: timeline.setSelectedZoomId,
+		dispatchAnnotation: timeline.dispatchAnnotation,
 		nextAnnotationIdRef: input.nextAnnotationIdRef,
 		nextAnnotationZIndexRef: input.nextAnnotationZIndexRef,
 	});
@@ -246,14 +243,7 @@ export function useTimelineEditingController(input: Input) {
 		} else if (copied.kind === "annotation") {
 			const span = placeSpanAfter(copied.region, totalMs);
 			if (span) {
-				const region = {
-					...copied.region,
-					...span,
-					id: `annotation-${input.nextAnnotationIdRef.current++}`,
-					zIndex: input.nextAnnotationZIndexRef.current++,
-				};
-				timeline.setAnnotationRegions((current) => [...current, region]);
-				handleSelectAnnotation(region.id);
+				const region = annotationCommands.duplicateAnnotation(copied.region, span);
 				return { kind: "annotation", region };
 			}
 		} else {

@@ -20,7 +20,7 @@ import { hasCompletedOnboarding } from "../src/shared/onboarding";
 import { isDemoSession } from "./agentDemo";
 import { activateFromDesktopIcon } from "./appActivation";
 import { createAppLinkRelay, findActivationLink, shouldForwardPlainLaunch } from "./appLinkRelay";
-import { initializeInstanceSession, RECORDINGS_DIR } from "./appPaths";
+import { initializeInstanceSession, RECORDINGS_DIR, usesPrimaryInstanceSession } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
 import { createAuthCallbackController } from "./authCallback";
 import { showCursor } from "./cursorHider";
@@ -49,6 +49,7 @@ import {
 	registerIpcHandlers,
 } from "./ipc/handlers";
 import { prewarmMonitorHandles } from "./ipc/monitorResolver";
+import { pruneOrphanProjectThumbnails } from "./ipc/project/manager";
 import { recordingFocus } from "./ipc/recording/focus";
 import { clearRecordingTrashUndo } from "./ipc/recording/library";
 import { setRecordingZoomShortcutActive } from "./ipc/recording/zoomShortcut";
@@ -78,6 +79,7 @@ import { createSaveBeforeCloseController } from "./saveBeforeClose";
 import { isTrustedRenderer } from "./trustedRenderer";
 import { getUpdatePresentation } from "./updatePresentation";
 import {
+	cancelUpdateRestart,
 	checkForAppUpdates,
 	checkForUpdatesFromMenu,
 	deferUpdateReminder,
@@ -128,7 +130,7 @@ const IS_SMOKE_EXPORT = process.env.RECORDLY_SMOKE_EXPORT === "1";
 let startupWindowsReady = false;
 let firstRunIntroStarted = false;
 let devOnboardingShown = false;
-initializeInstanceSession();
+const deferForUpdate = initializeInstanceSession();
 
 function ignoreBrokenConsolePipe(stream: NodeJS.WritableStream | undefined) {
 	stream?.on("error", (error: NodeJS.ErrnoException) => {
@@ -1269,6 +1271,7 @@ function createEditorWindowWrapper(inactive = false, background = false) {
 		},
 		close: closeAfterSave,
 		cancel: () => {
+			cancelUpdateRestart();
 			isAppQuitting = false;
 		},
 	});
@@ -1306,7 +1309,6 @@ function createSourceSelectorWindowWrapper() {
 app.on("before-quit", () => {
 	recordingFocus.stop();
 	isAppQuitting = true;
-	authCallbacks.close();
 	void clearRecordingTrashUndo().catch((error) =>
 		console.warn("Could not clear recording undo cache", error),
 	);
@@ -1316,8 +1318,9 @@ app.on("before-quit", () => {
 });
 
 // "quit" cannot be cancelled (unlike before-quit, which an unsaved editor can
-// cancel), so the activation relay stays available until the app really exits.
+// cancel), so both relays stay available until the app really exits.
 app.on("quit", () => {
+	authCallbacks.close();
 	void appLinks.close();
 });
 
@@ -1391,9 +1394,12 @@ app.whenReady().then(async () => {
 	}
 	const routedStartupAuth = await authCallbacks.routeStartup(startupAuthCallback);
 	if (isAppQuitting) return;
-	if (routedStartupAuth === "forwarded") {
-		// A separate protocol launcher exits only after the exact existing owner
-		// accepted the callback into its private in-memory queue.
+	if (routedStartupAuth === "forwarded" || deferForUpdate) {
+		// An undelivered browser return cannot outlive this launcher. Give
+		// recovery guidance without opening a session in the updating bundle.
+		if (routedStartupAuth === "local" || routedStartupAuth === "unavailable") {
+			dialog.showMessageBoxSync({ type: "info", message: nativeT("retrySignInAfterUpdate") });
+		}
 		app.quit();
 		return;
 	}
@@ -1577,6 +1583,10 @@ app.whenReady().then(async () => {
 	}
 
 	createWindow();
+	// Older builds may have trashed projects without knowing about their WebP cache.
+	// Keep disk maintenance off the Home critical path, even with multiple instances.
+	if (usesPrimaryInstanceSession())
+		setTimeout(() => void pruneOrphanProjectThumbnails(), 5000).unref();
 	setupAutoUpdates(getUpdateDialogWindow, sendUpdateToastToWindows, canRestartForUpdate);
 	if (IS_DEV && process.env.RECORDLY_DEV_PREVIEW_UPDATE === "1") {
 		setTimeout(() => {

@@ -741,10 +741,17 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 		}
 		createSourceSelectorWindow();
 	});
-	ipcMain.handle("show-recording-hud", (event) => {
+	ipcMain.handle("show-recording-hud", (event, options?: { hideEditor?: boolean }) => {
 		recordingEditorLoading.clearError();
-		setHudRecordingPreparationActive(true);
-		recordingNavigation.setReturnWindow(BrowserWindow.fromWebContents(event.sender));
+		const origin = BrowserWindow.fromWebContents(event.sender);
+		recordingNavigation.setReturnWindow(origin);
+		// Keep the originating editor visible until the HUD has usable controls.
+		setHudRecordingPreparationActive(
+			true,
+			options?.hideEditor === true && origin && origin === recordingEditor.findEditor()
+				? origin
+				: undefined,
+		);
 		const hud = getHudOverlayWindow();
 		if (hud && !hud.isDestroyed()) {
 			hud.show();

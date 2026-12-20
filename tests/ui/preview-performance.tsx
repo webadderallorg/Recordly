@@ -6,7 +6,10 @@ import {
 	DEFAULT_AUTO_CAPTION_SETTINGS,
 } from "@/components/video-editor/types";
 import VideoPlayback, { type VideoPlaybackRef } from "@/components/video-editor/VideoPlayback";
-import { getStatefulCursorAsset } from "@/components/video-editor/videoPlayback/cursorAssetRegistry";
+import {
+	getStatefulCursorAsset,
+	preloadCursorAssets,
+} from "@/components/video-editor/videoPlayback/cursorAssetRegistry";
 import { I18nProvider } from "@/contexts/I18nContext";
 import { FrameRenderer } from "@/lib/exporter/modernFrameRenderer";
 import "@/index.css";
@@ -198,8 +201,13 @@ function Preview() {
 					app.renderer.runners.postrender.remove(listener);
 			};
 		};
-		install();
+		// The preview is now usable before the optional cursor textures load.
+		let cancelled = false;
+		void preloadCursorAssets().then(() => {
+			if (!cancelled) install();
+		});
 		return () => {
+			cancelled = true;
 			cancelAnimationFrame(pending);
 			dispose();
 		};

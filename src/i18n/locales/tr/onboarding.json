@@ -15,6 +15,7 @@
 	"pages": "Başlangıç sayfaları",
 	"providerUnavailable": "{{provider}} ile giriş henüz kullanılamıyor.",
 	"secureStorageUnavailable": "Sistem anahtarlığınızın kilidini açıp tekrar deneyin. Linux’ta anahtarlık hizmetinin çalıştığından emin olun.",
+	"sessionSaveFailed": "Recordly yeni oturumunuzu kaydedemedi. Recordly’yi yeniden başlatın ve yeni bir kod veya bağlantıyla tekrar giriş yapın.",
 	"signInFailed": "Giriş başarısız oldu. Bağlantınızı kontrol edip tekrar deneyin.",
 	"signInBrowserPending": "Tarayıcınızda devam edin. Tarayıcı açılmadıysa bağlantıyı kopyalayıp başka bir tarayıcıda açın.",
 	"signInBrowserOpenFailed": "Recordly giriş sayfasını açamadı. Bağlantıyı kopyalayıp tarayıcınızda açın.",

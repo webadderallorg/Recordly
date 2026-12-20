@@ -45,9 +45,9 @@ describe("cursor zoom scaling control", () => {
 		expect(render(false)).not.toContain("Keep cursor size constant");
 		expect(render(true)).toContain('aria-label="Keep cursor size constant"');
 	});
-	it("defaults to constant size and displays the inverse of saved zoom scaling", () => {
-		expect(getZoomScalingInput(render(true))).toContain('value="100"');
+	it("defaults to 0% constant size and displays the inverse of saved zoom scaling", () => {
+		expect(getZoomScalingInput(render(true))).toContain('value="0"');
+		expect(getZoomScalingInput(render(true, 0))).toContain('value="100"');
 		expect(getZoomScalingInput(render(true, 0.4))).toContain('value="60"');
-		expect(getZoomScalingInput(render(true, 1))).toContain('value="0"');
 	});
 });

@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "预览代理诊断",
+		"notRun": "尚未生成代理",
+		"original": "正在使用原始视频",
+		"preparing": "正在准备预览",
+		"canceled": "已取消准备"
+	},
 	"zoom": {
 		"level": "缩放级别",
 		"selectRegion": "选择缩放区域以调整",
@@ -331,6 +338,8 @@
 		"video": "视频",
 		"web": "网络",
 		"savedWallpapers": "已收藏",
+		"showMore": "显示更多背景",
+		"showFewer": "显示更少背景",
 		"favoriteWallpaper": "收藏{{name}}",
 		"savedWallpapersEmpty": "收藏的壁纸会显示在这里。",
 		"wallpaperSignIn": "登录以搜索背景",

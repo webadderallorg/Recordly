@@ -1,5 +1,6 @@
 import type { ChildProcessByStdio } from "node:child_process";
 import { spawn } from "node:child_process";
+import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -59,6 +60,7 @@ import {
 	type NativeExportEncodingMode,
 	type NativeVideoExportFinishOptions,
 } from "../nativeVideoExport";
+import { isLinkedPreview, isPreviewCacheFile } from "../preview-proxy/storage";
 import { isAllowedLocalReadPath, resolveApprovedLocalMediaPath } from "../project/manager";
 import { approveUserPath } from "../utils";
 import {
@@ -114,11 +116,96 @@ function getInMemoryExportTooLargeMessage(byteLength: number) {
 	return "Export is too large for the legacy in-memory save path. Please retry with temp-file streaming enabled.";
 }
 
+// Check each ancestor because isPreviewCacheFile identifies direct cache entries.
+function rejectPreviewDestination(candidate: string) {
+	while (true) {
+		if (isPreviewCacheFile(candidate)) throw new Error("Cannot export into the preview cache");
+		const parent = path.dirname(candidate);
+		if (candidate === parent) return;
+		candidate = parent;
+	}
+}
+
+async function checkExportDestination(destination: string) {
+	const directory = await fs.realpath(path.dirname(destination));
+	rejectPreviewDestination(path.join(directory, path.basename(destination)));
+}
+
 async function ensureExportDirectory(destinationPath: string) {
 	const directory = path.dirname(destinationPath);
+	// Check the nearest existing parent before creating missing folders.
+	let ancestor = directory;
+	while (true) {
+		try {
+			const existing = await fs.realpath(ancestor);
+			rejectPreviewDestination(
+				path.join(
+					existing,
+					path.relative(ancestor, directory),
+					path.basename(destinationPath),
+				),
+			);
+			break;
+		} catch (error) {
+			const parent = path.dirname(ancestor);
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT" || parent === ancestor)
+				throw error;
+			ancestor = parent;
+		}
+	}
 	// On Windows, mkdir throws EPERM on volume roots even with recursive enabled.
-	if (!isVolumeRoot(directory)) {
-		await fs.mkdir(directory, { recursive: true });
+	if (!isVolumeRoot(directory)) await fs.mkdir(directory, { recursive: true });
+	await checkExportDestination(destinationPath);
+}
+
+async function resolveExportTarget(destination: string) {
+	// realpath cannot resolve a chain ending in a missing file. Resolve
+	// each link relative to its physical parent before exclusive creation.
+	let candidate = destination;
+	const seen = new Set<string>();
+	while (seen.size < 40) {
+		const directory = await fs.realpath(path.dirname(candidate));
+		candidate = path.join(directory, path.basename(candidate));
+		rejectPreviewDestination(candidate);
+		if (seen.has(candidate)) break;
+		seen.add(candidate);
+		const stat = await fs
+			.lstat(candidate, { bigint: true })
+			.catch((error: NodeJS.ErrnoException) => {
+				if (error.code !== "ENOENT") throw error;
+			});
+		if (!stat?.isSymbolicLink()) return { target: candidate, expected: stat };
+		// Keep ".." intact until realpath resolves any intermediate symlinks.
+		const link = await fs.readlink(candidate);
+		if (link.endsWith(path.sep) || [".", ".."].includes(path.basename(link)))
+			throw new Error("Invalid export file");
+		candidate = path.isAbsolute(link) ? link : directory + path.sep + link;
+	}
+	throw new Error("Too many export links");
+}
+
+async function writeDirectExport(destination: string, data: ArrayBuffer) {
+	await ensureExportDirectory(destination);
+	const { target, expected } = await resolveExportTarget(destination);
+	if (!expected) return fs.writeFile(target, Buffer.from(data), { flag: "wx" });
+
+	if (!expected.isFile()) throw new Error("Invalid export file");
+	const handle = await fs.open(
+		target,
+		constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+	);
+	try {
+		const actual = await handle.stat({ bigint: true });
+		if (
+			actual.dev !== expected.dev ||
+			actual.ino !== expected.ino ||
+			(await isLinkedPreview(actual))
+		)
+			throw new Error("Invalid export target");
+		await handle.truncate(0);
+		await handle.writeFile(Buffer.from(data));
+	} finally {
+		await handle.close();
 	}
 }
 
@@ -500,14 +587,12 @@ export function registerExportHandlers() {
 				throw new Error("Native metadata probe requires a file path");
 			}
 
+			const ffmpegPath = await getFfmpegBinaryPath();
 			const resolvedFilePath = await resolveAllowedReadableFilePath(
 				filePath,
 				"Native metadata probe",
 			);
-			const metadata = await probeNativeVideoMetadata(
-				await getFfmpegBinaryPath(),
-				resolvedFilePath,
-			);
+			const metadata = await probeNativeVideoMetadata(ffmpegPath, resolvedFilePath);
 			return {
 				success: true,
 				metadata,
@@ -1002,13 +1087,22 @@ export function registerExportHandlers() {
 				}
 
 				operation.step("write-output-file");
+				// The allocator creates a file before the write callback runs.
+				await checkExportDestination(result.filePath);
 				const destinationPath = await saveExportToAvailablePath(
 					getSelectedExportPath(
 						result.filePath,
 						saveDialogOptions.defaultPath!,
 						fileName,
 					),
-					(destination) => fs.writeFile(destination, Buffer.from(videoData)),
+					async (destination, reservation) => {
+						await checkExportDestination(destination);
+						await reservation.writeFile(Buffer.from(videoData));
+						const written = await reservation.stat({ bigint: true });
+						const current = await fs.lstat(destination, { bigint: true });
+						if (written.dev !== current.dev || written.ino !== current.ino)
+							throw new Error("Export destination changed");
+					},
 					getCaptionSidecarExtensions(sidecarPayload),
 				);
 				if (sidecarPayload) operation.step("write-caption-sidecars");
@@ -1061,8 +1155,7 @@ export function registerExportHandlers() {
 				}
 
 				const resolvedPath = path.resolve(outputPath);
-				await ensureExportDirectory(resolvedPath);
-				await fs.writeFile(resolvedPath, Buffer.from(videoData));
+				await writeDirectExport(resolvedPath, videoData);
 				const captionSidecarResult = await writeCaptionSidecarsBestEffort(
 					resolvedPath,
 					sidecarPayload,
@@ -1143,6 +1236,7 @@ export function registerExportHandlers() {
 					destinationKind = exportDestinationKind(resolvedPath);
 					operation.step("write-output-file");
 					if (/\.(wav|m4a)$/i.test(resolvedPath)) {
+						await checkExportDestination(resolvedPath);
 						await saveAgentAudio(tempPath, resolvedPath, finishSave);
 						await removeTemporaryExportFile(tempPath);
 					} else {
@@ -1206,9 +1300,14 @@ export function registerExportHandlers() {
 				);
 				destinationKind = exportDestinationKind(selectedPath);
 				operation.step("write-output-file");
+				// The allocator creates a file before the write callback runs.
+				await checkExportDestination(result.filePath);
 				const destinationPath = await saveExportToAvailablePath(
 					selectedPath,
-					(destination) => moveExportedTempFile(tempPath, destination),
+					async (destination, reservation) => {
+						await reservation.close();
+						await moveExportedTempFile(tempPath, destination);
+					},
 					getCaptionSidecarExtensions(sidecarPayload),
 				);
 				releaseOwnedExportPath(tempPath);

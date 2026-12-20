@@ -9,6 +9,11 @@ test("the last hovered block expands its track independently of selection", asyn
 	const zoomRow = page.locator('[data-timeline-row="row-zoom"]');
 	const zoom = page.locator('[data-variant="zoom"]');
 	const annotation = page.locator('[data-variant="annotation"]');
+	const annotationLabelParts = [
+		annotation.locator(".timeline-block > div[title] > span"),
+		annotation.locator(".timeline-block > div[title] > svg"),
+	];
+	const zoomLabelParts = [zoom.locator(".zoom-value"), zoom.locator(".zoom-icon")];
 	await expect(clipRow).toBeVisible({ timeout: 20000 });
 	const normalHeight = (await clipRow.boundingBox())!.height;
 	const full = `${normalHeight}px`;
@@ -17,15 +22,40 @@ test("the last hovered block expands its track independently of selection", asyn
 	await zoomRow.click({ position: { x: 250, y: 25 } });
 	await scroll.click({ position: { x: 600, y: 5 } });
 	await page.keyboard.press("a");
-	await annotation.hover();
+	// Creation itself expands the new block before any pointer enters it.
 	await expect(annotation).toHaveCSS("height", full);
 	await expect(clipRow).toHaveCSS("height", compact);
 	await expect(zoomRow).toHaveCSS("height", compact);
+	for (const part of annotationLabelParts) {
+		await expect(part).toHaveCSS("scale", "1");
+	}
+	for (const part of zoomLabelParts) {
+		await expect(part).toHaveCSS("scale", /^0\.7857/);
+	}
+	for (const part of [...annotationLabelParts, ...zoomLabelParts]) {
+		await part.evaluate((node) => {
+			node.addEventListener(
+				"transitionstart",
+				(event) => {
+					if (event.propertyName === "scale") node.setAttribute("data-scale-started", "");
+				},
+				{ once: true },
+			);
+		});
+	}
 
 	await zoom.hover();
 	await expect(annotation).toHaveAttribute("data-selected", "true");
 	await expect(zoomRow).toHaveCSS("height", full);
 	await expect(annotation).toHaveCSS("height", compact);
+	for (const part of annotationLabelParts) {
+		await expect(part).toHaveCSS("scale", /^0\.8571/);
+		await expect(part).toHaveAttribute("data-scale-started", "");
+	}
+	for (const part of zoomLabelParts) {
+		await expect(part).toHaveCSS("scale", "1");
+		await expect(part).toHaveAttribute("data-scale-started", "");
+	}
 	await scroll.hover({ position: { x: 950, y: 5 } });
 	await expect(zoom).toHaveAttribute("data-selected", "false");
 	await expect(zoomRow).toHaveCSS("height", full);
@@ -38,6 +68,10 @@ test("the last hovered block expands its track independently of selection", asyn
 	await expect(clipRow).toHaveCSS("height", full);
 	await annotation.hover();
 	expect(await annotation.evaluate((node) => node.offsetHeight)).toBe(normalHeight);
+	for (const part of annotationLabelParts) {
+		await expect(part).toHaveCSS("scale", "1");
+		await expect(part).toHaveCSS("transition-duration", "0s");
+	}
 	await page.keyboard.press("Backspace");
 	await expect(annotation).toHaveCount(0);
 	await expect(zoomRow).toHaveCSS("height", full);

@@ -93,7 +93,21 @@
 		"skipForward": "前进",
 		"muteUnmute": "静音/取消静音",
 		"volume": "预览音量",
-		"seek": "播放位置"
+		"seek": "播放位置",
+		"proxy": {
+			"label": "代理",
+			"source": "原始",
+			"mainSource": "主视频",
+			"fast": "快速",
+			"quality": "代理画质",
+			"regenerate": "重新生成代理",
+			"sourceUnavailable": "代理不可用",
+			"cancel": "取消生成代理",
+			"original": "使用原始视频",
+			"use": "使用预览代理",
+			"prepare": "生成预览代理",
+			"unavailable": "预览代理不可用，正在使用原始视频。"
+		}
 	},
 	"annotations": {
 		"settings": "注释设置",

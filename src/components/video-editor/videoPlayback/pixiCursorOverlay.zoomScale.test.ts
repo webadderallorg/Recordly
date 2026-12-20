@@ -131,11 +131,11 @@ describe("PixiCursorOverlay camera scale compensation", () => {
 		expect(idleBlur.strength).toBe(3);
 	});
 	it("keeps the cursor's on-screen size constant across zoom levels", () => {
-		const unzoomed = renderCursor(1);
+		const unzoomed = renderCursor(1, { zoomScaling: 0 });
 		expect(unzoomed.height).toBeGreaterThan(0);
 
 		for (const cameraScale of [1.5, 2, 3.5]) {
-			const zoomed = renderCursor(cameraScale);
+			const zoomed = renderCursor(cameraScale, { zoomScaling: 0 });
 			expect(zoomed.height * cameraScale).toBeCloseTo(unzoomed.height, 6);
 		}
 	});
@@ -149,8 +149,8 @@ describe("PixiCursorOverlay camera scale compensation", () => {
 	});
 
 	it("scales the drop-shadow offset with the cursor", () => {
-		const unzoomed = renderCursor(1);
-		const zoomed = renderCursor(2);
+		const unzoomed = renderCursor(1, { zoomScaling: 0 });
+		const zoomed = renderCursor(2, { zoomScaling: 0 });
 
 		expect(unzoomed.shadowOffsetY).toBeGreaterThan(0);
 		expect(zoomed.shadowOffsetY * 2).toBeCloseTo(unzoomed.shadowOffsetY, 6);
@@ -166,9 +166,9 @@ describe("PixiCursorOverlay camera scale compensation", () => {
 });
 
 describe("PixiCursorOverlay zoom scaling setting", () => {
-	it("magnifies the cursor with the camera when zoom scaling is 100%", () => {
-		const unzoomed = renderCursor(1, { zoomScaling: 1 });
-		const zoomed = renderCursor(2, { zoomScaling: 1 });
+	it("magnifies the cursor with the camera by default", () => {
+		const unzoomed = renderCursor(1);
+		const zoomed = renderCursor(2);
 
 		expect(zoomed.height).toBeCloseTo(unzoomed.height, 6);
 		expect(zoomed.shadowOffsetY).toBeCloseTo(unzoomed.shadowOffsetY, 6);
@@ -194,7 +194,7 @@ describe("PixiCursorOverlay zoom scaling setting", () => {
 		const full = renderCursor(2, { zoomScaling: 1 });
 
 		expect(renderCursor(2, { zoomScaling: -3 }).height).toBeCloseTo(constant.height, 6);
-		expect(renderCursor(2, { zoomScaling: Number.NaN }).height).toBeCloseTo(constant.height, 6);
+		expect(renderCursor(2, { zoomScaling: Number.NaN }).height).toBeCloseTo(full.height, 6);
 		expect(renderCursor(2, { zoomScaling: 5 }).height).toBeCloseTo(full.height, 6);
 		expect(renderCursor(2, { configZoomScaling: 5 }).height).toBeCloseTo(full.height, 6);
 	});

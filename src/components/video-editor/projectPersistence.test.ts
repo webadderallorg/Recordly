@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createAnnotation } from "./annotations/model";
 import { CURSOR_MOTION_PRESETS, getMatchingCursorMotionPresetId } from "./cursorMotionPresets";
 import {
 	createEditorHistoryStack,
@@ -59,6 +60,53 @@ it("protects the exact source endpoint even when only undo history references it
 	);
 });
 
+it.each([
+	"individual",
+	"grouped",
+] as const)("preserves %s tracked masks across saves and protects masks kept only in undo history", (kind) => {
+	const maskTrack = {
+		offsetMs: 0,
+		rate: 1,
+		keys: [{ atMs: 0, dx: 0, dy: 0, width: 1, height: 1 }],
+	};
+	const mask = createAnnotation({
+		id: "mask",
+		type: "blur",
+		...(kind === "individual"
+			? { maskTrack }
+			: {
+					maskGroup: {
+						offsetMs: 0,
+						rate: 1,
+						scanCrop: { x: 0.125, y: 0.25, width: 0.75, height: 0.5 },
+						areas: [
+							{
+								startMs: 0,
+								endMs: 1000,
+								position: { x: 5, y: 10 },
+								size: { width: 20, height: 15 },
+								maskTrack,
+							},
+						],
+					},
+				}),
+	});
+	const editor = { annotationRegions: [mask] };
+	const saved = createProjectData("clip.mp4", editor);
+	expect(saved.version).toBe("4");
+	expect(validateProjectData(saved)).toBe(true);
+	expect(normalizeSavedProjectEditor(saved.editor, saved.version).annotationRegions).toEqual([
+		mask,
+	]);
+
+	const history = createEditorHistoryStack();
+	recordEditorHistorySnapshot(history, createProjectHistorySnapshot(editor));
+	recordEditorHistorySnapshot(history, createProjectHistorySnapshot({}));
+	expect(createProjectData("clip.mp4", {}, null, persistEditorHistory(history)).version).toBe(
+		"4",
+	);
+});
+
 describe("resolveVideoUrl", () => {
 	it("does not send an already renderable URL through the local-path IPC", async () => {
 		const getLocalMediaUrl = vi.fn();
@@ -99,13 +147,13 @@ describe("normalizeProjectEditor", () => {
 		expect(normalizeProjectEditor({ shadowIntensity: 0.8 }).shadowIntensity).toBe(0.8);
 	});
 
-	it("defaults new projects to a constant-size cursor and preserves saved zoom scaling", () => {
-		expect(normalizeProjectEditor({}).cursorZoomScaling).toBe(0);
+	it("defaults new projects to scaling the cursor with zoom and preserves saved zoom scaling", () => {
+		expect(normalizeProjectEditor({}).cursorZoomScaling).toBe(1);
 		expect(normalizeProjectEditor({ cursorZoomScaling: 0.5 }).cursorZoomScaling).toBe(0.5);
 		expect(normalizeProjectEditor({ cursorZoomScaling: 1 }).cursorZoomScaling).toBe(1);
 		expect(normalizeProjectEditor({ cursorZoomScaling: -2 }).cursorZoomScaling).toBe(0);
 		expect(normalizeProjectEditor({ cursorZoomScaling: 9 }).cursorZoomScaling).toBe(1);
-		expect(normalizeProjectEditor({ cursorZoomScaling: Number.NaN }).cursorZoomScaling).toBe(0);
+		expect(normalizeProjectEditor({ cursorZoomScaling: Number.NaN }).cursorZoomScaling).toBe(1);
 		const editor = normalizeProjectEditor({ cursorZoomScaling: 0.25 });
 		expect(normalizeProjectEditor(JSON.parse(JSON.stringify(editor))).cursorZoomScaling).toBe(
 			0.25,
@@ -518,9 +566,16 @@ describe("legacy motion preset compatibility", () => {
 		expect(result.zoomInDurationMs).toBe(preset.zoomInDurationMs);
 		expect(result.zoomOutDurationMs).toBe(preset.zoomOutDurationMs);
 	});
-	it.each(["focused", "smooth"] as const)("keeps timed pointer paths on reload with %s zoom", (id) => {
+	it.each([
+		"focused",
+		"smooth",
+	] as const)("keeps timed pointer paths on reload with %s zoom", (id) => {
 		const preset = CURSOR_MOTION_PRESETS[id];
-		const saved = normalizeProjectEditor({ ...preset, cursorSmoothing: 0, cursorClickBounce: 0 });
+		const saved = normalizeProjectEditor({
+			...preset,
+			cursorSmoothing: 0,
+			cursorClickBounce: 0,
+		});
 		const reopened = normalizeProjectEditor(saved);
 		expect(reopened.cursorSmoothing).toBe(0);
 		expect(reopened.cursorClickBounce).toBe(0);

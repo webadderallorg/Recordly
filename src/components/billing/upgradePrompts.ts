@@ -32,6 +32,8 @@ export function useUpgradeHeading(reason: UpgradeReason | null, fallback: string
 			return t("upgradeHeadingShare", "Get Cloud to share");
 		case "commercial":
 			return t("upgradeHeadingCommercial", "Get Cloud for commercial use");
+		case "redact":
+			return t("upgradeHeadingRedact", "Unlock Redact");
 		default:
 			return fallback;
 	}

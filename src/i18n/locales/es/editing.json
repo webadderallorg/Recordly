@@ -172,5 +172,7 @@
 	"mergeClipsUnavailable": "Para combinar, el material debe ser continuo y tener la misma velocidad y los mismos ajustes de audio.",
 	"mergeClips": "Combinar clips",
 	"captionStyleClassic": "Clásico",
-	"captionStyleReveal": "Revelar"
+	"captionStyleReveal": "Revelar",
+	"captionStyleSeeMore": "Ver más estilos",
+	"captionStyleShowFewer": "Mostrar menos estilos"
 }

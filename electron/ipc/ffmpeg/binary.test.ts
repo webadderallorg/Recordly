@@ -302,9 +302,12 @@ it.each([
 		}
 		return { status: 0, stdout: `${systemFfmpeg}\n` };
 	});
-	const { getFfmpegBinaryPath } = await import("./binary");
+	const { getFfmpegBinaryPath, getFfmpegFilterNames } = await import("./binary");
 	await expect(getFfmpegBinaryPath()).resolves.toBe(systemFfmpeg);
 	await expect(getFfmpegBinaryPath()).resolves.toBe(systemFfmpeg);
+	await expect(getFfmpegFilterNames(systemFfmpeg)).resolves.toEqual(
+		new Set(["scale", "palettegen", "paletteuse"]),
+	);
 	expect(mocks.commandResult.mock.calls.filter(([file]) => file === systemFfmpeg)).toHaveLength(
 		2,
 	);

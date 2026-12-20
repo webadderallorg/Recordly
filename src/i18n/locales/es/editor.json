@@ -93,7 +93,21 @@
 		"skipForward": "Avanzar",
 		"muteUnmute": "Silenciar/activar sonido",
 		"volume": "Volumen de vista previa",
-		"seek": "Posición de reproducción"
+		"seek": "Posición de reproducción",
+		"proxy": {
+			"label": "Proxy",
+			"source": "Original",
+			"mainSource": "Vídeo principal",
+			"fast": "Rápido",
+			"quality": "Calidad del proxy",
+			"regenerate": "Volver a generar el proxy",
+			"sourceUnavailable": "Proxy no disponible",
+			"cancel": "Cancelar preparación",
+			"original": "Usar vídeos originales",
+			"use": "Usar proxies de vista previa",
+			"prepare": "Preparar proxies de vista previa",
+			"unavailable": "Proxy no disponible; se usan los vídeos originales."
+		}
 	},
 	"annotations": {
 		"settings": "Configuración de anotaciones",

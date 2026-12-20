@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "プレビュープロキシの診断",
+		"notRun": "プロキシはまだ作成されていません",
+		"original": "元の動画を使用中",
+		"preparing": "プレビューを準備中",
+		"canceled": "準備をキャンセルしました"
+	},
 	"updates": {
 		"changeVersion": "バージョンを変更",
 		"versionInstallHint": "リリースをダウンロードし、インストーラーを開いてバージョンを変更します。",
@@ -349,6 +356,8 @@
 		"video": "動画",
 		"web": "ウェブ",
 		"savedWallpapers": "保存済み",
+		"showMore": "背景をもっと表示",
+		"showFewer": "背景の表示を減らす",
 		"favoriteWallpaper": "{{name}} をお気に入りに登録",
 		"savedWallpapersEmpty": "背景をお気に入りに登録すると、ここに表示されます。",
 		"wallpaperSignIn": "ログインして背景を検索",

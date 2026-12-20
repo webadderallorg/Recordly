@@ -1,6 +1,6 @@
 import type { Span } from "dnd-timeline";
 import type { ShortcutBinding } from "@/lib/shortcuts";
-import type { ZoomMode } from "../../types";
+import type { AnnotationType, ZoomMode } from "../../types";
 
 export interface ClipSequenceSpan extends Span {
 	/** Insertion index after removing the active clip from the ordered sequence. */
@@ -46,6 +46,7 @@ export interface TimelineRenderItem {
 	audioPath?: string;
 	audioGain?: number;
 	audioNormalize?: boolean;
+	annotationType?: AnnotationType;
 	zoomDepth?: number;
 	zoomMode?: ZoomMode;
 	speedValue?: number;

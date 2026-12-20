@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Diagnostica del proxy di anteprima",
+		"notRun": "Nessun proxy preparato",
+		"original": "Video originale in uso",
+		"preparing": "Preparazione dell’anteprima",
+		"canceled": "Preparazione annullata"
+	},
 	"zoom": {
 		"level": "Livello di zoom",
 		"selectRegion": "Seleziona una regione di zoom da modificare",
@@ -331,6 +338,8 @@
 		"video": "Video",
 		"web": "Web",
 		"savedWallpapers": "Salvati",
+		"showMore": "Mostra più sfondi",
+		"showFewer": "Mostra meno sfondi",
 		"favoriteWallpaper": "Aggiungi {{name}} ai preferiti",
 		"savedWallpapersEmpty": "Aggiungi uno sfondo ai preferiti per ritrovarlo qui.",
 		"wallpaperSignIn": "Accedi per cercare sfondi",

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+import type { PreviewProxyProfile } from "../src/lib/preview-proxy/profile";
 import type { CaptionModelDownloadProgress, CaptionModelId } from "../src/shared/captionModels";
 import type { CloudBillingInput } from "../src/types/cloudBilling";
 import type { HudOverlayRegion } from "./hudOverlayBounds";
@@ -205,7 +206,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	authStorageAvailable: () => ipcRenderer.invoke("auth-storage:available"),
 	authStorageMigrate: (items: Record<string, string>) =>
 		ipcRenderer.invoke("auth-storage:migrate", items),
-	authStorageGetItem: (key: string) => ipcRenderer.invoke("auth-storage:get", key),
+	authStorageGetItem: (key: string, forSignIn?: boolean) =>
+		ipcRenderer.invoke("auth-storage:get", key, forSignIn),
 	authStorageSetItem: (key: string, value: string) =>
 		ipcRenderer.invoke("auth-storage:set", key, value),
 	authStorageRemoveItem: (key: string) => ipcRenderer.invoke("auth-storage:remove", key),
@@ -571,7 +573,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		return await ipcRenderer.invoke("get-sources", opts);
 	},
 	showRecordingPermissions: () => invokeWithDiagnostics("show-recording-permissions"),
-	showRecordingHud: () => invokeWithDiagnostics("show-recording-hud"),
+	showRecordingHud: (options?: { hideEditor?: boolean }) =>
+		invokeWithDiagnostics("show-recording-hud", options),
 	showOnboardingWindow: (options?: { preview?: boolean }) =>
 		invokeWithDiagnostics("show-onboarding-window", options),
 	...(process.platform === "darwin" || process.platform === "win32"
@@ -761,6 +764,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	setCursorScale: (scale: number) => {
 		return ipcRenderer.invoke("set-cursor-scale", scale);
 	},
+	scanMaskRegions: (request: import("./ipc/register/visionMasks").ScanRequest) =>
+		ipcRenderer.invoke("scan-mask-regions", request),
+	cancelMaskTracking: () => ipcRenderer.invoke("cancel-mask-tracking"),
 	getCursorTelemetry: (videoPath?: string) => {
 		return ipcRenderer.invoke("get-cursor-telemetry", videoPath);
 	},
@@ -1054,6 +1060,21 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			{ success: true; url: string } | { success: false }
 		>;
 	},
+	openPreviewProxy: (sourcePath: string, regenerate?: boolean, profile?: PreviewProxyProfile) =>
+		ipcRenderer.invoke("open-preview-proxy", sourcePath, regenerate, profile),
+	writePreviewProxy: (id: string, position: number, chunk: Uint8Array) =>
+		ipcRenderer.invoke("write-preview-proxy", id, position, chunk),
+	onPreviewProxyInvalidated: (callback: (id: string) => void) => {
+		const listener = (_event: Electron.IpcRendererEvent, id: string) => callback(id);
+		ipcRenderer.on("preview-proxy-invalidated", listener);
+		return () => ipcRenderer.removeListener("preview-proxy-invalidated", listener);
+	},
+	releasePreviewProxy: (id: string) => ipcRenderer.invoke("release-preview-proxy", id),
+	finishPreviewProxy: (id: string, keep: boolean) =>
+		ipcRenderer.invoke("finish-preview-proxy", id, keep),
+	transcodeNativePreviewProxy: (id: string) =>
+		ipcRenderer.invoke("transcode-native-preview-proxy", id),
+	getPreviewProxyProgress: (id: string) => ipcRenderer.invoke("progress-preview-proxy", id),
 	inspectMediaPreview: (previewUrl: string) =>
 		ipcRenderer.invoke("inspect-media-preview", previewUrl),
 	saveProjectFile: (

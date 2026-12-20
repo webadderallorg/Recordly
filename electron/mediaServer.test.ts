@@ -129,6 +129,9 @@ describe("media server path policy", () => {
 	});
 
 	it("correlates local replies and a file probe to exactly one preview load", async () => {
+		// This integration test runs the actual probe. Let the binary resolver
+		// find the app's native FFprobe instead of forcing the Intel fallback.
+		appPath = process.cwd();
 		vi.stubEnv("VITE_DEV_SERVER_URL", "http://localhost:5173/");
 		const filePath = path.join(tempRoot, "private-recording.mp4");
 		await fs.copyFile("tests/ui/fixtures/preview.mp4", filePath);

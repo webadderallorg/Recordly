@@ -24,6 +24,7 @@ const binaryProbes = new Map<string, BinaryProbe>();
 const TRANSIENT_FAILURE_TTL_MS = 30_000;
 const RETRY_TIMEOUT_MS = 15_000;
 const systemFfmpegCapabilities = new Map<string, Promise<boolean>>();
+const filterProbes = new Map<string, Promise<ReadonlySet<string>>>();
 const FFMPEG_PATH_OVERRIDE_ENV = "RECORDLY_FFMPEG_PATH";
 const BINARY_PROBE_OPTIONS = {
 	timeout: 5000,
@@ -266,6 +267,25 @@ function supportsRecordlyExports(binaryPath: string): Promise<boolean> {
 	return check;
 }
 
+// Share the Linux binary selection probe with HDR preview generation.
+export function getFfmpegFilterNames(binaryPath: string): Promise<ReadonlySet<string>> {
+	const key = binaryPathKey(binaryPath);
+	const cached = filterProbes.get(key);
+	if (cached) return cached;
+	const probe = readCommandOutput(binaryPath, ["-hide_banner", "-filters"]).then((output) => {
+		const filters = new Set(
+			Array.from(
+				(output ?? "").matchAll(/^\s*[T.][S.][C.]?\s+(\w+)\s+/gm),
+				(match) => match[1],
+			),
+		);
+		if (!filters.size) filterProbes.delete(key);
+		return filters;
+	});
+	filterProbes.set(key, probe);
+	return probe;
+}
+
 async function checkRecordlyExportSupport(binaryPath: string): Promise<boolean> {
 	const encoderList = await readCommandOutput(binaryPath, ["-hide_banner", "-encoders"]);
 	const encoders = parseAvailableFfmpegEncoders(encoderList ?? "");
@@ -274,13 +294,7 @@ async function checkRecordlyExportSupport(binaryPath: string): Promise<boolean> 
 	if (!["libx264", "aac", "gif", "png", "mjpeg"].every((name) => encoders.has(name))) {
 		return false;
 	}
-	const filterList = await readCommandOutput(binaryPath, ["-hide_banner", "-filters"]);
-	const filters = new Set(
-		Array.from(
-			(filterList ?? "").matchAll(/^\s*[T.][S.][C.]?\s+(\w+)\s+/gm),
-			(match) => match[1],
-		),
-	);
+	const filters = await getFfmpegFilterNames(binaryPath);
 	const supported = ["scale", "palettegen", "paletteuse"].every((name) => filters.has(name));
 	if (supported)
 		binaryProbes.set(binaryPathKey(binaryPath), {

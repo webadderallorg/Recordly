@@ -15,6 +15,7 @@
 	"pages": "入门引导页面",
 	"providerUnavailable": "{{provider}} 登录暂不可用。",
 	"secureStorageUnavailable": "请解锁系统密钥环后重试。在 Linux 上，请确保密钥环服务正在运行。",
+	"sessionSaveFailed": "Recordly 无法保存新会话。请重启 Recordly 并使用新的验证码或链接重新登录。",
 	"signInFailed": "登录失败。请检查网络连接并重试。",
 	"signInBrowserPending": "请在浏览器中继续登录。如果浏览器没有打开，请复制链接并在其他浏览器中打开。",
 	"signInBrowserOpenFailed": "Recordly 无法打开登录页面。请复制链接并在浏览器中打开。",

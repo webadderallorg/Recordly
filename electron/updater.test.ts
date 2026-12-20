@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
 	settings: new Map<string, unknown>(),
 	canInstall: vi.fn(() => true),
+	beginMacUpdate: vi.fn(() => true),
+	cancelMacUpdate: vi.fn(),
 	download: vi.fn(async () => []),
 	check: vi.fn(async () => null),
 	setFeedURL: vi.fn(),
@@ -18,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 	packagedRelease: { official: false, hasUpdateFeed: true },
 }));
 vi.mock("electron", () => ({
+	autoUpdater: Object.assign(new EventEmitter(), { checkForUpdates: vi.fn() }),
 	app: { getVersion: () => "1.4.0", isPackaged: true, on: vi.fn(), quit: mocks.quit },
 	BrowserWindow: {},
 	dialog: { showMessageBox: mocks.dialog },
@@ -36,7 +39,11 @@ vi.mock("./nativeI18n", () => ({
 	nativeT: (key: string) => key,
 	nativeNumber: (value: number) => new Intl.NumberFormat("en").format(value),
 }));
-vi.mock("./appPaths", () => ({ USER_DATA_PATH: "/tmp/recordly-updater-test" }));
+vi.mock("./appPaths", () => ({
+	beginMacUpdate: mocks.beginMacUpdate,
+	cancelMacUpdate: mocks.cancelMacUpdate,
+	USER_DATA_PATH: "/tmp/recordly-updater-test",
+}));
 vi.mock("./packagedRelease", () => ({
 	readPackagedRelease: () => mocks.packagedRelease,
 }));
@@ -87,6 +94,11 @@ describe("background updates", () => {
 		const updater = await import("./updater");
 		const { autoUpdater } = await import("electron-updater");
 		autoUpdater.removeAllListeners();
+		const { autoUpdater: native } = await import("electron");
+		native.removeAllListeners();
+		vi.mocked(native.checkForUpdates).mockImplementation(() => {
+			native.emit("update-downloaded");
+		});
 		const send = vi.fn(() => true);
 		updater.setupAutoUpdates(() => null, send, mocks.canInstall);
 		return { updater, autoUpdater, send };
@@ -219,6 +231,97 @@ describe("background updates", () => {
 
 		expect(updater.installDownloadedUpdateNow(send)).toEqual({ success: true });
 		expect(mocks.install).toHaveBeenCalledExactlyOnceWith(...installerArgs);
+	});
+	it("waits for other Mac instances to quit before replacing the app bundle", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		const { autoUpdater: native } = await import("electron");
+		vi.mocked(native.checkForUpdates).mockImplementationOnce(() => {});
+		mocks.beginMacUpdate.mockReturnValueOnce(false);
+		expect(await updater.requestUpdateRestart(send)).toMatchObject({
+			success: false,
+			message: "closeOtherInstances",
+		});
+		expect(mocks.install).not.toHaveBeenCalled();
+		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
+		expect(await updater.requestUpdateRestart(send)).toEqual({ success: true });
+		expect(mocks.install).not.toHaveBeenCalled();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		autoUpdater.emit("error", new Error("unrelated feed error"));
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		native.emit("error", new Error("native handoff failed"));
+		expect(mocks.cancelMacUpdate).toHaveBeenCalledOnce();
+		native.emit("update-downloaded");
+		expect(mocks.install).not.toHaveBeenCalled();
+		await updater.requestUpdateRestart(send);
+		expect(mocks.install).toHaveBeenCalledOnce();
+	});
+	it("defers a staged Mac restart when the editor becomes busy during the fetch", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		const { autoUpdater: native } = await import("electron");
+		vi.mocked(native.checkForUpdates).mockImplementationOnce(() => {});
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		await updater.requestUpdateRestart(send);
+		mocks.canInstall.mockReturnValue(false);
+		native.emit("update-downloaded");
+		expect(mocks.install).not.toHaveBeenCalled();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
+		mocks.canInstall.mockReturnValue(true);
+		await updater.requestUpdateRestart(send);
+		expect(native.checkForUpdates).toHaveBeenCalledOnce();
+		expect(mocks.install).toHaveBeenCalledOnce();
+	});
+	it("rechecks peers at native completion and stages a new version after a skip", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		const { autoUpdater: native } = await import("electron");
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		mocks.beginMacUpdate.mockReturnValueOnce(true).mockReturnValueOnce(false);
+		await updater.requestUpdateRestart(send);
+		expect(mocks.install).not.toHaveBeenCalled();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		updater.skipAvailableUpdateVersion(send);
+		autoUpdater.emit("update-downloaded", { version: "1.6.0" });
+		vi.mocked(native.checkForUpdates).mockImplementationOnce(() => {});
+		await updater.requestUpdateRestart(send);
+		expect(native.checkForUpdates).toHaveBeenCalledTimes(2);
+		expect(mocks.install).not.toHaveBeenCalled();
+		native.emit("update-downloaded");
+		expect(mocks.install).toHaveBeenCalledOnce();
+	});
+	it("does not restart for a version skipped during native staging", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		const { autoUpdater: native } = await import("electron");
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		vi.mocked(native.checkForUpdates).mockImplementationOnce(() => {});
+		await updater.requestUpdateRestart(send);
+		updater.skipAvailableUpdateVersion(send);
+		native.emit("update-downloaded");
+		expect(mocks.install).not.toHaveBeenCalled();
+	});
+	it("keeps the staged Mac update reserved while allowing a cancelled quit to retry", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		const { autoUpdater: native } = await import("electron");
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		await updater.requestUpdateRestart(send);
+		updater.cancelUpdateRestart();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		native.emit("before-quit-for-update");
+		updater.cancelUpdateRestart();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
+		await updater.requestUpdateRestart(send);
+		expect(mocks.install).toHaveBeenCalledTimes(2);
+		native.emit("error", new Error("retry failed"));
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
 	});
 	it("prepares Windows updates before asking Recordly to quit", async () => {
 		Object.defineProperty(process, "platform", { value: "win32" });

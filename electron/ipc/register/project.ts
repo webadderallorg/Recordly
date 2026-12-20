@@ -54,6 +54,7 @@ import { persistRecentMetadata } from "../project/recentMetadata";
 import { relinkProjectRecording } from "../project/relinkRecording";
 import { renameLibraryProject } from "../project/renameLibraryProject";
 import { persistRecordingSessionManifest, resolveRecordingSession } from "../project/session";
+import { removeThumbnail } from "../project/thumbnailOwnership";
 import { trashLibraryProjects } from "../project/trashProjects";
 import { discardRecordingFiles } from "../recording/discardFiles";
 import { findDuplicateRecordingSources } from "../recording/duplicateSources";
@@ -385,7 +386,7 @@ async function ensureNamedProjectSaveDoesNotOverwriteDifferentProject(
 	}
 }
 
-export function registerProjectHandlers() {
+export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebContents) => void) {
 	const relinkingProjects = new Set<string>();
 	// Project handlers expose private recordings, files and media capabilities.
 	// Apply the document boundary to every entry point, including read-only IPC.
@@ -403,10 +404,10 @@ export function registerProjectHandlers() {
 				name,
 				entries.entries.map((entry) => entry.path),
 				async (value) => [
-					{ paths: await getProjectThumbnailPaths(value), kind: "preview" },
 					await getProjectBackupPaths(value),
 					{ paths: [await checkpointScopePath(value)], kind: "checkpoint" },
 				],
+				getProjectThumbnailPaths,
 			);
 			if (currentProjectPath && normalizePath(currentProjectPath) === normalizePath(source))
 				setCurrentProjectPath(target);
@@ -912,18 +913,28 @@ export function registerProjectHandlers() {
 							() => currentProjectContextVersion === saveContextVersion,
 						))
 					) {
+						// Retire recovery files before a contended preview lock can delay cleanup.
+						const backups = await getProjectBackupPaths(activeProjectPath);
+						const vacant = await fs.stat(activeProjectPath).then(
+							() => false,
+							(error: NodeJS.ErrnoException) => error.code === "ENOENT",
+						);
+						if (vacant)
+							await Promise.all(
+								backups.map((backupPath) =>
+									fs.rm(backupPath, { force: true }).catch(() => undefined),
+								),
+							);
 						await Promise.all(
 							(await getProjectThumbnailPaths(activeProjectPath)).map(
 								(thumbnailPath) =>
-									fs.rm(thumbnailPath, { force: true }).catch(() => undefined),
+									removeThumbnail(
+										thumbnailPath,
+										(item) => fs.rm(item, { force: true }),
+										activeProjectPath,
+									).catch(() => undefined),
 							),
 						);
-						await Promise.all(
-							(await getProjectBackupPaths(activeProjectPath)).map((backupPath) =>
-								fs.rm(backupPath, { force: true }).catch(() => undefined),
-							),
-						);
-
 						warning ??= await persistRecentMetadata(async () => {
 							const recentProjectPaths = await loadRecentProjectPaths();
 							const filteredRecentProjectPaths: string[] = [];
@@ -965,7 +976,8 @@ export function registerProjectHandlers() {
 		},
 	);
 
-	handle("load-project-file", async () => {
+	handle("load-project-file", async (event) => {
+		onEditorOpen?.(event.sender);
 		try {
 			const result = await dialog.showOpenDialog({
 				title: nativeT("openRecordlyProject"),
@@ -1163,7 +1175,7 @@ export function registerProjectHandlers() {
 		}
 	});
 
-	handle("relink-project-recording", async (_, filePath: string) => {
+	handle("relink-project-recording", async (event, filePath: string) => {
 		let key: string | undefined;
 		let acquired = false;
 		try {
@@ -1179,6 +1191,7 @@ export function registerProjectHandlers() {
 				!windowsNativeCaptureActive &&
 				!ffmpegScreenRecordingActive;
 			if (!isCurrent()) return { success: false, canceled: true };
+			onEditorOpen?.(event.sender);
 			const result = await relinkProjectRecording(
 				key,
 				async (missingPath) => {
@@ -1222,8 +1235,10 @@ export function registerProjectHandlers() {
 		}
 	});
 
-	handle("open-project-file-at-path", async (_, filePath: string, source?: "agent") => {
+	handle("open-project-file-at-path", async (event, filePath: string, source?: "agent") => {
 		try {
+			// A late HUD-ready event must not hide a project opened from Home.
+			onEditorOpen?.(event.sender);
 			return await loadProjectFromPath(filePath, undefined, source);
 		} catch (error) {
 			console.error("Failed to open project file at path:", error);

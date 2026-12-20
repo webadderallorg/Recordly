@@ -5,7 +5,7 @@ import { openExternalLink } from "@/components/feedback/FeedbackLinks";
 import { useI18n } from "@/contexts/I18nContext";
 import { useBilling } from "./BillingProvider";
 import { PlusBadge } from "./PlusBadge";
-import { UpgradeButton } from "./UpgradeButton";
+import { showUpgradePromotion, UpgradeButton } from "./UpgradeButton";
 
 const supportUrl = "mailto:support@recordly.dev";
 
@@ -33,7 +33,8 @@ export function AccountPlanCard() {
 	const disabled = loading || Boolean(busy);
 	const portalAvailable = billing?.portalAvailable === true;
 	const showManage = plus || portalAvailable;
-	const canUpgrade = !needsSignIn && billing?.checkoutAvailable && !plus && !pending;
+	const canUpgrade =
+		showUpgradePromotion() && !needsSignIn && billing?.checkoutAvailable && !plus && !pending;
 	const canRetry = !needsSignIn && !billing && !loading;
 	const [portalHelpBefore, portalHelpAfter] = t(
 		"billing.noAccountPortal",
@@ -45,7 +46,11 @@ export function AccountPlanCard() {
 			aria-label={t("billing.accountPlan", "Plan & billing")}
 		>
 			<Card.Header className="flex-row items-center justify-between gap-3">
-				<Card.Title>{desktopLicense?.result?.state === "active" ? t("billing.cloudName", "Cloud") : t("billing.currentPlan", "Current plan")}</Card.Title>
+				<Card.Title>
+					{desktopLicense?.result?.state === "active"
+						? t("billing.cloudName", "Cloud")
+						: t("billing.currentPlan", "Current plan")}
+				</Card.Title>
 				{billing &&
 					(plus ? (
 						<PlusBadge />

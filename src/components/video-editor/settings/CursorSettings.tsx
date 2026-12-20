@@ -18,7 +18,6 @@ import {
 	fromCursorSwaySliderValue,
 	toCursorSwaySliderValue,
 } from "@/components/video-editor/videoPlayback/cursorSway";
-import { getCursorStyleSizeMultiplier } from "../videoPlayback/uploadedCursorAssets";
 import { cn } from "@/lib/utils";
 import {
 	type ClickEffectEditableButton,
@@ -28,6 +27,7 @@ import {
 	resumePerButtonClickEffects,
 	setPerButtonClickEffectsEnabled,
 } from "../perButtonClickEffects";
+import { getCursorStyleSizeMultiplier } from "../videoPlayback/uploadedCursorAssets";
 import { ClickEffectMouseDiagram } from "./ClickEffectMouseDiagram";
 import styles from "./CursorAppearancePreviews.module.css";
 import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
@@ -342,7 +342,7 @@ export function CursorSettings(props: Props) {
 						</>
 					)}
 				</CursorClickEffectCards>
-				{advanced ? (
+				{advanced && editedClickEffect.effect !== "none" ? (
 					<div className="grid gap-3">
 						{editedClickEffect.effect !== "water-ripple" && (
 							<div className="grid gap-1">

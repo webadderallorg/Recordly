@@ -11,6 +11,9 @@ import {
 
 const mocks = vi.hoisted(() => ({
 	getProjectsDir: vi.fn(),
+	load: vi.fn(),
+	resumeEditor: vi.fn(),
+	relink: vi.fn(),
 	prepareDeletion: vi.fn(),
 	protectedSources: vi.fn(),
 	removableSources: vi.fn(),
@@ -66,8 +69,10 @@ vi.mock("../project/atomicSave", () => ({
 	getProjectBackupPaths: (value: string) => [`${value}.backup`, `${value}.bak`],
 }));
 vi.mock("../project/createUntitledProject", () => ({ createUntitledProject: mocks.create }));
+vi.mock("../project/relinkRecording", () => ({ relinkProjectRecording: mocks.relink }));
 vi.mock("../project/manager", () => ({
 	getProjectsDir: mocks.getProjectsDir,
+	loadProjectFromPath: mocks.load,
 	listProjectLibraryEntries: async () => ({ entries: [] }),
 	isTrustedProjectPath: (value: unknown) => value === currentProjectPath,
 	isPathInsideDirectory: (value: string) => value.startsWith(projectsDirectory + path.sep),
@@ -124,8 +129,24 @@ beforeEach(() => {
 	mocks.saveDialog.mockReset().mockResolvedValue({ filePath: savedProjectPath });
 	setCurrentProjectPath(projectAPath);
 	setCurrentVideoPath(project.videoPath);
-	registerProjectHandlers();
+	registerProjectHandlers(mocks.resumeEditor);
 	handlers = new Map(vi.mocked(ipcMain.handle).mock.calls);
+});
+
+it.each([
+	undefined,
+	"agent",
+])("cancels a pending HUD hide before opening a project via %s", async (source) => {
+	const open = handlers.get("open-project-file-at-path")!;
+	mocks.load.mockResolvedValue({ success: true });
+	await open(event, projectBPath, source);
+	expect(mocks.resumeEditor).toHaveBeenCalledBefore(mocks.load);
+});
+
+it("keeps the editor visible while locating missing media", async () => {
+	mocks.relink.mockResolvedValue({ success: false, canceled: true });
+	await handlers.get("relink-project-recording")!(event, projectBPath);
+	expect(mocks.resumeEditor).toHaveBeenCalledBefore(mocks.relink);
 });
 
 it("saves the open project even when the default library volume is unavailable", async () => {

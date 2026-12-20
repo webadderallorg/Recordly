@@ -984,3 +984,71 @@ it("reopens code entry during the cooldown without resending or extending the de
 		now.mockRestore();
 	}
 });
+
+it.each([
+	"true",
+	"false",
+])("checks the encrypted store before sign-in with flow routing %s", async (enabled) => {
+	vi.stubEnv("VITE_OAUTH_FLOW_ID_REDIRECTS", enabled);
+	const { SAVED_SIGN_IN_LOCKED } = await import("./savedSignIn");
+	const locked = new Error(
+		"Error invoking remote method 'auth-storage:get': " + SAVED_SIGN_IN_LOCKED,
+	);
+	const get = vi.fn().mockRejectedValue(locked);
+	vi.stubGlobal("window", {
+		electronAPI: {
+			authStorageAvailable: async () => true,
+			authStorageMigrate: vi.fn(),
+			authStorageGetItem: get,
+			authStorageSetItem: vi.fn(),
+			authStorageRemoveItem: vi.fn(),
+		},
+	});
+	const auth = await import("./recordlyAuth");
+	for (const provider of ["google", "azure"] as const)
+		await expect(auth.signInWithSocial(provider, { legalAccepted: true })).rejects.toBe(locked);
+	await expect(auth.verifySignInCode("owner@example.test", "123456")).rejects.toBe(locked);
+	expect(oauth).not.toHaveBeenCalled();
+	expect(verifyOtp).not.toHaveBeenCalled();
+	get.mockResolvedValue(null);
+	await auth.sendSignInCode("owner@example.test", { legalAccepted: true });
+	expect(emailOtp).toHaveBeenCalledOnce();
+});
+
+it("rechecks Keychain on browser return before exchanging the single-use code", async () => {
+	const { auth, get } = await pendingOAuthFixture(false);
+	const { SAVED_SIGN_IN_LOCKED } = await import("./savedSignIn");
+	const original = get.getMockImplementation()!;
+	get.mockImplementation(async (key, forSignIn?: boolean) => {
+		if (forSignIn) throw new Error(SAVED_SIGN_IN_LOCKED);
+		return original(key);
+	});
+	await expect(
+		auth.completeAuthCallback("recordly://auth/callback?code=single-use"),
+	).rejects.toThrow(SAVED_SIGN_IN_LOCKED);
+	expect(exchange).not.toHaveBeenCalled();
+});
+
+it("keeps the unlock error when the SDK cannot reread the verifier before exchange", async () => {
+	const { auth } = await pendingOAuthFixture(false);
+	const { SAVED_SIGN_IN_LOCKED } = await import("./savedSignIn");
+	exchange.mockRejectedValueOnce(new Error(SAVED_SIGN_IN_LOCKED));
+	await expect(auth.completeAuthCallback("recordly://auth/callback?code=unused")).rejects.toThrow(
+		SAVED_SIGN_IN_LOCKED,
+	);
+	expect(exchange).toHaveBeenCalledOnce();
+});
+
+it("requests a fresh flow when Keychain access fails during verifier removal", async () => {
+	const { auth } = await pendingOAuthFixture(false);
+	const { SAVED_SIGN_IN_LOCKED, SESSION_SAVE_FAILED } = await import("./savedSignIn");
+	const sdkFetch = clientConfiguration.mock.calls[0][2].global.fetch;
+	exchange.mockImplementationOnce(async () => {
+		await sdkFetch("https://auth.example.test/auth/v1/token?grant_type=pkce");
+		throw new Error(SAVED_SIGN_IN_LOCKED);
+	});
+	await expect(
+		auth.completeAuthCallback("recordly://auth/callback?code=exchanged"),
+	).rejects.toThrow(SESSION_SAVE_FAILED);
+	expect(exchange).toHaveBeenCalledOnce();
+});

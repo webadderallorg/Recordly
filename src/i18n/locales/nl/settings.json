@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Diagnose van voorbeeldproxy",
+		"notRun": "Nog geen proxy voorbereid",
+		"original": "Originele video in gebruik",
+		"preparing": "Voorbeeld voorbereiden",
+		"canceled": "Voorbereiding geannuleerd"
+	},
 	"zoom": {
 		"level": "Zoomniveau",
 		"selectRegion": "Selecteer een zoomgebied om aan te passen",
@@ -331,6 +338,8 @@
 		"video": "Video",
 		"web": "Web",
 		"savedWallpapers": "Opgeslagen",
+		"showMore": "Meer achtergronden tonen",
+		"showFewer": "Minder achtergronden tonen",
 		"favoriteWallpaper": "Voeg {{name}} toe aan favorieten",
 		"savedWallpapersEmpty": "Voeg een achtergrond toe aan je favorieten om die hier terug te vinden.",
 		"wallpaperSignIn": "Log in om achtergronden te zoeken",

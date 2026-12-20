@@ -56,6 +56,7 @@ export type PlaybackViewInput = Pick<
 	| "webcamBlurCanvasRef"
 	| "webcam"
 	| "webcamVideoPath"
+	| "onWebcamSourceError"
 	| "webcamBubbleRef"
 	| "currentTime"
 	| "webcamBubbleInnerRef"
@@ -88,6 +89,7 @@ export type PlaybackViewInput = Pick<
 	| "selectedAnnotationId"
 	| "annotationRecordingRect"
 	| "onAnnotationPositionChange"
+	| "onAnnotationBoundsChange"
 	| "onAnnotationSizeChange"
 	| "onAnnotationContentChange"
 	| "onAnnotationDelete"
@@ -120,6 +122,7 @@ export function PlaybackView(input: PlaybackViewInput) {
 		webcamBlurCanvasRef,
 		webcam,
 		webcamVideoPath,
+		onWebcamSourceError,
 		webcamBubbleRef,
 		currentTime,
 		webcamBubbleInnerRef,
@@ -137,6 +140,7 @@ export function PlaybackView(input: PlaybackViewInput) {
 		selectedAnnotationId,
 		annotationRecordingRect,
 		onAnnotationPositionChange,
+		onAnnotationBoundsChange,
 		onAnnotationSizeChange,
 		onAnnotationContentChange,
 		onAnnotationDelete,
@@ -301,6 +305,7 @@ export function PlaybackView(input: PlaybackViewInput) {
 												crossOrigin="anonymous"
 												ref={webcamVideoRef}
 												src={webcamVideoPath}
+												onError={onWebcamSourceError}
 												className="pointer-events-none absolute inset-0 block h-full w-full object-fill"
 												muted
 												loop={webcam?.loop}
@@ -359,6 +364,7 @@ export function PlaybackView(input: PlaybackViewInput) {
 									onSelectAnnotation={onSelectAnnotation}
 									selectedAnnotationId={selectedAnnotationId}
 									onAnnotationPositionChange={onAnnotationPositionChange}
+									onAnnotationBoundsChange={onAnnotationBoundsChange}
 									onAnnotationSizeChange={onAnnotationSizeChange}
 									onAnnotationContentChange={onAnnotationContentChange}
 									onAnnotationDelete={onAnnotationDelete}

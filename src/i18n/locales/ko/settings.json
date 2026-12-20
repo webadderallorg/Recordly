@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "미리보기 프록시 진단",
+		"notRun": "아직 프록시를 준비하지 않았습니다",
+		"original": "원본 동영상 사용 중",
+		"preparing": "미리보기 준비 중",
+		"canceled": "준비가 취소되었습니다"
+	},
 	"zoom": {
 		"level": "확대 레벨",
 		"selectRegion": "조정할 확대 구간을 선택하세요",
@@ -331,6 +338,8 @@
 		"video": "동영상",
 		"web": "웹",
 		"savedWallpapers": "저장됨",
+		"showMore": "배경 더 보기",
+		"showFewer": "배경 접기",
 		"favoriteWallpaper": "{{name}} 즐겨찾기에 추가",
 		"savedWallpapersEmpty": "배경을 즐겨찾기에 추가하면 여기에 표시됩니다.",
 		"wallpaperSignIn": "로그인하여 배경 검색",

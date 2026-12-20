@@ -57,17 +57,20 @@ export function Dashboard(props: DashboardProps) {
 												? uiText("ui.settings")
 												: model.section === "shared"
 													? uiText("ui.sharedLinks")
-													: uiText("ui.library"))}
+													: uiText("ui.home"))}
 									</span>
 									<InstallMcp />
 								</div>
 								<div className="sliding-highlight-group flex items-center gap-3">
 									<SlidingHighlight items=".button--ghost" />
+									{/* Keep the account and existing actions anchored when update status arrives. */}
+									<div className="home-header-update-slot">
+										<AppUpdateButton />
+									</div>
 									<UpgradeButton
 										label={uiText("billing.upgradeButtonLabel", "Upgrade")}
-										variant="secondary"
 										size="sm"
-										className="h-9 gap-1.5"
+										className="home-header-upgrade h-9 gap-1.5"
 									/>
 									{props.editorTitle && (
 										<Button
@@ -96,7 +99,6 @@ export function Dashboard(props: DashboardProps) {
 										onSignIn={props.onSignIn}
 										onSettings={model.openSettings}
 									/>
-									<AppUpdateButton />
 								</div>
 							</AppFrameHeader>
 							<div className="flex min-h-0 flex-1">
@@ -110,8 +112,8 @@ export function Dashboard(props: DashboardProps) {
 											<DashboardToolbar
 												key={model.section}
 												{...view}
+												compact
 												title={model.activeFolder?.name}
-												count={model.visible.length}
 												selecting={model.selecting}
 												optionsActive={
 													model.period !== "all" ||
@@ -128,6 +130,9 @@ export function Dashboard(props: DashboardProps) {
 									)}
 									<DashboardGrid {...view} />
 								</Card>
+							</div>
+							<div role="status" className="sr-only">
+								{model.openingProject && uiText("ui.loadingProject")}
 							</div>
 						</Modal.Dialog>
 					</Modal.Container>

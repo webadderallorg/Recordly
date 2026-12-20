@@ -124,6 +124,7 @@ function smokeFixture(platform = "darwin") {
 							"recordly-permission-drag-helper",
 							"recordly-screencapturekit-helper",
 							"recordly-window-list",
+							"recordly-vision-masks",
 							"recordly-system-cursors",
 							"recordly-native-cursor-monitor",
 							"whisper-cli",
@@ -154,7 +155,10 @@ function smokeFixture(platform = "darwin") {
 					);
 			}
 		},
-		async run(verifyFfmpegGifOptimization = async () => undefined) {
+		async run(
+			verifyFfmpegGifOptimization = async () => undefined,
+			verifyFfmpegPreviewProxy = () => undefined,
+		) {
 			const messages = [];
 			await runInNewContext(`(async () => {\n${smokeProgram}\n})()`, {
 				exports: {},
@@ -169,6 +173,8 @@ function smokeFixture(platform = "darwin") {
 									: "ffmpeg version fixture\n",
 						};
 					if (name === "./smoke-ffmpeg-gif.mjs") return { verifyFfmpegGifOptimization };
+					if (name === "./smoke-ffmpeg-preview-proxy.mjs")
+						return { verifyFfmpegPreviewProxy };
 					if (name === "./verify-distribution-notices.mjs")
 						return {
 							verifyPackagedDistributionNotices: (resources) =>
@@ -204,10 +210,14 @@ describe("packaged caption runtime validation", () => {
 				["libonnxruntime.dylib", "libsherpa-onnx-c-api.dylib"],
 			);
 		const checked = [];
-		const messages = await fixture.run(async (ffmpegPath) => {
-			checked.push(path.relative(fixture.directory, ffmpegPath).split(path.sep)[0]);
-		});
+		const previews = [];
+		const artifact = (file) => path.relative(fixture.directory, file).split(path.sep)[0];
+		const messages = await fixture.run(
+			async (file) => checked.push(artifact(file)),
+			(file) => previews.push(artifact(file)),
+		);
 		expect(checked.sort()).toEqual(["artifact-arm64", "artifact-x64"]);
+		expect(previews.sort()).toEqual(["artifact-arm64", "artifact-x64"]);
 		expect(messages.at(-1)).toContain("packaged binary path smoke passed");
 	});
 

@@ -18,12 +18,17 @@ export function readInstallationId(directory: string, storage?: InstallationStor
 		const secret = randomBytes(32).toString("hex");
 		const temp = file + "." + randomBytes(16).toString("hex");
 		try {
-			writeFileSync(temp, storage ? storage.encryptString(secret) : secret, {
-				mode: 0o600,
-				flag: "wx",
-			});
+			const contents = storage ? storage.encryptString(secret) : secret;
+			writeFileSync(temp, contents, { mode: 0o600, flag: "wx" });
 			try {
-				linkSync(temp, file);
+				try {
+					linkSync(temp, file);
+				} catch (error) {
+					const code = (error as NodeJS.ErrnoException).code ?? "";
+					if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(code)) throw error;
+					// Some network and removable volumes do not support hard links.
+					writeFileSync(file, contents, { mode: 0o600, flag: "wx" });
+				}
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 			}

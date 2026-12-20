@@ -5,6 +5,7 @@ import type { CropRegion } from "./types";
 
 interface CropControlProps {
 	videoElement: HTMLVideoElement | null;
+	sourceRatio: number;
 	cropRegion: CropRegion;
 	onCropChange: (region: CropRegion) => void;
 	lockedRatio?: number | null;
@@ -13,6 +14,7 @@ const handles: CropHandle[] = ["n", "s", "e", "w", "nw", "ne", "sw", "se"];
 
 export function CropControl({
 	videoElement,
+	sourceRatio,
 	cropRegion,
 	onCropChange,
 	lockedRatio = null,
@@ -29,7 +31,6 @@ export function CropControl({
 		dx: number;
 		dy: number;
 	} | null>(null);
-	const sourceRatio = (videoElement?.videoWidth || 1920) / (videoElement?.videoHeight || 1080);
 
 	useEffect(() => {
 		if (!videoElement || !canvasRef.current) return;

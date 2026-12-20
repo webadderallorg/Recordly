@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Preview proxy diagnostics",
+		"notRun": "No proxy prepared yet",
+		"original": "Using original video",
+		"preparing": "Preparing preview",
+		"canceled": "Preparation canceled"
+	},
 	"updates": {
 		"changeVersion": "Change version",
 		"versionInstallHint": "Download a release, then open its installer to change versions.",
@@ -353,6 +360,8 @@
 		"video": "Video",
 		"web": "Web",
 		"savedWallpapers": "Saved",
+		"showMore": "Show more backgrounds",
+		"showFewer": "Show fewer backgrounds",
 		"favoriteWallpaper": "Favorite {{name}}",
 		"savedWallpapersEmpty": "Favorite a wallpaper to find it here.",
 		"wallpaperSignIn": "Sign in to search for backgrounds",

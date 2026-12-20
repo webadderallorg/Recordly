@@ -55,6 +55,7 @@ export function SettingsPanel(input: SettingsPanelProps) {
 		onAnnotationBlurModeChange,
 		onAnnotationBlurColorChange,
 		onAnnotationDelete,
+		onClearMasks,
 		advanced,
 	} = props;
 	const { tSettings } = useSettingsTranslations();
@@ -66,15 +67,20 @@ export function SettingsPanel(input: SettingsPanelProps) {
 	const background = useBackgroundSettings(
 		pickSettingsProps(props, backgroundSettingsKeys),
 		initialEditorPreferences,
-		isBackgroundPanel ||
-			["scene", "frame", "crop", "extensions"].includes(activeEffectSection) ||
-			activeEffectSection.startsWith("ext:"),
+		props.wallpaperGalleryEnabled !== false &&
+			(isBackgroundPanel ||
+				(!selectedAnnotationId &&
+					(["scene", "frame", "crop", "extensions"].includes(activeEffectSection) ||
+						activeEffectSection.startsWith("ext:")))),
 	);
 	const frame = useFrameSettings(
 		pickSettingsProps(props, frameSettingsKeys),
 		initialEditorPreferences,
 	);
-	const cursor = useCursorSettings(pickSettingsProps(props, cursorSettingsKeys));
+	const cursor = useCursorSettings(
+		pickSettingsProps(props, cursorSettingsKeys),
+		!isBackgroundPanel && activeEffectSection === "cursor",
+	);
 	const app = useAppSettings(pickSettingsProps(props, appSettingsKeys));
 	const {
 		webcam,
@@ -127,7 +133,11 @@ export function SettingsPanel(input: SettingsPanelProps) {
 			<AnnotationSettingsPanel
 				annotation={selectedAnnotation}
 				onContentChange={(content) =>
-					onAnnotationContentChange(selectedAnnotation.id, content)
+					onAnnotationContentChange(
+						selectedAnnotation.id,
+						content,
+						selectedAnnotation.type === "image" ? "image" : "text",
+					)
 				}
 				onTypeChange={(type) => onAnnotationTypeChange(selectedAnnotation.id, type)}
 				onStyleChange={(style) => onAnnotationStyleChange(selectedAnnotation.id, style)}
@@ -154,6 +164,7 @@ export function SettingsPanel(input: SettingsPanelProps) {
 						: undefined
 				}
 				onDelete={() => onAnnotationDelete(selectedAnnotation.id)}
+				onClearMasks={onClearMasks}
 			/>
 		);
 	}

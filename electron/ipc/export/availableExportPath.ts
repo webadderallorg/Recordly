@@ -1,4 +1,4 @@
-import fs from "node:fs/promises";
+import fs, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
 
 // Suggest a free name before opening the save dialog.
@@ -46,7 +46,7 @@ export function getSelectedExportPath(
 
 export async function saveExportToAvailablePath(
 	requestedPath: string,
-	writeExport: (destinationPath: string) => Promise<void>,
+	writeExport: (destinationPath: string, reservation: FileHandle) => Promise<void>,
 	sidecarExtensions: readonly string[] = [],
 ): Promise<string> {
 	while (true) {
@@ -58,13 +58,23 @@ export async function saveExportToAvailablePath(
 			if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
 			throw error;
 		}
-		try {
-			// Reserve the name so simultaneous exports choose different files.
+		// A buffered writer uses this exact handle. A streamed export closes
+		// it before replacing the directory entry (required on Windows).
+		const identity = await reservation.stat({ bigint: true }).catch(async (error) => {
 			await reservation.close();
-			await writeExport(destinationPath);
+			throw error;
+		});
+		try {
+			try {
+				await writeExport(destinationPath, reservation);
+			} finally {
+				await reservation.close();
+			}
 			return destinationPath;
 		} catch (error) {
-			await fs.rm(destinationPath, { force: true }).catch(() => undefined);
+			const current = await fs.lstat(destinationPath, { bigint: true }).catch(() => null);
+			if (current?.dev === identity.dev && current.ino === identity.ino)
+				await fs.rm(destinationPath, { force: true }).catch(() => undefined);
 			throw error;
 		}
 	}
