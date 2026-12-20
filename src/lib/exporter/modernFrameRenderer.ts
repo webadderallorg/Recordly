@@ -235,6 +235,7 @@ export class FrameRenderer implements FrameRenderContext {
 			motionBlurState: this.motion.motionBlurState,
 			frameTimeMs: timeMs,
 		});
+		this.shadows.updateVideoShadowVisibility(this.motion.animationState);
 
 		this.annotations.updateAnnotationLayer(timeMs, cursorTimeMs);
 		this.captions.updateCaptionLayer(timestamp / 1000);
