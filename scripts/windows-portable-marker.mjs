@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { access, open, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -46,17 +47,9 @@ with zipfile.ZipFile(zip_path, "a") as archive:
     archive.writestr(entry, marker)
 print(entry)
 `;
-	const pythonCmd =
-		options.python ?? (process.platform === "win32" ? "python" : "python3");
+	const pythonCmd = options.python ?? (process.platform === "win32" ? "python" : "python3");
 	const entry = (
-		await run(pythonCmd, [
-			"-c",
-			script,
-			zipPath,
-			exeName,
-			PORTABLE_MARKER_NAME,
-			marker,
-		])
+		await run(pythonCmd, ["-c", script, zipPath, exeName, PORTABLE_MARKER_NAME, marker])
 	).trim();
 	return entry;
 }
@@ -91,7 +84,7 @@ with zipfile.ZipFile(zip_path) as archive:
 	return run(pythonCmd, ["-c", script, zipPath, name]);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
 	const zipPath = process.argv[2];
 	if (!zipPath) {
 		console.error("Usage: node scripts/windows-portable-marker.mjs <Recordly-windows-x64.zip>");

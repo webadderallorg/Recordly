@@ -1,5 +1,5 @@
-import { accessSync, constants, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
+import { accessSync, constants, mkdirSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 /** Folder name beside a portable copy. Relative, so the USB stick can move. */
@@ -28,19 +28,8 @@ export type PortableDataInput = {
 	markerExists?: (markerPath: string) => boolean;
 };
 
-const WINDOWS_INSTALL_ROOTS = [
-	process.env.ProgramFiles,
-	process.env["ProgramFiles(x86)"],
-	process.env.ProgramW6432,
-].filter((root): root is string => Boolean(root));
-
 function hasValue(value: string | undefined): value is string {
 	return typeof value === "string" && value.trim().length > 0;
-}
-
-function isUnder(parent: string, child: string) {
-	const relative = path.relative(path.resolve(parent), path.resolve(child));
-	return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }
 
 /** Name of the empty file the Windows ZIP ships next to Recordly.exe. */
@@ -49,13 +38,13 @@ export const PORTABLE_MARKER_NAME = "recordly-portable.txt";
 /**
  * The unpacked ZIP from #886 ships a marker beside Recordly.exe.
  * An installed copy, including one the user put in a custom folder, does not.
+ * Marked copies under Program Files still go through the writability probe.
  */
 export function isExtractedWindowsApp(
 	executablePath: string,
 	markerExists: (markerPath: string) => boolean = existsFile,
 ) {
 	const folder = path.resolve(path.dirname(executablePath));
-	if (WINDOWS_INSTALL_ROOTS.some((root) => isUnder(root, folder))) return false;
 	const base = path.basename(executablePath);
 	if (!/^recordly\.exe$/i.test(base)) return false;
 	return markerExists(path.join(folder, PORTABLE_MARKER_NAME));
@@ -102,20 +91,46 @@ function existsFile(filePath: string) {
 	}
 }
 
-function canWriteDirectory(directory: string) {
-	const existed = existsFile(directory);
-	const probe = mkdtempSync(path.join(tmpdir(), "recordly-portable-probe-"));
+function tryRemoveFile(filePath: string) {
 	try {
-		mkdirSync(directory, { recursive: true });
-		const probeFile = path.join(directory, `.write-probe-${path.basename(probe)}`);
-		writeFileSync(probeFile, "");
-		rmSync(probeFile, { force: true });
+		rmSync(filePath, { force: true });
+	} catch {
+		// Best-effort cleanup; never abort startup from a fallback probe.
+	}
+}
+
+function canWriteDirectory(directory: string) {
+	let created = false;
+	let probeFile: string | undefined;
+	try {
+		try {
+			mkdirSync(directory);
+			created = true;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+				created = mkdirSync(directory, { recursive: true }) !== undefined;
+			}
+		}
+		probeFile = path.join(directory, `.write-probe-${randomBytes(8).toString("hex")}`);
+		writeFileSync(probeFile, "", { flag: "wx" });
+		tryRemoveFile(probeFile);
+		probeFile = undefined;
 		return true;
 	} catch {
-		// A read-only launch must not leave the empty data folder behind.
-		if (!existed) rmSync(directory, { recursive: true, force: true });
+		if (probeFile) {
+			tryRemoveFile(probeFile);
+			probeFile = undefined;
+		}
+		// Only remove an empty folder that this probe created; another launch may have populated it.
+		if (created) {
+			try {
+				rmdirSync(directory);
+			} catch {
+				// Another launch wrote into the folder, or deletion is denied.
+			}
+		}
 		return false;
 	} finally {
-		rmSync(probe, { recursive: true, force: true });
+		if (probeFile) tryRemoveFile(probeFile);
 	}
 }

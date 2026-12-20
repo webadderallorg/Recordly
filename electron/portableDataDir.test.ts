@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PORTABLE_MARKER_NAME, portableDataPaths, resolvePortableDataDir } from "./portableDataDir";
 
 const roots: string[] = [];
@@ -62,7 +62,6 @@ describe("portable data directory (#1469)", () => {
 		});
 		expect(resolved).toBe(path.join(portable, "data"));
 		expect(path.isAbsolute(resolved ?? "")).toBe(true);
-		expect(resolved?.includes("AppData")).toBe(false);
 		expect(portableDataPaths(resolved ?? "").sessionData).toBe(
 			path.join(portable, "data", "session"),
 		);
@@ -105,23 +104,155 @@ describe("portable data directory (#1469)", () => {
 		).toBeNull();
 	});
 
-	it("does not leave an empty data folder when the launch folder cannot be written", () => {
-		if (typeof process.getuid === "function" && process.getuid() === 0) return;
+	it("uses the marker to allow writable ZIP copies under Program Files", () => {
 		const root = workspace();
-		const blocked = path.join(root, "read-only");
-		mkdirSync(blocked);
-		chmodSync(blocked, 0o555);
+		const programFiles = path.join(root, "Program Files");
+		const marked = path.join(programFiles, "RecordlyPortable");
+		mkdirSync(marked, { recursive: true });
+		const executablePath = path.join(marked, "Recordly.exe");
+		writeFileSync(executablePath, "");
+		writeFileSync(path.join(marked, PORTABLE_MARKER_NAME), "");
+		expect(
+			resolvePortableDataDir({
+				platform: "win32",
+				packaged: true,
+				executablePath,
+			}),
+		).toBe(path.join(marked, "data"));
+		expect(
+			resolvePortableDataDir({
+				platform: "win32",
+				packaged: true,
+				executablePath,
+				canWrite: () => false,
+			}),
+		).toBeNull();
+		expect(
+			resolvePortableDataDir({
+				platform: "win32",
+				packaged: true,
+				executablePath: path.join(programFiles, "Recordly", "Recordly.exe"),
+				markerExists: () => false,
+			}),
+		).toBeNull();
+	});
+
+	it.skipIf(process.platform === "win32")(
+		"does not leave an empty data folder when the launch folder cannot be written",
+		() => {
+			if (typeof process.getuid === "function" && process.getuid() === 0) return;
+			const root = workspace();
+			const blocked = path.join(root, "read-only");
+			mkdirSync(blocked);
+			chmodSync(blocked, 0o555);
+			try {
+				expect(
+					resolvePortableDataDir({
+						platform: "win32",
+						packaged: true,
+						portableExecutableDir: blocked,
+					}),
+				).toBeNull();
+				expect(existsSync(path.join(blocked, "data"))).toBe(false);
+			} finally {
+				chmodSync(blocked, 0o755);
+			}
+		},
+	);
+
+	it("removes an empty data folder when probe write fails after mkdir", async () => {
+		const root = workspace();
+		const portable = path.join(root, "RecordlyPortable");
+		mkdirSync(portable);
+		vi.resetModules();
+		vi.doMock("node:fs", async (importOriginal) => {
+			const actual = await importOriginal<typeof import("node:fs")>();
+			return {
+				...actual,
+				writeFileSync: () => {
+					throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+				},
+			};
+		});
 		try {
+			const { resolvePortableDataDir: resolveMocked } = await import("./portableDataDir");
 			expect(
-				resolvePortableDataDir({
+				resolveMocked({
 					platform: "win32",
 					packaged: true,
-					portableExecutableDir: blocked,
+					portableExecutableDir: portable,
 				}),
 			).toBeNull();
-			expect(existsSync(path.join(blocked, "data"))).toBe(false);
+			expect(existsSync(path.join(portable, "data"))).toBe(false);
 		} finally {
-			chmodSync(blocked, 0o755);
+			vi.doUnmock("node:fs");
+			vi.resetModules();
+		}
+	});
+
+	it("falls back instead of throwing or wiping concurrent files when cleanup fails", async () => {
+		const root = workspace();
+		const portable = path.join(root, "RecordlyPortable");
+		const dataDir = path.join(portable, "data");
+		const concurrentFile = path.join(dataDir, "settings.json");
+		mkdirSync(portable);
+		vi.resetModules();
+		vi.doMock("node:fs", async (importOriginal) => {
+			const actual = await importOriginal<typeof import("node:fs")>();
+			return {
+				...actual,
+				writeFileSync: () => {
+					// Simulate another launch populating data before the probe fails.
+					actual.writeFileSync(concurrentFile, '{"ok":true}');
+					throw Object.assign(new Error("ENOSPC: no space left"), { code: "ENOSPC" });
+				},
+			};
+		});
+		try {
+			const { resolvePortableDataDir: resolveMocked } = await import("./portableDataDir");
+			expect(
+				resolveMocked({
+					platform: "win32",
+					packaged: true,
+					portableExecutableDir: portable,
+				}),
+			).toBeNull();
+			expect(existsSync(concurrentFile)).toBe(true);
+		} finally {
+			vi.doUnmock("node:fs");
+			vi.resetModules();
+		}
+	});
+
+	it("swallows probe delete errors so startup still falls back cleanly", async () => {
+		const root = workspace();
+		const portable = path.join(root, "RecordlyPortable");
+		mkdirSync(portable);
+		vi.resetModules();
+		vi.doMock("node:fs", async (importOriginal) => {
+			const actual = await importOriginal<typeof import("node:fs")>();
+			return {
+				...actual,
+				writeFileSync: () => {
+					throw Object.assign(new Error("EACCES: denied"), { code: "EACCES" });
+				},
+				rmdirSync: () => {
+					throw Object.assign(new Error("EACCES: delete denied"), { code: "EACCES" });
+				},
+			};
+		});
+		try {
+			const { resolvePortableDataDir: resolveMocked } = await import("./portableDataDir");
+			expect(
+				resolveMocked({
+					platform: "win32",
+					packaged: true,
+					portableExecutableDir: portable,
+				}),
+			).toBeNull();
+		} finally {
+			vi.doUnmock("node:fs");
+			vi.resetModules();
 		}
 	});
 });

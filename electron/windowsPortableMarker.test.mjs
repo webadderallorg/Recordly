@@ -20,8 +20,9 @@ async function workspace() {
 }
 
 function python(script, args) {
+	const pythonCmd = process.platform === "win32" ? "python" : "python3";
 	return new Promise((resolve, reject) => {
-		const child = spawn("python3", ["-c", script, ...args], {
+		const child = spawn(pythonCmd, ["-c", script, ...args], {
 			stdio: ["ignore", "pipe", "pipe"],
 		});
 		let stderr = "";
@@ -31,7 +32,7 @@ function python(script, args) {
 		child.on("error", reject);
 		child.on("close", (code) => {
 			if (code === 0) resolve();
-			else reject(new Error(stderr.trim() || `python3 exited ${code}`));
+			else reject(new Error(stderr.trim() || `${pythonCmd} exited ${code}`));
 		});
 	});
 }
