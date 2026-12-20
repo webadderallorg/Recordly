@@ -327,6 +327,8 @@ export default function Item({
 	const clipStartGrabPx = sharedLeftGrip ? clipStartGripPx : clipGrabRadiusPx;
 	const hasTransitionButton =
 		sharedGapPx >= TRANSITION_BUTTON_WIDTH_PX + TRANSITION_BUTTON_CLEARANCE_PX * 2;
+	const showStartTrimMarker =
+		!sharedLeftGrip || (clipStartGripPx > 0 && (!onOpenTransitions || !hasTransitionButton));
 	const { setNodeRef, attributes, listeners, itemStyle, itemContentStyle } = useItem({
 		id,
 		// Keep the measured layout fixed during pickup. Moving it as part of a
@@ -550,7 +552,7 @@ export default function Item({
 							)}
 						</span>
 					)}
-					{(!isClip || !sharedLeftGrip) && (
+					{(!isClip || showStartTrimMarker) && (
 						<div
 							className={cn(
 								glassStyles.zoomEndCap,
@@ -560,9 +562,14 @@ export default function Item({
 							style={{
 								cursor: "col-resize",
 								pointerEvents: isClip ? "none" : "auto",
-								...(isClip && { left: "auto", [clipStartSide]: -clipStartGripPx }),
+								...(isClip && {
+									left: "auto",
+									[clipStartSide]: -clipStartGripPx,
+									...(sharedLeftGrip && { width: Math.min(4, clipStartGripPx) }),
+								}),
 							}}
-							title={te("resizeLeft", "Resize left")}
+							data-clip-trim-marker={isClip ? "" : undefined}
+							title={sharedLeftGrip ? undefined : te("resizeLeft", "Resize left")}
 						/>
 					)}
 					<div
