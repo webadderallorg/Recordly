@@ -27,7 +27,14 @@ export function readInstallationId(directory: string, storage?: InstallationStor
 					const code = (error as NodeJS.ErrnoException).code ?? "";
 					if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(code)) throw error;
 					// Some network and removable volumes do not support hard links.
-					writeFileSync(file, contents, { mode: 0o600, flag: "wx" });
+					try {
+						writeFileSync(file, contents, { mode: 0o600, flag: "wx" });
+					} catch (error) {
+						// Do not leave a partial ID behind, but keep one another process created.
+						if ((error as NodeJS.ErrnoException).code !== "EEXIST")
+							rmSync(file, { force: true });
+						throw error;
+					}
 				}
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
