@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
 	settings: new Map<string, unknown>(),
 	canInstall: vi.fn(() => true),
+	otherInstance: vi.fn(() => false),
 	download: vi.fn(async () => []),
 	check: vi.fn(async () => null),
 	setFeedURL: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock("./nativeI18n", () => ({
 	nativeT: (key: string) => key,
 	nativeNumber: (value: number) => new Intl.NumberFormat("en").format(value),
 }));
+vi.mock("./instanceSession", () => ({ hasOtherLiveInstance: mocks.otherInstance }));
 vi.mock("./appPaths", () => ({ USER_DATA_PATH: "/tmp/recordly-updater-test" }));
 vi.mock("./packagedRelease", () => ({
 	readPackagedRelease: () => mocks.packagedRelease,
@@ -219,6 +221,21 @@ describe("background updates", () => {
 
 		expect(updater.installDownloadedUpdateNow(send)).toEqual({ success: true });
 		expect(mocks.install).toHaveBeenCalledExactlyOnceWith(...installerArgs);
+	});
+	it("waits for other Mac instances to quit before replacing the app bundle", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		mocks.otherInstance.mockReturnValueOnce(true);
+		expect(await updater.requestUpdateRestart(send)).toMatchObject({
+			success: false,
+			message: "closeOtherInstances",
+		});
+		expect(mocks.install).not.toHaveBeenCalled();
+		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
+		expect(await updater.requestUpdateRestart(send)).toEqual({ success: true });
+		expect(mocks.install).toHaveBeenCalledOnce();
 	});
 	it("prepares Windows updates before asking Recordly to quit", async () => {
 		Object.defineProperty(process, "platform", { value: "win32" });

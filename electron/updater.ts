@@ -5,6 +5,7 @@ import { app, BrowserWindow, dialog, shell } from "electron";
 import { autoUpdater } from "electron-updater";
 import { USER_DATA_PATH } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
+import { hasOtherLiveInstance } from "./instanceSession";
 import { nativeNumber, nativeT } from "./nativeI18n";
 import { readPackagedRelease } from "./packagedRelease";
 import { findReleaseUpdateFeed } from "./releaseVersions";
@@ -560,6 +561,12 @@ export function installDownloadedUpdateNow(sendToRenderer?: UpdateToastSender) {
 			success: false,
 			code: "restart-blocked" as const,
 			message: nativeT("restartBlocked"),
+		};
+	if (process.platform === "darwin" && hasOtherLiveInstance(USER_DATA_PATH))
+		return {
+			success: false,
+			code: "restart-blocked" as const,
+			message: nativeT("closeOtherInstances"),
 		};
 	if (preparedWindowsUpdate) {
 		try {

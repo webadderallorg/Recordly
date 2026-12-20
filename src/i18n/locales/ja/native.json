@@ -96,6 +96,7 @@
 	"zoom": "拡大／縮小",
 	"front": "すべてを手前に移動",
 	"close": "閉じる",
+	"closeOtherInstances": "他の Recordly を終了してから、もう一度アップデートしてください。",
 	"restartBlocked": "録画または書き出しを終了し、プロジェクトを保存してから、再起動してアップデートしてください。",
 	"downloadUpdate": "アップデートをダウンロード",
 	"locateProjectRecording": "元の録画を探す",

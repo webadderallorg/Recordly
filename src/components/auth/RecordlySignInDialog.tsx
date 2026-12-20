@@ -21,6 +21,7 @@ import {
 	signOutRecordly,
 	verifySignInCode,
 } from "@/lib/auth/recordlyAuth";
+import { isSavedSignInLocked, SAVED_SIGN_IN_LOCKED } from "@/lib/auth/savedSignIn";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { beginAppOperation } from "@/lib/feedback/diagnostics";
 import { uiEntrance } from "@/lib/uiSpring";
@@ -73,6 +74,7 @@ function friendlyAuthError(
 	if (diskFullErrorCode(message)) return t("notifications.diskFull");
 	if ((error as { code?: string } | null)?.code === "secure_storage_unavailable")
 		return ot("secureStorageUnavailable");
+	if (isSavedSignInLocked(error)) return ot("unlockSavedSignInHelp");
 	if (action === "verify") return ot("invalidCode");
 	if (/unsupported provider|provider is not enabled/i.test(message)) {
 		if (action === "google") {
@@ -227,7 +229,11 @@ export function RecordlySignInDialog({
 	useEffect(() => {
 		if (open && callbackError) {
 			setBrowserSignIn(undefined);
-			setMessage(ot("signInFailed"));
+			setMessage(
+				callbackError.includes(SAVED_SIGN_IN_LOCKED)
+					? ot("unlockSavedSignInHelp")
+					: ot("signInFailed"),
+			);
 			setReportDiagnostic(callbackError);
 			setLinkSent(false);
 		}

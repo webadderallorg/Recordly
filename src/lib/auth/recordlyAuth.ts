@@ -150,21 +150,25 @@ function createAuthStorage() {
 	};
 	return {
 		async requireSecureNative(): Promise<void> {
-			if (!oauthFlowIdRedirectsEnabled) return;
 			// Startup can run before the Linux keyring unlocks. Re-probe only on
 			// interactive sign-in and share the new probe across concurrent callers.
 			const previous = nativeReady;
 			const cached = previous && (await previous);
-			if (previous && !cached && nativeReady === previous) nativeReady = undefined;
+			if (oauthFlowIdRedirectsEnabled && previous && !cached && nativeReady === previous)
+				nativeReady = undefined;
 			// A keyring can lock between requesting an email code and redeeming it.
-			const available = cached
-				? await cached.authStorageAvailable().catch(() => false)
-				: await nativeStorage();
-			if (!available) {
+			const native = await nativeStorage();
+			if (
+				oauthFlowIdRedirectsEnabled &&
+				(!native || (cached && !(await native.authStorageAvailable().catch(() => false))))
+			) {
 				throw Object.assign(new Error(translate("support.authInsecure")), {
 					code: "secure_storage_unavailable",
 				});
 			}
+			// Availability alone cannot tell us whether the existing encrypted file
+			// opens. Check before consuming a one-time code or starting OAuth.
+			if (native) await native.authStorageGetItem(storageKey);
 		},
 		async getItem(key: string): Promise<string | null> {
 			const native = await nativeStorage();

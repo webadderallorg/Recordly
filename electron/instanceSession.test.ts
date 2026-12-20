@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { reserveInstanceSession } from "./instanceSession";
+import { hasOtherLiveInstance, reserveInstanceSession } from "./instanceSession";
 
 const roots: string[] = [];
 const releases: Array<() => void> = [];
@@ -94,4 +94,15 @@ describe("persistent instance sessions", () => {
 		});
 		expect(reserve(userData, primary).sessionPath).not.toBe(primary);
 	});
+});
+
+it("counts other live profile owners but ignores this process and released slots", () => {
+	const { userData, primary } = setup();
+	reserve(userData, primary);
+	expect(hasOtherLiveInstance(userData)).toBe(false);
+	const peer = path.join(userData, "instance-sessions", ".locks", "slot-1.owner.json");
+	writeFileSync(peer, JSON.stringify({ pid: process.ppid }));
+	expect(hasOtherLiveInstance(userData)).toBe(true);
+	rmSync(peer);
+	expect(hasOtherLiveInstance(userData)).toBe(false);
 });

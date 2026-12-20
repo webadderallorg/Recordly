@@ -96,6 +96,7 @@
 	"zoom": "Zoom",
 	"front": "Bring All to Front",
 	"close": "Close",
+	"closeOtherInstances": "Quit other copies of Recordly, then try updating again.",
 	"restartBlocked": "Finish recording or exporting and save your project before restarting to update.",
 	"downloadUpdate": "Download update",
 	"locateProjectRecording": "Locate original recording",

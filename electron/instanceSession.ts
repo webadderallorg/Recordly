@@ -1,13 +1,14 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { lockSync } from "proper-lockfile";
 
 const STALE_MS = 30_000;
 
-function hasLiveOwner(ownerPath: string): boolean {
+function hasLiveOwner(ownerPath: string, excludePid?: number): boolean {
 	try {
 		const pid: unknown = JSON.parse(readFileSync(ownerPath, "utf8")).pid;
-		if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return false;
+		if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0 || pid === excludePid)
+			return false;
 		try {
 			process.kill(pid, 0);
 			return true;
@@ -16,6 +17,20 @@ function hasLiveOwner(ownerPath: string): boolean {
 		}
 	} catch {
 		return false;
+	}
+}
+
+/** Updating a shared Mac bundle invalidates the running peers' Keychain identity. */
+export function hasOtherLiveInstance(userData: string): boolean {
+	const locks = path.join(userData, "instance-sessions", ".locks");
+	try {
+		return readdirSync(locks).some(
+			(name) =>
+				/^(primary|slot-\d+)\.owner\.json$/.test(name) &&
+				hasLiveOwner(path.join(locks, name), process.pid),
+		);
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code !== "ENOENT";
 	}
 }
 

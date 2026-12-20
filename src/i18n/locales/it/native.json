@@ -96,6 +96,7 @@
 	"zoom": "Ingrandisci",
 	"front": "Porta tutto in primo piano",
 	"close": "Chiudi",
+	"closeOtherInstances": "Chiudi le altre istanze di Recordly e riprova ad aggiornare.",
 	"restartBlocked": "Termina la registrazione o l’esportazione e salva il progetto prima di riavviare per aggiornare.",
 	"downloadUpdate": "Scarica aggiornamento",
 	"locateProjectRecording": "Trova registrazione originale",

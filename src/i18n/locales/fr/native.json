@@ -96,6 +96,7 @@
 	"zoom": "Agrandir",
 	"front": "Tout ramener au premier plan",
 	"close": "Fermer",
+	"closeOtherInstances": "Quittez les autres instances de Recordly, puis réessayez la mise à jour.",
 	"restartBlocked": "Terminez l’enregistrement ou l’exportation et enregistrez votre projet avant de redémarrer pour mettre à jour.",
 	"downloadUpdate": "Télécharger la mise à jour",
 	"locateProjectRecording": "Localiser l’enregistrement d’origine",

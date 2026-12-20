@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { statSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -22,7 +23,7 @@ const CONSENT_RETRY_KEY =
 const AUTH_KEY =
 	/^sb-[a-z0-9-]{1,100}-auth-token(?:-code-verifier|-user|-flows-code-verifier|-flow-[A-Za-z0-9_-]{8,64}-code-verifier|-signup-consent-[A-Za-z0-9_-]{43}|-signup-consent-retry:[A-Za-z0-9_-]{1,128}|-completed-callback)?$/;
 type AuthEntries = Record<string, string>;
-type AuthEncoding = "safe-storage" | "saved-sign-in";
+type AuthEncoding = "safe-storage" | "async-safe-storage" | "saved-sign-in";
 export type AuthFlowStorageHooks = {
 	prepareSet: (
 		event: IpcMainInvokeEvent,
@@ -153,9 +154,31 @@ function prefersNamedKeychain(): boolean {
  * the user can grant access on a later attempt.
  */
 class UnreadableAuthStoreError extends Error {
-	constructor(readonly permanent: boolean) {
-		super(SAVED_SIGN_IN_LOCKED);
+	constructor(
+		readonly permanent: boolean,
+		stage: string,
+	) {
+		super(`[auth-store:${stage}] ${SAVED_SIGN_IN_LOCKED}`);
 	}
+}
+
+// macOS validates the on-disk executable during Keychain access. An external
+// update can replace it even while this process still has the old image mapped.
+function runtimeIdentity() {
+	try {
+		const { dev, ino } = statSync(process.execPath, { bigint: true });
+		return { dev, ino };
+	} catch {
+		return undefined;
+	}
+}
+const launchBinary = runtimeIdentity();
+
+function checkMacRuntime() {
+	if (process.platform !== "darwin") return;
+	const current = runtimeIdentity();
+	if (!current || current.ino !== launchBinary?.ino || current.dev !== launchBinary.dev)
+		throw new UnreadableAuthStoreError(false, "runtime-replaced");
 }
 
 type LoadedAuthStore = {
@@ -173,7 +196,8 @@ function emptyStore(): LoadedAuthStore {
 }
 
 async function load(): Promise<LoadedAuthStore> {
-	let stage: "read" | "decrypt" | "parse" | "validate" = "read";
+	checkMacRuntime();
+	let stage: "read" | "keyring" | "decrypt" | "parse" | "validate" = "read";
 	try {
 		const filePath = storagePath();
 		const stat = await fs.stat(filePath);
@@ -181,16 +205,35 @@ async function load(): Promise<LoadedAuthStore> {
 			throw new Error("Authentication storage is too large.");
 		const encrypted = await fs.readFile(filePath);
 		const named = isSavedSignInCiphertext(encrypted);
+		stage = "keyring";
 		if (!named && !encryptionAvailable())
 			throw new Error("Secure authentication storage is unavailable.");
 		stage = "decrypt";
-		const plaintext = named ? openSavedSignIn(encrypted) : safeStorage.decryptString(encrypted);
+		let encoding: AuthEncoding = named ? "saved-sign-in" : "safe-storage";
+		let plaintext: string;
+		if (named) {
+			plaintext = openSavedSignIn(encrypted);
+		} else {
+			try {
+				plaintext = safeStorage.decryptString(encrypted);
+			} catch (error) {
+				// A long-lived dev process may fail to unlock a valid store. Electron's
+				// async encryptor initializes separately and can read the same Mac format.
+				if (
+					process.platform !== "darwin" ||
+					app.isPackaged ||
+					!(await safeStorage.isAsyncEncryptionAvailable())
+				)
+					throw error;
+				plaintext = (await safeStorage.decryptStringAsync(encrypted)).result;
+				encoding = "async-safe-storage";
+			}
+		}
 		stage = "parse";
 		const payload = JSON.parse(plaintext);
 		stage = "validate";
 		if (payload.version !== 1) throw new Error("Unsupported authentication storage version.");
 		const entries = validateEntries(payload.entries);
-		let encoding: AuthEncoding = named ? "saved-sign-in" : "safe-storage";
 		if (!named && prefersNamedKeychain() && !migrationAttempted) {
 			migrationAttempted = true;
 			try {
@@ -208,10 +251,11 @@ async function load(): Promise<LoadedAuthStore> {
 		}
 		return { entries, persisted: true, encoding };
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+		if (stage !== "read" || (error as NodeJS.ErrnoException).code !== "ENOENT") {
 			// Keep an unreadable store intact; never replace it with an empty session.
 			throw new UnreadableAuthStoreError(
 				process.platform !== "darwin" && (stage === "decrypt" || stage === "parse"),
+				stage,
 			);
 		}
 		return emptyStore();
@@ -270,12 +314,25 @@ async function save(next: AuthEntries, encoding: AuthEncoding): Promise<void> {
 		} catch {
 			throw new AuthEncryptionUnavailableError("Saved sign-in Keychain item is unavailable.");
 		}
+		// A running copy may still hold an old key after the bundle or Keychain
+		// item changes. Never publish ciphertext that a fresh launch cannot open.
+		try {
+			if (openSavedSignIn(encrypted, true) !== plaintext) throw new Error();
+		} catch {
+			throw new UnreadableAuthStoreError(false, "verify");
+		}
 	} else {
 		if (!encryptionAvailable())
 			throw new AuthEncryptionUnavailableError(
 				"Secure authentication storage is unavailable.",
 			);
-		encrypted = safeStorage.encryptString(plaintext);
+		if (encoding === "async-safe-storage") {
+			encrypted = await safeStorage.encryptStringAsync(plaintext);
+			if ((await safeStorage.decryptStringAsync(encrypted)).result !== plaintext)
+				throw new UnreadableAuthStoreError(false, "verify");
+		} else {
+			encrypted = safeStorage.encryptString(plaintext);
+		}
 	}
 	await writeEncryptedStore(encrypted);
 }
@@ -294,6 +351,7 @@ async function writeEncryptedStore(encrypted: Buffer): Promise<void> {
 		} finally {
 			await file.close();
 		}
+		checkMacRuntime();
 		await fs.rename(temporary, filePath);
 	} finally {
 		await fs.rm(temporary, { force: true }).catch(() => {
