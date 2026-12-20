@@ -327,7 +327,37 @@ function verifySavedSignIn(encrypted: Buffer, plaintext: string, fresh = true) {
 
 class AuthEncryptionUnavailableError extends Error {}
 
-async function save(next: AuthEntries, encoding: AuthEncoding, removalOnly = false): Promise<void> {
+// This only identifies rotation of an existing session. Token validation and
+// authorization remain with Supabase. Unknown formats require a fresh key.
+function sameSession(previous: string, next: string): boolean {
+	function claims(value: string) {
+		const token = JSON.parse(value)?.access_token;
+		if (typeof token !== "string") return null;
+		const parts = token.split(".");
+		if (parts.length !== 3) return null;
+		return JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+	}
+	try {
+		const before = claims(previous);
+		const after = claims(next);
+		return (
+			typeof before?.session_id === "string" &&
+			before.session_id.length > 0 &&
+			before.session_id === after?.session_id &&
+			typeof before.sub === "string" &&
+			before.sub.length > 0 &&
+			before.sub === after.sub
+		);
+	} catch {
+		return false;
+	}
+}
+
+async function save(
+	next: AuthEntries,
+	encoding: AuthEncoding,
+	verification: "fresh" | "authenticated" = "fresh",
+): Promise<void> {
 	const validated = validateEntries(next);
 	const plaintext = JSON.stringify({ version: 1, entries: validated });
 	let encrypted: Buffer;
@@ -337,11 +367,10 @@ async function save(next: AuthEntries, encoding: AuthEncoding, removalOnly = fal
 		} catch {
 			throw new AuthEncryptionUnavailableError("Saved sign-in Keychain item is unavailable.");
 		}
-		// A running copy may still hold an old key after the bundle or Keychain
-		// item changes. Never publish ciphertext that a fresh launch cannot open.
-		// Removing credentials only reuses the key that just authenticated
-		// the file in this transaction. A locked Keychain must not prevent logout.
-		verifySavedSignIn(encrypted, plaintext, !removalOnly);
+		// New credentials require a fresh lookup. Logout and rotation can
+		// reuse the key that authenticated the file in this transaction:
+		// discarding a rotated token could leave only a revoked token on disk.
+		verifySavedSignIn(encrypted, plaintext, verification === "fresh");
 	} else {
 		if (!encryptionAvailable())
 			throw new AuthEncryptionUnavailableError(
@@ -482,7 +511,12 @@ export function registerAuthStorageHandlers(
 					for (const expired of retries.slice(0, -MAX_CONSENT_RETRIES))
 						delete next[expired];
 					try {
-						await save(next, current.encoding);
+						const rotating =
+							current.encoding === "saved-sign-in" &&
+							key.endsWith("-auth-token") &&
+							current.entries[key] &&
+							sameSession(current.entries[key], validated[key]);
+						await save(next, current.encoding, rotating ? "authenticated" : "fresh");
 					} catch (error) {
 						// Let the renderer use temporary sign-in only if there is no store to unlock.
 						if (
@@ -511,7 +545,7 @@ export function registerAuthStorageHandlers(
 				const { entries, encoding } = await loadForRead();
 				if (key in entries) {
 					delete entries[key];
-					await save(entries, encoding, true);
+					await save(entries, encoding, "authenticated");
 				}
 				if (completedCallback?.key === key) completedCallback = undefined;
 			});

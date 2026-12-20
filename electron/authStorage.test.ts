@@ -915,6 +915,33 @@ it("can sign out with the authenticated cached key when Keychain locks", async (
 	expect(await invoke("get", key + "-code-verifier")).toBe("pending");
 });
 
+it("retains a rotated session across a temporary Keychain denial without accepting another login", async () => {
+	usePackagedMac();
+	const key = "sb-recordlytest-auth-token";
+	const session = (sub: string, id: string, refresh: string) => {
+		const claims = Buffer.from(JSON.stringify({ sub, session_id: id })).toString("base64url");
+		return JSON.stringify({
+			access_token: `header.${claims}.signature`,
+			refresh_token: refresh,
+		});
+	};
+	await invoke("set", key, session("user", "same", "old"));
+	const saved = native.key;
+	native.key = null;
+	const rotated = session("user", "same", "new");
+	await invoke("set", key, rotated);
+	for (const other of [
+		session("user", "different", "new"),
+		session("other", "same", "new"),
+		"invalid",
+	]) {
+		await expect(invoke("set", key, other)).rejects.toThrow("Could not unlock");
+	}
+	native.key = saved;
+	await restartAuthStorage();
+	expect(await invoke("get", key)).toBe(rotated);
+});
+
 it("never commits a packaged Mac session with a key that Keychain can no longer supply", async () => {
 	usePackagedMac();
 	const key = "sb-recordlytest-auth-token";
