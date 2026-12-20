@@ -90,8 +90,19 @@ test("split clips share one grip and captions live inside the filmstrip", async 
 	expect(Number(await second.getAttribute("data-end-ms"))).toBe(6000);
 
 	const transitions = seamGrip.getByRole("button", { name: "Transitions" });
+	const transitionHeading = page.getByRole("heading", { name: "Transitions", exact: true });
 	await transitions.press("Space");
-	await expect(page.getByRole("heading", { name: "Transitions", exact: true })).toBeVisible();
+	await expect(transitionHeading).toBeVisible();
+	await transitionHeading.click();
+	await expect(transitionHeading).toBeVisible();
+	await page.mouse.click(left.x + left.width + 3, rowBox.y - 8);
+	await expect(transitionHeading).toBeHidden();
+	await expect(page.getByTestId("playhead-cap")).toHaveAttribute("aria-label", "Playhead 3.0s");
+	await transitions.click();
+	await expect(transitionHeading).toBeVisible();
+	await page.locator(".editor-preview-frame").click();
+	await expect(transitionHeading).toBeHidden();
+	await expect(page.getByRole("radio", { name: "Scene", exact: true })).toBeChecked();
 	const transitionButton = (await transitions.boundingBox())!;
 	const transitionX = transitionButton.x + transitionButton.width / 2;
 	const transitionY = transitionButton.y + transitionButton.height / 2;
