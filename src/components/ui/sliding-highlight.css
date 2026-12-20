@@ -48,6 +48,8 @@
 .sliding-highlight-preview-layer {
 	position: absolute;
 	z-index: -1;
+	inset: 0;
+	overflow: clip;
 	pointer-events: none;
 	mask-composite: exclude;
 }

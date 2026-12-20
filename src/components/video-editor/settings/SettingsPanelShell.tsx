@@ -1,5 +1,6 @@
 import { Card } from "@heroui/react";
 import { useLayoutEffect, useRef } from "react";
+import { useFocusVisible } from "react-aria";
 import { Button } from "@/components/ui/button";
 import { Trash as Trash2 } from "@/components/ui/icons";
 import type { EditorEffectSection } from "@/components/video-editor/types";
@@ -45,10 +46,18 @@ export function SettingsPanelShell(props: Props) {
 	const { tSettings } = useSettingsTranslations();
 	const { children } = props;
 	const scrollRef = useRef<HTMLDivElement>(null);
+	const sectionRef = useRef<HTMLDivElement>(null);
+	const previousSection = useRef(activeEffectSection);
+	const { isFocusVisible } = useFocusVisible();
 	const scrollFade = useScrollFade(scrollRef, activeEffectSection);
 	useLayoutEffect(() => {
 		if (activeEffectSection && scrollRef.current) scrollRef.current.scrollTop = 0;
 	}, [activeEffectSection]);
+	useLayoutEffect(() => {
+		if (previousSection.current === activeEffectSection) return;
+		previousSection.current = activeEffectSection;
+		if (!isFocusVisible) sectionRef.current?.classList.add("motion-enter");
+	}, [activeEffectSection, isFocusVisible]);
 	return (
 		<Card className="settings-panel flex min-h-0 flex-1 flex-col gap-0 overflow-hidden rounded-none bg-transparent p-0 shadow-none">
 			<div
@@ -59,7 +68,7 @@ export function SettingsPanelShell(props: Props) {
 				{activeEffectSection === "settings" ? (
 					children
 				) : (
-					<div key={activeEffectSection} className="motion-enter">
+					<div key={activeEffectSection} ref={sectionRef}>
 						{children}
 					</div>
 				)}

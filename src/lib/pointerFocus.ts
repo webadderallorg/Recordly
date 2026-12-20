@@ -1,5 +1,14 @@
 import "./pointerFocus.css";
 
+let contextPointerTarget: HTMLElement | null = null;
+
+export function focusContextTrigger(target: HTMLElement, keyboard: boolean) {
+	contextPointerTarget = null;
+	if (keyboard) target.removeAttribute("data-pointer-focus");
+	target.focus({ preventScroll: true });
+	if (!keyboard) contextPointerTarget = target;
+}
+
 /** Keep editor shortcuts from adding a ring to a mouse-focused control.
  * Tab releases the override before moving focus to another control.
  */
@@ -22,6 +31,7 @@ export function installPointerFocusGuard() {
 	};
 	const onPointerDown = (event: PointerEvent) => {
 		pointerInput = true;
+		contextPointerTarget = null;
 		clear();
 		const active = document.activeElement;
 		// Clicking an already-focused control does not emit another focusin.
@@ -34,7 +44,12 @@ export function installPointerFocusGuard() {
 	};
 	const onFocusIn = (event: FocusEvent) => {
 		clear();
-		if (pointerInput && event.target instanceof HTMLElement) mark(event.target);
+		// Escape can restore focus to a pointer-opened menu's trigger after
+		// keyboard input. Treat that restoration as part of the right click.
+		const restoredContextTrigger = event.target === contextPointerTarget;
+		if (restoredContextTrigger) contextPointerTarget = null;
+		if (event.target instanceof HTMLElement && (pointerInput || restoredContextTrigger))
+			mark(event.target);
 	};
 	const onFocusOut = (event: FocusEvent) => {
 		if (event.target === pointerFocused) clear();
@@ -43,10 +58,14 @@ export function installPointerFocusGuard() {
 		pointerInput = false;
 		// Arrow keys and other editor shortcuts must not reveal a ring on the
 		// control last clicked. Real focus changes still clear it via focusout.
-		if (event.key === "Tab") clear();
+		if (event.key === "Tab") {
+			contextPointerTarget = null;
+			clear();
+		}
 	};
 	const onWindowBlur = () => {
 		pointerInput = false;
+		contextPointerTarget = null;
 		clear();
 	};
 	window.addEventListener("pointerdown", onPointerDown, true);
@@ -55,6 +74,7 @@ export function installPointerFocusGuard() {
 	window.addEventListener("keydown", onKeyDown, true);
 	window.addEventListener("blur", onWindowBlur);
 	return () => {
+		contextPointerTarget = null;
 		clear();
 		window.removeEventListener("pointerdown", onPointerDown, true);
 		window.removeEventListener("focusin", onFocusIn, true);

@@ -465,12 +465,12 @@ test("editor Settings opens in a popup and preserves the editor", async ({ page 
 	);
 	expect(await originalVideo.evaluate((node) => node.isConnected)).toBe(true);
 	await page.getByRole("button", { name: "Home", exact: true }).click();
-	await expect(home.getByRole("button", { name: "Search projects" })).toBeVisible();
+	await expect(home.getByRole("textbox", { name: "Search projects" })).toBeVisible();
 });
 
-test("account popup contains feedback and settings, and editor controls follow the theme", async ({
-	page,
-}) => {
+const accountPopupTitle =
+	"account popup contains feedback and settings, and editor controls follow the theme";
+productionTest(accountPopupTitle, async ({ page }) => {
 	await installSettingsBridge(page);
 	await page.goto("/?windowType=editor");
 	const header = page.locator("header.editor-header");

@@ -2,6 +2,7 @@ import { Card, Skeleton } from "@heroui/react";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { LoadingFrameHeader } from "../layout/LoadingFrameHeader";
 import { LibrarySkeleton } from "./LibrarySkeleton";
+import { libraryToolbarClassName } from "./libraryView";
 
 /** Match the Home sidebar, compact toolbar and project cards while startup loads. */
 export function HomeLoadingSkeleton() {
@@ -21,7 +22,6 @@ export function HomeLoadingSkeleton() {
 					aria-hidden="true"
 					className="flex w-48 shrink-0 flex-col px-4 pb-5 pt-3 lg:w-56"
 				>
-					<Skeleton className="mb-5 h-10 w-full rounded-lg" />
 					<nav className="flex flex-col gap-1">
 						<Skeleton className="h-10 w-full rounded-lg" />
 						<Skeleton className="h-10 w-full rounded-lg" />
@@ -40,19 +40,17 @@ export function HomeLoadingSkeleton() {
 					aria-hidden="true"
 					className="app-frame-surface my-3 mr-3 min-w-0 flex-1 gap-0 overflow-hidden rounded-3xl bg-surface p-0 shadow-sm"
 				>
-					<header className="flex shrink-0 items-center justify-between gap-4 px-7 pt-6 pb-5 lg:px-10">
-						<div className="flex min-w-0 items-baseline gap-3">
-							<Skeleton className="h-7 w-32 rounded" />
-							<Skeleton className="h-4 w-16 rounded" />
+					<header className={libraryToolbarClassName}>
+						<div className="flex h-10 items-center">
+							<Skeleton className="h-5 w-32 rounded-md" />
 						</div>
-						<div className="flex shrink-0 items-center gap-1">
-							<Skeleton className="size-9 rounded-lg" />
-							<Skeleton className="size-9 rounded-lg" />
-							<Skeleton className="ml-2 h-9 w-24 rounded-lg" />
+						<div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
+							<Skeleton className="h-8 w-44 max-w-full rounded-lg xl:w-52" />
+							<Skeleton className="home-import h-8 shrink-0 rounded-lg" />
 						</div>
 					</header>
 					<div className="overflow-hidden px-7 pb-10 lg:px-10">
-						<LibrarySkeleton />
+						<LibrarySkeleton home />
 					</div>
 				</Card>
 			</div>

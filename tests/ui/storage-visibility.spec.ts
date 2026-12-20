@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { productionTest as prod } from "./production";
 
 for (const storageBytes of [
 	220_200_000, 94_999_999_999, 95_000_000_000, 100_000_000_000, 101_000_000_000,
@@ -59,9 +60,8 @@ for (const storageBytes of [
 }
 
 for (const signedIn of [false, true]) {
-	test(`${signedIn ? "Free" : "Signed-out"} library header upgrade fits and opens Feedback`, async ({
-		page,
-	}) => {
+	const title = `${signedIn ? "Free" : "Signed-out"} library header upgrade fits and opens Feedback`;
+	prod(title, async ({ page }) => {
 		await installDesktopBridge(page, "preview.mp4", { signedIn, onboarded: true });
 		await installDesktopBridgeOverrides(page, () => {
 			window.electronAPI.cloudBilling = async () => ({

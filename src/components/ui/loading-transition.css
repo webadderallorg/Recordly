@@ -2,11 +2,13 @@
 	position: relative;
 	min-width: 0;
 }
-.loading-placeholder[data-retiring="true"] {
+.loading-placeholder:is([data-retiring="true"], [data-covering="true"]) {
 	position: absolute;
 	inset: 0;
-	pointer-events: none;
 	z-index: 1;
+}
+.loading-placeholder[data-retiring="true"] {
+	pointer-events: none;
 	animation: loading-placeholder-exit var(--ui-enter) both;
 }
 .loading-content-enter {

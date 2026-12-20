@@ -270,8 +270,10 @@
 		"crop": "Crop",
 		"settings": "Settings",
 		"appearance": "Appearance",
+		"transitions": "Transitions",
 		"title": "Editor tools"
 	},
+	"transitionsComingSoon": "Coming Soon",
 	"captions": {
 		"firstDownload": "First use downloads {{size}} MB of speech files, then generates captions.",
 		"downloadAndGenerate": "Download {{size}} MB & generate captions",
@@ -360,6 +362,8 @@
 		"video": "Video",
 		"web": "Web",
 		"savedWallpapers": "Saved",
+		"showMore": "Show more backgrounds",
+		"showFewer": "Show fewer backgrounds",
 		"favoriteWallpaper": "Favorite {{name}}",
 		"savedWallpapersEmpty": "Favorite a wallpaper to find it here.",
 		"wallpaperSignIn": "Sign in to search for backgrounds",

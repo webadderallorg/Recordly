@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
 import { Heart } from "@/components/ui/icons";
@@ -9,6 +9,7 @@ import {
 	wallpaperGridLayout,
 } from "@/components/video-editor/WallpaperGlassGrid";
 import { WallpaperGrid } from "@/components/video-editor/WallpaperGrid";
+import { springTiming } from "@/lib/uiSpring";
 import { WALLPAPER_UPLOAD_ACCEPT } from "@/lib/wallpaperUpload";
 import { type BackgroundTab, colorPalette, GRADIENTS } from "./backgroundPresets";
 import { CommonsWallpaperCredit } from "./CommonsWallpaperCredit";
@@ -24,10 +25,12 @@ type Props = {
 	background: ReturnType<typeof useBackgroundSettings>;
 };
 
-// Reserve five rows regardless of how many wallpapers the current tab contains.
-const gallerySlots = 25;
-
 export function BackgroundSettings({ background, wallpaperAccess, accountId }: Props) {
+	const [expanded, setExpanded] = useState(false);
+	const viewport = useRef<HTMLDivElement>(null);
+	const toggle = useRef<HTMLButtonElement>(null);
+	const startHeight = useRef<number | null>(null);
+
 	const [gradientOpen, setGradientOpen] = useState(false);
 	const { tSettings, t } = useSettingsTranslations();
 	const {
@@ -53,6 +56,33 @@ export function BackgroundSettings({ background, wallpaperAccess, accountId }: P
 		selected,
 		wallpaperTileClass,
 	} = background;
+	function toggleGallery(animate: boolean) {
+		// Sample before effect cleanup so a second press reverses from the visible height.
+		startHeight.current =
+			animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+				? (viewport.current?.getBoundingClientRect().height ?? null)
+				: null;
+		// Keep focus and layout stable while the overflow observer catches up on collapse.
+		if (expanded)
+			toggle.current?.animate({ display: ["inline-flex", "inline-flex"] }, springTiming);
+		setExpanded((value) => !value);
+	}
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: measure after toggling and cancel when replacing the gallery.
+	useLayoutEffect(() => {
+		const node = viewport.current;
+		const from = startHeight.current;
+		startHeight.current = null;
+		if (!node || from === null) return;
+		const to = node.getBoundingClientRect().height;
+		if (from === to) return;
+		const animation = node.animate(
+			[{ height: `${from}px` }, { height: `${to}px` }],
+			springTiming,
+		);
+		return () => animation.cancel();
+	}, [expanded, backgroundTab]);
+
 	const galleryRef = useRef<HTMLDivElement>(null);
 	const galleryOverflows = useScrollableOverflow(galleryRef, backgroundTab);
 	const savedLabel = tSettings("background.savedWallpapers", "Saved");
@@ -65,7 +95,7 @@ export function BackgroundSettings({ background, wallpaperAccess, accountId }: P
 			: videoWallpaperTiles;
 
 	return (
-		<div className="min-w-0 w-full">
+		<div className="group/backgrounds min-w-0 w-full">
 			<ChoiceGroup
 				type="single"
 				value={backgroundTab}
@@ -109,16 +139,29 @@ export function BackgroundSettings({ background, wallpaperAccess, accountId }: P
 				className="hidden"
 			/>
 
-			<div className="relative mt-3" data-testid="background-slider">
+			<div
+				ref={viewport}
+				className="relative mt-3 overflow-clip [overflow-clip-margin:4px]"
+				data-testid="background-slider"
+			>
+				{/* Only the compact view needs a fixed three-row viewport. */}
+				{!expanded && (
+					<div
+						aria-hidden="true"
+						className={`${wallpaperGridLayout} invisible pointer-events-none py-1`}
+					>
+						{Array.from({ length: 15 }, (_, slot) => (
+							<div key={slot} className="aspect-[4/3]" />
+						))}
+					</div>
+				)}
 				<div
-					aria-hidden="true"
-					className={`${wallpaperGridLayout} invisible pointer-events-none py-1`}
+					className={
+						expanded
+							? "flex min-w-0 flex-col"
+							: "absolute inset-0 flex min-h-0 min-w-0 flex-col"
+					}
 				>
-					{Array.from({ length: gallerySlots }, (_, slot) => (
-						<div key={slot} className="aspect-[4/3]" />
-					))}
-				</div>
-				<div className="absolute inset-0 flex min-h-0 min-w-0 flex-col gap-2">
 					{wallpaperAccess?.token && accountId ? (
 						<WebWallpaperSearch
 							key={accountId}
@@ -165,10 +208,7 @@ export function BackgroundSettings({ background, wallpaperAccess, accountId }: P
 							data-overflow={galleryOverflows || undefined}
 							className={wallpaperGalleryScrollerClassName}
 						>
-							<div
-								data-background-panel={backgroundTab}
-								className="motion-enter min-w-0"
-							>
+							<div data-background-panel={backgroundTab} className="min-w-0">
 								{backgroundTab === "colors" ? (
 									<ColorBackgroundPicker
 										value={selected}
@@ -227,6 +267,26 @@ export function BackgroundSettings({ background, wallpaperAccess, accountId }: P
 					)}
 				</div>
 			</div>
+
+			<Button
+				ref={toggle}
+				variant="ghost"
+				size="sm"
+				aria-expanded={expanded}
+				data-retain-space=""
+				className="mt-1 h-7 w-full text-xs text-foreground/75 aria-[expanded=false]:group-not-has-[[data-background-scroller][data-overflow=true]]/backgrounds:hidden"
+				onPress={(event) =>
+					toggleGallery(
+						event.pointerType === "mouse" ||
+							event.pointerType === "touch" ||
+							event.pointerType === "pen",
+					)
+				}
+			>
+				{expanded
+					? tSettings("background.showFewer", "Show fewer backgrounds")
+					: tSettings("background.showMore", "Show more backgrounds")}
+			</Button>
 			{selectedCommons && <CommonsWallpaperCredit wallpaper={selectedCommons} />}
 		</div>
 	);

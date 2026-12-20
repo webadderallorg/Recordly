@@ -194,12 +194,20 @@ export function useProjectOpenActions({
 	}, [handleRelinkProjectRecording]);
 
 	const handleOpenProjectFromLibrary = useCallback(
-		async (projectPath: string, source?: "agent") => {
+		async (
+			projectPath: string,
+			source?: "agent",
+			presentation?: {
+				showLoading: () => void;
+				waitForPreview?: () => Promise<string | null>;
+			},
+		) => {
 			if (opening.current) return;
 			const operation = beginAppOperation("project.open");
 			opening.current = true;
 			try {
 				if (!(await confirmReplaceSourceWithUnsavedChanges("open another project"))) return;
+				presentation?.showLoading();
 				operation.step("read-project");
 				const result = await window.electronAPI.openProjectFileAtPath(projectPath, source);
 				if (result.canceled) return;
@@ -222,6 +230,8 @@ export function useProjectOpenActions({
 					reportOpenError("Invalid project file format", projectPath);
 					return;
 				}
+				const previewError = await presentation?.waitForPreview?.();
+				if (previewError) throw new Error(previewError);
 				project.setProjectBrowserOpen(false);
 				toast.dismiss("project-open-error");
 				if (result.recovered)
