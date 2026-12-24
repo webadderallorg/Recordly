@@ -20,6 +20,7 @@ import {
 	isHudPositionOnDisplays,
 	resizeHudOverlayFallbackBounds,
 	shouldExpandHudOverlayFallback,
+	X11_HUD_FULL_SHAPE,
 } from "./hudOverlayBounds";
 import { getHudOverlayTaskbarOptions, supportsX11HudWindowDrag } from "./hudOverlayWindowOptions";
 import { startHudPointerRecovery } from "./hudPointerRecovery";
@@ -432,7 +433,8 @@ function applyX11HudRecordingShape(win: BrowserWindow, regions?: HudOverlayRegio
 			: [];
 	const key = shape.length ? JSON.stringify(shape) : "";
 	if (key === x11HudRecordingShapeKey) return;
-	win.setShape(shape);
+	// X11 keeps an empty shape, which leaves a frozen HUD that ignores clicks.
+	win.setShape(shape.length ? shape : [X11_HUD_FULL_SHAPE]);
 	x11HudRecordingShapeKey = key;
 }
 
