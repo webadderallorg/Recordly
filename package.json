@@ -70,7 +70,7 @@
 		"heic2any": "^0.0.4",
 		"jsonc-parser": "3.3.1",
 		"proper-lockfile": "^4.1.2",
-		"semver": "7.7.3",
+		"semver": "7.8.6",
 		"sherpa-onnx-node": "2.0.1",
 		"smol-toml": "1.9.1",
 		"uiohook-napi": "^1.5.4"
@@ -118,13 +118,20 @@
 		"tailwind-merge": "^3.3.1",
 		"tailwindcss": "^4.3.3",
 		"tailwindcss-animate": "^1.0.7",
-		"terser": "^5.44.1",
+		"terser": "^5.51.4",
 		"typescript": "^5.2.2",
-		"vite": "^6.4.5",
+		"vite": "^6.4.6",
 		"vite-plugin-electron": "^0.28.6",
 		"vite-plugin-electron-renderer": "^0.14.5",
 		"vitest": "^4.1.12",
 		"web-demuxer": "^4.0.0"
+	},
+	"overrides": {
+		"@electron/rebuild": { "node-gyp": "13.2.0" },
+		"minimatch@9": "11.0.22",
+		"minimatch@10": "11.0.22",
+		"semver@~7.7.3": "$semver",
+		"tar@7": "8.2.0"
 	},
 	"main": "dist-electron/main.cjs"
 }

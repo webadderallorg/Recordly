@@ -19,10 +19,16 @@
 		"@phosphor-icons/react": "^2.1.10",
 		"@supabase/supabase-js": "^2.118.0",
 		"@tailwindcss/vite": "^4.3.3",
-		"astro": "^7.4.2",
+		"astro": "^7.5.3",
 		"react": "^19.3.0",
 		"react-dom": "^19.3.0",
 		"tailwindcss": "^4.3.3"
+	},
+	"overrides": {
+		"svgo": {
+			"css-select": "7.0.0",
+			"css-what": "8.1.0"
+		}
 	},
 	"devDependencies": {
 		"@astrojs/check": "^0.9.10",
