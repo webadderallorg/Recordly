@@ -64,6 +64,11 @@ it.each([
 	{ zoomRegions: [{}] },
 	{ webcamUrl: "file:///webcam.mp4" },
 	{ showCursor: true, cursorTelemetry: [{}] },
+	{
+		showCursor: false,
+		cursorTelemetry: [{ timeMs: 1, interactionType: "click", cx: 0.5, cy: 0.5 }],
+		cursorClickEffect: "water-ripple",
+	},
 	{ annotationRegions: [{}] },
 	{ autoCaptions: [{}] },
 	{ wallpaper: "file:///background.mp4" },
@@ -94,4 +99,13 @@ it("composes 50 held frames once each while submitting all 150 output timestamps
 	expect(encodeRenderedFrame.mock.calls.map(([timestamp]) => timestamp)).toEqual(
 		frames.map((_, i) => i * (1e6 / 30)),
 	);
+});
+
+it("redraws a held frame when a fresh canvas is due for capture verification", async () => {
+	const frame = { timestamp: 0 } as VideoFrame;
+	const { run, session, renderFrame, close } = fixture(Array(31).fill(frame));
+	await run();
+	expect(renderFrame).toHaveBeenCalledTimes(3);
+	expect(vi.mocked(session.capture.verify).mock.calls.map(([i]) => i)).toEqual([0, 15, 30]);
+	expect(close).toHaveBeenCalledTimes(3);
 });

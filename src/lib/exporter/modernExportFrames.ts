@@ -37,7 +37,8 @@ export async function renderExportFrames(
 		!config.autoCaptions?.length &&
 		!config.webcamUrl &&
 		!config.webcam?.enabled &&
-		(config.showCursor === false || !config.cursorTelemetry?.length) &&
+		// Click effects can animate even with a hidden cursor.
+		!config.cursorTelemetry?.length &&
 		config.wallpaper?.startsWith("#");
 	const held: { source?: VideoFrame; snapshot?: VideoFrame } = {};
 
@@ -73,7 +74,11 @@ export async function renderExportFrames(
 					const renderStartedAt = getNowMs();
 					control.inRendererStage = true;
 					try {
-						if (!held.snapshot || videoFrame !== held.source) {
+						if (
+							!held.snapshot ||
+							videoFrame !== held.source ||
+							session.capture.shouldCheck(frameIndex)
+						) {
 							held.snapshot?.close();
 							held.snapshot = undefined;
 							await session.browser.renderer!.renderFrame(
