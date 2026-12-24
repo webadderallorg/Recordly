@@ -61,3 +61,34 @@ export async function resolveDisplayMediaSource({
 	// A vanished source must never silently become a different window or the whole screen.
 	return source ? { id: source.id, name: source.name } : null;
 }
+
+// Chromium can return an opaque PipeWire source for both monitors and
+// windows. Do not infer which display was shared from cursor position.
+export async function confirmPortalDisplay(
+	displayId: string | null,
+	displays: ReadonlyArray<Pick<Electron.Display, "id" | "label" | "bounds">>,
+	ask: (options: Electron.MessageBoxOptions) => Promise<{ response: number }>,
+) {
+	const available = displays.filter((display) => display.id !== -1 && display.id !== -10);
+	if (!available.length) return null;
+	if (displayId && available.some((display) => String(display.id) === displayId))
+		return displayId;
+	const { response } = await ask({
+		type: "question",
+		title: "Cursor tracking",
+		message: "Which monitor did you share?",
+		detail: "The Linux screen picker did not identify the monitor. Choose the same monitor to record pointer movement and clicks for automatic zoom. If you shared a window, skip tracking.",
+		buttons: [
+			"Skip tracking",
+			...available.map(
+				({ label, bounds }, index) =>
+					`${index + 1}. ${label || "Display"} (${bounds.width} × ${bounds.height}, x ${bounds.x}, y ${bounds.y})`,
+			),
+		],
+		defaultId: 0,
+		cancelId: 0,
+		noLink: true,
+	});
+	const chosen = available[response - 1];
+	return chosen ? String(chosen.id) : null;
+}

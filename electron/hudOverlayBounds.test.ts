@@ -6,6 +6,7 @@ import {
 	isHudPositionOnDisplays,
 	resizeHudOverlayFallbackBounds,
 	shouldExpandHudOverlayFallback,
+	X11_HUD_FULL_SHAPE,
 } from "./hudOverlayBounds";
 
 describe("getX11HudRecordingShape", () => {
@@ -36,6 +37,19 @@ describe("getX11HudRecordingShape", () => {
 				{ width: 860, height: 160 },
 			),
 		).toEqual([{ x: 0, y: 105, width: 92, height: 55 }]);
+	});
+});
+
+describe("X11_HUD_FULL_SHAPE", () => {
+	it.each([
+		{ state: "compact", expanded: false },
+		{ state: "expanded", expanded: true },
+	])("covers the whole $state HUD", ({ expanded }) => {
+		const workArea = { x: 0, y: 0, width: 3840, height: 2160 };
+		const { width, height } = getHudOverlayWindowBounds(workArea, false, expanded);
+		expect(X11_HUD_FULL_SHAPE).toMatchObject({ x: 0, y: 0 });
+		expect(X11_HUD_FULL_SHAPE.width).toBeGreaterThanOrEqual(width);
+		expect(X11_HUD_FULL_SHAPE.height).toBeGreaterThanOrEqual(height);
 	});
 });
 

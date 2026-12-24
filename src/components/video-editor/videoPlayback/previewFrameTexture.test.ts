@@ -37,6 +37,8 @@ function setup() {
 		HAVE_ENOUGH_DATA: 4,
 		HAVE_FUTURE_DATA: 3,
 		paused: true,
+		currentSrc: "http://localhost/video",
+		seeking: false,
 		currentTime: 1.5,
 		playbackRate: 1,
 		play: vi.fn(),
@@ -56,6 +58,68 @@ function setup() {
 }
 
 describe("PreviewFrameTexture", () => {
+	it("reuses paused pixels for layout/pose changes but always evaluates privacy first", () => {
+		const { owner, video, source, canvas, redaction } = setup();
+		const update = vi.spyOn(source, "update");
+		const raw = { ...options, timeMs: 0 };
+		const original = owner.update(video, raw);
+		expect(owner.update(video, { ...raw, cropRegion: { ...cropRegion, x: 0.1 } })).toBe(
+			original,
+		);
+		expect(owner.update(video, { ...raw, timeMs: 200 })).toBe(original);
+		expect(update).toHaveBeenCalledOnce();
+		expect(owner.update(video, options).source.resource).toBe(canvas);
+		expect(redaction.render).toHaveBeenCalledTimes(4);
+		expect(update).toHaveBeenCalledOnce();
+		expect(owner.update(video, raw)).toBe(original);
+		expect(update).toHaveBeenCalledTimes(2);
+		owner.dispose();
+	});
+
+	it("invalidates even same-time seeks, media reloads, changed dimensions and unloaded textures", () => {
+		const { owner, video, source } = setup();
+		const update = vi.spyOn(source, "update");
+		const draw = () => owner.update(video, { ...options, timeMs: 0 });
+		draw();
+		for (const event of ["seeking", "seeked", "emptied", "loadeddata", "play"]) {
+			video.dispatchEvent(new Event(event));
+			draw();
+			draw();
+		}
+		expect(update).toHaveBeenCalledTimes(6);
+		source.unload();
+		draw();
+		draw();
+		expect(update).toHaveBeenCalledTimes(7);
+		video.currentTime = 2;
+		draw();
+		Object.assign(video, { currentSrc: "http://localhost/other" });
+		draw();
+		Object.assign(video, { videoWidth: 1280, videoHeight: 720 });
+		draw();
+		expect(update).toHaveBeenCalledTimes(10);
+		expect(source.pixelWidth).toBe(1280);
+		expect(source.pixelHeight).toBe(720);
+		owner.dispose();
+	});
+
+	it("never deduplicates playing, seeking or streamed media by timestamp", () => {
+		const { owner, video, source } = setup();
+		const update = vi.spyOn(source, "update");
+		for (const state of [
+			{ paused: false },
+			{ paused: true, seeking: true },
+			{ seeking: false, srcObject: {} },
+			{ srcObject: null, currentSrc: "" },
+		]) {
+			Object.assign(video, state);
+			owner.update(video, { ...options, timeMs: 0 });
+			owner.update(video, { ...options, timeMs: 0 });
+		}
+		expect(update).toHaveBeenCalledTimes(8);
+		owner.dispose();
+	});
+
 	it("uploads a redacted source at both output-timeline boundaries and restores raw video outside", () => {
 		const { owner, source, video, canvas, redaction } = setup();
 		expect(source.autoUpdate).toBe(false);

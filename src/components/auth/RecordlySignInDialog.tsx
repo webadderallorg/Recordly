@@ -21,8 +21,10 @@ import {
 	signOutRecordly,
 	verifySignInCode,
 } from "@/lib/auth/recordlyAuth";
+import { SAVED_SIGN_IN_LOCKED, SESSION_SAVE_FAILED } from "@/lib/auth/savedSignIn";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { beginAppOperation } from "@/lib/feedback/diagnostics";
+import { uiEntrance } from "@/lib/uiSpring";
 import { isMac } from "@/utils/platformUtils";
 import {
 	OnboardingBody,
@@ -70,8 +72,13 @@ function friendlyAuthError(
 ): string {
 	const message = error instanceof Error ? error.message : String(error);
 	if (diskFullErrorCode(message)) return t("notifications.diskFull");
-	if ((error as { code?: string } | null)?.code === "secure_storage_unavailable")
+	if (
+		(error as { code?: string } | null)?.code === "secure_storage_unavailable" ||
+		message.includes("code: secure_storage_unavailable")
+	)
 		return ot("secureStorageUnavailable");
+	if (message.includes(SESSION_SAVE_FAILED)) return ot("sessionSaveFailed");
+	if (message.includes(SAVED_SIGN_IN_LOCKED)) return ot("unlockSavedSignInHelp");
 	if (action === "verify") return ot("invalidCode");
 	if (/unsupported provider|provider is not enabled/i.test(message)) {
 		if (action === "google") {
@@ -226,11 +233,11 @@ export function RecordlySignInDialog({
 	useEffect(() => {
 		if (open && callbackError) {
 			setBrowserSignIn(undefined);
-			setMessage(ot("signInFailed"));
+			setMessage(friendlyAuthError(callbackError, "callback", t, ot));
 			setReportDiagnostic(callbackError);
 			setLinkSent(false);
 		}
-	}, [open, callbackError, ot]);
+	}, [open, callbackError, t, ot]);
 
 	useEffect(() => {
 		if (!open) {
@@ -352,9 +359,9 @@ export function RecordlySignInDialog({
 			: "signInBrowserPending";
 
 	const reduceMotion = useReducedMotion();
-	const transition = { duration: reduceMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] as const };
+	const transition = reduceMotion ? { duration: 0 } : uiEntrance;
 	const reveal = {
-		initial: { opacity: 0, y: reduceMotion ? 0 : 10 },
+		initial: { opacity: reduceMotion ? 1 : 0, y: reduceMotion ? 0 : 10 },
 		animate: { opacity: 1, y: 0 },
 		transition,
 	};

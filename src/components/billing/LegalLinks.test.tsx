@@ -17,17 +17,18 @@ describe("legal links remain available independently of cloud configuration", ()
 	it.each([
 		"",
 		"not a URL",
+		"https://videos.recordly.dev/api/upload",
 		"file:///private/policies",
 		"javascript:alert(1)",
 		"https://user:pass@cloud.test/api/upload",
-	])("uses the published policies for invalid endpoint %s", (endpoint) => {
+	])("uses the published policies for endpoint %s", (endpoint) => {
 		state.endpoint = endpoint;
 		const consent = renderToStaticMarkup(<LegalLinks consent />);
-		expect(consent).toContain('href="https://videos.recordly.dev/terms"');
-		expect(consent).toContain('href="https://videos.recordly.dev/privacy"');
+		expect(consent).toContain('href="https://recordly.dev/terms"');
+		expect(consent).toContain('href="https://recordly.dev/privacy"');
 		const footer = renderToStaticMarkup(<LegalLinks />);
-		expect(footer).toContain('href="https://videos.recordly.dev/billing"');
-		expect(footer).toContain('href="https://videos.recordly.dev/contact"');
+		expect(footer).toContain('href="https://recordly.dev/billing"');
+		expect(footer).toContain('href="https://recordly.dev/contact"');
 	});
 	it.each([
 		"https://self-host.test/api/upload",

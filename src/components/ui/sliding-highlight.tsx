@@ -1,37 +1,68 @@
-import { spring } from "motion";
 import { type ComponentPropsWithoutRef, useId, useLayoutEffect, useRef } from "react";
+import { pointerOffset } from "@/lib/buttonMotion";
+import { springTiming, UI_SPRING_DURATION, uiSpringEasing } from "@/lib/uiSpring";
 import { cn } from "@/lib/utils";
 import "./sliding-highlight.css";
 
-function offsetWithin(item: HTMLElement, group: HTMLElement) {
-	let x = 0;
-	let y = 0;
-	for (let node: HTMLElement | null = item; node && node !== group; ) {
-		x += node.offsetLeft;
-		y += node.offsetTop;
-		node = node.offsetParent as HTMLElement | null;
-	}
-	for (
-		let parent = item.parentElement;
-		parent && parent !== group;
-		parent = parent.parentElement
-	) {
-		x -= parent.scrollLeft;
-		y -= parent.scrollTop;
-	}
-	return { x, y };
+function borderBoxSize(element: HTMLElement, style: CSSStyleDeclaration) {
+	const px = (value: string) => Number.parseFloat(value) || 0;
+	const width = Number.parseFloat(style.width);
+	const height = Number.parseFloat(style.height);
+	const contentBox = style.boxSizing !== "border-box";
+	return {
+		width: Number.isNaN(width)
+			? element.offsetWidth
+			: width +
+				(contentBox
+					? px(style.paddingLeft) +
+						px(style.paddingRight) +
+						px(style.borderLeftWidth) +
+						px(style.borderRightWidth)
+					: 0),
+		height: Number.isNaN(height)
+			? element.offsetHeight
+			: height +
+				(contentBox
+					? px(style.paddingTop) +
+						px(style.paddingBottom) +
+						px(style.borderTopWidth) +
+						px(style.borderBottomWidth)
+					: 0),
+	};
+}
+
+function boundsWithin(item: HTMLElement, style: CSSStyleDeclaration, group: HTMLElement) {
+	const box = item.getBoundingClientRect();
+	if (!box.width || !box.height) return;
+	const container = group.getBoundingClientRect();
+	const groupSize = borderBoxSize(group, getComputedStyle(group));
+	const scaleX = container.width / groupSize.width || 1;
+	const scaleY = container.height / groupSize.height || 1;
+	const { width, height } = borderBoxSize(item, style);
+	// Keep the highlight at layout size when a press scales its control.
+	return {
+		x:
+			(box.left + box.width / 2 - container.left) / scaleX -
+			width / 2 -
+			group.clientLeft +
+			group.scrollLeft,
+		y:
+			(box.top + box.height / 2 - container.top) / scaleY -
+			height / 2 -
+			group.clientTop +
+			group.scrollTop,
+		width,
+		height,
+	};
 }
 
 const selected =
 	'[data-selected="true"], [aria-selected="true"], [aria-current="page"], [aria-pressed="true"]';
 const boxedControl =
 	'.button:not(.button--ghost), .toggle-button--default, [data-slot="select-trigger"]';
-const MAX_HIGHLIGHT_GAP = 32;
-const HOVER_SPRING_DURATION = 250;
-const HOVER_SPRING_FREQUENCY = 30;
 const POINTER_MOTION_WINDOW = 100;
 const HOVER_ENTRY_TRAVEL = 24;
-const PREVIEW_GUTTER = HOVER_ENTRY_TRAVEL * 2;
+const HIGHLIGHT_SCALE = 0.94;
 const HOVER_ENTRY_OPACITY = 0.7;
 const HOVER_ENTRY_MAX_VELOCITY = 12;
 
@@ -79,57 +110,18 @@ type Indicator = {
 	element: HTMLSpanElement;
 	previous?: HTMLElement;
 	destination?: string;
+	width?: number;
+	height?: number;
+	entry?: { offset: Vector; easing: string };
 	animation?: Animation;
-	hoverSpring?: { displacement: Vector; progress: ReturnType<typeof spring> };
 };
 
-function hoverSpringEasing(
-	indicator: Indicator,
-	displacement: Vector,
-	pointerVelocity: Vector,
-	entering: boolean,
-) {
-	const { animation, hoverSpring: previous } = indicator;
+function hoverSpringEasing(displacement: Vector, pointerVelocity: Vector) {
 	const { x, y } = displacement;
-	const time = animation?.currentTime;
 	const distanceSquared = x * x + y * y;
-	let projectedVelocity = Math.max(0, x * pointerVelocity.x + y * pointerVelocity.y);
-	if (previous && typeof time === "number" && time < HOVER_SPRING_DURATION) {
-		// Momentum is signed, so a quick reversal continues briefly along the old path.
-		const velocity = previous.progress.velocity?.(time) ?? 0;
-		projectedVelocity = velocity * (previous.displacement.x * x + previous.displacement.y * y);
-	}
+	const projectedVelocity = Math.max(0, x * pointerVelocity.x + y * pointerVelocity.y);
 	const velocity = distanceSquared ? projectedVelocity / distanceSquared : 0;
-	const frequency = HOVER_SPRING_FREQUENCY;
-	const maxVelocity = entering ? HOVER_ENTRY_MAX_VELOCITY : frequency;
-	const progress = spring({
-		keyframes: [0, 1],
-		stiffness: frequency ** 2,
-		damping: 2 * frequency,
-		velocity: Math.max(-frequency, Math.min(maxVelocity, velocity)),
-	});
-	indicator.hoverSpring = { displacement, progress };
-
-	// Sample the spring once so the browser can animate the transform on the compositor.
-	const samples = 30;
-	const stops = Array.from({ length: samples - 1 }, (_, i) =>
-		progress.next(((i + 1) * HOVER_SPRING_DURATION) / samples).value.toFixed(5),
-	);
-	return `linear(0, ${stops.join(", ")}, 1)`;
-}
-
-function areNeighbors(previous: HTMLElement, next: HTMLElement, group: HTMLElement) {
-	const from = offsetWithin(previous, group);
-	const to = offsetWithin(next, group);
-	const gapX = Math.max(
-		to.x - (from.x + previous.offsetWidth),
-		from.x - (to.x + next.offsetWidth),
-	);
-	const gapY = Math.max(
-		to.y - (from.y + previous.offsetHeight),
-		from.y - (to.y + next.offsetHeight),
-	);
-	return (gapX <= MAX_HIGHLIGHT_GAP && gapY < 0) || (gapY <= MAX_HIGHLIGHT_GAP && gapX < 0);
+	return uiSpringEasing(Math.min(HOVER_ENTRY_MAX_VELOCITY, velocity));
 }
 
 export function SlidingHighlight({
@@ -154,91 +146,214 @@ export function SlidingHighlight({
 		const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
 		const tokens = getComputedStyle(highlight);
 		const enterEasing = tokens.getPropertyValue("--ease-out-quint").trim() || "ease-out";
-		const slideEasing = tokens.getPropertyValue("--ease-out-cubic").trim() || "ease-out";
 		const main: Indicator = { element: highlight };
 		const preview: Indicator | undefined =
 			previewSelection && previewRef.current ? { element: previewRef.current } : undefined;
+		const previewLayer = preview?.element.parentElement;
 		const cutout = cutoutRef.current;
 		let cutoutAnimation: Animation | undefined;
-		const unsubscribe = !selection || preview ? subscribeToPointerMotion() : undefined;
 		const clearCutout = () => {
 			cutoutAnimation?.cancel();
 			cutout?.removeAttribute("width");
 		};
+		const animateHover = document.documentElement.dataset.platform === "macos";
+		const unsubscribe =
+			animateHover && (!selection || preview) ? subscribeToPointerMotion() : undefined;
+		const keepPreviewInBounds = (position: Vector, width: number, height: number) => ({
+			x: Math.max(0, Math.min(position.x, group.clientWidth - width)),
+			y: Math.max(0, Math.min(position.y, group.clientHeight - height)),
+		});
 
-		const place = (
-			indicator: Indicator,
-			target: HTMLElement | undefined,
-			controls: HTMLElement[],
-			animate = true,
-		) => {
+		const pull = (indicator: Indicator, value: string) => {
+			if (indicator.element.style.translate === value) return;
+			indicator.element.style.translate = value;
+			if (indicator === main && cutout) cutout.style.translate = value;
+		};
+		const center = () => {
+			pull(main, "");
+			if (preview) pull(preview, "");
+		};
+		const followPointer = (event: PointerEvent) => {
+			if (event.pointerType !== "mouse" || !finePointer.matches || reducedMotion.matches)
+				return;
+			const follow = (indicator: Indicator) => {
+				const target = indicator.previous;
+				if (
+					!target?.contains(event.target as Node) ||
+					!indicator.element.hasAttribute("data-visible") ||
+					target.matches(
+						'[data-focus-visible="true"], :disabled, [aria-disabled="true"], [data-disabled="true"]',
+					)
+				) {
+					pull(indicator, "");
+					return;
+				}
+				const bounds =
+					indicator === preview ? previewLayer?.getBoundingClientRect() : undefined;
+				pull(indicator, pointerOffset(target, event, bounds));
+			};
+			follow(main);
+			if (preview) follow(preview);
+		};
+
+		// Keep the live indicator available for the next item. Only the outgoing
+		// paint survives, inside the same layer so the selection mask still applies.
+		const exits = new Map<HTMLElement, HTMLSpanElement>();
+		const removeExit = (item: HTMLElement) => {
+			const layer = exits.get(item);
+			if (!layer) return;
+			exits.delete(item);
+			for (const animation of layer.getAnimations()) animation.cancel();
+			layer.remove();
+		};
+		const clearExits = () => {
+			for (const item of exits.keys()) removeExit(item);
+		};
+		const leaveItem = (indicator: Indicator, item: HTMLElement, style: CSSStyleDeclaration) => {
+			const { element, animation, entry } = indicator;
+			removeExit(item);
+			const layer = document.createElement("span");
+			layer.setAttribute("aria-hidden", "true");
+			layer.className = "highlight-exit-layer";
+			layer.style.cssText = element.style.cssText;
+			layer.style.background = style.background;
+			layer.style.zIndex = style.zIndex;
+			layer.style.transform = style.transform;
+			layer.style.translate = style.translate;
+			element.after(layer);
+			exits.set(item, layer);
+
+			// Crossing a gap may have already started an exit. Let it finish
+			// on its own layer instead of restarting it or moving it to the new item.
+			let exit: Animation;
+			if (animation?.id === "highlight-exit" && animation.effect instanceof KeyframeEffect) {
+				animation.effect.target = layer;
+				indicator.animation = undefined;
+				exit = animation;
+			} else {
+				exit = layer.animate([{ opacity: style.opacity }, { opacity: 0 }], {
+					id: "highlight-exit",
+					duration: entry ? UI_SPRING_DURATION : 150,
+					easing: entry?.easing ?? enterEasing,
+				});
+			}
+			exit.onfinish = exit.oncancel = () => {
+				if (exits.get(item) === layer) removeExit(item);
+			};
+		};
+
+		const place = (indicator: Indicator, target: HTMLElement | undefined, animate = true) => {
 			const { element, previous } = indicator;
 			const selectionCutout = indicator === main ? cutout : null;
-			const motion = animate && !reducedMotion.matches;
+			const tracksSelection = selection && indicator === main;
+			const motion = animate && !reducedMotion.matches && (tracksSelection || animateHover);
+			if (
+				!animate ||
+				reducedMotion.matches ||
+				!finePointer.matches ||
+				!target ||
+				target !== previous ||
+				target.matches('[data-focus-visible="true"]')
+			)
+				pull(indicator, "");
 			if (!target) {
 				if (element.hasAttribute("data-visible")) {
 					const { opacity, transform } = getComputedStyle(element);
 					indicator.animation?.cancel();
-					indicator.hoverSpring = undefined;
+
 					element.removeAttribute("data-visible");
-					indicator.animation =
-						motion && Number(opacity) > 0
-							? element.animate(
-									[
-										{ opacity, transform },
-										{ opacity: 0, transform },
-									],
-									{
-										id: "highlight-exit",
-										duration: 100,
-										easing: enterEasing,
-									},
-								)
-							: undefined;
+					if (!motion || Number(opacity) <= 0) {
+						if (selectionCutout) clearCutout();
+						return;
+					}
+					// Shrink around the current visual center, even mid-entry.
+					const inset = (1 - HIGHLIGHT_SCALE) / 2;
+					// Keep the quick start of the entry spring and travel toward the departing pointer.
+					const entry = indicator.entry;
+					const velocity =
+						entry &&
+						pointerMotion &&
+						performance.now() - pointerMotion.receivedAt < POINTER_MOTION_WINDOW
+							? pointerMotion.velocity
+							: still;
+					const speed = Math.hypot(velocity.x, velocity.y);
+					const offset = speed
+						? {
+								x: (velocity.x * HOVER_ENTRY_TRAVEL) / speed,
+								y: (velocity.y * HOVER_ENTRY_TRAVEL) / speed,
+							}
+						: (entry?.offset ?? still);
+					const endMatrix = new DOMMatrixReadOnly(transform)
+						.translate(offset.x, offset.y)
+						.translate((indicator.width ?? 0) * inset, (indicator.height ?? 0) * inset)
+						.scale(HIGHLIGHT_SCALE);
+					if (indicator === preview) {
+						const end = keepPreviewInBounds(
+							{ x: endMatrix.e, y: endMatrix.f },
+							(indicator.width ?? 0) * endMatrix.a,
+							(indicator.height ?? 0) * endMatrix.d,
+						);
+						endMatrix.e = end.x;
+						endMatrix.f = end.y;
+					}
+					const end = endMatrix.toString();
+					const timing: KeyframeAnimationOptions = {
+						duration: entry ? UI_SPRING_DURATION : 150,
+						easing: entry?.easing ?? enterEasing,
+					};
+					const exit = element.animate(
+						[
+							{ opacity, transform },
+							{ opacity: 0, transform: end },
+						],
+						{ ...timing, id: "highlight-exit" },
+					);
+					indicator.animation = exit;
 					if (selectionCutout) {
-						const exit = indicator.animation;
-						if (exit) {
-							cutoutAnimation?.cancel();
-							selectionCutout.style.transform = transform;
-							exit.onfinish = () => {
-								if (indicator.animation === exit) clearCutout();
-							};
-						} else clearCutout();
+						cutoutAnimation?.cancel();
+						cutoutAnimation = selectionCutout.animate(
+							[{ transform }, { transform: end }],
+							timing,
+						);
+						exit.onfinish = () => {
+							if (indicator.animation === exit) clearCutout();
+						};
 					}
 				}
 				return;
 			}
 
-			const { x, y } = offsetWithin(target, group);
-			const width = target.offsetWidth;
-			const height = target.offsetHeight;
-			if (!width || !height) return;
+			const targetStyle = getComputedStyle(target);
+			const bounds = boundsWithin(target, targetStyle, group);
+			if (!bounds) {
+				place(indicator, undefined, false);
+				return;
+			}
+			const { x, y, width, height } = bounds;
 			const transform = `translate(${x}px, ${y}px)`;
-			const nextDestination = `${transform} ${width} ${height}`;
+			const cornerShape = targetStyle.getPropertyValue("corner-shape");
+			const nextDestination = `${transform} ${width} ${height} ${targetStyle.borderRadius} ${cornerShape}`;
 			const wasVisible = element.hasAttribute("data-visible");
 			if (!wasVisible || target !== previous || nextDestination !== indicator.destination) {
 				const style = getComputedStyle(element);
 				const opacity = Number(style.opacity);
 				const springToHover =
-					(!selection || indicator === preview) &&
+					!tracksSelection &&
 					finePointer.matches &&
 					target.matches('[data-hovered="true"]:not([data-focus-visible="true"])');
-				// A selection moves within one list, so it always slides however far it travels.
-				// Hover may still jump across gaps between unrelated controls.
-				const tracksSelection = selection && indicator === main;
-				const slide =
-					motion &&
-					previous &&
-					previous !== target &&
-					controls.includes(previous) &&
-					(tracksSelection || springToHover || areNeighbors(previous, target, group)) &&
-					(wasVisible || opacity > 0);
-				const enter = motion && (!wasVisible || previous !== target);
+				const changed = previous !== target;
+				removeExit(target);
+				// Only the committed selection travels. Hover previews enter and exit independently.
+				const switching = motion && changed && previous && group.contains(previous);
+				const slide = tracksSelection && switching && (wasVisible || opacity > 0);
+				if (!tracksSelection && switching && opacity > 0) {
+					leaveItem(indicator, previous, style);
+				}
+				const enter = motion && (!wasVisible || changed);
 				let from: Keyframe | undefined;
 				let displacement: Vector | undefined;
 				// Keep the approach when the hover state commits late for the same control.
-				const enteredFromPointer =
-					enter && !slide && target.contains(pointerMotion?.target ?? null);
+				const enteredFromPointer = enter && target.contains(pointerMotion?.target ?? null);
 				const impulse =
 					springToHover &&
 					pointerMotion &&
@@ -246,22 +361,32 @@ export function SlidingHighlight({
 						performance.now() - pointerMotion.receivedAt < POINTER_MOTION_WINDOW)
 						? pointerMotion.velocity
 						: still;
-				if (slide) {
+				const returning = enter && !changed && opacity > 0;
+				if (slide || returning) {
 					// Sample the on-screen transform so a quick reversal starts from the current shape.
 					const { a, d, e, f } = new DOMMatrixReadOnly(style.transform);
 					from = {
 						opacity,
-						transform: `translate(${e}px, ${f}px) scale(${(element.offsetWidth * a) / width}, ${(element.offsetHeight * d) / height})`,
+						transform: `translate(${e}px, ${f}px) scale(${((indicator.width ?? width) * a) / width}, ${((indicator.height ?? height) * d) / height})`,
 					};
 					displacement = { x: x - e, y: y - f };
+				} else if (enter && changed && wasVisible && !springToHover) {
+					// Keep keyboard previews anchored at the destination.
+					from = { opacity: HOVER_ENTRY_OPACITY, transform };
 				} else if (enter) {
-					const scale = 0.94;
+					const scale = HIGHLIGHT_SCALE;
 					const inset = (1 - scale) / 2;
 					const speed = Math.hypot(impulse.x, impulse.y);
 					const travel = speed ? HOVER_ENTRY_TRAVEL / speed : 0;
-					const startX = x + width * inset - impulse.x * travel;
 					const lift = springToHover && !speed ? HOVER_ENTRY_TRAVEL / 2 : 0;
-					const startY = y + height * inset - impulse.y * travel + lift;
+					const start = {
+						x: x + width * inset - impulse.x * travel,
+						y: y + height * inset - impulse.y * travel + lift,
+					};
+					const { x: startX, y: startY } =
+						indicator === preview
+							? keepPreviewInBounds(start, width * scale, height * scale)
+							: start;
 					from = {
 						opacity: springToHover ? HOVER_ENTRY_OPACITY : 0,
 						transform: `translate(${startX}px, ${startY}px) scale(${scale})`,
@@ -270,24 +395,39 @@ export function SlidingHighlight({
 				}
 				const springEasing =
 					springToHover && displacement
-						? hoverSpringEasing(indicator, displacement, impulse, !slide)
+						? hoverSpringEasing(displacement, impulse)
 						: undefined;
-				if (!springEasing) indicator.hoverSpring = undefined;
+				if (!springToHover || !motion) {
+					indicator.entry = undefined;
+				} else if (springEasing && !returning && displacement) {
+					indicator.entry = {
+						easing: springEasing,
+						offset: {
+							x: (width * (1 - HIGHLIGHT_SCALE)) / 2 - displacement.x,
+							y: (height * (1 - HIGHLIGHT_SCALE)) / 2 - displacement.y,
+						},
+					};
+				}
 				indicator.animation?.cancel();
 				element.style.width = `${width}px`;
 				element.style.height = `${height}px`;
 				element.style.transform = transform;
-				const targetStyle = getComputedStyle(target);
 				element.style.borderRadius = targetStyle.borderRadius;
+				element.style.setProperty("corner-shape", cornerShape);
 				element.setAttribute("data-visible", "");
-				// Longer trips get a little more time so distant jumps glide instead of snapping.
-				const slideDuration = displacement
-					? Math.min(280, 180 + Math.hypot(displacement.x, displacement.y) * 0.25)
-					: 180;
-				const timing = {
-					duration: springEasing ? HOVER_SPRING_DURATION : slide ? slideDuration : 150,
-					easing: springEasing ?? (slide ? slideEasing : enterEasing),
-				};
+				const timing =
+					slide && displacement
+						? {
+								duration: Math.min(
+									280,
+									180 + Math.hypot(displacement.x, displacement.y) * 0.25,
+								),
+								easing: springTiming.easing,
+							}
+						: {
+								duration: springEasing ? UI_SPRING_DURATION : 150,
+								easing: springEasing ?? enterEasing,
+							};
 				indicator.animation = from
 					? element.animate([from, { opacity: 1, transform }], {
 							...timing,
@@ -295,7 +435,6 @@ export function SlidingHighlight({
 						})
 					: undefined;
 				if (selectionCutout) {
-					cutoutAnimation?.cancel();
 					const [rx, ry = rx] = targetStyle.borderTopLeftRadius.split(" ");
 					selectionCutout.setAttribute("width", String(width));
 					selectionCutout.setAttribute("height", String(height));
@@ -308,6 +447,7 @@ export function SlidingHighlight({
 						ry.endsWith("%") ? String((height * Number.parseFloat(ry)) / 100) : ry,
 					);
 					selectionCutout.style.transform = transform;
+					cutoutAnimation?.cancel();
 					cutoutAnimation = from
 						? selectionCutout.animate(
 								[{ transform: from.transform }, { transform }],
@@ -317,11 +457,17 @@ export function SlidingHighlight({
 				}
 				indicator.previous = target;
 				indicator.destination = nextDestination;
+				indicator.width = width;
+				indicator.height = height;
 			}
 		};
 
+		const size = new ResizeObserver(() => refresh(false));
+		let measured = new Set<HTMLElement>();
 		const refresh = (animate: boolean) => {
-			const controls = Array.from(group.querySelectorAll<HTMLElement>(items));
+			const controls = Array.from(group.querySelectorAll<HTMLElement>(items)).filter(
+				(control) => control.closest(".sliding-highlight-group") === group,
+			);
 			const current = selection
 				? controls.find((control) => control.matches(selected))
 				: undefined;
@@ -336,11 +482,32 @@ export function SlidingHighlight({
 					? available.find((control) => control.matches('[data-hovered="true"]'))
 					: undefined) ??
 				available.find((control) => control.matches('[aria-expanded="true"]'));
-			place(main, selection ? current : active, controls, animate);
-			if (preview) place(preview, active === current ? undefined : active, controls, animate);
+			const targets = new Set([current, active].filter((target) => target !== undefined));
+			for (const target of measured) {
+				if (!targets.has(target)) size.unobserve(target);
+			}
+			for (const target of targets) {
+				if (!measured.has(target)) size.observe(target, { box: "border-box" });
+			}
+			measured = targets;
+			place(main, selection ? current : active, animate);
+			if (!preview) return;
+			// Once the pointer reaches the selected control, retire the gray layer
+			// immediately. Its exit spring would otherwise chase the blue pill.
+			if (current && (active === current || preview.previous === current)) {
+				preview.animation?.cancel();
+
+				preview.previous = undefined;
+				preview.element.removeAttribute("data-visible");
+				pull(preview, "");
+			}
+			place(preview, active === current ? undefined : active, animate);
 		};
 		const update = () => refresh(true);
-		const handleScroll = () => refresh(false);
+		const handleScroll = () => {
+			clearExits();
+			refresh(false);
+		};
 		const states = new MutationObserver(update);
 		states.observe(group, {
 			attributes: true,
@@ -360,10 +527,11 @@ export function SlidingHighlight({
 			characterData: true,
 			subtree: true,
 		});
-		const size = new ResizeObserver(update);
 		size.observe(group);
 		const handleMotionChange = () => {
+			center();
 			if (reducedMotion.matches) {
+				clearExits();
 				main.animation?.cancel();
 				preview?.animation?.cancel();
 				cutoutAnimation?.cancel();
@@ -372,11 +540,15 @@ export function SlidingHighlight({
 		};
 		reducedMotion.addEventListener("change", handleMotionChange);
 		finePointer.addEventListener("change", update);
+		group.addEventListener("pointermove", followPointer, { passive: true });
+		group.addEventListener("pointerleave", center);
+		group.addEventListener("pointercancel", center);
 		group.addEventListener("scroll", handleScroll, true);
 		group.setAttribute("data-sliding-highlight-ready", "");
 		refresh(false);
 		return () => {
 			states.disconnect();
+			clearExits();
 			size.disconnect();
 			main.animation?.cancel();
 			preview?.animation?.cancel();
@@ -384,6 +556,10 @@ export function SlidingHighlight({
 			reducedMotion.removeEventListener("change", handleMotionChange);
 			finePointer.removeEventListener("change", update);
 			unsubscribe?.();
+			group.removeEventListener("pointermove", followPointer);
+			group.removeEventListener("pointerleave", center);
+			group.removeEventListener("pointercancel", center);
+			center();
 			group.removeEventListener("scroll", handleScroll, true);
 			group.removeAttribute("data-sliding-highlight-ready");
 			highlight.removeAttribute("data-visible");
@@ -404,25 +580,17 @@ export function SlidingHighlight({
 							height="1"
 							style={{ maskType: "alpha" }}
 						>
-							<g transform={`translate(${PREVIEW_GUTTER} ${PREVIEW_GUTTER})`}>
-								<rect ref={cutoutRef} />
-							</g>
+							<rect className="sliding-highlight-cutout" ref={cutoutRef} />
 						</mask>
 					</svg>
 					<span
 						aria-hidden="true"
 						className="sliding-highlight-preview-layer"
 						style={{
-							inset: -PREVIEW_GUTTER,
 							maskImage: `linear-gradient(black, black), url("#${maskId}")`,
 						}}
 					>
-						<span
-							ref={previewRef}
-							className="sliding-highlight"
-							style={{ left: PREVIEW_GUTTER, top: PREVIEW_GUTTER }}
-							data-preview
-						/>
+						<span ref={previewRef} className="sliding-highlight" data-preview />
 					</span>
 				</>
 			)}

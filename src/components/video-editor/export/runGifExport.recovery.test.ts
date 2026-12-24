@@ -53,7 +53,23 @@ beforeEach(() => {
 	mocks.exportGif.mockResolvedValue({ success: true, blob: new Blob(["gif"]) });
 });
 
-describe("GIF failure recovery", () => {
+describe("GIF save and failure recovery", () => {
+	it("returns the agent path after saving directly and recording export history", async () => {
+		const { value, session } = context();
+		const path = "/tmp/unique.gif";
+		value.options = { agentOutputPath: path };
+		value.recordSuccessfulExport = vi.fn();
+		value.smokeExportStartedAt = null;
+		mocks.saveBlob.mockResolvedValue({
+			saveResult: { success: true, path },
+			pendingSave: { fileName: "Walkthrough.gif" },
+		});
+		await expect(runGifExport(value)).resolves.toEqual({ exit: true, path });
+		expect(mocks.saveBlob.mock.calls[0][2]).toBe(path);
+		expect(value.recordSuccessfulExport).toHaveBeenCalledOnce();
+		expect(session.setExportedFilePath).toHaveBeenCalledWith(path);
+	});
+
 	it.each([
 		{ fileName: "Walkthrough.gif", tempFilePath: "/tmp/finished.gif" },
 		{ fileName: "Walkthrough.gif", arrayBuffer: new ArrayBuffer(3) },

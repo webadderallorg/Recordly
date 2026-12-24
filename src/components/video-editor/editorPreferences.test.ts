@@ -282,14 +282,14 @@ describe("editorPreferences", () => {
 		expect(DEFAULT_EDITOR_PREFERENCES.cursorSway).toBe(0.4);
 	});
 
-	it("defaults the cursor to a constant size through zooms and keeps a saved zoom scaling", () => {
-		expect(DEFAULT_EDITOR_PREFERENCES.cursorZoomScaling).toBe(0);
-		expect(normalizeEditorPreferences({}).cursorZoomScaling).toBe(0);
+	it("defaults the cursor to grow with zoom and keeps saved zoom scaling", () => {
+		expect(normalizeEditorPreferences({}).cursorZoomScaling).toBe(1);
+		expect(normalizeEditorPreferences({ cursorZoomScaling: 0 }).cursorZoomScaling).toBe(0);
 		expect(normalizeEditorPreferences({ cursorZoomScaling: 0.35 }).cursorZoomScaling).toBe(
 			0.35,
 		);
 		expect(normalizeEditorPreferences({ cursorZoomScaling: 4 }).cursorZoomScaling).toBe(1);
-		expect(normalizeEditorPreferences({ cursorZoomScaling: "big" }).cursorZoomScaling).toBe(0);
+		expect(normalizeEditorPreferences({ cursorZoomScaling: "big" }).cursorZoomScaling).toBe(1);
 
 		vi.stubGlobal("localStorage", createStorageMock());
 		stubElectronSettings();
@@ -300,7 +300,7 @@ describe("editorPreferences", () => {
 
 	it("carries the cursor zoom scaling through editor presets", () => {
 		vi.stubGlobal("localStorage", createStorageMock());
-		expect(getDefaultEditorPresetSnapshot("screen", "fixture").cursorZoomScaling).toBe(0);
+		expect(getDefaultEditorPresetSnapshot("screen", "fixture").cursorZoomScaling).toBe(1);
 
 		saveEditorPresets([
 			{

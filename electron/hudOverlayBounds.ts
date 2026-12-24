@@ -20,6 +20,14 @@ function clamp(value: number, min: number, max: number): number {
 	return Math.min(Math.max(value, min), max);
 }
 
+/** The X11 HUD at its largest, because a window's shape does not grow when a menu expands it. */
+export const X11_HUD_FULL_SHAPE: HudOverlayWorkArea = {
+	x: 0,
+	y: 0,
+	width: NON_PASSTHROUGH_HUD_WIDTH_DIP,
+	height: NON_PASSTHROUGH_HUD_EXPANDED_HEIGHT_DIP,
+};
+
 export function getX11HudRecordingShape(
 	regions: HudOverlayRegion[],
 	{ width, height }: Pick<HudOverlayWorkArea, "width" | "height">,

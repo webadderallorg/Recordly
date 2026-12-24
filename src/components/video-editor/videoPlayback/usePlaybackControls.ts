@@ -1,5 +1,5 @@
 import type React from "react";
-import { useImperativeHandle } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { annotationPlacement } from "../annotationPlacement";
 import { type ZoomFocus } from "../types";
 import { clamp01 } from "./mathUtils";
@@ -13,10 +13,18 @@ export type usePlaybackControlsInput = Pick<
 		ReturnType<typeof usePlaybackLayout> &
 		ReturnType<typeof usePlaybackCaptions> &
 		PlaybackProps,
+	| "suspendRenderingRef"
 	| "clipPlaybackRef"
+	| "clipRegions"
+	| "clipRegionsRef"
+	| "videoPath"
+	| "onPreviewReadyChange"
+	| "onPlaybackErrorRef"
+	| "suspendRenderingRef"
 	| "containerRef"
 	| "cancelCaptionEdit"
 	| "videoRef"
+	| "originalVideoDimensions"
 	| "composedFrameRef"
 	| "appRef"
 	| "videoSpriteRef"
@@ -43,6 +51,12 @@ export function usePlaybackControls(input: usePlaybackControlsInput) {
 		containerRef,
 		cancelCaptionEdit,
 		clipPlaybackRef,
+		clipRegions,
+		clipRegionsRef,
+		videoPath,
+		onPreviewReadyChange,
+		onPlaybackErrorRef,
+		suspendRenderingRef,
 		videoRef,
 		appRef,
 		videoSpriteRef,
@@ -63,14 +77,72 @@ export function usePlaybackControls(input: usePlaybackControlsInput) {
 		annotationFrameStore,
 	} = input;
 
+	// A user gesture can beat both the clip list and the composed preview.
+	// Keep only the intent, never play the uncomposed DOM video directly.
+	const pendingPlay = useRef(false);
+	const previewReady = useRef(false);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: A new source invalidates the previous gesture.
+	useLayoutEffect(() => {
+		const video = videoRef.current;
+		const cancel = () => {
+			pendingPlay.current = false;
+			previewReady.current = false;
+		};
+		video?.addEventListener("error", cancel);
+		return () => {
+			video?.removeEventListener("error", cancel);
+			cancel();
+		};
+	}, [videoPath, videoRef]);
+
+	const flushPlay = useCallback(() => {
+		const transport = clipPlaybackRef.current;
+		if (
+			!pendingPlay.current ||
+			!previewReady.current ||
+			!transport ||
+			!clipRegionsRef.current.length
+		)
+			return;
+		pendingPlay.current = false;
+		if (!videoRef.current || videoRef.current.error || suspendRenderingRef.current) return;
+		void transport.play().catch((error) => onPlaybackErrorRef.current(String(error)));
+	}, [clipPlaybackRef, clipRegionsRef, videoRef, suspendRenderingRef, onPlaybackErrorRef]);
+
+	const handlePreviewReady = (ready: boolean) => {
+		previewReady.current = ready;
+		onPreviewReadyChange?.(ready);
+		// Avoid starting playback reentrantly from a render or initial seek.
+		if (ready && pendingPlay.current) queueMicrotask(flushPlay);
+	};
+	useEffect(() => {
+		if (clipRegions.length) flushPlay();
+	}, [clipRegions.length, flushPlay]);
+
 	useImperativeHandle(ref, () => ({
+		get isPlayPending() {
+			return pendingPlay.current;
+		},
+		originalVideoDimensions: input.originalVideoDimensions,
 		get composedFrame() {
 			return composedFrameRef.current;
 		},
 		get isPlaying() {
 			return clipPlaybackRef.current?.isPlaying ?? false;
 		},
+		get isHoverPreviewing() {
+			return clipPlaybackRef.current?.isPreviewing ?? false;
+		},
+		previewTimeline: (time) => {
+			if (
+				time !== null &&
+				(!previewReady.current || pendingPlay.current || suspendRenderingRef.current)
+			)
+				return;
+			clipPlaybackRef.current?.preview(time);
+		},
 		seekTimeline: (time) => {
+			pendingPlay.current = false;
 			// Seeking to an already-decoded source frame may emit no media event.
 			shouldSnapPausedFrameRef.current = true;
 			clipPlaybackRef.current?.seek(time);
@@ -89,9 +161,21 @@ export function usePlaybackControls(input: usePlaybackControlsInput) {
 		},
 		containerRef,
 		play: async () => {
-			await clipPlaybackRef.current?.play();
+			if (
+				!videoPath ||
+				!videoRef.current ||
+				videoRef.current.error ||
+				suspendRenderingRef.current
+			)
+				return;
+			if (!previewReady.current || !clipPlaybackRef.current) {
+				pendingPlay.current = true;
+				return;
+			}
+			await clipPlaybackRef.current.play();
 		},
 		pause: () => {
+			pendingPlay.current = false;
 			clipPlaybackRef.current?.pause();
 		},
 		cancelCaptionEdit,
@@ -212,6 +296,7 @@ export function usePlaybackControls(input: usePlaybackControlsInput) {
 		endFocusDrag(event);
 	};
 	return {
+		handlePreviewReady,
 		updateFocusFromClientPoint,
 		handleOverlayPointerDown,
 		handleOverlayPointerMove,

@@ -4,6 +4,7 @@ import { computeCameraTransform } from "@/components/video-editor/videoPlayback/
 import { createCursorFollowCameraState } from "@/components/video-editor/videoPlayback/cursorFollowCamera";
 import { getCursorViewportScale } from "@/components/video-editor/videoPlayback/cursorScale";
 import { computePaddedLayout } from "@/components/video-editor/videoPlayback/layoutUtils";
+import { createCameraSampler } from "@/components/video-editor/videoPlayback/mediaMotion";
 import { createSpringState } from "@/components/video-editor/videoPlayback/motionSmoothing";
 import { resolveSceneZoomTarget } from "@/components/video-editor/videoPlayback/sceneMotion";
 import { getCursorStyleSizeMultiplier } from "@/components/video-editor/videoPlayback/uploadedCursorAssets";
@@ -29,6 +30,7 @@ export type NativeStaticLayoutWebcamOverlay = {
 
 export type NativeStaticLayoutZoomSample = {
 	timeMs: number;
+	previousTransform?: { scale: number; x: number; y: number };
 	scale: number;
 	x: number;
 	y: number;
@@ -140,6 +142,34 @@ export function getNativeStaticLayoutZoomTelemetry(
 		height: layout.croppedDisplayHeight,
 		sourceCrop: config.cropRegion,
 	};
+	if (
+		config.nativeMetalExport &&
+		!config.zoomClassicMode &&
+		zoomRegions.some((region) => region.mode !== "manual")
+	) {
+		const sample = createCameraSampler();
+		const options = {
+			zoomRegions,
+			stageSize,
+			baseMask,
+			sourceCrop: config.cropRegion,
+			connectZooms: config.connectZooms,
+			zoomInDurationMs: config.zoomInDurationMs,
+			zoomOutDurationMs: config.zoomOutDurationMs,
+			connectedZoomGapMs: config.connectedZoomGapMs,
+			connectedZoomDurationMs: config.connectedZoomDurationMs,
+			cursorTelemetry: config.cursorTelemetry,
+			zoomSmoothness: config.zoomSmoothness,
+			cameraSpringStiffnessMultiplier: config.cameraSpringStiffnessMultiplier,
+			cameraSpringDampingMultiplier: config.cameraSpringDampingMultiplier,
+			cameraSpringMassMultiplier: config.cameraSpringMassMultiplier,
+		};
+		return Array.from({ length: totalFrames }, (_, i) => {
+			const timeMs = (i * 1000) / config.frameRate;
+			const { transform, previousTransform } = sample(options, timeMs);
+			return { timeMs, ...transform, previousTransform };
+		});
+	}
 	const cursorFollowCamera = createCursorFollowCameraState();
 	const springScale = createSpringState(1);
 	const springX = createSpringState(0);

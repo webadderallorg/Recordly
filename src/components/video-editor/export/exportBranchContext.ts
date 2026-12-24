@@ -8,7 +8,7 @@ import type { ExportRunnerInput } from "./exportRunnerSupport";
 export interface ExportBranchContext {
 	input: ExportRunnerInput & { videoPath: string };
 	settings: ExportSettings;
-	options?: { destination?: "download" | "share" };
+	options?: { destination?: "download" | "share"; agentOutputPath?: string };
 	billingRef: RefObject<ReturnType<typeof useOptionalBilling>>;
 	previewWidth: number;
 	previewHeight: number;

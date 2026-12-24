@@ -24,10 +24,12 @@ import type { CursorIdleHideSettings } from "../videoPlayback/cursorIdleVisibili
 
 export interface SettingsPanelProps {
 	accountUser?: User | null;
+	wallpaperAccess?: { token?: string; onSignIn: () => void };
 	onShowOnboarding?: () => void;
 	hideAppearance?: boolean;
 	advanced?: boolean;
 	panelMode?: "editor" | "background";
+	wallpaperGalleryEnabled?: boolean;
 	activeEffectSection?: EditorEffectSection;
 	selected: string;
 	onWallpaperChange: (path: string) => void;
@@ -144,7 +146,7 @@ export interface SettingsPanelProps {
 	onAspectRatioChange?: (ratio: AspectRatio) => void;
 	selectedAnnotationId?: string | null;
 	annotationRegions?: AnnotationRegion[];
-	onAnnotationContentChange?: (id: string, content: string) => void;
+	onAnnotationContentChange?: (id: string, content: string, target?: "text" | "image") => void;
 	onAnnotationTypeChange?: (id: string, type: AnnotationType) => void;
 	onAnnotationStyleChange?: (id: string, style: Partial<AnnotationRegion["style"]>) => void;
 	onAnnotationFigureDataChange?: (id: string, figureData: FigureData) => void;
@@ -152,6 +154,7 @@ export interface SettingsPanelProps {
 	onAnnotationBlurModeChange?: (id: string, mode: BlurMode) => void;
 	onAnnotationBlurColorChange?: (id: string, color: string) => void;
 	onAnnotationDelete?: (id: string) => void;
+	onClearMasks?: () => void;
 	autoCaptions?: CaptionCue[];
 	autoCaptionSettings?: AutoCaptionSettings;
 	whisperExecutablePath?: string | null;

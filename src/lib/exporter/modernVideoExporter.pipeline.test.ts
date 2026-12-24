@@ -189,6 +189,20 @@ describe("native encoder capacity", () => {
 		});
 	});
 
+	it("bounds submitted frames when hardware dequeues without emitting H.264", async () => {
+		const { callbacks, encoders, encode } = browserEncoder();
+		bridge();
+		const { instance, probe } = exporter();
+		const { session, operations } = exporterInternals(probe);
+		await startNativeVideoExport(session, operations);
+		encoders[0].encodeQueueSize = 0;
+		const pending = operations.encodeRenderedFrameNative(64 * 33333, 33333, 64);
+		expect(encode).not.toHaveBeenCalled();
+		callbacks[0].output({ byteLength: 4, copyTo() {} } as unknown as EncodedVideoChunk);
+		await pending;
+		expect(encode).toHaveBeenCalledOnce();
+		instance.cancel();
+	});
 	it("resumes on dequeue without waiting for an output chunk or batch", async () => {
 		const { encoders, encode, close } = browserEncoder();
 		bridge();

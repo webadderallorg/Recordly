@@ -20,6 +20,7 @@ import type { useProjectState } from "../state/useProjectState";
 import { DEFAULT_WEBCAM_TIME_OFFSET_MS } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import { errorSourceName, isMissingProjectRecording, projectLoadError } from "./projectLoadError";
+import type { ApplyProjectOptions } from "./useProjectLifecycle";
 import type { useProjectSaveActions } from "./useProjectSaveActions";
 
 type Set<T> = Dispatch<SetStateAction<T>>;
@@ -35,7 +36,7 @@ type UseProjectOpenActionsInput = {
 	applyLoadedProject: (
 		candidate: unknown,
 		path?: string | null,
-		isCurrent?: () => boolean,
+		options?: ApplyProjectOptions,
 	) => Promise<boolean>;
 	openUnsavedChangesDialog: (actionLabel: string) => Promise<"save" | "discard" | "cancel">;
 	saveProject: ReturnType<typeof useProjectSaveActions>["saveProject"];
@@ -141,11 +142,9 @@ export function useProjectOpenActions({
 						result.error || result.message || "Failed to reconnect recording",
 					);
 				if (
-					!(await applyLoadedProject(
-						result.project,
-						result.path ?? projectPath,
+					!(await applyLoadedProject(result.project, result.path ?? projectPath, {
 						isCurrent,
-					))
+					}))
 				) {
 					if (!isCurrent()) return false;
 					throw new Error("Invalid project file format");
@@ -195,14 +194,22 @@ export function useProjectOpenActions({
 	}, [handleRelinkProjectRecording]);
 
 	const handleOpenProjectFromLibrary = useCallback(
-		async (projectPath: string) => {
+		async (
+			projectPath: string,
+			source?: "agent",
+			presentation?: {
+				showLoading: () => void;
+				waitForPreview?: () => Promise<string | null>;
+			},
+		) => {
 			if (opening.current) return;
 			const operation = beginAppOperation("project.open");
 			opening.current = true;
 			try {
 				if (!(await confirmReplaceSourceWithUnsavedChanges("open another project"))) return;
+				presentation?.showLoading();
 				operation.step("read-project");
-				const result = await window.electronAPI.openProjectFileAtPath(projectPath);
+				const result = await window.electronAPI.openProjectFileAtPath(projectPath, source);
 				if (result.canceled) return;
 				if (!result.success) {
 					operation.finish("failed");
@@ -213,11 +220,18 @@ export function useProjectOpenActions({
 					return;
 				}
 				operation.step("apply-project");
-				if (!(await applyLoadedProject(result.project, result.path ?? null))) {
+				// The next Home visit refreshes the hidden library after saving the active project.
+				if (
+					!(await applyLoadedProject(result.project, result.path ?? null, {
+						refreshLibrary: false,
+					}))
+				) {
 					operation.finish("failed");
 					reportOpenError("Invalid project file format", projectPath);
 					return;
 				}
+				const previewError = await presentation?.waitForPreview?.();
+				if (previewError) throw new Error(previewError);
 				project.setProjectBrowserOpen(false);
 				toast.dismiss("project-open-error");
 				if (result.recovered)
@@ -227,7 +241,6 @@ export function useProjectOpenActions({
 							"Recovered the previous saved version",
 						),
 					);
-				await refreshProjectLibrary();
 				operation.finish("succeeded");
 				return true;
 			} catch (error) {
@@ -238,13 +251,7 @@ export function useProjectOpenActions({
 				opening.current = false;
 			}
 		},
-		[
-			applyLoadedProject,
-			confirmReplaceSourceWithUnsavedChanges,
-			project,
-			refreshProjectLibrary,
-			reportOpenError,
-		],
+		[applyLoadedProject, confirmReplaceSourceWithUnsavedChanges, project, reportOpenError],
 	);
 	useLayoutEffect(() => {
 		latestOpen.current = handleOpenProjectFromLibrary;
@@ -381,6 +388,9 @@ export function useProjectOpenActions({
 						parentOperationId: operation.id,
 						remountPreviewAfterSave: false,
 						refreshLibraryAfterSave: false,
+						// Home composes missing thumbnails from the saved revision as cards
+						// become visible. Don't block the library on a second video decoder.
+						captureThumbnail: false,
 					});
 					if (!saved) operation.step("autosave-unsuccessful");
 				}

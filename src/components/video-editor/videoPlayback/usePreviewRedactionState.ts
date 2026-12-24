@@ -28,6 +28,8 @@ export function usePreviewRedactionState(
 							blurIntensity,
 							blurColor,
 							blurMode,
+							maskGroup,
+							maskTrack,
 						}) => ({
 							startMs,
 							endMs,
@@ -37,6 +39,8 @@ export function usePreviewRedactionState(
 							blurIntensity,
 							blurColor,
 							blurMode,
+							maskGroup,
+							maskTrack,
 						}),
 					),
 			),

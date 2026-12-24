@@ -2,15 +2,17 @@
 	position: relative;
 	min-width: 0;
 }
-.loading-placeholder[data-retiring="true"] {
+.loading-placeholder:is([data-retiring="true"], [data-covering="true"]) {
 	position: absolute;
 	inset: 0;
-	pointer-events: none;
 	z-index: 1;
-	animation: loading-placeholder-exit 180ms ease-out both;
+}
+.loading-placeholder[data-retiring="true"] {
+	pointer-events: none;
+	animation: loading-placeholder-exit var(--ui-enter) both;
 }
 .loading-content-enter {
-	animation: loading-content-enter 180ms ease-out both;
+	animation: loading-content-enter var(--ui-enter) both;
 }
 .loading-transition > .loading-content-enter {
 	position: relative;

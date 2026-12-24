@@ -6,8 +6,7 @@
 	pointer-events: none;
 }
 
-.split-upgrade-modal:not(.plan-comparison)
-	:is(.split-upgrade-copy, .pricing-error, .pricing-feedback) {
+.split-upgrade-modal :is(.split-upgrade-copy, .pricing-error, .pricing-feedback, .plan-features) {
 	font-family: Inter, var(--app-font-sans);
 }
 
@@ -123,6 +122,10 @@
 		0 0 0 1px #0000000a;
 }
 .plan-title .toggle-button {
+	/* Keep the sliding pill visible beneath both buttons throughout the switch. */
+	--toggle-button-bg: transparent;
+	--toggle-button-bg-hover: color-mix(in srgb, var(--foreground) 5%, transparent);
+	--toggle-button-bg-pressed: var(--toggle-button-bg-hover);
 	color: var(--foreground);
 	border-radius: 9px;
 
@@ -195,26 +198,15 @@
 .plan-features {
 	display: grid;
 	gap: 10px;
+	font-size: 14px;
+	line-height: 20px;
 }
-.plan-feature {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	font: 500 14px / 20px var(--app-font-sans);
-}
-.plan-feature span {
-	display: grid;
-	place-items: center;
-	width: 28px;
-	height: 28px;
-	flex: none;
-	color: var(--accent);
-	background: var(--surface);
-	border: 1px solid var(--border);
-	border-radius: 8px;
-	box-shadow:
-		0 2px 4px #0000000a,
-		0 1px 2px #00000008;
+@media (max-height: 740px), (max-width: 720px) {
+	.plan-comparison .split-upgrade-icon {
+		width: 48px;
+		height: 48px;
+		margin-block-end: -6px;
+	}
 }
 @media (max-width: 720px) {
 	.plan-options {
@@ -282,11 +274,10 @@
 		font-weight: 500;
 		cursor: pointer;
 	}
-	.plan-disclosure[aria-expanded="false"] + .plan-features {
-		display: none;
-	}
-	.plan-disclosure[aria-expanded="true"] svg {
-		rotate: 180deg;
+	.plan-disclosure[aria-expanded="false"] + .motion-reveal {
+		grid-template-rows: 0fr;
+		opacity: 0;
+		visibility: hidden;
 	}
 	.plan-features {
 		padding-block: 4px 10px;
@@ -358,22 +349,26 @@
 	}
 }
 @media (min-width: 721px) {
-	/* Share the band, name, price, control, three benefits and action rows. */
+	/* Keep the list in the pricing subgrid when the disclosure is hidden. */
+	.plan-details .motion-reveal,
+	.plan-details .motion-reveal > div {
+		display: contents;
+	}
+	/* Share the band, name, price, control, benefits and action rows. */
 	.plan-volume {
 		row-gap: 0;
 	}
 	.plan-volume .plan-option,
-	.plan-volume .plan-content,
-	.plan-volume .plan-features {
+	.plan-volume .plan-content {
 		display: grid;
 		grid-template-rows: subgrid;
 		row-gap: 0;
 	}
 	.plan-volume .plan-option {
-		grid-row: span 8;
+		grid-row: span 6;
 	}
 	.plan-volume .plan-content {
-		grid-row: span 7;
+		grid-row: span 5;
 		grid-template-columns: minmax(0, 1fr);
 	}
 	.plan-volume .plan-title,
@@ -400,14 +395,9 @@
 		width: 100%;
 	}
 	.plan-volume .plan-features {
-		grid-row: 4 / span 3;
+		grid-row: 4;
+		align-content: start;
 		margin-bottom: 20px;
-	}
-	.plan-volume .plan-feature {
-		min-height: 40px;
-	}
-	.plan-volume .plan-feature + .plan-feature {
-		margin-top: 4px;
 	}
 }
 
@@ -439,5 +429,24 @@
 	}
 	.plan-quote .split-upgrade-copy {
 		font-size: 12px;
+	}
+}
+
+@media (min-width: 721px) and (max-height: 700px) {
+	.split-upgrade-modal.plan-comparison {
+		padding-block: 16px;
+	}
+	.plan-volume .plan-quote {
+		margin-block: 8px 12px;
+	}
+	.plan-volume .plan-content {
+		padding-block: 12px;
+	}
+	.plan-volume .plan-features {
+		gap: 6px;
+		margin-bottom: 12px;
+	}
+	.plan-volume .plan-band {
+		padding-block: 6px;
 	}
 }

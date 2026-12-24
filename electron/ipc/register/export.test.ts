@@ -71,6 +71,73 @@ describe("export save dialog names", () => {
 		expect(dialog.showSaveDialog).not.toHaveBeenCalled();
 	});
 
+	it("refuses audio staging when Downloads is inside the preview cache", async () => {
+		const dir = await makeTempDir();
+		const downloads = path.join(dir, "preview-proxies", "nested");
+		await fs.mkdir(downloads, { recursive: true });
+		vi.spyOn(app, "getPath").mockImplementation((name) =>
+			name === "downloads" ? downloads : dir,
+		);
+		const outputPath = path.join(
+			downloads,
+			"Recordly-12345678-1234-1234-1234-123456789abc.wav",
+		);
+		const tempPath = path.join(dir, "export-temp.wav");
+		await fs.writeFile(tempPath, "audio");
+		registerOwnedExportPath(tempPath);
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi
+			.mocked(ipcMain.handle)
+			.mock.calls.find(([name]) => name === "finalize-exported-video")![1];
+		try {
+			const event = { sender: {} } as Electron.IpcMainInvokeEvent;
+			const result = await handler(event, {
+				tempPath,
+				outputPath,
+				fileName: path.basename(outputPath),
+			});
+			expect(result.success).toBe(false);
+			expect(result.error).toContain("preview cache");
+			expect(await fs.readdir(downloads)).toEqual([]);
+			expect(await fs.readFile(tempPath, "utf8")).toBe("audio");
+		} finally {
+			releaseOwnedExportPath(tempPath);
+		}
+	});
+	it.each([
+		"save-exported-video",
+		"finalize-exported-video",
+	])("%s rejects the preview folder before reserving a name", async (channel) => {
+		const dir = await makeTempDir();
+		vi.spyOn(app, "getPath").mockReturnValue(dir);
+		const cache = path.join(dir, "preview-proxies");
+		await fs.mkdir(cache);
+		const destination = path.join(cache, "clip.mp4");
+		const tempPath = path.join(dir, "export-temp.mp4");
+		await fs.writeFile(tempPath, "new video");
+		registerOwnedExportPath(tempPath);
+		vi.mocked(dialog.showSaveDialog).mockResolvedValue({
+			canceled: false,
+			filePath: destination,
+		});
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi.mocked(ipcMain.handle).mock.calls.find(([name]) => name === channel)![1];
+		const open = vi.spyOn(fs, "open");
+		try {
+			const event = { sender: {} } as Electron.IpcMainInvokeEvent;
+			const result =
+				channel === "save-exported-video"
+					? await handler(event, new TextEncoder().encode("new video").buffer, "clip.mp4")
+					: await handler(event, { tempPath, fileName: "clip.mp4" });
+			expect(result.success).toBe(false);
+			expect(open).not.toHaveBeenCalledWith(destination, "wx");
+			expect(await fs.readFile(tempPath, "utf8")).toBe("new video");
+		} finally {
+			releaseOwnedExportPath(tempPath);
+		}
+	});
 	it.each([
 		"save-exported-video",
 		"finalize-exported-video",
@@ -228,10 +295,12 @@ describe("export save dialog names", () => {
 		const handler = vi.mocked(ipcMain.handle).mock.calls.find(([name]) => name === channel)![1];
 		const write = fs.writeFile.bind(fs);
 		if (channel === "save-exported-video") {
-			vi.spyOn(fs, "writeFile").mockImplementation(async (...args) => {
-				await write(...args);
+			const open = fs.open.bind(fs);
+			vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+				const handle = await open(...args);
 				if (String(args[0]) === destination)
 					await write(existingCaption, "concurrent captions", { flag: "wx" });
+				return handle;
 			});
 		} else {
 			const rename = fs.rename.bind(fs);
@@ -584,6 +653,157 @@ describe("temporary export save diagnostics", () => {
 });
 
 describe("moveExportedTempFile", () => {
+	it("allows a completed export to replace a linked directory entry without changing its target", async () => {
+		const dir = await makeTempDir();
+		const target = path.join(dir, "original.mp4");
+		const output = path.join(dir, "output.mp4");
+		const temp = path.join(dir, "temp.mp4");
+		await fs.writeFile(target, "original");
+		await fs.link(target, output);
+		await fs.writeFile(temp, "export");
+		await moveExportedTempFile(temp, output);
+		expect(await fs.readFile(target, "utf8")).toBe("original");
+		expect(await fs.readFile(output, "utf8")).toBe("export");
+	});
+
+	it.each([
+		"hard",
+		"symbolic",
+	])("updates ordinary %s links but protects linked preview bytes", async (kind) => {
+		const dir = await makeTempDir();
+		const profile = path.join(dir, "profile");
+		await fs.mkdir(profile);
+		vi.spyOn(app, "getPath").mockImplementation((name) =>
+			name === "temp" ? path.join(dir, "temp") : profile,
+		);
+		const { previewDirectory } = await import("../preview-proxy/storage");
+		const cache = previewDirectory(profile);
+		await fs.mkdir(cache);
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi
+			.mocked(ipcMain.handle)
+			.mock.calls.find(([name]) => name === "write-exported-video-to-path")![1];
+		for (const folder of [dir, cache]) {
+			const target = path.join(folder, "video.mp4");
+			const link = path.join(dir, folder === cache ? "protected.mp4" : "ordinary.mp4");
+			await fs.writeFile(target, "old footage");
+			if (kind === "hard") await fs.link(target, link);
+			else await fs.symlink(target, link);
+			const result = await handler(
+				{ sender: {} } as Electron.IpcMainInvokeEvent,
+				new TextEncoder().encode("new").buffer,
+				link,
+			);
+			expect(result.success).toBe(folder !== cache);
+			expect(await fs.readFile(target, "utf8")).toBe(
+				folder === cache ? "old footage" : "new",
+			);
+		}
+	});
+
+	it.skipIf(process.platform === "win32")(
+		"resolves a linked parent before traversing up a directory",
+		async () => {
+			const dir = await makeTempDir();
+			vi.spyOn(app, "getPath").mockReturnValue(dir);
+			await fs.mkdir(path.join(dir, "real", "sub"), { recursive: true });
+			await fs.symlink("real/sub", path.join(dir, "alias"));
+			const destination = path.join(dir, "linked.mp4");
+			await fs.symlink("alias/../target.mp4", destination);
+			await fs.writeFile(path.join(dir, "target.mp4"), "unrelated");
+			vi.mocked(ipcMain.handle).mockClear();
+			registerExportHandlers();
+			const handler = vi
+				.mocked(ipcMain.handle)
+				.mock.calls.find(([name]) => name === "write-exported-video-to-path")![1];
+			const result = await handler(
+				{ sender: {} } as Electron.IpcMainInvokeEvent,
+				new TextEncoder().encode("video").buffer,
+				destination,
+			);
+			expect(result.success).toBe(true);
+			expect(await fs.readFile(path.join(dir, "real", "target.mp4"), "utf8")).toBe("video");
+			expect(await fs.readFile(path.join(dir, "target.mp4"), "utf8")).toBe("unrelated");
+		},
+	);
+	it("creates safe missing symlink targets without creating files in the cache", async () => {
+		const dir = await makeTempDir();
+		vi.spyOn(app, "getPath").mockReturnValue(dir);
+		await fs.mkdir(path.join(dir, "preview-proxies"));
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi
+			.mocked(ipcMain.handle)
+			.mock.calls.find(([name]) => name === "write-exported-video-to-path")![1];
+		for (const safe of [true, false]) {
+			const link = path.join(dir, safe ? "safe.mp4" : "blocked.mp4");
+			const target = safe ? "new.mp4" : "preview-proxies/new.mp4";
+			await fs.symlink(target, link + "-middle");
+			await fs.symlink(path.basename(link) + "-middle", link);
+			const result = await handler(
+				{ sender: {} } as Electron.IpcMainInvokeEvent,
+				new TextEncoder().encode("data").buffer,
+				link,
+			);
+			expect(result.success).toBe(safe);
+		}
+		expect(await fs.readFile(path.join(dir, "new.mp4"), "utf8")).toBe("data");
+		expect(await fs.readdir(path.join(dir, "preview-proxies"))).toEqual([]);
+	});
+
+	it("keeps the reserved handle and preserves a replacement entry when saving fails", async () => {
+		const dir = await makeTempDir();
+		vi.spyOn(app, "getPath").mockReturnValue(dir);
+		const destination = path.join(dir, "clip.mp4");
+		vi.mocked(dialog.showSaveDialog).mockResolvedValue({
+			canceled: false,
+			filePath: destination,
+		});
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi
+			.mocked(ipcMain.handle)
+			.mock.calls.find(([name]) => name === "save-exported-video")![1];
+		const open = fs.open.bind(fs);
+		vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+			const handle = await open(...args);
+			if (String(args[0]) === destination) {
+				await fs.rename(destination, destination + ".reserved");
+				await fs.writeFile(destination, "replacement");
+			}
+			return handle;
+		});
+		const result = await handler(
+			{ sender: {} } as Electron.IpcMainInvokeEvent,
+			new TextEncoder().encode("export").buffer,
+			"clip.mp4",
+		);
+		expect(result.success).toBe(false);
+		expect(await fs.readFile(destination, "utf8")).toBe("replacement");
+		expect(await fs.readFile(destination + ".reserved", "utf8")).toBe("export");
+	});
+	it("protects live preview files from streamed and in-memory exports", async () => {
+		const dir = await makeTempDir();
+		vi.spyOn(app, "getPath").mockReturnValue(dir);
+		const cache = path.join(dir, "preview-proxies");
+		await fs.mkdir(cache);
+		const destination = path.join(cache, "live.mp4");
+		const temp = path.join(dir, "temp.mp4");
+		await fs.writeFile(destination, "preview");
+		await fs.writeFile(temp, "export");
+		await expect(moveExportedTempFile(temp, destination)).rejects.toThrow("preview cache");
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi
+			.mocked(ipcMain.handle)
+			.mock.calls.find(([name]) => name === "write-exported-video-to-path")![1];
+		const event = { sender: {} } as Electron.IpcMainInvokeEvent;
+		await expect(handler(event, new ArrayBuffer(10), destination)).resolves.toMatchObject({
+			success: false,
+		});
+		expect(await fs.readFile(destination, "utf8")).toBe("preview");
+	});
 	it("creates missing destination folders before moving the completed export", async () => {
 		const dir = await makeTempDir();
 		const tempPath = path.join(dir, "export-temp.mp4");

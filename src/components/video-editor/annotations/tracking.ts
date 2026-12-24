@@ -1,0 +1,178 @@
+import type { AnnotationRegion, CropRegion } from "../types";
+
+// Keys use elapsed source milliseconds. The base box remains editable, independently
+// of the motion samples, and clip edits adjust only the time mapping.
+interface MaskKey {
+	atMs: number;
+	dx: number;
+	dy: number;
+	width: number;
+	height: number;
+}
+export interface MaskClock {
+	offsetMs: number;
+	rate: number;
+}
+
+export interface MaskTrack extends MaskClock {
+	keys: MaskKey[];
+}
+
+type MaskArea = Pick<AnnotationRegion, "position" | "size" | "startMs" | "endMs"> & {
+	maskTrack: MaskTrack;
+};
+
+// Area times are relative to the block, not the project. Its clock keeps them
+// pinned to the right footage when the block is trimmed or a clip is retimed.
+export interface MaskGroup extends MaskClock {
+	areas: MaskArea[];
+	scanCrop?: CropRegion;
+}
+
+function validClock(clock: MaskClock) {
+	return Number.isFinite(clock.offsetMs) && Number.isFinite(clock.rate) && clock.rate > 0;
+}
+
+export function advanceMaskClock<T extends MaskClock>(clock: T, elapsedMs: number, rate = 1): T {
+	return {
+		...clock,
+		offsetMs: clock.offsetMs + elapsedMs * clock.rate,
+		rate: clock.rate * rate,
+	};
+}
+
+export function maskElapsed(clock: MaskClock, startMs: number, timeMs: number) {
+	return clock.offsetMs + (timeMs - startMs) * clock.rate;
+}
+
+export function readMaskGroup(group: MaskGroup): MaskGroup {
+	if (!validClock(group) || !Array.isArray(group.areas) || !group.areas.length)
+		throw new Error("Invalid mask group");
+	const areas = group.areas.map((area) => {
+		const maskTrack = readMaskTrack(area?.maskTrack);
+		if (
+			!maskTrack ||
+			![
+				area.startMs,
+				area.endMs,
+				area.position?.x,
+				area.position?.y,
+				area.size?.width,
+				area.size?.height,
+			].every(Number.isFinite) ||
+			area.startMs < 0 ||
+			area.endMs <= area.startMs ||
+			area.size.width <= 0 ||
+			area.size.height <= 0
+		)
+			throw new Error("Invalid mask area");
+		return { ...area, maskTrack };
+	});
+	const scanCrop = group.scanCrop;
+	if (scanCrop !== undefined) {
+		if (
+			!scanCrop ||
+			![scanCrop.x, scanCrop.y, scanCrop.width, scanCrop.height].every(Number.isFinite) ||
+			scanCrop.x < 0 ||
+			scanCrop.y < 0 ||
+			scanCrop.width <= 0 ||
+			scanCrop.height <= 0 ||
+			scanCrop.x + scanCrop.width > 1.000001 ||
+			scanCrop.y + scanCrop.height > 1.000001
+		)
+			throw new Error("Invalid mask scan crop");
+	}
+	return { offsetMs: group.offsetMs, rate: group.rate, areas, ...(scanCrop && { scanCrop }) };
+}
+
+export function readMaskTrack(track: MaskTrack): MaskTrack | undefined {
+	if (
+		!track ||
+		!validClock(track) ||
+		!Array.isArray(track.keys) ||
+		!track.keys.length ||
+		track.keys.length > 864_100
+	)
+		return;
+	let last = -1;
+	const keys: MaskKey[] = [];
+	for (const key of track.keys) {
+		if (!key) return;
+		const { atMs, dx, dy, width, height } = key;
+		if (
+			![atMs, dx, dy, width, height].every(Number.isFinite) ||
+			atMs < 0 ||
+			atMs <= last ||
+			Math.abs(dx) > 100 ||
+			Math.abs(dy) > 100 ||
+			width <= 0 ||
+			height <= 0 ||
+			width > 101 ||
+			height > 101
+		)
+			return;
+		keys.push({ atMs, dx, dy, width, height });
+		last = atMs;
+	}
+	return { offsetMs: track.offsetMs, rate: track.rate, keys };
+}
+
+export function trackedMask(
+	base: CropRegion,
+	samples: (CropRegion & { timeMs: number })[],
+	startMs: number,
+	rate: number,
+) {
+	// Keep both ends of a stationary interval for exact interpolation.
+	const distinct = samples.filter((s, i) => {
+		const same = (o: typeof s | undefined) =>
+			o && s.x === o.x && s.y === o.y && s.width === o.width && s.height === o.height;
+		return !same(samples[i - 1]) || !same(samples[i + 1]);
+	});
+	const maskTrack = readMaskTrack({
+		offsetMs: 0,
+		rate,
+		keys: distinct.map((sample) => ({
+			atMs: sample.timeMs - startMs,
+			dx: (sample.x - base.x) * 100,
+			dy: (sample.y - base.y) * 100,
+			width: sample.width / base.width,
+			height: sample.height / base.height,
+		})),
+	});
+	if (!maskTrack) throw new Error("Invalid mask track");
+	return {
+		position: { x: base.x * 100, y: base.y * 100 },
+		size: { width: base.width * 100, height: base.height * 100 },
+		maskTrack,
+	};
+}
+
+export function maskAtTime(region: AnnotationRegion, timeMs: number): AnnotationRegion {
+	const track = region.maskTrack;
+	if (region.type !== "blur" || !track) return region;
+	const { keys } = track;
+	const elapsed = maskElapsed(track, region.startMs, timeMs);
+	let lo = 0,
+		hi = keys.length - 1;
+	while (lo + 1 < hi) {
+		const mid = (hi + lo) >>> 1;
+		if (keys[mid].atMs <= elapsed) lo = mid;
+		else hi = mid;
+	}
+	const a = keys[lo],
+		b = keys[hi];
+	const t = a === b ? 0 : Math.min(1, Math.max(0, (elapsed - a.atMs) / (b.atMs - a.atMs)));
+	const mix = (from: number, to: number) => from + (to - from) * t;
+	return {
+		...region,
+		position: {
+			x: region.position.x + mix(a.dx, b.dx),
+			y: region.position.y + mix(a.dy, b.dy),
+		},
+		size: {
+			width: region.size.width * mix(a.width, b.width),
+			height: region.size.height * mix(a.height, b.height),
+		},
+	};
+}

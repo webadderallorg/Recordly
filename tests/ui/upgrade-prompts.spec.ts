@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { productionTest } from "./production";
 
 // The local-export prompt is covered per plan in gif-optimization.spec.ts.
 
@@ -70,12 +71,25 @@ async function openShareLink(page: Page) {
 	return publish;
 }
 
-const pricing = (page: Page) => page.getByRole("dialog", { name: "Recordly Plus", exact: true });
+const pricing = (page: Page) => page.getByRole("dialog", { name: "Recordly Cloud", exact: true });
 
-test("opening the editor does not show the upgrade modal", async ({ page }) => {
+test("Dev hides the Upgrade promotions in the editor and Home headers", async ({ page }) => {
 	await openEditor(page, "free", 0);
+	const releaseUpgrade = { name: /^Upgrade\b/ };
+	const editor = page.locator(".editor-header");
+	await expect(editor.getByRole("button", { name: "Publish", exact: true })).toBeVisible();
+	await expect(editor.getByRole("button", releaseUpgrade)).toHaveCount(0);
 	await page.waitForTimeout(2500);
 	await expect(pricing(page)).toHaveCount(0);
+	await editor.getByRole("button", { name: "Home", exact: true }).click();
+	const header = page
+		.getByRole("dialog", { name: "Projects dashboard" })
+		.getByRole("banner")
+		.first();
+	await expect(
+		header.getByRole("button", { name: "Recordly account", exact: true }),
+	).toBeVisible();
+	await expect(header.getByRole("button", releaseUpgrade)).toHaveCount(0);
 });
 
 test("signed-out users can sign in to share without going through pricing", async ({ page }) => {
@@ -101,7 +115,7 @@ async function openShareUpgrade(page: Page) {
 	await publish.getByRole("button", { name: "Upgrade", exact: true }).click();
 	const modal = pricing(page);
 	await expect(
-		modal.getByRole("heading", { name: "Get Plus to share", exact: true }),
+		modal.getByRole("heading", { name: "Get Cloud to share", exact: true }),
 	).toBeVisible();
 	return modal;
 }
@@ -115,13 +129,13 @@ test("Free accounts can choose to upgrade after using all five slots", async ({ 
 	await expect(page.locator("html")).not.toHaveAttribute("data-checkout");
 });
 
-test("a general upgrade clears the previous share heading", async ({ page }) => {
+productionTest("a general upgrade clears the previous share heading", async ({ page }) => {
 	await openEditor(page, "free", 5);
 	const modal = await openShareUpgrade(page);
 	await modal.getByRole("button", { name: "Close", exact: true }).click();
 	await page.getByRole("button", { name: "Upgrade", exact: true }).click();
 	await expect(
-		modal.getByRole("heading", { name: "Upgrade to Plus", exact: true }),
+		modal.getByRole("heading", { name: "Upgrade to Cloud", exact: true }),
 	).toBeVisible();
 });
 

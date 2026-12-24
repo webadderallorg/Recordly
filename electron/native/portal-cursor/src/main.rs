@@ -25,8 +25,8 @@ enum StdinCommand {
 
 fn main() {
     let cli = Cli::parse();
-    if cli.touchpad_geometry {
-        println!("{}", clicks::touchpad_resolutions());
+    if cli.pointer_devices {
+        println!("{}", clicks::pointer_devices());
         return;
     }
 

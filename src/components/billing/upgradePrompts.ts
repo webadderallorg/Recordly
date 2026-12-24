@@ -15,7 +15,7 @@ type BillingSnapshot = {
 };
 
 /**
- * Free means signed out, or signed in with a loaded plan that is not Pro.
+ * Free means signed out, or signed in with a loaded plan that is not on Cloud.
  * A signed-in plan that failed to load (offline, server error) is unknown, so a
  * paying user is never prompted because their status could not be read.
  */
@@ -29,16 +29,18 @@ export function useUpgradeHeading(reason: UpgradeReason | null, fallback: string
 	const t = useScopedT("billing");
 	switch (reason) {
 		case "share":
-			return t("upgradeHeadingShare", "Get Plus to share");
+			return t("upgradeHeadingShare", "Get Cloud to share");
 		case "commercial":
-			return t("upgradeHeadingCommercial", "Get Plus for commercial use");
+			return t("upgradeHeadingCommercial", "Get Cloud for commercial use");
+		case "redact":
+			return t("upgradeHeadingRedact", "Unlock Redact");
 		default:
 			return fallback;
 	}
 }
 
 /**
- * Offers Plus when a free user starts a local export, at most once every two minutes.
+ * Offers Cloud when a free user starts a local export, at most once every two minutes.
  */
 export function useExportUpgradePrompt() {
 	const billing = useOptionalBilling();

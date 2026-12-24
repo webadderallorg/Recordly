@@ -1,6 +1,8 @@
 import { Modal } from "@heroui/react";
 import type { ReactNode } from "react";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
+import { BillingLogo } from "./BillingLogo";
+import type { UpgradeReason } from "./BillingProvider";
 import "./Billing.css";
 import "./SplitPricingModal.css";
 
@@ -9,16 +11,33 @@ export function UpgradeDialog({
 	isOpen,
 	onOpenChange,
 	comparison,
+	reason,
 	children,
 }: {
 	isOpen: boolean;
 	onOpenChange: (open: boolean) => void;
 	comparison: boolean;
+	reason: UpgradeReason;
 	children: ReactNode;
 }) {
 	const { t: appT } = useI18n();
 	const t = useScopedT("billing");
-	const title = comparison ? t("upgradeRecordly", "Upgrade Recordly") : "Recordly Plus";
+	let title = "Recordly Cloud";
+	if (comparison) {
+		switch (reason) {
+			case "commercial":
+				title = t("headingCommercial", "Get a commercial license");
+				break;
+			case "share":
+				title = t("headingShare", "Share videos with a link");
+				break;
+			case "redact":
+				title = t("upgradeHeadingRedact", "Unlock Redact");
+				break;
+			default:
+				title = t("upgradeRecordly", "Upgrade Recordly");
+		}
+	}
 	return (
 		<Modal isOpen={isOpen} onOpenChange={onOpenChange}>
 			<Modal.Backdrop variant="opaque">
@@ -34,6 +53,7 @@ export function UpgradeDialog({
 						<Modal.CloseTrigger aria-label={appT("common.actions.close", "Close")} />
 						{comparison && (
 							<Modal.Header className="items-center gap-1 px-7 text-center">
+								<BillingLogo />
 								<Modal.Heading>{title}</Modal.Heading>
 							</Modal.Header>
 						)}

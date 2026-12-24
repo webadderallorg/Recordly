@@ -101,6 +101,7 @@ export function useZoomRegionCommands({
 				mode,
 			};
 			setZoomRegions((current) => [...current, newRegion]);
+			return newRegion.id;
 		},
 		[nextZoomIdRef, setZoomRegions],
 	);
@@ -167,9 +168,9 @@ export function useZoomRegionCommands({
 		(target: string | readonly string[]) => {
 			const ids = new Set(typeof target === "string" ? [target] : target);
 			setZoomRegions((current) => current.filter((region) => !ids.has(region.id)));
-			if (selectedZoomId && ids.has(selectedZoomId)) setSelectedZoomId(null);
+			setSelectedZoomId((current) => (current && ids.has(current) ? null : current));
 		},
-		[selectedZoomId, setSelectedZoomId, setZoomRegions],
+		[setSelectedZoomId, setZoomRegions],
 	);
 	const handleClearZooms = useCallback(() => {
 		setZoomRegions((current) => (current.length > 0 ? [] : current));

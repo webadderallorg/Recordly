@@ -18,7 +18,10 @@ type ExportCursorConfig = Pick<ExportDiagnosticCallbacks, "onDiagnostic"> & {
  * shows a cursor the user hears that it is missing or drawn with a stand-in.
  */
 export async function prepareExportCursorAssets(config: ExportCursorConfig): Promise<boolean> {
-	const cursorShown = config.showCursor !== false && (config.cursorTelemetry?.length ?? 0) > 0;
+	// Dashboard thumbnails also create a frame renderer. No cursor position or
+	// click can be drawn without samples, so skip the entire atlas in that case.
+	if (!config.cursorTelemetry?.length) return false;
+	const cursorShown = config.showCursor !== false;
 	try {
 		await preloadCursorAssets();
 	} catch (error) {

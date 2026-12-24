@@ -1,4 +1,4 @@
-import { Texture } from "pixi.js";
+import { Container, type Filter, Texture } from "pixi.js";
 import { describe, expect, it, vi } from "vitest";
 import type { CursorTelemetryPoint } from "../types";
 import type { CursorOverlayVisuals } from "./cursorOverlayVisuals";
@@ -20,6 +20,13 @@ vi.mock("pixi.js", async (importOriginal) => ({
 
 vi.mock("@/lib/exporter/motionBlurFilter", () => ({
 	MotionBlurFilter: FilterStub,
+}));
+
+vi.mock("@/lib/exporter/waterRippleFilter", () => ({
+	WaterRippleFilter: class extends FilterStub {
+		enabled = false;
+		setWave = vi.fn();
+	},
 }));
 
 vi.mock("./cursorAssetRegistry", () => {
@@ -124,11 +131,11 @@ describe("PixiCursorOverlay camera scale compensation", () => {
 		expect(idleBlur.strength).toBe(3);
 	});
 	it("keeps the cursor's on-screen size constant across zoom levels", () => {
-		const unzoomed = renderCursor(1);
+		const unzoomed = renderCursor(1, { zoomScaling: 0 });
 		expect(unzoomed.height).toBeGreaterThan(0);
 
 		for (const cameraScale of [1.5, 2, 3.5]) {
-			const zoomed = renderCursor(cameraScale);
+			const zoomed = renderCursor(cameraScale, { zoomScaling: 0 });
 			expect(zoomed.height * cameraScale).toBeCloseTo(unzoomed.height, 6);
 		}
 	});
@@ -142,8 +149,8 @@ describe("PixiCursorOverlay camera scale compensation", () => {
 	});
 
 	it("scales the drop-shadow offset with the cursor", () => {
-		const unzoomed = renderCursor(1);
-		const zoomed = renderCursor(2);
+		const unzoomed = renderCursor(1, { zoomScaling: 0 });
+		const zoomed = renderCursor(2, { zoomScaling: 0 });
 
 		expect(unzoomed.shadowOffsetY).toBeGreaterThan(0);
 		expect(zoomed.shadowOffsetY * 2).toBeCloseTo(unzoomed.shadowOffsetY, 6);
@@ -159,9 +166,9 @@ describe("PixiCursorOverlay camera scale compensation", () => {
 });
 
 describe("PixiCursorOverlay zoom scaling setting", () => {
-	it("magnifies the cursor with the camera when zoom scaling is 100%", () => {
-		const unzoomed = renderCursor(1, { zoomScaling: 1 });
-		const zoomed = renderCursor(2, { zoomScaling: 1 });
+	it("magnifies the cursor with the camera by default", () => {
+		const unzoomed = renderCursor(1);
+		const zoomed = renderCursor(2);
 
 		expect(zoomed.height).toBeCloseTo(unzoomed.height, 6);
 		expect(zoomed.shadowOffsetY).toBeCloseTo(unzoomed.shadowOffsetY, 6);
@@ -187,7 +194,7 @@ describe("PixiCursorOverlay zoom scaling setting", () => {
 		const full = renderCursor(2, { zoomScaling: 1 });
 
 		expect(renderCursor(2, { zoomScaling: -3 }).height).toBeCloseTo(constant.height, 6);
-		expect(renderCursor(2, { zoomScaling: Number.NaN }).height).toBeCloseTo(constant.height, 6);
+		expect(renderCursor(2, { zoomScaling: Number.NaN }).height).toBeCloseTo(full.height, 6);
 		expect(renderCursor(2, { zoomScaling: 5 }).height).toBeCloseTo(full.height, 6);
 		expect(renderCursor(2, { configZoomScaling: 5 }).height).toBeCloseTo(full.height, 6);
 	});
@@ -200,6 +207,79 @@ describe("PixiCursorOverlay click effect zoom compensation", () => {
 		{ timeMs: 420, cx: 0.5, cy: 0.5, interactionType: "mouseup", mouseButton: 1 },
 		{ timeMs: 1000, cx: 0.5, cy: 0.5 },
 	];
+
+	it("keeps the effect at mouse-down through dragging, release and seeking", () => {
+		const overlay = new PixiCursorOverlay({ clickEffect: "echo", smoothingFactor: 0 });
+		const { visuals } = overlay as unknown as { visuals: CursorOverlayVisuals };
+		const drag: CursorTelemetryPoint[] = [
+			{ timeMs: 0, cx: 0.25, cy: 0.5, interactionType: "click", mouseButton: 1 },
+			{ timeMs: 50, cx: 0.75, cy: 0.25 },
+			{ timeMs: 80, cx: 0.75, cy: 0.25, interactionType: "mouseup", mouseButton: 1 },
+		];
+		for (const time of [50, 90, 50]) {
+			overlay.update(drag, time, viewport, true, true);
+			const ring = visuals.clickRingGraphics;
+			expect(ring.getLocalBounds().width).toBeGreaterThan(0);
+			expect(ring.position.x).toBeCloseTo(480);
+			expect(ring.position.y).toBeCloseTo(540);
+		}
+
+		const cropped = { ...viewport, sourceCrop: { x: 0, y: 0, width: 0.5, height: 1 } };
+		overlay.update(drag, 50, cropped, true, true);
+		expect(visuals.clickRingGraphics.position.x).toBeCloseTo(960);
+		expect(visuals.clickRingGraphics.getLocalBounds().width).toBeGreaterThan(0);
+
+		cropped.sourceCrop.x = 0.5;
+		overlay.update(drag, 50, cropped, true, true);
+		expect(visuals.clickRingGraphics.context.instructions).toHaveLength(0);
+	});
+
+	it("renders a short click at minimum size on release and recovers on the next frame", () => {
+		const overlay = new PixiCursorOverlay({ clickBounce: 2.5, clickBounceDuration: 230 });
+		const { visuals } = overlay as unknown as { visuals: CursorOverlayVisuals };
+		const height = (at: number) => {
+			overlay.update(clickSamples, at, viewport, true, true);
+			return visuals.cursorSprites.arrow!.height;
+		};
+		const rest = height(399);
+		expect(rest).toBeGreaterThan(0);
+		expect(height(410)).toBeLessThan(rest);
+		expect(height(420)).toBeCloseTo(rest * 0.8);
+		expect(height(437)).toBeGreaterThan(rest * 0.8);
+		expect(height(600)).toBeCloseTo(rest);
+		expect(height(420)).toBeCloseTo(rest * 0.8);
+	});
+
+	it("refracts only during a ripple, including after seeking and changing effects", () => {
+		const video = new Container();
+		const other = new FilterStub() as unknown as Filter;
+		video.filters = [other];
+		const cursor = new PixiCursorOverlay({ clickEffect: "water-ripple" }, video);
+		const seek = (at: number) => cursor.update(clickSamples, at, viewport, true, true);
+		seek(350);
+		expect(video.filters).toEqual([other]);
+		seek(450);
+		const { visuals } = cursor as unknown as { visuals: CursorOverlayVisuals };
+		const marks = visuals.clickRingGraphics;
+		expect(marks.context.instructions.length).toBe(0);
+		const wave = video.filters[1];
+		expect(wave.enabled).toBe(true);
+		seek(460);
+		expect(video.filters).toEqual([other, wave]);
+		seek(950);
+		expect(video.filters).toEqual([other]);
+		seek(450);
+		expect(video.filters).toEqual([other, wave]);
+		cursor.setClickEffect("ripple");
+		seek(450);
+		expect(marks.context.instructions.length).toBeGreaterThan(0);
+		expect(video.filters).toEqual([other]);
+		cursor.setClickEffect("water-ripple");
+		seek(450);
+		expect(marks.context.instructions.length).toBe(0);
+		cursor.reset();
+		expect(video.filters).toEqual([other]);
+	});
 
 	function renderClickEffect(cameraScale: number, zoomScaling = 0) {
 		// A small cursor keeps the effect on its fixed minimum radii and stroke

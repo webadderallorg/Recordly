@@ -1,12 +1,19 @@
 import { Button, Modal } from "@heroui/react";
-import { Briefcase, CloudArrowUp, type Icon, Link } from "@phosphor-icons/react";
+import { Briefcase, CloudArrowUp, EyeSlash, type Icon, Link } from "@phosphor-icons/react";
+import { useEffect } from "react";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
-import type { CloudBillingInterval } from "@/types/cloudBilling";
+import {
+	type CloudBillingInterval,
+	type DesktopVariant,
+	verifiedDesktopPrice,
+} from "@/types/cloudBilling";
+import { BillingLogo } from "./BillingLogo";
 import { type UpgradeReason, useBilling } from "./BillingProvider";
 import { CloudPlanPicker, IntervalPicker, PlanPrice, renderBenefits } from "./CloudPlanPicker";
 import {
 	canBuyDesktop,
+	type DesktopQuote,
 	getOfferedIntervals,
 	getPlusPrice,
 	getYearlySavingsPercent,
@@ -19,15 +26,28 @@ import { useUpgradeHeading } from "./upgradePrompts";
 const PAYMENT_FAILED_STATUSES = new Set(["incomplete", "past_due", "unpaid"]);
 // Display-only fallback for official catalogs predating the Desktop offer.
 const DESKTOP_PREVIEW_USD_CENTS = 6900;
-const upgradeIconUrl = `${import.meta.env.BASE_URL}app-icons/recordlymac-512.png`;
+function PricingView({ variant }: { variant: DesktopVariant }) {
+	const { recordPricingView } = useBilling();
+	useEffect(() => {
+		recordPricingView(variant);
+	}, [variant, recordPricingView]);
+	return null;
+}
 
-/** Plus upgrade using Recordly styling and the verified billing catalog. */
-export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
+/** Cloud upgrade using Recordly styling and the verified billing catalog. */
+export function SplitPricingModal({
+	onSignIn,
+	onPreviewPlan,
+}: {
+	onSignIn: () => void;
+	onPreviewPlan?: (plan: DesktopQuote | CloudBillingInterval) => void;
+}) {
 	const t = useScopedT("billing");
 	const { locale } = useI18n();
 	const {
 		status,
 		catalog,
+		previewCatalog,
 		catalogLoading,
 		pricingOpen,
 		setPricingOpen,
@@ -44,14 +64,24 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 		setBillingInterval,
 		pricingReason,
 		officialRelease,
+		isMac,
 	} = useBilling();
+	const devCatalog = import.meta.env.DEV ? (catalog ?? previewCatalog) : null;
+	const previewOnly =
+		!officialRelease &&
+		(import.meta.env.VITE_DESKTOP_PRICE_PREVIEW === "true" ||
+			devCatalog?.licensePreviewUsdCents != null);
+	const displayCatalog = catalog ?? (previewOnly ? devCatalog : null);
 	// Offer yearly only once Stripe lists it and the server will check it out at
-	// the displayed price; otherwise the modal stays on monthly as before.
-	const offeredIntervals = getOfferedIntervals(catalog, status?.billing);
+	// the displayed price. A public fallback catalog is for display only.
+	const offeredIntervals = getOfferedIntervals(
+		displayCatalog,
+		catalog ? status?.billing : undefined,
+	);
 	const interval: CloudBillingInterval = offeredIntervals.includes(billingInterval)
 		? billingInterval
 		: (offeredIntervals[0] ?? "monthly");
-	const price = getPlusPrice(catalog, interval);
+	const price = getPlusPrice(displayCatalog, interval);
 	const plus = status?.billing.plan === "pro";
 	const checkoutReady = Boolean(
 		!plus &&
@@ -73,13 +103,34 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 	const checkingPricing = Boolean(user && !needsSignIn && pricingLoading);
 	const retryPricing = !(manageSubscription || checkoutReady) || paymentPending;
 	const showSubscriptionPricing = !plus && !manageSubscription;
+	const variant = status?.billing.desktopVariant;
+	const testing = Boolean(displayCatalog?.desktopPricingTest || variant);
+	const assigned = verifiedDesktopPrice(status?.billing);
+	const desktopCents = testing
+		? assigned
+		: (displayCatalog?.licensePreviewUsdCents ?? DESKTOP_PREVIEW_USD_CENTS);
+	const eligible = Boolean(
+		variant &&
+			user &&
+			!needsSignIn &&
+			checkoutReady &&
+			catalog?.limits &&
+			!paymentPending &&
+			(variant === "plus-only" || assigned !== undefined) &&
+			(previewOnly ||
+				(officialRelease &&
+					desktopLicense?.result?.state === "inactive" &&
+					!desktopLicense.result.error &&
+					desktopLicense.result.checkoutReady)),
+	);
 	const licensePreview =
-		officialRelease &&
-		catalog?.limits &&
+		(!testing || eligible) &&
+		(officialRelease || previewOnly) &&
+		displayCatalog?.limits &&
 		showSubscriptionPricing &&
 		!paymentPending &&
 		offeredIntervals.length > 0
-			? (catalog.licensePreviewUsdCents ?? DESKTOP_PREVIEW_USD_CENTS)
+			? desktopCents
 			: undefined;
 	const currentPeriodEnd = status?.billing.currentPeriodEnd;
 	const showError = Boolean(user && !loading && !needsSignIn && error);
@@ -87,7 +138,7 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 	// One status line at most: stacked notices read as noise next to a single action.
 	const notice = plus
 		? [
-				t("active", "Your Plus plan is active."),
+				t("active", "Your Cloud plan is active."),
 				status.billing.cancelAtPeriodEnd && currentPeriodEnd
 					? t("ends", "It ends on {{date}}.", {
 							date: new Date(currentPeriodEnd * 1000).toLocaleDateString(locale),
@@ -95,7 +146,7 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 					: "",
 				t(
 					"noExpiry",
-					"Cloud recordings have no expiry while Plus is active. They expire 7 days after Plus ends.",
+					"Cloud recordings have no expiry while Cloud is active. They expire 7 days after Cloud ends.",
 				),
 				portalAvailable
 					? t(
@@ -110,7 +161,7 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 			? paymentFailed
 				? t(
 						"paymentFailed",
-						"Your payment didn’t go through. Update your payment method to start Plus.",
+						"Your payment didn’t go through. Update your payment method to start Cloud.",
 					)
 				: t(
 						"attention",
@@ -125,31 +176,39 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 					? t("loadingPricing", "Loading pricing…")
 					: null;
 	const actionLabel =
-		!user || needsSignIn
-			? t("signInToUpgrade", "Sign in to upgrade")
-			: paymentPending
-				? t("checkPayment", "Check payment status")
-				: manageSubscription
-					? t("manage", "Manage subscription")
-					: plus
-						? t("refreshPlan", "Refresh plan")
-						: checkoutReady || checkingPricing
-							? licensePreview
-								? t("cloudCheckout", "Start subscription")
-								: t("continueToCheckout", "Continue to checkout")
-							: t("retryPricing", "Retry loading pricing");
+		licensePreview && onPreviewPlan
+			? t("cloudCheckout", "Start subscription")
+			: !user || needsSignIn
+				? t("signInToUpgrade", "Sign in to upgrade")
+				: paymentPending
+					? t("checkPayment", "Check payment status")
+					: manageSubscription
+						? t("manage", "Manage subscription")
+						: plus
+							? t("refreshPlan", "Refresh plan")
+							: checkoutReady || checkingPricing
+								? licensePreview
+									? t("cloudCheckout", "Start subscription")
+									: t("continueToCheckout", "Continue to checkout")
+								: t("retryPricing", "Retry loading pricing");
 	const pending = Boolean(busy) || checkingPricing;
 	const hasIntervalPicker = offeredIntervals.length > 1;
-	const yearlySavings = hasIntervalPicker ? getYearlySavingsPercent(catalog) : null;
+	const yearlySavings = hasIntervalPicker ? getYearlySavingsPercent(displayCatalog) : null;
 	const showAction = showSubscriptionPricing || currentPeriodEnd != null || portalAvailable;
 	const heading = useUpgradeHeading(
 		showSubscriptionPricing && (officialRelease || pricingReason !== "commercial")
 			? pricingReason
 			: null,
 		showSubscriptionPricing
-			? t("upgradeHeading", "Upgrade to {{plus}}", { plus: "Plus" })
-			: "Plus",
+			? t("upgradeHeading", "Upgrade to {{plus}}", { plus: "Cloud" })
+			: "Cloud",
 	);
+	const signIn = () => {
+		setPricingOpen(false);
+		onSignIn();
+	};
+	const signedOut = !user || needsSignIn;
+	const desktopReady = canBuyDesktop(status?.billing, desktopLicense?.result, licensePreview);
 	const action = (
 		<Button
 			variant="primary"
@@ -158,10 +217,9 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 			isPending={Boolean(busy)}
 			isDisabled={pending}
 			onPress={() => {
-				if (!user || needsSignIn) {
-					setPricingOpen(false);
-					onSignIn();
-				} else if (retryPricing) void refresh();
+				if (licensePreview && onPreviewPlan) return onPreviewPlan(interval);
+				if (signedOut) return signIn();
+				if (retryPricing) void refresh();
 				else void startBilling(manageSubscription ? "portal" : "checkout", interval);
 			}}
 		>
@@ -184,6 +242,13 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 			label: t("outcomeLicenseTitle", "Use Recordly for commercial projects"),
 		});
 	}
+	if (isMac) {
+		benefits.push({
+			reason: "redact",
+			icon: EyeSlash,
+			label: t("automaticRedaction", "Mask sensitive data in recordings"),
+		});
+	}
 	const leadIndex = benefits.findIndex((benefit) => benefit.reason === pricingReason);
 	if (leadIndex > 0) benefits.unshift(...benefits.splice(leadIndex, 1));
 
@@ -192,51 +257,65 @@ export function SplitPricingModal({ onSignIn }: { onSignIn: () => void }) {
 			isOpen={pricingOpen}
 			onOpenChange={setPricingOpen}
 			comparison={Boolean(licensePreview)}
+			reason={pricingReason}
 		>
+			{pricingOpen && eligible && variant && <PricingView variant={variant} />}
 			{!licensePreview && (
 				<Modal.Header
 					className={
 						showSubscriptionPricing ? "items-center gap-1 px-7 text-center" : "pe-8"
 					}
 				>
-					{showSubscriptionPricing && (
-						<img
-							className="split-upgrade-icon"
-							src={upgradeIconUrl}
-							width={72}
-							height={72}
-							alt=""
-						/>
-					)}
+					{showSubscriptionPricing && <BillingLogo />}
 					<Modal.Heading>{heading}</Modal.Heading>
 					{showSubscriptionPricing && (
 						<p className="split-upgrade-copy text-sm text-muted">
-							{t("upgradeAudience", "For professionals and small teams")}
+							{pricingReason === "redact"
+								? t(
+										"upgradeDescriptionRedact",
+										"Find and mask sensitive details in recordings.",
+									)
+								: t("upgradeAudience", "For professionals and small teams")}
 						</p>
 					)}
 				</Modal.Header>
 			)}
 			<Modal.Body className="flex min-w-0 flex-col gap-3">
-				{licensePreview && catalog ? (
+				{licensePreview && displayCatalog ? (
 					<CloudPlanPicker
-						limits={catalog.limits}
+						limits={displayCatalog.limits}
 						licenseCents={licensePreview}
+						previewOnly={previewOnly}
+						showAutomaticRedaction={isMac}
 						onPurchase={
-							canBuyDesktop(status?.billing, desktopLicense?.result, licensePreview)
-								? (devices) => void startBilling("desktop", undefined, devices)
+							!officialRelease
+								? undefined
+								: signedOut
+									? signIn
+									: desktopReady
+										? (devices) =>
+												void startBilling("desktop", undefined, devices)
+										: undefined
+						}
+						onRetryDesktop={
+							officialRelease && !signedOut && !desktopReady
+								? async () => {
+										await Promise.all([refresh(), desktopLicense?.run("sync")]);
+									}
 								: undefined
 						}
-						prices={catalog.prices.filter((entry) =>
+						prices={displayCatalog.prices.filter((entry) =>
 							offeredIntervals.includes(entry.interval),
 						)}
 						value={interval}
 						onChange={setBillingInterval}
 						disabled={pending}
+						onPreviewDesktop={onPreviewPlan}
 					>
 						{action}
 					</CloudPlanPicker>
 				) : (
-					renderBenefits(t("yourBenefits", "Your Plus benefits"), benefits)
+					renderBenefits(t("yourBenefits", "Your Cloud benefits"), benefits)
 				)}
 				{showError && error && (
 					<p className="pricing-error" role="alert">

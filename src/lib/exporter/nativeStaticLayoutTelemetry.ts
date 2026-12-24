@@ -4,7 +4,10 @@ import type {
 	CursorTelemetryPoint,
 } from "@/components/video-editor/types";
 import { isRecordedCursorVisible } from "@/components/video-editor/videoPlayback/cursorPosition";
-import { getCursorPressState } from "@/components/video-editor/videoPlayback/cursorPress";
+import {
+	cursorBounceScale,
+	getCursorPressState,
+} from "@/components/video-editor/videoPlayback/cursorPress";
 import { projectCursorPositionToViewport } from "@/components/video-editor/videoPlayback/cursorViewport";
 import { resolvePixelGlovePose } from "@/components/video-editor/videoPlayback/pixelGloveMotion";
 import { CURSOR_VISUAL_TYPES } from "@/shared/cursorVisualTypes";
@@ -32,7 +35,6 @@ export type NativeStaticLayoutCursorTelemetryOptions = {
 };
 
 const CURSOR_POSITION_EPSILON = 0.00001;
-const CURSOR_BOUNCE_EPSILON = 0.0005;
 const DEFAULT_CLICK_BOUNCE = 1;
 const DEFAULT_CLICK_BOUNCE_DURATION_MS = 350;
 
@@ -138,11 +140,9 @@ function createMonotonicCursorRenderSampler(
 			cy: projectedPosition.cy,
 			cursorType,
 			cursorTypeIndex: getCursorTypeIndex(cursorType),
-			bounceScale: Math.max(
-				0.72,
-				1 -
-					Math.sin(press.bounceProgress * Math.PI) *
-						(0.08 * Math.max(0, options.clickBounce ?? DEFAULT_CLICK_BOUNCE)),
+			bounceScale: cursorBounceScale(
+				press.bounceProgress,
+				options.clickBounce ?? DEFAULT_CLICK_BOUNCE,
 			),
 			...(options.sourceCrop || !visible ? { visible } : {}),
 		};
@@ -158,13 +158,14 @@ function pushCursorSample(
 	const beforePrevious = samples[samples.length - 2];
 	if (
 		previous &&
-		// Keep the first frame of each visibility run as well as its tail.
-		(!beforePrevious || (beforePrevious.visible ?? true) === previousVisible) &&
+		// Native interpolation needs both ends of a constant scale or visibility run.
+		(!beforePrevious ||
+			((beforePrevious.visible ?? true) === previousVisible &&
+				beforePrevious.bounceScale === previous.bounceScale)) &&
 		Math.abs(previous.cx - sample.cx) <= CURSOR_POSITION_EPSILON &&
 		Math.abs(previous.cy - sample.cy) <= CURSOR_POSITION_EPSILON &&
 		previous.cursorTypeIndex === sample.cursorTypeIndex &&
-		Math.abs((previous.bounceScale ?? 1) - (sample.bounceScale ?? 1)) <=
-			CURSOR_BOUNCE_EPSILON &&
+		previous.bounceScale === sample.bounceScale &&
 		previousVisible === (sample.visible ?? true)
 	) {
 		previous.timeMs = sample.timeMs;
@@ -192,7 +193,7 @@ export function buildNativeStaticLayoutCursorTelemetry(
 	const resampled: NativeStaticLayoutCursorTelemetrySample[] = [];
 	const sampleCursorAt = createMonotonicCursorRenderSampler(sanitized, options);
 	for (let frameIndex = 0; frameIndex < targetFrames; frameIndex += 1) {
-		const timeMs = Math.min(durationMs, frameIndex * frameDurationMs);
+		const timeMs = Math.min(durationMs, (frameIndex * 1000) / frameRate);
 		pushCursorSample(resampled, sampleCursorAt(timeMs));
 	}
 

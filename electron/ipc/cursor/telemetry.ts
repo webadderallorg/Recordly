@@ -233,9 +233,8 @@ function capturedDisplay() {
 	const portal = selectedSource?.id === LINUX_PORTAL_SCREEN_SOURCE_ID;
 
 	const id = portal ? portalDisplayId : selectedSource?.display_id;
-	if (!id && !portal) return null;
+	if (!id) return null;
 	const displays = getScreen().getAllDisplays();
-	if (!id) return displays.length === 1 ? displays[0] : null;
 	return displays.find((d) => d.id === Number(id)) ?? null;
 }
 
@@ -414,9 +413,20 @@ export function captureRecordingZoomMarker(nowMs = Date.now()) {
 	return true;
 }
 
+export function snapshotBrowserCursor() {
+	releaseHeldCursorButtons(getCursorCaptureElapsedMs());
+	return [...activeCursorSamples, ...activeRecordingZoomMarkers];
+}
 export async function persistPendingCursorTelemetry(videoPath: string) {
+	const snapshot = pendingCursorSamples;
+	await persistCursorSnapshot(videoPath, snapshot);
+	if (snapshot === pendingCursorSamples) setPendingCursorSamples([]);
+}
+export async function persistCursorSnapshot(
+	videoPath: string,
+	samples: readonly CursorTelemetryPoint[],
+) {
 	const telemetryPath = getTelemetryPathForVideo(videoPath);
-	const samples = pendingCursorSamples;
 	if (samples.length > 0) {
 		await fs.writeFile(
 			telemetryPath,
@@ -431,8 +441,6 @@ export async function persistPendingCursorTelemetry(videoPath: string) {
 			"utf-8",
 		);
 	}
-	// A recording that stopped while this write ran owns the newer snapshot.
-	if (pendingCursorSamples === samples) setPendingCursorSamples([]);
 }
 
 export function snapshotCursorTelemetryForPersistence() {

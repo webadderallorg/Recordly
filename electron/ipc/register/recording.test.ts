@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 	acquire: vi.fn(() => true),
 	release: vi.fn(),
 	broadcast: vi.fn(),
+	getWindows: vi.fn(),
 	showCursor: vi.fn(),
 	stopTelemetry: vi.fn(),
 	startTelemetry: vi.fn(),
@@ -29,9 +30,7 @@ vi.mock("electron", () => ({
 		on: (channel: string, listener: (...args: unknown[]) => unknown) =>
 			mocks.listeners.set(channel, listener),
 	},
-	BrowserWindow: {
-		getAllWindows: () => [{ isDestroyed: () => false, webContents: { send: mocks.broadcast } }],
-	},
+	BrowserWindow: { getAllWindows: mocks.getWindows },
 	dialog: { showMessageBox: vi.fn() },
 	shell: { showItemInFolder: vi.fn(), openExternal: vi.fn() },
 }));
@@ -57,6 +56,7 @@ vi.mock("../cursor/telemetry", () => ({
 	clearActiveCursorTelemetry: vi.fn(),
 	resetCursorCaptureClock: vi.fn(),
 	sampleCursorPoint: vi.fn(),
+	snapshotBrowserCursor: vi.fn(() => []),
 	snapshotCursorTelemetryForPersistence: vi.fn(),
 	persistPendingCursorTelemetry: vi.fn(),
 	normalizeCursorTelemetrySamples: vi.fn(),
@@ -101,10 +101,14 @@ vi.mock("../recording/windows", () => ({
 	muxNativeWindowsVideoWithAudio: vi.fn(),
 }));
 
+import { snapshotBrowserCursor, snapshotCursorTelemetryForPersistence } from "../cursor/telemetry";
+import { RecordingFileStreams } from "../recording/recordingFileStreams";
 import {
 	activeCursorSamples,
+	beginPortalPicker,
 	cursorCaptureStartTimeMs,
 	isCursorCaptureActive,
+	portalMonitorActive,
 	setActiveCursorSamples,
 	setCurrentVideoPath,
 	setIsCursorCaptureActive,
@@ -117,6 +121,10 @@ import { registerRecordingHandlers } from "./recording";
 const platform = process.platform;
 const invoke = (channel: string, ...args: unknown[]) => mocks.handlers.get(channel)!(...args);
 const sender = () => Object.assign(new EventEmitter(), { id: 42 });
+const openWindow = () => ({
+	isDestroyed: () => false,
+	webContents: { isDestroyed: () => false, send: mocks.broadcast },
+});
 
 describe("recording IPC composition", () => {
 	beforeEach(() => {
@@ -125,6 +133,7 @@ describe("recording IPC composition", () => {
 		mocks.listeners.clear();
 		mocks.trusted.mockReturnValue(true);
 		mocks.acquire.mockReturnValue(true);
+		mocks.getWindows.mockReturnValue([openWindow()]);
 		setSelectedSource(null);
 		setCurrentVideoPath(null);
 		setWindowsPendingVideoPath(null);
@@ -134,6 +143,34 @@ describe("recording IPC composition", () => {
 	});
 	afterEach(() => Object.defineProperty(process, "platform", { value: platform }));
 
+	it("seals only the matching screen stream and ignores delayed duplicate stops", () => {
+		const bind = vi
+			.spyOn(RecordingFileStreams.prototype, "bindCursor")
+			.mockImplementation((_id, _owner, collect) => () => {
+				collect();
+			});
+		try {
+			registerRecordingHandlers();
+			const event = { sender: sender() };
+			expect(() => invoke("set-recording-state", event, true, 1000, true, "bad")).toThrow();
+			for (const id of ["first", "second"]) {
+				invoke("reserve-recording-session", event);
+				beginPortalPicker(event.sender.id)?.("42");
+				invoke("set-recording-state", event, true, 1000, true, id);
+				expect(portalMonitorActive).toBe(true);
+				if (id === "second") {
+					invoke("set-recording-state", event, false, undefined, undefined, "first");
+					expect(isCursorCaptureActive).toBe(true);
+				}
+				invoke("set-recording-state", event, false, undefined, undefined, id);
+				expect(portalMonitorActive).toBe(false);
+			}
+			expect(snapshotBrowserCursor).toHaveBeenCalledTimes(2);
+			expect(snapshotCursorTelemetryForPersistence).not.toHaveBeenCalled();
+		} finally {
+			bind.mockRestore();
+		}
+	});
 	it("registers every recording route once without acquiring hardware or ownership", () => {
 		registerRecordingHandlers();
 		expect([...mocks.handlers.keys()].sort()).toEqual(
@@ -258,6 +295,29 @@ describe("recording IPC composition", () => {
 		});
 	});
 
+	it("announces a stopped recording when a closing window has already lost its contents", () => {
+		const closingSend = vi.fn(() => {
+			throw new TypeError("Object has been destroyed");
+		});
+		mocks.getWindows.mockReturnValue([
+			{
+				isDestroyed: () => false,
+				webContents: { isDestroyed: () => true, send: closingSend },
+			},
+			openWindow(),
+		]);
+		const onRecordingStateChange = vi.fn();
+		registerRecordingHandlers(onRecordingStateChange);
+
+		invoke("set-recording-state", { sender: sender() }, false);
+
+		expect(closingSend).not.toHaveBeenCalled();
+		expect(mocks.broadcast).toHaveBeenCalledWith("recording-state-changed", {
+			recording: false,
+			sourceName: "Screen",
+		});
+		expect(onRecordingStateChange).toHaveBeenCalledWith(false, "Screen");
+	});
 	it("skips Electron cursor telemetry polling while native Linux portal capture is active", () => {
 		const changed = vi.fn();
 		registerRecordingHandlers(changed);

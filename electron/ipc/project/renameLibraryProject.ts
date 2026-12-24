@@ -1,10 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
-
 import { queueProjectWrite } from "./atomicSave";
+import { withProjectAccess } from "./projectAccess";
+import { removeThumbnail } from "./thumbnailOwnership";
 
-type ProjectSidecar = string | string[] | { paths: string[]; kind: "preview" };
+type ProjectSidecar = string | string[] | { paths: string[]; kind: "preview" | "checkpoint" };
 
 function sidecarGroup(value: ProjectSidecar) {
 	return typeof value === "string"
@@ -19,6 +20,7 @@ export async function renameLibraryProject(
 	name: string,
 	allowedPaths: string[],
 	sidecars: (path: string) => ProjectSidecar[] | Promise<ProjectSidecar[]>,
+	previewPaths?: (path: string) => string[] | Promise<string[]>,
 ) {
 	if (!allowedPaths.includes(source)) throw new Error("Project is not in the library");
 	const clean = name.trim();
@@ -35,7 +37,16 @@ export async function renameLibraryProject(
 	if (target === source) return target;
 	// A concurrent autosave replaces the source atomically. Keep its timestamp,
 	// contents and removal in the same queue as those replacements.
-	return queueProjectWrite(source, () => moveProject(source, target, sidecars));
+	await queueProjectWrite(source, () =>
+		withProjectAccess("rename", target, async () => {
+			await moveProject(source, target, sidecars);
+			// Keep the destination reserved until disposable PNG transfer finishes.
+			// WebP cleanup remains independent and checks ownership under its cache lock.
+			if (previewPaths)
+				await movePreviews(source, target, previewPaths).catch(() => undefined);
+		}),
+	);
+	return target;
 }
 
 async function moveProject(
@@ -46,6 +57,7 @@ async function moveProject(
 	// Exclusive creation prevents a rename from overwriting another project.
 	const copiedMtime = await linkOrCopyExclusive(source, target);
 	const copied: string[] = [];
+	let checkpoint: { from: string; to: string } | undefined;
 	try {
 		// Preview freshness compares the document and thumbnail timestamps.
 		if (copiedMtime !== undefined) await fs.utimes(target, new Date(), copiedMtime / 1000);
@@ -78,6 +90,11 @@ async function moveProject(
 					if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 				}
 			}
+			if (next[i].kind === "checkpoint") {
+				// Exclusive creation proved the destination had no live project.
+				// Detach any orphan identity without deleting its checkpoint data.
+				await fs.rm(next[i].paths[0], { force: true });
+			}
 			if (previous[i].kind === "preview" && next[i].kind === "preview") {
 				// The primary target was absent before exclusive creation. Its old previews
 				// are orphaned caches; unlink them without following possible symlinks.
@@ -85,12 +102,25 @@ async function moveProject(
 			}
 			if (!existing) continue;
 			await fs.mkdir(path.dirname(next[i].paths[0]), { recursive: true, mode: 0o700 });
+			if (next[i].kind === "checkpoint") {
+				checkpoint = { from: existing.path, to: next[i].paths[0] };
+				continue;
+			}
 			await fs.copyFile(existing.path, next[i].paths[0], fs.constants.COPYFILE_EXCL);
 			copied.push(next[i].paths[0]);
 			// Renaming must not make an obsolete cached frame appear newer than the document.
 			await fs.utimes(next[i].paths[0], new Date(), existing.modifiedAt / 1000);
 		}
-		await fs.unlink(source);
+		// Transfer identity only after all other fallible copies have completed.
+		if (checkpoint) await fs.rename(checkpoint.from, checkpoint.to);
+		try {
+			await fs.unlink(source);
+		} catch (error) {
+			if (checkpoint) {
+				await fs.rename(checkpoint.to, checkpoint.from);
+			}
+			throw error;
+		}
 	} catch (error) {
 		await Promise.all([target, ...copied].map((file) => fs.rm(file, { force: true })));
 		throw error;
@@ -102,4 +132,47 @@ async function moveProject(
 			.map((file) => fs.rm(file, { force: true }).catch(() => undefined)),
 	);
 	return target;
+}
+
+async function movePreviews(
+	source: string,
+	target: string,
+	previewPaths: (path: string) => string[] | Promise<string[]>,
+) {
+	const previous = await previewPaths(source);
+	// A managed WebP is tied to a path and a project revision. Never publish it at
+	// the new key here; Home can regenerate it through the owner-first writer.
+	for (const file of previous.filter((file) => file.endsWith(".webp"))) {
+		void removeThumbnail(file, (item) => fs.rm(item, { force: true }), source).catch(
+			() => undefined,
+		);
+	}
+
+	const oldPngs = previous.filter((file) => file.endsWith(".png"));
+	const newPngs = (await previewPaths(target)).filter((file) => file.endsWith(".png"));
+	let newest: { path: string; modifiedAt: number } | undefined;
+	for (const file of oldPngs) {
+		const stat = await fs.lstat(file).catch(() => null);
+		if (stat?.isFile() && (!newest || stat.mtimeMs > newest.modifiedAt))
+			newest = { path: file, modifiedAt: stat.mtimeMs };
+	}
+	// A PNG from a previous project with the new name isn't a valid preview.
+	for (const file of newPngs) await fs.rm(file, { force: true });
+	const [destination] = newPngs;
+	if (newest && destination) {
+		await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
+		const { path: sourcePng } = newest;
+		try {
+			await fs.rename(sourcePng, destination);
+		} catch (error) {
+			// A legacy sidecar can stay with the external project if the managed cache
+			// lives on another volume. Rename within that directory to preserve freshness.
+			const localDestination = newPngs.find(
+				(file) => path.dirname(file) === path.dirname(sourcePng),
+			);
+			if ((error as NodeJS.ErrnoException).code !== "EXDEV" || !localDestination) throw error;
+			await fs.rename(sourcePng, localDestination);
+		}
+	}
+	for (const file of oldPngs) await fs.rm(file, { force: true });
 }

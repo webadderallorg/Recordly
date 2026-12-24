@@ -1,4 +1,5 @@
-import { createClient, type Provider, type User } from "@supabase/supabase-js";
+import { createClient, type Provider, type Session, type User } from "@supabase/supabase-js";
+import { diskFullErrorCode } from "@/hooks/recordingError";
 import { translate } from "@/i18n/runtime";
 import { traceAuthOperation } from "./authDiagnostics";
 import { oauthFlowIdRedirectsEnabled } from "./oauthFlowRedirects";
@@ -6,7 +7,7 @@ import {
 	createPendingSignupConsentStore,
 	createSignupConsentRetryStore,
 } from "./pendingSignupConsent";
-import { isSavedSignInLocked } from "./savedSignIn";
+import { isSavedSignInLocked, SESSION_SAVE_FAILED } from "./savedSignIn";
 import { marketingEmailMetadata, type SignupConsent, signupConsentMetadata } from "./signupConsent";
 import {
 	SignupConsentScopeChangedError,
@@ -27,6 +28,27 @@ const callbackUrl = usesLoopbackReturn
 	: "recordly://auth/callback";
 
 export const recordlyAuthConfigured = Boolean(supabaseUrl && supabasePublishableKey);
+
+// A translated deadline is only valid while the device clock stays fast.
+// Detect a backwards correction even late in a session using elapsed time.
+// After a renderer restart only the persisted wall-clock start is comparable.
+function checkRefreshClock(value: string | null) {
+	if (!value) return value;
+	try {
+		const session = JSON.parse(value);
+		const timing = session?.recordlyRefreshClock;
+		if (!timing) return value;
+		const elapsed =
+			timing.origin === performance.timeOrigin ? performance.now() - timing.tick : 0;
+		if (Date.now() + 5000 < timing.started + elapsed) {
+			// Force the SDK to rotate once, without extending or rewriting the saved session.
+			return JSON.stringify({ ...session, expires_at: 1 });
+		}
+	} catch {
+		// Leave malformed values for the SDK's normal storage handling.
+	}
+	return value;
+}
 
 function createAuthStorage() {
 	// Packaged renderer ports change between launches. Keep desktop credentials
@@ -129,21 +151,25 @@ function createAuthStorage() {
 	};
 	return {
 		async requireSecureNative(): Promise<void> {
-			if (!oauthFlowIdRedirectsEnabled) return;
 			// Startup can run before the Linux keyring unlocks. Re-probe only on
 			// interactive sign-in and share the new probe across concurrent callers.
 			const previous = nativeReady;
 			const cached = previous && (await previous);
-			if (previous && !cached && nativeReady === previous) nativeReady = undefined;
+			if (oauthFlowIdRedirectsEnabled && previous && !cached && nativeReady === previous)
+				nativeReady = undefined;
 			// A keyring can lock between requesting an email code and redeeming it.
-			const available = cached
-				? await cached.authStorageAvailable().catch(() => false)
-				: await nativeStorage();
-			if (!available) {
+			const native = await nativeStorage();
+			if (
+				oauthFlowIdRedirectsEnabled &&
+				(!native || (cached && !(await native.authStorageAvailable().catch(() => false))))
+			) {
 				throw Object.assign(new Error(translate("support.authInsecure")), {
 					code: "secure_storage_unavailable",
 				});
 			}
+			// Availability alone cannot tell us whether the existing encrypted file
+			// opens. Check before consuming a one-time code or starting OAuth.
+			if (native) await native.authStorageGetItem(storageKey, true);
 		},
 		async getItem(key: string): Promise<string | null> {
 			const native = await nativeStorage();
@@ -154,16 +180,25 @@ function createAuthStorage() {
 				if (native === false && key === storageKey) return null;
 				throw new Error(translate("support.authInsecure"));
 			}
-			if (native) return native.authStorageGetItem(key);
-			return memoryOnly
-				? (memory.get(key) ?? null)
-				: (browserStorage()?.getItem(key) ?? memory.get(key) ?? null);
+			const value = native
+				? await native.authStorageGetItem(key)
+				: memoryOnly
+					? (memory.get(key) ?? null)
+					: (browserStorage()?.getItem(key) ?? memory.get(key) ?? null);
+			return key === storageKey ? checkRefreshClock(value) : value;
 		},
 		async setItem(key: string, value: string): Promise<void> {
 			const native = await nativeStorage();
 			if (native) {
-				if ((await native.authStorageSetItem(key, value)) !== false) return;
-				nativeReady = Promise.resolve(null);
+				try {
+					if ((await native.authStorageSetItem(key, value)) !== false) return;
+					nativeReady = Promise.resolve(null);
+					if (oauthFlowIdRedirectsEnabled)
+						throw new Error(translate("support.authInsecure"));
+				} catch (cause) {
+					if (key !== storageKey || diskFullErrorCode(String(cause))) throw cause;
+					throw Object.assign(new Error(SESSION_SAVE_FAILED), { cause });
+				}
 			}
 			if (oauthFlowIdRedirectsEnabled) throw new Error(translate("support.authInsecure"));
 			const local = memoryOnly ? undefined : browserStorage();
@@ -211,8 +246,50 @@ const pendingSignupConsent = createPendingSignupConsentStore(authStorage, authSt
 const signupConsentRetries = createSignupConsentRetryStore(authStorage, authStorageKey);
 const consentRetryInFlight = new Map<string, Promise<void>>();
 
+// Desktop exchanges are serialized by the recordly-auth-callback Web Lock.
+// Count successful responses without retaining codes, verifiers or tokens.
+let successfulPkceResponses = 0;
+
+// A fast device clock can make a freshly rotated token look expired on every
+// SDK tick. Translate the server lifetime only on fresh refresh responses,
+// never on storage reads (which would slide the deadline indefinitely).
+const fetchWithRefreshTiming: typeof fetch = async (input, init) => {
+	const recordlyRefreshClock = {
+		started: Date.now(),
+		tick: performance.now(),
+		origin: performance.timeOrigin,
+	};
+	const started = Math.floor(recordlyRefreshClock.started / 1000);
+	const response = await fetch(input, init);
+	if (!response.ok) return response;
+	const tokenEndpoint = `${supabaseUrl?.replace(/\/$/, "")}/auth/v1/token`;
+	if (String(input) === `${tokenEndpoint}?grant_type=pkce`) successfulPkceResponses++;
+	if (String(input) !== `${tokenEndpoint}?grant_type=refresh_token`) return response;
+
+	const session = await response
+		.clone()
+		.json()
+		.catch(() => null);
+	if (
+		!Number.isSafeInteger(session?.expires_at) ||
+		!Number.isSafeInteger(session.expires_in) ||
+		session.expires_in <= 120 ||
+		session.expires_at > started + 120
+	)
+		return response;
+
+	// Only the SDK's local scheduling hint changes. The signed JWT and the
+	// server's enforcement of its expiry remain untouched.
+	return Response.json({
+		...session,
+		recordlyRefreshClock,
+		expires_at: started + session.expires_in,
+	});
+};
+
 export const recordlyAuth = recordlyAuthConfigured
 	? createClient(supabaseUrl!, supabasePublishableKey!, {
+			global: { fetch: fetchWithRefreshTiming },
 			auth: {
 				storage: authStorage,
 				flowType: "pkce",
@@ -288,11 +365,15 @@ function persistAcceptedSignupConsent(
 }
 
 /** Retry this signed-in account's accepted notice without reusing an OAuth code. */
-export async function retryPendingSignupConsent(): Promise<void> {
+export async function retryPendingSignupConsent(
+	session: Pick<Session, "user" | "access_token">,
+): Promise<void> {
+	// getSession() can rotate a near-expiry token and emit TOKEN_REFRESHED again.
+	// Use the event snapshot. The transport still verifies the current account
+	// before each request, and only when there is a receipt to save.
+	if (!session.user?.id || session.user.is_anonymous || consentRetryInFlight.has(session.user.id))
+		return;
 	try {
-		const current = await requireAuth().auth.getSession();
-		const session = current.data.session;
-		if (current.error || !session?.user.id || session.user.is_anonymous) return;
 		const metadata = await signupConsentRetries.get(session.user.id);
 		if (metadata)
 			await persistAcceptedSignupConsent(
@@ -519,11 +600,22 @@ async function exchangeAuthCallback(url: string): Promise<void> {
 	const consentConfig = { url: supabaseUrl!, publishableKey: supabasePublishableKey! };
 	if (pendingConsent) validateSignupConsentAuthConfig(consentConfig);
 	const { data } = await traceAuthOperation("callback-token-exchange", async () => {
-		const result = flowId
-			? await client.auth.exchangeCodeForSession(code, { flowId })
-			: await client.auth.exchangeCodeForSession(code);
-		if (result.error) throw result.error;
-		return result;
+		// The browser may have been open for minutes since the verifier was saved.
+		await authStorage.requireSecureNative();
+		const beforeExchange = successfulPkceResponses;
+		try {
+			const result = flowId
+				? await client.auth.exchangeCodeForSession(code, { flowId })
+				: await client.auth.exchangeCodeForSession(code);
+			if (result.error) throw result.error;
+			return result;
+		} catch (cause) {
+			// The SDK reads the verifier before sending the code and removes
+			// it after the response. Only the latter requires a new sign-in.
+			if (!isSavedSignInLocked(cause) || successfulPkceResponses === beforeExchange)
+				throw cause;
+			throw Object.assign(new Error(SESSION_SAVE_FAILED), { cause });
+		}
 	});
 	// Record the acknowledgement made in this exact successful PKCE flow. Account
 	// age and client clocks cannot establish whether the notice was accepted.
@@ -546,9 +638,9 @@ async function exchangeAuthCallback(url: string): Promise<void> {
 	}
 }
 
-export async function signOutRecordly(): Promise<void> {
+export async function signOutRecordly(scope: "local" | "global" = "local"): Promise<void> {
 	const client = requireAuth();
-	const { error } = await client.auth.signOut();
+	const { error } = await client.auth.signOut({ scope });
 	if (error) throw error;
 }
 

@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "預覽代理診斷",
+		"notRun": "尚未產生代理",
+		"original": "正在使用原始影片",
+		"preparing": "正在準備預覽",
+		"canceled": "已取消準備"
+	},
 	"zoom": {
 		"level": "縮放倍率",
 		"selectRegion": "選取要調整的縮放區域",
@@ -117,6 +124,7 @@
 				"picker": "要編輯的滑鼠按鍵"
 			},
 			"size": "效果大小",
+			"distortion": "扭曲強度",
 			"opacity": "效果不透明度",
 			"duration": "效果持續時間",
 			"none": {
@@ -125,7 +133,11 @@
 			},
 			"ripple": {
 				"label": "漣漪",
-				"description": "實心圓從點擊位置向外擴展，然後漸漸淡出。"
+				"description": "圓點擴展成圓環，逐漸變細並淡出。"
+			},
+			"water-ripple": {
+				"label": "水波紋",
+				"description": "每次點擊都會產生向外擴散的水波紋，波紋經過時畫面會隨之扭曲。"
 			},
 			"spotlight": {
 				"label": "聚光",
@@ -324,6 +336,31 @@
 		"wallpaperImportError": "無法新增桌布",
 		"unsupportedWallpaper": "無法開啟此桌布。請嘗試 JPEG、PNG、WebP、AVIF、GIF、SVG、BMP、HEIC/HEIF，或 MP4、WebM 等支援的影片。",
 		"video": "影片",
+		"web": "網路",
+		"savedWallpapers": "已收藏",
+		"showMore": "顯示更多背景",
+		"showFewer": "顯示較少背景",
+		"favoriteWallpaper": "收藏{{name}}",
+		"savedWallpapersEmpty": "收藏的桌布會顯示在這裡。",
+		"wallpaperSignIn": "登入以搜尋背景",
+		"wallpaperBetaNotice": "此功能仍在測試階段，無法保證服務不中斷。",
+		"wallpaperSearchQuery": "搜尋 Unsplash",
+		"wallpaperSuggestions": "搜尋建議",
+		"wallpaperSearchAction": "搜尋",
+		"wallpaperSearchUnconfigured": "此版本尚未設定 Unsplash。",
+		"wallpaperSearching": "正在搜尋 Unsplash…",
+		"wallpaperSearchFailed": "桌布搜尋暫時無法使用，請再試一次。",
+		"wallpaperSearchRateLimited": "由於使用量激增，我們已達到此服務的請求上限。我們正在與 Unsplash 洽談協議以解決此問題。這只是暫時的！",
+		"wallpaperSearchThrottled": "搜尋過於頻繁。請稍候一分鐘再試。",
+		"wallpaperSearchEmpty": "找不到相符的桌布，請試試其他關鍵字。",
+		"wallpaperResults": "桌布搜尋結果",
+		"wallpaperApplyFailed": "無法套用此桌布",
+		"unsplashPhotoCredit": "照片由 {{photographer}} 在 {{source}} 提供",
+		"wallpaperLinkFailed": "無法開啟來源連結",
+		"wallpaperSource": "來源",
+		"copyWallpaperCredit": "複製署名資訊",
+		"wallpaperCreditCopied": "已複製署名資訊",
+		"wallpaperCreditFailed": "無法複製署名資訊",
 		"addWallpaper": "新增桌布",
 		"addVideoWallpaper": "新增影片桌布",
 		"customWallpaper": "自訂桌布",
@@ -414,6 +451,7 @@
 		"saveFailed": "無法變更更新頻道。"
 	},
 	"categories": {
+		"agents": "代理程式",
 		"general": "一般",
 		"shortcuts": "快捷鍵",
 		"account": "帳號",
@@ -482,7 +520,7 @@
 		"menu": "帳號選單",
 		"manage": "管理帳號",
 		"settingsLabel": "帳號設定",
-		"plusPlan": "Plus 方案",
+		"plusPlan": "Cloud 方案",
 		"yourAccount": "你的帳號",
 		"loggingOut": "正在登出…",
 		"logOut": "登出",
@@ -596,7 +634,7 @@
 	},
 	"cloudUsage": {
 		"label": "雲端用量",
-		"plus": "Plus 雲端儲存空間",
+		"plus": "雲端儲存空間",
 		"recordings": "雲端錄製內容",
 		"signIn": "登入以分享錄製內容並查看雲端用量。",
 		"loading": "正在載入用量…",

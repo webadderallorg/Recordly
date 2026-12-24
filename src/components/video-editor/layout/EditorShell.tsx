@@ -16,6 +16,7 @@ import { getProjectShareRevision } from "../cloud/projectShareLinks";
 import { DashboardSettingsContext } from "../dashboard/DashboardSettings";
 import { HomeLoadingSkeleton } from "../dashboard/HomeLoadingSkeleton";
 import { collectLibrarySourceProtection } from "../dashboard/librarySourceProtection";
+import type { ProjectOpenPresentation } from "../dashboard/types";
 import type { useEditorExportController } from "../export/useEditorExportController";
 import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
@@ -24,7 +25,7 @@ import { useAutoApplyZooms } from "../hooks/useAutoApplyZooms";
 import type { useTimelineEditingController } from "../hooks/useTimelineEditingController";
 import { useVideoSourceRecovery } from "../hooks/useVideoSourceRecovery";
 import { RecordingLibraryPanel } from "../library/RecordingLibraryPanel";
-import { useRecordingLibrary } from "../library/useRecordingLibrary";
+import type { useRecordingLibrary } from "../library/useRecordingLibrary";
 import type { useVideoEditorPresets } from "../presets/useVideoEditorPresets";
 import { isMissingProjectRecording } from "../project/projectLoadError";
 import type { useEditorProjectController } from "../project/useEditorProjectController";
@@ -35,6 +36,7 @@ import type { useEditorUiState } from "../state/useEditorUiState";
 import type { useProjectState } from "../state/useProjectState";
 import type { useTimelineState } from "../state/useTimelineState";
 import { AutoZoomNudgeContext, useAutoZoomNudge } from "../timeline/useAutoZoomNudge";
+import type { EditorEffectSection } from "../types";
 import { AppSettingsDialog } from "./AppSettingsDialog";
 import { EditorDialogs } from "./EditorDialogs";
 import { EditorHeader } from "./EditorHeader";
@@ -43,8 +45,13 @@ import { EditorPreviewPanel } from "./EditorPreviewPanel";
 import { EditorSidebar } from "./EditorSidebar";
 import { EditorTimelinePanel } from "./EditorTimelinePanel";
 import { ProjectLoadError } from "./ProjectLoadError";
+import { ProjectLoadingStatus } from "./ProjectLoadingStatus";
 
 type Props = {
+	launchingSavedProject: boolean;
+	onProjectReady?: (error: string | null) => void;
+	shareAfterOpen?: string;
+	library: ReturnType<typeof useRecordingLibrary>;
 	t: ReturnType<typeof useI18n>["t"];
 	project: ReturnType<typeof useProjectState>;
 	appearance: ReturnType<typeof useAppearanceState>;
@@ -85,15 +92,25 @@ export function EditorShell(props: Props) {
 	const auth = useRecordlyAuth();
 	const { setPricingOpen, refreshAfterSignIn } = useBilling();
 	const resumeAfterSignIn = useRef<"share" | "pricing" | undefined>(undefined);
-	const requestSignIn = (reason: SignInReason, resume?: "share" | "pricing") => {
-		if (reason === "share" && auth.user) {
-			setShareRequestNonce((value) => value + 1);
-			return;
-		}
-		resumeAfterSignIn.current = resume ?? (reason === "share" ? "share" : undefined);
-		setSignInReason(reason);
-		setSignInOpen(true);
-	};
+	const requestSignIn = useCallback(
+		(reason: SignInReason, resume?: "share" | "pricing") => {
+			if (reason === "share" && auth.user) {
+				setShareRequestNonce((value) => value + 1);
+				return;
+			}
+			resumeAfterSignIn.current = resume ?? (reason === "share" ? "share" : undefined);
+			setSignInReason(reason);
+			setSignInOpen(true);
+		},
+		[auth.user],
+	);
+	const wallpaperAccess = useMemo(
+		() => ({
+			token: auth.user && !auth.user.is_anonymous ? auth.accessToken : undefined,
+			onSignIn: () => requestSignIn(auth.user ? "reauthenticate" : "account"),
+		}),
+		[auth.user, auth.accessToken, requestSignIn],
+	);
 	const handleSignInOpenChange = useCallback((open: boolean) => {
 		if (!open) resumeAfterSignIn.current = undefined;
 		setSignInOpen(open);
@@ -131,6 +148,79 @@ export function EditorShell(props: Props) {
 		effectiveShowCursor,
 		previewAspectRatioValue,
 	} = props;
+	const [completeProjectOpen, setCompleteProjectOpen] = useState<
+		((error: string | null) => void) | null
+	>(null);
+	const reportedLaunch = useRef(false);
+	const { onProjectReady } = props;
+	const { loading, error, setError, videoPath } = project;
+	const waitingForProject = Boolean(
+		(onProjectReady && !reportedLaunch.current) || completeProjectOpen,
+	);
+	const awaitingEditorFrame = Boolean(waitingForProject && videoPath && !error);
+	const editorLoading = (loading && !error) || awaitingEditorFrame;
+	useEffect(() => {
+		if (!awaitingEditorFrame || loading) return;
+		// Decoders can stall without raising a media error.
+		const timeout = window.setTimeout(
+			() => setError("Failed to load video: the preview did not become ready in time."),
+			15_000,
+		);
+		return () => window.clearTimeout(timeout);
+	}, [awaitingEditorFrame, loading, setError]);
+	useEffect(() => {
+		if (!waitingForProject || (loading && !error)) return;
+		const finish = (openError: string | null) => {
+			if (onProjectReady && !reportedLaunch.current) {
+				reportedLaunch.current = true;
+				onProjectReady(openError);
+			}
+			if (completeProjectOpen) {
+				setCompleteProjectOpen(null);
+				completeProjectOpen(openError);
+			}
+		};
+		if (error || !videoPath) {
+			finish(error || "Failed to load video: the project has no preview source.");
+			return;
+		}
+		if (!ui.isPreviewReady || !Number.isFinite(ui.duration) || ui.duration <= 0) return;
+		// Let the metadata-driven preview dimensions commit before revealing the editor.
+		const frame = requestAnimationFrame(() => finish(null));
+		return () => cancelAnimationFrame(frame);
+	}, [
+		completeProjectOpen,
+		error,
+		loading,
+		onProjectReady,
+		ui.duration,
+		ui.isPreviewReady,
+		videoPath,
+		waitingForProject,
+	]);
+	const initialShareHandled = useRef(false);
+	useEffect(() => {
+		if (initialShareHandled.current || !props.shareAfterOpen || project.loading) return;
+		if (project.error || project.currentProjectPath !== props.shareAfterOpen) {
+			initialShareHandled.current = true;
+			return;
+		}
+		if (auth.loading) return;
+		initialShareHandled.current = true;
+		if (auth.user) setShareRequestNonce((value) => value + 1);
+		else {
+			resumeAfterSignIn.current = "share";
+			setSignInReason("share");
+			setSignInOpen(true);
+		}
+	}, [
+		auth.loading,
+		auth.user,
+		project.currentProjectPath,
+		project.error,
+		project.loading,
+		props.shareAfterOpen,
+	]);
 	const shouldNudgeAutoZooms = useAutoZoomNudge(
 		projectController.snapshot.currentSourcePath,
 		projectController.snapshot.currentPersistedEditorState,
@@ -140,6 +230,8 @@ export function EditorShell(props: Props) {
 	);
 	useAutoApplyZooms({
 		enabled: appearance.autoApplyFreshRecordingAutoZooms,
+		setEnabled: appearance.setAutoApplyFreshRecordingAutoZooms,
+		removeZooms: editing.zoomCommands.handleZoomDelete,
 		sourcePath: project.videoSourcePath,
 		ready: !project.loading && ui.isPreviewReady && ui.clipInitializedRef.current,
 		isSavedProject: project.openedSavedProject,
@@ -156,12 +248,21 @@ export function EditorShell(props: Props) {
 		setDashboardInitialSection(section);
 		void projectController.openActions.handleOpenProjectBrowser();
 	};
-	const library = useRecordingLibrary(project, timeline, ui, appearance);
+	const library = props.library;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: Changing the active inspector closes the Videos view.
 	useEffect(() => {
 		library.setOpen(false);
 	}, [ui.activeEffectSection, library.setOpen]);
 	const timelinePanelRef = useRef<HTMLDivElement>(null);
+	const selectInspectorSection = (section: EditorEffectSection) => {
+		library.setOpen(false);
+		timeline.setSelectedAnnotationId(null);
+		timeline.setSelectedZoomId(null);
+		timeline.setSelectedClipId(null);
+		timeline.setSelectedAudioId(null);
+		timeline.setSelectedCaptionId(null);
+		ui.setActiveEffectSection(section);
+	};
 	const wasImporting = useRef(false);
 	useEffect(() => {
 		if (wasImporting.current && !library.importing) timelinePanelRef.current?.focus();
@@ -259,6 +360,8 @@ export function EditorShell(props: Props) {
 		handleSelectAnnotation,
 	} = editing;
 	const { dialogActions, status: exportStatus } = exportController;
+	const { timelineRef } = ui;
+	const clearAllZooms = useCallback(() => timelineRef.current?.clearAllZooms(), [timelineRef]);
 	const dashboardSettingsContent = useMemo(
 		() => (
 			<SettingsPanel
@@ -350,7 +453,21 @@ export function EditorShell(props: Props) {
 					accountId={auth.user?.id}
 					authToken={auth.accessToken}
 					handleImportMediaOrProject={openActions.handleImportMediaOrProject}
-					handleOpenProjectFromLibrary={openActions.handleOpenProjectFromLibrary}
+					handleOpenProjectFromLibrary={(
+						path: string,
+						presentation: ProjectOpenPresentation,
+					) =>
+						openActions.handleOpenProjectFromLibrary(path, undefined, {
+							showLoading: presentation.showLoading,
+							waitForPreview: () =>
+								new Promise<string | null>((resolve) => {
+									setCompleteProjectOpen(() => (error: string | null) => {
+										if (!error) presentation.animate();
+										resolve(error);
+									});
+								}),
+						})
+					}
 					nativeCaptureUnavailableModalOpen={ui.nativeCaptureUnavailableModalOpen}
 					setNativeCaptureUnavailableModalOpen={ui.setNativeCaptureUnavailableModalOpen}
 				/>
@@ -360,9 +477,17 @@ export function EditorShell(props: Props) {
 	return (
 		<>
 			<LoadingTransition
-				loading={project.loading && !project.error}
+				loading={editorLoading}
+				prepareContent={awaitingEditorFrame && !project.loading}
+				instant={Boolean(videoPath)}
+				// A fresh Home has no editor to resume. Keep the hidden sidebar and
+				// timeline from mounting cursor, wallpaper and preview work.
+				deferContent={project.projectBrowserOpen && !project.videoPath}
 				fallback={
-					getStartupView() === "home" ? (
+					(project.loading && props.launchingSavedProject) ||
+					(awaitingEditorFrame && project.currentProjectPath) ? (
+						<ProjectLoadingStatus />
+					) : !awaitingEditorFrame && getStartupView() === "home" ? (
 						<HomeLoadingSkeleton />
 					) : (
 						<EditorLoadingSkeleton />
@@ -467,7 +592,7 @@ export function EditorShell(props: Props) {
 								void library.addToTimeline(paths, index);
 						}}
 					>
-						<div className="relative z-10 flex min-h-0 flex-1 pt-3">
+						<div className="editor-workspace relative z-10 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto] pt-3">
 							<EditorSidebar
 								presets={presets}
 								panelContent={
@@ -483,20 +608,17 @@ export function EditorShell(props: Props) {
 								}
 								t={t}
 								activeSection={ui.activeEffectSection}
-								setActiveSection={(section) => {
-									library.setOpen(false);
-									timeline.setSelectedAnnotationId(null);
-									timeline.setSelectedZoomId(null);
-									timeline.setSelectedClipId(null);
-									timeline.setSelectedAudioId(null);
-									timeline.setSelectedCaptionId(null);
-									ui.setActiveEffectSection(section);
-								}}
+								setActiveSection={selectInspectorSection}
 								onOpenSettings={() => setAppSettingsOpen(true)}
 								settingsPanelProps={{
 									...settingsPanelProps,
-									onClearZooms: () => ui.timelineRef.current?.clearAllZooms(),
+									wallpaperGalleryEnabled:
+										!project.projectBrowserOpen &&
+										!appSettingsOpen &&
+										!showProjectError,
+									onClearZooms: clearAllZooms,
 									accountUser: auth.user,
+									wallpaperAccess,
 									onShowOnboarding: showOnboarding,
 								}}
 							/>
@@ -511,6 +633,7 @@ export function EditorShell(props: Props) {
 									!library.importing
 								}
 								videoPath={project.videoPath}
+								videoSourcePath={project.videoSourcePath}
 								previewVersion={ui.previewVersion}
 								aspectRatio={ui.aspectRatio}
 								setAspectRatio={ui.setAspectRatio}
@@ -519,6 +642,7 @@ export function EditorShell(props: Props) {
 								timelineRef={ui.timelineRef}
 								timelineZoomPosition={timelineZoomPosition}
 								currentTime={ui.currentTime}
+								isExporting={exportSession.isExporting}
 								isPlaying={ui.isPlaying}
 								previewVolume={ui.previewVolume}
 								appearance={appearance}
@@ -546,6 +670,7 @@ export function EditorShell(props: Props) {
 						</div>
 						<AutoZoomNudgeContext.Provider value={shouldNudgeAutoZooms}>
 							<EditorTimelinePanel
+								history={history}
 								getAnnotationPlacement={() =>
 									ui.videoPlaybackRef.current?.getAnnotationPlacement?.() ?? null
 								}

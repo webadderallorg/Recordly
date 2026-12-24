@@ -19,7 +19,7 @@ function input(patch: Partial<Input> = {}): Input {
 			{ timeMs: 3080, cx: 0.5, cy: 0.5, interactionType: "mouseup" },
 			{ timeMs: 6000, cx: 0.5, cy: 0.5, interactionType: "move" },
 		],
-		onZoomSuggested: vi.fn(),
+		onZoomSuggested: vi.fn(() => "zoom-23"),
 		...patch,
 	};
 }
@@ -28,7 +28,9 @@ it("automatically applies zooms on every new recording, without a three-recordin
 	for (const take of [1, 2, 3, 4]) {
 		const sourcePath = `recording-${take}.mp4`;
 		const params = input({ sourcePath, cursorTelemetrySourcePath: sourcePath });
-		expect(applyAutomaticZooms(params)).toBe(true);
+		const added = vi.fn();
+		expect(applyAutomaticZooms(params, added)).toBe(true);
+		expect(added).toHaveBeenCalledWith(["zoom-23"]);
 		expect(params.onZoomSuggested).toHaveBeenCalledOnce();
 	}
 });
@@ -71,7 +73,9 @@ it("uses manual markers from the current take even when automatic zooms are disa
 	});
 	expect(applyAutomaticZooms({ ...params, cursorTelemetrySourcePath: "other.mp4" })).toBe(false);
 	expect(params.onZoomSuggested).not.toHaveBeenCalled();
-	expect(applyAutomaticZooms(params)).toBe(true);
+	const added = vi.fn();
+	expect(applyAutomaticZooms(params, added)).toBe(true);
+	expect(added).not.toHaveBeenCalled();
 	expect(vi.mocked(params.onZoomSuggested).mock.calls).toEqual([
 		[{ start: 1000, end: 1600 }, { cx: 0.45, cy: 0.55 }, "manual"],
 		[{ start: 1600, end: 2600 }, { cx: 0.6, cy: 0.5 }, "manual"],

@@ -36,6 +36,9 @@ export function createClipPlayback({
 }) {
 	let timeMs = 0;
 	let playing = false;
+	let pinnedMs: number | null = null;
+	let waitingForFrame = false;
+	let hoverTarget: number | null = null;
 	let request: number | null = null;
 	let lastTick = 0;
 	let activeClip: ClipRegion | null = null;
@@ -120,7 +123,10 @@ export function createClipPlayback({
 						Number.isFinite(video.duration)
 							? Math.max(0, video.duration - 0.000001)
 							: Infinity,
-						targetMs / 1000,
+						// Chromium truncates seeks to microseconds. Round fractional
+						// frame times first so a seek to 44/30 doesn't land one
+						// microsecond before the frame's presentation timestamp.
+						atEnd ? targetMs / 1000 : Math.round(targetMs * 1000) / 1_000_000,
 					),
 				);
 				// Assigning currentTime even to its current value starts another
@@ -161,12 +167,51 @@ export function createClipPlayback({
 			request = requestAnimationFrame(tick);
 		}
 	};
+	// Start the first seek immediately. While decoding, retain only the newest
+	// pointer position. The renderer's seeked handler draws before we advance.
+	function flushHover() {
+		waitingForFrame = false;
+		if (hoverTarget === null || playing) return;
+		if (!video.seeking) {
+			pinnedMs ??= timeMs;
+			const next = Math.max(0, Math.min(duration(), hoverTarget * 1000));
+			hoverTarget = null;
+			if (next === timeMs) return;
+			timeMs = next;
+			sync(true);
+		}
+		if (video.seeking) {
+			waitingForFrame = true;
+			video.addEventListener("seeked", flushHover, { once: true });
+		}
+	}
+	function endHover(restore: boolean) {
+		if (waitingForFrame) video.removeEventListener("seeked", flushHover);
+		waitingForFrame = false;
+		hoverTarget = null;
+		const pinned = pinnedMs;
+		pinnedMs = null;
+		if (restore && pinned !== null) {
+			timeMs = Math.min(duration(), pinned);
+			sync(true);
+		}
+	}
 	return {
+		get isPreviewing() {
+			return pinnedMs !== null;
+		},
+		preview(seconds: number | null) {
+			if (seconds === null) return endHover(true);
+			if (playing || !Number.isFinite(seconds) || !getClips().length) return;
+			hoverTarget = seconds;
+			if (!waitingForFrame) flushHover();
+		},
 		get isPlaying() {
 			return playing;
 		},
 		play: async () => {
 			if (playing || getClips().length === 0) return;
+			endHover(true);
 			// Include media progress since the last RAF, including reaching a cut/EOF.
 			// Preserve an explicit seek to the timeline endpoint so Play restarts it.
 			if (timeMs < duration()) readSourceTime();
@@ -182,6 +227,7 @@ export function createClipPlayback({
 		},
 		pause,
 		seek: (seconds: number) => {
+			endHover(false);
 			timeMs = Math.max(0, Math.min(duration(), seconds * 1000));
 			lastTick = performance.now();
 			sync(true);
@@ -200,6 +246,9 @@ export function createClipPlayback({
 			}
 			sync(true);
 		},
-		dispose: pause,
+		dispose() {
+			endHover(false);
+			pause();
+		},
 	};
 }

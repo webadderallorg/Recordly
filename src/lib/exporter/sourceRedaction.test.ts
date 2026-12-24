@@ -89,6 +89,70 @@ describe("source redaction before decorative scene effects", () => {
 		).toBeNull();
 		expect(canvases).toHaveLength(0);
 	});
+	it("renders simultaneous grouped masks as separate rectangles and leaves gaps alone", () => {
+		const renderer = new SourceRedactionCanvas();
+		const annotations = [
+			annotation({
+				blurColor: "#000000",
+				maskGroup: {
+					offsetMs: 0,
+					rate: 1,
+					areas: [5, 50].map((x) => ({
+						startMs: 50,
+						endMs: 200,
+						position: { x, y: 10 },
+						size: { width: 10, height: 20 },
+						maskTrack: {
+							offsetMs: 0,
+							rate: 1,
+							keys: [{ atMs: 0, dx: 0, dy: 0, width: 1, height: 1 }],
+						},
+					})),
+				},
+			}),
+		];
+		const config = {
+			...options,
+			annotations,
+			width: 100,
+			height: 100,
+			cropRegion: { x: 0, y: 0, width: 1, height: 1 },
+		};
+		expect(renderer.render({} as VideoFrame, { ...config, timeMs: 120 })).toBeNull();
+		expect(renderer.render({} as VideoFrame, config)).toBe(canvases[0]);
+		expect(canvases[0].context.rect.mock.calls).toEqual([
+			[5, 10, 10, 20],
+			[50, 10, 10, 20],
+		]);
+	});
+	it("updates the redacted source bounds when the same mask moves between frames", () => {
+		const renderer = new SourceRedactionCanvas();
+		const annotations = [
+			annotation({
+				maskTrack: {
+					offsetMs: 0,
+					rate: 1,
+					keys: [
+						{ atMs: 0, dx: 0, dy: 0, width: 1, height: 1 },
+						{ atMs: 100, dx: 30, dy: 25, width: 0.5, height: 2 },
+					],
+				},
+			}),
+		];
+		for (const timeMs of [100, 200])
+			renderer.render({} as VideoFrame, {
+				...options,
+				width: 100,
+				height: 100,
+				cropRegion: { x: 0, y: 0, width: 1, height: 1 },
+				annotations,
+				timeMs,
+			});
+		expect(canvases[0].context.rect.mock.calls).toEqual([
+			[20, 25, 40, 20],
+			[50, 50, 20, 40],
+		]);
+	});
 	it("maps cropped recording percentages to source pixels and scales the radius before zoom", () => {
 		new SourceRedactionCanvas().render({} as VideoFrame, {
 			...options,
@@ -98,6 +162,45 @@ describe("source redaction before decorative scene effects", () => {
 		expect(canvases[0].draws).toEqual([
 			{ filter: "none", operation: "source-over" },
 			{ filter: "blur(10px)", operation: "copy" },
+		]);
+	});
+	it("fills the same approved source pixels after the recording crop changes", () => {
+		const scanCrop = { x: 0.125, y: 0.25, width: 0.75, height: 0.5 };
+		const annotations = [
+			annotation({
+				blurColor: "#000000",
+				maskGroup: {
+					offsetMs: 0,
+					rate: 1,
+					scanCrop,
+					areas: [
+						{
+							startMs: 0,
+							endMs: 500,
+							position: { x: 25, y: 25 },
+							size: { width: 25, height: 25 },
+							maskTrack: {
+								offsetMs: 0,
+								rate: 1,
+								keys: [{ atMs: 0, dx: 0, dy: 0, width: 1, height: 1 }],
+							},
+						},
+					],
+				},
+			}),
+		];
+		const renderer = new SourceRedactionCanvas();
+		for (const cropRegion of [scanCrop, options.cropRegion])
+			renderer.render({} as VideoFrame, {
+				...options,
+				width: 128,
+				height: 128,
+				annotations,
+				cropRegion,
+			});
+		expect(canvases[0].context.fillRect.mock.calls).toEqual([
+			[40, 48, 24, 16],
+			[40, 48, 24, 16],
 		]);
 	});
 	it("reuses bounded mask buffers and redraws changed annotations at the same timestamp", () => {

@@ -70,7 +70,17 @@ export type CursorStyle =
 	| (string & {});
 export const DEFAULT_CURSOR_STYLE: CursorStyle = "tahoe";
 
-export type CursorClickEffectStyle = "none" | "spotlight" | "ripple" | "echo" | "burst";
+export type ClickPulseStyle = "ripple" | "ink";
+export type CursorClickEffectStyle =
+	| "none"
+	| "spotlight"
+	| "water-ripple"
+	| "echo"
+	| "burst"
+	| ClickPulseStyle;
+export function isClickPulse(value: unknown): value is ClickPulseStyle {
+	return value === "ripple" || value === "ink";
+}
 export const DEFAULT_CURSOR_CLICK_EFFECT: CursorClickEffectStyle = "none";
 export const DEFAULT_CURSOR_CLICK_EFFECT_COLOR = "#9CA3AF";
 export const DEFAULT_CURSOR_RIPPLE_COLOR = DEFAULT_CURSOR_CLICK_EFFECT_COLOR;
@@ -85,7 +95,8 @@ export function normalizeCursorClickEffectStyle(
 ): CursorClickEffectStyle {
 	return value === "none" ||
 		value === "spotlight" ||
-		value === "ripple" ||
+		isClickPulse(value) ||
+		value === "water-ripple" ||
 		value === "echo" ||
 		value === "burst"
 		? value
@@ -296,11 +307,11 @@ export interface WebcamOverlaySettings {
 export const DEFAULT_CURSOR_SIZE = 3.0;
 export const DEFAULT_CURSOR_SMOOTHING = 0.67;
 export const DEFAULT_CURSOR_MOTION_BLUR = 0.6;
-export const DEFAULT_CURSOR_CLICK_BOUNCE = 2.5;
+export const DEFAULT_CURSOR_CLICK_BOUNCE = 1.5;
 export const DEFAULT_CURSOR_CLICK_BOUNCE_DURATION = 230;
 export const DEFAULT_CURSOR_SWAY = 0.4;
-/** 0 keeps the cursor's on-screen size fixed through zooms; 1 magnifies it with the camera. */
-export const DEFAULT_CURSOR_ZOOM_SCALING = 0;
+/** Full zoom scaling is 0% on the editor's inverse "Keep cursor size constant" slider. */
+export const DEFAULT_CURSOR_ZOOM_SCALING = 1;
 export const DEFAULT_ZOOM_SMOOTHNESS = 0.5;
 export const DEFAULT_ZOOM_MOTION_BLUR = 0.35;
 export interface ZoomMotionBlurTuning {
@@ -382,6 +393,8 @@ export interface ClipRegion {
 	 * left-trimming a sped-up clip moves the source in without moving the clip.
 	 */
 	sourceStartMs?: number;
+	/** Exact out-point when rounding playback duration would lose source time. */
+	sourceEndMs?: number;
 	/** Bounds of this recording within the shared media source. */
 	sourceMinMs?: number;
 	sourceMaxMs?: number;
@@ -397,7 +410,19 @@ export function getClipSourceStartMs(clip: ClipRegion): number {
 export function getClipSourceEndMs(clip: ClipRegion): number {
 	const displayDurationMs = Math.max(0, clip.endMs - clip.startMs);
 	const speed = Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
-	return Math.round(getClipSourceStartMs(clip) + displayDurationMs * speed);
+	const start = getClipSourceStartMs(clip);
+	// Trims and splits may copy a stale out-point. Only honor it if it still
+	// projects to this exact display duration.
+	const end = clip.sourceEndMs;
+	if (
+		end !== undefined &&
+		Number.isSafeInteger(end) &&
+		end > start &&
+		end <= (clip.sourceMaxMs ?? Infinity) &&
+		Math.max(1, Math.round((end - start) / speed)) === displayDurationMs
+	)
+		return end;
+	return Math.round(start + displayDurationMs * speed);
 }
 
 export function getTimelineDurationMs(clips: ClipRegion[], sourceDurationMs: number): number {
@@ -621,13 +646,16 @@ export function getDefaultCaptionFontFamily() {
 }
 
 export interface AnnotationRegion {
+	maskGroup?: import("./annotations/tracking").MaskGroup;
+	maskTrack?: import("./annotations/tracking").MaskTrack;
+	motion?: import("./annotationMotion").AnnotationMotion;
 	id: string;
 	startMs: number;
 	endMs: number;
 	type: AnnotationType;
-	content: string; // Legacy - still used for current type
-	textContent?: string; // Separate storage for text
-	imageContent?: string; // Separate storage for image data URL
+	content: string; // Active text or image payload
+	textContent?: string; // Inactive text draft
+	imageContent?: string; // Inactive image draft
 	position: AnnotationPosition;
 	size: AnnotationSize;
 	style: AnnotationTextStyle;
@@ -737,7 +765,16 @@ export function getAudioRegionEarliestStartMs(
 	return Math.max(0, region.startMs - (region.sourceStartMs ?? 0));
 }
 
+export interface CaptionVariant {
+	language: string;
+	text: string;
+	words?: CaptionCueWord[];
+}
+
 export interface CaptionCue {
+	/** Active text and words render normally. Inactive languages stay on the source cue. */
+	language?: string;
+	alternates?: CaptionVariant[];
 	id: string;
 	startMs: number;
 	endMs: number;

@@ -3,11 +3,13 @@ import NumberFlow, { type Format } from "@number-flow/react";
 import {
 	ArrowsClockwise,
 	CaretDown,
-	CloudArrowUp,
+	Cloud,
 	Desktop,
+	EyeSlash,
 	type Icon,
 	Infinity as InfinityIcon,
 	Link,
+	PlayCircle,
 } from "@phosphor-icons/react";
 import { type ReactNode, useId, useState } from "react";
 import { Slider } from "@/components/ui/slider";
@@ -207,15 +209,10 @@ export function renderBenefits(heading: string, benefits: { icon: Icon; label: s
 			className="split-upgrade-benefits split-upgrade-copy grid gap-2.5 py-2 text-sm text-foreground"
 			aria-label={heading}
 		>
-			{benefits.map(({ icon: BenefitIcon, label }) => (
-				<li key={label} className="flex items-start gap-2.5">
-					<BenefitIcon
-						className="mt-0.5 shrink-0 text-muted"
-						size={16}
-						aria-hidden="true"
-					/>
+			{benefits.map(({ icon, label }) => (
+				<Feature key={label} icon={icon}>
 					{label}
-				</li>
+				</Feature>
 			))}
 		</ul>
 	);
@@ -223,10 +220,8 @@ export function renderBenefits(heading: string, benefits: { icon: Icon; label: s
 
 function Feature({ icon: Icon, children }: { icon: Icon; children: ReactNode }) {
 	return (
-		<li className="plan-feature">
-			<span>
-				<Icon size={16} aria-hidden="true" />
-			</span>
+		<li className="flex items-start gap-2.5">
+			<Icon className="mt-0.5 shrink-0 text-muted" size={16} aria-hidden="true" />
 			{children}
 		</li>
 	);
@@ -240,16 +235,19 @@ function PlanFeatures({ children }: { children: ReactNode }) {
 		<div className="plan-details">
 			<button
 				type="button"
-				className="plan-disclosure"
+				className="plan-disclosure motion-surface"
 				aria-expanded={expanded}
 				aria-controls={id}
 				onClick={() => setExpanded(!expanded)}
 			>
-				{t("planIncludes", "What’s included")} <CaretDown size={16} aria-hidden="true" />
+				{t("planIncludes", "What’s included")}{" "}
+				<CaretDown className="motion-caret" size={16} aria-hidden="true" />
 			</button>
-			<ul id={id} className="plan-features">
-				{children}
-			</ul>
+			<div id={id} className="motion-reveal">
+				<div>
+					<ul className="plan-features">{children}</ul>
+				</div>
+			</div>
 		</div>
 	);
 }
@@ -281,12 +279,14 @@ function DeviceSelector({
 				{additionalCents > 0 && (
 					<span className="device-calculation">
 						+ <RollingPrice cents={additionalCents} />
-						<span className="plan-saving">
-							<RollingNumber
-								value={-quote.discountPercent / 100}
-								format={{ style: "percent" }}
-							/>
-						</span>
+						{quote.discountPercent > 0 && (
+							<span className="plan-saving">
+								<RollingNumber
+									value={-quote.discountPercent / 100}
+									format={{ style: "percent" }}
+								/>
+							</span>
+						)}
 					</span>
 				)}
 			</div>
@@ -319,36 +319,50 @@ function DeviceSelector({
 export function CloudPlanPicker({
 	limits,
 	licenseCents,
+	previewOnly = false,
+	showAutomaticRedaction = false,
 	onPurchase,
+	onRetryDesktop,
 	prices,
 	value,
 	onChange,
 	disabled,
 	children,
+	onPreviewDesktop,
 }: {
 	limits: CloudBillingLimits;
 	licenseCents: number;
+	previewOnly?: boolean;
+	showAutomaticRedaction?: boolean;
 	onPurchase?: (devices: number) => void;
+	onRetryDesktop?: () => Promise<void>;
 	prices: CloudBillingPrice[];
 	value: CloudBillingInterval;
 	onChange: (interval: CloudBillingInterval) => void;
 	disabled: boolean;
 	children: ReactNode;
+	onPreviewDesktop?: (quote: DesktopQuote) => void;
 }) {
 	const t = useScopedT("billing");
 	const { locale } = useI18n();
+	const [verification, setVerification] = useState<"checking" | "retried">();
 	const [quantity, setQuantity] = useState(1);
 	const quote = desktopQuote(licenseCents, quantity);
 
 	const price = prices.find((entry) => entry.interval === value);
 	if (!price) return null;
 	const desktop = t("desktopLicense", "Desktop license");
-	const cloud = "Plus";
+	const cloud = t("cloudName", "Cloud");
+	const automaticRedaction = t("automaticRedaction", "Mask sensitive data in recordings");
 	const savings = getYearlySavingsPercent({ prices });
 	return (
 		<div className="plan-options plan-volume">
 			<section className="plan-option" aria-label={desktop}>
-				<div className="plan-band">{t("oneTimePayment", "One-time purchase")}</div>
+				<div className="plan-band">
+					{previewOnly
+						? t("desktopPreview", "Desktop pricing preview")
+						: t("oneTimePayment", "One-time purchase")}
+				</div>
 				<div className="plan-content">
 					<div className="plan-title">
 						<h3>{desktop}</h3>
@@ -358,11 +372,7 @@ export function CloudPlanPicker({
 							<RollingPrice cents={quote.totalCents} />
 						</p>
 						<p className="split-upgrade-copy text-xs text-muted">
-							{quote.quantity === 1
-								? t("paymentCaption", "One-time payment")
-								: t("giftSummary", "1 for you · {{count}} gift links by email", {
-										count: quote.quantity - 1,
-									})}
+							{t("paymentCaption", "One-time payment")}
 						</p>
 					</div>
 					<DeviceSelector
@@ -375,6 +385,9 @@ export function CloudPlanPicker({
 						<Feature icon={Desktop}>
 							{t("desktopCommercial", "Commercial desktop use")}
 						</Feature>
+						{showAutomaticRedaction && (
+							<Feature icon={EyeSlash}>{automaticRedaction}</Feature>
+						)}
 						<Feature icon={ArrowsClockwise}>
 							{t("desktopUpdates", "12 months of feature updates")}
 						</Feature>
@@ -385,13 +398,39 @@ export function CloudPlanPicker({
 					<Button
 						variant="primary"
 						className="split-upgrade-cta mt-auto h-auto min-h-10 w-full rounded-full whitespace-normal py-2 text-center"
-						isDisabled={disabled || !onPurchase}
-						onPress={() => onPurchase?.(quantity)}
+						isDisabled={
+							disabled ||
+							(!onPurchase && !onPreviewDesktop && !onRetryDesktop) ||
+							verification === "checking"
+						}
+						onPress={async () => {
+							if (onPreviewDesktop) return onPreviewDesktop(quote);
+							if (onPurchase) return onPurchase(quantity);
+							if (!onRetryDesktop) return;
+							setVerification("checking");
+							try {
+								await onRetryDesktop();
+							} finally {
+								setVerification("retried");
+							}
+						}}
 					>
-						{onPurchase
-							? t("buyDesktop", "Buy once")
-							: t("licenseUnavailable", "Not yet available")}
+						{previewOnly && !onPreviewDesktop
+							? t("licenseUnavailable", "Not yet available")
+							: onRetryDesktop && !onPreviewDesktop && !onPurchase
+								? t("retryPricing", "Retry loading pricing")
+								: t("chooseDesktop", "Buy now")}
 					</Button>
+					{onRetryDesktop && verification && (
+						<p className="text-center text-xs text-muted" role="status">
+							{verification === "checking"
+								? t("loadingPricing", "Loading pricing…")
+								: t(
+										"desktopRetry",
+										"Couldn’t verify the Desktop price. Try again.",
+									)}
+						</p>
+					)}
 				</div>
 			</section>
 			<section className="plan-option plan-cloud" aria-label={cloud}>
@@ -416,7 +455,7 @@ export function CloudPlanPicker({
 								<ToggleGroupItem value="yearly">
 									{t("billingYearly", "Yearly")}
 									{savings !== null && (
-										<span className="text-accent">
+										<span className="text-danger">
 											{new Intl.NumberFormat(locale, {
 												style: "percent",
 											}).format(-savings / 100)}
@@ -438,14 +477,23 @@ export function CloudPlanPicker({
 						)}
 					</div>
 					<PlanFeatures>
-						<Feature icon={Desktop}>
-							{t("cloudAccess", "Commercial use and updates while subscribed")}
+						<Feature icon={Desktop}>{t("cloudAccess", "Commercial use")}</Feature>
+						{showAutomaticRedaction && (
+							<Feature icon={EyeSlash}>{automaticRedaction}</Feature>
+						)}
+						<Feature icon={ArrowsClockwise}>
+							{t("cloudUpdates", "Feature updates while subscribed")}
 						</Feature>
-						<Feature icon={Link}>{t("cloudLinks", "1080p sharing links")}</Feature>
-						<Feature icon={CloudArrowUp}>
-							{t("featureUpload", "Upload recordings up to {{size}} each", {
-								size: formatCloudBytes(limits.plusMaxRecordingBytes, locale),
-							})}
+						<Feature icon={Cloud}>
+							{limits.storageLimitBytes === null
+								? t("cloudStorage", "Unlimited cloud storage")
+								: t("cloudStorageLimit", "{{size}} of cloud storage", {
+										size: formatCloudBytes(limits.storageLimitBytes, locale),
+									})}
+						</Feature>
+						<Feature icon={Link}>{t("cloudLinks", "Unlimited share links")}</Feature>
+						<Feature icon={PlayCircle}>
+							{t("cloudPlayback", "Infinite high-quality cloud playback")}
 						</Feature>
 					</PlanFeatures>
 					<div className="mt-auto">{children}</div>

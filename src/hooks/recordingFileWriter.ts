@@ -35,6 +35,24 @@ export class RecordingFileWriter {
 		this.failure = recordingWriteFailureMessage(message);
 		this.onFailure(this.failure);
 	}
+	private async open() {
+		if (!this.streamId) {
+			const opened = await this.api.openRecordingFileStream(this.fileName, this.mimeType);
+			if (!opened.success || !opened.streamId)
+				throw new Error(opened.error || "Could not open the recording file.");
+			this.streamId = opened.streamId;
+			this.path = opened.path;
+		}
+	}
+	async prepare() {
+		this.queue = this.queue
+			.then(async () => {
+				if (!this.cancelled && !this.failure) await this.open();
+			})
+			.catch((error) => this.fail(error));
+		await this.queue;
+		return this.streamId;
+	}
 	write(chunk: Blob) {
 		if (this.cancelled || this.failure || !chunk.size) return;
 		const isOversizedChunk = this.pendingBytes === 0 && chunk.size > 32 * 1024 * 1024;
@@ -55,16 +73,8 @@ export class RecordingFileWriter {
 		this.queue = this.queue
 			.then(async () => {
 				if (this.cancelled || this.failure) return;
-				if (!this.streamId) {
-					const opened = await this.api.openRecordingFileStream(
-						this.fileName,
-						this.mimeType,
-					);
-					if (!opened.success || !opened.streamId)
-						throw new Error(opened.error || "Could not open the recording file.");
-					this.streamId = opened.streamId;
-					this.path = opened.path;
-				}
+				await this.open();
+				if (!this.streamId) return;
 				// Limit individual IPC payloads even when Chromium produces a large chunk after a stall.
 				for (
 					let offset = 0;
@@ -87,6 +97,9 @@ export class RecordingFileWriter {
 	}
 	cancel() {
 		this.cancelled = true;
+	}
+	get failureMessage() {
+		return this.failure;
 	}
 	get isCancelled() {
 		return this.cancelled;

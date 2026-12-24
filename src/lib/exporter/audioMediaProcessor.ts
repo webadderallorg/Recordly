@@ -2,9 +2,16 @@ import type { WebDemuxer } from "web-demuxer";
 import { DECODE_BACKPRESSURE_LIMIT, OFFLINE_AUDIO_SAMPLE_RATE } from "./audioProcessorShared";
 import { AudioTimelineProcessor } from "./audioTimelineProcessor";
 import { resolveMediaElementSource } from "./localMediaSource";
+import { withMediaDeadline } from "./mediaDeadline";
 import { createWebDemuxer } from "./webDemuxerFactory";
 
+const AUDIO_READER_IDLE_MS = 30_000;
+
 export class AudioMediaProcessor extends AudioTimelineProcessor {
+	constructor(private readonly onDecodeActivity?: () => void) {
+		super();
+	}
+
 	protected async decodeAudioFromUrl(url: string): Promise<AudioBuffer | null> {
 		try {
 			const buffer = await this.streamDecodeFromUrl(url);
@@ -16,6 +23,7 @@ export class AudioMediaProcessor extends AudioTimelineProcessor {
 				error,
 			);
 		}
+		if (this.cancelled) return null;
 		return this.bulkDecodeFromUrl(url, OFFLINE_AUDIO_SAMPLE_RATE);
 	}
 
@@ -28,14 +36,18 @@ export class AudioMediaProcessor extends AudioTimelineProcessor {
 		try {
 			const wasmUrl = new URL("./wasm/web-demuxer.wasm", window.location.href).href;
 			demuxer = createWebDemuxer({ wasmFilePath: wasmUrl });
-			await demuxer.load(source.src);
-
-			let audioConfig: AudioDecoderConfig;
-			try {
-				audioConfig = (await demuxer.getDecoderConfig("audio")) as AudioDecoderConfig;
-			} catch {
-				return null; // No audio track
-			}
+			// Worker startup can remain pending indefinitely. Leave time for bulk
+			// decoding before the export's idle timeout expires.
+			const worker = demuxer;
+			const audioConfig = await withMediaDeadline(
+				async (signal) => {
+					await worker.load(source.src);
+					signal.throwIfAborted();
+					return worker.getDecoderConfig("audio");
+				},
+				{ timeoutMs: AUDIO_READER_IDLE_MS, message: "Reading audio metadata timed out" },
+			);
+			if (this.cancelled) return null;
 
 			const sampleRate = audioConfig.sampleRate || 48_000;
 			const numChannels = Math.min(audioConfig.numberOfChannels || 2, 2);
@@ -43,6 +55,7 @@ export class AudioMediaProcessor extends AudioTimelineProcessor {
 			// Accumulate decoded PCM per channel
 			const channelChunks: Float32Array[][] = Array.from({ length: numChannels }, () => []);
 			let totalFrames = 0;
+			let lastActivityMs = -Infinity;
 			let decodeError: Error | null = null;
 			const decodeCapacityWaiters = new Set<() => void>();
 
@@ -107,6 +120,15 @@ export class AudioMediaProcessor extends AudioTimelineProcessor {
 						}
 
 						totalFrames += frames;
+						// Source durations may be unknown. Refresh the idle timer on actual PCM
+						// output without inventing a percentage or resetting it for every packet.
+						if (frames > 0 && !this.cancelled && this.onDecodeActivity) {
+							const now = performance.now();
+							if (now - lastActivityMs >= 1000) {
+								lastActivityMs = now;
+								this.onDecodeActivity();
+							}
+						}
 					} finally {
 						data.close();
 						notifyDecodeCapacityAvailable();
@@ -124,12 +146,30 @@ export class AudioMediaProcessor extends AudioTimelineProcessor {
 			const audioStream = demuxer.read("audio");
 			const reader = (audioStream as ReadableStream<EncodedAudioChunk>).getReader();
 
+			// A dead demuxer worker cannot acknowledge StopReadAVPacket. Cancelling
+			// releases the pending read immediately; destruction below owns cleanup.
+			let lastPacketMs = performance.now();
+			const stopReading = () => {
+				void reader.cancel().catch(() => undefined);
+			};
+			const idleCheck = setInterval(() => {
+				if (
+					performance.now() - Math.max(lastPacketMs, lastActivityMs) <
+					AUDIO_READER_IDLE_MS
+				)
+					return;
+				decodeError = new Error("Reading audio packets timed out");
+				stopReading();
+				notifyDecodeCapacityAvailable();
+			}, AUDIO_READER_IDLE_MS);
+
 			try {
 				while (!this.cancelled) {
 					if (decodeError) throw decodeError;
 					const { done, value: chunk } = await reader.read();
 					if (done || !chunk) break;
 
+					lastPacketMs = performance.now();
 					decoder.decode(chunk);
 
 					while (decoder.decodeQueueSize > DECODE_BACKPRESSURE_LIMIT && !this.cancelled) {
@@ -138,18 +178,18 @@ export class AudioMediaProcessor extends AudioTimelineProcessor {
 					}
 				}
 
+				clearInterval(idleCheck);
+				if (decodeError) throw decodeError;
+				if (this.cancelled) return null;
 				if (decoder.state === "configured") {
 					await decoder.flush();
 				}
 				if (decodeError) throw decodeError;
 			} finally {
+				clearInterval(idleCheck);
 				decoder.ondequeue = null;
 				notifyDecodeCapacityAvailable();
-				try {
-					await reader.cancel();
-				} catch {
-					/* reader already closed */
-				}
+				stopReading();
 				if (decoder.state === "configured") {
 					decoder.close();
 				}

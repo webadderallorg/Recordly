@@ -1,3 +1,5 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
 
 const port = Number(process.env.RECORDLY_UI_PORT ?? "5179");
@@ -8,13 +10,17 @@ const authPort = Number(process.env.RECORDLY_UI_AUTH_PORT ?? String(port + 1));
 if (!Number.isInteger(authPort) || authPort < 1 || authPort > 65535 || authPort === port)
 	throw new Error("RECORDLY_UI_AUTH_PORT must be a distinct port between 1 and 65535.");
 
+// A failed port claim must never clean up another run's live Vite cache.
+const cacheRoot = mkdtempSync(join(import.meta.dirname, "node_modules", ".vite-ui-"));
+process.once("exit", () => rmSync(cacheRoot, { recursive: true, force: true, maxRetries: 3 }));
+
 function rendererServer(serverPort: number, production: boolean) {
 	return {
 		env: {
 			NODE_ENV: production ? "production" : "development",
 			RECORDLY_RENDERER_ONLY: "1",
 			RECORDLY_UI_TEST_RUN: "1",
-			RECORDLY_VITE_CACHE_DIR: `node_modules/.vite-ui-${serverPort}`,
+			RECORDLY_VITE_CACHE_DIR: join(cacheRoot, String(serverPort)),
 			VITE_SUPABASE_URL: "https://auth.recordly.test",
 			VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_ui_test",
 			VITE_OAUTH_FLOW_ID_REDIRECTS: "false",
