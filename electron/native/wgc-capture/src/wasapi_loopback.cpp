@@ -494,7 +494,7 @@ void WasapiCapture::captureThread() {
                 qpcPosition <= static_cast<UINT64>((std::numeric_limits<int64_t>::max)()) &&
                 (flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) == 0;
             const auto pausedHns = accumulatedPausedQpcHns_.load();
-            const auto placement = planAudioSamplePlacement(
+            auto placement = planAudioSamplePlacement(
                 firstPacketQpcHns_.load(),
                 hasReliableTimestamp ? static_cast<int64_t>(qpcPosition) : 0,
                 pausedHns,
@@ -567,6 +567,10 @@ void WasapiCapture::captureThread() {
 
             const bool validPcm = hasReliableTimestamp && !placement.rejectedTimestamp &&
                 !isSilentPacket && placement.trimFrames < numFrames;
+            if (validPcm && (streamFlags_ & AUDCLNT_STREAMFLAGS_LOOPBACK) == 0) {
+                clockBridge.stabilizeMicrophone(placement, mixFormat_->nSamplesPerSec,
+                                               devicePosition, pausedHns, hasDataDiscontinuity);
+            }
             if (placement.silenceFrames > 0) {
                 const auto* bridge = clockBridge.interpolate(
                     placement.silenceFrames, devicePosition, pausedHns,

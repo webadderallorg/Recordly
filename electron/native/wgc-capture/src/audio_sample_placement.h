@@ -5,16 +5,36 @@
 #include <limits>
 #include <vector>
 
+struct AudioSamplePlacement {
+    int64_t originQpcHns;
+    uint64_t silenceFrames = 0;
+    uint32_t trimFrames = 0;
+    bool rejectedTimestamp = false;
+};
+
 // A contiguous device stream can run slightly slower than QPC. Bridge its
 // occasional one-frame correction without punching a zero into the waveform.
 class AudioClockBridge {
 public:
     explicit AudioClockBridge(uint16_t channels) : lastFrame_(channels) {}
 
+    // QPC is a noisy estimate of when the device captured the packet. When
+    // device positions agree, keep up to 1 ms of phase error rather than
+    // alternating silence and cuts. Slew sustained drift one frame at a time
+    // so the existing interpolator can bridge it. Keep real gaps intact.
+    void stabilizeMicrophone(AudioSamplePlacement& placement, uint32_t rate,
+                             uint64_t position, int64_t pausedHns, bool discontinuity) const {
+        if (!continuous(position, pausedHns, discontinuity) || placement.rejectedTimestamp) return;
+        const uint64_t error = placement.silenceFrames + placement.trimFrames;
+        if (!rate || error * 1000 >= static_cast<uint64_t>(rate) * 5) return;
+        const bool correct = error > rate / 1000;
+        if (placement.silenceFrames) placement.silenceFrames = correct ? 1 : 0;
+        if (placement.trimFrames) placement.trimFrames = correct ? 1 : 0;
+    }
+
     const int16_t* interpolate(uint64_t missingFrames, uint64_t devicePosition,
                               int64_t pausedHns, bool discontinuity, const int16_t* firstFrame) {
-        if (missingFrames != 1 || discontinuity || !valid_ ||
-            devicePosition != nextPosition_ || pausedHns != pausedHns_) return nullptr;
+        if (missingFrames != 1 || !continuous(devicePosition, pausedHns, discontinuity)) return nullptr;
         for (size_t i = 0; i < lastFrame_.size(); ++i) {
             lastFrame_[i] = static_cast<int16_t>((lastFrame_[i] + firstFrame[i]) / 2);
         }
@@ -31,6 +51,10 @@ public:
     }
 
 private:
+    bool continuous(uint64_t position, int64_t pausedHns, bool discontinuity) const {
+        return valid_ && !discontinuity && position == nextPosition_ && pausedHns == pausedHns_;
+    }
+
     std::vector<int16_t> lastFrame_;
     uint64_t nextPosition_ = 0;
     int64_t pausedHns_ = 0;
@@ -46,13 +70,6 @@ inline bool shouldFadeAfterAudioGap(uint64_t gapFrames, uint32_t sampleRate) {
         (static_cast<uint64_t>(sampleRate) * minimumFadeGapMs + 999) / 1000;
     return gapFrames >= minimumFadeGapFrames;
 }
-
-struct AudioSamplePlacement {
-    int64_t originQpcHns;
-    uint64_t silenceFrames = 0;
-    uint32_t trimFrames = 0;
-    bool rejectedTimestamp = false;
-};
 
 // Place source PCM on the capture clock without accumulating per-packet rounding
 // error. Invalid timestamps retain contiguous PCM until a reliable clock arrives.
