@@ -127,6 +127,7 @@
 		"web-demuxer": "^4.0.0"
 	},
 	"overrides": {
+		"@electron/rebuild": { "node-gyp": "13.2.0" },
 		"minimatch@9": "11.0.22",
 		"minimatch@10": "11.0.22",
 		"semver@~7.7.3": "$semver",
