@@ -92,7 +92,7 @@ jobs:
 
 
       - name: Archive corresponding FFmpeg source
-        run: tar -a -cf release/Recordly-windows-x64-ffmpeg-source.zip -C node_modules/ffmpeg-static/ffmpeg.exe.sources .
+        run: tar -a -cf release/Recordly-windows-x64-ffmpeg-source.zip -C node_modules/ffmpeg-static ffmpeg.exe.sources
 
       - name: Generate Windows artifact checksums
         run: npm run checksums:release -- SHA256SUMS-windows.txt
