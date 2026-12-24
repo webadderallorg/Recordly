@@ -91,7 +91,7 @@ test("soundtrack loops after the full track ends", async ({ page }) => {
 		tour.getByRole("button", { name: "Mute welcome music", exact: true }),
 	).toBeVisible();
 	await expect(audio).toHaveJSProperty("loop", true);
-	await expect(audio).toHaveJSProperty("volume", 1, { timeout: 4000 });
+	await expect(audio).toHaveJSProperty("volume", 0.5, { timeout: 4000 });
 	await audio.evaluate((el: HTMLAudioElement) => {
 		el.currentTime = el.duration - 1;
 	});
@@ -99,11 +99,11 @@ test("soundtrack loops after the full track ends", async ({ page }) => {
 		.poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime), { timeout: 5000 })
 		.toBeLessThan(1);
 	await expect(audio).toHaveJSProperty("paused", false);
-	await expect(audio).toHaveJSProperty("volume", 1);
+	await expect(audio).toHaveJSProperty("volume", 0.5);
 	await expect(tour.locator("[data-welcome-music]")).toBeVisible();
 });
 
-test("soundtrack fades in over two seconds from silence", async ({ page }) => {
+test("soundtrack fades from silence to half volume over two seconds", async ({ page }) => {
 	await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: false });
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.onOnboardingSoundtrackStart = (callback) => {
@@ -124,8 +124,8 @@ test("soundtrack fades in over two seconds from silence", async ({ page }) => {
 		await playing;
 		return el.volume;
 	});
-	expect(initialVolume).toBeLessThan(0.6);
-	await expect(audio).toHaveJSProperty("volume", 1, { timeout: 4000 });
+	expect(initialVolume).toBeLessThan(0.3);
+	await expect(audio).toHaveJSProperty("volume", 0.5, { timeout: 4000 });
 });
 
 test("blocked autoplay retries on interaction and the sound control does not pause playback", async ({
