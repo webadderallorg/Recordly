@@ -193,7 +193,9 @@ export async function prepareExportAttempt(
 	console.log("[VideoExporter] Backpressure profile", {
 		profile: session.backpressureProfile.name,
 		encodeBackend: shouldDeferNativeEncoderStart || useNativeEncoder ? "ffmpeg" : "webcodecs",
-		maxEncodeQueue: session.config.maxEncodeQueue ?? session.backpressureProfile.maxEncodeQueue,
+		maxEncodeQueue:
+			session.flow.webCodecsEncodeQueueLimit ||
+			(session.config.maxEncodeQueue ?? session.backpressureProfile.maxEncodeQueue),
 		maxDecodeQueue: session.config.maxDecodeQueue ?? session.backpressureProfile.maxDecodeQueue,
 		maxPendingFrames:
 			session.config.maxPendingFrames ?? session.backpressureProfile.maxPendingFrames,
