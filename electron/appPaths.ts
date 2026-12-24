@@ -6,8 +6,29 @@ import {
 	reserveInstanceSession,
 	shareSafeStorageKeyWhenReady,
 } from "./instanceSession";
+import { portableDataPaths, resolvePortableDataDir } from "./portableDataDir";
 
-if (process.env["VITE_DEV_SERVER_URL"]) {
+// Must run before Chromium starts. A later setPath still leaves an empty
+// AppData folder behind and keeps cookies, cache, and crash dumps there.
+const portableDir = resolvePortableDataDir({
+	portableExecutableDir: process.env.PORTABLE_EXECUTABLE_DIR,
+	executablePath: process.execPath,
+	platform: process.platform,
+	packaged: app.isPackaged,
+	windowsStore: process.windowsStore,
+	devServer: Boolean(process.env.VITE_DEV_SERVER_URL),
+});
+if (portableDir) {
+	const portable = portableDataPaths(portableDir);
+	app.setPath("userData", portable.userData);
+	app.setPath("sessionData", portable.sessionData);
+	// On Windows, Electron aliases "cache" to base::DIR_ROAMING_APP_DATA, which
+	// also backs "appData". Override "userCache" so app.getPath("appData") keeps
+	// pointing at the real roaming AppData folder.
+	app.setPath("userCache", portable.cache);
+	app.setPath("logs", portable.logs);
+	app.setPath("crashDumps", portable.crashDumps);
+} else if (process.env.VITE_DEV_SERVER_URL) {
 	const devUserDataPath = path.join(app.getPath("appData"), "Recordly-dev");
 	mkdirSync(path.join(devUserDataPath, "session"), { recursive: true });
 	app.setPath("userData", devUserDataPath);

@@ -6,6 +6,7 @@ import { app, shell } from "electron";
 import { withIdleSession } from "../../instanceSession";
 
 const CACHE_NAME = /^Recordly-Previews-[a-f0-9]{64}$/i;
+const CACHE_PROBE_ID = "0".repeat(64);
 function canonical(root: string) {
 	try {
 		return realpathSync(root);
@@ -14,38 +15,67 @@ function canonical(root: string) {
 	}
 }
 
-// Older builds allow broad reads below userData and temp. Give each
-// exclusively reserved Chromium session a private sibling of the profile.
-export function previewDirectory(sessionData: string) {
-	const parent = path.dirname(canonical(app.getPath("userData")));
-	const id = createHash("sha256").update(canonical(sessionData)).digest("hex");
-	const directory = path.join(parent, "Recordly-Previews-" + id);
-	for (const root of [
+function isInsideRoot(directory: string, root: string) {
+	const relative = path.relative(canonical(root), directory);
+	return !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep);
+}
+
+function forbiddenPreviewRoots() {
+	return [
 		app.getPath("userData"),
 		app.getPath("temp"),
 		app.isPackaged
 			? path.join(process.resourcesPath, "assets")
 			: path.join(app.getAppPath(), "public"),
 		...(process.windowsStore ? [path.join(app.getPath("videos"), "Recordly")] : []),
-	]) {
-		const relative = path.relative(canonical(root), directory);
-		if (
-			!path.isAbsolute(relative) &&
-			relative !== ".." &&
-			!relative.startsWith(".." + path.sep)
-		)
-			throw new Error("No isolated preview directory");
+	];
+}
+
+function fallbackPreviewParent(roots: string[]) {
+	let appData: string;
+	try {
+		appData = canonical(app.getPath("appData"));
+	} catch {
+		return null;
 	}
-	return directory;
+	const probe = path.join(appData, "Recordly-Previews-" + CACHE_PROBE_ID);
+	return roots.some((root) => isInsideRoot(probe, root)) ? null : appData;
+}
+
+function previewCacheParents() {
+	const siblingParent = path.dirname(canonical(app.getPath("userData")));
+	const parents = new Set([siblingParent]);
+	const roots = forbiddenPreviewRoots();
+	const siblingProbe = path.join(siblingParent, "Recordly-Previews-" + CACHE_PROBE_ID);
+	if (roots.some((root) => isInsideRoot(siblingProbe, root))) {
+		const fallback = fallbackPreviewParent(roots);
+		if (fallback) parents.add(fallback);
+	}
+	return parents;
+}
+
+// Older builds allow broad reads below userData and temp. Give each
+// exclusively reserved Chromium session a private sibling of the profile,
+// falling back to appData when a portable copy runs from inside temp.
+export function previewDirectory(sessionData: string) {
+	const id = createHash("sha256").update(canonical(sessionData)).digest("hex");
+	const roots = forbiddenPreviewRoots();
+	const siblingParent = path.dirname(canonical(app.getPath("userData")));
+	const siblingDirectory = path.join(siblingParent, "Recordly-Previews-" + id);
+	if (!roots.some((root) => isInsideRoot(siblingDirectory, root))) return siblingDirectory;
+	const fallback = fallbackPreviewParent(roots);
+	if (fallback) return path.join(fallback, "Recordly-Previews-" + id);
+	throw new Error("No isolated preview directory");
 }
 
 export function isPreviewCacheFile(file: string) {
 	const directory = path.dirname(file);
 	const name = path.basename(directory);
-	if (CACHE_NAME.test(name))
-		return (
-			canonical(path.dirname(directory)) === path.dirname(canonical(app.getPath("userData")))
-		);
+	if (CACHE_NAME.test(name)) {
+		const parent = canonical(path.dirname(directory));
+		if (parent === path.dirname(canonical(app.getPath("userData")))) return true;
+		return previewCacheParents().has(parent);
+	}
 	if (name.toLowerCase() !== "preview-proxies") return false;
 	const session = canonical(path.dirname(directory));
 	if (session === canonical(app.getPath("sessionData"))) return true;
@@ -128,7 +158,7 @@ export async function clearLegacyPreviews(sessionData: string, signal?: AbortSig
 export async function isLinkedPreview(target: BigIntStats) {
 	if (target.nlink <= 1n) return false;
 	const profile = canonical(app.getPath("userData"));
-	const parent = path.dirname(profile);
+	const parents = previewCacheParents();
 	const slots = path.join(profile, "instance-sessions");
 	const directories = new Set([
 		path.join(app.getPath("sessionData"), "preview-proxies"),
@@ -137,9 +167,17 @@ export async function isLinkedPreview(target: BigIntStats) {
 		...(await entries(slots))
 			.filter((name) => /^slot-\d+$/.test(name))
 			.map((name) => path.join(slots, name, "preview-proxies")),
-		...(await entries(parent))
-			.filter((name) => CACHE_NAME.test(name))
-			.map((name) => path.join(parent, name)),
+		...(
+			await Promise.all(
+				[...parents].map(async (parent) =>
+					(
+						await entries(parent)
+					)
+						.filter((name) => CACHE_NAME.test(name))
+						.map((name) => path.join(parent, name)),
+				),
+			)
+		).flat(),
 	]);
 	for (const directory of directories) {
 		for (const name of await entries(directory)) {
