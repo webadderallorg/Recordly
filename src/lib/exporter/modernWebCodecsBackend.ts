@@ -1,6 +1,6 @@
 import {
+	getExportBackpressureProfile,
 	getPreferredWebCodecsLatencyModes,
-	getWebCodecsEncodeQueueLimit,
 	getWebCodecsKeyFrameInterval,
 } from "./exportTuning";
 import { ENCODER_PROGRESS_TIMEOUT_MS, getNowMs } from "./modernExportConstants";
@@ -101,10 +101,6 @@ export async function initializeEncoder(
 	session.throwIfCancelled();
 	session.metrics.recordBackendAttempt({ route: "webcodecs", status: "attempted" });
 	session.flow.encodeQueue = 0;
-	session.flow.webCodecsEncodeQueueLimit =
-		session.config.maxEncodeQueue ??
-		session.backpressureProfile?.maxEncodeQueue ??
-		getWebCodecsEncodeQueueLimit(session.config.frameRate, session.config.encodingMode);
 	session.flow.keyFrameInterval = getWebCodecsKeyFrameInterval(
 		session.config.frameRate,
 		session.config.encodingMode,
@@ -117,13 +113,6 @@ export async function initializeEncoder(
 	const latencyModePreferences = getPreferredWebCodecsLatencyModes(session.config.encodingMode);
 
 	let resolvedCodec: string | null = null;
-
-	console.log("[VideoExporter] WebCodecs tuning", {
-		encodingMode: session.config.encodingMode ?? "balanced",
-		keyFrameInterval: session.flow.keyFrameInterval,
-		latencyModes: latencyModePreferences,
-		queueLimit: session.flow.webCodecsEncodeQueueLimit,
-	});
 
 	session.browser.encoder = new VideoEncoder({
 		output: (chunk, meta) => {
@@ -248,6 +237,25 @@ export async function initializeEncoder(
 					});
 					throw markWebCodecsEncoderFailure(error);
 				}
+				// Encoder probing can select quality latency even for a realtime request.
+				// Size the queue for the selected encoder before the first frame arrives.
+				session.flow.webCodecsEncodeQueueLimit =
+					session.config.maxEncodeQueue ??
+					getExportBackpressureProfile({
+						encodeBackend: "webcodecs",
+						width: session.config.width,
+						height: session.config.height,
+						frameRate: session.config.frameRate,
+						encodingMode: session.config.encodingMode,
+						latencyMode,
+					}).maxEncodeQueue;
+				console.log("[VideoExporter] WebCodecs tuning", {
+					encodingMode: session.config.encodingMode ?? "balanced",
+					keyFrameInterval: session.flow.keyFrameInterval,
+					latencyModes: latencyModePreferences,
+					queueLimit: session.flow.webCodecsEncodeQueueLimit,
+				});
+
 				session.metrics.diagnosticEncoder = {
 					api: "webcodecs",
 					codec: config.codec,

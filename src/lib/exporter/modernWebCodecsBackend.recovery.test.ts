@@ -30,6 +30,26 @@ function session(preferredEncoderPath?: SupportedMp4EncoderPath) {
 	});
 }
 
+it.each([
+	["realtime", undefined, 6],
+	["quality", undefined, 16],
+	["quality", 7, 7],
+] as const)("limits UHD %s encoding with override %s to %i frames", async (latencyMode, maxEncodeQueue, expected) => {
+	vi.stubGlobal(
+		"VideoEncoder",
+		class {
+			static async isConfigSupported(config: VideoEncoderConfig) {
+				return { supported: config.latencyMode === latencyMode, config };
+			}
+			configure() {}
+		},
+	);
+	const state = session();
+	Object.assign(state.config, { width: 3840, height: 2160, maxEncodeQueue });
+	await initializeEncoder(state, {});
+	expect(state.flow.webCodecsEncodeQueueLimit).toBe(expected);
+});
+
 describe("hardware encoder recovery classification", () => {
 	it.each([
 		"stalled",
