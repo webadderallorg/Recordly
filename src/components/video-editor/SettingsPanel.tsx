@@ -55,6 +55,7 @@ export function SettingsPanel(input: SettingsPanelProps) {
 		onAnnotationBlurModeChange,
 		onAnnotationBlurColorChange,
 		onAnnotationDelete,
+		onClearMasks,
 		advanced,
 	} = props;
 	const { tSettings } = useSettingsTranslations();
@@ -132,7 +133,11 @@ export function SettingsPanel(input: SettingsPanelProps) {
 			<AnnotationSettingsPanel
 				annotation={selectedAnnotation}
 				onContentChange={(content) =>
-					onAnnotationContentChange(selectedAnnotation.id, content)
+					onAnnotationContentChange(
+						selectedAnnotation.id,
+						content,
+						selectedAnnotation.type === "image" ? "image" : "text",
+					)
 				}
 				onTypeChange={(type) => onAnnotationTypeChange(selectedAnnotation.id, type)}
 				onStyleChange={(style) => onAnnotationStyleChange(selectedAnnotation.id, style)}
@@ -159,6 +164,7 @@ export function SettingsPanel(input: SettingsPanelProps) {
 						: undefined
 				}
 				onDelete={() => onAnnotationDelete(selectedAnnotation.id)}
+				onClearMasks={onClearMasks}
 			/>
 		);
 	}

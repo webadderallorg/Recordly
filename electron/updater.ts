@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { MessageBoxOptions, MessageBoxReturnValue } from "electron";
-import { app, BrowserWindow, dialog, shell } from "electron";
+import { app, BrowserWindow, dialog, autoUpdater as nativeUpdater, shell } from "electron";
 import { autoUpdater } from "electron-updater";
-import { USER_DATA_PATH } from "./appPaths";
+import { beginMacUpdate, cancelMacUpdate, USER_DATA_PATH } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
 import { nativeNumber, nativeT } from "./nativeI18n";
 import { readPackagedRelease } from "./packagedRelease";
@@ -106,6 +106,58 @@ let downloadInProgress = false;
 let downloadToastDismissed = false;
 let skippedVersion: string | null = null;
 let canInstallUpdate = () => false;
+let macInstallVersion: string | null = null;
+let closingForUpdate = false;
+let stagedMacVersion: string | null = null;
+const markUpdateQuit = () => {
+	closingForUpdate = true;
+};
+
+function finishMacStaging() {
+	if (!macInstallVersion) return;
+	stagedMacVersion = macInstallVersion;
+	try {
+		// The user can switch channels, start recording, or open a callback
+		// launcher during the native fetch. Recheck while still reserved.
+		if (
+			stagedMacVersion !== pendingDownloadedVersion ||
+			!canInstallUpdate() ||
+			!beginMacUpdate()
+		) {
+			cancelMacInstall();
+			return;
+		}
+		// MacUpdater has already observed update-downloaded, so this also
+		// closes its loopback server without adding a deferred quit listener.
+		autoUpdater.quitAndInstall();
+	} catch (error) {
+		writeUpdaterLog("Could not restart for the staged Mac update.", error);
+		cancelMacInstall();
+	}
+}
+
+export function cancelUpdateRestart() {
+	if (!closingForUpdate) return;
+	// Cancelling editor close does not unstage Squirrel's native update.
+	// Permit a retry but keep new instances out until this process exits.
+	cancelMacInstall();
+}
+
+function cancelMacInstall() {
+	if (!macInstallVersion) return;
+	clearMacInstallAttempt();
+	if (!stagedMacVersion) cancelMacUpdate();
+	if (pendingDownloadedVersion) publishDownloadedUpdate(pendingDownloadedVersion, updaterSender);
+}
+
+function clearMacInstallAttempt() {
+	macInstallVersion = null;
+	closingForUpdate = false;
+	nativeUpdater.removeListener("before-quit-for-update", markUpdateQuit);
+	nativeUpdater.removeListener("error", cancelMacInstall);
+	nativeUpdater.removeListener("update-not-available", cancelMacInstall);
+	nativeUpdater.removeListener("update-downloaded", finishMacStaging);
+}
 let updaterWindow: (() => BrowserWindow | null) | undefined;
 let updaterSender: UpdateToastSender | undefined;
 let channelRecheckRequested = false;
@@ -561,6 +613,16 @@ export function installDownloadedUpdateNow(sendToRenderer?: UpdateToastSender) {
 			code: "restart-blocked" as const,
 			message: nativeT("restartBlocked"),
 		};
+	if (macInstallVersion)
+		return macInstallVersion === pendingDownloadedVersion
+			? { success: true }
+			: { success: false, message: nativeT("preparingUpdate") };
+	if (process.platform === "darwin" && !beginMacUpdate())
+		return {
+			success: false,
+			code: "restart-blocked" as const,
+			message: nativeT("closeOtherInstances"),
+		};
 	if (preparedWindowsUpdate) {
 		try {
 			preparedWindowsUpdate.activate();
@@ -585,7 +647,27 @@ export function installDownloadedUpdateNow(sendToRenderer?: UpdateToastSender) {
 		// The assisted NSIS installer needs both silent mode and an explicit relaunch.
 		autoUpdater.quitAndInstall(true, true);
 	} else {
-		autoUpdater.quitAndInstall();
+		macInstallVersion = process.platform === "darwin" ? pendingDownloadedVersion : null;
+		if (macInstallVersion) {
+			// Feed checks also emit electron-updater errors. Only a native
+			// failure can end the reservation while Squirrel fetches the bundle.
+			nativeUpdater.once("before-quit-for-update", markUpdateQuit);
+			nativeUpdater.once("error", cancelMacInstall);
+		}
+		try {
+			if (macInstallVersion && stagedMacVersion !== macInstallVersion) {
+				// MacUpdater.quitAndInstall before staging leaves a persistent
+				// download listener behind on error. Own this one attempt instead.
+				nativeUpdater.once("update-downloaded", finishMacStaging);
+				nativeUpdater.once("update-not-available", cancelMacInstall);
+				nativeUpdater.checkForUpdates();
+			} else {
+				autoUpdater.quitAndInstall();
+			}
+		} catch (error) {
+			cancelMacInstall();
+			throw error;
+		}
 	}
 	return { success: true };
 }

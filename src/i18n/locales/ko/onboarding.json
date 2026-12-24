@@ -15,6 +15,7 @@
 	"pages": "시작 안내 페이지",
 	"providerUnavailable": "{{provider}} 로그인은 아직 사용할 수 없습니다.",
 	"secureStorageUnavailable": "시스템 키링 잠금을 해제하고 다시 시도하세요. Linux에서는 키링 서비스가 실행 중인지 확인하세요.",
+	"sessionSaveFailed": "새 세션을 저장하지 못했습니다. Recordly를 다시 시작하고 새 코드나 링크로 다시 로그인하세요.",
 	"signInFailed": "로그인하지 못했습니다. 연결을 확인하고 다시 시도하세요.",
 	"signInBrowserPending": "브라우저에서 로그인을 계속하세요. 브라우저가 열리지 않았다면 링크를 복사해 다른 브라우저에서 여세요.",
 	"signInBrowserOpenFailed": "Recordly에서 로그인 페이지를 열지 못했습니다. 링크를 복사해 브라우저에서 여세요.",

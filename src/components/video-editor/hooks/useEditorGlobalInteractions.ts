@@ -1,6 +1,11 @@
 import { type RefObject, useEffect, useRef } from "react";
 import type { useShortcuts } from "@/contexts/ShortcutsContext";
-import { matchesShortcut } from "@/lib/shortcuts";
+import {
+	matchesShortcut,
+	REDO_SHORTCUT,
+	UNDO_SHORTCUT,
+	WINDOWS_LINUX_REDO_SHORTCUT,
+} from "@/lib/shortcuts";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 
@@ -54,21 +59,19 @@ export function useEditorGlobalInteractions({
 				target instanceof HTMLTextAreaElement ||
 				target instanceof HTMLSelectElement ||
 				target?.isContentEditable;
-			const primaryModifier = isMac ? event.metaKey : event.ctrlKey;
 			const key = event.key.toLowerCase();
 
-			if (primaryModifier && !event.altKey && key === "z") {
+			const undo = matchesShortcut(event, UNDO_SHORTCUT, isMac);
+			const redo =
+				matchesShortcut(event, REDO_SHORTCUT, isMac) ||
+				(!isMac &&
+					!event.metaKey &&
+					matchesShortcut(event, WINDOWS_LINUX_REDO_SHORTCUT, false));
+			if (undo || redo) {
 				if (!editable) {
 					event.preventDefault();
-					if (event.shiftKey) handleRedo();
+					if (redo) handleRedo();
 					else handleUndo();
-				}
-				return;
-			}
-			if (!isMac && event.ctrlKey && !event.metaKey && !event.altKey && key === "y") {
-				if (!editable) {
-					event.preventDefault();
-					handleRedo();
 				}
 				return;
 			}
@@ -77,6 +80,7 @@ export function useEditorGlobalInteractions({
 			const spaceOnSlider =
 				key === " " && target instanceof HTMLInputElement && target.type === "range";
 			if (editable && !spaceOnSlider) return;
+			if (key === " " && target?.closest?.("[data-retain-space]")) return;
 			if (
 				target?.closest?.(
 					'[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',

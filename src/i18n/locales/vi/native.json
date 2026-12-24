@@ -96,6 +96,8 @@
 	"zoom": "Thu phóng",
 	"front": "Đưa tất cả cửa sổ lên trước",
 	"close": "Đóng",
+	"retrySignInAfterUpdate": "Recordly đang cập nhật. Hãy thử đăng nhập lại sau khi cập nhật xong.",
+	"closeOtherInstances": "Thoát các phiên Recordly khác rồi thử cập nhật lại.",
 	"restartBlocked": "Hãy hoàn tất việc ghi hoặc xuất video và lưu dự án trước khi khởi động lại để cập nhật.",
 	"downloadUpdate": "Tải bản cập nhật",
 	"locateProjectRecording": "Tìm bản ghi gốc",

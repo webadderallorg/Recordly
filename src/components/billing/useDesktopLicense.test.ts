@@ -6,6 +6,7 @@ vi.mock("react", () => ({
 	useState: () => [undefined, vi.fn()],
 	useRef: (current: unknown) => ({ current }),
 	useCallback: (fn: unknown) => fn,
+	useMemo: (factory: () => unknown) => factory(),
 	useEffect: (effect: () => void | (() => void)) => {
 		const dispose = effect();
 		if (dispose) cleanup.push(dispose);

@@ -172,5 +172,7 @@
 	"mergeClipsUnavailable": "合併需要連續的素材，且速度與音訊設定必須一致。",
 	"mergeClips": "合併片段",
 	"captionStyleClassic": "經典",
-	"captionStyleReveal": "逐詞顯現"
+	"captionStyleReveal": "逐詞顯現",
+	"captionStyleSeeMore": "查看更多樣式",
+	"captionStyleShowFewer": "顯示較少樣式"
 }

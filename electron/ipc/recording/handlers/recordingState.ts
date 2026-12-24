@@ -101,7 +101,7 @@ export function applyRecordingState(
 		hideAreaRecordingBorder();
 	}
 	BrowserWindow.getAllWindows().forEach((window) => {
-		if (!window.isDestroyed()) {
+		if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
 			window.webContents.send("recording-state-changed", {
 				recording,
 				sourceName: source.name,

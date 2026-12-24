@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, ipcMain, type WebContents } from "electron";
+import { app, BrowserWindow, type IpcMainEvent, ipcMain, type WebContents } from "electron";
 import {
 	getHudCaptureExcludedProcessIds,
 	shouldProtectHudCapture,
@@ -20,6 +20,7 @@ import {
 	isHudPositionOnDisplays,
 	resizeHudOverlayFallbackBounds,
 	shouldExpandHudOverlayFallback,
+	X11_HUD_FULL_SHAPE,
 } from "./hudOverlayBounds";
 import { getHudOverlayTaskbarOptions, supportsX11HudWindowDrag } from "./hudOverlayWindowOptions";
 import { startHudPointerRecovery } from "./hudPointerRecovery";
@@ -40,6 +41,7 @@ import { nativeT } from "./nativeI18n";
 import { startOnboardingIntro } from "./onboardingIntro";
 import { permissionAccessoryWindowOwners } from "./permissionAccessoryWindowOwner";
 import { recordingEditorLoading } from "./recordingEditorLoading";
+import { createRecordingHudHandoff } from "./recordingEditorNavigation";
 import { outsideRecordingRects } from "./recordingFocus";
 import { getPackagedRendererBaseUrl } from "./rendererServer";
 
@@ -431,7 +433,8 @@ function applyX11HudRecordingShape(win: BrowserWindow, regions?: HudOverlayRegio
 			: [];
 	const key = shape.length ? JSON.stringify(shape) : "";
 	if (key === x11HudRecordingShapeKey) return;
-	win.setShape(shape);
+	// X11 keeps an empty shape, which leaves a frozen HUD that ignores clicks.
+	win.setShape(shape.length ? shape : [X11_HUD_FULL_SHAPE]);
 	x11HudRecordingShapeKey = key;
 }
 
@@ -634,6 +637,12 @@ async function setHudCaptureProtection(enabled: boolean) {
 
 const editorWindows = new Set<BrowserWindow>();
 let recordingPreparationActive = false;
+let readyRecordingHud: BrowserWindow | null = null;
+const recordingHudHandoff = createRecordingHudHandoff();
+// Project work supersedes a pending hide, not the recording or webcam preview.
+export function cancelPendingEditorHide(sender: Electron.WebContents) {
+	recordingHudHandoff.cancelFor(BrowserWindow.fromWebContents(sender));
+}
 function getHudEditorMode() {
 	return isHudInEditorMode(
 		editorWindows.size,
@@ -641,9 +650,11 @@ function getHudEditorMode() {
 		hudOverlayRecordingActive,
 	);
 }
-export function setHudRecordingPreparationActive(active: boolean) {
+export function setHudRecordingPreparationActive(active: boolean, editorToHide?: BrowserWindow) {
 	recordingPreparationActive = active;
+	recordingHudHandoff.waitForHud(active ? (editorToHide ?? null) : null);
 	notifyEditorMode();
+	recordingHudHandoff.complete(readyRecordingHud);
 }
 function notifyEditorMode() {
 	if (hudOverlayWindow && !hudOverlayWindow.webContents.isDestroyed()) {
@@ -738,6 +749,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 		if (!win.isDestroyed()) {
 			applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
 			if (hiddenHud?.window === win) hiddenHud = null;
+			if (readyRecordingHud === win) recordingHudHandoff.complete(win);
 			if (process.platform === "win32" && recordingFocusWindows.length > 0)
 				raiseHudAboveRecordingFocus();
 		}
@@ -797,11 +809,25 @@ export function createHudOverlayWindow(): BrowserWindow {
 		}, 500);
 	});
 
-	const handleHudRendererReady = () => {
-		if (!win.isDestroyed()) {
-			console.log(`[PERF:MAIN] HUD Window: renderer-ready in ${Date.now() - perfStart}ms`);
-			showHudWindow();
-		}
+	win.webContents.on("did-start-loading", () => {
+		if (readyRecordingHud === win) readyRecordingHud = null;
+	});
+	win.webContents.on("render-process-gone", () => {
+		if (readyRecordingHud === win) readyRecordingHud = null;
+		if (hudOverlayWindow === win) recordingHudHandoff.waitForHud(null);
+	});
+	const handleHudRendererReady = (event: IpcMainEvent) => {
+		if (
+			win.isDestroyed() ||
+			hudOverlayWindow !== win ||
+			event.sender !== win.webContents ||
+			event.senderFrame !== win.webContents.mainFrame
+		)
+			return;
+		readyRecordingHud = win;
+		console.log(`[PERF:MAIN] HUD Window: renderer-ready in ${Date.now() - perfStart}ms`);
+		showHudWindow();
+		recordingHudHandoff.complete(win);
 	};
 	ipcMain.on("hud-overlay-renderer-ready", handleHudRendererReady);
 
@@ -860,11 +886,13 @@ export function createHudOverlayWindow(): BrowserWindow {
 	win.on("closed", () => {
 		stopPointerRecovery();
 		ipcMain.removeListener("hud-overlay-renderer-ready", handleHudRendererReady);
+		if (readyRecordingHud === win) readyRecordingHud = null;
 		screen.removeListener("display-added", handleDisplayMetricsChanged);
 		screen.removeListener("display-removed", handleDisplayRemoved);
 		screen.removeListener("display-metrics-changed", handleDisplayMetricsChanged);
 		if (hudOverlayWindow === win) {
 			hudOverlayWindow = null;
+			recordingHudHandoff.waitForHud(null);
 			x11HudRecordingShapeKey = "";
 			hiddenHud = null;
 			hudOverlayInteractiveBounds = null;

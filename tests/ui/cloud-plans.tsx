@@ -34,6 +34,7 @@ function Preview() {
 		<BillingContext.Provider
 			value={{
 				officialRelease: true,
+				isMac: true,
 				pricingOpen,
 				setPricingOpen,
 				openPricing,

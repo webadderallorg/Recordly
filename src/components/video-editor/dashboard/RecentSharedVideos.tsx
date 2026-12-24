@@ -126,13 +126,13 @@ export function RecentSharedVideos({
 	);
 	if (!videos.length) {
 		return failure ? (
-			<section aria-label={uiText("ui.recentlySharedVideos")} className="mb-3 min-w-0">
+			<section aria-label={uiText("ui.recentlySharedVideos")} className="mt-8 min-w-0">
 				{failure}
 			</section>
 		) : null;
 	}
 	return (
-		<section aria-label={uiText("ui.recentlySharedVideos")} className="mb-8 min-w-0">
+		<section aria-label={uiText("ui.recentlySharedVideos")} className="mt-8 min-w-0">
 			<div className="mb-4 flex items-center justify-between gap-3">
 				<h2 className="text-lg font-medium text-foreground">
 					{uiText("ui.recentlyShared")}
@@ -161,7 +161,6 @@ export function RecentSharedVideos({
 					</Button>
 				</SlidingHighlightGroup>
 			</div>
-			{failure}
 			<ul
 				ref={track}
 				aria-label={uiText("ui.sharedVideoCarousel")}
@@ -199,6 +198,7 @@ export function RecentSharedVideos({
 					</li>
 				))}
 			</ul>
+			{failure}
 		</section>
 	);
 }

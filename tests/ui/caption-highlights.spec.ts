@@ -137,6 +137,7 @@ test("caption styles keep the box compact and steady while previewing each prese
 	test.setTimeout(120000);
 	await page.goto("/tests/ui/caption-preview.html");
 	const picker = page.getByRole("group", { name: "Caption style", exact: true });
+	await page.getByRole("button", { name: "See more styles", exact: true }).click();
 	await expect(picker.getByRole("button")).toHaveCount(47);
 	const caption = page.getByRole("button", { name: "Edit current caption", exact: true });
 	for (const [name, weight, color, hasPill] of [
@@ -269,6 +270,24 @@ test("TikTok captions show uppercase text and active highlights on a dark backin
 	await caption.screenshot({ path: testInfo.outputPath("tiktok-caption.png") });
 });
 
+test("caption styles collapse and keep a selected extra style visible", async ({ page }) => {
+	await page.goto("/tests/ui/caption-preview.html");
+	const picker = page.getByRole("group", { name: "Caption style", exact: true });
+	const toggle = page.getByRole("button", { name: "See more styles", exact: true });
+	await expect(picker.getByRole("button")).toHaveCount(4);
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await toggle.press("Enter");
+	await expect(picker.getByRole("button")).toHaveCount(47);
+	const paper = picker.getByRole("button", { name: "Paper", exact: true });
+	await paper.click();
+	const collapse = page.getByRole("button", { name: "Show fewer styles", exact: true });
+	await expect(collapse).toHaveAttribute("aria-expanded", "true");
+	await collapse.press("Enter");
+	await expect(picker.getByRole("button")).toHaveCount(4);
+	await expect(paper).toHaveAttribute("aria-pressed", "true");
+	await expect(toggle).toBeFocused();
+});
+
 test("caption style cards stay balanced and inset at narrow widths", async ({ page }, testInfo) => {
 	await page.goto("/tests/ui/caption-preview.html");
 	const picker = page.getByRole("group", { name: "Caption style", exact: true });
@@ -290,6 +309,7 @@ test("caption style cards stay balanced and inset at narrow widths", async ({ pa
 	await size.press("ArrowRight");
 	await expect(size).toHaveValue(String(previousSize + 1));
 
+	await page.getByRole("button", { name: "See more styles", exact: true }).click();
 	await expect(picker.getByRole("button")).toHaveCount(47);
 	await expect(picker.getByText("Reveal", { exact: true })).toHaveCount(1);
 	await expect(picker.getByText("Classic", { exact: true })).toHaveCount(1);
@@ -397,7 +417,7 @@ test("Reveal matches the reference: white words blur in on a growing black box",
 test("new captions default to Reveal and can switch to Classic", async ({ page }, testInfo) => {
 	await page.goto("/tests/ui/caption-preview.html");
 	const picker = page.getByRole("group", { name: "Caption style", exact: true });
-	await expect(picker.getByRole("button")).toHaveCount(47);
+	await expect(picker.getByRole("button")).toHaveCount(4);
 	await expect(picker.getByRole("button", { name: "Reveal", exact: true })).toHaveAttribute(
 		"aria-pressed",
 		"true",

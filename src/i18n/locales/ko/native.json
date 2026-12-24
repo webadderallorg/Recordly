@@ -96,6 +96,8 @@
 	"zoom": "확대/축소",
 	"front": "모두 앞으로 가져오기",
 	"close": "닫기",
+	"retrySignInAfterUpdate": "Recordly 업데이트 중입니다. 업데이트가 끝나면 다시 로그인해 주세요.",
+	"closeOtherInstances": "실행 중인 다른 Recordly 앱을 종료한 후 업데이트를 다시 시도하세요.",
 	"restartBlocked": "업데이트를 위해 다시 시작하기 전에 녹화 또는 내보내기를 마치고 프로젝트를 저장하세요.",
 	"downloadUpdate": "업데이트 다운로드",
 	"locateProjectRecording": "원본 녹화 파일 찾기",

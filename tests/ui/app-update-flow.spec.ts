@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { productionTest as prod } from "./production";
 
 test.setTimeout(90000);
 
-test("update available stays at the right edge of the editor and Home headers", async ({
-	page,
-}) => {
+const updatePlacementTitle =
+	"update available stays at the right edge of the editor and Home headers";
+prod(updatePlacementTitle, async ({ page }) => {
 	await installDesktopBridge(page);
 	await page.goto("/?windowType=editor");
 	const editor = page.locator(".editor-header");
@@ -33,7 +34,16 @@ test("update available stays at the right edge of the editor and Home headers", 
 	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 	await expect(home).toBeVisible();
 	await expect(home).not.toHaveAttribute("data-entering");
-	await checkPlacement(home.locator(".app-frame-header"), "Recordly account");
+	const homeHeader = home.locator(".app-frame-header");
+	const homeUpdate = homeHeader.getByRole("button", {
+		name: "Update available",
+		exact: true,
+	});
+	const upgrade = homeHeader.getByRole("button", { name: "Upgrade", exact: true });
+	await expect(homeUpdate).toHaveClass(/button--danger/);
+	const updateBox = (await homeUpdate.boundingBox())!;
+	const upgradeBox = (await upgrade.boundingBox())!;
+	expect(updateBox.x + updateBox.width).toBeLessThanOrEqual(upgradeBox.x);
 	await home.getByRole("button", { name: "Update available", exact: true }).screenshot({
 		path: test.info().outputPath("home-update-button.png"),
 		animations: "disabled",
@@ -51,6 +61,36 @@ test("update available stays at the right edge of the editor and Home headers", 
 	await page.keyboard.press("Escape");
 	await expect(details).not.toBeVisible();
 	await expect(home).toBeVisible();
+});
+
+prod("a late update does not move the Home header controls", async ({ page }) => {
+	await installDesktopBridge(page);
+	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.getEditorStartupView = () => "home";
+		window.electronAPI.getCurrentUpdateToastPayload = () =>
+			new Promise((resolve) => {
+				window.addEventListener(
+					"test-show-update",
+					() => resolve({ version: "2.1.0", phase: "available", detail: "", delayMs: 0 }),
+					{ once: true },
+				);
+			});
+	});
+	await page.goto("/?windowType=editor&startupView=home");
+	const header = page
+		.getByRole("dialog", { name: "Projects dashboard" })
+		.locator(".app-frame-header");
+	const upgrade = header.getByRole("button", { name: "Upgrade", exact: true });
+	const account = header.getByRole("button", { name: "Recordly account", exact: true });
+	await expect(account).toBeVisible();
+	await expect(upgrade).toBeVisible();
+	await page.evaluate(() => document.fonts.ready.then(() => undefined));
+	const before = await Promise.all([upgrade.boundingBox(), account.boundingBox()]);
+	await page.evaluate(() => window.dispatchEvent(new Event("test-show-update")));
+	await expect(
+		header.getByRole("button", { name: "Update available", exact: true }),
+	).toBeVisible();
+	expect(await Promise.all([upgrade.boundingBox(), account.boundingBox()])).toEqual(before);
 });
 
 test("update details retain background progress and show a blocked header restart error", async ({

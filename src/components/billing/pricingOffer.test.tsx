@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type CloudBillingPrice, parseCloudBillingCatalog } from "@/types/cloudBilling";
 import {
 	getDiscountMonths,
@@ -51,9 +51,21 @@ const parse = (prices: unknown[], plusWeeklyUploadLimit?: unknown) =>
 beforeEach(() => {
 	state.prices = [];
 	state.messages = {};
+	vi.stubEnv("DEV", false);
 });
+afterEach(() => vi.unstubAllEnvs());
 
 describe("catalog-driven pricing and promotions", () => {
+	it("does not advertise an Upgrade button in development", () => {
+		vi.stubEnv("DEV", true);
+		state.prices = [price];
+		expect(renderToStaticMarkup(<UpgradeButton />)).toBe("");
+	});
+
+	it("renders Upgrade without a filled button surface", () => {
+		expect(renderToStaticMarkup(<UpgradeButton />)).toContain("button--ghost");
+	});
+
 	it("preserves a custom label in the visible and accessible names, including its discount", () => {
 		const markup = renderToStaticMarkup(
 			<UpgradeButton label="Get Recordly Cloud" truncateLabel />,

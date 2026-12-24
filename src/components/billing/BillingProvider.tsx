@@ -46,14 +46,15 @@ const usePublicPreviewCatalog =
 type LegacyUsage = { recordings: number; storageBytes: number };
 
 /** What the user was doing when Cloud was offered; the modal leads with it. */
-export type UpgradeReason = "share" | "commercial" | "general";
-const UPGRADE_REASONS = new Set<UpgradeReason>(["share", "commercial", "general"]);
+export type UpgradeReason = "share" | "commercial" | "redact" | "general";
+const UPGRADE_REASONS = new Set<UpgradeReason>(["share", "commercial", "redact", "general"]);
 
 interface BillingContextValue {
 	manageDevices?: () => void;
 	recordPricingView: (variant: DesktopVariant) => void;
 	desktopLicense?: ReturnType<typeof useDesktopLicense>;
 	officialRelease: boolean;
+	isMac: boolean;
 	status: Status | null;
 	catalog: Catalog | null;
 	previewCatalog: Catalog | null;
@@ -144,6 +145,7 @@ export function BillingSessionProvider({
 }) {
 	const [status, setStatus] = useState<Status | null>(null);
 	const [officialRelease, setOfficialRelease] = useState(false);
+	const [isMac, setIsMac] = useState(false);
 	const [statusOwner, setStatusOwner] = useState<AccountOwner | null>(null);
 	const [catalog, setCatalog] = useState<Catalog | null>(null);
 	const [previewCatalog, setPreviewCatalog] = useState<Catalog | null>(null);
@@ -179,6 +181,14 @@ export function BillingSessionProvider({
 				if (!cancelled) setOfficialRelease(official);
 			})
 			.catch((error) => console.error("Could not read the packaged release profile:", error));
+		void window.electronAPI
+			?.getPlatform?.()
+			.then((platform) => {
+				if (!cancelled) setIsMac(platform === "darwin");
+			})
+			.catch((error) =>
+				console.warn("Unable to determine platform for pricing benefits:", error),
+			);
 		return () => {
 			cancelled = true;
 		};
@@ -768,6 +778,7 @@ export function BillingSessionProvider({
 					void refresh();
 				},
 				officialRelease,
+				isMac,
 				recordPricingView,
 				status: verifiedStatus,
 				catalog,

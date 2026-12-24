@@ -89,6 +89,7 @@ export type PlaybackViewInput = Pick<
 	| "selectedAnnotationId"
 	| "annotationRecordingRect"
 	| "onAnnotationPositionChange"
+	| "onAnnotationBoundsChange"
 	| "onAnnotationSizeChange"
 	| "onAnnotationContentChange"
 	| "onAnnotationDelete"
@@ -139,6 +140,7 @@ export function PlaybackView(input: PlaybackViewInput) {
 		selectedAnnotationId,
 		annotationRecordingRect,
 		onAnnotationPositionChange,
+		onAnnotationBoundsChange,
 		onAnnotationSizeChange,
 		onAnnotationContentChange,
 		onAnnotationDelete,
@@ -362,6 +364,7 @@ export function PlaybackView(input: PlaybackViewInput) {
 									onSelectAnnotation={onSelectAnnotation}
 									selectedAnnotationId={selectedAnnotationId}
 									onAnnotationPositionChange={onAnnotationPositionChange}
+									onAnnotationBoundsChange={onAnnotationBoundsChange}
 									onAnnotationSizeChange={onAnnotationSizeChange}
 									onAnnotationContentChange={onAnnotationContentChange}
 									onAnnotationDelete={onAnnotationDelete}

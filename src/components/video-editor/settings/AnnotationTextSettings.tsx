@@ -51,7 +51,7 @@ export function AnnotationTextSettings({
 					{t("annotations.textContent")}
 				</label>
 				<TextArea
-					value={annotation.textContent ?? annotation.content}
+					value={annotation.content}
 					onFocus={(event) => {
 						event.currentTarget.dataset.annotationEditSession = crypto.randomUUID();
 					}}

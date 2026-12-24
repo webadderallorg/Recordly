@@ -338,6 +338,8 @@
 		"video": "Video",
 		"web": "Web",
 		"savedWallpapers": "Opgeslagen",
+		"showMore": "Meer achtergronden tonen",
+		"showFewer": "Minder achtergronden tonen",
 		"favoriteWallpaper": "Voeg {{name}} toe aan favorieten",
 		"savedWallpapersEmpty": "Voeg een achtergrond toe aan je favorieten om die hier terug te vinden.",
 		"wallpaperSignIn": "Log in om achtergronden te zoeken",

@@ -40,6 +40,53 @@ async function openDashboardSettings(page: Page, home: Locator) {
 		.click();
 	await expect(page.getByRole("dialog", { name: "Account menu", exact: true })).not.toBeVisible();
 }
+
+test("a stalled preview releases standalone Home so another project can open", async ({ page }) => {
+	test.setTimeout(65_000);
+	await installDesktopBridge(page, "filmstrip.mp4");
+	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.getEditorStartupView = () => "home";
+		window.electronAPI.getCurrentVideoPath = async () => ({ success: false });
+		window.electronAPI.listProjectFiles = async () => ({
+			success: true,
+			entries: ["Stalled", "Playable"].map((name) => ({
+				path: `/projects/${name}.recordly`,
+				name,
+				updatedAt: 1758000000000,
+				thumbnailPath: null,
+				isCurrent: false,
+				isInProjectsDirectory: true,
+			})),
+		});
+		window.electronAPI.openProjectFileAtPath = async (path) => ({
+			success: true,
+			path,
+			project: {
+				version: 2,
+				videoPath: `${location.origin}/tests/ui/fixtures/${path.includes("Stalled") ? "stalled" : "filmstrip"}.mp4`,
+				editor: {},
+			},
+		});
+	});
+	await page.route("**/stalled.mp4", () => {
+		// Leave the request pending so the decoder gets neither data nor an error.
+	});
+	await page.goto("/?windowType=editor&startupView=home");
+	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
+	const stalled = home.getByRole("button", { name: "Stalled", exact: true });
+	const requested = page.waitForRequest("**/stalled.mp4");
+	await stalled.click({ timeout: 20000 });
+	await requested;
+	await expect(page.getByText(/The recording couldn’t be played: Stalled\.recordly/)).toBeVisible(
+		{
+			timeout: 20000,
+		},
+	);
+	await home.getByRole("button", { name: "Playable", exact: true }).click();
+	await expect(home).toBeHidden({ timeout: 20000 });
+	await expect(page.locator("[data-preview-overlay]")).toBeVisible();
+});
+
 async function waitForInitialProject(page: Page) {
 	await expect(page.locator("html")).toHaveAttribute("data-project-creates", "1", {
 		timeout: 20000,
@@ -91,7 +138,7 @@ test("Home retains the loaded library while saving and returns to the main libra
 		delete document.documentElement.dataset.savePending;
 	});
 	await page.getByRole("button", { name: "Home", exact: true }).click();
-	await expect(home.getByRole("button", { name: "Search projects" })).toBeVisible();
+	await expect(home.getByRole("textbox", { name: "Search projects" })).toBeVisible();
 	await expect(page.locator("html")).toHaveAttribute("data-save-pending", "true");
 	await page.evaluate(() => window.dispatchEvent(new Event("test-release-save")));
 	await expect(home.getByLabel("Loading projects")).toHaveCount(0);
@@ -108,7 +155,7 @@ test("home dashboard searches, sorts, opens projects and returns to the editor",
 				name: "Launch video",
 				updatedAt: 1758000000000,
 				thumbnailPath: null,
-				isCurrent: true,
+				isCurrent: false,
 				isInProjectsDirectory: true,
 			},
 			{
@@ -139,6 +186,17 @@ test("home dashboard searches, sorts, opens projects and returns to the editor",
 		};
 		window.electronAPI.openProjectFileAtPath = async (path) => {
 			document.documentElement.dataset.openedProject = path;
+			if (path === "/projects/launch.recordly")
+				return {
+					success: true,
+					path,
+					project: {
+						version: 2,
+						projectId: "launch",
+						videoPath: `${location.origin}/tests/ui/fixtures/preview.mp4`,
+						editor: {},
+					},
+				};
 			return { success: false, canceled: true };
 		};
 	});
@@ -146,25 +204,97 @@ test("home dashboard searches, sorts, opens projects and returns to the editor",
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 	await expect(home).toBeVisible();
-	const cards = home.getByRole("list", { name: "Your projects" }).locator("li > button");
+	const grid = home.getByRole("list", { name: "Your projects" });
+	const cards = grid.locator("li:not([data-record-new-tile]) > button");
 	await expect(cards).toHaveCount(3);
+	await expect(
+		grid.getByRole("listitem").first().getByRole("button", { name: "Record new" }),
+	).toBeVisible();
+	const tilePreview = await grid
+		.locator("[data-record-new-tile] button > span")
+		.first()
+		.boundingBox();
+	const projectPreview = await cards.first().boundingBox();
+	expect(tilePreview?.width).toBeCloseTo(projectPreview!.width, 0);
+	expect(tilePreview?.height).toBeCloseTo(projectPreview!.height, 0);
 	await expect(cards.first()).toHaveAccessibleName("App walkthrough");
+	const card = cards.first();
+	const options = home.getByRole("button", {
+		name: "Options for App walkthrough",
+		exact: true,
+	});
+	const projectMenu = page.getByRole("menu", {
+		name: "Options for App walkthrough",
+		exact: true,
+	});
+	const firstAction = projectMenu.getByRole("menuitem", { name: "Open project" });
+	await card.click({ button: "right" });
+	await expect(projectMenu.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+	await expect(firstAction).toBeFocused();
+	await expect(firstAction).toHaveCSS("outline-style", "none");
+	await page.keyboard.press("Escape");
+	await expect(projectMenu).toBeHidden();
+	await expect(card).toBeFocused();
+	await expect(card).toHaveCSS("outline-style", "none");
+	await expect(card).toHaveCSS("--tw-ring-color", "transparent");
+	await page.keyboard.press("Tab");
+	await page.keyboard.press("Shift+Tab");
+	await expect(card).toBeFocused();
+	await expect(card).not.toHaveCSS("--tw-ring-color", "transparent");
+	// A pointer context-menu event can arrive after the window focus changes,
+	// without a preceding pointerdown in this renderer.
+	await card.evaluate((element) => {
+		const { x, y } = element.getBoundingClientRect();
+		element.dispatchEvent(
+			new MouseEvent("contextmenu", {
+				bubbles: true,
+				cancelable: true,
+				button: 2,
+				clientX: x + 8,
+				clientY: y + 8,
+			}),
+		);
+	});
+	await expect(firstAction).toBeFocused();
+	await expect(firstAction).toHaveCSS("outline-style", "none");
+	await expect(firstAction).toHaveCSS("--tw-ring-color", "transparent");
+	await page.keyboard.press("ArrowDown");
+	await expect(projectMenu.getByRole("menuitem", { name: "Rename" })).toBeFocused();
+	await expect(projectMenu.getByRole("menuitem", { name: "Rename" })).not.toHaveCSS(
+		"--tw-ring-color",
+		"transparent",
+	);
+	await page.keyboard.press("Escape");
+	await expect(projectMenu).toBeHidden();
+	await expect(card).toBeFocused();
+	await expect(card).toHaveCSS("--tw-ring-color", "transparent");
+	await page.keyboard.press("Shift+F10");
+	await expect(projectMenu.getByRole("menuitem", { name: "Show in folder" })).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(projectMenu).toBeHidden();
+	await expect(card).toBeFocused();
+	await expect(card).not.toHaveCSS("--tw-ring-color", "transparent");
+	await options.click();
+	await expect(projectMenu.getByRole("menuitem", { name: "Open project" })).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(projectMenu).toBeHidden();
 	await home.getByRole("button", { name: "Library options", exact: true }).click();
-	await home.getByRole("button", { name: "Sort projects" }).click();
+	const sortProjects = home.getByRole("button", { name: "Sort projects" });
+	await sortProjects.click();
 	await page.getByRole("menuitemradio", { name: "Name", exact: true }).click();
+	await expect(sortProjects).toBeFocused();
 	await expect(cards.nth(1)).toHaveAccessibleName("Getting started");
 	const normalCardWidth = (await cards.first().boundingBox())!.width;
-	await expect(home.getByRole("textbox", { name: "Search projects" })).toHaveCount(0);
+	await expect(home.getByRole("textbox", { name: "Search projects" })).toBeVisible();
 	await page.keyboard.press("ControlOrMeta+f");
 	const search = home.getByRole("textbox", { name: "Search projects" });
 	await expect(search).toBeFocused();
 	await search.fill("missing");
 	await search.press("Escape");
 	await expect(home).toBeVisible();
-	await expect(search).toHaveCount(0);
+	await expect(search).toHaveValue("");
 	await expect(cards).toHaveCount(3);
-	await expect(home.getByRole("button", { name: "Search projects" })).toBeFocused();
-	await home.getByRole("button", { name: "Search projects", exact: true }).click();
+	await expect(search).toBeFocused();
 	await home.getByRole("textbox", { name: "Search projects" }).fill("launch");
 	await expect(cards).toHaveCount(1);
 	expect(Math.abs((await cards.first().boundingBox())!.width - normalCardWidth)).toBeLessThan(1);
@@ -216,10 +346,7 @@ test("home dashboard searches, sorts, opens projects and returns to the editor",
 	await openDashboardSettings(page, home);
 	await expect(home.getByRole("region", { name: "Dashboard settings" })).toBeVisible();
 	await home.getByRole("button", { name: "Home", exact: true }).click();
-	await home
-		.getByRole("complementary", { name: "Library navigation" })
-		.getByRole("button", { name: "Record new", exact: true })
-		.click();
+	await grid.getByRole("button", { name: "Record new", exact: true }).click();
 	await expect(page.locator("html")).toHaveAttribute("data-hud-opened", "true");
 	await home.getByRole("button", { name: "Library options", exact: true }).click();
 	await home.getByRole("button", { name: "Select projects" }).click();
@@ -242,13 +369,16 @@ test("home dashboard searches, sorts, opens projects and returns to the editor",
 	});
 	await page.evaluate(() => document.documentElement.classList.remove("dark"));
 	await page.setViewportSize({ width: 800, height: 800 });
+	const libraryOptions = home.getByRole("button", { name: "Library options", exact: true });
+	if ((await libraryOptions.getAttribute("aria-expanded")) === "false")
+		await libraryOptions.click();
 	await expect(home.getByRole("button", { name: "Import", exact: true })).toBeInViewport();
 	await page.screenshot({
 		path: "test-results/project-dashboard-compact.png",
 		animations: "disabled",
 	});
 	await home.getByRole("button", { name: "Launch video", exact: true }).click();
-	await expect(home).not.toBeVisible();
+	await expect(home).not.toBeVisible({ timeout: 20000 });
 	await expect(page.getByRole("button", { name: "Rename project" })).toBeVisible();
 	await expect(page.getByRole("button", { name: "Record new", exact: true })).toHaveCount(0);
 });
@@ -258,16 +388,9 @@ test("home dashboard explains an empty library", async ({ page }) => {
 	await page.goto("/?windowType=editor");
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	await expect(page.getByText("No projects yet", { exact: true })).toBeVisible();
-	await expect(page.getByRole("button", { name: "Record new", exact: true })).toHaveCount(1);
-	await page.getByRole("button", { name: "Record your first video", exact: true }).click();
-	await expect(page.locator("html")).toHaveAttribute("data-hud-opened", "true");
-	await page.evaluate(() => {
-		delete document.documentElement.dataset.hudOpened;
-	});
-	await page
-		.getByRole("complementary", { name: "Library navigation" })
-		.getByRole("button", { name: "Record new", exact: true })
-		.click();
+	const tile = page.getByRole("button", { name: "Record new", exact: true });
+	await expect(tile).toHaveCount(1);
+	await tile.press("Space");
 	await expect(page.locator("html")).toHaveAttribute("data-hud-opened", "true");
 	await page.screenshot({ path: "test-results/dashboard-empty.png", animations: "disabled" });
 	const resume = page.getByRole("button", { name: "Resume Untitled Project", exact: true });
@@ -512,7 +635,10 @@ test("dashboard supports creation sort, independent folders, shared settings and
 	await home.getByRole("button", { name: "Sort projects" }).click();
 	await page.getByRole("menuitemradio", { name: "Last created", exact: true }).click();
 	await expect(
-		home.getByRole("list", { name: "Your projects" }).locator("li > button").first(),
+		home
+			.getByRole("list", { name: "Your projects" })
+			.locator("li:not([data-record-new-tile]) > button")
+			.first(),
 	).toHaveAccessibleName("Newer");
 	await home.getByRole("button", { name: "Add folder to Old" }).click();
 	await page.getByRole("menuitem", { name: "Personal", exact: true }).click();
@@ -654,7 +780,8 @@ test("project hover plays a muted five-second preview and stops on exit", async 
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const card = page.getByRole("button", { name: "Hover preview", exact: true });
 	await expect(card).toBeVisible({ timeout: 15000 });
-	await expect(card.locator("[data-thumbnail-duration]")).toHaveText("0:06");
+	const details = card.locator("..").locator("[data-project-details]");
+	await expect(details.locator("[data-thumbnail-duration]")).toHaveText("6s");
 	await expect(page.locator("html")).toHaveAttribute("data-preview-requests", "1");
 	const cardBounds = (await card.boundingBox())!;
 	await card.hover();
@@ -662,7 +789,6 @@ test("project hover plays a muted five-second preview and stops on exit", async 
 	expect(Math.abs((await card.boundingBox())!.width - cardBounds.width)).toBeLessThan(1);
 	const preview = page.locator("[data-project-hover-preview]");
 	await expect(preview).toBeVisible();
-	await expect(card.locator("[data-thumbnail-duration]")).toBeVisible();
 	await expect
 		.poll(() =>
 			preview
@@ -715,7 +841,7 @@ test("Home opens normally without a current recording", async ({ page }) => {
 	await expect(home).toBeVisible({ timeout: 30000 });
 	await expect(home.getByRole("button", { name: /^Resume / })).toHaveCount(0);
 	await page.keyboard.press("Escape");
-	await home.getByRole("button", { name: "Search projects" }).click();
+	await home.getByRole("textbox", { name: "Search projects" }).click();
 	await expect(home.getByRole("textbox", { name: "Search projects" })).toBeFocused();
 	await expect(page.locator("html")).toHaveAttribute("data-library-reads", "1");
 	await expect(page.locator(".editor-preview-frame")).toHaveCount(0);
@@ -725,8 +851,10 @@ test("Home opens normally without a current recording", async ({ page }) => {
 });
 
 test("folder actions stay inside narrow project cards without clipping", async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: "reduce" });
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.getEditorStartupView = () => "home";
 		const entries = Array.from({ length: 4 }, (_, index) => ({
 			path: `/projects/card-${index}.recordly`,
 			name: `Project ${index + 1}`,
@@ -742,26 +870,36 @@ test("folder actions stay inside narrow project cards without clipping", async (
 					id: "one",
 					name: "A very long folder name",
 					color: "#123abc",
-					paths: entries.map((entry) => entry.path),
+					paths: entries.slice(0, 3).map((entry) => entry.path),
 				},
 				{
 					id: "two",
 					name: "Work",
 					color: "#123abc",
-					paths: entries.map((entry) => entry.path),
+					paths: entries.slice(0, 3).map((entry) => entry.path),
 				},
 			]),
 		);
 		window.electronAPI.listProjectFiles = async () => ({ success: true, entries });
 	});
-	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Home", exact: true }).click();
+	await page.goto("/?windowType=editor&startupView=home");
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
-	const card = home.getByRole("list", { name: "Your projects" }).locator("li").first();
+	await expect(home).toBeVisible({ timeout: 30000 });
+	const card = home
+		.getByRole("list", { name: "Your projects" })
+		.getByRole("listitem")
+		.filter({
+			has: page.getByRole("button", { name: "Project 1", exact: true }),
+		});
 	const add = card.getByRole("button", { name: "Add folder to Project 1", exact: true });
+	await card.getByRole("button", { name: "Project 1", exact: true }).hover();
+	await expect(card.locator("[data-project-details]")).toHaveCSS("opacity", "1");
+	await expect(add).toHaveCSS("opacity", "1");
+	await expect(
+		home.getByRole("button", { name: "Add folder to Project 4", exact: true }),
+	).toBeVisible();
 	for (const width of [800, 1280, 1440]) {
 		await page.setViewportSize({ width, height: 1000 });
-		await card.hover();
 		const folderFits = await card
 			.getByRole("button", {
 				name: "Remove Project 1 from A very long folder name",
@@ -779,10 +917,10 @@ test("folder actions stay inside narrow project cards without clipping", async (
 		expect(folderFits).toBe(true);
 		const bounds = await add.evaluate((element) => {
 			const button = element.getBoundingClientRect();
-			const caption = element.closest("[data-project-caption]")!.getBoundingClientRect();
+			const thumbnail = element.closest("li")!.firstElementChild!.getBoundingClientRect();
 			const hit = document.elementFromPoint(button.right - 3, button.top + button.height / 2);
 			return {
-				inside: button.left >= caption.left && button.right <= caption.right + 1,
+				inside: button.left >= thumbnail.left && button.right <= thumbnail.right + 1,
 				fullWidth: element.scrollWidth <= element.clientWidth + 1,
 				reachable: hit !== null && element.contains(hit),
 			};
@@ -792,17 +930,41 @@ test("folder actions stay inside narrow project cards without clipping", async (
 	await card.evaluate((element) => {
 		element.style.width = "600px";
 	});
-	await expect(
-		card.getByRole("button", { name: "Remove Project 1 from Work", exact: true }),
-	).toBeVisible();
+	const workChip = card.getByRole("button", { name: "Remove Project 1 from Work", exact: true });
+	await expect(workChip).toBeVisible();
 	await expect(card.locator('[aria-label="1 more folders: Work"]')).toHaveCount(0);
+	const alignment = await add.evaluate((element) => {
+		const plus = element.getBoundingClientRect();
+		const group = element.parentElement!;
+		const details = group.parentElement!;
+		const row = details.getBoundingClientRect();
+		const date = details.firstElementChild!.getBoundingClientRect();
+		const lastChip = group
+			.querySelector('button[aria-label="Remove Project 1 from Work"]')!
+			.getBoundingClientRect();
+		return {
+			centerOffset: Math.abs((date.left + plus.right) / 2 - (row.left + row.right) / 2),
+			chipGap: plus.left - lastChip.right,
+			verticalOffset: Math.abs(plus.top - lastChip.top),
+		};
+	});
+	expect(alignment.centerOffset).toBeLessThan(1);
+	expect(alignment.chipGap).toBeGreaterThanOrEqual(0);
+	expect(alignment.chipGap).toBeLessThanOrEqual(8);
+	expect(alignment.verticalOffset).toBeLessThan(1);
 	await card.evaluate((element) => {
-		element.style.width = "340px";
+		element.style.width = "205px";
 	});
 	await expect(card.locator('[aria-label="1 more folders: Work"]')).toBeVisible();
-	await add.click();
+	await add.focus();
+	await page.keyboard.press("Enter");
 	await expect(page.getByRole("menuitem", { name: "Work", exact: true })).toBeVisible();
 	await page.keyboard.press("Escape");
+	await expect(add).toBeFocused();
+	await card.evaluate((element) => {
+		element.style.width = "600px";
+	});
+	await expect(workChip).toBeVisible();
 	await page.screenshot({ path: "test-results/folder-actions.png", animations: "disabled" });
 });
 
@@ -826,13 +988,23 @@ test("sidebar cards, separate Import, and shortcut settings use the dashboard fl
 	await expect(settingsButton).toHaveCount(1);
 	await expect(settingsButton).toBeVisible();
 	const importButton = home.getByRole("button", { name: "Import", exact: true });
+	const listView = home.getByRole("button", { name: "List view", exact: true });
+	const gridView = home.getByRole("button", { name: "Grid view", exact: true });
+	const libraryOptions = home.getByRole("button", { name: "Library options", exact: true });
+	await expect(importButton).toBeVisible();
 	await expect(home.getByRole("button", { name: "All", exact: true })).toHaveCount(0);
-	await home.getByRole("button", { name: "Library options", exact: true }).click();
+	await libraryOptions.click();
+	await expect(importButton).toBeVisible();
+	await expect(gridView).toHaveCount(0);
+	await expect(listView).toHaveCount(0);
 	const all = home.getByRole("button", { name: "All", exact: true });
-	expect((await importButton.boundingBox())!.y - (await all.boundingBox())!.y).toBeLessThan(0);
+	await expect(home.locator("[data-sort-direction]").locator("button")).toHaveCount(0);
+	await expect(all).toBeVisible();
 	expect(await all.evaluate((element) => element.parentElement!.textContent)).not.toContain(
 		"Import",
 	);
+	await libraryOptions.click();
+	await expect(importButton).toBeVisible();
 	await openDashboardSettings(page, home);
 	await home.getByRole("tab", { name: "Shortcuts", exact: true }).click();
 	const shortcuts = home.getByRole("tabpanel", { name: /^Shortcuts settings/ });
@@ -877,7 +1049,7 @@ test("empty filtered libraries do not prompt for a first recording", async ({ pa
 	});
 	await page.goto("/?windowType=editor");
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
-	const first = home.getByRole("button", { name: "Record your first video", exact: true });
+	const first = home.getByRole("button", { name: "Record new", exact: true });
 	await expect(first).toBeVisible();
 	await home.getByRole("button", { name: "Library options", exact: true }).click();
 	await home.getByRole("button", { name: "Last 7 days", exact: true }).click();
@@ -971,7 +1143,7 @@ for (const stale of [false, true]) {
 	});
 }
 
-test("projects use four columns on wide windows and adapt below 1440px", async ({ page }) => {
+test("the recording tile follows the responsive project grid", async ({ page }) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.listProjectFiles = async () => ({
@@ -990,11 +1162,12 @@ test("projects use four columns on wide windows and adapt below 1440px", async (
 	await page.goto("/?windowType=editor");
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const grid = page.getByRole("list", { name: "Your projects" });
-	await expect(grid.locator(":scope > li")).toHaveCount(8);
+	await expect(grid.getByRole("listitem")).toHaveCount(9);
 	for (const [width, columns] of [
 		[1440, 4],
 		[1920, 4],
-		[1366, 3],
+		[1200, 3],
+		[800, 2],
 	] as const) {
 		await page.setViewportSize({ width, height: 1000 });
 		await expect

@@ -364,7 +364,11 @@ it("clears a click-effect choice to none and forwards a selected effect", () => 
 			Children.map(choices.children, (child) =>
 				isValidElement<{ value: string }>(child) ? child.props.value : null,
 			),
-		).toEqual(["ripple", "water-ripple", "burst"]);
+		).toEqual(["none", "ripple", "water-ripple", "burst"]);
+		expect(choices.value).toBe("none");
+		choices.onValueChange?.("none");
+		expect(onApply).toHaveBeenCalledWith("none");
+		onApply.mockClear();
 		expect(choices.allowDeselect).toBe(true);
 		choices.onValueChange?.("");
 		expect(onApply).toHaveBeenCalledWith("none");

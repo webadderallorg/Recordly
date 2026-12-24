@@ -15,6 +15,7 @@ type Handlers = Pick<
 	| "onEditAutoCaption"
 	| "onSelectAnnotation"
 	| "onAnnotationPositionChange"
+	| "onAnnotationBoundsChange"
 	| "onAnnotationSizeChange"
 	| "onAnnotationContentChange"
 	| "onAnnotationDelete"

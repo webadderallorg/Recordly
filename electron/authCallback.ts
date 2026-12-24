@@ -211,7 +211,9 @@ export function createAuthCallbackController({
 	}
 
 	function routeStartup(rawArg: string | null): Promise<FlowRelayResult> {
-		if (!relay) return rawArg ? route(rawArg) : Promise.resolve("invalid");
+		// On macOS open-url may already have queued a legacy callback before ready.
+		if (!relay)
+			return rawArg ? route(rawArg) : Promise.resolve(pendingUrl ? "local" : "invalid");
 		if (startupRouting) return startupRouting;
 		if (rawArg && !queueStartup(rawArg)) startupDropped = true;
 		startupRouting = (async (): Promise<FlowRelayResult> => {

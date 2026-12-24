@@ -360,6 +360,8 @@
 		"video": "Video",
 		"web": "Web",
 		"savedWallpapers": "Saved",
+		"showMore": "Show more backgrounds",
+		"showFewer": "Show fewer backgrounds",
 		"favoriteWallpaper": "Favorite {{name}}",
 		"savedWallpapersEmpty": "Favorite a wallpaper to find it here.",
 		"wallpaperSignIn": "Sign in to search for backgrounds",

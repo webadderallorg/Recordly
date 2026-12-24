@@ -324,9 +324,10 @@ it.each([
 	primary(tree)?.onPress();
 	expect(state.startBilling).toHaveBeenCalledWith("checkout", "monthly");
 	state.billing.officialRelease = false;
-	expect(findPlans(SplitPricingModal({ onSignIn: vi.fn() }))).toBeUndefined();
-	vi.stubEnv("VITE_DESKTOP_PRICE_PREVIEW", "true");
 	try {
+		vi.stubEnv("DEV", false);
+		expect(findPlans(SplitPricingModal({ onSignIn: vi.fn() }))).toBeUndefined();
+		vi.stubEnv("VITE_DESKTOP_PRICE_PREVIEW", "true");
 		expect(findPlans(SplitPricingModal({ onSignIn: vi.fn() }))).toMatchObject({
 			previewOnly: true,
 			licenseCents: licensePreviewUsdCents ?? 6900,
@@ -336,6 +337,42 @@ it.each([
 	} finally {
 		vi.unstubAllEnvs();
 	}
+});
+
+it("keeps verified Cloud checkout available in dev while Desktop is preview-only", () => {
+	state.billing.officialRelease = false;
+	checkoutReady([price, yearly]);
+	state.billing.catalog = {
+		prices: [price, yearly],
+		limits: { plusMaxRecordingBytes: 1e10 },
+		licensePreviewUsdCents: 7200,
+	};
+	const tree = SplitPricingModal({ onSignIn: vi.fn() });
+	expect(findPlans(tree)).toMatchObject({
+		previewOnly: true,
+		onPurchase: undefined,
+		onRetryDesktop: undefined,
+	});
+	primary(tree)?.onPress();
+	expect(state.startBilling).toHaveBeenCalledWith("checkout", "monthly");
+});
+
+it("shows the public fallback prices in dev without authorizing Cloud or Desktop checkout", () => {
+	state.billing.officialRelease = false;
+	checkoutReady([price, yearly]);
+	state.billing.catalog = null;
+	state.billing.previewCatalog = {
+		prices: [price, yearly],
+		limits: { plusMaxRecordingBytes: 1e10 },
+		licensePreviewUsdCents: 6900,
+	};
+	const tree = SplitPricingModal({ onSignIn: vi.fn() });
+	expect(findPlans(tree)).toMatchObject({ prices: [price, yearly], onPurchase: undefined });
+	const action = primary(tree);
+	expect(action?.children).toBe("Retry loading pricing");
+	action?.onPress();
+	expect(state.refresh).toHaveBeenCalledOnce();
+	expect(state.startBilling).not.toHaveBeenCalled();
 });
 
 it("keeps Plus pricing identical and only enables the one-time offer for verified treatment accounts", () => {

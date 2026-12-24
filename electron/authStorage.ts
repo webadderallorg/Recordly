@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { statSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -22,7 +23,7 @@ const CONSENT_RETRY_KEY =
 const AUTH_KEY =
 	/^sb-[a-z0-9-]{1,100}-auth-token(?:-code-verifier|-user|-flows-code-verifier|-flow-[A-Za-z0-9_-]{8,64}-code-verifier|-signup-consent-[A-Za-z0-9_-]{43}|-signup-consent-retry:[A-Za-z0-9_-]{1,128}|-completed-callback)?$/;
 type AuthEntries = Record<string, string>;
-type AuthEncoding = "safe-storage" | "saved-sign-in";
+type AuthEncoding = "safe-storage" | "async-safe-storage" | "saved-sign-in";
 export type AuthFlowStorageHooks = {
 	prepareSet: (
 		event: IpcMainInvokeEvent,
@@ -153,9 +154,31 @@ function prefersNamedKeychain(): boolean {
  * the user can grant access on a later attempt.
  */
 class UnreadableAuthStoreError extends Error {
-	constructor(readonly permanent: boolean) {
-		super(SAVED_SIGN_IN_LOCKED);
+	constructor(
+		readonly permanent: boolean,
+		stage: string,
+	) {
+		super(`[auth-store:${stage}] ${SAVED_SIGN_IN_LOCKED}`);
 	}
+}
+
+// macOS validates the on-disk executable during Keychain access. An external
+// update can replace it even while this process still has the old image mapped.
+function runtimeIdentity() {
+	try {
+		const { dev, ino } = statSync(process.execPath, { bigint: true });
+		return { dev, ino };
+	} catch {
+		return undefined;
+	}
+}
+const launchBinary = runtimeIdentity();
+
+function checkMacRuntime() {
+	if (process.platform !== "darwin") return;
+	const current = runtimeIdentity();
+	if (!current || current.ino !== launchBinary?.ino || current.dev !== launchBinary.dev)
+		throw new UnreadableAuthStoreError(false, "runtime-replaced");
 }
 
 type LoadedAuthStore = {
@@ -172,8 +195,9 @@ function emptyStore(): LoadedAuthStore {
 	};
 }
 
-async function load(): Promise<LoadedAuthStore> {
-	let stage: "read" | "decrypt" | "parse" | "validate" = "read";
+async function load(verifyKeychain = false): Promise<LoadedAuthStore> {
+	checkMacRuntime();
+	let stage: "read" | "keyring" | "decrypt" | "parse" | "validate" = "read";
 	try {
 		const filePath = storagePath();
 		const stat = await fs.stat(filePath);
@@ -181,22 +205,40 @@ async function load(): Promise<LoadedAuthStore> {
 			throw new Error("Authentication storage is too large.");
 		const encrypted = await fs.readFile(filePath);
 		const named = isSavedSignInCiphertext(encrypted);
+		stage = "keyring";
 		if (!named && !encryptionAvailable())
 			throw new Error("Secure authentication storage is unavailable.");
 		stage = "decrypt";
-		const plaintext = named ? openSavedSignIn(encrypted) : safeStorage.decryptString(encrypted);
+		let encoding: AuthEncoding = named ? "saved-sign-in" : "safe-storage";
+		let plaintext: string;
+		if (named) {
+			plaintext = openSavedSignIn(encrypted, verifyKeychain);
+		} else {
+			try {
+				plaintext = safeStorage.decryptString(encrypted);
+			} catch (error) {
+				// A long-lived dev process may fail to unlock a valid store. Electron's
+				// async encryptor initializes separately and can read the same Mac format.
+				if (
+					process.platform !== "darwin" ||
+					app.isPackaged ||
+					!(await safeStorage.isAsyncEncryptionAvailable())
+				)
+					throw error;
+				plaintext = (await safeStorage.decryptStringAsync(encrypted)).result;
+				encoding = "async-safe-storage";
+			}
+		}
 		stage = "parse";
 		const payload = JSON.parse(plaintext);
 		stage = "validate";
 		if (payload.version !== 1) throw new Error("Unsupported authentication storage version.");
 		const entries = validateEntries(payload.entries);
-		let encoding: AuthEncoding = named ? "saved-sign-in" : "safe-storage";
 		if (!named && prefersNamedKeychain() && !migrationAttempted) {
 			migrationAttempted = true;
 			try {
 				const migrated = sealSavedSignIn(plaintext);
-				if (openSavedSignIn(migrated, true) !== plaintext)
-					throw new Error("Saved sign-in verification failed.");
+				verifySavedSignIn(migrated, plaintext);
 				// All callers hold the cross-process transaction lock. The old
 				// file remains readable until the verified replacement is durable.
 				await writeEncryptedStore(migrated);
@@ -208,10 +250,11 @@ async function load(): Promise<LoadedAuthStore> {
 		}
 		return { entries, persisted: true, encoding };
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+		if (stage !== "read" || (error as NodeJS.ErrnoException).code !== "ENOENT") {
 			// Keep an unreadable store intact; never replace it with an empty session.
 			throw new UnreadableAuthStoreError(
 				process.platform !== "darwin" && (stage === "decrypt" || stage === "parse"),
+				stage,
 			);
 		}
 		return emptyStore();
@@ -243,9 +286,24 @@ async function loadForWrite(): Promise<LoadedAuthStore> {
  * as signed out, without touching the file, so the sign-in form appears and the
  * next sign-in write can recover it through `loadForWrite`.
  */
-async function loadForRead(): Promise<LoadedAuthStore> {
+async function loadForRead(
+	forSignIn = false,
+	requirePersistentStore = false,
+): Promise<LoadedAuthStore> {
 	try {
-		return await load();
+		const store = await load(forSignIn);
+		// Legacy flows can keep a first sign-in in memory. Existing stores
+		// must always unlock, regardless of whether callback routing is enabled.
+		if (forSignIn && requirePersistentStore && !store.persisted && prefersNamedKeychain()) {
+			// First-time email sign-in has no verifier write to exercise Keychain
+			// before the server consumes the code. Leave the session file absent.
+			try {
+				verifySavedSignIn(sealSavedSignIn("probe"), "probe");
+			} catch {
+				throw new UnreadableAuthStoreError(false, "keyring");
+			}
+		}
+		return store;
 	} catch (error) {
 		if (!isRecoverable(error)) throw error;
 		return emptyStore();
@@ -258,9 +316,48 @@ function isRecoverable(error: unknown): boolean {
 	);
 }
 
+function verifySavedSignIn(encrypted: Buffer, plaintext: string, fresh = true) {
+	try {
+		if (openSavedSignIn(encrypted, fresh) === plaintext) return;
+	} catch {
+		// Only expose the failure stage, never the native error or payload.
+	}
+	throw new UnreadableAuthStoreError(false, "verify");
+}
+
 class AuthEncryptionUnavailableError extends Error {}
 
-async function save(next: AuthEntries, encoding: AuthEncoding): Promise<void> {
+// This only identifies rotation of an existing session. Token validation and
+// authorization remain with Supabase. Unknown formats require a fresh key.
+function sameSession(previous: string, next: string): boolean {
+	function claims(value: string) {
+		const token = JSON.parse(value)?.access_token;
+		if (typeof token !== "string") return null;
+		const parts = token.split(".");
+		if (parts.length !== 3) return null;
+		return JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+	}
+	try {
+		const before = claims(previous);
+		const after = claims(next);
+		return (
+			typeof before?.session_id === "string" &&
+			before.session_id.length > 0 &&
+			before.session_id === after?.session_id &&
+			typeof before.sub === "string" &&
+			before.sub.length > 0 &&
+			before.sub === after.sub
+		);
+	} catch {
+		return false;
+	}
+}
+
+async function save(
+	next: AuthEntries,
+	encoding: AuthEncoding,
+	verification: "fresh" | "authenticated" = "fresh",
+): Promise<void> {
 	const validated = validateEntries(next);
 	const plaintext = JSON.stringify({ version: 1, entries: validated });
 	let encrypted: Buffer;
@@ -270,12 +367,22 @@ async function save(next: AuthEntries, encoding: AuthEncoding): Promise<void> {
 		} catch {
 			throw new AuthEncryptionUnavailableError("Saved sign-in Keychain item is unavailable.");
 		}
+		// New credentials require a fresh lookup. Logout and rotation can
+		// reuse the key that authenticated the file in this transaction:
+		// discarding a rotated token could leave only a revoked token on disk.
+		verifySavedSignIn(encrypted, plaintext, verification === "fresh");
 	} else {
 		if (!encryptionAvailable())
 			throw new AuthEncryptionUnavailableError(
 				"Secure authentication storage is unavailable.",
 			);
-		encrypted = safeStorage.encryptString(plaintext);
+		if (encoding === "async-safe-storage") {
+			encrypted = await safeStorage.encryptStringAsync(plaintext);
+			if ((await safeStorage.decryptStringAsync(encrypted)).result !== plaintext)
+				throw new UnreadableAuthStoreError(false, "verify");
+		} else {
+			encrypted = safeStorage.encryptString(plaintext);
+		}
 	}
 	await writeEncryptedStore(encrypted);
 }
@@ -294,6 +401,7 @@ async function writeEncryptedStore(encrypted: Buffer): Promise<void> {
 		} finally {
 			await file.close();
 		}
+		checkMacRuntime();
 		await fs.rename(temporary, filePath);
 	} finally {
 		await fs.rm(temporary, { force: true }).catch(() => {
@@ -347,13 +455,18 @@ export function registerAuthStorageHandlers(
 			}),
 		);
 	});
-	ipcMain.handle("auth-storage:get", (event, key: unknown) => {
+	ipcMain.handle("auth-storage:get", (event, key: unknown, forSignIn?: boolean) => {
 		assertTrustedRenderer(event);
 		assertKey(key);
 		return serialize(async () =>
 			completedCallback?.key === key
 				? completedCallback.fingerprint
-				: transaction(async () => readStoredValue((await loadForRead()).entries, key)),
+				: transaction(async () =>
+						readStoredValue(
+							(await loadForRead(forSignIn === true, Boolean(flowHooks))).entries,
+							key,
+						),
+					),
 		);
 	});
 	ipcMain.handle("auth-storage:set", (event, key: unknown, value: unknown) => {
@@ -398,7 +511,12 @@ export function registerAuthStorageHandlers(
 					for (const expired of retries.slice(0, -MAX_CONSENT_RETRIES))
 						delete next[expired];
 					try {
-						await save(next, current.encoding);
+						const rotating =
+							current.encoding === "saved-sign-in" &&
+							key.endsWith("-auth-token") &&
+							current.entries[key] &&
+							sameSession(current.entries[key], validated[key]);
+						await save(next, current.encoding, rotating ? "authenticated" : "fresh");
 					} catch (error) {
 						// Let the renderer use temporary sign-in only if there is no store to unlock.
 						if (
@@ -427,7 +545,7 @@ export function registerAuthStorageHandlers(
 				const { entries, encoding } = await loadForRead();
 				if (key in entries) {
 					delete entries[key];
-					await save(entries, encoding);
+					await save(entries, encoding, "authenticated");
 				}
 				if (completedCallback?.key === key) completedCallback = undefined;
 			});

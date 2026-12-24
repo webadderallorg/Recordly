@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SUPPORTED_LOCALES } from "@/i18n/config";
 import { formatCloudBytes, formatPrice } from "./formatBillingValues";
 
@@ -62,6 +62,9 @@ describe("billing locale formatting", () => {
 });
 
 describe.each(SUPPORTED_LOCALES)("billing UI in %s", (locale) => {
+	beforeEach(() => vi.stubEnv("DEV", false));
+	afterEach(() => vi.unstubAllEnvs());
+
 	it("renders translated legal consent with working links and no leaked placeholders", () => {
 		active.locale = locale;
 		active.messages = JSON.parse(

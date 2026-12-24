@@ -338,6 +338,8 @@
 		"video": "Video",
 		"web": "Web",
 		"savedWallpapers": "Salvati",
+		"showMore": "Mostra più sfondi",
+		"showFewer": "Mostra meno sfondi",
 		"favoriteWallpaper": "Aggiungi {{name}} ai preferiti",
 		"savedWallpapersEmpty": "Aggiungi uno sfondo ai preferiti per ritrovarlo qui.",
 		"wallpaperSignIn": "Accedi per cercare sfondi",

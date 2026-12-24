@@ -338,6 +338,8 @@
 		"video": "视频",
 		"web": "网络",
 		"savedWallpapers": "已收藏",
+		"showMore": "显示更多背景",
+		"showFewer": "显示更少背景",
 		"favoriteWallpaper": "收藏{{name}}",
 		"savedWallpapersEmpty": "收藏的壁纸会显示在这里。",
 		"wallpaperSignIn": "登录以搜索背景",

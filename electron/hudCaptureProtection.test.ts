@@ -8,7 +8,13 @@ import {
 	shouldProtectHudCapture,
 	supportsHudCaptureProtection,
 } from "../src/lib/hudCaptureProtection";
-import { getHudOverlayWindowBounds, shouldExpandHudOverlayFallback } from "./hudOverlayBounds";
+import {
+	getHudOverlayWindowBounds,
+	getX11HudRecordingShape,
+	type HudOverlayRegion,
+	shouldExpandHudOverlayFallback,
+	X11_HUD_FULL_SHAPE,
+} from "./hudOverlayBounds";
 import { supportsX11HudWindowDrag } from "./hudOverlayWindowOptions";
 
 describe("HUD capture protection lifecycle", () => {
@@ -206,4 +212,33 @@ it.each([
 	handlers.get("hud-overlay-set-ignore-mouse")!({ sender }, true);
 	menu({ sender }, false);
 	expect(changes).toEqual(resize);
+});
+
+it("restores the whole X11 HUD when a recording ends instead of leaving an empty shape", () => {
+	const source = readFileSync(new URL("./windows.ts", import.meta.url), "utf8");
+	const setter = source.slice(
+		source.indexOf("function applyX11HudRecordingShape("),
+		source.indexOf('ipcMain.on("hud-overlay-set-popover-open"'),
+	);
+	const win = {
+		getContentBounds: () => ({ x: 0, y: 0, width: 860, height: 160 }),
+		setShape: vi.fn(),
+	};
+	const context = {
+		getX11HudRecordingShape,
+		X11_HUD_FULL_SHAPE,
+		hudOverlayRecordingActive: true,
+		x11HudRecordingShapeKey: "",
+	} as {
+		hudOverlayRecordingActive: boolean;
+		applyX11HudRecordingShape: (window: typeof win, regions?: HudOverlayRegion[]) => void;
+	};
+	runInNewContext(ts.transpileModule(setter, {}).outputText, context);
+
+	context.applyX11HudRecordingShape(win, [{ left: 312, top: 74, right: 548, bottom: 128 }]);
+	expect(win.setShape).toHaveBeenLastCalledWith([{ x: 304, y: 66, width: 252, height: 70 }]);
+
+	context.hudOverlayRecordingActive = false;
+	context.applyX11HudRecordingShape(win);
+	expect(win.setShape).toHaveBeenLastCalledWith([X11_HUD_FULL_SHAPE]);
 });

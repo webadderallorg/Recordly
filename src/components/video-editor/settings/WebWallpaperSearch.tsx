@@ -115,10 +115,7 @@ export function WebWallpaperSearch({
 	const searchLabel = tSettings("background.wallpaperSearchQuery", "Search Unsplash");
 
 	return (
-		<div
-			data-background-panel="web"
-			className="motion-enter flex min-h-0 min-w-0 flex-1 flex-col gap-2"
-		>
+		<div data-background-panel="web" className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
 			<form
 				className="relative min-w-0 shrink-0"
 				onSubmit={(event) => {

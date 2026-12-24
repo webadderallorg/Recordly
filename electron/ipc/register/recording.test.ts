@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 	acquire: vi.fn(() => true),
 	release: vi.fn(),
 	broadcast: vi.fn(),
+	getWindows: vi.fn(),
 	showCursor: vi.fn(),
 	stopTelemetry: vi.fn(),
 	startTelemetry: vi.fn(),
@@ -29,9 +30,7 @@ vi.mock("electron", () => ({
 		on: (channel: string, listener: (...args: unknown[]) => unknown) =>
 			mocks.listeners.set(channel, listener),
 	},
-	BrowserWindow: {
-		getAllWindows: () => [{ isDestroyed: () => false, webContents: { send: mocks.broadcast } }],
-	},
+	BrowserWindow: { getAllWindows: mocks.getWindows },
 	dialog: { showMessageBox: vi.fn() },
 	shell: { showItemInFolder: vi.fn(), openExternal: vi.fn() },
 }));
@@ -140,6 +139,10 @@ import { registerRecordingHandlers } from "./recording";
 const platform = process.platform;
 const invoke = (channel: string, ...args: unknown[]) => mocks.handlers.get(channel)!(...args);
 const sender = () => Object.assign(new EventEmitter(), { id: 42 });
+const openWindow = () => ({
+	isDestroyed: () => false,
+	webContents: { isDestroyed: () => false, send: mocks.broadcast },
+});
 
 describe("recording IPC composition", () => {
 	beforeEach(() => {
@@ -148,6 +151,7 @@ describe("recording IPC composition", () => {
 		mocks.listeners.clear();
 		mocks.trusted.mockReturnValue(true);
 		mocks.acquire.mockReturnValue(true);
+		mocks.getWindows.mockReturnValue([openWindow()]);
 		setSelectedSource(null);
 		setCurrentVideoPath(null);
 		setWindowsPendingVideoPath(null);
@@ -309,6 +313,29 @@ describe("recording IPC composition", () => {
 		});
 	});
 
+	it("announces a stopped recording when a closing window has already lost its contents", () => {
+		const closingSend = vi.fn(() => {
+			throw new TypeError("Object has been destroyed");
+		});
+		mocks.getWindows.mockReturnValue([
+			{
+				isDestroyed: () => false,
+				webContents: { isDestroyed: () => true, send: closingSend },
+			},
+			openWindow(),
+		]);
+		const onRecordingStateChange = vi.fn();
+		registerRecordingHandlers(onRecordingStateChange);
+
+		invoke("set-recording-state", { sender: sender() }, false);
+
+		expect(closingSend).not.toHaveBeenCalled();
+		expect(mocks.broadcast).toHaveBeenCalledWith("recording-state-changed", {
+			recording: false,
+			sourceName: "Screen",
+		});
+		expect(onRecordingStateChange).toHaveBeenCalledWith(false, "Screen");
+	});
 	it("skips Electron cursor telemetry polling while native Linux portal capture is active", () => {
 		const changed = vi.fn();
 		registerRecordingHandlers(changed);

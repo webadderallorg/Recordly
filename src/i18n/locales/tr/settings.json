@@ -356,6 +356,8 @@
 		"video": "Video",
 		"web": "Web",
 		"savedWallpapers": "Kaydedilenler",
+		"showMore": "Daha fazla arka plan göster",
+		"showFewer": "Daha az arka plan göster",
 		"favoriteWallpaper": "{{name}} duvar kâğıdını favorilere ekle",
 		"savedWallpapersEmpty": "Burada bulmak için bir duvar kâğıdını favorilerinize ekleyin.",
 		"wallpaperSignIn": "Arka plan aramak için oturum açın",

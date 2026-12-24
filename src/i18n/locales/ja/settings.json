@@ -356,6 +356,8 @@
 		"video": "動画",
 		"web": "ウェブ",
 		"savedWallpapers": "保存済み",
+		"showMore": "背景をもっと表示",
+		"showFewer": "背景の表示を減らす",
 		"favoriteWallpaper": "{{name}} をお気に入りに登録",
 		"savedWallpapersEmpty": "背景をお気に入りに登録すると、ここに表示されます。",
 		"wallpaperSignIn": "ログインして背景を検索",

@@ -348,7 +348,7 @@ export function AccountSettings({
 						variant="destructive-soft"
 						size="sm"
 						disabled={Boolean(busy)}
-						onClick={() => void run("signout", signOutRecordly)}
+						onClick={() => void run("signout", () => signOutRecordly("global"))}
 					>
 						{busy === "signout"
 							? t("editor.cloud.signingOut", "Signing out…")

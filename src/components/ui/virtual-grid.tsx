@@ -66,12 +66,13 @@ export function VirtualGrid<T>({
 	const probe = useRef<HTMLLIElement>(null);
 	const enabled = items.length > virtualizeAbove;
 	const [metrics, setMetrics] = useState({
+		layout: gridClassName,
 		tracks: [280, 280, 280, 280],
 		margin: 0,
 		rowGap: 40,
 		columnGap: 36,
 	});
-	const { tracks, margin, rowGap, columnGap } = metrics;
+	const { layout, tracks, margin, rowGap, columnGap } = metrics;
 	const columns = tracks.length;
 	const offsets = tracks.map((_, col) =>
 		tracks.slice(0, col).reduce((left, width) => left + width + columnGap, 0),
@@ -120,27 +121,29 @@ export function VirtualGrid<T>({
 	});
 	const virtualRows = virtual.getVirtualItems();
 	const anchorKey = useRef<string | undefined>(undefined);
-	const previousTracks = useRef(tracks);
+	const previousGeometry = useRef({ layout, tracks });
 	useLayoutEffect(() => {
 		const scroller = scrollRef.current;
 		if (!scroller || !enabled) return;
-		if (previousTracks.current !== tracks) {
-			const changedColumns = previousTracks.current.length !== columns;
-			previousTracks.current = tracks;
+		const previous = previousGeometry.current;
+		if (previous.tracks !== tracks || previous.layout !== layout) {
+			const changedRows = previous.tracks.length !== columns || previous.layout !== layout;
+			previousGeometry.current = { layout, tracks };
 			virtual.measure();
 			const anchor = anchorKey.current && indexByKey.get(anchorKey.current);
-			if (changedColumns && typeof anchor === "number" && scroller.scrollTop > margin)
+			if (changedRows && typeof anchor === "number" && scroller.scrollTop > margin) {
 				virtual.scrollToIndex(Math.floor(anchor / columns), { align: "start" });
+				return;
+			}
 		}
 		const first = virtualRows.find((row) => row.end > scroller.scrollTop);
 		if (first) anchorKey.current = getKey(items[first.index * columns]);
 	});
 	useLayoutEffect(() => {
-		const scroller = scrollRef.current;
 		const grid = root.current;
 		const cssProbe = probe.current;
-		if (!enabled || !scroller || !grid || !cssProbe) return;
-		const measure = () => {
+		if (!enabled || !grid || !cssProbe) return;
+		const measure = (scroller: HTMLElement) => {
 			const css = getComputedStyle(cssProbe);
 			const nextTracks = css.gridTemplateColumns
 				.split(/\s+/)
@@ -148,6 +151,7 @@ export function VirtualGrid<T>({
 				.filter(Number.isFinite);
 			if (!nextTracks.length) return;
 			const next = {
+				layout: gridClassName,
 				tracks: nextTracks,
 				margin: Math.round(
 					grid.getBoundingClientRect().top -
@@ -159,6 +163,7 @@ export function VirtualGrid<T>({
 				columnGap: Number.parseFloat(css.columnGap) || 0,
 			};
 			setMetrics((old) =>
+				next.layout === old.layout &&
 				next.margin === old.margin &&
 				next.rowGap === old.rowGap &&
 				next.columnGap === old.columnGap &&
@@ -175,11 +180,13 @@ export function VirtualGrid<T>({
 			if (frame !== undefined) return;
 			frame = requestAnimationFrame(() => {
 				frame = undefined;
-				measure();
+				if (scrollRef.current) measure(scrollRef.current);
 			});
 		};
 		const resize = new ResizeObserver(scheduleMeasure);
 		const observe = () => {
+			const scroller = scrollRef.current;
+			if (!scroller) return;
 			resize.disconnect();
 			resize.observe(scroller);
 			resize.observe(cssProbe);
@@ -193,15 +200,23 @@ export function VirtualGrid<T>({
 			observe();
 			scheduleMeasure();
 		});
-		children.observe(scroller, { childList: true });
-		observe();
-		measure();
+		const start = () => {
+			frame = undefined;
+			const scroller = scrollRef.current;
+			if (!scroller) return;
+			children.observe(scroller, { childList: true });
+			observe();
+			measure(scroller);
+		};
+		// A populated library can mount with its scroller in the same commit.
+		if (scrollRef.current) start();
+		else frame = requestAnimationFrame(start);
 		return () => {
 			children.disconnect();
 			resize.disconnect();
 			if (frame !== undefined) cancelAnimationFrame(frame);
 		};
-	}, [enabled, scrollRef]);
+	}, [enabled, gridClassName, scrollRef]);
 
 	// Measure mounted cards with one observer. Elements stay at the same DOM
 	// level when reorganized into different rows or when filtering toggles windowing.
@@ -216,7 +231,8 @@ export function VirtualGrid<T>({
 			const row = Math.floor(itemIndex(item) / columns);
 			rows.set(row, Math.max(height, rows.get(row) ?? 0));
 		}
-		for (const [row, height] of rows) virtual.resizeItem(row, Math.ceil(height));
+		// Fractional thumbnails must keep the same row spacing as the CSS grid.
+		for (const [row, height] of rows) virtual.resizeItem(row, height);
 	}, [columns, virtual]);
 	const rowMeasureFrame = useRef<number | undefined>(undefined);
 	const scheduleRowMeasure = useCallback(() => {

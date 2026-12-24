@@ -338,6 +338,8 @@
 		"video": "影片",
 		"web": "網路",
 		"savedWallpapers": "已收藏",
+		"showMore": "顯示更多背景",
+		"showFewer": "顯示較少背景",
 		"favoriteWallpaper": "收藏{{name}}",
 		"savedWallpapersEmpty": "收藏的桌布會顯示在這裡。",
 		"wallpaperSignIn": "登入以搜尋背景",

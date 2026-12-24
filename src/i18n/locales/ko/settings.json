@@ -338,6 +338,8 @@
 		"video": "동영상",
 		"web": "웹",
 		"savedWallpapers": "저장됨",
+		"showMore": "배경 더 보기",
+		"showFewer": "배경 접기",
 		"favoriteWallpaper": "{{name}} 즐겨찾기에 추가",
 		"savedWallpapersEmpty": "배경을 즐겨찾기에 추가하면 여기에 표시됩니다.",
 		"wallpaperSignIn": "로그인하여 배경 검색",

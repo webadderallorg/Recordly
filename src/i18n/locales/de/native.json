@@ -96,6 +96,8 @@
 	"zoom": "Vergrößern",
 	"front": "Alle nach vorne bringen",
 	"close": "Schließen",
+	"retrySignInAfterUpdate": "Recordly wird aktualisiert. Melde dich nach dem Update erneut an.",
+	"closeOtherInstances": "Beende alle anderen Instanzen von Recordly und versuche das Update erneut.",
 	"restartBlocked": "Beende die Aufnahme oder den Export und speichere dein Projekt, bevor du zum Aktualisieren neu startest.",
 	"downloadUpdate": "Update herunterladen",
 	"locateProjectRecording": "Originalaufnahme suchen",

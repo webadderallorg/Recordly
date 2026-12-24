@@ -20,9 +20,9 @@ function AgentButton() {
 	return (
 		<Dialog open={requested} onOpenChange={setRequested}>
 			<Button
-				variant="secondary"
+				variant="ghost"
 				size="sm"
-				className="ml-2 h-9 shrink-0 gap-1.5 bg-editor-surface text-foreground! hover:bg-editor-surface-alt"
+				className="editor-header-agent-button ml-2 h-9 shrink-0 gap-1.5 text-foreground!"
 			>
 				{label}
 				<span

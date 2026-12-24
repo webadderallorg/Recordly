@@ -4,6 +4,9 @@
 	--ui-spring: 250ms ease-out;
 	--ui-feedback: 150ms ease-out;
 	--ui-enter: 180ms ease-out;
+	--ui-fade-out-duration: 120ms;
+	--ui-fade-in-duration: calc(var(--ui-fade-out-duration) * 2);
+	--ui-fade-ease: cubic-bezier(0.23, 1, 0.32, 1);
 	--ui-pointer: 100ms var(--ease-out-cubic, ease-out);
 }
 
@@ -11,6 +14,7 @@
 	:root {
 		--ui-feedback: 0ms linear;
 		--ui-enter: 0ms linear;
+		--ui-fade-out-duration: 0ms;
 		--ui-pointer: 0ms linear;
 	}
 }
@@ -22,6 +26,14 @@
 }
 .motion-opacity {
 	transition: opacity var(--ui-feedback);
+}
+
+.motion-opacity[data-fade-visible] {
+	transition: opacity var(--ui-fade-in-duration) var(--ui-fade-ease);
+}
+
+.motion-opacity[data-fade-visible="false"] {
+	transition-duration: var(--ui-fade-out-duration);
 }
 
 @keyframes motion-enter {
@@ -54,23 +66,25 @@
 }
 @media (prefers-reduced-motion: no-preference) {
 	.motion-enter {
-		animation: motion-enter var(--ui-enter);
+		animation: motion-enter var(--ui-fade-in-duration) var(--ui-fade-ease);
 	}
 	/* Native disclosures retain their keyboard behavior and instant fallback. */
 	@supports (interpolate-size: allow-keywords) and selector(details::details-content) {
 		details::details-content,
 		.motion-disclosure {
+			--ui-disclosure-fade-duration: var(--ui-fade-in-duration);
 			interpolate-size: allow-keywords;
 			overflow: clip;
 			block-size: auto;
 			transition:
 				block-size var(--ui-spring),
-				opacity var(--ui-feedback),
+				opacity var(--ui-disclosure-fade-duration) var(--ui-fade-ease),
 				content-visibility var(--ui-spring) allow-discrete,
 				display var(--ui-spring) allow-discrete;
 		}
 		details:not([open])::details-content,
 		.motion-disclosure[hidden] {
+			--ui-disclosure-fade-duration: var(--ui-fade-out-duration);
 			block-size: 0;
 			opacity: 0;
 		}
@@ -82,10 +96,14 @@
 		}
 	}
 	.motion-reveal {
+		--ui-disclosure-fade-duration: var(--ui-fade-in-duration);
 		transition:
 			grid-template-rows var(--ui-spring),
-			opacity var(--ui-feedback),
-			visibility 150ms;
+			opacity var(--ui-disclosure-fade-duration) var(--ui-fade-ease),
+			visibility var(--ui-fade-out-duration);
+	}
+	.motion-reveal[aria-hidden="true"] {
+		--ui-disclosure-fade-duration: var(--ui-fade-out-duration);
 	}
 	.motion-caret {
 		transition: rotate var(--ui-spring);

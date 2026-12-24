@@ -49,6 +49,7 @@ export default function PlaybackCursor({
 	const { sidebarWidth, direction, range, valueToPixels, pixelsToValue } = useTimelineContext();
 	const sideProperty = direction === "rtl" ? "right" : "left";
 	const [isDragging, setIsDragging] = useState(false);
+	const [isFocused, setIsFocused] = useState(false);
 	const [isHovered, setIsHovered] = useState(false);
 
 	useEffect(() => {
@@ -117,7 +118,7 @@ export default function PlaybackCursor({
 		? valueToPixels(getPlayheadDisplayTime(clampedTime, clips) - range.start)
 		: 0;
 
-	const expanded = isHovered || isDragging || isLoading;
+	const expanded = isHovered || isFocused || isDragging || isLoading;
 	// Keep the original handle inside the pill at either edge. Apply the inset immediately
 	// during scrubbing so the pill stays inside the scroll viewport.
 	const edgeInset = (PLAYHEAD_PILL_WIDTH_PX - PLAYHEAD_HANDLE_WIDTH_PX) / 2;
@@ -153,7 +154,7 @@ export default function PlaybackCursor({
 			{ghost}
 			<div
 				data-testid="timeline-playhead"
-				data-playhead-active={isHovered || isDragging || undefined}
+				data-playhead-active={isHovered || isFocused || isDragging || undefined}
 				className="absolute inset-0 z-50 pointer-events-none"
 			>
 				<div
@@ -166,8 +167,8 @@ export default function PlaybackCursor({
 						data-testid="playhead-cap"
 						onMouseEnter={() => setIsHovered(true)}
 						onMouseLeave={() => setIsHovered(false)}
-						onFocus={() => setIsHovered(true)}
-						onBlur={() => setIsHovered(false)}
+						onFocus={() => setIsFocused(true)}
+						onBlur={() => setIsFocused(false)}
 						onClick={(event) => event.stopPropagation()}
 						onMouseDown={(event) => {
 							if (event.button !== 0) return;
@@ -177,7 +178,8 @@ export default function PlaybackCursor({
 						}}
 						className={cn(
 							"absolute -top-2 h-4 rounded-full bg-red-500 text-white cursor-ew-resize pointer-events-auto overflow-hidden",
-							isDragging ? "motion-width" : "motion-width-transform",
+							!isFocused && !isDragging && "motion-width-transform",
+							"focus-visible:ring-2 focus-visible:ring-accent",
 						)}
 						style={{
 							width: expanded ? PLAYHEAD_PILL_WIDTH_PX : PLAYHEAD_HANDLE_WIDTH_PX,
@@ -187,7 +189,8 @@ export default function PlaybackCursor({
 					>
 						<span
 							className={cn(
-								"block whitespace-nowrap text-[10px] font-medium tabular-nums motion-opacity",
+								"block whitespace-nowrap text-[10px] font-medium tabular-nums",
+								!isFocused && !isDragging && "motion-opacity",
 								expanded ? "opacity-100" : "opacity-0",
 							)}
 						>

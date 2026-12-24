@@ -85,7 +85,7 @@ test("Home reveals a loaded project grid immediately and batches share settings 
 	expect(result.reads).toBeLessThan(12);
 	await expect(
 		home.getByRole("list", { name: "Your projects" }).locator(":scope > li"),
-	).toHaveCount(24);
+	).toHaveCount(25);
 	await expect(
 		home.getByRole("button", { name: "View share link for Home project 0" }),
 	).toBeVisible();

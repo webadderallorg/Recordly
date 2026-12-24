@@ -34,12 +34,14 @@ export function ProjectThumbnail({
 	previewActive = false,
 	revision = 0,
 	videoSource,
+	durationTarget,
 }: {
 	path: string | null;
 	projectPath?: string;
 	previewActive?: boolean;
 	revision?: number;
 	videoSource?: string;
+	durationTarget?: HTMLElement | null;
 }) {
 	const [loadedSource, setLoadedSource] = useState<string | null>(null);
 	const [failedSource, setFailedSource] = useState<string | null>(null);
@@ -255,7 +257,7 @@ export function ProjectThumbnail({
 						}
 					/>
 				)}
-			<DurationBadge seconds={duration} />
+			<DurationBadge seconds={duration} target={durationTarget} />
 		</div>
 	);
 }
