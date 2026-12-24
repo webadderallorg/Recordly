@@ -14,8 +14,8 @@ bool runStream(uint32_t rate, int ppm) {
         const int64_t jitter = i == 0 ? 0 : (i % 2 ? 420 : -420);
         const int64_t stamp = origin + i * (100000 + ppm / 10) + jitter;
         const uint64_t position = i * frames;
-        auto p = planAudioSamplePlacement(origin, stamp, 0, written, frames, rate, true);
-        bridge.stabilizeMicrophone(p, rate, position, 0, false);
+        auto p = planAudioSamplePlacement(origin, stamp, 0, written, frames, rate, true,
+                                          bridge.continuous(position, 0, false));
         if (!ppm && (p.trimFrames || p.silenceFrames)) {
             std::cerr << "contiguous packet " << i << " padded " << p.silenceFrames
                       << " trimmed " << p.trimFrames << std::endl;
@@ -43,19 +43,19 @@ int main() {
     const int16_t pcm[] = {7, 9};
     bridge.remember(0, 2, 0, pcm);
     auto gap = [&](uint64_t position, int64_t pause, bool discontinuity, uint64_t missing) {
-        AudioSamplePlacement p{origin, missing};
-        bridge.stabilizeMicrophone(p, 48000, position, pause, discontinuity);
-        return p.silenceFrames;
+        return planAudioSamplePlacement(origin, origin + 100000, 0, 480 - missing, 48, 48000,
+            true, bridge.continuous(position, pause, discontinuity)).silenceFrames;
     };
     if (gap(4, 0, false, 2) != 2 || gap(2, 1, false, 2) != 2 ||
         gap(2, 0, true, 2) != 2 || gap(2, 0, false, 480) != 480) return 2;
-    AudioSamplePlacement overlap{origin, 0, 1};
-    bridge.stabilizeMicrophone(overlap, 48000, 2, 0, true);
-    if (overlap.trimFrames != 1) return 4;
-    overlap.rejectedTimestamp = true;
-    bridge.stabilizeMicrophone(overlap, 48000, 2, 0, false);
-    if (overlap.trimFrames != 1) return 5;
+    auto overlap = [&](uint64_t extra, bool continuous) {
+        return planAudioSamplePlacement(origin, origin + 100000, 0, 480 + extra, 48, 48000,
+                                        true, continuous).trimFrames;
+    };
+    if (overlap(48, true) != 0 || overlap(49, true) != 1 || overlap(240, true) != 48 ||
+        overlap(48, false) != 48) return 3;
+    if (!planAudioSamplePlacement(origin, -1, 0, 480, 48, 48000, true, true).rejectedTimestamp) return 4;
     bridge.remember(0, 2, 0, nullptr);
-    if (gap(2, 0, false, 2) != 2) return 3;
+    if (gap(2, 0, false, 2) != 2) return 5;
     return 0;
 }

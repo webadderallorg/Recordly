@@ -494,19 +494,21 @@ void WasapiCapture::captureThread() {
                 qpcPosition <= static_cast<UINT64>((std::numeric_limits<int64_t>::max)()) &&
                 (flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) == 0;
             const auto pausedHns = accumulatedPausedQpcHns_.load();
-            auto placement = planAudioSamplePlacement(
+            const bool isSilentPacket = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
+            const bool continuousMic = (streamFlags_ & AUDCLNT_STREAMFLAGS_LOOPBACK) == 0 &&
+                !isSilentPacket && clockBridge.continuous(devicePosition, pausedHns, hasDataDiscontinuity);
+            const auto placement = planAudioSamplePlacement(
                 firstPacketQpcHns_.load(),
                 hasReliableTimestamp ? static_cast<int64_t>(qpcPosition) : 0,
                 pausedHns,
                 framesWritten_.load(),
                 numFrames,
                 mixFormat_->nSamplesPerSec,
-                hasReliableTimestamp);
+                hasReliableTimestamp, continuousMic);
             firstPacketQpcHns_ = placement.originQpcHns;
             if (placement.rejectedTimestamp) timestampErrorCount_.fetch_add(1);
 
             UINT32 totalSamples = numFrames * channels;
-            const bool isSilentPacket = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
 
             if (isSilentPacket) {
                 pcmBuffer.assign(totalSamples, 0);
@@ -567,10 +569,6 @@ void WasapiCapture::captureThread() {
 
             const bool validPcm = hasReliableTimestamp && !placement.rejectedTimestamp &&
                 !isSilentPacket && placement.trimFrames < numFrames;
-            if (validPcm && (streamFlags_ & AUDCLNT_STREAMFLAGS_LOOPBACK) == 0) {
-                clockBridge.stabilizeMicrophone(placement, mixFormat_->nSamplesPerSec,
-                                               devicePosition, pausedHns, hasDataDiscontinuity);
-            }
             if (placement.silenceFrames > 0) {
                 const auto* bridge = clockBridge.interpolate(
                     placement.silenceFrames, devicePosition, pausedHns,

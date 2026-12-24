@@ -18,20 +18,6 @@ class AudioClockBridge {
 public:
     explicit AudioClockBridge(uint16_t channels) : lastFrame_(channels) {}
 
-    // QPC is a noisy estimate of when the device captured the packet. When
-    // device positions agree, keep up to 1 ms of phase error rather than
-    // alternating silence and cuts. Slew sustained drift one frame at a time
-    // so the existing interpolator can bridge it. Keep real gaps intact.
-    void stabilizeMicrophone(AudioSamplePlacement& placement, uint32_t rate,
-                             uint64_t position, int64_t pausedHns, bool discontinuity) const {
-        if (!continuous(position, pausedHns, discontinuity) || placement.rejectedTimestamp) return;
-        const uint64_t error = placement.silenceFrames + placement.trimFrames;
-        if (!rate || error * 1000 >= static_cast<uint64_t>(rate) * 5) return;
-        const bool correct = error > rate / 1000;
-        if (placement.silenceFrames) placement.silenceFrames = correct ? 1 : 0;
-        if (placement.trimFrames) placement.trimFrames = correct ? 1 : 0;
-    }
-
     const int16_t* interpolate(uint64_t missingFrames, uint64_t devicePosition,
                               int64_t pausedHns, bool discontinuity, const int16_t* firstFrame) {
         if (missingFrames != 1 || !continuous(devicePosition, pausedHns, discontinuity)) return nullptr;
@@ -50,11 +36,11 @@ public:
         std::copy_n(samples + (frames - 1) * lastFrame_.size(), lastFrame_.size(), lastFrame_.begin());
     }
 
-private:
     bool continuous(uint64_t position, int64_t pausedHns, bool discontinuity) const {
         return valid_ && !discontinuity && position == nextPosition_ && pausedHns == pausedHns_;
     }
 
+private:
     std::vector<int16_t> lastFrame_;
     uint64_t nextPosition_ = 0;
     int64_t pausedHns_ = 0;
@@ -80,7 +66,8 @@ inline AudioSamplePlacement planAudioSamplePlacement(
     uint64_t writtenFrames,
     uint32_t packetFrames,
     uint32_t sampleRate,
-    bool reliableTimestamp
+    bool reliableTimestamp,
+    bool continuousMicrophone = false
 ) {
     AudioSamplePlacement placement{originQpcHns};
     if (!reliableTimestamp || packetFrames == 0 || sampleRate == 0) return placement;
@@ -127,21 +114,20 @@ inline AudioSamplePlacement planAudioSamplePlacement(
     }
     const uint64_t expectedStartFrame = seconds * sampleRate + remainderFrames;
     const uint64_t maximumCorrectionFrames = static_cast<uint64_t>(sampleRate) * maximumGapSeconds;
-    if (expectedStartFrame > writtenFrames) {
-        const uint64_t missingFrames = expectedStartFrame - writtenFrames;
-        if (missingFrames > maximumCorrectionFrames) {
-            placement.rejectedTimestamp = true;
-            return placement;
-        }
-        placement.silenceFrames = missingFrames;
-    } else {
-        // A device clock reset must not discard all subsequent microphone PCM.
-        if (writtenFrames - expectedStartFrame > maximumCorrectionFrames) {
-            placement.rejectedTimestamp = true;
-            return placement;
-        }
-        placement.trimFrames = static_cast<uint32_t>((std::min)(
-            writtenFrames - expectedStartFrame, static_cast<uint64_t>(packetFrames)));
+    const bool ahead = expectedStartFrame > writtenFrames;
+    uint64_t error = ahead ? expectedStartFrame - writtenFrames : writtenFrames - expectedStartFrame;
+    if (error > maximumCorrectionFrames) {
+        placement.rejectedTimestamp = true;
+        return placement;
     }
+
+    // Device positions agree, but QPC can jitter. Accept 1 ms of phase error,
+    // then slew by one frame per packet so the interpolator can bridge drift.
+    // Use the full clock delta before capping trims, even on sub-ms packets.
+    if (continuousMicrophone && error * 1000 < static_cast<uint64_t>(sampleRate) * 5) {
+        error = error > sampleRate / 1000 ? 1 : 0;
+    }
+    if (ahead) placement.silenceFrames = error;
+    else placement.trimFrames = static_cast<uint32_t>((std::min)(error, static_cast<uint64_t>(packetFrames)));
     return placement;
 }
