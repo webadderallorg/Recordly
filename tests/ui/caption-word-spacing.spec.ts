@@ -58,7 +58,9 @@ test("export highlighting preserves every word's position and size", async ({ pa
 		const layoutPath = "/src/components/video-editor/captionLayout.ts";
 		const typesPath = "/src/components/video-editor/types.ts";
 		const { drawCaptionLine } = await import(rendererPath);
-		const { CAPTION_PRESETS, applyCaptionPreset } = await import(presetsPath);
+		const { CAPTION_PRESETS, applyCaptionPreset, getCaptionDisplayText } = await import(
+			presetsPath
+		);
 		const { buildActiveCaptionLayout } = await import(layoutPath);
 		const { DEFAULT_AUTO_CAPTION_SETTINGS, getDefaultCaptionFontFamily } = await import(
 			typesPath
@@ -76,64 +78,107 @@ test("export highlighting preserves every word's position and size", async ({ pa
 				],
 			},
 		];
-		return CAPTION_PRESETS.map((preset: { id: string; fontWeight: number }) => {
-			const settings = applyCaptionPreset(DEFAULT_AUTO_CAPTION_SETTINGS, preset.id);
-			const family = getDefaultCaptionFontFamily();
-			const ctx = document.createElement("canvas").getContext("2d")!;
-			ctx.font = `${preset.fontWeight} 30px ${family}`;
-			let positions: Record<string, { x: number; y: number; width: number; scaleY: number }> =
-				{};
-			ctx.fillText = (text, x, y) => {
-				const transform = ctx.getTransform();
-				const point = transform.transformPoint({ x, y });
-				positions[text] = {
-					x: point.x,
-					y: point.y,
-					width: ctx.measureText(text).width * transform.a,
-					scaleY: transform.d,
+		return CAPTION_PRESETS.map(
+			(preset: {
+				id: string;
+				fontWeight: number;
+				revealWords?: boolean;
+				activeScale?: number;
+				activeTiltDeg?: number;
+			}) => {
+				const settings = applyCaptionPreset(DEFAULT_AUTO_CAPTION_SETTINGS, preset.id);
+				const family = getDefaultCaptionFontFamily();
+				const ctx = document.createElement("canvas").getContext("2d")!;
+				ctx.font = `${preset.fontWeight} 30px ${family}`;
+				let positions: Record<
+					string,
+					{ x: number; y: number; width: number; scaleY: number }
+				> = {};
+				ctx.fillText = (text, x, y) => {
+					const transform = ctx.getTransform();
+					const point = transform.transformPoint({ x, y });
+					positions[text] = {
+						x: point.x,
+						y: point.y,
+						width: ctx.measureText(text).width * transform.a,
+						scaleY: transform.d,
+					};
 				};
-			};
-			const frames = [400, 700, 1200].map((timeMs) => {
-				positions = {};
-				const layout = buildActiveCaptionLayout({
-					cues,
-					timeMs,
-					settings,
-					maxWidthPx: 700,
-					measureText: (text: string) => ctx.measureText(text).width,
+				const frames = [400, 700, 1200].map((timeMs) => {
+					positions = {};
+					const layout = buildActiveCaptionLayout({
+						cues,
+						timeMs,
+						settings,
+						maxWidthPx: 700,
+						measureText: (text: string) => ctx.measureText(text).width,
+					});
+					drawCaptionLine(
+						ctx,
+						layout.visibleLines[0],
+						settings,
+						30,
+						family,
+						480,
+						200,
+						true,
+					);
+					return positions;
 				});
-				drawCaptionLine(ctx, layout.visibleLines[0], settings, 30, family, 480, 200, true);
-				return positions;
-			});
-			return { style: preset.id, frames };
-		});
+				return {
+					style: preset.id,
+					revealWords: Boolean(preset.revealWords),
+					hasKineticTransform:
+						(preset.activeScale ?? 1) !== 1 || Boolean(preset.activeTiltDeg),
+					firstWord: getCaptionDisplayText("Follow", preset.id),
+					words: ["Follow", "every", "word"].map((w) =>
+						getCaptionDisplayText(w, preset.id),
+					),
+					frames,
+				};
+			},
+		);
 	});
-	for (const { style, frames } of samples) {
-		if (style === "reveal" || style === "serif") {
+	for (const { style, revealWords, hasKineticTransform, firstWord, words, frames } of samples) {
+		if (revealWords) {
 			expect(frames.map((frame) => Object.keys(frame).length)).toEqual([1, 2, 3]);
-			for (const [word, last] of Object.entries(frames[2])) {
-				for (const frame of frames) {
-					if (!frame[word]) continue;
-					for (const axis of ["y", "width", "scaleY"] as const)
-						expect(frame[word][axis], `${style}: ${word} ${axis}`).toBeCloseTo(
-							last[axis],
-							5,
-						);
+			if (!hasKineticTransform) {
+				for (const [word, last] of Object.entries(frames[2])) {
+					for (const frame of frames) {
+						if (!frame[word]) continue;
+						for (const axis of ["y", "width", "scaleY"] as const)
+							expect(frame[word][axis], `${style}: ${word} ${axis}`).toBeCloseTo(
+								last[axis],
+								5,
+							);
+					}
 				}
 			}
-			expect(frames[2].Follow.x).toBeLessThan(frames[0].Follow.x);
+			expect(frames[2][firstWord].x).toBeLessThan(frames[0][firstWord].x);
 			continue;
 		}
-		for (const sourceWord of ["Follow", "every", "word"]) {
-			const word = style === "tiktok" ? sourceWord.toUpperCase() : sourceWord;
-			for (const frame of frames.slice(1)) {
-				for (const axis of ["x", "y", "width", "scaleY"] as const) {
-					expect(frame[word][axis], `${style}: ${word} ${axis}`).toBeCloseTo(
-						frames[0][word][axis],
-						5,
-					);
+		if (!hasKineticTransform) {
+			for (const word of words) {
+				for (const frame of frames.slice(1)) {
+					for (const axis of ["x", "y", "width", "scaleY"] as const) {
+						expect(frame[word][axis], `${style}: ${word} ${axis}`).toBeCloseTo(
+							frames[0][word][axis],
+							5,
+						);
+					}
 				}
 			}
+			continue;
 		}
+		// Presets with activeScale/activeTiltDeg transform only the active word; inactive frames keep identical layout.
+		expect(frames[1][words[0]], `${style}: ${words[0]} inactive vs frame 2`).toEqual(
+			frames[2][words[0]],
+		);
+		expect(frames[0][words[1]], `${style}: ${words[1]} inactive vs frame 2`).toEqual(
+			frames[2][words[1]],
+		);
+		expect(frames[0][words[2]], `${style}: ${words[2]} inactive vs frame 1`).toEqual(
+			frames[1][words[2]],
+		);
 	}
 });

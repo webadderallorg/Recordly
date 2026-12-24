@@ -13,6 +13,7 @@ import { I18nProvider } from "@/contexts/I18nContext";
 import { ShortcutsProvider } from "@/contexts/ShortcutsContext";
 import { ThemeProvider, useTheme } from "@/contexts/ThemeContext";
 import { type StudioUpdate, setPreviewUpdate } from "./preview-bridge";
+import "@/lib/uiMotion";
 import "@/index.css";
 import "./announcement-preview.css";
 

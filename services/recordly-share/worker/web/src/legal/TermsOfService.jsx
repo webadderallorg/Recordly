@@ -2,19 +2,19 @@ import { RecordlyLegalDocument as Legal } from "./RecordlyLegalDocument";
 
 export const termsTitle = "Terms of service";
 export const termsDescription =
-	"The terms for Recordly accounts, cloud sharing and Plus subscriptions.";
+	"The terms for Recordly accounts, cloud sharing, desktop licences and Cloud subscriptions.";
 
 export default function TermsOfService() {
 	return (
-		<Legal title={termsTitle} description={termsDescription}>
+		<Legal revision="2026-12-15" title={termsTitle} description={termsDescription}>
 			<h2>1. Scope and agreement</h2>
 			<p>
 				These terms govern the hosted Recordly services provided by Recordly. Read them
 				together with the <a href="/privacy">privacy policy</a> and{" "}
 				<a href="/billing">billing and refund policy</a> before using a hosted account or
-				purchasing Cloud. The open-source desktop software remains governed by its
-				applicable software licences; these terms do not remove rights granted by those
-				licences.
+				purchasing Cloud or a desktop licence. The open-source desktop software remains
+				governed by its applicable software licences; these terms do not remove rights
+				granted by those licences.
 			</p>
 			<p>
 				You must have the authority and legal capacity to agree to these terms. If you need
@@ -53,34 +53,72 @@ export default function TermsOfService() {
 				service hosts published media; it is not a backup service for editable Recordly
 				projects. Keep your own copies of important work.
 			</p>
-			<h2>5. Free and Plus services</h2>
+			<h2>5. Free and Cloud services</h2>
 			<p>
 				The desktop recording and editing features remain available under the software’s
 				licence. Optional hosted services have the limits displayed in the app and at
 				checkout. At launch, Free allows five stored cloud recordings of up to 1 GB each,
-				normally expiring after 7 days. Plus includes unlimited cloud storage and playback
-				bandwidth, with up to 10 GB per recording. Plus allows 200 new uploads per rolling
+				normally expiring after 7 days. Cloud includes unlimited cloud storage and playback
+				bandwidth, with up to 25 GB per recording. Cloud allows 200 new uploads per rolling
 				seven days, including admitted uploads later canceled or deleted. Daily
 				upload-capacity and abuse protections also apply. GB means one billion bytes.
 				Reserved and incomplete uploads may count toward capacity.
 			</p>
 			<p>
-				Cloud recordings have no scheduled expiry while Plus is active. A verified upgrade
-				also protects eligible recordings still stored at the time of upgrade. When Plus
+				<strong>Desktop licences.</strong> You may use the official Recordly 2.0 desktop
+				binary for personal, non-commercial purposes free of charge. Each person using it
+				commercially needs a desktop licence covering the device and version or an active
+				Recordly Cloud subscription. The licence accompanying that build governs its use.
+				Recordly’s published source code and self-built versions remain available under GNU
+				AGPLv3, which permits commercial use without Cloud. Previously released AGPL builds
+				retain their existing licence.
+			</p>
+			<p>
+				Commercial use means use by or for a business, government body or other
+				organisation, or by an individual as part of paid work. It includes client projects,
+				product demos, marketing, sales, training and customer-support content. When Cloud
+				ends, you need a covering desktop licence or renewed Cloud coverage to do further
+				commercial work in the official binary, including work on existing projects. You may
+				continue to use recordings and exports you lawfully created while covered.
+			</p>
+			<h3>One-time desktop licences</h3>
+			<p>
+				A one-time purchase covers one device at the price shown at checkout. Volume
+				discounts may apply to additional devices as shown at checkout. The buyer receives one activation and an email with a
+				single-use link for each additional device. Each link permanently assigns that
+				licence to the account that redeems it. You can transfer an activation between your
+				computers, with one activated device per licence.
+			</p>
+			<p>
+				You can use covered versions for commercial work indefinitely. Coverage includes
+				feature releases before the first anniversary of payment. Transferring or redeeming
+				a licence does not restart that period. A desktop licence does not include
+				cloud storage or renew automatically.
+			</p>
+			<p>
+				A full refund revokes all desktop licences and gift links from that order, including
+				redeemed gifts. We review partial refunds individually. A payment dispute can
+				suspend the order during review. This does not affect rights that cannot be excluded
+				under applicable law.
+			</p>
+			<h3>Cloud retention</h3>
+			<p>
+				Cloud recordings have no scheduled expiry while Cloud is active. A verified upgrade
+				also protects eligible recordings still stored at the time of upgrade. When Cloud
 				ends, those recordings expire after a seven-day grace period. Save a copy or renew
-				before that deadline. Upgrading cannot recover deleted files. New uploads after Plus
+				before that deadline. Upgrading cannot recover deleted files. New uploads after Cloud
 				ends follow the Free limits; stored recordings continue to count toward applicable
 				limits.
 			</p>
 			<p>
-				“No expiry” applies only while Plus is active. Cloud recordings expire seven days
-				after Plus ends. It does not prevent deletion you request, lawful removal or removal
+				“No expiry” applies only while Cloud is active. Cloud recordings expire seven days
+				after Cloud ends. It does not prevent deletion you request, lawful removal or removal
 				necessary to address serious abuse. It is not a guarantee of uninterrupted service
 				or a separate disaster-recovery copy.
 			</p>
 			<h2>6. Prices, renewals and cancellation</h2>
 			<p>
-				Plus is a recurring subscription. Current pricing and any promotional offers appear
+				Cloud is a recurring subscription. Current pricing and any promotional offers appear
 				in Recordly. Checkout displays the amount, currency, interval and any applicable
 				taxes before you pay. Your payment provider or bank may apply currency-conversion
 				fees.

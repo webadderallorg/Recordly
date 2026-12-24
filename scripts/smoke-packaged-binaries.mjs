@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { verifyFfmpegGifOptimization } from "./smoke-ffmpeg-gif.mjs";
+import { verifyFfmpegPreviewProxy } from "./smoke-ffmpeg-preview-proxy.mjs";
 import { verifyPackagedDistributionNotices } from "./verify-distribution-notices.mjs";
 
 const projectRoot = process.cwd();
@@ -201,6 +202,7 @@ function getExpectedNativeHelperFiles(archTag) {
 				executable: true,
 			},
 			{ name: "recordly-window-list", label: "Window list helper", executable: true },
+			{ name: "recordly-vision-masks", label: "Vision mask helper", executable: true },
 			{ name: "recordly-system-cursors", label: "System cursor helper", executable: true },
 			{
 				name: "recordly-native-cursor-monitor",
@@ -232,6 +234,13 @@ async function verifyFfmpeg(unpackedRoot) {
 		`[packaged-smoke] Verified distribution notices and FFmpeg provenance for ${notices.platform}/${notices.arch}.`,
 	);
 
+	if (notices.platform === "darwin") {
+		const probe = path.join(path.dirname(unpackedRoot), "ffprobe");
+		assertFile(probe, "packaged FFprobe binary", { executable: true });
+		const version = execFileSync(probe, ["-version"], { encoding: "utf8", timeout: 15000 });
+		if (!version.startsWith("ffprobe version"))
+			fail("Unexpected macOS FFprobe version output.");
+	}
 	const output = execFileSync(ffmpegPath, ["-version"], {
 		encoding: "utf8",
 		timeout: 15000,
@@ -245,6 +254,10 @@ async function verifyFfmpeg(unpackedRoot) {
 	console.log(output.split(/\r?\n/, 1)[0]);
 	await verifyFfmpegGifOptimization(ffmpegPath);
 	console.log("[packaged-smoke] Packaged FFmpeg optimized a test GIF.");
+	verifyFfmpegPreviewProxy(ffmpegPath);
+	console.log(
+		"[packaged-smoke] Packaged FFmpeg tone-mapped and decoded seekable PQ and HLG proxies.",
+	);
 	return notices;
 }
 

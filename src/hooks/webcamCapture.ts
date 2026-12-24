@@ -9,49 +9,69 @@ export interface WebcamCapture {
 interface ActiveWebcam {
 	request: Promise<MediaStream>;
 	stream?: MediaStream;
-	users: number;
+	users: Set<() => boolean>;
 }
 
 const activeWebcams = new Map<string | undefined, ActiveWebcam>();
 const resolutionTimeoutMs = 2_000;
 const initialWebcamSettings = { width: 1280, height: 720, idealFrameRate: 60, maxFrameRate: 60 };
 
+export function readWebcamSettings(stream: MediaStream) {
+	try {
+		return stream.getVideoTracks?.()[0]?.getSettings?.();
+	} catch {
+		// Unreadable settings prevent device matching, but the stream can still record.
+		return undefined;
+	}
+}
+
 export async function acquireWebcamCapture(
 	deviceId?: string,
 	caller?: WebcamStartupCaller,
+	isCurrent: () => boolean = () => true,
 ): Promise<WebcamCapture> {
+	if (!isCurrent()) throw new DOMException("Camera no longer requested", "AbortError");
 	if (deviceId === "default") deviceId = undefined;
 	let capture = activeWebcams.get(deviceId);
 	if (!capture && deviceId) {
 		capture = [...activeWebcams.values()].find(
 			(candidate) =>
 				candidate.stream?.active &&
-				candidate.stream.getVideoTracks()[0]?.getSettings().deviceId === deviceId,
+				readWebcamSettings(candidate.stream)?.deviceId === deviceId,
 		);
 		const defaultCapture = activeWebcams.get(undefined);
 		if (!capture && defaultCapture && !defaultCapture.stream) {
-			const pendingDefault = await retainWebcam(defaultCapture).catch(() => undefined);
+			const pendingDefault = await retainWebcam(defaultCapture, isCurrent).catch(
+				() => undefined,
+			);
 			if (
 				pendingDefault?.stream.active &&
-				pendingDefault.stream.getVideoTracks()[0]?.getSettings().deviceId === deviceId
+				readWebcamSettings(pendingDefault.stream)?.deviceId === deviceId
 			) {
 				return pendingDefault;
 			}
 			pendingDefault?.release();
-			return acquireWebcamCapture(deviceId, caller);
+			return acquireWebcamCapture(deviceId, caller, isCurrent);
 		}
 	}
 	if (!capture || capture.stream?.active === false) {
+		const users = new Set<() => boolean>();
 		capture = {
-			request: openWebcam(deviceId, caller),
-			users: 0,
+			request: openWebcam(deviceId, caller, () =>
+				Array.from(users).some((current) => current()),
+			),
+			users,
 		};
 		activeWebcams.set(deviceId, capture);
 	}
-	return retainWebcam(capture);
+	return retainWebcam(capture, isCurrent);
 }
 
-async function openWebcam(deviceId: string | undefined, caller: WebcamStartupCaller | undefined) {
+async function openWebcam(
+	deviceId: string | undefined,
+	caller: WebcamStartupCaller | undefined,
+	stillRequested: () => boolean,
+) {
 	let activeStreams = 0;
 	let pendingOpens = 0;
 	for (const capture of activeWebcams.values()) {
@@ -63,9 +83,33 @@ async function openWebcam(deviceId: string | undefined, caller: WebcamStartupCal
 		deviceId,
 	);
 	try {
-		let stream = await requestWebcamStream(deviceId);
+		let stream: MediaStream;
+		try {
+			stream = await requestWebcamStream(deviceId);
+		} catch (error) {
+			if (!(error instanceof DOMException) || !stillRequested()) throw error;
+			const rejectedMode =
+				error.name === "OverconstrainedError" &&
+				["frameRate", "width", "height"].includes(
+					(error as OverconstrainedError).constraint,
+				);
+			// Chromium reports a driver startup timeout as AbortError. Other aborts
+			// (for example, closing the preview) should not reopen the camera.
+			const startupTimeout =
+				error.name === "AbortError" && error.message === "Timeout starting video source";
+			if (error.name !== "NotReadableError" && !rejectedMode && !startupTimeout) throw error;
+			// Some drivers advertise a mode they cannot start. Keep the user's camera
+			// selection and leave the working mode alone if the driver can start it.
+			diagnostic.nativeModeRetry(error);
+			stream = await navigator.mediaDevices.getUserMedia({
+				audio: false,
+				video: deviceId ? { deviceId: { exact: deviceId } } : true,
+			});
+			diagnostic.succeeded(stream);
+			return stream;
+		}
 		const track = stream.getVideoTracks?.()[0];
-		const attempt = await requestMaximumResolution(track);
+		const attempt = stillRequested() ? await requestMaximumResolution(track) : undefined;
 		if (attempt) {
 			// A timed-out upgrade can still finish later, so discard that stream.
 			const needsReopen = attempt.timedOut || !stream.active || track?.readyState === "ended";
@@ -76,6 +120,8 @@ async function openWebcam(deviceId: string | undefined, caller: WebcamStartupCal
 			);
 			if (needsReopen) {
 				stream.getTracks().forEach((track) => track.stop());
+				if (!stillRequested())
+					throw new DOMException("Camera no longer requested", "AbortError");
 				stream = await requestWebcamStream(deviceId);
 			}
 		}
@@ -135,14 +181,16 @@ async function requestMaximumResolution(track: MediaStreamTrack | undefined) {
 	}
 }
 
-async function retainWebcam(shared: ActiveWebcam): Promise<WebcamCapture> {
-	shared.users++;
-	let released = false;
+async function retainWebcam(
+	shared: ActiveWebcam,
+	isCurrent: () => boolean,
+): Promise<WebcamCapture> {
+	// Each acquisition owns one entry, even if two callers share a predicate.
+	const current = () => isCurrent();
+	shared.users.add(current);
+
 	const release = () => {
-		if (released) return;
-		released = true;
-		shared.users--;
-		if (shared.users !== 0) return;
+		if (!shared.users.delete(current) || shared.users.size !== 0) return;
 		for (const [id, webcam] of activeWebcams) {
 			if (webcam === shared) activeWebcams.delete(id);
 		}

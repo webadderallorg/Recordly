@@ -111,10 +111,13 @@ describe("recording startup coordination", () => {
 		expect(api.releaseRecordingStartup).toHaveBeenCalledWith("owner");
 	});
 
-	it("finishes the countdown before focusing and measuring a Windows window", async () => {
+	it.each([
+		"window:42:0",
+		"area:42",
+	])("finishes countdown before starting fixed Windows capture for %s", async (id) => {
 		const context = createContext();
 		context.prepareRecordingStart.mockResolvedValue({
-			selectedSource: { id: "window:42:0" },
+			selectedSource: { id },
 			useNativeWindowsCapture: true,
 		});
 

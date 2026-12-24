@@ -4,6 +4,7 @@ import {
 	DEFAULT_EDITOR_PREFERENCES,
 	EDITOR_PREFERENCES_STORAGE_KEY,
 	EDITOR_PRESETS_STORAGE_KEY,
+	getDefaultEditorPresetSnapshot,
 	getPaddingPreference,
 	loadEditorPreferences,
 	loadEditorPresets,
@@ -281,6 +282,43 @@ describe("editorPreferences", () => {
 		expect(DEFAULT_EDITOR_PREFERENCES.cursorSway).toBe(0.4);
 	});
 
+	it("defaults the cursor to grow with zoom and keeps saved zoom scaling", () => {
+		expect(normalizeEditorPreferences({}).cursorZoomScaling).toBe(1);
+		expect(normalizeEditorPreferences({ cursorZoomScaling: 0 }).cursorZoomScaling).toBe(0);
+		expect(normalizeEditorPreferences({ cursorZoomScaling: 0.35 }).cursorZoomScaling).toBe(
+			0.35,
+		);
+		expect(normalizeEditorPreferences({ cursorZoomScaling: 4 }).cursorZoomScaling).toBe(1);
+		expect(normalizeEditorPreferences({ cursorZoomScaling: "big" }).cursorZoomScaling).toBe(1);
+
+		vi.stubGlobal("localStorage", createStorageMock());
+		stubElectronSettings();
+		saveEditorPreferences({ cursorZoomScaling: 0.6 });
+		saveEditorPreferences({ cursorSize: 4 });
+		expect(loadEditorPreferences().cursorZoomScaling).toBe(0.6);
+	});
+
+	it("carries the cursor zoom scaling through editor presets", () => {
+		vi.stubGlobal("localStorage", createStorageMock());
+		expect(getDefaultEditorPresetSnapshot("screen", "fixture").cursorZoomScaling).toBe(1);
+
+		saveEditorPresets([
+			{
+				id: "preset-zoom",
+				name: "Zoomed cursor",
+				createdAt: "2026-05-01T00:00:00.000Z",
+				updatedAt: "2026-05-01T00:00:00.000Z",
+				snapshot: {
+					...DEFAULT_EDITOR_PREFERENCES,
+					cursorZoomScaling: 0.75,
+					cropRegion: DEFAULT_CROP_REGION,
+					autoCaptionSettings: DEFAULT_AUTO_CAPTION_SETTINGS,
+				},
+			},
+		]);
+		expect(loadEditorPresets()[0]?.snapshot.cursorZoomScaling).toBe(0.75);
+	});
+
 	it("defaults MP4 exports to the Lightning pipeline", () => {
 		expect(DEFAULT_EDITOR_PREFERENCES.exportPipelineModel).toBe("modern");
 	});
@@ -507,6 +545,31 @@ describe("editorPreferences", () => {
 			customAspectHeight: "5",
 			customWallpapers: ["data:image/jpeg;base64,abc"],
 		});
+	});
+
+	it("defaults Windows window recordings to 4% and retains explicit radius preferences", () => {
+		vi.stubGlobal("navigator", { platform: "Win32" });
+		stubElectronSettings({
+			[EDITOR_PREFERENCES_STORAGE_KEY]: { borderRadius: 1, borderRadiusUnit: "percent" },
+		});
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 1, windowBorderRadius: 4 });
+		expect(getDefaultEditorPresetSnapshot("window", "fixture").borderRadius).toBe(4);
+		expect(getDefaultEditorPresetSnapshot("screen", "fixture").borderRadius).toBe(1);
+
+		saveEditorPreferences({ borderRadius: 9 });
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 9, windowBorderRadius: 4 });
+		saveEditorPreferences({ windowBorderRadius: 1 });
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 9, windowBorderRadius: 1 });
+	});
+
+	it("inherits a customized shared Windows radius until a window-specific radius is saved", () => {
+		vi.stubGlobal("navigator", { platform: "Win32" });
+		stubElectronSettings({
+			[EDITOR_PREFERENCES_STORAGE_KEY]: { borderRadius: 9, borderRadiusUnit: "percent" },
+		});
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 9, windowBorderRadius: 9 });
+		saveEditorPreferences({ windowBorderRadius: 0 });
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 9, windowBorderRadius: 0 });
 	});
 
 	it("starts with zero screen padding and 25% window padding without saved preferences", () => {

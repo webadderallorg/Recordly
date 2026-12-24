@@ -1,6 +1,8 @@
 import { BrowserWindow } from "electron";
 import { usesPrimaryInstanceSession } from "../appPaths";
 import { type AuthFlowStorageHooks, registerAuthStorageHandlers } from "../authStorage";
+import type { RecordingEditorOptions } from "../recordingEditorNavigation";
+import { cancelPendingEditorHide } from "../windows";
 import { registerAnnouncementHandlers } from "./register/announcements";
 import { registerAssetHandlers } from "./register/assets";
 import { registerCaptionHandlers } from "./register/captions";
@@ -8,14 +10,17 @@ import { registerCapturePickerHandlers } from "./register/capturePicker";
 import { registerClipboardHandlers } from "./register/clipboard";
 import { registerCloudBillingHandlers } from "./register/cloudBilling";
 import { registerCloudShareHandlers } from "./register/cloudShare";
+import { registerDesktopLicenseHandlers } from "./register/desktopLicense";
 import { registerExportHandlers } from "./register/export";
 import { registerExportDiagnosticHandlers } from "./register/exportDiagnostics";
 import { registerGifOptimizationHandlers } from "./register/gifOptimization";
 import { registerPermissionHandlers } from "./register/permissions";
+import { registerPreviewProxyHandlers } from "./register/previewProxy";
 import { registerProjectHandlers } from "./register/project";
 import { registerRecordingHandlers } from "./register/recording";
 import { registerSettingsHandlers } from "./register/settings";
 import { registerSourceHandlers } from "./register/sources";
+import { registerVisionMaskHandlers } from "./register/visionMasks";
 import {
 	selectedSource,
 	setNativeScreenRecordingActive,
@@ -63,18 +68,20 @@ export function killWindowsCaptureProcess() {
 export function registerIpcHandlers(
 	createEditorWindow: () => void,
 	createSourceSelectorWindow: () => BrowserWindow,
-	_getMainWindow: () => BrowserWindow | null,
+	recordingEditor: RecordingEditorOptions,
 	getSourceSelectorWindow: () => BrowserWindow | null,
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void,
 	authFlowStorageHooks?: AuthFlowStorageHooks,
 ) {
 	const { pickSourceList } = registerSourceHandlers({
 		createEditorWindow,
+		recordingEditor,
 		createSourceSelectorWindow,
 		getSourceSelectorWindow,
 	});
 	registerCapturePickerHandlers({ pickSourceList });
 	registerRecordingHandlers(onRecordingStateChange);
+	registerVisionMaskHandlers();
 	registerPermissionHandlers();
 	registerAuthStorageHandlers(authFlowStorageHooks, {
 		canRecoverUnreadableStore: usesPrimaryInstanceSession,
@@ -85,9 +92,11 @@ export function registerIpcHandlers(
 	registerExportHandlers();
 	registerGifOptimizationHandlers();
 	registerExportDiagnosticHandlers();
-	registerCaptionHandlers();
+	registerCaptionHandlers(cancelPendingEditorHide);
 	registerCloudShareHandlers();
-	registerCloudBillingHandlers();
-	registerProjectHandlers();
+	const verifyDesktopCheckout = registerDesktopLicenseHandlers();
+	registerCloudBillingHandlers(verifyDesktopCheckout);
+	registerPreviewProxyHandlers();
+	registerProjectHandlers(cancelPendingEditorHide);
 	registerSettingsHandlers();
 }

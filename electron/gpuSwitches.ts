@@ -56,7 +56,9 @@ export function getGpuSwitches(
 	}
 
 	if (platform === "win32") {
-		return { useAngle: "d3d11", enableSoftwareWebGl: true, allowWebGlAfterGpuReset: true };
+		// Let Chromium prefer D3D11 when available and honor driver workarounds
+		// when selecting a fallback. An explicit D3D11 request bypasses that choice.
+		return { enableSoftwareWebGl: true, allowWebGlAfterGpuReset: true };
 	}
 
 	if (platform === "linux") {

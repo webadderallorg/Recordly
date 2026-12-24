@@ -20,6 +20,14 @@ function clamp(value: number, min: number, max: number): number {
 	return Math.min(Math.max(value, min), max);
 }
 
+/** The X11 HUD at its largest, because a window's shape does not grow when a menu expands it. */
+export const X11_HUD_FULL_SHAPE: HudOverlayWorkArea = {
+	x: 0,
+	y: 0,
+	width: NON_PASSTHROUGH_HUD_WIDTH_DIP,
+	height: NON_PASSTHROUGH_HUD_EXPANDED_HEIGHT_DIP,
+};
+
 export function getX11HudRecordingShape(
 	regions: HudOverlayRegion[],
 	{ width, height }: Pick<HudOverlayWorkArea, "width" | "height">,
@@ -89,6 +97,24 @@ export function shouldExpandHudOverlayFallback({
 	webcamPreviewVisible: boolean;
 }): boolean {
 	return fallbackExpanded || (recordingActive && webcamPreviewVisible);
+}
+
+export interface HudOverlayPosition {
+	x: number;
+	y: number;
+}
+
+export function isHudPositionOnDisplays(
+	position: HudOverlayPosition,
+	workAreas: ReadonlyArray<HudOverlayWorkArea>,
+): boolean {
+	return workAreas.some(
+		(workArea) =>
+			position.x >= workArea.x &&
+			position.x < workArea.x + workArea.width &&
+			position.y >= workArea.y &&
+			position.y < workArea.y + workArea.height,
+	);
 }
 
 export function resizeHudOverlayFallbackBounds(

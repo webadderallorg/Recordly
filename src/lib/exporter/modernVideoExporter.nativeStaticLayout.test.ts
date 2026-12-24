@@ -58,12 +58,32 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 describe("ModernVideoExporter native static-layout eligibility", () => {
+	it("discards completed native output when cancellation wins the handoff", async () => {
+		const exporter = createExporter({ nativeMetalExport: true });
+		const { session, operations } = exporterInternals(exporter);
+		const discard = vi.fn().mockResolvedValue({ success: true });
+		Object.assign(window.electronAPI, {
+			metalExportEnabled: true,
+			discardExportedTemp: discard,
+		});
+		vi.mocked(window.electronAPI.nativeStaticLayoutExport).mockImplementationOnce(async () => {
+			session.cancelled = true;
+			return { success: true, tempPath: "/tmp/finished.mp4" };
+		});
+		await expect(
+			operations.tryExportNativeStaticLayout(videoInfo, { audioMode: "none" }, 60, 1800),
+		).resolves.toMatchObject({ success: false, error: "Export cancelled" });
+		expect(discard).toHaveBeenCalledExactlyOnceWith("/tmp/finished.mp4");
+	});
+
 	it.each([
 		"details",
 		"no-error",
 		"missing-path",
 	] as const)("retains a safe unavailable native-attempt reason for %s", async (mode) => {
-		const exporter = createExporter();
+		const onDiagnostic = vi.fn();
+		const exporter = createExporter({ nativeMetalExport: true, onDiagnostic });
+		Object.assign(window.electronAPI, { metalExportEnabled: true });
 		const { session, operations } = exporterInternals(exporter);
 		const initialEncoder = {
 			encodeBackend: session.metrics.encodeBackend,
@@ -102,7 +122,12 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 				expect(reason).toContain("[local path]");
 				expect(reason).toContain("[redacted]");
 			} else expect(reason).toBe("native-static-export-unavailable");
+			expect(onDiagnostic).toHaveBeenCalledWith(
+				"metal-export-fallback",
+				expect.objectContaining({ reason }),
+			);
 			const recorded = JSON.stringify({
+				events: onDiagnostic.mock.calls,
 				diagnostics,
 				reasons: session.native.nativeStaticLayoutSkipReasons,
 			});
@@ -241,6 +266,55 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 				60,
 			),
 		).toBe("native-zoom-motion-blur-mismatch");
+	});
+	it("uses rendered frames when the cursor grows with zoom and keeps native export otherwise", () => {
+		const zoomRegions: ZoomRegion[] = [
+			{
+				id: "zoom",
+				startMs: 0,
+				endMs: 4000,
+				depth: 2,
+				focus: { cx: 0.5, cy: 0.5 },
+				mode: "manual",
+			},
+		];
+		const options = {
+			zoomMotionBlur: 0,
+			zoomRegions,
+			showCursor: true,
+			cursorTelemetry: [
+				{ timeMs: 0, cx: 0.1, cy: 0.5 },
+				{ timeMs: 3000, cx: 0.9, cy: 0.5 },
+			],
+		};
+		const skipReasons = (override: Record<string, unknown>) => {
+			const { session, operations } = exporterInternals(
+				createExporter({ ...options, ...override }),
+			);
+			return getNativeStaticLayoutSkipReasons(
+				session,
+				operations,
+				{ audioMode: "none" },
+				videoInfo,
+				60,
+			);
+		};
+
+		expect(skipReasons({ cursorZoomScaling: 0.5 })).toContain(
+			"native-cursor-zoom-scaling-mismatch",
+		);
+		expect(skipReasons({ cursorZoomScaling: 1 })).toContain(
+			"native-cursor-zoom-scaling-mismatch",
+		);
+		expect(skipReasons({})).toContain("native-cursor-zoom-scaling-mismatch");
+		for (const override of [
+			{ cursorZoomScaling: 0 },
+			{ cursorZoomScaling: 0.5, showCursor: false },
+			{ cursorZoomScaling: 0.5, zoomRegions: [] },
+			{ cursorZoomScaling: 0.5, cursorTelemetry: [] },
+		]) {
+			expect(skipReasons(override)).not.toContain("native-cursor-zoom-scaling-mismatch");
+		}
 	});
 	it("centers a source click in a cropped native export", () => {
 		const exporter = createExporter({
@@ -548,6 +622,46 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 			),
 		).toBe("unsupported-cursor-click-effect");
 	});
+	it("skips native static-layout when a right or middle click has its own effect or bounce", () => {
+		const right = {
+			effect: "none" as const,
+			color: "#EF4444",
+			scale: 1,
+			opacity: 1,
+			durationMs: 600,
+			bounce: 2.5,
+			bounceDurationMs: 230,
+		};
+		const skipReason = (
+			buttons: Record<string, typeof right>,
+			enabled = true,
+		): string | null => {
+			const exporter = createExporter({
+				showCursor: true,
+				cursorClickBounce: 2.5,
+				cursorClickBounceDuration: 230,
+				cursorPerButtonClickEffects: { enabled, buttons },
+				cursorTelemetry: [
+					{ timeMs: 0, cx: 0.25, cy: 0.35 },
+					{ timeMs: 1000, cx: 0.5, cy: 0.55, interactionType: "right-click" },
+				],
+			});
+			return exporterInternals(exporter).operations.getNativeStaticLayoutSkipReason(
+				{ audioMode: "copy-source", audioSourcePath: "recording.mp4" },
+				videoInfo,
+				60,
+			);
+		};
+		expect(skipReason({ right: { ...right, effect: "burst" } })).toBe(
+			"unsupported-per-button-click-effects",
+		);
+		expect(skipReason({ middle: { ...right, bounce: 0 } })).toBe(
+			"unsupported-per-button-click-effects",
+		);
+		// Turned off, or matching what the native route draws, stays eligible.
+		expect(skipReason({ right: { ...right, effect: "burst" } }, false)).toBeNull();
+		expect(skipReason({ right })).toBeNull();
+	});
 	it("allows native static-layout with background blur", () => {
 		const exporter = createExporter({ backgroundBlur: 12 });
 		expect(
@@ -560,6 +674,25 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 				60,
 			),
 		).toBeNull();
+	});
+	it("skips Metal preparation for unsupported crops and timeline edits", async () => {
+		const { session, operations } = exporterInternals(
+			createExporter({ cropRegion: { x: 0.2, y: 0, width: 0.8, height: 1 } }),
+		);
+		Object.assign(window.electronAPI, { metalExportEnabled: true });
+		session.config.nativeMetalExport = true;
+		vi.spyOn(operations, "shouldUseNativeStaticLayoutTimelineMap").mockReturnValue(true);
+		const prepare = vi.spyOn(operations, "getNativeStaticLayoutAudioOptions");
+		await expect(
+			operations.tryExportNativeStaticLayout(videoInfo, { audioMode: "none" }, 60, 1800),
+		).resolves.toBeNull();
+		expect(session.native.nativeStaticLayoutSkipReasons).toEqual(
+			expect.arrayContaining([
+				"unsupported-metal-source-crop",
+				"native-timeline-requires-windows-gpu",
+			]),
+		);
+		expect(prepare).not.toHaveBeenCalled();
 	});
 	it("allows non-default crop when native source crop coordinates are valid", () => {
 		const exporter = createExporter({

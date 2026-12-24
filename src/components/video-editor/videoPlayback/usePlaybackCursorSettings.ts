@@ -5,7 +5,6 @@ import type { usePlaybackState } from "./usePlaybackState";
 export type usePlaybackCursorSettingsInput = Pick<
 	ReturnType<typeof usePlaybackState> & PlaybackProps,
 	| "cursorOverlayRef"
-	| "pixiReady"
 	| "cursorSize"
 	| "cursorSmoothing"
 	| "cursorSpringStiffnessMultiplier"
@@ -14,20 +13,23 @@ export type usePlaybackCursorSettingsInput = Pick<
 	| "cursorMotionBlur"
 	| "cursorClickEffect"
 	| "cursorClickEffectColor"
+	| "cursorPerButtonClickEffects"
 	| "cursorClickEffectScale"
 	| "cursorClickEffectOpacity"
 	| "cursorClickEffectDurationMs"
 	| "cursorClickBounce"
 	| "cursorClickBounceDuration"
 	| "cursorSway"
+	| "cursorZoomScaling"
 	| "cursorIdleHide"
 	| "cursorStyle"
+	| "requestPreviewRender"
 	| "requestPausedFrameRefresh"
->;
+> & { cursorReady: boolean };
 export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput) {
 	const {
 		cursorOverlayRef,
-		pixiReady,
+		cursorReady,
 		cursorSize,
 		cursorSmoothing,
 		cursorSpringStiffnessMultiplier,
@@ -36,20 +38,31 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		cursorMotionBlur,
 		cursorClickEffect,
 		cursorClickEffectColor,
+		cursorPerButtonClickEffects,
 		cursorClickEffectScale,
 		cursorClickEffectOpacity,
 		cursorClickEffectDurationMs,
 		cursorClickBounce,
 		cursorClickBounceDuration,
 		cursorSway,
+		cursorZoomScaling,
 		cursorIdleHide,
 		cursorStyle,
+		requestPreviewRender,
 		requestPausedFrameRefresh,
 	} = input;
 
 	useEffect(() => {
 		const overlay = cursorOverlayRef.current;
-		if (!pixiReady || !overlay) {
+		if (!cursorReady || !overlay) return;
+		overlay.setZoomScaling(cursorZoomScaling);
+		// Cursor-only edits must preserve the paused camera spring position.
+		requestPreviewRender();
+	}, [cursorReady, cursorOverlayRef, cursorZoomScaling, requestPreviewRender]);
+
+	useEffect(() => {
+		const overlay = cursorOverlayRef.current;
+		if (!cursorReady || !overlay) {
 			return;
 		}
 
@@ -63,6 +76,7 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		overlay.setMotionBlur(cursorMotionBlur);
 		overlay.setClickEffect(cursorClickEffect);
 		overlay.setClickEffectColor(cursorClickEffectColor);
+		overlay.setPerButtonClickEffects(cursorPerButtonClickEffects);
 		overlay.setClickEffectScale(cursorClickEffectScale);
 		overlay.setClickEffectOpacity(cursorClickEffectOpacity);
 		overlay.setClickEffectDurationMs(cursorClickEffectDurationMs);
@@ -78,7 +92,7 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		});
 		requestPausedFrameRefresh();
 	}, [
-		pixiReady,
+		cursorReady,
 		requestPausedFrameRefresh,
 		cursorOverlayRef,
 		cursorSize,
@@ -89,6 +103,7 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		cursorMotionBlur,
 		cursorClickEffect,
 		cursorClickEffectColor,
+		cursorPerButtonClickEffects,
 		cursorClickEffectScale,
 		cursorClickEffectOpacity,
 		cursorClickEffectDurationMs,
@@ -104,7 +119,7 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 
 	useEffect(() => {
 		const overlay = cursorOverlayRef.current;
-		if (!pixiReady || !overlay) return;
+		if (!cursorReady || !overlay) return;
 		let cancelled = false;
 		void (async () => {
 			try {
@@ -126,6 +141,6 @@ export function usePlaybackCursorSettings(input: usePlaybackCursorSettingsInput)
 		return () => {
 			cancelled = true;
 		};
-	}, [pixiReady, requestPausedFrameRefresh, cursorStyle, cursorOverlayRef]);
+	}, [cursorReady, requestPausedFrameRefresh, cursorStyle, cursorOverlayRef]);
 	return {};
 }

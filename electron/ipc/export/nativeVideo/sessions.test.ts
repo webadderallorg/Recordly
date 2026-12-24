@@ -1,9 +1,12 @@
+import { EventEmitter } from "node:events";
 import { afterEach, expect, it, vi } from "vitest";
 import {
 	cancelNativeVideoExportSession,
 	cleanupNativeVideoExportSessions,
 	nativeStaticLayoutExportSessions,
 	nativeVideoExportSessions,
+	registerNativeVideoExportSession,
+	releaseNativeVideoExportSession,
 } from "./sessions";
 import { removeTemporaryExportFile } from "./stream";
 import type { NativeStaticLayoutExportSession, NativeVideoExportSession } from "./types";
@@ -37,6 +40,7 @@ it("does not reap owned files until the encoder and mux settle, and waits for st
 	} as unknown as NativeVideoExportSession;
 	const staticLayout = {
 		currentProcess: staticProcess,
+		cancelValidation: vi.fn(),
 		cleanupComplete: new Promise<void>((resolve) => {
 			staticCleaned = resolve;
 		}),
@@ -52,6 +56,7 @@ it("does not reap owned files until the encoder and mux settle, and waits for st
 	const cleanup = cleanupNativeVideoExportSessions()?.then(finished);
 	expect(streaming.terminating).toBe(true);
 	expect(staticLayout.terminating).toBe(true);
+	expect(staticLayout.cancelValidation).toHaveBeenCalledOnce();
 	expect(encoder.stdin.destroy).toHaveBeenCalledOnce();
 	for (const process of [encoder, mux, staticProcess]) {
 		expect(process.kill).toHaveBeenCalledWith("SIGKILL");
@@ -76,4 +81,34 @@ it("does not reap owned files until the encoder and mux settle, and waits for st
 	await cleanup;
 	expect(finished).toHaveBeenCalledOnce();
 	expect(cleanupNativeVideoExportSessions()).toBeNull();
+});
+
+it.each([
+	"destroyed",
+	"render-process-gone",
+])("stops only the abandoned encoder on %s", async (event) => {
+	const owner = new EventEmitter();
+	const crash = vi.fn();
+	const process = { kill: vi.fn(), stdin: { destroy: vi.fn() } };
+	const session = {
+		sender: owner,
+		ffmpegProcess: process,
+		outputPath: "incomplete.mp4",
+		completionPromise: Promise.resolve(),
+	} as unknown as NativeVideoExportSession;
+	registerNativeVideoExportSession("lost", session, crash);
+	const other = { ...session, sender: new EventEmitter() } as unknown as NativeVideoExportSession;
+	registerNativeVideoExportSession("active", other, crash);
+	owner.emit(event, {}, { reason: "oom" });
+	owner.emit("destroyed");
+	await session.cancellation;
+	expect(crash).toHaveBeenCalledTimes(event === "destroyed" ? 0 : 1);
+	expect(process.kill).toHaveBeenCalledTimes(1);
+	expect(removeTemporaryExportFile).toHaveBeenCalledWith("incomplete.mp4", true);
+	expect(nativeVideoExportSessions.has("lost")).toBe(false);
+	expect(other.terminating).toBeFalsy();
+	expect(owner.eventNames()).toEqual([]);
+	releaseNativeVideoExportSession("active");
+	expect(other.sender?.listenerCount("render-process-gone")).toBe(0);
+	expect(other.sender?.listenerCount("destroyed")).toBe(0);
 });

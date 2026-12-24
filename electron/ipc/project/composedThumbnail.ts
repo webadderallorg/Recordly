@@ -1,4 +1,3 @@
-import fs from "node:fs/promises";
 import { crc32 } from "node:zlib";
 import {
 	PROJECT_THUMBNAIL_HEIGHT,
@@ -6,18 +5,26 @@ import {
 	PROJECT_THUMBNAIL_WIDTH,
 } from "../../../src/lib/projectThumbnail";
 
+import { isProjectWebpThumbnail } from "./webpThumbnail";
+
 const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const marker = Buffer.from(`RecordlyThumbnail\0${PROJECT_THUMBNAIL_RENDER_VERSION}`);
 
-/** A PNG text chunk distinguishes composed caches from legacy source-only posters. */
+const pngPrefix = "data:image/png;base64,";
+const webpPrefix = "data:image/webp;base64,";
+
+/** PNG fallback uses a marker; WebP cache filenames carry the render version. */
 export function encodeComposedThumbnail(dataUrl: string): Buffer {
-	if (
-		typeof dataUrl !== "string" ||
-		dataUrl.length > 6 * 1024 * 1024 ||
-		!dataUrl.startsWith("data:image/png;base64,")
-	)
+	if (typeof dataUrl !== "string" || dataUrl.length > 6 * 1024 * 1024)
 		throw new Error("Invalid project thumbnail");
-	const png = Buffer.from(dataUrl.slice("data:image/png;base64,".length), "base64");
+	if (dataUrl.startsWith(webpPrefix)) {
+		const webp = Buffer.from(dataUrl.slice(webpPrefix.length), "base64");
+		if (!isProjectWebpThumbnail(webp, webp.length))
+			throw new Error("Invalid WebP project thumbnail");
+		return webp;
+	}
+	if (!dataUrl.startsWith(pngPrefix)) throw new Error("Invalid project thumbnail");
+	const png = Buffer.from(dataUrl.slice(pngPrefix.length), "base64");
 	if (
 		png.length < 45 ||
 		!png.subarray(0, 8).equals(signature) ||
@@ -34,16 +41,13 @@ export function encodeComposedThumbnail(dataUrl: string): Buffer {
 	return Buffer.concat([png.subarray(0, 33), chunk, png.subarray(33)]);
 }
 
-export async function isComposedThumbnail(filePath: string) {
-	let file: Awaited<ReturnType<typeof fs.open>> | undefined;
-	try {
-		file = await fs.open(filePath, "r");
-		const header = Buffer.alloc(96);
-		await file.read(header, 0, header.length, 0);
-		return header.subarray(41, 41 + marker.length).equals(marker);
-	} catch {
-		return false;
-	} finally {
-		await file?.close();
-	}
+export function isComposedPngThumbnail(header: Buffer) {
+	return (
+		header.length >= 41 + marker.length &&
+		header.subarray(0, 8).equals(signature) &&
+		header.toString("ascii", 12, 16) === "IHDR" &&
+		header.readUInt32BE(16) >= PROJECT_THUMBNAIL_WIDTH &&
+		header.readUInt32BE(20) >= PROJECT_THUMBNAIL_HEIGHT &&
+		header.subarray(41, 41 + marker.length).equals(marker)
+	);
 }

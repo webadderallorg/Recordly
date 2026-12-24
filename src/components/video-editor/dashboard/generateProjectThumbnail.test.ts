@@ -85,7 +85,7 @@ it.each([
 		width: 0,
 		height: 0,
 		getContext: () => ({ drawImage }),
-		toDataURL: () => "data:image/png;base64,thumbnail",
+		toDataURL: () => "data:image/webp;base64,thumbnail",
 	};
 	const composed = {};
 	renderer.getCanvas.mockReturnValue(composed);
@@ -118,7 +118,7 @@ it.each([
 		}),
 	);
 	expect(getCursorTelemetry).toHaveBeenCalledWith("/recordings/source.mp4");
-	expect(result).toEqual({ url: "data:image/png;base64,thumbnail", duration: 6 });
+	expect(result).toEqual({ url: "data:image/webp;base64,thumbnail", duration: 6 });
 	expect(canvas).toMatchObject({ width: 640, height: 480 });
 	const [source, x, y, cropWidth, cropHeight, targetX, targetY, targetWidth, targetHeight] =
 		drawImage.mock.calls[0];
@@ -134,10 +134,21 @@ it.each([
 it("times out a stalled composition, releases resources and lets the next queued preview run", async () => {
 	vi.useFakeTimers();
 	let finishInitialize!: () => void;
-	renderer.initialize.mockImplementation(
+	// The legacy backend assigns context.app only after createPixiApplication resolves.
+	const releaseApp = vi.fn();
+	let app: { destroy: () => void } | null = null;
+	const destroy = () => {
+		app?.destroy();
+		app = null;
+	};
+	renderer.destroy.mockImplementationOnce(destroy).mockImplementationOnce(destroy);
+	renderer.initialize.mockImplementationOnce(
 		() =>
 			new Promise<void>((resolve) => {
-				finishInitialize = resolve;
+				finishInitialize = () => {
+					app = { destroy: releaseApp };
+					resolve();
+				};
 			}),
 	);
 	const video = {
@@ -172,7 +183,107 @@ it("times out a stalled composition, releases resources and lets the next queued
 	expect(video.removeAttribute).toHaveBeenCalledWith("src");
 	expect(next).toHaveBeenCalledOnce();
 	// Late initialization cannot publish a stale frame or leak newly created resources.
+	expect(releaseApp).not.toHaveBeenCalled();
 	finishInitialize();
 	await vi.advanceTimersByTimeAsync(1);
+	expect(releaseApp).toHaveBeenCalledOnce();
+	expect(video.load).toHaveBeenCalledOnce();
 	expect(renderer.renderFrame).not.toHaveBeenCalled();
+});
+
+it("stops a pending decode when a card unmounts", async () => {
+	const card = new AbortController();
+	const video = {
+		onloadeddata: null,
+		onseeked: null,
+		onerror: null,
+		removeAttribute: vi.fn(),
+		load: vi.fn(),
+	};
+	vi.stubGlobal("document", { createElement: () => video });
+	vi.stubGlobal("window", globalThis);
+	const result = generateProjectThumbnail("source", null, card.signal);
+	expect(video.onloadeddata).toBeTypeOf("function");
+	card.abort();
+	await expect(result).rejects.toMatchObject({ name: "AbortError" });
+	expect(video.onloadeddata).toBeNull();
+	expect(video.removeAttribute).toHaveBeenCalledWith("src");
+	expect(video.load).toHaveBeenCalledOnce();
+	expect(renderer.construct).not.toHaveBeenCalled();
+});
+
+it.each([
+	"telemetry",
+	"initialize",
+	"render",
+	"hung render",
+] as const)("stops after %s without releasing in-use resources before settlement or deadline", async (stage) => {
+	vi.useFakeTimers();
+	const card = new AbortController();
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const step =
+		stage === "telemetry"
+			? getCursorTelemetry
+			: stage === "initialize"
+				? renderer.initialize
+				: renderer.renderFrame;
+	step.mockReturnValueOnce(gate);
+	const close = vi.fn();
+	vi.stubGlobal(
+		"VideoFrame",
+		class {
+			close = close;
+		},
+	);
+	const video = {
+		videoWidth: 1920,
+		videoHeight: 1080,
+		duration: 6,
+		onloadeddata: null as (() => void) | null,
+		onseeked: null,
+		onerror: null,
+		removeAttribute: vi.fn(),
+		load: vi.fn(),
+	};
+	vi.stubGlobal("document", { createElement: () => video });
+	vi.stubGlobal("window", globalThis);
+	const result = generateProjectThumbnail(
+		"source",
+		{
+			project: { version: 1, videoPath: "source", editor: {} },
+			videoUrl: "source",
+			webcamUrl: null,
+		} as Parameters<typeof generateProjectThumbnail>[1],
+		card.signal,
+	);
+	video.onloadeddata?.();
+	await vi.advanceTimersByTimeAsync(0);
+	expect(step).toHaveBeenCalledOnce();
+	card.abort();
+	expect(renderer.destroy).not.toHaveBeenCalled();
+	expect(close).not.toHaveBeenCalled();
+	if (stage === "hung render") {
+		const rejected = expect(result).rejects.toThrow("Thumbnail render timed out");
+		await vi.advanceTimersByTimeAsync(14999);
+		expect(renderer.destroy).not.toHaveBeenCalled();
+		expect(close).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		await rejected;
+		expect(renderer.destroy).toHaveBeenCalledOnce();
+		expect(close).toHaveBeenCalledOnce();
+		release();
+		await vi.advanceTimersByTimeAsync(1);
+	} else {
+		release();
+		await expect(result).rejects.toMatchObject({ name: "AbortError" });
+	}
+	expect(video.load).toHaveBeenCalledOnce();
+	expect(renderer.construct).toHaveBeenCalledTimes(stage === "telemetry" ? 0 : 1);
+	expect(renderer.destroy).toHaveBeenCalledTimes(stage === "telemetry" ? 0 : 1);
+	expect(renderer.renderFrame).toHaveBeenCalledTimes(step === renderer.renderFrame ? 1 : 0);
+	expect(close).toHaveBeenCalledTimes(step === renderer.renderFrame ? 1 : 0);
+	expect(renderer.getCanvas).not.toHaveBeenCalled();
 });

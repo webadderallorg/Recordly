@@ -1,5 +1,14 @@
 import { useTimelineContext } from "dnd-timeline";
-import { memo, type PointerEvent, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+	memo,
+	type PointerEvent,
+	useContext,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { MagicWand, MinusIcon, Plus } from "@/components/ui/icons";
 import { useScopedT } from "@/contexts/I18nContext";
@@ -152,6 +161,48 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 		};
 	}, [items]);
 
+	const sourceRows = showSourceAudioTrack ? sourceAudioTracks : [];
+	const hasExtraTracks = annotationRows.length + audioRows.length + sourceRows.length > 0;
+	// Keep the last hovered block's row open across gaps and selection changes.
+	const [hoveredRow, setHoveredRow] = useState<string>(CLIP_ROW_ID);
+	// Adding a block acts like hovering it once. Selecting or moving an existing
+	// block must not steal the row back from the pointer.
+	const previousItems = useRef(items);
+	useLayoutEffect(() => {
+		const previous = previousItems.current;
+		previousItems.current = items;
+		if (previous === items) return;
+		const added = items.find(
+			({ id }) =>
+				(id === selectedZoomId ||
+					id === selectedAnnotationId ||
+					id === selectedAudioId ||
+					id === selectedCaptionId ||
+					id === selectedClipId) &&
+				!previous.some((item) => item.id === id),
+		);
+		if (added) setHoveredRow(added.rowId === CAPTION_ROW_ID ? CLIP_ROW_ID : added.rowId);
+	}, [
+		items,
+		selectedZoomId,
+		selectedAnnotationId,
+		selectedAudioId,
+		selectedCaptionId,
+		selectedClipId,
+	]);
+	const expandedRow =
+		hoveredRow === CLIP_ROW_ID ||
+		hoveredRow === ZOOM_ROW_ID ||
+		annotationRows.some((row) => row.rowId === hoveredRow) ||
+		audioRows.some((row) => row.rowId === hoveredRow) ||
+		sourceRows.some((track) => `${SOURCE_AUDIO_ROW_ID}-${track.id}` === hoveredRow)
+			? hoveredRow
+			: CLIP_ROW_ID;
+	useEffect(() => {
+		if (expandedRow !== hoveredRow) setHoveredRow(expandedRow);
+	}, [expandedRow, hoveredRow]);
+	const compactClip = hasExtraTracks && expandedRow !== CLIP_ROW_ID;
+
 	const presentation = useTimelinePresentation();
 	const { clips } = presentation;
 	const clipPresentation = useMemo(
@@ -273,6 +324,8 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 			{(captionsEnabled || captionItems.length > 0) && (
 				<Row
 					id={CAPTION_ROW_ID}
+					onBlockHover={() => setHoveredRow(CLIP_ROW_ID)}
+					compact={compactClip}
 					caption
 					isEmpty={captionItems.length === 0}
 					onMouseEnter={onCaptionRowMouseEnter}
@@ -357,7 +410,13 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 					})}
 				</Row>
 			)}
-			<Row filmstrip id={CLIP_ROW_ID} isEmpty={clipItems.length === 0} hint={hintClip}>
+			<Row
+				compact={compactClip}
+				id={CLIP_ROW_ID}
+				onBlockHover={setHoveredRow}
+				isEmpty={clipItems.length === 0}
+				hint={hintClip}
+			>
 				{clipPresentation.map((item) => (
 					<Item
 						id={item.id}
@@ -385,49 +444,50 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 					</Item>
 				))}
 			</Row>
-			{showSourceAudioTrack &&
-				sourceAudioTracks.map((track) => (
-					<Row key={track.id} id={`${SOURCE_AUDIO_ROW_ID}-${track.id}`}>
-						{clipItems
-							.filter((item) => item.showSourceAudio)
-							.map((item) => {
-								const settings = getSourceAudioTrackSettingsForClip?.(item.id)?.[
-									track.id
-								] ?? { volume: 1, normalize: false };
-								return (
-									<Item
-										key={`source-audio-${track.id}-${item.id}`}
-										id={`source-audio-${track.id}-${item.id}`}
-										rowId={`${SOURCE_AUDIO_ROW_ID}-${track.id}`}
-										span={liveSpanPreviewById?.[item.id] ?? item.span}
-										disabled
-										isSelected={
-											selectedClipIds?.includes(item.id) ??
-											item.id === selectedClipId
-										}
-										onSelect={() => onSelectClip?.(item.id)}
-										variant="audio"
-										waveformPeaks={track.peaks}
-										waveformSegmentSpan={item.sourceSpan ?? item.span}
-										waveformGain={Math.max(0, Math.min(1, settings.volume))}
-										waveformNormalize={Boolean(settings.normalize)}
-										muted={item.muted}
-									>
-										{track.label}
-									</Item>
-								);
-							})}
-					</Row>
-				))}
+			{sourceRows.map((track) => (
+				<Row
+					enteringTrack
+					onBlockHover={setHoveredRow}
+					compact={expandedRow !== `${SOURCE_AUDIO_ROW_ID}-${track.id}`}
+					key={track.id}
+					id={`${SOURCE_AUDIO_ROW_ID}-${track.id}`}
+				>
+					{clipItems
+						.filter((item) => item.showSourceAudio)
+						.map((item) => {
+							const settings = getSourceAudioTrackSettingsForClip?.(item.id)?.[
+								track.id
+							] ?? { volume: 1, normalize: false };
+							return (
+								<Item
+									key={`source-audio-${track.id}-${item.id}`}
+									id={`source-audio-${track.id}-${item.id}`}
+									rowId={`${SOURCE_AUDIO_ROW_ID}-${track.id}`}
+									span={liveSpanPreviewById?.[item.id] ?? item.span}
+									disabled
+									isSelected={
+										selectedClipIds?.includes(item.id) ??
+										item.id === selectedClipId
+									}
+									onSelect={() => onSelectClip?.(item.id)}
+									variant="audio"
+									waveformPeaks={track.peaks}
+									waveformSegmentSpan={item.sourceSpan ?? item.span}
+									waveformGain={Math.max(0, Math.min(1, settings.volume))}
+									waveformNormalize={Boolean(settings.normalize)}
+									muted={item.muted}
+								>
+									{track.label}
+								</Item>
+							);
+						})}
+				</Row>
+			))}
 
 			<Row
 				id={ZOOM_ROW_ID}
-				compact={
-					annotationRows.length +
-						audioRows.length +
-						(showSourceAudioTrack ? sourceAudioTracks.length : 0) >
-					0
-				}
+				onBlockHover={setHoveredRow}
+				compact={hasExtraTracks && expandedRow !== ZOOM_ROW_ID}
 				isEmpty={zoomItems.length === 0}
 				onMouseEnter={onZoomRowMouseEnter}
 				onMouseMove={onZoomRowMouseMove}
@@ -552,7 +612,10 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 			{annotationRows.map(({ rowId, items: rowItems }, index) => (
 				<Row
 					key={rowId}
+					enteringTrack
+					compact={expandedRow !== rowId}
 					id={rowId}
+					onBlockHover={setHoveredRow}
 					isEmpty={rowItems.length === 0}
 					hint={index === 0 ? hintAnnotation : undefined}
 				>
@@ -565,6 +628,7 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 							isSelected={item.id === selectedAnnotationId}
 							onSelectId={onSelectAnnotation}
 							variant="annotation"
+							annotationType={item.annotationType}
 						>
 							{item.label}
 						</Item>
@@ -575,7 +639,10 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 			{audioRows.map(({ rowId, items: rowItems }, index) => (
 				<Row
 					key={rowId}
+					enteringTrack
+					compact={expandedRow !== rowId}
 					id={rowId}
+					onBlockHover={setHoveredRow}
 					isEmpty={rowItems.length === 0}
 					hint={index === 0 ? hintAudio : undefined}
 				>

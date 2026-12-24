@@ -1,4 +1,5 @@
 import { Sprite } from "pixi.js";
+import { webcamReferenceSeconds } from "@/components/video-editor/videoPlayback/webcamSync";
 import { applyZoomTransform } from "@/components/video-editor/videoPlayback/zoomTransform";
 import { FrameAnnotations } from "./modernFrameAnnotations";
 import { FrameBackground } from "./modernFrameBackground";
@@ -156,8 +157,13 @@ export class FrameRenderer implements FrameRenderContext {
 			throw new Error("Renderer layout cache is unavailable");
 		}
 
+		const webcamTime = webcamReferenceSeconds(
+			this.config.webcam?.loop,
+			this.currentVideoTime,
+			backgroundTimelineTimestamp / 1_000_000,
+		);
 		if (this.webcamMedia.webcamForwardFrameSource || this.webcamMedia.webcamVideoElement) {
-			await this.webcamMedia.syncWebcamFrame(Math.max(0, this.currentVideoTime));
+			await this.webcamMedia.syncWebcamFrame(Math.max(0, webcamTime));
 		}
 
 		if (
@@ -170,8 +176,35 @@ export class FrameRenderer implements FrameRenderContext {
 		}
 
 		const cursorTimeMs = cursorTimestamp / 1000;
+		if (this.config.sampleSourceTimeMs) {
+			// A seek can skip an entire connected zoom. Advance the same springs
+			// over the preceding second without decoding intermediate frames.
+			const step = 1000 / 60;
+			const start = Math.max(0, timeMs - 1000);
+			const previous = this.motion.lastContentTimeMs;
+			const seek = previous === null || previous < start || previous > timeMs;
+			if (seek) {
+				this.motion.lastContentTimeMs = start;
+				this.scene.cursorOverlay?.reset();
+			}
+			const first = seek ? start : previous + step;
+			for (let t = first; t < timeMs - 0.01; t += step) {
+				const source = this.config.sampleSourceTimeMs(t);
+				this.scene.cursorOverlay?.update(
+					this.config.cursorTelemetry ?? [],
+					source,
+					layoutCache.maskRect,
+					this.config.showCursor ?? true,
+					false,
+				);
+				this.motion.updateAnimationState(t, source);
+			}
+		}
+
+		this.motion.updateAnimationState(timeMs, cursorTimeMs);
 
 		if (this.scene.cursorOverlay) {
+			this.scene.cursorOverlay.setCameraScale(this.motion.animationState.appliedScale || 1);
 			this.scene.cursorOverlay.update(
 				this.config.cursorTelemetry ?? [],
 				cursorTimeMs,
@@ -180,8 +213,6 @@ export class FrameRenderer implements FrameRenderContext {
 				false,
 			);
 		}
-
-		this.motion.updateAnimationState(timeMs, cursorTimeMs);
 
 		applyZoomTransform({
 			cameraContainer: this.scene.cameraContainer,
@@ -205,10 +236,10 @@ export class FrameRenderer implements FrameRenderContext {
 			frameTimeMs: timeMs,
 		});
 
-		this.annotations.updateAnnotationLayer(timeMs);
+		this.annotations.updateAnnotationLayer(timeMs, cursorTimeMs);
 		this.captions.updateCaptionLayer(timestamp / 1000);
-		this.webcam.updateWebcamOverlay(this.currentVideoTime, timeMs);
-		await this.annotations.renderOutput(timeMs);
+		this.webcam.updateWebcamOverlay(webcamTime, timeMs);
+		await this.annotations.renderOutput(timeMs, cursorTimeMs);
 	}
 
 	getCanvas(): HTMLCanvasElement {

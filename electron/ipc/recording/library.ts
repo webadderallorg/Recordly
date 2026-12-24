@@ -1,11 +1,12 @@
-import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { shell } from "electron";
 import type { RecordingLibraryEntry } from "../../../src/types/recordingLibrary";
 import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
+import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 import { rememberApprovedLocalReadPath } from "../project/manager";
 import { getRecordingsDir } from "../utils";
+import { stripFileExtension } from "./discardFiles";
 
 let mutation = Promise.resolve();
 const undoBatches = new Map<string, { bundle: string; files: string[] }>();
@@ -104,7 +105,7 @@ export function listRecordings(includeSources = false): Promise<RecordingLibrary
 
 // Only capture sidecars belonging to this exact recording, never adjacent recordings or projects.
 function belongsToRecording(name: string, video: string) {
-	const stem = video.slice(0, -path.extname(video).length);
+	const stem = stripFileExtension(video);
 	return (
 		name === video ||
 		name === `${video}.cursor.json` ||
@@ -119,7 +120,11 @@ function belongsToRecording(name: string, video: string) {
 }
 
 /** Stage a bundle by rename for Undo; the next removal or app exit sends it to Trash. */
-export function setRecordingsRemoved(paths: string[], removed: boolean): Promise<void> {
+export function setRecordingsRemoved(
+	paths: string[],
+	removed: boolean,
+	isProtected?: (file: string) => boolean,
+): Promise<void> {
 	const task = mutation.then(async () => {
 		if (
 			typeof removed !== "boolean" ||
@@ -160,17 +165,7 @@ export function setRecordingsRemoved(paths: string[], removed: boolean): Promise
 			try {
 				for (const file of batch.files) {
 					const staged = path.join(batch.bundle, path.basename(file));
-					try {
-						await fs.link(staged, file);
-					} catch (error) {
-						if (
-							!["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV"].includes(
-								(error as NodeJS.ErrnoException).code ?? "",
-							)
-						)
-							throw error;
-						await fs.copyFile(staged, file, constants.COPYFILE_EXCL);
-					}
+					await linkOrCopyExclusive(staged, file);
 					restored.push(file);
 				}
 			} catch (error) {
@@ -193,6 +188,11 @@ export function setRecordingsRemoved(paths: string[], removed: boolean): Promise
 					selected.some((file) => belongsToRecording(entry.name, path.basename(file))),
 			)
 			.map((entry) => path.join(root, entry.name));
+		// Validate the exact bundle before staging any files, including separately referenced audio.
+		if (isProtected && files.some(isProtected))
+			throw Error(
+				"A recording track is still used by a project, checkpoint or the current editor.",
+			);
 		await finishPendingTrash();
 		const bundle = await fs.mkdtemp(path.join(root, ".recordly-trash-"));
 		const moved: string[] = [];

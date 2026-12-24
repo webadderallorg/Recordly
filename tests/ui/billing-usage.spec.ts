@@ -26,10 +26,11 @@ async function openUsage(
 	monthlyAmount = 900,
 	paidPeriodDays = 1,
 	cancelAtPeriodEnd = false,
+	officialRelease = false,
 ) {
 	await installDesktopBridge(page);
 	await page.addInitScript(
-		({ plan, monthlyAmount, paidPeriodDays, cancelAtPeriodEnd }) => {
+		({ plan, monthlyAmount, paidPeriodDays, cancelAtPeriodEnd, officialRelease }) => {
 			const prices = [
 				{
 					interval: "monthly",
@@ -107,6 +108,7 @@ async function openUsage(
 					},
 				},
 			});
+			window.electronAPI.isOfficialRelease = async () => officialRelease;
 			window.electronAPI.cloudBilling = async ({ action }) => {
 				if (action === "checkout" || action === "portal") {
 					document.documentElement.dataset.billingAction = action;
@@ -134,7 +136,7 @@ async function openUsage(
 				],
 			});
 		},
-		{ plan, monthlyAmount, paidPeriodDays, cancelAtPeriodEnd },
+		{ plan, monthlyAmount, paidPeriodDays, cancelAtPeriodEnd, officialRelease },
 	);
 	await page.goto("/tests/ui/billing-usage.html");
 	await expect.poll(() => page.evaluate(() => window.billingUsageTest.state.statusCalls)).toBe(1);
@@ -160,7 +162,7 @@ test("starting an export in development skips the upgrade modal", async ({ page 
 	await page.clock.install();
 	await page.getByRole("button", { name: "Start test export" }).click();
 	await page.clock.runFor(1_500);
-	await expect(page.getByRole("dialog", { name: "Recordly Plus", exact: true })).toHaveCount(0);
+	await expect(page.getByRole("dialog", { name: "Recordly Cloud", exact: true })).toHaveCount(0);
 });
 
 productionTest("production export upgrades use a delay and a cooldown", async ({ page }) => {
@@ -172,7 +174,7 @@ productionTest("production export upgrades use a delay and a cooldown", async ({
 	await expect(page.getByTestId("verified-plan")).toHaveText("free");
 	await expect(page.getByTestId("usage-loading")).toHaveText("false");
 	const startExport = page.getByRole("button", { name: "Start test export" });
-	const pricing = page.getByRole("dialog", { name: "Recordly Plus", exact: true });
+	const pricing = page.getByRole("dialog", { name: "Recordly Cloud", exact: true });
 	const clockAt = Date.now();
 	await page.clock.install({ time: clockAt });
 	await page.clock.setFixedTime(clockAt);
@@ -205,32 +207,30 @@ productionTest("production export upgrades use a delay and a cooldown", async ({
 });
 
 productionTest("production export offers a commercial-use upgrade", async ({ page }) => {
-	const notice = "Commercial use requires an active Recordly Plus subscription.";
-	await openUsage(page);
+	const notice = "Commercial use requires an active Recordly Cloud subscription.";
+	await openUsage(page, "free", 900, 1, false, true);
 	await page.evaluate(() => {
 		window.billingUsageTest.releaseStatus(2);
 		window.billingUsageTest.releaseCatalog();
 	});
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
-	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
+	const dialog = page.getByRole("dialog", { name: "Upgrade Recordly" });
 	await expect(dialog).toBeVisible();
 	await expect(dialog.getByText(notice, { exact: true })).toHaveCount(0);
-	await expect(
-		dialog.getByText("Use Recordly for commercial projects", { exact: true }),
-	).toBeVisible();
-	await page.goto("/tests/ui/export-resolution-presets.html?free");
+	await expect(dialog.getByText("Commercial desktop use", { exact: true })).toBeVisible();
+	await page.goto("/tests/ui/export-resolution-presets.html?free&captions");
 	await expect(page.getByText(notice, { exact: true })).toHaveCount(0);
 	await expect(
 		page.getByRole("checkbox", { name: "I’ll use this for personal use.", exact: true }),
 	).toHaveCount(0);
-	await expect(page.getByText("Upgrade for commercial use", { exact: true })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Upgrade", exact: true })).toBeVisible();
 	await page.getByRole("button", { name: "Export Video", exact: true }).click();
 	await expect(page.getByTestId("export-result")).toHaveText("1920 × 1080");
 	await page.goto("/tests/ui/export-resolution-presets.html?free&captions");
 	await page.getByRole("button", { name: "Upgrade", exact: true }).click();
-	const commercial = page.getByRole("dialog", { name: "Recordly Plus", exact: true });
+	const commercial = page.getByRole("dialog", { name: "Recordly Cloud", exact: true });
 	await expect(
-		commercial.getByRole("heading", { name: "Get Plus for commercial use", exact: true }),
+		commercial.getByRole("heading", { name: "Get Cloud for commercial use", exact: true }),
 	).toBeVisible();
 });
 
@@ -241,7 +241,7 @@ test("regular pricing follows the catalog and hides ended promotions", async ({ 
 		window.billingUsageTest.releaseCatalog();
 	});
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
-	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
+	const dialog = page.getByRole("dialog", { name: "Recordly Cloud" });
 	// Yearly is the default plan; these checks cover the monthly offer.
 	await dialog.getByRole("switch", { name: "Yearly" }).press("Space");
 	await expect(dialog.locator(".pricing-price-offer")).toHaveText("$15/month");
@@ -266,7 +266,7 @@ for (const plan of ["paid", "complimentary"] as const) {
 		await expect(page.getByRole("button", { name: "Manage plan", exact: true })).toHaveCount(0);
 		await expect(page.getByRole("button", { name: /^Upgrade\b/ })).toHaveCount(0);
 		await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
-		await expect(page.getByRole("heading", { name: "Plus", exact: true })).toBeVisible();
+		await expect(page.getByRole("heading", { name: "Cloud", exact: true })).toBeVisible();
 		await expect(page.locator(".pricing-price-offer")).toHaveCount(0);
 		await expect(page.locator(".split-upgrade-early-bird")).toHaveCount(0);
 		const portal = page.getByRole("button", { name: "Manage subscription", exact: true });
@@ -296,7 +296,7 @@ for (const plan of ["free", "paid"] as const) {
 		await page.getByRole("button", { name: "Open test publish", exact: true }).click();
 		const share = page.getByRole("button", { name: "Share", exact: true });
 		await expect(share).toBeEnabled();
-		await expect(page.getByRole("dialog", { name: "Recordly Plus" })).toHaveCount(0);
+		await expect(page.getByRole("dialog", { name: "Recordly Cloud" })).toHaveCount(0);
 	});
 }
 
@@ -413,7 +413,7 @@ test("opening pricing uses preloaded results without waiting on new billing read
 		window.billingUsageTest.state.holdStatus = true;
 	});
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
-	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
+	const dialog = page.getByRole("dialog", { name: "Recordly Cloud" });
 	await expect(
 		dialog.getByRole("button", { name: "Continue to checkout", exact: true }),
 	).toBeEnabled();
@@ -604,12 +604,12 @@ test("changed offer amounts update price, renewal copy and promotion percentage"
 		window.billingUsageTest.releaseCatalog();
 	});
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
-	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
+	const dialog = page.getByRole("dialog", { name: "Recordly Cloud" });
 	// Yearly is the default plan; these checks cover the monthly offer.
 	await dialog.getByRole("switch", { name: "Yearly" }).press("Space");
 	await expect(dialog.locator(".pricing-price")).toHaveText("$12");
 	await expect(dialog.locator(".split-upgrade-price-note")).toHaveText("Then $15/month");
-	await expect(dialog.locator(".split-upgrade-early-bird")).toBeVisible();
+	await expect(dialog.getByText("first month", { exact: true })).toBeVisible();
 	await expect(dialog.locator(".pricing-renewal")).toHaveCount(0);
 });
 
@@ -617,7 +617,7 @@ test("pending catalog does not advertise a fabricated price or promotion", async
 	await openUsage(page);
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(2));
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
-	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
+	const dialog = page.getByRole("dialog", { name: "Recordly Cloud" });
 	await expect(dialog.locator(".pricing-price")).toHaveCount(0);
 	await expect(dialog.locator(".split-upgrade-early-bird")).toHaveCount(0);
 	await expect(dialog.locator(".pricing-renewal")).toHaveCount(0);
@@ -688,7 +688,7 @@ test("checkout return stays Free until confirmed, then enables subscription mana
 	});
 	await dialog.getByRole("button", { name: "Check payment status", exact: true }).click();
 	await expect(page.getByTestId("verified-plan")).toHaveText("pro");
-	await expect(dialog.getByText(/Your Plus plan is active/)).toBeVisible();
+	await expect(dialog.getByText(/Your Cloud plan is active/)).toBeVisible();
 	await expect(
 		dialog.getByRole("button", { name: "Continue to checkout", exact: true }),
 	).toHaveCount(0);
@@ -784,7 +784,7 @@ test("unavailable checkout offers a pricing refresh without starting payment", a
 	});
 	await page.getByRole("button", { name: "Refresh usage", exact: true }).click();
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
-	const dialog = page.getByRole("dialog", { name: "Recordly Plus" });
+	const dialog = page.getByRole("dialog", { name: "Recordly Cloud" });
 	const retry = dialog.getByRole("button", { name: "Retry loading pricing" });
 	await expect(retry).toBeEnabled();
 	await expect(dialog.getByRole("button", { name: "Continue to checkout" })).toHaveCount(0);
@@ -812,8 +812,8 @@ for (const subscription of [
 			window.billingUsageTest.releaseCatalog();
 		});
 		await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
-		const dialog = page.getByRole("dialog", { name: "Recordly Plus", exact: true });
-		await expect(dialog.getByText("Your Plus plan is active.", { exact: false })).toBeVisible();
+		const dialog = page.getByRole("dialog", { name: "Recordly Cloud", exact: true });
+		await expect(dialog.getByText("Your Cloud plan is active.", { exact: false })).toBeVisible();
 		await expect(dialog.locator(".pricing-price-offer")).toHaveCount(0);
 		await expect(dialog.locator(".split-upgrade-early-bird")).toHaveCount(0);
 		await expect(dialog.getByText(/USD \/ month/)).toHaveCount(0);

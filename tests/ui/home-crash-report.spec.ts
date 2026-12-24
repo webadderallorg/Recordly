@@ -99,23 +99,21 @@ test("the existing Report Error button sends Home crash evidence without requiri
 		widthCssPx: expect.any(Number),
 		devicePixelRatio: expect.any(Number),
 	});
-	const editorOpen = diagnostics.operationHistory.find(
+	const homeOpen = diagnostics.operationHistory.find(
 		(event: { name: string; phase: string }) =>
-			event.name === "editor.open" && event.phase === "start",
+			event.name === "home.open" && event.phase === "start",
 	);
-	expect(editorOpen?.operationId).toBeTruthy();
+	expect(homeOpen?.operationId).toBeTruthy();
+	expect(diagnostics.operationHistory).not.toEqual(
+		expect.arrayContaining([expect.objectContaining({ name: "editor.open" })]),
+	);
 	expect(diagnostics.operationHistory).toEqual(
 		expect.arrayContaining([
 			expect.objectContaining({
-				name: "editor.open",
-				stage: "open-home",
+				name: "home.open",
+				stage: "empty-session",
 				phase: "finish",
 				outcome: "succeeded",
-			}),
-			expect.objectContaining({
-				name: "home.open",
-				parentOperationId: editorOpen.operationId,
-				phase: "finish",
 			}),
 			expect.objectContaining({
 				name: "home.show-section",
@@ -125,6 +123,7 @@ test("the existing Report Error button sends Home crash evidence without requiri
 			}),
 			expect.objectContaining({
 				name: "project.library-load",
+				parentOperationId: homeOpen.operationId,
 				stage: "apply-entries",
 				phase: "finish",
 			}),

@@ -14,6 +14,8 @@
 	"backToPermissions": "返回權限設定",
 	"pages": "入門導覽頁面",
 	"providerUnavailable": "{{provider}} 登入暫時無法使用。",
+	"secureStorageUnavailable": "請解鎖系統鑰匙圈後再試一次。在 Linux 上，請確認鑰匙圈服務正在執行。",
+	"sessionSaveFailed": "Recordly 無法儲存新的工作階段。請重新啟動 Recordly，並使用新的驗證碼或連結再次登入。",
 	"signInFailed": "登入失敗。請檢查網路連線後再試一次。",
 	"signInBrowserPending": "請在瀏覽器中繼續登入。如果瀏覽器沒有開啟，請複製連結並在其他瀏覽器中開啟。",
 	"signInBrowserOpenFailed": "Recordly 無法開啟登入頁面。請複製連結並在瀏覽器中開啟。",

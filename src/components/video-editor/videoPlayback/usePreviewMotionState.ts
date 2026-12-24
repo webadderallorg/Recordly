@@ -30,6 +30,7 @@ export function usePreviewMotionState(
 		| "cursorMotionBlur"
 		| "cursorClickEffect"
 		| "cursorClickEffectColor"
+		| "cursorPerButtonClickEffects"
 		| "cursorClickEffectScale"
 		| "cursorClickEffectOpacity"
 		| "cursorClickEffectDurationMs"
@@ -65,6 +66,7 @@ export function usePreviewMotionState(
 		cursorMotionBlur,
 		cursorClickEffect,
 		cursorClickEffectColor,
+		cursorPerButtonClickEffects,
 		cursorClickEffectScale,
 		cursorClickEffectOpacity,
 		cursorClickEffectDurationMs,
@@ -126,6 +128,7 @@ export function usePreviewMotionState(
 	const cursorClickEffectRef = useRef(cursorClickEffect);
 
 	const cursorClickEffectColorRef = useRef(cursorClickEffectColor);
+	const cursorPerButtonClickEffectsRef = useRef(cursorPerButtonClickEffects);
 
 	const cursorClickEffectScaleRef = useRef(cursorClickEffectScale);
 
@@ -185,6 +188,7 @@ export function usePreviewMotionState(
 		cursorMotionBlurRef,
 		cursorClickEffectRef,
 		cursorClickEffectColorRef,
+		cursorPerButtonClickEffectsRef,
 		cursorClickEffectScaleRef,
 		cursorClickEffectOpacityRef,
 		cursorClickEffectDurationMsRef,

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ENCODER_PROGRESS_TIMEOUT_MS } from "./modernExportConstants";
 import { isWebCodecsEncoderFailure } from "./modernExportEncoderFailure";
 import { finalizeExportAttempt } from "./modernExportFinalize";
 import { selectMp4Recovery } from "./modernExportRecovery";
@@ -30,6 +31,46 @@ function session(preferredEncoderPath?: SupportedMp4EncoderPath) {
 }
 
 describe("hardware encoder recovery classification", () => {
+	it.each([
+		"stalled",
+		"closed",
+	] as const)("offers a software retry when the hardware encoder is %s during frame submission", async (condition) => {
+		vi.useFakeTimers();
+		vi.stubGlobal(
+			"VideoEncoder",
+			class {
+				static async isConfigSupported(config: VideoEncoderConfig) {
+					return { supported: true, config };
+				}
+				configure() {}
+				state = condition === "closed" ? "closed" : "configured";
+				encodeQueueSize = condition === "stalled" ? 1000 : 0;
+			},
+		);
+		const state = session();
+		await initializeEncoder(state, {});
+		state.browser.renderer = { getCanvas: () => ({}) } as unknown as NonNullable<
+			typeof state.browser.renderer
+		>;
+		const capture = vi.spyOn(state.capture, "createFrame").mockReturnValue({
+			close: vi.fn(),
+		} as unknown as VideoFrame);
+		const submission = encodeRenderedFrame(state, {}, 0, 33_333, 0).catch(
+			(error: unknown) => error,
+		);
+		await vi.advanceTimersByTimeAsync(ENCODER_PROGRESS_TIMEOUT_MS);
+		const failure = await submission;
+		expect(capture).not.toHaveBeenCalled();
+		expect(isWebCodecsEncoderFailure(failure)).toBe(true);
+		expect(
+			selectMp4Recovery({
+				success: false,
+				error: String(failure),
+				failureStage: "encoder",
+				metrics: state.metrics.buildExportMetrics(),
+			})?.route,
+		).toBe("software");
+	});
 	it("tries software once a hardware support check stops responding", async () => {
 		vi.useFakeTimers();
 		const probe = vi.fn(async (config: VideoEncoderConfig) => {

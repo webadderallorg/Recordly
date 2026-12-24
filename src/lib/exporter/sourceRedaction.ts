@@ -1,3 +1,5 @@
+import { isOpaqueHexColor } from "@/components/video-editor/annotations/mask";
+import { activeMasks } from "@/components/video-editor/annotations/scene";
 import {
 	type AnnotationRegion,
 	BASE_PREVIEW_WIDTH,
@@ -13,6 +15,9 @@ export interface SourceRedactionOptions {
 	cropRegion: CropRegion;
 }
 
+/** Smallest pixel block, in source pixels, so a mask never keeps text legible. */
+const MIN_PIXELATE_BLOCK = 4;
+
 interface PixelRect {
 	x: number;
 	y: number;
@@ -21,7 +26,8 @@ interface PixelRect {
 }
 
 function sourceRect(annotation: AnnotationRegion, options: SourceRedactionOptions): PixelRect {
-	const { width, height, cropRegion: crop } = options;
+	const { width, height } = options;
+	const crop = annotation.maskGroup?.scanCrop ?? options.cropRegion;
 	return {
 		x: (crop.x + (annotation.position.x / 100) * crop.width) * width,
 		y: (crop.y + (annotation.position.y / 100) * crop.height) * height,
@@ -128,16 +134,6 @@ function copyClampedSource(
 	}
 }
 
-function isOpaqueHexColor(color: string | undefined): boolean {
-	return (
-		!!color &&
-		(/^#[\da-f]{3}$/i.test(color) ||
-			/^#[\da-f]{6}$/i.test(color) ||
-			/^#[\da-f]{3}f$/i.test(color) ||
-			/^#[\da-f]{6}ff$/i.test(color))
-	);
-}
-
 /**
  * Removes private pixels before camera transforms and decorative motion filters.
  * Each owner reuses its source canvas and mask buffers; no GPU readback is needed.
@@ -151,14 +147,7 @@ export class SourceRedactionCanvas {
 		source: CanvasImageSource | VideoFrame,
 		options: SourceRedactionOptions,
 	): HTMLCanvasElement | null {
-		const active = options.annotations
-			.filter(
-				(annotation) =>
-					annotation.type === "blur" &&
-					options.timeMs >= annotation.startMs &&
-					options.timeMs <= annotation.endMs,
-			)
-			.sort((left, right) => left.zIndex - right.zIndex);
+		const active = activeMasks(options.annotations, options.timeMs);
 		if (active.length === 0) return null;
 		const width = Math.floor(options.width);
 		const height = Math.floor(options.height);
@@ -194,11 +183,14 @@ export class SourceRedactionCanvas {
 				const strength = Math.max(
 					0,
 					(annotation.blurIntensity ?? BLUR_ANNOTATION_STRENGTH) *
-						((width * options.cropRegion.width) / BASE_PREVIEW_WIDTH),
+						((width * (annotation.maskGroup?.scanCrop ?? options.cropRegion).width) /
+							BASE_PREVIEW_WIDTH),
 				);
 				if (!Number.isFinite(strength))
 					throw new Error("Redaction blur strength is invalid");
-				if (strength > 0) {
+				if (annotation.blurMode === "pixelate") {
+					this.pixelate(context, annotation.id, rect, strength);
+				} else if (strength > 0) {
 					const padding = Math.ceil(strength * 3);
 					const bufferWidth = Math.min(width, rect.width + padding * 2);
 					const bufferHeight = Math.min(height, rect.height + padding * 2);
@@ -231,6 +223,47 @@ export class SourceRedactionCanvas {
 			}
 		}
 		return this.canvas;
+	}
+
+	/**
+	 * Averages each block of the region into one pixel and scales it back up
+	 * without smoothing. The sharp source is replaced, never blended back in.
+	 */
+	private pixelate(
+		context: CanvasRenderingContext2D,
+		id: string,
+		rect: PixelRect,
+		strength: number,
+	): void {
+		if (!this.canvas) return;
+		const block = Math.max(MIN_PIXELATE_BLOCK, Math.round(strength));
+		const columns = Math.max(1, Math.ceil(rect.width / block));
+		const rows = Math.max(1, Math.ceil(rect.height / block));
+		let buffer = this.buffers.get(id);
+		if (!buffer) {
+			buffer = document.createElement("canvas");
+			this.buffers.set(id, buffer);
+		}
+		if (buffer.width !== columns) buffer.width = columns;
+		if (buffer.height !== rows) buffer.height = rows;
+		const bufferContext = getContext(buffer);
+		bufferContext.clearRect(0, 0, columns, rows);
+		// Blocks are stretched evenly over the region (about `block` pixels each),
+		// so every block averages only real pixels of the region.
+		bufferContext.drawImage(
+			this.canvas,
+			rect.x,
+			rect.y,
+			rect.width,
+			rect.height,
+			0,
+			0,
+			columns,
+			rows,
+		);
+		context.imageSmoothingEnabled = false;
+		context.globalCompositeOperation = "copy";
+		context.drawImage(buffer, 0, 0, columns, rows, rect.x, rect.y, rect.width, rect.height);
 	}
 
 	dispose(): void {

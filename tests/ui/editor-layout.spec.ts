@@ -1,16 +1,22 @@
 import { expect, type Page, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
-async function recordHighlightMotion(page: Page) {
+async function recordHighlightMotion(page: Page, platform = "MacIntel") {
+	await page.addInitScript((value) => {
+		Object.defineProperty(navigator, "platform", { value });
+	}, platform);
 	await page.addInitScript(() => {
 		const animate = Element.prototype.animate;
 		Element.prototype.animate = function (...args) {
 			if (this.classList.contains("sliding-highlight")) {
 				const options = args[1];
 				const id = typeof options === "object" ? options.id : undefined;
-				if (id === "highlight-enter" || id === "highlight-slide") {
-					const counter =
-						id === "highlight-enter" ? "data-enter-count" : "data-slide-count";
+				if (
+					id === "highlight-enter" ||
+					id === "highlight-slide" ||
+					id === "highlight-exit"
+				) {
+					const counter = `data-${id.slice("highlight-".length)}-count`;
 					this.setAttribute(counter, String(Number(this.getAttribute(counter)) + 1));
 					if (typeof options === "object" && options.easing) {
 						this.setAttribute("data-highlight-easing", options.easing);
@@ -22,7 +28,31 @@ async function recordHighlightMotion(page: Page) {
 	});
 }
 
-test("the gray highlight slides across timeline controls and Add menu items", async ({ page }) => {
+for (const platform of ["Win32", "Linux x86_64"]) {
+	test(`hover highlights appear and disappear immediately on ${platform}`, async ({ page }) => {
+		await installDesktopBridge(page);
+		await recordHighlightMotion(page, platform);
+		await page.goto("/?windowType=editor");
+		const rail = page.getByRole("navigation", { name: "Editor tools" });
+		const preview = rail.locator(".sliding-highlight[data-preview]");
+		const scene = rail.getByRole("radio", { name: "Scene" });
+		const cursor = rail.getByRole("radio", { name: "Cursor" });
+		await expect(scene).toBeChecked({ timeout: 45000 });
+		await cursor.hover();
+		await expect(preview).toHaveAttribute("data-visible", "");
+		await expect(preview).not.toHaveAttribute("data-enter-count");
+		await page.mouse.move(0, 0);
+		await expect(preview).not.toHaveAttribute("data-visible");
+		await expect(preview).not.toHaveAttribute("data-exit-count");
+		await cursor.click();
+		await expect(rail.locator(".sliding-highlight[data-selection]")).toHaveAttribute(
+			"data-slide-count",
+			"1",
+		);
+	});
+}
+
+test("the gray highlight snaps between timeline controls and Add menu items", async ({ page }) => {
 	await installDesktopBridge(page);
 	await recordHighlightMotion(page);
 	await page.goto("/?windowType=editor");
@@ -36,10 +66,10 @@ test("the gray highlight slides across timeline controls and Add menu items", as
 	await expect(toolbarHighlight).toHaveAttribute("data-enter-count", "1");
 	await expect(toolbarHighlight).not.toHaveAttribute("data-slide-count");
 	await tools.getByRole("button", { name: /^Add Zoom/ }).hover();
-	await expect(toolbarHighlight).toHaveAttribute("data-slide-count", "1");
+	await expect(toolbarHighlight).not.toHaveAttribute("data-slide-count");
 	await tools.getByRole("button", { name: "Suggest Zooms from Cursor" }).hover();
-	await expect(toolbarHighlight).toHaveAttribute("data-slide-count", "2");
-	await expect(toolbarHighlight).toHaveAttribute("data-enter-count", "1");
+	await expect(toolbarHighlight).not.toHaveAttribute("data-slide-count");
+	await expect(toolbarHighlight).toHaveAttribute("data-enter-count", "3");
 
 	await add.click();
 	const menu = page.getByRole("menu");
@@ -48,20 +78,20 @@ test("the gray highlight slides across timeline controls and Add menu items", as
 	await expect(menuHighlight).toHaveAttribute("data-visible", "");
 	await expect(menuHighlight).toHaveAttribute("data-enter-count", "1");
 	await menu.getByRole("menuitem", { name: "Import from device…" }).hover();
-	await expect(menuHighlight).toHaveAttribute("data-slide-count", "1");
+	await expect(menuHighlight).not.toHaveAttribute("data-slide-count");
 	const audio = menu.getByRole("menuitem", { name: "Audio", exact: true });
 	await audio.hover();
-	await expect(menuHighlight).toHaveAttribute("data-slide-count", "2");
+	await expect(menuHighlight).not.toHaveAttribute("data-slide-count");
 	await expect(menuHighlight).toHaveAttribute("data-highlight-easing", /^linear\(/);
 	await page.keyboard.press("ArrowUp");
 	await expect(menu.getByRole("menuitem", { name: "Annotation" })).toBeFocused();
-	await expect(menuHighlight).toHaveAttribute("data-slide-count", "3");
-	await expect(menuHighlight).not.toHaveAttribute("data-highlight-easing", /^linear\(/);
+	await expect(menuHighlight).not.toHaveAttribute("data-slide-count");
+	await expect(menuHighlight).toHaveAttribute("data-enter-count", "4");
 
 	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.keyboard.press("ArrowDown");
 	await expect(audio).toBeFocused();
-	await expect(menuHighlight).toHaveAttribute("data-slide-count", "3");
+	await expect(menuHighlight).not.toHaveAttribute("data-slide-count");
 	const [highlightBounds, audioBounds] = await Promise.all([
 		menuHighlight.boundingBox(),
 		audio.boundingBox(),
@@ -71,8 +101,11 @@ test("the gray highlight slides across timeline controls and Add menu items", as
 	await expect(add).toBeFocused();
 });
 
-test("the gray Add button highlight enters from the pointer's approach", async ({ page }) => {
+test("the gray Add button highlight follows the pointer and exits as quickly as it enters", async ({
+	page,
+}) => {
 	await installDesktopBridge(page);
+	await recordHighlightMotion(page);
 	await page.goto("/?windowType=editor");
 	const tools = page.locator(".editor-playback-tools");
 	const add = tools.getByRole("button", { name: "Add", exact: true });
@@ -89,7 +122,7 @@ test("the gray Add button highlight enters from the pointer's approach", async (
 		const animate = element.animate.bind(element);
 		element.animate = (...args) => {
 			const animation = animate(...args);
-			if (animation.id === "highlight-enter") {
+			if (animation.id === "highlight-enter" || animation.id === "highlight-exit") {
 				animation.pause();
 				animation.currentTime = 32;
 			}
@@ -103,6 +136,7 @@ test("the gray Add button highlight enters from the pointer's approach", async (
 	for (const side of [-1, 1]) {
 		await page.mouse.move(x, y + side * 40);
 		await expect(highlight).not.toHaveAttribute("data-visible");
+		await expect(highlight).toHaveCSS("opacity", "0");
 		await page.mouse.move(x, y, { steps: 4 });
 		await expect(highlight).toHaveAttribute("data-visible", "");
 		const entry = (await highlight.boundingBox())!;
@@ -110,8 +144,32 @@ test("the gray Add button highlight enters from the pointer's approach", async (
 		expect(
 			await highlight.evaluate((element) => Number(getComputedStyle(element).opacity)),
 		).toBeGreaterThan(0.75);
-		await highlight.evaluate((element) => element.getAnimations()[0].finish());
-		expect((await highlight.boundingBox())!.y).toBeCloseTo(box.y, 0);
+		const entryTiming = await highlight.evaluate((element) => {
+			const entry = element
+				.getAnimations()
+				.find((animation) => animation.id === "highlight-enter");
+			if (!entry) throw new Error("Missing highlight entrance");
+			const { duration, progress } = entry.effect!.getComputedTiming();
+			entry.finish();
+			return { duration, progress };
+		});
+		await expect.poll(async () => (await highlight.boundingBox())!.y).toBeCloseTo(box.y, 0);
+		await page.mouse.move(x, y + side * 40);
+		await expect(highlight).not.toHaveAttribute("data-visible");
+		const exitTiming = await highlight.evaluate((element) => {
+			const exit = element
+				.getAnimations()
+				.find((animation) => animation.id === "highlight-exit");
+			if (!exit) throw new Error("Missing highlight exit");
+			const { duration, progress, delay } = exit.effect!.getComputedTiming();
+			const opacity = Number(getComputedStyle(element).opacity);
+			exit.finish();
+			return { duration, progress, delay, opacity };
+		});
+		expect(exitTiming.delay).toBe(0);
+		expect(exitTiming.duration).toBe(entryTiming.duration);
+		expect(exitTiming.progress).toBeCloseTo(entryTiming.progress!, 3);
+		expect(exitTiming.opacity).toBeLessThan(0.85);
 	}
 
 	await page.emulateMedia({ reducedMotion: "reduce" });
@@ -123,8 +181,28 @@ test("the gray Add button highlight enters from the pointer's approach", async (
 	expect((await highlight.boundingBox())!.y).toBeCloseTo(box.y, 0);
 });
 
+test("editor tools sit left of the inspector and above playback", async ({ page }) => {
+	await installDesktopBridge(page);
+	await page.goto("/?windowType=editor");
+	const rail = page.getByRole("navigation", { name: "Editor tools" });
+	await expect(rail).toBeVisible();
+	const [preview, inspector, tools, playback] = await Promise.all([
+		page.locator(".editor-preview-panel").boundingBox(),
+		page.locator(".editor-inspector").boundingBox(),
+		rail.boundingBox(),
+		page.locator(".editor-playback").boundingBox(),
+	]);
+	expect(preview!.x + preview!.width).toBeLessThanOrEqual(inspector!.x);
+	expect(tools!.x + tools!.width).toBeCloseTo(inspector!.x, 0);
+	expect(tools!.y + tools!.height).toBeLessThanOrEqual(playback!.y);
+	expect(inspector!.y + inspector!.height).toBeLessThanOrEqual(playback!.y);
+	expect(playback!.x).toBe(0);
+	expect(playback!.width).toBe(page.viewportSize()!.width);
+});
+
 test("a gray hover spring leaves the selected editor pill's color intact", async ({ page }) => {
 	await installDesktopBridge(page);
+	await recordHighlightMotion(page);
 	await page.goto("/?windowType=editor");
 	const rail = page.getByRole("navigation", { name: "Editor tools" });
 	const scene = rail.getByRole("radio", { name: "Scene" });
@@ -135,12 +213,18 @@ test("a gray hover spring leaves the selected editor pill's color intact", async
 	const sceneBounds = (await scene.boundingBox())!;
 	const cursorBounds = (await cursor.boundingBox())!;
 	const blue = {
-		x: sceneBounds.x + 8,
+		// Sample away from the shadow of the tooltip on the left.
+		x: sceneBounds.x + sceneBounds.width - 12,
 		y: sceneBounds.y + sceneBounds.height - 9,
 		width: 4,
 		height: 4,
 	};
-	const gray = { x: cursorBounds.x + 8, y: cursorBounds.y + 5, width: 4, height: 4 };
+	const gray = {
+		x: cursorBounds.x + cursorBounds.width - 12,
+		y: cursorBounds.y + 5,
+		width: 4,
+		height: 4,
+	};
 	const originalBlue = await page.screenshot({ clip: blue });
 	const originalGray = await page.screenshot({ clip: gray });
 	await preview.evaluate((element) => {
@@ -167,6 +251,54 @@ test("a gray hover spring leaves the selected editor pill's color intact", async
 		element.parentElement!.style.maskImage = "none";
 	});
 	expect(await page.screenshot({ clip: blue })).not.toEqual(originalBlue);
+});
+
+test("Captions to Webcam starts a fresh entrance while earlier highlights finish", async ({
+	page,
+}) => {
+	await installDesktopBridge(page);
+	await recordHighlightMotion(page);
+	await page.goto("/?windowType=editor");
+	const rail = page.getByRole("navigation", { name: "Editor tools" });
+	const preview = rail.locator(".sliding-highlight[data-preview]");
+	await expect(rail.getByRole("radio", { name: "Scene" })).toBeChecked({ timeout: 45000 });
+	// Hold the animations at the same instant regardless of machine speed.
+	await rail.evaluate((element) => {
+		const animate = Element.prototype.animate;
+		Element.prototype.animate = function (...args) {
+			const animation = animate.apply(this, args);
+			if (
+				element.contains(this) &&
+				["highlight-enter", "highlight-exit"].includes(animation.id)
+			) {
+				animation.pause();
+				animation.currentTime = 32;
+			}
+			return animation;
+		};
+	});
+	for (const name of ["Cursor", "Captions", "Webcam"]) {
+		await rail.getByRole("radio", { name, exact: true }).hover();
+		await expect(preview).toHaveAttribute("data-visible", "");
+	}
+	const animations = await rail.evaluate((element) =>
+		element
+			.getAnimations({ subtree: true })
+			.map((animation) => animation.id)
+			.filter(Boolean)
+			.sort(),
+	);
+	expect(animations).toEqual(["highlight-enter", "highlight-exit", "highlight-exit"]);
+	await rail.evaluate((element) => {
+		for (const animation of element.getAnimations({ subtree: true })) animation.finish();
+	});
+	await expect(rail.locator(".highlight-exit-layer")).toHaveCount(0);
+	const webcam = rail.getByRole("radio", { name: "Webcam" });
+	expect((await preview.boundingBox())!.y).toBeCloseTo((await webcam.boundingBox())!.y, 0);
+	await rail.getByRole("radio", { name: "Captions" }).hover();
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await expect(rail.locator(".highlight-exit-layer")).toHaveCount(0);
+	expect(await preview.evaluate((element) => element.getAnimations().length)).toBe(0);
 });
 
 test("the same highlight follows editor choices, Settings tabs and Home sort options", async ({
@@ -202,11 +334,17 @@ test("the same highlight follows editor choices, Settings tabs and Home sort opt
 	const footerGap = settingsBounds!.y - presetsBounds!.y - presetsBounds!.height;
 	expect(footerGap).toBeGreaterThan(16);
 	expect(footerGap).toBeLessThanOrEqual(32);
+	const presetTooltip = page.locator('[role="tooltip"]').filter({ hasText: "Presets" });
 	await presets.hover();
+	await expect(presetTooltip).toBeVisible();
 	await settingsButton.hover();
-	await expect(footer.locator(".sliding-highlight")).toHaveAttribute("data-slide-count", "1");
+	await expect(footer.locator(".sliding-highlight")).not.toHaveAttribute("data-slide-count");
 	await presets.click();
-	await expect(page.getByRole("dialog", { name: "Presets", exact: true })).toBeVisible();
+	const presetMenu = page.getByRole("dialog", { name: "Presets", exact: true });
+	await expect(presetMenu).toBeVisible();
+	await page.mouse.move(0, 0);
+	await presetMenu.hover();
+	await expect(presetTooltip).toBeHidden();
 	await page.keyboard.press("Escape");
 	await expect(presets).toBeFocused();
 	await expect(page.locator("[data-wallpaper-glass-theme] .sliding-highlight")).toHaveCount(0);
@@ -216,16 +354,21 @@ test("the same highlight follows editor choices, Settings tabs and Home sort opt
 	await expect(railPreview).toHaveAttribute("data-enter-count", "1");
 	await expect(railPreview).toHaveAttribute("data-highlight-easing", /^linear\(/);
 	await expect(cursor).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-	await editorTools.getByRole("radio", { name: "Webcam" }).hover();
-	await expect(railPreview).toHaveAttribute("data-slide-count", "1");
+	const webcam = editorTools.getByRole("radio", { name: "Webcam" });
+	await webcam.hover();
+	await expect(railPreview).toHaveAttribute("data-enter-count", "2");
+	await expect
+		.poll(async () => (await railPreview.boundingBox())!.y)
+		.toBeCloseTo((await webcam.boundingBox())!.y, 0);
+	await expect(railPreview).not.toHaveAttribute("data-slide-count");
 	await expect(scene).toBeChecked();
 	await cursor.click();
-	await expect(railHighlight).toHaveAttribute("data-slide-count", "1");
-	await expect(railHighlight).not.toHaveAttribute("data-highlight-easing", /^linear\(/);
 	await expect(cursor).toBeChecked();
 	await expect(railPreview).not.toHaveAttribute("data-visible");
-	await editorTools.getByRole("radio", { name: "Captions" }).click();
-	// Selection slides however far it travels, so distant choices animate like neighbors.
+	await expect(railHighlight).toHaveAttribute("data-slide-count", "1");
+	const captions = editorTools.getByRole("radio", { name: "Captions" });
+	await captions.click();
+	await expect(captions).toBeChecked();
 	await expect(railHighlight).toHaveAttribute("data-slide-count", "2");
 
 	await settingsButton.click();
@@ -234,7 +377,9 @@ test("the same highlight follows editor choices, Settings tabs and Home sort opt
 	const tabHighlight = tabs.locator("..").locator(".sliding-highlight[data-selection]");
 	await expect(tabHighlight).toHaveAttribute("data-visible", "");
 	const tab = tabs.getByRole("tab", { selected: true });
+	const initialTab = await tab.textContent();
 	await tab.press("ArrowDown");
+	await expect(tab).not.toHaveText(initialTab!);
 	await expect(tabHighlight).toHaveAttribute("data-slide-count", "1");
 	await tabs.evaluate((list) => {
 		list.style.maxHeight = "54px";
@@ -271,6 +416,7 @@ test("the same highlight follows editor choices, Settings tabs and Home sort opt
 	await page.keyboard.press("Escape");
 
 	await page.getByRole("button", { name: "Home", exact: true }).click();
+	await page.getByRole("button", { name: "Library options", exact: true }).click();
 	await page.getByRole("button", { name: "Sort projects" }).click();
 	const sortMenu = page.getByRole("menu", { name: "Sort projects" });
 	const sortOptions = sortMenu.getByRole("menuitemradio");
@@ -278,7 +424,7 @@ test("the same highlight follows editor choices, Settings tabs and Home sort opt
 	await sortOptions.first().hover();
 	await expect(sortHighlight).toHaveAttribute("data-visible", "");
 	await sortOptions.last().hover();
-	await expect(sortHighlight).toHaveAttribute("data-slide-count", "1");
+	await expect(sortHighlight).not.toHaveAttribute("data-slide-count");
 	await expect(sortHighlight).toHaveAttribute("data-highlight-easing", /^linear\(/);
 });
 
@@ -309,21 +455,26 @@ test("Home highlights follow borderless navigation, folders, and filters", async
 		"page",
 	);
 
+	await home.getByRole("button", { name: "Library options", exact: true }).click();
 	const week = home.getByRole("button", { name: "Last 7 days" });
 	const month = home.getByRole("button", { name: "Last 30 days" });
 	const filters = week.locator("..");
 	const filterPreview = filters.locator(".sliding-highlight[data-preview]");
 	await week.hover();
 	await month.hover();
-	await expect(filterPreview).toHaveAttribute("data-slide-count", "1");
+	await expect(filterPreview).not.toHaveAttribute("data-slide-count");
 	await month.click();
 	await expect(month).toHaveAttribute("aria-pressed", "true");
+	await expect(filters.locator(".sliding-highlight[data-selection]")).toHaveAttribute(
+		"data-slide-count",
+		"1",
+	);
 	await expect(filterPreview).not.toHaveAttribute("data-visible");
 
 	const actions = home.getByRole("button", { name: "Select projects" }).locator("..");
 	await actions.getByRole("button", { name: "Select projects" }).hover();
 	await actions.getByRole("button", { name: "Clean up" }).hover();
-	await expect(actions.locator(".sliding-highlight")).toHaveAttribute("data-slide-count", "1");
+	await expect(actions.locator(".sliding-highlight")).not.toHaveAttribute("data-slide-count");
 	await expect(
 		home
 			.getByRole("button", { name: "Import", exact: true })
@@ -334,10 +485,22 @@ test("Home highlights follow borderless navigation, folders, and filters", async
 	const work = home.getByRole("button", { name: "Work", exact: true });
 	const archive = home.getByRole("button", { name: "Archive", exact: true });
 	const folders = home.locator('[data-project-drop-target="work"]').locator("..");
+	await expect
+		.poll(() =>
+			folders.evaluate((group) => {
+				const viewport = group.parentElement!;
+				return {
+					horizontal: viewport.scrollWidth - viewport.clientWidth,
+					vertical:
+						viewport.scrollHeight - Math.max(viewport.clientHeight, group.offsetHeight),
+				};
+			}),
+		)
+		.toEqual({ horizontal: 0, vertical: 0 });
 	await work.hover();
 	await archive.hover();
 	const folderPreview = folders.locator(".sliding-highlight[data-preview]");
-	await expect(folderPreview).toHaveAttribute("data-slide-count", "1");
+	await expect(folderPreview).not.toHaveAttribute("data-slide-count");
 	await archive.click();
 	await expect(archive).toHaveAttribute("aria-current", "page");
 	await expect(folderPreview).not.toHaveAttribute("data-visible");
@@ -514,7 +677,7 @@ test("header breadcrumb fits long names, native chrome and compact windows", asy
 	await expect(update).toBeFocused();
 });
 
-test("the transport highlight skips Play and Pause while keeping keyboard focus visible", async ({
+test("transport controls share a height and hover highlight while keeping keyboard focus visible", async ({
 	page,
 }) => {
 	await installDesktopBridge(page, "filmstrip.mp4");
@@ -527,13 +690,20 @@ test("the transport highlight skips Play and Pause while keeping keyboard focus 
 	const skipBack = transport.getByRole("button", { name: "Skip Back" });
 	const skipForward = transport.getByRole("button", { name: "Skip Forward" });
 
+	const [backBox, playBox, forwardBox] = await Promise.all(
+		[skipBack, play, skipForward].map((button) => button.boundingBox()),
+	);
+	expect(playBox!.height).toBe(backBox!.height);
+	expect(playBox!.height).toBe(forwardBox!.height);
+	expect(playBox!.y).toBe(backBox!.y);
+	expect(playBox!.y).toBe(forwardBox!.y);
 	await skipBack.hover();
 	await expect(highlight).toHaveAttribute("data-visible", "");
 	await play.hover();
-	await expect(highlight).not.toHaveAttribute("data-visible");
+	await expect(highlight).toHaveAttribute("data-visible");
 	await play.click();
 	await expect(pause).toHaveAttribute("data-hovered", "true");
-	await expect(highlight).not.toHaveAttribute("data-visible");
+	await expect(highlight).toHaveAttribute("data-visible");
 	await pause.click();
 	await expect(play).toBeVisible();
 	await skipForward.hover();
@@ -545,7 +715,7 @@ test("the transport highlight skips Play and Pause while keeping keyboard focus 
 	await expect(play).toBeFocused();
 	await expect(play).toHaveAttribute("data-focus-visible", "true");
 	await expect(play).not.toHaveCSS("box-shadow", "none");
-	await expect(highlight).not.toHaveAttribute("data-visible");
+	await expect(highlight).toHaveAttribute("data-visible", "");
 });
 
 test("playback controls fit and zoom the timeline in compact windows", async ({ page }) => {
@@ -570,6 +740,8 @@ test("playback controls fit and zoom the timeline in compact windows", async ({ 
 				group.boundingBox(),
 			),
 		);
+		expect(barBox!.width).toBe(width);
+		expect(transportBox!.x + transportBox!.width / 2).toBeCloseTo(width / 2, 0);
 		expect(toolsBox!.x + toolsBox!.width).toBeLessThanOrEqual(transportBox!.x);
 		expect(transportBox!.x + transportBox!.width).toBeLessThanOrEqual(controlsBox!.x);
 		expect(controlsBox!.x + controlsBox!.width).toBeLessThanOrEqual(barBox!.x + barBox!.width);
@@ -675,39 +847,87 @@ test("the timeline expand control stays hidden with three or fewer tracks", asyn
 	await expect(page.getByRole("button", { name: "Expand Timeline", exact: true })).toHaveCount(0);
 });
 
-test("the timeline can expand for editing and return to its default height", async ({ page }) => {
+async function openTimelineWithAnnotationTracks(page: Page, annotationTrackCount: number) {
 	await page.setViewportSize({ width: 1000, height: 700 });
 	await installDesktopBridge(page, "filmstrip.mp4");
-	await installDesktopBridgeOverrides(page, () => {
-		const videoPath = location.origin + "/tests/ui/fixtures/filmstrip.mp4";
-		const note = (id: string, trackIndex: number) => ({
-			id,
-			startMs: 500,
-			endMs: 1500,
-			type: "text",
-			content: id,
-			position: { x: 20, y: 20 },
-			trackIndex,
-		});
-		window.electronAPI.loadCurrentProjectFile = async () => ({
-			success: true,
-			path: "/projects/tracks.recordly",
-			project: {
-				version: 2,
-				videoPath,
-				editor: {
-					clipRegions: [{ id: "clip-1", startMs: 0, endMs: 6000, speed: 1 }],
-					annotationRegions: [note("annotation-1", 0), note("annotation-2", 1)],
+	await installDesktopBridgeOverrides(
+		page,
+		(trackCount) => {
+			const videoPath = location.origin + "/tests/ui/fixtures/filmstrip.mp4";
+			window.electronAPI.loadCurrentProjectFile = async () => ({
+				success: true,
+				path: "/projects/tracks.recordly",
+				project: {
+					version: 2,
+					videoPath,
+					editor: {
+						clipRegions: [{ id: "clip-1", startMs: 0, endMs: 6000, speed: 1 }],
+						annotationRegions: Array.from({ length: trackCount }, (_, trackIndex) => ({
+							id: `annotation-${trackIndex}`,
+							startMs: 500,
+							endMs: 1500,
+							type: "text",
+							content: `Note ${trackIndex + 1}`,
+							position: { x: 20, y: 20 },
+							trackIndex,
+						})),
+					},
 				},
-			},
-		});
-	});
+			});
+		},
+		annotationTrackCount,
+	);
 	await page.goto("/?windowType=editor");
 	await expect(page.locator('[data-variant="clip"]')).toBeVisible({ timeout: 20000 });
+}
 
+test("four timeline tracks and their timestamps fit without scrolling or expanding", async ({
+	page,
+}) => {
+	await openTimelineWithAnnotationTracks(page, 2);
+	const scroll = page.getByTestId("timeline-scroll");
+	const rows = scroll.locator("[data-timeline-row]");
+	await expect(rows).toHaveCount(4);
+	await expect
+		.poll(() => scroll.evaluate((element) => element.scrollHeight - element.clientHeight))
+		.toBe(0);
+	await rows.last().locator("[data-timeline-item]").hover();
+	await expect
+		.poll(() => scroll.evaluate((element) => element.scrollHeight - element.clientHeight))
+		.toBe(0);
+	await expect(page.getByRole("button", { name: "Expand Timeline", exact: true })).toHaveCount(0);
+	const timestamp = scroll.getByTestId("timeline-ruler").locator("bdi").nth(1);
+	const [label, viewport, clip] = await Promise.all([
+		timestamp.boundingBox(),
+		scroll.boundingBox(),
+		rows.first().boundingBox(),
+	]);
+	expect(label!.y).toBeGreaterThanOrEqual(viewport!.y);
+	expect(label!.y + label!.height).toBeLessThan(clip!.y);
+});
+
+test("the timeline can expand for editing and return to its default height", async ({ page }) => {
+	await openTimelineWithAnnotationTracks(page, 3);
 	const panel = page.locator("[data-timeline-panel]");
 	const height = async () => (await panel.boundingBox())!.height;
 	const defaultHeight = await height();
+	const scroll = panel.getByTestId("timeline-scroll");
+	const timestamp = panel.getByTestId("timeline-ruler").locator("bdi").nth(1);
+	await scroll.focus();
+	const initialTimestamp = (await timestamp.boundingBox())!;
+	await scroll.evaluate((element) => {
+		element.scrollTop = element.scrollHeight;
+	});
+	expect(await scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+	const scrolledTimestamp = (await timestamp.boundingBox())!;
+	const scrollBounds = (await scroll.boundingBox())!;
+	expect(scrolledTimestamp.y).toBeCloseTo(initialTimestamp.y, 0);
+	expect(scrolledTimestamp.y).toBeGreaterThanOrEqual(scrollBounds.y);
+	await expect(panel).not.toHaveAttribute("data-expanded", "true");
+	await scroll.evaluate((element) => {
+		element.scrollTop = 0;
+	});
+
 	const expand = page.getByRole("button", { name: "Expand Timeline", exact: true });
 	await expect(expand).toBeVisible();
 	await expand.focus();

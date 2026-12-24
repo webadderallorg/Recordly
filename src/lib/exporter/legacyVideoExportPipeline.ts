@@ -42,6 +42,7 @@ export async function runLegacyVideoExport(
 		| "finishNativeVideoExport"
 		| "finalizationTimeMs"
 		| "encoder"
+		| "activeFinalizationProgressWatchdog"
 		| "awaitWithFinalizationTimeout"
 		| "pendingMuxing"
 		| "audioProcessor"
@@ -125,6 +126,7 @@ export async function runLegacyVideoExport(
 			webcamUrl: context.config.webcamUrl,
 			videoWidth: videoInfo.width,
 			videoHeight: videoInfo.height,
+			clipRegions: context.config.clipRegions,
 			annotationRegions: context.config.annotationRegions,
 			autoCaptions: context.config.autoCaptions,
 			autoCaptionSettings: context.config.autoCaptionSettings,
@@ -145,12 +147,14 @@ export async function runLegacyVideoExport(
 			cursorMotionBlur: context.config.cursorMotionBlur,
 			cursorClickEffect: context.config.cursorClickEffect,
 			cursorClickEffectColor: context.config.cursorClickEffectColor,
+			cursorPerButtonClickEffects: context.config.cursorPerButtonClickEffects,
 			cursorClickEffectScale: context.config.cursorClickEffectScale,
 			cursorClickEffectOpacity: context.config.cursorClickEffectOpacity,
 			cursorClickEffectDurationMs: context.config.cursorClickEffectDurationMs,
 			cursorClickBounce: context.config.cursorClickBounce,
 			cursorClickBounceDuration: context.config.cursorClickBounceDuration,
 			cursorSway: context.config.cursorSway,
+			cursorZoomScaling: context.config.cursorZoomScaling,
 			cursorIdleHide: context.config.cursorIdleHide,
 			zoomSmoothness: context.config.zoomSmoothness,
 			zoomClassicMode: context.config.zoomClassicMode,
@@ -303,7 +307,9 @@ export async function runLegacyVideoExport(
 		if (hasAudio && !shouldUseFfmpegAudioFallback && !context.cancelled) {
 			const demuxer = context.streamingDecoder.getDemuxer();
 			if (demuxer || hasAudioRegions || hasSourceAudioFallback) {
-				context.audioProcessor = new AudioProcessor();
+				context.audioProcessor = new AudioProcessor(() =>
+					context.activeFinalizationProgressWatchdog?.refreshProgress(),
+				);
 				context.audioProcessor.setOnProgress((progress) => {
 					context.reportFinalizingProgress(totalFrames, 99, progress);
 				});

@@ -154,34 +154,42 @@ export async function initialize(
 	context.videoEffectsContainer.addChild(context.videoContainer);
 
 	if (cursorOverlayEnabled) {
-		context.cursorOverlay = new PixiCursorOverlay({
-			idleHide: context.config.cursorIdleHide,
-			dotRadius: DEFAULT_CURSOR_CONFIG.dotRadius * (context.config.cursorSize ?? 1.4),
-			style: context.config.cursorStyle ?? "tahoe",
-			smoothingFactor:
-				context.config.cursorSmoothing ?? DEFAULT_CURSOR_CONFIG.smoothingFactor,
-			springTuning: {
-				stiffnessMultiplier: context.config.cursorSpringStiffnessMultiplier,
-				dampingMultiplier: context.config.cursorSpringDampingMultiplier,
-				massMultiplier: context.config.cursorSpringMassMultiplier,
+		context.cursorOverlay = new PixiCursorOverlay(
+			{
+				idleHide: context.config.cursorIdleHide,
+				dotRadius: DEFAULT_CURSOR_CONFIG.dotRadius * (context.config.cursorSize ?? 1.4),
+				style: context.config.cursorStyle ?? "tahoe",
+				smoothingFactor:
+					context.config.cursorSmoothing ?? DEFAULT_CURSOR_CONFIG.smoothingFactor,
+				springTuning: {
+					stiffnessMultiplier: context.config.cursorSpringStiffnessMultiplier,
+					dampingMultiplier: context.config.cursorSpringDampingMultiplier,
+					massMultiplier: context.config.cursorSpringMassMultiplier,
+				},
+				motionBlur: context.config.cursorMotionBlur ?? 0,
+				clickEffect: context.config.cursorClickEffect ?? DEFAULT_CURSOR_CONFIG.clickEffect,
+				clickEffectColor:
+					context.config.cursorClickEffectColor ?? DEFAULT_CURSOR_CONFIG.clickEffectColor,
+				perButtonClickEffects:
+					context.config.cursorPerButtonClickEffects ??
+					DEFAULT_CURSOR_CONFIG.perButtonClickEffects,
+				clickEffectScale:
+					context.config.cursorClickEffectScale ?? DEFAULT_CURSOR_CONFIG.clickEffectScale,
+				clickEffectOpacity:
+					context.config.cursorClickEffectOpacity ??
+					DEFAULT_CURSOR_CONFIG.clickEffectOpacity,
+				clickEffectDurationMs:
+					context.config.cursorClickEffectDurationMs ??
+					DEFAULT_CURSOR_CONFIG.clickEffectDurationMs,
+				clickBounce: context.config.cursorClickBounce ?? DEFAULT_CURSOR_CONFIG.clickBounce,
+				clickBounceDuration:
+					context.config.cursorClickBounceDuration ??
+					DEFAULT_CURSOR_CONFIG.clickBounceDuration,
+				sway: context.config.cursorSway ?? DEFAULT_CURSOR_CONFIG.sway,
+				zoomScaling: context.config.cursorZoomScaling ?? DEFAULT_CURSOR_CONFIG.zoomScaling,
 			},
-			motionBlur: context.config.cursorMotionBlur ?? 0,
-			clickEffect: context.config.cursorClickEffect ?? DEFAULT_CURSOR_CONFIG.clickEffect,
-			clickEffectColor:
-				context.config.cursorClickEffectColor ?? DEFAULT_CURSOR_CONFIG.clickEffectColor,
-			clickEffectScale:
-				context.config.cursorClickEffectScale ?? DEFAULT_CURSOR_CONFIG.clickEffectScale,
-			clickEffectOpacity:
-				context.config.cursorClickEffectOpacity ?? DEFAULT_CURSOR_CONFIG.clickEffectOpacity,
-			clickEffectDurationMs:
-				context.config.cursorClickEffectDurationMs ??
-				DEFAULT_CURSOR_CONFIG.clickEffectDurationMs,
-			clickBounce: context.config.cursorClickBounce ?? DEFAULT_CURSOR_CONFIG.clickBounce,
-			clickBounceDuration:
-				context.config.cursorClickBounceDuration ??
-				DEFAULT_CURSOR_CONFIG.clickBounceDuration,
-			sway: context.config.cursorSway ?? DEFAULT_CURSOR_CONFIG.sway,
-		});
+			context.videoContainer,
+		);
 	}
 
 	// Setup background (render separately, not in PixiJS)

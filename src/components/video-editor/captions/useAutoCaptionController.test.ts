@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { toast } from "@/components/ui/toast";
+import { agentWorkflow } from "../hooks/agentWorkflow";
 import { useAutoCaptionController } from "./useAutoCaptionController";
 
 const state = vi.hoisted(() => ({
@@ -284,4 +285,109 @@ it("blocks generation and switching while a model deletion is pending", async ()
 	finishDelete({ success: true });
 	await pending;
 	expect(test.params.setDownloadedWhisperModelPath).toHaveBeenLastCalledWith(null);
+});
+
+it("requires an installed speech model before agent transcription", () => {
+	const test = setup();
+	test.params.downloadedWhisperModelPath = null;
+	window.electronAPI.downloadCaptionModel = vi.fn();
+	expect(test.render().startAgentTranscription(() => true)).toHaveProperty("error");
+	expect(window.electronAPI.downloadCaptionModel).not.toHaveBeenCalled();
+	expect(test.generateAutoCaptions).not.toHaveBeenCalled();
+});
+
+it.each([
+	{ status: "completed", current: true, generated: cues },
+	{ status: "stale", current: false, generated: cues },
+	{ status: "no_speech", current: true, generated: [] },
+])("reports $status and only applies current nonempty agent results", async ({
+	status,
+	current,
+	generated,
+}) => {
+	const test = setup();
+	const controller = test.render();
+	let valid = true;
+	expect(controller.startAgentTranscription(() => valid)).toMatchObject({ status: "running" });
+	expect(controller.startAgentTranscription(() => true)).toHaveProperty("error");
+	valid = current;
+	test.complete({ success: true, cues: generated });
+	await vi.waitFor(() =>
+		expect(test.render().getTranscriptionStatus()).toMatchObject({ status }),
+	);
+	expect(test.params.setAutoCaptions).toHaveBeenCalledTimes(status === "completed" ? 1 : 0);
+});
+
+it("scopes transcription status to projects sharing a recording", async () => {
+	const test = setup();
+	test.params.projectPath = "/a.recordly";
+	test.render().startAgentTranscription(() => true);
+	test.complete({ success: true, cues });
+	await vi.waitFor(() => expect(test.render().getTranscriptionStatus().status).toBe("completed"));
+	test.params.projectPath = "/b.recordly";
+	expect(test.render().getTranscriptionStatus().status).toBe("idle");
+});
+
+it("clears completed transcription only after a successful restore in the same project", async () => {
+	const test = setup();
+	test.params.projectPath = "/a.recordly";
+	test.render().startAgentTranscription(() => true);
+	test.complete({ success: true, cues });
+	await vi.waitFor(() => expect(test.render().getTranscriptionStatus().status).toBe("completed"));
+	window.electronAPI.agentCheckpoint = vi.fn().mockResolvedValue({});
+	const applyLoadedProject = vi
+		.fn()
+		.mockResolvedValueOnce(false)
+		.mockImplementationOnce(async (_data, _path, _current, _restore, reset) => {
+			reset();
+			return true;
+		});
+	const restore = () =>
+		agentWorkflow(
+			{
+				autoCaption: test.render(),
+				lifecycle: { currentProjectSnapshot: {}, applyLoadedProject },
+			} as unknown as Parameters<typeof agentWorkflow>[0],
+			{} as Parameters<typeof agentWorkflow>[1],
+			"/a.recordly",
+			{ action: "workflow", op: "restore_checkpoint", checkpointId: "start" },
+			() => true,
+		);
+	expect(await restore()).toHaveProperty("error");
+	expect(test.render().getTranscriptionStatus().status).toBe("completed");
+	expect(await restore()).toMatchObject({ restored: "start" });
+	expect(test.render().getTranscriptionStatus().status).toBe("idle");
+});
+
+it("does not take a checkpoint for silent speech and rechecks freshness after saving", async () => {
+	const test = setup();
+	let current = true;
+	const checkpoint = vi.fn(async (apply: () => boolean) => {
+		current = false;
+		return apply();
+	});
+	test.render().startAgentTranscription(() => current, checkpoint);
+	test.complete({ success: true, cues: [] });
+	await vi.waitFor(() => expect(test.render().getTranscriptionStatus().status).toBe("no_speech"));
+	expect(checkpoint).not.toHaveBeenCalled();
+	test.render().startAgentTranscription(() => current, checkpoint);
+	test.complete({ success: true, cues });
+	await vi.waitFor(() => expect(test.render().getTranscriptionStatus().status).toBe("stale"));
+	expect(checkpoint).toHaveReturned();
+	expect(test.params.setAutoCaptions).not.toHaveBeenCalled();
+});
+
+it("invalidates the pre-restore job before applying cues and leaves newer jobs intact", async () => {
+	const test = setup();
+	test.render().startAgentTranscription(() => true);
+	const reset = test.render().captureTranscriptionReset();
+	reset();
+	test.complete({ success: true, cues });
+	await vi.waitFor(() => expect(test.params.setIsGeneratingCaptions).toHaveBeenCalledWith(false));
+	expect(test.params.setAutoCaptions).not.toHaveBeenCalled();
+	test.render().startAgentTranscription(() => true);
+	reset();
+	test.complete({ success: true, cues });
+	await vi.waitFor(() => expect(test.render().getTranscriptionStatus().status).toBe("completed"));
+	expect(test.params.setAutoCaptions).toHaveBeenCalledTimes(1);
 });

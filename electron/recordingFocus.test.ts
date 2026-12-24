@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createRecordingFocusController, outsideRecordingRects } from "./recordingFocus";
+import {
+	createRecordingFocusController,
+	outsideRecordingRects,
+	recordingDisplayDimmerIntensity,
+} from "./recordingFocus";
 
 const display = { x: 0, y: 0, width: 1600, height: 1000 };
 const area = { x: 200, y: 100, width: 900, height: 650 };
@@ -48,6 +52,13 @@ describe("outside recording geometry", () => {
 			expect(intersects(rect, target)).toBe(false);
 		expect(outsideRecordingRects([left, display], display)).toEqual([left]);
 	});
+	it("applies the chosen intensity only to displays outside the capture", () => {
+		const left = { ...display, x: -1600 };
+		expect(recordingDisplayDimmerIntensity(left, display, 0)).toBe(0);
+		expect(recordingDisplayDimmerIntensity(left, display, 20)).toBe(20);
+		expect(recordingDisplayDimmerIntensity(display, area, 0)).toBe(38);
+		expect(recordingDisplayDimmerIntensity(left, { ...area, x: -100 }, 0)).toBe(38);
+	});
 	it("rounds fractional capture edges outward and ignores invalid targets", () => {
 		const target = { x: 200.2, y: 100.7, width: 900.4, height: 650.1 };
 		for (const rect of outsideRecordingRects([display], target))
@@ -59,7 +70,12 @@ describe("outside recording geometry", () => {
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 function fixture() {
-	const deps = { resolve: vi.fn().mockResolvedValue(area), show: vi.fn(), hide: vi.fn() };
+	const deps = {
+		resolve: vi.fn().mockResolvedValue(area),
+		readOtherDisplayIntensity: () => 38,
+		show: vi.fn(),
+		hide: vi.fn(),
+	};
 	return { deps, controller: createRecordingFocusController(deps) };
 }
 it("persists across countdown to recording and paused intervals without closing the mask", async () => {
@@ -69,7 +85,7 @@ it("persists across countdown to recording and paused intervals without closing 
 	await controller.start({ ...source });
 	await vi.advanceTimersByTimeAsync(1000);
 	expect(deps.hide).not.toHaveBeenCalled();
-	expect(deps.show).toHaveBeenLastCalledWith(area);
+	expect(deps.show).toHaveBeenLastCalledWith(area, 38);
 	expect(vi.getTimerCount()).toBe(1);
 	controller.stop();
 	expect(deps.hide).toHaveBeenCalledOnce();
@@ -103,10 +119,10 @@ it("replaces the source safely even while a previous native lookup remains pendi
 	deps.resolve.mockResolvedValue(next);
 	controller.sourceChanged({ id: "window:2:0", name: "Window" });
 	await vi.advanceTimersByTimeAsync(0);
-	expect(deps.show).toHaveBeenLastCalledWith(next);
+	expect(deps.show).toHaveBeenLastCalledWith(next, 38);
 	finish(area);
 	await first;
-	expect(deps.show).toHaveBeenLastCalledWith(next);
+	expect(deps.show).toHaveBeenLastCalledWith(next, 38);
 	expect(vi.getTimerCount()).toBe(1);
 	controller.stop();
 });

@@ -1,8 +1,32 @@
-import type {
-	CloudBillingInterval,
-	CloudBillingPrice,
-	CloudBillingStatus,
-} from "@/types/cloudBilling";
+import {
+	type CloudBillingInterval,
+	type CloudBillingPrice,
+	type CloudBillingStatus,
+	desktopPrices,
+	verifiedDesktopPrice,
+} from "../../types/cloudBilling.ts";
+
+// Desktop volume pricing is checked again by the billing service.
+export const MAX_PREVIEW_LICENSES = 10;
+
+export function desktopQuote(licenseCents: number, quantity: number) {
+	if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_PREVIEW_LICENSES)
+		throw new RangeError("Invalid Desktop license quantity");
+	// Two licenses get 30% off. Each additional license closes a quarter of the gap to 60%.
+	const scheduled = quantity === 1 ? 0 : Math.round(60 - 30 * 0.75 ** (quantity - 2));
+	const discounted = Math.round((licenseCents * (100 - scheduled)) / 100);
+	const experimental = Object.entries(desktopPrices).some(
+		([offer, cents]) => offer !== "usd69-v1" && cents === licenseCents,
+	);
+	const floor = experimental ? desktopPrices["usd59-v2"] : 0;
+	const unitCents = Math.max(floor, discounted);
+	const discountPercent =
+		unitCents === discounted
+			? scheduled
+			: Math.floor(((licenseCents - unitCents) * 100) / licenseCents);
+	return { quantity, discountPercent, unitCents, totalCents: unitCents * quantity };
+}
+export type DesktopQuote = ReturnType<typeof desktopQuote>;
 
 const INTERVALS: CloudBillingInterval[] = ["monthly", "yearly"];
 
@@ -94,4 +118,20 @@ export function getYearlySavingsPercent(
 	const yearlyRenewal = yearly.regularUnitAmount ?? yearly.unitAmount;
 	const percent = Math.floor((1 - yearlyRenewal / monthlyYear) * 100 + 1e-9);
 	return percent > 0 ? percent : null;
+}
+export function canBuyDesktop(
+	billing: CloudBillingStatus | undefined,
+	license: import("@/types/desktopLicense").LicenseResult | undefined,
+	preview?: number,
+) {
+	return (
+		verifiedDesktopPrice(billing) === (preview ?? 6900) &&
+		Boolean(
+			license &&
+				!license.error &&
+				(license.checkoutReady ||
+					license.state === "active" ||
+					license.state === "uncovered"),
+		)
+	);
 }

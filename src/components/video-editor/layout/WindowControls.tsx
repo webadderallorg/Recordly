@@ -39,7 +39,7 @@ export function WindowControls({ maximized }: { maximized: boolean }) {
 					type="button"
 					aria-label={label}
 					title={label}
-					className={`flex size-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors duration-100 focus-visible:outline-2 focus-visible:outline-accent ${action === "close" ? "hover:bg-[#e81123] hover:text-white active:bg-[#c50f1f]" : "hover:bg-foreground/10 active:bg-foreground/15"}`}
+					className={`flex size-8 shrink-0 items-center justify-center rounded-md text-foreground motion-colors focus-visible:outline-2 focus-visible:outline-accent ${action === "close" ? "hover:bg-[#e81123] hover:text-white active:bg-[#c50f1f]" : "hover:bg-foreground/10 active:bg-foreground/15"}`}
 					onClick={() => {
 						void window.electronAPI?.windowControl?.(action);
 					}}

@@ -3,6 +3,7 @@ import {
 	getCaptionDisplayText,
 	getCaptionPreset,
 	getCaptionWordColor,
+	getCaptionWordEffects,
 	getCaptionWordOutline,
 } from "@/components/video-editor/captionPresets";
 import {
@@ -26,7 +27,8 @@ export function drawCaptionLine(
 	hasWordTimings: boolean,
 ) {
 	const preset = getCaptionPreset(settings.style);
-	const font = (size: number) => `${preset.fontWeight} ${size}px ${fontFamily}`;
+	const font = (size: number) =>
+		`${preset.italic ? "italic " : ""}${preset.fontWeight} ${size}px ${fontFamily}`;
 	ctx.save();
 	ctx.font = font(fontSize);
 	const metrics = ctx.measureText("Hg");
@@ -61,12 +63,15 @@ export function drawCaptionLine(
 	positioned.sort((a, b) => Number(a.visual.isHighlighted) - Number(b.visual.isHighlighted));
 	for (const { text, word, visual, width: wordWidth, x } of positioned) {
 		// Emphasis changes only color and background; typography stays fixed.
+		const effects = getCaptionWordEffects(settings.style, visual.isHighlighted);
 		ctx.save();
 		if (word.revealProgress !== undefined) {
 			ctx.globalAlpha *= word.revealProgress;
 			ctx.filter = `blur(${(1 - word.revealProgress) * fontSize * 0.18}px)`;
 		}
 		ctx.translate(x + wordWidth / 2, baseline);
+		if (effects.scale !== 1) ctx.scale(effects.scale, effects.scale);
+		if (effects.tiltRad !== 0) ctx.rotate(effects.tiltRad);
 		const drawX = -wordWidth / 2;
 		if (visual.isHighlighted && preset.highlightFill) {
 			const padX = fontSize * CAPTION_WORD_HIGHLIGHT.paddingXEm;
@@ -81,6 +86,12 @@ export function drawCaptionLine(
 			ctx.fillStyle = preset.highlightFill;
 			ctx.fill();
 		}
+		if (effects.shadow) {
+			ctx.shadowColor = effects.shadow.color;
+			ctx.shadowBlur = fontSize * effects.shadow.blurEm;
+			ctx.shadowOffsetX = fontSize * (effects.shadow.offsetXEm ?? 0);
+			ctx.shadowOffsetY = fontSize * (effects.shadow.offsetYEm ?? 0);
+		}
 		ctx.fillStyle = getCaptionWordColor(settings, visual);
 		const outline = getCaptionWordOutline(settings, visual);
 		if (outline) {
@@ -90,6 +101,12 @@ export function drawCaptionLine(
 			ctx.strokeText(text, drawX, 0);
 		}
 		ctx.fillText(text, drawX, 0);
+		if (effects.underlineColor) {
+			ctx.shadowColor = "transparent";
+			ctx.shadowBlur = 0;
+			ctx.fillStyle = effects.underlineColor;
+			ctx.fillRect(drawX, fontSize * 0.12, wordWidth, fontSize * 0.09);
+		}
 		ctx.restore();
 	}
 	ctx.restore();

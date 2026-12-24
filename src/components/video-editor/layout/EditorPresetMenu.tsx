@@ -116,7 +116,7 @@ export function EditorPresetMenu({ t, presets }: Props) {
 				</Button>
 			</PopoverTrigger>
 
-			<PopoverContent side="right" align="end" aria-label={label} className="w-[272px] p-2">
+			<PopoverContent side="left" align="end" aria-label={label} className="w-[272px] p-2">
 				{view.kind === "delete" ? (
 					<div className="space-y-3 p-2">
 						<h3 className="break-words text-sm font-medium">

@@ -1,6 +1,23 @@
-import { type CursorClickEffectStyle, type CursorStyle, type CursorTelemetryPoint } from "../types";
-import { getCursorPressState } from "./cursorPress";
+import type {
+	CursorClickEffectStyle,
+	CursorStyle,
+	CursorTelemetryPoint,
+	ResolvedClickEffect,
+} from "../types";
+import { isClickPulse } from "../types";
+import { cursorBounceScale, getCursorPressButton, getCursorPressState } from "./cursorPress";
 import { resolvePixelGlovePose } from "./pixelGloveMotion";
+
+export function clickEffectProgress(
+	effect: CursorClickEffectStyle,
+	durationMs: number,
+	elapsedMs: number,
+) {
+	const fast = isClickPulse(effect) || effect === "water-ripple" || effect === "burst";
+	return Math.max(0, 1 - elapsedMs / Math.max(1, fast ? durationMs * 0.5 : durationMs));
+}
+
+const LONG_HOLD_MS = 1500;
 
 export function findLatestSample(samples: CursorTelemetryPoint[], timeMs: number) {
 	if (samples.length === 0) return null;
@@ -17,6 +34,17 @@ export function findLatestSample(samples: CursorTelemetryPoint[], timeMs: number
 	}
 
 	return samples[lo]?.timeMs <= timeMs ? samples[lo] : null;
+}
+
+// Ignore transient re-types during clicks, but keep mouse-up samples.
+export function hasStableCursorType(sample: CursorTelemetryPoint) {
+	return (
+		Boolean(sample.cursorType) &&
+		sample.interactionType !== "click" &&
+		sample.interactionType !== "double-click" &&
+		sample.interactionType !== "right-click" &&
+		sample.interactionType !== "middle-click"
+	);
 }
 
 export function findLatestStableCursorType(samples: CursorTelemetryPoint[], timeMs: number) {
@@ -40,20 +68,8 @@ export function findLatestStableCursorType(samples: CursorTelemetryPoint[], time
 			continue;
 		}
 
-		if (!sample.cursorType) {
-			continue;
-		}
-
-		if (
-			sample.interactionType === "click" ||
-			sample.interactionType === "double-click" ||
-			sample.interactionType === "right-click" ||
-			sample.interactionType === "middle-click"
-		) {
-			continue;
-		}
-
-		return sample.cursorType;
+		if (!hasStableCursorType(sample)) continue;
+		return sample.cursorType ?? "arrow";
 	}
 
 	return findLatestSample(samples, timeMs)?.cursorType ?? "arrow";
@@ -62,37 +78,57 @@ export function findLatestStableCursorType(samples: CursorTelemetryPoint[], time
 export function getCursorVisualState(
 	samples: CursorTelemetryPoint[],
 	timeMs: number,
-	clickBounceDuration: number,
-	clickEffectDurationMs: number,
+	sharedClickBounceDuration: number,
+	sharedClickEffectDurationMs: number,
 	style?: CursorStyle,
-	clickBounce = 1,
-	clickEffect: CursorClickEffectStyle = "none",
+	sharedClickBounce = 1,
+	sharedClickEffect: CursorClickEffectStyle = "none",
+	/** Settings of the button behind a press; omit to use the shared ones for every button. */
+	resolveClickEffect?: (
+		mouseButton: number,
+	) => Pick<ResolvedClickEffect, "effect" | "durationMs" | "bounce" | "bounceDurationMs">,
+	stableTypes?: CursorTelemetryPoint[],
 ) {
-	const press = getCursorPressState(samples, timeMs, clickBounceDuration);
-	const clickEffectAgeMs = press.ageMs - clickBounceDuration * 0.5;
-	let clickProgress = press.pressed
-		? 0.75
-		: press.releaseAgeMs !== null
-			? 0.75 * Math.max(0, 1 - press.releaseAgeMs / clickEffectDurationMs)
-			: clickEffectAgeMs >= 0
-				? Math.max(0, 1 - clickEffectAgeMs / clickEffectDurationMs)
-				: 0;
-	if ((clickEffect === "ripple" || clickEffect === "burst") && press.sample) {
-		// Each click is a short expanding pulse that fades completely, even
-		// when the mouse remains held. Time-based progress also supports seeking.
-		clickProgress = Math.max(0, 1 - press.ageMs / (clickEffectDurationMs * 0.5));
-	}
+	const sharedPress = getCursorPressState(samples, timeMs, sharedClickBounceDuration);
+	const clickButton = sharedPress.downSample ? getCursorPressButton(sharedPress.downSample) : 1;
+	const resolved = resolveClickEffect?.(clickButton);
+	const clickEffect = resolved?.effect ?? sharedClickEffect;
+	const clickEffectDurationMs = resolved?.durationMs ?? sharedClickEffectDurationMs;
+	const clickBounce = resolved?.bounce ?? sharedClickBounce;
+	const clickBounceDuration = resolved?.bounceDurationMs ?? sharedClickBounceDuration;
+	// The bounce timing depends on the pressed button, so re-read the press with its own duration.
+	const press =
+		clickBounceDuration === sharedClickBounceDuration
+			? sharedPress
+			: getCursorPressState(samples, timeMs, clickBounceDuration);
+	// Short taps keep playing the original effect. A long drag gets a second
+	// effect anchored at mouse-up, even when seeking straight into its fade.
+	const clickSample =
+		press.sample?.interactionType === "mouseup" &&
+		press.downSample &&
+		press.sample.timeMs - press.downSample.timeMs >= LONG_HOLD_MS
+			? press.sample
+			: press.downSample;
+	const clickProgress = clickSample
+		? clickEffectProgress(clickEffect, clickEffectDurationMs, timeMs - clickSample.timeMs)
+		: 0;
 	return {
 		cursorType: resolvePixelGlovePose(
 			style,
-			findLatestStableCursorType(samples, timeMs),
+			stableTypes
+				? (findLatestSample(stableTypes, timeMs)?.cursorType ??
+						findLatestSample(samples, timeMs)?.cursorType ??
+						"arrow")
+				: findLatestStableCursorType(samples, timeMs),
 			press.pressed ? 0 : press.ageMs,
 			clickBounceDuration,
 			clickBounce,
 		),
-		clickSample: clickEffect === "burst" ? press.downSample : press.sample,
+		clickSample,
+		clickButton,
+		clickBounce,
 		isPressed: press.pressed,
-		clickBounceProgress: press.bounceProgress,
+		bounceScale: cursorBounceScale(press.bounceProgress, clickBounce),
 		clickProgress,
 	};
 }

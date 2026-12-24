@@ -160,11 +160,25 @@ it("never falls back to browser or memory credentials when explicit flow routing
 	native.authStorageAvailable.mockResolvedValue(false);
 	values.set(project, "plaintext-session");
 	const auth = await storage(native);
-	await expect(auth.getItem(project)).rejects.toThrow();
+	await expect(auth.getItem(project)).resolves.toBeNull();
+	await expect(auth.getItem(project + "-code-verifier")).rejects.toThrow();
+	expect(native.authStorageGetItem).not.toHaveBeenCalled();
 	await expect(auth.setItem(project, "must-not-save")).rejects.toThrow();
 	await expect(auth.removeItem(project)).rejects.toThrow();
 	expect(values.has(project)).toBe(false);
 	expect(native.authStorageSetItem).not.toHaveBeenCalled();
+});
+
+it("propagates a failed encrypted session read even when the OS reports an available keyring", async () => {
+	vi.stubEnv("VITE_OAUTH_FLOW_ID_REDIRECTS", "true");
+	const native = bridge();
+	const locked = new Error(
+		"Could not unlock saved authentication. Restart Recordly and try again.",
+	);
+	native.authStorageGetItem.mockRejectedValue(locked);
+	const auth = await storage(native);
+	await expect(auth.getItem(project)).rejects.toBe(locked);
+	expect(native.authStorageRemoveItem).not.toHaveBeenCalled();
 });
 
 it("still supports desktop memory-only sign-in if browser storage is inaccessible", async () => {
@@ -186,4 +200,26 @@ it("still supports desktop memory-only sign-in if browser storage is inaccessibl
 	expect(await auth.getItem(project)).toBe("memory-session");
 	await auth.removeItem(project);
 	expect(await auth.getItem(project)).toBeNull();
+});
+
+it("separates a rejected session save from preflight or verifier failures", async () => {
+	const { SESSION_SAVE_FAILED, SAVED_SIGN_IN_LOCKED } = await import("./savedSignIn");
+	const native = bridge();
+	const locked = new Error(SAVED_SIGN_IN_LOCKED);
+	native.authStorageSetItem.mockRejectedValue(locked);
+	const auth = await storage(native);
+	await expect(auth.setItem(project, "new-session")).rejects.toMatchObject({
+		message: SESSION_SAVE_FAILED,
+		cause: locked,
+	});
+	await expect(auth.setItem(project + "-code-verifier", "verifier")).rejects.toBe(locked);
+	expect(values.size).toBe(0);
+});
+
+it.each(["ENOSPC", "EDQUOT"])("keeps %s actionable on a session write", async (code) => {
+	const native = bridge();
+	const cause = new Error(code);
+	native.authStorageSetItem.mockRejectedValue(cause);
+	const auth = await storage(native);
+	await expect(auth.setItem(project, "new-session")).rejects.toBe(cause);
 });

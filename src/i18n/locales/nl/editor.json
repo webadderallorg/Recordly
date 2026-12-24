@@ -93,7 +93,21 @@
 		"skipForward": "Vooruit springen",
 		"muteUnmute": "Dempen/dempen opheffen",
 		"volume": "Voorbeeldvolume",
-		"seek": "Afspeelpositie"
+		"seek": "Afspeelpositie",
+		"proxy": {
+			"label": "Proxy",
+			"source": "Origineel",
+			"mainSource": "Hoofdvideo",
+			"fast": "Snel",
+			"quality": "Proxykwaliteit",
+			"regenerate": "Proxy opnieuw genereren",
+			"sourceUnavailable": "Proxy niet beschikbaar",
+			"cancel": "Voorbereiding annuleren",
+			"original": "Originele video's gebruiken",
+			"use": "Voorbeeldproxy’s gebruiken",
+			"prepare": "Voorbeeldproxy’s voorbereiden",
+			"unavailable": "Proxy niet beschikbaar; originele video's worden gebruikt."
+		}
 	},
 	"annotations": {
 		"settings": "Annotatie-instellingen",
@@ -130,6 +144,10 @@
 		"imageUploadSuccess": "Afbeelding succesvol geüpload!",
 		"imageUploadError": "Upload een JPG-, PNG-, GIF- of WebP-afbeelding.",
 		"blurStrength": "Vervagingssterkte: {{strength}}",
+		"maskStyle": "Maskerstijl",
+		"maskBlur": "Vervagen",
+		"maskPixelate": "Pixeleren",
+		"pixelSize": "Pixelgrootte: {{strength}}",
 		"solidColor": "Effen Kleur (Censuur)",
 		"borderRadius": "Hoekradius",
 		"imageUploadErrorDescription": "Kies een JPG-, PNG-, GIF- of WebP-afbeelding.",

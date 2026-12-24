@@ -72,6 +72,26 @@ describe("getCompanionAudioFallbackPaths", () => {
 		}
 	});
 
+	it("ignores a header-only Windows capture while keeping a microphone with samples", async () => {
+		const videoPath = path.join(tempRoot, "recording.mp4");
+		const systemPath = path.join(tempRoot, "recording.system.wav");
+		const micPath = path.join(tempRoot, "recording.mic.wav");
+		const header = Buffer.from(
+			"524946462400000057415645666d7420100000000100010080bb000000770100020010006461746100000000",
+			"hex",
+		);
+		await fs.writeFile(videoPath, "video");
+		await fs.writeFile(systemPath, header);
+		const { getCompanionAudioFallbackPaths } = await import("./diagnostics");
+		await expect(getCompanionAudioFallbackPaths(videoPath)).resolves.toEqual([]);
+
+		const microphone = Buffer.concat([header, Buffer.from([1, 0])]);
+		microphone.writeUInt32LE(38, 4);
+		microphone.writeUInt32LE(2, 40);
+		await fs.writeFile(micPath, microphone);
+		await expect(getCompanionAudioFallbackPaths(videoPath)).resolves.toEqual([micPath]);
+	});
+
 	it("returns companion audio files directly when the video has no embedded audio", async () => {
 		const videoPath = path.join(tempRoot, "recording.mp4");
 		const systemPath = path.join(tempRoot, "recording.system.wav");

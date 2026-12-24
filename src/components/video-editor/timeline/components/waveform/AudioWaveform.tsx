@@ -12,6 +12,7 @@ interface AudioWaveformProps {
 	gain?: number;
 	normalize?: boolean;
 	className?: string;
+	strokeColor?: string;
 }
 
 /**
@@ -28,6 +29,7 @@ function AudioWaveformComponent({
 	gain = 1,
 	normalize = false,
 	className,
+	strokeColor,
 }: AudioWaveformProps) {
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 	const { theme } = useTheme();
@@ -127,7 +129,9 @@ function AudioWaveformComponent({
 				ctx.lineTo(px, midY + barHeight);
 			}
 
-			ctx.strokeStyle = theme === "dark" ? "rgba(255, 255, 255, 0.65)" : "rgba(0, 0, 0, 0.6)";
+			ctx.strokeStyle =
+				strokeColor ??
+				(theme === "dark" ? "rgba(255, 255, 255, 0.65)" : "rgba(0, 0, 0, 0.6)");
 			ctx.lineWidth = dpr;
 			ctx.stroke();
 		};
@@ -141,6 +145,7 @@ function AudioWaveformComponent({
 		range.end,
 		resizeKey,
 		segmentStartMs,
+		strokeColor,
 		segmentEndMs,
 		timelineStartMs,
 		timelineEndMs,
@@ -149,6 +154,7 @@ function AudioWaveformComponent({
 
 	return (
 		<canvas
+			aria-hidden="true"
 			ref={setCanvasRef}
 			className={className ?? "absolute inset-0 w-full h-full pointer-events-none"}
 			style={{ display: "block" }}

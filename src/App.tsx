@@ -1,8 +1,11 @@
 import { Card } from "@heroui/react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { RecordlyMark } from "./components/ui/RecordlyMark";
 import { HomeLoadingSkeleton } from "./components/video-editor/dashboard/HomeLoadingSkeleton";
+import { prefetchHomeProjectLibrary } from "./components/video-editor/dashboard/startupProjectLibrary";
 import { EditorLoadingSkeleton } from "./components/video-editor/layout/EditorLoadingSkeleton";
+import { ProjectLoadingStatus } from "./components/video-editor/layout/ProjectLoadingStatus";
+import type { PreparedProject } from "./components/video-editor/project/useInitialEditorSource";
 import { useI18n } from "./contexts/I18nContext";
 import { getStartupView } from "./lib/startupView";
 
@@ -22,6 +25,42 @@ const UpdateToastWindow = lazy(() =>
 		default: module.UpdateToastWindow,
 	})),
 );
+type HomeModule = typeof import("./components/video-editor/dashboard/HomeWindow");
+type HomeLoad =
+	| { status: "loading" }
+	| { status: "ready"; Home: HomeModule["default"] }
+	| { status: "error"; error: unknown };
+
+let homeImport: Promise<HomeModule> | undefined;
+function loadHome() {
+	if (!homeImport) {
+		prefetchHomeProjectLibrary();
+		homeImport = import("./components/video-editor/dashboard/HomeWindow");
+	}
+	return homeImport;
+}
+
+function InitialHome(props: Parameters<HomeModule["default"]>[0]) {
+	const [module] = useState(loadHome);
+	const [load, setLoad] = useState<HomeLoad>({ status: "loading" });
+	useEffect(() => {
+		let subscribed = true;
+		void module.then(
+			({ default: Home }) => {
+				if (subscribed) setLoad({ status: "ready", Home });
+			},
+			(error: unknown) => {
+				if (subscribed) setLoad({ status: "error", error });
+			},
+		);
+		return () => {
+			subscribed = false;
+		};
+	}, [module]);
+	if (load.status === "error") throw load.error;
+	if (load.status === "loading") return <HomeLoadingSkeleton />;
+	return <load.Home {...props} />;
+}
 const EditorWindow = lazy(() => import("./components/video-editor/EditorWindow"));
 const CapturePicker = lazy(() => import("./components/capture-picker/CapturePicker"));
 const OnboardingWindow = lazy(() => import("./components/auth/OnboardingWindow"));
@@ -33,6 +72,50 @@ export default function App() {
 		() => new URLSearchParams(window.location.search).get("windowType") || "",
 	);
 	const { t } = useI18n();
+	const [showStandaloneHome, setShowStandaloneHome] = useState(
+		() =>
+			windowType === "editor" &&
+			document.documentElement.dataset.emptyEditorSession === "true",
+	);
+	const [editorLaunch, setEditorLaunch] = useState<{
+		preparedProject?: PreparedProject;
+		shareAfterOpen?: string;
+		importedMediaPath?: string;
+		onProjectReady?: (error: string | null) => void;
+	}>({});
+	const finishEditorLaunch = useCallback(() => {
+		document.documentElement.dataset.startupView = "editor";
+		setShowStandaloneHome(false);
+	}, []);
+	const enterEditor = (
+		preparedProject?: PreparedProject,
+		shareAfterOpen?: string,
+		importedMediaPath?: string,
+		animate?: () => void,
+	) => {
+		localStorage.removeItem("recordly.open-dashboard");
+		const launch = { preparedProject, shareAfterOpen, importedMediaPath };
+		if (preparedProject && animate) {
+			return new Promise<void>((resolve, reject) => {
+				setEditorLaunch({
+					...launch,
+					onProjectReady: (error) => {
+						if (error) {
+							setEditorLaunch({});
+							reject(new Error(error));
+							return;
+						}
+						animate();
+						setEditorLaunch(launch);
+						finishEditorLaunch();
+						resolve();
+					},
+				});
+			});
+		}
+		setEditorLaunch(launch);
+		finishEditorLaunch();
+	};
 
 	useEffect(() => {
 		document.documentElement.dataset.windowType = windowType;
@@ -98,7 +181,26 @@ export default function App() {
 			content = <UpdateToastWindow />;
 			break;
 		case "editor":
-			content = <EditorWindow />;
+			content = (
+				<>
+					{(!showStandaloneHome || editorLaunch.onProjectReady) && (
+						<Suspense
+							fallback={
+								showStandaloneHome ? null : editorLaunch.preparedProject ? (
+									<ProjectLoadingStatus />
+								) : getStartupView() === "home" ? (
+									<HomeLoadingSkeleton />
+								) : (
+									<EditorLoadingSkeleton />
+								)
+							}
+						>
+							<EditorWindow {...editorLaunch} />
+						</Suspense>
+					)}
+					{showStandaloneHome && <InitialHome onEnterEditor={enterEditor} />}
+				</>
+			);
 			break;
 		case "capture-picker":
 			content = <CapturePicker />;

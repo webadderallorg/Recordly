@@ -89,7 +89,7 @@ export function useAudioPreviewSync({
 		timelineTime: number;
 		previewSeekVersion: number;
 		playbackRate: number;
-		isPlaying: boolean;
+		sourcePlaybackEnabled: boolean;
 	} | null>(null);
 	const [sourceLoadVersion, setSourceLoadVersion] = useState(0);
 
@@ -388,11 +388,14 @@ export function useAudioPreviewSync({
 
 		const previousSync = lastSourceAudioSyncTimeRef.current;
 		const timelineDelta = previousSync ? timelineTime - previousSync.timelineTime : 0;
+		const supportedRate = supportsPreviewPlaybackRate(sourcePlaybackRate);
+		const sourcePlaybackEnabled = isPlaying && !isCurrentClipMuted && supportedRate;
 		// The editor reports explicit seeks. Source discontinuities also occur
 		// during playback at cuts or when the active clip mapping changes.
+		// Muted clips pause the audio clock even when source time stays continuous.
 		const timelineJumped =
 			previousSync === null ||
-			!previousSync.isPlaying ||
+			!previousSync.sourcePlaybackEnabled ||
 			previewSeekVersion !== previousSync.previewSeekVersion ||
 			Math.abs(
 				currentTime - previousSync.sourceTime - timelineDelta * previousSync.playbackRate,
@@ -406,18 +409,14 @@ export function useAudioPreviewSync({
 
 		for (const audio of sourceAudioElementsRef.current.values()) {
 			if (!audio.src) continue;
-			if (!supportsPreviewPlaybackRate(sourcePlaybackRate)) {
-				audio.pause();
+			if (!supportedRate || isCurrentClipMuted) {
+				if (!audio.paused) audio.pause();
 				continue;
 			}
 			const sourceAudioPath = audio.dataset.sourceAudioPath ?? "";
 			audio.volume = Math.max(
 				0,
-				Math.min(
-					1,
-					getSourceTrackPreviewGain(sourceAudioPath) *
-						(isCurrentClipMuted ? 0 : previewVolume),
-				),
+				Math.min(1, getSourceTrackPreviewGain(sourceAudioPath) * previewVolume),
 			);
 
 			enablePitchPreservingPlayback(audio);
@@ -451,7 +450,7 @@ export function useAudioPreviewSync({
 			}
 
 			const atEnd = audioDuration !== null && targetTime >= audioDuration;
-			if (isPlaying && !isCurrentClipMuted && !beforeAudioStart && !atEnd) {
+			if (sourcePlaybackEnabled && !beforeAudioStart && !atEnd) {
 				const resume = () => {
 					void ensureSourceAudioRunning().then(() => {
 						if (!cancelled && audio.paused && !audio.seeking)
@@ -471,7 +470,7 @@ export function useAudioPreviewSync({
 			timelineTime,
 			previewSeekVersion,
 			playbackRate: sourcePlaybackRate,
-			isPlaying,
+			sourcePlaybackEnabled,
 		};
 		return () => {
 			cancelled = true;

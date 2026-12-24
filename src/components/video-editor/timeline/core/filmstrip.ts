@@ -13,3 +13,22 @@ export function filmstripSampleTimes(span: Span, source: Span, visible: Span, co
 		);
 	});
 }
+
+/** Only wide, evenly spaced timeline tiles can opt in to representative keyframes. */
+export function filmstripKeyframeTolerance(times: number[]) {
+	if (times.length < 2) return 0;
+	const spacing = times[1] - times[0];
+	if (spacing < 4000) return 0;
+	// Never sample outside the middle half of the source tile, even near a trim.
+	return Math.min(2000, spacing / 4);
+}
+
+export function filmstripRepresentativeTime(
+	centerMs: number,
+	keyMs: number | undefined,
+	toleranceMs: number,
+) {
+	return keyMs !== undefined && keyMs >= 0 && keyMs <= centerMs && centerMs - keyMs <= toleranceMs
+		? keyMs
+		: centerMs;
+}

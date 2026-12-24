@@ -42,10 +42,15 @@ export function useVideoDevices(
 
 				const rawVideoInputs = await listCameras(
 					() => canRequestLabels && isCurrent(),
-					async () => {
+					async (stillRequested) => {
 						try {
-							return (await acquireWebcamCapture(preferredDeviceId, "device-labels"))
-								.release;
+							return (
+								await acquireWebcamCapture(
+									preferredDeviceId,
+									"device-labels",
+									stillRequested,
+								)
+							).release;
 						} catch (error) {
 							if (
 								!preferredDeviceId ||
@@ -55,9 +60,14 @@ export function useVideoDevices(
 							) {
 								throw error;
 							}
-							// A newer enumeration in this effect can still be waiting for this probe.
-							if (!mounted || !canRequestLabels) return undefined;
-							return (await acquireWebcamCapture(undefined, "device-labels")).release;
+							if (!stillRequested()) return undefined;
+							return (
+								await acquireWebcamCapture(
+									undefined,
+									"device-labels",
+									stillRequested,
+								)
+							).release;
 						}
 					},
 				);

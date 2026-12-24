@@ -22,7 +22,9 @@ vi.mock("@/contexts/I18nContext", async () => {
 	};
 });
 
+import { CloudPlanPicker } from "./CloudPlanPicker";
 import { SplitPricingModal } from "./SplitPricingModal";
+import { UpgradeDialog } from "./UpgradeDialog";
 
 const price = { interval: "monthly", currency: "usd", unitAmount: 900 };
 type PrimaryAction = { children: string; isDisabled: boolean; onPress: () => void };
@@ -37,6 +39,7 @@ function primary(node: ReactNode): PrimaryAction | undefined {
 beforeEach(() => {
 	vi.clearAllMocks();
 	state.billing = {
+		officialRelease: true,
 		status: {
 			billing: {
 				plan: "free",
@@ -150,7 +153,7 @@ it("shows one payment notice, not a stale checkout prompt, after an unfinished c
 	state.billing.pendingCheckoutInterval = "monthly";
 	const tree = SplitPricingModal({ onSignIn: vi.fn() });
 	expect(notices(tree)).toEqual([
-		"Your payment didn’t go through. Update your payment method to start Plus.",
+		"Your payment didn’t go through. Update your payment method to start Cloud.",
 	]);
 	expect(primary(tree)?.children).toBe("Manage subscription");
 });
@@ -211,9 +214,9 @@ function checkoutReady(prices: unknown[]) {
 	state.billing.catalog = { prices };
 }
 it.each([
-	["share", "Get Plus to share", "Unlimited links with 1080p playback"],
-	["commercial", "Get Plus for commercial use", "Use Recordly for commercial projects"],
-	["general", "Upgrade to Plus", "Use Recordly for commercial projects"],
+	["share", "Get Cloud to share", "Unlimited links with 1080p playback"],
+	["commercial", "Get Cloud for commercial use", "Use Recordly for commercial projects"],
+	["general", "Upgrade to Cloud", "Use Recordly for commercial projects"],
 ])("uses the heading and lead benefit for a %s upgrade", (reason, heading, firstBenefit) => {
 	checkoutReady([price]);
 	state.billing.pricingReason = reason;
@@ -227,18 +230,47 @@ it.each([
 	];
 	expect(all.filter((text) => benefits.includes(text))[0]).toBe(firstBenefit);
 });
-it("shows the annual charge as the main yearly price", () => {
+it.each([
+	["commercial", "Get a commercial license"],
+	["share", "Share videos with a link"],
+	["general", "Upgrade Recordly"],
+])("matches the comparison title to the %s entry point", (reason, title) => {
+	checkoutReady([price]);
+	state.billing.catalog = { prices: [price], limits: { plusMaxRecordingBytes: 1e10 } };
+	state.billing.pricingReason = reason;
+	const modal = SplitPricingModal({ onSignIn: vi.fn() });
+	expect(texts(UpgradeDialog(modal.props))).toContain(title);
+});
+
+it("keeps the official billing portal action without adding a licence footer", () => {
+	billing({ portalAvailable: true });
+	const tree = SplitPricingModal({ onSignIn: vi.fn() });
+	expect(primary(tree)?.children).toBe("Manage subscription");
+	expect(texts(tree)).not.toContain(
+		"Commercial use of the official Recordly 2.0 binary requires Cloud. Self-built versions remain AGPLv3.",
+	);
+});
+it("offers cloud benefits to self-built users without implying commercial use needs Cloud", () => {
+	checkoutReady([price]);
+	state.billing.officialRelease = false;
+	state.billing.pricingReason = "commercial";
+	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
+	expect(all).toContain("Upgrade to Cloud");
+	expect(all).toContain("Unlimited links with 1080p playback");
+	expect(all).not.toContain("Get Cloud for commercial use");
+	expect(all).not.toContain("Use Recordly for commercial projects");
+});
+it("shows the monthly equivalent above the full annual charge", () => {
 	checkoutReady([
 		{ ...price, unitAmount: 1800 },
 		{ interval: "yearly", currency: "usd", unitAmount: 10800 },
 	]);
 	state.billing.billingInterval = "yearly";
 	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
-	expect(all).toContain("$108");
-	expect(all).not.toContain("/month");
+	expect(all).toContain("$9");
+	expect(all).toContain("/month");
 	expect(all).not.toContain("$18");
-	expect(all).toContain("Billed yearly");
-	expect(all).not.toContain("$9");
+	expect(all).toContain("$108 billed yearly");
 });
 it("keeps the upfront and renewal charges visible for an introductory yearly price", () => {
 	checkoutReady([
@@ -252,18 +284,189 @@ it("keeps the upfront and renewal charges visible for an introductory yearly pri
 	expect(all).toContain("first year");
 	expect(all).toContain("Then $144/year");
 });
-it("states the renewal price and early bird end for an intro discount", () => {
+it("shows the introductory period and renewal price without an expiry notice", () => {
 	checkoutReady([{ ...price, regularUnitAmount: 1500, promotion: "early_bird" }]);
 	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
 	expect(all).toContain("Then $15/month");
-	expect(all).toContain("Early bird price ends with Recordly 2.0");
+	expect(all).not.toContain("Early bird price ends with Recordly 2.0");
 	expect(all).toContain("first month");
 });
 it("shows the active plan heading even when pricing was opened from a feature", () => {
 	billing({ plan: "pro", portalAvailable: true });
 	state.billing.pricingReason = "share";
 	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
-	expect(all).toContain("Plus");
-	expect(all).not.toContain("Get Plus to share");
+	expect(all).toContain("Cloud");
+	expect(all).not.toContain("Get Cloud to share");
 	expect(all).not.toContain("For professionals and small teams");
+});
+
+it.each([
+	undefined,
+	7200,
+])("offers only the verified Cloud rate with Desktop preview %s", async (licensePreviewUsdCents) => {
+	state.billing.catalog = {
+		prices: [price, yearly],
+		limits: { plusMaxRecordingBytes: 1e10 },
+		licensePreviewUsdCents,
+	};
+	state.billing.billingInterval = "yearly";
+	billing({
+		checkoutAvailable: true,
+		checkoutIntervals: ["monthly", "yearly"],
+		prices: [price, { ...yearly, unitAmount: yearly.unitAmount + 1 }],
+	});
+	const tree = SplitPricingModal({ onSignIn: vi.fn() });
+	expect(findPlans(tree)).toMatchObject({
+		prices: [price],
+		value: "monthly",
+		licenseCents: licensePreviewUsdCents ?? 6900,
+	});
+	primary(tree)?.onPress();
+	expect(state.startBilling).toHaveBeenCalledWith("checkout", "monthly");
+	state.billing.officialRelease = false;
+	try {
+		vi.stubEnv("DEV", false);
+		expect(findPlans(SplitPricingModal({ onSignIn: vi.fn() }))).toBeUndefined();
+		vi.stubEnv("VITE_DESKTOP_PRICE_PREVIEW", "true");
+		expect(findPlans(SplitPricingModal({ onSignIn: vi.fn() }))).toMatchObject({
+			previewOnly: true,
+			licenseCents: licensePreviewUsdCents ?? 6900,
+			onPurchase: undefined,
+			prices: [price],
+		});
+	} finally {
+		vi.unstubAllEnvs();
+	}
+});
+
+it("keeps verified Cloud checkout available in dev while Desktop is preview-only", () => {
+	state.billing.officialRelease = false;
+	checkoutReady([price, yearly]);
+	state.billing.catalog = {
+		prices: [price, yearly],
+		limits: { plusMaxRecordingBytes: 1e10 },
+		licensePreviewUsdCents: 7200,
+	};
+	const tree = SplitPricingModal({ onSignIn: vi.fn() });
+	expect(findPlans(tree)).toMatchObject({
+		previewOnly: true,
+		onPurchase: undefined,
+		onRetryDesktop: undefined,
+	});
+	primary(tree)?.onPress();
+	expect(state.startBilling).toHaveBeenCalledWith("checkout", "monthly");
+});
+
+it("shows the public fallback prices in dev without authorizing Cloud or Desktop checkout", () => {
+	state.billing.officialRelease = false;
+	checkoutReady([price, yearly]);
+	state.billing.catalog = null;
+	state.billing.previewCatalog = {
+		prices: [price, yearly],
+		limits: { plusMaxRecordingBytes: 1e10 },
+		licensePreviewUsdCents: 6900,
+	};
+	const tree = SplitPricingModal({ onSignIn: vi.fn() });
+	expect(findPlans(tree)).toMatchObject({ prices: [price, yearly], onPurchase: undefined });
+	const action = primary(tree);
+	expect(action?.children).toBe("Retry loading pricing");
+	action?.onPress();
+	expect(state.refresh).toHaveBeenCalledOnce();
+	expect(state.startBilling).not.toHaveBeenCalled();
+});
+
+it("keeps Plus pricing identical and only enables the one-time offer for verified treatment accounts", () => {
+	state.billing.catalog = {
+		prices: [price],
+		limits: { plusMaxRecordingBytes: 1e10 },
+		desktopPricingTest: "offer-v1",
+	};
+	state.billing.officialRelease = true;
+	state.billing.desktopLicense = { result: { state: "inactive", checkoutReady: true } };
+	const compare = (desktopVariant?: string, desktopOffer?: string) => {
+		billing({
+			desktopVariant,
+			desktopOffer,
+			checkoutAvailable: true,
+			checkoutIntervals: ["monthly"],
+			prices: [price],
+		});
+		const modal = SplitPricingModal({ onSignIn: vi.fn() });
+		expect(primary(modal)?.isDisabled).toBe(false);
+		return modal.props.comparison;
+	};
+	expect(compare()).toBe(false);
+	expect(compare("plus-only", "usd69-v1")).toBe(false);
+	expect(compare("desktop")).toBe(false);
+	expect(compare("desktop", "usd69-v1")).toBe(true);
+	state.billing.desktopLicense = { result: { state: "inactive", checkoutReady: false } };
+	expect(compare("desktop", "usd69-v1")).toBe(false);
+});
+
+function findPlans(node: ReactNode): unknown {
+	if (Array.isArray(node)) return node.map(findPlans).find(Boolean);
+	if (!isValidElement<{ children?: ReactNode }>(node)) return undefined;
+	return node.type === CloudPlanPicker ? node.props : findPlans(node.props.children);
+}
+
+it.each([
+	["usd59-v2", 5900],
+	["usd79-v2", 7900],
+	["usd99-v2", 9900],
+])("reopens %s at the same price and hides stale offers on account changes", (variant, cents) => {
+	state.billing.catalog = {
+		prices: [price],
+		limits: { plusMaxRecordingBytes: 1e10 },
+		desktopPricingTest: "price-v3",
+		licensePreviewUsdCents: 6900,
+	};
+	state.billing.desktopLicense = { result: { state: "inactive", checkoutReady: true } };
+	const plans = (desktopVariant?: string, desktopOffer?: string) => {
+		billing({
+			desktopVariant,
+			desktopOffer,
+			checkoutAvailable: true,
+			checkoutIntervals: ["monthly"],
+			prices: [price],
+		});
+		return findPlans(SplitPricingModal({ onSignIn: vi.fn() }));
+	};
+	expect(plans()).toBeUndefined();
+	for (let i = 0; i < 2; i++) {
+		expect(plans(variant, variant)).toMatchObject({
+			licenseCents: cents,
+			prices: [price],
+			onPurchase: expect.any(Function),
+		});
+		expect(plans("plus-only", variant)).toBeUndefined();
+		expect(plans(variant, "usd69-v1")).toBeUndefined();
+	}
+});
+
+it("routes a signed-out Desktop purchase through sign-in", () => {
+	checkoutReady([price]);
+	state.billing.catalog = { prices: [price], limits: { plusMaxRecordingBytes: 1e10 } };
+	state.billing.user = null;
+	const onSignIn = vi.fn();
+	const plans = findPlans(SplitPricingModal({ onSignIn })) as {
+		onPurchase: (devices: number) => void;
+	};
+	plans.onPurchase(2);
+	expect(state.setPricingOpen).toHaveBeenCalledWith(false);
+	expect(onSignIn).toHaveBeenCalledOnce();
+	expect(state.startBilling).not.toHaveBeenCalled();
+});
+
+it("refreshes an unverified Desktop offer without starting checkout", async () => {
+	checkoutReady([price]);
+	state.billing.catalog = { prices: [price], limits: { plusMaxRecordingBytes: 1e10 } };
+	const run = vi.fn();
+	state.billing.desktopLicense = { run };
+	const plans = findPlans(SplitPricingModal({ onSignIn: vi.fn() })) as {
+		onRetryDesktop: () => Promise<void>;
+	};
+	await plans.onRetryDesktop();
+	expect(state.refresh).toHaveBeenCalledOnce();
+	expect(run).toHaveBeenCalledWith("sync");
+	expect(state.startBilling).not.toHaveBeenCalled();
 });

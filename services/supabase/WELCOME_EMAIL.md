@@ -1,8 +1,8 @@
 # Welcome email
 
-New accounts get **Hi from Young** after their first verified sign-in. Supabase queues both Google and email-code sign-ups. The welcome uses the account's first name when available and says “Yo there!” otherwise. Gmail sends from the owner's mailbox, so users can reply there. The welcome is independent of authentication codes and marketing emails.
+New accounts get **Hi from Young** after their first verified sign-in. Supabase queues both Google and email-code sign-ups. The welcome uses the account's first name when available and says “Hey there!” otherwise. Gmail sends from the owner's mailbox and directs replies to `support@recordly.dev`. The welcome is independent of authentication codes and marketing emails.
 
-The message ends with `Cheers!`, `Young (@webadderall)`, and the left-aligned inline signature. The Edge Function bundles the image from `functions/send-welcome-email/signature.png`. The plain-text version uses the typed signature.
+The HTML message opens with the Recordly icon used on the cloud signup screen and ends with `Cheers!`, `Young`, and the inline signature. The function bundles both PNGs in `functions/send-welcome-email/`. The plain-text version uses the typed signature.
 
 ## Activate
 
@@ -13,4 +13,4 @@ The message ends with `Cheers!`, `Young (@webadderall)`, and the left-aligned in
 
 The `recordly_welcome_emails` queue is restricted to the service role and database operators. Gmail authorization or rate-limit rejections defer the message for an hour. For `uncertain` rows and `sending` rows left by an interrupted invocation, check Gmail Sent before deciding whether to set `status = 'pending'` and `next_attempt_at = now()`. These rows are never retried automatically because Gmail may already have sent the email. Search Gmail with `in:sent rfc822msgid:welcome.<user_id>@recordly.dev` or use the recipient and subject. `sent` means the Gmail API accepted the message.
 
-Run `deno test --allow-read=services/supabase/functions/send-welcome-email/signature.png services/supabase/functions/send-welcome-email/gmail.test.ts` from the repository root. Run `tests/welcome_email.sql` in a disposable Supabase database after applying the migration.
+Run `deno test --allow-read=services/supabase/functions/send-welcome-email services/supabase/functions/send-welcome-email/gmail.test.ts` from the repository root. Run `tests/welcome_email.sql` in a disposable Supabase database after applying the migration.

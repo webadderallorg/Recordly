@@ -62,7 +62,9 @@ export type usePlaybackOptionEffectsInput = Pick<
 	| "cursorClickEffectRef"
 	| "cursorClickEffect"
 	| "cursorClickEffectColorRef"
+	| "cursorPerButtonClickEffectsRef"
 	| "cursorClickEffectColor"
+	| "cursorPerButtonClickEffects"
 	| "cursorClickEffectScaleRef"
 	| "cursorClickEffectScale"
 	| "cursorClickEffectOpacityRef"
@@ -138,7 +140,9 @@ export function usePlaybackOptionEffects(input: usePlaybackOptionEffectsInput) {
 		cursorClickEffectRef,
 		cursorClickEffect,
 		cursorClickEffectColorRef,
+		cursorPerButtonClickEffectsRef,
 		cursorClickEffectColor,
+		cursorPerButtonClickEffects,
 		cursorClickEffectScaleRef,
 		cursorClickEffectScale,
 		cursorClickEffectOpacityRef,
@@ -325,6 +329,11 @@ export function usePlaybackOptionEffects(input: usePlaybackOptionEffectsInput) {
 		cursorClickEffectColorRef.current = cursorClickEffectColor;
 		requestPausedFrameRefresh();
 	}, [cursorClickEffectColor, requestPausedFrameRefresh, cursorClickEffectColorRef]);
+
+	useEffect(() => {
+		cursorPerButtonClickEffectsRef.current = cursorPerButtonClickEffects;
+		requestPausedFrameRefresh();
+	}, [cursorPerButtonClickEffects, requestPausedFrameRefresh, cursorPerButtonClickEffectsRef]);
 
 	useEffect(() => {
 		cursorClickEffectScaleRef.current = cursorClickEffectScale;

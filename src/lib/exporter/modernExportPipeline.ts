@@ -7,6 +7,7 @@ import type { ModernExportHooks } from "./modernExportHooks";
 import { prepareExportAttempt } from "./modernExportPrepare";
 import { cleanup } from "./modernExportResources";
 import type { ModernExportSession } from "./modernExportSession";
+import { EditedAudioRenderError } from "./modernNativeAudioMux";
 import type { ExportResult } from "./types";
 
 type Session = ModernExportSession;
@@ -45,6 +46,10 @@ export async function runModernExport(session: Session, hooks: Hooks): Promise<E
 			await renderExportFrames(session, hooks, control, prepared.plan);
 			return await finalizeExportAttempt(session, hooks, control, prepared.plan);
 		} catch (error) {
+			// Changing the video encoder repeats the same offline audio render.
+			const nativeVideoFailed =
+				!(error instanceof EditedAudioRenderError) &&
+				(control.inNativeStage || session.native.nativeEncoderError);
 			if (
 				!session.cancelled &&
 				!control.retryWithWebgl &&
@@ -69,7 +74,7 @@ export async function runModernExport(session: Session, hooks: Hooks): Promise<E
 				!session.cancelled &&
 				!session.native.forceRawvideoNativeRetry &&
 				session.native.nativeInputMode === "h264-stream" &&
-				(control.inNativeStage || session.native.nativeEncoderError)
+				nativeVideoFailed
 			) {
 				session.native.forceRawvideoNativeRetry = true;
 				session.metrics.recordFallback("rawvideo-native");
@@ -83,11 +88,7 @@ export async function runModernExport(session: Session, hooks: Hooks): Promise<E
 					"[VideoExporter] Browser H.264 encoder failed; retrying with bundled FFmpeg rawvideo",
 					error,
 				);
-			} else if (
-				!session.cancelled &&
-				!control.nativeFailure &&
-				(control.inNativeStage || session.native.nativeEncoderError)
-			) {
+			} else if (!session.cancelled && !control.nativeFailure && nativeVideoFailed) {
 				control.nativeFailure = hooks.buildLightningExportError(
 					session.native.nativeEncoderError ?? error,
 				);
@@ -104,6 +105,7 @@ export async function runModernExport(session: Session, hooks: Hooks): Promise<E
 				retryExport = true;
 			} else if (
 				!session.cancelled &&
+				!(error instanceof EditedAudioRenderError) &&
 				!control.useFallbackMediaSource &&
 				!control.retriedWithFallbackMediaSource &&
 				hooks.shouldRetryWithFallbackMediaSource(error)

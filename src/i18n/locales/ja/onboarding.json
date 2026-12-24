@@ -14,6 +14,8 @@
 	"backToPermissions": "権限の設定に戻る",
 	"pages": "初期設定のページ",
 	"providerUnavailable": "{{provider}}でのログインはまだ利用できません。",
+	"secureStorageUnavailable": "システムのキーリングのロックを解除して再試行してください。Linux ではキーリングサービスが起動していることを確認してください。",
+	"sessionSaveFailed": "新しいセッションを保存できませんでした。Recordly を再起動し、新しいコードまたはリンクで再度ログインしてください。",
 	"signInFailed": "ログインできませんでした。接続を確認して、再試行してください。",
 	"signInBrowserPending": "ブラウザでログインを続けてください。ブラウザが開かなかった場合は、リンクをコピーして別のブラウザで開いてください。",
 	"signInBrowserOpenFailed": "Recordly でログインページを開けませんでした。リンクをコピーしてブラウザで開いてください。",

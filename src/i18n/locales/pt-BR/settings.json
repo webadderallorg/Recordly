@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Diagnóstico do proxy de prévia",
+		"notRun": "Nenhum proxy preparado",
+		"original": "Usando o vídeo original",
+		"preparing": "Preparando a prévia",
+		"canceled": "Preparação cancelada"
+	},
 	"zoom": {
 		"level": "Nível de zoom",
 		"selectRegion": "Selecione uma região de zoom para ajustar",
@@ -107,7 +114,17 @@
 			"advancedShow": "Mostrar controles avançados dos efeitos de clique",
 			"advancedHide": "Ocultar controles avançados dos efeitos de clique",
 			"color": "Cor do efeito",
+			"perButton": "Efeitos por botão",
+			"perButtonBasicNote": "Os cliques direito e do meio usam efeitos próprios. Ative Avançado para editá-los.",
+			"allButtons": "Todos os botões",
+			"buttons": {
+				"left": "Esquerdo",
+				"middle": "Do meio",
+				"right": "Direito",
+				"picker": "Botão do mouse para editar"
+			},
 			"size": "Tamanho do efeito",
+			"distortion": "Distorção",
 			"opacity": "Opacidade do efeito",
 			"duration": "Duração do efeito",
 			"none": {
@@ -116,7 +133,11 @@
 			},
 			"ripple": {
 				"label": "Ondas",
-				"description": "Um círculo preenchido se expande a partir do ponto do clique e desaparece suavemente."
+				"description": "Um ponto se abre em um anel que se afina e desaparece."
+			},
+			"water-ripple": {
+				"label": "Ondulação na água",
+				"description": "Cada clique gera uma onda que distorce a imagem ao passar."
 			},
 			"spotlight": {
 				"label": "Destaque",
@@ -136,6 +157,8 @@
 		"cursorClickBounceStrength": "Intensidade da escala ao clicar",
 		"cursorClickBounceDuration": "Velocidade do salto",
 		"cursorSway": "Balanço do cursor",
+		"cursorZoomScaling": "Manter o tamanho do cursor constante",
+		"cursorZoomScalingDescription": "Em 100%, o cursor mantém o tamanho. Em 0%, acompanha o zoom do vídeo.",
 		"cursorIdleHide": "Ocultar quando inativo",
 		"cursorIdleHideDescription": "Após uma breve espera, o cursor desaparece gradualmente durante pausas longas. Mover ou clicar faz o cursor reaparecer.",
 		"cursorIdleFadeDelay": "Atraso da transição",
@@ -313,6 +336,31 @@
 		"wallpaperImportError": "Não foi possível adicionar o papel de parede",
 		"unsupportedWallpaper": "Não foi possível abrir este papel de parede. Tente JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF ou um vídeo compatível como MP4 ou WebM.",
 		"video": "Vídeo",
+		"web": "Web",
+		"savedWallpapers": "Salvos",
+		"showMore": "Mostrar mais fundos",
+		"showFewer": "Mostrar menos fundos",
+		"favoriteWallpaper": "Favoritar {{name}}",
+		"savedWallpapersEmpty": "Favorite um plano de fundo para encontrá-lo aqui.",
+		"wallpaperSignIn": "Entre para pesquisar fundos",
+		"wallpaperBetaNotice": "Este recurso está em versão beta. O acesso ininterrupto não é garantido.",
+		"wallpaperSearchQuery": "Pesquisar no Unsplash",
+		"wallpaperSuggestions": "Sugestões de pesquisa",
+		"wallpaperSearchAction": "Pesquisar",
+		"wallpaperSearchUnconfigured": "O Unsplash não está configurado nesta versão.",
+		"wallpaperSearching": "Pesquisando no Unsplash…",
+		"wallpaperSearchFailed": "A pesquisa de planos de fundo está temporariamente indisponível. Tente novamente.",
+		"wallpaperSearchRateLimited": "Devido à alta demanda, atingimos o limite de uso deste serviço. Estamos trabalhando em um acordo com o Unsplash para resolver isso. Será um problema temporário!",
+		"wallpaperSearchThrottled": "Você está pesquisando muito rápido. Aguarde um minuto e tente novamente.",
+		"wallpaperSearchEmpty": "Nenhum plano de fundo encontrado. Tente outra pesquisa.",
+		"wallpaperResults": "Resultados de planos de fundo",
+		"wallpaperApplyFailed": "Não foi possível aplicar este plano de fundo",
+		"unsplashPhotoCredit": "Foto de {{photographer}} no {{source}}",
+		"wallpaperLinkFailed": "Não foi possível abrir o link da fonte",
+		"wallpaperSource": "Fonte",
+		"copyWallpaperCredit": "Copiar atribuição",
+		"wallpaperCreditCopied": "Atribuição copiada",
+		"wallpaperCreditFailed": "Não foi possível copiar a atribuição",
 		"addWallpaper": "Adicionar papel de parede",
 		"addVideoWallpaper": "Adicionar papel de parede em vídeo",
 		"customWallpaper": "Papel de parede personalizado",
@@ -403,6 +451,7 @@
 		"saveFailed": "Falha ao alterar o canal de atualização."
 	},
 	"categories": {
+		"agents": "Agentes",
 		"general": "Geral",
 		"shortcuts": "Atalhos",
 		"account": "Conta",
@@ -471,7 +520,7 @@
 		"menu": "Menu da conta",
 		"manage": "Gerenciar conta",
 		"settingsLabel": "Configurações da conta",
-		"plusPlan": "Plano Plus",
+		"plusPlan": "Plano Cloud",
 		"yourAccount": "Sua conta",
 		"loggingOut": "Saindo…",
 		"logOut": "Sair",
@@ -509,6 +558,8 @@
 		"behavior": "Comportamento do app"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Escurecer outras telas",
+		"dimmingIntensity": "Intensidade do escurecimento",
 		"folderUnavailable": "O local da pasta não está disponível.",
 		"openFolderFailed": "Não foi possível abrir esta pasta.",
 		"appearance": "Aparência",
@@ -585,7 +636,7 @@
 	},
 	"cloudUsage": {
 		"label": "Uso da nuvem",
-		"plus": "Armazenamento na nuvem Plus",
+		"plus": "Armazenamento na nuvem",
 		"recordings": "Gravações na nuvem",
 		"signIn": "Entre para compartilhar gravações e ver seu uso da nuvem.",
 		"loading": "Carregando uso…",

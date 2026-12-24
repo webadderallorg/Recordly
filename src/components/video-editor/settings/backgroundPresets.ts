@@ -1,3 +1,4 @@
+import type { UnsplashWallpaper } from "@/lib/unsplashWallpapers";
 import { isVideoWallpaperSource } from "@/lib/wallpapers";
 
 // A restrained mix of warm, cool, light, and dark backgrounds.
@@ -18,7 +19,7 @@ export const GRADIENTS = [
 	"linear-gradient(135deg, #be185d 0%, #fb7185 100%)",
 ];
 
-export type BackgroundTab = "image" | "video" | "colors";
+export type BackgroundTab = "image" | "video" | "colors" | "web" | "saved";
 export function isHexWallpaper(value: string): boolean {
 	return /^#(?:[0-9a-f]{3}){1,2}$/i.test(value);
 }
@@ -44,6 +45,10 @@ export type WallpaperTile = {
 	label: string;
 	value: string;
 	previewUrl: string;
+	favoriteKey?: string;
+	localPreview?: boolean;
+	unsplash?: UnsplashWallpaper;
+	removable?: boolean;
 	disabled?: boolean;
 	badge?: string;
 };

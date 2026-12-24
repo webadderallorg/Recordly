@@ -39,7 +39,7 @@
 		"allowReply": "フィードバックへの返信を希望する（メールアドレスを共有）",
 		"sentTitle": "サポートリクエストを送信しました",
 		"sentDescription": "Recordly にリクエストが登録されました。",
-		"replyConfirmation": "{{senderEmail}} からご連絡します。",
+		"replyConfirmation": "Recordly サポートはアカウントのメールアドレスに返信できます。",
 		"replyUnavailable": "メールアドレスを共有できませんでした。",
 		"signInRequired": "フィードバックを送信するにはログインしてください。",
 		"openHome": "ホームを開いてログインしてください。",
@@ -82,6 +82,8 @@
 	},
 	"updates": {
 		"download": "アップデートをダウンロード",
+		"updateAndRestart": "更新して再起動",
+		"preparing": "アップデートを準備しています…",
 		"actionFailed": "アップデートできませんでした。もう一度お試しください。",
 		"notification": "アプリのアップデート",
 		"backgroundProgress": "Recordly {{version}}をバックグラウンドでダウンロード中 · {{progress}}",

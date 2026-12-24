@@ -16,7 +16,7 @@ test("annotations retain all type choices while the separate toolbar is hidden",
 	const text = inspector.getByRole("textbox").first();
 	await text.fill("Keep this annotation text");
 	await text.press("Tab");
-	for (const label of ["Text", "Image", "Arrow", "Blur"]) {
+	for (const label of ["Text", "Image", "Arrow", "Mask"]) {
 		await expect(picker.getByRole("row", { name: label, exact: true })).toBeVisible();
 	}
 	await picker.getByRole("row", { name: "Image", exact: true }).click();
@@ -25,10 +25,15 @@ test("annotations retain all type choices while the separate toolbar is hidden",
 	).toBeVisible();
 	await picker.getByRole("row", { name: "Arrow", exact: true }).click();
 	await expect(inspector.getByText("Arrow Direction", { exact: true })).toBeVisible();
-	await picker.getByRole("row", { name: "Blur", exact: true }).click();
+	await picker.getByRole("row", { name: "Mask", exact: true }).click();
 	await expect(
 		inspector.getByRole("slider", { name: "Blur Strength: 20", exact: true }),
 	).toBeVisible();
+	const styles = inspector.getByRole("grid", { name: "Mask style" });
+	await styles.getByRole("row", { name: "Solid" }).click();
+	await expect(inspector.getByText("Mask color", { exact: true })).toBeVisible();
+	await styles.getByRole("row", { name: "Pixelate" }).click();
+	await expect(inspector.getByRole("slider", { name: /Pixel/i })).toBeVisible();
 	await picker.getByRole("row", { name: "Text", exact: true }).click();
 	await expect(inspector.getByRole("textbox").first()).toHaveValue("Keep this annotation text");
 	await expect(page.locator('[data-variant="annotation"]')).toHaveCount(1);

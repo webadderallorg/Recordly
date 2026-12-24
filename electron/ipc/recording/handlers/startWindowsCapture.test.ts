@@ -1,0 +1,89 @@
+import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import { expect, it, vi } from "vitest";
+import { getMonitorHandles, getMonitorLayoutKey } from "../../monitorResolver";
+import { setWindowsCaptureProcess } from "../../state";
+import { waitForWindowsCaptureStart } from "../windows";
+import type { RecordingHandlerContext } from "./handlerContext";
+import { startWindowsCapture } from "./startWindowsCapture";
+
+vi.mock("node:child_process", () => ({ spawn: vi.fn() }));
+vi.mock("electron", () => ({ app: { getPath: () => "/tmp" } }));
+vi.mock("../../monitorResolver", () => ({
+	getMonitorHandles: vi.fn(),
+	getMonitorLayoutKey: vi.fn(),
+}));
+vi.mock("../../paths/binaries", () => ({
+	getWindowsCaptureExePath: () => "/tmp/wgc-capture.exe",
+}));
+vi.mock("../../utils", () => {
+	const display = { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } };
+	return {
+		getRecordingsDir: async () => "/tmp",
+		getScreen: () => ({
+			getAllDisplays: () => [display],
+			getPrimaryDisplay: () => display,
+		}),
+	};
+});
+vi.mock("../diagnostics", () => ({ recordNativeCaptureDiagnostics: vi.fn() }));
+vi.mock("../windows", () => ({
+	attachWindowsCaptureLifecycle: vi.fn(),
+	isNativeWindowsCaptureAvailable: async () => true,
+	recoverNativeWindowsCaptureOutput: vi.fn(),
+	waitForWindowsCaptureStart: vi.fn(),
+}));
+
+it("asks the user to reselect instead of spawning capture with stale display bounds", async () => {
+	vi.mocked(getMonitorLayoutKey).mockReturnValueOnce("original").mockReturnValue("changed");
+	vi.mocked(getMonitorHandles).mockResolvedValue([
+		{ handle: 202, x: 0, y: 0, width: 1920, height: 1080 },
+	]);
+	const context = {
+		windowsInterruptedRecovery: { current: null },
+		recordingProcessGuard: { track: vi.fn() },
+	} as unknown as RecordingHandlerContext;
+
+	await expect(
+		startWindowsCapture(context, { id: "screen:1:0", display_id: "1", name: "Display 1" }),
+	).resolves.toEqual({ success: false, displayChanged: true });
+	expect(spawn).not.toHaveBeenCalled();
+});
+
+it("disables hardware encoding on the next take after repeated sink writer failures", async () => {
+	const source = { id: "window:123:0", name: "Editor" };
+	const context = {
+		windowsInterruptedRecovery: { current: null },
+		recordingProcessGuard: { track: (proc: unknown) => proc },
+		ownerRecovery: { sessionToken: 1, captureExited: vi.fn() },
+	} as unknown as RecordingHandlerContext;
+	vi.mocked(waitForWindowsCaptureStart).mockResolvedValue({
+		captureSize: null,
+		systemAudioCaptureUnavailable: false,
+	});
+	async function start(marker: string) {
+		const proc = Object.assign(new EventEmitter(), {
+			stdout: new PassThrough(),
+			stderr: new PassThrough(),
+		});
+		vi.mocked(spawn).mockReturnValueOnce(proc as unknown as ReturnType<typeof spawn>);
+		try {
+			expect(await startWindowsCapture(context, source)).toMatchObject({ success: true });
+			proc.stdout.write(marker.slice(0, 8));
+			proc.stdout.end(marker.slice(8) + "\r\n");
+			return JSON.parse(String(vi.mocked(spawn).mock.lastCall?.[1]?.[0]));
+		} finally {
+			proc.stderr.end();
+			setWindowsCaptureProcess(null);
+		}
+	}
+	expect(await start("ERROR: WriteSample failed: 0x80004005")).toMatchObject({
+		softwareEncoder: false,
+	});
+	expect(await start("ENCODER_WRITE_FAILED")).toMatchObject({ softwareEncoder: false });
+	expect(await start("Recording started")).toMatchObject({
+		softwareEncoder: true,
+		windowHandle: 123,
+	});
+});

@@ -33,6 +33,21 @@ describe("RecordingFileStreams", () => {
 		await fs.rm(dir, { recursive: true, force: true });
 	});
 
+	it("does not let a second owner or a webcam claim the cursor snapshot", async () => {
+		const screen = await streams.open(path.join(dir, "recording-1.webm"), OWNER);
+		const webcam = await streams.open(path.join(dir, "recording-1-webcam.webm"), OWNER);
+		expect(() => streams.bindCursor(screen, OTHER_OWNER, () => [])).toThrow();
+		expect(() => streams.bindCursor(webcam, OWNER, () => [])).toThrow();
+		const sample = { cx: 0.1, cy: 0.7, timeMs: 15 };
+		const snapshot = vi.fn(() => [sample]);
+		const stop = streams.bindCursor(screen, OWNER, snapshot);
+		expect(() => streams.bindCursor(screen, OWNER, snapshot)).toThrow();
+		stop();
+		stop();
+		expect((await streams.close(screen, OWNER)).cursorSamples).toEqual([sample]);
+		expect(snapshot).toHaveBeenCalledOnce();
+		expect((await streams.close(webcam, OWNER)).cursorSamples).toBeUndefined();
+	});
 	it("writes chunks to disk in the order they were sent", async () => {
 		const filePath = path.join(dir, "recording-1-webcam.mp4");
 		const streamId = await streams.open(filePath, OWNER);
@@ -50,7 +65,14 @@ describe("RecordingFileStreams", () => {
 		expect(closed).toEqual({ path: filePath, bytesWritten: 6 });
 	});
 
-	it("renames the file on close when the final name differs", async () => {
+	it.each([
+		true,
+		false,
+	])("renames the file on close when the final name differs (hard links %s)", async (supported) => {
+		if (!supported)
+			vi.spyOn(fs, "link").mockRejectedValue(
+				Object.assign(new Error("Unsupported"), { code: "ENOTSUP" }),
+			);
 		const openedPath = path.join(dir, "recording-1-webcam.mp4");
 		const finalPath = path.join(dir, "recording-2-webcam.mp4");
 		const streamId = await streams.open(openedPath, OWNER);
@@ -332,3 +354,5 @@ describe("finalizeKeepingPath", () => {
 		expect(result).toMatchObject({ success: false, path: "/rec/recording-1.webm" });
 	});
 });
+
+afterEach(() => vi.restoreAllMocks());
