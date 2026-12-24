@@ -179,7 +179,10 @@ function queryHyprland(socketPath: string, command: string): Promise<string | nu
 // unavailable, keep physical clicks and avoid guessing from raw touches.
 export function tappingEnabled(reply: string | null) {
 	try {
-		return reply !== null && JSON.parse(reply)?.int === 1;
+		if (reply === null) return false;
+		// Older Hyprland reports this option as an int, 0.57 as a bool.
+		const option = JSON.parse(reply);
+		return option?.int === 1 || option?.bool === true;
 	} catch {
 		return false;
 	}
@@ -447,6 +450,57 @@ export async function openEvdevDevice(
 		}
 	};
 	return { stop, drain };
+}
+
+type FrameSize = { width: number; height: number };
+
+// A fullscreen window has its monitor's size, so a frame that size can be either
+// share. True when some window, in physical pixels, matches the frame.
+export function windowMatchesFrame(clients: unknown, monitors: unknown, frame: FrameSize) {
+	if (!Array.isArray(clients) || !Array.isArray(monitors) || !monitors.length) return true;
+	const scales = new Map<unknown, number>();
+	for (const monitor of monitors) {
+		if (!Number.isInteger(monitor?.id) || !Number.isFinite(monitor.scale) || monitor.scale <= 0)
+			return true;
+		scales.set(monitor.id, monitor.scale);
+	}
+	return clients.some((client) => {
+		const scale = scales.get(client?.monitor);
+		if (!scale) return true;
+		const [width, height] = Array.isArray(client?.size) ? client.size : [];
+		if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0)
+			return true;
+		// XWayland clients can already report physical pixels.
+		if (
+			(width === frame.width && height === frame.height) ||
+			(width === frame.height && height === frame.width)
+		)
+			return true;
+		const w = Math.round(width * scale);
+		const h = Math.round(height * scale);
+		return (
+			(w === frame.width && h === frame.height) || (w === frame.height && h === frame.width)
+		);
+	});
+}
+
+/** Unknown counts as a match, so an unidentified share keeps pointer capture off. */
+export async function hyprlandWindowMatchesFrame(
+	frame: FrameSize,
+	env: NodeJS.ProcessEnv = process.env,
+): Promise<boolean> {
+	const socketPath = getHyprlandSocketPath(env);
+	if (!socketPath) return true;
+	const [clients, monitors] = await Promise.all(
+		["j/clients", "j/monitors"].map(async (command) => {
+			try {
+				return JSON.parse((await queryHyprland(socketPath, command)) ?? "null");
+			} catch {
+				return null;
+			}
+		}),
+	);
+	return windowMatchesFrame(clients, monitors, frame);
 }
 
 export function isLinuxWaylandPointerCaptureAvailable(env: NodeJS.ProcessEnv = process.env) {

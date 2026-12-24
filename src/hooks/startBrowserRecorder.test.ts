@@ -99,6 +99,7 @@ beforeEach(() => {
 	vi.stubGlobal("MediaRecorder", TestMediaRecorder);
 	vi.stubGlobal("window", {
 		electronAPI: {
+			canTrackPortalFrame: vi.fn().mockResolvedValue(true),
 			setRecordingState: vi.fn().mockResolvedValue(undefined),
 			hudOverlayClose: vi.fn(),
 		},
@@ -132,7 +133,7 @@ describe("browser recording editor boundary", () => {
 		expect(window.electronAPI.setRecordingState).toHaveBeenCalledWith(
 			true,
 			expect.any(Number),
-			false,
+			undefined,
 			"bound-stream",
 		);
 	});
@@ -225,7 +226,7 @@ describe("browser recording editor boundary", () => {
 		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(
 			true,
 			expect.any(Number),
-			false,
+			undefined,
 			"screen-stream",
 		);
 	});
@@ -289,7 +290,7 @@ describe("browser recording editor boundary", () => {
 		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(
 			true,
 			1800,
-			false,
+			{ width: 1920, height: 1080 },
 			"screen-stream",
 		);
 		expect(video.srcObject).toBeNull();
@@ -331,6 +332,24 @@ describe("browser recording editor boundary", () => {
 		expect(context.resetRecordingClock).not.toHaveBeenCalled();
 		expect(window.electronAPI.setRecordingState).not.toHaveBeenCalled();
 	});
+	it("keeps telemetry off when a full-screen window is restored during the portal query", async () => {
+		const context = createContext();
+		const { pending, video, track } = preparePortal(context);
+		vi.mocked(window.electronAPI.canTrackPortalFrame).mockImplementationOnce(async () => {
+			track.getSettings = () => ({ width: 900, height: 600, frameRate: 60 });
+			return true;
+		});
+		video.dispatchEvent(new Event("loadeddata"));
+		await vi.waitFor(() => expect(context.mediaRecorder.current).toBeTruthy());
+		context.mediaRecorder.current.dispatchEvent(new Event("start"));
+		await pending;
+		expect(window.electronAPI.setRecordingState).toHaveBeenCalledWith(
+			true,
+			expect.any(Number),
+			undefined,
+			"screen-stream",
+		);
+	});
 	it("uses the request timestamp when an active portal recorder has a delayed start event", async () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(1000);
@@ -345,7 +364,7 @@ describe("browser recording editor boundary", () => {
 		expect(window.electronAPI.setRecordingState).toHaveBeenCalledExactlyOnceWith(
 			true,
 			1000,
-			false,
+			{ width: 1920, height: 1080 },
 			"screen-stream",
 		);
 	});

@@ -747,17 +747,19 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	},
 	beginWindowsRecordingCursorCapture: () =>
 		ipcRenderer.invoke("begin-windows-recording-cursor-capture"),
+	canTrackPortalFrame: (frame: { width: number; height: number }) =>
+		ipcRenderer.invoke("can-track-portal-frame", frame),
 	setRecordingState: (
 		recording: boolean,
 		startedAtMs?: number,
-		portalMonitor?: boolean,
+		portalFrame?: { width: number; height: number },
 		screenStreamId?: string,
 	) => {
 		return ipcRenderer.invoke(
 			"set-recording-state",
 			recording,
 			startedAtMs,
-			portalMonitor,
+			portalFrame,
 			screenStreamId,
 		);
 	},

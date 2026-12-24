@@ -157,13 +157,19 @@ export function beginPortalPicker(owner: number) {
 		}
 	};
 }
-export function consumePortalPicker(owner: number, monitor: boolean) {
+/** `display` is the monitor the shared frame matches, or null for a window. */
+export function consumePortalPicker(owner: number, display: string | null) {
 	const request = pendingPortal;
 	pendingPortal = null;
 	portalMonitorActive = Boolean(
-		monitor && request?.ready && request.display && request.owner === owner,
+		display &&
+			request?.ready &&
+			request.owner === owner &&
+			// The picker (or the user, when asked) names the monitor; the frame
+			// must agree, or the share was a window.
+			request.display === display,
 	);
-	portalDisplayId = portalMonitorActive ? (request?.display ?? null) : null;
+	portalDisplayId = portalMonitorActive ? display : null;
 }
 export function clearPortalPicker() {
 	pendingPortal = null;
