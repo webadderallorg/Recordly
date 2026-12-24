@@ -33,6 +33,7 @@ export function CloudUsageCard({
 			? undefined
 			: Math.max(0, usage.recordingLimit - usage.recordings);
 	const recordingCount = t("billing.recordingCount", "{{number}} cloud recordings", {
+		count: recordings ?? 0,
 		number: new Intl.NumberFormat(locale).format(recordings ?? 0),
 	});
 	if (lowStorageOnly && (unlimited || (plus && storageLimit - usedBytes > 5_000_000_000)))
