@@ -127,6 +127,8 @@ it("keeps the hovered HUD interactive across the work area when recording starts
 		getHudOverlayWindowBounds,
 		x11HudDraggedBounds: undefined,
 		x11HudRecordingShapeKey: "",
+		closeX11Pill: undefined,
+		canUseX11RecordingPill: () => false,
 		positionUpdateToastWindow: vi.fn(),
 		shouldExpandHudOverlayFallback,
 		setHudOverlayFallbackExpanded: vi.fn(),

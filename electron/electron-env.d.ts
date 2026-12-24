@@ -266,6 +266,8 @@ interface Window {
 		onEditorModeChanged: (callback: (inEditor: boolean) => void) => () => void;
 		hudOverlayRendererReady: () => void;
 		hudOverlaySetWebcamPreviewVisible: (visible: boolean) => void;
+		x11PillState?: (elapsed: number | null, paused: boolean) => void;
+		onX11PillAction?: (callback: (action: "pause" | "resume") => void) => () => void;
 		hudOverlaySetInteractiveBounds: (
 			bounds: Array<{
 				left: number;
