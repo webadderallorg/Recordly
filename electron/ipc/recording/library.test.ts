@@ -283,17 +283,21 @@ it("imports different-sized recordings with playable video, separate audio, stab
 	expect(result.webcam?.visibleRanges).toEqual([{ startMs: 1200, endMs: 2000 }]);
 	const cursor = JSON.parse(await fs.readFile(`${result.path}.cursor.json`, "utf8")).samples;
 	expect(
-		cursor.map((point: { timeMs: number; interactionType: string }) => [
-			point.timeMs,
-			point.interactionType,
-		]),
+		cursor.map(
+			(point: { timeMs: number; interactionType?: string; cursorVisible?: boolean }) => [
+				point.timeMs,
+				point.interactionType ?? point.cursorVisible,
+			],
+		),
 	).toEqual([
+		[1000, true],
 		[1200, "click"],
 		[1260, "mouseup"],
 		[1600, "right-click"],
+		[2000, false],
 	]);
-	expect(cursor[0].cursorType).toBe("pointer");
-	expect(cursor[0].cx).toBeCloseTo(0.405078125);
+	expect(cursor[1].cursorType).toBe("pointer");
+	expect(cursor[1].cx).toBeCloseTo(0.405078125);
 	const webcamPixels = await run(
 		ffmpeg,
 		[
@@ -419,7 +423,11 @@ it("appends a selected external video with its embedded audio and leaves both or
 	expect(result).toMatchObject({ sourceStartMs: 1000, durationMs: 1000, totalDurationMs: 2000 });
 	expect(result.webcam).toBeUndefined();
 	const cursor = JSON.parse(await fs.readFile(`${result.path}.cursor.json`, "utf-8"));
-	expect(cursor.samples).toEqual([baseCursor]);
+	expect(cursor.samples).toEqual([
+		{ timeMs: 0, cx: baseCursor.cx, cy: baseCursor.cy, cursorVisible: true },
+		baseCursor,
+		{ timeMs: 1000, cx: baseCursor.cx, cy: baseCursor.cy, cursorVisible: false },
+	]);
 	const audio = await run(ffmpeg, [
 		"-hide_banner",
 		"-ss",
