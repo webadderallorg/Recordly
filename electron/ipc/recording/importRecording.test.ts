@@ -3,10 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { interpolateCursorPosition } from "../../../src/components/video-editor/videoPlayback/cursorPosition";
-import { writeCursorTelemetry } from "../cursor/telemetry";
+import type { CursorTelemetryPoint } from "../types";
 
 const mocks = vi.hoisted(() => ({
 	directory: "",
+	baseDuration: 1,
 	current: "",
 	recording: "",
 	args: [] as string[][],
@@ -29,11 +30,11 @@ vi.mock("./sequenceWebcam", () => ({
 	sequenceWebcamOutputs: () => [],
 }));
 vi.mock("../ffmpeg/metadata", () => ({
-	probeNativeVideoMetadata: async () => ({
+	probeNativeVideoMetadata: async (_binary: string, file: string) => ({
 		width: 640,
 		height: 360,
 		frameRate: 30,
-		duration: 1,
+		duration: file.endsWith("base.mkv") ? mocks.baseDuration : 1,
 		hasAudio: true,
 	}),
 }));
@@ -47,16 +48,17 @@ vi.mock("../../mediaServer", () => ({
 }));
 vi.mock("../project/manager", () => ({
 	rememberApprovedLocalReadPath: mocks.approve,
-	resolveApprovedLocalMediaPath: async (file: string) => file,
+	resolveApprovedLocalMediaPath: async (file: string) =>
+		file === mocks.current ||
+		file === path.join(mocks.directory, "external.mp4") ||
+		mocks.approve.mock.calls.some(([approved]) => approved === file)
+			? file
+			: null,
 }));
 vi.mock("../utils", () => ({
 	getRecordingsDir: async () => mocks.directory,
 	getTelemetryPathForVideo: (file: string) => `${file}.cursor.json`,
 	parseJsonWithByteOrderMark: (value: string) => JSON.parse(value.replace(/^\uFEFF/, "")),
-}));
-vi.mock("../cursor/telemetry", () => ({
-	normalizeCursorTelemetrySamples: (samples: unknown) => samples,
-	writeCursorTelemetry: vi.fn(),
 }));
 vi.mock("./library", () => ({ listRecordings: async () => [{ path: mocks.recording }] }));
 
@@ -66,9 +68,9 @@ beforeEach(async () => {
 	mocks.directory = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-import-companions-"));
 	mocks.current = path.join(mocks.directory, "recording-1.mp4");
 	mocks.recording = path.join(mocks.directory, "recording-2.mp4");
+	mocks.baseDuration = 1;
 	mocks.args.splice(0);
 	mocks.approve.mockClear();
-	vi.mocked(writeCursorTelemetry).mockClear();
 	for (const file of [mocks.current, mocks.recording]) {
 		const stem = file.replace(/\.mp4$/, "");
 		await Promise.all(
@@ -118,10 +120,9 @@ it("imports both mixed native/browser tracks with retained microphone timing", a
 	expect(mocks.approve).toHaveBeenCalledExactlyOnceWith(result.path);
 });
 
-function importedCursor() {
-	return vi.mocked(writeCursorTelemetry).mock.calls[0][1] as Parameters<
-		typeof interpolateCursorPosition
-	>[0];
+async function importedCursor(file: string): Promise<CursorTelemetryPoint[]> {
+	const data = await fs.readFile(`${file}.cursor.json`, "utf8");
+	return JSON.parse(data).samples;
 }
 
 it("stops a stationary recorded cursor at the start of an external video", async () => {
@@ -133,8 +134,8 @@ it("stops a stationary recorded cursor at the start of an external video", async
 			{ ...point, timeMs: 1010, cursorVisible: true },
 		]),
 	);
-	await importRecording(mocks.current, path.join(mocks.directory, "external.mp4"));
-	const samples = importedCursor();
+	const result = await importRecording(mocks.current, path.join(mocks.directory, "external.mp4"));
+	const samples = await importedCursor(result.path);
 	expect(interpolateCursorPosition(samples, 0)).toEqual(point);
 	expect(interpolateCursorPosition(samples, 999)).toEqual(point);
 	expect(interpolateCursorPosition(samples, 1000)).toBeNull();
@@ -147,8 +148,8 @@ it("does not extend the next recording's cursor backwards into a blank clip", as
 		`${mocks.recording}.cursor.json`,
 		JSON.stringify([{ ...point, timeMs: 40 }]),
 	);
-	await importRecording(mocks.current, mocks.recording);
-	const samples = importedCursor();
+	const result = await importRecording(mocks.current, mocks.recording);
+	const samples = await importedCursor(result.path);
 	expect(interpolateCursorPosition(samples, 999)).toBeNull();
 	expect(interpolateCursorPosition(samples, 1000)).toEqual(point);
 });
@@ -163,8 +164,8 @@ it("preserves explicit visibility transitions after a cut", async () => {
 			{ ...point, timeMs: 200, cursorVisible: false },
 		]),
 	);
-	await importRecording(mocks.current, mocks.recording);
-	const samples = importedCursor();
+	const result = await importRecording(mocks.current, mocks.recording);
+	const samples = await importedCursor(result.path);
 	expect(interpolateCursorPosition(samples, 1000)).toBeNull();
 	expect(interpolateCursorPosition(samples, 1040)).toEqual(point);
 	expect(interpolateCursorPosition(samples, 1200)).toBeNull();
@@ -173,6 +174,33 @@ it("preserves explicit visibility transitions after a cut", async () => {
 it("does not synthesize a pointer for manual zoom markers alone", async () => {
 	const marker = { cx: 0.25, cy: 0.75, timeMs: 50, interactionType: "manual-zoom" };
 	await fs.writeFile(`${mocks.current}.cursor.json`, JSON.stringify([marker]));
-	await importRecording(mocks.current, mocks.recording);
-	expect(importedCursor()).toEqual([marker]);
+	const result = await importRecording(mocks.current, mocks.recording);
+	expect(await importedCursor(result.path)).toEqual([marker]);
+});
+
+it("keeps a plain clip cursor-free between two recordings across repeated imports", async () => {
+	const left = { cx: 0.25, cy: 0.5 };
+	const right = { cx: 0.75, cy: 0.5 };
+	await fs.writeFile(
+		`${mocks.current}.cursor.json`,
+		JSON.stringify({ samples: [{ ...left, timeMs: 100 }] }),
+	);
+	await fs.writeFile(
+		`${mocks.recording}.cursor.json`,
+		JSON.stringify({ samples: [{ ...right, timeMs: 100 }] }),
+	);
+	const first = await importRecording(mocks.current, path.join(mocks.directory, "external.mp4"));
+	mocks.baseDuration = 2;
+	const second = await importRecording(first.path, mocks.recording);
+	const samples = await importedCursor(second.path);
+	for (const time of [999, 1000, 1999, 2000, 2100, 1999, 1000, 999]) {
+		expect(interpolateCursorPosition(samples, time)).toEqual(
+			time < 1000 ? left : time < 2000 ? null : right,
+		);
+	}
+});
+
+it("does not create cursor data for two plain clips", async () => {
+	const result = await importRecording(mocks.current, path.join(mocks.directory, "external.mp4"));
+	await expect(fs.stat(`${result.path}.cursor.json`)).rejects.toMatchObject({ code: "ENOENT" });
 });
