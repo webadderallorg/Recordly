@@ -162,17 +162,26 @@ export class FrameRenderer implements FrameRenderContext {
 			this.currentVideoTime,
 			backgroundTimelineTimestamp / 1_000_000,
 		);
-		if (this.webcamMedia.webcamForwardFrameSource || this.webcamMedia.webcamVideoElement) {
-			await this.webcamMedia.syncWebcamFrame(Math.max(0, webcamTime));
-		}
-
-		if (
+		const hasWebcam =
+			this.webcamMedia.webcamForwardFrameSource || this.webcamMedia.webcamVideoElement;
+		const hasBackground =
 			this.backgroundPlayback.backgroundForwardFrameSource ||
-			this.backgroundPlayback.backgroundVideoElement
-		) {
-			await this.backgroundPlayback.syncBackgroundFrame(
-				Math.max(0, backgroundTimelineTimestamp / 1_000_000),
-			);
+			this.backgroundPlayback.backgroundVideoElement;
+		const backgroundTime = Math.max(0, backgroundTimelineTimestamp / 1_000_000);
+		if (hasWebcam && hasBackground) {
+			// Independent decoders can seek together. Drain both before drawing or
+			// tearing down the scene, even if one of them rejects.
+			const results = await Promise.allSettled([
+				this.webcamMedia.syncWebcamFrame(Math.max(0, webcamTime)),
+				this.backgroundPlayback.syncBackgroundFrame(backgroundTime),
+			]);
+			for (const result of results) {
+				if (result.status === "rejected") throw result.reason;
+			}
+		} else if (hasWebcam) {
+			await this.webcamMedia.syncWebcamFrame(Math.max(0, webcamTime));
+		} else if (hasBackground) {
+			await this.backgroundPlayback.syncBackgroundFrame(backgroundTime);
 		}
 
 		const cursorTimeMs = cursorTimestamp / 1000;

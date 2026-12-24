@@ -319,7 +319,11 @@ describe("ModernFrameRenderer frame sequencing", () => {
 		gapCanvas.width = 1920;
 		gapCanvas.height = 1080;
 		const render = vi.fn();
-		const syncWebcam = vi.fn();
+		let releaseWebcam!: () => void;
+		const webcamReady = new Promise<void>((resolve) => {
+			releaseWebcam = resolve;
+		});
+		const syncWebcam = vi.fn().mockReturnValueOnce(webcamReady);
 		const syncBackground = vi.fn();
 		const updateAnnotations = vi.fn();
 		const updateCaptions = vi.fn();
@@ -372,7 +376,13 @@ describe("ModernFrameRenderer frame sequencing", () => {
 		Object.assign(renderer.webcam, {
 			updateWebcamOverlay: updateWebcam,
 		});
-		await renderer.renderFrame({} as VideoFrame, 0, 0, 33_333, 0);
+		const first = renderer.renderFrame({} as VideoFrame, 0, 0, 33_333, 0);
+		await Promise.resolve();
+		expect(syncWebcam).toHaveBeenCalledTimes(1);
+		expect(syncBackground).toHaveBeenCalledTimes(1);
+		expect(render).not.toHaveBeenCalled();
+		releaseWebcam();
+		await first;
 		expect(renderer.getCanvas()).toBe(sceneCanvas);
 
 		await renderer.renderFrame(null, 0, 0, 33_333, 1_500_000);
@@ -399,6 +409,23 @@ describe("ModernFrameRenderer frame sequencing", () => {
 		await renderer.renderFrame({} as VideoFrame, 6_000_000, 6_000_000, 33_333, 0);
 		expect(syncWebcam).toHaveBeenLastCalledWith(0);
 		expect(updateWebcam).toHaveBeenLastCalledWith(0, 0);
+
+		const failure = new Error("webcam failed");
+		syncWebcam.mockRejectedValueOnce(failure);
+		let releaseBackground!: () => void;
+		syncBackground.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				releaseBackground = resolve;
+			}),
+		);
+		const settled = vi.fn();
+		const failed = renderer.renderFrame({} as VideoFrame, 7_000_000).catch(settled);
+		await new Promise<void>((resolve) => setTimeout(resolve, 0));
+		expect(settled).not.toHaveBeenCalled();
+		releaseBackground();
+		await failed;
+		expect(settled).toHaveBeenCalledWith(failure);
+		expect(render).toHaveBeenCalledTimes(4);
 	});
 
 	it("sizes the export cursor against the camera scale of the frame being drawn", async () => {
