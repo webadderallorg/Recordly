@@ -16,6 +16,8 @@
 	"extensionsAreNoLongerAvailable": "擴充功能已無法使用",
 	"gradients": "漸層",
 	"createCustomGradient": "建立自訂漸層",
+	"matchFrame": "符合目前影格",
+	"frameUnavailable": "無法讀取目前影格",
 	"customGradient": "自訂漸層",
 	"gradientPreview": "漸層預覽",
 	"color": "顏色",

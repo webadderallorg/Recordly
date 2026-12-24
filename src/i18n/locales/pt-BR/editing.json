@@ -16,6 +16,8 @@
 	"extensionsAreNoLongerAvailable": "As extensões não estão mais disponíveis",
 	"gradients": "Degradês",
 	"createCustomGradient": "Criar degradê personalizado",
+	"matchFrame": "Combinar com o quadro atual",
+	"frameUnavailable": "Não foi possível ler o quadro atual",
 	"customGradient": "Degradê personalizado",
 	"gradientPreview": "Prévia do degradê",
 	"color": "Cor",

@@ -16,6 +16,8 @@
 	"extensionsAreNoLongerAvailable": "Eklentiler artık kullanılamıyor",
 	"gradients": "Degradeler",
 	"createCustomGradient": "Özel degrade oluştur",
+	"matchFrame": "Geçerli kareye uydur",
+	"frameUnavailable": "Geçerli kare okunamadı",
 	"customGradient": "Özel degrade",
 	"gradientPreview": "Degrade önizlemesi",
 	"color": "Renk",
