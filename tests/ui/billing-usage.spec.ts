@@ -456,7 +456,7 @@ test("an account change hides cached usage and rejects the old account's late re
 	});
 	await expect(page.getByText("Loading usage…")).toBeVisible();
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(1));
-	await expect(page.getByText("1 cloud recordings")).toBeVisible();
+	await expect(page.getByText("1 cloud recording", { exact: true })).toBeVisible();
 	await expect(page.getByText("Cloud storage")).toHaveCount(0);
 });
 
@@ -531,7 +531,7 @@ test("editing a saved Cloud preview cannot authorize Cloud and the server replac
 	await expect(page.getByTestId("verified-plan")).toHaveText("unverified");
 	await expect(page.getByTestId("verified-checkout")).toHaveText("false");
 	await page.evaluate(() => window.billingUsageTest.releaseStatus(1));
-	await expect(page.getByText("1 cloud recordings")).toBeVisible();
+	await expect(page.getByText("1 cloud recording", { exact: true })).toBeVisible();
 	await expect(page.getByTestId("verified-plan")).toHaveText("free");
 	await expect(page.getByText("Cloud storage")).toHaveCount(0);
 });
