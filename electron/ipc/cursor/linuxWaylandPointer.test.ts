@@ -268,6 +268,15 @@ it("tracks coordinates delivered before touch-down", () => {
 		]),
 	).toEqual([]);
 });
+it("measures motion from contact positions reported before touch-down", () => {
+	expect(
+		decodeAll([
+			[0, inputEvents([3, 0x39, 5], [3, 0x36, 100])],
+			[10, inputEvents([3, 0x36, 200], [EV_KEY, 0x14a, 1], [EV_KEY, 0x14d, 1])],
+			[90, inputEvents([3, 0x39, -1], [EV_KEY, 0x14a, 0])],
+		]),
+	).toEqual([]);
+});
 it("evaluates simultaneous axis updates at frame boundaries", () => {
 	expect(
 		decodeAll([

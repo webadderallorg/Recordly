@@ -263,9 +263,11 @@ export function createEvdevPointerDecoder(
 	const finishFrame = () => {
 		for (const [id, c] of contacts) {
 			if (id === -1 && multitouch) continue;
-			if (!start) continue;
+			// A slot's baseline is its first complete position, even before
+			// BTN_TOUCH: hid-multitouch can report contacts a frame early.
 			c.initialX ??= c.x;
 			c.initialY ??= c.y;
+			if (!start) continue;
 			const dx = (c.x ?? 0) - (c.initialX ?? 0);
 			const dy = (c.y ?? 0) - (c.initialY ?? 0);
 			if (geometry && geometry.x > 0 && geometry.y > 0) {
@@ -328,9 +330,12 @@ export function createEvdevPointerDecoder(
 			maxFingers = Math.max(maxFingers, 1);
 			start = held.size ? null : point;
 			rawMotion = false;
-			for (const c of contacts.values()) {
-				c.initialX = undefined;
-				c.initialY = undefined;
+			// Slots start fresh with each tracking ID. The legacy contact
+			// persists between touches, so restart its baseline here.
+			const legacy = contacts.get(-1);
+			if (legacy) {
+				legacy.initialX = undefined;
+				legacy.initialY = undefined;
 			}
 		} else release = nowMs;
 	};
