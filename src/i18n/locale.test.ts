@@ -27,6 +27,8 @@ describe("locale negotiation", () => {
 		["zh-cn", "zh-CN"],
 		["zh_Hant_HK", "zh-TW"],
 		["pt-PT", "pt-BR"],
+		["ru-RU", "ru"],
+		["ru_KZ", "ru"],
 		["vi-VN", "vi"],
 		["vi_VN", "vi"],
 		["es-MX", "es"],
@@ -38,13 +40,13 @@ describe("locale negotiation", () => {
 		["tr-TR", "tr"],
 	])("maps %s to %s", (input, expected) => expect(normalizeLocale(input)).toBe(expected));
 	it("rejects malformed and unsupported tags", () => {
-		for (const input of ["!invalid", "ru", "", null, undefined])
+		for (const input of ["!invalid", "sv", "", null, undefined])
 			expect(matchLocale(input)).toBeUndefined();
 	});
 	it("uses the first supported preferred language, including English", () => {
-		vi.stubGlobal("navigator", { languages: ["ru-RU", "en-AU", "ko-KR"] });
+		vi.stubGlobal("navigator", { languages: ["sv-SE", "en-AU", "ko-KR"] });
 		expect(getSystemLocale()).toBe("en");
-		vi.stubGlobal("navigator", { languages: ["ru-RU", "zh-Hant"] });
+		vi.stubGlobal("navigator", { languages: ["sv-SE", "zh-Hant"] });
 		expect(getSystemLocale()).toBe("zh-TW");
 		vi.stubGlobal("navigator", { languages: ["ja-JP", "en-AU"] });
 		expect(getSystemLocale()).toBe("ja");

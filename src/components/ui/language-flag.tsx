@@ -10,6 +10,7 @@ const countries: Record<AppLocale, string> = {
 	ko: "KR",
 	ja: "JP",
 	"pt-BR": "BR",
+	ru: "RU",
 	vi: "VN",
 	"zh-CN": "CN",
 	"zh-TW": "TW",
@@ -103,6 +104,13 @@ export function LanguageFlag({ locale }: { locale: AppLocale }) {
 						<circle cx="13" cy="10" r=".3" />
 						<circle cx="14" cy="7" r=".3" />
 					</g>
+				</>
+			)}
+			{locale === "ru" && (
+				<>
+					<path fill="#fff" d="M0 0h24v16H0z" />
+					<path fill="#0039a6" d="M0 5.333h24v5.334H0z" />
+					<path fill="#d52b1e" d="M0 10.667h24V16H0z" />
 				</>
 			)}
 			{locale === "vi" && (

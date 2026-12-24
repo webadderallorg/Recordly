@@ -1,5 +1,15 @@
 {
 	"recording": {
+		"audio": "Звук",
+		"audioSettings": "Настройки звука",
+		"camera": "Камера",
+		"cameraSettings": "Настройки камеры",
+		"systemAudio": "Звук компьютера",
+		"systemAudioDescription": "Приложения, видео и системные звуки",
+		"off": "Выкл.",
+		"on": "Вкл.",
+		"cameraPreview": "Предпросмотр",
+		"cancelCountdown": "Отменить обратный отсчёт",
 		"home": "Главная",
 		"disableSystemAudio": "Отключить системные звуки",
 		"enableSystemAudio": "Включить системные звуки",
@@ -10,7 +20,9 @@
 		"enableWebcam": "Включить наложение веб-камеры",
 		"countdownDelay": "Обратный отсчёт",
 		"noDelay": "Без задержки",
+		"settingValue": "{{setting}}: {{value}}",
 		"record": "Запись",
+		"startRecording": "Начать запись",
 		"recordingFolder": "Место сохранения: {{path}}",
 		"chooseRecordingsFolder": "Изменить место сохранения",
 		"folderPath": "Папка: /{{name}}/",
@@ -90,6 +102,7 @@
 		"previewBadge": "Предпросмотр",
 		"notNow": "Не сейчас",
 		"updateNow": "Обновить сейчас",
+		"updateAndRestart": "Обновить и перезапустить",
 		"restartToUpdate": "Перезапустить для обновления",
 		"tryAgain": "Повторить"
 	}
