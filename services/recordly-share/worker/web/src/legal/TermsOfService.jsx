@@ -84,17 +84,16 @@ export default function TermsOfService() {
 			<h3>One-time desktop licences</h3>
 			<p>
 				A one-time purchase covers one device at the price shown at checkout. Volume
-				discounts may apply to additional devices as shown at checkout. The buyer receives
-				one activation and an email with a single-use link for each additional device. Each
-				link permanently assigns that licence to the account that redeems it. You can
-				transfer an activation between your computers, with one activated device per
-				licence.
+				discounts may apply to additional devices as shown at checkout. The buyer receives one activation and an email with a
+				single-use link for each additional device. Each link permanently assigns that
+				licence to the account that redeems it. You can transfer an activation between your
+				computers, with one activated device per licence.
 			</p>
 			<p>
 				You can use covered versions for commercial work indefinitely. Coverage includes
 				feature releases before the first anniversary of payment. Transferring or redeeming
-				a licence does not restart that period. A desktop licence does not include cloud
-				storage or renew automatically.
+				a licence does not restart that period. A desktop licence does not include
+				cloud storage or renew automatically.
 			</p>
 			<p>
 				A full refund revokes all desktop licences and gift links from that order, including
@@ -107,15 +106,15 @@ export default function TermsOfService() {
 				Cloud recordings have no scheduled expiry while Cloud is active. A verified upgrade
 				also protects eligible recordings still stored at the time of upgrade. When Cloud
 				ends, those recordings expire after a seven-day grace period. Save a copy or renew
-				before that deadline. Upgrading cannot recover deleted files. New uploads after
-				Cloud ends follow the Free limits; stored recordings continue to count toward
-				applicable limits.
+				before that deadline. Upgrading cannot recover deleted files. New uploads after Cloud
+				ends follow the Free limits; stored recordings continue to count toward applicable
+				limits.
 			</p>
 			<p>
 				“No expiry” applies only while Cloud is active. Cloud recordings expire seven days
-				after Cloud ends. It does not prevent deletion you request, lawful removal or
-				removal necessary to address serious abuse. It is not a guarantee of uninterrupted
-				service or a separate disaster-recovery copy.
+				after Cloud ends. It does not prevent deletion you request, lawful removal or removal
+				necessary to address serious abuse. It is not a guarantee of uninterrupted service
+				or a separate disaster-recovery copy.
 			</p>
 			<h2>6. Prices, renewals and cancellation</h2>
 			<p>
