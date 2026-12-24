@@ -50,6 +50,50 @@ it.each([
 	expect(state.flow.webCodecsEncodeQueueLimit).toBe(expected);
 });
 
+it.each([
+	false,
+	true,
+])("keeps a slow muxer inside the frame budget (discarded: %s)", async (discarded) => {
+	let output!: VideoEncoderInit["output"];
+	vi.stubGlobal(
+		"VideoEncoder",
+		class {
+			constructor(init: VideoEncoderInit) {
+				output = init.output;
+			}
+			static async isConfigSupported(config: VideoEncoderConfig) {
+				return { supported: true, config };
+			}
+			configure() {}
+			close() {}
+		},
+	);
+	let release!: () => void;
+	const blocked = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const state = session();
+	await initializeEncoder(state, {});
+	const addVideoChunk = vi.fn(() => blocked);
+	state.browser.muxer = { addVideoChunk } as unknown as NonNullable<typeof state.browser.muxer>;
+	state.flow.encodeQueue = 2;
+	output({} as EncodedVideoChunk);
+	output({} as EncodedVideoChunk);
+	const pending = state.flow.pendingMuxing;
+	await Promise.resolve();
+	expect(addVideoChunk).toHaveBeenCalledTimes(1);
+	expect(state.flow.encodeQueue).toBe(2);
+	if (discarded) {
+		state.browser.disposeEncoder(state.flow, state.metrics);
+		await initializeEncoder(state, {});
+		state.flow.encodeQueue = 1;
+	}
+	release();
+	await pending;
+	expect(addVideoChunk).toHaveBeenCalledTimes(discarded ? 1 : 2);
+	expect(state.flow.encodeQueue).toBe(discarded ? 1 : 0);
+});
+
 describe("hardware encoder recovery classification", () => {
 	it.each([
 		"stalled",

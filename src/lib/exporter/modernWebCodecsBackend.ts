@@ -19,7 +19,6 @@ type Hooks = Pick<ModernExportHooks, never>;
 
 type Session = Pick<
 	ModernExportSession,
-	| "backpressureProfile"
 	| "browser"
 	| "cancelled"
 	| "capture"
@@ -114,8 +113,9 @@ export async function initializeEncoder(
 
 	let resolvedCodec: string | null = null;
 
-	session.browser.encoder = new VideoEncoder({
+	const encoder = new VideoEncoder({
 		output: (chunk, meta) => {
+			if (session.browser.encoder !== encoder) return;
 			// Capture decoder config metadata from encoder output
 			if (meta?.decoderConfig?.description && !videoDescription) {
 				const desc = meta.decoderConfig.description;
@@ -134,6 +134,7 @@ export async function initializeEncoder(
 			session.flow.chunkCount++;
 
 			session.flow.pendingMuxing = session.flow.pendingMuxing.then(async () => {
+				if (session.browser.encoder !== encoder) return;
 				try {
 					if (isFirstChunk && session.browser.videoDescription) {
 						// Add decoder config for the first chunk
@@ -155,18 +156,25 @@ export async function initializeEncoder(
 						await session.browser.muxer!.addVideoChunk(chunk, meta);
 					}
 				} catch (error) {
+					if (session.browser.encoder !== encoder) return;
 					console.error("Muxing error:", error);
 					const muxingError = error instanceof Error ? error : new Error(String(error));
 					if (!session.browser.encoderError) {
 						session.browser.encoderError = muxingError;
 					}
 					session.cancelled = true;
+				} finally {
+					// A slow sink still owns the encoded chunk. Count it until the write
+					// completes so queued promises cannot retain an entire recording.
+					if (session.browser.encoder === encoder) {
+						session.flow.encodeQueue--;
+						session.flow.notifyEncodeCapacityAvailable();
+					}
 				}
 			});
-			session.flow.encodeQueue--;
-			session.flow.notifyEncodeCapacityAvailable();
 		},
 		error: (error) => {
+			if (session.browser.encoder !== encoder) return;
 			console.error(
 				`[VideoExporter] Encoder error (codec: ${resolvedCodec}, ${session.config.width}x${session.config.height}):`,
 				error,
@@ -177,6 +185,7 @@ export async function initializeEncoder(
 		},
 	});
 
+	session.browser.encoder = encoder;
 	const baseConfig: Omit<VideoEncoderConfig, "codec" | "hardwareAcceleration" | "latencyMode"> = {
 		width: session.config.width,
 		height: session.config.height,
