@@ -3,6 +3,7 @@ import {
 	getPreferredWebCodecsLatencyModes,
 	getWebCodecsKeyFrameInterval,
 } from "./exportTuning";
+import { getExportFinalizationIdleTimeoutMs } from "./finalizationTimeout";
 import { ENCODER_PROGRESS_TIMEOUT_MS, getNowMs } from "./modernExportConstants";
 import { markWebCodecsEncoderFailure } from "./modernExportEncoderFailure";
 import type { ModernExportHooks } from "./modernExportHooks";
@@ -36,6 +37,7 @@ export async function encodeRenderedFrame(
 	frameDuration: number,
 	frameIndex: number,
 ): Promise<void> {
+	const muxTimeout = getExportFinalizationIdleTimeoutMs({});
 	let idleSince = getNowMs();
 	let previousBacklog = session.flow.getCurrentEncodeBacklog();
 	while (
@@ -48,7 +50,14 @@ export async function encodeRenderedFrame(
 		await session.flow.waitForEncodeCapacity();
 		session.metrics.encodeWaitTimeMs += getNowMs() - encodeWaitStartedAt;
 		const backlog = session.flow.getCurrentEncodeBacklog();
-		if (backlog < previousBacklog) idleSince = getNowMs();
+		// An active muxer write holds a slot but cannot be repaired by switching encoders.
+		const muxStarted = session.flow.muxWriteStartedAt;
+		if (muxStarted !== null) {
+			if (getNowMs() - muxStarted >= muxTimeout) {
+				throw new Error("Timed out writing a video chunk to the MP4 muxer");
+			}
+			idleSince = getNowMs();
+		} else if (backlog < previousBacklog) idleSince = getNowMs();
 		if (getNowMs() - idleSince >= ENCODER_PROGRESS_TIMEOUT_MS) {
 			throw markWebCodecsEncoderFailure(
 				new Error("WebCodecs encoder made no progress for 30 seconds"),
@@ -100,6 +109,7 @@ export async function initializeEncoder(
 	session.throwIfCancelled();
 	session.metrics.recordBackendAttempt({ route: "webcodecs", status: "attempted" });
 	session.flow.encodeQueue = 0;
+	session.flow.muxWriteStartedAt = null;
 	session.flow.keyFrameInterval = getWebCodecsKeyFrameInterval(
 		session.config.frameRate,
 		session.config.encodingMode,
@@ -135,6 +145,7 @@ export async function initializeEncoder(
 
 			session.flow.pendingMuxing = session.flow.pendingMuxing.then(async () => {
 				if (session.browser.encoder !== encoder) return;
+				session.flow.muxWriteStartedAt = getNowMs();
 				try {
 					if (isFirstChunk && session.browser.videoDescription) {
 						// Add decoder config for the first chunk
@@ -167,6 +178,7 @@ export async function initializeEncoder(
 					// A slow sink still owns the encoded chunk. Count it until the write
 					// completes so queued promises cannot retain an entire recording.
 					if (session.browser.encoder === encoder) {
+						session.flow.muxWriteStartedAt = null;
 						session.flow.encodeQueue--;
 						session.flow.notifyEncodeCapacityAvailable();
 					}

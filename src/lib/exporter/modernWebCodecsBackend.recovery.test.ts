@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { getExportFinalizationIdleTimeoutMs } from "./finalizationTimeout";
 import { ENCODER_PROGRESS_TIMEOUT_MS } from "./modernExportConstants";
 import { isWebCodecsEncoderFailure } from "./modernExportEncoderFailure";
 import { finalizeExportAttempt } from "./modernExportFinalize";
@@ -83,6 +84,7 @@ it.each([
 	await Promise.resolve();
 	expect(addVideoChunk).toHaveBeenCalledTimes(1);
 	expect(state.flow.encodeQueue).toBe(2);
+	expect(state.flow.muxWriteStartedAt).not.toBeNull();
 	if (discarded) {
 		state.browser.disposeEncoder(state.flow, state.metrics);
 		await initializeEncoder(state, {});
@@ -92,6 +94,21 @@ it.each([
 	await pending;
 	expect(addVideoChunk).toHaveBeenCalledTimes(discarded ? 1 : 2);
 	expect(state.flow.encodeQueue).toBe(discarded ? 1 : 0);
+	expect(state.flow.muxWriteStartedAt).toBeNull();
+});
+
+it("gives a blocked muxer its own deadline without triggering encoder recovery", async () => {
+	vi.useFakeTimers();
+	const state = session();
+	state.browser.encoder = { state: "configured", encodeQueueSize: 0 } as VideoEncoder;
+	state.flow.webCodecsEncodeQueueLimit = 1;
+	state.flow.encodeQueue = 1;
+	state.flow.muxWriteStartedAt = performance.now();
+	const submission = encodeRenderedFrame(state, {}, 0, 33333, 0).catch((error: unknown) => error);
+	await vi.advanceTimersByTimeAsync(getExportFinalizationIdleTimeoutMs({}));
+	const failure = await submission;
+	expect(String(failure)).toContain("MP4 muxer");
+	expect(isWebCodecsEncoderFailure(failure)).toBe(false);
 });
 
 describe("hardware encoder recovery classification", () => {
