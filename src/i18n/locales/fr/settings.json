@@ -558,6 +558,8 @@
 		"behavior": "Comportement de l’application"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Assombrir les autres écrans",
+		"dimmingIntensity": "Intensité de l’assombrissement",
 		"folderUnavailable": "L’emplacement du dossier est indisponible.",
 		"openFolderFailed": "Impossible d’ouvrir ce dossier.",
 		"appearance": "Apparence",

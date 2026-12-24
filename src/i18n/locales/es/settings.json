@@ -558,6 +558,8 @@
 		"behavior": "Comportamiento de la app"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Atenuar otras pantallas",
+		"dimmingIntensity": "Intensidad de atenuación",
 		"folderUnavailable": "La ubicación de la carpeta no está disponible.",
 		"openFolderFailed": "No se pudo abrir esta carpeta.",
 		"appearance": "Apariencia",

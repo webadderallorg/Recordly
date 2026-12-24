@@ -558,6 +558,8 @@
 		"behavior": "앱 동작"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "다른 디스플레이 어둡게 하기",
+		"dimmingIntensity": "어둡게 하는 정도",
 		"folderUnavailable": "폴더 위치를 확인할 수 없습니다.",
 		"openFolderFailed": "이 폴더를 열 수 없습니다.",
 		"appearance": "모양",

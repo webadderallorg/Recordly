@@ -558,6 +558,8 @@
 		"behavior": "アプリの動作"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "ほかのディスプレイを暗くする",
+		"dimmingIntensity": "暗さの強さ",
 		"folderUnavailable": "フォルダーの場所を取得できません。",
 		"openFolderFailed": "このフォルダーを開けませんでした。",
 		"appearance": "外観",

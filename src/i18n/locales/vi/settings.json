@@ -558,6 +558,8 @@
 		"behavior": "Cách ứng dụng hoạt động"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Làm tối các màn hình khác",
+		"dimmingIntensity": "Mức độ làm tối",
 		"folderUnavailable": "Không tìm được vị trí thư mục.",
 		"openFolderFailed": "Không mở được thư mục này.",
 		"appearance": "Giao diện",

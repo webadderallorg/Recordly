@@ -558,6 +558,8 @@
 		"behavior": "Appgedrag"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Andere schermen dimmen",
+		"dimmingIntensity": "Dimsterkte",
 		"folderUnavailable": "De maplocatie is niet beschikbaar.",
 		"openFolderFailed": "Deze map kon niet worden geopend.",
 		"appearance": "Weergave",

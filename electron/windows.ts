@@ -42,7 +42,7 @@ import { startOnboardingIntro } from "./onboardingIntro";
 import { permissionAccessoryWindowOwners } from "./permissionAccessoryWindowOwner";
 import { recordingEditorLoading } from "./recordingEditorLoading";
 import { createRecordingHudHandoff } from "./recordingEditorNavigation";
-import { outsideRecordingRects } from "./recordingFocus";
+import { outsideRecordingRects, recordingDisplayDimmerIntensity } from "./recordingFocus";
 import { getPackagedRendererBaseUrl } from "./rendererServer";
 
 const electronWindowsDir = path.dirname(fileURLToPath(import.meta.url));
@@ -88,6 +88,7 @@ let recordingFocusWindows: {
 	window: BrowserWindow;
 	bounds: CaptureArea;
 	shapeKey: string | undefined;
+	intensity: number;
 }[] = [];
 let updateToastWindow: BrowserWindow | null = null;
 let onboardingWindow: BrowserWindow | null = null;
@@ -1892,7 +1893,7 @@ export function hideAreaRecordingBorder(): void {
 }
 
 /** Click-through overlays dim the desktop outside the recording. */
-export function showRecordingFocus(target: CaptureArea): void {
+export function showRecordingFocus(target: CaptureArea, otherDisplayIntensity: number): void {
 	const hud = getHudOverlayWindow();
 	// Windows and X11 stack the transparent HUD over the dimmer. Keep tint
 	// beneath its transparent corners and shadow instead of cutting out boxes.
@@ -1908,26 +1909,32 @@ export function showRecordingFocus(target: CaptureArea): void {
 	const displays = getScreen()
 		.getAllDisplays()
 		.map((display) => display.bounds);
-	const overlays: { bounds: CaptureArea; shape?: CaptureArea[] }[] =
-		process.platform === "win32"
-			? displays.flatMap((bounds) => {
-					// Independent HWNDs round at fractional display scaling and overlap.
-					// Clip one dimmer to the union of the exterior regions on this display.
-					const shape = outsideRecordingRects([bounds], target).map((rect) => ({
-						...rect,
-						x: rect.x - bounds.x,
-						y: rect.y - bounds.y,
-					}));
-					return shape.length ? [{ bounds, shape }] : [];
-				})
-			: outsideRecordingRects(displays, target, protectedAreas).map((bounds) => ({ bounds }));
+	const overlays = displays.flatMap<{
+		bounds: CaptureArea;
+		shape?: CaptureArea[];
+		intensity: number;
+	}>((bounds) => {
+		const intensity = recordingDisplayDimmerIntensity(bounds, target, otherDisplayIntensity);
+		if (intensity === 0) return [];
+		const rects = outsideRecordingRects([bounds], target, protectedAreas);
+		if (process.platform !== "win32") return rects.map((rect) => ({ bounds: rect, intensity }));
+		// Independent HWNDs round at fractional display scaling and overlap.
+		// Clip one dimmer to the union of the exterior regions on this display.
+		const shape = rects.map((rect) => ({
+			...rect,
+			x: rect.x - bounds.x,
+			y: rect.y - bounds.y,
+		}));
+		return shape.length ? [{ bounds, shape, intensity }] : [];
+	});
 	let restackHud = process.platform !== "win32";
 	for (let i = 0; i < overlays.length; i++) {
-		const { bounds, shape } = overlays[i];
+		const { bounds, shape, intensity } = overlays[i];
 		const shapeKey = shape && JSON.stringify(shape);
 		const previous = recordingFocusWindows[i];
 		let win = previous?.window;
-		if (!win || win.isDestroyed()) {
+		if (!win || win.isDestroyed() || previous.intensity !== intensity) {
+			if (win && !win.isDestroyed()) win.close();
 			win = new BrowserWindow({
 				...bounds,
 				frame: false,
@@ -1960,11 +1967,11 @@ export function showRecordingFocus(target: CaptureArea): void {
 				visibleOnFullScreen: true,
 				skipTransformProcessType: true,
 			});
-			recordingFocusWindows[i] = { window: win, bounds, shapeKey };
+			recordingFocusWindows[i] = { window: win, bounds, shapeKey, intensity };
 			const created = win;
 			void win
 				.loadURL(
-					`data:text/html;charset=utf-8,${encodeURIComponent('<!DOCTYPE html><html style="margin:0;height:100%;background:rgba(0,0,0,.38)"><body style="margin:0"></body></html>')}`,
+					`data:text/html;charset=utf-8,${encodeURIComponent(`<!DOCTYPE html><html style="margin:0;height:100%;background:rgba(0,0,0,${intensity / 100})"><body style="margin:0"></body></html>`)}`,
 				)
 				.then(() => {
 					if (!created.isDestroyed() && recordingFocusWindows[i]?.window === created) {

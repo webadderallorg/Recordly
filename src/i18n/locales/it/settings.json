@@ -558,6 +558,8 @@
 		"behavior": "Comportamento dell’app"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Oscura gli altri schermi",
+		"dimmingIntensity": "Intensità dell’oscuramento",
 		"folderUnavailable": "Il percorso della cartella non è disponibile.",
 		"openFolderFailed": "Impossibile aprire questa cartella.",
 		"appearance": "Aspetto",

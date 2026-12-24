@@ -28,6 +28,46 @@ async function openDashboard(page: Page) {
 	return page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 }
 
+test("other display dimming can be turned off and remembers its intensity", async ({ page }) => {
+	await installSettingsBridge(page);
+	await installDesktopBridgeOverrides(page, () => {
+		const { getAppSetting, setAppSetting } = window.electronAPI;
+		window.electronAPI.getAppSetting = (key) =>
+			key === "recordingDisplayDimming"
+				? JSON.parse(localStorage.getItem(key) ?? "null")
+				: getAppSetting(key);
+		window.electronAPI.setAppSetting = (key, value) => {
+			if (key !== "recordingDisplayDimming") return setAppSetting(key, value);
+			localStorage.setItem(key, JSON.stringify(value));
+			return true;
+		};
+	});
+	const openRecordingSettings = async () => {
+		const home = await openDashboard(page);
+		await home.getByRole("button", { name: "Recordly account" }).click();
+		await page
+			.getByRole("dialog", { name: "Account menu", exact: true })
+			.getByRole("button", { name: "Settings", exact: true })
+			.click();
+		await home.getByRole("tab", { name: "Recording", exact: true }).click();
+		return home.getByRole("switch", { name: "Dim other displays", exact: true });
+	};
+
+	let toggle = await openRecordingSettings();
+	const slider = page.getByRole("slider", { name: "Dimming intensity" });
+	await expect(toggle).toBeChecked();
+	await expect(slider).toHaveValue("38");
+	await slider.press("ArrowLeft");
+	await expect(slider).toHaveValue("37");
+	await toggle.press("Space");
+	await expect(slider).toBeHidden();
+	await page.reload();
+	toggle = await openRecordingSettings();
+	await expect(toggle).not.toBeChecked();
+	await toggle.press("Space");
+	await expect(slider).toHaveValue("37");
+});
+
 for (const fails of [false, true]) {
 	test(`Hide HUD untoggle ${fails ? "keeps the previous state on failure" : "saves HUD inclusion in recordings"}`, async ({
 		page,

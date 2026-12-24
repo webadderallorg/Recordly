@@ -465,6 +465,8 @@
 		"behavior": "Поведение приложения"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Затемнять другие экраны",
+		"dimmingIntensity": "Интенсивность затемнения",
 		"folderUnavailable": "Расположение папки недоступно.",
 		"openFolderFailed": "Не удалось открыть эту папку.",
 		"appearance": "Оформление",

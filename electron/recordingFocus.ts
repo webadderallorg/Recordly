@@ -1,4 +1,18 @@
+import { DEFAULT_DIMMING_INTENSITY } from "../src/lib/recordingDisplayDimming";
 import type { CaptureArea, SelectedSource } from "./ipc/types";
+
+export function recordingDisplayDimmerIntensity(
+	display: CaptureArea,
+	target: CaptureArea,
+	otherDisplayIntensity: number,
+): number {
+	const overlaps =
+		display.x < target.x + target.width &&
+		target.x < display.x + display.width &&
+		display.y < target.y + target.height &&
+		target.y < display.y + display.height;
+	return overlaps ? DEFAULT_DIMMING_INTENSITY : otherDisplayIntensity;
+}
 
 /** Non-overlapping strips which never cover a pixel inside the recording. */
 export function outsideRecordingRects(
@@ -40,10 +54,12 @@ export function outsideRecordingRects(
 
 export function createRecordingFocusController(deps: {
 	resolve: (source: SelectedSource) => Promise<CaptureArea | null>;
-	show: (bounds: CaptureArea) => void;
+	readOtherDisplayIntensity: () => number;
+	show: (bounds: CaptureArea, otherDisplayIntensity: number) => void;
 	hide: () => void;
 }) {
 	let source: SelectedSource | null = null;
+	let otherDisplayIntensity = DEFAULT_DIMMING_INTENSITY;
 	let revision = 0;
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let pendingRevision: number | null = null;
@@ -55,7 +71,7 @@ export function createRecordingFocusController(deps: {
 		try {
 			const bounds = await deps.resolve(activeSource);
 			if (activeRevision !== revision || !source) return;
-			if (bounds) deps.show(bounds);
+			if (bounds) deps.show(bounds, otherDisplayIntensity);
 			else deps.hide();
 		} catch {
 			if (activeRevision === revision) deps.hide();
@@ -80,6 +96,7 @@ export function createRecordingFocusController(deps: {
 			stop();
 			source = next;
 			if (!source) return;
+			otherDisplayIntensity = deps.readOtherDisplayIntensity();
 			const activeRevision = revision;
 			await refresh();
 			if (!source || activeRevision !== revision) return;
