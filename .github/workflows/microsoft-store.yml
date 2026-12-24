@@ -74,7 +74,7 @@ jobs:
       - name: Smoke test packaged binaries
         run: npm run smoke:packaged-binaries
       - name: Archive corresponding FFmpeg source
-        run: tar -a -cf release/store/Recordly-windows-x64-ffmpeg-source.zip -C node_modules/ffmpeg-static/ffmpeg.exe.sources .
+        run: tar -a -cf release/store/Recordly-windows-x64-ffmpeg-source.zip -C node_modules/ffmpeg-static ffmpeg.exe.sources
       - name: Upload package for manual certification testing and submission
         uses: actions/upload-artifact@v4
         with:
