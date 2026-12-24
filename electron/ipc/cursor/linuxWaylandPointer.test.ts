@@ -553,6 +553,10 @@ it("treats a frame as window-sized when a window has that physical size", () => 
 	expect(windowMatchesFrame([{ monitor: 1, size: [960, 540] }], monitors, frame)).toBe(true);
 	expect(windowMatchesFrame([{ monitor: 0, size: [1080, 1920] }], monitors, frame)).toBe(true);
 	expect(windowMatchesFrame([{ monitor: 0, size: [1354, 716] }], monitors, frame)).toBe(false);
+	expect(windowMatchesFrame([{ monitor: 1, size: [1920, 1080] }], monitors, frame)).toBe(true);
+	expect(windowMatchesFrame([{ monitor: 2, size: [960, 540] }], monitors, frame)).toBe(true);
+	expect(windowMatchesFrame([{}], monitors, frame)).toBe(true);
+	expect(windowMatchesFrame([], [], frame)).toBe(true);
 	expect(windowMatchesFrame([], monitors, frame)).toBe(false);
 	for (const unknown of [null, "bad", {}])
 		expect(windowMatchesFrame(unknown, monitors, frame)).toBe(true);

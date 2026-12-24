@@ -225,6 +225,11 @@ export async function startBrowserRecorder(
 	width = Math.floor(width / CODEC_ALIGNMENT) * CODEC_ALIGNMENT;
 	height = Math.floor(height / CODEC_ALIGNMENT) * CODEC_ALIGNMENT;
 
+	const canTrack =
+		runPortalCountdown &&
+		frameSize &&
+		(await window.electronAPI?.canTrackPortalFrame?.(frameSize).catch(() => false));
+	if (startWasCancelled()) return;
 	const videoBitsPerSecond = computeBitrate(width, height);
 	const capturedStream = stream.current!;
 	const hasAudio = capturedStream.getAudioTracks().length > 0;
@@ -412,10 +417,13 @@ export async function startBrowserRecorder(
 	setRecording(true);
 	activated = true;
 	try {
+		const current = portalStart && canTrack ? videoTrack.getSettings() : undefined;
+		const stable =
+			current && current.width === frameSize?.width && current.height === frameSize?.height;
 		await window.electronAPI?.setRecordingState(
 			true,
 			clockStartedAt,
-			portalStart ? frameSize : undefined,
+			stable ? frameSize : undefined,
 			streamId,
 		);
 	} catch (stateError) {

@@ -195,6 +195,7 @@ describe("recording IPC composition", () => {
 			[
 				"append-recording-file-stream",
 				"begin-windows-recording-cursor-capture",
+				"can-track-portal-frame",
 				"close-recording-file-stream",
 				"discard-recording-file-stream",
 				"get-cursor-telemetry",
@@ -284,6 +285,7 @@ describe("recording IPC composition", () => {
 		]) {
 			expect(() => invoke(channel, event, true)).toThrow(/caller/);
 		}
+		expect(await invoke("can-track-portal-frame", event, true)).toBe(false);
 		await expect(
 			invoke("open-recording-file-stream", event, "recording.webm", "video/webm"),
 		).resolves.toMatchObject({
@@ -390,6 +392,7 @@ describe("recording IPC composition", () => {
 		invoke("reserve-recording-session", event);
 		beginPortalPicker(event.sender.id)?.("7");
 		const frame = { width: 1366, height: 768 };
+		expect(await invoke("can-track-portal-frame", event, frame)).toBe(active);
 		await invoke("set-recording-state", event, true, 1000, frame, "screen-stream");
 		expect(hyprland.windowMatchesFrame).toHaveBeenCalledWith(frame);
 		expect(portalMonitorActive).toBe(active);

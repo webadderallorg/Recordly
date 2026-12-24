@@ -116,6 +116,19 @@ export function registerRecordingHandlers(
 		}
 		beginWindowsRecordingCursorCapture();
 	});
+	// Check before recorder startup as well as at activation. The renderer
+	// re-reads track dimensions after this query to catch a restored window.
+	ipcMain.handle("can-track-portal-frame", async (event, frame) => {
+		if (
+			process.platform !== "linux" ||
+			!isTrustedRenderer(event) ||
+			!sessionLock.isOwnedBy(event.sender.id) ||
+			!isLinuxWaylandPointerCaptureAvailable() ||
+			!findPortalDisplayForFrame(frame, getScreen().getAllDisplays())
+		)
+			return false;
+		return !(await hyprlandWindowMatchesFrame(frame));
+	});
 	let recordingStateCalls = 0;
 	ipcMain.handle(
 		"set-recording-state",

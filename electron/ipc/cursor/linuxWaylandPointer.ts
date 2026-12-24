@@ -457,15 +457,25 @@ type FrameSize = { width: number; height: number };
 // A fullscreen window has its monitor's size, so a frame that size can be either
 // share. True when some window, in physical pixels, matches the frame.
 export function windowMatchesFrame(clients: unknown, monitors: unknown, frame: FrameSize) {
-	if (!Array.isArray(clients) || !Array.isArray(monitors)) return true;
+	if (!Array.isArray(clients) || !Array.isArray(monitors) || !monitors.length) return true;
 	const scales = new Map<unknown, number>();
 	for (const monitor of monitors) {
-		if (typeof monitor?.scale === "number") scales.set(monitor.id, monitor.scale);
+		if (!Number.isInteger(monitor?.id) || !Number.isFinite(monitor.scale) || monitor.scale <= 0)
+			return true;
+		scales.set(monitor.id, monitor.scale);
 	}
 	return clients.some((client) => {
-		const scale = scales.get(client?.monitor) ?? 1;
+		const scale = scales.get(client?.monitor);
+		if (!scale) return true;
 		const [width, height] = Array.isArray(client?.size) ? client.size : [];
-		if (typeof width !== "number" || typeof height !== "number") return false;
+		if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0)
+			return true;
+		// XWayland clients can already report physical pixels.
+		if (
+			(width === frame.width && height === frame.height) ||
+			(width === frame.height && height === frame.width)
+		)
+			return true;
 		const w = Math.round(width * scale);
 		const h = Math.round(height * scale);
 		return (

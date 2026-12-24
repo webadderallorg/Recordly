@@ -726,6 +726,7 @@ interface Window {
 			startDelayMsByPath?: Record<string, number>;
 			error?: string;
 		}>;
+		canTrackPortalFrame: (frame: { width: number; height: number }) => Promise<boolean>;
 		setRecordingState: (
 			recording: boolean,
 			startedAtMs?: number,
