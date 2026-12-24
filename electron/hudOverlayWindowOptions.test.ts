@@ -16,12 +16,19 @@ it("uses programmatic HUD movement for X11 and an explicit XWayland launch", () 
 	expect(supportsX11HudWindowDrag("darwin", x11)).toBe(false);
 });
 
-it("enables HUD resizing only on non-X11 Linux sessions", () => {
-	const x11 = { DISPLAY: ":0", XDG_SESSION_TYPE: "x11" };
-	const wayland = { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0", XDG_SESSION_TYPE: "wayland" };
+it("keeps the fixed HUD unless Wayland resizing is explicitly requested", () => {
+	const session = { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0", XDG_SESSION_TYPE: "wayland" };
+	expect(supportsResizableHudOverlay("linux", session)).toBe(false);
+	expect(supportsResizableHudOverlay("linux", session, "wayland")).toBe(false);
+	const optIn = { RECORDLY_WAYLAND_RESIZABLE_HUD: "1" };
+	const wayland = { ...session, ...optIn };
+	const x11 = { ...optIn, XDG_SESSION_TYPE: "x11" };
 	expect(supportsResizableHudOverlay("linux", wayland)).toBe(true);
+	expect(supportsResizableHudOverlay("linux", wayland, "auto")).toBe(true);
 	expect(supportsResizableHudOverlay("linux", x11, "wayland")).toBe(true);
 	expect(supportsResizableHudOverlay("linux", x11)).toBe(false);
+	expect(supportsResizableHudOverlay("linux", optIn)).toBe(false);
+	expect(supportsResizableHudOverlay("linux", optIn, "x11")).toBe(false);
 	expect(supportsResizableHudOverlay("linux", wayland, "x11")).toBe(false);
 	expect(supportsResizableHudOverlay("darwin", wayland)).toBe(false);
 	expect(supportsResizableHudOverlay("win32", wayland)).toBe(false);

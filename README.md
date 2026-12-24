@@ -135,6 +135,10 @@ Start a recording from the **Record new** tile, or use **Library options** to so
 
 Customise keyboard shortcuts, change the interface language and choose a light or dark theme, or follow your system settings.
 
+## Resizing the recording panel on Wayland
+
+If a menu is cut off, quit Recordly and start it with `RECORDLY_WAYLAND_RESIZABLE_HUD=1` in the environment. You can then use your compositor to make the panel taller. If your window manager tiles the panel, switch it to floating mode first. Leave the variable unset to keep the default fixed size.
+
 ## Is it free?
 Recordly is free for personal use.
 
