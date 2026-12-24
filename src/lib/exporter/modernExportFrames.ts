@@ -7,7 +7,14 @@ type Hooks = Pick<ModernExportHooks, "encodeRenderedFrame" | "encodeRenderedFram
 
 type Session = Pick<
 	ModernExportSession,
-	"browser" | "cancelled" | "capture" | "config" | "metrics" | "native" | "progress"
+	| "sourceVideoInfo"
+	| "browser"
+	| "cancelled"
+	| "capture"
+	| "config"
+	| "metrics"
+	| "native"
+	| "progress"
 >;
 
 export async function renderExportFrames(
@@ -17,6 +24,22 @@ export async function renderExportFrames(
 	plan: ModernExportFramePlan,
 ): Promise<void> {
 	const { useNativeEncoder, totalFrames } = plan;
+
+	// Resampling may deliver one decoded frame several times. Only reuse the
+	// finished composition when every layer is independent of output time.
+	const { config } = session;
+	const canHold =
+		!useNativeEncoder &&
+		session.sourceVideoInfo &&
+		session.sourceVideoInfo.frameRate < config.frameRate &&
+		!config.zoomRegions?.length &&
+		!config.annotationRegions?.length &&
+		!config.autoCaptions?.length &&
+		!config.webcamUrl &&
+		!config.webcam?.enabled &&
+		(config.showCursor === false || !config.cursorTelemetry?.length) &&
+		config.wallpaper?.startsWith("#");
+	const held: { source?: VideoFrame; snapshot?: VideoFrame } = {};
 
 	const frameDuration = 1_000_000 / session.config.frameRate; // in microseconds
 	let frameIndex = 0;
@@ -50,19 +73,31 @@ export async function renderExportFrames(
 					const renderStartedAt = getNowMs();
 					control.inRendererStage = true;
 					try {
-						await session.browser.renderer!.renderFrame(
-							videoFrame,
-							sourceTimestampUs,
-							cursorTimestampUs,
-							frameDuration,
-							timestamp,
-						);
-						// A confirmed capture failure can recover through another renderer.
-						session.capture.verify(
-							frameIndex,
-							() => session.browser.renderer!.getCanvas(),
-							{ checkCapture },
-						);
+						if (!held.snapshot || videoFrame !== held.source) {
+							held.snapshot?.close();
+							held.snapshot = undefined;
+							await session.browser.renderer!.renderFrame(
+								videoFrame,
+								sourceTimestampUs,
+								cursorTimestampUs,
+								frameDuration,
+								timestamp,
+							);
+							// A confirmed capture failure can recover through another renderer.
+							session.capture.verify(
+								frameIndex,
+								() => session.browser.renderer!.getCanvas(),
+								{ checkCapture },
+							);
+							if (canHold && videoFrame) {
+								// The WebGL drawing buffer may be cleared after presentation.
+								held.snapshot = session.capture.createFrame(
+									session.browser.renderer!.getCanvas(),
+									{ timestamp, duration: frameDuration },
+								);
+								held.source = videoFrame;
+							}
+						}
 					} finally {
 						session.metrics.renderFrameTimeMs += getNowMs() - renderStartedAt;
 					}
@@ -81,7 +116,12 @@ export async function renderExportFrames(
 						await hooks.encodeRenderedFrameNative(timestamp, frameDuration, frameIndex);
 						control.inNativeStage = false;
 					} else {
-						await hooks.encodeRenderedFrame(timestamp, frameDuration, frameIndex);
+						await hooks.encodeRenderedFrame(
+							timestamp,
+							frameDuration,
+							frameIndex,
+							held.snapshot,
+						);
 					}
 					frameIndex++;
 					session.metrics.processedFrameCount = frameIndex;
@@ -94,6 +134,7 @@ export async function renderExportFrames(
 			session.config.clipRegions,
 		);
 	} finally {
+		held.snapshot?.close();
 		session.metrics.decodeLoopTimeMs = getNowMs() - decodeLoopStartedAt;
 	}
 }

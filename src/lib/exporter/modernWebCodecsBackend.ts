@@ -36,6 +36,7 @@ export async function encodeRenderedFrame(
 	timestamp: number,
 	frameDuration: number,
 	frameIndex: number,
+	snapshot?: VideoFrame,
 ): Promise<void> {
 	const muxTimeout = getExportFinalizationIdleTimeoutMs({});
 	let idleSince = getNowMs();
@@ -75,10 +76,12 @@ export async function encodeRenderedFrame(
 			),
 		);
 	}
-	const exportFrame = session.capture.createFrame(session.browser.renderer!.getCanvas(), {
-		timestamp,
-		duration: frameDuration,
-	});
+	const exportFrame = snapshot
+		? new VideoFrame(snapshot, { timestamp, duration: frameDuration })
+		: session.capture.createFrame(session.browser.renderer!.getCanvas(), {
+				timestamp,
+				duration: frameDuration,
+			});
 
 	try {
 		session.metrics.peakEncodeQueueSize = Math.max(
