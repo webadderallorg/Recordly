@@ -26,6 +26,7 @@ import {
 	type StudioDraft,
 	validateDraft,
 } from "./announcementStudioModel";
+import "@/lib/uiMotion";
 import "@/index.css";
 import "./announcement-studio.css";
 

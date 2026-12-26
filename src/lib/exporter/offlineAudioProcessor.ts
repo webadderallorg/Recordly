@@ -137,7 +137,15 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		// Determine source duration for timeline calculation
 		const primaryBuffer = mainBufferEntry?.buffer ?? companionEntries[0]?.buffer ?? null;
 		if (!primaryBuffer && regionEntries.length === 0) {
-			throw new Error("No decodable audio sources found");
+			if (this.cancelled) throw new Error("Export cancelled");
+			const sources: string[] = resolvedPlan.playbackPaths.map((path) => {
+				const track = getSourceTrackIdFromPath(path);
+				return track === "mic" ? "microphone" : track;
+			});
+			if (audioRegions.length > 0) sources.push("timeline");
+			throw new Error(
+				`Could not decode the ${sources.join(" or ") || "recording"} audio. Check that the original audio files are available and playable.`,
+			);
 		}
 
 		let sourceDurationSec: number;

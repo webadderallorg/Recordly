@@ -1,7 +1,6 @@
 /* biome-ignore-all lint/correctness/useExhaustiveDependencies: grouped editor domain objects contain the thumbnail renderer dependencies. */
-import { type RefObject, useCallback, useEffect, useRef } from "react";
+import { type RefObject, useCallback } from "react";
 import { FrameRenderer } from "@/lib/exporter/frameRenderer";
-import { beginAppOperation, recordAppDiagnostic } from "@/lib/feedback/diagnostics";
 import {
 	captureProjectThumbnailCanvas,
 	getProjectThumbnailRenderSize,
@@ -14,6 +13,8 @@ import { getClipSourceEndMs, getClipSourceStartMs, type SpeedRegion } from "../t
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import { findPreviewClipAtTimelineTime } from "../videoPlayback/clipPlayback";
 import { applyDefaultCursorShape } from "../videoPlayback/cursorShapeOverride";
+
+import { useProjectLibraryReader } from "./useProjectLibraryReader";
 
 type Input = {
 	project: ReturnType<typeof useProjectState>;
@@ -31,7 +32,7 @@ export function useProjectLibraryController({
 	videoPlaybackRef,
 	effectiveShowCursor,
 }: Input) {
-	const { setProjectLibraryEntries, setProjectLibraryLoading, setProjectLibraryError } = project;
+	const refreshProjectLibrary = useProjectLibraryReader(project);
 	const {
 		backgroundBlur,
 		borderRadius,
@@ -44,6 +45,7 @@ export function useProjectLibraryController({
 		cursorClickBounceDuration,
 		cursorClickEffect,
 		cursorClickEffectColor,
+		cursorPerButtonClickEffects,
 		cursorClickEffectScale,
 		cursorClickEffectOpacity,
 		cursorClickEffectDurationMs,
@@ -59,6 +61,7 @@ export function useProjectLibraryController({
 		zoomSmoothness,
 		cursorStyle,
 		cursorSway,
+		cursorZoomScaling,
 		cursorIdleHide,
 		alwaysUsePointerCursor,
 		padding,
@@ -84,72 +87,6 @@ export function useProjectLibraryController({
 		speedRegions,
 		zoomRegions,
 	} = timeline;
-	const thumbnailUpdates = useRef(
-		new Map<string, { thumbnailPath: string; updatedAt: number }>(),
-	);
-	const refreshProjectLibrary = useCallback(async (parentOperationId?: string) => {
-		const operation = beginAppOperation("project.library-load", parentOperationId);
-		const started = performance.now();
-		recordAppDiagnostic("project library load started");
-		setProjectLibraryLoading(true);
-		try {
-			operation.step("list-files");
-			const result = await window.electronAPI.listProjectFiles();
-			if (!result.success) {
-				throw new Error(result.error || "Failed to load project library");
-			}
-
-			operation.step("apply-entries");
-			setProjectLibraryEntries(
-				result.entries.map((entry) => {
-					const ready = thumbnailUpdates.current.get(entry.path);
-					return ready?.updatedAt === entry.updatedAt
-						? { ...entry, thumbnailPath: ready.thumbnailPath }
-						: entry;
-				}),
-			);
-			const paths = new Set(result.entries.map((entry) => entry.path));
-			for (const key of thumbnailUpdates.current.keys()) {
-				if (!paths.has(key)) thumbnailUpdates.current.delete(key);
-			}
-			setProjectLibraryError(result.warning ?? null);
-			if (result.warning)
-				recordAppDiagnostic("project library folder unavailable", result.warning);
-			operation.finish("succeeded");
-			recordAppDiagnostic(
-				`project library loaded count=${result.entries.length} elapsedMs=${Math.round(performance.now() - started)}`,
-			);
-		} catch (projectLibraryError) {
-			operation.finish("failed");
-			console.warn("Unable to refresh project library:", projectLibraryError);
-			recordAppDiagnostic(
-				`project library load failed elapsedMs=${Math.round(performance.now() - started)}`,
-				projectLibraryError,
-			);
-			setProjectLibraryError(
-				projectLibraryError instanceof Error
-					? projectLibraryError.message
-					: String(projectLibraryError),
-			);
-		} finally {
-			setProjectLibraryLoading(false);
-		}
-	}, []);
-
-	useEffect(
-		() =>
-			window.electronAPI.onProjectThumbnailReady?.((ready) => {
-				thumbnailUpdates.current.set(ready.path, ready);
-				setProjectLibraryEntries((entries) =>
-					entries.map((entry) =>
-						entry.path === ready.path && entry.updatedAt === ready.updatedAt
-							? { ...entry, thumbnailPath: ready.thumbnailPath }
-							: entry,
-					),
-				);
-			}),
-		[setProjectLibraryEntries],
-	);
 
 	const captureProjectThumbnail = useCallback(async () => {
 		const previewHandle = videoPlaybackRef.current;
@@ -269,12 +206,14 @@ export function useProjectLibraryController({
 					cursorMotionBlur,
 					cursorClickEffect,
 					cursorClickEffectColor,
+					cursorPerButtonClickEffects,
 					cursorClickEffectScale,
 					cursorClickEffectOpacity,
 					cursorClickEffectDurationMs,
 					cursorClickBounce,
 					cursorClickBounceDuration,
 					cursorSway,
+					cursorZoomScaling,
 					cursorIdleHide,
 				});
 				await frameRenderer.initialize();
@@ -319,6 +258,7 @@ export function useProjectLibraryController({
 		cursorClickBounceDuration,
 		cursorClickEffect,
 		cursorClickEffectColor,
+		cursorPerButtonClickEffects,
 		cursorClickEffectScale,
 		cursorClickEffectOpacity,
 		cursorClickEffectDurationMs,
@@ -334,6 +274,7 @@ export function useProjectLibraryController({
 		zoomSmoothness,
 		cursorStyle,
 		cursorSway,
+		cursorZoomScaling,
 		cursorIdleHide,
 		alwaysUsePointerCursor,
 		cursorTelemetry,

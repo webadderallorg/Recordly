@@ -18,28 +18,40 @@ const recipient = {
 
 function decodeMessage(raw: string) {
 	const mime = Buffer.from(raw, "base64url").toString();
-	const [text, html, signature] = mime
+	const [text, html, logo, signature] = mime
 		.split(/Content-Transfer-Encoding: base64\r\n\r\n/)
 		.slice(1)
 		.map((part) => Buffer.from(part.split("\r\n--")[0], "base64"));
-	return { mime, text: text.toString(), html: html.toString(), signature };
+	return { mime, text: text.toString(), html: html.toString(), logo, signature };
 }
 
 Deno.test("welcome email preserves the copy and includes the attached PNG inline below the sender's name", () => {
-	const { mime, text, html, signature } = decodeMessage(welcomeMessage(recipient, config.from));
+	const { mime, text, html, logo, signature } = decodeMessage(welcomeMessage(recipient, config.from));
 	assert.match(
 		mime,
-		/^From: Young from Recordly <sender@gmail.com>\r\nTo: <customer@example.com>\r\nSubject: Hi from Young\r\n/,
+		/^From: Young from Recordly <sender@gmail.com>\r\nTo: <customer@example.com>\r\nReply-To: support@recordly\.dev\r\nSubject: Hi from Young\r\n/,
 	);
 	assert.equal(
 		text,
-		"Yo Élodie! I noticed you signed up to Recordly! " +
-			"If you need something, feel free to lmk any time. " +
-			"I hope you find Recordly as delightful as it was for me to design it.\r\n\r\nCheers!\r\nYoung (@webadderall)",
+		"Hey Élodie! I noticed you signed up to Recordly. " +
+			"If you need something, just reply to this email. " +
+			"I hope you find Recordly as delightful as it was for me to design it.\r\n\r\n" +
+			"Cheers!\r\nYoung",
 	);
+	assert.match(html, /If you need something, just reply to this email\./);
+	assert.match(html, /^<p><img src="cid:recordly-logo@recordly\.dev" alt="Recordly"/);
+	assert.match(
+		mime,
+		/Content-Type: image\/png\r\nContent-ID: <recordly-logo@recordly\.dev>\r\nContent-Disposition: inline/,
+	);
+	assert.deepEqual(
+		logo,
+		Buffer.from(Deno.readFileSync(new URL("./recordly-128.png", import.meta.url))),
+	);
+	assert.doesNotMatch(html, /book a quick call|calendly\.com/);
 	assert.match(
 		html,
-		/Cheers!<br>Young \(@webadderall\)<br><img src="cid:young-signature@recordly\.dev"[^>]+>/,
+		/Cheers!<br>Young<br><img src="cid:young-signature@recordly\.dev"[^>]+>/,
 	);
 	assert.match(mime, /Content-Type: multipart\/related; type="text\/html"/);
 	assert.match(
@@ -55,7 +67,7 @@ Deno.test("welcome email preserves the copy and includes the attached PNG inline
 Deno.test("missing or invalid names use a neutral greeting", () => {
 	const noName = { ...recipient, name_metadata: { name: "<img src=other>" } };
 	const { text, html } = decodeMessage(welcomeMessage(noName, config.from));
-	assert.match(text, /^Yo there!/);
+	assert.match(text, /^Hey there!/);
 	assert.doesNotMatch(html, /src=other/);
 	assert.match(
 		decodeMessage(
@@ -64,7 +76,7 @@ Deno.test("missing or invalid names use a neutral greeting", () => {
 				config.from,
 			),
 		).text,
-		/^Yo Ana!/,
+		/^Hey Ana!/,
 	);
 });
 

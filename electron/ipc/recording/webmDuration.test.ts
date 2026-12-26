@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import ffmpegStatic from "ffmpeg-static";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { finishWebmRecording, remuxH264WebmToMp4, writeWebmDuration } from "./webmDuration";
 
 const execFileAsync = promisify(execFile);
@@ -119,7 +119,14 @@ describe.runIf(await hasFfmpeg())("finishWebmRecording", () => {
 		await fs.rm(dir, { recursive: true, force: true });
 	});
 
-	it("turns H.264 in WebM into an MP4 with a duration and deletes the WebM", async () => {
+	it.each([
+		true,
+		false,
+	])("turns H.264 in WebM into an MP4 with a duration and deletes the WebM (hard links %s)", async (supported) => {
+		if (!supported)
+			vi.spyOn(fs, "link").mockRejectedValue(
+				Object.assign(new Error("Unsupported"), { code: "ENOTSUP" }),
+			);
 		const filePath = path.join(dir, "recording-1-webcam.webm");
 		await writeLiveStyleWebm(filePath, "h264");
 
@@ -205,3 +212,5 @@ describe.runIf(await hasFfmpeg())("finishWebmRecording", () => {
 		expect((await fs.readFile(filePath)).equals(before)).toBe(true);
 	});
 });
+
+afterEach(() => vi.restoreAllMocks());

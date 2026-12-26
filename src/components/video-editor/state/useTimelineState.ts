@@ -1,7 +1,7 @@
 import { useState } from "react";
+import { useAnnotationState } from "../annotations/useAnnotationState";
 import type { SourceAudioTrackSettings } from "../audio/audioTypes";
 import type {
-	AnnotationRegion,
 	AudioRegion,
 	AutoCaptionSettings,
 	CaptionCue,
@@ -22,8 +22,7 @@ export function useTimelineState() {
 	const [clipRegions, setClipRegions] = useState<ClipRegion[]>([]);
 	const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
 	const [speedRegions, setSpeedRegions] = useState<SpeedRegion[]>([]);
-	const [annotationRegions, setAnnotationRegions] = useState<AnnotationRegion[]>([]);
-	const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(null);
+	const annotations = useAnnotationState();
 	const [audioRegions, setAudioRegions] = useState<AudioRegion[]>([]);
 	const [selectedAudioId, setSelectedAudioId] = useState<string | null>(null);
 	const [selectedCaptionId, setSelectedCaptionId] = useState<string | null>(null);
@@ -56,10 +55,7 @@ export function useTimelineState() {
 		setSelectedClipId,
 		speedRegions,
 		setSpeedRegions,
-		annotationRegions,
-		setAnnotationRegions,
-		selectedAnnotationId,
-		setSelectedAnnotationId,
+		...annotations,
 		audioRegions,
 		setAudioRegions,
 		selectedAudioId,

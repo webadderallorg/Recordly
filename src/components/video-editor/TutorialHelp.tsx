@@ -27,9 +27,9 @@ import { formatShortcut } from "@/utils/platformUtils";
 
 export { openExternalLink, RECORDLY_ISSUES_URL } from "@/components/feedback/FeedbackLinks";
 export const APP_HEADER_ACTION_BUTTON_CLASS =
-	"h-7 px-2 text-xs text-muted-foreground hover:bg-foreground/10 hover:text-foreground transition-all gap-1.5";
+	"h-7 px-2 text-xs text-muted-foreground hover:bg-foreground/10 hover:text-foreground motion-colors gap-1.5";
 export const APP_HEADER_ICON_BUTTON_CLASS =
-	"h-9 w-9 min-w-9 p-0 text-muted-foreground hover:bg-foreground/10 hover:text-foreground transition-all";
+	"h-9 w-9 min-w-9 p-0 text-muted-foreground hover:bg-foreground/10 hover:text-foreground motion-colors";
 
 interface KeyboardShortcutsDialogProps {
 	triggerLabel?: string;

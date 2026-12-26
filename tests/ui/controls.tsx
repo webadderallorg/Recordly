@@ -28,6 +28,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Toaster, toast } from "@/components/ui/toast";
+import { Toggle } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { SliderControl } from "@/components/video-editor/SliderControl";
 import { I18nProvider } from "@/contexts/I18nContext";
@@ -151,6 +152,21 @@ function Controls() {
 					<output data-testid="state">
 						{JSON.stringify({ enabled, selection, value, format, action, color })}
 					</output>
+					<Switch aria-label="Locked audio" isSelected isDisabled />
+					<Toggle isSelected isDisabled>
+						Locked aspect ratio
+					</Toggle>
+					<Select aria-label="Default quality" defaultValue="high">
+						<SelectTrigger>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="high">High</SelectItem>
+							<SelectItem value="low" isDisabled>
+								Low
+							</SelectItem>
+						</SelectContent>
+					</Select>
 				</Card.Content>
 			</Card>
 			<Toaster />

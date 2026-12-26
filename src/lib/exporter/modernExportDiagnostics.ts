@@ -1,9 +1,9 @@
 import { normalizeLightningRuntimePlatform } from "./backendPolicy";
+import { getNativeH264QueueLimit } from "./exportTuning";
 import {
 	getNowMs,
 	LIGHTNING_PIPELINE_NAME,
 	MEDIA_SOURCE_RETRY_ERROR_TOKENS,
-	NATIVE_ENCODER_QUEUE_LIMIT,
 	NATIVE_EXPORT_ENGINE_NAME,
 } from "./modernExportConstants";
 import type { ModernExportHooks } from "./modernExportHooks";
@@ -368,7 +368,7 @@ export function buildLightningExportError(session: Session, hooks: Hooks, error:
 
 	if (session.native.nativeH264Encoder || session.native.nativeInputMode === "h264-stream") {
 		lines.push(
-			`Active encoder queue limit: ${NATIVE_ENCODER_QUEUE_LIMIT} (native H.264 stream)`,
+			`Active encoder queue limit: ${getNativeH264QueueLimit(session.config)} (native H.264 stream)`,
 		);
 		lines.push(`Native writes in flight limit: ${session.flow.maxNativeWriteInFlight}`);
 	} else if (session.native.nativeInputMode === "rawvideo") {

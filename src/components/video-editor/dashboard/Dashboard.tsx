@@ -8,6 +8,7 @@ import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { beginAppOperation, recordAppDiagnostic } from "@/lib/feedback/diagnostics";
 import { AppFrameHeader } from "../layout/AppFrameHeader";
 import { AppUpdateButton } from "../layout/AppUpdateButton";
+import { InstallMcp } from "../layout/InstallMcp";
 import { DashboardAnnouncements } from "./DashboardAnnouncements";
 import { DashboardFilters } from "./DashboardFilters";
 import { DashboardGrid } from "./DashboardGrid";
@@ -34,6 +35,7 @@ export function Dashboard(props: DashboardProps) {
 		<>
 			<Modal isOpen={props.open} onOpenChange={props.onOpenChange}>
 				<Modal.Backdrop
+					isKeyboardDismissDisabled
 					variant="transparent"
 					className="app-frame-overlay dashboard-page-overlay"
 				>
@@ -55,16 +57,20 @@ export function Dashboard(props: DashboardProps) {
 												? uiText("ui.settings")
 												: model.section === "shared"
 													? uiText("ui.sharedLinks")
-													: uiText("ui.library"))}
+													: uiText("ui.home"))}
 									</span>
+									<InstallMcp />
 								</div>
 								<div className="sliding-highlight-group flex items-center gap-3">
 									<SlidingHighlight items=".button--ghost" />
+									{/* Keep the account and existing actions anchored when update status arrives. */}
+									<div className="home-header-update-slot">
+										<AppUpdateButton />
+									</div>
 									<UpgradeButton
 										label={uiText("billing.upgradeButtonLabel", "Upgrade")}
-										variant="secondary"
 										size="sm"
-										className="h-9 gap-1.5"
+										className="home-header-upgrade h-9 gap-1.5"
 									/>
 									{props.editorTitle && (
 										<Button
@@ -93,7 +99,6 @@ export function Dashboard(props: DashboardProps) {
 										onSignIn={props.onSignIn}
 										onSettings={model.openSettings}
 									/>
-									<AppUpdateButton />
 								</div>
 							</AppFrameHeader>
 							<div className="flex min-h-0 flex-1">
@@ -105,18 +110,29 @@ export function Dashboard(props: DashboardProps) {
 												config={props.announcementConfig}
 											/>
 											<DashboardToolbar
+												key={model.section}
 												{...view}
+												compact
 												title={model.activeFolder?.name}
-												count={model.visible.length}
-											/>
-											<DashboardFilters
-												{...view}
-												onCleanup={() => model.setCleanupOpen(true)}
-											/>
+												selecting={model.selecting}
+												optionsActive={
+													model.period !== "all" ||
+													model.sort !== "recent" ||
+													model.sortDirection !== "desc"
+												}
+											>
+												<DashboardFilters
+													{...view}
+													onCleanup={() => model.setCleanupOpen(true)}
+												/>
+											</DashboardToolbar>
 										</>
 									)}
 									<DashboardGrid {...view} />
 								</Card>
+							</div>
+							<div role="status" className="sr-only">
+								{model.openingProject && uiText("ui.loadingProject")}
 							</div>
 						</Modal.Dialog>
 					</Modal.Container>

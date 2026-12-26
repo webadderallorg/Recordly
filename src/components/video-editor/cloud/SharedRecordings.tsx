@@ -1,8 +1,9 @@
 import { Alert, Button } from "@heroui/react";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { LocalizedError } from "@/components/feedback/LocalizedError";
 import { ArrowClockwise, ArrowSquareOut, Trash } from "@/components/ui/icons";
+import { MotionReveal } from "@/components/ui/MotionReveal";
 import { toast } from "@/components/ui/toast";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { DashboardAnnouncements } from "../dashboard/DashboardAnnouncements";
@@ -53,6 +54,7 @@ export function SharedRecordings({
 	};
 	const [selected, setSelected] = useState<string[]>([]);
 	const [selecting, setSelecting] = useState(false);
+	const recordingsId = useId();
 	const [expanded, setExpanded] = useState(standalone);
 	const [recordings, setRecordings] = useState<Recording[]>([]);
 	const [loading, setLoading] = useState(false);
@@ -277,25 +279,29 @@ export function SharedRecordings({
 					busy={loading || Boolean(deleting)}
 					actionLabel={uiText("ui.refresh")}
 					action="refresh"
-				/>
-				<DashboardFilters
-					hideSelection
-					mediaSorts={false}
-					isRaw={false}
-					period={period}
-					setPeriod={setPeriod}
-					sort={sort}
-					setSort={setSort}
-					sortDirection={sortDirection}
-					setSortDirection={setSortDirection}
-					selecting={selecting}
-					setSelecting={setSelecting}
-					selected={selected}
-					setSelected={setSelected}
-					visible={entries}
-					busy={loading || Boolean(deleting)}
-					deleteEntries={async () => undefined}
-				/>
+					optionsActive={
+						period !== "all" || sort !== "recent" || sortDirection !== "desc"
+					}
+				>
+					<DashboardFilters
+						hideSelection
+						mediaSorts={false}
+						isRaw={false}
+						period={period}
+						setPeriod={setPeriod}
+						sort={sort}
+						setSort={setSort}
+						sortDirection={sortDirection}
+						setSortDirection={setSortDirection}
+						selecting={selecting}
+						setSelecting={setSelecting}
+						selected={selected}
+						setSelected={setSelected}
+						visible={entries}
+						busy={loading || Boolean(deleting)}
+						deleteEntries={async () => undefined}
+					/>
+				</DashboardToolbar>
 				<div className="px-7 lg:px-10">
 					{errorFeedback}
 					{loading ? (
@@ -303,7 +309,7 @@ export function SharedRecordings({
 					) : entries.length ? (
 						<ul
 							aria-label={uiText("ui.sharedProjects")}
-							className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] min-[1440px]:grid-cols-4 gap-x-7 gap-y-10 lg:gap-x-9"
+							className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,248px),1fr))] lg:grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] min-[1440px]:grid-cols-4 gap-x-7 gap-y-10 lg:gap-x-9"
 						>
 							{entries.map((entry) => (
 								<Fragment key={entry.path}>
@@ -381,22 +387,19 @@ export function SharedRecordings({
 	}
 
 	return (
-		<section className="space-y-3 border-b border-foreground/10 pb-4">
+		<section className="border-b border-foreground/10 pb-4">
 			<div className="flex items-center justify-between gap-2">
-				{standalone ? (
-					<h2 className="text-lg font-semibold">{uiText("ui.sharedRecordings")}</h2>
-				) : (
-					<Button
-						variant="ghost"
-						size="sm"
-						onPress={() => setExpanded((value) => !value)}
-						aria-expanded={expanded}
-					>
-						{expanded
-							? uiText("ui.hideSharedRecordings")
-							: uiText("ui.manageSharedRecordings")}
-					</Button>
-				)}
+				<Button
+					variant="ghost"
+					size="sm"
+					onPress={() => setExpanded((value) => !value)}
+					aria-expanded={expanded}
+					aria-controls={recordingsId}
+				>
+					{expanded
+						? uiText("ui.hideSharedRecordings")
+						: uiText("ui.manageSharedRecordings")}
+				</Button>
 				{expanded && (
 					<Button
 						variant="ghost"
@@ -410,8 +413,8 @@ export function SharedRecordings({
 					</Button>
 				)}
 			</div>
-			{expanded && (
-				<>
+			<MotionReveal open={expanded} id={recordingsId}>
+				<div className="space-y-3 pt-3">
 					<p className="text-xs text-muted">
 						{loading
 							? uiText("ui.loadingRecordings")
@@ -429,11 +432,7 @@ export function SharedRecordings({
 					{loading ? (
 						<LibrarySkeleton />
 					) : (
-						<ul
-							className={
-								standalone ? "space-y-2" : "max-h-64 space-y-2 overflow-y-auto"
-							}
-						>
+						<ul className="max-h-64 space-y-2 overflow-y-auto">
 							{recordings.map((recording) => (
 								<li
 									key={recording.code}
@@ -494,8 +493,8 @@ export function SharedRecordings({
 					)}
 					{pagination}
 					{errorFeedback}
-				</>
-			)}
+				</div>
+			</MotionReveal>
 		</section>
 	);
 }

@@ -2,8 +2,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { ipcMain } from "electron";
 import { isTrustedRenderer } from "../../../trustedRenderer";
+import { persistCursorSnapshot } from "../../cursor/telemetry";
 import { getFfmpegBinaryPath } from "../../ffmpeg/binary";
 import { rememberApprovedLocalReadPath } from "../../project/manager";
+import type { CursorTelemetryPoint } from "../../types";
 import { getRecordingsDir } from "../../utils";
 import { validateRecordedVideo } from "../diagnostics";
 import { finalizeStoredVideo } from "../mac";
@@ -19,9 +21,7 @@ import { finishWebmRecording } from "../webmDuration";
 // Whole-file fallback uses Electron's structured-clone transport; long recordings stream instead.
 const MAX_RECORDING_FILE_BYTES = 512 * 1024 * 1024;
 
-export function registerRecordingFiles() {
-	const recordingStreams = new RecordingFileStreams();
-
+export function registerRecordingFiles(recordingStreams = new RecordingFileStreams()) {
 	async function finishStream(filePath: string) {
 		if (!/\.webm$/i.test(filePath)) return filePath;
 		let finishedPath = filePath;
@@ -33,14 +33,14 @@ export function registerRecordingFiles() {
 		return finishedPath;
 	}
 
-	async function finalizeRecordingFile(filePath: string) {
+	async function finalizeRecordingFile(filePath: string, samples: CursorTelemetryPoint[] = []) {
 		return finalizeKeepingPath(filePath, async (savedPath) => {
 			await rememberApprovedLocalReadPath(savedPath);
 			if (isWebcamCompanionRecordingPath(savedPath)) {
 				await validateRecordedVideo(savedPath);
 				return { success: true, path: savedPath };
 			}
-			return finalizeStoredVideo(savedPath);
+			return finalizeStoredVideo(savedPath, samples);
 		});
 	}
 
@@ -83,6 +83,8 @@ export function registerRecordingFiles() {
 							}
 							const recoveredPath = await finishStream(item.path);
 							await rememberApprovedLocalReadPath(recoveredPath);
+							if (item.cursorSamples?.length)
+								await persistCursorSnapshot(recoveredPath, item.cursorSamples);
 						}),
 					).catch((error) =>
 						console.error("Could not finalize interrupted recording", error),
@@ -141,7 +143,10 @@ export function registerRecordingFiles() {
 				await fs.rm(closed.path, { force: true });
 				return { success: false, message: "No video frames were captured." };
 			}
-			return await finalizeRecordingFile(await finishStream(closed.path));
+			return await finalizeRecordingFile(
+				await finishStream(closed.path),
+				closed.cursorSamples,
+			);
 		} catch (error) {
 			return {
 				success: false,

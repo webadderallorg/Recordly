@@ -44,9 +44,9 @@ export function ToggleGroup({
 		<SlidingToggleButtonGroup
 			{...props}
 			selectionMode={type}
-			selectedKeys={keys(value)}
-			defaultSelectedKeys={keys(defaultValue)}
-			isDisabled={disabled}
+			selectedKeys={keys(value) ?? props.selectedKeys}
+			defaultSelectedKeys={keys(defaultValue) ?? props.defaultSelectedKeys}
+			isDisabled={disabled ?? props.isDisabled}
 			size={size === "default" ? "md" : size}
 			onSelectionChange={(selection) => {
 				const values = Array.from(selection, String);
@@ -66,5 +66,5 @@ export function ToggleGroupItem({
 	disabled?: boolean;
 	title?: string;
 }) {
-	return <ToggleButton {...props} id={value} isDisabled={disabled} />;
+	return <ToggleButton {...props} id={value} isDisabled={disabled ?? props.isDisabled} />;
 }

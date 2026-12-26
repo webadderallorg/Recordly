@@ -1,8 +1,5 @@
-type WaveformWorkerRequest = {
-	requestId: number;
-	channels: Float32Array[];
-	samples: number;
-};
+import { normalizeWaveform } from "./normalizeWaveform";
+import type { WaveformWorkerRequest } from "./postWaveform";
 
 interface WorkerContext {
 	onmessage: (e: MessageEvent<WaveformWorkerRequest>) => void;
@@ -43,6 +40,7 @@ workerScope.onmessage = (e: MessageEvent<WaveformWorkerRequest>) => {
 			result[i] = max;
 		}
 
+		normalizeWaveform(result);
 		workerScope.postMessage({ requestId, peaks: result }, [result.buffer]);
 	} catch (err) {
 		workerScope.postMessage({

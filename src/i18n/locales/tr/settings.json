@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Önizleme proxy tanılaması",
+		"notRun": "Henüz proxy hazırlanmadı",
+		"original": "Orijinal video kullanılıyor",
+		"preparing": "Önizleme hazırlanıyor",
+		"canceled": "Hazırlama iptal edildi"
+	},
 	"updates": {
 		"changeVersion": "Sürümü değiştir",
 		"versionInstallHint": "Sürümleri değiştirmek için bir sürüm indirin ve ardından yükleyicisini açın.",
@@ -125,7 +132,17 @@
 			"advancedShow": "Gelişmiş tıklama efekti kontrollerini göster",
 			"advancedHide": "Gelişmiş tıklama efekti kontrollerini gizle",
 			"color": "Efekt Rengi",
+			"perButton": "Düğmeye göre efektler",
+			"perButtonBasicNote": "Sağ ve orta tıklamalar kendi efektlerini kullanır. Düzenlemek için Gelişmiş'i açın.",
+			"allButtons": "Tüm düğmeler",
+			"buttons": {
+				"left": "Sol",
+				"middle": "Orta",
+				"right": "Sağ",
+				"picker": "Düzenlenecek fare düğmesi"
+			},
 			"size": "Efekt Boyutu",
+			"distortion": "Bozulma",
 			"opacity": "Efekt Opaklığı",
 			"duration": "Efekt Süresi",
 			"none": {
@@ -134,7 +151,11 @@
 			},
 			"ripple": {
 				"label": "Dalgalanma",
-				"description": "Tıklama noktasından dolu bir daire genişler ve yavaşça kaybolur."
+				"description": "Bir nokta genişleyerek giderek incelen ve kaybolan bir halkaya dönüşür."
+			},
+			"water-ripple": {
+				"label": "Su dalgası",
+				"description": "Her tıklamada yayılan dalga, geçtiği yerde görüntüyü büker."
 			},
 			"spotlight": {
 				"label": "Spot Işığı",
@@ -154,6 +175,8 @@
 		"cursorClickBounceStrength": "Tıklama ölçeklendirme gücü",
 		"cursorClickBounceDuration": "Zıplama Hızı",
 		"cursorSway": "İmleç Sallanması",
+		"cursorZoomScaling": "İmleç boyutunu sabit tut",
+		"cursorZoomScalingDescription": "%100 değerinde imleç boyutu sabit kalır. %0 değerinde videoyla birlikte ölçeklenir.",
 		"cursorIdleHide": "Boştayken gizle",
 		"cursorIdleHideDescription": "Kısa bir gecikmenin ardından, uzun duraklamalarda imleç solar. Hareket veya tıklama onu tekrar gösterir.",
 		"cursorIdleFadeDelay": "Solma gecikmesi",
@@ -331,6 +354,31 @@
 		"wallpaperImportError": "Duvar kağıdı eklenemedi",
 		"unsupportedWallpaper": "Bu duvar kağıdı açılamadı. JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF veya MP4 ya da WebM gibi desteklenen bir video deneyin.",
 		"video": "Video",
+		"web": "Web",
+		"savedWallpapers": "Kaydedilenler",
+		"showMore": "Daha fazla arka plan göster",
+		"showFewer": "Daha az arka plan göster",
+		"favoriteWallpaper": "{{name}} duvar kâğıdını favorilere ekle",
+		"savedWallpapersEmpty": "Burada bulmak için bir duvar kâğıdını favorilerinize ekleyin.",
+		"wallpaperSignIn": "Arka plan aramak için oturum açın",
+		"wallpaperBetaNotice": "Bu özellik beta aşamasındadır. Kesintisiz erişim garanti edilmez.",
+		"wallpaperSearchQuery": "Unsplash’te ara",
+		"wallpaperSuggestions": "Arama önerileri",
+		"wallpaperSearchAction": "Ara",
+		"wallpaperSearchUnconfigured": "Bu sürümde Unsplash yapılandırılmamış.",
+		"wallpaperSearching": "Unsplash’te aranıyor…",
+		"wallpaperSearchFailed": "Duvar kâğıdı araması geçici olarak kullanılamıyor. Tekrar deneyin.",
+		"wallpaperSearchRateLimited": "Yoğun talep nedeniyle bu hizmetin kullanım sınırına ulaştık. Bunu çözmek için Unsplash ile bir anlaşma üzerinde çalışıyoruz. Bu geçici bir sorun!",
+		"wallpaperSearchThrottled": "Çok hızlı arama yapıyorsunuz. Bir dakika bekleyip tekrar deneyin.",
+		"wallpaperSearchEmpty": "Eşleşen duvar kâğıdı yok. Farklı bir arama deneyin.",
+		"wallpaperResults": "Duvar kâğıdı sonuçları",
+		"wallpaperApplyFailed": "Bu duvar kâğıdı uygulanamadı",
+		"unsplashPhotoCredit": "{{source}} üzerinden {{photographer}} tarafından çekilen fotoğraf",
+		"wallpaperLinkFailed": "Kaynak bağlantısı açılamadı",
+		"wallpaperSource": "Kaynak",
+		"copyWallpaperCredit": "Atıf bilgisini kopyala",
+		"wallpaperCreditCopied": "Atıf bilgisi kopyalandı",
+		"wallpaperCreditFailed": "Atıf bilgisi kopyalanamadı",
 		"addWallpaper": "Duvar kağıdı ekle",
 		"addVideoWallpaper": "Video duvar kağıdı ekle",
 		"customWallpaper": "Özel duvar kağıdı",
@@ -403,6 +451,7 @@
 		"deleteRegion": "Sesi Sil"
 	},
 	"categories": {
+		"agents": "Ajanlar",
 		"general": "Genel",
 		"shortcuts": "Kısayollar",
 		"account": "Hesap",
@@ -471,7 +520,7 @@
 		"menu": "Hesap menüsü",
 		"manage": "Hesabı yönet",
 		"settingsLabel": "Hesap ayarları",
-		"plusPlan": "Plus planı",
+		"plusPlan": "Cloud planı",
 		"yourAccount": "Hesabınız",
 		"loggingOut": "Çıkış yapılıyor…",
 		"logOut": "Çıkış yap",
@@ -509,6 +558,8 @@
 		"behavior": "Uygulama davranışı"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Diğer ekranları karart",
+		"dimmingIntensity": "Karartma düzeyi",
 		"folderUnavailable": "Klasör konumu kullanılamıyor.",
 		"openFolderFailed": "Bu klasör açılamadı.",
 		"appearance": "Görünüm",
@@ -543,6 +594,7 @@
 		"experimentalDescription": "Genel sürümden önce önizleme derlemelerini alın. Kararsız olabilirler. Kararlı sürümlere dönmek için bunu kapatın; bir sonraki uyumlu kararlı güncelleme sunulacaktır.",
 		"customMotion": "Özel · Ayarlarınız bu hazır ayarlardan farklıdır.",
 		"languageDescription": "Recordly genelinde kullanılan dili seçin.",
+		"languageSaveFailed": "Bu oturum için dil değiştirildi, ancak Recordly ayarı kaydedemedi.",
 		"autoZoom": "Otomatik yakınlaştırmalar ekle",
 		"autoZoomDescription": "Yeni kayıtlara yakınlaştırma ekleyin. Bunu kapatmak mevcut yakınlaştırmaları kaldırmaz.",
 		"motionPresetScope": "Bir hazır ayar uygulamak; yakınlaştırma zamanlamasını, imleç boyutunu, yumuşatmayı ve tıklama zıplamasını değiştirir. Aşağıdaki hareketleri önizleyin.",

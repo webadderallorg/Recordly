@@ -73,7 +73,7 @@ function asset(
 	};
 }
 
-function windowsSystemAsset(url: string, hotspotX: number, hotspotY: number) {
+function windows11Asset(url: string, hotspotX: number, hotspotY: number) {
 	return asset(
 		url,
 		(hotspotX / WINDOWS11_CURSOR_VIEWBOX_HEIGHT) * 100,
@@ -113,19 +113,19 @@ export const cursorSetAssets: Record<
 		"not-allowed": asset(tahoeNotAllowedUrl, 23, 0, { hasBakedShadow: true }),
 	},
 	windows11: {
-		// Hotspots are from the 32px frames embedded in the matching Windows .cur files.
-		arrow: windowsSystemAsset(windows11ArrowUrl, 0, 0),
-		text: windowsSystemAsset(windows11TextUrl, 16, 16),
-		pointer: windowsSystemAsset(windows11PointerUrl, 6, 0),
-		crosshair: windowsSystemAsset(windows11CrosshairUrl, 16, 16),
-		"open-hand": windowsSystemAsset(windows11OpenHandUrl, 16, 16),
-		"closed-hand": windowsSystemAsset(windows11ClosedHandUrl, 16, 16),
-		"resize-ew": windowsSystemAsset(windows11ResizeEwUrl, 11, 4),
-		"resize-ns": windowsSystemAsset(windows11ResizeNsUrl, 4, 11),
-		"not-allowed": windowsSystemAsset(windows11NotAllowedUrl, 8, 8),
-		move: windowsSystemAsset(windows11MoveUrl, 11, 11),
-		"resize-nwse": windowsSystemAsset(windows11ResizeNwseUrl, 8, 8),
-		"resize-nesw": windowsSystemAsset(windows11ResizeNeswUrl, 8, 8),
+		// The Windows 11 SVGs center the artwork in a 32px viewBox.
+		arrow: windows11Asset(windows11ArrowUrl, 10, 7),
+		text: windows11Asset(windows11TextUrl, 16, 16),
+		pointer: windows11Asset(windows11PointerUrl, 14.6156, 6.25977),
+		crosshair: windows11Asset(windows11CrosshairUrl, 16, 16),
+		"open-hand": windows11Asset(windows11OpenHandUrl, 16, 16),
+		"closed-hand": windows11Asset(windows11ClosedHandUrl, 16, 16),
+		"resize-ew": windows11Asset(windows11ResizeEwUrl, 16.25, 15.6324),
+		"resize-ns": windows11Asset(windows11ResizeNsUrl, 15.5, 15.92855),
+		"not-allowed": windows11Asset(windows11NotAllowedUrl, 16, 16),
+		move: windows11Asset(windows11MoveUrl, 16.25, 16.25),
+		"resize-nwse": windows11Asset(windows11ResizeNwseUrl, 15.77815, 15.77815),
+		"resize-nesw": windows11Asset(windows11ResizeNeswUrl, 15.77815, 15.77815),
 	},
 };
 

@@ -10,15 +10,17 @@ import {
 	ipcMain,
 	Menu,
 	nativeImage,
+	screen,
 	session,
 	shell,
 	systemPreferences,
 	Tray,
 } from "electron";
 import { hasCompletedOnboarding } from "../src/shared/onboarding";
+import { isDemoSession } from "./agentDemo";
 import { activateFromDesktopIcon } from "./appActivation";
 import { createAppLinkRelay, findActivationLink, shouldForwardPlainLaunch } from "./appLinkRelay";
-import { initializeInstanceSession, RECORDINGS_DIR } from "./appPaths";
+import { initializeInstanceSession, RECORDINGS_DIR, usesPrimaryInstanceSession } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
 import { createAuthCallbackController } from "./authCallback";
 import { showCursor } from "./cursorHider";
@@ -29,6 +31,7 @@ import {
 	setDesktopPresenceRecording,
 	stopRecordingFromDesktopIcon,
 } from "./desktopPresence";
+import { registerEditorAgent } from "./editorAgent";
 import {
 	captureEditorMenuTarget,
 	createEditorCommandMenus,
@@ -36,6 +39,7 @@ import {
 	withHiddenDockEditorMenus,
 } from "./editorCommandMenu";
 import { getGpuBlocklistOverrideSwitches, getGpuSwitches } from "./gpuSwitches";
+import { isLinuxWaylandPointerCaptureAvailable } from "./ipc/cursor/linuxWaylandPointer";
 import {
 	cleanupAllExportStreams,
 	cleanupNativeVideoExportSessions,
@@ -45,6 +49,7 @@ import {
 	registerIpcHandlers,
 } from "./ipc/handlers";
 import { prewarmMonitorHandles } from "./ipc/monitorResolver";
+import { pruneOrphanProjectThumbnails } from "./ipc/project/manager";
 import { recordingFocus } from "./ipc/recording/focus";
 import { clearRecordingTrashUndo } from "./ipc/recording/library";
 import { setRecordingZoomShortcutActive } from "./ipc/recording/zoomShortcut";
@@ -52,7 +57,12 @@ import {
 	drainAppProcessDiagnostics,
 	installAppProcessDiagnostics,
 } from "./ipc/register/exportDiagnostics";
-import { resolveDisplayMediaSource } from "./ipc/register/sourceMapping";
+import {
+	confirmPortalDisplay,
+	isLikelyLinuxWaylandSession,
+	resolveDisplayMediaSource,
+} from "./ipc/register/sourceMapping";
+import { beginPortalPicker } from "./ipc/state";
 import { validateAppLocaleRequest } from "./localeIpc";
 import { ensureMediaServer } from "./mediaServer";
 import { nativeT, setNativeLocale } from "./nativeI18n";
@@ -69,7 +79,9 @@ import { createSaveBeforeCloseController } from "./saveBeforeClose";
 import { isTrustedRenderer } from "./trustedRenderer";
 import { getUpdatePresentation } from "./updatePresentation";
 import {
+	cancelUpdateRestart,
 	checkForAppUpdates,
+	checkForUpdatesFromMenu,
 	deferUpdateReminder,
 	dismissUpdateToast,
 	downloadAvailableUpdate,
@@ -78,14 +90,16 @@ import {
 	getExperimentalUpdatesEnabled,
 	getUpdaterLogPath,
 	getUpdateStatusSummary,
-	installDownloadedUpdateNow,
+	isOfficialRelease,
 	previewNativeUpdateDialog,
 	previewUpdateToast,
+	requestUpdateRestart,
 	setAutomaticUpdateDownloadsEnabled,
 	setExperimentalUpdatesEnabled,
 	setupAutoUpdates,
 	showUpdateNotificationOnOpen,
 	skipAvailableUpdateVersion,
+	supportsExperimentalUpdates,
 } from "./updater";
 import {
 	beginHudCaptureProtection,
@@ -116,7 +130,7 @@ const IS_SMOKE_EXPORT = process.env.RECORDLY_SMOKE_EXPORT === "1";
 let startupWindowsReady = false;
 let firstRunIntroStarted = false;
 let devOnboardingShown = false;
-initializeInstanceSession();
+const deferForUpdate = initializeInstanceSession();
 
 function ignoreBrokenConsolePipe(stream: NodeJS.WritableStream | undefined) {
 	stream?.on("error", (error: NodeJS.ErrnoException) => {
@@ -169,7 +183,7 @@ for (const gpuSwitch of getGpuBlocklistOverrideSwitches()) {
 }
 
 app.on("web-contents-created", (_event, contents) => {
-	if (!shouldHardenWebContentsType(contents.getType())) {
+	if (isDemoSession(contents.session) || !shouldHardenWebContentsType(contents.getType())) {
 		return;
 	}
 
@@ -262,13 +276,17 @@ ipcMain.handle("set-app-locale", (event, locale: unknown) => {
 		throw new Error("Invalid app locale request");
 	}
 	setNativeLocale(locale);
-	writeAppSetting("recordly.locale", locale);
 	setupApplicationMenu();
 	updateTrayMenu(desktopRecordingActive);
 	refreshDesktopPresenceLocale();
 	const onboarding = getOnboardingWindow();
 	if (onboarding && !onboarding.isDestroyed()) onboarding.setTitle(nativeT("welcome"));
-	return true;
+	try {
+		return writeAppSetting("recordly.locale", locale);
+	} catch (error) {
+		console.warn("Could not save app locale:", error);
+		return false;
+	}
 });
 
 function isHudWebContents(webContents: Electron.WebContents | null): boolean {
@@ -729,6 +747,7 @@ function setupApplicationMenu() {
 			label: app.name,
 			submenu: [
 				{ label: nativeT("about"), role: "about" },
+				createUpdateMenuItem(),
 				{ type: "separator" },
 				{ label: nativeT("services"), role: "services" },
 				{ type: "separator" },
@@ -773,19 +792,19 @@ function setupApplicationMenu() {
 		},
 		{
 			label: nativeT("help"),
-			submenu: [
-				{
-					label: nativeT("checkUpdates"),
-					click: () => {
-						void checkForAppUpdates(getUpdateDialogWindow, { manual: true });
-					},
-				},
-			],
+			submenu: [createUpdateMenuItem()],
 		},
 	);
 
 	const menu = Menu.buildFromTemplate(template);
 	Menu.setApplicationMenu(menu);
+}
+
+function createUpdateMenuItem() {
+	return {
+		label: nativeT("checkUpdates"),
+		click: () => void checkForUpdatesFromMenu(getUpdateDialogWindow),
+	};
 }
 
 function isPrimaryTrayClick(event: unknown) {
@@ -969,13 +988,14 @@ function getUpdateDialogWindow() {
 }
 
 ipcMain.handle("install-downloaded-update", () => {
-	return installDownloadedUpdateNow(sendUpdateToastToWindows);
+	return requestUpdateRestart(sendUpdateToastToWindows);
 });
 
 ipcMain.handle("download-available-update", (_event, installAfterDownload?: boolean) => {
 	return downloadAvailableUpdate(sendUpdateToastToWindows, {
 		installAfterDownload: Boolean(installAfterDownload),
 		canInstall: canRestartForUpdate,
+		prepareWindows: true,
 	});
 });
 
@@ -1020,8 +1040,10 @@ ipcMain.handle("get-update-status-summary", () => {
 	return getUpdateStatusSummary();
 });
 
+ipcMain.handle("is-official-release", () => isOfficialRelease());
+
 ipcMain.handle("get-experimental-updates-enabled", () => {
-	return getExperimentalUpdatesEnabled();
+	return supportsExperimentalUpdates() ? getExperimentalUpdatesEnabled() : null;
 });
 
 ipcMain.handle("get-automatic-update-downloads-enabled", () =>
@@ -1050,7 +1072,7 @@ ipcMain.handle("set-experimental-updates-enabled", async (_event, enabled: unkno
 	try {
 		const savedValue = setExperimentalUpdatesEnabled(enabled);
 		await checkForAppUpdates(getUpdateDialogWindow);
-		return { success: true, enabled: savedValue };
+		return { success: savedValue === enabled, enabled: savedValue };
 	} catch (error) {
 		console.error("Failed to update experimental updates preference:", error);
 		return {
@@ -1128,6 +1150,7 @@ function updateTrayMenu(recording: boolean = false) {
 						}
 					},
 				},
+				createUpdateMenuItem(),
 				{
 					label: nativeT("quit"),
 					click: () => {
@@ -1163,7 +1186,7 @@ function updateTrayMenu(recording: boolean = false) {
 	}
 }
 
-function createEditorWindowWrapper() {
+function createEditorWindowWrapper(inactive = false, background = false) {
 	cancelHiddenHudRestoreOnActivation();
 	const existingEditorWindow = getExistingEditorWindow();
 	if (existingEditorWindow) {
@@ -1205,7 +1228,7 @@ function createEditorWindowWrapper() {
 			mainWindow = null;
 		}
 	}
-	const editorWindow = createEditorWindow();
+	const editorWindow = createEditorWindow(inactive, background);
 	mainWindow = editorWindow;
 	editorHasUnsavedChanges = false;
 
@@ -1248,6 +1271,7 @@ function createEditorWindowWrapper() {
 		},
 		close: closeAfterSave,
 		cancel: () => {
+			cancelUpdateRestart();
 			isAppQuitting = false;
 		},
 	});
@@ -1285,19 +1309,18 @@ function createSourceSelectorWindowWrapper() {
 app.on("before-quit", () => {
 	recordingFocus.stop();
 	isAppQuitting = true;
-	authCallbacks.close();
 	void clearRecordingTrashUndo().catch((error) =>
 		console.warn("Could not clear recording undo cache", error),
 	);
 	killWindowsCaptureProcess();
 	killLinuxPortalCaptureProcess();
 	showCursor();
-	void cleanupAllExportStreams();
 });
 
 // "quit" cannot be cancelled (unlike before-quit, which an unsaved editor can
-// cancel), so the activation relay stays available until the app really exits.
+// cancel), so both relays stay available until the app really exits.
 app.on("quit", () => {
+	authCallbacks.close();
 	void appLinks.close();
 });
 
@@ -1311,18 +1334,22 @@ app.on("will-quit", (event) => {
 	}
 	const cleanup = cleanupNativeVideoExportSessions();
 	const diagnosticWrites = drainAppProcessDiagnostics();
-	if (!cleanup && !diagnosticWrites) return;
+	// A cancelled before-quit must leave completed outputs available for Save Again.
+	const streams = cleanupAllExportStreams();
+	if (!cleanup && !diagnosticWrites && !streams) return;
 	event.preventDefault();
 	quitCleanupState = "waiting";
 	let timeout: NodeJS.Timeout | undefined;
 	const deadline = new Promise<void>((resolve) => {
 		timeout = setTimeout(resolve, 3000);
 	});
-	void Promise.race([Promise.allSettled([cleanup, diagnosticWrites]), deadline]).finally(() => {
-		clearTimeout(timeout);
-		quitCleanupState = "ready";
-		app.quit();
-	});
+	void Promise.race([Promise.allSettled([cleanup, diagnosticWrites, streams]), deadline]).finally(
+		() => {
+			clearTimeout(timeout);
+			quitCleanupState = "ready";
+			app.quit();
+		},
+	);
 });
 
 app.on("window-all-closed", () => {
@@ -1367,9 +1394,12 @@ app.whenReady().then(async () => {
 	}
 	const routedStartupAuth = await authCallbacks.routeStartup(startupAuthCallback);
 	if (isAppQuitting) return;
-	if (routedStartupAuth === "forwarded") {
-		// A separate protocol launcher exits only after the exact existing owner
-		// accepted the callback into its private in-memory queue.
+	if (routedStartupAuth === "forwarded" || deferForUpdate) {
+		// An undelivered browser return cannot outlive this launcher. Give
+		// recovery guidance without opening a session in the updating bundle.
+		if (routedStartupAuth === "local" || routedStartupAuth === "unavailable") {
+			dialog.showMessageBoxSync({ type: "info", message: nativeT("retrySignInAfterUpdate") });
+		}
 		app.quit();
 		return;
 	}
@@ -1486,13 +1516,35 @@ app.whenReady().then(async () => {
 		}),
 	]);
 
+	registerEditorAgent(
+		getExistingEditorWindow,
+		(background) => {
+			if (desktopRecordingActive || getOnboardingWindow() || isCreatingEditorWindow)
+				return null;
+			return createEditorWindowWrapper(true, background);
+		},
+		(editor) => {
+			if (
+				editorHasUnsavedChanges ||
+				desktopRecordingActive ||
+				exportingRenderers.size > 0 ||
+				editor !== getExistingEditorWindow()
+			)
+				return false;
+			closeEditorWindowToHud(editor);
+			return true;
+		},
+	);
 	registerIpcHandlers(
 		() => {
 			if (getOnboardingWindow()) focusOnboardingWindow();
 			else createEditorWindowWrapper();
 		},
 		createSourceSelectorWindowWrapper,
-		() => mainWindow,
+		{
+			findEditor: () => (getOnboardingWindow() ? null : getExistingEditorWindow()),
+			canReload: () => !editorHasUnsavedChanges && exportingRenderers.size === 0,
+		},
 		() => sourceSelectorWindow,
 		(recording: boolean, sourceName: string) => {
 			selectedSourceName = sourceName;
@@ -1531,6 +1583,10 @@ app.whenReady().then(async () => {
 	}
 
 	createWindow();
+	// Older builds may have trashed projects without knowing about their WebP cache.
+	// Keep disk maintenance off the Home critical path, even with multiple instances.
+	if (usesPrimaryInstanceSession())
+		setTimeout(() => void pruneOrphanProjectThumbnails(), 5000).unref();
 	setupAutoUpdates(getUpdateDialogWindow, sendUpdateToastToWindows, canRestartForUpdate);
 	if (IS_DEV && process.env.RECORDLY_DEV_PREVIEW_UPDATE === "1") {
 		setTimeout(() => {
@@ -1586,16 +1642,51 @@ app.whenReady().then(async () => {
 			// resolves, before recording-state-changed is emitted.
 			beginHudCaptureProtection();
 
+			const acceptPortal =
+				requestingWebContents &&
+				process.platform === "linux" &&
+				isLikelyLinuxWaylandSession(process.env) &&
+				isLinuxWaylandPointerCaptureAvailable()
+					? beginPortalPicker(requestingWebContents.id)
+					: undefined;
+			let pickedDisplay: string | null = null;
 			video = await resolveDisplayMediaSource({
 				platform: process.platform,
 				env: process.env,
 				selectedSourceId: getSelectedSourceId(),
+				onPortalDisplay: (id) => {
+					pickedDisplay = id;
+				},
 				getSources: () =>
 					desktopCapturer.getSources({
 						types: ["screen", "window"],
 						thumbnailSize: { width: 0, height: 0 },
 					}),
 			});
+			if (video && acceptPortal && requestingWebContents) {
+				try {
+					const display = await confirmPortalDisplay(
+						pickedDisplay,
+						screen.getAllDisplays(),
+						(options) => dialog.showMessageBox(options),
+					);
+					if (
+						!frame ||
+						frame.isDestroyed() ||
+						requestingWebContents.isDestroyed() ||
+						requestingWebContents.mainFrame !== frame ||
+						!isHudWebContents(requestingWebContents)
+					) {
+						respond(null);
+						return;
+					}
+					acceptPortal(display);
+				} catch (error) {
+					// Pointer tracking is optional. Preserve a valid video grant.
+					console.warn("Could not confirm the shared monitor", error);
+					acceptPortal(null);
+				}
+			}
 		} catch (error) {
 			console.error("setDisplayMediaRequestHandler error:", error);
 			video = null;

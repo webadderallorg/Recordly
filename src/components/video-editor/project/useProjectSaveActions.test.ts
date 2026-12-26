@@ -17,7 +17,7 @@ vi.mock("react", async (original) => ({
 	useCallback: (callback: unknown) => callback,
 }));
 vi.mock("@/components/ui/toast", () => ({
-	toast: { error: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
+	toast: { error: vi.fn(), warning: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
 vi.mock("../dashboard/useProjectFolders", () => ({ moveProjectFolderReferences: vi.fn() }));
 vi.mock("../cloud/projectShareLinks", () => ({ moveProjectShareLink: vi.fn() }));
@@ -30,6 +30,7 @@ import { useProjectSaveActions } from "./useProjectSaveActions";
 type Input = Parameters<typeof useProjectSaveActions>[0];
 const source = "/recordings/shared.mp4";
 let bridge: {
+	renameLibraryProject: ReturnType<typeof vi.fn>;
 	saveProjectFile: ReturnType<typeof vi.fn>;
 	saveProjectFileNamed: ReturnType<typeof vi.fn>;
 	createProjectFile: ReturnType<typeof vi.fn>;
@@ -108,7 +109,12 @@ it.each(["save", "copy"])("retains history in the %s payload and saved baseline"
 		selectedClipId: "clip-1",
 	});
 	const history = persistEditorHistory(stack);
-	const result = { success: true, path: "/projects/Saved.recordly", projectId: "A" };
+	const result = {
+		success: true,
+		path: "/projects/Saved.recordly",
+		projectId: "A",
+		warning: "History unavailable",
+	};
 	bridge.saveProjectFile.mockResolvedValue(result);
 	bridge.saveProjectFileNamed.mockResolvedValue(result);
 	const actions = render(
@@ -127,6 +133,11 @@ it.each(["save", "copy"])("retains history in the %s payload and saved baseline"
 		(mode === "save" ? bridge.saveProjectFile : bridge.saveProjectFileNamed).mock.calls[0][0]
 			.history,
 	).toEqual(history);
+	expect(toast.warning).toHaveBeenCalledWith(
+		"Saved.recordly",
+		expect.objectContaining({ description: result.warning }),
+	);
+	expect(toast.error).not.toHaveBeenCalled();
 	expect(setters.setLastSavedSnapshot).toHaveBeenCalledWith(expect.objectContaining({ history }));
 });
 
@@ -186,6 +197,7 @@ beforeEach(() => {
 	hooks.cursor = 0;
 	vi.clearAllMocks();
 	bridge = {
+		renameLibraryProject: vi.fn(),
 		saveProjectFile: vi.fn(),
 		saveProjectFileNamed: vi.fn(),
 		createProjectFile: vi.fn(),
@@ -194,15 +206,24 @@ beforeEach(() => {
 });
 
 it("does not overwrite another project sharing the source with a queued old save or restore an old completion", async () => {
-	const disk = deferred<{ success: boolean; path: string; projectId: string }>();
+	const disk = deferred<{ success: boolean; path: string; projectId: string; warning: string }>();
 	bridge.saveProjectFile.mockReturnValue(disk.promise);
 	const a = render();
 	const first = a.saveProject(false, options);
 	const queued = a.saveProject(false, options);
 	await vi.waitFor(() => expect(bridge.saveProjectFile).toHaveBeenCalledOnce());
 	render("/projects/B.recordly", "B");
-	disk.resolve({ success: true, path: "/projects/A.recordly", projectId: "A" });
+	disk.resolve({
+		success: true,
+		path: "/projects/A.recordly",
+		projectId: "A",
+		warning: "History unavailable",
+	});
 	expect(await first).toBe(true);
+	expect(toast.warning).toHaveBeenCalledWith(
+		"A.recordly",
+		expect.objectContaining({ description: "History unavailable" }),
+	);
 	expect(await queued).toBe(false);
 	expect(bridge.saveProjectFile).toHaveBeenCalledOnce();
 	expect(bridge.saveProjectFile.mock.calls[0][2]).toBe("/projects/A.recordly");
@@ -298,4 +319,80 @@ it("does not overwrite a newly saved copy with queued original-project metadata"
 	expect(setters.setLastSavedSnapshot).toHaveBeenCalledWith(
 		expect.objectContaining({ projectId: "copy-id" }),
 	);
+});
+
+it.each([
+	false,
+	true,
+])("routes autosave after a library rename with project switch %s", async (switched) => {
+	const rename = deferred<{ success: boolean; path: string }>();
+	bridge.renameLibraryProject.mockReturnValue(rename.promise);
+	const original = render();
+	const pending = original.handleRenameLibraryProject("/projects/A.recordly", "Renamed");
+	await vi.waitFor(() => expect(bridge.renameLibraryProject).toHaveBeenCalledOnce());
+	const current = render(
+		switched ? "/projects/B.recordly" : "/projects/A.recordly",
+		switched ? "B" : "A",
+	);
+	const expectedPath = switched ? "/projects/B.recordly" : "/projects/Renamed.recordly";
+	bridge.saveProjectFile.mockResolvedValue({
+		success: true,
+		path: expectedPath,
+		projectId: switched ? "B" : "A",
+	});
+	const autosave = current.saveProject(false, options);
+	rename.resolve({ success: true, path: "/projects/Renamed.recordly" });
+	expect(await pending).toBe("/projects/Renamed.recordly");
+	expect(await autosave).toBe(true);
+	expect(bridge.saveProjectFile).toHaveBeenCalledOnce();
+	expect(bridge.saveProjectFile.mock.calls[0][2]).toBe(expectedPath);
+	if (switched)
+		expect(setters.setCurrentProjectPath).not.toHaveBeenCalledWith(
+			"/projects/Renamed.recordly",
+		);
+});
+
+it("defers only the affected project's autosave and samples fresh state after recovery", async () => {
+	bridge.saveProjectFile.mockResolvedValue({ success: true });
+	const actions = render();
+	const retry = vi.fn(async () => {
+		actions.autosaveBarriers.current.delete("attempt");
+	});
+	actions.autosaveBarriers.current.set("attempt", { projectId: "A" });
+	expect(await actions.saveProject(false, options)).toBe(false);
+	expect(bridge.saveProjectFile).not.toHaveBeenCalled();
+	actions.autosaveBarriers.current.set("attempt", { projectId: "A", retry });
+	expect(await actions.saveProject(false, options)).toBe(false);
+	expect(retry).toHaveBeenCalledOnce();
+	expect(bridge.saveProjectFile).not.toHaveBeenCalled();
+	actions.autosaveBarriers.current.set("other", { projectId: "B" });
+	expect(await actions.saveProject(false, options)).toBe(true);
+	expect(bridge.saveProjectFile).toHaveBeenCalledOnce();
+});
+
+it("keeps saving edits when checkpoint publication remains unavailable", async () => {
+	bridge.saveProjectFile.mockResolvedValue({ success: true });
+	const actions = render();
+	const retry = vi.fn().mockRejectedValue(Error("offline"));
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+	actions.autosaveBarriers.current.set("attempt", { projectId: "A", retry });
+	expect(await actions.saveProject(false, options)).toBe(true);
+	expect(retry).toHaveBeenCalledOnce();
+	expect(bridge.saveProjectFile).toHaveBeenCalledOnce();
+});
+
+it("keeps explicit saves and Save As from persisting an undecided agent edit", async () => {
+	const actions = render(undefined, undefined, undefined, {
+		projectSaveDialogDraft: "Copy",
+		setIsSavingProjectDialog: vi.fn(),
+	});
+	actions.autosaveBarriers.current.set("attempt", { projectId: "A" });
+	expect(await actions.saveProject(false)).toBe(false);
+	await actions.handleProjectSaveDialogSubmit();
+	expect(bridge.saveProjectFile).not.toHaveBeenCalled();
+	expect(bridge.saveProjectFileNamed).not.toHaveBeenCalled();
+	expect(toast.info).toHaveBeenCalled();
+	actions.autosaveBarriers.current.clear();
+	bridge.saveProjectFile.mockResolvedValue({ success: true });
+	expect(await actions.saveProject(false)).toBe(true);
 });

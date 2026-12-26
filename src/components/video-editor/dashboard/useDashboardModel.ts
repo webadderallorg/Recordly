@@ -4,6 +4,7 @@ import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { removeProjectShareLinks } from "../cloud/projectShareLinks";
 import type { ProjectLibraryEntry } from "../ProjectBrowserDialog";
 import type { SettingsSection } from "../SettingsSections";
+import { animateProjectOpen } from "./animateProjectOpen";
 import { deleteLibraryProjectsWithMedia } from "./deleteLibraryProjects";
 import {
 	compareLibraryEntries,
@@ -55,17 +56,17 @@ export function useDashboardModel({
 	const { folders, save } = useProjectFolders();
 	const addToFolder = (path: string, id: string) => {
 		if (busy || !entries.some((entry) => entry.path === path)) return;
-		const target = folders.find((folder) => folder.id === id);
-		if (!target || target.paths.includes(path)) return;
-		save(
-			folders.map((folder) =>
+		save((current) => {
+			const target = current.find((folder) => folder.id === id);
+			if (!target || target.paths.includes(path)) return current;
+			return current.map((folder) =>
 				folder.id === id ? { ...folder, paths: [...folder.paths, path] } : folder,
-			),
-		);
+			);
+		});
 	};
 	const assignFolder = (path: string, id: string) =>
-		save(
-			folders.map((f) => ({
+		save((current) =>
+			current.map((f) => ({
 				...f,
 				paths:
 					f.id === id
@@ -126,6 +127,7 @@ export function useDashboardModel({
 		if (activeFolder) setSection(library);
 	};
 	const [busy, setBusy] = useState(false);
+	const [openingProject, setOpeningProject] = useState<string | null>(null);
 	const visible = useMemo(
 		() =>
 			libraryEntries
@@ -271,31 +273,44 @@ export function useDashboardModel({
 				}
 			} finally {
 				if (!isRaw) removeProjectShareLinks(deleted);
-				save(
-					folders.map((folder) => ({
-						...folder,
-						paths: folder.paths.filter((path) => !deleted.includes(path)),
-					})),
-				);
+				if (deleted.length) {
+					save((current) =>
+						current.map((folder) => ({
+							...folder,
+							paths: folder.paths.filter((path) => !deleted.includes(path)),
+						})),
+					);
+				}
 				setSelected((current) => current.filter((path) => !deleted.includes(path)));
 				if (selected.every((path) => deleted.includes(path))) setSelecting(false);
 				setPendingDelete([]);
 			}
 		});
 
-	const openEntry = (entry: ProjectLibraryEntry) =>
+	const openEntry = (entry: ProjectLibraryEntry, thumbnailButton?: Element) =>
 		entry.rawSource
 			? setRawPreview(entry)
 			: entry.isCurrent
 				? onOpenChange(false)
 				: void run(async () => {
-						await onOpenProject(entry.path);
+						try {
+							await onOpenProject(entry.path, {
+								showLoading: () => setOpeningProject(entry.path),
+								animate: () => {
+									if (thumbnailButton?.isConnected)
+										animateProjectOpen(thumbnailButton);
+								},
+							});
+						} finally {
+							setOpeningProject(null);
+						}
 					});
 	const navClass = (active: boolean) =>
 		`h-10 w-full justify-start gap-3 px-3 text-[13px] ${active ? "bg-default/50 font-medium" : "text-muted-foreground"}`;
 
 	return {
 		initialLibraryLoading: loading && !libraryResolved && !entries.length,
+		openingProject,
 		cleanupOpen,
 		setCleanupOpen,
 		pendingDelete,

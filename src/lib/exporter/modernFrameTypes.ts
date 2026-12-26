@@ -6,6 +6,7 @@ import type {
 	CaptionCue,
 	CropRegion,
 	CursorClickEffectStyle,
+	CursorPerButtonClickEffects,
 	CursorStyle,
 	CursorTelemetryPoint,
 	Padding,
@@ -19,6 +20,8 @@ import type { CursorIdleHideSettings } from "@/components/video-editor/videoPlay
 import type { ExportDiagnosticCallbacks, ExportRenderBackend } from "./types";
 
 export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDiagnostic"> {
+	/** Random-access previews map output time to source time while warming up motion. */
+	sampleSourceTimeMs?: (timelineMs: number) => number;
 	timelineEffects?: boolean;
 	width: number;
 	height: number;
@@ -47,6 +50,7 @@ export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDi
 	webcamUrl?: string | null;
 	videoWidth: number;
 	videoHeight: number;
+	clipRegions?: import("@/components/video-editor/types").ClipRegion[];
 	annotationRegions?: AnnotationRegion[];
 	autoCaptions?: CaptionCue[];
 	autoCaptionSettings?: AutoCaptionSettings;
@@ -67,12 +71,14 @@ export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDi
 	cursorMotionBlur?: number;
 	cursorClickEffect?: CursorClickEffectStyle;
 	cursorClickEffectColor?: string;
+	cursorPerButtonClickEffects?: CursorPerButtonClickEffects;
 	cursorClickEffectScale?: number;
 	cursorClickEffectOpacity?: number;
 	cursorClickEffectDurationMs?: number;
 	cursorClickBounce?: number;
 	cursorClickBounceDuration?: number;
 	cursorSway?: number;
+	cursorZoomScaling?: number;
 	cursorIdleHide?: CursorIdleHideSettings;
 	zoomSmoothness?: number;
 	zoomClassicMode?: boolean;
@@ -152,6 +158,7 @@ export interface ExportCompositeCanvasState {
 export type ResolvedCaptionLayout = NonNullable<ReturnType<typeof buildActiveCaptionLayout>>;
 
 export interface CaptionRenderState {
+	rasterMargin: { x: number; y: number };
 	key: string;
 	layout: ResolvedCaptionLayout;
 	fontFamily: string;

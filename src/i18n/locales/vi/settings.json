@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Chẩn đoán proxy xem trước",
+		"notRun": "Chưa tạo proxy",
+		"original": "Đang dùng video gốc",
+		"preparing": "Đang chuẩn bị bản xem trước",
+		"canceled": "Đã hủy chuẩn bị"
+	},
 	"updates": {
 		"changeVersion": "Đổi phiên bản",
 		"versionInstallHint": "Tải bản phát hành rồi mở trình cài đặt để đổi phiên bản.",
@@ -125,7 +132,17 @@
 			"advancedShow": "Hiện điều khiển hiệu ứng bấm nâng cao",
 			"advancedHide": "Ẩn điều khiển hiệu ứng bấm nâng cao",
 			"color": "Màu hiệu ứng",
+			"perButton": "Hiệu ứng theo từng nút",
+			"perButtonBasicNote": "Nhấp chuột phải và giữa dùng hiệu ứng riêng. Bật Nâng cao để chỉnh sửa.",
+			"allButtons": "Tất cả các nút",
+			"buttons": {
+				"left": "Trái",
+				"middle": "Giữa",
+				"right": "Phải",
+				"picker": "Nút chuột cần chỉnh"
+			},
 			"size": "Kích thước hiệu ứng",
+			"distortion": "Độ biến dạng",
 			"opacity": "Độ mờ hiệu ứng",
 			"duration": "Thời lượng hiệu ứng",
 			"none": {
@@ -134,7 +151,11 @@
 			},
 			"ripple": {
 				"label": "Gợn sóng",
-				"description": "Một hình tròn đặc lan ra từ điểm bấm rồi mờ dần."
+				"description": "Một chấm mở rộng thành vòng tròn, mỏng dần rồi biến mất."
+			},
+			"water-ripple": {
+				"label": "Gợn sóng nước",
+				"description": "Mỗi lần nhấp tạo ra một gợn sóng làm biến dạng hình ảnh khi lan qua."
 			},
 			"spotlight": {
 				"label": "Quầng sáng",
@@ -154,6 +175,8 @@
 		"cursorClickBounceStrength": "Mức đổi kích thước khi bấm",
 		"cursorClickBounceDuration": "Tốc độ nảy",
 		"cursorSway": "Độ lắc con trỏ",
+		"cursorZoomScaling": "Giữ nguyên kích thước con trỏ",
+		"cursorZoomScalingDescription": "Ở 100%, con trỏ giữ nguyên kích thước. Ở 0%, con trỏ thu phóng theo video.",
 		"cursorIdleHide": "Ẩn khi không hoạt động",
 		"cursorIdleHideDescription": "Con trỏ mờ dần nếu đứng yên một lúc. Di chuyển hoặc bấm để hiện lại.",
 		"cursorIdleFadeDelay": "Thời gian chờ trước khi mờ",
@@ -331,6 +354,31 @@
 		"wallpaperImportError": "Không thêm được hình nền",
 		"unsupportedWallpaper": "Không mở được hình nền này. Hãy thử JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF hoặc video được hỗ trợ như MP4 hay WebM.",
 		"video": "Video",
+		"web": "Web",
+		"savedWallpapers": "Đã lưu",
+		"showMore": "Hiện thêm hình nền",
+		"showFewer": "Hiện ít hình nền hơn",
+		"favoriteWallpaper": "Thêm {{name}} vào mục yêu thích",
+		"savedWallpapersEmpty": "Thêm hình nền vào mục yêu thích để tìm lại ở đây.",
+		"wallpaperSignIn": "Đăng nhập để tìm hình nền",
+		"wallpaperBetaNotice": "Tính năng này đang ở giai đoạn beta. Quyền truy cập có thể bị gián đoạn.",
+		"wallpaperSearchQuery": "Tìm trên Unsplash",
+		"wallpaperSuggestions": "Gợi ý tìm kiếm",
+		"wallpaperSearchAction": "Tìm kiếm",
+		"wallpaperSearchUnconfigured": "Unsplash chưa được cấu hình trong phiên bản này.",
+		"wallpaperSearching": "Đang tìm trên Unsplash…",
+		"wallpaperSearchFailed": "Tạm thời không thể tìm hình nền. Hãy thử lại.",
+		"wallpaperSearchRateLimited": "Do nhu cầu sử dụng cao, chúng tôi đã đạt giới hạn của dịch vụ này. Chúng tôi đang làm việc với Unsplash để có thỏa thuận khắc phục. Đây chỉ là sự cố tạm thời!",
+		"wallpaperSearchThrottled": "Bạn đang tìm kiếm quá nhanh. Hãy đợi một phút rồi thử lại.",
+		"wallpaperSearchEmpty": "Không có hình nền phù hợp. Hãy thử từ khóa khác.",
+		"wallpaperResults": "Kết quả tìm hình nền",
+		"wallpaperApplyFailed": "Không thể áp dụng hình nền này",
+		"unsplashPhotoCredit": "Ảnh của {{photographer}} trên {{source}}",
+		"wallpaperLinkFailed": "Không thể mở liên kết nguồn",
+		"wallpaperSource": "Nguồn",
+		"copyWallpaperCredit": "Sao chép thông tin ghi công",
+		"wallpaperCreditCopied": "Đã sao chép thông tin ghi công",
+		"wallpaperCreditFailed": "Không thể sao chép thông tin ghi công",
 		"addWallpaper": "Thêm hình nền",
 		"addVideoWallpaper": "Thêm video nền",
 		"customWallpaper": "Hình nền tùy chỉnh",
@@ -403,6 +451,7 @@
 		"deleteRegion": "Xóa âm thanh"
 	},
 	"categories": {
+		"agents": "Tác nhân",
 		"general": "Chung",
 		"shortcuts": "Phím tắt",
 		"account": "Tài khoản",
@@ -471,7 +520,7 @@
 		"menu": "Menu tài khoản",
 		"manage": "Quản lý tài khoản",
 		"settingsLabel": "Cài đặt tài khoản",
-		"plusPlan": "Gói Plus",
+		"plusPlan": "Gói Cloud",
 		"yourAccount": "Tài khoản của bạn",
 		"loggingOut": "Đang đăng xuất…",
 		"logOut": "Đăng xuất",
@@ -509,6 +558,8 @@
 		"behavior": "Cách ứng dụng hoạt động"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Làm tối các màn hình khác",
+		"dimmingIntensity": "Mức độ làm tối",
 		"folderUnavailable": "Không tìm được vị trí thư mục.",
 		"openFolderFailed": "Không mở được thư mục này.",
 		"appearance": "Giao diện",
@@ -543,6 +594,7 @@
 		"experimentalDescription": "Nhận bản thử trước khi phát hành rộng rãi. Các bản này có thể chưa ổn định. Tắt tùy chọn để quay về kênh ổn định. Ứng dụng sẽ đề xuất bản ổn định tương thích tiếp theo.",
 		"customMotion": "Tùy chỉnh · Cài đặt của bạn khác với các mẫu này.",
 		"languageDescription": "Chọn ngôn ngữ dùng trong Recordly.",
+		"languageSaveFailed": "Ngôn ngữ đã được đổi cho phiên này, nhưng Recordly không thể lưu cài đặt.",
 		"autoZoom": "Tự thêm điểm thu phóng",
 		"autoZoomDescription": "Thêm điểm thu phóng vào bản ghi mới. Tắt tùy chọn này vẫn giữ các điểm đã thêm.",
 		"motionPresetScope": "Áp dụng mẫu sẽ thay thời điểm thu phóng, kích thước con trỏ, độ mượt và độ nảy khi bấm. Xem trước từng chuyển động bên dưới.",

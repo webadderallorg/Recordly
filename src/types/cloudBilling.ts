@@ -1,3 +1,4 @@
+import type { DesktopDevices, DesktopPurchase, DeviceRequest } from "./desktopDevices";
 export type CloudBillingInterval = "monthly" | "yearly";
 
 export interface CloudBillingPrice {
@@ -18,14 +19,61 @@ export interface CloudBillingLimits {
 	storageLimitBytes: number | null;
 }
 
+export const desktopPrices = {
+	"usd69-v1": 6900,
+	"usd59-v2": 5900,
+	"usd79-v2": 7900,
+	"usd99-v2": 9900,
+} as const;
+type DesktopOffer = keyof typeof desktopPrices;
+export type DesktopVariant = "plus-only" | "desktop" | Exclude<DesktopOffer, "usd69-v1">;
+
+export function isDesktopVariant(value: unknown): value is DesktopVariant {
+	return (
+		value === "plus-only" ||
+		value === "desktop" ||
+		(typeof value === "string" &&
+			value !== "usd69-v1" &&
+			Object.keys(desktopPrices).includes(value))
+	);
+}
+
+export function verifiedDesktopPrice(
+	billing?: Pick<CloudBillingStatus, "desktopVariant" | "desktopOffer">,
+) {
+	const variant = billing?.desktopVariant;
+	const offer = billing?.desktopOffer;
+	if (!offer || variant === "plus-only") return undefined;
+	if (variant === undefined || variant === "desktop")
+		return offer === "usd69-v1" ? desktopPrices[offer] : undefined;
+	return isDesktopVariant(variant) && variant === offer ? desktopPrices[offer] : undefined;
+}
+
 export interface CloudBillingInput {
 	endpoint: string;
 	token?: string;
-	action: "catalog" | "status" | "checkout" | "portal";
+	action:
+		| "catalog"
+		| "status"
+		| "checkout"
+		| "portal"
+		| "desktop"
+		| "pricing-view"
+		| DeviceRequest["action"];
+	order?: string;
+	keep?: number;
+	remaining?: number;
+	variant?: DesktopVariant;
+	surface?: "preview" | "checkout";
+	account?: string;
+	devices?: number;
+	total?: number;
 	interval?: CloudBillingInterval;
 }
 
 export interface CloudBillingStatus {
+	desktopVariant?: DesktopVariant;
+	desktopOffer?: DesktopOffer;
 	plan: "free" | "pro";
 	subscriptionStatus: string | null;
 	currentPeriodEnd: number | null;
@@ -44,7 +92,16 @@ export interface CloudBillingUsage {
 	storageLimitBytes: number | null;
 }
 
-export interface CloudBillingResult {
+interface LicensePreview {
+	desktopPricingTest?: "offer-v1" | "price-v2" | "price-v3";
+	/** Informational only. Never a valid checkout interval or entitlement. */
+	licensePreviewUsdCents?: number;
+}
+
+export interface CloudBillingResult extends LicensePreview {
+	order?: string;
+	purchase?: DesktopPurchase | null;
+	inventory?: DesktopDevices;
 	success: boolean;
 	httpStatus?: number;
 	billing?: CloudBillingStatus;
@@ -103,7 +160,7 @@ function parsePrices(value: unknown): CloudBillingPrice[] {
 	});
 }
 
-export function parseCloudBillingCatalog(result: unknown): {
+export function parseCloudBillingCatalog(result: unknown): LicensePreview & {
 	prices: CloudBillingPrice[];
 	limits: CloudBillingLimits;
 } {
@@ -128,7 +185,19 @@ export function parseCloudBillingCatalog(result: unknown): {
 		limits.plusMaxRecordingBytes < limits.freeMaxRecordingBytes
 	)
 		throw new Error("Could not verify plan limits.");
+	const cents = value.licensePreviewUsdCents;
 	return {
+		...(value.desktopPricingTest === "offer-v1" ||
+		value.desktopPricingTest === "price-v2" ||
+		value.desktopPricingTest === "price-v3"
+			? { desktopPricingTest: value.desktopPricingTest }
+			: {}),
+		...(typeof cents === "number" &&
+		Number.isSafeInteger(cents) &&
+		cents > 0 &&
+		cents < 100_000_000
+			? { licensePreviewUsdCents: cents }
+			: {}),
 		prices: parsePrices(value.prices),
 		limits: {
 			freeRecordingLimit: limits.freeRecordingLimit,
@@ -207,6 +276,10 @@ export function parseCloudBillingStatus(result: unknown): {
 			subscriptionStatus: billing.subscriptionStatus,
 			currentPeriodEnd: billing.currentPeriodEnd,
 			cancelAtPeriodEnd: billing.cancelAtPeriodEnd,
+			...(isDesktopVariant(billing.desktopVariant)
+				? { desktopVariant: billing.desktopVariant }
+				: {}),
+			...(verifiedDesktopPrice(billing) ? { desktopOffer: billing.desktopOffer } : {}),
 			checkoutAvailable: billing.checkoutAvailable,
 			checkoutIntervals: [...billing.checkoutIntervals],
 			portalAvailable: billing.portalAvailable,

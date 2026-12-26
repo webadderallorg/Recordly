@@ -47,6 +47,7 @@ export interface CursorVisualSettings {
 	clickBounceDuration: number;
 	clickEffect: CursorClickEffectStyle;
 	clickEffectColor: string;
+	perButtonClickEffects: CursorPerButtonClickEffects;
 	clickEffectScale: number;
 	clickEffectOpacity: number;
 	clickEffectDurationMs: number;
@@ -69,7 +70,17 @@ export type CursorStyle =
 	| (string & {});
 export const DEFAULT_CURSOR_STYLE: CursorStyle = "tahoe";
 
-export type CursorClickEffectStyle = "none" | "spotlight" | "ripple" | "echo" | "burst";
+export type ClickPulseStyle = "ripple" | "ink";
+export type CursorClickEffectStyle =
+	| "none"
+	| "spotlight"
+	| "water-ripple"
+	| "echo"
+	| "burst"
+	| ClickPulseStyle;
+export function isClickPulse(value: unknown): value is ClickPulseStyle {
+	return value === "ripple" || value === "ink";
+}
 export const DEFAULT_CURSOR_CLICK_EFFECT: CursorClickEffectStyle = "none";
 export const DEFAULT_CURSOR_CLICK_EFFECT_COLOR = "#9CA3AF";
 export const DEFAULT_CURSOR_RIPPLE_COLOR = DEFAULT_CURSOR_CLICK_EFFECT_COLOR;
@@ -84,7 +95,8 @@ export function normalizeCursorClickEffectStyle(
 ): CursorClickEffectStyle {
 	return value === "none" ||
 		value === "spotlight" ||
-		value === "ripple" ||
+		isClickPulse(value) ||
+		value === "water-ripple" ||
 		value === "echo" ||
 		value === "burst"
 		? value
@@ -110,6 +122,128 @@ export function normalizeCursorClickEffectColor(
 	}
 
 	return trimmed.toUpperCase();
+}
+
+/** Mouse buttons that can have their own click effect. The left button uses the shared one. */
+export const CURSOR_CLICK_EFFECT_BUTTONS = ["right", "middle"] as const;
+export type CursorClickEffectButton = (typeof CURSOR_CLICK_EFFECT_BUTTONS)[number];
+
+/**
+ * Everything a press draws: the click effect and the cursor's bounce.
+ * A right or middle button can override all of it. To make another press setting
+ * per-button, add it here and to normalizeCursorClickEffectOverride, pass its shared
+ * value to resolveRenderClickEffect, and point its settings control at the edited button.
+ */
+export interface CursorClickEffectOverride {
+	effect: CursorClickEffectStyle;
+	color: string;
+	scale: number;
+	opacity: number;
+	durationMs: number;
+	/** Scale-on-click strength; 0 turns the bounce off. */
+	bounce: number;
+	bounceDurationMs: number;
+}
+
+export interface CursorPerButtonClickEffects {
+	/** Off: every button uses the shared effect. Saved overrides are kept for when it is turned back on. */
+	enabled: boolean;
+	/** A missing button copies the shared effect the first time it is edited. */
+	buttons: Partial<Record<CursorClickEffectButton, CursorClickEffectOverride>>;
+	/** Set when turning Advanced off paused per-button effects; turning Advanced on resumes them. */
+	restoreWithAdvanced?: boolean;
+}
+
+export const DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS: CursorPerButtonClickEffects = {
+	enabled: false,
+	buttons: {},
+};
+
+/** The settings used to draw one press. */
+export type ResolvedClickEffect = CursorClickEffectOverride;
+
+/** Recorded mouse button number (1 left, 2 right, 3 middle) to its per-button key. */
+export function getClickEffectButton(mouseButton: number): CursorClickEffectButton | null {
+	return mouseButton === 2 ? "right" : mouseButton === 3 ? "middle" : null;
+}
+
+export function resolveClickEffectForButton(
+	shared: ResolvedClickEffect,
+	perButton: CursorPerButtonClickEffects | undefined,
+	mouseButton: number,
+): ResolvedClickEffect {
+	const button = getClickEffectButton(mouseButton);
+	const override = perButton?.enabled && button ? perButton.buttons[button] : undefined;
+	return override ? { ...shared, ...override } : shared;
+}
+
+function normalizeRange(value: unknown, min: number, max: number, fallback: number) {
+	return typeof value === "number" && Number.isFinite(value)
+		? Math.min(max, Math.max(min, value))
+		: fallback;
+}
+
+/** Same ranges as the shared settings' sliders. */
+/**
+ * Whether right or middle clicks draw anything the shared settings don't: an effect,
+ * or a bounce of their own. Renderers that only support the shared settings must not be used then.
+ */
+export function hasCustomButtonClickEffects(
+	perButton: CursorPerButtonClickEffects | undefined,
+	shared: Pick<CursorClickEffectOverride, "bounce" | "bounceDurationMs">,
+): boolean {
+	if (!perButton?.enabled) return false;
+	return CURSOR_CLICK_EFFECT_BUTTONS.some((button) => {
+		const override = perButton.buttons[button];
+		return (
+			override !== undefined &&
+			(override.effect !== "none" ||
+				override.bounce !== shared.bounce ||
+				override.bounceDurationMs !== shared.bounceDurationMs)
+		);
+	});
+}
+
+export function normalizeCursorClickEffectOverride(
+	value: unknown,
+): CursorClickEffectOverride | undefined {
+	if (!value || typeof value !== "object") return undefined;
+	const raw = value as Partial<CursorClickEffectOverride>;
+	return {
+		effect: normalizeCursorClickEffectStyle(raw.effect),
+		color: normalizeCursorClickEffectColor(raw.color),
+		scale: normalizeRange(raw.scale, 0.5, 2, DEFAULT_CURSOR_CLICK_EFFECT_SCALE),
+		opacity: normalizeRange(raw.opacity, 0, 1, DEFAULT_CURSOR_CLICK_EFFECT_OPACITY),
+		durationMs: normalizeRange(
+			raw.durationMs,
+			120,
+			1200,
+			DEFAULT_CURSOR_CLICK_EFFECT_DURATION_MS,
+		),
+		bounce: normalizeRange(raw.bounce, 0, 5, DEFAULT_CURSOR_CLICK_BOUNCE),
+		bounceDurationMs: normalizeRange(
+			raw.bounceDurationMs,
+			60,
+			500,
+			DEFAULT_CURSOR_CLICK_BOUNCE_DURATION,
+		),
+	};
+}
+
+export function normalizeCursorPerButtonClickEffects(
+	value: unknown,
+	fallback: CursorPerButtonClickEffects = DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS,
+): CursorPerButtonClickEffects {
+	if (!value || typeof value !== "object") return fallback;
+	const raw = value as Partial<CursorPerButtonClickEffects>;
+	const buttons: CursorPerButtonClickEffects["buttons"] = {};
+	for (const button of CURSOR_CLICK_EFFECT_BUTTONS) {
+		const override = normalizeCursorClickEffectOverride(raw.buttons?.[button]);
+		if (override) buttons[button] = override;
+	}
+	return raw.restoreWithAdvanced === true && raw.enabled !== true
+		? { enabled: false, buttons, restoreWithAdvanced: true }
+		: { enabled: raw.enabled === true, buttons };
 }
 
 export type EditorEffectSection =
@@ -173,9 +307,11 @@ export interface WebcamOverlaySettings {
 export const DEFAULT_CURSOR_SIZE = 3.0;
 export const DEFAULT_CURSOR_SMOOTHING = 0.67;
 export const DEFAULT_CURSOR_MOTION_BLUR = 0.6;
-export const DEFAULT_CURSOR_CLICK_BOUNCE = 2.5;
+export const DEFAULT_CURSOR_CLICK_BOUNCE = 1.5;
 export const DEFAULT_CURSOR_CLICK_BOUNCE_DURATION = 230;
 export const DEFAULT_CURSOR_SWAY = 0.4;
+/** Full zoom scaling is 0% on the editor's inverse "Keep cursor size constant" slider. */
+export const DEFAULT_CURSOR_ZOOM_SCALING = 1;
 export const DEFAULT_ZOOM_SMOOTHNESS = 0.5;
 export const DEFAULT_ZOOM_MOTION_BLUR = 0.35;
 export interface ZoomMotionBlurTuning {
@@ -257,6 +393,8 @@ export interface ClipRegion {
 	 * left-trimming a sped-up clip moves the source in without moving the clip.
 	 */
 	sourceStartMs?: number;
+	/** Exact out-point when rounding playback duration would lose source time. */
+	sourceEndMs?: number;
 	/** Bounds of this recording within the shared media source. */
 	sourceMinMs?: number;
 	sourceMaxMs?: number;
@@ -272,7 +410,19 @@ export function getClipSourceStartMs(clip: ClipRegion): number {
 export function getClipSourceEndMs(clip: ClipRegion): number {
 	const displayDurationMs = Math.max(0, clip.endMs - clip.startMs);
 	const speed = Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
-	return Math.round(getClipSourceStartMs(clip) + displayDurationMs * speed);
+	const start = getClipSourceStartMs(clip);
+	// Trims and splits may copy a stale out-point. Only honor it if it still
+	// projects to this exact display duration.
+	const end = clip.sourceEndMs;
+	if (
+		end !== undefined &&
+		Number.isSafeInteger(end) &&
+		end > start &&
+		end <= (clip.sourceMaxMs ?? Infinity) &&
+		Math.max(1, Math.round((end - start) / speed)) === displayDurationMs
+	)
+		return end;
+	return Math.round(start + displayDurationMs * speed);
 }
 
 export function getTimelineDurationMs(clips: ClipRegion[], sourceDurationMs: number): number {
@@ -443,6 +593,8 @@ export function trimsToClips(trims: TrimRegion[], totalDurationMs: number): Clip
 }
 
 export type AnnotationType = "text" | "image" | "figure" | "blur";
+/** How a mask hides the source: a soft blur or coarse pixel blocks. */
+export type BlurMode = "blur" | "pixelate";
 export const BLUR_ANNOTATION_STRENGTH = 20;
 export const BASE_PREVIEW_WIDTH = 1920;
 export const BASE_PREVIEW_HEIGHT = 1080;
@@ -494,13 +646,16 @@ export function getDefaultCaptionFontFamily() {
 }
 
 export interface AnnotationRegion {
+	maskGroup?: import("./annotations/tracking").MaskGroup;
+	maskTrack?: import("./annotations/tracking").MaskTrack;
+	motion?: import("./annotationMotion").AnnotationMotion;
 	id: string;
 	startMs: number;
 	endMs: number;
 	type: AnnotationType;
-	content: string; // Legacy - still used for current type
-	textContent?: string; // Separate storage for text
-	imageContent?: string; // Separate storage for image data URL
+	content: string; // Active text or image payload
+	textContent?: string; // Inactive text draft
+	imageContent?: string; // Inactive image draft
 	position: AnnotationPosition;
 	size: AnnotationSize;
 	style: AnnotationTextStyle;
@@ -509,6 +664,8 @@ export interface AnnotationRegion {
 	figureData?: FigureData;
 	blurIntensity?: number;
 	blurColor?: string;
+	/** Defaults to `"blur"`. */
+	blurMode?: BlurMode;
 }
 
 export const DEFAULT_ANNOTATION_POSITION: AnnotationPosition = {
@@ -608,7 +765,16 @@ export function getAudioRegionEarliestStartMs(
 	return Math.max(0, region.startMs - (region.sourceStartMs ?? 0));
 }
 
+export interface CaptionVariant {
+	language: string;
+	text: string;
+	words?: CaptionCueWord[];
+}
+
 export interface CaptionCue {
+	/** Active text and words render normally. Inactive languages stay on the source cue. */
+	language?: string;
+	alternates?: CaptionVariant[];
 	id: string;
 	startMs: number;
 	endMs: number;
@@ -632,7 +798,46 @@ export type AutoCaptionStyle =
 	| "neon"
 	| "paper"
 	| "reveal"
-	| "serif";
+	| "serif"
+	| "hormozi"
+	| "beast"
+	| "hustle"
+	| "box"
+	| "softAi"
+	| "poppin"
+	| "aliAbdaal"
+	| "imanLuxury"
+	| "crimsonPop"
+	| "yellowBox"
+	| "karaokeBlue"
+	| "neonTube"
+	| "cyber"
+	| "podcast"
+	| "vox"
+	| "sunset"
+	| "aurora"
+	| "arcade"
+	| "doodle"
+	| "shorts"
+	| "hormoziBox"
+	| "aliPill"
+	| "karaokeBox"
+	| "typewriter"
+	| "wave"
+	| "slideIn"
+	| "dreamy"
+	| "stamp"
+	| "retro3d"
+	| "handwritten"
+	| "lowerThird"
+	| "headline"
+	| "shake"
+	| "classicBox"
+	| "cinema"
+	| "flip"
+	| "drop"
+	| "beatSync"
+	| "punch";
 
 export interface AutoCaptionSettings {
 	/** Legacy style IDs remain supported when reopening older projects. */

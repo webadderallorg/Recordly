@@ -134,7 +134,7 @@ export const SliderControl = memo(function SliderControl({
 					</span>
 				)}
 				<Slider.Track
-					className="min-w-0 flex-1"
+					className="settings-slider-track min-w-0 flex-1"
 					onPointerDownCapture={(event) => {
 						if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey)
 							return;

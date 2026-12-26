@@ -151,7 +151,7 @@ function getResolvedFocus(
 	return clampFocusToScale(projectZoomFocusToViewport(region, sourceCrop), zoomScale);
 }
 
-function getConnectedRegionPairs(regions: ZoomRegion[], options: DominantRegionOptions) {
+export function getConnectedRegionPairs(regions: ZoomRegion[], options: DominantRegionOptions) {
 	const sortedRegions = [...regions].sort((a, b) => a.startMs - b.startMs);
 	const pairs: ConnectedRegionPair[] = [];
 

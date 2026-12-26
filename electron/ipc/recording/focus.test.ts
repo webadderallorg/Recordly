@@ -5,7 +5,9 @@ const mocks = vi.hoisted(() => ({
 	show: vi.fn(),
 	hide: vi.fn(),
 	screenToDipRect: vi.fn(),
+	readAppSetting: vi.fn(),
 }));
+vi.mock("../../appSettingsStore", () => ({ readAppSetting: mocks.readAppSetting }));
 vi.mock("../../windows", () => ({
 	showRecordingFocus: mocks.show,
 	hideRecordingFocus: mocks.hide,
@@ -38,7 +40,7 @@ it("keeps a Windows surround visible during recording when the telemetry bounds 
 	mocks.windows.mockResolvedValue(bounds);
 	await recordingFocus.start(source);
 	expect(mocks.windows).toHaveBeenCalledWith(source);
-	expect(mocks.show).toHaveBeenCalledWith(bounds);
+	expect(mocks.show).toHaveBeenCalledWith(bounds, 38);
 });
 
 it("converts the fixed Windows surround as a single rectangle at a display edge", async () => {
@@ -55,5 +57,15 @@ it("converts the fixed Windows surround as a single rectangle at a display edge"
 	await recordingFocus.start(source);
 	expect(mocks.windows).not.toHaveBeenCalled();
 	expect(mocks.screenToDipRect).toHaveBeenCalledWith(null, rect);
-	expect(mocks.show).toHaveBeenCalledWith(rect);
+	expect(mocks.show).toHaveBeenCalledWith(rect, 38);
+});
+
+it.each([
+	[{ enabled: false, intensity: 25 }, 0],
+	[{ enabled: true, intensity: 25 }, 25],
+])("uses the saved dimming preference %j when recording starts", async (preference, intensity) => {
+	const area = { x: 100, y: 80, width: 800, height: 600 };
+	mocks.readAppSetting.mockReturnValue(preference);
+	await recordingFocus.start({ id: "area:1", name: "Area", area });
+	expect(mocks.show).toHaveBeenCalledWith(area, intensity);
 });

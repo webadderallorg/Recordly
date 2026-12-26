@@ -1,4 +1,9 @@
+import {
+	type DownloadedCommonsWallpaper,
+	normalizeDownloadedCommonsWallpapers,
+} from "@/lib/commonsWallpapers";
 import { DESKTOP_WALLPAPER } from "@/lib/desktopWallpaper";
+import { normalizeUnsplashWallpapers, type UnsplashWallpaper } from "@/lib/unsplashWallpapers";
 import { hasElectronAppSettings, loadAppSetting, saveAppSetting } from "../../lib/appSettings";
 import { normalizeCustomGradients } from "./customGradients";
 import { type ExportPreferences, normalizeExportPreferences } from "./exportPreferences";
@@ -8,7 +13,14 @@ import {
 	type ProjectEditorState,
 	stripPersistedDevMotionBlurSettings,
 } from "./projectPersistence";
-import { migrateLegacyBorderRadius } from "./projectPersistenceUtils";
+import {
+	clamp,
+	getDefaultBorderRadiusPercent,
+	isFiniteNumber,
+	isWindowsWindowRecording,
+	migrateLegacyBorderRadius,
+	WINDOWS_WINDOW_BORDER_RADIUS_PERCENT,
+} from "./projectPersistenceUtils";
 import {
 	type CaptureSourceKind,
 	DEFAULT_PADDING,
@@ -49,12 +61,14 @@ type PersistedEditorControls = Pick<
 	| "cursorMotionBlur"
 	| "cursorClickEffect"
 	| "cursorClickEffectColor"
+	| "cursorPerButtonClickEffects"
 	| "cursorClickEffectScale"
 	| "cursorClickEffectOpacity"
 	| "cursorClickEffectDurationMs"
 	| "cursorClickBounce"
 	| "cursorClickBounceDuration"
 	| "cursorSway"
+	| "cursorZoomScaling"
 	| "cursorIdleHide"
 	| "borderRadius"
 	| "padding"
@@ -93,11 +107,16 @@ export interface EditorPreferences
 	screenPadding: Padding;
 	/** Last padding used for window recordings. */
 	windowPadding: Padding;
+	/** Last corner radius used for Windows window recordings. */
+	windowBorderRadius: number;
 	autoApplyFreshRecordingAutoZooms: boolean;
 	borderRadiusUnit: "percent";
 	customAspectWidth: string;
 	customAspectHeight: string;
 	customWallpapers: string[];
+	downloadedCommonsWallpapers: DownloadedCommonsWallpaper[];
+	unsplashWallpapers: UnsplashWallpaper[];
+	favoriteWallpaperKeys: string[];
 	customGradients: string[];
 	customColors: string[];
 	whisperExecutablePath: string | null;
@@ -141,23 +160,29 @@ export const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
 	cursorMotionBlur: DEFAULT_EDITOR_CONTROLS.cursorMotionBlur,
 	cursorClickEffect: DEFAULT_EDITOR_CONTROLS.cursorClickEffect,
 	cursorClickEffectColor: DEFAULT_EDITOR_CONTROLS.cursorClickEffectColor,
+	cursorPerButtonClickEffects: DEFAULT_EDITOR_CONTROLS.cursorPerButtonClickEffects,
 	cursorClickEffectScale: DEFAULT_EDITOR_CONTROLS.cursorClickEffectScale,
 	cursorClickEffectOpacity: DEFAULT_EDITOR_CONTROLS.cursorClickEffectOpacity,
 	cursorClickEffectDurationMs: DEFAULT_EDITOR_CONTROLS.cursorClickEffectDurationMs,
 	cursorClickBounce: DEFAULT_EDITOR_CONTROLS.cursorClickBounce,
 	cursorClickBounceDuration: DEFAULT_EDITOR_CONTROLS.cursorClickBounceDuration,
 	cursorSway: DEFAULT_EDITOR_CONTROLS.cursorSway,
+	cursorZoomScaling: DEFAULT_EDITOR_CONTROLS.cursorZoomScaling,
 	cursorIdleHide: DEFAULT_EDITOR_CONTROLS.cursorIdleHide,
 	borderRadius: DEFAULT_EDITOR_CONTROLS.borderRadius,
 	borderRadiusUnit: "percent",
 	screenPadding: { ...DEFAULT_PADDING },
 	windowPadding: { ...DEFAULT_WINDOW_PADDING },
+	windowBorderRadius: WINDOWS_WINDOW_BORDER_RADIUS_PERCENT,
 	webcam: DEFAULT_EDITOR_CONTROLS.webcam,
 	aspectRatio: DEFAULT_EDITOR_CONTROLS.aspectRatio,
 	...normalizeExportPreferences({}),
 	customAspectWidth: "16",
 	customAspectHeight: "9",
 	customWallpapers: [],
+	downloadedCommonsWallpapers: [],
+	unsplashWallpapers: [],
+	favoriteWallpaperKeys: [],
 	customGradients: [],
 	customColors: [],
 	whisperExecutablePath: null,
@@ -243,6 +268,7 @@ export function getDefaultEditorPresetSnapshot(
 	return normalizeEditorPresetSnapshot({
 		...DEFAULT_EDITOR_PREFERENCES,
 		padding: getDefaultPaddingForCaptureSource(captureSourceKind),
+		borderRadius: getDefaultBorderRadiusPercent(undefined, captureSourceKind),
 		wallpaper,
 		webcam: undefined,
 	});
@@ -353,6 +379,8 @@ function normalizeEditorControls(
 		cursorClickEffect: sanitizedRaw.cursorClickEffect ?? fallback.cursorClickEffect,
 		cursorClickEffectColor:
 			sanitizedRaw.cursorClickEffectColor ?? fallback.cursorClickEffectColor,
+		cursorPerButtonClickEffects:
+			sanitizedRaw.cursorPerButtonClickEffects ?? fallback.cursorPerButtonClickEffects,
 		cursorClickEffectScale:
 			sanitizedRaw.cursorClickEffectScale ?? fallback.cursorClickEffectScale,
 		cursorClickEffectOpacity:
@@ -363,6 +391,7 @@ function normalizeEditorControls(
 		cursorClickBounceDuration:
 			sanitizedRaw.cursorClickBounceDuration ?? fallback.cursorClickBounceDuration,
 		cursorSway: sanitizedRaw.cursorSway ?? fallback.cursorSway,
+		cursorZoomScaling: sanitizedRaw.cursorZoomScaling ?? fallback.cursorZoomScaling,
 		cursorIdleHide: sanitizedRaw.cursorIdleHide ?? fallback.cursorIdleHide,
 		borderRadius: sanitizedRaw.borderRadius ?? fallback.borderRadius,
 		padding: sanitizedRaw.padding ?? fallback.padding,
@@ -402,12 +431,14 @@ function normalizeEditorControls(
 		cursorMotionBlur: normalized.cursorMotionBlur,
 		cursorClickEffect: normalized.cursorClickEffect,
 		cursorClickEffectColor: normalized.cursorClickEffectColor,
+		cursorPerButtonClickEffects: normalized.cursorPerButtonClickEffects,
 		cursorClickEffectScale: normalized.cursorClickEffectScale,
 		cursorClickEffectOpacity: normalized.cursorClickEffectOpacity,
 		cursorClickEffectDurationMs: normalized.cursorClickEffectDurationMs,
 		cursorClickBounce: normalized.cursorClickBounce,
 		cursorClickBounceDuration: normalized.cursorClickBounceDuration,
 		cursorSway: normalized.cursorSway,
+		cursorZoomScaling: normalized.cursorZoomScaling,
 		cursorIdleHide: normalized.cursorIdleHide,
 		borderRadius: normalized.borderRadius,
 		padding: normalized.padding,
@@ -441,8 +472,21 @@ export function normalizeEditorPreferences(
 		padding: fallback.screenPadding,
 	});
 
+	// Keep a customized shared radius from older profiles. They also persisted the
+	// old default, so a saved 1% by itself still adopts the new window default.
+	const inheritedWindowBorderRadius =
+		isWindowsWindowRecording("window") &&
+		isFiniteNumber(raw.borderRadius) &&
+		normalizedControls.borderRadius !== getDefaultBorderRadiusPercent()
+			? normalizedControls.borderRadius
+			: fallback.windowBorderRadius;
+	const windowBorderRadius = isFiniteNumber(raw.windowBorderRadius)
+		? clamp(raw.windowBorderRadius, 0, 50)
+		: inheritedWindowBorderRadius;
+
 	return {
 		...normalizedControls,
+		windowBorderRadius,
 		screenPadding: normalizePadding(raw.screenPadding, fallback.screenPadding),
 		windowPadding: normalizePadding(raw.windowPadding, fallback.windowPadding),
 		...normalizeExportPreferences({ ...fallback, ...raw }),
@@ -458,6 +502,16 @@ export function normalizeEditorPreferences(
 		customWallpapers: normalizeCustomWallpapers(
 			raw.customWallpapers,
 			fallback.customWallpapers,
+		),
+		downloadedCommonsWallpapers: normalizeDownloadedCommonsWallpapers(
+			raw.downloadedCommonsWallpapers ?? fallback.downloadedCommonsWallpapers,
+		),
+		unsplashWallpapers: normalizeUnsplashWallpapers(
+			raw.unsplashWallpapers ?? fallback.unsplashWallpapers,
+		),
+		favoriteWallpaperKeys: normalizeCustomWallpapers(
+			raw.favoriteWallpaperKeys,
+			fallback.favoriteWallpaperKeys,
 		),
 		customGradients: normalizeCustomGradients(raw.customGradients ?? fallback.customGradients),
 		customColors: normalizeCustomColors(raw.customColors ?? fallback.customColors),
@@ -500,6 +554,7 @@ export function loadEditorPreferences(): EditorPreferences {
 		shadowIntensity,
 		backgroundBlur,
 		borderRadius,
+		windowBorderRadius,
 		screenPadding,
 		windowPadding,
 		customWallpapers,
@@ -514,6 +569,7 @@ export function loadEditorPreferences(): EditorPreferences {
 		shadowIntensity,
 		backgroundBlur,
 		borderRadius,
+		windowBorderRadius,
 		screenPadding,
 		windowPadding,
 		customWallpapers,

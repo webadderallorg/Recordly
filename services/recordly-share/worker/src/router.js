@@ -51,7 +51,7 @@ import {
 	handleUploadThumbnail,
 } from "./uploads.js";
 
-export async function handleRequest(request, env) {
+export async function handleRequest(request, env, ctx) {
 	const url = new URL(request.url);
 	const path = url.pathname;
 	// Never let a stale hosted configuration fall back to single-owner access.
@@ -71,6 +71,20 @@ export async function handleRequest(request, env) {
 		env.ASSETS
 	)
 		return env.ASSETS.fetch(request);
+
+	// The connector never inherits bearer or cookie access from /api.
+	if (path === "/mcp" || path.startsWith("/oauth/") || path.startsWith("/.well-known/oauth-")) {
+		if (
+			!env.MCP_ORIGIN ||
+			!env.OAUTH_KV ||
+			!env.OWNER_USER_ID ||
+			url.protocol !== "https:" ||
+			env.MCP_ORIGIN !== url.origin
+		)
+			return errorResponse("Not found", 404);
+		const { handleCloudMcp } = await import("./cloudMcp.js");
+		return handleCloudMcp(request, env, ctx);
+	}
 
 	await ensureSchema(env);
 

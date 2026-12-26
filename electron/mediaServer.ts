@@ -13,7 +13,7 @@ import {
 	previewFileSystemCode,
 } from "../src/shared/previewDiagnostics";
 import { resolveHttpByteRange } from "./httpByteRange";
-import { approvedLocalReadPaths } from "./ipc/state";
+import { canServeMedia, hasMediaGrant } from "./ipc/preview-proxy/approval";
 import { probePreviewFile } from "./mediaPreviewProbe";
 import { getMediaContentType } from "./mediaTypes";
 import { getPackagedRendererBaseUrl } from "./rendererServer";
@@ -79,7 +79,7 @@ let mediaServerBaseUrl: string | null = null;
 let mediaServerStartPromise: Promise<string> | null = null;
 
 export function isAllowedMediaPath(realPath: string): boolean {
-	return approvedLocalReadPaths.has(realPath);
+	return hasMediaGrant(realPath);
 }
 
 async function handleMediaRequest(
@@ -149,7 +149,7 @@ async function handleMediaRequest(
 			pathError = error;
 			return null;
 		});
-		if (!resolvedPath || !isAllowedMediaPath(resolvedPath)) {
+		if (!resolvedPath || !(await canServeMedia(resolvedPath))) {
 			note(resolvedPath ? "path-not-approved" : "path-resolution-failed", {
 				status: 403,
 				fileSystemCode: resolvedPath ? undefined : previewFileSystemCode(pathError),

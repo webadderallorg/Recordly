@@ -5,6 +5,7 @@ import { SpeakerHigh, SpeakerX } from "@/components/ui/icons";
 import { useScopedT } from "@/contexts/I18nContext";
 
 const FADE_IN_MS = 2000;
+const WELCOME_VOLUME = 0.5;
 
 export function OnboardingSoundtrack() {
 	const t = useScopedT("onboarding");
@@ -26,8 +27,9 @@ export function OnboardingSoundtrack() {
 		const fadeIn = () => {
 			const start = performance.now();
 			fadeTimer = setInterval(() => {
-				audio.volume = Math.min(1, (performance.now() - start) / FADE_IN_MS);
-				if (audio.volume === 1) clearInterval(fadeTimer);
+				audio.volume =
+					WELCOME_VOLUME * Math.min(1, (performance.now() - start) / FADE_IN_MS);
+				if (audio.volume === WELCOME_VOLUME) clearInterval(fadeTimer);
 			}, 16);
 		};
 		const finish = () => {

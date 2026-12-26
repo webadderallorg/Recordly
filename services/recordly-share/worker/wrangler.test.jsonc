@@ -4,11 +4,12 @@
 	"name": "recordly-share-test",
 	"main": "src/index.js",
 	"compatibility_date": "2024-11-01",
-	"compatibility_flags": ["service_binding_extra_handlers"],
+	"compatibility_flags": ["service_binding_extra_handlers", "global_fetch_strictly_public", "cache_option_enabled"],
 	"assets": {
 		"directory": "./web/dist",
 		"binding": "ASSETS"
 	},
+	"kv_namespaces": [{"binding":"OAUTH_KV","id":"test-oauth"}],
 	"d1_databases": [
 		{
 			"binding": "DB",

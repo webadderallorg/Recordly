@@ -1,4 +1,4 @@
-import { DESKTOP_WALLPAPER, getDesktopWallpaperPath } from "./desktopWallpaper";
+import { DESKTOP_WALLPAPER, getDesktopWallpaperPath } from "./desktopWallpaper.ts";
 
 export interface BuiltInWallpaper {
 	id: string;

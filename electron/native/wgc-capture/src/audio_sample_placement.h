@@ -3,6 +3,49 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <vector>
+
+struct AudioSamplePlacement {
+    int64_t originQpcHns;
+    uint64_t silenceFrames = 0;
+    uint32_t trimFrames = 0;
+    bool rejectedTimestamp = false;
+};
+
+// A contiguous device stream can run slightly slower than QPC. Bridge its
+// occasional one-frame correction without punching a zero into the waveform.
+class AudioClockBridge {
+public:
+    explicit AudioClockBridge(uint16_t channels) : lastFrame_(channels) {}
+
+    const int16_t* interpolate(uint64_t missingFrames, uint64_t devicePosition,
+                              int64_t pausedHns, bool discontinuity, const int16_t* firstFrame) {
+        if (missingFrames != 1 || !continuous(devicePosition, pausedHns, discontinuity)) return nullptr;
+        for (size_t i = 0; i < lastFrame_.size(); ++i) {
+            lastFrame_[i] = static_cast<int16_t>((lastFrame_[i] + firstFrame[i]) / 2);
+        }
+        return lastFrame_.data();
+    }
+
+    void remember(uint64_t devicePosition, uint32_t frames, int64_t pausedHns,
+                  const int16_t* samples) {
+        valid_ = samples && frames > 0;
+        if (!valid_) return;
+        nextPosition_ = devicePosition + frames;
+        pausedHns_ = pausedHns;
+        std::copy_n(samples + (frames - 1) * lastFrame_.size(), lastFrame_.size(), lastFrame_.begin());
+    }
+
+    bool continuous(uint64_t position, int64_t pausedHns, bool discontinuity) const {
+        return valid_ && !discontinuity && position == nextPosition_ && pausedHns == pausedHns_;
+    }
+
+private:
+    std::vector<int16_t> lastFrame_;
+    uint64_t nextPosition_ = 0;
+    int64_t pausedHns_ = 0;
+    bool valid_ = false;
+};
 
 inline bool shouldFadeAfterAudioGap(uint64_t gapFrames, uint32_t sampleRate) {
     if (sampleRate == 0) return false;
@@ -14,13 +57,6 @@ inline bool shouldFadeAfterAudioGap(uint64_t gapFrames, uint32_t sampleRate) {
     return gapFrames >= minimumFadeGapFrames;
 }
 
-struct AudioSamplePlacement {
-    int64_t originQpcHns;
-    uint64_t silenceFrames = 0;
-    uint32_t trimFrames = 0;
-    bool rejectedTimestamp = false;
-};
-
 // Place source PCM on the capture clock without accumulating per-packet rounding
 // error. Invalid timestamps retain contiguous PCM until a reliable clock arrives.
 inline AudioSamplePlacement planAudioSamplePlacement(
@@ -30,7 +66,8 @@ inline AudioSamplePlacement planAudioSamplePlacement(
     uint64_t writtenFrames,
     uint32_t packetFrames,
     uint32_t sampleRate,
-    bool reliableTimestamp
+    bool reliableTimestamp,
+    bool continuousMicrophone = false
 ) {
     AudioSamplePlacement placement{originQpcHns};
     if (!reliableTimestamp || packetFrames == 0 || sampleRate == 0) return placement;
@@ -77,21 +114,20 @@ inline AudioSamplePlacement planAudioSamplePlacement(
     }
     const uint64_t expectedStartFrame = seconds * sampleRate + remainderFrames;
     const uint64_t maximumCorrectionFrames = static_cast<uint64_t>(sampleRate) * maximumGapSeconds;
-    if (expectedStartFrame > writtenFrames) {
-        const uint64_t missingFrames = expectedStartFrame - writtenFrames;
-        if (missingFrames > maximumCorrectionFrames) {
-            placement.rejectedTimestamp = true;
-            return placement;
-        }
-        placement.silenceFrames = missingFrames;
-    } else {
-        // A device clock reset must not discard all subsequent microphone PCM.
-        if (writtenFrames - expectedStartFrame > maximumCorrectionFrames) {
-            placement.rejectedTimestamp = true;
-            return placement;
-        }
-        placement.trimFrames = static_cast<uint32_t>((std::min)(
-            writtenFrames - expectedStartFrame, static_cast<uint64_t>(packetFrames)));
+    const bool ahead = expectedStartFrame > writtenFrames;
+    uint64_t error = ahead ? expectedStartFrame - writtenFrames : writtenFrames - expectedStartFrame;
+    if (error > maximumCorrectionFrames) {
+        placement.rejectedTimestamp = true;
+        return placement;
     }
+
+    // Device positions agree, but QPC can jitter. Accept 1 ms of phase error,
+    // then slew by one frame per packet so the interpolator can bridge drift.
+    // Use the full clock delta before capping trims, even on sub-ms packets.
+    if (continuousMicrophone && error * 1000 < static_cast<uint64_t>(sampleRate) * 5) {
+        error = error > sampleRate / 1000 ? 1 : 0;
+    }
+    if (ahead) placement.silenceFrames = error;
+    else placement.trimFrames = static_cast<uint32_t>((std::min)(error, static_cast<uint64_t>(packetFrames)));
     return placement;
 }

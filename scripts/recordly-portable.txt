@@ -1,0 +1,3 @@
+This file marks an unpacked Recordly ZIP.
+Settings, recordings, cache, and logs stay in the data folder beside Recordly.exe.
+An installed copy does not include this file and keeps using the normal Windows app folder.

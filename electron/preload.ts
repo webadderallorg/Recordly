@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+import type { PreviewProxyProfile } from "../src/lib/preview-proxy/profile";
 import type { CaptionModelDownloadProgress, CaptionModelId } from "../src/shared/captionModels";
 import type { CloudBillingInput } from "../src/types/cloudBilling";
 import type { HudOverlayRegion } from "./hudOverlayBounds";
@@ -55,6 +56,7 @@ type NativeStaticLayoutChunkMetric = {
 		| "cuda-scale-cpu-pad"
 		| "cuda-static-composite"
 		| "nvidia-cuda-compositor"
+		| "macos-metal-compositor"
 		| "windows-d3d11-compositor";
 	elapsedMs: number;
 	outputBytes: number;
@@ -189,7 +191,12 @@ function settleNativeVideoExportPendingRequests(
 	}
 }
 
+let agentReady = false;
 contextBridge.exposeInMainWorld("electronAPI", {
+	metalExportEnabled:
+		process.platform === "darwin" &&
+		process.arch === "arm64" &&
+		process.env.RECORDLY_METAL_EXPORT !== "0",
 	setAppLocale: (locale: string) => ipcRenderer.invoke("set-app-locale", locale),
 	optimizeGif: (requestId: string, data: ArrayBuffer) =>
 		ipcRenderer.invoke("optimize-gif", requestId, data),
@@ -199,7 +206,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	authStorageAvailable: () => ipcRenderer.invoke("auth-storage:available"),
 	authStorageMigrate: (items: Record<string, string>) =>
 		ipcRenderer.invoke("auth-storage:migrate", items),
-	authStorageGetItem: (key: string) => ipcRenderer.invoke("auth-storage:get", key),
+	authStorageGetItem: (key: string, forSignIn?: boolean) =>
+		ipcRenderer.invoke("auth-storage:get", key, forSignIn),
 	authStorageSetItem: (key: string, value: string) =>
 		ipcRenderer.invoke("auth-storage:set", key, value),
 	authStorageRemoveItem: (key: string) => ipcRenderer.invoke("auth-storage:remove", key),
@@ -345,6 +353,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			anchorY: number;
 			aspectRatio: number;
 		}>;
+		metalFrames?: Float32Array;
+		metalClicks?: string;
+		metalWallpaper?: string;
+		metalShadow?: string;
+		metalShadowPadding?: number;
 		zoomTelemetry?: Array<{ timeMs: number; scale: number; x: number; y: number }>;
 		timelineSegments?: Array<{
 			sourceStartMs: number;
@@ -560,7 +573,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		return await ipcRenderer.invoke("get-sources", opts);
 	},
 	showRecordingPermissions: () => invokeWithDiagnostics("show-recording-permissions"),
-	showRecordingHud: () => invokeWithDiagnostics("show-recording-hud"),
+	showRecordingHud: (options?: { hideEditor?: boolean }) =>
+		invokeWithDiagnostics("show-recording-hud", options),
 	showOnboardingWindow: (options?: { preview?: boolean }) =>
 		invokeWithDiagnostics("show-onboarding-window", options),
 	...(process.platform === "darwin" || process.platform === "win32"
@@ -733,12 +747,28 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	},
 	beginWindowsRecordingCursorCapture: () =>
 		ipcRenderer.invoke("begin-windows-recording-cursor-capture"),
-	setRecordingState: (recording: boolean, startedAtMs?: number) => {
-		return ipcRenderer.invoke("set-recording-state", recording, startedAtMs);
+	canTrackPortalFrame: (frame: { width: number; height: number }) =>
+		ipcRenderer.invoke("can-track-portal-frame", frame),
+	setRecordingState: (
+		recording: boolean,
+		startedAtMs?: number,
+		portalFrame?: { width: number; height: number },
+		screenStreamId?: string,
+	) => {
+		return ipcRenderer.invoke(
+			"set-recording-state",
+			recording,
+			startedAtMs,
+			portalFrame,
+			screenStreamId,
+		);
 	},
 	setCursorScale: (scale: number) => {
 		return ipcRenderer.invoke("set-cursor-scale", scale);
 	},
+	scanMaskRegions: (request: import("./ipc/register/visionMasks").ScanRequest) =>
+		ipcRenderer.invoke("scan-mask-regions", request),
+	cancelMaskTracking: () => ipcRenderer.invoke("cancel-mask-tracking"),
 	getCursorTelemetry: (videoPath?: string) => {
 		return ipcRenderer.invoke("get-cursor-telemetry", videoPath);
 	},
@@ -851,6 +881,16 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	importWallpaperVideo: (file: File) => {
 		return ipcRenderer.invoke("import-wallpaper-video", webUtils.getPathForFile(file));
 	},
+	searchUnsplashWallpapers: (query: string | undefined, token: string, feed?: boolean) => {
+		return ipcRenderer.invoke("search-unsplash-wallpapers", query, token, feed);
+	},
+	trackUnsplashWallpaper: (downloadLocation: string) => {
+		return ipcRenderer.invoke("track-unsplash-wallpaper", downloadLocation);
+	},
+	saveUnsplashWallpaperCopy: (imageUrl: string, downloadLocation: string) =>
+		ipcRenderer.invoke("save-unsplash-wallpaper-copy", imageUrl, downloadLocation),
+	findUnsplashWallpaperCopy: (imageUrl: string) =>
+		ipcRenderer.invoke("find-unsplash-wallpaper-copy", imageUrl),
 	openVideoFilePicker: (options?: {
 		includeProjects?: boolean;
 		preserveProjectPath?: boolean;
@@ -950,6 +990,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	}) => {
 		return invokeWithDiagnostics("generate-auto-captions", options);
 	},
+	prepareCheckpointMedia: (media: RecordingSessionData) =>
+		ipcRenderer.invoke("prepare-checkpoint-media", media),
+	commitCheckpointMedia: (token: string) =>
+		ipcRenderer.sendSync("commit-checkpoint-media", token) === true,
 	setCurrentVideoPath: (
 		path: string,
 		options?: {
@@ -968,7 +1012,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			hideOverlayCursorByDefault?: boolean;
 			captureSourceKind?: "screen" | "window";
 		},
-		options?: { preserveProjectPath?: boolean },
+		options?: { preserveProjectPath?: boolean; supplemental?: boolean },
 	) => {
 		return ipcRenderer.invoke("set-current-recording-session", session, options);
 	},
@@ -1018,6 +1062,21 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			{ success: true; url: string } | { success: false }
 		>;
 	},
+	openPreviewProxy: (sourcePath: string, regenerate?: boolean, profile?: PreviewProxyProfile) =>
+		ipcRenderer.invoke("open-preview-proxy", sourcePath, regenerate, profile),
+	writePreviewProxy: (id: string, position: number, chunk: Uint8Array) =>
+		ipcRenderer.invoke("write-preview-proxy", id, position, chunk),
+	onPreviewProxyInvalidated: (callback: (id: string) => void) => {
+		const listener = (_event: Electron.IpcRendererEvent, id: string) => callback(id);
+		ipcRenderer.on("preview-proxy-invalidated", listener);
+		return () => ipcRenderer.removeListener("preview-proxy-invalidated", listener);
+	},
+	releasePreviewProxy: (id: string) => ipcRenderer.invoke("release-preview-proxy", id),
+	finishPreviewProxy: (id: string, keep: boolean) =>
+		ipcRenderer.invoke("finish-preview-proxy", id, keep),
+	transcodeNativePreviewProxy: (id: string) =>
+		ipcRenderer.invoke("transcode-native-preview-proxy", id),
+	getPreviewProxyProgress: (id: string) => ipcRenderer.invoke("progress-preview-proxy", id),
 	inspectMediaPreview: (previewUrl: string) =>
 		ipcRenderer.invoke("inspect-media-preview", previewUrl),
 	saveProjectFile: (
@@ -1070,8 +1129,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	listProjectFiles: () => {
 		return invokeWithDiagnostics("list-project-files");
 	},
-	openProjectFileAtPath: (filePath: string) => {
-		return invokeWithDiagnostics("open-project-file-at-path", filePath);
+	openProjectFileAtPath: (filePath: string, source?: "agent") => {
+		return invokeWithDiagnostics("open-project-file-at-path", filePath, source);
 	},
 	relinkProjectRecording: (filePath: string) => {
 		return invokeWithDiagnostics("relink-project-recording", filePath);
@@ -1102,6 +1161,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getUpdateStatusSummary: () => {
 		return ipcRenderer.invoke("get-update-status-summary");
 	},
+	isOfficialRelease: () => ipcRenderer.invoke("is-official-release"),
 	getExperimentalUpdatesEnabled: () => {
 		return ipcRenderer.invoke("get-experimental-updates-enabled");
 	},
@@ -1175,6 +1235,41 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.on("update-ready-toast", listener);
 		return () => ipcRenderer.removeListener("update-ready-toast", listener);
 	},
+	agentCheckpoint: (request: import("../src/shared/editorAgent").CheckpointRequest) =>
+		ipcRenderer.invoke("agent-checkpoint", request),
+	detectAgents: () => ipcRenderer.invoke("detect-agents"),
+	agentSettings: (action?: import("../src/shared/editorAgent").AgentAction) =>
+		ipcRenderer.invoke("agent-settings", action),
+	agentCaptureReceipt: (receipt: { recordingId: string; fileName: string }) =>
+		ipcRenderer.send("agent-capture-receipt", receipt),
+	onAgentRequest: (callback: import("../src/shared/editorAgent").EditorListener) => {
+		const listener = async (
+			_event: Electron.IpcRendererEvent,
+			id: string,
+			request: import("../src/shared/editorAgent").EditorRequest,
+		) => {
+			let active = true;
+			const cancel = (_event: Electron.IpcRendererEvent, cancelledId: string) => {
+				if (cancelledId === id) active = false;
+			};
+			ipcRenderer.on("agent-request-cancelled", cancel);
+			try {
+				const result = await callback(request, () => active).catch(() => ({
+					error: "Editor operation failed",
+				}));
+				if (active) await ipcRenderer.invoke("agent-response", id, result);
+			} finally {
+				ipcRenderer.removeListener("agent-request-cancelled", cancel);
+			}
+		};
+		ipcRenderer.on("agent-request", listener);
+		if (!agentReady) {
+			agentReady = true;
+			ipcRenderer.send("agent-ready");
+		}
+		return () => ipcRenderer.removeListener("agent-request", listener);
+	},
+
 	onMenuLoadProject: (callback: () => void) => {
 		const listener = () => callback();
 		ipcRenderer.on("menu-load-project", listener);
@@ -1257,6 +1352,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		shareCode?: string;
 		cursor?: string;
 	}) => invokeWithDiagnostics("cloud-share-manage", input),
+	desktopLicense: (input: import("../src/types/desktopLicense").LicenseInput) =>
+		ipcRenderer.invoke("desktop-license", input),
 	cloudBilling: (input: CloudBillingInput) => invokeWithDiagnostics("cloud-billing", input),
 	cloudBillingCancel: () => ipcRenderer.invoke("cloud-billing-cancel"),
 	cloudShareUpdateToken: (input: { uploadId: string; token: string }) =>
@@ -1309,8 +1406,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			? { success: true as const, found: result.found, value: result.value ?? null }
 			: { success: false as const, value: null };
 	},
-	setAppSetting: (key: string, value: unknown) => {
-		const result = ipcRenderer.sendSync("app-settings:set", key, value) as {
+	setAppSetting: (key: string, value: unknown, expected?: { found: boolean; value: unknown }) => {
+		const result = ipcRenderer.sendSync("app-settings:set", key, value, expected) as {
 			success?: boolean;
 		};
 		return result?.success === true;

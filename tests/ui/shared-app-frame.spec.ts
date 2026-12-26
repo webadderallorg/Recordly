@@ -93,6 +93,7 @@ for (const width of [1440, 800]) {
 			0,
 		);
 		await expect(home).toBeVisible();
+		await home.getByRole("button", { name: "Search projects", exact: true }).click();
 		await home
 			.getByRole("textbox", { name: "Search projects", exact: true })
 			.fill("no matching projects");

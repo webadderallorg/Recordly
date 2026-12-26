@@ -93,7 +93,21 @@
 		"skipForward": "Vorwärts springen",
 		"muteUnmute": "Stummschalten/Stummschaltung aufheben",
 		"volume": "Vorschaulautstärke",
-		"seek": "Wiedergabeposition"
+		"seek": "Wiedergabeposition",
+		"proxy": {
+			"label": "Proxy",
+			"source": "Original",
+			"mainSource": "Hauptvideo",
+			"fast": "Schnell",
+			"quality": "Proxy-Qualität",
+			"regenerate": "Proxy neu erstellen",
+			"sourceUnavailable": "Proxy nicht verfügbar",
+			"cancel": "Proxy-Erstellung abbrechen",
+			"original": "Originalvideos verwenden",
+			"use": "Vorschau-Proxys verwenden",
+			"prepare": "Vorschau-Proxys vorbereiten",
+			"unavailable": "Proxy nicht verfügbar; Originalvideos werden verwendet."
+		}
 	},
 	"annotations": {
 		"settings": "Einstellungen für Anmerkungen",
@@ -130,6 +144,10 @@
 		"imageUploadSuccess": "Bild erfolgreich hochgeladen!",
 		"imageUploadError": "Bitte lade eine JPG-, PNG-, GIF- oder WebP-Bilddatei hoch.",
 		"blurStrength": "Unschärfestärke: {{strength}}",
+		"maskStyle": "Maskenstil",
+		"maskBlur": "Weichzeichnen",
+		"maskPixelate": "Verpixeln",
+		"pixelSize": "Pixelgröße: {{strength}}",
 		"solidColor": "Einfarbig (Zensur)",
 		"borderRadius": "Randradius",
 		"imageUploadErrorDescription": "Wähle eine JPG-, PNG-, GIF- oder WebP-Bilddatei.",

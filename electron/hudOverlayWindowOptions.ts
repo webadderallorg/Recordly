@@ -20,6 +20,18 @@ export function getHudOverlayTaskbarOptions(platform: NodeJS.Platform): HudOverl
 	};
 }
 
+export function supportsResizableHudOverlay(
+	platform: NodeJS.Platform,
+	env: NodeJS.ProcessEnv,
+	ozonePlatform?: string,
+): boolean {
+	// Tiling compositors may use the fixed size to float the HUD automatically.
+	if (platform !== "linux" || env.RECORDLY_WAYLAND_RESIZABLE_HUD !== "1") return false;
+	// An explicit backend wins even when X11 uses --display instead of DISPLAY.
+	if (ozonePlatform && ozonePlatform !== "auto") return ozonePlatform === "wayland";
+	return isLikelyLinuxWaylandSession(env);
+}
+
 export function supportsX11HudWindowDrag(
 	platform: NodeJS.Platform,
 	env: NodeJS.ProcessEnv,

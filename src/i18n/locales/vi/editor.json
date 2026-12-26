@@ -93,7 +93,21 @@
 		"skipForward": "Tiến lên",
 		"muteUnmute": "Tắt/Bật tiếng",
 		"volume": "Âm lượng xem trước",
-		"seek": "Vị trí phát"
+		"seek": "Vị trí phát",
+		"proxy": {
+			"label": "Proxy",
+			"source": "Bản gốc",
+			"mainSource": "Video chính",
+			"fast": "Nhanh",
+			"quality": "Chất lượng proxy",
+			"regenerate": "Tạo lại proxy",
+			"sourceUnavailable": "Không có proxy",
+			"cancel": "Huỷ chuẩn bị proxy",
+			"original": "Dùng video gốc",
+			"use": "Dùng proxy xem trước",
+			"prepare": "Chuẩn bị proxy xem trước",
+			"unavailable": "Không có proxy; đang dùng video gốc."
+		}
 	},
 	"annotations": {
 		"settings": "Cài đặt chú thích",
@@ -130,6 +144,10 @@
 		"imageUploadSuccess": "Đã tải ảnh lên thành công!",
 		"imageUploadError": "Vui lòng tải lên tệp ảnh JPG, PNG, GIF hoặc WebP.",
 		"blurStrength": "Độ mờ: {{strength}}",
+		"maskStyle": "Kiểu che",
+		"maskBlur": "Làm mờ",
+		"maskPixelate": "Làm nhòe điểm ảnh",
+		"pixelSize": "Kích thước điểm ảnh: {{strength}}",
 		"solidColor": "Màu đặc (che nội dung)",
 		"borderRadius": "Bo góc",
 		"imageUploadErrorDescription": "Chọn tệp ảnh JPG, PNG, GIF hoặc WebP.",

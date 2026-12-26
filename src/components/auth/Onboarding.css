@@ -149,6 +149,7 @@
 		position: absolute;
 		inset: 12px 4px;
 		border-radius: 9999px;
+		corner-shape: round;
 		background: var(--accent);
 		content: "";
 	}
@@ -491,6 +492,12 @@
 		/* Keep the same footer height when Upgrade moves Skip to the right. */
 		min-height: 92px;
 		align-content: flex-end;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.onboarding-blob {
+		animation: none;
 	}
 }
 

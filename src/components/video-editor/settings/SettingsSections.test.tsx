@@ -7,8 +7,10 @@ import {
 	type ReactElement,
 	type ReactNode,
 } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Button } from "@/components/ui/button";
+import * as choicesModule from "@/components/ui/choice-group";
 import { ChoiceGroup } from "@/components/ui/choice-group";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -22,11 +24,13 @@ import {
 	type WebcamOverlaySettings,
 } from "../types";
 import { WebcamCropControl } from "../WebcamCropControl";
+import { BackgroundSettings } from "./BackgroundSettings";
 import { CaptionGenerationSettings } from "./CaptionGenerationSettings";
 import { CursorClickEffectCards } from "./CursorAppearancePreviews";
 import { WebcamSettings } from "./WebcamSettings";
 
 const language = vi.hoisted(() => ({ locale: "en" }));
+vi.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ theme: "light" }) }));
 vi.mock("@/contexts/I18nContext", () => ({
 	useI18n: () => ({
 		locale: language.locale,
@@ -335,16 +339,67 @@ describe("caption generation settings controls", () => {
 
 it("clears a click-effect choice to none and forwards a selected effect", () => {
 	const onApply = vi.fn();
-	const tree = CursorClickEffectCards({
-		title: "Click Effects",
-		activeEffectId: "none",
-		onApply,
-		tSettings: (key, fallback) => fallback ?? key,
-	});
-	const choices = control(tree, ChoiceGroup);
-	expect(choices.allowDeselect).toBe(true);
-	choices.onValueChange?.("");
-	expect(onApply).toHaveBeenCalledWith("none");
-	choices.onValueChange?.("echo");
-	expect(onApply).toHaveBeenCalledWith("echo");
+	const group = vi.spyOn(choicesModule, "ChoiceGroup").mockImplementation(() => <div />);
+	const prefs = DEFAULT_EDITOR_PREFERENCES;
+	try {
+		renderToStaticMarkup(
+			<CursorClickEffectCards
+				title="Click Effects"
+				onApply={onApply}
+				tSettings={(key, fallback) => fallback ?? key}
+				preview={{
+					size: 28,
+					settings: {
+						effect: "none",
+						color: prefs.cursorClickEffectColor,
+						scale: prefs.cursorClickEffectScale,
+						opacity: prefs.cursorClickEffectOpacity,
+						durationMs: prefs.cursorClickEffectDurationMs,
+					},
+				}}
+			/>,
+		);
+		const choices = group.mock.calls[0][0];
+		expect(
+			Children.map(choices.children, (child) =>
+				isValidElement<{ value: string }>(child) ? child.props.value : null,
+			),
+		).toEqual(["none", "ripple", "water-ripple", "burst"]);
+		expect(choices.value).toBe("none");
+		choices.onValueChange?.("none");
+		expect(onApply).toHaveBeenCalledWith("none");
+		onApply.mockClear();
+		expect(choices.allowDeselect).toBe(true);
+		choices.onValueChange?.("");
+		expect(onApply).toHaveBeenCalledWith("none");
+		choices.onValueChange?.("burst");
+		expect(onApply).toHaveBeenCalledWith("burst");
+	} finally {
+		group.mockRestore();
+	}
+});
+
+it("shows Web search only when the editor has both a signed-in user and a session", () => {
+	const render = (accountId?: string, token?: string) =>
+		renderToStaticMarkup(
+			<BackgroundSettings
+				accountId={accountId}
+				wallpaperAccess={{ token, onSignIn: vi.fn() }}
+				background={
+					{
+						backgroundTab: "web",
+						feedTopics: [],
+					} as unknown as ComponentProps<typeof BackgroundSettings>["background"]
+				}
+			/>,
+		);
+	for (const guest of [render(), render("expired"), render(undefined, "unbound")]) {
+		expect(guest).toContain("Sign in to search for backgrounds");
+		expect(guest).toContain("This feature is in beta; uninterrupted access not guaranteed.");
+		expect(guest).not.toContain("Search Unsplash");
+	}
+	const free = render("free-account", "private-session");
+	expect(free).toContain("Search Unsplash");
+	expect(free).not.toContain("This feature is in beta");
+	expect(free).not.toContain("private-session");
 });

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { openHomeAccount } from "./account-navigation";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { productionTest as prod } from "./production";
 
 type PlanMode =
 	| "free"
@@ -96,9 +97,9 @@ async function openPlan(page: Page, mode: PlanMode) {
 	return { account, card: account.locator(".account-plan-card") };
 }
 
-test("Free accounts can view their plan and upgrade options without starting checkout", async ({
-	page,
-}) => {
+const freePlanTitle =
+	"Free accounts can view their plan and upgrade options without starting checkout";
+prod(freePlanTitle, async ({ page }) => {
 	const { account, card } = await openPlan(page, "free");
 	await expect(card.getByText("Free", { exact: true })).toBeVisible();
 	const usage = account.getByLabel("Cloud usage", { exact: true });
@@ -109,7 +110,7 @@ test("Free accounts can view their plan and upgrade options without starting che
 		account.getByLabel("Cloud usage", { exact: true }).getByText("2 cloud recordings"),
 	).toBeVisible();
 	await card.getByRole("button", { name: "Upgrade", exact: true }).click();
-	const pricing = page.getByRole("dialog", { name: "Recordly Plus", exact: true });
+	const pricing = page.getByRole("dialog", { name: "Recordly Cloud", exact: true });
 	await expect(pricing).toBeVisible();
 	await expect(page.locator("html")).not.toHaveAttribute("data-billing-action");
 	await pricing.getByRole("button", { name: "Close", exact: true }).click();
@@ -123,12 +124,19 @@ test("Free accounts can view their plan and upgrade options without starting che
 	});
 });
 
+test("Dev account settings show plan and usage without Upgrade promotions", async ({ page }) => {
+	const { account, card } = await openPlan(page, "free");
+	await expect(card.getByText("Free", { exact: true })).toBeVisible();
+	await expect(account.getByLabel("Cloud usage")).toContainText("2 cloud recordings");
+	await expect(account.getByRole("button", { name: /^Upgrade\b/ })).toHaveCount(0);
+});
+
 for (const mode of ["paid", "ending"] as const) {
 	test(`${mode} Cloud accounts can manage their existing subscription directly`, async ({
 		page,
 	}) => {
 		const { account, card } = await openPlan(page, mode);
-		await expect(card.getByText("Your Plus plan is active.")).toBeVisible();
+		await expect(card.getByText("Your Cloud plan is active.")).toBeVisible();
 		await expect(
 			card.getByText(mode === "ending" ? /^It ends on / : /^Current billing period ends on /),
 		).toBeVisible();
@@ -139,7 +147,7 @@ for (const mode of ["paid", "ending"] as const) {
 		await card.getByRole("button", { name: "Manage subscription", exact: true }).click();
 		await expect(page.locator("html")).toHaveAttribute("data-billing-action", "portal");
 		await expect(
-			page.getByRole("dialog", { name: "Recordly Plus", exact: true }),
+			page.getByRole("dialog", { name: "Recordly Cloud", exact: true }),
 		).not.toBeVisible();
 		await account.screenshot({
 			path: test.info().outputPath(`account-plan-${mode}.png`),
@@ -153,7 +161,7 @@ for (const mode of ["complimentary", "paid_no_portal"] as const) {
 		page,
 	}) => {
 		const { card } = await openPlan(page, mode);
-		await expect(card.getByText("Your Plus plan is active.")).toBeVisible();
+		await expect(card.getByText("Your Cloud plan is active.")).toBeVisible();
 		if (mode === "complimentary")
 			await expect(card.getByText(/period ends|It ends on/)).toHaveCount(0);
 		const manage = card.getByRole("button", { name: "Manage subscription", exact: true });

@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Vorschau-Proxy-Diagnose",
+		"notRun": "Noch kein Proxy vorbereitet",
+		"original": "Originalvideo wird verwendet",
+		"preparing": "Vorschau wird vorbereitet",
+		"canceled": "Vorbereitung abgebrochen"
+	},
 	"zoom": {
 		"level": "Zoomstufe",
 		"selectRegion": "Zoombereich zum Anpassen auswählen",
@@ -107,7 +114,17 @@
 			"advancedShow": "Erweiterte Einstellungen für Klickeffekte anzeigen",
 			"advancedHide": "Erweiterte Einstellungen für Klickeffekte ausblenden",
 			"color": "Effektfarbe",
+			"perButton": "Effekte pro Taste",
+			"perButtonBasicNote": "Rechts- und Mittelklicks verwenden eigene Effekte. Aktiviere „Erweitert“, um sie zu bearbeiten.",
+			"allButtons": "Alle Tasten",
+			"buttons": {
+				"left": "Links",
+				"middle": "Mitte",
+				"right": "Rechts",
+				"picker": "Maustaste zum Bearbeiten"
+			},
 			"size": "Effektgröße",
+			"distortion": "Verzerrung",
 			"opacity": "Effektdeckkraft",
 			"duration": "Effektdauer",
 			"none": {
@@ -116,7 +133,11 @@
 			},
 			"ripple": {
 				"label": "Wellen",
-				"description": "Ein gefüllter Kreis breitet sich vom Klickpunkt aus und verblasst sanft."
+				"description": "Ein Punkt öffnet sich zu einem Ring, der dünner wird und verblasst."
+			},
+			"water-ripple": {
+				"label": "Wasserwelle",
+				"description": "Bei jedem Klick breitet sich eine Welle aus, die das Bild kurz verzerrt."
 			},
 			"spotlight": {
 				"label": "Scheinwerfer",
@@ -136,6 +157,8 @@
 		"cursorClickBounceStrength": "Stärke der Skalierung beim Klicken",
 		"cursorClickBounceDuration": "Sprunggeschwindigkeit",
 		"cursorSway": "Cursor-Schwankung",
+		"cursorZoomScaling": "Cursorgröße konstant halten",
+		"cursorZoomScalingDescription": "Bei 100 % bleibt der Cursor gleich groß. Bei 0 % skaliert er mit dem Video.",
 		"cursorIdleHide": "Bei Inaktivität ausblenden",
 		"cursorIdleHideDescription": "Nach einer kurzen Verzögerung wird der Cursor bei längeren Pausen ausgeblendet. Bei Bewegung oder einem Klick erscheint er wieder.",
 		"cursorIdleFadeDelay": "Verzögerung vor dem Ausblenden",
@@ -313,6 +336,31 @@
 		"wallpaperImportError": "Hintergrundbild konnte nicht hinzugefügt werden",
 		"unsupportedWallpaper": "Dieser Hintergrund konnte nicht geöffnet werden. Versuche JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF oder ein unterstütztes Video wie MP4 oder WebM.",
 		"video": "Video",
+		"web": "Web",
+		"savedWallpapers": "Gespeichert",
+		"showMore": "Mehr Hintergründe anzeigen",
+		"showFewer": "Weniger Hintergründe anzeigen",
+		"favoriteWallpaper": "{{name}} zu Favoriten hinzufügen",
+		"savedWallpapersEmpty": "Markiere einen Hintergrund als Favorit, um ihn hier wiederzufinden.",
+		"wallpaperSignIn": "Anmelden, um Hintergründe zu suchen",
+		"wallpaperBetaNotice": "Diese Funktion ist in der Beta-Phase. Ein unterbrechungsfreier Zugriff ist nicht garantiert.",
+		"wallpaperSearchQuery": "Unsplash durchsuchen",
+		"wallpaperSuggestions": "Suchvorschläge",
+		"wallpaperSearchAction": "Suchen",
+		"wallpaperSearchUnconfigured": "Unsplash ist in dieser Version nicht konfiguriert.",
+		"wallpaperSearching": "Unsplash wird durchsucht…",
+		"wallpaperSearchFailed": "Die Hintergrundsuche ist vorübergehend nicht verfügbar. Versuche es erneut.",
+		"wallpaperSearchRateLimited": "Aufgrund der hohen Nachfrage haben wir das Nutzungslimit dieses Dienstes erreicht. Wir arbeiten an einer Vereinbarung mit Unsplash, um das zu beheben. Das ist nur ein vorübergehendes Problem!",
+		"wallpaperSearchThrottled": "Du suchst sehr schnell. Warte eine Minute und versuche es dann erneut.",
+		"wallpaperSearchEmpty": "Keine passenden Hintergründe. Suche nach einem anderen Begriff.",
+		"wallpaperResults": "Gefundene Hintergründe",
+		"wallpaperApplyFailed": "Dieser Hintergrund konnte nicht angewendet werden",
+		"unsplashPhotoCredit": "Foto von {{photographer}} auf {{source}}",
+		"wallpaperLinkFailed": "Der Quellenlink konnte nicht geöffnet werden",
+		"wallpaperSource": "Quelle",
+		"copyWallpaperCredit": "Namensnennung kopieren",
+		"wallpaperCreditCopied": "Namensnennung kopiert",
+		"wallpaperCreditFailed": "Namensnennung konnte nicht kopiert werden",
 		"addWallpaper": "Hintergrund hinzufügen",
 		"addVideoWallpaper": "Videohintergrund hinzufügen",
 		"customWallpaper": "Eigener Hintergrund",
@@ -403,6 +451,7 @@
 		"saveFailed": "Update-Kanal konnte nicht geändert werden."
 	},
 	"categories": {
+		"agents": "Agenten",
 		"general": "Allgemein",
 		"shortcuts": "Tastenkürzel",
 		"account": "Konto",
@@ -471,7 +520,7 @@
 		"menu": "Kontomenü",
 		"manage": "Konto verwalten",
 		"settingsLabel": "Kontoeinstellungen",
-		"plusPlan": "Plus-Tarif",
+		"plusPlan": "Cloud-Tarif",
 		"yourAccount": "Dein Konto",
 		"loggingOut": "Abmeldung läuft…",
 		"logOut": "Abmelden",
@@ -509,6 +558,8 @@
 		"behavior": "App-Verhalten"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Andere Bildschirme abdunkeln",
+		"dimmingIntensity": "Stärke der Abdunklung",
 		"folderUnavailable": "Der Ordnerpfad ist nicht verfügbar.",
 		"openFolderFailed": "Dieser Ordner konnte nicht geöffnet werden.",
 		"appearance": "Erscheinungsbild",
@@ -544,6 +595,7 @@
 		"experimentalDescription": "Erhalte Vorschauversionen vor der allgemeinen Veröffentlichung. Diese können instabil sein. Deaktiviere diese Option, um zum stabilen Kanal zurückzukehren; dann wird dir das nächste kompatible stabile Update angeboten.",
 		"customMotion": "Benutzerdefiniert · Deine Einstellungen weichen von diesen Vorgaben ab.",
 		"languageDescription": "Wähle die Sprache für Recordly.",
+		"languageSaveFailed": "Die Sprache wurde für diese Sitzung geändert, konnte aber nicht gespeichert werden.",
 		"autoZoom": "Neue Aufnahmen automatisch mit Zooms versehen",
 		"autoZoomDescription": "Fügt neuen Aufnahmen Zooms hinzu. Wenn du diese Option deaktivierst, bleiben vorhandene Zooms erhalten.",
 		"motionPresetScope": "Eine Vorgabe ersetzt Zoom-Timing, Cursorgröße, Glättung und Klick-Federeffekt. Sieh dir die Bewegungen unten in der Vorschau an.",

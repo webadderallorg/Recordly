@@ -14,6 +14,8 @@
 	"backToPermissions": "Volver a los permisos",
 	"pages": "Páginas de bienvenida",
 	"providerUnavailable": "El inicio de sesión con {{provider}} aún no está disponible.",
+	"secureStorageUnavailable": "Desbloquea el llavero del sistema y vuelve a intentarlo. En Linux, comprueba que el servicio de llavero esté activo.",
+	"sessionSaveFailed": "Recordly no pudo guardar tu nueva sesión. Reinicia Recordly e inicia sesión con un código o enlace nuevo.",
 	"signInFailed": "No se pudo iniciar sesión. Comprueba tu conexión e inténtalo de nuevo.",
 	"signInBrowserPending": "Continúa en tu navegador. Si no se ha abierto, copia el enlace y ábrelo en otro navegador.",
 	"signInBrowserOpenFailed": "Recordly no pudo abrir la página de inicio de sesión. Copia el enlace y ábrelo en tu navegador.",

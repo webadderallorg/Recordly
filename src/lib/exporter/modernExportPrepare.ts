@@ -13,6 +13,7 @@ import type { ModernExportHooks } from "./modernExportHooks";
 import { cleanup } from "./modernExportResources";
 import type { ModernExportSession } from "./modernExportSession";
 import { FrameRenderer as ModernFrameRenderer } from "./modernFrameRenderer";
+import { usesMetalExport } from "./modernNativeStaticEligibility";
 import { VideoMuxer } from "./muxer";
 
 import { StreamingVideoDecoder } from "./streamingDecoder";
@@ -97,11 +98,17 @@ export async function prepareExportAttempt(
 		session.config.deliveryProfile === "cloud" &&
 		!control.nativeFailure &&
 		!session.config.forceSoftwareEncoding;
+	const tryMetal =
+		runtimePlatform === "darwin" &&
+		backendPreference === "auto" &&
+		session.config.experimentalNativeExport === true &&
+		usesMetalExport(session.config);
 	const shouldTryNativeStaticLayout =
 		!session.config.forceSoftwareEncoding &&
 		!cloudCompression &&
 		!control.nativeFailure &&
-		(backendPreference === "breeze" ||
+		(tryMetal ||
+			backendPreference === "breeze" ||
 			session.config.experimentalNvidiaCudaExport === true ||
 			prefersNativeStaticLayoutBeforeBreeze);
 	let shouldDeferNativeEncoderStart = shouldTryNativeStaticLayout;
@@ -186,7 +193,9 @@ export async function prepareExportAttempt(
 	console.log("[VideoExporter] Backpressure profile", {
 		profile: session.backpressureProfile.name,
 		encodeBackend: shouldDeferNativeEncoderStart || useNativeEncoder ? "ffmpeg" : "webcodecs",
-		maxEncodeQueue: session.config.maxEncodeQueue ?? session.backpressureProfile.maxEncodeQueue,
+		maxEncodeQueue:
+			session.flow.webCodecsEncodeQueueLimit ||
+			(session.config.maxEncodeQueue ?? session.backpressureProfile.maxEncodeQueue),
 		maxDecodeQueue: session.config.maxDecodeQueue ?? session.backpressureProfile.maxDecodeQueue,
 		maxPendingFrames:
 			session.config.maxPendingFrames ?? session.backpressureProfile.maxPendingFrames,
@@ -332,6 +341,7 @@ export async function prepareExportAttempt(
 		webcamUrl: session.config.webcamUrl,
 		videoWidth: videoInfo.width,
 		videoHeight: videoInfo.height,
+		clipRegions: session.config.clipRegions,
 		annotationRegions: session.config.annotationRegions,
 		autoCaptions: session.config.autoCaptions,
 		autoCaptionSettings: session.config.autoCaptionSettings,
@@ -352,12 +362,14 @@ export async function prepareExportAttempt(
 		cursorMotionBlur: session.config.cursorMotionBlur,
 		cursorClickEffect: session.config.cursorClickEffect,
 		cursorClickEffectColor: session.config.cursorClickEffectColor,
+		cursorPerButtonClickEffects: session.config.cursorPerButtonClickEffects,
 		cursorClickEffectScale: session.config.cursorClickEffectScale,
 		cursorClickEffectOpacity: session.config.cursorClickEffectOpacity,
 		cursorClickEffectDurationMs: session.config.cursorClickEffectDurationMs,
 		cursorClickBounce: session.config.cursorClickBounce,
 		cursorClickBounceDuration: session.config.cursorClickBounceDuration,
 		cursorSway: session.config.cursorSway,
+		cursorZoomScaling: session.config.cursorZoomScaling,
 		cursorIdleHide: session.config.cursorIdleHide,
 		zoomSmoothness: session.config.zoomSmoothness,
 		zoomClassicMode: session.config.zoomClassicMode,

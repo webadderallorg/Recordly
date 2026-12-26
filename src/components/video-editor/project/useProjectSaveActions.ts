@@ -9,6 +9,17 @@ import type { useProjectState } from "../state/useProjectState";
 import { cloneStructured, getErrorMessage } from "../videoEditorUtils";
 import { startProjectAutosave } from "./projectAutosave";
 
+// A save can finish after the editor has switched projects. Identify the
+// saved file without changing the active project's state.
+function showHistoryWarning(result: { success: boolean; warning?: string; path?: string }) {
+	if (!result.success || !result.warning) return;
+	const name = result.path?.split(/[\\/]/).pop();
+	toast.warning(name || result.warning, {
+		id: `project-history-warning-${result.path ?? ""}`,
+		description: name ? result.warning : undefined,
+	});
+}
+
 type SaveProjectOptions = {
 	parentOperationId?: string;
 	silent?: boolean;
@@ -93,12 +104,55 @@ export function useProjectSaveActions({
 		activeProjectIdRef.current = projectId;
 		wasLoadingRef.current = project.loading;
 	}, [currentProjectPath, currentSourcePath, lastSavedSnapshot?.projectId, project.loading]);
+	// An agent's first mutation can span several autosave ticks. Hold only
+	// this project's writes while the first decision is in flight.
+	const autosaveBarriers = useRef(
+		new Map<
+			string,
+			{ projectId: string; retry?: (activePath: string) => Promise<void | false> }
+		>(),
+	);
+	// Save-before-close must also leave the editor open until the decision is
+	// recorded. Once publication has failed, allow manual rescue saves.
+	const checkpointInFlight = useCallback(() => {
+		const id = currentProjectSnapshot?.projectId ?? lastSavedSnapshot?.projectId;
+		for (const barrier of autosaveBarriers.current.values()) {
+			if (barrier.projectId === id && !barrier.retry) {
+				toast.info(
+					translate(
+						"notifications.checkpointPending",
+						"An agent edit is in progress. Save again when it finishes.",
+					),
+				);
+				return true;
+			}
+		}
+		return false;
+	}, [currentProjectSnapshot?.projectId, lastSavedSnapshot?.projectId]);
 	const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
-	const queueSave = useCallback((task: () => Promise<boolean>) => {
+	const queueSave = useCallback(<T>(task: () => Promise<T>) => {
 		const run = saveQueueRef.current.catch(() => undefined).then(task);
 		saveQueueRef.current = run.catch(() => undefined);
 		return run;
 	}, []);
+
+	// Update the destination before releasing queued autosaves. A project switch
+	// while the IPC call is pending must not redirect the newly opened project.
+	const handleRenameLibraryProject = useCallback(
+		(path: string, name: string) =>
+			queueSave(async () => {
+				const result = await window.electronAPI.renameLibraryProject(path, name);
+				if (!result.success || !result.path)
+					throw new Error(result.error || "Could not rename project");
+				if (activePathRef.current === path) {
+					activePathRef.current = result.path;
+					setCurrentProjectPath(result.path);
+				}
+				await refreshProjectLibrary();
+				return result.path;
+			}),
+		[queueSave, refreshProjectLibrary, setCurrentProjectPath],
+	);
 
 	const saveProject = useCallback(
 		async (forceSaveAs: boolean, options?: SaveProjectOptions) => {
@@ -119,6 +173,27 @@ export function useProjectSaveActions({
 					return false;
 				}
 
+				if (!options?.silent && checkpointInFlight()) return false;
+				if (options?.silent) {
+					for (const barrier of autosaveBarriers.current.values()) {
+						if (barrier.projectId !== currentProjectSnapshot?.projectId) continue;
+						if (!barrier.retry) return false;
+						try {
+							if (
+								!activePathRef.current ||
+								(await barrier.retry(activePathRef.current)) === false
+							)
+								continue;
+							// Sample fresh state on the next tick after recovery.
+							return false;
+						} catch (error) {
+							// Keep the retry for later, but don't lose subsequent edits when
+							// checkpoint storage fails independently of the project volume.
+							console.warn("Checkpoint still unavailable during autosave", error);
+							if (sessionVersionRef.current !== sessionVersion) return false;
+						}
+					}
+				}
 				const captureThumbnail = options?.captureThumbnail ?? true;
 				const refreshLibrary = options?.refreshLibraryAfterSave ?? true;
 				const remount = options?.remountPreviewAfterSave ?? true;
@@ -155,6 +230,7 @@ export function useProjectSaveActions({
 								targetPath,
 								thumbnail,
 							);
+					showHistoryWarning(result);
 					if (sessionVersionRef.current !== sessionVersion) {
 						operation.finish(result.success ? "succeeded" : "cancelled");
 						return Boolean(result.success);
@@ -231,6 +307,7 @@ export function useProjectSaveActions({
 			});
 		},
 		[
+			checkpointInFlight,
 			queueSave,
 			reportSaveError,
 			currentSourcePath,
@@ -304,6 +381,7 @@ export function useProjectSaveActions({
 					activeSourceRef.current !== currentSourcePath
 				)
 					return false;
+				if (checkpointInFlight()) return false;
 				try {
 					const projectData =
 						currentProjectSnapshot?.videoPath === currentSourcePath
@@ -322,6 +400,7 @@ export function useProjectSaveActions({
 						thumbnail,
 						mode,
 					);
+					showHistoryWarning(result);
 					if (sessionVersionRef.current !== sessionVersion)
 						return Boolean(result.success);
 					if (result.canceled) {
@@ -390,6 +469,7 @@ export function useProjectSaveActions({
 			});
 		},
 		[
+			checkpointInFlight,
 			queueSave,
 			currentSourcePath,
 			currentProjectSnapshot,
@@ -493,6 +573,8 @@ export function useProjectSaveActions({
 	}, [saveProject, setProjectBrowserOpen]);
 
 	return {
+		autosaveBarriers,
+		handleRenameLibraryProject,
 		saveProject,
 		handleSaveProject,
 		handleSaveProjectAs,

@@ -1,4 +1,4 @@
-import type { ComponentProps, Dispatch, SetStateAction } from "react";
+import { type ComponentProps, type Dispatch, type SetStateAction, useCallback } from "react";
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import { useClipAudioReset } from "../audio/useClipAudioReset";
 import type { useAutoCaptionController } from "../captions/useAutoCaptionController";
@@ -7,6 +7,7 @@ import type { useAudioRegionCommands } from "../hooks/useAudioRegionCommands";
 import type { useCaptionCommands } from "../hooks/useCaptionCommands";
 import type { useClipRegionCommands } from "../hooks/useClipRegionCommands";
 import type { useZoomRegionCommands } from "../hooks/useZoomRegionCommands";
+import { getDefaultBorderRadiusPercent } from "../projectPersistenceUtils";
 import { SettingsPanel } from "../SettingsPanel";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
@@ -83,21 +84,30 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		(region) => region.id === timeline.selectedAudioId,
 	);
 
-	const clipAudioReset = useClipAudioReset(timeline);
+	const { hasClipAudioOverrides, onResetClipAudio } = useClipAudioReset(timeline);
+	const openNativeCaptureUnavailable = useCallback(
+		() => setNativeCaptureUnavailableModalOpen(true),
+		[setNativeCaptureUnavailableModalOpen],
+	);
+	// Only these two inspector views consume source time. Recompute it on
+	// entry with the current clip mapping, including cuts and speed edits.
+	const previewTimeMs =
+		activeEffectSection === "webcam" || activeEffectSection === "caption"
+			? mapTimelineTimeToSourceTime(currentTime * 1000, timeline.clipRegions)
+			: 0;
 
 	return {
-		...clipAudioReset,
+		hasClipAudioOverrides,
+		onResetClipAudio: hasClipAudioOverrides ? onResetClipAudio : undefined,
 		panelMode: "editor",
 		activeEffectSection,
 		selected: appearance.wallpaper,
 		onWallpaperChange: appearance.setWallpaper,
 		selectedZoomDepth: selectedZoom?.depth ?? null,
-		onZoomDepthChange: (depth) =>
-			timeline.selectedZoomId && zoomCommands.handleZoomDepthChange(depth),
+		onZoomDepthChange: zoomCommands.handleZoomDepthChange,
 		selectedZoomId: timeline.selectedZoomId,
 		selectedZoomMode: selectedZoom?.mode ?? (timeline.selectedZoomId ? "auto" : null),
-		onZoomModeChange: (mode) =>
-			timeline.selectedZoomId && zoomCommands.handleZoomModeChange(mode),
+		onZoomModeChange: zoomCommands.handleZoomModeChange,
 		onZoomDelete: zoomCommands.handleZoomDelete,
 		selectedClipId: timeline.selectedClipId,
 		selectedClipSpeed: selectedClip?.speed ?? (timeline.selectedClipId ? 1 : null),
@@ -164,8 +174,10 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		onZoomClassicModeChange: appearance.setZoomClassicMode,
 		cursorClickEffect: appearance.cursorClickEffect,
 		cursorClickEffectColor: appearance.cursorClickEffectColor,
+		cursorPerButtonClickEffects: appearance.cursorPerButtonClickEffects,
 		onCursorClickEffectChange: appearance.setCursorClickEffect,
 		onCursorClickEffectColorChange: appearance.setCursorClickEffectColor,
+		onCursorPerButtonClickEffectsChange: appearance.setCursorPerButtonClickEffects,
 		cursorClickEffectScale: appearance.cursorClickEffectScale,
 		onCursorClickEffectScaleChange: appearance.setCursorClickEffectScale,
 		cursorClickEffectOpacity: appearance.cursorClickEffectOpacity,
@@ -178,15 +190,17 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		onCursorClickBounceDurationChange: appearance.setCursorClickBounceDuration,
 		cursorSway: appearance.cursorSway,
 		onCursorSwayChange: appearance.setCursorSway,
+		cursorZoomScaling: appearance.cursorZoomScaling,
+		onCursorZoomScalingChange: appearance.setCursorZoomScaling,
 		cursorIdleHide: appearance.cursorIdleHide,
 		onCursorIdleHideChange: appearance.setCursorIdleHide,
 		borderRadius: appearance.borderRadius,
+		defaultBorderRadius: getDefaultBorderRadiusPercent(undefined, sessionCaptureSourceKind),
 		onBorderRadiusChange: appearance.setBorderRadius,
 		webcam: appearance.webcam,
 		webcamPreviewSrc: appearance.webcam.sourcePath ? appearance.resolvedWebcamVideoUrl : null,
-		webcamPreviewCurrentTime:
-			mapTimelineTimeToSourceTime(currentTime * 1000, timeline.clipRegions) / 1000,
-		webcamPreviewPlaying: isPlaying,
+		webcamPreviewCurrentTime: activeEffectSection === "webcam" ? previewTimeMs / 1000 : 0,
+		webcamPreviewPlaying: activeEffectSection === "webcam" && isPlaying,
 		onWebcamChange: appearance.setWebcam,
 		onUploadWebcam: handleUploadWebcam,
 		onClearWebcam: handleClearWebcam,
@@ -214,7 +228,7 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		onPickWhisperModel: autoCaptionController.handlePickWhisperModel,
 		onGenerateAutoCaptions: autoCaptionController.handleGenerateAutoCaptions,
 		onClearAutoCaptions: captionCommands.handleClearAutoCaptions,
-		captionCurrentTimeMs: mapTimelineTimeToSourceTime(currentTime * 1000, timeline.clipRegions),
+		captionCurrentTimeMs: activeEffectSection === "caption" ? previewTimeMs : 0,
 		selectedCaptionId: timeline.selectedCaptionId,
 		onBeginCaptionEdit: captionCommands.handleBeginCaptionEdit,
 		onCaptionTextEdit: captionCommands.handleCaptionTextEdit,
@@ -224,13 +238,15 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		onCaptionDelete: captionCommands.handleCaptionDelete,
 		onDeleteWhisperSmallModel: autoCaptionController.handleDeleteWhisperSmallModel,
 		nativeCaptureUnavailableSession: sessionNativeCaptureUnavailable,
-		onOpenNativeCaptureUnavailableModal: () => setNativeCaptureUnavailableModalOpen(true),
+		onOpenNativeCaptureUnavailableModal: openNativeCaptureUnavailable,
 		onAnnotationContentChange: annotationCommands.handleAnnotationContentChange,
 		onAnnotationTypeChange: annotationCommands.handleAnnotationTypeChange,
 		onAnnotationStyleChange: annotationCommands.handleAnnotationStyleChange,
 		onAnnotationFigureDataChange: annotationCommands.handleAnnotationFigureDataChange,
 		onAnnotationBlurIntensityChange: annotationCommands.handleAnnotationBlurIntensityChange,
+		onAnnotationBlurModeChange: annotationCommands.handleAnnotationBlurModeChange,
 		onAnnotationBlurColorChange: annotationCommands.handleAnnotationBlurColorChange,
 		onAnnotationDelete: annotationCommands.handleAnnotationDelete,
+		onClearMasks: annotationCommands.handleClearMasks,
 	};
 }

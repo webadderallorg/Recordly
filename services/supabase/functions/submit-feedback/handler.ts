@@ -15,7 +15,7 @@ export interface FeedbackBackend {
 	upload(path: string, file: File): Promise<void>;
 	insert(report: Record<string, unknown>): Promise<void>;
 	remove(paths: string[]): Promise<void>;
-	notify?(reportId: string): Promise<void>;
+	notify?(id: string): Promise<void>;
 }
 export const feedbackJson = (status: number, payload: object) =>
 	new Response(JSON.stringify(payload), { status, headers });

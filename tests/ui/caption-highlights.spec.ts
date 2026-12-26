@@ -54,7 +54,13 @@ test("fixed-size word highlights follow speech without reviving captions after a
 			visualScale: new DOMMatrix(getComputedStyle(visual).transform).a,
 			activeTransform: a.transform,
 			verticalAlign: a.verticalAlign,
-			radius: parseFloat(getComputedStyle(highlightBox).borderRadius),
+			radius:
+				parseFloat(getComputedStyle(highlightBox).borderRadius) /
+				(Number(
+					getComputedStyle(highlightBox).getPropertyValue(
+						"--recordly-corner-radius-scale",
+					),
+				) || 1),
 			highlightHeight: highlightBox.getBoundingClientRect().height,
 			gap,
 			expectedSpace,
@@ -128,9 +134,11 @@ test("legacy and modern export highlight the active word and round the black bac
 test("caption styles keep the box compact and steady while previewing each preset", async ({
 	page,
 }, testInfo) => {
+	test.setTimeout(120000);
 	await page.goto("/tests/ui/caption-preview.html");
 	const picker = page.getByRole("group", { name: "Caption style", exact: true });
-	await expect(picker.getByRole("button")).toHaveCount(2);
+	await page.getByRole("button", { name: "See more styles", exact: true }).click();
+	await expect(picker.getByRole("button")).toHaveCount(47);
 	const caption = page.getByRole("button", { name: "Edit current caption", exact: true });
 	for (const [name, weight, color, hasPill] of [
 		["Classic", "400", "rgb(255, 255, 255)", true],
@@ -179,16 +187,14 @@ test("all caption styles render their foreground and background in both export p
 }) => {
 	await page.goto("/tests/ui/caption-rendering.html");
 	const result = await readCaptionRenderingResult(page);
-	expect(result.styles).toHaveLength(8);
+	expect(result.styles).toHaveLength(47);
 	for (const style of result.styles) {
-		expect(new Set(style.widths).size, style.id).toBe(
-			style.id === "reveal" || style.id === "serif" ? 3 : 1,
-		);
+		expect(new Set(style.widths).size, style.id).toBe(style.revealWords ? 3 : 1);
 		expect(style.heightInEm, style.id).toBeCloseTo(
 			style.id === "reveal" || style.id === "serif" ? 1.84 : 2.12,
 			2,
 		);
-		if (style.id === "reveal" || style.id === "serif") {
+		if (style.revealWords) {
 			for (const sample of style.revealAnimation) {
 				expect(sample.animates).toBe(true);
 				expect(sample.seeksBack).toBe(true);
@@ -198,7 +204,7 @@ test("all caption styles render their foreground and background in both export p
 			expect(sample.foregroundPixels, style.id).toBeGreaterThan(5);
 			if (style.id === "tiktok") {
 				// The dark caption backing and yellow active word survive export.
-				expect(sample.darkPixelsOnWhite).toBeGreaterThan(20);
+				expect(sample.backgroundPixel.slice(0, 3)).toEqual([0, 0, 0]);
 				expect(sample.highlightPixels).toBeGreaterThan(10);
 				expect(sample.whiteCorner).toEqual([255, 255, 255, 255]);
 			}
@@ -264,9 +270,25 @@ test("TikTok captions show uppercase text and active highlights on a dark backin
 	await caption.screenshot({ path: testInfo.outputPath("tiktok-caption.png") });
 });
 
-test("two caption style cards stay balanced and inset at narrow widths", async ({
-	page,
-}, testInfo) => {
+test("caption styles collapse and keep a selected extra style visible", async ({ page }) => {
+	await page.goto("/tests/ui/caption-preview.html");
+	const picker = page.getByRole("group", { name: "Caption style", exact: true });
+	const toggle = page.getByRole("button", { name: "See more styles", exact: true });
+	await expect(picker.getByRole("button")).toHaveCount(4);
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await toggle.press("Enter");
+	await expect(picker.getByRole("button")).toHaveCount(47);
+	const paper = picker.getByRole("button", { name: "Paper", exact: true });
+	await paper.click();
+	const collapse = page.getByRole("button", { name: "Show fewer styles", exact: true });
+	await expect(collapse).toHaveAttribute("aria-expanded", "true");
+	await collapse.press("Enter");
+	await expect(picker.getByRole("button")).toHaveCount(4);
+	await expect(paper).toHaveAttribute("aria-pressed", "true");
+	await expect(toggle).toBeFocused();
+});
+
+test("caption style cards stay balanced and inset at narrow widths", async ({ page }, testInfo) => {
 	await page.goto("/tests/ui/caption-preview.html");
 	const picker = page.getByRole("group", { name: "Caption style", exact: true });
 	await expect(page.getByText("Caption style", { exact: true })).toHaveCount(0);
@@ -287,9 +309,11 @@ test("two caption style cards stay balanced and inset at narrow widths", async (
 	await size.press("ArrowRight");
 	await expect(size).toHaveValue(String(previousSize + 1));
 
-	await expect(picker.getByRole("button")).toHaveCount(2);
-	await expect(picker.getByText("Reveal", { exact: true })).toHaveCount(0);
-	await expect(picker.getByText("Classic", { exact: true })).toHaveCount(0);
+	await page.getByRole("button", { name: "See more styles", exact: true }).click();
+	await expect(picker.getByRole("button")).toHaveCount(47);
+	await expect(picker.getByText("Reveal", { exact: true })).toHaveCount(1);
+	await expect(picker.getByText("Classic", { exact: true })).toHaveCount(1);
+	await expect(picker.getByText("Classic Pill", { exact: true })).toHaveCount(1);
 	await expect(picker.locator("svg")).toHaveCount(0);
 	for (const preview of await picker.locator("[data-caption-style-preview]").all()) {
 		await expect(preview).toHaveCSS("background-image", /macos-hello-black\.jpg/);
@@ -312,7 +336,12 @@ test("two caption style cards stay balanced and inset at narrow widths", async (
 			node.style.flexShrink = "0";
 		}, width);
 		const geometry = await picker.evaluate((group) => {
-			const grid = group.getBoundingClientRect();
+			const groupStyle = getComputedStyle(group);
+			const contentWidth =
+				group.clientWidth -
+				parseFloat(groupStyle.paddingLeft) -
+				parseFloat(groupStyle.paddingRight);
+			const expectedWidth = (contentWidth - parseFloat(groupStyle.columnGap || "10")) / 2;
 			return Array.from(group.querySelectorAll("button")).map((button) => {
 				const card = button.getBoundingClientRect();
 				const stage = button
@@ -321,7 +350,7 @@ test("two caption style cards stay balanced and inset at narrow widths", async (
 				return {
 					width: card.width,
 					height: card.height,
-					expectedWidth: (grid.width - 10) / 2,
+					expectedWidth,
 					leftInset: stage.left - card.left,
 					rightInset: card.right - stage.right,
 				};
@@ -330,7 +359,7 @@ test("two caption style cards stay balanced and inset at narrow widths", async (
 		for (const card of geometry) {
 			expect(card.width).toBeCloseTo(card.expectedWidth, 1);
 			expect(card.height).toBeGreaterThan(90);
-			expect(card.height).toBeLessThanOrEqual(100);
+			expect(card.height).toBeLessThanOrEqual(125);
 			expect(card.leftInset).toBeGreaterThanOrEqual(5);
 			expect(card.rightInset).toBeGreaterThanOrEqual(5);
 		}
@@ -385,12 +414,10 @@ test("Reveal matches the reference: white words blur in on a growing black box",
 	await expect(caption).toHaveText("Clean");
 });
 
-test("new captions default to Reveal and offer only Classic as the alternative", async ({
-	page,
-}, testInfo) => {
+test("new captions default to Reveal and can switch to Classic", async ({ page }, testInfo) => {
 	await page.goto("/tests/ui/caption-preview.html");
 	const picker = page.getByRole("group", { name: "Caption style", exact: true });
-	await expect(picker.getByRole("button")).toHaveCount(2);
+	await expect(picker.getByRole("button")).toHaveCount(4);
 	await expect(picker.getByRole("button", { name: "Reveal", exact: true })).toHaveAttribute(
 		"aria-pressed",
 		"true",

@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Diagnóstico del proxy de vista previa",
+		"notRun": "Aún no se ha preparado un proxy",
+		"original": "Se usa el vídeo original",
+		"preparing": "Preparando la vista previa",
+		"canceled": "Preparación cancelada"
+	},
 	"zoom": {
 		"level": "Nivel de zoom",
 		"selectRegion": "Selecciona una región de zoom para ajustar",
@@ -107,7 +114,17 @@
 			"advancedShow": "Mostrar controles avanzados de efectos de clic",
 			"advancedHide": "Ocultar controles avanzados de efectos de clic",
 			"color": "Color del efecto",
+			"perButton": "Efectos por botón",
+			"perButtonBasicNote": "Los clics derecho y central usan sus propios efectos. Activa Avanzado para editarlos.",
+			"allButtons": "Todos los botones",
+			"buttons": {
+				"left": "Izquierdo",
+				"middle": "Central",
+				"right": "Derecho",
+				"picker": "Botón del ratón que editar"
+			},
 			"size": "Tamaño del efecto",
+			"distortion": "Distorsión",
 			"opacity": "Opacidad del efecto",
 			"duration": "Duración del efecto",
 			"none": {
@@ -116,7 +133,11 @@
 			},
 			"ripple": {
 				"label": "Ondas",
-				"description": "Un círculo relleno se expande desde el punto del clic y se desvanece suavemente."
+				"description": "Un punto se abre en un anillo que se afina y se desvanece."
+			},
+			"water-ripple": {
+				"label": "Onda de agua",
+				"description": "Cada clic genera una onda que distorsiona la imagen a su paso."
 			},
 			"spotlight": {
 				"label": "Foco",
@@ -136,6 +157,8 @@
 		"cursorClickBounceStrength": "Intensidad de escala al hacer clic",
 		"cursorClickBounceDuration": "Velocidad del rebote",
 		"cursorSway": "Balanceo del cursor",
+		"cursorZoomScaling": "Mantener constante el tamaño del cursor",
+		"cursorZoomScalingDescription": "Al 100 %, el cursor mantiene su tamaño. Al 0 %, cambia con el zoom del vídeo.",
 		"cursorIdleHide": "Ocultar al estar inactivo",
 		"cursorIdleHideDescription": "Tras una breve espera, el cursor se desvanece durante las pausas largas. Al moverlo o hacer clic, vuelve a aparecer.",
 		"cursorIdleFadeDelay": "Espera antes del desvanecimiento",
@@ -313,6 +336,31 @@
 		"wallpaperImportError": "No se pudo añadir el fondo",
 		"unsupportedWallpaper": "No se pudo abrir este fondo. Prueba con JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF o un vídeo compatible como MP4 o WebM.",
 		"video": "Vídeo",
+		"web": "Web",
+		"savedWallpapers": "Guardados",
+		"showMore": "Mostrar más fondos",
+		"showFewer": "Mostrar menos fondos",
+		"favoriteWallpaper": "Marcar {{name}} como favorito",
+		"savedWallpapersEmpty": "Marca un fondo como favorito para encontrarlo aquí.",
+		"wallpaperSignIn": "Inicia sesión para buscar fondos",
+		"wallpaperBetaNotice": "Esta función está en beta. No se garantiza el acceso ininterrumpido.",
+		"wallpaperSearchQuery": "Buscar en Unsplash",
+		"wallpaperSuggestions": "Sugerencias de búsqueda",
+		"wallpaperSearchAction": "Buscar",
+		"wallpaperSearchUnconfigured": "Unsplash no está configurado en esta versión.",
+		"wallpaperSearching": "Buscando en Unsplash…",
+		"wallpaperSearchFailed": "La búsqueda de fondos no está disponible por el momento. Inténtalo de nuevo.",
+		"wallpaperSearchRateLimited": "Debido a la alta demanda, hemos alcanzado el límite de uso de este servicio. Estamos trabajando en un acuerdo con Unsplash para solucionarlo. ¡Será un problema temporal!",
+		"wallpaperSearchThrottled": "Estás buscando muy rápido. Espera un minuto y vuelve a intentarlo.",
+		"wallpaperSearchEmpty": "No hay fondos que coincidan. Prueba otra búsqueda.",
+		"wallpaperResults": "Resultados de fondos",
+		"wallpaperApplyFailed": "No se pudo aplicar este fondo",
+		"unsplashPhotoCredit": "Foto de {{photographer}} en {{source}}",
+		"wallpaperLinkFailed": "No se pudo abrir el enlace de origen",
+		"wallpaperSource": "Fuente",
+		"copyWallpaperCredit": "Copiar atribución",
+		"wallpaperCreditCopied": "Atribución copiada",
+		"wallpaperCreditFailed": "No se pudo copiar la atribución",
 		"addWallpaper": "Añadir fondo",
 		"addVideoWallpaper": "Añadir fondo de vídeo",
 		"customWallpaper": "Fondo personalizado",
@@ -403,6 +451,7 @@
 		"saveFailed": "No se pudo cambiar el canal de actualización."
 	},
 	"categories": {
+		"agents": "Agentes",
 		"general": "General",
 		"shortcuts": "Atajos",
 		"account": "Cuenta",
@@ -471,7 +520,7 @@
 		"menu": "Menú de la cuenta",
 		"manage": "Gestionar cuenta",
 		"settingsLabel": "Ajustes de la cuenta",
-		"plusPlan": "Plan Plus",
+		"plusPlan": "Plan Cloud",
 		"yourAccount": "Tu cuenta",
 		"loggingOut": "Cerrando sesión…",
 		"logOut": "Cerrar sesión",
@@ -509,6 +558,8 @@
 		"behavior": "Comportamiento de la app"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Atenuar otras pantallas",
+		"dimmingIntensity": "Intensidad de atenuación",
 		"folderUnavailable": "La ubicación de la carpeta no está disponible.",
 		"openFolderFailed": "No se pudo abrir esta carpeta.",
 		"appearance": "Apariencia",
@@ -544,6 +595,7 @@
 		"experimentalDescription": "Recibe versiones preliminares antes del lanzamiento general. Pueden ser inestables. Desactiva esta opción para volver a las versiones estables; se te ofrecerá la próxima actualización estable compatible.",
 		"customMotion": "Personalizado · Tus ajustes difieren de estos preajustes.",
 		"languageDescription": "Elige el idioma que se usa en Recordly.",
+		"languageSaveFailed": "El idioma se cambió para esta sesión, pero Recordly no pudo guardarlo.",
 		"autoZoom": "Añadir zooms automáticamente a las nuevas grabaciones",
 		"autoZoomDescription": "Añade zooms a las nuevas grabaciones. Desactivar esta opción no elimina los zooms existentes.",
 		"motionPresetScope": "Aplicar un preajuste sustituye los tiempos del zoom, el tamaño del cursor, el suavizado y el rebote al hacer clic. Previsualiza cada movimiento a continuación.",
@@ -584,7 +636,7 @@
 	},
 	"cloudUsage": {
 		"label": "Uso de la nube",
-		"plus": "Almacenamiento en la nube Plus",
+		"plus": "Almacenamiento en la nube",
 		"recordings": "Grabaciones en la nube",
 		"signIn": "Inicia sesión para compartir grabaciones y ver tu uso de la nube.",
 		"loading": "Cargando uso…",

@@ -40,7 +40,7 @@ vi.mock("../../appSettingsStore", () => ({
 	hasAppSetting: vi.fn(),
 	readAppSettingsStore: vi.fn(),
 	readAppSettingsStoreWithStatus: vi.fn(),
-	writeAppSettingsStore: vi.fn(),
+	writeAppSetting: vi.fn(),
 }));
 vi.mock("../constants", () => ({
 	COUNTDOWN_SETTINGS_FILE: "/unused/countdown.json",
@@ -55,7 +55,7 @@ vi.mock("../utils", () => ({ parseJsonWithByteOrderMark: JSON.parse }));
 import {
 	hasAppSetting,
 	readAppSettingsStoreWithStatus,
-	writeAppSettingsStore,
+	writeAppSetting,
 } from "../../appSettingsStore";
 import { registerSettingsHandlers } from "./settings";
 
@@ -93,7 +93,7 @@ describe("app setting read status", () => {
 	beforeEach(() => {
 		mocks.syncHandlers.clear();
 		vi.mocked(readAppSettingsStoreWithStatus).mockReset();
-		vi.mocked(writeAppSettingsStore).mockReset();
+		vi.mocked(writeAppSetting).mockReset();
 		vi.mocked(hasAppSetting).mockImplementation(
 			(store, key) => Reflect.getOwnPropertyDescriptor(store, key) !== undefined,
 		);
@@ -123,30 +123,24 @@ describe("app setting read status", () => {
 		expect(read("history")).toEqual({ success: false, value: null });
 	});
 
-	const write = (key: unknown, value: unknown) => {
+	const write = (key: unknown, value: unknown, expected?: unknown) => {
 		const event = { returnValue: undefined as unknown };
-		mocks.syncHandlers.get("app-settings:set")!(event, key, value);
+		mocks.syncHandlers.get("app-settings:set")!(event, key, value, expected);
 		return event.returnValue;
 	};
 
-	it("does not replace unreadable settings with a partial map", () => {
-		vi.mocked(readAppSettingsStoreWithStatus).mockReturnValue({ success: false });
-		expect(write("volume", 0.5)).toEqual({ success: false });
-		expect(writeAppSettingsStore).not.toHaveBeenCalled();
+	it("writes unconditional settings through the shared store", () => {
+		vi.mocked(writeAppSetting).mockReturnValue(true);
+		expect(write("volume", 0.5)).toEqual({ success: true });
+		expect(writeAppSetting).toHaveBeenCalledExactlyOnceWith("volume", 0.5);
 	});
 
-	it("preserves other settings when updating a successfully read store", () => {
-		vi.mocked(readAppSettingsStoreWithStatus).mockReturnValue({
-			success: true,
-			store: {
-				"recordly.project-share-links.v1": { project: "https://example.test/v/share" },
-			},
-		});
-		expect(write("volume", 0.5)).toEqual({ success: true });
-		expect(writeAppSettingsStore).toHaveBeenCalledExactlyOnceWith({
-			"recordly.project-share-links.v1": { project: "https://example.test/v/share" },
-			volume: 0.5,
-		});
+	it("passes valid snapshots through to the store and reports a conflict", () => {
+		const expected = { found: true, value: ["work"] };
+		vi.mocked(writeAppSetting).mockReturnValue(false);
+		expect(write("folders", ["mine"], expected)).toEqual({ success: false });
+		expect(write("folders", [], { found: true })).toEqual({ success: false });
+		expect(writeAppSetting).toHaveBeenCalledExactlyOnceWith("folders", ["mine"], expected);
 	});
 
 	it.each([null, "", 1])("rejects invalid setting keys without reading storage: %j", (key) => {

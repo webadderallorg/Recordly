@@ -156,7 +156,11 @@ async function run() {
 				).data,
 			);
 
+			ctx.globalCompositeOperation = "destination-over";
+			ctx.fillStyle = "white";
+			ctx.fillRect(0, 0, width, height);
 			return {
+				whiteCorner: Array.from(ctx.getImageData(0, 0, 1, 1).data),
 				foregroundPixels,
 				highlightPixels,
 				backgroundAlpha: backgroundPixel[3],
@@ -189,6 +193,7 @@ async function run() {
 			: [];
 		return {
 			id: preset.id,
+			revealWords: Boolean(preset.revealWords),
 			revealAnimation,
 			samples,
 			widths: (preset.revealWords ? [250, 550, 900, 999] : [0, 150, 500, 800, 999]).map(

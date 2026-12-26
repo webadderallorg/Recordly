@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import previews from "@/assets/wallpaper-thumbnails.json";
 import {
 	BUILT_IN_WALLPAPERS,
 	DEFAULT_WALLPAPER_PATH,
 	DEFAULT_WALLPAPER_RELATIVE_PATH,
 	getAvailableWallpapers,
+	isVideoWallpaperSource,
 	resolveAvailableWallpaperPath,
 } from "./wallpapers";
 
@@ -30,6 +33,18 @@ describe("wallpapers", () => {
 			false,
 		);
 		expect(BUILT_IN_WALLPAPERS).toHaveLength(24);
+	});
+
+	it("ships previews for all curated stills, not videos (node scripts/generate-wallpaper-thumbnails.mjs)", () => {
+		const stills = BUILT_IN_WALLPAPERS.map((entry) => entry.publicPath).filter(
+			(path) => !isVideoWallpaperSource(path),
+		);
+		expect(Object.keys(previews).sort()).toEqual(stills.sort());
+		for (const url of Object.values(previews)) {
+			expect(url).toMatch(/^\/wallpaper-thumbnails\/[\w-]+\.webp\?v=[a-f0-9]{16}$/);
+			const file = readFileSync(`public${url.split("?")[0]}`);
+			expect(file.toString("ascii", 8, 12)).toBe("WEBP");
+		}
 	});
 
 	it("preserves the curated order when asset discovery returns extra files", async () => {
@@ -123,6 +138,7 @@ vi.mock("react", async (original) => ({
 		];
 	},
 	useEffect: (effect: () => void) => wallpaperHooks.effects.push(effect),
+	useLayoutEffect: (effect: () => void) => wallpaperHooks.effects.push(effect),
 	useMemo: (factory: () => unknown) => factory(),
 	useRef: (value: unknown) => ({ current: value }),
 }));
@@ -164,7 +180,12 @@ describe("uploaded wallpaper list", () => {
 		// biome-ignore lint/correctness/useHookAtTopLevel: React hooks are intentionally mocked to exercise the upload callbacks and state commits.
 		const settings = useBackgroundSettings(
 			{ selected: "#000000", onWallpaperChange },
-			{ customWallpapers: ["older"] } as never,
+			{
+				customWallpapers: ["older"],
+				downloadedCommonsWallpapers: [],
+				unsplashWallpapers: [],
+				favoriteWallpaperKeys: [],
+			} as never,
 			true,
 		);
 		for (const effect of wallpaperHooks.effects) effect();
@@ -188,6 +209,8 @@ describe("uploaded wallpaper list", () => {
 			.mockResolvedValueOnce({ success: true, path: paths[1] })
 			.mockResolvedValueOnce({ success: true, path: paths[2] });
 		vi.stubGlobal("window", {
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
 			electronAPI: {
 				openVideoFilePicker: picker,
 				importWallpaperVideo: vi.fn(async (file: File) => ({
@@ -214,7 +237,11 @@ describe("uploaded wallpaper list", () => {
 		}
 		const expected =
 			kind === "image" ? ["older", paths[0], paths[1]] : [paths[1], paths[0], "older"];
-		expect(settings.customImages).toEqual(expected);
+		const tiles =
+			kind === "image" ? settings.imageWallpaperTiles : settings.videoWallpaperTiles;
+		expect(tiles.filter((tile) => tile.removable).map((tile) => tile.value)).toEqual(
+			kind === "image" ? expected : expected.slice(0, 2),
+		);
 		expect(wallpaperHooks.save).toHaveBeenLastCalledWith({ customWallpapers: expected });
 		expect(onWallpaperChange.mock.calls.map(([path]) => path)).toEqual(paths);
 	});

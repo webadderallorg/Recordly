@@ -2,7 +2,8 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { app } from "electron";
-import { getMonitorHandles } from "../../monitorResolver";
+import { isWindowCaptureSource } from "../../../../src/shared/captureSourceKind";
+import { getMonitorHandles, getMonitorLayoutKey } from "../../monitorResolver";
 import { getWindowsCaptureExePath } from "../../paths/binaries";
 import {
 	setNativeScreenRecordingActive,
@@ -43,6 +44,9 @@ import type { RecordingHandlerContext } from "./handlerContext";
 const WINDOW_UNAVAILABLE =
 	"Selected window is no longer available. Please choose the window again.";
 const MAX_CAPTURE_OUTPUT_LENGTH = 64 * 1024;
+// Preserve the selected capture bounds. Only change the Media Foundation encoder
+// for subsequent takes in this app process after a sustained sink writer failure.
+let useSoftwareEncoder = false;
 
 export async function startWindowsCapture(
 	context: Pick<
@@ -91,6 +95,7 @@ export async function startWindowsCapture(
 		let orphanedMicAudioPath: string | null = null;
 
 		const browserMicFallbackRequested = shouldStartWindowsBrowserMicrophoneFallback(options);
+		const monitorLayoutKey = isWindowCaptureSource(source) ? undefined : getMonitorLayoutKey();
 		const captureTarget = resolveWindowsCaptureTarget(
 			source,
 			getScreen().getAllDisplays(),
@@ -102,6 +107,7 @@ export async function startWindowsCapture(
 		const config: Record<string, unknown> = {
 			outputPath: tempVideoPath,
 			fps: 60,
+			softwareEncoder: useSoftwareEncoder,
 		};
 
 		if (captureTarget.kind === "invalid-window") {
@@ -112,12 +118,38 @@ export async function startWindowsCapture(
 			};
 		}
 
+		if (captureTarget.kind === "invalid-area") {
+			return {
+				success: false,
+				message: "Selected area is no longer available. Please choose the area again.",
+			};
+		}
+
 		if (captureTarget.kind === "window") {
 			config.windowHandle = captureTarget.windowHandle;
+		} else if (captureTarget.region) {
+			// Match the exact physical monitor origin in WGC. A nearest-monitor
+			// fallback could record another screen after a display change.
+			const { x, y } = getScreen().dipToScreenPoint({
+				x: captureTarget.bounds.x,
+				y: captureTarget.bounds.y,
+			});
+			config.displayX = x;
+			config.displayY = y;
+			config.regionX = captureTarget.region.x;
+			config.regionY = captureTarget.region.y;
+			config.regionWidth = captureTarget.region.width;
+			config.regionHeight = captureTarget.region.height;
+			config.regionMaxEdgeRounding = captureTarget.region.maxEdgeRounding;
 		} else {
 			// Windows Graphics Capture (WGC) requires a raw HMONITOR handle.
 			// We attempt to resolve the handle by matching the physical coordinates of the target display.
 			const monitors = await getMonitorHandles();
+			// A moved or reconnected display can put a different monitor at the old coordinates.
+			if (getMonitorLayoutKey() !== monitorLayoutKey) {
+				return { success: false, displayChanged: true };
+			}
+
 			const matchedMonitor = monitors.find(
 				(monitor) =>
 					monitor.x === Math.round(captureTarget.bounds.x) &&
@@ -214,6 +246,7 @@ export async function startWindowsCapture(
 		for (const input of [wcProc.stdout, wcProc.stderr]) {
 			const lines = createInterface({ input, crlfDelay: Infinity });
 			lines.on("line", (line) => {
+				if (line === "ENCODER_WRITE_FAILED") useSoftwareEncoder = true;
 				captureOutput += `${line}\n`;
 				if (captureOutput.length > MAX_CAPTURE_OUTPUT_LENGTH) {
 					const boundary = captureOutput.indexOf(

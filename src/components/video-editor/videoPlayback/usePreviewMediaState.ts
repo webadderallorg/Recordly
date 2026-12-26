@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { mapTimelineTimeToSourceTime } from "../types";
 import { createClipPlayback, findPreviewClipAtTimelineTime } from "./clipPlayback";
 import type { PlaybackProps } from "./playbackProps";
@@ -11,7 +11,9 @@ export function usePreviewMediaState(
 		"videoPath" | "timelineTime" | "clipRegions" | "onError" | "isPlaying" | "suspendRendering"
 	>,
 ) {
-	const { videoPath, timelineTime, clipRegions, onError, isPlaying, suspendRendering } = input;
+	const { videoPath, clipRegions, onError, isPlaying, suspendRendering } = input;
+	const [hoverTime, setHoverTime] = useState<number | null>(null);
+	const timelineTime = hoverTime ?? input.timelineTime;
 
 	const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -87,6 +89,8 @@ export function usePreviewMediaState(
 		requestPreviewRender();
 	}, [requestPreviewRender]);
 	return {
+		timelineTime,
+		setHoverTime,
 		videoRef,
 		previewVideoSourceRef,
 		attachVideo,

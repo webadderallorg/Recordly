@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { getExportFinalizationIdleTimeoutMs } from "./finalizationTimeout";
+import { ENCODER_PROGRESS_TIMEOUT_MS } from "./modernExportConstants";
 import { isWebCodecsEncoderFailure } from "./modernExportEncoderFailure";
 import { finalizeExportAttempt } from "./modernExportFinalize";
 import { selectMp4Recovery } from "./modernExportRecovery";
@@ -29,7 +31,127 @@ function session(preferredEncoderPath?: SupportedMp4EncoderPath) {
 	});
 }
 
+it.each([
+	["realtime", undefined, 6],
+	["quality", undefined, 16],
+	["quality", 7, 7],
+] as const)("limits UHD %s encoding with override %s to %i frames", async (latencyMode, maxEncodeQueue, expected) => {
+	vi.stubGlobal(
+		"VideoEncoder",
+		class {
+			static async isConfigSupported(config: VideoEncoderConfig) {
+				return { supported: config.latencyMode === latencyMode, config };
+			}
+			configure() {}
+		},
+	);
+	const state = session();
+	Object.assign(state.config, { width: 3840, height: 2160, maxEncodeQueue });
+	await initializeEncoder(state, {});
+	expect(state.flow.webCodecsEncodeQueueLimit).toBe(expected);
+});
+
+it.each([
+	false,
+	true,
+])("keeps a slow muxer inside the frame budget (discarded: %s)", async (discarded) => {
+	let output!: VideoEncoderInit["output"];
+	vi.stubGlobal(
+		"VideoEncoder",
+		class {
+			constructor(init: VideoEncoderInit) {
+				output = init.output;
+			}
+			static async isConfigSupported(config: VideoEncoderConfig) {
+				return { supported: true, config };
+			}
+			configure() {}
+			close() {}
+		},
+	);
+	let release!: () => void;
+	const blocked = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const state = session();
+	await initializeEncoder(state, {});
+	const addVideoChunk = vi.fn(() => blocked);
+	state.browser.muxer = { addVideoChunk } as unknown as NonNullable<typeof state.browser.muxer>;
+	state.flow.encodeQueue = 2;
+	output({} as EncodedVideoChunk);
+	output({} as EncodedVideoChunk);
+	const pending = state.flow.pendingMuxing;
+	await Promise.resolve();
+	expect(addVideoChunk).toHaveBeenCalledTimes(1);
+	expect(state.flow.encodeQueue).toBe(2);
+	expect(state.flow.muxWriteStartedAt).not.toBeNull();
+	if (discarded) {
+		state.browser.disposeEncoder(state.flow, state.metrics);
+		await initializeEncoder(state, {});
+		state.flow.encodeQueue = 1;
+	}
+	release();
+	await pending;
+	expect(addVideoChunk).toHaveBeenCalledTimes(discarded ? 1 : 2);
+	expect(state.flow.encodeQueue).toBe(discarded ? 1 : 0);
+	expect(state.flow.muxWriteStartedAt).toBeNull();
+});
+
+it("gives a blocked muxer its own deadline without triggering encoder recovery", async () => {
+	vi.useFakeTimers();
+	const state = session();
+	state.browser.encoder = { state: "configured", encodeQueueSize: 0 } as VideoEncoder;
+	state.flow.webCodecsEncodeQueueLimit = 1;
+	state.flow.encodeQueue = 1;
+	state.flow.muxWriteStartedAt = performance.now();
+	const submission = encodeRenderedFrame(state, {}, 0, 33333, 0).catch((error: unknown) => error);
+	await vi.advanceTimersByTimeAsync(getExportFinalizationIdleTimeoutMs({}));
+	const failure = await submission;
+	expect(String(failure)).toContain("MP4 muxer");
+	expect(isWebCodecsEncoderFailure(failure)).toBe(false);
+});
+
 describe("hardware encoder recovery classification", () => {
+	it.each([
+		"stalled",
+		"closed",
+	] as const)("offers a software retry when the hardware encoder is %s during frame submission", async (condition) => {
+		vi.useFakeTimers();
+		vi.stubGlobal(
+			"VideoEncoder",
+			class {
+				static async isConfigSupported(config: VideoEncoderConfig) {
+					return { supported: true, config };
+				}
+				configure() {}
+				state = condition === "closed" ? "closed" : "configured";
+				encodeQueueSize = condition === "stalled" ? 1000 : 0;
+			},
+		);
+		const state = session();
+		await initializeEncoder(state, {});
+		state.browser.renderer = { getCanvas: () => ({}) } as unknown as NonNullable<
+			typeof state.browser.renderer
+		>;
+		const capture = vi.spyOn(state.capture, "createFrame").mockReturnValue({
+			close: vi.fn(),
+		} as unknown as VideoFrame);
+		const submission = encodeRenderedFrame(state, {}, 0, 33_333, 0).catch(
+			(error: unknown) => error,
+		);
+		await vi.advanceTimersByTimeAsync(ENCODER_PROGRESS_TIMEOUT_MS);
+		const failure = await submission;
+		expect(capture).not.toHaveBeenCalled();
+		expect(isWebCodecsEncoderFailure(failure)).toBe(true);
+		expect(
+			selectMp4Recovery({
+				success: false,
+				error: String(failure),
+				failureStage: "encoder",
+				metrics: state.metrics.buildExportMetrics(),
+			})?.route,
+		).toBe("software");
+	});
 	it("tries software once a hardware support check stops responding", async () => {
 		vi.useFakeTimers();
 		const probe = vi.fn(async (config: VideoEncoderConfig) => {

@@ -1,9 +1,10 @@
+import { generateKeyPairSync } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { prepareDistributionNotices } from "../scripts/prepare-distribution-notices.mjs";
 
 const require = createRequire(import.meta.url);
@@ -21,6 +22,24 @@ async function put(directory, name, content) {
 async function fixture() {
 	const directory = await mkdtemp(path.join(os.tmpdir(), "recordly-notices-"));
 	directories.push(directory);
+	const service = path.join(directory, "services/recordly-mcp");
+	await put(service, "package.json", JSON.stringify({ dependencies: { "mcp-sdk": "1.0.0" } }));
+	await put(
+		service,
+		"node_modules/mcp-sdk/package.json",
+		JSON.stringify({
+			name: "mcp-sdk",
+			version: "1.0.0",
+			dependencies: { "mcp-child": "2.0.0" },
+		}),
+	);
+	await put(service, "node_modules/mcp-sdk/LICENSE", "SDK license");
+	await put(
+		service,
+		"node_modules/mcp-child/package.json",
+		JSON.stringify({ name: "mcp-child", version: "2.0.0" }),
+	);
+	await put(service, "node_modules/mcp-child/LICENSE", "Child license");
 	for (const name of [
 		"LICENSE.md",
 		"THIRD_PARTY_NOTICES.md",
@@ -29,6 +48,8 @@ async function fixture() {
 		"src/assets/cursors/pixel-glove",
 		"src/assets/fonts/dm-sans",
 		"src/assets/fonts/inter",
+		"src/assets/fonts/open-runde",
+		"src/assets/mcp",
 		"src/assets/fonts/tiktok-sans",
 		"src/assets/liquid-glass",
 	]) {
@@ -157,6 +178,8 @@ describe("desktop distribution notices", () => {
 			["src/assets/cursors/pixel-glove/arrow.svg", "assets/cursors/pixel-glove/arrow.svg"],
 			["src/assets/fonts/dm-sans/OFL.txt", "assets/fonts/dm-sans/OFL.txt"],
 			["src/assets/fonts/inter/OFL.txt", "assets/fonts/inter/OFL.txt"],
+			["src/assets/fonts/open-runde/LICENSE.txt", "assets/fonts/open-runde/LICENSE.txt"],
+			["src/assets/mcp/NOTICES.txt", "assets/mcp/NOTICES.txt"],
 			["src/assets/fonts/tiktok-sans/OFL.txt", "assets/fonts/tiktok-sans/OFL.txt"],
 			[
 				"build/legal/onnxruntime/ThirdPartyNotices.txt",
@@ -174,6 +197,8 @@ describe("desktop distribution notices", () => {
 			"@scope/renderer",
 			"@scope/styles",
 			"demo-runtime",
+			"mcp-child",
+			"mcp-sdk",
 			"nested-runtime",
 		]);
 		const runtime = manifest.packages.find((pkg) => pkg.name === "demo-runtime");
@@ -204,6 +229,70 @@ describe("desktop distribution notices", () => {
 		);
 	});
 
+	it("packages only the trusted verification key and feature date in official builds", async () => {
+		const projectDir = await fixture();
+		const options = {
+			projectDir,
+			platform: "darwin",
+			arch: "arm64",
+			releaseProfile: "official",
+		};
+		await put(projectDir, "build/recordly-official-license.txt", "test terms");
+		const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+		const pem = publicKey.export({ format: "pem", type: "spki" });
+		try {
+			vi.stubEnv("RECORDLY_DESKTOP_PUBLIC_KEY", pem);
+			vi.stubEnv("RECORDLY_DESKTOP_FEATURE_AT", "1797206400");
+			const { outputDir } = await prepareDistributionNotices(options);
+			const file = path.join(outputDir, "desktop.json");
+			expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+				version: "2.0.0",
+				publicKey: pem,
+				featureAt: 1797206400,
+			});
+			await prepareDistributionNotices({ ...options, releaseProfile: "agpl" });
+			await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
+			vi.stubEnv(
+				"RECORDLY_DESKTOP_PUBLIC_KEY",
+				privateKey.export({ format: "pem", type: "pkcs8" }),
+			);
+			await expect(prepareDistributionNotices(options)).rejects.toThrow(
+				"Expected desktop public key",
+			);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+	it("requires official terms and replaces only the app-level license for official builds", async () => {
+		const projectDir = await fixture();
+		const options = {
+			projectDir,
+			platform: "darwin",
+			arch: "arm64",
+			releaseProfile: "official",
+		};
+		const licencePath = "build/recordly-official-license.txt";
+		await put(projectDir, licencePath, " ");
+		await expect(prepareDistributionNotices(options)).rejects.toThrow(
+			"The official desktop licence is empty.",
+		);
+		await cp(path.join(root, licencePath), path.join(projectDir, licencePath));
+		const { outputDir, manifest } = await prepareDistributionNotices(options);
+		expect(manifest.releaseProfile).toBe("official");
+		expect(await readFile(path.join(outputDir, "LICENSE.md"))).toEqual(
+			await readFile(path.join(projectDir, licencePath)),
+		);
+		expect(await readFile(path.join(outputDir, "SOURCE_CODE.txt"), "utf8")).toContain(
+			"Third-party components remain available under their respective licenses.",
+		);
+		expect(await readFile(path.join(outputDir, "THIRD_PARTY_NOTICES.md"))).toEqual(
+			await readFile(path.join(projectDir, "THIRD_PARTY_NOTICES.md")),
+		);
+		expect(await readFile(path.join(outputDir, "ffmpeg/sources/source.tar.xz"), "utf8")).toBe(
+			"Source archive fixture\n",
+		);
+	});
+
 	it("includes the Windows FFprobe distribution provenance alongside the separately packaged executable", async () => {
 		const projectDir = await fixture();
 		const { outputDir } = await prepareDistributionNotices({
@@ -228,6 +317,7 @@ describe("desktop distribution notices", () => {
 
 	it("runs notice preparation and adds an external license resource in desktop and Store configurations", async () => {
 		const base = JSON5.parse(await readFile(path.join(root, "electron-builder.json5"), "utf8"));
+		expect(base.publish).toBeNull();
 		const store = storeConfiguration(undefined, {
 			RECORDLY_STORE_IDENTITY_NAME: "12345.TestRecordly",
 			RECORDLY_STORE_PUBLISHER: "CN=00000000-0000-0000-0000-000000000000",

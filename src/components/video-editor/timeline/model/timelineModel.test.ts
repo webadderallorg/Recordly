@@ -127,12 +127,12 @@ describe("timeline model", () => {
 				type: "text",
 				content: "abcdefghijklmnopqrstuvwxyz",
 			}),
-		).toBe("abcdefghijklmnopqrst...");
+		).toBe("abcdefghijklmnopqrstuvwxyz");
 		expect(getAnnotationLabel({ ...BASE_ANNOTATION, type: "image", content: "x" })).toBe(
 			"Image",
 		);
 		expect(getAnnotationLabel({ ...BASE_ANNOTATION, type: "figure", content: "x" })).toBe(
-			"Annotation",
+			"Arrow",
 		);
 
 		expect(

@@ -143,6 +143,18 @@ describe("startNativeRecorder countdown overlap", () => {
 		);
 	});
 
+	it("asks for source reselection without browser fallback if the display layout changed", async () => {
+		const context = createContext();
+		const started = startNativeRecorder(context, {
+			...options,
+			useNativeWindowsCapture: true,
+		});
+		resolveNative({ success: false, displayChanged: true });
+
+		await expect(started).resolves.toBe("source-unavailable");
+		expect(api.cancelCountdown).toHaveBeenCalledOnce();
+	});
+
 	it.each([
 		"Move the selected window fully onto one display and try again.",
 		"Native Windows capture is not available on this system.",
@@ -155,6 +167,20 @@ describe("startNativeRecorder countdown overlap", () => {
 		});
 		resolveNative({ success: false, message });
 		await expect(started).rejects.toThrow(message);
+	});
+
+	it("never sends an area identifier to browser capture when WGC is unavailable", async () => {
+		const started = startNativeRecorder(createContext(), {
+			...options,
+			selectedSource: { id: "area:42" } as ProcessedDesktopSource,
+			useNativeWindowsCapture: true,
+			shouldWarmStartNativeCapture: false,
+		});
+		resolveNative({
+			success: false,
+			message: "Native Windows capture is not available on this system.",
+		});
+		await expect(started).rejects.toThrow("Native Windows capture is not available");
 	});
 
 	it("starts the fallback mic while the webcam is opening", async () => {

@@ -3,7 +3,9 @@ import { translate } from "@/i18n/runtime";
 
 const verifyOtp = vi.hoisted(() => vi.fn());
 const getUser = vi.hoisted(() => vi.fn());
-const emailOtp = vi.hoisted(() => vi.fn(async (_options: unknown) => ({ error: null })));
+const emailOtp = vi.hoisted(() =>
+	vi.fn(async (_options: unknown): Promise<{ error: Error | null }> => ({ error: null })),
+);
 const exchange = vi.hoisted(() =>
 	vi.fn(async (_code: string, _options?: { flowId: string }) => ({ error: null })),
 );
@@ -89,10 +91,11 @@ it("does not permit recording when Supabase is unconfigured", async () => {
 	expect(getSession).not.toHaveBeenCalled();
 });
 
-it("signs out through Supabase", async () => {
+it.each(["local", "global"] as const)("signs out with %s scope through Supabase", async (scope) => {
 	const { signOutRecordly } = await import("./recordlyAuth");
-	await signOutRecordly();
-	expect(signOut).toHaveBeenCalledOnce();
+	if (scope === "local") await signOutRecordly();
+	else await signOutRecordly(scope);
+	expect(signOut).toHaveBeenCalledExactlyOnceWith({ scope });
 });
 
 it.each([false, true])("offers Apple only when enabled (%s) and excludes GitHub", async (apple) => {
@@ -166,6 +169,18 @@ it("rejects opt-in OAuth before provider initiation when the secure native store
 	expect(migrate).not.toHaveBeenCalled();
 	expect(oauth).not.toHaveBeenCalled();
 	expect(openExternalUrl).not.toHaveBeenCalled();
+
+	// The desktop keyring can be unlocked without restarting Recordly.
+	available.mockResolvedValue(true);
+	oauth.mockResolvedValueOnce({
+		data: { url: "https://auth.example.test/oauth?code_challenge=retry" },
+		error: null,
+	});
+	openExternalUrl.mockResolvedValue({ success: true });
+	await auth.signInWithSocial("google", { legalAccepted: true });
+	expect(available).toHaveBeenCalledTimes(2);
+	expect(migrate).toHaveBeenCalledOnce();
+	expect(openExternalUrl).toHaveBeenCalledOnce();
 });
 
 it.each([
@@ -289,7 +304,7 @@ for (const dev of [true, false]) {
 				data: expect.objectContaining({
 					signup_consent: expect.objectContaining({
 						legal_accepted: true,
-						version: "2026-10-29.1",
+						version: "2026-12-12.1",
 					}),
 				}),
 			},
@@ -334,7 +349,7 @@ for (const existing of [false, true]) {
 				data: {
 					signup_consent: expect.objectContaining({
 						legal_accepted: true,
-						version: "2026-10-29.1",
+						version: "2026-12-12.1",
 					}),
 				},
 			});
@@ -856,7 +871,7 @@ it("marks a consumed callback complete, cleans flow consent, and retries persist
 	const restored = await import("./recordlyAuth");
 	await expect(restored.completeAuthCallback(url)).resolves.toBeUndefined();
 	expect(exchange).toHaveBeenCalledExactlyOnceWith("consent-save-retry");
-	await restored.retryPendingSignupConsent();
+	await restored.retryPendingSignupConsent((await getSession()).data.session);
 	expect(user.user_metadata.signup_consent).toMatchObject({ legal_accepted: true });
 	expect(user.user_metadata.email_preferences).toEqual({ marketing_emails: false });
 	expect(native.has("sb-auth-auth-token-signup-consent-retry:account-a")).toBe(false);
@@ -876,18 +891,164 @@ it("retains an account-scoped consent retry across account switches without writ
 		data: { session: { user: { id: "account-b" }, access_token: "account-b-token" } },
 		error: null,
 	});
-	await auth.retryPendingSignupConsent();
+	await auth.retryPendingSignupConsent((await getSession()).data.session);
+	// A delayed event from the previous account must also be harmless.
+	await auth.retryPendingSignupConsent({
+		user: {
+			...user,
+			app_metadata: {},
+			aud: "authenticated",
+			created_at: "2026-11-07T00:00:00Z",
+		},
+		access_token: "account-a-stale-token",
+	});
 	expect(requests).not.toHaveBeenCalled();
 	expect(native.has("sb-auth-auth-token-signup-consent-retry:account-a")).toBe(true);
 	getSession.mockResolvedValue({
 		data: { session: { user: { id: "account-a" }, access_token: "account-a-renewed-token" } },
 		error: null,
 	});
-	await auth.retryPendingSignupConsent();
+	await auth.retryPendingSignupConsent((await getSession()).data.session);
 	expect(new Headers(requests.mock.calls[0][1]?.headers).get("Authorization")).toBe(
 		"Bearer account-a-renewed-token",
 	);
 	expect(user.user_metadata.signup_consent).toMatchObject({ legal_accepted: true });
 	expect(exchange).toHaveBeenCalledOnce();
 	warning.mockRestore();
+});
+
+it("does not redeem a code or submit a password while the keyring is locked", async () => {
+	vi.stubEnv("VITE_OAUTH_FLOW_ID_REDIRECTS", "true");
+	const available = vi.fn(async () => true);
+	vi.stubGlobal("window", {
+		electronAPI: {
+			authStorageAvailable: available,
+			authStorageMigrate: vi.fn(),
+			authStorageGetItem: vi.fn(),
+			authStorageSetItem: vi.fn(),
+			authStorageRemoveItem: vi.fn(),
+		},
+	});
+	const auth = await import("./recordlyAuth");
+	const email = "owner@example.test";
+	await auth.sendSignInCode(email, { legalAccepted: true });
+	available.mockResolvedValue(false);
+	const locked = { code: "secure_storage_unavailable" };
+	await expect(auth.verifySignInCode(email, "123456")).rejects.toMatchObject(locked);
+	await expect(auth.signInWithEmail(email, "fixture")).rejects.toMatchObject(locked);
+	expect(password).not.toHaveBeenCalled();
+	expect(verifyOtp).not.toHaveBeenCalled();
+	available.mockResolvedValue(true);
+	verifyOtp.mockResolvedValue({ data: { user: { id: "owner" }, session: {} }, error: null });
+	await expect(auth.verifySignInCode(email, "123456")).resolves.toMatchObject({ id: "owner" });
+	expect(verifyOtp).toHaveBeenCalledOnce();
+});
+
+it("honors the server resend countdown after reopening and propagates general limits", async () => {
+	const { sendSignInCode } = await import("./recordlyAuth");
+	const send = () => sendSignInCode("owner@example.test", { legalAccepted: true });
+	const limit = (message: string) =>
+		Object.assign(new Error(message), { code: "over_email_send_rate_limit", status: 429 });
+	emailOtp.mockResolvedValueOnce({
+		error: limit("For security purposes, you can only request this after 55 seconds."),
+	});
+	const now = vi.spyOn(Date, "now").mockReturnValue(100000);
+	try {
+		expect(await send()).toBe(55000);
+		now.mockReturnValue(110000);
+		expect(await send()).toBe(45000);
+		expect(emailOtp).toHaveBeenCalledOnce();
+		now.mockReturnValue(155000);
+		const general = limit("Email rate limit exceeded");
+		emailOtp.mockResolvedValueOnce({ error: general });
+		await expect(send()).rejects.toBe(general);
+	} finally {
+		now.mockRestore();
+	}
+});
+
+it("reopens code entry during the cooldown without resending or extending the deadline", async () => {
+	const { sendSignInCode } = await import("./recordlyAuth");
+	const now = vi.spyOn(Date, "now").mockReturnValue(100000);
+	const consent = { legalAccepted: true };
+	try {
+		expect(await sendSignInCode("owner@example.test", consent)).toBe(60000);
+		now.mockReturnValue(105000);
+		expect(await sendSignInCode("Owner@example.test", consent)).toBe(55000);
+		expect(emailOtp).toHaveBeenCalledOnce();
+		now.mockReturnValue(160000);
+		await sendSignInCode("owner@example.test", consent);
+		await sendSignInCode("other@example.test", consent);
+		expect(emailOtp).toHaveBeenCalledTimes(3);
+	} finally {
+		now.mockRestore();
+	}
+});
+
+it.each([
+	"true",
+	"false",
+])("checks the encrypted store before sign-in with flow routing %s", async (enabled) => {
+	vi.stubEnv("VITE_OAUTH_FLOW_ID_REDIRECTS", enabled);
+	const { SAVED_SIGN_IN_LOCKED } = await import("./savedSignIn");
+	const locked = new Error(
+		"Error invoking remote method 'auth-storage:get': " + SAVED_SIGN_IN_LOCKED,
+	);
+	const get = vi.fn().mockRejectedValue(locked);
+	vi.stubGlobal("window", {
+		electronAPI: {
+			authStorageAvailable: async () => true,
+			authStorageMigrate: vi.fn(),
+			authStorageGetItem: get,
+			authStorageSetItem: vi.fn(),
+			authStorageRemoveItem: vi.fn(),
+		},
+	});
+	const auth = await import("./recordlyAuth");
+	for (const provider of ["google", "azure"] as const)
+		await expect(auth.signInWithSocial(provider, { legalAccepted: true })).rejects.toBe(locked);
+	await expect(auth.verifySignInCode("owner@example.test", "123456")).rejects.toBe(locked);
+	expect(oauth).not.toHaveBeenCalled();
+	expect(verifyOtp).not.toHaveBeenCalled();
+	get.mockResolvedValue(null);
+	await auth.sendSignInCode("owner@example.test", { legalAccepted: true });
+	expect(emailOtp).toHaveBeenCalledOnce();
+});
+
+it("rechecks Keychain on browser return before exchanging the single-use code", async () => {
+	const { auth, get } = await pendingOAuthFixture(false);
+	const { SAVED_SIGN_IN_LOCKED } = await import("./savedSignIn");
+	const original = get.getMockImplementation()!;
+	get.mockImplementation(async (key, forSignIn?: boolean) => {
+		if (forSignIn) throw new Error(SAVED_SIGN_IN_LOCKED);
+		return original(key);
+	});
+	await expect(
+		auth.completeAuthCallback("recordly://auth/callback?code=single-use"),
+	).rejects.toThrow(SAVED_SIGN_IN_LOCKED);
+	expect(exchange).not.toHaveBeenCalled();
+});
+
+it("keeps the unlock error when the SDK cannot reread the verifier before exchange", async () => {
+	const { auth } = await pendingOAuthFixture(false);
+	const { SAVED_SIGN_IN_LOCKED } = await import("./savedSignIn");
+	exchange.mockRejectedValueOnce(new Error(SAVED_SIGN_IN_LOCKED));
+	await expect(auth.completeAuthCallback("recordly://auth/callback?code=unused")).rejects.toThrow(
+		SAVED_SIGN_IN_LOCKED,
+	);
+	expect(exchange).toHaveBeenCalledOnce();
+});
+
+it("requests a fresh flow when Keychain access fails during verifier removal", async () => {
+	const { auth } = await pendingOAuthFixture(false);
+	const { SAVED_SIGN_IN_LOCKED, SESSION_SAVE_FAILED } = await import("./savedSignIn");
+	const sdkFetch = clientConfiguration.mock.calls[0][2].global.fetch;
+	exchange.mockImplementationOnce(async () => {
+		await sdkFetch("https://auth.example.test/auth/v1/token?grant_type=pkce");
+		throw new Error(SAVED_SIGN_IN_LOCKED);
+	});
+	await expect(
+		auth.completeAuthCallback("recordly://auth/callback?code=exchanged"),
+	).rejects.toThrow(SESSION_SAVE_FAILED);
+	expect(exchange).toHaveBeenCalledOnce();
 });

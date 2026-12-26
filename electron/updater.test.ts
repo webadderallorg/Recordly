@@ -4,14 +4,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
 	settings: new Map<string, unknown>(),
 	canInstall: vi.fn(() => true),
+	beginMacUpdate: vi.fn(() => true),
+	cancelMacUpdate: vi.fn(),
 	download: vi.fn(async () => []),
 	check: vi.fn(async () => null),
+	setFeedURL: vi.fn(),
 	install: vi.fn(),
+	quit: vi.fn(),
+	canStage: vi.fn(async () => true),
+	prepare: vi.fn<() => Promise<{ isReady(): boolean; activate(): void; cancel(): void }>>(),
+	activate: vi.fn(),
+	cancel: vi.fn(),
 	dialog: vi.fn(async () => ({ response: 1 })),
 	openExternal: vi.fn(async () => undefined),
+	packagedRelease: { official: false, hasUpdateFeed: true },
 }));
 vi.mock("electron", () => ({
-	app: { getVersion: () => "1.4.0", isPackaged: true, on: vi.fn() },
+	autoUpdater: Object.assign(new EventEmitter(), { checkForUpdates: vi.fn() }),
+	app: { getVersion: () => "1.4.0", isPackaged: true, on: vi.fn(), quit: mocks.quit },
 	BrowserWindow: {},
 	dialog: { showMessageBox: mocks.dialog },
 	shell: { openExternal: mocks.openExternal },
@@ -20,6 +30,7 @@ vi.mock("electron-updater", () => ({
 	autoUpdater: Object.assign(new EventEmitter(), {
 		downloadUpdate: mocks.download,
 		checkForUpdates: mocks.check,
+		setFeedURL: mocks.setFeedURL,
 		quitAndInstall: mocks.install,
 	}),
 }));
@@ -28,23 +39,50 @@ vi.mock("./nativeI18n", () => ({
 	nativeT: (key: string) => key,
 	nativeNumber: (value: number) => new Intl.NumberFormat("en").format(value),
 }));
-vi.mock("./appPaths", () => ({ USER_DATA_PATH: "/tmp/recordly-updater-test" }));
+vi.mock("./appPaths", () => ({
+	beginMacUpdate: mocks.beginMacUpdate,
+	cancelMacUpdate: mocks.cancelMacUpdate,
+	USER_DATA_PATH: "/tmp/recordly-updater-test",
+}));
+vi.mock("./packagedRelease", () => ({
+	readPackagedRelease: () => mocks.packagedRelease,
+}));
+vi.mock("./releaseVersions", () => ({
+	findReleaseUpdateFeed: async (_platform: string, _arch: string, channel: string) => ({
+		url: "https://github.com/webadderallorg/Recordly/releases/download/v2.0.0/",
+		channel,
+	}),
+}));
 vi.mock("./appSettingsStore", () => ({
 	readAppSetting: (key: string) => mocks.settings.get(key) ?? null,
 	writeAppSetting: vi.fn((key: string, value: unknown) => mocks.settings.set(key, value)),
 }));
+vi.mock("./windowsUpdateStaging", () => ({
+	supportsWindowsUpdateStaging: mocks.canStage,
+	prepareWindowsUpdate: mocks.prepare,
+	WindowsStagingUnavailable: class extends Error {},
+}));
 
 describe("background updates", () => {
+	const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform")!;
 	const storeDescriptor = Object.getOwnPropertyDescriptor(process, "windowsStore");
 	beforeEach(() => {
 		Object.defineProperty(process, "windowsStore", { configurable: true, value: false });
 		mocks.settings.clear();
+		mocks.packagedRelease = { official: false, hasUpdateFeed: true };
 		vi.resetModules();
 		vi.clearAllMocks();
 		mocks.canInstall.mockReturnValue(true);
+		mocks.canStage.mockResolvedValue(true);
+		mocks.prepare.mockReset().mockResolvedValue({
+			isReady: () => true,
+			activate: mocks.activate,
+			cancel: mocks.cancel,
+		});
 		vi.useFakeTimers();
 	});
 	afterEach(() => {
+		Object.defineProperty(process, "platform", platformDescriptor);
 		if (storeDescriptor) Object.defineProperty(process, "windowsStore", storeDescriptor);
 		else delete process.windowsStore;
 		vi.clearAllTimers();
@@ -56,10 +94,98 @@ describe("background updates", () => {
 		const updater = await import("./updater");
 		const { autoUpdater } = await import("electron-updater");
 		autoUpdater.removeAllListeners();
+		const { autoUpdater: native } = await import("electron");
+		native.removeAllListeners();
+		vi.mocked(native.checkForUpdates).mockImplementation(() => {
+			native.emit("update-downloaded");
+		});
 		const send = vi.fn(() => true);
 		updater.setupAutoUpdates(() => null, send, mocks.canInstall);
 		return { updater, autoUpdater, send };
 	}
+	it("offers a download from the menu even when the renderer silently accepts notifications", async () => {
+		const { updater, autoUpdater } = await setup(false);
+		mocks.check.mockImplementationOnce(async () => {
+			autoUpdater.emit("update-available", { version: "1.5.0" });
+			return null;
+		});
+		mocks.dialog.mockResolvedValueOnce({ response: 0 });
+		await updater.checkForUpdatesFromMenu(() => null);
+		expect(mocks.dialog).toHaveBeenCalledOnce();
+		expect(mocks.download).toHaveBeenCalledOnce();
+	});
+
+	it("joins a background check and shows one result for repeated menu clicks", async () => {
+		const { updater, autoUpdater } = await setup(false);
+		mocks.check.mockImplementationOnce(async () => {
+			autoUpdater.emit("update-available", { version: "1.5.0" });
+			return null;
+		});
+		await Promise.all([
+			updater.checkForAppUpdates(() => null),
+			updater.checkForUpdatesFromMenu(() => null),
+			updater.checkForUpdatesFromMenu(() => null),
+		]);
+		expect(mocks.check).toHaveBeenCalledOnce();
+		expect(mocks.dialog).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ title: "updateAvailable" }),
+		);
+		expect(mocks.download).not.toHaveBeenCalled();
+	});
+
+	it("reports a failed menu check", async () => {
+		const { updater } = await setup(false);
+		mocks.check.mockRejectedValueOnce(new Error("offline"));
+		await updater.checkForUpdatesFromMenu(() => null);
+		expect(mocks.dialog).toHaveBeenCalledWith(
+			expect.objectContaining({ type: "error", detail: "Error: offline" }),
+		);
+	});
+
+	it("reports a current installation only for a menu check", async () => {
+		const { updater, autoUpdater } = await setup(false);
+		for (let i = 0; i < 2; i++) {
+			mocks.check.mockImplementationOnce(async () => {
+				autoUpdater.emit("update-not-available");
+				return null;
+			});
+		}
+		await updater.checkForAppUpdates(() => null, { manual: true });
+		expect(mocks.dialog).not.toHaveBeenCalled();
+		await updater.checkForUpdatesFromMenu(() => null);
+		expect(mocks.dialog).toHaveBeenCalledWith(expect.objectContaining({ message: "upToDate" }));
+	});
+
+	it("offers a dismissed download for restart from the menu without checking again", async () => {
+		const { updater, autoUpdater, send } = await setup(false);
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		updater.dismissUpdateToast(() => null, send);
+		await updater.checkForUpdatesFromMenu(() => null);
+		expect(mocks.dialog).toHaveBeenCalledWith(
+			expect.objectContaining({ title: "updateReady" }),
+		);
+		expect(mocks.check).not.toHaveBeenCalled();
+		expect(mocks.install).not.toHaveBeenCalled();
+	});
+
+	it("does not check for updates in a self-built package without a feed", async () => {
+		mocks.packagedRelease = { official: false, hasUpdateFeed: false };
+		const { updater } = await setup();
+		await updater.checkForAppUpdates(() => null, { manual: true });
+		await vi.advanceTimersByTimeAsync(1500);
+		expect(updater.isAutoUpdateFeatureEnabled()).toBe(false);
+		expect(mocks.check).not.toHaveBeenCalled();
+	});
+	it("uses the shared stable channel for official builds even with a saved beta preference", async () => {
+		mocks.packagedRelease = { official: true, hasUpdateFeed: true };
+		mocks.settings.set("experimentalUpdatesEnabled", true);
+		const { updater, autoUpdater } = await setup();
+		await updater.checkForAppUpdates(() => null, { manual: true });
+		expect(autoUpdater.channel).toBe("latest");
+		expect(autoUpdater.allowPrerelease).toBe(false);
+		expect(updater.setExperimentalUpdatesEnabled(true)).toBe(false);
+		expect(mocks.check).toHaveBeenCalledOnce();
+	});
 	it("downloads silently on discovery and waits for an explicit restart to install", async () => {
 		const { updater, autoUpdater, send } = await setup();
 		autoUpdater.emit("update-available", { version: "1.5.0" });
@@ -89,6 +215,217 @@ describe("background updates", () => {
 		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
 		updater.installDownloadedUpdateNow(send);
 		expect(mocks.install).toHaveBeenCalledTimes(1);
+	});
+	it.each([
+		{ platform: "win32", installerArgs: [true, true] },
+		{ platform: "darwin", installerArgs: [] },
+		{ platform: "linux", installerArgs: [] },
+	])("uses the expected install and restart mode on $platform", async ({
+		platform,
+		installerArgs,
+	}) => {
+		Object.defineProperty(process, "platform", { value: platform });
+		const { updater, autoUpdater, send } = await setup(false);
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+
+		expect(updater.installDownloadedUpdateNow(send)).toEqual({ success: true });
+		expect(mocks.install).toHaveBeenCalledExactlyOnceWith(...installerArgs);
+	});
+	it("waits for other Mac instances to quit before replacing the app bundle", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		const { autoUpdater: native } = await import("electron");
+		vi.mocked(native.checkForUpdates).mockImplementationOnce(() => {});
+		mocks.beginMacUpdate.mockReturnValueOnce(false);
+		expect(await updater.requestUpdateRestart(send)).toMatchObject({
+			success: false,
+			message: "closeOtherInstances",
+		});
+		expect(mocks.install).not.toHaveBeenCalled();
+		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
+		expect(await updater.requestUpdateRestart(send)).toEqual({ success: true });
+		expect(mocks.install).not.toHaveBeenCalled();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		autoUpdater.emit("error", new Error("unrelated feed error"));
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		native.emit("error", new Error("native handoff failed"));
+		expect(mocks.cancelMacUpdate).toHaveBeenCalledOnce();
+		native.emit("update-downloaded");
+		expect(mocks.install).not.toHaveBeenCalled();
+		await updater.requestUpdateRestart(send);
+		expect(mocks.install).toHaveBeenCalledOnce();
+	});
+	it("defers a staged Mac restart when the editor becomes busy during the fetch", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		const { autoUpdater: native } = await import("electron");
+		vi.mocked(native.checkForUpdates).mockImplementationOnce(() => {});
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		await updater.requestUpdateRestart(send);
+		mocks.canInstall.mockReturnValue(false);
+		native.emit("update-downloaded");
+		expect(mocks.install).not.toHaveBeenCalled();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
+		mocks.canInstall.mockReturnValue(true);
+		await updater.requestUpdateRestart(send);
+		expect(native.checkForUpdates).toHaveBeenCalledOnce();
+		expect(mocks.install).toHaveBeenCalledOnce();
+	});
+	it("rechecks peers at native completion and stages a new version after a skip", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		const { autoUpdater: native } = await import("electron");
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		mocks.beginMacUpdate.mockReturnValueOnce(true).mockReturnValueOnce(false);
+		await updater.requestUpdateRestart(send);
+		expect(mocks.install).not.toHaveBeenCalled();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		updater.skipAvailableUpdateVersion(send);
+		autoUpdater.emit("update-downloaded", { version: "1.6.0" });
+		vi.mocked(native.checkForUpdates).mockImplementationOnce(() => {});
+		await updater.requestUpdateRestart(send);
+		expect(native.checkForUpdates).toHaveBeenCalledTimes(2);
+		expect(mocks.install).not.toHaveBeenCalled();
+		native.emit("update-downloaded");
+		expect(mocks.install).toHaveBeenCalledOnce();
+	});
+	it("does not restart for a version skipped during native staging", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		const { autoUpdater: native } = await import("electron");
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		vi.mocked(native.checkForUpdates).mockImplementationOnce(() => {});
+		await updater.requestUpdateRestart(send);
+		updater.skipAvailableUpdateVersion(send);
+		native.emit("update-downloaded");
+		expect(mocks.install).not.toHaveBeenCalled();
+	});
+	it("keeps the staged Mac update reserved while allowing a cancelled quit to retry", async () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		const { updater, autoUpdater, send } = await setup(false);
+		const { autoUpdater: native } = await import("electron");
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0" });
+		await updater.requestUpdateRestart(send);
+		updater.cancelUpdateRestart();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		native.emit("before-quit-for-update");
+		updater.cancelUpdateRestart();
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
+		await updater.requestUpdateRestart(send);
+		expect(mocks.install).toHaveBeenCalledTimes(2);
+		native.emit("error", new Error("retry failed"));
+		expect(mocks.cancelMacUpdate).not.toHaveBeenCalled();
+	});
+	it("prepares Windows updates before asking Recordly to quit", async () => {
+		Object.defineProperty(process, "platform", { value: "win32" });
+		const { updater, autoUpdater, send } = await setup(false);
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		mocks.download.mockImplementationOnce(async () => {
+			autoUpdater.emit("update-downloaded", {
+				version: "1.5.0",
+				downloadedFile: "setup.exe",
+			});
+			return [];
+		});
+		const prepared = { isReady: () => true, activate: mocks.activate, cancel: mocks.cancel };
+		let finishPreparation!: () => void;
+		mocks.prepare.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishPreparation = () => resolve(prepared);
+				}),
+		);
+		const update = updater.downloadAvailableUpdate(send, { prepareWindows: true });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(updater.getUpdateStatusSummary()).toMatchObject({ preparing: true });
+		expect(mocks.quit).not.toHaveBeenCalled();
+		finishPreparation();
+		await expect(update).resolves.toEqual({ success: true });
+		expect(mocks.activate).toHaveBeenCalledTimes(1);
+		expect(mocks.quit).toHaveBeenCalledTimes(1);
+		expect(mocks.install).not.toHaveBeenCalled();
+	});
+	it("restores the ready state and allows retry when Windows activation fails", async () => {
+		Object.defineProperty(process, "platform", { value: "win32" });
+		const { updater, autoUpdater, send } = await setup(false);
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0", downloadedFile: "setup.exe" });
+		mocks.activate.mockImplementationOnce(() => {
+			throw new Error("Activation failed");
+		});
+		await expect(updater.requestUpdateRestart(send, true)).resolves.toMatchObject({
+			success: false,
+		});
+		expect(updater.getUpdateStatusSummary().status).toBe("ready");
+		expect(updater.getCurrentUpdateToastPayload()?.phase).toBe("ready");
+		expect(mocks.quit).not.toHaveBeenCalled();
+		expect(mocks.cancel).toHaveBeenCalledTimes(1);
+		await expect(updater.requestUpdateRestart(send)).resolves.toEqual({ success: true });
+		expect(mocks.quit).toHaveBeenCalledTimes(1);
+	});
+	it("uses the silent Windows installer on the next restart after preparation fails", async () => {
+		Object.defineProperty(process, "platform", { value: "win32" });
+		const { updater, autoUpdater, send } = await setup(false);
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0", downloadedFile: "setup.exe" });
+		mocks.prepare.mockRejectedValueOnce(new Error("Preparation failed"));
+
+		await expect(updater.requestUpdateRestart(send, true)).resolves.toEqual({
+			success: false,
+			message: "updatePreparationFailed",
+		});
+		expect(updater.getUpdateStatusSummary().status).toBe("ready");
+		expect(mocks.install).not.toHaveBeenCalled();
+		expect(mocks.quit).not.toHaveBeenCalled();
+
+		await expect(updater.requestUpdateRestart(send)).resolves.toEqual({ success: true });
+		expect(mocks.prepare).toHaveBeenCalledTimes(1);
+		expect(mocks.install).toHaveBeenCalledExactlyOnceWith(true, true);
+	});
+	it.each([false, true])("waits for a safe restart and respects Later (%s)", async (later) => {
+		Object.defineProperty(process, "platform", { value: "win32" });
+		const { updater, autoUpdater, send } = await setup(false);
+		mocks.canInstall.mockReturnValue(false);
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		autoUpdater.emit("update-downloaded", { version: "1.5.0", downloadedFile: "setup.exe" });
+		await updater.requestUpdateRestart(send);
+		expect(updater.getUpdateStatusSummary().status).toBe("ready");
+		expect(mocks.quit).not.toHaveBeenCalled();
+		if (later) updater.dismissUpdateToast(() => null, send);
+		mocks.canInstall.mockReturnValue(true);
+		await vi.advanceTimersByTimeAsync(500);
+		if (later) {
+			expect(mocks.quit).not.toHaveBeenCalled();
+			await updater.requestUpdateRestart(send);
+		}
+		expect(mocks.activate).toHaveBeenCalledTimes(1);
+		expect(mocks.quit).toHaveBeenCalledTimes(1);
+	});
+	it("leaves older Windows installers pending after a manual download", async () => {
+		Object.defineProperty(process, "platform", { value: "win32" });
+		const { updater, autoUpdater, send } = await setup(false);
+		mocks.canStage.mockResolvedValue(false);
+		autoUpdater.emit("update-available", { version: "1.5.0" });
+		mocks.download.mockImplementationOnce(async () => {
+			autoUpdater.emit("update-downloaded", {
+				version: "1.5.0",
+				downloadedFile: "setup.exe",
+			});
+			return [];
+		});
+		await updater.downloadAvailableUpdate(send, { prepareWindows: true });
+		expect(updater.getUpdateStatusSummary().status).toBe("ready");
+		expect(mocks.install).not.toHaveBeenCalled();
+		expect(mocks.prepare).not.toHaveBeenCalled();
+		await updater.requestUpdateRestart(send);
+		expect(mocks.install).toHaveBeenCalledExactlyOnceWith(true, true);
 	});
 	it("keeps the downloaded update across subsequent checks and dismissal", async () => {
 		const { updater, autoUpdater, send } = await setup();
@@ -257,6 +594,7 @@ describe("background updates", () => {
 		expect(mocks.install).not.toHaveBeenCalled();
 	});
 	it("leaves Store packages entirely under Store update control", async () => {
+		Object.defineProperty(process, "platform", { value: "win32" });
 		Object.defineProperty(process, "windowsStore", { configurable: true, value: true });
 		const { updater, autoUpdater, send } = await setup();
 		expect(updater.isAutoUpdateFeatureEnabled()).toBe(false);
@@ -371,6 +709,21 @@ describe("background updates", () => {
 		expect(mocks.install).not.toHaveBeenCalled();
 	});
 
+	it("waits for the selected channel when the menu joins an invalidated feed lookup", async () => {
+		const { updater, autoUpdater } = await setup(false);
+		const background = updater.checkForAppUpdates(() => null);
+		updater.setExperimentalUpdatesEnabled(true);
+		mocks.check.mockImplementationOnce(async () => {
+			autoUpdater.emit("update-not-available");
+			return null;
+		});
+		const menu = updater.checkForUpdatesFromMenu(() => null);
+		await vi.advanceTimersByTimeAsync(0);
+		await Promise.all([background, menu]);
+		expect(mocks.dialog).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ message: "upToDate" }),
+		);
+	});
 	it("ignores a beta discovered by an old channel check and checks stable afterward", async () => {
 		const { updater, autoUpdater } = await setup(false);
 		updater.setExperimentalUpdatesEnabled(true);
@@ -385,10 +738,11 @@ describe("background updates", () => {
 				}),
 		);
 		const check = updater.checkForAppUpdates(() => null);
+		await Promise.resolve();
 		updater.setExperimentalUpdatesEnabled(false);
 		finish();
-		await check;
 		await vi.advanceTimersByTimeAsync(0);
+		await check;
 		expect(mocks.check).toHaveBeenCalledTimes(2);
 		expect(updater.getCurrentUpdateToastPayload()).toBeNull();
 		expect(mocks.download).not.toHaveBeenCalled();

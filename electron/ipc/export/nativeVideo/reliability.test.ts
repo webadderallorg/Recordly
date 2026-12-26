@@ -78,7 +78,11 @@ vi.mock("./telemetry", () => ({
 import { muxNativeVideoExportAudio } from "./audio";
 import { probeNativeVideoEncoder, resolveNativeVideoEncoder } from "./encoder";
 import { tryNativeStaticGpuExport } from "./gpuAttempt";
-import { nativeStaticLayoutExportSessions } from "./sessions";
+import {
+	cancelNativeStaticLayoutSession,
+	nativeStaticLayoutExportSessions,
+	watchExportOwner,
+} from "./sessions";
 import { exportNativeStaticLayoutVideo } from "./staticLayout";
 import type { NativeStaticLayoutExportOptions } from "./types";
 
@@ -101,6 +105,7 @@ const options: NativeStaticLayoutExportOptions = {
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.useFakeTimers();
+	vi.stubEnv("RECORDLY_METAL_EXPORT", undefined);
 	mocks.mkdir.mockResolvedValue(undefined);
 	mocks.rm.mockResolvedValue(undefined);
 	mocks.remove.mockResolvedValue(undefined);
@@ -115,6 +120,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	Object.defineProperty(process, "platform", platform);
+	vi.unstubAllEnvs();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
@@ -154,9 +160,7 @@ describe("native static-layout paths", () => {
 		).rejects.toThrow("source preparation reached");
 		const directory = mocks.mkdir.mock.calls[0][0] as string;
 		expect(path.dirname(directory)).toBe(path.resolve("/recordly-temp"));
-		expect(path.basename(directory)).toMatch(
-			sessionId ? /^recordly-session_01\.v2$/ : /^recordly-static-layout-/,
-		);
+		expect(path.basename(directory)).toMatch(/^recordly-static-layout-/);
 		expect(output).toHaveBeenCalledWith(`${directory}.mp4`);
 		expect(mocks.rm).toHaveBeenCalledWith(directory, {
 			force: true,
@@ -166,6 +170,31 @@ describe("native static-layout paths", () => {
 		expect(nativeStaticLayoutExportSessions.size).toBe(0);
 	});
 
+	it("rejects overlapping IDs without releasing the owner's files or reservation", async () => {
+		const sessionId = "same";
+		const pending = Promise.withResolvers<void>();
+		const started = Promise.withResolvers<void>();
+		mocks.source.mockImplementationOnce(async () => {
+			started.resolve();
+			await pending.promise;
+			throw Error("finished");
+		});
+		const first = exportNativeStaticLayoutVideo("ffmpeg", { ...options, sessionId });
+		await started.promise;
+		const owner = nativeStaticLayoutExportSessions.get(sessionId);
+		expect(owner).toBeDefined();
+		try {
+			await expect(
+				exportNativeStaticLayoutVideo("ffmpeg", { ...options, sessionId }),
+			).rejects.toThrow("already active");
+			expect(nativeStaticLayoutExportSessions.get(sessionId)).toBe(owner);
+			expect(mocks.rm).not.toHaveBeenCalled();
+		} finally {
+			pending.resolve();
+			await expect(first).rejects.toThrow("finished");
+		}
+		expect(nativeStaticLayoutExportSessions.has(sessionId)).toBe(false);
+	});
 	it("rejects cursor telemetry when the static backend cannot render it", async () => {
 		await expect(
 			exportNativeStaticLayoutVideo("ffmpeg", {
@@ -174,6 +203,32 @@ describe("native static-layout paths", () => {
 			}),
 		).rejects.toThrow("cursor telemetry requires the Windows GPU compositor");
 		expect(mocks.mkdir).not.toHaveBeenCalled();
+	});
+
+	it("aborts static export on renderer loss and detaches the owner after cleanup", async () => {
+		const owner = new EventEmitter();
+		const interrupted = vi.fn();
+		await expect(
+			exportNativeStaticLayoutVideo(
+				"ffmpeg",
+				options,
+				undefined,
+				() => {
+					owner.emit("render-process-gone", {}, { reason: "oom" });
+				},
+				(session) =>
+					watchExportOwner(
+						owner as never,
+						session,
+						() => void cancelNativeStaticLayoutSession(session),
+						interrupted,
+					),
+			),
+		).rejects.toThrow("cancelled");
+		expect(interrupted).toHaveBeenCalledOnce();
+		expect(mocks.source).not.toHaveBeenCalled();
+		expect(owner.eventNames()).toEqual([]);
+		expect(nativeStaticLayoutExportSessions.size).toBe(0);
 	});
 
 	it("removes a retained mux output if cancelled while removing chunks", async () => {

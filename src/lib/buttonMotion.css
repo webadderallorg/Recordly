@@ -1,0 +1,34 @@
+.motion-surface {
+	position: relative;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+	/* Keep the native hit box and popover anchor still. Only the backing surface
+	   follows the pointer, inheriting the button's themed hover and press colors. */
+	[data-motion-surface] {
+		isolation: isolate;
+		background-clip: text;
+
+		&::before {
+			content: "";
+			position: absolute;
+			inset: 0;
+			z-index: -1;
+			pointer-events: none;
+			border-radius: inherit;
+			background: inherit;
+			background-clip: border-box;
+			transition: translate var(--ui-pointer);
+		}
+
+		&:hover:not(
+				:disabled,
+				[aria-disabled="true"],
+				[data-disabled="true"],
+				[data-pending="true"],
+				[data-focus-visible="true"]
+			)::before {
+			translate: var(--button-pull, none);
+		}
+	}
+}

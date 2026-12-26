@@ -39,7 +39,7 @@ export function RecordlySignInFields({
 }: {
 	email: string;
 	onEmailChange: (email: string) => void;
-	onRequestCode: (captchaToken?: string) => Promise<boolean>;
+	onRequestCode: (captchaToken?: string) => Promise<boolean | { resendDelay: number }>;
 	onVerifyCode: (email: string, code: string) => Promise<boolean>;
 	onPasswordSignIn: (password: string, captchaToken?: string) => Promise<boolean>;
 	onProvider: (provider: SignInProvider) => void;
@@ -154,11 +154,12 @@ export function RecordlySignInFields({
 	const requestCode = () =>
 		runProtected(async (captchaToken) => {
 			const target = email.trim();
-			if (await onRequestCode(captchaToken)) {
+			const result = await onRequestCode(captchaToken);
+			if (result) {
 				setSentTo(target);
 				setCode("");
 				setNow(Date.now());
-				setResendAt(Date.now() + 60000);
+				setResendAt(Date.now() + (result === true ? 60_000 : result.resendDelay));
 			}
 		});
 	const disabled = Boolean(busy) || checkingProtection;
