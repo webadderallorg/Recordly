@@ -3,6 +3,8 @@
 set -euo pipefail
 target=$1
 jobs=$2
+ffmpeg_arch=x86_64
+required_tools=(gcc g++ make pkg-config objdump diff perl)
 prefix="$PWD/prefix"
 ffmpeg_ldflags="-L$prefix/lib"
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
@@ -23,13 +25,23 @@ case "$target" in
     executable_suffix=
     ffmpeg_target=(--target-os=linux --enable-pthreads)
     ;;
+  linux-arm64)
+    ffmpeg_arch=aarch64
+    x264_target=(--host=aarch64-linux-gnu --enable-pic)
+    vpx_target=arm64-linux-gcc
+    executable_suffix=
+    ffmpeg_target=(--target-os=linux --enable-pthreads)
+    ;;
   *)
     echo "Unsupported FFmpeg build target: $target" >&2
     exit 1
     ;;
 esac
 
-for tool in gcc g++ make nasm pkg-config objdump diff perl; do
+if [[ "$ffmpeg_arch" == x86_64 ]]; then
+  required_tools+=(nasm)
+fi
+for tool in "${required_tools[@]}"; do
   command -v "$tool" >/dev/null || { echo "Missing FFmpeg build tool: $tool" >&2; exit 1; }
 done
 
@@ -62,7 +74,7 @@ set -x
 )
 (
   cd ffmpeg
-  ./configure --prefix="$prefix" --arch=x86_64 "${ffmpeg_target[@]}" \
+  ./configure --prefix="$prefix" --arch="$ffmpeg_arch" "${ffmpeg_target[@]}" \
     --pkg-config-flags=--static --disable-autodetect --disable-nonfree --enable-gpl \
     --enable-version3 --enable-static --disable-shared --enable-libx264 --enable-libvpx --enable-zlib \
     --extra-cflags="-I$prefix/include" --extra-ldflags="$ffmpeg_ldflags" \

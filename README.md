@@ -139,6 +139,19 @@ Customise keyboard shortcuts, change the interface language and choose a light o
 
 If a menu is cut off, quit Recordly and start it with `RECORDLY_WAYLAND_RESIZABLE_HUD=1` in the environment. You can then use your compositor to make the panel taller. If your window manager tiles the panel, switch it to floating mode first. Leave the variable unset to keep the default fixed size.
 
+## Debian and Ubuntu packages
+
+Releases include `.deb` packages for amd64 and arm64. Download a release package for your architecture from the [releases page](https://github.com/webadderallorg/Recordly/releases), verify its checksum against that release's `SHA256SUMS.txt`, and install it with `sudo apt install ./Recordly-linux-amd64.deb` or `sudo apt install ./Recordly-linux-arm64.deb`.
+
+To download and verify the latest stable package automatically, run the repository's [download script](scripts/download-deb.sh):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/webadderallorg/Recordly/main/scripts/download-deb.sh -o download-deb.sh
+sh download-deb.sh
+```
+
+The script detects the host architecture, checks the package against `SHA256SUMS.txt`, and prints the installation command. It requires `awk`, `curl`, `mktemp`, and `sha256sum`. Pass a release tag to download a specific version, for example `sh download-deb.sh v2.0.0`. A release must contain a package for your architecture and `SHA256SUMS.txt`. Remove or move an older download before downloading again.
+
 ## Is it free?
 Recordly is free for personal use.
 
