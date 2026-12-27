@@ -130,7 +130,7 @@ export function getNativeStaticLayoutZoomTelemetry(
 	totalFrames: number,
 ): NativeStaticLayoutZoomSample[] | undefined {
 	const zoomRegions = config.zoomRegions ?? [];
-	if (zoomRegions.length === 0 || totalFrames <= 0) {
+	if ((zoomRegions.length === 0 && !config.portraitMouseFollow) || totalFrames <= 0) {
 		return undefined;
 	}
 
@@ -159,6 +159,7 @@ export function getNativeStaticLayoutZoomTelemetry(
 			connectedZoomGapMs: config.connectedZoomGapMs,
 			connectedZoomDurationMs: config.connectedZoomDurationMs,
 			cursorTelemetry: config.cursorTelemetry,
+			portraitMouseFollow: config.portraitMouseFollow,
 			zoomSmoothness: config.zoomSmoothness,
 			cameraSpringStiffnessMultiplier: config.cameraSpringStiffnessMultiplier,
 			cameraSpringDampingMultiplier: config.cameraSpringDampingMultiplier,
@@ -189,6 +190,7 @@ export function getNativeStaticLayoutZoomTelemetry(
 			connectedZoomGapMs: config.connectedZoomGapMs,
 			connectedZoomDurationMs: config.connectedZoomDurationMs,
 			zoomClassicMode: config.zoomClassicMode,
+			portraitMouseFollow: config.portraitMouseFollow,
 			cursorTelemetry: config.cursorTelemetry ?? [],
 			cursorFollowCamera,
 			sourceCrop: config.cropRegion,

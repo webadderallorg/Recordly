@@ -18,7 +18,17 @@ export type SceneZoomTarget = {
 	connected?: boolean;
 	cinematic?: boolean;
 	automatic?: boolean;
+	/** Portrait mouse-follow: cameraTransform fills the portrait stage. */
+	portraitFollow?: boolean;
 };
+
+/**
+ * Nominal zoom that turns a 16:9 recording into a full-bleed 9:16 crop
+ * ((16/9) / (9/16)). The exact fill scale is recomputed from the real stage
+ * and mask geometry in computeCameraTransform; this value drives the
+ * safe-zone / focus-clamp math here.
+ */
+export const PORTRAIT_FOLLOW_SCALE = 256 / 81;
 
 export type PreviewMotionMode = "spring" | "snap" | "preserve";
 
@@ -90,6 +100,7 @@ export function resolveSceneZoomTarget({
 	cursorTelemetry,
 	cursorFollowCamera,
 	sourceCrop,
+	portraitMouseFollow,
 }: {
 	zoomRegions: ZoomRegion[];
 	timeMs: number;
@@ -103,7 +114,33 @@ export function resolveSceneZoomTarget({
 	cursorTelemetry?: CursorTelemetryPoint[];
 	cursorFollowCamera: CursorFollowCameraState;
 	sourceCrop?: CropRegion;
+	/**
+	 * Opt-in (default off): in portrait output, keep a full-bleed vertical
+	 * crop that smart-follows the cursor instead of the fixed letterbox.
+	 * Callers must only enable this for portrait aspect ratios. Zoom regions
+	 * are ignored while it is on so the framing stays predictable.
+	 */
+	portraitMouseFollow?: boolean;
 }): SceneZoomTarget {
+	if (portraitMouseFollow && cursorTelemetry && cursorTelemetry.length > 0) {
+		const focus = computeCursorFollowFocus(
+			cursorFollowCamera,
+			cursorTelemetry,
+			cursorTimeMs,
+			PORTRAIT_FOLLOW_SCALE,
+			1,
+			DEFAULT_FOCUS,
+			{ snapToEdgesRatio: SNAP_TO_EDGES_RATIO_AUTO, sourceCrop },
+		);
+		return {
+			scale: PORTRAIT_FOLLOW_SCALE,
+			// Vertical position stays centered; only the horizontal crop pans.
+			focus: { cx: focus.cx, cy: 0.5 },
+			progress: 1,
+			automatic: true,
+			portraitFollow: true,
+		};
+	}
 	const { region, strength, zoomingOut, blendedScale, transition, completedTransition } =
 		findDominantRegion(zoomRegions, timeMs, {
 			connectZooms,

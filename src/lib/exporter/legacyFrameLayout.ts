@@ -105,6 +105,7 @@ export function updateAnimationState(
 		connectedZoomGapMs: context.config.connectedZoomGapMs,
 		connectedZoomDurationMs: context.config.connectedZoomDurationMs,
 		zoomClassicMode: context.config.zoomClassicMode,
+		portraitMouseFollow: context.config.portraitMouseFollow,
 		cursorTelemetry: context.config.cursorTelemetry,
 		cursorFollowCamera: context.cursorFollowCamera,
 		sourceCrop: context.config.cropRegion,

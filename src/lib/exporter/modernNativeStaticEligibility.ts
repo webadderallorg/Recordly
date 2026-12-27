@@ -206,6 +206,11 @@ export function getNativeStaticLayoutSkipReasons(
 	}
 
 	const hasZoomRegions = (session.config.zoomRegions ?? []).length > 0;
+	if (session.config.portraitMouseFollow) {
+		// Portrait mouse-follow is composed by the shared renderer so the
+		// export matches the preview exactly.
+		reasons.push("portrait-mouse-follow-shared-renderer");
+	}
 	if (
 		!metal &&
 		hasZoomRegions &&

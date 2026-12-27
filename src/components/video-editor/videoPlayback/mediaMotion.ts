@@ -92,6 +92,7 @@ export function createCameraSampler() {
 			options.connectedZoomGapMs,
 			options.connectedZoomDurationMs,
 			options.zoomClassicMode,
+			options.portraitMouseFollow,
 			options.zoomSmoothness,
 			options.cameraSpringStiffnessMultiplier,
 			options.cameraSpringDampingMultiplier,

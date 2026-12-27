@@ -75,6 +75,8 @@ export function buildExportRenderOptions({
 		cameraSpringMassMultiplier: appearance.cameraSpringMassMultiplier,
 		zoomSmoothness: appearance.zoomSmoothness,
 		zoomClassicMode: appearance.zoomClassicMode,
+		portraitMouseFollow:
+			appearance.portraitMouseFollow && previewHeight > previewWidth,
 		cursorMotionBlur: appearance.cursorMotionBlur,
 		cursorClickEffect: appearance.cursorClickEffect,
 		cursorClickEffectColor: appearance.cursorClickEffectColor,

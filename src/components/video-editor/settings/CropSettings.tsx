@@ -1,11 +1,17 @@
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { SliderControl } from "@/components/video-editor/SliderControl";
 import { DEFAULT_CROP_REGION } from "@/components/video-editor/types";
 import { SectionLabel } from "./SettingsSectionLabel";
 import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
 import { useSettingsTranslations } from "./useSettingsTranslations";
 
-export const cropSettingsKeys = ["cropRegion", "onCropChange"] as const;
+export const cropSettingsKeys = [
+	"cropRegion",
+	"onCropChange",
+	"portraitMouseFollow",
+	"onPortraitMouseFollowChange",
+] as const;
 type Props = Pick<ResolvedSettingsPanelProps, (typeof cropSettingsKeys)[number]>;
 const CROP_STEP_PERCENT = 0.1;
 
@@ -14,7 +20,7 @@ function insetPercent(inset: number) {
 }
 
 export function CropSettings(props: Props) {
-	const { cropRegion, onCropChange } = props;
+	const { cropRegion, onCropChange, portraitMouseFollow, onPortraitMouseFollowChange } = props;
 	const { tSettings, t, locale } = useSettingsTranslations();
 	const crop = cropRegion ?? {
 		x: 0,
@@ -82,6 +88,28 @@ export function CropSettings(props: Props) {
 					</Button>
 				) : null}
 			</div>
+			<div className="flex items-center justify-between gap-3 py-1">
+				<span className="text-xs text-muted-foreground">
+					{tSettings(
+						"crop.portraitMouseFollow",
+						"Portrait mouse follow (9:16)",
+					)}
+				</span>
+				<Switch
+					aria-label={tSettings(
+						"crop.portraitMouseFollow",
+						"Portrait mouse follow (9:16)",
+					)}
+					checked={portraitMouseFollow ?? false}
+					onCheckedChange={(v) => onPortraitMouseFollowChange?.(v)}
+				/>
+			</div>
+			<p className="text-[11px] leading-snug text-muted-foreground">
+				{tSettings(
+					"crop.portraitMouseFollowHint",
+					"In 9:16, the vertical crop follows your mouse. Zoom regions are ignored while this is on.",
+				)}
+			</p>
 			<div className="flex flex-col gap-3">
 				<SliderControl
 					label={tSettings("crop.top", "Top")}

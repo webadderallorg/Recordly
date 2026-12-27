@@ -72,6 +72,7 @@ export interface GifExporterConfig extends ExportDiagnosticCallbacks {
 	cameraSpringMassMultiplier?: number;
 	zoomSmoothness?: number;
 	zoomClassicMode?: boolean;
+	portraitMouseFollow?: boolean;
 	cursorMotionBlur?: number;
 	cursorClickEffect?: CursorClickEffectStyle;
 	cursorClickEffectColor?: string;
@@ -181,6 +182,7 @@ export function buildGifFrameRendererConfig(
 		cameraSpringMassMultiplier: config.cameraSpringMassMultiplier,
 		zoomSmoothness: config.zoomSmoothness,
 		zoomClassicMode: config.zoomClassicMode,
+		portraitMouseFollow: config.portraitMouseFollow,
 		cursorMotionBlur: config.cursorMotionBlur,
 		cursorClickEffect: config.cursorClickEffect,
 		cursorClickEffectColor: config.cursorClickEffectColor,

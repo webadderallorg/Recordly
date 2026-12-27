@@ -1,6 +1,6 @@
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import type { PreviewMediaInfo } from "@/lib/preview-proxy/proxyMedia";
-import type { AspectRatio } from "@/utils/aspectRatioUtils";
+import { type AspectRatio, getAspectRatioValue } from "@/utils/aspectRatioUtils";
 import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
@@ -137,6 +137,9 @@ export function EditorVideoPreview({
 			cameraSpringMassMultiplier={appearance.cameraSpringMassMultiplier}
 			zoomSmoothness={appearance.zoomSmoothness}
 			zoomClassicMode={appearance.zoomClassicMode}
+			portraitMouseFollow={
+				appearance.portraitMouseFollow && getAspectRatioValue(aspectRatio) < 1
+			}
 			zoomMotionBlur={appearance.zoomMotionBlur}
 			zoomMotionBlurTuning={appearance.zoomMotionBlurTuning}
 			cursorMotionBlur={appearance.cursorMotionBlur}

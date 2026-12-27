@@ -94,6 +94,7 @@ export interface VideoExporterConfig extends ExportConfig {
 	cursorIdleHide?: CursorIdleHideSettings;
 	zoomSmoothness?: number;
 	zoomClassicMode?: boolean;
+	portraitMouseFollow?: boolean;
 	audioRegions?: AudioRegion[];
 	clipRegions?: ClipRegion[];
 	sourceAudioFallbackPaths?: string[];

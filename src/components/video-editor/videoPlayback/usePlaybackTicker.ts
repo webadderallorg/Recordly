@@ -49,6 +49,7 @@ export type usePlaybackTickerInput = Pick<
 	| "shouldSnapPausedFrameRef"
 	| "shouldRegenerateFrameRef"
 	| "zoomClassicModeRef"
+	| "portraitMouseFollowRef"
 	| "videoRef"
 	| "cursorFollowCameraNeedsResetRef"
 	| "cursorFollowCameraRef"
@@ -100,6 +101,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		shouldSnapPausedFrameRef,
 		shouldRegenerateFrameRef,
 		zoomClassicModeRef,
+		portraitMouseFollowRef,
 		videoRef,
 		cursorFollowCameraNeedsResetRef,
 		cursorFollowCameraRef,
@@ -245,7 +247,8 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 			const fixedCamera =
 				direct &&
 				!zoomClassicModeRef.current &&
-				zoomRegionsRef.current.some((region) => region.mode !== "manual");
+				(portraitMouseFollowRef.current ||
+					zoomRegionsRef.current.some((region) => region.mode !== "manual"));
 			const options = {
 				zoomRegions: zoomRegionsRef.current,
 				connectZooms: connectZoomsRef.current,
@@ -254,6 +257,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 				connectedZoomGapMs: connectedZoomGapMsRef.current,
 				connectedZoomDurationMs: connectedZoomDurationMsRef.current,
 				zoomClassicMode: zoomClassicModeRef.current,
+				portraitMouseFollow: portraitMouseFollowRef.current,
 				cursorTelemetry: cursorTelemetryRef.current,
 				sourceCrop: baseMaskRef.current.sourceCrop,
 			};
@@ -451,6 +455,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		shouldSnapPausedFrameRef,
 		shouldRegenerateFrameRef,
 		zoomClassicModeRef,
+		portraitMouseFollowRef,
 		videoRef,
 		cursorFollowCameraNeedsResetRef,
 		cursorFollowCameraRef,
