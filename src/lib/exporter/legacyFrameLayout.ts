@@ -3,6 +3,7 @@ import {
 	computePaddedLayout,
 	scalePreviewBorderRadius,
 } from "@/components/video-editor/videoPlayback/layoutUtils";
+import { getIntermediateMotionTimes } from "@/components/video-editor/videoPlayback/mediaMotion";
 import { resolveSceneZoomTarget } from "@/components/video-editor/videoPlayback/sceneMotion";
 import { drawSquircleOnGraphics } from "@/lib/geometry/squircle";
 import type { LegacyFrameRendererContext } from "./legacyFrameRendererContext";
@@ -77,19 +78,44 @@ export function updateLayout(
 	};
 }
 
+type AnimationContext = Pick<
+	LegacyFrameRendererContext,
+	| "cameraContainer"
+	| "layoutCache"
+	| "config"
+	| "cursorFollowCamera"
+	| "animationState"
+	| "lastContentTimeMs"
+	| "lastCursorTimeMs"
+	| "springScale"
+	| "springX"
+	| "springY"
+>;
+
 export function updateAnimationState(
-	context: Pick<
-		LegacyFrameRendererContext,
-		| "cameraContainer"
-		| "layoutCache"
-		| "config"
-		| "cursorFollowCamera"
-		| "animationState"
-		| "lastContentTimeMs"
-		| "springScale"
-		| "springX"
-		| "springY"
-	>,
+	context: AnimationContext,
+	timeMs: number,
+	cursorTimeMs: number = timeMs,
+): number {
+	// Portrait follow has safe-zone memory: sample intermediate 60 Hz steps
+	// between output frames like the preview sampler does.
+	if (context.config.portraitMouseFollow && context.lastContentTimeMs !== null) {
+		const previousMs = context.lastContentTimeMs;
+		const previousCursorMs = context.lastCursorTimeMs ?? cursorTimeMs;
+		for (const stepMs of getIntermediateMotionTimes(previousMs, timeMs)) {
+			const ratio = (stepMs - previousMs) / (timeMs - previousMs);
+			updateAnimationStateOnce(
+				context,
+				stepMs,
+				previousCursorMs + (cursorTimeMs - previousCursorMs) * ratio,
+			);
+		}
+	}
+	return updateAnimationStateOnce(context, timeMs, cursorTimeMs);
+}
+
+function updateAnimationStateOnce(
+	context: AnimationContext,
 	timeMs: number,
 	cursorTimeMs: number = timeMs,
 ): number {
@@ -109,6 +135,8 @@ export function updateAnimationState(
 		cursorTelemetry: context.config.cursorTelemetry,
 		cursorFollowCamera: context.cursorFollowCamera,
 		sourceCrop: context.config.cropRegion,
+		stageSize: context.layoutCache.stageSize,
+		baseMask: context.layoutCache.maskRect,
 	});
 
 	const state = context.animationState;
@@ -125,6 +153,7 @@ export function updateAnimationState(
 	const deltaMs =
 		context.lastContentTimeMs !== null ? timeMs - context.lastContentTimeMs : 1000 / 60;
 	context.lastContentTimeMs = timeMs;
+	context.lastCursorTimeMs = cursorTimeMs;
 	const transform = computeCameraTransform({
 		target,
 		stageSize: context.layoutCache.stageSize,
@@ -133,7 +162,8 @@ export function updateAnimationState(
 		springX: context.springX,
 		springY: context.springY,
 		deltaMs,
-		snap: context.config.zoomClassicMode,
+		// Classic mode snaps zoom regions; portrait follow always eases.
+		snap: context.config.zoomClassicMode && !context.config.portraitMouseFollow,
 		zoomSmoothness: context.config.zoomSmoothness,
 		tuning: {
 			stiffnessMultiplier: context.config.cameraSpringStiffnessMultiplier,

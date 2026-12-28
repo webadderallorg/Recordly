@@ -143,9 +143,12 @@ export function getNativeStaticLayoutZoomTelemetry(
 		sourceCrop: config.cropRegion,
 	};
 	if (
-		config.nativeMetalExport &&
-		!config.zoomClassicMode &&
-		zoomRegions.some((region) => region.mode !== "manual")
+		// Portrait follow always uses the fixed-step sampler so its safe-zone
+		// memory matches preview at any output frame rate.
+		config.portraitMouseFollow ||
+		(config.nativeMetalExport &&
+			!config.zoomClassicMode &&
+			zoomRegions.some((region) => region.mode !== "manual"))
 	) {
 		const sample = createCameraSampler();
 		const options = {
@@ -160,6 +163,7 @@ export function getNativeStaticLayoutZoomTelemetry(
 			connectedZoomDurationMs: config.connectedZoomDurationMs,
 			cursorTelemetry: config.cursorTelemetry,
 			portraitMouseFollow: config.portraitMouseFollow,
+			zoomClassicMode: config.zoomClassicMode,
 			zoomSmoothness: config.zoomSmoothness,
 			cameraSpringStiffnessMultiplier: config.cameraSpringStiffnessMultiplier,
 			cameraSpringDampingMultiplier: config.cameraSpringDampingMultiplier,
@@ -194,6 +198,8 @@ export function getNativeStaticLayoutZoomTelemetry(
 			cursorTelemetry: config.cursorTelemetry ?? [],
 			cursorFollowCamera,
 			sourceCrop: config.cropRegion,
+			stageSize,
+			baseMask,
 		});
 
 		const deltaMs = lastContentTimeMs !== null ? timeMs - lastContentTimeMs : frameDurationMs;
@@ -206,7 +212,7 @@ export function getNativeStaticLayoutZoomTelemetry(
 			springX,
 			springY,
 			deltaMs,
-			snap: config.zoomClassicMode,
+			snap: config.zoomClassicMode && !config.portraitMouseFollow,
 			zoomSmoothness: config.zoomSmoothness,
 			tuning: {
 				stiffnessMultiplier: config.cameraSpringStiffnessMultiplier,

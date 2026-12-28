@@ -3,6 +3,7 @@ import {
 	type CursorFollowCameraState,
 	createCursorFollowCameraState,
 } from "@/components/video-editor/videoPlayback/cursorFollowCamera";
+import { getIntermediateMotionTimes } from "@/components/video-editor/videoPlayback/mediaMotion";
 import {
 	createSpringState,
 	type SpringState,
@@ -36,7 +37,27 @@ export class FrameMotion {
 
 	lastContentTimeMs: number | null = null;
 
+	lastCursorTimeMs: number | null = null;
+
 	updateAnimationState(timeMs: number, cursorTimeMs = timeMs): number {
+		// Portrait follow has safe-zone memory: sample intermediate 60 Hz
+		// steps between output frames like the preview sampler does, so a
+		// cursor crossing between encoded frames is not missed.
+		if (this.context.config.portraitMouseFollow && this.lastContentTimeMs !== null) {
+			const previousMs = this.lastContentTimeMs;
+			const previousCursorMs = this.lastCursorTimeMs ?? cursorTimeMs;
+			for (const stepMs of getIntermediateMotionTimes(previousMs, timeMs)) {
+				const ratio = (stepMs - previousMs) / (timeMs - previousMs);
+				this.updateAnimationStateOnce(
+					stepMs,
+					previousCursorMs + (cursorTimeMs - previousCursorMs) * ratio,
+				);
+			}
+		}
+		return this.updateAnimationStateOnce(timeMs, cursorTimeMs);
+	}
+
+	private updateAnimationStateOnce(timeMs: number, cursorTimeMs = timeMs): number {
 		if (!this.context.scene.cameraContainer || !this.context.geometry.layoutCache) {
 			return 0;
 		}
@@ -55,6 +76,8 @@ export class FrameMotion {
 			cursorTelemetry: this.context.config.cursorTelemetry,
 			cursorFollowCamera: this.cursorFollowCamera,
 			sourceCrop: this.context.config.cropRegion,
+			stageSize: this.context.geometry.layoutCache.stageSize,
+			baseMask: this.context.geometry.layoutCache.maskRect,
 		});
 
 		const state = this.animationState;
@@ -70,6 +93,7 @@ export class FrameMotion {
 		const deltaMs =
 			this.lastContentTimeMs !== null ? timeMs - this.lastContentTimeMs : 1000 / 60;
 		this.lastContentTimeMs = timeMs;
+		this.lastCursorTimeMs = cursorTimeMs;
 		const transform = computeCameraTransform({
 			target,
 			stageSize: this.context.geometry.layoutCache.stageSize,
@@ -78,7 +102,8 @@ export class FrameMotion {
 			springX: this.springX,
 			springY: this.springY,
 			deltaMs,
-			snap: this.context.config.zoomClassicMode,
+			// Classic mode snaps zoom regions; portrait follow always eases.
+			snap: this.context.config.zoomClassicMode && !this.context.config.portraitMouseFollow,
 			zoomSmoothness: this.context.config.zoomSmoothness,
 			tuning: {
 				stiffnessMultiplier: this.context.config.cameraSpringStiffnessMultiplier,

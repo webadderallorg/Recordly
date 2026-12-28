@@ -220,6 +220,7 @@ export interface LegacyFrameRendererContext {
 	springY: SpringState;
 	cursorFollowCamera: CursorFollowCameraState;
 	lastContentTimeMs: number | null;
+	lastCursorTimeMs?: number | null;
 	cursorOverlay: PixiCursorOverlay | null;
 	webcamForwardFrameSource: WebcamFrameSource | null;
 	webcamDecodedFrame: VideoFrame | null;

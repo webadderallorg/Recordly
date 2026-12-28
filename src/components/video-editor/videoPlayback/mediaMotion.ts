@@ -7,6 +7,20 @@ import { getConnectedRegionPairs, getConnectedZoomEndMs } from "./zoomRegionUtil
 
 export const MOTION_STEP_MS = 1000 / 60;
 
+/**
+ * Intermediate 60 Hz sample times between two output frames, so export
+ * paths that render once per output frame still observe safe-zone
+ * crossings the preview sampler sees between frames. Gaps beyond the cap
+ * (sparse seeks) return no intermediates and keep single-sample behavior.
+ */
+export function getIntermediateMotionTimes(previousMs: number, timeMs: number): number[] {
+	const gapMs = timeMs - previousMs;
+	if (!Number.isFinite(gapMs) || gapMs <= MOTION_STEP_MS + 0.01) return [];
+	const steps = Math.floor((gapMs - 0.01) / MOTION_STEP_MS);
+	if (steps > 600) return [];
+	return Array.from({ length: steps }, (_, i) => previousMs + (i + 1) * MOTION_STEP_MS);
+}
+
 // Follow decisions have memory. Never let a skipped display tick or the encoder
 // frame rate decide which cursor positions crossed the safe zone.
 export function createMotionClock<T>(createStep: () => (timeMs: number) => T) {
@@ -70,7 +84,8 @@ export function createCameraSampler() {
 					springX,
 					springY,
 					deltaMs: MOTION_STEP_MS,
-					snap: options.zoomClassicMode,
+					// Classic mode snaps zoom regions; portrait follow always eases.
+					snap: options.zoomClassicMode && !options.portraitMouseFollow,
 					tuning: {
 						stiffnessMultiplier: options.cameraSpringStiffnessMultiplier,
 						dampingMultiplier: options.cameraSpringDampingMultiplier,
@@ -113,6 +128,10 @@ export function createCameraSampler() {
 			clock = buildClock(options);
 		}
 		const start = (t: number) => {
+			// Portrait follow has camera memory for the whole timeline (the
+			// safe-zone focus depends on where the cursor has been), so a seek
+			// must replay from the start to match continuous playback/export.
+			if (options.portraitMouseFollow) return 0;
 			// Replay only the current chain of connected zooms after a seek.
 			let from = t;
 			if (options.connectZooms) {

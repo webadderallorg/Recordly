@@ -1,6 +1,6 @@
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import type { PreviewMediaInfo } from "@/lib/preview-proxy/proxyMedia";
-import { type AspectRatio, getAspectRatioValue } from "@/utils/aspectRatioUtils";
+import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
@@ -27,6 +27,8 @@ type Props = {
 	onWebcamProxyError?: (url: string) => void;
 	previewVersion: number;
 	aspectRatio: AspectRatio;
+	/** Effective ratio including native source dimensions (for `native`). */
+	previewAspectRatioValue: number;
 	playbackRef: RefObject<VideoPlaybackRef | null>;
 	currentTime: number;
 	isPlaying: boolean;
@@ -53,6 +55,7 @@ export function EditorVideoPreview({
 	onWebcamProxyError,
 	previewVersion,
 	aspectRatio,
+	previewAspectRatioValue,
 	playbackRef,
 	currentTime,
 	isPlaying,
@@ -137,9 +140,7 @@ export function EditorVideoPreview({
 			cameraSpringMassMultiplier={appearance.cameraSpringMassMultiplier}
 			zoomSmoothness={appearance.zoomSmoothness}
 			zoomClassicMode={appearance.zoomClassicMode}
-			portraitMouseFollow={
-				appearance.portraitMouseFollow && getAspectRatioValue(aspectRatio) < 1
-			}
+			portraitMouseFollow={appearance.portraitMouseFollow && previewAspectRatioValue < 1}
 			zoomMotionBlur={appearance.zoomMotionBlur}
 			zoomMotionBlurTuning={appearance.zoomMotionBlurTuning}
 			cursorMotionBlur={appearance.cursorMotionBlur}

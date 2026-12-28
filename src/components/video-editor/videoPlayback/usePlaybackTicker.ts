@@ -246,9 +246,9 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 			const direct = !requiresClipTimelineRendering(clips);
 			const fixedCamera =
 				direct &&
-				!zoomClassicModeRef.current &&
 				(portraitMouseFollowRef.current ||
-					zoomRegionsRef.current.some((region) => region.mode !== "manual"));
+					(!zoomClassicModeRef.current &&
+						zoomRegionsRef.current.some((region) => region.mode !== "manual")));
 			const options = {
 				zoomRegions: zoomRegionsRef.current,
 				connectZooms: connectZoomsRef.current,
@@ -260,6 +260,8 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 				portraitMouseFollow: portraitMouseFollowRef.current,
 				cursorTelemetry: cursorTelemetryRef.current,
 				sourceCrop: baseMaskRef.current.sourceCrop,
+				stageSize: stageSizeRef.current,
+				baseMask: baseMaskRef.current,
 			};
 			const pose = fixedCamera
 				? sampleCamera(
@@ -354,7 +356,15 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 					springX: springXRef.current,
 					springY: springYRef.current,
 					deltaMs,
-					snap: motionMode === "snap",
+					// Classic playback snaps zoom regions, but portrait follow
+					// eases; paused/seek compositions still snap to the exact frame.
+					snap:
+						motionMode === "snap" &&
+						!(
+							portraitMouseFollowRef.current &&
+							isPlayingRef.current &&
+							!sampleFrozenFrame
+						),
 					zoomSmoothness: zoomSmoothnessRef.current,
 					tuning: {
 						stiffnessMultiplier: cameraSpringStiffnessMultiplierRef.current,
