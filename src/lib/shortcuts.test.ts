@@ -283,3 +283,15 @@ describe("open export menu shortcut", () => {
 		});
 	});
 });
+
+it.each([
+	["Undo", { key: "z", ctrl: true }],
+	["Redo", { key: "z", ctrl: true, shift: true }],
+	["Redo", { key: "y", ctrl: true }],
+])("reserves the fixed %s shortcut", (label, binding) => {
+	expect(findConflict(binding, "splitClip", DEFAULT_SHORTCUTS)).toEqual({ type: "fixed", label });
+});
+
+it("leaves Cmd+Y available on macOS, where it is not a redo shortcut", () => {
+	expect(findConflict({ key: "y", ctrl: true }, "splitClip", DEFAULT_SHORTCUTS, true)).toBeNull();
+});
