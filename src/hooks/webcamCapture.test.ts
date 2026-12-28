@@ -343,3 +343,44 @@ it("includes a Windows webcam startup failure and available device evidence in t
 	expect(getUserMedia).toHaveBeenCalledTimes(2);
 	expect(getMediaPermissionStatus).toHaveBeenCalledExactlyOnceWith(true);
 });
+
+it("falls back to the default camera when the saved camera no longer exists", async () => {
+	const camera = fakeCamera("default-camera");
+	const missing = Object.assign(new DOMException("Unknown camera", "OverconstrainedError"), {
+		constraint: "deviceId",
+	});
+	const getUserMedia = vi.fn().mockRejectedValueOnce(missing).mockResolvedValue(camera.stream);
+	vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+	const capture = await acquireWebcamCapture("unplugged-camera", "preview");
+	try {
+		expect(capture.stream).toBe(camera.stream);
+		expect(getUserMedia).toHaveBeenCalledTimes(2);
+		expect(getUserMedia).toHaveBeenLastCalledWith({
+			audio: false,
+			video: {
+				width: { ideal: 1280 },
+				height: { ideal: 720 },
+				frameRate: { ideal: 60, max: 60 },
+			},
+		});
+		expect(recentWebcamStarts()?.at(-1)).toMatchObject({
+			outcome: "succeeded",
+			selection: "explicit",
+			defaultCameraRetryAfter: "OverconstrainedError",
+			selectedCameraVisible: false,
+		});
+	} finally {
+		capture.release();
+	}
+	expect(camera.stop).toHaveBeenCalledOnce();
+});
+
+it("keeps rejecting an unknown camera when no camera was selected", async () => {
+	const missing = Object.assign(new DOMException("Unknown camera", "OverconstrainedError"), {
+		constraint: "deviceId",
+	});
+	const getUserMedia = vi.fn().mockRejectedValue(missing);
+	vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+	await expect(acquireWebcamCapture()).rejects.toBe(missing);
+	expect(getUserMedia).toHaveBeenCalledOnce();
+});

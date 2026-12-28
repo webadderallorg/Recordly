@@ -88,6 +88,19 @@ async function openWebcam(
 			stream = await requestWebcamStream(deviceId);
 		} catch (error) {
 			if (!(error instanceof DOMException) || !stillRequested()) throw error;
+			// A saved camera that no longer exists, because it was unplugged or
+			// re-enumerated under a new device ID, rejects the deviceId constraint.
+			// Fall back to the default camera instead of losing preview and recording.
+			if (
+				deviceId &&
+				error.name === "OverconstrainedError" &&
+				(error as OverconstrainedError).constraint === "deviceId"
+			) {
+				diagnostic.defaultCameraRetry(error);
+				stream = await requestWebcamStream(undefined);
+				diagnostic.succeeded(stream);
+				return stream;
+			}
 			const rejectedMode =
 				error.name === "OverconstrainedError" &&
 				["frameRate", "width", "height"].includes(
