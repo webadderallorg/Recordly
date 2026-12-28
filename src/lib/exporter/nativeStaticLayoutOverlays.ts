@@ -162,6 +162,7 @@ export function getNativeStaticLayoutZoomTelemetry(
 			connectedZoomGapMs: config.connectedZoomGapMs,
 			connectedZoomDurationMs: config.connectedZoomDurationMs,
 			cursorTelemetry: config.cursorTelemetry,
+			clipRegions: config.clipRegions,
 			portraitMouseFollow: config.portraitMouseFollow,
 			zoomClassicMode: config.zoomClassicMode,
 			zoomSmoothness: config.zoomSmoothness,

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { updateAnimationState as updateLegacyAnimationState } from "@/lib/exporter/legacyFrameLayout";
 import { FrameMotion } from "@/lib/exporter/modernFrameMotion";
-import type { CursorTelemetryPoint, ZoomRegion } from "../types";
+import type { ClipRegion, CursorTelemetryPoint, ZoomRegion } from "../types";
 import { computeCameraTransform } from "./cameraTransform";
 import { createCursorFollowCameraState } from "./cursorFollowCamera";
-import { createCameraSampler, getIntermediateMotionTimes } from "./mediaMotion";
+import { createCameraSampler } from "./mediaMotion";
 import { createSpringState } from "./motionSmoothing";
 import { PORTRAIT_FOLLOW_SCALE, resolveSceneZoomTarget } from "./sceneMotion";
 
@@ -166,10 +167,44 @@ describe("portrait mouse follow", () => {
 		expect(justAfter.x).toBeGreaterThan(settled.x);
 	});
 
-	it("samples intermediate motion steps between output frames", () => {
-		expect(getIntermediateMotionTimes(0, 1000 / 30)).toEqual([1000 / 60]);
-		expect(getIntermediateMotionTimes(0, 1000 / 60)).toEqual([]);
-		expect(getIntermediateMotionTimes(1000, 0)).toEqual([]);
+	it("24 fps export matches the preview 60 Hz clock", () => {
+		// CodeRabbit probe: the cursor crosses the safe zone between the
+		// 24 fps grid points; committing off-grid endpoint samples used to
+		// leave the export focus at 0.58 while preview retained 0.65.
+		const cursorTelemetry = [
+			{ timeMs: 0, cx: 0.5, cy: 0.5 },
+			{ timeMs: 1000 / 24, cx: 0.5, cy: 0.5 },
+			{ timeMs: 50, cx: 0.65, cy: 0.5 },
+			{ timeMs: 1000 / 24 + 1000 / 60, cx: 0.58, cy: 0.5 },
+			{ timeMs: 2000, cx: 0.58, cy: 0.5 },
+		];
+		const layoutCache = {
+			stageSize: { width: 1080, height: 1920 },
+			maskRect: { x: 0, y: 656.25, width: 1080, height: 607.5 },
+		};
+		const motion = new FrameMotion({
+			scene: { cameraContainer: {} },
+			geometry: { layoutCache },
+			config: { zoomRegions: [], portraitMouseFollow: true, cursorTelemetry },
+			// biome-ignore lint/suspicious/noExplicitAny: minimal test doubles
+		} as any);
+		const preview = createCameraSampler();
+		const options = {
+			zoomRegions: [],
+			portraitMouseFollow: true,
+			stageSize: layoutCache.stageSize,
+			baseMask: layoutCache.maskRect,
+			cursorTelemetry,
+		};
+		for (let frame = 0; frame <= 24; frame += 1) {
+			const timeMs = (frame * 1000) / 24;
+			motion.updateAnimationState(timeMs);
+			const expected = preview(options, timeMs);
+			expect(motion.animationState.focusX).toBeCloseTo(expected.target.focus.cx, 10);
+			expect(motion.animationState.x).toBeCloseTo(expected.transform.x, 6);
+			expect(motion.animationState.y).toBeCloseTo(expected.transform.y, 6);
+		}
+		expect(motion.animationState.focusX).toBeCloseTo(0.65);
 	});
 
 	it("export observes a safe-zone crossing between encoded frames", () => {
@@ -197,5 +232,130 @@ describe("portrait mouse follow", () => {
 		// at 0.58 is inside that safe zone, so the focus stays there. A
 		// single sample at the output frame would have recentered to 0.58.
 		expect(motion.animationState.focusX).toBeCloseTo(0.65);
+	});
+
+	// Timeline [0,1000) plays source [0,1000), then resumes at source 2000:
+	// source [1000,2000) is removed footage.
+	const cutClips: ClipRegion[] = [
+		{ id: "a", startMs: 0, endMs: 1000, sourceStartMs: 0, speed: 1 },
+		{ id: "b", startMs: 1000, endMs: 2000, sourceStartMs: 2000, speed: 1 },
+	];
+	const stageSize = { width: 1080, height: 1920 };
+	const baseMask = { x: 0, y: 656.25, width: 1080, height: 607.5 };
+
+	it("never samples cursor telemetry from removed footage across a cut", () => {
+		// Removed footage has the cursor at 0.62 (outside the centered safe
+		// zone); kept footage stays inside it. Sampling the removed interval
+		// would leave the focus at 0.62 after the cut.
+		const cursorTelemetry = [
+			{ timeMs: 0, cx: 0.5, cy: 0.5 },
+			{ timeMs: 1000, cx: 0.5, cy: 0.5 },
+			{ timeMs: 1400, cx: 0.62, cy: 0.5 },
+			{ timeMs: 1900, cx: 0.62, cy: 0.5 },
+			{ timeMs: 2000, cx: 0.57, cy: 0.5 },
+			{ timeMs: 3000, cx: 0.57, cy: 0.5 },
+		];
+		const layoutCache = { stageSize, maskRect: baseMask };
+		const motion = new FrameMotion({
+			scene: { cameraContainer: {} },
+			geometry: { layoutCache },
+			config: {
+				zoomRegions: [],
+				portraitMouseFollow: true,
+				cursorTelemetry,
+				clipRegions: cutClips,
+				timelineEffects: true,
+			},
+			// biome-ignore lint/suspicious/noExplicitAny: minimal test doubles
+		} as any);
+		for (let frame = 0; frame <= 60; frame += 1) {
+			motion.updateAnimationState((frame * 1000) / 30);
+		}
+		expect(motion.animationState.focusX).toBeCloseTo(0.5);
+
+		// Legacy export path shares the same clock and clip mapping.
+		const legacyContext = {
+			cameraContainer: {},
+			layoutCache,
+			config: {
+				zoomRegions: [],
+				portraitMouseFollow: true,
+				cursorTelemetry,
+				clipRegions: cutClips,
+				timelineEffects: true,
+			},
+			cursorFollowCamera: createCursorFollowCameraState(),
+			animationState: {
+				scale: 1,
+				appliedScale: 1,
+				focusX: 0.5,
+				focusY: 0.5,
+				progress: 0,
+				x: 0,
+				y: 0,
+			},
+			lastContentTimeMs: null,
+			lastCursorTimeMs: null,
+			springScale: createSpringState(1),
+			springX: createSpringState(0),
+			springY: createSpringState(0),
+			// biome-ignore lint/suspicious/noExplicitAny: minimal test doubles
+		} as any;
+		for (let frame = 0; frame <= 48; frame += 1) {
+			updateLegacyAnimationState(legacyContext, (frame * 1000) / 24);
+		}
+		expect(legacyContext.animationState.focusX).toBeCloseTo(0.5);
+	});
+
+	it("edited-clip seek replays portrait camera history", () => {
+		// Focus moves to 0.65 before the cut; after the cut the cursor at
+		// 0.58 is inside that safe zone, so continuous playback retains
+		// 0.65. A fresh seek must land on the same pose, not recenter.
+		const options = {
+			zoomRegions: [],
+			portraitMouseFollow: true,
+			stageSize,
+			baseMask,
+			clipRegions: cutClips,
+			cursorTelemetry: [
+				{ timeMs: 0, cx: 0.5, cy: 0.5 },
+				{ timeMs: 499, cx: 0.5, cy: 0.5 },
+				{ timeMs: 500, cx: 0.65, cy: 0.5 },
+				{ timeMs: 1000, cx: 0.65, cy: 0.5 },
+				{ timeMs: 2000, cx: 0.58, cy: 0.5 },
+				{ timeMs: 3000, cx: 0.58, cy: 0.5 },
+			],
+		};
+		const continuous = createCameraSampler();
+		for (let t = 0; t <= 1500; t += 100) continuous(options, t);
+		const expected = continuous(options, 1500);
+		expect(expected.target.focus.cx).toBeCloseTo(0.65);
+		expect(createCameraSampler()(options, 1500)).toEqual(expected);
+	});
+
+	it("backward seek restores a checkpoint with identical framing", () => {
+		const options = {
+			zoomRegions: [],
+			portraitMouseFollow: true,
+			stageSize,
+			baseMask,
+			cursorTelemetry: [
+				{ timeMs: 0, cx: 0.5, cy: 0.5 },
+				{ timeMs: 30_000, cx: 0.85, cy: 0.5 },
+				{ timeMs: 60_000, cx: 0.3, cy: 0.5 },
+				{ timeMs: 90_000, cx: 0.7, cy: 0.5 },
+				{ timeMs: 120_000, cx: 0.55, cy: 0.5 },
+			],
+		};
+		const sample = createCameraSampler();
+		for (let t = 0; t <= 120_000; t += 1000) sample(options, t);
+		const startedAt = performance.now();
+		const seeked = sample(options, 61_000);
+		const seekMs = performance.now() - startedAt;
+		// Same pose as a from-scratch replay, without re-stepping the prefix.
+		expect(seeked).toEqual(createCameraSampler()(options, 61_000));
+		expect(seekMs).toBeLessThan(50);
+		// And forward playback from the restored state stays in sync.
+		expect(sample(options, 62_000)).toEqual(createCameraSampler()(options, 62_000));
 	});
 });

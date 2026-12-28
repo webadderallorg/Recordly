@@ -1,4 +1,8 @@
-import { DEFAULT_CONNECTED_ZOOM_GAP_MS } from "../types";
+import {
+	type ClipRegion,
+	DEFAULT_CONNECTED_ZOOM_GAP_MS,
+	mapTimelineTimeToSourceTime,
+} from "../types";
 import { computeCameraTransform } from "./cameraTransform";
 import { createCursorFollowCameraState } from "./cursorFollowCamera";
 import { createSpringState } from "./motionSmoothing";
@@ -7,26 +11,25 @@ import { getConnectedRegionPairs, getConnectedZoomEndMs } from "./zoomRegionUtil
 
 export const MOTION_STEP_MS = 1000 / 60;
 
-/**
- * Intermediate 60 Hz sample times between two output frames, so export
- * paths that render once per output frame still observe safe-zone
- * crossings the preview sampler sees between frames. Gaps beyond the cap
- * (sparse seeks) return no intermediates and keep single-sample behavior.
- */
-export function getIntermediateMotionTimes(previousMs: number, timeMs: number): number[] {
-	const gapMs = timeMs - previousMs;
-	if (!Number.isFinite(gapMs) || gapMs <= MOTION_STEP_MS + 0.01) return [];
-	const steps = Math.floor((gapMs - 0.01) / MOTION_STEP_MS);
-	if (steps > 600) return [];
-	return Array.from({ length: steps }, (_, i) => previousMs + (i + 1) * MOTION_STEP_MS);
-}
+/** Restorable camera checkpoints are kept every 5 s of timeline time. */
+const CHECKPOINT_INTERVAL_STEPS = 300;
+
+type MotionStep<T> = ((timeMs: number) => T) & {
+	/** Capture the step's internal state so a seek can restore it. */
+	snapshot?: () => unknown;
+	restore?: (snapshot: unknown) => void;
+};
 
 // Follow decisions have memory. Never let a skipped display tick or the encoder
 // frame rate decide which cursor positions crossed the safe zone.
-export function createMotionClock<T>(createStep: () => (timeMs: number) => T) {
+export function createMotionClock<T>(createStep: () => MotionStep<T>) {
 	let step = createStep();
 	let index = -1;
 	const recent = new Map<number, T>();
+	// Checkpoints let a backward seek replay from the nearest preceding
+	// snapshot instead of synchronously re-stepping the whole prefix
+	// (which stalls scrubbing on long recordings).
+	const checkpoints = new Map<number, { state: unknown; value: T }>();
 	return (timeMs: number, start: (timeMs: number) => number) => {
 		const position = Number.isFinite(timeMs) ? Math.max(0, timeMs) / MOTION_STEP_MS : 0;
 		const upper = Math.ceil(position - 1e-7);
@@ -34,15 +37,43 @@ export function createMotionClock<T>(createStep: () => (timeMs: number) => T) {
 		if ((lower < index && !recent.has(lower)) || upper - index > 120) {
 			const first = Math.max(0, Math.floor(start(timeMs) / MOTION_STEP_MS) - 2);
 			if (lower < index || first > index + 1) {
-				step = createStep();
-				index = first - 1;
-				recent.clear();
+				// Restore the nearest checkpoint at or before the destination
+				// (never before the intended replay start, so a fresh-start
+				// replay keeps its exact semantics), then step forward.
+				let checkpointIndex = -1;
+				if (step.restore) {
+					for (const candidate of checkpoints.keys()) {
+						if (
+							candidate <= lower &&
+							candidate >= first - 1 &&
+							candidate > checkpointIndex
+						) {
+							checkpointIndex = candidate;
+						}
+					}
+				}
+				if (checkpointIndex >= 0) {
+					const checkpoint = checkpoints.get(checkpointIndex)!;
+					step.restore!(checkpoint.state);
+					index = checkpointIndex;
+					recent.clear();
+					recent.set(index, checkpoint.value);
+				} else {
+					step = createStep();
+					index = first - 1;
+					recent.clear();
+					checkpoints.clear();
+				}
 			}
 		}
 		while (index < upper) {
 			++index;
-			recent.set(index, step(index * MOTION_STEP_MS));
+			const value = step(index * MOTION_STEP_MS);
+			recent.set(index, value);
 			recent.delete(index - 4);
+			if (step.snapshot && index % CHECKPOINT_INTERVAL_STEPS === 0) {
+				checkpoints.set(index, { state: step.snapshot(), value });
+			}
 		}
 		return {
 			lowerMs: lower * MOTION_STEP_MS,
@@ -64,6 +95,14 @@ type Options = Omit<
 	cameraSpringStiffnessMultiplier?: number;
 	cameraSpringDampingMultiplier?: number;
 	cameraSpringMassMultiplier?: number;
+	/**
+	 * Edited timeline: grid steps are timeline times; the cursor is read at
+	 * the mapped source time, so removed footage never steers the camera
+	 * and speed changes keep the same history in preview and export.
+	 */
+	clipRegions?: ClipRegion[];
+	/** Explicit timeline→source mapping (random-access previews). */
+	cursorTimeMsForTimelineMs?: (timelineMs: number) => number;
 };
 
 export function createCameraSampler() {
@@ -75,8 +114,18 @@ export function createCameraSampler() {
 			const springScale = createSpringState(1),
 				springX = createSpringState(0),
 				springY = createSpringState(0);
-			return (timeMs) => {
-				const target = resolveSceneZoomTarget({ ...options, timeMs, cursorFollowCamera });
+			const step = (timeMs: number) => {
+				const cursorTimeMs = options.cursorTimeMsForTimelineMs
+					? options.cursorTimeMsForTimelineMs(timeMs)
+					: options.clipRegions && options.clipRegions.length > 0
+						? mapTimelineTimeToSourceTime(timeMs, options.clipRegions)
+						: timeMs;
+				const target = resolveSceneZoomTarget({
+					...options,
+					timeMs,
+					cursorTimeMs,
+					cursorFollowCamera,
+				});
 				const transform = computeCameraTransform({
 					...options,
 					target,
@@ -94,6 +143,42 @@ export function createCameraSampler() {
 				});
 				return { target, transform };
 			};
+			// Portrait follow replays the whole timeline after a seek;
+			// checkpoints keep that history-correct without the O(prefix)
+			// stall. Other modes keep their existing fresh-start replay
+			// (connected-zoom state lives outside this snapshot).
+			if (!options.portraitMouseFollow) return step;
+			return Object.assign(step, {
+				snapshot: () => ({
+					camera: {
+						...cursorFollowCamera,
+						sourceCrop: cursorFollowCamera.sourceCrop
+							? { ...cursorFollowCamera.sourceCrop }
+							: undefined,
+					},
+					springScale: { ...springScale },
+					springX: { ...springX },
+					springY: { ...springY },
+				}),
+				restore: (snapshot: unknown) => {
+					const state = snapshot as ReturnType<
+						NonNullable<MotionStep<unknown>["snapshot"]>
+					> & {
+						camera: typeof cursorFollowCamera;
+						springScale: typeof springScale;
+						springX: typeof springX;
+						springY: typeof springY;
+					};
+					Object.assign(cursorFollowCamera, state.camera, {
+						sourceCrop: state.camera.sourceCrop
+							? { ...state.camera.sourceCrop }
+							: undefined,
+					});
+					Object.assign(springScale, state.springScale);
+					Object.assign(springX, state.springX);
+					Object.assign(springY, state.springY);
+				},
+			});
 		});
 	}
 	return (options: Options, timeMs: number) => {
@@ -112,6 +197,8 @@ export function createCameraSampler() {
 			options.cameraSpringStiffnessMultiplier,
 			options.cameraSpringDampingMultiplier,
 			options.cameraSpringMassMultiplier,
+			options.clipRegions,
+			options.cursorTimeMsForTimelineMs,
 			stageSize.width,
 			stageSize.height,
 			baseMask.x,

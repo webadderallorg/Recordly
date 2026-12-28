@@ -3,7 +3,7 @@ import {
 	type CursorFollowCameraState,
 	createCursorFollowCameraState,
 } from "@/components/video-editor/videoPlayback/cursorFollowCamera";
-import { getIntermediateMotionTimes } from "@/components/video-editor/videoPlayback/mediaMotion";
+import { createCameraSampler } from "@/components/video-editor/videoPlayback/mediaMotion";
 import {
 	createSpringState,
 	type SpringState,
@@ -39,22 +39,70 @@ export class FrameMotion {
 
 	lastCursorTimeMs: number | null = null;
 
+	// Portrait follow runs on the preview's absolute 60 Hz motion clock:
+	// one persistent sampler steps the fixed grid and the displayed pose is
+	// interpolated, so 24/25/30 fps exports match preview framing and clip
+	// cuts never sample cursor telemetry from removed footage.
+	private readonly portraitSampler = createCameraSampler();
+
 	updateAnimationState(timeMs: number, cursorTimeMs = timeMs): number {
-		// Portrait follow has safe-zone memory: sample intermediate 60 Hz
-		// steps between output frames like the preview sampler does, so a
-		// cursor crossing between encoded frames is not missed.
-		if (this.context.config.portraitMouseFollow && this.lastContentTimeMs !== null) {
-			const previousMs = this.lastContentTimeMs;
-			const previousCursorMs = this.lastCursorTimeMs ?? cursorTimeMs;
-			for (const stepMs of getIntermediateMotionTimes(previousMs, timeMs)) {
-				const ratio = (stepMs - previousMs) / (timeMs - previousMs);
-				this.updateAnimationStateOnce(
-					stepMs,
-					previousCursorMs + (cursorTimeMs - previousCursorMs) * ratio,
-				);
-			}
+		if (this.context.config.portraitMouseFollow) {
+			return this.updatePortraitAnimationState(timeMs, cursorTimeMs);
 		}
 		return this.updateAnimationStateOnce(timeMs, cursorTimeMs);
+	}
+
+	private updatePortraitAnimationState(timeMs: number, cursorTimeMs: number): number {
+		if (!this.context.scene.cameraContainer || !this.context.geometry.layoutCache) {
+			return 0;
+		}
+		const config = this.context.config;
+		const { stageSize, maskRect } = this.context.geometry.layoutCache;
+		const { target, transform } = this.portraitSampler(
+			{
+				zoomRegions: config.zoomRegions,
+				connectZooms: config.connectZooms,
+				zoomInDurationMs: config.zoomInDurationMs,
+				zoomOutDurationMs: config.zoomOutDurationMs,
+				connectedZoomGapMs: config.connectedZoomGapMs,
+				connectedZoomDurationMs: config.connectedZoomDurationMs,
+				zoomClassicMode: config.zoomClassicMode,
+				portraitMouseFollow: true,
+				cursorTelemetry: config.cursorTelemetry,
+				sourceCrop: config.cropRegion,
+				stageSize,
+				baseMask: maskRect,
+				zoomSmoothness: config.zoomSmoothness,
+				cameraSpringStiffnessMultiplier: config.cameraSpringStiffnessMultiplier,
+				cameraSpringDampingMultiplier: config.cameraSpringDampingMultiplier,
+				cameraSpringMassMultiplier: config.cameraSpringMassMultiplier,
+				// Without timeline effects the frame time already is source
+				// time; mapping it through the clips again would double-map.
+				clipRegions: config.timelineEffects ? config.clipRegions : undefined,
+				cursorTimeMsForTimelineMs: config.timelineEffects
+					? config.sampleSourceTimeMs
+					: undefined,
+			},
+			timeMs,
+		);
+		const state = this.animationState;
+		const previousScale = state.appliedScale;
+		const previousX = state.x;
+		const previousY = state.y;
+		state.scale = target.scale;
+		state.focusX = target.focus.cx;
+		state.focusY = target.focus.cy;
+		state.progress = target.progress;
+		state.appliedScale = transform.scale;
+		state.x = transform.x;
+		state.y = transform.y;
+		this.lastContentTimeMs = timeMs;
+		this.lastCursorTimeMs = cursorTimeMs;
+		return Math.max(
+			Math.abs(state.appliedScale - previousScale),
+			Math.abs(state.x - previousX) / Math.max(1, stageSize.width),
+			Math.abs(state.y - previousY) / Math.max(1, stageSize.height),
+		);
 	}
 
 	private updateAnimationStateOnce(timeMs: number, cursorTimeMs = timeMs): number {

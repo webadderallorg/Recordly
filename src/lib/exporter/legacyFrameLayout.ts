@@ -3,7 +3,7 @@ import {
 	computePaddedLayout,
 	scalePreviewBorderRadius,
 } from "@/components/video-editor/videoPlayback/layoutUtils";
-import { getIntermediateMotionTimes } from "@/components/video-editor/videoPlayback/mediaMotion";
+import { createCameraSampler } from "@/components/video-editor/videoPlayback/mediaMotion";
 import { resolveSceneZoomTarget } from "@/components/video-editor/videoPlayback/sceneMotion";
 import { drawSquircleOnGraphics } from "@/lib/geometry/squircle";
 import type { LegacyFrameRendererContext } from "./legacyFrameRendererContext";
@@ -87,6 +87,7 @@ type AnimationContext = Pick<
 	| "animationState"
 	| "lastContentTimeMs"
 	| "lastCursorTimeMs"
+	| "portraitCameraSampler"
 	| "springScale"
 	| "springX"
 	| "springY"
@@ -97,21 +98,68 @@ export function updateAnimationState(
 	timeMs: number,
 	cursorTimeMs: number = timeMs,
 ): number {
-	// Portrait follow has safe-zone memory: sample intermediate 60 Hz steps
-	// between output frames like the preview sampler does.
-	if (context.config.portraitMouseFollow && context.lastContentTimeMs !== null) {
-		const previousMs = context.lastContentTimeMs;
-		const previousCursorMs = context.lastCursorTimeMs ?? cursorTimeMs;
-		for (const stepMs of getIntermediateMotionTimes(previousMs, timeMs)) {
-			const ratio = (stepMs - previousMs) / (timeMs - previousMs);
-			updateAnimationStateOnce(
-				context,
-				stepMs,
-				previousCursorMs + (cursorTimeMs - previousCursorMs) * ratio,
-			);
-		}
+	if (context.config.portraitMouseFollow) {
+		return updatePortraitAnimationState(context, timeMs, cursorTimeMs);
 	}
 	return updateAnimationStateOnce(context, timeMs, cursorTimeMs);
+}
+
+/**
+ * Portrait follow runs on the preview's absolute 60 Hz motion clock: one
+ * persistent sampler steps the fixed grid and the displayed pose is
+ * interpolated, so any output frame rate matches preview framing and clip
+ * cuts never sample cursor telemetry from removed footage.
+ */
+function updatePortraitAnimationState(
+	context: AnimationContext,
+	timeMs: number,
+	cursorTimeMs: number,
+): number {
+	if (!context.cameraContainer || !context.layoutCache) return 0;
+	context.portraitCameraSampler ??= createCameraSampler();
+	const config = context.config;
+	const { stageSize, maskRect } = context.layoutCache;
+	const { target, transform } = context.portraitCameraSampler(
+		{
+			zoomRegions: config.zoomRegions,
+			connectZooms: config.connectZooms,
+			zoomInDurationMs: config.zoomInDurationMs,
+			zoomOutDurationMs: config.zoomOutDurationMs,
+			connectedZoomGapMs: config.connectedZoomGapMs,
+			connectedZoomDurationMs: config.connectedZoomDurationMs,
+			zoomClassicMode: config.zoomClassicMode,
+			portraitMouseFollow: true,
+			cursorTelemetry: config.cursorTelemetry,
+			sourceCrop: config.cropRegion,
+			stageSize,
+			baseMask: maskRect,
+			zoomSmoothness: config.zoomSmoothness,
+			cameraSpringStiffnessMultiplier: config.cameraSpringStiffnessMultiplier,
+			cameraSpringDampingMultiplier: config.cameraSpringDampingMultiplier,
+			cameraSpringMassMultiplier: config.cameraSpringMassMultiplier,
+			// Without timeline effects the frame time already is source time.
+			clipRegions: config.timelineEffects ? config.clipRegions : undefined,
+		},
+		timeMs,
+	);
+	const state = context.animationState;
+	const prevScale = state.appliedScale;
+	const prevX = state.x;
+	const prevY = state.y;
+	state.scale = target.scale;
+	state.focusX = target.focus.cx;
+	state.focusY = target.focus.cy;
+	state.progress = target.progress;
+	state.appliedScale = transform.scale;
+	state.x = transform.x;
+	state.y = transform.y;
+	context.lastContentTimeMs = timeMs;
+	context.lastCursorTimeMs = cursorTimeMs;
+	return Math.max(
+		Math.abs(state.appliedScale - prevScale),
+		Math.abs(state.x - prevX) / Math.max(1, stageSize.width),
+		Math.abs(state.y - prevY) / Math.max(1, stageSize.height),
+	);
 }
 
 function updateAnimationStateOnce(

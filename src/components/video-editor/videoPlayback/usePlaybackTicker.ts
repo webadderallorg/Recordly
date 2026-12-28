@@ -244,11 +244,14 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 			const clips = clipRegionsRef.current;
 			// A cut or a rate change needs separate source and timeline clocks.
 			const direct = !requiresClipTimelineRendering(clips);
+			// Portrait follow always uses the fixed-step sampler, edited
+			// timelines included: it maps grid steps through the clips, so
+			// seek/frozen framing keeps the same camera history as playback.
 			const fixedCamera =
-				direct &&
-				(portraitMouseFollowRef.current ||
-					(!zoomClassicModeRef.current &&
-						zoomRegionsRef.current.some((region) => region.mode !== "manual")));
+				portraitMouseFollowRef.current ||
+				(direct &&
+					!zoomClassicModeRef.current &&
+					zoomRegionsRef.current.some((region) => region.mode !== "manual"));
 			const options = {
 				zoomRegions: zoomRegionsRef.current,
 				connectZooms: connectZoomsRef.current,
@@ -259,6 +262,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 				zoomClassicMode: zoomClassicModeRef.current,
 				portraitMouseFollow: portraitMouseFollowRef.current,
 				cursorTelemetry: cursorTelemetryRef.current,
+				clipRegions: portraitMouseFollowRef.current ? clips : undefined,
 				sourceCrop: baseMaskRef.current.sourceCrop,
 				stageSize: stageSizeRef.current,
 				baseMask: baseMaskRef.current,

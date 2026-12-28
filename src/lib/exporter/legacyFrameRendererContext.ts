@@ -19,6 +19,7 @@ import { DEFAULT_FOCUS } from "@/components/video-editor/videoPlayback/constants
 import { type CursorFollowCameraState } from "@/components/video-editor/videoPlayback/cursorFollowCamera";
 import type { CursorIdleHideSettings } from "@/components/video-editor/videoPlayback/cursorIdleVisibility";
 import { PixiCursorOverlay } from "@/components/video-editor/videoPlayback/cursorRenderer";
+import type { createCameraSampler } from "@/components/video-editor/videoPlayback/mediaMotion";
 import { type SpringState } from "@/components/video-editor/videoPlayback/motionSmoothing";
 import { type MotionBlurState } from "@/components/video-editor/videoPlayback/zoomTransform";
 import { WebcamMotionBlur } from "@/components/video-editor/webcamMotionBlur";
@@ -221,6 +222,8 @@ export interface LegacyFrameRendererContext {
 	cursorFollowCamera: CursorFollowCameraState;
 	lastContentTimeMs: number | null;
 	lastCursorTimeMs?: number | null;
+	/** Persistent 60 Hz portrait-follow sampler (created lazily). */
+	portraitCameraSampler?: ReturnType<typeof createCameraSampler>;
 	cursorOverlay: PixiCursorOverlay | null;
 	webcamForwardFrameSource: WebcamFrameSource | null;
 	webcamDecodedFrame: VideoFrame | null;
