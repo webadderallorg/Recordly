@@ -39,11 +39,11 @@ it("uses the default device without discarding a selection saved without a label
 	});
 });
 
-it("falls back to the default device when a label matches more than one device", () => {
+it("uses the default device without discarding an ambiguous selection", () => {
 	const devices = [device("first-id", "USB Camera"), device("second-id", "USB Camera")];
 	expect(resolveSavedMediaDevice({ deviceId: "saved-id", label: "USB Camera" }, devices)).toEqual(
 		{
-			changed: true,
+			changed: false,
 		},
 	);
 });

@@ -33,6 +33,10 @@ export function resolveSavedMediaDevice(
 	if (saved.label) {
 		const matches = devices.filter((device) => device.label === saved.label);
 		if (matches.length === 1) return { deviceId: matches[0].deviceId, changed: true };
+		// Several devices answer to the label, which makes the saved device
+		// ambiguous rather than absent. Use the default for this session, but keep
+		// the selection for a session that can tell the devices apart again.
+		if (matches.length > 1) return { changed: false };
 		// The label was saved with the device, so no match confirms it is gone.
 		return { changed: true };
 	}
