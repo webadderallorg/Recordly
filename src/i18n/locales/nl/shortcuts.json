@@ -7,6 +7,8 @@
 		"addKeyframe": "Keyframe toevoegen",
 		"deleteSelected": "Selectie verwijderen",
 		"duplicateSelected": "Selectie dupliceren",
+		"undo": "Ongedaan maken",
+		"redo": "Opnieuw",
 		"copySelected": "Selectie kopiëren",
 		"paste": "Plakken",
 		"playPause": "Afspelen / Pauzeren",

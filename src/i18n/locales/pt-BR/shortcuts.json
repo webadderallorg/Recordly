@@ -7,6 +7,8 @@
 		"addKeyframe": "Adicionar quadro-chave",
 		"deleteSelected": "Excluir selecionado",
 		"duplicateSelected": "Duplicar seleção",
+		"undo": "Desfazer",
+		"redo": "Refazer",
 		"copySelected": "Copiar seleção",
 		"paste": "Colar",
 		"playPause": "Reproduzir / Pausar",
