@@ -160,9 +160,10 @@ it("restores a saved camera whose device ID changed, by its label", async () => 
 		microphoneDeviceId: "rotated-mic",
 		webcamDeviceId: "rotated-camera",
 	});
+	// The label is rewritten with the ID it now belongs to.
 	expect(savedPreferences.mock.calls).toEqual([
-		[{ microphoneDeviceId: "rotated-mic" }],
-		[{ webcamDeviceId: "rotated-camera" }],
+		[{ microphoneDeviceId: "rotated-mic", microphoneDeviceLabel: "Headset" }],
+		[{ webcamDeviceId: "rotated-camera", webcamDeviceLabel: "USB Camera Pro" }],
 	]);
 });
 

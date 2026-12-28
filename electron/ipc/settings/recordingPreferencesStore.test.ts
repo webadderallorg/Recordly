@@ -45,4 +45,30 @@ describe("recording preferences store", () => {
 			floatingWebcamPreviewVisible: false,
 		});
 	});
+
+	it("drops a stored device label when another device is selected without one", async () => {
+		const directory = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-preferences-"));
+		temporaryDirectories.push(directory);
+		const store = createRecordingPreferencesStore(path.join(directory, "recording.json"));
+
+		await store.update({ webcamDeviceId: "first-camera", webcamDeviceLabel: "Camera A" });
+		await store.update({ webcamDeviceId: "second-camera" });
+
+		await expect(store.read()).resolves.toEqual({ webcamDeviceId: "second-camera" });
+	});
+
+	it("keeps a device label that is saved with its own device", async () => {
+		const directory = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-preferences-"));
+		temporaryDirectories.push(directory);
+		const store = createRecordingPreferencesStore(path.join(directory, "recording.json"));
+
+		await store.update({ webcamDeviceId: "first-camera", webcamDeviceLabel: "Camera A" });
+		await store.update({ webcamEnabled: true });
+
+		await expect(store.read()).resolves.toEqual({
+			webcamDeviceId: "first-camera",
+			webcamDeviceLabel: "Camera A",
+			webcamEnabled: true,
+		});
+	});
 });

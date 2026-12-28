@@ -33,6 +33,15 @@ export async function acquireWebcamCapture(
 	if (!isCurrent()) throw new DOMException("Camera no longer requested", "AbortError");
 	if (deviceId === "default") deviceId = undefined;
 	let capture = activeWebcams.get(deviceId);
+	if (capture?.stream && deviceId) {
+		// A camera that stood in for this selection must not keep satisfying it,
+		// because the selected camera may have come back since.
+		const openedDeviceId = readWebcamSettings(capture.stream)?.deviceId;
+		if (openedDeviceId && openedDeviceId !== deviceId) {
+			activeWebcams.delete(deviceId);
+			capture = undefined;
+		}
+	}
 	if (!capture && deviceId) {
 		capture = [...activeWebcams.values()].find(
 			(candidate) =>
@@ -105,6 +114,9 @@ async function openWebcam(
 				openedDeviceId = undefined;
 				try {
 					stream = await requestWebcamStream(undefined);
+					// Pin the camera that opened, so a default that changes during
+					// the resolution probe cannot swap the camera on a reopen.
+					openedDeviceId = readWebcamSettings(stream)?.deviceId || undefined;
 				} catch (retryError) {
 					if (!(retryError instanceof DOMException) || !stillRequested())
 						throw retryError;

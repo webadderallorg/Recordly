@@ -218,34 +218,24 @@ export function useRecorderPreferences() {
 			if (!edited.current.microphoneEnabled)
 				setMicrophoneEnabledState(result.microphoneEnabled);
 			if (microphone && !edited.current.microphoneDeviceId) {
+				const label = microphone.deviceId ? result.microphoneDeviceLabel : undefined;
 				setMicrophoneDeviceId(microphone.deviceId);
-				rememberMicrophoneDevice(
-					microphone.deviceId,
-					microphone.deviceId ? result.microphoneDeviceLabel : undefined,
-				);
-				if (microphone.changed) {
-					void window.electronAPI.setRecordingPreferences({
-						microphoneDeviceId: microphone.deviceId,
-					});
-				}
+				rememberMicrophoneDevice(microphone.deviceId, label);
+				// The label still describes this device, so it is rewritten with the
+				// new ID rather than left behind for whatever is selected next.
+				if (microphone.changed) writeMicrophoneDevice(microphone.deviceId, label);
 			}
 			if (!edited.current.systemAudioEnabled)
 				setSystemAudioEnabled(result.systemAudioEnabled);
 			if (!edited.current.webcamEnabled) setWebcamEnabled(result.webcamEnabled);
 			if (webcam && !edited.current.webcamDeviceId) {
+				const label = webcam.deviceId ? result.webcamDeviceLabel : undefined;
 				setWebcamDeviceId(webcam.deviceId);
-				rememberWebcamDevice(
-					webcam.deviceId,
-					webcam.deviceId ? result.webcamDeviceLabel : undefined,
-				);
-				if (webcam.changed) {
-					void window.electronAPI.setRecordingPreferences({
-						webcamDeviceId: webcam.deviceId,
-					});
-				}
+				rememberWebcamDevice(webcam.deviceId, label);
+				if (webcam.changed) writeWebcamDevice(webcam.deviceId, label);
 			}
 		})();
-	}, [rememberMicrophoneDevice, rememberWebcamDevice]);
+	}, [rememberMicrophoneDevice, rememberWebcamDevice, writeMicrophoneDevice, writeWebcamDevice]);
 
 	const setMicrophoneEnabled = useCallback((enabled: boolean) => {
 		edited.current.microphoneEnabled = true;

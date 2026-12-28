@@ -32,6 +32,13 @@ it("falls back to the default device when the saved camera is gone", () => {
 	).toEqual({ changed: true });
 });
 
+it("uses the default device without discarding a selection saved without a label", () => {
+	const devices = [device("other-id", "Other camera")];
+	expect(resolveSavedMediaDevice({ deviceId: "legacy-id" }, devices)).toEqual({
+		changed: false,
+	});
+});
+
 it("falls back to the default device when a label matches more than one device", () => {
 	const devices = [device("first-id", "USB Camera"), device("second-id", "USB Camera")];
 	expect(resolveSavedMediaDevice({ deviceId: "saved-id", label: "USB Camera" }, devices)).toEqual(

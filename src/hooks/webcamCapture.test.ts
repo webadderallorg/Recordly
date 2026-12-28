@@ -404,6 +404,34 @@ it("still targets the highest resolution after falling back to the default camer
 	}
 });
 
+it("retries the selected camera instead of sharing the camera that stood in for it", async () => {
+	const fallback = fakeCamera("default-camera");
+	const selected = fakeCamera("selected-camera");
+	const missing = Object.assign(new DOMException("Unknown camera", "OverconstrainedError"), {
+		constraint: "deviceId",
+	});
+	const getUserMedia = vi
+		.fn()
+		.mockRejectedValueOnce(missing)
+		.mockResolvedValueOnce(fallback.stream)
+		.mockResolvedValue(selected.stream);
+	vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+	const preview = await acquireWebcamCapture("selected-camera", "preview");
+	try {
+		expect(preview.stream).toBe(fallback.stream);
+		// The camera has come back, so recording must not reuse the stand-in.
+		const recording = await acquireWebcamCapture("selected-camera", "recording");
+		try {
+			expect(recording.stream).toBe(selected.stream);
+			expect(getUserMedia).toHaveBeenCalledTimes(3);
+		} finally {
+			recording.release();
+		}
+	} finally {
+		preview.release();
+	}
+});
+
 it("recovers in the native mode when the default camera cannot start either", async () => {
 	const camera = fakeCamera("default-camera");
 	const missing = Object.assign(new DOMException("Unknown camera", "OverconstrainedError"), {

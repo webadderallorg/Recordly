@@ -33,8 +33,14 @@ export function resolveSavedMediaDevice(
 	if (saved.label) {
 		const matches = devices.filter((device) => device.label === saved.label);
 		if (matches.length === 1) return { deviceId: matches[0].deviceId, changed: true };
+		// The label was saved with the device, so no match confirms it is gone.
+		return { changed: true };
 	}
-	return { changed: true };
+	// A selection saved before labels were stored cannot be identified, and a
+	// stale ID is indistinguishable from a device that was removed. Use the
+	// default for now, but leave the selection on disk so a session that can
+	// match the ID again still restores it.
+	return { changed: false };
 }
 
 export async function listMediaDevices(kind: SavedMediaDeviceKind): Promise<MediaDeviceInfo[]> {
