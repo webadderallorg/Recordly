@@ -14,6 +14,11 @@ import {
 	DEFAULT_BROWSER_MICROPHONE_PROFILE,
 	normalizeBrowserMicrophoneProfile,
 } from "./recordingMicrophoneFallback";
+import {
+	listMediaDevices,
+	readMediaDeviceLabel,
+	resolveSavedMediaDevice,
+} from "./savedMediaDevice";
 export function useRecorderPreferences() {
 	const [isMacOS, setIsMacOS] = useState(false);
 
@@ -125,13 +130,38 @@ export function useRecorderPreferences() {
 				if (!edited.current.microphoneEnabled)
 					setMicrophoneEnabledState(result.microphoneEnabled);
 				if (!edited.current.microphoneDeviceId && result.microphoneDeviceId) {
-					setMicrophoneDeviceId(result.microphoneDeviceId);
+					const resolved = resolveSavedMediaDevice(
+						{
+							deviceId: result.microphoneDeviceId,
+							label: result.microphoneDeviceLabel,
+						},
+						await listMediaDevices("audioinput"),
+					);
+					if (!edited.current.microphoneDeviceId) {
+						setMicrophoneDeviceId(resolved.deviceId);
+						if (resolved.changed) {
+							void window.electronAPI.setRecordingPreferences({
+								microphoneDeviceId: resolved.deviceId,
+							});
+						}
+					}
 				}
 				if (!edited.current.systemAudioEnabled)
 					setSystemAudioEnabled(result.systemAudioEnabled);
 				if (!edited.current.webcamEnabled) setWebcamEnabled(result.webcamEnabled);
 				if (!edited.current.webcamDeviceId && result.webcamDeviceId) {
-					setWebcamDeviceId(result.webcamDeviceId);
+					const resolved = resolveSavedMediaDevice(
+						{ deviceId: result.webcamDeviceId, label: result.webcamDeviceLabel },
+						await listMediaDevices("videoinput"),
+					);
+					if (!edited.current.webcamDeviceId) {
+						setWebcamDeviceId(resolved.deviceId);
+						if (resolved.changed) {
+							void window.electronAPI.setRecordingPreferences({
+								webcamDeviceId: resolved.deviceId,
+							});
+						}
+					}
 				}
 			}
 		})();
@@ -153,7 +183,13 @@ export function useRecorderPreferences() {
 	const persistMicrophoneDeviceId = useCallback((deviceId: string | undefined) => {
 		edited.current.microphoneDeviceId = true;
 		setMicrophoneDeviceId(deviceId);
-		void window.electronAPI.setRecordingPreferences({ microphoneDeviceId: deviceId });
+		void (async () => {
+			const microphoneDeviceLabel = await readMediaDeviceLabel("audioinput", deviceId);
+			void window.electronAPI.setRecordingPreferences({
+				microphoneDeviceId: deviceId,
+				microphoneDeviceLabel,
+			});
+		})();
 	}, []);
 
 	const persistSystemAudioEnabled = useCallback((enabled: boolean) => {
@@ -171,7 +207,13 @@ export function useRecorderPreferences() {
 	const persistWebcamDeviceId = useCallback((deviceId: string | undefined) => {
 		edited.current.webcamDeviceId = true;
 		setWebcamDeviceId(deviceId);
-		void window.electronAPI.setRecordingPreferences({ webcamDeviceId: deviceId });
+		void (async () => {
+			const webcamDeviceLabel = await readMediaDeviceLabel("videoinput", deviceId);
+			void window.electronAPI.setRecordingPreferences({
+				webcamDeviceId: deviceId,
+				webcamDeviceLabel,
+			});
+		})();
 	}, []);
 	return {
 		isMacOS,

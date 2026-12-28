@@ -109,8 +109,9 @@ it("preserves immediate edits while restoring untouched fields from delayed pref
 	});
 	expect(savedPreferences.mock.calls).toEqual([
 		[{ microphoneEnabled: true }],
-		[{ microphoneDeviceId: "chosen-mic" }],
 		[{ webcamEnabled: false }],
+		// A device label is read from the browser, so that save lands after the toggles.
+		[{ microphoneDeviceId: "chosen-mic", microphoneDeviceLabel: undefined }],
 	]);
 	expect(savedCountdown).toHaveBeenCalledExactlyOnceWith(0);
 });
@@ -134,6 +135,48 @@ it("preserves explicit false/default-device edits even when state values have no
 	});
 	expect(savedPreferences.mock.calls).toEqual([
 		[{ systemAudioEnabled: false }],
-		[{ webcamDeviceId: undefined }],
+		[{ webcamDeviceId: undefined, webcamDeviceLabel: undefined }],
 	]);
+});
+
+it("restores a saved camera whose device ID changed, by its label", async () => {
+	const enumerateDevices = vi.fn().mockResolvedValue([
+		{ kind: "videoinput", deviceId: "rotated-camera", label: "USB Camera Pro" },
+		{ kind: "audioinput", deviceId: "rotated-mic", label: "Headset" },
+	]);
+	vi.stubGlobal("navigator", { mediaDevices: { enumerateDevices } });
+	hooks.render(useRecorderPreferences);
+	preferences({
+		...stored,
+		microphoneDeviceId: "saved-mic",
+		microphoneDeviceLabel: "Headset",
+		webcamDeviceLabel: "USB Camera Pro",
+	});
+	countdown({ success: true, delay: 0 });
+	await flush();
+	await flush();
+	expect(hooks.render(useRecorderPreferences)).toMatchObject({
+		microphoneDeviceId: "rotated-mic",
+		webcamDeviceId: "rotated-camera",
+	});
+	expect(savedPreferences.mock.calls).toEqual([
+		[{ microphoneDeviceId: "rotated-mic" }],
+		[{ webcamDeviceId: "rotated-camera" }],
+	]);
+});
+
+it("falls back to the default camera when the saved camera is gone", async () => {
+	const enumerateDevices = vi
+		.fn()
+		.mockResolvedValue([
+			{ kind: "videoinput", deviceId: "other-camera", label: "Other camera" },
+		]);
+	vi.stubGlobal("navigator", { mediaDevices: { enumerateDevices } });
+	hooks.render(useRecorderPreferences);
+	preferences({ ...stored, microphoneDeviceId: undefined, webcamDeviceLabel: "Unplugged" });
+	countdown({ success: true, delay: 0 });
+	await flush();
+	await flush();
+	expect(hooks.render(useRecorderPreferences).webcamDeviceId).toBeUndefined();
+	expect(savedPreferences.mock.calls).toEqual([[{ webcamDeviceId: undefined }]]);
 });
