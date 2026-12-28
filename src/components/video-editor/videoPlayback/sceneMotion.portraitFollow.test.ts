@@ -307,6 +307,90 @@ describe("portrait mouse follow", () => {
 		expect(legacyContext.animationState.focusX).toBeCloseTo(0.5);
 	});
 
+	it("never updates cursor-follow state from a timeline gap", () => {
+		// Timeline [0,1000) plays source [0,1000); timeline [2000,3000)
+		// plays source [3000,4000). The gap between clips must not read
+		// cursor telemetry from the removed source interval [1000,3000):
+		// changing only that removed telemetry (0.62, outside the centered
+		// safe zone) must not move the retained framing after the gap.
+		const gapClips: ClipRegion[] = [
+			{ id: "a", startMs: 0, endMs: 1000, sourceStartMs: 0, speed: 1 },
+			{ id: "b", startMs: 2000, endMs: 3000, sourceStartMs: 3000, speed: 1 },
+		];
+		const cursorTelemetry = [
+			{ timeMs: 0, cx: 0.5, cy: 0.5 },
+			{ timeMs: 999, cx: 0.5, cy: 0.5 },
+			{ timeMs: 1000, cx: 0.62, cy: 0.5 },
+			{ timeMs: 2999, cx: 0.62, cy: 0.5 },
+			{ timeMs: 3000, cx: 0.57, cy: 0.5 },
+			{ timeMs: 4000, cx: 0.57, cy: 0.5 },
+		];
+		// Preview sampler.
+		const preview = createCameraSampler();
+		const options = {
+			zoomRegions: [],
+			portraitMouseFollow: true,
+			stageSize,
+			baseMask,
+			clipRegions: gapClips,
+			cursorTelemetry,
+		};
+		for (let t = 0; t <= 3000; t += 1000 / 60) preview(options, t);
+		expect(preview(options, 3000).target.focus.cx).toBeCloseTo(0.5);
+
+		// Modern export path.
+		const layoutCache = { stageSize, maskRect: baseMask };
+		const motion = new FrameMotion({
+			scene: { cameraContainer: {} },
+			geometry: { layoutCache },
+			config: {
+				zoomRegions: [],
+				portraitMouseFollow: true,
+				cursorTelemetry,
+				clipRegions: gapClips,
+				timelineEffects: true,
+			},
+			// biome-ignore lint/suspicious/noExplicitAny: minimal test doubles
+		} as any);
+		for (let frame = 0; frame <= 180; frame += 1) {
+			motion.updateAnimationState((frame * 1000) / 60);
+		}
+		expect(motion.animationState.focusX).toBeCloseTo(0.5);
+
+		// Legacy export path.
+		const legacyContext = {
+			cameraContainer: {},
+			layoutCache,
+			config: {
+				zoomRegions: [],
+				portraitMouseFollow: true,
+				cursorTelemetry,
+				clipRegions: gapClips,
+				timelineEffects: true,
+			},
+			cursorFollowCamera: createCursorFollowCameraState(),
+			animationState: {
+				scale: 1,
+				appliedScale: 1,
+				focusX: 0.5,
+				focusY: 0.5,
+				progress: 0,
+				x: 0,
+				y: 0,
+			},
+			lastContentTimeMs: null,
+			lastCursorTimeMs: null,
+			springScale: createSpringState(1),
+			springX: createSpringState(0),
+			springY: createSpringState(0),
+			// biome-ignore lint/suspicious/noExplicitAny: minimal test doubles
+		} as any;
+		for (let frame = 0; frame <= 180; frame += 1) {
+			updateLegacyAnimationState(legacyContext, (frame * 1000) / 60);
+		}
+		expect(legacyContext.animationState.focusX).toBeCloseTo(0.5);
+	});
+
 	it("edited-clip seek replays portrait camera history", () => {
 		// Focus moves to 0.65 before the cut; after the cut the cursor at
 		// 0.58 is inside that safe zone, so continuous playback retains

@@ -6,7 +6,7 @@ import {
 import { computeCameraTransform } from "./cameraTransform";
 import { createCursorFollowCameraState } from "./cursorFollowCamera";
 import { createSpringState } from "./motionSmoothing";
-import { resolveSceneZoomTarget } from "./sceneMotion";
+import { resolveSceneZoomTarget, type SceneZoomTarget } from "./sceneMotion";
 import { getConnectedRegionPairs, getConnectedZoomEndMs } from "./zoomRegionUtils";
 
 export const MOTION_STEP_MS = 1000 / 60;
@@ -98,7 +98,9 @@ type Options = Omit<
 	/**
 	 * Edited timeline: grid steps are timeline times; the cursor is read at
 	 * the mapped source time, so removed footage never steers the camera
-	 * and speed changes keep the same history in preview and export.
+	 * and speed changes keep the same history in preview and export. Steps
+	 * falling in a gap between clips preserve the previous portrait target
+	 * instead of reading boundary telemetry from removed footage.
 	 */
 	clipRegions?: ClipRegion[];
 	/** Explicit timeline→source mapping (random-access previews). */
@@ -114,18 +116,47 @@ export function createCameraSampler() {
 			const springScale = createSpringState(1),
 				springX = createSpringState(0),
 				springY = createSpringState(0);
+			// Last portrait target, held across timeline gaps (see below).
+			let lastTarget: SceneZoomTarget | undefined;
 			const step = (timeMs: number) => {
-				const cursorTimeMs = options.cursorTimeMsForTimelineMs
-					? options.cursorTimeMsForTimelineMs(timeMs)
-					: options.clipRegions && options.clipRegions.length > 0
-						? mapTimelineTimeToSourceTime(timeMs, options.clipRegions)
-						: timeMs;
-				const target = resolveSceneZoomTarget({
-					...options,
-					timeMs,
-					cursorTimeMs,
-					cursorFollowCamera,
-				});
+				// A grid step between clips has no retained source frame:
+				// mapping it would land on a clip boundary whose source time
+				// can belong to removed footage, and reading that cursor
+				// position would steer the framing retained after the gap.
+				// Hold the previous target instead; before the first clip
+				// that is the centered full-bleed crop.
+				const inTimelineGap =
+					options.portraitMouseFollow &&
+					options.clipRegions &&
+					options.clipRegions.length > 0 &&
+					!options.clipRegions.some(
+						(clip) => timeMs >= clip.startMs && timeMs < clip.endMs,
+					);
+				let target: SceneZoomTarget;
+				if (inTimelineGap) {
+					target =
+						lastTarget ??
+						resolveSceneZoomTarget({
+							...options,
+							timeMs,
+							cursorTimeMs: timeMs,
+							cursorTelemetry: undefined,
+							cursorFollowCamera,
+						});
+				} else {
+					const cursorTimeMs = options.cursorTimeMsForTimelineMs
+						? options.cursorTimeMsForTimelineMs(timeMs)
+						: options.clipRegions && options.clipRegions.length > 0
+							? mapTimelineTimeToSourceTime(timeMs, options.clipRegions)
+							: timeMs;
+					target = resolveSceneZoomTarget({
+						...options,
+						timeMs,
+						cursorTimeMs,
+						cursorFollowCamera,
+					});
+				}
+				lastTarget = target;
 				const transform = computeCameraTransform({
 					...options,
 					target,
@@ -159,6 +190,9 @@ export function createCameraSampler() {
 					springScale: { ...springScale },
 					springX: { ...springX },
 					springY: { ...springY },
+					lastTarget: lastTarget
+						? { ...lastTarget, focus: { ...lastTarget.focus } }
+						: undefined,
 				}),
 				restore: (snapshot: unknown) => {
 					const state = snapshot as ReturnType<
@@ -168,6 +202,7 @@ export function createCameraSampler() {
 						springScale: typeof springScale;
 						springX: typeof springX;
 						springY: typeof springY;
+						lastTarget: SceneZoomTarget | undefined;
 					};
 					Object.assign(cursorFollowCamera, state.camera, {
 						sourceCrop: state.camera.sourceCrop
@@ -177,6 +212,9 @@ export function createCameraSampler() {
 					Object.assign(springScale, state.springScale);
 					Object.assign(springX, state.springX);
 					Object.assign(springY, state.springY);
+					lastTarget = state.lastTarget
+						? { ...state.lastTarget, focus: { ...state.lastTarget.focus } }
+						: undefined;
 				},
 			});
 		});
