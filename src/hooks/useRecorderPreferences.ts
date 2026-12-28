@@ -18,7 +18,48 @@ import {
 	listMediaDevices,
 	readMediaDeviceLabel,
 	resolveSavedMediaDevice,
+	type SavedMediaDeviceKind,
 } from "./savedMediaDevice";
+
+/**
+ * Saves a device selection right away and attaches its label once enumeration
+ * answers, so that closing the window mid-lookup cannot lose the selection and
+ * an older lookup cannot label a newer one.
+ */
+function useSavedDeviceWriter(
+	kind: SavedMediaDeviceKind,
+	write: (deviceId: string | undefined, label: string | undefined) => void,
+) {
+	const saved = useRef<{ deviceId?: string; label?: string }>({});
+	const generation = useRef(0);
+
+	const remember = useCallback((deviceId: string | undefined, label: string | undefined) => {
+		saved.current = { deviceId, label };
+	}, []);
+
+	const save = useCallback(
+		(deviceId: string | undefined) => {
+			const selection = ++generation.current;
+			// Keep the label only while it still describes the selected device, so a
+			// failed lookup cannot drop the label this device may be recovered by.
+			const knownLabel =
+				saved.current.deviceId === deviceId ? saved.current.label : undefined;
+			remember(deviceId, knownLabel);
+			write(deviceId, knownLabel);
+			void (async () => {
+				const label = await readMediaDeviceLabel(kind, deviceId);
+				// A newer selection has already been saved, or there is nothing to add.
+				if (generation.current !== selection || !label || label === knownLabel) return;
+				remember(deviceId, label);
+				write(deviceId, label);
+			})();
+		},
+		[kind, write, remember],
+	);
+
+	return { save, remember };
+}
+
 export function useRecorderPreferences() {
 	const [isMacOS, setIsMacOS] = useState(false);
 
@@ -120,52 +161,91 @@ export function useRecorderPreferences() {
 		void window.electronAPI.setCountdownDelay(delay);
 	}, []);
 
+	const writeMicrophoneDevice = useCallback(
+		(deviceId: string | undefined, microphoneDeviceLabel: string | undefined) => {
+			void window.electronAPI.setRecordingPreferences({
+				microphoneDeviceId: deviceId,
+				microphoneDeviceLabel,
+			});
+		},
+		[],
+	);
+	const { save: saveMicrophoneDevice, remember: rememberMicrophoneDevice } = useSavedDeviceWriter(
+		"audioinput",
+		writeMicrophoneDevice,
+	);
+
+	const writeWebcamDevice = useCallback(
+		(deviceId: string | undefined, webcamDeviceLabel: string | undefined) => {
+			void window.electronAPI.setRecordingPreferences({
+				webcamDeviceId: deviceId,
+				webcamDeviceLabel,
+			});
+		},
+		[],
+	);
+	const { save: saveWebcamDevice, remember: rememberWebcamDevice } = useSavedDeviceWriter(
+		"videoinput",
+		writeWebcamDevice,
+	);
+
 	useEffect(() => {
 		if (recordingPrefsLoaded.current) return;
 		recordingPrefsLoaded.current = true;
 
 		void (async () => {
 			const result = await window.electronAPI.getRecordingPreferences();
-			if (result.success) {
-				if (!edited.current.microphoneEnabled)
-					setMicrophoneEnabledState(result.microphoneEnabled);
-				if (!edited.current.microphoneDeviceId && result.microphoneDeviceId) {
-					const resolved = resolveSavedMediaDevice(
-						{
-							deviceId: result.microphoneDeviceId,
-							label: result.microphoneDeviceLabel,
-						},
-						await listMediaDevices("audioinput"),
-					);
-					if (!edited.current.microphoneDeviceId) {
-						setMicrophoneDeviceId(resolved.deviceId);
-						if (resolved.changed) {
-							void window.electronAPI.setRecordingPreferences({
-								microphoneDeviceId: resolved.deviceId,
-							});
-						}
-					}
+			if (!result.success) return;
+			// Resolve both saved selections before publishing any of this state, so a
+			// device is never enabled while its own ID is still unresolved.
+			const microphone =
+				!edited.current.microphoneDeviceId && result.microphoneDeviceId
+					? resolveSavedMediaDevice(
+							{
+								deviceId: result.microphoneDeviceId,
+								label: result.microphoneDeviceLabel,
+							},
+							await listMediaDevices("audioinput"),
+						)
+					: undefined;
+			const webcam =
+				!edited.current.webcamDeviceId && result.webcamDeviceId
+					? resolveSavedMediaDevice(
+							{ deviceId: result.webcamDeviceId, label: result.webcamDeviceLabel },
+							await listMediaDevices("videoinput"),
+						)
+					: undefined;
+			if (!edited.current.microphoneEnabled)
+				setMicrophoneEnabledState(result.microphoneEnabled);
+			if (microphone && !edited.current.microphoneDeviceId) {
+				setMicrophoneDeviceId(microphone.deviceId);
+				rememberMicrophoneDevice(
+					microphone.deviceId,
+					microphone.deviceId ? result.microphoneDeviceLabel : undefined,
+				);
+				if (microphone.changed) {
+					void window.electronAPI.setRecordingPreferences({
+						microphoneDeviceId: microphone.deviceId,
+					});
 				}
-				if (!edited.current.systemAudioEnabled)
-					setSystemAudioEnabled(result.systemAudioEnabled);
-				if (!edited.current.webcamEnabled) setWebcamEnabled(result.webcamEnabled);
-				if (!edited.current.webcamDeviceId && result.webcamDeviceId) {
-					const resolved = resolveSavedMediaDevice(
-						{ deviceId: result.webcamDeviceId, label: result.webcamDeviceLabel },
-						await listMediaDevices("videoinput"),
-					);
-					if (!edited.current.webcamDeviceId) {
-						setWebcamDeviceId(resolved.deviceId);
-						if (resolved.changed) {
-							void window.electronAPI.setRecordingPreferences({
-								webcamDeviceId: resolved.deviceId,
-							});
-						}
-					}
+			}
+			if (!edited.current.systemAudioEnabled)
+				setSystemAudioEnabled(result.systemAudioEnabled);
+			if (!edited.current.webcamEnabled) setWebcamEnabled(result.webcamEnabled);
+			if (webcam && !edited.current.webcamDeviceId) {
+				setWebcamDeviceId(webcam.deviceId);
+				rememberWebcamDevice(
+					webcam.deviceId,
+					webcam.deviceId ? result.webcamDeviceLabel : undefined,
+				);
+				if (webcam.changed) {
+					void window.electronAPI.setRecordingPreferences({
+						webcamDeviceId: webcam.deviceId,
+					});
 				}
 			}
 		})();
-	}, []);
+	}, [rememberMicrophoneDevice, rememberWebcamDevice]);
 
 	const setMicrophoneEnabled = useCallback((enabled: boolean) => {
 		edited.current.microphoneEnabled = true;
@@ -180,17 +260,14 @@ export function useRecorderPreferences() {
 		[setMicrophoneEnabled],
 	);
 
-	const persistMicrophoneDeviceId = useCallback((deviceId: string | undefined) => {
-		edited.current.microphoneDeviceId = true;
-		setMicrophoneDeviceId(deviceId);
-		void (async () => {
-			const microphoneDeviceLabel = await readMediaDeviceLabel("audioinput", deviceId);
-			void window.electronAPI.setRecordingPreferences({
-				microphoneDeviceId: deviceId,
-				microphoneDeviceLabel,
-			});
-		})();
-	}, []);
+	const persistMicrophoneDeviceId = useCallback(
+		(deviceId: string | undefined) => {
+			edited.current.microphoneDeviceId = true;
+			setMicrophoneDeviceId(deviceId);
+			saveMicrophoneDevice(deviceId);
+		},
+		[saveMicrophoneDevice],
+	);
 
 	const persistSystemAudioEnabled = useCallback((enabled: boolean) => {
 		edited.current.systemAudioEnabled = true;
@@ -204,17 +281,14 @@ export function useRecorderPreferences() {
 		void window.electronAPI.setRecordingPreferences({ webcamEnabled: enabled });
 	}, []);
 
-	const persistWebcamDeviceId = useCallback((deviceId: string | undefined) => {
-		edited.current.webcamDeviceId = true;
-		setWebcamDeviceId(deviceId);
-		void (async () => {
-			const webcamDeviceLabel = await readMediaDeviceLabel("videoinput", deviceId);
-			void window.electronAPI.setRecordingPreferences({
-				webcamDeviceId: deviceId,
-				webcamDeviceLabel,
-			});
-		})();
-	}, []);
+	const persistWebcamDeviceId = useCallback(
+		(deviceId: string | undefined) => {
+			edited.current.webcamDeviceId = true;
+			setWebcamDeviceId(deviceId);
+			saveWebcamDevice(deviceId);
+		},
+		[saveWebcamDevice],
+	);
 	return {
 		isMacOS,
 		microphoneEnabled,

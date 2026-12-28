@@ -109,9 +109,10 @@ it("preserves immediate edits while restoring untouched fields from delayed pref
 	});
 	expect(savedPreferences.mock.calls).toEqual([
 		[{ microphoneEnabled: true }],
-		[{ webcamEnabled: false }],
-		// A device label is read from the browser, so that save lands after the toggles.
+		// The selection is saved in selection order; its label follows once the
+		// browser has been enumerated, and only when one is found.
 		[{ microphoneDeviceId: "chosen-mic", microphoneDeviceLabel: undefined }],
+		[{ webcamEnabled: false }],
 	]);
 	expect(savedCountdown).toHaveBeenCalledExactlyOnceWith(0);
 });
@@ -179,4 +180,76 @@ it("falls back to the default camera when the saved camera is gone", async () =>
 	await flush();
 	expect(hooks.render(useRecorderPreferences).webcamDeviceId).toBeUndefined();
 	expect(savedPreferences.mock.calls).toEqual([[{ webcamDeviceId: undefined }]]);
+});
+
+it("does not enable a device before its saved ID has been resolved", async () => {
+	let listDevices!: (devices: unknown[]) => void;
+	const pending = new Promise<unknown[]>((resolve) => {
+		listDevices = resolve;
+	});
+	vi.stubGlobal("navigator", { mediaDevices: { enumerateDevices: () => pending } });
+	hooks.render(useRecorderPreferences);
+	preferences({ ...stored, microphoneEnabled: true, microphoneDeviceLabel: "Headset" });
+	countdown({ success: true, delay: 0 });
+	await flush();
+	expect(hooks.render(useRecorderPreferences)).toMatchObject({
+		microphoneEnabled: false,
+		microphoneDeviceId: undefined,
+	});
+	listDevices([
+		{ kind: "audioinput", deviceId: "stored-mic", label: "Headset" },
+		{ kind: "videoinput", deviceId: "stored-camera", label: "Camera A" },
+	]);
+	await flush();
+	await flush();
+	expect(hooks.render(useRecorderPreferences)).toMatchObject({
+		microphoneEnabled: true,
+		microphoneDeviceId: "stored-mic",
+	});
+});
+
+it("keeps the newest selection when an older label lookup finishes last", async () => {
+	const pendingLabels: ((devices: unknown[]) => void)[] = [];
+	vi.stubGlobal("navigator", {
+		mediaDevices: {
+			enumerateDevices: () =>
+				new Promise<unknown[]>((resolve) => {
+					pendingLabels.push(resolve);
+				}),
+		},
+	});
+	const initial = hooks.render(useRecorderPreferences);
+	initial.persistWebcamDeviceId("camera-a");
+	initial.persistWebcamDeviceId(undefined);
+	pendingLabels[0]([{ kind: "videoinput", deviceId: "camera-a", label: "Camera A" }]);
+	await flush();
+	await flush();
+	expect(savedPreferences.mock.calls).toEqual([
+		[{ webcamDeviceId: "camera-a", webcamDeviceLabel: undefined }],
+		[{ webcamDeviceId: undefined, webcamDeviceLabel: undefined }],
+	]);
+});
+
+it("keeps a known label when the same device is saved and enumeration fails", async () => {
+	const enumerateDevices = vi
+		.fn()
+		.mockResolvedValueOnce([{ kind: "audioinput", deviceId: "stored-mic", label: "Headset" }])
+		.mockResolvedValueOnce([
+			{ kind: "videoinput", deviceId: "stored-camera", label: "Camera A" },
+		])
+		.mockRejectedValue(new Error("devices unavailable"));
+	vi.stubGlobal("navigator", { mediaDevices: { enumerateDevices } });
+	hooks.render(useRecorderPreferences);
+	preferences({ ...stored, microphoneDeviceLabel: "Headset", webcamDeviceLabel: "Camera A" });
+	countdown({ success: true, delay: 0 });
+	await flush();
+	await flush();
+	const current = hooks.render(useRecorderPreferences);
+	savedPreferences.mockClear();
+	current.persistWebcamDeviceId("stored-camera");
+	await flush();
+	await flush();
+	expect(savedPreferences.mock.calls).toEqual([
+		[{ webcamDeviceId: "stored-camera", webcamDeviceLabel: "Camera A" }],
+	]);
 });
