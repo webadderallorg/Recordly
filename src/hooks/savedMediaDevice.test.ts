@@ -13,55 +13,48 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("keeps a saved device that the browser still reports", () => {
 	const devices = [device("current-id", "USB Camera Pro"), device("other-id", "Other camera")];
-	expect(
-		resolveSavedMediaDevice({ deviceId: "current-id", label: "Stale label" }, devices),
-	).toEqual({ deviceId: "current-id", changed: false });
+	expect(resolveSavedMediaDevice({ deviceId: "current-id", label: "Stale label" }, devices)).toBe(
+		"current-id",
+	);
 });
 
 it("rematches a renamed device ID by label", () => {
 	const devices = [device("rotated-id", "USB Camera Pro"), device("other-id", "Other camera")];
 	expect(
 		resolveSavedMediaDevice({ deviceId: "saved-id", label: "USB Camera Pro" }, devices),
-	).toEqual({ deviceId: "rotated-id", changed: true });
+	).toBe("rotated-id");
 });
 
-it("falls back to the default device when the saved camera is gone", () => {
+it("uses the default device when the saved camera is not here", () => {
 	const devices = [device("other-id", "Other camera")];
 	expect(
 		resolveSavedMediaDevice({ deviceId: "saved-id", label: "Unplugged camera" }, devices),
-	).toEqual({ changed: true });
+	).toBeUndefined();
 });
 
-it("uses the default device without discarding a selection saved without a label", () => {
+it("uses the default device for a selection saved without a label", () => {
 	const devices = [device("other-id", "Other camera")];
-	expect(resolveSavedMediaDevice({ deviceId: "legacy-id" }, devices)).toEqual({
-		changed: false,
-	});
+	expect(resolveSavedMediaDevice({ deviceId: "legacy-id" }, devices)).toBeUndefined();
 });
 
-it("uses the default device without discarding an ambiguous selection", () => {
+it("uses the default device when a label matches more than one device", () => {
 	const devices = [device("first-id", "USB Camera"), device("second-id", "USB Camera")];
-	expect(resolveSavedMediaDevice({ deviceId: "saved-id", label: "USB Camera" }, devices)).toEqual(
-		{
-			changed: false,
-		},
-	);
+	expect(
+		resolveSavedMediaDevice({ deviceId: "saved-id", label: "USB Camera" }, devices),
+	).toBeUndefined();
 });
 
 it.each([
 	[[] as MediaDeviceInfo[]],
 	[[device("", "")]],
 ])("keeps the saved device while the device list is unreadable", (devices) => {
-	expect(resolveSavedMediaDevice({ deviceId: "saved-id", label: "Camera" }, devices)).toEqual({
-		deviceId: "saved-id",
-		changed: false,
-	});
+	expect(resolveSavedMediaDevice({ deviceId: "saved-id", label: "Camera" }, devices)).toBe(
+		"saved-id",
+	);
 });
 
 it.each([undefined, "default"])("treats %s as the system default", (deviceId) => {
-	expect(resolveSavedMediaDevice({ deviceId }, [device("current-id", "Camera")])).toEqual({
-		changed: false,
-	});
+	expect(resolveSavedMediaDevice({ deviceId }, [device("current-id", "Camera")])).toBeUndefined();
 });
 
 it("reads the label of the selected device", async () => {

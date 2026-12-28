@@ -160,11 +160,8 @@ it("restores a saved camera whose device ID changed, by its label", async () => 
 		microphoneDeviceId: "rotated-mic",
 		webcamDeviceId: "rotated-camera",
 	});
-	// The label is rewritten with the ID it now belongs to.
-	expect(savedPreferences.mock.calls).toEqual([
-		[{ microphoneDeviceId: "rotated-mic", microphoneDeviceLabel: "Headset" }],
-		[{ webcamDeviceId: "rotated-camera", webcamDeviceLabel: "USB Camera Pro" }],
-	]);
+	// Restoring picks what to open now and never rewrites the saved selection.
+	expect(savedPreferences).not.toHaveBeenCalled();
 });
 
 it("falls back to the default camera when the saved camera is gone", async () => {
@@ -180,10 +177,11 @@ it("falls back to the default camera when the saved camera is gone", async () =>
 	await flush();
 	await flush();
 	expect(hooks.render(useRecorderPreferences).webcamDeviceId).toBeUndefined();
-	expect(savedPreferences.mock.calls).toEqual([[{ webcamDeviceId: undefined }]]);
+	// A device that is only unplugged for this session keeps its saved selection.
+	expect(savedPreferences).not.toHaveBeenCalled();
 });
 
-it("does not enable a device before its saved ID has been resolved", async () => {
+it("publishes the saved selection before the browser can be enumerated", async () => {
 	let listDevices!: (devices: unknown[]) => void;
 	const pending = new Promise<unknown[]>((resolve) => {
 		listDevices = resolve;
@@ -193,20 +191,24 @@ it("does not enable a device before its saved ID has been resolved", async () =>
 	preferences({ ...stored, microphoneEnabled: true, microphoneDeviceLabel: "Headset" });
 	countdown({ success: true, delay: 0 });
 	await flush();
+	// A recording that starts now keeps the saved inputs rather than losing them.
 	expect(hooks.render(useRecorderPreferences)).toMatchObject({
-		microphoneEnabled: false,
-		microphoneDeviceId: undefined,
+		microphoneEnabled: true,
+		microphoneDeviceId: "stored-mic",
+		webcamEnabled: true,
+		webcamDeviceId: "stored-camera",
 	});
 	listDevices([
-		{ kind: "audioinput", deviceId: "stored-mic", label: "Headset" },
+		{ kind: "audioinput", deviceId: "rotated-mic", label: "Headset" },
 		{ kind: "videoinput", deviceId: "stored-camera", label: "Camera A" },
 	]);
 	await flush();
 	await flush();
 	expect(hooks.render(useRecorderPreferences)).toMatchObject({
-		microphoneEnabled: true,
-		microphoneDeviceId: "stored-mic",
+		microphoneDeviceId: "rotated-mic",
+		webcamDeviceId: "stored-camera",
 	});
+	expect(savedPreferences).not.toHaveBeenCalled();
 });
 
 it("keeps the newest selection when an older label lookup finishes last", async () => {

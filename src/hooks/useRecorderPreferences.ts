@@ -196,46 +196,46 @@ export function useRecorderPreferences() {
 		void (async () => {
 			const result = await window.electronAPI.getRecordingPreferences();
 			if (!result.success) return;
-			// Resolve both saved selections before publishing any of this state, so a
-			// device is never enabled while its own ID is still unresolved.
-			const microphone =
-				!edited.current.microphoneDeviceId && result.microphoneDeviceId
-					? resolveSavedMediaDevice(
-							{
-								deviceId: result.microphoneDeviceId,
-								label: result.microphoneDeviceLabel,
-							},
-							await listMediaDevices("audioinput"),
-						)
-					: undefined;
-			const webcam =
-				!edited.current.webcamDeviceId && result.webcamDeviceId
-					? resolveSavedMediaDevice(
-							{ deviceId: result.webcamDeviceId, label: result.webcamDeviceLabel },
-							await listMediaDevices("videoinput"),
-						)
-					: undefined;
+			// Publish the saved preferences as they are first, so a recording that
+			// starts before the browser can be enumerated still keeps the saved
+			// inputs rather than dropping them.
 			if (!edited.current.microphoneEnabled)
 				setMicrophoneEnabledState(result.microphoneEnabled);
-			if (microphone && !edited.current.microphoneDeviceId) {
-				const label = microphone.deviceId ? result.microphoneDeviceLabel : undefined;
-				setMicrophoneDeviceId(microphone.deviceId);
-				rememberMicrophoneDevice(microphone.deviceId, label);
-				// The label still describes this device, so it is rewritten with the
-				// new ID rather than left behind for whatever is selected next.
-				if (microphone.changed) writeMicrophoneDevice(microphone.deviceId, label);
+			if (!edited.current.microphoneDeviceId && result.microphoneDeviceId) {
+				setMicrophoneDeviceId(result.microphoneDeviceId);
+				rememberMicrophoneDevice(result.microphoneDeviceId, result.microphoneDeviceLabel);
 			}
 			if (!edited.current.systemAudioEnabled)
 				setSystemAudioEnabled(result.systemAudioEnabled);
 			if (!edited.current.webcamEnabled) setWebcamEnabled(result.webcamEnabled);
-			if (webcam && !edited.current.webcamDeviceId) {
-				const label = webcam.deviceId ? result.webcamDeviceLabel : undefined;
-				setWebcamDeviceId(webcam.deviceId);
-				rememberWebcamDevice(webcam.deviceId, label);
-				if (webcam.changed) writeWebcamDevice(webcam.deviceId, label);
+			if (!edited.current.webcamDeviceId && result.webcamDeviceId) {
+				setWebcamDeviceId(result.webcamDeviceId);
+				rememberWebcamDevice(result.webcamDeviceId, result.webcamDeviceLabel);
+			}
+			// Then correct an ID that this session reports differently, which only
+			// changes what is opened now and never what is saved.
+			if (!edited.current.microphoneDeviceId && result.microphoneDeviceId) {
+				const resolved = resolveSavedMediaDevice(
+					{ deviceId: result.microphoneDeviceId, label: result.microphoneDeviceLabel },
+					await listMediaDevices("audioinput"),
+				);
+				if (!edited.current.microphoneDeviceId && resolved !== result.microphoneDeviceId) {
+					setMicrophoneDeviceId(resolved);
+					rememberMicrophoneDevice(resolved, resolved && result.microphoneDeviceLabel);
+				}
+			}
+			if (!edited.current.webcamDeviceId && result.webcamDeviceId) {
+				const resolved = resolveSavedMediaDevice(
+					{ deviceId: result.webcamDeviceId, label: result.webcamDeviceLabel },
+					await listMediaDevices("videoinput"),
+				);
+				if (!edited.current.webcamDeviceId && resolved !== result.webcamDeviceId) {
+					setWebcamDeviceId(resolved);
+					rememberWebcamDevice(resolved, resolved && result.webcamDeviceLabel);
+				}
 			}
 		})();
-	}, [rememberMicrophoneDevice, rememberWebcamDevice, writeMicrophoneDevice, writeWebcamDevice]);
+	}, [rememberMicrophoneDevice, rememberWebcamDevice]);
 
 	const setMicrophoneEnabled = useCallback((enabled: boolean) => {
 		edited.current.microphoneEnabled = true;

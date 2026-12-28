@@ -5,46 +5,29 @@ export interface SavedMediaDevice {
 	label?: string;
 }
 
-export interface ResolvedMediaDevice {
-	deviceId?: string;
-	/** True when the saved selection no longer matches and has to be rewritten. */
-	changed: boolean;
-}
-
 /**
  * Device IDs are hashed per origin and per session, so a saved ID can stop
  * matching the camera or microphone it was saved for. The stored label
- * identifies the same device again; an unknown device falls back to the system
- * default instead of failing the `deviceId` constraint.
+ * identifies the same device again; a device this session cannot identify uses
+ * the system default rather than failing the `deviceId` constraint.
+ *
+ * This only chooses what to open now. The saved selection is never rewritten
+ * from here, because an absent device cannot be told apart from one that is
+ * unplugged for this session alone.
  */
 export function resolveSavedMediaDevice(
 	saved: SavedMediaDevice,
 	devices: MediaDeviceInfo[],
-): ResolvedMediaDevice {
-	if (!saved.deviceId || saved.deviceId === "default") return { changed: false };
-	if (devices.some((device) => device.deviceId === saved.deviceId)) {
-		return { deviceId: saved.deviceId, changed: false };
-	}
+): string | undefined {
+	if (!saved.deviceId || saved.deviceId === "default") return undefined;
+	if (devices.some((device) => device.deviceId === saved.deviceId)) return saved.deviceId;
 	// Without permission the list is empty or anonymous, which proves nothing
 	// about the saved device. Keep the selection and let the caller retry.
-	if (!devices.length || devices.some((device) => !device.deviceId)) {
-		return { deviceId: saved.deviceId, changed: false };
-	}
-	if (saved.label) {
-		const matches = devices.filter((device) => device.label === saved.label);
-		if (matches.length === 1) return { deviceId: matches[0].deviceId, changed: true };
-		// Several devices answer to the label, which makes the saved device
-		// ambiguous rather than absent. Use the default for this session, but keep
-		// the selection for a session that can tell the devices apart again.
-		if (matches.length > 1) return { changed: false };
-		// The label was saved with the device, so no match confirms it is gone.
-		return { changed: true };
-	}
-	// A selection saved before labels were stored cannot be identified, and a
-	// stale ID is indistinguishable from a device that was removed. Use the
-	// default for now, but leave the selection on disk so a session that can
-	// match the ID again still restores it.
-	return { changed: false };
+	if (!devices.length || devices.some((device) => !device.deviceId)) return saved.deviceId;
+	// One device answering to the saved label is the same device under a new ID.
+	// Several are ambiguous, and none means it is not here for this session.
+	const matches = saved.label ? devices.filter((device) => device.label === saved.label) : [];
+	return matches.length === 1 ? matches[0].deviceId : undefined;
 }
 
 export async function listMediaDevices(kind: SavedMediaDeviceKind): Promise<MediaDeviceInfo[]> {
