@@ -382,6 +382,8 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		) => Promise<void>,
 	): Promise<void> {
 		let normalizer: LoudnessNormalizer | null = null;
+		const prefixes: Float32Array[][] = [];
+
 		let progressStart = 0.3;
 		if (this.loudnessTargetLufs !== null) {
 			const meter = new LoudnessMeter(OFFLINE_AUDIO_SAMPLE_RATE, prepared.numChannels);
@@ -390,8 +392,19 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 				totalOutputSec,
 				0.3,
 				0.6,
-				async (rendered) => {
-					meter.addPlanar(getChannels(rendered));
+				async (rendered, _offset, index) => {
+					softLimitOfflineMixPeaksInPlace(rendered);
+					const channels = getChannels(rendered);
+					meter.addPlanar(channels);
+					// The measurement pass already renders the next chunk. Save a few milliseconds
+					// so the limiter can see peaks across cuts before emitting the previous chunk.
+					if (index > 0)
+						prefixes[index] = channels.map((channel) =>
+							channel.slice(
+								0,
+								LoudnessNormalizer.lookaheadFrames(OFFLINE_AUDIO_SAMPLE_RATE),
+							),
+						);
 				},
 			);
 			if (this.cancelled) return;
@@ -415,7 +428,9 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 			progressStart,
 			1,
 			async (rendered, outputOffsetSec, chunkIndex) => {
-				normalizer?.processInPlace(getChannels(rendered));
+				if (normalizer || this.loudnessTargetLufs === null)
+					softLimitOfflineMixPeaksInPlace(rendered);
+				normalizer?.processInPlace(getChannels(rendered), prefixes[chunkIndex + 1]);
 				await onChunk(rendered, outputOffsetSec, chunkIndex);
 			},
 		);
@@ -439,8 +454,6 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 			const chunkSec = Math.min(OFFLINE_CHUNK_DURATION_SEC, totalOutputSec - outputOffsetSec);
 			const rendered = await this.renderTimelineChunk(prepared, outputOffsetSec, chunkSec);
 			if (this.cancelled) break;
-			softLimitOfflineMixPeaksInPlace(rendered);
-
 			await onChunk(rendered, outputOffsetSec, i);
 
 			outputOffsetSec += chunkSec;

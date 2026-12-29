@@ -256,6 +256,14 @@ function buildTruePeakKernels(): Float64Array[] {
 }
 
 const TRUE_PEAK_KERNELS = buildTruePeakKernels();
+const MAX_KERNEL_GAIN = Math.max(
+	...TRUE_PEAK_KERNELS.map((kernel) =>
+		kernel.reduce((sum, coefficient) => sum + Math.abs(coefficient), 0),
+	),
+);
+// A gap can attenuate every sample in its kernel, including the opposite end.
+const PEAK_CONTEXT_FRAMES = 2 * TRUE_PEAK_HALF_TAPS - 1;
+const DEFAULT_LOOKAHEAD_MS = 5;
 
 /**
  * Largest reconstructed magnitude between samples `frame` and `frame + 1`
@@ -287,12 +295,18 @@ export class LoudnessNormalizer {
 	private readonly attackStep: number;
 	private readonly releaseCoefficient: number;
 	private envelope = 1;
+	private history: Float32Array[] = [];
+
+	/** Save just the next chunk's attack window and reconstruction support during measurement. */
+	static lookaheadFrames(sampleRate: number, lookaheadMs = DEFAULT_LOOKAHEAD_MS): number {
+		return Math.max(1, Math.round((sampleRate * lookaheadMs) / 1000)) + PEAK_CONTEXT_FRAMES;
+	}
 
 	constructor(
 		sampleRate: number,
 		private readonly gain: number,
 		ceilingDb = LOUDNESS_TRUE_PEAK_CEILING_DBTP,
-		lookaheadMs = 5,
+		lookaheadMs = DEFAULT_LOOKAHEAD_MS,
 		releaseMs = 80,
 	) {
 		this.ceiling = dbToLinear(ceilingDb);
@@ -300,21 +314,37 @@ export class LoudnessNormalizer {
 		this.releaseCoefficient = 1 - Math.exp(-1 / Math.max(1, (sampleRate * releaseMs) / 1000));
 	}
 
-	processInPlace(channels: Float32Array[]): void {
+	processInPlace(channels: Float32Array[], next: Float32Array[] = []): void {
 		const frameCount = channels[0]?.length ?? 0;
 		if (frameCount === 0) return;
 		const { ceiling, gain } = this;
-		const required = new Float32Array(frameCount).fill(1);
-		// Inter-sample peaks only matter near the ceiling; the oversampled check
-		// runs only where a neighbouring sample is already within 6 dB of it.
-		const interpolationThreshold = ceiling * 0.5;
+		const past = this.history[0]?.length ?? 0;
+		const length = past + frameCount + (next[0]?.length ?? 0);
+		const required = new Float32Array(length).fill(1);
+		// The absolute coefficient sum bounds every phase only when *all* taps are quiet.
+		const threshold = ceiling / MAX_KERNEL_GAIN;
 
-		for (const data of channels) {
-			for (let frame = 0; frame < frameCount; frame += 1) {
+		for (const [index, channel] of channels.entries()) {
+			const data = length === frameCount ? channel : new Float32Array(length);
+			if (data !== channel) {
+				if (past) data.set(this.history[index]);
+				data.set(channel, past);
+				if (next[index]) data.set(next[index], past + frameCount);
+			}
+			this.history[index] = data.slice(
+				Math.max(0, past + frameCount - PEAK_CONTEXT_FRAMES),
+				past + frameCount,
+			);
+			let scanned = 0;
+			let lastLoud = -TRUE_PEAK_HALF_TAPS;
+			for (let frame = 0; frame < length; frame += 1) {
 				const current = Math.abs(data[frame] * gain);
-				const next = frame + 1 < frameCount ? Math.abs(data[frame + 1] * gain) : 0;
+				while (scanned < length && scanned <= frame + TRUE_PEAK_HALF_TAPS) {
+					if (Math.abs(data[scanned] * gain) > threshold) lastLoud = scanned;
+					scanned += 1;
+				}
 				let gap = 0;
-				if (frame + 1 < frameCount && Math.max(current, next) > interpolationThreshold) {
+				if (frame + 1 < length && lastLoud > frame - TRUE_PEAK_HALF_TAPS) {
 					gap = interSamplePeak(data, frame) * Math.abs(gain);
 				}
 				const peak = Number.isFinite(current) ? current : 0;
@@ -324,7 +354,7 @@ export class LoudnessNormalizer {
 					// interpolator, so all of them get at least this reduction.
 					const ratio = ceiling / gap;
 					const first = Math.max(0, frame - TRUE_PEAK_HALF_TAPS + 1);
-					const last = Math.min(frameCount - 1, frame + TRUE_PEAK_HALF_TAPS);
+					const last = Math.min(length - 1, frame + TRUE_PEAK_HALF_TAPS);
 					for (let index = first; index <= last; index += 1) {
 						if (ratio < required[index]) required[index] = ratio;
 					}
@@ -334,7 +364,7 @@ export class LoudnessNormalizer {
 
 		// Backward pass: start reducing gain up to one look-ahead window early.
 		let ramp = 1;
-		for (let frame = frameCount - 1; frame >= 0; frame -= 1) {
+		for (let frame = length - 1; frame >= past; frame -= 1) {
 			ramp = Math.min(required[frame], ramp + this.attackStep);
 			required[frame] = ramp;
 		}
@@ -342,7 +372,7 @@ export class LoudnessNormalizer {
 		let envelope = this.envelope;
 		for (let frame = 0; frame < frameCount; frame += 1) {
 			envelope = Math.min(
-				required[frame],
+				required[past + frame],
 				envelope + (1 - envelope) * this.releaseCoefficient,
 			);
 			const frameGain = gain * envelope;

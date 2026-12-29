@@ -626,6 +626,40 @@ describe("AudioProcessor offline render preparation", () => {
 });
 
 describe("AudioProcessor loudness normalization", () => {
+	it("preserves a hot mix too short for loudness measurement", async () => {
+		const processor = new AudioProcessor() as unknown as OfflineRenderTestHarness;
+		processor.setLoudnessTarget(-14);
+		const input = new Float32Array(14400).fill(0.99);
+		vi.stubGlobal(
+			"OfflineAudioContext",
+			class {
+				async startRendering() {
+					return fakeAudioBuffer([input.slice()]);
+				}
+			},
+		);
+		try {
+			const output: Float32Array[] = [];
+			await processor.renderChunked(
+				{
+					mainBufferEntry: null,
+					companionEntries: [],
+					regionEntries: [],
+					mutedSourceOutputRangesSec: [],
+					slices: [],
+					outputDurationMs: 300,
+					numChannels: 1,
+				},
+				0.3,
+				async (buffer) => {
+					output.push(buffer.getChannelData(0));
+				},
+			);
+			expect(output).toEqual([input]);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
 	it("measures the full mix first, then renders it at the target loudness", async () => {
 		const processor = new AudioProcessor() as unknown as OfflineRenderTestHarness;
 		processor.setLoudnessTarget(-14);

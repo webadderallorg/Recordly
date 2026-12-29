@@ -132,6 +132,33 @@ describe("computeLoudnessGainDb", () => {
 });
 
 describe("LoudnessNormalizer", () => {
+	it("limits peaks spanning a chunk boundary exactly as in a continuous render", () => {
+		const audio = new Float32Array(1200).fill(0.01);
+		audio[599] = audio[600] = 0.45;
+		const continuous = audio.slice();
+		const gain = dbToLinear(10);
+		new LoudnessNormalizer(SAMPLE_RATE, gain).processInPlace([continuous]);
+		const normalizer = new LoudnessNormalizer(SAMPLE_RATE, gain);
+		const second = audio.subarray(600);
+		normalizer.processInPlace(
+			[audio.subarray(0, 600)],
+			[second.slice(0, LoudnessNormalizer.lookaheadFrames(SAMPLE_RATE))],
+		);
+		normalizer.processInPlace([second]);
+		expect(audio).toEqual(continuous);
+		expect(interSamplePeak(audio, 599)).toBeLessThanOrEqual(dbToLinear(-1) + 1e-6);
+	});
+	it.each([0.499, 0.4])("checks full-kernel peaks even at %s of the ceiling", (fraction) => {
+		const signal = new Float32Array(256);
+		const ceiling = dbToLinear(-1);
+		const level = ceiling * fraction;
+		// Alternate signs away from the two center samples, matching a half-phase sinc.
+		for (let i = 0; i < 12; i++)
+			signal[127 - i] = signal[128 + i] = ((i % 2 === 0 ? 1 : -1) * level) / 10;
+		new LoudnessNormalizer(SAMPLE_RATE, 10).processInPlace([signal]);
+		expect(interSamplePeak(signal, 127)).toBeLessThanOrEqual(ceiling + 1e-6);
+		if (fraction === 0.4) expect(signal[127]).toBeCloseTo(level, 6);
+	});
 	it("applies plain gain when peaks stay under the ceiling", () => {
 		const tone = sine(1000, -30, 1);
 		const left = tone.slice();
