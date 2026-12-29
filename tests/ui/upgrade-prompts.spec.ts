@@ -116,7 +116,7 @@ async function openShareUpgrade(page: Page, heading = "Get Cloud to share") {
 	const publish = await openShareLink(page);
 	await expect(
 		publish.getByText(
-			/Delete recordings from Shared until you’re below your cloud recording limit/,
+			/Delete recordings from Shared until you have fewer than 5 cloud recordings/,
 		),
 	).toBeVisible();
 	await publish.getByRole("button", { name: "Upgrade", exact: true }).click();

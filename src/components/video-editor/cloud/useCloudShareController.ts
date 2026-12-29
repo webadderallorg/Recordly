@@ -15,12 +15,7 @@ import {
 	saveProjectShareLink,
 	subscribeDeletedProjectShareLinks,
 } from "./projectShareLinks";
-import {
-	checkShareCapacity,
-	notifyShareCapacityChanged,
-	RECORDING_LIMIT_MESSAGE,
-	STORAGE_FULL_MESSAGE,
-} from "./shareCapacity";
+import { capacityMessage, checkShareCapacity, notifyShareCapacityChanged } from "./shareCapacity";
 import { useCloudShareCapacity } from "./useCloudShareCapacity";
 export function useCloudShareController(props: Props) {
 	const {
@@ -209,7 +204,7 @@ export function useCloudShareController(props: Props) {
 		currentCapacityIdentity,
 		verifiedCapacity,
 		canUpgrade,
-		recordingLimitReached,
+		reachedRecordingLimit,
 		signInRequired,
 		sessionRecovery,
 		recoverSession,
@@ -325,11 +320,7 @@ export function useCloudShareController(props: Props) {
 				return;
 			}
 			if (!capacity.available)
-				throw new Error(
-					capacity.recordingLimitReached
-						? t("editor.cloud.recordingLimit", RECORDING_LIMIT_MESSAGE)
-						: t("editor.cloud.storageFull", STORAGE_FULL_MESSAGE),
-				);
+				throw new Error(capacityMessage(t, capacity.reachedRecordingLimit));
 			const nextUploadId = crypto.randomUUID();
 			setUploadId(nextUploadId);
 			activeUploadId.current = nextUploadId;
@@ -486,7 +477,7 @@ export function useCloudShareController(props: Props) {
 		currentCapacityIdentity,
 		capacityError,
 		verifiedCapacity,
-		recordingLimitReached,
+		reachedRecordingLimit,
 		offerUpgrade: canUpgrade ? upgrade.current : undefined,
 		sessionRecovery,
 		handleOpenChange,
