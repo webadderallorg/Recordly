@@ -97,37 +97,38 @@ it("redraws paused seeks after in-flight segmentation and refreshes immediately 
 	}
 });
 
+const pausedVideo = () =>
+	Object.assign(new EventTarget(), {
+		currentTime: 1,
+		readyState: 2,
+		paused: true,
+		requestVideoFrameCallback: () => 1,
+	}) as unknown as HTMLVideoElement;
+const previewCanvas = () =>
+	({
+		width: 320,
+		height: 180,
+		getContext: () => ({ clearRect: vi.fn(), drawImage: vi.fn() }),
+	}) as unknown as HTMLCanvasElement;
+
 it("keeps a paused preview's in-flight blur while another preview scrubs the same source", async () => {
-	const video = () =>
-		Object.assign(new EventTarget(), {
-			currentTime: 1,
-			readyState: 2,
-			paused: true,
-			requestVideoFrameCallback: () => 1,
-		}) as unknown as HTMLVideoElement;
-	const canvas = () =>
-		({
-			width: 320,
-			height: 180,
-			getContext: () => ({ clearRect: vi.fn(), drawImage: vi.fn() }),
-		}) as unknown as HTMLCanvasElement;
 	const first = Promise.withResolvers<unknown[]>();
 	const segmentPeople = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue([]);
 	const loader = vi.fn(async () => ({
 		segmenter: { segmentPeople, dispose: vi.fn() },
 		drawBokehEffect: vi.fn(async () => {}),
 	}));
-	const engine = new blur.WebcamBackgroundBlurEngine({ loader, canvasFactory: canvas });
+	const engine = new blur.WebcamBackgroundBlurEngine({ loader, canvasFactory: previewCanvas });
 	const shared = vi.spyOn(blur, "getSharedWebcamBackgroundBlurEngine").mockReturnValue(engine);
 	vi.stubGlobal("HTMLMediaElement", { HAVE_CURRENT_DATA: 2 });
 	const paused = vi.fn();
 	const other = vi.fn();
-	const scrubbing = video();
-	const stop = startBlurPreview(video(), canvas(), 12, "same", paused);
+	const scrubbing = pausedVideo();
+	const stop = startBlurPreview(pausedVideo(), previewCanvas(), 12, "same", paused);
 	let stopOther: (() => void) | undefined;
 	try {
 		await vi.waitFor(() => expect(segmentPeople).toHaveBeenCalledOnce());
-		stopOther = startBlurPreview(scrubbing, canvas(), 12, "same", other);
+		stopOther = startBlurPreview(scrubbing, previewCanvas(), 12, "same", other);
 		for (const time of [2, 3, 1.02]) {
 			scrubbing.currentTime = time;
 			scrubbing.dispatchEvent(new Event("seeked"));
@@ -142,6 +143,41 @@ it("keeps a paused preview's in-flight blur while another preview scrubs the sam
 	} finally {
 		stopOther?.();
 		stop();
+		engine.dispose();
+		shared.mockRestore();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("keeps a shared load failure visible until retry refreshes both paused previews", async () => {
+	const loader = vi
+		.fn(async () => ({
+			segmenter: { segmentPeople: vi.fn(async () => []), dispose: vi.fn() },
+			drawBokehEffect: vi.fn(async () => {}),
+		}))
+		.mockRejectedValueOnce(new Error("model unavailable"));
+	const engine = new blur.WebcamBackgroundBlurEngine({ loader, canvasFactory: previewCanvas });
+	const shared = vi.spyOn(blur, "getSharedWebcamBackgroundBlurEngine").mockReturnValue(engine);
+	vi.stubGlobal("HTMLMediaElement", { HAVE_CURRENT_DATA: 2 });
+	const previews = [vi.fn(), vi.fn()];
+	const stops = previews.map((publish, i) =>
+		startBlurPreview(pausedVideo(), previewCanvas(), 12, String(i), publish),
+	);
+	try {
+		await vi.waitFor(() => expect(previews[1]).toHaveBeenCalled());
+		expect(loader).toHaveBeenCalledOnce();
+		expect(engine.getSnapshot().status).toBe("error");
+		for (const publish of previews) expect(publish).toHaveBeenCalledExactlyOnceWith(null);
+
+		engine.retry();
+		await vi.waitFor(() => {
+			for (const publish of previews)
+				expect(publish).toHaveBeenLastCalledWith(expect.anything());
+		});
+		expect(loader).toHaveBeenCalledTimes(2);
+		expect(engine.getSnapshot().status).toBe("ready");
+	} finally {
+		for (const stop of stops) stop();
 		engine.dispose();
 		shared.mockRestore();
 		vi.unstubAllGlobals();

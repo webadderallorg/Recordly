@@ -175,7 +175,9 @@ export class WebcamBackgroundBlurEngine {
 			this.disposed || requestGeneration !== this.generation || options.signal?.aborted;
 		// Check the cache inside the queue. Another preview can be drawing into the shared output.
 		const work = this.enqueue(async () => {
-			if (stale()) return null;
+			// An earlier preview may have failed since enqueue. Only retry() should
+			// clear that failure and refresh all paused previews together.
+			if (stale() || this.snapshot.status === "error") return null;
 			if (
 				options.frameKey !== undefined &&
 				options.frameKey === this.lastFrameKey &&
