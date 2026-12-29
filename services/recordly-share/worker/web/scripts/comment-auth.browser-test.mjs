@@ -232,10 +232,10 @@ try {
 	await page.getByRole("button", { name: "Sign in or create account" }).click();
 	await expect(dialog).toBeVisible();
 	await page.setViewportSize({ width: 1280, height: 900 });
-	await page.getByRole("button", { name: "Or use password to sign in" }).click();
-	await page.getByLabel("Email", { exact: true }).fill(user.email);
-	await page.getByLabel("Password", { exact: true }).fill("fixture-password");
-	await page.getByRole("button", { name: "Sign in with password", exact: true }).click();
+	await dialog.getByRole("button", { name: "Use password", exact: true }).click();
+	await dialog.getByLabel("Email", { exact: true }).fill(user.email);
+	await dialog.getByLabel("Password", { exact: true }).fill("fixture-password");
+	await dialog.getByRole("button", { name: "Sign in with password", exact: true }).click();
 	await expect(dialog).toBeHidden();
 	await expect(page.getByText("Choose a display name before commenting.")).toBeVisible();
 	await expect(page.getByLabel("Comment", { exact: true })).toBeHidden();

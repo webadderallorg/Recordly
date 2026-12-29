@@ -58,6 +58,7 @@ test("Home shows compact timeline and source durations beneath the project name"
 		const thumbnail = home.getByRole("button", { name, exact: true });
 		const details = thumbnail.locator("..").locator("[data-project-details]");
 		const badge = details.locator("[data-thumbnail-duration]");
+		await thumbnail.hover();
 		await expect(details).toHaveCSS("opacity", "1");
 		await expect(badge).toHaveText(duration);
 		const title = home.getByRole("button", { name: `Open ${name}`, exact: true });
@@ -374,7 +375,7 @@ test("generated thumbnails survive scrolling and filtering without another rende
 	});
 	await expect(image).toBeVisible();
 	await expect(image).toHaveAttribute("src", source!);
-	const search = home.getByPlaceholder("Search projects…");
+	const search = home.getByRole("textbox", { name: "Search projects", exact: true });
 	await search.fill("Scroll project 31");
 	await expect(first).toHaveCount(0);
 	await search.clear();

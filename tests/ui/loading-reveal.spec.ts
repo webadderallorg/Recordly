@@ -1,8 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { productionTest as prod } from "./production";
 
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
-	test(`editor reveals loaded content with ${reducedMotion} motion`, async ({ page }) => {
+	test(`editor shows loaded content immediately with ${reducedMotion} motion`, async ({
+		page,
+	}) => {
 		await page.emulateMedia({ reducedMotion });
 		await installDesktopBridge(page);
 		await installDesktopBridgeOverrides(page, () => {
@@ -21,42 +24,34 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
 		await expect(
 			page.getByRole("status", { name: "Loading editor", exact: true }),
 		).toBeVisible();
-		// Pause the reveal at its midpoint to verify both layers, without relying on wall-clock timing.
-		await page.evaluate(() => {
-			const observer = new MutationObserver(() => {
-				const reveal = document.querySelector(
-					".loading-transition > .loading-content-enter",
-				);
-				if (!reveal) return;
-				const animation = reveal.getAnimations()[0];
-				if (animation) {
-					animation.pause();
-					animation.currentTime = 90;
-					document.documentElement.dataset.revealOpacity =
-						getComputedStyle(reveal).opacity;
-				} else {
-					document.documentElement.dataset.revealOpacity =
-						getComputedStyle(reveal).opacity;
-				}
-				const placeholder = document.querySelector(
-					".loading-placeholder[data-retiring=true]",
-				);
-				document.documentElement.dataset.retiringHidden = String(
-					placeholder?.getAttribute("aria-hidden") === "true" &&
-						placeholder.hasAttribute("inert"),
-				);
-				observer.disconnect();
-			});
-			observer.observe(document.getElementById("root")!, { subtree: true, childList: true });
-			window.dispatchEvent(new Event("test-release-loading"));
+		// A video opens without a crossfade. Check the first loaded commit before a
+		// delayed placeholder cleanup could hide a regression.
+		const transition = page.locator(".loading-transition");
+		await expect(transition).toHaveAttribute("data-loading", "true");
+		const handoff = await transition.evaluate(
+			(root) =>
+				new Promise((resolve) => {
+					const observer = new MutationObserver(() => {
+						if (root.getAttribute("data-loading") !== "false") return;
+						observer.disconnect();
+						const content = root.firstElementChild;
+						resolve({
+							hasPlaceholder: Boolean(root.querySelector(".loading-placeholder")),
+							opacity: content && getComputedStyle(content).opacity,
+							inert: content?.hasAttribute("inert"),
+							animated: content?.classList.contains("loading-content-enter"),
+						});
+					});
+					observer.observe(root, { attributeFilter: ["data-loading"] });
+					window.dispatchEvent(new Event("test-release-loading"));
+				}),
+		);
+		expect(handoff).toEqual({
+			hasPlaceholder: false,
+			opacity: "1",
+			inert: false,
+			animated: false,
 		});
-		await expect(page.locator("html")).toHaveAttribute("data-retiring-hidden", "true");
-		const opacity = Number(await page.locator("html").getAttribute("data-reveal-opacity"));
-		if (reducedMotion === "reduce") expect(opacity).toBe(1);
-		else {
-			expect(opacity).toBeGreaterThan(0);
-			expect(opacity).toBeLessThan(1);
-		}
 		await expect(page.locator(".loading-placeholder")).toHaveCount(0);
 		await expect(page.locator(".editor-inspector")).toBeVisible();
 		await expect(page.getByRole("status", { name: "Loading editor", exact: true })).toHaveCount(
@@ -66,9 +61,8 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
 }
 
 for (const width of [1440, 1060, 800]) {
-	test(`Home bootstrap, React skeleton and loaded frame align at ${width}px`, async ({
-		page,
-	}) => {
+	const title = `Home bootstrap, React skeleton and loaded frame align at ${width}px`;
+	prod(title, async ({ page }) => {
 		await page.setViewportSize({ width, height: 900 });
 		await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
 		await installDesktopBridgeOverrides(page, () => {
@@ -150,7 +144,10 @@ for (const width of [1440, 1060, 800]) {
 		await expect(pendingCards).toHaveCount(4);
 		const pendingFirstCard = await pendingCards.first().boundingBox();
 		const pendingLastCard = await pendingCards.last().boundingBox();
-		const account = dashboard.getByRole("button", { name: "Recordly account", exact: true });
+		const account = dashboard.getByRole("button", {
+			name: "Recordly account",
+			exact: true,
+		});
 		const upgrade = dashboard.getByRole("button", { name: "Upgrade", exact: true });
 		await expect(account).toBeVisible();
 		await expect(upgrade).toBeVisible();
