@@ -28,7 +28,9 @@ for (const signedIn of [false, true]) {
 		await page.goto("/?windowType=onboarding&onboardingPreview=1");
 		await page.getByRole("button", { name: "Skip onboarding", exact: true }).click();
 		await expect(page.getByRole("group", { name: "Recording setup", exact: true })).toBeVisible(
-			{ timeout: 15000 },
+			{
+				timeout: 15000,
+			},
 		);
 		// Run startup timers before asserting that preview never opens permissions.
 		await page.clock.runFor(1000);

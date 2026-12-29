@@ -26,7 +26,7 @@ export function ProjectFolderChips({
 				measurement.current.children,
 				(node) => node.getBoundingClientRect().width,
 			);
-			const available = host.current.clientWidth;
+			const available = host.current.getBoundingClientRect().width;
 			let count = folders.length;
 			while (count > 1) {
 				const used =
@@ -77,25 +77,28 @@ export function ProjectFolderChips({
 		<div
 			ref={host}
 			aria-label={uiText("ui.foldersFor", undefined, { name: name })}
-			className="relative flex min-w-0 flex-1 items-center gap-1.5"
+			className="grid min-w-0 flex-1"
 		>
-			{folders.slice(0, visible).map((folder) => chip(folder))}
-			{hidden.length > 0 && (
-				<span
-					className="shrink-0 text-[11px] text-muted-foreground"
-					aria-label={uiText("ui.moreFolders", undefined, {
-						count: hidden.length,
-						names: hidden.map((folder) => folder.name).join(", "),
-					})}
-					title={hidden.map((folder) => folder.name).join(", ")}
-				>
-					+{hidden.length}
-				</span>
-			)}
+			<div className="col-start-1 row-start-1 flex min-w-0 items-center justify-end gap-1.5">
+				{folders.slice(0, visible).map((folder) => chip(folder))}
+				{hidden.length > 0 && (
+					<span
+						className="shrink-0 text-[11px] text-muted-foreground"
+						aria-label={uiText("ui.moreFolders", undefined, {
+							count: hidden.length,
+							names: hidden.map((folder) => folder.name).join(", "),
+						})}
+						title={hidden.map((folder) => folder.name).join(", ")}
+					>
+						+{hidden.length}
+					</span>
+				)}
+			</div>
+			{/* Keep the natural width independent of the currently visible chips. */}
 			<div
 				aria-hidden="true"
 				inert
-				className="pointer-events-none invisible absolute left-0 top-0 h-0 w-0 overflow-hidden"
+				className="pointer-events-none invisible col-start-1 row-start-1 h-0 overflow-hidden"
 			>
 				<div ref={measurement} className="flex w-max gap-1.5">
 					{folders.map((folder) => chip(folder, true))}

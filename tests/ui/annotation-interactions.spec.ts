@@ -4,20 +4,19 @@ import { installDesktopBridge } from "./bridge";
 test.beforeEach(async ({ page }) => {
 	await installDesktopBridge(page, "filmstrip.mp4");
 	await page.goto("/?windowType=editor");
-	await expect(
-		page
-			.getByRole("toolbar", { name: "Annotation tools" })
-			.getByRole("button", { name: "Text", exact: true }),
-	).toBeEnabled({ timeout: 20000 });
 	await expect(page.locator("[data-preview-overlay]")).toBeVisible({ timeout: 20000 });
 });
 
 async function add(page: Page, tool = "Text") {
-	await page
-		.getByRole("toolbar", { name: "Annotation tools" })
-		.getByRole("button", { name: tool, exact: true })
-		.click();
-	const item = page.locator("[data-annotation-id]").last();
+	await page.getByRole("button", { name: "Add", exact: true }).click();
+	await page.getByRole("menuitem", { name: "Annotation", exact: true }).click();
+	if (tool !== "Text") {
+		await page
+			.getByRole("grid", { name: "Annotation type" })
+			.getByRole("row", { name: tool, exact: true })
+			.click();
+	}
+	const item = page.locator("[data-annotation-id]");
 	await expect(item).toBeVisible();
 	return item;
 }
@@ -192,6 +191,9 @@ test("font-size panel scales the authored box around its top center and undoes o
 		.getByRole("button", { name: "32 Select option", exact: true })
 		.click();
 	await page.getByRole("option", { name: /^64(?:px)?$/ }).click();
+	// Move off the timeline beneath the dismissed menu to stop hover scrubbing.
+	await page.mouse.move(0, 0);
+	await expect(item).toBeVisible();
 	await expect
 		.poll(async () => (await item.boundingBox())!.width)
 		.toBeGreaterThan(before.width * 1.9);

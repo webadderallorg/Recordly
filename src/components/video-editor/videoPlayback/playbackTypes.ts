@@ -1,5 +1,6 @@
 import { Application, Container, Sprite } from "pixi.js";
 import type React from "react";
+import type { CursorPerButtonClickEffects } from "@/components/video-editor/types";
 import type { CursorIdleHideSettings } from "@/components/video-editor/videoPlayback/cursorIdleVisibility";
 import { type AspectRatio } from "@/utils/aspectRatioUtils";
 import { type CaptionEditTarget } from "../captionEditing";
@@ -57,6 +58,8 @@ export interface VideoPlaybackProps {
 	autoPlay?: boolean;
 	clipRegions: ClipRegion[];
 	videoPath: string;
+	/** Source pixels when videoPath points to a lower-resolution preview. */
+	originalVideoDimensions?: { width: number; height: number };
 	onDurationChange: (duration: number) => void;
 	onPreviewReadyChange?: (ready: boolean) => void;
 	onTimeUpdate: (time: number) => void;
@@ -86,6 +89,7 @@ export interface VideoPlaybackProps {
 	cropRegion?: import("../types").CropRegion;
 	webcam?: WebcamOverlaySettings;
 	webcamVideoPath?: string | null;
+	onWebcamSourceError?: () => void;
 	aspectRatio: AspectRatio;
 	annotationRegions?: AnnotationRegion[];
 	autoCaptions?: CaptionCue[];
@@ -94,6 +98,11 @@ export interface VideoPlaybackProps {
 	selectedAnnotationId?: string | null;
 	onSelectAnnotation?: (id: string | null) => void;
 	onAnnotationPositionChange?: (id: string, position: { x: number; y: number }) => void;
+	onAnnotationBoundsChange?: (
+		id: string,
+		bounds: Pick<AnnotationRegion, "position" | "size">,
+		areaIndex?: number,
+	) => void;
 	onAnnotationSizeChange?: (id: string, size: { width: number; height: number }) => void;
 	onAnnotationContentChange?: (id: string, content: string) => void;
 	onAnnotationDelete?: (id: string) => void;
@@ -115,12 +124,15 @@ export interface VideoPlaybackProps {
 	cursorMotionBlur?: number;
 	cursorClickEffect?: CursorClickEffectStyle;
 	cursorClickEffectColor?: string;
+	cursorPerButtonClickEffects?: CursorPerButtonClickEffects;
 	cursorClickEffectScale?: number;
 	cursorClickEffectOpacity?: number;
 	cursorClickEffectDurationMs?: number;
 	cursorClickBounce?: number;
 	cursorClickBounceDuration?: number;
 	cursorSway?: number;
+	/** How much the cursor grows with camera zoom: 0 keeps its on-screen size fixed, 1 magnifies it with the zoom. */
+	cursorZoomScaling?: number;
 	cursorIdleHide?: CursorIdleHideSettings;
 	volume?: number;
 	previewResolutionScale?: number;
@@ -136,8 +148,12 @@ export type ComposedPreviewFrame = {
 
 export interface VideoPlaybackRef {
 	readonly isPlaying: boolean;
+	readonly isPlayPending: boolean;
+	readonly isHoverPreviewing: boolean;
 	readonly composedFrame: ComposedPreviewFrame | null;
+	readonly originalVideoDimensions?: VideoPlaybackProps["originalVideoDimensions"];
 	seekTimeline: (time: number) => void;
+	previewTimeline: (time: number | null) => void;
 	video: HTMLVideoElement | null;
 	app: Application | null;
 	videoSprite: Sprite | null;

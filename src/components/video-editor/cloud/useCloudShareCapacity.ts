@@ -16,6 +16,7 @@ import {
 interface CloudShareCapacityInput {
 	authToken?: string;
 	accountId?: string;
+	plan?: "free" | "pro";
 	accountVersion: RefObject<number>;
 	uploadId?: string;
 	activeUploadAccountVersion: RefObject<number | undefined>;
@@ -25,6 +26,7 @@ interface CloudShareCapacityInput {
 export function useCloudShareCapacity({
 	authToken,
 	accountId,
+	plan,
 	accountVersion,
 	uploadId,
 	activeUploadAccountVersion,
@@ -41,7 +43,30 @@ export function useCloudShareCapacity({
 
 	const [capacityIdentity, setCapacityIdentity] = useState<string>();
 
-	const currentCapacityIdentity = `${accountId ?? ""}:${authToken ?? ""}`;
+	const currentCapacityIdentity = `${accountId ?? ""}:${authToken ?? ""}:${plan ?? ""}`;
+
+	// A foreground upload rechecks quota independently of legacy background lists.
+	const generation = useRef(0);
+	const latestIdentity = useRef(currentCapacityIdentity);
+	useLayoutEffect(() => {
+		latestIdentity.current = currentCapacityIdentity;
+	}, [currentCapacityIdentity]);
+	const beginUploadCapacityCheck = useCallback(() => {
+		const request = ++generation.current;
+		setCheckingCapacity(false);
+		return (result: ShareCapacity) => {
+			if (
+				request !== generation.current ||
+				latestIdentity.current !== currentCapacityIdentity
+			)
+				return false;
+			setCapacity(result);
+			setCapacityIdentity(currentCapacityIdentity);
+			setCapacityError(undefined);
+			setSignInRequired(false);
+			return true;
+		};
+	}, [currentCapacityIdentity]);
 
 	const verifiedCapacity = capacityIdentity === currentCapacityIdentity ? capacity : null;
 
@@ -98,16 +123,16 @@ export function useCloudShareCapacity({
 		setSignInRequired(false);
 		if (!authToken || !DEFAULT_CLOUD_ENDPOINT) return;
 		let active = true;
-		let generation = 0;
-		let pending = false;
+		let pending: number | undefined;
 		let refreshAgain = false;
 		const refresh = () => {
-			if (pending) {
+			if (pending === generation.current) {
 				refreshAgain = true;
 				return;
 			}
-			pending = true;
-			const request = ++generation;
+			const request = ++generation.current;
+			pending = request;
+			refreshAgain = false;
 			const operation = beginAppOperation("cloud.share-capacity");
 			operation.step("check-storage");
 			setCapacity(null);
@@ -115,7 +140,7 @@ export function useCloudShareCapacity({
 			setCheckingCapacity(true);
 			void checkShareCapacity(DEFAULT_CLOUD_ENDPOINT, authToken, recoverSession)
 				.then((result) => {
-					if (active && request === generation) {
+					if (active && request === generation.current) {
 						operation.finish("succeeded");
 						sessionRecovery.current.attempted = false;
 						setCapacity(result);
@@ -123,7 +148,7 @@ export function useCloudShareCapacity({
 					}
 				})
 				.catch((cause) => {
-					if (active && request === generation) {
+					if (active && request === generation.current) {
 						operation.finish("failed");
 						setSignInRequired(
 							cause instanceof ShareSignInRequiredError ||
@@ -143,9 +168,10 @@ export function useCloudShareCapacity({
 				})
 				.finally(() => {
 					operation.finish("cancelled");
-					pending = false;
-					if (active && request === generation) {
-						setCheckingCapacity(false);
+					if (pending !== request) return;
+					pending = undefined;
+					if (active) {
+						if (request === generation.current) setCheckingCapacity(false);
 						if (refreshAgain) {
 							refreshAgain = false;
 							refresh();
@@ -155,7 +181,7 @@ export function useCloudShareCapacity({
 		};
 		const unsubscribe = subscribeShareCapacityChanges(refresh);
 		const onFocus = () => {
-			if (!pending) refresh();
+			if (pending !== generation.current) refresh();
 		};
 		window.addEventListener("focus", onFocus);
 		refresh();
@@ -222,14 +248,14 @@ export function useCloudShareCapacity({
 		};
 	}, [uploading, accountId, accountVersion, activeUploadId, activeUploadAccountVersion]);
 	return {
-		setCapacity,
+		beginUploadCapacityCheck,
 		checkingCapacity,
 		capacityError,
 		capacityIdentity,
-		setCapacityIdentity,
 		currentCapacityIdentity,
 		verifiedCapacity: verifiedCapacity?.available ?? null,
-		recordingQuota: verifiedCapacity?.recordingQuota ?? null,
+		canUpgrade: verifiedCapacity?.canUpgrade === true,
+		reachedRecordingLimit: verifiedCapacity?.reachedRecordingLimit,
 		signInRequired,
 		sessionRecovery,
 		recoverSession,

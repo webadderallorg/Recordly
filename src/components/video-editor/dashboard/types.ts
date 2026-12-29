@@ -1,5 +1,11 @@
 import type { ProjectLibraryEntry } from "../ProjectBrowserDialog";
 import type { AnnouncementConfig } from "./announcementConfig";
+
+export type ProjectOpenPresentation = {
+	showLoading: () => void;
+	animate: () => void;
+};
+
 export type DashboardProps = {
 	open: boolean;
 	getProtectedSourcePaths?: () => string[];
@@ -8,7 +14,7 @@ export type DashboardProps = {
 	onRetryLibraryLoad?: () => Promise<void>;
 	onOpenChange: (open: boolean) => void;
 	entries: ProjectLibraryEntry[];
-	onOpenProject: (path: string) => Promise<unknown>;
+	onOpenProject: (path: string, presentation: ProjectOpenPresentation) => Promise<unknown>;
 	onImportFile: () => Promise<void>;
 	error: string | null;
 	errorSource?: string;

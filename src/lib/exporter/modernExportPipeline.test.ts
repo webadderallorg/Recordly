@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModernExportFramePlan } from "./modernExportAttemptTypes";
 import { markWebCodecsEncoderFailure } from "./modernExportEncoderFailure";
+import { finishNativeVideoExport } from "./modernNativeAudioMux";
 import { ModernVideoExporter } from "./modernVideoExporter";
 import { exporterInternals } from "./modernVideoExporter.testSupport";
 import type { VideoExporterConfig } from "./modernVideoExporterConfig";
@@ -73,6 +74,29 @@ afterEach(() => {
 	vi.resetAllMocks();
 });
 describe("modern export finalization lifetime", () => {
+	it("does not render the video again when shared edited audio rendering times out", async () => {
+		const { instance, cleanup } = exporter();
+		const failure = new Error("Export timed out during edited audio rendering");
+		stages.finalize.mockImplementation(async (session, _hooks, control) => {
+			control.inNativeStage = true;
+			session.native.nativeInputMode = "h264-stream";
+			session.native.nativeExportSessionId = "native-session";
+			return finishNativeVideoExport(
+				session,
+				{
+					renderEditedAudioForNativeMux: vi.fn().mockRejectedValue(failure),
+				},
+				{ audioMode: "edited-track", strategy: "offline-render-fallback" },
+			);
+		});
+		await expect(instance.export()).resolves.toMatchObject({
+			success: false,
+			failureStage: "pipeline",
+			error: failure.message,
+		});
+		expect(stages.render).toHaveBeenCalledOnce();
+		expect(cleanup).toHaveBeenCalledOnce();
+	});
 	it("labels the terminal renderer failure before its resources are cleaned up", async () => {
 		stages.render.mockImplementation(async (session, _hooks, control) => {
 			control.inRendererStage = true;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "sample_write_guard.h"
 #include <windows.h>
 #include <mfapi.h>
 #include <mfidl.h>
@@ -35,7 +36,7 @@ public:
     ~MFEncoder();
 
     bool initialize(const std::wstring& outputPath, int width, int height, int fps,
-                    ID3D11Device* device, ID3D11DeviceContext* context);
+                    ID3D11Device* device, ID3D11DeviceContext* context, bool softwareEncoder);
     void setSampleWrittenCallback(SampleWrittenCallback callback);
     void setTimelineOrigin(int64_t timestampHns);
     // Returns true when the frame was accepted for encoding. Returns false when it was
@@ -46,6 +47,7 @@ public:
     void drain();
     bool extendLastFrameTo(int64_t timestampHns);
     bool finalize();
+    bool hasWriteFailure() const { return writeGuard_.failed(); }
 
     int64_t droppedFrames() const { return droppedFrames_.load(); }
     int64_t writtenFrames() const { return writtenFrames_.load(); }
@@ -95,6 +97,7 @@ private:
     std::atomic<int64_t> droppedFrames_{0};
     std::atomic<int64_t> writtenFrames_{0};
     SampleWrittenCallback sampleWrittenCallback_;
+    SampleWriteGuard writeGuard_;
 
     // Written only by the worker (and by extendLastFrameTo/finalize after draining).
     std::vector<uint8_t> nv12Buffer_;

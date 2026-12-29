@@ -82,3 +82,24 @@ describe("parseCloudBillingStatus", () => {
 		).toThrow();
 	});
 });
+
+it("accepts bounded localized text only with a valid experiment assignment", () => {
+	const desktopCopy = {
+		en: {
+			heading: "Upgrade today",
+			price: "0",
+			cloudButton: "<button>",
+			subtitle: "x".repeat(121),
+		},
+		fr: { heading: "Bonjour" },
+	};
+	const read = (desktopExperiment?: string) =>
+		parseCloudBillingStatus(
+			status({ desktopVariant: "plus-only", desktopCopy, desktopExperiment }, {}),
+		).billing.desktopCopy;
+	expect(read()).toBeUndefined();
+	expect(read("flex:copy:0123456789abcdef:1")).toEqual({
+		en: { heading: "Upgrade today" },
+		fr: { heading: "Bonjour" },
+	});
+});

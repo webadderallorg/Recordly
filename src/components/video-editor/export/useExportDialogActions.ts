@@ -1,6 +1,4 @@
 import { type RefObject, useCallback } from "react";
-import { useOptionalBilling } from "@/components/billing/BillingProvider";
-import { canExportCaptionFiles } from "@/components/billing/captionFileAccess";
 import { useExportUpgradePrompt } from "@/components/billing/upgradePrompts";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
@@ -10,6 +8,7 @@ import { createExportDiagnostics } from "@/lib/feedback/exportDiagnostics";
 import type { LibraryExportIdentity } from "../dashboard/libraryExportHistory";
 import { resolveExportStartSettings, resolveShareExportSettings } from "../exportStartSettings";
 import type { VideoPlaybackRef } from "../VideoPlayback";
+import { getSourceVideoDimensions } from "../videoPlayback/sourceVideoDimensions";
 import { showCaptionSidecarWarning } from "./exportRunnerSupport";
 import type { useExportSession } from "./useExportSession";
 import type { useExportSettings } from "./useExportSettings";
@@ -39,7 +38,6 @@ export function useExportDialogActions({
 	handleExport,
 	recordSuccessfulExport,
 }: UseExportDialogActionsInput) {
-	const billing = useOptionalBilling();
 	const { scheduleExportUpgradePrompt, cancelExportUpgradePrompt } = useExportUpgradePrompt();
 	const handleOpenExportDropdown = useCallback(() => {
 		if (!videoPath) {
@@ -84,20 +82,21 @@ export function useExportDialogActions({
 				toast.error(message);
 				return null;
 			};
-			const video = videoPlaybackRef.current?.video;
+			const playback = videoPlaybackRef.current;
 			if (!videoPath) {
 				return blocked(
 					"missing-media",
 					translate("notifications.noVideo", "No video loaded"),
 				);
 			}
-			if (!video) {
+			if (!playback?.video) {
 				return blocked(
 					"preview-not-ready",
 					translate("notifications.videoNotReady", "Video not ready"),
 				);
 			}
-			if (video.videoWidth <= 0 || video.videoHeight <= 0) {
+			const source = getSourceVideoDimensions(playback);
+			if (!source || source.width <= 0 || source.height <= 0) {
 				return blocked(
 					"preview-metadata-not-ready",
 					translate("notifications.metadataLoading", "Video metadata is still loading"),
@@ -105,13 +104,10 @@ export function useExportDialogActions({
 			}
 
 			return resolveExportStartSettings({
-				sourceWidth: video.videoWidth,
-				sourceHeight: video.videoHeight,
+				sourceWidth: source.width,
+				sourceHeight: source.height,
 				exportFormat,
-				includeCaptionSidecar:
-					hasCaptionsForSidecar &&
-					settings.includeCaptionSidecar &&
-					canExportCaptionFiles(billing),
+				includeCaptionSidecar: hasCaptionsForSidecar && settings.includeCaptionSidecar,
 				exportEncodingMode: settings.exportEncodingMode,
 				exportQuality: settings.exportQuality,
 				mp4FrameRate: settings.mp4FrameRate,
@@ -123,7 +119,7 @@ export function useExportDialogActions({
 				gifSizePreset: settings.gifSizePreset,
 			});
 		},
-		[videoPath, videoPlaybackRef, hasCaptionsForSidecar, settings, billing],
+		[videoPath, videoPlaybackRef, hasCaptionsForSidecar, settings],
 	);
 
 	const handleStartExportFromDropdown = useCallback(() => {
@@ -170,9 +166,7 @@ export function useExportDialogActions({
 		const pendingSave = session.pendingExportSaveRef.current;
 		if (!pendingSave) return;
 		const exportIdentity = { ...session.exportIdentityRef?.current };
-		const captionSidecar = canExportCaptionFiles(billing)
-			? pendingSave.captionSidecar
-			: undefined;
+		const { captionSidecar } = pendingSave;
 
 		const format = pendingSave.fileName.toLowerCase().endsWith(".gif") ? "gif" : "mp4";
 		const diagnostics = createExportDiagnostics(
@@ -246,7 +240,7 @@ export function useExportDialogActions({
 		diagnostics.complete(false);
 		session.setExportError(errorMessage);
 		toast.error(errorMessage);
-	}, [session, recordSuccessfulExport, billing]);
+	}, [session, recordSuccessfulExport]);
 
 	const revealExportedFile = useCallback(async () => {
 		if (!session.exportedFilePath) return;

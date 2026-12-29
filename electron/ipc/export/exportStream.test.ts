@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -22,6 +23,9 @@ import {
 	hasExportStream,
 	isOwnedExportPath,
 	openExportStream,
+	registerOwnedExportPath,
+	releaseOwnedExportPath,
+	reserveExportForSave,
 	writeToExportStream,
 } from "./exportStream";
 
@@ -32,6 +36,49 @@ async function readBytes(filePath: string): Promise<Uint8Array> {
 describe("exportStream", () => {
 	const openedTempPaths: string[] = [];
 
+	it.each([
+		"destroyed",
+		"render-process-gone",
+	])("reclaims completed output on %s until released", async (event) => {
+		const owner = Object.assign(new EventEmitter(), {
+			isDestroyed: () => false,
+			isCrashed: () => false,
+		});
+		const pending = path.join(TMP_ROOT, "pending.mp4"),
+			saved = path.join(TMP_ROOT, "saved.mp4");
+		for (const file of [pending, saved]) {
+			await fs.writeFile(file, "video");
+			registerOwnedExportPath(file, owner as unknown as Electron.WebContents);
+		}
+		releaseOwnedExportPath(saved);
+		owner.emit(event);
+		expect(isOwnedExportPath(pending)).toBe(false);
+		await vi.waitFor(async () =>
+			expect(fs.stat(pending)).rejects.toMatchObject({ code: "ENOENT" }),
+		);
+		expect(await fs.readFile(saved, "utf8")).toBe("video");
+		expect(owner.listenerCount("destroyed") + owner.listenerCount("render-process-gone")).toBe(
+			0,
+		);
+		await fs.rm(saved);
+	});
+	it("keeps the source alive through an accepted save even if the renderer crashes", async () => {
+		const owner = Object.assign(new EventEmitter(), {
+			isDestroyed: () => false,
+			isCrashed: () => false,
+		});
+		const file = path.join(TMP_ROOT, "active-save.mp4");
+		await fs.writeFile(file, "video");
+		registerOwnedExportPath(file, owner as unknown as Electron.WebContents);
+		const finish = reserveExportForSave(file)!;
+		owner.emit("render-process-gone");
+		expect(reserveExportForSave(file)).toBeNull();
+		expect(await fs.readFile(file, "utf8")).toBe("video");
+		finish();
+		await vi.waitFor(async () =>
+			expect(fs.stat(file)).rejects.toMatchObject({ code: "ENOENT" }),
+		);
+	});
 	beforeAll(async () => {
 		await fs.mkdir(TMP_ROOT, { recursive: true });
 	});

@@ -66,6 +66,16 @@ beforeEach(() => {
 	registerCaptionHandlers();
 });
 
+it("prevents an editor hide while its project picker is open", async () => {
+	const onEditorOpen = vi.fn();
+	registerCaptionHandlers(onEditorOpen);
+	const sender = {};
+	state.pickFile.mockResolvedValue({ canceled: true });
+	await state.handlers.get("open-video-file-picker")!({ sender }, { includeProjects: true });
+	expect(onEditorOpen).toHaveBeenCalledExactlyOnceWith(sender);
+	expect(onEditorOpen).toHaveBeenCalledBefore(state.pickFile);
+});
+
 it("approves a timeline import without clearing the open project path", async () => {
 	state.pickFile.mockResolvedValue({ canceled: false, filePaths: ["/selected.mp4"] });
 	const pick = state.handlers.get("open-video-file-picker")!;

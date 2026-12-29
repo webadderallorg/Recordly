@@ -3,12 +3,17 @@ import {
 	applyCaptionPreset,
 	CAPTION_PRESETS,
 	CAPTION_STYLE_OPTIONS,
+	getCaptionRasterMargin,
 	getCaptionWordColor,
 } from "./captionPresets";
 import { normalizeProjectCaptions } from "./projectCaptionsNormalization";
 import { DEFAULT_AUTO_CAPTION_SETTINGS } from "./types";
 
 describe("caption styles", () => {
+	it("keeps scaled Punch glyphs inside the export raster even for a single long word", () => {
+		const margin = getCaptionRasterMargin("punch", 30, 600, 630);
+		expect(630 + 2 * margin.x).toBeGreaterThan(600 * 1.18);
+	});
 	it("preserves every style and its customizations when reopening a project", () => {
 		for (const preset of CAPTION_PRESETS) {
 			const settings = {
@@ -81,11 +86,10 @@ describe("caption styles", () => {
 	});
 });
 
-it("offers only Reveal and Classic, with Reveal as the complete new-recording default", () => {
-	expect(CAPTION_STYLE_OPTIONS.map((preset) => [preset.id, preset.label])).toEqual([
-		["reveal", "Reveal"],
-		["serif", "Classic"],
-	]);
+it("offers all 47 built-in and CapCut-Pro-style presets with unique labels, with Reveal as the complete new-recording default", () => {
+	expect(CAPTION_STYLE_OPTIONS.length).toBe(CAPTION_PRESETS.length);
+	expect(new Set(CAPTION_STYLE_OPTIONS.map((preset) => preset.id)).size).toBe(47);
+	expect(new Set(CAPTION_STYLE_OPTIONS.map((preset) => preset.label)).size).toBe(47);
 	expect(DEFAULT_AUTO_CAPTION_SETTINGS).toEqual(
 		applyCaptionPreset(DEFAULT_AUTO_CAPTION_SETTINGS, "reveal"),
 	);

@@ -15,10 +15,11 @@ export function escapeHtml(value) {
 }
 
 export function buildEmailHtml(item) {
+	const actionBackground = item.highContrastAction ? "#0068c3" : light.accent;
 	const content = item.code
 		? `<p class="email-text email-code" dir="ltr" style="margin:0; color:${light.foreground}; font-family:${fontFamily}; font-size:42px; line-height:56px; font-weight:600; letter-spacing:8px; white-space:nowrap;">{{ .Token }}</p>`
 		: item.action
-			? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto;"><tr><td align="center" bgcolor="${light.accent}" style="border-radius:${button.radius}px; background-color:${light.accent}; mso-padding-alt:${buttonPadding}px ${button.paddingInline}px;"><a class="email-action" href="${escapeHtml(item.actionUrl ?? "{{ .ConfirmationURL }}")}" style="display:inline-block; border-radius:${button.radius}px; background-color:${light.accent}; padding:${buttonPadding}px ${button.paddingInline}px; color:${light["accent-foreground"]}; font-size:${button.fontSize}px; line-height:${buttonLineHeight}px; font-weight:${button.fontWeight}; text-align:center; text-decoration:none;">${escapeHtml(item.action)}</a></td></tr></table>`
+			? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto;"><tr><td align="center" bgcolor="${actionBackground}" style="border-radius:${button.radius}px; background-color:${actionBackground}; mso-padding-alt:${buttonPadding}px ${button.paddingInline}px;"><a class="email-action" href="${escapeHtml(item.actionUrl ?? "{{ .ConfirmationURL }}")}" style="display:inline-block; border-radius:${button.radius}px; background-color:${actionBackground}; padding:${buttonPadding}px ${button.paddingInline}px; color:${light["accent-foreground"]}; font-size:${button.fontSize}px; line-height:${buttonLineHeight}px; font-weight:${button.fontWeight}; text-align:center; text-decoration:none;">${escapeHtml(item.action)}</a></td></tr></table>`
 			: "";
 	const footer =
 		item.footer ??

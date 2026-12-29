@@ -13,10 +13,17 @@ import type { useTimelineProjection } from "../hooks/useTimelineProjection";
 import type { useZoomRegionCommands } from "../hooks/useZoomRegionCommands";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { ZoomPresentationOptions } from "../timeline/core/zoomPresentation";
+import type { TimelineMenuHistory } from "../timeline/TimelineContextMenu";
 import TimelineEditor, { type TimelineEditorHandle } from "../timeline/TimelineEditor";
+import {
+	getCompactTimelineMinHeightPx,
+	TIMELINE_COMPACT_TRACK_LIMIT,
+	TIMELINE_PANEL_BOTTOM_PADDING_PX,
+} from "../timeline/timelineLayout";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 
 type Props = {
+	history: TimelineMenuHistory;
 	zoomPresentationOptions?: ZoomPresentationOptions;
 	panelRef?: RefObject<HTMLDivElement | null>;
 	timelineRef: RefObject<TimelineEditorHandle | null>;
@@ -42,13 +49,11 @@ type Props = {
 	onPasteCopiedRegion: () => boolean;
 };
 
-const EXPANDABLE_TRACK_THRESHOLD = 3;
-
 export function EditorTimelinePanel(props: Props) {
 	const t = useScopedT("editor");
 	const [expandRequested, setExpandRequested] = useState(false);
 	const [trackCount, setTrackCount] = useState(0);
-	const canExpand = trackCount > EXPANDABLE_TRACK_THRESHOLD;
+	const canExpand = trackCount > TIMELINE_COMPACT_TRACK_LIMIT;
 	const expanded = canExpand && expandRequested;
 	const toggleLabel = expanded
 		? t("timeline.collapse", "Collapse Timeline")
@@ -78,11 +83,12 @@ export function EditorTimelinePanel(props: Props) {
 			tabIndex={-1}
 			data-timeline-panel
 			data-expanded={expanded || undefined}
-			className="relative outline-none flex flex-shrink-0 flex-col bg-transparent px-4 pb-4 transition-[height,max-height] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
+			className="relative outline-none flex flex-shrink-0 flex-col bg-transparent px-4 motion-height [--timeline-controls-height:0px] has-[[data-source-track-controls]]:[--timeline-controls-height:36px]"
 			style={{
 				height: expanded ? "48%" : "calc(22% + 8px)",
-				minHeight: 188,
+				minHeight: `calc(${getCompactTimelineMinHeightPx(trackCount)}px + var(--timeline-controls-height))`,
 				maxHeight: expanded ? "100%" : 288,
+				paddingBottom: TIMELINE_PANEL_BOTTOM_PADDING_PX,
 			}}
 		>
 			{canExpand ? (
@@ -90,19 +96,17 @@ export function EditorTimelinePanel(props: Props) {
 					type="button"
 					variant="ghost"
 					size="icon"
-					className="absolute top-0 left-1/2 z-40 h-5 w-10 -translate-x-1/2 -translate-y-1/2 rounded-md border border-separator bg-editor-bg text-muted-foreground animate-in fade-in zoom-in-95 duration-200 motion-reduce:animate-none"
+					className="absolute top-0 left-1/2 z-40 h-5 w-10 -translate-x-1/2 -translate-y-1/2 rounded-md border border-separator bg-editor-bg text-muted-foreground motion-enter"
 					title={toggleLabel}
 					aria-label={toggleLabel}
 					aria-expanded={expanded}
 					onClick={() => setExpandRequested(!expanded)}
 				>
-					<CaretUpIcon
-						className={`size-3 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`}
-						aria-hidden="true"
-					/>
+					<CaretUpIcon className="motion-caret size-3" aria-hidden="true" />
 				</Button>
 			) : null}
 			<TimelineEditor
+				history={props.history}
 				zoomPresentationOptions={props.zoomPresentationOptions}
 				ref={timelineRef}
 				onTimelineZoomPositionChange={props.onTimelineZoomPositionChange}
@@ -111,6 +115,7 @@ export function EditorTimelinePanel(props: Props) {
 				currentTime={currentTime}
 				playheadTime={projection.timelinePlayheadTime}
 				onSeek={playback.handleTimelineSeek}
+				onHoverSeek={playback.handleTimelineHover}
 				videoPath={videoPath}
 				videoSourcePath={videoSourcePath}
 				cursorTelemetrySourcePath={cursorTelemetrySourcePath}

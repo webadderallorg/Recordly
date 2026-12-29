@@ -29,6 +29,8 @@ do not specify.
 
 The beta changes how clip timing is stored. Both versions can label a project as schema version 2; that number does not mean a beta-saved project is safe to reopen in v1.4. In particular, v1.4 ignores the beta's `sourceStartMs` field, which can make a clip use a different part of the source recording. Keep using the beta for beta-saved copies.
 
+Projects with grouped redaction masks are saved with schema version `"4"`. Older builds cannot open these projects because they cannot preserve all the masked areas.
+
 ## Return to v1.4
 
 1. Quit the beta and keep a separate copy of any beta projects or recordings you want to retain.

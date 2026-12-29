@@ -232,10 +232,10 @@ try {
 	await page.getByRole("button", { name: "Sign in or create account" }).click();
 	await expect(dialog).toBeVisible();
 	await page.setViewportSize({ width: 1280, height: 900 });
-	await page.getByRole("button", { name: "Or use password to sign in" }).click();
-	await page.getByLabel("Email", { exact: true }).fill(user.email);
-	await page.getByLabel("Password", { exact: true }).fill("fixture-password");
-	await page.getByRole("button", { name: "Sign in with password", exact: true }).click();
+	await dialog.getByRole("button", { name: "Use password", exact: true }).click();
+	await dialog.getByLabel("Email", { exact: true }).fill(user.email);
+	await dialog.getByLabel("Password", { exact: true }).fill("fixture-password");
+	await dialog.getByRole("button", { name: "Sign in with password", exact: true }).click();
 	await expect(dialog).toBeHidden();
 	await expect(page.getByText("Choose a display name before commenting.")).toBeVisible();
 	await expect(page.getByLabel("Comment", { exact: true })).toBeHidden();
@@ -409,7 +409,7 @@ try {
 	postStatus = 200;
 	commentsStatus = 200;
 	user.id = "account-a";
-	user.user_metadata.full_name = "Reviewer A";
+	user.user_metadata.full_name = "👩 Alice";
 	const makeToken = (id) =>
 		`${Buffer.from(JSON.stringify({ alg: "HS256" })).toString("base64url")}.${Buffer.from(JSON.stringify({ sub: id, exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url")}.fixture`;
 	token = makeToken(user.id);
@@ -418,7 +418,7 @@ try {
 			id: 101,
 			owner: "account-a",
 			timestamp: 0,
-			author_name: "Reviewer A",
+			author_name: "👩 Alice",
 			text: "Account A original",
 			created_at: video.created_at,
 		},
@@ -446,6 +446,7 @@ try {
 	await expect(
 		articleA.getByRole("button", { name: "Edit your comment", exact: true }),
 	).toBeVisible();
+	await expect(articleA.getByText("👩A", { exact: true })).toBeVisible();
 	let releaseOwnership;
 	ownershipGate = new Promise((resolve) => {
 		releaseOwnership = resolve;

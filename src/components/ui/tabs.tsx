@@ -11,8 +11,8 @@ export function Tabs({ value, defaultValue, onValueChange, ...props }: TabsProps
 	return (
 		<HeroTabs
 			{...props}
-			selectedKey={value}
-			defaultSelectedKey={defaultValue}
+			selectedKey={value ?? props.selectedKey}
+			defaultSelectedKey={defaultValue ?? props.defaultSelectedKey}
 			onSelectionChange={(key) => onValueChange?.(String(key))}
 		/>
 	);
@@ -40,7 +40,7 @@ export function TabsTrigger({
 	"id"
 > & { value: string; disabled?: boolean }) {
 	return (
-		<HeroTabs.Tab {...props} id={value} isDisabled={disabled}>
+		<HeroTabs.Tab {...props} id={value} isDisabled={disabled ?? props.isDisabled}>
 			{children}
 		</HeroTabs.Tab>
 	);

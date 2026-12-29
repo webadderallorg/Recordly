@@ -24,8 +24,11 @@ type Translator = (
 	params?: Record<string, string | number>,
 ) => string;
 
+export type CommitTranscription = (apply: () => boolean) => Promise<boolean>;
+
 interface UseAutoCaptionControllerParams {
 	t: Translator;
+	projectPath: string | null;
 	videoPath: string | null;
 	setVideoPath: Dispatch<SetStateAction<string | null>>;
 	videoSourcePath: string | null;
@@ -49,6 +52,7 @@ interface UseAutoCaptionControllerParams {
 }
 
 export function useAutoCaptionController({
+	projectPath,
 	t,
 	videoPath,
 	setVideoPath,
@@ -265,123 +269,197 @@ export function useAutoCaptionController({
 		setWhisperModelPath,
 	]);
 
+	const generate = useCallback(
+		async (
+			isCurrent?: () => boolean,
+			commitTranscription?: CommitTranscription,
+		): Promise<"completed" | "stale" | "no_speech" | undefined> => {
+			if (
+				captionGenerationInFlightRef.current ||
+				modelOperationRef.current ||
+				isGeneratingCaptions
+			)
+				return;
+			captionGenerationInFlightRef.current = true;
+			setIsGeneratingCaptions(true);
+			try {
+				const sourceAtStart = resolveAutoCaptionSourcePath(activeSourceRef.current);
+				let sourcePath = resolveAutoCaptionSourcePath({ videoSourcePath, videoPath });
+				if (!sourcePath && !isCurrent) {
+					const sessionResult = await window.electronAPI.getCurrentRecordingSession?.();
+					const currentVideoResult = await window.electronAPI.getCurrentVideoPath();
+					sourcePath = resolveAutoCaptionSourcePath({
+						recordingSessionVideoPath:
+							sessionResult?.success && sessionResult.session?.videoPath
+								? sessionResult.session.videoPath
+								: null,
+						currentVideoPath: currentVideoResult.success
+							? (currentVideoResult.path ?? null)
+							: null,
+					});
+				}
+				if (!sourcePath) {
+					toast.error(
+						te("noSourceVideo", "No source video is loaded"),
+						captionFailureToast,
+					);
+					return;
+				}
+				let managedModelPath = downloadedWhisperModelPath;
+				if (!managedModelPath || whisperModelDownloadStatus !== "downloaded") {
+					if (isCurrent) return;
+					managedModelPath = await downloadSelectedModel();
+					if (!managedModelPath) return;
+				}
+				// A first-use download can take minutes. Keep its original recording
+				// selected before syncing sources or starting transcription.
+				if (resolveAutoCaptionSourcePath(activeSourceRef.current) !== sourceAtStart) {
+					toast.info(
+						te(
+							"captionSourceChanged",
+							"Recording changed; generated captions were not applied.",
+						),
+					);
+					return;
+				}
+				// Refreshing an unchanged session revokes active companion-audio URLs.
+				if (sourcePath !== videoSourcePath) {
+					await syncActiveVideoSource(sourcePath, webcamSourcePath);
+					setVideoSourcePath(sourcePath);
+					setVideoPath(await resolveVideoUrl(sourcePath));
+				}
+				const result = await window.electronAPI.generateAutoCaptions({
+					videoPath: sourcePath,
+					captionModelId,
+					engine: getCaptionModel(captionModelId).engine,
+					...(getCaptionModel(captionModelId).engine === "parakeet"
+						? { parakeetModelPath: managedModelPath }
+						: {
+								whisperModelPath: managedModelPath,
+								whisperExecutablePath: whisperExecutablePath ?? undefined,
+							}),
+					language: "auto",
+				});
+				if (isCurrent && !isCurrent()) return "stale";
+				if (resolveAutoCaptionSourcePath(activeSourceRef.current) !== sourcePath) {
+					toast.info(
+						te(
+							"captionSourceChanged",
+							"Recording changed; generated captions were not applied.",
+						),
+					);
+					return;
+				}
+				if (!result.success || !result.cues) {
+					const errorMessage = result.error
+						? getErrorMessage(result.error)
+						: result.message;
+					toast.error(te("captionsFailed", "Failed to generate captions"), {
+						...captionFailureToast,
+						description: errorMessage,
+					});
+					return;
+				}
+				if (isCurrent && !result.cues.length) return "no_speech";
+				const cues = result.cues;
+				const apply = () => {
+					if (isCurrent && !isCurrent()) return false;
+					toast.dismiss(captionFailureToast.id);
+					setAutoCaptions(cues);
+					if (cues.length > 0) {
+						setAutoCaptionSettings((current) => ({ ...current, enabled: true }));
+					}
+
+					return true;
+				};
+				if (!(commitTranscription ? await commitTranscription(apply) : apply()))
+					return "stale";
+				toast.success(
+					te("captionsGenerated", "Captions generated: {{count}}", {
+						count: result.cues.length,
+					}),
+				);
+				return "completed";
+			} catch (error) {
+				toast.error(te("captionsFailed", "Failed to generate captions"), {
+					...captionFailureToast,
+					description: getErrorMessage(error),
+				});
+			} finally {
+				captionGenerationInFlightRef.current = false;
+				setIsGeneratingCaptions(false);
+			}
+		},
+		[
+			te,
+			downloadSelectedModel,
+			captionModelId,
+			whisperExecutablePath,
+			isGeneratingCaptions,
+			setAutoCaptionSettings,
+			setAutoCaptions,
+			setIsGeneratingCaptions,
+			setVideoPath,
+			setVideoSourcePath,
+			syncActiveVideoSource,
+			videoPath,
+			videoSourcePath,
+			webcamSourcePath,
+			downloadedWhisperModelPath,
+			whisperModelDownloadStatus,
+		],
+	);
+
 	const handleGenerateAutoCaptions = useCallback(async () => {
+		await generate();
+	}, [generate]);
+
+	// Generation may outlive a tool request. Keep job state in this editor, and
+	// discard results if another project or revision became current meanwhile.
+	const agentJob = useRef<{
+		source: string;
+		projectPath: string | null;
+		status: "running" | "completed" | "failed" | "stale" | "no_speech";
+	} | null>(null);
+	const modelInstalled = Boolean(
+		downloadedWhisperModelPath && whisperModelDownloadStatus === "downloaded",
+	);
+	const getTranscriptionStatus = () => {
+		const job = agentJob.current;
+		return {
+			model: captionModelId,
+			modelInstalled,
+			status:
+				job && job.source === videoSourcePath && job.projectPath === projectPath
+					? job.status
+					: "idle",
+		};
+	};
+	const startAgentTranscription = (
+		isCurrent: () => boolean,
+		commitTranscription?: CommitTranscription,
+	) => {
 		if (
 			captionGenerationInFlightRef.current ||
 			modelOperationRef.current ||
 			isGeneratingCaptions
 		)
-			return;
-		captionGenerationInFlightRef.current = true;
-		setIsGeneratingCaptions(true);
-		try {
-			const sourceAtStart = resolveAutoCaptionSourcePath(activeSourceRef.current);
-			let sourcePath = resolveAutoCaptionSourcePath({ videoSourcePath, videoPath });
-			if (!sourcePath) {
-				const sessionResult = await window.electronAPI.getCurrentRecordingSession?.();
-				const currentVideoResult = await window.electronAPI.getCurrentVideoPath();
-				sourcePath = resolveAutoCaptionSourcePath({
-					recordingSessionVideoPath:
-						sessionResult?.success && sessionResult.session?.videoPath
-							? sessionResult.session.videoPath
-							: null,
-					currentVideoPath: currentVideoResult.success
-						? (currentVideoResult.path ?? null)
-						: null,
-				});
-			}
-			if (!sourcePath) {
-				toast.error(te("noSourceVideo", "No source video is loaded"), captionFailureToast);
-				return;
-			}
-			let managedModelPath = downloadedWhisperModelPath;
-			if (!managedModelPath || whisperModelDownloadStatus !== "downloaded") {
-				managedModelPath = await downloadSelectedModel();
-				if (!managedModelPath) return;
-			}
-			// A first-use download can take minutes. Keep its original recording
-			// selected before syncing sources or starting transcription.
-			if (resolveAutoCaptionSourcePath(activeSourceRef.current) !== sourceAtStart) {
-				toast.info(
-					te(
-						"captionSourceChanged",
-						"Recording changed; generated captions were not applied.",
-					),
-				);
-				return;
-			}
-			// Refreshing an unchanged session revokes active companion-audio URLs.
-			if (sourcePath !== videoSourcePath) {
-				await syncActiveVideoSource(sourcePath, webcamSourcePath);
-				setVideoSourcePath(sourcePath);
-				setVideoPath(await resolveVideoUrl(sourcePath));
-			}
-			const result = await window.electronAPI.generateAutoCaptions({
-				videoPath: sourcePath,
-				captionModelId,
-				engine: getCaptionModel(captionModelId).engine,
-				...(getCaptionModel(captionModelId).engine === "parakeet"
-					? { parakeetModelPath: managedModelPath }
-					: {
-							whisperModelPath: managedModelPath,
-							whisperExecutablePath: whisperExecutablePath ?? undefined,
-						}),
-				language: "auto",
-			});
-			if (resolveAutoCaptionSourcePath(activeSourceRef.current) !== sourcePath) {
-				toast.info(
-					te(
-						"captionSourceChanged",
-						"Recording changed; generated captions were not applied.",
-					),
-				);
-				return;
-			}
-			if (!result.success || !result.cues) {
-				const errorMessage = result.error ? getErrorMessage(result.error) : result.message;
-				toast.error(te("captionsFailed", "Failed to generate captions"), {
-					...captionFailureToast,
-					description: errorMessage,
-				});
-				return;
-			}
-			toast.dismiss(captionFailureToast.id);
-			setAutoCaptions(result.cues);
-			if (result.cues.length > 0) {
-				setAutoCaptionSettings((current) => ({ ...current, enabled: true }));
-			}
-			toast.success(
-				te("captionsGenerated", "Captions generated: {{count}}", {
-					count: result.cues.length,
-				}),
-			);
-		} catch (error) {
-			toast.error(te("captionsFailed", "Failed to generate captions"), {
-				...captionFailureToast,
-				description: getErrorMessage(error),
-			});
-		} finally {
-			captionGenerationInFlightRef.current = false;
-			setIsGeneratingCaptions(false);
-		}
-	}, [
-		te,
-		downloadSelectedModel,
-		captionModelId,
-		whisperExecutablePath,
-		isGeneratingCaptions,
-		setAutoCaptionSettings,
-		setAutoCaptions,
-		setIsGeneratingCaptions,
-		setVideoPath,
-		setVideoSourcePath,
-		syncActiveVideoSource,
-		videoPath,
-		videoSourcePath,
-		webcamSourcePath,
-		downloadedWhisperModelPath,
-		whisperModelDownloadStatus,
-	]);
+			return { error: "Caption generation or model management is already in progress." };
+		if (!videoSourcePath) return { error: "Wait for a local source video." };
+		if (!modelInstalled)
+			return { error: "Install the selected local speech model in Recordly first." };
+		agentJob.current = { projectPath, source: videoSourcePath, status: "running" };
+		const job = agentJob.current;
+		void generate(() => agentJob.current === job && isCurrent(), commitTranscription).then(
+			(status) => {
+				job.status = status ?? "failed";
+			},
+			() => {
+				job.status = "failed";
+			},
+		);
+		return getTranscriptionStatus();
+	};
 
 	const handleSaveAutoCaptionEdit = useCallback(
 		(target: CaptionEditTarget, text: string) => {
@@ -400,6 +478,14 @@ export function useAutoCaptionController({
 		handlePickWhisperModel,
 		handleDeleteWhisperSmallModel,
 		handleGenerateAutoCaptions,
+		getTranscriptionStatus,
+		captureTranscriptionReset: () => {
+			const previous = agentJob.current;
+			return () => {
+				if (agentJob.current === previous) agentJob.current = null;
+			};
+		},
+		startAgentTranscription,
 		handleSaveAutoCaptionEdit,
 	};
 }

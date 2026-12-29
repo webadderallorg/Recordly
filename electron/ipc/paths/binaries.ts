@@ -284,6 +284,15 @@ export async function ensureNativeWindowListBinary(): Promise<string> {
 	);
 }
 
+export async function ensureDockIconBinary(): Promise<string> {
+	return ensureSwiftHelperBinary(
+		resolveUnpackedAppPath("electron", "native", "DockIcon.swift"),
+		path.join(app.getPath("userData"), "native-tools", "recordly-dock-icon"),
+		"native Dock icon helper",
+		"recordly-dock-icon",
+	);
+}
+
 export async function ensurePermissionDragHelperBinary(): Promise<string> {
 	return ensureSwiftHelperBinary(
 		resolveUnpackedAppPath("electron", "native", "PermissionDragHelper.swift"),

@@ -15,10 +15,7 @@ import type { EditorEffectSection } from "@/components/video-editor/types";
 import { AppSettings, appSettingsKeys as appSettingsKeysForView } from "./settings/AppSettings";
 import { AudioSettings, audioSettingsKeys } from "./settings/AudioSettings";
 import { BackgroundDetails, backgroundDetailsKeys } from "./settings/BackgroundDetails";
-import {
-	BackgroundSettings,
-	backgroundSettingsKeys as backgroundSettingsKeysForView,
-} from "./settings/BackgroundSettings";
+import { BackgroundSettings } from "./settings/BackgroundSettings";
 import { CaptionItemSettings, captionItemSettingsKeys } from "./settings/CaptionItemSettings";
 import { ClipSettings, clipSettingsKeys } from "./settings/ClipSettings";
 import { CropSettings, cropSettingsKeys } from "./settings/CropSettings";
@@ -55,8 +52,10 @@ export function SettingsPanel(input: SettingsPanelProps) {
 		onAnnotationStyleChange,
 		onAnnotationFigureDataChange,
 		onAnnotationBlurIntensityChange,
+		onAnnotationBlurModeChange,
 		onAnnotationBlurColorChange,
 		onAnnotationDelete,
+		onClearMasks,
 		advanced,
 	} = props;
 	const { tSettings } = useSettingsTranslations();
@@ -68,20 +67,26 @@ export function SettingsPanel(input: SettingsPanelProps) {
 	const background = useBackgroundSettings(
 		pickSettingsProps(props, backgroundSettingsKeys),
 		initialEditorPreferences,
-		isBackgroundPanel ||
-			["scene", "frame", "crop", "extensions"].includes(activeEffectSection) ||
-			activeEffectSection.startsWith("ext:"),
+		props.wallpaperGalleryEnabled !== false &&
+			(isBackgroundPanel ||
+				(!selectedAnnotationId &&
+					(["scene", "frame", "crop", "extensions"].includes(activeEffectSection) ||
+						activeEffectSection.startsWith("ext:")))),
 	);
 	const frame = useFrameSettings(
 		pickSettingsProps(props, frameSettingsKeys),
 		initialEditorPreferences,
 	);
-	const cursor = useCursorSettings(pickSettingsProps(props, cursorSettingsKeys));
+	const cursor = useCursorSettings(
+		pickSettingsProps(props, cursorSettingsKeys),
+		!isBackgroundPanel && activeEffectSection === "cursor",
+	);
 	const app = useAppSettings(pickSettingsProps(props, appSettingsKeys));
 	const {
 		webcam,
 		webcamPreviewSrc,
 		webcamPreviewCurrentTime,
+		webcamPlayheadMs,
 		webcamPreviewPlaying,
 		onWebcamChange,
 		onUploadWebcam,
@@ -106,8 +111,9 @@ export function SettingsPanel(input: SettingsPanelProps) {
 	const backgroundScrollFade = useScrollFade(backgroundScrollRef, isBackgroundPanel);
 	const backgroundSettingsContent = (
 		<BackgroundSettings
-			{...pickSettingsProps(props, backgroundSettingsKeysForView)}
 			background={background}
+			wallpaperAccess={props.wallpaperAccess}
+			accountId={props.accountUser?.id}
 		/>
 	);
 	const backgroundDetails = (
@@ -130,7 +136,11 @@ export function SettingsPanel(input: SettingsPanelProps) {
 			<AnnotationSettingsPanel
 				annotation={selectedAnnotation}
 				onContentChange={(content) =>
-					onAnnotationContentChange(selectedAnnotation.id, content)
+					onAnnotationContentChange(
+						selectedAnnotation.id,
+						content,
+						selectedAnnotation.type === "image" ? "image" : "text",
+					)
 				}
 				onTypeChange={(type) => onAnnotationTypeChange(selectedAnnotation.id, type)}
 				onStyleChange={(style) => onAnnotationStyleChange(selectedAnnotation.id, style)}
@@ -146,12 +156,18 @@ export function SettingsPanel(input: SettingsPanelProps) {
 								onAnnotationBlurIntensityChange(selectedAnnotation.id, intensity)
 						: undefined
 				}
+				onBlurModeChange={
+					onAnnotationBlurModeChange
+						? (mode) => onAnnotationBlurModeChange(selectedAnnotation.id, mode)
+						: undefined
+				}
 				onBlurColorChange={
 					onAnnotationBlurColorChange
 						? (color) => onAnnotationBlurColorChange(selectedAnnotation.id, color)
 						: undefined
 				}
 				onDelete={() => onAnnotationDelete(selectedAnnotation.id)}
+				onClearMasks={onClearMasks}
 			/>
 		);
 	}
@@ -166,7 +182,7 @@ export function SettingsPanel(input: SettingsPanelProps) {
 					style={{ scrollbarGutter: "stable" }}
 				>
 					<div className="mb-4 flex items-center gap-2">
-						<Palette className="w-4 h-4 text-accent" />
+						<Palette className="w-4 h-4 text-muted-foreground" />
 						<span className="text-sm font-medium text-foreground">
 							{tSettings("background.title")}
 						</span>
@@ -257,6 +273,7 @@ export function SettingsPanel(input: SettingsPanelProps) {
 						webcam={webcam}
 						webcamPreviewSrc={webcamPreviewSrc}
 						webcamPreviewCurrentTime={webcamPreviewCurrentTime}
+						webcamPlayheadMs={webcamPlayheadMs}
 						webcamPreviewPlaying={webcamPreviewPlaying}
 						onWebcamChange={onWebcamChange}
 						onUploadWebcam={onUploadWebcam}

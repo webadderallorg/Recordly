@@ -2,6 +2,7 @@ import type { Span } from "dnd-timeline";
 import { useCallback, useMemo } from "react";
 import type { ClipRegion, CursorTelemetryPoint, ZoomFocus, ZoomRegion } from "../../../types";
 import { DEFAULT_ZOOM_BLOCK_DURATION_MS } from "../../core/constants";
+import type { ZoomPresentationOptions } from "../../core/zoomPresentation";
 import { buildInteractionZoomSuggestions } from "../../zoomSuggestionUtils";
 import { timelineNotifications } from "../utils/timelineNotifications";
 
@@ -16,6 +17,7 @@ interface UseTimelineZoomActionsParams {
 		clip: ClipRegion[];
 	};
 	cursorTelemetry: CursorTelemetryPoint[];
+	zoomPresentationOptions?: ZoomPresentationOptions;
 	onZoomAdded: (span: Span) => void;
 	onZoomSuggested?: (span: Span, focus: ZoomFocus) => void;
 }
@@ -24,6 +26,7 @@ export function useTimelineZoomActions({
 	timeline,
 	regions,
 	cursorTelemetry,
+	zoomPresentationOptions,
 	onZoomAdded,
 	onZoomSuggested,
 }: UseTimelineZoomActionsParams) {
@@ -100,6 +103,30 @@ export function useTimelineZoomActions({
 		addZoomAtMs(currentTimeMs);
 	}, [videoDuration, totalMs, currentTimeMs, addZoomAtMs]);
 
+	// The prompt takes over click-to-add, so only offer it for an actionable batch.
+	// Keep playback and unrelated appearance changes out of the telemetry scan.
+	const { zoomInDurationMs, zoomOutDurationMs } = zoomPresentationOptions ?? {};
+	const hasHandler = Boolean(onZoomSuggested);
+	const emptyTrackSuggestions = useMemo(() => {
+		if (!hasHandler || !videoDuration || zoomRegions.length || cursorTelemetry.length < 2)
+			return null;
+		return buildInteractionZoomSuggestions({
+			cursorTelemetry,
+			clipRegions,
+			totalMs,
+			motion: { zoomInDurationMs, zoomOutDurationMs },
+		});
+	}, [
+		hasHandler,
+		videoDuration,
+		zoomRegions.length,
+		cursorTelemetry,
+		clipRegions,
+		totalMs,
+		zoomInDurationMs,
+		zoomOutDurationMs,
+	]);
+
 	const handleSuggestZooms = useCallback(() => {
 		if (!videoDuration || videoDuration === 0 || totalMs === 0) {
 			return;
@@ -118,20 +145,17 @@ export function useTimelineZoomActions({
 			return;
 		}
 
-		const defaultDuration = defaultZoomDurationMs;
-		if (defaultDuration <= 0) {
-			return;
-		}
-
-		const result = buildInteractionZoomSuggestions({
-			cursorTelemetry,
-			clipRegions,
-			totalMs,
-			defaultDurationMs: defaultDuration,
-			reservedSpans: zoomRegions
-				.map((region) => ({ start: region.startMs, end: region.endMs }))
-				.sort((a, b) => a.start - b.start),
-		});
+		const result =
+			emptyTrackSuggestions ??
+			buildInteractionZoomSuggestions({
+				cursorTelemetry,
+				clipRegions,
+				totalMs,
+				motion: zoomPresentationOptions,
+				reservedSpans: zoomRegions
+					.map((region) => ({ start: region.startMs, end: region.endMs }))
+					.sort((a, b) => a.start - b.start),
+			});
 
 		if (result.status === "no-telemetry") {
 			timelineNotifications.info(
@@ -157,8 +181,8 @@ export function useTimelineZoomActions({
 			return;
 		}
 
-		for (const region of result.suggestions) {
-			onZoomSuggested({ start: region.start, end: region.end }, region.focus);
+		for (const { focus, ...span } of result.suggestions) {
+			onZoomSuggested(span, focus);
 		}
 
 		timelineNotifications.success(
@@ -170,7 +194,8 @@ export function useTimelineZoomActions({
 		onZoomSuggested,
 		cursorTelemetry,
 		clipRegions,
-		defaultZoomDurationMs,
+		zoomPresentationOptions,
+		emptyTrackSuggestions,
 		zoomRegions,
 	]);
 
@@ -180,5 +205,8 @@ export function useTimelineZoomActions({
 		addZoomAtMs,
 		handleAddZoom,
 		handleSuggestZooms,
+		onApplyAutoZooms: emptyTrackSuggestions?.suggestions.length
+			? handleSuggestZooms
+			: undefined,
 	};
 }

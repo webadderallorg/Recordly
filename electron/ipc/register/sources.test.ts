@@ -1,9 +1,14 @@
 import { EventEmitter } from "node:events";
 import type { BrowserWindow } from "electron";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { recordingEditorLoading } from "../../recordingEditorLoading";
 import type { SelectedSource } from "../types";
 
 const mocks = vi.hoisted(() => ({
+	reveal: vi.fn(),
+	retainEditorSavePath: vi.fn(),
+	setProjectPath: vi.fn(),
+	showError: vi.fn(),
 	handlers: new Map<string, (...args: unknown[]) => unknown>(),
 	sources: vi.fn(),
 	validate: vi.fn(),
@@ -13,8 +18,12 @@ const mocks = vi.hoisted(() => ({
 	geometry: vi.fn(),
 	setHudRecordingPreparationActive: vi.fn(),
 	showOnboardingWindow: vi.fn(),
+	getHudOverlayWindow: vi.fn(),
+	fromWebContents: vi.fn(),
 }));
 vi.mock("electron", () => ({
+	shell: { showItemInFolder: mocks.reveal },
+	dialog: { showErrorBox: mocks.showError },
 	ipcMain: {
 		handle: (name: string, handler: (...args: unknown[]) => unknown) =>
 			mocks.handlers.set(name, handler),
@@ -23,12 +32,14 @@ vi.mock("electron", () => ({
 		getName: () => "Recordly",
 		focus: vi.fn(),
 	},
-	BrowserWindow: { getAllWindows: () => [] },
+	BrowserWindow: { getAllWindows: () => [], fromWebContents: mocks.fromWebContents },
 	desktopCapturer: { getSources: mocks.sources },
 }));
 vi.mock("node:child_process", () => ({ execFile: mocks.exec }));
 vi.mock("node:util", () => ({ promisify: () => mocks.exec }));
 vi.mock("../../windows", () => ({
+	cancelHiddenHudRestoreOnActivation: vi.fn(),
+	getHudOverlayWindow: mocks.getHudOverlayWindow,
 	setHudRecordingPreparationActive: mocks.setHudRecordingPreparationActive,
 	showOnboardingWindow: mocks.showOnboardingWindow,
 }));
@@ -42,6 +53,10 @@ vi.mock("../captureSelection", () => ({
 	getSessionCaptureSource: () => mocks.selected,
 }));
 vi.mock("../state", () => ({
+	currentVideoPath: "/recordings/old.mp4",
+	currentProjectPath: "/external/old.recordly",
+	retainEditorSavePath: mocks.retainEditorSavePath,
+	setCurrentProjectPath: mocks.setProjectPath,
 	get isCursorCaptureActive() {
 		return mocks.recording;
 	},
@@ -66,6 +81,8 @@ const platform = process.platform;
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.handlers.clear();
+	mocks.getHudOverlayWindow.mockReset();
+	mocks.fromWebContents.mockReset();
 	mocks.recording = false;
 	mocks.selected = null;
 	mocks.validate.mockImplementation(async (source) => source);
@@ -78,7 +95,7 @@ afterEach(() => {
 	Object.defineProperty(process, "platform", { value: platform });
 	vi.unstubAllEnvs();
 });
-function pickerFixture() {
+function pickerFixture(editor: BrowserWindow | null = null) {
 	let current: BrowserWindow | null = null;
 	const win = Object.assign(new EventEmitter(), {
 		webContents: {},
@@ -94,6 +111,7 @@ function pickerFixture() {
 	const createEditor = vi.fn();
 	const { pickSourceList } = registerSourceHandlers({
 		createEditorWindow: createEditor,
+		recordingEditor: { findEditor: () => editor, canReload: () => false },
 		createSourceSelectorWindow: create,
 		getSourceSelectorWindow: () => current,
 	});
@@ -106,6 +124,33 @@ function pickerFixture() {
 			mocks.handlers.get("select-source")!({ sender: win.webContents }, source),
 	};
 }
+it("hands Home off to the recording HUD without hiding it from the IPC handler", () => {
+	const editor = {
+		hide: vi.fn(),
+		show: vi.fn(),
+		focus: vi.fn(),
+		isDestroyed: () => false,
+		isMinimized: () => false,
+	};
+	const hud = { show: vi.fn(), focus: vi.fn(), isDestroyed: () => false };
+	pickerFixture(editor as unknown as BrowserWindow);
+	mocks.fromWebContents.mockReturnValue(editor);
+	mocks.getHudOverlayWindow.mockReturnValue(hud);
+
+	const showRecordingHud = mocks.handlers.get("show-recording-hud")!;
+	showRecordingHud({ sender: {} });
+	expect(mocks.setHudRecordingPreparationActive).toHaveBeenLastCalledWith(true, undefined);
+	showRecordingHud({ sender: {} }, { hideEditor: true });
+	expect(hud.show).toHaveBeenCalledTimes(2);
+	expect(hud.focus).toHaveBeenCalledTimes(2);
+	expect(mocks.setHudRecordingPreparationActive).toHaveBeenLastCalledWith(true, editor);
+	expect(editor.hide).not.toHaveBeenCalled();
+
+	mocks.handlers.get("show-project-dashboard")!();
+	expect(editor.show).toHaveBeenCalledOnce();
+	expect(editor.focus).toHaveBeenCalledOnce();
+});
+
 it("opens only Permissions when recording needs macOS permissions", () => {
 	Object.defineProperty(process, "platform", { value: "darwin" });
 	const { createEditor } = pickerFixture();
@@ -203,6 +248,51 @@ it("Wayland starts unselected and prepares its portal only after an explicit pic
 	expect(picker.create).not.toHaveBeenCalled();
 	expect(mocks.sources).not.toHaveBeenCalled();
 });
+
+function hudIconFixture() {
+	pickerFixture();
+	mocks.selected = { id: "window:101:0", name: "Selected window" };
+	const mainFrame = {};
+	const sender = { mainFrame };
+	mocks.getHudOverlayWindow.mockReturnValue({ webContents: sender });
+	const request = mocks.handlers.get("get-selected-window-icon")!;
+	const readIcon = () => request({ sender, senderFrame: mainFrame }, "window:101:0");
+	return { request, readIcon, sender };
+}
+
+it("returns only the selected window icon to the HUD main frame", async () => {
+	const { request, readIcon, sender } = hudIconFixture();
+	await expect(request({ sender, senderFrame: {} }, "window:101:0")).resolves.toBeNull();
+	await expect(
+		request({ sender, senderFrame: sender.mainFrame }, "window:102:0"),
+	).resolves.toBeNull();
+	expect(mocks.sources).not.toHaveBeenCalled();
+
+	const resize = vi.fn(() => ({ toDataURL: () => "data:image/png;base64,icon" }));
+	mocks.sources.mockResolvedValueOnce([
+		{ id: "window:102:0" },
+		{ id: "window:101:0", appIcon: { isEmpty: () => false, resize } },
+	]);
+	await expect(readIcon()).resolves.toBe("data:image/png;base64,icon");
+	expect(resize).toHaveBeenCalledWith({ width: 40 });
+});
+
+it("keeps selection usable when icon enumeration fails or the source changes mid-lookup", async () => {
+	const { readIcon } = hudIconFixture();
+	const selected = mocks.selected;
+	mocks.sources.mockRejectedValueOnce(new Error("Icon lookup failed"));
+	await expect(readIcon()).resolves.toBeNull();
+	expect(mocks.handlers.get("get-selected-source")!()).toBe(selected);
+
+	const resize = vi.fn();
+	mocks.sources.mockImplementationOnce(async () => {
+		mocks.selected = { id: "screen:1:0", name: "Screen" };
+		return [{ id: "window:101:0", appIcon: { isEmpty: () => false, resize } }];
+	});
+	await expect(readIcon()).resolves.toBeNull();
+	expect(resize).not.toHaveBeenCalled();
+});
+
 it("hides the full-screen NVIDIA overlay window from Windows window sources", async () => {
 	Object.defineProperty(process, "platform", { value: "win32" });
 	mocks.sources.mockResolvedValue([
@@ -239,4 +329,40 @@ it("does not probe Win32 window styles on other platforms", async () => {
 	mocks.sources.mockResolvedValue([]);
 	await getDesktopSources({ types: ["window"] }, { strict: true });
 	expect(mocks.geometry).not.toHaveBeenCalled();
+});
+
+it.each([
+	undefined,
+	"Capture failed",
+])("waits for finalization before handling a recording with a busy editor (error: %s)", async (error) => {
+	const editor = {
+		webContents: { mainFrame: {} },
+		isMinimized: () => false,
+		reload: vi.fn(),
+		show: vi.fn(),
+		focus: vi.fn(),
+	} as unknown as BrowserWindow;
+	pickerFixture(editor);
+	const sender = Object.assign(new EventEmitter(), { id: 42, isDestroyed: () => false });
+	const open = mocks.handlers.get("open-loading-recording-editor")!;
+	expect(open({ sender })).toEqual({ success: true });
+	expect(editor.reload).not.toHaveBeenCalled();
+	expect(mocks.setProjectPath).not.toHaveBeenCalled();
+	expect(mocks.retainEditorSavePath).toHaveBeenCalledWith(
+		editor.webContents.mainFrame,
+		"/external/old.recordly",
+	);
+	expect(mocks.reveal).not.toHaveBeenCalled();
+	expect(mocks.showError).not.toHaveBeenCalled();
+	expect(recordingEditorLoading.stageBlockedRecording(sender.id, "/recordings/new.mp4")).toBe(
+		true,
+	);
+	expect(recordingEditorLoading.stageBlockedRecording(43, "/recordings/old.mp4")).toBe(false);
+	await mocks.handlers.get("finish-recording-editor")!({ sender }, error);
+	if (error) {
+		expect(mocks.showError).toHaveBeenCalledWith("Recordly", error);
+		expect(mocks.reveal).not.toHaveBeenCalled();
+	} else {
+		expect(mocks.reveal).toHaveBeenCalledExactlyOnceWith("/recordings/new.mp4");
+	}
 });

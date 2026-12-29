@@ -23,7 +23,7 @@ export class RecordingOwnerRecovery {
 	private unwatch: () => void = () => undefined;
 	constructor(
 		private deps: {
-			stop: () => Promise<CaptureStopResult>;
+			stop: (mode?: "initial" | "supplemental") => Promise<CaptureStopResult>;
 			finish: (result: CaptureStopResult) => Promise<CaptureStopResult>;
 			needsFinish?: () => boolean;
 			discard: (path: string) => Promise<void>;
@@ -121,11 +121,11 @@ export class RecordingOwnerRecovery {
 		if (this.owner && (ownerId === undefined || this.owner.id === ownerId))
 			this.userRecording = recording;
 	}
-	stop() {
+	stop(mode: "initial" | "supplemental" = "initial") {
 		if (this.stopping) return this.stopping;
 		this.endedUserRecording = this.userRecording;
 		this.stopping = Promise.resolve()
-			.then(() => this.deps.stop())
+			.then(() => this.deps.stop(mode))
 			.then((result) => {
 				this.stopped = result.success ? result : null;
 				if (!result.success) this.finishFailedStop();

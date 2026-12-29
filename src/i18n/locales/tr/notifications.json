@@ -31,6 +31,8 @@
 	"windowsUnavailable": "Yerel Windows yakalama kullanılamıyor. Tarayıcı yakalamasına geçiliyor.",
 	"windowsCheckFailed": "Yerel Windows yakalama kontrol edilemiyor. Tarayıcı yakalamasına geçiliyor.",
 	"windowsStartFailed": "Yerel Windows yakalama başlatılamadı. Tarayıcı yakalamasına geçiliyor.",
+	"microphoneUnavailable": "Mikrofon sesi olmadan kaydediliyor. Sonraki kayıttan önce seçilen mikrofonu yeniden bağlayın veya başka bir mikrofon seçin.",
+	"microphoneBusy": "Mikrofon sesi olmadan kaydediliyor. Mikrofonu başka bir uygulamanın kullanıp kullanmadığını kontrol edin.",
 	"microphoneDenied": "Mikrofon izni reddedildi. Kayıt mikrofon sesi olmadan devam edecek.",
 	"systemAudioUnavailable": "Bu kaynak için sistem sesi kullanılamıyor. Kayıt sistem sesi olmadan devam edecek.",
 	"timelineDuplicateNoRoom": "Bu öğeyi çoğaltmak için yeterli alan yok.",
@@ -80,5 +82,6 @@
 	"recordingRelinkFailed": "Kayıt yeniden bağlanamadı",
 	"pauseRecordingTrackFailed": "Ekran kaydı duraklatıldı ancak kamera veya ses parçası duraklatılamadı.",
 	"resumeRecordingTrackFailed": "Ekran kaydı devam ettirildi ancak kamera veya ses parçası devam ettirilemedi.",
-	"captionFilesSaveFailed": "Video kaydedildi ancak bazı altyazı dosyaları kaydedilemedi."
+	"captionFilesSaveFailed": "Video kaydedildi ancak bazı altyazı dosyaları kaydedilemedi.",
+	"checkpointPending": "Yapay zekâ aracısı düzenleme yapıyor. İşlem bittiğinde tekrar kaydedin."
 }

@@ -8,6 +8,8 @@ import {
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+import { lockSync } from "proper-lockfile";
 import { APP_SETTINGS_FILE } from "./ipc/constants";
 import { parseJsonWithByteOrderMark } from "./ipc/utils";
 
@@ -36,7 +38,7 @@ export function readAppSettingsStore(): Record<string, unknown> {
 	return result.success ? result.store : {};
 }
 
-export function writeAppSettingsStore(store: Record<string, unknown>) {
+function writeAppSettingsStore(store: Record<string, unknown>) {
 	const serialized = JSON.stringify(store, null, 2);
 	const temporary = `${APP_SETTINGS_FILE}.${randomUUID()}.tmp`;
 	const fd = openSync(temporary, "wx", 0o600);
@@ -72,10 +74,37 @@ export function readAppSetting(key: string): unknown {
 	return hasAppSetting(store, key) ? store[key] : null;
 }
 
-export function writeAppSetting(key: string, value: unknown) {
-	const result = readAppSettingsStoreWithStatus();
-	if (!result.success) throw new Error("Could not read app settings before saving");
-	const store = result.store;
-	store[key] = value;
-	writeAppSettingsStore(store);
+export type AppSettingSnapshot = { found: boolean; value: unknown };
+
+function lockAppSettings() {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			return lockSync(APP_SETTINGS_FILE, { realpath: false });
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ELOCKED" || attempt === 5) throw error;
+			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 8);
+		}
+	}
+}
+
+export function writeAppSetting(key: string, value: unknown, expected?: AppSettingSnapshot) {
+	// All writers share this lock because an atomic rename replaces the whole settings file.
+	const unlock = lockAppSettings();
+	try {
+		const result = readAppSettingsStoreWithStatus();
+		if (!result.success) throw new Error("Could not read app settings before saving");
+		const store = result.store;
+		if (
+			expected &&
+			(expected.found !== hasAppSetting(store, key) ||
+				(expected.found && !isDeepStrictEqual(store[key], expected.value)))
+		) {
+			return false;
+		}
+		store[key] = value;
+		writeAppSettingsStore(store);
+		return true;
+	} finally {
+		unlock();
+	}
 }
