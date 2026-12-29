@@ -194,7 +194,9 @@ export function planAddClipFreezeFrame(params: {
 	}
 
 	const existingHold = getClipFreezeTimelineSpans(clip).find(
-		(span) => timelineMs >= span.startMs && timelineMs < span.endMs,
+		(span) =>
+			timelineMs >= span.startMs &&
+			(timelineMs < span.endMs || (timelineMs === clip.endMs && span.endMs === clip.endMs)),
 	);
 	if (existingHold) {
 		return {

@@ -342,3 +342,20 @@ it.each([
 		}),
 	).toMatchObject({ created: false, freezeFrameId: "held", clipRegions: [clip] });
 });
+
+it("reuses a terminal hold at the exact end of a trimmed clip", () => {
+	const clip = {
+		...fullClip,
+		endMs: 3000,
+		freezeFrames: [{ id: "held", offsetMs: 1000, durationMs: 2000 }],
+	};
+	expect(
+		planAddClipFreezeFrame({
+			clipRegions: [clip],
+			zoomRegions: [],
+			timelineMs: clip.endMs,
+			durationMs: 2000,
+			freezeFrameId: "new",
+		}),
+	).toMatchObject({ created: false, freezeFrameId: "held", clipRegions: [clip] });
+});

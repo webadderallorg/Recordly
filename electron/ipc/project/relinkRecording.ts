@@ -1,7 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { normalizeProjectTimeline } from "../../../src/components/video-editor/projectTimelineNormalization";
-import { getClipSourceEndMs } from "../../../src/components/video-editor/types";
+import {
+	getClipFreezeTimelineSpans,
+	getClipSourceEndMs,
+} from "../../../src/components/video-editor/types";
+import { getEffectiveVideoStreamDurationSeconds } from "../../../src/lib/mediaTiming";
 import { isSupportedLocalMediaPath } from "../../mediaTypes";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { probeNativeVideoMetadata } from "../ffmpeg/metadata";
@@ -14,8 +18,9 @@ import {
 import { isLoadableProjectData, requireLibraryProject } from "./manager";
 
 /** Include undo history and trim bounds so reconnecting cannot truncate saved edits. */
-export function requiredRecordingDurationMs(project: Record<string, unknown>): number {
+function requiredRecordingBounds(project: Record<string, unknown>) {
 	let required = 0;
+	let latestHoldMs = -1;
 	const visit = (value: unknown) => {
 		if (!value || typeof value !== "object") return;
 		if (Array.isArray(value)) {
@@ -44,6 +49,11 @@ export function requiredRecordingDurationMs(project: Record<string, unknown>): n
 							],
 						}).normalizedClipRegions[0]
 					: undefined;
+			if (heldClip) {
+				for (const hold of getClipFreezeTimelineSpans(heldClip)) {
+					latestHoldMs = Math.max(latestHoldMs, hold.sourceMs);
+				}
+			}
 			const end = heldClip
 				? getClipSourceEndMs(heldClip)
 				: start + Math.max(0, endMs - startMs) * rate;
@@ -82,7 +92,11 @@ export function requiredRecordingDurationMs(project: Record<string, unknown>): n
 			}
 		}
 	}
-	return required;
+	return { durationMs: required, latestHoldMs };
+}
+
+export function requiredRecordingDurationMs(project: Record<string, unknown>): number {
+	return requiredRecordingBounds(project).durationMs;
 }
 
 /** A native picker supplies the replacement; the renderer never authorizes a new path. */
@@ -132,7 +146,12 @@ export async function relinkProjectRecording(
 		50,
 		1000 / Math.max(1, Number.isFinite(metadata.frameRate) ? metadata.frameRate : 60),
 	);
-	if (metadata.duration * 1000 + toleranceMs < requiredRecordingDurationMs(project))
+	const { durationMs, latestHoldMs } = requiredRecordingBounds(project);
+	// An out-point is exclusive, but a hold needs a displayed frame at its source time.
+	if (
+		metadata.duration * 1000 + toleranceMs < durationMs ||
+		latestHoldMs / 1000 >= getEffectiveVideoStreamDurationSeconds(metadata)
+	)
 		throw new Error("relinkRecordingTooShort");
 	try {
 		await updateProjectFileAtomically(

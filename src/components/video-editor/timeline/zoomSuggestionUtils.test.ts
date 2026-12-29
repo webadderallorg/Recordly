@@ -94,7 +94,18 @@ describe("auto zooms on edited clips", () => {
 			freezeFrames: [{ id: "hold", offsetMs: 4000, durationMs: 3000 }],
 		};
 		const clicks = (at: number) => [makeClick(at), makeClick(at + 100, 0.5, 0.5, "mouseup")];
-		expect(suggest(clicks(4000), [clip], 7000).suggestions).toHaveLength(1);
+		expect(suggest(clicks(4000), [clip], 7000).suggestions).toMatchObject([
+			{ end: clip.endMs },
+		]);
+		const releasedAtHold = [makeClick(3900), makeClick(4000, 0.5, 0.5, "mouseup")];
+		expect(suggest(releasedAtHold, [clip], 7000).suggestions[0].end).toBeLessThan(clip.endMs);
+		const stillDown = buildInteractionZoomSuggestions({
+			cursorTelemetry: [{ ...makeClick(4000), mouseButton: 1 }],
+			clipRegions: [clip],
+			totalMs: clip.endMs,
+			motion,
+		});
+		expect(stillDown.suggestions).toMatchObject([{ end: clip.endMs }]);
 		expect(suggest(clicks(4001), [clip], 7000).suggestions).toEqual([]);
 		expect(
 			suggest(clicks(4000), [{ ...clip, endMs: 4000, freezeFrames: [] }], 4000).suggestions,

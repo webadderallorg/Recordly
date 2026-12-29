@@ -231,7 +231,12 @@ export function buildInteractionZoomSuggestions(params: {
 		clipRegions.length > 0
 			? Math.max(
 					normalizedSamples[normalizedSamples.length - 1].timeMs,
-					...clipRegions.map(getClipSourceEndMs),
+					// A known button with no release stays down through the final held frame.
+					...clipRegions.map((clip) => {
+						const heldEnd = terminalHoldSourceMs(clip);
+						const end = getClipSourceEndMs(clip);
+						return heldEnd === undefined ? end : Math.max(end, heldEnd + 1);
+					}),
 				)
 			: totalMs;
 	const clickCandidates = detectInteractionCandidates(normalizedSamples, recordingEndMs).filter(
@@ -268,10 +273,10 @@ export function buildInteractionZoomSuggestions(params: {
 										Math.max(candidate.centerTimeMs, sourceStart),
 										clip,
 									),
-									endTimeMs: projectClipSourceTime(
-										Math.min(end, sourceEnd),
-										clip,
-									),
+									endTimeMs:
+										heldEnd !== undefined && end > heldEnd
+											? clip.endMs
+											: projectClipSourceTime(Math.min(end, sourceEnd), clip),
 								},
 							];
 						});
