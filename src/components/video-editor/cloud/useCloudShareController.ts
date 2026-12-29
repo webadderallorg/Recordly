@@ -196,11 +196,10 @@ export function useCloudShareController(props: Props) {
 
 	const [notes, setNotes] = useState("");
 	const {
-		setCapacity,
+		applyUploadCapacity,
 		checkingCapacity,
 		capacityError,
 		capacityIdentity,
-		setCapacityIdentity,
 		currentCapacityIdentity,
 		verifiedCapacity,
 		canUpgrade,
@@ -312,8 +311,7 @@ export function useCloudShareController(props: Props) {
 				true,
 			);
 			if (!isCurrentAccount() || cancelRequestedRef.current) return;
-			setCapacity(capacity);
-			setCapacityIdentity(currentCapacityIdentity);
+			applyUploadCapacity(capacity);
 			// Capacity is live state. A refresh can change the limit or unblock sharing.
 			if (!capacity.available) {
 				operation.finish("blocked");
@@ -419,11 +417,9 @@ export function useCloudShareController(props: Props) {
 		title,
 		t,
 		suppressSuccessToast,
-		currentCapacityIdentity,
 		recoverSession,
 		latestAuthToken,
-		setCapacity,
-		setCapacityIdentity,
+		applyUploadCapacity,
 	]);
 
 	const handleCancel = useCallback(async () => {
