@@ -41,11 +41,16 @@ const hooks = vi.hoisted(() => {
 			}
 			return [state.value, state.set] as const;
 		},
-		useEffect(effect: () => void, _deps: readonly unknown[]) {
+		useEffect(effect: () => void | (() => void), deps: readonly unknown[]) {
 			const index = cursor++;
-			if (!slots[index]) {
-				slots[index] = true;
-				effects.push(effect);
+			const previous = slots[index] as
+				| { deps: readonly unknown[]; cleanup?: () => void }
+				| undefined;
+			if (!previous || deps.some((value, i) => value !== previous.deps[i])) {
+				effects.push(() => {
+					previous?.cleanup?.();
+					slots[index] = { deps, cleanup: effect() };
+				});
 			}
 		},
 	};
@@ -53,7 +58,7 @@ const hooks = vi.hoisted(() => {
 vi.mock("react", async (original) => ({ ...(await original<typeof import("react")>()), ...hooks }));
 vi.mock("@/lib/auth/recordlyAuth", () => ({ hasRecordlySession: async () => true }));
 
-import { useRecorderPreferences } from "./useRecorderPreferences";
+import { useLaunchBlurSync, useRecorderPreferences } from "./useRecorderPreferences";
 
 let preferences!: (value: unknown) => void;
 let countdown!: (value: unknown) => void;
@@ -278,4 +283,70 @@ it("ignores stale failure notices and retry actions after a newer choice", async
 	warning.mock.calls[0][1].action.onClick();
 	expect(savedPreferences).toHaveBeenCalledTimes(2);
 	await expect(hud.refreshWebcamBackgroundBlur()).resolves.toEqual(latest);
+});
+
+it("syncs committed editor blur to a retained HUD without replacing a take or a slider edit", async () => {
+	let changed!: () => void;
+	const unsubscribe = vi.fn();
+	Object.assign(window.electronAPI, {
+		onWebcamBlurPreferenceChanged: (listener: () => void) => {
+			changed = listener;
+			return unsubscribe;
+		},
+	});
+	const render = (busy = false) =>
+		hooks.render(() => {
+			const hud = useRecorderPreferences();
+			useLaunchBlurSync(busy, hud.refreshWebcamBackgroundBlur);
+			return hud;
+		});
+	render();
+	preferences(stored);
+	await flush();
+	const first = { enabled: true, amount: 17 };
+	const next = { enabled: false, amount: 8 };
+	const read = vi.fn().mockResolvedValue({ ...stored, webcamBackgroundBlur: first });
+	Object.assign(window.electronAPI, { getRecordingPreferences: read });
+	changed();
+	await flush();
+	expect(render().webcamBackgroundBlur).toEqual(first);
+	render(true);
+	expect(unsubscribe).toHaveBeenCalled();
+	read.mockResolvedValue({ ...stored, webcamBackgroundBlur: next });
+	changed();
+	await flush();
+	expect(render(true).webcamBackgroundBlur).toEqual(first);
+	expect(read).toHaveBeenCalledOnce();
+	render();
+	await flush();
+	const hud = render();
+	expect(hud.webcamBackgroundBlur).toEqual(next);
+	const local = { enabled: true, amount: 11 };
+	await hud.persistWebcamBackgroundBlur(local, "preview");
+	changed();
+	await flush();
+	expect(render().webcamBackgroundBlur).toEqual(local);
+	expect(savedPreferences).not.toHaveBeenCalled();
+});
+
+it("does not let a delayed preview refresh replace a newer take preference", async () => {
+	const hud = hooks.render(useRecorderPreferences);
+	preferences(stored);
+	await flush();
+	const earlier = Promise.withResolvers<unknown>();
+	const latest = Promise.withResolvers<unknown>();
+	const next = { enabled: true, amount: 18 };
+	Object.assign(window.electronAPI, {
+		getRecordingPreferences: vi
+			.fn()
+			.mockReturnValueOnce(earlier.promise)
+			.mockReturnValueOnce(latest.promise),
+	});
+	const first = hud.refreshWebcamBackgroundBlur();
+	const second = hud.refreshWebcamBackgroundBlur();
+	earlier.resolve({ ...stored, webcamBackgroundBlur: { enabled: false, amount: 8 } });
+	await first;
+	latest.resolve({ ...stored, webcamBackgroundBlur: next });
+	await second;
+	expect(hooks.render(useRecorderPreferences).webcamBackgroundBlur).toEqual(next);
 });

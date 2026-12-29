@@ -180,14 +180,29 @@ export function registerSettingsHandlers() {
 		return getBrowserMicrophoneProfileFromEnv();
 	});
 
-	ipcMain.handle("set-recording-preferences", async (_, prefs: RecordingPreferencesPatch) => {
+	ipcMain.handle("set-recording-preferences", async (event, prefs: RecordingPreferencesPatch) => {
 		try {
 			await recordingPreferencesStore.update(prefs);
-			return { success: true };
 		} catch (error) {
 			console.error("Failed to save recording preferences:", error);
 			return { success: false, error: String(error) };
 		}
+		if (prefs.webcamBackgroundBlur !== undefined) {
+			for (const win of BrowserWindow.getAllWindows()) {
+				if (
+					win.isDestroyed() ||
+					win.webContents === event.sender ||
+					win.webContents.isDestroyed()
+				)
+					continue;
+				try {
+					win.webContents.send("webcam-blur-preference-changed");
+				} catch (error) {
+					console.warn("Could not deliver webcam blur change:", error);
+				}
+			}
+		}
+		return { success: true };
 	});
 
 	ipcMain.handle("get-countdown-delay", async () => {

@@ -37,6 +37,7 @@ export function useRecorderPreferences() {
 	const latestBlur = useRef(webcamBackgroundBlur);
 	// Initial hydration is a fallback until a manual edit or a successful refresh.
 	const blurRevision = useRef(0);
+	const blurRequest = useRef(0);
 	const hasUnsavedBlur = useRef(false);
 	const [webcamDeviceId, setWebcamDeviceId] = useState<string | undefined>(undefined);
 
@@ -189,12 +190,18 @@ export function useRecorderPreferences() {
 
 	// The HUD can outlive the editor. Read its last saved change for each take,
 	// without overwriting a newer manual choice made during the IPC call.
-	const refreshWebcamBackgroundBlur = useCallback(async () => {
+	const refreshWebcamBackgroundBlur = useCallback(async (signal?: AbortSignal) => {
 		if (hasUnsavedBlur.current) return latestBlur.current;
+		const request = ++blurRequest.current;
 		const revision = blurRevision.current;
 		try {
 			const result = await window.electronAPI.getRecordingPreferences();
-			if (result.success && blurRevision.current === revision) {
+			if (
+				result.success &&
+				!signal?.aborted &&
+				blurRequest.current === request &&
+				blurRevision.current === revision
+			) {
 				blurRevision.current += 1;
 				latestBlur.current = normalizeWebcamBackgroundBlurSettings(
 					result.webcamBackgroundBlur,
@@ -251,4 +258,31 @@ export function useRecorderPreferences() {
 		persistWebcamBackgroundBlur,
 		persistWebcamDeviceId,
 	};
+}
+
+// The HUD can remain visible without gaining focus while the editor saves.
+// Keep the current take's preview fixed and catch up when the HUD becomes idle.
+export function useLaunchBlurSync(
+	busy: boolean,
+	refresh: (signal?: AbortSignal) => Promise<WebcamBackgroundBlurSettings>,
+) {
+	const deferred = useRef(false);
+	useEffect(() => {
+		let pending: AbortController | undefined;
+		const update = async () => {
+			deferred.current = true;
+			if (busy) return;
+			pending?.abort();
+			const request = new AbortController();
+			pending = request;
+			await refresh(request.signal);
+			if (!request.signal.aborted) deferred.current = false;
+		};
+		const unsubscribe = window.electronAPI?.onWebcamBlurPreferenceChanged?.(update);
+		if (!busy && deferred.current) void update();
+		return () => {
+			pending?.abort();
+			unsubscribe?.();
+		};
+	}, [busy, refresh]);
 }

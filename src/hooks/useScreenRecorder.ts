@@ -5,7 +5,7 @@ import { useRecorderClock } from "./useRecorderClock";
 import { useRecorderControls } from "./useRecorderControls";
 import { useRecorderEditorSession } from "./useRecorderEditorSession";
 import { useRecorderMediaCleanup } from "./useRecorderMediaCleanup";
-import { useRecorderPreferences } from "./useRecorderPreferences";
+import { useLaunchBlurSync, useRecorderPreferences } from "./useRecorderPreferences";
 import { useRecorderStartup } from "./useRecorderStartup";
 import { useRecorderState } from "./useRecorderState";
 import { useRecorderStop } from "./useRecorderStop";
@@ -63,6 +63,14 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	const preferences = useRecorderPreferences();
 	const clock = useRecorderClock();
 	const state = useRecorderState(preferences);
+	useLaunchBlurSync(
+		state.starting ||
+			state.countdownActive ||
+			state.recording ||
+			state.restarting ||
+			state.finalizing,
+		preferences.refreshWebcamBackgroundBlur,
+	);
 	const webcam = useRecorderWebcam({
 		...preferences,
 		...clock,
