@@ -28,6 +28,7 @@ import {
 	snapRegionSpan,
 } from "./core/clipPresentation";
 import { ZOOM_ROW_ID } from "./core/constants";
+import { displayHoldSpans, type FilmstripHold } from "./core/filmstrip";
 import { useTimelinePresentation } from "./core/TimelinePresentation";
 import { formatPlayheadTime } from "./core/time";
 import type { AudioPeaksData } from "./core/timelineTypes";
@@ -57,7 +58,7 @@ interface ItemProps {
 	zoomMode?: "auto" | "manual";
 	speedValue?: number;
 	/** Freeze frame holds, in ms relative to the item start. */
-	freezeSpans?: Span[];
+	freezeSpans?: FilmstripHold[];
 	waveformPeaks?: AudioPeaksData | null;
 	waveformSegmentSpan?: Span;
 	waveformGain?: number;
@@ -145,6 +146,15 @@ export default function Item({
 	const displaySpan = clipPresentation?.length
 		? getRegionDisplaySpan(visibleSpan, clipPresentation)
 		: (suppliedDisplaySpan ?? visibleSpan);
+	const waveformHolds = useMemo(
+		() =>
+			displayHoldSpans(
+				freezeSpans,
+				span.end - span.start,
+				displaySpan.end - displaySpan.start,
+			),
+		[freezeSpans, span.end, span.start, displaySpan.end, displaySpan.start],
+	);
 	const nodeRef = useRef<HTMLDivElement | null>(null);
 	const dragOriginRef = useRef<{
 		span: Span;
@@ -583,7 +593,7 @@ export default function Item({
 					)}
 					{audioPeaks && (
 						<AudioWaveform
-							freezeSpans={freezeSpans}
+							freezeSpans={waveformHolds}
 							peaks={audioPeaks}
 							segmentStartMs={waveformSegmentSpan?.start ?? span.start}
 							segmentEndMs={waveformSegmentSpan?.end ?? span.end}

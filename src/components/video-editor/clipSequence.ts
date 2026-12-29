@@ -10,8 +10,8 @@ import {
 	type ClipRegion,
 	getClipFreezeTimelineSpans,
 	getClipSourceStartMs,
-	mapSourceTimeToTimelineTime,
-	mapTimelineTimeToSourceTime,
+	projectClipSourceTime,
+	projectClipTimelineTime,
 	sortClipRegions,
 } from "./types";
 
@@ -57,6 +57,19 @@ function safeSpeed(clip: ClipRegion): number {
 	return Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
 }
 
+// Moved masks can have their own relative holds. Rebuild only when the clip clock changes.
+function holdTimingChanged(before: ClipRegion, after: ClipRegion) {
+	const a = before.freezeFrames ?? [],
+		b = after.freezeFrames ?? [];
+	if (!a.length && !b.length) return false;
+	return (
+		a.length !== b.length ||
+		safeSpeed(before) !== safeSpeed(after) ||
+		getClipSourceStartMs(before) !== getClipSourceStartMs(after) ||
+		a.some((h, i) => h.offsetMs !== b[i].offsetMs || h.durationMs !== b[i].durationMs)
+	);
+}
+
 export function mapWithinClip(time: number, before: ClipRegion, after: ClipRegion): number {
 	if (before.freezeFrames?.length || after.freezeFrames?.length) {
 		if (time === before.endMs) return after.endMs;
@@ -71,17 +84,10 @@ export function mapWithinClip(time: number, before: ClipRegion, after: ClipRegio
 					? next.endMs
 					: next.startMs + Math.min(time - hold.startMs, next.durationMs);
 		}
-		return mapSourceTimeToTimelineTime(mapTimelineTimeToSourceTime(time, [before]), [after]);
 	}
-	const source = getClipSourceStartMs(before) + (time - before.startMs) * safeSpeed(before);
+	const source = projectClipTimelineTime(time, before);
 	return Math.round(
-		Math.max(
-			after.startMs,
-			Math.min(
-				after.endMs,
-				after.startMs + (source - getClipSourceStartMs(after)) / safeSpeed(after),
-			),
-		),
+		Math.max(after.startMs, Math.min(after.endMs, projectClipSourceTime(source, after))),
 	);
 }
 
@@ -178,10 +184,7 @@ export function rippleRegions<
 		const retainedSpans = before.flatMap((clip) => {
 			const next = byId.get(clip.id);
 			if (!next) return [];
-			const retainedStart = clip.freezeFrames?.length
-				? mapSourceTimeToTimelineTime(getClipSourceStartMs(next), [clip])
-				: clip.startMs +
-					(getClipSourceStartMs(next) - getClipSourceStartMs(clip)) / safeSpeed(clip);
+			const retainedStart = projectClipSourceTime(getClipSourceStartMs(next), clip);
 			const start = Math.max(region.startMs, clip.startMs, retainedStart);
 			const end = Math.min(region.endMs, clip.endMs);
 			if (end <= start) return [];
@@ -194,8 +197,8 @@ export function rippleRegions<
 				clip.freezeFrames?.length || next.freezeFrames?.length
 					? start -
 						region.startMs +
-						(mapTimelineTimeToSourceTime(startMs, [next]) -
-							mapTimelineTimeToSourceTime(start, [clip])) /
+						(projectClipTimelineTime(startMs, next) -
+							projectClipTimelineTime(start, clip)) /
 							oldSpeed
 					: clip.startMs -
 						region.startMs +
@@ -209,7 +212,7 @@ export function rippleRegions<
 				newSpeed / oldSpeed,
 				elapsedForMasks,
 			);
-			if (clocks.maskTrack || clocks.maskGroup) {
+			if ((clocks.maskTrack || clocks.maskGroup) && holdTimingChanged(clip, next)) {
 				const holds = getClipFreezeTimelineSpans(next)
 					.filter((h) => h.startMs < endMs && h.endMs > startMs)
 					.map((h) => ({ startMs: h.startMs - startMs, endMs: h.endMs - startMs }));

@@ -75,3 +75,23 @@ it("projects and edits caption boundaries around a hold", () => {
 		endMs: 2700,
 	});
 });
+
+it("retains sub-millisecond caption edges after a hold and rejects hold-only inserts", () => {
+	const clip = {
+		id: "clip",
+		startMs: 0,
+		endMs: 5000,
+		speed: 2,
+		freezeFrames: [{ id: "hold", offsetMs: 1000, durationMs: 2000 }],
+	};
+	const [cue] = projectCaptionCues(
+		[{ id: "cue", text: "hi", startMs: 2001, endMs: 2002 }],
+		[clip],
+	);
+	expect(cue).toMatchObject({ startMs: 3000.5, endMs: 3001 });
+	expect(captionSpanToSource(clip, { start: cue.startMs, end: cue.endMs })).toEqual({
+		startMs: 2001,
+		endMs: 2002,
+	});
+	expect(captionSpanToSource(clip, { start: 1000, end: 2000 })).toBeNull();
+});

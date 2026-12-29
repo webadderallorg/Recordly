@@ -351,7 +351,7 @@ export function useClipRegionCommands({
 				warnFreezeFrameBlocked(plan.blockedReason);
 				return;
 			}
-			applySequence(plan.clipRegions, plan.zoomRegions);
+			if (plan.clipRegions !== clipRegions) applySequence(plan.clipRegions, plan.zoomRegions);
 		},
 		[clipRegions, applySequence, warnFreezeFrameBlocked, zoomRegions],
 	);

@@ -1,7 +1,20 @@
 import type { Span } from "dnd-timeline";
 
+export type FilmstripHold = Span & { sourceMs?: number };
+
+/** The waveform's display span excludes clip gutters. Keep holds in that same coordinate system. */
+export function displayHoldSpans(
+	holds: Span[] | undefined,
+	duration: number,
+	displayDuration: number,
+) {
+	if (!holds?.length || duration <= 0) return;
+	const scale = displayDuration / duration;
+	return holds.map(({ start, end }) => ({ start: start * scale, end: end * scale }));
+}
+
 /** Both the filmstrip and source waveform use the same relative hold intervals. */
-export function timelineSourceSampler(span: Span, source: Span, holds: Span[] = []) {
+export function timelineSourceSampler(span: Span, source: Span, holds: FilmstripHold[] = []) {
 	const movingDuration =
 		span.end - span.start - holds.reduce((sum, h) => sum + h.end - h.start, 0);
 	const speed = movingDuration > 0 ? (source.end - source.start) / movingDuration : 0;
@@ -9,7 +22,8 @@ export function timelineSourceSampler(span: Span, source: Span, holds: Span[] = 
 		const elapsed = time - span.start;
 		let moving = elapsed;
 		for (const hold of holds) {
-			if (elapsed <= hold.start) break;
+			if (elapsed < hold.start) break;
+			if (elapsed < hold.end && hold.sourceMs !== undefined) return hold.sourceMs;
 			moving -= Math.min(elapsed, hold.end) - hold.start;
 		}
 		return source.start + moving * speed;
@@ -22,7 +36,7 @@ export function filmstripSampleTimes(
 	source: Span,
 	visible: Span,
 	count: number,
-	holds?: Span[],
+	holds?: FilmstripHold[],
 ) {
 	const start = Math.max(span.start, visible.start);
 	const end = Math.min(span.end, visible.end);

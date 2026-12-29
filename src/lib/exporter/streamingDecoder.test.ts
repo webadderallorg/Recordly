@@ -443,6 +443,30 @@ describe("StreamingVideoDecoder decode failures", () => {
 		await decoder.loadMetadata("/tmp/clip-timeline.mp4");
 		return decoder;
 	}
+	it("reports early EOF instead of extending the last held frame over missing footage", async () => {
+		const info = await mockDemuxerGetMediaInfo();
+		mockDemuxerGetMediaInfo.mockResolvedValueOnce({
+			...info,
+			duration: 10,
+			streams: info.streams.map((s) => ({ ...s, duration: 10 })),
+		});
+		const decoder = await createFourSecondDecoder();
+		try {
+			await expect(
+				decoder.decodeAll(30, undefined, undefined, vi.fn(), [
+					{
+						id: "a",
+						startMs: 0,
+						endMs: 11000,
+						speed: 1,
+						freezeFrames: [{ id: "hold", offsetMs: 3990, durationMs: 1000 }],
+					},
+				]),
+			).rejects.toThrow(/ended early|Missing decoded clip frame/);
+		} finally {
+			decoder.destroy();
+		}
+	});
 	it("holds the last presented frame when the requested freeze is between the last PTS and EOF", async () => {
 		const decoder = await createFourSecondDecoder();
 		const frames: number[] = [];

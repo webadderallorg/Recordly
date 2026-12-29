@@ -69,10 +69,13 @@ export function buildTimelineItems(params: {
 		const speed = getSafeClipSpeed(region);
 		const sourceEndMs = getClipSourceEndMs(region);
 		const speedLabel = formatClipSpeedLabel(speed);
-		const freezeSpans = getClipFreezeTimelineSpans(region).map(({ startMs, endMs }) => ({
-			start: startMs - region.startMs,
-			end: endMs - region.startMs,
-		}));
+		const freezeSpans = getClipFreezeTimelineSpans(region).map(
+			({ startMs, endMs, sourceMs }) => ({
+				sourceMs,
+				start: startMs - region.startMs,
+				end: endMs - region.startMs,
+			}),
+		);
 
 		return {
 			id: region.id,

@@ -166,8 +166,10 @@ export function useCaptionCommands({
 		(span: Span) => {
 			const clip = findClipAtTimelineTime(span.start, clipRegions);
 			if (!clip) return;
+			const source = captionSpanToSource(clip, span);
+			if (!source) return;
 			cancelEdit();
-			const newCue = createCaptionCue(captionSpanToSource(clip, span));
+			const newCue = createCaptionCue(source);
 			setAutoCaptions((captions) => addCue(captions, newCue));
 			setSelectedCaptionId(newCue.id);
 			setActiveEffectSection("caption");

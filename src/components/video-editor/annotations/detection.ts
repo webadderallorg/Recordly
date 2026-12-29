@@ -92,6 +92,13 @@ function scanBoundaries(durationMs: number, clips: readonly ClipRegion[]) {
 	for (const clip of clips) {
 		const from = Math.max(0, getClipSourceStartMs(clip));
 		const to = Math.min(durationMs, getClipSourceEndMs(clip));
+		// A held frame may fall between regular samples. Resume the grid immediately after it.
+		for (const { sourceMs } of getClipFreezeTimelineSpans(clip)) {
+			if (sourceMs < from || sourceMs >= to || sourceMs % sampleMs === 0) continue;
+			boundaries.add(sourceMs);
+			const resume = Math.ceil(sourceMs / sampleMs) * sampleMs;
+			if (resume < durationMs) boundaries.add(resume);
+		}
 		const nextSample = Math.ceil(from / sampleMs) * sampleMs;
 		if (from >= to || nextSample < to) continue;
 		// Start a batch inside a trim that the regular grid would miss, then

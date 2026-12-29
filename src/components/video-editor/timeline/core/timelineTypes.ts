@@ -1,6 +1,7 @@
 import type { Span } from "dnd-timeline";
 import type { ShortcutBinding } from "@/lib/shortcuts";
 import type { AnnotationType, ZoomMode } from "../../types";
+import type { FilmstripHold } from "./filmstrip";
 
 export interface ClipSequenceSpan extends Span {
 	/** Insertion index after removing the active clip from the ordered sequence. */
@@ -53,7 +54,7 @@ export interface TimelineRenderItem {
 	showSourceAudio?: boolean;
 	muted?: boolean;
 	/** Freeze frame holds inside a clip, in ms relative to the clip's timeline start. */
-	freezeSpans?: Span[];
+	freezeSpans?: FilmstripHold[];
 	variant: "zoom" | "trim" | "clip" | "annotation" | "speed" | "audio" | "caption";
 }
 

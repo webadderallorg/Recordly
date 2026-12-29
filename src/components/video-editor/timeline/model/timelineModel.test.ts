@@ -78,7 +78,7 @@ describe("timeline model", () => {
 		expect(items[0]).toMatchObject({
 			span: { start: 1_000, end: 13_000 },
 			sourceSpan: { start: 1_000, end: 11_000 },
-			freezeSpans: [{ start: 4_000, end: 6_000 }],
+			freezeSpans: [{ sourceMs: 5_000, start: 4_000, end: 6_000 }],
 		});
 	});
 

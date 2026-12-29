@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+	displayHoldSpans,
 	filmstripKeyframeTolerance,
 	filmstripRepresentativeTime,
 	filmstripSampleTimes,
+	timelineSourceSampler,
 } from "./filmstrip";
 
 describe("filmstrip source sampling", () => {
@@ -82,4 +84,17 @@ it("samples moving sections at their actual speed and repeats held frames", () =
 			{ start: 4000, end: 6000 },
 		]),
 	).toEqual([4500, 4500, 4500]);
+});
+
+it("samples the precise held source timestamp even when the timeline rounds at 3x", () => {
+	const span = { start: 0, end: 3000 },
+		hold = { start: 333, end: 2333, sourceMs: 1000 };
+	expect(filmstripSampleTimes(span, span, hold, 3, [hold])).toEqual([1000, 1000, 1000]);
+});
+it("keeps the waveform hold aligned after removing the clip gutter", () => {
+	const holds = displayHoldSpans([{ start: 4000, end: 6000 }], 10000, 8800);
+	expect(holds).toEqual([{ start: 3520, end: 5280 }]);
+	const sample = timelineSourceSampler({ start: 100, end: 8900 }, { start: 0, end: 8000 }, holds);
+	expect(sample(3620)).toBeCloseTo(4000);
+	expect(sample(5380)).toBeCloseTo(4000);
 });

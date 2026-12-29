@@ -573,7 +573,7 @@ function mapNearestClipBoundary(timeMs: number, clips: ClipRegion[], from: "time
 	return nearestTimeMs;
 }
 
-function mapTimelineTimeToSourceTimeInClip(timeMs: number, clip: ClipRegion): number {
+export function projectClipTimelineTime(timeMs: number, clip: ClipRegion): number {
 	let heldBeforeMs = 0;
 	for (const span of getClipFreezeTimelineSpans(clip)) {
 		if (timeMs < span.startMs) break;
@@ -581,9 +581,8 @@ function mapTimelineTimeToSourceTimeInClip(timeMs: number, clip: ClipRegion): nu
 		heldBeforeMs += span.durationMs;
 	}
 
-	return Math.round(
-		getClipSourceStartMs(clip) +
-			(timeMs - clip.startMs - heldBeforeMs) * getSafeClipSpeed(clip),
+	return (
+		getClipSourceStartMs(clip) + (timeMs - clip.startMs - heldBeforeMs) * getSafeClipSpeed(clip)
 	);
 }
 
@@ -609,7 +608,7 @@ export function mapTimelineTimeToSourceTime(timeMs: number, clips: ClipRegion[])
 			continue;
 		}
 
-		return mapTimelineTimeToSourceTimeInClip(roundedTimeMs, clip);
+		return Math.round(projectClipTimelineTime(roundedTimeMs, clip));
 	}
 
 	if (sortedClips.length === 0) {

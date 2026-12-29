@@ -1,6 +1,7 @@
 import { type Span, useTimelineContext } from "dnd-timeline";
 import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { FilmstripHold } from "../../core/filmstrip";
 import { filmstripKeyframeTolerance, filmstripSampleTimes } from "../../core/filmstrip";
 import { extractFilmstrip } from "./frameCache";
 
@@ -13,7 +14,7 @@ export function ClipFilmstrip({
 	path: string;
 	span: Span;
 	sourceSpan: Span;
-	freezeSpans?: Span[];
+	freezeSpans?: FilmstripHold[];
 }) {
 	const { range } = useTimelineContext();
 	const ref = useRef<HTMLDivElement>(null);
@@ -93,7 +94,7 @@ function FilmstripTiles({
 	path: string;
 	span: Span;
 	sourceSpan: Span;
-	freezeSpans?: Span[];
+	freezeSpans?: FilmstripHold[];
 	windowRange: Span & { count: number };
 }) {
 	const [frames, setFrames] = useState<string[]>([]);

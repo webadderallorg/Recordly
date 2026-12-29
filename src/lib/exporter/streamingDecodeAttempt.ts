@@ -32,6 +32,7 @@ const STARTUP_MAX_PENDING_FRAMES = 28;
 const FIRST_DECODED_FRAME_WAIT_MS = 8_000;
 const DECODE_FRAME_WAIT_MS = 30_000;
 const DECODE_STOP_WAIT_MS = 1000;
+const EARLY_END_TOLERANCE_SEC = 1;
 
 export async function decodeVideoStreamAttempt(
 	context: StreamingDecodeContext,
@@ -469,6 +470,16 @@ export async function decodeVideoStreamAttempt(
 		if (!decodeError && heldFrame && segmentIdx < segments.length) {
 			while (!context.cancelled && segmentIdx < segments.length) {
 				const segment = segments[segmentIdx];
+				// A valid hold near EOF does not imply the rest of the requested footage exists.
+				const count = segmentOutputFrameCounts[segmentIdx];
+				if (
+					segment.speed !== 0 &&
+					segments[segmentIdx - 1]?.speed === 0 &&
+					count > segmentFrameIndex &&
+					segmentSourceTime(segment, count - 1, targetFrameRate) - heldFrameSec >
+						EARLY_END_TOLERANCE_SEC
+				)
+					break;
 				// A sample window can start between the final source frame and EOF.
 				// Its one-frame read pre-roll is still eligible for that in-duration sample.
 				const hasEligibleWindowPreroll =
@@ -544,7 +555,7 @@ export async function decodeVideoStreamAttempt(
 	if (
 		!context.cancelled &&
 		lastDecodedFrameSec !== null &&
-		requiredEndSec - lastDecodedFrameSec > 1 &&
+		requiredEndSec - lastDecodedFrameSec > EARLY_END_TOLERANCE_SEC &&
 		exportFrameIndex < expectedOutputFrames
 	) {
 		throw buildVideoDecodeFailure(

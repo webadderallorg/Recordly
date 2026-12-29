@@ -165,3 +165,23 @@ it("freezes a tracked redaction during a hold and delays subsequent detections",
 	}
 	expect(activeMasks([block], 3500)).toHaveLength(0);
 });
+
+it("samples an off-grid held frame without losing regular samples", async () => {
+	const sampled: number[] = [];
+	const matches = await scanRecording(
+		input,
+		500,
+		[{ ...clip, endMs: 2500, freezeFrames: [{ id: "h", offsetMs: 155, durationMs: 2000 }] }],
+		new AbortController().signal,
+		vi.fn(),
+		async ({ startMs, endMs }) =>
+			Array.from({ length: Math.ceil((endMs - startMs) / 100) }, (_, i) => {
+				const timeMs = startMs + i * 100;
+				sampled.push(timeMs);
+				return { timeMs, boxes: timeMs === 155 ? [box] : [] };
+			}),
+	);
+	expect(sampled).toEqual([0, 100, 155, 200, 300, 400]);
+	expect(matches[0].startMs).toBeLessThanOrEqual(155);
+	expect(matches[0].endMs).toBeGreaterThanOrEqual(2155);
+});

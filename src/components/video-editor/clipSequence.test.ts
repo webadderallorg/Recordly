@@ -228,3 +228,17 @@ it("keeps effects and audio anchors inside a retained hold", () => {
 	expect(mapClipSequenceTime(3000, [clip], [longer])).toBe(4000);
 	expect(mapClipSequenceTime(1750, [clip], [longer])).toBe(1750);
 });
+
+it("preserves fractional source anchors just after a slow hold", () => {
+	const hold = { id: "hold", offsetMs: 1000, durationMs: 2000 };
+	const clip = { id: "clip", startMs: 0, endMs: 18000, speed: 0.25, freezeFrames: [hold] };
+	const anchors = [{ startMs: 6001, endMs: 7000 }];
+	expect(rippleRegionAnchors(anchors, [clip], [clip])).toEqual(anchors);
+	expect(
+		rippleRegionAnchors(
+			anchors,
+			[clip],
+			[{ ...clip, endMs: 19000, freezeFrames: [{ ...hold, durationMs: 3000 }] }],
+		),
+	).toEqual([{ startMs: 7001, endMs: 8000 }]);
+});

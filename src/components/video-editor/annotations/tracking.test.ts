@@ -160,3 +160,31 @@ it("freezes grouped redactions on the protected frame through save, trim and hol
 	const restored = rippleRegions([reopened], [held], [clip]);
 	expect(activeMasks(restored, 4500)[0].position.y).toBeCloseTo(25);
 });
+
+it("preserves moved mask clocks on a no-op and updates them when a hold changes", () => {
+	const hold = { id: "hold", offsetMs: 1000, durationMs: 2000 };
+	const clip = { id: "clip", startMs: 0, endMs: 7000, speed: 1, freezeFrames: [hold] };
+	const motion = trackedMask(box, [{ ...box, timeMs: 0 }], 0, 1);
+	const mask = createAnnotation({
+		id: "mask",
+		type: "blur",
+		startMs: 1000,
+		endMs: 5500,
+		maskGroup: {
+			offsetMs: 0,
+			rate: 1,
+			holds: [{ startMs: 1000, endMs: 3000 }],
+			areas: [{ ...motion, startMs: 750, endMs: 1250 }],
+		},
+	});
+	const [unchanged] = rippleRegions([mask], [clip], [{ ...clip, freezeFrames: [{ ...hold }] }]);
+	expect(activeMask(unchanged, 3500)).toBe(true);
+	expect(unchanged.maskGroup).toEqual(mask.maskGroup);
+	const [resized] = rippleRegions(
+		[mask],
+		[clip],
+		[{ ...clip, endMs: 8000, freezeFrames: [{ ...hold, durationMs: 3000 }] }],
+	);
+	expect(resized.maskGroup?.holds).toEqual([{ startMs: 0, endMs: 3000 }]);
+	expect(activeMask(resized, 5000)).toBe(true);
+});

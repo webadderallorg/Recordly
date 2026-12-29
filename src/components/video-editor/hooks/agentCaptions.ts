@@ -205,8 +205,7 @@ export function agentCaptions(
 		if (!clip || endMs <= startMs)
 			return { error: "Each new caption must fit inside one timeline clip." };
 		const span = captionSpanToSource(clip, { start: startMs, end: endMs });
-		if (span.endMs <= span.startMs)
-			return { error: "Caption is too short for this clip speed." };
+		if (!span) return { error: "Caption is too short for this clip speed." };
 		const id = "caption-" + crypto.randomUUID();
 		cues.push({ id, text, ...span });
 		added.push(id);
