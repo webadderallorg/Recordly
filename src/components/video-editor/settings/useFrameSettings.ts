@@ -13,6 +13,7 @@ import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
 export const frameSettingsKeys = [
 	"onBackgroundBlurChange",
 	"onShadowChange",
+	"onDeviceFrameChange",
 	"onBorderRadiusChange",
 	"defaultBorderRadius",
 	"padding",
@@ -107,6 +108,7 @@ export function useFrameSettings(
 	const resetFrameSection = () => {
 		onBackgroundBlurChange?.(DEFAULT_EDITOR_PREFERENCES.backgroundBlur);
 		onShadowChange?.(DEFAULT_EDITOR_PREFERENCES.shadowIntensity);
+		props.onDeviceFrameChange?.("none");
 		onBorderRadiusChange?.(defaultBorderRadius);
 		onAspectRatioChange?.(DEFAULT_EDITOR_PREFERENCES.aspectRatio);
 		onPaddingChange?.({ ...defaultPadding });

@@ -1,3 +1,6 @@
+import { DeviceFrameOverlay } from "../deviceFrameOverlay";
+import { translate } from "@/i18n/runtime";
+import { toast } from "@/components/ui/toast";
 import { Rectangle } from "pixi.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { enablePitchPreservingPlayback } from "@/lib/mediaTiming";
@@ -42,6 +45,7 @@ export type usePlaybackLayoutInput = Pick<
 	| "annotationFrameStore"
 	| "motionBlurStateRef"
 	| "cropRegion"
+	| "deviceFrame"
 	| "borderRadius"
 	| "padding"
 	| "volume"
@@ -82,6 +86,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 		annotationFrameStore,
 		motionBlurStateRef,
 		cropRegion,
+		deviceFrame,
 		borderRadius,
 		padding,
 		volume,
@@ -93,6 +98,8 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 
 	// Pixi rounds buffer pixels at fractional resolution. Keep the previous
 	// layout size in CSS pixels for camera translation during a viewport resize.
+	const bezelRef = useRef<DeviceFrameOverlay | null>(null);
+	const bezelGeneration = useRef(0);
 	const laidOutStageSizeRef = useRef({ width: 0, height: 0 });
 
 	const previewResolutionScaleRef = useRef(previewResolutionScale);
@@ -202,10 +209,44 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 			borderRadius,
 			padding,
 			frameInsets: null,
+			deviceFrame,
 			resolution: (window.devicePixelRatio || 1) * previewResolutionScaleRef.current,
 		});
 
 		if (result) {
+			const generation = ++bezelGeneration.current;
+			if (deviceFrame === "none") {
+				if (bezelRef.current && !bezelRef.current.destroyed) bezelRef.current.destroy();
+				bezelRef.current = null;
+			} else {
+				if (
+					!bezelRef.current ||
+					bezelRef.current.destroyed ||
+					bezelRef.current.parent !== cameraContainer
+				) {
+					bezelRef.current = new DeviceFrameOverlay();
+					cameraContainer.addChild(bezelRef.current);
+				}
+				const bezel = bezelRef.current;
+				const orientation =
+					videoElement.videoWidth <= videoElement.videoHeight ? "portrait" : "landscape";
+				void bezel
+					.load(deviceFrame)
+					.then(() => {
+						if (
+							bezel.destroyed ||
+							generation !== bezelGeneration.current ||
+							appRef.current !== app
+						)
+							return;
+						bezel.layout(deviceFrame, result.maskRect, orientation);
+						if (!app.ticker.started) app.render();
+					})
+					.catch(() => {
+						if (!bezel.destroyed && generation === bezelGeneration.current)
+							toast.error(translate("settings.deviceFrame.loadError"));
+					});
+			}
 			const { width, height } = result.stageSize;
 			if (
 				previousWidth > 0 &&
@@ -281,6 +322,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 	}, [
 		updateOverlayForRegion,
 		cropRegion,
+		deviceFrame,
 		borderRadius,
 		padding,
 		applyWebcamBubbleLayout,

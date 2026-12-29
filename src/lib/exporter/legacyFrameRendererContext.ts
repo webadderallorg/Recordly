@@ -56,6 +56,7 @@ export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDi
 	padding?: Padding | number;
 	cropRegion: CropRegion;
 	webcam?: WebcamOverlaySettings;
+	deviceFrame?: import("@/components/video-editor/deviceFrame").DeviceFrame;
 	webcamUrl?: string | null;
 	videoWidth: number;
 	videoHeight: number;

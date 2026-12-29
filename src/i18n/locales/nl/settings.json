@@ -243,6 +243,22 @@
 		"webcamFrameSoftBlur": "Zachte vervaging",
 		"webcamFrameHide": "Verbergen"
 	},
+	"deviceFrame": {
+		"loadError": "Het iPhone-kader kon niet worden geladen. Kies ‘Geen’ of probeer het opnieuw.",
+		"title": "Apparaatkader",
+		"none": {
+			"name": "Geen",
+			"label": "Geen apparaatkader"
+		},
+		"iphone-black": {
+			"name": "Zwart",
+			"label": "Zwart iPhone-kader"
+		},
+		"iphone-silver": {
+			"name": "Wit",
+			"label": "Wit iPhone-kader"
+		}
+	},
 	"sections": {
 		"scene": "Scène",
 		"captions": "Ondertiteling",

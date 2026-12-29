@@ -18,6 +18,7 @@ import { registerPermissionHandlers } from "./register/permissions";
 import { registerPreviewProxyHandlers } from "./register/previewProxy";
 import { registerProjectHandlers } from "./register/project";
 import { registerRecordingHandlers } from "./register/recording";
+import { registerIOSCaptureHandlers } from "./register/iosCapture";
 import { registerSettingsHandlers } from "./register/settings";
 import { registerSourceHandlers } from "./register/sources";
 import { registerVisionMaskHandlers } from "./register/visionMasks";
@@ -73,6 +74,12 @@ export function registerIpcHandlers(
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void,
 	authFlowStorageHooks?: AuthFlowStorageHooks,
 ) {
+	registerIOSCaptureHandlers({
+		getMainWindow: recordingEditor.findEditor,
+		getSourceSelectorWindow,
+		createEditorWindow,
+		onRecordingStateChange,
+	});
 	const { pickSourceList } = registerSourceHandlers({
 		createEditorWindow,
 		recordingEditor,

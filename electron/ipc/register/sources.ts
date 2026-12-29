@@ -48,6 +48,11 @@ import { getScreen, parseWindowId } from "../utils";
 import { isWaylandScreenCastMissing } from "../waylandScreenCast";
 import { bringWindowsWindowForward, resolveWindowsWindowBounds } from "../windowsWindowControl";
 import {
+	assertIOSCaptureClient,
+	getIOSCaptureController,
+	validateIOSSourceSelection,
+} from "./iosCapture";
+import {
 	getScreenSourceIdForDisplay,
 	isLikelyLinuxWaylandSession,
 	LINUX_PORTAL_SCREEN_SOURCE_ID,
@@ -465,6 +470,17 @@ export function registerSourceHandlers({
 
 	ipcMain.handle("select-source", async (event, source: SelectedSource) => {
 		if (isCursorCaptureActive) return selectedSource;
+		const controller = getIOSCaptureController();
+		const state = controller?.getSnapshot();
+		if (state && ["starting", "recording", "stopping", "finalising"].includes(state.phase))
+			throw new Error("RECORDING_BUSY");
+		// The iOS controller owns device selection. Keep the desktop picker open until preparation completes.
+		if ((source as { sourceType?: string }).sourceType === "ios-device")
+			return validateIOSSourceSelection(event, source);
+		if (state?.sessionId) {
+			assertIOSCaptureClient(event);
+			await controller?.release(state.sessionId);
+		}
 		const fromSelector = getSourceSelectorWindow()?.webContents === event.sender;
 		if (process.platform === "linux") {
 			const validated = await validateCaptureSource(source);
@@ -493,6 +509,8 @@ export function registerSourceHandlers({
 	});
 
 	ipcMain.handle("show-source-highlight", async (_, source: SelectedSource) => {
+		if ((source as { sourceType?: string }).sourceType === "ios-device")
+			return { success: false };
 		try {
 			const isWindow = source.id?.startsWith("window:");
 

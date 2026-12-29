@@ -1,3 +1,9 @@
+import {
+	getIOSCaptureController,
+	interruptIOSCapture,
+	shutdownIOSCapture,
+} from "./ipc/register/iosCapture";
+import { getRecordingLease } from "./ipc/recording/recordingLease";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1340,7 +1346,20 @@ function createSourceSelectorWindowWrapper() {
 
 // On macOS, applications and their menu bar stay active until the user quits
 // explicitly with Cmd + Q.
-app.on("before-quit", () => {
+let iosQuitPending = false;
+let iosQuitReady = false;
+app.on("before-quit", (event) => {
+	if (!iosQuitReady && getIOSCaptureController()?.getSnapshot().sessionId) {
+		event.preventDefault();
+		if (!iosQuitPending) {
+			iosQuitPending = true;
+			void shutdownIOSCapture().finally(() => {
+				iosQuitReady = true;
+				app.quit();
+			});
+		}
+		return;
+	}
 	recordingFocus.stop();
 	isAppQuitting = true;
 	void clearRecordingTrashUndo().catch((error) =>
@@ -1640,9 +1659,13 @@ app.whenReady().then(async () => {
 	// via an unsafe cast breaks Electron's internal cursor-constraint
 	// propagation and causes cursor: 'never' from the renderer to be silently
 	// ignored by the native capture pipeline.
+	powerMonitor.on("suspend", () => {
+		void interruptIOSCapture();
+	});
 	session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
 		// Electron accepts null for denial, but its generated Streams type omits it.
 		const respond = callback as (streams: Electron.Streams | null) => void;
+		if (getRecordingLease()?.owner === "ios-device") return respond(null);
 		let video: Awaited<ReturnType<typeof resolveDisplayMediaSource>>;
 		try {
 			const frame = request.frame;

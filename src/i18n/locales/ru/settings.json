@@ -261,6 +261,22 @@
 		"webcamVertical": "По вертикали",
 		"webcamMargin": "Отступ"
 	},
+	"deviceFrame": {
+		"loadError": "Не удалось загрузить рамку iPhone. Выберите «Без рамки» или повторите попытку.",
+		"title": "Рамка устройства",
+		"none": {
+			"name": "Без рамки",
+			"label": "Без рамки устройства"
+		},
+		"iphone-black": {
+			"name": "Чёрная",
+			"label": "Чёрная рамка iPhone"
+		},
+		"iphone-silver": {
+			"name": "Белая",
+			"label": "Белая рамка iPhone"
+		}
+	},
 	"sections": {
 		"scene": "Сцена",
 		"captions": "Субтитры",

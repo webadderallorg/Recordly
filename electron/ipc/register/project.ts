@@ -1,3 +1,4 @@
+import { normalizeCaptureMetadata, type CaptureMetadata } from "../../../src/shared/iosCapture";
 import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
@@ -1334,6 +1335,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 			options?: {
 				preserveProjectPath?: boolean;
 				hideOverlayCursorByDefault?: boolean;
+				captureMetadata?: CaptureMetadata;
 				captureSourceKind?: RecordingSessionData["captureSourceKind"];
 			},
 		) => {
@@ -1356,6 +1358,9 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 
 			const nextSession = {
 				...resolvedSession,
+				captureMetadata:
+					normalizeCaptureMetadata(options?.captureMetadata) ??
+					resolvedSession.captureMetadata,
 				hideOverlayCursorByDefault:
 					normalizeBoolean(options?.hideOverlayCursorByDefault) ||
 					normalizeBoolean(resolvedSession.hideOverlayCursorByDefault),
@@ -1379,6 +1384,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 			}
 			if (
 				nextSession.webcamPath ||
+				nextSession.captureMetadata ||
 				nextSession.captureSourceKind !== resolvedSession.captureSourceKind
 			) {
 				await persistRecordingSessionManifest(nextSession);
@@ -1408,6 +1414,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 				webcamPath?: string | null;
 				timeOffsetMs?: number;
 				hideOverlayCursorByDefault?: boolean;
+				captureMetadata?: CaptureMetadata;
 				captureSourceKind?: RecordingSessionData["captureSourceKind"];
 			},
 			options?: { preserveProjectPath?: boolean; supplemental?: boolean },
@@ -1422,6 +1429,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 				videoPath: normalizedVideoPath,
 				webcamPath: normalizeVideoSourcePath(session.webcamPath ?? null),
 				timeOffsetMs: normalizeRecordingTimeOffsetMs(session.timeOffsetMs),
+				captureMetadata: normalizeCaptureMetadata(session.captureMetadata),
 				hideOverlayCursorByDefault: normalizeBoolean(session.hideOverlayCursorByDefault),
 				captureSourceKind:
 					normalizeCaptureSourceKind(session.captureSourceKind) ??

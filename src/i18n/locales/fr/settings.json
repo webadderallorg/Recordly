@@ -243,6 +243,22 @@
 		"webcamFrameSoftBlur": "Flou doux",
 		"webcamFrameHide": "Masquer"
 	},
+	"deviceFrame": {
+		"loadError": "Impossible de charger le cadre de l’iPhone. Sélectionnez « Aucun » ou réessayez.",
+		"title": "Cadre de l’appareil",
+		"none": {
+			"name": "Aucun",
+			"label": "Aucun cadre d’appareil"
+		},
+		"iphone-black": {
+			"name": "Noir",
+			"label": "Cadre d’iPhone noir"
+		},
+		"iphone-silver": {
+			"name": "Blanc",
+			"label": "Cadre d’iPhone blanc"
+		}
+	},
 	"sections": {
 		"scene": "Scène",
 		"captions": "Sous-titres",

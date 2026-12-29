@@ -665,5 +665,21 @@
 	},
 	"annotation": {
 		"delete": "注釈を削除"
+	},
+	"deviceFrame": {
+		"loadError": "iPhoneのフレームを読み込めませんでした。「なし」を選ぶか、もう一度お試しください。",
+		"title": "デバイスフレーム",
+		"none": {
+			"name": "なし",
+			"label": "デバイスフレームなし"
+		},
+		"iphone-black": {
+			"name": "ブラック",
+			"label": "黒のiPhoneフレーム"
+		},
+		"iphone-silver": {
+			"name": "ホワイト",
+			"label": "白のiPhoneフレーム"
+		}
 	}
 }

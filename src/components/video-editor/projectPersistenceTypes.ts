@@ -61,6 +61,7 @@ export interface ProjectEditorState {
 	cursorClickBounceDuration: number;
 	cursorSway: number;
 	cursorZoomScaling: number;
+	deviceFrame: import("./deviceFrame").DeviceFrame;
 	borderRadius: number;
 	padding: Padding;
 	cropRegion: CropRegion;
@@ -81,6 +82,7 @@ export interface ProjectEditorState {
 }
 
 export interface EditorProjectData {
+	captureMetadata?: import("@/shared/iosCapture").CaptureMetadata;
 	version: import("../../shared/projectVersion").ProjectVersion;
 	projectId?: string;
 	videoPath: string;

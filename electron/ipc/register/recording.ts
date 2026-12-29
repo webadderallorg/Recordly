@@ -1,3 +1,8 @@
+import {
+	beginDesktopRecording,
+	endDesktopRecording,
+	getRecordingLease,
+} from "../recording/recordingLease";
 import { randomUUID } from "node:crypto";
 import { dialog, ipcMain, shell } from "electron";
 import { isTrustedRenderer } from "../../trustedRenderer";
@@ -37,7 +42,14 @@ import { findPortalDisplayForFrame } from "./sourceMapping";
 export function registerRecordingHandlers(
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void,
 ) {
-	const sessionLock = new RecordingSessionLock(() => setRecordingState(false));
+	const sessionLock = new RecordingSessionLock(
+		() => setRecordingState(false),
+		() => {
+			if (getRecordingLease()) return null;
+			const lease = beginDesktopRecording();
+			return () => endDesktopRecording(lease);
+		},
+	);
 
 	const recordingProcessGuard = new RecordingProcessGuard((args) =>
 		sessionLock.acquire((args[0] as Electron.IpcMainInvokeEvent).sender.id),

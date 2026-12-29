@@ -4,6 +4,7 @@ import path from "node:path";
 import { verifyFfmpegGifOptimization } from "./smoke-ffmpeg-gif.mjs";
 import { verifyFfmpegPreviewProxy } from "./smoke-ffmpeg-preview-proxy.mjs";
 import { verifyPackagedDistributionNotices } from "./verify-distribution-notices.mjs";
+import { inspectIOSHelper } from "./ios-helper-policy.mjs";
 
 const projectRoot = process.cwd();
 const releaseRoot = path.resolve(projectRoot, process.env.RECORDLY_RELEASE_DIR || "release");
@@ -196,6 +197,15 @@ function getExpectedNativeHelperFiles(archTag) {
 				label: "Permission drag helper",
 				executable: true,
 			},
+			...(packageJson.recordlyNativeIOSHelper
+				? [
+						{
+							name: "recordly-ios-device-helper",
+							label: "iOS device helper",
+							executable: true,
+						},
+					]
+				: []),
 			{
 				name: "recordly-screencapturekit-helper",
 				label: "ScreenCaptureKit helper",
@@ -307,6 +317,11 @@ function verifyNativeHelpers(unpackedRoot) {
 					executable: expectedFile.executable,
 				},
 			);
+		}
+		if (archTag.startsWith("darwin-") && packageJson.recordlyNativeIOSHelper) {
+			inspectIOSHelper(path.join(archDir, "recordly-ios-device-helper"), {
+				architecture: archTag === "darwin-arm64" ? "arm64" : "x86_64",
+			});
 		}
 	}
 }

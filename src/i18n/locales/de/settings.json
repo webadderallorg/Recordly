@@ -243,6 +243,22 @@
 		"webcamFrameSoftBlur": "Weicher Rand",
 		"webcamFrameHide": "Ausblenden"
 	},
+	"deviceFrame": {
+		"loadError": "Der iPhone-Rahmen konnte nicht geladen werden. Wählen Sie „Keiner“ oder versuchen Sie es erneut.",
+		"title": "Geräterahmen",
+		"none": {
+			"name": "Keiner",
+			"label": "Kein Geräterahmen"
+		},
+		"iphone-black": {
+			"name": "Schwarz",
+			"label": "Schwarzer iPhone-Rahmen"
+		},
+		"iphone-silver": {
+			"name": "Weiß",
+			"label": "Weißer iPhone-Rahmen"
+		}
+	},
 	"sections": {
 		"scene": "Szene",
 		"captions": "Untertitel",

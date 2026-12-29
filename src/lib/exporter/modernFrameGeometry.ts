@@ -2,7 +2,7 @@ import {
 	computePaddedLayout,
 	scalePreviewBorderRadius,
 } from "@/components/video-editor/videoPlayback/layoutUtils";
-import { drawSquircleOnGraphics } from "@/lib/geometry/squircle";
+import { drawVideoScreenMask } from "@/components/video-editor/deviceFrame";
 import type { FrameRenderContext } from "./modernFrameRenderer";
 import type { LayoutCache } from "./modernFrameTypes";
 
@@ -37,6 +37,7 @@ export class FrameGeometry {
 			height,
 			padding,
 			frameInsets: null,
+			deviceFrame: this.context.config.deviceFrame,
 			cropRegion,
 			videoWidth,
 			videoHeight,
@@ -52,22 +53,30 @@ export class FrameGeometry {
 			{ width, height },
 		);
 
-		this.context.scene.videoMaskGraphics.clear();
-		drawSquircleOnGraphics(this.context.scene.videoMaskGraphics, {
+		const rect = {
 			x: layout.centerOffsetX,
 			y: layout.centerOffsetY,
 			width: layout.croppedDisplayWidth,
 			height: layout.croppedDisplayHeight,
-			radius: scaledBorderRadius,
-		});
-		this.context.scene.videoMaskGraphics.fill({ color: 0xffffff });
+		};
+		const orientation = videoWidth <= videoHeight ? "portrait" : "landscape";
+		const deviceFrame = this.context.config.deviceFrame;
+		const maskRadius = drawVideoScreenMask(
+			this.context.scene.videoMaskGraphics,
+			deviceFrame,
+			rect,
+			scaledBorderRadius,
+			orientation,
+		);
+		if (deviceFrame && deviceFrame !== "none")
+			this.context.scene.deviceFrameOverlay?.layout(deviceFrame, rect, orientation);
 
 		this.context.shadows.updateVideoShadowLayout({
 			maskX: layout.centerOffsetX,
 			maskY: layout.centerOffsetY,
 			maskWidth: layout.croppedDisplayWidth,
 			maskHeight: layout.croppedDisplayHeight,
-			maskRadius: scaledBorderRadius,
+			maskRadius,
 		});
 
 		this.layoutCache = {

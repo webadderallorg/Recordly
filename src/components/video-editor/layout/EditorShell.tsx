@@ -1,3 +1,4 @@
+import { IOSRecordingNotice } from "./IOSRecordingNotice";
 import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorAnnouncementBanner } from "@/components/announcements/EditorAnnouncementBanner";
 import { OnboardingController } from "@/components/auth/OnboardingController";
@@ -402,6 +403,7 @@ export function EditorShell(props: Props) {
 				onSignIn={() => requestSignIn(auth.user ? "reauthenticate" : "account", "pricing")}
 			/>
 			<DashboardSettingsContext.Provider value={dashboardSettingsContent}>
+				<IOSRecordingNotice metadata={project.captureMetadata} />
 				<AppSettingsDialog
 					open={appSettingsOpen}
 					onOpenChange={setAppSettingsOpen}

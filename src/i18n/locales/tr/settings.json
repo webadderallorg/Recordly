@@ -665,5 +665,21 @@
 	},
 	"annotation": {
 		"delete": "Açıklamayı Sil"
+	},
+	"deviceFrame": {
+		"loadError": "iPhone çerçevesi yüklenemedi. Yok seçeneğini belirleyin veya tekrar deneyin.",
+		"title": "Cihaz çerçevesi",
+		"none": {
+			"name": "Yok",
+			"label": "Cihaz çerçevesi yok"
+		},
+		"iphone-black": {
+			"name": "Siyah",
+			"label": "Siyah iPhone çerçevesi"
+		},
+		"iphone-silver": {
+			"name": "Beyaz",
+			"label": "Beyaz iPhone çerçevesi"
+		}
 	}
 }
