@@ -12,6 +12,7 @@ import {
 	getHudOverlayWindowBounds,
 	getX11HudRecordingShape,
 	type HudOverlayRegion,
+	NON_PASSTHROUGH_HUD_COMPACT_HEIGHT_DIP,
 	shouldExpandHudOverlayFallback,
 	X11_HUD_FULL_SHAPE,
 } from "./hudOverlayBounds";
@@ -271,12 +272,11 @@ it("clips the X11 HUD to its controls unless a menu needs the whole window", () 
 		source.indexOf("function applyX11HudRecordingShape("),
 		source.indexOf('ipcMain.on("hud-overlay-set-popover-open"'),
 	);
-	const win = {
-		getContentBounds: () => ({ x: 0, y: 0, width: 860, height: 160 }),
-		setShape: vi.fn(),
-	};
+	const bounds = { x: 0, y: 0, width: 860, height: 160 };
+	const win = { getContentBounds: () => bounds, setShape: vi.fn() };
 	const context = {
 		getX11HudRecordingShape,
+		NON_PASSTHROUGH_HUD_COMPACT_HEIGHT_DIP,
 		X11_HUD_FULL_SHAPE,
 		hudOverlayRecordingActive: true,
 		hudOverlayFallbackExpanded: false,
@@ -302,6 +302,12 @@ it("clips the X11 HUD to its controls unless a menu needs the whole window", () 
 	expect(win.setShape).toHaveBeenLastCalledWith([{ x: 201, y: 66, width: 458, height: 70 }]);
 
 	context.hudOverlayFallbackExpanded = true;
+	bounds.height = 540;
 	context.applyX11HudRecordingShape(win, idleBar);
 	expect(win.setShape).toHaveBeenLastCalledWith([X11_HUD_FULL_SHAPE]);
+
+	// On a very short screen the menu never made the window taller, so no resize follows.
+	bounds.height = 160;
+	context.applyX11HudRecordingShape(win, idleBar);
+	expect(win.setShape).toHaveBeenLastCalledWith([{ x: 201, y: 66, width: 458, height: 70 }]);
 });
