@@ -1421,6 +1421,7 @@ interface Window {
 			expected?: { found: boolean; value: unknown },
 		) => boolean;
 		setHasUnsavedChanges: (hasChanges: boolean) => void;
+		notifyCliRenderProgress: () => void;
 		setExportInProgress: (active: boolean) => void;
 		onRequestSaveBeforeClose: (callback: () => Promise<boolean>) => () => void;
 		isNativeWindowsCaptureAvailable: () => Promise<{ available: boolean }>;

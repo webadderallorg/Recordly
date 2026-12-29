@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
 import { app } from "electron";
 import {
@@ -10,15 +10,47 @@ import { portableDataPaths, resolvePortableDataDir } from "./portableDataDir";
 
 // Must run before Chromium starts. A later setPath still leaves an empty
 // AppData folder behind and keeps cookies, cache, and crash dumps there.
-const portableDir = resolvePortableDataDir({
-	portableExecutableDir: process.env.PORTABLE_EXECUTABLE_DIR,
-	executablePath: process.execPath,
-	platform: process.platform,
-	packaged: app.isPackaged,
-	windowsStore: process.windowsStore,
-	devServer: Boolean(process.env.VITE_DEV_SERVER_URL),
-});
-if (portableDir) {
+// CLI renders must never share the interactive app's user data or Chromium
+// session, including dev and portable builds. Only remove our own directory.
+const cliRender = process.argv.includes("--render");
+function configureRenderProfile() {
+	const profile = mkdtempSync(path.join(app.getPath("temp"), "recordly-cli-render-"));
+	const identity = lstatSync(profile);
+	const cleanup = () => {
+		try {
+			const current = lstatSync(profile, { throwIfNoEntry: false });
+			if (
+				current?.isDirectory() &&
+				current.dev === identity.dev &&
+				current.ino === identity.ino
+			)
+				rmSync(profile, { recursive: true, force: true });
+		} catch (error) {
+			console.warn("[cli-render] Could not remove temporary profile", error);
+		}
+	};
+	app.once("quit", cleanup);
+	process.once("exit", cleanup);
+	const sessionPath = path.join(profile, "session");
+	mkdirSync(sessionPath);
+	app.setPath("userData", profile);
+	app.setPath("sessionData", sessionPath);
+	process.env.RECORDLY_SMOKE_EXPORT = "1";
+}
+
+const portableDir = cliRender
+	? null
+	: resolvePortableDataDir({
+			portableExecutableDir: process.env.PORTABLE_EXECUTABLE_DIR,
+			executablePath: process.execPath,
+			platform: process.platform,
+			packaged: app.isPackaged,
+			windowsStore: process.windowsStore,
+			devServer: Boolean(process.env.VITE_DEV_SERVER_URL),
+		});
+if (cliRender) {
+	configureRenderProfile();
+} else if (portableDir) {
 	const portable = portableDataPaths(portableDir);
 	app.setPath("userData", portable.userData);
 	app.setPath("sessionData", portable.sessionData);
@@ -55,6 +87,8 @@ export function cancelMacUpdate() {
 // Reuse existing Chromium storage for the primary process and durable isolated
 // slots for additional processes. Projects and account storage remain shared.
 export function initializeInstanceSession() {
+	// A freshly allocated CLI profile is private, with no shared key or lock to reserve.
+	if (cliRender) return false;
 	if (instanceSession) return deferForUpdate;
 	const primarySessionPath = app.getPath("sessionData");
 	const reservation = reserveInstanceSession(app.getPath("userData"), primarySessionPath);
