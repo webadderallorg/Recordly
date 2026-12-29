@@ -4,13 +4,13 @@ import App from "./App.tsx";
 import { AppErrorBoundary } from "./components/feedback/AppErrorBoundary";
 import { I18nProvider } from "./contexts/I18nContext.tsx";
 import { ThemeProvider } from "./contexts/ThemeContext.tsx";
+import { installAppIcon } from "./lib/appIcon";
 import { installFeedbackDiagnostics } from "./lib/feedback/diagnostics";
-import { installPointerFocusGuard } from "./lib/pointerFocus";
+import "./lib/uiMotion";
 import "./index.css";
 
+installAppIcon();
 installFeedbackDiagnostics();
-const removePointerFocusGuard = installPointerFocusGuard();
-import.meta.hot?.dispose(removePointerFocusGuard);
 
 document.documentElement.dataset.platform = /mac/i.test(navigator.platform) ? "macos" : "other";
 

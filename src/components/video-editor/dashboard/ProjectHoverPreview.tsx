@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ProjectPreviewData } from "@/types/projectPreview";
 import { getAspectRatioValue } from "@/utils/aspectRatioUtils";
-import { normalizeProjectEditor } from "../projectPersistence";
+import { normalizeSavedProjectEditor } from "../projectPersistence";
 import type { CursorTelemetryPoint } from "../types";
 import VideoPlayback, { type VideoPlaybackRef } from "../VideoPlayback";
 import { getEffectiveNativeAspectRatio } from "../videoPlayback/playbackTypes";
@@ -41,7 +41,10 @@ export function ProjectHoverPreview(props: Props) {
 
 /** One muted five-second pass through the saved timeline using the editor renderer. */
 function ProjectHoverPreviewSession({ data, onFinish }: Props) {
-	const editor = useMemo(() => normalizeProjectEditor(data.project.editor), [data]);
+	const editor = useMemo(
+		() => normalizeSavedProjectEditor(data.project.editor, data.project.version),
+		[data],
+	);
 	const annotationImages = useMemo(
 		() =>
 			editor.annotationRegions

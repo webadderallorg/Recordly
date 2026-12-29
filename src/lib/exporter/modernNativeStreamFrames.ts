@@ -1,7 +1,7 @@
+import { getNativeH264QueueLimit } from "./exportTuning";
 import {
 	ENCODER_PROGRESS_TIMEOUT_MS,
 	getNowMs,
-	NATIVE_ENCODER_QUEUE_LIMIT,
 	NATIVE_EXPORT_ENGINE_NAME,
 } from "./modernExportConstants";
 import type { ModernExportHooks } from "./modernExportHooks";
@@ -82,13 +82,19 @@ export async function encodeRenderedFrameNative(
 		return;
 	}
 	let idleSince = getNowMs();
+	const queueLimit = getNativeH264QueueLimit(session.config);
 	let previousQueueSize = session.native.nativeH264Encoder!.encodeQueueSize;
 	let previousOutputCount = session.native.nativeOutputChunkCount;
 	session.metrics.peakEncodeQueueSize = Math.max(
 		session.metrics.peakEncodeQueueSize,
 		previousQueueSize,
 	);
-	while (session.native.nativeH264Encoder!.encodeQueueSize >= NATIVE_ENCODER_QUEUE_LIMIT) {
+	// Dequeue only means WebCodecs accepted the frame. Hardware can retain
+	// surfaces after dequeue, so also bound submissions awaiting Annex B output.
+	while (
+		session.native.nativeH264Encoder!.encodeQueueSize >= queueLimit ||
+		frameIndex - session.native.nativeOutputChunkCount >= queueLimit
+	) {
 		session.flow.flushPendingNativeWriteBatch(session.native.nativeExportSessionId);
 		const waitStarted = getNowMs();
 		session.metrics.encodeWaitEvents++;

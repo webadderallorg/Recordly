@@ -9,6 +9,11 @@ import type {
 /** Smallest area worth recording, in points. */
 export const MIN_CAPTURE_AREA_SIZE = 32;
 
+/** Area picks record a display rectangle natively on macOS and Windows. */
+export function supportsAreaCapture(platform: NodeJS.Platform = process.platform): boolean {
+	return platform === "darwin" || platform === "win32";
+}
+
 type PickerDisplay = { id: number; bounds: CaptureArea };
 
 function isFiniteNumber(value: unknown): value is number {
@@ -73,6 +78,28 @@ export function normalizeCapturePick(
 		displayId: display.id,
 		record,
 	};
+}
+
+/** Recheck saved picks at startup without moving or resizing the requested recording. */
+export function validateAreaOnDisplay(
+	area: CaptureArea,
+	display: PickerDisplay,
+): AreaCapturePick | null {
+	const pick = normalizeCapturePick(
+		{ ...area, kind: "area", displayId: display.id, record: false },
+		[display],
+		[],
+	);
+	if (
+		!pick ||
+		pick.kind !== "area" ||
+		pick.x !== area.x ||
+		pick.y !== area.y ||
+		pick.width !== area.width ||
+		pick.height !== area.height
+	)
+		return null;
+	return pick;
 }
 
 export function createAreaSource(pick: AreaCapturePick): SelectedSource {

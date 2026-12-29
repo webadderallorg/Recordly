@@ -12,9 +12,11 @@ import { normalizeCursorTelemetrySamples, writeCursorTelemetry } from "../cursor
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { probeNativeVideoMetadata } from "../ffmpeg/metadata";
 import { rememberApprovedLocalReadPath, resolveApprovedLocalMediaPath } from "../project/manager";
+import type { CursorTelemetryPoint } from "../types";
 import { getRecordingsDir, getTelemetryPathForVideo } from "../utils";
 import { getCompanionAudioStartDelayMs, getUsableCompanionAudioCandidates } from "./diagnostics";
 import { listRecordings } from "./library";
+import { appendSequenceCursor } from "./sequenceCursor";
 import { isLibrarySequenceSource } from "./sequenceSource";
 import { composeSequenceWebcam, sequenceWebcamOutputs } from "./sequenceWebcam";
 
@@ -185,15 +187,17 @@ export async function importRecording(
 			signal,
 		);
 		const sourceStartMs = Math.round(baseMeta.duration * 1000);
-		const samples = [];
-		const telemetrySources = [{ file: current, offset: 0, meta: base }];
+		const durationMs = Math.round(newMeta.duration * 1000);
+		const samples: CursorTelemetryPoint[] = [];
+		const telemetrySources = [{ file: current, offset: 0, end: sourceStartMs, meta: base }];
 		if (entry)
 			telemetrySources.push({
 				file: added,
 				offset: sourceStartMs,
+				end: sourceStartMs + durationMs,
 				meta: await probe(added, signal),
 			});
-		for (const { file, offset, meta } of telemetrySources) {
+		for (const { file, offset, end, meta } of telemetrySources) {
 			let points: ReturnType<typeof normalizeCursorTelemetrySamples> = [];
 			try {
 				points = normalizeCursorTelemetrySamples(
@@ -202,20 +206,7 @@ export async function importRecording(
 			} catch {
 				/* Recording may not contain cursor telemetry. */
 			}
-			const scale = Math.min(format.width / meta.width, format.height / meta.height);
-			samples.push(
-				...points.map((point) => ({
-					...point,
-					timeMs: point.timeMs + offset,
-					cx:
-						(point.cx * meta.width * scale + (format.width - meta.width * scale) / 2) /
-						format.width,
-					cy:
-						(point.cy * meta.height * scale +
-							(format.height - meta.height * scale) / 2) /
-						format.height,
-				})),
-			);
+			appendSequenceCursor(samples, points, meta, format, offset, end);
 		}
 		await writeCursorTelemetry(output, samples);
 		const webcam = await composeSequenceWebcam(
@@ -224,7 +215,7 @@ export async function importRecording(
 			output,
 			work,
 			sourceStartMs,
-			Math.round(newMeta.duration * 1000),
+			durationMs,
 			currentWebcam,
 			signal,
 		);
@@ -235,8 +226,8 @@ export async function importRecording(
 			webcam,
 			url: buildMediaUrl(server, output),
 			sourceStartMs,
-			durationMs: Math.round(newMeta.duration * 1000),
-			totalDurationMs: sourceStartMs + Math.round(newMeta.duration * 1000),
+			durationMs,
+			totalDurationMs: sourceStartMs + durationMs,
 		};
 	} catch (error) {
 		await Promise.all(outputs.map((file) => fs.rm(file, { force: true })));

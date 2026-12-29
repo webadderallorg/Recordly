@@ -45,7 +45,8 @@ export function buildNativeVideoAudioMuxArgs(
 	const audioMode = options.audioMode ?? "none";
 	const useEditedTrackFiltergraph =
 		audioMode === "edited-track" && options.editedTrackStrategy === "filtergraph-fast-path";
-	const args = ["-y", "-hide_banner", "-loglevel", "error"];
+	// A mapped but empty stream can otherwise produce a successful video-only MP4.
+	const args = ["-y", "-hide_banner", "-loglevel", "error", "-abort_on", "empty_output_stream"];
 	if (argsOptions.progressPipe) {
 		args.push(
 			"-stats_period",
@@ -170,7 +171,7 @@ export async function muxNativeVideoExportAudio(
 			metrics.tempEditedAudioWriteMs = getNowMs() - tempAudioWriteStartedAt;
 			metrics.tempEditedAudioBytes = options.editedAudioData.byteLength;
 		}
-		if (!audioInputPath) return { outputPath: videoPath, metrics };
+		if (!audioInputPath) throw new Error("The requested export audio source is missing");
 		const args = buildNativeVideoAudioMuxArgs(
 			videoPath,
 			audioInputPath,

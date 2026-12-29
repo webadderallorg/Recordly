@@ -2,6 +2,15 @@ import { clampMediaTimeToDuration } from "@/lib/mediaTiming";
 
 const HAVE_CURRENT_DATA_READY_STATE = 2;
 
+/** Standalone uploads follow the project clock. Paired captures follow screen edits. */
+export function webcamReferenceSeconds(
+	loop: boolean | undefined,
+	sourceSeconds: number,
+	timelineSeconds: number,
+): number {
+	return loop ? timelineSeconds : sourceSeconds;
+}
+
 /**
  * Maps the editor timeline time to the corresponding webcam media timestamp,
  * accounting for the webcam start offset and whether the footage repeats.
@@ -84,6 +93,8 @@ export function shouldSeekWebcamMedia({
 		return false;
 	}
 
+	if (desiredTime === 0) return webcamCurrentTime !== 0;
+
 	const timelineJumped =
 		previousTimelineTime === null || Math.abs(timelineTime - previousTimelineTime) > 0.25;
 	const driftThreshold = isPlaying ? 0.35 : 0.01;
@@ -92,15 +103,18 @@ export function shouldSeekWebcamMedia({
 }
 
 /** Missing ranges means an original recording; an empty list means no webcam frames. */
-export function isWebcamVisibleAtSourceTime(
-	webcam: { visibleRanges?: { startMs: number; endMs: number }[] } | undefined,
-	sourceTimeSeconds: number,
+export function isWebcamVisibleAtTime(
+	webcam:
+		| { hideAfterMs?: number; visibleRanges?: { startMs: number; endMs: number }[] }
+		| undefined,
+	sourceMs: number,
+	timelineMs: number,
 ): boolean {
+	// The inspector stores whole milliseconds, even when paused on a fractional frame.
+	if (webcam?.hideAfterMs !== undefined && Math.round(timelineMs) >= webcam.hideAfterMs)
+		return false;
 	return (
 		!webcam?.visibleRanges ||
-		webcam.visibleRanges.some(
-			({ startMs, endMs }) =>
-				sourceTimeSeconds * 1000 >= startMs && sourceTimeSeconds * 1000 < endMs,
-		)
+		webcam.visibleRanges.some(({ startMs, endMs }) => sourceMs >= startMs && sourceMs < endMs)
 	);
 }

@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { installDesktopBridge } from "./bridge";
+import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 async function seek(page: Page, clip: Locator, timeMs: number) {
 	const end = Number(await clip.getAttribute("data-end-ms"));
@@ -112,4 +112,51 @@ test("captions render in preview and remain synchronized at 1x, 2x and 4x", asyn
 		.toBeGreaterThan(sourceEnd);
 	await expect(visibleCaption).toHaveCount(0);
 	expect(errors).toEqual([]);
+});
+
+test("time-sensitive inspector sections follow seeks after opening", async ({ page }) => {
+	test.setTimeout(60_000);
+	await installDesktopBridge(page, "filmstrip.mp4");
+	await installDesktopBridgeOverrides(page, () => {
+		const path = `${location.origin}/tests/ui/fixtures/filmstrip.mp4`;
+		window.electronAPI.getCurrentRecordingSession = async () => ({
+			success: true,
+			session: { videoPath: path, webcamPath: path, timeOffsetMs: 0 },
+		});
+	});
+	await page.goto("/?windowType=editor");
+	const clip = page.locator('[data-variant="clip"]');
+	await expect(clip).toHaveAttribute("data-end-ms", "6000", { timeout: 20000 });
+	await expect(page.locator(".editor-preview-frame")).toHaveClass(/loading-content-enter/, {
+		timeout: 20000,
+	});
+
+	// Seeking outside Webcam must not leave the crop editor at zero when opened.
+	await seek(page, clip, 2000);
+	await page.getByRole("radio", { name: "Webcam", exact: true }).click();
+	const crop = page.locator("[data-webcam-crop-control] video");
+	const cropTime = () => crop.evaluate((video: HTMLVideoElement) => video.currentTime);
+	await expect.poll(cropTime).toBeCloseTo(2, 1);
+	await seek(page, clip, 3000);
+	await expect.poll(cropTime).toBeCloseTo(3, 1);
+
+	await page.getByRole("radio", { name: "Captions", exact: true }).click();
+	const show = page.getByRole("switch", { name: "Show", exact: true });
+	await page
+		.locator('[data-slot="switch"]')
+		.filter({ has: show })
+		.locator('[data-slot="switch-control"]')
+		.click();
+	const strip = (await page.locator("[data-caption-add-target]").boundingBox())!;
+	await page.mouse.click(strip.x + strip.width / 6, strip.y + 8);
+	const text = page.getByRole("textbox", { name: "Text", exact: true });
+	await text.fill("ONE TWO SIX TEN");
+	await text.press("Enter");
+	const caption = page.locator('[data-variant="caption"]');
+	const start = Number(await caption.getAttribute("data-start-ms"));
+	const end = Number(await caption.getAttribute("data-end-ms"));
+	// A stale or zero clock would split at the first word instead.
+	await seek(page, clip, start + (end - start) * 0.75);
+	await page.getByRole("button", { name: "Split", exact: true }).click();
+	await expect(caption).toHaveText(["ONE TWO SIX", "TEN"]);
 });

@@ -1,4 +1,3 @@
-import { canExportCaptionFiles } from "@/components/billing/captionFileAccess";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
 import { exportCloudVideo } from "@/lib/exporter/cloudVideoExporter";
@@ -10,7 +9,6 @@ import { getShareResolution } from "../cloud/shareResolution";
 import { resolveMp4ExportRouting } from "../mp4ExportRouting";
 import { resolveMp4ExportSettings } from "../mp4ExportSettings";
 import { buildExportRenderOptions } from "./buildExportRenderOptions";
-import { prepareExportRouteMemory } from "./exportRouteMemory";
 import type { ExportBranchContext, ExportBranchOutcome } from "./exportBranchContext";
 import { getExportFileName } from "./exportFileName";
 import {
@@ -19,6 +17,7 @@ import {
 	streamExportBlobToTempFile,
 	writeSmokeExportReport,
 } from "./exportPersistence";
+import { prepareExportRouteMemory } from "./exportRouteMemory";
 import {
 	showCaptionSidecarWarning,
 	showExportErrorToast,
@@ -136,7 +135,10 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 				encodingMode,
 				useModernNativeStaticLayout: useExperimentalNativeExport,
 			});
+	const nativeMetalExport =
+		!sharing && useExperimentalNativeExport && exportSettings.nativeMetalExport === true;
 	diagnostics.record("configured", {
+		nativeMetalExport,
 		width: exportWidth,
 		height: exportHeight,
 		frameRate: selectedMp4FrameRate,
@@ -162,6 +164,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 		preferredEncoderPath: supportedSourceDimensions.encoderPath,
 		preferredRenderBackend: smokeExportConfig.renderBackend,
 		experimentalNativeExport: useExperimentalNativeExport,
+		nativeMetalExport,
 		experimentalNvidiaCudaExport: useExperimentalNvidiaCudaExport,
 		maxEncodeQueue: smokeExportConfig.maxEncodeQueue,
 		maxDecodeQueue: smokeExportConfig.maxDecodeQueue,
@@ -287,12 +290,9 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 				),
 			);
 		}
-		const sidecarForThisExport =
-			settings.includeCaptionSidecar &&
-			captionSidecarPayload &&
-			canExportCaptionFiles(billingRef.current)
-				? captionSidecarPayload
-				: undefined;
+		const sidecarForThisExport = settings.includeCaptionSidecar
+			? captionSidecarPayload
+			: undefined;
 		diagnostics.record("saving");
 		diagnostics.stage(result.tempFilePath ? "finalize-output-file" : "write-output-file");
 		markExportAsSaving();
@@ -314,10 +314,9 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 			saveResult = await window.electronAPI.finalizeExportedVideo({
 				tempPath: result.tempFilePath,
 				fileName,
-				outputPath:
-					smokeExportConfig.enabled && smokeExportConfig.outputPath
-						? smokeExportConfig.outputPath
-						: null,
+				outputPath: smokeExportConfig.enabled
+					? smokeExportConfig.outputPath
+					: (options?.agentOutputPath ?? null),
 				captionSidecar: sidecarForThisExport,
 			});
 			if (exportWasCancelled()) {
@@ -340,7 +339,9 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 			const blobSave = await saveExportBlob(
 				result.blob,
 				fileName,
-				smokeExportConfig.enabled ? smokeExportConfig.outputPath : null,
+				smokeExportConfig.enabled
+					? smokeExportConfig.outputPath
+					: (options?.agentOutputPath ?? null),
 				sidecarForThisExport,
 				diagnostics,
 			);
@@ -413,6 +414,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 			recordSuccessfulExport();
 			showCaptionSidecarWarning(saveResult);
 			setExportedFilePath(saveResult.path);
+			if (options?.agentOutputPath) return { exit: true, path: saveResult.path };
 			if (smokeExportConfig.enabled) {
 				window.close();
 				return { exit: true };

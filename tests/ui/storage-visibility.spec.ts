@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { productionTest as prod } from "./production";
 
 for (const storageBytes of [
 	220_200_000, 94_999_999_999, 95_000_000_000, 100_000_000_000, 101_000_000_000,
@@ -41,7 +42,7 @@ for (const storageBytes of [
 		await expect(
 			settings.getByRole("region", { name: "Cloud usage", exact: true }),
 		).toHaveCount(0);
-		await settings.getByRole("button", { name: "Manage account", exact: true }).click();
+		await settings.getByRole("tab", { name: "Account", exact: true }).click();
 		await expect(settings.getByLabel("Cloud usage", { exact: true })).toContainText(
 			"Cloud storage",
 		);
@@ -59,9 +60,8 @@ for (const storageBytes of [
 }
 
 for (const signedIn of [false, true]) {
-	test(`${signedIn ? "Free" : "Signed-out"} library header upgrade fits and opens Feedback`, async ({
-		page,
-	}) => {
+	const title = `${signedIn ? "Free" : "Signed-out"} library header upgrade fits and opens Feedback`;
+	prod(title, async ({ page }) => {
 		await installDesktopBridge(page, "preview.mp4", { signedIn, onboarded: true });
 		await installDesktopBridgeOverrides(page, () => {
 			window.electronAPI.cloudBilling = async () => ({
@@ -90,7 +90,7 @@ for (const signedIn of [false, true]) {
 		const dashboard = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 		const navigation = dashboard.getByRole("complementary", { name: "Library navigation" });
 		const usage = navigation.getByLabel("Cloud usage", { exact: true });
-		if (signedIn) await expect(usage).toContainText("2 of 5 share links used");
+		if (signedIn) await expect(usage).toContainText("2 cloud recordings");
 		else await expect(usage).toHaveCount(0);
 		for (const width of [1440, 800]) {
 			await page.setViewportSize({ width, height: 1000 });

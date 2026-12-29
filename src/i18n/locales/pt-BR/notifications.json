@@ -31,6 +31,8 @@
 	"windowsUnavailable": "A captura nativa do Windows não está disponível. A captura pelo navegador será usada.",
 	"windowsCheckFailed": "Não foi possível verificar a captura nativa do Windows. A captura pelo navegador será usada.",
 	"windowsStartFailed": "Não foi possível iniciar a captura nativa do Windows. A captura pelo navegador será usada.",
+	"microphoneUnavailable": "Gravando sem áudio do microfone. Reconecte o microfone selecionado ou escolha outro antes de gravar novamente.",
+	"microphoneBusy": "Gravando sem áudio do microfone. Verifique se outro aplicativo está usando o microfone.",
 	"microphoneDenied": "Permissão do microfone negada. A gravação continuará sem áudio do microfone.",
 	"systemAudioUnavailable": "O áudio do sistema não está disponível para esta fonte. A gravação continuará sem ele.",
 	"timelineDuplicateNoRoom": "Não há espaço para duplicar este item.",
@@ -81,5 +83,6 @@
 	"recordingRelinkFailed": "Não foi possível reconectar a gravação",
 	"pauseRecordingTrackFailed": "A gravação da tela foi pausada, mas não foi possível pausar uma faixa de câmera ou áudio.",
 	"resumeRecordingTrackFailed": "A gravação da tela foi retomada, mas não foi possível retomar uma faixa de câmera ou áudio.",
-	"captionFilesSaveFailed": "O vídeo foi salvo, mas não foi possível salvar alguns arquivos de legendas."
+	"captionFilesSaveFailed": "O vídeo foi salvo, mas não foi possível salvar alguns arquivos de legendas.",
+	"checkpointPending": "O agente está editando o projeto. Salve novamente quando ele terminar."
 }

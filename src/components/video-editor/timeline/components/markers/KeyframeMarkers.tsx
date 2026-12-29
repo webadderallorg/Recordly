@@ -25,7 +25,7 @@ const KeyframeMarkers: React.FC<KeyframeMarkersProps> = ({
 	videoDurationMs,
 	timelineRef,
 }) => {
-	const { sidebarWidth, range, valueToPixels, pixelsToValue } = useTimelineContext();
+	const { sidebarWidth, direction, range, valueToPixels, pixelsToValue } = useTimelineContext();
 	const { clips } = useTimelinePresentation();
 	const [draggingKeyframeId, setDraggingKeyframeId] = useState<string | null>(null);
 
@@ -36,7 +36,9 @@ const KeyframeMarkers: React.FC<KeyframeMarkersProps> = ({
 			if (!timelineRef.current) return;
 
 			const rect = timelineRef.current.getBoundingClientRect();
-			const clickX = e.clientX - rect.left - sidebarWidth;
+			const clickX =
+				(direction === "rtl" ? rect.right - e.clientX : e.clientX - rect.left) -
+				sidebarWidth;
 			const relativeMs = pixelsToValue(clickX);
 			const absoluteMs = Math.max(0, Math.min(range.start + relativeMs, videoDurationMs));
 
@@ -59,6 +61,7 @@ const KeyframeMarkers: React.FC<KeyframeMarkersProps> = ({
 			document.body.style.cursor = "";
 		};
 	}, [
+		direction,
 		clips,
 		draggingKeyframeId,
 		onKeyframeMove,
@@ -77,13 +80,34 @@ const KeyframeMarkers: React.FC<KeyframeMarkersProps> = ({
 				const isDragging = kf.id === draggingKeyframeId;
 
 				return (
-					<div
+					<button
+						type="button"
 						key={kf.id}
-						className={`absolute top-8 cursor-grab active:cursor-grabbing ${isSelected ? "ring-2 ring-[#2563EB]" : ""}`}
+						aria-pressed={isSelected}
+						aria-label={`Keyframe at ${Math.round(kf.time)} milliseconds`}
+						onClick={(event) => {
+							event.stopPropagation();
+							setSelectedKeyframeId(kf.id);
+						}}
+						onKeyDown={(event) => {
+							if (
+								event.altKey ||
+								event.metaKey ||
+								event.ctrlKey ||
+								(event.key !== "ArrowLeft" && event.key !== "ArrowRight")
+							)
+								return;
+							event.preventDefault();
+							event.stopPropagation();
+							const forward = (event.key === "ArrowRight") !== (direction === "rtl");
+							const step = pixelsToValue(event.shiftKey ? 10 : 1);
+							setSelectedKeyframeId(kf.id);
+							onKeyframeMove(kf.id, kf.time + (forward ? step : -step));
+						}}
+						className="absolute top-8 -translate-y-[7px] grid size-6 place-items-center rounded-md cursor-grab active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-accent"
 						style={{
-							left: `${sidebarWidth + offset - 8}px`,
+							[direction === "rtl" ? "right" : "left"]: sidebarWidth + offset - 12,
 							zIndex: isDragging ? 50 : 40,
-							transition: isDragging ? "none" : "left 0.1s ease-out",
 						}}
 						onMouseDown={(e) => {
 							e.stopPropagation();
@@ -100,7 +124,8 @@ const KeyframeMarkers: React.FC<KeyframeMarkersProps> = ({
 						}}
 						title={`Keyframe @ ${Math.round(kf.time)}ms (drag to move, Delete/Backspace to remove)`}
 					>
-						<div
+						<span
+							className={`pointer-events-none motion-opacity ${isSelected ? "ring-2 ring-accent" : ""}`}
 							style={{
 								width: "10px",
 								height: "10px",
@@ -108,10 +133,9 @@ const KeyframeMarkers: React.FC<KeyframeMarkersProps> = ({
 								transform: "rotate(45deg)",
 								border: "none",
 								opacity: isSelected ? 1 : 0.6,
-								transition: "opacity 0.15s",
 							}}
 						/>
-					</div>
+					</button>
 				);
 			})}
 		</>

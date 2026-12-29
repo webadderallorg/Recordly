@@ -14,6 +14,9 @@
 		"cycleBackward": "注釈の選択を前に切り替え",
 		"deleteSelectedAlt": "選択項目を削除（代替）",
 		"panTimeline": "タイムラインを移動",
-		"zoomTimeline": "タイムラインを拡大・縮小"
+		"zoomTimeline": "タイムラインを拡大・縮小",
+		"openExportMenu": "エクスポートメニューを開く",
+		"trimStart": "開始位置から再生ヘッドまでトリミング",
+		"trimEnd": "再生ヘッドから終了位置までトリミング"
 	}
 }

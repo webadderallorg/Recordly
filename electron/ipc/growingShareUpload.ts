@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import { cloudInstallationHeaders } from "./cloudInstallation";
 import { parseCloudShareTicket } from "./cloudShareContract";
 import { type MultipartUploadSource, uploadMultipart } from "./cloudShareMultipart";
 
@@ -50,7 +51,10 @@ export function startGrowingShareUpload(options: {
 	let uploadedBytes = 0;
 	let ticket: Ticket | undefined;
 	const origin = new URL(options.endpoint).origin;
-	const auth = () => ({ authorization: `Bearer ${options.getToken()}` });
+	const auth = () => ({
+		authorization: `Bearer ${options.getToken()}`,
+		...cloudInstallationHeaders(options.endpoint),
+	});
 	const observe = (filePath: string) => {
 		growingPath = filePath;
 		observedPaths.set(options.ownerId, filePath);

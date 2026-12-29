@@ -81,4 +81,14 @@ test("preview skip buttons visit zooms, clip boundaries, and markers in timeline
 	await expect(playhead).toHaveAttribute("aria-label", "Playhead 2.5s");
 	await forward.click();
 	await expect(playhead).toHaveAttribute("aria-label", markerPosition);
+
+	const marker = page.getByTitle(/^Keyframe @ /);
+	await marker.focus();
+	await marker.press("Enter");
+	await expect(marker).toHaveAttribute("aria-pressed", "true");
+	const initial = await marker.getAttribute("title");
+	await marker.press("ArrowRight");
+	await expect(marker).not.toHaveAttribute("title", initial!);
+	await marker.press("Delete");
+	await expect(marker).toHaveCount(0);
 });

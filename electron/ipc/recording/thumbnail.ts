@@ -4,13 +4,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { app } from "electron";
+import { thumbnailContentSize } from "../../../src/lib/projectThumbnail";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { resolveApprovedLocalMediaPath } from "../project/manager";
 import { getRecordingsDir } from "../utils";
 
 const run = promisify(execFile);
-const THUMBNAIL_FILTER =
-	"scale=384:216:force_original_aspect_ratio=increase:flags=lanczos,crop=384:216";
+const content = thumbnailContentSize(384, 216);
+const THUMBNAIL_FILTER = `scale=${content.width}:${content.height}:force_original_aspect_ratio=decrease:flags=lanczos,pad=384:216:(ow-iw)/2:(oh-ih)/2:color=0xe9edf5`;
 const THUMBNAIL_QUALITY = "3";
 const pending = new Map<string, Promise<string>>();
 let queue = Promise.resolve();

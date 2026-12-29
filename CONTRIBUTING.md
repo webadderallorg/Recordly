@@ -4,6 +4,8 @@ Hello! Thanks for considering to contribute for Recordly. Please help us aspire 
 
 ## Before you begin:
 
+For desktop builds, use Node.js 22.22.2 or later in the 22.x series, 24.15.0 or later in the 24.x series, or 26 or newer. Electron uses `node-gyp` 13 to rebuild native modules, and older Node versions can fail installation with npm strict engine checks.
+
 - Keep PRs scoped on 1 thing at a time. This makes sure any bugs in otherwise unrelated areas don't end up blocking us from merging your PR.
 - Please human-test your workflow! Extra points for screenshots/short video showing what your code changes.
 - It's in your best interest to view the contribution terms (further below). You will need to acknowledge your acceptance of these terms in your pull request.

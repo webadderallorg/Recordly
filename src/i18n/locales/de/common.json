@@ -39,7 +39,7 @@
 		"allowReply": "Auf mein Feedback antworten (E-Mail-Adresse teilen)",
 		"sentTitle": "Supportanfrage gesendet",
 		"sentDescription": "Deine Anfrage wurde bei Recordly erfasst.",
-		"replyConfirmation": "Ich melde mich von der Adresse {{senderEmail}} aus bei dir.",
+		"replyConfirmation": "Der Recordly-Support kann dir an deine Konto-E-Mail-Adresse antworten.",
 		"replyUnavailable": "Deine E-Mail-Adresse konnte nicht geteilt werden.",
 		"signInRequired": "Melde dich an, um Feedback zu senden.",
 		"openHome": "Öffne die Startseite, um dich anzumelden.",
@@ -82,6 +82,8 @@
 	},
 	"updates": {
 		"download": "Update herunterladen",
+		"updateAndRestart": "Aktualisieren und neu starten",
+		"preparing": "Update wird vorbereitet…",
 		"actionFailed": "Update fehlgeschlagen. Versuche es erneut.",
 		"notification": "App-Update",
 		"backgroundProgress": "Recordly {{version}} wird im Hintergrund heruntergeladen · {{progress}}",

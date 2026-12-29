@@ -41,3 +41,17 @@ test("HeroUI controls preserve editing, focus, keyboard and overlay behavior", a
 	await page.screenshot({ path: "test-results/controls.png", fullPage: true });
 	expect(errors).toEqual([]);
 });
+
+test("shared controls respect HeroUI selection and disabled states", async ({ page }) => {
+	await page.goto("/tests/ui/controls.html");
+	const audio = page.getByRole("switch", { name: "Locked audio" });
+	await expect(audio).toBeChecked();
+	await expect(audio).toBeDisabled();
+	const ratio = page.getByRole("button", { name: "Locked aspect ratio" });
+	await expect(ratio).toHaveAttribute("aria-pressed", "true");
+	await expect(ratio).toBeDisabled();
+	const quality = page.getByRole("button", { name: /Default quality/ });
+	await expect(quality).toHaveText("High");
+	await quality.click();
+	await expect(page.getByRole("option", { name: "Low" })).toBeDisabled();
+});

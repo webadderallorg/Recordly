@@ -1,6 +1,7 @@
 {
 	"entireScreen": "Pantalla completa",
 	"area": "Área",
+	"dragArea": "Arrastra para seleccionar un área",
 	"selectArea": "Seleccionar área",
 	"chooseAnotherSource": "Elegir otra fuente",
 	"microphoneLevel": "Nivel del micrófono",

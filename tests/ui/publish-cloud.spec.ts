@@ -1,4 +1,123 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import { productionTest } from "./production";
+
+test("Free owners at the five-share limit can reopen and copy an existing link", async ({
+	page,
+}) => {
+	const url = "https://example.test/s/existing";
+	await page.addInitScript((url) => {
+		localStorage.setItem(
+			"recordly.project-share-links.v1",
+			JSON.stringify({
+				"/fixture.recordly": { url, accountId: "fixture-account", revision: "revision-1" },
+			}),
+		);
+	}, url);
+	await page.goto("/tests/ui/publish.html?free&saved&full");
+	await expect(page.getByTestId("fixture-plan")).toHaveText("free");
+	await page.getByRole("button", { name: "Publish", exact: true }).click();
+	await page.getByRole("row", { name: "Create share link", exact: true }).click();
+	await page.getByRole("button", { name: "Copy link", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute("data-copied-share-url", url);
+	await expect(page.getByTestId("fixture-pricing-open")).toHaveText("false");
+	await expect(page.locator("html")).not.toHaveAttribute("data-upload-started");
+});
+
+test("a Free account can publish and copy its fifth share link", async ({ page }) => {
+	await page.goto("/tests/ui/publish.html?free&controlled&switch");
+	await expect(page.getByTestId("fixture-plan")).toHaveText("free");
+	await page.getByRole("button", { name: "Publish", exact: true }).click();
+	const publish = page.getByRole("dialog", { name: "Publish", exact: true });
+	await publish.getByRole("row", { name: "Create share link", exact: true }).click();
+	await publish.getByRole("button", { name: "Share", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute("data-upload-started", "true");
+	await expect(publish.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "85");
+	await page
+		.getByRole("button", { name: "Fixture finish upload", exact: true })
+		.evaluate((button: HTMLButtonElement) => button.click());
+	await publish.getByRole("button", { name: "Copy link", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute(
+		"data-copied-share-url",
+		"https://example.test/s/preview",
+	);
+	await expect(page.getByTestId("fixture-pricing-open")).toHaveText("false");
+});
+
+async function startSelfHostedUpload(page: Page, delayedChecks: number[]) {
+	await page.goto("/tests/ui/publish.html");
+	await page.evaluate((delayed) => {
+		let checks = 0;
+		window.electronAPI.cloudBilling = async () => ({ success: false, httpStatus: 404 });
+		window.electronAPI.cloudShareManage = async () => {
+			const check = ++checks;
+			document.documentElement.dataset.listChecks = String(check);
+			if (delayed.includes(check))
+				await new Promise<void>((resolve) =>
+					window.addEventListener("finish-list-" + check, () => resolve(), {
+						once: true,
+					}),
+				);
+			return { success: true, videos: Array(check === 2 ? 5 : 4).fill({ ready: true }) };
+		};
+	}, delayedChecks);
+	await page.getByRole("button", { name: "Publish", exact: true }).click();
+	await page.getByRole("row", { name: "Create share link", exact: true }).click();
+	const share = page.getByRole("button", { name: "Share", exact: true });
+	const html = page.locator("html");
+	await expect(html).toHaveAttribute("data-list-checks", "1");
+	await share.click();
+	return { share, html };
+}
+
+productionTest(
+	"a stale self-hosted list cannot clear a newer upload quota refusal",
+	async ({ page }) => {
+		const { share } = await startSelfHostedUpload(page, [1]);
+		const alert = page.getByRole("alert").filter({ hasText: "fewer than 5 cloud recordings" });
+		await expect(alert).toBeVisible();
+		await expect(alert).not.toContainText("Daily upload");
+		await page.evaluate(async () => {
+			window.dispatchEvent(new Event("finish-list-1"));
+			await new Promise((resolve) =>
+				requestAnimationFrame(() => requestAnimationFrame(resolve)),
+			);
+		});
+		await expect(share).toBeDisabled();
+		await expect(alert).toBeVisible();
+		await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+		await expect(page.locator("html")).toHaveAttribute("data-list-checks", "3");
+		await expect(share).toBeEnabled();
+		await expect(alert).toHaveCount(0);
+	},
+);
+
+for (const first of [2, 3]) {
+	productionTest(
+		`a newer focus refresh survives upload validation when list ${first} finishes first`,
+		async ({ page }) => {
+			const { share, html } = await startSelfHostedUpload(page, [2, 3]);
+			await expect(html).toHaveAttribute("data-list-checks", "2");
+			await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+			await expect(html).toHaveAttribute("data-list-checks", "3");
+			for (const check of [first, first === 2 ? 3 : 2]) {
+				await page.evaluate(async (index) => {
+					window.dispatchEvent(new Event("finish-list-" + index));
+					await new Promise((resolve) =>
+						requestAnimationFrame(() => requestAnimationFrame(resolve)),
+					);
+				}, check);
+			}
+			await expect(share).toBeEnabled();
+			await expect(page.getByRole("alert")).toHaveCount(0);
+			await expect(
+				page
+					.getByRole("status")
+					.filter({ hasText: "Space is available now. Try sharing again." }),
+			).toBeVisible();
+			await expect(html).not.toHaveAttribute("data-preparation-started");
+		},
+	);
+}
 
 for (const full of [false, true]) {
 	test(`Share is immediately clickable while quota is pending (${full ? "full" : "available"})`, async ({
@@ -6,32 +125,25 @@ for (const full of [false, true]) {
 	}) => {
 		await page.goto(`/tests/ui/publish.html?controlled-capacity${full ? "&full" : ""}`);
 		await page.getByRole("button", { name: "Publish", exact: true }).click();
+		await page.getByRole("row", { name: "Create share link", exact: true }).click();
 		const share = page.getByRole("button", { name: "Share", exact: true });
 		await expect(share).toBeEnabled();
 		await share.click();
-		await expect(page.locator("html")).toHaveAttribute("data-capacity-checks", "2");
+		await expect(page.locator("html")).toHaveAttribute("data-capacity-checks", "1");
 		await expect(page.locator("html")).not.toHaveAttribute("data-preparation-started");
 		await page
 			.getByRole("button", { name: "Fixture finish capacity checks", exact: true })
 			.evaluate((button: HTMLButtonElement) => button.click());
 		if (full) {
 			const menu = page.getByRole("dialog", { name: "Publish", exact: true });
-			await expect(menu.getByRole("alert")).toContainText("You have 5 cloud recordings");
+			await expect(menu.getByRole("alert")).toContainText(
+				"Your cloud storage allowance is full",
+			);
 			await expect(share).toBeDisabled();
 			await expect(page.locator("html")).not.toHaveAttribute("data-preparation-started");
-			const details = page.getByRole("button", { name: "Technical details", exact: true });
-			await expect(details).toHaveAttribute("aria-expanded", "false");
-			await details.click();
-			await expect(details).toHaveAttribute("aria-expanded", "true");
 			await expect(
-				menu
-					.getByText(
-						"You have 5 cloud recordings. Delete one from Shared before sharing another.",
-					)
-					.last(),
-			).toBeVisible();
-			await expect(share).toBeDisabled();
-			await expect(page.locator("html")).not.toHaveAttribute("data-preparation-started");
+				menu.getByRole("button", { name: "Technical details", exact: true }),
+			).toHaveCount(0);
 		} else {
 			await expect(page.locator("html")).toHaveAttribute("data-preparation-started", "true");
 		}
@@ -97,7 +209,7 @@ test("a full cloud quota prevents starting preparation", async ({ page }) => {
 	await page.getByRole("button", { name: "Publish", exact: true }).click();
 	await expect(
 		page.getByText(
-			"You have 5 cloud recordings. Delete one from Shared before sharing another.",
+			"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",
 		),
 	).toBeVisible();
 	await expect(page.getByRole("button", { name: "Share", exact: true })).toBeDisabled();
@@ -126,6 +238,7 @@ test("shared cards open ready links and delete incomplete uploads", async ({ pag
 	await expect(
 		page.getByRole("button", { name: "An interrupted upload", exact: true }),
 	).toHaveCount(0);
+	await page.getByRole("button", { name: "Search projects", exact: true }).click();
 	await page.getByRole("textbox", { name: "Search projects" }).fill("missing");
 	await expect(page.getByText("No matching shared recordings", { exact: true })).toBeVisible();
 });
@@ -135,7 +248,7 @@ test("switching accounts clears the previous account's cloud quota", async ({ pa
 	await page.getByRole("button", { name: "Publish", exact: true }).click();
 	await expect(
 		page.getByText(
-			"You have 5 cloud recordings. Delete one from Shared before sharing another.",
+			"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",
 		),
 	).toBeVisible();
 	await page
@@ -143,7 +256,7 @@ test("switching accounts clears the previous account's cloud quota", async ({ pa
 		.evaluate((button: HTMLButtonElement) => button.click());
 	await expect(
 		page.getByText(
-			"You have 5 cloud recordings. Delete one from Shared before sharing another.",
+			"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",
 		),
 	).toHaveCount(0);
 	await page
@@ -208,7 +321,7 @@ test("deleting from another shared library refreshes a mounted Share quota", asy
 	await expect(page.getByRole("button", { name: "Share", exact: true })).toBeEnabled();
 	await expect(
 		page.getByText(
-			"You have 5 cloud recordings. Delete one from Shared before sharing another.",
+			"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",
 		),
 	).toHaveCount(0);
 });

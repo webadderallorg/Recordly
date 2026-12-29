@@ -1,6 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmod, copyFile, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
+import {
+	buildPortalCursorInstallInstructions,
+	formatCargoBuildFailure,
+} from "./portal-cursor-deps.mjs";
 
 const projectRoot = process.cwd();
 
@@ -16,46 +20,95 @@ const binaryName = "recordly-portal-cursor";
 const target = path.join(outputDir, binaryName);
 const required = process.env.CI === "true" || process.env.RECORDLY_PORTAL_CURSOR_REQUIRED === "1";
 
-const installInstructions = [
-	"Missing Rust/PipeWire/GStreamer build dependencies for recordly-portal-cursor.",
-	"Install Rust (https://rustup.rs) and the Linux native build dependencies:",
-	"  sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev libclang-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev",
-	"Then run the command again (or point PKG_CONFIG_PATH at a local sysroot).",
-].join("\n");
+const PKG_CONFIG_MODULES = ["libpipewire-0.3", "gstreamer-1.0", "gstreamer-app-1.0"];
 
-const cargoCheck = spawnSync("cargo", ["--version"], { stdio: "ignore" });
-const pkgConfigCheck = spawnSync(
-	"pkg-config",
-	["--exists", "libpipewire-0.3", "gstreamer-1.0", "gstreamer-app-1.0"],
-	{ stdio: "ignore" },
-);
+function checkTool(command) {
+	const { error, signal, status, stderr, stdout } = spawnSync(command, ["--version"], {
+		encoding: "utf8",
+	});
+	if (error?.code === "ENOENT") return { missing: true };
+	if (error) return { available: false, failure: `Could not start ${command}: ${error.message}` };
+	if (status === 0) return { available: true };
 
-if (cargoCheck.status !== 0 || pkgConfigCheck.status !== 0) {
+	const reason = signal ? `signal ${signal}` : `exit code ${status}`;
+	const output = stderr.trim() || stdout.trim();
+	return {
+		available: false,
+		failure: [`${command} --version failed (${reason}).`, output].filter(Boolean).join("\n"),
+	};
+}
+
+const cargo = checkTool("cargo");
+const pkgConfig = checkTool("pkg-config");
+const missingPkgConfigModules = pkgConfig.available
+	? PKG_CONFIG_MODULES.filter(
+			(module) =>
+				spawnSync("pkg-config", ["--exists", module], { stdio: "ignore" }).status !== 0,
+		)
+	: [];
+
+const diagnostics = [cargo.failure, pkgConfig.failure];
+if (cargo.missing || pkgConfig.missing || missingPkgConfigModules.length > 0) {
+	diagnostics.push(
+		buildPortalCursorInstallInstructions({
+			cargoAvailable: !cargo.missing,
+			pkgConfigAvailable: !pkgConfig.missing,
+			missingPkgConfigModules,
+		}),
+	);
+}
+
+const diagnostic = diagnostics.filter(Boolean).join("\n");
+if (diagnostic) {
 	if (required) {
-		throw new Error(installInstructions);
+		throw new Error(diagnostic);
 	}
 	await rm(target, { force: true });
 	console.warn(
-		`[build-portal-cursor] ${installInstructions}\n[build-portal-cursor] Skipping portal-cursor build; Recordly will fall back to browser capture.`,
+		`[build-portal-cursor] ${diagnostic}\n[build-portal-cursor] Skipping portal-cursor build; Recordly will fall back to browser capture.`,
 	);
 	process.exit(0);
 }
 
-const build = spawnSync(
-	"cargo",
-	[
-		"build",
-		"--release",
-		"--message-format=json-render-diagnostics",
-		"--manifest-path",
-		path.join(crateDir, "Cargo.toml"),
-	],
-	{ stdio: ["inherit", "pipe", "inherit"], encoding: "utf8" },
-);
+// Stream cargo's stderr live (a release build takes minutes) while keeping its
+// tail, so a failure can repeat the compiler's actual error.
+const build = await new Promise((resolve) => {
+	const child = spawn(
+		"cargo",
+		[
+			"build",
+			"--release",
+			"--message-format=json-render-diagnostics",
+			"--manifest-path",
+			path.join(crateDir, "Cargo.toml"),
+		],
+		{ stdio: ["inherit", "pipe", "pipe"] },
+	);
+	let stdout = "";
+	let stderrTail = "";
+	child.stdout.setEncoding("utf8");
+	child.stderr.setEncoding("utf8");
+	child.stdout.on("data", (chunk) => {
+		stdout += chunk;
+	});
+	child.stderr.on("data", (chunk) => {
+		process.stderr.write(chunk);
+		stderrTail = (stderrTail + chunk).slice(-16_000);
+	});
+	child.on("error", (error) => resolve({ status: null, error, stdout, stderrTail }));
+	child.on("close", (status) => resolve({ status, error: undefined, stdout, stderrTail }));
+});
 
 if (build.status !== 0) {
-	const details = build.error ? ` (${build.error.message})` : "";
-	throw new Error(`Failed to build ${binaryName}${details}.\n${installInstructions}`);
+	throw new Error(
+		formatCargoBuildFailure({
+			binaryName,
+			status: build.status,
+			spawnError: build.error,
+			stdout: build.stdout,
+			stderrTail: build.stderrTail,
+		}),
+	);
 }
 
 let builtExecutable;

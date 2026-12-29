@@ -20,5 +20,6 @@ export type Props = {
 	inlineContainer?: HTMLElement | null;
 	onBusyChange?: (busy: boolean) => void;
 	onRequestSignIn?: () => void;
+	onRequestUpgrade?: () => void;
 	suppressSuccessToast?: boolean;
 };

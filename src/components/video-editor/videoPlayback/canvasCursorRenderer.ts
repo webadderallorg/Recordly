@@ -5,7 +5,7 @@ import {
 	getCursorStyleAsset,
 	getStatefulCursorAsset,
 } from "./cursorAssetRegistry";
-import { drawClickEffectOnCanvas } from "./cursorClickEffects";
+import { drawClickEffectOnCanvas, resolveRenderClickEffect } from "./cursorClickEffects";
 import { getCursorIdleAppearance, getCursorIdleOpacity } from "./cursorIdleVisibility";
 import { interpolateCursorPosition } from "./cursorPosition";
 import {
@@ -41,15 +41,18 @@ export function drawCursorOnCanvas(
 	}
 
 	const projectedTarget = projectCursorPositionToViewport(target, viewport.sourceCrop);
-	if (!projectedTarget.visible) return;
-
-	smoothedState.update(projectedTarget.cx, projectedTarget.cy, timeMs);
+	if (projectedTarget.visible) {
+		smoothedState.update(
+			projectedTarget.cx,
+			projectedTarget.cy,
+			timeMs,
+			samples,
+			viewport.sourceCrop,
+		);
+	}
 	if (idleOpacity === 0) return;
-
-	const px = viewport.x + smoothedState.x * viewport.width;
-	const py = viewport.y + smoothedState.y * viewport.height;
 	const h = config.dotRadius * getCursorViewportScale(viewport.width, config.minViewportScale);
-	const { cursorType, clickSample, isPressed, clickBounceProgress, clickProgress } =
+	const { cursorType, clickSample, clickButton, bounceScale, clickProgress } =
 		getCursorVisualState(
 			samples,
 			timeMs,
@@ -58,31 +61,18 @@ export function drawCursorOnCanvas(
 			config.style,
 			config.clickBounce,
 			config.clickEffect,
+			(button) => resolveRenderClickEffect(config, button),
 		);
+	const clickEffect = resolveRenderClickEffect(config, clickButton);
 	const projectedClickSample = clickSample
-		? projectCursorPositionToViewport(
-				isPressed && config.clickEffect !== "burst" ? target : clickSample,
-				viewport.sourceCrop,
-			)
+		? projectCursorPositionToViewport(clickSample, viewport.sourceCrop)
 		: null;
-	let clickEffectPx =
-		projectedClickSample && projectedClickSample.visible
-			? viewport.x + projectedClickSample.cx * viewport.width
-			: px;
-	let clickEffectPy =
-		projectedClickSample && projectedClickSample.visible
-			? viewport.y + projectedClickSample.cy * viewport.height
-			: py;
 	const spriteKey = cursorType ?? "arrow";
 	const asset = isStatefulCursorStyle(config.style)
 		? getStatefulCursorAsset(config.style, spriteKey)
 		: isSingleCursorStyle(config.style)
 			? getCursorStyleAsset(config.style)
 			: getCursorPackStyleAsset(config.style, spriteKey);
-	const bounceScale = Math.max(
-		0.72,
-		1 - Math.sin(clickBounceProgress * Math.PI) * (0.08 * config.clickBounce),
-	);
 	const effectHeight = h * getCursorStyleSizeMultiplier(config.style);
 	const idle = getCursorIdleAppearance(
 		config.style,
@@ -92,24 +82,28 @@ export function drawCursorOnCanvas(
 	);
 	const drawHeight = effectHeight * bounceScale * idle.scale;
 	const idleBlur = idle.blurPx > 0 ? `blur(${idle.blurPx}px)` : "";
-	if (isPressed && config.clickEffect !== "burst") {
-		clickEffectPx = px;
-		clickEffectPy = py;
-	}
 	ctx.save();
 	if (idleBlur) ctx.filter = idleBlur;
-	drawClickEffectOnCanvas(
-		ctx,
-		config.clickEffect,
-		clickEffectPx,
-		clickEffectPy,
-		effectHeight,
-		clickProgress,
-		config.clickEffectScale,
-		config.clickEffectOpacity * idleOpacity,
-		config.clickEffectColor,
-	);
+	if (projectedClickSample?.visible) {
+		drawClickEffectOnCanvas(
+			ctx,
+			clickEffect.effect,
+			viewport.x + projectedClickSample.cx * viewport.width,
+			viewport.y + projectedClickSample.cy * viewport.height,
+			effectHeight,
+			clickProgress,
+			clickEffect.scale,
+			clickEffect.opacity * idleOpacity,
+			clickEffect.color,
+		);
+	}
+	if (!projectedTarget.visible) {
+		ctx.restore();
+		return;
+	}
 
+	const px = viewport.x + smoothedState.x * viewport.width;
+	const py = viewport.y + smoothedState.y * viewport.height;
 	if (!hasBakedCursorShadow(config.style, asset)) {
 		ctx.filter = idleBlur
 			? `${CURSOR_SVG_DROP_SHADOW_FILTER} ${idleBlur}`

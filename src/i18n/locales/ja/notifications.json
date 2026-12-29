@@ -31,6 +31,8 @@
 	"windowsUnavailable": "Windowsのネイティブキャプチャを利用できません。ブラウザのキャプチャに切り替えます。",
 	"windowsCheckFailed": "Windowsのネイティブキャプチャを確認できません。ブラウザのキャプチャに切り替えます。",
 	"windowsStartFailed": "Windowsのネイティブキャプチャを開始できませんでした。ブラウザのキャプチャに切り替えます。",
+	"microphoneUnavailable": "マイク音声なしで録画中です。次の録画前に選択したマイクを接続し直すか、別のマイクを選んでください。",
+	"microphoneBusy": "マイク音声なしで録画中です。他のアプリがマイクを使用していないか確認してください。",
 	"microphoneDenied": "マイクの使用が許可されていません。マイク音声なしで録画を続けます。",
 	"systemAudioUnavailable": "この録画対象ではシステム音声を利用できません。システム音声なしで録画を続けます。",
 	"timelineDuplicateNoRoom": "この項目を複製するスペースがありません。",
@@ -81,5 +83,6 @@
 	"recordingRelinkFailed": "録画を再接続できませんでした",
 	"pauseRecordingTrackFailed": "画面の録画は一時停止しましたが、カメラまたはオーディオのトラックを一時停止できませんでした。",
 	"resumeRecordingTrackFailed": "画面の録画は再開しましたが、カメラまたはオーディオのトラックを再開できませんでした。",
-	"captionFilesSaveFailed": "動画は保存されましたが、一部の字幕ファイルを保存できませんでした。"
+	"captionFilesSaveFailed": "動画は保存されましたが、一部の字幕ファイルを保存できませんでした。",
+	"checkpointPending": "エージェントが編集中です。完了後にもう一度保存してください。"
 }

@@ -1,11 +1,21 @@
+.glassGreen,
+.glassRed,
+.glassYellow,
+.glassAmber,
+.glassBlue,
+.glassCyan,
+.glassDarkGreen,
+.glassCaption {
+	transition:
+		background-color var(--ui-feedback),
+		border-color var(--ui-feedback);
+}
+
 .glassGreen {
 	position: relative;
 	border-radius: 8px;
 	background: #183065;
 	border: 1px solid #1b3a7f;
-	transition:
-		background 0.15s ease,
-		border-color 0.15s ease;
 }
 
 .glassGreen:hover {
@@ -25,9 +35,6 @@
 	border-radius: 8px;
 	background: #652425;
 	border: 1px solid #802a2b;
-	transition:
-		background 0.15s ease,
-		border-color 0.15s ease;
 }
 
 .glassRed:hover {
@@ -42,36 +49,11 @@
 	z-index: 10;
 }
 
-.glassYellow {
-	position: relative;
-	border-radius: 8px;
-	background: #4e4726;
-	border: 1px solid #62582c;
-	transition:
-		background 0.15s ease,
-		border-color 0.15s ease;
-}
-
-.glassYellow:hover {
-	background: #5f552b;
-	border-color: #7a6d34;
-}
-
-.glassYellow.selected {
-	background: #6a5f2f;
-	border-color: #b4a046;
-	box-shadow: inset 0 0 0 1.5px #b4a046;
-	z-index: 10;
-}
-
 .glassAmber {
 	position: relative;
 	border-radius: 8px;
 	background: #67460f;
 	border: 1px solid #83570f;
-	transition:
-		background 0.15s ease,
-		border-color 0.15s ease;
 }
 
 .glassAmber:hover {
@@ -86,45 +68,55 @@
 	z-index: 10;
 }
 
+.glassYellow {
+	--block-fill: #f5bd35;
+	--block-shade: 146 69 0;
+}
+
 .glassBlue {
+	--block-fill: var(--accent);
+	--block-shade: 0 26 128;
+}
+
+.glassDarkGreen {
+	--block-fill: #4ade80;
+	--block-shade: 0 87 44;
+}
+
+:is(.glassBlue, .glassYellow, .glassDarkGreen) {
 	position: relative;
 	border-radius: 10px;
-	background-color: var(--accent);
+	background-color: var(--block-fill);
 	background-image: linear-gradient(
 		180deg,
-		rgb(0 26 128 / 24%) 0%,
+		rgb(var(--block-shade) / 24%) 0%,
 		rgb(255 255 255 / 12%) 48%,
 		rgb(255 255 255 / 25%) 100%
 	);
 	background-origin: border-box;
-	border: 1px solid color-mix(in srgb, var(--accent) 60%, white);
+	border: 1px solid color-mix(in srgb, var(--block-fill) 60%, white);
 	box-shadow:
 		inset 0 1px 0 rgb(255 255 255 / 12%),
-		inset 0 -1px 2px rgb(0 26 128 / 8%),
+		inset 0 -1px 2px rgb(var(--block-shade) / 8%),
 		inset 1px 0 3px rgb(255 255 255 / 10%),
 		inset -1px 0 3px rgb(255 255 255 / 10%);
-	transition:
-		background-color 0.15s ease,
-		border-color 0.15s ease;
 }
 
-.glassBlue:hover {
-	background-color: color-mix(in srgb, var(--accent) 88%, white);
+:is(.glassBlue, .glassYellow, .glassDarkGreen):hover {
+	background-color: color-mix(in srgb, var(--block-fill) 88%, white);
 }
 
-.glassBlue.selected {
-	border-color: color-mix(in srgb, var(--accent) 35%, white);
+:is(.glassBlue, .glassYellow, .glassDarkGreen).selected {
+	border-color: color-mix(in srgb, var(--block-fill) 35%, white);
 	z-index: 10;
 }
 
 .glassCyan {
+	--clip-border-width: 1px;
 	position: relative;
 	border-radius: 8px;
 	background: #183065;
-	border: 1px solid #1b3a7f;
-	transition:
-		background 0.15s ease,
-		border-color 0.15s ease;
+	border: var(--clip-border-width) solid #1b3a7f;
 }
 
 .glassCyan:hover {
@@ -139,36 +131,11 @@
 	z-index: 10;
 }
 
-.glassDarkGreen {
-	position: relative;
-	border-radius: 8px;
-	background: #164f2d;
-	border: 1px solid #196b38;
-	transition:
-		background 0.15s ease,
-		border-color 0.15s ease;
-}
-
-.glassDarkGreen:hover {
-	background: #186234;
-	border-color: #1c8643;
-}
-
-.glassDarkGreen.selected {
-	background: #196e3a;
-	border-color: #22c55e;
-	box-shadow: inset 0 0 0 1.5px #22c55e;
-	z-index: 10;
-}
-
 .glassCaption {
 	position: relative;
 	border-radius: 8px;
 	background: #5b2746;
 	border: 1px solid #7a3157;
-	transition:
-		background 0.15s ease,
-		border-color 0.15s ease;
 }
 
 .glassCaption:hover {
@@ -201,8 +168,8 @@
 	corner-shape: round;
 	background: rgba(255, 255, 255, 0.88);
 	transition:
-		opacity 0.15s ease,
-		background 0.15s ease;
+		opacity var(--ui-feedback),
+		background var(--ui-feedback);
 }
 
 /* --- Light-mode overrides --- */
@@ -234,20 +201,6 @@
 	box-shadow: inset 0 0 0 1.5px #ef4444;
 }
 
-:global(:root:not(.dark)) .glassYellow {
-	background: #fde047;
-	border-color: #facc15;
-}
-:global(:root:not(.dark)) .glassYellow:hover {
-	background: #facc15;
-	border-color: #eab308;
-}
-:global(:root:not(.dark)) .glassYellow.selected {
-	background: #eab308;
-	border-color: #b4a046;
-	box-shadow: inset 0 0 0 1.5px #b4a046;
-}
-
 :global(:root:not(.dark)) .glassAmber {
 	background: #fcd34d;
 	border-color: #fbbf24;
@@ -274,20 +227,6 @@
 	background: #3b82f6;
 	border-color: #2563eb;
 	box-shadow: inset 0 0 0 1.5px #2563eb;
-}
-
-:global(:root:not(.dark)) .glassDarkGreen {
-	background: #86efac;
-	border-color: #4ade80;
-}
-:global(:root:not(.dark)) .glassDarkGreen:hover {
-	background: #4ade80;
-	border-color: #22c55e;
-}
-:global(:root:not(.dark)) .glassDarkGreen.selected {
-	background: #22c55e;
-	border-color: #22c55e;
-	box-shadow: inset 0 0 0 1.5px #22c55e;
 }
 
 :global(:root:not(.dark)) .glassCaption {
@@ -387,9 +326,15 @@
 	visibility: visible;
 }
 
-/* Keep clip handles visible using the original theme-aware handle colors. */
 .zoomEndCap.clipHandle {
 	opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.zoomEndCap.clipHandle.left:has(~ [data-clip-grab="start"]:hover),
+	.zoomEndCap.clipHandle.right:has(~ [data-clip-grab="end"]:hover) {
+		background: var(--accent);
+	}
 }
 
 /* Clip grips sit outside the filmstrip; the clip boundary is the trim target. */
@@ -428,4 +373,79 @@
 	background: color-mix(in srgb, var(--accent) 85%, black);
 	border-color: color-mix(in srgb, var(--accent) 60%, white);
 	box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, white);
+}
+
+.blockLabel {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	padding-inline: min(12px, 12cqi);
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 18px;
+	user-select: none;
+}
+
+.glassYellow .blockLabel {
+	color: #402904;
+}
+
+.glassDarkGreen .blockLabel {
+	color: #10371e;
+}
+
+.audioWaveform {
+	position: absolute;
+	inset-inline: 0;
+	bottom: 2px;
+	width: 100%;
+	height: 43%;
+	pointer-events: none;
+}
+
+.blockLabel.audioWaveformLabel {
+	bottom: calc(43% + 2px);
+	line-height: 1;
+}
+
+.blockLabel > svg {
+	flex: none;
+	width: min(15px, 60cqi);
+	height: auto;
+	scale: 1;
+}
+
+:global([data-timeline-row-expanded="false"]) .blockLabel > svg {
+	scale: calc(12 / 14);
+}
+
+.blockLabel > span {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+@container timeline-zoom (width < 68px) {
+	.blockLabel > span {
+		display: none;
+	}
+}
+
+@container timeline-zoom (width >= 100px) {
+	.blockLabel > span {
+		font-size: 14px;
+		scale: 1;
+	}
+	:global([data-timeline-row-expanded="false"]) .blockLabel > span {
+		scale: calc(12 / 14);
+	}
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+	.blockLabel > :is(svg, span) {
+		transition: scale var(--ui-spring);
+	}
 }

@@ -10,6 +10,7 @@ export async function finishNativeVideoExport(
 		| "audioProcessor"
 		| "reportFinalizingProgress"
 		| "measureFinalizationStage"
+		| "activeFinalizationProgressWatchdog"
 		| "awaitWithFinalizationTimeout"
 		| "config"
 		| "finalizationStageMs"
@@ -28,7 +29,9 @@ export async function finishNativeVideoExport(
 		audioPlan.audioMode === "edited-track" &&
 		audioPlan.strategy === "offline-render-fallback"
 	) {
-		const audioProcessor = new AudioProcessor();
+		const audioProcessor = new AudioProcessor(() =>
+			context.activeFinalizationProgressWatchdog?.refreshProgress(),
+		);
 		context.audioProcessor?.cancel();
 		context.audioProcessor = audioProcessor;
 		audioProcessor.setOnProgress((progress) => {
@@ -116,6 +119,7 @@ export async function finalizeExportWithFfmpegAudio(
 		| "audioProcessor"
 		| "reportFinalizingProgress"
 		| "measureFinalizationStage"
+		| "activeFinalizationProgressWatchdog"
 		| "awaitWithFinalizationTimeout"
 		| "config"
 		| "effectiveDurationSec"
@@ -139,7 +143,9 @@ export async function finalizeExportWithFfmpegAudio(
 		audioPlan.audioMode === "edited-track" &&
 		audioPlan.strategy === "offline-render-fallback"
 	) {
-		const audioProcessor = new AudioProcessor();
+		const audioProcessor = new AudioProcessor(() =>
+			context.activeFinalizationProgressWatchdog?.refreshProgress(),
+		);
 		context.audioProcessor?.cancel();
 		context.audioProcessor = audioProcessor;
 		audioProcessor.setOnProgress((progress) => {

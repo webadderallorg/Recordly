@@ -23,6 +23,7 @@ import {
 	OFFLINE_ENCODE_CHUNK_FRAMES,
 	type PreparedOfflineRender,
 	resolveSourceTrackGain,
+	type SourceTrackId,
 	softLimitOfflineMixPeaksInPlace,
 	type TimelineSlice,
 	type TrimLikeRegion,
@@ -57,6 +58,18 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		await this.renderAndEncodeChunked(prepared, muxer);
 	}
 
+	private async decodeRequiredAudio(path: string, track: string): Promise<AudioBuffer> {
+		const buffer = await this.decodeAudioFromUrl(path);
+		if (this.cancelled) throw new Error("Export cancelled");
+		if (!buffer || buffer.length === 0) {
+			const name = path.split(/[?#]/)[0].split(/[\\/]/).pop();
+			throw new Error(
+				`Could not decode the ${track} audio${name ? ` (${name})` : ""}. Check that the original file is available and playable.`,
+			);
+		}
+		return buffer;
+	}
+
 	protected async prepareOfflineRender(
 		videoUrl: string,
 		trimRegions: TrimLikeRegion[],
@@ -71,28 +84,65 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		if (this.cancelled) throw new Error("Export cancelled");
 		this.onProgress?.(0);
 
+		const sourceGains = {
+			mic: resolveSourceTrackGain(sourceAudioTrackSettings, "mic"),
+			system: resolveSourceTrackGain(sourceAudioTrackSettings, "system"),
+			mixed: resolveSourceTrackGain(sourceAudioTrackSettings, "mixed"),
+		};
 		const resolvedPlan = buildResolvedAudioPlan({
 			videoResource: videoUrl,
 			sourceAudioFallbackPaths,
 			audioRegions,
-			sourceTrackGainById: {
-				mic: resolveSourceTrackGain(sourceAudioTrackSettings, "mic"),
-				system: resolveSourceTrackGain(sourceAudioTrackSettings, "system"),
-				mixed: resolveSourceTrackGain(sourceAudioTrackSettings, "mixed"),
-			},
+			sourceTrackGainById: sourceGains,
 		});
 
 		// A microphone sidecar makes the embedded recording the system track.
 		// Saved settings may retain both keys after track metadata changes.
 		const embeddedTrackId = resolvedPlan.pathsByTrack.mic ? "system" : "mixed";
+		const clipGains = sourceAudioTrackSettingsByClip
+			? clipRegions?.map((clip) =>
+					this.resolveClipSourceGains(
+						clip.id,
+						sourceAudioTrackSettings,
+						sourceAudioTrackSettingsByClip,
+						embeddedTrackId,
+					),
+				)
+			: undefined;
+		const isAudible = (track: SourceTrackId) =>
+			clipRegions
+				? clipRegions.some(
+						(clip, index) =>
+							!clip.muted && (clipGains?.[index][track] ?? sourceGains[track]) > 0,
+					)
+				: sourceGains[track] > 0;
 
 		// Decode embedded source audio separately from companion sidecars.
-		const mainBuffer = resolvedPlan.includeEmbeddedInExport
-			? await this.decodeAudioFromUrl(videoUrl)
-			: null;
-		const mainBufferGain = resolveSourceTrackGain(sourceAudioTrackSettings, embeddedTrackId);
+		const embeddedRequired = this.hasEmbeddedAudio || resolvedPlan.hasEmbeddedSourceAudio;
+		let mainBuffer: AudioBuffer | null = null;
+		const useEmbedded = resolvedPlan.includeEmbeddedInExport && isAudible(embeddedTrackId);
+		if (useEmbedded) {
+			if (embeddedRequired) {
+				mainBuffer = await this.decodeRequiredAudio(videoUrl, "embedded recording");
+			} else if (this.hasEmbeddedAudio === undefined) {
+				// Older callers have no stream metadata. Probe for optional embedded audio.
+				mainBuffer = await this.decodeAudioFromUrl(videoUrl);
+			}
+		}
+		const mainBufferGain = sourceGains[embeddedTrackId];
 		const mainBufferEntry = mainBuffer ? { buffer: mainBuffer, gain: mainBufferGain } : null;
 		if (this.cancelled) throw new Error("Export cancelled");
+
+		if (
+			!mainBuffer &&
+			useEmbedded &&
+			!resolvedPlan.playbackPaths.length &&
+			audioRegions.length === 0
+		) {
+			throw new Error(
+				"Could not decode the recording audio. Check that the original file is available and playable.",
+			);
+		}
 
 		// Decode companion / sidecar audio files
 		const companionEntries: Array<{
@@ -101,21 +151,22 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 			gain: number;
 			trackId: ReturnType<typeof getSourceTrackIdFromPath>;
 		}> = [];
-		const refDuration =
-			mainBuffer?.duration ??
-			(resolvedPlan.playbackPaths.length > 0 ? await this.getMediaDurationSec(videoUrl) : 0);
+		const sourceDurationSec =
+			mainBuffer?.duration ?? (await this.getMediaDurationSec(videoUrl));
 		for (const audioPath of resolvedPlan.playbackPaths) {
 			if (this.cancelled) throw new Error("Export cancelled");
-			const buffer = await this.decodeAudioFromUrl(audioPath);
-			if (!buffer) continue;
-
 			const trackId = getSourceTrackIdFromPath(audioPath);
+			if (!isAudible(trackId)) continue;
+			const buffer = await this.decodeRequiredAudio(
+				audioPath,
+				trackId === "mic" ? "microphone" : trackId,
+			);
 			companionEntries.push({
 				buffer,
 				trackId,
-				gain: resolveSourceTrackGain(sourceAudioTrackSettings, trackId),
+				gain: sourceGains[trackId],
 				startDelaySec: estimateCompanionAudioStartDelaySeconds(
-					refDuration,
+					sourceDurationSec,
 					buffer.duration,
 					sourceAudioFallbackStartDelayMsByPath?.[audioPath],
 					trackId,
@@ -128,45 +179,24 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		const regionEntries: Array<{ buffer: AudioBuffer; region: AudioRegion }> = [];
 		for (const region of audioRegions) {
 			if (this.cancelled) throw new Error("Export cancelled");
-			const buffer = await this.decodeAudioFromUrl(region.audioPath);
-			if (buffer) regionEntries.push({ buffer, region });
+			if (region.volume === 0) continue;
+			const buffer = await this.decodeRequiredAudio(region.audioPath, "timeline");
+			regionEntries.push({ buffer, region });
 		}
 
 		this.onProgress?.(0.2);
 
-		// Determine source duration for timeline calculation
 		const primaryBuffer = mainBufferEntry?.buffer ?? companionEntries[0]?.buffer ?? null;
-		if (!primaryBuffer && regionEntries.length === 0) {
-			throw new Error("No decodable audio sources found");
-		}
-
-		let sourceDurationSec: number;
-		if (mainBufferEntry?.buffer) {
-			sourceDurationSec = mainBufferEntry.buffer.duration;
-		} else if (resolvedPlan.playbackPaths.length > 0 || regionEntries.length > 0) {
-			sourceDurationSec = await this.getMediaDurationSec(videoUrl);
-		} else {
-			sourceDurationSec = primaryBuffer?.duration ?? 0;
-		}
 		const sourceDurationMs = sourceDurationSec * 1000;
 
 		// Build timeline slices (non-trimmed segments with speed info)
 		const slices: TimelineSlice[] = clipRegions
-			? clipRegions.map((clip) => ({
+			? clipRegions.map((clip, index) => ({
 					sourceStartMs: getClipSourceStartMs(clip),
 					sourceEndMs: getClipSourceEndMs(clip),
 					speed: clip.speed,
 					outputStartMs: clip.startMs,
-					...(sourceAudioTrackSettingsByClip
-						? {
-								sourceGains: this.resolveClipSourceGains(
-									clip.id,
-									sourceAudioTrackSettings,
-									sourceAudioTrackSettingsByClip,
-									embeddedTrackId,
-								),
-							}
-						: {}),
+					...(clipGains ? { sourceGains: clipGains[index] } : {}),
 				}))
 			: this.buildTimelineSlices(sourceDurationMs, trimRegions, speedRegions);
 
@@ -176,8 +206,8 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		}
 		if (clipRegions) outputDurationMs = getTimelineDurationMs(clipRegions, sourceDurationMs);
 
-		// Extend for audio regions that might exceed the video timeline
-		for (const { region } of regionEntries) {
+		// Muted regions still define timeline duration even without a decoded buffer.
+		for (const region of audioRegions) {
 			const regionEndOutput = clipRegions
 				? region.endMs
 				: this.sourceTimeToOutputTime(region.endMs, slices);
@@ -249,8 +279,7 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 
 		const supported = await AudioEncoder.isConfigSupported(encodeConfig);
 		if (!supported.supported) {
-			console.warn("[AudioProcessor] AAC encoding not supported for offline audio");
-			return;
+			throw new Error("AAC encoding is unavailable for the edited audio track.");
 		}
 
 		const encoder = new AudioEncoder({
@@ -293,6 +322,8 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 
 			if (encodeError) throw encodeError;
 			if (muxError) throw muxError;
+			if (!this.cancelled && !wroteFirstChunk)
+				throw new Error("The audio encoder produced no packets.");
 		} finally {
 			if (encoder.state === "configured") {
 				encoder.close();
@@ -421,9 +452,9 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		if (localEndSec <= 0 || localStartSec >= chunkDurationSec) return;
 
 		// Clip to chunk bounds
-		let bufferOffsetSec = 0;
+		let bufferOffsetSec = Math.max(0, region.sourceStartMs ?? 0) / 1000;
 		if (localStartSec < 0) {
-			bufferOffsetSec = -localStartSec;
+			bufferOffsetSec += -localStartSec;
 			localStartSec = 0;
 		}
 		if (localEndSec > chunkDurationSec) {

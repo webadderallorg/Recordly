@@ -55,6 +55,7 @@ export type NativeStaticLayoutBackend =
 	| "cuda-scale-cpu-pad"
 	| "cuda-static-composite"
 	| "nvidia-cuda-compositor"
+	| "macos-metal-compositor"
 	| "windows-d3d11-compositor";
 
 export interface NativeStaticLayoutExportArgsConfig {

@@ -2,6 +2,16 @@ import { Alert, Button, Card, Link, Toast, toast } from "@heroui/react";
 import { LinkSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 
+export function avatarInitials(name: string) {
+	return name
+		.trim()
+		.split(/\s+/)
+		.slice(0, 2)
+		.map((word) => Array.from(word)[0])
+		.join("")
+		.toUpperCase();
+}
+
 export function Brand() {
 	return (
 		<Link href="/library" className="brand">
@@ -24,13 +34,21 @@ export function Notice({ children }: { children: ReactNode }) {
 	);
 }
 
-export function CenteredCard({ children }: { children: ReactNode }) {
+export function CenteredCard({
+	children,
+	showBrand = true,
+}: {
+	children: ReactNode;
+	showBrand?: boolean;
+}) {
 	return (
 		<main className="gate-page">
 			<Card className="gate-card">
-				<Card.Header>
-					<Brand />
-				</Card.Header>
+				{showBrand && (
+					<Card.Header>
+						<Brand />
+					</Card.Header>
+				)}
 				<Card.Content className="gate-content">{children}</Card.Content>
 			</Card>
 		</main>

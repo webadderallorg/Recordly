@@ -325,6 +325,11 @@ export function CapturePicker() {
 					</div>
 				</div>
 			)}
+			{allowArea && target && target.kind !== "area" && (
+				<p className="pointer-events-none absolute bottom-12 left-1/2 -translate-x-1/2 rounded-lg bg-black/80 px-3 py-2 text-sm text-white">
+					{t("dragArea", "Drag to select an area")}
+				</p>
+			)}
 			{target?.kind === "area" && (
 				<div
 					className="absolute bottom-12 left-1/2 flex -translate-x-1/2 gap-2"

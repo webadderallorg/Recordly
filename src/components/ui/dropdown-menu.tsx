@@ -56,7 +56,7 @@ export function DropdownMenuItem({
 	return (
 		<Dropdown.Item
 			{...props}
-			isDisabled={disabled}
+			isDisabled={disabled ?? props.isDisabled}
 			textValue={
 				props.textValue ??
 				(typeof children === "string" ? children : String(props.id ?? t("action")))

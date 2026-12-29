@@ -31,6 +31,8 @@
 	"windowsUnavailable": "Native Windows-Aufnahme nicht verfügbar. Die Browseraufnahme wird verwendet.",
 	"windowsCheckFailed": "Native Windows-Aufnahme konnte nicht geprüft werden. Die Browseraufnahme wird verwendet.",
 	"windowsStartFailed": "Native Windows-Aufnahme konnte nicht gestartet werden. Die Browseraufnahme wird verwendet.",
+	"microphoneUnavailable": "Aufnahme ohne Mikrofonton. Schließe das gewählte Mikrofon vor der nächsten Aufnahme wieder an oder wähle ein anderes.",
+	"microphoneBusy": "Aufnahme ohne Mikrofonton. Prüfe, ob eine andere App das Mikrofon verwendet.",
 	"microphoneDenied": "Mikrofonzugriff verweigert. Die Aufnahme wird ohne Mikrofonton fortgesetzt.",
 	"systemAudioUnavailable": "Systemton ist für diese Quelle nicht verfügbar. Die Aufnahme wird ohne Systemton fortgesetzt.",
 	"timelineDuplicateNoRoom": "Für eine Kopie dieses Elements ist kein Platz.",
@@ -81,5 +83,6 @@
 	"recordingRelinkFailed": "Die Aufnahme konnte nicht erneut verknüpft werden",
 	"pauseRecordingTrackFailed": "Die Bildschirmaufnahme wurde pausiert, aber eine Kamera- oder Audiospur konnte nicht pausiert werden.",
 	"resumeRecordingTrackFailed": "Die Bildschirmaufnahme wurde fortgesetzt, aber eine Kamera- oder Audiospur konnte nicht fortgesetzt werden.",
-	"captionFilesSaveFailed": "Das Video wurde gespeichert, aber einige Untertiteldateien konnten nicht gespeichert werden."
+	"captionFilesSaveFailed": "Das Video wurde gespeichert, aber einige Untertiteldateien konnten nicht gespeichert werden.",
+	"checkpointPending": "Der Agent bearbeitet das Projekt noch. Speichere es erneut, sobald er fertig ist."
 }

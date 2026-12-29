@@ -4,8 +4,8 @@ import { beginHudCaptureProtection } from "../../../windows";
 import { bringSelectedWindowForward } from "../../register/sources";
 import { type NativeMacRecordingOptions, type SelectedSource } from "../../types";
 import {
-	LinuxPortalSelectionCancelled,
 	isLinuxPortalCaptureEnabled,
+	LinuxPortalSelectionCancelled,
 	startLinuxPortalCapture,
 } from "../linuxPortal";
 import type { RecordingHandlerContext } from "./handlerContext";

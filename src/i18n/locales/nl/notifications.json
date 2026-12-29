@@ -31,6 +31,8 @@
 	"windowsUnavailable": "De Windows-opnamefunctie is niet beschikbaar. Browseropname wordt gebruikt.",
 	"windowsCheckFailed": "De Windows-opnamefunctie kan niet worden gecontroleerd. Browseropname wordt gebruikt.",
 	"windowsStartFailed": "De Windows-opnamefunctie kon niet starten. Browseropname wordt gebruikt.",
+	"microphoneUnavailable": "Opname zonder microfoongeluid. Sluit de gekozen microfoon weer aan of kies een andere voor de volgende opname.",
+	"microphoneBusy": "Opname zonder microfoongeluid. Controleer of een andere app de microfoon gebruikt.",
 	"microphoneDenied": "Microfoontoegang geweigerd. De opname gaat verder zonder microfoonaudio.",
 	"systemAudioUnavailable": "Systeemaudio is niet beschikbaar voor deze bron. De opname gaat verder zonder systeemaudio.",
 	"timelineDuplicateNoRoom": "Er is geen ruimte om dit item te dupliceren.",
@@ -81,5 +83,6 @@
 	"recordingRelinkFailed": "De opname kon niet opnieuw worden gekoppeld",
 	"pauseRecordingTrackFailed": "De schermopname is gepauzeerd, maar een camera- of audiotrack kon niet worden gepauzeerd.",
 	"resumeRecordingTrackFailed": "De schermopname is hervat, maar een camera- of audiotrack kon niet worden hervat.",
-	"captionFilesSaveFailed": "De video is opgeslagen, maar sommige ondertitelbestanden konden niet worden opgeslagen."
+	"captionFilesSaveFailed": "De video is opgeslagen, maar sommige ondertitelbestanden konden niet worden opgeslagen.",
+	"checkpointPending": "De agent bewerkt het project nog. Sla het opnieuw op zodra de agent klaar is."
 }

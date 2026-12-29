@@ -124,6 +124,7 @@ test("the production shared-links library reverses every supported criterion", a
 			.locator(":scope > li > button")
 			.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
 	const direction = page.locator("[data-sort-direction]");
+	await page.getByRole("button", { name: "Library options", exact: true }).click();
 	await expect.poll(names).toEqual(["Beta", "Gamma", "Alpha"]);
 	await direction.click();
 	await expect.poll(names).toEqual(["Alpha", "Gamma", "Beta"]);
