@@ -261,8 +261,8 @@ const DEFAULT_LOOKAHEAD_MS = 5;
 
 /**
  * Largest reconstructed magnitude between samples `frame` and `frame + 1`
- * (exclusive), before gain. Hold the first sample before playback starts.
- * After the final sample, reconstruct the transition to silence (AAC padding).
+ * (exclusive), before gain. Reconstruct both transitions between the
+ * recording and the surrounding silence (including encoder padding).
  */
 export function interSamplePeak(
 	data: ArrayLike<number>,
@@ -271,8 +271,8 @@ export function interSamplePeak(
 ): number {
 	// Sanitize each tap just once for all phases.
 	for (let tap = 0; tap < window.length; tap++) {
-		const index = Math.max(0, frame + tap - TRUE_PEAK_HALF_TAPS + 1);
-		const sample = index < data.length ? data[index] : 0;
+		const index = frame + tap - TRUE_PEAK_HALF_TAPS + 1;
+		const sample = index >= 0 && index < data.length ? data[index] : 0;
 		window[tap] = Number.isFinite(sample) ? sample : 0;
 	}
 	let peak = 0;
@@ -368,9 +368,11 @@ export class LoudnessNormalizer {
 				past + frameCount,
 			);
 			let scanned = 0;
-			let lastLoud = -TRUE_PEAK_HALF_TAPS;
-			for (let frame = 0; frame < length; frame += 1) {
-				const current = Math.abs(data[frame] * gain);
+			let lastLoud = Number.NEGATIVE_INFINITY;
+			// Only the first batch starts in silence. Later batches already
+			// include the preceding gap in their reconstruction history.
+			for (let frame = past === 0 ? -1 : 0; frame < length; frame += 1) {
+				const current = frame < 0 ? 0 : Math.abs(data[frame] * gain);
 				while (scanned < length && scanned <= frame + TRUE_PEAK_HALF_TAPS) {
 					if (Math.abs(data[scanned] * gain) > threshold) lastLoud = scanned;
 					scanned += 1;

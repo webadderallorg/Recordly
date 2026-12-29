@@ -156,6 +156,24 @@ describe("LoudnessNormalizer", () => {
 		).toBe(true);
 	});
 
+	it.each([
+		{ onset: [0.7, 0.7] },
+		{ onset: [0.8, -0.5, 0.25] },
+	])("limits the transition from silence into $onset like an explicitly padded render", ({
+		onset,
+	}) => {
+		const signal = new Float32Array(512);
+		signal.set(onset);
+		const padded = new Float32Array(signal.length + 64);
+		padded.set(signal, 64);
+		new LoudnessNormalizer(SAMPLE_RATE, 2).processInPlace([signal]);
+		new LoudnessNormalizer(SAMPLE_RATE, 2).processInPlace([padded]);
+		expect(signal).toEqual(padded.subarray(64));
+		const start = new Float32Array(128);
+		start.set(signal.subarray(0, 64), 64);
+		expect(referenceTruePeak(start)).toBeLessThanOrEqual(dbToLinear(-0.9));
+		expect(peak(signal)).toBeGreaterThan(dbToLinear(-4));
+	});
 	it("limits the final inter-sample peak as if the encoder appended silence", () => {
 		const signal = new Float32Array(512);
 		signal.set([0.25, -0.5, 0.8], signal.length - 3);
