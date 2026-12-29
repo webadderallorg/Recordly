@@ -186,6 +186,8 @@ for (const initiallyFocused of [true, false]) {
 						? JSON.parse(sessionStorage.getItem(key) ?? "{}")
 						: get(key);
 				api.setAppSetting = (key, value) => {
+					if (key === "dismissedAnnouncementIds")
+						sessionStorage.setItem(key, JSON.stringify(value));
 					if (key === "announcementImpressionCounts")
 						sessionStorage.setItem(key, JSON.stringify(value));
 					return set(key, value);
@@ -217,5 +219,15 @@ for (const initiallyFocused of [true, false]) {
 		);
 		await expect(page.getByText("One-time alert")).toBeVisible();
 		expect(await count()).toBe(1);
+		await page.evaluate(() =>
+			window.dispatchEvent(new CustomEvent("test-focus", { detail: true })),
+		);
+		await expect(page.getByText("One-time alert")).toHaveCount(0, { timeout: 3000 });
+		expect(await count()).toBe(1);
+		expect(
+			await page.evaluate(() =>
+				JSON.parse(sessionStorage.getItem("dismissedAnnouncementIds") ?? "[]"),
+			),
+		).not.toContain("focus-test");
 	});
 }

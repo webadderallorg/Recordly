@@ -18,28 +18,42 @@ export function applyFocusMode(enabled: boolean) {
 export function watchFocusMode(onChange?: (enabled: boolean, supported: boolean) => void) {
 	let active = true;
 	let changed = false;
+	const delays = [500, 2000, 5000];
+	let retries = 0;
+	let retry: ReturnType<typeof setTimeout> | undefined;
 	const accept = (result: FocusModeResult) => {
 		applyFocusMode(result.enabled);
 		onChange?.(result.enabled, result.supported);
 	};
 	const unsubscribe = window.electronAPI?.onFocusModeChanged?.((result) => {
 		if (!active || !result.success) return;
+		clearTimeout(retry);
 		changed = true;
 		accept(result);
 	});
 
-	void (async () => {
+	// Retry transient failures without treating an unknown preference as permission
+	// to display announcements. A valid broadcast supersedes any outstanding read.
+	async function readStatus() {
+		let status: FocusModeResult | undefined;
 		try {
-			const status = await window.electronAPI?.getFocusModeStatus?.();
-			if (!active || changed || !status) return;
-			if (status.success) accept(status);
-			else console.error("[focus-mode] Failed to load status:", status.error);
+			status = await window.electronAPI?.getFocusModeStatus?.();
 		} catch (error) {
-			if (active) console.error("[focus-mode] Failed to load status:", error);
+			if (!active || changed) return;
+			console.error("[focus-mode] Failed to load status:", error);
 		}
-	})();
+		if (!active || changed) return;
+		if (status?.success) {
+			accept(status);
+			return;
+		}
+		if (status) console.error("[focus-mode] Failed to load status:", status.error);
+		if (retries < delays.length) retry = setTimeout(readStatus, delays[retries++]);
+	}
+	if (typeof window.electronAPI?.getFocusModeStatus === "function") void readStatus();
 	return () => {
 		active = false;
+		clearTimeout(retry);
 		unsubscribe?.();
 	};
 }

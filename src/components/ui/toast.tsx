@@ -6,6 +6,8 @@ import { translate } from "@/contexts/I18nContext";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { isFocusModeEnabled } from "@/lib/focusMode";
 
+import { subscribeToFocusMode } from "@/lib/focusModeSync";
+
 type Options = {
 	id?: string | number;
 	description?: ReactNode;
@@ -16,6 +18,20 @@ type Options = {
 };
 type Variant = "default" | "accent" | "success" | "warning" | "danger";
 const ids = new Map<string | number, string>();
+
+function canSilence(variant: Variant) {
+	return variant !== "warning" && variant !== "danger";
+}
+
+// Closing via HeroUI invokes onClose. A focus change must not persist a dismissal.
+const silencedOnFocus = new Map<string, { hidden: boolean }>();
+subscribeToFocusMode(() => {
+	if (!isFocusModeEnabled()) return;
+	for (const [key, entry] of silencedOnFocus) {
+		entry.hidden = true;
+		heroToast.close(key);
+	}
+});
 
 function plainText(value: ReactNode): string {
 	if (typeof value === "string" || typeof value === "number") return String(value);
@@ -28,7 +44,7 @@ export const SUPPRESSED_TOAST = "focus-mode-suppressed";
 
 // Keep existing callers compatible while HeroUI owns the queue and presentation.
 function notify(title: ReactNode, options: Options = {}, variant: Variant = "default") {
-	if (variant !== "danger" && isFocusModeEnabled()) return SUPPRESSED_TOAST;
+	if (canSilence(variant) && isFocusModeEnabled()) return SUPPRESSED_TOAST;
 	return presentToast(title, options, variant);
 }
 
@@ -76,6 +92,7 @@ function presentToast(title: ReactNode, options: Options = {}, variant: Variant 
 		) : (
 			title
 		);
+	const entry = { hidden: false };
 	const nativeOptions = {
 		variant,
 		description: reportable ? (
@@ -111,8 +128,9 @@ function presentToast(title: ReactNode, options: Options = {}, variant: Variant 
 				? 0
 				: (options.duration ?? (variant === "danger" ? 0 : 4000)),
 		onClose: () => {
-			if (options.id !== undefined) ids.delete(options.id);
-			options.onDismiss?.();
+			if (silencedOnFocus.get(key) === entry) silencedOnFocus.delete(key);
+			if (options.id !== undefined && ids.get(options.id) === key) ids.delete(options.id);
+			if (!entry.hidden) options.onDismiss?.();
 		},
 		actionProps: reportable ? undefined : actionProps,
 	};
@@ -120,6 +138,8 @@ function presentToast(title: ReactNode, options: Options = {}, variant: Variant 
 	const key = previous
 		? heroToast.update(previous, notificationTitle, nativeOptions)
 		: heroToast(notificationTitle, nativeOptions);
+	if (previous) silencedOnFocus.delete(previous);
+	if (canSilence(variant)) silencedOnFocus.set(key, entry);
 	if (options.id !== undefined) ids.set(options.id, key);
 	return key;
 }
@@ -131,6 +151,7 @@ export const toast = Object.assign(notify, {
 	dismiss: (id?: string | number) => {
 		if (id === undefined) {
 			heroToast.clear();
+			silencedOnFocus.clear();
 			ids.clear();
 		} else heroToast.close(ids.get(id) ?? String(id));
 	},
