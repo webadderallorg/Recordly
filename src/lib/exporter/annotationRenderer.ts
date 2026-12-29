@@ -244,8 +244,14 @@ export async function renderAnnotations(
 					const blurScale = coordinateRect
 						? (coordinateRect.width / BASE_PREVIEW_WIDTH) * (sceneTransform?.scale ?? 1)
 						: effectiveScaleFactor;
+					// The preview transforms its backdrop filter with the camera. The export
+					// filters in stage pixels, so include Pixi's uniform scale once. The first
+					// matrix column is the transformed unit X axis, including any skew angle.
+					const cameraScale = tilt ? Math.hypot(tilt[0], tilt[1]) : 1;
 					const blurStrength =
-						(annotation.blurIntensity ?? BLUR_ANNOTATION_STRENGTH) * blurScale;
+						(annotation.blurIntensity ?? BLUR_ANNOTATION_STRENGTH) *
+						blurScale *
+						cameraScale;
 					const padding = Math.ceil(blurStrength * 2);
 
 					ctx.save();

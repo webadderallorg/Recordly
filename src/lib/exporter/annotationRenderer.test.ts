@@ -206,6 +206,44 @@ describe("blur annotation sampling at canvas edges", () => {
 		expect(target.context.drawImage).toHaveBeenCalledWith(scratch[0], 0, 0);
 	});
 
+	it("scales the stage-space blur radius and sampling margin with the tilted preview", async () => {
+		target.width = 1920;
+		target.height = 1080;
+		const scale = 1.06;
+		const a = Math.cos(0.2) * scale;
+		const b = Math.sin(0.2) * scale;
+		const tilt = [a, b, 0, scale, 960 * (1 - a), 540 * (1 - scale) - 960 * b] as const;
+		let appliedFilter = "";
+		target.context.drawImage.mockImplementationOnce(() => {
+			appliedFilter = target.context.filter;
+		});
+		await renderAnnotations(
+			target.context as unknown as CanvasRenderingContext2D,
+			[blurAnnotation()],
+			1920,
+			1080,
+			1000,
+			4,
+			undefined,
+			{ scale: 2, x: 0, y: 0, tilt },
+			{ x: 100, y: 100, width: 960, height: 540 },
+		);
+		// The 960px recording at 2x zoom gives a 20px preview radius before tilt.
+		expect(Number(appliedFilter.slice("blur(".length, -3))).toBeCloseTo(21.2);
+		expect(target.context.resetTransform).toHaveBeenCalledOnce();
+		// Left edge at 1160, transformed about the stage center, plus 43px of padding.
+		expect(scratch[0].context.drawImage).toHaveBeenCalledWith(
+			target,
+			Math.floor(960 + 200 * a) - 43,
+			expect.any(Number),
+			expect.any(Number),
+			expect.any(Number),
+			0,
+			0,
+			expect.any(Number),
+			expect.any(Number),
+		);
+	});
 	it("calibrates final redaction blur from recording width instead of wallpaper/output scale", async () => {
 		target.width = 1920;
 		target.height = 1080;
