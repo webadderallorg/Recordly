@@ -94,4 +94,5 @@ it("retains sub-millisecond caption edges after a hold and rejects hold-only ins
 		endMs: 2002,
 	});
 	expect(captionSpanToSource(clip, { start: 1000, end: 2000 })).toBeNull();
+	expect(retimeCaptionFragment(cue, { start: 1000, end: 2000 })).toBeNull();
 });

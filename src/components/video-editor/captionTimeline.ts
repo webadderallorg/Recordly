@@ -46,7 +46,7 @@ export function retimeCaptionFragment(
 	span: { start: number; end: number },
 ) {
 	const mapped = captionSpanToSource(fragment.clip, span);
-	if (!mapped) return { startMs: fragment.sourceCue.startMs, endMs: fragment.sourceCue.endMs };
+	if (!mapped) return null;
 	// An unchanged clipped edge must not truncate the rest of the source cue.
 	return {
 		startMs: span.start === fragment.startMs ? fragment.sourceCue.startMs : mapped.startMs,

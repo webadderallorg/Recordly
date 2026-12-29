@@ -276,3 +276,26 @@ it("does not demand translations for fragments that round to zero duration", () 
 		agentCaptions(input, { action: "captions", op: "switch_track", language: "es" }),
 	).toMatchObject({ activated: true });
 });
+
+it("rejects a whole caption batch when a retime falls entirely inside a freeze", () => {
+	const input = fixture();
+	input.t.clipRegions = [
+		{
+			...input.t.clipRegions[0],
+			endMs: 3000,
+			freezeFrames: [{ id: "hold", offsetMs: 500, durationMs: 2000 }],
+		},
+	];
+	expect(
+		agentCaptions(input, {
+			action: "captions",
+			op: "edit",
+			settings: { enabled: false },
+			updates: [
+				{ id: "a", text: "new", timing: { clipId: "clip", startMs: 500, endMs: 1500 } },
+			],
+		}),
+	).toEqual({ error: "Caption is too short for this clip speed." });
+	expect(input.t.setAutoCaptions).not.toHaveBeenCalled();
+	expect(input.t.setAutoCaptionSettings).not.toHaveBeenCalled();
+});

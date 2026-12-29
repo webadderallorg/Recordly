@@ -468,6 +468,10 @@ export async function decodeVideoStreamAttempt(
 
 		// Flush remaining output frames for the last decoded frame.
 		if (!decodeError && heldFrame && segmentIdx < segments.length) {
+			const frameDurationSec = heldFrame.duration
+				? heldFrame.duration / 1_000_000
+				: 1 / context.metadata.frameRate;
+			const presentationEndSec = heldFrameSec + frameDurationSec;
 			while (!context.cancelled && segmentIdx < segments.length) {
 				const segment = segments[segmentIdx];
 				// A valid hold near EOF does not imply the rest of the requested footage exists.
@@ -476,7 +480,7 @@ export async function decodeVideoStreamAttempt(
 					segment.speed !== 0 &&
 					segments[segmentIdx - 1]?.speed === 0 &&
 					count > segmentFrameIndex &&
-					segmentSourceTime(segment, count - 1, targetFrameRate) - heldFrameSec >
+					segmentSourceTime(segment, count - 1, targetFrameRate) - presentationEndSec >
 						EARLY_END_TOLERANCE_SEC
 				)
 					break;
@@ -489,12 +493,9 @@ export async function decodeVideoStreamAttempt(
 					heldFrameSec >= readWindow.startSec - epsilonSec;
 				// A freeze and its following moving section can both start after
 				// the final PTS while that same frame is still on screen.
-				const frameDurationSec = heldFrame.duration
-					? heldFrame.duration / 1_000_000
-					: 1 / context.metadata.frameRate;
 				const coveredByLastFrame =
 					segment.startSec < effectiveVideoDuration &&
-					segment.startSec < heldFrameSec + frameDurationSec &&
+					segment.startSec < presentationEndSec &&
 					(segment.speed === 0 || segments[segmentIdx - 1]?.speed === 0);
 				if (
 					heldFrameSec < segment.startSec - epsilonSec &&

@@ -409,13 +409,16 @@ describe("StreamingVideoDecoder decode failures", () => {
 		decoder.destroy();
 	});
 
-	async function createFourSecondDecoder() {
+	async function createFourSecondDecoder(lastFrameIndex = 119, finalDurationUs?: number) {
 		mockDemuxerRead.mockImplementation(
 			() =>
 				new ReadableStream({
 					start(controller) {
-						for (let i = 0; i < 120; i++)
-							controller.enqueue({ timestamp: (i * 1_000_000) / 30 });
+						for (let i = 0; i <= lastFrameIndex; i++)
+							controller.enqueue({
+								timestamp: (i * 1_000_000) / 30,
+								duration: i === lastFrameIndex ? finalDurationUs : undefined,
+							});
 						controller.close();
 					},
 				}),
@@ -430,6 +433,7 @@ describe("StreamingVideoDecoder decode failures", () => {
 			decode(chunk: EncodedVideoChunk) {
 				this.callbacks.output({
 					timestamp: chunk.timestamp,
+					duration: chunk.duration,
 					close: vi.fn(),
 				} as unknown as VideoFrame);
 			}
@@ -443,6 +447,24 @@ describe("StreamingVideoDecoder decode failures", () => {
 		await decoder.loadMetadata("/tmp/clip-timeline.mp4");
 		return decoder;
 	}
+	it("keeps the full presentation duration of a long final frame after a freeze", async () => {
+		const decoder = await createFourSecondDecoder(60, 2_000_000);
+		const render = vi.fn();
+		try {
+			await decoder.decodeAll(30, undefined, undefined, render, [
+				{
+					id: "a",
+					startMs: 0,
+					endMs: 5000,
+					speed: 1,
+					freezeFrames: [{ id: "hold", offsetMs: 2100, durationMs: 1000 }],
+				},
+			]);
+			expect(render).toHaveBeenCalledTimes(150);
+		} finally {
+			decoder.destroy();
+		}
+	});
 	it("reports early EOF instead of extending the last held frame over missing footage", async () => {
 		const info = await mockDemuxerGetMediaInfo();
 		mockDemuxerGetMediaInfo.mockResolvedValueOnce({

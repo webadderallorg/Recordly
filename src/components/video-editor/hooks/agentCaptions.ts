@@ -176,6 +176,7 @@ export function agentCaptions(
 						: timing.startMs,
 				end: timing.endMs === Math.round(fragment.endMs) ? fragment.endMs : timing.endMs,
 			});
+			if (!mapped) return { error: "Caption is too short for this clip speed." };
 			startMs = mapped.startMs;
 			endMs = mapped.endMs;
 			if (
