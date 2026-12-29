@@ -144,3 +144,76 @@ describe("audio output level monitor lifecycle", () => {
 		expect(write).toHaveBeenCalledWith("stop\n");
 	});
 });
+
+class FakeOwner extends EventEmitter {
+	isDestroyed = () => false;
+	send = vi.fn();
+}
+
+describe("audio monitor owner cleanup", () => {
+	function setup() {
+		const child = new FakeMonitorProcess();
+		const manager = createAudioOutputLevelMonitorManager({
+			isWindows: () => true,
+			getHelperPath: () => "helper.exe",
+			access: async () => undefined,
+			spawn: () => child,
+		});
+		return { child, manager };
+	}
+
+	it("handles an asynchronous broken pipe without waiting for the timeout", async () => {
+		vi.useFakeTimers();
+		try {
+			const { child, manager } = setup();
+			await manager.start();
+			child.stdin.on("data", () => {
+				void Promise.resolve().then(() => child.stdin.emit("error", new Error("EPIPE")));
+			});
+			await expect(manager.stop()).resolves.toEqual({ success: true });
+			expect(child.killed).toBe(true);
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it.each([
+		"destroyed",
+		"render-process-gone",
+		"did-start-navigation",
+	])("stops on %s only for the last subscribing document", async (event) => {
+		const { child, manager } = setup();
+		const first = new FakeOwner();
+		const second = new FakeOwner();
+		const write = vi.spyOn(child.stdin, "write");
+		child.stdin.on("data", () => child.emit("close", 0));
+		await manager.subscribe(first);
+		await manager.subscribe(second);
+		first.emit("destroyed");
+		second.emit("did-start-navigation", { isMainFrame: true, isSameDocument: true });
+		second.emit("did-start-navigation", { isMainFrame: false, isSameDocument: false });
+		await Promise.resolve();
+		expect(write).not.toHaveBeenCalled();
+		second.emit(event, { isMainFrame: true, isSameDocument: false });
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(write).toHaveBeenCalledExactlyOnceWith("stop\n");
+		expect(second.eventNames()).toEqual([]);
+	});
+
+	it("ignores old cleanup after the same WebContents subscribes again", async () => {
+		const { child, manager } = setup();
+		const owner = new FakeOwner();
+		const write = vi.spyOn(child.stdin, "write");
+		child.stdin.on("data", () => child.emit("close", 0));
+		await manager.subscribe(owner);
+		const old = owner.listeners("destroyed")[0];
+		await manager.subscribe(owner);
+		old();
+		await Promise.resolve();
+		expect(write).not.toHaveBeenCalled();
+		await manager.unsubscribe(owner);
+		expect(owner.eventNames()).toEqual([]);
+		expect(write).toHaveBeenCalledTimes(1);
+	});
+});

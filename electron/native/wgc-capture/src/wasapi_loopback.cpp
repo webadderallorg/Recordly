@@ -51,12 +51,15 @@ int16_t pcm24ToInt16(const BYTE* sample) {
     return static_cast<int16_t>(value >> 8);
 }
 
-std::wstring normalizeDeviceName(const std::wstring& value) {
+std::wstring normalizeDeviceName(const std::wstring& value, bool preserveUnicode = false) {
     std::wstring result;
     result.reserve(value.size());
     bool lastWasSpace = true;
     for (const wchar_t character : value) {
-        if (std::iswalnum(character)) {
+        if (preserveUnicode && character > 127) {
+            result.push_back(character);
+            lastWasSpace = false;
+        } else if (std::iswalnum(character)) {
             result.push_back(static_cast<wchar_t>(std::towlower(character)));
             lastWasSpace = false;
         } else if (!lastWasSpace) {
@@ -163,26 +166,36 @@ IMMDevice* WasapiCapture::findRenderDeviceByName(const std::wstring& targetName)
     UINT count = 0;
     collection->GetCount(&count);
 
+    // Match the renderer: a unique exact label wins over punctuation/case variants.
+    const std::wstring normalized = normalizeDeviceName(targetName, true);
     IMMDevice* matchingDevice = nullptr;
+    bool exact = false;
+    bool ambiguous = false;
     for (UINT i = 0; i < count; i++) {
         IMMDevice* dev = nullptr;
         if (FAILED(collection->Item(i, &dev)) || !dev) continue;
 
-        const std::wstring candidateName = getDeviceFriendlyName(dev);
-        if (deviceNamesMatch(candidateName, targetName)) {
-            if (matchingDevice) {
-                matchingDevice->Release();
-                dev->Release();
-                collection->Release();
-                return nullptr;
-            }
-            matchingDevice = dev;
+        const std::wstring name = getDeviceFriendlyName(dev);
+        const bool matchesExactly = name == targetName;
+        if (!matchesExactly && (exact || normalized.empty() || normalizeDeviceName(name, true) != normalized)) {
+            dev->Release();
             continue;
         }
-        dev->Release();
+        if (matchingDevice && exact == matchesExactly) {
+            ambiguous = true;
+            dev->Release();
+            continue;
+        }
+        if (matchingDevice) matchingDevice->Release();
+        matchingDevice = dev;
+        exact = matchesExactly;
+        ambiguous = false;
     }
-
     collection->Release();
+    if (ambiguous) {
+        matchingDevice->Release();
+        return nullptr;
+    }
     return matchingDevice;
 }
 

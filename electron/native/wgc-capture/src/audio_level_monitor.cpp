@@ -34,7 +34,6 @@ struct OutputMonitorDevice {
     IAudioCaptureClient* captureClient = nullptr;
     WAVEFORMATEX* mixFormat = nullptr;
     UINT32 bufferFrameCount = 0;
-    bool isDefault = false;
 };
 
 std::string wideToUtf8(const std::wstring& value) {
@@ -122,9 +121,12 @@ void accumulatePacket(
     DWORD flags,
     LevelAccumulator& result) {
     if (!monitor.mixFormat || frameCount == 0) return;
-    if ((flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0 || !data) return;
-
     const WORD channels = monitor.mixFormat->nChannels;
+    if ((flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0) {
+        result.sampleCount += static_cast<uint64_t>(frameCount) * channels;
+        return;
+    }
+    if (!data) return;
     const WORD bitsPerSample = monitor.mixFormat->wBitsPerSample;
     const WORD sourceBlockAlign = monitor.mixFormat->nBlockAlign;
     const WORD sourceBytesPerSample = channels > 0
@@ -278,13 +280,6 @@ int runAudioOutputLevelMonitor() {
         return 1;
     }
 
-    std::string defaultDeviceId;
-    IMMDevice* defaultDevice = nullptr;
-    if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &defaultDevice))) {
-        defaultDeviceId = getDeviceId(defaultDevice);
-        defaultDevice->Release();
-    }
-
     std::vector<OutputMonitorDevice> monitors;
     IMMDeviceCollection* collection = nullptr;
     hr = enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection);
@@ -298,7 +293,6 @@ int runAudioOutputLevelMonitor() {
             OutputMonitorDevice monitor;
             monitor.device = device;
             monitor.id = getDeviceId(device);
-            monitor.isDefault = !defaultDeviceId.empty() && monitor.id == defaultDeviceId;
             if (monitor.id.empty() || !initializeMonitorDevice(monitor)) {
                 releaseMonitorDevice(monitor);
                 continue;
@@ -307,9 +301,8 @@ int runAudioOutputLevelMonitor() {
         }
         collection->Release();
     }
-    enumerator->Release();
-
     if (monitors.empty()) {
+        enumerator->Release();
         std::cerr << "ERROR: No audio output monitor could be initialized" << std::endl;
         if (shouldUninitialize) CoUninitialize();
         return 1;
@@ -340,18 +333,34 @@ int runAudioOutputLevelMonitor() {
         stopRequested.store(true);
     });
 
+    std::string defaultDeviceId;
+    auto nextRefresh = std::chrono::steady_clock::now();
     while (!stopRequested.load()) {
+        // Changing the console default does not change the list of active devices.
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= nextRefresh) {
+            nextRefresh = now + std::chrono::milliseconds(500);
+            IMMDevice* endpoint = nullptr;
+            defaultDeviceId.clear();
+            if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &endpoint)) && endpoint) {
+                defaultDeviceId = getDeviceId(endpoint);
+                endpoint->Release();
+            }
+        }
+        LevelAccumulator defaultLevel;
         for (OutputMonitorDevice& monitor : monitors) {
             LevelAccumulator result;
             drainMonitorDevice(monitor, result);
             writeLevel(monitor.id, result);
-            if (monitor.isDefault) writeLevel("default", result);
+            if (monitor.id == defaultDeviceId) defaultLevel = result;
         }
+        writeLevel("default", defaultLevel);
         std::cout.flush();
         std::this_thread::sleep_for(std::chrono::milliseconds(pollIntervalMs));
     }
 
     if (stdinThread.joinable()) stdinThread.join();
+    enumerator->Release();
     for (OutputMonitorDevice& monitor : monitors) releaseMonitorDevice(monitor);
     if (shouldUninitialize) CoUninitialize();
     return 0;

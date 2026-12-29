@@ -30,6 +30,15 @@ const DEFAULT_OUTPUT_DEVICE: AudioOutputDevice = {
 	groupId: "",
 };
 
+// Match the output helper's ASCII case and punctuation folding while preserving
+// non-ASCII characters in localized device names.
+function normalizedOutputName(label: string) {
+	return label
+		.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
+		.replace(/[^a-z0-9\u0080-\uffff]+/g, " ")
+		.replace(/^ | $/g, "");
+}
+
 export function resolveAudioOutputDeviceSelection(
 	devices: AudioOutputDevice[],
 	preferredDeviceId?: string,
@@ -43,9 +52,17 @@ export function resolveAudioOutputDeviceSelection(
 	}
 
 	if (preferredLabel) {
-		const matches = devices.filter(
+		const candidates = devices.filter((device) => device.deviceId !== "default");
+		let matches = candidates.filter(
 			(device) => (device.nativeLabel ?? device.label) === preferredLabel,
 		);
+		if (!matches.length) {
+			const key = normalizedOutputName(preferredLabel);
+			if (key)
+				matches = candidates.filter(
+					(device) => normalizedOutputName(device.nativeLabel ?? device.label) === key,
+				);
+		}
 		const labelMatch = matches[0];
 		if (matches.length === 1 && labelMatch) {
 			return { deviceId: labelMatch.deviceId, label: labelMatch.label };

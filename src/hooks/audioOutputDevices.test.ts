@@ -175,3 +175,18 @@ describe("recordable Windows outputs", () => {
 		);
 	});
 });
+
+it("prefers exact output names, then only an unambiguous normalized name", () => {
+	const outputs = getRecordableAudioOutputs(
+		[
+			{ deviceId: "one", label: "A B" },
+			{ deviceId: "two", label: "A-B" },
+			{ deviceId: "three", label: "耳机 USB" },
+		],
+		[],
+	);
+	expect(resolveAudioOutputDeviceSelection(outputs, "old", "A-B").deviceId).toBe("two");
+	expect(resolveAudioOutputDeviceSelection(outputs, "old", "A_B").deviceId).toBe("default");
+	expect(resolveAudioOutputDeviceSelection(outputs, "old", "耳机-usb").deviceId).toBe("three");
+	expect(resolveAudioOutputDeviceSelection(outputs, "old", "音箱-usb").deviceId).toBe("default");
+});

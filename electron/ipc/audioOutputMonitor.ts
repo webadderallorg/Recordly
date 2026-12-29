@@ -1,7 +1,7 @@
 import { type SpawnOptions, spawn } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
-import { BrowserWindow, ipcMain } from "electron";
+import { ipcMain } from "electron";
 import { getWindowsCaptureExePath } from "./paths/binaries";
 
 export type AudioOutputLevelEvent = {
@@ -12,7 +12,10 @@ export type AudioOutputLevelEvent = {
 };
 
 type MonitorChildProcess = {
-	stdin: { write: (chunk: string) => unknown };
+	stdin: {
+		write: (chunk: string) => unknown;
+		once: (event: "error", listener: (error: Error) => void) => unknown;
+	};
 	stdout: { on: (event: "data", listener: (chunk: Buffer | string) => void) => unknown };
 	stderr: { on: (event: "data", listener: (chunk: Buffer | string) => void) => unknown };
 	once: {
@@ -71,13 +74,8 @@ export function splitAudioOutputMonitorLines(input: string): {
 	return { events, remainder };
 }
 
-function defaultBroadcast(events: AudioOutputLevelEvent[]) {
-	BrowserWindow.getAllWindows().forEach((window) => {
-		if (!window.isDestroyed()) {
-			window.webContents.send("audio-output-level", events);
-		}
-	});
-}
+type MonitorOwner = Pick<Electron.WebContents, "send" | "isDestroyed"> &
+	Pick<NodeJS.EventEmitter, "on" | "removeListener">;
 
 export function createAudioOutputLevelMonitorManager(
 	dependencies: AudioOutputMonitorDependencies = {},
@@ -89,7 +87,14 @@ export function createAudioOutputLevelMonitorManager(
 		dependencies.spawn ??
 		((helperPath, args, options) =>
 			spawn(helperPath, args, options) as unknown as MonitorChildProcess);
-	const broadcast = dependencies.broadcast ?? defaultBroadcast;
+	const owners = new Map<MonitorOwner, () => void>();
+	const broadcast =
+		dependencies.broadcast ??
+		((events: AudioOutputLevelEvent[]) => {
+			for (const owner of owners.keys()) {
+				if (!owner.isDestroyed()) owner.send("audio-output-level", events);
+			}
+		});
 
 	let monitorProcess: MonitorChildProcess | null = null;
 	let outputBuffer = "";
@@ -123,14 +128,16 @@ export function createAudioOutputLevelMonitorManager(
 
 		return new Promise((resolve) => {
 			let settled = false;
-			const timer = setTimeout(() => {
+			const forceStop = () => {
+				if (settled) return;
 				try {
 					current.kill();
 				} catch {
 					// The process may already have exited.
 				}
 				finish();
-			}, 1000);
+			};
+			const timer = setTimeout(forceStop, 1000);
 			const finish = () => {
 				if (settled) return;
 				settled = true;
@@ -139,17 +146,14 @@ export function createAudioOutputLevelMonitorManager(
 				resolve({ success: true });
 			};
 
+			// A broken pipe can emit asynchronously, even after the child closes.
+			current.stdin.once("error", forceStop);
 			current.once("close", () => finish());
 			current.once("error", () => finish());
 			try {
 				current.stdin.write("stop\n");
 			} catch {
-				try {
-					current.kill();
-				} catch {
-					// Ignore a process that has already exited.
-				}
-				finish();
+				forceStop();
 			}
 		});
 	};
@@ -215,7 +219,41 @@ export function createAudioOutputLevelMonitorManager(
 		return { success: true };
 	};
 
-	return { start: () => enqueue(start), stop: () => enqueue(stop) };
+	function unsubscribe(owner: MonitorOwner) {
+		const detach = owners.get(owner);
+		if (!detach) return Promise.resolve({ success: true });
+		detach();
+		owners.delete(owner);
+		return owners.size ? Promise.resolve({ success: true }) : enqueue(stop);
+	}
+
+	function subscribe(owner: MonitorOwner) {
+		if (owner.isDestroyed()) return Promise.resolve({ success: false });
+		owners.get(owner)?.();
+		const gone = () => {
+			if (owners.get(owner) === detach) void unsubscribe(owner);
+		};
+		const navigation = (
+			event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+		) => {
+			if (event.isMainFrame && !event.isSameDocument) gone();
+		};
+		const detach = () => {
+			owner.removeListener("destroyed", gone);
+			owner.removeListener("render-process-gone", gone);
+			owner.removeListener("did-start-navigation", navigation);
+		};
+		owners.set(owner, detach);
+		owner.on("destroyed", gone);
+		owner.on("render-process-gone", gone);
+		owner.on("did-start-navigation", navigation);
+		return enqueue(start).then((result) => {
+			if (!result.success) gone();
+			return result;
+		});
+	}
+
+	return { start: () => enqueue(start), stop: () => enqueue(stop), subscribe, unsubscribe };
 }
 
 const defaultMonitorManager = createAudioOutputLevelMonitorManager();
@@ -224,6 +262,10 @@ let handlersRegistered = false;
 export function registerAudioOutputMonitorHandlers() {
 	if (handlersRegistered) return;
 	handlersRegistered = true;
-	ipcMain.handle("start-audio-output-level-monitor", () => defaultMonitorManager.start());
-	ipcMain.handle("stop-audio-output-level-monitor", () => defaultMonitorManager.stop());
+	ipcMain.handle("start-audio-output-level-monitor", ({ sender }) =>
+		defaultMonitorManager.subscribe(sender),
+	);
+	ipcMain.handle("stop-audio-output-level-monitor", ({ sender }) =>
+		defaultMonitorManager.unsubscribe(sender),
+	);
 }

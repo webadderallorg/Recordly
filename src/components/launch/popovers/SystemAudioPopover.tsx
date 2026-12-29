@@ -1,5 +1,5 @@
-import { SpeakerHighIcon, SpeakerXIcon } from "@/components/ui/icons";
 import { AudioLevelMeter } from "@/components/ui/audio-level-meter";
+import { SpeakerHighIcon, SpeakerXIcon } from "@/components/ui/icons";
 import { useScopedT } from "@/contexts/I18nContext";
 import { type AudioOutputDevice, useAudioOutputDevices } from "@/hooks/audioOutputDevices";
 import { useAudioOutputLevels } from "@/hooks/useAudioOutputLevels";
@@ -54,6 +54,7 @@ export function SystemAudioPopover({
 					}}
 					trailing={
 						<AudioLevelMeter
+							label={device.label}
 							level={getSystemAudioLevel(levels, device.deviceId)}
 							className="w-16 shrink-0"
 						/>
