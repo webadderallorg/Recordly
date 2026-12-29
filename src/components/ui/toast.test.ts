@@ -16,6 +16,7 @@ const native = vi.hoisted(() =>
 vi.mock("@heroui/react", () => ({ Toast: { Provider: () => null }, toast: native }));
 
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
+import { setFocusModeEnabledRef, setFocusModeInitialized } from "@/lib/focusMode";
 import { toast } from "./toast";
 
 function errorPresentation() {
@@ -145,4 +146,23 @@ it("bounds an error passed entirely as the title without losing report or copy d
 	expect(report.props.error).toBe(message);
 	action?.props.onPress();
 	await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(message));
+});
+
+it("suppresses notifications during focus mode but allows dismissal and control errors", () => {
+	setFocusModeInitialized();
+	setFocusModeEnabledRef(true);
+	try {
+		for (const notify of [toast, toast.success, toast.error, toast.warning, toast.info]) {
+			expect(notify("quiet")).toBe("focus-mode-suppressed");
+		}
+		expect(native).not.toHaveBeenCalled();
+		toast.dismiss("previous");
+		expect(native.close).toHaveBeenCalledWith("previous");
+		toast.errorAlways("Failed to disable focus mode");
+		expect(native).toHaveBeenCalledOnce();
+	} finally {
+		setFocusModeEnabledRef(false);
+	}
+	toast("visible");
+	expect(native).toHaveBeenCalledTimes(2);
 });

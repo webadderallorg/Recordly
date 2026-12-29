@@ -66,7 +66,11 @@
 			"upToDateTitle": "Recordly {{version}}は最新です。",
 			"availableTitle": "Recordly {{version}}が利用可能です。",
 			"availableGenericTitle": "アップデートが利用可能です。"
-		}
+		},
+		"enableFocusMode": "集中モードをオンにする",
+		"disableFocusMode": "集中モードをオフにする",
+		"focusModeUnavailable": "この環境では集中モードを利用できません",
+		"focusModeError": "集中モードを変更できませんでした"
 	},
 	"sourceSelector": {
 		"loadingSources": "録画対象を読み込み中…",

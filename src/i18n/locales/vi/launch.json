@@ -66,7 +66,11 @@
 			"upToDateTitle": "Recordly {{version}} đã là phiên bản mới nhất.",
 			"availableTitle": "Đã có Recordly {{version}}.",
 			"availableGenericTitle": "Đã có bản cập nhật mới."
-		}
+		},
+		"enableFocusMode": "Bật chế độ tập trung",
+		"disableFocusMode": "Tắt chế độ tập trung",
+		"focusModeUnavailable": "Nền tảng này không hỗ trợ chế độ tập trung",
+		"focusModeError": "Không thể thay đổi chế độ tập trung"
 	},
 	"sourceSelector": {
 		"loadingSources": "Đang tải nguồn...",

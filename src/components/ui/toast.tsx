@@ -4,6 +4,7 @@ import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { Button } from "@/components/ui/button";
 import { translate } from "@/contexts/I18nContext";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { isFocusModeEnabled } from "@/lib/focusMode";
 
 type Options = {
 	id?: string | number;
@@ -25,6 +26,11 @@ function plainText(value: ReactNode): string {
 
 // Keep existing callers compatible while HeroUI owns the queue and presentation.
 function notify(title: ReactNode, options: Options = {}, variant: Variant = "default") {
+	if (isFocusModeEnabled()) return "focus-mode-suppressed";
+	return presentToast(title, options, variant);
+}
+
+function presentToast(title: ReactNode, options: Options = {}, variant: Variant = "default") {
 	const errorText = [plainText(title), plainText(options.description)]
 		.filter(Boolean)
 		.join("\n\n");
@@ -118,6 +124,9 @@ function notify(title: ReactNode, options: Options = {}, variant: Variant = "def
 export const toast = Object.assign(notify, {
 	success: (message: ReactNode, options?: Options) => notify(message, options, "success"),
 	error: (message: ReactNode, options?: Options) => notify(message, options, "danger"),
+	// The focus mode control must still report a failed attempt to turn it off.
+	errorAlways: (message: ReactNode, options?: Options) =>
+		presentToast(message, options, "danger"),
 	info: (message: ReactNode, options?: Options) => notify(message, options, "accent"),
 	warning: (message: ReactNode, options?: Options) => notify(message, options, "warning"),
 	dismiss: (id?: string | number) => {

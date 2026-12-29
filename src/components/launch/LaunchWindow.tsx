@@ -1,4 +1,6 @@
 import { Spinner } from "@heroui/react";
+import { BellIcon } from "@solar-icons/react/linear/bell";
+import { BellOffIcon } from "@solar-icons/react/linear/bell-off";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
 	House,
@@ -23,6 +25,7 @@ import { FloatingWebcamPreviewView } from "./FloatingWebcamPreviewView";
 import { canToggleFloatingWebcamPreview } from "./floatingWebcamPreview";
 import { HudTooltip } from "./HudTooltip";
 import { useCameraPermission } from "./hooks/useCameraPermission";
+import { useFocusMode } from "./hooks/useFocusMode";
 import { useHudBarDrag } from "./hooks/useHudBarDrag";
 import { useHudStateTransition } from "./hooks/useHudStateTransition";
 import { useLaunchHudInteractionState } from "./hooks/useLaunchHudInteractionState";
@@ -92,6 +95,13 @@ function LaunchWindowContent() {
 	const t = useScopedT("launch");
 	const captureT = useScopedT("capture");
 	const { openId } = useLaunchPopoverCoordinator();
+	const { focusModeEnabled, focusModeSupported, focusModeLoading, toggleFocusMode } =
+		useFocusMode();
+	const focusModeLabel = !focusModeSupported
+		? t("recording.focusModeUnavailable")
+		: focusModeEnabled
+			? t("recording.disableFocusMode")
+			: t("recording.enableFocusMode");
 	const [discarding, setDiscarding] = useState(false);
 
 	const {
@@ -574,6 +584,21 @@ function LaunchWindowContent() {
 					</Button>
 				}
 			/>
+
+			<Button
+				variant="ghost"
+				size="icon"
+				iconSize="lg"
+				id="focus-mode-toggle"
+				title={focusModeLabel}
+				aria-label={focusModeLabel}
+				aria-pressed={focusModeEnabled}
+				disabled={!focusModeSupported || focusModeLoading || countdownActive}
+				className={focusModeEnabled && focusModeSupported ? "text-accent" : ""}
+				onClick={() => void toggleFocusMode()}
+			>
+				{focusModeEnabled ? <BellOffIcon size={18} /> : <BellIcon size={18} />}
+			</Button>
 
 			<CountdownPopover
 				countdownDelay={countdownDelay}
