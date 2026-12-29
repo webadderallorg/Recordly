@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+const warning = vi.hoisted(() => vi.fn());
+vi.mock("@/components/ui/toast", () => ({ toast: { warning } }));
+
 const hooks = vi.hoisted(() => {
 	const slots: unknown[] = [];
 	let cursor = 0;
@@ -54,7 +57,7 @@ import { useRecorderPreferences } from "./useRecorderPreferences";
 
 let preferences!: (value: unknown) => void;
 let countdown!: (value: unknown) => void;
-const savedPreferences = vi.fn();
+const savedPreferences = vi.fn().mockResolvedValue({ success: true });
 const savedCountdown = vi.fn();
 beforeEach(() => {
 	hooks.reset();
@@ -231,4 +234,48 @@ it("previews a blur drag immediately and records the latest choice before commit
 	expect(savedPreferences).not.toHaveBeenCalled();
 	await hud.persistWebcamBackgroundBlur(choice);
 	expect(savedPreferences).toHaveBeenCalledExactlyOnceWith({ webcamBackgroundBlur: choice });
+});
+
+it.each([
+	"rejected",
+	"unsuccessful",
+])("keeps the active choice and offers retry when a blur save is %s", async (failure) => {
+	const hud = hooks.render(useRecorderPreferences);
+	preferences(stored);
+	await flush();
+	const choice = { enabled: true, amount: 16 };
+	if (failure === "rejected")
+		savedPreferences.mockRejectedValueOnce(new Error("IPC unavailable"));
+	else savedPreferences.mockResolvedValueOnce({ success: false });
+	await hud.persistWebcamBackgroundBlur(choice);
+	await expect(hud.refreshWebcamBackgroundBlur()).resolves.toEqual(choice);
+	expect(warning).toHaveBeenCalledOnce();
+	const retry = warning.mock.calls[0][1].action.onClick;
+	retry();
+	await flush();
+	expect(savedPreferences).toHaveBeenCalledTimes(2);
+	expect(savedPreferences).toHaveBeenLastCalledWith({ webcamBackgroundBlur: choice });
+	const editorChoice = { enabled: false, amount: 9 };
+	Object.assign(window.electronAPI, {
+		getRecordingPreferences: async () => ({ ...stored, webcamBackgroundBlur: editorChoice }),
+	});
+	await expect(hud.refreshWebcamBackgroundBlur()).resolves.toEqual(editorChoice);
+	retry();
+	expect(savedPreferences).toHaveBeenCalledTimes(2);
+});
+
+it("ignores stale failure notices and retry actions after a newer choice", async () => {
+	const hud = hooks.render(useRecorderPreferences);
+	const pending = Promise.withResolvers<{ success: boolean }>();
+	savedPreferences.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ success: false });
+	const older = hud.persistWebcamBackgroundBlur({ enabled: true, amount: 8 });
+	await hud.persistWebcamBackgroundBlur({ enabled: true, amount: 10 });
+	pending.resolve({ success: false });
+	await older;
+	expect(warning).toHaveBeenCalledOnce();
+	const latest = { enabled: true, amount: 15 };
+	await hud.persistWebcamBackgroundBlur(latest, "preview");
+	warning.mock.calls[0][1].action.onClick();
+	expect(savedPreferences).toHaveBeenCalledTimes(2);
+	await expect(hud.refreshWebcamBackgroundBlur()).resolves.toEqual(latest);
 });

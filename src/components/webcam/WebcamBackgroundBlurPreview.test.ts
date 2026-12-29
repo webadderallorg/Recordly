@@ -49,23 +49,43 @@ it("redraws paused seeks after in-flight segmentation and refreshes immediately 
 		video.dispatchEvent(new Event("seeked"));
 		video.currentTime = 5;
 		video.dispatchEvent(new Event("seeked"));
-		expect(publish).toHaveBeenLastCalledWith(null);
+		expect(publish).not.toHaveBeenCalled();
 		first.resolve(canvas);
 		await vi.waitFor(() => expect(ctx.drawImage).toHaveBeenCalledOnce());
 		expect(process).toHaveBeenCalledTimes(2);
 		expect(process).toHaveBeenLastCalledWith(video, { frameKey: "test:75", amount: 12 });
+		expect(publish).toHaveBeenLastCalledWith(canvas);
+		publish.mockClear();
 		const invalidate = vi.spyOn(engine, "invalidate");
 		video.currentTime = 5.02;
 		video.dispatchEvent(new Event("pause"));
 		expect(invalidate).toHaveBeenCalledOnce();
 		invalidate.mockRestore();
+		expect(publish).not.toHaveBeenCalled();
 		await vi.waitFor(() => expect(ctx.drawImage).toHaveBeenCalledTimes(2));
-		engine.retry();
+		expect(publish).toHaveBeenLastCalledWith(canvas);
+
+		publish.mockClear();
+		const seek = Promise.withResolvers<HTMLCanvasElement | null>();
+		process.mockReturnValueOnce(seek.promise);
+		video.dispatchEvent(new Event("seeking"));
+		video.currentTime = 7;
+		video.dispatchEvent(new Event("seeked"));
+		expect(publish).not.toHaveBeenCalled();
+		seek.resolve(canvas);
 		await vi.waitFor(() => expect(ctx.drawImage).toHaveBeenCalledTimes(3));
+		expect(publish).toHaveBeenCalledExactlyOnceWith(canvas);
+
+		video.dispatchEvent(new Event("emptied"));
+		expect(publish).toHaveBeenLastCalledWith(null);
+		video.dispatchEvent(new Event("loadeddata"));
+		await vi.waitFor(() => expect(ctx.drawImage).toHaveBeenCalledTimes(4));
+		engine.retry();
+		await vi.waitFor(() => expect(ctx.drawImage).toHaveBeenCalledTimes(5));
 		expect(publish).toHaveBeenLastCalledWith(canvas);
 		stop();
 		engine.retry();
-		expect(process).toHaveBeenCalledTimes(4);
+		expect(process).toHaveBeenCalledTimes(6);
 	} finally {
 		stop();
 		process.mockRestore();

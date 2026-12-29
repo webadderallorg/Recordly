@@ -70,15 +70,17 @@ export const WebcamBackgroundBlurPreview = forwardRef<
 	);
 
 	const frameListener = useRef(onBlurFrame);
+	const previewSource = useRef<string | null>(null);
 	useLayoutEffect(() => {
 		frameListener.current = onBlurFrame;
 	}, [onBlurFrame]);
 	useLayoutEffect(() => {
-		if (!backgroundBlur.enabled) {
+		if (!backgroundBlur.enabled || previewSource.current !== sourceKey) {
+			previewSource.current = sourceKey;
 			setCanvasReady(false);
 			frameListener.current?.(null);
-			return;
 		}
+		if (!backgroundBlur.enabled) return;
 
 		const video = localVideoRef.current as VideoWithFrameCallback | null;
 		if (!video) return;
@@ -171,8 +173,9 @@ export function startBlurPreview(
 		}
 	};
 	const processEventFrame = () => void processFrame(performance.now(), video.currentTime);
+	// Keep the last blurred frame during same-source seeks and pauses.
+	// Publishing null here would expose the raw video until inference finishes.
 	const refresh = () => {
-		publish(null);
 		lastProcessAt = Number.NEGATIVE_INFINITY;
 		if (processing) pendingRefresh = true;
 		else processEventFrame();
@@ -181,11 +184,14 @@ export function startBlurPreview(
 		engine.invalidate();
 		refresh();
 	};
-	const hideOldFrame = () => publish(null);
+	const clearSource = () => {
+		engine.invalidate();
+		publish(null);
+	};
 	const unsubscribe = engine.subscribe(() => {
 		if (engine.getSnapshot().status === "idle") refresh();
 	});
-	video.addEventListener("seeking", hideOldFrame);
+	video.addEventListener("emptied", clearSource);
 	video.addEventListener("loadeddata", processResetFrame);
 	video.addEventListener("seeked", processResetFrame);
 	video.addEventListener("pause", processResetFrame);
@@ -196,7 +202,7 @@ export function startBlurPreview(
 	return () => {
 		disposed = true;
 		unsubscribe();
-		video.removeEventListener("seeking", hideOldFrame);
+		video.removeEventListener("emptied", clearSource);
 		video.removeEventListener("loadeddata", processResetFrame);
 		video.removeEventListener("seeked", processResetFrame);
 		video.removeEventListener("pause", processResetFrame);

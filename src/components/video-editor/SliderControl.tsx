@@ -78,7 +78,9 @@ export const SliderControl = memo(function SliderControl({
 	formatValue,
 }: SliderControlProps) {
 	const thumbRef = useRef<HTMLDivElement>(null);
-	const pointerActive = useRef(false);
+	// Pointer events can outpace the controlled value, including a return
+	// to the original setting before the parent renders.
+	const lastDragValue = useRef<number | null>(null);
 	const [dragValue, setDragValue] = useState<number | null>(null);
 	const isPointerDragging = dragValue !== null;
 	// HeroUI and the window can both end a drag. Consume the last snapped
@@ -92,7 +94,7 @@ export const SliderControl = memo(function SliderControl({
 	useEffect(() => commit, [commit]);
 	const endPointerDrag = useCallback(() => {
 		commit();
-		pointerActive.current = false;
+		lastDragValue.current = null;
 		setDragValue(null);
 	}, [commit]);
 
@@ -123,17 +125,19 @@ export const SliderControl = memo(function SliderControl({
 			step={isPointerDragging ? pointerStep : step}
 			onChange={(nextValue) => {
 				const next = Number(nextValue);
-				if (pointerActive.current) setDragValue(next);
+				const dragging = lastDragValue.current !== null;
+				if (dragging) setDragValue(next);
 				const snapped = Number(
 					Math.min(
 						max,
 						Math.max(min, min + Math.round((next - min) / step) * step),
 					).toFixed(10),
 				);
-				if (snapped !== value) {
+				if (snapped !== (lastDragValue.current ?? value)) {
+					if (dragging) lastDragValue.current = snapped;
 					onChange(snapped);
 					if (onCommit) {
-						if (pointerActive.current) pendingCommit.current = () => onCommit(snapped);
+						if (dragging) pendingCommit.current = () => onCommit(snapped);
 						else onCommit(snapped);
 					}
 				}
@@ -156,7 +160,7 @@ export const SliderControl = memo(function SliderControl({
 					onPointerDownCapture={(event) => {
 						if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey)
 							return;
-						pointerActive.current = true;
+						lastDragValue.current = value;
 						setDragValue(value);
 					}}
 				>
