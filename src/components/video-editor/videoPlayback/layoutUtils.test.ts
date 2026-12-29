@@ -13,6 +13,22 @@ const BASE_LAYOUT_PARAMS = {
 };
 
 describe("computePaddedLayout", () => {
+	it("keeps the outline visible when advanced padding pins the video to the top", () => {
+		const layout = computePaddedLayout({
+			...BASE_LAYOUT_PARAMS,
+			width: 640,
+			frameStyle: "outline",
+			padding: {
+				top: 0,
+				bottom: ADVANCED_VERTICAL_PADDING_MAX,
+				left: 0,
+				right: 0,
+				linked: false,
+			},
+		});
+		expect(layout.centerOffsetY).toBeCloseTo(4.75);
+	});
+
 	it("allows advanced bottom padding to pin the video to the top edge", () => {
 		const layout = computePaddedLayout({
 			...BASE_LAYOUT_PARAMS,
@@ -103,7 +119,7 @@ function createGraphicsStub() {
 	return stub;
 }
 
-function runLayout(frameStyle: "default" | "border") {
+function runLayout(frameStyle: "default" | "border", padding = 20) {
 	const maskGraphics = createGraphicsStub();
 	const frameStyleGraphics = createGraphicsStub();
 	const result = layoutVideoContent({
@@ -118,12 +134,29 @@ function runLayout(frameStyle: "default" | "border") {
 		videoElement: { videoWidth: 1000, videoHeight: 1000 } as HTMLVideoElement,
 		borderRadius: 8,
 		frameStyle,
-		padding: 20,
+		padding,
 	});
 	return { result, maskGraphics, frameStyleGraphics };
 }
 
 describe("layoutVideoContent frame style", () => {
+	it("fits the whole border at zero padding and leaves the default video full bleed", () => {
+		const { result, frameStyleGraphics } = runLayout("border", 0);
+		const edges = [
+			...frameStyleGraphics.moveTo.mock.calls,
+			...frameStyleGraphics.lineTo.mock.calls,
+		].flat();
+		expect(Math.min(...edges)).toBeCloseTo(0);
+		expect(Math.max(...edges)).toBeCloseTo(1000);
+		expect(result?.maskRect.x).toBeGreaterThan(0);
+		expect(runLayout("default", 0).result?.maskRect).toMatchObject({
+			x: 0,
+			y: 0,
+			width: 1000,
+			height: 1000,
+		});
+	});
+
 	it("draws rings around the padded video with a non-default style", () => {
 		const { result, maskGraphics, frameStyleGraphics } = runLayout("border");
 
@@ -139,6 +172,7 @@ describe("layoutVideoContent frame style", () => {
 		const ringMinX = minX(frameStyleGraphics);
 		expect(result?.maskRect.x).toBeGreaterThan(0);
 		expect(ringMinX).toBeLessThan(maskMinX);
+		expect(maskMinX).toBeCloseTo(40);
 	});
 
 	it("only clears the frame style graphics for the default style", () => {

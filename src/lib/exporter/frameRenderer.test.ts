@@ -202,7 +202,11 @@ describe("FrameRenderer frame style layout", () => {
 	}
 
 	it("draws the frame style rings for a non-default style", () => {
-		expect(layOut("border").fill).toHaveBeenCalled();
+		const graphics = layOut("border");
+		expect(graphics.fill).toHaveBeenCalled();
+		const ys = [...graphics.moveTo.mock.calls, ...graphics.lineTo.mock.calls].map(([, y]) => y);
+		expect(Math.min(...ys)).toBeCloseTo(0);
+		expect(Math.max(...ys)).toBeCloseTo(1080);
 	});
 
 	it("draws nothing for the default frame style", () => {

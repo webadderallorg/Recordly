@@ -1,7 +1,7 @@
 import { Application, Graphics, Sprite } from "pixi.js";
 import { drawSquircleOnGraphics, getClampedCornerRadius } from "@/lib/geometry/squircle";
 import { PADDING_SCALE_FACTOR } from "@/lib/paddingScale";
-import { drawFrameStyleOnGraphics } from "../frameStyle";
+import { drawFrameStyleOnGraphics, getFrameStyleRings, getFrameStyleScale } from "../frameStyle";
 import {
 	ADVANCED_VERTICAL_PADDING_MAX,
 	type CropRegion,
@@ -71,6 +71,7 @@ export function computePaddedLayout(params: {
 	width: number;
 	height: number;
 	padding: Padding | number;
+	frameStyle?: FrameStyle;
 	frameInsets?: { top: number; right: number; bottom: number; left: number } | null;
 	cropRegion: CropRegion;
 	videoWidth: number;
@@ -103,8 +104,16 @@ export function computePaddedLayout(params: {
 	const availableFracW = Math.max(0, 1.0 - leftPadFrac - rightPadFrac);
 	const availableFracH = Math.max(0, 1.0 - topPadFrac - bottomPadFrac);
 
-	const maxDisplayWidth = width * availableFracW;
-	const maxDisplayHeight = height * availableFracH;
+	// Rings extend beyond the mask. Use existing padding first and only shrink the
+	// recording when the outermost edge would otherwise exceed the canvas.
+	const ringExtent =
+		getFrameStyleRings(params.frameStyle ?? DEFAULT_FRAME_STYLE).reduce(
+			(max, ring) => Math.max(max, ring.offset + ring.width),
+			0,
+		) * getFrameStyleScale(width);
+	const outset = Math.min(ringExtent, Math.max(0, (height - 1) / 2));
+	const maxDisplayWidth = Math.min(width * availableFracW, width - 2 * outset);
+	const maxDisplayHeight = Math.min(height * availableFracH, height - 2 * outset);
 
 	const crop = cropRegion;
 	const croppedVideoWidth = videoWidth * crop.width;
@@ -130,7 +139,7 @@ export function computePaddedLayout(params: {
 	const fullFrameDisplayW = fullFrameVideoW * scale;
 	const fullFrameDisplayH = fullFrameVideoH * scale;
 
-	const availableCenterX = leftPadFrac * width + maxDisplayWidth / 2;
+	const availableCenterX = leftPadFrac * width + (width * availableFracW) / 2;
 	const availableCenterY = isAdvancedPadding
 		? (() => {
 				const verticalTravel = Math.max(0, height - fullFrameDisplayH);
@@ -142,10 +151,13 @@ export function computePaddedLayout(params: {
 				const frameOffsetY = Math.min(verticalTravel, Math.max(0, directionalOffsetY));
 				return frameOffsetY + fullFrameDisplayH / 2;
 			})()
-		: topPadFrac * height + maxDisplayHeight / 2;
+		: topPadFrac * height + (height * availableFracH) / 2;
 
-	const frameCenterX = availableCenterX - fullFrameDisplayW / 2;
-	const frameCenterY = availableCenterY - fullFrameDisplayH / 2;
+	// Asymmetric padding can pin the video to an edge. Pin the frame there instead.
+	const fit = (offset: number, travel: number) =>
+		outset > 0 ? Math.max(outset, Math.min(offset, travel - outset)) : offset;
+	const frameCenterX = fit(availableCenterX - fullFrameDisplayW / 2, width - fullFrameDisplayW);
+	const frameCenterY = fit(availableCenterY - fullFrameDisplayH / 2, height - fullFrameDisplayH);
 
 	const centerOffsetX = insets ? frameCenterX + insets.left * fullFrameDisplayW : frameCenterX;
 	const centerOffsetY = insets ? frameCenterY + insets.top * fullFrameDisplayH : frameCenterY;
@@ -242,6 +254,7 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 		width,
 		height,
 		padding,
+		frameStyle,
 		frameInsets,
 		cropRegion: crop,
 		videoWidth,

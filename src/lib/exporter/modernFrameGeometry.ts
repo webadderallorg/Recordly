@@ -42,6 +42,7 @@ export class FrameGeometry {
 			width,
 			height,
 			padding,
+			frameStyle,
 			frameInsets: null,
 			cropRegion,
 			videoWidth,

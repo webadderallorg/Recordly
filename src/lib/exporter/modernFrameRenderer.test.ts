@@ -492,11 +492,15 @@ describe("ModernFrameRenderer frame style", () => {
 		const outset = getFrameStyleShadowOutset("border", 1920);
 		expect(outset).toBeGreaterThan(0);
 		expect(frameStyleGraphics.fill).toHaveBeenCalled();
+		const mask = renderer.geometry.layoutCache!.maskRect;
+		expect(mask.x).toBeGreaterThan(outset);
+		expect(mask.y).toBeGreaterThan(outset);
+		expect(mask.width / mask.height).toBeCloseTo(1920 / 1080);
 		expect(updateVideoShadowLayout).toHaveBeenCalledWith({
-			maskX: -outset,
-			maskY: -outset,
-			maskWidth: 1920 + 2 * outset,
-			maskHeight: 1080 + 2 * outset,
+			maskX: mask.x - outset,
+			maskY: mask.y - outset,
+			maskWidth: mask.width + 2 * outset,
+			maskHeight: mask.height + 2 * outset,
 			maskRadius: 0,
 		});
 	});

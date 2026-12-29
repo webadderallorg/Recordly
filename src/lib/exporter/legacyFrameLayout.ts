@@ -39,6 +39,7 @@ export function updateLayout(
 		width,
 		height,
 		padding,
+		frameStyle,
 		frameInsets: null,
 		cropRegion,
 		videoWidth,
