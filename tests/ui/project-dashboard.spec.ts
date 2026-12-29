@@ -521,6 +521,53 @@ test("deletion refreshes the grid and keeps unselected projects", async ({ page 
 	await expect(home.getByRole("button", { name: "Keep", exact: true })).toBeVisible();
 });
 
+test("a refused rename restores the project name and can be tried again", async ({ page }) => {
+	await installDesktopBridge(page, "filmstrip.mp4");
+	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.getEditorStartupView = () => "home";
+		window.electronAPI.getCurrentVideoPath = async () => ({ success: false });
+		const names = ["Demo", "Other"];
+		window.electronAPI.listProjectFiles = async () => ({
+			success: true,
+			entries: names.map((name) => ({
+				path: `/projects/${name}.recordly`,
+				name,
+				updatedAt: 1758000000000,
+				thumbnailPath: null,
+				isCurrent: false,
+				isInProjectsDirectory: true,
+			})),
+		});
+		window.electronAPI.renameLibraryProject = async (path, name) => {
+			if (names.includes(name)) return { success: false, error: "Name already in use" };
+			names[names.findIndex((item) => path.endsWith(`/${item}.recordly`))] = name;
+			return { success: true, path: `/projects/${name}.recordly` };
+		};
+	});
+	await page.goto("/?windowType=editor");
+	const input = page.getByRole("textbox", { name: "Project name" });
+	const rename = async () => {
+		await page.getByRole("button", { name: "Options for Other" }).click();
+		await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+		await expect(input).toBeFocused();
+		await expect(input).toHaveValue("Other");
+	};
+
+	await rename();
+	await input.fill("Demo");
+	await input.press("Enter");
+	await expect(page.getByText("Name already in use")).toBeVisible();
+	await expect(input).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Open Other", exact: true })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Open Demo", exact: true })).toHaveCount(1);
+
+	await rename();
+	await input.fill("Fresh");
+	await input.press("Enter");
+	await expect(page.getByRole("button", { name: "Open Fresh", exact: true })).toBeVisible();
+	await expect(input).toHaveCount(0);
+});
+
 test("cards rename inline, preserve folder chips and use existing share links", async ({
 	page,
 }) => {
