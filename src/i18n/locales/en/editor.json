@@ -73,6 +73,7 @@
 		"sharingUnavailable": "Cloud sharing is not available in this build yet.",
 		"recordingLimit": "Delete recordings from Shared until you have fewer than {{limit}} cloud recordings. Daily upload limits still apply.",
 		"selfHostedRecordingLimit": "Delete recordings from Shared until you have fewer than {{limit}} cloud recordings.",
+		"retrySharing": "The upload was blocked. Space is available now. Try sharing again.",
 		"noCloudRecordings": "Your current plan allows no cloud recordings.",
 		"checkStorageFailed": "Could not check cloud storage. Try again.",
 		"storageFull": "Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",

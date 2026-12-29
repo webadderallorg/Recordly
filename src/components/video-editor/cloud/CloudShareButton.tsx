@@ -45,6 +45,7 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 		phase,
 		uploading,
 		checkingCapacity,
+		showRetry,
 		error,
 		shareUrl,
 		needsRegenerate,
@@ -85,6 +86,13 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 				t,
 				reachedRecordingLimit,
 				isSelfHostedShareEndpoint(DEFAULT_CLOUD_ENDPOINT),
+			)}
+		</p>
+	) : showRetry ? (
+		<p role="status" className="text-sm text-muted-foreground">
+			{t(
+				"editor.cloud.retrySharing",
+				"The upload was blocked. Space is available now. Try sharing again.",
 			)}
 		</p>
 	) : null;

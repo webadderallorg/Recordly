@@ -73,6 +73,7 @@ export function useCloudShareController(props: Props) {
 	const [phase, setPhase] = useState<"idle" | "preparing" | "uploading">("idle");
 
 	const [error, setError] = useState<string>();
+	const [supersededRefusal, setSupersededRefusal] = useState(false);
 
 	const [shareUrl, setShareUrl] = useState<string>();
 
@@ -168,6 +169,7 @@ export function useCloudShareController(props: Props) {
 		}
 		sessionLink.current = undefined;
 		setError(undefined);
+		setSupersededRefusal(false);
 		setShareUrl(undefined);
 		setSavedShare(undefined);
 		setCopied(false);
@@ -271,6 +273,7 @@ export function useCloudShareController(props: Props) {
 			setOpen(nextOpen);
 			if (nextOpen) {
 				setError(undefined);
+				setSupersededRefusal(false);
 				setCopied(false);
 			} else {
 				discardPreparedFile();
@@ -293,6 +296,7 @@ export function useCloudShareController(props: Props) {
 		setPhase("idle");
 		cancelRequestedRef.current = false;
 		setError(undefined);
+		setSupersededRefusal(false);
 		setShareUrl(undefined);
 		try {
 			operation.step("check-capacity");
@@ -312,11 +316,12 @@ export function useCloudShareController(props: Props) {
 				true,
 			);
 			if (!isCurrentAccount() || cancelRequestedRef.current) return;
-			applyUploadCapacity(capacity);
+			const current = applyUploadCapacity(capacity);
 			// Capacity is live state. A refresh can change the limit or unblock sharing.
 			if (!capacity.available) {
 				operation.finish("blocked");
-				if (capacity.canUpgrade) upgrade.current?.();
+				if (!current) setSupersededRefusal(true);
+				else if (capacity.canUpgrade) upgrade.current?.();
 				return;
 			}
 			const nextUploadId = crypto.randomUUID();
@@ -459,6 +464,7 @@ export function useCloudShareController(props: Props) {
 		phase,
 		uploading,
 		checkingCapacity,
+		showRetry: supersededRefusal && verifiedCapacity === true,
 		error,
 		shareUrl,
 		needsRegenerate,

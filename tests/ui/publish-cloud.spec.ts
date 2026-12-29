@@ -91,18 +91,33 @@ productionTest(
 	},
 );
 
-productionTest("a newer focus refresh survives a delayed upload validation", async ({ page }) => {
-	const { share, html } = await startSelfHostedUpload(page, [2, 3]);
-	await expect(html).toHaveAttribute("data-list-checks", "2");
-	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-	await expect(html).toHaveAttribute("data-list-checks", "3");
-	await page.evaluate(() => window.dispatchEvent(new Event("finish-list-2")));
-	await expect(share).toBeVisible();
-	await page.evaluate(() => window.dispatchEvent(new Event("finish-list-3")));
-	await expect(share).toBeEnabled();
-	await expect(page.getByRole("alert")).toHaveCount(0);
-	await expect(html).not.toHaveAttribute("data-preparation-started");
-});
+for (const first of [2, 3]) {
+	productionTest(
+		`a newer focus refresh survives upload validation when list ${first} finishes first`,
+		async ({ page }) => {
+			const { share, html } = await startSelfHostedUpload(page, [2, 3]);
+			await expect(html).toHaveAttribute("data-list-checks", "2");
+			await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+			await expect(html).toHaveAttribute("data-list-checks", "3");
+			for (const check of [first, first === 2 ? 3 : 2]) {
+				await page.evaluate(async (index) => {
+					window.dispatchEvent(new Event("finish-list-" + index));
+					await new Promise((resolve) =>
+						requestAnimationFrame(() => requestAnimationFrame(resolve)),
+					);
+				}, check);
+			}
+			await expect(share).toBeEnabled();
+			await expect(page.getByRole("alert")).toHaveCount(0);
+			await expect(
+				page
+					.getByRole("status")
+					.filter({ hasText: "Space is available now. Try sharing again." }),
+			).toBeVisible();
+			await expect(html).not.toHaveAttribute("data-preparation-started");
+		},
+	);
+}
 
 for (const full of [false, true]) {
 	test(`Share is immediately clickable while quota is pending (${full ? "full" : "available"})`, async ({

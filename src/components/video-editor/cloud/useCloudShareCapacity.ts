@@ -59,11 +59,12 @@ export function useCloudShareCapacity({
 				request !== generation.current ||
 				latestIdentity.current !== currentCapacityIdentity
 			)
-				return;
+				return false;
 			setCapacity(result);
 			setCapacityIdentity(currentCapacityIdentity);
 			setCapacityError(undefined);
 			setSignInRequired(false);
+			return true;
 		};
 	}, [currentCapacityIdentity]);
 
