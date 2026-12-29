@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { interpolateCursorPosition } from "../../../src/components/video-editor/videoPlayback/cursorPosition";
+import * as telemetry from "../cursor/telemetry";
 import * as typing from "../cursor/typing";
 import type { CursorTelemetryPoint } from "../types";
 
@@ -223,4 +224,26 @@ it("keeps a plain clip cursor-free between two recordings across repeated import
 it("does not create cursor data for two plain clips", async () => {
 	const result = await importRecording(mocks.current, path.join(mocks.directory, "external.mp4"));
 	await expect(fs.stat(`${result.path}.cursor.json`)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("keeps the import and removes incomplete optional activity after a failed write", async () => {
+	const write = vi
+		.spyOn(telemetry, "persistTypingSnapshot")
+		.mockImplementationOnce(async (file) => {
+			await fs.writeFile(file + ".typing.json", "{");
+			throw new Error("disk full");
+		});
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const result = await importRecording(mocks.current, mocks.recording);
+		expect(write).toHaveBeenCalledOnce();
+		expect(mocks.approve).toHaveBeenCalledWith(result.path);
+		await expect(fs.stat(result.path + ".typing.json")).rejects.toMatchObject({
+			code: "ENOENT",
+		});
+		expect(warn).toHaveBeenCalledWith("Imported recording without typing activity.");
+	} finally {
+		write.mockRestore();
+		warn.mockRestore();
+	}
 });

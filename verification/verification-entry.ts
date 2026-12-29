@@ -16,6 +16,7 @@ import { Application, Container, Graphics } from "pixi.js";
 import type { ZoomRegion } from "../src/components/video-editor/types";
 import {
 	applyCamera3DTransform,
+	cameraStateAtProgress,
 	computeCamera3DTransform,
 } from "../src/components/video-editor/videoPlayback/camera3d";
 import { createCursorFollowCameraState } from "../src/components/video-editor/videoPlayback/cursorFollowCamera";
@@ -348,14 +349,7 @@ export async function run(): Promise<any[]> {
 			});
 
 			const r3 = target.move3d;
-			const tiltState =
-				r3.rotateX === 0 && r3.rotateY === 0
-					? { rotateX: 0, rotateY: 0, perspective: 0 }
-					: {
-							rotateY: r3.rotateY * target.progress,
-							rotateX: r3.rotateX * target.progress,
-							perspective: r3.perspective,
-						};
+			const tiltState = cameraStateAtProgress(target);
 			applyCamera3DTransform(tilt, tiltState, { width: W, height: H });
 
 			applyZoomTransform({

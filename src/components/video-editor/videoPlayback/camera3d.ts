@@ -194,23 +194,26 @@ export function mountCamera3D(stage: Container, camera: Container) {
 	stage.addChild(tilt);
 }
 
+export function cameraStateAtProgress(target: {
+	progress: number;
+	move3d?: Camera3DState;
+}): Camera3DState {
+	const state = target.move3d ?? ZERO_CAMERA_3D_STATE;
+	return {
+		rotateX: state.rotateX * target.progress,
+		rotateY: state.rotateY * target.progress,
+		perspective: state.perspective,
+		dolly: state.dolly * target.progress,
+	};
+}
+
 export function applyCameraMove(
 	camera: Container | null,
 	target: { progress: number; move3d?: Camera3DState },
 	size: { width: number; height: number },
 ) {
 	if (!camera?.parent) return;
-	const state = target.move3d ?? ZERO_CAMERA_3D_STATE;
-	applyCamera3DTransform(
-		camera.parent,
-		{
-			rotateX: state.rotateX * target.progress,
-			rotateY: state.rotateY * target.progress,
-			perspective: state.perspective,
-			dolly: state.dolly * target.progress,
-		},
-		size,
-	);
+	applyCamera3DTransform(camera.parent, cameraStateAtProgress(target), size);
 }
 
 /** Snapshot the camera parent's stage-space transform for DOM and canvas overlays.

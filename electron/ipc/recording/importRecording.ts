@@ -230,7 +230,15 @@ export async function importRecording(
 			}
 		}
 		await writeCursorTelemetry(output, samples);
-		await persistTypingSnapshot(output, typing);
+		try {
+			await persistTypingSnapshot(output, typing);
+		} catch {
+			// Activity is optional. Remove any partial write without rolling back usable media.
+			await fs
+				.rm(getTypingTelemetryPathForVideo(output), { force: true })
+				.catch(() => console.warn("Could not remove incomplete typing activity."));
+			console.warn("Imported recording without typing activity.");
+		}
 		const webcam = await composeSequenceWebcam(
 			current,
 			entry ? added : null,
