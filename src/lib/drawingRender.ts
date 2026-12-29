@@ -75,7 +75,7 @@ function drawStroke(
 	ctx.lineJoin = "round";
 	ctx.lineWidth = lineWidth;
 	ctx.strokeStyle = stroke.color;
-	ctx.globalAlpha = highlighter ? HIGHLIGHTER_ALPHA : 1;
+	ctx.globalAlpha *= highlighter ? HIGHLIGHTER_ALPHA : 1;
 	if (!highlighter) {
 		ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
 		ctx.shadowBlur = lineWidth * 1.4;

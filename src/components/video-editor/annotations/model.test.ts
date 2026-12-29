@@ -13,6 +13,15 @@ import { reduceAnnotations } from "./useAnnotationState";
 function change(region: AnnotationRegion, edit: AnnotationEdit) {
 	return applyAnnotationCommand([region], { op: "edit", id: region.id, edit })[0];
 }
+it("preserves the drawing clock through trims, reopening and moves", () => {
+	const original = createAnnotation({ id: "d", type: "drawing", startMs: 1000, endMs: 5000 });
+	const trimmed = change(original, { op: "span", start: 3000, end: 5000 });
+	const reopened = readAnnotations(JSON.parse(JSON.stringify([trimmed])))[0];
+	expect(reopened.drawingOffsetMs).toBe(2000);
+	const moved = change(reopened, { op: "span", start: 4000, end: 6000 });
+	expect(moved.drawingOffsetMs).toBe(2000);
+	expect(change(moved, { op: "span", start: 2000, end: 6000 }).drawingOffsetMs).toBe(0);
+});
 it("preserves legacy and deliberately empty text across type switches and reopening", () => {
 	let r = createAnnotation({ id: "a", content: "legacy" });
 	const switchTo = (type: AnnotationRegion["type"]) =>

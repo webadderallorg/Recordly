@@ -124,6 +124,7 @@ export function PlaybackAnnotations({
 	return layers.map(({ base, annotation, pose, areaIndex }) =>
 		annotation.type === "drawing" ? (
 			<DrawingAnnotationCanvas
+				pose={pose}
 				key={annotation.id}
 				annotation={annotation}
 				timeMs={annotationFrame.timeMs}

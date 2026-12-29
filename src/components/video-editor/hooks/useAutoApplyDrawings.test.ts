@@ -68,6 +68,15 @@ describe("applyRecordedDrawings", () => {
 		expect(onDrawingBoards).not.toHaveBeenCalled();
 	});
 
+	it("waits for a stale clip to catch up with the new take", () => {
+		const onDrawingBoards = vi.fn();
+		expect(
+			applyRecordedDrawings(input({ clipRegions: [clip({ endMs: 500 })], onDrawingBoards })),
+		).toBe(false);
+		expect(onDrawingBoards).not.toHaveBeenCalled();
+		expect(applyRecordedDrawings(input({ onDrawingBoards }))).toBe(true);
+		expect(onDrawingBoards).toHaveBeenCalledOnce();
+	});
 	it("leaves saved projects and edited timelines alone", () => {
 		const onDrawingBoards = vi.fn();
 		expect(applyRecordedDrawings(input({ isSavedProject: true, onDrawingBoards }))).toBe(true);

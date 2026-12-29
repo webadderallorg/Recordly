@@ -208,6 +208,43 @@ describe("ModernFrameRenderer blur export path", () => {
 		expect(renderer.capturePixelsForNativeExport()).not.toBeNull();
 	});
 
+	it("keeps text in Pixi and draws strokes above captions with and without masks", async () => {
+		vi.clearAllMocks();
+		const renderer = createRenderer();
+		const [mask] = renderer.config.annotationRegions!;
+		const drawing = { ...mask, id: "drawing", type: "drawing" as const };
+		const text = { ...mask, id: "text", type: "text" as const };
+		const annotations = { visible: true };
+		const captions = { visible: true };
+		const render = vi.fn(() => [annotations.visible, captions.visible]);
+		Object.assign(renderer.scene, {
+			app: { canvas: createMockCanvas(), render },
+			annotationContainer: annotations,
+			captionContainer: captions,
+		});
+		const overlay = vi
+			.spyOn(renderer.captions, "drawCaptionOverlay")
+			.mockImplementation(() => {});
+		renderer.config.annotationRegions = [text, drawing];
+		await renderer.annotations.renderOutput(500);
+		expect(render).toHaveReturnedWith([true, true]);
+		expect(overlay).not.toHaveBeenCalled();
+		expect(vi.mocked(renderAnnotations).mock.calls.map((call) => call[1])).toEqual([[drawing]]);
+		renderer.config.annotationRegions = [mask, text, drawing];
+		await renderer.annotations.renderOutput(500);
+		expect(render).toHaveLastReturnedWith([false, false]);
+		expect(vi.mocked(renderAnnotations).mock.calls.map((call) => call[1])).toEqual([
+			[drawing],
+			[mask, text],
+			[drawing],
+		]);
+		expect(overlay.mock.invocationCallOrder[0]).toBeGreaterThan(
+			vi.mocked(renderAnnotations).mock.invocationCallOrder[1],
+		);
+		expect(overlay.mock.invocationCallOrder[0]).toBeLessThan(
+			vi.mocked(renderAnnotations).mock.invocationCallOrder[2],
+		);
+	});
 	it("prefers decoder-backed sync for video wallpapers during export", async () => {
 		vi.clearAllMocks();
 		const renderer = new FrameRenderer({

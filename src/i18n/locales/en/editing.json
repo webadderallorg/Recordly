@@ -197,6 +197,7 @@
 	"textAnnotation": "Text annotation",
 	"deleteMask": "Delete mask",
 	"clearAllMasks": "Clear all masks",
+	"drawing": "Drawing",
 	"drawingNote": "Recorded drawing. Move or trim it on the timeline, or delete it to remove the strokes from the video.",
 	"captionModelDownloadFailed": "Failed to download caption model",
 	"captionModelDeleted": "Caption model removed",

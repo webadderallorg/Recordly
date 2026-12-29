@@ -7,7 +7,7 @@ import type { DrawingStroke } from "../../../src/shared/drawingStrokes";
 vi.mock("electron", () => ({ app: { getPath: vi.fn(() => os.tmpdir()) } }));
 vi.mock("../utils", () => ({
 	getTelemetryPathForVideo: (videoPath: string) => `${videoPath}.cursor.json`,
-	parseJsonWithByteOrderMark: (value: string) => JSON.parse(value.replace(/^﻿/, "")),
+	parseJsonWithByteOrderMark: (value: string) => JSON.parse(value.replace(/^�/, "")),
 	getScreen: vi.fn(() => ({
 		getCursorScreenPoint: () => ({ x: 0, y: 0 }),
 		getPrimaryDisplay: () => ({
@@ -95,12 +95,22 @@ describe("recorded drawings in the cursor sidecar", () => {
 		const { writeCursorTelemetry, readRecordedDrawings } = await import("./telemetry");
 		await fs.writeFile(
 			`${videoPath}.cursor.json`,
-			`﻿${JSON.stringify({ version: 2, samples: [], drawings: [stroke] })}`,
+			`�${JSON.stringify({ version: 2, samples: [], drawings: [stroke] })}`,
 		);
 
 		await writeCursorTelemetry(videoPath, []);
 
 		expect(await readRecordedDrawings(videoPath)).toEqual([stroke]);
+	});
+
+	it("refuses to delete or replace a sidecar when its contents cannot be parsed", async () => {
+		const { writeCursorTelemetry } = await import("./telemetry");
+		const sidecar = videoPath + ".cursor.json";
+		await fs.writeFile(sidecar, "not json");
+		for (const samples of [[], [{ timeMs: 10, cx: 0.5, cy: 0.5 }]]) {
+			await expect(writeCursorTelemetry(videoPath, samples)).rejects.toThrow();
+			expect(await fs.readFile(sidecar, "utf-8")).toBe("not json");
+		}
 	});
 
 	it("returns no drawings for a missing or damaged sidecar", async () => {

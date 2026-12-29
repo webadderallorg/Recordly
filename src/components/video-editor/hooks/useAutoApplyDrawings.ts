@@ -26,20 +26,21 @@ export function applyRecordedDrawings(input: Input): boolean {
 	if (input.isSavedProject) return true;
 	// Strokes are timed against the recording, so only place them on an unedited take.
 	const clip = input.clipRegions[0];
-	if (!clip) return false;
 	if (
-		input.clipRegions.length !== 1 ||
-		clip.startMs !== 0 ||
-		Math.abs(clip.endMs - input.totalMs) > 1 ||
-		(clip.sourceStartMs ?? 0) !== 0 ||
-		(clip.speed ?? 1) !== 1
-	)
-		return true;
-	if (
+		!clip ||
 		input.cursorTelemetrySourcePath !== input.sourcePath ||
 		input.recordingDrawingsLoadedSourcePath !== input.sourcePath
 	)
 		return false;
+	// The previous source's clip may still be visible while the new duration settles.
+	if (input.clipRegions.length === 1 && Math.abs(clip.endMs - input.totalMs) > 1) return false;
+	if (
+		input.clipRegions.length !== 1 ||
+		clip.startMs !== 0 ||
+		(clip.sourceStartMs ?? 0) !== 0 ||
+		(clip.speed ?? 1) !== 1
+	)
+		return true;
 	const boards = groupStrokesIntoBoards(input.recordingDrawings, Math.round(input.totalMs));
 	if (boards.length > 0) input.onDrawingBoards(boards);
 	return true;

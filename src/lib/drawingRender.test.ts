@@ -47,6 +47,14 @@ const strokeCount = (calls: Array<[string, ...unknown[]]>) =>
 	calls.filter(([name]) => name === "stroke").length;
 
 describe("drawDrawingStrokes", () => {
+	it("preserves the inherited annotation opacity", () => {
+		for (const tool of ["pen", "highlighter"] as const) {
+			const { ctx, state } = createContext();
+			state.globalAlpha = 0.25;
+			drawDrawingStrokes(ctx, [stroke({ tool })], 1000, 500, 3000);
+			expect(state.globalAlpha).toBeCloseTo(tool === "pen" ? 0.25 : 0.1);
+		}
+	});
 	it("clips to the annotation bounds", () => {
 		const { ctx, calls } = createContext();
 		drawDrawingStrokes(ctx, [stroke()], 800, 400, 3000);

@@ -54,7 +54,10 @@ export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 		endMs: Math.max(startMs + 1, end),
 		type,
 		...(type === "drawing"
-			? { drawingStrokes: normalizeDrawingStrokes(input.drawingStrokes) }
+			? {
+					drawingStrokes: normalizeDrawingStrokes(input.drawingStrokes),
+					drawingOffsetMs: finite(input.drawingOffsetMs, 0),
+				}
 			: {}),
 		content:
 			type === "text"
@@ -159,13 +162,16 @@ function editRegion(r: AnnotationRegion, edit: AnnotationEdit): AnnotationRegion
 				? track(edit.trackIndex)
 				: r.trackIndex;
 			if (startMs === r.startMs && endMs === r.endMs && trackIndex === r.trackIndex) return r;
-			// Trimming the leading edge keeps masks aligned with the same source frames.
+			// Trimming the leading edge keeps masks and drawings aligned with the same source frames.
 			const elapsed = endMs === r.endMs ? startMs - r.startMs : 0;
 			return {
 				...r,
 				startMs,
 				endMs,
 				trackIndex,
+				...(elapsed && r.type === "drawing"
+					? { drawingOffsetMs: (r.drawingOffsetMs ?? 0) + elapsed }
+					: {}),
 				...(elapsed && r.maskTrack
 					? { maskTrack: advanceMaskClock(r.maskTrack, elapsed) }
 					: {}),

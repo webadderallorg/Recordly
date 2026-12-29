@@ -176,18 +176,15 @@ export async function renderFrame(
 
 	// Draw device frame overlay on top of video content
 
-	// Render annotations on top if present
-	if (
-		context.config.annotationRegions &&
-		context.config.annotationRegions.length > 0 &&
-		context.compositeCtx
-	) {
+	const regions = context.config.annotationRegions ?? [];
+	const paint = async (annotations: typeof regions) => {
+		if (!annotations.length || !context.compositeCtx) return;
 		const recordingRect = context.layoutCache?.maskRect;
 		const scaleFactor = (recordingRect?.width ?? context.config.width) / BASE_PREVIEW_WIDTH;
 
 		await renderAnnotations(
 			context.compositeCtx,
-			context.config.annotationRegions,
+			annotations,
 			context.config.width,
 			context.config.height,
 			timeMs,
@@ -203,8 +200,8 @@ export async function renderFrame(
 			cursorTimeMs,
 			context.config.clipRegions,
 		);
-	}
-
+	};
+	await paint(regions.filter((a) => a.type !== "drawing"));
 	if (
 		context.config.autoCaptions &&
 		context.config.autoCaptions.length > 0 &&
@@ -220,4 +217,5 @@ export async function renderFrame(
 			timestamp / 1000,
 		);
 	}
+	await paint(regions.filter((a) => a.type === "drawing"));
 }

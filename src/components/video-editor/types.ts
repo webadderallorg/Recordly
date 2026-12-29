@@ -671,6 +671,8 @@ export interface AnnotationRegion {
 	blurMode?: BlurMode;
 	/** Strokes of a recorded drawing session, timed from the start of the region. */
 	drawingStrokes?: DrawingStroke[];
+	/** Time within the recorded drawing at the leading edge of the region. */
+	drawingOffsetMs?: number;
 }
 
 export const DEFAULT_ANNOTATION_POSITION: AnnotationPosition = {

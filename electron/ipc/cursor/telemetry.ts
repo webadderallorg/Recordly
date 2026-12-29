@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
-import { type DrawingStroke, normalizeDrawingStrokes } from "../../../src/shared/drawingStrokes";
 import { isCursorVisualType } from "../../../src/shared/cursorVisualTypes";
+import { type DrawingStroke, normalizeDrawingStrokes } from "../../../src/shared/drawingStrokes";
 import {
 	CURSOR_SAMPLE_INTERVAL_MS,
 	CURSOR_TELEMETRY_VERSION,
@@ -11,7 +11,6 @@ import {
 	LINUX_PORTAL_SCREEN_SOURCE_ID,
 } from "../register/sourceMapping";
 import { getSourceArea } from "../sourceArea";
-import { parseJsonWithByteOrderMark } from "../utils";
 import {
 	activeCursorSamples,
 	currentCursorVisualType,
@@ -34,7 +33,7 @@ import {
 	windowsWindowCaptureSize,
 } from "../state";
 import type { CursorInteractionType, CursorTelemetryPoint, CursorVisualType } from "../types";
-import { getScreen, getTelemetryPathForVideo } from "../utils";
+import { getScreen, getTelemetryPathForVideo, parseJsonWithByteOrderMark } from "../utils";
 
 let activeRecordingZoomMarkers: CursorTelemetryPoint[] = [];
 let activeRecordingDrawings: DrawingStroke[] = [];
@@ -97,22 +96,28 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 		.sort((a, b) => a.timeMs - b.timeMs);
 }
 
-export async function readRecordedDrawings(videoPath: string): Promise<DrawingStroke[]> {
+async function readDrawingsForUpdate(videoPath: string): Promise<DrawingStroke[]> {
 	try {
 		const parsed = parseJsonWithByteOrderMark<{ drawings?: unknown } | null>(
 			await fs.readFile(getTelemetryPathForVideo(videoPath), "utf-8"),
 		);
 		return normalizeDrawingStrokes(parsed?.drawings);
-	} catch {
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error;
 		return [];
 	}
+}
+
+export async function readRecordedDrawings(videoPath: string): Promise<DrawingStroke[]> {
+	// Playback tolerates damaged telemetry, but a rewrite must preserve the original file.
+	return readDrawingsForUpdate(videoPath).catch(() => []);
 }
 
 export async function writeCursorTelemetry(videoPath: string, samples: unknown) {
 	const telemetryPath = getTelemetryPathForVideo(videoPath);
 	const normalizedSamples = normalizeCursorTelemetrySamples(samples);
 	// Editing the cursor data must not drop the drawings recorded in the same sidecar.
-	const drawings = await readRecordedDrawings(videoPath);
+	const drawings = await readDrawingsForUpdate(videoPath);
 
 	if (normalizedSamples.length === 0 && drawings.length === 0) {
 		await fs.rm(telemetryPath, { force: true });

@@ -36,6 +36,7 @@ export function useCursorTelemetry({
 	useEffect(() => {
 		let mounted = true;
 		let retryAttempts = 0;
+		setSettledSourcePath(null);
 		// A new recording may expose its video before the telemetry sidecar is ready.
 		const scheduleRetry = () => {
 			if (retryAttempts >= 12) {

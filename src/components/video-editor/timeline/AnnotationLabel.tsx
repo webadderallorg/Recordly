@@ -17,7 +17,8 @@ export function AnnotationLabel({
 	const te = useScopedT("editing");
 	const tool = type === "drawing" ? null : annotationTools[type];
 	const Icon = tool?.icon ?? Pen;
-	const name = type === "blur" ? te("mask", "Mask") : tool ? t(tool.label) : text;
+	const name =
+		type === "blur" ? te("mask", "Mask") : tool ? t(tool.label) : te("drawing", "Drawing");
 	const caption = type === "text" && text ? text : name;
 	return (
 		<div className={styles.blockLabel} title={`${caption} · ${time}`}>

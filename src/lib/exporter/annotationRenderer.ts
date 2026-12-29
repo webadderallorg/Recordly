@@ -234,7 +234,7 @@ export async function renderAnnotations(
 						annotation.drawingStrokes ?? [],
 						width,
 						height,
-						currentTimeMs - annotation.startMs,
+						currentTimeMs - annotation.startMs + (annotation.drawingOffsetMs ?? 0),
 					);
 					ctx.restore();
 					break;
