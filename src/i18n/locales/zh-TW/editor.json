@@ -73,6 +73,7 @@
 		"sharingUnavailable": "此版本尚未提供雲端分享功能。",
 		"recordingLimit": "請從「已分享」刪除錄製，直到雲端錄製數量少於 {{limit}} 個。每日上傳限制仍適用。",
 		"selfHostedRecordingLimit": "請從「已分享」刪除錄製，直到雲端錄製數量少於 {{limit}} 個。",
+		"retrySharing": "上傳受阻。現在已有可用空間，請重新分享。",
 		"noCloudRecordings": "目前的方案不支援雲端錄製。",
 		"checkStorageFailed": "無法檢查雲端儲存空間，請重試。",
 		"storageFull": "雲端儲存空間已滿。請先從「已分享」中刪除一個錄製，再分享其他錄製。",

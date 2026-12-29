@@ -73,6 +73,7 @@
 		"sharingUnavailable": "La función de compartir en la nube aún no está disponible en esta versión.",
 		"recordingLimit": "Elimina grabaciones de Compartidas hasta tener menos de {{limit}} grabaciones en la nube. El límite diario de subidas sigue vigente.",
 		"selfHostedRecordingLimit": "Elimina grabaciones de Compartidas hasta tener menos de {{limit}} grabaciones en la nube.",
+		"retrySharing": "Se bloqueó la subida. Ya hay espacio disponible. Intenta compartir de nuevo.",
 		"noCloudRecordings": "Tu plan actual no permite grabaciones en la nube.",
 		"checkStorageFailed": "No se pudo comprobar el almacenamiento en la nube. Inténtalo de nuevo.",
 		"storageFull": "Tu almacenamiento en la nube está lleno. Elimina una grabación de Compartidos antes de compartir otra.",

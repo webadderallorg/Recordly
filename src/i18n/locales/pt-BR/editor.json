@@ -73,6 +73,7 @@
 		"sharingUnavailable": "O compartilhamento na nuvem ainda não está disponível nesta versão.",
 		"recordingLimit": "Exclua gravações em Compartilhadas até ter menos de {{limit}} gravações na nuvem. O limite diário de envios continua valendo.",
 		"selfHostedRecordingLimit": "Exclua gravações em Compartilhadas até ter menos de {{limit}} gravações na nuvem.",
+		"retrySharing": "O envio foi bloqueado. Agora há espaço disponível. Tente compartilhar novamente.",
 		"noCloudRecordings": "Seu plano atual não permite gravações na nuvem.",
 		"checkStorageFailed": "Não foi possível verificar o armazenamento na nuvem. Tente novamente.",
 		"storageFull": "Seu armazenamento na nuvem está cheio. Exclua uma gravação de Compartilhados antes de compartilhar outra.",
