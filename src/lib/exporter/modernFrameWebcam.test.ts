@@ -583,7 +583,9 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 		const processed = createMockCanvas();
 		processed.width = 320;
 		processed.height = 180;
-		vi.spyOn(renderer.webcam.webcamBlur, "process").mockResolvedValue(processed);
+		const process = vi
+			.spyOn(renderer.webcam.webcamBlur, "process")
+			.mockResolvedValue(processed);
 		renderer.currentVideoTime = 0;
 		renderer.webcamMedia.webcamVideoElement = {
 			currentTime: 0,
@@ -621,5 +623,33 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 		await renderer.webcam.updateWebcamOverlay();
 		expect(renderer.webcam.webcamBlurSprite).toBe(sprite);
 		expect(sprite?.texture.source.update).toHaveBeenCalledOnce();
+		renderer.config.webcam.cropRegion = { x: 0.25, y: 0, width: 0.5, height: 1 };
+		const decoded = { timestamp: 123456, displayWidth: 640, displayHeight: 360 } as VideoFrame;
+		renderer.webcamMedia.webcamDecodedFrame = decoded;
+		renderer.webcamMedia.lastSyncedWebcamTime = 0;
+		await renderer.webcam.updateWebcamOverlay(0.01);
+		await renderer.webcam.updateWebcamOverlay(0.02);
+		for (const [source, width, height, key] of process.mock.calls.slice(-2)) {
+			expect(source).toBe(decoded);
+			expect([width, height, key]).toEqual([640, 360, "decoded:123456"]);
+		}
+		expect(renderer.webcamFrames.webcamFrameCacheCtx?.drawImage).toHaveBeenCalledWith(
+			processed,
+			80,
+			0,
+			160,
+			180,
+			0,
+			0,
+			160,
+			180,
+		);
+		expect(render).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				source: renderer.webcamFrames.webcamFrameCacheCanvas,
+				sourceWidth: 160,
+				sourceHeight: 180,
+			}),
+		);
 	});
 });

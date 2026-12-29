@@ -278,11 +278,11 @@ export class FrameRenderer implements FrameRenderContext {
 
 	cancelPendingMedia(): void {
 		this.mediaAbortController.abort();
+		this.webcam.webcamBlur.dispose();
 	}
 
 	destroy(): void {
 		this.cancelPendingMedia();
-		this.webcam.webcamBlur.dispose();
 		destroyFrameRenderer(this);
 	}
 }

@@ -137,6 +137,14 @@ export function useVideoEditorPresets({
 			appearance.setCropRegion({ ...snapshot.cropRegion });
 			const webcam = snapshot.webcam;
 			if (webcam) {
+				const blur = webcam.backgroundBlur;
+				const previous = appearance.webcam.backgroundBlur;
+				if (
+					blur &&
+					(blur.enabled !== previous?.enabled || blur.amount !== previous?.amount)
+				) {
+					void window.electronAPI.setRecordingPreferences({ webcamBackgroundBlur: blur });
+				}
 				appearance.setWebcam((current) => ({
 					...webcam,
 					sourcePath: current.sourcePath,

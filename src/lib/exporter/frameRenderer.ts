@@ -1,4 +1,3 @@
-import { WebcamExportBlur } from "./webcamExportBlur";
 import { Application, Container, Graphics, Sprite } from "pixi.js";
 import {
 	type CursorFollowCameraState,
@@ -67,6 +66,7 @@ import {
 	syncWebcamFrame as syncWebcamFrameOperation,
 } from "./legacyFrameWebcamMedia";
 import { SourceRedactionCanvas } from "./sourceRedaction";
+import { WebcamExportBlur } from "./webcamExportBlur";
 
 export class FrameRenderer {
 	readonly webcamBlur = new WebcamExportBlur();
@@ -261,6 +261,7 @@ export class FrameRenderer {
 
 	cancelPendingMedia(): void {
 		this.mediaAbortController.abort();
+		this.webcamBlur.dispose();
 		return cancelPendingMediaOperation(this.context);
 	}
 
@@ -317,7 +318,6 @@ export class FrameRenderer {
 	}
 
 	destroy(): void {
-		this.webcamBlur.dispose();
 		this.backgroundBlurCanvas = undefined;
 		return destroyOperation(this.context);
 	}

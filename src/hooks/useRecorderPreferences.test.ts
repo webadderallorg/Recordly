@@ -137,3 +137,28 @@ it("preserves explicit false/default-device edits even when state values have no
 		[{ webcamDeviceId: undefined }],
 	]);
 });
+
+it("refreshes the retained HUD from the editor before the next recording", async () => {
+	const hud = hooks.render(useRecorderPreferences);
+	preferences(stored);
+	await flush();
+	Object.assign(window.electronAPI, {
+		getRecordingPreferences: async () => ({
+			...stored,
+			webcamBackgroundBlur: { enabled: true, amount: 50 },
+		}),
+	});
+	expect(await hud.refreshWebcamBackgroundBlur()).toEqual({ enabled: true, amount: 20 });
+	expect(hooks.render(useRecorderPreferences).webcamBackgroundBlur).toEqual({
+		enabled: true,
+		amount: 20,
+	});
+});
+it("keeps a manual HUD change made while the refresh is pending", async () => {
+	const hud = hooks.render(useRecorderPreferences);
+	const pending = hud.refreshWebcamBackgroundBlur();
+	const blur = { enabled: true, amount: 14 };
+	hud.persistWebcamBackgroundBlur(blur);
+	preferences(stored);
+	await expect(pending).resolves.toEqual(blur);
+});

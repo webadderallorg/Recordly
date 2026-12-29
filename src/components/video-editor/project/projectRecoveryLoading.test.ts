@@ -348,3 +348,31 @@ it("leaves renderer state and active transcription untouched when the native ses
 	expect(applySessionPresentation).not.toHaveBeenCalled();
 	expect(beforeRestore).not.toHaveBeenCalled();
 });
+
+it("starts imported webcam footage with blur off in the editor and session", async () => {
+	const setCurrentRecordingSession = vi.fn();
+	vi.stubGlobal("window", {
+		electronAPI: {
+			openVideoFilePicker: async () => ({ success: true, path: "/import.mp4" }),
+			setCurrentRecordingSession,
+		},
+	});
+	const webcam = { backgroundBlur: { enabled: true, amount: 16 } };
+	const setWebcam = vi.fn();
+	const lifecycle = useProjectLifecycle({
+		project: {},
+		appearance: { webcam, setWebcam },
+		currentPersistedEditorState: {},
+		currentSourcePath: "/base.mp4",
+		t: vi.fn(),
+	} as unknown as Parameters<typeof useProjectLifecycle>[0]);
+	await lifecycle.handleUploadWebcam();
+	expect(setWebcam.mock.calls[0][0](webcam)).toMatchObject({
+		sourcePath: "/import.mp4",
+		backgroundBlur: { enabled: false, amount: 12 },
+	});
+	expect(setCurrentRecordingSession.mock.calls[0][0]).toMatchObject({
+		webcamPath: "/import.mp4",
+		webcamBackgroundBlur: { enabled: false, amount: 12 },
+	});
+});

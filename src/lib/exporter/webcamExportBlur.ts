@@ -1,7 +1,20 @@
-import { WebcamBackgroundBlurEngine } from "@/lib/webcamBackgroundBlurEngine";
 import type { WebcamBackgroundBlurSettings } from "@/lib/webcamBackgroundBlur";
+import { WebcamBackgroundBlurEngine } from "@/lib/webcamBackgroundBlurEngine";
+
+/** ForwardFrameSource preserves the selected frame timestamp in microseconds,
+ * even when several output samples select the same frame. */
+export function webcamBlurFrameKey(
+	decoded: VideoFrame | null,
+	video: HTMLVideoElement | null,
+	target: number,
+): string {
+	if (decoded && Number.isFinite(decoded.timestamp)) return `decoded:${decoded.timestamp}`;
+	const seconds = video && Number.isFinite(video.currentTime) ? video.currentTime : target;
+	return `media:${seconds.toFixed(6)}`;
+}
 
 export class WebcamExportBlur {
+	private disposed = false;
 	private readonly engine = new WebcamBackgroundBlurEngine();
 	private failed = false;
 	private staging?: HTMLCanvasElement;
@@ -9,10 +22,11 @@ export class WebcamExportBlur {
 		source: T,
 		width: number,
 		height: number,
-		time: number,
+		frameKey: string,
 		blur: WebcamBackgroundBlurSettings,
 		onWarning?: () => void,
 	): Promise<T | HTMLCanvasElement> {
+		if (this.disposed) throw new DOMException("Export cancelled", "AbortError");
 		if (this.failed || !blur.enabled) return source;
 		try {
 			let input: HTMLVideoElement | HTMLCanvasElement;
@@ -33,17 +47,20 @@ export class WebcamExportBlur {
 			}
 			const processed = await this.engine.processFrame(input, {
 				amount: blur.amount,
-				frameKey: `export:${time.toFixed(6)}`,
+				frameKey,
 			});
-			if (processed) return processed;
+			if (processed && !this.disposed) return processed;
 		} catch (error) {
 			console.warn("Webcam background blur unavailable", error);
 		}
+		if (this.disposed) throw new DOMException("Export cancelled", "AbortError");
 		this.failed = true;
 		onWarning?.();
 		return source;
 	}
 	dispose() {
+		if (this.disposed) return;
+		this.disposed = true;
 		this.engine.dispose();
 		this.staging = undefined;
 	}

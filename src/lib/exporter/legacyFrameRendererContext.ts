@@ -226,6 +226,7 @@ export interface LegacyFrameRendererContext {
 	webcamVideoElement: HTMLVideoElement | null;
 	webcamSeekPromise: Promise<void> | null;
 	webcamFrameCacheCanvas: HTMLCanvasElement | null;
+	webcamFrameCacheKey?: string;
 	webcamFrameCacheCtx: CanvasRenderingContext2D | null;
 	lastSyncedWebcamTime: number | null;
 	cleanupWebcamSource: (() => void) | null;

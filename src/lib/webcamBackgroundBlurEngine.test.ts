@@ -108,3 +108,20 @@ describe("WebcamBackgroundBlurEngine", () => {
 		expect(loader).toHaveBeenCalledTimes(2);
 	});
 });
+
+it("releases active and queued callers when disposed during inference", async () => {
+	const pending = Promise.withResolvers<unknown[]>();
+	const runtime = createRuntime();
+	runtime.segmenter.segmentPeople = vi.fn(() => pending.promise);
+	const engine = new WebcamBackgroundBlurEngine({ loader: async () => runtime });
+	const calls = [1, 2].map((frameKey) =>
+		engine.processFrame({} as HTMLVideoElement, { amount: 10, frameKey }),
+	);
+	await vi.waitFor(() => expect(runtime.segmenter.segmentPeople).toHaveBeenCalledOnce());
+	engine.dispose();
+	await expect(Promise.all(calls)).resolves.toEqual([null, null]);
+	pending.resolve([]);
+	await Promise.resolve();
+	expect(runtime.drawBokehEffect).not.toHaveBeenCalled();
+	expect(runtime.segmenter.dispose).toHaveBeenCalledOnce();
+});

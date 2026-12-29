@@ -1,8 +1,3 @@
-import {
-	DEFAULT_WEBCAM_BACKGROUND_BLUR,
-	normalizeWebcamBackgroundBlurSettings,
-	type WebcamBackgroundBlurSettings,
-} from "@/lib/webcamBackgroundBlur";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
@@ -13,6 +8,11 @@ import {
 	hasRequiredRecordingPermissions,
 	requestMissingRecordingPermissions,
 } from "@/lib/recordingPermissions";
+import {
+	DEFAULT_WEBCAM_BACKGROUND_BLUR,
+	normalizeWebcamBackgroundBlurSettings,
+	type WebcamBackgroundBlurSettings,
+} from "@/lib/webcamBackgroundBlur";
 import { hasCompletedOnboarding } from "@/shared/onboarding";
 import {
 	type BrowserMicrophoneProfile,
@@ -33,6 +33,7 @@ export function useRecorderPreferences() {
 	const [webcamBackgroundBlur, setWebcamBackgroundBlur] = useState<WebcamBackgroundBlurSettings>(
 		DEFAULT_WEBCAM_BACKGROUND_BLUR,
 	);
+	const latestBlur = useRef(webcamBackgroundBlur);
 	const [webcamDeviceId, setWebcamDeviceId] = useState<string | undefined>(undefined);
 
 	const [countdownDelay, setCountdownDelayState] = useState(3);
@@ -139,10 +140,12 @@ export function useRecorderPreferences() {
 				if (!edited.current.systemAudioEnabled)
 					setSystemAudioEnabled(result.systemAudioEnabled);
 				if (!edited.current.webcamEnabled) setWebcamEnabled(result.webcamEnabled);
-				if (!edited.current.webcamBackgroundBlur)
-					setWebcamBackgroundBlur(
-						normalizeWebcamBackgroundBlurSettings(result.webcamBackgroundBlur),
+				if (!edited.current.webcamBackgroundBlur) {
+					latestBlur.current = normalizeWebcamBackgroundBlurSettings(
+						result.webcamBackgroundBlur,
 					);
+					setWebcamBackgroundBlur(latestBlur.current);
+				}
 				if (!edited.current.webcamDeviceId && result.webcamDeviceId) {
 					setWebcamDeviceId(result.webcamDeviceId);
 				}
@@ -181,9 +184,28 @@ export function useRecorderPreferences() {
 		void window.electronAPI.setRecordingPreferences({ webcamEnabled: enabled });
 	}, []);
 
+	// The HUD can outlive the editor. Read its last saved change for each take,
+	// without overwriting a newer manual choice made during the IPC call.
+	const refreshWebcamBackgroundBlur = useCallback(async () => {
+		const previous = latestBlur.current;
+		edited.current.webcamBackgroundBlur = true;
+		try {
+			const result = await window.electronAPI.getRecordingPreferences();
+			if (result.success && latestBlur.current === previous) {
+				latestBlur.current = normalizeWebcamBackgroundBlurSettings(
+					result.webcamBackgroundBlur,
+				);
+				setWebcamBackgroundBlur(latestBlur.current);
+			}
+		} catch (error) {
+			console.warn("Could not refresh webcam blur preferences", error);
+		}
+		return latestBlur.current;
+	}, []);
 	const persistWebcamBackgroundBlur = useCallback((settings: WebcamBackgroundBlurSettings) => {
 		edited.current.webcamBackgroundBlur = true;
 		const value = normalizeWebcamBackgroundBlurSettings(settings);
+		latestBlur.current = value;
 		setWebcamBackgroundBlur(value);
 		void window.electronAPI.setRecordingPreferences({ webcamBackgroundBlur: value });
 	}, []);
@@ -210,6 +232,7 @@ export function useRecorderPreferences() {
 		persistSystemAudioEnabled,
 		persistWebcamEnabled,
 		webcamBackgroundBlur,
+		refreshWebcamBackgroundBlur,
 		persistWebcamBackgroundBlur,
 		persistWebcamDeviceId,
 	};

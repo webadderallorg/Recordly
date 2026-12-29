@@ -1,8 +1,3 @@
-import { Slider } from "@/components/ui/slider";
-import { Switch } from "@/components/ui/switch";
-import { WebcamBackgroundBlurPreview } from "@/components/webcam/WebcamBackgroundBlurPreview";
-import { useWebcamBackgroundBlurStatus } from "@/hooks/useWebcamBackgroundBlurStatus";
-import type { WebcamBackgroundBlurSettings } from "@/lib/webcamBackgroundBlur";
 import type { ReactElement } from "react";
 import {
 	Eye,
@@ -10,7 +5,12 @@ import {
 	VideoCamera as Video,
 	VideoCameraSlash as VideoOff,
 } from "@/components/ui/icons";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { WebcamBackgroundBlurPreview } from "@/components/webcam/WebcamBackgroundBlurPreview";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
+import { useWebcamBackgroundBlurStatus } from "@/hooks/useWebcamBackgroundBlurStatus";
+import type { WebcamBackgroundBlurSettings } from "@/lib/webcamBackgroundBlur";
 import type { WebcamShape } from "../../video-editor/types";
 import { getWebcamClipPath } from "../../video-editor/webcamOverlay";
 import { WebcamUnavailable } from "../WebcamUnavailable";
@@ -139,6 +139,7 @@ export function WebcamPopover({
 									<span>{backgroundBlur.amount}</span>
 								</div>
 								<Slider
+									aria-label={t("recording.backgroundBlurStrength")}
 									min={1}
 									max={20}
 									step={1}

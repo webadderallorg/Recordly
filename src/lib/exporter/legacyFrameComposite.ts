@@ -16,6 +16,7 @@ import {
 import { drawBlurredBackground } from "./backgroundBlur";
 import type { LegacyFrameRendererContext } from "./legacyFrameRendererContext";
 import { configureHighQuality2DContext } from "./legacyFrameRendererContext";
+import { webcamBlurFrameKey } from "./webcamExportBlur";
 
 export async function compositeWithShadows(
 	context: Pick<
@@ -102,6 +103,7 @@ export async function drawWebcamOverlay(
 		| "currentVideoTime"
 		| "webcamMotionBlur"
 		| "webcamFrameCacheCanvas"
+		| "webcamFrameCacheKey"
 		| "lastSyncedWebcamTime"
 		| "webcamFrameCacheCtx"
 		| "animationState"
@@ -195,6 +197,11 @@ export async function drawWebcamOverlay(
 			context.webcamFrameCacheCanvas!.width,
 			context.webcamFrameCacheCanvas!.height,
 		);
+		context.webcamFrameCacheKey = webcamBlurFrameKey(
+			webcamDecodedFrame,
+			webcamVideo,
+			expectedWebcamTargetTime,
+		);
 		context.webcamFrameCacheCtx?.drawImage(
 			webcamDecodedFrame ?? webcamVideo!,
 			0,
@@ -221,7 +228,8 @@ export async function drawWebcamOverlay(
 					: "videoHeight" in raw
 						? raw.videoHeight
 						: raw.height,
-				expectedWebcamTargetTime,
+				context.webcamFrameCacheKey ??
+					webcamBlurFrameKey(webcamDecodedFrame, webcamVideo, expectedWebcamTargetTime),
 				webcam.backgroundBlur,
 				context.config.onWebcamBackgroundBlurWarning,
 			)

@@ -99,6 +99,7 @@ export class WebcamBackgroundBlurEngine {
 	private queue: Promise<void> = Promise.resolve();
 	private generation = 0;
 	private disposed = false;
+	private readonly pendingFrames = new Set<() => void>();
 	private lastFrameKey: string | number | undefined;
 	private lastAmount: number | undefined;
 	private snapshot: WebcamBackgroundBlurSnapshot = { status: "idle", error: null };
@@ -137,7 +138,8 @@ export class WebcamBackgroundBlurEngine {
 				return runtime;
 			})
 			.catch((error) => {
-				this.setSnapshot({ status: "error", error: getErrorMessage(error) });
+				if (!this.disposed)
+					this.setSnapshot({ status: "error", error: getErrorMessage(error) });
 				throw error;
 			})
 			.finally(() => {
@@ -174,7 +176,7 @@ export class WebcamBackgroundBlurEngine {
 		}
 
 		const requestGeneration = this.generation;
-		return this.enqueue(async () => {
+		const work = this.enqueue(async () => {
 			if (requestGeneration !== this.generation || this.disposed) return null;
 			if (
 				options.frameKey !== undefined &&
@@ -207,9 +209,17 @@ export class WebcamBackgroundBlurEngine {
 				this.lastAmount = normalized.amount;
 				return this.outputCanvas;
 			} catch (error) {
-				this.setSnapshot({ status: "error", error: getErrorMessage(error) });
+				if (requestGeneration === this.generation && !this.disposed)
+					this.setSnapshot({ status: "error", error: getErrorMessage(error) });
 				return null;
 			}
+		});
+		// Native model work may not be interruptible. Release active and queued
+		// consumers at disposal without letting stale completions update the canvas.
+		return new Promise<HTMLCanvasElement | null>((resolve, reject) => {
+			const release = () => resolve(null);
+			this.pendingFrames.add(release);
+			void work.then(resolve, reject).finally(() => this.pendingFrames.delete(release));
 		});
 	}
 
@@ -229,6 +239,8 @@ export class WebcamBackgroundBlurEngine {
 
 	dispose(): void {
 		this.disposed = true;
+		for (const release of this.pendingFrames) release();
+		this.pendingFrames.clear();
 		this.invalidate();
 		this.runtime?.segmenter.dispose();
 		this.runtime = null;

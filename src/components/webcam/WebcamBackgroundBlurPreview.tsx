@@ -188,6 +188,7 @@ export function startBlurPreview(
 	video.addEventListener("seeking", hideOldFrame);
 	video.addEventListener("loadeddata", processResetFrame);
 	video.addEventListener("seeked", processResetFrame);
+	video.addEventListener("pause", processResetFrame);
 	video.addEventListener("timeupdate", processEventFrame);
 	processResetFrame();
 	scheduleNextFrame();
@@ -198,6 +199,7 @@ export function startBlurPreview(
 		video.removeEventListener("seeking", hideOldFrame);
 		video.removeEventListener("loadeddata", processResetFrame);
 		video.removeEventListener("seeked", processResetFrame);
+		video.removeEventListener("pause", processResetFrame);
 		video.removeEventListener("timeupdate", processEventFrame);
 		if (videoFrameHandle !== null) video.cancelVideoFrameCallback?.(videoFrameHandle);
 		if (animationFrameHandle !== null) cancelAnimationFrame(animationFrameHandle);

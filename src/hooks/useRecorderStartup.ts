@@ -48,7 +48,6 @@ export function useRecorderStartup(context: RecorderContext) {
 		const operation = beginAppOperation("recording.start");
 		const startGeneration = recordingStartGeneration.current + 1;
 		recordingStartGeneration.current = startGeneration;
-		context.recordingWebcamBlur.current = context.webcamBackgroundBlur;
 		const startWasCancelled = () => recordingStartGeneration.current !== startGeneration;
 		let startupFailed = false;
 		const startupWasAborted = () => startupFailed || startWasCancelled();
@@ -102,6 +101,9 @@ export function useRecorderStartup(context: RecorderContext) {
 			}
 			sessionReservationToken = reservation.token;
 			if (startWasCancelled()) return;
+			const blur = await context.refreshWebcamBackgroundBlur();
+			if (startWasCancelled()) return;
+			context.recordingWebcamBlur.current = blur;
 			operation.step("prepare-source");
 			const preparedStart = await prepareRecordingStart();
 			if (!preparedStart || startWasCancelled()) {

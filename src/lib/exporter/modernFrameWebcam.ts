@@ -15,7 +15,7 @@ import { drawSquircleOnGraphics } from "@/lib/geometry/squircle";
 import type { FrameRenderContext } from "./modernFrameRenderer";
 import type { MutableVideoTextureSource, WebcamLayoutCache } from "./modernFrameTypes";
 import { applyCoverLayoutToSprite, areNearlyEqual } from "./modernFrameUtils";
-import { WebcamExportBlur } from "./webcamExportBlur";
+import { WebcamExportBlur, webcamBlurFrameKey } from "./webcamExportBlur";
 
 /** Owns webcam resources for one export renderer. */
 export class FrameWebcam {
@@ -194,10 +194,27 @@ export class FrameWebcam {
 			(!activeWebcamVideoElement ||
 				(activeWebcamVideoElement.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
 					!activeWebcamVideoElement.seeking));
+		// Segment the whole frame, then let the existing cache apply the crop.
+		const live =
+			canUseLiveSource && webcamSource && webcam.backgroundBlur?.enabled
+				? await this.webcamBlur.process(
+						webcamSource,
+						liveSourceDimensions.width,
+						liveSourceDimensions.height,
+						webcamBlurFrameKey(
+							this.context.webcamMedia.webcamDecodedFrame,
+							activeWebcamVideoElement,
+							expectedWebcamTargetTime,
+						),
+						webcam.backgroundBlur,
+						this.context.config.onWebcamBackgroundBlurWarning,
+					)
+				: webcamSource;
+		const processed = live && live !== webcamSource && "width" in live ? live : null;
 		const renderableWebcamSource = this.context.webcamFrames.resolveRenderableWebcamSource(
-			webcamSource,
-			liveSourceDimensions.width,
-			liveSourceDimensions.height,
+			live,
+			processed?.width ?? liveSourceDimensions.width,
+			processed?.height ?? liveSourceDimensions.height,
 			canUseLiveSource,
 		);
 
@@ -208,24 +225,8 @@ export class FrameWebcam {
 			return;
 		}
 
-		const { source, width, height } = renderableWebcamSource;
-		const processed = webcam.backgroundBlur?.enabled
-			? await this.webcamBlur.process(
-					source,
-					width,
-					height,
-					expectedWebcamTargetTime,
-					webcam.backgroundBlur,
-					this.context.config.onWebcamBackgroundBlurWarning,
-				)
-			: source;
-		const processedCanvas =
-			processed !== source && "width" in processed && "height" in processed
-				? processed
-				: null;
-		const sourceWidth = processedCanvas ? Number(processedCanvas.width) : width;
-		const sourceHeight = processedCanvas ? Number(processedCanvas.height) : height;
-		this.ensureWebcamSprite(processed, sourceWidth, sourceHeight);
+		const { source, width: sourceWidth, height: sourceHeight } = renderableWebcamSource;
+		this.ensureWebcamSprite(source, sourceWidth, sourceHeight);
 		if (!this.webcamSprite) {
 			this.context.scene.webcamRootContainer.visible = false;
 			return;
@@ -304,7 +305,7 @@ export class FrameWebcam {
 			timeMs: frameTimeMs,
 			playing: true,
 			amount: this.context.config.zoomMotionBlur ?? 0,
-			source: processed,
+			source,
 			sourceWidth,
 			sourceHeight,
 			mirror: webcam.mirror,

@@ -54,12 +54,18 @@ it("redraws paused seeks after in-flight segmentation and refreshes immediately 
 		await vi.waitFor(() => expect(ctx.drawImage).toHaveBeenCalledOnce());
 		expect(process).toHaveBeenCalledTimes(2);
 		expect(process).toHaveBeenLastCalledWith(video, { frameKey: "test:75", amount: 12 });
-		engine.retry();
+		const invalidate = vi.spyOn(engine, "invalidate");
+		video.currentTime = 5.02;
+		video.dispatchEvent(new Event("pause"));
+		expect(invalidate).toHaveBeenCalledOnce();
+		invalidate.mockRestore();
 		await vi.waitFor(() => expect(ctx.drawImage).toHaveBeenCalledTimes(2));
+		engine.retry();
+		await vi.waitFor(() => expect(ctx.drawImage).toHaveBeenCalledTimes(3));
 		expect(publish).toHaveBeenLastCalledWith(canvas);
 		stop();
 		engine.retry();
-		expect(process).toHaveBeenCalledTimes(3);
+		expect(process).toHaveBeenCalledTimes(4);
 	} finally {
 		stop();
 		process.mockRestore();
