@@ -690,3 +690,44 @@ describe("local exports without a Plus subscription", () => {
 		}
 	});
 });
+
+describe("webcam background blur fallback", () => {
+	it.each([
+		"modern",
+		"compatibility",
+	])("withholds unblurred cloud output on the %s path", async (route) => {
+		const { value, input } = context("share");
+		const modern = route === "modern";
+		const run = modern ? mocks.modernExport : mocks.legacyExport;
+		const construct = modern ? mocks.modernConstruct : mocks.legacyConstruct;
+		run.mockImplementationOnce(async () => {
+			construct.mock.calls[0][0].onWebcamBackgroundBlurWarning?.();
+			return { success: true, blob: new Blob(["unblurred"]) };
+		});
+		await expect(runMp4Export(value)).resolves.toEqual({ exit: false });
+		expect(input.exportSession.setExportError).toHaveBeenCalledWith(
+			expect.stringContaining("Background blur is unavailable."),
+		);
+		expect(mocks.streamBlob).not.toHaveBeenCalled();
+		expect(mocks.saveBlob).not.toHaveBeenCalled();
+		expect(toast.warning).not.toHaveBeenCalled();
+	});
+	it("keeps the local fallback and warns only once across recovery", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			mocks.modernConstruct.mock.calls[0][0].onWebcamBackgroundBlurWarning();
+			return {
+				success: false,
+				error: "WebGL texture upload failed",
+				failureStage: "renderer",
+			};
+		});
+		mocks.legacyExport.mockImplementationOnce(async () => {
+			mocks.legacyConstruct.mock.calls[0][0].onWebcamBackgroundBlurWarning();
+			return { success: true, blob: new Blob(["local"]) };
+		});
+		await runMp4Export(value);
+		expect(mocks.saveBlob).toHaveBeenCalledOnce();
+		expect(toast.warning).toHaveBeenCalledOnce();
+	});
+});

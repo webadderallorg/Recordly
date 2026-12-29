@@ -54,8 +54,10 @@ export class WebcamExportBlur {
 			console.warn("Webcam background blur unavailable", error);
 		}
 		if (this.disposed) throw new DOMException("Export cancelled", "AbortError");
-		this.failed = true;
+		// External destinations can reject the raw fallback. Only remember it once
+		// the caller has allowed this renderer to use the unprocessed source.
 		onWarning?.();
+		this.failed = true;
 		return source;
 	}
 	dispose() {

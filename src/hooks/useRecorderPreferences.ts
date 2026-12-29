@@ -34,6 +34,8 @@ export function useRecorderPreferences() {
 		DEFAULT_WEBCAM_BACKGROUND_BLUR,
 	);
 	const latestBlur = useRef(webcamBackgroundBlur);
+	// Initial hydration is a fallback until a manual edit or a successful refresh.
+	const blurRevision = useRef(0);
 	const hasUnsavedBlur = useRef(false);
 	const [webcamDeviceId, setWebcamDeviceId] = useState<string | undefined>(undefined);
 
@@ -53,7 +55,6 @@ export function useRecorderPreferences() {
 		microphoneDeviceId: false,
 		systemAudioEnabled: false,
 		webcamEnabled: false,
-		webcamBackgroundBlur: false,
 		webcamDeviceId: false,
 		countdownDelay: false,
 	});
@@ -141,7 +142,7 @@ export function useRecorderPreferences() {
 				if (!edited.current.systemAudioEnabled)
 					setSystemAudioEnabled(result.systemAudioEnabled);
 				if (!edited.current.webcamEnabled) setWebcamEnabled(result.webcamEnabled);
-				if (!edited.current.webcamBackgroundBlur) {
+				if (blurRevision.current === 0) {
 					latestBlur.current = normalizeWebcamBackgroundBlurSettings(
 						result.webcamBackgroundBlur,
 					);
@@ -189,11 +190,11 @@ export function useRecorderPreferences() {
 	// without overwriting a newer manual choice made during the IPC call.
 	const refreshWebcamBackgroundBlur = useCallback(async () => {
 		if (hasUnsavedBlur.current) return latestBlur.current;
-		const previous = latestBlur.current;
-		edited.current.webcamBackgroundBlur = true;
+		const revision = blurRevision.current;
 		try {
 			const result = await window.electronAPI.getRecordingPreferences();
-			if (result.success && latestBlur.current === previous) {
+			if (result.success && blurRevision.current === revision) {
+				blurRevision.current += 1;
 				latestBlur.current = normalizeWebcamBackgroundBlurSettings(
 					result.webcamBackgroundBlur,
 				);
@@ -206,7 +207,7 @@ export function useRecorderPreferences() {
 	}, []);
 	const persistWebcamBackgroundBlur = useCallback(
 		async (settings: WebcamBackgroundBlurSettings, phase: "preview" | "commit" = "commit") => {
-			edited.current.webcamBackgroundBlur = true;
+			blurRevision.current += 1;
 			const value = normalizeWebcamBackgroundBlurSettings(settings);
 			latestBlur.current = value;
 			setWebcamBackgroundBlur(value);

@@ -129,6 +129,9 @@ export async function renderAgentPreview(
 	video.crossOrigin = "anonymous";
 	const abort = new AbortController();
 	let renderer: FrameRenderer | undefined;
+	const blurFailure = new Error(
+		"Preview withheld because webcam background blur is unavailable.",
+	);
 	const timeout = setTimeout(() => {
 		abort.abort();
 		renderer?.cancelPendingMedia();
@@ -145,6 +148,9 @@ export async function renderAgentPreview(
 		if (!stillCurrent()) return { error: "Editor changed during preview." };
 		renderer = new FrameRenderer({
 			...scene,
+			onWebcamBackgroundBlurWarning: () => {
+				throw blurFailure;
+			},
 			timelineEffects: true,
 			width,
 			height,
@@ -221,7 +227,8 @@ export async function renderAgentPreview(
 				needsReview: findings.length > 0,
 			}),
 		};
-	} catch {
+	} catch (error) {
+		if (error === blurFailure) return { error: blurFailure.message };
 		return {
 			error: abort.signal.aborted
 				? "Preview timed out. Request fewer frames."

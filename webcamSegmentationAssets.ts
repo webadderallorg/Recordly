@@ -1,6 +1,6 @@
 import fs from "node:fs";
-import path from "node:path";
 import { createRequire } from "node:module";
+import path from "node:path";
 import type { Plugin } from "vite";
 
 export const WEBCAM_SEGMENTATION_ASSET_PATH = "webcam-segmentation";
@@ -61,7 +61,13 @@ export function webcamSegmentationAssetsPlugin(): Plugin {
 
 				response.statusCode = 200;
 				response.setHeader("Content-Type", contentTypeForAsset(fileName));
-				fs.createReadStream(path.join(packageDirectory, fileName)).pipe(response);
+				const asset = fs.createReadStream(path.join(packageDirectory, fileName));
+				asset.once("error", (error) => {
+					if (response.headersSent) response.destroy(error);
+					else next(error);
+				});
+				response.once("close", () => asset.destroy());
+				asset.pipe(response);
 			});
 		},
 		generateBundle() {

@@ -95,6 +95,7 @@ export class WebcamBackgroundBlurEngine {
 	private readonly listeners = new Set<() => void>();
 	private runtime: WebcamBlurRuntime | null = null;
 	private loadPromise: Promise<WebcamBlurRuntime> | null = null;
+	private videoFrame: HTMLCanvasElement | null = null;
 	private outputCanvas: HTMLCanvasElement | null = null;
 	private queue: Promise<void> = Promise.resolve();
 	private generation = 0;
@@ -190,14 +191,30 @@ export class WebcamBackgroundBlurEngine {
 			try {
 				const runtime = await this.ensureRuntime();
 				if (requestGeneration !== this.generation || this.disposed) return null;
-				const segmentations = await runtime.segmenter.segmentPeople(source, {
+				// The video can advance during inference. The queue keeps this buffer
+				// private to one segmentation/composite pair at a time.
+				let frame = source;
+				if (typeof HTMLVideoElement !== "undefined" && source instanceof HTMLVideoElement) {
+					const { videoWidth, videoHeight } = source;
+					if (!videoWidth || !videoHeight || source.readyState < source.HAVE_CURRENT_DATA)
+						return null;
+					this.videoFrame ??= this.canvasFactory();
+					const buffer = this.videoFrame;
+					if (buffer.width !== videoWidth) buffer.width = videoWidth;
+					if (buffer.height !== videoHeight) buffer.height = videoHeight;
+					const context = buffer.getContext("2d");
+					if (!context) throw new Error("Webcam frame canvas unavailable");
+					context.drawImage(source, 0, 0);
+					frame = buffer;
+				}
+				const segmentations = await runtime.segmenter.segmentPeople(frame, {
 					flipHorizontal: false,
 				});
 				if (requestGeneration !== this.generation || this.disposed) return null;
 				this.outputCanvas ??= this.canvasFactory();
 				await runtime.drawBokehEffect(
 					this.outputCanvas,
-					source,
+					frame,
 					segmentations,
 					FOREGROUND_THRESHOLD,
 					normalized.amount,

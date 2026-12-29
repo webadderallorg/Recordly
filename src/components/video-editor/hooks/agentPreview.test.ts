@@ -3,12 +3,16 @@ import { buildInteractionZoomSuggestions } from "../timeline/zoomSuggestionUtils
 import { renderAgentPreview } from "./agentPreview";
 import { reviewBounds, reviewTimeline } from "./agentPreviewReview";
 
+const construct = vi.fn();
 const render = vi.fn(),
 	destroy = vi.fn(),
 	close = vi.fn();
 vi.mock("@/lib/assetPath", () => ({ getRenderableVideoUrl: async () => "blob:demo" }));
 vi.mock("@/lib/exporter/modernFrameRenderer", () => ({
 	FrameRenderer: class {
+		constructor(config: unknown) {
+			construct(config);
+		}
 		initialize = vi.fn();
 		renderFrame = render;
 		getCanvas = () => ({});
@@ -182,4 +186,20 @@ it("accepts reserved boundaries and detects overlaps with earlier long zooms", (
 	expect(check()).toContainEqual(
 		expect.objectContaining({ id: "c", previous: "manual", issue: "overlapping_zooms" }),
 	);
+});
+
+it("withholds the full preview when a later webcam frame cannot be blurred", async () => {
+	const { input, ctx } = setup();
+	render.mockResolvedValueOnce(undefined).mockImplementationOnce(() => {
+		construct.mock.calls[0][0].onWebcamBackgroundBlurWarning?.();
+	});
+	const result = await renderAgentPreview(
+		input,
+		{ kind: "preview", revision: "r", mode: "frames", timesMs: [300, 500] },
+		() => true,
+	);
+	expect(result).toEqual({ error: expect.stringContaining("background blur") });
+	expect(ctx.drawImage).toHaveBeenCalledOnce();
+	expect(close).toHaveBeenCalledTimes(2);
+	expect(destroy).toHaveBeenCalledOnce();
 });

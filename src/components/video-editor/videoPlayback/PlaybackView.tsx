@@ -313,8 +313,9 @@ export function PlaybackView(input: PlaybackViewInput) {
 										>
 											<WebcamBackgroundBlurPreview
 												backgroundBlur={
-													webcam?.backgroundBlur ??
-													DEFAULT_WEBCAM_BACKGROUND_BLUR
+													webcam.enabled && webcam.backgroundBlur
+														? webcam.backgroundBlur
+														: DEFAULT_WEBCAM_BACKGROUND_BLUR
 												}
 												sourceKey={`editor:${webcamVideoPath}`}
 												onBlurFrame={handleWebcamBlurFrame}

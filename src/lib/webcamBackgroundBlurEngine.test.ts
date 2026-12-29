@@ -125,3 +125,45 @@ it("releases active and queued callers when disposed during inference", async ()
 	expect(runtime.drawBokehEffect).not.toHaveBeenCalled();
 	expect(runtime.segmenter.dispose).toHaveBeenCalledOnce();
 });
+
+it("composites the segmented video frame even if playback advances during inference", async () => {
+	class Video {
+		videoWidth = 640;
+		videoHeight = 360;
+		HAVE_CURRENT_DATA = 2;
+		readyState = 2;
+		currentTime = 1;
+	}
+	vi.stubGlobal("HTMLVideoElement", Video);
+	try {
+		const video = new Video();
+		const runtime = createRuntime();
+		const pending = Promise.withResolvers<unknown[]>();
+		runtime.segmenter.segmentPeople = vi.fn(() => pending.promise);
+		const engine = new WebcamBackgroundBlurEngine({
+			loader: async () => runtime,
+			canvasFactory: () => {
+				const canvas = {
+					currentTime: 0,
+					getContext: () => ({
+						drawImage: (source: Video) => {
+							canvas.currentTime = source.currentTime;
+						},
+					}),
+				};
+				return canvas as unknown as HTMLCanvasElement;
+			},
+		});
+		const result = engine.processFrame(video as unknown as HTMLVideoElement, { amount: 12 });
+		await vi.waitFor(() => expect(runtime.segmenter.segmentPeople).toHaveBeenCalledOnce());
+		video.currentTime = 2;
+		pending.resolve([]);
+		const output = await result;
+		const frame = vi.mocked(runtime.segmenter.segmentPeople).mock.calls[0][0];
+		expect(frame).toMatchObject({ width: 640, height: 360, currentTime: 1 });
+		expect(vi.mocked(runtime.drawBokehEffect).mock.calls[0][1]).toBe(frame);
+		expect(output).not.toBe(frame);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});

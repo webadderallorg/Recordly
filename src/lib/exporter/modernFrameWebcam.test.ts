@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_WEBCAM_OVERLAY } from "../../components/video-editor/types";
+import { WebcamBackgroundBlurEngine } from "../webcamBackgroundBlurEngine";
+import { WebcamExportBlur } from "./webcamExportBlur";
 
 const {
 	cancelForwardFrameSourceMock,
@@ -572,6 +574,32 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 				layout: expect.objectContaining({ width: 324, height: 324 }),
 			}),
 		);
+	});
+	it("does not cache an unblurred fallback when a destination rejects it", async () => {
+		const process = vi
+			.spyOn(WebcamBackgroundBlurEngine.prototype, "processFrame")
+			.mockResolvedValue(null);
+		const blur = new WebcamExportBlur();
+		try {
+			const reject = () => {
+				throw new Error("Blur required");
+			};
+			for (const frame of ["first", "second"]) {
+				await expect(
+					blur.process(
+						document.createElement("canvas"),
+						320,
+						180,
+						frame,
+						{ enabled: true, amount: 12 },
+						reject,
+					),
+				).rejects.toThrow("Blur required");
+			}
+		} finally {
+			process.mockRestore();
+			blur.dispose();
+		}
 	});
 	it("composites processed webcam pixels and keeps a resizing blur texture dynamic", async () => {
 		const renderer = createRenderer();

@@ -154,6 +154,25 @@ it("refreshes the retained HUD from the editor before the next recording", async
 		amount: 20,
 	});
 });
+
+it.each([
+	false,
+	true,
+])("uses initial blur during an overlapping refresh (success=%s)", async (success) => {
+	const hud = hooks.render(useRecorderPreferences);
+	const refresh = Promise.withResolvers<unknown>();
+	Object.assign(window.electronAPI, { getRecordingPreferences: () => refresh.promise });
+	const pending = hud.refreshWebcamBackgroundBlur();
+	const initial = { enabled: true, amount: 14 };
+	const newer = { enabled: true, amount: 18 };
+	preferences({ ...stored, webcamBackgroundBlur: initial });
+	await flush();
+	refresh.resolve({ ...stored, success, webcamBackgroundBlur: newer });
+	const expected = success ? newer : initial;
+	await expect(pending).resolves.toEqual(expected);
+	expect(hooks.render(useRecorderPreferences).webcamBackgroundBlur).toEqual(expected);
+});
+
 it("keeps a manual HUD change made while the refresh is pending", async () => {
 	const hud = hooks.render(useRecorderPreferences);
 	const pending = hud.refreshWebcamBackgroundBlur();
