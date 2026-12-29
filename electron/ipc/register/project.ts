@@ -518,19 +518,22 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 	// The HUD opens the editor before webcam, microphone and mux writes finish.
 	// Match the filename here only as a conservative delay across directory aliases.
 	// Full canonical paths still determine ownership for every deletion.
+	// If the HUD dies it can no longer confirm that its background work finished.
+	// Keep only a null marker until restart, never the interrupted WebContents.
 	const pendingTakes = new Map<
 		string,
 		{
 			owner: Electron.WebContents;
 			ready: Promise<boolean>;
 			finish: (completed: boolean) => void;
-		}
+		} | null
 	>();
 	ipcMain.on("recording-sidecars-pending", (event, file: string, pending: boolean) => {
 		if (!isTrustedRenderer(event) || typeof file !== "string" || typeof pending !== "boolean")
 			return;
 		const key = path.basename(file);
 		const existing = pendingTakes.get(key);
+		if (existing === null) return;
 		if (existing) {
 			if (!pending && existing.owner === event.sender) existing.finish(true);
 			return;
@@ -545,7 +548,8 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 			event.sender.off("destroyed", interrupted);
 			event.sender.off("render-process-gone", interrupted);
 			event.sender.off("did-navigate", interrupted);
-			pendingTakes.delete(key);
+			if (completed) pendingTakes.delete(key);
+			else pendingTakes.set(key, null);
 			complete(completed);
 		};
 		event.sender.once("destroyed", interrupted);
@@ -556,7 +560,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 	handle("resolve-recording-take", async (_, file: string) => {
 		if (typeof file !== "string") return null;
 		const pending = pendingTakes.get(path.basename(file));
-		if (pending && !(await pending.ready)) return null;
+		if (pending === null || (pending && !(await pending.ready))) return null;
 		return resolveRecordingTake(file);
 	});
 	handle("list-recordings", async (_, includeSources?: boolean) => {

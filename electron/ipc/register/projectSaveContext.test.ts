@@ -648,7 +648,7 @@ it.each([
 	"did-navigate",
 	"destroyed",
 ])("releases pending recording checks on %s", async (signal) => {
-	const take = path.resolve("/recordings/recording-1.mp4");
+	const take = path.resolve(`/recordings/recording-${signal}.mp4`);
 	const sender = new EventEmitter();
 	const pending = vi
 		.mocked(ipcMain.on)
@@ -657,5 +657,6 @@ it.each([
 	const waiting = handlers.get("resolve-recording-take")!(event, take);
 	sender.emit(signal);
 	await expect(waiting).resolves.toBeNull();
+	await expect(handlers.get("resolve-recording-take")!(event, take)).resolves.toBeNull();
 	expect(sender.eventNames()).toEqual([]);
 });
