@@ -115,3 +115,16 @@ it("retains the unopposed portions of an untimed system cue", () => {
 		[2000, 3000],
 	]);
 });
+
+it("discards an overlapping untimed microphone copy but keeps later speech from the recovery mix", () => {
+	const result = mergeCaptionSources(
+		[{ id: "mic", startMs: 0, endMs: 1000, text: "Hello" }],
+		[
+			{ id: "copy", startMs: 0, endMs: 1100, text: "Hello" },
+			{ id: "other", startMs: 1200, endMs: 2300, text: "Reply" },
+		],
+		"mix",
+	);
+	expect(result.map((cue) => cue.text)).toEqual(["Hello", "Reply"]);
+	expect(result[0].overlappingSystemSpeech).toBeUndefined();
+});

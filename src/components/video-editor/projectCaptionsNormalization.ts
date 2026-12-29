@@ -68,11 +68,14 @@ export function normalizeProjectCaptions(editor: Partial<ProjectEditorState>) {
 									!validTrack(track?.language) ||
 									seen.has(track.language) ||
 									typeof track.text !== "string" ||
-									!track.text.trim()
+									// A cut may leave a silent original behind an active translation.
+									(!track.text.trim() && track.language !== "original")
 								)
 									return [];
 								seen.add(track.language);
-								const words = normalizeWords(track.words, startMs, endMs);
+								const words = track.text.trim()
+									? normalizeWords(track.words, startMs, endMs)
+									: undefined;
 								return [
 									{
 										language: track.language,
@@ -94,7 +97,10 @@ export function normalizeProjectCaptions(editor: Partial<ProjectEditorState>) {
 						...(words && words.length > 0 ? { words } : {}),
 					};
 				})
-				.filter((cue) => cue.text.length > 0)
+				.filter(
+					(cue) =>
+						cue.text.length > 0 || cue.alternates?.some((track) => track.words?.length),
+				)
 		: [];
 
 	const rawAutoCaptionSettings: Partial<AutoCaptionSettings> =

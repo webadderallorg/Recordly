@@ -5,6 +5,7 @@ import { buildCaptionTextFromWords } from "./parser";
 export function mergeCaptionSources(
 	microphone: CaptionCuePayload[],
 	system: CaptionCuePayload[],
+	secondaryKind: "system" | "mix" = "system",
 ): CaptionCuePayload[] {
 	// Sound-event labels are not competing microphone speech.
 	const micSpeech = microphone.filter((cue) => !/^(?:\s*[[(][^\])]+[\])]\s*)+$/.test(cue.text));
@@ -19,6 +20,9 @@ export function mergeCaptionSources(
 			continue;
 		}
 		if (!cue.words?.length) {
+			// A recovery mix includes the microphone. Without word times we
+			// cannot separate its repeated text from the rest of this cue.
+			if (secondaryKind === "mix") continue;
 			suppressed.push({ startMs: cue.startMs, endMs: cue.endMs });
 			let spans = [{ startMs: cue.startMs, endMs: cue.endMs }];
 			for (const mic of micSpans) {
@@ -49,7 +53,9 @@ export function mergeCaptionSources(
 		};
 		for (const word of cue.words ?? []) {
 			if (overlapsMic(word.startMs, word.endMs)) {
-				suppressed.push({ startMs: word.startMs, endMs: word.endMs });
+				// Only an independent stem proves a second speaker overlapped the mic.
+				if (secondaryKind === "system")
+					suppressed.push({ startMs: word.startMs, endMs: word.endMs });
 				flush();
 			} else run.push(word);
 		}

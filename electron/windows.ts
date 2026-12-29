@@ -43,6 +43,7 @@ import {
 	nativeCaptureProcess,
 } from "./ipc/state";
 import type { CaptureArea } from "./ipc/types";
+import { confirmWindowsDisplayAffinity } from "./ipc/windowsDisplayAffinity";
 import { nativeT } from "./nativeI18n";
 import { startOnboardingIntro } from "./onboardingIntro";
 import { permissionAccessoryWindowOwners } from "./permissionAccessoryWindowOwner";
@@ -233,16 +234,19 @@ function applyHudOverlayCaptureProtectionToWindow(hud: BrowserWindow, enabled: b
 	if (!supportsHudCaptureProtection(process.platform)) return false;
 	try {
 		// Keep the ordinary idle HUD visible, but protect scripts as soon as they appear.
-		const protect =
-			hudOverlayTeleprompterActive ||
-			shouldProtectHudCapture(enabled, hudOverlayRecordingActive, hudCaptureStarting);
-		hud.setContentProtection(protect);
-		// Windows can reject display affinity without throwing. Confirm it before displaying a script.
-		return process.platform !== "win32" || hud.isContentProtected() === protect;
+		hud.setContentProtection(shouldProtectHudWindow(enabled));
+		return true;
 	} catch (error) {
 		console.warn("Failed to apply HUD capture protection:", error);
 		return false;
 	}
+}
+
+function shouldProtectHudWindow(enabled: boolean) {
+	return (
+		hudOverlayTeleprompterActive ||
+		shouldProtectHudCapture(enabled, hudOverlayRecordingActive, hudCaptureStarting)
+	);
 }
 
 export function beginHudCaptureProtection(): void {
@@ -626,20 +630,44 @@ export function getHudOverlayInteractiveBounds() {
 	return hudOverlayInteractiveBounds;
 }
 
+// Keep a token until Windows confirms release. A disabled HUD at initial mount
+// needs no probe, but a failed release must still be retried.
+let windowsTeleprompterRequest: symbol | undefined;
 ipcMain.handle("hud-overlay-set-teleprompter-active", async (event, active: boolean) => {
-	if (getHudOverlayWindow()?.webContents !== event.sender || typeof active !== "boolean")
-		return false;
+	const hud = getHudOverlayWindow();
+	if (!hud || hud.webContents !== event.sender || typeof active !== "boolean") return false;
 	// The requested state can already be false while a native release is pending or failed.
 	const needsNativeUpdate = process.platform === "darwin" && Boolean(nativeCaptureProcess);
-	// On Windows a previous release may have failed. Confirm the effective setting again.
-	const needsWindowsConfirmation = process.platform === "win32";
-	if (!active && !hudOverlayTeleprompterActive && !needsNativeUpdate && !needsWindowsConfirmation)
+	if (
+		!active &&
+		!hudOverlayTeleprompterActive &&
+		!needsNativeUpdate &&
+		!windowsTeleprompterRequest
+	)
 		return true;
 	hudOverlayTeleprompterActive = active;
 	const applied = reassertHudOverlayCaptureProtection();
-	if (needsWindowsConfirmation && !applied) {
-		hudOverlayTeleprompterActive = false;
-		return false;
+	if (process.platform === "win32") {
+		const request = Symbol();
+		windowsTeleprompterRequest = request;
+		const expected = shouldProtectHudWindow(getHudOverlayCaptureProtectionEnabled());
+		const confirmed = applied && (await confirmWindowsDisplayAffinity(hud, expected));
+		if (
+			windowsTeleprompterRequest !== request ||
+			getHudOverlayWindow() !== hud ||
+			hud.webContents !== event.sender
+		)
+			return false;
+		if (
+			!confirmed ||
+			expected !== shouldProtectHudWindow(getHudOverlayCaptureProtectionEnabled())
+		) {
+			hudOverlayTeleprompterActive = false;
+			if (active) reassertHudOverlayCaptureProtection();
+			return false;
+		}
+		if (!active) windowsTeleprompterRequest = undefined;
+		return true;
 	}
 	// ScreenCaptureKit can already be running before the renderer enters recording.
 	// Never let the HUD reveal the script on an unconfirmed live filter update.
@@ -974,6 +1002,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 		screen.removeListener("display-metrics-changed", handleDisplayMetricsChanged);
 		if (hudOverlayWindow === win) {
 			hudOverlayWindow = null;
+			windowsTeleprompterRequest = undefined;
 			hudOverlayTeleprompterActive = false;
 			recordingHudHandoff.waitForHud(null);
 			x11HudRecordingShapeKey = "";

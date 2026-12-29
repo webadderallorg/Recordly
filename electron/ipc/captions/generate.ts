@@ -619,7 +619,15 @@ export async function generateAutoCaptionsFromVideo(options: AutoCaptionGenerati
 		...system,
 		...secondary.filter((source) => micCues instanceof Error || source.inlineCopy !== "mix"),
 	];
-	const systemCues = await transcribeTrack(otherSources);
+	let systemCues = await transcribeTrack(otherSources);
+	let secondaryKind: "system" | "mix" = "system";
+	if (systemCues instanceof Error && !(micCues instanceof Error)) {
+		const mixes = secondary.filter((source) => source.inlineCopy === "mix");
+		if (mixes.length) {
+			systemCues = await transcribeTrack(mixes);
+			secondaryKind = "mix";
+		}
+	}
 	if (micCues instanceof Error && systemCues instanceof Error) {
 		if (micCues instanceof CaptionAudioExtractionError) throw micCues;
 		if (systemCues instanceof CaptionAudioExtractionError) throw systemCues;
@@ -629,6 +637,7 @@ export async function generateAutoCaptionsFromVideo(options: AutoCaptionGenerati
 		cues: mergeCaptionSources(
 			micCues instanceof Error ? [] : micCues,
 			systemCues instanceof Error ? [] : systemCues,
+			secondaryKind,
 		),
 		audioSourceLabel: "microphone and system audio",
 	};

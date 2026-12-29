@@ -482,3 +482,54 @@ it("keeps timed words without replaying a shorter untimed sentence across two pa
 		}
 	}
 });
+
+it("retains every timed translation across a silent original fragment after reopening", () => {
+	const first = { text: "We're", startMs: 0, endMs: 1000 };
+	const last = { text: "ready", startMs: 6000, endMs: 7000 };
+	const middle = { text: "sind", startMs: 3000, endMs: 4000 };
+	const other = { text: "sommes", startMs: 3100, endMs: 3900 };
+	const source: CaptionCue = {
+		id: "cue",
+		startMs: 0,
+		endMs: 7000,
+		language: "original",
+		text: "We're ready",
+		words: [first, last],
+		alternates: [
+			{
+				language: "de",
+				text: "Wir sind bereit",
+				words: [{ ...first, text: "Wir" }, middle, { ...last, text: "bereit" }],
+			},
+			{
+				language: "fr",
+				text: "Nous sommes prêts",
+				words: [{ ...first, text: "Nous" }, other, { ...last, text: "prêts" }],
+			},
+		],
+	};
+	const cuts = planDeadAirCuts(
+		[
+			{ startMs: 1000, endMs: 3000 },
+			{ startMs: 4000, endMs: 6000 },
+		],
+		7000,
+	);
+	for (const language of ["original", "de", "fr"]) {
+		const visible = chooseVariant(source, language);
+		if (!visible) throw new Error("Missing caption variant");
+		const autoCaptions = captionsAfterCuts([visible], cuts);
+		const { normalizedAutoCaptions } = normalizeProjectCaptions({ autoCaptions });
+		for (const parts of [autoCaptions, normalizedAutoCaptions]) {
+			expect(parts.map((part) => part.language)).toEqual([language, language, language]);
+			expect(parts.map((part) => chooseVariant(part, "original")?.text)).toEqual([
+				"We're",
+				"",
+				"ready",
+			]);
+			expect(chooseVariant(parts[1], "original")?.words ?? []).toEqual([]);
+			expect(chooseVariant(parts[1], "de")).toMatchObject({ text: "sind", words: [middle] });
+			expect(chooseVariant(parts[1], "fr")).toMatchObject({ text: "sommes", words: [other] });
+		}
+	}
+});

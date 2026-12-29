@@ -221,7 +221,9 @@ export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): Capt
 			if (!active && !part.text && timedAlternates?.length) {
 				part.text = nearestCaptionToken(untimed, index);
 			}
-			if (!part.text) continue;
+			// A timed translation can speak in a gap in the original. Keep the source
+			// silent and selectable instead of borrowing text or inventing timings.
+			if (!part.text && !timedAlternates?.length) continue;
 			fragments.push({
 				...cue,
 				...part,

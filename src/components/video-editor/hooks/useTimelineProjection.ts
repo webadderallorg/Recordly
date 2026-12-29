@@ -104,7 +104,7 @@ export function useTimelineProjection({
 	);
 	const effectiveZoomRegions: ZoomRegion[] = zoomRegions;
 	const effectiveCaptionRegions = useMemo(
-		() => projectCaptionCues(autoCaptions, clipRegions),
+		() => projectCaptionCues(autoCaptions, clipRegions).filter((cue) => cue.text.trim()),
 		[autoCaptions, clipRegions],
 	);
 	const timelinePlayheadTime = currentTime;

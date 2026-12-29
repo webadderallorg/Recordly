@@ -667,6 +667,44 @@ describe("effective audio tracks for filler protection", () => {
 		);
 	});
 	it.each([
+		"system",
+		"mix",
+		"neither",
+	])("uses the embedded mix only after a failed system pass (available: %s)", async (available) => {
+		const stem = "/.recordly-media/12345678-1234-1234-1234-123456789012";
+		const micPath = stem + ".mic.wav",
+			systemPath = stem + ".system.wav",
+			videoPath = stem + ".mp4";
+		mocks.companions.mockResolvedValue([
+			{ platform: "win", micPath, systemPath, usablePaths: [micPath, systemPath] },
+		]);
+		tracks({
+			[micPath + ":0:a:0"]: "",
+			...(available === "system" ? { [systemPath + ":0:a:0"]: "" } : {}),
+			...(available !== "neither" ? { [videoPath + ":0:a:0"]: "" } : {}),
+		});
+		const mic = { text: "Hello", startMs: 0, endMs: 900 };
+		const reply = { text: "Reply", startMs: 1000, endMs: 1900, leadingSpace: true };
+		mocks.parakeet
+			.mockResolvedValueOnce([{ id: "mic", ...mic, words: [mic] }])
+			.mockResolvedValue([
+				{ id: "other", text: "Hello Reply", startMs: 0, endMs: 1900, words: [mic, reply] },
+			]);
+		const { cues } = await generateAutoCaptionsFromVideo({ videoPath });
+		const extracted = mocks.exec.mock.calls
+			.filter(([, args]) => args.includes("pcm_s16le"))
+			.map(([, args]) => args[args.indexOf("-i") + 1]);
+		expect(extracted).toEqual(
+			available === "system" ? [micPath, systemPath] : [micPath, systemPath, videoPath],
+		);
+		expect(cues.map((cue) => cue.text)).toEqual(
+			available === "neither" ? ["Hello"] : ["Hello", "Reply"],
+		);
+		expect(cues[0].overlappingSystemSpeech).toEqual(
+			available === "system" ? [{ startMs: 0, endMs: 900 }] : undefined,
+		);
+	});
+	it.each([
 		500, -500, -1000,
 	])("aligns webcam-only transcript and word times by %i ms", async (offset) => {
 		mocks.session.mockResolvedValue({ webcamPath: "/camera.mp4", timeOffsetMs: offset });
