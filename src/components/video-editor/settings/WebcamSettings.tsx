@@ -4,6 +4,10 @@ import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
 import { FolderSimple, UploadSimple as Upload, VideoCamera } from "@/components/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
+import {
+	invalidateEditorBlurRetry,
+	saveEditorBlurPreference,
+} from "@/components/webcam/webcamBlurPreference";
 import { useScopedT } from "@/contexts/I18nContext";
 import { useWebcamBackgroundBlurStatus } from "@/hooks/useWebcamBackgroundBlurStatus";
 import { DEFAULT_WEBCAM_BACKGROUND_BLUR } from "@/lib/webcamBackgroundBlur";
@@ -173,11 +177,12 @@ export function WebcamSettings({
 
 	const saveBlurPreference = (webcamBackgroundBlur: WebcamOverlaySettings["backgroundBlur"]) => {
 		if (!webcam || !onWebcamChange) return;
-		void window.electronAPI.setRecordingPreferences({ webcamBackgroundBlur });
+		void saveEditorBlurPreference(webcamBackgroundBlur);
 	};
 
 	const updateWebcam = (patch: Partial<WebcamOverlaySettings>) => {
 		if (!webcam || !onWebcamChange) return;
+		if (patch.backgroundBlur) invalidateEditorBlurRetry();
 		onWebcamChange({ ...webcam, ...patch });
 	};
 

@@ -1,3 +1,8 @@
+import { saveEditorBlurPreference } from "@/components/webcam/webcamBlurPreference";
+
+const warning = vi.hoisted(() => vi.fn());
+vi.mock("@/components/ui/toast", () => ({ toast: { warning } }));
+
 import { beforeEach, expect, it, vi } from "vitest";
 
 const hooks = vi.hoisted(() => ({
@@ -94,4 +99,26 @@ it("does not remember padding edits when the capture kind is unknown", () => {
 	render({}, true, null);
 	render({ padding: { top: 40, bottom: 40, left: 40, right: 40, linked: true } }, true, null);
 	expect(saveEditorPreferences).not.toHaveBeenCalled();
+});
+
+it("restoring another project neither writes blur nor allows the previous retry", async ({
+	onTestFinished,
+}) => {
+	const save = vi.fn().mockResolvedValue({ success: false });
+	vi.stubGlobal("window", { electronAPI: { setRecordingPreferences: save } });
+	onTestFinished(() => {
+		vi.unstubAllGlobals();
+	});
+	render();
+	await saveEditorBlurPreference({ enabled: true, amount: 9 });
+	const retry = warning.mock.calls[0][1].action.onClick;
+	restoringPreferencesRef.current = true;
+	render({
+		webcam: {
+			...DEFAULT_EDITOR_PREFERENCES.webcam,
+			backgroundBlur: { enabled: true, amount: 18 },
+		},
+	});
+	retry();
+	expect(save).toHaveBeenCalledOnce();
 });

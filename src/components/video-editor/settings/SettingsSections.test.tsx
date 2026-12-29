@@ -14,8 +14,12 @@ import * as choicesModule from "@/components/ui/choice-group";
 import { ChoiceGroup } from "@/components/ui/choice-group";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import * as preferences from "../editorPreferences";
 import { DEFAULT_EDITOR_PREFERENCES } from "../editorPreferences";
+import { useVideoEditorPresets } from "../presets/useVideoEditorPresets";
 import { SliderControl } from "../SliderControl";
+import { useAppearanceState } from "../state/useAppearanceState";
+import { useTimelineState } from "../state/useTimelineState";
 import {
 	type CropRegion,
 	DEFAULT_AUTO_CAPTION_SETTINGS,
@@ -29,6 +33,8 @@ import { CaptionGenerationSettings } from "./CaptionGenerationSettings";
 import { CursorClickEffectCards } from "./CursorAppearancePreviews";
 import { WebcamSettings } from "./WebcamSettings";
 
+const warning = vi.hoisted(() => vi.fn());
+vi.mock("@/components/ui/toast", () => ({ toast: { warning, success: vi.fn() } }));
 const language = vi.hoisted(() => ({ locale: "en" }));
 vi.mock("@/hooks/useWebcamBackgroundBlurStatus", () => ({
 	useWebcamBackgroundBlurStatus: () => ({ status: "idle", retry: vi.fn() }),
@@ -104,8 +110,118 @@ beforeEach(() => {
 });
 
 describe("webcam settings controls", () => {
+	it.each([
+		"rejected",
+		"unsuccessful",
+	])("keeps the editor blur and retries a failed save (%s)", async (failure) => {
+		const setRecordingPreferences = vi.fn().mockResolvedValue({ success: true });
+		if (failure === "rejected")
+			setRecordingPreferences.mockRejectedValueOnce(new Error("IPC unavailable"));
+		else setRecordingPreferences.mockResolvedValueOnce({ success: false });
+		const onWebcamChange = vi.fn();
+		vi.stubGlobal("window", { electronAPI: { setRecordingPreferences } });
+		warning.mockClear();
+		try {
+			const tree = webcamView({ onWebcamChange });
+			const toggle = control(
+				tree,
+				Switch,
+				(p) => p["aria-label"] === "effects.webcamBackgroundBlur",
+			);
+			toggle.onCheckedChange?.(true);
+			await Promise.resolve();
+			expect(warning).toHaveBeenCalledOnce();
+			const retry = warning.mock.calls[0][1].action.onClick;
+			retry();
+			retry();
+			expect(onWebcamChange).toHaveBeenCalledOnce();
+			const choice = onWebcamChange.mock.calls[0][0].backgroundBlur;
+			expect(choice.enabled).toBe(true);
+			expect(setRecordingPreferences.mock.calls).toEqual([
+				[{ webcamBackgroundBlur: choice }],
+				[{ webcamBackgroundBlur: choice }],
+			]);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("uses the same retry for presets and discards errors superseded by another edit", async () => {
+		const choice = { enabled: true, amount: 18 };
+		const preset = vi.spyOn(preferences, "loadEditorPresets").mockReturnValue([
+			{
+				id: "blur",
+				name: "Blur",
+				createdAt: "",
+				updatedAt: "",
+				snapshot: preferences.normalizeEditorPresetSnapshot({
+					webcam: { ...DEFAULT_EDITOR_PREFERENCES.webcam, backgroundBlur: choice },
+				}),
+			},
+		]);
+		const older = Promise.withResolvers<{ success: boolean }>();
+		const save = vi
+			.fn()
+			.mockReturnValueOnce(older.promise)
+			.mockResolvedValueOnce({ success: false })
+			.mockResolvedValueOnce({ success: false });
+		vi.stubGlobal("window", { electronAPI: { setRecordingPreferences: save } });
+		warning.mockClear();
+		let apply!: (id: string) => void;
+		function Editor() {
+			apply = useVideoEditorPresets({
+				t: (key) => key,
+				appearance: useAppearanceState(DEFAULT_EDITOR_PREFERENCES),
+				timeline: useTimelineState(),
+				aspectRatio: "native",
+				setAspectRatio: vi.fn(),
+				captureSourceKind: "screen",
+			}).handleApplyEditorPreset;
+			return null;
+		}
+		try {
+			renderToStaticMarkup(<Editor />);
+			expect(save).not.toHaveBeenCalled();
+			const tree = webcamView({ onWebcamChange: vi.fn() });
+			const toggle = control(
+				tree,
+				Switch,
+				(p) => p["aria-label"] === "effects.webcamBackgroundBlur",
+			);
+			toggle.onCheckedChange?.(true);
+			apply("blur");
+			older.resolve({ success: false });
+			await Promise.resolve();
+			expect(warning).toHaveBeenCalledOnce();
+			warning.mock.calls[0][1].action.onClick();
+			await Promise.resolve();
+			expect(save).toHaveBeenCalledTimes(3);
+			expect(save).toHaveBeenLastCalledWith({ webcamBackgroundBlur: choice });
+			const retry = warning.mock.calls[1][1].action.onClick;
+			const preview = webcamView({
+				onWebcamChange: vi.fn(),
+				webcam: {
+					...DEFAULT_EDITOR_PREFERENCES.webcam,
+					enabled: true,
+					sourcePath: "clip.mp4",
+					backgroundBlur: choice,
+				},
+			});
+			control(
+				preview,
+				SliderControl,
+				(p) => p.label === "effects.webcamBackgroundBlurStrength",
+			).onChange(14);
+			retry();
+			expect(save).toHaveBeenCalledTimes(3);
+		} finally {
+			preset.mockRestore();
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("applies blur to the current webcam and saves the preference", () => {
-		const setRecordingPreferences = vi.fn();
+		const setRecordingPreferences = vi.fn().mockResolvedValue({ success: true });
 		const onWebcamChange = vi.fn();
 		vi.stubGlobal("window", { electronAPI: { setRecordingPreferences } });
 		try {
@@ -133,7 +249,7 @@ describe("webcam settings controls", () => {
 	});
 
 	it("previews each blur strength but saves only the final slider value", () => {
-		const setRecordingPreferences = vi.fn();
+		const setRecordingPreferences = vi.fn().mockResolvedValue({ success: true });
 		const onWebcamChange = vi.fn();
 		vi.stubGlobal("window", { electronAPI: { setRecordingPreferences } });
 		try {

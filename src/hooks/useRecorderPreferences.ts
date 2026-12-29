@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast";
+import { saveWebcamBlurPreference } from "@/components/webcam/webcamBlurPreference";
 import { translate } from "@/i18n/runtime";
 import { loadAppSetting } from "@/lib/appSettings";
 import { hasSkippedOnboardingSignIn } from "@/lib/auth/onboardingSignIn";
@@ -205,41 +206,24 @@ export function useRecorderPreferences() {
 		}
 		return latestBlur.current;
 	}, []);
-	const persistWebcamBackgroundBlur = useCallback(async function persist(
-		settings: WebcamBackgroundBlurSettings,
-		phase: "preview" | "commit" = "commit",
-	) {
-		blurRevision.current += 1;
-		const value = normalizeWebcamBackgroundBlurSettings(settings);
-		latestBlur.current = value;
-		setWebcamBackgroundBlur(value);
-		hasUnsavedBlur.current = true;
-		if (phase === "preview") return;
-		try {
-			const result = await window.electronAPI.setRecordingPreferences({
-				webcamBackgroundBlur: value,
-			});
-			// Only the latest selection can acknowledge its own save.
-			if (result?.success) {
-				if (latestBlur.current === value) hasUnsavedBlur.current = false;
-				return;
-			}
-		} catch (error) {
-			console.warn("Could not save webcam blur preferences", error);
-		}
-		if (latestBlur.current !== value) return;
-		toast.warning(translate("settings.effects.webcamBackgroundBlur"), {
-			id: "webcam-blur-save",
-			description: translate("settings.application.updateFailed"),
-			action: {
-				label: translate("settings.application.retry"),
-				onClick: () => {
-					// A later edit can supersede this notification while it remains visible.
-					if (latestBlur.current === value && hasUnsavedBlur.current) void persist(value);
+	const persistWebcamBackgroundBlur = useCallback(
+		async (settings: WebcamBackgroundBlurSettings, phase: "preview" | "commit" = "commit") => {
+			blurRevision.current += 1;
+			const value = normalizeWebcamBackgroundBlurSettings(settings);
+			latestBlur.current = value;
+			setWebcamBackgroundBlur(value);
+			hasUnsavedBlur.current = true;
+			if (phase === "preview") return;
+			await saveWebcamBlurPreference(
+				value,
+				() => latestBlur.current === value && hasUnsavedBlur.current,
+				() => {
+					hasUnsavedBlur.current = false;
 				},
-			},
-		});
-	}, []);
+			);
+		},
+		[],
+	);
 	const persistWebcamDeviceId = useCallback((deviceId: string | undefined) => {
 		edited.current.webcamDeviceId = true;
 		setWebcamDeviceId(deviceId);

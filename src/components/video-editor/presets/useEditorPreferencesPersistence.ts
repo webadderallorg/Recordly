@@ -1,4 +1,5 @@
 import { type MutableRefObject, useEffect, useRef } from "react";
+import { invalidateEditorBlurRetry } from "@/components/webcam/webcamBlurPreference";
 import { desktopWallpaperPreference } from "@/lib/desktopWallpaper";
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import {
@@ -85,6 +86,7 @@ export function useEditorPreferencesPersistence({
 		previousRef.current = current;
 		const restoring = restoringPreferencesRef.current;
 		restoringPreferencesRef.current = false;
+		if (restoring || !previous) invalidateEditorBlurRetry();
 		if (!enabled || !previous || restoring) return;
 
 		// Save only changed controls. Another editor or a restored project can have

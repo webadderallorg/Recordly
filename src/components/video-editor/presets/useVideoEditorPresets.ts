@@ -1,4 +1,5 @@
 import { type Dispatch, type SetStateAction, useCallback, useMemo, useState } from "react";
+import { saveEditorBlurPreference } from "@/components/webcam/webcamBlurPreference";
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import {
 	type EditorPresetSnapshot,
@@ -143,7 +144,7 @@ export function useVideoEditorPresets({
 					blur &&
 					(blur.enabled !== previous?.enabled || blur.amount !== previous?.amount)
 				) {
-					void window.electronAPI.setRecordingPreferences({ webcamBackgroundBlur: blur });
+					void saveEditorBlurPreference(blur);
 				}
 				appearance.setWebcam((current) => ({
 					...webcam,
