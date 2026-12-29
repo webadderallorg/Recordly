@@ -93,6 +93,17 @@
 		"connectedZoomDescription": "Tune the glide between consecutive zoom regions when connection is enabled.",
 		"motionPresetsTitle": "Presets",
 		"motionPresetsZoomHint": "Zoom motion presets are available in Settings.",
+		"cameraMove": {
+			"none": "None",
+			"tilt-left": "Left",
+			"tilt-right": "Right",
+			"tilt-up": "Up",
+			"tilt-down": "Down",
+			"dolly": "Dolly"
+		},
+		"typingActivity": "Typing activity for future recordings",
+		"typingPrivacy": "Save active seconds and approximate pointer positions across apps for zoom suggestions. No keys are saved. Windows and Linux X11 only.",
+		"typingError": "Could not access the typing activity setting.",
 		"camera3d": "3D Camera Moves",
 		"animationPresets": "Animation Presets",
 		"cursorMotionPresets": "Cursor Motion Presets",

@@ -260,6 +260,17 @@
 		"webcamFrameStandard": "標準",
 		"webcamFrameSoftBlur": "ソフトぼかし",
 		"webcamFrameHide": "非表示",
+		"cameraMove": {
+			"none": "なし",
+			"tilt-left": "左",
+			"tilt-right": "右",
+			"tilt-up": "上",
+			"tilt-down": "下",
+			"dolly": "ドリー"
+		},
+		"typingActivity": "今後の録画での入力アクティビティ",
+		"typingPrivacy": "ズーム候補のため、すべてのアプリで入力のあった秒とおおよそのポインター位置を保存します。キーは保存しません。Windows と Linux X11 のみ。",
+		"typingError": "入力アクティビティの設定にアクセスできません。",
 		"camera3d": "3Dカメラの動き"
 	},
 	"sections": {

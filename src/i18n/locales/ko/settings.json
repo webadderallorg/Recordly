@@ -242,6 +242,17 @@
 		"webcamFrameStandard": "기본",
 		"webcamFrameSoftBlur": "부드러운 흐림",
 		"webcamFrameHide": "숨기기",
+		"cameraMove": {
+			"none": "없음",
+			"tilt-left": "왼쪽",
+			"tilt-right": "오른쪽",
+			"tilt-up": "위",
+			"tilt-down": "아래",
+			"dolly": "돌리"
+		},
+		"typingActivity": "이후 녹화의 입력 활동",
+		"typingPrivacy": "확대 제안을 위해 모든 앱에서 입력이 있었던 초와 대략적인 포인터 위치를 저장합니다. 입력한 키는 저장하지 않습니다. Windows 및 Linux X11 전용입니다.",
+		"typingError": "입력 활동 설정에 접근할 수 없습니다.",
 		"camera3d": "3D 카메라 이동"
 	},
 	"sections": {

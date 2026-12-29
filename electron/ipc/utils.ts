@@ -69,11 +69,7 @@ export function getTelemetryPathForVideo(videoPath: string) {
 	return `${videoPath}.cursor.json`;
 }
 
-/**
- * Sidecar file for keystroke telemetry, kept separate from the cursor sidecar
- * so the two streams can evolve (and be deleted) independently. It contains
- * no characters and no key codes — see `TypingTelemetryPoint`.
- */
+/** Optional coarse typing activity, separate from the cursor stream. */
 export function getTypingTelemetryPathForVideo(videoPath: string) {
 	return `${videoPath}.typing.json`;
 }

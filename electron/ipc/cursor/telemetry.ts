@@ -38,6 +38,7 @@ import {
 } from "../state";
 import type { CursorInteractionType, CursorTelemetryPoint, CursorVisualType } from "../types";
 import { getScreen, getTelemetryPathForVideo, getTypingTelemetryPathForVideo } from "../utils";
+import { activityBucket, MAX_TYPING_SECONDS } from "./typing";
 
 let activeRecordingZoomMarkers: CursorTelemetryPoint[] = [];
 
@@ -440,13 +441,20 @@ function snapshotTypingTelemetryForPersistence() {
 
 export async function persistTypingSnapshot(
 	videoPath: string,
-	samples: typeof activeTypingSamples,
+	activity: typeof activeTypingSamples,
 ) {
+	// Imported sequences may shift activity off the one-second grid.
+	const samples: typeof activeTypingSamples = [];
+	for (const point of activity) {
+		if (samples.length >= MAX_TYPING_SECONDS) break;
+		const bucket = activityBucket(point);
+		if (bucket.timeMs > (samples[samples.length - 1]?.timeMs ?? -1)) samples.push(bucket);
+	}
 	if (samples.length > 0) {
 		await fs.writeFile(
 			getTypingTelemetryPathForVideo(videoPath),
-			JSON.stringify({ version: TYPING_TELEMETRY_VERSION, samples }, null, 2),
-			"utf-8",
+			JSON.stringify({ version: TYPING_TELEMETRY_VERSION, samples }),
+			{ encoding: "utf-8", mode: 0o600 },
 		);
 	}
 }

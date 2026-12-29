@@ -116,7 +116,6 @@ export let windowBoundsCaptureInterval: NodeJS.Timeout | null = null;
 // pause gates, so a paused recording records no keystrokes either.
 export let activeTypingSamples: TypingTelemetryPoint[] = [];
 export let pendingTypingSamples: TypingTelemetryPoint[] = [];
-export let isTypingCaptureActive = false;
 
 // ── Native macOS window source cache ─────────────────────────────────────────
 export let cachedNativeMacWindowSources: import("./types").NativeMacWindowSource[] | null = null;
@@ -366,9 +365,6 @@ export function setActiveTypingSamples(v: TypingTelemetryPoint[]) {
 }
 export function setPendingTypingSamples(v: TypingTelemetryPoint[]) {
 	pendingTypingSamples = v;
-}
-export function setIsTypingCaptureActive(v: boolean) {
-	isTypingCaptureActive = v;
 }
 export function setInteractionCaptureCleanup(v: (() => void) | null) {
 	interactionCaptureCleanup = v;

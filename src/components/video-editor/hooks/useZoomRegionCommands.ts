@@ -1,6 +1,7 @@
 import type { Span } from "dnd-timeline";
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from "react";
 import {
+	type Camera3DPreset,
 	clampFocusToDepth,
 	DEFAULT_AUTO_ZOOM_DEPTH,
 	DEFAULT_ZOOM_DEPTH,
@@ -158,6 +159,19 @@ export function useZoomRegionCommands({
 		},
 		[selectedZoomId, setZoomRegions],
 	);
+	const handleCameraMoveChange = useCallback(
+		(preset: Camera3DPreset) => {
+			if (!selectedZoomId) return;
+			setZoomRegions((current) =>
+				current.map((region) =>
+					region.id === selectedZoomId
+						? { ...region, move3d: preset === "none" ? undefined : { preset } }
+						: region,
+				),
+			);
+		},
+		[selectedZoomId, setZoomRegions],
+	);
 	const handleZoomModeChange = useCallback(
 		(mode: ZoomMode) => {
 			if (!selectedZoomId) return;
@@ -190,6 +204,7 @@ export function useZoomRegionCommands({
 		handleZoomSpanChange,
 		handleZoomFocusChange,
 		handleZoomDepthChange,
+		handleCameraMoveChange,
 		handleZoomModeChange,
 		handleZoomDelete,
 		handleClearZooms,

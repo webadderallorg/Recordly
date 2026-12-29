@@ -77,6 +77,7 @@ vi.mock("../cursor/monitor", () => ({
 	stopNativeCursorMonitor: vi.fn(),
 }));
 vi.mock("../project/manager", () => ({
+	isAllowedLocalReadPath: vi.fn(() => false),
 	rememberApprovedLocalReadPath: vi.fn(),
 }));
 vi.mock("../ffmpeg/binary", () => ({
@@ -161,6 +162,12 @@ describe("recording IPC composition", () => {
 	});
 	afterEach(() => Object.defineProperty(process, "platform", { value: platform }));
 
+	it("rejects an unapproved recording before opening its typing sidecar", async () => {
+		registerRecordingHandlers();
+		await expect(
+			invoke("get-typing-telemetry", { sender: sender() }, "/tmp/not-approved.mp4"),
+		).resolves.toMatchObject({ success: false, samples: [] });
+	});
 	it("seals only the matching screen stream and ignores delayed duplicate stops", () => {
 		const bind = vi
 			.spyOn(RecordingFileStreams.prototype, "bindCursor")

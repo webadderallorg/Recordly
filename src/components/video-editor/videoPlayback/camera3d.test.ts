@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	applyCamera3DTransform,
+	applyCameraMove,
 	CAMERA_3D_PRESETS,
 	cameraTiltMatrix,
 	computeCamera3DTransform,
@@ -131,8 +132,9 @@ describe("computeCamera3DTransform", () => {
 		expect(
 			computeCamera3DTransform(resolveCamera3DState("tilt-left"), STAGE).scale,
 		).toBeGreaterThan(1);
-		// A pure dolly tilts nothing, so it must not inflate the frame either.
-		expect(computeCamera3DTransform(resolveCamera3DState("dolly"), STAGE).scale).toBe(1);
+		expect(
+			computeCamera3DTransform(resolveCamera3DState("dolly"), STAGE).scale,
+		).toBeGreaterThan(1);
 	});
 
 	/**
@@ -218,4 +220,26 @@ it("publishes the same stage coordinates as Pixi and clears the tilt on exit", (
 	expect(b * 100 + d * 50 + f).toBeCloseTo(point.y);
 	applyCamera3DTransform(tilt, ZERO_CAMERA_3D_STATE, STAGE);
 	expect(cameraTiltMatrix(camera)).toBeUndefined();
+});
+
+it("ramps dolly scale from identity and recenters paused overlays after resize", () => {
+	const tilt = createCamera3DContainer();
+	const camera = createCamera3DContainer();
+	tilt.addChild(camera);
+	const move3d = resolveCamera3DState("dolly");
+	applyCameraMove(camera, { progress: 0, move3d }, STAGE);
+	expect(cameraTiltMatrix(camera)).toBeUndefined();
+	applyCameraMove(camera, { progress: 0.5, move3d }, STAGE);
+	const half = tilt.scale.x;
+	expect(half).toBeGreaterThan(1);
+	applyCameraMove(camera, { progress: 1, move3d }, STAGE);
+	expect(tilt.scale.x).toBeGreaterThan(half);
+	for (const preset of ["dolly", "tilt-right"] as const) {
+		applyCameraMove(camera, { progress: 1, move3d: resolveCamera3DState(preset) }, STAGE);
+		const matrix = cameraTiltMatrix(camera, { width: 640, height: 400 });
+		if (!matrix) throw new Error("Missing camera matrix");
+		const [a, b, c, d, e, f] = matrix;
+		expect(a * 320 + c * 200 + e).toBeCloseTo(320);
+		expect(b * 320 + d * 200 + f).toBeCloseTo(200);
+	}
 });

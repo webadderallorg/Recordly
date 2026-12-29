@@ -280,11 +280,11 @@ it("imports different-sized recordings with playable video, separate audio, stab
 	]);
 	expect(dimensions.trim()).toBe("384x216");
 	expect(await getRecordingThumbnail(base)).toBe(thumbnail);
-	const key = { timeMs: 200, cx: 0.2, cy: 0.4, keyClass: "printable" };
-	await fs.writeFile(`${base}.typing.json`, JSON.stringify({ samples: [key] }));
+	const activity = { timeMs: 0, cx: 0.2, cy: 0.4 };
+	await fs.writeFile(`${base}.typing.json`, JSON.stringify({ version: 2, samples: [activity] }));
 	await fs.writeFile(
 		`${added}.typing.json`,
-		JSON.stringify({ samples: [key, { ...key, timeMs: 1000 }] }),
+		JSON.stringify({ version: 2, samples: [activity, { ...activity, timeMs: 1000 }] }),
 	);
 	await expect(getRecordingThumbnail("/tmp/unapproved.mp4")).rejects.toThrow("outside");
 	const result = await importRecording(base, added);
@@ -310,12 +310,11 @@ it("imports different-sized recordings with playable video, separate audio, stab
 	expect(cursor[1].cx).toBeCloseTo(0.405078125);
 	const typing = JSON.parse(await fs.readFile(`${result.path}.typing.json`, "utf8")).samples;
 	expect(typing).toHaveLength(2);
-	expect(typing[0].timeMs).toBe(200);
-	expect(typing[1]).toMatchObject({
-		timeMs: 1200,
-		keyClass: "printable",
-		cx: cursor[1].cx,
-		cy: cursor[1].cy,
+	expect(typing[0]).toEqual(activity);
+	expect(typing[1]).toEqual({
+		timeMs: 1000,
+		cx: Math.round(cursor[1].cx * 10) / 10,
+		cy: Math.round(cursor[1].cy * 10) / 10,
 	});
 	const webcamPixels = await run(
 		ffmpeg,

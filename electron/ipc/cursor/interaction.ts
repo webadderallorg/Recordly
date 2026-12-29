@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { getHudOverlayInteractiveBounds, getHudOverlayWindow } from "../../windows";
 import { isLikelyLinuxWaylandSession } from "../register/sourceMapping";
+import { recordingPreferencesStore } from "../settings/recordingPreferencesStore";
 import {
 	hasLoggedInteractionHookFailure,
 	interactionCaptureCleanup,
@@ -16,12 +17,10 @@ import {
 } from "../state";
 import type {
 	CursorInteractionType,
-	HookKeyboardEvent,
 	HookMouseEvent,
 	UiohookLike,
 	UiohookModuleNamespace,
 } from "../types";
-import { recordTypingKeydown } from "./typingCapture";
 import {
 	isLinuxWaylandPointerCaptureAvailable,
 	startLinuxWaylandPointerCapture,
@@ -37,6 +36,7 @@ import {
 	pushCursorSample,
 	releaseWaylandButton,
 } from "./telemetry";
+import { createTypingActivityListener } from "./typingCapture";
 
 const nodeRequire = createRequire(import.meta.url);
 
@@ -385,21 +385,23 @@ export async function startInteractionCapture() {
 			});
 		};
 
-		// Keystrokes drive the auto-zoom-on-typing feature. This is the same
-		// native hook, already started above, so there is no extra native
-		// dependency and no extra lifecycle to manage.
-		const onKeyDown = (event: HookKeyboardEvent) => {
-			recordTypingKeydown(event);
-		};
-
+		const onKeyDown = createTypingActivityListener();
+		let closed = false;
+		// Attach only after explicit consent. A delayed preference read cannot
+		// subscribe after this recording has been stopped or replaced.
+		void recordingPreferencesStore
+			.read()
+			.then((prefs) => {
+				if (!closed && prefs.typingActivityEnabled === true) hook.on("keydown", onKeyDown);
+			})
+			.catch(() => console.warn("Typing activity is unavailable."));
 		hook.on("mousedown", onMouseDown);
 		hook.on("mouseup", onMouseUp);
 		if (process.platform === "linux") {
 			hook.on("mousemove", onMouseMove);
 		}
-		hook.on("keydown", onKeyDown);
-
 		setInteractionCaptureCleanup(() => {
+			closed = true;
 			try {
 				if (typeof hook.off === "function") {
 					hook.off("mousedown", onMouseDown);

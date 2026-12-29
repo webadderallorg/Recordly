@@ -7,6 +7,7 @@ import {
 } from "../../appSettingsStore";
 import { createCountdownController } from "../../countdownController";
 import { hideCursor } from "../../cursorHider";
+import { isTrustedRenderer } from "../../trustedRenderer";
 import { applyWindowControl } from "../../windowControls";
 import { COUNTDOWN_SETTINGS_FILE, SHORTCUTS_FILE } from "../constants";
 import { recordingFocus } from "../recording/focus";
@@ -180,6 +181,7 @@ export function registerSettingsHandlers() {
 					typeof parsed.webcamDeviceId === "string" ? parsed.webcamDeviceId : undefined,
 				// Shown by default; only an explicit "hide" is remembered as hidden.
 				floatingWebcamPreviewVisible: parsed.floatingWebcamPreviewVisible !== false,
+				typingActivityEnabled: parsed.typingActivityEnabled === true,
 			};
 		} catch {
 			return {
@@ -198,7 +200,9 @@ export function registerSettingsHandlers() {
 		return getBrowserMicrophoneProfileFromEnv();
 	});
 
-	ipcMain.handle("set-recording-preferences", async (_, prefs: RecordingPreferencesPatch) => {
+	ipcMain.handle("set-recording-preferences", async (event, prefs: RecordingPreferencesPatch) => {
+		if (prefs?.typingActivityEnabled === true && !isTrustedRenderer(event))
+			return { success: false, error: "Untrusted recording caller" };
 		try {
 			await recordingPreferencesStore.update(prefs);
 			return { success: true };

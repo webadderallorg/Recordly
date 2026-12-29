@@ -1,4 +1,3 @@
-import { normalizeTypingTelemetrySamples } from "../../cursor/typing";
 import fs from "node:fs/promises";
 import { type IpcMainInvokeEvent, ipcMain } from "electron";
 import { isTrustedRenderer } from "../../../trustedRenderer";
@@ -9,6 +8,8 @@ import {
 	sampleCursorPoint,
 	writeCursorTelemetry,
 } from "../../cursor/telemetry";
+import { readTypingActivity } from "../../cursor/typing";
+import { isAllowedLocalReadPath } from "../../project/manager";
 import { currentVideoPath } from "../../state";
 import { type CursorTelemetryPoint } from "../../types";
 import {
@@ -86,11 +87,13 @@ export function registerCursorHandlers() {
 			return { success: true, samples: [] };
 		}
 
+		if (!isAllowedLocalReadPath(targetVideoPath))
+			return { success: false, error: "Recording is not approved", samples: [] };
 		const telemetryPath = getTypingTelemetryPathForVideo(targetVideoPath);
+		if (!isAllowedLocalReadPath(telemetryPath))
+			return { success: false, error: "Activity file is not approved", samples: [] };
 		try {
-			const content = await fs.readFile(telemetryPath, "utf-8");
-			const parsed = parseJsonWithByteOrderMark<unknown>(content);
-			const samples = normalizeTypingTelemetrySamples(parsed);
+			const samples = await readTypingActivity(telemetryPath);
 			return { success: true, samples };
 		} catch (error) {
 			const nodeError = error as NodeJS.ErrnoException;

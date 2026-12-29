@@ -75,6 +75,17 @@
 		"connectedZoomDescription": "Passen Sie den Übergang zwischen aufeinanderfolgenden Zoom-Bereichen an, wenn die Verbindung aktiviert ist.",
 		"motionPresetsTitle": "Voreinstellungen",
 		"motionPresetsZoomHint": "Zoom-Bewegungsvoreinstellungen sind in den Einstellungen verfügbar.",
+		"cameraMove": {
+			"none": "Keine",
+			"tilt-left": "Links",
+			"tilt-right": "Rechts",
+			"tilt-up": "Oben",
+			"tilt-down": "Unten",
+			"dolly": "Kamerafahrt"
+		},
+		"typingActivity": "Tippaktivität für künftige Aufnahmen",
+		"typingPrivacy": "Speichert für Zoomvorschläge aktive Sekunden und ungefähre Zeigerpositionen in allen Apps. Keine Tasten werden gespeichert. Nur Windows und Linux X11.",
+		"typingError": "Die Einstellung zur Tippaktivität ist nicht verfügbar.",
 		"camera3d": "3D-Kamerafahrten",
 		"animationPresets": "Animationsvoreinstellungen",
 		"cursorMotionPresets": "Cursor-Bewegungsvoreinstellungen",

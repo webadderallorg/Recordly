@@ -229,7 +229,7 @@ export function useTimelineZoomActions({
 		if (typingTelemetry.length === 0) {
 			timelineNotifications.info(
 				"No typing telemetry available",
-				"Record a screencast while typing to generate typing-based zoom suggestions.",
+				"Enable typing activity in Zoom settings before recording on Windows or Linux X11.",
 			);
 			return;
 		}
@@ -256,7 +256,7 @@ export function useTimelineZoomActions({
 				{ start: suggestion.start, end: suggestion.end },
 				suggestion.focus,
 				"auto",
-				resolveTypingZoomDepth(suggestion.keyCount),
+				resolveTypingZoomDepth(suggestion.activeSeconds),
 			);
 		}
 

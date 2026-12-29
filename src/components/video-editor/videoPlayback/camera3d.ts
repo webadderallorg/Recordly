@@ -146,7 +146,8 @@ export function computeCamera3DTransform(
 	// A tilt shortens one axis, so scale up slightly to keep the framed
 	// content filling the stage instead of leaving a gap.
 	const shrink = Math.abs(skewXOut) + Math.abs(skewYOut);
-	const scale = 1 + shrink * 0.35;
+	// A pure dolly moves the frame forward without shearing it.
+	const scale = 1 + (shrink === 0 ? perspective * 0.12 : shrink * 0.35);
 
 	return { skewX: skewXOut, skewY: skewYOut, scale };
 }
@@ -208,7 +209,12 @@ export function applyCameraMove(
 		{
 			rotateX: state.rotateX * target.progress,
 			rotateY: state.rotateY * target.progress,
-			perspective: state.perspective,
+			perspective:
+				state.rotateX === 0 && state.rotateY === 0
+					? state.perspective * target.progress
+					: target.progress === 0
+						? 0
+						: state.perspective,
 		},
 		size,
 	);
@@ -217,9 +223,17 @@ export function applyCameraMove(
 /** Snapshot the camera parent's stage-space transform for DOM and canvas overlays.
  * Pixi updates this lazily, after the preview publishes its annotation frame.
  */
-export function cameraTiltMatrix(camera: Container | null) {
+export function cameraTiltMatrix(
+	camera: Container | null,
+	size?: { width: number; height: number },
+) {
 	const tilt = camera?.parent;
-	if (!tilt || (!tilt.skew.x && !tilt.skew.y)) return undefined;
+	if (!tilt || (!tilt.skew.x && !tilt.skew.y && tilt.scale.x === 1 && tilt.scale.y === 1))
+		return undefined;
+	if (size) {
+		tilt.pivot.set(size.width / 2, size.height / 2);
+		tilt.position.set(size.width / 2, size.height / 2);
+	}
 	tilt.updateLocalTransform();
 	const { a, b, c, d, tx, ty } = tilt.localTransform;
 	return [a, b, c, d, tx, ty] as const;

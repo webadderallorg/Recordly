@@ -38,6 +38,8 @@ export interface SettingsPanelProps {
 	selectedZoomId?: string | null;
 	selectedZoomMode?: ZoomMode | null;
 	onZoomModeChange?: (mode: ZoomMode) => void;
+	selectedCameraMove?: import("../types").Camera3DPreset;
+	onCameraMoveChange?: (preset: import("../types").Camera3DPreset) => void;
 	onZoomDelete?: (id: string) => void;
 	onClearZooms?: () => void;
 	selectedClipId?: string | null;

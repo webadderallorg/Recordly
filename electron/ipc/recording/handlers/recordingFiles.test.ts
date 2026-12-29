@@ -189,9 +189,11 @@ it.each([
 });
 
 it.each([
-	true,
-	false,
-])("keeps the original screen snapshot through remux (interrupted=%s)", async (interrupted) => {
+	[true, true],
+	[true, false],
+	[false, true],
+	[false, false],
+])("keeps the original screen snapshot through remux (interrupted=%s, cursor=%s)", async (interrupted, hasCursor) => {
 	const ipc = new Map(vi.mocked(ipcMain.handle).mock.calls);
 	const frame = {};
 	const sender = Object.assign(new EventEmitter(), {
@@ -206,7 +208,7 @@ it.each([
 		"video/webm",
 	);
 	await ipc.get("append-recording-file-stream")!(owner, streamId, data());
-	const first = [{ cx: 0.3, cy: 0.2, timeMs: 12 }];
+	const first = hasCursor ? [{ cx: 0.3, cy: 0.2, timeMs: 12 }] : [];
 	let live = first;
 	const seal = streams.bindCursor(streamId, 7, () => live);
 	const saved = path.join(mocks.directory, "recording-10.mp4");

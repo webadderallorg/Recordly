@@ -13,7 +13,7 @@ import {
 	persistTypingSnapshot,
 	writeCursorTelemetry,
 } from "../cursor/telemetry";
-import { normalizeTypingTelemetrySamples } from "../cursor/typing";
+import { readTypingActivity } from "../cursor/typing";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { probeNativeVideoMetadata } from "../ffmpeg/metadata";
 import { rememberApprovedLocalReadPath, resolveApprovedLocalMediaPath } from "../project/manager";
@@ -217,11 +217,9 @@ export async function importRecording(
 				/* Recording may not contain cursor telemetry. */
 			}
 			appendSequenceCursor(samples, points, meta, format, offset, end);
-			let keys: TypingTelemetryPoint[] = [];
+			let activity: TypingTelemetryPoint[] = [];
 			try {
-				keys = normalizeTypingTelemetrySamples(
-					JSON.parse(await fs.readFile(getTypingTelemetryPathForVideo(file), "utf8")),
-				);
+				activity = await readTypingActivity(getTypingTelemetryPathForVideo(file));
 			} catch (error) {
 				if (
 					(error as NodeJS.ErrnoException).code !== "ENOENT" &&
@@ -230,8 +228,8 @@ export async function importRecording(
 					throw error;
 			}
 			const mapPoint = sequencePointMapper(meta, format, offset);
-			for (const key of keys) {
-				if (key.timeMs >= 0 && key.timeMs < end - offset) typing.push(mapPoint(key));
+			for (const sample of activity) {
+				if (sample.timeMs < end - offset) typing.push(mapPoint(sample));
 			}
 		}
 		await writeCursorTelemetry(output, samples);

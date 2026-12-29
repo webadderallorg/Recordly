@@ -75,6 +75,17 @@
 		"connectedZoomDescription": "在启用连接缩放时，调整连续缩放区域之间的滑移方式。",
 		"motionPresetsTitle": "预设",
 		"motionPresetsZoomHint": "缩放运动预设已移到“设置”中。",
+		"cameraMove": {
+			"none": "无",
+			"tilt-left": "向左",
+			"tilt-right": "向右",
+			"tilt-up": "向上",
+			"tilt-down": "向下",
+			"dolly": "推进"
+		},
+		"typingActivity": "后续录制时记录输入活动",
+		"typingPrivacy": "为推荐缩放位置，按秒记录各应用中的输入活动和大致指针位置。不保存具体按键。仅支持 Windows 和 Linux X11。",
+		"typingError": "无法访问输入活动设置。",
 		"camera3d": "3D 运镜",
 		"animationPresets": "动画预设",
 		"cursorMotionPresets": "光标运动预设",

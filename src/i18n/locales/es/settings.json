@@ -242,6 +242,17 @@
 		"webcamFrameStandard": "Estándar",
 		"webcamFrameSoftBlur": "Desenfoque suave",
 		"webcamFrameHide": "Ocultar",
+		"cameraMove": {
+			"none": "Ninguno",
+			"tilt-left": "Izquierda",
+			"tilt-right": "Derecha",
+			"tilt-up": "Arriba",
+			"tilt-down": "Abajo",
+			"dolly": "Avance"
+		},
+		"typingActivity": "Actividad de escritura en futuras grabaciones",
+		"typingPrivacy": "Guarda los segundos de actividad y la posición aproximada del puntero en todas las apps para sugerir zooms. No guarda las teclas. Solo Windows y Linux X11.",
+		"typingError": "No se pudo acceder al ajuste de escritura.",
 		"camera3d": "Movimientos de cámara 3D"
 	},
 	"sections": {

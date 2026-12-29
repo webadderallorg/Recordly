@@ -108,6 +108,8 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		selectedZoomId: timeline.selectedZoomId,
 		selectedZoomMode: selectedZoom?.mode ?? (timeline.selectedZoomId ? "auto" : null),
 		onZoomModeChange: zoomCommands.handleZoomModeChange,
+		selectedCameraMove: selectedZoom?.move3d?.preset ?? "none",
+		onCameraMoveChange: zoomCommands.handleCameraMoveChange,
 		onZoomDelete: zoomCommands.handleZoomDelete,
 		selectedClipId: timeline.selectedClipId,
 		selectedClipSpeed: selectedClip?.speed ?? (timeline.selectedClipId ? 1 : null),

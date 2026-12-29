@@ -242,6 +242,17 @@
 		"webcamFrameStandard": "標準",
 		"webcamFrameSoftBlur": "柔和模糊",
 		"webcamFrameHide": "隱藏",
+		"cameraMove": {
+			"none": "無",
+			"tilt-left": "向左",
+			"tilt-right": "向右",
+			"tilt-up": "向上",
+			"tilt-down": "向下",
+			"dolly": "推進"
+		},
+		"typingActivity": "日後錄製時記錄輸入活動",
+		"typingPrivacy": "為了提供縮放建議，每秒記錄各 App 的輸入活動和大致游標位置。不儲存實際按鍵。僅支援 Windows 和 Linux X11。",
+		"typingError": "無法存取輸入活動設定。",
 		"camera3d": "3D 運鏡"
 	},
 	"sections": {

@@ -1,18 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { useTimelineState } from "../state/useTimelineState";
 
-/**
- * Loads keystroke telemetry for the current recording.
- *
- * Deliberately simpler than `useCursorTelemetry`: typing telemetry drives
- * suggestion generation only, so it needs no cursor-looping rebuild and no
- * back-painting. It still retries, because a fresh recording's sidecar is
- * written during stop and the editor can mount before the file lands.
- *
- * A recording with no keyboard hook (macOS today, or any recording made before
- * this feature) yields an empty stream. That is a normal result: the typing
- * zoom action reports it and no zoom is added.
- */
+/** An empty recording is a normal result. Only retry interrupted IPC calls. */
 type UseTypingTelemetryInput = {
 	videoPath: string | null;
 	videoSourcePath: string | null;
@@ -55,7 +44,6 @@ export function useTypingTelemetry({
 				if (!mounted) return;
 				setTypingTelemetry(result.success ? result.samples : []);
 				setTypingTelemetrySourcePath(videoSourcePath);
-				if (!result.success || result.samples.length === 0) scheduleRetry();
 			} catch (error) {
 				console.warn("Unable to load typing telemetry:", error);
 				if (!mounted) return;

@@ -2,6 +2,7 @@ import { Rectangle } from "pixi.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { enablePitchPreservingPlayback } from "@/lib/mediaTiming";
 import { type ZoomDepth, type ZoomFocus, type ZoomRegion } from "../types";
+import { cameraTiltMatrix } from "./camera3d";
 import { clampFocusToStage as clampFocusToStageUtil } from "./focusUtils";
 import { layoutVideoContent as layoutVideoContentUtil } from "./layoutUtils";
 import { updateOverlayIndicator } from "./overlayUtils";
@@ -226,7 +227,12 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 				const frame = annotationFrameStore.getSnapshot();
 				annotationFrameStore.publish({
 					...frame,
-					transform: { scale: cameraContainer.scale.x, x, y },
+					transform: {
+						scale: cameraContainer.scale.x,
+						x,
+						y,
+						tilt: cameraTiltMatrix(cameraContainer, result.stageSize),
+					},
 				});
 			}
 			laidOutStageSizeRef.current = result.stageSize;

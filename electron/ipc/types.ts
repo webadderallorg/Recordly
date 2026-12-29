@@ -152,33 +152,12 @@ export interface CursorTelemetryPoint {
 	cursorType?: CursorVisualType;
 }
 
-/**
- * One keystroke, recorded WITHOUT the character and WITHOUT the raw key code.
- *
- * Storing either would let the telemetry be replayed into text on a known
- * keyboard layout, so both are discarded at capture time. The coarse
- * `keyClass` plus the cursor position is the full set of signals the
- * auto-zoom-on-typing heuristic consumes.
- */
+/** One second containing a typing burst and its approximate pointer location. */
 export interface TypingTelemetryPoint {
 	timeMs: number;
 	cx: number;
 	cy: number;
-	keyClass: TypingKeyClass;
 }
-
-export type TypingKeyClass =
-	| "printable"
-	| "space"
-	| "enter"
-	| "backspace"
-	| "delete"
-	| "tab"
-	| "escape"
-	| "arrow"
-	| "navigation"
-	| "shortcut"
-	| "other";
 
 export type NativeMacWindowSource = {
 	id: string;
@@ -217,30 +196,7 @@ export type HookMouseEvent = {
 
 export type HookEventListener = (event: HookMouseEvent) => void;
 
-/**
- * uiohook-napi's keyboard payload is a FLAT object (not nested under `data`,
- * unlike the mouse payload we defensively unwrap). `keycode` is a raw
- * layout-dependent scan code and is consumed transiently by
- * `classifyTypingKey` — it is never persisted.
- */
-export type HookKeyboardEvent = {
-	type?: number;
-	time?: number;
-	keycode?: number;
-	altKey?: boolean;
-	ctrlKey?: boolean;
-	metaKey?: boolean;
-	shiftKey?: boolean;
-	data?: {
-		keycode?: number;
-		altKey?: boolean;
-		ctrlKey?: boolean;
-		metaKey?: boolean;
-		shiftKey?: boolean;
-	};
-};
-
-export type HookKeyboardEventListener = (event: HookKeyboardEvent) => void;
+export type HookKeyboardEventListener = () => void;
 
 export type UiohookLike = {
 	// The hook is a single native emitter serving both mouse and keyboard

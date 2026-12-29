@@ -10,6 +10,7 @@ export interface RecordingPreferencesPatch {
 	webcamEnabled?: boolean;
 	webcamDeviceId?: string;
 	floatingWebcamPreviewVisible?: boolean;
+	typingActivityEnabled?: boolean;
 }
 
 type RecordingSettingsPatch = RecordingPreferencesPatch & { recordingsDir?: string };
