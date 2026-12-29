@@ -95,10 +95,35 @@
 		"description": "Recordly can scan and apply masks to sensitive information in your recordings. Accuracy is not 100%",
 		"empty": "No sensitive info was detected.",
 		"scanPending": "Scanning...",
-		"upgrade": "Upgrade to automatically redact sensitive data"
+		"upgrade": "Upgrade to automatically redact sensitive data",
+		"minutes": "About {{minutes}} min left",
+		"seconds": "About {{seconds}} s left",
+		"scanning": "Scanning… {{percent}}%",
+		"sensitive": "Emails and phone numbers",
+		"faces": "Faces",
+		"text": "All text",
+		"failed": "The recording scan couldn’t finish. No masks were added. Try again.",
+		"select": "Select what to mask",
+		"progress": "Recording scan",
+		"scan": "Scan recording"
 	},
 	"maskPicker": {
-		"clear": "Clear"
+		"clear": "Clear",
+		"cancel": "Cancel",
+		"preview": "Detected frame",
+		"toggle": "Toggle highlighted area",
+		"error": "Preview unavailable",
+		"loading": "Loading preview…",
+		"text": "Text",
+		"face": "Face",
+		"title": "Choose areas to hide",
+		"count": "{{count}} of {{total}} selected",
+		"all": "Select all",
+		"area": "Area {{number}}",
+		"inspect": "Preview area {{number}}",
+		"prev": "Previous page",
+		"next": "Next page",
+		"apply": "Add masks"
 	},
 	"spaceKey": "Space",
 	"scrollKey": "Scroll",
@@ -185,5 +210,7 @@
 	"captionStyleClassic": "Classic",
 	"captionStyleReveal": "Reveal",
 	"captionStyleSeeMore": "See more styles",
-	"captionStyleShowFewer": "Show fewer styles"
+	"captionStyleShowFewer": "Show fewer styles",
+	"solidMask": "Solid",
+	"maskColor": "Mask color"
 }

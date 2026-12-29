@@ -1,23 +1,38 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { translateForLocale } from "@/i18n/messages";
 import { invalidateCloudBillingReads } from "./cloudBillingReads";
 import { PUBLIC_BILLING_ENDPOINT } from "./endpoint";
-import { checkShareCapacity } from "./shareCapacity";
+import { capacityMessage, checkShareCapacity } from "./shareCapacity";
 
 afterEach(() => {
 	invalidateCloudBillingReads();
 	vi.unstubAllGlobals();
 });
+it("shows the actual recording cap and avoids deletion advice for a zero allowance", () => {
+	const translate = translateForLocale.bind(null, "en");
+	expect(capacityMessage(translate, 5, true)).toBe(
+		"Delete recordings from Shared until you have fewer than 5 cloud recordings.",
+	);
+	expect(capacityMessage(translate, 5, false)).toContain("Daily upload limits still apply.");
+	expect(capacityMessage(translate, 3, false)).toContain("fewer than 3 cloud recordings");
+	expect(capacityMessage(translate, 0, false)).toBe(
+		"Your current plan allows no cloud recordings.",
+	);
+});
+
 function mockList(result: unknown) {
 	const manage = vi.fn().mockResolvedValue(result);
 	vi.stubGlobal("window", { electronAPI: { cloudShareManage: manage } });
 	return manage;
 }
 it.each([
-	[0, { available: true }],
-	[4, { available: true }],
-	[5, { available: false, recordingLimitReached: true, canUpgrade: true }],
-	[6, { available: false, recordingLimitReached: true, canUpgrade: true }],
-])("checks the five-share hosted allowance with %i recordings", async (recordings, expected) => {
+	[0, 5, { available: true }],
+	[4, 5, { available: true }],
+	[5, 5, { available: false, reachedRecordingLimit: 5, canUpgrade: true }],
+	[6, 5, { available: false, reachedRecordingLimit: 5, canUpgrade: true }],
+	[3, 3, { available: false, reachedRecordingLimit: 3, canUpgrade: true }],
+	[0, 0, { available: false, reachedRecordingLimit: 0, canUpgrade: true }],
+])("checks %i recordings against a hosted limit of %i", async (recordings, recordingLimit, expected) => {
 	const manage = mockList({ success: true, videos: [] });
 	window.electronAPI.cloudBilling = vi.fn().mockResolvedValue({
 		success: true,
@@ -33,7 +48,7 @@ it.each([
 		},
 		usage: {
 			recordings,
-			recordingLimit: 5,
+			recordingLimit,
 			maxRecordingBytes: 1e9,
 			storageBytes: 0,
 			storageLimitBytes: 1e11,
@@ -54,7 +69,7 @@ it.each([
 	manage.mockResolvedValue({ success: true, videos: Array(5).fill({ ready: true }) });
 	expect(await checkShareCapacity(endpoint, "token", undefined, true)).toEqual({
 		available: false,
-		recordingLimitReached: true,
+		reachedRecordingLimit: 5,
 	});
 });
 

@@ -168,6 +168,10 @@
 			"echo": {
 				"label": "エコー",
 				"description": "2つの柔らかなリングが、すっきりした波動で外側に広がります。"
+			},
+			"ink": {
+				"label": "インク",
+				"description": "インクが飛び散り、小さなしずくになります。"
 			}
 		},
 		"cursorMotionBlur": "カーソルのモーションブラー",
@@ -196,6 +200,8 @@
 		"webcamHeight": "ウェブカメラの高さ",
 		"webcamCrop": "ウェブカメラの切り抜き",
 		"webcamReactToZoom": "ウェブカメラをズームに連動",
+		"webcamEndHere": "再生位置でカメラ映像を終了",
+		"webcamRestore": "終了位置をリセット",
 		"webcamMirror": "ウェブカメラを左右反転",
 		"webcamRoundness": "ウェブカメラの角丸",
 		"webcamShadow": "ウェブカメラの影",
@@ -307,7 +313,9 @@
 			"end": "終了",
 			"split": "分割",
 			"merge": "結合",
-			"delete": "削除"
+			"delete": "削除",
+			"splitNeedsWords": "分割するには、各言語に2つ以上の単語が必要です。",
+			"mergeNeedsTracks": "結合するには、両方の字幕で言語トラックと選択中の言語が一致している必要があります。"
 		},
 		"generation": "生成",
 		"useCustomModel": "カスタムモデルを使用",
@@ -437,7 +445,8 @@
 			"fast": "速度優先",
 			"balanced": "バランス",
 			"quality": "画質優先"
-		}
+		},
+		"nativeMetal": "ネイティブMetal書き出しを使用（ベータ版）"
 	},
 	"audio": {
 		"title": "音声",
@@ -547,6 +556,7 @@
 		"launchDescription": "コンピューターにログインするとRecordlyを自動で起動します。",
 		"showDock": "DockにRecordlyを表示",
 		"showTaskbar": "タスクバーにRecordlyを表示",
+		"dimOutsideRecording": "録画範囲の外側を暗くする",
 		"hideDock": "録画中はDockから隠す",
 		"hideTaskbar": "録画中はタスクバーから隠す",
 		"dockDescription": "アプリの起動中はDockにRecordlyを表示します。",

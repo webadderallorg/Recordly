@@ -4,15 +4,35 @@ import { invalidateCloudBillingReads, readCloudBilling } from "./cloudBillingRea
 import { isSelfHostedShareEndpoint } from "./endpoint";
 
 const LEGACY_RECORDING_LIMIT = 5;
-export const RECORDING_LIMIT_MESSAGE =
-	"You have 5 cloud recordings. Delete one from Shared before sharing another.";
-export const STORAGE_FULL_MESSAGE =
-	"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.";
+export function capacityMessage(
+	t: typeof translate,
+	limit: number | undefined,
+	selfHosted: boolean,
+) {
+	if (limit === undefined)
+		return t(
+			"editor.cloud.storageFull",
+			"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",
+		);
+	if (limit === 0)
+		return t("editor.cloud.noCloudRecordings", "Your current plan allows no cloud recordings.");
+	if (selfHosted)
+		return t(
+			"editor.cloud.selfHostedRecordingLimit",
+			"Delete recordings from Shared until you have fewer than {{limit}} cloud recordings.",
+			{ limit },
+		);
+	return t(
+		"editor.cloud.recordingLimit",
+		"Delete recordings from Shared until you have fewer than {{limit}} cloud recordings. Daily upload limits still apply.",
+		{ limit },
+	);
+}
 
 export interface ShareCapacity {
 	available: boolean;
 	canUpgrade?: true;
-	recordingLimitReached?: true;
+	reachedRecordingLimit?: number;
 }
 
 export class ShareSignInRequiredError extends Error {
@@ -107,12 +127,12 @@ async function readShareCapacity(
 		if (!library.success || !Array.isArray(library.videos)) throw capacityError(library);
 		return library.videos.length < LEGACY_RECORDING_LIMIT
 			? { available: true }
-			: { available: false, recordingLimitReached: true };
+			: { available: false, reachedRecordingLimit: LEGACY_RECORDING_LIMIT };
 	}
 	const { usage } = parseCloudBillingStatus(result);
 	// The service counts pending uploads and enforces the limit when reserving a slot.
 	if (usage.recordingLimit !== null && usage.recordings >= usage.recordingLimit)
-		return { available: false, recordingLimitReached: true, canUpgrade: true };
+		return { available: false, reachedRecordingLimit: usage.recordingLimit, canUpgrade: true };
 	return {
 		available: usage.storageLimitBytes === null || usage.storageBytes < usage.storageLimitBytes,
 	};

@@ -111,7 +111,7 @@ test("Free accounts can open the share form with a slot remaining", async ({ pag
 
 async function openShareUpgrade(page: Page) {
 	const publish = await openShareLink(page);
-	await expect(publish.getByText(/You have 5 cloud recordings/)).toBeVisible();
+	await expect(publish.getByText(/fewer than 5 cloud recordings/)).toBeVisible();
 	await publish.getByRole("button", { name: "Upgrade", exact: true }).click();
 	const modal = pricing(page);
 	await expect(

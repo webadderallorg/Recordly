@@ -150,6 +150,10 @@
 			"echo": {
 				"label": "메아리",
 				"description": "두 개의 부드러운 고리가 선명한 맥동과 함께 바깥으로 퍼집니다."
+			},
+			"ink": {
+				"label": "잉크",
+				"description": "잉크가 작은 방울로 흩어집니다."
 			}
 		},
 		"cursorMotionBlur": "커서 모션 블러",
@@ -178,6 +182,8 @@
 		"webcamHeight": "웹캠 높이",
 		"webcamCrop": "웹캠 자르기",
 		"webcamReactToZoom": "확대 시 웹캠 반응",
+		"webcamEndHere": "재생 위치에서 웹캠 끝내기",
+		"webcamRestore": "웹캠 종료 위치 초기화",
 		"webcamMirror": "웹캠 미러링",
 		"webcamRoundness": "웹캠 둥글기",
 		"webcamShadow": "웹캠 그림자",
@@ -289,7 +295,9 @@
 			"end": "끝",
 			"split": "분할",
 			"merge": "병합",
-			"delete": "삭제"
+			"delete": "삭제",
+			"splitNeedsWords": "분할하려면 각 언어에 단어가 2개 이상 있어야 합니다.",
+			"mergeNeedsTracks": "병합하려면 두 자막의 언어 트랙과 활성 언어가 일치해야 합니다."
 		},
 		"generation": "생성",
 		"useCustomModel": "사용자 지정 모델 사용",
@@ -419,7 +427,8 @@
 			"fast": "빠르게",
 			"balanced": "균형",
 			"quality": "품질"
-		}
+		},
+		"nativeMetal": "네이티브 Metal 내보내기 사용(베타)"
 	},
 	"audio": {
 		"title": "오디오",
@@ -547,6 +556,7 @@
 		"launchDescription": "컴퓨터에 로그인하면 Recordly를 자동으로 실행합니다.",
 		"showDock": "Dock에 Recordly 표시",
 		"showTaskbar": "작업 표시줄에 Recordly 표시",
+		"dimOutsideRecording": "녹화 영역 밖의 화면 어둡게 하기",
 		"hideDock": "녹화 중 Dock에서 숨기기",
 		"hideTaskbar": "녹화 중 작업 표시줄에서 숨기기",
 		"dockDescription": "앱이 열려 있는 동안 Dock에서 Recordly에 접근할 수 있도록 합니다.",
