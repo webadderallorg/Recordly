@@ -154,6 +154,10 @@ export interface SettingsPanelProps {
 	onAnnotationBlurIntensityChange?: (id: string, intensity: number) => void;
 	onAnnotationBlurModeChange?: (id: string, mode: BlurMode) => void;
 	onAnnotationBlurColorChange?: (id: string, color: string) => void;
+	onAnnotationSpotlightOpacityChange?: (id: string, opacity: number) => void;
+	onApplySpotlightOpacityToAll?: (opacity: number) => void;
+	onAnnotationDisabledChange?: (id: string, disabled: boolean) => void;
+	onAnnotationFocusStart?: (startMs: number) => void;
 	onAnnotationDelete?: (id: string) => void;
 	onClearMasks?: () => void;
 	autoCaptions?: CaptionCue[];

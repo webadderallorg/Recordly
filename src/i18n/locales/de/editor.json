@@ -157,7 +157,14 @@
 		"imageUploadFailed": "Bild konnte nicht geladen werden",
 		"imageUploadFailedDescription": "Dieses Bild konnte nicht gelesen werden. Wähle eine andere Datei oder versuche es erneut.",
 		"arrowDirectionOption": "Pfeilrichtung: {{direction}}",
-		"customColor": "Benutzerdefinierte Farbe"
+		"customColor": "Benutzerdefinierte Farbe",
+		"spotlight": "Spotlight",
+		"spotlightOpacity": "Spotlight-Deckkraft: {{opacity}} %",
+		"resetSpotlightOpacity": "Zurücksetzen",
+		"applySpotlightOpacityToAll": "Auf alle Spotlights anwenden",
+		"focusSpotlightStart": "Zum Spotlight-Anfang springen",
+		"disableSpotlight": "Deaktivieren",
+		"disableSpotlightDescription": "Deaktiviert wird das Spotlight nicht gerendert, bleibt aber in der Zeitleiste."
 	},
 	"fontStyles": {
 		"classic": "Klassisch",

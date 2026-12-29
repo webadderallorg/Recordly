@@ -201,6 +201,7 @@ export function useTimelineEditingController(input: Input) {
 		dispatchAnnotation: timeline.dispatchAnnotation,
 		nextAnnotationIdRef: input.nextAnnotationIdRef,
 		nextAnnotationZIndexRef: input.nextAnnotationZIndexRef,
+		handleSeek: playback.handleSeek,
 	});
 
 	const copiedRegionRef = useRef<CopiedTimelineRegion | null>(null);

@@ -55,8 +55,12 @@ export class FrameAnnotations {
 	}
 
 	hasActiveBlurAnnotations(timeMs: number): boolean {
-		return (this.context.config.annotationRegions ?? []).some((annotation) =>
-			activeMask(annotation, timeMs),
+		return (this.context.config.annotationRegions ?? []).some(
+			(annotation) =>
+				activeMask(annotation, timeMs) ||
+				(annotation.type === "spotlight" &&
+					!annotation.disabled &&
+					isAnnotationActiveAtTime(annotation, timeMs)),
 		);
 	}
 
@@ -122,6 +126,7 @@ export class FrameAnnotations {
 			this.context.config.cursorTelemetry,
 			cursorTimeMs,
 			this.context.config.clipRegions,
+			this.context.config.borderRadius,
 		);
 
 		this.context.captions.drawCaptionOverlay(context);

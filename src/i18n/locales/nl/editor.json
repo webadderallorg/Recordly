@@ -157,7 +157,14 @@
 		"imageUploadFailed": "Afbeelding kon niet worden geladen",
 		"imageUploadFailedDescription": "Deze afbeelding kon niet worden gelezen. Kies een ander bestand of probeer opnieuw.",
 		"arrowDirectionOption": "Pijlrichting: {{direction}}",
-		"customColor": "Aangepaste kleur"
+		"customColor": "Aangepaste kleur",
+		"spotlight": "Spotlight",
+		"spotlightOpacity": "Spotlight-dekking: {{opacity}}%",
+		"resetSpotlightOpacity": "Herstellen",
+		"applySpotlightOpacityToAll": "Toepassen op alle spotlights",
+		"focusSpotlightStart": "Naar begin van spotlight",
+		"disableSpotlight": "Uitschakelen",
+		"disableSpotlightDescription": "Uitgeschakeld wordt de spotlight niet weergegeven, maar blijft hij op de tijdlijn staan."
 	},
 	"fontStyles": {
 		"classic": "Klassiek",

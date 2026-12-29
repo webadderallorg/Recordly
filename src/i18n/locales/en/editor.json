@@ -157,7 +157,14 @@
 		"imageUploadFailed": "Could not load image",
 		"imageUploadFailedDescription": "Could not read this image. Choose another file or try again.",
 		"arrowDirectionOption": "Arrow direction: {{direction}}",
-		"customColor": "Custom color"
+		"customColor": "Custom color",
+		"spotlight": "Spotlight",
+		"spotlightOpacity": "Spotlight opacity: {{opacity}}%",
+		"resetSpotlightOpacity": "Reset",
+		"applySpotlightOpacityToAll": "Apply to all spotlights",
+		"focusSpotlightStart": "Jump to spotlight start",
+		"disableSpotlight": "Disable",
+		"disableSpotlightDescription": "When disabled, the spotlight is not rendered but stays on the timeline."
 	},
 	"fontStyles": {
 		"classic": "Classic",

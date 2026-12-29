@@ -6,6 +6,14 @@ import {
 	type CropRegion,
 	type CursorTelemetryPoint,
 } from "@/components/video-editor/types";
+import {
+	getActiveSpotlights,
+	getSpotlightDimAlpha,
+	getSpotlightHoleStrengths,
+	paintSpotlightMask,
+	SPOTLIGHT_CORNER_RADIUS,
+} from "@/lib/spotlight/spotlightMask";
+import { scalePreviewBorderRadius } from "@/components/video-editor/videoPlayback/layoutUtils";
 import { getAnnotationTextLayout, renderArrow, renderText } from "./annotationDrawing";
 
 export interface AnnotationRenderAssets {
@@ -52,6 +60,65 @@ function getBlurBufferCanvas(): HTMLCanvasElement | null {
 		blurBufferCanvas = document.createElement("canvas");
 	}
 	return blurBufferCanvas;
+}
+
+let spotlightBufferCanvas: HTMLCanvasElement | null = null;
+
+function getSpotlightBufferCanvas(): HTMLCanvasElement | null {
+	if (typeof document === "undefined") return null;
+	if (!spotlightBufferCanvas) {
+		spotlightBufferCanvas = document.createElement("canvas");
+	}
+	return spotlightBufferCanvas;
+}
+
+function renderSpotlightMask(
+	ctx: CanvasRenderingContext2D,
+	annotations: AnnotationRegion[],
+	currentTimeMs: number,
+	annotationRect: AnnotationCoordinateRect,
+	scaleFactor: number,
+	sceneTransform: AnnotationSceneTransform | undefined,
+	videoCornerRadius: number,
+): void {
+	const spotlights = getActiveSpotlights(annotations, currentTimeMs);
+	if (spotlights.length === 0) return;
+
+	const alpha = getSpotlightDimAlpha(spotlights, currentTimeMs);
+	const buffer = getSpotlightBufferCanvas();
+	const bufferCtx = buffer?.getContext("2d");
+	if (!buffer || !bufferCtx || alpha <= 0) return;
+
+	if (buffer.width !== ctx.canvas.width || buffer.height !== ctx.canvas.height) {
+		buffer.width = ctx.canvas.width;
+		buffer.height = ctx.canvas.height;
+	}
+	bufferCtx.clearRect(0, 0, buffer.width, buffer.height);
+
+	const sceneScale = sceneTransform?.scale ?? 1;
+	const strengths = getSpotlightHoleStrengths(spotlights, currentTimeMs);
+	const painted = paintSpotlightMask(bufferCtx, {
+		area: transformAnnotationRect(annotationRect, sceneTransform),
+		areaRadius: videoCornerRadius * sceneScale,
+		holes: spotlights.map((spotlight, index) => ({
+			...transformAnnotationRect(
+				{
+					x: annotationRect.x + (spotlight.position.x / 100) * annotationRect.width,
+					y: annotationRect.y + (spotlight.position.y / 100) * annotationRect.height,
+					width: (spotlight.size.width / 100) * annotationRect.width,
+					height: (spotlight.size.height / 100) * annotationRect.height,
+				},
+				sceneTransform,
+			),
+			strength: strengths[index],
+		})),
+		holeRadius: SPOTLIGHT_CORNER_RADIUS * scaleFactor * sceneScale,
+		alpha,
+	});
+
+	if (painted) {
+		ctx.drawImage(buffer, 0, 0);
+	}
 }
 
 function getAnnotationImageContent(annotation: AnnotationRegion): string | null {
@@ -164,6 +231,7 @@ export async function renderAnnotations(
 	telemetry?: CursorTelemetryPoint[],
 	cursorTimeMs = currentTimeMs,
 	clips?: import("@/components/video-editor/types").ClipRegion[],
+	borderRadius = 0,
 ): Promise<void> {
 	const bounds = coordinateRect ?? {
 		x: 0,
@@ -172,6 +240,20 @@ export async function renderAnnotations(
 		height: canvasHeight,
 	};
 
+	if (annotations.some((a) => a.type === "spotlight" && !a.disabled)) {
+		renderSpotlightMask(
+			ctx,
+			annotations,
+			currentTimeMs,
+			bounds,
+			scaleFactor,
+			sceneTransform,
+			scalePreviewBorderRadius(bounds.width, bounds.height, borderRadius, {
+				width: canvasWidth,
+				height: canvasHeight,
+			}),
+		);
+	}
 	const layers = evaluateScene(annotations, {
 		timeMs: currentTimeMs,
 		telemetry,
@@ -354,6 +436,8 @@ export async function renderAnnotationToCanvas(
 				scaleFactor,
 			);
 			break;
+		case "spotlight":
+			return null;
 		case "blur":
 			// Blur annotations must sample already-rendered scene pixels,
 			// so they cannot be rasterized as standalone sprites.

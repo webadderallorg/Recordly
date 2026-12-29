@@ -157,7 +157,14 @@
 		"imageUploadFailed": "Не удалось загрузить изображение",
 		"imageUploadFailedDescription": "Не удалось прочитать изображение. Выберите другой файл или повторите попытку.",
 		"arrowDirectionOption": "Направление стрелки — {{direction}}",
-		"customColor": "Свой цвет"
+		"customColor": "Свой цвет",
+		"spotlight": "Прожектор",
+		"spotlightOpacity": "Непрозрачность прожектора: {{opacity}}%",
+		"resetSpotlightOpacity": "Сбросить",
+		"applySpotlightOpacityToAll": "Применить ко всем прожекторам",
+		"focusSpotlightStart": "Перейти к началу прожектора",
+		"disableSpotlight": "Отключить",
+		"disableSpotlightDescription": "Отключённый прожектор не отображается, но остаётся на таймлайне."
 	},
 	"fontStyles": {
 		"classic": "Классический",

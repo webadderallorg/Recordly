@@ -202,6 +202,7 @@ export async function renderFrame(
 			context.config.cursorTelemetry,
 			cursorTimeMs,
 			context.config.clipRegions,
+			context.config.borderRadius,
 		);
 	}
 

@@ -54,6 +54,10 @@ export function SettingsPanel(input: SettingsPanelProps) {
 		onAnnotationBlurIntensityChange,
 		onAnnotationBlurModeChange,
 		onAnnotationBlurColorChange,
+		onAnnotationSpotlightOpacityChange,
+		onApplySpotlightOpacityToAll,
+		onAnnotationDisabledChange,
+		onAnnotationFocusStart,
 		onAnnotationDelete,
 		onClearMasks,
 		advanced,
@@ -162,6 +166,23 @@ export function SettingsPanel(input: SettingsPanelProps) {
 				onBlurColorChange={
 					onAnnotationBlurColorChange
 						? (color) => onAnnotationBlurColorChange(selectedAnnotation.id, color)
+						: undefined
+				}
+				onSpotlightOpacityChange={
+					onAnnotationSpotlightOpacityChange
+						? (opacity) =>
+								onAnnotationSpotlightOpacityChange(selectedAnnotation.id, opacity)
+						: undefined
+				}
+				onApplySpotlightOpacityToAll={onApplySpotlightOpacityToAll}
+				onDisabledChange={
+					onAnnotationDisabledChange
+						? (disabled) => onAnnotationDisabledChange(selectedAnnotation.id, disabled)
+						: undefined
+				}
+				onFocusStart={
+					onAnnotationFocusStart
+						? () => onAnnotationFocusStart(selectedAnnotation.startMs)
 						: undefined
 				}
 				onDelete={() => onAnnotationDelete(selectedAnnotation.id)}

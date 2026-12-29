@@ -3,6 +3,7 @@ import { recordAppDiagnostic } from "@/lib/feedback/diagnostics";
 import { createPreviewLoad, recordPreviewFailure } from "@/lib/feedback/previewDiagnostics";
 import { formatAspectRatioForCSS } from "@/utils/aspectRatioUtils";
 import { GLASS_RIM_COLOR } from "../glassRim";
+import { PlaybackSpotlights } from "../SpotlightMaskOverlay";
 import { PlaybackAnnotations } from "./PlaybackAnnotations";
 import { PlaybackCaptions } from "./PlaybackCaptions";
 import type { PlaybackProps } from "./playbackProps";
@@ -83,6 +84,7 @@ export type PlaybackViewInput = Pick<
 	| "commitCaptionEdit"
 	| "cancelCaptionEdit"
 	| "captionEditTextMetrics"
+	| "borderRadius"
 	| "annotationFrameStore"
 	| "clipPlaybackRef"
 	| "annotationRegions"
@@ -343,6 +345,9 @@ export function PlaybackView(input: PlaybackViewInput) {
 							</div>
 						) : null}
 					</>
+					{annotationRegions.some(
+						(region) => region.type === "spotlight" && !region.disabled,
+					) && <PlaybackSpotlights {...input} />}
 					<PlaybackCaptions {...input} />
 					<div
 						className="absolute inset-0"

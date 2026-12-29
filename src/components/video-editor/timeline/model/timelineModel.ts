@@ -7,6 +7,7 @@ import type {
 	ZoomRegion,
 } from "../../types";
 import {
+	DEFAULT_SPOTLIGHT_OPACITY,
 	getAudioRegionEarliestStartMs,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
@@ -30,6 +31,10 @@ export function getAnnotationLabel(region: AnnotationRegion): string {
 		return "Image";
 	}
 	if (region.type === "blur") return "Mask";
+	if (region.type === "spotlight") {
+		const opacity = Math.round(region.spotlightOpacity ?? DEFAULT_SPOTLIGHT_OPACITY);
+		return `Spotlight ${opacity}%`;
+	}
 	return "Arrow";
 }
 

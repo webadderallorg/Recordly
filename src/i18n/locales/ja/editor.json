@@ -157,7 +157,14 @@
 		"imageUploadFailed": "画像を読み込めませんでした",
 		"imageUploadFailedDescription": "この画像を読み込めませんでした。別のファイルを選ぶか、もう一度お試しください。",
 		"arrowDirectionOption": "矢印の方向：{{direction}}",
-		"customColor": "カスタムカラー"
+		"customColor": "カスタムカラー",
+		"spotlight": "スポットライト",
+		"spotlightOpacity": "スポットライトの不透明度：{{opacity}}%",
+		"resetSpotlightOpacity": "リセット",
+		"applySpotlightOpacityToAll": "すべてのスポットライトに適用",
+		"focusSpotlightStart": "スポットライトの開始位置へ移動",
+		"disableSpotlight": "無効にする",
+		"disableSpotlightDescription": "無効にすると、スポットライトはタイムラインに残りますが、映像には表示されません。"
 	},
 	"fontStyles": {
 		"classic": "クラシック",

@@ -5,6 +5,7 @@ import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
 import { ColorControl, ColorPalette } from "@/components/ui/color-picker";
 import { Info, Trash as Trash2, UploadSimple as Upload } from "@/components/ui/icons";
 import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { type CustomFont, getCustomFonts } from "@/lib/customFonts";
 import { useScopedT } from "../../contexts/I18nContext";
@@ -13,6 +14,7 @@ import { isOpaqueHexColor } from "./annotations/mask";
 import { annotationTools } from "./annotationTools";
 import { AnnotationTextSettings } from "./settings/AnnotationTextSettings";
 import { useScrollFade } from "./settings/useScrollFade";
+import { DEFAULT_SPOTLIGHT_OPACITY } from "./types";
 import type {
 	AnnotationRegion,
 	AnnotationType,
@@ -30,6 +32,10 @@ interface AnnotationSettingsPanelProps {
 	onBlurIntensityChange?: (intensity: number) => void;
 	onBlurModeChange?: (mode: BlurMode) => void;
 	onBlurColorChange?: (color: string) => void;
+	onSpotlightOpacityChange?: (opacity: number) => void;
+	onApplySpotlightOpacityToAll?: (opacity: number) => void;
+	onDisabledChange?: (disabled: boolean) => void;
+	onFocusStart?: () => void;
 	onDelete: () => void;
 	onClearMasks?: () => void;
 }
@@ -56,6 +62,10 @@ export function AnnotationSettingsPanel({
 	onBlurIntensityChange,
 	onBlurModeChange,
 	onBlurColorChange,
+	onSpotlightOpacityChange,
+	onApplySpotlightOpacityToAll,
+	onDisabledChange,
+	onFocusStart,
 	onDelete,
 	onClearMasks,
 }: AnnotationSettingsPanelProps) {
@@ -331,6 +341,97 @@ export function AnnotationSettingsPanel({
 							</div>
 						)}
 
+						{annotation.type === "spotlight" && (
+							<div className="space-y-4">
+								{onFocusStart && (
+									<Button
+										variant="outline"
+										size="sm"
+										onClick={onFocusStart}
+										className="w-full bg-foreground/5 border-foreground/10 text-foreground hover:bg-foreground/10"
+									>
+										{t("annotations.focusSpotlightStart")}
+									</Button>
+								)}
+
+								<div className="p-4 bg-foreground/5 rounded-xl border border-foreground/10 space-y-3">
+									<div className="flex items-center justify-between gap-2">
+										<span className="text-xs font-medium text-foreground">
+											{t("annotations.spotlightOpacity", undefined, {
+												opacity: Math.round(
+													annotation.spotlightOpacity ??
+														DEFAULT_SPOTLIGHT_OPACITY,
+												),
+											})}
+										</span>
+										<Button
+											variant="ghost"
+											size="sm"
+											className="h-7 px-2 text-xs text-muted-foreground"
+											disabled={
+												(annotation.spotlightOpacity ??
+													DEFAULT_SPOTLIGHT_OPACITY) ===
+												DEFAULT_SPOTLIGHT_OPACITY
+											}
+											onClick={() =>
+												onSpotlightOpacityChange?.(
+													DEFAULT_SPOTLIGHT_OPACITY,
+												)
+											}
+										>
+											{t("annotations.resetSpotlightOpacity")}
+										</Button>
+									</div>
+									<Slider
+										aria-label={t("annotations.spotlight")}
+										value={[
+											annotation.spotlightOpacity ??
+												DEFAULT_SPOTLIGHT_OPACITY,
+										]}
+										onValueChange={([value]) =>
+											onSpotlightOpacityChange?.(value)
+										}
+										min={0}
+										max={100}
+										step={1}
+										className="w-full"
+									/>
+									{onApplySpotlightOpacityToAll && (
+										<Button
+											variant="outline"
+											size="sm"
+											className="w-full bg-foreground/5 border-foreground/10 text-foreground hover:bg-foreground/10"
+											onClick={() =>
+												onApplySpotlightOpacityToAll(
+													annotation.spotlightOpacity ??
+														DEFAULT_SPOTLIGHT_OPACITY,
+												)
+											}
+										>
+											{t("annotations.applySpotlightOpacityToAll")}
+										</Button>
+									)}
+								</div>
+
+								{onDisabledChange && (
+									<div className="p-4 bg-foreground/5 rounded-xl border border-foreground/10 flex items-start justify-between gap-3">
+										<div className="space-y-1">
+											<span className="text-xs font-medium text-foreground block">
+												{t("annotations.disableSpotlight")}
+											</span>
+											<span className="text-xs text-muted-foreground block">
+												{t("annotations.disableSpotlightDescription")}
+											</span>
+										</div>
+										<Switch
+											checked={annotation.disabled === true}
+											onCheckedChange={onDisabledChange}
+											aria-label={t("annotations.disableSpotlight")}
+										/>
+									</div>
+								)}
+							</div>
+						)}
 						{annotation.type === "blur" && (
 							<div className="space-y-4">
 								<div className="flex flex-col items-center">

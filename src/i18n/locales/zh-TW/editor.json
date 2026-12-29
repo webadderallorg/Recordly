@@ -157,7 +157,14 @@
 		"imageUploadFailed": "無法載入圖片",
 		"imageUploadFailedDescription": "無法讀取此圖片。請選擇其他檔案或重試。",
 		"arrowDirectionOption": "箭頭方向：{{direction}}",
-		"customColor": "自訂色彩"
+		"customColor": "自訂色彩",
+		"spotlight": "聚光燈",
+		"spotlightOpacity": "聚光燈透明度：{{opacity}}%",
+		"resetSpotlightOpacity": "重設",
+		"applySpotlightOpacityToAll": "套用到所有聚光燈",
+		"focusSpotlightStart": "跳至聚光燈起點",
+		"disableSpotlight": "停用",
+		"disableSpotlightDescription": "停用後不會渲染聚光燈，但仍保留在時間軸上。"
 	},
 	"fontStyles": {
 		"classic": "經典",
