@@ -8,7 +8,6 @@ import {
 	Separator,
 	TextField,
 } from "@heroui/react";
-import { Layout } from "@phosphor-icons/react";
 import { useState } from "react";
 import { FaYoutube } from "react-icons/fa6";
 import instagram from "@/assets/aspect-ratio/instagram.png";
@@ -176,8 +175,9 @@ export function AspectRatioPicker({
 				className="h-7 gap-1.5 px-2 text-xs"
 				aria-label={`${t("editor.aspectRatio.title", "Aspect ratio")}: ${label}`}
 			>
-				<Layout className="size-4 shrink-0" aria-hidden="true" />
-				<span className="font-medium">{label}</span>
+				<span className="font-medium">
+					{t("editor.aspectRatio.triggerLabel", "Ratio: {{ratio}}", { ratio: label })}
+				</span>
 				<CaretDown className="size-3" />
 			</Button>
 			<Popover.Content placement="bottom" offset={6} className="aspect-ratio-picker">

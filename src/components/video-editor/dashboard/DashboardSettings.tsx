@@ -2,14 +2,19 @@ import { createContext, type ReactNode, useContext, useEffect, useState } from "
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { LocalizedError } from "@/components/feedback/LocalizedError";
 import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/contexts/I18nContext";
+import { loadAppSetting, saveAppSetting } from "@/lib/appSettings";
 import { supportsHudCaptureProtection } from "@/lib/hudCaptureProtection";
-import { SettingsInfo } from "../SettingsInfo";
+import {
+	parseRecordingDisplayDimming,
+	RECORDING_DISPLAY_DIMMING_KEY,
+} from "@/lib/recordingDisplayDimming";
 import { SettingsRow } from "../SettingsRow";
 import { SettingsCategory, type SettingsSection, SettingsSections } from "../SettingsSections";
+import { AgentSettings } from "./AgentSettings";
 import { AppUpdateSettings } from "./AppUpdateSettings";
-import { SettingsSidebarFooter } from "./SettingsSidebarFooter";
 import { ThemeAppearancePicker } from "./ThemeAppearancePicker";
 import "./DashboardSettings.css";
 export const DashboardSettingsContext = createContext<ReactNode>(null);
@@ -24,6 +29,27 @@ export function DashboardSettings({
 	const [directory, setDirectory] = useState("");
 	const [recordings, setRecordings] = useState("");
 	const [hideHud, setHideHud] = useState<boolean>();
+	const [displayDimming, setDisplayDimming] = useState(() =>
+		parseRecordingDisplayDimming(loadAppSetting(RECORDING_DISPLAY_DIMMING_KEY)),
+	);
+	const [intensityPreview, setIntensityPreview] = useState<number>();
+	const dimDisplaysLabel = t("settings.appPreferences.dimOtherDisplays", "Dim other displays");
+	const dimIntensityLabel = t("settings.appPreferences.dimmingIntensity", "Dimming intensity");
+	const updateDisplayDimming = (next: typeof displayDimming) => {
+		setIntensityPreview(undefined);
+		if (saveAppSetting(RECORDING_DISPLAY_DIMMING_KEY, next)) {
+			setDisplayDimming(next);
+			setFeedback(undefined);
+		} else {
+			setFeedback({
+				area: "displayDimming",
+				error: t(
+					"settings.application.updateFailed",
+					"Could not update application preferences. Try again.",
+				),
+			});
+		}
+	};
 	const [captureSupported, setCaptureSupported] = useState(false);
 	const [busy, setBusy] = useState<string>();
 	const [feedback, setFeedback] = useState<{ area: string; error?: string; message?: string }>();
@@ -128,14 +154,8 @@ export function DashboardSettings({
 			aria-label={t("settings.dashboard.label", "Dashboard settings")}
 			className="dashboard-settings"
 		>
-			<h1 className="dashboard-settings-title">
-				{t("settings.dashboard.title", "Settings")}
-			</h1>
 			<SettingsSections
 				variant="tabs"
-				sidebarFooter={(select) => (
-					<SettingsSidebarFooter onAccount={() => select("account")} />
-				)}
 				initialCategory={
 					initialCategory === "appearance" ||
 					initialCategory === "files" ||
@@ -150,6 +170,7 @@ export function DashboardSettings({
 					"recording",
 					"motion",
 					"shortcuts",
+					...(window.electronAPI?.agentSettings ? ["agents" as const] : []),
 					"account",
 					...(import.meta.env.DEV ? ["developer" as const] : []),
 				]}
@@ -169,54 +190,28 @@ export function DashboardSettings({
 				</SettingsCategory>
 				<SettingsCategory category="shortcuts">
 					<header className="dashboard-settings-group">
-						<h2 className="flex items-center gap-1.5">
-							{t("settings.categories.shortcuts", "Shortcuts")}
-							<SettingsInfo label={t("settings.categories.shortcuts", "Shortcuts")}>
-								{t(
-									"settings.appPreferences.shortcutsDescription",
-									"Customize key bindings and review fixed shortcuts.",
-								)}
-							</SettingsInfo>
-						</h2>
+						<h2>{t("settings.categories.shortcuts", "Shortcuts")}</h2>
 					</header>
 				</SettingsCategory>
 				<SettingsCategory category="account">
 					<header className="dashboard-settings-group">
-						<h2 className="flex items-center gap-1.5">
-							{t("settings.account.title", "Account")}
-							<SettingsInfo label={t("settings.account.title", "Account")}>
-								{t(
-									"settings.account.description",
-									"Manage your profile and sign-in details.",
-								)}
-							</SettingsInfo>
-						</h2>
+						<h2>{t("settings.account.title", "Account")}</h2>
 					</header>
 				</SettingsCategory>
 				<SettingsCategory category="recording">
 					<header className="dashboard-settings-group">
-						<h2 className="flex items-center gap-1.5">
-							{t("settings.categories.recording", "Recording")}
-							<SettingsInfo label={t("settings.categories.recording", "Recording")}>
-								{t(
-									"settings.appPreferences.recordingDescription",
-									"These preferences apply to new recordings.",
-								)}
-							</SettingsInfo>
-						</h2>
+						<h2>{t("settings.categories.recording", "Recording")}</h2>
+						<p>
+							{t(
+								"settings.appPreferences.recordingDescription",
+								"These preferences apply to new recordings.",
+							)}
+						</p>
 					</header>
 				</SettingsCategory>
 				<SettingsCategory category="motion">
 					<header className="dashboard-settings-group">
-						<h2 className="flex items-center gap-1.5">
-							{t("settings.categories.motion", "Motion")}
-							<SettingsInfo label={t("settings.categories.motion", "Motion")}>
-								{t(
-									"settings.appPreferences.motionScope",
-									"Changes affect this project and are remembered for new projects. Saved projects keep their own settings.",
-								)}
-							</SettingsInfo>
-						</h2>
+						<h2>{t("settings.categories.motion", "Motion")}</h2>
 						<p>
 							{t(
 								"settings.appPreferences.motionScope",
@@ -227,9 +222,7 @@ export function DashboardSettings({
 				</SettingsCategory>
 				<SettingsCategory category="developer">
 					<header className="dashboard-settings-group">
-						<h2 className="flex items-center gap-1.5">
-							{t("settings.effects.devSection", "Dev")}
-						</h2>
+						<h2>{t("settings.effects.devSection", "Dev")}</h2>
 					</header>
 				</SettingsCategory>
 				<SettingsCategory
@@ -246,6 +239,40 @@ export function DashboardSettings({
 					{settingsContent}
 				</SettingsCategory>
 				<SettingsCategory category="recording">
+					<div className="settings-group">
+						<SettingsRow title={dimDisplaysLabel} descriptionInline>
+							<Switch
+								aria-label={dimDisplaysLabel}
+								checked={displayDimming.enabled}
+								onCheckedChange={(enabled) =>
+									updateDisplayDimming({ ...displayDimming, enabled })
+								}
+							/>
+						</SettingsRow>
+						{displayDimming.enabled && (
+							<SettingsRow title={dimIntensityLabel} descriptionInline>
+								<div className="flex items-center gap-3">
+									<Slider
+										aria-label={dimIntensityLabel}
+										className="w-28"
+										min={1}
+										max={100}
+										value={[intensityPreview ?? displayDimming.intensity]}
+										onValueChange={([intensity]) =>
+											setIntensityPreview(intensity)
+										}
+										onValueCommit={([intensity]) =>
+											updateDisplayDimming({ ...displayDimming, intensity })
+										}
+									/>
+									<span className="w-9 text-right text-xs tabular-nums">
+										{intensityPreview ?? displayDimming.intensity}%
+									</span>
+								</div>
+							</SettingsRow>
+						)}
+						{status("displayDimming")}
+					</div>
 					{captureSupported && (
 						<div className="settings-group">
 							<SettingsRow
@@ -438,6 +465,12 @@ export function DashboardSettings({
 							{t("settings.application.retry", "Try again")}
 						</Button>
 					)}
+				</SettingsCategory>
+				<SettingsCategory category="agents">
+					<header className="dashboard-settings-group">
+						<h2>{t("settings.categories.agents", "Agents")}</h2>
+					</header>
+					<AgentSettings />
 				</SettingsCategory>
 				<SettingsCategory category="general">
 					<AppUpdateSettings />

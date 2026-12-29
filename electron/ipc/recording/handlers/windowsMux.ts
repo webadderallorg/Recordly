@@ -79,7 +79,7 @@ export async function performWindowsMux(expectedDurationMs?: number) {
 				},
 			});
 			await cleanupWindowsOrphanedMicAudioPath(orphanedMicAudioPath);
-			return await finalizeStoredVideo(videoPath);
+			return await finalizeStoredVideo(videoPath, undefined, "supplemental");
 		} catch (error) {
 			console.error("Failed to mux native Windows recording:", error);
 			recordNativeCaptureDiagnostics({
@@ -106,7 +106,7 @@ export async function performWindowsMux(expectedDurationMs?: number) {
 			setWindowsMicAudioPath(null);
 			await cleanupWindowsOrphanedMicAudioPath(orphanedMicAudioPath);
 			try {
-				return await finalizeStoredVideo(videoPath);
+				return await finalizeStoredVideo(videoPath, undefined, "supplemental");
 			} catch {
 				try {
 					await validateRecordedVideo(videoPath);

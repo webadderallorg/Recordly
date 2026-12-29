@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 import { productionTest } from "./production";
 
 test("dev startup shows onboarding and waits for an explicit skip", async ({ page }) => {
@@ -21,9 +22,9 @@ test("dev startup shows onboarding and waits for an explicit skip", async ({ pag
 for (const dev of [true, false]) {
 	const modeTest = dev ? test : productionTest;
 	modeTest(
-		`${dev ? "dev" : "production"} Record opens Permissions without Home`,
+		`${dev ? "dev" : "production"} Record requests permissions without Home`,
 		async ({ page }) => {
-			await installDesktopBridge(page, "preview.mp4", { signedIn: !dev, onboarded: true });
+			await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
 			await installDesktopBridgeOverrides(page, () => {
 				let screenAllowed = false;
 				window.electronAPI.getPlatform = async () => "darwin";
@@ -37,6 +38,7 @@ for (const dev of [true, false]) {
 				});
 				window.electronAPI.openScreenRecordingPreferences = async () => {
 					screenAllowed = true;
+					document.documentElement.dataset.settingsOpened = "true";
 					return { success: true };
 				};
 				window.electronAPI.closeOnboardingWindow = async () => {
@@ -49,9 +51,12 @@ for (const dev of [true, false]) {
 					return true;
 				};
 			});
-			await page.goto("/?windowType=hud-overlay");
+			await openHud(page);
 			await page.getByRole("button", { name: "Record", exact: true }).click();
-			await expect(page.locator("html")).toHaveAttribute("data-permissions-opened", "true");
+			await expect(page.locator("html")).toHaveAttribute(
+				dev ? "data-settings-opened" : "data-permissions-opened",
+				"true",
+			);
 			await expect(page.locator("html")).not.toHaveAttribute("data-dashboard-opened");
 			await page.goto("/?windowType=onboarding&permissionsOnly=1");
 			const permissions = page.getByRole("dialog", { name: "Permissions", exact: true });
@@ -107,7 +112,7 @@ test("dev skip survives editor reloads and stale production permission requests"
 for (const dev of [true, false]) {
 	const modeTest = dev ? test : productionTest;
 	modeTest(
-		`${dev ? "dev records without an account" : "production requires an account"} with recording permissions granted`,
+		`${dev ? "dev" : "production"} records without an account with permissions granted`,
 		async ({ page }) => {
 			await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
 			await installDesktopBridgeOverrides(page, () => {
@@ -117,16 +122,12 @@ for (const dev of [true, false]) {
 					return { success: true };
 				};
 			});
-			await page.goto("/?windowType=hud-overlay");
+			await openHud(page);
 			await page.getByRole("button", { name: "Record", exact: true }).click();
-			if (dev) {
-				await expect(page.locator("html")).toHaveAttribute("data-capture-started", "true");
-				await expect(page.locator("html")).not.toHaveAttribute("data-permissions-opened");
-			} else {
-				await expect(page.locator("html")).toHaveAttribute("data-dashboard-opened", "true");
-				await expect(page.locator("html")).not.toHaveAttribute("data-permissions-opened");
-				await expect(page.locator("html")).not.toHaveAttribute("data-capture-started");
-			}
+			const root = page.locator("html");
+			await expect(root).toHaveAttribute("data-capture-started", "true");
+			await expect(root).not.toHaveAttribute("data-dashboard-opened");
+			await expect(root).not.toHaveAttribute("data-permissions-opened");
 		},
 	);
 }

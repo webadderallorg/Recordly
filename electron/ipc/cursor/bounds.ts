@@ -13,6 +13,7 @@ import {
 	setWindowBoundsCaptureInterval,
 	type TrackedWindowBounds,
 	windowBoundsCaptureInterval,
+	windowsWindowCaptureSize,
 } from "../state";
 import type { NativeMacWindowSource, SelectedSource, WindowBounds } from "../types";
 import { parseWindowId } from "../utils";
@@ -78,9 +79,16 @@ export async function getNativeMacWindowsFrontToBack(options?: {
 
 	try {
 		const binaryPath = await ensureNativeWindowListBinary();
-		const { stdout } = await execFileAsync(binaryPath, ["--z-order"], {
-			timeout: 10000,
-			maxBuffer: 10 * 1024 * 1024,
+		// A stalled helper must never cause a cached window to win hit testing.
+		// Give a fresh process one attempt within the original ten-second budget.
+		const list = () =>
+			execFileAsync(binaryPath, ["--z-order"], {
+				timeout: 5000,
+				maxBuffer: 10 * 1024 * 1024,
+			});
+		const { stdout } = await list().catch((error) => {
+			if (error?.killed || error?.code === "ETIMEDOUT") return list();
+			throw error;
 		});
 		const parsed: unknown = JSON.parse(stdout);
 		if (!Array.isArray(parsed)) {
@@ -244,7 +252,9 @@ export function startWindowBoundsCapture() {
 
 	if (
 		!["darwin", "win32", "linux"].includes(process.platform) ||
-		!selectedSource?.id?.startsWith("window:")
+		!selectedSource?.id?.startsWith("window:") ||
+		(windowsWindowCaptureSize?.sourceId === selectedSource.id &&
+			windowsWindowCaptureSize.physicalOrigin)
 	) {
 		return;
 	}

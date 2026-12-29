@@ -128,6 +128,61 @@ describe("startNativeRecorder countdown overlap", () => {
 		expect(api.cancelCountdown).not.toHaveBeenCalled();
 	});
 
+	it("returns a stale Windows window for reselection instead of browser fallback", async () => {
+		const context = createContext();
+		const started = startNativeRecorder(context, {
+			...options,
+			selectedSource: { id: "window:42:0" } as ProcessedDesktopSource,
+			useNativeWindowsCapture: true,
+		});
+		resolveNative({ success: false, windowUnavailable: true });
+		await expect(started).resolves.toBe("source-unavailable");
+		expect(api.cancelCountdown).toHaveBeenCalledOnce();
+		expect(context.logNativeCaptureDiagnostics).toHaveBeenCalledWith(
+			"start-native-screen-recording",
+		);
+	});
+
+	it("asks for source reselection without browser fallback if the display layout changed", async () => {
+		const context = createContext();
+		const started = startNativeRecorder(context, {
+			...options,
+			useNativeWindowsCapture: true,
+		});
+		resolveNative({ success: false, displayChanged: true });
+
+		await expect(started).resolves.toBe("source-unavailable");
+		expect(api.cancelCountdown).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		"Move the selected window fully onto one display and try again.",
+		"Native Windows capture is not available on this system.",
+	])("surfaces a fixed Windows region startup error without switching modes (%s)", async (message) => {
+		const started = startNativeRecorder(createContext(), {
+			...options,
+			selectedSource: { id: "window:42:0" } as ProcessedDesktopSource,
+			useNativeWindowsCapture: true,
+			shouldWarmStartNativeCapture: false,
+		});
+		resolveNative({ success: false, message });
+		await expect(started).rejects.toThrow(message);
+	});
+
+	it("never sends an area identifier to browser capture when WGC is unavailable", async () => {
+		const started = startNativeRecorder(createContext(), {
+			...options,
+			selectedSource: { id: "area:42" } as ProcessedDesktopSource,
+			useNativeWindowsCapture: true,
+			shouldWarmStartNativeCapture: false,
+		});
+		resolveNative({
+			success: false,
+			message: "Native Windows capture is not available on this system.",
+		});
+		await expect(started).rejects.toThrow("Native Windows capture is not available");
+	});
+
 	it("starts the fallback mic while the webcam is opening", async () => {
 		const context = createContext();
 		context.microphoneEnabled = true;
@@ -147,5 +202,62 @@ describe("startNativeRecorder countdown overlap", () => {
 		openWebcam();
 		await expect(started).resolves.toBe("finished");
 		expect(context.beginWebcamCapture).toHaveBeenCalledOnce();
+	});
+
+	it("runs Linux portal countdown only after portal selection succeeds", async () => {
+		const context = createContext();
+		const started = startNativeRecorder(context, {
+			...options,
+			selectedSource: { id: "screen:linux-portal" } as ProcessedDesktopSource,
+			shouldWarmStartNativeCapture: false,
+			useNativeLinuxPortalCapture: true,
+			shouldPostStartCountdown: true,
+		});
+		expect(api.startCountdown).not.toHaveBeenCalled();
+
+		resolveNative({ success: true, microphoneFallbackRequired: false });
+		expect(api.startNativeScreenRecording).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ startLinuxCapturePaused: true }),
+		);
+		expect(api.pauseNativeScreenRecording).not.toHaveBeenCalled();
+		await vi.waitFor(() => expect(api.startCountdown).toHaveBeenCalledExactlyOnceWith(3));
+		expect(api.resumeNativeScreenRecording).not.toHaveBeenCalled();
+
+		resolveCountdown({ success: true });
+		await expect(started).resolves.toBe("finished");
+		expect(api.resumeNativeScreenRecording).toHaveBeenCalledOnce();
+		expect(context.setRecording).toHaveBeenCalledWith(true);
+	});
+
+	it("returns failed without browser fallback when the Linux portal dialog is cancelled", async () => {
+		const context = createContext();
+		const started = startNativeRecorder(context, {
+			...options,
+			selectedSource: { id: "screen:linux-portal" } as ProcessedDesktopSource,
+			shouldWarmStartNativeCapture: false,
+			useNativeLinuxPortalCapture: true,
+			shouldPostStartCountdown: true,
+		});
+		resolveNative({ success: false, captureCancelled: true });
+		await expect(started).resolves.toBe("failed");
+		expect(api.startCountdown).not.toHaveBeenCalled();
+		expect(context.cleanupCapturedMedia).toHaveBeenCalledOnce();
+	});
+
+	it("falls back to browser capture when Linux portal startup fails unexpectedly", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const context = createContext();
+		const started = startNativeRecorder(context, {
+			...options,
+			selectedSource: { id: "screen:linux-portal" } as ProcessedDesktopSource,
+			shouldWarmStartNativeCapture: false,
+			useNativeLinuxPortalCapture: true,
+			shouldPostStartCountdown: true,
+		});
+		resolveNative({ success: false, error: "Filesink failed: permission denied" });
+		await expect(started).resolves.toBe("browser-fallback");
+		expect(api.startCountdown).not.toHaveBeenCalled();
+		warn.mockRestore();
 	});
 });

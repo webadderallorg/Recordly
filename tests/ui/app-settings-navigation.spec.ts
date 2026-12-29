@@ -1,21 +1,17 @@
 import { expect, type Page, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
-async function openSettings(page: Page, entry = "Settings") {
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: entry, exact: true })
-		.click();
+async function openSettings(page: Page) {
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	return page.getByRole("dialog", { name: "Settings", exact: true });
 }
 
-test("Appearance shortcut opens General settings with wireframe previews and preserves the theme", async ({
+test("Editor Settings opens General with wireframe previews and preserves the theme", async ({
 	page,
 }) => {
 	await installDesktopBridge(page);
 	await page.goto("/?windowType=editor");
-	const settings = await openSettings(page, "Appearance");
+	const settings = await openSettings(page);
 	await expect(settings.getByRole("tab", { name: "General", exact: true })).toHaveAttribute(
 		"aria-selected",
 		"true",
@@ -208,11 +204,7 @@ test("Appearance and permission states use the selected application language", a
 	await installDesktopBridge(page);
 	await page.addInitScript(() => localStorage.setItem("recordly.locale", "ko"));
 	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Recordly 계정", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "계정 메뉴", exact: true })
-		.getByRole("button", { name: "모양", exact: true })
-		.click();
+	await page.getByRole("button", { name: "설정", exact: true }).click();
 	const settings = page.getByRole("dialog", { name: "설정", exact: true });
 	await expect(settings.getByRole("radio", { name: "시스템", exact: true })).toHaveCount(1);
 	await expect(settings.getByRole("radio", { name: "라이트", exact: true })).toHaveCount(1);
@@ -273,7 +265,7 @@ test("small success and error status text stays readable in both themes", async 
 	}
 });
 
-test("filled bottom-left settings button opens General without leaving the editor", async ({
+test("filled bottom-right settings button opens General without leaving the editor", async ({
 	page,
 }) => {
 	await installDesktopBridge(page);
@@ -354,4 +346,43 @@ test("device permission actions request native access on click and handle denial
 				.evaluate((element) => element.scrollWidth - element.clientWidth),
 		)
 		.toBeLessThanOrEqual(0);
+});
+
+test("Settings selection slides between distant categories", async ({ page }) => {
+	await installDesktopBridge(page);
+	await page.addInitScript(() => {
+		const animate = Element.prototype.animate;
+		Element.prototype.animate = function (...args) {
+			const animation = animate.apply(this, args);
+			if (
+				this.classList.contains("sliding-highlight") &&
+				this.hasAttribute("data-selection") &&
+				animation.id === "highlight-slide"
+			) {
+				animation.pause();
+				animation.currentTime = Number(animation.effect!.getTiming().duration) / 2;
+			}
+			return animation;
+		};
+	});
+	await page.goto("/?windowType=editor");
+	const settings = await openSettings(page);
+	const selection = settings.locator(
+		".dashboard-settings-navigation .sliding-highlight[data-selection]",
+	);
+	await expect(selection).toHaveAttribute("data-visible", "");
+	for (const name of ["Account", "General"]) {
+		const tab = settings.getByRole("tab", { name, exact: true });
+		const start = (await selection.boundingBox())!.y;
+		await tab.click();
+		await expect(tab).toHaveAttribute("aria-selected", "true");
+		const end = (await tab.boundingBox())!.y;
+		const midway = (await selection.boundingBox())!.y;
+		expect(midway).toBeGreaterThan(Math.min(start, end));
+		expect(midway).toBeLessThan(Math.max(start, end));
+		await selection.evaluate((el) =>
+			el.getAnimations().forEach((animation) => animation.finish()),
+		);
+		await expect.poll(async () => (await selection.boundingBox())!.y).toBeCloseTo(end, 0);
+	}
 });

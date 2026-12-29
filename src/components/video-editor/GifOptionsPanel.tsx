@@ -42,7 +42,7 @@ export function GifOptionsPanel({
 	}));
 
 	return (
-		<div className="space-y-4 animate-in slide-in-from-bottom-2 duration-200">
+		<div className="space-y-4 motion-enter">
 			{/* Frame Rate */}
 			<div className="space-y-2">
 				<label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">

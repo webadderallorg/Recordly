@@ -1,8 +1,9 @@
 import { Application, Graphics, Sprite } from "pixi.js";
 import { drawSquircleOnGraphics, getClampedCornerRadius } from "@/lib/geometry/squircle";
+import { PADDING_SCALE_FACTOR } from "@/lib/paddingScale";
 import { ADVANCED_VERTICAL_PADDING_MAX, type CropRegion, type Padding } from "../types";
 
-export const PADDING_SCALE_FACTOR = 0.2;
+export { PADDING_SCALE_FACTOR } from "@/lib/paddingScale";
 export const BASE_PREVIEW_WIDTH = 1920;
 export const BASE_PREVIEW_HEIGHT = 1080;
 

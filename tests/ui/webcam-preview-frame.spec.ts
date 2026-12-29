@@ -32,6 +32,10 @@ test("webcam preview frame choices persist and inline crop updates immediately",
 	const choices = page.getByRole("grid", { name: "Frame", exact: true });
 	const soft = choices.getByRole("row", { name: "Soft blur", exact: true });
 	const standard = choices.getByRole("row", { name: "Standard", exact: true });
+	const hide = choices.getByRole("row", { name: "Hide", exact: true });
+	const hideLabel = (await hide.getByText("Hide", { exact: true }).boundingBox())!;
+	const standardLabel = (await standard.getByText("Standard", { exact: true }).boundingBox())!;
+	expect(hideLabel.y).toBeCloseTo(standardLabel.y, 1);
 	const layer = page.locator("[data-webcam-motion-blur]");
 	const bubble = page.locator("[data-webcam-overlay]");
 	await expect(soft).toHaveAttribute("aria-selected", "true");
@@ -48,9 +52,18 @@ test("webcam preview frame choices persist and inline crop updates immediately",
 			),
 		)
 		.toBe("standard");
+	await hide.click();
+	await expect(bubble).toBeHidden();
+	await expect
+		.poll(() =>
+			page.evaluate(() =>
+				JSON.parse(document.documentElement.dataset.webcamPreferences ?? "{}"),
+			),
+		)
+		.toMatchObject({ enabled: false, previewFrame: "standard" });
 	await page.getByRole("radio", { name: "Scene", exact: true }).click();
 	await page.getByRole("radio", { name: "Webcam", exact: true }).click();
-	await expect(standard).toHaveAttribute("aria-selected", "true");
+	await expect(hide).toHaveAttribute("aria-selected", "true");
 	await soft.click();
 	await expect(layer).toBeVisible();
 	await expect(bubble).toHaveAttribute("data-webcam-ready", "true");

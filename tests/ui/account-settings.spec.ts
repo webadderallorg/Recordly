@@ -1,12 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
-import { installDesktopBridge } from "./bridge";
+import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { productionTest } from "./production";
 
 async function openAppSettings(page: Page) {
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Settings", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	return page.getByRole("dialog", { name: "Settings", exact: true });
 }
 
@@ -47,8 +44,10 @@ test("account settings save the Supabase profile and share it with the dashboard
 		.getByRole("dialog", { name: "Settings", exact: true })
 		.getByRole("button", { name: "Close", exact: true })
 		.click();
+	await page.getByRole("button", { name: "Home", exact: true }).click();
+	const dashboard = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 	await expect(
-		page
+		dashboard
 			.getByRole("button", { name: "Recordly account", exact: true })
 			.locator('[aria-label="Jordan Chen"]'),
 	).toBeVisible();
@@ -62,7 +61,6 @@ test("account settings save the Supabase profile and share it with the dashboard
 		.getByRole("button", { name: "Close", exact: true })
 		.click();
 	await page.getByRole("button", { name: "Home", exact: true }).click();
-	const dashboard = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 	await dashboard.getByRole("button", { name: "Recordly account", exact: true }).click();
 	await page
 		.getByRole("dialog", { name: "Account menu", exact: true })
@@ -157,72 +155,76 @@ test("account update errors preserve the session and allow retry", async ({ page
 	).toHaveCount(0);
 });
 
-test("signing out from Settings clears the session and brings back required sign-in", async ({
-	page,
-}) => {
-	await installDesktopBridge(page);
-	await page.goto("/?windowType=editor");
-	const account = await openAccountSettings(page);
-	const logout = page.waitForRequest((request) => request.url().includes("/auth/v1/logout"));
-	await account.getByRole("button", { name: "Sign out of all devices", exact: true }).click();
-	expect(new URL((await logout).url()).searchParams.get("scope")).toBe("global");
-	await expect(
-		page.getByRole("dialog", { name: "Sign in to Recordly", exact: true }),
-	).toBeVisible();
-	await page.reload();
-	await expect(
-		page.getByRole("dialog", { name: "Sign in to Recordly", exact: true }),
-	).toBeVisible();
-});
+productionTest(
+	"signing out from Settings clears the session without blocking the editor",
+	async ({ page }) => {
+		await installDesktopBridge(page, "preview.mp4", { signedIn: true, onboarded: true });
+		await page.goto("/?windowType=editor");
+		const account = await openAccountSettings(page);
+		const logout = page.waitForRequest((request) => request.url().includes("/auth/v1/logout"));
+		await account.getByRole("button", { name: "Sign out of all devices", exact: true }).click();
+		expect(new URL((await logout).url()).searchParams.get("scope")).toBe("global");
+		// Sign-in is optional, so signing out returns to the editor instead of a welcome gate.
+		await expect(page.getByRole("dialog", { name: "Welcome to Recordly" })).toHaveCount(0);
+		await expect(account.getByText("Sign in to manage your account.")).toBeVisible();
+	},
+);
 
-test("Settings refreshes macOS permissions and opens the permissions carousel", async ({
-	page,
-}) => {
-	await installDesktopBridge(page);
-	await page.addInitScript(() => {
-		window.electronAPI.getScreenRecordingPermissionStatus = async () => ({
-			success: true,
-			status: document.documentElement.dataset.allowed === "true" ? "granted" : "denied",
+productionTest(
+	"Settings refreshes macOS permissions and opens the permissions carousel",
+	async ({ page }) => {
+		await installDesktopBridge(page, "preview.mp4", { signedIn: true, onboarded: true });
+		await installDesktopBridgeOverrides(page, () => {
+			window.electronAPI.getScreenRecordingPermissionStatus = async () => ({
+				success: true,
+				status: document.documentElement.dataset.allowed === "true" ? "granted" : "denied",
+			});
+			window.electronAPI.getAccessibilityPermissionStatus = async () => ({
+				success: true,
+				trusted: document.documentElement.dataset.allowed === "true",
+				prompted: false,
+			});
 		});
-		window.electronAPI.getAccessibilityPermissionStatus = async () => ({
-			success: true,
-			trusted: document.documentElement.dataset.allowed === "true",
-			prompted: false,
+		await page.goto("/?windowType=editor");
+		const settings = await openAppSettings(page);
+		await settings.getByRole("tab", { name: "Recording", exact: true }).click();
+		const permissions = settings.getByRole("tabpanel", {
+			name: /^Recording settings/,
 		});
-	});
-	await page.goto("/?windowType=editor");
-	const settings = await openAppSettings(page);
-	await settings.getByRole("tab", { name: "Recording", exact: true }).click();
-	const permissions = settings.getByRole("tabpanel", {
-		name: /^Recording settings/,
-	});
-	const permissionRow = (title: string) =>
-		permissions
-			.locator(".settings-row")
-			.filter({ has: page.getByText(title, { exact: true }) });
-	await expect(permissionRow("Screen Recording").getByRole("status")).toHaveText("Not allowed");
-	await expect(permissionRow("Accessibility").getByRole("status")).toHaveText("Required");
-	await expect(permissionRow("Microphone").getByRole("status")).toHaveText("Not requested");
-	await expect(permissionRow("Camera").getByRole("status")).toHaveText("Not allowed");
-	await expect(
-		permissions.getByRole("button", {
-			name: "Open System Settings: Screen Recording",
-			exact: true,
-		}),
-	).toBeVisible();
-	await page.evaluate(() => {
-		document.documentElement.dataset.allowed = "true";
-	});
-	await permissions.getByRole("button", { name: "Check again", exact: true }).click();
-	await expect(permissionRow("Screen Recording").getByRole("status")).toHaveText("Allowed");
-	await expect(permissionRow("Accessibility").getByRole("status")).toHaveText("Allowed");
-	await expect(permissionRow("Camera").getByRole("status")).toHaveText("Not allowed");
-	await permissions.getByRole("button", { name: "Review permission setup", exact: true }).click();
-	const tour = page.getByRole("dialog", { name: "Permissions", exact: true });
-	await expect(tour).toBeVisible();
-	await expect(tour).toHaveAttribute("data-recording-permissions", "true");
-	await expect(tour.getByRole("button", { name: "Start recording", exact: true })).toBeEnabled();
-});
+		const permissionRow = (title: string) =>
+			permissions
+				.locator(".settings-row")
+				.filter({ has: page.getByText(title, { exact: true }) });
+		await expect(permissionRow("Screen Recording").getByRole("status")).toHaveText(
+			"Not allowed",
+		);
+		await expect(permissionRow("Accessibility").getByRole("status")).toHaveText("Required");
+		await expect(permissionRow("Microphone").getByRole("status")).toHaveText("Not requested");
+		await expect(permissionRow("Camera").getByRole("status")).toHaveText("Not allowed");
+		await expect(
+			permissions.getByRole("button", {
+				name: "Open System Settings: Screen Recording",
+				exact: true,
+			}),
+		).toBeVisible();
+		await page.evaluate(() => {
+			document.documentElement.dataset.allowed = "true";
+		});
+		await permissions.getByRole("button", { name: "Check again", exact: true }).click();
+		await expect(permissionRow("Screen Recording").getByRole("status")).toHaveText("Allowed");
+		await expect(permissionRow("Accessibility").getByRole("status")).toHaveText("Allowed");
+		await expect(permissionRow("Camera").getByRole("status")).toHaveText("Not allowed");
+		await permissions
+			.getByRole("button", { name: "Review permission setup", exact: true })
+			.click();
+		const tour = page.getByRole("dialog", { name: "Permissions", exact: true });
+		await expect(tour).toBeVisible();
+		await expect(tour).toHaveAttribute("data-recording-permissions", "true");
+		await expect(
+			tour.getByRole("button", { name: "Start recording", exact: true }),
+		).toBeEnabled();
+	},
+);
 
 test("optional passwords validate confirmation and clear sensitive inputs after saving", async ({
 	page,

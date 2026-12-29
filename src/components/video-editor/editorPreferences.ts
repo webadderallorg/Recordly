@@ -1,20 +1,33 @@
+import {
+	type DownloadedCommonsWallpaper,
+	normalizeDownloadedCommonsWallpapers,
+} from "@/lib/commonsWallpapers";
 import { DESKTOP_WALLPAPER } from "@/lib/desktopWallpaper";
-import { loadAppSetting, saveAppSetting } from "../../lib/appSettings";
+import { normalizeUnsplashWallpapers, type UnsplashWallpaper } from "@/lib/unsplashWallpapers";
+import { hasElectronAppSettings, loadAppSetting, saveAppSetting } from "../../lib/appSettings";
 import { normalizeCustomGradients } from "./customGradients";
 import { type ExportPreferences, normalizeExportPreferences } from "./exportPreferences";
 import {
-	getDefaultBorderRadiusPercent,
-	legacyBorderRadiusPixelsToPercent,
 	normalizePadding,
 	normalizeProjectEditor,
 	type ProjectEditorState,
 	stripPersistedDevMotionBlurSettings,
 } from "./projectPersistence";
 import {
+	clamp,
+	getDefaultBorderRadiusPercent,
+	isFiniteNumber,
+	isWindowsWindowRecording,
+	migrateLegacyBorderRadius,
+	WINDOWS_WINDOW_BORDER_RADIUS_PERCENT,
+} from "./projectPersistenceUtils";
+import {
 	type CaptureSourceKind,
 	DEFAULT_PADDING,
 	DEFAULT_WINDOW_PADDING,
+	getDefaultPaddingForCaptureSource,
 	type Padding,
+	WEBCAM_ROUNDNESS_VERSION,
 } from "./types";
 
 type PersistedEditorControls = Pick<
@@ -48,12 +61,14 @@ type PersistedEditorControls = Pick<
 	| "cursorMotionBlur"
 	| "cursorClickEffect"
 	| "cursorClickEffectColor"
+	| "cursorPerButtonClickEffects"
 	| "cursorClickEffectScale"
 	| "cursorClickEffectOpacity"
 	| "cursorClickEffectDurationMs"
 	| "cursorClickBounce"
 	| "cursorClickBounceDuration"
 	| "cursorSway"
+	| "cursorZoomScaling"
 	| "cursorIdleHide"
 	| "borderRadius"
 	| "padding"
@@ -67,13 +82,13 @@ type PresetAutoCaptionSettings = ProjectEditorState["autoCaptionSettings"];
 type PresetCropRegion = ProjectEditorState["cropRegion"];
 type PresetWebcamSettings = Omit<
 	ProjectEditorState["webcam"],
-	"sourcePath" | "visibleRanges" | "loop"
+	"sourcePath" | "hideAfterMs" | "visibleRanges" | "loop"
 >;
 
 export interface EditorPresetSnapshot extends Omit<PersistedEditorControls, "webcam"> {
 	borderRadiusUnit: "percent";
 	cropRegion: PresetCropRegion;
-	webcam: PresetWebcamSettings;
+	webcam?: PresetWebcamSettings;
 	autoCaptionSettings: PresetAutoCaptionSettings;
 }
 
@@ -92,11 +107,16 @@ export interface EditorPreferences
 	screenPadding: Padding;
 	/** Last padding used for window recordings. */
 	windowPadding: Padding;
+	/** Last corner radius used for Windows window recordings. */
+	windowBorderRadius: number;
 	autoApplyFreshRecordingAutoZooms: boolean;
 	borderRadiusUnit: "percent";
 	customAspectWidth: string;
 	customAspectHeight: string;
 	customWallpapers: string[];
+	downloadedCommonsWallpapers: DownloadedCommonsWallpaper[];
+	unsplashWallpapers: UnsplashWallpaper[];
+	favoriteWallpaperKeys: string[];
 	customGradients: string[];
 	customColors: string[];
 	whisperExecutablePath: string | null;
@@ -140,23 +160,29 @@ export const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
 	cursorMotionBlur: DEFAULT_EDITOR_CONTROLS.cursorMotionBlur,
 	cursorClickEffect: DEFAULT_EDITOR_CONTROLS.cursorClickEffect,
 	cursorClickEffectColor: DEFAULT_EDITOR_CONTROLS.cursorClickEffectColor,
+	cursorPerButtonClickEffects: DEFAULT_EDITOR_CONTROLS.cursorPerButtonClickEffects,
 	cursorClickEffectScale: DEFAULT_EDITOR_CONTROLS.cursorClickEffectScale,
 	cursorClickEffectOpacity: DEFAULT_EDITOR_CONTROLS.cursorClickEffectOpacity,
 	cursorClickEffectDurationMs: DEFAULT_EDITOR_CONTROLS.cursorClickEffectDurationMs,
 	cursorClickBounce: DEFAULT_EDITOR_CONTROLS.cursorClickBounce,
 	cursorClickBounceDuration: DEFAULT_EDITOR_CONTROLS.cursorClickBounceDuration,
 	cursorSway: DEFAULT_EDITOR_CONTROLS.cursorSway,
+	cursorZoomScaling: DEFAULT_EDITOR_CONTROLS.cursorZoomScaling,
 	cursorIdleHide: DEFAULT_EDITOR_CONTROLS.cursorIdleHide,
 	borderRadius: DEFAULT_EDITOR_CONTROLS.borderRadius,
 	borderRadiusUnit: "percent",
 	screenPadding: { ...DEFAULT_PADDING },
 	windowPadding: { ...DEFAULT_WINDOW_PADDING },
+	windowBorderRadius: WINDOWS_WINDOW_BORDER_RADIUS_PERCENT,
 	webcam: DEFAULT_EDITOR_CONTROLS.webcam,
 	aspectRatio: DEFAULT_EDITOR_CONTROLS.aspectRatio,
 	...normalizeExportPreferences({}),
 	customAspectWidth: "16",
 	customAspectHeight: "9",
 	customWallpapers: [],
+	downloadedCommonsWallpapers: [],
+	unsplashWallpapers: [],
+	favoriteWallpaperKeys: [],
 	customGradients: [],
 	customColors: [],
 	whisperExecutablePath: null,
@@ -204,7 +230,7 @@ function normalizePresetAutoCaptionSettings(value: unknown): PresetAutoCaptionSe
 	}).autoCaptionSettings;
 }
 
-function normalizeEditorPresetSnapshot(candidate: unknown): EditorPresetSnapshot {
+export function normalizeEditorPresetSnapshot(candidate: unknown): EditorPresetSnapshot {
 	const normalizedPreferences = normalizeEditorPreferences(candidate);
 	const raw =
 		candidate && typeof candidate === "object"
@@ -217,20 +243,36 @@ function normalizeEditorPresetSnapshot(candidate: unknown): EditorPresetSnapshot
 		{ ...normalizedPreferences, padding: raw.padding },
 		{ ...normalizedPreferences, padding: DEFAULT_PADDING },
 	);
+	const { webcam: normalizedWebcam, ...sceneControls } = normalizedControls;
 	const {
 		sourcePath: _sourcePath,
+		hideAfterMs: _hideAfterMs,
 		visibleRanges: _visibleRanges,
 		loop: _loop,
 		...webcam
-	} = normalizedControls.webcam;
+	} = normalizedWebcam;
 
 	return {
-		...normalizedControls,
+		...sceneControls,
 		borderRadiusUnit: "percent",
-		webcam,
+		// Only apply webcam values saved with the current shape system.
+		...(raw.webcam?.roundnessVersion === WEBCAM_ROUNDNESS_VERSION ? { webcam } : {}),
 		cropRegion: normalizedCropRegion,
 		autoCaptionSettings: normalizePresetAutoCaptionSettings(raw.autoCaptionSettings),
 	};
+}
+
+export function getDefaultEditorPresetSnapshot(
+	captureSourceKind: CaptureSourceKind | null,
+	wallpaper: string,
+): EditorPresetSnapshot {
+	return normalizeEditorPresetSnapshot({
+		...DEFAULT_EDITOR_PREFERENCES,
+		padding: getDefaultPaddingForCaptureSource(captureSourceKind),
+		borderRadius: getDefaultBorderRadiusPercent(undefined, captureSourceKind),
+		wallpaper,
+		webcam: undefined,
+	});
 }
 
 function normalizePresetName(value: unknown): string | null {
@@ -338,6 +380,8 @@ function normalizeEditorControls(
 		cursorClickEffect: sanitizedRaw.cursorClickEffect ?? fallback.cursorClickEffect,
 		cursorClickEffectColor:
 			sanitizedRaw.cursorClickEffectColor ?? fallback.cursorClickEffectColor,
+		cursorPerButtonClickEffects:
+			sanitizedRaw.cursorPerButtonClickEffects ?? fallback.cursorPerButtonClickEffects,
 		cursorClickEffectScale:
 			sanitizedRaw.cursorClickEffectScale ?? fallback.cursorClickEffectScale,
 		cursorClickEffectOpacity:
@@ -348,6 +392,7 @@ function normalizeEditorControls(
 		cursorClickBounceDuration:
 			sanitizedRaw.cursorClickBounceDuration ?? fallback.cursorClickBounceDuration,
 		cursorSway: sanitizedRaw.cursorSway ?? fallback.cursorSway,
+		cursorZoomScaling: sanitizedRaw.cursorZoomScaling ?? fallback.cursorZoomScaling,
 		cursorIdleHide: sanitizedRaw.cursorIdleHide ?? fallback.cursorIdleHide,
 		borderRadius: sanitizedRaw.borderRadius ?? fallback.borderRadius,
 		padding: sanitizedRaw.padding ?? fallback.padding,
@@ -387,17 +432,20 @@ function normalizeEditorControls(
 		cursorMotionBlur: normalized.cursorMotionBlur,
 		cursorClickEffect: normalized.cursorClickEffect,
 		cursorClickEffectColor: normalized.cursorClickEffectColor,
+		cursorPerButtonClickEffects: normalized.cursorPerButtonClickEffects,
 		cursorClickEffectScale: normalized.cursorClickEffectScale,
 		cursorClickEffectOpacity: normalized.cursorClickEffectOpacity,
 		cursorClickEffectDurationMs: normalized.cursorClickEffectDurationMs,
 		cursorClickBounce: normalized.cursorClickBounce,
 		cursorClickBounceDuration: normalized.cursorClickBounceDuration,
 		cursorSway: normalized.cursorSway,
+		cursorZoomScaling: normalized.cursorZoomScaling,
 		cursorIdleHide: normalized.cursorIdleHide,
 		borderRadius: normalized.borderRadius,
 		padding: normalized.padding,
 		webcam: {
 			...normalized.webcam,
+			hideAfterMs: undefined,
 			shape:
 				sanitizedRaw.webcam?.shape == null
 					? fallback.webcam.shape
@@ -411,19 +459,14 @@ export function normalizeEditorPreferences(
 	candidate: unknown,
 	fallback: EditorPreferences = DEFAULT_EDITOR_PREFERENCES,
 ): EditorPreferences {
-	const { padding: legacyPadding, ...raw } =
-		candidate && typeof candidate === "object"
-			? (candidate as Partial<EditorPreferences> & { padding?: unknown })
-			: {};
+	const raw =
+		candidate && typeof candidate === "object" ? (candidate as Partial<EditorPreferences>) : {};
 	const controls =
 		raw.borderRadiusUnit === "percent" || typeof raw.borderRadius !== "number"
 			? raw
 			: {
 					...raw,
-					borderRadius:
-						raw.borderRadius === 0
-							? getDefaultBorderRadiusPercent()
-							: legacyBorderRadiusPixelsToPercent(raw.borderRadius),
+					borderRadius: migrateLegacyBorderRadius(raw.borderRadius),
 				};
 
 	const { padding: _sharedPadding, ...normalizedControls } = normalizeEditorControls(controls, {
@@ -431,11 +474,23 @@ export function normalizeEditorPreferences(
 		padding: fallback.screenPadding,
 	});
 
+	// Keep a customized shared radius from older profiles. They also persisted the
+	// old default, so a saved 1% by itself still adopts the new window default.
+	const inheritedWindowBorderRadius =
+		isWindowsWindowRecording("window") &&
+		isFiniteNumber(raw.borderRadius) &&
+		normalizedControls.borderRadius !== getDefaultBorderRadiusPercent()
+			? normalizedControls.borderRadius
+			: fallback.windowBorderRadius;
+	const windowBorderRadius = isFiniteNumber(raw.windowBorderRadius)
+		? clamp(raw.windowBorderRadius, 0, 50)
+		: inheritedWindowBorderRadius;
+
 	return {
 		...normalizedControls,
+		windowBorderRadius,
 		screenPadding: normalizePadding(raw.screenPadding, fallback.screenPadding),
-		// Carry shared padding forward for windows only; screens start at zero.
-		windowPadding: normalizePadding(raw.windowPadding ?? legacyPadding, fallback.windowPadding),
+		windowPadding: normalizePadding(raw.windowPadding, fallback.windowPadding),
 		...normalizeExportPreferences({ ...fallback, ...raw }),
 		borderRadiusUnit: "percent",
 		customAspectWidth: normalizePositiveIntegerString(
@@ -449,6 +504,16 @@ export function normalizeEditorPreferences(
 		customWallpapers: normalizeCustomWallpapers(
 			raw.customWallpapers,
 			fallback.customWallpapers,
+		),
+		downloadedCommonsWallpapers: normalizeDownloadedCommonsWallpapers(
+			raw.downloadedCommonsWallpapers ?? fallback.downloadedCommonsWallpapers,
+		),
+		unsplashWallpapers: normalizeUnsplashWallpapers(
+			raw.unsplashWallpapers ?? fallback.unsplashWallpapers,
+		),
+		favoriteWallpaperKeys: normalizeCustomWallpapers(
+			raw.favoriteWallpaperKeys,
+			fallback.favoriteWallpaperKeys,
 		),
 		customGradients: normalizeCustomGradients(raw.customGradients ?? fallback.customGradients),
 		customColors: normalizeCustomColors(raw.customColors ?? fallback.customColors),
@@ -485,9 +550,14 @@ export function loadEditorPreferences(): EditorPreferences {
 	const previous = readStoredEditorPreferences(LEGACY_EDITOR_PREFERENCES_STORAGE_KEY);
 	if (!previous) return DEFAULT_EDITOR_PREFERENCES;
 
-	// Older versions wrote their defaults alongside user values. Start with the
-	// new controls but retain window padding, the resource library, and caption tools.
+	// Retain the saved scene appearance while adopting the new export and motion defaults.
 	const {
+		wallpaper,
+		shadowIntensity,
+		backgroundBlur,
+		borderRadius,
+		windowBorderRadius,
+		screenPadding,
 		windowPadding,
 		customWallpapers,
 		customGradients,
@@ -497,6 +567,12 @@ export function loadEditorPreferences(): EditorPreferences {
 	} = normalizeEditorPreferences(previous);
 	return {
 		...DEFAULT_EDITOR_PREFERENCES,
+		wallpaper,
+		shadowIntensity,
+		backgroundBlur,
+		borderRadius,
+		windowBorderRadius,
+		screenPadding,
 		windowPadding,
 		customWallpapers,
 		customGradients,
@@ -570,12 +646,10 @@ export function loadEditorPresets(): EditorPreset[] {
 export function saveEditorPresets(presets: EditorPreset[]): boolean {
 	try {
 		const normalized = normalizeEditorPresets(presets);
-		const persistedToAppSettings = saveAppSetting(EDITOR_PRESETS_STORAGE_KEY, normalized);
-		const persistedToLocalStorage = saveLocalStorageJson(
-			EDITOR_PRESETS_STORAGE_KEY,
-			normalized,
-		);
-		return persistedToAppSettings || persistedToLocalStorage;
+		const hasDesktopStore = hasElectronAppSettings();
+		if (hasDesktopStore && !saveAppSetting(EDITOR_PRESETS_STORAGE_KEY, normalized))
+			return false;
+		return saveLocalStorageJson(EDITOR_PRESETS_STORAGE_KEY, normalized) || hasDesktopStore;
 	} catch {
 		// Ignore storage failures so editor controls still work.
 		return false;

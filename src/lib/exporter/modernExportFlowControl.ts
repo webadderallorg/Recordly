@@ -16,6 +16,7 @@ export class ModernExportFlowControl {
 	encodeQueue = 0;
 	webCodecsEncodeQueueLimit = 0;
 	keyFrameInterval = 0;
+	muxWriteStartedAt: number | null = null;
 	pendingMuxing: Promise<void> = Promise.resolve();
 	chunkCount = 0;
 	nativeWritePromises = new Set<Promise<void>>();
@@ -26,6 +27,7 @@ export class ModernExportFlowControl {
 	encodeCapacityWaiters = new Set<() => void>();
 	resetEncoder(): void {
 		this.encodeQueue = 0;
+		this.muxWriteStartedAt = null;
 		this.pendingMuxing = Promise.resolve();
 		this.chunkCount = 0;
 		this.webCodecsEncodeQueueLimit = 0;
@@ -38,6 +40,7 @@ export class ModernExportFlowControl {
 
 	reset(): void {
 		this.encodeQueue = 0;
+		this.muxWriteStartedAt = null;
 		this.pendingMuxing = Promise.resolve();
 		this.chunkCount = 0;
 		this.nativeWritePromises = new Set();

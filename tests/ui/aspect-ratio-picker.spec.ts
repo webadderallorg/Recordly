@@ -16,10 +16,11 @@ test("source ratio grid and platform presets change the canvas and persist witho
 	});
 	await page.goto("/?windowType=editor");
 	const trigger = page.getByRole("button", { name: /^Aspect ratio:/ });
+	await expect(trigger).toHaveText("Ratio: Auto", { timeout: 20000 });
 	await trigger.click();
 	const card = page.getByRole("dialog", { name: "Aspect ratio", exact: true });
 	await expect(card.getByRole("spinbutton", { name: "Width", exact: true })).toBeVisible();
-	const standard = card.locator('section[aria-label="Standard ratios"]');
+	const standard = card.getByRole("region", { name: "Standard", exact: true });
 	await expect(standard.getByRole("radio")).toHaveCount(9);
 	await expect(card.locator(".aspect-ratio-picker__heading")).toHaveText([
 		"Twitter",
@@ -55,7 +56,7 @@ test("source ratio grid and platform presets change the canvas and persist witho
 		animations: "disabled",
 	});
 	for (const [section, name, ratio] of [
-		["Standard ratios", "3:2", "3:2"],
+		["Standard", "3:2", "3:2"],
 		["Instagram", "Story 9:16", "9:16"],
 		["Twitter", "Cover 3:1", "3:1"],
 		["YouTube", "Video 16:9", "16:9"],
@@ -73,6 +74,7 @@ test("source ratio grid and platform presets change the canvas and persist witho
 			.click();
 		await expect(card).toBeVisible();
 		await expect(option).toBeChecked();
+		await expect(trigger).toHaveText(`Ratio: ${ratio === "native" ? "Auto" : ratio}`);
 		await expect(trigger).toHaveAccessibleName(
 			`Aspect ratio: ${ratio === "native" ? "Auto" : ratio}`,
 		);
@@ -124,6 +126,7 @@ test("source custom W/H form, keyboard selection and scrolling fit a shorter win
 	await height.fill("800");
 	await expect(trigger).toHaveAccessibleName("Aspect ratio: Auto");
 	await width.fill("1200");
+	await expect(trigger).toHaveText("Ratio: 1200:800");
 	await expect(trigger).toHaveAccessibleName("Aspect ratio: 1200:800");
 	await expect(width).toBeFocused();
 	await height.fill("600");
@@ -140,7 +143,7 @@ test("source custom W/H form, keyboard selection and scrolling fit a shorter win
 	await trigger.click();
 	await expect(width).toHaveValue("1200");
 	await expect(height).toHaveValue("800");
-	const standard = card.locator('section[aria-label="Standard ratios"]');
+	const standard = card.getByRole("region", { name: "Standard", exact: true });
 	await standard
 		.locator(".aspect-ratio-picker__option")
 		.filter({ has: page.getByRole("radio", { name: "16:9", exact: true }) })

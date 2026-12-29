@@ -1,18 +1,21 @@
-import { Assets, Texture } from "pixi.js";
+import { Texture } from "pixi.js";
 import minimalCursorUrl from "@/assets/cursors/custom/minimal-cursor.svg";
 import touchCursorUrl from "@/assets/cursors/custom/touch-cursor.svg";
 import { getRenderableAssetUrl } from "@/lib/assetPath";
+import { withMediaDeadline } from "@/lib/exporter/mediaDeadline";
 import { clamp, LoadedCursorAsset, SingleCursorStyle } from "./cursorRenderConfig";
 
 export const MIN_RASTERIZED_CURSOR_HEIGHT = 512;
+const CURSOR_ASSET_TIMEOUT_MS = 8_000;
 
+// Reuse the canvas renderer's loaded image. A separate Pixi URL load can
+// time out even for a PNG we just generated locally.
 export async function createPixelGloveAsset(
 	url: string,
 	anchor: { x: number; y: number },
 ): Promise<LoadedCursorAsset> {
-	await Assets.load(url);
 	const image = await loadImage(url);
-	const texture = Texture.from(url);
+	const texture = Texture.from(image);
 	texture.source.scaleMode = "nearest";
 	texture.source.autoGenerateMipmaps = false;
 	return {
@@ -33,9 +36,9 @@ export async function createCursorStyleAsset(style: SingleCursorStyle): Promise<
 		const sourceCtx = sourceCanvas.getContext("2d")!;
 		sourceCtx.drawImage(image, 0, 0);
 		const trimmed = trimCanvasToAlpha(sourceCanvas, { x: 40, y: 22 });
-		await Assets.load(trimmed.dataUrl);
+
 		const trimmedImage = await loadImage(trimmed.dataUrl);
-		const texture = configureCursorTexture(Texture.from(trimmed.dataUrl));
+		const texture = configureCursorTexture(Texture.from(trimmedImage));
 
 		return {
 			texture,
@@ -58,10 +61,13 @@ export async function createCursorPackAsset(
 	url: string,
 	anchor: { x: number; y: number },
 ): Promise<LoadedCursorAsset> {
-	const renderableUrl = await getRenderableAssetUrl(url);
-	await Assets.load(renderableUrl);
+	const renderableUrl = await withMediaDeadline(() => getRenderableAssetUrl(url), {
+		timeoutMs: CURSOR_ASSET_TIMEOUT_MS,
+		message: "Timed out resolving cursor image",
+	});
+
 	const image = await loadImage(renderableUrl);
-	const texture = configureCursorTexture(Texture.from(renderableUrl));
+	const texture = configureCursorTexture(Texture.from(image));
 
 	return {
 		texture,
@@ -87,8 +93,7 @@ export async function createRasterizedCursorAsset(
 	sourceCanvas.height = Math.max(1, Math.round(image.naturalHeight * rasterScale));
 	const sourceCtx = sourceCanvas.getContext("2d");
 	if (!sourceCtx) {
-		await Assets.load(url);
-		const texture = configureCursorTexture(Texture.from(url));
+		const texture = configureCursorTexture(Texture.from(image));
 		return {
 			hasBakedShadow: options.hasBakedShadow,
 			texture,
@@ -104,9 +109,9 @@ export async function createRasterizedCursorAsset(
 
 	if (options.preserveCanvas) {
 		const dataUrl = sourceCanvas.toDataURL("image/png");
-		await Assets.load(dataUrl);
+
 		const rasterizedImage = await loadImage(dataUrl);
-		const texture = configureCursorTexture(Texture.from(dataUrl));
+		const texture = configureCursorTexture(Texture.from(rasterizedImage));
 		return {
 			hasBakedShadow: options.hasBakedShadow,
 			texture,
@@ -121,9 +126,9 @@ export async function createRasterizedCursorAsset(
 		x: sourceCanvas.width * clamp(anchor.x, 0, 1),
 		y: sourceCanvas.height * clamp(anchor.y, 0, 1),
 	});
-	await Assets.load(trimmed.dataUrl);
+
 	const trimmedImage = await loadImage(trimmed.dataUrl);
-	const texture = configureCursorTexture(Texture.from(trimmed.dataUrl));
+	const texture = configureCursorTexture(Texture.from(trimmedImage));
 
 	return {
 		hasBakedShadow: options.hasBakedShadow,
@@ -141,14 +146,34 @@ export async function createRasterizedCursorAsset(
 	};
 }
 
-export function loadImage(dataUrl: string) {
-	return new Promise<HTMLImageElement>((resolve, reject) => {
-		const image = new Image();
-		image.onload = () => resolve(image);
-		image.onerror = () =>
-			reject(new Error(`Failed to load cursor image: ${dataUrl.slice(0, 128)}`));
-		image.src = dataUrl;
-	});
+export function loadImage(url: string) {
+	return withMediaDeadline(
+		(signal) =>
+			new Promise<HTMLImageElement>((resolve, reject) => {
+				const image = new Image();
+				const cleanup = () => {
+					image.onload = null;
+					image.onerror = null;
+					signal.removeEventListener("abort", abort);
+				};
+				const abort = () => {
+					cleanup();
+					image.removeAttribute("src");
+					reject(signal.reason);
+				};
+				image.onload = () => {
+					cleanup();
+					resolve(image);
+				};
+				image.onerror = () => {
+					cleanup();
+					reject(new Error("Failed to load cursor image"));
+				};
+				signal.addEventListener("abort", abort, { once: true });
+				image.src = url;
+			}),
+		{ timeoutMs: CURSOR_ASSET_TIMEOUT_MS, message: "Timed out loading cursor image" },
+	);
 }
 
 export function configureCursorTexture(texture: Texture) {
@@ -262,9 +287,9 @@ export async function createInvertedCursorAsset(
 	ctx.putImageData(imageData, 0, 0);
 
 	const dataUrl = canvas.toDataURL("image/png");
-	await Assets.load(dataUrl);
+
 	const image = await loadImage(dataUrl);
-	const texture = configureCursorTexture(Texture.from(dataUrl));
+	const texture = configureCursorTexture(Texture.from(image));
 
 	return {
 		texture,

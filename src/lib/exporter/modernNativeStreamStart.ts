@@ -1,10 +1,14 @@
 import { NATIVE_EXPORT_ENGINE_NAME } from "./modernExportConstants";
 import type { ModernExportHooks } from "./modernExportHooks";
 import type { ModernExportSession } from "./modernExportSession";
+import { isVideoEncoderProbeTimeout, probeVideoEncoderSupport } from "./mp4Support";
 
 type Hooks = Pick<ModernExportHooks, never>;
 
-type Session = Pick<ModernExportSession, "cancelled" | "config" | "flow" | "metrics" | "native">;
+type Session = Pick<
+	ModernExportSession,
+	"cancelled" | "config" | "flow" | "hardwareEncoderProbeTimedOut" | "metrics" | "native"
+>;
 
 export async function tryStartNativeVideoExport(session: Session, hooks: Hooks): Promise<boolean> {
 	session.metrics.recordBackendAttempt({ route: "native-stream", status: "attempted" });
@@ -29,6 +33,7 @@ export async function tryStartNativeVideoExport(session: Session, hooks: Hooks):
 }
 
 export async function startNativeVideoExport(session: Session, hooks: Hooks): Promise<boolean> {
+	if (session.cancelled) return false;
 	session.native.lastNativeExportError = null;
 
 	if (typeof window === "undefined" || !window.electronAPI?.nativeVideoExportStart) {
@@ -60,7 +65,9 @@ export async function startNativeVideoExport(session: Session, hooks: Hooks): Pr
 		height: session.config.height,
 		bitrate: session.config.bitrate,
 		framerate: session.config.frameRate,
-		hardwareAcceleration: "prefer-hardware",
+		hardwareAcceleration: session.hardwareEncoderProbeTimedOut
+			? "prefer-software"
+			: "prefer-hardware",
 		avc: { format: "annexb" },
 		...(session.config.deliveryProfile === "cloud"
 			? { bitrateMode: "variable" as const, latencyMode: "quality" as const }
@@ -68,23 +75,27 @@ export async function startNativeVideoExport(session: Session, hooks: Hooks): Pr
 	};
 
 	try {
-		const support = await VideoEncoder.isConfigSupported(encoderConfig);
+		let support = await probeVideoEncoderSupport(encoderConfig);
+		if (session.cancelled) return false;
+		if (!support.supported && encoderConfig.hardwareAcceleration === "prefer-hardware") {
+			encoderConfig = { ...encoderConfig, hardwareAcceleration: "prefer-software" };
+			support = await probeVideoEncoderSupport(encoderConfig);
+		}
 		if (!support.supported) {
-			const softwareConfig: VideoEncoderConfig = {
-				...encoderConfig,
-				hardwareAcceleration: "prefer-software",
-			};
-			const softwareSupport = await VideoEncoder.isConfigSupported(softwareConfig);
-			if (!softwareSupport.supported) {
-				return startRawvideoNativeExport(
-					session,
-					hooks,
-					`H.264 Annex B encoding is not supported at ${session.config.width}x${session.config.height}`,
-				);
-			}
-			encoderConfig = softwareConfig;
+			return startRawvideoNativeExport(
+				session,
+				hooks,
+				`H.264 Annex B encoding is not supported at ${session.config.width}x${session.config.height}`,
+			);
 		}
 	} catch (error) {
+		if (session.cancelled) return false;
+		if (
+			encoderConfig.hardwareAcceleration === "prefer-hardware" &&
+			isVideoEncoderProbeTimeout(error)
+		) {
+			session.hardwareEncoderProbeTimedOut = true;
+		}
 		session.native.lastNativeExportError =
 			error instanceof Error ? error.message : String(error);
 		console.warn(

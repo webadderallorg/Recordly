@@ -4,6 +4,7 @@ import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 import { productionTest } from "./production";
 
 const startupOnboarding = "/?windowType=onboarding&startup=1";
+const returningStartup = `${startupOnboarding}&permissionsOnly=1`;
 
 async function mockStartup(page: Page, signedIn: boolean, onboarded = true) {
 	await installDesktopBridge(page, "preview.mp4", { signedIn, onboarded });
@@ -15,30 +16,39 @@ async function mockStartup(page: Page, signedIn: boolean, onboarded = true) {
 	});
 }
 
-productionTest(
-	"a fresh Windows installation uses the shared welcome screen for an existing profile",
-	async ({ page }) => {
-		await mockStartup(page, false);
-		await installDesktopBridgeOverrides(page, () => {
-			window.electronAPI.getPlatform = async () => "win32";
-		});
-		await page.goto(`${startupOnboarding}&welcomeSoundtrack=intro`);
-		const root = page.locator("html");
-		const dialog = page.getByRole("dialog", { name: "Welcome to Recordly", exact: true });
-		await expect(dialog.getByRole("button", { name: "Continue as guest" })).toBeEnabled();
-		await expect(dialog.getByRole("navigation")).toBeVisible();
-		await dialog.getByPlaceholder("you@example.com").fill("test@email.com");
-		await dialog.getByRole("button", { name: "Email me a code" }).click();
-		await dialog.locator('input[autocomplete="one-time-code"]').fill("123456", { force: true });
-		await dialog.getByRole("button", { name: "Verify and continue" }).click();
-		await dialog.getByRole("button", { name: "Start recording" }).click();
-		await expect(root).toHaveAttribute("data-startup-action", "continue");
-		await expect(page.getByRole("dialog")).toHaveCount(0);
-	},
-);
+productionTest("a fresh Windows profile still sees the welcome screen", async ({ page }) => {
+	await mockStartup(page, false, false);
+	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.getPlatform = async () => "win32";
+	});
+	await page.goto(`${startupOnboarding}&welcomeSoundtrack=intro`);
+	const root = page.locator("html");
+	const dialog = page.getByRole("dialog", { name: "Welcome to Recordly", exact: true });
+	await expect(dialog.getByRole("button", { name: "Continue as guest" })).toBeEnabled();
+	await expect(dialog.getByRole("navigation")).toBeVisible();
+	await dialog.getByPlaceholder("you@example.com").fill("test@email.com");
+	await dialog.getByRole("button", { name: "Email me a code" }).click();
+	await dialog.locator('input[autocomplete="one-time-code"]').fill("123456", { force: true });
+	await dialog.getByRole("button", { name: "Verify and continue" }).click();
+	await dialog.getByRole("button", { name: "Start recording" }).click();
+	await expect(root).toHaveAttribute("data-startup-action", "continue");
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+for (const signedIn of [true, false]) {
+	productionTest(
+		`returning launch opens the HUD with recording access (signedIn=${signedIn})`,
+		async ({ page }) => {
+			await mockStartup(page, signedIn);
+			await page.goto(returningStartup);
+			await expect(page.locator("html")).toHaveAttribute("data-startup-action", "continue");
+			await expect(page.getByRole("dialog")).toHaveCount(0);
+		},
+	);
+}
 
 productionTest(
-	"launch waits for a saved session, then opens the HUD without showing onboarding",
+	"returning launch does not wait for an ordinary session restore",
 	async ({ page }) => {
 		await mockStartup(page, true);
 		await installDesktopBridgeOverrides(page, () => {
@@ -52,70 +62,19 @@ productionTest(
 				return originalGet(key);
 			};
 		});
-		await page.goto(startupOnboarding);
+		await page.goto(returningStartup);
 		const root = page.locator("html");
 		await expect(root).toHaveAttribute("data-restoring-session", "true");
-		await expect(root).not.toHaveAttribute("data-startup-action");
+		await expect(root).toHaveAttribute("data-startup-action", "continue");
 		await expect(page.getByRole("dialog")).toHaveCount(0);
 		await page.evaluate(() => window.dispatchEvent(new Event("release-session")));
-		await expect(root).toHaveAttribute("data-startup-action", "continue");
-		await expect(page.getByRole("dialog")).toHaveCount(0);
-	},
-);
-
-productionTest(
-	"signed-out users with an existing profile can choose guest access or sign in",
-	async ({ page }) => {
-		await mockStartup(page, false);
-		await installDesktopBridgeOverrides(page, () => {
-			const release = new Promise<void>((resolve) =>
-				window.addEventListener("release-callback-ack", () => resolve(), { once: true }),
-			);
-			window.electronAPI.ackAuthCallbackUrl = async () => {
-				document.documentElement.dataset.callbackAck = "pending";
-				await release;
-			};
-			window.electronAPI.openExternalUrl = async (url) => {
-				const redirect = new URL(url).searchParams.get("redirect_to");
-				if (!redirect) throw new Error("Missing OAuth redirect");
-				document.documentElement.dataset.oauthRedirect = redirect;
-				return { success: true };
-			};
-		});
-		await page.goto(startupOnboarding);
-		const root = page.locator("html");
-		const dialog = page.getByRole("dialog", { name: "Welcome to Recordly" });
-		await expect(dialog).toBeVisible();
-		await expect(root).toHaveAttribute("data-startup-action", "show");
-		await expect(dialog).toHaveAttribute("data-onboarding-state", "login");
-		await expect(
-			dialog.locator("[data-onboarding-artwork] [data-recordly-demo]"),
-		).toBeVisible();
-		await expect(dialog.getByRole("button", { name: "Continue as guest" })).toBeEnabled();
-		await expect(dialog.getByRole("navigation")).toBeVisible();
-		await dialog.getByRole("button", { name: "Continue with Google", exact: true }).click();
-		await expect(root).toHaveAttribute("data-oauth-redirect", /auth\/callback/);
-		await page.evaluate(() => {
-			const callback = new URL(document.documentElement.dataset.oauthRedirect!);
-			callback.searchParams.set("code", "ui-auth-code");
-			window.dispatchEvent(
-				new CustomEvent("recordly-test-auth-callback", {
-					detail: callback.toString(),
-				}),
-			);
-		});
-		await expect(root).toHaveAttribute("data-callback-ack", "pending");
-		await expect(root).toHaveAttribute("data-startup-action", "show");
-		await page.evaluate(() => window.dispatchEvent(new Event("release-callback-ack")));
-		await dialog.getByRole("button", { name: "Start recording" }).click();
-		await expect(root).toHaveAttribute("data-startup-action", "continue");
 	},
 );
 
 productionTest(
 	"denied Keychain access shows the saved sign-in recovery instead of the HUD",
 	async ({ page }) => {
-		await mockStartup(page, true);
+		await mockStartup(page, true, false);
 		await installDesktopBridgeOverrides(
 			page,
 			(message) => {
@@ -137,29 +96,39 @@ productionTest(
 	},
 );
 
-productionTest(
-	"signed-in users missing recording access advance to the shared permissions page",
-	async ({ page }) => {
-		await mockStartup(page, true);
-		await installDesktopBridgeOverrides(page, () => {
-			window.electronAPI.getAccessibilityPermissionStatus = async () => ({
-				success: true,
-				trusted: false,
+for (const signedIn of [true, false]) {
+	productionTest(
+		`returning launch opens only missing macOS permissions (signedIn=${signedIn})`,
+		async ({ page }) => {
+			await mockStartup(page, signedIn);
+			await installDesktopBridgeOverrides(page, () => {
+				let trusted = false;
+				window.electronAPI.getAccessibilityPermissionStatus = async () => ({
+					success: true,
+					trusted,
+				});
+				window.electronAPI.openAccessibilityPreferences = async () => {
+					trusted = true;
+					return { success: true };
+				};
 			});
-		});
-		await page.goto(startupOnboarding);
-		const dialog = page.getByRole("dialog", { name: "Welcome to Recordly" });
-		await expect(
-			dialog.getByRole("heading", { name: "Allow Recordly to record" }),
-		).toBeVisible();
-		await expect(
-			dialog.locator("[data-onboarding-artwork] [data-recordly-demo]"),
-		).toBeVisible();
-		await expect(dialog.getByRole("button", { name: "Start recording" })).toBeDisabled();
-		await expect(page.locator("html")).toHaveAttribute("data-startup-action", "show");
-		await expect(dialog).toHaveAttribute("data-onboarding-state", "permissions");
-	},
-);
+			await page.goto(returningStartup);
+			const dialog = page.getByRole("dialog", { name: "Permissions", exact: true });
+			const root = page.locator("html");
+			await expect(
+				dialog.getByRole("heading", { name: "Allow Recordly to record" }),
+			).toBeVisible();
+			await expect(root).toHaveAttribute("data-startup-action", "show");
+			await expect(dialog.getByRole("navigation")).toHaveCount(0);
+			await expect(page.getByRole("dialog", { name: "Welcome to Recordly" })).toHaveCount(0);
+			const start = dialog.getByRole("button", { name: "Start recording" });
+			await expect(start).toBeDisabled();
+			await dialog.getByRole("button", { name: "Allow Accessibility" }).click();
+			await start.click();
+			await expect(root).toHaveAttribute("data-startup-action", "continue");
+		},
+	);
+}
 
 for (const duringPermissionCheck of [true, false]) {
 	productionTest(
@@ -204,7 +173,7 @@ for (const duringPermissionCheck of [true, false]) {
 				},
 				duringPermissionCheck,
 			);
-			await page.goto(startupOnboarding);
+			await page.goto(returningStartup);
 			const root = page.locator("html");
 			const start = page.getByRole("button", { name: "Start recording" });
 			if (!duringPermissionCheck) {

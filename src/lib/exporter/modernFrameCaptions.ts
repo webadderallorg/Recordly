@@ -1,10 +1,11 @@
 import { Sprite, Texture } from "pixi.js";
 import { getCaptionFontFamily } from "@/components/video-editor/captionFonts";
-import { buildActiveCaptionLayout } from "@/components/video-editor/captionLayout";
+import { prepareCaptionLayout } from "@/components/video-editor/captionLayout";
 import {
 	drawCaptionBoxBorder,
 	getCaptionBackground,
 	getCaptionPreset,
+	getCaptionRasterMargin,
 } from "@/components/video-editor/captionPresets";
 import {
 	CAPTION_LINE_HEIGHT,
@@ -22,8 +23,18 @@ import { configureHighQuality2DContext } from "./modernFrameUtils";
 
 /** Owns captions resources for one export renderer. */
 export class FrameCaptions {
-	constructor(private readonly context: Pick<FrameRenderContext, "scene" | "config">) {}
+	constructor(
+		private readonly context: {
+			config: Pick<
+				FrameRenderContext["config"],
+				"width" | "height" | "autoCaptions" | "autoCaptionSettings"
+			>;
+			scene?: FrameRenderContext["scene"];
+		},
+	) {}
 
+	// Export settings and cues are immutable for the lifetime of this renderer.
+	private layoutAt?: ReturnType<typeof prepareCaptionLayout>;
 	captionMeasureCanvas: HTMLCanvasElement | null = null;
 
 	captionMeasureCtx: CanvasRenderingContext2D | null = null;
@@ -40,7 +51,7 @@ export class FrameCaptions {
 
 	drawCaptionOverlay(context: CanvasRenderingContext2D): void {
 		if (
-			!this.context.scene.captionContainer?.visible ||
+			!this.context.scene?.captionContainer?.visible ||
 			!this.captionSprite?.visible ||
 			!this.captionCanvas
 		) {
@@ -86,11 +97,11 @@ export class FrameCaptions {
 			this.context.config.width,
 			settings.maxWidth,
 		);
-		measureCtx.font = `${getCaptionPreset(settings.style).fontWeight} ${fontSize}px ${fontFamily}`;
+		const preset = getCaptionPreset(settings.style);
+		measureCtx.font = `${preset.italic ? "italic " : ""}${preset.fontWeight} ${fontSize}px ${fontFamily}`;
 
-		const layout = buildActiveCaptionLayout({
+		this.layoutAt ??= prepareCaptionLayout({
 			cues,
-			timeMs,
 			settings,
 			maxWidthPx: getCaptionTextMaxWidth(
 				this.context.config.width,
@@ -100,6 +111,7 @@ export class FrameCaptions {
 			),
 			measureText: (text) => measureCtx.measureText(text).width,
 		});
+		const layout = this.layoutAt(timeMs);
 		if (!layout) {
 			return null;
 		}
@@ -126,6 +138,12 @@ export class FrameCaptions {
 		});
 
 		return {
+			rasterMargin: getCaptionRasterMargin(
+				settings.style,
+				fontSize,
+				maxMeasuredWidth,
+				boxWidth,
+			),
 			key: `${layout.blockKey}:${layout.visiblePageIndex}:${layout.activeWordIndex}:${layout.visibleLines.flatMap((line) => line.words.map((word) => word.revealProgress?.toFixed(4) ?? "")).join(",")}`,
 			layout,
 			fontFamily,
@@ -147,7 +165,7 @@ export class FrameCaptions {
 			this.captionCanvas.width === targetWidth &&
 			this.captionCanvas.height === targetHeight &&
 			this.captionCtx &&
-			this.captionSprite
+			(!this.context.scene || this.captionSprite)
 		) {
 			return;
 		}
@@ -161,6 +179,7 @@ export class FrameCaptions {
 			throw new Error("Failed to create caption export canvas");
 		}
 
+		if (!this.context.scene) return;
 		const nextTexture = Texture.from(this.captionCanvas);
 		if (this.captionSprite) {
 			const previousTexture = this.captionSprite.texture;
@@ -176,20 +195,24 @@ export class FrameCaptions {
 	}
 
 	rasterizeCaptionSprite(state: CaptionRenderState): void {
-		this.ensureCaptionCanvas(state.boxWidth, state.boxHeight);
-
-		if (!this.captionCtx || !this.captionCanvas || !this.captionSprite) {
-			return;
-		}
-
-		const ctx = this.captionCtx;
 		const settings = this.context.config.autoCaptionSettings;
 		if (!settings) {
 			return;
 		}
+		const margin = state.rasterMargin;
+		this.ensureCaptionCanvas(state.boxWidth + margin.x * 2, state.boxHeight + margin.y * 2);
+
+		if (!this.captionCtx || !this.captionCanvas) {
+			return;
+		}
+
+		const ctx = this.captionCtx;
+		const preset = getCaptionPreset(settings.style);
 
 		ctx.clearRect(0, 0, this.captionCanvas.width, this.captionCanvas.height);
-		ctx.font = `${getCaptionPreset(settings.style).fontWeight} ${state.fontSize}px ${state.fontFamily}`;
+		ctx.save();
+		ctx.translate(margin.x, margin.y);
+		ctx.font = `${preset.italic ? "italic " : ""}${preset.fontWeight} ${state.fontSize}px ${state.fontFamily}`;
 		ctx.fillStyle = getCaptionBackground(settings);
 		const radius =
 			getCaptionScaledRadius(settings.boxRadius, state.fontSize) * SQUIRCLE_RADIUS_SCALE;
@@ -225,14 +248,17 @@ export class FrameCaptions {
 				state.layout.hasWordTimings,
 			);
 		});
+		ctx.restore();
 
 		this.captionTextureSource?.update();
 		this.captionRenderKey = state.key;
 	}
 
 	updateCaptionLayer(timeMs: number): void {
+		if (!this.context.scene) return;
 		const state = this.buildCaptionRenderState(timeMs);
-		if (!state || !this.context.scene.captionContainer) {
+		const settings = this.context.config.autoCaptionSettings;
+		if (!state || !settings || !this.context.scene.captionContainer) {
 			if (this.captionSprite) {
 				this.captionSprite.visible = false;
 			}
@@ -243,11 +269,15 @@ export class FrameCaptions {
 			return;
 		}
 
+		const margin = state.rasterMargin;
+		const targetWidth = Math.max(1, Math.ceil(state.boxWidth + margin.x * 2));
+		const targetHeight = Math.max(1, Math.ceil(state.boxHeight + margin.y * 2));
+
 		const needsReraster =
 			!this.captionSprite ||
 			!this.captionCanvas ||
-			this.captionCanvas.width !== Math.max(1, Math.ceil(state.boxWidth)) ||
-			this.captionCanvas.height !== Math.max(1, Math.ceil(state.boxHeight)) ||
+			this.captionCanvas.width !== targetWidth ||
+			this.captionCanvas.height !== targetHeight ||
 			this.captionRenderKey !== state.key;
 
 		if (needsReraster) {

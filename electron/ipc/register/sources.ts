@@ -1,8 +1,19 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { app, BrowserWindow, desktopCapturer, ipcMain, systemPreferences } from "electron";
+import {
+	app,
+	BrowserWindow,
+	desktopCapturer,
+	dialog,
+	ipcMain,
+	shell,
+	systemPreferences,
+} from "electron";
 import { recordingEditorLoading } from "../../recordingEditorLoading";
-import { createRecordingEditorNavigation } from "../../recordingEditorNavigation";
+import {
+	createRecordingEditorNavigation,
+	type RecordingEditorOptions,
+} from "../../recordingEditorNavigation";
 import { createSourceListPicker } from "../../sourceListPicker";
 import {
 	cancelHiddenHudRestoreOnActivation,
@@ -20,11 +31,14 @@ import {
 	resolveMacWindowBounds,
 	stopWindowBoundsCapture,
 } from "../cursor/bounds";
+import { isKnownOverlayWindowName, listWindowsClickThroughWindowIds } from "../overlayWindows";
 import { getDisplayBoundsForSource, getDisplayWorkAreaForSource } from "../recording/ffmpeg";
 import { recordingFocus } from "../recording/focus";
 import { getSourceArea } from "../sourceArea";
 import {
+	currentProjectPath,
 	isCursorCaptureActive,
+	retainEditorSavePath,
 	selectedSource,
 	setCurrentProjectPath,
 	setSelectedSource,
@@ -166,6 +180,11 @@ export async function getDesktopSources(
 		...(includeScreens ? ["screen" as const] : []),
 		...(includeWindows ? ["window" as const] : []),
 	];
+	// Ask for click-through overlay windows alongside the capture sources, not after.
+	const clickThroughWindowIdsPromise =
+		process.platform === "win32" && includeWindows
+			? listWindowsClickThroughWindowIds()
+			: Promise.resolve(new Set<number>());
 	const electronSources =
 		electronTypes.length > 0
 			? await desktopCapturer
@@ -250,12 +269,22 @@ export async function getDesktopSources(
 	});
 
 	if (process.platform !== "darwin" || !includeWindows) {
+		const clickThroughWindowIds = await clickThroughWindowIdsPromise;
 		const windowSources = electronSources
 			.filter((source) => source.id.startsWith("window:"))
 			.filter((source) => {
+				const windowId = parseWindowId(source.id);
+				if (windowId && clickThroughWindowIds.has(windowId)) {
+					return false;
+				}
+
 				const normalizedName = normalizeDesktopSourceName(source.name);
 				if (!normalizedName) {
 					return true;
+				}
+
+				if (process.platform === "win32" && isKnownOverlayWindowName(normalizedName)) {
+					return false;
 				}
 
 				if (ALLOW_RECORDLY_WINDOW_CAPTURE && normalizedName.includes("recordly")) {
@@ -412,17 +441,22 @@ export async function getDesktopSources(
 
 export function registerSourceHandlers({
 	createEditorWindow,
+	recordingEditor,
 	createSourceSelectorWindow,
 	getSourceSelectorWindow,
 }: {
 	createEditorWindow: () => void;
+	recordingEditor: RecordingEditorOptions;
 	createSourceSelectorWindow: () => BrowserWindow;
 	getSourceSelectorWindow: () => BrowserWindow | null;
 }) {
-	const recordingNavigation = createRecordingEditorNavigation(createEditorWindow);
+	const recordingNavigation = createRecordingEditorNavigation(
+		createEditorWindow,
+		recordingEditor,
+	);
 	function openRecordingEditor(reload = true) {
 		cancelHiddenHudRestoreOnActivation();
-		recordingNavigation.open(reload);
+		return recordingNavigation.open(reload);
 	}
 	const sourceListPicker = createSourceListPicker(
 		() => getSourceSelectorWindow() ?? createSourceSelectorWindow(),
@@ -645,6 +679,40 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 	ipcMain.handle("get-selected-source", () => {
 		return getSessionCaptureSource();
 	});
+	ipcMain.handle("get-selected-window-icon", async (event, sourceId: unknown) => {
+		if (
+			getHudOverlayWindow()?.webContents !== event.sender ||
+			!event.senderFrame ||
+			event.senderFrame !== event.sender.mainFrame ||
+			typeof sourceId !== "string" ||
+			!sourceId.startsWith("window:")
+		)
+			return null;
+
+		const selected = getSessionCaptureSource();
+		if (selected?.id !== sourceId) return null;
+		try {
+			if (
+				process.platform === "darwin" &&
+				systemPreferences.getMediaAccessStatus("screen") !== "granted"
+			)
+				return null;
+			if (process.platform === "linux" && isLikelyLinuxWaylandSession(process.env))
+				return null;
+
+			// Cosmetic only. Keep this lookup separate from picker and recording validation.
+			const windows = await desktopCapturer.getSources({
+				types: ["window"],
+				thumbnailSize: { width: 0, height: 0 },
+				fetchWindowIcons: true,
+			});
+			if (getSessionCaptureSource() !== selected) return null;
+			const icon = windows.find((source) => source.id === sourceId)?.appIcon;
+			return icon && !icon.isEmpty() ? icon.resize({ width: 40 }).toDataURL() : null;
+		} catch {
+			return null;
+		}
+	});
 	ipcMain.handle("is-wayland-screencast-missing", (event) => {
 		return (
 			process.platform === "linux" &&
@@ -673,10 +741,17 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 		}
 		createSourceSelectorWindow();
 	});
-	ipcMain.handle("show-recording-hud", (event) => {
+	ipcMain.handle("show-recording-hud", (event, options?: { hideEditor?: boolean }) => {
 		recordingEditorLoading.clearError();
-		setHudRecordingPreparationActive(true);
-		recordingNavigation.setReturnWindow(BrowserWindow.fromWebContents(event.sender));
+		const origin = BrowserWindow.fromWebContents(event.sender);
+		recordingNavigation.setReturnWindow(origin);
+		// Keep the originating editor visible until the HUD has usable controls.
+		setHudRecordingPreparationActive(
+			true,
+			options?.hideEditor === true && origin && origin === recordingEditor.findEditor()
+				? origin
+				: undefined,
+		);
 		const hud = getHudOverlayWindow();
 		if (hud && !hud.isDestroyed()) {
 			hud.show();
@@ -708,11 +783,21 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 		void recordingEditorLoading.wait().finally(() => {
 			if (!sender.isDestroyed()) sender.removeListener("destroyed", disconnected);
 		});
-		setCurrentProjectPath(null);
+		const previousProject = currentProjectPath;
 		setHudRecordingPreparationActive(false);
 		getHudOverlayWindow()?.hide();
 		try {
-			openRecordingEditor();
+			if (openRecordingEditor() === "blocked") {
+				recordingEditorLoading.blockHandoff(owner);
+				const frame = recordingEditor.findEditor()?.webContents.mainFrame;
+				if (frame && previousProject) retainEditorSavePath(frame, previousProject);
+				// Preserve unsaved edits and exports. Reveal the file only after the
+				// HUD finishes writing it, when the editor cannot hydrate the session.
+				void recordingEditorLoading.wait().then(({ error, videoPath }) => {
+					if (error) dialog.showErrorBox("Recordly", error);
+					else if (videoPath) shell.showItemInFolder(videoPath);
+				});
+			} else setCurrentProjectPath(null);
 			return { success: true };
 		} catch (error) {
 			recordingEditorLoading.finish(owner, "Could not open the editor.");

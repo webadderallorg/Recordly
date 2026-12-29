@@ -5,7 +5,9 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	lastNativeCaptureDiagnostics,
 	nativeScreenRecordingActive,
+	setLastNativeCaptureDiagnostics,
 	setNativeScreenRecordingActive,
 	setWindowsCaptureOutputBuffer,
 	setWindowsCaptureProcess,
@@ -19,15 +21,28 @@ import {
 	windowsPendingVideoPath,
 } from "../state";
 
-const { send, validate } = vi.hoisted(() => ({ send: vi.fn(), validate: vi.fn() }));
+const { report, send, validate } = vi.hoisted(() => ({
+	report: vi.fn(),
+	send: vi.fn(),
+	validate: vi.fn(),
+}));
 vi.mock("electron", () => ({
 	app: { getPath: () => os.tmpdir() },
 	BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { send } }] },
 }));
-vi.mock("./diagnostics", () => ({ validateRecordedVideo: validate }));
+vi.mock("./diagnostics", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./diagnostics")>()),
+	validateRecordedVideo: validate,
+}));
+vi.mock("../register/exportDiagnostics", () => ({ recordNativeCaptureProcessDiagnostic: report }));
 
+import { recordNativeCaptureDiagnostics } from "./diagnostics";
 import { RecordingOwnerRecovery } from "./ownerRecovery";
-import { attachWindowsCaptureLifecycle, recoverNativeWindowsCaptureOutput } from "./windows";
+import {
+	attachWindowsCaptureLifecycle,
+	recordWindowsCaptureWaitingForClose,
+	recoverNativeWindowsCaptureOutput,
+} from "./windows";
 import { WindowsRecordingFinalizer } from "./windowsFinalizer";
 
 describe("Windows interrupted recording recovery", () => {
@@ -40,7 +55,10 @@ describe("Windows interrupted recording recovery", () => {
 		finalPath = path.join(directory, "recording.mp4");
 		await fs.writeFile(capturedPath, "finalized video fixture");
 		validate.mockReset().mockResolvedValue({ fileSizeBytes: 4000, durationSeconds: 2 });
+		report.mockClear();
 		send.mockClear();
+		setLastNativeCaptureDiagnostics(null);
+		setNativeScreenRecordingActive(false);
 		setWindowsPendingVideoPath(null);
 		setWindowsNativeCaptureActive(false);
 		setWindowsCaptureProcess(null);
@@ -217,6 +235,45 @@ describe("Windows interrupted recording recovery", () => {
 		expect(interrupted).not.toHaveBeenCalled();
 		expect(nativeScreenRecordingActive).toBe(true);
 		expect(windowsCaptureTargetPath).toBe(finalPath);
+	});
+
+	it("retains a late recovery failure without replacing the newer capture’s diagnostics", async () => {
+		const child = Object.assign(new EventEmitter(), {
+			stdin: new PassThrough(),
+			killed: true,
+		}) as Parameters<typeof attachWindowsCaptureLifecycle>[0];
+		setWindowsCaptureProcess(child);
+		setWindowsNativeCaptureActive(true);
+		let rejectRecovery!: (error: Error) => void;
+		const recovery = new Promise<never>((_resolve, reject) => {
+			rejectRecovery = reject;
+		});
+		attachWindowsCaptureLifecycle(child, () => recovery);
+		const timeout = "Timed out waiting for native Windows capture to stop";
+		recordWindowsCaptureWaitingForClose(child, {
+			backend: "windows-wgc",
+			phase: "stop",
+			outputPath: capturedPath,
+			error: timeout,
+			stopStage: "wait-for-helper",
+		});
+		child.emit("close", 1, null);
+		const newerCapture = recordNativeCaptureDiagnostics({
+			backend: "windows-wgc",
+			phase: "start",
+		});
+		rejectRecovery(new Error("invalid video"));
+		await expect(recovery).rejects.toThrow("invalid video");
+		expect(report).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				error: timeout,
+				helperClosed: true,
+				helperExitCode: 1,
+				stopStage: "wait-for-helper",
+				recovery: "unrecoverable",
+			}),
+		);
+		expect(lastNativeCaptureDiagnostics).toBe(newerCapture);
 	});
 
 	it("surfaces the actual interruption to the renderer when capture exits", () => {

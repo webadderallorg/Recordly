@@ -16,7 +16,14 @@ type Hooks = Pick<
 
 type Session = Pick<
 	ModernExportSession,
-	"browser" | "cancelled" | "config" | "flow" | "metrics" | "native" | "progress"
+	| "sourceVideoInfo"
+	| "browser"
+	| "cancelled"
+	| "config"
+	| "flow"
+	| "metrics"
+	| "native"
+	| "progress"
 >;
 
 export async function finalizeExportAttempt(
@@ -60,6 +67,7 @@ export async function finalizeExportAttempt(
 		stageStartedAt = getNowMs();
 		session.progress.reportFinalizingProgress(totalFrames, 99);
 		if (session.native.nativeH264Encoder) {
+			session.config.onStage?.("flush-native-input-encoder");
 			await session.progress.measureFinalizationStage("nativeEncoderFlushMs", async () => {
 				await session.progress.awaitWithFinalizationTimeout(
 					session.native.nativeH264Encoder!.flush(),
@@ -67,6 +75,7 @@ export async function finalizeExportAttempt(
 				);
 			});
 		}
+		session.config.onStage?.("finish-native-encode");
 		const finishResult = await hooks.finishNativeVideoExport(nativeAudioPlan);
 		session.metrics.finalizationTimeMs = getNowMs() - stageStartedAt;
 		if (!finishResult.success || (!finishResult.tempFilePath && !finishResult.blob)) {
@@ -83,6 +92,7 @@ export async function finalizeExportAttempt(
 
 	stageStartedAt = getNowMs();
 	if (session.browser.encoder && session.browser.encoder.state === "configured") {
+		session.config.onStage?.("flush-video-encoder");
 		session.progress.reportFinalizingProgress(totalFrames, 97);
 		await session.progress.measureFinalizationStage("encoderFlushMs", async () => {
 			try {
@@ -97,6 +107,7 @@ export async function finalizeExportAttempt(
 	}
 
 	session.progress.reportFinalizingProgress(totalFrames, 98);
+	session.config.onStage?.("drain-muxer-queue");
 	await session.progress.measureFinalizationStage("queuedMuxingMs", async () => {
 		await session.progress.awaitWithFinalizationTimeout(
 			session.flow.pendingMuxing,
@@ -115,41 +126,40 @@ export async function finalizeExportAttempt(
 		!session.cancelled
 	) {
 		const demuxer = session.browser.streamingDecoder!.getDemuxer();
-		if (
-			demuxer ||
-			(session.config.audioRegions ?? []).length > 0 ||
-			(session.config.sourceAudioFallbackPaths ?? []).length > 0
-		) {
-			session.browser.audioProcessor = new AudioProcessor();
-			session.browser.audioProcessor.setOnProgress((progress) => {
-				session.progress.reportFinalizingProgress(totalFrames, 99, progress);
-			});
-			session.progress.reportFinalizingProgress(totalFrames, 99);
-			await session.progress.measureFinalizationStage("audioProcessingMs", async () => {
-				await session.progress.awaitWithFinalizationTimeout(
-					session.browser.audioProcessor!.process(
-						demuxer,
-						session.browser.muxer!,
-						session.config.videoUrl,
-						session.config.trimRegions,
-						session.config.speedRegions,
-						undefined,
-						session.config.audioRegions,
-						session.config.sourceAudioFallbackPaths,
-						session.config.sourceAudioFallbackStartDelayMsByPath,
-						session.config.sourceAudioTrackSettings,
-						session.config.clipRegions,
-						session.config.sourceAudioTrackSettingsByClip,
-					),
-					"audio processing",
-					"audio",
-					true,
-				);
-			});
-		}
+		session.browser.audioProcessor = new AudioProcessor(
+			() => session.progress.activeFinalizationProgressWatchdog?.refreshProgress(),
+			session.sourceVideoInfo?.hasAudio,
+		);
+		session.browser.audioProcessor.setOnProgress((progress) => {
+			session.progress.reportFinalizingProgress(totalFrames, 99, progress);
+		});
+		session.progress.reportFinalizingProgress(totalFrames, 99);
+		session.config.onStage?.("process-audio");
+		await session.progress.measureFinalizationStage("audioProcessingMs", async () => {
+			await session.progress.awaitWithFinalizationTimeout(
+				session.browser.audioProcessor!.process(
+					demuxer,
+					session.browser.muxer!,
+					session.config.videoUrl,
+					session.config.trimRegions,
+					session.config.speedRegions,
+					undefined,
+					session.config.audioRegions,
+					session.config.sourceAudioFallbackPaths,
+					session.config.sourceAudioFallbackStartDelayMsByPath,
+					session.config.sourceAudioTrackSettings,
+					session.config.clipRegions,
+					session.config.sourceAudioTrackSettingsByClip,
+				),
+				"audio processing",
+				"audio",
+				true,
+			);
+		});
 	}
 
 	session.progress.reportFinalizingProgress(totalFrames, 99);
+	session.config.onStage?.("finalize-mp4-container");
 	const muxerResult = await session.progress.measureFinalizationStage(
 		"muxerFinalizeMs",
 		async () =>
@@ -163,10 +173,11 @@ export async function finalizeExportAttempt(
 	);
 
 	if (shouldUseFfmpegAudioFallback) {
-		console.warn(
+		session.config.onStage?.("mux-audio-with-ffmpeg");
+		console.info(
 			shouldUsePitchPreservingFfmpegAudio
 				? "[VideoExporter] Using FFmpeg audio muxing for pitch-preserving speed edits."
-				: "[VideoExporter] Browser AAC encoding is unavailable; falling back to FFmpeg audio muxing.",
+				: "[VideoExporter] Muxing audio with FFmpeg.",
 		);
 		const muxedResult = await hooks.finalizeExportWithFfmpegAudio(muxerResult, nativeAudioPlan);
 		session.metrics.finalizationTimeMs = getNowMs() - stageStartedAt;

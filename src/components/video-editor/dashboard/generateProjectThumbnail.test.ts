@@ -41,38 +41,40 @@ afterEach(() => {
 });
 
 it.each([
-	{ aspectRatio: "16:9", crop: { width: 1, height: 1 }, width: 853, height: 480 },
-	{ aspectRatio: "9:16", crop: { width: 1, height: 1 }, width: 640, height: 1138 },
-	{ aspectRatio: "native", crop: { width: 0.5, height: 1 }, width: 640, height: 720 },
+	{ aspectRatio: "16:9", crop: { width: 1, height: 1 } },
+	{ aspectRatio: "9:16", crop: { width: 1, height: 1 } },
+	{ aspectRatio: "native", crop: { width: 0.5, height: 1 } },
 	{
 		aspectRatio: "16:9",
 		crop: { width: 1, height: 1 },
-		width: 853,
-		height: 480,
 		showCursor: false,
+		trim: 2000,
 	},
 	{
 		aspectRatio: "16:9",
 		crop: { width: 1, height: 1 },
-		width: 853,
-		height: 480,
 		unavailable: true,
 	},
-])("covers the card from the saved $aspectRatio composition without adding margins", async ({
+])("renders the opening frame of $aspectRatio with fixed thumbnail padding", async ({
 	aspectRatio,
 	crop,
-	width,
-	height,
 	showCursor = true,
+	trim = 0,
 	unavailable = false,
 }) => {
+	const width = 640,
+		height = 480;
 	if (unavailable) getCursorTelemetry.mockRejectedValueOnce(new Error("Missing sidecar"));
 	const video = {
 		videoWidth: 1920,
 		videoHeight: 1080,
 		duration: 6,
 		onloadeddata: null as (() => void) | null,
-		onseeked: null,
+		onseeked: null as (() => void) | null,
+		set currentTime(time: number) {
+			expect(time).toBe(trim / 1000);
+			queueMicrotask(() => this.onseeked?.());
+		},
 		onerror: null,
 		set src(_value: string) {
 			Promise.resolve().then(() => this.onloadeddata?.());
@@ -85,7 +87,7 @@ it.each([
 		width: 0,
 		height: 0,
 		getContext: () => ({ drawImage }),
-		toDataURL: () => "data:image/png;base64,thumbnail",
+		toDataURL: () => "data:image/webp;base64,thumbnail",
 	};
 	const composed = {};
 	renderer.getCanvas.mockReturnValue(composed);
@@ -103,7 +105,15 @@ it.each([
 		project: {
 			version: 1,
 			videoPath: "/recordings/source.mp4",
-			editor: { aspectRatio, cropRegion: { x: 0, y: 0, ...crop }, padding: 24, showCursor },
+			editor: {
+				clipRegions: trim
+					? [{ id: "trim", startMs: 500, endMs: 2000, sourceStartMs: trim, speed: 1 }]
+					: [],
+				aspectRatio,
+				cropRegion: { x: 0, y: 0, ...crop },
+				padding: 24,
+				showCursor,
+			},
 		},
 		videoUrl: "source",
 		webcamUrl: null,
@@ -112,13 +122,20 @@ it.each([
 		expect.objectContaining({
 			width,
 			height,
-			padding: { top: 24, bottom: 24, left: 24, right: 24, linked: true },
+			padding: 70,
 			showCursor,
 			cursorTelemetry: unavailable ? [] : cursorSamples,
 		}),
 	);
+	expect(renderer.renderFrame).toHaveBeenCalledWith(
+		expect.anything(),
+		trim * 1000,
+		trim * 1000,
+		undefined,
+		0,
+	);
 	expect(getCursorTelemetry).toHaveBeenCalledWith("/recordings/source.mp4");
-	expect(result).toEqual({ url: "data:image/png;base64,thumbnail", duration: 6 });
+	expect(result).toEqual({ url: "data:image/webp;base64,thumbnail", duration: 6 });
 	expect(canvas).toMatchObject({ width: 640, height: 480 });
 	const [source, x, y, cropWidth, cropHeight, targetX, targetY, targetWidth, targetHeight] =
 		drawImage.mock.calls[0];
@@ -134,10 +151,21 @@ it.each([
 it("times out a stalled composition, releases resources and lets the next queued preview run", async () => {
 	vi.useFakeTimers();
 	let finishInitialize!: () => void;
-	renderer.initialize.mockImplementation(
+	// The legacy backend assigns context.app only after createPixiApplication resolves.
+	const releaseApp = vi.fn();
+	let app: { destroy: () => void } | null = null;
+	const destroy = () => {
+		app?.destroy();
+		app = null;
+	};
+	renderer.destroy.mockImplementationOnce(destroy).mockImplementationOnce(destroy);
+	renderer.initialize.mockImplementationOnce(
 		() =>
 			new Promise<void>((resolve) => {
-				finishInitialize = resolve;
+				finishInitialize = () => {
+					app = { destroy: releaseApp };
+					resolve();
+				};
 			}),
 	);
 	const video = {
@@ -172,7 +200,107 @@ it("times out a stalled composition, releases resources and lets the next queued
 	expect(video.removeAttribute).toHaveBeenCalledWith("src");
 	expect(next).toHaveBeenCalledOnce();
 	// Late initialization cannot publish a stale frame or leak newly created resources.
+	expect(releaseApp).not.toHaveBeenCalled();
 	finishInitialize();
 	await vi.advanceTimersByTimeAsync(1);
+	expect(releaseApp).toHaveBeenCalledOnce();
+	expect(video.load).toHaveBeenCalledOnce();
 	expect(renderer.renderFrame).not.toHaveBeenCalled();
+});
+
+it("stops a pending decode when a card unmounts", async () => {
+	const card = new AbortController();
+	const video = {
+		onloadeddata: null,
+		onseeked: null,
+		onerror: null,
+		removeAttribute: vi.fn(),
+		load: vi.fn(),
+	};
+	vi.stubGlobal("document", { createElement: () => video });
+	vi.stubGlobal("window", globalThis);
+	const result = generateProjectThumbnail("source", null, card.signal);
+	expect(video.onloadeddata).toBeTypeOf("function");
+	card.abort();
+	await expect(result).rejects.toMatchObject({ name: "AbortError" });
+	expect(video.onloadeddata).toBeNull();
+	expect(video.removeAttribute).toHaveBeenCalledWith("src");
+	expect(video.load).toHaveBeenCalledOnce();
+	expect(renderer.construct).not.toHaveBeenCalled();
+});
+
+it.each([
+	"telemetry",
+	"initialize",
+	"render",
+	"hung render",
+] as const)("stops after %s without releasing in-use resources before settlement or deadline", async (stage) => {
+	vi.useFakeTimers();
+	const card = new AbortController();
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const step =
+		stage === "telemetry"
+			? getCursorTelemetry
+			: stage === "initialize"
+				? renderer.initialize
+				: renderer.renderFrame;
+	step.mockReturnValueOnce(gate);
+	const close = vi.fn();
+	vi.stubGlobal(
+		"VideoFrame",
+		class {
+			close = close;
+		},
+	);
+	const video = {
+		videoWidth: 1920,
+		videoHeight: 1080,
+		duration: 6,
+		onloadeddata: null as (() => void) | null,
+		onseeked: null,
+		onerror: null,
+		removeAttribute: vi.fn(),
+		load: vi.fn(),
+	};
+	vi.stubGlobal("document", { createElement: () => video });
+	vi.stubGlobal("window", globalThis);
+	const result = generateProjectThumbnail(
+		"source",
+		{
+			project: { version: 1, videoPath: "source", editor: {} },
+			videoUrl: "source",
+			webcamUrl: null,
+		} as Parameters<typeof generateProjectThumbnail>[1],
+		card.signal,
+	);
+	video.onloadeddata?.();
+	await vi.advanceTimersByTimeAsync(0);
+	expect(step).toHaveBeenCalledOnce();
+	card.abort();
+	expect(renderer.destroy).not.toHaveBeenCalled();
+	expect(close).not.toHaveBeenCalled();
+	if (stage === "hung render") {
+		const rejected = expect(result).rejects.toThrow("Thumbnail render timed out");
+		await vi.advanceTimersByTimeAsync(14999);
+		expect(renderer.destroy).not.toHaveBeenCalled();
+		expect(close).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		await rejected;
+		expect(renderer.destroy).toHaveBeenCalledOnce();
+		expect(close).toHaveBeenCalledOnce();
+		release();
+		await vi.advanceTimersByTimeAsync(1);
+	} else {
+		release();
+		await expect(result).rejects.toMatchObject({ name: "AbortError" });
+	}
+	expect(video.load).toHaveBeenCalledOnce();
+	expect(renderer.construct).toHaveBeenCalledTimes(stage === "telemetry" ? 0 : 1);
+	expect(renderer.destroy).toHaveBeenCalledTimes(stage === "telemetry" ? 0 : 1);
+	expect(renderer.renderFrame).toHaveBeenCalledTimes(step === renderer.renderFrame ? 1 : 0);
+	expect(close).toHaveBeenCalledTimes(step === renderer.renderFrame ? 1 : 0);
+	expect(renderer.getCanvas).not.toHaveBeenCalled();
 });

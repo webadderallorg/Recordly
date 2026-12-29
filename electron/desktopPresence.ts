@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, Menu, type NativeImage } from "electron";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
 import { createDockVisibilityController } from "./dockVisibility";
 import { nativeT } from "./nativeI18n";
+import { DIM_OUTSIDE_RECORDING_KEY } from "./recordingFocus";
 
 const SHOW_KEY = "recordly.application.showInDock";
 const HIDE_RECORDING_KEY = "recordly.application.hideWhileRecording";
@@ -50,6 +51,7 @@ function preferences() {
 		success: true,
 		showInDock: showInDock(),
 		hideWhileRecording: hideWhileRecording(),
+		dimOutsideRecording: readAppSetting(DIM_OUTSIDE_RECORDING_KEY) !== false,
 		launchAtLogin: launchAtLoginSupported && app.getLoginItemSettings().openAtLogin,
 		launchAtLoginSupported,
 		platform: process.platform,
@@ -100,6 +102,14 @@ export function registerDesktopPresenceWindow(
 	win.on("ready-to-show", () => applyWindow(win, taskbarEligible));
 	win.once("closed", () => primaryWindows.delete(win));
 	if (controlsRecording) {
+		if (process.platform === "win32") {
+			// Hiding the HUD removes its taskbar entry. Update the tray as it comes and goes.
+			win.on("hide", refreshEntryPoints);
+			win.on("show", refreshEntryPoints);
+			win.once("closed", () => {
+				if (!quitting) refreshEntryPoints();
+			});
+		}
 		const restoreAfterLoss = () => {
 			if (recording && !quitting) onRecordingOwnerLost();
 		};
@@ -138,7 +148,12 @@ export function initializeDesktopPresence(options: {
 			return { ...preferences(), success: false, error: "Invalid application preferences." };
 		}
 		const values = patch as Record<string, unknown>;
-		const allowed = new Set(["showInDock", "hideWhileRecording", "launchAtLogin"]);
+		const allowed = new Set([
+			"showInDock",
+			"hideWhileRecording",
+			"dimOutsideRecording",
+			"launchAtLogin",
+		]);
 		if (
 			Object.entries(values).some(
 				([key, value]) => !allowed.has(key) || typeof value !== "boolean",
@@ -161,6 +176,9 @@ export function initializeDesktopPresence(options: {
 				writeAppSetting(SHOW_KEY, values.showInDock);
 			if (typeof values.hideWhileRecording === "boolean") {
 				writeAppSetting(HIDE_RECORDING_KEY, values.hideWhileRecording);
+			}
+			if (typeof values.dimOutsideRecording === "boolean") {
+				writeAppSetting(DIM_OUTSIDE_RECORDING_KEY, values.dimOutsideRecording);
 			}
 			applyPresence();
 			return preferences();

@@ -3,9 +3,11 @@ import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/contexts/I18nContext";
 import { errorSourceName, projectLoadError } from "../project/projectLoadError";
+import type { VideoSourceFailure } from "../videoPlayback/playbackTypes";
 
 export function ProjectLoadError({
 	error,
+	mediaFailureKind,
 	source,
 	recordingSource,
 	onRetry,
@@ -14,6 +16,7 @@ export function ProjectLoadError({
 	onDismiss,
 }: {
 	error: string;
+	mediaFailureKind?: VideoSourceFailure["kind"];
 	source?: string;
 	recordingSource?: string;
 	onRetry?: () => void;
@@ -22,7 +25,7 @@ export function ProjectLoadError({
 	onDismiss: () => void;
 }) {
 	const { t } = useI18n();
-	const message = projectLoadError(error);
+	const message = projectLoadError(error, mediaFailureKind);
 	return (
 		<Modal
 			isOpen

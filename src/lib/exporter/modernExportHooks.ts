@@ -1,4 +1,5 @@
 import { computePaddedLayout } from "@/components/video-editor/videoPlayback/layoutUtils";
+import type { RenderedEditedAudio } from "./audioEncoder";
 import { normalizeLightningRuntimePlatform } from "./backendPolicy";
 
 import type { ExportRuntimeDiagnostics } from "./modernExportSession";
@@ -65,7 +66,7 @@ export interface ModernExportHooks {
 		description: string,
 		onProgress: (progress: number) => void,
 		sourceAudioFallbackPaths?: string[],
-	): Promise<{ editedAudioData: ArrayBuffer; editedAudioMimeType: string | null }>;
+	): Promise<RenderedEditedAudio>;
 
 	getNativeStaticLayoutAudioOptions(
 		audioPlan: NativeAudioPlan,
@@ -77,6 +78,7 @@ export interface ModernExportHooks {
 	getNativeStaticLayoutZoomTelemetry(
 		layout: ReturnType<typeof computePaddedLayout>,
 		totalFrames: number,
+		sourceTimes?: Float64Array,
 	): ReturnType<typeof getNativeStaticLayoutZoomTelemetry>;
 	tryExportNativeStaticLayout(
 		videoInfo: DecodedVideoInfo,

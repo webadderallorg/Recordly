@@ -8,8 +8,9 @@ interface UseEditorPlaybackControlsParams {
 	videoPlaybackRef: RefObject<VideoPlaybackRef | null>;
 	timelineRef: RefObject<TimelineEditorHandle | null>;
 	playSourceAudioPreview: () => void;
-	clipRegions?: readonly ClipRegion[];
-	zoomRegions?: readonly ZoomRegion[];
+	onPreviewSeek: () => void;
+	clipRegions: readonly ClipRegion[];
+	zoomRegions: readonly ZoomRegion[];
 	timelinePlayheadTime: number;
 	timelineDuration: number;
 	sourceFrameTimestamps?: ArrayLike<number> | null;
@@ -20,8 +21,9 @@ export function useEditorPlaybackControls({
 	videoPlaybackRef,
 	timelineRef,
 	playSourceAudioPreview,
-	clipRegions = [],
-	zoomRegions = [],
+	onPreviewSeek,
+	clipRegions,
+	zoomRegions,
 	timelinePlayheadTime,
 	timelineDuration,
 	sourceFrameTimestamps,
@@ -38,6 +40,11 @@ export function useEditorPlaybackControls({
 	const startPlayback = useCallback(() => {
 		const playback = getActivePlayback();
 		if (!playback?.video) return;
+
+		if (playback.isPlayPending) {
+			playback.pause();
+			return;
+		}
 
 		playSourceAudioPreview();
 		playback.play().catch((error) => console.error("Video play failed:", error));
@@ -61,7 +68,13 @@ export function useEditorPlaybackControls({
 			lastSeekTargetRef.current = time;
 			if (options.pause) playback.pause();
 			playback.seekTimeline(time);
+			onPreviewSeek();
 		},
+		[getActivePlayback, onPreviewSeek],
+	);
+
+	const handleTimelineHover = useCallback(
+		(time: number | null) => getActivePlayback()?.previewTimeline(time),
 		[getActivePlayback],
 	);
 
@@ -130,6 +143,7 @@ export function useEditorPlaybackControls({
 		togglePlayPause,
 		handleSeek,
 		handleTimelineSeek,
+		handleTimelineHover,
 		handlePreviewSkip,
 		stepFrameBackward,
 		stepFrameForward,

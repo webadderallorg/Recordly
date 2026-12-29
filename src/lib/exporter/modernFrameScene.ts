@@ -11,8 +11,8 @@ import { ensureCaptionFontLoaded } from "@/components/video-editor/captionFonts"
 import {
 	DEFAULT_CURSOR_CONFIG,
 	PixiCursorOverlay,
-	preloadCursorAssets,
 } from "@/components/video-editor/videoPlayback/cursorRenderer";
+import { prepareExportCursorAssets } from "@/lib/exporter/exportCursorAssets";
 import type { MotionBlurFilter } from "@/lib/exporter/motionBlurFilter";
 import { createVideoBlurFilters } from "@/lib/exporter/videoBlurFilters";
 import type { ZoomBlurFilter } from "@/lib/exporter/zoomBlurFilter";
@@ -101,16 +101,7 @@ export class FrameScene {
 	async initialize(): Promise<void> {
 		if (this.context.config.autoCaptionSettings?.enabled)
 			await ensureCaptionFontLoaded(this.context.config.autoCaptionSettings);
-		let cursorOverlayEnabled = true;
-		try {
-			await preloadCursorAssets();
-		} catch (error) {
-			cursorOverlayEnabled = false;
-			console.warn(
-				"[FrameRenderer] Native cursor assets are unavailable; continuing export without cursor overlay.",
-				error,
-			);
-		}
+		const cursorOverlayEnabled = await prepareExportCursorAssets(this.context.config);
 
 		const canvas = document.createElement("canvas");
 		canvas.width = this.context.config.width;
@@ -177,40 +168,49 @@ export class FrameScene {
 		this.webcamContainer.mask = this.webcamMaskGraphics;
 
 		if (cursorOverlayEnabled) {
-			this.cursorOverlay = new PixiCursorOverlay({
-				idleHide: this.context.config.cursorIdleHide,
-				dotRadius:
-					DEFAULT_CURSOR_CONFIG.dotRadius * (this.context.config.cursorSize ?? 1.4),
-				style: this.context.config.cursorStyle ?? "tahoe",
-				smoothingFactor:
-					this.context.config.cursorSmoothing ?? DEFAULT_CURSOR_CONFIG.smoothingFactor,
-				springTuning: {
-					stiffnessMultiplier: this.context.config.cursorSpringStiffnessMultiplier,
-					dampingMultiplier: this.context.config.cursorSpringDampingMultiplier,
-					massMultiplier: this.context.config.cursorSpringMassMultiplier,
+			this.cursorOverlay = new PixiCursorOverlay(
+				{
+					idleHide: this.context.config.cursorIdleHide,
+					dotRadius:
+						DEFAULT_CURSOR_CONFIG.dotRadius * (this.context.config.cursorSize ?? 1.4),
+					style: this.context.config.cursorStyle ?? "tahoe",
+					smoothingFactor:
+						this.context.config.cursorSmoothing ??
+						DEFAULT_CURSOR_CONFIG.smoothingFactor,
+					springTuning: {
+						stiffnessMultiplier: this.context.config.cursorSpringStiffnessMultiplier,
+						dampingMultiplier: this.context.config.cursorSpringDampingMultiplier,
+						massMultiplier: this.context.config.cursorSpringMassMultiplier,
+					},
+					motionBlur: this.context.config.cursorMotionBlur ?? 0,
+					clickEffect:
+						this.context.config.cursorClickEffect ?? DEFAULT_CURSOR_CONFIG.clickEffect,
+					clickEffectColor:
+						this.context.config.cursorClickEffectColor ??
+						DEFAULT_CURSOR_CONFIG.clickEffectColor,
+					perButtonClickEffects:
+						this.context.config.cursorPerButtonClickEffects ??
+						DEFAULT_CURSOR_CONFIG.perButtonClickEffects,
+					clickEffectScale:
+						this.context.config.cursorClickEffectScale ??
+						DEFAULT_CURSOR_CONFIG.clickEffectScale,
+					clickEffectOpacity:
+						this.context.config.cursorClickEffectOpacity ??
+						DEFAULT_CURSOR_CONFIG.clickEffectOpacity,
+					clickEffectDurationMs:
+						this.context.config.cursorClickEffectDurationMs ??
+						DEFAULT_CURSOR_CONFIG.clickEffectDurationMs,
+					clickBounce:
+						this.context.config.cursorClickBounce ?? DEFAULT_CURSOR_CONFIG.clickBounce,
+					clickBounceDuration:
+						this.context.config.cursorClickBounceDuration ??
+						DEFAULT_CURSOR_CONFIG.clickBounceDuration,
+					sway: this.context.config.cursorSway ?? DEFAULT_CURSOR_CONFIG.sway,
+					zoomScaling:
+						this.context.config.cursorZoomScaling ?? DEFAULT_CURSOR_CONFIG.zoomScaling,
 				},
-				motionBlur: this.context.config.cursorMotionBlur ?? 0,
-				clickEffect:
-					this.context.config.cursorClickEffect ?? DEFAULT_CURSOR_CONFIG.clickEffect,
-				clickEffectColor:
-					this.context.config.cursorClickEffectColor ??
-					DEFAULT_CURSOR_CONFIG.clickEffectColor,
-				clickEffectScale:
-					this.context.config.cursorClickEffectScale ??
-					DEFAULT_CURSOR_CONFIG.clickEffectScale,
-				clickEffectOpacity:
-					this.context.config.cursorClickEffectOpacity ??
-					DEFAULT_CURSOR_CONFIG.clickEffectOpacity,
-				clickEffectDurationMs:
-					this.context.config.cursorClickEffectDurationMs ??
-					DEFAULT_CURSOR_CONFIG.clickEffectDurationMs,
-				clickBounce:
-					this.context.config.cursorClickBounce ?? DEFAULT_CURSOR_CONFIG.clickBounce,
-				clickBounceDuration:
-					this.context.config.cursorClickBounceDuration ??
-					DEFAULT_CURSOR_CONFIG.clickBounceDuration,
-				sway: this.context.config.cursorSway ?? DEFAULT_CURSOR_CONFIG.sway,
-			});
+				this.videoContainer,
+			);
 			this.cursorContainer.addChild(this.cursorOverlay.container);
 		}
 

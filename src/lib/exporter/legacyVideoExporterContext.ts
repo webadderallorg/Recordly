@@ -6,6 +6,7 @@ import type {
 	ClipRegion,
 	CropRegion,
 	CursorClickEffectStyle,
+	CursorPerButtonClickEffects,
 	CursorStyle,
 	CursorTelemetryPoint,
 	Padding,
@@ -82,12 +83,14 @@ export interface VideoExporterConfig extends ExportConfig {
 	cursorMotionBlur?: number;
 	cursorClickEffect?: CursorClickEffectStyle;
 	cursorClickEffectColor?: string;
+	cursorPerButtonClickEffects?: CursorPerButtonClickEffects;
 	cursorClickEffectScale?: number;
 	cursorClickEffectOpacity?: number;
 	cursorClickEffectDurationMs?: number;
 	cursorClickBounce?: number;
 	cursorClickBounceDuration?: number;
 	cursorSway?: number;
+	cursorZoomScaling?: number;
 	cursorIdleHide?: CursorIdleHideSettings;
 	zoomSmoothness?: number;
 	zoomClassicMode?: boolean;
@@ -146,6 +149,7 @@ export interface LegacyVideoExporterContext {
 	muxer: VideoMuxer | null;
 	audioProcessor: AudioProcessor | null;
 	cancelled: boolean;
+	hardwareEncoderProbeTimedOut: boolean;
 	encodeQueue: number;
 	videoDescription: Uint8Array | undefined;
 	videoColorSpace: VideoColorSpaceInit | undefined;

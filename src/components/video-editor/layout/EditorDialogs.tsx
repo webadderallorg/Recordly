@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { Dashboard } from "../dashboard/Dashboard";
+import type { DashboardProps } from "../dashboard/types";
 import type { ProjectLibraryEntry } from "../ProjectBrowserDialog";
 
 export type UnsavedChangesDecision = "cancel" | "discard" | "save";
@@ -46,6 +47,8 @@ interface EditorDialogsProps {
 	projectError: string | null;
 	projectErrorSource?: string;
 	projectErrorRecordingSource?: string;
+	onLocateRecording?: () => void;
+	locatingRecording?: boolean;
 	onDashboardSignIn: () => void;
 	onDeleteProjects: (
 		paths: string[],
@@ -60,7 +63,7 @@ interface EditorDialogsProps {
 	editorTitle?: string;
 	headerLeftControlsPaddingClass?: string;
 	handleImportMediaOrProject: () => Promise<void>;
-	handleOpenProjectFromLibrary: (projectPath: string) => Promise<unknown>;
+	handleOpenProjectFromLibrary: DashboardProps["onOpenProject"];
 	nativeCaptureUnavailableModalOpen: boolean;
 	setNativeCaptureUnavailableModalOpen: Dispatch<SetStateAction<boolean>>;
 }
@@ -89,6 +92,8 @@ export function EditorDialogs({
 	projectError,
 	projectErrorSource,
 	projectErrorRecordingSource,
+	onLocateRecording,
+	locatingRecording,
 	onDashboardSignIn,
 	onDeleteProjects,
 	onRenameProject,
@@ -221,6 +226,8 @@ export function EditorDialogs({
 				error={projectError}
 				errorSource={projectErrorSource}
 				errorRecordingSource={projectErrorRecordingSource}
+				onLocateRecording={onLocateRecording}
+				locatingRecording={locatingRecording}
 				onSignIn={onDashboardSignIn}
 				onDeleteProjects={onDeleteProjects}
 				onRenameProject={onRenameProject}

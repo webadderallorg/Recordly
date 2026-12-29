@@ -136,7 +136,37 @@ void testHour(uint32_t rate, int clockPartsPerMillion) {
     else assert(recorder.trimmed > rate / 2);
 }
 
+void testContinuousPcm() {
+    AudioClockBridge bridge(2);
+    Recorder recorder{48000};
+    std::vector<int16_t> samples(480 * 2);
+    samples[0] = 14000;
+    samples[1] = -18000;
+    samples[958] = 12000;
+    samples[959] = -16000;
+    // A +200 ppm QPC delta requires 96 extra frames over ten seconds.
+    uint64_t corrections = 0;
+    for (uint64_t i = 0; i < 1000; ++i) {
+        const auto placement = recorder.append(origin + 100020 * i, 480);
+        if (placement.silenceFrames) {
+            const auto* frame = bridge.interpolate(
+                placement.silenceFrames, i * 480, 0, false, samples.data());
+            assert(frame && frame[0] == 13000 && frame[1] == -17000);
+            ++corrections;
+        }
+        bridge.remember(i * 480, 480, 0, samples.data());
+    }
+    assert(corrections == 96 && recorder.written == 480096);
+    assert(!bridge.interpolate(1, 480001, 0, false, samples.data()));
+    assert(!bridge.interpolate(1, 480000, 0, true, samples.data()));
+    assert(!bridge.interpolate(1, 480000, second, false, samples.data()));
+    assert(!bridge.interpolate(2, 480000, 0, false, samples.data()));
+    bridge.remember(480000, 480, 0, nullptr);
+    assert(!bridge.interpolate(1, 480480, 0, false, samples.data()));
+}
+
 int main() {
+    testContinuousPcm();
     for (const uint32_t rate : {44100, 48000}) {
         testPackets(rate);
         testHour(rate, -200);

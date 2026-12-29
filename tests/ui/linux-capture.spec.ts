@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 async function openLinuxList(page: Page, stale = false) {
 	await page.setViewportSize({ width: 620, height: 420 });
@@ -120,7 +121,7 @@ test("dismissing the Wayland portal cleans up without a second prompt or alert",
 			document.documentElement.dataset.alert = String(message);
 		};
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	await expect(page.getByRole("button", { name: "Choose recording source" })).toContainText(
 		"System picker",
 		{ timeout: 15000 },

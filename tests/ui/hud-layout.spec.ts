@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge } from "./bridge";
+import { openHud } from "./hud";
 
 for (const reducedMotion of ["reduce", "no-preference"] as const) {
 	test(`HUD source label respects ${reducedMotion} motion preference on hover`, async ({
@@ -13,7 +14,7 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
 				name: "A very long document title that overflows the recording source control",
 			});
 		});
-		await page.goto("/?windowType=hud-overlay");
+		await openHud(page);
 		const source = page.getByRole("button", { name: "Choose recording source", exact: true });
 		const label = source.locator(".source-selector-marquee");
 		await expect(label).toHaveAttribute("data-overflowing", "true");
@@ -36,11 +37,9 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
 	});
 }
 
-test("HUD ready state uses a fixed grid with visible Home and minimise controls", async ({
-	page,
-}) => {
+test("HUD ready state opens the dashboard with Home", async ({ page }) => {
 	await installDesktopBridge(page);
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const dividers = page.locator(".separator--vertical");
 	await expect(dividers).toHaveCount(0);
 	const offsets = await dividers.evaluateAll((elements) =>
@@ -52,16 +51,8 @@ test("HUD ready state uses a fixed grid with visible Home and minimise controls"
 	);
 	for (const offset of offsets) expect(offset).toBeLessThanOrEqual(1);
 	const home = page.getByRole("button", { name: "Home", exact: true });
-	await expect(home.locator("svg")).toHaveAttribute("data-icon-style", "bold");
+	await expect(home).toBeVisible();
 	await expect(page.getByRole("button", { name: "More", exact: true })).toHaveCount(0);
-	await expect
-		.poll(() =>
-			home.locator("svg").evaluate((element) => ({
-				width: Math.round(element.getBoundingClientRect().width),
-				height: Math.round(element.getBoundingClientRect().height),
-			})),
-		)
-		.toEqual({ width: 20, height: 20 });
 	await page.screenshot({ path: "test-results/hud-idle.png", animations: "disabled" });
 	await page
 		.locator('[data-recording-state="idle"]')
@@ -81,7 +72,7 @@ test("recording HUD uses uniform controls and a readable timer", async ({ page }
 			return () => window.removeEventListener("test-recording-started", listener);
 		};
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const setup = page.getByRole("group", { name: "Recording setup", exact: true });
 	await expect(setup).toBeVisible();
 	const bar = page.locator('[data-recording-state="idle"]');
@@ -157,7 +148,7 @@ test("New recording mode starts the webcam with an editor still open and release
 		};
 		navigator.mediaDevices.enumerateDevices = async () => [];
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const preview = page.locator("video").first();
 	await expect(preview).toBeVisible();
 	await expect
@@ -201,7 +192,7 @@ test("floating webcam preview ignores a legacy saved resize preference", async (
 			systemAudioEnabled: false,
 		});
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const preview = page.locator("[data-floating-webcam-preview]");
 	await expect(preview).toBeVisible();
 	const bounds = (await preview.boundingBox())!;

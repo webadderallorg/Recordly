@@ -45,6 +45,7 @@ describe("useEditorPlaybackControls frame stepping", () => {
 				typeof useEditorPlaybackControls
 			>[0]["timelineRef"],
 			playSourceAudioPreview,
+			onPreviewSeek: vi.fn(),
 			clipRegions,
 			zoomRegions,
 			timelinePlayheadTime,

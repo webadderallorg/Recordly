@@ -3,13 +3,14 @@ import { useScopedT } from "@/contexts/I18nContext";
 
 export function LegalLinks({ consent = false }: { consent?: boolean }) {
 	const t = useScopedT("billing");
-	let origin = "https://videos.recordly.dev";
+	let origin = "https://recordly.dev";
 	try {
 		const endpoint = new URL(CLOUD_SHARE_ENDPOINT);
 		if (
 			["https:", "http:"].includes(endpoint.protocol) &&
 			!endpoint.username &&
-			!endpoint.password
+			!endpoint.password &&
+			endpoint.origin !== "https://videos.recordly.dev"
 		)
 			origin = endpoint.origin;
 	} catch {

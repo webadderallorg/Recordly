@@ -31,11 +31,7 @@ test("editor inspector and playback controls fit a smaller desktop", async ({ pa
 	await expect(page.getByRole("slider", { name: "Blur", exact: true })).toBeVisible();
 	await expect(page.getByRole("button", { name: "Publish", exact: true })).toBeInViewport();
 	await expect(page.getByRole("button", { name: "Play", exact: true })).toBeInViewport();
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Settings", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 	await settings.getByRole("tab", { name: "Motion", exact: true }).click();
 	await expect(settings.getByRole("radiogroup", { name: "Presets", exact: true })).toBeVisible();

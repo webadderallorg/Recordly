@@ -2,8 +2,11 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import { BrowserWindow } from "electron";
+import { readWindowsCaptureHelperStages } from "../../../src/lib/feedback/nativeCaptureDiagnostics";
 import { getWindowsCaptureExePath } from "../paths/binaries";
 import {
+	lastNativeCaptureDiagnostics,
+	nativeScreenRecordingActive,
 	selectedSource,
 	setNativeScreenRecordingActive,
 	setWindowsCapturePaused,
@@ -22,14 +25,17 @@ import {
 	windowsNativeCaptureActive,
 	windowsSystemAudioPath,
 } from "../state";
-import { AudioSyncAdjustment } from "../types";
+import type { AudioSyncAdjustment, NativeCaptureDiagnostics } from "../types";
 import { moveFileWithOverwrite } from "../utils";
-import { validateRecordedVideo } from "./diagnostics";
+import { recordNativeCaptureDiagnostics, validateRecordedVideo } from "./diagnostics";
 import { emitRecordingInterrupted } from "./events";
 import { parseNativeCaptureInterruption } from "./interruption";
 import { attachNativeCaptureStdinLifecycle } from "./nativeCaptureCommand";
+import type { CaptureStopResult } from "./ownerRecovery";
 
 const WINDOWS_CAPTURE_STOP_TIMEOUT_MS = 45_000;
+type CaptureDiagnostics = Omit<NativeCaptureDiagnostics, "timestamp">;
+const waitingForClose = new WeakMap<ChildProcessWithoutNullStreams, CaptureDiagnostics>();
 
 export type NativeWindowsVideoPaddingResult = {
 	padded: boolean;
@@ -77,7 +83,11 @@ export async function isNativeWindowsCaptureAvailable(): Promise<boolean> {
 
 export function waitForWindowsCaptureStart(proc: ChildProcessWithoutNullStreams) {
 	return new Promise<{
-		captureSize: { width: number; height: number } | null;
+		captureSize: {
+			width: number;
+			height: number;
+			physicalOrigin?: { x: number; y: number };
+		} | null;
 		systemAudioCaptureUnavailable: boolean;
 	}>((resolve, reject) => {
 		const timer = setTimeout(() => {
@@ -93,8 +103,16 @@ export function waitForWindowsCaptureStart(proc: ChildProcessWithoutNullStreams)
 				const match = stdoutBuffer.match(/^CAPTURE_SIZE:(\d+)x(\d+)\r?$/m);
 				const width = Number(match?.[1]);
 				const height = Number(match?.[2]);
+				const origin = stdoutBuffer.match(/^CAPTURE_ORIGIN:(-?\d+),(-?\d+)\r?$/m);
+				const physicalOrigin = origin
+					? { x: Number(origin[1]), y: Number(origin[2]) }
+					: undefined;
+				const captureSize =
+					width > 0 && height > 0
+						? { width, height, ...(physicalOrigin ? { physicalOrigin } : {}) }
+						: null;
 				resolve({
-					captureSize: width > 0 && height > 0 ? { width, height } : null,
+					captureSize,
 					systemAudioCaptureUnavailable: /^SYSTEM_AUDIO_CAPTURE_UNAVAILABLE\r?$/m.test(
 						stdoutBuffer,
 					),
@@ -107,7 +125,7 @@ export function waitForWindowsCaptureStart(proc: ChildProcessWithoutNullStreams)
 			reject(error);
 		};
 
-		const onExit = (code: number | null) => {
+		const onClose = (code: number | null) => {
 			cleanup();
 			reject(
 				new Error(
@@ -121,12 +139,13 @@ export function waitForWindowsCaptureStart(proc: ChildProcessWithoutNullStreams)
 			clearTimeout(timer);
 			proc.stdout.off("data", onStdout);
 			proc.off("error", onError);
-			proc.off("exit", onExit);
+			proc.off("close", onClose);
 		};
 
 		proc.stdout.on("data", onStdout);
 		proc.once("error", onError);
-		proc.once("exit", onExit);
+		// `exit` can arrive before stderr flushes the startup failure reason.
+		proc.once("close", onClose);
 	});
 }
 
@@ -150,14 +169,31 @@ export function waitForWindowsCaptureStop(
 
 		const timer = setTimeout(() => {
 			finish(() => {
+				const stages = readWindowsCaptureHelperStages(windowsCaptureOutputBuffer);
+				const stage = stages[stages.length - 1];
 				try {
 					if (!proc.killed) proc.kill();
 				} catch {
 					// The process may already be gone; the caller only needs the timeout error.
 				}
-				reject(new Error("Timed out waiting for native Windows capture to stop"));
+				reject(
+					new Error(
+						`Timed out waiting for native Windows capture to stop${stage ? ` (last helper stage: ${stage})` : ""}`,
+					),
+				);
 			});
 		}, timeoutMs);
+
+		// Closing the frame pool and draining audio can use most of the deadline.
+		// Give MP4 finalization its own budget once, without extending a stalled
+		// resume, repeated logging, or an indefinitely hung sink writer.
+		const onProgress = () => {
+			const stages = readWindowsCaptureHelperStages(windowsCaptureOutputBuffer);
+			const latest = stages[stages.length - 1];
+			if (latest !== "finalizing video") return;
+			proc.stderr.off("data", onProgress);
+			timer.refresh();
+		};
 
 		const onClose = (code: number | null) => {
 			finish(() => {
@@ -190,23 +226,35 @@ export function waitForWindowsCaptureStop(
 
 		const cleanup = () => {
 			clearTimeout(timer);
+			proc.stderr.off("data", onProgress);
 			proc.off("close", onClose);
 			proc.stdin.off("error", onError);
 			proc.off("error", onError);
 		};
 
+		proc.stderr.on("data", onProgress);
 		proc.once("close", onClose);
 		proc.stdin.once("error", onError);
 		proc.once("error", onError);
 	});
 }
 
+export function recordWindowsCaptureWaitingForClose(
+	proc: ChildProcessWithoutNullStreams,
+	diagnostics: CaptureDiagnostics,
+) {
+	waitingForClose.set(proc, diagnostics);
+	recordNativeCaptureDiagnostics({ ...diagnostics, recovery: "waiting-for-close" });
+}
+
 export function attachWindowsCaptureLifecycle(
 	proc: ChildProcessWithoutNullStreams,
-	onInterrupted?: () => void,
+	onInterrupted?: () => Promise<CaptureStopResult | null> | void,
 ) {
 	attachNativeCaptureStdinLifecycle(proc);
-	proc.once("close", () => {
+	proc.once("close", (code: number | null, signal: NodeJS.Signals | null) => {
+		const waiting = waitingForClose.get(proc);
+		waitingForClose.delete(proc);
 		if (windowsCaptureProcess && windowsCaptureProcess !== proc) return;
 		const wasActive = windowsNativeCaptureActive;
 		setWindowsCaptureProcess(null);
@@ -215,10 +263,56 @@ export function attachWindowsCaptureLifecycle(
 			return;
 		}
 
+		const message =
+			parseNativeCaptureInterruption(windowsCaptureOutputBuffer) ||
+			"Recording stopped unexpectedly.";
+		const closedDetails: CaptureDiagnostics = {
+			...waiting,
+			backend: "windows-wgc",
+			phase: "stop",
+			sourceType: waiting?.sourceType ?? selectedSource?.sourceType,
+			helperClosed: true,
+			helperExitCode: code,
+			helperSignal: signal,
+			helperKillRequested: proc.killed,
+			processOutput: windowsCaptureOutputBuffer.trim() || waiting?.processOutput,
+			error: waiting?.error ?? message,
+			recovery: undefined,
+		};
+		const closed =
+			waiting || nativeScreenRecordingActive
+				? recordNativeCaptureDiagnostics(closedDetails)
+				: undefined;
+		setNativeScreenRecordingActive(false);
 		setWindowsNativeCaptureActive(false);
 		setWindowsCaptureStopRequested(false);
 		// Reserve recovery before captureExited releases the recording owner.
-		onInterrupted?.();
+		const recoveryTargetPath = windowsCaptureTargetPath ?? windowsCaptureTempPath;
+		const recovery = onInterrupted?.();
+		if (waiting && recovery) {
+			const recordOutcome = (result: CaptureStopResult | null) => {
+				const latest = lastNativeCaptureDiagnostics;
+				const isSameCapture =
+					latest === closed ||
+					(Boolean(recoveryTargetPath) &&
+						latest?.backend === "windows-wgc" &&
+						latest.phase === "mux" &&
+						latest.outputPath === recoveryTargetPath);
+				recordNativeCaptureDiagnostics(
+					{
+						...closedDetails,
+						outputPath: result?.path ?? closedDetails.outputPath,
+						recovery: result?.success ? "recovered" : "unrecoverable",
+					},
+					// Keep the result in support history without replacing a newer capture.
+					{
+						updateLatest:
+							isSameCapture && !windowsCaptureProcess && !nativeScreenRecordingActive,
+					},
+				);
+			};
+			void recovery.then(recordOutcome, () => recordOutcome(null));
+		}
 
 		const sourceName = selectedSource?.name ?? "Screen";
 		BrowserWindow.getAllWindows().forEach((window) => {
@@ -230,11 +324,7 @@ export function attachWindowsCaptureLifecycle(
 			}
 		});
 
-		emitRecordingInterrupted(
-			"capture-stopped",
-			parseNativeCaptureInterruption(windowsCaptureOutputBuffer) ||
-				"Recording stopped unexpectedly.",
-		);
+		emitRecordingInterrupted("capture-stopped", message);
 	});
 }
 

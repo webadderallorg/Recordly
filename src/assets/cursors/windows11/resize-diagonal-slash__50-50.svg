@@ -1,9 +1,3 @@
-<?xml version="1.0" encoding="utf-8"?>
-<svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
-	 viewBox="0 0 32 32" style="enable-background:new 0 0 32 32;" xml:space="preserve">
-<g transform="translate(0 32) scale(1 -1)">
-<polygon style="fill:#FFFFFE;stroke:#000001;stroke-miterlimit:10;" points="12.20278,28.03294 9.91508,30.32063 10.37262,30.77818
-	16.77818,30.77818 16.77818,24.37262 16.32063,23.91508 14.03294,26.20278 5.79722,17.96706 8.08492,15.67937 7.62738,15.22183
-	1.22183,15.22183 1.22183,21.62738 1.67937,22.08492 3.96706,19.79722 "/>
-</g>
+<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M10.7452 18.9809L8.45754 16.6932L8 17.1508V23.5563H14.4056L14.8631 23.0988L12.5754 20.8111L20.8111 12.5754L23.0988 14.8631L23.5563 14.4056V8H17.1508L16.6932 8.45754L18.9809 10.7452L10.7452 18.9809Z" fill="#FFFFFE" stroke="#000001" stroke-miterlimit="10"/>
 </svg>

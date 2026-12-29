@@ -2,6 +2,18 @@ import { Select as HeroSelect, Label, ListBox, Separator } from "@heroui/react";
 import { type ComponentProps, type ReactNode } from "react";
 import { useI18n } from "@/contexts/I18nContext";
 import { cn } from "@/lib/utils";
+import { SlidingHighlightGroup } from "./sliding-highlight";
+
+export function SlidingListBox({
+	groupClassName,
+	...props
+}: ComponentProps<typeof ListBox> & { groupClassName?: string }) {
+	return (
+		<SlidingHighlightGroup className={groupClassName} items='[data-slot="list-box-item"]'>
+			<ListBox {...props} />
+		</SlidingHighlightGroup>
+	);
+}
 export function Select({
 	value,
 	defaultValue,
@@ -21,10 +33,10 @@ export function Select({
 		<HeroSelect
 			{...props}
 			aria-label={props["aria-label"] ?? t("support.selectOption", "Select option")}
-			value={value || null}
+			value={value === "" ? null : value}
 			defaultValue={defaultValue}
 			onChange={(key) => onValueChange?.(String(key ?? ""))}
-			isDisabled={disabled}
+			isDisabled={disabled ?? props.isDisabled}
 		>
 			{children}
 		</HeroSelect>
@@ -61,7 +73,7 @@ export function SelectContent({
 }: ComponentProps<typeof HeroSelect.Popover>) {
 	return (
 		<HeroSelect.Popover {...props} className={cn("max-h-80", className)}>
-			<ListBox>{children}</ListBox>
+			<SlidingListBox>{children}</SlidingListBox>
 		</HeroSelect.Popover>
 	);
 }
@@ -81,7 +93,7 @@ export function SelectItem({
 			{...props}
 			id={value}
 			textValue={props.textValue ?? (typeof children === "string" ? children : value)}
-			isDisabled={disabled}
+			isDisabled={disabled ?? props.isDisabled}
 		>
 			{children}
 			<ListBox.ItemIndicator />

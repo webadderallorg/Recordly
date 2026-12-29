@@ -1,4 +1,4 @@
-import { AudioProcessor } from "./audioEncoder";
+import { AudioProcessor, type RenderedEditedAudio } from "./audioEncoder";
 import { NATIVE_EXPORT_ENGINE_NAME } from "./modernExportConstants";
 import type { ModernExportHooks, NativeStaticLayoutAudioOptions } from "./modernExportHooks";
 import type { ModernExportSession } from "./modernExportSession";
@@ -16,6 +16,7 @@ type Session = Pick<
 	| "metrics"
 	| "native"
 	| "progress"
+	| "sourceVideoInfo"
 	| "throwIfCancelled"
 >;
 
@@ -25,14 +26,22 @@ export async function renderEditedAudioForNativeMux(
 	description: string,
 	onProgress: (progress: number) => void,
 	sourceAudioFallbackPaths: string[] | undefined = session.config.sourceAudioFallbackPaths,
-): Promise<{ editedAudioData: ArrayBuffer; editedAudioMimeType: string | null }> {
-	session.browser.audioProcessor = new AudioProcessor();
-	session.browser.audioProcessor.setOnProgress(onProgress);
+): Promise<RenderedEditedAudio> {
+	const audioProcessor = new AudioProcessor(
+		() => session.progress.activeFinalizationProgressWatchdog?.refreshProgress(),
+		session.sourceVideoInfo?.hasAudio,
+	);
+	session.browser.audioProcessor?.cancel();
+	session.browser.audioProcessor = audioProcessor;
+	audioProcessor.setOnProgress((progress) => {
+		session.progress.activeFinalizationProgressWatchdog?.refreshProgress();
+		onProgress(progress);
+	});
 	const audioBlob = await session.progress.measureFinalizationStage(
 		"editedAudioRenderMs",
 		async () =>
 			session.progress.awaitWithFinalizationTimeout(
-				session.browser.audioProcessor!.renderEditedAudioTrack(
+				audioProcessor.renderEditedAudioTrack(
 					session.config.videoUrl,
 					session.config.trimRegions,
 					session.config.speedRegions,
@@ -50,12 +59,9 @@ export async function renderEditedAudioForNativeMux(
 	);
 
 	session.throwIfCancelled();
-	const editedAudioData = await audioBlob.arrayBuffer();
+	const editedAudio = await audioProcessor.prepareEditedAudioForMux(audioBlob);
 	session.throwIfCancelled();
-	return {
-		editedAudioData,
-		editedAudioMimeType: audioBlob.type || null,
-	};
+	return editedAudio;
 }
 
 export async function getNativeStaticLayoutAudioOptions(
@@ -87,18 +93,7 @@ export async function getNativeStaticLayoutAudioOptions(
 				};
 			}
 
-			const renderedAudio = await hooks.renderEditedAudioForNativeMux(
-				"Native static-layout edited audio rendering",
-				(progress) =>
-					session.progress.reportProgress(
-						0,
-						totalFrames,
-						"preparing",
-						undefined,
-						progress,
-					),
-				audioPlan.sourceAudioFallbackPaths,
-			);
+			const renderedAudio = await prepareEditedAudio(session, hooks, audioPlan, totalFrames);
 
 			return {
 				audioMode: audioPlan.audioMode,
@@ -106,6 +101,27 @@ export async function getNativeStaticLayoutAudioOptions(
 				...renderedAudio,
 			};
 		}
+	}
+}
+
+export class EditedAudioRenderError extends Error {}
+
+export async function prepareEditedAudio(
+	session: Pick<Session, "progress">,
+	hooks: Hooks,
+	plan: Extract<NativeAudioPlan, { strategy: "offline-render-fallback" }>,
+	totalFrames: number,
+): Promise<RenderedEditedAudio> {
+	if (plan.renderedAudio) return plan.renderedAudio;
+	try {
+		return await hooks.renderEditedAudioForNativeMux(
+			"Edited audio rendering",
+			(progress) =>
+				session.progress.reportProgress(0, totalFrames, "preparing", undefined, progress),
+			plan.sourceAudioFallbackPaths,
+		);
+	} catch (error) {
+		throw new EditedAudioRenderError(error instanceof Error ? error.message : String(error));
 	}
 }
 
@@ -121,26 +137,15 @@ export async function finishNativeVideoExport(
 		};
 	}
 
-	let editedAudioBuffer: ArrayBuffer | undefined;
-	let editedAudioMimeType: string | null = null;
-
-	if (
-		audioPlan.audioMode === "edited-track" &&
-		audioPlan.strategy === "offline-render-fallback"
-	) {
-		const renderedAudio = await hooks.renderEditedAudioForNativeMux(
-			`${NATIVE_EXPORT_ENGINE_NAME} edited audio rendering`,
-			(progress) =>
-				session.progress.reportFinalizingProgress(
+	const editedAudio =
+		audioPlan.audioMode === "edited-track" && audioPlan.strategy === "offline-render-fallback"
+			? await prepareEditedAudio(
+					session,
+					hooks,
+					audioPlan,
 					session.metrics.processedFrameCount,
-					99,
-					progress,
-				),
-			audioPlan.sourceAudioFallbackPaths,
-		);
-		editedAudioBuffer = renderedAudio.editedAudioData;
-		editedAudioMimeType = renderedAudio.editedAudioMimeType;
-	}
+				)
+			: undefined;
 
 	const sessionId = session.native.nativeExportSessionId;
 	console.log(`[VideoExporter] Finalizing ${NATIVE_EXPORT_ENGINE_NAME} export`, {
@@ -183,8 +188,9 @@ export async function finishNativeVideoExport(
 						audioPlan.strategy === "filtergraph-fast-path"
 							? audioPlan.audioSourceSampleRate
 							: undefined,
-					editedAudioData: editedAudioBuffer,
-					editedAudioMimeType,
+					editedAudioData: editedAudio?.editedAudioData,
+					editedAudioPath: editedAudio?.editedAudioPath,
+					editedAudioMimeType: editedAudio?.editedAudioMimeType ?? null,
 				}),
 				`${NATIVE_EXPORT_ENGINE_NAME} export finalization`,
 				audioPlan.audioMode === "none" ? "default" : "audio",
@@ -229,26 +235,15 @@ export async function finalizeExportWithFfmpegAudio(
 		};
 	}
 
-	let editedAudioBuffer: ArrayBuffer | undefined;
-	let editedAudioMimeType: string | null = null;
-
-	if (
-		audioPlan.audioMode === "edited-track" &&
-		audioPlan.strategy === "offline-render-fallback"
-	) {
-		const renderedAudio = await hooks.renderEditedAudioForNativeMux(
-			"FFmpeg edited audio rendering",
-			(progress) =>
-				session.progress.reportFinalizingProgress(
+	const editedAudio =
+		audioPlan.audioMode === "edited-track" && audioPlan.strategy === "offline-render-fallback"
+			? await prepareEditedAudio(
+					session,
+					hooks,
+					audioPlan,
 					session.metrics.processedFrameCount,
-					99,
-					progress,
-				),
-			audioPlan.sourceAudioFallbackPaths,
-		);
-		editedAudioBuffer = renderedAudio.editedAudioData;
-		editedAudioMimeType = renderedAudio.editedAudioMimeType;
-	}
+				)
+			: undefined;
 
 	session.throwIfCancelled();
 	const muxOptions = {
@@ -272,8 +267,9 @@ export async function finalizeExportWithFfmpegAudio(
 				? audioPlan.audioSourceSampleRate
 				: undefined,
 		outputDurationSec: session.effectiveDurationSec,
-		editedAudioData: editedAudioBuffer,
-		editedAudioMimeType,
+		editedAudioData: editedAudio?.editedAudioData,
+		editedAudioPath: editedAudio?.editedAudioPath,
+		editedAudioMimeType: editedAudio?.editedAudioMimeType ?? null,
 	};
 
 	if (videoSource.mode === "stream") {

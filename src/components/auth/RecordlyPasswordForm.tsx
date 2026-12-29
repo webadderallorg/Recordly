@@ -30,7 +30,7 @@ export function RecordlyPasswordForm({
 	return (
 		<form
 			aria-label={labels.passwordHeading}
-			className="space-y-3"
+			className="account-settings-password-form"
 			onSubmit={async (event) => {
 				event.preventDefault();
 				if (pending) return;
@@ -58,61 +58,68 @@ export function RecordlyPasswordForm({
 			}}
 		>
 			<h3>{labels.passwordHeading}</h3>
-			<p className="text-xs leading-relaxed text-muted">{labels.passwordDescription}</p>
-			<TextField
-				name="newPassword"
-				value={password}
-				onChange={(value) => {
-					setPassword(value);
-					setSaved(false);
-					setError("");
-				}}
-				isRequired
-				isDisabled={pending}
-			>
-				<Label>{labels.newPassword}</Label>
-				<Input
+			<div className="settings-group">
+				<TextField
+					name="newPassword"
+					value={password}
+					onChange={(value) => {
+						setPassword(value);
+						setSaved(false);
+						setError("");
+					}}
+					isRequired
+					isDisabled={pending}
+					className="account-field-row"
+				>
+					<Label>{labels.newPassword}</Label>
+					<Input
+						variant="secondary"
+						type="password"
+						autoComplete="new-password"
+						minLength={12}
+					/>
+				</TextField>
+				<TextField
+					name="confirmPassword"
+					value={confirmation}
+					onChange={(value) => {
+						setConfirmation(value);
+						setSaved(false);
+						setError("");
+					}}
+					isRequired
+					isDisabled={pending}
+					className="account-field-row"
+				>
+					<Label>{labels.confirmPassword}</Label>
+					<Input
+						variant="secondary"
+						type="password"
+						autoComplete="new-password"
+						minLength={12}
+					/>
+				</TextField>
+			</div>
+			<div className="account-settings-actions">
+				<p>
+					{labels.passwordDescription} {labels.passwordMinimum}
+				</p>
+				<Button
+					type="submit"
 					variant="secondary"
-					type="password"
-					autoComplete="new-password"
-					minLength={12}
-				/>
-			</TextField>
-			<TextField
-				name="confirmPassword"
-				value={confirmation}
-				onChange={(value) => {
-					setConfirmation(value);
-					setSaved(false);
-					setError("");
-				}}
-				isRequired
-				isDisabled={pending}
-			>
-				<Label>{labels.confirmPassword}</Label>
-				<Input
-					variant="secondary"
-					type="password"
-					autoComplete="new-password"
-					minLength={12}
-				/>
-			</TextField>
-			<p className="text-xs text-muted">{labels.passwordMinimum}</p>
-			<Button
-				type="submit"
-				variant="secondary"
-				size="sm"
-				isDisabled={pending || password.length < 12 || !confirmation}
-			>
-				{pending ? labels.savingPassword : labels.savePassword}
-			</Button>
+					size="sm"
+					isDisabled={pending || password.length < 12 || !confirmation}
+				>
+					{pending ? labels.savingPassword : labels.savePassword}
+				</Button>
+			</div>
 			{error && (
-				<p role="alert" className="text-sm text-danger">
+				<p role="alert" className="account-settings-feedback text-danger">
 					{error}
 				</p>
 			)}
 			{saved && (
-				<p role="status" className="text-sm text-success">
+				<p role="status" className="account-settings-feedback text-success">
 					{labels.passwordSaved}
 				</p>
 			)}

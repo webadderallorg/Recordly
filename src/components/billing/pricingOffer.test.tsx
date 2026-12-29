@@ -1,7 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type CloudBillingPrice, parseCloudBillingCatalog } from "@/types/cloudBilling";
-import { getDiscountPercent, getPlusPrice, hasVerifiedCheckoutPrice } from "./pricingOffer";
+import {
+	getDiscountMonths,
+	getDiscountPercent,
+	getOfferedIntervals,
+	getPlusPrice,
+	getYearlySavingsPercent,
+	hasVerifiedCheckoutPrice,
+} from "./pricingOffer";
 
 const state = vi.hoisted(() => ({
 	prices: [] as CloudBillingPrice[],
@@ -44,19 +51,31 @@ const parse = (prices: unknown[], plusWeeklyUploadLimit?: unknown) =>
 beforeEach(() => {
 	state.prices = [];
 	state.messages = {};
+	vi.stubEnv("DEV", false);
 });
+afterEach(() => vi.unstubAllEnvs());
 
 describe("catalog-driven pricing and promotions", () => {
+	it("does not advertise an Upgrade button in development", () => {
+		vi.stubEnv("DEV", true);
+		state.prices = [price];
+		expect(renderToStaticMarkup(<UpgradeButton />)).toBe("");
+	});
+
+	it("renders Upgrade without a filled button surface", () => {
+		expect(renderToStaticMarkup(<UpgradeButton />)).toContain("button--ghost");
+	});
+
 	it("preserves a custom label in the visible and accessible names, including its discount", () => {
 		const markup = renderToStaticMarkup(
-			<UpgradeButton label="Get Recordly Plus" truncateLabel />,
+			<UpgradeButton label="Get Recordly Cloud" truncateLabel />,
 		);
-		expect(markup).toContain('aria-label="Get Recordly Plus"');
-		expect(markup).toContain('title="Get Recordly Plus"');
-		expect(markup).toContain(">Get Recordly Plus</span>");
+		expect(markup).toContain('aria-label="Get Recordly Cloud"');
+		expect(markup).toContain('title="Get Recordly Cloud"');
+		expect(markup).toContain(">Get Recordly Cloud</span>");
 		state.prices = [price];
-		expect(renderToStaticMarkup(<UpgradeButton label="Get Recordly Plus" />)).toContain(
-			'aria-label="Get Recordly Plus, 40% off"',
+		expect(renderToStaticMarkup(<UpgradeButton label="Get Recordly Cloud" />)).toContain(
+			'aria-label="Get Recordly Cloud, 40% off"',
 		);
 	});
 
@@ -64,14 +83,14 @@ describe("catalog-driven pricing and promotions", () => {
 		state.messages = {
 			upgradeButtonLabel: "Passer à l’offre supérieure",
 			upgradeShort: "Ancien texte",
-			getCloud: "Obtenir Recordly Plus",
+			getCloud: "Obtenir Recordly Cloud",
 		};
 		const markup = renderToStaticMarkup(<UpgradeButton truncateLabel />);
 		expect(markup).toContain('aria-label="Passer à l’offre supérieure"');
 		expect(markup).toContain('title="Passer à l’offre supérieure"');
 		expect(markup).toContain(">Passer à l’offre supérieure</span>");
 		expect(markup).not.toContain("Ancien texte");
-		expect(markup).not.toContain("Obtenir Recordly Plus");
+		expect(markup).not.toContain("Obtenir Recordly Cloud");
 	});
 
 	it("preserves verified promotional fields across IPC and renderer parsing", () => {
@@ -99,11 +118,26 @@ describe("catalog-driven pricing and promotions", () => {
 	it("rejects an early bird claim without a valid reference price", () => {
 		expect(() => parse([{ ...price, regularUnitAmount: undefined }])).toThrow(/promotion/);
 	});
+	it("treats a discount as first-month-only unless the catalog states a longer length", () => {
+		expect(getDiscountMonths(price)).toBe(1);
+		expect(getDiscountMonths(parse([{ ...price, discountMonths: 3 }]).prices[0])).toBe(3);
+		expect(getDiscountMonths({ interval: "monthly", currency: "usd", unitAmount: 900 })).toBe(
+			null,
+		);
+	});
+	it.each([0, -1, 1.5, "3", null])("rejects invalid discount length %s", (discountMonths) => {
+		expect(() => parse([{ ...price, discountMonths }])).toThrow(/promotion/);
+	});
+	it("rejects a discount length without a reference price", () => {
+		expect(() =>
+			parse([{ interval: "monthly", currency: "usd", unitAmount: 900, discountMonths: 1 }]),
+		).toThrow(/promotion/);
+	});
 	it("does not invent prices or offers when catalog data is missing", () => {
 		expect(renderToStaticMarkup(<EarlyBirdTag />)).toBe("");
 		const markup = renderToStaticMarkup(<UpgradeButton />);
 		expect(markup).toContain("Upgrade");
-		expect(markup).not.toContain("Upgrade to Plus");
+		expect(markup).not.toContain("Upgrade to Cloud");
 		expect(markup).not.toContain("% off");
 	});
 	it("updates both badges with the calculated discount", () => {
@@ -134,6 +168,32 @@ describe("checkout price verification", () => {
 		expect(hasVerifiedCheckoutPrice({ prices: [price] }, undefined)).toBe(false);
 		expect(hasVerifiedCheckoutPrice({ prices: [price] }, { prices: [] })).toBe(false);
 	});
+
+	const yearlyPromo: CloudBillingPrice = {
+		interval: "yearly",
+		currency: "usd",
+		unitAmount: 6000,
+		regularUnitAmount: 10000,
+	};
+
+	it.each([
+		{ regularUnitAmount: 12000 },
+		{ discountMonths: 2 },
+	])("blocks annual checkout with different promotion terms %o", (terms) => {
+		const catalog = { prices: [yearlyPromo] };
+		const billing = {
+			checkoutIntervals: ["yearly" as const],
+			prices: [{ ...yearlyPromo, ...terms }],
+		};
+		expect(hasVerifiedCheckoutPrice(catalog, billing, "yearly")).toBe(false);
+		expect(getOfferedIntervals(catalog, billing)).toEqual([]);
+	});
+
+	it("accepts an omitted introductory length and an explicit single billing period", () => {
+		const catalog = { prices: [yearlyPromo] };
+		const billing = { prices: [{ ...yearlyPromo, discountMonths: 1 }] };
+		expect(hasVerifiedCheckoutPrice(catalog, billing, "yearly")).toBe(true);
+	});
 });
 
 describe("weekly upload allowance", () => {
@@ -150,5 +210,39 @@ describe("weekly upload allowance", () => {
 		Number.MAX_SAFE_INTEGER + 1,
 	])("rejects invalid allowance %s", (value) => {
 		expect(() => parse([], value)).toThrow(/plan limits/);
+	});
+});
+
+describe("yearly billing", () => {
+	const monthly: CloudBillingPrice = { interval: "monthly", currency: "usd", unitAmount: 1000 };
+	const yearly: CloudBillingPrice = { interval: "yearly", currency: "usd", unitAmount: 9600 };
+	it("lists catalog intervals before status and only server-verified ones after", () => {
+		const catalog = { prices: [monthly, yearly] };
+		expect(getOfferedIntervals(catalog, undefined)).toEqual(["monthly", "yearly"]);
+		expect(getOfferedIntervals({ prices: [monthly] }, undefined)).toEqual(["monthly"]);
+		expect(
+			getOfferedIntervals(catalog, {
+				checkoutIntervals: ["monthly"],
+				prices: [monthly, yearly],
+			}),
+		).toEqual(["monthly"]);
+		expect(
+			getOfferedIntervals(catalog, {
+				checkoutIntervals: ["monthly", "yearly"],
+				prices: [monthly, { ...yearly, unitAmount: 9900 }],
+			}),
+		).toEqual(["monthly"]);
+	});
+	it("states the yearly saving at renewal prices, rounded down", () => {
+		expect(getYearlySavingsPercent({ prices: [monthly, yearly] })).toBe(20);
+		expect(
+			getYearlySavingsPercent({
+				prices: [{ ...monthly, unitAmount: 600, regularUnitAmount: 1000 }, yearly],
+			}),
+		).toBe(20);
+		expect(
+			getYearlySavingsPercent({ prices: [monthly, { ...yearly, unitAmount: 12000 }] }),
+		).toBe(null);
+		expect(getYearlySavingsPercent({ prices: [monthly] })).toBe(null);
 	});
 });

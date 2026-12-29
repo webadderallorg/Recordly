@@ -2,9 +2,7 @@ import { expect } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 import { productionTest as test } from "./production";
 
-test("a pending permission request still requires an expired session to sign in", async ({
-	page,
-}) => {
+test("a returning signed-out user can complete a pending permission request", async ({ page }) => {
 	await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.getAppSetting = (key) =>
@@ -12,9 +10,11 @@ test("a pending permission request still requires an expired session to sign in"
 			key === "recordly.onboarding.v1.seen";
 	});
 	await page.goto("/?windowType=onboarding");
-	await expect(page.getByPlaceholder("you@example.com")).toBeVisible({ timeout: 15000 });
-	await expect(page.getByRole("dialog", { name: "Permissions", exact: true })).not.toBeVisible();
-	await expect(page.getByRole("button", { name: "Start recording", exact: true })).toHaveCount(0);
+	const permissions = page.getByRole("dialog", { name: "Permissions", exact: true });
+	await expect(permissions).toBeVisible({ timeout: 15000 });
+	await expect(page.getByPlaceholder("you@example.com")).toHaveCount(0);
+	await permissions.getByRole("button", { name: "Start recording", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute("data-hud-opened", "true");
 });
 
 test("startup clears a pending permission request when both macOS grants already exist", async ({
@@ -36,9 +36,11 @@ test("startup clears a pending permission request when both macOS grants already
 		};
 	});
 	await page.goto("/?windowType=editor");
-	await expect.poll(() => page.evaluate(() =>
-		localStorage.getItem("recordly.onboarding.permissionsRequested"),
-	)).toBe("false");
+	await expect
+		.poll(() =>
+			page.evaluate(() => localStorage.getItem("recordly.onboarding.permissionsRequested")),
+		)
+		.toBe("false");
 	await expect(page.locator("html")).not.toHaveAttribute("data-permission-window-opened");
 	await expect(page.getByRole("dialog", { name: "Permissions", exact: true })).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible();
@@ -121,8 +123,9 @@ for (const standalone of [false, true]) {
 		await expect(
 			permissions.getByRole("heading", { name: "Allow Recordly to record" }),
 		).toBeVisible();
-		await expect(permissions.locator("[data-onboarding-artwork] .recordly-banner-preview"))
-			.toBeInViewport();
+		await expect(
+			permissions.locator("[data-onboarding-artwork] .recordly-banner-preview"),
+		).toBeInViewport();
 		await expect(permissions.getByRole("navigation")).toHaveCount(0);
 		await expect(permissions.getByRole("button", { name: "Back to account" })).toHaveCount(0);
 		await expect(permissions.getByPlaceholder("you@example.com")).toHaveCount(0);
@@ -132,16 +135,19 @@ for (const standalone of [false, true]) {
 		const start = permissions.getByRole("button", { name: "Start recording", exact: true });
 		await expect(start).toBeDisabled();
 		expect((await start.boundingBox())!.height).toBe(44);
-		expect((await permissions.getByRole("button", { name: "Allow Screen Recording", exact: true }).boundingBox())!.height).toBe(44);
+		expect(
+			(await permissions
+				.getByRole("button", { name: "Allow Screen Recording", exact: true })
+				.boundingBox())!.height,
+		).toBe(44);
 		await permissions
 			.getByRole("button", { name: "Allow Screen Recording", exact: true })
 			.click();
-		await expect(permissions.getByRole("status", { name: "Screen Recording: Allowed" }))
-			.toBeVisible();
+		await expect(
+			permissions.getByRole("status", { name: "Screen Recording: Allowed" }),
+		).toBeVisible();
 		await expect(start).toBeDisabled();
-		await permissions
-			.getByRole("button", { name: "Allow Accessibility", exact: true })
-			.click();
+		await permissions.getByRole("button", { name: "Allow Accessibility", exact: true }).click();
 		await expect(start).toBeEnabled();
 		await permissions.screenshot({ path: test.info().outputPath("permission-recovery.png") });
 		await start.click();

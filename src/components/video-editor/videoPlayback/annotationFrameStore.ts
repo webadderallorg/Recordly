@@ -1,6 +1,14 @@
+import type { ClipRegion, CropRegion, CursorTelemetryPoint } from "../types";
 import type { SceneTransformState } from "./playbackTypes";
 
-export type AnnotationFrame = { timeMs: number; transform: SceneTransformState };
+export type AnnotationFrame = {
+	timeMs: number;
+	cursorTimeMs?: number;
+	telemetry?: CursorTelemetryPoint[];
+	crop?: CropRegion;
+	clips?: ClipRegion[];
+	transform: SceneTransformState;
+};
 
 /** Only the annotation overlay subscribes to per-frame camera updates. */
 export function createAnnotationFrameStore() {
@@ -18,6 +26,10 @@ export function createAnnotationFrameStore() {
 		publish(frame: AnnotationFrame) {
 			if (
 				snapshot.timeMs === frame.timeMs &&
+				snapshot.cursorTimeMs === frame.cursorTimeMs &&
+				snapshot.telemetry === frame.telemetry &&
+				snapshot.crop === frame.crop &&
+				snapshot.clips === frame.clips &&
 				snapshot.transform.scale === frame.transform.scale &&
 				snapshot.transform.x === frame.transform.x &&
 				snapshot.transform.y === frame.transform.y

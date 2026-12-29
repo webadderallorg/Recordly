@@ -1,6 +1,7 @@
 {
 	"entireScreen": "전체 화면",
 	"area": "영역",
+	"dragArea": "드래그하여 영역 선택",
 	"selectArea": "영역 선택",
 	"chooseAnotherSource": "다른 소스 선택",
 	"microphoneLevel": "마이크 수준",

@@ -1,6 +1,7 @@
 {
 	"entireScreen": "Toàn màn hình",
 	"area": "Vùng màn hình",
+	"dragArea": "Kéo để chọn vùng",
 	"selectArea": "Chọn vùng",
 	"chooseAnotherSource": "Chọn nguồn khác",
 	"microphoneLevel": "Mức âm đầu vào micrô",

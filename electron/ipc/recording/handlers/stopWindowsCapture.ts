@@ -1,8 +1,10 @@
+import { once } from "node:events";
 import {
 	persistPendingCursorTelemetry,
 	snapshotCursorTelemetryForPersistence,
 } from "../../cursor/telemetry";
 import {
+	selectedSource,
 	setNativeScreenRecordingActive,
 	setWindowsCapturePaused,
 	setWindowsCaptureProcess,
@@ -22,6 +24,7 @@ import {
 	windowsOrphanedMicAudioPath,
 	windowsSystemAudioPath,
 } from "../../state";
+import type { NativeCaptureDiagnostics } from "../../types";
 import { moveFileWithOverwrite } from "../../utils";
 import {
 	getFileSizeIfPresent,
@@ -29,7 +32,11 @@ import {
 	validateRecordedVideo,
 } from "../diagnostics";
 import { parseNativeCaptureInterruption } from "../interruption";
-import { recoverNativeWindowsCaptureOutput, waitForWindowsCaptureStop } from "../windows";
+import {
+	recordWindowsCaptureWaitingForClose,
+	recoverNativeWindowsCaptureOutput,
+	waitForWindowsCaptureStop,
+} from "../windows";
 import {
 	cleanupWindowsOrphanedMicAudioPath,
 	pathExists,
@@ -37,23 +44,39 @@ import {
 	writeWindowsRecordingDiagnostics,
 } from "./nativeCaptureSupport";
 
+const mp4Extension = /\.mp4$/i;
+const WINDOWS_CAPTURE_CLOSE_GRACE_MS = 1_000;
+
 export async function stopWindowsCapture() {
+	const proc = windowsCaptureProcess;
+	const sourceType = selectedSource?.sourceType;
+	const startedAt = performance.now();
+	let stopStage: NativeCaptureDiagnostics["stopStage"] = "request-helper-stop";
+	const stopDetails = () => ({
+		sourceType,
+		stopStage,
+		stopElapsedMs: Math.round(performance.now() - startedAt),
+		helperClosed: proc ? windowsCaptureProcess !== proc : undefined,
+		helperExitCode: proc?.exitCode,
+		helperSignal: proc?.signalCode,
+		helperKillRequested: proc?.killed,
+	});
 	let stagedTempVideoPath = windowsCaptureTempPath;
 	let stagedTempSystemAudioPath =
-		windowsCaptureTempPath?.replace(/\.mp4$/i, ".system.wav") ?? null;
-	let stagedTempMicAudioPath = windowsCaptureTempPath?.replace(/\.mp4$/i, ".mic.wav") ?? null;
+		windowsCaptureTempPath?.replace(mp4Extension, ".system.wav") ?? null;
+	let stagedTempMicAudioPath = windowsCaptureTempPath?.replace(mp4Extension, ".mic.wav") ?? null;
 	try {
-		if (!windowsCaptureProcess) {
+		if (!proc) {
 			throw new Error("Native Windows capture process is not running");
 		}
 
-		const proc = windowsCaptureProcess;
 		const preferredVideoPath = windowsCaptureTargetPath;
 		const preferredOrphanedMicAudioPath = windowsOrphanedMicAudioPath;
 		const diagnosticsSystemAudioPath = windowsSystemAudioPath;
 		const diagnosticsMicAudioPath = windowsMicAudioPath;
 		setWindowsCaptureStopRequested(true);
 		proc.stdin.write("stop\n");
+		stopStage = "wait-for-helper";
 		const tempVideoPath = await waitForWindowsCaptureStop(proc);
 		stagedTempVideoPath = tempVideoPath;
 		const finalVideoPath = preferredVideoPath ?? tempVideoPath;
@@ -61,12 +84,14 @@ export async function stopWindowsCapture() {
 		// Native Windows capture results are initially written to a safe temporary path
 		// (to avoid encoding failures with non-ASCII characters). We move them to the final
 		// destination now using Node.js, which handles Unicode paths correctly.
+		stopStage = "move-recording";
 		if (tempVideoPath !== finalVideoPath) {
 			await moveFileWithOverwrite(tempVideoPath, finalVideoPath);
 		}
 
-		if (windowsSystemAudioPath && tempVideoPath.endsWith(".mp4")) {
-			const tempAudioPath = tempVideoPath.replace(".mp4", ".system.wav");
+		const hasMp4Extension = mp4Extension.test(tempVideoPath);
+		if (windowsSystemAudioPath && hasMp4Extension) {
+			const tempAudioPath = tempVideoPath.replace(mp4Extension, ".system.wav");
 			stagedTempSystemAudioPath = tempAudioPath;
 			const finalAudioPath = windowsSystemAudioPath;
 			if (await pathExists(tempAudioPath)) {
@@ -78,8 +103,8 @@ export async function stopWindowsCapture() {
 			}
 		}
 
-		if (windowsMicAudioPath && tempVideoPath.endsWith(".mp4")) {
-			const tempMicPath = tempVideoPath.replace(".mp4", ".mic.wav");
+		if (windowsMicAudioPath && hasMp4Extension) {
+			const tempMicPath = tempVideoPath.replace(mp4Extension, ".mic.wav");
 			stagedTempMicAudioPath = tempMicPath;
 			const finalMicPath = windowsMicAudioPath;
 			if (await pathExists(tempMicPath)) {
@@ -90,6 +115,7 @@ export async function stopWindowsCapture() {
 				}
 			}
 		}
+		stopStage = "validate-recording";
 		const validation = await validateRecordedVideo(finalVideoPath);
 
 		setWindowsCaptureProcess(null);
@@ -102,7 +128,10 @@ export async function stopWindowsCapture() {
 		setWindowsOrphanedMicAudioPath(null);
 		await cleanupWindowsOrphanedMicAudioPath(preferredOrphanedMicAudioPath);
 		setWindowsPendingVideoPath(finalVideoPath);
+		stopStage = "complete";
+		const diagnostics = stopDetails();
 		recordNativeCaptureDiagnostics({
+			...diagnostics,
 			backend: "windows-wgc",
 			phase: "stop",
 			outputPath: finalVideoPath,
@@ -118,6 +147,7 @@ export async function stopWindowsCapture() {
 			microphonePath: diagnosticsMicAudioPath,
 			processOutput: windowsCaptureOutputBuffer.trim() || undefined,
 			details: {
+				...diagnostics,
 				fileSizeBytes: validation.fileSizeBytes,
 				durationSeconds: validation.durationSeconds,
 			},
@@ -143,17 +173,27 @@ export async function stopWindowsCapture() {
 		};
 	} catch (error) {
 		console.error("Failed to stop native Windows capture:", error);
-		if (windowsCaptureProcess) {
-			// Arm close recovery synchronously: kill() only requests termination.
-			// Neither validate nor move an MP4 while its writer may still be open.
-			setWindowsCaptureStopRequested(false);
+		const closingProcess = windowsCaptureProcess;
+		if (closingProcess) {
 			setNativeScreenRecordingActive(false);
 			try {
-				if (!windowsCaptureProcess.killed) windowsCaptureProcess.kill();
+				if (!closingProcess.killed) closingProcess.kill();
 			} catch {
 				// Retain the writer reservation even when termination is refused.
 			}
-			recordNativeCaptureDiagnostics({
+			// Termination and pipe closure are separate events. Let the manual stop
+			// recover a closed file before handing ownership to interrupted recovery.
+			if (closingProcess.killed && windowsCaptureProcess === closingProcess) {
+				await once(closingProcess, "close", {
+					signal: AbortSignal.timeout(WINDOWS_CAPTURE_CLOSE_GRACE_MS),
+				}).catch(() => undefined);
+			}
+		}
+		if (windowsCaptureProcess) {
+			// Let the close handler recover if the writer is still open after the grace period.
+			setWindowsCaptureStopRequested(false);
+			recordWindowsCaptureWaitingForClose(windowsCaptureProcess, {
+				...stopDetails(),
 				backend: "windows-wgc",
 				phase: "stop",
 				outputPath: stagedTempVideoPath ?? windowsCaptureTargetPath,
@@ -204,7 +244,10 @@ export async function stopWindowsCapture() {
 				setWindowsSystemAudioPath(recoveredSystemAudioPath);
 				setWindowsMicAudioPath(recoveredMicAudioPath);
 				await cleanupWindowsOrphanedMicAudioPath(fallbackOrphanedMicAudioPath);
+				const diagnostics = stopDetails();
 				recordNativeCaptureDiagnostics({
+					...diagnostics,
+					recovery: "recovered",
 					backend: "windows-wgc",
 					phase: "stop",
 					outputPath: fallbackPath,
@@ -222,6 +265,7 @@ export async function stopWindowsCapture() {
 					processOutput: windowsCaptureOutputBuffer.trim() || undefined,
 					error: String(error),
 					details: {
+						...diagnostics,
 						fileSizeBytes: validation.fileSizeBytes,
 						durationSeconds: validation.durationSeconds,
 						recoveredAfterStopFailure: true,
@@ -236,14 +280,18 @@ export async function stopWindowsCapture() {
 		setWindowsPendingVideoPath(null);
 		await cleanupWindowsOrphanedMicAudioPath(fallbackOrphanedMicAudioPath);
 
+		const fileSizeBytes = await getFileSizeIfPresent(fallbackPath);
+		const diagnostics = stopDetails();
 		recordNativeCaptureDiagnostics({
+			...diagnostics,
+			recovery: "unrecoverable",
 			backend: "windows-wgc",
 			phase: "stop",
 			outputPath: fallbackPath,
 			systemAudioPath: diagnosticsSystemAudioPath,
 			microphonePath: diagnosticsMicAudioPath,
 			processOutput: windowsCaptureOutputBuffer.trim() || undefined,
-			fileSizeBytes: await getFileSizeIfPresent(fallbackPath),
+			fileSizeBytes,
 			error: String(error),
 		});
 		await writeWindowsRecordingDiagnostics(fallbackPath, {
@@ -254,7 +302,8 @@ export async function stopWindowsCapture() {
 			processOutput: windowsCaptureOutputBuffer.trim() || undefined,
 			error: String(error),
 			details: {
-				fileSizeBytes: await getFileSizeIfPresent(fallbackPath),
+				...diagnostics,
+				fileSizeBytes,
 			},
 		});
 

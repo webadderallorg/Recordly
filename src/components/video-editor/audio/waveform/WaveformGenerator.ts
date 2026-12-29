@@ -1,6 +1,7 @@
 import { WAVEFORM_DEFAULT_PEAK_COUNT } from "../../timeline/core/constants";
 import type { AudioPeaksData } from "../../timeline/core/timelineTypes";
 import { getAudioResourceCacheScope, getAudioResourceVersionKey } from "../audioResourceVersion";
+import { postWaveform } from "./postWaveform";
 import WorkerConstructor from "./waveform.worker?worker";
 import { VersionedWaveformCache } from "./waveformCache";
 
@@ -60,16 +61,8 @@ export class WaveformGenerator {
 	): Promise<Float32Array> {
 		return new Promise((resolve, reject) => {
 			const requestId = ++this.workerRequestSeq;
+			postWaveform(this.worker, { requestId, channels, samples });
 			this.workerResolvers.set(requestId, { resolve, reject });
-
-			this.worker.postMessage(
-				{
-					requestId,
-					channels,
-					samples,
-				},
-				channels.map((c) => c.buffer),
-			);
 		});
 	}
 
@@ -97,39 +90,17 @@ export class WaveformGenerator {
 			const decoded = await this.audioContext.decodeAudioData(arrayBuffer);
 			const adaptivePeakCount = Math.max(peakCount, Math.floor(decoded.duration * 500));
 			const boundedPeakCount = Math.min(adaptivePeakCount, MAX_WAVEFORM_PEAKS);
+			const durationMs = decoded.duration * 1000;
 			const channels: Float32Array[] = [];
 			for (let i = 0; i < decoded.numberOfChannels; i++) {
-				// We slice to transfer the underlying buffer to the worker
-				channels.push(decoded.getChannelData(i).slice());
+				// This decode is private to the waveform. Transfer ownership to the
+				// worker instead of copying minutes of PCM on the renderer thread.
+				channels.push(decoded.getChannelData(i));
 			}
 
 			const peaks = await this.computePeaksWithWorker(channels, boundedPeakCount);
 
-			// Robust Normalization: Use 99.5th percentile to avoid being squashed by a single loud spike/pop
-			let max = 0;
-			const sortedPeaks = [...peaks].sort((a, b) => a - b);
-			const percentileIndex = Math.floor(sortedPeaks.length * 0.995);
-			const robustMax = sortedPeaks[percentileIndex] || 0;
-
-			// Fallback to absolute max if the percentile is zero (very quiet file)
-			if (robustMax === 0) {
-				for (let i = 0; i < peaks.length; i++) {
-					if (peaks[i] > max) max = peaks[i];
-				}
-			} else {
-				max = robustMax;
-			}
-
-			if (max > 0) {
-				for (let i = 0; i < peaks.length; i++) {
-					peaks[i] = Math.min(1.0, peaks[i] / max);
-				}
-			}
-
-			const result: AudioPeaksData = {
-				peaks,
-				durationMs: decoded.duration * 1000,
-			};
+			const result: AudioPeaksData = { peaks, durationMs };
 			this.peaksCache.setIfCurrent(cacheScope, cacheKey, result);
 			this.pending.delete(cacheKey);
 			return result;

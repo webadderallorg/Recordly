@@ -2,7 +2,8 @@ import { DEFAULT_WEBCAM_ROUNDNESS, DEFAULT_WEBCAM_SIZE } from "@/components/vide
 import { getSceneEffectMetrics } from "@/components/video-editor/videoPlayback/sceneEffects";
 import {
 	getWebcamMediaTargetTimeSeconds,
-	isWebcamVisibleAtSourceTime,
+	isWebcamVisibleAtTime,
+	webcamReferenceSeconds,
 } from "@/components/video-editor/videoPlayback/webcamSync";
 import { getWebcamEdgeFeatherPixels } from "@/components/video-editor/webcamEdgeFeather";
 import {
@@ -12,6 +13,7 @@ import {
 	getWebcamOverlayPosition,
 	scaleWebcamOverlayPixels,
 } from "@/components/video-editor/webcamOverlay";
+import { drawBlurredBackground } from "./backgroundBlur";
 import type { LegacyFrameRendererContext } from "./legacyFrameRendererContext";
 import { configureHighQuality2DContext } from "./legacyFrameRendererContext";
 
@@ -28,6 +30,7 @@ export function compositeWithShadows(
 		| "drawWebcamOverlay"
 	>,
 	includeWebcam: boolean = true,
+	backgroundBlurCanvas?: HTMLCanvasElement,
 ): void {
 	if (!context.compositeCanvas || !context.compositeCtx || !context.app) return;
 
@@ -51,11 +54,12 @@ export function compositeWithShadows(
 		const bgCanvas = context.backgroundSprite;
 
 		if (sceneEffects.backgroundBlurPx > 0) {
-			ctx.save();
-			const overscan = sceneEffects.backgroundOverscanPx;
-			ctx.filter = `blur(${sceneEffects.backgroundBlurPx}px)`;
-			ctx.drawImage(bgCanvas, -overscan, -overscan, w + overscan * 2, h + overscan * 2);
-			ctx.restore();
+			drawBlurredBackground(
+				ctx,
+				bgCanvas,
+				sceneEffects.backgroundBlurPx,
+				backgroundBlurCanvas,
+			);
 		} else {
 			ctx.drawImage(bgCanvas, 0, 0, w, h);
 		}
@@ -112,7 +116,11 @@ export function drawWebcamOverlay(
 	const webcamVideo = context.webcamVideoElement;
 	if (
 		!webcam?.enabled ||
-		!isWebcamVisibleAtSourceTime(webcam, context.currentVideoTime) ||
+		!isWebcamVisibleAtTime(
+			webcam,
+			context.currentVideoTime * 1000,
+			context.webcamMotionTimeMs,
+		) ||
 		(!webcamDecodedFrame && !webcamVideo)
 	) {
 		context.webcamMotionBlur.reset();
@@ -138,7 +146,11 @@ export function drawWebcamOverlay(
 	}
 
 	const expectedWebcamTargetTime = getWebcamMediaTargetTimeSeconds({
-		currentTime: context.currentVideoTime,
+		currentTime: webcamReferenceSeconds(
+			webcam.loop,
+			context.currentVideoTime,
+			context.webcamMotionTimeMs / 1000,
+		),
 		webcamDuration:
 			webcamVideo?.duration ??
 			(webcam.loop ? context.webcamForwardFrameSource?.duration : undefined),

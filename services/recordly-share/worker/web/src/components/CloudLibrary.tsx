@@ -19,6 +19,7 @@ import {
 } from "../scripts/cloudAuth";
 import { commentProfileName, takeCommentReturn } from "../scripts/commentAuth";
 import CommentProfileName from "./CommentProfileName";
+import { DesktopGift, pendingGift } from "./DesktopGift";
 import LibraryPage from "./LibraryPage";
 import { CenteredCard } from "./ShareUI";
 import ThemeToggle from "./ThemeToggle";
@@ -35,6 +36,7 @@ interface Props {
 
 export default function CloudLibrary({ authConfig, commentAccount }: Props = {}) {
 	const onCommentAccountChange = commentAccount?.onChange;
+	const [gift, setGift] = useState<string | null>(null);
 	const [signInOpen, setSignInOpen] = useState(false);
 	const [client, setClient] = useState<SupabaseClient | null>(null);
 	const [session, setSession] = useState<Session | null>(null);
@@ -53,6 +55,7 @@ export default function CloudLibrary({ authConfig, commentAccount }: Props = {})
 		};
 		async function initialize() {
 			try {
+				if (!commentAccount) setGift(pendingGift());
 				const config =
 					authConfig ||
 					(await (async () => {
@@ -262,6 +265,16 @@ export default function CloudLibrary({ authConfig, commentAccount }: Props = {})
 				<Spinner aria-label="Loading cloud library" />
 			</CenteredCard>
 		);
+	if (session && client && !commentAccount && gift)
+		return (
+			<DesktopGift
+				key={session.user.id + gift}
+				session={session}
+				token={gift}
+				onClose={() => setGift(null)}
+				onSignOut={() => void signOut()}
+			/>
+		);
 	if (session && client && !commentAccount)
 		return (
 			<LibraryPage
@@ -332,10 +345,14 @@ export default function CloudLibrary({ authConfig, commentAccount }: Props = {})
 												Recordly
 											</Modal.Heading>
 										</div>
-										<p className="text-balance text-sm leading-relaxed text-muted">
-											{commentAccount
-												? "Sign in to leave feedback or manage your comments. Watching stays open to everyone with the link."
-												: copy.tagline}
+										<p className="text-balance text-sm leading-relaxed">
+											<span className="text-muted">
+												{commentAccount
+													? "Sign in to leave feedback or manage your comments. Watching stays open to everyone with the link."
+													: gift
+														? "Sign in to redeem your Recordly desktop gift."
+														: "Beautiful screen recordings. Just press record."}
+											</span>
 										</p>
 									</Modal.Header>
 									<RecordlySignInFields

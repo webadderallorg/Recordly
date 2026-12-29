@@ -36,7 +36,11 @@
 	"feedback": {
 		"trigger": "Commentaires",
 		"send": "Envoyer des commentaires",
-		"thanks": "Merci pour vos commentaires",
+		"allowReply": "Répondre à mon avis (partage mon adresse e-mail)",
+		"sentTitle": "Demande d’assistance envoyée",
+		"sentDescription": "Votre demande a été enregistrée pour Recordly.",
+		"replyConfirmation": "L’assistance Recordly peut vous répondre à l’adresse e-mail de votre compte.",
+		"replyUnavailable": "Votre adresse e-mail n’a pas pu être partagée.",
 		"signInRequired": "Connectez-vous pour envoyer des commentaires.",
 		"openHome": "Ouvrez l’accueil pour vous connecter.",
 		"orEmail": "Ou écrivez à",
@@ -66,7 +70,7 @@
 		"sentiment": "Que ressentez-vous ?",
 		"loving": "J’adore",
 		"neutral": "Neutre",
-		"angry": "En colère"
+		"angry": "Déçu"
 	},
 	"announcements": {
 		"openFailed": "Impossible d’ouvrir le lien.",
@@ -78,6 +82,8 @@
 	},
 	"updates": {
 		"download": "Télécharger la mise à jour",
+		"updateAndRestart": "Mettre à jour et redémarrer",
+		"preparing": "Préparation de la mise à jour…",
 		"actionFailed": "Impossible d’effectuer la mise à jour. Réessayez.",
 		"notification": "Mise à jour de l’application",
 		"backgroundProgress": "Téléchargement de Recordly {{version}} en arrière-plan · {{progress}}",

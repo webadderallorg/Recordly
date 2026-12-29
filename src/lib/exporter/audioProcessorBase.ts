@@ -1,6 +1,7 @@
-import { WebDemuxer } from "web-demuxer";
+import type { WebDemuxer } from "web-demuxer";
 import type { TrimLikeRegion } from "./audioProcessorShared";
 import { resolveMediaElementSource } from "./localMediaSource";
+import { createWebDemuxer } from "./webDemuxerFactory";
 
 export class AudioProcessorBase {
 	protected cancelled = false;
@@ -79,7 +80,7 @@ export class AudioProcessorBase {
 			const source = await resolveMediaElementSource(audioPath);
 			try {
 				const wasmUrl = new URL("./wasm/web-demuxer.wasm", window.location.href).href;
-				const demuxer = new WebDemuxer({ wasmFilePath: wasmUrl });
+				const demuxer = createWebDemuxer({ wasmFilePath: wasmUrl });
 				await demuxer.load(source.src);
 				return demuxer;
 			} finally {

@@ -6,8 +6,9 @@ import Base from "./Base.astro";
 interface Props {
 	title: string;
 	description: string;
+	revision?: string;
 }
-const { title, description } = Astro.props;
+const { title, description, revision } = Astro.props;
 const links = [
 	["/privacy", "Privacy"],
 	["/terms", "Terms"],
@@ -30,7 +31,7 @@ const links = [
     </nav>
     <main class="legal-document">
       {!legalReady && <aside class="legal-draft" role="note"><strong>Draft for review</strong><p>Prepared 18 October 2026. These documents are not yet effective. The support address, processing locations and launch date must be confirmed before publication or live billing.</p></aside>}
-      <div class="legal-eyebrow">Recordly · Version {LEGAL_VERSION}</div>
+      <div class="legal-eyebrow">Recordly · Version {revision ?? LEGAL_VERSION}</div>
       <h1>{title}</h1>
       <p class="legal-intro">{description}</p>
       {legalReady && <p class="legal-date">Effective {legalDetails.effectiveDate}</p>}

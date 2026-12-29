@@ -91,6 +91,7 @@ export class FrameRenderer {
 	protected videoTextureSource: VideoTextureSource | null = null;
 
 	protected backgroundSprite: HTMLCanvasElement | null = null;
+	private backgroundBlurCanvas?: HTMLCanvasElement;
 
 	protected maskGraphics: Graphics | null = null;
 
@@ -109,6 +110,8 @@ export class FrameRenderer {
 	protected pendingMediaCancellations = new Set<() => void>();
 
 	protected mediaCancelled = false;
+	private readonly mediaAbortController = new AbortController();
+	protected readonly mediaSignal = this.mediaAbortController.signal;
 
 	protected backgroundForwardFrameSource: ForwardFrameSource | null = null;
 
@@ -255,6 +258,7 @@ export class FrameRenderer {
 	}
 
 	cancelPendingMedia(): void {
+		this.mediaAbortController.abort();
 		return cancelPendingMediaOperation(this.context);
 	}
 
@@ -284,7 +288,14 @@ export class FrameRenderer {
 	}
 
 	protected compositeWithShadows(includeWebcam = true): void {
-		return compositeWithShadowsOperation(this.context, includeWebcam);
+		if (this.config.backgroundBlur > 0) {
+			this.backgroundBlurCanvas ??= document.createElement("canvas");
+		}
+		return compositeWithShadowsOperation(
+			this.context,
+			includeWebcam,
+			this.backgroundBlurCanvas,
+		);
 	}
 
 	protected drawWebcamOverlay(
@@ -304,6 +315,7 @@ export class FrameRenderer {
 	}
 
 	destroy(): void {
+		this.backgroundBlurCanvas = undefined;
 		return destroyOperation(this.context);
 	}
 }

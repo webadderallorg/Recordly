@@ -24,6 +24,7 @@ const bundledDir = path.join(
 const bundledExePath = path.join(bundledDir, "wgc-capture.exe");
 const helperId = "wgc-capture";
 const generatorArch = process.arch === "arm64" ? "ARM64" : "x64";
+const buildTests = process.argv.includes("--build-tests");
 
 if (process.platform !== "win32") {
 	console.log(
@@ -130,7 +131,7 @@ try {
 		clearCache: clearCmakeCache,
 		configure: (generator, toolset) =>
 			execSync(
-				`${cmake} .. -G "${generator}" -A ${generatorArch}${toolset ? ` -T ${toolset}` : ""}`,
+				`${cmake} .. -G "${generator}" -A ${generatorArch}${toolset ? ` -T ${toolset}` : ""} -DBUILD_TESTING=${buildTests ? "ON" : "OFF"}`,
 				{
 					cwd: buildDir,
 					stdio: "inherit",

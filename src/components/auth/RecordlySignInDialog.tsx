@@ -5,20 +5,26 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { LegalLinks } from "@/components/billing/LegalLinks";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
-import { SignOut } from "@/components/ui/icons";
+import { Check, Copy, SignOut } from "@/components/ui/icons";
 import { RecordlyDemoVideo } from "@/components/ui/RecordlyDemoVideo";
+import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
+import { diskFullErrorCode } from "@/hooks/recordingError";
 import { captureAuthFailure, recordAuthEvent, type SignInAction } from "@/lib/auth/authDiagnostics";
-import { beginAppOperation } from "@/lib/feedback/diagnostics";
 import {
 	getEnabledSignInProviders,
 	type RecordlyOAuthProvider,
+	SignInBrowserError,
 	sendSignInCode,
 	signInWithEmail,
 	signInWithSocial,
 	signOutRecordly,
 	verifySignInCode,
 } from "@/lib/auth/recordlyAuth";
+import { SAVED_SIGN_IN_LOCKED, SESSION_SAVE_FAILED } from "@/lib/auth/savedSignIn";
+import { copyTextToClipboard } from "@/lib/clipboard";
+import { beginAppOperation } from "@/lib/feedback/diagnostics";
+import { uiEntrance } from "@/lib/uiSpring";
 import { isMac } from "@/utils/platformUtils";
 import {
 	OnboardingBody,
@@ -30,7 +36,7 @@ import {
 	type OnboardingStage,
 } from "./OnboardingLayout";
 import { OnboardingPermissions } from "./OnboardingPermissions";
-import { OnboardingSoundtrack } from "./OnboardingSoundtrack";
+import { useOnboardingSoundtrack } from "./OnboardingSoundtrack";
 import { RecordlySignInFields, SIGN_IN_PROVIDER_CHECK_TIMEOUT_MS } from "./RecordlySignInFields";
 
 const MotionDialog = motion.create(Modal.Dialog);
@@ -65,6 +71,15 @@ function friendlyAuthError(
 	ot: ReturnType<typeof useScopedT>,
 ): string {
 	const message = error instanceof Error ? error.message : String(error);
+	if (diskFullErrorCode(message)) return t("notifications.diskFull");
+	if (
+		(error as { code?: string } | null)?.code === "secure_storage_unavailable" ||
+		message.includes("code: secure_storage_unavailable")
+	)
+		return ot("secureStorageUnavailable");
+	if (message.includes(SESSION_SAVE_FAILED)) return ot("sessionSaveFailed");
+	if (message.includes(SAVED_SIGN_IN_LOCKED)) return ot("unlockSavedSignInHelp");
+	if (action === "verify") return ot("invalidCode");
 	if (/unsupported provider|provider is not enabled/i.test(message)) {
 		if (action === "google") {
 			return t("editor.cloud.googleUnavailable");
@@ -98,6 +113,14 @@ export function RecordlySignInDialog({
 }: Props) {
 	const { t } = useI18n();
 	const ot = useScopedT("onboarding");
+	const standalone = Boolean(onWindowClose);
+	const soundtrack = useOnboardingSoundtrack(onboarding, open, standalone);
+	const finishOnboarding = () => {
+		// The HUD can start recording before the inline dialog unmounts. Only a
+		// standalone window can have its fade interrupted by the main process.
+		if (!standalone) soundtrack.stopImmediately();
+		onAuthenticated();
+	};
 	const [tourSignIn, setTourSignIn] = useState<{
 		returnTo: "permissions";
 		authenticationVersion: number;
@@ -179,6 +202,12 @@ export function RecordlySignInDialog({
 	const [linkSent, setLinkSent] = useState(false);
 	const [providers, setProviders] = useState<RecordlyOAuthProvider[]>([]);
 	const [providersKnown, setProvidersKnown] = useState(false);
+	const [browserSignIn, setBrowserSignIn] = useState<{
+		url: string;
+		openFailed: boolean;
+		copyStatus?: "copied" | "failed";
+	}>();
+	const signInAttempt = useRef<symbol | null>(null);
 
 	useEffect(() => {
 		if (!open || !configured || !showSignInForm || onUnlockSavedSignIn) return;
@@ -211,14 +240,16 @@ export function RecordlySignInDialog({
 
 	useEffect(() => {
 		if (open && callbackError) {
-			setMessage(ot("signInFailed"));
+			setBrowserSignIn(undefined);
+			setMessage(friendlyAuthError(callbackError, "callback", t, ot));
 			setReportDiagnostic(callbackError);
 			setLinkSent(false);
 		}
-	}, [open, callbackError, ot]);
+	}, [open, callbackError, t, ot]);
 
 	useEffect(() => {
 		if (!open) {
+			signInAttempt.current = null;
 			opened.current = false;
 			goTo("account");
 			setPermissionsReady(false);
@@ -229,6 +260,7 @@ export function RecordlySignInDialog({
 			setMessage(undefined);
 			setReportDiagnostic(undefined);
 			setLinkSent(false);
+			setBrowserSignIn(undefined);
 		}
 	}, [open, goTo]);
 
@@ -275,34 +307,69 @@ export function RecordlySignInDialog({
 		goTo(tourSignIn.returnTo);
 	}, [open, tourSignIn, signedInUser, directSignInComplete, authenticationVersion, goTo]);
 
-	const run = async (label: SignInAction, action: () => Promise<unknown>) => {
+	const run = async <T,>(
+		label: SignInAction,
+		action: () => Promise<T>,
+		onSuccess?: (result: T) => void,
+	) => {
+		const attempt = Symbol();
+		signInAttempt.current = attempt;
 		const operation = beginAppOperation(`auth.sign-in-${label}`);
 		setBusy(label);
 		setMessage(undefined);
 		setReportDiagnostic(undefined);
 		setLinkSent(false);
+		setBrowserSignIn(undefined);
 		recordAuthEvent(`sign-in-${label}`, "started");
 		try {
-			await action();
+			const result = await action();
 			operation.finish("succeeded");
 			recordAuthEvent(`sign-in-${label}`, "succeeded");
+			if (signInAttempt.current === attempt) onSuccess?.(result);
 			return true;
 		} catch (error) {
 			operation.finish("failed");
-			setReportDiagnostic(captureAuthFailure(`sign-in-${label}`, error));
-			setMessage(
-				label === "verify" ? ot("invalidCode") : friendlyAuthError(error, label, t, ot),
-			);
+			const diagnostic = captureAuthFailure(`sign-in-${label}`, error);
+			if (signInAttempt.current === attempt) {
+				if (error instanceof SignInBrowserError) {
+					setBrowserSignIn({ url: error.url, openFailed: true });
+				} else {
+					setReportDiagnostic(diagnostic);
+					setMessage(friendlyAuthError(error, label, t, ot));
+				}
+			}
 			return false;
 		} finally {
-			setBusy(undefined);
+			if (signInAttempt.current === attempt) setBusy(undefined);
 		}
 	};
 
+	const copySignInLink = async (url: string) => {
+		let copyStatus: "copied" | "failed" = "copied";
+		try {
+			await copyTextToClipboard(url);
+		} catch {
+			copyStatus = "failed";
+		}
+		setBrowserSignIn((current) =>
+			current?.url === url ? { ...current, copyStatus } : current,
+		);
+	};
+	const browserWarning =
+		browserSignIn?.copyStatus === "failed" ||
+		(browserSignIn?.copyStatus !== "copied" && browserSignIn?.openFailed);
+	const browserMessage = browserSignIn?.copyStatus
+		? browserSignIn.copyStatus === "copied"
+			? "signInLinkCopied"
+			: "signInLinkCopyFailed"
+		: browserSignIn?.openFailed
+			? "signInBrowserOpenFailed"
+			: "signInBrowserPending";
+
 	const reduceMotion = useReducedMotion();
-	const transition = { duration: reduceMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] as const };
+	const transition = reduceMotion ? { duration: 0 } : uiEntrance;
 	const reveal = {
-		initial: { opacity: 0, y: reduceMotion ? 0 : 10 },
+		initial: { opacity: reduceMotion ? 1 : 0, y: reduceMotion ? 0 : 10 },
 		animate: { opacity: 1, y: 0 },
 		transition,
 	};
@@ -407,11 +474,17 @@ export function RecordlySignInDialog({
 									setLinkSent(false);
 									setMessage(undefined);
 								}}
-								onRequestCode={(captchaToken) =>
-									run("code", () =>
-										sendSignInCode(email.trim(), consent, captchaToken),
-									)
-								}
+								onRequestCode={async (captchaToken) => {
+									let resendDelay = 0;
+									const ready = await run("code", async () => {
+										resendDelay = await sendSignInCode(
+											email.trim(),
+											consent,
+											captchaToken,
+										);
+									});
+									return ready && { resendDelay };
+								}}
 								onVerifyCode={(targetEmail, code) =>
 									run("verify", async () => {
 										await verifySignInCode(targetEmail, code);
@@ -425,10 +498,13 @@ export function RecordlySignInDialog({
 									})
 								}
 								onProvider={(provider) =>
-									void run(provider, () =>
-										signInWithSocial(provider, consent, {
-											selectAccount: switchingAccount,
-										}),
+									void run(
+										provider,
+										() =>
+											signInWithSocial(provider, consent, {
+												selectAccount: switchingAccount,
+											}),
+										(url) => setBrowserSignIn({ url, openFailed: false }),
 									)
 								}
 								providers={providers}
@@ -436,6 +512,11 @@ export function RecordlySignInDialog({
 								configured={configured}
 								busy={busy}
 								compact={onboarding}
+								hoverHighlight={
+									onboarding ? (
+										<SlidingHighlight items="button.button--ghost" />
+									) : undefined
+								}
 								revealCodeButtonOnEmailInteraction={!onboarding}
 								assetBase={import.meta.env.BASE_URL}
 								labels={{
@@ -470,6 +551,31 @@ export function RecordlySignInDialog({
 							/>
 						</>
 					)}
+					{browserSignIn && showSignInForm && (
+						<div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg border border-border px-3 py-2">
+							<p
+								role={browserWarning ? "alert" : "status"}
+								className={`min-w-0 flex-1 basis-36 text-xs leading-relaxed ${
+									browserWarning ? "text-warning" : "text-muted"
+								}`}
+							>
+								{ot(browserMessage)}
+							</p>
+							<Button
+								size="sm"
+								variant="ghost"
+								className="h-8 shrink-0 gap-1.5 px-2"
+								onPress={() => void copySignInLink(browserSignIn.url)}
+							>
+								{browserSignIn.copyStatus === "copied" ? (
+									<Check size={14} aria-hidden="true" />
+								) : (
+									<Copy size={14} aria-hidden="true" />
+								)}
+								{ot("copySignInLink")}
+							</Button>
+						</div>
+					)}
 					{message ? (
 						<Alert
 							role={linkSent ? "status" : "alert"}
@@ -495,7 +601,7 @@ export function RecordlySignInDialog({
 			</SignInBody>
 		</motion.div>
 	);
-	return (
+	const dialog = (
 		<Modal
 			isOpen={open}
 			onOpenChange={(value) => {
@@ -558,7 +664,7 @@ export function RecordlySignInDialog({
 												<ArrowLeft size={16} /> {ot("back")}
 											</Button>
 											{import.meta.env.DEV && preview && (
-												<Button variant="ghost" onPress={onAuthenticated}>
+												<Button variant="ghost" onPress={finishOnboarding}>
 													{ot("skipOnboarding", "Skip onboarding")}
 												</Button>
 											)}
@@ -578,7 +684,7 @@ export function RecordlySignInDialog({
 													}
 													setMessage(undefined);
 													if (needsPermissions) navigateTo("permissions");
-													else onAuthenticated();
+													else finishOnboarding();
 												}}
 											>
 												{ot("continueAsGuest")}
@@ -598,7 +704,7 @@ export function RecordlySignInDialog({
 															(!permissions || permissionsReady) &&
 															!finishDisabled
 														)
-															onAuthenticated();
+															finishOnboarding();
 													} else navigateTo("permissions");
 												}}
 											>
@@ -654,7 +760,7 @@ export function RecordlySignInDialog({
 								variant="ghost"
 								aria-label={ot("closeWindow")}
 								onPress={onWindowClose}
-								className="onboarding-window-close absolute right-2 top-2 z-40 size-8 min-w-0 rounded-full bg-background/80"
+								className="onboarding-window-close absolute end-2 top-2 z-40 size-8 min-w-0 rounded-full bg-background/80"
 							>
 								<X size={16} aria-hidden="true" />
 							</Button>
@@ -662,14 +768,25 @@ export function RecordlySignInDialog({
 							!requiresSignIn && (
 								<Modal.CloseTrigger
 									aria-label={t("common.actions.close")}
-									className="z-20"
+									className={
+										onboarding
+											? "end-2 top-2 z-40 size-8 min-w-0 rounded-full bg-background/80"
+											: "z-20"
+									}
 								/>
 							)
 						)}
-						{onboarding && open && <OnboardingSoundtrack />}
+						{soundtrack.control}
 					</MotionDialog>
 				</Modal.Container>
 			</Modal.Backdrop>
 		</Modal>
+	);
+	return (
+		<>
+			{/* Keep the audio mounted while the closed modal fades it out. */}
+			{onboarding && soundtrack.audio}
+			{dialog}
+		</>
 	);
 }

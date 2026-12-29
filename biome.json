@@ -16,7 +16,8 @@
 			"!!services/email/billing/**/*.html",
 			"!!services/supabase/templates/**/*.html",
 			"!!**/electron/native/**/build",
-			"!!**/electron/native/bin"
+			"!!**/electron/native/bin",
+			"!!public/wasm/web-demuxer-worker.js"
 		]
 	},
 	"formatter": {

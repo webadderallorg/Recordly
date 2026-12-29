@@ -160,8 +160,14 @@ export function createModernExportOperations(session: ModernExportSession): Mode
 		getNativeStaticLayoutZoomTelemetry(
 			layout: ReturnType<typeof computePaddedLayout>,
 			totalFrames: number,
+			sourceTimes?: Float64Array,
 		) {
-			return getNativeStaticLayoutZoomTelemetry(session.config, layout, totalFrames);
+			return getNativeStaticLayoutZoomTelemetry(
+				session.config,
+				layout,
+				totalFrames,
+				sourceTimes,
+			);
 		},
 		tryExportNativeStaticLayout(
 			videoInfo: DecodedVideoInfo,

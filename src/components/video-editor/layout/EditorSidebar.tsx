@@ -1,40 +1,52 @@
-import {
-	Button,
-	Card,
-	Label,
-	Switch,
-	ToggleButton,
-	ToggleButtonGroup,
-	Tooltip,
-} from "@heroui/react";
+import { Button, Card, Label, Separator, Switch, ToggleButton, Tooltip } from "@heroui/react";
 import type { ComponentProps, ReactNode } from "react";
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { Camera, ClosedCaptioning, Cursor, FrameCorners, Gear } from "@/components/ui/icons";
+import { SlidingHighlightGroup } from "@/components/ui/sliding-highlight";
+import { SlidingToggleButtonGroup } from "@/components/ui/toggle-group";
 import type { useI18n } from "@/contexts/I18nContext";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import ExtensionManager from "../ExtensionManager";
+import type { useVideoEditorPresets } from "../presets/useVideoEditorPresets";
 import { SettingsPanel } from "../SettingsPanel";
 import type { EditorEffectSection } from "../types";
+import { EditorPresetMenu } from "./EditorPresetMenu";
+
+// The editor shell follows every playback tick. The active inspector only
+// needs to rerender when one of its values, callbacks or contexts changes.
+const InspectorPanel = memo(SettingsPanel);
 
 function IconRailTooltip({ label, children }: { label: string; children: ReactNode }) {
 	const [open, setOpen] = useState(false);
 	const triggerRef = useRef<HTMLSpanElement>(null);
+	function showForTrigger(target: EventTarget) {
+		// React bubbles events from the portalled presets menu through this wrapper.
+		const trigger = triggerRef.current;
+		if (
+			target instanceof Node &&
+			trigger?.contains(target) &&
+			!trigger.querySelector('[aria-expanded="true"]')
+		) {
+			setOpen(true);
+		}
+	}
 	return (
 		<Tooltip isOpen={open} onOpenChange={setOpen}>
 			<span
 				ref={triggerRef}
-				className="inline-flex"
-				onMouseEnter={() => setOpen(true)}
+				className="inline-flex [&_button:not(:hover,:focus-visible,[aria-checked=true],[aria-expanded=true])_svg]:opacity-60"
+				onMouseEnter={(event) => showForTrigger(event.target)}
 				onMouseLeave={() => setOpen(false)}
 				onFocus={(event) => {
-					if (event.target.matches(":focus-visible")) setOpen(true);
+					if (event.target.matches(":focus-visible")) showForTrigger(event.target);
 				}}
 				onBlur={() => setOpen(false)}
 				onPointerDown={() => setOpen(false)}
+				onClick={() => setOpen(false)}
 			>
 				{children}
 			</span>
-			<Tooltip.Content triggerRef={triggerRef} placement="right" offset={8} className="z-50">
+			<Tooltip.Content triggerRef={triggerRef} placement="left" offset={8} className="z-50">
 				{label}
 			</Tooltip.Content>
 		</Tooltip>
@@ -43,6 +55,7 @@ function IconRailTooltip({ label, children }: { label: string; children: ReactNo
 
 type Props = {
 	panelContent?: ReactNode;
+	presets: ReturnType<typeof useVideoEditorPresets>;
 	t: ReturnType<typeof useI18n>["t"];
 	activeSection: EditorEffectSection;
 	setActiveSection: (section: EditorEffectSection) => void;
@@ -57,6 +70,7 @@ export function EditorSidebar({
 	onOpenSettings,
 	settingsPanelProps,
 	panelContent,
+	presets,
 }: Props) {
 	const { t: uiText } = useUiLocale();
 	const [advancedSections, setAdvancedSections] = useState<Record<string, boolean>>({});
@@ -87,12 +101,13 @@ export function EditorSidebar({
 		[t],
 	);
 	return (
-		<div className="flex min-h-0 shrink-0 pb-3 pr-2">
+		<div className="col-start-2 row-start-1 flex min-h-0 pr-3">
 			<nav
 				aria-label={t("settings.sections.title", "Editor tools")}
-				className="flex w-16 shrink-0 flex-col items-center gap-3 py-2.5"
+				className="relative z-10 flex w-16 shrink-0 flex-col items-center gap-3 overflow-y-auto py-2.5"
 			>
-				<ToggleButtonGroup
+				<SlidingToggleButtonGroup
+					previewSelection
 					orientation="vertical"
 					isDetached
 					className="w-full items-center gap-2"
@@ -123,8 +138,15 @@ export function EditorSidebar({
 							</ToggleButton>
 						</IconRailTooltip>
 					))}
-				</ToggleButtonGroup>
-				<div className="mt-auto">
+				</SlidingToggleButtonGroup>
+				<SlidingHighlightGroup
+					items="button.button--ghost"
+					className="mt-auto flex flex-col items-center gap-2"
+				>
+					<IconRailTooltip label={t("editor.presets.label", "Presets")}>
+						<EditorPresetMenu t={t} presets={presets} />
+					</IconRailTooltip>
+					<Separator className="w-5" />
 					<IconRailTooltip label={uiText("ui.settings")}>
 						<Button
 							variant="ghost"
@@ -135,7 +157,7 @@ export function EditorSidebar({
 							<Gear weight="fill" className="size-5" aria-hidden="true" />
 						</Button>
 					</IconRailTooltip>
-				</div>
+				</SlidingHighlightGroup>
 			</nav>
 			<aside
 				aria-label={panelContent ? uiText("ui.clips") : undefined}
@@ -184,7 +206,7 @@ export function EditorSidebar({
 							{activeSection === "extensions" ? (
 								<ExtensionManager />
 							) : (
-								<SettingsPanel {...settingsPanelProps} advanced={advanced} />
+								<InspectorPanel {...settingsPanelProps} advanced={advanced} />
 							)}
 						</>
 					)}

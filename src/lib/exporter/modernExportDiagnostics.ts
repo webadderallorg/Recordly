@@ -1,9 +1,9 @@
 import { normalizeLightningRuntimePlatform } from "./backendPolicy";
+import { getNativeH264QueueLimit } from "./exportTuning";
 import {
 	getNowMs,
 	LIGHTNING_PIPELINE_NAME,
 	MEDIA_SOURCE_RETRY_ERROR_TOKENS,
-	NATIVE_ENCODER_QUEUE_LIMIT,
 	NATIVE_EXPORT_ENGINE_NAME,
 } from "./modernExportConstants";
 import type { ModernExportHooks } from "./modernExportHooks";
@@ -158,6 +158,11 @@ export function getLightningErrorGuidance(
 	hooks: Hooks,
 	message: string,
 ): string[] {
+	if (/^Could not decode the .* audio/i.test(message)) {
+		return [
+			"Restore the missing audio file or replace the unreadable track before exporting again.",
+		];
+	}
 	const guidance = new Set<string>();
 	const platform = getPlatformLabel(session, hooks);
 	const isVideoDecodeFailure = /VideoDecoder failure|VIDEO_DECODE|VIDEO_CODEC/i.test(message);
@@ -368,7 +373,7 @@ export function buildLightningExportError(session: Session, hooks: Hooks, error:
 
 	if (session.native.nativeH264Encoder || session.native.nativeInputMode === "h264-stream") {
 		lines.push(
-			`Active encoder queue limit: ${NATIVE_ENCODER_QUEUE_LIMIT} (native H.264 stream)`,
+			`Active encoder queue limit: ${getNativeH264QueueLimit(session.config)} (native H.264 stream)`,
 		);
 		lines.push(`Native writes in flight limit: ${session.flow.maxNativeWriteInFlight}`);
 	} else if (session.native.nativeInputMode === "rawvideo") {
