@@ -19,11 +19,33 @@ const focusedConfig = getCursorSpringConfig(focused.cursorSmoothing, {
 	dampingMultiplier: focused.cursorSpringDampingMultiplier,
 	massMultiplier: focused.cursorSpringMassMultiplier,
 });
+const base = getCursorSpringConfig(cinematic.cursorSmoothing);
 const previousCinematicConfig = {
-	...focusedConfig,
-	stiffness: focusedConfig.stiffness * 0.7 ** 2,
-	damping: focusedConfig.damping * 0.7,
+	...base,
+	stiffness: base.stiffness * tuning.stiffnessMultiplier,
+	damping: base.damping * tuning.dampingMultiplier,
+	mass: base.mass * tuning.massMultiplier,
 };
+
+describe("Focused cursor glide", () => {
+	it.each([30, 60, 120])("settles after a moving target stops at %i fps", (fps) => {
+		const state = createSpringState(0);
+		const frames = fps * 0.3;
+		for (let i = 0; i <= frames; i++) {
+			stepSpringValue(state, (600 / 1920) * (i / frames), 1000 / fps, focusedConfig);
+		}
+		const target = 600 / 1920;
+		expect(state.value).toBeLessThan(target);
+		for (let i = 1; i <= fps; i++) {
+			const last = state.value;
+			stepSpringValue(state, target, 1000 / fps, focusedConfig);
+			expect(state.value).toBeGreaterThanOrEqual(last);
+			expect(state.value).toBeLessThanOrEqual(target);
+			if (i === fps * 0.2) expect((target - state.value) * 1920).toBeLessThan(1);
+		}
+		expect(state.value).toBe(target);
+	});
+});
 
 describe("Cinematic cursor weight", () => {
 	it("increases inertia and damping while preserving stiffness and saved preset values", () => {
@@ -56,7 +78,6 @@ describe("Cinematic cursor weight", () => {
 		expect(current.value).toBe(1);
 	});
 	it("leaves custom cursor tuning and camera springs unaffected", () => {
-		const base = getCursorSpringConfig(cinematic.cursorSmoothing);
 		const custom = getCursorSpringConfig(cinematic.cursorSmoothing, { massMultiplier: 1.29 });
 		expect(custom.mass).toBeCloseTo(base.mass * 1.29);
 		expect(custom.damping).toBe(base.damping);

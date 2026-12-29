@@ -135,7 +135,9 @@ export async function runGifExport(context: ExportBranchContext): Promise<Export
 		const { saveResult, pendingSave } = await saveExportBlob(
 			exportBlob,
 			fileName,
-			smokeExportConfig.enabled ? smokeExportConfig.outputPath : null,
+			smokeExportConfig.enabled
+				? smokeExportConfig.outputPath
+				: (options?.agentOutputPath ?? null),
 			undefined,
 			diagnostics,
 		);
@@ -163,6 +165,7 @@ export async function runGifExport(context: ExportBranchContext): Promise<Export
 			}
 			recordSuccessfulExport();
 			setExportedFilePath(saveResult.path);
+			if (options?.agentOutputPath) return { exit: true, path: saveResult.path };
 			if (smokeExportConfig.enabled) {
 				window.close();
 				return { exit: true };

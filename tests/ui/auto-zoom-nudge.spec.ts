@@ -131,6 +131,8 @@ test("importing new projects through Home restarts the nudge without reloading t
 		if (index === 2) break;
 		await page.getByRole("button", { name: "Home", exact: true }).click();
 		const home = page.getByRole("dialog", { name: "Projects dashboard" });
+		const options = home.getByRole("button", { name: "Library options", exact: true });
+		if ((await options.getAttribute("aria-expanded")) === "false") await options.click();
 		await home.getByRole("button", { name: "Import", exact: true }).click();
 		await expect(home).toBeHidden();
 		await expect(page.locator('[data-variant="clip"]')).toHaveCount(1);

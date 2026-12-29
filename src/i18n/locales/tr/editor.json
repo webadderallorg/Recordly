@@ -71,7 +71,10 @@
 		"share": "Paylaş",
 		"signInToShare": "Paylaşmak için giriş yapın",
 		"sharingUnavailable": "Bulut paylaşımı bu derlemede henüz kullanılamıyor.",
-		"recordingLimit": "5 bulut kaydınız var. Başka bir kayıt paylaşmadan önce Paylaşılanlar bölümünden birini silin.",
+		"recordingLimit": "Buluttaki kayıt sayısı {{limit}} değerinin altına düşene kadar Paylaşılanlar’dan kayıt silin. Günlük yükleme sınırı geçerliliğini korur.",
+		"selfHostedRecordingLimit": "Buluttaki kayıt sayısı {{limit}} değerinin altına düşene kadar Paylaşılanlar’dan kayıt silin.",
+		"retrySharing": "Yükleme engellendi. Artık yer var. Tekrar paylaşmayı deneyin.",
+		"noCloudRecordings": "Mevcut planınız bulut kayıtlarına izin vermiyor.",
 		"checkStorageFailed": "Bulut depolama alanı kontrol edilemedi. Tekrar deneyin.",
 		"storageFull": "Bulut depolama kotanız doldu. Yenisini paylaşmadan önce Paylaşılanlar bölümünden bir kayıt silin.",
 		"videoPreview": "Yayınlanan video önizlemesi",
@@ -93,7 +96,21 @@
 		"skipForward": "İleri Atla",
 		"muteUnmute": "Sesi Kapat/Aç",
 		"volume": "Önizleme sesi",
-		"seek": "Oynatma konumu"
+		"seek": "Oynatma konumu",
+		"proxy": {
+			"label": "Proxy",
+			"source": "Orijinal",
+			"mainSource": "Ana video",
+			"fast": "Hızlı",
+			"quality": "Proxy kalitesi",
+			"regenerate": "Proxy’yi yeniden oluştur",
+			"sourceUnavailable": "Proxy kullanılamıyor",
+			"cancel": "Proxy hazırlamayı iptal et",
+			"original": "Orijinal videoları kullan",
+			"use": "Önizleme proxy’lerini kullan",
+			"prepare": "Önizleme proxy’lerini hazırla",
+			"unavailable": "Proxy kullanılamıyor; orijinal videolar kullanılıyor."
+		}
 	},
 	"annotations": {
 		"settings": "Açıklama Ayarları",

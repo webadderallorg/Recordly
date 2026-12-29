@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 for (const webcamEnabled of [true, false]) {
 	test(`HUD restores the saved camera when webcam starts ${webcamEnabled ? "enabled" : "disabled"}`, async ({
@@ -42,7 +43,7 @@ for (const webcamEnabled of [true, false]) {
 				],
 			});
 		});
-		await page.goto("/?windowType=hud-overlay");
+		await openHud(page);
 		await page
 			.getByRole("button", {
 				name: "Camera settings",

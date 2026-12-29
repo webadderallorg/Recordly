@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 async function openClips(page: Page) {
 	await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -430,7 +431,7 @@ test("HUD source control and Linux source rows have no default gray fill or outl
 			},
 		];
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const source = page.getByRole("button", {
 		name: "Choose recording source",
 		exact: true,

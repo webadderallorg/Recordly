@@ -14,6 +14,7 @@ import { SUPPORTED_LOCALES } from "@/i18n/config";
 
 import { DeveloperMotionSettings, developerMotionSettingsKeys } from "./DeveloperMotionSettings";
 import { MotionPresetCards } from "./MotionPresetCards";
+import { PreviewProxyDiagnostics } from "./PreviewProxyDiagnostics";
 import { SectionLabel } from "./SettingsSectionLabel";
 import { ShortcutsSettingsSection } from "./ShortcutsSettingsSection";
 import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
@@ -31,6 +32,7 @@ const APP_LANGUAGE_LABELS: Record<AppLocale, string> = {
 	ko: "한국어",
 	ja: "日本語",
 	"pt-BR": "Português (Brasil)",
+	ru: "Русский",
 	vi: "Tiếng Việt",
 	"zh-CN": "简体中文",
 	"zh-TW": "繁體中文",
@@ -271,6 +273,7 @@ export function AppSettings(props: Props) {
 				<ShortcutsSettingsSection />
 			</SettingsCategory>
 			<SettingsCategory category="developer">
+				<PreviewProxyDiagnostics />
 				<DeveloperMotionSettings
 					{...pickSettingsProps(props, developerMotionSettingsKeys)}
 				/>

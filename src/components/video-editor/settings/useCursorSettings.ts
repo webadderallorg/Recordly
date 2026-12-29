@@ -46,6 +46,7 @@ export const cursorSettingsKeys = [
 ] as const;
 export function useCursorSettings(
 	props: Pick<ResolvedSettingsPanelProps, (typeof cursorSettingsKeys)[number]>,
+	previewsVisible = true,
 ) {
 	const {
 		onShowCursorChange,
@@ -85,6 +86,8 @@ export function useCursorSettings(
 	const cursorStyleOptions = BUILTIN_CURSOR_STYLE_OPTIONS;
 
 	useEffect(() => {
+		// Preview images require decoding and rasterizing the built-in cursor sets.
+		if (!previewsVisible || Object.keys(builtInCursorPreviewUrls).length > 0) return;
 		let cancelled = false;
 		void Promise.all(
 			BUILTIN_CURSOR_STYLE_OPTIONS.flatMap(({ value }) => [
@@ -108,7 +111,7 @@ export function useCursorSettings(
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [previewsVisible, builtInCursorPreviewUrls]);
 	const resetCursorSection = () => {
 		onShowCursorChange?.(DEFAULT_EDITOR_PREFERENCES.showCursor);
 		onLoopCursorChange?.(DEFAULT_EDITOR_PREFERENCES.loopCursor);

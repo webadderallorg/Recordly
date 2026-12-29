@@ -62,6 +62,15 @@ packaging configuration.
 
 ## Required GitHub secrets
 
+### Unsplash wallpaper search
+
+Release builds search Unsplash through the wallpaper search worker in
+`services/wallpaper-search`, so the Unsplash Access Key never ships in the app. Deploy it once
+(see that folder's README), then set the `RECORDLY_WALLPAPER_SEARCH_URL` repository **variable**
+to its address, for example `https://wallpapers.recordly.dev`. `npm run release:check-cloud`
+fails the release without it. Unsplash demo applications are limited to 50 requests per hour
+for every user combined, so apply for production access before shipping.
+
 ### macOS signing and notarization
 
 Set these repository secrets:

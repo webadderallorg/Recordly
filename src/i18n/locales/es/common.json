@@ -39,7 +39,7 @@
 		"allowReply": "Responder a mis comentarios (comparte mi correo)",
 		"sentTitle": "Solicitud de soporte enviada",
 		"sentDescription": "Tu solicitud se ha registrado en Recordly.",
-		"replyConfirmation": "Me pondré en contacto contigo desde {{senderEmail}}.",
+		"replyConfirmation": "El equipo de soporte de Recordly puede responder al correo de tu cuenta.",
 		"replyUnavailable": "No se pudo compartir tu correo electrónico.",
 		"signInRequired": "Inicia sesión para enviar comentarios.",
 		"openHome": "Abre Inicio para iniciar sesión.",

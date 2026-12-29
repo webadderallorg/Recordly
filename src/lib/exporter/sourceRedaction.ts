@@ -1,3 +1,5 @@
+import { isOpaqueHexColor } from "@/components/video-editor/annotations/mask";
+import { activeMasks } from "@/components/video-editor/annotations/scene";
 import {
 	type AnnotationRegion,
 	BASE_PREVIEW_WIDTH,
@@ -24,7 +26,8 @@ interface PixelRect {
 }
 
 function sourceRect(annotation: AnnotationRegion, options: SourceRedactionOptions): PixelRect {
-	const { width, height, cropRegion: crop } = options;
+	const { width, height } = options;
+	const crop = annotation.maskGroup?.scanCrop ?? options.cropRegion;
 	return {
 		x: (crop.x + (annotation.position.x / 100) * crop.width) * width,
 		y: (crop.y + (annotation.position.y / 100) * crop.height) * height,
@@ -131,16 +134,6 @@ function copyClampedSource(
 	}
 }
 
-function isOpaqueHexColor(color: string | undefined): boolean {
-	return (
-		!!color &&
-		(/^#[\da-f]{3}$/i.test(color) ||
-			/^#[\da-f]{6}$/i.test(color) ||
-			/^#[\da-f]{3}f$/i.test(color) ||
-			/^#[\da-f]{6}ff$/i.test(color))
-	);
-}
-
 /**
  * Removes private pixels before camera transforms and decorative motion filters.
  * Each owner reuses its source canvas and mask buffers; no GPU readback is needed.
@@ -154,14 +147,7 @@ export class SourceRedactionCanvas {
 		source: CanvasImageSource | VideoFrame,
 		options: SourceRedactionOptions,
 	): HTMLCanvasElement | null {
-		const active = options.annotations
-			.filter(
-				(annotation) =>
-					annotation.type === "blur" &&
-					options.timeMs >= annotation.startMs &&
-					options.timeMs <= annotation.endMs,
-			)
-			.sort((left, right) => left.zIndex - right.zIndex);
+		const active = activeMasks(options.annotations, options.timeMs);
 		if (active.length === 0) return null;
 		const width = Math.floor(options.width);
 		const height = Math.floor(options.height);
@@ -197,7 +183,8 @@ export class SourceRedactionCanvas {
 				const strength = Math.max(
 					0,
 					(annotation.blurIntensity ?? BLUR_ANNOTATION_STRENGTH) *
-						((width * options.cropRegion.width) / BASE_PREVIEW_WIDTH),
+						((width * (annotation.maskGroup?.scanCrop ?? options.cropRegion).width) /
+							BASE_PREVIEW_WIDTH),
 				);
 				if (!Number.isFinite(strength))
 					throw new Error("Redaction blur strength is invalid");

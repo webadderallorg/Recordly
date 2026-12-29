@@ -2,6 +2,151 @@ import { expect, test } from "@playwright/test";
 import type {} from "./blur-seeking";
 import { installDesktopBridge } from "./bridge";
 
+test.describe("image wallpaper at fractional preview bounds", () => {
+	test.use({ deviceScaleFactor: 2 });
+
+	test("the bright right edge does not wrap onto the dark left edge", async ({ page }) => {
+		await installDesktopBridge(page, "filmstrip.mp4");
+		await page.goto("/tests/ui/blur-seeking.html?imageWallpaper&edges");
+		const preview = page.locator("[data-preview-background]");
+		await expect(preview).toHaveCSS("background-image", /macos-hello-black/);
+		await preview.evaluate(async (element) => {
+			const wallpaper = new Image();
+			wallpaper.src = element.getAttribute("data-background-source")!;
+			await wallpaper.decode();
+		});
+		await page.locator("main").evaluate((main) => {
+			main.style.marginLeft = "10.25px";
+			main.style.width = "953.9375px";
+		});
+		const bounds = (await preview.boundingBox())!;
+		const strip = await page.screenshot({
+			clip: { x: Math.floor(bounds.x), y: bounds.y + 100, width: 4, height: 20 },
+		});
+		const contrast = await page.evaluate(async (png) => {
+			const image = new Image();
+			image.src = `data:image/png;base64,${png}`;
+			await image.decode();
+			const ctx = document.createElement("canvas").getContext("2d")!;
+			ctx.drawImage(image, 0, 0);
+			// The first physical pixel precedes the snapped frame boundary at 2x.
+			const { data } = ctx.getImageData(1, 0, 2, image.height);
+			let max = 0;
+			for (let i = 0; i < data.length; i += 8) {
+				max = Math.max(max, Math.abs(data[i] - data[i + 4]));
+			}
+			return max;
+		}, strip.toString("base64"));
+		expect(contrast).toBeLessThan(8);
+	});
+});
+
+test("wallpaper blur keeps the color transition in place and the frame edges opaque", async ({
+	page,
+}) => {
+	await installDesktopBridge(page, "filmstrip.mp4");
+	await page.goto("/tests/ui/blur-seeking.html?wallpaperBlur&edges");
+	const preview = page.locator("[data-preview-background]");
+	await expect(preview).toHaveCSS("background-image", /data:image\/svg\+xml/);
+	await expect.poll(() => page.evaluate(() => !!window.blurPreview)).toBe(true);
+	const previewPng = (await preview.screenshot()).toString("base64");
+
+	const wallpaper = (await preview.getAttribute("data-background-source"))!;
+
+	const samples = await page.evaluate(
+		async ({ previewPng, wallpaper }) => {
+			const sampleTop = (source: CanvasImageSource, width: number, height: number) => {
+				const canvas = document.createElement("canvas");
+				canvas.width = width;
+				canvas.height = height;
+				const ctx = canvas.getContext("2d")!;
+				ctx.drawImage(source, 0, 0);
+				const { data } = ctx.getImageData(0, 2, width, 1);
+				let transition = 0;
+				while (transition < width && data[transition * 4] > data[transition * 4 + 2]) {
+					transition++;
+				}
+				return {
+					transition: transition / width,
+					red: Array.from(data.slice(0, 4)),
+					blue: Array.from(data.slice(-4)),
+					blend: data[transition * 4],
+				};
+			};
+
+			const image = new Image();
+			image.src = `data:image/png;base64,${previewPng}`;
+			await image.decode();
+			const samples = [
+				{ path: "preview", ...sampleTop(image, image.naturalWidth, image.naturalHeight) },
+			];
+
+			const width = 640;
+			const height = 360;
+			const source = document.createElement("canvas");
+			source.width = width;
+			source.height = height;
+			const ctx = source.getContext("2d")!;
+			ctx.fillRect(0, 0, width, height);
+			const frame = new VideoFrame(source, { timestamp: 0 });
+
+			try {
+				for (const path of ["modernFrameRenderer", "frameRenderer"]) {
+					const { FrameRenderer } = await import(`/src/lib/exporter/${path}.ts`);
+					const renderer = new FrameRenderer({
+						width,
+						height,
+						videoWidth: width,
+						videoHeight: height,
+						wallpaper,
+						showShadow: false,
+						shadowIntensity: 0,
+						backgroundBlur: 8,
+						padding: 100,
+						borderRadius: 0,
+						showCursor: false,
+						cropRegion: { x: 0, y: 0, width: 1, height: 1 },
+						zoomRegions: [],
+						preferredRenderBackend: "webgl",
+					});
+					try {
+						await renderer.initialize();
+						await renderer.renderFrame(frame, 0);
+						samples.push({ path, ...sampleTop(renderer.getCanvas(), width, height) });
+					} finally {
+						renderer.destroy();
+					}
+				}
+			} finally {
+				frame.close();
+			}
+			return samples;
+		},
+		{ previewPng, wallpaper },
+	);
+
+	for (const { path, transition, red, blue, blend } of samples) {
+		expect(Math.abs(transition - 0.2), path).toBeLessThan(0.004);
+		expect(red, path).toEqual([255, 0, 0, 255]);
+		expect(blue, path).toEqual([0, 0, 255, 255]);
+		expect(blend, path).toBeGreaterThan(100);
+		expect(blend, path).toBeLessThan(150);
+	}
+});
+
+test("video wallpaper blur preserves the preview frame", async ({ page }) => {
+	await installDesktopBridge(page, "filmstrip.mp4");
+	await page.goto("/tests/ui/blur-seeking.html?wallpaperBlur&videoWallpaper&edges");
+	const video = page.locator("video[data-preview-background]");
+	await expect(video).toBeVisible();
+	await expect
+		.poll(() => video.evaluate((element: HTMLVideoElement) => element.videoWidth))
+		.toBeGreaterThan(0);
+	const frame = page.locator("[data-preview-captions-ready]");
+	expect(await video.boundingBox()).toEqual(await frame.boundingBox());
+	await expect(video).toHaveCSS("object-fit", "cover");
+});
+
 test("both export renderers blur the recording silhouette before encoding", async ({ page }) => {
 	await installDesktopBridge(page, "filmstrip.mp4");
 	await page.goto("/tests/ui/blur-seeking.html");

@@ -1,3 +1,5 @@
+import { DEFAULT_CURSOR_ZOOM_SCALING } from "../types";
+
 export const CURSOR_REFERENCE_VIEWPORT_WIDTH = 1920;
 
 const MIN_CAMERA_SCALE = 0.01;
@@ -12,7 +14,7 @@ export function getCursorViewportScale(viewportWidth: number, minimumScale = 0):
  */
 export function normalizeCursorZoomScaling(zoomScaling: number): number {
 	if (!Number.isFinite(zoomScaling)) {
-		return 0;
+		return DEFAULT_CURSOR_ZOOM_SCALING;
 	}
 
 	return Math.min(1, Math.max(0, zoomScaling));
@@ -27,7 +29,10 @@ export function normalizeCursorZoomScaling(zoomScaling: number): number {
  * with the zoom. Values in between give an on-screen size of
  * cameraScale^zoomScaling, so a 2x zoom at 50% grows the cursor by about 1.41x.
  */
-export function getCursorZoomCompensation(cameraScale: number, zoomScaling = 0): number {
+export function getCursorZoomCompensation(
+	cameraScale: number,
+	zoomScaling = DEFAULT_CURSOR_ZOOM_SCALING,
+): number {
 	if (!Number.isFinite(cameraScale) || cameraScale <= 0) {
 		return 1;
 	}

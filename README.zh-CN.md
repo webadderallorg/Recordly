@@ -10,57 +10,35 @@
   <a href="./LICENSE.md"><img src="https://img.shields.io/badge/source-AGPLv3-2563eb?style=for-the-badge" alt="源代码采用 GNU AGPLv3 许可证" /></a>
 </p>
 
-![](./docs/media/recordly-hero.gif)
+![Recordly 编辑器根据光标移动自动放大录屏画面。](./docs/media/recordly-hero.gif)
 
-Recordly 是一款有自己设计主张的录屏工具，适合制作简洁美观的演示视频和操作教程。每次录制结束后，Recordly 都会自动为视频添加动效，让演示画面更干净利落。
+Recordly 会根据光标移动自动放大操作区域，让观众看清你点了哪里。录制结束后，你可以在时间轴上调整缩放范围和时长。个人使用免费。
 
-你可以从[官网](https://recordly.dev/downloads)下载 Recordly，也可以在[这里](https://github.com/webadderallorg/Recordly/releases)选择适合你的版本。个人使用免费。
+[下载 Recordly](https://recordly.dev/downloads) · [查看所有版本](https://github.com/webadderallorg/Recordly/releases) · [观看白板演示（42 秒，MP4）](./docs/media/recordly-example.mp4?raw=true)
 
-## 成片示例
+## 功能
 
-<a href="./docs/media/recordly-example.mp4?raw=true"><img src="./docs/media/recordly-example.png" width="100%" alt="播放 Recordly 白板演示（MP4）" /></a>
+- **自动缩放** — 根据点击位置放大画面，在时间轴上调整缩放时长。
 
-## 主要功能
+  <img src="./docs/media/bento/01-automatic-zooms.gif" alt="画面放大到选中的菜单项，再缩回原来的大小。" />
 
-<table>
-  <tr>
-    <td width="61%" valign="top">
-      <strong>自动缩放</strong><br><br>
-      <img src="./docs/media/bento/01-automatic-zooms.gif" width="100%" alt="画面放大到选中的菜单项，再缩回原来的大小。" />
-    </td>
-    <td width="39%" valign="top">
-      <strong>摄像头画面与背景</strong><br>
-<br>
-      <img src="./docs/media/bento/02-webcam.gif" width="100%" alt="桌面背景上叠加了圆形摄像头画面和录制计时器。" />
-    </td>
-  </tr>
-</table>
+- **光标动效** — 平滑鼠标轨迹，用光圈突出每次点击。
 
-<table>
-  <tr>
-    <td width="39%" valign="top">
-      <strong>字幕与音频</strong><br><br>
-      <img src="./docs/media/bento/03-captions.gif" width="100%" alt="字幕随语音同步显示在录制窗口下方。" />
-    </td>
-    <td width="61%" valign="top">
-      <strong>光标动效</strong><br><br>
-      <img src="./docs/media/bento/04-smooth-cursors.gif" width="100%" alt="光标在设置项之间平滑移动，点击时会出现高亮效果。" />
-    </td>
-  </tr>
-</table>
+  <img src="./docs/media/bento/04-smooth-cursors.gif" alt="光标在设置项之间平滑移动，点击时会出现高亮效果。" />
 
-<table>
-  <tr>
-    <td width="61%" valign="top">
-      <strong>时间轴编辑</strong><br><br>
-      <img src="./docs/media/bento/05-editor.gif" width="100%" alt="Recordly 编辑器中的场景设置、摄像头画面和缩放时间轴。" />
-    </td>
-    <td width="39%" valign="top">
-      <strong>链接分享</strong><br><br>
-      <img src="./docs/media/bento/06-share-link.gif" width="100%" alt="在“发布”菜单中创建并复制分享链接。" />
-    </td>
-  </tr>
-</table>
+- **本地字幕** — 在设备上生成字幕，修改文字和显示时间。
+
+  <img src="./docs/media/bento/03-captions.gif" alt="字幕随语音同步显示在录制窗口下方。" />
+
+- **屏幕录制** — 录制整个屏幕、单个窗口或自选区域。
+
+- **摄像头与背景** — 拖动摄像头画面，选择内置壁纸或导入自己的图片和视频。
+
+- **音频** — 分别调节麦克风和系统声音的音量。
+
+- **时间轴编辑** — 裁剪片段、调整速度、添加箭头或模糊敏感信息。
+
+- **导出与分享** — 保存为 MP4 或 GIF，也可以创建分享链接。
 
 ### 社区支持
 
@@ -139,7 +117,5 @@ Recordly 供个人免费使用。
 ## 致谢
 
 本项目由 Young Yu Chen 创建。你可以通过 youngchen3442@gmail.com 联系我。如果你在使用应用时遇到问题，请发邮件至 support@recordly.dev。
-
-本项目最初是从 OpenScreen 分叉而来的（约 10%）。需要说明的是，你看到的自动缩放和其他所有视觉效果均由 Recordly 开发。
 
 Recordly 采用 AGPL-3.0 许可证。使用官方下载的应用需要商业许可证，自行在本地构建的开发版则可按需使用。

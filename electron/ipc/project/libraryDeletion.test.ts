@@ -5,6 +5,13 @@ import path from "node:path";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
+import { isLoadableProjectData } from "../../../src/shared/projectVersion";
+import {
+	checkpointScopePath,
+	createProjectCheckpoints,
+	projectCheckpointFolder,
+} from "../../agentCheckpointScope";
+import { checkpointSnapshots } from "../../agentCheckpoints";
 import { getProjectBackupPaths } from "./atomicSave";
 import { canonicalMediaSources } from "./canonicalMediaSources";
 import {
@@ -32,7 +39,7 @@ function productionDependencies(projects: string[], recordings: string[]) {
 	};
 	// Execute the real main-process reader and validator without booting Electron.
 	const source = [
-		declaration("./manager.ts", "isLoadableProjectData"),
+		declaration("../register/project.ts", "getProjectId"),
 		declaration("../register/project.ts", "libraryDeletionDependencies"),
 		"libraryDeletionDependencies();",
 	].join("\n");
@@ -41,6 +48,11 @@ function productionDependencies(projects: string[], recordings: string[]) {
 			.outputText,
 		{
 			fs,
+			path,
+			projectCheckpointFolder,
+			checkpointSnapshots,
+			app: { getPath: () => path.dirname(projects[0]) },
+			isLoadableProjectData,
 			listProjectLibraryEntries: async () => ({
 				entries: projects.map((file) => ({ path: file })),
 			}),
@@ -72,7 +84,7 @@ it("protects moved sources referenced by another project's recovery copy", async
 		await Promise.all([
 			fs.writeFile(source, "video"),
 			fs.writeFile(mic, "mic"),
-			fs.writeFile(selected, JSON.stringify({ version: 1, videoPath: source, editor: {} })),
+			fs.writeFile(selected, JSON.stringify({ version: "3", videoPath: source, editor: {} })),
 			fs.writeFile(
 				other,
 				JSON.stringify({ version: 1, videoPath: path.join(root, "other.mp4"), editor: {} }),
@@ -361,5 +373,40 @@ it("protects companions of a missing active main recording through a symlinked f
 		expect((await prepareLibraryDeletion(["/p/a"], deps)).preservedSources).toEqual([mic]);
 	} finally {
 		await fs.rm(dir, { recursive: true, force: true });
+	}
+});
+
+it("protects recordings owned only by a retained checkpoint without adding them to deletion candidates", async () => {
+	const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "checkpoint-source-")));
+	try {
+		const file = path.join(root, "active.recordly"),
+			old = path.join(root, "before.mp4"),
+			other = path.join(root, "unrelated.mp4");
+		const doc = {
+			version: 2,
+			projectId: "id",
+			videoPath: path.join(root, "now.mp4"),
+			editor: {},
+		};
+		await fs.writeFile(file, JSON.stringify(doc));
+		await fs.writeFile(old, "saved");
+		await createProjectCheckpoints(path.join(root, "mcp"))({
+			op: "save",
+			label: "Before",
+			project: JSON.stringify([file, "id"]),
+			snapshot: { ...doc, videoPath: old },
+		});
+		const deps = productionDependencies([file], [old, other]);
+		const sources = await protectedLibrarySources(deps);
+		expect(sources.has(old)).toBe(true);
+		expect(sources.has(other)).toBe(false);
+		expect((await prepareLibraryDeletion([file], deps)).sourceOwners).toEqual({});
+		// A separate source removal must respect the checkpoint even after project Trash.
+		await fs.unlink(file);
+		await fs.unlink(await checkpointScopePath(file));
+		deps.list = async () => ({ entries: [] });
+		expect(await protectedLibrarySources(deps)).toEqual(new Set([old]));
+	} finally {
+		await fs.rm(root, { recursive: true, force: true });
 	}
 });

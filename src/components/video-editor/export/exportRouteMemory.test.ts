@@ -147,7 +147,10 @@ describe("export route memory", () => {
 
 	it("keeps the native fallback when only the browser encoder could be probed", async () => {
 		prepare().memory.finish({
-			result: { success: true, metrics: { totalElapsedMs: 1, fallbacks: ["rawvideo-native"] } },
+			result: {
+				success: true,
+				metrics: { totalElapsedMs: 1, fallbacks: ["rawvideo-native"] },
+			},
 			cancelled: false,
 		});
 		const { memory } = prepare();

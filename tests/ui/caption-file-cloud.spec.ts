@@ -72,7 +72,7 @@ for (const signedIn of [true, false]) {
 		await expect(toggle).not.toBeChecked();
 		await toggle.press("Space");
 		await expect(toggle).toBeChecked();
-		await expect(page.getByRole("dialog", { name: "Recordly Plus", exact: true })).toHaveCount(
+		await expect(page.getByRole("dialog", { name: "Recordly Cloud", exact: true })).toHaveCount(
 			0,
 		);
 		await page.getByRole("button", { name: "Export Video", exact: true }).click();
@@ -88,7 +88,7 @@ for (const signedIn of [true, false]) {
 	});
 }
 
-test("losing Plus keeps caption files available for local exports and retries", async ({
+test("losing Cloud keeps caption files available for local exports and retries", async ({
 	page,
 }) => {
 	const toggle = await openCaptionExport(page, "pro");

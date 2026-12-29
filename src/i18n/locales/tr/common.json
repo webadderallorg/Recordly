@@ -39,7 +39,7 @@
 		"allowReply": "Geri bildirimime yanıt verin (e-posta adresimi paylaşır)",
 		"sentTitle": "Destek isteği gönderildi",
 		"sentDescription": "Destek isteğiniz Recordly’ye kaydedildi.",
-		"replyConfirmation": "Size {{senderEmail}} adresinden ulaşacağım.",
+		"replyConfirmation": "Recordly destek ekibi hesabınızdaki e-posta adresine yanıt gönderebilir.",
 		"replyUnavailable": "E-posta adresiniz paylaşılamadı.",
 		"signInRequired": "Geri bildirim göndermek için giriş yapın.",
 		"openHome": "Giriş yapmak için Ana Sayfayı açın.",

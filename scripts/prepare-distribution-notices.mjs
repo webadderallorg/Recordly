@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey } from "node:crypto";
 import {
 	copyFile,
 	mkdir,
@@ -24,6 +24,9 @@ const assetDirectories = [
 	"src/assets/cursors/pixel-glove",
 	"src/assets/fonts/dm-sans",
 	"src/assets/fonts/inter",
+	"src/assets/fonts/open-runde",
+	"src/assets/fonts/webadderall-sans",
+	"src/assets/mcp",
 	"src/assets/fonts/tiktok-sans",
 	"src/assets/liquid-glass",
 ];
@@ -39,6 +42,9 @@ const requiredLegalFiles = [
 	"src/assets/cursors/pixel-glove/AUTHORS",
 	"src/assets/fonts/dm-sans/OFL.txt",
 	"src/assets/fonts/inter/OFL.txt",
+	"src/assets/fonts/open-runde/LICENSE.txt",
+	"src/assets/fonts/webadderall-sans/OFL.txt",
+	"src/assets/mcp/NOTICES.txt",
 	"src/assets/fonts/tiktok-sans/OFL.txt",
 	"src/assets/liquid-glass/LICENSE",
 	"build/legal/sherpa-onnx/LICENSE",
@@ -119,13 +125,21 @@ async function importedPackages(projectDir, metadata) {
 
 async function packageNotices(projectDir, outputDir, metadata) {
 	const queue = [];
-	for (const name of await importedPackages(projectDir, metadata)) {
-		const directory = await findPackage(name, projectDir);
-		if (!directory)
-			throw new Error(
-				`Cannot prepare distribution notices: package ${name} is not installed.`,
-			);
-		queue.push(directory);
+	// The bundled stdio service has its own lockfile and dependency tree.
+	const mcpDir = path.join(projectDir, "services/recordly-mcp");
+	const mcp = JSON.parse(await readFile(path.join(mcpDir, "package.json"), "utf8"));
+	for (const [base, names] of [
+		[projectDir, await importedPackages(projectDir, metadata)],
+		[mcpDir, Object.keys(mcp.dependencies)],
+	]) {
+		for (const name of names) {
+			const directory = await findPackage(name, base);
+			if (!directory)
+				throw new Error(
+					`Cannot prepare distribution notices: package ${name} is not installed.`,
+				);
+			queue.push(directory);
+		}
 	}
 	const visited = new Set();
 	const records = [];
@@ -257,6 +271,29 @@ export async function prepareDistributionNotices({
 			copy(file, path.join(outputDir, "native", path.relative(nativeNotices, file))),
 		);
 	const metadata = JSON.parse(await readFile(path.join(projectDir, "package.json"), "utf8"));
+	// Keep legacy local builds working without mixing keys and dates from different configurations.
+	const { RECORDLY_DESKTOP_PUBLIC_KEY, RECORDLY_DESKTOP_FEATURE_AT } = process.env;
+	const [pem, timestamp] =
+		RECORDLY_DESKTOP_PUBLIC_KEY || RECORDLY_DESKTOP_FEATURE_AT
+			? [RECORDLY_DESKTOP_PUBLIC_KEY, RECORDLY_DESKTOP_FEATURE_AT]
+			: [process.env.RECORDLY_LICENSE_PUBLIC_KEY, process.env.RECORDLY_LICENSE_FEATURE_EPOCH];
+	if (releaseProfile === "official" && (pem || timestamp)) {
+		const featureAt = Number(timestamp);
+		if (
+			!pem?.startsWith("-----BEGIN PUBLIC KEY-----") ||
+			!/^\d{10}$/.test(timestamp ?? "") ||
+			!Number.isSafeInteger(featureAt) ||
+			featureAt <= 0
+		)
+			throw Error("Expected desktop public key and feature release UTC seconds");
+		const key = createPublicKey(pem);
+		if (key.asymmetricKeyType !== "ed25519") throw Error("Expected Ed25519 desktop public key");
+		const publicKey = key.export({ type: "spki", format: "pem" });
+		await writeFile(
+			path.join(outputDir, "desktop.json"),
+			JSON.stringify({ version: metadata.version, featureAt, publicKey }),
+		);
+	}
 	const packages = await packageNotices(projectDir, outputDir, metadata);
 	const ffmpeg = path.join(
 		projectDir,

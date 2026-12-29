@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Diagnostica del proxy di anteprima",
+		"notRun": "Nessun proxy preparato",
+		"original": "Video originale in uso",
+		"preparing": "Preparazione dell’anteprima",
+		"canceled": "Preparazione annullata"
+	},
 	"zoom": {
 		"level": "Livello di zoom",
 		"selectRegion": "Seleziona una regione di zoom da modificare",
@@ -117,6 +124,7 @@
 				"picker": "Pulsante del mouse da modificare"
 			},
 			"size": "Dimensione dell’effetto",
+			"distortion": "Distorsione",
 			"opacity": "Opacità dell’effetto",
 			"duration": "Durata dell’effetto",
 			"none": {
@@ -125,7 +133,11 @@
 			},
 			"ripple": {
 				"label": "Onde",
-				"description": "Un cerchio pieno si espande dal punto del clic e svanisce delicatamente."
+				"description": "Un punto si apre in un anello che si assottiglia e svanisce."
+			},
+			"water-ripple": {
+				"label": "Onda d’acqua",
+				"description": "Ogni clic genera un’onda che distorce l’immagine al suo passaggio."
 			},
 			"spotlight": {
 				"label": "Riflettore",
@@ -138,6 +150,10 @@
 			"echo": {
 				"label": "Eco",
 				"description": "Due anelli soffusi si espandono verso l’esterno con un impulso più netto."
+			},
+			"ink": {
+				"label": "Inchiostro",
+				"description": "Uno schizzo d’inchiostro si disperde in goccioline."
 			}
 		},
 		"cursorMotionBlur": "Motion blur del cursore",
@@ -166,6 +182,8 @@
 		"webcamHeight": "Altezza webcam",
 		"webcamCrop": "Ritaglio webcam",
 		"webcamReactToZoom": "La webcam reagisce allo zoom",
+		"webcamEndHere": "Termina webcam qui",
+		"webcamRestore": "Ripristina fine webcam",
 		"webcamMirror": "Specchia webcam",
 		"webcamRoundness": "Arrotondamento webcam",
 		"webcamShadow": "Ombra webcam",
@@ -277,7 +295,9 @@
 			"end": "Fine",
 			"split": "Dividi",
 			"merge": "Unisci",
-			"delete": "Elimina"
+			"delete": "Elimina",
+			"splitNeedsWords": "Per dividere il sottotitolo servono almeno due parole in ogni lingua.",
+			"mergeNeedsTracks": "Per unire i due sottotitoli, le tracce linguistiche e la lingua attiva devono coincidere."
 		},
 		"generation": "Generazione",
 		"useCustomModel": "Usa modello personalizzato",
@@ -324,6 +344,31 @@
 		"wallpaperImportError": "Impossibile aggiungere lo sfondo",
 		"unsupportedWallpaper": "Impossibile aprire questo sfondo. Prova JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF o un video supportato come MP4 o WebM.",
 		"video": "Video",
+		"web": "Web",
+		"savedWallpapers": "Salvati",
+		"showMore": "Mostra più sfondi",
+		"showFewer": "Mostra meno sfondi",
+		"favoriteWallpaper": "Aggiungi {{name}} ai preferiti",
+		"savedWallpapersEmpty": "Aggiungi uno sfondo ai preferiti per ritrovarlo qui.",
+		"wallpaperSignIn": "Accedi per cercare sfondi",
+		"wallpaperBetaNotice": "Questa funzione è in beta. L’accesso senza interruzioni non è garantito.",
+		"wallpaperSearchQuery": "Cerca in Unsplash",
+		"wallpaperSuggestions": "Suggerimenti di ricerca",
+		"wallpaperSearchAction": "Cerca",
+		"wallpaperSearchUnconfigured": "Unsplash non è configurato in questa versione.",
+		"wallpaperSearching": "Ricerca in Unsplash…",
+		"wallpaperSearchFailed": "La ricerca degli sfondi è temporaneamente non disponibile. Riprova.",
+		"wallpaperSearchRateLimited": "A causa dell'elevata richiesta, abbiamo raggiunto il limite di utilizzo di questo servizio. Stiamo lavorando a un accordo con Unsplash per risolvere il problema. Sarà un problema temporaneo!",
+		"wallpaperSearchThrottled": "Stai cercando molto velocemente. Attendi un minuto, poi riprova.",
+		"wallpaperSearchEmpty": "Nessuno sfondo corrispondente. Prova un’altra ricerca.",
+		"wallpaperResults": "Risultati della ricerca di sfondi",
+		"wallpaperApplyFailed": "Impossibile applicare questo sfondo",
+		"unsplashPhotoCredit": "Foto di {{photographer}} su {{source}}",
+		"wallpaperLinkFailed": "Impossibile aprire il collegamento alla fonte",
+		"wallpaperSource": "Fonte",
+		"copyWallpaperCredit": "Copia attribuzione",
+		"wallpaperCreditCopied": "Attribuzione copiata",
+		"wallpaperCreditFailed": "Impossibile copiare l’attribuzione",
 		"addWallpaper": "Aggiungi sfondo",
 		"addVideoWallpaper": "Aggiungi sfondo video",
 		"customWallpaper": "Sfondo personalizzato",
@@ -382,7 +427,8 @@
 			"fast": "Veloce",
 			"balanced": "Bilanciata",
 			"quality": "Qualità"
-		}
+		},
+		"nativeMetal": "Usa l’esportazione nativa Metal (beta)"
 	},
 	"audio": {
 		"title": "Audio",
@@ -414,6 +460,7 @@
 		"saveFailed": "Impossibile cambiare il canale di aggiornamento."
 	},
 	"categories": {
+		"agents": "Agenti",
 		"general": "Generali",
 		"shortcuts": "Scorciatoie",
 		"account": "Account",
@@ -482,7 +529,7 @@
 		"menu": "Menu dell’account",
 		"manage": "Gestisci account",
 		"settingsLabel": "Impostazioni dell’account",
-		"plusPlan": "Piano Plus",
+		"plusPlan": "Piano Cloud",
 		"yourAccount": "Il tuo account",
 		"loggingOut": "Disconnessione…",
 		"logOut": "Esci",
@@ -509,6 +556,7 @@
 		"launchDescription": "Apri Recordly automaticamente quando accedi al computer.",
 		"showDock": "Mostra Recordly nel Dock",
 		"showTaskbar": "Mostra Recordly nella barra delle applicazioni",
+		"dimOutsideRecording": "Oscura lo schermo fuori dall’area di registrazione",
 		"hideDock": "Nascondi dal Dock durante la registrazione",
 		"hideTaskbar": "Nascondi dalla barra delle applicazioni durante la registrazione",
 		"dockDescription": "Mantieni Recordly disponibile nel Dock mentre l’app è aperta.",
@@ -520,6 +568,8 @@
 		"behavior": "Comportamento dell’app"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Oscura gli altri schermi",
+		"dimmingIntensity": "Intensità dell’oscuramento",
 		"folderUnavailable": "Il percorso della cartella non è disponibile.",
 		"openFolderFailed": "Impossibile aprire questa cartella.",
 		"appearance": "Aspetto",

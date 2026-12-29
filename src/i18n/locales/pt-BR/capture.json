@@ -1,6 +1,7 @@
 {
 	"entireScreen": "Tela inteira",
 	"area": "Área",
+	"dragArea": "Arraste para selecionar uma área",
 	"selectArea": "Selecionar área",
 	"chooseAnotherSource": "Escolher outra fonte",
 	"microphoneLevel": "Nível do microfone",

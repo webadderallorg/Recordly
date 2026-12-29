@@ -155,10 +155,12 @@ export async function writeSmokeExportReport(
 			reportBytes.byteOffset,
 			reportBytes.byteOffset + reportBytes.byteLength,
 		) as ArrayBuffer;
-		await window.electronAPI.writeExportedVideoToPath(
+		const result = await window.electronAPI.writeExportedVideoToPath(
 			reportBuffer,
 			`${outputPath}.report.json`,
 		);
+		if (!result.success)
+			throw new Error(result.error || result.message || "Report write rejected");
 	} catch (error) {
 		console.error("[smoke-export] Failed to write report", error);
 	}

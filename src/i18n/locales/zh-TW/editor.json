@@ -71,7 +71,10 @@
 		"share": "分享",
 		"signInToShare": "登入以分享",
 		"sharingUnavailable": "此版本尚未提供雲端分享功能。",
-		"recordingLimit": "你已有 5 個雲端錄製。請先從「已分享」中刪除一個，再分享其他錄製。",
+		"recordingLimit": "請從「已分享」刪除錄製，直到雲端錄製數量少於 {{limit}} 個。每日上傳限制仍適用。",
+		"selfHostedRecordingLimit": "請從「已分享」刪除錄製，直到雲端錄製數量少於 {{limit}} 個。",
+		"retrySharing": "上傳受阻。現在已有可用空間，請重新分享。",
+		"noCloudRecordings": "目前的方案不支援雲端錄製。",
 		"checkStorageFailed": "無法檢查雲端儲存空間，請重試。",
 		"storageFull": "雲端儲存空間已滿。請先從「已分享」中刪除一個錄製，再分享其他錄製。",
 		"videoPreview": "已發布影片的預覽",
@@ -93,7 +96,21 @@
 		"skipForward": "向前跳轉",
 		"muteUnmute": "靜音／取消靜音",
 		"volume": "預覽音量",
-		"seek": "播放位置"
+		"seek": "播放位置",
+		"proxy": {
+			"label": "代理",
+			"source": "原始",
+			"mainSource": "主要影片",
+			"fast": "快速",
+			"quality": "代理畫質",
+			"regenerate": "重新產生代理",
+			"sourceUnavailable": "代理無法使用",
+			"cancel": "取消產生代理",
+			"original": "使用原始影片",
+			"use": "使用預覽代理",
+			"prepare": "產生預覽代理",
+			"unavailable": "預覽代理無法使用，改用原始影片。"
+		}
 	},
 	"annotations": {
 		"settings": "註解設定",

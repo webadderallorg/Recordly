@@ -128,8 +128,8 @@
 	border-radius: 0.625rem;
 	background: color-mix(in srgb, var(--foreground) 8%, transparent);
 	transition:
-		background-color 200ms,
-		outline-color 200ms;
+		background-color var(--ui-feedback),
+		outline-color var(--ui-feedback);
 }
 
 .aspect-ratio-picker__option[data-selected] .aspect-ratio-picker__shape {

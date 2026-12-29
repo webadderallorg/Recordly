@@ -61,6 +61,7 @@ const defaults = {
 	defaultBorderRadius: () => getDefaultBorderRadiusPercent(),
 	webcamPreviewSrc: () => null,
 	webcamPreviewCurrentTime: () => 0,
+	webcamPlayheadMs: () => 0,
 	webcamPreviewPlaying: () => false,
 	padding: () => DEFAULT_PADDING,
 	defaultPadding: () => DEFAULT_PADDING,

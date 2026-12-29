@@ -153,7 +153,7 @@ async function prepare(
 	);
 	await page.goto("/tests/ui/billing-usage.html");
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
-	return page.getByRole("dialog", { name: "Recordly Plus", exact: true });
+	return page.getByRole("dialog", { name: "Recordly Cloud", exact: true });
 }
 
 test("billing recovers a rejected session without showing background errors", async ({ page }) => {
@@ -338,7 +338,7 @@ test("an existing paid customer cannot start a second subscription when the port
 	const dialog = await prepare(page, "paid_no_portal");
 	const refresh = dialog.getByRole("button", { name: "Refresh plan", exact: true });
 	await expect(refresh).toBeEnabled();
-	await expect(dialog.getByText(/Your Plus plan is active/)).toBeVisible();
+	await expect(dialog.getByText(/Your Cloud plan is active/)).toBeVisible();
 	await expect(dialog.locator(".pricing-price-offer")).toHaveCount(0);
 	await expect(dialog.locator(".split-upgrade-early-bird")).toHaveCount(0);
 	await expect(

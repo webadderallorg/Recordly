@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SourceAudioTrackSettings } from "./audioTypes";
 import { useClipAudioReset } from "./useClipAudioReset";
 
+vi.mock("react", () => ({ useCallback: (callback: unknown) => callback }));
 function harness(selectedClipId: string | null, defaults: SourceAudioTrackSettings = {}) {
 	let saved = {
 		selected: { mic: { volume: 0, normalize: true } },

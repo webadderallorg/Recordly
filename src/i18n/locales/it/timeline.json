@@ -17,7 +17,11 @@
 		"addedSuggestions": "Aggiunti {{count}} suggerimenti di zoom basati sull'interazione",
 		"label": "Zoom {{index}}",
 		"addZoom": "Aggiungi zoom (Z)",
-		"suggestZooms": "Suggerisci zoom dal cursore"
+		"suggestZooms": "Suggerisci zoom dal cursore",
+		"automaticOne": "Aggiunto 1 suggerimento di zoom basato sulle interazioni",
+		"automaticMany": "Aggiunti {{count}} suggerimenti di zoom basati sulle interazioni",
+		"stopAutomatic": "Disattiva",
+		"fit": "Adatta la timeline"
 	},
 	"trim": {
 		"cannotPlace": "Impossibile posizionare il taglio qui",
@@ -46,6 +50,7 @@
 		"addAnnotation": "Premi {{binding}} per aggiungere un’annotazione",
 		"addAudio": "Fai clic sull’icona della musica per aggiungere audio"
 	},
+	"actions": "Azioni della timeline",
 	"mistakeCuts": {
 		"found": "Tagli suggeriti: {{count}}",
 		"ignore": "Ignora",

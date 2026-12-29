@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 
 const execFileAsync = promisify(execFile);
 
@@ -99,8 +100,8 @@ export async function remuxH264WebmToMp4(
 			],
 			{ maxBuffer: 10 * 1024 * 1024, timeout: REMUX_TIMEOUT_MS },
 		);
-		// link, unlike rename, fails if the MP4 already exists: never replace another recording.
-		await fs.link(tempPath, mp4Path);
+		// Never replace another recording if the MP4 already exists.
+		await linkOrCopyExclusive(tempPath, mp4Path);
 		// The MP4 has been published successfully. A cleanup failure must not hide it.
 		await fs.rm(filePath, { force: true }).catch((error) => {
 			console.warn("Retaining original WebM after successful MP4 remux:", error);

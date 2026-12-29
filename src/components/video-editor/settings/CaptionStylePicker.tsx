@@ -1,9 +1,10 @@
 import { useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useScopedT } from "@/contexts/I18nContext";
 import { getAssetPath, getRenderableAssetUrl } from "@/lib/assetPath";
 import { getSquircleCssRadius } from "@/lib/geometry/squircle";
+import { springTiming } from "@/lib/uiSpring";
 import { getCaptionFontFamily } from "../captionFonts";
 import { prepareCaptionLayout } from "../captionLayout";
 import {
@@ -18,6 +19,8 @@ import {
 import { CAPTION_WORD_HIGHLIGHT, getCaptionPadding, getCaptionScaledRadius } from "../captionStyle";
 import { type AutoCaptionStyle, DEFAULT_AUTO_CAPTION_SETTINGS } from "../types";
 import styles from "./CaptionStylePicker.module.css";
+
+const COMPACT_STYLE_COUNT = 4;
 
 const SAMPLE = [
 	{
@@ -184,9 +187,28 @@ export function CaptionStylePicker({
 	onChange: (style: AutoCaptionStyle) => void;
 }) {
 	const te = useScopedT("editing");
+	const optionsId = useId();
+	const optionsRef = useRef<HTMLDivElement>(null);
+	const startHeight = useRef<number | null>(null);
+	const [expanded, setExpanded] = useState(false);
 	const [hovered, setHovered] = useState<AutoCaptionStyle | null>(null);
 	const [focused, setFocused] = useState<AutoCaptionStyle | null>(null);
 	const [background, setBackground] = useState<string>();
+	useLayoutEffect(() => {
+		const list = optionsRef.current;
+		const from = startHeight.current;
+		startHeight.current = null;
+		if (!list) return;
+		if (!expanded) list.scrollTop = 0;
+		if (from === null) return;
+		const to = list.getBoundingClientRect().height;
+		if (from === to) return;
+		const animation = list.animate(
+			[{ height: `${from}px` }, { height: `${to}px` }],
+			springTiming,
+		);
+		return () => animation.cancel();
+	}, [expanded]);
 	useEffect(() => {
 		let active = true;
 		void getAssetPath("wallpapers/macos-hello-black.jpg")
@@ -201,15 +223,20 @@ export function CaptionStylePicker({
 			active = false;
 		};
 	}, []);
-	const selected = getCaptionPreset(value).id;
+	const selected = getCaptionPreset(value);
+	const compact = CAPTION_STYLE_OPTIONS.slice(0, COMPACT_STYLE_COUNT);
+	if (!compact.includes(selected)) compact[COMPACT_STYLE_COUNT - 1] = selected;
+	const options = expanded ? CAPTION_STYLE_OPTIONS : compact;
 	return (
 		<div className={styles.picker}>
 			<div
+				id={optionsId}
+				ref={optionsRef}
 				role="group"
 				aria-label={te("captionStyle", "Caption style")}
 				className={styles.options}
 			>
-				{CAPTION_STYLE_OPTIONS.map((preset) => {
+				{options.map((preset) => {
 					const label =
 						preset.id === "serif"
 							? te("captionStyleClassic", "Classic")
@@ -222,8 +249,8 @@ export function CaptionStylePicker({
 							type="button"
 							variant="outline"
 							aria-label={label}
-							aria-pressed={selected === preset.id}
-							data-selected={selected === preset.id}
+							aria-pressed={selected.id === preset.id}
+							data-selected={selected.id === preset.id}
 							className={styles.card}
 							onClick={() => onChange(preset.id)}
 							onMouseEnter={() => setHovered(preset.id)}
@@ -244,6 +271,29 @@ export function CaptionStylePicker({
 					);
 				})}
 			</div>
+			<Button
+				type="button"
+				variant="ghost"
+				size="sm"
+				aria-expanded={expanded}
+				aria-controls={optionsId}
+				className="mt-1 h-7 w-full text-xs text-foreground/75"
+				onPress={(event) => {
+					const pointer = ["mouse", "touch", "pen"].includes(event.pointerType);
+					// Read the visible height before any previous transition is cancelled.
+					startHeight.current =
+						pointer && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+							? (optionsRef.current?.getBoundingClientRect().height ?? null)
+							: null;
+					setHovered(null);
+					setFocused(null);
+					setExpanded((previous) => !previous);
+				}}
+			>
+				{expanded
+					? te("captionStyleShowFewer", "Show fewer styles")
+					: te("captionStyleSeeMore", "See more styles")}
+			</Button>
 		</div>
 	);
 }

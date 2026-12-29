@@ -77,7 +77,7 @@ test("caption model is available in standard settings and the bin clears caption
 	);
 	await expect(
 		page.getByRole("group", { name: "Caption style", exact: true }).getByRole("button"),
-	).toHaveCount(47);
+	).toHaveCount(4);
 	await expect(page.getByRole("switch", { name: "Advanced settings" })).not.toBeChecked();
 	await expect(
 		page.getByRole("button", { name: "Download 670 MB & generate captions", exact: true }),
@@ -132,6 +132,7 @@ test("caption model is available in standard settings and the bin clears caption
 		"aria-pressed",
 		"true",
 	);
+	await page.getByRole("button", { name: "See more styles", exact: true }).click();
 	const presets = await sidebar
 		.getByRole("group", { name: "Caption style" })
 		.getByRole("button")

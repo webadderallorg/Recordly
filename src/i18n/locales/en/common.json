@@ -39,7 +39,7 @@
 		"allowReply": "Reply to my feedback (shares email)",
 		"sentTitle": "Support request sent",
 		"sentDescription": "Your ticket has been logged for Recordly.",
-		"replyConfirmation": "I’ll reach out from {{senderEmail}}.",
+		"replyConfirmation": "Recordly support can reply to your account email.",
 		"replyUnavailable": "Your email couldn't be shared.",
 		"signInRequired": "Sign in to send feedback.",
 		"openHome": "Open Home to sign in.",

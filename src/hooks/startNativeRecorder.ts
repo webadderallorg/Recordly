@@ -105,7 +105,7 @@ export async function startNativeRecorder(
 		}
 		if (!nativeResult.success) {
 			if (useNativeWindowsCapture) {
-				if (nativeResult.windowUnavailable) {
+				if (nativeResult.windowUnavailable || nativeResult.displayChanged) {
 					void logNativeCaptureDiagnostics("start-native-screen-recording");
 					return "source-unavailable";
 				}

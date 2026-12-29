@@ -103,6 +103,30 @@ export function useTimelineZoomActions({
 		addZoomAtMs(currentTimeMs);
 	}, [videoDuration, totalMs, currentTimeMs, addZoomAtMs]);
 
+	// The prompt takes over click-to-add, so only offer it for an actionable batch.
+	// Keep playback and unrelated appearance changes out of the telemetry scan.
+	const { zoomInDurationMs, zoomOutDurationMs } = zoomPresentationOptions ?? {};
+	const hasHandler = Boolean(onZoomSuggested);
+	const emptyTrackSuggestions = useMemo(() => {
+		if (!hasHandler || !videoDuration || zoomRegions.length || cursorTelemetry.length < 2)
+			return null;
+		return buildInteractionZoomSuggestions({
+			cursorTelemetry,
+			clipRegions,
+			totalMs,
+			motion: { zoomInDurationMs, zoomOutDurationMs },
+		});
+	}, [
+		hasHandler,
+		videoDuration,
+		zoomRegions.length,
+		cursorTelemetry,
+		clipRegions,
+		totalMs,
+		zoomInDurationMs,
+		zoomOutDurationMs,
+	]);
+
 	const handleSuggestZooms = useCallback(() => {
 		if (!videoDuration || videoDuration === 0 || totalMs === 0) {
 			return;
@@ -121,15 +145,17 @@ export function useTimelineZoomActions({
 			return;
 		}
 
-		const result = buildInteractionZoomSuggestions({
-			cursorTelemetry,
-			clipRegions,
-			totalMs,
-			motion: zoomPresentationOptions,
-			reservedSpans: zoomRegions
-				.map((region) => ({ start: region.startMs, end: region.endMs }))
-				.sort((a, b) => a.start - b.start),
-		});
+		const result =
+			emptyTrackSuggestions ??
+			buildInteractionZoomSuggestions({
+				cursorTelemetry,
+				clipRegions,
+				totalMs,
+				motion: zoomPresentationOptions,
+				reservedSpans: zoomRegions
+					.map((region) => ({ start: region.startMs, end: region.endMs }))
+					.sort((a, b) => a.start - b.start),
+			});
 
 		if (result.status === "no-telemetry") {
 			timelineNotifications.info(
@@ -169,6 +195,7 @@ export function useTimelineZoomActions({
 		cursorTelemetry,
 		clipRegions,
 		zoomPresentationOptions,
+		emptyTrackSuggestions,
 		zoomRegions,
 	]);
 
@@ -178,5 +205,8 @@ export function useTimelineZoomActions({
 		addZoomAtMs,
 		handleAddZoom,
 		handleSuggestZooms,
+		onApplyAutoZooms: emptyTrackSuggestions?.suggestions.length
+			? handleSuggestZooms
+			: undefined,
 	};
 }

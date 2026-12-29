@@ -22,6 +22,36 @@ describe("exportTuning", () => {
 		expect(getWebCodecsEncodeQueueLimit(12, "balanced")).toBe(72);
 	});
 
+	it.each([
+		[3840, 2160],
+		[2160, 3840],
+		[5120, 2880],
+	])("bounds queues for %ix%i even at low frame rates", (width, height) => {
+		const options = {
+			width,
+			height,
+			frameRate: 24,
+			hardwareConcurrency: 16,
+			encodeBackend: "webcodecs" as const,
+		};
+		expect(getExportBackpressureProfile(options)).toMatchObject({
+			name: "webcodecs-uhd",
+			maxEncodeQueue: 6,
+			maxDecodeQueue: 4,
+			maxPendingFrames: 4,
+		});
+		expect(
+			getExportBackpressureProfile({ ...options, encodingMode: "quality" }).maxEncodeQueue,
+		).toBe(16);
+		expect(getExportBackpressureProfile({ ...options, encodeBackend: "ffmpeg" })).toMatchObject(
+			{
+				name: "breeze-uhd",
+				maxEncodeQueue: 16,
+				maxInFlightNativeWrites: 2,
+			},
+		);
+	});
+
 	it("widens keyframe spacing for faster modes", () => {
 		expect(getWebCodecsKeyFrameInterval(60, "fast")).toBe(240);
 		expect(getWebCodecsKeyFrameInterval(60, "balanced")).toBe(180);
@@ -76,8 +106,8 @@ describe("exportTuning", () => {
 		expect(breezeLowCoreProfile.maxPendingFrames).toBe(16);
 		expect(breezeLowCoreProfile.maxInFlightNativeWrites).toBe(2);
 
-		expect(breezeHeavyProfile.name).toBe("breeze-conservative");
-		expect(breezeHeavyProfile.maxDecodeQueue).toBe(8);
-		expect(breezeHeavyProfile.maxPendingFrames).toBe(16);
+		expect(breezeHeavyProfile.name).toBe("breeze-uhd");
+		expect(breezeHeavyProfile.maxDecodeQueue).toBe(4);
+		expect(breezeHeavyProfile.maxPendingFrames).toBe(4);
 	});
 });

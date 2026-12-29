@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { Dashboard } from "../dashboard/Dashboard";
+import type { DashboardProps } from "../dashboard/types";
 import type { ProjectLibraryEntry } from "../ProjectBrowserDialog";
 
 export type UnsavedChangesDecision = "cancel" | "discard" | "save";
@@ -62,7 +63,7 @@ interface EditorDialogsProps {
 	editorTitle?: string;
 	headerLeftControlsPaddingClass?: string;
 	handleImportMediaOrProject: () => Promise<void>;
-	handleOpenProjectFromLibrary: (projectPath: string) => Promise<unknown>;
+	handleOpenProjectFromLibrary: DashboardProps["onOpenProject"];
 	nativeCaptureUnavailableModalOpen: boolean;
 	setNativeCaptureUnavailableModalOpen: Dispatch<SetStateAction<boolean>>;
 }

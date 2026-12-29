@@ -1,4 +1,4 @@
-import { type RefObject, useEffect } from "react";
+import { type RefObject, useEffect, useState } from "react";
 import { useOptionalBilling } from "@/components/billing/BillingProvider";
 import type { useI18n } from "@/contexts/I18nContext";
 import {
@@ -7,11 +7,14 @@ import {
 } from "@/lib/exporter/exportSizeEstimate";
 import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import { getShareResolution } from "../cloud/shareResolution";
+import { type AgentExportCommand, createAgentExports } from "../hooks/agentExport";
+import { type AgentPreviewCommand, renderAgentPreview } from "../hooks/agentPreview";
 import type { getSmokeExportConfig } from "../smokeExportConfig";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { CursorTelemetryPoint, SpeedRegion, ZoomRegion } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
+import { runAgentAudioExport } from "./runAgentAudioExport";
 import { useExportDialogActions } from "./useExportDialogActions";
 import type { useExportDimensions } from "./useExportDimensions";
 import { useExportRunner } from "./useExportRunner";
@@ -128,5 +131,16 @@ export function useEditorExportController(input: Input) {
 		settings: input.settings,
 		durationSeconds,
 	});
-	return { dialogActions, status };
+	const [jobs] = useState(createAgentExports);
+	const agentExport = (request: AgentExportCommand) =>
+		jobs(request, {
+			session: input.session,
+			run: runner.handleExport,
+			runAudio: (request) => runAgentAudioExport(request, input),
+			cancel: dialogActions.handleCancelExport,
+			canvas: input.dimensions.canvasDimensions,
+		});
+	const agentPreview = (request: AgentPreviewCommand, stillCurrent: () => boolean) =>
+		renderAgentPreview(input, request, stillCurrent);
+	return { dialogActions, status, handleExport: runner.handleExport, agentExport, agentPreview };
 }

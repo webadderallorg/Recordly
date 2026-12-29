@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Vorschau-Proxy-Diagnose",
+		"notRun": "Noch kein Proxy vorbereitet",
+		"original": "Originalvideo wird verwendet",
+		"preparing": "Vorschau wird vorbereitet",
+		"canceled": "Vorbereitung abgebrochen"
+	},
 	"zoom": {
 		"level": "Zoomstufe",
 		"selectRegion": "Zoombereich zum Anpassen auswählen",
@@ -117,6 +124,7 @@
 				"picker": "Maustaste zum Bearbeiten"
 			},
 			"size": "Effektgröße",
+			"distortion": "Verzerrung",
 			"opacity": "Effektdeckkraft",
 			"duration": "Effektdauer",
 			"none": {
@@ -125,7 +133,11 @@
 			},
 			"ripple": {
 				"label": "Wellen",
-				"description": "Ein gefüllter Kreis breitet sich vom Klickpunkt aus und verblasst sanft."
+				"description": "Ein Punkt öffnet sich zu einem Ring, der dünner wird und verblasst."
+			},
+			"water-ripple": {
+				"label": "Wasserwelle",
+				"description": "Bei jedem Klick breitet sich eine Welle aus, die das Bild kurz verzerrt."
 			},
 			"spotlight": {
 				"label": "Scheinwerfer",
@@ -138,6 +150,10 @@
 			"echo": {
 				"label": "Echo",
 				"description": "Zwei weiche Ringe breiten sich mit einem klaren Impuls nach außen aus."
+			},
+			"ink": {
+				"label": "Tinte",
+				"description": "Ein Tintenklecks zerspritzt in kleine Tropfen."
 			}
 		},
 		"cursorMotionBlur": "Cursor-Bewegungsunschärfe",
@@ -166,6 +182,8 @@
 		"webcamHeight": "Webcam-Höhe",
 		"webcamCrop": "Webcam zuschneiden",
 		"webcamReactToZoom": "Webcam reagiert auf Zoom",
+		"webcamEndHere": "Webcam hier beenden",
+		"webcamRestore": "Webcam-Ende zurücksetzen",
 		"webcamMirror": "Webcam spiegeln",
 		"webcamRoundness": "Webcam-Rundung",
 		"webcamShadow": "Webcam-Schatten",
@@ -277,7 +295,9 @@
 			"end": "Ende",
 			"split": "Teilen",
 			"merge": "Zusammenführen",
-			"delete": "Löschen"
+			"delete": "Löschen",
+			"splitNeedsWords": "Zum Teilen sind in jeder Sprache mindestens zwei Wörter erforderlich.",
+			"mergeNeedsTracks": "Zum Zusammenführen müssen beide Untertitel dieselben Sprachspuren und dieselbe aktive Sprache haben."
 		},
 		"generation": "Erstellung",
 		"useCustomModel": "Eigenes Modell verwenden",
@@ -324,6 +344,31 @@
 		"wallpaperImportError": "Hintergrundbild konnte nicht hinzugefügt werden",
 		"unsupportedWallpaper": "Dieser Hintergrund konnte nicht geöffnet werden. Versuche JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF oder ein unterstütztes Video wie MP4 oder WebM.",
 		"video": "Video",
+		"web": "Web",
+		"savedWallpapers": "Gespeichert",
+		"showMore": "Mehr Hintergründe anzeigen",
+		"showFewer": "Weniger Hintergründe anzeigen",
+		"favoriteWallpaper": "{{name}} zu Favoriten hinzufügen",
+		"savedWallpapersEmpty": "Markiere einen Hintergrund als Favorit, um ihn hier wiederzufinden.",
+		"wallpaperSignIn": "Anmelden, um Hintergründe zu suchen",
+		"wallpaperBetaNotice": "Diese Funktion ist in der Beta-Phase. Ein unterbrechungsfreier Zugriff ist nicht garantiert.",
+		"wallpaperSearchQuery": "Unsplash durchsuchen",
+		"wallpaperSuggestions": "Suchvorschläge",
+		"wallpaperSearchAction": "Suchen",
+		"wallpaperSearchUnconfigured": "Unsplash ist in dieser Version nicht konfiguriert.",
+		"wallpaperSearching": "Unsplash wird durchsucht…",
+		"wallpaperSearchFailed": "Die Hintergrundsuche ist vorübergehend nicht verfügbar. Versuche es erneut.",
+		"wallpaperSearchRateLimited": "Aufgrund der hohen Nachfrage haben wir das Nutzungslimit dieses Dienstes erreicht. Wir arbeiten an einer Vereinbarung mit Unsplash, um das zu beheben. Das ist nur ein vorübergehendes Problem!",
+		"wallpaperSearchThrottled": "Du suchst sehr schnell. Warte eine Minute und versuche es dann erneut.",
+		"wallpaperSearchEmpty": "Keine passenden Hintergründe. Suche nach einem anderen Begriff.",
+		"wallpaperResults": "Gefundene Hintergründe",
+		"wallpaperApplyFailed": "Dieser Hintergrund konnte nicht angewendet werden",
+		"unsplashPhotoCredit": "Foto von {{photographer}} auf {{source}}",
+		"wallpaperLinkFailed": "Der Quellenlink konnte nicht geöffnet werden",
+		"wallpaperSource": "Quelle",
+		"copyWallpaperCredit": "Namensnennung kopieren",
+		"wallpaperCreditCopied": "Namensnennung kopiert",
+		"wallpaperCreditFailed": "Namensnennung konnte nicht kopiert werden",
 		"addWallpaper": "Hintergrund hinzufügen",
 		"addVideoWallpaper": "Videohintergrund hinzufügen",
 		"customWallpaper": "Eigener Hintergrund",
@@ -382,7 +427,8 @@
 			"fast": "Schnell",
 			"balanced": "Ausgewogen",
 			"quality": "Qualität"
-		}
+		},
+		"nativeMetal": "Nativen Metal-Export verwenden (Beta)"
 	},
 	"audio": {
 		"title": "Audio",
@@ -414,6 +460,7 @@
 		"saveFailed": "Update-Kanal konnte nicht geändert werden."
 	},
 	"categories": {
+		"agents": "Agenten",
 		"general": "Allgemein",
 		"shortcuts": "Tastenkürzel",
 		"account": "Konto",
@@ -482,7 +529,7 @@
 		"menu": "Kontomenü",
 		"manage": "Konto verwalten",
 		"settingsLabel": "Kontoeinstellungen",
-		"plusPlan": "Plus-Tarif",
+		"plusPlan": "Cloud-Tarif",
 		"yourAccount": "Dein Konto",
 		"loggingOut": "Abmeldung läuft…",
 		"logOut": "Abmelden",
@@ -509,6 +556,7 @@
 		"launchDescription": "Recordly automatisch öffnen, wenn du dich am Computer anmeldest.",
 		"showDock": "Recordly im Dock anzeigen",
 		"showTaskbar": "Recordly in der Taskleiste anzeigen",
+		"dimOutsideRecording": "Bildschirm außerhalb des Aufnahmebereichs abdunkeln",
 		"hideDock": "Während der Aufnahme im Dock ausblenden",
 		"hideTaskbar": "Während der Aufnahme in der Taskleiste ausblenden",
 		"dockDescription": "Recordly im Dock verfügbar halten, solange die App geöffnet ist.",
@@ -520,6 +568,8 @@
 		"behavior": "App-Verhalten"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Andere Bildschirme abdunkeln",
+		"dimmingIntensity": "Stärke der Abdunklung",
 		"folderUnavailable": "Der Ordnerpfad ist nicht verfügbar.",
 		"openFolderFailed": "Dieser Ordner konnte nicht geöffnet werden.",
 		"appearance": "Erscheinungsbild",

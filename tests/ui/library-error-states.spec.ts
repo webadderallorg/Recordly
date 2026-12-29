@@ -19,11 +19,13 @@ test("project empty states distinguish first use, folder and combined filters", 
 	await home.getByRole("button", { name: "New folder", exact: true }).click();
 	await home.getByRole("button", { name: "Untitled folder", exact: true }).click();
 	await expect(home.getByRole("heading", { name: "This folder is empty" })).toBeVisible();
+	await home.getByRole("button", { name: "Library options", exact: true }).click();
 	await home.getByRole("button", { name: "Last 7 days", exact: true }).click();
 	await home.getByRole("textbox", { name: "Search projects" }).fill("missing");
 	await expect(home.getByRole("heading", { name: "No matching projects" })).toBeVisible();
 	await home.getByRole("button", { name: "Clear filters", exact: true }).click();
 	await expect(home.getByRole("textbox", { name: "Search projects" })).toHaveValue("");
+	await home.getByRole("button", { name: "Library options", exact: true }).click();
 	await expect(home.getByRole("button", { name: "All", exact: true })).toHaveAttribute(
 		"aria-pressed",
 		"true",
@@ -86,7 +88,9 @@ test("shared list failures have retry without first-use success messaging", asyn
 	await home.getByRole("button", { name: "Retry loading recordings", exact: true }).click();
 	await expect(library.getByRole("alert")).toHaveCount(0);
 	await expect(home.getByRole("heading", { name: "No shared recordings yet" })).toBeVisible();
+	await home.getByRole("button", { name: "Library options", exact: true }).click();
 	await home.getByRole("button", { name: "Last 7 days", exact: true }).click();
+	await home.getByRole("button", { name: "Search projects", exact: true }).click();
 	await home.getByRole("textbox", { name: "Search projects" }).fill("missing");
 	await expect(
 		home.getByRole("heading", { name: "No matching shared recordings" }),

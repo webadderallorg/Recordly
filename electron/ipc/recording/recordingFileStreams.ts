@@ -2,12 +2,16 @@
 import { randomUUID } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
 import fs from "node:fs/promises";
+import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
+import type { CursorTelemetryPoint } from "../types";
+import { isWebcamCompanionRecordingPath } from "./storagePath";
 
 export const MAX_RECORDING_CHUNK_BYTES = 8 * 1024 * 1024;
 const MAX_PENDING_BYTES = 32 * 1024 * 1024;
 const MAX_OWNER_STREAMS = 4;
 
 type RecordingFileStream = {
+	cursor?: { samples: CursorTelemetryPoint[]; seal: () => void };
 	pendingBytes: number;
 	path: string;
 	ownerId: number;
@@ -18,6 +22,7 @@ type RecordingFileStream = {
 };
 
 export type ClosedRecordingFileStream = {
+	cursorSamples?: CursorTelemetryPoint[];
 	path: string;
 	bytesWritten: number;
 };
@@ -144,6 +149,22 @@ export class RecordingFileStreams {
 		}
 	}
 
+	bindCursor(streamId: string, ownerId: number, snapshot: () => CursorTelemetryPoint[]) {
+		const stream = this.getOwnedStream(streamId, ownerId);
+		if (stream.cursor || isWebcamCompanionRecordingPath(stream.path))
+			throw new Error("Invalid screen stream");
+		let collect: (() => CursorTelemetryPoint[]) | undefined = snapshot;
+		const cursor = {
+			samples: [] as CursorTelemetryPoint[],
+			seal: () => {
+				if (!collect) return;
+				cursor.samples = collect();
+				collect = undefined;
+			},
+		};
+		stream.cursor = cursor;
+		return cursor.seal;
+	}
 	append(streamId: string, ownerId: number, data: Uint8Array): Promise<void> {
 		const stream = this.getOwnedStream(streamId, ownerId);
 		if (!(data instanceof Uint8Array) || data.byteLength > MAX_RECORDING_CHUNK_BYTES) {
@@ -201,6 +222,7 @@ export class RecordingFileStreams {
 	): Promise<ClosedRecordingFileStream> {
 		const stream = this.getOwnedStream(streamId, ownerId);
 		this.streams.delete(streamId);
+		stream.cursor?.seal();
 		try {
 			await this.closeHandle(stream);
 		} catch (error) {
@@ -214,7 +236,7 @@ export class RecordingFileStreams {
 		let finalPath = stream.path;
 		if (targetPath && targetPath !== stream.path) {
 			try {
-				await fs.link(stream.path, targetPath);
+				await linkOrCopyExclusive(stream.path, targetPath);
 				await fs.unlink(stream.path);
 			} catch (error) {
 				throw new RecordingFileCloseError(String(error), stream.path);
@@ -222,7 +244,11 @@ export class RecordingFileStreams {
 			finalPath = targetPath;
 		}
 
-		return { path: finalPath, bytesWritten: stream.bytesWritten };
+		return {
+			path: finalPath,
+			bytesWritten: stream.bytesWritten,
+			...(stream.cursor ? { cursorSamples: stream.cursor.samples } : {}),
+		};
 	}
 
 	/** Closes the file and deletes it, for a recording the user cancelled. */
@@ -240,7 +266,10 @@ export class RecordingFileStreams {
 			([, stream]) => stream.ownerId === ownerId,
 		);
 		// Remove all synchronously, before a new page can append or close any old stream.
-		for (const [streamId] of owned) this.streams.delete(streamId);
+		for (const [streamId, stream] of owned) {
+			this.streams.delete(streamId);
+			stream.cursor?.seal();
+		}
 		const closed: ClosedRecordingFileStream[] = [];
 		for (const [, stream] of owned) {
 			try {
@@ -249,7 +278,11 @@ export class RecordingFileStreams {
 				// Keep closing the others; this file keeps whatever reached the disk.
 				console.error(`Failed to close recording file ${stream.path}:`, error);
 			}
-			closed.push({ path: stream.path, bytesWritten: stream.bytesWritten });
+			closed.push({
+				path: stream.path,
+				bytesWritten: stream.bytesWritten,
+				...(stream.cursor ? { cursorSamples: stream.cursor.samples } : {}),
+			});
 		}
 		return closed;
 	}

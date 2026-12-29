@@ -17,7 +17,11 @@
 		"addedSuggestions": "操作に基づくズーム候補を {{count}} 件追加しました",
 		"label": "ズーム {{index}}",
 		"addZoom": "ズームを追加 (Z)",
-		"suggestZooms": "カーソルの動きからズームを提案"
+		"suggestZooms": "カーソルの動きからズームを提案",
+		"automaticOne": "操作に基づくズーム候補を1件追加しました",
+		"automaticMany": "操作に基づくズーム候補を{{count}}件追加しました",
+		"stopAutomatic": "オフにする",
+		"fit": "タイムライン全体を表示"
 	},
 	"trim": {
 		"cannotPlace": "ここにトリミングを配置できません",
@@ -46,6 +50,7 @@
 		"addAnnotation": "{{binding}} キーで注釈を追加",
 		"addAudio": "音楽アイコンをクリックして音声を追加"
 	},
+	"actions": "タイムラインの操作",
 	"mistakeCuts": {
 		"found": "カット候補: {{count}}",
 		"ignore": "無視",

@@ -8,12 +8,17 @@ import {
 	rippleRegionAnchors,
 	rippleRegions,
 } from "../clipSequence";
-import { changeClipSpan } from "../clipSpanChange";
+import { changeClipSpan, changeClipSpeed, hasSourceFootage } from "../clipSpanChange";
 import { planClipSplit } from "../clipSplit";
 import { clampRegionsToEnd, planMistakeCuts, type SourceRange } from "../mistakeCuts";
 import type { ClipSequenceSpan } from "../timeline/core/timelineTypes";
-import type { ClipRegion, EditorEffectSection, ZoomRegion } from "../types";
-import { type AnnotationRegion, type AudioRegion, getClipSourceStartMs } from "../types";
+import type {
+	AnnotationRegion,
+	AudioRegion,
+	ClipRegion,
+	EditorEffectSection,
+	ZoomRegion,
+} from "../types";
 import { supportsPreviewPlaybackRate } from "../videoPlayback/playbackRate";
 
 type Translator = (
@@ -108,7 +113,7 @@ export function useClipRegionCommands({
 				splitMs,
 				createId: () => `clip-${nextClipIdRef.current++}`,
 			});
-			if (!plan) return;
+			if (!plan) return false;
 			// Zooms use timeline time, including when the clip plays at another speed.
 			// Allocate IDs outside the state updater so Strict Mode cannot consume them twice.
 			const splitAtMs = plan.left.endMs;
@@ -140,6 +145,7 @@ export function useClipRegionCommands({
 				return next;
 			});
 			handleSelectClip(plan.left.id);
+			return true;
 		},
 		[
 			clipRegions,
@@ -159,18 +165,15 @@ export function useClipRegionCommands({
 			const newStart = Math.round(span.start);
 			const newEnd = Math.round(span.end);
 
-			if (!oldClip) return;
+			if (!oldClip) return false;
 			if (span.sequenceIndex !== undefined) {
 				applySequence(reorderClipSequence(clipRegions, id, span.sequenceIndex));
-				return;
+				return true;
 			}
-			applySequence(
-				clipRegions.map((clip) =>
-					clip.id === id
-						? changeClipSpan(clip, newStart, newEnd, sourceDurationMs)
-						: clip,
-				),
-			);
+			const resized = changeClipSpan(oldClip, newStart, newEnd, sourceDurationMs);
+			if (!hasSourceFootage(resized)) return false;
+			applySequence(clipRegions.map((clip) => (clip === oldClip ? resized : clip)));
+			return true;
 		},
 		[clipRegions, applySequence, sourceDurationMs],
 	);
@@ -190,21 +193,7 @@ export function useClipRegionCommands({
 
 			applySequence(
 				clipRegions.map((clip) =>
-					clip.id === selectedClipId
-						? {
-								...clip,
-								sourceStartMs: getClipSourceStartMs(clip),
-								speed,
-								endMs:
-									clip.startMs +
-									Math.max(
-										1,
-										Math.round(
-											((clip.endMs - clip.startMs) * clip.speed) / speed,
-										),
-									),
-							}
-						: clip,
+					clip.id === selectedClipId ? changeClipSpeed(clip, speed) : clip,
 				),
 			);
 		},

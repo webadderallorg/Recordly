@@ -4,7 +4,7 @@ import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { useI18n } from "@/contexts/I18nContext";
 import { useBilling } from "./BillingProvider";
 import { formatCloudBytes } from "./formatBillingValues";
-import { UpgradeButton } from "./UpgradeButton";
+import { showUpgradePromotion, UpgradeButton } from "./UpgradeButton";
 import "./Billing.css";
 
 export function CloudUsageCard({
@@ -20,6 +20,7 @@ export function CloudUsageCard({
 }) {
 	const { t, locale } = useI18n();
 	const { user, status, fallbackUsage, usagePreview, loading, error, refresh } = useBilling();
+	const showUpgradeAction = showUpgrade && showUpgradePromotion();
 	const usage = status?.usage ?? (fallbackUsage ? null : usagePreview?.usage);
 	const plus = (status?.billing.plan ?? usagePreview?.plan) === "pro";
 	const unlimited = plus && usage?.storageLimitBytes === null;
@@ -32,6 +33,7 @@ export function CloudUsageCard({
 			? undefined
 			: Math.max(0, usage.recordingLimit - usage.recordings);
 	const recordingCount = t("billing.recordingCount", "{{number}} cloud recordings", {
+		count: recordings ?? 0,
 		number: new Intl.NumberFormat(locale).format(recordings ?? 0),
 	});
 	if (lowStorageOnly && (unlimited || (plus && storageLimit - usedBytes > 5_000_000_000)))
@@ -123,9 +125,9 @@ export function CloudUsageCard({
 					</>
 				)}
 			</Card.Content>
-			{(showUpgrade || (!user && onSignIn)) && (
+			{(showUpgradeAction || (!user && onSignIn)) && (
 				<Card.Footer>
-					{showUpgrade && (
+					{showUpgradeAction && (
 						<UpgradeButton
 							label={t("billing.upgradeShort", "Upgrade")}
 							className="w-full"

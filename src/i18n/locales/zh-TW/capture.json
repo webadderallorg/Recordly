@@ -1,6 +1,7 @@
 {
 	"entireScreen": "整個螢幕",
 	"area": "區域",
+	"dragArea": "拖曳以選取錄製區域",
 	"selectArea": "選取區域",
 	"chooseAnotherSource": "選擇其他來源",
 	"microphoneLevel": "麥克風音量",
