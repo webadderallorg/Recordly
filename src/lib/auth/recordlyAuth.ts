@@ -74,6 +74,7 @@ function createAuthStorage(storageKey: string, legacyKey?: string) {
 		}
 	};
 	const legacyKeys = (local: Storage | undefined, browserOnly: boolean) => {
+		const metadata: string[] = [];
 		const owned = new Set(
 			prefixes.flatMap((prefix) => [prefix, `${prefix}-code-verifier`, `${prefix}-user`]),
 		);
@@ -85,7 +86,7 @@ function createAuthStorage(storageKey: string, legacyKey?: string) {
 				if (browserOnly && legacyKey && key?.startsWith(legacyKey)) {
 					const suffix = key.slice(legacyKey.length);
 					if (suffix === "-completed-callback" || isSignupConsentStorageSuffix(suffix))
-						owned.add(key);
+						metadata.push(key);
 				}
 				if (
 					key &&
@@ -102,7 +103,7 @@ function createAuthStorage(storageKey: string, legacyKey?: string) {
 		} catch {
 			/* Blocked browser storage must not prevent memory-only/native auth. */
 		}
-		return owned;
+		return { owned, metadata };
 	};
 	const removeLegacyCopies = (local: Storage | undefined, owned: Set<string>) => {
 		for (const key of owned) {
@@ -121,20 +122,31 @@ function createAuthStorage(storageKey: string, legacyKey?: string) {
 			memoryOnly = Boolean(bridge);
 			const local = browserStorage();
 			const browserOnly = !bridge && !oauthFlowIdRedirectsEnabled;
-			const owned = legacyKeys(local, browserOnly);
+			const { owned, metadata } = legacyKeys(local, browserOnly);
 			if (browserOnly && legacyKey && local) {
 				// Browser previews have no encrypted store. Copy before removing legacy
 				// values so a storage quota failure leaves the original session intact.
 				const hasSession = local.getItem(storageKey) !== null;
-				for (const key of owned) {
-					if (!key.startsWith(legacyKey)) continue;
+				const migrate = (key: string) => {
 					const value = local.getItem(key);
-					if (value === null) continue;
+					if (value === null) return;
 					const suffix = key.slice(legacyKey.length);
 					const target = storageKey + suffix;
 					if ((!hasSession || suffix !== "-user") && local.getItem(target) === null)
 						local.setItem(target, value);
 					local.removeItem(key);
+				};
+				for (const key of owned) {
+					if (key.startsWith(legacyKey)) migrate(key);
+				}
+				// Give credentials priority when space is limited. Optional metadata
+				// can retry on the next launch without blocking a working session.
+				for (const key of metadata) {
+					try {
+						migrate(key);
+					} catch {
+						// A failed copy leaves the alias intact.
+					}
 				}
 			}
 			if (

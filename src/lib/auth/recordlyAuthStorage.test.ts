@@ -144,6 +144,33 @@ it("keeps the matching notice, account receipt and callback marker across a brow
 });
 
 it.each([
+	`-signup-consent-${"a".repeat(43)}`,
+	"-signup-consent-retry:account-a",
+	"-completed-callback",
+])("keeps a saved session and pending flow available when copying %s exceeds quota", async (suffix) => {
+	vi.stubEnv("VITE_SUPABASE_URL", "https://recordly.supabase.co");
+	const auth = await storage();
+	const alias = "sb-recordly-auth-token";
+	const key = captured.storageKey;
+	const flow = "-flow-0123456789abcdef-code-verifier";
+	values.set(key, "current");
+	values.set(alias + suffix, "metadata");
+	values.set(alias + flow, "pending");
+	const write = vi.spyOn(local, "setItem").mockImplementation((name, value) => {
+		if (name === key + suffix) throw new DOMException("Storage full", "QuotaExceededError");
+		values.set(name, value);
+	});
+	expect(await auth.getItem(key)).toBe("current");
+	expect(await auth.getItem(key + flow)).toBe("pending");
+	expect(await auth.getItem(key)).toBe("current");
+	expect(values.get(alias + suffix)).toBe("metadata");
+	write.mockRestore();
+	vi.resetModules();
+	expect(await (await storage()).getItem(key + suffix)).toBe("metadata");
+	expect(values.has(alias + suffix)).toBe(false);
+});
+
+it.each([
 	"getItem",
 	"setItem",
 ] as const)("retries browser migration after a blocked %s", async (method) => {

@@ -58,6 +58,7 @@ export function useRecorderControls(
 		| "recordingStartGeneration"
 		| "nativeScreenRecording"
 		| "pendingNativeCleanupPath"
+		| "pendingNativeDiscardGeneration"
 		| "recording"
 		| "paused"
 		| "webcamRecorder"
@@ -96,6 +97,7 @@ export function useRecorderControls(
 		recordingStartGeneration,
 		nativeScreenRecording,
 		pendingNativeCleanupPath,
+		pendingNativeDiscardGeneration,
 		recording,
 		paused,
 		webcamRecorder,
@@ -173,19 +175,19 @@ export function useRecorderControls(
 		},
 		[recordingActive, recordingStartGeneration, nativeScreenRecording],
 	);
-	const cancelledStartGeneration = useRef<number | null>(null);
 	const cancelRecordingStart = useCallback(async () => {
 		if (recordingActive.current) return false;
 		const pending = pendingStart.current;
 		if (pending) {
-			recordingStartGeneration.current += 1;
-			cancelledStartGeneration.current = recordingStartGeneration.current;
+			// A countdown cancellation may already be discarding this startup.
+			if (pendingNativeDiscardGeneration.current !== recordingStartGeneration.current)
+				recordingStartGeneration.current += 1;
 			await window.electronAPI.cancelCountdown();
 			// Wait for native warm-up, webcam and microphone cleanup before picking again.
 			await pending;
 		} else if (
 			nativeScreenRecording.current
-				? cancelledStartGeneration.current === recordingStartGeneration.current
+				? pendingNativeDiscardGeneration.current === recordingStartGeneration.current
 				: pendingNativeCleanupPath.current
 		) {
 			// A retained file can outlive a failed start. Only stop the cancelled take itself.
@@ -208,6 +210,7 @@ export function useRecorderControls(
 		recordingStartGeneration,
 		nativeScreenRecording,
 		pendingNativeCleanupPath,
+		pendingNativeDiscardGeneration,
 	]);
 
 	const pauseRecording = useCallback(() => {

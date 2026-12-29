@@ -12,6 +12,8 @@ export function useRecorderStartup(context: RecorderContext) {
 		startInFlight,
 		recordingActive,
 		browserFinalizing,
+		nativeScreenRecording,
+		pendingNativeDiscardGeneration,
 		recordingStartGeneration,
 		hasPromptedForReselect,
 		pendingStart,
@@ -28,6 +30,19 @@ export function useRecorderStartup(context: RecorderContext) {
 	} = context;
 	const startRecording = async () => {
 		if (startInFlight.current || recordingActive.current || browserFinalizing.current) {
+			return;
+		}
+		// Do not advance past a failed native discard while the HUD can still retry it.
+		if (
+			nativeScreenRecording.current &&
+			pendingNativeDiscardGeneration.current === recordingStartGeneration.current
+		) {
+			toast.error(
+				translate(
+					"notifications.discardIncomplete",
+					"The recording could not be fully discarded. Try again before starting another take.",
+				),
+			);
 			return;
 		}
 		const operation = beginAppOperation("recording.start");

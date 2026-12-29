@@ -427,7 +427,10 @@ export function updateRecentProjectPaths(
 ) {
 	return withRecentHistory(async () => {
 		const paths = await readLibraryCandidates();
-		await writeRecentProjectPaths(await update(paths));
+		// A rename may resolve aliases on an offline volume. Bound only the lookup:
+		// a late result must never start a write after the queue has moved on.
+		const updated = await boundedLibraryRead(Promise.resolve(update(paths)));
+		await writeRecentProjectPaths(updated);
 	});
 }
 

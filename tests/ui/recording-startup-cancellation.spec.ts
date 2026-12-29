@@ -105,6 +105,43 @@ test("Hide HUD retries a failed startup discard before leaving the launcher", as
 	await expect(html).toHaveAttribute("data-hidden-after-delete", "/pending.mp4");
 });
 
+test("Hide HUD retries a failed stop after the countdown window cancels", async ({ page }) => {
+	await installDesktopBridge(page);
+	await installDesktopBridgeOverrides(page, () => {
+		const api = window.electronAPI;
+		const data = () => document.documentElement.dataset;
+		api.getCountdownDelay = async () => ({ success: true, delay: 3 });
+		api.startNativeScreenRecording = async () => ({ success: true });
+		api.pauseNativeScreenRecording = async () => ({ success: true });
+		// The countdown window cancels independently of the launcher's Hide action.
+		api.startCountdown = async () => ({ success: false, cancelled: true });
+		api.stopNativeScreenRecording = async () => {
+			if (!data().released) {
+				data().stopFailed = "true";
+				return { success: false, error: "Capture is busy" };
+			}
+			return { success: true, path: "/cancelled.mp4" };
+		};
+		api.releaseRecordingStartup = () => {
+			data().released = "true";
+		};
+		api.deleteRecordingFile = async (path) => {
+			data().deleted = path;
+			return { success: true };
+		};
+		api.hudOverlayHide = () => {
+			data().hiddenAfterDelete = data().deleted ?? "too soon";
+		};
+	});
+	await openHud(page);
+	const html = page.locator("html");
+	await page.getByRole("button", { name: "Record", exact: true }).click();
+	await expect(html).toHaveAttribute("data-stop-failed", "true");
+	await expect(html).toHaveAttribute("data-released", "true");
+	await page.getByRole("button", { name: "Hide HUD" }).click();
+	await expect(html).toHaveAttribute("data-hidden-after-delete", "/cancelled.mp4");
+});
+
 for (const resource of ["microphone", "cursor"] as const) {
 	test(`changing source during startup releases the ${resource} before picking`, async ({
 		page,

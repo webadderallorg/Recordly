@@ -221,6 +221,40 @@ describe("local media path policy", () => {
 		}
 	});
 
+	it("releases history after a stalled rename lookup and discards its late result", async () => {
+		const manager = await import("./manager");
+		const external = path.join(tempRoot, "External.recordly");
+		const local = path.join(tempRoot, "Local.recordly");
+		await manager.rememberRecentProject(external);
+		const started = Promise.withResolvers<void>();
+		const lookup = Promise.withResolvers<string[]>();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			const rename = manager.updateRecentProjectPaths(() => {
+				started.resolve();
+				return lookup.promise;
+			});
+			const timeout = expect(rename).rejects.toThrow("timed out");
+			await started.promise;
+			const registration = manager.rememberRecentProject(local);
+			await vi.advanceTimersByTimeAsync(5000);
+			await timeout;
+			await registration;
+			expect(await manager.loadRecentProjectPaths()).toEqual([local, external]);
+
+			const writes = vi.spyOn(fs, "writeFile");
+			try {
+				lookup.resolve([]);
+				expect(await manager.loadRecentProjectPaths()).toEqual([local, external]);
+				expect(writes).not.toHaveBeenCalled();
+			} finally {
+				writes.mockRestore();
+			}
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("returns healthy projects without pruning history when a remembered volume stops responding", async () => {
 		const manager = await import("./manager");
 		const projects = await manager.getProjectsDir();
