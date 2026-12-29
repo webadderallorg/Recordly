@@ -187,6 +187,16 @@ it("keeps a trailing mistake marker without pulling the cursor toward the center
 	]);
 });
 
+it("keeps the last mistake marker but excludes pointer samples at the cut", async () => {
+	const marker = { cx: 0.5, cy: 0.5, timeMs: 1000, interactionType: "mistake-marker" };
+	await fs.writeFile(
+		`${mocks.current}.cursor.json`,
+		JSON.stringify([{ cx: 0.25, cy: 0.75, timeMs: 1000 }, marker, { ...marker, timeMs: 1001 }]),
+	);
+	const result = await importRecording(mocks.current, mocks.recording);
+	expect(await importedCursor(result.path)).toEqual([marker]);
+});
+
 it("does not synthesize a pointer for manual zoom markers alone", async () => {
 	const marker = { cx: 0.25, cy: 0.75, timeMs: 50, interactionType: "manual-zoom" };
 	await fs.writeFile(`${mocks.current}.cursor.json`, JSON.stringify([marker]));

@@ -23,7 +23,9 @@ export function appendSequenceCursor(
 	);
 	let last: CursorTelemetryPoint | undefined;
 	for (const point of points) {
-		if (point.timeMs >= duration) break;
+		if (point.timeMs > duration) break;
+		// A mistake can mark the end of a take. Pointer samples belong to the next clip.
+		if (point.timeMs === duration && point.interactionType !== "mistake-marker") continue;
 		const mapped = {
 			...point,
 			timeMs: startMs + point.timeMs,
