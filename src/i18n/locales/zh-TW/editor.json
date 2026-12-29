@@ -71,7 +71,7 @@
 		"share": "分享",
 		"signInToShare": "登入以分享",
 		"sharingUnavailable": "此版本尚未提供雲端分享功能。",
-		"recordingLimit": "你已有 5 個雲端錄製。從「已分享」刪除一個即可空出一個名額。每日上傳限制仍適用。",
+		"recordingLimit": "請從「已分享」刪除錄製，直到雲端錄製數量低於上限。每日上傳限制仍適用。",
 		"checkStorageFailed": "無法檢查雲端儲存空間，請重試。",
 		"storageFull": "雲端儲存空間已滿。請先從「已分享」中刪除一個錄製，再分享其他錄製。",
 		"videoPreview": "已發布影片的預覽",

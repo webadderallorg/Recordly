@@ -71,7 +71,7 @@
 		"share": "Paylaş",
 		"signInToShare": "Paylaşmak için giriş yapın",
 		"sharingUnavailable": "Bulut paylaşımı bu derlemede henüz kullanılamıyor.",
-		"recordingLimit": "Bulutta 5 kaydınız var. Yer açmak için Paylaşılanlar’dan birini silin. Günlük yükleme sınırı geçerliliğini korur.",
+		"recordingLimit": "Buluttaki kayıt sayısı sınırın altına düşene kadar Paylaşılanlar’dan kayıt silin. Günlük yükleme sınırı geçerliliğini korur.",
 		"checkStorageFailed": "Bulut depolama alanı kontrol edilemedi. Tekrar deneyin.",
 		"storageFull": "Bulut depolama kotanız doldu. Yenisini paylaşmadan önce Paylaşılanlar bölümünden bir kayıt silin.",
 		"videoPreview": "Yayınlanan video önizlemesi",
