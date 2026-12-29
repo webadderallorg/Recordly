@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeAudioOutputLevel, normalizeAudioOutputLevelEvent } from "./useAudioOutputLevels";
+import { mergeAudioOutputLevels, normalizeAudioOutputLevelEvent } from "./useAudioOutputLevels";
 
 describe("system audio level mapping", () => {
 	it("normalizes a valid event under its exact device ID", () => {
@@ -16,7 +16,7 @@ describe("system audio level mapping", () => {
 			peak: 0.4,
 			level: 40,
 		});
-		expect(mergeAudioOutputLevel({}, event!)).toEqual({ "speaker-1": 40 });
+		expect(mergeAudioOutputLevels({}, [event])).toEqual({ "speaker-1": 40 });
 	});
 
 	it("rejects malformed events and clamps out-of-range levels", () => {
@@ -36,14 +36,18 @@ describe("system audio level mapping", () => {
 
 	it("does not mutate previous device entries", () => {
 		const previous = { "speaker-1": 20 };
-		const next = mergeAudioOutputLevel(previous, {
-			deviceId: "speaker-2",
-			rms: 0.1,
-			peak: 0.1,
-			level: 10,
-		});
+		const next = mergeAudioOutputLevels(previous, [
+			null,
+			{
+				deviceId: "speaker-2",
+				rms: 0.1,
+				peak: 0.1,
+				level: 10,
+			},
+			{ deviceId: "speaker-3", level: 40, rms: 0.2, peak: 0.4 },
+		]);
 
 		expect(previous).toEqual({ "speaker-1": 20 });
-		expect(next).toEqual({ "speaker-1": 20, "speaker-2": 10 });
+		expect(next).toEqual({ "speaker-1": 20, "speaker-2": 10, "speaker-3": 40 });
 	});
 });

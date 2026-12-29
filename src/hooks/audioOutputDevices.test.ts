@@ -3,6 +3,7 @@ import {
 	type AudioOutputDevice,
 	enrichNativeAudioOutputLabels,
 	getDefaultAudioOutputLabel,
+	getRecordableAudioOutputs,
 	isLatestAudioOutputDeviceRequest,
 	resolveAudioOutputDeviceSelection,
 } from "./audioOutputDevices";
@@ -142,5 +143,35 @@ describe("getDefaultAudioOutputLabel", () => {
 				{ deviceId: "default", label: "Output default", groupId: "" },
 			]),
 		).toBe("Default output");
+	});
+});
+
+describe("recordable Windows outputs", () => {
+	const browser = [{ deviceId: "browser", label: "Headset (0BDA:4014)", groupId: "" }];
+
+	it("never offers a browser-only ID when the helper is missing or incompatible", () => {
+		expect(getRecordableAudioOutputs([], browser)).toEqual([]);
+	});
+
+	it("preserves the native fallback name separately from the USB display label", () => {
+		const outputs = getRecordableAudioOutputs([{ deviceId: "new", label: "Headset" }], browser);
+		expect(outputs[1]).toMatchObject({
+			nativeLabel: "Headset",
+			label: "Headset (0bda:4014)",
+		});
+		expect(resolveAudioOutputDeviceSelection(outputs, "old", "Headset").deviceId).toBe("new");
+	});
+
+	it("does not guess between ambiguous friendly names", () => {
+		const outputs = getRecordableAudioOutputs(
+			[
+				{ deviceId: "left", label: "Headset" },
+				{ deviceId: "right", label: "Headset" },
+			],
+			browser,
+		);
+		expect(resolveAudioOutputDeviceSelection(outputs, "old", "Headset").deviceId).toBe(
+			"default",
+		);
 	});
 });

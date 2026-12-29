@@ -1477,12 +1477,7 @@ interface Window {
 		startAudioOutputLevelMonitor: () => Promise<{ success: boolean; error?: string }>;
 		stopAudioOutputLevelMonitor: () => Promise<{ success: boolean }>;
 		onAudioOutputLevel: (
-			callback: (event: {
-				deviceId: string;
-				rms: number;
-				peak: number;
-				level: number;
-			}) => void,
+			callback: (events: import("./ipc/audioOutputMonitor").AudioOutputLevelEvent[]) => void,
 		) => () => void;
 		getRecordingAudioLabConfig: () => Promise<{
 			browserMicrophoneProfile: string;

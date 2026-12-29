@@ -230,7 +230,10 @@ export function registerSettingsHandlers() {
 				})
 				.filter((device) => device.deviceId && device.label);
 		} catch (error) {
-			console.warn("Failed to enumerate native audio output devices:", error);
+			console.warn(
+				"Windows audio output enumeration failed. Rebuild the helper with npm run build:windows-capture in a Windows checkout.",
+				error,
+			);
 			return [];
 		}
 	});

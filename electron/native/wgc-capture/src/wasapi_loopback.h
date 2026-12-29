@@ -41,6 +41,7 @@ public:
 
 private:
     bool initializeCommon();
+    void releaseEndpoint();
     void captureThread();
     bool writeWavHeader(HANDLE file, DWORD dataSize);
     void writePcmFrames(const int16_t* samples, UINT32 frameCount, WORD channels);

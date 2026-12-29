@@ -502,7 +502,7 @@ function LaunchWindowContent() {
 				outputDeviceId={systemAudioDeviceId}
 				outputDeviceName={systemAudioDeviceName}
 				onSelectOutput={(device) => {
-					setSystemAudioDevice(device.deviceId, device.label);
+					setSystemAudioDevice(device.deviceId, device.nativeLabel ?? device.label);
 					setSystemAudioEnabled(true);
 				}}
 				onToggleSystemAudio={() => setSystemAudioEnabled(!systemAudioEnabled)}

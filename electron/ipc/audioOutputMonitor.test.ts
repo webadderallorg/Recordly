@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	createAudioOutputLevelMonitorManager,
 	parseAudioOutputLevelLine,
@@ -45,7 +45,38 @@ describe("audio output level monitor lifecycle", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("starts one helper, broadcasts events, and writes stop only once", async () => {
+	afterEach(() => vi.useRealTimers());
+
+	it("restarts after a stop queued during an in-flight launch", async () => {
+		const first = new FakeMonitorProcess();
+		const second = new FakeMonitorProcess();
+		first.stdin.on("data", () => first.emit("close", 0));
+		second.stdin.on("data", () => second.emit("close", 0));
+		const spawn = vi.fn(() => second).mockReturnValueOnce(first);
+		let allowLaunch!: () => void;
+		const ready = new Promise<void>((resolve) => {
+			allowLaunch = resolve;
+		});
+		const manager = createAudioOutputLevelMonitorManager({
+			isWindows: () => true,
+			getHelperPath: () => "helper.exe",
+			access: () => ready,
+			spawn,
+		});
+		const start = manager.start();
+		await Promise.resolve();
+		const stop = manager.stop();
+		const restart = manager.start();
+		allowLaunch();
+		await Promise.all([start, stop, restart]);
+		expect(spawn).toHaveBeenCalledTimes(2);
+		await manager.start();
+		expect(spawn).toHaveBeenCalledTimes(2);
+		await manager.stop();
+	});
+
+	it("batches peak levels and stops once without sending stale updates", async () => {
+		vi.useFakeTimers();
 		const process = new FakeMonitorProcess();
 		const spawn = vi.fn(() => process);
 		const write = vi.spyOn(process.stdin, "write");
@@ -63,13 +94,21 @@ describe("audio output level monitor lifecycle", () => {
 		expect(spawn).toHaveBeenCalledTimes(1);
 
 		process.stdout.write("AUDIO_LEVEL\tdev-1\t0.2\t0.4\n");
-		await new Promise((resolve) => setImmediate(resolve));
-		expect(broadcasts).toEqual([{ deviceId: "dev-1", rms: 0.2, peak: 0.4, level: 40 }]);
-
-		const stopPromise = manager.stop();
-		await manager.stop();
-		process.emit("close", 0);
-		await stopPromise;
+		process.stdout.write("AUDIO_LEVEL\tdev-1\t0.1\t0.1\nAUDIO_LEVEL\tdefault\t0.2\t0.4\n");
+		await vi.advanceTimersByTimeAsync(49);
+		expect(broadcasts).toEqual([]);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(broadcasts).toEqual([
+			[
+				{ deviceId: "dev-1", rms: 0.2, peak: 0.4, level: 40 },
+				{ deviceId: "default", rms: 0.2, peak: 0.4, level: 40 },
+			],
+		]);
+		process.stdout.write("AUDIO_LEVEL\tdev-1\t0.3\t0.8\n");
+		process.stdin.on("data", () => process.emit("close", 0));
+		await Promise.all([manager.stop(), manager.stop()]);
+		await vi.advanceTimersByTimeAsync(100);
+		expect(broadcasts).toHaveLength(1);
 		expect(write).toHaveBeenCalledTimes(1);
 		expect(write).toHaveBeenCalledWith("stop\n");
 	});
@@ -89,6 +128,7 @@ describe("audio output level monitor lifecycle", () => {
 			spawn,
 		});
 
+		process.stdin.on("data", () => process.emit("close", 0));
 		const firstStart = manager.start();
 		const secondStart = manager.start();
 		const stop = manager.stop();

@@ -100,11 +100,20 @@ WasapiCapture::WasapiCapture() {}
 
 WasapiCapture::~WasapiCapture() {
     stop();
-    if (mixFormat_) CoTaskMemFree(mixFormat_);
+    releaseEndpoint();
+    if (enumerator_) enumerator_->Release();
+}
+
+void WasapiCapture::releaseEndpoint() {
     if (captureClient_) captureClient_->Release();
     if (audioClient_) audioClient_->Release();
+    if (mixFormat_) CoTaskMemFree(mixFormat_);
     if (device_) device_->Release();
-    if (enumerator_) enumerator_->Release();
+    captureClient_ = nullptr;
+    audioClient_ = nullptr;
+    mixFormat_ = nullptr;
+    device_ = nullptr;
+    bufferFrameCount_ = 0;
 }
 
 static std::wstring utf8ToWide(const std::string& str) {
@@ -196,19 +205,18 @@ bool WasapiCapture::initializeLoopback(
     }
     if (!device_ && !deviceName.empty() && deviceId != "default") {
         device_ = findRenderDeviceByName(utf8ToWide(deviceName));
-        if (device_) hr = S_OK;
     }
-    if (!device_) {
-        const bool wantedSpecificDevice =
-            deviceId != "default" && (!deviceId.empty() || !deviceName.empty());
-        if (wantedSpecificDevice) {
-            std::cerr << "WARNING: Requested system audio output unavailable; using default" << std::endl;
-        }
-        hr = enumerator_->GetDefaultAudioEndpoint(eRender, eConsole, &device_);
+    // A disconnected endpoint may still resolve by ID but fail WASAPI activation.
+    // Release any partially initialized client before retrying the default once.
+    if (device_) {
+        if (initializeCommon()) return true;
+        releaseEndpoint();
     }
-    if (FAILED(hr)) return false;
-
-    return initializeCommon();
+    if (deviceId != "default" && (!deviceId.empty() || !deviceName.empty())) {
+        std::cerr << "WARNING: Requested system audio output unavailable; using default" << std::endl;
+    }
+    hr = enumerator_->GetDefaultAudioEndpoint(eRender, eConsole, &device_);
+    return SUCCEEDED(hr) && device_ && initializeCommon();
 }
 
 bool WasapiCapture::initializeMic(

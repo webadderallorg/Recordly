@@ -1478,11 +1478,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	startAudioOutputLevelMonitor: () => ipcRenderer.invoke("start-audio-output-level-monitor"),
 	stopAudioOutputLevelMonitor: () => ipcRenderer.invoke("stop-audio-output-level-monitor"),
 	onAudioOutputLevel: (
-		callback: (event: import("./ipc/audioOutputMonitor").AudioOutputLevelEvent) => void,
+		callback: (event: import("./ipc/audioOutputMonitor").AudioOutputLevelEvent[]) => void,
 	) => {
 		const listener = (
 			_event: Electron.IpcRendererEvent,
-			payload: import("./ipc/audioOutputMonitor").AudioOutputLevelEvent,
+			payload: import("./ipc/audioOutputMonitor").AudioOutputLevelEvent[],
 		) => callback(payload);
 		ipcRenderer.on("audio-output-level", listener);
 		return () => ipcRenderer.removeListener("audio-output-level", listener);

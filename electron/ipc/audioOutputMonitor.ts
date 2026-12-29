@@ -1,4 +1,4 @@
-import { spawn, type SpawnOptions } from "node:child_process";
+import { type SpawnOptions, spawn } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import { BrowserWindow, ipcMain } from "electron";
@@ -31,7 +31,7 @@ type AudioOutputMonitorDependencies = {
 		args: string[],
 		options: SpawnOptions & { windowsHide: boolean },
 	) => MonitorChildProcess;
-	broadcast?: (event: AudioOutputLevelEvent) => void;
+	broadcast?: (events: AudioOutputLevelEvent[]) => void;
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -71,10 +71,10 @@ export function splitAudioOutputMonitorLines(input: string): {
 	return { events, remainder };
 }
 
-function defaultBroadcast(event: AudioOutputLevelEvent) {
+function defaultBroadcast(events: AudioOutputLevelEvent[]) {
 	BrowserWindow.getAllWindows().forEach((window) => {
 		if (!window.isDestroyed()) {
-			window.webContents.send("audio-output-level", event);
+			window.webContents.send("audio-output-level", events);
 		}
 	});
 }
@@ -93,28 +93,35 @@ export function createAudioOutputLevelMonitorManager(
 
 	let monitorProcess: MonitorChildProcess | null = null;
 	let outputBuffer = "";
-	let stopping: Promise<{ success: boolean }> | null = null;
-	let starting: Promise<{ success: boolean; error?: string }> | null = null;
+	// Preserve request order across overlapping effect cleanups and restarts.
+	let tail: Promise<void> = Promise.resolve();
+	function enqueue<T>(operation: () => Promise<T>) {
+		const result = tail.then(operation);
+		tail = result.then(
+			() => undefined,
+			() => undefined,
+		);
+		return result;
+	}
+
+	// Keep the loudest sample per device while draining WASAPI at its native cadence.
+	const pending = new Map<string, AudioOutputLevelEvent>();
+	let flush: ReturnType<typeof setTimeout> | undefined;
 
 	const clearProcess = (processToClear: MonitorChildProcess) => {
 		if (monitorProcess !== processToClear) return;
+		clearTimeout(flush);
+		flush = undefined;
+		pending.clear();
 		monitorProcess = null;
 		outputBuffer = "";
 	};
 
 	const stop = async (): Promise<{ success: boolean }> => {
-		if (stopping) return stopping;
-		if (starting) {
-			try {
-				await starting;
-			} catch {
-				// A failed startup leaves no process to stop.
-			}
-		}
 		const current = monitorProcess;
 		if (!current) return { success: true };
 
-		stopping = new Promise((resolve) => {
+		return new Promise((resolve) => {
 			let settled = false;
 			const timer = setTimeout(() => {
 				try {
@@ -145,74 +152,70 @@ export function createAudioOutputLevelMonitorManager(
 				finish();
 			}
 		});
-
-		try {
-			return await stopping;
-		} finally {
-			stopping = null;
-		}
 	};
 
 	const start = async (): Promise<{ success: boolean; error?: string }> => {
-		if (stopping) await stopping;
 		if (monitorProcess) return { success: true };
-		if (starting) return starting;
 
-		starting = (async () => {
-			if (!isWindows()) {
-				return { success: false, error: "System audio level monitoring is Windows-only" };
-			}
-
-			const helperPath = getHelperPath();
-			try {
-				await access(helperPath, fsConstants.F_OK);
-			} catch {
-				console.warn("Windows audio output level monitor helper missing:", helperPath);
-				return {
-					success: false,
-					error: "Audio output level monitor helper is unavailable",
-				};
-			}
-
-			let child: MonitorChildProcess;
-			try {
-				child = spawnMonitor(helperPath, ["--monitor-audio-outputs"], {
-					stdio: ["pipe", "pipe", "pipe"],
-					windowsHide: true,
-				});
-			} catch (error) {
-				console.warn("Failed to spawn audio output level monitor:", error);
-				return { success: false, error: String(error) };
-			}
-
-			monitorProcess = child;
-			outputBuffer = "";
-			child.stdout.on("data", (chunk) => {
-				outputBuffer += chunk.toString();
-				const result = splitAudioOutputMonitorLines(outputBuffer);
-				outputBuffer = result.remainder;
-				result.events.forEach(broadcast);
-			});
-			child.stderr.on("data", () => {
-				// Drain stderr so helper diagnostics cannot block stdout telemetry.
-			});
-			child.once("error", (error) => {
-				console.warn("Audio output level monitor process error:", error);
-				clearProcess(child);
-			});
-			child.once("close", () => clearProcess(child));
-
-			return { success: true };
-		})();
-
-		try {
-			return await starting;
-		} finally {
-			starting = null;
+		if (!isWindows()) {
+			return { success: false, error: "System audio level monitoring is Windows-only" };
 		}
+
+		const helperPath = getHelperPath();
+		try {
+			await access(helperPath, fsConstants.F_OK);
+		} catch {
+			console.warn("Windows audio output level monitor helper missing:", helperPath);
+			return {
+				success: false,
+				error: "Audio output level monitor helper is unavailable",
+			};
+		}
+
+		let child: MonitorChildProcess;
+		try {
+			child = spawnMonitor(helperPath, ["--monitor-audio-outputs"], {
+				stdio: ["pipe", "pipe", "pipe"],
+				windowsHide: true,
+			});
+		} catch (error) {
+			console.warn("Failed to spawn audio output level monitor:", error);
+			return { success: false, error: String(error) };
+		}
+
+		monitorProcess = child;
+		outputBuffer = "";
+		child.stdout.on("data", (chunk) => {
+			if (monitorProcess !== child) return;
+			outputBuffer += chunk.toString();
+			const result = splitAudioOutputMonitorLines(outputBuffer);
+			outputBuffer = result.remainder;
+			for (const event of result.events) {
+				const previous = pending.get(event.deviceId);
+				if (!previous || event.level >= previous.level) pending.set(event.deviceId, event);
+			}
+			if (!flush && pending.size) {
+				flush = setTimeout(() => {
+					flush = undefined;
+					const events = Array.from(pending.values());
+					pending.clear();
+					broadcast(events);
+				}, 50);
+			}
+		});
+		child.stderr.on("data", () => {
+			// Drain stderr so helper diagnostics cannot block stdout telemetry.
+		});
+		child.once("error", (error) => {
+			console.warn("Audio output level monitor process error:", error);
+			clearProcess(child);
+		});
+		child.once("close", () => clearProcess(child));
+
+		return { success: true };
 	};
 
-	return { start, stop };
+	return { start: () => enqueue(start), stop: () => enqueue(stop) };
 }
 
 const defaultMonitorManager = createAudioOutputLevelMonitorManager();

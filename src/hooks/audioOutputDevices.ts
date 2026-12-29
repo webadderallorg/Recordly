@@ -4,6 +4,7 @@ export interface AudioOutputDevice {
 	deviceId: string;
 	label: string;
 	groupId: string;
+	nativeLabel?: string;
 }
 
 export interface AudioOutputDeviceSelection {
@@ -42,8 +43,11 @@ export function resolveAudioOutputDeviceSelection(
 	}
 
 	if (preferredLabel) {
-		const labelMatch = devices.find((device) => device.label === preferredLabel);
-		if (labelMatch) {
+		const matches = devices.filter(
+			(device) => (device.nativeLabel ?? device.label) === preferredLabel,
+		);
+		const labelMatch = matches[0];
+		if (matches.length === 1 && labelMatch) {
 			return { deviceId: labelMatch.deviceId, label: labelMatch.label };
 		}
 	}
@@ -130,15 +134,22 @@ export function enrichNativeAudioOutputLabels(
 	});
 }
 
-function mapNativeAudioOutputDevices(
+export function getRecordableAudioOutputs(
 	devices: NativeAudioOutputDevice[],
 	browserDevices: AudioOutputDevice[],
 ): AudioOutputDevice[] {
-	return enrichNativeAudioOutputLabels(devices, browserDevices).map((device) => ({
+	// Chromium IDs cannot be opened by WASAPI. Use browser data only for display.
+	if (!devices.length) return [];
+	const outputs = enrichNativeAudioOutputLabels(devices, browserDevices).map((device, index) => ({
 		deviceId: device.deviceId,
 		label: device.label,
+		nativeLabel: devices[index].label,
 		groupId: "",
 	}));
+	return [
+		{ ...DEFAULT_OUTPUT_DEVICE, label: getDefaultAudioOutputLabel(browserDevices) },
+		...outputs,
+	];
 }
 
 export function useAudioOutputDevices(
@@ -152,7 +163,7 @@ export function useAudioOutputDevices(
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
-		if (!enabled || !navigator.mediaDevices) {
+		if (!enabled) {
 			return;
 		}
 
@@ -164,27 +175,10 @@ export function useAudioOutputDevices(
 				setIsLoading(true);
 				setError(null);
 				const browserOutputs = mapAudioOutputDevices(
-					await navigator.mediaDevices.enumerateDevices(),
+					(await navigator.mediaDevices?.enumerateDevices().catch(() => [])) ?? [],
 				);
-				let outputs = browserOutputs;
-				try {
-					const nativeOutputs = await window.electronAPI?.getNativeAudioOutputDevices?.();
-					if (nativeOutputs && nativeOutputs.length > 0) {
-						outputs = mapNativeAudioOutputDevices(nativeOutputs, browserOutputs);
-					}
-				} catch {
-					// Browser enumeration remains a usable fallback when the native helper is unavailable.
-				}
-
-				if (!outputs.some((device) => device.deviceId === "default")) {
-					outputs = [
-						{
-							...DEFAULT_OUTPUT_DEVICE,
-							label: getDefaultAudioOutputLabel(browserOutputs),
-						},
-						...outputs,
-					];
-				}
+				const nativeOutputs = await window.electronAPI?.getNativeAudioOutputDevices?.();
+				const outputs = getRecordableAudioOutputs(nativeOutputs ?? [], browserOutputs);
 
 				if (!mounted || !isLatestAudioOutputDeviceRequest(requestId, latestRequestId)) {
 					return;
@@ -208,6 +202,7 @@ export function useAudioOutputDevices(
 					loadError instanceof Error
 						? loadError.message
 						: "Failed to enumerate audio output devices";
+				setDevices([]);
 				setError(message);
 				setIsLoading(false);
 				console.error("Error loading audio output devices:", loadError);
@@ -218,12 +213,12 @@ export function useAudioOutputDevices(
 		const handleDeviceChange = () => {
 			void loadDevices();
 		};
-		navigator.mediaDevices.addEventListener("devicechange", handleDeviceChange);
+		navigator.mediaDevices?.addEventListener("devicechange", handleDeviceChange);
 
 		return () => {
 			mounted = false;
 			latestRequestId += 1;
-			navigator.mediaDevices.removeEventListener("devicechange", handleDeviceChange);
+			navigator.mediaDevices?.removeEventListener("devicechange", handleDeviceChange);
 		};
 	}, [enabled, preferredDeviceId, preferredLabel]);
 

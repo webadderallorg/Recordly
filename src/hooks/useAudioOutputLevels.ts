@@ -33,11 +33,16 @@ export function normalizeAudioOutputLevelEvent(event: unknown): AudioOutputLevel
 	};
 }
 
-export function mergeAudioOutputLevel(
+export function mergeAudioOutputLevels(
 	levels: Record<string, number>,
-	event: AudioOutputLevelEvent,
+	events: unknown[],
 ): Record<string, number> {
-	return { ...levels, [event.deviceId]: event.level };
+	const next = { ...levels };
+	for (const item of events) {
+		const event = normalizeAudioOutputLevelEvent(item);
+		if (event) next[event.deviceId] = event.level;
+	}
+	return next;
 }
 
 export function useAudioOutputLevels(options: {
@@ -65,10 +70,8 @@ export function useAudioOutputLevels(options: {
 		}
 
 		const unsubscribe = api.onAudioOutputLevel((payload) => {
-			if (!mounted) return;
-			const event = normalizeAudioOutputLevelEvent(payload);
-			if (!event) return;
-			setLevels((currentLevels) => mergeAudioOutputLevel(currentLevels, event));
+			if (!mounted || !Array.isArray(payload)) return;
+			setLevels((currentLevels) => mergeAudioOutputLevels(currentLevels, payload));
 		});
 
 		const monitorDeviceFingerprint = deviceFingerprint;
