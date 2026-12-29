@@ -401,6 +401,44 @@ describe("Parakeet caption generation", () => {
 
 describe("dead air detection", () => {
 	const approve = async (file: string) => file;
+	it("protects system audio after only microphone transcription succeeds", async () => {
+		mocks.companions.mockResolvedValue([
+			{
+				micPath: "/video.mic.wav",
+				systemPath: "/video.system.wav",
+				usablePaths: ["/video.mic.wav", "/video.system.wav"],
+			},
+		]);
+		mocks.exec.mockImplementation(async (_bin: string, args: string[]) => {
+			if (args.includes("0:a:1") || args.includes("/video.mp4"))
+				throw Object.assign(new Error(), {
+					stderr: "Stream map '0:a:1' matches no streams.",
+				});
+			if (args.includes("/video.system.wav")) {
+				if (!args.includes("-nostats")) throw new Error("system extraction failed");
+				return {
+					stderr: "[silencedetect @ 0x1] silence_start: 1\n[silencedetect @ 0x1] silence_end: 2",
+				};
+			}
+			return { stderr: "" };
+		});
+		expect((await generateAutoCaptionsFromVideo(options)).cues[0].text).toBe("Hello world.");
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([
+			{ startMs: 1000, endMs: 2000 },
+		]);
+	});
+	it("allows fillers on single-stream recordings", async () => {
+		mocks.exec.mockImplementation(async (_bin: string, args: string[]) => {
+			if (args.includes("0:a:1"))
+				throw Object.assign(new Error(), {
+					stderr: "Stream map '0:a:1' matches no streams.",
+				});
+			return { stderr: "" };
+		});
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([
+			{ startMs: 0, endMs: Infinity },
+		]);
+	});
 	it.each([false, true])("allows regular system siblings only (linked=%s)", async (linked) => {
 		const file = path.resolve("/import/video.mp4");
 		const systemPath = path.resolve("/import/video.system.wav");

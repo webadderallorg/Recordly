@@ -355,25 +355,29 @@ export function registerCaptionHandlers(onEditorOpen?: (sender: Electron.WebCont
 		}
 	});
 
-	ipcMain.handle("detect-recording-silence", async (event, options: { videoPath: string }) => {
-		if (!isTrustedRenderer(event)) return { success: false, error: "Untrusted renderer" };
-		if (!options || typeof options.videoPath !== "string") {
-			return { success: false, error: "videoPath is required" };
-		}
-		if (!isAllowedLocalReadPath(options.videoPath)) {
-			return { success: false, error: "Path not approved" };
-		}
-		try {
-			const intervals = await detectRecordingSilenceIntervals(
-				options.videoPath,
-				resolveApprovedLocalMediaPath,
-			);
-			return { success: true, intervals };
-		} catch (error) {
-			console.error("Failed to detect recording silence:", error);
-			return { success: false, error: String(error) };
-		}
-	});
+	ipcMain.handle(
+		"detect-recording-silence",
+		async (event, options: { videoPath: string; protectOtherTracks?: boolean }) => {
+			if (!isTrustedRenderer(event)) return { success: false, error: "Untrusted renderer" };
+			if (!options || typeof options.videoPath !== "string") {
+				return { success: false, error: "videoPath is required" };
+			}
+			if (!isAllowedLocalReadPath(options.videoPath)) {
+				return { success: false, error: "Path not approved" };
+			}
+			try {
+				const intervals = await detectRecordingSilenceIntervals(
+					options.videoPath,
+					resolveApprovedLocalMediaPath,
+					options.protectOtherTracks === true,
+				);
+				return { success: true, intervals };
+			} catch (error) {
+				console.error("Failed to detect recording silence:", error);
+				return { success: false, error: String(error) };
+			}
+		},
+	);
 
 	ipcMain.handle("generate-auto-captions", async (_, options: AutoCaptionGenerationOptions) => {
 		if (generatingCaptions || deletingModel)

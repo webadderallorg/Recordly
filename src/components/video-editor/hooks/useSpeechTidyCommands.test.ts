@@ -41,7 +41,10 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 function setup() {
-	const detectRecordingSilence = vi.fn();
+	const detectRecordingSilence = vi.fn().mockResolvedValue({
+		success: true,
+		intervals: [{ startMs: 0, endMs: Infinity }],
+	});
 	vi.stubGlobal("window", { electronAPI: { detectRecordingSilence } });
 	const setClipRegions = vi.fn();
 	const input = {
@@ -79,9 +82,9 @@ function setup() {
 		setClipRegions,
 	};
 }
-it("requires explicit term selection when original speech may be in another language", () => {
+it("requires explicit term selection when original speech may be in another language", async () => {
 	const { render, setClipRegions } = setup();
-	render().handleRemoveFillerWords();
+	await render().handleRemoveFillerWords();
 	expect(render().tidyPreview).toMatchObject({ kind: "filler", ranges: [], removedMs: 0 });
 	render().handleApplyTidyPreview();
 	expect(setClipRegions).not.toHaveBeenCalled();
@@ -103,15 +106,47 @@ it("does not reopen a cancelled filler preview when earlier silence detection co
 		intervals: [{ startMs: 2000, endMs: 4000 }],
 	});
 	const pending = render().handleRemoveDeadAir();
-	render().handleRemoveFillerWords();
+	await render().handleRemoveFillerWords();
 	render().handleCancelTidyPreview();
 	await pending;
 	expect(render().tidyPreview).toBeNull();
 });
 it("clears the old preview when the next search has no results", async () => {
 	const { render, detectRecordingSilence } = setup();
-	render().handleRemoveFillerWords();
+	await render().handleRemoveFillerWords();
 	detectRecordingSilence.mockResolvedValue({ success: true, intervals: [] });
 	await render().handleRemoveDeadAir();
 	expect(render().tidyPreview).toBeNull();
+});
+
+it("discards a pending filler scan when cancelled", async () => {
+	const { render } = setup();
+	const pending = render().handleRemoveFillerWords();
+	expect(render().analyzing).toBe("filler");
+	render().handleCancelTidyPreview();
+	await pending;
+	expect(render().tidyPreview).toBeNull();
+	expect(render().analyzing).toBeNull();
+});
+it("offers only whole fillers covered by silence on other tracks", async () => {
+	const { render, detectRecordingSilence } = setup();
+	detectRecordingSilence.mockResolvedValue({
+		success: true,
+		intervals: [{ startMs: 0, endMs: 950 }],
+	});
+	await render().handleRemoveFillerWords();
+	expect(detectRecordingSilence).toHaveBeenCalledWith({
+		videoPath: "/video.mp4",
+		protectOtherTracks: true,
+	});
+	expect(render().tidyPreview?.choices?.map((choice) => choice.term)).toEqual(["er"]);
+});
+it("does not cut fillers if another track cannot be checked", async () => {
+	const { render, detectRecordingSilence, setClipRegions } = setup();
+	detectRecordingSilence.mockResolvedValue({ success: false });
+	await render().handleRemoveFillerWords();
+	expect(render().tidyPreview).toBeNull();
+	expect(render().analyzing).toBeNull();
+	render().handleApplyTidyPreview();
+	expect(setClipRegions).not.toHaveBeenCalled();
 });

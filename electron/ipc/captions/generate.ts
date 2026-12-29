@@ -319,6 +319,7 @@ export async function detectSilenceIntervals(options: {
 export async function detectRecordingSilenceIntervals(
 	videoPath: string,
 	approveMedia: (file: string) => Promise<string | null>,
+	protectOtherTracks = false,
 ): Promise<SilenceInterval[]> {
 	const source = normalizeVideoSourcePath(videoPath);
 	const normalizedVideoPath = source && (await approveMedia(source));
@@ -340,6 +341,7 @@ export async function detectRecordingSilenceIntervals(
 		candidate.path = approved;
 	}
 	let common: SilenceInterval[] | undefined;
+	let foundPrimary = false;
 	for (const candidate of candidates) {
 		await ensureReadableFile(candidate.path);
 		const sidecar = candidate.label.endsWith("audio sidecar");
@@ -354,6 +356,12 @@ export async function detectRecordingSilenceIntervals(
 					streamIndex,
 					delayMs,
 				});
+				// Filler edits target the first available stream (microphone first).
+				// Require silence on every other stream, even if transcription failed.
+				if (protectOtherTracks && !foundPrimary) {
+					foundPrimary = true;
+					continue;
+				}
 				// Playback reads webcam time at primary time minus its offset.
 				const offset = candidate.offsetMs ?? 0;
 				const intervals =
@@ -379,6 +387,7 @@ export async function detectRecordingSilenceIntervals(
 			}
 		}
 	}
+	if (foundPrimary && !common) return [{ startMs: 0, endMs: Number.POSITIVE_INFINITY }];
 	if (!common) throw new NoCaptionAudioError("No audio was found in the recording.");
 	return common;
 }

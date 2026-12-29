@@ -960,7 +960,10 @@ interface Window {
 				error?: string;
 			}) => void,
 		) => () => void;
-		detectRecordingSilence: (options: { videoPath: string }) => Promise<{
+		detectRecordingSilence: (options: {
+			videoPath: string;
+			protectOtherTracks?: boolean;
+		}) => Promise<{
 			success: boolean;
 			intervals?: Array<{ startMs: number; endMs: number }>;
 			error?: string;

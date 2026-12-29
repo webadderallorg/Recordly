@@ -79,14 +79,14 @@ export function useSpeechTidyCommands({
 	setSelectedClipId,
 	nextClipIdRef,
 }: UseSpeechTidyCommandsParams) {
-	const [isDetectingDeadAir, setIsDetectingDeadAir] = useState(false);
+	const [analyzing, setAnalyzing] = useState<TidyKind | null>(null);
 	const [tidyPreview, setTidyPreview] = useState<TidyPreview | null>(null);
 
 	const revision = useRef(0);
 	const handleCancelTidyPreview = useCallback(() => {
 		revision.current++;
 		setTidyPreview(null);
-		setIsDetectingDeadAir(false);
+		setAnalyzing(null);
 	}, []);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: Any change to the source, cuts or transcript invalidates the pending preview.
 	useLayoutEffect(() => {
@@ -103,76 +103,94 @@ export function useSpeechTidyCommands({
 		handleCancelTidyPreview,
 	]);
 
-	const handleRemoveDeadAir = useCallback(async () => {
-		handleCancelTidyPreview();
-		const request = revision.current;
-		const sourcePath = resolveAutoCaptionSourcePath({
-			videoSourcePath,
-			videoPath,
-			currentVideoPath: currentSourcePath,
-		});
-		if (!sourcePath) {
-			toast.error(t("editor.tidy.noSource", "No source video is loaded"));
-			return;
-		}
-		setIsDetectingDeadAir(true);
-		try {
-			const result = await window.electronAPI.detectRecordingSilence({
-				videoPath: sourcePath,
+	const analyze = useCallback(
+		async (kind: TidyKind) => {
+			handleCancelTidyPreview();
+			const request = revision.current;
+			const sourcePath = resolveAutoCaptionSourcePath({
+				videoSourcePath,
+				videoPath,
+				currentVideoPath: currentSourcePath,
 			});
-			if (request !== revision.current) return;
-			if (!result.success || !result.intervals) {
-				toast.error(
-					t("editor.tidy.analyzeFailed", "Could not analyze the recording audio."),
+			if (!sourcePath) {
+				toast.error(t("editor.tidy.noSource", "No source video is loaded"));
+				return;
+			}
+			setAnalyzing(kind);
+			try {
+				const result = await window.electronAPI.detectRecordingSilence({
+					videoPath: sourcePath,
+					...(kind === "filler" && { protectOtherTracks: true }),
+				});
+				if (request !== revision.current) return;
+				if (!result.success || !result.intervals) {
+					toast.error(
+						t("editor.tidy.analyzeFailed", "Could not analyze the recording audio."),
+					);
+					return;
+				}
+				if (kind === "filler") {
+					// "original" doesn't identify the spoken language. Terms such as German
+					// "er" and Portuguese "um" need explicit opt-in before cutting footage.
+					const choices = FILLER_WORDS.map((term) => ({
+						term,
+						selected: false,
+						ranges: planFillerCuts(autoCaptions, [term]).filter(
+							(word) =>
+								result.intervals?.some(
+									(span) =>
+										span.startMs <= word.startMs && span.endMs >= word.endMs,
+								) &&
+								clipRegions.some(
+									(clip) =>
+										word.startMs < getClipSourceEndMs(clip) &&
+										word.endMs > getClipSourceStartMs(clip),
+								),
+						),
+					})).filter((choice) => choice.ranges.length);
+					if (!choices.length) {
+						toast.info(t("editor.tidy.noFiller", "No filler words found."));
+						return;
+					}
+					setTidyPreview({ kind: "filler", choices, ranges: [], removedMs: 0 });
+					return;
+				}
+				const sourceEndMs = clipRegions.reduce(
+					(end, clip) => Math.max(end, getClipSourceEndMs(clip)),
+					0,
 				);
-				return;
+				const ranges = planDeadAirCuts(result.intervals, sourceEndMs);
+				if (!ranges.length) {
+					toast.info(t("editor.tidy.noDeadAir", "No long pauses found."));
+					return;
+				}
+				const { removedMs } = applySourceCuts(clipRegions, ranges, () => "");
+				if (removedMs <= 0) {
+					toast.info(
+						t("editor.tidy.nothingToRemove", "Nothing to remove on the timeline."),
+					);
+					return;
+				}
+				setTidyPreview({ kind: "dead-air", ranges, removedMs });
+			} catch {
+				if (request === revision.current)
+					toast.error(
+						t("editor.tidy.analyzeFailed", "Could not analyze the recording audio."),
+					);
+			} finally {
+				if (request === revision.current) setAnalyzing(null);
 			}
-			const sourceEndMs = clipRegions.reduce(
-				(end, clip) => Math.max(end, getClipSourceEndMs(clip)),
-				0,
-			);
-			const ranges = planDeadAirCuts(result.intervals, sourceEndMs);
-			if (!ranges.length) {
-				toast.info(t("editor.tidy.noDeadAir", "No long pauses found."));
-				return;
-			}
-			const { removedMs } = applySourceCuts(clipRegions, ranges, () => "");
-			if (removedMs <= 0) {
-				toast.info(t("editor.tidy.nothingToRemove", "Nothing to remove on the timeline."));
-				return;
-			}
-			setTidyPreview({ kind: "dead-air", ranges, removedMs });
-		} catch {
-			if (request === revision.current)
-				toast.error(
-					t("editor.tidy.analyzeFailed", "Could not analyze the recording audio."),
-				);
-		} finally {
-			if (request === revision.current) setIsDetectingDeadAir(false);
-		}
-	}, [clipRegions, currentSourcePath, handleCancelTidyPreview, t, videoPath, videoSourcePath]);
-
-	const handleRemoveFillerWords = useCallback(() => {
-		handleCancelTidyPreview();
-		// "original" doesn't identify the spoken language. Terms such as German
-		// "er" and Portuguese "um" need explicit opt-in before cutting footage.
-		const choices = FILLER_WORDS.map((term) => ({
-			term,
-			selected: false,
-			ranges: planFillerCuts(autoCaptions, [term]).filter((word) =>
-				clipRegions.some(
-					(clip) =>
-						word.startMs < getClipSourceEndMs(clip) &&
-						word.endMs > getClipSourceStartMs(clip),
-				),
-			),
-		})).filter((choice) => choice.ranges.length);
-		if (!choices.length) {
-			toast.info(t("editor.tidy.noFiller", "No filler words found."));
-			return;
-		}
-		setTidyPreview({ kind: "filler", choices, ranges: [], removedMs: 0 });
-	}, [autoCaptions, clipRegions, handleCancelTidyPreview, t]);
+		},
+		[
+			autoCaptions,
+			clipRegions,
+			currentSourcePath,
+			handleCancelTidyPreview,
+			t,
+			videoPath,
+			videoSourcePath,
+		],
+	);
 
 	const handleFillerChange = useCallback(
 		(term: string, selected: boolean) => {
@@ -223,10 +241,10 @@ export function useSpeechTidyCommands({
 	]);
 
 	return {
-		isDetectingDeadAir,
+		analyzing,
 		tidyPreview,
-		handleRemoveDeadAir,
-		handleRemoveFillerWords,
+		handleRemoveDeadAir: () => analyze("dead-air"),
+		handleRemoveFillerWords: () => analyze("filler"),
 		handleFillerChange,
 		handleApplyTidyPreview,
 		handleCancelTidyPreview,

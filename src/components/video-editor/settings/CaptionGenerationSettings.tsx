@@ -209,10 +209,10 @@ export function CaptionGenerationSettings({
 							type="button"
 							variant="outline"
 							onClick={speechTidyCommands.handleRemoveDeadAir}
-							disabled={speechTidyCommands.isDetectingDeadAir}
+							disabled={Boolean(speechTidyCommands.analyzing)}
 							className="h-9 w-full px-4 text-sm"
 						>
-							{speechTidyCommands.isDetectingDeadAir
+							{speechTidyCommands.analyzing === "dead-air"
 								? tSettings("captions.tidyAnalyzing", "Analyzing audio...")
 								: tSettings("captions.removeDeadAir", "Remove Dead Air")}
 						</Button>
@@ -220,10 +220,14 @@ export function CaptionGenerationSettings({
 							type="button"
 							variant="outline"
 							onClick={speechTidyCommands.handleRemoveFillerWords}
-							disabled={captionCueCount === 0}
+							disabled={
+								captionCueCount === 0 || Boolean(speechTidyCommands.analyzing)
+							}
 							className="h-9 w-full px-4 text-sm"
 						>
-							{tSettings("captions.removeFillers", "Remove Filler Words")}
+							{speechTidyCommands.analyzing === "filler"
+								? tSettings("captions.tidyAnalyzing", "Analyzing audio...")
+								: tSettings("captions.removeFillers", "Remove Filler Words")}
 						</Button>
 						{tidyPreview ? (
 							<div className="space-y-2 rounded-md border border-border p-3 text-sm">

@@ -1006,7 +1006,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.on("parakeet-model-download-progress", listener);
 		return () => ipcRenderer.removeListener("parakeet-model-download-progress", listener);
 	},
-	detectRecordingSilence: (options: { videoPath: string }) => {
+	detectRecordingSilence: (options: { videoPath: string; protectOtherTracks?: boolean }) => {
 		return ipcRenderer.invoke("detect-recording-silence", options);
 	},
 	generateAutoCaptions: (options: {
