@@ -47,6 +47,7 @@ import { RecordButton } from "./RecordButton";
 import { RecordingControls } from "./RecordingControls";
 import { useSkydive } from "./skydive/useSkydive";
 import { TeleprompterPanel, useTeleprompterSettings } from "./TeleprompterPanel";
+import { syncTeleprompterProtection } from "./teleprompter";
 
 function SelectedSourceIcon({ sourceId }: { sourceId?: string }) {
 	const [icon, setIcon] = useState<string | null>(null);
@@ -142,35 +143,30 @@ function LaunchWindowContent() {
 	// (macOS/Windows) — the same platforms where the HUD can be hidden from capture.
 	const canUseTeleprompter = hudOverlayMousePassthroughSupported === true;
 	const requested = canUseTeleprompter && teleprompter.enabled && !finalizing;
+	const awaitingSupport = teleprompter.enabled && hudOverlayMousePassthroughSupported === null;
 	const [protectedScript, setProtectedScript] = useState(false);
 	const showTeleprompter = requested && protectedScript;
 	// Locale changes must never tear down a live capture exclusion.
 	useEffect(() => {
 		setProtectedScript(false);
-		if (!requested) return;
-		let cancelled = false;
-		const protect = async () => {
-			const active = await window.electronAPI
-				.hudOverlaySetTeleprompterActive(true)
-				.catch(() => false);
-			if (cancelled) return;
-			if (active) setProtectedScript(true);
-			else {
-				updateTeleprompter({ enabled: false });
-				toast.error(
-					translate(
-						"settings.dashboard.captureProtectionFailed",
-						"Could not update capture protection",
-					),
-				);
-			}
-		};
-		void protect();
-		return () => {
-			cancelled = true;
-			void window.electronAPI.hudOverlaySetTeleprompterActive(false).catch(() => undefined);
-		};
-	}, [requested, updateTeleprompter]);
+		if (awaitingSupport) return;
+		return syncTeleprompterProtection(
+			requested,
+			window.electronAPI.hudOverlaySetTeleprompterActive,
+			(active) => {
+				if (active) setProtectedScript(true);
+				else {
+					updateTeleprompter({ enabled: false });
+					toast.error(
+						translate(
+							"settings.dashboard.captureProtectionFailed",
+							"Could not update capture protection",
+						),
+					);
+				}
+			},
+		);
+	}, [requested, awaitingSupport, updateTeleprompter]);
 
 	const webcamPopoverOpen = openId === "webcam";
 	const cameraPermission = useCameraPermission(platform, webcamPopoverOpen, webcamEnabled);

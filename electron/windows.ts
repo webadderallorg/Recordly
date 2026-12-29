@@ -229,19 +229,19 @@ export function getHudOverlayCaptureProtectionEnabled(): boolean {
 	return loadHudOverlayCaptureProtectionSetting() || hudOverlayTeleprompterActive;
 }
 
-function applyHudOverlayCaptureProtectionToWindow(hud: BrowserWindow, enabled: boolean): void {
-	if (!supportsHudCaptureProtection(process.platform)) {
-		return;
-	}
-
+function applyHudOverlayCaptureProtectionToWindow(hud: BrowserWindow, enabled: boolean): boolean {
+	if (!supportsHudCaptureProtection(process.platform)) return false;
 	try {
 		// Keep the ordinary idle HUD visible, but protect scripts as soon as they appear.
-		hud.setContentProtection(
+		const protect =
 			hudOverlayTeleprompterActive ||
-				shouldProtectHudCapture(enabled, hudOverlayRecordingActive, hudCaptureStarting),
-		);
+			shouldProtectHudCapture(enabled, hudOverlayRecordingActive, hudCaptureStarting);
+		hud.setContentProtection(protect);
+		// Windows can reject display affinity without throwing. Confirm it before displaying a script.
+		return process.platform !== "win32" || hud.isContentProtected() === protect;
 	} catch (error) {
 		console.warn("Failed to apply HUD capture protection:", error);
+		return false;
 	}
 }
 
@@ -262,13 +262,7 @@ ipcMain.handle("finish-recording-startup", () => {
 export function reassertHudOverlayCaptureProtection(): boolean {
 	const enabled = getHudOverlayCaptureProtectionEnabled();
 	const hud = getHudOverlayWindow();
-	if (!hud) {
-		return enabled;
-	}
-
-	applyHudOverlayCaptureProtectionToWindow(hud, enabled);
-
-	return enabled;
+	return hud !== null && applyHudOverlayCaptureProtectionToWindow(hud, enabled);
 }
 
 function persistHudOverlayCaptureProtectionSetting(enabled: boolean): void {
@@ -635,8 +629,13 @@ export function getHudOverlayInteractiveBounds() {
 ipcMain.handle("hud-overlay-set-teleprompter-active", async (event, active: boolean) => {
 	if (getHudOverlayWindow()?.webContents !== event.sender || typeof active !== "boolean")
 		return false;
+	if (!active && !hudOverlayTeleprompterActive) return true;
 	hudOverlayTeleprompterActive = active;
-	reassertHudOverlayCaptureProtection();
+	const applied = reassertHudOverlayCaptureProtection();
+	if (active && process.platform === "win32" && !applied) {
+		hudOverlayTeleprompterActive = false;
+		return false;
+	}
 	// ScreenCaptureKit can already be running before the renderer enters recording.
 	// Never let the HUD reveal the script on an unconfirmed live filter update.
 	if (process.platform === "darwin" && nativeCaptureProcess) {

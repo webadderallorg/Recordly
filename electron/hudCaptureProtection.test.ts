@@ -352,3 +352,63 @@ it("serializes teleprompter exclusions with preferences during native countdown"
 	await expect(toggle(event, true)).resolves.toBe(false);
 	await expect(toggle({ sender: {} }, true)).resolves.toBe(false);
 });
+
+it("requires confirmed Windows capture protection before acknowledging a script", async () => {
+	const source = readFileSync(new URL("./windows.ts", import.meta.url), "utf8");
+	const apply = source.slice(
+		source.indexOf("function applyHudOverlayCaptureProtectionToWindow("),
+		source.indexOf("export function beginHudCaptureProtection()"),
+	);
+	const reassert = source
+		.slice(
+			source.indexOf("export function reassertHudOverlayCaptureProtection("),
+			source.indexOf("function persistHudOverlayCaptureProtectionSetting("),
+		)
+		.replace("export ", "");
+	const handler = source.slice(
+		source.indexOf('ipcMain.handle("hud-overlay-set-teleprompter-active"'),
+		source.indexOf("// The macOS HUD uses a non-activating panel"),
+	);
+	const hud = {
+		webContents: {},
+		setContentProtection: vi.fn(),
+		isContentProtected: vi.fn().mockReturnValue(false),
+	};
+	let toggle!: (event: unknown, active: boolean) => Promise<boolean>;
+	const context = {
+		process: { platform: "win32" },
+		console: { warn: vi.fn() },
+		ipcMain: {
+			handle: (_channel: string, fn: typeof toggle) => {
+				toggle = fn;
+			},
+		},
+		getHudOverlayWindow: () => hud,
+		getHudOverlayCaptureProtectionEnabled: () => context.hudOverlayTeleprompterActive,
+		hudOverlayTeleprompterActive: false,
+		hudOverlayRecordingActive: false,
+		hudCaptureStarting: false,
+		supportsHudCaptureProtection,
+		shouldProtectHudCapture,
+	};
+	runInNewContext(
+		ts.transpileModule(apply + reassert + handler, {
+			compilerOptions: { target: ts.ScriptTarget.ES2022 },
+		}).outputText,
+		context,
+	);
+	const event = { sender: hud.webContents };
+	hud.setContentProtection.mockImplementationOnce(() => {
+		throw new Error("denied");
+	});
+	await expect(toggle(event, true)).resolves.toBe(false);
+	expect(context.hudOverlayTeleprompterActive).toBe(false);
+	await expect(toggle(event, true)).resolves.toBe(false);
+	expect(context.hudOverlayTeleprompterActive).toBe(false);
+	hud.isContentProtected.mockReturnValue(true);
+	await expect(toggle(event, true)).resolves.toBe(true);
+	expect(hud.setContentProtection).toHaveBeenLastCalledWith(true);
+	hud.isContentProtected.mockReturnValue(false);
+	await expect(toggle(event, false)).resolves.toBe(true);
+	expect(hud.setContentProtection).toHaveBeenLastCalledWith(false);
+});

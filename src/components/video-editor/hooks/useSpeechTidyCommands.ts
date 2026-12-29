@@ -26,6 +26,7 @@ import type {
 	SourceAudioTrackSettings,
 	ZoomRegion,
 } from "../types";
+import { getClipSourceEndMs } from "../types";
 
 type Translator = (
 	key: string,
@@ -104,6 +105,7 @@ export function useSpeechTidyCommands({
 		};
 	}
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: Any change to the source, cuts or transcript invalidates the pending preview.
 	useEffect(() => {
 		setTidyPreview(null);
 	}, [autoCaptions, clipRegions, currentSourcePath, videoPath, videoSourcePath]);
@@ -152,13 +154,17 @@ export function useSpeechTidyCommands({
 				);
 				return;
 			}
-			previewRanges("dead-air", planDeadAirCuts(result.intervals));
+			const sourceEndMs = clipRegions.reduce(
+				(end, clip) => Math.max(end, getClipSourceEndMs(clip)),
+				0,
+			);
+			previewRanges("dead-air", planDeadAirCuts(result.intervals, sourceEndMs));
 		} catch {
 			toast.error(t("editor.tidy.analyzeFailed", "Could not analyze the recording audio."));
 		} finally {
 			setIsDetectingDeadAir(false);
 		}
-	}, [currentSourcePath, previewRanges, t, videoPath, videoSourcePath]);
+	}, [clipRegions, currentSourcePath, previewRanges, t, videoPath, videoSourcePath]);
 
 	const handleRemoveFillerWords = useCallback(() => {
 		previewRanges("filler", planFillerCuts(autoCaptions));

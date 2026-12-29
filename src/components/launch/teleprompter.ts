@@ -128,3 +128,28 @@ export function teleprompterPlaybackChange(
 		playing: restart || paused !== previous.paused ? hasScript && !paused : undefined,
 	};
 }
+
+/** A renderer reload can leave the previous script exclusion on the same native HUD. */
+export function syncTeleprompterProtection(
+	requested: boolean,
+	setActive: (active: boolean) => Promise<boolean>,
+	onProtected: (active: boolean) => void,
+) {
+	const release = () => {
+		void setActive(false).catch(() => undefined);
+	};
+	if (!requested) {
+		release();
+		return;
+	}
+	let cancelled = false;
+	void setActive(true)
+		.catch(() => false)
+		.then((active) => {
+			if (!cancelled) onProtected(active);
+		});
+	return () => {
+		cancelled = true;
+		release();
+	};
+}

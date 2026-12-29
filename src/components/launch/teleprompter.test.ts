@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	clampTeleprompterOffset,
 	DEFAULT_TELEPROMPTER_SETTINGS,
@@ -6,6 +6,7 @@ import {
 	INITIAL_VOICE_SCROLL_STATE,
 	nextVoiceScrollState,
 	parseTeleprompterSettings,
+	syncTeleprompterProtection,
 	teleprompterPlaybackChange,
 } from "./teleprompter";
 
@@ -109,4 +110,25 @@ it("does not close an empty editor, reset the reader or start playback on the fi
 		restart: true,
 		playing: true,
 	});
+});
+
+it("clears an inherited exclusion when the HUD reloads with the script disabled", () => {
+	const setActive = vi.fn().mockResolvedValue(true);
+	const show = vi.fn();
+	syncTeleprompterProtection(false, setActive, show);
+	expect(setActive.mock.calls).toEqual([[false]]);
+	expect(show).not.toHaveBeenCalled();
+});
+it("never displays a script after failed protection or a late acknowledgement", async () => {
+	const setActive = vi.fn().mockRejectedValueOnce(new Error("denied")).mockResolvedValue(true);
+	const show = vi.fn();
+	const stop = syncTeleprompterProtection(true, setActive, show);
+	await vi.waitFor(() => expect(show).toHaveBeenCalledWith(false));
+	stop?.();
+	const cancel = syncTeleprompterProtection(true, setActive, show);
+	cancel?.();
+	await Promise.resolve();
+	await Promise.resolve();
+	expect(show.mock.calls).toEqual([[false]]);
+	expect(setActive.mock.calls).toEqual([[true], [false], [true], [false]]);
 });

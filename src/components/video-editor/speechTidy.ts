@@ -1,4 +1,9 @@
-import { captionWordsToText, normalizeCaptionWords } from "./captionEditing";
+import {
+	captionWordsToText,
+	distributeCaptionTokens,
+	normalizeCaptionWords,
+} from "./captionEditing";
+import { chooseVariant } from "./captionTracks";
 import { packClipSequence } from "./clipSequence";
 import { withSourceEnd } from "./clipSpanChange";
 import {
@@ -35,16 +40,17 @@ export const DEAD_AIR_KEEP_MS = 250;
 export const FILLER_WORDS: readonly string[] = ["um", "uh", "er", "ah"];
 
 /** Silences are the ffmpeg `silencedetect` output. A trailing silence has `endMs: Infinity`. */
-export function planDeadAirCuts(silences: SourceRange[]): SourceRange[] {
+export function planDeadAirCuts(silences: SourceRange[], sourceEndMs: number): SourceRange[] {
 	const inset = DEAD_AIR_KEEP_MS / 2;
 	return silences
+		.map(({ startMs, endMs }) => ({ startMs, endMs: Math.min(sourceEndMs, endMs) }))
 		.filter((silence) => silence.endMs - silence.startMs >= DEAD_AIR_MIN_PAUSE_MS)
 		.map((silence) => ({ startMs: silence.startMs + inset, endMs: silence.endMs - inset }));
 }
 
 export function planFillerCuts(cues: CaptionCue[]): SourceRange[] {
 	return cues.flatMap((cue) =>
-		(cue.words ?? [])
+		(chooseVariant(cue, "original")?.words ?? [])
 			.filter((word) => FILLER_WORDS.includes(word.text.toLowerCase().replace(/[^a-z]/g, "")))
 			.filter(
 				(word) =>
@@ -132,12 +138,27 @@ export function audioSettingsAfterCuts(
 	return next;
 }
 
+// Untimed captions have no word positions to compare to a pause. Use each
+// token once, preserving source order and leaving indivisible text intact.
+function partitionCaptionText(text: string, spans: SourceRange[]) {
+	const tokens = text.match(/\S+/g) ?? [];
+	let offset = 0;
+	return distributeCaptionTokens(tokens.length, spans).map((count) => {
+		const part = tokens.slice(offset, offset + count).join(" ");
+		offset += count;
+		return part;
+	});
+}
+
 /** Captions stay on the source clock. Each retained phrase has its own text so
  * playback, baked frames and projected subtitle fragments use the same words. */
 export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): CaptionCue[] {
-	return cues.flatMap((cue) => {
+	return cues.flatMap((visible) => {
+		// Keep source words even when the selected translation has fewer tokens.
+		const original = chooseVariant(visible, "original");
+		const cue = original?.words?.length ? original : visible;
 		const overlaps = cuts.filter((cut) => cut.startMs < cue.endMs && cut.endMs > cue.startMs);
-		if (!overlaps.length || !cue.words?.length) return [cue];
+		if (!overlaps.length) return [visible];
 		const spans: SourceRange[] = [];
 		let cursor = cue.startMs;
 		for (const cut of overlaps) {
@@ -155,13 +176,14 @@ export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): Capt
 				return words;
 			return words.map((word, index) => ({ ...word, leadingSpace: index > 0 }));
 		};
-		const active = trackWords(cue);
+		const active = cue.words?.length ? trackWords(cue) : null;
+		const untimed = active ? [] : partitionCaptionText(cue.text, spans);
 		const alternates = cue.alternates
 			?.filter((track) => track.words?.length)
 			.map((track) => ({ ...track, words: trackWords(track) }));
 		const fragments: CaptionCue[] = [];
-		for (const { startMs, endMs } of spans) {
-			const fragment = (tokens: typeof active) => {
+		for (const [index, { startMs, endMs }] of spans.entries()) {
+			const fragment = (tokens: ReturnType<typeof trackWords>) => {
 				const words = tokens
 					.filter((word) => {
 						const center = (word.startMs + word.endMs) / 2;
@@ -174,8 +196,8 @@ export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): Capt
 					}));
 				return { words, text: captionWordsToText(words) };
 			};
-			const part = fragment(active);
-			if (!part.words.length) continue;
+			const part = active ? fragment(active) : { text: untimed[index] };
+			if (!part.text) continue;
 			fragments.push({
 				...cue,
 				...part,
@@ -193,18 +215,15 @@ export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): Capt
 		// Divide their text among the retained phrases without inventing word timing.
 		for (const track of cue.alternates ?? []) {
 			if (track.words?.length || !fragments.length) continue;
-			const tokens = track.text.trim().split(/\s+/);
-			let cursor = 0;
-			for (const [index, fragment] of fragments.entries()) {
-				// Keep an indivisible translation available for language switching.
-				const end = Math.round((tokens.length * (index + 1)) / fragments.length);
-				const text =
-					tokens.length < fragments.length
-						? track.text
-						: tokens.slice(cursor, end).join(" ");
-				fragment.alternates?.push({ language: track.language, text });
-				cursor = end;
+			const parts = partitionCaptionText(track.text, fragments);
+			for (const [i, fragment] of fragments.entries()) {
+				if (parts[i])
+					fragment.alternates?.push({ language: track.language, text: parts[i] });
 			}
+		}
+		if (cue !== visible && visible.language) {
+			const language = visible.language;
+			return fragments.map((part) => chooseVariant(part, language) ?? part);
 		}
 		return fragments;
 	});

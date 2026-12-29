@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mergeCaptionSources } from "../../../electron/ipc/captions/mergeSources";
 import { projectCaptionCues } from "./captionTimeline";
+import { chooseVariant } from "./captionTracks";
 import { rippleRegionAnchors, rippleRegions } from "./clipSequence";
 import { normalizeProjectCaptions } from "./projectCaptionsNormalization";
 import {
@@ -27,14 +28,17 @@ const clip = (
 describe("planDeadAirCuts", () => {
 	it("shortens only pauses at least one second and keeps 250 ms around the cut", () => {
 		expect(
-			planDeadAirCuts([
-				{ startMs: 0, endMs: 900 },
-				{ startMs: 2_000, endMs: 4_000 },
-				{ startMs: 5_000, endMs: Number.POSITIVE_INFINITY },
-			]),
+			planDeadAirCuts(
+				[
+					{ startMs: 0, endMs: 900 },
+					{ startMs: 2_000, endMs: 4_000 },
+					{ startMs: 5_000, endMs: Number.POSITIVE_INFINITY },
+				],
+				6500,
+			),
 		).toEqual([
 			{ startMs: 2_125, endMs: 3_875 },
-			{ startMs: 5_125, endMs: Number.POSITIVE_INFINITY },
+			{ startMs: 5_125, endMs: 6375 },
 		]);
 	});
 });
@@ -256,7 +260,7 @@ it("projects only the spoken words on each side of dead air", () => {
 	};
 	const result = applySourceCuts(
 		[clip({ id: "a", startMs: 0, endMs: 4000 })],
-		planDeadAirCuts([{ startMs: 1000, endMs: 3000 }]),
+		planDeadAirCuts([{ startMs: 1000, endMs: 3000 }], 4000),
 		ids(),
 	);
 	expect(
@@ -280,11 +284,85 @@ it("preserves untimed alternate text when the translation would fall inside a lo
 			{ language: "ja", text: "お願いします" },
 		],
 	};
-	const parts = captionsAfterCuts([cue], planDeadAirCuts([{ startMs: 1000, endMs: 5000 }]));
+	const parts = captionsAfterCuts([cue], planDeadAirCuts([{ startMs: 1000, endMs: 5000 }], 6000));
 	expect(parts.map((part) => part.text)).toEqual(["Yes", "please"]);
 	expect(parts.map((part) => part.alternates?.[0])).toEqual([
 		{ language: "de", text: "Ja" },
 		{ language: "de", text: "bitte" },
 	]);
-	expect(parts.every((part) => part.alternates?.[1].text === "お願いします")).toBe(true);
+	expect(
+		parts.flatMap((part) => part.alternates?.filter((t) => t.language === "ja") ?? []),
+	).toEqual([{ language: "ja", text: "お願いします" }]);
+});
+
+it("preserves a short trailing pause and measures longer ones on the source clock", () => {
+	const trailing = [{ startMs: 5000, endMs: Infinity }];
+	expect(planDeadAirCuts(trailing, 5750)).toEqual([]);
+	expect(planDeadAirCuts(trailing, 6000)).toEqual([{ startMs: 5125, endMs: 5875 }]);
+});
+it("uses only timed original words for filler cuts regardless of the visible language", () => {
+	const translated = {
+		id: "t",
+		language: "de",
+		startMs: 0,
+		endMs: 2000,
+		text: "um zwei",
+		words: [
+			{ text: "um", startMs: 0, endMs: 500 },
+			{ text: "zwei", startMs: 1000, endMs: 1500 },
+		],
+	};
+	const original = {
+		language: "original",
+		text: "at uh",
+		words: [
+			{ text: "at", startMs: 0, endMs: 500 },
+			{ text: "uh", startMs: 900, endMs: 1400 },
+		],
+	};
+	expect(planFillerCuts([translated])).toEqual([]);
+	expect(
+		planFillerCuts([{ ...translated, alternates: [{ language: "original", text: "at two" }] }]),
+	).toEqual([]);
+	expect(planFillerCuts([{ ...translated, alternates: [original] }])).toEqual([
+		{ startMs: 900, endMs: 1400 },
+	]);
+});
+it("uses every untimed token once and never manufactures word timings", () => {
+	const cue = { id: "a", startMs: 0, endMs: 6000, text: "Yes please" };
+	const result = applySourceCuts(
+		[clip({ id: "a", startMs: 0, endMs: 6000 })],
+		planDeadAirCuts([{ startMs: 1000, endMs: 4000 }], 6000),
+		ids(),
+	);
+	const parts = captionsAfterCuts([cue], result.cuts);
+	expect(projectCaptionCues(parts, result.clips).map((c) => c.text)).toEqual(["Yes", "please"]);
+	expect(parts.every((part) => !part.words)).toBe(true);
+	expect(captionsAfterCuts([{ ...cue, text: "Hello" }], result.cuts)).toEqual([
+		{ ...cue, text: "Hello", startMs: 3875 },
+	]);
+});
+it("keeps original word times when splitting an active untimed translation", () => {
+	const cue = {
+		id: "a",
+		startMs: 0,
+		endMs: 6000,
+		text: "Ja bitte",
+		language: "de",
+		alternates: [
+			{
+				language: "original",
+				text: "Yes please",
+				words: [
+					{ text: "Yes", startMs: 0, endMs: 1000 },
+					{ text: "please", startMs: 5000, endMs: 6000 },
+				],
+			},
+		],
+	};
+	const parts = captionsAfterCuts([cue], [{ startMs: 1125, endMs: 4875 }]);
+	expect(parts.map((part) => part.text)).toEqual(["Ja", "bitte"]);
+	expect(parts.map((part) => chooseVariant(part, "original")?.words?.[0].startMs)).toEqual([
+		0, 5000,
+	]);
 });
