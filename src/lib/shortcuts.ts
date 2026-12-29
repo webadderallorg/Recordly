@@ -80,11 +80,11 @@ export const FIXED_SHORTCUTS: FixedShortcut[] = [
 		bindings: [{ key: "arrowright", shift: true }],
 	},
 	{
-		label: "Jump to Previous Keyframe",
+		label: "Jump to Previous Clip Start, Zoom Start, or Keyframe",
 		bindings: [{ key: "arrowleft", alt: true }],
 	},
 	{
-		label: "Jump to Next Keyframe",
+		label: "Jump to Next Clip Start, Zoom Start, or Keyframe",
 		bindings: [{ key: "arrowright", alt: true }],
 	},
 	{ label: "Pan Timeline", display: "Shift + Scroll", bindings: [] },

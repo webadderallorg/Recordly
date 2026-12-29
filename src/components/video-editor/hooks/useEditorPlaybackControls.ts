@@ -65,9 +65,9 @@ export function useEditorPlaybackControls({
 			const video = playback?.video;
 			if (!video) return;
 
-			lastSeekTargetRef.current = time;
 			if (options.pause) playback.pause();
-			playback.seekTimeline(time);
+			if (!playback.seekTimeline(time)) return;
+			lastSeekTargetRef.current = time;
 			onPreviewSeek();
 		},
 		[getActivePlayback, onPreviewSeek],

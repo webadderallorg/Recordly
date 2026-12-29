@@ -222,7 +222,7 @@
 		"tab": "Tab",
 		"stepFrame": "Mover 1 quadro",
 		"stepSecond": "Mover 1 segundo",
-		"jumpKeyframe": "Ir para o quadro-chave"
+		"jumpKeyframe": "Ir para o início do clipe, o início do zoom ou o quadro-chave"
 	},
 	"actions": {
 		"saveAgain": "Salvar novamente",

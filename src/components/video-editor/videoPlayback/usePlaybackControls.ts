@@ -143,9 +143,12 @@ export function usePlaybackControls(input: usePlaybackControlsInput) {
 		},
 		seekTimeline: (time) => {
 			pendingPlay.current = false;
+			const transport = clipPlaybackRef.current;
+			if (!transport) return false;
 			// Seeking to an already-decoded source frame may emit no media event.
 			shouldSnapPausedFrameRef.current = true;
-			clipPlaybackRef.current?.seek(time);
+			transport.seek(time);
+			return true;
 		},
 		get video() {
 			return videoRef.current;

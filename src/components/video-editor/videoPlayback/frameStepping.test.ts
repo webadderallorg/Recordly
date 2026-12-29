@@ -145,6 +145,7 @@ function setupKeyboardSteppingHarness({
 		play: vi.fn().mockResolvedValue(undefined),
 		seekTimeline: vi.fn((time: number) => {
 			seekedTime = time;
+			return true;
 		}),
 	};
 
@@ -539,6 +540,19 @@ describe("normalizePresentationTimestamps & resolveAdjacentFrameTimelineTime", (
 			sourceFrameTimestampsSeconds: pts,
 		});
 		expect(backToClip1).toBeCloseTo(0.35, 6);
+	});
+
+	it("steps back from the displayed frame at an exclusive final out-point", () => {
+		const options = {
+			direction: "backward" as const,
+			timelineDurationSeconds: 1,
+			clipRegions: [{ id: "clip", startMs: 0, endMs: 1000, sourceStartMs: 0, speed: 1 }],
+			sourceFrameTimestampsSeconds: [0, 0.25, 0.5, 1, 1.5],
+		};
+		expect(resolveAdjacentFrameTimelineTime({ ...options, currentTimeSeconds: 1 })).toBe(0.25);
+		expect(resolveAdjacentFrameTimelineTime({ ...options, currentTimeSeconds: 0.5 })).toBe(
+			0.25,
+		);
 	});
 
 	it("excludes a frame at the clip's exclusive source end when stepping backward across adjacent clips", () => {

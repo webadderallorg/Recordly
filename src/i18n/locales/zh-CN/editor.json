@@ -222,7 +222,7 @@
 		"tab": "Tab",
 		"stepFrame": "移动 1 帧",
 		"stepSecond": "移动 1 秒",
-		"jumpKeyframe": "跳转到关键帧"
+		"jumpKeyframe": "跳转到片段起点、缩放起点或关键帧"
 	},
 	"actions": {
 		"saveAgain": "再次保存",

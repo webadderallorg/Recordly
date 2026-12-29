@@ -222,7 +222,7 @@
 		"tab": "Sekme",
 		"stepFrame": "1 Kare Git",
 		"stepSecond": "1 Saniye Git",
-		"jumpKeyframe": "Anahtar Kareye Atla"
+		"jumpKeyframe": "Klip başlangıcına, yakınlaştırma başlangıcına veya anahtar kareye git"
 	},
 	"actions": {
 		"saveAgain": "Tekrar Kaydet",

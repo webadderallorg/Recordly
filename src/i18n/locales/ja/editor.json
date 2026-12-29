@@ -222,7 +222,7 @@
 		"tab": "Tab",
 		"stepFrame": "1フレーム移動",
 		"stepSecond": "1秒移動",
-		"jumpKeyframe": "キーフレームへ移動"
+		"jumpKeyframe": "クリップの開始点、ズームの開始点、またはキーフレームに移動"
 	},
 	"actions": {
 		"saveAgain": "もう一度保存",

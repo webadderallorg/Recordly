@@ -442,11 +442,11 @@ export function resolveAdjacentFrameTimelineTime({
 			safeCurrent > clipStartSec + FRAME_TIME_EPSILON_SEC &&
 			safeCurrent <= clipEndSec + FRAME_TIME_EPSILON_SEC
 		) {
-			const effectiveSourceSec =
+			// At the exclusive out-point playback already shows the last frame inside the clip.
+			const curIdx =
 				safeCurrent >= clipEndSec - FRAME_TIME_EPSILON_SEC
-					? Math.max(clipSourceStartSec, clipSourceEndSec - FRAME_TIME_EPSILON_SEC)
-					: toSourceTimeSeconds(clip, safeCurrent);
-			const curIdx = findDisplayedFrameIndex(pts, effectiveSourceSec);
+					? findFrameIndexBefore(pts, clipSourceEndSec)
+					: findDisplayedFrameIndex(pts, toSourceTimeSeconds(clip, safeCurrent));
 			let prevIdx = curIdx - 1;
 			while (prevIdx >= 0 && pts[curIdx] - pts[prevIdx] <= FRAME_TIME_EPSILON_SEC) {
 				prevIdx--;

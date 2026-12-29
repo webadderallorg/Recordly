@@ -222,7 +222,7 @@
 		"tab": "Tab",
 		"stepFrame": "Déplacer d'une image",
 		"stepSecond": "Déplacer d'une seconde",
-		"jumpKeyframe": "Aller à l'image clé"
+		"jumpKeyframe": "Aller au début du clip, au début du zoom ou à l’image clé"
 	},
 	"actions": {
 		"saveAgain": "Enregistrer à nouveau",

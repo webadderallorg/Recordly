@@ -64,8 +64,8 @@ describe("shortcuts configuration and mergeWithDefaults", () => {
 		expect(labels).toContain("Step Forward 1 Frame");
 		expect(labels).toContain("Step Backward 1s");
 		expect(labels).toContain("Step Forward 1s");
-		expect(labels).toContain("Jump to Previous Keyframe");
-		expect(labels).toContain("Jump to Next Keyframe");
+		expect(labels).toContain("Jump to Previous Clip Start, Zoom Start, or Keyframe");
+		expect(labels).toContain("Jump to Next Clip Start, Zoom Start, or Keyframe");
 	});
 });
 

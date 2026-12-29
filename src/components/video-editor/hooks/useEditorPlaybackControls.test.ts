@@ -24,7 +24,7 @@ describe("useEditorPlaybackControls frame stepping", () => {
 				playback.isPlaying = false;
 			}),
 			play: vi.fn().mockResolvedValue(undefined),
-			seekTimeline: vi.fn(),
+			seekTimeline: vi.fn(() => true),
 		};
 		const videoPlaybackRef = { current: playback };
 		const timelineRef = {
@@ -36,6 +36,7 @@ describe("useEditorPlaybackControls frame stepping", () => {
 			},
 		};
 		const playSourceAudioPreview = vi.fn();
+		const onPreviewSeek = vi.fn();
 
 		const controls = useEditorPlaybackControls({
 			videoPlaybackRef: videoPlaybackRef as unknown as Parameters<
@@ -45,7 +46,7 @@ describe("useEditorPlaybackControls frame stepping", () => {
 				typeof useEditorPlaybackControls
 			>[0]["timelineRef"],
 			playSourceAudioPreview,
-			onPreviewSeek: vi.fn(),
+			onPreviewSeek,
 			clipRegions,
 			zoomRegions,
 			timelinePlayheadTime,
@@ -54,7 +55,7 @@ describe("useEditorPlaybackControls frame stepping", () => {
 			sourceFrameRate,
 		});
 
-		return { controls, playback, videoPlaybackRef, timelineRef };
+		return { controls, playback, videoPlaybackRef, timelineRef, onPreviewSeek };
 	}
 
 	it("steps by decoded presentation timestamps without requiring an fps argument", () => {
@@ -150,6 +151,23 @@ describe("useEditorPlaybackControls frame stepping", () => {
 		});
 		c2.stepTimeSeconds(-2.5);
 		expect(p2.seekTimeline).toHaveBeenCalledWith(2.5);
+	});
+
+	it("ignores steps before the transport can accept seeks", () => {
+		const { controls, playback, onPreviewSeek } = setup({
+			timelinePlayheadTime: 0,
+			sourceFrameTimestamps: [0, 0.1, 0.3, 0.7],
+		});
+		playback.seekTimeline.mockReturnValueOnce(false).mockReturnValueOnce(false);
+		controls.stepFrameForward();
+		controls.stepFrameForward();
+		expect(onPreviewSeek).not.toHaveBeenCalled();
+
+		controls.stepFrameForward();
+		expect(playback.seekTimeline).toHaveBeenLastCalledWith(0.1);
+		expect(onPreviewSeek).toHaveBeenCalledOnce();
+		controls.stepFrameForward();
+		expect(playback.seekTimeline).toHaveBeenLastCalledWith(0.3);
 	});
 
 	it("accumulates rapid repeated frame steps correctly across keydowns", () => {

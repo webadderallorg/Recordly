@@ -222,7 +222,7 @@
 		"tab": "Tab",
 		"stepFrame": "Di chuyển 1 khung hình",
 		"stepSecond": "Di chuyển 1 giây",
-		"jumpKeyframe": "Nhảy đến khung hình chính"
+		"jumpKeyframe": "Chuyển đến đầu đoạn phim, điểm bắt đầu thu phóng hoặc khung hình chính"
 	},
 	"actions": {
 		"saveAgain": "Lưu lại",

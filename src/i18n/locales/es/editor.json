@@ -222,7 +222,7 @@
 		"tab": "Tab",
 		"stepFrame": "Mover 1 fotograma",
 		"stepSecond": "Mover 1 segundo",
-		"jumpKeyframe": "Saltar al keyframe"
+		"jumpKeyframe": "Saltar al inicio del clip, al inicio del zoom o al fotograma clave"
 	},
 	"actions": {
 		"saveAgain": "Guardar de nuevo",
