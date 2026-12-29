@@ -871,6 +871,12 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 				// Filesystem copies can share a document ID, but own independent checkpoints.
 				const renaming =
 					isSavingToDifferentPath && activeProjectPath && namedSaveMode === "rename";
+				// A new capitalization can keep the same recovery files and thumbnails.
+				// Cleaning up after the old name would then delete the project's own.
+				const sharesFiles =
+					renaming &&
+					(await checkpointScopePath(activeProjectPath)) ===
+						(await checkpointScopePath(targetProjectPath));
 				const contents = JSON.stringify(preparedProject.projectData, null, 2);
 				const publish = async () => {
 					if (renaming) {
@@ -890,9 +896,10 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 						// Only exclusive creation proves there was no live destination.
 						// As in Library Rename, detach an orphan key, never its snapshots.
 						try {
-							await fs.rm(await checkpointScopePath(targetProjectPath), {
-								force: true,
-							});
+							if (!sharesFiles)
+								await fs.rm(await checkpointScopePath(targetProjectPath), {
+									force: true,
+								});
 						} catch (error) {
 							await fs.unlink(targetProjectPath);
 							throw error;
@@ -927,7 +934,9 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 					) {
 						forgetPendingProjectCopy(activeProjectPath);
 						// Retire recovery files before a contended preview lock can delay cleanup.
-						const backups = await getProjectBackupPaths(activeProjectPath);
+						const backups = sharesFiles
+							? []
+							: await getProjectBackupPaths(activeProjectPath);
 						const vacant = await fs.stat(activeProjectPath).then(
 							() => false,
 							(error: NodeJS.ErrnoException) => error.code === "ENOENT",
@@ -938,14 +947,16 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 									fs.rm(backupPath, { force: true }).catch(() => undefined),
 								),
 							);
+						const thumbnails = sharesFiles
+							? []
+							: await getProjectThumbnailPaths(activeProjectPath);
 						await Promise.all(
-							(await getProjectThumbnailPaths(activeProjectPath)).map(
-								(thumbnailPath) =>
-									removeThumbnail(
-										thumbnailPath,
-										(item) => fs.rm(item, { force: true }),
-										activeProjectPath,
-									).catch(() => undefined),
+							thumbnails.map((thumbnailPath) =>
+								removeThumbnail(
+									thumbnailPath,
+									(item) => fs.rm(item, { force: true }),
+									activeProjectPath,
+								).catch(() => undefined),
 							),
 						);
 						warning ??= await persistRecentMetadata(() =>

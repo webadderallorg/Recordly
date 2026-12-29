@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
-import { queueProjectWrite } from "./atomicSave";
+import { getProjectStorageKey, queueProjectWrite } from "./atomicSave";
 import { withProjectAccess } from "./projectAccess";
 import { publishProjectCopy } from "./recentMetadata";
 import { removeThumbnail } from "./thumbnailOwnership";
@@ -40,8 +40,15 @@ export async function renameLibraryProject(
 	// contents and removal in the same queue as those replacements.
 	await queueProjectWrite(source, () =>
 		withProjectAccess("rename", target, async () => {
-			await moveProject(source, target, sidecars);
+			// Recovery files and thumbnails belong to the storage key. When a rename
+			// only changes capitalization the key can stay the same, so moving or
+			// cleaning up the old name's files would delete the project's own.
+			const sharesFiles =
+				(await getProjectStorageKey(source)) === (await getProjectStorageKey(target));
+			if (sharesFiles && (await isSameFile(source, target))) await fs.rename(source, target);
+			else await moveProject(source, target, sharesFiles ? () => [] : sidecars);
 			publishProjectCopy(target, source);
+			if (sharesFiles) return;
 			// Keep the destination reserved until disposable PNG transfer finishes.
 			// WebP cleanup remains independent and checks ownership under its cache lock.
 			if (previewPaths)
@@ -49,6 +56,18 @@ export async function renameLibraryProject(
 		}),
 	);
 	return target;
+}
+
+/** True when both names open one directory entry. Hard links and symlinks are separate entries. */
+async function isSameFile(source: string, target: string) {
+	const stat = (file: string) =>
+		fs.lstat(file, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+			if (error.code === "ENOENT") return null;
+			throw error;
+		});
+	const [from, to] = await Promise.all([stat(source), stat(target)]);
+	if (!from || !to || from.dev !== to.dev || from.ino !== to.ino) return false;
+	return (await fs.realpath(source)) === (await fs.realpath(target));
 }
 
 async function moveProject(
