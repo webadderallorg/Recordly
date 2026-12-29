@@ -204,6 +204,107 @@ it.each([
 	expect(selectedCamera.stop).toHaveBeenCalledOnce();
 });
 
+it("releases a pending default preview even if its device ID cannot be read", async () => {
+	const camera = fakeCamera("default");
+	camera.track.getSettings.mockImplementation(() => {
+		throw new Error("No device settings");
+	});
+	const selected = fakeCamera("selected");
+	const getUserMedia = vi
+		.fn()
+		.mockResolvedValueOnce(camera.stream)
+		.mockResolvedValue(selected.stream);
+	vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+	const preview = acquireWebcamCapture();
+	const recording = acquireWebcamCapture("selected");
+	(await preview).release();
+	const capture = await recording;
+	try {
+		expect(capture.stream).toBe(selected.stream);
+		expect(camera.stop).toHaveBeenCalledOnce();
+	} finally {
+		capture.release();
+	}
+});
+
+it.each([
+	new DOMException("Could not start video source", "NotReadableError"),
+	new DOMException("Timeout starting video source", "AbortError"),
+	Object.assign(new DOMException("Unsupported mode", "OverconstrainedError"), {
+		constraint: "frameRate",
+	}),
+])("shares the selected camera in its native mode after $name", async (failure) => {
+	const camera = fakeCamera("selected");
+	camera.track.getCapabilities.mockReturnValue({ width: { max: 1920 }, height: { max: 1080 } });
+	const getUserMedia = vi.fn().mockRejectedValueOnce(failure).mockResolvedValue(camera.stream);
+	vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+	const [preview, recording] = await Promise.all([
+		acquireWebcamCapture("selected", "preview"),
+		acquireWebcamCapture("selected", "recording"),
+	]);
+	try {
+		expect(getUserMedia).toHaveBeenCalledTimes(2);
+		expect(getUserMedia).toHaveBeenLastCalledWith({
+			video: { deviceId: { exact: "selected" } },
+			audio: false,
+		});
+		expect(camera.track.applyConstraints).not.toHaveBeenCalled();
+		expect(preview.stream).toBe(recording.stream);
+		expect(recentWebcamStarts()?.at(-1)).toMatchObject({
+			outcome: "succeeded",
+			nativeModeRetryAfter: failure.name,
+		});
+	} finally {
+		preview.release();
+		recording.release();
+	}
+	expect(camera.stop).toHaveBeenCalledOnce();
+});
+
+it.each([
+	"NotAllowedError",
+	"AbortError",
+	"NotFoundError",
+	"OverconstrainedError",
+	"SecurityError",
+])("does not retry %s", async (name) => {
+	const error = new DOMException("Camera unavailable", name);
+	const getUserMedia = vi.fn().mockRejectedValue(error);
+	vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+	await expect(acquireWebcamCapture("selected")).rejects.toBe(error);
+	expect(getUserMedia).toHaveBeenCalledOnce();
+});
+
+it.each([
+	false,
+	true,
+])("only retries a closed preview when recording still needs it: %s", async (recording) => {
+	const camera = fakeCamera("selected");
+	const opening = Promise.withResolvers<MediaStream>();
+	const getUserMedia = vi
+		.fn()
+		.mockReturnValueOnce(opening.promise)
+		.mockResolvedValue(camera.stream);
+	vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+	let mounted = true;
+	const preview = acquireWebcamCapture("selected", "preview", () => mounted);
+	const recorder = recording ? acquireWebcamCapture("selected", "recording") : undefined;
+	mounted = false;
+	const timeout = new DOMException("Timeout starting video source", "AbortError");
+	opening.reject(timeout);
+	if (!recorder) {
+		await expect(preview).rejects.toBe(timeout);
+		expect(getUserMedia).toHaveBeenCalledOnce();
+		return;
+	}
+	(await preview).release();
+	const active = await recorder;
+	expect(getUserMedia).toHaveBeenCalledTimes(2);
+	expect(camera.stop).not.toHaveBeenCalled();
+	active.release();
+	expect(camera.stop).toHaveBeenCalledOnce();
+});
+
 it("includes a Windows webcam startup failure and available device evidence in the report", async () => {
 	const error = new DOMException("Could not start video source", "NotReadableError");
 	const getUserMedia = vi.fn().mockRejectedValue(error);
@@ -239,6 +340,6 @@ it("includes a Windows webcam startup failure and available device evidence in t
 	for (const value of ["private-camera-id", "Private camera label", "microphone"]) {
 		expect(logs).not.toContain(value);
 	}
-	expect(getUserMedia).toHaveBeenCalledOnce();
+	expect(getUserMedia).toHaveBeenCalledTimes(2);
 	expect(getMediaPermissionStatus).toHaveBeenCalledExactlyOnceWith(true);
 });

@@ -8,6 +8,7 @@ import {
 	interactionCaptureCleanup,
 	isCursorCaptureActive,
 	lastLeftClick,
+	portalMonitorActive,
 	setHasLoggedInteractionHookFailure,
 	setInteractionCaptureCleanup,
 	setLastLeftClick,
@@ -19,13 +20,20 @@ import type {
 	UiohookLike,
 	UiohookModuleNamespace,
 } from "../types";
-import { getScreen } from "../utils";
+import {
+	isLinuxWaylandPointerCaptureAvailable,
+	startLinuxWaylandPointerCapture,
+} from "./linuxWaylandPointer";
 import {
 	getCursorCaptureElapsedMs,
+	getCursorScreenPoint,
 	getHookCursorScreenPoint,
 	getNormalizedCursorPoint,
+	isCurrentWaylandEvent,
 	isCursorCapturePaused,
+	isWaylandPressInCapture,
 	pushCursorSample,
+	releaseWaylandButton,
 } from "./telemetry";
 
 const nodeRequire = createRequire(import.meta.url);
@@ -197,15 +205,11 @@ export function shouldStartGlobalInteractionHook(
 	return platform !== "darwin";
 }
 
-export function recordCursorMouseDown(button: 1 | 2 | 3) {
-	if (!isCursorCaptureActive || isCursorCapturePaused()) {
-		return;
-	}
-
+function overInteractiveHud() {
 	const hudBounds = getHudOverlayInteractiveBounds();
 	const hud = getHudOverlayWindow();
 	if (hud?.isVisible() && !hud.isMinimized() && hudBounds) {
-		const cursor = getScreen().getCursorScreenPoint();
+		const cursor = getCursorScreenPoint();
 		const isInsideHudInteractiveElement = hudBounds.some(
 			(bounds) =>
 				cursor.x >= bounds.left &&
@@ -214,16 +218,25 @@ export function recordCursorMouseDown(button: 1 | 2 | 3) {
 				cursor.y <= bounds.bottom,
 		);
 		if (isInsideHudInteractiveElement) {
-			return;
+			return true;
 		}
 	}
 
+	return false;
+}
+
+export function recordCursorMouseDown(button: 1 | 2 | 3, eventMs?: number) {
+	if (!isCursorCaptureActive || isCursorCapturePaused()) {
+		return;
+	}
+
+	if (overInteractiveHud()) return;
 	const point = getNormalizedCursorPoint();
 	if (!point) {
 		return;
 	}
 
-	const timeMs = getCursorCaptureElapsedMs();
+	const timeMs = getCursorCaptureElapsedMs(eventMs);
 	let interactionType: CursorInteractionType = "click";
 
 	if (button === 2) {
@@ -236,17 +249,24 @@ export function recordCursorMouseDown(button: 1 | 2 | 3) {
 			? Math.hypot(point.cx - lastLeftClick.cx, point.cy - lastLeftClick.cy)
 			: Number.POSITIVE_INFINITY;
 
-		if (lastLeftClick && timeMs - lastLeftClick.timeMs <= thresholdMs && distance <= 0.04) {
+		if (
+			lastLeftClick &&
+			timeMs >= lastLeftClick.timeMs &&
+			timeMs - lastLeftClick.timeMs <= thresholdMs &&
+			distance <= 0.04
+		) {
 			interactionType = "double-click";
 		}
 
-		setLastLeftClick({ timeMs, cx: point.cx, cy: point.cy });
+		if (!lastLeftClick || timeMs >= lastLeftClick.timeMs)
+			setLastLeftClick({ timeMs, cx: point.cx, cy: point.cy });
 	}
 
 	pushCursorSample(point.cx, point.cy, timeMs, interactionType, undefined, button);
+	return true;
 }
 
-export function recordCursorMouseUp(button?: 1 | 2 | 3) {
+export function recordCursorMouseUp(button?: 1 | 2 | 3, eventMs?: number) {
 	if (!isCursorCaptureActive || isCursorCapturePaused()) {
 		return;
 	}
@@ -256,7 +276,14 @@ export function recordCursorMouseUp(button?: 1 | 2 | 3) {
 		return;
 	}
 
-	pushCursorSample(point.cx, point.cy, getCursorCaptureElapsedMs(), "mouseup", undefined, button);
+	pushCursorSample(
+		point.cx,
+		point.cy,
+		getCursorCaptureElapsedMs(eventMs),
+		"mouseup",
+		undefined,
+		button,
+	);
 }
 
 export async function startInteractionCapture() {
@@ -268,10 +295,42 @@ export async function startInteractionCapture() {
 		return;
 	}
 
+	if (process.platform === "linux" && isLikelyLinuxWaylandSession(process.env)) {
+		if (portalMonitorActive && isLinuxWaylandPointerCaptureAvailable()) {
+			stopInteractionCapture();
+			setInteractionCaptureCleanup(
+				startLinuxWaylandPointerCapture({
+					isCurrentPress: isCurrentWaylandEvent,
+					canJoinPress: () => isWaylandPressInCapture() && !overInteractiveHud(),
+					onUnavailable: () => setLinuxCursorScreenPoint(null),
+					onPoint: (point) => {
+						if (!isCursorCaptureActive || isCursorCapturePaused()) return;
+						setLinuxCursorScreenPoint({
+							...point,
+							space: "dip",
+							updatedAt: Date.now(),
+						});
+					},
+					onButton: (button, pressed, eventMs, downMs) => {
+						if (!isCurrentWaylandEvent(downMs)) return false;
+						if (pressed)
+							return (
+								isWaylandPressInCapture() &&
+								recordCursorMouseDown(button, eventMs) === true
+							);
+						releaseWaylandButton(button, eventMs);
+						return true;
+					},
+				}),
+			);
+			return;
+		}
+	}
+
 	if (!shouldStartGlobalInteractionHook()) {
 		console.warn(
 			process.platform === "linux"
-				? "[CursorTelemetry] Skipping the global interaction hook without an X11 session and display."
+				? "[CursorTelemetry] No pointer source for this session: needs X11 or Hyprland."
 				: "[CursorTelemetry] Skipping the blocking global interaction hook on macOS.",
 		);
 		return;
@@ -316,7 +375,12 @@ export async function startInteractionCapture() {
 				return;
 			}
 
-			setLinuxCursorScreenPoint({ x: point.x, y: point.y, updatedAt: Date.now() });
+			setLinuxCursorScreenPoint({
+				x: point.x,
+				y: point.y,
+				space: "x11-root",
+				updatedAt: Date.now(),
+			});
 		};
 
 		hook.on("mousedown", onMouseDown);

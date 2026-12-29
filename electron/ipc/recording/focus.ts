@@ -1,4 +1,9 @@
-import { createRecordingFocusController } from "../../recordingFocus";
+import {
+	parseRecordingDisplayDimming,
+	RECORDING_DISPLAY_DIMMING_KEY,
+} from "../../../src/lib/recordingDisplayDimming";
+import { readAppSetting } from "../../appSettingsStore";
+import { createRecordingFocusController, DIM_OUTSIDE_RECORDING_KEY } from "../../recordingFocus";
 import { hideRecordingFocus, showRecordingFocus } from "../../windows";
 import { resolveLinuxWindowBounds, resolveMacWindowBounds } from "../cursor/bounds";
 import { getSourceArea } from "../sourceArea";
@@ -8,6 +13,13 @@ import { resolveWindowsWindowBounds } from "../windowsWindowControl";
 import { getDisplayBoundsForSource } from "./ffmpeg";
 
 export const recordingFocus = createRecordingFocusController({
+	enabled: () => readAppSetting(DIM_OUTSIDE_RECORDING_KEY) !== false,
+	readOtherDisplayIntensity() {
+		const { enabled, intensity } = parseRecordingDisplayDimming(
+			readAppSetting(RECORDING_DISPLAY_DIMMING_KEY),
+		);
+		return enabled ? intensity : 0;
+	},
 	async resolve(source) {
 		const area = getSourceArea(source);
 		if (area) return area;
@@ -29,6 +41,6 @@ export const recordingFocus = createRecordingFocusController({
 		if (!source.id?.startsWith("screen:") || source.id === "screen:linux-portal") return null;
 		return getDisplayBoundsForSource(source);
 	},
-	show: (bounds) => showRecordingFocus(bounds),
+	show: (bounds, intensity) => showRecordingFocus(bounds, intensity),
 	hide: () => hideRecordingFocus(),
 });

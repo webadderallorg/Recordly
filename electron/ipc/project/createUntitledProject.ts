@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-/** Publish a complete new project without overwriting a concurrent or existing save. */
+import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
+
+/** Publish a new project without overwriting a concurrent or existing save. */
 export async function createUntitledProject(directory: string, contents: string) {
 	await fs.mkdir(directory, { recursive: true });
 	const temporary = path.join(directory, `.recordly-new-${randomUUID()}.tmp`);
@@ -19,10 +21,13 @@ export async function createUntitledProject(directory: string, contents: string)
 				`Untitled Project${suffix ? ` ${suffix}` : ""}.recordly`,
 			);
 			try {
-				await fs.link(temporary, target);
+				await linkOrCopyExclusive(temporary, target);
 				return target;
 			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+				const { code } = error as NodeJS.ErrnoException;
+				if (code === "EEXIST") continue;
+				if (code === "EISDIR" && (await fs.lstat(target)).isDirectory()) continue;
+				throw error;
 			}
 		}
 	} finally {

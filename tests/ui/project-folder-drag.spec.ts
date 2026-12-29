@@ -68,6 +68,7 @@ test("dragging a project preview assigns a folder once, persists, and never open
 		await page.evaluate(() => window.electronAPI.getAppSetting("recordly.project-folders.v1")),
 	).toEqual(stored);
 	await home.getByRole("button", { name: "Home", exact: true }).click();
+	await home.getByRole("button", { name: "Library options", exact: true }).click();
 	await home.getByRole("button", { name: "Select projects" }).click();
 	await expect(preview.locator(":scope > [draggable]")).toHaveAttribute("draggable", "false");
 	await preview.click();

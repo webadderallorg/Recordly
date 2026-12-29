@@ -21,7 +21,7 @@ import {
 import { findPreviewClipAtTimelineTime } from "./clipPlayback";
 import type { PlaybackProps } from "./playbackProps";
 import type { usePlaybackState } from "./usePlaybackState";
-import { isWebcamVisibleAtSourceTime } from "./webcamSync";
+import { isWebcamVisibleAtTime } from "./webcamSync";
 export type usePlaybackWebcamLayoutInput = Pick<
 	PlaybackProps & ReturnType<typeof usePlaybackState>,
 	| "webcam"
@@ -151,7 +151,11 @@ export function usePlaybackWebcamLayout(input: usePlaybackWebcamLayoutInput) {
 					timelineTimeRef.current * 1000,
 					clipRegionsRef.current,
 				) ||
-				!isWebcamVisibleAtSourceTime(webcam, currentTimeRef.current / 1000)
+				!isWebcamVisibleAtTime(
+					webcam,
+					currentTimeRef.current,
+					timelineTimeRef.current * 1000,
+				)
 			) {
 				webcamMotionBlurRef.current.reset();
 				renderedSourceRef.current = null;

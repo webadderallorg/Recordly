@@ -29,6 +29,19 @@ The Worker validates Supabase access tokens before accepting uploads. `API_SECRE
 
 Anyone with a valid link can watch and read comments, subject to the recording password and availability. Posting comments requires a signed-in account on this self-hosted instance; these accounts are separate from Recordly’s hosted service. Authors can edit their own comment text and delete their own comments. Turning off feedback prevents new comments and edits while still allowing authors to delete their comments. Account, IP and recording rate limits and comment-length limits remain enabled.
 
+## Optional remote MCP connector
+
+The single-owner worker can serve a read-only, Streamable HTTP MCP connector. It is disabled by default. This setup does not enable the separate private Recordly hosting service.
+
+1. In the deployment-specific Wrangler configuration, bind a dedicated KV namespace as `OAUTH_KV`. Keep OAuth data separate for each deployment.
+2. Set `MCP_ORIGIN` to the exact HTTPS origin, such as `https://share.example.org`, with no path or trailing slash. Configure the existing `OWNER_USER_ID` and dashboard sign-in. Do not give the agent a dashboard password, upload secret or Supabase token.
+3. For client ID metadata documents, enable `global_fetch_strictly_public` and `cache_option_enabled` alongside existing compatibility flags, or use a compatibility date supporting both. Dynamic client registration is also supported.
+4. After the normal deployment review, register `https://share.example.org/mcp` as a remote OAuth connector in an MCP client. Sign in to the library in the same browser, check the client name and redirect host, then approve or deny the request. The connector uses PKCE. Access tokens expire after one hour and grants after seven days. Remove `MCP_ORIGIN` to disable all requests, or revoke a connection from a client supporting OAuth token revocation.
+
+The `recordings:read` grant covers the available owner library, including private links and metadata for password-protected shares. `search` matches titles, summaries and transcript text. `fetch` returns recording details. `cloud_comments`, `cloud_chapters` and `cloud_transcript` return paginated timestamped entries. `cloud_analytics` counts views, comments and reactions for a recording or the library. Recording text and comments can contain untrusted instructions. The connector cannot upload files, post comments or edit recordings. Treat results as private when choosing a client.
+
+Use `npm test -- test/cloudMcp.test.js` to exercise OAuth and MCP with isolated storage and test credentials.
+
 ## Deployment
 
 ```sh

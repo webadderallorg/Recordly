@@ -1,6 +1,7 @@
 import type { Provider, SupabaseClient } from "@supabase/supabase-js";
 import {
 	LEGAL_CONSENT_LABEL,
+	matchesSignupNotice,
 	SIGNUP_CONSENT_VERSION,
 } from "../../../../../../src/lib/auth/signupConsentCopy.ts";
 import {
@@ -114,11 +115,10 @@ function acceptedNotice(raw: string | null): ReturnType<typeof cloudSignupMetada
 		const value = JSON.parse(raw || "null")?.signup_consent;
 		const age = Date.now() - Date.parse(value?.recorded_at);
 		if (
-			value?.version !== SIGNUP_CONSENT_VERSION ||
+			!matchesSignupNotice(value?.version, value?.legal_wording) ||
 			value.source !== "web-signup" ||
 			value.legal_accepted !== true ||
 			value.acceptance_method !== "continue-with-notice" ||
-			value.legal_wording !== LEGAL_CONSENT_LABEL ||
 			!Number.isFinite(age) ||
 			age < 0 ||
 			age >= 60 * 60 * 1000

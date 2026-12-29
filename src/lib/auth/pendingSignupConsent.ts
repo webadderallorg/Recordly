@@ -1,5 +1,5 @@
 import type { signupConsentMetadata } from "./signupConsent";
-import { LEGAL_CONSENT_LABEL, SIGNUP_CONSENT_VERSION } from "./signupConsentCopy";
+import { matchesSignupNotice } from "./signupConsentCopy";
 
 type Metadata = ReturnType<typeof signupConsentMetadata>;
 type Storage = {
@@ -9,6 +9,16 @@ type Storage = {
 };
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 const MAX_PENDING = 5;
+const validAccount = (userId: string) =>
+	typeof userId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(userId);
+
+export function isSignupConsentStorageSuffix(suffix: string): boolean {
+	const retry = "-signup-consent-retry:";
+	const pending = "-signup-consent-";
+	return suffix.startsWith(retry)
+		? validAccount(suffix.slice(retry.length))
+		: suffix.startsWith(pending) && CHALLENGE.test(suffix.slice(pending.length));
+}
 
 function parseMetadata(value: string | null): Metadata | null {
 	if (typeof value !== "string" || value.length > 8192) return null;
@@ -16,10 +26,9 @@ function parseMetadata(value: string | null): Metadata | null {
 		const candidate = JSON.parse(value ?? "null")?.signup_consent;
 		if (
 			candidate?.legal_accepted !== true ||
-			candidate.version !== SIGNUP_CONSENT_VERSION ||
+			!matchesSignupNotice(candidate.version, candidate.legal_wording) ||
 			candidate.source !== "desktop-signup" ||
 			candidate.acceptance_method !== "continue-with-notice" ||
-			candidate.legal_wording !== LEGAL_CONSENT_LABEL ||
 			typeof candidate.recorded_at !== "string" ||
 			!Number.isFinite(Date.parse(candidate.recorded_at))
 		)
@@ -27,12 +36,12 @@ function parseMetadata(value: string | null): Metadata | null {
 		// Pending legal acknowledgement must never carry an inferred marketing choice.
 		return {
 			signup_consent: {
-				version: SIGNUP_CONSENT_VERSION,
+				version: candidate.version,
 				recorded_at: candidate.recorded_at,
 				source: "desktop-signup",
 				legal_accepted: true,
 				acceptance_method: "continue-with-notice",
-				legal_wording: LEGAL_CONSENT_LABEL,
+				legal_wording: candidate.legal_wording,
 			},
 		};
 	} catch {
@@ -41,9 +50,13 @@ function parseMetadata(value: string | null): Metadata | null {
 }
 
 /** A matching, server-validated PKCE flow establishes freshness; client clocks do not. */
-export function createPendingSignupConsentStore(storage: Storage, prefix: string) {
+export function createPendingSignupConsentStore(
+	storage: Storage,
+	prefix: string,
+	legacyPrefix?: string,
+) {
 	const memory = new Map<string, Metadata>();
-	const key = (challenge: string) => `${prefix}-signup-consent-${challenge}`;
+	const key = (challenge: string, project = prefix) => `${project}-signup-consent-${challenge}`;
 	const trimLegacyRecords = () => {
 		try {
 			const local = globalThis.localStorage;
@@ -97,6 +110,11 @@ export function createPendingSignupConsentStore(storage: Storage, prefix: string
 			if (stored === null) {
 				try {
 					stored = globalThis.localStorage?.getItem(key(challenge)) ?? null;
+					// A desktop with an encrypted verifier can still have its notice
+					// in legacy browser storage after an earlier metadata write failed.
+					if (stored === null && legacyPrefix)
+						stored =
+							globalThis.localStorage?.getItem(key(challenge, legacyPrefix)) ?? null;
 				} catch {
 					/* Missing acknowledgement never grants consent. */
 				}
@@ -115,6 +133,7 @@ export function createPendingSignupConsentStore(storage: Storage, prefix: string
 			}
 			try {
 				globalThis.localStorage?.removeItem(key(challenge));
+				if (legacyPrefix) globalThis.localStorage?.removeItem(key(challenge, legacyPrefix));
 			} catch {
 				/* A stale record cannot match a different one-use PKCE flow. */
 			}
@@ -126,8 +145,6 @@ export function createPendingSignupConsentStore(storage: Storage, prefix: string
 export function createSignupConsentRetryStore(storage: Storage, prefix: string) {
 	const memory = new Map<string, Metadata>();
 	let pending = Promise.resolve();
-	const validAccount = (userId: string) =>
-		typeof userId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(userId);
 	const key = (userId: string) => `${prefix}-signup-consent-retry:${userId}`;
 	const read = async (userId: string) => {
 		try {

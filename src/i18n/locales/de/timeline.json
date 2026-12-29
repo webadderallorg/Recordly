@@ -17,7 +17,11 @@
 		"addedSuggestions": "{{count}} interaktionsbasierte Zoomvorschläge hinzugefügt",
 		"label": "Zoom {{index}}",
 		"addZoom": "Zoom hinzufügen (Z)",
-		"suggestZooms": "Zooms vom Cursor vorschlagen"
+		"suggestZooms": "Zooms vom Cursor vorschlagen",
+		"automaticOne": "1 Zoomvorschlag auf Basis deiner Interaktionen hinzugefügt",
+		"automaticMany": "{{count}} Zoomvorschläge auf Basis deiner Interaktionen hinzugefügt",
+		"stopAutomatic": "Ausschalten",
+		"fit": "Gesamte Zeitleiste anzeigen"
 	},
 	"trim": {
 		"cannotPlace": "Trim kann hier nicht platziert werden",
@@ -46,6 +50,7 @@
 		"addAnnotation": "Drücke {{binding}}, um eine Anmerkung hinzuzufügen",
 		"addAudio": "Klicke auf das Musiksymbol, um Audio hinzuzufügen"
 	},
+	"actions": "Aktionen für die Zeitleiste",
 	"idle": {
 		"menu": "Leerlauf-Abschnitte (keine Cursor-Aktivität)",
 		"speedUp": "Leerlauf-Abschnitte beschleunigen",

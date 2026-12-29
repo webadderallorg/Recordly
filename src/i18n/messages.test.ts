@@ -33,6 +33,18 @@ describe("translation lookup", () => {
 			}),
 		).toContain("demo.mov");
 	});
+	it.each([
+		[1, "1 проект"],
+		[2, "2 проекта"],
+		[5, "5 проектов"],
+		[11, "11 проектов"],
+		[21, "21 проект"],
+		[22, "22 проекта"],
+	])("uses Russian project plurals for %i", (count, label) => {
+		expect(
+			translateForLocale("ru", "ui.projectCount", undefined, { count, number: count }),
+		).toBe(label);
+	});
 	it("uses explicit fallbacks and safely ignores inherited object properties", () => {
 		expect(
 			translateForLocale("ko", "common.unknown", "Fallback {{name}}", { name: "value" }),

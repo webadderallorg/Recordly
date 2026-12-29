@@ -288,6 +288,29 @@ describe("GIF renderer config", () => {
 			cursorClickEffectDurationMs: 720,
 		});
 	});
+
+	it("forwards the cursor zoom scaling into the frame renderer config", () => {
+		const config = buildGifFrameRendererConfig(
+			{
+				videoUrl: "file:///recording.mp4",
+				width: 1920,
+				height: 1080,
+				frameRate: 30,
+				loop: true,
+				sizePreset: "original",
+				wallpaper: "#101010",
+				zoomRegions: [],
+				showShadow: false,
+				shadowIntensity: 0,
+				backgroundBlur: 0,
+				cropRegion: { x: 0, y: 0, width: 1, height: 1 },
+				cursorZoomScaling: 0.4,
+			} as never,
+			{ width: 1920, height: 1080 },
+		);
+
+		expect(config.cursorZoomScaling).toBe(0.4);
+	});
 });
 
 /**

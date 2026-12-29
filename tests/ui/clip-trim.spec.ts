@@ -31,6 +31,40 @@ test.beforeEach(async ({ page }) => {
 	await expect(clip(page)).toHaveAttribute("data-end-ms", "6000", { timeout: 20000 });
 });
 
+test("the ghost head curves below the playhead without shifting the hover time", async ({
+	page,
+}) => {
+	await seekTo(page, 0.5);
+	const cap = page.getByTestId("playhead-cap");
+	const ghost = page.getByTestId("timeline-ghost-playhead");
+	await page.mouse.move(0, 0);
+	await expect(cap).toHaveCSS("width", "16px");
+	const box = (await cap.boundingBox())!;
+	const center = box.x + box.width / 2;
+	for (const dx of [-30, -24, -21, -16, -8, 0, 8, 16, 21, 24, 30]) {
+		await page.mouse.move(center + dx, box.y + 45);
+		await expect(ghost).toBeVisible();
+		await expect
+			.poll(async () => Math.abs((await ghost.boundingBox())!.x + 0.5 - center - dx))
+			.toBeLessThan(2);
+		const head = (await ghost.locator("div").first().boundingBox())!;
+		expect(head.width).toBe(box.width);
+		expect(head.height).toBe(box.height);
+		const horizontal = Math.abs(head.x - box.x);
+		const drop = head.y - box.y;
+		if (horizontal >= 28) {
+			expect(drop).toBe(0);
+		} else if (horizontal > box.width + 3) {
+			expect(drop).toBeGreaterThan(0);
+			expect(drop).toBeLessThan(horizontal > 22 ? 1 : 3);
+			expect(Math.hypot(horizontal, drop) - box.width).toBeGreaterThan(3);
+		} else {
+			expect(drop).toBeGreaterThan(0);
+			expect(Math.hypot(horizontal, drop) - box.width).toBeCloseTo(3, 1);
+		}
+	}
+});
+
 test("the expanded playhead pill stays attached at both timeline edges", async ({ page }) => {
 	const cap = page.getByTestId("playhead-cap");
 	const line = page.getByTestId("timeline-playhead").locator(":scope > div");

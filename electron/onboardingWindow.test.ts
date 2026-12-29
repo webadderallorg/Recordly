@@ -26,10 +26,15 @@ class FakeWindow extends EventEmitter {
 	destroyed = false;
 	visible = false;
 	preventClose = false;
+	audible = false;
 	url = "";
 	webContents = Object.assign(new EventEmitter(), {
 		isDestroyed: () => this.destroyed,
 		getURL: () => this.url,
+		isCurrentlyAudible: () => this.audible,
+		ipc: new EventEmitter(),
+		mainFrame: {},
+		send: vi.fn(),
 	});
 	loadURL = vi.fn(async (url: string) => {
 		this.url = url;
@@ -104,6 +109,71 @@ it("preserves existing work without closing its window and suppresses attempts t
 	expect(editor.isVisible()).toBe(true);
 	editor.show();
 	expect(editor.isVisible()).toBe(true);
+});
+
+it("reveals the next window immediately and closes the audible renderer after its fade", async () => {
+	const { showOnboardingWindow, closeOnboardingWindow, getStartupOnboardingWindow } =
+		await import("./windows");
+	const editor = new FakeWindow();
+	editor.show();
+	showOnboardingWindow({ startup: true });
+	const onboarding = windows[1];
+	onboarding.audible = true;
+	onboarding.show();
+
+	closeOnboardingWindow();
+
+	expect(onboarding.isVisible()).toBe(false);
+	expect(editor.isVisible()).toBe(true);
+	expect(getStartupOnboardingWindow()).toBeNull();
+	expect(onboarding.isDestroyed()).toBe(false);
+	expect(onboarding.webContents.send).toHaveBeenCalledWith("onboarding-soundtrack-stop");
+	onboarding.webContents.ipc.emit("onboarding-soundtrack-stopped", { senderFrame: {} });
+	expect(onboarding.isDestroyed()).toBe(false);
+	onboarding.webContents.ipc.emit("onboarding-soundtrack-stopped", {
+		senderFrame: onboarding.webContents.mainFrame,
+	});
+	expect(onboarding.isDestroyed()).toBe(true);
+});
+
+it("ends a pending soundtrack fade before capture starts, even during HUD reveal", async () => {
+	const { showOnboardingWindow, closeOnboardingWindow, beginHudCaptureProtection } = await import(
+		"./windows"
+	);
+	const hud = new FakeWindow();
+	hud.show();
+	showOnboardingWindow();
+	const onboarding = windows[1];
+	onboarding.audible = true;
+	hud.once("show", () => {
+		beginHudCaptureProtection();
+		expect(onboarding.isDestroyed()).toBe(true);
+	});
+
+	closeOnboardingWindow();
+
+	expect(hud.isVisible()).toBe(true);
+	expect(onboarding.webContents.ipc.listenerCount("onboarding-soundtrack-stopped")).toBe(0);
+	beginHudCaptureProtection();
+	expect(onboarding.destroy).toHaveBeenCalledOnce();
+});
+
+it("closes the hidden onboarding window if the renderer never completes its fade", async () => {
+	const { showOnboardingWindow, closeOnboardingWindow } = await import("./windows");
+	vi.useFakeTimers();
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	showOnboardingWindow();
+	const [onboarding] = windows;
+	onboarding.audible = true;
+
+	closeOnboardingWindow();
+	expect(onboarding.isDestroyed()).toBe(false);
+	vi.advanceTimersByTime(3000);
+
+	expect(onboarding.isDestroyed()).toBe(true);
+	expect(onboarding.webContents.ipc.listenerCount("onboarding-soundtrack-stopped")).toBe(0);
 });
 
 it("preloads the macOS drag panels when onboarding starts navigating", async () => {

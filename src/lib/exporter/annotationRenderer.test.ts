@@ -89,6 +89,34 @@ describe("blur annotation sampling at canvas edges", () => {
 	});
 	afterEach(() => vi.unstubAllGlobals());
 
+	it("follows a tracked pixelation tint in timeline time through the export camera", async () => {
+		const mask = blurAnnotation({
+			blurMode: "pixelate",
+			blurColor: "#000000",
+			maskTrack: {
+				offsetMs: 0,
+				rate: 1,
+				keys: [
+					{ atMs: 0, dx: 0, dy: 0, width: 1, height: 1 },
+					{ atMs: 200, dx: -50, dy: -50, width: 2, height: 3 },
+				],
+			},
+		});
+		await renderAnnotations(
+			target.context as unknown as CanvasRenderingContext2D,
+			[mask],
+			100,
+			100,
+			100,
+			1,
+			undefined,
+			{ scale: 2, x: -10, y: -20 },
+			undefined,
+			undefined,
+			0,
+		);
+		expect(target.context.fillRect).toHaveBeenCalledWith(40, 30, 30, 40);
+	});
 	it("keeps the padded sample drawable when a zoom moves it across the bottom-right edge", async () => {
 		await expect(
 			renderAnnotations(

@@ -1,6 +1,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import path from "node:path";
 import { app, BrowserWindow, nativeImage, systemPreferences, type WebContents } from "electron";
+import { appIconFilename, isChristmasIconSeason } from "../../../src/shared/appIcon";
 import { permissionAccessoryWindowOwners } from "../../permissionAccessoryWindowOwner";
 import { getPackagedRendererBaseUrl } from "../../rendererServer";
 import { ensurePermissionDragHelperBinary } from "../paths/binaries";
@@ -64,7 +65,9 @@ export function startPermissionAccessoryDrag(sender: WebContents) {
 	if (!active || active.window.isDestroyed() || active.window.webContents !== sender)
 		return { success: false };
 	const assets = process.env.VITE_PUBLIC || path.join(app.getAppPath(), "dist");
-	const icon = nativeImage.createFromPath(path.join(assets, "app-icons", "recordlymac-128.png"));
+	const icon = nativeImage.createFromPath(
+		path.join(assets, "app-icons", appIconFilename("darwin", isChristmasIconSeason(), 128)),
+	);
 	if (icon.isEmpty()) return { success: false };
 	sender.startDrag({ file: active.bundle, icon: icon.resize({ width: 64, height: 64 }) });
 	return { success: true };

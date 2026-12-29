@@ -1,6 +1,6 @@
 # Clip sequence timing
 
-Primary footage is an ordered, contiguous sequence. A visual clip separator has no duration. Both sides of a cut at 2.8 seconds represent 2.8 seconds, even if the second clip starts at a different point in the source recording.
+Primary footage is an ordered, contiguous sequence. A visual clip separator has no duration and provides a shared trim handle, not a transition effect. Both sides of a cut at 2.8 seconds represent 2.8 seconds, even if the second clip starts at a different point in the source recording.
 
 - `ClipRegion.startMs/endMs`: edited timeline coordinates.
 - `sourceStartMs`: the retained recording in-point. Packing or reordering never derives this from the new timeline position.

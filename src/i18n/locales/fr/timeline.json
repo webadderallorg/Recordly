@@ -17,7 +17,11 @@
 		"addedSuggestions": "Suggestions de zoom basées sur l'interaction ajoutées : {{count}}",
 		"label": "Zoom {{index}}",
 		"addZoom": "Ajouter un zoom (Z)",
-		"suggestZooms": "Suggérer des zooms à partir du curseur"
+		"suggestZooms": "Suggérer des zooms à partir du curseur",
+		"automaticOne": "1 suggestion de zoom basée sur vos interactions ajoutée",
+		"automaticMany": "{{count}} suggestions de zoom basées sur vos interactions ajoutées",
+		"stopAutomatic": "Désactiver",
+		"fit": "Afficher toute la timeline"
 	},
 	"trim": {
 		"cannotPlace": "Impossible de placer le découpage ici",
@@ -46,6 +50,7 @@
 		"addAnnotation": "Appuyez sur {{binding}} pour ajouter une annotation",
 		"addAudio": "Cliquez sur l’icône de musique pour ajouter de l’audio"
 	},
+	"actions": "Actions de la timeline",
 	"idle": {
 		"menu": "Passages inactifs (aucune activité du curseur)",
 		"speedUp": "Accélérer les passages inactifs",

@@ -44,19 +44,26 @@ export function openSavedSignIn(encrypted: Buffer, verifyKeychain = false): stri
 	if (!isSavedSignInCiphertext(encrypted) || encrypted.length <= tagEnd)
 		throw new Error("Invalid saved sign-in file.");
 	// Never generate a replacement key for a file that already requires one.
-	let key = cachedKey;
-	if (verifyKeychain || !key) {
-		key = readKey(false);
-		if (!verifyKeychain) cachedKey = key;
+	const key = verifyKeychain || !cachedKey ? readKey(false) : cachedKey;
+	try {
+		const decipher = createDecipheriv(
+			"aes-256-gcm",
+			key,
+			encrypted.subarray(MAGIC.length, nonceEnd),
+		);
+		decipher.setAAD(MAGIC);
+		decipher.setAuthTag(encrypted.subarray(nonceEnd, tagEnd));
+		const plaintext = Buffer.concat([
+			decipher.update(encrypted.subarray(tagEnd)),
+			decipher.final(),
+		]).toString("utf8");
+
+		// A stale or incorrect Keychain result must not poison the whole launch.
+		// Only retain a key after the GCM tag authenticates the current file.
+		cachedKey = key;
+		return plaintext;
+	} catch (error) {
+		cachedKey = undefined;
+		throw error;
 	}
-	const decipher = createDecipheriv(
-		"aes-256-gcm",
-		key,
-		encrypted.subarray(MAGIC.length, nonceEnd),
-	);
-	decipher.setAAD(MAGIC);
-	decipher.setAuthTag(encrypted.subarray(nonceEnd, tagEnd));
-	return Buffer.concat([decipher.update(encrypted.subarray(tagEnd)), decipher.final()]).toString(
-		"utf8",
-	);
 }

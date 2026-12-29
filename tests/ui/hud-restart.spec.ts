@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 for (const failure of ["none", "stop", "delete", "delete-result"] as const) {
 	test(`HUD discard returns to setup only after capture cleanup (${failure})`, async ({
@@ -57,7 +58,7 @@ for (const failure of ["none", "stop", "delete", "delete-result"] as const) {
 			});
 		};
 		await installDesktopBridgeOverrides(page, setup, failure);
-		await page.goto("/?windowType=hud-overlay");
+		await openHud(page);
 		const record = page.getByRole("button", { name: "Record", exact: true });
 		await expect(record).toBeEnabled({ timeout: 30000 });
 		await record.click();

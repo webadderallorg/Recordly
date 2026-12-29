@@ -13,6 +13,7 @@ export const MEDIA_CONTENT_TYPES: Record<string, string> = {
 	".mp3": "audio/mpeg",
 	".ogg": "audio/ogg",
 	".png": "image/png",
+	".webp": "image/webp",
 	".jpg": "image/jpeg",
 	".jpeg": "image/jpeg",
 };

@@ -14,6 +14,8 @@
 	"backToPermissions": "Revenir aux autorisations",
 	"pages": "Pages de bienvenue",
 	"providerUnavailable": "La connexion avec {{provider}} n’est pas encore disponible.",
+	"secureStorageUnavailable": "Déverrouillez le trousseau du système et réessayez. Sous Linux, vérifiez que le service de trousseau est actif.",
+	"sessionSaveFailed": "Recordly n’a pas pu enregistrer votre nouvelle session. Redémarrez Recordly et reconnectez-vous avec un nouveau code ou lien.",
 	"signInFailed": "La connexion a échoué. Vérifiez votre connexion et réessayez.",
 	"signInBrowserPending": "Poursuivez dans votre navigateur. S’il ne s’est pas ouvert, copiez le lien et ouvrez-le dans un autre navigateur.",
 	"signInBrowserOpenFailed": "Recordly n’a pas pu ouvrir la page de connexion. Copiez le lien et ouvrez-le dans votre navigateur.",
