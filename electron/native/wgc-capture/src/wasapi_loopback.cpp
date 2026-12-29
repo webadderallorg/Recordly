@@ -1,5 +1,6 @@
 #include "wasapi_loopback.h"
 #include "audio_sample_placement.h"
+#include "audio_output_hotplug.h"
 #include <functiondiscoverykeys_devpkey.h>
 #include <iostream>
 #include <cstring>
@@ -211,28 +212,29 @@ bool WasapiCapture::initializeLoopback(
         IID_IMMDeviceEnumerator_, reinterpret_cast<void**>(&enumerator_));
     if (FAILED(hr)) return false;
 
-    if (!deviceId.empty() && deviceId != "default") {
+    if (useDefaultAudioOutput(deviceId, deviceName)) {
+        hr = enumerator_->GetDefaultAudioEndpoint(eRender, eConsole, &device_);
+        return SUCCEEDED(hr) && device_ && initializeCommon();
+    }
+
+    if (!deviceId.empty()) {
         const std::wstring requestedId = utf8ToWide(deviceId);
         hr = enumerator_->GetDevice(requestedId.c_str(), &device_);
         if (SUCCEEDED(hr) && device_) {
             if (initializeCommon()) return true;
-            // An inactive endpoint can still resolve by ID. Look for an active
-            // replacement with the saved friendly name before using the default.
+            // Inactive IDs can still resolve. Try a unique active replacement by name.
             releaseEndpoint();
         }
     }
-    if (!deviceName.empty() && deviceId != "default") {
+    if (!deviceName.empty()) {
         device_ = findRenderDeviceByName(utf8ToWide(deviceName));
         if (device_) {
             if (initializeCommon()) return true;
             releaseEndpoint();
         }
     }
-    if (deviceId != "default" && (!deviceId.empty() || !deviceName.empty())) {
-        std::cerr << "WARNING: Requested system audio output unavailable; using default" << std::endl;
-    }
-    hr = enumerator_->GetDefaultAudioEndpoint(eRender, eConsole, &device_);
-    return SUCCEEDED(hr) && device_ && initializeCommon();
+    // main.cpp reports SYSTEM_AUDIO_CAPTURE_UNAVAILABLE to the recorder.
+    return false;
 }
 
 bool WasapiCapture::initializeMic(

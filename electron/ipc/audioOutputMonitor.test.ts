@@ -86,6 +86,24 @@ describe("audio output level monitor lifecycle", () => {
 		child.emit("close", 0);
 	});
 
+	it("allows a temporarily unavailable endpoint to recover during startup", async () => {
+		vi.useFakeTimers();
+		const { manager, child, launched } = launchPendingMonitor();
+		const owner = new FakeOwner();
+		const startup = manager.subscribe(owner);
+		await launched;
+		child.stdout.write("AUDIO_UNAVAILABLE\tdefault\n");
+		await vi.advanceTimersByTimeAsync(500);
+		child.stdout.write("AUDIO_LEVEL\tusb\t0.1\t0.3\n");
+		await expect(startup).resolves.toEqual({ success: true });
+		await vi.advanceTimersByTimeAsync(50);
+		expect(owner.send).toHaveBeenLastCalledWith("audio-output-level", [
+			expect.objectContaining({ deviceId: "usb", level: 30 }),
+		]);
+		child.stdin.on("data", () => child.emit("close", 0));
+		await manager.unsubscribe(owner);
+	});
+
 	it("returns the startup diagnostic and releases the subscription on early exit", async () => {
 		const { child, launched, manager } = launchPendingMonitor();
 		const owner = new FakeOwner();

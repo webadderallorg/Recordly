@@ -358,14 +358,6 @@ int runAudioOutputLevelMonitor() {
     }
 
     std::vector<OutputMonitorDevice> monitors;
-    refreshAudioOutputs(enumerator, monitors);
-    if (monitors.empty()) {
-        enumerator->Release();
-        std::cerr << "ERROR: No audio output monitor could be initialized" << std::endl;
-        if (shouldUninitialize) CoUninitialize();
-        return 1;
-    }
-
     std::atomic<bool> stopRequested{false};
     std::thread stdinThread([&stopRequested]() {
         std::string line;
@@ -382,8 +374,10 @@ int runAudioOutputLevelMonitor() {
     });
 
     constexpr auto refreshInterval = std::chrono::milliseconds(500);
-    auto defaultDeviceId = defaultOutputId(enumerator);
-    auto nextRefresh = std::chrono::steady_clock::now() + refreshInterval;
+    // Retry an empty first enumeration just like a hotplug. Electron bounds
+    // startup by requiring a valid reading within three seconds.
+    std::wstring defaultDeviceId;
+    auto nextRefresh = std::chrono::steady_clock::now();
     while (!stopRequested.load()) {
         const auto now = std::chrono::steady_clock::now();
         if (now >= nextRefresh) {

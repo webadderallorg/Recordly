@@ -29,6 +29,7 @@ export {
 
 type UseScreenRecorderReturn = {
 	recording: boolean;
+	recordingSystemAudio: boolean;
 	paused: boolean;
 	finalizing: boolean;
 	restarting: boolean;
@@ -81,6 +82,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	useAgentCapture({ ...context, ...stop, ...startup, ...controls });
 	const {
 		recording,
+		recordingSystemAudio,
 		restarting,
 		restartRecording,
 		paused,
@@ -112,6 +114,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	} = { ...context, ...controls };
 	return {
 		recording,
+		recordingSystemAudio,
 		restarting,
 		restartRecording,
 		paused,

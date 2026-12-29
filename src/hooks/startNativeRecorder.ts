@@ -259,7 +259,7 @@ export async function startNativeRecorder(
 				);
 			}
 
-			setRecording(true);
+			setRecording(true, systemAudioEnabled && !nativeResult.systemAudioCaptureUnavailable);
 			try {
 				await window.electronAPI?.setRecordingState(true);
 			} catch (stateError) {

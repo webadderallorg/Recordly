@@ -32,13 +32,17 @@ describe("resolveAudioOutputDeviceSelection", () => {
 		).toEqual({ deviceId: "new-headphones-id", label: "耳机 (USB Audio)" });
 	});
 
-	it("uses the default output when no preferred device is available", () => {
-		expect(resolveAudioOutputDeviceSelection(devices, "missing", "已拔出设备")).toEqual({
-			deviceId: "default",
-			label: "系统默认设备",
-		});
+	it("preserves a missing preference without marking another output selected", () => {
+		const missing = resolveAudioOutputDeviceSelection(devices, "missing", "已拔出设备");
+		expect(missing).toEqual({ deviceId: "missing", label: "已拔出设备" });
+		expect(devices.some((device) => device.deviceId === missing.deviceId)).toBe(false);
 	});
-
+	it("uses the default for unspecified and explicitly default routes", () => {
+		expect(resolveAudioOutputDeviceSelection(devices).deviceId).toBe("default");
+		expect(
+			resolveAudioOutputDeviceSelection(devices, "default", "耳机 (USB Audio)").deviceId,
+		).toBe("default");
+	});
 	it("returns the first output when the platform does not expose a default entry", () => {
 		const physicalOnly = devices.slice(1);
 		expect(resolveAudioOutputDeviceSelection(physicalOnly, undefined, undefined)).toEqual({
@@ -48,7 +52,7 @@ describe("resolveAudioOutputDeviceSelection", () => {
 	});
 
 	it("returns the default selection when no outputs are exposed", () => {
-		expect(resolveAudioOutputDeviceSelection([], "missing", "已拔出设备")).toEqual({
+		expect(resolveAudioOutputDeviceSelection([])).toEqual({
 			deviceId: "default",
 			label: "",
 		});
@@ -193,9 +197,7 @@ describe("recordable Windows outputs", () => {
 			],
 			browser,
 		);
-		expect(resolveAudioOutputDeviceSelection(outputs, "old", "Headset").deviceId).toBe(
-			"default",
-		);
+		expect(resolveAudioOutputDeviceSelection(outputs, "old", "Headset").deviceId).toBe("old");
 	});
 });
 
@@ -209,7 +211,7 @@ it("prefers exact output names, then only an unambiguous normalized name", () =>
 		[],
 	);
 	expect(resolveAudioOutputDeviceSelection(outputs, "old", "A-B").deviceId).toBe("two");
-	expect(resolveAudioOutputDeviceSelection(outputs, "old", "A_B").deviceId).toBe("default");
+	expect(resolveAudioOutputDeviceSelection(outputs, "old", "A_B").deviceId).toBe("old");
 	expect(resolveAudioOutputDeviceSelection(outputs, "old", "耳机-usb").deviceId).toBe("three");
-	expect(resolveAudioOutputDeviceSelection(outputs, "old", "音箱-usb").deviceId).toBe("default");
+	expect(resolveAudioOutputDeviceSelection(outputs, "old", "音箱-usb").deviceId).toBe("old");
 });

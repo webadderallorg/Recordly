@@ -109,6 +109,7 @@ function LaunchWindowContent() {
 		setMicrophoneEnabled,
 		microphoneDeviceId,
 		setMicrophoneDeviceId,
+		recordingSystemAudio,
 		systemAudioEnabled,
 		systemAudioDeviceId,
 		systemAudioDeviceName,
@@ -358,7 +359,7 @@ function LaunchWindowContent() {
 	}, [cancelRecordingStart]);
 	const recordingControls = (
 		<RecordingControls
-			systemAudioEnabled={systemAudioEnabled}
+			systemAudioEnabled={recordingSystemAudio}
 			busy={restarting || discarding}
 			paused={paused}
 			elapsed={elapsed}

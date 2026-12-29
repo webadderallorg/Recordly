@@ -51,7 +51,7 @@ export function resolveAudioOutputDeviceSelection(
 		}
 	}
 
-	if (preferredLabel) {
+	if (preferredLabel && preferredDeviceId !== "default") {
 		const candidates = devices.filter((device) => device.deviceId !== "default");
 		let matches = candidates.filter(
 			(device) => (device.nativeLabel ?? device.label) === preferredLabel,
@@ -69,6 +69,11 @@ export function resolveAudioOutputDeviceSelection(
 		}
 	}
 
+	// Keep an unavailable preference off the active rows until it returns
+	// or the user explicitly chooses another output.
+	if (preferredDeviceId && preferredDeviceId !== "default") {
+		return { deviceId: preferredDeviceId, label: preferredLabel ?? "" };
+	}
 	const defaultDevice = devices.find((device) => device.deviceId === "default");
 	if (defaultDevice) {
 		return { deviceId: defaultDevice.deviceId, label: defaultDevice.label };
@@ -175,7 +180,6 @@ export function useAudioOutputDevices(
 	preferredLabel?: string,
 ) {
 	const [devices, setDevices] = useState<AudioOutputDevice[]>([]);
-	const [selectedDeviceId, setSelectedDeviceId] = useState("default");
 	const [isLoading, setIsLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -202,14 +206,6 @@ export function useAudioOutputDevices(
 				}
 
 				setDevices(outputs);
-				setSelectedDeviceId((currentDeviceId) => {
-					const selection = resolveAudioOutputDeviceSelection(
-						outputs,
-						preferredDeviceId ?? currentDeviceId,
-						preferredLabel,
-					);
-					return selection.deviceId;
-				});
 				setIsLoading(false);
 			} catch (loadError) {
 				if (!mounted || !isLatestAudioOutputDeviceRequest(requestId, latestRequestId)) {
@@ -237,11 +233,11 @@ export function useAudioOutputDevices(
 			latestRequestId += 1;
 			navigator.mediaDevices?.removeEventListener("devicechange", handleDeviceChange);
 		};
-	}, [enabled, preferredDeviceId, preferredLabel]);
+	}, [enabled]);
 
 	const selectedDevice = resolveAudioOutputDeviceSelection(
 		devices,
-		selectedDeviceId,
+		preferredDeviceId,
 		preferredLabel,
 	);
 
@@ -249,7 +245,6 @@ export function useAudioOutputDevices(
 		devices,
 		selectedDeviceId: selectedDevice.deviceId,
 		selectedDevice,
-		setSelectedDeviceId,
 		isLoading,
 		error,
 	};

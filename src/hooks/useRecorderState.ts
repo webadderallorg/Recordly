@@ -15,11 +15,13 @@ export function useRecorderState(
 ) {
 	const { browserMicrophoneProfile, requestedBrowserMicrophoneProfile } = context;
 	const [recording, setRecordingValue] = useState(false);
+	const [recordingSystemAudio, setRecordingSystemAudio] = useState(false);
 
 	const recordingActive = useRef(false);
 
-	const setRecording = useCallback((value: boolean) => {
+	const setRecording = useCallback((value: boolean, systemAudioIncluded = false) => {
 		recordingActive.current = value;
+		setRecordingSystemAudio(value && systemAudioIncluded);
 		setRecordingValue(value);
 	}, []);
 
@@ -93,6 +95,7 @@ export function useRecorderState(
 
 	return {
 		recording,
+		recordingSystemAudio,
 		recordingActive,
 		setRecording,
 		paused,

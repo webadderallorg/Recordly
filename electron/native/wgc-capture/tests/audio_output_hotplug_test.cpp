@@ -41,5 +41,8 @@ int main() {
     failOpen = false;
     refresh({L"usb"});
     if (streamFor(L"usb") != 4) return 6;
+    if (!useDefaultAudioOutput("", "") || !useDefaultAudioOutput("default", "Speakers")) return 7;
+    if (useDefaultAudioOutput("usb", "") || useDefaultAudioOutput("", "Headset") ||
+        useDefaultAudioOutput("usb", "Headset")) return 8;
     return 0;
 }
