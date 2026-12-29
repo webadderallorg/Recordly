@@ -543,10 +543,14 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 		const interrupted = () => finish(false);
 		const finish = (completed: boolean) => {
 			event.sender.off("destroyed", interrupted);
+			event.sender.off("render-process-gone", interrupted);
+			event.sender.off("did-navigate", interrupted);
 			pendingTakes.delete(key);
 			complete(completed);
 		};
 		event.sender.once("destroyed", interrupted);
+		event.sender.once("render-process-gone", interrupted);
+		event.sender.once("did-navigate", interrupted);
 		pendingTakes.set(key, { owner: event.sender, ready, finish });
 	});
 	handle("resolve-recording-take", async (_, file: string) => {
@@ -1180,6 +1184,8 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 				const discarding = () =>
 					take !== undefined &&
 					version === currentProjectContextVersion &&
+					currentVideoPath === video &&
+					!pendingTakes.has(path.basename(take)) &&
 					currentRecordingSession === session;
 				const deps = libraryDeletionDependencies(options?.protectedSources, discarding);
 				const plan = options?.includeSources
@@ -1221,7 +1227,11 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 									sourcesKept.push(...removable);
 									return;
 								}
-								const primary = await trashRecordingSources([take]);
+								const primary = await trashRecordingSources(
+									[take],
+									take,
+									discarding,
+								);
 								sourcesDeleted.push(...primary.deleted);
 								result.errors.push(...primary.errors);
 								if (!primary.deleted.includes(take)) {
@@ -1235,7 +1245,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 							for (let index = 0; index < remaining.length; index += 500) {
 								const batch = remaining.slice(index, index + 500);
 								const media = take
-									? await trashRecordingSources(batch, take)
+									? await trashRecordingSources(batch, take, discarding)
 									: await trashRecordingSources(batch);
 								sourcesDeleted.push(...media.deleted);
 								result.errors.push(...media.errors);

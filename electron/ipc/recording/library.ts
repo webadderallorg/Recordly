@@ -15,7 +15,11 @@ const isRecording = (name: string) =>
 const batchKey = (paths: string[]) => JSON.stringify([...new Set(paths)].sort());
 
 /** Trash only the selected source files, without also removing companion tracks. */
-export function trashRecordingSources(paths: unknown, discardTake?: string) {
+export function trashRecordingSources(
+	paths: unknown,
+	discardTake?: string,
+	canDiscard?: () => boolean,
+) {
 	const task = mutation.then(async () => {
 		if (
 			!Array.isArray(paths) ||
@@ -41,6 +45,11 @@ export function trashRecordingSources(paths: unknown, discardTake?: string) {
 		const errors: string[] = [];
 		for (const file of selected) {
 			try {
+				// Recheck after queueing and validation, immediately before each OS move.
+				if (canDiscard && !canDiscard()) {
+					errors.push("The active recording changed.");
+					break;
+				}
 				await shell.trashItem(file);
 				deleted.push(file);
 			} catch {

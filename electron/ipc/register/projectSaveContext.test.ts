@@ -603,7 +603,7 @@ it.each([
 		includeSources: true,
 		requiredSource: take,
 	});
-	expect(mocks.trashSources).toHaveBeenNthCalledWith(1, [take]);
+	expect(mocks.trashSources).toHaveBeenNthCalledWith(1, [take], take, expect.any(Function));
 	if (mode === "locked") {
 		expect(mocks.trashSources).toHaveBeenCalledOnce();
 		expect(result.sourcesKept).toContain(webcam);
@@ -641,4 +641,21 @@ it("withholds discard until the recording HUD finishes its background writes", a
 	await resolution;
 	expect(available).toHaveBeenCalledWith(take);
 	expect(sender.listenerCount("destroyed")).toBe(0);
+});
+
+it.each([
+	"render-process-gone",
+	"did-navigate",
+	"destroyed",
+])("releases pending recording checks on %s", async (signal) => {
+	const take = path.resolve("/recordings/recording-1.mp4");
+	const sender = new EventEmitter();
+	const pending = vi
+		.mocked(ipcMain.on)
+		.mock.calls.find(([channel]) => channel === "recording-sidecars-pending")![1];
+	pending({ sender } as unknown as Electron.IpcMainEvent, take, true);
+	const waiting = handlers.get("resolve-recording-take")!(event, take);
+	sender.emit(signal);
+	await expect(waiting).resolves.toBeNull();
+	expect(sender.eventNames()).toEqual([]);
 });

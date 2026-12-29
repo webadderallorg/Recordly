@@ -556,3 +556,13 @@ it("discards timing metadata only after moving the matching microphone track", a
 	expect((await trashRecordingSources([audio], take)).deleted).toEqual([audio]);
 	await expect(fs.access(metadata)).rejects.toThrow();
 });
+
+it("leaves the recording intact when its discard context changes while queued", async () => {
+	const take = path.join(state.root, "recording-1.mp4");
+	await fs.writeFile(take, "fixture");
+	let active = true;
+	const result = trashRecordingSources([take], take, () => active);
+	active = false;
+	expect(await result).toMatchObject({ deleted: [], errors: ["The active recording changed."] });
+	expect(await fs.readFile(take, "utf8")).toBe("fixture");
+});
