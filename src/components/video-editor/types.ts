@@ -420,13 +420,6 @@ export interface ClipRegion {
 	freezeFrames?: ClipFreezeFrame[];
 }
 
-/** A clip freeze frame in source time, as consumed by playback and export. */
-export interface FreezeRegion {
-	id: string;
-	sourceMs: number;
-	durationMs: number;
-}
-
 export interface ClipFreezeTimelineSpan {
 	id: string;
 	clipId: string;
@@ -465,19 +458,6 @@ export function getClipFreezeTimelineSpans(clip: ClipRegion): ClipFreezeTimeline
 			durationMs,
 		};
 	});
-}
-
-/** Every clip hold in source time, sorted by the held source frame. */
-export function getClipFreezeRegions(clips: ClipRegion[]): FreezeRegion[] {
-	return clips
-		.flatMap((clip) =>
-			getClipFreezeTimelineSpans(clip).map(({ id, sourceMs, durationMs }) => ({
-				id,
-				sourceMs,
-				durationMs,
-			})),
-		)
-		.sort((left, right) => left.sourceMs - right.sourceMs);
 }
 
 export function isFreezeFrameAtTime(timeMs: number, clips: ClipRegion[]): boolean {
@@ -607,17 +587,16 @@ function mapTimelineTimeToSourceTimeInClip(timeMs: number, clip: ClipRegion): nu
 	);
 }
 
-function mapSourceTimeToTimelineTimeInClip(timeMs: number, clip: ClipRegion): number {
+/** Preserve sub-millisecond boundaries until each caller chooses how to round. */
+export function projectClipSourceTime(timeMs: number, clip: ClipRegion): number {
 	let heldBeforeMs = 0;
 	for (const span of getClipFreezeTimelineSpans(clip)) {
 		if (span.sourceMs >= timeMs) break;
 		heldBeforeMs += span.durationMs;
 	}
 
-	return Math.round(
-		clip.startMs +
-			(timeMs - getClipSourceStartMs(clip)) / getSafeClipSpeed(clip) +
-			heldBeforeMs,
+	return (
+		clip.startMs + (timeMs - getClipSourceStartMs(clip)) / getSafeClipSpeed(clip) + heldBeforeMs
 	);
 }
 
@@ -651,7 +630,7 @@ export function mapSourceTimeToTimelineTime(timeMs: number, clips: ClipRegion[])
 			continue;
 		}
 
-		return mapSourceTimeToTimelineTimeInClip(roundedTimeMs, clip);
+		return Math.round(projectClipSourceTime(roundedTimeMs, clip));
 	}
 
 	if (sortedClips.length === 0) {

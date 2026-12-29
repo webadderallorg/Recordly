@@ -81,10 +81,13 @@ export function useClipRegionCommands({
 	t,
 }: UseClipRegionCommandsParams) {
 	const applySequence = useCallback(
-		(edited: ClipRegion[]) => {
-			const next = packClipSequence(edited);
+		(edited: ClipRegion[], plannedZooms?: ZoomRegion[]) => {
+			// Freeze plans have already resolved gaps, overlap checks and zoom timing.
+			const next = plannedZooms ? edited : packClipSequence(edited);
 			setClipRegions(next);
-			setZoomRegions((current) => rippleRegions(current, clipRegions, next));
+			setZoomRegions(
+				plannedZooms ?? ((current) => rippleRegions(current, clipRegions, next)),
+			);
 			setAnnotationRegions((current) => rippleRegions(current, clipRegions, next));
 			setAudioRegions((current) => rippleRegionAnchors(current, clipRegions, next));
 		},
@@ -327,7 +330,7 @@ export function useClipRegionCommands({
 				return;
 			}
 			if (plan.created) {
-				applySequence(plan.clipRegions);
+				applySequence(plan.clipRegions, plan.zoomRegions);
 			}
 			handleSelectClip(plan.clipId);
 		},
@@ -348,7 +351,7 @@ export function useClipRegionCommands({
 				warnFreezeFrameBlocked(plan.blockedReason);
 				return;
 			}
-			applySequence(plan.clipRegions);
+			applySequence(plan.clipRegions, plan.zoomRegions);
 		},
 		[clipRegions, applySequence, warnFreezeFrameBlocked, zoomRegions],
 	);
@@ -362,7 +365,7 @@ export function useClipRegionCommands({
 				freezeFrameId,
 			});
 			if (!plan) return;
-			applySequence(plan.clipRegions);
+			applySequence(plan.clipRegions, plan.zoomRegions);
 		},
 		[clipRegions, applySequence, zoomRegions],
 	);

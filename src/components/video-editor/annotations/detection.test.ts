@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { groupMaskMatches, scanRecording } from "./detection";
+import { groupMaskMatches, scanRecording, timelineMatches } from "./detection";
 import { createAnnotation } from "./model";
 import { activeMasks } from "./scene";
 
@@ -131,4 +131,37 @@ it("excludes Vision startup from scan time estimates", async () => {
 	} finally {
 		clock.mockRestore();
 	}
+});
+
+it("freezes a tracked redaction during a hold and delays subsequent detections", () => {
+	const frames = Array.from({ length: 30 }, (_, i) => ({
+		timeMs: i * 100,
+		boxes: i < 10 || i >= 20 ? [{ ...box, y: 0.1 + i * 0.01 }] : [],
+	}));
+	const held = {
+		...clip,
+		endMs: 5000,
+		freezeFrames: [{ id: "hold", offsetMs: 500, durationMs: 2000 }],
+	};
+	const matches = timelineMatches(frames, [held]);
+	expect(matches.map((m) => [m.startMs, m.endMs])).toEqual([
+		[0, 3000],
+		[3900, 5000],
+	]);
+	const block = createAnnotation({ ...groupMaskMatches(matches), id: "mask", type: "blur" });
+	const original = createAnnotation({
+		...groupMaskMatches(timelineMatches(frames, [{ ...clip, endMs: 3000 }])),
+		id: "ref",
+		type: "blur",
+	});
+	for (const [at, source] of [
+		[1500, 500],
+		[2700, 700],
+		[4200, 2200],
+	]) {
+		expect(activeMasks([block], at)[0].position.y).toBeCloseTo(
+			activeMasks([original], source)[0].position.y,
+		);
+	}
+	expect(activeMasks([block], 3500)).toHaveLength(0);
 });

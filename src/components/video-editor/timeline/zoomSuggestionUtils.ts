@@ -3,6 +3,7 @@ import {
 	type CursorTelemetryPoint,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
+	projectClipSourceTime,
 	type ZoomFocus,
 } from "../types";
 import { getCursorPressIntervals } from "../videoPlayback/cursorPress";
@@ -249,8 +250,6 @@ export function buildInteractionZoomSuggestions(params: {
 					.map((clip) => {
 						const sourceStart = getClipSourceStartMs(clip);
 						const sourceEnd = getClipSourceEndMs(clip);
-						const speed =
-							Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
 						const candidates = clickCandidates.flatMap((candidate) => {
 							const end = candidate.endTimeMs ?? candidate.centerTimeMs;
 							if (
@@ -262,14 +261,14 @@ export function buildInteractionZoomSuggestions(params: {
 							return [
 								{
 									...candidate,
-									centerTimeMs:
-										clip.startMs +
-										(Math.max(candidate.centerTimeMs, sourceStart) -
-											sourceStart) /
-											speed,
-									endTimeMs:
-										clip.startMs +
-										(Math.min(end, sourceEnd) - sourceStart) / speed,
+									centerTimeMs: projectClipSourceTime(
+										Math.max(candidate.centerTimeMs, sourceStart),
+										clip,
+									),
+									endTimeMs: projectClipSourceTime(
+										Math.min(end, sourceEnd),
+										clip,
+									),
 								},
 							];
 						});

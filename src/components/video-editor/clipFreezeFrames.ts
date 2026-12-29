@@ -139,7 +139,7 @@ export function remapZoomRegionsForClipChange(
 	return { zoomRegions: remappedZoomRegions, hasOverlap };
 }
 
-function planGrowingClipChange(params: {
+function planFreezeChange(params: {
 	clipRegions: ClipRegion[];
 	zoomRegions: ZoomRegion[];
 	previousClip: ClipRegion;
@@ -166,7 +166,7 @@ function planGrowingClipChange(params: {
 	}
 
 	const zoomPlan = remapZoomRegionsForClipChange(zoomRegions, previousClip, nextClip);
-	if (zoomPlan.hasOverlap) {
+	if (nextClip.endMs > previousClip.endMs && zoomPlan.hasOverlap) {
 		return { blockedReason: "zoom-overlap" };
 	}
 
@@ -236,7 +236,7 @@ export function planAddClipFreezeFrame(params: {
 		...(clip.freezeFrames ?? []),
 		{ id: freezeFrameId, offsetMs, durationMs },
 	]);
-	const plan = planGrowingClipChange({
+	const plan = planFreezeChange({
 		clipRegions,
 		zoomRegions,
 		previousClip: clip,
@@ -273,7 +273,7 @@ export function planClipFreezeFrameDurationChange(params: {
 		),
 	);
 
-	return planGrowingClipChange({
+	return planFreezeChange({
 		clipRegions,
 		zoomRegions,
 		previousClip: clip,
@@ -304,14 +304,14 @@ export function planRemoveClipFreezeFrame(params: {
 		getSortedClipFreezeFrames(clip).filter((candidate) => candidate.id !== freezeFrameId),
 	);
 
-	return {
-		clipRegions: clipRegions.map((candidate) =>
-			candidate.id === clipId ? nextClip : candidate,
-		),
-		zoomRegions: remapZoomRegionsForClipChange(zoomRegions, clip, nextClip).zoomRegions,
-		clipId,
+	const plan = planFreezeChange({
+		clipRegions,
+		zoomRegions,
+		previousClip: clip,
+		nextClip,
 		freezeFrameId,
-	};
+	});
+	return "blockedReason" in plan ? null : plan;
 }
 
 /**
@@ -355,7 +355,10 @@ export function getRightClipFreezeFramesAfterSplit(
 	}
 
 	const splitOffsetMs = Math.round((splitMs - clip.startMs) * getSafeClipSpeed(clip));
-	return getSortedClipFreezeFrames(clip).map((freezeFrame) => ({
+	const frames = getSortedClipFreezeFrames(clip);
+	// The rounded timeline boundary can still be past a hold in source time.
+	if (frames.some((frame) => frame.offsetMs < splitOffsetMs)) return null;
+	return frames.map((freezeFrame) => ({
 		...freezeFrame,
 		offsetMs: freezeFrame.offsetMs - splitOffsetMs,
 	}));

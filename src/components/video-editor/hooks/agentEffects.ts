@@ -5,7 +5,7 @@ import {
 	createAnnotation,
 	nextAnnotationLayer,
 } from "../annotations/model";
-import { getClipSourceEndMs, getClipSourceStartMs } from "../types";
+import { getClipSourceEndMs, getClipSourceStartMs, mapSourceTimeToTimelineTime } from "../types";
 import { isCursorPress } from "../videoPlayback/cursorPress";
 import type { TimelineInput } from "./agentTimeline";
 
@@ -127,7 +127,11 @@ export function agentEffects(
 					return (
 						point.timeMs >= start &&
 						point.timeMs < getClipSourceEndMs(clip) &&
-						active(clip.startMs + (point.timeMs - start) / clip.speed)
+						active(
+							clip.freezeFrames?.length
+								? mapSourceTimeToTimelineTime(point.timeMs, [clip])
+								: clip.startMs + (point.timeMs - start) / clip.speed,
+						)
 					);
 				});
 			})

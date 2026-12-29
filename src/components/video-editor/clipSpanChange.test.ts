@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeClipSpan, changeClipSpeed } from "./clipSpanChange";
+import { changeClipSpan, changeClipSpeed, clipResizeEndMs } from "./clipSpanChange";
 import { getClipSourceEndMs } from "./types";
 
 describe("clip span changes", () => {
@@ -92,4 +92,19 @@ it("trims held footage without moving its source frame or extending the source o
 	expect(later.sourceStartMs).toBe(6400);
 	expect(getClipSourceEndMs(later)).toBe(9000);
 	expect(changeClipSpeed(clip, 1).endMs).toBe(4500);
+});
+
+it("lets the end handle reveal the full source without scaling the hold", () => {
+	const clip = {
+		id: "a",
+		startMs: 1000,
+		endMs: 5500,
+		speed: 2,
+		sourceStartMs: 0,
+		sourceMaxMs: 10000,
+		freezeFrames: [{ id: "f", offsetMs: 2000, durationMs: 2000 }],
+	};
+	const end = clipResizeEndMs(clip, 12000);
+	expect(end).toBe(8000);
+	expect(getClipSourceEndMs(changeClipSpan(clip, clip.startMs, end, 12000))).toBe(10000);
 });

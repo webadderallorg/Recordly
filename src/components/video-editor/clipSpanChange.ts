@@ -4,6 +4,7 @@ import {
 	getClipFreezeTotalMs,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
+	getSafeClipSpeed,
 } from "./types";
 
 export function changeClipSpan(
@@ -143,4 +144,13 @@ export function retainedTail(clip: ClipRegion, startMs: number, sourceStartMs: n
 		getClipSourceEndMs(tail) === end
 		? tail
 		: null;
+}
+
+export function clipResizeEndMs(clip: ClipRegion, sourceDurationMs: number) {
+	const remaining =
+		Math.min(sourceDurationMs, clip.sourceMaxMs ?? Infinity) - getClipSourceStartMs(clip);
+	return Math.max(
+		clip.endMs,
+		Math.floor(clip.startMs + remaining / getSafeClipSpeed(clip) + getClipFreezeTotalMs(clip)),
+	);
 }

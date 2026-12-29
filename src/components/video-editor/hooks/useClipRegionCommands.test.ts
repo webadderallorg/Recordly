@@ -68,3 +68,32 @@ it("declines empty splits and trims before committing editor state", () => {
 	expect(commands.handleClipSpanChange("slow", { start: 0, end: 1 })).toBe(false);
 	expect(setClipRegions).not.toHaveBeenCalled();
 });
+
+it("applies the planned freeze without closing a gap or dropping its independent zoom", () => {
+	const setClipRegions = vi.fn(),
+		setZoomRegions = vi.fn();
+	const zoom = { id: "gap", startMs: 6100, endMs: 6500, depth: 2, focus: { cx: 0.5, cy: 0.5 } };
+	const commands = useClipRegionCommands({
+		clipRegions: [
+			{
+				id: "a",
+				startMs: 0,
+				endMs: 6000,
+				speed: 1,
+				freezeFrames: [{ id: "f", offsetMs: 500, durationMs: 2000 }],
+			},
+			{ id: "b", startMs: 7000, endMs: 9000, speed: 1 },
+		],
+		zoomRegions: [zoom],
+		setClipRegions,
+		setZoomRegions,
+		setAnnotationRegions: vi.fn(),
+		setAudioRegions: vi.fn(),
+	} as unknown as Parameters<typeof useClipRegionCommands>[0]);
+	commands.handleFreezeFrameDurationChange("a", "f", 1000);
+	expect(setClipRegions).toHaveBeenCalledWith([
+		expect.objectContaining({ endMs: 5000 }),
+		expect.objectContaining({ startMs: 7000 }),
+	]);
+	expect(setZoomRegions).toHaveBeenCalledWith([zoom]);
+});

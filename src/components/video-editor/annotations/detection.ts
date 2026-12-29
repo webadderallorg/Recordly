@@ -1,11 +1,13 @@
 import {
 	type ClipRegion,
 	type CropRegion,
+	getClipFreezeTimelineSpans,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
+	projectClipSourceTime,
 } from "../types";
 import { type DetectionFrame, matchDetections } from "./matching";
-import { type MaskGroup, trackedMask } from "./tracking";
+import { type MaskGroup, maskElapsed, trackedMask } from "./tracking";
 
 type ScanRequest = Parameters<Window["electronAPI"]["scanMaskRegions"]>[0];
 export type DetectionMode = ScanRequest["modes"][number];
@@ -14,6 +16,8 @@ export type MaskMatch = ReturnType<typeof trackedMask> & {
 	startMs: number;
 	endMs: number;
 	previewMs: number;
+	/** Shared by all matches from the same scan, in timeline time. */
+	timelineHolds?: MaskGroup["holds"];
 	box: CropRegion;
 };
 
@@ -32,6 +36,9 @@ function lowerBound(frames: DetectionFrame[], timeMs: number) {
 // Reused footage shares scan results but gets its own timeline timing.
 export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRegion[]) {
 	const matches: MaskMatch[] = [];
+	const timelineHolds = clips
+		.flatMap(getClipFreezeTimelineSpans)
+		.sort((a, b) => a.startMs - b.startMs);
 	for (const clip of clips) {
 		const from = getClipSourceStartMs(clip),
 			to = getClipSourceEndMs(clip);
@@ -39,7 +46,15 @@ export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRe
 			last = lowerBound(frames, to);
 		const visible = frames.slice(first, last);
 		if (!visible.length) continue;
-		const time = (sourceMs: number) => clip.startMs + (sourceMs - from) / clip.speed;
+		const time = (sourceMs: number) => projectClipSourceTime(sourceMs, clip);
+		const clipClock = {
+			offsetMs: 0,
+			rate: clip.speed,
+			holds: getClipFreezeTimelineSpans(clip).map((h) => ({
+				startMs: h.startMs - clip.startMs,
+				endMs: h.endMs - clip.startMs,
+			})),
+		};
 		for (const run of matchDetections(visible, to)) {
 			const startMs = Math.max(
 				clip.startMs,
@@ -51,8 +66,16 @@ export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRe
 			const { x, y, width, height, timeMs } = sample;
 			const box = { x, y, width, height };
 			const motion = trackedMask(box, run.samples, from, clip.speed);
-			motion.maskTrack.offsetMs = (startMs - clip.startMs) * clip.speed;
-			matches.push({ kind: run.kind, previewMs: timeMs, box, startMs, endMs, ...motion });
+			motion.maskTrack.offsetMs = maskElapsed(clipClock, clip.startMs, startMs);
+			matches.push({
+				...(timelineHolds.length && { timelineHolds }),
+				kind: run.kind,
+				previewMs: timeMs,
+				box,
+				startMs,
+				endMs,
+				...motion,
+			});
 		}
 	}
 	return matches.sort((a, b) => a.startMs - b.startMs || a.previewMs - b.previewMs);
@@ -130,13 +153,18 @@ export function groupMaskMatches(matches: MaskMatch[], scanCrop?: CropRegion) {
 		startMs = Math.min(startMs, match.startMs);
 		endMs = Math.max(endMs, match.endMs);
 	}
+	// Freeze the shared group clock once, including gaps between distinct detections.
+	const holds = matches[0].timelineHolds
+		?.filter((h) => h.startMs < endMs && h.endMs > startMs)
+		.map((h) => ({ startMs: h.startMs - startMs, endMs: h.endMs - startMs }));
+	const clock = { offsetMs: 0, rate: 1, ...(holds?.length && { holds }) };
 	const areas = matches.map((match) => ({
-		startMs: match.startMs - startMs,
-		endMs: match.endMs - startMs,
+		startMs: maskElapsed(clock, startMs, match.startMs),
+		endMs: maskElapsed(clock, startMs, match.endMs),
 		position: match.position,
 		size: match.size,
 		maskTrack: match.maskTrack,
 	}));
-	const maskGroup: MaskGroup = { offsetMs: 0, rate: 1, areas, scanCrop };
+	const maskGroup: MaskGroup = { ...clock, areas, scanCrop };
 	return { startMs, endMs, maskGroup };
 }

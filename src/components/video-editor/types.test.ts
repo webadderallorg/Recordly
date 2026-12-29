@@ -6,7 +6,6 @@ import {
 	clipsToTrims,
 	extendAutoFullTrackClip,
 	findClipAtTimelineTime,
-	getClipFreezeRegions,
 	getClipFreezeTimelineSpans,
 	getClipSourceEndMs,
 	getTimelineDurationMs,
@@ -266,21 +265,6 @@ describe("clip freeze frames", () => {
 				sourceMs: 3_000,
 				durationMs: 1_000,
 			},
-		]);
-	});
-
-	it("flattens clip holds into source-time freeze regions sorted by source time", () => {
-		const laterClip: ClipRegion = {
-			id: "clip-2",
-			startMs: 8_000,
-			endMs: 10_500,
-			speed: 1,
-			freezeFrames: [{ id: "freeze-2", offsetMs: 500, durationMs: 500 }],
-		};
-
-		expect(getClipFreezeRegions([laterClip, frozenClip])).toEqual([
-			{ id: "freeze-1", sourceMs: 1_000, durationMs: 2_000 },
-			{ id: "freeze-2", sourceMs: 8_500, durationMs: 500 },
 		]);
 	});
 

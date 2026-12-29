@@ -29,6 +29,7 @@ import {
 	WINDOWS_LINUX_REDO_SHORTCUT,
 } from "@/lib/shortcuts";
 import { selectClipRange } from "../clipMerge";
+import { clipResizeEndMs } from "../clipSpanChange";
 import { planClipSplit } from "../clipSplit";
 import { planClipTrimToPlayhead } from "../clipTrim";
 import { TimelineLoadingSkeleton } from "../layout/TimelineLoadingSkeleton";
@@ -44,7 +45,6 @@ import type {
 	ZoomFocus,
 	ZoomRegion,
 } from "../types";
-import { getClipSourceStartMs } from "../types";
 import KeyframeMarkers from "./components/markers/KeyframeMarkers";
 import TimelineCanvas from "./components/viewport/TimelineCanvas";
 import TimelineWrapper from "./components/wrapper/TimelineWrapper";
@@ -234,17 +234,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 				Object.fromEntries(
 					clipRegions.map((clip) => [
 						clip.id,
-						Math.max(
-							clip.endMs,
-							Math.floor(
-								clip.startMs +
-									(Math.min(sourceDuration * 1000, clip.sourceMaxMs ?? Infinity) -
-										getClipSourceStartMs(clip)) /
-										(Number.isFinite(clip.speed) && clip.speed > 0
-											? clip.speed
-											: 1),
-							),
-						),
+						clipResizeEndMs(clip, sourceDuration * 1000),
 					]),
 				),
 			[clipRegions, sourceDuration],

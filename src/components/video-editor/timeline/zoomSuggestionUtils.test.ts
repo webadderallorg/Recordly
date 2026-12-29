@@ -85,6 +85,25 @@ describe("auto zooms on edited clips", () => {
 		});
 	});
 
+	it("projects presses after holds before adding zoom padding", () => {
+		const result = suggest(
+			[makeClick(8000), makeClick(8160, 0.5, 0.5, "mouseup")],
+			[
+				{
+					id: "fast",
+					startMs: 1000,
+					endMs: 7000,
+					sourceStartMs: 4000,
+					speed: 2,
+					freezeFrames: [{ id: "hold", offsetMs: 1000, durationMs: 2000 }],
+				},
+			],
+			7000,
+		);
+		expect(result.suggestions).toMatchObject([
+			{ start: 5000 - leadInMs, end: 5000 + holdMs + exitMs },
+		]);
+	});
 	it("scales click and release times by clip speed before padding the timeline block", () => {
 		const result = suggest(
 			[makeClick(8000), makeClick(8160, 0.5, 0.5, "mouseup")],

@@ -4,7 +4,7 @@ import {
 	retainedClocks,
 	rippleRegions,
 } from "../clipSequence";
-import { hasSourceFootage, retainedTail, withSourceEnd } from "../clipSpanChange";
+import { changeClipSpan, hasSourceFootage, retainedTail, withSourceEnd } from "../clipSpanChange";
 import type { EditorHistorySnapshot } from "../editorHistory";
 import {
 	type ClipRegion,
@@ -65,19 +65,33 @@ export function planRetake(
 		const sourceStart = getClipSourceStartMs(clip);
 		const invalidCut = "Retake leaves an invalid source interval. Adjust the cut.";
 		if (keepLeft) {
-			const head = { ...clip, endMs: startMs };
+			const head = clip.freezeFrames?.length
+				? changeClipSpan(clip, clip.startMs, startMs, getClipSourceEndMs(clip))
+				: { ...clip, endMs: startMs };
+			// A partial hold cannot be represented as a footage trim. Never silently
+			// shorten the retained side or move the replacement boundary.
+			if (head.endMs !== startMs) throw new Error(invalidCut);
 			const out = getClipSourceEndMs(head);
 			if (!hasSourceFootage(head) || out > getClipSourceEndMs(clip))
 				throw new Error(invalidCut);
 			left.push(withSourceEnd(head, out));
 		}
 		if (clip.endMs > endMs) {
-			const tail = retainedTail(
-				clip,
-				endMs,
-				Math.round(sourceStart + (endMs - clip.startMs) * clip.speed),
-			);
-			if (!tail) throw new Error(invalidCut);
+			const tail = clip.freezeFrames?.length
+				? changeClipSpan(clip, endMs, clip.endMs, getClipSourceEndMs(clip))
+				: retainedTail(
+						clip,
+						endMs,
+						Math.round(sourceStart + (endMs - clip.startMs) * clip.speed),
+					);
+			if (
+				!tail ||
+				tail.startMs !== endMs ||
+				tail.endMs !== clip.endMs ||
+				!hasSourceFootage(tail) ||
+				getClipSourceEndMs(tail) !== getClipSourceEndMs(clip)
+			)
+				throw new Error(invalidCut);
 			const id = keepLeft ? "clip-" + crypto.randomUUID() : clip.id;
 			right.push({ ...tail, id });
 			if (keepLeft && settings[clip.id]) settings[id] = { ...settings[clip.id] };
