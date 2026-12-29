@@ -122,3 +122,60 @@ test("a recording finalized from standalone Home reloads directly into the edito
 	await expect(page.locator(".editor-preview-frame video").first()).toBeAttached();
 	await expect(home).not.toBeVisible();
 });
+
+test("Home preserves a one-time notification while focus mode is enabled", async ({ page }) => {
+	await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
+	await installDesktopBridgeOverrides(page, () => {
+		const api = window.electronAPI;
+		api.getEditorStartupView = () => "home";
+		api.getCurrentVideoPath = async () => ({ success: false });
+		api.loadCurrentProjectFile = async () => ({ success: false });
+		api.getFocusModeStatus = async () => ({
+			success: true,
+			enabled: !sessionStorage.getItem("focus-off"),
+			supported: true,
+		});
+		api.getAnnouncements = async () => {
+			document.documentElement.dataset.feedLoaded = "true";
+			return {
+				announcements: [
+					{
+						id: "focus-test",
+						title: "One-time alert",
+						body: "Test message",
+						presentation: "notification",
+						maxImpressions: 1,
+						priority: 100,
+					},
+				],
+			};
+		};
+		const get = api.getAppSetting;
+		const set = api.setAppSetting;
+		api.getAppSetting = (key) =>
+			key === "announcementImpressionCounts"
+				? JSON.parse(sessionStorage.getItem(key) ?? "{}")
+				: get(key);
+		api.setAppSetting = (key, value) => {
+			if (key === "announcementImpressionCounts")
+				sessionStorage.setItem(key, JSON.stringify(value));
+			return set(key, value);
+		};
+		localStorage.setItem("recordly.open-dashboard", String(Date.now()));
+	});
+	await page.goto("/?windowType=editor&startupView=home");
+	await expect(page.locator("html")).toHaveAttribute("data-feed-loaded", "true");
+	await expect(page.getByText("One-time alert")).toHaveCount(0);
+	const count = () =>
+		page.evaluate(
+			() =>
+				JSON.parse(sessionStorage.getItem("announcementImpressionCounts") ?? "{}")[
+					"focus-test"
+				] ?? 0,
+		);
+	expect(await count()).toBe(0);
+	await page.evaluate(() => sessionStorage.setItem("focus-off", "true"));
+	await page.reload();
+	await expect(page.getByText("One-time alert")).toBeVisible();
+	expect(await count()).toBe(1);
+});

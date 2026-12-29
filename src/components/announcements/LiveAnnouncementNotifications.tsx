@@ -11,6 +11,8 @@ import {
 } from "@/lib/announcementState";
 import type { AnnouncementAudience } from "@/lib/announcements";
 import { parseAnnouncementFeed, selectAnnouncements } from "@/lib/announcements";
+import { isFocusModeEnabled } from "@/lib/focusMode";
+import { waitForFocusModeStatus } from "@/lib/focusModeSync";
 
 const DEFAULT_NOTIFICATION_DURATION_SECONDS = 10;
 const MAX_NOTIFICATIONS_PER_LOAD = 5;
@@ -29,7 +31,8 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 				window.electronAPI.getAppVersion().catch(() => "0.0.0"),
 				window.electronAPI.getAnnouncements().catch(() => null),
 			]);
-			if (cancelled) {
+			await waitForFocusModeStatus();
+			if (cancelled || isFocusModeEnabled()) {
 				return;
 			}
 

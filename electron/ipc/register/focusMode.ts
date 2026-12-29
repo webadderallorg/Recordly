@@ -1,5 +1,5 @@
 import { ipcMain, webContents } from "electron";
-import { readAppSetting, writeAppSetting } from "../../appSettingsStore";
+import { readAppSettingsStoreWithStatus, writeAppSetting } from "../../appSettingsStore";
 
 const FOCUS_MODE_SETTING_KEY = "focusModeEnabled";
 
@@ -12,9 +12,21 @@ interface FocusModeResult {
 	error?: string;
 }
 
-function readFocusModeEnabled(): boolean {
-	const stored = readAppSetting(FOCUS_MODE_SETTING_KEY);
-	return stored === true;
+function readFocusModeStatus(): FocusModeResult {
+	const settings = readAppSettingsStoreWithStatus();
+	if (!settings.success) {
+		return {
+			success: false,
+			enabled: false,
+			supported: true,
+			error: "Could not read app settings",
+		};
+	}
+	return {
+		success: true,
+		enabled: settings.store[FOCUS_MODE_SETTING_KEY] === true,
+		supported: true,
+	};
 }
 
 function broadcastFocusModeChanged(result: FocusModeResult) {
@@ -27,23 +39,7 @@ function broadcastFocusModeChanged(result: FocusModeResult) {
 
 export function registerFocusModeHandlers() {
 	// ── get-focus-mode-status ─────────────────────────────────────────────────
-	ipcMain.handle("get-focus-mode-status", (): FocusModeResult => {
-		try {
-			return {
-				success: true,
-				enabled: readFocusModeEnabled(),
-				supported: true,
-			};
-		} catch (error) {
-			console.error("[focus-mode] Failed to read focus mode status:", error);
-			return {
-				success: false,
-				enabled: false,
-				supported: true,
-				error: String(error),
-			};
-		}
-	});
+	ipcMain.handle("get-focus-mode-status", readFocusModeStatus);
 
 	// ── set-focus-mode ────────────────────────────────────────────────────────
 	ipcMain.handle("set-focus-mode", (_event, enabled: unknown): FocusModeResult => {
@@ -53,7 +49,7 @@ export function registerFocusModeHandlers() {
 			console.warn(`[focus-mode] ${error}`);
 			return {
 				success: false,
-				enabled: readFocusModeEnabled(),
+				enabled: readFocusModeStatus().enabled,
 				supported: true,
 				error,
 			};
@@ -77,7 +73,7 @@ export function registerFocusModeHandlers() {
 			// Return last-known state so the renderer can revert correctly.
 			return {
 				success: false,
-				enabled: readFocusModeEnabled(),
+				enabled: readFocusModeStatus().enabled,
 				supported: true,
 				error: String(error),
 			};

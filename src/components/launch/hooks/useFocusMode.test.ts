@@ -150,6 +150,21 @@ describe("useFocusMode hook", () => {
 		expect(unsubscribeMock).toHaveBeenCalled();
 	});
 
+	it("keeps a newer broadcast when the initial read completes late", async () => {
+		let finish!: (status: FocusModeResult) => void;
+		mockGetFocusModeStatus.mockReturnValueOnce(
+			new Promise((resolve) => {
+				finish = resolve;
+			}),
+		);
+		await runHook();
+		listenerCallback!({ success: true, enabled: true, supported: true });
+		finish({ success: true, enabled: false, supported: true });
+		await Promise.resolve();
+		expect(setFocusModeEnabledRefMock).toHaveBeenCalledExactlyOnceWith(true);
+		expect(setFocusModeInitializedMock).toHaveBeenCalled();
+	});
+
 	it("toggles focus mode and calls setFocusMode", async () => {
 		const result = await runHook();
 		await result.toggleFocusMode();

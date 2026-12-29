@@ -363,8 +363,31 @@ function LaunchWindowContent() {
 			return false;
 		}
 	}, [cancelRecordingStart]);
+	const focusModeToggle = (
+		<Button
+			variant="ghost"
+			size="icon"
+			iconSize="lg"
+			id="focus-mode-toggle"
+			title={focusModeLabel}
+			aria-label={focusModeLabel}
+			aria-pressed={focusModeEnabled}
+			disabled={
+				!focusModeSupported ||
+				focusModeLoading ||
+				countdownActive ||
+				restarting ||
+				discarding
+			}
+			className={`${styles.hudAction} ${focusModeEnabled && focusModeSupported ? "text-accent" : ""}`}
+			onClick={() => void toggleFocusMode()}
+		>
+			{focusModeEnabled ? <BellOffIcon size={18} /> : <BellIcon size={18} />}
+		</Button>
+	);
 	const recordingControls = (
 		<RecordingControls
+			focusModeToggle={focusModeToggle}
 			busy={restarting || discarding}
 			paused={paused}
 			elapsed={elapsed}
@@ -585,20 +608,7 @@ function LaunchWindowContent() {
 				}
 			/>
 
-			<Button
-				variant="ghost"
-				size="icon"
-				iconSize="lg"
-				id="focus-mode-toggle"
-				title={focusModeLabel}
-				aria-label={focusModeLabel}
-				aria-pressed={focusModeEnabled}
-				disabled={!focusModeSupported || focusModeLoading || countdownActive}
-				className={focusModeEnabled && focusModeSupported ? "text-accent" : ""}
-				onClick={() => void toggleFocusMode()}
-			>
-				{focusModeEnabled ? <BellOffIcon size={18} /> : <BellIcon size={18} />}
-			</Button>
+			{focusModeToggle}
 
 			<CountdownPopover
 				countdownDelay={countdownDelay}

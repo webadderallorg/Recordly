@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { useScopedT } from "../../../contexts/I18nContext";
-import { setFocusModeEnabledRef, setFocusModeInitialized } from "../../../lib/focusMode";
 import { toast } from "@/components/ui/toast";
+import { useScopedT } from "../../../contexts/I18nContext";
+import { applyFocusMode, watchFocusMode } from "../../../lib/focusModeSync";
 
 /**
  * Manages focus-mode state for the HUD.
@@ -17,50 +17,12 @@ export function useFocusMode() {
 	const [focusModeSupported, setFocusModeSupported] = useState(true);
 	const [focusModeLoading, setFocusModeLoading] = useState(false);
 
-	// Keep the module-level ref in sync so the toast wrapper can read it
-	// without needing access to React state.
 	const applyState = useCallback((enabled: boolean, supported: boolean) => {
 		setFocusModeEnabled(enabled);
 		setFocusModeSupported(supported);
-		setFocusModeEnabledRef(enabled);
 	}, []);
 
-	// ── Initial load ──────────────────────────────────────────────────────────
-	useEffect(() => {
-		let cancelled = false;
-
-		const load = async () => {
-			try {
-				const result = await window.electronAPI?.getFocusModeStatus?.();
-				if (!cancelled && result?.success) {
-					applyState(result.enabled, result.supported);
-					// Mark as initialized so toast suppression activates from this point.
-					setFocusModeInitialized();
-				}
-			} catch (error) {
-				console.error("[useFocusMode] Failed to load focus mode status:", error);
-			}
-		};
-
-		void load();
-
-		return () => {
-			cancelled = true;
-		};
-	}, [applyState]);
-
-	// ── Multi-window sync ─────────────────────────────────────────────────────
-	useEffect(() => {
-		const cleanup = window.electronAPI?.onFocusModeChanged?.((result) => {
-			if (result.success) {
-				applyState(result.enabled, result.supported);
-			}
-		});
-
-		return () => {
-			cleanup?.();
-		};
-	}, [applyState]);
+	useEffect(() => watchFocusMode(applyState), [applyState]);
 
 	// ── Toggle ────────────────────────────────────────────────────────────────
 	const toggleFocusMode = useCallback(async () => {
@@ -73,6 +35,7 @@ export function useFocusMode() {
 			const result = await window.electronAPI?.setFocusMode?.(next);
 
 			if (result?.success) {
+				applyFocusMode(result.enabled);
 				applyState(result.enabled, result.supported);
 			} else {
 				// Revert to the last known-good state; the ref is already correct.

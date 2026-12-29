@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const settingsStore: Record<string, unknown> = {};
 
 vi.mock("../../appSettingsStore", () => ({
-	readAppSetting: (key: string) => settingsStore[key] ?? null,
+	readAppSettingsStoreWithStatus: vi.fn(() => ({ success: true, store: settingsStore })),
 	writeAppSetting: (key: string, value: unknown) => {
 		settingsStore[key] = value;
 	},
@@ -33,6 +33,7 @@ vi.mock("electron", () => ({
 }));
 
 // ── Import after mocks are set up ─────────────────────────────────────────────
+import { readAppSettingsStoreWithStatus } from "../../appSettingsStore";
 import { registerFocusModeHandlers } from "./focusMode";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -63,6 +64,15 @@ describe("focus mode IPC handlers", () => {
 	});
 
 	describe("get-focus-mode-status", () => {
+		it("distinguishes unreadable settings from an absent preference", () => {
+			vi.mocked(readAppSettingsStoreWithStatus).mockReturnValueOnce({ success: false });
+			expect(invoke("get-focus-mode-status")).toMatchObject({
+				success: false,
+				error: expect.any(String),
+			});
+			expect(sentMessages).toHaveLength(0);
+		});
+
 		it("returns enabled:false when no stored value exists", () => {
 			const result = invoke("get-focus-mode-status");
 			expect(result).toEqual({ success: true, enabled: false, supported: true });
