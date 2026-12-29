@@ -316,7 +316,7 @@ export function planRemoveClipFreezeFrame(params: {
 
 /**
  * Drops holds that no longer fit inside a clip after its edges were trimmed: holds whose
- * frame is before the clip start, or whose hold would not leave any footage after it.
+ * frame is before the clip start, or whose hold extends beyond the clip end.
  */
 export function fitClipFreezeFrames(clip: ClipRegion): ClipRegion {
 	if (!clip.freezeFrames || clip.freezeFrames.length === 0) {
@@ -327,8 +327,12 @@ export function fitClipFreezeFrames(clip: ClipRegion): ClipRegion {
 	const keptFreezeFrames: ClipFreezeFrame[] = [];
 	let heldBeforeMs = 0;
 	for (const freezeFrame of getSortedClipFreezeFrames(clip)) {
-		const holdStartMs = clip.startMs + freezeFrame.offsetMs / speed + heldBeforeMs;
-		if (freezeFrame.offsetMs < 0 || holdStartMs + freezeFrame.durationMs >= clip.endMs) {
+		const holdStartMs = Math.round(clip.startMs + freezeFrame.offsetMs / speed + heldBeforeMs);
+		if (
+			freezeFrame.offsetMs < 0 ||
+			holdStartMs + freezeFrame.durationMs > clip.endMs ||
+			heldBeforeMs + freezeFrame.durationMs >= clip.endMs - clip.startMs
+		) {
 			continue;
 		}
 

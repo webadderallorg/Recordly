@@ -197,3 +197,26 @@ it("does not overwrite a newer primary while reconnecting recovered media", asyn
 	).rejects.toThrow("relinkProjectChanged");
 	expect(JSON.parse(await fs.readFile(target, "utf-8"))).toEqual(newer);
 });
+
+it("relinks the original recording with held clips in both the editor and undo history", async () => {
+	const clip = {
+		id: "held",
+		startMs: 0,
+		endMs: 7000,
+		sourceStartMs: 2000,
+		speed: 2,
+		freezeFrames: [{ id: "f", offsetMs: 1000, durationMs: 2000 }],
+	};
+	project.editor = { clipRegions: [clip] };
+	project.history = {
+		version: 1,
+		values: [{ ...clip, speed: 1, endMs: 12000 }],
+		past: [{ clipRegions: [0] }],
+	};
+	expect(requiredRecordingDurationMs(project)).toBe(12000);
+	await fs.writeFile(target, JSON.stringify(project));
+	await expect(relinkProjectRecording(target, async () => replacement, probe)).resolves.toEqual({
+		success: true,
+		path: target,
+	});
+});

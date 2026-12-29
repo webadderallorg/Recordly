@@ -97,3 +97,23 @@ it("applies the planned freeze without closing a gap or dropping its independent
 	]);
 	expect(setZoomRegions).toHaveBeenCalledWith([zoom]);
 });
+
+it("accepts a trim ending at a hold boundary but rejects either edge inside the hold", () => {
+	const setClipRegions = vi.fn();
+	const hold = { id: "f", offsetMs: 500, durationMs: 500 };
+	const commands = useClipRegionCommands({
+		clipRegions: [{ id: "a", startMs: 0, endMs: 2000, speed: 1, freezeFrames: [hold] }],
+		sourceDurationMs: 1500,
+		setClipRegions,
+		setZoomRegions: vi.fn(),
+		setAnnotationRegions: vi.fn(),
+		setAudioRegions: vi.fn(),
+	} as unknown as Parameters<typeof useClipRegionCommands>[0]);
+	expect(commands.handleClipSpanChange("a", { start: 0, end: 750 })).toBe(false);
+	expect(commands.handleClipSpanChange("a", { start: 750, end: 2000 })).toBe(false);
+	expect(setClipRegions).not.toHaveBeenCalled();
+	expect(commands.handleClipSpanChange("a", { start: 0, end: 1000 })).toBe(true);
+	expect(setClipRegions).toHaveBeenCalledWith([
+		expect.objectContaining({ startMs: 0, endMs: 1000, freezeFrames: [hold] }),
+	]);
+});

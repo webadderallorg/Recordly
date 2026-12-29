@@ -155,6 +155,7 @@ function plan(draft: Draft, step: Step, { editing, motion }: TimelineInput) {
 				)
 					throw new Error("Trim inside the clip.");
 				const trimmed = changeClipSpan(clip, step.startMs, step.endMs, 0);
+				if (trimmed === clip) throw new Error("Trim at the edge of a freeze frame.");
 				if (!hasSourceFootage(trimmed)) throw new Error("Trim too short.");
 				next = packClipSequence(clips.map((c) => (c === clip ? trimmed : c)));
 			}

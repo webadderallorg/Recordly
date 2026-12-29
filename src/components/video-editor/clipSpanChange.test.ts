@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { changeClipSpan, changeClipSpeed, clipResizeEndMs } from "./clipSpanChange";
-import { getClipSourceEndMs } from "./types";
+import { normalizeProjectTimeline } from "./projectTimelineNormalization";
+import { getClipPlaybackSections, getClipSourceEndMs } from "./types";
 
 describe("clip span changes", () => {
 	const clip = { id: "clip", startMs: 1000, endMs: 4000, sourceStartMs: 3000, speed: 3 };
@@ -107,4 +108,20 @@ it("lets the end handle reveal the full source without scaling the hold", () => 
 	const end = clipResizeEndMs(clip, 12000);
 	expect(end).toBe(8000);
 	expect(getClipSourceEndMs(changeClipSpan(clip, clip.startMs, end, 12000))).toBe(10000);
+});
+
+it("reopens a trim ending on a hold without rounding the frame back at 3x", () => {
+	const hold = { id: "h", offsetMs: 1000, durationMs: 500 };
+	const trimmed = changeClipSpan(
+		{ id: "clip", speed: 3, startMs: 0, endMs: 1500, freezeFrames: [hold] },
+		0,
+		833,
+		3000,
+	);
+	const [clip] = normalizeProjectTimeline({ clipRegions: [trimmed] }).normalizedClipRegions;
+	expect(getClipSourceEndMs(clip)).toBe(1000);
+	expect(getClipPlaybackSections([clip])).toMatchObject([
+		{ startMs: 0, endMs: 333, speed: 3 },
+		{ startMs: 333, endMs: 833, speed: 0, sourceStartMs: 1000 },
+	]);
 });

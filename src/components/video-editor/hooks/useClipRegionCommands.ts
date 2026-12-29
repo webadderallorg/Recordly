@@ -198,7 +198,7 @@ export function useClipRegionCommands({
 				return true;
 			}
 			const resized = changeClipSpan(oldClip, newStart, newEnd, sourceDurationMs);
-			if (!hasSourceFootage(resized)) return false;
+			if (resized === oldClip || !hasSourceFootage(resized)) return false;
 			applySequence(clipRegions.map((clip) => (clip === oldClip ? resized : clip)));
 			return true;
 		},

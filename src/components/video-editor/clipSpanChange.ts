@@ -21,6 +21,16 @@ export function changeClipSpan(
 	if (clip.freezeFrames?.length) {
 		// Trim in moving footage time, then put the surviving holds back on the output clock.
 		const holds = getClipFreezeTimelineSpans(clip);
+		// Partial holds are not footage trims. Signal an unsupported cut without
+		// moving either edge, so interactive and batch edits can decline it.
+		if (
+			holds.some(
+				(h) =>
+					(h.startMs < startMs && startMs < h.endMs) ||
+					(h.startMs < endMs && endMs < h.endMs),
+			)
+		)
+			return clip;
 		const withoutHolds = (time: number) =>
 			time -
 			holds.reduce(
@@ -28,19 +38,23 @@ export function changeClipSpan(
 				0,
 			);
 		const { freezeFrames: _frames, ...plain } = clip;
-		const trimmed = changeClipSpan(
+		const moving = changeClipSpan(
 			{ ...plain, sourceStartMs: sourceStart, endMs: withoutHolds(clip.endMs) },
 			withoutHolds(startMs),
 			withoutHolds(endMs),
 			sourceDurationMs,
 		);
+		// At a terminal hold the last moving instant is also the held frame.
+		// Preserve its exact source timestamp across fractional playback rates.
+		const terminal = holds.find((h) => h.endMs === endMs);
+		const trimmed = terminal ? withSourceEnd(moving, terminal.sourceMs) : moving;
 		const sourceIn = getClipSourceStartMs(trimmed);
 		const kept = holds.filter(
 			(span) =>
 				span.startMs >= startMs &&
-				span.endMs < endMs &&
+				span.endMs <= endMs &&
 				span.sourceMs >= sourceIn &&
-				span.sourceMs < getClipSourceEndMs(trimmed),
+				span.sourceMs <= getClipSourceEndMs(trimmed),
 		);
 		const start = trimmed.startMs + (startMs - withoutHolds(startMs));
 		const end =

@@ -185,3 +185,15 @@ it("samples an off-grid held frame without losing regular samples", async () => 
 	expect(matches[0].startMs).toBeLessThanOrEqual(155);
 	expect(matches[0].endMs).toBeGreaterThanOrEqual(2155);
 });
+
+it("covers a final held frame at the exclusive end of moving footage", () => {
+	const matches = timelineMatches(
+		[
+			{ timeMs: 100, boxes: [] },
+			{ timeMs: 155, boxes: [box] },
+			{ timeMs: 200, boxes: [] },
+		],
+		[{ ...clip, endMs: 2155, freezeFrames: [{ id: "held", offsetMs: 155, durationMs: 2000 }] }],
+	);
+	expect(matches[0]).toMatchObject({ previewMs: 155, endMs: 2155 });
+});

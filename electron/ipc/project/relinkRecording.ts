@@ -1,5 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { normalizeProjectTimeline } from "../../../src/components/video-editor/projectTimelineNormalization";
+import { getClipSourceEndMs } from "../../../src/components/video-editor/types";
 import { isSupportedLocalMediaPath } from "../../mediaTypes";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { probeNativeVideoMetadata } from "../ffmpeg/metadata";
@@ -25,7 +27,26 @@ export function requiredRecordingDurationMs(project: Record<string, unknown>): n
 		if (typeof startMs === "number" && typeof endMs === "number") {
 			const start = typeof sourceStartMs === "number" ? sourceStartMs : startMs;
 			const rate = typeof speed === "number" && speed > 0 ? speed : 1;
-			const end = start + Math.max(0, endMs - startMs) * rate;
+			// Use the editor's validation for stored holds, including those in undo history.
+			const heldClip =
+				Array.isArray(item.freezeFrames) && item.freezeFrames.length
+					? normalizeProjectTimeline({
+							clipRegions: [
+								{
+									...item,
+									id: "clip",
+									startMs,
+									endMs,
+									sourceStartMs: start,
+									speed: rate,
+									freezeFrames: item.freezeFrames,
+								},
+							],
+						}).normalizedClipRegions[0]
+					: undefined;
+			const end = heldClip
+				? getClipSourceEndMs(heldClip)
+				: start + Math.max(0, endMs - startMs) * rate;
 			if (Number.isFinite(end)) required = Math.max(required, end);
 			if (typeof sourceMaxMs === "number" && Number.isFinite(sourceMaxMs))
 				required = Math.max(required, sourceMaxMs);

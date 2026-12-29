@@ -32,6 +32,14 @@ function lowerBound(frames: DetectionFrame[], timeMs: number) {
 	return lo;
 }
 
+// A terminal hold displays a frame at the moving footage's exclusive out-point.
+// Include that timestamp in the half-open scan range.
+function detectionEndMs(clip: ClipRegion) {
+	const holds = getClipFreezeTimelineSpans(clip);
+	const last = holds[holds.length - 1];
+	return Math.max(getClipSourceEndMs(clip), last ? last.sourceMs + 1 : 0);
+}
+
 // Match separately at cuts so a target never jumps across unrelated footage.
 // Reused footage shares scan results but gets its own timeline timing.
 export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRegion[]) {
@@ -41,7 +49,7 @@ export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRe
 		.sort((a, b) => a.startMs - b.startMs);
 	for (const clip of clips) {
 		const from = getClipSourceStartMs(clip),
-			to = getClipSourceEndMs(clip);
+			to = detectionEndMs(clip);
 		const first = lowerBound(frames, from),
 			last = lowerBound(frames, to);
 		const visible = frames.slice(first, last);
@@ -91,7 +99,7 @@ function scanBoundaries(durationMs: number, clips: readonly ClipRegion[]) {
 	for (let time = batchMs; time < durationMs; time += batchMs) boundaries.add(time);
 	for (const clip of clips) {
 		const from = Math.max(0, getClipSourceStartMs(clip));
-		const to = Math.min(durationMs, getClipSourceEndMs(clip));
+		const to = Math.min(durationMs, detectionEndMs(clip));
 		// A held frame may fall between regular samples. Resume the grid immediately after it.
 		for (const { sourceMs } of getClipFreezeTimelineSpans(clip)) {
 			if (sourceMs < from || sourceMs >= to || sourceMs % sampleMs === 0) continue;
