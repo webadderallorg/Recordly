@@ -54,6 +54,7 @@ export function useRecorderControls(
 		RecorderControlContext,
 		| "recordingActive"
 		| "pendingStart"
+		| "startInFlight"
 		| "recordingStartGeneration"
 		| "nativeScreenRecording"
 		| "pendingNativeCleanupPath"
@@ -91,6 +92,7 @@ export function useRecorderControls(
 	const {
 		recordingActive,
 		pendingStart,
+		startInFlight,
 		recordingStartGeneration,
 		nativeScreenRecording,
 		pendingNativeCleanupPath,
@@ -171,20 +173,37 @@ export function useRecorderControls(
 		},
 		[recordingActive, recordingStartGeneration, nativeScreenRecording],
 	);
+	const cancelledStartGeneration = useRef<number | null>(null);
 	const cancelRecordingStart = useCallback(async () => {
 		if (recordingActive.current) return false;
 		const pending = pendingStart.current;
-		if (!pending) return true;
-		recordingStartGeneration.current += 1;
-		await window.electronAPI.cancelCountdown();
-		// Wait for native warm-up, webcam and microphone cleanup before picking again.
-		await pending;
+		if (pending) {
+			recordingStartGeneration.current += 1;
+			cancelledStartGeneration.current = recordingStartGeneration.current;
+			await window.electronAPI.cancelCountdown();
+			// Wait for native warm-up, webcam and microphone cleanup before picking again.
+			await pending;
+		} else if (
+			cancelledStartGeneration.current === recordingStartGeneration.current &&
+			(nativeScreenRecording.current || pendingNativeCleanupPath.current)
+		) {
+			// Retry only this cancelled startup, never a later take that failed to finalize.
+			if (startInFlight.current) return false;
+			startInFlight.current = true;
+			try {
+				await discardActiveNativeCapture();
+			} finally {
+				startInFlight.current = false;
+			}
+		}
 		if (nativeScreenRecording.current || pendingNativeCleanupPath.current)
 			throw new Error("Could not stop the pending capture. Try again.");
-		return true;
+		return !recordingActive.current && !pendingStart.current;
 	}, [
 		recordingActive,
 		pendingStart,
+		startInFlight,
+		discardActiveNativeCapture,
 		recordingStartGeneration,
 		nativeScreenRecording,
 		pendingNativeCleanupPath,

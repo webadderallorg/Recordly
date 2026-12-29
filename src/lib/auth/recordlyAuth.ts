@@ -7,7 +7,12 @@ import {
 	createPendingSignupConsentStore,
 	createSignupConsentRetryStore,
 } from "./pendingSignupConsent";
-import { getRecordlyAuthStorageKey } from "./productionSupabase";
+import {
+	aliasStorageKey,
+	getRecordlyAuthStorageKey,
+	migrateProductionAuthKeys,
+	usesProductionAuthStore,
+} from "./productionSupabase";
 import { isSavedSignInLocked, SESSION_SAVE_FAILED } from "./savedSignIn";
 import { marketingEmailMetadata, type SignupConsent, signupConsentMetadata } from "./signupConsent";
 import {
@@ -55,7 +60,8 @@ function createAuthStorage(storageKey: string) {
 	// Packaged renderer ports change between launches. Keep desktop credentials
 	// in the main process's encrypted store rather than an origin-bound session.
 	const memory = new Map<string, string>();
-	const keys = [storageKey, `${storageKey}-code-verifier`, `${storageKey}-user`];
+	const production = usesProductionAuthStore();
+	const prefixes = production ? [storageKey, aliasStorageKey] : [storageKey];
 	// false means the OS reported an unavailable keyring. Keep this distinct
 	// from missing IPC or migration failures, which must still surface on reads.
 	let nativeReady: Promise<Window["electronAPI"] | false | null> | undefined;
@@ -68,18 +74,23 @@ function createAuthStorage(storageKey: string) {
 		}
 	};
 	const legacyKeys = (local: Storage | undefined) => {
-		const owned = new Set(keys);
+		const owned = new Set(
+			prefixes.flatMap((prefix) => [prefix, `${prefix}-code-verifier`, `${prefix}-user`]),
+		);
 		try {
 			// Include only this project's recognized session and pending PKCE keys.
 			// Consent choices and other projects' sessions are not credentials to migrate.
 			for (let index = 0; local && index < local.length; index++) {
 				const key = local.key(index);
 				if (
-					key === `${storageKey}-flows-code-verifier` ||
-					(key?.startsWith(`${storageKey}-flow-`) &&
-						/^[A-Za-z0-9_-]{8,64}-code-verifier$/.test(
-							key.slice(`${storageKey}-flow-`.length),
-						))
+					key &&
+					prefixes.some(
+						(prefix) =>
+							key.startsWith(prefix) &&
+							/^-(?:flows|flow-[A-Za-z0-9_-]{8,64})-code-verifier$/.test(
+								key.slice(prefix.length),
+							),
+					)
 				)
 					owned.add(key);
 			}
@@ -105,6 +116,21 @@ function createAuthStorage(storageKey: string) {
 			memoryOnly = Boolean(bridge);
 			const local = browserStorage();
 			const owned = legacyKeys(local);
+			if (!bridge && production && local && !oauthFlowIdRedirectsEnabled) {
+				// Browser previews have no encrypted store. Copy before removing legacy
+				// values so a storage quota failure leaves the original session intact.
+				const hasSession = local.getItem(storageKey) !== null;
+				for (const key of owned) {
+					if (!key.startsWith(aliasStorageKey)) continue;
+					const value = local.getItem(key);
+					if (value === null) continue;
+					const suffix = key.slice(aliasStorageKey.length);
+					const target = storageKey + suffix;
+					if ((!hasSession || suffix !== "-user") && local.getItem(target) === null)
+						local.setItem(target, value);
+					local.removeItem(key);
+				}
+			}
 			if (
 				!bridge?.authStorageAvailable ||
 				!bridge.authStorageMigrate ||
@@ -134,6 +160,7 @@ function createAuthStorage(storageKey: string) {
 					// A blocked browser store must not prevent native session recovery.
 				}
 			}
+			if (production) migrateProductionAuthKeys(snapshot);
 			try {
 				await bridge.authStorageMigrate(snapshot);
 			} catch (error) {
@@ -144,7 +171,12 @@ function createAuthStorage(storageKey: string) {
 			// logging out cannot restore a stale browser session.
 			removeLegacyCopies(local, owned);
 			return bridge;
-		})();
+		})().catch((error: unknown) => {
+			// A browser can temporarily deny storage access. Retry migration on the
+			// next operation rather than caching a rejected promise for this window.
+			nativeReady = undefined;
+			throw error;
+		});
 		return nativeReady;
 	};
 	return {

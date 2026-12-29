@@ -16,7 +16,6 @@ it.each([
 	vi.advanceTimersByTime(999);
 	expect(change.mock.calls).toEqual([[before]]);
 	vi.advanceTimersByTime(1);
-	watcher.refresh();
 	expect(change.mock.calls).toEqual([[before], [!before]]);
 	watcher.stop();
 	expect(vi.getTimerCount()).toBe(0);

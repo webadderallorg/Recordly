@@ -991,9 +991,18 @@
 	}
 }
 
+/* Range inputs live inside shadow roots, so :focus-visible alone misses
+   keyboard focus there. Limit :focus-within to sliders so tapping buttons
+   doesn't pin the toolbar open. */
 /* Media Chrome explicitly enables pointer input on its hosts. Keep controls
    reachable by Tab while preventing taps through a transparent toolbar. */
-.video-shell[data-controls-visible="false"]:not(:has(:focus-visible, .video-toolbar :active))
+.video-shell[data-controls-visible="false"]:not(
+	:has(
+			:focus-visible,
+			:is(media-time-range, media-volume-range):focus-within,
+			.video-toolbar :active
+		)
+)
 .video-toolbar {
 	opacity: 0;
 	&,
@@ -1018,7 +1027,10 @@
 	outline-offset: 1px;
 }
 @media (hover: hover) and (pointer: fine) and (min-width: 761px) and (min-height: 501px) {
-	.video-shell[data-playing="false"][data-menu-open="false"]:not(:hover, :has(:focus-visible))
+	.video-shell[data-playing="false"][data-menu-open="false"]:not(
+			:hover,
+			:has(:focus-visible, :is(media-time-range, media-volume-range):focus-within)
+		)
 		.video-toolbar {
 		opacity: 0;
 		&,
@@ -1040,7 +1052,8 @@
 	border: 1px solid rgb(255 255 255 / 20%);
 }
 .video-shell[data-controls-visible="true"] .video-caption,
-.video-shell:has(:focus-visible) .video-caption {
+.video-shell:has(:focus-visible, :is(media-time-range, media-volume-range):focus-within)
+	.video-caption {
 	bottom: 76px;
 }
 @container (max-width: 560px) {

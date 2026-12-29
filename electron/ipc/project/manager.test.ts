@@ -147,6 +147,83 @@ describe("local media path policy", () => {
 		expect(await manager.loadRecentProjectPaths()).toEqual([source]);
 	});
 
+	it("publishes external copies before history I/O and transfers them during a rename", async () => {
+		const manager = await import("./manager");
+		const { duplicateLibraryProject } = await import("./duplicateLibraryProject");
+		const { renameLibraryProject } = await import("./renameLibraryProject");
+		const { withStableProjectNames } = await import("./projectAccess");
+		const state = await import("../state");
+		const source = path.join(tempRoot, "External.recordly");
+		await fs.writeFile(
+			source,
+			JSON.stringify({ version: 1, videoPath: "shared.mp4", editor: {} }),
+		);
+		await manager.rememberRecentProject(source);
+		state.setCurrentProjectPath(source);
+		const copy = await duplicateLibraryProject(source);
+		// This is the first instant a source-deletion scan may acquire its reservation.
+		await withStableProjectNames(async () => {
+			expect(await manager.requireLibraryProject(copy)).toBe(copy);
+		});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		const write = vi.spyOn(fs, "writeFile").mockRejectedValue(new Error("disk full"));
+		try {
+			expect(await manager.rememberProjectCopy(copy)).toContain("disk full");
+			const renamed = await renameLibraryProject(copy, "Renamed", [copy], () => []);
+			expect(await manager.rememberProjectCopy(renamed)).toContain("disk full");
+			const candidates = await manager.loadRecentProjectPaths();
+			expect(candidates).toContain(renamed);
+			expect(candidates).not.toContain(copy);
+			const { entries } = await manager.listProjectLibraryEntries();
+			expect(entries.map((entry) => entry.path)).toContain(renamed);
+			expect(state.currentProjectPath).toBe(source);
+		} finally {
+			write.mockRestore();
+			warn.mockRestore();
+		}
+	});
+
+	it("does not let an older library scan overwrite a newer external registration", async () => {
+		const manager = await import("./manager");
+		const { duplicateLibraryProject } = await import("./duplicateLibraryProject");
+		const { RECENT_PROJECTS_FILE } = await import("../constants");
+		await manager.getProjectsDir();
+		const source = path.join(tempRoot, "External.recordly");
+		await fs.writeFile(
+			source,
+			JSON.stringify({ version: 1, videoPath: "video.mp4", editor: {} }),
+		);
+		await manager.rememberRecentProject(source);
+		const revision = await fs.stat(source);
+		const paused = Promise.withResolvers<void>();
+		const resume = Promise.withResolvers<void>();
+		const stat = vi.spyOn(fs, "stat").mockImplementationOnce(async () => {
+			paused.resolve();
+			await resume.promise;
+			return revision;
+		});
+		try {
+			const older = manager.listProjectLibraryEntries();
+			await paused.promise;
+			const copy = await duplicateLibraryProject(source);
+			const registration = manager.rememberProjectCopy(copy);
+			const newer = manager.listProjectLibraryEntries();
+			const order: string[] = [];
+			void older.then(() => order.push("older"));
+			void registration.then(() => order.push("registration"));
+			void newer.then(() => order.push("newer"));
+			resume.resolve();
+			await Promise.all([older, registration, newer]);
+			expect(order).toEqual(["older", "registration", "newer"]);
+			expect(JSON.parse(await fs.readFile(RECENT_PROJECTS_FILE, "utf8")).paths).toContain(
+				copy,
+			);
+		} finally {
+			resume.resolve();
+			stat.mockRestore();
+		}
+	});
+
 	it("keeps recent projects available when the recordings directory cannot be opened", async () => {
 		const manager = await import("./manager");
 		const unavailable = path.join(tempRoot, "unavailable");

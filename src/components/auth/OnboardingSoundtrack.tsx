@@ -7,7 +7,7 @@ import { useScopedT } from "@/contexts/I18nContext";
 const WELCOME_VOLUME = 0.5;
 const SOUNDTRACK_FADE_MS = 2000;
 
-export function useOnboardingSoundtrack(onboarding: boolean, open: boolean) {
+export function useOnboardingSoundtrack(onboarding: boolean, open: boolean, standalone: boolean) {
 	const active = onboarding && open;
 	const t = useScopedT("onboarding");
 	const audioRef = useRef<HTMLAudioElement>(null);
@@ -142,7 +142,8 @@ export function useOnboardingSoundtrack(onboarding: boolean, open: boolean) {
 		return () => {
 			disposed = true;
 			setSound(null);
-			void finish();
+			if (standalone) void finish();
+			else stopImmediately();
 			audio.removeEventListener("canplay", ready);
 			audio.removeEventListener("error", onError);
 			window.removeEventListener("click", retry, true);
@@ -151,12 +152,13 @@ export function useOnboardingSoundtrack(onboarding: boolean, open: boolean) {
 			unsubscribe?.();
 			toggleRef.current = undefined;
 		};
-	}, [active]);
+	}, [active, standalone]);
 
 	const audible = sound === "audible";
 	const label = t(audible ? "muteMusic" : "unmuteMusic");
 	const SoundIcon = audible ? SpeakerHigh : SpeakerX;
 	return {
+		stopImmediately: () => stopImmediatelyRef.current?.(),
 		audio: (
 			<audio
 				data-welcome-soundtrack

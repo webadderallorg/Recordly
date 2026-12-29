@@ -9,12 +9,16 @@ async function openEditor(
 	page: Page,
 	plan: "free" | "pro",
 	recordings: number,
-	{ signedIn = true, classic = false }: { signedIn?: boolean; classic?: boolean } = {},
+	{
+		signedIn = true,
+		classic = false,
+		comparison = false,
+	}: { signedIn?: boolean; classic?: boolean; comparison?: boolean } = {},
 ) {
 	await installDesktopBridge(page, "preview.mp4", { signedIn, onboarded: true });
 	await installDesktopBridgeOverrides(
 		page,
-		({ plan, recordings }) => {
+		({ plan, recordings, comparison }) => {
 			const getAppSetting = window.electronAPI.getAppSetting;
 			window.electronAPI.getAppSetting = (key) =>
 				key === "recordly.dev.onboardingDismissed" ? true : getAppSetting(key);
@@ -23,6 +27,7 @@ async function openEditor(
 				if (action === "catalog")
 					return {
 						success: true,
+						...(comparison ? { licensePreviewUsdCents: 6900 } : {}),
 						prices,
 						limits: {
 							freeRecordingLimit: 5,
@@ -58,7 +63,7 @@ async function openEditor(
 				};
 			};
 		},
-		{ plan, recordings },
+		{ plan, recordings, comparison },
 	);
 	await page.goto(classic ? "/?windowType=editor&upgradeModal=classic" : "/?windowType=editor");
 	await expect(page.locator("video").first()).toBeAttached({ timeout: 20000 });
@@ -126,7 +131,7 @@ async function openShareUpgrade(page: Page, heading = "Get Cloud to share") {
 }
 
 test("Free accounts can choose to upgrade after using all five slots", async ({ page }) => {
-	await openEditor(page, "free", 5);
+	await openEditor(page, "free", 5, { comparison: true });
 	const modal = await openShareUpgrade(page, "Share videos with a link");
 	await expect(
 		modal

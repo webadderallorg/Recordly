@@ -9,6 +9,7 @@ import {
 	queueProjectWrite,
 } from "./atomicSave";
 import { withProjectAccess } from "./projectAccess";
+import { publishProjectCopy } from "./recentMetadata";
 
 async function exists(file: string) {
 	try {
@@ -44,6 +45,7 @@ export async function duplicateLibraryProject(source: string) {
 				}
 				try {
 					await createProjectFileExclusively(target, contents);
+					publishProjectCopy(target);
 					return true;
 				} catch (error) {
 					if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;

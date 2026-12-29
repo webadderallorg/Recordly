@@ -113,7 +113,14 @@ export function RecordlySignInDialog({
 }: Props) {
 	const { t } = useI18n();
 	const ot = useScopedT("onboarding");
-	const soundtrack = useOnboardingSoundtrack(onboarding, open);
+	const standalone = Boolean(onWindowClose);
+	const soundtrack = useOnboardingSoundtrack(onboarding, open, standalone);
+	const finishOnboarding = () => {
+		// The HUD can start recording before the inline dialog unmounts. Only a
+		// standalone window can have its fade interrupted by the main process.
+		if (!standalone) soundtrack.stopImmediately();
+		onAuthenticated();
+	};
 	const [tourSignIn, setTourSignIn] = useState<{
 		returnTo: "permissions";
 		authenticationVersion: number;
@@ -657,7 +664,7 @@ export function RecordlySignInDialog({
 												<ArrowLeft size={16} /> {ot("back")}
 											</Button>
 											{import.meta.env.DEV && preview && (
-												<Button variant="ghost" onPress={onAuthenticated}>
+												<Button variant="ghost" onPress={finishOnboarding}>
 													{ot("skipOnboarding", "Skip onboarding")}
 												</Button>
 											)}
@@ -677,7 +684,7 @@ export function RecordlySignInDialog({
 													}
 													setMessage(undefined);
 													if (needsPermissions) navigateTo("permissions");
-													else onAuthenticated();
+													else finishOnboarding();
 												}}
 											>
 												{ot("continueAsGuest")}
@@ -697,7 +704,7 @@ export function RecordlySignInDialog({
 															(!permissions || permissionsReady) &&
 															!finishDisabled
 														)
-															onAuthenticated();
+															finishOnboarding();
 													} else navigateTo("permissions");
 												}}
 											>

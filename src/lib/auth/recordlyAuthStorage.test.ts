@@ -87,6 +87,75 @@ it.each([
 	});
 });
 
+it("migrates plaintext alias credentials to the canonical project only", async () => {
+	vi.stubEnv("VITE_SUPABASE_URL", "https://kgmqmaivltdolfzjrjjs.supabase.co");
+	const alias = "sb-recordly-auth-token";
+	const flow = "-flow-0123456789abcdef-code-verifier";
+	values.set(alias, "legacy");
+	values.set(alias + flow, "pending");
+	values.set(alias + "-unrelated", "other");
+	const native = bridge();
+	const auth = await storage(native);
+	await auth.getItem(captured.storageKey);
+	expect(native.authStorageMigrate).toHaveBeenCalledExactlyOnceWith({
+		[captured.storageKey]: "legacy",
+		[captured.storageKey + flow]: "pending",
+	});
+	expect([...values.keys()]).toEqual([alias + "-unrelated"]);
+});
+
+it("retains browser sign-in and PKCE when switching production hostnames", async () => {
+	vi.stubEnv("VITE_SUPABASE_URL", "https://recordly.supabase.co");
+	const alias = "sb-recordly-auth-token";
+	values.set(alias, "legacy");
+	values.set(alias + "-code-verifier", "pending");
+	const auth = await storage();
+	expect(await auth.getItem(captured.storageKey)).toBe("legacy");
+	expect(await auth.getItem(captured.storageKey + "-code-verifier")).toBe("pending");
+	expect(values.has(alias)).toBe(false);
+});
+
+it.each([
+	"getItem",
+	"setItem",
+] as const)("retries browser migration after a blocked %s", async (method) => {
+	vi.stubEnv("VITE_SUPABASE_URL", "https://recordly.supabase.co");
+	const alias = "sb-recordly-auth-token";
+	values.set(alias, "legacy");
+	const auth = await storage();
+	vi.spyOn(local, method).mockImplementationOnce(() => {
+		throw new Error("Storage blocked");
+	});
+	await expect(auth.getItem(captured.storageKey)).rejects.toThrow("Storage blocked");
+	expect(values.get(alias)).toBe("legacy");
+	expect(await auth.getItem(captured.storageKey)).toBe("legacy");
+	expect(values.has(alias)).toBe(false);
+});
+
+it("keeps the canonical browser session and never restores a stale alias on sign-out", async () => {
+	vi.stubEnv("VITE_SUPABASE_URL", "https://recordly.supabase.co");
+	const auth = await storage();
+	values.set("sb-recordly-auth-token", "legacy");
+	values.set("sb-recordly-auth-token-user", "legacy user");
+	values.set(captured.storageKey, "current");
+	expect(await auth.getItem(captured.storageKey)).toBe("current");
+	expect(await auth.getItem(captured.storageKey + "-user")).toBeNull();
+	await auth.removeItem(captured.storageKey);
+	expect(values.size).toBe(0);
+});
+
+it.each([
+	"recordly",
+	"kgmqmaivltdolfzjrjjs",
+])("does not expose production credentials to %s on another domain", async (host) => {
+	vi.stubEnv("VITE_SUPABASE_URL", `https://${host}.supabase.co.example.test`);
+	values.set("sb-recordly-auth-token", "alias");
+	values.set("sb-kgmqmaivltdolfzjrjjs-auth-token", "original");
+	const auth = await storage();
+	expect(await auth.getItem(captured.storageKey)).toBeNull();
+	expect(values.size).toBe(2);
+});
+
 it.each([
 	"unavailable",
 	"throws",

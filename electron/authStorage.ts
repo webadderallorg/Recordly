@@ -4,6 +4,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, type IpcMainInvokeEvent, ipcMain, safeStorage } from "electron";
+import {
+	aliasStorageKey,
+	migrateProductionAuthKeys,
+	usesProductionAuthStore,
+} from "../src/lib/auth/productionSupabase";
 import { SAVED_SIGN_IN_LOCKED } from "../src/lib/auth/savedSignIn";
 import { withAuthStorageTransaction } from "./authStorageTransactionLock";
 import { getPackagedRendererBaseUrl } from "./rendererServer";
@@ -21,7 +26,7 @@ const CONSENT_RETRY_KEY =
 	/^sb-[a-z0-9-]{1,100}-auth-token-signup-consent-retry:[A-Za-z0-9_-]{1,128}$/;
 // Supabase stores a bounded index and one verifier per pending PKCE flow.
 const AUTH_KEY =
-	/^sb-[a-z0-9-]{1,100}-auth-token(?:-code-verifier|-user|-flows-code-verifier|-flow-[A-Za-z0-9_-]{8,64}-code-verifier|-signup-consent-[A-Za-z0-9_-]{43}|-signup-consent-retry:[A-Za-z0-9_-]{1,128}|-completed-callback)?$/;
+	/^(sb-[a-z0-9-]{1,100}-auth-token)(?:-code-verifier|-user|-flows-code-verifier|-flow-[A-Za-z0-9_-]{8,64}-code-verifier|-signup-consent-[A-Za-z0-9_-]{43}|-signup-consent-retry:[A-Za-z0-9_-]{1,128}|-completed-callback)?$/;
 type AuthEntries = Record<string, string>;
 type AuthEncoding = "safe-storage" | "async-safe-storage" | "saved-sign-in";
 export type AuthFlowStorageHooks = {
@@ -234,6 +239,14 @@ async function load(verifyKeychain = false): Promise<LoadedAuthStore> {
 		stage = "validate";
 		if (payload.version !== 1) throw new Error("Unsupported authentication storage version.");
 		const entries = validateEntries(payload.entries);
+		// Normalize inside the transaction. The next successful write (including
+		// sign-out) persists the rename atomically without a write on every read.
+		if (usesProductionAuthStore()) {
+			const aliases = Object.keys(entries).filter(
+				(key) => AUTH_KEY.exec(key)?.[1] === aliasStorageKey,
+			);
+			migrateProductionAuthKeys(entries, aliases);
+		}
 		if (!named && prefersNamedKeychain() && !migrationAttempted) {
 			migrationAttempted = true;
 			try {

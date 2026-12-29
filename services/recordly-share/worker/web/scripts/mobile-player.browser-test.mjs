@@ -211,6 +211,18 @@ try {
 			await expect(page.locator("video")).toHaveJSProperty("paused", false);
 			await mute.tap();
 			await expect(page.locator("video")).toHaveJSProperty("muted", true);
+			// Tab into the shadow-root slider and let the idle timer expire during playback.
+			await player.locator("media-mute-button").focus();
+			await page.keyboard.press("Tab");
+			const timeline = player.locator("media-time-range");
+			await expect(timeline.locator("input")).toBeFocused();
+			await expect(player).toHaveAttribute("data-controls-visible", "false");
+			const toolbar = player.locator(".video-toolbar");
+			await toolbar.evaluate((element) =>
+				Promise.all(element.getAnimations().map((a) => a.finished)),
+			);
+			await expect(toolbar).toHaveCSS("opacity", "1");
+			await expect(timeline).not.toHaveCSS("box-shadow", "none");
 			await page.getByRole("button", { name: /^pause$/i }).tap();
 		}
 		// Simulate the iPhone capability surface; WebKit desktop alone cannot validate iOS native UI.

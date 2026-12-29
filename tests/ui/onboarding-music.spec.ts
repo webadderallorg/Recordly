@@ -161,6 +161,29 @@ test("blocked autoplay retries on interaction and the sound control does not pau
 	await expect(audio).toHaveJSProperty("muted", false);
 });
 
+test("inline onboarding silences the soundtrack before opening the recording HUD", async ({
+	page,
+}) => {
+	await installDesktopBridge(page, "preview.mp4", { signedIn: true, onboarded: false });
+	await installDesktopBridgeOverrides(page, () => {
+		const showHud = window.electronAPI.showRecordingHud;
+		window.electronAPI.showRecordingHud = () => {
+			const audio = document.querySelector<HTMLAudioElement>("[data-welcome-soundtrack]");
+			document.documentElement.dataset.silentAtHandoff = String(
+				audio?.paused && audio.volume === 0,
+			);
+			return showHud();
+		};
+	});
+	await page.goto("/?windowType=editor");
+	const tour = page.getByRole("dialog", { name: "Welcome to Recordly" });
+	await expect(page.locator("[data-welcome-soundtrack]")).toHaveJSProperty("volume", 0.5, {
+		timeout: 15000,
+	});
+	await tour.getByRole("button", { name: "Start recording", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute("data-silent-at-handoff", "true");
+});
+
 test("finishing onboarding dismisses the dialog while the soundtrack fades", async ({ page }) => {
 	await installDesktopBridge(page, "preview.mp4", { signedIn: true, onboarded: false });
 	await page.goto("/?windowType=onboarding");

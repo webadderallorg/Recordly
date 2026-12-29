@@ -41,7 +41,6 @@ import {
 	isTrustedProjectPath,
 	listProjectLibraryEntries,
 	loadProjectFromPath,
-	loadRecentProjectPaths,
 	persistRecordingsDirectorySetting,
 	readProjectPreview,
 	rememberApprovedLocalReadPath,
@@ -51,7 +50,7 @@ import {
 	requireLibraryProject,
 	resolveApprovedLocalMediaPath,
 	saveProjectThumbnail,
-	saveRecentProjectPaths,
+	updateRecentProjectPaths,
 } from "../project/manager";
 import { withProjectAccess, withStableProjectNames } from "../project/projectAccess";
 import { persistRecentMetadata } from "../project/recentMetadata";
@@ -424,7 +423,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 			);
 			if (currentProjectPath && normalizePath(currentProjectPath) === normalizePath(source))
 				setCurrentProjectPath(target);
-			const warning = await persistRecentMetadata(() => rememberRecentProject(target));
+			const warning = await rememberProjectCopy(target);
 			return { success: true, path: target, warning };
 		} catch (error) {
 			return { success: false, error: String(error) };
@@ -949,18 +948,19 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 									).catch(() => undefined),
 							),
 						);
-						warning ??= await persistRecentMetadata(async () => {
-							const recentProjectPaths = await loadRecentProjectPaths();
-							const filteredRecentProjectPaths: string[] = [];
-							for (const recentProjectPath of recentProjectPaths) {
-								const recentResolvedPath =
-									await resolveComparablePath(recentProjectPath);
-								if (recentResolvedPath !== activeResolvedPath) {
-									filteredRecentProjectPaths.push(recentProjectPath);
+						warning ??= await persistRecentMetadata(() =>
+							updateRecentProjectPaths(async (recentProjectPaths) => {
+								const filteredRecentProjectPaths: string[] = [];
+								for (const recentProjectPath of recentProjectPaths) {
+									const recentResolvedPath =
+										await resolveComparablePath(recentProjectPath);
+									if (recentResolvedPath !== activeResolvedPath) {
+										filteredRecentProjectPaths.push(recentProjectPath);
+									}
 								}
-							}
-							await saveRecentProjectPaths(filteredRecentProjectPaths);
-						});
+								return filteredRecentProjectPaths;
+							}),
+						);
 					}
 
 					if (currentProjectContextVersion === saveContextVersion)
@@ -1149,10 +1149,8 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 				if (currentProjectPath && result.deleted.includes(path.resolve(currentProjectPath)))
 					setCurrentProjectPath(null);
 				const warning = await persistRecentMetadata(async () =>
-					saveRecentProjectPaths(
-						(await loadRecentProjectPaths()).filter(
-							(p) => !result.deleted.includes(path.resolve(p)),
-						),
+					updateRecentProjectPaths((paths) =>
+						paths.filter((p) => !result.deleted.includes(path.resolve(p))),
 					),
 				);
 				return {

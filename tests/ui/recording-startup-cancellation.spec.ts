@@ -40,6 +40,62 @@ for (const actions of [["Escape"], ["Hide HUD"], ["Escape", "Escape"], ["Hide HU
 	});
 }
 
+test("Hide HUD retries a failed startup discard before leaving the launcher", async ({ page }) => {
+	await installDesktopBridge(page);
+	await installDesktopBridgeOverrides(page, () => {
+		const data = () => document.documentElement.dataset;
+		const api = window.electronAPI;
+		api.getCountdownDelay = async () => ({ success: true, delay: 0 });
+		api.startNativeScreenRecording = async () => {
+			data().warmingUp = "true";
+			await new Promise<void>((resolve) =>
+				window.addEventListener("release-native-start", () => resolve(), { once: true }),
+			);
+			return { success: true };
+		};
+		api.cancelCountdown = async () => {
+			window.dispatchEvent(new Event("release-native-start"));
+			return { success: true };
+		};
+		api.stopNativeScreenRecording = async () => {
+			if (!data().allowStop) return { success: false, error: "Capture is busy" };
+			data().stopped = "true";
+			return { success: true, path: "/pending.mp4" };
+		};
+		api.deleteRecordingFile = async (path) => {
+			if (!data().allowDelete) return { success: false, error: "File is locked" };
+			data().deleted = path;
+			return { success: true };
+		};
+		api.releaseRecordingStartup = () => {
+			data().released = "true";
+		};
+		api.hudOverlayHide = () => {
+			data().hiddenAfterDelete = data().deleted ?? "too soon";
+		};
+	});
+	await openHud(page);
+	const html = page.locator("html");
+	const hide = page.getByRole("button", { name: "Hide HUD" });
+	await page.getByRole("button", { name: "Record", exact: true }).click();
+	await expect(html).toHaveAttribute("data-warming-up", "true");
+	await hide.click();
+	await expect(html).toHaveAttribute("data-released", "true");
+	await expect(html).not.toHaveAttribute("data-hidden-after-delete");
+	await page.keyboard.press("Escape");
+	await html.evaluate((el) => {
+		el.dataset.allowStop = "true";
+	});
+	await hide.click();
+	await expect(html).toHaveAttribute("data-stopped", "true");
+	await expect(html).not.toHaveAttribute("data-hidden-after-delete");
+	await html.evaluate((el) => {
+		el.dataset.allowDelete = "true";
+	});
+	await hide.click();
+	await expect(html).toHaveAttribute("data-hidden-after-delete", "/pending.mp4");
+});
+
 for (const resource of ["microphone", "cursor"] as const) {
 	test(`changing source during startup releases the ${resource} before picking`, async ({
 		page,

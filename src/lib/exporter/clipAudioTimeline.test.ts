@@ -53,6 +53,83 @@ describe("clip audio timeline", () => {
 	});
 
 	it.each([
+		"mic",
+		"system",
+	] as const)("skips unreadable muted %s audio but keeps its counterpart", async (muted) => {
+		const processor = new TestAudioProcessor(undefined, true);
+		const video = "file:///tmp/source.mp4";
+		const mic = "/tmp/source.mic.wav";
+		const missing = muted === "mic" ? mic : video;
+		processor.decodeAudioFromUrl.mockImplementation(async (url) =>
+			url === missing ? null : buffer,
+		);
+		const prepared = await processor.prepare(video, [], [], [], [mic], undefined, {
+			[muted]: { volume: 0, normalize: true },
+		});
+		expect(processor.decodeAudioFromUrl).toHaveBeenCalledExactlyOnceWith(
+			muted === "mic" ? video : mic,
+		);
+		expect(Boolean(prepared.mainBufferEntry)).toBe(muted === "mic");
+		expect(prepared.companionEntries).toHaveLength(muted === "system" ? 1 : 0);
+		expect(prepared.outputDurationMs).toBe(12000);
+	});
+
+	it("preserves video timing when the only source track is silent", async () => {
+		const processor = new TestAudioProcessor(undefined, true);
+		const prepared = await processor.prepare(
+			"file:///tmp/source.mp4",
+			[],
+			[],
+			[],
+			[],
+			undefined,
+			{
+				mixed: { volume: 0, normalize: false },
+			},
+		);
+		expect(processor.decodeAudioFromUrl).not.toHaveBeenCalled();
+		expect(prepared.outputDurationMs).toBe(12000);
+	});
+
+	it("skips a recording silenced by every clip override", async () => {
+		const processor = new TestAudioProcessor(undefined, true);
+		const silent = { mixed: { volume: 0, normalize: false } };
+		const prepared = await processor.prepare(
+			"file:///tmp/source.mp4",
+			[],
+			[],
+			[],
+			[],
+			undefined,
+			undefined,
+			clips,
+			{ a: silent, b: silent },
+		);
+		expect(processor.decodeAudioFromUrl).not.toHaveBeenCalled();
+		expect(prepared.outputDurationMs).toBe(4000);
+	});
+
+	it("skips a clip-muted track until an audible clip overrides its gain", async () => {
+		const processor = new TestAudioProcessor(undefined, false);
+		processor.decodeAudioFromUrl.mockResolvedValue(null);
+		const prepare = (muted: boolean) =>
+			processor.prepare(
+				"file:///tmp/source.mp4",
+				[],
+				[],
+				[],
+				["/tmp/source.mic.wav"],
+				undefined,
+				{ mic: { volume: 0, normalize: false } },
+				[clips[0], { ...clips[1], muted }],
+				{ b: { mic: { volume: 1, normalize: false } } },
+			);
+		expect((await prepare(true)).outputDurationMs).toBe(4000);
+		expect(processor.decodeAudioFromUrl).not.toHaveBeenCalled();
+		await expect(prepare(false)).rejects.toThrow(/microphone/i);
+	});
+
+	it.each([
 		["source.mic.wav", "microphone"],
 		["source.system.wav", "system"],
 		["overlay.wav", "timeline"],

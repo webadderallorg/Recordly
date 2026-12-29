@@ -47,7 +47,11 @@ import { createProjectFirstFrameThumbnail } from "./firstFrameThumbnail";
 import { withProjectAccess } from "./projectAccess";
 import { projectAudioPaths } from "./projectAudioPaths";
 import { applyRelinkedProjectMedia, resolveProjectMediaSources } from "./projectMedia";
-import { persistRecentMetadata } from "./recentMetadata";
+import {
+	forgetPendingProjectCopy,
+	pendingProjectCopies,
+	persistRecentMetadata,
+} from "./recentMetadata";
 import { hasFreshProjectThumbnail } from "./thumbnailFreshness";
 import {
 	projectPreviewRevision,
@@ -361,22 +365,31 @@ export async function saveProjectThumbnail(projectPath: string, thumbnailDataUrl
 	return publishComposedThumbnail(projectPath, encodeComposedThumbnail(thumbnailDataUrl));
 }
 
-// Copies outside Projects/ have no directory scan to rediscover them after a failed write.
-const pendingCopies = new Set<string>();
+export { forgetPendingProjectCopy };
 
-export function forgetPendingProjectCopy(target: string) {
-	pendingCopies.delete(normalizePath(target));
+// A scan may spend time reading thumbnails between its snapshot and its write.
+// Keep both in one operation so it cannot overwrite a newer history update.
+let historyQueue = Promise.resolve();
+function withRecentHistory<T>(operation: () => Promise<T>) {
+	const result = historyQueue.then(operation);
+	historyQueue = result.then(
+		() => undefined,
+		() => undefined,
+	);
+	return result;
 }
 
-export async function rememberProjectCopy(target: string) {
-	const warning = await persistRecentMetadata(() => rememberRecentProject(target));
-	if (warning) pendingCopies.add(normalizePath(target));
-	return warning;
+export function rememberProjectCopy(target: string) {
+	return persistRecentMetadata(() => rememberRecentProject(target));
 }
 
-export async function loadRecentProjectPaths() {
+export function loadRecentProjectPaths() {
+	return withRecentHistory(readLibraryCandidates);
+}
+
+async function readLibraryCandidates() {
 	const stored = await readRecentProjectPaths();
-	return Array.from(new Set([...pendingCopies, ...stored]));
+	return Array.from(new Set([...pendingProjectCopies(), ...stored]));
 }
 
 async function readRecentProjectPaths() {
@@ -394,7 +407,20 @@ async function readRecentProjectPaths() {
 	}
 }
 
-export async function saveRecentProjectPaths(paths: string[]) {
+export function saveRecentProjectPaths(paths: string[]) {
+	return withRecentHistory(() => writeRecentProjectPaths(paths));
+}
+
+export function updateRecentProjectPaths(
+	update: (paths: string[]) => string[] | Promise<string[]>,
+) {
+	return withRecentHistory(async () => {
+		const paths = await readLibraryCandidates();
+		await writeRecentProjectPaths(await update(paths));
+	});
+}
+
+async function writeRecentProjectPaths(paths: string[]) {
 	const normalizedPaths = Array.from(new Set(paths.map((value) => normalizePath(value)))).slice(
 		0,
 		MAX_RECENT_PROJECTS,
@@ -405,7 +431,7 @@ export async function saveRecentProjectPaths(paths: string[]) {
 		"utf-8",
 	);
 	// An older scan or a capped history may not include every new copy.
-	for (const saved of normalizedPaths) pendingCopies.delete(saved);
+	for (const saved of normalizedPaths) forgetPendingProjectCopy(saved);
 }
 
 export async function rememberRecentProject(projectPath: string) {
@@ -413,8 +439,7 @@ export async function rememberRecentProject(projectPath: string) {
 		return;
 	}
 
-	const existingPaths = await loadRecentProjectPaths();
-	await saveRecentProjectPaths([projectPath, ...existingPaths]);
+	await updateRecentProjectPaths((paths) => [projectPath, ...paths]);
 }
 
 export type ProjectThumbnailReady = { path: string; thumbnailPath: string; updatedAt: number };
@@ -544,9 +569,13 @@ export async function buildProjectLibraryEntry(
 	}
 }
 
-export async function listProjectLibraryEntries(
+export function listProjectLibraryEntries(
 	onThumbnailReady?: (ready: ProjectThumbnailReady) => void,
 ) {
+	return withRecentHistory(() => scanProjectLibrary(onThumbnailReady));
+}
+
+async function scanProjectLibrary(onThumbnailReady?: (ready: ProjectThumbnailReady) => void) {
 	const projectsDir = await getProjectsDirPath();
 	const projectPaths = new Set<string>();
 	let directoryReadable = false;
@@ -576,7 +605,7 @@ export async function listProjectLibraryEntries(
 		}
 	}
 
-	const recentProjectPaths = await loadRecentProjectPaths();
+	const recentProjectPaths = await readLibraryCandidates();
 	const candidatePaths = Array.from(new Set([...projectPaths, ...recentProjectPaths]));
 	const candidates = await Promise.all(
 		candidatePaths.map((candidatePath) =>
@@ -596,7 +625,7 @@ export async function listProjectLibraryEntries(
 	// Keep remembered paths when the project directory or one of its entries is unavailable.
 	if (directoryReadable && !warning)
 		warning = await persistRecentMetadata(() =>
-			saveRecentProjectPaths(entries.map((entry) => entry.path)),
+			writeRecentProjectPaths(entries.map((entry) => entry.path)),
 		);
 
 	return {

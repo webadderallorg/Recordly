@@ -23,6 +23,7 @@ import {
 	OFFLINE_ENCODE_CHUNK_FRAMES,
 	type PreparedOfflineRender,
 	resolveSourceTrackGain,
+	type SourceTrackId,
 	softLimitOfflineMixPeaksInPlace,
 	type TimelineSlice,
 	type TrimLikeRegion,
@@ -83,25 +84,44 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		if (this.cancelled) throw new Error("Export cancelled");
 		this.onProgress?.(0);
 
+		const sourceGains = {
+			mic: resolveSourceTrackGain(sourceAudioTrackSettings, "mic"),
+			system: resolveSourceTrackGain(sourceAudioTrackSettings, "system"),
+			mixed: resolveSourceTrackGain(sourceAudioTrackSettings, "mixed"),
+		};
 		const resolvedPlan = buildResolvedAudioPlan({
 			videoResource: videoUrl,
 			sourceAudioFallbackPaths,
 			audioRegions,
-			sourceTrackGainById: {
-				mic: resolveSourceTrackGain(sourceAudioTrackSettings, "mic"),
-				system: resolveSourceTrackGain(sourceAudioTrackSettings, "system"),
-				mixed: resolveSourceTrackGain(sourceAudioTrackSettings, "mixed"),
-			},
+			sourceTrackGainById: sourceGains,
 		});
 
 		// A microphone sidecar makes the embedded recording the system track.
 		// Saved settings may retain both keys after track metadata changes.
 		const embeddedTrackId = resolvedPlan.pathsByTrack.mic ? "system" : "mixed";
+		const clipGains = sourceAudioTrackSettingsByClip
+			? clipRegions?.map((clip) =>
+					this.resolveClipSourceGains(
+						clip.id,
+						sourceAudioTrackSettings,
+						sourceAudioTrackSettingsByClip,
+						embeddedTrackId,
+					),
+				)
+			: undefined;
+		const isAudible = (track: SourceTrackId) =>
+			clipRegions
+				? clipRegions.some(
+						(clip, index) =>
+							!clip.muted && (clipGains?.[index][track] ?? sourceGains[track]) > 0,
+					)
+				: sourceGains[track] > 0;
 
 		// Decode embedded source audio separately from companion sidecars.
 		const embeddedRequired = this.hasEmbeddedAudio || resolvedPlan.hasEmbeddedSourceAudio;
 		let mainBuffer: AudioBuffer | null = null;
-		if (resolvedPlan.includeEmbeddedInExport) {
+		const useEmbedded = resolvedPlan.includeEmbeddedInExport && isAudible(embeddedTrackId);
+		if (useEmbedded) {
 			if (embeddedRequired) {
 				mainBuffer = await this.decodeRequiredAudio(videoUrl, "embedded recording");
 			} else if (this.hasEmbeddedAudio === undefined) {
@@ -109,9 +129,20 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 				mainBuffer = await this.decodeAudioFromUrl(videoUrl);
 			}
 		}
-		const mainBufferGain = resolveSourceTrackGain(sourceAudioTrackSettings, embeddedTrackId);
+		const mainBufferGain = sourceGains[embeddedTrackId];
 		const mainBufferEntry = mainBuffer ? { buffer: mainBuffer, gain: mainBufferGain } : null;
 		if (this.cancelled) throw new Error("Export cancelled");
+
+		if (
+			!mainBuffer &&
+			useEmbedded &&
+			!resolvedPlan.playbackPaths.length &&
+			audioRegions.length === 0
+		) {
+			throw new Error(
+				"Could not decode the recording audio. Check that the original file is available and playable.",
+			);
+		}
 
 		// Decode companion / sidecar audio files
 		const companionEntries: Array<{
@@ -121,13 +152,11 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 			trackId: ReturnType<typeof getSourceTrackIdFromPath>;
 		}> = [];
 		const sourceDurationSec =
-			mainBuffer?.duration ??
-			(resolvedPlan.playbackPaths.length > 0 || audioRegions.length > 0
-				? await this.getMediaDurationSec(videoUrl)
-				: 0);
+			mainBuffer?.duration ?? (await this.getMediaDurationSec(videoUrl));
 		for (const audioPath of resolvedPlan.playbackPaths) {
 			if (this.cancelled) throw new Error("Export cancelled");
 			const trackId = getSourceTrackIdFromPath(audioPath);
+			if (!isAudible(trackId)) continue;
 			const buffer = await this.decodeRequiredAudio(
 				audioPath,
 				trackId === "mic" ? "microphone" : trackId,
@@ -135,7 +164,7 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 			companionEntries.push({
 				buffer,
 				trackId,
-				gain: resolveSourceTrackGain(sourceAudioTrackSettings, trackId),
+				gain: sourceGains[trackId],
 				startDelaySec: estimateCompanionAudioStartDelaySeconds(
 					sourceDurationSec,
 					buffer.duration,
@@ -158,32 +187,16 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		this.onProgress?.(0.2);
 
 		const primaryBuffer = mainBufferEntry?.buffer ?? companionEntries[0]?.buffer ?? null;
-		if (!primaryBuffer && audioRegions.length === 0) {
-			if (this.cancelled) throw new Error("Export cancelled");
-			throw new Error(
-				"Could not decode the recording audio. Check that the original file is available and playable.",
-			);
-		}
-
 		const sourceDurationMs = sourceDurationSec * 1000;
 
 		// Build timeline slices (non-trimmed segments with speed info)
 		const slices: TimelineSlice[] = clipRegions
-			? clipRegions.map((clip) => ({
+			? clipRegions.map((clip, index) => ({
 					sourceStartMs: getClipSourceStartMs(clip),
 					sourceEndMs: getClipSourceEndMs(clip),
 					speed: clip.speed,
 					outputStartMs: clip.startMs,
-					...(sourceAudioTrackSettingsByClip
-						? {
-								sourceGains: this.resolveClipSourceGains(
-									clip.id,
-									sourceAudioTrackSettings,
-									sourceAudioTrackSettingsByClip,
-									embeddedTrackId,
-								),
-							}
-						: {}),
+					...(clipGains ? { sourceGains: clipGains[index] } : {}),
 				}))
 			: this.buildTimelineSlices(sourceDurationMs, trimRegions, speedRegions);
 
