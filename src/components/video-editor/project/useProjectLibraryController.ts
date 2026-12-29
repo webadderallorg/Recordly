@@ -79,6 +79,7 @@ export function useProjectLibraryController({
 		zoomOutDurationMs,
 		zoomOutEasing,
 		zoomClassicMode,
+		zoom3DEnabled,
 	} = appearance;
 	const {
 		annotationRegions,
@@ -202,6 +203,7 @@ export function useProjectLibraryController({
 					cameraSpringMassMultiplier,
 					zoomSmoothness,
 					zoomClassicMode,
+					zoom3DEnabled,
 					cursorMotionBlur,
 					cursorClickEffect,
 					cursorClickEffectColor,
@@ -293,6 +295,7 @@ export function useProjectLibraryController({
 		zoomOutEasing,
 		zoomRegions,
 		zoomClassicMode,
+		zoom3DEnabled,
 	]);
 
 	return { refreshProjectLibrary, captureProjectThumbnail };
