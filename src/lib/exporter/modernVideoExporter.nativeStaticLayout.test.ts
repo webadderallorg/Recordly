@@ -1108,6 +1108,29 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 			),
 		).toBeNull();
 	});
+	it("uses shared rendering for blurred webcam overlays", () => {
+		const speedRegions: SpeedRegion[] = [
+			{ id: "speed-1", startMs: 1000, endMs: 4000, speed: 0.5 },
+		];
+		const exporter = createExporter({
+			speedRegions,
+			webcam: {
+				enabled: true,
+				backgroundBlur: { enabled: true, amount: 12 },
+				sourcePath: "C:\\recordly\\webcam.mp4",
+			},
+		});
+		expect(
+			exporterInternals(exporter).operations.getNativeStaticLayoutSkipReason(
+				{
+					audioMode: "edited-track",
+					strategy: "offline-render-fallback",
+				},
+				videoInfo,
+				63,
+			),
+		).toBe("unsupported-webcam-background-blur");
+	});
 	it("uses the shared renderer for slow-speed webcam timelines", () => {
 		const speedRegions: SpeedRegion[] = [
 			{ id: "speed-1", startMs: 1000, endMs: 4000, speed: 0.5 },

@@ -66,7 +66,12 @@
 			"upToDateTitle": "Recordly {{version}}は最新です。",
 			"availableTitle": "Recordly {{version}}が利用可能です。",
 			"availableGenericTitle": "アップデートが利用可能です。"
-		}
+		},
+		"blurWebcamBackground": "背景をぼかす",
+		"backgroundBlurStrength": "ぼかしの強さ",
+		"backgroundBlurLoading": "背景ぼかしを読み込み中…",
+		"backgroundBlurUnavailable": "背景ぼかしを利用できません。",
+		"retryBackgroundBlur": "再試行"
 	},
 	"sourceSelector": {
 		"loadingSources": "録画対象を読み込み中…",

@@ -1,3 +1,4 @@
+import { normalizeWebcamBackgroundBlurSettings } from "../../../src/lib/webcamBackgroundBlur";
 import fs from "node:fs/promises";
 import { app, BrowserWindow, ipcMain } from "electron";
 import {
@@ -175,6 +176,9 @@ export function registerSettingsHandlers() {
 						? parsed.microphoneDeviceId
 						: undefined,
 				systemAudioEnabled: parsed.systemAudioEnabled === true,
+				webcamBackgroundBlur: normalizeWebcamBackgroundBlurSettings(
+					parsed.webcamBackgroundBlur,
+				),
 				webcamEnabled: parsed.webcamEnabled === true,
 				webcamDeviceId:
 					typeof parsed.webcamDeviceId === "string" ? parsed.webcamDeviceId : undefined,
@@ -187,6 +191,7 @@ export function registerSettingsHandlers() {
 				microphoneEnabled: false,
 				microphoneDeviceId: undefined,
 				systemAudioEnabled: false,
+				webcamBackgroundBlur: normalizeWebcamBackgroundBlurSettings(undefined),
 				webcamEnabled: false,
 				webcamDeviceId: undefined,
 				floatingWebcamPreviewVisible: true,

@@ -9,6 +9,7 @@ export type CaptureArea = {
 	width: number;
 	height: number;
 };
+import type { WebcamBackgroundBlurSettings } from "../../src/lib/webcamBackgroundBlur";
 
 export type SelectedSource = {
 	id?: string;
@@ -98,6 +99,7 @@ export type RecordingSessionData = {
 	hideOverlayCursorByDefault?: boolean;
 	/** Display/area captures are "screen"; editor padding defaults differ per kind. */
 	captureSourceKind?: "screen" | "window";
+	webcamBackgroundBlur?: WebcamBackgroundBlurSettings;
 };
 
 export type PauseSegment = {
@@ -111,6 +113,7 @@ export type RecordingSessionManifest = {
 	webcamFileName?: string | null;
 	timeOffsetMs?: number;
 	captureSourceKind?: RecordingSessionData["captureSourceKind"];
+	webcamBackgroundBlur?: WebcamBackgroundBlurSettings;
 };
 
 export type ProjectLibraryEntry = {

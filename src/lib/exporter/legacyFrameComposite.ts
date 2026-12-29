@@ -17,7 +17,7 @@ import { drawBlurredBackground } from "./backgroundBlur";
 import type { LegacyFrameRendererContext } from "./legacyFrameRendererContext";
 import { configureHighQuality2DContext } from "./legacyFrameRendererContext";
 
-export function compositeWithShadows(
+export async function compositeWithShadows(
 	context: Pick<
 		LegacyFrameRendererContext,
 		| "compositeCanvas"
@@ -31,7 +31,7 @@ export function compositeWithShadows(
 	>,
 	includeWebcam: boolean = true,
 	backgroundBlurCanvas?: HTMLCanvasElement,
-): void {
+): Promise<void> {
 	if (!context.compositeCanvas || !context.compositeCtx || !context.app) return;
 
 	const videoCanvas = context.app.canvas as HTMLCanvasElement;
@@ -88,13 +88,14 @@ export function compositeWithShadows(
 		ctx.drawImage(videoCanvas, 0, 0, w, h);
 	}
 
-	if (includeWebcam) context.drawWebcamOverlay(ctx, w, h);
+	if (includeWebcam) await context.drawWebcamOverlay(ctx, w, h);
 }
 
-export function drawWebcamOverlay(
+export async function drawWebcamOverlay(
 	context: Pick<
 		LegacyFrameRendererContext,
 		| "config"
+		| "webcamBlur"
 		| "webcamDecodedFrame"
 		| "webcamForwardFrameSource"
 		| "webcamVideoElement"
@@ -109,7 +110,7 @@ export function drawWebcamOverlay(
 	ctx: CanvasRenderingContext2D,
 	width: number,
 	height: number,
-): void {
+): Promise<void> {
 	const webcam = context.config.webcam;
 	const webcamShape = webcam?.shape ?? "squircle";
 	const webcamDecodedFrame = context.webcamDecodedFrame;
@@ -203,12 +204,28 @@ export function drawWebcamOverlay(
 		);
 	}
 
-	const webcamFrameSource =
+	const raw =
 		context.webcamFrameCacheCanvas ??
 		(hasLiveWebcamFrame ? (webcamDecodedFrame ?? webcamVideo) : null);
-	if (!webcamFrameSource) {
-		return;
-	}
+	if (!raw) return;
+	const webcamFrameSource = webcam.backgroundBlur?.enabled
+		? await context.webcamBlur.process(
+				raw,
+				"displayWidth" in raw
+					? raw.displayWidth
+					: "videoWidth" in raw
+						? raw.videoWidth
+						: raw.width,
+				"displayHeight" in raw
+					? raw.displayHeight
+					: "videoHeight" in raw
+						? raw.videoHeight
+						: raw.height,
+				expectedWebcamTargetTime,
+				webcam.backgroundBlur,
+				context.config.onWebcamBackgroundBlurWarning,
+			)
+		: raw;
 
 	const sourceWidth =
 		("displayWidth" in webcamFrameSource

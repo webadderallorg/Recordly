@@ -1,3 +1,8 @@
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { WebcamBackgroundBlurPreview } from "@/components/webcam/WebcamBackgroundBlurPreview";
+import { useWebcamBackgroundBlurStatus } from "@/hooks/useWebcamBackgroundBlurStatus";
+import type { WebcamBackgroundBlurSettings } from "@/lib/webcamBackgroundBlur";
 import type { ReactElement } from "react";
 import {
 	Eye,
@@ -33,6 +38,8 @@ export function WebcamPopover({
 	webcamDeviceId,
 	selectedVideoDeviceId,
 	onSelectVideoDevice,
+	backgroundBlur,
+	onBackgroundBlurChange,
 }: {
 	trigger: ReactElement;
 	disabled?: boolean;
@@ -51,9 +58,12 @@ export function WebcamPopover({
 	webcamDeviceId?: string;
 	selectedVideoDeviceId?: string;
 	onSelectVideoDevice: (deviceId: string) => void;
+	backgroundBlur: WebcamBackgroundBlurSettings;
+	onBackgroundBlurChange: (settings: WebcamBackgroundBlurSettings) => void;
 }) {
 	const t = useScopedT("launch");
 	const { t: appT } = useI18n();
+	const blurStatus = useWebcamBackgroundBlurStatus();
 	const { isOpen, requestOpen, requestClose } = useLaunchPopoverCoordinator();
 	const open = isOpen(POPOVER_ID);
 	const cameraAllowed = cameraPermission === "granted";
@@ -109,6 +119,57 @@ export function WebcamPopover({
 								: t("recording.showFloatingWebcamPreview")}
 						</DropdownItem>
 					) : null}
+					<div className="mx-2 my-1 rounded-lg bg-[var(--launch-hover)] px-2.5 py-2">
+						<div className="flex items-center justify-between gap-3">
+							<span className="text-xs text-[var(--launch-text)]">
+								{t("recording.blurWebcamBackground")}
+							</span>
+							<Switch
+								checked={backgroundBlur.enabled}
+								onCheckedChange={(enabled) =>
+									onBackgroundBlurChange({ ...backgroundBlur, enabled })
+								}
+								aria-label={t("recording.blurWebcamBackground")}
+							/>
+						</div>
+						{backgroundBlur.enabled ? (
+							<div className="mt-2">
+								<div className="mb-1 flex items-center justify-between text-[10px] text-[var(--launch-text-muted)]">
+									<span>{t("recording.backgroundBlurStrength")}</span>
+									<span>{backgroundBlur.amount}</span>
+								</div>
+								<Slider
+									min={1}
+									max={20}
+									step={1}
+									value={[backgroundBlur.amount]}
+									onValueChange={([amount]) =>
+										onBackgroundBlurChange({
+											...backgroundBlur,
+											amount: amount ?? backgroundBlur.amount,
+										})
+									}
+								/>
+								{blurStatus.status === "loading" ? (
+									<p className="mt-1.5 text-[10px] text-[var(--launch-text-muted)]">
+										{t("recording.backgroundBlurLoading")}
+									</p>
+								) : null}
+								{blurStatus.status === "error" ? (
+									<div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-amber-500">
+										<span>{t("recording.backgroundBlurUnavailable")}</span>
+										<button
+											type="button"
+											className="underline"
+											onClick={blurStatus.retry}
+										>
+											{t("recording.retryBackgroundBlur")}
+										</button>
+									</div>
+								) : null}
+							</div>
+						) : null}
+					</div>
 				</>
 			)}
 			{cameraAllowed && !webcamEnabled && (
@@ -122,7 +183,9 @@ export function WebcamPopover({
 						<WebcamUnavailable error={previewError} />
 					) : (
 						<div className="relative h-24 w-24">
-							<video
+							<WebcamBackgroundBlurPreview
+								backgroundBlur={backgroundBlur}
+								sourceKey={`popover:${webcamDeviceId ?? "default"}`}
 								ref={setWebcamPreviewNode}
 								className="h-full w-full object-cover bg-[var(--launch-hover)]"
 								muted

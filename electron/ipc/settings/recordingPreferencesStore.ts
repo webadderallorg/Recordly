@@ -7,6 +7,7 @@ export interface RecordingPreferencesPatch {
 	microphoneEnabled?: boolean;
 	microphoneDeviceId?: string;
 	systemAudioEnabled?: boolean;
+	webcamBackgroundBlur?: { enabled: boolean; amount: number };
 	webcamEnabled?: boolean;
 	webcamDeviceId?: string;
 	floatingWebcamPreviewVisible?: boolean;

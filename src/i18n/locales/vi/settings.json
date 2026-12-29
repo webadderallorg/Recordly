@@ -259,7 +259,13 @@
 		"webcamCustomPosition": "Vị trí tùy chỉnh",
 		"webcamHorizontal": "Ngang",
 		"webcamVertical": "Dọc",
-		"webcamMargin": "Khoảng cách tới mép"
+		"webcamMargin": "Khoảng cách tới mép",
+		"webcamBackgroundBlur": "Làm mờ nền",
+		"webcamBackgroundBlurStrength": "Độ mờ",
+		"webcamBackgroundBlurLoading": "Đang tải hiệu ứng làm mờ nền…",
+		"webcamBackgroundBlurUnavailable": "Không thể dùng hiệu ứng làm mờ nền.",
+		"webcamBackgroundBlurRetry": "Thử lại",
+		"webcamBackgroundBlurExportFallback": "Không thể làm mờ nền. Video sẽ được xuất với nền webcam không làm mờ."
 	},
 	"sections": {
 		"scene": "Cảnh",

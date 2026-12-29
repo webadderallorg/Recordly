@@ -131,6 +131,21 @@ describe("resolveVideoUrl", () => {
 });
 
 describe("normalizeProjectEditor", () => {
+	it("defaults legacy webcam settings to background blur off", () => {
+		const editor = normalizeProjectEditor({ webcam: { enabled: true } });
+
+		expect(editor.webcam.backgroundBlur).toEqual({ enabled: false, amount: 12 });
+	});
+
+	it("normalizes persisted webcam background blur settings", () => {
+		const editor = normalizeProjectEditor({
+			webcam: {
+				backgroundBlur: { enabled: true, amount: 99 },
+			},
+		});
+
+		expect(editor.webcam.backgroundBlur).toEqual({ enabled: true, amount: 20 });
+	});
 	it("preserves the webcam preview frame when reopening a project", () => {
 		for (const previewFrame of ["standard", "soft-blur"] as const) {
 			const editor = normalizeProjectEditor({ webcam: { previewFrame } as never });

@@ -123,6 +123,7 @@ export async function runLegacyVideoExport(
 			padding: context.config.padding,
 			cropRegion: context.config.cropRegion,
 			webcam: context.config.webcam,
+			onWebcamBackgroundBlurWarning: context.config.onWebcamBackgroundBlurWarning,
 			webcamUrl: context.config.webcamUrl,
 			videoWidth: videoInfo.width,
 			videoHeight: videoInfo.height,

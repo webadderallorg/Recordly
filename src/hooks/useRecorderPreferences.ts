@@ -1,3 +1,8 @@
+import {
+	DEFAULT_WEBCAM_BACKGROUND_BLUR,
+	normalizeWebcamBackgroundBlurSettings,
+	type WebcamBackgroundBlurSettings,
+} from "@/lib/webcamBackgroundBlur";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
@@ -25,6 +30,9 @@ export function useRecorderPreferences() {
 
 	const [webcamEnabled, setWebcamEnabled] = useState(false);
 
+	const [webcamBackgroundBlur, setWebcamBackgroundBlur] = useState<WebcamBackgroundBlurSettings>(
+		DEFAULT_WEBCAM_BACKGROUND_BLUR,
+	);
 	const [webcamDeviceId, setWebcamDeviceId] = useState<string | undefined>(undefined);
 
 	const [countdownDelay, setCountdownDelayState] = useState(3);
@@ -43,6 +51,7 @@ export function useRecorderPreferences() {
 		microphoneDeviceId: false,
 		systemAudioEnabled: false,
 		webcamEnabled: false,
+		webcamBackgroundBlur: false,
 		webcamDeviceId: false,
 		countdownDelay: false,
 	});
@@ -130,6 +139,10 @@ export function useRecorderPreferences() {
 				if (!edited.current.systemAudioEnabled)
 					setSystemAudioEnabled(result.systemAudioEnabled);
 				if (!edited.current.webcamEnabled) setWebcamEnabled(result.webcamEnabled);
+				if (!edited.current.webcamBackgroundBlur)
+					setWebcamBackgroundBlur(
+						normalizeWebcamBackgroundBlurSettings(result.webcamBackgroundBlur),
+					);
 				if (!edited.current.webcamDeviceId && result.webcamDeviceId) {
 					setWebcamDeviceId(result.webcamDeviceId);
 				}
@@ -168,6 +181,12 @@ export function useRecorderPreferences() {
 		void window.electronAPI.setRecordingPreferences({ webcamEnabled: enabled });
 	}, []);
 
+	const persistWebcamBackgroundBlur = useCallback((settings: WebcamBackgroundBlurSettings) => {
+		edited.current.webcamBackgroundBlur = true;
+		const value = normalizeWebcamBackgroundBlurSettings(settings);
+		setWebcamBackgroundBlur(value);
+		void window.electronAPI.setRecordingPreferences({ webcamBackgroundBlur: value });
+	}, []);
 	const persistWebcamDeviceId = useCallback((deviceId: string | undefined) => {
 		edited.current.webcamDeviceId = true;
 		setWebcamDeviceId(deviceId);
@@ -190,6 +209,8 @@ export function useRecorderPreferences() {
 		persistMicrophoneDeviceId,
 		persistSystemAudioEnabled,
 		persistWebcamEnabled,
+		webcamBackgroundBlur,
+		persistWebcamBackgroundBlur,
 		persistWebcamDeviceId,
 	};
 }

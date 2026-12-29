@@ -8,6 +8,7 @@ export function useRecorderEditorSession(
 		RecorderCoreContext,
 		| "setFinalizing"
 		| "hideEditorOverlayCursorByDefault"
+		| "webcamBackgroundBlur"
 		| "captureSourceKind"
 		| "webcamTimeOffsetMs"
 	>,
@@ -15,6 +16,7 @@ export function useRecorderEditorSession(
 	const {
 		setFinalizing,
 		hideEditorOverlayCursorByDefault,
+		webcamBackgroundBlur,
 		captureSourceKind,
 		webcamTimeOffsetMs,
 	} = context;
@@ -107,6 +109,7 @@ export function useRecorderEditorSession(
 	const finalizeRecordingSession = useCallback(
 		async (videoPath: string, webcamPath: string | null, adopt = true) => {
 			const session = {
+				webcamBackgroundBlur,
 				videoPath,
 				webcamPath,
 				timeOffsetMs: webcamTimeOffsetMs.current,
@@ -159,7 +162,13 @@ export function useRecorderEditorSession(
 				`[PERF:RENDERER] Finalize Session & Switch to Editor: COMPLETED in ${(performance.now() - start).toFixed(2)}ms`,
 			);
 		},
-		[hideEditorOverlayCursorByDefault, captureSourceKind, webcamTimeOffsetMs, setFinalizing],
+		[
+			webcamBackgroundBlur,
+			hideEditorOverlayCursorByDefault,
+			captureSourceKind,
+			webcamTimeOffsetMs,
+			setFinalizing,
+		],
 	);
 
 	return {

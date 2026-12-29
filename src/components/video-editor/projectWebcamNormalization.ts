@@ -1,3 +1,4 @@
+import { normalizeWebcamBackgroundBlurSettings } from "@/lib/webcamBackgroundBlur";
 import type { ProjectEditorState } from "./projectPersistenceTypes";
 import { clamp, isFiniteNumber } from "./projectPersistenceUtils";
 import {
@@ -32,6 +33,7 @@ export function normalizeProjectWebcam(editor: Partial<ProjectEditorState>): Web
 		? (webcam as Partial<{ zoomScaleEffect: number }>).zoomScaleEffect
 		: null;
 	return {
+		backgroundBlur: normalizeWebcamBackgroundBlurSettings(webcam.backgroundBlur),
 		previewFrame: webcam.previewFrame === "standard" ? "standard" : "soft-blur",
 		shape: shape ?? (editor.webcam ? "squircle" : DEFAULT_WEBCAM_OVERLAY.shape),
 		hideAfterMs:

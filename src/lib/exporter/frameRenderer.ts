@@ -1,3 +1,4 @@
+import { WebcamExportBlur } from "./webcamExportBlur";
 import { Application, Container, Graphics, Sprite } from "pixi.js";
 import {
 	type CursorFollowCameraState,
@@ -68,6 +69,7 @@ import {
 import { SourceRedactionCanvas } from "./sourceRedaction";
 
 export class FrameRenderer {
+	readonly webcamBlur = new WebcamExportBlur();
 	private get context(): LegacyFrameRendererContext {
 		// Preserve one shared resource owner across the focused rendering/export operations.
 		return this as unknown as LegacyFrameRendererContext;
@@ -287,7 +289,7 @@ export class FrameRenderer {
 		return updateAnimationStateOperation(this.context, timeMs, cursorTimeMs);
 	}
 
-	protected compositeWithShadows(includeWebcam = true): void {
+	protected compositeWithShadows(includeWebcam = true): Promise<void> {
 		if (this.config.backgroundBlur > 0) {
 			this.backgroundBlurCanvas ??= document.createElement("canvas");
 		}
@@ -302,7 +304,7 @@ export class FrameRenderer {
 		ctx: CanvasRenderingContext2D,
 		width: number,
 		height: number,
-	): void {
+	): Promise<void> {
 		return drawWebcamOverlayOperation(this.context, ctx, width, height);
 	}
 
@@ -315,6 +317,7 @@ export class FrameRenderer {
 	}
 
 	destroy(): void {
+		this.webcamBlur.dispose();
 		this.backgroundBlurCanvas = undefined;
 		return destroyOperation(this.context);
 	}

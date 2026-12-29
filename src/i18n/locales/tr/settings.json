@@ -259,7 +259,13 @@
 		"webcamCustomPosition": "Özel konum",
 		"webcamHorizontal": "Yatay",
 		"webcamVertical": "Dikey",
-		"webcamMargin": "Kenar Payı"
+		"webcamMargin": "Kenar Payı",
+		"webcamBackgroundBlur": "Arka planı bulanıklaştır",
+		"webcamBackgroundBlurStrength": "Bulanıklık düzeyi",
+		"webcamBackgroundBlurLoading": "Arka plan bulanıklığı yükleniyor…",
+		"webcamBackgroundBlurUnavailable": "Arka plan bulanıklığı kullanılamıyor.",
+		"webcamBackgroundBlurRetry": "Yeniden dene",
+		"webcamBackgroundBlurExportFallback": "Arka plan bulanıklaştırılamadı. Dışa aktarma, kamera görüntüsünün arka planı görünür şekilde devam edecek."
 	},
 	"sections": {
 		"scene": "Sahne",

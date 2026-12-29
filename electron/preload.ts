@@ -1020,6 +1020,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		options?: {
 			preserveProjectPath?: boolean;
 			hideOverlayCursorByDefault?: boolean;
+			webcamBackgroundBlur?: { enabled: boolean; amount: number };
 			captureSourceKind?: "screen" | "window";
 		},
 	) => {
@@ -1031,6 +1032,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			webcamPath?: string | null;
 			timeOffsetMs?: number;
 			hideOverlayCursorByDefault?: boolean;
+			webcamBackgroundBlur?: { enabled: boolean; amount: number };
 			captureSourceKind?: "screen" | "window";
 		},
 		options?: { preserveProjectPath?: boolean; supplemental?: boolean },
@@ -1478,6 +1480,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		microphoneDeviceId?: string;
 		systemAudioEnabled?: boolean;
 		webcamEnabled?: boolean;
+		webcamBackgroundBlur?: { enabled: boolean; amount: number };
 		webcamDeviceId?: string;
 		floatingWebcamPreviewVisible?: boolean;
 	}) => invokeWithDiagnostics("set-recording-preferences", prefs),

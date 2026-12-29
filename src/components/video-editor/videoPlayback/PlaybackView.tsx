@@ -1,3 +1,5 @@
+import { WebcamBackgroundBlurPreview } from "@/components/webcam/WebcamBackgroundBlurPreview";
+import { DEFAULT_WEBCAM_BACKGROUND_BLUR } from "@/lib/webcamBackgroundBlur";
 import { useMemo } from "react";
 import { recordAppDiagnostic } from "@/lib/feedback/diagnostics";
 import { createPreviewLoad, recordPreviewFailure } from "@/lib/feedback/previewDiagnostics";
@@ -307,7 +309,12 @@ export function PlaybackView(input: PlaybackViewInput) {
 											className="pointer-events-none absolute"
 											style={webcamCropPreviewContentStyle}
 										>
-											<video
+											<WebcamBackgroundBlurPreview
+												backgroundBlur={
+													webcam?.backgroundBlur ??
+													DEFAULT_WEBCAM_BACKGROUND_BLUR
+												}
+												sourceKey={`editor:${webcamVideoPath}`}
 												crossOrigin="anonymous"
 												ref={webcamVideoRef}
 												src={webcamVideoPath}

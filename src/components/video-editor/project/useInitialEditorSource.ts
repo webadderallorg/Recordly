@@ -1,4 +1,5 @@
 /* biome-ignore-all lint/correctness/useExhaustiveDependencies: editor state setters are stable and initial source loading intentionally runs once per launch configuration. */
+import { normalizeWebcamBackgroundBlurSettings } from "@/lib/webcamBackgroundBlur";
 import { type MutableRefObject, useEffect, useRef } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate as t } from "@/i18n/runtime";
@@ -240,6 +241,9 @@ export function useInitialEditorSource({
 						...previous,
 						hideAfterMs: undefined,
 						visibleRanges: undefined,
+						backgroundBlur: normalizeWebcamBackgroundBlurSettings(
+							sessionResult.session?.webcamBackgroundBlur,
+						),
 						enabled: Boolean(sessionResult.session?.webcamPath),
 						sourcePath: sessionResult.session?.webcamPath ?? null,
 						loop: shouldLoopWebcamSource(
@@ -317,6 +321,9 @@ export function useInitialEditorSource({
 					...previous,
 					hideAfterMs: sameWebcam ? previous.hideAfterMs : undefined,
 					visibleRanges: sameWebcam ? previous.visibleRanges : undefined,
+					backgroundBlur: sameWebcam
+						? previous.backgroundBlur
+						: normalizeWebcamBackgroundBlurSettings(session?.webcamBackgroundBlur),
 					enabled: sameWebcam ? previous.enabled : Boolean(webcamPath),
 					sourcePath: webcamPath,
 					loop:

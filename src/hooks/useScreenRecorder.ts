@@ -1,3 +1,4 @@
+import type { WebcamBackgroundBlurSettings } from "@/lib/webcamBackgroundBlur";
 import { useAgentCapture } from "./agentCapture";
 import { useRecorderCaptureSetup } from "./useRecorderCaptureSetup";
 import { useRecorderClock } from "./useRecorderClock";
@@ -52,6 +53,8 @@ type UseScreenRecorderReturn = {
 	setWebcamEnabled: (enabled: boolean) => void;
 	webcamDeviceId: string | undefined;
 	setWebcamDeviceId: (deviceId: string | undefined) => void;
+	webcamBackgroundBlur: WebcamBackgroundBlurSettings;
+	setWebcamBackgroundBlur: (settings: WebcamBackgroundBlurSettings) => void;
 	countdownDelay: number;
 	setCountdownDelay: (delay: number) => void;
 };
@@ -129,6 +132,8 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		setWebcamEnabled: persistWebcamEnabled,
 		webcamDeviceId,
 		setWebcamDeviceId: persistWebcamDeviceId,
+		webcamBackgroundBlur: preferences.webcamBackgroundBlur,
+		setWebcamBackgroundBlur: preferences.persistWebcamBackgroundBlur,
 		countdownDelay,
 		setCountdownDelay,
 	};

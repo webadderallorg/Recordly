@@ -1,3 +1,4 @@
+import { webcamSegmentationAssetsPlugin } from "./webcamSegmentationAssets";
 import type { ChildProcess } from "node:child_process";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -169,6 +170,7 @@ export default defineConfig(({ command, mode }) => {
 		},
 		plugins: [
 			react(),
+			webcamSegmentationAssetsPlugin(),
 			rendererContentSecurityPolicy(mode),
 			...(mode === "ui" || process.env.RECORDLY_RENDERER_ONLY === "1"
 				? []

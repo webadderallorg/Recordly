@@ -259,7 +259,13 @@
 		"webcamPreviewFrame": "フレーム",
 		"webcamFrameStandard": "標準",
 		"webcamFrameSoftBlur": "ソフトぼかし",
-		"webcamFrameHide": "非表示"
+		"webcamFrameHide": "非表示",
+		"webcamBackgroundBlur": "背景をぼかす",
+		"webcamBackgroundBlurStrength": "ぼかしの強さ",
+		"webcamBackgroundBlurLoading": "背景ぼかしを読み込み中…",
+		"webcamBackgroundBlurUnavailable": "背景ぼかしを利用できません。",
+		"webcamBackgroundBlurRetry": "再試行",
+		"webcamBackgroundBlurExportFallback": "背景をぼかせませんでした。カメラの背景をぼかさずに書き出しを続けます。"
 	},
 	"sections": {
 		"scene": "シーン",

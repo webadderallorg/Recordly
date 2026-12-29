@@ -1,3 +1,4 @@
+import { WebcamExportBlur } from "./webcamExportBlur";
 import { Sprite } from "pixi.js";
 import { DEFAULT_WEBCAM_ROUNDNESS, DEFAULT_WEBCAM_SIZE } from "@/components/video-editor/types";
 import { isWebcamVisibleAtTime } from "@/components/video-editor/videoPlayback/webcamSync";
@@ -18,6 +19,7 @@ import { applyCoverLayoutToSprite, areNearlyEqual } from "./modernFrameUtils";
 
 /** Owns webcam resources for one export renderer. */
 export class FrameWebcam {
+	readonly webcamBlur = new WebcamExportBlur();
 	constructor(
 		private readonly context: Pick<
 			FrameRenderContext,
@@ -143,10 +145,10 @@ export class FrameWebcam {
 		this.webcamLayoutCache = { ...nextLayout };
 	}
 
-	updateWebcamOverlay(
+	async updateWebcamOverlay(
 		referenceTimeSeconds = this.context.currentVideoTime,
 		frameTimeMs = referenceTimeSeconds * 1000,
-	): void {
+	): Promise<void> {
 		const webcam = this.context.config.webcam;
 		const webcamShape = webcam?.shape ?? "squircle";
 		if (
@@ -206,8 +208,19 @@ export class FrameWebcam {
 			return;
 		}
 
+		const { source, width, height } = renderableWebcamSource;
+		const processed = webcam.backgroundBlur?.enabled
+			? await this.webcamBlur.process(
+					source,
+					width,
+					height,
+					expectedWebcamTargetTime,
+					webcam.backgroundBlur,
+					this.context.config.onWebcamBackgroundBlurWarning,
+				)
+			: source;
 		this.ensureWebcamSprite(
-			renderableWebcamSource.source,
+			processed,
 			renderableWebcamSource.width,
 			renderableWebcamSource.height,
 		);

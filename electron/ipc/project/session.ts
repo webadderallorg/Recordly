@@ -1,6 +1,7 @@
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { normalizeWebcamBackgroundBlurSettings } from "../../../src/lib/webcamBackgroundBlur";
 import { RECORDING_SESSION_MANIFEST_SUFFIX } from "../constants";
 import type { RecordingSessionData, RecordingSessionManifest } from "../types";
 import { normalizeVideoSourcePath, parseJsonWithByteOrderMark } from "../utils";
@@ -55,6 +56,7 @@ async function writeRecordingSessionManifest(session: RecordingSessionData): Pro
 		webcamFileName: normalizedWebcamPath ? path.basename(normalizedWebcamPath) : null,
 		timeOffsetMs: normalizeRecordingTimeOffsetMs(session.timeOffsetMs),
 		...(captureSourceKind ? { captureSourceKind } : {}),
+		webcamBackgroundBlur: normalizeWebcamBackgroundBlurSettings(session.webcamBackgroundBlur),
 	};
 
 	await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2), "utf-8");
@@ -89,6 +91,9 @@ export async function resolveRecordingSessionManifest(
 				webcamPath: null,
 				timeOffsetMs: normalizeRecordingTimeOffsetMs(parsed.timeOffsetMs),
 				...kind,
+				webcamBackgroundBlur: normalizeWebcamBackgroundBlurSettings(
+					parsed.webcamBackgroundBlur,
+				),
 			};
 		}
 
@@ -103,6 +108,9 @@ export async function resolveRecordingSessionManifest(
 			webcamPath: webcamExists ? webcamPath : null,
 			timeOffsetMs: normalizeRecordingTimeOffsetMs(parsed.timeOffsetMs),
 			...kind,
+			webcamBackgroundBlur: normalizeWebcamBackgroundBlurSettings(
+				parsed.webcamBackgroundBlur,
+			),
 		};
 	} catch {
 		return null;
@@ -159,5 +167,6 @@ export async function resolveRecordingSession(
 	return {
 		videoPath: normalizedVideoPath,
 		webcamPath: linkedWebcamPath,
+		webcamBackgroundBlur: normalizeWebcamBackgroundBlurSettings(undefined),
 	};
 }
