@@ -680,7 +680,7 @@
 		"captionModels": "자막 모델",
 		"captionModelsDescription": "자동 자막에 사용하는 음성 인식 모델입니다.",
 		"cache": "캐시",
-		"cacheDescription": "배경 미리보기와 프로젝트 미리보기처럼 다시 생성되는 데이터입니다. 이동하거나 비워도 됩니다.",
+		"cacheDescription": "썸네일과 미리보기를 저장합니다. 이 폴더에는 녹화 파일과 프로젝트도 있을 수 있으므로 비우지 마세요.",
 		"change": "변경…",
 		"open": "열기",
 		"reset": "초기화",

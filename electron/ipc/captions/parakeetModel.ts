@@ -5,7 +5,7 @@ import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { WebContents } from "electron";
-import { getCaptionModelsDir } from "../../storageLocations";
+import { getCaptionModelsDir, withCaptionModelDownload } from "../../storageLocations";
 import { receiveCaptionDownload } from "./modelDownloadTransport";
 
 export const PARAKEET_MODEL_REVISION = "2bda32ec70b097a55adaa07d9a7173915b43cc78";
@@ -148,7 +148,7 @@ export async function downloadParakeetModel(webContents: WebContents): Promise<s
 	}
 	// Assign the promise before the first filesystem operation can finish, so callers
 	// from multiple editor windows share one installation and receive its progress.
-	activeDownload = (async () => {
+	activeDownload = withCaptionModelDownload(async () => {
 		const directory = modelDirectory();
 		let staging: string | undefined;
 		try {
@@ -201,7 +201,7 @@ export async function downloadParakeetModel(webContents: WebContents): Promise<s
 			if (staging)
 				await fs.rm(staging, { recursive: true, force: true }).catch(() => undefined);
 		}
-	})();
+	});
 	try {
 		return await activeDownload;
 	} finally {

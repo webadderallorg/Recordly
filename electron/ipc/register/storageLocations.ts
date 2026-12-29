@@ -1,11 +1,11 @@
 import fs from "node:fs/promises";
-import { constants as fsConstants } from "node:fs";
 import path from "node:path";
 import { BrowserWindow, dialog, ipcMain, shell } from "electron";
+import type { StorageFolder, StorageFolderId } from "../../../src/types/storageFolders";
 import { RECORDINGS_DIR } from "../../appPaths";
-import { PROJECTS_DIRECTORY_NAME } from "../constants";
-import { getProjectsDir, persistRecordingsDirectorySetting } from "../project/manager";
+import { nativeT } from "../../nativeI18n";
 import {
+	assertWritableDirectory,
 	describeStorageLocations,
 	getStorageLocation,
 	isStorageLocationKey,
@@ -15,8 +15,8 @@ import {
 	updateStorageLocations,
 } from "../../storageLocations";
 import { isTrustedRenderer } from "../../trustedRenderer";
-import { nativeT } from "../../nativeI18n";
-import type { StorageFolder, StorageFolderId } from "../../../src/types/storageFolders";
+import { PROJECTS_DIRECTORY_NAME } from "../constants";
+import { getProjectsDir, persistRecordingsDirectorySetting } from "../project/manager";
 import { getRecordingsDir } from "../utils";
 
 /**
@@ -73,22 +73,30 @@ export async function listStorageFolders(): Promise<Record<StorageFolderId, Stor
 	};
 }
 
-async function assertWritableDirectory(directory: string) {
-	await fs.mkdir(directory, { recursive: true });
-	await fs.access(directory, fsConstants.W_OK);
+async function applyRecordingRoot(root: string) {
+	await assertWritableDirectory(root);
+	await assertWritableDirectory(path.join(root, PROJECTS_DIRECTORY_NAME));
+	await persistRecordingsDirectorySetting(root);
+}
+
+async function resetResponse(warnings: string[]) {
+	return {
+		success: warnings.length === 0,
+		error: warnings.length ? warnings.join("\n") : undefined,
+		folders: await listStorageFolders(),
+	};
 }
 
 async function applyFolderSelection(id: StorageFolderId, directory: string) {
 	const resolved = path.resolve(directory);
-	await assertWritableDirectory(resolved);
 	if (id === "projects") {
 		// The library always reads `<recordingsDir>/Projects`, so adopt the parent
 		// folder the user actually picked and let the managed name stay in place.
-		await persistRecordingsDirectorySetting(path.dirname(resolved));
+		await applyRecordingRoot(path.dirname(resolved));
 		return;
 	}
 	if (id === "recordings") {
-		await persistRecordingsDirectorySetting(resolved);
+		await applyRecordingRoot(resolved);
 		return;
 	}
 	const result = await updateStorageLocations({ [id]: resolved });
@@ -156,9 +164,10 @@ export function registerStorageLocationHandlers() {
 		if (!isStorageFolderId(id)) return { success: false, error: "Unknown storage location" };
 		try {
 			if (id === "recordings" || id === "projects") {
-				await persistRecordingsDirectorySetting(RECORDINGS_DIR);
+				await applyRecordingRoot(RECORDINGS_DIR);
 			} else if (isStorageLocationKey(id)) {
-				await updateStorageLocations({ [id]: null });
+				const { warnings } = await updateStorageLocations({ [id]: null });
+				return await resetResponse(warnings);
 			}
 			return { success: true, folders: await listStorageFolders() };
 		} catch (error) {
@@ -168,9 +177,13 @@ export function registerStorageLocationHandlers() {
 
 	handle("storage-locations:reset-all", async () => {
 		try {
-			await persistRecordingsDirectorySetting(RECORDINGS_DIR);
-			await resetStorageLocations();
-			return { success: true, folders: await listStorageFolders() };
+			const { warnings } = await resetStorageLocations();
+			try {
+				await applyRecordingRoot(RECORDINGS_DIR);
+			} catch (error) {
+				warnings.push(String(error));
+			}
+			return await resetResponse(warnings);
 		} catch (error) {
 			return { success: false, error: String(error) };
 		}

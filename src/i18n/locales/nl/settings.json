@@ -680,7 +680,7 @@
 		"captionModels": "Ondertitelmodellen",
 		"captionModelsDescription": "Gedownloade spraak-naar-tekstmodellen voor automatische ondertitels.",
 		"cache": "Cache",
-		"cacheDescription": "Opnieuw te maken data zoals achtergrondminiaturen en projectvoorbeelden. Veilig te verplaatsen of te wissen.",
+		"cacheDescription": "Bevat miniaturen en voorbeelden. Deze map kan ook opnamen en projecten bevatten. Maak de map niet leeg.",
 		"change": "Wijzigen…",
 		"open": "Openen",
 		"reset": "Herstellen",

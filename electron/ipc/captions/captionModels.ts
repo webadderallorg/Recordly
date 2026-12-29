@@ -4,12 +4,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { app, type WebContents } from "electron";
+import type { WebContents } from "electron";
 import {
 	type CaptionModelDownloadProgress,
 	type CaptionModelId,
 	isCaptionModelId,
 } from "../../../src/shared/captionModels";
+import { getCaptionModelsDir, withCaptionModelDownload } from "../../storageLocations";
 import { receiveCaptionDownload } from "./modelDownloadTransport";
 import {
 	deleteParakeetModel,
@@ -42,7 +43,7 @@ function checkedId(id: unknown): CaptionModelId {
 	return id;
 }
 function directory(id: WhisperId) {
-	return path.join(app.getPath("userData"), "captions", id);
+	return path.join(getCaptionModelsDir(), id);
 }
 export function sendCaptionModelDownloadProgress(
 	sender: WebContents,
@@ -142,7 +143,7 @@ export async function downloadCaptionModel(value: unknown, sender: WebContents):
 		if (last) sendCaptionModelDownloadProgress(sender, last);
 		return existing;
 	}
-	const download = (async () => {
+	const download = withCaptionModelDownload(async () => {
 		let staging: string | undefined;
 		try {
 			const status = await getCaptionModelStatus(id);
@@ -192,7 +193,7 @@ export async function downloadCaptionModel(value: unknown, sender: WebContents):
 			if (staging)
 				await fs.rm(staging, { recursive: true, force: true }).catch(() => undefined);
 		}
-	})();
+	});
 	activeDownloads.set(id, download);
 	try {
 		return await download;

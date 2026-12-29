@@ -4,8 +4,8 @@ import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type Electron from "electron";
-import { getCaptionModelsDir } from "../../storageLocations";
-import { WHISPER_MODEL_DOWNLOAD_URL } from "../constants";
+import { getConfiguredCaptionModelsDir, withCaptionModelDownload } from "../../storageLocations";
+import { WHISPER_MODEL_DIR, WHISPER_MODEL_DOWNLOAD_URL } from "../constants";
 import { receiveCaptionDownload } from "./modelDownloadTransport";
 
 /**
@@ -13,7 +13,8 @@ import { receiveCaptionDownload } from "./modelDownloadTransport";
  * model keeps its own subfolder because Whisper installs are interchangeable.
  */
 function whisperSmallModelPath() {
-	return path.join(getCaptionModelsDir(), "whisper", "ggml-small.bin");
+	const root = getConfiguredCaptionModelsDir();
+	return path.join(root ? path.join(root, "whisper") : WHISPER_MODEL_DIR, "ggml-small.bin");
 }
 
 export function sendWhisperModelDownloadProgress(
@@ -85,6 +86,10 @@ export function downloadFileWithProgress(
 export async function downloadWhisperSmallModel(
 	webContents: Electron.WebContents | null | undefined,
 ): Promise<string> {
+	return withCaptionModelDownload(() => installWhisperSmallModel(webContents));
+}
+
+async function installWhisperSmallModel(webContents: Electron.WebContents | null | undefined) {
 	const modelPath = whisperSmallModelPath();
 	await fs.mkdir(path.dirname(modelPath), { recursive: true });
 	const tempPath = `${modelPath}.download`;

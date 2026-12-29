@@ -680,7 +680,7 @@
 		"captionModels": "Caption models",
 		"captionModelsDescription": "Downloaded speech-to-text models used for automatic captions.",
 		"cache": "Cache",
-		"cacheDescription": "Regenerated data such as wallpaper thumbnails and project previews. Safe to relocate or clear.",
+		"cacheDescription": "Stores thumbnails and previews. This folder may also contain recordings and projects. Do not clear it.",
 		"change": "Change…",
 		"open": "Open",
 		"reset": "Reset",

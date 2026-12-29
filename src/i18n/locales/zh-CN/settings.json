@@ -680,7 +680,7 @@
 		"captionModels": "字幕模型",
 		"captionModelsDescription": "自动字幕使用的语音识别模型。",
 		"cache": "缓存",
-		"cacheDescription": "可重新生成的数据，如壁纸缩略图与项目预览。可迁移或清理。",
+		"cacheDescription": "存放缩略图和预览文件。此文件夹还可能包含录制内容和项目，请勿清空。",
 		"change": "更改…",
 		"open": "打开",
 		"reset": "重置",

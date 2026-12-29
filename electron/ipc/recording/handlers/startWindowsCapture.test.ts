@@ -1,13 +1,16 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
+import path from "node:path";
 import { PassThrough } from "node:stream";
 import { expect, it, vi } from "vitest";
+import { getTempStorageDir } from "../../../storageLocations";
 import { getMonitorHandles, getMonitorLayoutKey } from "../../monitorResolver";
 import { setWindowsCaptureProcess } from "../../state";
 import { waitForWindowsCaptureStart } from "../windows";
 import type { RecordingHandlerContext } from "./handlerContext";
 import { startWindowsCapture } from "./startWindowsCapture";
 
+vi.mock("../../../storageLocations", () => ({ getTempStorageDir: vi.fn(() => "/tmp") }));
 vi.mock("node:child_process", () => ({ spawn: vi.fn() }));
 vi.mock("electron", () => ({ app: { getPath: () => "/tmp" } }));
 vi.mock("../../monitorResolver", () => ({
@@ -49,6 +52,49 @@ it("asks the user to reselect instead of spawning capture with stale display bou
 		startWindowsCapture(context, { id: "screen:1:0", display_id: "1", name: "Display 1" }),
 	).resolves.toEqual({ success: false, displayChanged: true });
 	expect(spawn).not.toHaveBeenCalled();
+});
+
+it("keeps the video and both audio tracks together if the temp folder changes during display lookup", async () => {
+	const folder = path.resolve("Tạm");
+	vi.mocked(getTempStorageDir).mockReturnValue(folder);
+	vi.mocked(getMonitorLayoutKey).mockReturnValue("same");
+	vi.mocked(getMonitorHandles).mockImplementationOnce(async () => {
+		vi.mocked(getTempStorageDir).mockReturnValue(path.resolve("new"));
+		return [{ handle: 202, x: 0, y: 0, width: 1920, height: 1080 }];
+	});
+	const context = {
+		windowsInterruptedRecovery: { current: null },
+		recordingProcessGuard: { track: (proc: unknown) => proc },
+		ownerRecovery: { sessionToken: 1, captureExited: vi.fn() },
+	} as unknown as RecordingHandlerContext;
+	const proc = Object.assign(new EventEmitter(), {
+		stdout: new PassThrough(),
+		stderr: new PassThrough(),
+	});
+	vi.mocked(spawn).mockReturnValueOnce(proc as unknown as ReturnType<typeof spawn>);
+	vi.mocked(waitForWindowsCaptureStart).mockResolvedValueOnce({
+		captureSize: null,
+		systemAudioCaptureUnavailable: false,
+	});
+	vi.stubEnv("RECORDLY_WINDOWS_MIC_CAPTURE", "native");
+	try {
+		expect(
+			await startWindowsCapture(
+				context,
+				{ id: "screen:1:0", display_id: "1", name: "Display 1" },
+				{ capturesMicrophone: true, capturesSystemAudio: true },
+			),
+		).toMatchObject({ success: true });
+		const config = JSON.parse(String(vi.mocked(spawn).mock.lastCall?.[1]?.[0]));
+		for (const file of [config.outputPath, config.audioOutputPath, config.micOutputPath])
+			expect(path.dirname(file)).toBe(folder);
+	} finally {
+		proc.stdout.end();
+		proc.stderr.end();
+		setWindowsCaptureProcess(null);
+		vi.mocked(getTempStorageDir).mockReturnValue("/tmp");
+		vi.unstubAllEnvs();
+	}
 });
 
 it("disables hardware encoding on the next take after repeated sink writer failures", async () => {

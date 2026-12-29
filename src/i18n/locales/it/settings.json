@@ -680,7 +680,7 @@
 		"captionModels": "Modelli per i sottotitoli",
 		"captionModelsDescription": "Modelli di riconoscimento vocale scaricati per i sottotitoli automatici.",
 		"cache": "Cache",
-		"cacheDescription": "Dati rigenerabili come miniature degli sfondi e anteprime dei progetti. Puoi spostarli o svuotarli.",
+		"cacheDescription": "Contiene miniature e anteprime. Questa cartella può contenere anche registrazioni e progetti. Non svuotarla.",
 		"change": "Cambia…",
 		"open": "Apri",
 		"reset": "Ripristina",

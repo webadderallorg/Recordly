@@ -680,7 +680,7 @@
 		"captionModels": "Modelos de subtítulos",
 		"captionModelsDescription": "Modelos de voz a texto descargados para los subtítulos automáticos.",
 		"cache": "Caché",
-		"cacheDescription": "Datos que se regeneran, como miniaturas de fondos y vistas previas. Puedes moverlo o vaciarlo.",
+		"cacheDescription": "Guarda miniaturas y vistas previas. Esta carpeta también puede contener grabaciones y proyectos. No la vacíes.",
 		"change": "Cambiar…",
 		"open": "Abrir",
 		"reset": "Restablecer",

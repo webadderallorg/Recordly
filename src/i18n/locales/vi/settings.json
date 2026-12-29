@@ -680,7 +680,7 @@
 		"captionModels": "Mô hình phụ đề",
 		"captionModelsDescription": "Các mô hình nhận dạng giọng nói đã tải xuống để tạo phụ đề tự động.",
 		"cache": "Bộ nhớ đệm",
-		"cacheDescription": "Ảnh thu nhỏ của hình nền và bản xem trước dự án có thể tạo lại. Bạn có thể di chuyển hoặc xóa bộ nhớ đệm an toàn.",
+		"cacheDescription": "Lưu ảnh thu nhỏ và bản xem trước. Thư mục này cũng có thể chứa bản ghi và dự án. Đừng xóa toàn bộ nội dung thư mục.",
 		"change": "Thay đổi…",
 		"open": "Mở",
 		"reset": "Đặt lại",

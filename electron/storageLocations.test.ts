@@ -113,3 +113,78 @@ describe("storage locations", () => {
 		expect(storage.getConfiguredStorageLocations()).toContain(path.resolve(target));
 	});
 });
+
+it.skipIf(process.platform === "win32")(
+	"preserves trailing whitespace in a chosen path",
+	async () => {
+		const storage = await freshModule();
+		const folder = path.join(mocked.userDataPath, "Exports ");
+		await storage.updateStorageLocations({ exports: folder });
+		vi.resetModules();
+		expect((await import("./storageLocations")).getExportsDir()).toBe(folder);
+	},
+);
+
+it("rejects invalid defaults on single and full resets without losing the configured folder", async () => {
+	const storage = await freshModule();
+	const temp = path.join(mocked.userDataPath, "scratch");
+	await storage.updateStorageLocations({ temp, exports: temp });
+	await fs.writeFile(mocked.systemTemp, "blocker");
+	const single = await storage.updateStorageLocations({ temp: null });
+	expect(single.warnings).toHaveLength(1);
+	expect(single.values.temp.value).toBe(temp);
+	const all = await storage.resetStorageLocations();
+	expect(all.warnings).toHaveLength(1);
+	expect(all.values.temp.value).toBe(temp);
+	expect(all.values.exports.configured).toBe(false);
+});
+
+it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+	"rejects a directory that cannot be searched",
+	async () => {
+		const storage = await freshModule();
+		const temp = path.join(mocked.userDataPath, "scratch");
+		await fs.mkdir(temp, { mode: 0o600 });
+		try {
+			const result = await storage.updateStorageLocations({ temp });
+			expect(result.warnings).toHaveLength(1);
+			expect(result.values.temp.configured).toBe(false);
+		} finally {
+			await fs.chmod(temp, 0o700);
+		}
+	},
+);
+
+it("merges simultaneous saves from instances with stale settings", async () => {
+	const first = await freshModule();
+	first.loadStorageLocations();
+	vi.resetModules();
+	const second = await import("./storageLocations");
+	second.loadStorageLocations();
+	const out = path.join(mocked.userDataPath, "out");
+	const cache = path.join(mocked.userDataPath, "cache");
+	await Promise.all([
+		first.updateStorageLocations({ exports: out }),
+		second.updateStorageLocations({ cache }),
+	]);
+	vi.resetModules();
+	const reloaded = await import("./storageLocations");
+	expect(reloaded.getExportsDir()).toBe(out);
+	expect(reloaded.getCacheDir()).toBe(cache);
+});
+
+it("keeps caption model paths stable until the last download finishes", async () => {
+	const storage = await freshModule();
+	const models = path.join(mocked.userDataPath, "models");
+	await storage.updateStorageLocations({ captionModels: models });
+	const gate = Promise.withResolvers<void>();
+	const download = storage.withCaptionModelDownload(() => gate.promise);
+	await storage.withCaptionModelDownload(async () => undefined);
+	const blocked = await storage.updateStorageLocations({ captionModels: null });
+	expect(blocked.warnings).toHaveLength(1);
+	expect(storage.getCaptionModelsDir()).toBe(models);
+	gate.resolve();
+	await download;
+	expect((await storage.updateStorageLocations({ captionModels: null })).warnings).toEqual([]);
+	expect(storage.getCaptionModelsDir()).toBe(path.join(mocked.userDataPath, "captions"));
+});

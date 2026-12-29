@@ -680,7 +680,7 @@
 		"captionModels": "Altyazı modelleri",
 		"captionModelsDescription": "Otomatik altyazılar için indirilen konuşma tanıma modelleri.",
 		"cache": "Önbellek",
-		"cacheDescription": "Duvar kağıdı küçük resimleri ve proje önizlemeleri yeniden oluşturulabilir. Önbelleği güvenle taşıyabilir veya temizleyebilirsiniz.",
+		"cacheDescription": "Küçük resimler ve önizlemeler burada saklanır. Bu klasörde kayıtlar ve projeler de olabilir. Klasörü boşaltmayın.",
 		"change": "Değiştir…",
 		"open": "Aç",
 		"reset": "Sıfırla",

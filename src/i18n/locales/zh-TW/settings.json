@@ -680,7 +680,7 @@
 		"captionModels": "字幕模型",
 		"captionModelsDescription": "自動字幕使用的語音辨識模型。",
 		"cache": "快取",
-		"cacheDescription": "可重新產生的資料，如桌布縮圖與專案預覽。可搬移或清理。",
+		"cacheDescription": "存放縮圖和預覽檔案。此資料夾也可能包含錄影和專案，請勿清空。",
 		"change": "變更…",
 		"open": "開啟",
 		"reset": "重設",

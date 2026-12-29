@@ -680,7 +680,7 @@
 		"captionModels": "Untertitelmodelle",
 		"captionModelsDescription": "Heruntergeladene Spracherkennungsmodelle für automatische Untertitel.",
 		"cache": "Cache",
-		"cacheDescription": "Neu erzeugbare Daten wie Hintergrundminiaturen und Projektvorschauen. Kann verschoben oder geleert werden.",
+		"cacheDescription": "Speichert Miniaturansichten und Vorschauen. Dieser Ordner kann auch Aufnahmen und Projekte enthalten. Leere ihn nicht.",
 		"change": "Ändern…",
 		"open": "Öffnen",
 		"reset": "Zurücksetzen",

@@ -1,7 +1,7 @@
 import {
 	closeSync,
+	constants as fsConstants,
 	fsyncSync,
-	mkdirSync,
 	openSync,
 	readFileSync,
 	renameSync,
@@ -9,10 +9,9 @@ import {
 	writeFileSync,
 } from "node:fs";
 import fs from "node:fs/promises";
-import { constants as fsConstants } from "node:fs";
 import path from "node:path";
 import { app } from "electron";
-import { USER_DATA_PATH } from "./appPaths";
+import { lock } from "proper-lockfile";
 
 /**
  * User-configurable storage locations.
@@ -42,7 +41,9 @@ export type StorageLocationSetting = {
 	configured: boolean;
 };
 
-const STORAGE_LOCATIONS_FILE = path.join(USER_DATA_PATH, "storage-locations.json");
+function storageFile() {
+	return path.join(app.getPath("userData"), "storage-locations.json");
+}
 
 let loaded = false;
 let stored: Partial<Record<StorageLocationKey, string>> = {};
@@ -61,9 +62,9 @@ export function getStorageLocationFallback(key: StorageLocationKey): string {
 		case "temp":
 			return app.getPath("temp");
 		case "captionModels":
-			return path.join(USER_DATA_PATH, "captions");
+			return path.join(app.getPath("userData"), "captions");
 		case "cache":
-			return USER_DATA_PATH;
+			return app.getPath("userData");
 	}
 }
 
@@ -71,10 +72,11 @@ function normalizeDirectory(candidate: string) {
 	return path.resolve(candidate);
 }
 
-function readStore() {
+function readStore(strict = false): Partial<Record<StorageLocationKey, string>> {
 	try {
-		const parsed = JSON.parse(readFileSync(STORAGE_LOCATIONS_FILE, "utf-8")) as unknown;
-		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+		const parsed = JSON.parse(readFileSync(storageFile(), "utf-8")) as unknown;
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+			throw new Error("Invalid storage settings");
 		const next: Partial<Record<StorageLocationKey, string>> = {};
 		for (const key of STORAGE_LOCATION_KEYS) {
 			const value = Reflect.get(parsed, key);
@@ -84,6 +86,7 @@ function readStore() {
 	} catch (error) {
 		// A first run has no settings file; any other failure means "use defaults".
 		if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+			if (strict) throw error;
 			console.error("Could not read storage locations:", error);
 		}
 		return {};
@@ -95,8 +98,8 @@ function readStore() {
  * half-written path list that would silently fall back to defaults.
  */
 function writeStore(next: Partial<Record<StorageLocationKey, string>>) {
-	mkdirSync(path.dirname(STORAGE_LOCATIONS_FILE), { recursive: true });
-	const temporary = `${STORAGE_LOCATIONS_FILE}.${process.pid}.tmp`;
+	const file = storageFile();
+	const temporary = `${file}.${process.pid}.tmp`;
 	const fd = openSync(temporary, "wx", 0o600);
 	let closed = false;
 	try {
@@ -104,7 +107,7 @@ function writeStore(next: Partial<Record<StorageLocationKey, string>>) {
 		fsyncSync(fd);
 		closeSync(fd);
 		closed = true;
-		renameSync(temporary, STORAGE_LOCATIONS_FILE);
+		renameSync(temporary, file);
 	} finally {
 		if (!closed) {
 			try {
@@ -162,61 +165,78 @@ export type StorageLocationUpdateResult = {
 	warnings: string[];
 };
 
-/**
- * Applies a patch, skipping keys whose folder cannot be created or written.
- * Validation is per key so one bad folder does not discard the other edits.
- */
+/** Validate the directory itself, including POSIX search permission needed to create files. */
+export async function assertWritableDirectory(directory: string) {
+	await fs.mkdir(directory, { recursive: true });
+	await fs.access(directory, fsConstants.W_OK | fsConstants.X_OK);
+}
+
+let activeModelDownloads = 0;
+
+/** The model installer and the subsequent status check must agree on a folder. */
+export async function withCaptionModelDownload<T>(install: () => Promise<T>): Promise<T> {
+	activeModelDownloads++;
+	try {
+		return await install();
+	} finally {
+		activeModelDownloads--;
+	}
+}
+
+export function getConfiguredCaptionModelsDir() {
+	loadStorageLocations();
+	return stored.captionModels;
+}
+
+/** Validate potentially slow paths before taking the shared settings lock. */
 export async function updateStorageLocations(
 	patch: StorageLocationPatch,
 ): Promise<StorageLocationUpdateResult> {
-	loadStorageLocations();
-	const next: Partial<Record<StorageLocationKey, string>> = { ...stored };
+	const validated = new Map<StorageLocationKey, string | null>();
 	const warnings: string[] = [];
-
 	for (const key of STORAGE_LOCATION_KEYS) {
-		// `Object.hasOwn` needs ES2022; the project targets ES2020, so use the
-		// descriptor check the rest of the main process already relies on.
-		if (Reflect.getOwnPropertyDescriptor(patch, key) === undefined) continue;
+		if (!Object.keys(patch).includes(key)) continue;
 		const requested = patch[key];
-		if (requested === null || requested === undefined || !String(requested).trim()) {
-			Reflect.deleteProperty(next, key);
-			continue;
-		}
-		const candidate = normalizeDirectory(String(requested).trim());
+		const chosen = requested?.trim() ? normalizeDirectory(requested) : null;
+		const candidate = chosen ?? getStorageLocationFallback(key);
 		try {
-			await fs.mkdir(candidate, { recursive: true });
-			await fs.access(candidate, fsConstants.W_OK);
+			await assertWritableDirectory(candidate);
+			validated.set(key, chosen);
 		} catch (error) {
 			warnings.push(`${key}: ${candidate} is not writable (${String(error)})`);
-			continue;
 		}
-		next[key] = candidate;
 	}
 
-	writeStore(next);
-	stored = next;
-	await Promise.all(
-		STORAGE_LOCATION_KEYS.map((key) =>
-			fs
-				.mkdir(getStorageLocation(key), { recursive: true })
-				.catch((error) => console.warn("Could not create storage folder", key, error)),
-		),
-	);
-	return { values: describeStorageLocations(), warnings };
+	const file = storageFile();
+	await fs.mkdir(path.dirname(file), { recursive: true });
+	const release = await lock(file, {
+		realpath: false,
+		retries: { retries: 6, minTimeout: 10, maxTimeout: 100 },
+	});
+	try {
+		// Other instances share this profile. Merge only validated keys into the latest data.
+		const next = readStore(true);
+		if (activeModelDownloads && validated.has("captionModels")) {
+			validated.delete("captionModels");
+			warnings.push(
+				"Wait for caption model downloads to finish before changing the model folder.",
+			);
+		}
+		for (const [key, value] of validated) {
+			if (value === null) Reflect.deleteProperty(next, key);
+			else next[key] = value;
+		}
+		if (validated.size) writeStore(next);
+		stored = next;
+		loaded = true;
+		return { values: describeStorageLocations(), warnings };
+	} finally {
+		await release();
+	}
 }
 
-export async function resetStorageLocations(): Promise<StorageLocationUpdateResult> {
-	loadStorageLocations();
-	writeStore({});
-	stored = {};
-	await Promise.all(
-		STORAGE_LOCATION_KEYS.map((key) =>
-			fs
-				.mkdir(getStorageLocation(key), { recursive: true })
-				.catch((error) => console.warn("Could not create storage folder", key, error)),
-		),
-	);
-	return { values: describeStorageLocations(), warnings: [] };
+export function resetStorageLocations(): Promise<StorageLocationUpdateResult> {
+	return updateStorageLocations({ exports: null, temp: null, captionModels: null, cache: null });
 }
 
 // ── Convenience accessors used across the main process ────────────────────────

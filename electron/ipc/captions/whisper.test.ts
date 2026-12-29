@@ -1,7 +1,16 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { expect, it, vi } from "vitest";
-import { sendWhisperModelDownloadProgress } from "./whisper";
+import { getConfiguredCaptionModelsDir } from "../../storageLocations";
+import {
+	deleteWhisperSmallModel,
+	getWhisperSmallModelStatus,
+	sendWhisperModelDownloadProgress,
+} from "./whisper";
 
-vi.mock("../constants", () => ({}));
+vi.mock("../constants", () => ({ WHISPER_MODEL_DIR: "legacy" }));
+vi.mock("../../storageLocations", () => ({ getConfiguredCaptionModelsDir: vi.fn() }));
+vi.mock("node:fs/promises", () => ({ default: { access: vi.fn(), rm: vi.fn() } }));
 vi.mock("./modelDownloadTransport", () => ({ receiveCaptionDownload: vi.fn() }));
 
 const progress = { status: "downloading", progress: 42 } as const;
@@ -26,4 +35,15 @@ it("keeps downloading if the window closes between the check and the IPC send", 
 it("no-ops safely when webContents is null or undefined", () => {
 	expect(() => sendWhisperModelDownloadProgress(null, progress)).not.toThrow();
 	expect(() => sendWhisperModelDownloadProgress(undefined, progress)).not.toThrow();
+});
+
+it.each([
+	undefined,
+	"selected",
+])("uses the same model path for status and deletion with root %s", async (root) => {
+	vi.mocked(getConfiguredCaptionModelsDir).mockReturnValue(root);
+	const expected = path.join(root ? path.join(root, "whisper") : "legacy", "ggml-small.bin");
+	expect(await getWhisperSmallModelStatus()).toMatchObject({ exists: true, path: expected });
+	await deleteWhisperSmallModel();
+	expect(fs.rm).toHaveBeenLastCalledWith(expected, { force: true });
 });

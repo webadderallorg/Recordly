@@ -680,7 +680,7 @@
 		"captionModels": "Modelos de legenda",
 		"captionModelsDescription": "Modelos de fala para texto baixados para legendas automáticas.",
 		"cache": "Cache",
-		"cacheDescription": "Dados regeneráveis como miniaturas de papel de parede e prévias de projetos. Pode mover ou limpar.",
+		"cacheDescription": "Armazena miniaturas e prévias. Esta pasta também pode conter gravações e projetos. Não a esvazie.",
 		"change": "Alterar…",
 		"open": "Abrir",
 		"reset": "Redefinir",

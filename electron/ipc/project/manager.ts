@@ -86,7 +86,11 @@ export function isPathInsideDirectory(candidatePath: string, directoryPath: stri
 	const normalizedDirectoryPath = normalizePath(directoryPath);
 	return (
 		normalizedCandidatePath === normalizedDirectoryPath ||
-		normalizedCandidatePath.startsWith(`${normalizedDirectoryPath}${path.sep}`)
+		normalizedCandidatePath.startsWith(
+			normalizedDirectoryPath.endsWith(path.sep)
+				? normalizedDirectoryPath
+				: normalizedDirectoryPath + path.sep,
+		)
 	);
 }
 

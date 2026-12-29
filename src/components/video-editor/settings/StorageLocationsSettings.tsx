@@ -1,6 +1,6 @@
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/contexts/I18nContext";
-import { useCallback, useEffect, useState } from "react";
 import type {
 	StorageFolder,
 	StorageFolderId,
@@ -65,7 +65,7 @@ const FOLDER_ROWS: FolderRow[] = [
 		titleFallback: "Cache",
 		descriptionKey: "settings.storage.cacheDescription",
 		descriptionFallback:
-			"Regenerated data such as wallpaper thumbnails and project previews. Safe to relocate or clear.",
+			"Stores thumbnails and previews. This folder may also contain recordings and projects. Do not clear it.",
 	},
 ];
 
@@ -83,6 +83,7 @@ export function StorageLocationsSettings() {
 
 	const applyResponse = useCallback(
 		(result: StorageFoldersResponse) => {
+			if (result.folders) setFolders(result.folders);
 			if (!result.success || !result.folders) {
 				setError(
 					result.error ||
@@ -91,7 +92,6 @@ export function StorageLocationsSettings() {
 				return;
 			}
 			setError(undefined);
-			setFolders(result.folders);
 		},
 		[t],
 	);
