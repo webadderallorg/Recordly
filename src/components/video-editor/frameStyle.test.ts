@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
 	drawFrameStyleOnGraphics,
 	getFrameStyleRings,
+	getFrameStyleScale,
 	getFrameStyleShadowOutset,
 } from "./frameStyle";
 
@@ -27,7 +28,12 @@ function draw(
 	width = 640,
 ) {
 	const stub = createGraphicsStub();
-	drawFrameStyleOnGraphics(stub as unknown as Graphics, style, contour, width);
+	drawFrameStyleOnGraphics(
+		stub as unknown as Graphics,
+		style,
+		contour,
+		getFrameStyleScale(width),
+	);
 	return stub;
 }
 
@@ -79,12 +85,12 @@ describe("drawFrameStyleOnGraphics", () => {
 
 describe("getFrameStyleShadowOutset", () => {
 	it("is zero for translucent styles", () => {
-		expect(getFrameStyleShadowOutset("glass-light", 640)).toBe(0);
-		expect(getFrameStyleShadowOutset("glass-dark", 640)).toBe(0);
+		expect(getFrameStyleShadowOutset("glass-light", getFrameStyleScale(640))).toBe(0);
+		expect(getFrameStyleShadowOutset("glass-dark", getFrameStyleScale(640))).toBe(0);
 	});
 
 	it("reaches the opaque ring edge, scaled by the scene width", () => {
-		expect(getFrameStyleShadowOutset("border", 640)).toBe(5);
-		expect(getFrameStyleShadowOutset("border", 1280)).toBe(10);
+		expect(getFrameStyleShadowOutset("border", getFrameStyleScale(640))).toBe(5);
+		expect(getFrameStyleShadowOutset("border", getFrameStyleScale(1280))).toBe(10);
 	});
 });

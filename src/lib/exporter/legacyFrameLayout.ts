@@ -79,7 +79,7 @@ export function updateLayout(
 				height: layout.croppedDisplayHeight,
 				radius: scaledBorderRadius,
 			},
-			width,
+			layout.frameStyleScale,
 		);
 	}
 

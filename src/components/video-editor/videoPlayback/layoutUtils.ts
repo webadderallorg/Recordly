@@ -52,6 +52,7 @@ export function isZeroPadding(padding: Padding | number): boolean {
 }
 
 export interface PaddedLayoutResult {
+	frameStyleScale: number;
 	scale: number;
 	centerOffsetX: number;
 	centerOffsetY: number;
@@ -106,12 +107,18 @@ export function computePaddedLayout(params: {
 
 	// Rings extend beyond the mask. Use existing padding first and only shrink the
 	// recording when the outermost edge would otherwise exceed the canvas.
-	const ringExtent =
-		getFrameStyleRings(params.frameStyle ?? DEFAULT_FRAME_STYLE).reduce(
-			(max, ring) => Math.max(max, ring.offset + ring.width),
-			0,
-		) * getFrameStyleScale(width);
-	const outset = Math.min(ringExtent, Math.max(0, (height - 1) / 2));
+	const ringExtent = getFrameStyleRings(params.frameStyle ?? DEFAULT_FRAME_STYLE).reduce(
+		(max, ring) => Math.max(max, ring.offset + ring.width),
+		0,
+	);
+	// Leave at least one pixel of height for the video on very wide canvases.
+	// Use this same scale for layout, ring drawing and the opaque shadow edge.
+	const widthScale = getFrameStyleScale(width);
+	const frameStyleScale =
+		ringExtent > 0
+			? Math.min(widthScale, Math.max(0, height - 1) / (2 * ringExtent))
+			: widthScale;
+	const outset = ringExtent * frameStyleScale;
 	const maxDisplayWidth = Math.min(width * availableFracW, width - 2 * outset);
 	const maxDisplayHeight = Math.min(height * availableFracH, height - 2 * outset);
 
@@ -166,6 +173,7 @@ export function computePaddedLayout(params: {
 	const spriteY = centerOffsetY - crop.y * fullVideoDisplayHeight;
 
 	return {
+		frameStyleScale,
 		scale,
 		centerOffsetX,
 		centerOffsetY,
@@ -290,7 +298,7 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 				height: layout.croppedDisplayHeight,
 				radius,
 			},
-			width,
+			layout.frameStyleScale,
 		);
 	}
 

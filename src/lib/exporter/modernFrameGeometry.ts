@@ -80,11 +80,11 @@ export class FrameGeometry {
 					height: layout.croppedDisplayHeight,
 					radius: scaledBorderRadius,
 				},
-				width,
+				layout.frameStyleScale,
 			);
 		}
 
-		const outset = getFrameStyleShadowOutset(frameStyle, width);
+		const outset = getFrameStyleShadowOutset(frameStyle, layout.frameStyleScale);
 		this.context.shadows.updateVideoShadowLayout({
 			maskX: layout.centerOffsetX - outset,
 			maskY: layout.centerOffsetY - outset,

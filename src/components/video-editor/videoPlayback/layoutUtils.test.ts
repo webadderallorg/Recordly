@@ -119,11 +119,11 @@ function createGraphicsStub() {
 	return stub;
 }
 
-function runLayout(frameStyle: "default" | "border", padding = 20) {
+function runLayout(frameStyle: "default" | "border", padding = 20, width = 1000, height = 1000) {
 	const maskGraphics = createGraphicsStub();
 	const frameStyleGraphics = createGraphicsStub();
 	const result = layoutVideoContent({
-		container: { clientWidth: 1000, clientHeight: 1000 } as HTMLDivElement,
+		container: { clientWidth: width, clientHeight: height } as HTMLDivElement,
 		app: {
 			renderer: { resize: vi.fn() },
 			canvas: { style: {} },
@@ -131,7 +131,7 @@ function runLayout(frameStyle: "default" | "border", padding = 20) {
 		videoSprite: { scale: { set: vi.fn() }, position: { set: vi.fn() } } as unknown as Sprite,
 		maskGraphics: maskGraphics as unknown as Graphics,
 		frameStyleGraphics: frameStyleGraphics as unknown as Graphics,
-		videoElement: { videoWidth: 1000, videoHeight: 1000 } as HTMLVideoElement,
+		videoElement: { videoWidth: width, videoHeight: height } as HTMLVideoElement,
 		borderRadius: 8,
 		frameStyle,
 		padding,
@@ -140,6 +140,19 @@ function runLayout(frameStyle: "default" | "border", padding = 20) {
 }
 
 describe("layoutVideoContent frame style", () => {
+	it("fits the drawn rings within a short canvas while keeping one pixel of video", () => {
+		const { result, frameStyleGraphics } = runLayout("border", 0, 1920, 40);
+		const ys = [
+			...frameStyleGraphics.moveTo.mock.calls,
+			...frameStyleGraphics.lineTo.mock.calls,
+		].map(([, y]) => y);
+		expect(Math.min(...ys)).toBeCloseTo(0);
+		expect(Math.max(...ys)).toBeCloseTo(40);
+		expect(result?.maskRect.height).toBeCloseTo(1);
+		expect(result?.maskRect.width).toBeCloseTo(48);
+		expect(runLayout("default", 0, 1920, 40).result?.maskRect.height).toBe(40);
+	});
+
 	it("fits the whole border at zero padding and leaves the default video full bleed", () => {
 		const { result, frameStyleGraphics } = runLayout("border", 0);
 		const edges = [

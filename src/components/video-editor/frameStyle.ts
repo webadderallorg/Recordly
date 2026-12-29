@@ -56,8 +56,7 @@ export function getFrameStyleScale(sceneWidth: number): number {
 }
 
 /** How far the opaque part of a style reaches past the video edge, in scene pixels. */
-export function getFrameStyleShadowOutset(style: FrameStyle, sceneWidth: number): number {
-	const scale = getFrameStyleScale(sceneWidth);
+export function getFrameStyleShadowOutset(style: FrameStyle, scale: number): number {
 	return getFrameStyleRings(style).reduce(
 		(outset, ring) =>
 			ring.alpha >= 1 ? Math.max(outset, (ring.offset + ring.width) * scale) : outset,
@@ -112,15 +111,14 @@ export function drawFrameStyleOnGraphics(
 	graphics: Graphics,
 	style: FrameStyle,
 	contour: FrameStyleContour,
-	sceneWidth: number,
+	scale: number,
 ) {
 	graphics.clear();
-	const scale = getFrameStyleScale(sceneWidth);
 	if (scale <= 0 || contour.width <= 0 || contour.height <= 0) return;
 
 	for (const ring of getFrameStyleRings(style)) {
 		const inner = ring.offset * scale;
-		const outer = inner + ring.width * scale;
+		const outer = (ring.offset + ring.width) * scale;
 		drawSquircleOnGraphics(graphics, inflateContour(contour, outer));
 		graphics.fill(getRingFill(ring));
 		drawSquircleOnGraphics(graphics, inflateContour(contour, inner));

@@ -147,7 +147,6 @@ vi.mock("./annotationRenderer", () => ({
 	renderAnnotations: vi.fn(async () => undefined),
 }));
 
-import { getFrameStyleShadowOutset } from "@/components/video-editor/frameStyle";
 import type { FrameStyle } from "@/components/video-editor/types";
 import { createMockCanvas, createRenderer } from "./modernFrameRenderer.testSupport";
 
@@ -489,8 +488,7 @@ describe("ModernFrameRenderer frame style", () => {
 		const { renderer, frameStyleGraphics, updateVideoShadowLayout } =
 			createLayoutRenderer("border");
 		renderer.geometry.updateLayout();
-		const outset = getFrameStyleShadowOutset("border", 1920);
-		expect(outset).toBeGreaterThan(0);
+		const outset = 15; // 5 opaque pixels at 3× scale.
 		expect(frameStyleGraphics.fill).toHaveBeenCalled();
 		const mask = renderer.geometry.layoutCache!.maskRect;
 		expect(mask.x).toBeGreaterThan(outset);
@@ -503,6 +501,26 @@ describe("ModernFrameRenderer frame style", () => {
 			maskHeight: mask.height + 2 * outset,
 			maskRadius: 0,
 		});
+	});
+
+	it("scales the opaque shadow edge with the border on a short canvas", () => {
+		const { renderer, frameStyleGraphics, updateVideoShadowLayout } =
+			createLayoutRenderer("border");
+		Object.assign(renderer.config, { height: 40, videoHeight: 40 });
+		renderer.geometry.updateLayout();
+		const ys = [
+			...frameStyleGraphics.moveTo.mock.calls,
+			...frameStyleGraphics.lineTo.mock.calls,
+		].map(([, y]) => y);
+		expect(Math.min(...ys)).toBeCloseTo(0);
+		expect(Math.max(...ys)).toBeCloseTo(40);
+		const opaqueOutset = 19.5 * (5 / 8.5);
+		expect(updateVideoShadowLayout).toHaveBeenCalledWith(
+			expect.objectContaining({
+				maskY: expect.closeTo(19.5 - opaqueOutset),
+				maskHeight: expect.closeTo(1 + 2 * opaqueOutset),
+			}),
+		);
 	});
 
 	it("keeps the plain mask rect and draws nothing for the default frame style", () => {
