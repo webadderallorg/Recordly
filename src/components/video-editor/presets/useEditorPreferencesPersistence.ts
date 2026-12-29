@@ -86,7 +86,8 @@ export function useEditorPreferencesPersistence({
 		previousRef.current = current;
 		const restoring = restoringPreferencesRef.current;
 		restoringPreferencesRef.current = false;
-		if (restoring || !previous) invalidateEditorBlurRetry();
+		if (restoring || !previous || previous.webcam?.sourcePath !== current.webcam.sourcePath)
+			invalidateEditorBlurRetry();
 		if (!enabled || !previous || restoring) return;
 
 		// Save only changed controls. Another editor or a restored project can have

@@ -122,3 +122,18 @@ it("restoring another project neither writes blur nor allows the previous retry"
 	retry();
 	expect(save).toHaveBeenCalledOnce();
 });
+
+it("ignores a failed save retry after webcam footage is replaced", async ({ onTestFinished }) => {
+	const save = vi.fn().mockResolvedValue({ success: false });
+	vi.stubGlobal("window", { electronAPI: { setRecordingPreferences: save } });
+	onTestFinished(() => {
+		vi.unstubAllGlobals();
+	});
+	warning.mockClear();
+	render({ webcam: { ...DEFAULT_EDITOR_PREFERENCES.webcam, sourcePath: "first.mp4" } });
+	await saveEditorBlurPreference({ enabled: true, amount: 9 });
+	const retry = warning.mock.calls[0][1].action.onClick;
+	render({ webcam: { ...DEFAULT_EDITOR_PREFERENCES.webcam, sourcePath: "second.mp4" } });
+	retry();
+	expect(save).toHaveBeenCalledOnce();
+});
