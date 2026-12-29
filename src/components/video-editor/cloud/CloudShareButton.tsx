@@ -18,11 +18,7 @@ import type { Props } from "./cloudShareProps";
 import { CLOUD_SHARE_ENDPOINT as DEFAULT_CLOUD_ENDPOINT } from "./endpoint";
 import { PublishedVideoPreview } from "./PublishedVideoPreview";
 import { SharedRecordings } from "./SharedRecordings";
-import {
-	notifyShareCapacityChanged,
-	RECORDING_LIMIT_MESSAGE,
-	STORAGE_FULL_MESSAGE,
-} from "./shareCapacity";
+import { capacityMessage, notifyShareCapacityChanged } from "./shareCapacity";
 import { useCloudShareController } from "./useCloudShareController";
 
 export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement | null }) {
@@ -60,7 +56,7 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 		currentCapacityIdentity,
 		capacityError,
 		verifiedCapacity,
-		recordingLimitReached,
+		reachedRecordingLimit,
 		offerUpgrade,
 		sessionRecovery,
 		handleOpenChange,
@@ -70,9 +66,7 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 		openShareUrl,
 	} = useCloudShareController(props);
 
-	const capacityLimitMessage = recordingLimitReached
-		? t("editor.cloud.recordingLimit", RECORDING_LIMIT_MESSAGE)
-		: t("editor.cloud.storageFull", STORAGE_FULL_MESSAGE);
+	const capacityLimitMessage = capacityMessage(t, reachedRecordingLimit);
 	const currentCapacityError =
 		capacityIdentity === currentCapacityIdentity ? capacityError : undefined;
 	const form = uploading ? (
