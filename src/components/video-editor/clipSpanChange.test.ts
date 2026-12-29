@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { packClipSequence } from "./clipSequence";
 import { changeClipSpan, changeClipSpeed, clipResizeEndMs } from "./clipSpanChange";
 import { normalizeProjectTimeline } from "./projectTimelineNormalization";
-import { getClipPlaybackSections, getClipSourceEndMs } from "./types";
+import { getClipFreezeTimelineSpans, getClipPlaybackSections, getClipSourceEndMs } from "./types";
 
 describe("clip span changes", () => {
 	const clip = { id: "clip", startMs: 1000, endMs: 4000, sourceStartMs: 3000, speed: 3 };
@@ -149,4 +150,28 @@ it.each([
 		speed: 0,
 	});
 	expect(getClipSourceEndMs(reopened)).toBe(8000);
+});
+
+it.each([
+	0.25, 0.75, 1.25, 1.5, 2, 3,
+])("retains a terminal freeze after trimming the start and reopening at %ix", (speed) => {
+	const clip = {
+		id: "clip",
+		startMs: 0,
+		endMs: 6500,
+		speed,
+		freezeFrames: [{ id: "h", offsetMs: 1000, durationMs: 2000 }],
+	};
+	const [hold] = getClipFreezeTimelineSpans(clip);
+	const terminal = changeClipSpan(clip, 0, hold.endMs, 18000);
+	const trimmed = changeClipSpan(terminal, 101, terminal.endMs, 18000);
+	expect(trimmed.startMs).toBe(101);
+	const packed = packClipSequence([trimmed]);
+	const [reopened] = normalizeProjectTimeline(
+		JSON.parse(JSON.stringify({ clipRegions: packed })),
+	).sequenceClips;
+	expect(getClipSourceEndMs(reopened)).toBe(1000);
+	expect(getClipFreezeTimelineSpans(reopened)).toMatchObject([
+		{ id: "h", sourceMs: 1000, durationMs: 2000, endMs: reopened.endMs },
+	]);
 });

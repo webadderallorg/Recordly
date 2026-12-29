@@ -51,8 +51,10 @@ export function changeClipSpan(
 		const sourceIn = leading?.sourceMs ?? getClipSourceStartMs(moving);
 		const sourceOut = terminal?.sourceMs ?? getClipSourceEndMs(moving);
 		if (sourceOut <= sourceIn) return clip;
-		let trimmed = terminal ? withSourceEnd(moving, sourceOut) : moving;
-		if (sourceIn !== getClipSourceStartMs(moving)) {
+		// A left trim rounds sourceIn even without a leading hold. Recompute the
+		// duration so a terminal hold cannot overrun the clip and be dropped on load.
+		let trimmed = moving;
+		if (terminal || sourceIn !== getClipSourceStartMs(moving)) {
 			trimmed = withSourceEnd(
 				{
 					...moving,
