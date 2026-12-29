@@ -673,6 +673,7 @@
 		"recordingsDescription": "Registrazioni dello schermo con audio di sistema, tracce microfono e dati del cursore.",
 		"projects": "Progetti e bozze",
 		"projectsDescription": "Progetti salvati, anteprime e salvataggi automatici. Si trova nella cartella delle registrazioni.",
+		"projectsLocationWarning": "Se modifichi o reimposti questa cartella, cambia anche quella delle registrazioni. Le registrazioni nella vecchia cartella restano sul disco, ma non compaiono più nella libreria.",
 		"exports": "Video esportati",
 		"exportsDescription": "Cartella aperta dalla finestra di salvataggio quando esporti MP4 o GIF.",
 		"temp": "File temporanei",

@@ -673,6 +673,7 @@
 		"recordingsDescription": "Schermopnames met systeemgeluid, microfoonsporen en cursorwaarden.",
 		"projects": "Projecten en concepten",
 		"projectsDescription": "Opgeslagen projecten, hun voorbeelden en automatische opslag. Staat in de opnamemap.",
+		"projectsLocationWarning": "Als je deze map wijzigt of terugzet, verandert ook de opnamemap. Opnamen in de oude map blijven op de schijf staan, maar verschijnen niet meer in de bibliotheek.",
 		"exports": "Geëxporteerde video’s",
 		"exportsDescription": "Map die het opslaanvenster opent bij het exporteren van MP4 of GIF.",
 		"temp": "Tijdelijke bestanden",

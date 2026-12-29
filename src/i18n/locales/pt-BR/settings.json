@@ -673,6 +673,7 @@
 		"recordingsDescription": "Gravações de tela com áudio do sistema, faixas de microfone e dados do cursor.",
 		"projects": "Projetos e rascunhos",
 		"projectsDescription": "Projetos salvos, suas prévias e salvamentos automáticos. Fica dentro da pasta de gravações.",
+		"projectsLocationWarning": "Alterar ou redefinir esta pasta também muda a pasta de gravações. As gravações da pasta anterior permanecem no disco, mas deixam de aparecer na biblioteca.",
 		"exports": "Vídeos exportados",
 		"exportsDescription": "Pasta que a janela de salvar abre ao exportar um MP4 ou GIF.",
 		"temp": "Arquivos temporários",

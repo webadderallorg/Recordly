@@ -673,6 +673,7 @@
 		"recordingsDescription": "Ekran kayıtları, sistem sesi, mikrofon parçaları ve imleç verileri.",
 		"projects": "Projeler ve taslaklar",
 		"projectsDescription": "Kayıtlar klasöründeki projeler, önizlemeler ve otomatik kayıtlar.",
+		"projectsLocationWarning": "Bu klasörü değiştirdiğinizde veya sıfırladığınızda kayıt klasörü de değişir. Eski klasördeki kayıtlar diskte kalır ancak artık kitaplıkta görünmez.",
 		"exports": "Dışa aktarılan videolar",
 		"exportsDescription": "MP4 veya GIF olarak dışa aktarırken açılan kayıt klasörü.",
 		"temp": "Geçici dosyalar",

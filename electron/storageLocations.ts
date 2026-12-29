@@ -11,7 +11,7 @@ import {
 import fs from "node:fs/promises";
 import path from "node:path";
 import { app } from "electron";
-import { lock } from "proper-lockfile";
+import { lock, lockSync } from "proper-lockfile";
 
 /**
  * User-configurable storage locations.
@@ -171,15 +171,44 @@ export async function assertWritableDirectory(directory: string) {
 	await fs.access(directory, fsConstants.W_OK | fsConstants.X_OK);
 }
 
+// A separate profile lock lets unrelated settings saves proceed during long downloads.
+function tryLockModelFolder() {
+	try {
+		return lockSync(`${storageFile()}.caption-models`, { realpath: false });
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ELOCKED") throw error;
+		return undefined;
+	}
+}
+
 let activeModelDownloads = 0;
+let releaseModelFolder: (() => void) | undefined;
 
 /** The model installer and the subsequent status check must agree on a folder. */
 export async function withCaptionModelDownload<T>(install: () => Promise<T>): Promise<T> {
+	if (!activeModelDownloads) {
+		releaseModelFolder = tryLockModelFolder();
+		if (!releaseModelFolder) {
+			throw new Error(
+				"Another Recordly instance is using the caption model folder. Try again shortly.",
+			);
+		}
+	}
 	activeModelDownloads++;
 	try {
+		if (activeModelDownloads === 1) {
+			// A different instance may have changed the root since this one started.
+			stored = readStore(true);
+			loaded = true;
+		}
 		return await install();
 	} finally {
 		activeModelDownloads--;
+		if (!activeModelDownloads) {
+			const release = releaseModelFolder;
+			releaseModelFolder = undefined;
+			release?.();
+		}
 	}
 }
 
@@ -213,10 +242,12 @@ export async function updateStorageLocations(
 		realpath: false,
 		retries: { retries: 6, minTimeout: 10, maxTimeout: 100 },
 	});
+	let releaseFolder: (() => void) | undefined;
 	try {
 		// Other instances share this profile. Merge only validated keys into the latest data.
 		const next = readStore(true);
-		if (activeModelDownloads && validated.has("captionModels")) {
+		if (validated.has("captionModels")) releaseFolder = tryLockModelFolder();
+		if (validated.has("captionModels") && !releaseFolder) {
 			validated.delete("captionModels");
 			warnings.push(
 				"Wait for caption model downloads to finish before changing the model folder.",
@@ -227,11 +258,21 @@ export async function updateStorageLocations(
 			else next[key] = value;
 		}
 		if (validated.size) writeStore(next);
+		// Older instances may write without the model lock. Merge their edits on
+		// disk but keep this install and its status lookup on the same root.
+		if (activeModelDownloads) {
+			if (stored.captionModels === undefined) Reflect.deleteProperty(next, "captionModels");
+			else next.captionModels = stored.captionModels;
+		}
 		stored = next;
 		loaded = true;
 		return { values: describeStorageLocations(), warnings };
 	} finally {
-		await release();
+		try {
+			releaseFolder?.();
+		} finally {
+			await release();
+		}
 	}
 }
 

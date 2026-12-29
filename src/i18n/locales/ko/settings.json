@@ -673,6 +673,7 @@
 		"recordingsDescription": "시스템 오디오, 마이크 트랙, 커서 데이터가 포함된 화면 녹화입니다.",
 		"projects": "프로젝트 및 초안",
 		"projectsDescription": "저장된 프로젝트, 미리보기, 자동 저장 파일입니다. 녹화 폴더 안에 있습니다.",
+		"projectsLocationWarning": "이 폴더를 변경하거나 초기화하면 녹화 폴더도 변경됩니다. 이전 폴더의 녹화 파일은 디스크에 그대로 남지만 라이브러리에는 더 이상 표시되지 않습니다.",
 		"exports": "내보낸 동영상",
 		"exportsDescription": "MP4 또는 GIF를 내보낼 때 저장 창이 열리는 폴더입니다.",
 		"temp": "임시 파일",

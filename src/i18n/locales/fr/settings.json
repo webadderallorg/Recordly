@@ -673,6 +673,7 @@
 		"recordingsDescription": "Captures d'écran avec le son du système, les pistes micro et les données du curseur.",
 		"projects": "Projets et brouillons",
 		"projectsDescription": "Projets enregistrés, leurs aperçus et les sauvegardes automatiques. Se trouve dans le dossier des enregistrements.",
+		"projectsLocationWarning": "Modifier ou réinitialiser ce dossier change aussi le dossier des enregistrements. Les enregistrements de l’ancien dossier restent sur le disque, mais ne figurent plus dans la bibliothèque.",
 		"exports": "Vidéos exportées",
 		"exportsDescription": "Dossier ouvert par la boîte d'enregistrement lors d'un export MP4 ou GIF.",
 		"temp": "Fichiers temporaires",

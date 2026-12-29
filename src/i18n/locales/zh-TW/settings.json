@@ -673,6 +673,7 @@
 		"recordingsDescription": "螢幕錄製，包含系統聲音、麥克風音軌與游標資料。",
 		"projects": "專案與草稿",
 		"projectsDescription": "已儲存的專案、預覽圖與自動儲存，位於錄製資料夾內。",
+		"projectsLocationWarning": "變更或重設此資料夾也會變更錄製資料夾。原資料夾中的錄製檔案仍會保留在磁碟上，但不再顯示於媒體庫中。",
 		"exports": "匯出影片",
 		"exportsDescription": "匯出 MP4 或 GIF 時儲存對話框預設開啟的資料夾。",
 		"temp": "暫存檔案",

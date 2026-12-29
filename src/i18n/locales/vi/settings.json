@@ -673,6 +673,7 @@
 		"recordingsDescription": "Bản ghi màn hình cùng âm thanh hệ thống, các bản âm thanh micrô và dữ liệu con trỏ.",
 		"projects": "Dự án và bản nháp",
 		"projectsDescription": "Dự án đã lưu, bản xem trước và bản lưu tự động nằm trong thư mục bản ghi.",
+		"projectsLocationWarning": "Khi bạn thay đổi hoặc đặt lại thư mục này, thư mục bản ghi cũng thay đổi. Các bản ghi trong thư mục cũ vẫn còn trên ổ đĩa nhưng không còn xuất hiện trong thư viện.",
 		"exports": "Video đã xuất",
 		"exportsDescription": "Thư mục mở ra trong hộp thoại lưu khi xuất MP4 hoặc GIF.",
 		"temp": "Tệp tạm thời",

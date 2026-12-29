@@ -673,6 +673,7 @@
 		"recordingsDescription": "屏幕录制，含系统声音、麦克风音轨与光标数据。",
 		"projects": "项目与草稿",
 		"projectsDescription": "保存的项目、预览图与自动保存，位于录制文件夹内。",
+		"projectsLocationWarning": "更改或重置此文件夹也会更改录制文件夹。原文件夹中的录制文件仍保留在磁盘上，但不再显示在媒体库中。",
 		"exports": "导出视频",
 		"exportsDescription": "导出 MP4 或 GIF 时保存对话框默认打开的文件夹。",
 		"temp": "临时文件",

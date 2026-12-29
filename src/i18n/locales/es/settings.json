@@ -673,6 +673,7 @@
 		"recordingsDescription": "Grabaciones de pantalla con audio del sistema, pistas de micrófono y datos del cursor.",
 		"projects": "Proyectos y borradores",
 		"projectsDescription": "Proyectos guardados, sus vistas previas y guardados automáticos. Vive dentro de la carpeta de grabaciones.",
+		"projectsLocationWarning": "Al cambiar o restablecer esta carpeta, también cambia la de grabaciones. Las grabaciones de la carpeta anterior se conservan en el disco, pero dejan de aparecer en la biblioteca.",
 		"exports": "Vídeos exportados",
 		"exportsDescription": "Carpeta que se abre al guardar cuando exportas un MP4 o un GIF.",
 		"temp": "Archivos temporales",

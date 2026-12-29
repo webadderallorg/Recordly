@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/contexts/I18nContext";
 import type {
@@ -77,6 +77,7 @@ const FOLDER_ROWS: FolderRow[] = [
  */
 export function StorageLocationsSettings() {
 	const { t } = useI18n();
+	const projectsWarningId = useId();
 	const [folders, setFolders] = useState<StorageFoldersResponse["folders"]>();
 	const [error, setError] = useState<string>();
 	const [busy, setBusy] = useState<StorageFolderId | "all" | undefined>();
@@ -139,16 +140,30 @@ export function StorageLocationsSettings() {
 		<div className="settings-group">
 			{FOLDER_ROWS.map((row) => {
 				const folder: StorageFolder | undefined = folders?.[row.id];
+				const warningId = row.id === "projects" ? projectsWarningId : undefined;
 				return (
 					<div key={row.id} className="settings-item">
 						<SettingsRow
 							title={t(row.titleKey, row.titleFallback)}
 							descriptionInline
 							description={
-								<span className="settings-folder-path">
-									{folder?.path ??
-										t("settings.storage.loading", "Loading folder location…")}
-								</span>
+								<>
+									<span className="settings-folder-path">
+										{folder?.path ??
+											t(
+												"settings.storage.loading",
+												"Loading folder location…",
+											)}
+									</span>
+									{warningId && (
+										<span className="block mt-1" id={warningId}>
+											{t(
+												"settings.storage.projectsLocationWarning",
+												"Changing or resetting this folder also changes the recordings folder. Recordings in the old folder stay on disk but no longer appear in the library.",
+											)}
+										</span>
+									)}
+								</>
 							}
 							help={
 								<>
@@ -167,6 +182,7 @@ export function StorageLocationsSettings() {
 						>
 							<div className="settings-actions">
 								<Button
+									aria-describedby={warningId}
 									variant="secondary"
 									size="sm"
 									disabled={!folder || Boolean(busy)}
@@ -191,6 +207,7 @@ export function StorageLocationsSettings() {
 									{t("settings.storage.open", "Open")}
 								</Button>
 								<Button
+									aria-describedby={warningId}
 									variant="secondary"
 									size="sm"
 									disabled={!folder?.configured || Boolean(busy)}
@@ -214,6 +231,7 @@ export function StorageLocationsSettings() {
 			)}
 			<div className="settings-actions">
 				<Button
+					aria-describedby={projectsWarningId}
 					variant="secondary"
 					size="sm"
 					disabled={Boolean(busy)}

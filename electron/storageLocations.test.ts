@@ -188,3 +188,50 @@ it("keeps caption model paths stable until the last download finishes", async ()
 	expect((await storage.updateStorageLocations({ captionModels: null })).warnings).toEqual([]);
 	expect(storage.getCaptionModelsDir()).toBe(path.join(mocked.userDataPath, "captions"));
 });
+
+it("keeps installs on the latest shared root while other instances save unrelated settings", async () => {
+	const first = await freshModule();
+	first.loadStorageLocations();
+	vi.resetModules();
+	const other = await import("./storageLocations");
+	const models = path.join(mocked.userDataPath, "models");
+	const exports = path.join(mocked.userDataPath, "exports");
+	await other.updateStorageLocations({ captionModels: models });
+	await first.withCaptionModelDownload(async () => {
+		expect(first.getConfiguredCaptionModelsDir()).toBe(models);
+		const blocked = await other.updateStorageLocations({ captionModels: null, exports });
+		expect(blocked.warnings).toHaveLength(1);
+		expect(blocked.values.captionModels.value).toBe(models);
+		expect(blocked.values.exports.value).toBe(exports);
+		await first.updateStorageLocations({ cache: exports });
+		expect(first.getConfiguredCaptionModelsDir()).toBe(models);
+	});
+	expect(first.getConfiguredCaptionModelsDir()).toBe(models);
+	expect((await other.updateStorageLocations({ captionModels: null })).warnings).toEqual([]);
+});
+
+it("keeps an older instance's edits on disk without redirecting an active install", async () => {
+	const storage = await freshModule();
+	const models = path.join(mocked.userDataPath, "models");
+	const settings = path.join(mocked.userDataPath, "storage-locations.json");
+	await storage.withCaptionModelDownload(async () => {
+		await fs.writeFile(settings, JSON.stringify({ captionModels: models }));
+		await storage.updateStorageLocations({ exports: mocked.downloads });
+		expect(storage.getConfiguredCaptionModelsDir()).toBeUndefined();
+	});
+	expect(storage.getConfiguredCaptionModelsDir()).toBeUndefined();
+	expect(JSON.parse(await fs.readFile(settings, "utf8"))).toEqual({
+		captionModels: models,
+		exports: mocked.downloads,
+	});
+});
+
+it("releases the shared model folder when an installer fails", async () => {
+	const storage = await freshModule();
+	await expect(
+		storage.withCaptionModelDownload(async () => {
+			throw new Error("download failed");
+		}),
+	).rejects.toThrow("download failed");
+	expect((await storage.updateStorageLocations({ captionModels: null })).warnings).toEqual([]);
+});

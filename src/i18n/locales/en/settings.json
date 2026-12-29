@@ -673,6 +673,7 @@
 		"recordingsDescription": "Screen captures with their system audio, microphone tracks and cursor data.",
 		"projects": "Projects and drafts",
 		"projectsDescription": "Saved projects, their previews and autosaves. Lives inside the recordings folder.",
+		"projectsLocationWarning": "Changing or resetting this folder also changes the recordings folder. Recordings in the old folder stay on disk but no longer appear in the library.",
 		"exports": "Exported videos",
 		"exportsDescription": "Folder the save dialog opens in when you export an MP4 or GIF.",
 		"temp": "Temporary files",
