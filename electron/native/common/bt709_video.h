@@ -1,6 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <system_error>
+#include <thread>
 #include <mfapi.h>
 #include <mfidl.h>
 #include <vector>
@@ -128,14 +131,17 @@ inline __m128i bt709Chroma2(__m128i sums, __m128i two, __m128i coeffU, __m128i c
     return _mm_add_epi32(_mm_srai_epi32(_mm_add_epi32(ordered, c128), 8), c128);
 }
 
-// Converts columns [xBegin, width) of every row; xBegin must be a multiple of 16.
+// Converts columns [xBegin, width) of the requested rows; xBegin must be a multiple of 16.
 inline void convertBgraToBt709LimitedNv12Sse2From(
     const uint8_t* bgra,
     int bgraPitch,
     int width,
     int height,
     std::vector<uint8_t>& nv12Buffer,
-    int xBegin) {
+    int xBegin,
+    int startY = 0,
+    int endY = -1) {
+    if (endY < 0) endY = height;
     constexpr int kPixelsPerStep = 16;
     const int vectorWidth = width & ~(kPixelsPerStep - 1);
 
@@ -154,7 +160,7 @@ inline void convertBgraToBt709LimitedNv12Sse2From(
 
     // One pass over each pair of rows: both rows' luma and their shared chroma, so every
     // source pixel is read from memory once.
-    for (int y = 0; y + 1 < height; y += 2) {
+    for (int y = startY; y + 1 < endY; y += 2) {
         const uint8_t* row0 = bgra + static_cast<size_t>(y) * bgraPitch;
         const uint8_t* row1 = row0 + bgraPitch;
         uint8_t* dstY0 = yPlane + static_cast<size_t>(y) * width;
@@ -200,7 +206,7 @@ inline void convertBgraToBt709LimitedNv12Sse2From(
 
     if (vectorWidth < width) {
         // Remainder columns (width not a multiple of 16) go through the reference path.
-        convertBgraToBt709LimitedNv12Scalar(bgra, bgraPitch, width, height, nv12Buffer, vectorWidth);
+        convertBgraToBt709LimitedNv12Scalar(bgra, bgraPitch, width, height, nv12Buffer, vectorWidth, startY, endY);
     }
 }
 
@@ -257,7 +263,10 @@ BT709_NOINLINE inline void convertBgraToBt709LimitedNv12Avx2(
     int bgraPitch,
     int width,
     int height,
-    std::vector<uint8_t>& nv12Buffer) {
+    std::vector<uint8_t>& nv12Buffer,
+    int startY = 0,
+    int endY = -1) {
+    if (endY < 0) endY = height;
     constexpr int kPixelsPerStep = 32;
     const int vectorWidth = width & ~(kPixelsPerStep - 1);
 
@@ -280,7 +289,7 @@ BT709_NOINLINE inline void convertBgraToBt709LimitedNv12Avx2(
 
     // One pass over each pair of rows: both rows' luma and their shared chroma, so every
     // source pixel is read from memory once.
-    for (int y = 0; y + 1 < height; y += 2) {
+    for (int y = startY; y + 1 < endY; y += 2) {
         const uint8_t* row0 = bgra + static_cast<size_t>(y) * bgraPitch;
         const uint8_t* row1 = row0 + bgraPitch;
         uint8_t* dstY0 = yPlane + static_cast<size_t>(y) * width;
@@ -333,7 +342,7 @@ BT709_NOINLINE inline void convertBgraToBt709LimitedNv12Avx2(
 
     if (vectorWidth < width) {
         // Whatever is left (up to 31 columns) goes through the SSE2 / scalar paths.
-        convertBgraToBt709LimitedNv12Sse2From(bgra, bgraPitch, width, height, nv12Buffer, vectorWidth);
+        convertBgraToBt709LimitedNv12Sse2From(bgra, bgraPitch, width, height, nv12Buffer, vectorWidth, startY, endY);
     }
 }
 
@@ -350,14 +359,42 @@ inline void convertBgraToBt709LimitedNv12(
     int width,
     int height,
     std::vector<uint8_t>& nv12Buffer) {
+    // Even row boundaries keep each NV12 chroma block in one band, including SIMD tails.
+    const auto convertRows = [=, &nv12Buffer](int begin, int end) {
 #ifdef BT709_VIDEO_HAS_SSE2
-    // SSE2 is part of the x86-64 baseline; AVX2 is picked at runtime when the CPU has it.
-    if (bt709Avx2Available()) {
-        convertBgraToBt709LimitedNv12Avx2(bgra, bgraPitch, width, height, nv12Buffer);
-    } else {
-        convertBgraToBt709LimitedNv12Sse2(bgra, bgraPitch, width, height, nv12Buffer);
-    }
+        if (bt709Avx2Available()) {
+            convertBgraToBt709LimitedNv12Avx2(bgra, bgraPitch, width, height, nv12Buffer, begin, end);
+        } else {
+            convertBgraToBt709LimitedNv12Sse2From(bgra, bgraPitch, width, height, nv12Buffer, 0, begin, end);
+        }
 #else
-    convertBgraToBt709LimitedNv12Scalar(bgra, bgraPitch, width, height, nv12Buffer);
+        convertBgraToBt709LimitedNv12Scalar(bgra, bgraPitch, width, height, nv12Buffer, 0, begin, end);
 #endif
+    };
+
+    constexpr size_t kMinPixelsPerThread = 1 << 20;
+    const size_t bandCount = (std::min)({
+        size_t{8}, static_cast<size_t>(std::thread::hardware_concurrency()),
+        static_cast<size_t>(width) * height / kMinPixelsPerThread});
+    if (bandCount < 2) {
+        convertRows(0, height);
+        return;
+    }
+
+    const int bands = static_cast<int>(bandCount);
+    const int rowsPerBand = ((height + bands - 1) / bands + 1) & ~1;
+    std::vector<std::thread> workers;
+    workers.reserve(bands - 1);
+    for (int begin = rowsPerBand; begin < height; begin += rowsPerBand) {
+        const int end = (std::min)(begin + rowsPerBand, height);
+        try {
+            workers.emplace_back(convertRows, begin, end);
+        } catch (const std::system_error&) {
+            // If a thread cannot start, finish the unassigned rows on this thread.
+            convertRows(begin, height);
+            break;
+        }
+    }
+    convertRows(0, (std::min)(rowsPerBand, height));
+    for (auto& worker : workers) worker.join();
 }
