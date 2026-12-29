@@ -1,8 +1,9 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
-#include <system_error>
+#include <exception>
 #include <thread>
 #include <mfapi.h>
 #include <mfidl.h>
@@ -353,6 +354,34 @@ inline bool bt709Avx2Available() {
 
 #endif  // BT709_VIDEO_HAS_SSE2
 
+template <typename ConvertRows>
+inline void convertBt709Bands(int height, size_t bandCount, const ConvertRows& convertRows) {
+    if (bandCount < 2) {
+        convertRows(0, height);
+        return;
+    }
+
+    constexpr size_t kMaxBands = 8;
+    const int bands = static_cast<int>((std::min)(bandCount, kMaxBands));
+    const int rowsPerBand = ((height + bands - 1) / bands + 1) & ~1;
+    std::array<std::thread, kMaxBands - 1> workers;
+    size_t started = 0;
+    for (int begin = rowsPerBand; begin < height; begin += rowsPerBand) {
+        const int end = (std::min)(begin + rowsPerBand, height);
+        try {
+            workers[started] = std::thread(convertRows, begin, end);
+            ++started;
+        } catch (const std::exception&) {
+            // Thread creation can throw system_error or bad_alloc. Finish the
+            // remaining rows here, then join every worker that already started.
+            convertRows(begin, height);
+            break;
+        }
+    }
+    convertRows(0, (std::min)(rowsPerBand, height));
+    for (size_t i = 0; i < started; ++i) workers[i].join();
+}
+
 inline void convertBgraToBt709LimitedNv12(
     const uint8_t* bgra,
     int bgraPitch,
@@ -373,28 +402,8 @@ inline void convertBgraToBt709LimitedNv12(
     };
 
     constexpr size_t kMinPixelsPerThread = 1 << 20;
-    const size_t bandCount = (std::min)({
-        size_t{8}, static_cast<size_t>(std::thread::hardware_concurrency()),
-        static_cast<size_t>(width) * height / kMinPixelsPerThread});
-    if (bandCount < 2) {
-        convertRows(0, height);
-        return;
-    }
-
-    const int bands = static_cast<int>(bandCount);
-    const int rowsPerBand = ((height + bands - 1) / bands + 1) & ~1;
-    std::vector<std::thread> workers;
-    workers.reserve(bands - 1);
-    for (int begin = rowsPerBand; begin < height; begin += rowsPerBand) {
-        const int end = (std::min)(begin + rowsPerBand, height);
-        try {
-            workers.emplace_back(convertRows, begin, end);
-        } catch (const std::system_error&) {
-            // If a thread cannot start, finish the unassigned rows on this thread.
-            convertRows(begin, height);
-            break;
-        }
-    }
-    convertRows(0, (std::min)(rowsPerBand, height));
-    for (auto& worker : workers) worker.join();
+    const size_t bandCount = (std::min)(
+        static_cast<size_t>(std::thread::hardware_concurrency()),
+        static_cast<size_t>(width) * height / kMinPixelsPerThread);
+    convertBt709Bands(height, bandCount, convertRows);
 }

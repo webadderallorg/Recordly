@@ -106,7 +106,7 @@ bool MFEncoder::initialize(const std::wstring& outputPath, int width, int height
 
     // Create SinkWriter with MPEG4 container
     ComPtr<IMFAttributes> writerAttrs;
-    hr = MFCreateAttributes(&writerAttrs, 1);
+    hr = MFCreateAttributes(&writerAttrs, 3);
     if (FAILED(hr)) return false;
 
     writerAttrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, softwareEncoder ? FALSE : TRUE);
@@ -119,10 +119,11 @@ bool MFEncoder::initialize(const std::wstring& outputPath, int width, int height
         deviceMultithread->SetMultithreadProtected(TRUE);
     }
     UINT resetToken = 0;
-    if (SUCCEEDED(MFCreateDXGIDeviceManager(&resetToken, &dxgiDeviceManager_)) &&
-        SUCCEEDED(dxgiDeviceManager_->ResetDevice(device_, resetToken))) {
-        writerAttrs->SetUnknown(MF_SINK_WRITER_D3D_MANAGER, dxgiDeviceManager_.Get());
-    } else {
+    // Attach the manager only if the writer can fall back to system-memory surfaces.
+    if (FAILED(MFCreateDXGIDeviceManager(&resetToken, &dxgiDeviceManager_)) ||
+        FAILED(dxgiDeviceManager_->ResetDevice(device_, resetToken)) ||
+        FAILED(writerAttrs->SetUINT32(MF_READWRITE_D3D_OPTIONAL, TRUE)) ||
+        FAILED(writerAttrs->SetUnknown(MF_SINK_WRITER_D3D_MANAGER, dxgiDeviceManager_.Get()))) {
         dxgiDeviceManager_.Reset();
     }
 
