@@ -125,7 +125,7 @@ type Props = {
 	onOpenClips: () => void;
 	onImportVideoFile: () => void;
 	canImportVideoFile: boolean;
-	onIdleClipEdit: (mode: IdleClipEditMode) => void;
+	onIdleClipEdit?: (mode: IdleClipEditMode) => void;
 };
 
 export function EditorPreviewPanel(props: Props) {
@@ -682,6 +682,8 @@ export function EditorPreviewPanel(props: Props) {
 								variant="ghost"
 								size="icon"
 								className="h-9 w-9"
+								disabled={!props.onIdleClipEdit}
+								aria-busy={!props.onIdleClipEdit}
 								aria-label={idlePartsLabel}
 								title={idlePartsLabel}
 							>
@@ -690,13 +692,15 @@ export function EditorPreviewPanel(props: Props) {
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="start">
 							<DropdownMenuItem
-								onClick={() => props.onIdleClipEdit("speed")}
+								disabled={!props.onIdleClipEdit}
+								onClick={() => props.onIdleClipEdit?.("speed")}
 								textValue={speedUpIdleLabel}
 							>
 								{speedUpIdleLabel}
 							</DropdownMenuItem>
 							<DropdownMenuItem
-								onClick={() => props.onIdleClipEdit("cut")}
+								disabled={!props.onIdleClipEdit}
+								onClick={() => props.onIdleClipEdit?.("cut")}
 								textValue={cutIdleLabel}
 							>
 								{cutIdleLabel}

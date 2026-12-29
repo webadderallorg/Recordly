@@ -181,6 +181,21 @@ describe("planIdleClipEdit", () => {
 		});
 	});
 
+	it.each([13_001, 13_002])("preserves the exact source boundary at %i ms", (endMs) => {
+		const plan = planIdleClipEdit({
+			clipRegions: [clip],
+			idleRanges: [{ startMs: 5000, endMs }],
+			mode: "speed",
+			speed: 4,
+			createId: createIdFactory(),
+		});
+		const clips = plan?.clipRegions ?? [];
+		expect(clips).toHaveLength(3);
+		expect(getClipSourceEndMs(clips[1])).toBe(endMs);
+		expect(getClipSourceStartMs(clips[2])).toBe(endMs);
+		expect(getClipSourceEndMs(clips[2])).toBe(clip.endMs);
+	});
+
 	it("cuts idle pieces and ripples later footage", () => {
 		const plan = planIdleClipEdit({
 			clipRegions: [clip],

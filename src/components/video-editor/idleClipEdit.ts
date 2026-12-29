@@ -1,4 +1,5 @@
 import { packClipSequence } from "./clipSequence";
+import { changeClipSpeed } from "./clipSpanChange";
 import {
 	type ClipRegion,
 	type CursorTelemetryPoint,
@@ -259,12 +260,7 @@ export function planIdleClipEdit(params: {
 			}
 			idleCount++;
 			if (mode === "cut") return;
-			edited.push({
-				...split,
-				speed,
-				endMs:
-					split.startMs + Math.max(1, Math.round((piece.endMs - piece.startMs) / speed)),
-			});
+			edited.push(changeClipSpeed(split, speed));
 		});
 	}
 
