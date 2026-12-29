@@ -94,7 +94,7 @@ vi.mock("react", () => ({
 		return [value, dispatch] as const;
 	},
 }));
-vi.mock("@/components/ui/toast", () => ({ toast: { error: vi.fn() } }));
+vi.mock("@/components/ui/toast", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 function setup(
 	overrides: Record<string, SourceAudioTrackSettings> = {
@@ -141,11 +141,42 @@ function setup(
 
 beforeEach(() => {
 	hooks.reset();
-	vi.stubGlobal("document", { activeElement: null });
+	vi.stubGlobal("document", { activeElement: null, documentElement: { lang: "en" } });
 });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("clip source audio editing history", () => {
+	it("ripples audio across interior and trailing cuts and undoes both cuts together", () => {
+		const render = setup();
+		const audio = [1250, 2000, 3500, 4500].map((startMs, index) => ({
+			id: `audio-${index + 1}`,
+			startMs,
+			endMs: startMs + 250,
+			audioPath: "music.wav",
+			volume: 1,
+		}));
+		render().timeline.setAudioRegions(audio);
+		const before = render();
+		before.clips.handleRemoveSourceRanges([
+			{ kind: "filler", startMs: 1000, endMs: 1500 },
+			{ kind: "silence", startMs: 3000, endMs: 4000 },
+		]);
+		const cut = render();
+		expect(cut.timeline.audioRegions).toMatchObject([
+			{ startMs: 1000, endMs: 1250 },
+			{ startMs: 1500, endMs: 1750 },
+			{ startMs: 2500, endMs: 2750 },
+			{ startMs: 3000, endMs: 3250 },
+		]);
+		cut.history.handleUndo();
+		const restored = render();
+		expect(restored.timeline.clipRegions).toEqual(before.timeline.clipRegions);
+		expect(restored.timeline.audioRegions).toEqual(audio);
+		expect(restored.timeline.sourceAudioTrackSettingsByClip).toEqual(
+			before.timeline.sourceAudioTrackSettingsByClip,
+		);
+	});
+
 	it("preserves silent source tracks in both split halves through undo and redo", () => {
 		const render = setup();
 		render().clips.handleClipSplit(2000);

@@ -82,7 +82,10 @@ export function useClipRegionCommands({
 			setClipRegions(next);
 			setZoomRegions((current) => rippleRegions(current, before, next));
 			setAnnotationRegions((current) => rippleRegions(current, before, next));
-			setAudioRegions((current) => rippleRegionAnchors(current, before, next));
+			// A trailing cut shortens the pieces, but only anchors beyond the original
+			// footage should keep their distance from the end.
+			const originalEndMs = Math.max(0, ...clipRegions.map((clip) => clip.endMs));
+			setAudioRegions((current) => rippleRegionAnchors(current, before, next, originalEndMs));
 		},
 		[clipRegions, setClipRegions, setZoomRegions, setAnnotationRegions, setAudioRegions],
 	);
