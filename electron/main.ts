@@ -17,7 +17,6 @@ import {
 	systemPreferences,
 	Tray,
 } from "electron";
-import { parseCliRenderArgs, runCliRender } from "./cli-render";
 import { appIconFilename, watchChristmasIcons } from "../src/shared/appIcon";
 import { hasCompletedOnboarding } from "../src/shared/onboarding";
 import { isDemoSession } from "./agentDemo";
@@ -26,6 +25,7 @@ import { createAppLinkRelay, findActivationLink, shouldForwardPlainLaunch } from
 import { initializeInstanceSession, RECORDINGS_DIR, usesPrimaryInstanceSession } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
 import { createAuthCallbackController } from "./authCallback";
+import { parseCliRenderArgs, runCliRender } from "./cli-render";
 import { showCursor } from "./cursorHider";
 import {
 	desktopPresenceNeedsTray,
@@ -1363,6 +1363,12 @@ app.on("quit", () => {
 let quitCleanupState: "idle" | "waiting" | "ready" = "idle";
 app.on("will-quit", (event) => {
 	setRecordingZoomShortcutActive(false);
+	// Menu Quit skips window-all-closed. Let the CLI validate its report,
+	// drain streams and set the process exit code before Electron exits.
+	if (finishCliRender) {
+		event.preventDefault();
+		return finishCliRender();
+	}
 	if (quitCleanupState === "ready") return;
 	if (quitCleanupState === "waiting") {
 		event.preventDefault();
@@ -1625,7 +1631,7 @@ app.whenReady().then(async () => {
 				`[dev-open-recording] Starting editor for ${process.env.RECORDLY_DEV_OPEN_RECORDING_INPUT}`,
 			);
 		}
-		createEditorWindowWrapper();
+		createEditorWindowWrapper(false, Boolean(finishCliRender));
 		return;
 	}
 

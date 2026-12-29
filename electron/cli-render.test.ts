@@ -4,10 +4,11 @@ import path from "node:path";
 import { app, ipcMain } from "electron";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parseCliRenderArgs, runCliRender } from "./cli-render";
+import * as streams from "./ipc/export/exportStream";
 
 vi.mock("electron", async () => {
 	const { EventEmitter } = await import("node:events");
-	return { app: { exit: vi.fn() }, ipcMain: new EventEmitter() };
+	return { app: { exit: vi.fn(), getPath: () => directory }, ipcMain: new EventEmitter() };
 });
 vi.mock("./trustedRenderer", () => ({
 	isTrustedRendererDocument: (url: string) => url === "app://editor",
@@ -18,6 +19,11 @@ let args: NonNullable<ReturnType<typeof parseCliRenderArgs>>;
 beforeEach(() => {
 	vi.useFakeTimers();
 	vi.spyOn(console, "error").mockImplementation(() => {});
+	for (const key of Object.keys(process.env)) {
+		if (key.startsWith("RECORDLY_SMOKE_EXPORT_")) vi.stubEnv(key, undefined);
+	}
+	vi.stubEnv("RECORDLY_SMOKE_EXPORT_INPUT", "other.mp4");
+	vi.stubEnv("RECORDLY_SMOKE_EXPORT_SHADOW_INTENSITY", "0");
 	vi.stubEnv("RECORDLY_SMOKE_EXPORT_FPS", "60");
 	vi.stubEnv("RECORDLY_SMOKE_EXPORT_QUALITY", "source");
 	vi.stubEnv("RECORDLY_SMOKE_EXPORT_PROJECT", undefined);
@@ -119,6 +125,8 @@ it("clears inherited overrides when render options are omitted", () => {
 	const close = runCliRender(args);
 	expect(process.env.RECORDLY_SMOKE_EXPORT_QUALITY).toBeUndefined();
 	expect(process.env.RECORDLY_SMOKE_EXPORT_FPS).toBeUndefined();
+	expect(process.env.RECORDLY_SMOKE_EXPORT_INPUT).toBeUndefined();
+	expect(process.env.RECORDLY_SMOKE_EXPORT_SHADOW_INTENSITY).toBeUndefined();
 	close();
 });
 
@@ -153,4 +161,44 @@ it("allows renders longer than 20 minutes but stops after 20 minutes without pro
 	vi.advanceTimersByTime(5 * minute);
 	expect(app.exit).toHaveBeenCalledWith(124);
 	expect(ipcMain.listenerCount("cli-render-progress")).toBe(0);
+});
+
+it("removes an interrupted export stream before exiting on quit", async () => {
+	vi.useRealTimers();
+	const { tempPath } = await streams.openExportStream();
+	const close = runCliRender(args);
+	const staging = path.dirname(process.env.RECORDLY_SMOKE_EXPORT_OUTPUT!);
+	close();
+	close();
+	expect(app.exit).not.toHaveBeenCalled();
+	await vi.waitFor(() => expect(app.exit).toHaveBeenCalledWith(1));
+	expect(app.exit).toHaveBeenCalledTimes(1);
+	expect(fs.existsSync(path.dirname(tempPath))).toBe(false);
+	expect(fs.existsSync(staging)).toBe(false);
+});
+
+it("bounds the wait for stalled stream cleanup", async () => {
+	vi.spyOn(streams, "cleanupAllExportStreams").mockReturnValue(new Promise<void>(() => {}));
+	const close = runCliRender(args);
+	close();
+	expect(app.exit).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(3000);
+	expect(app.exit).toHaveBeenCalledWith(1);
+});
+
+it("never exposes a partial copy when atomic publication is unsupported", () => {
+	const close = runCliRender(args);
+	const outputPath = process.env.RECORDLY_SMOKE_EXPORT_OUTPUT!;
+	fs.writeFileSync(outputPath, "movie");
+	fs.writeFileSync(
+		`${outputPath}.report.json`,
+		JSON.stringify({ success: true, phase: "saved", outputPath }),
+	);
+	vi.spyOn(fs, "linkSync").mockImplementation(() => {
+		throw Object.assign(new Error("unsupported"), { code: "ENOTSUP" });
+	});
+	close();
+	expect(app.exit).toHaveBeenCalledWith(1);
+	expect(fs.existsSync(args.outPath)).toBe(false);
+	expect(fs.existsSync(path.dirname(outputPath))).toBe(false);
 });

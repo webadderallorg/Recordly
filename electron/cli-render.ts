@@ -6,6 +6,8 @@ import {
 	parseSmokeExportFps,
 	parseSmokeExportQuality,
 } from "../src/components/video-editor/smokeExportConfig";
+import { cleanupAllExportStreams } from "./ipc/export/exportStream";
+import { cleanupNativeVideoExportSessions } from "./ipc/export/nativeVideo/sessions";
 import { isTrustedRendererDocument } from "./trustedRenderer";
 
 export interface CliRenderArgs {
@@ -53,12 +55,14 @@ export function runCliRender(args: CliRenderArgs): () => void {
 	const directory = fs.mkdtempSync(path.join(parent, ".recordly-render-"));
 	const staged = path.join(directory, "output.mp4");
 	const reportPath = `${staged}.report.json`;
+	// A shell used for smoke testing may carry media and encoder overrides.
+	for (const key of Object.keys(process.env)) {
+		if (key.startsWith("RECORDLY_SMOKE_EXPORT_")) delete process.env[key];
+	}
 	process.env.RECORDLY_SMOKE_EXPORT_PROJECT = args.projectPath;
 	process.env.RECORDLY_SMOKE_EXPORT_OUTPUT = staged;
 	if (args.quality) process.env.RECORDLY_SMOKE_EXPORT_QUALITY = args.quality;
-	else delete process.env.RECORDLY_SMOKE_EXPORT_QUALITY;
 	if (args.fps) process.env.RECORDLY_SMOKE_EXPORT_FPS = args.fps;
-	else delete process.env.RECORDLY_SMOKE_EXPORT_FPS;
 
 	let finished = false;
 	function finish(code: number, error?: unknown) {
@@ -72,7 +76,23 @@ export function runCliRender(args: CliRenderArgs): () => void {
 		} catch (cleanupError) {
 			console.warn("[cli-render] Could not remove staging directory", cleanupError);
 		}
-		app.exit(code);
+		// app.exit skips the normal will-quit cleanup. Never let a stuck
+		// stream defeat the watchdog or fire a second exit after the deadline.
+		const streams = cleanupAllExportStreams();
+		const native = cleanupNativeVideoExportSessions();
+		if (!streams && !native) return app.exit(code);
+		let deadline: NodeJS.Timeout;
+		const cleanupTimeout = new Promise<void>((resolve) => {
+			deadline = setTimeout(resolve, 3000);
+		});
+		void Promise.race([Promise.all([streams, native]), cleanupTimeout])
+			.catch((error) => {
+				console.warn("[cli-render] Stream cleanup failed", error);
+			})
+			.finally(() => {
+				clearTimeout(deadline);
+				app.exit(code);
+			});
 	}
 
 	function checkReport(closed: boolean) {
@@ -100,13 +120,9 @@ export function runCliRender(args: CliRenderArgs): () => void {
 			}
 			const stat = fs.lstatSync(staged);
 			if (!stat.isFile() || !stat.size) throw new Error("Empty or invalid render output");
-			// A second render may have created the destination since preflight.
-			try {
-				fs.linkSync(staged, args.outPath);
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
-				fs.copyFileSync(staged, args.outPath, fs.constants.COPYFILE_EXCL);
-			}
+			// Only a hard link publishes atomically without replacing a concurrent
+			// writer. Fail closed on filesystems without hard-link support.
+			fs.linkSync(staged, args.outPath);
 			console.log(`[cli-render] DONE — ${args.outPath}`);
 		} catch (error) {
 			finish(1, error);
