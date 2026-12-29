@@ -3,6 +3,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
 	handlers: new Map<string, (...args: unknown[]) => Promise<unknown>>(),
 	generate: vi.fn(),
+	trusted: vi.fn(),
+	allowed: vi.fn(),
+	detect: vi.fn(),
 	remove: vi.fn(),
 	pickFile: vi.fn(),
 	approveLiteral: vi.fn(),
@@ -17,7 +20,11 @@ vi.mock("electron", () => ({
 	BrowserWindow: { getAllWindows: () => [] },
 	dialog: { showOpenDialog: state.pickFile },
 }));
-vi.mock("../captions/generate", () => ({ generateAutoCaptionsFromVideo: state.generate }));
+vi.mock("../../trustedRenderer", () => ({ isTrustedRenderer: state.trusted }));
+vi.mock("../captions/generate", () => ({
+	detectRecordingSilenceIntervals: state.detect,
+	generateAutoCaptionsFromVideo: state.generate,
+}));
 vi.mock("../captions/captionModels", () => ({
 	deleteCaptionModel: state.remove,
 	downloadCaptionModel: vi.fn(),
@@ -42,6 +49,8 @@ vi.mock("../constants", () => ({
 }));
 vi.mock("../project/manager", () => ({
 	hasProjectFileExtension: vi.fn(),
+	isAllowedLocalReadPath: state.allowed,
+	resolveApprovedLocalMediaPath: vi.fn(),
 	loadProjectFromPath: vi.fn(),
 	rememberApprovedLocalReadPath: state.approveSelected,
 }));
@@ -143,4 +152,18 @@ it("blocks model removal during generation and releases the lock after generatio
 	expect(await state.handlers.get("delete-caption-model")!({}, "whisper-base")).toEqual({
 		success: true,
 	});
+});
+
+it("requires a trusted window and an approved recording before analyzing silence", async () => {
+	const detect = state.handlers.get("detect-recording-silence")!;
+	const input = { videoPath: "/recording.mp4" };
+	state.trusted.mockReturnValueOnce(false).mockReturnValue(true);
+	state.allowed.mockReturnValueOnce(false).mockReturnValue(true);
+	state.detect.mockResolvedValue([]);
+	expect(await detect({}, input)).toMatchObject({ success: false });
+	expect(state.allowed).not.toHaveBeenCalled();
+	expect(await detect({}, input)).toMatchObject({ success: false });
+	expect(state.detect).not.toHaveBeenCalled();
+	expect(await detect({}, input)).toEqual({ success: true, intervals: [] });
+	expect(state.detect).toHaveBeenCalledOnce();
 });

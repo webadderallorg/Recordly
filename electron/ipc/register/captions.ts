@@ -1,6 +1,7 @@
 import path from "node:path";
 import { BrowserWindow, dialog, ipcMain } from "electron";
 import { isCaptionModelId } from "../../../src/shared/captionModels";
+import { isTrustedRenderer } from "../../trustedRenderer";
 import {
 	deleteCaptionModel,
 	downloadCaptionModel,
@@ -354,7 +355,8 @@ export function registerCaptionHandlers(onEditorOpen?: (sender: Electron.WebCont
 		}
 	});
 
-	ipcMain.handle("detect-recording-silence", async (_, options: { videoPath: string }) => {
+	ipcMain.handle("detect-recording-silence", async (event, options: { videoPath: string }) => {
+		if (!isTrustedRenderer(event)) return { success: false, error: "Untrusted renderer" };
 		if (!options || typeof options.videoPath !== "string") {
 			return { success: false, error: "videoPath is required" };
 		}
