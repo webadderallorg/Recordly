@@ -45,8 +45,10 @@ export async function renameLibraryProject(
 			const sameFile =
 				(await getProjectStorageKey(source)) === (await getProjectStorageKey(target)) &&
 				(await isSameFile(source, target));
-			if (sameFile) await fs.rename(source, target);
-			else await moveProject(source, target, sidecars);
+			if (sameFile) {
+				await moveOlderFiles(source, target, sidecars);
+				await fs.rename(source, target);
+			} else await moveProject(source, target, sidecars);
 			publishProjectCopy(target, source);
 			if (sameFile) return;
 			// Keep the destination reserved until disposable PNG transfer finishes.
@@ -80,6 +82,33 @@ export async function filesOnlyUnder(previous: string[], next: string[]) {
 		if (!shared.includes(true)) only.push(file);
 	}
 	return only;
+}
+
+/** Older versions hashed the exact spelling. Move those files to the path both names share. */
+async function moveOlderFiles(
+	source: string,
+	target: string,
+	sidecars: (path: string) => ProjectSidecar[] | Promise<ProjectSidecar[]>,
+) {
+	const previous = (await sidecars(source)).map(sidecarGroup);
+	const next = (await sidecars(target)).map(sidecarGroup);
+	for (let i = 0; i < previous.length; i++) {
+		const [shared] = next[i].paths;
+		for (const file of await filesOnlyUnder(previous[i].paths, next[i].paths)) {
+			try {
+				await linkOrCopyExclusive(file, shared);
+			} catch (error) {
+				const { code } = error as NodeJS.ErrnoException;
+				if (code === "ENOENT") continue;
+				if (code !== "EEXIST") throw error;
+				if (!(await fs.readFile(file)).equals(await fs.readFile(shared)))
+					throw new Error(
+						"Project recovery files conflict. Save the project before renaming it.",
+					);
+			}
+			await fs.rm(file, { force: true });
+		}
+	}
 }
 
 async function moveProject(

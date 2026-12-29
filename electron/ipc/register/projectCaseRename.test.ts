@@ -80,9 +80,13 @@ function ignoreCase() {
 
 /** A case-sensitive folder on Windows, where recovery keys are still case-folded. */
 function caseSensitiveWindowsFolder(directory: string) {
-	if (nativePlatform === "win32")
-		execFileSync("fsutil.exe", ["file", "setCaseSensitiveInfo", directory, "enable"]);
-	else Object.defineProperty(process, "platform", { value: "win32" });
+	if (nativePlatform === "win32") {
+		try {
+			execFileSync("fsutil.exe", ["file", "setCaseSensitiveInfo", directory, "enable"]);
+		} catch {
+			// This can need administrator rights. openCaseSensitiveDemo skips unchanged folders.
+		}
+	} else Object.defineProperty(process, "platform", { value: "win32" });
 }
 
 async function openDemoProject(prepareFolder?: (directory: string) => void) {
@@ -147,6 +151,12 @@ async function openDemoProject(prepareFolder?: (directory: string) => void) {
 				(contents) => contents !== null,
 			),
 		removeManagedBackup: async () => fs.rm(await getProjectBackupPath(source)),
+		/** Copy the managed backup to where older versions kept it for this exact spelling. */
+		copyBackupToOlderPath: async (file: string) => {
+			const [managed, older] = await getProjectBackupPaths(file);
+			await fs.copyFile(managed, older, fs.constants.COPYFILE_EXCL);
+			return { managed, older };
+		},
 		/** Replace the managed thumbnail with the sidecar older versions wrote. */
 		useLegacyThumbnail: async () =>
 			fs.rename(await manager.getProjectThumbnailPath(source), `${source}.preview.png`),
@@ -292,6 +302,39 @@ it.each([
 	expect(await demo.backups(demo.target)).not.toEqual([]);
 	await expect(fs.access(`${demo.target}.preview.png`)).resolves.toBeUndefined();
 	expect(await demo.library()).toEqual([{ name: "Demo", isCurrent: true, hasThumbnail: true }]);
+});
+
+it.each([
+	["moves", "missing"],
+	["refuses to replace", "different"],
+])("%s an older hashed backup when the shared one is %s in a case-insensitive folder", async (_, shared) => {
+	ignoreCase();
+	// Windows never gave each capitalization its own backup path.
+	if (nativePlatform === "win32") Object.defineProperty(process, "platform", { value: "darwin" });
+	const demo = await openDemoProject();
+	expect(await demo.rename("Library")).toMatchObject({ success: true });
+	const { managed, older } = await demo.copyBackupToOlderPath(demo.target);
+	if (shared === "missing") await fs.rm(managed);
+	else await fs.writeFile(managed, "newer generation");
+	const renamed = path.join(path.dirname(demo.target), "DEMO.recordly");
+
+	const result = await handlers.get("rename-library-project")!(event, demo.target, "DEMO");
+
+	if (shared === "missing") {
+		expect(result).toMatchObject({ success: true, path: renamed });
+		expect(await demo.backups(renamed)).toEqual([expect.stringContaining("older")]);
+		await expect(fs.access(older)).rejects.toMatchObject({ code: "ENOENT" });
+	} else {
+		expect(result).toMatchObject({
+			success: false,
+			error: expect.stringContaining("conflict"),
+		});
+		expect(await demo.projectFiles()).toEqual(["Demo.recordly"]);
+		expect(await demo.backups(demo.target)).toEqual([
+			"newer generation",
+			expect.stringContaining("older"),
+		]);
+	}
 });
 
 it.for([
