@@ -196,7 +196,7 @@ export function useCloudShareController(props: Props) {
 
 	const [notes, setNotes] = useState("");
 	const {
-		applyUploadCapacity,
+		beginUploadCapacityCheck,
 		checkingCapacity,
 		capacityError,
 		capacityIdentity,
@@ -304,6 +304,7 @@ export function useCloudShareController(props: Props) {
 					),
 				);
 			if (!authToken) throw new Error(t("editor.cloud.signInRequired"));
+			const applyUploadCapacity = beginUploadCapacityCheck();
 			const capacity = await checkShareCapacity(
 				DEFAULT_CLOUD_ENDPOINT,
 				authToken,
@@ -419,7 +420,7 @@ export function useCloudShareController(props: Props) {
 		suppressSuccessToast,
 		recoverSession,
 		latestAuthToken,
-		applyUploadCapacity,
+		beginUploadCapacityCheck,
 	]);
 
 	const handleCancel = useCallback(async () => {
