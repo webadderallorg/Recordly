@@ -258,3 +258,33 @@ it.each([
 	const effect = { startMs: 3500, endMs: 5000 };
 	expect(rippleRegions([effect], [clip], [extended])).toEqual([effect]);
 });
+
+it("keeps an animated annotation continuous from held footage into a gap", () => {
+	const first = { id: "a", startMs: 0, endMs: 1000, speed: 1 };
+	const second = { id: "b", startMs: 2000, endMs: 3000, speed: 1 };
+	const held = {
+		...first,
+		endMs: 1500,
+		freezeFrames: [{ id: "f", offsetMs: 500, durationMs: 500 }],
+	};
+	const key = { atMs: 0, dx: 0, dy: 0, rotation: 0, scale: 1, opacity: 1 };
+	const annotation = {
+		id: "title",
+		startMs: 900,
+		endMs: 1900,
+		motion: {
+			anchor: "overlay" as const,
+			trigger: "start" as const,
+			easing: "smooth" as const,
+			keys: [key, { ...key, atMs: 1000, dx: 30 }],
+		},
+	};
+	const before = [first, second];
+	const after = [held, second];
+	const updated = rippleRegions([annotation], before, after, true);
+	expect(updated).toEqual([{ ...annotation, startMs: 1400 }]);
+	expect(rippleRegions(updated, after, before, true)).toEqual([annotation]);
+	expect(rippleRegions([{ startMs: 900, endMs: 1000 }], before, after, true)).toEqual([
+		{ startMs: 1400, endMs: 1500 },
+	]);
+});

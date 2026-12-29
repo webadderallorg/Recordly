@@ -98,6 +98,10 @@ it("applies the planned freeze without closing a gap or dropping its independent
 		expect.objectContaining({ startMs: 7000 }),
 	]);
 	expect(setZoomRegions).toHaveBeenCalledWith([zoom]);
+	const crossing = { id: "crossing", startMs: 5500, endMs: 6500 };
+	expect(setAnnotationRegions.mock.calls[0][0]([crossing])).toEqual([
+		{ ...crossing, startMs: 4500 },
+	]);
 	const gap = { id: "independent", startMs: 6100, endMs: 6500 };
 	const attached = { id: "attached", startMs: 3000, endMs: 3300 };
 	for (const update of [setAudioRegions, setAnnotationRegions]) {

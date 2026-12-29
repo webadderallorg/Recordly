@@ -140,3 +140,23 @@ it("duplicates the held frame on the output grid and resumes at its source time"
 	expect(segmentSourceTime(after, 0, 30)).toBe(6);
 	expect(after.endSec).toBe(9);
 });
+
+it("decodes to the original out-point after a rounded fast hold", () => {
+	const segments = buildClipDecodeRuns([
+		{
+			id: "fast",
+			startMs: 0,
+			endMs: 1100,
+			speed: 4,
+			freezeFrames: [{ id: "h", offsetMs: 2, durationMs: 100 }],
+		},
+	]).flat();
+	const last = segments[segments.length - 1];
+	expect(last).toMatchObject({
+		startSec: 0.002,
+		endSec: 4,
+		outputStartSec: 0.101,
+		outputEndSec: 1.1,
+	});
+	expect(last.startSec + 0.999 * last.speed).toBeCloseTo(4, 8);
+});

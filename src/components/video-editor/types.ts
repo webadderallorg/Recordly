@@ -486,15 +486,18 @@ export function getClipPlaybackSections(clips: ClipRegion[]) {
 		let startMs = item.startMs;
 		let sourceStartMs = getClipSourceStartMs(item);
 		const { freezeFrames: _holds, ...rest } = item;
+		function appendMovingSection(endMs: number, sourceEndMs: number) {
+			if (endMs <= startMs) return;
+			const section = { ...rest, startMs, endMs, sourceStartMs, sourceEndMs };
+			// Each hold boundary rounds independently. If the nominal rate no longer
+			// reaches the exact out-point, fit just this section to its source interval.
+			if (sourceEndMs > sourceStartMs && getClipSourceEndMs(section) !== sourceEndMs) {
+				section.speed = (sourceEndMs - sourceStartMs) / (endMs - startMs);
+			}
+			sections.push(section);
+		}
 		for (const hold of getClipFreezeTimelineSpans(item)) {
-			if (hold.startMs > startMs)
-				sections.push({
-					...rest,
-					startMs,
-					sourceStartMs,
-					endMs: hold.startMs,
-					sourceEndMs: hold.sourceMs,
-				});
+			appendMovingSection(hold.startMs, hold.sourceMs);
 			sections.push({
 				...rest,
 				startMs: hold.startMs,
@@ -506,13 +509,7 @@ export function getClipPlaybackSections(clips: ClipRegion[]) {
 			startMs = hold.endMs;
 			sourceStartMs = hold.sourceMs;
 		}
-		if (startMs < item.endMs)
-			sections.push({
-				...rest,
-				startMs,
-				sourceStartMs,
-				sourceEndMs: getClipSourceEndMs(item),
-			});
+		appendMovingSection(item.endMs, getClipSourceEndMs(item));
 		return sections;
 	});
 }

@@ -47,6 +47,22 @@ function getCaptionLabel(cue: CaptionCue): string {
 	return cue.text.trim() || "Caption";
 }
 
+// Timeline edits rebuild every row. Keep immutable clips' hold arrays stable so
+// unrelated edits don't cancel filmstrip extraction or redraw their waveforms.
+const freezeSpansByClip = new WeakMap<ClipRegion, NonNullable<TimelineRenderItem["freezeSpans"]>>();
+function getTimelineFreezeSpans(region: ClipRegion) {
+	if (!region.freezeFrames?.length) return undefined;
+	const cached = freezeSpansByClip.get(region);
+	if (cached) return cached;
+	const freezeSpans = getClipFreezeTimelineSpans(region).map(({ startMs, endMs, sourceMs }) => ({
+		sourceMs,
+		start: startMs - region.startMs,
+		end: endMs - region.startMs,
+	}));
+	freezeSpansByClip.set(region, freezeSpans);
+	return freezeSpans;
+}
+
 export function buildTimelineItems(params: {
 	zoomRegions: ZoomRegion[];
 	clipRegions: ClipRegion[];
@@ -69,13 +85,7 @@ export function buildTimelineItems(params: {
 		const speed = getSafeClipSpeed(region);
 		const sourceEndMs = getClipSourceEndMs(region);
 		const speedLabel = formatClipSpeedLabel(speed);
-		const freezeSpans = getClipFreezeTimelineSpans(region).map(
-			({ startMs, endMs, sourceMs }) => ({
-				sourceMs,
-				start: startMs - region.startMs,
-				end: endMs - region.startMs,
-			}),
-		);
+		const freezeSpans = getTimelineFreezeSpans(region);
 
 		return {
 			id: region.id,
@@ -86,7 +96,7 @@ export function buildTimelineItems(params: {
 			speedValue: speedLabel ? speed : undefined,
 			showSourceAudio: region.showSourceAudio,
 			muted: Boolean(region.muted),
-			...(freezeSpans.length > 0 ? { freezeSpans } : {}),
+			...(freezeSpans ? { freezeSpans } : {}),
 			variant: "clip",
 		};
 	});

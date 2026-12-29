@@ -191,10 +191,11 @@ export function rippleRegions<
 	T extends { id?: string; startMs: number; endMs: number } & EffectClocks,
 >(regions: T[], before: ClipRegion[], after: ClipRegion[], preserveGaps = false): T[] {
 	const byId = new Map(after.map((clip) => [clip.id, clip]));
+	const ordered = preserveGaps ? sortClipRegions(before) : before;
 	const usedIds = new Set(regions.flatMap((region) => (region.id ? [region.id] : [])));
 	return regions.flatMap((region) => {
 		if (preserveGaps && startsInGap(region.startMs, before)) return [region];
-		const retainedSpans = before.flatMap((clip) => {
+		const retainedSpans = ordered.flatMap((clip, index) => {
 			const next = byId.get(clip.id);
 			if (!next) return [];
 			const retainedStart = projectClipSourceTime(getClipSourceStartMs(next), clip);
@@ -202,7 +203,18 @@ export function rippleRegions<
 			const end = Math.min(region.endMs, clip.endMs);
 			if (end <= start) return [];
 			const startMs = mapWithinClip(start, clip, next);
-			const endMs = mapWithinClip(end, clip, next);
+			let endMs = mapWithinClip(end, clip, next);
+			// Keep the gap tail on the same motion clock as the attached footage.
+			// A longer hold may consume some or all of that tail.
+			const following = ordered[index + 1];
+			if (
+				preserveGaps &&
+				following &&
+				following.startMs > clip.endMs &&
+				region.endMs > clip.endMs
+			) {
+				endMs = Math.max(endMs, Math.min(region.endMs, following.startMs));
+			}
 			// Anchor masks to the source frame at the rounded timeline in-point.
 			const oldSpeed = safeSpeed(clip);
 			const newSpeed = safeSpeed(next);

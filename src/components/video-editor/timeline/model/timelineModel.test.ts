@@ -224,3 +224,27 @@ describe("timeline model", () => {
 		expect(resolveDropRowId("unknown", "row-audio-1", items)).toBe("row-audio-1");
 	});
 });
+
+it("keeps hold data stable across unrelated timeline edits and refreshes it on a hold edit", () => {
+	const clip = {
+		id: "held",
+		startMs: 0,
+		endMs: 2000,
+		speed: 1,
+		freezeFrames: [{ id: "hold", offsetMs: 500, durationMs: 250 }],
+	};
+	const rows = { clipRegions: [clip], zoomRegions: [], annotationRegions: [], audioRegions: [] };
+	const first = buildTimelineItems(rows)[0].freezeSpans;
+	const edited = buildTimelineItems({
+		...rows,
+		zoomRegions: [
+			{ id: "zoom", startMs: 0, endMs: 200, depth: 2, focus: { cx: 0.5, cy: 0.5 } },
+		],
+	});
+	expect(edited.find((item) => item.id === clip.id)?.freezeSpans).toBe(first);
+	const moved = buildTimelineItems({
+		...rows,
+		clipRegions: [{ ...clip, freezeFrames: [{ ...clip.freezeFrames[0], offsetMs: 750 }] }],
+	});
+	expect(moved[0].freezeSpans).toEqual([{ start: 750, end: 1000, sourceMs: 750 }]);
+});
