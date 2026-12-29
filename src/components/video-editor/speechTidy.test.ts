@@ -533,3 +533,29 @@ it("retains every timed translation across a silent original fragment after reop
 		}
 	}
 });
+
+it("keeps a word once on the longer audible side of a cut in each language", () => {
+	const cue = {
+		id: "a",
+		language: "original",
+		text: "hello",
+		startMs: 0,
+		endMs: 1000,
+		words: [{ text: "hello", startMs: 0, endMs: 900 }],
+		alternates: [
+			{
+				language: "de",
+				text: "hallo",
+				words: [{ text: "hallo", startMs: 100, endMs: 1000 }],
+			},
+		],
+	};
+	const result = captionsAfterCuts([cue], [{ startMs: 350, endMs: 650 }]);
+	expect(result).toHaveLength(2);
+	expect(result[0].words).toMatchObject([{ text: "hello", startMs: 0, endMs: 350 }]);
+	expect(result[1].text).toBe("");
+	expect(result[1].alternates?.[0].words).toMatchObject([
+		{ text: "hallo", startMs: 650, endMs: 1000 },
+	]);
+	expect(captionsAfterCuts([cue], [{ startMs: 0, endMs: 1000 }])).toEqual([]);
+});

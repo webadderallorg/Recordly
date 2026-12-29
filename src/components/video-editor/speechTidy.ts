@@ -194,30 +194,44 @@ export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): Capt
 				return words;
 			return words.map((word, index) => ({ ...word, leadingSpace: index > 0 }));
 		};
-		const active = cue.words?.length ? trackWords(cue) : null;
+		// Assign each word once to its longest remaining interval. A midpoint
+		// can fall entirely inside a cut. Ties go to the earlier fragment.
+		const splitTrack = (track: Pick<CaptionCue, "text" | "words">) => {
+			const tokens = trackWords(track);
+			const groups = spans.map(() => [] as typeof tokens);
+			for (const word of tokens) {
+				let best = -1;
+				let overlap = 0;
+				for (const [i, span] of spans.entries()) {
+					if (span.startMs >= word.endMs) break;
+					const duration =
+						Math.min(word.endMs, span.endMs) - Math.max(word.startMs, span.startMs);
+					if (duration > overlap) {
+						best = i;
+						overlap = duration;
+					}
+				}
+				if (best < 0) continue;
+				const span = spans[best];
+				groups[best].push({
+					...word,
+					startMs: Math.max(span.startMs, word.startMs),
+					endMs: Math.min(span.endMs, word.endMs),
+				});
+			}
+			return groups.map((words) => ({ words, text: captionWordsToText(words) }));
+		};
+		const active = cue.words?.length ? splitTrack(cue) : null;
 		const untimed = active ? [] : partitionCaptionText(cue.text, spans);
 		const alternates = cue.alternates
 			?.filter((track) => track.words?.length)
-			.map((track) => ({ ...track, words: trackWords(track) }));
+			.map((track) => ({ track, parts: splitTrack(track) }));
 		const fragments: CaptionCue[] = [];
 		for (const [index, { startMs, endMs }] of spans.entries()) {
-			const fragment = (tokens: ReturnType<typeof trackWords>) => {
-				const words = tokens
-					.filter((word) => {
-						const center = (word.startMs + word.endMs) / 2;
-						return center >= startMs && center < endMs;
-					})
-					.map((word) => ({
-						...word,
-						startMs: Math.max(startMs, word.startMs),
-						endMs: Math.min(endMs, word.endMs),
-					}));
-				return { words, text: captionWordsToText(words) };
-			};
 			const timedAlternates = alternates
-				?.map((track) => ({ ...track, ...fragment(track.words) }))
+				?.map(({ track, parts }) => ({ ...track, ...parts[index] }))
 				.filter((track) => track.words.length > 0);
-			const part = active ? fragment(active) : { text: untimed[index] };
+			const part = active ? active[index] : { text: untimed[index] };
 			if (!active && !part.text && timedAlternates?.length) {
 				part.text = nearestCaptionToken(untimed, index);
 			}
