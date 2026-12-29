@@ -5,10 +5,12 @@ import {
 	type AudioRegionPlaybackSegment,
 	createWaveformSourceReader,
 } from "../../../audio/audioRegionTiming";
+import { type ClipPresentation, createDisplayTimeReader } from "../../core/clipPresentation";
 import type { AudioPeaksData } from "../../core/timelineTypes";
 
 interface AudioWaveformProps {
 	peaks: AudioPeaksData;
+	clips?: ClipPresentation[];
 	segments?: AudioRegionPlaybackSegment[];
 	segmentStartMs: number;
 	segmentEndMs: number;
@@ -27,6 +29,7 @@ interface AudioWaveformProps {
  */
 function AudioWaveformComponent({
 	peaks,
+	clips,
 	segments,
 	segmentStartMs,
 	segmentEndMs,
@@ -96,9 +99,13 @@ function AudioWaveformComponent({
 			const sourceDurationMs = segmentEndMs - segmentStartMs;
 			if (visibleEnd <= visibleStart || sourceDurationMs <= 0) return;
 			const sourcePerTimelineMs = sourceDurationMs / (timelineEndMs - timelineStartMs);
-			const sourceAt = segments?.length
+			const readTime = createDisplayTimeReader(clips ?? []);
+			const readSource = segments?.length
 				? createWaveformSourceReader(segments, segmentStartMs)
 				: (time: number) => segmentStartMs + (time - timelineStartMs) * sourcePerTimelineMs;
+			const sourceAt = segments?.length
+				? (time: number) => readSource(readTime(time))
+				: readSource;
 			const timelineMsPerPixel = (visibleEnd - visibleStart) / width;
 			const peaksPerMs = peakData.length / durationMs;
 			let pixelEnd = sourceAt(visibleStart);
@@ -153,6 +160,7 @@ function AudioWaveformComponent({
 		range.start,
 		range.end,
 		resizeKey,
+		clips,
 		segments,
 		segmentStartMs,
 		strokeColor,

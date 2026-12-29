@@ -144,6 +144,16 @@ export default function Item({
 	const displaySpan = clipPresentation?.length
 		? getRegionDisplaySpan(visibleSpan, clipPresentation)
 		: (suppliedDisplaySpan ?? visibleSpan);
+	// Drag previews can move the waveform ahead of the committed item.
+	const waveformDisplaySpan = waveformSegments?.length
+		? getRegionDisplaySpan(
+				{
+					start: waveformSegments[0].timelineStartMs,
+					end: waveformSegments[waveformSegments.length - 1].timelineEndMs,
+				},
+				clipPresentation ?? [],
+			)
+		: displaySpan;
 	const nodeRef = useRef<HTMLDivElement | null>(null);
 	const dragOriginRef = useRef<{
 		span: Span;
@@ -585,13 +595,9 @@ export default function Item({
 							segmentStartMs={waveformSegmentSpan?.start ?? span.start}
 							segmentEndMs={waveformSegmentSpan?.end ?? span.end}
 							segments={waveformSegments}
-							timelineStartMs={
-								waveformSegments?.[0]?.timelineStartMs ?? displaySpan.start
-							}
-							timelineEndMs={
-								waveformSegments?.[waveformSegments.length - 1]?.timelineEndMs ??
-								displaySpan.end
-							}
+							timelineStartMs={waveformDisplaySpan.start}
+							timelineEndMs={waveformDisplaySpan.end}
+							clips={clipPresentation}
 							gain={waveformGain}
 							normalize={waveformNormalize}
 							className={glassStyles.audioWaveform}
