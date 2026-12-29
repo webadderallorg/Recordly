@@ -315,6 +315,8 @@
 		}
 	},
 	"crop": {
+		"portraitMouseFollow": "Segui il cursore nei video verticali",
+		"portraitMouseFollowHint": "Nel formato verticale, l’inquadratura segue il cursore e ignora le aree di zoom.",
 		"title": "Ritaglia video",
 		"instruction": "Trascina su ogni lato per regolare l'area di ritaglio",
 		"top": "Alto",

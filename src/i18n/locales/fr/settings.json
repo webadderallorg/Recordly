@@ -315,6 +315,8 @@
 		}
 	},
 	"crop": {
+		"portraitMouseFollow": "Suivre le curseur en mode portrait",
+		"portraitMouseFollowHint": "En mode portrait, le cadrage suit le curseur et ignore les zones de zoom.",
 		"title": "Recadrer la vidéo",
 		"instruction": "Faites glisser chaque côté pour ajuster la zone de recadrage",
 		"top": "Haut",

@@ -315,6 +315,8 @@
 		}
 	},
 	"crop": {
+		"portraitMouseFollow": "Mauszeiger im Hochformat folgen",
+		"portraitMouseFollowHint": "Im Hochformat folgt der Bildausschnitt dem Mauszeiger und ignoriert Zoombereiche.",
 		"title": "Video zuschneiden",
 		"instruction": "Ziehe an jeder Seite, um den Zuschneidebereich anzupassen",
 		"top": "Oben",

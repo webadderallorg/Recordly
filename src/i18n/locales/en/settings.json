@@ -333,6 +333,8 @@
 		"editSaved": "Caption updated"
 	},
 	"crop": {
+		"portraitMouseFollow": "Follow cursor in portrait videos",
+		"portraitMouseFollowHint": "In portrait layouts, the crop follows the cursor and ignores zoom regions.",
 		"title": "Crop Video",
 		"instruction": "Drag on each side to adjust the crop area",
 		"top": "Top",

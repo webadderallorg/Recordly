@@ -315,6 +315,8 @@
 		}
 	},
 	"crop": {
+		"portraitMouseFollow": "Seguir el cursor en vídeos verticales",
+		"portraitMouseFollowHint": "En formato vertical, el encuadre sigue al cursor e ignora las zonas de zoom.",
 		"title": "Recortar video",
 		"instruction": "Arrastra cada lado para ajustar el área de recorte",
 		"top": "Superior",

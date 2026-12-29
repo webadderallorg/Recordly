@@ -90,12 +90,12 @@ export function CropSettings(props: Props) {
 			</div>
 			<div className="flex items-center justify-between gap-3 py-1">
 				<span className="text-xs text-muted-foreground">
-					{tSettings("crop.portraitMouseFollow", "Portrait mouse follow (9:16)")}
+					{tSettings("crop.portraitMouseFollow", "Follow cursor in portrait videos")}
 				</span>
 				<Switch
 					aria-label={tSettings(
 						"crop.portraitMouseFollow",
-						"Portrait mouse follow (9:16)",
+						"Follow cursor in portrait videos",
 					)}
 					checked={portraitMouseFollow ?? false}
 					onCheckedChange={(v) => onPortraitMouseFollowChange?.(v)}
@@ -104,7 +104,7 @@ export function CropSettings(props: Props) {
 			<p className="text-[11px] leading-snug text-muted-foreground">
 				{tSettings(
 					"crop.portraitMouseFollowHint",
-					"In 9:16, the vertical crop follows your mouse. Zoom regions are ignored while this is on.",
+					"In portrait layouts, the crop follows the cursor and ignores zoom regions.",
 				)}
 			</p>
 			<div className="flex flex-col gap-3">

@@ -315,6 +315,8 @@
 		}
 	},
 	"crop": {
+		"portraitMouseFollow": "直向影片跟隨游標",
+		"portraitMouseFollowHint": "在直向模式下，裁剪範圍會跟隨游標移動，並忽略縮放區域。",
 		"title": "裁切影片",
 		"instruction": "拖曳四邊以調整裁切範圍",
 		"top": "上",

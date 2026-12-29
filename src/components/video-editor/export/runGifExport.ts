@@ -58,6 +58,7 @@ export async function runGifExport(context: ExportBranchContext): Promise<Export
 		onStage: diagnostics.stage,
 		onDiagnostic: omittedLayers.onDiagnostic,
 		...buildExportRenderOptions({
+			previewAspectRatioValue: input.previewAspectRatioValue,
 			appearance,
 			timeline,
 			effectiveSpeedRegions,

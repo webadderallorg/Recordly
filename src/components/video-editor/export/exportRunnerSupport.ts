@@ -34,6 +34,7 @@ export type ExportRunnerInput = {
 	effectiveZoomRegions: ZoomRegion[];
 	effectiveCursorTelemetry: CursorTelemetryPoint[];
 	effectiveShowCursor: boolean;
+	previewAspectRatioValue: number;
 	ensureSupportedMp4SourceDimensions: (
 		frameRate: ReturnType<typeof useExportSettings>["mp4FrameRate"],
 		quality?: ExportQuality,

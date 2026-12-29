@@ -307,22 +307,27 @@ describe("portrait mouse follow", () => {
 		expect(legacyContext.animationState.focusX).toBeCloseTo(0.5);
 	});
 
-	it("never updates cursor-follow state from a timeline gap", () => {
-		// Timeline [0,1000) plays source [0,1000); timeline [2000,3000)
-		// plays source [3000,4000). The gap between clips must not read
-		// cursor telemetry from the removed source interval [1000,3000):
-		// changing only that removed telemetry (0.62, outside the centered
-		// safe zone) must not move the retained framing after the gap.
-		const gapClips: ClipRegion[] = [
-			{ id: "a", startMs: 0, endMs: 1000, sourceStartMs: 0, speed: 1 },
-			{ id: "b", startMs: 2000, endMs: 3000, sourceStartMs: 3000, speed: 1 },
+	it.each([
+		{ firstEnd: 1000, nextStart: 2000, sourceStart: 3000, sample: 3000 },
+		{ firstEnd: 1017, nextStart: 1017, sourceStart: 2000, sample: 1900 },
+	])("ignores removed telemetry after a clip ending at $firstEnd ms", ({
+		firstEnd,
+		nextStart,
+		sourceStart,
+		sample,
+	}) => {
+		// A gap or a fractional grid step just before a cut must not read
+		// the removed cursor at 0.62 and shift the retained framing.
+		const clips: ClipRegion[] = [
+			{ id: "a", startMs: 0, endMs: firstEnd, sourceStartMs: 0, speed: 1 },
+			{ id: "b", startMs: nextStart, endMs: 3000, sourceStartMs: sourceStart, speed: 1 },
 		];
 		const cursorTelemetry = [
 			{ timeMs: 0, cx: 0.5, cy: 0.5 },
-			{ timeMs: 999, cx: 0.5, cy: 0.5 },
-			{ timeMs: 1000, cx: 0.62, cy: 0.5 },
-			{ timeMs: 2999, cx: 0.62, cy: 0.5 },
-			{ timeMs: 3000, cx: 0.57, cy: 0.5 },
+			{ timeMs: firstEnd - 1, cx: 0.5, cy: 0.5 },
+			{ timeMs: firstEnd, cx: 0.62, cy: 0.5 },
+			{ timeMs: sourceStart - 1, cx: 0.62, cy: 0.5 },
+			{ timeMs: sourceStart, cx: 0.57, cy: 0.5 },
 			{ timeMs: 4000, cx: 0.57, cy: 0.5 },
 		];
 		// Preview sampler.
@@ -332,11 +337,11 @@ describe("portrait mouse follow", () => {
 			portraitMouseFollow: true,
 			stageSize,
 			baseMask,
-			clipRegions: gapClips,
+			clipRegions: clips,
 			cursorTelemetry,
 		};
-		for (let t = 0; t <= 3000; t += 1000 / 60) preview(options, t);
-		expect(preview(options, 3000).target.focus.cx).toBeCloseTo(0.5);
+		for (let t = 0; t <= sample; t += 1000 / 60) preview(options, t);
+		expect(preview(options, sample).target.focus.cx).toBeCloseTo(0.5);
 
 		// Modern export path.
 		const layoutCache = { stageSize, maskRect: baseMask };
@@ -347,12 +352,12 @@ describe("portrait mouse follow", () => {
 				zoomRegions: [],
 				portraitMouseFollow: true,
 				cursorTelemetry,
-				clipRegions: gapClips,
+				clipRegions: clips,
 				timelineEffects: true,
 			},
 			// biome-ignore lint/suspicious/noExplicitAny: minimal test doubles
 		} as any);
-		for (let frame = 0; frame <= 180; frame += 1) {
+		for (let frame = 0; frame <= (sample * 60) / 1000; frame += 1) {
 			motion.updateAnimationState((frame * 1000) / 60);
 		}
 		expect(motion.animationState.focusX).toBeCloseTo(0.5);
@@ -365,7 +370,7 @@ describe("portrait mouse follow", () => {
 				zoomRegions: [],
 				portraitMouseFollow: true,
 				cursorTelemetry,
-				clipRegions: gapClips,
+				clipRegions: clips,
 				timelineEffects: true,
 			},
 			cursorFollowCamera: createCursorFollowCameraState(),
@@ -385,7 +390,7 @@ describe("portrait mouse follow", () => {
 			springY: createSpringState(0),
 			// biome-ignore lint/suspicious/noExplicitAny: minimal test doubles
 		} as any;
-		for (let frame = 0; frame <= 180; frame += 1) {
+		for (let frame = 0; frame <= (sample * 60) / 1000; frame += 1) {
 			updateLegacyAnimationState(legacyContext, (frame * 1000) / 60);
 		}
 		expect(legacyContext.animationState.focusX).toBeCloseTo(0.5);

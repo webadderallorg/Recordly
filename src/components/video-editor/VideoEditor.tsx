@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BillingProvider } from "@/components/billing/BillingProvider";
 import { useI18n } from "@/contexts/I18nContext";
 import { useShortcuts } from "@/contexts/ShortcutsContext";
-import { getAspectRatioValue } from "@/utils/aspectRatioUtils";
 import { loadEditorPreferences } from "./editorPreferences";
 import { useEditorExportController } from "./export/useEditorExportController";
 import { useExportDimensions } from "./export/useExportDimensions";
@@ -25,8 +24,6 @@ import { useEditorUiState } from "./state/useEditorUiState";
 import { useProjectState } from "./state/useProjectState";
 import { useTimelineState } from "./state/useTimelineState";
 import { useNvidiaCudaExportOptIn } from "./useNvidiaCudaExportOptIn";
-import { getEffectiveNativeAspectRatio } from "./videoPlayback/playbackTypes";
-import { getSourceVideoDimensions } from "./videoPlayback/sourceVideoDimensions";
 
 type Startup = {
 	preparedProject?: PreparedProject;
@@ -384,13 +381,6 @@ function VideoEditorContent({
 		agentPreview: exportController.agentPreview,
 		nextLayer: nextAnnotationZIndexRef,
 	});
-	const previewAspectRatioValue = getAspectRatioValue(
-		aspectRatio,
-		getEffectiveNativeAspectRatio(
-			getSourceVideoDimensions(videoPlaybackRef.current),
-			cropRegion,
-		),
-	);
 	const settingsPanelProps = useEditorSettingsPanelProps({
 		activeEffectSection,
 		appearance,
@@ -443,7 +433,7 @@ function VideoEditorContent({
 			experimentalNvidiaCudaExport={experimentalNvidiaCudaExport}
 			setExperimentalNvidiaCudaExport={setExperimentalNvidiaCudaExport}
 			effectiveShowCursor={effectiveShowCursor}
-			previewAspectRatioValue={previewAspectRatioValue}
+			previewAspectRatioValue={exportDimensions.previewAspectRatioValue}
 		/>
 	);
 }

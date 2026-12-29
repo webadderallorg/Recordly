@@ -67,6 +67,7 @@ export async function renderAgentPreview(
 		return { error: "Preview unavailable. Inspect the editor again." };
 	const container = input.videoPlaybackRef.current?.containerRef?.current;
 	const scene = buildExportRenderOptions({
+		previewAspectRatioValue: input.dimensions.previewAspectRatioValue,
 		...input,
 		previewWidth: container?.clientWidth || 1920,
 		previewHeight: container?.clientHeight || 1080,

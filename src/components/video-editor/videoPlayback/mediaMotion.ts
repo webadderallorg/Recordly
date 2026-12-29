@@ -1,6 +1,9 @@
 import {
 	type ClipRegion,
 	DEFAULT_CONNECTED_ZOOM_GAP_MS,
+	findClipAtTimelineTime,
+	getClipSourceEndMs,
+	getClipSourceStartMs,
 	mapTimelineTimeToSourceTime,
 } from "../types";
 import { computeCameraTransform } from "./cameraTransform";
@@ -125,15 +128,13 @@ export function createCameraSampler() {
 				// position would steer the framing retained after the gap.
 				// Hold the previous target instead; before the first clip
 				// that is the centered full-bleed crop.
-				const inTimelineGap =
-					options.portraitMouseFollow &&
-					options.clipRegions &&
-					options.clipRegions.length > 0 &&
-					!options.clipRegions.some(
-						(clip) => timeMs >= clip.startMs && timeMs < clip.endMs,
-					);
+				const followClips =
+					options.portraitMouseFollow && options.clipRegions?.length
+						? options.clipRegions
+						: undefined;
+				const activeClip = followClips ? findClipAtTimelineTime(timeMs, followClips) : null;
 				let target: SceneZoomTarget;
-				if (inTimelineGap) {
+				if (followClips && !activeClip) {
 					target =
 						lastTarget ??
 						resolveSceneZoomTarget({
@@ -144,11 +145,18 @@ export function createCameraSampler() {
 							cursorFollowCamera,
 						});
 				} else {
-					const cursorTimeMs = options.cursorTimeMsForTimelineMs
+					let cursorTimeMs = options.cursorTimeMsForTimelineMs
 						? options.cursorTimeMsForTimelineMs(timeMs)
 						: options.clipRegions && options.clipRegions.length > 0
 							? mapTimelineTimeToSourceTime(timeMs, options.clipRegions)
 							: timeMs;
+					// A fractional grid step can round onto the exclusive source out-point.
+					if (activeClip) {
+						cursorTimeMs = Math.max(
+							getClipSourceStartMs(activeClip),
+							Math.min(cursorTimeMs, getClipSourceEndMs(activeClip) - 1),
+						);
+					}
 					target = resolveSceneZoomTarget({
 						...options,
 						timeMs,

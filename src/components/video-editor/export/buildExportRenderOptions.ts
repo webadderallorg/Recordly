@@ -14,6 +14,7 @@ type BuildExportRenderOptionsInput = {
 	effectiveZoomRegions: ZoomRegion[];
 	effectiveCursorTelemetry: CursorTelemetryPoint[];
 	effectiveShowCursor: boolean;
+	previewAspectRatioValue: number;
 	previewWidth: number;
 	previewHeight: number;
 	shadowIntensity: number;
@@ -27,6 +28,7 @@ export function buildExportRenderOptions({
 	effectiveZoomRegions,
 	effectiveCursorTelemetry,
 	effectiveShowCursor,
+	previewAspectRatioValue,
 	previewWidth,
 	previewHeight,
 	shadowIntensity,
@@ -75,7 +77,7 @@ export function buildExportRenderOptions({
 		cameraSpringMassMultiplier: appearance.cameraSpringMassMultiplier,
 		zoomSmoothness: appearance.zoomSmoothness,
 		zoomClassicMode: appearance.zoomClassicMode,
-		portraitMouseFollow: appearance.portraitMouseFollow && previewHeight > previewWidth,
+		portraitMouseFollow: appearance.portraitMouseFollow && previewAspectRatioValue < 1,
 		cursorMotionBlur: appearance.cursorMotionBlur,
 		cursorClickEffect: appearance.cursorClickEffect,
 		cursorClickEffectColor: appearance.cursorClickEffectColor,

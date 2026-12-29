@@ -173,6 +173,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 		onDiagnostic: omittedLayers.onDiagnostic,
 		onBackendAttempt: diagnostics.backend,
 		...buildExportRenderOptions({
+			previewAspectRatioValue: input.previewAspectRatioValue,
 			appearance,
 			timeline,
 			effectiveSpeedRegions,
