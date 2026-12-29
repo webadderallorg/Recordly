@@ -247,6 +247,7 @@ struct CaptureState {
     current_type: Option<&'static str>,
     video_size: Option<(u32, u32)>,
     video_format: Option<cursor_shape::PixelFormat>,
+    video_modifier: Option<u64>,
     ready: bool,
     pts_clock: PtsClock,
     timeline: Arc<Mutex<VideoTimeline>>,
@@ -279,6 +280,7 @@ impl CaptureState {
             current_type: None,
             video_size: None,
             video_format: None,
+            video_modifier: None,
             ready: false,
             pts_clock: PtsClock::default(),
             timeline: Arc::clone(&sync.timeline),
@@ -547,15 +549,18 @@ fn load_capture_theme(config: &CaptureConfig) -> Vec<cursor_shape::ThemeCursor> 
 }
 
 fn connect_stream_to_pod(stream: &pw::stream::Stream, node_id: u32) -> Result<()> {
-    let format_pod_bytes = build_enum_format_pod()?;
-    let pod = spa::pod::Pod::from_bytes(&format_pod_bytes)
+    let shm_bytes = build_enum_format_pod(false)?;
+    let dma_bytes = build_enum_format_pod(true)?;
+    let shm_pod = spa::pod::Pod::from_bytes(&shm_bytes)
         .context("failed to parse the serialized EnumFormat pod")?;
+    let dma_pod = spa::pod::Pod::from_bytes(&dma_bytes)
+        .context("failed to parse the serialized DMA-BUF EnumFormat pod")?;
     stream
         .connect(
             spa::utils::Direction::Input,
             Some(node_id),
             pw::stream::StreamFlags::AUTOCONNECT | pw::stream::StreamFlags::MAP_BUFFERS,
-            &mut [pod],
+            &mut [shm_pod, dma_pod],
         )
         .context("failed to connect the PipeWire stream")
 }
@@ -619,8 +624,10 @@ fn handle_param_changed(
     if format.parse(param).is_ok() {
         let size = Some((format.size().width, format.size().height));
         let pixel_format = cursor_shape::PixelFormat::from_spa(format.format().as_raw());
+        let has_modifier = (format.flags().bits() & pw::spa::sys::SPA_VIDEO_FLAG_MODIFIER) != 0;
+        let modifier = has_modifier.then_some(format.modifier());
         let size_changed = size != state.video_size;
-        let format_changed = pixel_format != state.video_format;
+        let format_changed = pixel_format != state.video_format || modifier != state.video_modifier;
         if size_changed || format_changed {
             if let Ok(mut timeline) = state.timeline.lock() {
                 timeline.last_frame = None;
@@ -630,6 +637,7 @@ fn handle_param_changed(
         }
         state.video_size = size;
         state.video_format = pixel_format;
+        state.video_modifier = modifier;
         if size_changed {
             let rect = normalization_rect(state);
             let snapshot =
@@ -643,22 +651,20 @@ fn handle_param_changed(
         }
         if state.config.verbose {
             eprintln!(
-                "[pw] video format {:#010x} {}x{}",
+                "[pw] video format {:#010x} {}x{} modifier={modifier:?}",
                 format.format().as_raw(),
                 format.size().width,
                 format.size().height
             );
         }
-        if let Err(error) = request_buffer_metadata(stream) {
+        if let Err(error) = request_buffer_metadata(stream, has_modifier) {
             eprintln!("[pw] failed to request buffer metadata: {error:#}");
         }
     }
 }
 
-fn build_enum_format_pod() -> Result<Vec<u8>> {
-    let format = spa::pod::object!(
-        spa::utils::SpaTypes::ObjectParamFormat,
-        spa::param::ParamType::EnumFormat,
+fn build_enum_format_pod(dma_buf: bool) -> Result<Vec<u8>> {
+    let mut properties = vec![
         spa::pod::property!(
             spa::param::format::FormatProperties::MediaType,
             Id,
@@ -681,37 +687,55 @@ fn build_enum_format_pod() -> Result<Vec<u8>> {
             spa::param::video::VideoFormat::RGBx,
             spa::param::video::VideoFormat::RGB,
         ),
-        spa::pod::property!(
-            spa::param::format::FormatProperties::VideoSize,
-            Choice,
-            Range,
-            Rectangle,
-            spa::utils::Rectangle {
-                width: 1920,
-                height: 1080
-            },
-            spa::utils::Rectangle {
-                width: 1,
-                height: 1
-            },
-            spa::utils::Rectangle {
-                width: 16384,
-                height: 16384
-            }
-        ),
-        spa::pod::property!(
-            spa::param::format::FormatProperties::VideoFramerate,
-            Choice,
-            Range,
-            Fraction,
-            spa::utils::Fraction { num: 60, denom: 1 },
-            spa::utils::Fraction { num: 0, denom: 1 },
-            spa::utils::Fraction {
-                num: 1000,
-                denom: 1
-            }
-        ),
-    );
+    ];
+    if dma_buf {
+        properties.push(spa::pod::Property {
+            key: spa::param::format::FormatProperties::VideoModifier.as_raw(),
+            flags: spa::pod::PropertyFlags::empty(),
+            value: spa::pod::Value::Choice(spa::pod::ChoiceValue::Long(spa::utils::Choice(
+                spa::utils::ChoiceFlags::empty(),
+                spa::utils::ChoiceEnum::Enum {
+                    default: 0i64,
+                    alternatives: vec![0i64],
+                },
+            ))),
+        });
+    }
+    properties.push(spa::pod::property!(
+        spa::param::format::FormatProperties::VideoSize,
+        Choice,
+        Range,
+        Rectangle,
+        spa::utils::Rectangle {
+            width: 1920,
+            height: 1080
+        },
+        spa::utils::Rectangle {
+            width: 1,
+            height: 1
+        },
+        spa::utils::Rectangle {
+            width: 16384,
+            height: 16384
+        }
+    ));
+    properties.push(spa::pod::property!(
+        spa::param::format::FormatProperties::VideoFramerate,
+        Choice,
+        Range,
+        Fraction,
+        spa::utils::Fraction { num: 60, denom: 1 },
+        spa::utils::Fraction { num: 0, denom: 1 },
+        spa::utils::Fraction {
+            num: 1000,
+            denom: 1
+        }
+    ));
+    let format = spa::pod::Object {
+        type_: spa::utils::SpaTypes::ObjectParamFormat.as_raw(),
+        id: spa::param::ParamType::EnumFormat.as_raw(),
+        properties,
+    };
     Ok(spa::pod::serialize::PodSerializer::serialize(
         std::io::Cursor::new(Vec::new()),
         &spa::pod::Value::Object(format),
@@ -928,7 +952,24 @@ fn serialize_object(object: spa::pod::Object) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-fn request_buffer_metadata(stream: &pw::stream::Stream) -> Result<()> {
+fn buffers_data_type_value(allow_dmabuf: bool) -> spa::pod::Value {
+    if allow_dmabuf {
+        let mask: i32 = (1 << pw::spa::sys::SPA_DATA_MemPtr)
+            | (1 << pw::spa::sys::SPA_DATA_MemFd)
+            | (1 << pw::spa::sys::SPA_DATA_DmaBuf);
+        spa::pod::Value::Choice(spa::pod::ChoiceValue::Int(spa::utils::Choice(
+            spa::utils::ChoiceFlags::empty(),
+            spa::utils::ChoiceEnum::Flags {
+                default: mask,
+                flags: vec![mask],
+            },
+        )))
+    } else {
+        spa::pod::Value::Int(1 << pw::spa::sys::SPA_DATA_MemPtr)
+    }
+}
+
+fn request_buffer_metadata(stream: &pw::stream::Stream, allow_dmabuf: bool) -> Result<()> {
     let cursor = cursor_meta_size(64, 64);
     let cursor_min = cursor_meta_size(1, 1);
     let cursor_max = cursor_meta_size(1024, 1024);
@@ -969,7 +1010,7 @@ fn request_buffer_metadata(stream: &pw::stream::Stream) -> Result<()> {
             id: spa::param::ParamType::Buffers.as_raw(),
             properties: vec![meta_property(
                 pw::spa::sys::SPA_PARAM_BUFFERS_dataType,
-                spa::pod::Value::Int(1 << pw::spa::sys::SPA_DATA_MemPtr),
+                buffers_data_type_value(allow_dmabuf),
             )],
         },
     ];
@@ -1059,10 +1100,25 @@ fn get_video_frame(
 ) -> Option<crate::video::FrameBuffer> {
     let (width, height) = state.video_size?;
     let format = state.video_format?;
-    let (data, stride) = frame_data(buffer, width, height, format.bytes_per_pixel())?;
-    format
-        .to_i420(width, height, data, stride)
-        .map(VideoHandle::frame_buffer)
+    let bpp = format.bytes_per_pixel();
+    if let Some((data, stride)) = frame_data(buffer, width, height, bpp) {
+        return format
+            .to_i420(width, height, data, stride)
+            .map(VideoHandle::frame_buffer);
+    }
+    if state.video_modifier == Some(0) {
+        return dmabuf_to_i420(
+            buffer,
+            format,
+            FrameLayout {
+                width,
+                height,
+                bytes_per_pixel: bpp,
+            },
+        )
+        .map(VideoHandle::frame_buffer);
+    }
+    None
 }
 
 struct QueuedVideoFrame {
@@ -1170,6 +1226,18 @@ struct FrameLayout {
     bytes_per_pixel: usize,
 }
 
+fn required_frame_bytes(layout: FrameLayout, stride: i32) -> Option<usize> {
+    let row_bytes = usize::try_from(layout.width)
+        .ok()?
+        .checked_mul(layout.bytes_per_pixel)?;
+    let last_row = usize::try_from(layout.height).ok()?.checked_sub(1)?;
+    let row_stride = stride.unsigned_abs() as usize;
+    if row_bytes == 0 || row_stride < row_bytes {
+        return None;
+    }
+    last_row.checked_mul(row_stride)?.checked_add(row_bytes)
+}
+
 fn slice_valid_frame(
     mapped: &[u8],
     raw_offset: u32,
@@ -1182,19 +1250,160 @@ fn slice_valid_frame(
     }
     let offset = usize::try_from(raw_offset).ok()? % mapped.len();
     let valid_len = usize::try_from(chunk_size).ok()?.min(mapped.len() - offset);
-    let row_bytes = usize::try_from(layout.width)
-        .ok()?
-        .checked_mul(layout.bytes_per_pixel)?;
-    let last_row = usize::try_from(layout.height).ok()?.checked_sub(1)?;
-    let row_stride = stride.unsigned_abs() as usize;
-    if row_bytes == 0 || row_stride < row_bytes {
-        return None;
-    }
-    let required = last_row.checked_mul(row_stride)?.checked_add(row_bytes)?;
+    let required = required_frame_bytes(layout, stride)?;
     if valid_len < required {
         return None;
     }
     Some((mapped.get(offset..offset.checked_add(required)?)?, stride))
+}
+
+const DMA_BUF_SYNC_READ: u64 = 1 << 0;
+const DMA_BUF_SYNC_START: u64 = 0 << 2;
+const DMA_BUF_SYNC_END: u64 = 1 << 2;
+const DMA_BUF_IOCTL_SYNC: libc::Ioctl = 0x4008_6200;
+
+#[repr(C)]
+struct DmaBufSync {
+    flags: u64,
+}
+
+fn dma_buf_sync(fd: libc::c_int, flags: u64) -> bool {
+    let mut sync = DmaBufSync { flags };
+    let mut eagain_attempts = 0;
+    loop {
+        let rc = unsafe { libc::ioctl(fd, DMA_BUF_IOCTL_SYNC, &raw mut sync) };
+        if rc == 0 {
+            return true;
+        }
+        match std::io::Error::last_os_error().raw_os_error() {
+            Some(libc::EINTR) => {}
+            Some(libc::EAGAIN) if eagain_attempts < 8 => {
+                eagain_attempts += 1;
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            _ => return false,
+        }
+    }
+}
+
+struct MappedDmaBuf {
+    ptr: *mut libc::c_void,
+    len: usize,
+    fd: libc::c_int,
+    synced: bool,
+}
+
+impl MappedDmaBuf {
+    fn map(fd: libc::c_int, len: usize) -> Option<Self> {
+        if fd < 0 || len == 0 {
+            return None;
+        }
+        let ptr = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                len,
+                libc::PROT_READ,
+                libc::MAP_SHARED,
+                fd,
+                0,
+            )
+        };
+        if ptr == libc::MAP_FAILED {
+            return None;
+        }
+        let synced = dma_buf_sync(fd, DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+        if !synced {
+            unsafe {
+                libc::munmap(ptr, len);
+            }
+            return None;
+        }
+        Some(Self {
+            ptr,
+            len,
+            fd,
+            synced,
+        })
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        unsafe { std::slice::from_raw_parts(self.ptr.cast::<u8>(), self.len) }
+    }
+}
+
+impl Drop for MappedDmaBuf {
+    fn drop(&mut self) {
+        if self.synced {
+            let _ = dma_buf_sync(self.fd, DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+        }
+        unsafe {
+            let _ = libc::munmap(self.ptr, self.len);
+        }
+    }
+}
+
+fn dmabuf_slice_bounds(
+    map_len: usize,
+    mapoffset: u32,
+    chunk_offset: u32,
+    chunk_flags: i32,
+    stride: i32,
+    layout: FrameLayout,
+) -> Option<(usize, usize)> {
+    let corrupted = i32::try_from(pw::spa::sys::SPA_CHUNK_FLAG_CORRUPTED).unwrap_or(1);
+    if (chunk_flags & corrupted) != 0 {
+        return None;
+    }
+    let offset = usize::try_from(mapoffset)
+        .ok()?
+        .checked_add(usize::try_from(chunk_offset).ok()?)?;
+    let required = required_frame_bytes(layout, stride)?;
+    let end = offset.checked_add(required)?;
+    if end > map_len {
+        return None;
+    }
+    Some((offset, end))
+}
+
+fn dmabuf_fd_len(fd: libc::c_int, maxsize: u32) -> Option<usize> {
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    let fd_len = if unsafe { libc::fstat(fd, &raw mut stat) } == 0 && stat.st_size > 0 {
+        usize::try_from(stat.st_size).ok()?
+    } else {
+        0
+    };
+    let raw_len = usize::try_from(maxsize).ok()?;
+    let map_len = if fd_len > 0 { fd_len } else { raw_len };
+    (map_len > 0).then_some(map_len)
+}
+
+fn dmabuf_to_i420(
+    buffer: &mut pw::buffer::Buffer<'_>,
+    format: cursor_shape::PixelFormat,
+    layout: FrameLayout,
+) -> Option<Vec<u8>> {
+    let data = buffer.datas_mut().first_mut()?;
+    if data.type_() != spa::buffer::DataType::DmaBuf {
+        return None;
+    }
+    let raw = *data.as_raw();
+    let chunk = *data.chunk().as_raw();
+    let fd = data.fd();
+    if fd < 0 {
+        return None;
+    }
+    let map_len = dmabuf_fd_len(fd, raw.maxsize)?;
+    let (start, end) = dmabuf_slice_bounds(
+        map_len,
+        raw.mapoffset,
+        chunk.offset,
+        chunk.flags,
+        chunk.stride,
+        layout,
+    )?;
+    let mapped = MappedDmaBuf::map(fd, map_len)?;
+    let slice = mapped.as_slice().get(start..end)?;
+    format.to_i420(layout.width, layout.height, slice, chunk.stride)
 }
 
 fn frame_data<'a>(
@@ -1822,5 +2031,53 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn dmabuf_bounds_accept_zero_chunk_size_and_reject_corrupted_or_short_map() {
+        let layout = FrameLayout {
+            width: 4,
+            height: 2,
+            bytes_per_pixel: 4,
+        };
+        assert_eq!(dmabuf_slice_bounds(64, 0, 0, 0, 16, layout), Some((0, 32)));
+        assert_eq!(dmabuf_slice_bounds(64, 8, 8, 0, 16, layout), Some((16, 48)));
+        assert!(dmabuf_slice_bounds(64, 0, 0, 1, 16, layout).is_none());
+        assert!(dmabuf_slice_bounds(31, 0, 0, 0, 16, layout).is_none());
+    }
+
+    #[test]
+    fn dmabuf_fd_len_caps_map_at_fd_size() {
+        let fd = unsafe { libc::memfd_create(c"dmabuf-cap".as_ptr(), libc::MFD_CLOEXEC) };
+        assert!(fd >= 0);
+        assert_eq!(unsafe { libc::ftruncate(fd, 4096) }, 0);
+        assert_eq!(dmabuf_fd_len(fd, 8192), Some(4096));
+        assert_eq!(dmabuf_fd_len(fd, 1024), Some(4096));
+        assert_eq!(dmabuf_fd_len(-1, 8192), Some(8192));
+        unsafe { libc::close(fd) };
+    }
+
+    #[test]
+    fn builds_shm_and_linear_dmabuf_format_and_buffers_pods() {
+        let shm = build_enum_format_pod(false).unwrap();
+        let dma = build_enum_format_pod(true).unwrap();
+        assert!(spa::pod::Pod::from_bytes(&shm).is_some());
+        assert!(spa::pod::Pod::from_bytes(&dma).is_some());
+        assert!(dma.len() > shm.len());
+
+        assert!(matches!(
+            buffers_data_type_value(false),
+            spa::pod::Value::Int(mask) if mask == (1 << pw::spa::sys::SPA_DATA_MemPtr)
+        ));
+        let expected_mask: i32 = (1 << pw::spa::sys::SPA_DATA_MemPtr)
+            | (1 << pw::spa::sys::SPA_DATA_MemFd)
+            | (1 << pw::spa::sys::SPA_DATA_DmaBuf);
+        assert!(matches!(
+            buffers_data_type_value(true),
+            spa::pod::Value::Choice(spa::pod::ChoiceValue::Int(spa::utils::Choice(
+                _,
+                spa::utils::ChoiceEnum::Flags { default, ref flags }
+            ))) if default == expected_mask && flags.as_slice() == [expected_mask]
+        ));
     }
 }

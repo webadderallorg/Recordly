@@ -1,3 +1,4 @@
+import { hasSourceFootage, retainedTail, withSourceEnd } from "./clipSpanChange";
 import { type ClipRegion, getClipSourceEndMs } from "./types";
 
 export interface ClipSplitPlan {
@@ -31,18 +32,14 @@ export function planClipSplit(params: {
 		return null;
 	}
 
-	const left: ClipRegion = {
-		...target,
-		id: createId(),
-		endMs: splitAtMs,
+	const head = { ...target, endMs: splitAtMs };
+	if (!hasSourceFootage(head)) return null;
+	const splitSourceMs = getClipSourceEndMs(head);
+	const tail = retainedTail(target, splitAtMs, splitSourceMs);
+	if (!tail) return null;
+	return {
+		targetId: target.id,
+		left: { ...withSourceEnd(head, splitSourceMs), id: createId() },
+		right: { ...tail, id: createId() },
 	};
-	const right: ClipRegion = {
-		...target,
-		id: createId(),
-		startMs: splitAtMs,
-		endMs: target.endMs,
-		sourceStartMs: getClipSourceEndMs(left),
-	};
-
-	return { targetId: target.id, left, right };
 }

@@ -1,31 +1,37 @@
 import { FrameRenderer } from "@/lib/exporter/frameRenderer";
-import {
-	captureProjectThumbnailCanvas,
-	getProjectThumbnailRenderSize,
-} from "@/lib/projectThumbnailCanvas";
+import { PROJECT_THUMBNAIL_FRAME } from "@/lib/projectThumbnail";
+import { captureProjectThumbnailCanvas } from "@/lib/projectThumbnailCanvas";
 import type { ProjectPreviewData } from "@/types/projectPreview";
-import { getAspectRatioValue } from "@/utils/aspectRatioUtils";
+
 import { normalizeProjectEditor } from "../projectPersistence";
-import { type CursorTelemetryPoint, findClipAtTimelineTime, getClipSourceStartMs } from "../types";
-import { getEffectiveNativeAspectRatio } from "../videoPlayback/playbackTypes";
+import { type CursorTelemetryPoint, getClipSourceStartMs, sortClipRegions } from "../types";
+
 import type { GeneratedProjectThumbnail } from "./projectThumbnailCache";
 
 export async function generateProjectThumbnail(
 	sourceUrl: string,
 	metadata: ProjectPreviewData | null,
+	signal?: AbortSignal,
 ): Promise<GeneratedProjectThumbnail> {
+	signal?.throwIfAborted();
 	const editor = metadata ? normalizeProjectEditor(metadata.project.editor) : null;
-	const clip = editor ? findClipAtTimelineTime(0, editor.clipRegions) : null;
+	const clip = editor ? sortClipRegions(editor.clipRegions)[0] : null;
 	const sourceSeconds = clip ? getClipSourceStartMs(clip) / 1000 : 0;
-	const hasOpeningGap = Boolean(editor?.clipRegions.length && !clip);
+
 	const video = document.createElement("video");
 	let renderer: FrameRenderer | null = null;
 	let frame: VideoFrame | null = null;
 	let expired = false;
 	const checkDeadline = () => {
+		signal?.throwIfAborted();
 		if (expired) throw new Error("Thumbnail render timed out");
 	};
+	// Both the hard deadline and the render's finally path own cleanup; a
+	// late completion must not release the same GPU resources twice.
+	let released = false;
 	const cleanup = () => {
+		if (released) return;
+		released = true;
 		frame?.close();
 		frame = null;
 		renderer?.destroy();
@@ -48,6 +54,7 @@ export async function generateProjectThumbnail(
 			await new Promise<void>((resolve, reject) => {
 				const finish = (error?: Error) => {
 					clearTimeout(decodeTimeout);
+					signal?.removeEventListener("abort", cancel);
 					video.onloadeddata = video.onseeked = video.onerror = null;
 					error ? reject(error) : resolve();
 				};
@@ -55,9 +62,13 @@ export async function generateProjectThumbnail(
 					() => finish(new Error("Thumbnail decode timed out")),
 					15000,
 				);
+				// Interrupt decoding immediately. Once the compositor is in use,
+				// check cancellation between stages, keeping the hard deadline.
+				const cancel = () => finish(signal?.reason);
+				signal?.addEventListener("abort", cancel, { once: true });
 				video.onerror = () => finish(new Error("Thumbnail source unavailable"));
 				video.onloadeddata = () => {
-					if (sourceSeconds > 0 && !hasOpeningGap) {
+					if (sourceSeconds > 0) {
 						video.onseeked = () => finish();
 						video.currentTime = sourceSeconds;
 					} else finish();
@@ -80,15 +91,7 @@ export async function generateProjectThumbnail(
 					// Missing sidecars must not prevent the rest of the preview from rendering.
 				}
 				checkDeadline();
-				const renderSize = getProjectThumbnailRenderSize(
-					getAspectRatioValue(
-						editor.aspectRatio,
-						getEffectiveNativeAspectRatio(
-							{ width: video.videoWidth, height: video.videoHeight },
-							editor.cropRegion,
-						),
-					),
-				);
+				const renderSize = PROJECT_THUMBNAIL_FRAME;
 				renderer = new FrameRenderer({
 					...editor,
 					cursorTelemetry,
@@ -100,16 +103,22 @@ export async function generateProjectThumbnail(
 					showShadow: editor.shadowIntensity > 0,
 					webcamUrl: metadata?.webcamUrl,
 				});
-				await renderer.initialize();
+				try {
+					await renderer.initialize();
+				} finally {
+					// Pixi can attach a new app after deadline cleanup ran while
+					// initialize was awaiting it. Dispose that late allocation too.
+					if (released) renderer.destroy();
+				}
 				checkDeadline();
-				if (!hasOpeningGap)
-					frame = new VideoFrame(video, { timestamp: sourceSeconds * 1_000_000 });
+
+				frame = new VideoFrame(video, { timestamp: sourceSeconds * 1_000_000 });
 				await renderer.renderFrame(
 					frame,
 					sourceSeconds * 1_000_000,
 					sourceSeconds * 1_000_000,
 					undefined,
-					0,
+					(clip?.startMs ?? 0) * 1000,
 				);
 				checkDeadline();
 				return {
@@ -122,7 +131,12 @@ export async function generateProjectThumbnail(
 				};
 			}
 			return {
-				url: captureProjectThumbnailCanvas(video, video.videoWidth, video.videoHeight),
+				url: captureProjectThumbnailCanvas(
+					video,
+					video.videoWidth,
+					video.videoHeight,
+					true,
+				),
 				duration,
 			};
 		} finally {

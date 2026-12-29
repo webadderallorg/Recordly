@@ -61,7 +61,7 @@
 	background: var(--surface);
 	color: var(--foreground);
 	box-shadow: 0 2px 5px rgb(0 0 0 / 13%);
-	transition: opacity 140ms ease-out;
+	transition: opacity var(--ui-feedback);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -143,7 +143,7 @@
 
 .editor-export-card [data-error-report] > button {
 	text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
-	transition: color 140ms ease-out;
+	transition: color var(--ui-feedback);
 }
 
 .editor-export-card [data-error-report] > button:not([aria-disabled="true"]):hover {

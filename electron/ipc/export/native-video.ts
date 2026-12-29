@@ -42,10 +42,14 @@ export {
 	parseWindowsGpuExportProgressLine,
 } from "./nativeVideo/progress";
 export {
+	cancelNativeStaticLayoutSession,
 	cancelNativeVideoExportSession,
 	cleanupNativeVideoExportSessions,
 	nativeStaticLayoutExportSessions,
 	nativeVideoExportSessions,
+	registerNativeVideoExportSession,
+	releaseNativeVideoExportSession,
+	watchExportOwner,
 } from "./nativeVideo/sessions";
 export {
 	buildNativeStaticLayoutSourceProxyArgs,

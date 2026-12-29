@@ -34,6 +34,10 @@ export function normalizeProjectWebcam(editor: Partial<ProjectEditorState>): Web
 	return {
 		previewFrame: webcam.previewFrame === "standard" ? "standard" : "soft-blur",
 		shape: shape ?? (editor.webcam ? "squircle" : DEFAULT_WEBCAM_OVERLAY.shape),
+		hideAfterMs:
+			isFiniteNumber(webcam.hideAfterMs) && webcam.hideAfterMs > 0
+				? webcam.hideAfterMs
+				: undefined,
 		visibleRanges: Array.isArray(webcam.visibleRanges)
 			? webcam.visibleRanges
 					.filter(

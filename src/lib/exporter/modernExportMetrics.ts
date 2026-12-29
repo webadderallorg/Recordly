@@ -3,9 +3,9 @@ import type { normalizeLightningRuntimePlatform } from "./backendPolicy";
 import type { ExportRuntimeDiagnostics, ModernExportSession } from "./modernExportSession";
 import type {
 	ExportBackendAttempt,
-	ExportFallback,
 	ExportDiagnosticSnapshot,
 	ExportEncodeBackend,
+	ExportFallback,
 	ExportFinalizationStageMetrics,
 	ExportMetrics,
 	ExportRenderBackend,

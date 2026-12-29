@@ -14,6 +14,9 @@
 		"cycleBackward": "Parcourir les annotations vers l’arrière",
 		"deleteSelectedAlt": "Supprimer la sélection (alt)",
 		"panTimeline": "Déplacer la timeline",
-		"zoomTimeline": "Zoomer la timeline"
+		"zoomTimeline": "Zoomer la timeline",
+		"openExportMenu": "Ouvrir le menu d’exportation",
+		"trimStart": "Rogner le début jusqu’à la tête de lecture",
+		"trimEnd": "Rogner la fin jusqu’à la tête de lecture"
 	}
 }

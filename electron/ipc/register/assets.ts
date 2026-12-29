@@ -9,9 +9,11 @@ import { isTrustedRenderer } from "../../trustedRenderer";
 import { getAssetRootPath, isAllowedLocalReadPath } from "../project/manager";
 import { normalizePath } from "../utils";
 import { registerDesktopWallpaperHandler } from "./desktopWallpaper";
+import { registerUnsplashWallpaperHandlers } from "./unsplashWallpaper";
 
 export function registerAssetHandlers() {
 	registerDesktopWallpaperHandler();
+	registerUnsplashWallpaperHandlers();
 	async function resolveReadableLocalFilePath(filePath: string) {
 		if (!isAllowedLocalReadPath(filePath))
 			throw new Error("File is outside Recordly's approved locations");

@@ -21,7 +21,7 @@ export function PlusFeatureDetails({
 }) {
 	const t = useScopedT("billing");
 	const { locale } = useI18n();
-	const { catalog } = useBilling();
+	const { catalog, officialRelease } = useBilling();
 	const gb = (bytes: number) =>
 		new Intl.NumberFormat(locale, {
 			style: "unit",
@@ -31,7 +31,7 @@ export function PlusFeatureDetails({
 		}).format(bytes / 1_000_000_000);
 	const limits = catalog?.limits;
 	const plusFeatures = [
-		t("featureCommercial", "Commercial use"),
+		...(officialRelease ? [t("featureCommercial", "Commercial use")] : []),
 		t("featureShare", "Share videos in high-definition 1080p"),
 		t("featureStorage", "Unlimited cloud storage and bandwidth"),
 		limits
@@ -46,12 +46,12 @@ export function PlusFeatureDetails({
 					}),
 				]
 			: []),
-		t("featureLinks", "Shared links stay live while Plus is active"),
-		t("featureExisting", "Keep existing cloud recordings while Plus is active"),
+		t("featureLinks", "Shared links stay live while Cloud is active"),
+		t("featureExisting", "Keep existing cloud recordings while Cloud is active"),
 		t("featureFuture", "More features to come..."),
 	];
 	const featureIcons = [
-		Briefcase,
+		...(officialRelease ? [Briefcase] : []),
 		Monitor,
 		InfinityIcon,
 		CloudArrowUp,
@@ -63,7 +63,7 @@ export function PlusFeatureDetails({
 	return (
 		<section
 			className="plus-feature-details"
-			aria-label={t("benefitsPricing", "Plus benefits and pricing")}
+			aria-label={t("benefitsPricing", "Cloud benefits and pricing")}
 		>
 			<div className="plus-plan-badges">
 				<PlusBadge size="lg" />
@@ -71,7 +71,7 @@ export function PlusFeatureDetails({
 			{pricing && <div className="plus-plan-pricing">{pricing}</div>}
 			{action && <div className="plus-plan-action">{action}</div>}
 			<div className="plus-feature-group">
-				<ul aria-label={t("yourBenefits", "Your Plus benefits")}>
+				<ul aria-label={t("yourBenefits", "Your Cloud benefits")}>
 					{plusFeatures.map((feature, index) => {
 						const Icon = featureIcons[index];
 						return (

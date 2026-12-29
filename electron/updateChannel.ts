@@ -11,10 +11,12 @@ export interface UpdateChannelConfiguration {
 
 export function getUpdateChannelConfiguration(
 	experimentalUpdatesEnabled: boolean,
+	official = false,
 ): UpdateChannelConfiguration {
+	const allowPrerelease = !official && experimentalUpdatesEnabled;
 	return {
-		channel: experimentalUpdatesEnabled ? EXPERIMENTAL_UPDATE_CHANNEL : STABLE_UPDATE_CHANNEL,
-		allowPrerelease: experimentalUpdatesEnabled,
+		channel: allowPrerelease ? EXPERIMENTAL_UPDATE_CHANNEL : STABLE_UPDATE_CHANNEL,
+		allowPrerelease,
 		allowDowngrade: false,
 	};
 }

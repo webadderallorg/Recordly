@@ -25,6 +25,10 @@ enum StdinCommand {
 
 fn main() {
     let cli = Cli::parse();
+    if cli.pointer_devices {
+        println!("{}", clicks::pointer_devices());
+        return;
+    }
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()

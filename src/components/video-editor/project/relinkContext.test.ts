@@ -136,11 +136,9 @@ it.each([
 	render({ ...project, videoPath: url(23456) });
 	pending.resolve(result);
 	expect(await request).toBe(true);
-	expect(actions.applyLoadedProject).toHaveBeenCalledWith(
-		result.project,
-		target,
-		expect.any(Function),
-	);
+	expect(actions.applyLoadedProject).toHaveBeenCalledWith(result.project, target, {
+		isCurrent: expect.any(Function),
+	});
 	expect(project.setError).toHaveBeenCalledWith(null);
 });
 
@@ -246,11 +244,9 @@ it("does not invalidate an active relink for a discarded render of another proje
 	);
 	pending.resolve(result);
 	expect(await request).toBe(true);
-	expect(actions.applyLoadedProject).toHaveBeenCalledWith(
-		result.project,
-		target,
-		expect.any(Function),
-	);
+	expect(actions.applyLoadedProject).toHaveBeenCalledWith(result.project, target, {
+		isCurrent: expect.any(Function),
+	});
 });
 
 it.each([
@@ -286,7 +282,7 @@ it.each([
 		expect(applyCommitted).toHaveBeenCalledWith(
 			result.project,
 			target,
-			...(missing ? [expect.any(Function)] : []),
+			...(missing ? [{ isCurrent: expect.any(Function) }] : [{ refreshLibrary: false }]),
 		),
 	);
 	expect(saveDiscarded).not.toHaveBeenCalled();

@@ -16,14 +16,14 @@
 		"action": "Manage subscription",
 		"actionUrl": "{{ .ActionURL }}",
 		"footer": "You received this email because you subscribed to Recordly.",
-		"preheader": "You're in! Your Plus benefits are ready to use."
+		"preheader": "You're in! Your Cloud benefits are ready to use."
 	},
 	{
 		"id": "checkout-incomplete",
 		"file": "checkout-incomplete.html",
 		"label": "Checkout not finished",
 		"category": "Subscriptions",
-		"subject": "Your Recordly Plus checkout is still waiting",
+		"subject": "Your Recordly Cloud checkout is still waiting",
 		"heading": "Almost there with",
 		"message": "Looks like your checkout didn't quite finish, so you haven't been charged. If something went wrong with the payment, you can pick up where you left off.",
 		"facts": [
@@ -33,8 +33,8 @@
 		"action": "Finish checkout",
 		"highContrastAction": true,
 		"actionUrl": "{{ .ActionURL }}",
-		"detail": "Plus includes a commercial license, unlimited share links, cloud storage and FHD playback. Cancel anytime from Manage subscription.",
-		"footer": "You received this email because you started a Recordly Plus checkout. Reply if you hit a problem paying.",
+		"detail": "Cloud includes a commercial license, unlimited share links, cloud storage and FHD playback. Cancel anytime from Manage subscription.",
+		"footer": "You received this email because you started a Recordly Cloud checkout. Reply if you hit a problem paying.",
 		"preheader": "You haven't been charged. Pick up where you left off."
 	},
 	{
@@ -78,7 +78,7 @@
 		"file": "subscription-intro-ending.html",
 		"label": "Intro price ending",
 		"category": "Subscriptions",
-		"subject": "Your Recordly Plus price changes on {{ .RenewalDate }}",
+		"subject": "Your Recordly Cloud price changes on {{ .RenewalDate }}",
 		"heading": "Your first month with",
 		"message": "Thanks for joining early! Your early bird first month ends soon. From your next renewal, {{ .PlanName }} is {{ .Amount }} per {{ .Interval }}. Nothing to do if you'd like to keep going.",
 		"facts": [
@@ -100,7 +100,7 @@
 		"category": "Subscriptions",
 		"subject": "Your Recordly subscription will end on {{ .EndDate }}",
 		"heading": "Subscription ending with",
-		"message": "We're sorry to see you go. Your {{ .PlanName }} subscription won't renew, and you can enjoy your Plus benefits until the date below.",
+		"message": "We're sorry to see you go. Your {{ .PlanName }} subscription won't renew, and you can enjoy your Cloud benefits until the date below.",
 		"facts": [["Plan", "{{ .PlanName }}"], ["Access until", "{{ .EndDate }}"]],
 		"detail": "For recording retention after your subscription ends, review the Terms of service at https://videos.recordly.dev/terms. Keep local copies of recordings you want to retain.",
 		"action": "Manage subscription",

@@ -1,6 +1,7 @@
 {
 	"entireScreen": "Gesamter Bildschirm",
 	"area": "Bereich",
+	"dragArea": "Ziehen, um einen Bereich auszuwählen",
 	"selectArea": "Bereich auswählen",
 	"chooseAnotherSource": "Andere Quelle wählen",
 	"microphoneLevel": "Mikrofonpegel",

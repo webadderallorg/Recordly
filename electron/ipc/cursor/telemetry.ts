@@ -6,6 +6,10 @@ import {
 	CURSOR_TELEMETRY_VERSION,
 	MAX_CURSOR_SAMPLES,
 } from "../constants";
+import {
+	isLikelyLinuxWaylandSession,
+	LINUX_PORTAL_SCREEN_SOURCE_ID,
+} from "../register/sourceMapping";
 import { getSourceArea } from "../sourceArea";
 import { parseJsonWithByteOrderMark } from "../utils";
 import {
@@ -18,6 +22,7 @@ import {
 	isCursorCaptureActive,
 	linuxCursorScreenPoint,
 	pendingCursorSamples,
+	portalDisplayId,
 	selectedSource,
 	selectedWindowBounds,
 	setActiveCursorSamples,
@@ -148,7 +153,9 @@ export function clearActiveCursorTelemetry() {
 	activeRecordingDrawings = [];
 }
 
+let lastResumeMs = 0;
 export function resetCursorCaptureClock() {
+	lastResumeMs = 0;
 	setCursorCaptureAccumulatedPausedMs(0);
 	setCursorCapturePauseStartedAtMs(null);
 }
@@ -204,6 +211,7 @@ export function resumeCursorCapture(resumedAtMs: number) {
 		return;
 	}
 
+	lastResumeMs = resumedAtMs;
 	const pauseDurationMs = Math.max(0, resumedAtMs - cursorCapturePauseStartedAtMs);
 	setCursorCaptureAccumulatedPausedMs(cursorCaptureAccumulatedPausedMs + pauseDurationMs);
 	setCursorCapturePauseStartedAtMs(null);
@@ -229,9 +237,77 @@ export function getCursorCaptureElapsedMs(nowMs = Date.now()) {
 	);
 }
 
+function getFreshLinuxCursor(nowMs = Date.now()) {
+	const cached = process.platform === "linux" ? linuxCursorScreenPoint : null;
+	return cached && nowMs - cached.updatedAt <= 1000 ? cached : null;
+}
+
+/**
+ * The cursor in DIP. Electron cannot read the global pointer on Wayland, so
+ * there the interaction capture's position is the only one that moves.
+ */
+export function getCursorScreenPoint() {
+	const cached = getFreshLinuxCursor();
+	return cached?.space === "dip"
+		? { x: cached.x, y: cached.y }
+		: getScreen().getCursorScreenPoint();
+}
+
+// Newly opened evdev descriptors use CLOCK_REALTIME. Compare the
+// occurrence time, since a queued read may complete after resume.
+export function isCurrentWaylandEvent(eventMs: number) {
+	return !isCursorCapturePaused() && eventMs >= Math.max(cursorCaptureStartTimeMs, lastResumeMs);
+}
+
+function capturedDisplay() {
+	const portal = selectedSource?.id === LINUX_PORTAL_SCREEN_SOURCE_ID;
+
+	const id = portal ? portalDisplayId : selectedSource?.display_id;
+	if (!id) return null;
+	const displays = getScreen().getAllDisplays();
+	return displays.find((d) => d.id === Number(id)) ?? null;
+}
+
+export function isWaylandPressInCapture() {
+	const cursor = getFreshLinuxCursor();
+	if (cursor?.space !== "dip" || cursor.updatedAt < lastResumeMs) return false;
+	if (!selectedSource?.id?.startsWith("screen:")) return true;
+	const display = capturedDisplay();
+	if (!display) return false;
+	const { x, y, width, height } = display.bounds;
+	return cursor.x >= x && cursor.y >= y && cursor.x < x + width && cursor.y < y + height;
+}
+
+export function releaseWaylandButton(button: 1 | 2 | 3, eventMs: number) {
+	const timeMs = getCursorCaptureElapsedMs(eventMs);
+	const point = getFreshLinuxCursor()?.space === "dip" ? getNormalizedCursorPoint() : null;
+	if (point) {
+		pushCursorSample(point.cx, point.cy, timeMs, "mouseup", undefined, button);
+		return;
+	}
+	// An IPC failure is not movement to the origin. End the hold at the
+	// recorded press location if no valid endpoint is available.
+	for (let i = activeCursorSamples.length - 1; i >= 0; i--) {
+		const press = activeCursorSamples[i];
+		if (press.mouseButton !== button || press.timeMs > timeMs) continue;
+		if (press.interactionType !== "mouseup")
+			pushCursorSample(press.cx, press.cy, timeMs, "mouseup", undefined, button);
+		break;
+	}
+}
+
+function usingHyprlandPointer() {
+	return (
+		process.platform === "linux" &&
+		Boolean(process.env.HYPRLAND_INSTANCE_SIGNATURE) &&
+		isLikelyLinuxWaylandSession(process.env)
+	);
+}
+
 export function getNormalizedCursorPoint(screenPoint?: { x: number; y: number }) {
+	if (!screenPoint && usingHyprlandPointer() && !isWaylandPressInCapture()) return null;
 	const screen = getScreen();
-	const screenCursor = screenPoint ?? screen.getCursorScreenPoint();
+	const screenCursor = screenPoint ?? getCursorScreenPoint();
 	const isWindowSource = selectedSource?.id?.startsWith("window:") === true;
 	if (isWindowSource && process.platform === "win32" && windowsNativeCaptureActive) {
 		const captureSize = windowsWindowCaptureSize;
@@ -254,10 +330,10 @@ export function getNormalizedCursorPoint(screenPoint?: { x: number; y: number })
 	if (windowBounds) {
 		const primarySf =
 			process.platform !== "darwin" ? screen.getPrimaryDisplay().scaleFactor || 1 : 1;
-		const linuxCursorCache = process.platform === "linux" ? linuxCursorScreenPoint : null;
+		const linuxCursor = getFreshLinuxCursor();
 		const cursor =
-			!screenPoint && linuxCursorCache && Date.now() - linuxCursorCache.updatedAt <= 1000
-				? { x: linuxCursorCache.x / primarySf, y: linuxCursorCache.y / primarySf }
+			!screenPoint && linuxCursor?.space === "x11-root"
+				? { x: linuxCursor.x / primarySf, y: linuxCursor.y / primarySf }
 				: screenCursor;
 		const sf =
 			process.platform === "win32" || process.platform === "darwin"
@@ -275,12 +351,16 @@ export function getNormalizedCursorPoint(screenPoint?: { x: number; y: number })
 		};
 	}
 
-	const sourceDisplayId = Number(selectedSource?.display_id);
-	const sourceDisplay = Number.isFinite(sourceDisplayId)
-		? (getScreen()
-				.getAllDisplays()
-				.find((display) => display.id === sourceDisplayId) ?? null)
-		: null;
+	const sourceDisplay = capturedDisplay();
+	// A portal selection can be opaque. Never jump between monitors based
+	// on pointer position when we cannot identify the recorded monitor.
+	if (
+		!sourceDisplay &&
+		selectedSource?.id === LINUX_PORTAL_SCREEN_SOURCE_ID &&
+		process.platform === "linux" &&
+		process.env.HYPRLAND_INSTANCE_SIGNATURE
+	)
+		return null;
 	const display = sourceDisplay ?? screen.getDisplayNearestPoint(screenCursor);
 	const bounds = display.bounds;
 	const width = Math.max(1, bounds.width);
@@ -326,7 +406,10 @@ export function pushCursorSample(
 	cursorType?: CursorVisualType,
 	mouseButton?: 1 | 2 | 3,
 ) {
-	activeCursorSamples.push({
+	// evdev batches can arrive after a newer cursor sample.
+	let index = activeCursorSamples.length;
+	while (index > 0 && activeCursorSamples[index - 1].timeMs > timeMs) index--;
+	activeCursorSamples.splice(index, 0, {
 		timeMs: Math.max(0, timeMs),
 		cx,
 		cy,
@@ -348,7 +431,9 @@ export function sampleCursorPoint() {
 
 export function captureRecordingZoomMarker(nowMs = Date.now()) {
 	if (!isCursorCaptureActive || isCursorCapturePaused()) return false;
-	const point = getNormalizedCursorPoint();
+	// Manual markers are intentional, even without a usable pointer.
+	const point =
+		getNormalizedCursorPoint() ?? (usingHyprlandPointer() ? { cx: 0.5, cy: 0.5 } : null);
 	if (!point) return false;
 	activeRecordingZoomMarkers.push({
 		...point,
@@ -358,6 +443,15 @@ export function captureRecordingZoomMarker(nowMs = Date.now()) {
 	return true;
 }
 
+export function snapshotBrowserCursor() {
+	releaseHeldCursorButtons(getCursorCaptureElapsedMs());
+	const samples = [...activeCursorSamples, ...activeRecordingZoomMarkers];
+	// Browser streams seal independently, so late writes must use their own drawing snapshot.
+	return activeRecordingDrawings.length
+		? Object.assign(samples, { drawings: [...activeRecordingDrawings] })
+		: samples;
+}
+
 /** Replace the live drawing overlay strokes kept with the take that is being recorded. */
 export function setRecordingDrawings(strokes: DrawingStroke[]) {
 	if (!isCursorCaptureActive) return;
@@ -365,17 +459,26 @@ export function setRecordingDrawings(strokes: DrawingStroke[]) {
 }
 
 export async function persistPendingCursorTelemetry(videoPath: string) {
+	const snapshot = pendingCursorSamples;
+	const drawings = pendingRecordingDrawings;
+	await persistCursorSnapshot(videoPath, snapshot, drawings);
+	if (drawings === pendingRecordingDrawings) clearPendingRecordingDrawings();
+	if (snapshot === pendingCursorSamples) setPendingCursorSamples([]);
+}
+export async function persistCursorSnapshot(
+	videoPath: string,
+	samples: readonly CursorTelemetryPoint[] & { drawings?: DrawingStroke[] },
+	drawings = samples.drawings ?? [],
+) {
 	const telemetryPath = getTelemetryPathForVideo(videoPath);
-	if (pendingCursorSamples.length > 0 || pendingRecordingDrawings.length > 0) {
+	if (samples.length > 0 || drawings.length > 0) {
 		await fs.writeFile(
 			telemetryPath,
 			JSON.stringify(
 				{
 					version: CURSOR_TELEMETRY_VERSION,
-					samples: [...pendingCursorSamples].sort((a, b) => a.timeMs - b.timeMs),
-					...(pendingRecordingDrawings.length > 0
-						? { drawings: pendingRecordingDrawings }
-						: {}),
+					samples: [...samples].sort((a, b) => a.timeMs - b.timeMs),
+					...(drawings.length ? { drawings } : {}),
 				},
 				null,
 				2,
@@ -383,8 +486,6 @@ export async function persistPendingCursorTelemetry(videoPath: string) {
 			"utf-8",
 		);
 	}
-	setPendingCursorSamples([]);
-	pendingRecordingDrawings = [];
 }
 
 export function snapshotCursorTelemetryForPersistence() {

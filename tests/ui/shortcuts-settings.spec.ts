@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { resumeEditorFromHome } from "./account-navigation";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 test("Shortcuts has its own settings section with inline editing, save and reset", async ({
@@ -7,7 +8,6 @@ test("Shortcuts has its own settings section with inline editing, save and reset
 	test.setTimeout(120000);
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
-		window.electronAPI.getCurrentVideoPath = async () => ({ success: false, path: null });
 		window.electronAPI.getShortcuts = async () => null;
 		window.electronAPI.saveShortcuts = async (value) => {
 			document.documentElement.dataset.savedShortcuts = JSON.stringify(value);
@@ -15,6 +15,7 @@ test("Shortcuts has its own settings section with inline editing, save and reset
 		};
 	});
 	await page.goto("/?windowType=editor");
+	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const dashboard = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 	await expect(dashboard).toBeVisible({ timeout: 60000 });
 	await dashboard.getByRole("button", { name: "Recordly account", exact: true }).click();
@@ -82,8 +83,7 @@ test("Shortcuts has its own settings section with inline editing, save and reset
 			.toBeLessThanOrEqual(0);
 	}
 	await page.setViewportSize({ width: 1440, height: 1000 });
-	await page.keyboard.press("Escape");
-	await expect(dashboard).not.toBeVisible();
+	await resumeEditorFromHome(page);
 	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 	await settings.getByRole("tab", { name: "Shortcuts", exact: true }).click();

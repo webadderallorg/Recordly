@@ -1,5 +1,5 @@
 import { Application, Container } from "pixi.js";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createVideoBlurFilters } from "@/lib/exporter/videoBlurFilters";
 import { beginAppOperation } from "@/lib/feedback/diagnostics";
 import { destroyPixiApplication } from "@/lib/pixiApplicationLifecycle";
@@ -19,24 +19,9 @@ export type usePlaybackRendererInput = Pick<
 	| "syncPreviewMotionBlurQuality"
 	| "videoContainerRef"
 	| "cursorContainerRef"
-	| "requestPausedFrameRefresh"
-	| "cursorSizeRef"
-	| "cursorStyleRef"
-	| "cursorSmoothingRef"
-	| "cursorSpringStiffnessMultiplierRef"
-	| "cursorSpringDampingMultiplierRef"
-	| "cursorSpringMassMultiplierRef"
-	| "cursorMotionBlurRef"
-	| "cursorClickEffectRef"
-	| "cursorClickEffectColorRef"
-	| "cursorClickEffectScaleRef"
-	| "cursorClickEffectOpacityRef"
-	| "cursorClickEffectDurationMsRef"
-	| "cursorClickBounceRef"
-	| "cursorClickBounceDurationRef"
-	| "cursorSwayRef"
 	| "cursorOverlayRef"
 	| "setPixiReady"
+	| "setBasicPreview"
 	| "onError"
 	| "videoSpriteRef"
 >;
@@ -51,24 +36,9 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 		syncPreviewMotionBlurQuality,
 		videoContainerRef,
 		cursorContainerRef,
-		requestPausedFrameRefresh,
-		cursorSizeRef,
-		cursorStyleRef,
-		cursorSmoothingRef,
-		cursorSpringStiffnessMultiplierRef,
-		cursorSpringDampingMultiplierRef,
-		cursorSpringMassMultiplierRef,
-		cursorMotionBlurRef,
-		cursorClickEffectRef,
-		cursorClickEffectColorRef,
-		cursorClickEffectScaleRef,
-		cursorClickEffectOpacityRef,
-		cursorClickEffectDurationMsRef,
-		cursorClickBounceRef,
-		cursorClickBounceDurationRef,
-		cursorSwayRef,
 		cursorOverlayRef,
 		setPixiReady,
+		setBasicPreview,
 		onError,
 		videoSpriteRef,
 	} = input;
@@ -81,27 +51,23 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 
 		let mounted = true;
 		let app: Application | null = null;
-		const cursorListeners = new AbortController();
 		const operation = beginAppOperation("editor.preview-open");
 
 		(async () => {
-			let cursorOverlayEnabled = true;
-			try {
-				operation.step("cursor-assets");
-				await preloadCursorAssets();
-			} catch (error) {
-				cursorOverlayEnabled = false;
-				console.warn(
-					"Native cursor assets are unavailable in preview; continuing without cursor overlay.",
-					error,
-				);
-			}
-
-			// Hover previews may leave while shared cursor assets are still loading.
-			// Do not allocate a GPU context for an already detached preview.
+			// A briefly mounted hover preview can disappear before this microtask.
+			await Promise.resolve();
 			if (!mounted) return;
 			operation.step("initialize-pixi");
-			app = await initializePixiRenderer(container);
+			try {
+				app = await initializePixiRenderer(container);
+			} catch (error) {
+				if (!mounted) return;
+				console.warn("Using basic 2D recording preview:", error);
+				operation.step("basic-preview");
+				setBasicPreview(true);
+				operation.finish("succeeded");
+				return;
+			}
 
 			app.ticker.maxFPS = 60;
 
@@ -142,48 +108,6 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 			cursorContainerRef.current = cursorContainer;
 			cameraContainer.addChild(cursorContainer);
 
-			// Cursor overlay - rendered above the masked video so it can sit in front
-			// of the content without getting clipped.
-			if (cursorOverlayEnabled) {
-				const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-				const cursorOverlay = new PixiCursorOverlay({
-					dotRadius: DEFAULT_CURSOR_CONFIG.dotRadius * cursorSizeRef.current,
-					minViewportScale: 0,
-					style: cursorStyleRef.current,
-					reduceIdleMotion: reducedMotion.matches,
-					smoothingFactor: cursorSmoothingRef.current,
-					springTuning: {
-						stiffnessMultiplier: cursorSpringStiffnessMultiplierRef.current,
-						dampingMultiplier: cursorSpringDampingMultiplierRef.current,
-						massMultiplier: cursorSpringMassMultiplierRef.current,
-					},
-					motionBlur: cursorMotionBlurRef.current,
-					clickEffect: cursorClickEffectRef.current,
-					clickEffectColor: cursorClickEffectColorRef.current,
-					clickEffectScale: cursorClickEffectScaleRef.current,
-					clickEffectOpacity: cursorClickEffectOpacityRef.current,
-					clickEffectDurationMs: cursorClickEffectDurationMsRef.current,
-					clickBounce: cursorClickBounceRef.current,
-					clickBounceDuration: cursorClickBounceDurationRef.current,
-					sway: cursorSwayRef.current,
-				});
-				cursorOverlayRef.current = cursorOverlay;
-				cursorOverlay.setFilterResolution(
-					app.renderer.resolution || window.devicePixelRatio || 1,
-				);
-				cursorContainer.addChild(cursorOverlay.container);
-				reducedMotion.addEventListener(
-					"change",
-					({ matches }) => {
-						cursorOverlay.setReduceIdleMotion(matches);
-						requestPausedFrameRefresh();
-					},
-					{ signal: cursorListeners.signal },
-				);
-			} else {
-				cursorOverlayRef.current = null;
-			}
-
 			setPixiReady(true);
 			operation.finish("succeeded");
 		})().catch((error) => {
@@ -195,9 +119,9 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 
 		return () => {
 			mounted = false;
-			cursorListeners.abort();
 			operation.finish("cancelled");
 			setPixiReady(false);
+			setBasicPreview(false);
 			if (cursorOverlayRef.current) {
 				cursorOverlayRef.current.destroy();
 				cursorOverlayRef.current = null;
@@ -237,6 +161,48 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 		motionBlurFilterRef,
 		videoContainerRef,
 		cursorContainerRef,
+		cursorOverlayRef,
+		setPixiReady,
+		setBasicPreview,
+		videoSpriteRef,
+	]);
+	return {};
+}
+
+// Cursor telemetry may arrive after the video. Don't delay the first frame or
+// recreate the renderer when it does. Plain imports need no cursor assets at all.
+type CursorOverlayInput = Pick<
+	ReturnType<typeof usePlaybackState> & PlaybackProps,
+	| "pixiReady"
+	| "cursorTelemetry"
+	| "appRef"
+	| "cursorContainerRef"
+	| "cursorOverlayRef"
+	| "requestPausedFrameRefresh"
+	| "cursorSizeRef"
+	| "cursorStyleRef"
+	| "cursorSmoothingRef"
+	| "cursorSpringStiffnessMultiplierRef"
+	| "cursorSpringDampingMultiplierRef"
+	| "cursorSpringMassMultiplierRef"
+	| "cursorMotionBlurRef"
+	| "cursorClickEffectRef"
+	| "cursorClickEffectColorRef"
+	| "cursorPerButtonClickEffectsRef"
+	| "cursorClickEffectScaleRef"
+	| "cursorClickEffectOpacityRef"
+	| "cursorClickEffectDurationMsRef"
+	| "cursorClickBounceRef"
+	| "cursorClickBounceDurationRef"
+	| "cursorSwayRef"
+>;
+export function usePlaybackCursorOverlay(input: CursorOverlayInput) {
+	const {
+		pixiReady,
+		cursorTelemetry,
+		appRef,
+		cursorContainerRef,
+		cursorOverlayRef,
 		requestPausedFrameRefresh,
 		cursorSizeRef,
 		cursorStyleRef,
@@ -247,15 +213,107 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 		cursorMotionBlurRef,
 		cursorClickEffectRef,
 		cursorClickEffectColorRef,
+		cursorPerButtonClickEffectsRef,
 		cursorClickEffectScaleRef,
 		cursorClickEffectOpacityRef,
 		cursorClickEffectDurationMsRef,
 		cursorClickBounceRef,
 		cursorClickBounceDurationRef,
 		cursorSwayRef,
+	} = input;
+	const [cursorReady, setCursorReady] = useState(false);
+	const hasTelemetry = cursorTelemetry.length > 0;
+	useEffect(() => {
+		const app = appRef.current;
+		const cursorContainer = cursorContainerRef.current;
+		if (!pixiReady || !app || !cursorContainer || !hasTelemetry) return;
+		const cursorListeners = new AbortController();
+
+		void preloadCursorAssets()
+			.then(() => {
+				if (
+					cursorListeners.signal.aborted ||
+					appRef.current !== app ||
+					cursorContainerRef.current !== cursorContainer
+				)
+					return;
+				const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+				const cursorOverlay = new PixiCursorOverlay({
+					dotRadius: DEFAULT_CURSOR_CONFIG.dotRadius * cursorSizeRef.current,
+					minViewportScale: 0,
+					style: cursorStyleRef.current,
+					reduceIdleMotion: reducedMotion.matches,
+					smoothingFactor: cursorSmoothingRef.current,
+					springTuning: {
+						stiffnessMultiplier: cursorSpringStiffnessMultiplierRef.current,
+						dampingMultiplier: cursorSpringDampingMultiplierRef.current,
+						massMultiplier: cursorSpringMassMultiplierRef.current,
+					},
+					motionBlur: cursorMotionBlurRef.current,
+					clickEffect: cursorClickEffectRef.current,
+					clickEffectColor: cursorClickEffectColorRef.current,
+					perButtonClickEffects: cursorPerButtonClickEffectsRef.current,
+					clickEffectScale: cursorClickEffectScaleRef.current,
+					clickEffectOpacity: cursorClickEffectOpacityRef.current,
+					clickEffectDurationMs: cursorClickEffectDurationMsRef.current,
+					clickBounce: cursorClickBounceRef.current,
+					clickBounceDuration: cursorClickBounceDurationRef.current,
+					sway: cursorSwayRef.current,
+				});
+				cursorOverlayRef.current = cursorOverlay;
+				cursorOverlay.setFilterResolution(
+					app.renderer.resolution || window.devicePixelRatio || 1,
+				);
+				cursorContainer.addChild(cursorOverlay.container);
+				reducedMotion.addEventListener(
+					"change",
+					({ matches }) => {
+						cursorOverlay.setReduceIdleMotion(matches);
+						requestPausedFrameRefresh();
+					},
+					{ signal: cursorListeners.signal },
+				);
+				// Apply the latest settings and request a paused-frame refresh on attach.
+				setCursorReady(true);
+			})
+			.catch((error) => {
+				if (!cursorListeners.signal.aborted) {
+					console.warn(
+						"Native cursor assets are unavailable in preview; continuing without cursor overlay.",
+						error,
+					);
+				}
+			});
+		return () => {
+			cursorListeners.abort();
+			setCursorReady(false);
+			// On unmount the renderer may already have destroyed its children.
+			cursorOverlayRef.current?.destroy();
+			cursorOverlayRef.current = null;
+		};
+	}, [
+		pixiReady,
+		hasTelemetry,
+		appRef,
+		cursorContainerRef,
 		cursorOverlayRef,
-		setPixiReady,
-		videoSpriteRef,
+		requestPausedFrameRefresh,
+		cursorSizeRef,
+		cursorStyleRef,
+		cursorSmoothingRef,
+		cursorSpringStiffnessMultiplierRef,
+		cursorSpringDampingMultiplierRef,
+		cursorSpringMassMultiplierRef,
+		cursorMotionBlurRef,
+		cursorClickEffectRef,
+		cursorClickEffectColorRef,
+		cursorPerButtonClickEffectsRef,
+		cursorClickEffectScaleRef,
+		cursorClickEffectOpacityRef,
+		cursorClickEffectDurationMsRef,
+		cursorClickBounceRef,
+		cursorClickBounceDurationRef,
+		cursorSwayRef,
 	]);
-	return {};
+	return cursorReady;
 }

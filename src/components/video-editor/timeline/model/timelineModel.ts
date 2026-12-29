@@ -24,15 +24,14 @@ import type { TimelineRegionSpan, TimelineRenderItem } from "../core/timelineTyp
 
 export function getAnnotationLabel(region: AnnotationRegion): string {
 	if (region.type === "text") {
-		const preview = region.content.trim() || "Empty text";
-		return preview.length > 20 ? `${preview.substring(0, 20)}...` : preview;
+		return region.content.trim() || "Empty text";
 	}
 	if (region.type === "image") {
 		return "Image";
 	}
 	if (region.type === "blur") return "Mask";
 	if (region.type === "drawing") return "Drawing";
-	return "Annotation";
+	return "Arrow";
 }
 
 export function getAudioLabel(region: AudioRegion): string {
@@ -90,6 +89,7 @@ export function buildTimelineItems(params: {
 		rowId: getAnnotationTrackRowId(region.trackIndex ?? 0),
 		span: { start: region.startMs, end: region.endMs },
 		label: getAnnotationLabel(region),
+		annotationType: region.type,
 		variant: "annotation",
 	}));
 

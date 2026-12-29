@@ -114,6 +114,9 @@ export function normalizeProjectTimeline(editor: Partial<ProjectEditorState>) {
 						startMs,
 						endMs,
 						sourceStartMs,
+						...(Number.isSafeInteger(region.sourceEndMs) && {
+							sourceEndMs: region.sourceEndMs,
+						}),
 						sourceMinMs,
 						sourceMaxMs,
 						speed: isFiniteNumber(region.speed) && region.speed > 0 ? region.speed : 1,

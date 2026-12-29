@@ -1,26 +1,36 @@
+import { constants } from "node:fs";
 import fs from "node:fs/promises";
-import {
-	PROJECT_THUMBNAIL_HEIGHT,
-	PROJECT_THUMBNAIL_WIDTH,
-} from "../../../src/lib/projectThumbnail";
-import { isComposedThumbnail } from "./composedThumbnail";
+import { isComposedPngThumbnail } from "./composedThumbnail";
+import { matchesThumbnailOwner } from "./thumbnailOwnership";
+import { isProjectWebpThumbnail } from "./webpThumbnail";
 
 // Older releases wrote 320px previews. Hide those and previews predating edits;
 // the editor replaces them with a current-size render when returning home.
-export async function hasFreshProjectThumbnail(thumbnailPath: string, projectModifiedAt: number) {
+export async function hasFreshProjectThumbnail(
+	thumbnailPath: string,
+	projectModifiedAt: number,
+	revision: string | null = null,
+) {
 	let file: Awaited<ReturnType<typeof fs.open>> | undefined;
 	try {
-		file = await fs.open(thumbnailPath, "r");
+		file = await fs.open(
+			thumbnailPath,
+			constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+		);
 		const stat = await file.stat();
-		if (stat.mtimeMs < projectModifiedAt) return false;
-		const header = Buffer.alloc(24);
-		const { bytesRead } = await file.read(header, 0, 24, 0);
+		if (!stat.isFile() || stat.mtimeMs < projectModifiedAt) return false;
+		const header = Buffer.alloc(96);
+		const { bytesRead } = await file.read(header, 0, header.length, 0);
+		const bytes = header.subarray(0, bytesRead);
+		if (!thumbnailPath.endsWith(".webp")) return isComposedPngThumbnail(bytes);
+		// Validate the exact image we read, not a later replacement at the same path.
 		return (
-			bytesRead === 24 &&
-			header.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
-			header.readUInt32BE(16) >= PROJECT_THUMBNAIL_WIDTH &&
-			header.readUInt32BE(20) >= PROJECT_THUMBNAIL_HEIGHT &&
-			(await isComposedThumbnail(thumbnailPath))
+			isProjectWebpThumbnail(bytes, stat.size) &&
+			(await matchesThumbnailOwner(
+				thumbnailPath,
+				revision,
+				await file.stat({ bigint: true }),
+			))
 		);
 	} catch {
 		return false;

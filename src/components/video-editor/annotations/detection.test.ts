@@ -1,0 +1,134 @@
+import { expect, it, vi } from "vitest";
+import { groupMaskMatches, scanRecording } from "./detection";
+import { createAnnotation } from "./model";
+import { activeMasks } from "./scene";
+
+const input = {
+	path: "/recording.mp4",
+	crop: { x: 0, y: 0, width: 1, height: 1 },
+	modes: ["sensitive" as const],
+};
+const box = { x: 0.2, y: 0.3, width: 0.2, height: 0.1, kind: "text" as const, key: "private" };
+const clip = { id: "clip", startMs: 0, endMs: 12250, speed: 1 };
+it("joins chunk boundaries and keeps gaps clear inside one mask block", async () => {
+	const ranges: [number, number, boolean | undefined][] = [];
+	const matches = await scanRecording(
+		input,
+		12250,
+		[clip],
+		new AbortController().signal,
+		vi.fn(),
+		async ({ startMs, endMs, more }) => {
+			ranges.push([startMs, endMs, more]);
+			return Array.from({ length: Math.ceil((endMs - startMs) / 100) }, (_, i) => {
+				const timeMs = startMs + 100 * i;
+				return {
+					timeMs,
+					boxes: (timeMs >= 4700 && timeMs < 5500) || timeMs >= 12000 ? [box] : [],
+				};
+			});
+		},
+	);
+	expect(ranges).toEqual([
+		[0, 5000, true],
+		[5000, 10000, true],
+		[10000, 12250, false],
+	]);
+	expect(matches.map((m) => [m.startMs, m.endMs])).toEqual([
+		[4600, 5500],
+		[11900, 12250],
+	]);
+	const block = createAnnotation({ ...groupMaskMatches(matches), id: "mask", type: "blur" });
+	expect([block.startMs, block.endMs]).toEqual([4600, 12250]);
+	expect(activeMasks([block], 5000)).toHaveLength(1);
+	expect(activeMasks([block], 7000)).toHaveLength(0);
+	expect(activeMasks([block], 12000)).toHaveLength(1);
+	expect(JSON.stringify(matches)).not.toContain("private");
+});
+it("maps duplicate footage to both edits at their respective playback rates", async () => {
+	const matches = await scanRecording(
+		input,
+		1000,
+		[
+			{ ...clip, sourceStartMs: 400, endMs: 300, speed: 2 },
+			{ ...clip, id: "repeat", startMs: 300, endMs: 900, sourceStartMs: 400 },
+		],
+		new AbortController().signal,
+		vi.fn(),
+		async () =>
+			Array.from({ length: 10 }, (_, i) => ({
+				timeMs: i * 100,
+				boxes: [{ ...box, y: 0.1 + i * 0.02 }],
+			})),
+	);
+	expect(matches.map((m) => [m.startMs, m.endMs])).toEqual([
+		[0, 300],
+		[300, 900],
+	]);
+	const block = createAnnotation({ ...groupMaskMatches(matches), id: "mask", type: "blur" });
+	expect(activeMasks([block], 100)[0].position.y).toBeCloseTo(
+		activeMasks([block], 500)[0].position.y,
+	);
+});
+
+it("scans inside short trims between grid samples without shifting neighboring samples", async () => {
+	const sampled: number[] = [];
+	const matches = await scanRecording(
+		input,
+		250,
+		[
+			{ ...clip, sourceStartMs: 50, endMs: 30 },
+			{ ...clip, id: "short", sourceStartMs: 80, startMs: 30, endMs: 40 },
+			{ ...clip, id: "regular", sourceStartMs: 100, startMs: 40, endMs: 190 },
+		],
+		new AbortController().signal,
+		vi.fn(),
+		async ({ startMs, endMs }) =>
+			Array.from({ length: Math.ceil((endMs - startMs) / 100) }, (_, index) => {
+				const timeMs = startMs + index * 100;
+				sampled.push(timeMs);
+				return { timeMs, boxes: timeMs === 65 || timeMs === 200 ? [box] : [] };
+			}),
+	);
+	expect(sampled).toEqual([0, 65, 85, 100, 200]);
+	expect(matches.map(({ previewMs, startMs, endMs }) => [previewMs, startMs, endMs])).toEqual([
+		[65, 0, 30],
+		[200, 40, 190],
+	]);
+});
+
+it("cancels without publishing partial results", async () => {
+	const controller = new AbortController();
+	const run = vi.fn(async () => {
+		controller.abort();
+		return [];
+	});
+	await expect(
+		scanRecording(input, 12250, [clip], controller.signal, vi.fn(), run),
+	).rejects.toMatchObject({ name: "AbortError" });
+	expect(run).toHaveBeenCalledOnce();
+});
+
+it("excludes Vision startup from scan time estimates", async () => {
+	const progress = vi.fn();
+	const clock = vi.spyOn(performance, "now");
+	try {
+		clock.mockReturnValueOnce(35000).mockReturnValueOnce(37000).mockReturnValueOnce(39000);
+		await scanRecording(
+			input,
+			15000,
+			[clip],
+			new AbortController().signal,
+			progress,
+			async () => [],
+		);
+		expect(progress.mock.calls.map(([value]) => value.remainingSeconds)).toEqual([
+			undefined,
+			2,
+			undefined,
+		]);
+		expect(progress).toHaveBeenLastCalledWith(expect.objectContaining({ percent: 100 }));
+	} finally {
+		clock.mockRestore();
+	}
+});

@@ -11,6 +11,7 @@ import {
 	getWebcamMediaTargetTimeSeconds,
 	isWebcamMediaSynchronized,
 	shouldSeekWebcamMedia,
+	webcamReferenceSeconds,
 } from "./webcamSync";
 export type usePlaybackWebcamSyncInput = Pick<
 	ReturnType<typeof usePlaybackState> &
@@ -79,13 +80,17 @@ export function usePlaybackWebcamSync(input: usePlaybackWebcamSyncInput) {
 
 		const webcamDuration = Number.isFinite(webcamVideo.duration) ? webcamVideo.duration : null;
 		const targetTime = getWebcamMediaTargetTimeSeconds({
-			currentTime: currentTimeRef.current / 1000,
+			currentTime: webcamReferenceSeconds(
+				webcam?.loop,
+				currentTimeRef.current / 1000,
+				timelineTime,
+			),
 			webcamDuration,
 			timeOffsetMs: webcamTimeOffsetMs,
 			loop: webcam?.loop,
 		});
 		const mediaTargetTime =
-			targetTime <= 0 && webcamDuration !== null && webcamDuration > 0
+			!webcam?.loop && targetTime <= 0 && webcamDuration !== null && webcamDuration > 0
 				? Math.min(1 / 60, webcamDuration)
 				: targetTime;
 
@@ -119,8 +124,9 @@ export function usePlaybackWebcamSync(input: usePlaybackWebcamSyncInput) {
 			lastWebcamSyncTimeRef.current = targetTime;
 		}
 
-		const targetPlaybackRate =
-			findClipAtTimelineTime(timelineTime * 1000, clipRegions)?.speed ?? 1;
+		const targetPlaybackRate = webcam?.loop
+			? 1
+			: (findClipAtTimelineTime(timelineTime * 1000, clipRegions)?.speed ?? 1);
 		if (!supportsPreviewPlaybackRate(targetPlaybackRate)) {
 			webcamVideo.pause();
 			return;

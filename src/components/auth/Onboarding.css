@@ -101,13 +101,7 @@
 	width: 1.05em;
 	height: 1.05em;
 	flex-shrink: 0;
-	background: var(--accent);
-	mask-size: contain;
-	mask-repeat: no-repeat;
-	mask-position: center;
-	-webkit-mask-size: contain;
-	-webkit-mask-repeat: no-repeat;
-	-webkit-mask-position: center;
+	color: var(--accent);
 }
 
 .recordly-signin-hero {
@@ -492,6 +486,12 @@
 		/* Keep the same footer height when Upgrade moves Skip to the right. */
 		min-height: 92px;
 		align-content: flex-end;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.onboarding-blob {
+		animation: none;
 	}
 }
 

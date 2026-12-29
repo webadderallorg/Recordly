@@ -31,7 +31,7 @@ import { setRecordingZoomShortcutActive } from "../zoomShortcut";
 
 import type { RecordingHandlerContext } from "./handlerContext";
 
-function startRecordingCursorCapture(recordingStartedAtMs?: number) {
+function startRecordingCursorCapture(recordingStartedAtMs?: number, browser = false) {
 	const now = Date.now();
 	const startedAtMs =
 		recordingStartedAtMs !== undefined &&
@@ -46,8 +46,10 @@ function startRecordingCursorCapture(recordingStartedAtMs?: number) {
 	void startNativeCursorMonitor();
 	setIsCursorCaptureActive(true);
 	clearActiveCursorTelemetry();
-	clearPendingRecordingDrawings();
-	setPendingCursorSamples([]);
+	if (!browser) {
+		clearPendingRecordingDrawings();
+		setPendingCursorSamples([]);
+	}
 	setCursorCaptureStartTimeMs(startedAtMs);
 	resetCursorCaptureClock();
 	setLinuxCursorScreenPoint(null);
@@ -67,6 +69,7 @@ export function applyRecordingState(
 	ownerId?: number,
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void,
 	recordingStartedAtMs?: number,
+	browser = false,
 ) {
 	const { sessionLock, ownerRecovery } = context;
 
@@ -78,7 +81,7 @@ export function applyRecordingState(
 			!isLinuxPortalCaptureActive() &&
 			(!windowsNativeCaptureActive || !isCursorCaptureActive)
 		) {
-			startRecordingCursorCapture(recordingStartedAtMs);
+			startRecordingCursorCapture(recordingStartedAtMs, browser);
 		}
 	} else {
 		// Save the board before cursor capture stops and its clock is reset.
@@ -91,7 +94,7 @@ export function applyRecordingState(
 		showCursor();
 		setLinuxCursorScreenPoint(null);
 		resetCursorCaptureClock();
-		snapshotCursorTelemetryForPersistence();
+		if (!browser) snapshotCursorTelemetryForPersistence();
 		clearActiveCursorTelemetry();
 	}
 
@@ -107,7 +110,7 @@ export function applyRecordingState(
 		hideAreaRecordingBorder();
 	}
 	BrowserWindow.getAllWindows().forEach((window) => {
-		if (!window.isDestroyed()) {
+		if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
 			window.webContents.send("recording-state-changed", {
 				recording,
 				sourceName: source.name,
