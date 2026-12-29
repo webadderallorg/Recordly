@@ -223,14 +223,16 @@ describe("LoudnessNormalizer", () => {
 		expect(interSamplePeak(data, 256)).toBeCloseTo(1, 2);
 	});
 
-	it("keeps the true peak of a boosted high-frequency burst near the ceiling", () => {
+	it.each([
+		12_000, 19_200, 20_000, 23_760,
+	])("keeps a boosted %i Hz burst near the true-peak ceiling", (frequency) => {
 		const burst = new Float32Array(SAMPLE_RATE / 20);
 		for (let index = 0; index < burst.length; index += 1) {
 			burst[index] =
-				0.03 * Math.sin((2 * Math.PI * 12_000 * index) / SAMPLE_RATE + Math.PI / 4);
+				0.03 * Math.sin((2 * Math.PI * frequency * index) / SAMPLE_RATE + Math.PI / 4);
 		}
 		new LoudnessNormalizer(SAMPLE_RATE, dbToLinear(30)).processInPlace([burst]);
-		// The 4x oversampled detector follows BS.1770; allow its small under-read.
+		// Compare the normalized output, including direct samples, against the independent 32x grid.
 		const truePeak = referenceTruePeak(burst);
 		expect(truePeak).toBeLessThanOrEqual(dbToLinear(-1 + 0.1));
 		expect(truePeak).toBeGreaterThan(dbToLinear(-2));

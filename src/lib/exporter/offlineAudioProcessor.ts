@@ -429,15 +429,17 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 			1,
 			async (rendered, outputOffsetSec, chunkIndex) => {
 				const channels = getChannels(rendered);
-				// Leave unmeasurable mixes alone unless unsafe values would reach the encoder.
-				if (
-					normalizer ||
-					this.loudnessTargetLufs === null ||
-					channels.some((channel) =>
-						channel.some((sample) => !Number.isFinite(sample) || Math.abs(sample) > 1),
-					)
-				) {
+				if (normalizer || this.loudnessTargetLufs === null) {
 					softLimitOfflineMixPeaksInPlace(rendered);
+				} else {
+					// An unmeasurable mix only needs encoder-safe samples. Preserve valid peaks.
+					for (const channel of channels) {
+						for (let i = 0; i < channel.length; i++) {
+							const sample = channel[i];
+							if (!Number.isFinite(sample)) channel[i] = 0;
+							else if (Math.abs(sample) > 1) channel[i] = Math.sign(sample);
+						}
+					}
 				}
 				if (normalizer) {
 					await normalizer.processInBatches(

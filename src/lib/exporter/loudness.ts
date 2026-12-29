@@ -222,14 +222,14 @@ export function dbToLinear(db: number): number {
 	return 10 ** (db / 20);
 }
 
-// True-peak detection follows the 4x oversampling of ITU-R BS.1770-4 Annex 2:
-// each gap between two samples is reconstructed at 1/4, 1/2 and 3/4 with a
-// band-limited (windowed-sinc) interpolator, so high-frequency inter-sample
-// overs are seen as well as slow ones.
+// A finer phase grid than the 4x BS.1770 baseline reduces under-reads
+// for high frequencies. The limiter checks the original samples separately.
+const TRUE_PEAK_OVERSAMPLING = 16;
 const TRUE_PEAK_HALF_TAPS = 12;
 
 function buildTruePeakKernels(): Float64Array[] {
-	return [0.25, 0.5, 0.75].map((phase) => {
+	return Array.from({ length: TRUE_PEAK_OVERSAMPLING - 1 }, (_, step) => {
+		const phase = (step + 1) / TRUE_PEAK_OVERSAMPLING;
 		const kernel = new Float64Array(2 * TRUE_PEAK_HALF_TAPS);
 		let sum = 0;
 		for (let tap = 0; tap < kernel.length; tap += 1) {
@@ -263,16 +263,22 @@ const DEFAULT_LOOKAHEAD_MS = 5;
  * Largest reconstructed magnitude between samples `frame` and `frame + 1`
  * (exclusive), before gain. Samples past the buffer edges repeat the edge sample.
  */
-export function interSamplePeak(data: ArrayLike<number>, frame: number): number {
+export function interSamplePeak(
+	data: ArrayLike<number>,
+	frame: number,
+	window = new Float64Array(TRUE_PEAK_HALF_TAPS * 2),
+): number {
+	// Clamp the edges and sanitize each tap just once for all phases.
 	const last = data.length - 1;
+	for (let tap = 0; tap < window.length; tap++) {
+		const index = Math.min(last, Math.max(0, frame + tap - TRUE_PEAK_HALF_TAPS + 1));
+		const sample = data[index];
+		window[tap] = Number.isFinite(sample) ? sample : 0;
+	}
 	let peak = 0;
 	for (const kernel of TRUE_PEAK_KERNELS) {
 		let value = 0;
-		for (let tap = 0; tap < kernel.length; tap += 1) {
-			const index = Math.min(last, Math.max(0, frame + tap - TRUE_PEAK_HALF_TAPS + 1));
-			const sample = data[index];
-			value += (Number.isFinite(sample) ? sample : 0) * kernel[tap];
-		}
+		for (let tap = 0; tap < kernel.length; tap++) value += window[tap] * kernel[tap];
 		peak = Math.max(peak, Math.abs(value));
 	}
 	return peak;
@@ -280,7 +286,7 @@ export function interSamplePeak(data: ArrayLike<number>, frame: number): number 
 
 /**
  * Applies a static gain followed by a zero-latency look-ahead peak limiter.
- * Peaks are detected on the 4x-oversampled signal (true peak), and the gain
+ * Peaks are detected on the oversampled signal (true peak), and the gain
  * envelope ramps down before them inside each buffer and releases smoothly
  * across buffers, so output stays at about the ceiling or below.
  */
@@ -348,6 +354,7 @@ export class LoudnessNormalizer {
 		const required = new Float32Array(length).fill(1);
 		// The absolute coefficient sum bounds every phase only when *all* taps are quiet.
 		const threshold = ceiling / MAX_KERNEL_GAIN;
+		const peakWindow = new Float64Array(TRUE_PEAK_HALF_TAPS * 2);
 
 		for (const [index, channel] of channels.entries()) {
 			const data = length === frameCount ? channel : new Float32Array(length);
@@ -370,7 +377,7 @@ export class LoudnessNormalizer {
 				}
 				let gap = 0;
 				if (frame + 1 < length && lastLoud > frame - TRUE_PEAK_HALF_TAPS) {
-					gap = interSamplePeak(data, frame) * Math.abs(gain);
+					gap = interSamplePeak(data, frame, peakWindow) * Math.abs(gain);
 				}
 				const peak = Number.isFinite(current) ? current : 0;
 				if (peak > ceiling) required[frame] = Math.min(required[frame], ceiling / peak);

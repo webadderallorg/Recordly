@@ -663,7 +663,7 @@ describe("AudioProcessor loudness normalization", () => {
 	it("protects the encoder from invalid samples when a short mix cannot be measured", async () => {
 		const processor = new AudioProcessor() as unknown as OfflineRenderTestHarness;
 		processor.setLoudnessTarget(-14);
-		const samples = Float32Array.of(1.5, -1.5, NaN, Infinity, 0.25);
+		const samples = Float32Array.of(1.5, -1.5, NaN, Infinity, 0.25, 0.99, -0.99, 1, -1);
 		vi.stubGlobal(
 			"OfflineAudioContext",
 			class {
@@ -689,9 +689,7 @@ describe("AudioProcessor loudness normalization", () => {
 					output.push(rendered.getChannelData(0));
 				},
 			);
-			const safe = samples.slice();
-			softLimitOfflineMixPeaksInPlace(fakeAudioBuffer([safe]));
-			expect(output).toEqual([safe]);
+			expect(output).toEqual([Float32Array.of(1, -1, 0, 0, 0.25, 0.99, -0.99, 1, -1)]);
 		} finally {
 			vi.unstubAllGlobals();
 		}
