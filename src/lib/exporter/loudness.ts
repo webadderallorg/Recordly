@@ -86,7 +86,6 @@ export class LoudnessMeter {
 	private readonly coefficients: [BiquadCoefficients, BiquadCoefficients];
 	// Direct form I state per channel: [x1, x2, y1, y2] for each of the two stages.
 	private readonly filterState: Float64Array[];
-	private readonly channelWeights: number[];
 	private readonly subBlockFrames: number;
 	private subBlockSquares: Float64Array;
 	private subBlockFill = 0;
@@ -100,10 +99,6 @@ export class LoudnessMeter {
 	) {
 		this.coefficients = getKWeightingCoefficients(sampleRate);
 		this.filterState = Array.from({ length: channelCount }, () => new Float64Array(8));
-		// A mono track plays from both speakers, so meter it as dual mono.
-		this.channelWeights = Array.from({ length: channelCount }, () =>
-			channelCount === 1 ? 2 : 1,
-		);
 		this.subBlockFrames = Math.max(1, Math.round(sampleRate * SUB_BLOCK_SEC));
 		this.subBlockSquares = new Float64Array(channelCount);
 	}
@@ -169,9 +164,8 @@ export class LoudnessMeter {
 	private completeSubBlock(): void {
 		let weightedPower = 0;
 		for (let channel = 0; channel < this.channelCount; channel += 1) {
-			weightedPower +=
-				(this.channelWeights[channel] * this.subBlockSquares[channel]) /
-				this.subBlockFrames;
+			// Sum only the channels actually encoded. Mono files have one channel, not two.
+			weightedPower += this.subBlockSquares[channel] / this.subBlockFrames;
 		}
 		this.subBlockSquares = new Float64Array(this.channelCount);
 		this.subBlockFill = 0;
@@ -293,6 +287,7 @@ export function interSamplePeak(data: ArrayLike<number>, frame: number): number 
 export class LoudnessNormalizer {
 	private readonly ceiling: number;
 	private readonly attackStep: number;
+	private readonly lookahead: number;
 	private readonly releaseCoefficient: number;
 	private envelope = 1;
 	private history: Float32Array[] = [];
@@ -310,8 +305,38 @@ export class LoudnessNormalizer {
 		releaseMs = 80,
 	) {
 		this.ceiling = dbToLinear(ceilingDb);
-		this.attackStep = 1 / Math.max(1, Math.round((sampleRate * lookaheadMs) / 1000));
+		this.lookahead = LoudnessNormalizer.lookaheadFrames(sampleRate, lookaheadMs);
+		this.attackStep = 1 / (this.lookahead - PEAK_CONTEXT_FRAMES);
 		this.releaseCoefficient = 1 - Math.exp(-1 / Math.max(1, (sampleRate * releaseMs) / 1000));
+	}
+
+	/** Keep true-peak reconstruction interruptible without changing its sample grid. */
+	async processInBatches(
+		channels: Float32Array[],
+		next: Float32Array[] | undefined,
+		cancelled: () => boolean,
+	): Promise<void> {
+		const frames = channels[0]?.length ?? 0;
+		const batchFrames = 16384;
+		const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+		let start = 0;
+		while (start < frames && !cancelled()) {
+			// Fold a short final tail into the last batch so internal boundaries always
+			// have a full attack window before the following render chunk is needed.
+			const end =
+				frames - start <= batchFrames + this.lookahead ? frames : start + batchFrames;
+			const batch = channels.map((channel) => channel.subarray(start, end));
+			const future =
+				end === frames
+					? next
+					: channels.map((channel) => channel.subarray(end, end + this.lookahead));
+			this.processInPlace(batch, future);
+			start = end;
+			if (start < frames) {
+				if (scheduler?.yield) await scheduler.yield();
+				else await new Promise<void>((resolve) => setTimeout(resolve, 0));
+			}
+		}
 	}
 
 	processInPlace(channels: Float32Array[], next: Float32Array[] = []): void {

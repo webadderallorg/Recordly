@@ -77,9 +77,9 @@ describe("LoudnessMeter", () => {
 		expect(measureIntegratedLoudness([tone, silence], SAMPLE_RATE)).toBeCloseTo(-23.01, 1);
 	});
 
-	it("meters mono as dual mono", () => {
+	it("meters mono as one encoded channel", () => {
 		const tone = sine(1000, -20, 5);
-		expect(measureIntegratedLoudness([tone], SAMPLE_RATE)).toBeCloseTo(-20, 1);
+		expect(measureIntegratedLoudness([tone], SAMPLE_RATE)).toBeCloseTo(-23.01, 1);
 	});
 
 	it("gives the same result when audio arrives in uneven chunks", () => {
@@ -132,6 +132,30 @@ describe("computeLoudnessGainDb", () => {
 });
 
 describe("LoudnessNormalizer", () => {
+	it("preserves continuous stereo limiting through batch and render boundaries", async () => {
+		const left = sine(997, -20, 2);
+		const right = sine(800, -20, 2);
+		for (const frame of [16384, 32768, 49200]) left[frame - 1] = right[frame] = 0.8;
+		const expected = [left.slice(), right.slice()];
+		const gain = dbToLinear(10);
+		new LoudnessNormalizer(SAMPLE_RATE, gain).processInPlace(expected);
+		const actual = [left, right];
+		const normalizer = new LoudnessNormalizer(SAMPLE_RATE, gain);
+		const cut = 49200;
+		const next = actual.map((c) => c.subarray(cut));
+		await normalizer.processInBatches(
+			actual.map((c) => c.subarray(0, cut)),
+			next.map((c) => c.slice(0, LoudnessNormalizer.lookaheadFrames(SAMPLE_RATE))),
+			() => false,
+		);
+		await normalizer.processInBatches(next, undefined, () => false);
+		expect(
+			actual.every((channel, i) =>
+				channel.every((sample, index) => sample === expected[i][index]),
+			),
+		).toBe(true);
+	});
+
 	it("limits peaks spanning a chunk boundary exactly as in a continuous render", () => {
 		const audio = new Float32Array(1200).fill(0.01);
 		audio[599] = audio[600] = 0.45;

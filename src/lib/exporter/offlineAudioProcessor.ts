@@ -428,9 +428,25 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 			progressStart,
 			1,
 			async (rendered, outputOffsetSec, chunkIndex) => {
-				if (normalizer || this.loudnessTargetLufs === null)
+				const channels = getChannels(rendered);
+				// Leave unmeasurable mixes alone unless unsafe values would reach the encoder.
+				if (
+					normalizer ||
+					this.loudnessTargetLufs === null ||
+					channels.some((channel) =>
+						channel.some((sample) => !Number.isFinite(sample) || Math.abs(sample) > 1),
+					)
+				) {
 					softLimitOfflineMixPeaksInPlace(rendered);
-				normalizer?.processInPlace(getChannels(rendered), prefixes[chunkIndex + 1]);
+				}
+				if (normalizer) {
+					await normalizer.processInBatches(
+						channels,
+						prefixes[chunkIndex + 1],
+						() => this.cancelled,
+					);
+					if (this.cancelled) return;
+				}
 				await onChunk(rendered, outputOffsetSec, chunkIndex);
 			},
 		);
@@ -455,6 +471,7 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 			const rendered = await this.renderTimelineChunk(prepared, outputOffsetSec, chunkSec);
 			if (this.cancelled) break;
 			await onChunk(rendered, outputOffsetSec, i);
+			if (this.cancelled) break;
 
 			outputOffsetSec += chunkSec;
 			this.onProgress?.(

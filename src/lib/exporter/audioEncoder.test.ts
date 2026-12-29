@@ -660,7 +660,81 @@ describe("AudioProcessor loudness normalization", () => {
 			vi.unstubAllGlobals();
 		}
 	});
-	it("measures the full mix first, then renders it at the target loudness", async () => {
+	it("protects the encoder from invalid samples when a short mix cannot be measured", async () => {
+		const processor = new AudioProcessor() as unknown as OfflineRenderTestHarness;
+		processor.setLoudnessTarget(-14);
+		const samples = Float32Array.of(1.5, -1.5, NaN, Infinity, 0.25);
+		vi.stubGlobal(
+			"OfflineAudioContext",
+			class {
+				async startRendering() {
+					return fakeAudioBuffer([samples.slice()]);
+				}
+			},
+		);
+		try {
+			const output: Float32Array[] = [];
+			await processor.renderChunked(
+				{
+					mainBufferEntry: null,
+					companionEntries: [],
+					regionEntries: [],
+					mutedSourceOutputRangesSec: [],
+					slices: [],
+					outputDurationMs: 10,
+					numChannels: 1,
+				},
+				0.01,
+				async (rendered) => {
+					output.push(rendered.getChannelData(0));
+				},
+			);
+			const safe = samples.slice();
+			softLimitOfflineMixPeaksInPlace(fakeAudioBuffer([safe]));
+			expect(output).toEqual([safe]);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+	it("yields to cancellation before delivering a partially normalized chunk", async () => {
+		const processor = new AudioProcessor() as unknown as OfflineRenderTestHarness;
+		processor.setLoudnessTarget(-14);
+		const samples = Float32Array.from(
+			{ length: 48000 },
+			(_, i) => 0.05 * Math.sin((2 * Math.PI * i) / 48),
+		);
+		vi.stubGlobal(
+			"OfflineAudioContext",
+			class {
+				async startRendering() {
+					return fakeAudioBuffer([samples.slice()]);
+				}
+			},
+		);
+		vi.stubGlobal("scheduler", { yield: async () => processor.cancel() });
+		try {
+			const deliver = vi.fn();
+			await processor.renderChunked(
+				{
+					mainBufferEntry: null,
+					companionEntries: [],
+					regionEntries: [],
+					mutedSourceOutputRangesSec: [],
+					slices: [],
+					outputDurationMs: 1000,
+					numChannels: 1,
+				},
+				1,
+				deliver,
+			);
+			expect(deliver).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+	it.each([
+		1, 2,
+	])("measures the full mix and reaches the target with %i output channels", async (numChannels) => {
 		const processor = new AudioProcessor() as unknown as OfflineRenderTestHarness;
 		processor.setLoudnessTarget(-14);
 		const sampleRate = 48_000;
@@ -675,7 +749,9 @@ describe("AudioProcessor loudness normalization", () => {
 		).OfflineAudioContext = class {
 			startRendering() {
 				renderCount += 1;
-				return Promise.resolve(fakeAudioBuffer([tone.slice(), tone.slice()]));
+				return Promise.resolve(
+					fakeAudioBuffer(Array.from({ length: numChannels }, () => tone.slice())),
+				);
 			}
 		} as unknown as typeof OfflineAudioContext;
 
@@ -689,16 +765,21 @@ describe("AudioProcessor loudness normalization", () => {
 					mutedSourceOutputRangesSec: [],
 					slices: [],
 					outputDurationMs: 1000,
-					numChannels: 2,
+					numChannels,
 				},
 				1,
 				async (rendered) => {
-					output.push(rendered.getChannelData(0), rendered.getChannelData(1));
+					for (let i = 0; i < numChannels; i++) output.push(rendered.getChannelData(i));
 				},
 			);
 
 			expect(renderCount).toBe(2);
-			expect(measureIntegratedLoudness(output, sampleRate)).toBeCloseTo(-14, 0);
+			// A single 1 kHz tone has a 3 dB crest factor. A second identical channel cancels that difference.
+			expect(measureIntegratedLoudness(output, sampleRate)).toBeCloseTo(-14, 1);
+			expect(20 * Math.log10(Math.max(...output[0]))).toBeCloseTo(
+				numChannels === 1 ? -10.99 : -14,
+				1,
+			);
 			const peak = Math.max(...output.map((channel) => Math.max(...channel.map(Math.abs))));
 			expect(peak).toBeLessThanOrEqual(10 ** (-1 / 20) + 1e-6);
 		} finally {
