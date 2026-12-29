@@ -90,10 +90,7 @@ export function CropSettings(props: Props) {
 			</div>
 			<div className="flex items-center justify-between gap-3 py-1">
 				<span className="text-xs text-muted-foreground">
-					{tSettings(
-						"crop.portraitMouseFollow",
-						"Portrait mouse follow (9:16)",
-					)}
+					{tSettings("crop.portraitMouseFollow", "Portrait mouse follow (9:16)")}
 				</span>
 				<Switch
 					aria-label={tSettings(
