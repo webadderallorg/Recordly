@@ -5,7 +5,8 @@ import { FolderSimple, UploadSimple as Upload, VideoCamera } from "@/components/
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import {
-	invalidateEditorBlurRetry,
+	commitEditorBlurStrength,
+	previewEditorBlurStrength,
 	saveEditorBlurPreference,
 } from "@/components/webcam/webcamBlurPreference";
 import { useScopedT } from "@/contexts/I18nContext";
@@ -175,14 +176,15 @@ export function WebcamSettings({
 	const webcamHeight = webcam?.height ?? webcam?.size ?? DEFAULT_WEBCAM_SIZE;
 	const webcamCrop = normalizeWebcamCropRegion(webcam?.cropRegion);
 
-	const saveBlurPreference = (webcamBackgroundBlur: WebcamOverlaySettings["backgroundBlur"]) => {
+	const updateWebcam = (
+		patch: Partial<WebcamOverlaySettings>,
+		phase: "preview" | "commit" = "commit",
+	) => {
 		if (!webcam || !onWebcamChange) return;
-		void saveEditorBlurPreference(webcamBackgroundBlur);
-	};
-
-	const updateWebcam = (patch: Partial<WebcamOverlaySettings>) => {
-		if (!webcam || !onWebcamChange) return;
-		if (patch.backgroundBlur) invalidateEditorBlurRetry();
+		if (patch.backgroundBlur) {
+			if (phase === "preview") previewEditorBlurStrength(patch.backgroundBlur);
+			else void saveEditorBlurPreference(patch.backgroundBlur);
+		}
 		onWebcamChange({ ...webcam, ...patch });
 	};
 
@@ -250,7 +252,6 @@ export function WebcamSettings({
 								enabled,
 							};
 							updateWebcam({ backgroundBlur });
-							saveBlurPreference(backgroundBlur);
 						}}
 						className="data-[state=checked]:bg-[#2563EB] scale-75"
 					/>
@@ -264,16 +265,12 @@ export function WebcamSettings({
 							max={20}
 							step={1}
 							onChange={(amount) =>
-								updateWebcam({
-									backgroundBlur: {
-										...webcam.backgroundBlur,
-										amount,
-									},
-								})
+								updateWebcam(
+									{ backgroundBlur: { ...webcam.backgroundBlur, amount } },
+									"preview",
+								)
 							}
-							onCommit={(amount) =>
-								saveBlurPreference({ ...webcam.backgroundBlur, amount })
-							}
+							onCommit={commitEditorBlurStrength}
 							formatValue={(amount) => `${Math.round(amount)}`}
 						/>
 						{webcamBlurStatus.status === "loading" ? (

@@ -162,6 +162,7 @@ describe("webcam settings controls", () => {
 		const older = Promise.withResolvers<{ success: boolean }>();
 		const save = vi
 			.fn()
+			.mockResolvedValue({ success: true })
 			.mockReturnValueOnce(older.promise)
 			.mockResolvedValueOnce({ success: false })
 			.mockResolvedValueOnce({ success: false });
@@ -207,13 +208,27 @@ describe("webcam settings controls", () => {
 					backgroundBlur: choice,
 				},
 			});
-			control(
+			const strength = control(
 				preview,
 				SliderControl,
 				(p) => p.label === "effects.webcamBackgroundBlurStrength",
-			).onChange(14);
+			);
+			strength.onChange(14);
 			retry();
 			expect(save).toHaveBeenCalledTimes(3);
+
+			// The preset can be applied by an agent before the pointer is released.
+			apply("blur");
+			strength.onCommit?.(14);
+			expect(save).toHaveBeenCalledTimes(4);
+			expect(save).toHaveBeenLastCalledWith({ webcamBackgroundBlur: choice });
+			// A subsequent drag remains eligible, even at the same strength.
+			strength.onChange(14);
+			strength.onCommit?.(14);
+			expect(save).toHaveBeenCalledTimes(5);
+			expect(save).toHaveBeenLastCalledWith({
+				webcamBackgroundBlur: { enabled: true, amount: 14 },
+			});
 		} finally {
 			preset.mockRestore();
 			vi.unstubAllGlobals();

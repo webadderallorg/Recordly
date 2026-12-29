@@ -35,12 +35,25 @@ export async function saveWebcamBlurPreference(
 // The sidebar and preset menu write the same preference in this editor window.
 // A newer edit or a restored project invalidates both pending errors and retries.
 let editorRevision = 0;
+let pendingStrength: WebcamBackgroundBlurSettings | null = null;
 
 export function invalidateEditorBlurRetry() {
 	editorRevision++;
+	pendingStrength = null;
+}
+
+// The slider can release after a preset, toggle or source change has superseded the drag.
+export function previewEditorBlurStrength(value: WebcamBackgroundBlurSettings) {
+	editorRevision++;
+	pendingStrength = value;
+}
+
+export function commitEditorBlurStrength(amount: number) {
+	if (pendingStrength?.amount === amount) void saveEditorBlurPreference(pendingStrength);
 }
 
 export function saveEditorBlurPreference(value: WebcamBackgroundBlurSettings) {
-	const revision = ++editorRevision;
+	invalidateEditorBlurRetry();
+	const revision = editorRevision;
 	return saveWebcamBlurPreference(value, () => revision === editorRevision);
 }
