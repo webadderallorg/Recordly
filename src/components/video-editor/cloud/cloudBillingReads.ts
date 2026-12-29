@@ -3,6 +3,7 @@ import {
 	parseCloudBillingCatalog,
 	parseCloudBillingStatus,
 } from "@/types/cloudBilling";
+import { rememberPublicPrices } from "./publicPricingCache";
 
 const STATUS_FRESH_MS = 60_000;
 const CATALOG_FRESH_MS = 5 * 60_000;
@@ -60,7 +61,10 @@ export function readCloudBilling(
 			}
 			// A malformed response must never become a cached entitlement or price.
 			if (action === "status") parseCloudBillingStatus(result);
-			else parseCloudBillingCatalog(result);
+			else {
+				const catalog = parseCloudBillingCatalog(result);
+				if (reads.get(key) === entry) rememberPublicPrices(endpoint, catalog);
+			}
 			entry.expiresAt =
 				Date.now() + (action === "status" ? STATUS_FRESH_MS : CATALOG_FRESH_MS);
 			return result;
