@@ -69,6 +69,8 @@
 		},
 		"systemAudioToggleDisabledTip": "Systemaudio kann während der Aufnahme nicht umgeschaltet werden",
 		"selectAudioOutputToEnable": "Audioausgabe zum Aktivieren auswählen",
+		"defaultAudioOutput": "Standardausgabe",
+		"defaultAudioOutputNamed": "Standard – {{name}}",
 		"noAudioOutputsFound": "Keine Audioausgabegeräte gefunden"
 	},
 	"sourceSelector": {

@@ -3,13 +3,18 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { SystemAudioPopover } from "./SystemAudioPopover";
 
-vi.mock("@/contexts/I18nContext", () => ({ useScopedT: () => (key: string) => key }));
+const output = vi.hoisted(() => ({ deviceId: "default", label: "USB" }));
+vi.mock("@/contexts/I18nContext", () => ({
+	useScopedT: () => (key: string, _fallback?: string, vars?: { name: string }) =>
+		key === "recording.defaultAudioOutputNamed"
+			? `Standard – ${vars?.name}`
+			: key === "recording.defaultAudioOutput"
+				? "Standardausgabe"
+				: key,
+}));
 vi.mock("@/hooks/audioOutputDevices", () => ({
 	useAudioOutputDevices: () => ({
-		devices: [
-			{ deviceId: "usb", label: "USB" },
-			{ deviceId: "default", label: "Default" },
-		],
+		devices: [{ deviceId: "usb", label: "USB" }, output],
 		selectedDeviceId: "usb",
 	}),
 }));
@@ -38,7 +43,7 @@ it("highlights just the selected audio output in the audio menu", () => {
 		<SystemAudioPopover systemAudioEnabled onSelectDevice={() => undefined} />,
 	);
 	expect(html).toContain('aria-pressed="true">USB');
-	expect(html).toContain('aria-pressed="false">Default');
+	expect(html).toContain('aria-pressed="false">Standard – USB');
 });
 
 it("names each playback meter after its output device", () => {
@@ -46,6 +51,19 @@ it("names each playback meter after its output device", () => {
 		<SystemAudioPopover systemAudioEnabled onSelectDevice={() => undefined} />,
 	);
 	expect(html).toContain('aria-label="USB"');
-	expect(html).toContain('aria-label="Default"');
+	expect(html).toContain('aria-label="Standard – USB"');
 	expect(html).not.toContain('aria-label="microphoneLevel"');
+});
+
+it("localizes both the default row and its meter without a browser device name", () => {
+	output.label = "";
+	try {
+		const html = renderToStaticMarkup(
+			<SystemAudioPopover systemAudioEnabled onSelectDevice={() => undefined} />,
+		);
+		expect(html).toContain('aria-pressed="false">Standardausgabe');
+		expect(html).toContain('aria-label="Standardausgabe"');
+	} finally {
+		output.label = "USB";
+	}
 });

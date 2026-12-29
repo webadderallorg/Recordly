@@ -69,6 +69,8 @@
 		},
 		"systemAudioToggleDisabledTip": "録画中はシステム音声を切り替えられません",
 		"selectAudioOutputToEnable": "有効にする音声出力を選択",
+		"defaultAudioOutput": "既定の出力",
+		"defaultAudioOutputNamed": "既定（{{name}}）",
 		"noAudioOutputsFound": "音声出力が見つかりません"
 	},
 	"sourceSelector": {

@@ -69,6 +69,8 @@
 		},
 		"systemAudioToggleDisabledTip": "El audio del sistema no se puede alternar durante la grabación",
 		"selectAudioOutputToEnable": "Selecciona una salida de audio para activarla",
+		"defaultAudioOutput": "Salida predeterminada",
+		"defaultAudioOutputNamed": "Predeterminada – {{name}}",
 		"noAudioOutputsFound": "No se encontraron salidas de audio"
 	},
 	"sourceSelector": {

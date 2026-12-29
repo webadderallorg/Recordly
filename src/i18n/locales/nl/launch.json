@@ -69,6 +69,8 @@
 		},
 		"systemAudioToggleDisabledTip": "Systeemaudio kan niet worden gewijzigd tijdens de opname",
 		"selectAudioOutputToEnable": "Selecteer een audio-uitgang om in te schakelen",
+		"defaultAudioOutput": "Standaarduitvoer",
+		"defaultAudioOutputNamed": "Standaard – {{name}}",
 		"noAudioOutputsFound": "Geen audio-uitgangen gevonden"
 	},
 	"sourceSelector": {

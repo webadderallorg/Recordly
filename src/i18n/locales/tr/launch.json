@@ -69,6 +69,8 @@
 		},
 		"systemAudioToggleDisabledTip": "Kayıt sırasında sistem sesi açılıp kapatılamaz",
 		"selectAudioOutputToEnable": "Etkinleştirmek için bir ses çıkışı seçin",
+		"defaultAudioOutput": "Varsayılan çıkış",
+		"defaultAudioOutputNamed": "Varsayılan – {{name}}",
 		"noAudioOutputsFound": "Ses çıkışı bulunamadı"
 	},
 	"sourceSelector": {

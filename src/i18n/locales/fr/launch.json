@@ -69,6 +69,8 @@
 		},
 		"systemAudioToggleDisabledTip": "L’audio système ne peut pas être basculé pendant l’enregistrement",
 		"selectAudioOutputToEnable": "Sélectionnez une sortie audio à activer",
+		"defaultAudioOutput": "Sortie par défaut",
+		"defaultAudioOutputNamed": "Par défaut – {{name}}",
 		"noAudioOutputsFound": "Aucune sortie audio trouvée"
 	},
 	"sourceSelector": {

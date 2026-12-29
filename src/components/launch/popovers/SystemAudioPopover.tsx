@@ -38,33 +38,43 @@ export function SystemAudioPopover({
 					{t("recording.selectAudioOutputToEnable", "Select an output to enable")}
 				</div>
 			)}
-			{devices.map((device) => (
-				<DropdownItem
-					key={device.deviceId}
-					icon={
-						selectedDeviceId === device.deviceId ? (
-							<SpeakerHighIcon size={16} />
-						) : (
-							<SpeakerXIcon size={16} />
-						)
-					}
-					selected={selectedDeviceId === device.deviceId}
-					onClick={() => {
-						onSelectDevice(device);
-					}}
-					trailing={
-						getSystemAudioLevel(levels, device.deviceId) !== undefined && (
-							<AudioLevelMeter
-								label={device.label}
-								level={levels[device.deviceId]}
-								className="w-16 shrink-0"
-							/>
-						)
-					}
-				>
-					{device.label}
-				</DropdownItem>
-			))}
+			{devices.map((device) => {
+				const label =
+					device.deviceId !== "default"
+						? device.label
+						: device.label
+							? t("recording.defaultAudioOutputNamed", "Default – {{name}}", {
+									name: device.label,
+								})
+							: t("recording.defaultAudioOutput", "Default output");
+				return (
+					<DropdownItem
+						key={device.deviceId}
+						icon={
+							selectedDeviceId === device.deviceId ? (
+								<SpeakerHighIcon size={16} />
+							) : (
+								<SpeakerXIcon size={16} />
+							)
+						}
+						selected={selectedDeviceId === device.deviceId}
+						onClick={() => {
+							onSelectDevice(device);
+						}}
+						trailing={
+							getSystemAudioLevel(levels, device.deviceId) !== undefined && (
+								<AudioLevelMeter
+									label={label}
+									level={levels[device.deviceId]}
+									className="w-16 shrink-0"
+								/>
+							)
+						}
+					>
+						{label}
+					</DropdownItem>
+				);
+			})}
 			{!isLoading && devices.length === 0 && (
 				<div className="text-center text-xs text-[var(--launch-text-muted)] py-4">
 					{t("recording.noAudioOutputsFound", "No audio outputs found")}

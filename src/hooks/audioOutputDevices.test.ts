@@ -50,7 +50,7 @@ describe("resolveAudioOutputDeviceSelection", () => {
 	it("returns the default selection when no outputs are exposed", () => {
 		expect(resolveAudioOutputDeviceSelection([], "missing", "已拔出设备")).toEqual({
 			deviceId: "default",
-			label: "Default output",
+			label: "",
 		});
 	});
 });
@@ -63,12 +63,37 @@ describe("audio output device request ordering", () => {
 });
 
 describe("enrichNativeAudioOutputLabels", () => {
+	it("does not guess the suffix for duplicate endpoint names or conflicting browser labels", () => {
+		const devices = [
+			{ deviceId: "one", label: "Headset" },
+			{ deviceId: "two", label: "Headset" },
+		];
+		const browser = [
+			{ deviceId: "a", label: "Headset (0123:0011)", groupId: "" },
+			{ deviceId: "b", label: "Headset (0123:0022)", groupId: "" },
+		];
+		expect(enrichNativeAudioOutputLabels(devices, browser)).toEqual(devices);
+		expect(enrichNativeAudioOutputLabels(devices, [browser[0]])).toEqual(devices);
+		expect(enrichNativeAudioOutputLabels([devices[0]], browser)).toEqual([devices[0]]);
+	});
+
+	it("treats identical browser role aliases as one label", () => {
+		const device = { deviceId: "one", label: "Headset" };
+		const browser = [
+			{ deviceId: "a", label: "Headset (0123:0011)", groupId: "" },
+			{ deviceId: "default", label: "Default - Headset (0123:0011)", groupId: "" },
+		];
+		expect(enrichNativeAudioOutputLabels([device], browser)[0].label).toBe(
+			"Headset (0123:0011)",
+		);
+	});
+
 	it("uses the browser label with the USB vendor and product ID", () => {
 		const nativeDevices = [{ deviceId: "native-yeti", label: "扬声器 (Yeti Nano)" }];
 		const browserDevices = [
 			{
 				deviceId: "browser-yeti",
-				label: "Default - 扬声器 (Yeti Nano) (046d:0acf)",
+				label: "扬声器 (Yeti Nano) (046d:0acf)",
 				groupId: "",
 			},
 		];
@@ -115,7 +140,7 @@ describe("enrichNativeAudioOutputLabels", () => {
 });
 
 describe("getDefaultAudioOutputLabel", () => {
-	it("keeps the Default role and enriches the selected output label", () => {
+	it("returns the device name without a hardcoded role prefix", () => {
 		const browserDevices = [
 			{
 				deviceId: "default",
@@ -124,17 +149,15 @@ describe("getDefaultAudioOutputLabel", () => {
 			},
 		];
 
-		expect(getDefaultAudioOutputLabel(browserDevices)).toBe(
-			"Default - 扬声器 (Yeti Nano) (046d:0acf)",
-		);
+		expect(getDefaultAudioOutputLabel(browserDevices)).toBe("扬声器 (Yeti Nano) (046d:0acf)");
 	});
 
-	it("falls back to the generic label when the browser exposes no default output", () => {
+	it("leaves the name empty when the browser exposes no default output", () => {
 		expect(
 			getDefaultAudioOutputLabel([
 				{ deviceId: "speaker-1", label: "扬声器 (Yeti Nano)", groupId: "" },
 			]),
-		).toBe("Default output");
+		).toBe("");
 	});
 
 	it("does not treat the blank-label placeholder as a real default name", () => {
@@ -142,7 +165,7 @@ describe("getDefaultAudioOutputLabel", () => {
 			getDefaultAudioOutputLabel([
 				{ deviceId: "default", label: "Output default", groupId: "" },
 			]),
-		).toBe("Default output");
+		).toBe("");
 	});
 });
 

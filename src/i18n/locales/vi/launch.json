@@ -69,6 +69,8 @@
 		},
 		"systemAudioToggleDisabledTip": "Không thể bật hoặc tắt âm thanh hệ thống khi đang ghi",
 		"selectAudioOutputToEnable": "Chọn đầu ra âm thanh để bật",
+		"defaultAudioOutput": "Đầu ra mặc định",
+		"defaultAudioOutputNamed": "Mặc định – {{name}}",
 		"noAudioOutputsFound": "Không tìm thấy đầu ra âm thanh"
 	},
 	"sourceSelector": {

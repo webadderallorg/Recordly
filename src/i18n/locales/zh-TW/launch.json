@@ -69,6 +69,8 @@
 		},
 		"systemAudioToggleDisabledTip": "錄製過程中無法切換系統音訊",
 		"selectAudioOutputToEnable": "選擇要啟用的音訊輸出",
+		"defaultAudioOutput": "預設輸出",
+		"defaultAudioOutputNamed": "預設（{{name}}）",
 		"noAudioOutputsFound": "找不到音訊輸出裝置"
 	},
 	"sourceSelector": {

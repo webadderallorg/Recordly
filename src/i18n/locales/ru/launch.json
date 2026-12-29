@@ -69,6 +69,8 @@
 		},
 		"systemAudioToggleDisabledTip": "Нельзя переключать системный звук во время записи",
 		"selectAudioOutputToEnable": "Выберите аудиовыход для включения",
+		"defaultAudioOutput": "Выход по умолчанию",
+		"defaultAudioOutputNamed": "По умолчанию — {{name}}",
 		"noAudioOutputsFound": "Аудиовыходы не найдены"
 	},
 	"sourceSelector": {

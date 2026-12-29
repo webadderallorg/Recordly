@@ -39,6 +39,8 @@ export function mergeAudioOutputLevels(
 	levels: Record<string, number>,
 	events: unknown[],
 ): Record<string, number> {
+	// An empty batch signals that the monitor stopped unexpectedly.
+	if (events.length === 0) return {};
 	const next = { ...levels };
 	for (const item of events) {
 		const event = normalizeAudioOutputLevelEvent(item);

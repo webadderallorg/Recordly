@@ -135,6 +135,9 @@ export function createAudioOutputLevelMonitorManager(
 	const stop = async (): Promise<{ success: boolean }> => {
 		const current = monitorProcess;
 		if (!current) return { success: true };
+		// Discard pending readings and detach before the intentional close. The
+		// serialized queue still waits for this process before launching another.
+		clearProcess(current);
 
 		return new Promise((resolve) => {
 			let settled = false;
@@ -152,7 +155,6 @@ export function createAudioOutputLevelMonitorManager(
 				if (settled) return;
 				settled = true;
 				clearTimeout(timer);
-				clearProcess(current);
 				resolve({ success: true });
 			};
 
@@ -242,16 +244,17 @@ export function createAudioOutputLevelMonitorManager(
 		child.stderr.on("data", (chunk) => {
 			diagnostic = (diagnostic + chunk.toString()).slice(-512);
 		});
-		child.once("error", (error) => {
-			finishStartup?.(String(error));
+		const exited = (reason: string) => {
+			if (monitorProcess !== child) return;
 			clearProcess(child);
-		});
+			if (finishStartup) finishStartup(reason);
+			// Only an unexpected exit after startup sends an empty batch. The HUD
+			// drops every reading, including endpoints absent from the last batch.
+			else broadcast([]);
+		};
+		child.once("error", (error) => exited(String(error)));
 		child.once("close", (code) => {
-			finishStartup?.(
-				diagnostic.trim() ||
-					`Audio output monitor closed before its first reading (${code})`,
-			);
-			clearProcess(child);
+			exited(diagnostic.trim() || `Audio output monitor closed (${code})`);
 		});
 
 		return ready;

@@ -60,3 +60,7 @@ it("removes stale readings during recovery and restores zero when silent", () =>
 	expect(unavailable).toEqual({ speaker: 20 });
 	expect(mergeAudioOutputLevels(unavailable, [silent])).toEqual({ usb: 0, speaker: 20 });
 });
+
+it("drops every stale endpoint when the monitor stops", () => {
+	expect(mergeAudioOutputLevels({ default: 38, usb: 85 }, [])).toEqual({});
+});

@@ -26,7 +26,7 @@ export function isLatestAudioOutputDeviceRequest(
 
 const DEFAULT_OUTPUT_DEVICE: AudioOutputDevice = {
 	deviceId: "default",
-	label: "Default output",
+	label: "",
 	groupId: "",
 };
 
@@ -85,7 +85,7 @@ function mapAudioOutputDevices(mediaDevices: MediaDeviceInfo[]): AudioOutputDevi
 		.filter((device) => device.kind === "audiooutput")
 		.map((device) => ({
 			deviceId: device.deviceId,
-			label: device.label || `Output ${device.deviceId.slice(0, 8)}`,
+			label: device.label,
 			groupId: device.groupId,
 		}));
 }
@@ -120,34 +120,34 @@ export function getDefaultAudioOutputLabel(browserDevices: AudioOutputDevice[]):
 	const normalizedLabel =
 		normalizeBrowserAudioOutputLabel(browserDefaultDevice.label) ??
 		browserDefaultDevice.label.trim().replace(AUDIO_OUTPUT_ROLE_PREFIX, "").trim();
-	return `Default - ${normalizedLabel}`;
+	return normalizedLabel;
 }
 
 export function enrichNativeAudioOutputLabels(
 	nativeDevices: NativeAudioOutputDevice[],
 	browserDevices: AudioOutputDevice[],
 ): NativeAudioOutputDevice[] {
-	return nativeDevices.map((nativeDevice) => {
-		const nativeLabel = nativeDevice.label.trim();
-		const matchingBrowserDevice = browserDevices.find((browserDevice) => {
-			const enrichedLabel = normalizeBrowserAudioOutputLabel(browserDevice.label);
-			if (!enrichedLabel) {
-				return false;
-			}
-
-			const usbIdStart = enrichedLabel.lastIndexOf(" (");
-			return enrichedLabel.slice(0, usbIdStart).trim() === nativeLabel;
-		});
-
-		if (!matchingBrowserDevice) {
-			return nativeDevice;
-		}
-
-		return {
-			...nativeDevice,
-			label:
-				normalizeBrowserAudioOutputLabel(matchingBrowserDevice.label) ?? nativeDevice.label,
-		};
+	// Chromium may expose the same endpoint both by ID and as a role alias.
+	// Only display a USB suffix when both the native name and suffix are unique.
+	const labelsByName = new Map<string, Set<string>>();
+	for (const device of browserDevices) {
+		const label = normalizeBrowserAudioOutputLabel(device.label);
+		if (!label) continue;
+		const name = label.slice(0, label.lastIndexOf(" (")).trim();
+		const labels = labelsByName.get(name) ?? new Set<string>();
+		labels.add(label);
+		labelsByName.set(name, labels);
+	}
+	const counts = new Map<string, number>();
+	for (const device of nativeDevices) {
+		const name = device.label.trim();
+		counts.set(name, (counts.get(name) ?? 0) + 1);
+	}
+	return nativeDevices.map((device) => {
+		const name = device.label.trim();
+		const labels = labelsByName.get(name);
+		if (counts.get(name) !== 1 || labels?.size !== 1) return device;
+		return { ...device, label: [...labels][0] };
 	});
 }
 

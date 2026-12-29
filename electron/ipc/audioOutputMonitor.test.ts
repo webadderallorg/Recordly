@@ -227,6 +227,36 @@ describe("audio monitor owner cleanup", () => {
 		return { child, manager };
 	}
 
+	it("resets all meters once on helper failure and discards pending readings", async () => {
+		vi.useFakeTimers();
+		try {
+			const { child, manager } = setup();
+			const owner = new FakeOwner();
+			await manager.subscribe(owner);
+			child.stdout.write("AUDIO_LEVEL\tusb\t0.1\t0.4\n");
+			await vi.advanceTimersByTimeAsync(50);
+			expect(owner.send).toHaveBeenCalledTimes(1);
+			child.stdout.write("AUDIO_LEVEL\tusb\t0.2\t0.5\n");
+			child.emit("error", new Error("helper failure"));
+			child.emit("close", 1);
+			await vi.advanceTimersByTimeAsync(100);
+			expect(owner.send).toHaveBeenCalledTimes(2);
+			expect(owner.send).toHaveBeenLastCalledWith("audio-output-level", []);
+			await manager.unsubscribe(owner);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("clears stale levels when the helper exits without an error event", async () => {
+		const { child, manager } = setup();
+		const owner = new FakeOwner();
+		await manager.subscribe(owner);
+		child.emit("close", 1);
+		expect(owner.send).toHaveBeenCalledExactlyOnceWith("audio-output-level", []);
+		await manager.unsubscribe(owner);
+	});
+
 	it("handles an asynchronous broken pipe without waiting for the timeout", async () => {
 		vi.useFakeTimers();
 		try {

@@ -69,6 +69,8 @@
 		},
 		"systemAudioToggleDisabledTip": "System audio cannot be toggled during recording",
 		"selectAudioOutputToEnable": "Select an audio output to enable",
+		"defaultAudioOutput": "Default output",
+		"defaultAudioOutputNamed": "Default – {{name}}",
 		"noAudioOutputsFound": "No audio outputs found"
 	},
 	"sourceSelector": {

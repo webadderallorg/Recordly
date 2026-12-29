@@ -69,6 +69,8 @@
 		},
 		"systemAudioToggleDisabledTip": "L'audio di sistema non può essere attivato/disattivato durante la registrazione",
 		"selectAudioOutputToEnable": "Seleziona un’uscita audio da abilitare",
+		"defaultAudioOutput": "Uscita predefinita",
+		"defaultAudioOutputNamed": "Predefinita – {{name}}",
 		"noAudioOutputsFound": "Nessuna uscita audio trovata"
 	},
 	"sourceSelector": {
