@@ -197,7 +197,7 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		if (clipRegions) outputDurationMs = getTimelineDurationMs(clipRegions, sourceDurationMs);
 
 		const speedSpans = audioRegions.some((region) => region.matchClipSpeed)
-			? this.getSliceOutputSpans(slices)
+			? (clipRegions ?? this.getSliceOutputSpans(slices))
 			: [];
 		const regionEntries: PreparedOfflineRender["regionEntries"] = [];
 		// Muted regions still define timeline duration even without a decoded buffer.

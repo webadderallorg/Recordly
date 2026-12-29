@@ -1,4 +1,4 @@
-import { mapAudioRegionEdge } from "../../audio/audioRegionTiming";
+import { getAudioWaveformTiming } from "../../audio/audioRegionTiming";
 import { formatClipSpeedLabel } from "../../clipSpeedChange";
 import type {
 	AnnotationRegion,
@@ -94,15 +94,12 @@ export function buildTimelineItems(params: {
 	}));
 
 	const audios: TimelineRenderItem[] = audioRegions.map((region) => {
-		const sourceStartMs = region.sourceStartMs ?? 0;
 		return {
 			id: region.id,
 			rowId: getAudioTrackRowId(region.trackIndex ?? 0),
 			span: { start: region.startMs, end: region.endMs },
-			sourceSpan: {
-				start: sourceStartMs,
-				end: mapAudioRegionEdge(region, region.endMs, clipRegions).sourceMs,
-			},
+			...getAudioWaveformTiming(region, clipRegions),
+			audioSpeedSpans: region.matchClipSpeed ? clipRegions : undefined,
 			label: getAudioLabel(region),
 			audioPath: region.audioPath,
 			audioGain: region.volume,

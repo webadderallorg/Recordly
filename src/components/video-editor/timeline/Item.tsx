@@ -15,6 +15,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { cn } from "@/lib/utils";
+import type { AudioRegionPlaybackSegment } from "../audio/audioRegionTiming";
 import { formatClipSpeedLabel } from "../clipSpeedChange";
 import type { AnnotationType } from "../types";
 import { AnnotationLabel } from "./AnnotationLabel";
@@ -57,6 +58,7 @@ interface ItemProps {
 	speedValue?: number;
 	waveformPeaks?: AudioPeaksData | null;
 	waveformSegmentSpan?: Span;
+	waveformSegments?: AudioRegionPlaybackSegment[];
 	waveformGain?: number;
 	waveformNormalize?: boolean;
 	muted?: boolean;
@@ -106,6 +108,7 @@ export default function Item({
 	speedValue,
 	waveformPeaks = null,
 	waveformSegmentSpan,
+	waveformSegments,
 	waveformGain = 1,
 	waveformNormalize = false,
 	muted = false,
@@ -581,8 +584,14 @@ export default function Item({
 							peaks={audioPeaks}
 							segmentStartMs={waveformSegmentSpan?.start ?? span.start}
 							segmentEndMs={waveformSegmentSpan?.end ?? span.end}
-							timelineStartMs={displaySpan.start}
-							timelineEndMs={displaySpan.end}
+							segments={waveformSegments}
+							timelineStartMs={
+								waveformSegments?.[0]?.timelineStartMs ?? displaySpan.start
+							}
+							timelineEndMs={
+								waveformSegments?.[waveformSegments.length - 1]?.timelineEndMs ??
+								displaySpan.end
+							}
 							gain={waveformGain}
 							normalize={waveformNormalize}
 							className={glassStyles.audioWaveform}

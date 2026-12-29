@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createWaveformSourceReader, getAudioWaveformTiming } from "../../audio/audioRegionTiming";
 import {
 	buildAllRegionSpans,
 	buildTimelineItems,
@@ -226,4 +227,37 @@ it("uses matched speed for audio waveform bounds and slow-motion left extension"
 	expect(buildAllRegionSpans(input).find((item) => item.id === "music")?.minResizeStartMs).toBe(
 		1000,
 	);
+});
+
+it("samples matched waveform peaks across a fast clip, a gap and a slow clip", () => {
+	const region = {
+		id: "music",
+		startMs: 0,
+		endMs: 3000,
+		sourceStartMs: 100,
+		audioPath: "song.wav",
+		volume: 1,
+		matchClipSpeed: true,
+	};
+	const clips = [
+		{ id: "fast", startMs: 0, endMs: 1000, speed: 2 },
+		{ id: "slow", startMs: 2000, endMs: 3000, speed: 0.5 },
+	];
+	const music = buildTimelineItems({
+		zoomRegions: [],
+		annotationRegions: [],
+		clipRegions: clips,
+		audioRegions: [region],
+	}).find((item) => item.id === region.id);
+	const read = createWaveformSourceReader(
+		music?.audioSegments ?? [],
+		music?.sourceSpan?.start ?? 0,
+	);
+	expect([375, 999, 1001, 1500, 2500, 3000].map(read)).toEqual([
+		850, 2098, 2101, 2600, 3350, 3600,
+	]);
+	const trim = getAudioWaveformTiming(region, clips, { start: 375, end: 3000 });
+	expect(trim.sourceSpan).toEqual({ start: 850, end: 3600 });
+	const move = getAudioWaveformTiming(region, clips, { start: 1000, end: 4000 });
+	expect(move.sourceSpan).toEqual({ start: 100, end: 2600 });
 });

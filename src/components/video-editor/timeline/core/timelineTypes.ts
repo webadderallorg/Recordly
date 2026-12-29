@@ -1,5 +1,6 @@
 import type { Span } from "dnd-timeline";
 import type { ShortcutBinding } from "@/lib/shortcuts";
+import type { AudioRegionPlaybackSegment, TimelineSpeedSpan } from "../../audio/audioRegionTiming";
 import type { AnnotationType, ZoomMode } from "../../types";
 
 export interface ClipSequenceSpan extends Span {
@@ -46,6 +47,8 @@ export interface TimelineRenderItem {
 	audioPath?: string;
 	audioGain?: number;
 	audioNormalize?: boolean;
+	audioSegments?: AudioRegionPlaybackSegment[];
+	audioSpeedSpans?: TimelineSpeedSpan[];
 	annotationType?: AnnotationType;
 	zoomDepth?: number;
 	zoomMode?: ZoomMode;

@@ -111,3 +111,41 @@ export function mapAudioRegionEdge(
 	}
 	return { timelineMs: timeMs, sourceMs };
 }
+
+/** Source bounds and intervening rates for a waveform, including live moves and trims. */
+export function getAudioWaveformTiming(
+	region: { startMs: number; endMs: number; sourceStartMs?: number; matchClipSpeed?: boolean },
+	spans: TimelineSpeedSpan[],
+	preview = { start: region.startMs, end: region.endMs },
+) {
+	const leftTrim = preview.start !== region.startMs && preview.end === region.endMs;
+	const { timelineMs: startMs, sourceMs: start } = leftTrim
+		? mapAudioRegionEdge(region, preview.start, spans)
+		: { timelineMs: preview.start, sourceMs: region.sourceStartMs ?? 0 };
+	const audioSegments = buildAudioRegionPlaybackSegments(
+		{ startMs, endMs: preview.end, matchClipSpeed: region.matchClipSpeed },
+		spans,
+	);
+	const last = audioSegments[audioSegments.length - 1];
+	const end = last
+		? start + last.audioOffsetMs + (last.timelineEndMs - last.timelineStartMs) * last.speed
+		: start;
+	return { sourceSpan: { start, end }, audioSegments };
+}
+
+/** Canvas pixels advance from left to right, so each speed boundary is crossed once. */
+export function createWaveformSourceReader(
+	segments: AudioRegionPlaybackSegment[],
+	sourceStartMs: number,
+) {
+	let index = 0;
+	return (timelineMs: number) => {
+		while (index + 1 < segments.length && timelineMs >= segments[index].timelineEndMs) index++;
+		const segment = segments[index];
+		return segment
+			? sourceStartMs +
+					segment.audioOffsetMs +
+					(timelineMs - segment.timelineStartMs) * segment.speed
+			: sourceStartMs;
+	};
+}

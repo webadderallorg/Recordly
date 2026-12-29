@@ -493,3 +493,30 @@ it.each([8000, 48000])("keeps the end of a slow matched overlay audible at %i Hz
 	const tail = result.getChannelData(0).slice(-sampleRate / 10);
 	expect(Math.min(...tail)).toBeGreaterThan(0.45);
 });
+
+it("uses exact timeline boundaries for matched music despite rounded clip source times", async () => {
+	const processor = new TestAudioProcessor();
+	const prepared = await processor.prepare(
+		"file:///tmp/source.mp4",
+		[],
+		[],
+		[
+			{
+				id: "music",
+				audioPath: "/music.mp3",
+				startMs: 0,
+				endMs: 4000,
+				volume: 1,
+				matchClipSpeed: true,
+			},
+		],
+		[],
+		undefined,
+		undefined,
+		[{ id: "slow", startMs: 0, endMs: 3002, sourceStartMs: 0, speed: 0.25 }],
+	);
+	expect(prepared.regionEntries[0].segments).toEqual([
+		{ timelineStartMs: 0, timelineEndMs: 3002, audioOffsetMs: 0, speed: 0.25 },
+		{ timelineStartMs: 3002, timelineEndMs: 4000, audioOffsetMs: 750.5, speed: 1 },
+	]);
+});
