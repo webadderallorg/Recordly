@@ -37,8 +37,6 @@ vi.mock("../../../trustedRenderer", () => ({
 }));
 
 vi.mock("../../cursor/telemetry", () => ({
-	isRecordingMarkerSample: (sample: { interactionType?: string }) =>
-		sample.interactionType === "manual-zoom" || sample.interactionType === "mistake-marker",
 	normalizeCursorTelemetrySamples: mocks.normalizeCursorTelemetrySamples,
 	pauseCursorCaptureAtBoundary: mocks.pauseCursorCaptureAtBoundary,
 	resumeCursorCapture: mocks.resumeCursorCapture,

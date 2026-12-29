@@ -1,4 +1,4 @@
-import { isRecordingMarkerSample } from "../cursor/telemetry";
+import { isRecordingMarkerSample } from "../cursor/recordingMarker";
 import type { CursorTelemetryPoint } from "../types";
 
 type Size = { width: number; height: number };

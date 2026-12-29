@@ -33,15 +33,9 @@ import {
 } from "../state";
 import type { CursorInteractionType, CursorTelemetryPoint, CursorVisualType } from "../types";
 import { getScreen, getTelemetryPathForVideo } from "../utils";
+import { isRecordingMarkerSample } from "./recordingMarker";
 
 let activeRecordingMarkers: CursorTelemetryPoint[] = [];
-
-/** Shortcut markers are kept apart from pointer samples and never evicted. */
-export function isRecordingMarkerSample(sample: Partial<CursorTelemetryPoint> | null | undefined) {
-	return (
-		sample?.interactionType === "manual-zoom" || sample?.interactionType === "mistake-marker"
-	);
-}
 
 export function clamp(value: number, min: number, max: number) {
 	return Math.min(max, Math.max(min, value));

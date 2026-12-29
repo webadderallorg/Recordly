@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import { type IpcMainInvokeEvent, ipcMain } from "electron";
 import { isTrustedRenderer } from "../../../trustedRenderer";
+import { isRecordingMarkerSample } from "../../cursor/recordingMarker";
 import {
-	isRecordingMarkerSample,
 	normalizeCursorTelemetrySamples,
 	pauseCursorCaptureAtBoundary,
 	resumeCursorCapture,
