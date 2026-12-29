@@ -21,8 +21,11 @@ const languageNames = [
 	"한국어",
 	"日本語",
 	"Português (Brasil)",
+	"Русский",
+	"Tiếng Việt",
 	"简体中文",
 	"繁體中文",
+	"Türkçe",
 ];
 const expectedUpgradeLabels: Record<(typeof SUPPORTED_LOCALES)[number], string> = {
 	en: "Upgrade",
@@ -34,9 +37,71 @@ const expectedUpgradeLabels: Record<(typeof SUPPORTED_LOCALES)[number], string> 
 	ko: "업그레이드",
 	ja: "アップグレード",
 	"pt-BR": "Fazer upgrade",
+	ru: "Улучшить тариф",
+	vi: "Nâng cấp",
 	"zh-CN": "升级",
 	"zh-TW": "升級",
+	tr: "Yükselt",
 };
+
+test("the language field keeps its box while the highlight snaps between options", async ({
+	page,
+}) => {
+	await installDesktopBridge(page);
+	await page.addInitScript(() => {
+		localStorage.setItem("recordly.locale", "en");
+		const animate = Element.prototype.animate;
+		Element.prototype.animate = function (...args) {
+			const animation = animate.apply(this, args);
+			if (
+				this.classList.contains("sliding-highlight") &&
+				animation.id === "highlight-slide"
+			) {
+				const timing = animation.effect?.getTiming();
+				this.setAttribute("data-test-slide-easing", timing?.easing ?? "");
+			}
+			return animation;
+		};
+	});
+	await page.goto("/?windowType=editor");
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
+	const trigger = page.locator(".settings-language-trigger");
+	await expect(trigger).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+	await trigger.press("Enter");
+	const list = page.getByRole("listbox");
+	const highlight = list.locator("..").locator(".sliding-highlight");
+	await list.getByRole("option", { name: "English", exact: true }).hover();
+	await expect(highlight).toHaveAttribute("data-visible", "");
+	const german = list.getByRole("option", { name: "Deutsch", exact: true });
+	await german.hover();
+	await expect(highlight).not.toHaveAttribute("data-test-slide-easing");
+	await expect
+		.poll(async () => {
+			const [row, pill] = await Promise.all([german.boundingBox(), highlight.boundingBox()]);
+			return row && pill ? Math.abs(row.y - pill.y) : Infinity;
+		})
+		.toBeLessThan(1);
+});
+
+test("language stays active when the native preference could not be saved", async ({ page }) => {
+	await installDesktopBridge(page);
+	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.setAppLocale = async (locale) => {
+			document.documentElement.dataset.nativeLocale = locale;
+			return locale !== "de";
+		};
+	});
+	await page.addInitScript(() => localStorage.setItem("recordly.locale", "en"));
+	await page.goto("/?windowType=editor");
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
+	await page.locator(".settings-language-trigger").click();
+	await page.getByRole("option", { name: "Deutsch", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute("lang", "de");
+	await expect(page.locator("html")).toHaveAttribute("data-native-locale", "de");
+	await expect(
+		page.getByText(catalog("de", "settings").appPreferences.languageSaveFailed),
+	).toBeVisible();
+});
 
 for (const [index, locale] of SUPPORTED_LOCALES.entries()) {
 	test(`language selection updates editor, settings, library and pricing in ${locale}`, async ({
@@ -71,11 +136,7 @@ for (const [index, locale] of SUPPORTED_LOCALES.entries()) {
 		});
 		await page.addInitScript(() => localStorage.setItem("recordly.locale", "en"));
 		await page.goto("/?windowType=editor");
-		await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-		await page
-			.getByRole("dialog", { name: "Account menu", exact: true })
-			.getByRole("button", { name: "Settings", exact: true })
-			.click();
+		await page.getByRole("button", { name: "Settings", exact: true }).click();
 		// The selector itself remains stable while all surrounding text changes.
 		await page.locator(".settings-language-trigger").click();
 		const languageMenu = page.getByRole("listbox");
@@ -105,14 +166,11 @@ for (const [index, locale] of SUPPORTED_LOCALES.entries()) {
 		).toBe(common.actions.cancel);
 		expect(await page.evaluate(() => localStorage.getItem("recordly.locale"))).toBe(locale);
 		await expect(page.getByText(common.app.language, { exact: true }).first()).toBeVisible();
-		await page
-			.locator(".settings-language-field")
-			.getByRole("button", { name: common.app.language, exact: true })
-			.hover();
-		await expect(page.getByRole("tooltip")).toHaveText(
-			settings.appPreferences.languageDescription,
-		);
-		await page.mouse.move(0, 0);
+		await expect(
+			page
+				.locator(".settings-language-field")
+				.getByText(settings.appPreferences.languageDescription, { exact: true }),
+		).toBeVisible();
 		await expect(
 			page.getByRole("tab", { name: settings.categories.general, exact: true }),
 		).toBeVisible();
@@ -155,8 +213,10 @@ for (const [index, locale] of SUPPORTED_LOCALES.entries()) {
 		await expect(pricing).toBeVisible();
 		const pricingHeading = pricing.getByRole("heading", { level: 2 });
 		await expect(pricingHeading).toBeVisible();
-		await expect(pricingHeading).toHaveText(billing.upgradeHeading);
-		await expect(pricing.getByText(billing.intro, { exact: true })).toBeVisible();
+		await expect(pricingHeading).toHaveText(
+			billing.upgradeHeading.replace("{{plus}}", "Cloud"),
+		);
+		await expect(pricing.getByText(billing.outcomeStorageTitle, { exact: true })).toBeVisible();
 		await expect(pricing).not.toContainText(/\b(?:ui|billing|settings)\.[a-zA-Z]/);
 		await page.setViewportSize({ width: 440, height: 820 });
 		await pricing.screenshot({

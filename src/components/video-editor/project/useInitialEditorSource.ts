@@ -1,21 +1,29 @@
 /* biome-ignore-all lint/correctness/useExhaustiveDependencies: editor state setters are stable and initial source loading intentionally runs once per launch configuration. */
-import { useEffect, useRef } from "react";
+import { type MutableRefObject, useEffect, useRef } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate as t } from "@/i18n/runtime";
+import { beginAppOperation, setDiagnosticView } from "@/lib/feedback/diagnostics";
+import { getPaddingPreference, loadEditorPreferences } from "../editorPreferences";
 import { fromFileUrl, resolveVideoUrl } from "../projectPersistence";
+import { isWindowsWindowRecording } from "../projectPersistenceUtils";
 import type { getDevOpenRecordingConfig, getSmokeExportConfig } from "../smokeExportConfig";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useProjectState } from "../state/useProjectState";
 import type { useTimelineState } from "../state/useTimelineState";
-import { DEFAULT_WEBCAM_TIME_OFFSET_MS } from "../types";
+import { type CaptureSourceKind, DEFAULT_WEBCAM_TIME_OFFSET_MS } from "../types";
 import { shouldLoopWebcamSource } from "../videoPlayback/webcamSync";
 
 type SessionPresentation = {
 	hideOverlayCursorByDefault?: boolean;
+	captureSourceKind?: CaptureSourceKind;
 	nativeCaptureUnavailable?: boolean;
 };
 
+export type PreparedProject = { project: unknown; path?: string; recovered?: boolean };
+
 type Input = {
+	preparedProject?: PreparedProject;
+	importedMediaPath?: string;
 	project: ReturnType<typeof useProjectState>;
 	appearance: ReturnType<typeof useAppearanceState>;
 	timeline: ReturnType<typeof useTimelineState>;
@@ -25,9 +33,12 @@ type Input = {
 	applyLoadedProject: (candidate: unknown, path?: string | null) => Promise<boolean>;
 	resetSourceScopedEditorState: () => void;
 	applySessionPresentation: (session: SessionPresentation | null | undefined) => void;
+	restoringPreferencesRef: MutableRefObject<boolean>;
 };
 
 export function useInitialEditorSource({
+	preparedProject,
+	importedMediaPath,
 	project,
 	appearance,
 	timeline,
@@ -37,6 +48,7 @@ export function useInitialEditorSource({
 	applyLoadedProject,
 	resetSourceScopedEditorState,
 	applySessionPresentation,
+	restoringPreferencesRef,
 }: Input) {
 	const initialLoadStartedRef = useRef(false);
 
@@ -49,14 +61,18 @@ export function useInitialEditorSource({
 		initialLoadStartedRef.current = true;
 
 		async function loadInitialData() {
+			const operation = beginAppOperation("editor.open");
 			try {
+				operation.step("recording-handoff");
 				const recording = await window.electronAPI.waitForRecordingEditor?.();
 				if (recording?.error) throw new Error(recording.error);
 				if (smokeConfig.enabled && smokeConfig.projectPath) {
+					operation.step("smoke-project");
 					const result = await window.electronAPI.openProjectFileAtPath(
 						smokeConfig.projectPath,
 					);
 					if (!result.success || !result.project) {
+						operation.finish("failed");
 						project.setError(
 							`Smoke export failed to load project ${smokeConfig.projectPath}: ${result.error || result.message || "unknown error"}`,
 						);
@@ -68,6 +84,7 @@ export function useInitialEditorSource({
 							result.path ?? smokeConfig.projectPath,
 						))
 					) {
+						operation.finish("failed");
 						project.setError(
 							`Smoke export could not apply project ${smokeConfig.projectPath}`,
 						);
@@ -78,10 +95,12 @@ export function useInitialEditorSource({
 						toast.warning(
 							t("editor.projectRecovered", "Recovered the previous saved version"),
 						);
+					operation.finish("succeeded");
 					return;
 				}
 
 				if (!smokeConfig.enabled && devConfig.inputPath) {
+					operation.step("development-media");
 					const sourcePath = fromFileUrl(devConfig.inputPath);
 					const webcamPath = devConfig.webcamInputPath
 						? fromFileUrl(devConfig.webcamInputPath)
@@ -103,6 +122,7 @@ export function useInitialEditorSource({
 					resetSourceScopedEditorState();
 					appearance.setWebcam((previous) => ({
 						...previous,
+						hideAfterMs: undefined,
 						visibleRanges: undefined,
 						enabled: Boolean(webcamPath),
 						sourcePath: webcamPath,
@@ -110,11 +130,14 @@ export function useInitialEditorSource({
 						timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
 					}));
 					project.setError(null);
+					operation.finish("succeeded");
 					return;
 				}
 
 				if (smokeConfig.enabled) {
+					operation.step("smoke-media");
 					if (!smokeConfig.inputPath) {
+						operation.finish("failed");
 						project.setError("Smoke export input path is missing.");
 						return;
 					}
@@ -139,6 +162,7 @@ export function useInitialEditorSource({
 					resetSourceScopedEditorState();
 					appearance.setWebcam((previous) => ({
 						...previous,
+						hideAfterMs: undefined,
 						visibleRanges: undefined,
 						enabled: Boolean(webcamPath),
 						sourcePath: webcamPath,
@@ -150,10 +174,20 @@ export function useInitialEditorSource({
 						height: smokeConfig.webcamSize ?? previous.height ?? previous.size,
 					}));
 					project.setError(null);
+					operation.finish("succeeded");
 					return;
 				}
 
-				const currentProject = await window.electronAPI.loadCurrentProjectFile();
+				operation.step("restore-project");
+				const currentProject = preparedProject
+					? {
+							success: true,
+							...preparedProject,
+							missingRecordingPath: undefined,
+							error: undefined,
+							message: undefined,
+						}
+					: await window.electronAPI.loadCurrentProjectFile();
 				if (
 					currentProject.success &&
 					currentProject.project &&
@@ -163,6 +197,7 @@ export function useInitialEditorSource({
 						toast.warning(
 							t("editor.projectRecovered", "Recovered the previous saved version"),
 						);
+					operation.finish("succeeded");
 					return;
 				}
 
@@ -171,6 +206,8 @@ export function useInitialEditorSource({
 					currentProject.path &&
 					currentProject.missingRecordingPath
 				) {
+					operation.step("missing-recording");
+					operation.finish("failed");
 					project.setCurrentProjectPath(currentProject.path);
 					project.setError(
 						currentProject.error ||
@@ -179,7 +216,10 @@ export function useInitialEditorSource({
 					);
 					return;
 				}
-				const sessionResult = await window.electronAPI.getCurrentRecordingSession?.();
+				operation.step("restore-recording-session");
+				const sessionResult = importedMediaPath
+					? null
+					: await window.electronAPI.getCurrentRecordingSession?.();
 				if (sessionResult?.success && sessionResult.session?.videoPath) {
 					const sourcePath = fromFileUrl(sessionResult.session.videoPath);
 					const sourceUrl = await resolveVideoUrl(sourcePath);
@@ -189,8 +229,16 @@ export function useInitialEditorSource({
 					project.setLastSavedSnapshot(null);
 					resetSourceScopedEditorState();
 					applySessionPresentation(sessionResult.session);
+					const preferences = loadEditorPreferences();
+					const captureSourceKind = sessionResult.session.captureSourceKind ?? null;
+					appearance.setPadding(getPaddingPreference(preferences, captureSourceKind));
+					if (isWindowsWindowRecording(captureSourceKind)) {
+						restoringPreferencesRef.current = true;
+						appearance.setBorderRadius(preferences.windowBorderRadius);
+					}
 					appearance.setWebcam((previous) => ({
 						...previous,
+						hideAfterMs: undefined,
 						visibleRanges: undefined,
 						enabled: Boolean(sessionResult.session?.webcamPath),
 						sourcePath: sessionResult.session?.webcamPath ?? null,
@@ -202,13 +250,23 @@ export function useInitialEditorSource({
 						timeOffsetMs:
 							sessionResult.session?.timeOffsetMs ?? DEFAULT_WEBCAM_TIME_OFFSET_MS,
 					}));
+					operation.finish("succeeded");
 					return;
 				}
 
-				const currentVideo = await window.electronAPI.getCurrentVideoPath();
+				operation.step("restore-media");
+				const currentVideo = importedMediaPath
+					? { success: true, path: importedMediaPath }
+					: await window.electronAPI.getCurrentVideoPath();
 				if (!currentVideo.success || !currentVideo.path) {
 					// An empty session is the normal dashboard launch, not a load failure.
+					operation.step("open-home");
+					setDiagnosticView("home");
+					const home = beginAppOperation("home.open", operation.id);
+					home.step("empty-session");
 					project.setProjectBrowserOpen(true);
+					home.finish("succeeded");
+					operation.finish("succeeded");
 					return;
 				}
 				const sourcePath = fromFileUrl(currentVideo.path);
@@ -220,13 +278,16 @@ export function useInitialEditorSource({
 				applySessionPresentation(null);
 				appearance.setWebcam((previous) => ({
 					...previous,
+					hideAfterMs: undefined,
 					visibleRanges: undefined,
 					enabled: false,
 					sourcePath: null,
 					loop: false,
 					timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
 				}));
+				operation.finish("succeeded");
 			} catch (error) {
+				operation.finish("failed");
 				project.setError(`Error loading video: ${String(error)}`);
 			} finally {
 				project.setLoading(false);
@@ -237,6 +298,8 @@ export function useInitialEditorSource({
 		applyLoadedProject,
 		applySessionPresentation,
 		devConfig,
+		importedMediaPath,
+		preparedProject,
 		resetSourceScopedEditorState,
 		smokeConfig,
 	]);
@@ -247,23 +310,28 @@ export function useInitialEditorSource({
 			const sessionSourcePath = session?.videoPath ? fromFileUrl(session.videoPath) : null;
 			const webcamPath = session?.webcamPath ? fromFileUrl(session.webcamPath) : null;
 			if (!session || sessionSourcePath !== videoSourcePath) return;
-			appearance.setWebcam((previous) => ({
-				...previous,
-				visibleRanges: undefined,
-				enabled: Boolean(webcamPath),
-				sourcePath: webcamPath,
-				loop:
-					webcamPath === previous.sourcePath && previous.loop !== undefined
-						? previous.loop
-						: shouldLoopWebcamSource(
-								sessionSourcePath,
-								webcamPath,
-								session.timeOffsetMs,
-							),
-				timeOffsetMs: webcamPath
-					? (session.timeOffsetMs ?? previous.timeOffsetMs)
-					: DEFAULT_WEBCAM_TIME_OFFSET_MS,
-			}));
+			appearance.setWebcam((previous) => {
+				// Recording finalization republishes the same webcam when audio sidecars finish.
+				const sameWebcam = webcamPath !== null && webcamPath === previous.sourcePath;
+				return {
+					...previous,
+					hideAfterMs: sameWebcam ? previous.hideAfterMs : undefined,
+					visibleRanges: sameWebcam ? previous.visibleRanges : undefined,
+					enabled: sameWebcam ? previous.enabled : Boolean(webcamPath),
+					sourcePath: webcamPath,
+					loop:
+						sameWebcam && previous.loop !== undefined
+							? previous.loop
+							: shouldLoopWebcamSource(
+									sessionSourcePath,
+									webcamPath,
+									session.timeOffsetMs,
+								),
+					timeOffsetMs: webcamPath
+						? (session.timeOffsetMs ?? previous.timeOffsetMs)
+						: DEFAULT_WEBCAM_TIME_OFFSET_MS,
+				};
+			});
 			timeline.setSourceAudioFallbackRefreshKey((key) => key + 1);
 		});
 	}, [videoSourcePath, appearance.setWebcam, timeline.setSourceAudioFallbackRefreshKey]);

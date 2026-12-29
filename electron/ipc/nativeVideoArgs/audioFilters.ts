@@ -21,8 +21,11 @@ export function buildTrimmedSourceAudioFilter(
 
 	segments.forEach((segment, index) => {
 		const label = `trimmed_audio_${index}`;
+		// A recording's audio can end before the kept video. Fill only the
+		// missing tail of each cut, including cuts with no samples at all.
+		const duration = formatFfmpegSeconds(segment.endMs - segment.startMs);
 		filterParts.push(
-			`[1:a]atrim=start=${formatFfmpegSeconds(segment.startMs)}:end=${formatFfmpegSeconds(segment.endMs)},asetpts=PTS-STARTPTS[${label}]`,
+			`[1:a]atrim=start=${formatFfmpegSeconds(segment.startMs)}:end=${formatFfmpegSeconds(segment.endMs)},asetpts=PTS-STARTPTS,apad=whole_dur=${duration}[${label}]`,
 		);
 		segmentLabels.push(`[${label}]`);
 	});

@@ -1,5 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CURSOR_TELEMETRY_VERSION } from "../constants";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CURSOR_TELEMETRY_VERSION, MAX_CURSOR_SAMPLES } from "../constants";
+
+vi.mock(import("../constants"), async (original) => ({
+	...(await original()),
+	MAX_CURSOR_SAMPLES: 4,
+}));
 
 const { writeFile, rm } = vi.hoisted(() => ({
 	writeFile: vi.fn(),
@@ -23,33 +28,294 @@ vi.mock("../utils", () => ({
 	getTelemetryPathForVideo: vi.fn(() => "/tmp/recording.cursor.json"),
 	getScreen: vi.fn(() => ({
 		getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+		dipToScreenPoint: () => ({ x: 492, y: 346 }),
 		getPrimaryDisplay: () => ({ scaleFactor: 1 }),
 		getDisplayNearestPoint: () => ({ bounds: { x: 0, y: 0, width: 1, height: 1 } }),
 		getAllDisplays: () => [],
 	})),
 }));
 
-import { activeCursorSamples, setActiveCursorSamples, setCursorCaptureStartTimeMs } from "../state";
 import {
+	activeCursorSamples,
+	beginPortalPicker,
+	clearPortalPicker,
+	consumePortalPicker,
+	portalDisplayId,
+	portalMonitorActive,
+	reservePortalPicker,
+	setActiveCursorSamples,
+	setCursorCaptureStartTimeMs,
+	setIsCursorCaptureActive,
+	setLinuxCursorScreenPoint,
+	setPendingCursorSamples,
+	setSelectedSource,
+	setSelectedWindowBounds,
+	setWindowsNativeCaptureActive,
+	setWindowsWindowCaptureSize,
+} from "../state";
+import { getScreen } from "../utils";
+import {
+	captureRecordingZoomMarker,
+	clearActiveCursorTelemetry,
 	getCursorCaptureElapsedMs,
+	getNormalizedCursorPoint,
+	isCurrentWaylandEvent,
+	isWaylandPressInCapture,
 	normalizeCursorTelemetrySamples,
 	pauseCursorCapture,
 	pauseCursorCaptureAtBoundary,
+	persistPendingCursorTelemetry,
 	pushCursorSample,
+	releaseWaylandButton,
 	resetCursorCaptureClock,
 	resumeCursorCapture,
+	sampleCursorPoint,
+	snapshotBrowserCursor,
+	snapshotCursorTelemetryForPersistence,
 	writeCursorTelemetry,
 } from "./telemetry";
+
+describe("Windows window cursor coordinates", () => {
+	const platform = process.platform;
+	const source = { id: "window:123:0", name: "Window" };
+
+	beforeEach(() => {
+		Object.defineProperty(process, "platform", { value: "win32" });
+		setSelectedSource(source);
+		setSelectedWindowBounds(null);
+		setWindowsNativeCaptureActive(true);
+		setWindowsWindowCaptureSize({ sourceId: source.id, width: 764, height: 562 });
+		setActiveCursorSamples([]);
+	});
+
+	afterEach(() => {
+		Object.defineProperty(process, "platform", { value: platform });
+		setSelectedSource(null);
+		setSelectedWindowBounds(null);
+		setWindowsNativeCaptureActive(false);
+		setActiveCursorSamples([]);
+	});
+
+	it("uses the encoded frame after the source shrinks", () => {
+		setSelectedWindowBounds({
+			x: 112,
+			y: 75,
+			width: 502,
+			height: 329,
+			physicalOrigin: { x: 140, y: 94 },
+		});
+		expect(getNormalizedCursorPoint()).toEqual({ cx: 352 / 764, cy: 252 / 562 });
+	});
+
+	it("skips samples until the selected window's geometry arrives", () => {
+		sampleCursorPoint();
+		expect(activeCursorSamples).toEqual([]);
+	});
+
+	it("uses the fixed recording origin before and after the selected window moves", () => {
+		setWindowsWindowCaptureSize({
+			sourceId: source.id,
+			width: 764,
+			height: 562,
+			physicalOrigin: { x: -100, y: 50 },
+		});
+		const recordedPoint = { cx: 592 / 764, cy: 296 / 562 };
+		expect(getNormalizedCursorPoint()).toEqual(recordedPoint);
+		setSelectedWindowBounds({
+			x: 700,
+			y: 500,
+			width: 300,
+			height: 200,
+			physicalOrigin: { x: 700, y: 500 },
+		});
+		expect(getNormalizedCursorPoint()).toEqual(recordedPoint);
+	});
+});
+
+it("normalizes a Linux screen cursor in the selected display's DIP coordinates", () => {
+	vi.stubEnv("XDG_SESSION_TYPE", "x11");
+	const platform = process.platform;
+	Object.defineProperty(process, "platform", { value: "linux" });
+	setSelectedSource({ id: "screen:1:0", name: "Left display", display_id: "2" });
+	// uiohook reports a position in the merged X screen, while Electron uses DIP.
+	setLinuxCursorScreenPoint({ x: 960, y: 540, space: "x11-root", updatedAt: Date.now() });
+	const left = { id: 2, bounds: { x: -1536, y: 0, width: 1536, height: 864 } };
+	const cursor = vi.fn(() => ({ x: -768, y: 432 }));
+	const screen = {
+		getCursorScreenPoint: cursor,
+		getPrimaryDisplay: () => ({ scaleFactor: 1.25 }),
+		getAllDisplays: () => [left],
+	} as unknown as ReturnType<typeof getScreen>;
+	vi.mocked(getScreen).mockReturnValue(screen);
+	try {
+		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.5, cy: 0.5 });
+		cursor.mockReturnValue({ x: -1152, y: 216 });
+		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.25, cy: 0.25 });
+	} finally {
+		vi.unstubAllEnvs();
+		vi.mocked(getScreen).mockReset();
+		Object.defineProperty(process, "platform", { value: platform });
+		setSelectedSource(null);
+		setLinuxCursorScreenPoint(null);
+	}
+});
+
+function setPortalDisplayId(id: string | null) {
+	reservePortalPicker(1);
+	beginPortalPicker(1)?.(id);
+	consumePortalPicker(1, id);
+}
+it("binds the monitor only to the latest picker for the reserved HUD", () => {
+	try {
+		reservePortalPicker(1);
+		expect(beginPortalPicker(2)).toBeUndefined();
+		const late = beginPortalPicker(1);
+		beginPortalPicker(1)?.("2");
+		late?.("1");
+		consumePortalPicker(1, "2");
+		expect(portalMonitorActive).toBe(true);
+		expect(portalDisplayId).toBe("2");
+		late?.("1");
+		expect(portalDisplayId).toBe("2");
+		reservePortalPicker(1);
+		beginPortalPicker(1)?.("3");
+		consumePortalPicker(1, null);
+		expect(portalMonitorActive).toBe(false);
+		expect(portalDisplayId).toBeNull();
+		// The frame must agree with a display the picker names.
+		reservePortalPicker(1);
+		beginPortalPicker(1)?.("3");
+		consumePortalPicker(1, "2");
+		expect(portalMonitorActive).toBe(false);
+		expect(portalDisplayId).toBeNull();
+	} finally {
+		clearPortalPicker();
+	}
+});
+it("disables tracking on a second successful picker request or an unknown display", () => {
+	try {
+		reservePortalPicker(7);
+		beginPortalPicker(7)?.("1");
+		beginPortalPicker(7)?.("2");
+		consumePortalPicker(7, "2");
+		expect(portalMonitorActive).toBe(false);
+		reservePortalPicker(7);
+		beginPortalPicker(7)?.(null);
+		consumePortalPicker(7, "1");
+		expect(portalMonitorActive).toBe(false);
+	} finally {
+		clearPortalPicker();
+	}
+});
+it("uses the Wayland compositor cursor, already in DIP, for a whole display", () => {
+	const platform = process.platform;
+	Object.defineProperty(process, "platform", { value: "linux" });
+	setSelectedSource({ id: "screen:1:0", name: "Display", display_id: "1" });
+	setLinuxCursorScreenPoint({ x: 683, y: 192, space: "dip", updatedAt: Date.now() });
+	const display = { id: 1, bounds: { x: 0, y: 0, width: 1366, height: 768 } };
+	vi.mocked(getScreen).mockReturnValue({
+		// Electron reports the origin on Wayland whenever the pointer is outside its windows.
+		getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+		getPrimaryDisplay: () => ({ scaleFactor: 1 }),
+		getAllDisplays: () => [display],
+	} as unknown as ReturnType<typeof getScreen>);
+	try {
+		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.5, cy: 0.25 });
+		expect(isWaylandPressInCapture()).toBe(true);
+		setLinuxCursorScreenPoint({ x: 1366, y: 192, space: "dip", updatedAt: Date.now() });
+		expect(isWaylandPressInCapture()).toBe(false);
+		setSelectedSource({ id: "screen:linux-portal", name: "Portal" });
+		vi.stubEnv("HYPRLAND_INSTANCE_SIGNATURE", "test");
+		vi.stubEnv("XDG_SESSION_TYPE", "wayland");
+		vi.mocked(getScreen).mockReturnValue({
+			getAllDisplays: () => [
+				display,
+				{ id: 2, bounds: { x: 1366, y: 0, width: 800, height: 600 } },
+			],
+		} as unknown as ReturnType<typeof getScreen>);
+		expect(isWaylandPressInCapture()).toBe(false);
+		expect(getNormalizedCursorPoint()).toBeNull();
+		setPortalDisplayId("1");
+		expect(isWaylandPressInCapture()).toBe(false);
+		expect(getNormalizedCursorPoint()).toBeNull();
+		setPortalDisplayId("2");
+		expect(isWaylandPressInCapture()).toBe(true);
+		expect(getNormalizedCursorPoint()).toEqual({ cx: 0, cy: 0.32 });
+		setLinuxCursorScreenPoint(null);
+		const count = activeCursorSamples.length;
+		sampleCursorPoint();
+		expect(activeCursorSamples).toHaveLength(count);
+		setLinuxCursorScreenPoint({ x: 1366, y: 192, space: "dip", updatedAt: Date.now() });
+		setPortalDisplayId(null);
+		expect(isWaylandPressInCapture()).toBe(false);
+		expect(getNormalizedCursorPoint()).toBeNull();
+	} finally {
+		vi.unstubAllEnvs();
+		vi.mocked(getScreen).mockReset();
+		Object.defineProperty(process, "platform", { value: platform });
+		setSelectedSource(null);
+		setLinuxCursorScreenPoint(null);
+	}
+});
 
 describe("cursor telemetry pause clock", () => {
 	beforeEach(() => {
 		writeFile.mockReset();
 		rm.mockReset();
 		setCursorCaptureStartTimeMs(1_000);
-		setActiveCursorSamples([]);
+		clearActiveCursorTelemetry();
+		setPendingCursorSamples([]);
 		resetCursorCaptureClock();
 	});
 
+	it("keeps the next recording's clicks when a previous save finishes late", async () => {
+		let finish!: () => void;
+		writeFile.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+		);
+		setPendingCursorSamples([{ timeMs: 10, cx: 0.1, cy: 0.2, interactionType: "click" }]);
+		const first = persistPendingCursorTelemetry("/tmp/first.mp4");
+		const next = [{ timeMs: 20, cx: 0.7, cy: 0.8, interactionType: "click" as const }];
+		setPendingCursorSamples(next);
+		finish();
+		await first;
+		await persistPendingCursorTelemetry("/tmp/second.mp4");
+		expect(writeFile).toHaveBeenCalledTimes(2);
+		expect(JSON.parse(writeFile.mock.calls[1][1]).samples).toEqual(next);
+	});
+	it("uses the press location when the Wayland release has no coordinates", () => {
+		pushCursorSample(0.25, 0.75, 100, "click", undefined, 1);
+		releaseWaylandButton(1, 1250);
+		expect(activeCursorSamples.at(-1)).toMatchObject({
+			cx: 0.25,
+			cy: 0.75,
+			timeMs: 250,
+			interactionType: "mouseup",
+		});
+	});
+	it("seals a held button at stop without sharing samples with the next recording", () => {
+		pushCursorSample(0.1, 0.2, 10, "click", undefined, 1);
+		const clock = vi.spyOn(Date, "now").mockReturnValue(1200);
+		try {
+			const batch = snapshotBrowserCursor();
+			clearActiveCursorTelemetry();
+			pushCursorSample(0.8, 0.9, 1, "move");
+			expect(batch.map((point) => [point.interactionType, point.timeMs])).toEqual([
+				["click", 10],
+				["mouseup", 200],
+			]);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+	it("drops evdev presses queued before resume", () => {
+		pauseCursorCapture(1200);
+		resumeCursorCapture(1700);
+		expect(isCurrentWaylandEvent(1600)).toBe(false);
+		expect(isCurrentWaylandEvent(1701)).toBe(true);
+	});
 	it("subtracts paused time from elapsed cursor timestamps", () => {
 		expect(getCursorCaptureElapsedMs(1_120)).toBe(120);
 
@@ -58,6 +324,70 @@ describe("cursor telemetry pause clock", () => {
 
 		resumeCursorCapture(1_700);
 		expect(getCursorCaptureElapsedMs(1_900)).toBe(400);
+	});
+
+	it("retains zoom markers through pointer eviction, repeated snapshots and sidecar normalization", async () => {
+		setIsCursorCaptureActive(false);
+		expect(captureRecordingZoomMarker(1_050)).toBe(false);
+		setIsCursorCaptureActive(true);
+		try {
+			expect(captureRecordingZoomMarker(1_100)).toBe(true);
+			expect(captureRecordingZoomMarker(1_210)).toBe(true);
+			pauseCursorCaptureAtBoundary(1_200);
+			expect(captureRecordingZoomMarker(1_300)).toBe(false);
+			resumeCursorCapture(1_500);
+			for (let i = 0; i <= MAX_CURSOR_SAMPLES; i++) {
+				pushCursorSample(0.5, 0.5, 210 + i);
+			}
+			expect(activeCursorSamples).toHaveLength(MAX_CURSOR_SAMPLES);
+			snapshotCursorTelemetryForPersistence();
+			// A marker may share a timestamp with the most recent pointer sample.
+			expect(captureRecordingZoomMarker(1_510 + MAX_CURSOR_SAMPLES)).toBe(true);
+			expect(captureRecordingZoomMarker(1_750)).toBe(true);
+			snapshotCursorTelemetryForPersistence();
+			clearActiveCursorTelemetry();
+			snapshotCursorTelemetryForPersistence();
+			await persistPendingCursorTelemetry("/tmp/recording.mp4");
+			const saved = JSON.parse(writeFile.mock.calls[0][1]);
+			const normalized = normalizeCursorTelemetrySamples(saved);
+			expect(
+				normalized.filter((sample) => sample.interactionType !== "manual-zoom"),
+			).toHaveLength(MAX_CURSOR_SAMPLES);
+			expect(
+				normalized.filter((sample) => sample.interactionType === "manual-zoom"),
+			).toMatchObject([
+				{ timeMs: 100, interactionType: "manual-zoom" },
+				{ timeMs: 210 + MAX_CURSOR_SAMPLES, interactionType: "manual-zoom" },
+				{ timeMs: 450, interactionType: "manual-zoom" },
+			]);
+			expect(normalized.map((sample) => sample.timeMs)).toEqual(
+				saved.samples.map((sample: { timeMs: number }) => sample.timeMs),
+			);
+		} finally {
+			setIsCursorCaptureActive(false);
+		}
+	});
+
+	it("keeps a newer recording's snapshot when an older sidecar write finishes", async () => {
+		let finishWrite!: () => void;
+		writeFile.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				finishWrite = resolve;
+			}),
+		);
+		pushCursorSample(0.1, 0.1, 10);
+		snapshotCursorTelemetryForPersistence();
+		const older = persistPendingCursorTelemetry("/tmp/older.mp4");
+		clearActiveCursorTelemetry();
+		setPendingCursorSamples([]);
+		pushCursorSample(0.9, 0.9, 20);
+		snapshotCursorTelemetryForPersistence();
+		finishWrite();
+		await older;
+		await persistPendingCursorTelemetry("/tmp/newer.mp4");
+		expect(JSON.parse(writeFile.mock.calls[1][1]).samples).toMatchObject([
+			{ cx: 0.9, cy: 0.9, timeMs: 20 },
+		]);
 	});
 
 	it("ignores duplicate pause or resume transitions", () => {
@@ -143,4 +473,53 @@ describe("cursor telemetry pause clock", () => {
 			mouseButton: 1,
 		});
 	});
+});
+
+it("preserves Wayland cursor visibility transitions through the sidecar reader", () => {
+	const samples = normalizeCursorTelemetrySamples({
+		version: CURSOR_TELEMETRY_VERSION,
+		samples: [
+			{ timeMs: 0, cx: 0.2, cy: 0.3, cursorVisible: true },
+			{ timeMs: 100, cx: 0.2, cy: 0.3, cursorVisible: false },
+			{ timeMs: 150, cx: 0.2, cy: 0.3, cursorVisible: "true", interactionType: "mouseup" },
+			{ timeMs: 200, cx: 0.5, cy: 0.6, cursorVisible: true },
+		],
+	});
+	expect(samples.map(({ cursorVisible }) => cursorVisible)).toEqual([
+		true,
+		false,
+		undefined,
+		true,
+	]);
+	expect(samples[2]).toMatchObject({ interactionType: "mouseup" });
+});
+
+it("retains cursor visibility edges beyond the ordinary telemetry limit", () => {
+	const position = { cx: 0.25, cy: 0.5 };
+	const ordinary = Array.from({ length: MAX_CURSOR_SAMPLES + 1 }, (_, timeMs) => ({
+		...position,
+		timeMs: timeMs + 1,
+	}));
+	const hide = { ...position, timeMs: MAX_CURSOR_SAMPLES + 2, cursorVisible: false };
+	const show = { ...position, timeMs: MAX_CURSOR_SAMPLES + 3, cursorVisible: true };
+	const marker = {
+		...position,
+		timeMs: MAX_CURSOR_SAMPLES + 4,
+		interactionType: "manual-zoom",
+	};
+	const samples = normalizeCursorTelemetrySamples([
+		{ ...position, timeMs: 0, cursorVisible: true },
+		...ordinary,
+		hide,
+		show,
+		marker,
+	]);
+	expect(samples.map((sample) => sample.timeMs)).toEqual([
+		0,
+		...ordinary.slice(0, MAX_CURSOR_SAMPLES).map((sample) => sample.timeMs),
+		hide.timeMs,
+		show.timeMs,
+		marker.timeMs,
+	]);
+	expect(samples.slice(-3)).toMatchObject([hide, show, marker]);
 });

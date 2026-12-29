@@ -13,6 +13,7 @@
 		"desktop": "桌面",
 		"tall": "长竖屏",
 		"title": "画面比例",
+		"triggerLabel": "比例：{{ratio}}",
 		"original": "保持原始画面比例",
 		"social": "社交平台预设",
 		"more": "更多比例",
@@ -65,12 +66,15 @@
 		"copyLink": "复制链接",
 		"shareLink": "分享链接",
 		"saveLinkFailed": "分享已创建，但无法将链接保存到本地",
-		"verifyPlanFailed": "无法验证你的云端方案。",
+		"verifyPlanFailed": "无法验证你的方案。",
 		"refreshPlan": "刷新方案",
 		"share": "分享",
 		"signInToShare": "登录以分享",
 		"sharingUnavailable": "此版本暂不支持云端分享。",
-		"recordingLimit": "你已有 5 个云端录制。请先从“已分享”中删除一个，再分享其他录制。",
+		"recordingLimit": "请从“已分享”中删除录制，直到云端录制数量少于 {{limit}} 个。每日上传限制仍然适用。",
+		"selfHostedRecordingLimit": "请从“已分享”中删除录制，直到云端录制数量少于 {{limit}} 个。",
+		"retrySharing": "上传受阻。现在已有可用空间，请重新分享。",
+		"noCloudRecordings": "当前套餐不支持云端录制。",
 		"checkStorageFailed": "无法检查云存储空间，请重试。",
 		"storageFull": "云存储空间已满。请先从“已分享”中删除一个录制，再分享其他录制。",
 		"videoPreview": "已发布视频的预览",
@@ -84,13 +88,29 @@
 		"videos": "视频"
 	},
 	"playback": {
+		"resolution": "播放分辨率",
+		"fullResolution": "完整",
 		"play": "播放",
 		"pause": "暂停",
 		"skipBack": "后退",
 		"skipForward": "前进",
 		"muteUnmute": "静音/取消静音",
 		"volume": "预览音量",
-		"seek": "播放位置"
+		"seek": "播放位置",
+		"proxy": {
+			"label": "代理",
+			"source": "原始",
+			"mainSource": "主视频",
+			"fast": "快速",
+			"quality": "代理画质",
+			"regenerate": "重新生成代理",
+			"sourceUnavailable": "代理不可用",
+			"cancel": "取消生成代理",
+			"original": "使用原始视频",
+			"use": "使用预览代理",
+			"prepare": "生成预览代理",
+			"unavailable": "预览代理不可用，正在使用原始视频。"
+		}
 	},
 	"annotations": {
 		"settings": "注释设置",
@@ -127,6 +147,10 @@
 		"imageUploadSuccess": "图片上传成功！",
 		"imageUploadError": "请上传 JPG、PNG、GIF 或 WebP 图片文件。",
 		"blurStrength": "模糊强度: {{strength}}",
+		"maskStyle": "遮罩样式",
+		"maskBlur": "模糊",
+		"maskPixelate": "马赛克",
+		"pixelSize": "像素大小：{{strength}}",
 		"solidColor": "纯色 (审查)",
 		"borderRadius": "边框半径",
 		"imageUploadErrorDescription": "请选择 JPG、PNG、GIF 或 WebP 图片文件。",
@@ -243,6 +267,10 @@
 		"savingGif": "正在保存 GIF…",
 		"encodingGif": "正在完成 GIF…",
 		"errorCopied": "已复制错误",
+		"nvidiaCudaFallback": "NVIDIA CUDA 导出失败。Recordly 正在尝试其他导出方式。",
+		"webcamOmitted": "无法读取摄像头录像，因此本次导出不包含摄像头叠加层。",
+		"cursorOmitted": "无法加载光标图片，因此本次导出不显示光标。",
+		"cursorSubstituted": "部分光标图片无法加载，因此本次导出的某些片段可能显示不同的光标。",
 		"errorCopyFailed": "无法复制。请选择错误文本并手动复制。",
 		"copyError": "复制错误"
 	},
@@ -250,8 +278,10 @@
 		"processingAudioEdits": "正在处理带有速度/叠加编辑的音频"
 	},
 	"toolbar": {
-		"addLayer": "添加图层",
-		"splitClip": "拆分片段 (C)"
+		"addLayer": "添加",
+		"splitClip": "拆分片段 (C)",
+		"trimStart": "将开头剪到播放头 ({{shortcut}})",
+		"trimEnd": "将结尾剪到播放头 ({{shortcut}})"
 	},
 	"timeline": {
 		"expand": "展开时间轴",
@@ -268,10 +298,11 @@
 	"presets": {
 		"open": "打开预设",
 		"label": "预设",
-		"saveCurrentAs": "将当前预设另存为",
+		"saveCurrentAs": "保存为预设",
+		"edit": "编辑",
 		"namePlaceholder": "预设名称",
 		"savedList": "已保存的预设",
-		"empty": "暂无预设。",
+		"default": "默认",
 		"deleteAriaLabel": "删除预设 {{name}}",
 		"toasts": {
 			"applied": "已应用预设“{{name}}”",

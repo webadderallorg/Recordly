@@ -11,13 +11,16 @@ import {
 	setInteractionCaptureCleanup,
 	setSelectedWindowBounds,
 	setWindowBoundsCaptureInterval,
+	type TrackedWindowBounds,
 	windowBoundsCaptureInterval,
+	windowsWindowCaptureSize,
 } from "../state";
 import type { NativeMacWindowSource, SelectedSource, WindowBounds } from "../types";
 import { parseWindowId } from "../utils";
 import { resolveWindowsWindowBounds } from "../windowsWindowControl";
 
 const execFileAsync = promisify(execFile);
+let pendingMacWindowSources: Promise<NativeMacWindowSource[]> | undefined;
 
 export async function getNativeMacWindowSources(options?: { maxAgeMs?: number }) {
 	if (process.platform !== "darwin") {
@@ -30,6 +33,13 @@ export async function getNativeMacWindowSources(options?: { maxAgeMs?: number })
 		return cachedNativeMacWindowSources;
 	}
 
+	pendingMacWindowSources ??= loadMacWindowSources().finally(() => {
+		pendingMacWindowSources = undefined;
+	});
+	return pendingMacWindowSources;
+}
+
+async function loadMacWindowSources(): Promise<NativeMacWindowSource[]> {
 	try {
 		const binaryPath = await ensureNativeWindowListBinary();
 		const { stdout } = await execFileAsync(binaryPath, [], {
@@ -39,7 +49,7 @@ export async function getNativeMacWindowSources(options?: { maxAgeMs?: number })
 
 		const parsed = JSON.parse(stdout);
 		if (!Array.isArray(parsed)) {
-			return [] as NativeMacWindowSource[];
+			return [];
 		}
 
 		const entries = parsed.filter((entry: unknown): entry is NativeMacWindowSource => {
@@ -52,10 +62,10 @@ export async function getNativeMacWindowSources(options?: { maxAgeMs?: number })
 		});
 
 		setCachedNativeMacWindowSources(entries);
-		setCachedNativeMacWindowSourcesAtMs(now);
+		setCachedNativeMacWindowSourcesAtMs(Date.now());
 		return entries;
 	} catch {
-		return cachedNativeMacWindowSources ?? ([] as NativeMacWindowSource[]);
+		return cachedNativeMacWindowSources ?? [];
 	}
 }
 
@@ -69,9 +79,16 @@ export async function getNativeMacWindowsFrontToBack(options?: {
 
 	try {
 		const binaryPath = await ensureNativeWindowListBinary();
-		const { stdout } = await execFileAsync(binaryPath, ["--z-order"], {
-			timeout: 10000,
-			maxBuffer: 10 * 1024 * 1024,
+		// A stalled helper must never cause a cached window to win hit testing.
+		// Give a fresh process one attempt within the original ten-second budget.
+		const list = () =>
+			execFileAsync(binaryPath, ["--z-order"], {
+				timeout: 5000,
+				maxBuffer: 10 * 1024 * 1024,
+			});
+		const { stdout } = await list().catch((error) => {
+			if (error?.killed || error?.code === "ETIMEDOUT") return list();
+			throw error;
 		});
 		const parsed: unknown = JSON.parse(stdout);
 		if (!Array.isArray(parsed)) {
@@ -208,23 +225,26 @@ export function stopWindowBoundsCapture() {
 	setSelectedWindowBounds(null);
 }
 
-async function refreshSelectedWindowBounds() {
-	if (!selectedSource?.id?.startsWith("window:")) {
+async function refreshSelectedWindowBounds(captureInterval: NodeJS.Timeout) {
+	const source = selectedSource;
+	if (!source?.id?.startsWith("window:")) {
 		setSelectedWindowBounds(null);
 		return;
 	}
 
-	let bounds: WindowBounds | null = null;
+	let bounds: TrackedWindowBounds | null = null;
 
 	if (process.platform === "darwin") {
-		bounds = await resolveMacWindowBounds(selectedSource);
+		bounds = await resolveMacWindowBounds(source);
 	} else if (process.platform === "win32") {
-		bounds = await resolveWindowsWindowBounds(selectedSource);
+		bounds = await resolveWindowsWindowBounds(source);
 	} else if (process.platform === "linux") {
-		bounds = await resolveLinuxWindowBounds(selectedSource);
+		bounds = await resolveLinuxWindowBounds(source);
 	}
 
-	setSelectedWindowBounds(bounds);
+	if (windowBoundsCaptureInterval === captureInterval && selectedSource?.id === source.id) {
+		setSelectedWindowBounds(bounds);
+	}
 }
 
 export function startWindowBoundsCapture() {
@@ -232,15 +252,22 @@ export function startWindowBoundsCapture() {
 
 	if (
 		!["darwin", "win32", "linux"].includes(process.platform) ||
-		!selectedSource?.id?.startsWith("window:")
+		!selectedSource?.id?.startsWith("window:") ||
+		(windowsWindowCaptureSize?.sourceId === selectedSource.id &&
+			windowsWindowCaptureSize.physicalOrigin)
 	) {
 		return;
 	}
 
-	void refreshSelectedWindowBounds();
-	setWindowBoundsCaptureInterval(
-		setInterval(() => {
-			void refreshSelectedWindowBounds();
-		}, 250),
-	);
+	let refreshing = false;
+	const refresh = () => {
+		if (refreshing) return;
+		refreshing = true;
+		void refreshSelectedWindowBounds(interval).finally(() => {
+			refreshing = false;
+		});
+	};
+	const interval = setInterval(refresh, 250);
+	setWindowBoundsCaptureInterval(interval);
+	refresh();
 }

@@ -1,21 +1,23 @@
-import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { Card } from "@heroui/react";
-import { CloudUsageCard } from "@/components/billing/CloudUsageCard";
 import { useBilling } from "@/components/billing/BillingProvider";
+import { CloudUsageCard } from "@/components/billing/CloudUsageCard";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
+import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { sidebarCardConfig } from "./sidebarCardConfig";
 
 export function SidebarCards({ onSignIn }: { onSignIn?: () => void }) {
 	const { t: uiText } = useUiLocale();
 	const { user, status, usagePreview } = useBilling();
 	const showCloudUsage = user && (status?.billing.plan ?? usagePreview?.plan) === "free";
+	const cards = sidebarCardConfig.enabled ? sidebarCardConfig.cards : [];
+	if (!showCloudUsage && !cards.length) return null;
 	return (
-		<div aria-label={uiText("ui.sidebarAnnouncements")} className="mb-4 shrink-0 space-y-3">
+		<div aria-label={uiText("ui.sidebarAnnouncements")} className="space-y-3 pb-5 pt-6">
 			{showCloudUsage && (
 				<CloudUsageCard onSignIn={onSignIn} lowStorageOnly showUpgrade={false} />
 			)}
-			{(sidebarCardConfig.enabled ? sidebarCardConfig.cards : []).map((card) => (
+			{cards.map((card) => (
 				<Card key={card.id} className="gap-3 overflow-hidden p-3 shadow-none">
 					{card.image && (
 						<img

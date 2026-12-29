@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ZoomRegion } from "../types";
 import type { SourceAudioTrackSettings } from "../audio/audioTypes";
 import { useSourceAudioTrackSettings } from "../audio/useSourceAudioTrackSettings";
 import { useTimelineState } from "../state/useTimelineState";
+import type { ZoomRegion } from "../types";
 import { useClipRegionCommands } from "./useClipRegionCommands";
 import { useEditorHistory } from "./useEditorHistory";
 
@@ -82,7 +82,18 @@ const hooks = vi.hoisted(() => {
 	};
 });
 
-vi.mock("react", () => ({ ...hooks, default: hooks }));
+vi.mock("react", () => ({
+	...hooks,
+	default: hooks,
+	useReducer<S, A>(reduce: (state: S, action: A) => S, initial: S) {
+		const [value, set] = hooks.useState(initial);
+		const dispatch = hooks.useCallback(
+			(action: A) => set((previous) => reduce(previous, action)),
+			[reduce, set],
+		);
+		return [value, dispatch] as const;
+	},
+}));
 vi.mock("@/components/ui/toast", () => ({ toast: { error: vi.fn() } }));
 
 function setup(
@@ -369,7 +380,7 @@ describe("clip and zoom splitting history", () => {
 		expect(replacement.timeline.zoomRegions).toEqual([
 			{ ...zoom, endMs: 501 },
 			{ ...zoom, id: "zoom-2", startMs: 501, endMs: 3000 },
-			{ ...zoom, id: "zoom-3", startMs: 3000 },
+			{ ...zoom, id: "zoom-4", startMs: 3000 },
 		]);
 		replacement.clips.handleClipDelete(replacement.timeline.clipRegions[1].id);
 		expect(render().timeline.zoomRegions.map(({ startMs, endMs }) => [startMs, endMs])).toEqual(

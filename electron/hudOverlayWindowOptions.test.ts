@@ -1,5 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { getHudOverlayTaskbarOptions } from "./hudOverlayWindowOptions";
+import {
+	getHudOverlayTaskbarOptions,
+	supportsResizableHudOverlay,
+	supportsX11HudWindowDrag,
+} from "./hudOverlayWindowOptions";
+
+it("uses programmatic HUD movement for X11 and an explicit XWayland launch", () => {
+	const x11 = { DISPLAY: ":0", XDG_SESSION_TYPE: "x11" };
+	const wayland = { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0", XDG_SESSION_TYPE: "wayland" };
+	expect(supportsX11HudWindowDrag("linux", x11)).toBe(true);
+	expect(supportsX11HudWindowDrag("linux", wayland, "x11")).toBe(true);
+	expect(supportsX11HudWindowDrag("linux", wayland)).toBe(false);
+	expect(supportsX11HudWindowDrag("linux", x11, "wayland")).toBe(false);
+	expect(supportsX11HudWindowDrag("linux", {})).toBe(false);
+	expect(supportsX11HudWindowDrag("darwin", x11)).toBe(false);
+});
+
+it("keeps the fixed HUD unless Wayland resizing is explicitly requested", () => {
+	const session = { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0", XDG_SESSION_TYPE: "wayland" };
+	expect(supportsResizableHudOverlay("linux", session)).toBe(false);
+	expect(supportsResizableHudOverlay("linux", session, "wayland")).toBe(false);
+	const optIn = { RECORDLY_WAYLAND_RESIZABLE_HUD: "1" };
+	const wayland = { ...session, ...optIn };
+	const x11 = { ...optIn, XDG_SESSION_TYPE: "x11" };
+	expect(supportsResizableHudOverlay("linux", wayland)).toBe(true);
+	expect(supportsResizableHudOverlay("linux", wayland, "auto")).toBe(true);
+	expect(supportsResizableHudOverlay("linux", x11, "wayland")).toBe(true);
+	expect(supportsResizableHudOverlay("linux", x11)).toBe(false);
+	expect(supportsResizableHudOverlay("linux", optIn)).toBe(false);
+	expect(supportsResizableHudOverlay("linux", optIn, "x11")).toBe(false);
+	expect(supportsResizableHudOverlay("linux", wayland, "x11")).toBe(false);
+	expect(supportsResizableHudOverlay("darwin", wayland)).toBe(false);
+	expect(supportsResizableHudOverlay("win32", wayland)).toBe(false);
+});
 
 describe("getHudOverlayTaskbarOptions", () => {
 	it("keeps a focusable HUD in the Windows taskbar", () => {

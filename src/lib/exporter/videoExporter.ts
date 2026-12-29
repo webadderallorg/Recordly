@@ -67,6 +67,8 @@ export class VideoExporter {
 
 	protected cancelled = false;
 
+	protected hardwareEncoderProbeTimedOut: boolean;
+
 	protected encodeQueue = 0;
 
 	protected videoDescription: Uint8Array | undefined;
@@ -116,6 +118,8 @@ export class VideoExporter {
 
 	constructor(config: VideoExporterConfig) {
 		this.config = config;
+		this.hardwareEncoderProbeTimedOut =
+			config.preferredEncoderPath?.hardwareProbeTimedOut === true;
 	}
 
 	async export(): Promise<ExportResult> {

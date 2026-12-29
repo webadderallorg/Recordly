@@ -11,8 +11,9 @@ import { getDevOpenRecordingConfig, getSmokeExportConfig } from "../smokeExportC
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useProjectState } from "../state/useProjectState";
 import type { useTimelineState } from "../state/useTimelineState";
+import type { CaptureSourceKind } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
-import { useInitialEditorSource } from "./useInitialEditorSource";
+import { type PreparedProject, useInitialEditorSource } from "./useInitialEditorSource";
 import type { useProjectLibraryController } from "./useProjectLibraryController";
 import { useProjectLifecycle } from "./useProjectLifecycle";
 import { useProjectOpenActions } from "./useProjectOpenActions";
@@ -25,6 +26,9 @@ type Input = {
 	appearance: ReturnType<typeof useAppearanceState>;
 	timeline: ReturnType<typeof useTimelineState>;
 	initialPreferences: ReturnType<typeof loadEditorPreferences>;
+	captureSourceKind: CaptureSourceKind | null;
+	preparedProject?: PreparedProject;
+	importedMediaPath?: string;
 	smokeConfig: ReturnType<typeof getSmokeExportConfig>;
 	devConfig: ReturnType<typeof getDevOpenRecordingConfig>;
 	aspectRatio: AspectRatio;
@@ -134,6 +138,8 @@ export function useEditorProjectController(input: Input) {
 	);
 
 	useInitialEditorSource({
+		preparedProject: input.preparedProject,
+		importedMediaPath: input.importedMediaPath,
 		project: input.project,
 		appearance: input.appearance,
 		timeline: input.timeline,
@@ -143,6 +149,7 @@ export function useEditorProjectController(input: Input) {
 		applyLoadedProject: lifecycle.applyLoadedProject,
 		resetSourceScopedEditorState: lifecycle.resetSourceScopedEditorState,
 		applySessionPresentation: input.applySessionPresentation,
+		restoringPreferencesRef,
 	});
 	useEditorPreferencesPersistence({
 		enabled: !input.smokeConfig.enabled,
@@ -151,8 +158,10 @@ export function useEditorProjectController(input: Input) {
 		aspectRatio: input.aspectRatio,
 		whisperExecutablePath: input.whisperExecutablePath,
 		whisperModelPath: input.whisperModelPath,
+		captureSourceKind: input.captureSourceKind,
 	});
 	const autoCaption = useAutoCaptionController({
+		projectPath: input.project.currentProjectPath,
 		t: input.t,
 		videoPath: input.videoPath,
 		setVideoPath: input.setVideoPath,

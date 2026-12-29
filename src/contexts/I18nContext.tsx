@@ -1,3 +1,4 @@
+import { toast } from "@heroui/react";
 import {
 	createContext,
 	type ReactNode,
@@ -11,7 +12,9 @@ import { type AppLocale, type I18nNamespace } from "@/i18n/config";
 import { getInitialLocale, getSystemLocale, LOCALE_STORAGE_KEY, matchLocale } from "@/i18n/locale";
 import { translateForLocale } from "@/i18n/messages";
 import { setActiveLocale } from "@/i18n/runtime";
+
 export { translate } from "@/i18n/runtime";
+
 import { I18nProvider as AriaI18nProvider } from "react-aria";
 
 interface I18nContextValue {
@@ -38,9 +41,22 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		setActiveLocale(locale);
 		document.documentElement.lang = locale;
-		void window.electronAPI?.setAppLocale?.(locale).catch(() => {
-			// Native controls are unavailable in renderer-only previews.
-		});
+		let active = true;
+		void window.electronAPI?.setAppLocale?.(locale).then(
+			(saved) => {
+				if (active && saved === false) {
+					toast.warning(
+						translateForLocale(locale, "settings.appPreferences.languageSaveFailed"),
+					);
+				}
+			},
+			() => {
+				// Native controls are unavailable in renderer-only previews.
+			},
+		);
+		return () => {
+			active = false;
+		};
 	}, [locale]);
 
 	useEffect(() => {

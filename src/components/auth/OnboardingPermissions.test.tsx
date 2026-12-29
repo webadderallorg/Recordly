@@ -101,6 +101,8 @@ function render(onFinish = vi.fn()) {
 const alert = () => render().find((node) => node.props?.role === "alert");
 const allow = () =>
 	render().find((node) => node.props?.["aria-label"] === "allowPermission:screen")!;
+const openPrompt = () =>
+	render().find((node) => node.props?.["aria-label"] === "openPermissionPromptLabel:screen")!;
 beforeEach(() => {
 	state.slots = [];
 	state.effects = [];
@@ -123,6 +125,9 @@ beforeEach(() => {
 			})),
 			getAccessibilityPermissionStatus: vi.fn(async () => ({ success: true, trusted: true })),
 			openScreenRecordingPreferences: vi.fn(async () => ({ success: false })),
+			openAccessibilityPreferences: vi.fn(async () => ({ success: true })),
+			preloadPermissionAccessories: vi.fn(async () => undefined),
+			requestRecordingPermissionPrompt: vi.fn(async () => ({ success: true })),
 		},
 	});
 });
@@ -134,15 +139,19 @@ afterEach(() => {
 it.each([
 	"win32",
 	"linux",
-])("skips macOS permission setup on %s without requesting access", async (platform) => {
+])("waits for Start recording on %s without requesting permissions", async (platform) => {
 	vi.mocked(window.electronAPI.getPlatform).mockResolvedValue(platform);
 	const onFinish = vi.fn();
 	const checking = render(onFinish);
 	expect(checking.some((node) => node.type === "header")).toBe(false);
 	await flush();
-	expect(render(onFinish)).toEqual([]);
-	expect(onFinish).toHaveBeenCalledOnce();
-	render(onFinish);
+	const ready = render(onFinish);
+	expect(ready.find((node) => node.type === "header")?.props.description).toBe("signedIn");
+	const start = ready.find((node) => node.type === "primary");
+	expect(start?.props.children).toBe("startRecording");
+	expect(start?.props.isDisabled).toBe(false);
+	expect(onFinish).not.toHaveBeenCalled();
+	start?.props.onPress();
 	expect(onFinish).toHaveBeenCalledOnce();
 	expect(window.electronAPI.getScreenRecordingPermissionStatus).not.toHaveBeenCalled();
 	expect(window.electronAPI.getAccessibilityPermissionStatus).not.toHaveBeenCalled();
@@ -158,12 +167,76 @@ it("keeps a failed permission request visible through successful status polls an
 	await vi.advanceTimersByTimeAsync(3000);
 	await flush();
 	expect(alert()?.props.children[0]).toBe("permissionFailed");
-	vi.mocked(window.electronAPI.openScreenRecordingPreferences).mockResolvedValue({
+	vi.mocked(window.electronAPI.openScreenRecordingPreferences).mockResolvedValueOnce({
 		success: true,
 	});
 	allow().props.onPress();
 	await flush();
 	expect(alert()).toBeUndefined();
+	expect(window.electronAPI.openScreenRecordingPreferences).toHaveBeenCalledTimes(2);
+	expect(window.electronAPI.requestRecordingPermissionPrompt).not.toHaveBeenCalled();
+});
+it("shows Open prompt immediately while Allow is still opening System Settings", async () => {
+	let finishOpening!: (result: { success: boolean }) => void;
+	vi.mocked(window.electronAPI.openScreenRecordingPreferences).mockReturnValue(
+		new Promise((resolve) => {
+			finishOpening = resolve;
+		}),
+	);
+	vi.mocked(window.electronAPI.getAccessibilityPermissionStatus).mockResolvedValue({
+		success: true,
+		trusted: false,
+		prompted: false,
+	});
+	render();
+	await flush();
+	allow().props.onPress();
+	expect(window.electronAPI.preloadPermissionAccessories).toHaveBeenCalledExactlyOnceWith([
+		"screen",
+		"accessibility",
+	]);
+	expect(openPrompt().props.children).toBe("openPermissionPrompt");
+	expect(openPrompt().props.isDisabled).toBe(true);
+	expect(
+		render().some((node) => node.props?.["aria-label"] === "allowPermission:accessibility"),
+	).toBe(true);
+	expect(window.electronAPI.requestRecordingPermissionPrompt).not.toHaveBeenCalled();
+	finishOpening({ success: true });
+	await flush();
+	expect(openPrompt().props.isDisabled).toBe(false);
+	openPrompt().props.onPress();
+	await flush();
+	expect(window.electronAPI.requestRecordingPermissionPrompt).toHaveBeenCalledExactlyOnceWith(
+		"screen",
+	);
+	expect(window.electronAPI.openScreenRecordingPreferences).toHaveBeenCalledOnce();
+});
+
+it("opens Accessibility Settings directly and leaves finish locked until the grant is observed", async () => {
+	vi.mocked(window.electronAPI.getScreenRecordingPermissionStatus).mockResolvedValue({
+		success: true,
+		status: "granted",
+	});
+	vi.mocked(window.electronAPI.getAccessibilityPermissionStatus).mockResolvedValue({
+		success: true,
+		trusted: false,
+		prompted: false,
+	});
+	render();
+	await flush();
+	const accessibility = render().find(
+		(node) => node.props?.["aria-label"] === "allowPermission:accessibility",
+	);
+	await accessibility?.props.onPress();
+	expect(window.electronAPI.openAccessibilityPreferences).toHaveBeenCalledOnce();
+	expect(render().find((node) => node.type === "primary")?.props.isDisabled).toBe(true);
+	vi.mocked(window.electronAPI.getAccessibilityPermissionStatus).mockResolvedValue({
+		success: true,
+		trusted: true,
+		prompted: false,
+	});
+	await vi.advanceTimersByTimeAsync(3000);
+	expect(render().find((node) => node.type === "primary")?.props.isDisabled).toBe(false);
 });
 it("clears a stale failed-request report after status checks verify all permissions recovered", async () => {
 	render();

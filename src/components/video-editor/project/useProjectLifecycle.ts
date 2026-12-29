@@ -10,14 +10,14 @@ import {
 } from "react";
 import { toast } from "@/components/ui/toast";
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
+import type { EditorHistoryStack } from "../editorHistory";
+import { persistEditorHistory, restoreEditorHistory } from "../editorHistoryPersistence";
 import type { UnsavedChangesDecision } from "../layout/EditorDialogs";
 import {
 	createProjectData,
 	deriveNextId,
 	fromFileUrl,
-	getDefaultBorderRadiusPercent,
-	legacyBorderRadiusPixelsToPercent,
-	normalizeProjectEditor,
+	normalizeSavedProjectEditor,
 	resolveVideoUrl,
 	stripPersistedDevMotionBlurSettings,
 	validateProjectData,
@@ -26,11 +26,9 @@ import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useProjectState } from "../state/useProjectState";
 import type { useTimelineState } from "../state/useTimelineState";
 import { DEFAULT_WEBCAM_TIME_OFFSET_MS } from "../types";
-import { shouldLoopWebcamSource } from "../videoPlayback/webcamSync";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import { cloneStructured } from "../videoEditorUtils";
-import type { EditorHistoryStack } from "../editorHistory";
-import { persistEditorHistory, restoreEditorHistory } from "../editorHistoryPersistence";
+import { shouldLoopWebcamSource } from "../videoPlayback/webcamSync";
 import { migrateLegacyTrimOnlyProject } from "./legacyTrimMigration";
 
 type Input = {
@@ -72,9 +70,15 @@ type Input = {
 	};
 };
 
+export type ApplyProjectOptions = {
+	isCurrent?: () => boolean;
+	refreshLibrary?: boolean;
+};
+
 export function useProjectLifecycle(input: Input) {
 	const { project, appearance } = input;
 	const inputRef = useRef(input);
+
 	inputRef.current = input;
 	const pendingSaveDialogRef = useRef<{ resolve(saved: boolean): void } | null>(null);
 	const pendingUnsavedDialogRef = useRef<{
@@ -82,22 +86,24 @@ export function useProjectLifecycle(input: Input) {
 	} | null>(null);
 
 	const applyLoadedProject = useCallback(
-		async (candidate: unknown, path?: string | null, isCurrent: () => boolean = () => true) => {
+		async (
+			candidate: unknown,
+			path?: string | null,
+			options?: ApplyProjectOptions,
+			restoringCheckpoint = false,
+			beforeRestore?: () => void,
+		) => {
+			const isCurrent = options?.isCurrent ?? (() => true);
 			const current = inputRef.current;
 			const { project, appearance, timeline, refs } = current;
 			if (!validateProjectData(candidate)) return false;
 			const loadedProject = candidate;
 			const sourcePath = fromFileUrl(loadedProject.videoPath);
 			const persistedEditor = stripPersistedDevMotionBlurSettings(loadedProject.editor ?? {});
-			const normalizedEditor = normalizeProjectEditor({
-				...persistedEditor,
-				borderRadius:
-					loadedProject.version < 2 && typeof persistedEditor.borderRadius === "number"
-						? persistedEditor.borderRadius === 0
-							? getDefaultBorderRadiusPercent()
-							: legacyBorderRadiusPixelsToPercent(persistedEditor.borderRadius)
-						: persistedEditor.borderRadius,
-			});
+			const normalizedEditor = normalizeSavedProjectEditor(
+				persistedEditor,
+				loadedProject.version,
+			);
 			const hasSavedClipSequence = Array.isArray(persistedEditor.clipRegions);
 			// Probe before replacing any editor state, so a failed legacy migration is transactional.
 			const editor = await migrateLegacyTrimOnlyProject(
@@ -117,7 +123,18 @@ export function useProjectLifecycle(input: Input) {
 			if (!isCurrent()) return false;
 			const videoUrl = await resolveVideoUrl(sourcePath);
 			if (!isCurrent()) return false;
-			if (editor.webcam.sourcePath) {
+			let checkpointToken: string | undefined;
+			let presentation: Parameters<Input["applySessionPresentation"]>[0] = null;
+			if (restoringCheckpoint) {
+				const restored = await window.electronAPI.prepareCheckpointMedia({
+					videoPath: sourcePath,
+					webcamPath: editor.webcam.sourcePath,
+					timeOffsetMs: editor.webcam.timeOffsetMs,
+				});
+				if (!restored.success) return false;
+				checkpointToken = restored.token;
+				presentation = restored.session;
+			} else if (editor.webcam.sourcePath) {
 				const result = await window.electronAPI.setCurrentRecordingSession?.(
 					{
 						videoPath: sourcePath,
@@ -128,15 +145,20 @@ export function useProjectLifecycle(input: Input) {
 				);
 				if (result && !result.success) throw new Error("Could not load project media");
 				const session = await window.electronAPI.getCurrentRecordingSession?.();
-				current.applySessionPresentation(session?.success ? session.session : null);
+				presentation = session?.success ? session.session : null;
 			} else {
 				const result = await window.electronAPI.setCurrentVideoPath(sourcePath, {
 					preserveProjectPath: Boolean(path),
 				});
 				if (!result.success) throw new Error("Could not load project media");
-				current.applySessionPresentation(null);
 			}
 			if (!isCurrent()) return false;
+			if (restoringCheckpoint) {
+				if (!checkpointToken || !window.electronAPI.commitCheckpointMedia(checkpointToken))
+					return false;
+				beforeRestore?.();
+			}
+			current.applySessionPresentation(presentation);
 			// Keep the current edit intact until the replacement source is ready.
 			try {
 				current.videoPlaybackRef.current?.pause();
@@ -145,7 +167,9 @@ export function useProjectLifecycle(input: Input) {
 			}
 			current.setIsPlaying(false);
 			current.setCurrentTime(0);
-			current.setDuration(0);
+			// An unchanged preview does not emit loadedmetadata again on restore.
+			if (project.videoPath !== videoUrl || current.currentSourcePath !== sourcePath)
+				current.setDuration(0);
 			project.setError(null);
 			project.setVideoSourcePath(sourcePath);
 			project.setCurrentProjectPath(path ?? null);
@@ -170,6 +194,7 @@ export function useProjectLifecycle(input: Input) {
 			appearance.setConnectedZoomEasing(editor.connectedZoomEasing);
 			appearance.setShowCursor(editor.showCursor);
 			appearance.setLoopCursor(editor.loopCursor);
+			appearance.setAlwaysUsePointerCursor(editor.alwaysUsePointerCursor);
 			appearance.setCursorStyle(editor.cursorStyle);
 			appearance.setCursorSize(editor.cursorSize);
 			appearance.setCursorSmoothing(editor.cursorSmoothing);
@@ -181,6 +206,7 @@ export function useProjectLifecycle(input: Input) {
 			appearance.setCameraSpringMassMultiplier(editor.cameraSpringMassMultiplier);
 			appearance.setCursorClickEffect(editor.cursorClickEffect);
 			appearance.setCursorClickEffectColor(editor.cursorClickEffectColor);
+			appearance.setCursorPerButtonClickEffects(editor.cursorPerButtonClickEffects);
 			appearance.setCursorClickEffectScale(editor.cursorClickEffectScale);
 			appearance.setCursorClickEffectOpacity(editor.cursorClickEffectOpacity);
 			appearance.setCursorClickEffectDurationMs(editor.cursorClickEffectDurationMs);
@@ -190,6 +216,7 @@ export function useProjectLifecycle(input: Input) {
 			appearance.setCursorClickBounce(editor.cursorClickBounce);
 			appearance.setCursorClickBounceDuration(editor.cursorClickBounceDuration);
 			appearance.setCursorSway(editor.cursorSway);
+			appearance.setCursorZoomScaling(editor.cursorZoomScaling);
 			appearance.setCursorIdleHide(editor.cursorIdleHide);
 			appearance.setBorderRadius(editor.borderRadius);
 			appearance.setPadding(editor.padding);
@@ -249,17 +276,20 @@ export function useProjectLifecycle(input: Input) {
 			const appliedEditor = { ...editor, webcam };
 			const restoredHistory = restoreEditorHistory(loadedProject.history, appliedEditor);
 			current.restoreHistory(restoredHistory);
-			project.setLastSavedSnapshot(
-				cloneStructured(
-					createProjectData(
-						sourcePath,
-						current.buildPersistedEditorState(appliedEditor),
-						loadedProject.projectId ?? null,
-						persistEditorHistory(restoredHistory),
+			// A checkpoint is a live edit. Keep the on-disk baseline for autosave.
+			if (!restoringCheckpoint) {
+				project.setLastSavedSnapshot(
+					cloneStructured(
+						createProjectData(
+							sourcePath,
+							current.buildPersistedEditorState(appliedEditor),
+							loadedProject.projectId,
+							persistEditorHistory(restoredHistory),
+						),
 					),
-				),
-			);
-			await current.refreshProjectLibrary();
+				);
+			}
+			if (options?.refreshLibrary !== false) await current.refreshProjectLibrary();
 			return true;
 		},
 		[],
@@ -405,6 +435,7 @@ export function useProjectLifecycle(input: Input) {
 			enabled: true,
 			sourcePath: result.path ?? null,
 			loop: true,
+			hideAfterMs: undefined,
 			visibleRanges: undefined,
 			timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
 		}));
@@ -417,6 +448,7 @@ export function useProjectLifecycle(input: Input) {
 			enabled: false,
 			sourcePath: null,
 			loop: false,
+			hideAfterMs: undefined,
 			visibleRanges: undefined,
 			timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
 		}));

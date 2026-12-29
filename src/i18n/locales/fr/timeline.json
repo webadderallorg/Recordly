@@ -1,5 +1,7 @@
 {
 	"zoom": {
+		"selectedOne": "1 zoom sélectionné",
+		"selectedCount": "{{count}} zooms sélectionnés",
 		"applyAutoZooms": "Appliquer les zooms automatiques",
 		"cannotPlace": "Impossible de placer le zoom ici",
 		"existsOrNoSpace": "Un zoom existe déjà à cet emplacement ou il n’y a pas assez d’espace disponible.",
@@ -15,7 +17,11 @@
 		"addedSuggestions": "Suggestions de zoom basées sur l'interaction ajoutées : {{count}}",
 		"label": "Zoom {{index}}",
 		"addZoom": "Ajouter un zoom (Z)",
-		"suggestZooms": "Suggérer des zooms à partir du curseur"
+		"suggestZooms": "Suggérer des zooms à partir du curseur",
+		"automaticOne": "1 suggestion de zoom basée sur vos interactions ajoutée",
+		"automaticMany": "{{count}} suggestions de zoom basées sur vos interactions ajoutées",
+		"stopAutomatic": "Désactiver",
+		"fit": "Afficher toute la timeline"
 	},
 	"trim": {
 		"cannotPlace": "Impossible de placer le découpage ici",
@@ -43,5 +49,6 @@
 		"splitClip": "Appuyez sur {{binding}} pour scinder le clip",
 		"addAnnotation": "Appuyez sur {{binding}} pour ajouter une annotation",
 		"addAudio": "Cliquez sur l’icône de musique pour ajouter de l’audio"
-	}
+	},
+	"actions": "Actions de la timeline"
 }

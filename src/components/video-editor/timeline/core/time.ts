@@ -7,6 +7,8 @@ export interface TimelineScaleConfig {
 	minVisibleRangeMs: number;
 }
 
+const TARGET_TIMESTAMP_SPACING_PX = 160;
+
 const SCALE_CANDIDATES = [
 	{ intervalSeconds: 0.05, gridSeconds: 0.01 },
 	{ intervalSeconds: 0.1, gridSeconds: 0.02 },
@@ -35,7 +37,9 @@ export function calculateAxisScale(
 	gridMs: number;
 } {
 	const visibleSeconds = visibleRangeMs / 1000;
-	const markerCount = widthPx ? Math.max(2, Math.floor(widthPx / 80)) : TARGET_MARKER_COUNT;
+	const markerCount = widthPx
+		? Math.max(2, Math.floor(widthPx / TARGET_TIMESTAMP_SPACING_PX))
+		: TARGET_MARKER_COUNT;
 	const candidate =
 		SCALE_CANDIDATES.find((scaleCandidate) => {
 			if (visibleSeconds <= 0) {
@@ -74,6 +78,37 @@ export function createInitialRange(totalMs: number): Range {
 	}
 
 	return { start: 0, end: FALLBACK_RANGE_MS };
+}
+
+export function scaleTimelineRange(
+	range: Range,
+	totalMs: number,
+	minimumSpanMs: number,
+	factor: number,
+): Range {
+	if (totalMs <= 0) return range;
+
+	const span = range.end - range.start;
+	const scaledSpan = Math.min(totalMs, Math.max(minimumSpanMs, span * factor));
+	const center = range.start + span / 2;
+	const start = Math.max(0, Math.min(center - scaledSpan / 2, totalMs - scaledSpan));
+	return { start, end: start + scaledSpan };
+}
+
+export function resizeTimelineRange(
+	range: Range,
+	previousTotalMs: number,
+	totalMs: number,
+	minimumSpanMs: number,
+): Range {
+	if (
+		totalMs <= 0 ||
+		previousTotalMs <= 0 ||
+		(range.start <= 0 && range.end >= previousTotalMs)
+	) {
+		return createInitialRange(totalMs);
+	}
+	return scaleTimelineRange(range, totalMs, minimumSpanMs, 1);
 }
 
 export function normalizeWheelDeltaToPixels(delta: number, deltaMode: number) {

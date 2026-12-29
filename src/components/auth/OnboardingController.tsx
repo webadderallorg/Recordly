@@ -1,10 +1,15 @@
 import type { User } from "@supabase/supabase-js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadAppSetting, saveAppSetting } from "@/lib/appSettings";
+import {
+	hasSkippedOnboardingSignIn,
+	saveSkippedOnboardingSignIn,
+} from "@/lib/auth/onboardingSignIn";
+import { hasRequiredRecordingPermissions } from "@/lib/recordingPermissions";
+import { hasCompletedOnboarding, ONBOARDING_COMPLETED_KEY } from "@/shared/onboarding";
 import { RecordingPermissionsDialog } from "./RecordingPermissionsDialog";
 import { RecordlySignInDialog } from "./RecordlySignInDialog";
 
-const SEEN_KEY = "recordly.onboarding.v1.seen";
 const DEV_DISMISSED_KEY = "recordly.dev.onboardingDismissed";
 
 export function OnboardingController({
@@ -13,14 +18,22 @@ export function OnboardingController({
 	user,
 	configured,
 	callbackError,
+	authenticationVersion,
 	standalone = false,
+	authCallbackPending = false,
+	finishStartup,
+	onUnlockSavedSignIn,
 }: {
 	requestNonce: number;
 	ready: boolean;
 	user: User | null;
 	configured: boolean;
 	callbackError?: string;
+	authenticationVersion?: number;
 	standalone?: boolean;
+	authCallbackPending?: boolean;
+	finishStartup?: () => Promise<boolean>;
+	onUnlockSavedSignIn?: () => void;
 }) {
 	// The development tour is optional. Native permission requests and explicit
 	// real-flow tests use preview=0; neither mode changes the restored account.
@@ -29,12 +42,16 @@ export function OnboardingController({
 			import.meta.env.DEV &&
 			new URLSearchParams(window.location.search).get("onboardingPreview") !== "0",
 	);
-	// The dedicated window can paint its account UI while session recovery runs.
-	// `ready` gates account-dependent routing, not the window's initial display.
 	const [open, setOpen] = useState(standalone);
 	const [inlineFallback, setInlineFallback] = useState(false);
-	const [returningSignIn, setReturningSignIn] = useState(false);
-	const [startWithPermissions, setStartWithPermissions] = useState(false);
+	const [signInSkipped, setSignInSkipped] = useState(hasSkippedOnboardingSignIn);
+	const canContinue = Boolean(user || signInSkipped);
+	const [startWithPermissions, setStartWithPermissions] = useState(
+		() =>
+			standalone &&
+			!preview &&
+			loadAppSetting<boolean>("recordly.onboarding.permissionsRequested") === true,
+	);
 	const checked = useRef(false);
 	const handledRequest = useRef(0);
 	const finishingPermissions = useRef(false);
@@ -42,7 +59,6 @@ export function OnboardingController({
 		(windowPreview = preview) => {
 			checked.current = true;
 			setPreview(windowPreview);
-			setReturningSignIn(false);
 			if (standalone) setOpen(true);
 			else
 				void window.electronAPI
@@ -78,20 +94,34 @@ export function OnboardingController({
 	useEffect(() => {
 		if (!ready) return;
 		if (checked.current && (preview || standalone)) return;
+		const hasAccountAccess = canContinue || hasSkippedOnboardingSignIn();
 		if (!standalone) {
 			// A preview dismissal survives renderer/window recreation without marking
 			// production onboarding complete or replaying a stale permission request.
 			if (preview && loadAppSetting<boolean>(DEV_DISMISSED_KEY)) return;
 			const permissionsRequested =
 				!preview && loadAppSetting<boolean>("recordly.onboarding.permissionsRequested");
+			const seen = hasCompletedOnboarding(loadAppSetting);
+			if (seen && permissionsRequested && !checked.current) {
+				let cancelled = false;
+				void hasRequiredRecordingPermissions()
+					.catch(() => false)
+					.then((granted) => {
+						if (cancelled || checked.current) return;
+						if (granted) {
+							saveAppSetting("recordly.onboarding.permissionsRequested", false);
+							return;
+						}
+						setStartWithPermissions(true);
+						openWindow();
+					});
+				return () => {
+					cancelled = true;
+				};
+			}
 			if (permissionsRequested) setStartWithPermissions(true);
-			const seen = loadAppSetting<boolean>(SEEN_KEY);
-			if (!preview && !user && seen && !permissionsRequested) {
-				setReturningSignIn(true);
-				setOpen(true);
-			} else if (!checked.current && (permissionsRequested || !seen)) {
+			if (!checked.current && (permissionsRequested || !seen)) {
 				// Session updates must not duplicate an in-flight native window request.
-				setReturningSignIn(false);
 				openWindow();
 			}
 			return;
@@ -101,28 +131,35 @@ export function OnboardingController({
 			setOpen(true);
 			return;
 		}
-		if (preview || !user) {
+		if (preview || !hasAccountAccess) {
 			setOpen(true);
 			return;
 		}
 		if (checked.current) return;
 		checked.current = true;
-		if (!loadAppSetting<boolean>(SEEN_KEY)) setOpen(true);
-	}, [ready, user, standalone, openWindow, preview]);
+		if (!hasCompletedOnboarding(loadAppSetting)) setOpen(true);
+	}, [ready, canContinue, standalone, openWindow, preview]);
 
-	useEffect(
-		() =>
-			window.electronAPI.onRecordingPermissionsRequested?.(() => {
-				saveAppSetting("recordly.onboarding.permissionsRequested", true);
-				setStartWithPermissions(true);
-				openWindow(false);
-			}),
-		[openWindow],
-	);
-
-	const finishPermissions = () => {
-		if ((!preview && !user) || finishingPermissions.current) return;
+	const finishPermissions = (markSeen = false) => {
+		if (finishingPermissions.current) return;
+		if (!preview) {
+			if (authCallbackPending) return;
+			if (markSeen) {
+				if (!canContinue && !hasSkippedOnboardingSignIn()) return;
+				saveAppSetting(ONBOARDING_COMPLETED_KEY, true);
+			}
+		}
 		finishingPermissions.current = true;
+		if (finishStartup) {
+			void finishStartup()
+				.then((finished) => {
+					if (finished) close();
+				})
+				.finally(() => {
+					finishingPermissions.current = false;
+				});
+			return;
+		}
 		let restorePermissionsRequest = false;
 		let previousPreviewDismissal: boolean | null = null;
 		let markedPreviewDismissed = false;
@@ -155,24 +192,22 @@ export function OnboardingController({
 				finishingPermissions.current = false;
 			});
 	};
-	const finish = () => {
-		if (!preview && !user) return;
-		if (!preview) saveAppSetting(SEEN_KEY, true);
-		finishPermissions();
-	};
+	// Wait for session restoration before choosing a page on a permission restart.
+	if (standalone && startWithPermissions && !preview && !ready) return null;
 
 	if (
 		startWithPermissions &&
+		!finishStartup &&
 		!preview &&
-		user &&
-		loadAppSetting<boolean>(SEEN_KEY) === true &&
+		hasCompletedOnboarding(loadAppSetting) &&
 		(standalone || inlineFallback)
 	)
 		return (
 			<RecordingPermissionsDialog
 				open={open}
 				standalone={standalone}
-				onFinish={finishPermissions}
+				finishDisabled={authCallbackPending}
+				onFinish={() => finishPermissions()}
 				onClose={() => {
 					close();
 					if (standalone) void window.electronAPI.closeOnboardingWindow();
@@ -180,27 +215,19 @@ export function OnboardingController({
 			/>
 		);
 
-	if (returningSignIn)
-		return (
-			<RecordlySignInDialog
-				open={open}
-				onOpenChange={setOpen}
-				user={user}
-				configured={configured}
-				callbackError={callbackError}
-				requireSignIn
-				onAuthenticated={() => {
-					setReturningSignIn(false);
-					setOpen(false);
-				}}
-			/>
-		);
-
 	return standalone || inlineFallback ? (
 		<RecordlySignInDialog
 			onboarding
+			finishDisabled={!preview && (!ready || authCallbackPending)}
 			preview={preview}
 			startWithPermissions={startWithPermissions}
+			signInSkipped={!preview && signInSkipped}
+			onContinueAsGuest={() => {
+				if (preview || signInSkipped) return true;
+				if (!saveSkippedOnboardingSignIn()) return false;
+				setSignInSkipped(true);
+				return true;
+			}}
 			variant="wide"
 			open={open}
 			onOpenChange={(value) => {
@@ -212,7 +239,9 @@ export function OnboardingController({
 			user={user}
 			configured={configured}
 			callbackError={callbackError}
-			onAuthenticated={finish}
+			onUnlockSavedSignIn={onUnlockSavedSignIn}
+			authenticationVersion={authenticationVersion}
+			onAuthenticated={() => finishPermissions(true)}
 			onWindowClose={
 				standalone
 					? () => {

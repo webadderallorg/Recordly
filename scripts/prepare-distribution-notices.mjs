@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey } from "node:crypto";
 import {
 	copyFile,
 	mkdir,
@@ -23,6 +23,10 @@ const assetDirectories = [
 	"src/assets/cursors/community",
 	"src/assets/cursors/pixel-glove",
 	"src/assets/fonts/dm-sans",
+	"src/assets/fonts/inter",
+	"src/assets/fonts/open-runde",
+	"src/assets/fonts/webadderall-sans",
+	"src/assets/mcp",
 	"src/assets/fonts/tiktok-sans",
 	"src/assets/liquid-glass",
 ];
@@ -37,6 +41,10 @@ const requiredLegalFiles = [
 	"src/assets/cursors/pixel-glove/LICENSE.GPL",
 	"src/assets/cursors/pixel-glove/AUTHORS",
 	"src/assets/fonts/dm-sans/OFL.txt",
+	"src/assets/fonts/inter/OFL.txt",
+	"src/assets/fonts/open-runde/LICENSE.txt",
+	"src/assets/fonts/webadderall-sans/OFL.txt",
+	"src/assets/mcp/NOTICES.txt",
 	"src/assets/fonts/tiktok-sans/OFL.txt",
 	"src/assets/liquid-glass/LICENSE",
 	"build/legal/sherpa-onnx/LICENSE",
@@ -117,13 +125,21 @@ async function importedPackages(projectDir, metadata) {
 
 async function packageNotices(projectDir, outputDir, metadata) {
 	const queue = [];
-	for (const name of await importedPackages(projectDir, metadata)) {
-		const directory = await findPackage(name, projectDir);
-		if (!directory)
-			throw new Error(
-				`Cannot prepare distribution notices: package ${name} is not installed.`,
-			);
-		queue.push(directory);
+	// The bundled stdio service has its own lockfile and dependency tree.
+	const mcpDir = path.join(projectDir, "services/recordly-mcp");
+	const mcp = JSON.parse(await readFile(path.join(mcpDir, "package.json"), "utf8"));
+	for (const [base, names] of [
+		[projectDir, await importedPackages(projectDir, metadata)],
+		[mcpDir, Object.keys(mcp.dependencies)],
+	]) {
+		for (const name of names) {
+			const directory = await findPackage(name, base);
+			if (!directory)
+				throw new Error(
+					`Cannot prepare distribution notices: package ${name} is not installed.`,
+				);
+			queue.push(directory);
+		}
 	}
 	const visited = new Set();
 	const records = [];
@@ -201,7 +217,16 @@ export async function prepareDistributionNotices({
 	outputDir,
 	platform = process.platform,
 	arch = process.arch,
+	releaseProfile = process.env.RECORDLY_RELEASE_PROFILE || "agpl",
 }) {
+	if (releaseProfile !== "agpl" && releaseProfile !== "official")
+		throw new Error(`Unknown Recordly release profile: ${releaseProfile}`);
+	const licenseSource = path.join(
+		projectDir,
+		releaseProfile === "official" ? "build/recordly-official-license.txt" : "LICENSE.md",
+	);
+	if (releaseProfile === "official" && !(await readFile(licenseSource, "utf8")).trim())
+		throw new Error("The official desktop licence is empty.");
 	const os = { darwin: "mac", win32: "win", linux: "linux" }[platform];
 	if (!os) throw new Error(`Unsupported distribution platform: ${platform}`);
 	for (const file of requiredLegalFiles) {
@@ -211,9 +236,11 @@ export async function prepareDistributionNotices({
 	outputDir ??= path.join(projectDir, ".tmp", "distribution-notices", `${os}-${arch}`);
 	await rm(outputDir, { recursive: true, force: true });
 	await mkdir(outputDir, { recursive: true });
-	for (const name of ["LICENSE.md", "THIRD_PARTY_NOTICES.md"]) {
-		await copy(path.join(projectDir, name), path.join(outputDir, name));
-	}
+	await copy(
+		path.join(projectDir, "THIRD_PARTY_NOTICES.md"),
+		path.join(outputDir, "THIRD_PARTY_NOTICES.md"),
+	);
+	await copy(licenseSource, path.join(outputDir, "LICENSE.md"));
 	for (const directory of assetDirectories) {
 		const source = path.join(projectDir, directory);
 		if (!(await exists(source)))
@@ -244,6 +271,29 @@ export async function prepareDistributionNotices({
 			copy(file, path.join(outputDir, "native", path.relative(nativeNotices, file))),
 		);
 	const metadata = JSON.parse(await readFile(path.join(projectDir, "package.json"), "utf8"));
+	// Keep legacy local builds working without mixing keys and dates from different configurations.
+	const { RECORDLY_DESKTOP_PUBLIC_KEY, RECORDLY_DESKTOP_FEATURE_AT } = process.env;
+	const [pem, timestamp] =
+		RECORDLY_DESKTOP_PUBLIC_KEY || RECORDLY_DESKTOP_FEATURE_AT
+			? [RECORDLY_DESKTOP_PUBLIC_KEY, RECORDLY_DESKTOP_FEATURE_AT]
+			: [process.env.RECORDLY_LICENSE_PUBLIC_KEY, process.env.RECORDLY_LICENSE_FEATURE_EPOCH];
+	if (releaseProfile === "official" && (pem || timestamp)) {
+		const featureAt = Number(timestamp);
+		if (
+			!pem?.startsWith("-----BEGIN PUBLIC KEY-----") ||
+			!/^\d{10}$/.test(timestamp ?? "") ||
+			!Number.isSafeInteger(featureAt) ||
+			featureAt <= 0
+		)
+			throw Error("Expected desktop public key and feature release UTC seconds");
+		const key = createPublicKey(pem);
+		if (key.asymmetricKeyType !== "ed25519") throw Error("Expected Ed25519 desktop public key");
+		const publicKey = key.export({ type: "spki", format: "pem" });
+		await writeFile(
+			path.join(outputDir, "desktop.json"),
+			JSON.stringify({ version: metadata.version, featureAt, publicKey }),
+		);
+	}
 	const packages = await packageNotices(projectDir, outputDir, metadata);
 	const ffmpeg = path.join(
 		projectDir,
@@ -258,13 +308,16 @@ export async function prepareDistributionNotices({
 		await walk(ffmpegSources, (file) =>
 			copy(file, path.join(outputDir, "ffmpeg/sources", path.relative(ffmpegSources, file))),
 		);
-	if (platform === "win32") {
-		const ffprobe = path.join(
-			projectDir,
-			"node_modules/ffprobe-static/bin/win32",
-			arch,
-			"ffprobe.exe",
-		);
+	if (platform === "win32" || platform === "linux") {
+		const ffprobe =
+			platform === "win32"
+				? path.join(
+						projectDir,
+						"node_modules/ffprobe-static/bin/win32",
+						arch,
+						"ffprobe.exe",
+					)
+				: path.join(path.dirname(ffmpeg), "ffprobe-recordly");
 		for (const extension of [".distribution.json", ".LICENSE", ".README"]) {
 			await copy(
 				`${ffprobe}${extension}`,
@@ -290,16 +343,19 @@ export async function prepareDistributionNotices({
 	} catch {
 		/* Source archives can be built without Git metadata. */
 	}
-	await writeFile(
-		path.join(outputDir, "SOURCE_CODE.txt"),
-		`Recordly ${metadata.version}\nSource repository: https://github.com/webadderallorg/Recordly\nRecorded checkout revision: ${revision}\nCheckout includes uncommitted changes: ${dirty}\n\nThe recorded revision identifies the checkout base; when changes are present it is not the complete source for this binary. Distributors must provide the corresponding source for the actual build alongside the release. Previous release source: https://github.com/webadderallorg/Recordly/releases\n\nCursor source and its original licenses/provenance are included under assets/cursors. Third-party licenses remain applicable to their respective components, independently of any Recordly commercial terms. Caption model weights are downloaded separately; see THIRD_PARTY_NOTICES.md for model attribution and license links.\n`,
-	);
+	const sourceNotice =
+		releaseProfile === "official"
+			? `Recordly ${metadata.version} official binary\nSource repository: https://github.com/webadderallorg/Recordly\nRecorded checkout revision: ${revision}\nSee THIRD_PARTY_NOTICES.md and the component notices and source materials in this directory. Third-party components remain available under their respective licenses.\n`
+			: `Recordly ${metadata.version}\nSource repository: https://github.com/webadderallorg/Recordly\nRecorded checkout revision: ${revision}\nCheckout includes uncommitted changes: ${dirty}\n\nThe recorded revision identifies the checkout base; when changes are present it is not the complete source for this binary. Distributors must provide the corresponding source for the actual build alongside the release. Previous release source: https://github.com/webadderallorg/Recordly/releases\n\nCursor source and its original licenses/provenance are included under assets/cursors. Third-party licenses remain applicable to their respective components, independently of any Recordly commercial terms. Caption model weights are downloaded separately; see THIRD_PARTY_NOTICES.md for model attribution and license links.\n`;
+
+	await writeFile(path.join(outputDir, "SOURCE_CODE.txt"), sourceNotice);
 	const manifest = {
 		formatVersion: 1,
 		product: metadata.name,
 		version: metadata.version,
 		platform,
 		arch,
+		releaseProfile,
 		revision,
 		dirty,
 		packages,
@@ -319,6 +375,16 @@ export default async function beforePack(context) {
 	const arch = typeof context.arch === "number" ? archNames[context.arch] : context.arch;
 	if (!arch) throw new Error(`Unsupported packaging architecture: ${context.arch}`);
 	const platform = context.electronPlatformName;
+	const ffmpegDir = path.join(projectDir, "node_modules/ffmpeg-static");
+	const foreignBinaries = [platform === "win32" ? "ffmpeg" : "ffmpeg.exe"];
+	if (platform !== "linux") foreignBinaries.push("ffprobe-recordly");
+	for (const name of foreignBinaries) {
+		if (await exists(path.join(ffmpegDir, name))) {
+			throw new Error(
+				`Remove node_modules/ffmpeg-static/${name} before packaging for ${platform}/${arch}. It belongs to another platform.`,
+			);
+		}
+	}
 	// Direct and cross-target packaging can bypass the Windows build script.
 	// Never ship a cached capture executable after its source has changed.
 	if (platform === "win32") {
@@ -337,24 +403,44 @@ export default async function beforePack(context) {
 			arch,
 		});
 	}
-	assertFfmpegSourceClearance({ platform, arch });
-	const { ensureRedistributableFfmpeg, verifyFfmpegDistribution, verifyFfprobeDistribution } =
-		await import("./ffmpeg-distribution.mjs");
-	const binary = path.join(
-		projectDir,
-		"node_modules/ffmpeg-static",
-		platform === "win32" ? "ffmpeg.exe" : "ffmpeg",
-	);
-	await ensureRedistributableFfmpeg({ root: projectDir, platform, arch });
-	verifyFfmpegDistribution(binary, { platform, arch });
-	if (platform === "win32") {
-		const ffprobe = path.join(
-			projectDir,
-			"node_modules/ffprobe-static/bin/win32",
-			arch,
-			"ffprobe.exe",
+	const binary = path.join(ffmpegDir, platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
+	const ffprobe =
+		platform === "win32"
+			? path.join(projectDir, "node_modules/ffprobe-static/bin/win32", arch, "ffprobe.exe")
+			: path.join(ffmpegDir, "ffprobe-recordly");
+	assertFfmpegSourceClearance({
+		platform,
+		arch,
+		ffmpeg: binary,
+		ffprobe,
+		sources: `${binary}.sources`,
+	});
+	if (
+		(platform === "linux" || platform === "win32") &&
+		process.env.WHISPER_RUNTIME_ALLOW_MISSING !== "1"
+	) {
+		const runtimeDir = path.join(projectDir, "electron/native/bin", `${platform}-${arch}`);
+		const binaryName = platform === "win32" ? "whisper-cli.exe" : "whisper-cli";
+		const manifestPath = path.join(runtimeDir, "whisper-runtime.json");
+		const runtime =
+			(await exists(manifestPath)) && JSON.parse(await readFile(manifestPath, "utf8"));
+		if (
+			runtime?.platform !== platform ||
+			runtime?.arch !== arch ||
+			runtime?.binary !== binaryName ||
+			!(await exists(path.join(runtimeDir, binaryName)))
+		) {
+			throw new Error(
+				`Missing Whisper runtime for ${platform}/${arch}. Stage it with npm run build:whisper-runtime on a matching host, or use WHISPER_RUNTIME_ALLOW_MISSING=1 for a local build without bundled captions.`,
+			);
+		}
+	}
+	if (platform === "darwin") {
+		const { ensureRedistributableFfmpeg, verifyFfmpegDistribution } = await import(
+			"./ffmpeg-distribution.mjs"
 		);
-		verifyFfprobeDistribution(ffprobe, { platform, arch });
+		await ensureRedistributableFfmpeg({ root: projectDir, platform, arch });
+		verifyFfmpegDistribution(binary, { platform, arch });
 	}
 	const { outputDir, manifest } = await prepareDistributionNotices({
 		projectDir,

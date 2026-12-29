@@ -3,9 +3,10 @@ import {
 	getWebcamMediaTargetTimeSeconds,
 	getWebcamPreviewTargetTimeSeconds,
 	isWebcamMediaSynchronized,
-	isWebcamVisibleAtSourceTime,
-	shouldSeekWebcamMedia,
+	isWebcamVisibleAtTime,
 	shouldLoopWebcamSource,
+	shouldSeekWebcamMedia,
+	webcamReferenceSeconds,
 } from "./webcamSync";
 
 describe("getWebcamPreviewTargetTimeSeconds", () => {
@@ -81,7 +82,24 @@ it("repeats older uploads while preserving timing for paired webcam recordings",
 	expect(shouldLoopWebcamSource("/clips/demo.mp4", "/camera.mp4", 150)).toBe(false);
 });
 
+it("starts an upload at zero even if the first screen clip is trimmed", () => {
+	expect(webcamReferenceSeconds(true, 6, 0)).toBe(0);
+	expect(webcamReferenceSeconds(true, 10, 2)).toBe(2);
+	expect(webcamReferenceSeconds(false, 6, 0)).toBe(6);
+});
+
 describe("shouldSeekWebcamMedia", () => {
+	it("corrects even a one-frame lead when returning to zero", () => {
+		const start = {
+			desiredTime: 0,
+			isPlaying: true,
+			isSeeking: false,
+			previousTimelineTime: 0.1,
+			timelineTime: 0,
+		};
+		expect(shouldSeekWebcamMedia({ ...start, webcamCurrentTime: 1 / 60 })).toBe(true);
+		expect(shouldSeekWebcamMedia({ ...start, webcamCurrentTime: 0 })).toBe(false);
+	});
 	it("does not issue another corrective seek while the webcam element is already seeking", () => {
 		expect(
 			shouldSeekWebcamMedia({
@@ -163,6 +181,9 @@ describe("isWebcamMediaSynchronized", () => {
 });
 
 describe("imported webcam visibility", () => {
+	it("ends on the selected frame when the playhead rounds up to the next millisecond", () => {
+		expect(isWebcamVisibleAtTime({ hideAfterMs: 67 }, 0, 2000 / 30)).toBe(false);
+	});
 	it("hides screen-only spans and uses source-time boundaries", () => {
 		const webcam = {
 			visibleRanges: [
@@ -170,11 +191,13 @@ describe("imported webcam visibility", () => {
 				{ startMs: 4000, endMs: 5000 },
 			],
 		};
-		expect(isWebcamVisibleAtSourceTime(webcam, 1)).toBe(false);
-		expect(isWebcamVisibleAtSourceTime(webcam, 1.2)).toBe(true);
-		expect(isWebcamVisibleAtSourceTime(webcam, 2)).toBe(false);
-		expect(isWebcamVisibleAtSourceTime(webcam, 4.5)).toBe(true);
-		expect(isWebcamVisibleAtSourceTime({ visibleRanges: [] }, 0)).toBe(false);
-		expect(isWebcamVisibleAtSourceTime({}, 0)).toBe(true);
+		expect(isWebcamVisibleAtTime({ ...webcam, hideAfterMs: 1500 }, 4500, 1499)).toBe(true);
+		expect(isWebcamVisibleAtTime({ ...webcam, hideAfterMs: 1500 }, 1200, 1500)).toBe(false);
+		expect(isWebcamVisibleAtTime(webcam, 1000, 0)).toBe(false);
+		expect(isWebcamVisibleAtTime(webcam, 1200, 0)).toBe(true);
+		expect(isWebcamVisibleAtTime(webcam, 2000, 0)).toBe(false);
+		expect(isWebcamVisibleAtTime(webcam, 4500, 0)).toBe(true);
+		expect(isWebcamVisibleAtTime({ visibleRanges: [] }, 0, 0)).toBe(false);
+		expect(isWebcamVisibleAtTime({}, 0, 0)).toBe(true);
 	});
 });

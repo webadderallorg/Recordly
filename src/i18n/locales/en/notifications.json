@@ -31,8 +31,12 @@
 	"windowsUnavailable": "Native Windows capture is unavailable. Falling back to browser capture.",
 	"windowsCheckFailed": "Unable to check native Windows capture. Falling back to browser capture.",
 	"windowsStartFailed": "Native Windows capture failed to start. Falling back to browser capture.",
+	"microphoneUnavailable": "Recording without microphone audio. Reconnect the selected microphone or choose another one before recording again.",
+	"microphoneBusy": "Recording without microphone audio. Check whether another app is using the microphone.",
 	"microphoneDenied": "Microphone permission denied. Recording will continue without microphone audio.",
 	"systemAudioUnavailable": "System audio is not available for this source. Recording will continue without system audio.",
+	"timelineDuplicateNoRoom": "There is no room to duplicate this item.",
+	"waylandScreenCastMissing": "Screen recording on Wayland needs a ScreenCast portal. Install the screen-sharing portal for your desktop, or switch to an X11 session and try again.",
 	"startRecordingFailed": "Failed to start recording",
 	"saveRecordingFailed": "Failed to save the recording.",
 	"noFrames": "No video frames were captured. Please record again.",
@@ -69,6 +73,8 @@
 	"unexpectedError": "An unexpected error occurred",
 	"webcamUnavailable": "Webcam unavailable",
 	"webcamUnavailableDescription": "Your webcam could not start. Check your camera selection and permissions before the next take.",
+	"diskFull": "Disk full",
+	"recordingDiskFullDescription": "Recording stopped because the disk is full. Free up space before the next take.",
 	"pauseRecordingFailed": "Could not pause the recording",
 	"resumeRecordingFailed": "Could not resume the recording",
 	"recordingControlFailedDescription": "Try again, or stop the recording to keep what you’ve captured.",
@@ -76,5 +82,6 @@
 	"recordingRelinkFailed": "Could not reconnect the recording",
 	"pauseRecordingTrackFailed": "The screen recording paused, but a camera or audio track could not pause.",
 	"resumeRecordingTrackFailed": "The screen recording resumed, but a camera or audio track could not resume.",
-	"captionFilesSaveFailed": "Video saved, but some caption files could not be saved."
+	"captionFilesSaveFailed": "Video saved, but some caption files could not be saved.",
+	"checkpointPending": "An agent edit is in progress. Save again when it finishes."
 }

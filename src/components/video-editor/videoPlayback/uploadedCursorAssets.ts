@@ -1,3 +1,6 @@
+import tahoeClosedHandUrl from "../../../assets/cursors/golden-gate/closedhand.svg";
+import tahoeOpenHandUrl from "../../../assets/cursors/golden-gate/openhand.svg";
+import tahoePointerUrl from "../../../assets/cursors/golden-gate/pointinghand.svg";
 import macosClosedHandUrl from "../../../assets/cursors/macos/closedhand-1__50-50.svg";
 import macosCrosshairUrl from "../../../assets/cursors/macos/crosshair-1__50-50.svg";
 import macosTextUrl from "../../../assets/cursors/macos/ibeamstroke-1__50-50.svg";
@@ -7,13 +10,10 @@ import macosArrowUrl from "../../../assets/cursors/macos/pointer-1__34-24.svg";
 import macosPointerUrl from "../../../assets/cursors/macos/pointinghand-1__39-26.svg";
 import macosResizeEwUrl from "../../../assets/cursors/macos/resizeeastwest-1__50-50.svg";
 import macosResizeNsUrl from "../../../assets/cursors/macos/resizenorthsouth-1__50-50.svg";
-import tahoeClosedHandUrl from "../../../assets/cursors/golden-gate/closedhand.svg";
 import tahoeCrosshairUrl from "../../../assets/cursors/tahoe/crosshair-1__50-50.svg";
 import tahoeTextUrl from "../../../assets/cursors/tahoe/ibeam-1__50-44.svg";
 import tahoeNotAllowedUrl from "../../../assets/cursors/tahoe/notallowed-1__23-0.svg";
-import tahoeOpenHandUrl from "../../../assets/cursors/golden-gate/openhand.svg";
 import tahoeArrowUrl from "../../../assets/cursors/tahoe/pointer-1__14-6.svg";
-import tahoePointerUrl from "../../../assets/cursors/golden-gate/pointinghand.svg";
 import tahoeResizeEwUrl from "../../../assets/cursors/tahoe/resizeeastwest-1__50-50.svg";
 import tahoeResizeNsUrl from "../../../assets/cursors/tahoe/resizenorthsouth-1__50-49.svg";
 import windows11ArrowUrl from "../../../assets/cursors/windows11/arrow__31-22.svg";
@@ -21,7 +21,10 @@ import windows11NotAllowedUrl from "../../../assets/cursors/windows11/block__50-
 import windows11CrosshairUrl from "../../../assets/cursors/windows11/cross__50-50.svg";
 import windows11OpenHandUrl from "../../../assets/cursors/windows11/grab__50-50.svg";
 import windows11ClosedHandUrl from "../../../assets/cursors/windows11/grabbing__50-50.svg";
+import windows11MoveUrl from "../../../assets/cursors/windows11/move__51-51.svg";
 import windows11PointerUrl from "../../../assets/cursors/windows11/pointer__54-35.svg";
+import windows11ResizeNwseUrl from "../../../assets/cursors/windows11/resize-diagonal-backslash__50-50.svg";
+import windows11ResizeNeswUrl from "../../../assets/cursors/windows11/resize-diagonal-slash__50-50.svg";
 import windows11ResizeEwUrl from "../../../assets/cursors/windows11/resize-horizontal__51-49.svg";
 import windows11ResizeNsUrl from "../../../assets/cursors/windows11/resize-vertical__48-50.svg";
 import windows11TextUrl from "../../../assets/cursors/windows11/text__50-50.svg";
@@ -70,7 +73,7 @@ function asset(
 	};
 }
 
-function windowsSystemAsset(url: string, hotspotX: number, hotspotY: number) {
+function windows11Asset(url: string, hotspotX: number, hotspotY: number) {
 	return asset(
 		url,
 		(hotspotX / WINDOWS11_CURSOR_VIEWBOX_HEIGHT) * 100,
@@ -81,7 +84,7 @@ function windowsSystemAsset(url: string, hotspotX: number, hotspotY: number) {
 
 export const cursorSetAssets: Record<
 	Exclude<CursorSetStyle, "tahoe-inverted">,
-	Record<CursorAssetKey, UploadedCursorAsset>
+	Partial<Record<CursorAssetKey, UploadedCursorAsset>> & { arrow: UploadedCursorAsset }
 > = {
 	...communityCursorAssets,
 	"pixel-hand": pixelGloveAssets,
@@ -110,16 +113,19 @@ export const cursorSetAssets: Record<
 		"not-allowed": asset(tahoeNotAllowedUrl, 23, 0, { hasBakedShadow: true }),
 	},
 	windows11: {
-		// Hotspots are from the 32px frames embedded in the matching Windows .cur files.
-		arrow: windowsSystemAsset(windows11ArrowUrl, 0, 0),
-		text: windowsSystemAsset(windows11TextUrl, 16, 16),
-		pointer: windowsSystemAsset(windows11PointerUrl, 6, 0),
-		crosshair: windowsSystemAsset(windows11CrosshairUrl, 16, 16),
-		"open-hand": windowsSystemAsset(windows11OpenHandUrl, 16, 16),
-		"closed-hand": windowsSystemAsset(windows11ClosedHandUrl, 16, 16),
-		"resize-ew": windowsSystemAsset(windows11ResizeEwUrl, 11, 4),
-		"resize-ns": windowsSystemAsset(windows11ResizeNsUrl, 4, 11),
-		"not-allowed": windowsSystemAsset(windows11NotAllowedUrl, 8, 8),
+		// The Windows 11 SVGs center the artwork in a 32px viewBox.
+		arrow: windows11Asset(windows11ArrowUrl, 10, 7),
+		text: windows11Asset(windows11TextUrl, 16, 16),
+		pointer: windows11Asset(windows11PointerUrl, 14.6156, 6.25977),
+		crosshair: windows11Asset(windows11CrosshairUrl, 16, 16),
+		"open-hand": windows11Asset(windows11OpenHandUrl, 16, 16),
+		"closed-hand": windows11Asset(windows11ClosedHandUrl, 16, 16),
+		"resize-ew": windows11Asset(windows11ResizeEwUrl, 16.25, 15.6324),
+		"resize-ns": windows11Asset(windows11ResizeNsUrl, 15.5, 15.92855),
+		"not-allowed": windows11Asset(windows11NotAllowedUrl, 16, 16),
+		move: windows11Asset(windows11MoveUrl, 16.25, 16.25),
+		"resize-nwse": windows11Asset(windows11ResizeNwseUrl, 15.77815, 15.77815),
+		"resize-nesw": windows11Asset(windows11ResizeNeswUrl, 15.77815, 15.77815),
 	},
 };
 

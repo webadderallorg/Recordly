@@ -2,7 +2,8 @@
 // Run from any directory: node services/recordly-share/worker/web/scripts/moderation.browser-test.mjs
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { chromium, expect as baseExpect } from "@playwright/test";
+import { expect as baseExpect, chromium } from "@playwright/test";
+
 const expect = baseExpect.configure({ timeout: 15_000 });
 const webRoot = fileURLToPath(new URL("../", import.meta.url));
 const port = Number(process.env.MODERATION_TEST_PORT || 5196);
@@ -103,7 +104,8 @@ try {
 	).toBeVisible();
 	await expect(page.getByLabel("Comment", { exact: true })).toBeHidden();
 	await page.getByRole("button", { name: "Back to video" }).click();
-	await expect(page.getByRole("button", { name: "Like", exact: true })).toBeDisabled();
+	await expect(page.getByRole("heading", { name: video.title, exact: true })).toBeVisible();
+	await expect(page.getByRole("group", { name: "Reactions" })).toHaveCount(0);
 	console.log(
 		"PASS viewer has no report control on desktop/mobile and preserves disabled feedback",
 	);

@@ -90,7 +90,7 @@ export function CaptionGenerationSettings({
 				<div className="flex items-center justify-between gap-3">
 					<div className="flex min-w-0 items-center gap-2 text-xs font-medium">
 						<ClosedCaptioning
-							className="size-4 shrink-0 text-accent"
+							className="size-4 shrink-0 text-muted-foreground"
 							aria-hidden="true"
 						/>
 						<span>
@@ -293,15 +293,30 @@ export function CaptionGenerationSettings({
 					/>
 				)}
 				{advanced && (
-					<SliderControl
-						label={tSettings("captions.bottomOffset", "Bottom offset")}
-						value={autoCaptionSettings.bottomOffset}
-						min={0}
-						max={30}
-						step={1}
-						onChange={(value) => updateAutoCaptionSettings({ bottomOffset: value })}
-						formatValue={(value) => `${Math.round(value)}%`}
-					/>
+					<>
+						<SliderControl
+							label={tSettings("captions.horizontalPosition", "Horizontal position")}
+							value={autoCaptionSettings.horizontalPosition}
+							min={0}
+							max={100}
+							step={1}
+							onChange={(value) =>
+								updateAutoCaptionSettings({ horizontalPosition: value })
+							}
+							formatValue={(value) => `${Math.round(value)}%`}
+						/>
+						<SliderControl
+							label={tSettings("captions.verticalPosition", "Vertical position")}
+							value={100 - autoCaptionSettings.bottomOffset}
+							min={0}
+							max={100}
+							step={1}
+							onChange={(value) =>
+								updateAutoCaptionSettings({ bottomOffset: 100 - value })
+							}
+							formatValue={(value) => `${Math.round(value)}%`}
+						/>
+					</>
 				)}
 				{advanced && (
 					<SliderControl

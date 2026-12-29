@@ -1,5 +1,6 @@
 import { Switch as HeroSwitch } from "@heroui/react";
 import { type ComponentProps } from "react";
+
 type SwitchProps = Omit<
 	Omit<ComponentProps<typeof HeroSwitch>, "children"> & { children?: import("react").ReactNode },
 	"onChange"
@@ -20,10 +21,10 @@ export function Switch({
 	return (
 		<HeroSwitch
 			{...props}
-			isSelected={checked}
-			defaultSelected={defaultChecked}
+			isSelected={checked ?? props.isSelected}
+			defaultSelected={defaultChecked ?? props.defaultSelected}
 			onChange={onCheckedChange}
-			isDisabled={disabled}
+			isDisabled={disabled ?? props.isDisabled}
 		>
 			<HeroSwitch.Content>
 				<HeroSwitch.Control>

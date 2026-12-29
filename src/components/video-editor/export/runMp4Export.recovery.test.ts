@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExportProgress, ExportResult } from "@/lib/exporter/types";
+import { resolveExportProgressUpdate } from "../exportProgressState";
 import type { ExportBranchContext } from "./exportBranchContext";
 import { runGifExport } from "./runGifExport";
 import { runMp4Export } from "./runMp4Export";
-import { resolveExportProgressUpdate } from "../exportProgressState";
 
 const mocks = vi.hoisted(() => ({
 	modernExport: vi.fn(),
@@ -43,7 +43,12 @@ vi.mock("@/lib/exporter/videoExporter", () => ({
 	},
 }));
 vi.mock("./buildExportRenderOptions", () => ({
-	buildExportRenderOptions: () => ({
+	buildExportRenderOptions: ({
+		onProgress,
+	}: {
+		onProgress: (progress: ExportProgress) => void;
+	}) => ({
+		onProgress,
 		wallpaper: "#101010",
 		zoomRegions: [],
 		showShadow: false,
@@ -61,6 +66,7 @@ vi.mock("./exportRunnerSupport", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./exportRunnerSupport")>()),
 	showExportErrorToast: vi.fn(),
 }));
+
 import { toast } from "@/components/ui/toast";
 
 function context(destination: "download" | "share" = "download") {
@@ -104,7 +110,14 @@ function context(destination: "download" | "share" = "download") {
 		options: { destination },
 		billingRef: { current: null },
 		exportWasCancelled: () => cancelled,
-		diagnostics: { record: vi.fn(), result: vi.fn(), progress: vi.fn() },
+		diagnostics: {
+			record: vi.fn(),
+			result: vi.fn(),
+			progress: vi.fn(),
+			stage: vi.fn(),
+			beginAttempt: vi.fn(),
+			backend: vi.fn(),
+		},
 		previewWidth: 320,
 		previewHeight: 180,
 		effectiveShadowIntensity: 0,
@@ -140,6 +153,165 @@ beforeEach(() => {
 	});
 	mocks.streamBlob.mockResolvedValue("/tmp/share.mp4");
 	mocks.gifExport.mockResolvedValue({ success: true, blob: new Blob(["gif"]) });
+});
+
+it("shows one NVIDIA fallback warning and saves when the fallback succeeds", async () => {
+	const { value, input } = context();
+	mocks.modernExport.mockImplementationOnce(async () => {
+		const config = mocks.modernConstruct.mock.calls[0][0] as {
+			onProgress: (progress: ExportProgress) => void;
+		};
+		const progress = {
+			currentFrame: 0,
+			totalFrames: 30,
+			percentage: 0,
+			estimatedTimeRemaining: 0,
+		};
+		config.onProgress({ ...progress, phase: "preparing" });
+		expect(toast.warning).not.toHaveBeenCalled();
+		config.onProgress({ ...progress, phase: "preparing", nvidiaCudaFailed: true });
+		config.onProgress({
+			...progress,
+			phase: "extracting",
+			currentFrame: 15,
+			percentage: 50,
+			nvidiaCudaFailed: true,
+		});
+		return { success: true, blob: new Blob(["mp4"]) };
+	});
+	await runMp4Export(value);
+	expect(toast.warning).toHaveBeenCalledExactlyOnceWith(
+		"NVIDIA CUDA export failed. Recordly is trying another export path.",
+	);
+	expect(input.exportSession.setExportedFilePath).toHaveBeenCalledWith("/saved/export.mp4");
+});
+
+describe("omitted webcam layer", () => {
+	const webcamOmitted =
+		"The webcam recording couldn't be read, so this export doesn't include the webcam overlay.";
+	const omitWebcam = () => {
+		const config = mocks.modernConstruct.mock.calls.at(-1)?.[0] as {
+			onDiagnostic: (event: string, details: Record<string, unknown>) => void;
+		};
+		config.onDiagnostic("renderer-layer-omitted", { asset: "webcam" });
+		config.onDiagnostic("renderer-layer-omitted", { asset: "webcam" });
+	};
+
+	it("tells the user once when a successful export left the webcam out", async () => {
+		const { value, input } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			omitWebcam();
+			return { success: true, blob: new Blob(["mp4"]) };
+		});
+		await runMp4Export(value);
+		expect(toast.warning).toHaveBeenCalledExactlyOnceWith(webcamOmitted, {
+			duration: Infinity,
+		});
+		expect(value.diagnostics.record).toHaveBeenCalledWith("renderer-layer-omitted", {
+			asset: "webcam",
+		});
+		expect(input.exportSession.setExportedFilePath).toHaveBeenCalledWith("/saved/export.mp4");
+	});
+
+	it("does not warn when only a replaced attempt lost the webcam", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			omitWebcam();
+			return {
+				success: false,
+				error: "WebGL texture upload failed",
+				failureStage: "renderer",
+			};
+		});
+		await runMp4Export(value);
+		expect(mocks.legacyExport).toHaveBeenCalledOnce();
+		expect(toast.warning).not.toHaveBeenCalled();
+	});
+
+	it("does not warn about an export that failed", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			omitWebcam();
+			return {
+				success: false,
+				error: "[VIDEO_DECODE_FAILED] stalled",
+				failureStage: "pipeline",
+			};
+		});
+		await runMp4Export(value);
+		expect(toast.warning).not.toHaveBeenCalled();
+	});
+});
+
+describe("missing or substituted cursor", () => {
+	const cursorOmitted =
+		"The cursor images couldn't be loaded, so this export doesn't show the cursor.";
+	const cursorSubstituted =
+		"Some cursor images couldn't be loaded, so parts of this export may show a different cursor.";
+	const report = (...events: string[]) => {
+		const config = mocks.modernConstruct.mock.calls.at(-1)?.[0] as {
+			onDiagnostic: (event: string, details: Record<string, unknown>) => void;
+		};
+		for (const event of events) config.onDiagnostic(event, { asset: "cursor" });
+	};
+
+	it("tells the user when a successful export has no cursor", async () => {
+		const { value, input } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-omitted");
+			return { success: true, blob: new Blob(["mp4"]) };
+		});
+		await runMp4Export(value);
+		expect(toast.warning).toHaveBeenCalledExactlyOnceWith(cursorOmitted, {
+			duration: Infinity,
+		});
+		expect(value.diagnostics.record).toHaveBeenCalledWith("renderer-layer-omitted", {
+			asset: "cursor",
+		});
+		expect(input.exportSession.setExportedFilePath).toHaveBeenCalledWith("/saved/export.mp4");
+	});
+
+	it("tells the user when the export may show a different cursor", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-substituted");
+			return { success: true, blob: new Blob(["mp4"]) };
+		});
+		await runMp4Export(value);
+		expect(toast.warning).toHaveBeenCalledExactlyOnceWith(cursorSubstituted, {
+			duration: Infinity,
+		});
+		expect(value.diagnostics.record).toHaveBeenCalledWith("renderer-layer-substituted", {
+			asset: "cursor",
+		});
+	});
+
+	it("only mentions the missing cursor when both happened", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-substituted", "renderer-layer-omitted");
+			return { success: true, blob: new Blob(["mp4"]) };
+		});
+		await runMp4Export(value);
+		expect(toast.warning).toHaveBeenCalledExactlyOnceWith(cursorOmitted, {
+			duration: Infinity,
+		});
+	});
+
+	it("does not warn when only a replaced attempt lost the cursor", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-omitted");
+			return {
+				success: false,
+				error: "WebGL texture upload failed",
+				failureStage: "renderer",
+			};
+		});
+		await runMp4Export(value);
+		expect(mocks.legacyExport).toHaveBeenCalledOnce();
+		expect(toast.warning).not.toHaveBeenCalled();
+	});
 });
 
 describe("project-named output", () => {
@@ -193,7 +365,8 @@ describe("project-named output", () => {
 			expect.any(Blob),
 			`Product Walkthrough.${format}`,
 			null,
-			...(format === "mp4" ? [undefined] : []),
+			undefined,
+			value.diagnostics,
 		);
 	});
 	it("keeps the project filename for a canceled disk-backed MP4 save", async () => {
@@ -290,7 +463,7 @@ describe("MP4 recovery has one persistence boundary", () => {
 	});
 });
 
-describe("Cloud caption-file exports", () => {
+describe("local caption-file exports", () => {
 	const sidecar = { format: "both" as const, cues: [{ startMs: 0, endMs: 1000, text: "Hello" }] };
 	function withCaptionFiles(
 		state: "active" | "free" | "loading" | "signed-out" | "expired" | "needs-sign-in",
@@ -317,25 +490,27 @@ describe("Cloud caption-file exports", () => {
 		"signed-out",
 		"expired",
 		"needs-sign-in",
-	] as const)("still saves the video but omits caption files for %s accounts with a saved opt-in", async (state) => {
+	] as const)("saves both caption files for %s accounts with a saved opt-in", async (state) => {
 		await runMp4Export(withCaptionFiles(state));
 		expect(mocks.saveBlob).toHaveBeenCalledWith(
 			expect.any(Blob),
 			expect.any(String),
 			null,
-			undefined,
+			sidecar,
+			expect.any(Object),
 		);
 	});
-	it("passes both caption formats to the save for an active Cloud account", async () => {
+	it("passes both caption formats to the save for an active Plus account", async () => {
 		await runMp4Export(withCaptionFiles("active"));
 		expect(mocks.saveBlob).toHaveBeenCalledWith(
 			expect.any(Blob),
 			expect.any(String),
 			null,
 			sidecar,
+			expect.any(Object),
 		);
 	});
-	it("rechecks the account after rendering and omits caption files if access changed", async () => {
+	it("keeps captions when the account changes during rendering", async () => {
 		const value = withCaptionFiles("active");
 		mocks.legacyExport.mockImplementationOnce(async () => {
 			value.billingRef.current = null;
@@ -346,7 +521,8 @@ describe("Cloud caption-file exports", () => {
 			expect.any(Blob),
 			expect.any(String),
 			null,
-			undefined,
+			sidecar,
+			expect.any(Object),
 		);
 	});
 });
@@ -399,6 +575,20 @@ describe("caption-file partial success feedback", () => {
 			}
 		}
 	});
+});
+
+it.each([
+	["download", true, true],
+	["download", false, false],
+	["share", true, false],
+] as const)("routes %s exports with the Metal checkbox set to %s", async (destination, checked, expected) => {
+	const { value } = context(destination);
+	value.input.exportSettings.nativeMetalExport = checked;
+	mocks.modernExport.mockResolvedValueOnce({ success: true, blob: new Blob(["mp4"]) });
+	await runMp4Export(value);
+	expect(mocks.modernConstruct).toHaveBeenCalledWith(
+		expect.objectContaining({ nativeMetalExport: expected }),
+	);
 });
 
 it("applies the new compression profile exclusively to cloud shares", async () => {
@@ -467,7 +657,7 @@ it.each([
 		expected,
 	);
 });
-describe("local exports without a Cloud subscription", () => {
+describe("local exports without a Plus subscription", () => {
 	it.each([
 		"high",
 		"source",

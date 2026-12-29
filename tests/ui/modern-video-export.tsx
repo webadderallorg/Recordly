@@ -19,6 +19,8 @@ import {
 	resolveSupportedMp4EncoderPath,
 } from "@/lib/exporter/mp4Support";
 import type { ExportProgress, ExportResult } from "@/lib/exporter/types";
+import { collectFeedbackDiagnostics } from "@/lib/feedback/diagnostics";
+import { createExportDiagnostics, getExportDiagnosticLogs } from "@/lib/feedback/exportDiagnostics";
 
 async function inspectMp4(blob: Blob) {
 	const input = new Input({ source: new BlobSource(blob), formats: [MP4] });
@@ -84,6 +86,7 @@ async function inspectPlayback(blob: Blob, sampleTimes = [0.5, 5.5]) {
 		if (!ctx) throw new Error("Canvas pixel inspection is unavailable");
 		const hashes: number[] = [];
 		const centerMaximumRgb: number[] = [];
+		const samplePixels: [number, number, number][] = [];
 		for (const time of sampleTimes) {
 			await mediaEvent(video, "seeked", () => {
 				video.currentTime = time;
@@ -99,6 +102,7 @@ async function inspectPlayback(blob: Blob, sampleTimes = [0.5, 5.5]) {
 				Math.floor(canvas.width * 0.3),
 				Math.floor(canvas.height * 0.3),
 			).data;
+			samplePixels.push([center[0], center[1], center[2]]);
 			let maximum = 0;
 			for (let i = 0; i < center.length; i += 4)
 				maximum = Math.max(maximum, center[i], center[i + 1], center[i + 2]);
@@ -119,6 +123,7 @@ async function inspectPlayback(blob: Blob, sampleTimes = [0.5, 5.5]) {
 			sampleTimes,
 			hashes,
 			centerMaximumRgb,
+			samplePixels,
 		};
 	} finally {
 		video.pause();
@@ -130,6 +135,7 @@ async function inspectPlayback(blob: Blob, sampleTimes = [0.5, 5.5]) {
 
 type ExportScenario =
 	| "clean"
+	| "noncontiguous-clips"
 	| "solid-mask"
 	| "zoomed-edge-blur"
 	| "renderer-recovery"
@@ -294,12 +300,26 @@ async function exportVideo(scenario: ExportScenario) {
 		throw new Error(
 			"[H264_UNAVAILABLE] This browser has no H.264 encoder for 320 × 180 at 15 FPS",
 		);
-	const videoUrl = new URL("./fixtures/filmstrip.mp4", import.meta.url).href;
-	const response = await fetch(videoUrl);
+	const fixtureUrl = new URL("./fixtures/filmstrip.mp4", import.meta.url).href;
+	const params = new URLSearchParams(location.search);
+	const localMedia = params.has("local-media");
+	const stallWallpaper = params.has("stall-wallpaper");
+	const videoUrl = localMedia
+		? new URL("/video?path=/fixtures/filmstrip.mp4", location.origin).href
+		: fixtureUrl;
+	const response = await fetch(fixtureUrl);
 	if (!response.ok) throw new Error(`Filmstrip fixture could not load: ${response.status}`);
 	const source = await inspectMp4(await response.blob());
 	const progress: ExportProgress[] = [];
+	const clipRegions: VideoExporterConfig["clipRegions"] =
+		scenario === "noncontiguous-clips"
+			? [
+					{ id: "later", startMs: 0, endMs: 1000, sourceStartMs: 4000, speed: 1 },
+					{ id: "earlier", startMs: 1000, endMs: 2000, sourceStartMs: 1000, speed: 1 },
+				]
+			: undefined;
 	const hasBlur =
+		!clipRegions &&
 		scenario !== "solid-mask" &&
 		scenario !== "clean" &&
 		scenario !== "renderer-recovery-clean" &&
@@ -327,13 +347,20 @@ async function exportVideo(scenario: ExportScenario) {
 			: hasBlur
 				? edgeBlurSettings()
 				: { zoomRegions: [] };
+	const diagnostics =
+		localMedia || stallWallpaper
+			? createExportDiagnostics({ format: "mp4" }, "download")
+			: undefined;
 	const config: VideoExporterConfig = {
 		...size,
 		videoUrl,
+		clipRegions,
 		backendPreference: "webcodecs",
 		preferredEncoderPath: path,
 		encodingMode: "balanced",
-		wallpaper: "#101010",
+		wallpaper: stallWallpaper
+			? new URL("/tests/ui/unresponsive-wallpaper.png", location.origin).href
+			: "#101010",
 		...effects,
 		// At full 1.5× zoom the blur sampling regions intersect the right edge by
 		// 0.25px and the bottom edge by 0.5px. Integer canvas sizing must retain them.
@@ -347,7 +374,13 @@ async function exportVideo(scenario: ExportScenario) {
 		borderRadius: 0,
 		cropRegion: { x: 0, y: 0, width: 1, height: 1 },
 		showCursor: false,
-		onProgress: (update) => progress.push(update),
+		onProgress: (update) => {
+			progress.push(update);
+			diagnostics?.progress(update);
+		},
+		onStage: diagnostics?.stage,
+		onDiagnostic: diagnostics?.record,
+		onBackendAttempt: diagnostics?.backend,
 	};
 	if (scenario === "encoder-recovery") return exportWithSoftwareRecovery(config);
 	const factorySettings: Array<{
@@ -422,10 +455,14 @@ async function exportVideo(scenario: ExportScenario) {
 			return { scenario, cancelled: true, result, attempts, factorySettings, recovery };
 		}
 	} else {
+		diagnostics?.beginAttempt("modern");
 		result = await new ModernVideoExporter(config).export();
+		diagnostics?.result(result);
+		diagnostics?.complete(false);
 	}
 	if (!result.success || !result.blob)
 		throw new Error(result.error || "The real exporter did not return an MP4 Blob");
+	const clipSampleTimes = clipRegions ? [0.25, 1.25] : undefined;
 	return {
 		scenario,
 		effects,
@@ -444,9 +481,15 @@ async function exportVideo(scenario: ExportScenario) {
 				? Array.from({ length: 90 }, (_, index) => (index + 0.1) / 15)
 				: hasBlur
 					? [0.5, 2, 3.5, 5.5]
-					: undefined,
+					: clipSampleTimes,
 		),
 		metrics: result.metrics,
+		readerDiagnostics: (await getExportDiagnosticLogs()).filter((log) =>
+			log.includes("video-reader-"),
+		),
+		exportSummary: diagnostics
+			? JSON.parse(await collectFeedbackDiagnostics()).recentExports[0]
+			: undefined,
 		progress,
 	};
 }
@@ -473,6 +516,13 @@ function Fixture() {
 			</button>
 			<button type="button" disabled={working} onClick={() => void runExport("clean")}>
 				Export real MP4
+			</button>
+			<button
+				type="button"
+				disabled={working}
+				onClick={() => void runExport("noncontiguous-clips")}
+			>
+				Export two reordered clips
 			</button>
 			<button
 				type="button"

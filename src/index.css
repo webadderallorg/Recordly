@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@heroui/styles";
+@import "./lib/uiMotion.css";
 @plugin "tailwindcss-animate";
 @custom-variant dark (&:where(.dark, .dark *));
 @source "../index.html";
@@ -19,7 +20,22 @@
 	height: 0 !important;
 }
 
-/* DM Sans is bundled for consistent typography and offline desktop use. */
+@media (prefers-reduced-motion: no-preference) {
+	.switch__thumb {
+		transition:
+			margin var(--ui-spring, 250ms ease-out),
+			background-color var(--ui-feedback);
+	}
+}
+
+/* Bundle body and display faces for offline desktop use. */
+@font-face {
+	font-family: "Webadderall Sans";
+	src: url("./assets/fonts/webadderall-sans/WebadderallSans.woff2") format("woff2");
+	font-weight: 100 900;
+	font-display: swap;
+}
+
 @font-face {
 	font-family: "DM Sans";
 	src: url("./assets/fonts/dm-sans/DMSans-Variable.ttf") format("truetype");
@@ -32,6 +48,41 @@
 	src: url("./assets/fonts/dm-sans/DMSans-Italic-Variable.ttf") format("truetype");
 	font-style: italic;
 	font-weight: 100 1000;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Open Runde";
+	src: url("./assets/fonts/open-runde/OpenRunde-Regular.woff2") format("woff2");
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Open Runde";
+	src: url("./assets/fonts/open-runde/OpenRunde-Medium.woff2") format("woff2");
+	font-style: normal;
+	font-weight: 500;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Open Runde";
+	src: url("./assets/fonts/open-runde/OpenRunde-Semibold.woff2") format("woff2");
+	font-style: normal;
+	font-weight: 600;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Open Runde";
+	src: url("./assets/fonts/open-runde/OpenRunde-Bold.woff2") format("woff2");
+	font-style: normal;
+	font-weight: 700;
+	font-display: swap;
+}
+@font-face {
+	font-family: Inter;
+	src: url("./assets/fonts/inter/Inter-Variable.woff2") format("woff2");
+	font-style: normal;
+	font-weight: 100 900;
 	font-display: swap;
 }
 
@@ -100,8 +151,11 @@
 
 	:root {
 		--app-font-sans:
-			"DM Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-			sans-serif;
+			"Webadderall Sans", "Open Runde", Inter, ui-sans-serif, system-ui, -apple-system,
+			BlinkMacSystemFont, "Segoe UI", sans-serif;
+		--app-font-display:
+			"Webadderall Sans", "DM Sans", ui-sans-serif, system-ui, -apple-system,
+			BlinkMacSystemFont, "Segoe UI", sans-serif;
 		--brand-accent: var(--accent);
 		--brand-accent-rgb: 0, 111, 238;
 		--primary: var(--accent);
@@ -109,6 +163,10 @@
 		--muted-foreground: var(--muted);
 		--destructive: var(--danger);
 		--input: var(--field-border);
+	}
+	:root:lang(vi) {
+		/* Bundled DM Sans lacks Vietnamese tone marks. */
+		--app-font-display: var(--app-font-sans);
 	}
 	html,
 	body,
@@ -121,7 +179,13 @@
 		background: var(--background);
 		color: var(--foreground);
 		font-family: var(--app-font-sans);
+		font-weight: 454;
+		font-variation-settings: "ROND" 100;
+		font-feature-settings: "ss09", "cv01";
 		user-select: none;
+	}
+	:is(h1, h2, h3, h4, h5, h6, [role="heading"], .heading-display) {
+		font-variation-settings: "ROND" 0;
 	}
 	html[data-window-type="onboarding-intro"],
 	html[data-window-type="onboarding-intro"] body {
@@ -160,8 +224,24 @@
 	}
 }
 
+.wallpaper-search-suggestions:is([data-fade-start], [data-fade-end]) {
+	--suggestions-fade-direction: to right;
+	mask-image: linear-gradient(
+		var(--suggestions-fade-direction),
+		transparent,
+		black var(--suggestions-fade-start, 0px),
+		black calc(100% - var(--suggestions-fade-end, 0px)),
+		transparent
+	);
+}
+
+.wallpaper-search-suggestions:dir(rtl) {
+	--suggestions-fade-direction: to left;
+}
+
 /* Reusable display heading for Cloud, sign-in, and onboarding screens. */
 .heading-display {
+	font-family: var(--app-font-display);
 	font-size: 33px;
 	font-weight: 500;
 	line-height: 40px;
@@ -184,10 +264,7 @@
 }
 @container editor-header (max-width: 860px) {
 	.editor-header-end {
-		gap: 8px;
-	}
-	.editor-header-start > [role="separator"] {
-		margin-inline: 8px;
+		gap: 4px;
 	}
 	.editor-header .editor-header-icon-button {
 		width: 36px;
@@ -198,27 +275,98 @@
 		display: none;
 	}
 }
-.editor-preview-panel {
+/* A 5px rail with the original 20px pointer area, including the end caps. */
+.editor-inspector .settings-slider-track {
+	height: 0.3125rem;
+	margin-block: 0.46875rem;
+	border-radius: 999px;
+
+	&::before {
+		content: "";
+		position: absolute;
+		inset: -0.46875rem -0.75rem;
+	}
+
+	.slider__thumb {
+		height: 1.25rem;
+		background: transparent;
+	}
+
+	.slider__thumb::after {
+		width: 1.625rem;
+		height: 1.0625rem;
+		border-radius: 999px;
+		background: white;
+		box-shadow:
+			0 1px 4px rgb(0 0 0 / 20%),
+			inset 0 0 0 1px rgb(0 0 0 / 8%);
+	}
+
+	.slider__thumb[data-dragging="true"]::after {
+		scale: 1.25;
+	}
+}
+
+/* Keyboard focus can land on the scroll area, a marker, or the playhead. */
+.timeline-scroll:is(:focus-visible, :has(:focus-visible)) .timeline-ruler {
+	opacity: 1;
+	translate: none;
+	transition: none;
+}
+
+.editor-workspace {
 	container: editor-preview / inline-size;
 }
 .editor-playback {
 	container-type: inline-size;
 }
+.editor-timeline-zoom-slider {
+	display: grid;
+	align-items: center;
+	width: clamp(42px, 11cqi, 76px);
+	height: 28px;
+	padding-inline: 5px;
+	cursor: pointer;
+	touch-action: pan-y;
+}
+.editor-timeline-zoom-slider[aria-disabled="true"] {
+	opacity: 0.5;
+	cursor: default;
+}
+.editor-timeline-zoom-track {
+	position: relative;
+	height: 2px;
+	border-radius: 999px;
+	background: color-mix(in oklab, var(--foreground) 32%, transparent);
+}
+.editor-timeline-zoom-fill {
+	height: 100%;
+	border-radius: inherit;
+	background: var(--foreground);
+}
+.editor-timeline-zoom-thumb {
+	position: absolute;
+	top: 50%;
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	background: var(--foreground);
+	transform: translate(-50%, -50%);
+}
 @container editor-preview (max-width: 760px) {
 	.editor-playback {
-		grid-template-columns: auto minmax(max-content, 1fr) auto;
+		grid-template-columns: max-content minmax(max-content, 1fr) max-content;
 	}
 	.editor-playback-add-layer {
 		width: 36px;
 		min-width: 36px;
 		padding-inline: 0;
 	}
-	.editor-playback-add-label,
-	.editor-playback-add-caret {
+	.editor-playback-add-label {
 		display: none;
 	}
 }
-@container editor-preview (max-width: 520px) {
+@container editor-preview (max-width: 680px) {
 	.editor-playback {
 		gap: 4px;
 		padding-inline: 8px;
@@ -228,11 +376,37 @@
 		min-width: 28px;
 		height: 28px;
 	}
+	.editor-playback .editor-playback-redact {
+		width: auto;
+		padding-inline: 8px;
+	}
 	.editor-playback-tools {
-		gap: 4px;
+		gap: 2px;
+	}
+	.editor-playback-volume {
+		gap: 0;
 	}
 	.editor-playback-center > div {
 		gap: 2px;
+	}
+}
+@container editor-preview (max-width: 520px) {
+	.editor-playback-center > div {
+		position: relative;
+	}
+	.editor-playback-center [role="timer"] {
+		position: absolute;
+		inset-block-end: 100%;
+		margin-inline: 0;
+		line-height: 12px;
+	}
+	.editor-playback-center [role="timer"]:first-child {
+		inset-inline-start: 0;
+		text-align: start;
+	}
+	.editor-playback-center [role="timer"]:last-child {
+		inset-inline-end: 0;
+		text-align: end;
 	}
 }
 @container (max-width: 520px) {
@@ -267,7 +441,7 @@
 	outline: none;
 }
 
-/* Only the text field owns the group halo; tabbing to Copy focuses that button. */
+/* Only the text field owns the group halo; the icon buttons have their own focus ring. */
 .share-link-field > input,
 .share-link-field > input:focus-visible {
 	outline: none;
@@ -275,6 +449,27 @@
 }
 .share-link-field > input:not(:focus) {
 	text-overflow: ellipsis;
+}
+
+/* Keep dismissal visible on actionable error toasts, including when the pointer is elsewhere. */
+.toast--danger:is([data-frontmost="true"], [data-expanded="true"]):not([data-exiting="true"])
+.toast__close-button {
+	pointer-events: auto;
+	opacity: 1;
+}
+
+/* Report sits on the same row as a compact button, so it shares that row's height. */
+[data-error-actions] > [data-error-report] {
+	display: flex;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--muted);
+}
+[data-error-actions] > [data-error-report] > button {
+	display: inline-flex;
+	align-items: center;
+	height: 28px;
+	text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
 }
 
 @media (forced-colors: active) {
@@ -299,6 +494,10 @@
 .zoom-icon {
 	inline-size: clamp(0px, calc(100cqi - 12px), 14px);
 	block-size: auto;
+	scale: 1;
+}
+[data-timeline-row-expanded="false"] .zoom-icon {
+	scale: calc(11 / 14);
 }
 
 /* Reveal more metadata as space opens up, with an inline layout for short rows. */
@@ -322,26 +521,25 @@
 		display: inline-flex;
 	}
 }
-@container timeline-zoom (width <= 110px) or (height <= 39px) {
+@container timeline-zoom (width <= 110px) {
 	.zoom-details {
 		font-size: 11px;
 	}
 }
-
-@keyframes editor-section-enter {
-	from {
-		opacity: 0;
+@container timeline-zoom (width > 110px) {
+	.zoom-value,
+	.zoom-mode > :is(svg, span) {
+		scale: 1;
 	}
-	to {
-		opacity: 1;
+	[data-timeline-row-expanded="false"] :is(.zoom-value, .zoom-mode > :is(svg, span)) {
+		scale: calc(11 / 14);
 	}
 }
-.editor-section-enter {
-	animation: editor-section-enter 180ms ease-out;
-}
-@media (prefers-reduced-motion: reduce) {
-	.editor-section-enter {
-		animation: none;
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+	.zoom-icon,
+	.zoom-value,
+	.zoom-mode > :is(svg, span) {
+		transition: scale var(--ui-spring);
 	}
 }
 

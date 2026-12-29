@@ -67,8 +67,8 @@ test("4K and QHD exports are available without a Cloud subscription", async ({ p
 		exact: true,
 	});
 	await expect(personalUse).toHaveCount(0);
-	await expect(page.getByRole("button", { name: "Upgrade", exact: true })).toBeVisible();
-	await expect(page.getByText("Upgrade for commercial use", { exact: true })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Upgrade", exact: true })).toHaveCount(0);
+	await expect(page.getByText("Upgrade for commercial use", { exact: true })).toHaveCount(0);
 	await page.screenshot({
 		path: test.info().outputPath("personal-use-export.png"),
 		animations: "disabled",

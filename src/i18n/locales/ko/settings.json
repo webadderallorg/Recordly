@@ -1,8 +1,16 @@
 {
+	"previewProxy": {
+		"title": "미리보기 프록시 진단",
+		"notRun": "아직 프록시를 준비하지 않았습니다",
+		"original": "원본 동영상 사용 중",
+		"preparing": "미리보기 준비 중",
+		"canceled": "준비가 취소되었습니다"
+	},
 	"zoom": {
 		"level": "확대 레벨",
 		"selectRegion": "조정할 확대 구간을 선택하세요",
 		"deleteZoom": "확대 삭제",
+		"clearAllZooms": "모든 확대 효과 삭제",
 		"modeAuto": "자동",
 		"modeManual": "수동",
 		"modeManualDescription": "이 확대에 고정 초점을 설정합니다",
@@ -35,6 +43,7 @@
 		"show": "표시",
 		"showCursor": "커서 표시",
 		"loopCursor": "커서 반복",
+		"alwaysUsePointerCursor": "항상 기본 커서 사용",
 		"cursorStyle": "커서 스타일",
 		"cursorStyleOptions": {
 			"macos": "macOS",
@@ -105,7 +114,17 @@
 			"advancedShow": "고급 클릭 효과 설정 표시",
 			"advancedHide": "고급 클릭 효과 설정 숨기기",
 			"color": "효과 색상",
+			"perButton": "버튼별 효과",
+			"perButtonBasicNote": "오른쪽 클릭과 가운데 클릭은 각자의 효과를 사용합니다. 편집하려면 고급을 켜세요.",
+			"allButtons": "모든 버튼",
+			"buttons": {
+				"left": "왼쪽",
+				"middle": "가운데",
+				"right": "오른쪽",
+				"picker": "편집할 마우스 버튼"
+			},
 			"size": "효과 크기",
+			"distortion": "왜곡",
 			"opacity": "효과 불투명도",
 			"duration": "효과 지속 시간",
 			"none": {
@@ -114,7 +133,11 @@
 			},
 			"ripple": {
 				"label": "물결",
-				"description": "클릭한 지점에서 채워진 원이 커지며 부드럽게 사라집니다."
+				"description": "점이 고리 모양으로 퍼지며 점점 가늘어지다가 사라집니다."
+			},
+			"water-ripple": {
+				"label": "물결",
+				"description": "클릭한 지점에서 물결이 퍼지며 지나가는 부분의 화면이 일렁입니다."
 			},
 			"spotlight": {
 				"label": "스포트라이트",
@@ -127,6 +150,10 @@
 			"echo": {
 				"label": "메아리",
 				"description": "두 개의 부드러운 고리가 선명한 맥동과 함께 바깥으로 퍼집니다."
+			},
+			"ink": {
+				"label": "잉크",
+				"description": "잉크가 작은 방울로 흩어집니다."
 			}
 		},
 		"cursorMotionBlur": "커서 모션 블러",
@@ -134,6 +161,8 @@
 		"cursorClickBounceStrength": "클릭 시 크기 조절 강도",
 		"cursorClickBounceDuration": "바운스 속도",
 		"cursorSway": "커서 흔들림",
+		"cursorZoomScaling": "커서 크기 일정하게 유지",
+		"cursorZoomScalingDescription": "100%에서는 커서 크기가 일정합니다. 0%에서는 동영상과 함께 확대 또는 축소됩니다.",
 		"cursorIdleHide": "대기 시 숨기기",
 		"cursorIdleHideDescription": "잠시 기다린 후 긴 멈춤 구간에서 커서가 서서히 사라집니다. 움직이거나 클릭하면 다시 나타납니다.",
 		"cursorIdleFadeDelay": "페이드 지연 시간",
@@ -153,8 +182,9 @@
 		"webcamHeight": "웹캠 높이",
 		"webcamCrop": "웹캠 자르기",
 		"webcamReactToZoom": "확대 시 웹캠 반응",
+		"webcamEndHere": "재생 위치에서 웹캠 끝내기",
+		"webcamRestore": "웹캠 종료 위치 초기화",
 		"webcamMirror": "웹캠 미러링",
-		"showWebcam": "웹캠 표시",
 		"webcamRoundness": "웹캠 둥글기",
 		"webcamShadow": "웹캠 그림자",
 		"shadow": "그림자",
@@ -210,7 +240,8 @@
 		},
 		"webcamPreviewFrame": "프레임",
 		"webcamFrameStandard": "기본",
-		"webcamFrameSoftBlur": "부드러운 흐림"
+		"webcamFrameSoftBlur": "부드러운 흐림",
+		"webcamFrameHide": "숨기기"
 	},
 	"sections": {
 		"scene": "장면",
@@ -252,6 +283,8 @@
 		"animationRise": "올라오기",
 		"animationPop": "팝",
 		"bottomOffset": "하단 오프셋",
+		"horizontalPosition": "가로 위치",
+		"verticalPosition": "세로 위치",
 		"maxWidth": "최대 너비",
 		"boxRadius": "박스 반경",
 		"backgroundOpacity": "배경 투명도",
@@ -262,7 +295,9 @@
 			"end": "끝",
 			"split": "분할",
 			"merge": "병합",
-			"delete": "삭제"
+			"delete": "삭제",
+			"splitNeedsWords": "분할하려면 각 언어에 단어가 2개 이상 있어야 합니다.",
+			"mergeNeedsTracks": "병합하려면 두 자막의 언어 트랙과 활성 언어가 일치해야 합니다."
 		},
 		"generation": "생성",
 		"useCustomModel": "사용자 지정 모델 사용",
@@ -288,12 +323,13 @@
 		"right": "오른쪽",
 		"openEditor": "자르기 편집기 열기",
 		"details": "자르기 세부 정보",
-		"inlineHint": "가장자리나 모서리 드래그 · 정사각형은 Shift 누르기",
 		"aspectRatio": "종횡비",
 		"ratioWidth": "너비",
 		"ratioHeight": "높이",
-		"ratioHint": "프리셋을 선택하거나 원하는 비율을 입력하세요(1:20~20:1).",
-		"freeform": "자유형"
+		"ratioHint": "1:20부터 20:1까지의 비율을 입력하세요(예: 16:9).",
+		"customRatio": "사용자 지정",
+		"freeform": "자유형",
+		"pixelFields": "픽셀"
 	},
 	"background": {
 		"title": "배경",
@@ -308,6 +344,31 @@
 		"wallpaperImportError": "배경화면을 추가하지 못했습니다",
 		"unsupportedWallpaper": "이 배경화면을 열지 못했습니다. JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF 또는 MP4, WebM 등의 지원되는 동영상을 사용해 보세요.",
 		"video": "동영상",
+		"web": "웹",
+		"savedWallpapers": "저장됨",
+		"showMore": "배경 더 보기",
+		"showFewer": "배경 접기",
+		"favoriteWallpaper": "{{name}} 즐겨찾기에 추가",
+		"savedWallpapersEmpty": "배경을 즐겨찾기에 추가하면 여기에 표시됩니다.",
+		"wallpaperSignIn": "로그인하여 배경 검색",
+		"wallpaperBetaNotice": "베타 기능으로, 서비스가 일시적으로 중단될 수 있습니다.",
+		"wallpaperSearchQuery": "Unsplash 검색",
+		"wallpaperSuggestions": "추천 검색어",
+		"wallpaperSearchAction": "검색",
+		"wallpaperSearchUnconfigured": "이 버전에는 Unsplash가 설정되어 있지 않습니다.",
+		"wallpaperSearching": "Unsplash 검색 중…",
+		"wallpaperSearchFailed": "현재 배경 검색을 사용할 수 없습니다. 다시 시도하세요.",
+		"wallpaperSearchRateLimited": "많은 이용으로 인해 이 서비스의 사용 한도에 도달했습니다. 문제를 해결하기 위해 Unsplash와 협의 중입니다. 일시적인 문제입니다!",
+		"wallpaperSearchThrottled": "검색 속도가 너무 빠릅니다. 1분 후에 다시 시도해 주세요.",
+		"wallpaperSearchEmpty": "일치하는 배경이 없습니다. 다른 검색어를 입력하세요.",
+		"wallpaperResults": "배경 검색 결과",
+		"wallpaperApplyFailed": "이 배경을 적용할 수 없습니다",
+		"unsplashPhotoCredit": "{{source}}의 {{photographer}} 사진",
+		"wallpaperLinkFailed": "출처 링크를 열 수 없습니다",
+		"wallpaperSource": "출처",
+		"copyWallpaperCredit": "저작자 표시 복사",
+		"wallpaperCreditCopied": "저작자 표시를 복사했습니다",
+		"wallpaperCreditFailed": "저작자 표시를 복사할 수 없습니다",
 		"addWallpaper": "배경화면 추가",
 		"addVideoWallpaper": "동영상 배경화면 추가",
 		"customWallpaper": "사용자 지정 배경화면",
@@ -366,7 +427,8 @@
 			"fast": "빠르게",
 			"balanced": "균형",
 			"quality": "품질"
-		}
+		},
+		"nativeMetal": "네이티브 Metal 내보내기 사용(베타)"
 	},
 	"audio": {
 		"title": "오디오",
@@ -398,6 +460,7 @@
 		"saveFailed": "업데이트 채널을 변경하지 못했습니다."
 	},
 	"categories": {
+		"agents": "에이전트",
 		"general": "일반",
 		"shortcuts": "단축키",
 		"account": "계정",
@@ -493,6 +556,7 @@
 		"launchDescription": "컴퓨터에 로그인하면 Recordly를 자동으로 실행합니다.",
 		"showDock": "Dock에 Recordly 표시",
 		"showTaskbar": "작업 표시줄에 Recordly 표시",
+		"dimOutsideRecording": "녹화 영역 밖의 화면 어둡게 하기",
 		"hideDock": "녹화 중 Dock에서 숨기기",
 		"hideTaskbar": "녹화 중 작업 표시줄에서 숨기기",
 		"dockDescription": "앱이 열려 있는 동안 Dock에서 Recordly에 접근할 수 있도록 합니다.",
@@ -504,6 +568,8 @@
 		"behavior": "앱 동작"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "다른 디스플레이 어둡게 하기",
+		"dimmingIntensity": "어둡게 하는 정도",
 		"folderUnavailable": "폴더 위치를 확인할 수 없습니다.",
 		"openFolderFailed": "이 폴더를 열 수 없습니다.",
 		"appearance": "모양",
@@ -512,7 +578,7 @@
 		"recordingDescription": "이 환경설정은 새 녹화에 적용됩니다.",
 		"motionScope": "변경 사항은 현재 프로젝트에 적용되며 새 프로젝트에도 사용됩니다. 저장된 프로젝트는 자체 설정을 유지합니다.",
 		"hideControls": "녹화 영상에서 녹화 컨트롤 숨기기",
-		"hideControlsDescription": "녹화 중에도 데스크톱에는 컨트롤이 표시되지만 영상에는 포함되지 않습니다. 녹화하지 않을 때는 다른 화면 캡처에 표시될 수 있습니다.",
+		"hideControlsDescription": "녹화 중에도 컨트롤은 데스크톱에 표시되며 영상에는 포함되지 않습니다. 화면 공유나 원격 데스크톱 앱에서도 컨트롤이 보이지 않을 수 있습니다.",
 		"storage": "저장 공간",
 		"storageDescription": "이 컴퓨터의 녹화 파일과 저장된 프로젝트를 확인합니다.",
 		"loadingFolder": "폴더 위치 불러오는 중…",
@@ -539,6 +605,7 @@
 		"experimentalDescription": "정식 출시 전에 미리 보기 빌드를 받습니다. 불안정할 수 있습니다. 이 옵션을 끄면 안정 버전 채널로 돌아가며, 다음 호환 가능한 안정 버전 업데이트가 제공됩니다.",
 		"customMotion": "사용자 지정 · 현재 설정이 이 프리셋과 다릅니다.",
 		"languageDescription": "Recordly 전체에서 사용할 언어를 선택합니다.",
+		"languageSaveFailed": "이번 세션의 언어를 변경했지만 Recordly에서 설정을 저장하지 못했습니다.",
 		"autoZoom": "새 녹화에 자동으로 확대 효과 추가",
 		"autoZoomDescription": "새 녹화에 확대 효과를 추가합니다. 이 옵션을 꺼도 기존 확대 효과는 제거되지 않습니다.",
 		"motionPresetScope": "프리셋을 적용하면 확대 타이밍, 커서 크기, 부드러움, 클릭 바운스가 변경됩니다. 아래에서 각 움직임을 미리 확인하세요.",
@@ -579,16 +646,16 @@
 	},
 	"cloudUsage": {
 		"label": "클라우드 사용량",
-		"plus": "Cloud 클라우드 저장 공간",
+		"plus": "클라우드 저장 공간",
 		"recordings": "클라우드 녹화",
 		"signIn": "로그인하여 녹화를 공유하고 클라우드 사용량을 확인하세요.",
 		"loading": "사용량 불러오는 중…",
 		"unavailable": "클라우드 사용량을 확인할 수 없습니다.",
 		"unlimited": "{{used}} 사용 · 저장 공간 무제한",
 		"storage": "{{limit}} 중 {{used}}",
-		"slots": "{{limit}}개 중 {{count}}개 사용",
+		"slots": "공유 링크 {{limit}}개 중 {{count}}개 사용",
 		"usedLabel": "사용한 클라우드 저장 공간",
-		"slotsLabel": "사용한 클라우드 녹화 슬롯",
+		"slotsLabel": "사용한 공유 링크",
 		"recordingOne": "클라우드 녹화 {{count}}개",
 		"recordingMany": "클라우드 녹화 {{count}}개",
 		"remainingOne": "녹화 {{count}}개 남음",

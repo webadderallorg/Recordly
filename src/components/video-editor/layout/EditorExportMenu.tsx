@@ -1,19 +1,26 @@
+import { SlidingTagList } from "@/components/ui/choice-group";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import "./EditorExportMenu.css";
 import { Tag, TagGroup } from "@heroui/react";
-import { RecordlyMark } from "@/components/ui/RecordlyMark";
 import { motion, useReducedMotion } from "motion/react";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useOptionalBilling } from "@/components/billing/BillingProvider";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { RecordlyMark } from "@/components/ui/RecordlyMark";
 import type { useI18n } from "@/contexts/I18nContext";
+import { useShortcuts } from "@/contexts/ShortcutsContext";
 import { captureProjectThumbnailCanvas } from "@/lib/projectThumbnailCanvas";
+import { matchesShortcut, OPEN_EXPORT_MENU_SHORTCUT } from "@/lib/shortcuts";
+import { uiSpring } from "@/lib/uiSpring";
 import { CloudShareButton } from "../cloud/CloudShareButton";
+import { getProjectShare, isProjectShareStale } from "../cloud/projectShareLinks";
 import { ExportSettingsMenu } from "../ExportSettingsMenu";
 import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
 import type { useExportSettings } from "../export/useExportSettings";
 import type { useExportStatusViewModel } from "../export/useExportStatusViewModel";
+import type { ShareEvent } from "../hooks/agentWorkflow";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import { EditorExportCard } from "./EditorExportCard";
 import { PublishLinkIcon, PublishSaveIcon } from "./PublishDestinationIcons";
@@ -39,23 +46,27 @@ type Props = {
 	handleRetrySaveExport: () => void;
 	handleStartExportFromDropdown: () => void;
 	revealExportedFile: () => void;
+	onRecordNew?: () => void;
 	projectTitle: string;
 	prepareExportForShare: () => Promise<string | undefined>;
 	onRequestShareSignIn: () => void;
 	shareRequestNonce: number;
+	/** Set false while the dashboard is open so Ctrl/Cmd+E cannot open the menu behind it. */
+	exportShortcutEnabled?: boolean;
 	authToken?: string;
 	accountId?: string;
 };
 
 export function EditorExportMenu(props: Props) {
 	const { t: uiText } = useUiLocale();
+	const billing = useOptionalBilling();
+	const openPricing = billing?.openPricing;
 	const shareLinkLabel = uiText("ui.createShareLink");
 	const saveToDeviceLabel = uiText("ui.saveToDevice", "Save to device");
 	const { publishDestination: destination, setPublishDestination: setDestination } =
 		props.exportSettings;
 	const [shareBusy, setShareBusy] = useState(false);
 	const [hasStartedShare, setHasStartedShare] = useState(false);
-	const [shareActivity, setShareActivity] = useState(false);
 	const [shareContainer, setShareContainer] = useState<HTMLDivElement | null>(null);
 	const [thumbnail, setThumbnail] = useState<string>();
 	const { videoPlaybackRef } = props;
@@ -68,6 +79,10 @@ export function EditorExportMenu(props: Props) {
 		exportedFilePath,
 		hasPendingExportSave,
 	} = props.exportSession;
+	const requestSharingUpgrade = useCallback(() => {
+		setShowExportDropdown(false);
+		openPricing?.("share");
+	}, [openPricing, setShowExportDropdown]);
 	const captureThumbnail = useCallback(() => {
 		const preview = videoPlaybackRef?.current;
 		const app = preview?.app;
@@ -89,25 +104,48 @@ export function EditorExportMenu(props: Props) {
 		}
 		setThumbnail(undefined);
 	}, [videoPlaybackRef]);
-	const handleShareBusyChange = useCallback(
-		(busy: boolean) => {
-			setShareBusy(busy);
-			if (busy) {
-				setHasStartedShare(true);
-				captureThumbnail();
-				setShareActivity(true);
-				setShowExportDropdown(false);
-			}
-		},
-		[captureThumbnail, setShowExportDropdown],
-	);
-	const dismissShareActivity = useCallback(() => setShareActivity(false), []);
+	const handleShareBusyChange = useCallback((busy: boolean) => {
+		setShareBusy(busy);
+		if (busy) setHasStartedShare(true);
+	}, []);
 	const localExportInProgress = destination === "local" && isExporting;
 	const showLocalExportCard =
 		destination === "local" && (isExporting || Boolean(exportError || exportedFilePath));
-	const publishMenuOpen = showExportDropdown && !showLocalExportCard && !shareBusy;
+	// The export cancel handler closes the dropdown; keep the share visible until cleanup settles.
+	const publishMenuOpen =
+		(showExportDropdown || (destination === "link" && shareBusy)) && !showLocalExportCard;
 	const reducedMotion = useReducedMotion();
 	const handledShareRequest = useRef(0);
+	useEffect(() => {
+		function handle(event: Event) {
+			const detail = (event as CustomEvent<ShareEvent>).detail;
+			if (!detail || detail.path !== props.projectPath) return;
+			if (shareBusy) {
+				detail.result = { state: "uploading" };
+				return;
+			}
+			const link = props.accountId
+				? getProjectShare(detail.path, props.accountId)
+				: undefined;
+			if (
+				link &&
+				props.projectRevision &&
+				!isProjectShareStale(link, props.projectRevision)
+			) {
+				detail.result = { state: "shared", url: link.url };
+				return;
+			}
+			if (detail.open && !isExporting) {
+				setDestination("link");
+				props.handleOpenExportDropdown();
+			}
+			detail.result = {
+				state: props.authToken ? "awaiting_user_approval" : "sign_in_required",
+			};
+		}
+		window.addEventListener("recordly-agent-share", handle);
+		return () => window.removeEventListener("recordly-agent-share", handle);
+	}, [props, shareBusy, isExporting, setDestination]);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const [contentHeight, setContentHeight] = useState<number>();
 	useLayoutEffect(() => {
@@ -122,6 +160,41 @@ export function EditorExportMenu(props: Props) {
 		observer.observe(content);
 		return () => observer.disconnect();
 	}, [publishMenuOpen]);
+	const { isMac } = useShortcuts();
+	const { exportShortcutEnabled = true, handleOpenExportDropdown: openExportDropdown } = props;
+	useEffect(() => {
+		if (!exportShortcutEnabled || isExporting) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.defaultPrevented || event.isComposing || event.repeat) return;
+			if (!matchesShortcut(event, OPEN_EXPORT_MENU_SHORTCUT, isMac, "primary")) return;
+			const target = event.target as HTMLElement | null;
+			if (
+				target instanceof HTMLInputElement ||
+				target instanceof HTMLTextAreaElement ||
+				target instanceof HTMLSelectElement ||
+				target?.isContentEditable
+			)
+				return;
+			// A modal dialog owns the keyboard; the export popover itself may toggle closed.
+			if (target?.closest?.('[role="dialog"]') && !contentRef.current?.contains(target))
+				return;
+			event.preventDefault();
+			// Like Escape and outside clicks, the shortcut must not close the menu during an upload.
+			if (shareBusy) return;
+			if (showExportDropdown) setShowExportDropdown(false);
+			else openExportDropdown();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [
+		exportShortcutEnabled,
+		isExporting,
+		isMac,
+		shareBusy,
+		showExportDropdown,
+		setShowExportDropdown,
+		openExportDropdown,
+	]);
 	useEffect(() => {
 		if (props.shareRequestNonce > handledShareRequest.current) {
 			handledShareRequest.current = props.shareRequestNonce;
@@ -179,6 +252,10 @@ export function EditorExportMenu(props: Props) {
 
 	const settingsForm = (
 		<ExportSettingsMenu
+			nativeMetalExport={
+				exportSettings.metalAvailable ? exportSettings.nativeMetalExport : undefined
+			}
+			onNativeMetalExportChange={exportSettings.setNativeMetalExport}
 			advancedExportSettings={exportSettings.advancedExportSettings}
 			onAdvancedExportSettingsChange={exportSettings.setAdvancedExportSettings}
 			customExportResolution={exportSettings.customExportResolution}
@@ -226,10 +303,8 @@ export function EditorExportMenu(props: Props) {
 				open={publishMenuOpen}
 				onOpenChange={(open) => {
 					if (shareBusy || localExportInProgress) return;
-					if (open) {
-						dismissShareActivity();
-						handleOpenExportDropdown();
-					} else setShowExportDropdown(false);
+					if (open) handleOpenExportDropdown();
+					else setShowExportDropdown(false);
 				}}
 				modal={true}
 			>
@@ -256,7 +331,7 @@ export function EditorExportMenu(props: Props) {
 					<motion.div
 						initial={false}
 						animate={{ height: contentHeight ?? "auto" }}
-						transition={{ duration: reducedMotion ? 0 : 0.22, ease: "easeInOut" }}
+						transition={reducedMotion ? { duration: 0 } : uiSpring}
 						className="max-h-[inherit] overflow-hidden"
 					>
 						<div
@@ -283,7 +358,7 @@ export function EditorExportMenu(props: Props) {
 												setDestination(keys.has("link") ? "link" : "local");
 										}}
 									>
-										<TagGroup.List className="flex gap-2">
+										<SlidingTagList className="flex gap-2">
 											<Tag
 												id="link"
 												textValue={shareLinkLabel}
@@ -322,7 +397,7 @@ export function EditorExportMenu(props: Props) {
 													</>
 												)}
 											</Tag>
-										</TagGroup.List>
+										</SlidingTagList>
 									</TagGroup>
 								</div>
 							)}
@@ -337,6 +412,7 @@ export function EditorExportMenu(props: Props) {
 					</motion.div>
 				</PopoverContent>
 			</Popover>
+			{/* Keep the controller and unsaved project's link alive when Publish closes. */}
 			{(hasStartedShare || (destination === "link" && publishMenuOpen)) && (
 				<CloudShareButton
 					inline
@@ -355,17 +431,11 @@ export function EditorExportMenu(props: Props) {
 						setShowExportDropdown(false);
 						props.onRequestShareSignIn();
 					}}
-					floatingActivity={{
-						formContainer:
-							publishMenuOpen && destination === "link" ? shareContainer : null,
-						visible: destination === "link" && shareActivity,
-						thumbnail,
-						onDismiss: dismissShareActivity,
-						onRetry: () => {
-							dismissShareActivity();
-							handleOpenExportDropdown();
-						},
-					}}
+					onRequestUpgrade={openPricing ? requestSharingUpgrade : undefined}
+					inlineContainer={
+						publishMenuOpen && destination === "link" ? shareContainer : null
+					}
+					suppressSuccessToast
 				/>
 			)}
 			{showLocalExportCard && (
@@ -380,6 +450,7 @@ export function EditorExportMenu(props: Props) {
 					onDismiss={handleExportDropdownClose}
 					onRetrySave={handleRetrySaveExport}
 					onRevealFile={revealExportedFile}
+					onRecordNew={props.onRecordNew}
 				/>
 			)}
 		</>

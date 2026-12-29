@@ -1,13 +1,14 @@
-import fs from "node:fs/promises";
 import { createHash } from "node:crypto";
+import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-	getProjectStorageKey,
-	getProjectBackupPath,
+	createProjectFileExclusively,
 	getLegacyProjectBackupPath,
+	getProjectBackupPath,
+	getProjectStorageKey,
 	readProjectFileWithRecovery,
 	writeProjectFileAtomically,
 } from "./atomicSave";
@@ -16,6 +17,33 @@ describe("writeProjectFileAtomically", () => {
 	let tempDir: string;
 	let projectPath: string;
 
+	it("syncs the copied file on volumes without hard links", async () => {
+		vi.spyOn(fs, "link").mockRejectedValueOnce(
+			Object.assign(Error("unsupported"), { code: "ENOTSUP" }),
+		);
+		const open = fs.open;
+		const synced = vi.fn();
+		vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+			const handle = await open(...args);
+			if (args[0] === projectPath) {
+				const sync = handle.sync.bind(handle);
+				vi.spyOn(handle, "sync").mockImplementation(async () => {
+					await sync();
+					synced();
+				});
+			}
+			return handle;
+		});
+		await createProjectFileExclusively(projectPath, "{}");
+		expect(synced).toHaveBeenCalledOnce();
+	});
+	it("keeps the winning file when another rename claims the same destination", async () => {
+		await createProjectFileExclusively(projectPath, '{"version":1}');
+		await expect(
+			createProjectFileExclusively(projectPath, '{"version":2}'),
+		).rejects.toMatchObject({ code: "EEXIST" });
+		expect(await fs.readFile(projectPath, "utf8")).toBe('{"version":1}');
+	});
 	beforeEach(async () => {
 		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-atomic-project-"));
 		projectPath = path.join(tempDir, "demo.recordly");
@@ -64,6 +92,31 @@ describe("writeProjectFileAtomically", () => {
 		await expectNoTemporaryArtifacts();
 	});
 
+	it.skipIf(process.platform !== "win32").each(["primary", "backup"])(
+		"retries a transient Windows lock on the %s generation",
+		async (generation) => {
+			await writeProjectFileAtomically(projectPath, '{"revision":1}');
+			await writeProjectFileAtomically(projectPath, '{"revision":2}');
+			const backupPath = await getProjectBackupPath(projectPath);
+			const lockedPath = generation === "backup" ? backupPath : projectPath;
+			const rename = fs.rename.bind(fs);
+			let attempts = 0;
+			vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+				if (to === lockedPath && ++attempts === 1) {
+					throw Object.assign(new Error("Windows sharing violation"), { code: "EPERM" });
+				}
+				await rename(from, to);
+			});
+
+			await writeProjectFileAtomically(projectPath, '{"revision":3}');
+
+			expect(attempts).toBe(2);
+			await expect(fs.readFile(projectPath, "utf-8")).resolves.toBe('{"revision":3}');
+			await expect(fs.readFile(backupPath, "utf-8")).resolves.toBe('{"revision":2}');
+			await expectNoTemporaryArtifacts();
+		},
+	);
+
 	it("keeps the active generation unchanged when backup commit fails", async () => {
 		await writeProjectFileAtomically(projectPath, '{"version":1,"name":"old"}');
 		await fs.mkdir(await getProjectBackupPath(projectPath), { recursive: true });
@@ -85,6 +138,30 @@ describe("writeProjectFileAtomically", () => {
 		);
 		await expectNoTemporaryArtifacts();
 	});
+
+	it.skipIf(process.platform !== "win32")(
+		"leaves a persistently locked project intact",
+		async () => {
+			await writeProjectFileAtomically(projectPath, '{"revision":1}');
+			const rename = fs.rename.bind(fs);
+			const locked = Object.assign(new Error("Windows sharing violation"), { code: "EPERM" });
+			let attempts = 0;
+			vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+				if (to === projectPath) {
+					attempts++;
+					throw locked;
+				}
+				await rename(from, to);
+			});
+
+			await expect(writeProjectFileAtomically(projectPath, '{"revision":2}')).rejects.toBe(
+				locked,
+			);
+			expect(attempts).toBe(5);
+			await expect(fs.readFile(projectPath, "utf-8")).resolves.toBe('{"revision":1}');
+			await expectNoTemporaryArtifacts();
+		},
+	);
 
 	it("serializes overlapping writes to the same project", async () => {
 		await writeProjectFileAtomically(projectPath, '{"revision":1}');

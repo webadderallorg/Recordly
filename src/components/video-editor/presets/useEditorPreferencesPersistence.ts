@@ -1,12 +1,14 @@
 import { type MutableRefObject, useEffect, useRef } from "react";
-import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import { desktopWallpaperPreference } from "@/lib/desktopWallpaper";
+import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import {
 	type EditorPreferences,
 	type EditorPreferencesPatch,
 	saveEditorPreferences,
 } from "../editorPreferences";
+import { isWindowsWindowRecording } from "../projectPersistenceUtils";
 import type { useAppearanceState } from "../state/useAppearanceState";
+import type { CaptureSourceKind } from "../types";
 
 type Input = {
 	enabled: boolean;
@@ -15,6 +17,8 @@ type Input = {
 	aspectRatio: AspectRatio;
 	whisperExecutablePath: string | null;
 	whisperModelPath: string | null;
+	/** Which per-kind padding preference padding edits update; null leaves both unchanged. */
+	captureSourceKind: CaptureSourceKind | null;
 };
 
 export function useEditorPreferencesPersistence({
@@ -24,8 +28,11 @@ export function useEditorPreferencesPersistence({
 	aspectRatio,
 	whisperExecutablePath,
 	whisperModelPath,
+	captureSourceKind,
 }: Input) {
-	const previousRef = useRef<Partial<EditorPreferences> | null>(null);
+	const previousRef = useRef<
+		(Partial<EditorPreferences> & { padding?: EditorPreferences["screenPadding"] }) | null
+	>(null);
 	useEffect(() => {
 		const current = {
 			autoApplyFreshRecordingAutoZooms: appearance.autoApplyFreshRecordingAutoZooms,
@@ -45,6 +52,7 @@ export function useEditorPreferencesPersistence({
 			connectedZoomEasing: appearance.connectedZoomEasing,
 			showCursor: appearance.showCursor,
 			loopCursor: appearance.loopCursor,
+			alwaysUsePointerCursor: appearance.alwaysUsePointerCursor,
 			cursorStyle: appearance.cursorStyle,
 			cursorSize: appearance.cursorSize,
 			cursorSmoothing: appearance.cursorSmoothing,
@@ -57,12 +65,14 @@ export function useEditorPreferencesPersistence({
 			cursorMotionBlur: appearance.cursorMotionBlur,
 			cursorClickEffect: appearance.cursorClickEffect,
 			cursorClickEffectColor: appearance.cursorClickEffectColor,
+			cursorPerButtonClickEffects: appearance.cursorPerButtonClickEffects,
 			cursorClickEffectScale: appearance.cursorClickEffectScale,
 			cursorClickEffectOpacity: appearance.cursorClickEffectOpacity,
 			cursorClickEffectDurationMs: appearance.cursorClickEffectDurationMs,
 			cursorClickBounce: appearance.cursorClickBounce,
 			cursorClickBounceDuration: appearance.cursorClickBounceDuration,
 			cursorSway: appearance.cursorSway,
+			cursorZoomScaling: appearance.cursorZoomScaling,
 			cursorIdleHide: appearance.cursorIdleHide,
 			borderRadius: appearance.borderRadius,
 			padding: appearance.padding,
@@ -92,6 +102,20 @@ export function useEditorPreferencesPersistence({
 					),
 				);
 				if (Object.keys(webcam).length) changes.webcam = webcam;
+			} else if (key === "padding") {
+				if (
+					captureSourceKind &&
+					JSON.stringify(current.padding) !== JSON.stringify(previous.padding)
+				) {
+					changes[captureSourceKind === "window" ? "windowPadding" : "screenPadding"] =
+						current.padding;
+				}
+			} else if (key === "borderRadius") {
+				if (current.borderRadius !== previous.borderRadius) {
+					changes[
+						isWindowsWindowRecording(captureSourceKind) ? "windowBorderRadius" : key
+					] = current.borderRadius;
+				}
 			} else if (JSON.stringify(current[key]) !== JSON.stringify(previous[key])) {
 				Object.assign(changes, { [key]: current[key] });
 			}
@@ -117,6 +141,7 @@ export function useEditorPreferencesPersistence({
 		appearance.connectedZoomEasing,
 		appearance.showCursor,
 		appearance.loopCursor,
+		appearance.alwaysUsePointerCursor,
 		appearance.cursorStyle,
 		appearance.cursorSize,
 		appearance.cursorSmoothing,
@@ -129,12 +154,14 @@ export function useEditorPreferencesPersistence({
 		appearance.cursorMotionBlur,
 		appearance.cursorClickEffect,
 		appearance.cursorClickEffectColor,
+		appearance.cursorPerButtonClickEffects,
 		appearance.cursorClickEffectScale,
 		appearance.cursorClickEffectOpacity,
 		appearance.cursorClickEffectDurationMs,
 		appearance.cursorClickBounce,
 		appearance.cursorClickBounceDuration,
 		appearance.cursorSway,
+		appearance.cursorZoomScaling,
 		appearance.cursorIdleHide,
 		appearance.borderRadius,
 		appearance.padding,
@@ -142,5 +169,6 @@ export function useEditorPreferencesPersistence({
 		aspectRatio,
 		whisperExecutablePath,
 		whisperModelPath,
+		captureSourceKind,
 	]);
 }

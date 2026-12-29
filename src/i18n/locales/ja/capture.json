@@ -1,6 +1,7 @@
 {
 	"entireScreen": "画面全体",
 	"area": "範囲",
+	"dragArea": "ドラッグして範囲を選択",
 	"selectArea": "範囲を選択",
 	"chooseAnotherSource": "別の録画対象を選択",
 	"microphoneLevel": "マイクの入力レベル",

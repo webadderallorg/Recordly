@@ -4,9 +4,11 @@ import type {
 	AnnotationRegion,
 	AnnotationType,
 	AutoCaptionSettings,
+	BlurMode,
 	CaptionCue,
 	CropRegion,
 	CursorClickEffectStyle,
+	CursorPerButtonClickEffects,
 	CursorStyle,
 	EditorEffectSection,
 	FigureData,
@@ -22,10 +24,12 @@ import type { CursorIdleHideSettings } from "../videoPlayback/cursorIdleVisibili
 
 export interface SettingsPanelProps {
 	accountUser?: User | null;
+	wallpaperAccess?: { token?: string; onSignIn: () => void };
 	onShowOnboarding?: () => void;
 	hideAppearance?: boolean;
 	advanced?: boolean;
 	panelMode?: "editor" | "background";
+	wallpaperGalleryEnabled?: boolean;
 	activeEffectSection?: EditorEffectSection;
 	selected: string;
 	onWallpaperChange: (path: string) => void;
@@ -35,6 +39,7 @@ export interface SettingsPanelProps {
 	selectedZoomMode?: ZoomMode | null;
 	onZoomModeChange?: (mode: ZoomMode) => void;
 	onZoomDelete?: (id: string) => void;
+	onClearZooms?: () => void;
 	selectedClipId?: string | null;
 	selectedClipSpeed?: number | null;
 	selectedClipMuted?: boolean | null;
@@ -77,6 +82,8 @@ export interface SettingsPanelProps {
 	onShowCursorChange?: (enabled: boolean) => void;
 	loopCursor?: boolean;
 	onLoopCursorChange?: (enabled: boolean) => void;
+	alwaysUsePointerCursor?: boolean;
+	onAlwaysUsePointerCursorChange?: (enabled: boolean) => void;
 	cursorStyle?: CursorStyle;
 	onCursorStyleChange?: (style: CursorStyle) => void;
 	cursorSize?: number;
@@ -100,7 +107,9 @@ export interface SettingsPanelProps {
 	cursorClickEffect?: CursorClickEffectStyle;
 	onCursorClickEffectChange?: (effect: CursorClickEffectStyle) => void;
 	cursorClickEffectColor?: string;
+	cursorPerButtonClickEffects?: CursorPerButtonClickEffects;
 	onCursorClickEffectColorChange?: (color: string) => void;
+	onCursorPerButtonClickEffectsChange?: (effects: CursorPerButtonClickEffects) => void;
 	cursorClickEffectScale?: number;
 	onCursorClickEffectScaleChange?: (scale: number) => void;
 	cursorClickEffectOpacity?: number;
@@ -115,30 +124,38 @@ export interface SettingsPanelProps {
 	cursorIdleHide?: CursorIdleHideSettings;
 	onCursorIdleHideChange?: (settings: CursorIdleHideSettings) => void;
 	onCursorSwayChange?: (amount: number) => void;
+	cursorZoomScaling?: number;
+	onCursorZoomScalingChange?: (amount: number) => void;
 	borderRadius?: number;
+	defaultBorderRadius?: number;
 	onBorderRadiusChange?: (radius: number) => void;
 	webcam?: WebcamOverlaySettings;
 	webcamPreviewSrc?: string | null;
 	webcamPreviewCurrentTime?: number;
+	webcamPlayheadMs?: number;
 	webcamPreviewPlaying?: boolean;
 	onWebcamChange?: (webcam: WebcamOverlaySettings) => void;
 	onUploadWebcam?: () => void;
 	onClearWebcam?: () => void;
 	padding?: Padding;
 	onPaddingChange?: (padding: Padding) => void;
+	/** Padding the frame section resets to for this recording's capture kind. */
+	defaultPadding?: Padding;
 	cropRegion?: CropRegion;
 	onCropChange?: (region: CropRegion) => void;
 	aspectRatio: AspectRatio;
 	onAspectRatioChange?: (ratio: AspectRatio) => void;
 	selectedAnnotationId?: string | null;
 	annotationRegions?: AnnotationRegion[];
-	onAnnotationContentChange?: (id: string, content: string) => void;
+	onAnnotationContentChange?: (id: string, content: string, target?: "text" | "image") => void;
 	onAnnotationTypeChange?: (id: string, type: AnnotationType) => void;
 	onAnnotationStyleChange?: (id: string, style: Partial<AnnotationRegion["style"]>) => void;
 	onAnnotationFigureDataChange?: (id: string, figureData: FigureData) => void;
 	onAnnotationBlurIntensityChange?: (id: string, intensity: number) => void;
+	onAnnotationBlurModeChange?: (id: string, mode: BlurMode) => void;
 	onAnnotationBlurColorChange?: (id: string, color: string) => void;
 	onAnnotationDelete?: (id: string) => void;
+	onClearMasks?: () => void;
 	autoCaptions?: CaptionCue[];
 	autoCaptionSettings?: AutoCaptionSettings;
 	whisperExecutablePath?: string | null;

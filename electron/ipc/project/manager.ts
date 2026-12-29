@@ -1,20 +1,16 @@
-import {
-	getProjectStorageKey,
-	readProjectFileWithRecovery,
-	setProjectRecoveryDirectory,
-} from "./atomicSave";
-import { encodeComposedThumbnail } from "./composedThumbnail";
 import { createHash, randomUUID } from "node:crypto";
-import { createProjectFirstFrameThumbnail } from "./firstFrameThumbnail";
-import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
-import type { ProjectPreviewData } from "../../../src/types/projectPreview";
-import { hasFreshProjectThumbnail } from "./thumbnailFreshness";
-import { type Stats, constants as fsConstants, realpathSync } from "node:fs";
+import { realpathSync, type Stats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { app } from "electron";
+import { PROJECT_THUMBNAIL_RENDER_VERSION } from "../../../src/lib/projectThumbnail";
+import { isLoadableProjectData } from "../../../src/shared/projectVersion";
+import type { ProjectPreviewData } from "../../../src/types/projectPreview";
+import { isAgentProjectName, readAgentProjectFile } from "../../agentProjectAccess";
 import { RECORDINGS_DIR, USER_DATA_PATH } from "../../appPaths";
+import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
 import { isSupportedLocalMediaPath } from "../../mediaTypes";
+import { getCacheDir, getConfiguredStorageLocations, getTempStorageDir } from "../../storageLocations";
 import {
 	LEGACY_PROJECT_FILE_EXTENSIONS,
 	MAX_RECENT_PROJECTS,
@@ -22,8 +18,9 @@ import {
 	PROJECT_THUMBNAIL_SUFFIX,
 	PROJECTS_DIRECTORY_NAME,
 	RECENT_PROJECTS_FILE,
-	RECORDINGS_SETTINGS_FILE,
 } from "../constants";
+import { isPreviewCacheFile, replaceSessionApprovals } from "../preview-proxy/approval";
+import { recordingPreferencesStore } from "../settings/recordingPreferencesStore";
 import {
 	approvedLocalReadPaths,
 	currentProjectPath,
@@ -34,21 +31,43 @@ import {
 	setRecordingsDirLoaded,
 } from "../state";
 import type { ProjectLibraryEntry, RecordingSessionData } from "../types";
-import { canonicalMediaSources } from "./canonicalMediaSources";
-import { getConfiguredStorageLocations, getTempStorageDir } from "../../storageLocations";
-import { getCacheDir } from "../../storageLocations";
 import {
-	getRecordingsDir,
+	getRecordingsDirPath,
 	normalizePath,
 	normalizeVideoSourcePath,
 	parseJsonWithByteOrderMark,
 } from "../utils";
+import {
+	getProjectStorageKey,
+	readProjectFileWithRecovery,
+	setProjectRecoveryDirectory,
+} from "./atomicSave";
+import { canonicalMediaSources } from "./canonicalMediaSources";
+import { encodeComposedThumbnail } from "./composedThumbnail";
+import { createProjectFirstFrameThumbnail } from "./firstFrameThumbnail";
+import { withProjectAccess } from "./projectAccess";
+import { projectAudioPaths } from "./projectAudioPaths";
+import { applyRelinkedProjectMedia, resolveProjectMediaSources } from "./projectMedia";
+import {
+	forgetPendingProjectCopy,
+	pendingProjectCopies,
+	persistRecentMetadata,
+} from "./recentMetadata";
+import { hasFreshProjectThumbnail } from "./thumbnailFreshness";
+import {
+	projectPreviewRevision,
+	pruneThumbnailCache,
+	removeThumbnail,
+	withThumbnailLocks,
+	writeThumbnailOwner,
+} from "./thumbnailOwnership";
 
 setProjectRecoveryDirectory(path.join(USER_DATA_PATH, "project-recovery"), (contents) =>
 	isLoadableProjectData(parseJsonWithByteOrderMark(contents)),
 );
 
 export { normalizePath, normalizeVideoSourcePath };
+export { resolveProjectMediaSources } from "./projectMedia";
 
 export function getAssetRootPath() {
 	if (app.isPackaged) {
@@ -98,6 +117,11 @@ export function isAllowedLocalReadPath(candidatePath: string) {
 	// allowed prefix that points outside the allowlist is rejected. Previously
 	// this returned true for any existing file, which made the allowlist a no-op
 	// for read-local-file and the local media URL handler.
+	// Only the proxy lease can issue a media URL. Never grant a generic file
+	// read or sign another URL, even while the media server has an active reader.
+	if (isPreviewCacheFile(canonicalCandidatePath) || isPreviewCacheFile(normalizedCandidatePath)) {
+		return false;
+	}
 	const lexicalAllowed =
 		allowedPrefixes.some((prefix) => isPathInsideDirectory(normalizedCandidatePath, prefix)) ||
 		approvedLocalReadPaths.has(normalizedCandidatePath);
@@ -124,13 +148,17 @@ export async function isAllowedLocalMediaPath(candidatePath: string) {
 	return isAllowedLocalReadPath(normalizedCandidatePath);
 }
 
-async function collectApprovedLocalReadPaths(filePath?: string | null): Promise<string[]> {
+async function collectApprovedLocalReadPaths(
+	filePath?: string | null,
+	resolveAliases = true,
+): Promise<string[]> {
 	const normalizedPath = normalizeVideoSourcePath(filePath);
 	if (!normalizedPath) {
 		return [];
 	}
 
 	const approvedPaths = [normalizePath(normalizedPath)];
+	if (!resolveAliases) return approvedPaths;
 
 	try {
 		const realPath = await fs.realpath(approvedPaths[0]);
@@ -145,13 +173,16 @@ async function collectApprovedLocalReadPaths(filePath?: string | null): Promise<
 	return approvedPaths;
 }
 
-export async function rememberApprovedLocalReadPath(filePath?: string | null) {
+export async function rememberApprovedLocalReadPath(
+	filePath?: string | null,
+	resolveAliases = true,
+) {
 	const normalizedPath = normalizeVideoSourcePath(filePath);
 	if (!normalizedPath) {
 		return;
 	}
 
-	const approvedPaths = await collectApprovedLocalReadPaths(normalizedPath);
+	const approvedPaths = await collectApprovedLocalReadPaths(normalizedPath, resolveAliases);
 	for (const approvedPath of approvedPaths) {
 		approvedLocalReadPaths.add(approvedPath);
 	}
@@ -184,10 +215,13 @@ export async function resolveApprovedLocalMediaPath(candidatePath: string): Prom
 export async function replaceApprovedSessionLocalReadPaths(
 	filePaths: Array<string | null | undefined>,
 	isCurrent = () => true,
+	exactPaths: ReadonlySet<string> = new Set(),
 ) {
 	const nextApprovedPaths = new Set<string>();
 	const approvedPathLists = await Promise.all(
-		filePaths.map((filePath) => collectApprovedLocalReadPaths(filePath)),
+		filePaths.map((filePath) =>
+			collectApprovedLocalReadPaths(filePath, !filePath || !exactPaths.has(filePath)),
+		),
 	);
 
 	for (const approvedPathList of approvedPathLists) {
@@ -196,92 +230,24 @@ export async function replaceApprovedSessionLocalReadPaths(
 		}
 	}
 
-	if (!isCurrent()) return false;
-	approvedLocalReadPaths.clear();
-	for (const approvedPath of nextApprovedPaths) {
-		approvedLocalReadPaths.add(approvedPath);
-	}
-	return true;
+	return replaceSessionApprovals(nextApprovedPaths, isCurrent);
 }
 
-export async function resolveProjectMediaSources(
-	project: unknown,
-): Promise<
-	| { success: true; videoPath: string; webcamPath: string | null }
-	| { success: false; message: string }
-> {
-	if (!project || typeof project !== "object") {
-		return { success: false, message: "Invalid project file format" };
-	}
-
-	const rawVideoPath = (project as { videoPath?: unknown }).videoPath;
-	if (typeof rawVideoPath !== "string") {
-		return { success: false, message: "Project file is missing a video path" };
-	}
-
-	const normalizedVideoPath = normalizeVideoSourcePath(rawVideoPath);
-	if (!normalizedVideoPath) {
-		return { success: false, message: "Project file is missing a valid video path" };
-	}
-
-	try {
-		await fs.access(normalizedVideoPath, fsConstants.F_OK);
-	} catch (error) {
-		return {
-			success: false,
-			message:
-				(error as NodeJS.ErrnoException).code === "ENOENT"
-					? `Project video file not found: ${normalizedVideoPath}`
-					: `Could not access project recording: ${error instanceof Error ? error.message : String(error)}`,
-		};
-	}
-
-	const rawWebcamPath =
-		typeof (project as { editor?: { webcam?: { sourcePath?: unknown } } }).editor?.webcam
-			?.sourcePath === "string"
-			? ((project as { editor?: { webcam?: { sourcePath?: string } } }).editor?.webcam
-					?.sourcePath ?? null)
-			: null;
-	const normalizedWebcamPath = normalizeVideoSourcePath(rawWebcamPath);
-
-	if (!normalizedWebcamPath) {
-		return {
-			success: true,
-			videoPath: normalizedVideoPath,
-			webcamPath: null,
-		};
-	}
-
-	try {
-		await fs.access(normalizedWebcamPath, fsConstants.F_OK);
-		return {
-			success: true,
-			videoPath: normalizedVideoPath,
-			webcamPath: normalizedWebcamPath,
-		};
-	} catch {
-		return {
-			success: true,
-			videoPath: normalizedVideoPath,
-			webcamPath: null,
-		};
-	}
+export async function getProjectsDirPath() {
+	return path.join(await getRecordingsDirPath(), PROJECTS_DIRECTORY_NAME);
 }
 
 export async function getProjectsDir() {
-	const projectsDir = path.join(await getRecordingsDir(), PROJECTS_DIRECTORY_NAME);
+	const projectsDir = await getProjectsDirPath();
 	await fs.mkdir(projectsDir, { recursive: true });
 	return projectsDir;
 }
 
 export async function persistRecordingsDirectorySetting(nextDir: string) {
-	setCustomRecordingsDir(path.resolve(nextDir));
+	const recordingsDir = path.resolve(nextDir);
+	await recordingPreferencesStore.update({ recordingsDir });
+	setCustomRecordingsDir(recordingsDir);
 	setRecordingsDirLoaded(true);
-	await fs.writeFile(
-		RECORDINGS_SETTINGS_FILE,
-		JSON.stringify({ recordingsDir: path.resolve(nextDir) }, null, 2),
-		"utf-8",
-	);
 }
 
 export function hasProjectFileExtension(filePath: string) {
@@ -293,9 +259,54 @@ export async function getProjectThumbnailPath(projectPath: string) {
 	return projectThumbnailStoragePath(await getProjectStorageKey(projectPath));
 }
 
-function projectThumbnailStoragePath(key: string) {
+export function pruneOrphanProjectThumbnails() {
+	return pruneThumbnailCache(getCacheDir("project-thumbnails"));
+}
+
+function projectThumbnailStoragePath(key: string, webp = false) {
 	const digest = createHash("sha256").update(key).digest("hex");
-	return path.join(getCacheDir("project-thumbnails"), `${digest}.png`);
+	return path.join(
+		getCacheDir("project-thumbnails"),
+		webp ? `${digest}.${PROJECT_THUMBNAIL_RENDER_VERSION}.webp` : `${digest}.png`,
+	);
+}
+
+async function getWebpThumbnailPath(projectPath: string) {
+	return projectThumbnailStoragePath(await getProjectStorageKey(projectPath), true);
+}
+
+async function publishComposedThumbnail(projectPath: string, contents: Buffer, stats?: Stats) {
+	const webp = contents.toString("ascii", 0, 4) === "RIFF";
+	const revision =
+		stats ??
+		(webp
+			? await fs.stat(projectPath).catch((error: NodeJS.ErrnoException) => {
+					if (error.code !== "ENOENT") throw error;
+				})
+			: undefined);
+	const target = projectThumbnailStoragePath(await getProjectStorageKey(projectPath), webp);
+	await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+	const temporary = `${target}.${randomUUID()}.tmp`;
+	try {
+		await fs.writeFile(temporary, contents, { flag: "wx" });
+		if (stats) await fs.utimes(temporary, new Date(), Math.ceil(stats.mtimeMs) / 1000);
+		return await withThumbnailLocks([target], async (lease) => {
+			if (revision && !sameProjectRevision(revision, await fs.stat(projectPath))) return null;
+			if (webp)
+				await writeThumbnailOwner(
+					target,
+					projectPath,
+					revision ? projectPreviewRevision(revision) : null,
+					temporary,
+					lease,
+				);
+			lease.throwIfAborted();
+			await fs.rename(temporary, target);
+			return target;
+		});
+	} finally {
+		await fs.rm(temporary, { force: true }).catch(() => undefined);
+	}
 }
 
 export function getLegacyProjectThumbnailPath(projectPath: string) {
@@ -305,49 +316,95 @@ export function getLegacyProjectThumbnailPath(projectPath: string) {
 export async function getProjectThumbnailPaths(projectPath: string) {
 	const resolved = path.resolve(projectPath);
 	const oldKey = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+	const key = await getProjectStorageKey(projectPath);
 	return [
 		...new Set([
-			await getProjectThumbnailPath(projectPath),
+			projectThumbnailStoragePath(key, true),
+			projectThumbnailStoragePath(key),
 			projectThumbnailStoragePath(oldKey),
 			getLegacyProjectThumbnailPath(projectPath),
 		]),
 	];
 }
 
-async function findFreshProjectThumbnail(projectPath: string, modifiedAt: number) {
+async function findFreshProjectThumbnail(projectPath: string, revision: Stats | null) {
 	for (const thumbnailPath of await getProjectThumbnailPaths(projectPath)) {
 		const stats = await fs.lstat(thumbnailPath).catch(() => null);
-		if (stats?.isFile() && (await hasFreshProjectThumbnail(thumbnailPath, modifiedAt)))
+		if (!stats?.isFile()) continue;
+		if (
+			await hasFreshProjectThumbnail(
+				thumbnailPath,
+				revision?.mtimeMs ?? 0,
+				revision ? projectPreviewRevision(revision) : null,
+			)
+		)
 			return thumbnailPath;
 	}
 	return null;
 }
 
 export async function saveProjectThumbnail(projectPath: string, thumbnailDataUrl?: string | null) {
-	const thumbnailPath = await getProjectThumbnailPath(projectPath);
 	if (thumbnailDataUrl === undefined) {
 		const revision = await fs.stat(projectPath).catch(() => null);
-		return findFreshProjectThumbnail(projectPath, revision?.mtimeMs ?? 0);
+		return findFreshProjectThumbnail(projectPath, revision);
 	}
 
 	if (!thumbnailDataUrl) {
-		await fs.rm(thumbnailPath, { force: true }).catch(() => undefined);
+		const managed = await Promise.all([
+			getWebpThumbnailPath(projectPath),
+			getProjectThumbnailPath(projectPath),
+		]);
+		await Promise.all(
+			managed.map((file) =>
+				removeThumbnail(file, (item) => fs.rm(item, { force: true })).catch(
+					() => undefined,
+				),
+			),
+		);
 		return null;
 	}
 
-	const contents = encodeComposedThumbnail(thumbnailDataUrl);
-	await fs.mkdir(path.dirname(thumbnailPath), { recursive: true, mode: 0o700 });
-	const temporary = `${thumbnailPath}.${randomUUID()}.tmp`;
-	try {
-		await fs.writeFile(temporary, contents, { flag: "wx" });
-		await fs.rename(temporary, thumbnailPath);
-		return thumbnailPath;
-	} finally {
-		await fs.rm(temporary, { force: true }).catch(() => undefined);
-	}
+	return publishComposedThumbnail(projectPath, encodeComposedThumbnail(thumbnailDataUrl));
 }
 
-export async function loadRecentProjectPaths() {
+export { forgetPendingProjectCopy };
+
+// Keep the queue free while scans inspect external volumes. A scan may refresh
+// history only if no other writer has changed it since the snapshot.
+let historyVersion = 0;
+let historyQueue = Promise.resolve();
+function withRecentHistory<T>(operation: () => Promise<T>) {
+	const result = historyQueue.then(operation);
+	historyQueue = result.then(
+		() => undefined,
+		() => undefined,
+	);
+	return result;
+}
+
+export function rememberProjectCopy(target: string) {
+	return persistRecentMetadata(() => rememberRecentProject(target));
+}
+
+export function loadRecentProjectPaths() {
+	return withRecentHistory(readLibraryCandidates);
+}
+
+function boundedLibraryRead<T>(read: Promise<T>) {
+	let timer: ReturnType<typeof setTimeout>;
+	const deadline = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new Error("Project library read timed out.")), 5000);
+		timer.unref?.();
+	});
+	return Promise.race([read, deadline]).finally(() => clearTimeout(timer));
+}
+
+async function readLibraryCandidates() {
+	const stored = await boundedLibraryRead(readRecentProjectPaths());
+	return Array.from(new Set([...pendingProjectCopies(), ...stored]));
+}
+
+async function readRecentProjectPaths() {
 	try {
 		const content = await fs.readFile(RECENT_PROJECTS_FILE, "utf-8");
 		const parsed = parseJsonWithByteOrderMark<{ paths?: unknown }>(content);
@@ -357,12 +414,29 @@ export async function loadRecentProjectPaths() {
 						typeof value === "string" && value.trim().length > 0,
 				)
 			: [];
-	} catch {
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ETIMEDOUT") throw error;
 		return [];
 	}
 }
 
-export async function saveRecentProjectPaths(paths: string[]) {
+export function saveRecentProjectPaths(paths: string[]) {
+	return withRecentHistory(() => writeRecentProjectPaths(paths));
+}
+
+export function updateRecentProjectPaths(
+	update: (paths: string[]) => string[] | Promise<string[]>,
+) {
+	return withRecentHistory(async () => {
+		const paths = await readLibraryCandidates();
+		// A rename may resolve aliases on an offline volume. Bound only the lookup:
+		// a late result must never start a write after the queue has moved on.
+		const updated = await boundedLibraryRead(Promise.resolve(update(paths)));
+		await writeRecentProjectPaths(updated);
+	});
+}
+
+async function writeRecentProjectPaths(paths: string[]) {
 	const normalizedPaths = Array.from(new Set(paths.map((value) => normalizePath(value)))).slice(
 		0,
 		MAX_RECENT_PROJECTS,
@@ -372,6 +446,9 @@ export async function saveRecentProjectPaths(paths: string[]) {
 		JSON.stringify({ paths: normalizedPaths }, null, 2),
 		"utf-8",
 	);
+	historyVersion++;
+	// An older scan or a capped history may not include every new copy.
+	for (const saved of normalizedPaths) forgetPendingProjectCopy(saved);
 }
 
 export async function rememberRecentProject(projectPath: string) {
@@ -379,8 +456,7 @@ export async function rememberRecentProject(projectPath: string) {
 		return;
 	}
 
-	const existingPaths = await loadRecentProjectPaths();
-	await saveRecentProjectPaths([projectPath, ...existingPaths]);
+	await updateRecentProjectPaths((paths) => [projectPath, ...paths]);
 }
 
 export type ProjectThumbnailReady = { path: string; thumbnailPath: string; updatedAt: number };
@@ -390,7 +466,7 @@ export async function requireLibraryProject(projectPath: string) {
 	if (typeof projectPath !== "string") throw new Error("Invalid project path");
 	const normalized = normalizePath(projectPath);
 	if (!hasProjectFileExtension(normalized)) throw new Error("Project is not in the library");
-	const projectsDir = normalizePath(await getProjectsDir());
+	const projectsDir = normalizePath(await getProjectsDirPath());
 	if (path.dirname(normalized) === projectsDir && (await fs.lstat(normalized)).isFile())
 		return normalized;
 	const recent = await loadRecentProjectPaths();
@@ -400,10 +476,6 @@ export async function requireLibraryProject(projectPath: string) {
 	)
 		throw new Error("Project is not in the library");
 	return normalized;
-}
-
-function projectPreviewRevision(stats: Stats) {
-	return JSON.stringify([stats.mtimeMs, stats.ctimeMs, stats.size, stats.ino, stats.dev]);
 }
 
 /** Persist generated previews without changing the project or overwriting a newer edit. */
@@ -417,20 +489,7 @@ export async function cacheProjectThumbnail(
 	const normalizedPath = await requireLibraryProject(projectPath);
 	const stats = await fs.stat(normalizedPath);
 	if (projectPreviewRevision(stats) !== revision) return null;
-	const png = encodeComposedThumbnail(dataUrl);
-	const target = await getProjectThumbnailPath(normalizedPath);
-	const temporary = `${target}.${randomUUID()}.tmp`;
-	try {
-		await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-		await fs.writeFile(temporary, png, { flag: "wx" });
-		// A subsequent project edit must invalidate the cached frame, even if it races this write.
-		await fs.utimes(temporary, new Date(), Math.ceil(stats.mtimeMs) / 1000);
-		if (!sameProjectRevision(stats, await fs.stat(normalizedPath))) return null;
-		await fs.rename(temporary, target);
-		return target;
-	} finally {
-		await fs.rm(temporary, { force: true }).catch(() => undefined);
-	}
+	return publishComposedThumbnail(normalizedPath, encodeComposedThumbnail(dataUrl), stats);
 }
 
 function sameProjectRevision(left: Stats, right: Stats) {
@@ -453,7 +512,7 @@ export function refreshProjectThumbnail(projectPath: string, revision: Stats) {
 			if (!sameProjectRevision(revision, await fs.stat(projectPath))) return null;
 			const project = parseJsonWithByteOrderMark(await fs.readFile(projectPath, "utf-8"));
 			if (!isLoadableProjectData(project)) return null;
-			const media = await resolveProjectMediaSources(project);
+			const media = await resolveProjectMediaSources(project, projectPath);
 			if (!media.success) return null;
 			const thumbnail = await createProjectFirstFrameThumbnail(media.videoPath);
 			if (!sameProjectRevision(revision, await fs.stat(projectPath))) return null;
@@ -495,7 +554,7 @@ export async function buildProjectLibraryEntry(
 			return null;
 		}
 
-		const thumbnailPath = await findFreshProjectThumbnail(normalizedPath, stats.mtimeMs);
+		const thumbnailPath = await findFreshProjectThumbnail(normalizedPath, stats);
 		const thumbnailExists = thumbnailPath !== null;
 		// Listed projects may live outside the default recordings directory.
 		// Approve only their validated regular sidecar, never its siblings or a symlink target.
@@ -522,7 +581,9 @@ export async function buildProjectLibraryEntry(
 			),
 			isInProjectsDirectory: path.dirname(normalizedPath) === normalizePath(projectsDir),
 		};
-	} catch {
+	} catch (error) {
+		// Network volumes may report their own timeout before our deadline.
+		if ((error as NodeJS.ErrnoException).code === "ETIMEDOUT") throw error;
 		return null;
 	}
 }
@@ -530,11 +591,14 @@ export async function buildProjectLibraryEntry(
 export async function listProjectLibraryEntries(
 	onThumbnailReady?: (ready: ProjectThumbnailReady) => void,
 ) {
-	const projectsDir = await getProjectsDir();
-	const projectPaths: string[] = [];
+	const projectsDir = await boundedLibraryRead(getProjectsDirPath());
+	const projectPaths = new Set<string>();
+	let directoryReadable = false;
+	let warning: string | undefined;
 
 	try {
-		const entries = await fs.readdir(projectsDir, { withFileTypes: true });
+		const entries = await boundedLibraryRead(fs.readdir(projectsDir, { withFileTypes: true }));
+		directoryReadable = true;
 		for (const entry of entries) {
 			if (!entry.isFile()) {
 				continue;
@@ -542,60 +606,93 @@ export async function listProjectLibraryEntries(
 
 			const entryPath = path.join(projectsDir, entry.name);
 			if (hasProjectFileExtension(entryPath)) {
-				projectPaths.push(entryPath);
+				projectPaths.add(entryPath);
 			}
 		}
-	} catch {
-		// Ignore directory read failures and fall back to recent files.
+	} catch (error) {
+		// A new library can be empty. An inaccessible library should still show its recent files.
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+			if (!(await boundedLibraryRead(isAbsentProjectsDir(projectsDir)).catch(() => false))) {
+				warning = `The project folder is unavailable. Reconnect the drive or choose another recordings folder in Settings, then retry.\n${String(error)}`;
+			}
+		} else {
+			warning = String(error);
+		}
 	}
 
-	const recentProjectPaths = await loadRecentProjectPaths();
-	const candidatePaths = Array.from(new Set([...projectPaths, ...recentProjectPaths]));
-	const entries = (
-		await Promise.all(
-			candidatePaths.map((candidatePath) =>
+	const snapshot = await withRecentHistory(async () => ({
+		version: historyVersion,
+		paths: await readLibraryCandidates().catch((error) => {
+			warning ??= String(error);
+			return pendingProjectCopies();
+		}),
+	}));
+	const candidatePaths = Array.from(new Set([...projectPaths, ...snapshot.paths]));
+	const candidates = await Promise.all(
+		candidatePaths.map((candidatePath) =>
+			boundedLibraryRead(
 				buildProjectLibraryEntry(candidatePath, projectsDir, onThumbnailReady),
-			),
-		)
-	)
+			).catch((error) => {
+				// An unresponsive volume must not prune history or allow source deletion.
+				warning ??= String(error);
+				return null;
+			}),
+		),
+	);
+	if (
+		!warning &&
+		candidates.some((entry, index) => !entry && projectPaths.has(candidatePaths[index]))
+	) {
+		warning = "Some projects in the library could not be checked.";
+	}
+	const entries = candidates
 		.filter((entry): entry is ProjectLibraryEntry => entry != null)
 		.sort((left, right) => right.updatedAt - left.updatedAt);
 
-	await saveRecentProjectPaths(entries.map((entry) => entry.path));
+	// Keep remembered paths when the project directory or one of its entries is unavailable.
+	if (directoryReadable && !warning)
+		warning = await persistRecentMetadata(() =>
+			withRecentHistory(async () => {
+				if (snapshot.version === historyVersion)
+					await writeRecentProjectPaths(entries.map((entry) => entry.path));
+			}),
+		);
 
 	return {
 		projectsDir,
 		entries,
+		warning,
 	};
 }
 
-export function isLoadableProjectData(projectData: unknown): projectData is {
-	version: number;
-	videoPath: string;
-	editor: Record<string, unknown>;
-	[key: string]: unknown;
-} {
-	if (!projectData || typeof projectData !== "object" || Array.isArray(projectData)) {
+async function isMissingPath(filePath: string): Promise<boolean> {
+	try {
+		// lstat detects a dangling link, which readdir also reports as ENOENT.
+		await fs.lstat(filePath);
 		return false;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "ENOENT";
 	}
-
-	const candidate = projectData as {
-		version?: unknown;
-		projectId?: unknown;
-		videoPath?: unknown;
-		editor?: unknown;
-	};
-
-	return (
-		typeof candidate.version === "number" &&
-		(candidate.projectId === undefined || typeof candidate.projectId === "string") &&
-		typeof candidate.videoPath === "string" &&
-		candidate.videoPath.trim().length > 0 &&
-		candidate.editor != null &&
-		typeof candidate.editor === "object" &&
-		!Array.isArray(candidate.editor)
-	);
 }
+
+async function isAbsentProjectsDir(projectsDir: string): Promise<boolean> {
+	if (!(await isMissingPath(projectsDir))) return false;
+
+	const recordingsDir = path.dirname(projectsDir);
+	try {
+		return (await fs.stat(recordingsDir)).isDirectory();
+	} catch (error) {
+		// The app creates its default recordings folder on demand. Leave a missing
+		// custom location alone so reconnecting a drive restores the same library.
+		return (
+			(error as NodeJS.ErrnoException).code === "ENOENT" &&
+			recordingsDir === RECORDINGS_DIR &&
+			(await isMissingPath(recordingsDir))
+		);
+	}
+}
+
+export { isLoadableProjectData };
 
 /** Read a listed project's preview without changing the active project or recording session. */
 export async function readProjectPreview(projectPath: string): Promise<ProjectPreviewData> {
@@ -605,12 +702,17 @@ export async function readProjectPreview(projectPath: string): Promise<ProjectPr
 	if (!sameProjectRevision(revision, await fs.stat(normalizedPath)))
 		throw new Error("Project changed while loading its preview");
 	if (!isLoadableProjectData(project)) throw new Error("Invalid project file format");
-	const media = await resolveProjectMediaSources(project);
+	const media = await resolveProjectMediaSources(project, normalizedPath);
 	if (!media.success) throw new Error(media.message);
 	const baseUrl = getMediaServerBaseUrl();
 	if (!baseUrl) throw new Error("Media server is not ready");
-	await rememberApprovedLocalReadPath(media.videoPath);
-	if (media.webcamPath) await rememberApprovedLocalReadPath(media.webcamPath);
+	const relinked = applyRelinkedProjectMedia(project, media);
+	await rememberApprovedLocalReadPath(media.videoPath, !relinked.has(media.videoPath));
+	if (media.webcamPath)
+		await rememberApprovedLocalReadPath(media.webcamPath, !relinked.has(media.webcamPath));
+	for (const item of relinked) {
+		await rememberApprovedLocalReadPath(item, false);
+	}
 	return {
 		revision: projectPreviewRevision(revision),
 		project: project as ProjectPreviewData["project"],
@@ -620,16 +722,36 @@ export async function readProjectPreview(projectPath: string): Promise<ProjectPr
 	};
 }
 
-export async function loadProjectFromPath(projectPath: string, isCurrent = () => true) {
+export async function loadProjectFromPath(
+	projectPath: string,
+	isCurrent = () => true,
+	source?: "agent",
+) {
+	return withProjectAccess("open", projectPath, () =>
+		openProject(projectPath, isCurrent, source),
+	);
+}
+
+async function openProject(projectPath: string, isCurrent: () => boolean, source?: "agent") {
 	const normalizedPath = normalizePath(projectPath);
 	let project: unknown;
 	let recovered = false;
 	try {
-		const result = await readProjectFileWithRecovery(normalizedPath, (contents) => {
-			const parsed = parseJsonWithByteOrderMark(contents);
-			if (!isLoadableProjectData(parsed)) throw new Error("Invalid project file format");
-			return parsed;
-		});
+		if (
+			source === "agent" &&
+			(path.dirname(normalizedPath) !== normalizePath(await getProjectsDirPath()) ||
+				!isAgentProjectName(path.basename(normalizedPath)))
+		)
+			throw Error("Expected a project in the connected library.");
+		const result = await readProjectFileWithRecovery(
+			normalizedPath,
+			(contents) => {
+				const parsed = parseJsonWithByteOrderMark(contents);
+				if (!isLoadableProjectData(parsed)) throw new Error("Invalid project file format");
+				return parsed;
+			},
+			source === "agent" ? readAgentProjectFile : undefined,
+		);
 		project = result.project;
 		recovered = result.recovered;
 	} catch (error) {
@@ -649,7 +771,7 @@ export async function loadProjectFromPath(projectPath: string, isCurrent = () =>
 			message: "Invalid project file format",
 		};
 	}
-	const mediaSources = await resolveProjectMediaSources(project);
+	const mediaSources = await resolveProjectMediaSources(project, normalizedPath);
 
 	if (!mediaSources.success) {
 		const missingRecordingPath = /Project video file not found/i.test(mediaSources.message)
@@ -664,41 +786,55 @@ export async function loadProjectFromPath(projectPath: string, isCurrent = () =>
 			message: mediaSources.message,
 		};
 	}
-	const projectObj = project as Record<string, unknown>;
-	const editorObj = projectObj?.editor as Record<string, unknown> | undefined;
-	const audioTracks = editorObj?.audioTracks as { sourcePath?: unknown }[] | undefined;
-	const audioRegions = editorObj?.audioRegions as { audioPath?: unknown }[] | undefined;
-	const approvedProjectPaths: Array<string | null | undefined> = [
+	const relinked = applyRelinkedProjectMedia(project, mediaSources);
+	let approvedProjectPaths = [
 		mediaSources.videoPath,
 		mediaSources.webcamPath,
+		...projectAudioPaths(project),
 	];
-	if (Array.isArray(audioTracks)) {
-		for (const track of audioTracks) {
-			if (typeof track?.sourcePath === "string") {
-				approvedProjectPaths.push(track.sourcePath);
+	if (source === "agent") {
+		// A saved reference alone cannot authorize a new external file for an agent.
+		const roots = await Promise.all(
+			[await getRecordingsDirPath(), path.join(app.getPath("videos"), "Recordly-Media")].map(
+				(dir) => fs.realpath(dir).catch(() => null),
+			),
+		);
+		const wallpaper = (project.editor as { wallpaper?: unknown } | undefined)?.wallpaper;
+		const localWallpaper =
+			typeof wallpaper === "string" &&
+			!/^\/wallpapers\/[^/\\]+$/.test(wallpaper) &&
+			(path.isAbsolute(wallpaper) || /^file:/i.test(wallpaper));
+		if (localWallpaper) approvedProjectPaths.push(wallpaper);
+		const exact = new Set<string>();
+		for (const value of new Set(approvedProjectPaths)) {
+			if (!value) continue;
+			const file = normalizeVideoSourcePath(value);
+			const target = file && (await fs.realpath(file).catch(() => null));
+			// A missing optional track grants no access. It should not prevent inspecting
+			// the remaining footage or silently authorize a file added at that path later.
+			if (!target && value !== mediaSources.videoPath && value !== wallpaper) continue;
+			if (
+				!target ||
+				!roots.some((root) => root && isPathInsideDirectory(target, root)) ||
+				!isSupportedLocalMediaPath(target)
+			) {
+				return {
+					success: false,
+					canceled: false,
+					message: "Open this project in Recordly to approve external media.",
+				};
 			}
+			exact.add(value);
+			exact.add(target);
 		}
-	}
-	if (Array.isArray(audioRegions)) {
-		for (const region of audioRegions) {
-			if (typeof region?.audioPath === "string") {
-				approvedProjectPaths.push(region.audioPath);
-			}
-		}
-	}
-	// Deleted audio can still be restored by undo after the project is reopened.
-	const history = projectObj.history as { version?: unknown; values?: unknown } | undefined;
-	if (history?.version === 1 && Array.isArray(history.values)) {
-		for (const value of history.values) {
-			if (value && typeof value === "object" && typeof value.audioPath === "string") {
-				approvedProjectPaths.push(value.audioPath);
-			}
-		}
+		approvedProjectPaths = [...exact];
+		for (const value of exact) relinked.add(value);
 	}
 	if (!isCurrent()) return { success: false, canceled: true };
 	await rememberRecentProject(normalizedPath);
 	if (
-		(await replaceApprovedSessionLocalReadPaths(approvedProjectPaths, isCurrent)) === false ||
+		(await replaceApprovedSessionLocalReadPaths(approvedProjectPaths, isCurrent, relinked)) ===
+			false ||
 		!isCurrent()
 	)
 		return { success: false, canceled: true };

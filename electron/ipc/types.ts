@@ -1,3 +1,7 @@
+import type { CursorVisualType } from "../../src/shared/cursorVisualTypes";
+
+export type { CursorVisualType };
+
 /** A rectangle in global display points (top-left origin). */
 export type CaptureArea = {
 	x: number;
@@ -43,6 +47,7 @@ export type NativeMacRecordingOptions = {
 	capturesMicrophone?: boolean;
 	microphoneDeviceId?: string;
 	microphoneLabel?: string;
+	startLinuxCapturePaused?: boolean;
 };
 
 export type WindowBounds = {
@@ -53,7 +58,7 @@ export type WindowBounds = {
 };
 
 export type NativeCaptureDiagnostics = {
-	backend: "windows-wgc" | "mac-screencapturekit" | "browser-store" | "ffmpeg";
+	backend: "windows-wgc" | "mac-screencapturekit" | "linux-portal" | "browser-store" | "ffmpeg";
 	phase: "availability" | "start" | "stop" | "mux";
 	timestamp: string;
 	sourceId?: string | null;
@@ -71,6 +76,19 @@ export type NativeCaptureDiagnostics = {
 	fileSizeBytes?: number | null;
 	processOutput?: string;
 	error?: string;
+	stopStage?:
+		| "request-helper-stop"
+		| "wait-for-helper"
+		| "move-recording"
+		| "validate-recording"
+		| "recover-recording"
+		| "complete";
+	stopElapsedMs?: number;
+	helperClosed?: boolean;
+	helperKillRequested?: boolean;
+	helperExitCode?: number | null;
+	helperSignal?: NodeJS.Signals | null;
+	recovery?: "waiting-for-close" | "recovered" | "unrecoverable";
 };
 
 export type RecordingSessionData = {
@@ -78,6 +96,8 @@ export type RecordingSessionData = {
 	webcamPath?: string | null;
 	timeOffsetMs?: number;
 	hideOverlayCursorByDefault?: boolean;
+	/** Display/area captures are "screen"; editor padding defaults differ per kind. */
+	captureSourceKind?: "screen" | "window";
 };
 
 export type PauseSegment = {
@@ -90,6 +110,7 @@ export type RecordingSessionManifest = {
 	videoFileName: string;
 	webcamFileName?: string | null;
 	timeOffsetMs?: number;
+	captureSourceKind?: RecordingSessionData["captureSourceKind"];
 };
 
 export type ProjectLibraryEntry = {
@@ -110,29 +131,21 @@ export type SystemCursorAsset = {
 	height: number;
 };
 
-export type CursorVisualType =
-	| "arrow"
-	| "text"
-	| "pointer"
-	| "crosshair"
-	| "open-hand"
-	| "closed-hand"
-	| "resize-ew"
-	| "resize-ns"
-	| "not-allowed";
-
 export type CursorInteractionType =
 	| "move"
 	| "click"
 	| "double-click"
 	| "right-click"
 	| "middle-click"
-	| "mouseup";
+	| "mouseup"
+	| "manual-zoom";
 
 export interface CursorTelemetryPoint {
 	timeMs: number;
 	cx: number;
 	cy: number;
+	/** Compositor visibility transition. Missing values retain the current state. */
+	cursorVisible?: boolean;
 	interactionType?: CursorInteractionType;
 	/** Button whose down/up transition this sample records. */
 	mouseButton?: 1 | 2 | 3;

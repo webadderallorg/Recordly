@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SUPPORTED_LOCALES } from "@/i18n/config";
 import { formatCloudBytes, formatPrice } from "./formatBillingValues";
 
@@ -13,6 +13,7 @@ vi.mock("@/contexts/I18nContext", () => ({
 	},
 }));
 const billing = () => ({
+	officialRelease: true,
 	catalog: {
 		prices: [
 			{
@@ -35,6 +36,7 @@ vi.mock("./BillingProvider", () => ({
 vi.mock("@/components/video-editor/cloud/endpoint", () => ({
 	CLOUD_SHARE_ENDPOINT: "https://recordly.test",
 }));
+
 import { EarlyBirdTag } from "./EarlyBirdTag";
 import { LegalLinks } from "./LegalLinks";
 import { PlusFeatureDetails } from "./PlusFeatureDetails";
@@ -60,6 +62,9 @@ describe("billing locale formatting", () => {
 });
 
 describe.each(SUPPORTED_LOCALES)("billing UI in %s", (locale) => {
+	beforeEach(() => vi.stubEnv("DEV", false));
+	afterEach(() => vi.unstubAllEnvs());
+
 	it("renders translated legal consent with working links and no leaked placeholders", () => {
 		active.locale = locale;
 		active.messages = JSON.parse(
@@ -96,7 +101,7 @@ describe.each(SUPPORTED_LOCALES)("billing UI in %s", (locale) => {
 		expect(markup).toContain(active.messages.earlyBird.replace("{{percent}}", "40"));
 		expect(markup).toContain(active.messages.upgradeButtonLabel);
 		expect(markup).toContain(active.messages.featureCommercial);
-		expect(markup).toContain(active.messages.featureCaptionFiles);
+		expect(markup).not.toContain(active.messages.featureCaptionFiles);
 		expect(markup).not.toContain(active.messages.commercialRequirement);
 		expect(markup).not.toContain("4K");
 		expect(markup).toContain(active.messages.featureWeeklyUploads.replace("{{count}}", "200"));

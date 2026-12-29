@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { productionTest } from "./production";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { productionTest } from "./production";
 
 for (const width of [390, 760]) {
 	test(`dev permission preview opens real settings without simulating grants (${width}px)`, async ({
@@ -21,20 +21,30 @@ for (const width of [390, 760]) {
 			});
 			window.electronAPI.openScreenRecordingPreferences = async (preview) => {
 				document.documentElement.dataset.screenOpened = String(preview);
+				await new Promise<void>((resolve) => {
+					window.addEventListener("finish-opening-screen-settings", () => resolve(), {
+						once: true,
+					});
+				});
 				return { success: true };
 			};
 			window.electronAPI.openAccessibilityPreferences = async (preview) => {
 				document.documentElement.dataset.accessibilityOpened = String(preview);
 				return { success: true };
 			};
+			window.electronAPI.requestRecordingPermissionPrompt = async (permission) => {
+				document.documentElement.dataset.promptRequested = permission;
+				return { success: true };
+			};
 		});
 		await page.goto("/?windowType=onboarding&onboardingPreview=1");
 		const onboarding = page.getByRole("dialog", { name: "Welcome to Recordly" });
-		const next = onboarding.getByRole("button", { name: "Continue", exact: true });
+		const next = onboarding.getByRole("button", { name: "Next", exact: true });
+		const start = onboarding.getByRole("button", { name: "Start recording", exact: true });
 		await expect(next).toBeVisible({ timeout: 30000 });
 		const before = (await next.boundingBox())!;
 		await next.click();
-		const start = onboarding.getByRole("button", { name: "Start recording", exact: true });
+		await expect(onboarding).toHaveAttribute("data-onboarding-state", "permissions");
 		await expect(start).toBeDisabled();
 		const after = (await start.boundingBox())!;
 		expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
@@ -46,9 +56,26 @@ for (const width of [390, 760]) {
 			.getByRole("button", { name: "Allow Screen Recording", exact: true })
 			.click();
 		await expect(page.locator("html")).toHaveAttribute("data-screen-opened", "true");
+		const openScreenPrompt = onboarding.getByRole("button", {
+			name: "Open prompt for Screen Recording",
+		});
+		await expect(openScreenPrompt).toHaveText("Open prompt");
+		await expect(openScreenPrompt).toBeDisabled();
+		await expect(page.locator("html")).not.toHaveAttribute("data-prompt-requested");
+		await page.evaluate(() =>
+			window.dispatchEvent(new Event("finish-opening-screen-settings")),
+		);
+		await openScreenPrompt.click();
+		await expect(page.locator("html")).toHaveAttribute("data-prompt-requested", "screen");
 		await onboarding.getByRole("button", { name: "Allow Accessibility", exact: true }).click();
 		await expect(page.locator("html")).toHaveAttribute("data-accessibility-opened", "true");
+		await onboarding.getByRole("button", { name: "Open prompt for Accessibility" }).click();
+		await expect(page.locator("html")).toHaveAttribute(
+			"data-prompt-requested",
+			"accessibility",
+		);
 		await expect(start).toBeDisabled();
+		await expect(onboarding.getByText(/^If the drag panel doesn't appear/)).toHaveCount(0);
 		await expect(page.getByRole("dialog")).toHaveCount(1);
 		await expect(page.getByText("Drop Recordly here to add it.")).toHaveCount(0);
 		await expect(onboarding.getByRole("status", { name: /Allowed/ })).toHaveCount(0);
@@ -75,11 +102,12 @@ test("dev simulation resets granted rows and uses their normal Allow buttons", a
 	await page.clock.install();
 	await page.goto("/?windowType=onboarding&onboardingPreview=1");
 	const onboarding = page.getByRole("dialog", { name: "Welcome to Recordly" });
-	await onboarding.getByRole("button", { name: "Continue", exact: true }).click();
+	const next = onboarding.getByRole("button", { name: "Next", exact: true });
+	const start = onboarding.getByRole("button", { name: "Start recording", exact: true });
+	await next.click();
 	await expect(
 		onboarding.getByRole("status", { name: "Screen Recording: Allowed" }),
 	).toBeVisible();
-	const start = onboarding.getByRole("button", { name: "Start recording", exact: true });
 	await expect(start).toBeEnabled();
 	const controls = onboarding.locator("[data-permission-preview-controls]");
 	await expect(controls.getByRole("button")).toHaveCount(1);

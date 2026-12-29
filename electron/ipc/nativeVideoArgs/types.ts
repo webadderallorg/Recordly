@@ -35,6 +35,8 @@ export interface NativeVideoExportFinishOptions {
 	editedTrackStrategy?: NativeVideoExportEditedTrackStrategy;
 	editedTrackSegments?: NativeVideoExportEditedTrackSegment[];
 	editedAudioData?: ArrayBuffer;
+	/** An export temp file holding the mixed audio, used instead of editedAudioData. */
+	editedAudioPath?: string;
 	editedAudioMimeType?: string | null;
 }
 
@@ -53,6 +55,7 @@ export type NativeStaticLayoutBackend =
 	| "cuda-scale-cpu-pad"
 	| "cuda-static-composite"
 	| "nvidia-cuda-compositor"
+	| "macos-metal-compositor"
 	| "windows-d3d11-compositor";
 
 export interface NativeStaticLayoutExportArgsConfig {

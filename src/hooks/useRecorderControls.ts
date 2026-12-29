@@ -54,9 +54,11 @@ export function useRecorderControls(
 		RecorderControlContext,
 		| "recordingActive"
 		| "pendingStart"
+		| "startInFlight"
 		| "recordingStartGeneration"
 		| "nativeScreenRecording"
 		| "pendingNativeCleanupPath"
+		| "pendingNativeDiscardGeneration"
 		| "recording"
 		| "paused"
 		| "webcamRecorder"
@@ -72,7 +74,7 @@ export function useRecorderControls(
 		| "screenWriter"
 		| "webcamStartTime"
 		| "webcamTimeOffsetMs"
-		| "webcamStream"
+		| "releaseWebcamCapture"
 		| "pendingWebcamPathPromise"
 		| "resolvedWebcamPath"
 		| "discardActiveNativeCapture"
@@ -91,9 +93,11 @@ export function useRecorderControls(
 	const {
 		recordingActive,
 		pendingStart,
+		startInFlight,
 		recordingStartGeneration,
 		nativeScreenRecording,
 		pendingNativeCleanupPath,
+		pendingNativeDiscardGeneration,
 		recording,
 		paused,
 		webcamRecorder,
@@ -109,7 +113,7 @@ export function useRecorderControls(
 		screenWriter,
 		webcamStartTime,
 		webcamTimeOffsetMs,
-		webcamStream,
+		releaseWebcamCapture,
 		pendingWebcamPathPromise,
 		resolvedWebcamPath,
 		discardActiveNativeCapture,
@@ -174,20 +178,39 @@ export function useRecorderControls(
 	const cancelRecordingStart = useCallback(async () => {
 		if (recordingActive.current) return false;
 		const pending = pendingStart.current;
-		if (!pending) return true;
-		recordingStartGeneration.current += 1;
-		await window.electronAPI.cancelCountdown();
-		// Wait for native warm-up, webcam and microphone cleanup before picking again.
-		await pending;
+		if (pending) {
+			// A countdown cancellation may already be discarding this startup.
+			if (pendingNativeDiscardGeneration.current !== recordingStartGeneration.current)
+				recordingStartGeneration.current += 1;
+			await window.electronAPI.cancelCountdown();
+			// Wait for native warm-up, webcam and microphone cleanup before picking again.
+			await pending;
+		} else if (
+			nativeScreenRecording.current
+				? pendingNativeDiscardGeneration.current === recordingStartGeneration.current
+				: pendingNativeCleanupPath.current
+		) {
+			// A retained file can outlive a failed start. Only stop the cancelled take itself.
+			if (startInFlight.current) return false;
+			startInFlight.current = true;
+			try {
+				await discardActiveNativeCapture();
+			} finally {
+				startInFlight.current = false;
+			}
+		}
 		if (nativeScreenRecording.current || pendingNativeCleanupPath.current)
 			throw new Error("Could not stop the pending capture. Try again.");
-		return true;
+		return !recordingActive.current && !pendingStart.current;
 	}, [
 		recordingActive,
 		pendingStart,
+		startInFlight,
+		discardActiveNativeCapture,
 		recordingStartGeneration,
 		nativeScreenRecording,
 		pendingNativeCleanupPath,
+		pendingNativeDiscardGeneration,
 	]);
 
 	const pauseRecording = useCallback(() => {
@@ -317,8 +340,7 @@ export function useRecorderControls(
 			webcamRecorder.current = null;
 			webcamStartTime.current = null;
 			webcamTimeOffsetMs.current = 0;
-			webcamStream.current?.getTracks().forEach((t) => t.stop());
-			webcamStream.current = null;
+			releaseWebcamCapture();
 			pendingWebcamPathPromise.current = null;
 			resolvedWebcamPath.current = null;
 
@@ -393,7 +415,7 @@ export function useRecorderControls(
 		webcamStopPromise,
 		webcamStartTime,
 		webcamTimeOffsetMs,
-		webcamStream,
+		releaseWebcamCapture,
 		pendingWebcamPathPromise,
 		resolvedWebcamPath,
 		nativeScreenRecording,

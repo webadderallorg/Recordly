@@ -1,9 +1,10 @@
-import { Select as HeroSelect, Label, ListBox } from "@heroui/react";
+import { Button, Select as HeroSelect, Label, ListBox } from "@heroui/react";
 import { AccountSettings } from "@/components/auth/AccountSettings";
 import { ApplicationSettings } from "@/components/auth/ApplicationSettings";
 import { RecordingPermissionsSettings } from "@/components/auth/RecordingPermissionsSettings";
 import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
 import { LanguageFlag } from "@/components/ui/language-flag";
+import { SlidingListBox } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { SettingsRow } from "@/components/video-editor/SettingsRow";
 import { SettingsCategory, SettingsSections } from "@/components/video-editor/SettingsSections";
@@ -13,12 +14,13 @@ import { SUPPORTED_LOCALES } from "@/i18n/config";
 
 import { DeveloperMotionSettings, developerMotionSettingsKeys } from "./DeveloperMotionSettings";
 import { MotionPresetCards } from "./MotionPresetCards";
-import { ShortcutsSettingsSection } from "./ShortcutsSettingsSection";
-import { StorageLocationsSettings } from "./StorageLocationsSettings";
+import { PreviewProxyDiagnostics } from "./PreviewProxyDiagnostics";
 import { SectionLabel } from "./SettingsSectionLabel";
+import { ShortcutsSettingsSection } from "./ShortcutsSettingsSection";
 import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
 import { pickSettingsProps } from "./settingsPanelDefaults";
 import type { useAppSettings } from "./useAppSettings";
+import { StorageLocationsSettings } from "./StorageLocationsSettings";
 import { useSettingsTranslations } from "./useSettingsTranslations";
 
 const APP_LANGUAGE_LABELS: Record<AppLocale, string> = {
@@ -31,8 +33,11 @@ const APP_LANGUAGE_LABELS: Record<AppLocale, string> = {
 	ko: "한국어",
 	ja: "日本語",
 	"pt-BR": "Português (Brasil)",
+	ru: "Русский",
+	vi: "Tiếng Việt",
 	"zh-CN": "简体中文",
 	"zh-TW": "繁體中文",
+	tr: "Türkçe",
 };
 
 export const appSettingsKeys = [
@@ -63,6 +68,8 @@ export function AppSettings(props: Props) {
 	const { tSettings, t } = useSettingsTranslations();
 	const {
 		experimentalUpdatesEnabled,
+		updateChannelLoadFailed,
+		loadExperimentalUpdatesPreference,
 		savingExperimentalUpdates,
 		updateExperimentalUpdatesPreference,
 		activeMotionPresetId,
@@ -72,6 +79,8 @@ export function AppSettings(props: Props) {
 	} = props.app;
 	const { locale, setLocale } = useI18n();
 	const showDevMotionControls = import.meta.env.DEV;
+	const showUpdateChannel =
+		typeof experimentalUpdatesEnabled === "boolean" || updateChannelLoadFailed;
 	return (
 		<SettingsSections
 			categories={
@@ -83,7 +92,7 @@ export function AppSettings(props: Props) {
 							"account",
 							"permissions",
 							"motion",
-							"updates",
+							...(showUpdateChannel ? ["updates" as const] : []),
 							...(showDevMotionControls ? ["developer" as const] : []),
 						]
 					: ["general", "storage", "shortcuts", "account", "permissions", "motion"]
@@ -136,6 +145,7 @@ export function AppSettings(props: Props) {
 				>
 					<SettingsRow
 						title={t("common.app.language", "Language")}
+						descriptionInline
 						description={t(
 							"settings.appPreferences.languageDescription",
 							"Choose the language used throughout Recordly.",
@@ -152,7 +162,7 @@ export function AppSettings(props: Props) {
 						</HeroSelect.Trigger>
 					</SettingsRow>
 					<HeroSelect.Popover className="settings-language-popover max-h-80">
-						<ListBox>
+						<SlidingListBox>
 							{SUPPORTED_LOCALES.map((candidateLocale) => (
 								<ListBox.Item
 									key={candidateLocale}
@@ -164,13 +174,13 @@ export function AppSettings(props: Props) {
 									<ListBox.ItemIndicator />
 								</ListBox.Item>
 							))}
-						</ListBox>
+						</SlidingListBox>
 					</HeroSelect.Popover>
 				</HeroSelect>
 				<ApplicationSettings />
 			</SettingsCategory>
 			<SettingsCategory category="updates">
-				{advanced && (
+				{advanced && showUpdateChannel && (
 					<section className="flex flex-col gap-4">
 						<SectionLabel>{tSettings("updates.title", "Updates")}</SectionLabel>
 						<SettingsRow
@@ -180,17 +190,30 @@ export function AppSettings(props: Props) {
 								"This is the front line of user testing - highly experimental so expect bugs",
 							)}
 						>
-							<Switch
-								checked={experimentalUpdatesEnabled}
-								disabled={savingExperimentalUpdates}
-								onCheckedChange={(enabled) =>
-									void updateExperimentalUpdatesPreference(enabled)
-								}
-								aria-label={tSettings(
-									"updates.experimental",
-									"Experimental updates",
-								)}
-							/>
+							{updateChannelLoadFailed ? (
+								<Button
+									size="sm"
+									variant="secondary"
+									onPress={() => void loadExperimentalUpdatesPreference()}
+								>
+									{tSettings(
+										"updates.loadFailed",
+										"Could not load the update channel. Try again.",
+									)}
+								</Button>
+							) : (
+								<Switch
+									checked={experimentalUpdatesEnabled === true}
+									disabled={savingExperimentalUpdates}
+									onCheckedChange={(enabled) =>
+										void updateExperimentalUpdatesPreference(enabled)
+									}
+									aria-label={tSettings(
+										"updates.experimental",
+										"Experimental updates",
+									)}
+								/>
+							)}
 						</SettingsRow>
 					</section>
 				)}
@@ -200,6 +223,7 @@ export function AppSettings(props: Props) {
 					<div className="settings-group">
 						<SettingsRow
 							title={tSettings("appPreferences.autoZoom", "Automatically add zooms")}
+							descriptionInline
 							description={tSettings(
 								"appPreferences.autoZoomDescription",
 								"Add zooms on new recordings. Turning this off won't remove existing zooms.",
@@ -216,6 +240,7 @@ export function AppSettings(props: Props) {
 						</SettingsRow>
 						<SettingsRow
 							title={tSettings("effects.connectZooms", "Connect neighboring zooms")}
+							descriptionInline
 							description={tSettings(
 								"effects.connectZoomsDescription",
 								"Smooth consecutive zoom regions into a continuous camera move.",
@@ -233,15 +258,13 @@ export function AppSettings(props: Props) {
 					</div>
 				</section>
 
-				<section className="flex flex-col gap-4">
-					<p className="text-xs leading-relaxed text-muted">
-						{tSettings(
+				<section className="settings-motion-section flex flex-col">
+					<MotionPresetCards
+						title={tSettings("effects.motionPresetsTitle", "Presets")}
+						description={tSettings(
 							"appPreferences.motionPresetScope",
 							"Applying a preset replaces zoom timing, cursor size, smoothing and click bounce. Preview each movement below.",
 						)}
-					</p>
-					<MotionPresetCards
-						title={tSettings("effects.motionPresetsTitle", "Presets")}
 						activePresetId={activeMotionPresetId}
 						onApply={applyMotionPreset}
 						tSettings={tSettings}
@@ -264,6 +287,7 @@ export function AppSettings(props: Props) {
 				<ShortcutsSettingsSection />
 			</SettingsCategory>
 			<SettingsCategory category="developer">
+				<PreviewProxyDiagnostics />
 				<DeveloperMotionSettings
 					{...pickSettingsProps(props, developerMotionSettingsKeys)}
 				/>

@@ -13,12 +13,14 @@ export type ElectronGpuDeviceLike = {
 	vendorId?: number | string;
 	vendorString?: string;
 	deviceString?: string;
+	driverVersion?: string;
 };
 
 export type ElectronGpuInfoLike = {
 	gpuDevice?: ElectronGpuDeviceLike[];
 	machineModelName?: string;
 	machineModelVersion?: string;
+	auxAttributes?: { driverVersion?: string };
 };
 
 export interface ExportHardwareInfo {
@@ -29,10 +31,12 @@ export interface ExportHardwareInfo {
 	logicalProcessors: number;
 	totalMemoryGb: number;
 	machineModel: string | null;
+	gpuInfoStatus: "available" | "unavailable" | "timed-out";
 	gpus: Array<{
 		name: string;
 		vendor: string | null;
 		active: boolean | null;
+		driverVersion?: string;
 	}>;
 	gpuFeatures: {
 		videoDecode: string | null;
@@ -44,6 +48,10 @@ export interface ExportHardwareInfo {
 
 export type NativeVideoExportSession = {
 	ffmpegProcess: ChildProcessByStdio<Writable, null, Readable>;
+	currentProcess: ReturnType<typeof spawn> | null;
+	finalization?: Promise<{ outputPath: string }>;
+	cancellation?: Promise<void>;
+	detachOwner?: () => void;
 	outputPath: string;
 	inputByteSize: number;
 	inputMode: "rawvideo" | "h264-stream";
@@ -120,6 +128,13 @@ export interface NativeStaticLayoutExportOptions {
 		aspectRatio: number;
 	}>;
 	cursorAtlasMetadataPath?: string | null;
+	metalFrames?: Float32Array;
+	metalClicks?: string;
+	metalWallpaper?: string;
+	backgroundVideoPath?: string | null;
+	metalLayers?: import("../../../../src/shared/metalFrame").MetalLayers;
+	metalShadow?: string;
+	metalShadowPadding?: number;
 	zoomTelemetry?: Array<{ timeMs: number; scale: number; x: number; y: number }>;
 	zoomTelemetryPath?: string | null;
 	timelineSegments?: NativeStaticLayoutTimelineSegment[];
@@ -134,6 +149,7 @@ export interface NativeStaticLayoutExportOptions {
 export interface NativeStaticLayoutExportProgress {
 	sessionId?: string;
 	backend?: NativeStaticLayoutBackend;
+	nvidiaCudaFailed?: boolean;
 	stage?: "preparing" | "finalizing";
 	elapsedMs?: number;
 	averageFps?: number;
@@ -289,8 +305,11 @@ export interface NativeStaticLayoutExportMetrics extends NativeVideoAudioMuxMetr
 }
 
 export interface NativeStaticLayoutExportSession {
+	ownerId?: number;
 	terminating: boolean;
 	currentProcess: ReturnType<typeof spawn> | null;
+	cleanupComplete?: Promise<void>;
+	cancelValidation?: () => void;
 }
 
 export interface NativeExportCapabilities {

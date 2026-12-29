@@ -1,6 +1,7 @@
 import { isAacAudioEncodingSupported } from "./audioEncoder";
 import {
 	getDefaultLightningRenderBackend,
+	resolveLightningBackendPreference,
 	shouldPreferNativeAutoBackend,
 	shouldPreferNativeStaticLayoutBeforeBreeze,
 } from "./backendPolicy";
@@ -12,6 +13,8 @@ import type { ModernExportHooks } from "./modernExportHooks";
 import { cleanup } from "./modernExportResources";
 import type { ModernExportSession } from "./modernExportSession";
 import { FrameRenderer as ModernFrameRenderer } from "./modernFrameRenderer";
+import { prepareEditedAudio } from "./modernNativeAudioMux";
+import { usesMetalExport } from "./modernNativeStaticEligibility";
 import { VideoMuxer } from "./muxer";
 
 import { StreamingVideoDecoder } from "./streamingDecoder";
@@ -20,6 +23,7 @@ import type { ExportResult } from "./types";
 type Hooks = Pick<
 	ModernExportHooks,
 	| "buildNativeAudioPlan"
+	| "renderEditedAudioForNativeMux"
 	| "getNativeStaticLayoutEffectiveDuration"
 	| "getRuntimePlatform"
 	| "initializeEncoder"
@@ -56,12 +60,23 @@ export async function prepareExportAttempt(
 	session.native.nativeStaticLayoutBackgroundSkipReason = null;
 	session.sourceVideoInfo = null;
 	session.metrics.totalExportStartTimeMs = getNowMs();
+	const startNativeEncoder = () => {
+		session.config.onStage?.("start-native-encoder");
+		return hooks.tryStartNativeVideoExport();
+	};
+	const initializeWebCodecs = () => {
+		session.config.onStage?.("initialize-video-encoder");
+		return hooks.initializeEncoder();
+	};
+	const runtimePlatform = hooks.getRuntimePlatform();
 	// Forced software constrains routing too, including cloud and native fallbacks.
 	const backendPreference =
 		control.nativeFailure || session.config.forceSoftwareEncoding
 			? "webcodecs"
-			: (session.config.backendPreference ?? "auto");
-	const runtimePlatform = hooks.getRuntimePlatform();
+			: resolveLightningBackendPreference(
+					runtimePlatform,
+					session.config.backendPreference ?? "auto",
+				);
 	let useNativeEncoder = false;
 	let triedNativeStaticLayoutWithProbe = false;
 	const prefersNativeStaticLayoutBeforeBreeze = shouldPreferNativeStaticLayoutBeforeBreeze(
@@ -85,11 +100,17 @@ export async function prepareExportAttempt(
 		session.config.deliveryProfile === "cloud" &&
 		!control.nativeFailure &&
 		!session.config.forceSoftwareEncoding;
+	const tryMetal =
+		runtimePlatform === "darwin" &&
+		backendPreference === "auto" &&
+		session.config.experimentalNativeExport === true &&
+		usesMetalExport(session.config);
 	const shouldTryNativeStaticLayout =
 		!session.config.forceSoftwareEncoding &&
 		!cloudCompression &&
 		!control.nativeFailure &&
-		(backendPreference === "breeze" ||
+		(tryMetal ||
+			backendPreference === "breeze" ||
 			session.config.experimentalNvidiaCudaExport === true ||
 			prefersNativeStaticLayoutBeforeBreeze);
 	let shouldDeferNativeEncoderStart = shouldTryNativeStaticLayout;
@@ -104,7 +125,7 @@ export async function prepareExportAttempt(
 		(backendPreference === "auto" && shouldPreferNativeAutoBackend(runtimePlatform))
 	) {
 		stageStartedAt = getNowMs();
-		useNativeEncoder = await hooks.tryStartNativeVideoExport();
+		useNativeEncoder = await startNativeEncoder();
 		session.metrics.nativeSessionStartTimeMs = getNowMs() - stageStartedAt;
 
 		if (!useNativeEncoder) {
@@ -113,11 +134,11 @@ export async function prepareExportAttempt(
 				session.native.lastNativeExportError,
 			);
 			stageStartedAt = getNowMs();
-			await hooks.initializeEncoder();
+			await initializeWebCodecs();
 		}
 	} else {
 		try {
-			const configuredWebCodecsPath = await hooks.initializeEncoder();
+			const configuredWebCodecsPath = await initializeWebCodecs();
 			if (
 				backendPreference === "auto" &&
 				configuredWebCodecsPath.hardwareAcceleration === "prefer-software"
@@ -126,7 +147,7 @@ export async function prepareExportAttempt(
 					"[VideoExporter] Auto backend resolved to a software WebCodecs encoder; trying Breeze native export instead.",
 				);
 				stageStartedAt = getNowMs();
-				useNativeEncoder = await hooks.tryStartNativeVideoExport();
+				useNativeEncoder = await startNativeEncoder();
 				session.metrics.nativeSessionStartTimeMs = getNowMs() - stageStartedAt;
 				if (useNativeEncoder) {
 					session.browser.disposeEncoder(session.flow, session.metrics);
@@ -145,7 +166,7 @@ export async function prepareExportAttempt(
 			session.browser.disposeEncoder(session.flow, session.metrics);
 
 			stageStartedAt = getNowMs();
-			useNativeEncoder = await hooks.tryStartNativeVideoExport();
+			useNativeEncoder = await startNativeEncoder();
 			session.metrics.nativeSessionStartTimeMs = getNowMs() - stageStartedAt;
 
 			if (!useNativeEncoder) {
@@ -174,7 +195,9 @@ export async function prepareExportAttempt(
 	console.log("[VideoExporter] Backpressure profile", {
 		profile: session.backpressureProfile.name,
 		encodeBackend: shouldDeferNativeEncoderStart || useNativeEncoder ? "ffmpeg" : "webcodecs",
-		maxEncodeQueue: session.config.maxEncodeQueue ?? session.backpressureProfile.maxEncodeQueue,
+		maxEncodeQueue:
+			session.flow.webCodecsEncodeQueueLimit ||
+			(session.config.maxEncodeQueue ?? session.backpressureProfile.maxEncodeQueue),
 		maxDecodeQueue: session.config.maxDecodeQueue ?? session.backpressureProfile.maxDecodeQueue,
 		maxPendingFrames:
 			session.config.maxPendingFrames ?? session.backpressureProfile.maxPendingFrames,
@@ -182,6 +205,7 @@ export async function prepareExportAttempt(
 	});
 
 	if (shouldTryNativeStaticLayout && !useNativeEncoder) {
+		session.config.onStage?.("probe-native-source");
 		const nativeVideoInfo = await hooks.loadNativeStaticLayoutVideoInfo();
 		if (nativeVideoInfo) {
 			session.sourceVideoInfo = nativeVideoInfo;
@@ -204,25 +228,34 @@ export async function prepareExportAttempt(
 	}
 
 	session.browser.streamingDecoder = new StreamingVideoDecoder({
+		onDiagnostic: session.config.onDiagnostic,
+		forceSoftwareDecode: session.config.forceSoftwareVideoDecode === true,
+		onSoftwareDecodeFallback: () => session.metrics.recordFallback("software-video-decode"),
 		maxDecodeQueue: session.config.maxDecodeQueue ?? session.backpressureProfile.maxDecodeQueue,
 		maxPendingFrames:
 			session.config.maxPendingFrames ?? session.backpressureProfile.maxPendingFrames,
 	});
 	stageStartedAt = getNowMs();
+	session.config.onStage?.("read-source-metadata");
 	const videoInfo = await session.browser.streamingDecoder.loadMetadata(session.config.videoUrl, {
 		useFallbackMediaSource: control.useFallbackMediaSource,
 	});
 	session.sourceVideoInfo = videoInfo;
 	session.metrics.metadataLoadTimeMs = getNowMs() - stageStartedAt;
+	session.config.onStage?.("plan-audio");
 	const nativeAudioPlan = hooks.buildNativeAudioPlan(videoInfo);
 	const shouldUsePitchPreservingFfmpegAudio =
 		nativeAudioPlan.audioMode === "edited-track" &&
 		nativeAudioPlan.strategy === "filtergraph-fast-path";
+	const needsOfflineMix =
+		nativeAudioPlan.audioMode === "edited-track" &&
+		nativeAudioPlan.strategy === "offline-render-fallback";
 	const shouldUseFfmpegAudioFallback =
 		!useNativeEncoder &&
 		nativeAudioPlan.audioMode !== "none" &&
 		// The PCM/FFmpeg path preserves AAC priming; WebCodecs AAC can shift clip cuts.
-		(requiresClipTimelineRendering(session.config.clipRegions) ||
+		(needsOfflineMix ||
+			requiresClipTimelineRendering(session.config.clipRegions) ||
 			shouldUsePitchPreservingFfmpegAudio ||
 			!(await isAacAudioEncodingSupported()));
 	const effectiveDuration = session.browser.streamingDecoder.getEffectiveDuration(
@@ -246,9 +279,23 @@ export async function prepareExportAttempt(
 		}
 	}
 
+	// Complete the mix before encoding frames. Both streaming backends mux
+	// this same WAV, so a failed input cannot waste a full video render.
+	if (needsOfflineMix) {
+		session.config.onStage?.("prepare-native-audio");
+		// Only keep the file for this streaming attempt. A previous static
+		// attempt may already have consumed its own temporary file.
+		nativeAudioPlan.renderedAudio = await prepareEditedAudio(
+			session,
+			hooks,
+			nativeAudioPlan,
+			totalFrames,
+		);
+	}
+
 	if (shouldDeferNativeEncoderStart && !useNativeEncoder) {
 		stageStartedAt = getNowMs();
-		useNativeEncoder = await hooks.tryStartNativeVideoExport();
+		useNativeEncoder = await startNativeEncoder();
 		session.metrics.nativeSessionStartTimeMs = getNowMs() - stageStartedAt;
 		if (useNativeEncoder) {
 			session.flow.maxNativeWriteInFlight = Math.max(
@@ -275,16 +322,19 @@ export async function prepareExportAttempt(
 				encodingMode: session.config.encodingMode,
 			});
 			session.flow.maxNativeWriteInFlight = 1;
-			await hooks.initializeEncoder();
+			await initializeWebCodecs();
 		}
 	}
 
 	stageStartedAt = getNowMs();
+	session.config.onStage?.("initialize-renderer");
 	control.inRendererStage = true;
 	session.browser.renderer = new ModernFrameRenderer({
+		onDiagnostic: session.config.onDiagnostic,
 		timelineEffects: session.config.clipRegions !== undefined,
 		width: session.config.width,
 		height: session.config.height,
+		forceWebgl: control.retryWithWebgl,
 		preferredRenderBackend: control.retryWithWebgl
 			? "webgl"
 			: (session.config.preferredRenderBackend ?? getDefaultLightningRenderBackend()),
@@ -311,6 +361,7 @@ export async function prepareExportAttempt(
 		webcamUrl: session.config.webcamUrl,
 		videoWidth: videoInfo.width,
 		videoHeight: videoInfo.height,
+		clipRegions: session.config.clipRegions,
 		annotationRegions: session.config.annotationRegions,
 		autoCaptions: session.config.autoCaptions,
 		autoCaptionSettings: session.config.autoCaptionSettings,
@@ -331,12 +382,14 @@ export async function prepareExportAttempt(
 		cursorMotionBlur: session.config.cursorMotionBlur,
 		cursorClickEffect: session.config.cursorClickEffect,
 		cursorClickEffectColor: session.config.cursorClickEffectColor,
+		cursorPerButtonClickEffects: session.config.cursorPerButtonClickEffects,
 		cursorClickEffectScale: session.config.cursorClickEffectScale,
 		cursorClickEffectOpacity: session.config.cursorClickEffectOpacity,
 		cursorClickEffectDurationMs: session.config.cursorClickEffectDurationMs,
 		cursorClickBounce: session.config.cursorClickBounce,
 		cursorClickBounceDuration: session.config.cursorClickBounceDuration,
 		cursorSway: session.config.cursorSway,
+		cursorZoomScaling: session.config.cursorZoomScaling,
 		cursorIdleHide: session.config.cursorIdleHide,
 		zoomSmoothness: session.config.zoomSmoothness,
 		zoomClassicMode: session.config.zoomClassicMode,
@@ -353,6 +406,7 @@ export async function prepareExportAttempt(
 			session.config,
 			hasAudio && !shouldUseFfmpegAudioFallback,
 		);
+		session.config.onStage?.("initialize-mp4-container");
 		await session.browser.muxer.initialize();
 	}
 

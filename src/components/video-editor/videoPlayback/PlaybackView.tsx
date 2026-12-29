@@ -1,3 +1,6 @@
+import { useMemo } from "react";
+import { recordAppDiagnostic } from "@/lib/feedback/diagnostics";
+import { createPreviewLoad, recordPreviewFailure } from "@/lib/feedback/previewDiagnostics";
 import { formatAspectRatioForCSS } from "@/utils/aspectRatioUtils";
 import { GLASS_RIM_COLOR } from "../glassRim";
 import { PlaybackAnnotations } from "./PlaybackAnnotations";
@@ -9,7 +12,19 @@ import type { usePlaybackState } from "./usePlaybackState";
 import type { usePlaybackWallpaper } from "./usePlaybackWallpaper";
 import type { usePlaybackWebcamLayout } from "./usePlaybackWebcamLayout";
 import type { usePlaybackWebcamSync } from "./usePlaybackWebcamSync";
-import { isWebcamVisibleAtSourceTime } from "./webcamSync";
+import { isWebcamVisibleAtTime } from "./webcamSync";
+
+const wallpaperMirrorOffsets = [
+	[-1, -1],
+	[0, -1],
+	[1, -1],
+	[-1, 0],
+	[1, 0],
+	[-1, 1],
+	[0, 1],
+	[1, 1],
+] as const;
+
 export type PlaybackViewInput = Pick<
 	ReturnType<typeof usePlaybackState> &
 		PlaybackProps &
@@ -25,11 +40,12 @@ export type PlaybackViewInput = Pick<
 	| "resolvedWallpaper"
 	| "bgVideoRef"
 	| "sceneEffects"
-	| "backgroundBlurOverscan"
 	| "backgroundStyle"
 	| "containerRef"
 	| "isGap"
 	| "pixiReady"
+	| "basicPreview"
+	| "basicCanvasRef"
 	| "videoReady"
 	| "overlayRef"
 	| "handleOverlayPointerDown"
@@ -40,8 +56,10 @@ export type PlaybackViewInput = Pick<
 	| "webcamBlurCanvasRef"
 	| "webcam"
 	| "webcamVideoPath"
+	| "onWebcamSourceError"
 	| "webcamBubbleRef"
 	| "currentTime"
+	| "timelineTime"
 	| "webcamBubbleInnerRef"
 	| "webcamVideoDimensions"
 	| "webcamMediaSynchronized"
@@ -72,6 +90,7 @@ export type PlaybackViewInput = Pick<
 	| "selectedAnnotationId"
 	| "annotationRecordingRect"
 	| "onAnnotationPositionChange"
+	| "onAnnotationBoundsChange"
 	| "onAnnotationSizeChange"
 	| "onAnnotationContentChange"
 	| "onAnnotationDelete"
@@ -90,7 +109,6 @@ export function PlaybackView(input: PlaybackViewInput) {
 		resolvedWallpaper,
 		bgVideoRef,
 		sceneEffects,
-		backgroundBlurOverscan,
 		backgroundStyle,
 		containerRef,
 		isGap,
@@ -105,8 +123,10 @@ export function PlaybackView(input: PlaybackViewInput) {
 		webcamBlurCanvasRef,
 		webcam,
 		webcamVideoPath,
+		onWebcamSourceError,
 		webcamBubbleRef,
 		currentTime,
+		timelineTime,
 		webcamBubbleInnerRef,
 		webcamVideoDimensions,
 		webcamMediaSynchronized,
@@ -122,6 +142,7 @@ export function PlaybackView(input: PlaybackViewInput) {
 		selectedAnnotationId,
 		annotationRecordingRect,
 		onAnnotationPositionChange,
+		onAnnotationBoundsChange,
 		onAnnotationSizeChange,
 		onAnnotationContentChange,
 		onAnnotationDelete,
@@ -131,6 +152,9 @@ export function PlaybackView(input: PlaybackViewInput) {
 		onDurationChange,
 		onError,
 	} = input;
+	const previewLoad = useMemo(() => createPreviewLoad(videoPath), [videoPath]);
+	const blur =
+		sceneEffects.backgroundBlurPx > 0 ? `blur(${sceneEffects.backgroundBlurPx}px)` : undefined;
 
 	return (
 		<div
@@ -146,45 +170,56 @@ export function PlaybackView(input: PlaybackViewInput) {
 				clipPath: "none",
 			}}
 		>
-			{/* Background layer */}
 			{resolvedWallpaperKind === "video" && resolvedWallpaper ? (
-				<video
-					data-preview-background
-					data-background-kind="video"
-					data-background-source={resolvedWallpaper}
-					crossOrigin="anonymous"
-					key={resolvedWallpaper}
-					ref={bgVideoRef}
-					className="absolute object-cover"
-					src={resolvedWallpaper}
-					muted
-					loop
-					playsInline
-					style={{
-						filter:
-							sceneEffects.backgroundBlurPx > 0
-								? `blur(${sceneEffects.backgroundBlurPx}px)`
-								: "none",
-						inset: -backgroundBlurOverscan,
-						width: `calc(100% + ${backgroundBlurOverscan * 2}px)`,
-						height: `calc(100% + ${backgroundBlurOverscan * 2}px)`,
-					}}
-				/>
-			) : (
+				// An isolated backdrop filter mirrors the frame edges around a single video decoder.
 				<div
-					data-preview-background
-					data-background-kind={resolvedWallpaper ? resolvedWallpaperKind : "loading"}
-					data-background-source={resolvedWallpaper ?? ""}
-					className="absolute inset-0 bg-cover bg-center"
-					style={{
-						...backgroundStyle,
-						filter:
-							sceneEffects.backgroundBlurPx > 0
-								? `blur(${sceneEffects.backgroundBlurPx}px)`
-								: "none",
-						inset: -backgroundBlurOverscan,
-					}}
-				/>
+					className="absolute inset-0"
+					style={blur ? { willChange: "opacity" } : undefined}
+				>
+					<video
+						data-preview-background
+						data-background-kind="video"
+						data-background-source={resolvedWallpaper}
+						crossOrigin="anonymous"
+						key={resolvedWallpaper}
+						ref={bgVideoRef}
+						className="absolute inset-0 h-full w-full object-cover"
+						src={resolvedWallpaper}
+						muted
+						loop
+						playsInline
+					/>
+					{blur && (
+						<div
+							aria-hidden="true"
+							className="pointer-events-none absolute inset-0"
+							style={{ backdropFilter: blur }}
+						/>
+					)}
+				</div>
+			) : (
+				<div className="absolute inset-0" style={{ filter: blur }}>
+					<div
+						data-preview-background
+						data-background-kind={resolvedWallpaper ? resolvedWallpaperKind : "loading"}
+						data-background-source={resolvedWallpaper ?? ""}
+						className="absolute inset-0 bg-cover bg-center"
+						style={backgroundStyle}
+					/>
+					{blur &&
+						resolvedWallpaper &&
+						wallpaperMirrorOffsets.map(([x, y]) => (
+							<div
+								key={`${x},${y}`}
+								aria-hidden="true"
+								className="pointer-events-none absolute inset-0 bg-cover bg-center"
+								style={{
+									...backgroundStyle,
+									transform: `translate(${x * 100}%, ${y * 100}%) scale(${x ? -1 : 1}, ${y ? -1 : 1})`,
+								}}
+							/>
+						))}
+				</div>
 			)}
 			<div
 				ref={containerRef}
@@ -193,7 +228,16 @@ export function PlaybackView(input: PlaybackViewInput) {
 					filter: sceneEffects.shadowFilter,
 					visibility: isGap ? "hidden" : "visible",
 				}}
-			/>
+			>
+				{input.basicPreview && (
+					<canvas ref={input.basicCanvasRef} className="h-full w-full object-contain" />
+				)}
+			</div>
+			{input.basicPreview && (
+				<span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/75 px-2 py-1 text-xs text-white">
+					{te("basicPreview", "Basic preview · Effects and overlays unavailable")}
+				</span>
+			)}
 			{/* Only render overlay after PIXI and video are fully initialized */}
 			{pixiReady && videoReady && (
 				<div
@@ -235,7 +279,11 @@ export function PlaybackView(input: PlaybackViewInput) {
 									display:
 										webcam.enabled &&
 										!isGap &&
-										isWebcamVisibleAtSourceTime(webcam, currentTime)
+										isWebcamVisibleAtTime(
+											webcam,
+											currentTime * 1000,
+											timelineTime * 1000,
+										)
 											? "block"
 											: "none",
 									pointerEvents: "none",
@@ -263,6 +311,7 @@ export function PlaybackView(input: PlaybackViewInput) {
 												crossOrigin="anonymous"
 												ref={webcamVideoRef}
 												src={webcamVideoPath}
+												onError={onWebcamSourceError}
 												className="pointer-events-none absolute inset-0 block h-full w-full object-fill"
 												muted
 												loop={webcam?.loop}
@@ -321,6 +370,7 @@ export function PlaybackView(input: PlaybackViewInput) {
 									onSelectAnnotation={onSelectAnnotation}
 									selectedAnnotationId={selectedAnnotationId}
 									onAnnotationPositionChange={onAnnotationPositionChange}
+									onAnnotationBoundsChange={onAnnotationBoundsChange}
 									onAnnotationSizeChange={onAnnotationSizeChange}
 									onAnnotationContentChange={onAnnotationContentChange}
 									onAnnotationDelete={onAnnotationDelete}
@@ -335,30 +385,47 @@ export function PlaybackView(input: PlaybackViewInput) {
 			<video
 				crossOrigin="anonymous"
 				ref={attachVideo}
-				src={videoPath}
+				src={previewLoad.url}
 				className="pointer-events-none absolute left-0 top-0 h-px w-px opacity-0"
 				style={{ visibility: isGap ? "hidden" : "visible" }}
 				preload="auto"
 				playsInline
 				aria-hidden="true"
-				onLoadedMetadata={handleLoadedMetadata}
+				onLoadedMetadata={(event) => {
+					previewLoad.loadedMetadata = true;
+					handleLoadedMetadata(event);
+				}}
+				onLoadedData={() => {
+					previewLoad.loadedData = true;
+				}}
 				onDurationChange={(e) => {
 					onDurationChange(e.currentTarget.duration);
 				}}
 				onError={(e) => {
-					const mediaError = e.currentTarget.error;
-					const code = mediaError?.code;
-					const msg = mediaError?.message;
-					const detail =
+					const video = e.currentTarget;
+					const { code, pipeline, transport } = recordPreviewFailure(previewLoad, video);
+					const kind =
 						code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
-							? "format not supported"
+							? "format"
 							: code === MediaError.MEDIA_ERR_NETWORK
-								? "network error"
+								? "network"
 								: code === MediaError.MEDIA_ERR_DECODE
-									? "decode error"
-									: msg || `code ${code ?? "unknown"}`;
-					console.error("[VideoPlayback] Video load error:", detail, "src:", videoPath);
-					onError(te("videoLoadFailed", "Failed to load video"));
+									? "decode"
+									: "unknown";
+					const detail = {
+						format: "format not supported",
+						network: "network error",
+						decode: "decode error",
+						unknown: "unknown error",
+					}[kind];
+					recordAppDiagnostic(
+						`[VideoPlayback] Video load error: ${detail} code=${code ?? "unknown"} readyState=${video.readyState} networkState=${video.networkState} transport=${transport} pipeline=${pipeline} loadId=${previewLoad.loadId}`,
+					);
+					onError(te("videoLoadFailed", "Failed to load video"), {
+						videoPath,
+						kind,
+						diagnosticId: previewLoad.loadId,
+					});
 				}}
 			/>
 		</div>

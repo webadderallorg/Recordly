@@ -1,7 +1,8 @@
 // Local fixture APIs only; exercises the actual cloud viewer, without cloud writes.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit, expect as baseExpect } from "@playwright/test";
+import { expect as baseExpect, chromium, webkit } from "@playwright/test";
+
 const expect = baseExpect.configure({ timeout: 10_000 });
 const root = fileURLToPath(new URL("../", import.meta.url));
 const port = Number(process.env.MOBILE_PLAYER_TEST_PORT || 5197);
@@ -69,6 +70,10 @@ try {
 				json: path.endsWith("/data")
 					? {
 							video,
+							creator: {
+								name: "Test Creator",
+								avatar_url: "https://images.example.test/avatar.svg",
+							},
 							segments: [
 								{
 									start_time: 0,
@@ -85,6 +90,12 @@ try {
 						: { reactions: [] },
 			});
 		});
+		await page.route("https://images.example.test/avatar.svg", (route) =>
+			route.fulfill({
+				contentType: "image/svg+xml",
+				body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="16" fill="blue"/></svg>',
+			}),
+		);
 		await page.route("**/v/**", (route) =>
 			route.fulfill({
 				path: fileURLToPath(
@@ -101,8 +112,11 @@ try {
 			}),
 		);
 		await page.goto(`${base}/share`);
-		const player = page.getByRole("region", { name: "Video player" });
-		await expect(player).toBeVisible();
+		const player = page.locator(".video-shell");
+		await expect(page.getByRole("region", { name: "Video player" })).toBeVisible();
+		const identity = page.locator(".viewer-identity");
+		await expect(identity.getByText("Test Creator", { exact: true })).toBeVisible();
+		await expect(identity.locator('img[referrerpolicy="no-referrer"]')).toBeVisible();
 		await expect(page.locator(".recording-meta")).not.toContainText("Invalid Date");
 		await page.addStyleTag({ content: "astro-dev-toolbar {display:none!important}" });
 		for (const size of [
@@ -113,7 +127,13 @@ try {
 		]) {
 			await page.setViewportSize(size);
 			const controls = page.getByRole("group", { name: "Playback controls" });
-			for (const name of ["Play", "Mute", "Captions", "Playback speed: 1×", "Fullscreen"]) {
+			for (const name of [
+				/^play$/i,
+				/^mute$/i,
+				"Captions",
+				"Playback speed: 1×",
+				"Fullscreen",
+			]) {
 				const box = await controls.getByRole("button", { name, exact: true }).boundingBox();
 				const frame = await player.boundingBox();
 				const minimum = size.width <= 760 || size.height <= 500 ? 44 : 32;
@@ -133,7 +153,19 @@ try {
 				fullPage: true,
 			});
 		}
+		const panel = page.getByRole("complementary", { name: "Recording feedback" });
+		const initialWidth = (await player.boundingBox()).width;
+		await page.getByRole("button", { name: "Hide recording panel" }).tap();
+		await expect(panel).toBeHidden();
+		expect((await player.boundingBox()).width).toBeGreaterThan(initialWidth);
+		await page.getByRole("button", { name: "Show recording panel" }).tap();
+		await expect(panel).toBeVisible();
 		await page.setViewportSize({ width: 390, height: 844 });
+		await page.getByRole("button", { name: "Details", exact: true }).tap();
+		await expect(page.getByRole("tab", { name: "Overview", selected: true })).toBeVisible();
+		await page.getByRole("tab", { name: "Transcript" }).tap();
+		await page.getByRole("button", { name: "Readable mobile captions" }).tap();
+		await expect(player).toBeVisible();
 		await page.getByRole("button", { name: "Comments", exact: true }).tap();
 		await expect(
 			page.getByText("The creator has turned off new comments and reactions."),
@@ -165,7 +197,33 @@ try {
 			await page.touchscreen.tap(stage.x + stage.width / 2, stage.y + stage.height / 3);
 			await expect(player).toHaveAttribute("data-controls-visible", "true");
 			expect(await page.locator("video").evaluate((v) => v.paused)).toBe(false);
-			await page.getByRole("button", { name: "Pause", exact: true }).tap();
+			// A tap over an invisible Media Chrome control should only reveal the toolbar.
+			const mute = player.getByRole("button", { name: /^mute$/i });
+			const muteBox = await mute.boundingBox();
+			await expect(player).toHaveAttribute("data-controls-visible", "false");
+			await expect(player.locator(".video-toolbar")).toHaveCSS("opacity", "0");
+			await page.touchscreen.tap(
+				muteBox.x + muteBox.width / 2,
+				muteBox.y + muteBox.height / 2,
+			);
+			await expect(player).toHaveAttribute("data-controls-visible", "true");
+			await expect(page.locator("video")).toHaveJSProperty("muted", false);
+			await expect(page.locator("video")).toHaveJSProperty("paused", false);
+			await mute.tap();
+			await expect(page.locator("video")).toHaveJSProperty("muted", true);
+			// Tab into the shadow-root slider and let the idle timer expire during playback.
+			await player.locator("media-mute-button").focus();
+			await page.keyboard.press("Tab");
+			const timeline = player.locator("media-time-range");
+			await expect(timeline.locator("input")).toBeFocused();
+			await expect(player).toHaveAttribute("data-controls-visible", "false");
+			const toolbar = player.locator(".video-toolbar");
+			await toolbar.evaluate((element) =>
+				Promise.all(element.getAnimations().map((a) => a.finished)),
+			);
+			await expect(toolbar).toHaveCSS("opacity", "1");
+			await expect(timeline).not.toHaveCSS("box-shadow", "none");
+			await page.getByRole("button", { name: /^pause$/i }).tap();
 		}
 		// Simulate the iPhone capability surface; WebKit desktop alone cannot validate iOS native UI.
 		await page.evaluate(() => {

@@ -1,7 +1,10 @@
 import { Dropdown, Input } from "@heroui/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useHover } from "react-aria";
 import { Button } from "@/components/ui/button";
+import { SlidingDropdownMenu } from "@/components/ui/dropdown-menu";
 import { DotsThree } from "@/components/ui/icons";
+import { isContextMenuKey, useContextDropdown } from "@/components/ui/use-context-dropdown";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { FolderColors } from "./FolderColors";
 import { isProjectDrag, PROJECT_DRAG_TYPE } from "./projectDrag";
@@ -29,7 +32,10 @@ export function FolderRow({
 	const { t: uiText } = useUiLocale();
 	const [editing, setEditing] = useState(false);
 	const [dragOver, setDragOver] = useState(false);
+	const { hoverProps, isHovered } = useHover({ isDisabled: dragOver || editing });
 	const [draft, setDraft] = useState(folder.name);
+	const folderButtonRef = useRef<HTMLButtonElement>(null);
+	const contextMenu = useContextDropdown();
 	const finish = () => {
 		if (draft.trim()) onChange({ ...folder, name: draft.trim() });
 		setEditing(false);
@@ -40,8 +46,21 @@ export function FolderRow({
 	};
 	return (
 		<div
+			{...hoverProps}
 			data-project-drop-target={folder.id}
+			data-hovered={(isHovered && !dragOver && !editing) || undefined}
 			data-drag-over={dragOver || undefined}
+			onContextMenu={(event) => {
+				const button = folderButtonRef.current;
+				if (
+					button &&
+					!dragOver &&
+					!event.defaultPrevented &&
+					event.currentTarget.contains(event.target as Node)
+				) {
+					contextMenu.openAt(event, button);
+				}
+			}}
 			onDragOver={(event) => {
 				if (!isProjectDrag(event.dataTransfer)) return;
 				event.preventDefault();
@@ -59,8 +78,10 @@ export function FolderRow({
 				event.stopPropagation();
 				onDropProject(event.dataTransfer.getData(PROJECT_DRAG_TYPE));
 			}}
-			className={`folder-row group flex h-10 items-center gap-1 rounded-lg px-1 ${dragOver ? "bg-accent/15 ring-2 ring-accent" : active ? "bg-default/70" : "hover:bg-default/40"}`}
+			data-selected={active || undefined}
+			className={`folder-row group flex h-10 items-center gap-1 rounded-lg px-1 ${dragOver ? "bg-accent/15 ring-2 ring-accent" : active ? "bg-default/70" : ""}`}
 		>
+			{contextMenu.anchor}
 			<FolderColors
 				value={folder.color}
 				name={folder.name}
@@ -95,16 +116,22 @@ export function FolderRow({
 				</form>
 			) : (
 				<Button
+					ref={folderButtonRef}
 					variant="ghost"
 					aria-current={active ? "page" : undefined}
 					onClick={onSelect}
 					onDoubleClick={edit}
+					onKeyDown={(event) => {
+						if (isContextMenuKey(event) && !event.defaultPrevented) {
+							contextMenu.openAt(event, event.currentTarget);
+						}
+					}}
 					className="h-full min-w-0 flex-1 justify-start rounded-none px-0 text-[13px]"
 				>
 					<span className="truncate">{folder.name}</span>
 				</Button>
 			)}
-			<Dropdown>
+			<Dropdown {...contextMenu.dropdownProps}>
 				<Button
 					variant="ghost"
 					size="icon"
@@ -113,15 +140,23 @@ export function FolderRow({
 				>
 					<DotsThree className="size-4" />
 				</Button>
-				<Dropdown.Popover>
-					<Dropdown.Menu aria-label={uiText("ui.folderOptions")}>
+				<Dropdown.Popover {...contextMenu.popoverProps}>
+					<SlidingDropdownMenu
+						aria-label={uiText("ui.folderOptions")}
+						autoFocus={contextMenu.popoverProps.triggerRef ? "first" : undefined}
+					>
 						<Dropdown.Item id="rename" onAction={edit}>
 							{uiText("ui.rename")}
 						</Dropdown.Item>
-						<Dropdown.Item id="remove" onAction={onRemove}>
+						<Dropdown.Item
+							id="remove"
+							variant="danger"
+							className="text-danger"
+							onAction={onRemove}
+						>
 							{uiText("ui.removeFolder")}
 						</Dropdown.Item>
-					</Dropdown.Menu>
+					</SlidingDropdownMenu>
 				</Dropdown.Popover>
 			</Dropdown>
 		</div>

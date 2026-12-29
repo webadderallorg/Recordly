@@ -4,13 +4,20 @@ import {
 	DEFAULT_EDITOR_PREFERENCES,
 	EDITOR_PREFERENCES_STORAGE_KEY,
 	EDITOR_PRESETS_STORAGE_KEY,
+	getDefaultEditorPresetSnapshot,
+	getPaddingPreference,
 	loadEditorPreferences,
 	loadEditorPresets,
 	normalizeEditorPreferences,
 	saveEditorPreferences,
 	saveEditorPresets,
 } from "./editorPreferences";
-import { DEFAULT_AUTO_CAPTION_SETTINGS, DEFAULT_CROP_REGION } from "./types";
+import {
+	DEFAULT_AUTO_CAPTION_SETTINGS,
+	DEFAULT_CROP_REGION,
+	DEFAULT_PADDING,
+	DEFAULT_WINDOW_PADDING,
+} from "./types";
 
 describe("border radius preferences", () => {
 	it("migrates legacy pixels once and marks the stored unit", () => {
@@ -28,7 +35,7 @@ describe("border radius preferences", () => {
 			vi.stubGlobal("navigator", { platform: "Win32" });
 			expect(normalizeEditorPreferences({ borderRadius: 0 }).borderRadius).toBe(0);
 			vi.stubGlobal("navigator", { platform: "MacIntel" });
-			expect(normalizeEditorPreferences({ borderRadius: 0 }).borderRadius).toBe(8);
+			expect(normalizeEditorPreferences({ borderRadius: 0 }).borderRadius).toBe(4);
 		} finally {
 			vi.unstubAllGlobals();
 		}
@@ -81,6 +88,90 @@ describe("editorPreferences", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		Reflect.deleteProperty(globalThis, "electronAPI");
+	});
+
+	it("retains the saved 1.4 scene appearance and resource library while upgrading export defaults", () => {
+		const legacyKey = "recordly.editor.preferences";
+		const legacy = {
+			wallpaper: "/wallpapers/tahoe-light.jpg",
+			shadowIntensity: 0.67,
+			backgroundBlur: 3.5,
+			borderRadius: 12,
+			borderRadiusUnit: "percent",
+			exportQuality: "source",
+			padding: 30,
+			webcam: { enabled: true, size: 75, roundness: 100 },
+			customWallpapers: ["/fixtures/background.jpg"],
+			whisperModelPath: "/fixtures/whisper.bin",
+		};
+		const settings = stubElectronSettings({ [legacyKey]: legacy });
+
+		const migrated = {
+			wallpaper: legacy.wallpaper,
+			shadowIntensity: legacy.shadowIntensity,
+			backgroundBlur: legacy.backgroundBlur,
+			borderRadius: legacy.borderRadius,
+			borderRadiusUnit: "percent",
+			screenPadding: DEFAULT_PADDING,
+			windowPadding: DEFAULT_WINDOW_PADDING,
+			webcam: DEFAULT_EDITOR_PREFERENCES.webcam,
+			customWallpapers: legacy.customWallpapers,
+			whisperModelPath: legacy.whisperModelPath,
+		};
+		expect(loadEditorPreferences()).toMatchObject({
+			...migrated,
+			exportQuality: "medium",
+			advancedExportSettings: false,
+		});
+
+		saveEditorPreferences({ shadowIntensity: 0.8, backgroundBlur: 0 });
+		const saved = { ...migrated, shadowIntensity: 0.8, backgroundBlur: 0 };
+		expect(settings.get(EDITOR_PREFERENCES_STORAGE_KEY)).toMatchObject(saved);
+		expect(loadEditorPreferences()).toMatchObject(saved);
+		expect(settings.get(legacyKey)).toEqual(legacy);
+	});
+
+	it("applies the same upgrade rule to browser-stored v1.4 preferences", () => {
+		vi.stubGlobal(
+			"localStorage",
+			createStorageMock({
+				"recordly.editor.preferences": JSON.stringify({
+					shadowIntensity: 0.67,
+					customWallpapers: ["/fixtures/background.jpg"],
+				}),
+			}),
+		);
+		expect(loadEditorPreferences()).toMatchObject({
+			shadowIntensity: 0.67,
+			customWallpapers: ["/fixtures/background.jpg"],
+		});
+	});
+
+	it("uses valid browser preferences when the native v2 record is invalid", () => {
+		stubElectronSettings({ [EDITOR_PREFERENCES_STORAGE_KEY]: false });
+		vi.stubGlobal(
+			"localStorage",
+			createStorageMock({
+				[EDITOR_PREFERENCES_STORAGE_KEY]: JSON.stringify({ shadowIntensity: 0.8 }),
+			}),
+		);
+		expect(loadEditorPreferences().shadowIntensity).toBe(0.8);
+	});
+
+	it("recovers legacy resources when neither store has a valid v2 record", () => {
+		const legacy = { customWallpapers: ["/fixtures/background.jpg"] };
+		const settings = stubElectronSettings({
+			"recordly.editor.preferences": legacy,
+			[EDITOR_PREFERENCES_STORAGE_KEY]: [],
+		});
+		vi.stubGlobal(
+			"localStorage",
+			createStorageMock({ [EDITOR_PREFERENCES_STORAGE_KEY]: "false" }),
+		);
+		expect(loadEditorPreferences().customWallpapers).toEqual(legacy.customWallpapers);
+
+		settings.set(EDITOR_PREFERENCES_STORAGE_KEY, { customWallpapers: [] });
+		expect(loadEditorPreferences().customWallpapers).toEqual([]);
 	});
 
 	it("defaults automatic zooms on and preserves the saved opt-out", () => {
@@ -189,6 +280,43 @@ describe("editorPreferences", () => {
 		expect(DEFAULT_EDITOR_PREFERENCES.cursorStyle).toBe("tahoe");
 		expect(DEFAULT_EDITOR_PREFERENCES.cursorSize).toBe(2.5);
 		expect(DEFAULT_EDITOR_PREFERENCES.cursorSway).toBe(0.4);
+	});
+
+	it("defaults the cursor to grow with zoom and keeps saved zoom scaling", () => {
+		expect(normalizeEditorPreferences({}).cursorZoomScaling).toBe(1);
+		expect(normalizeEditorPreferences({ cursorZoomScaling: 0 }).cursorZoomScaling).toBe(0);
+		expect(normalizeEditorPreferences({ cursorZoomScaling: 0.35 }).cursorZoomScaling).toBe(
+			0.35,
+		);
+		expect(normalizeEditorPreferences({ cursorZoomScaling: 4 }).cursorZoomScaling).toBe(1);
+		expect(normalizeEditorPreferences({ cursorZoomScaling: "big" }).cursorZoomScaling).toBe(1);
+
+		vi.stubGlobal("localStorage", createStorageMock());
+		stubElectronSettings();
+		saveEditorPreferences({ cursorZoomScaling: 0.6 });
+		saveEditorPreferences({ cursorSize: 4 });
+		expect(loadEditorPreferences().cursorZoomScaling).toBe(0.6);
+	});
+
+	it("carries the cursor zoom scaling through editor presets", () => {
+		vi.stubGlobal("localStorage", createStorageMock());
+		expect(getDefaultEditorPresetSnapshot("screen", "fixture").cursorZoomScaling).toBe(1);
+
+		saveEditorPresets([
+			{
+				id: "preset-zoom",
+				name: "Zoomed cursor",
+				createdAt: "2026-05-01T00:00:00.000Z",
+				updatedAt: "2026-05-01T00:00:00.000Z",
+				snapshot: {
+					...DEFAULT_EDITOR_PREFERENCES,
+					cursorZoomScaling: 0.75,
+					cropRegion: DEFAULT_CROP_REGION,
+					autoCaptionSettings: DEFAULT_AUTO_CAPTION_SETTINGS,
+				},
+			},
+		]);
+		expect(loadEditorPresets()[0]?.snapshot.cursorZoomScaling).toBe(0.75);
 	});
 
 	it("defaults MP4 exports to the Lightning pipeline", () => {
@@ -361,6 +489,7 @@ describe("editorPreferences", () => {
 			connectedZoomEasing: DEFAULT_EDITOR_PREFERENCES.connectedZoomEasing,
 			showCursor: false,
 			loopCursor: true,
+			alwaysUsePointerCursor: true,
 			cursorStyle: "figma",
 			cursorSize: 3,
 			cursorSmoothing: 1.25,
@@ -369,7 +498,8 @@ describe("editorPreferences", () => {
 			cursorClickBounceDuration: 350,
 			cursorSway: 1.5,
 			borderRadius: 18,
-			padding: { top: 30, right: 30, bottom: 30, left: 30, linked: true },
+			screenPadding: { top: 30, right: 30, bottom: 30, left: 30, linked: true },
+			windowPadding: { top: 40, right: 10, bottom: 10, left: 10, linked: false },
 			aspectRatio: "4:5",
 			exportEncodingMode: "quality",
 			exportBackendPreference: DEFAULT_EDITOR_PREFERENCES.exportBackendPreference,
@@ -394,6 +524,7 @@ describe("editorPreferences", () => {
 			zoomInOverlapMs: 200,
 			showCursor: false,
 			loopCursor: true,
+			alwaysUsePointerCursor: true,
 			cursorStyle: "figma",
 			cursorSize: DEFAULT_EDITOR_PREFERENCES.cursorSize,
 			cursorSmoothing: DEFAULT_EDITOR_PREFERENCES.cursorSmoothing,
@@ -402,7 +533,8 @@ describe("editorPreferences", () => {
 			cursorClickBounceDuration: DEFAULT_EDITOR_PREFERENCES.cursorClickBounceDuration,
 			cursorSway: 1.5,
 			borderRadius: 18,
-			padding: { top: 30, right: 30, bottom: 30, left: 30, linked: true },
+			screenPadding: { top: 30, right: 30, bottom: 30, left: 30, linked: true },
+			windowPadding: { top: 40, right: 10, bottom: 10, left: 10, linked: false },
 			aspectRatio: "4:5",
 			exportEncodingMode: "quality",
 			exportFormat: "gif",
@@ -413,6 +545,66 @@ describe("editorPreferences", () => {
 			customAspectHeight: "5",
 			customWallpapers: ["data:image/jpeg;base64,abc"],
 		});
+	});
+
+	it("defaults Windows window recordings to 4% and retains explicit radius preferences", () => {
+		vi.stubGlobal("navigator", { platform: "Win32" });
+		stubElectronSettings({
+			[EDITOR_PREFERENCES_STORAGE_KEY]: { borderRadius: 1, borderRadiusUnit: "percent" },
+		});
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 1, windowBorderRadius: 4 });
+		expect(getDefaultEditorPresetSnapshot("window", "fixture").borderRadius).toBe(4);
+		expect(getDefaultEditorPresetSnapshot("screen", "fixture").borderRadius).toBe(1);
+
+		saveEditorPreferences({ borderRadius: 9 });
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 9, windowBorderRadius: 4 });
+		saveEditorPreferences({ windowBorderRadius: 1 });
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 9, windowBorderRadius: 1 });
+	});
+
+	it("inherits a customized shared Windows radius until a window-specific radius is saved", () => {
+		vi.stubGlobal("navigator", { platform: "Win32" });
+		stubElectronSettings({
+			[EDITOR_PREFERENCES_STORAGE_KEY]: { borderRadius: 9, borderRadiusUnit: "percent" },
+		});
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 9, windowBorderRadius: 9 });
+		saveEditorPreferences({ windowBorderRadius: 0 });
+		expect(loadEditorPreferences()).toMatchObject({ borderRadius: 9, windowBorderRadius: 0 });
+	});
+
+	it("starts with zero screen padding and 25% window padding without saved preferences", () => {
+		const prefs = loadEditorPreferences();
+		expect(getPaddingPreference(prefs, "screen")).toEqual(DEFAULT_PADDING);
+		expect(getPaddingPreference(prefs, null)).toEqual(DEFAULT_PADDING);
+		expect(getPaddingPreference(prefs, "window")).toEqual(DEFAULT_WINDOW_PADDING);
+		expect(DEFAULT_PADDING.top).toBe(0);
+		expect(DEFAULT_WINDOW_PADDING.top).toBe(25);
+	});
+
+	it("starts both capture kinds at their own defaults when only legacy shared padding exists", () => {
+		const padding = { top: 30, bottom: 5, left: 15, right: 20, linked: false };
+		const settings = stubElectronSettings({
+			[EDITOR_PREFERENCES_STORAGE_KEY]: { padding },
+		});
+
+		const prefs = loadEditorPreferences();
+		expect(getPaddingPreference(prefs, "screen")).toEqual(DEFAULT_PADDING);
+		expect(getPaddingPreference(prefs, "window")).toEqual(DEFAULT_WINDOW_PADDING);
+
+		saveEditorPreferences({ screenPadding: padding });
+		expect(settings.get(EDITOR_PREFERENCES_STORAGE_KEY)).not.toHaveProperty("padding");
+		expect(loadEditorPreferences()).toMatchObject({
+			screenPadding: padding,
+			windowPadding: DEFAULT_WINDOW_PADDING,
+		});
+	});
+
+	it("prefers an explicitly saved window setting over the legacy shared setting", () => {
+		stubElectronSettings({
+			[EDITOR_PREFERENCES_STORAGE_KEY]: { padding: 40, windowPadding: DEFAULT_PADDING },
+		});
+
+		expect(getPaddingPreference(loadEditorPreferences(), "window")).toEqual(DEFAULT_PADDING);
 	});
 
 	it("saves custom Whisper paths", () => {
@@ -573,9 +765,56 @@ describe("editorPreferences", () => {
 
 		expect(saveEditorPresets([])).toBe(false);
 	});
+
+	it("does not replace the browser copy when the preferred desktop store rejects a preset write", () => {
+		const localStorage = createStorageMock({ [EDITOR_PRESETS_STORAGE_KEY]: "[]" });
+		vi.stubGlobal("localStorage", localStorage);
+		vi.stubGlobal("electronAPI", { getAppSetting: () => [], setAppSetting: () => false });
+		expect(
+			saveEditorPresets([
+				{
+					id: "new-preset",
+					name: "New preset",
+					createdAt: "2026-05-01T00:00:00.000Z",
+					updatedAt: "2026-05-01T00:00:00.000Z",
+					snapshot: {
+						...DEFAULT_EDITOR_PREFERENCES,
+						padding: DEFAULT_PADDING,
+						cropRegion: DEFAULT_CROP_REGION,
+						autoCaptionSettings: DEFAULT_AUTO_CAPTION_SETTINGS,
+					},
+				},
+			]),
+		).toBe(false);
+		expect(localStorage.getItem(EDITOR_PRESETS_STORAGE_KEY)).toBe("[]");
+		expect(loadEditorPresets()).toEqual([]);
+	});
 });
 
 describe("source-specific webcam metadata", () => {
+	it("drops legacy webcam options from saved presets and keeps their scene settings", () => {
+		vi.stubGlobal(
+			"localStorage",
+			createStorageMock({
+				[EDITOR_PRESETS_STORAGE_KEY]: JSON.stringify([
+					{
+						id: "legacy-scene",
+						name: "Legacy scene",
+						snapshot: {
+							padding: 30,
+							backgroundBlur: 3,
+							webcam: { enabled: true, size: 75 },
+						},
+					},
+				]),
+			}),
+		);
+		const snapshot = loadEditorPresets()[0].snapshot;
+		expect(snapshot).toMatchObject({ padding: { top: 30 }, backgroundBlur: 3 });
+		expect(snapshot).not.toHaveProperty("webcam");
+		vi.unstubAllGlobals();
+	});
+
 	it("does not copy imported source ranges into a reusable style preset", () => {
 		vi.stubGlobal("localStorage", createStorageMock());
 		saveEditorPresets([
@@ -591,13 +830,19 @@ describe("source-specific webcam metadata", () => {
 					webcam: {
 						...DEFAULT_EDITOR_PREFERENCES.webcam,
 						sourcePath: "/imported-webcam.mp4",
+						hideAfterMs: 1250,
 						visibleRanges: [{ startMs: 1000, endMs: 2000 }],
 					},
 				} as never,
 			},
 		]);
+		expect(loadEditorPresets()[0].snapshot.webcam).not.toHaveProperty("hideAfterMs");
 		expect(loadEditorPresets()[0].snapshot.webcam).not.toHaveProperty("visibleRanges");
 		expect(loadEditorPresets()[0].snapshot.webcam).not.toHaveProperty("sourcePath");
+		expect(loadEditorPresets()[0].snapshot.webcam).toMatchObject({
+			shape: "circle",
+			roundnessVersion: 1,
+		});
 	});
 });
 
@@ -657,17 +902,26 @@ describe("user preferences stay independent from projects and presets", () => {
 });
 
 describe("camera shape preferences", () => {
-	it("adopts circle for new recordings and retains explicit shape choices", () => {
+	it("resets legacy roundness and retains overrides from the current version", () => {
 		expect(normalizeEditorPreferences({}).webcam.shape).toBe("circle");
+		const legacy = normalizeEditorPreferences({
+			webcam: { size: 60, roundness: 100 } as never,
+		});
+		expect(legacy.webcam).toMatchObject({
+			shape: "circle",
+			width: 60,
+			height: 60,
+			roundness: 20,
+			roundnessVersion: 1,
+		});
+		expect(normalizeEditorPreferences(legacy).webcam.roundness).toBe(20);
 		expect(
-			normalizeEditorPreferences({ webcam: { size: 60, roundness: 69 } as never }).webcam,
-		).toMatchObject({ shape: "circle", width: 60, height: 60, roundness: 69 });
+			normalizeEditorPreferences({ webcam: { shape: "squircle", roundness: 100 } }).webcam,
+		).toMatchObject({ shape: "squircle", roundness: 20 });
 		expect(
-			normalizeEditorPreferences({ webcam: { shape: "squircle" } as never }).webcam.shape,
-		).toBe("squircle");
-		expect(
-			normalizeEditorPreferences({ webcam: { shape: "rectangle", roundness: 0 } as never })
-				.webcam,
+			normalizeEditorPreferences({
+				webcam: { shape: "rectangle", roundness: 0, roundnessVersion: 1 },
+			}).webcam,
 		).toMatchObject({ shape: "rectangle", roundness: 0 });
 	});
 });

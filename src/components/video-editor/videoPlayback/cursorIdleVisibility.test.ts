@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CursorTelemetryPoint } from "../types";
 import {
 	DEFAULT_CURSOR_IDLE_HIDE,
+	getCursorIdleBlurPx,
 	getCursorIdleOpacity,
 	normalizeCursorIdleHideSettings,
 } from "./cursorIdleVisibility";
@@ -34,6 +35,16 @@ describe("cursor idle visibility", () => {
 				idleThresholdMs: 1000,
 			}),
 		).toBe(0);
+	});
+	it("blurs the cursor on both sides of a hidden pause and stays sharp when visible", () => {
+		const samples = [point(0), point(3000), point(3200, 0.8)];
+		const blurAt = (timeMs: number) => getCursorIdleBlurPx(opacity(samples, timeMs), 40);
+		expect(blurAt(500)).toBe(0);
+		expect(blurAt(650)).toBeCloseTo(3.6);
+		expect(blurAt(750)).toBeGreaterThan(blurAt(650));
+		expect(blurAt(1000)).toBe(0);
+		expect(blurAt(3075)).toBeCloseTo(3.6);
+		expect(blurAt(3150)).toBe(0);
 	});
 	it("fades initial and trailing idle periods and evaluates backwards seeks deterministically", () => {
 		const samples = [point(0), point(2500)];
@@ -147,6 +158,24 @@ describe("cursor idle visibility", () => {
 		).toBe(0);
 		expect(normalizeCursorIdleHideSettings({ fadeDelayMs: -1 }).fadeDelayMs).toBe(0);
 		expect(normalizeCursorIdleHideSettings({ fadeDelayMs: Number.NaN }).fadeDelayMs).toBe(500);
+	});
+
+	it("treats a cursor state change without movement as activity", () => {
+		const samples: CursorTelemetryPoint[] = [
+			{ ...point(0), cursorType: "arrow" },
+			{ ...point(3000), cursorType: "arrow" },
+			{ ...point(3100), cursorType: "pointer" },
+			point(3200),
+			{ ...point(6000), cursorType: "pointer" },
+			point(9000),
+		];
+		expect(opacity(samples, 2000)).toBe(0);
+		expect(opacity(samples, 3100)).toBe(0);
+		expect(opacity(samples, 3175)).toBeCloseTo(0.5);
+		expect(opacity(samples, 3250)).toBe(1);
+		expect(opacity(samples, 3500)).toBe(1);
+		// Unchanged or missing types are not activity.
+		expect(opacity(samples, 6000)).toBe(0);
 	});
 
 	it("rebuilds an appended telemetry index and sanitizes saved settings", () => {

@@ -1,4 +1,3 @@
-import { Tabs as HeroTabs } from "@heroui/react";
 import {
 	createContext,
 	type ReactNode,
@@ -9,6 +8,19 @@ import {
 	useState,
 } from "react";
 import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
+import {
+	AppWindowIcon,
+	BoundingBox,
+	DownloadSimple,
+	FolderSimple,
+	Gauge,
+	GearSix,
+	Keyboard,
+	Palette,
+	PuzzlePiece,
+	UserCircle,
+	VideoCamera,
+} from "@/components/ui/icons";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useI18n } from "@/contexts/I18nContext";
 import { useScrollFade } from "./settings/useScrollFade";
@@ -18,6 +30,7 @@ export type SettingsSection =
 	| "general"
 	| "shortcuts"
 	| "account"
+	| "agents"
 	| "permissions"
 	| "motion"
 	| "recording"
@@ -25,6 +38,20 @@ export type SettingsSection =
 	| "files"
 	| "updates"
 	| "developer";
+const categoryIcons = {
+	appearance: Palette,
+	general: GearSix,
+	shortcuts: Keyboard,
+	account: UserCircle,
+	agents: PuzzlePiece,
+	permissions: BoundingBox,
+	motion: Gauge,
+	recording: VideoCamera,
+	files: FolderSimple,
+	storage: FolderSimple,
+	updates: DownloadSimple,
+	developer: AppWindowIcon,
+} satisfies Record<SettingsSection, typeof GearSix>;
 const SettingsCategoryContext = createContext<SettingsSection | null>(null);
 
 export function useSettingsCategoryActive(category: SettingsSection) {
@@ -37,13 +64,11 @@ export function SettingsSections({
 	categories,
 	variant = "choices",
 	initialCategory = "general",
-	sidebarFooter,
 }: {
 	children: ReactNode;
 	categories: SettingsSection[];
 	variant?: "choices" | "tabs";
 	initialCategory?: SettingsSection;
-	sidebarFooter?: (select: (section: SettingsSection) => void) => ReactNode;
 }) {
 	const { t } = useI18n();
 	const labels: Record<SettingsSection, string> = {
@@ -51,6 +76,7 @@ export function SettingsSections({
 		general: t("settings.categories.general", "General"),
 		shortcuts: t("settings.categories.shortcuts", "Shortcuts"),
 		account: t("settings.categories.account", "Account"),
+		agents: t("settings.categories.agents", "Agents"),
 		permissions: t("settings.categories.permissions", "Permissions"),
 		motion: t("settings.categories.motion", "Motion"),
 		recording: t("settings.categories.recording", "Recording"),
@@ -69,16 +95,21 @@ export function SettingsSections({
 		query.addEventListener("change", update);
 		return () => query.removeEventListener("change", update);
 	}, []);
+	const navigation = useRef<HTMLDivElement>(null);
 	const panel = useRef<HTMLDivElement>(null);
 	const available = categories.filter(
 		(category) => category !== "developer" || import.meta.env.DEV,
 	);
 	const active = available.includes(selected) ? selected : available[0];
-	const CategoryList = narrow ? TabsList : HeroTabs.List;
 	const scrollFade = useScrollFade(panel, active);
 	useLayoutEffect(() => {
 		if (active && panel.current) panel.current.scrollTop = 0;
-	}, [active]);
+		if (narrow) {
+			navigation.current
+				?.querySelector('[role="tab"][aria-selected="true"]')
+				?.scrollIntoView({ block: "nearest", inline: "nearest" });
+		}
+	}, [active, narrow]);
 	if (parent) return <div className="settings-section-flow space-y-6">{children}</div>;
 	if (variant === "tabs") {
 		return (
@@ -90,22 +121,29 @@ export function SettingsSections({
 					orientation={narrow ? "horizontal" : "vertical"}
 					className="dashboard-settings-tabs"
 				>
-					<div className="dashboard-settings-navigation">
-						<CategoryList
+					<div ref={navigation} className="dashboard-settings-navigation">
+						<h1 className="dashboard-settings-title">
+							<span>{t("settings.dashboard.title", "Settings")}</span>
+						</h1>
+						<TabsList
+							scrollable={narrow}
 							aria-label={t("settings.categories.label", "Settings sections")}
 							className="dashboard-settings-tab-list"
 						>
-							{available.map((category) => (
-								<TabsTrigger key={category} value={category}>
-									{labels[category]}
-								</TabsTrigger>
-							))}
-						</CategoryList>
-						{sidebarFooter && (
-							<div className="dashboard-settings-sidebar-footer">
-								{sidebarFooter(setSelected)}
-							</div>
-						)}
+							{available.map((category) => {
+								const Icon = categoryIcons[category];
+								return (
+									<TabsTrigger key={category} value={category}>
+										<Icon
+											aria-hidden="true"
+											weight={category === active ? "fill" : "regular"}
+											className="size-[18px] shrink-0"
+										/>
+										<span>{labels[category]}</span>
+									</TabsTrigger>
+								);
+							})}
+						</TabsList>
 					</div>
 					<TabsContent
 						ref={panel}

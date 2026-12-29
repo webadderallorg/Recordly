@@ -1,10 +1,8 @@
-import { nativeT } from "./nativeI18n";
-import { recordingEditorLoading } from "./recordingEditorLoading";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, ipcMain, type WebContents } from "electron";
+import { app, BrowserWindow, type IpcMainEvent, ipcMain, type WebContents } from "electron";
 import {
 	getHudCaptureExcludedProcessIds,
 	shouldProtectHudCapture,
@@ -12,16 +10,31 @@ import {
 } from "../src/lib/hudCaptureProtection";
 import { USER_DATA_PATH } from "./appPaths";
 import { registerDesktopPresenceWindow } from "./desktopPresence";
+import { getDockIconInWindow } from "./dockIcon";
 import { resolveEditorStartupView } from "./editorStartupView";
 import { isHudInEditorMode } from "./hudEditorMode";
 import {
 	getHudOverlayWindowBounds,
+	getX11HudRecordingShape,
+	type HudOverlayRegion,
+	type HudOverlayWorkArea,
+	isHudPositionOnDisplays,
 	resizeHudOverlayFallbackBounds,
 	shouldExpandHudOverlayFallback,
+	X11_HUD_FULL_SHAPE,
 } from "./hudOverlayBounds";
-import { getHudOverlayTaskbarOptions } from "./hudOverlayWindowOptions";
+import {
+	getHudOverlayTaskbarOptions,
+	supportsResizableHudOverlay,
+	supportsX11HudWindowDrag,
+} from "./hudOverlayWindowOptions";
 import { startHudPointerRecovery } from "./hudPointerRecovery";
 import { sendNativeHudCaptureExclusions } from "./ipc/recording/nativeCaptureCommand";
+import {
+	recordAppProcessDiagnostic,
+	startMainDiagnosticOperation,
+} from "./ipc/register/exportDiagnostics";
+import { preloadMissingPermissionAccessories } from "./ipc/register/permissionAccessory";
 import {
 	currentProjectPath,
 	currentRecordingSession,
@@ -29,8 +42,12 @@ import {
 	nativeCaptureProcess,
 } from "./ipc/state";
 import type { CaptureArea } from "./ipc/types";
+import { nativeT } from "./nativeI18n";
 import { startOnboardingIntro } from "./onboardingIntro";
-import { outsideRecordingRects } from "./recordingFocus";
+import { permissionAccessoryWindowOwners } from "./permissionAccessoryWindowOwner";
+import { recordingEditorLoading } from "./recordingEditorLoading";
+import { createRecordingHudHandoff } from "./recordingEditorNavigation";
+import { outsideRecordingRects, recordingDisplayDimmerIntensity } from "./recordingFocus";
 import { getPackagedRendererBaseUrl } from "./rendererServer";
 
 const electronWindowsDir = path.dirname(fileURLToPath(import.meta.url));
@@ -41,13 +58,18 @@ const VITE_DEV_SERVER_URL = process.env["VITE_DEV_SERVER_URL"];
 const RENDERER_DIST = path.join(APP_ROOT, "dist");
 const WINDOW_ICON_FILENAME =
 	process.platform === "darwin" ? "recordlymac-512.png" : "recordly-512.png";
+// Resolved here rather than from VITE_PUBLIC: main.ts sets that only after this
+// module loads, so dev would otherwise read stale icons from an old dist build.
 const WINDOW_ICON_PATH = path.join(
-	process.env.VITE_PUBLIC || RENDERER_DIST,
+	VITE_DEV_SERVER_URL ? path.join(APP_ROOT, "public") : RENDERER_DIST,
 	"app-icons",
 	WINDOW_ICON_FILENAME,
 );
 
 let hudOverlayWindow: BrowserWindow | null = null;
+let x11HudDraggedBounds: HudOverlayWorkArea | undefined;
+let x11HudRecordingShapeKey = "";
+let hiddenHud: { window: BrowserWindow; restoreOnActivation: boolean } | null = null;
 let hudOverlayHiddenFromCapture = true;
 let hudOverlayCaptureProtectionLoaded = false;
 let hudOverlayFallbackExpanded = false;
@@ -67,9 +89,17 @@ let hudOverlayInteractiveBounds: Array<{
 let countdownWindow: BrowserWindow | null = null;
 let capturePickerWindows: BrowserWindow[] = [];
 let areaRecordingBorderWindow: BrowserWindow | null = null;
-let recordingFocusWindows: BrowserWindow[] = [];
+let recordingFocusWindows: {
+	window: BrowserWindow;
+	bounds: CaptureArea;
+	shapeKey: string | undefined;
+	intensity: number;
+}[] = [];
 let updateToastWindow: BrowserWindow | null = null;
 let onboardingWindow: BrowserWindow | null = null;
+const fadingOnboardingWindows = new Set<BrowserWindow>();
+let releaseOnboardingExclusivity: (() => void) | undefined;
+let startupOnboarding: { window: BrowserWindow; waiting: boolean } | undefined;
 let onboardingIntroWindow: BrowserWindow | null = null;
 let onboardingIntroReplayWindow: BrowserWindow | null = null;
 let hudWasVisibleBeforeUpdateToast = false;
@@ -213,6 +243,11 @@ function applyHudOverlayCaptureProtectionToWindow(hud: BrowserWindow, enabled: b
 }
 
 export function beginHudCaptureProtection(): void {
+	// Native and browser capture can both start before recording-state-changed.
+	// These dismissed windows only exist to finish fading out their soundtrack.
+	for (const win of fadingOnboardingWindows) {
+		if (!win.isDestroyed()) win.destroy();
+	}
 	hudCaptureStarting = true;
 	reassertHudOverlayCaptureProtection();
 }
@@ -273,6 +308,7 @@ function getHudOverlayBounds() {
 		workArea,
 		isHudOverlayMousePassthroughSupported(),
 		fallbackExpanded,
+		x11HudDraggedBounds,
 	);
 }
 
@@ -280,7 +316,20 @@ function applyHudOverlayBounds() {
 	if (!hudOverlayWindow || hudOverlayWindow.isDestroyed()) {
 		return;
 	}
-	hudOverlayWindow.setBounds(getHudOverlayBounds(), false);
+	if (isHudOverlayResizable()) {
+		// Wayland clients cannot shift (x, y) upward to keep the bottom-aligned bar
+		// anchored across height changes; preserve the user/compositor size unless it
+		// exceeds the current work area.
+		const { workArea } = getHudOverlayDisplay();
+		const current = hudOverlayWindow.getBounds();
+		const clampedWidth = Math.min(current.width, workArea.width);
+		const clampedHeight = Math.min(current.height, workArea.height);
+		if (clampedWidth !== current.width || clampedHeight !== current.height) {
+			hudOverlayWindow.setSize(clampedWidth, clampedHeight, false);
+		}
+	} else {
+		hudOverlayWindow.setBounds(getHudOverlayBounds(), false);
+	}
 
 	positionUpdateToastWindow();
 	if (!hudOverlayWindow.isVisible()) {
@@ -345,7 +394,7 @@ function setHudOverlayFallbackExpanded(expanded: boolean) {
 	const { workArea } = getHudOverlayDisplay();
 	const nextBounds = resizeHudOverlayFallbackBounds(
 		workArea,
-		hudOverlayWindow.getBounds(),
+		x11HudDraggedBounds ?? hudOverlayWindow.getBounds(),
 		expanded,
 	);
 	hudOverlayWindow.setBounds(nextBounds, false);
@@ -395,6 +444,50 @@ ipcMain.on("hud-overlay-set-ignore-mouse", (_event, ignore: boolean) => {
 	setHudOverlayMousePassthrough(Boolean(ignore));
 });
 
+function useX11HudWindowDrag() {
+	return supportsX11HudWindowDrag(
+		process.platform,
+		process.env,
+		app.commandLine.getSwitchValue("ozone-platform"),
+	);
+}
+
+function isHudOverlayResizable() {
+	return supportsResizableHudOverlay(
+		process.platform,
+		process.env,
+		app.commandLine.getSwitchValue("ozone-platform"),
+	);
+}
+
+function applyX11HudRecordingShape(win: BrowserWindow, regions?: HudOverlayRegion[]) {
+	const shape =
+		hudOverlayRecordingActive && Array.isArray(regions)
+			? getX11HudRecordingShape(regions, win.getContentBounds())
+			: [];
+	const key = shape.length ? JSON.stringify(shape) : "";
+	if (key === x11HudRecordingShapeKey) return;
+	// X11 keeps an empty shape, which leaves a frozen HUD that ignores clicks.
+	win.setShape(shape.length ? shape : [X11_HUD_FULL_SHAPE]);
+	x11HudRecordingShapeKey = key;
+}
+
+ipcMain.on("hud-overlay-set-popover-open", (event, open: boolean) => {
+	if (
+		!useX11HudWindowDrag() ||
+		hudOverlayRecordingActive ||
+		hudOverlaySourceSelectionActive ||
+		!hudOverlayWindow ||
+		hudOverlayWindow.isDestroyed() ||
+		event.sender !== hudOverlayWindow.webContents ||
+		typeof open !== "boolean" ||
+		open === hudOverlayFallbackExpanded
+	) {
+		return;
+	}
+	setHudOverlayFallbackExpanded(open);
+});
+
 ipcMain.on("hud-overlay-set-source-selection-active", (_event, active: boolean) => {
 	hudOverlaySourceSelectionActive = Boolean(active);
 	if (hudOverlaySourceSelectionActive) {
@@ -411,27 +504,20 @@ ipcMain.on("hud-overlay-set-source-selection-active", (_event, active: boolean) 
 let hudUserPosition: { x: number; y: number } | null = null;
 let hudDragOffset: { x: number; y: number } | null = null;
 let hudDragLastCursor: { x: number; y: number } | null = null;
-let hudDragFixedSize: { width: number; height: number } | null = null;
+let hudDragStartBounds: HudOverlayWorkArea | null = null;
 
-ipcMain.on("hud-overlay-drag", (_event, phase: string, screenX: number, screenY: number) => {
-	if (!hudOverlayWindow || hudOverlayWindow.isDestroyed()) return;
-
-	// On Linux the compositor (especially Wayland) refuses programmatic window
-	// placement, so BrowserWindow.setBounds() with x/y is silently ignored and
-	// the HUD appears "stuck".  The renderer marks the drag handle as
-	// -webkit-app-region: drag on Linux, letting the OS move the window for us.
-	// The resulting position is captured by the win.on("moved", ...) listener
-	// below so `hudUserPosition` stays in sync.
-	if (process.platform === "linux") {
-		return;
-	}
+ipcMain.on("hud-overlay-drag", (event, phase: string, screenX: number, screenY: number) => {
+	const win = getHudOverlayWindow();
+	const x11 = useX11HudWindowDrag();
+	if (!win || event.sender !== win.webContents || (process.platform === "linux" && !x11)) return;
+	if (!Number.isFinite(screenX) || !Number.isFinite(screenY)) return;
 
 	if (phase === "start") {
-		const bounds = hudOverlayWindow.getBounds();
+		const bounds = win.getBounds();
 		hudDragOffset = { x: screenX - bounds.x, y: screenY - bounds.y };
 		hudDragLastCursor = { x: screenX, y: screenY };
-		hudDragFixedSize = { width: bounds.width, height: bounds.height };
-	} else if (phase === "move" && hudDragOffset) {
+		hudDragStartBounds = bounds;
+	} else if (phase === "move" && hudDragOffset && hudDragStartBounds) {
 		if (
 			hudDragLastCursor &&
 			hudDragLastCursor.x === screenX &&
@@ -443,31 +529,37 @@ ipcMain.on("hud-overlay-drag", (_event, phase: string, screenX: number, screenY:
 		hudDragLastCursor = { x: screenX, y: screenY };
 		const targetX = Math.round(screenX - hudDragOffset.x);
 		const targetY = Math.round(screenY - hudDragOffset.y);
-		const fixedWidth = hudDragFixedSize?.width ?? hudOverlayWindow.getBounds().width;
-		const fixedHeight = hudDragFixedSize?.height ?? hudOverlayWindow.getBounds().height;
-		hudOverlayWindow.setBounds(
+		win.setBounds(
 			{
 				x: targetX,
 				y: targetY,
-				width: fixedWidth,
-				height: fixedHeight,
+				width: hudDragStartBounds.width,
+				height: hudDragStartBounds.height,
 			},
 			false,
 		);
-	} else if (phase === "end") {
-		const finalBounds = hudOverlayWindow.getBounds();
+	} else if (phase === "end" && hudDragStartBounds) {
+		const finalBounds = win.getBounds();
 		hudUserPosition = { x: finalBounds.x, y: finalBounds.y };
+		if (
+			x11 &&
+			(finalBounds.x !== hudDragStartBounds.x || finalBounds.y !== hudDragStartBounds.y)
+		) {
+			x11HudDraggedBounds = finalBounds;
+			applyHudOverlayBounds();
+		}
 
 		hudDragOffset = null;
 		hudDragLastCursor = null;
-		hudDragFixedSize = null;
+		hudDragStartBounds = null;
 	}
 });
 
-ipcMain.on("hud-overlay-hide", () => {
-	if (hudOverlayWindow && !hudOverlayWindow.isDestroyed()) {
-		hudOverlayWindow.minimize();
-	}
+ipcMain.on("hud-overlay-hide", (event) => {
+	const window = getHudOverlayWindow();
+	if (!window || window.webContents !== event.sender || !window.isVisible()) return;
+	hiddenHud = { window, restoreOnActivation: true };
+	window.hide();
 });
 
 ipcMain.handle("get-hud-overlay-capture-protection", () => {
@@ -483,6 +575,7 @@ ipcMain.handle("get-hud-overlay-mouse-passthrough-supported", () => {
 	return {
 		success: true,
 		supported: isHudOverlayMousePassthroughSupported(),
+		dragX11Window: useX11HudWindowDrag(),
 	};
 });
 
@@ -501,12 +594,18 @@ ipcMain.on("hud-overlay-set-webcam-preview-visible", (_event, visible: boolean) 
 ipcMain.on(
 	"hud-overlay-set-interactive-bounds",
 	(
-		_event,
+		event,
 		bounds:
 			| Array<{ left: number; top: number; right: number; bottom: number; shape?: "ellipse" }>
 			| null
 			| undefined,
+		recordingShape?: HudOverlayRegion[],
 	) => {
+		const win = getHudOverlayWindow();
+		const x11 = useX11HudWindowDrag();
+		if (x11 && win?.webContents === event.sender) {
+			applyX11HudRecordingShape(win, recordingShape);
+		}
 		if (
 			!Array.isArray(bounds) ||
 			bounds.some(
@@ -572,6 +671,12 @@ async function setHudCaptureProtection(enabled: boolean) {
 
 const editorWindows = new Set<BrowserWindow>();
 let recordingPreparationActive = false;
+let readyRecordingHud: BrowserWindow | null = null;
+const recordingHudHandoff = createRecordingHudHandoff();
+// Project work supersedes a pending hide, not the recording or webcam preview.
+export function cancelPendingEditorHide(sender: Electron.WebContents) {
+	recordingHudHandoff.cancelFor(BrowserWindow.fromWebContents(sender));
+}
 function getHudEditorMode() {
 	return isHudInEditorMode(
 		editorWindows.size,
@@ -579,9 +684,11 @@ function getHudEditorMode() {
 		hudOverlayRecordingActive,
 	);
 }
-export function setHudRecordingPreparationActive(active: boolean) {
+export function setHudRecordingPreparationActive(active: boolean, editorToHide?: BrowserWindow) {
 	recordingPreparationActive = active;
+	recordingHudHandoff.waitForHud(active ? (editorToHide ?? null) : null);
 	notifyEditorMode();
+	recordingHudHandoff.complete(readyRecordingHud);
 }
 function notifyEditorMode() {
 	if (hudOverlayWindow && !hudOverlayWindow.webContents.isDestroyed()) {
@@ -595,7 +702,12 @@ export function createHudOverlayWindow(): BrowserWindow {
 	loadHudOverlayCaptureProtectionSetting();
 	hudOverlayFallbackExpanded = false;
 	hudOverlayWebcamPreviewVisible = false;
+	x11HudDraggedBounds = undefined;
+	hudDragOffset = null;
+	hudDragLastCursor = null;
+	hudDragStartBounds = null;
 	const initialBounds = getHudOverlayBounds();
+	const resizableHud = isHudOverlayResizable();
 	let hasShownHudWindow = false;
 
 	const win = new BrowserWindow({
@@ -606,7 +718,10 @@ export function createHudOverlayWindow(): BrowserWindow {
 		frame: false,
 		transparent: true,
 		backgroundColor: "#00000000",
-		resizable: false,
+		// Allow user/compositor resizing on non-X11 Linux (Wayland), where mouse
+		// passthrough and client-side window positioning are unavailable.
+		resizable: resizableHud,
+		...(resizableHud ? { minWidth: 460, minHeight: 110 } : {}),
 		alwaysOnTop: true,
 		// The HUD is Recordly's persistent top-level window, so it owns the
 		// Windows taskbar entry while auxiliary overlays stay hidden there.
@@ -632,8 +747,14 @@ export function createHudOverlayWindow(): BrowserWindow {
 		});
 	}
 
+	/** The page stays blank until this arrives, then animates in from the Dock icon. */
+	const announceShown = async () => {
+		const dockIcon = await getDockIconInWindow(win);
+		if (!win.isDestroyed()) win.webContents.send("hud-overlay-shown", dockIcon);
+	};
+
 	const showHudWindow = () => {
-		if (hasShownHudWindow || win.isDestroyed()) {
+		if (hasShownHudWindow || win.isDestroyed() || hiddenHud?.window === win) {
 			return;
 		}
 		if (
@@ -671,6 +792,17 @@ export function createHudOverlayWindow(): BrowserWindow {
 	win.on("show", () => {
 		if (!win.isDestroyed()) {
 			applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
+			if (hiddenHud?.window === win) hiddenHud = null;
+			if (readyRecordingHud === win) recordingHudHandoff.complete(win);
+			void announceShown();
+			if (process.platform === "win32" && recordingFocusWindows.length > 0)
+				raiseHudAboveRecordingFocus();
+		}
+	});
+	win.on("restore", () => {
+		if (!win.isDestroyed()) {
+			if (process.platform === "win32" && recordingFocusWindows.length > 0)
+				raiseHudAboveRecordingFocus();
 		}
 	});
 
@@ -722,18 +854,32 @@ export function createHudOverlayWindow(): BrowserWindow {
 		}, 500);
 	});
 
-	const handleHudRendererReady = () => {
-		if (!win.isDestroyed()) {
-			console.log(`[PERF:MAIN] HUD Window: renderer-ready in ${Date.now() - perfStart}ms`);
-			showHudWindow();
-		}
+	win.webContents.on("did-start-loading", () => {
+		if (readyRecordingHud === win) readyRecordingHud = null;
+	});
+	win.webContents.on("render-process-gone", () => {
+		if (readyRecordingHud === win) readyRecordingHud = null;
+		if (hudOverlayWindow === win) recordingHudHandoff.waitForHud(null);
+	});
+	const handleHudRendererReady = (event: IpcMainEvent) => {
+		if (
+			win.isDestroyed() ||
+			hudOverlayWindow !== win ||
+			event.sender !== win.webContents ||
+			event.senderFrame !== win.webContents.mainFrame
+		)
+			return;
+		readyRecordingHud = win;
+		console.log(`[PERF:MAIN] HUD Window: renderer-ready in ${Date.now() - perfStart}ms`);
+		if (win.isVisible()) void announceShown();
+		showHudWindow();
+		recordingHudHandoff.complete(win);
 	};
 	ipcMain.on("hud-overlay-renderer-ready", handleHudRendererReady);
 
 	hudOverlayWindow = win;
 
-	// On Linux the HUD is dragged by the OS via -webkit-app-region (Wayland
-	// forbids client-side positioning). Mirror moved bounds into drag state.
+	// Keep the last HUD position in sync with Linux window moves.
 	if (process.platform === "linux") {
 		win.on("moved", () => {
 			if (win.isDestroyed()) return;
@@ -764,33 +910,37 @@ export function createHudOverlayWindow(): BrowserWindow {
 			: () => undefined;
 	const handleDisplayRemoved = () => {
 		hudUserPosition = null;
+		x11HudDraggedBounds = undefined;
+		applyHudOverlayBounds();
 	};
 	const handleDisplayMetricsChanged = () => {
-		if (hudUserPosition) {
-			const displays = screen.getAllDisplays();
-			const onScreen = displays.some(
-				(d) =>
-					hudUserPosition!.x >= d.workArea.x &&
-					hudUserPosition!.x < d.workArea.x + d.workArea.width &&
-					hudUserPosition!.y >= d.workArea.y &&
-					hudUserPosition!.y < d.workArea.y + d.workArea.height,
-			);
-			if (!onScreen) {
-				hudUserPosition = null;
-			}
+		if (
+			hudUserPosition &&
+			!isHudPositionOnDisplays(
+				hudUserPosition,
+				screen.getAllDisplays().map((display) => display.workArea),
+			)
+		) {
+			hudUserPosition = null;
 		}
 		applyHudOverlayBounds();
 	};
+	screen.on("display-added", handleDisplayMetricsChanged);
 	screen.on("display-removed", handleDisplayRemoved);
 	screen.on("display-metrics-changed", handleDisplayMetricsChanged);
 
 	win.on("closed", () => {
 		stopPointerRecovery();
 		ipcMain.removeListener("hud-overlay-renderer-ready", handleHudRendererReady);
+		if (readyRecordingHud === win) readyRecordingHud = null;
+		screen.removeListener("display-added", handleDisplayMetricsChanged);
 		screen.removeListener("display-removed", handleDisplayRemoved);
 		screen.removeListener("display-metrics-changed", handleDisplayMetricsChanged);
 		if (hudOverlayWindow === win) {
 			hudOverlayWindow = null;
+			recordingHudHandoff.waitForHud(null);
+			x11HudRecordingShapeKey = "";
+			hiddenHud = null;
 			hudOverlayInteractiveBounds = null;
 			recordingPreparationActive = false;
 			hudCaptureStarting = false;
@@ -809,6 +959,21 @@ export function createHudOverlayWindow(): BrowserWindow {
 
 export function getHudOverlayWindow(): BrowserWindow | null {
 	return hudOverlayWindow && !hudOverlayWindow.isDestroyed() ? hudOverlayWindow : null;
+}
+
+export function isHudHiddenByUser(): boolean {
+	const hud = getHudOverlayWindow();
+	return Boolean(hud && hiddenHud?.window === hud && !hud.isVisible());
+}
+
+export function shouldRestoreHiddenHudOnActivation(): boolean {
+	return hiddenHud?.restoreOnActivation === true && isHudHiddenByUser();
+}
+
+export function cancelHiddenHudRestoreOnActivation(): void {
+	if (hiddenHud) {
+		hiddenHud.restoreOnActivation = false;
+	}
 }
 
 /**
@@ -848,14 +1013,18 @@ export function reassertHudOverlayMousePassthrough(): void {
 export function setHudOverlayRecordingActive(recording: boolean): void {
 	hudCaptureStarting = false;
 	hudOverlayRecordingActive = Boolean(recording);
+	if (!recording && x11HudRecordingShapeKey) {
+		const win = getHudOverlayWindow();
+		if (win) applyX11HudRecordingShape(win);
+	}
 	notifyEditorMode();
 	hudOverlayFallbackExpanded = false;
 	applyHudOverlayBounds();
 	reassertHudOverlayCaptureProtection();
-	// Start in passthrough mode. Forwarded pointer movement lets the renderer
-	// make the visible HUD controls interactive when the pointer reaches them,
-	// while transparent parts never block the recorded application.
-	setHudOverlayMousePassthrough(true);
+	// Keep whatever hover state the renderer last reported. Forcing passthrough
+	// here made the HUD click-through right after the user pressed record, so the
+	// stop button swallowed clicks until the pointer moved again.
+	setHudOverlayMousePassthrough(hudOverlayIgnoringMouse);
 }
 
 export function createUpdateToastWindow(): BrowserWindow {
@@ -966,7 +1135,11 @@ export function hideUpdateToastWindow(): void {
 	restoreHudAfterUpdateToast();
 }
 
-function loadPackagedRendererWindow(win: BrowserWindow, query: Record<string, string>) {
+function loadPackagedRendererWindow(
+	win: BrowserWindow,
+	query: Record<string, string>,
+	onFileLoadFailure?: () => void,
+) {
 	const queryString = new URLSearchParams(query).toString();
 	const indexHtmlPath = path.join(RENDERER_DIST, "index.html");
 	const packagedRendererBaseUrl = getPackagedRendererBaseUrl();
@@ -978,7 +1151,11 @@ function loadPackagedRendererWindow(win: BrowserWindow, query: Record<string, st
 		}
 
 		console.log("[editor-window] load-file", indexHtmlPath);
-		void win.loadFile(indexHtmlPath, { query });
+		void win.loadFile(indexHtmlPath, { query }).catch((error) => {
+			if (win.isDestroyed()) return;
+			console.error("[editor-window] bundled renderer failed to load", error);
+			onFileLoadFailure?.();
+		});
 	};
 
 	if (!packagedRendererBaseUrl) {
@@ -1005,6 +1182,7 @@ function loadPackagedRendererWindow(win: BrowserWindow, query: Record<string, st
 			return;
 		}
 
+		webContents.removeListener("did-navigate", handleDidNavigate);
 		webContents.removeListener("did-fail-load", handleDidFailLoad);
 		webContents.removeListener("did-finish-load", handleDidFinishLoad);
 	};
@@ -1022,6 +1200,14 @@ function loadPackagedRendererWindow(win: BrowserWindow, query: Record<string, st
 			...details,
 		});
 		loadFromFile();
+	};
+
+	const handleDidNavigate = (_event: Electron.Event, url: string, httpResponseCode: number) => {
+		if (url === targetUrl && httpResponseCode >= 200 && httpResponseCode < 300) {
+			// Slow scripts can delay did-finish-load after the local server has responded.
+			// Keep the loopback document so features such as the export worker retain its origin.
+			clearTimeoutIfNeeded();
+		}
 	};
 
 	const handleDidFailLoad = (
@@ -1051,6 +1237,7 @@ function loadPackagedRendererWindow(win: BrowserWindow, query: Record<string, st
 		detachLoadListeners();
 	};
 
+	webContents.on("did-navigate", handleDidNavigate);
 	webContents.on("did-fail-load", handleDidFailLoad);
 	webContents.on("did-finish-load", handleDidFinishLoad);
 	win.once("closed", clearTimeoutIfNeeded);
@@ -1063,30 +1250,25 @@ function loadPackagedRendererWindow(win: BrowserWindow, query: Record<string, st
 	});
 }
 
-export function createEditorWindow(): BrowserWindow {
+export function createEditorWindow(inactive = false, background = false): BrowserWindow {
 	const perfStart = Date.now();
 	console.log("[PERF:MAIN] createEditorWindow: STARTED");
 	const isMac = process.platform === "darwin";
-	const { workArea, workAreaSize } = getScreen().getPrimaryDisplay();
-	const initialWidth = isMac ? Math.round(workAreaSize.width * 0.85) : workArea.width;
-	const initialHeight = isMac ? Math.round(workAreaSize.height * 0.85) : workArea.height;
+	const { workArea } = getScreen().getPrimaryDisplay();
 
+	// Centre the 14-point native buttons in AppFrameHeader's 56-point bar.
+	const trafficLightPosition = { x: 16, y: 21 };
 	const win = new BrowserWindow({
-		width: initialWidth,
-		height: initialHeight,
-		...(!isMac && {
-			x: workArea.x,
-			y: workArea.y,
-		}),
-		minWidth: 800,
-		minHeight: 600,
+		...workArea,
+		minWidth: Math.min(800, workArea.width),
+		minHeight: Math.min(600, workArea.height),
 		...(!isMac && { frame: false }),
 		...(process.platform !== "darwin" && {
 			icon: WINDOW_ICON_PATH,
 		}),
 		...(isMac && {
 			titleBarStyle: "hiddenInset",
-			trafficLightPosition: { x: 16, y: 20 },
+			trafficLightPosition,
 		}),
 		autoHideMenuBar: !isMac,
 		transparent: false,
@@ -1109,7 +1291,13 @@ export function createEditorWindow(): BrowserWindow {
 	registerDesktopPresenceWindow(win);
 	editorWindows.add(win);
 	notifyEditorMode();
+	const opening = startMainDiagnosticOperation(
+		"editor.window-open",
+		"editor",
+		win.webContents.id,
+	);
 	win.once("closed", () => {
+		opening.finish("cancelled");
 		editorWindows.delete(win);
 		notifyEditorMode();
 	});
@@ -1128,32 +1316,74 @@ export function createEditorWindow(): BrowserWindow {
 	win.on("maximize", publishWindowChrome);
 	win.on("unmaximize", publishWindowChrome);
 	win.webContents.on("did-finish-load", publishWindowChrome);
+	if (isMac) {
+		// AppKit can reset the inset while showing or repositioning a hidden MCP editor.
+		const alignWindowButtons = () => {
+			if (!win.isDestroyed() && !win.isFullScreen() && !win.isSimpleFullScreen())
+				win.setWindowButtonPosition(trafficLightPosition);
+		};
+		win.on("show", () => setImmediate(alignWindowButtons));
+		win.on("moved", alignWindowButtons);
+		win.on("leave-full-screen", alignWindowButtons);
+	}
 
 	win.once("ready-to-show", () => {
 		console.log(`[PERF:MAIN] Editor Window: ready-to-show in ${Date.now() - perfStart}ms`);
-		win.show();
+		if (background) return;
+		if (inactive) win.showInactive();
+		else win.show();
 	});
 
 	win.webContents.on("did-finish-load", () => {
+		opening.finish("succeeded");
 		console.log(`[PERF:MAIN] Editor Window: did-finish-load in ${Date.now() - perfStart}ms`);
+		void recordAppProcessDiagnostic(
+			"info",
+			`editor document loaded elapsedMs=${Date.now() - perfStart}`,
+		);
 		win?.webContents.send("main-process-message", new Date().toLocaleString());
 		// Fallback for Linux/Wayland where `ready-to-show` may not fire reliably.
-		if (!win.isDestroyed() && !win.isVisible()) {
+		if (!background && !win.isDestroyed() && !win.isVisible()) {
 			console.log("[editor-window] forcing show after did-finish-load");
-			win.show();
+			if (inactive) win.showInactive();
+			else win.show();
 		}
 	});
 
-	win.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL) => {
-		console.error("[editor-window] did-fail-load", {
-			errorCode,
-			errorDescription,
-			validatedURL,
-		});
-	});
+	win.webContents.on(
+		"did-fail-load",
+		(_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+			console.error("[editor-window] did-fail-load", {
+				errorCode,
+				errorDescription,
+				validatedURL,
+			});
+			// Chromium uses ERR_ABORTED for deliberately cancelled navigations.
+			if (isMainFrame && errorCode !== -3) {
+				if (VITE_DEV_SERVER_URL) opening.finish("failed");
+				void recordAppProcessDiagnostic(
+					"error",
+					`editor document failed to load code=${errorCode}`,
+				);
+			}
+		},
+	);
 
 	win.webContents.on("render-process-gone", (_event, details) => {
 		console.error("[editor-window] render-process-gone", details);
+		if (details.reason !== "clean-exit") {
+			opening.finish("failed");
+			void recordAppProcessDiagnostic(
+				"error",
+				`editor renderer exited reason=${details.reason} exitCode=${details.exitCode}`,
+			);
+		}
+	});
+	win.on("unresponsive", () => {
+		void recordAppProcessDiagnostic("warn", "editor renderer unresponsive");
+	});
+	win.on("responsive", () => {
+		void recordAppProcessDiagnostic("info", "editor renderer responsive again");
 	});
 
 	win.on("show", () => {
@@ -1172,11 +1402,12 @@ export function createEditorWindow(): BrowserWindow {
 		if (!win.isDestroyed()) win.webContents.send("window-fullscreen-changed", false);
 	});
 
+	opening.step("load-document");
 	if (VITE_DEV_SERVER_URL) {
 		const query = new URLSearchParams(getEditorWindowQuery());
 		win.loadURL(`${VITE_DEV_SERVER_URL}?${query.toString()}`);
 	} else {
-		loadPackagedRendererWindow(win, getEditorWindowQuery());
+		loadPackagedRendererWindow(win, getEditorWindowQuery(), () => opening.finish("failed"));
 	}
 
 	return win;
@@ -1203,31 +1434,50 @@ function bringOnboardingWindowForward(win: BrowserWindow): void {
 export function focusOnboardingWindow(): void {
 	const win = getOnboardingWindow();
 	if (!win) return;
+	if (startupOnboarding?.window === win && startupOnboarding.waiting) return;
 	if (win.isMinimized()) win.restore();
 	if (onboardingIntroWindow && !onboardingIntroWindow.isDestroyed() && !win.isVisible()) return;
 	bringOnboardingWindowForward(win);
+}
+
+export function getStartupOnboardingWindow(): BrowserWindow | null {
+	return startupOnboarding?.window ?? null;
+}
+
+export function revealStartupOnboardingWindow(): void {
+	if (startupOnboarding?.waiting) {
+		startupOnboarding.waiting = false;
+		focusOnboardingWindow();
+	}
 }
 
 export function getOnboardingWindow(): BrowserWindow | null {
 	return onboardingWindow && !onboardingWindow.isDestroyed() ? onboardingWindow : null;
 }
 
+function shouldHideDuringOnboarding(win: BrowserWindow, other: BrowserWindow): boolean {
+	return (
+		other !== win &&
+		other !== onboardingIntroWindow &&
+		!other.isDestroyed() &&
+		permissionAccessoryWindowOwners.get(other) !== win
+	);
+}
+
 function hideOtherOnboardingWindows(win: BrowserWindow) {
 	for (const other of BrowserWindow.getAllWindows()) {
-		if (other !== win && other !== onboardingIntroWindow && !other.isDestroyed()) {
-			other.hide();
-		}
+		if (shouldHideDuringOnboarding(win, other)) other.hide();
 	}
 }
 
 /** Keep existing windows, delayed loads and tray restores behind onboarding. */
-function enforceOnboardingWindowExclusivity(win: BrowserWindow): void {
+function enforceOnboardingWindowExclusivity(win: BrowserWindow): () => void {
 	const listeners = new Map<BrowserWindow, () => void>();
 	const deferredWindows = new Set<BrowserWindow>();
 	const watch = (other: BrowserWindow) => {
 		if (other === win || other.isDestroyed() || listeners.has(other)) return;
 		const hide = () => {
-			if (!win.isDestroyed() && other !== onboardingIntroWindow && !other.isDestroyed()) {
+			if (!win.isDestroyed() && shouldHideDuringOnboarding(win, other)) {
 				if (other.isVisible()) deferredWindows.add(other);
 				other.hide();
 			}
@@ -1240,18 +1490,21 @@ function enforceOnboardingWindowExclusivity(win: BrowserWindow): void {
 	const onCreated = (_event: Electron.Event, other: BrowserWindow) => watch(other);
 	app.on("browser-window-created", onCreated);
 	for (const other of BrowserWindow.getAllWindows()) watch(other);
-	win.once("closed", () => {
+	const release = () => {
+		win.removeListener("closed", release);
 		app.removeListener("browser-window-created", onCreated);
 		for (const [other, hide] of listeners) {
 			other.removeListener("show", hide);
 			other.removeListener("restore", hide);
 		}
-		// Permissions completion prepares the HUD before closing onboarding. Show
-		// that destination only after onboarding is gone, preserving existing work.
+		// Permissions completion prepares the HUD before dismissing onboarding.
+		// Restore it along with any existing windows once onboarding is hidden.
 		for (const other of deferredWindows) {
 			if (!other.isDestroyed()) other.show();
 		}
-	});
+	};
+	win.once("closed", release);
+	return release;
 }
 
 export function replayOnboardingIntro(owner: BrowserWindow): boolean {
@@ -1292,14 +1545,30 @@ export function replayOnboardingIntro(owner: BrowserWindow): boolean {
 export function showOnboardingWindow(options?: {
 	preview?: boolean;
 	intro?: boolean;
+	startup?: boolean;
+	permissionsOnly?: boolean;
 }): BrowserWindow {
+	const permissionsOnly = options?.permissionsOnly === true;
 	const query = {
 		windowType: "onboarding",
+		...(options?.startup ? { startup: "1" } : {}),
+		...(permissionsOnly ? { permissionsOnly: "1" } : {}),
 		...(!app.isPackaged && typeof options?.preview === "boolean"
 			? { onboardingPreview: options.preview ? "1" : "0" }
 			: {}),
 	};
 	const load = (win: BrowserWindow, query: Record<string, string>) => {
+		if (process.platform === "darwin" && query.windowType === "onboarding") {
+			// Start alongside the welcome renderer. Later navigation releases the warm panel.
+			const preloadPanels = (
+				event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+			) => {
+				if (!event.isMainFrame || event.isSameDocument) return;
+				win.webContents.removeListener("did-start-navigation", preloadPanels);
+				preloadMissingPermissionAccessories(win.webContents);
+			};
+			win.webContents.on("did-start-navigation", preloadPanels);
+		}
 		if (VITE_DEV_SERVER_URL) {
 			void win
 				.loadURL(`${VITE_DEV_SERVER_URL}?${new URLSearchParams(query)}`)
@@ -1310,7 +1579,10 @@ export function showOnboardingWindow(options?: {
 	};
 	if (onboardingWindow && !onboardingWindow.isDestroyed()) {
 		hideOtherOnboardingWindows(onboardingWindow);
-		if (!app.isPackaged && typeof options?.preview === "boolean") load(onboardingWindow, query);
+		if (!app.isPackaged && typeof options?.preview === "boolean") {
+			const intro = onboardingIntroWindow && !onboardingIntroWindow.isDestroyed();
+			load(onboardingWindow, intro ? { ...query, welcomeSoundtrack: "intro" } : query);
+		}
 		onboardingWindow.setBounds(getOnboardingWindowBounds());
 		focusOnboardingWindow();
 		return onboardingWindow;
@@ -1341,38 +1613,83 @@ export function showOnboardingWindow(options?: {
 	registerDesktopPresenceWindow(win);
 	if (process.platform !== "darwin") win.setMenu(null);
 	onboardingWindow = win;
-	enforceOnboardingWindowExclusivity(win);
+	if (options?.startup) startupOnboarding = { window: win, waiting: true };
+	releaseOnboardingExclusivity = enforceOnboardingWindowExclusivity(win);
 	win.once("closed", () => {
-		if (onboardingWindow === win) onboardingWindow = null;
+		if (onboardingWindow === win) {
+			onboardingWindow = null;
+			releaseOnboardingExclusivity = undefined;
+		}
+		if (startupOnboarding?.window === win) startupOnboarding = undefined;
 	});
 	hideOtherOnboardingWindows(win);
 	const show = () => {
+		if (startupOnboarding?.window === win) startupOnboarding.waiting = false;
 		win.setBounds(bounds);
 		bringOnboardingWindowForward(win);
 	};
 	const playIntro =
 		(process.platform === "darwin" || process.platform === "win32") &&
-		(options?.intro || (!app.isPackaged && options?.preview));
+		(options?.intro || (!permissionsOnly && !app.isPackaged && options?.preview));
+	const playIntroWithoutPopup = options?.startup && permissionsOnly;
 	if (playIntro) {
 		const intro = startOnboardingIntro(
 			getScreen().getPrimaryDisplay().bounds,
 			path.join(electronWindowsDir, "preload.js"),
 			(backdrop) => load(backdrop, { windowType: "onboarding-intro" }),
-			{ popup: win, show },
+			playIntroWithoutPopup ? undefined : { popup: win, show },
 		);
 		onboardingIntroWindow = intro;
 		intro.once("closed", () => {
 			if (onboardingIntroWindow === intro) onboardingIntroWindow = null;
+			if (playIntroWithoutPopup && !win.isDestroyed()) load(win, query);
 		});
-	} else {
+		if (playIntroWithoutPopup) {
+			win.once("closed", () => {
+				if (!intro.isDestroyed()) intro.destroy();
+			});
+			return win;
+		}
+	} else if (!options?.startup) {
 		win.once("ready-to-show", show);
 	}
-	load(win, query);
+	load(win, playIntro ? { ...query, welcomeSoundtrack: "intro" } : query);
 	return win;
 }
 
 export function closeOnboardingWindow(): void {
-	if (onboardingWindow && !onboardingWindow.isDestroyed()) onboardingWindow.close();
+	const win = getOnboardingWindow();
+	if (!win) return;
+	const contents = win.webContents;
+	if (!contents.isCurrentlyAudible()) {
+		win.close();
+		return;
+	}
+
+	// Keep the hidden renderer alive until the soundtrack reaches silence.
+	// Release the HUD immediately and bound the wait if the renderer fails to reply.
+	const close = () => {
+		if (!win.isDestroyed()) win.close();
+	};
+	const onStopped = (event: Electron.IpcMainEvent) => {
+		if (event.senderFrame === contents.mainFrame) close();
+	};
+	const timeout = setTimeout(close, 3000);
+	const ipc = contents.ipc;
+	ipc.on("onboarding-soundtrack-stopped", onStopped);
+	fadingOnboardingWindows.add(win);
+	win.once("closed", () => {
+		fadingOnboardingWindows.delete(win);
+		clearTimeout(timeout);
+		ipc.removeListener("onboarding-soundtrack-stopped", onStopped);
+	});
+	onboardingWindow = null;
+	if (startupOnboarding?.window === win) startupOnboarding = undefined;
+	const release = releaseOnboardingExclusivity;
+	releaseOnboardingExclusivity = undefined;
+	win.hide();
+	release?.();
+	if (!contents.isDestroyed()) contents.send("onboarding-soundtrack-stop");
 }
 
 export function createSourceSelectorWindow(): BrowserWindow {
@@ -1608,6 +1925,7 @@ export function showAreaRecordingBorder(area: {
 		width: Math.round(area.width) + outset * 2,
 		height: Math.round(area.height) + outset * 2,
 		frame: false,
+		...(process.platform === "win32" ? { roundedCorners: false } : {}),
 		transparent: true,
 		resizable: false,
 		movable: false,
@@ -1632,9 +1950,13 @@ export function showAreaRecordingBorder(area: {
 		if (areaRecordingBorderWindow === win) areaRecordingBorderWindow = null;
 	});
 
+	const outline =
+		process.platform === "win32"
+			? "border:2px dashed rgba(255,255,255,.95)"
+			: "border:2px dashed rgba(255,255,255,.95);box-shadow:0 0 0 1px rgba(0,0,0,.45),inset 0 0 0 1px rgba(0,0,0,.45)";
 	const html = `<!DOCTYPE html><html><head><style>
 html,body{margin:0;height:100%;background:transparent;overflow:hidden}
-div{position:fixed;inset:0;border:2px dashed rgba(255,255,255,.95);box-shadow:0 0 0 1px rgba(0,0,0,.45),inset 0 0 0 1px rgba(0,0,0,.45)}
+div{position:fixed;inset:0;${outline}}
 </style></head><body><div></div></body></html>`;
 	void win
 		.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
@@ -1652,11 +1974,13 @@ export function hideAreaRecordingBorder(): void {
 	if (win && !win.isDestroyed()) win.close();
 }
 
-/** Click-through exterior strips leave the recorded pixels completely untouched. */
-export function showRecordingFocus(target: CaptureArea): void {
+/** Click-through overlays dim the desktop outside the recording. */
+export function showRecordingFocus(target: CaptureArea, otherDisplayIntensity: number): void {
 	const hud = getHudOverlayWindow();
+	// Windows and X11 stack the transparent HUD over the dimmer. Keep tint
+	// beneath its transparent corners and shadow instead of cutting out boxes.
 	const protectedAreas =
-		hud?.isVisible() && !hud.isMinimized()
+		process.platform === "darwin" && hud?.isVisible() && !hud.isMinimized()
 			? (hudOverlayInteractiveBounds ?? []).map((rect) => ({
 					x: rect.left - 8,
 					y: rect.top - 8,
@@ -1664,21 +1988,38 @@ export function showRecordingFocus(target: CaptureArea): void {
 					height: rect.bottom - rect.top + 16,
 				}))
 			: [];
-	const rectangles = outsideRecordingRects(
-		getScreen()
-			.getAllDisplays()
-			.map((display) => display.bounds),
-		target,
-		protectedAreas,
-	);
-	for (let i = 0; i < rectangles.length; i++) {
-		const bounds = rectangles[i];
-		let win = recordingFocusWindows[i];
-		if (!win || win.isDestroyed()) {
+	const displays = getScreen()
+		.getAllDisplays()
+		.map((display) => display.bounds);
+	const overlays = displays.flatMap<{
+		bounds: CaptureArea;
+		shape?: CaptureArea[];
+		intensity: number;
+	}>((bounds) => {
+		const intensity = recordingDisplayDimmerIntensity(bounds, target, otherDisplayIntensity);
+		if (intensity === 0) return [];
+		const rects = outsideRecordingRects([bounds], target, protectedAreas);
+		if (process.platform !== "win32") return rects.map((rect) => ({ bounds: rect, intensity }));
+		// Independent HWNDs round at fractional display scaling and overlap.
+		// Clip one dimmer to the union of the exterior regions on this display.
+		const shape = rects.map((rect) => ({
+			...rect,
+			x: rect.x - bounds.x,
+			y: rect.y - bounds.y,
+		}));
+		return shape.length ? [{ bounds, shape, intensity }] : [];
+	});
+	let restackHud = process.platform !== "win32";
+	for (let i = 0; i < overlays.length; i++) {
+		const { bounds, shape, intensity } = overlays[i];
+		const shapeKey = shape && JSON.stringify(shape);
+		const previous = recordingFocusWindows[i];
+		let win = previous?.window;
+		if (!win || win.isDestroyed() || previous.intensity !== intensity) {
+			if (win && !win.isDestroyed()) win.close();
 			win = new BrowserWindow({
 				...bounds,
 				frame: false,
-				// Exterior strips must meet flush; native rounding leaves undimmed corner gaps.
 				roundedCorners: false,
 				transparent: true,
 				resizable: false,
@@ -1697,20 +2038,25 @@ export function showRecordingFocus(target: CaptureArea): void {
 			win.setAlwaysOnTop(
 				true,
 				process.platform === "win32" ? "screen-saver" : "floating",
-				-1,
+				process.platform === "darwin" ? -1 : undefined,
 			);
+			if (shape) {
+				// Windows can constrain a newly created window to the work area.
+				win.setBounds(bounds);
+				win.setShape(shape);
+			}
 			win.setVisibleOnAllWorkspaces(true, {
 				visibleOnFullScreen: true,
 				skipTransformProcessType: true,
 			});
-			recordingFocusWindows[i] = win;
+			recordingFocusWindows[i] = { window: win, bounds, shapeKey, intensity };
 			const created = win;
 			void win
 				.loadURL(
-					`data:text/html;charset=utf-8,${encodeURIComponent('<!DOCTYPE html><html style="margin:0;height:100%;background:rgba(0,0,0,.38)"><body style="margin:0"></body></html>')}`,
+					`data:text/html;charset=utf-8,${encodeURIComponent(`<!DOCTYPE html><html style="margin:0;height:100%;background:rgba(0,0,0,${intensity / 100})"><body style="margin:0"></body></html>`)}`,
 				)
 				.then(() => {
-					if (!created.isDestroyed() && recordingFocusWindows.includes(created)) {
+					if (!created.isDestroyed() && recordingFocusWindows[i]?.window === created) {
 						created.showInactive();
 						created.setIgnoreMouseEvents(true);
 						raiseHudAboveRecordingFocus();
@@ -1720,24 +2066,34 @@ export function showRecordingFocus(target: CaptureArea): void {
 					if (!created.isDestroyed()) created.close();
 				});
 		} else {
-			const old = win.getBounds();
-			if (
+			const old = previous.bounds;
+			const moved =
 				old.x !== bounds.x ||
 				old.y !== bounds.y ||
 				old.width !== bounds.width ||
-				old.height !== bounds.height
-			)
+				old.height !== bounds.height;
+			const shapeChanged = previous.shapeKey !== shapeKey;
+			// The Windows bounds poll still follows a moving target. A stationary
+			// target needs no native window updates or HUD restacking.
+			if (shape && !moved && !shapeChanged && win.isVisible()) continue;
+			if (moved) {
 				win.setBounds(bounds);
-			// Bringing the capture target forward must not leave the surround
-			// behind it. Restore hidden strips without taking keyboard focus.
-			if (process.platform === "win32") win.setAlwaysOnTop(true, "screen-saver", -1);
-			if (!win.isVisible()) win.showInactive();
+				previous.bounds = bounds;
+			}
+			if (shape && (moved || shapeChanged)) {
+				win.setShape(shape);
+				previous.shapeKey = shapeKey;
+			}
+			// Keep the dimmer above the selected window without stealing focus.
+			if (process.platform === "win32") win.setAlwaysOnTop(true, "screen-saver");
+			if (!win.isVisible() && !win.webContents.isLoadingMainFrame()) win.showInactive();
 			win.setIgnoreMouseEvents(true);
+			restackHud = true;
 		}
 	}
-	for (const win of recordingFocusWindows.splice(rectangles.length))
-		if (!win.isDestroyed()) win.close();
-	raiseHudAboveRecordingFocus();
+	for (const { window } of recordingFocusWindows.splice(overlays.length))
+		if (!window.isDestroyed()) window.close();
+	if (restackHud) raiseHudAboveRecordingFocus();
 }
 
 function raiseHudAboveRecordingFocus() {
@@ -1749,5 +2105,5 @@ function raiseHudAboveRecordingFocus() {
 export function hideRecordingFocus(): void {
 	const windows = recordingFocusWindows;
 	recordingFocusWindows = [];
-	for (const win of windows) if (!win.isDestroyed()) win.close();
+	for (const { window } of windows) if (!window.isDestroyed()) window.close();
 }

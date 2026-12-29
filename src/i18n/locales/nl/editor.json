@@ -13,6 +13,7 @@
 		"desktop": "Desktop",
 		"tall": "Langwerpig",
 		"title": "Beeldverhouding",
+		"triggerLabel": "Verhouding: {{ratio}}",
 		"original": "Originele verhoudingen behouden",
 		"social": "Voorinstellingen voor sociale media",
 		"more": "Meer verhoudingen",
@@ -65,12 +66,15 @@
 		"copyLink": "Link kopiëren",
 		"shareLink": "Deellink",
 		"saveLinkFailed": "Het gedeelde item is aangemaakt, maar de link kon niet lokaal worden opgeslagen",
-		"verifyPlanFailed": "Kan je cloudabonnement niet verifiëren.",
+		"verifyPlanFailed": "Kan je abonnement niet verifiëren.",
 		"refreshPlan": "Abonnement vernieuwen",
 		"share": "Delen",
 		"signInToShare": "Aanmelden om te delen",
 		"sharingUnavailable": "Delen via de cloud is nog niet beschikbaar in deze versie.",
-		"recordingLimit": "Je hebt 5 cloudopnamen. Verwijder er een uit Gedeeld voordat je er nog een deelt.",
+		"recordingLimit": "Verwijder opnamen uit Gedeeld totdat je minder dan {{limit}} cloudopnamen hebt. De dagelijkse uploadlimiet blijft gelden.",
+		"selfHostedRecordingLimit": "Verwijder opnamen uit Gedeeld totdat je minder dan {{limit}} cloudopnamen hebt.",
+		"retrySharing": "De upload is geblokkeerd. Er is nu ruimte. Probeer opnieuw te delen.",
+		"noCloudRecordings": "Je huidige abonnement staat geen cloudopnamen toe.",
 		"checkStorageFailed": "Kan de cloudopslag niet controleren. Probeer het opnieuw.",
 		"storageFull": "Je cloudopslag is vol. Verwijder een opname uit Gedeeld voordat je er nog een deelt.",
 		"videoPreview": "Voorbeeld van gepubliceerde video",
@@ -84,13 +88,29 @@
 		"videos": "Video’s"
 	},
 	"playback": {
+		"resolution": "Afspeelresolutie",
+		"fullResolution": "Volledig",
 		"play": "Afspelen",
 		"pause": "Pauzeren",
 		"skipBack": "Terug springen",
 		"skipForward": "Vooruit springen",
 		"muteUnmute": "Dempen/dempen opheffen",
 		"volume": "Voorbeeldvolume",
-		"seek": "Afspeelpositie"
+		"seek": "Afspeelpositie",
+		"proxy": {
+			"label": "Proxy",
+			"source": "Origineel",
+			"mainSource": "Hoofdvideo",
+			"fast": "Snel",
+			"quality": "Proxykwaliteit",
+			"regenerate": "Proxy opnieuw genereren",
+			"sourceUnavailable": "Proxy niet beschikbaar",
+			"cancel": "Voorbereiding annuleren",
+			"original": "Originele video's gebruiken",
+			"use": "Voorbeeldproxy’s gebruiken",
+			"prepare": "Voorbeeldproxy’s voorbereiden",
+			"unavailable": "Proxy niet beschikbaar; originele video's worden gebruikt."
+		}
 	},
 	"annotations": {
 		"settings": "Annotatie-instellingen",
@@ -127,6 +147,10 @@
 		"imageUploadSuccess": "Afbeelding succesvol geüpload!",
 		"imageUploadError": "Upload een JPG-, PNG-, GIF- of WebP-afbeelding.",
 		"blurStrength": "Vervagingssterkte: {{strength}}",
+		"maskStyle": "Maskerstijl",
+		"maskBlur": "Vervagen",
+		"maskPixelate": "Pixeleren",
+		"pixelSize": "Pixelgrootte: {{strength}}",
 		"solidColor": "Effen Kleur (Censuur)",
 		"borderRadius": "Hoekradius",
 		"imageUploadErrorDescription": "Kies een JPG-, PNG-, GIF- of WebP-afbeelding.",
@@ -243,6 +267,10 @@
 		"savingGif": "GIF opslaan…",
 		"encodingGif": "GIF afronden…",
 		"errorCopied": "Fout gekopieerd",
+		"nvidiaCudaFallback": "Exporteren met NVIDIA CUDA is mislukt. Recordly probeert een andere exportmethode.",
+		"webcamOmitted": "De webcamopname kon niet worden gelezen, dus deze export bevat de webcam-overlay niet.",
+		"cursorOmitted": "De cursorafbeeldingen konden niet worden geladen, dus deze export toont de cursor niet.",
+		"cursorSubstituted": "Sommige cursorafbeeldingen konden niet worden geladen, dus deze export kan op sommige plekken een andere cursor tonen.",
 		"errorCopyFailed": "Kopiëren mislukt. Selecteer de fouttekst en kopieer deze handmatig.",
 		"copyError": "Fout kopiëren"
 	},
@@ -250,8 +278,10 @@
 		"processingAudioEdits": "Audio verwerken met snelheids-/overlay-bewerkingen"
 	},
 	"toolbar": {
-		"addLayer": "Laag toevoegen",
-		"splitClip": "Clip splitsen (C)"
+		"addLayer": "Toevoegen",
+		"splitClip": "Clip splitsen (C)",
+		"trimStart": "Begin tot de afspeelkop inkorten ({{shortcut}})",
+		"trimEnd": "Einde vanaf de afspeelkop inkorten ({{shortcut}})"
 	},
 	"timeline": {
 		"expand": "Tijdlijn uitvouwen",
@@ -268,10 +298,11 @@
 	"presets": {
 		"open": "Voorinstellingen openen",
 		"label": "Voorinstellingen",
-		"saveCurrentAs": "Huidige voorinstelling opslaan als",
+		"saveCurrentAs": "Opslaan als voorinstelling",
+		"edit": "Bewerk",
 		"namePlaceholder": "Naam van voorinstelling",
 		"savedList": "Opgeslagen voorinstellingen",
-		"empty": "Nog geen voorinstellingen.",
+		"default": "Standaard",
 		"deleteAriaLabel": "Voorinstelling {{name}} verwijderen",
 		"toasts": {
 			"applied": "Voorinstelling ‘{{name}}’ toegepast",

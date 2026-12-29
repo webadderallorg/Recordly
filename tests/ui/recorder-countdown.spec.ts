@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 for (const cancel of ["none", "pointer", "escape"] as const) {
 	test(`countdown stays inside the record button and ${cancel === "none" ? "starts after 3/2/1" : `cancels via ${cancel}`}`, async ({
@@ -55,7 +56,7 @@ for (const cancel of ["none", "pointer", "escape"] as const) {
 				},
 			});
 		});
-		await page.goto("/?windowType=hud-overlay");
+		await openHud(page);
 		const bar = page.locator("[data-recording-state]");
 		const record = page.getByRole("button", { name: "Record", exact: true });
 		await expect(record).toBeEnabled();
@@ -94,6 +95,12 @@ test("compact microphone and camera selectors preserve their original choices", 
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.getEditorMode = async () => true;
+		window.electronAPI.getMediaPermissionStatus = async () => ({
+			success: true,
+			screen: "granted",
+			microphone: "granted",
+			camera: "granted",
+		});
 		navigator.mediaDevices.enumerateDevices = async () =>
 			[
 				{
@@ -104,7 +111,7 @@ test("compact microphone and camera selectors preserve their original choices", 
 				},
 			] as MediaDeviceInfo[];
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const microphone = page.getByRole("button", { name: "Audio settings", exact: true });
 	await expect(microphone).toHaveText("");
 	await microphone.click();
@@ -124,6 +131,113 @@ test("compact microphone and camera selectors preserve their original choices", 
 	await page
 		.locator("[data-recording-state]")
 		.screenshot({ path: "test-results/recorder-restored-selectors.png" });
+});
+
+test("finds microphone and camera on a fresh profile with an empty device list", async ({
+	page,
+}) => {
+	await installDesktopBridge(page);
+	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.getMediaPermissionStatus = async () => ({
+			success: true,
+			screen: "granted",
+			microphone: "granted",
+			camera: "granted",
+		});
+		const devices: MediaDeviceInfo[] = [];
+		navigator.mediaDevices.enumerateDevices = async () => [...devices];
+		navigator.mediaDevices.getUserMedia = async ({ audio, video } = {}) => {
+			const unlock = (kind: MediaDeviceKind, deviceId: string, label: string) => {
+				if (!devices.some((device) => device.deviceId === deviceId)) {
+					devices.push({ kind, deviceId, label, groupId: label } as MediaDeviceInfo);
+				}
+			};
+			if (audio) unlock("audioinput", "desk-mic", "Desk microphone");
+			if (video) unlock("videoinput", "desk-camera", "Desk camera");
+			return new MediaStream();
+		};
+	});
+	await openHud(page);
+	await page.getByRole("button", { name: "Audio settings", exact: true }).click();
+	await expect(page.getByRole("button", { name: /^Desk microphone\b/ })).toBeVisible({
+		timeout: 5000,
+	});
+	await page.keyboard.press("Escape");
+	await page.getByRole("button", { name: "Camera settings", exact: true }).click();
+	await expect(page.getByRole("button", { name: "Desk camera", exact: true })).toBeVisible({
+		timeout: 5000,
+	});
+});
+
+test("records the camera already open in the floating preview", async ({ page }) => {
+	await installDesktopBridge(page);
+	await installDesktopBridgeOverrides(page, () => {
+		let stream: MediaStream | undefined;
+		let cameraRequests = 0;
+		let writtenBytes = 0;
+		navigator.mediaDevices.enumerateDevices = async () =>
+			[
+				{ kind: "videoinput", deviceId: "desk-camera", label: "Desk camera", groupId: "" },
+			] as MediaDeviceInfo[];
+		navigator.mediaDevices.getUserMedia = async () => {
+			document.documentElement.dataset.cameraRequests = String(++cameraRequests);
+			if (stream?.active)
+				throw new DOMException("Camera is already open", "NotReadableError");
+			const canvas = document.createElement("canvas");
+			canvas.width = 160;
+			canvas.height = 90;
+			const context = canvas.getContext("2d")!;
+			let frame = 0;
+			setInterval(() => {
+				context.fillStyle = frame++ % 2 ? "lime" : "blue";
+				context.fillRect(0, 0, canvas.width, canvas.height);
+			}, 25);
+			stream = canvas.captureStream(30);
+			return stream;
+		};
+		Object.assign(window.electronAPI, {
+			getMediaPermissionStatus: async () => ({
+				success: true,
+				screen: "granted",
+				microphone: "granted",
+				camera: "granted",
+			}),
+			getCountdownDelay: async () => ({ success: true, delay: 0 }),
+			getRecordingPreferences: async () => ({
+				success: true,
+				microphoneEnabled: false,
+				systemAudioEnabled: false,
+				webcamEnabled: true,
+				webcamDeviceId: "desk-camera",
+			}),
+			startNativeScreenRecording: async () => ({ success: true }),
+			stopNativeScreenRecording: async () => ({ success: true, path: "/screen.mp4" }),
+			openRecordingFileStream: async () => ({ success: true, streamId: "camera" }),
+			appendRecordingFileStream: async (_streamId: string, bytes: ArrayBuffer) => {
+				writtenBytes += bytes.byteLength;
+				return { success: true };
+			},
+			closeRecordingFileStream: async () => {
+				document.documentElement.dataset.cameraBytes = String(writtenBytes);
+				return { success: true, path: "/camera.webm" };
+			},
+		});
+	});
+	await openHud(page);
+	const preview = page.locator("[data-floating-webcam-preview] video");
+	await expect
+		.poll(() => preview.evaluate((video: HTMLVideoElement) => video.currentTime))
+		.toBeGreaterThan(0);
+	await page.getByRole("button", { name: "Record", exact: true }).click();
+	const stop = page.getByRole("button", { name: "Stop", exact: true });
+	await expect(stop).toBeVisible();
+	const playbackTime = await preview.evaluate((video: HTMLVideoElement) => video.currentTime);
+	await expect
+		.poll(() => preview.evaluate((video: HTMLVideoElement) => video.currentTime))
+		.toBeGreaterThan(playbackTime + 0.3);
+	await stop.click();
+	await expect(page.locator("html")).toHaveAttribute("data-camera-bytes", /^[1-9]\d*$/);
+	await expect(page.locator("html")).toHaveAttribute("data-camera-requests", "1");
 });
 
 for (const reducedMotion of [false, true]) {
@@ -154,7 +268,7 @@ for (const reducedMotion of [false, true]) {
 				pauseNativeScreenRecording: async () => ({ success: true }),
 			});
 		});
-		await page.goto("/?windowType=hud-overlay");
+		await openHud(page);
 		await page.getByRole("button", { name: "Record", exact: true }).click();
 		const countdown = page.getByRole("button", { name: "Cancel countdown", exact: true });
 		await expect(countdown.getByRole("status")).toHaveText("3");
@@ -246,3 +360,70 @@ for (const reducedMotion of [false, true]) {
 		expect(await countdown.boundingBox()).toEqual(before);
 	});
 }
+
+test("retains the chosen USB microphone while recording preferences load", async ({ page }) => {
+	await installDesktopBridge(page);
+	await installDesktopBridgeOverrides(page, () => {
+		let storedMicrophone: string | undefined = "usb-mic";
+		let readPreferences!: () => void;
+		const pendingPreferences = new Promise<void>((resolve) => {
+			readPreferences = resolve;
+		});
+		window.addEventListener("test:read-recording-preferences", () => readPreferences());
+		navigator.mediaDevices.enumerateDevices = async () =>
+			[
+				{ kind: "audioinput", deviceId: "default", label: "Default microphone" },
+				{ kind: "audioinput", deviceId: "laptop-mic", label: "Laptop microphone" },
+				{ kind: "audioinput", deviceId: "usb-mic", label: "USB microphone" },
+			] as MediaDeviceInfo[];
+		navigator.mediaDevices.getUserMedia = async () => new MediaStream();
+		Object.assign(window.electronAPI, {
+			getPlatform: async () => "win32",
+			getSelectedSource: async () => ({ id: "window:101:0", name: "Notes" }),
+			getCountdownDelay: async () => ({ success: true, delay: 0 }),
+			getRecordingPreferences: async () => {
+				await pendingPreferences;
+				return {
+					success: true,
+					microphoneEnabled: true,
+					microphoneDeviceId: storedMicrophone,
+				};
+			},
+			setRecordingPreferences: async (patch: { microphoneDeviceId?: string }) => {
+				if ("microphoneDeviceId" in patch) {
+					storedMicrophone = patch.microphoneDeviceId;
+					document.documentElement.dataset.savedMicrophone =
+						storedMicrophone ?? "default";
+				}
+				return { success: true };
+			},
+			isNativeWindowsCaptureAvailable: async () => ({ available: true }),
+			startNativeScreenRecording: async (
+				_source: unknown,
+				options: { microphoneDeviceId?: string },
+			) => {
+				document.documentElement.dataset.requestedMicrophone =
+					options.microphoneDeviceId ?? "default";
+				return { success: true };
+			},
+		});
+	});
+	await openHud(page);
+	const record = page.getByRole("button", { name: "Record", exact: true });
+	await expect(record).toBeEnabled({ timeout: 15000 });
+	await page.evaluate(() => window.dispatchEvent(new Event("test:read-recording-preferences")));
+	const menu = page.getByRole("button", { name: "Audio settings", exact: true });
+	await menu.click();
+	await expect(page.getByRole("button", { name: /^USB microphone\b/ })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await expect(page.getByRole("button", { name: /^Default microphone\b/ })).toHaveAttribute(
+		"aria-pressed",
+		"false",
+	);
+	await expect(page.locator("html")).not.toHaveAttribute("data-saved-microphone", "default");
+	await page.keyboard.press("Escape");
+	await record.click();
+	await expect(page.locator("html")).toHaveAttribute("data-requested-microphone", "usb-mic");
+});

@@ -1,33 +1,35 @@
-import { composeSequenceWebcam, sequenceWebcamOutputs } from "./sequenceWebcam";
-import { probeNativeVideoMetadata } from "../ffmpeg/metadata";
-import { isLibrarySequenceSource } from "./sequenceSource";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
-import { getFfmpegBinaryPath } from "../ffmpeg/binary";
-import { rememberApprovedLocalReadPath, resolveApprovedLocalMediaPath } from "../project/manager";
-import { getRecordingsDir, getTelemetryPathForVideo } from "../utils";
-import { getCompanionAudioStartDelayMs, getUsableCompanionAudioCandidates } from "./diagnostics";
-import { normalizeCursorTelemetrySamples, writeCursorTelemetry } from "../cursor/telemetry";
-import { listRecordings } from "./library";
 import type {
 	RecordingImportResult,
 	RecordingWebcamSource,
 } from "../../../src/types/recordingLibrary";
+import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
+import { normalizeCursorTelemetrySamples, writeCursorTelemetry } from "../cursor/telemetry";
+import { getFfmpegBinaryPath } from "../ffmpeg/binary";
+import { probeNativeVideoMetadata } from "../ffmpeg/metadata";
+import { rememberApprovedLocalReadPath, resolveApprovedLocalMediaPath } from "../project/manager";
+import type { CursorTelemetryPoint } from "../types";
+import { getRecordingsDir, getTelemetryPathForVideo } from "../utils";
+import { getCompanionAudioStartDelayMs, getUsableCompanionAudioCandidates } from "./diagnostics";
+import { listRecordings } from "./library";
+import { appendSequenceCursor } from "./sequenceCursor";
+import { isLibrarySequenceSource } from "./sequenceSource";
+import { composeSequenceWebcam, sequenceWebcamOutputs } from "./sequenceWebcam";
 
 const run = promisify(execFile);
 async function ffmpeg(args: string[], signal?: AbortSignal) {
 	await run(
-		getFfmpegBinaryPath(),
+		await getFfmpegBinaryPath(),
 		["-hide_banner", "-loglevel", "error", "-nostdin", "-y", ...args],
 		{ signal, timeout: 60 * 60 * 1000, maxBuffer: 1024 * 1024, windowsHide: true },
 	);
 }
 async function probe(file: string, signal?: AbortSignal) {
-	const meta = await probeNativeVideoMetadata(getFfmpegBinaryPath(), file, signal);
+	const meta = await probeNativeVideoMetadata(await getFfmpegBinaryPath(), file, signal);
 	return {
 		width: meta.width,
 		height: meta.height,
@@ -45,9 +47,10 @@ async function normalize(
 	format: Format,
 	copyVideo: boolean,
 	signal?: AbortSignal,
+	includeCompanions = true,
 ) {
 	const meta = await probe(file, signal);
-	const candidates = await getUsableCompanionAudioCandidates(file);
+	const candidates = includeCompanions ? await getUsableCompanionAudioCandidates(file) : [];
 	const companion = candidates[0];
 	const system = companion?.usablePaths.includes(companion.systemPath)
 		? companion.systemPath
@@ -105,7 +108,8 @@ export async function importRecording(
 	signal?: AbortSignal,
 ): Promise<RecordingImportResult> {
 	const entry = (await listRecordings()).find((entry) => entry.path === recordingPath);
-	if (!entry) throw new Error("Recording is no longer in Videos");
+	const added = entry?.path ?? (await resolveApprovedLocalMediaPath(recordingPath));
+	if (!added) throw new Error("Video is no longer available or has not been selected");
 	const current = await resolveApprovedLocalMediaPath(currentPath);
 	if (!current) throw new Error("Current video is no longer available");
 	const server = getMediaServerBaseUrl();
@@ -129,7 +133,7 @@ export async function importRecording(
 		// Only our own normalized source format may be copied across appends.
 		const copyVideo = isLibrarySequenceSource(current);
 		await normalize(current, normalizedBase, format, copyVideo, signal);
-		await normalize(entry.path, normalizedNew, format, false, signal);
+		await normalize(added, normalizedNew, format, false, signal, Boolean(entry));
 		const baseMeta = await probe(normalizedBase, signal);
 		const newMeta = await probe(normalizedNew, signal);
 		await fs.writeFile(path.join(work, "list.txt"), "file 'base.mkv'\nfile 'new.mkv'\n");
@@ -183,11 +187,17 @@ export async function importRecording(
 			signal,
 		);
 		const sourceStartMs = Math.round(baseMeta.duration * 1000);
-		const samples = [];
-		for (const [file, offset, meta] of [
-			[current, 0, base],
-			[entry.path, sourceStartMs, await probe(entry.path, signal)],
-		] as const) {
+		const durationMs = Math.round(newMeta.duration * 1000);
+		const samples: CursorTelemetryPoint[] = [];
+		const telemetrySources = [{ file: current, offset: 0, end: sourceStartMs, meta: base }];
+		if (entry)
+			telemetrySources.push({
+				file: added,
+				offset: sourceStartMs,
+				end: sourceStartMs + durationMs,
+				meta: await probe(added, signal),
+			});
+		for (const { file, offset, end, meta } of telemetrySources) {
 			let points: ReturnType<typeof normalizeCursorTelemetrySamples> = [];
 			try {
 				points = normalizeCursorTelemetrySamples(
@@ -196,29 +206,16 @@ export async function importRecording(
 			} catch {
 				/* Recording may not contain cursor telemetry. */
 			}
-			const scale = Math.min(format.width / meta.width, format.height / meta.height);
-			samples.push(
-				...points.map((point) => ({
-					...point,
-					timeMs: point.timeMs + offset,
-					cx:
-						(point.cx * meta.width * scale + (format.width - meta.width * scale) / 2) /
-						format.width,
-					cy:
-						(point.cy * meta.height * scale +
-							(format.height - meta.height * scale) / 2) /
-						format.height,
-				})),
-			);
+			appendSequenceCursor(samples, points, meta, format, offset, end);
 		}
 		await writeCursorTelemetry(output, samples);
 		const webcam = await composeSequenceWebcam(
 			current,
-			entry.path,
+			entry ? added : null,
 			output,
 			work,
 			sourceStartMs,
-			Math.round(newMeta.duration * 1000),
+			durationMs,
 			currentWebcam,
 			signal,
 		);
@@ -229,8 +226,8 @@ export async function importRecording(
 			webcam,
 			url: buildMediaUrl(server, output),
 			sourceStartMs,
-			durationMs: Math.round(newMeta.duration * 1000),
-			totalDurationMs: sourceStartMs + Math.round(newMeta.duration * 1000),
+			durationMs,
+			totalDurationMs: sourceStartMs + durationMs,
 		};
 	} catch (error) {
 		await Promise.all(outputs.map((file) => fs.rm(file, { force: true })));

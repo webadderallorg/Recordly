@@ -89,17 +89,19 @@ export function useZoomRegionCommands({
 	);
 
 	const handleZoomSuggested = useCallback(
-		(span: Span, focus: ZoomFocus) => {
+		(span: Span, focus: ZoomFocus, mode: ZoomMode = "auto") => {
+			const depth = mode === "manual" ? DEFAULT_ZOOM_DEPTH : DEFAULT_AUTO_ZOOM_DEPTH;
 			const newRegion: ZoomRegion = {
 				id: `zoom-${nextZoomIdRef.current++}`,
 				startMs: Math.round(span.start),
 				endMs: Math.round(span.end),
-				depth: DEFAULT_AUTO_ZOOM_DEPTH,
-				focus: clampFocusToDepth(focus, DEFAULT_AUTO_ZOOM_DEPTH),
+				depth,
+				focus: clampFocusToDepth(focus, depth),
 				focusSpace: "source",
-				mode: "auto",
+				mode,
 			};
 			setZoomRegions((current) => [...current, newRegion]);
+			return newRegion.id;
 		},
 		[nextZoomIdRef, setZoomRegions],
 	);
@@ -163,12 +165,16 @@ export function useZoomRegionCommands({
 		[selectedZoomId, setZoomRegions],
 	);
 	const handleZoomDelete = useCallback(
-		(id: string) => {
-			setZoomRegions((current) => current.filter((region) => region.id !== id));
-			if (selectedZoomId === id) setSelectedZoomId(null);
+		(target: string | readonly string[]) => {
+			const ids = new Set(typeof target === "string" ? [target] : target);
+			setZoomRegions((current) => current.filter((region) => !ids.has(region.id)));
+			setSelectedZoomId((current) => (current && ids.has(current) ? null : current));
 		},
-		[selectedZoomId, setSelectedZoomId, setZoomRegions],
+		[setSelectedZoomId, setZoomRegions],
 	);
+	const handleClearZooms = useCallback(() => {
+		setZoomRegions((current) => (current.length > 0 ? [] : current));
+	}, [setZoomRegions]);
 
 	return {
 		handleSelectZoom,
@@ -179,5 +185,6 @@ export function useZoomRegionCommands({
 		handleZoomDepthChange,
 		handleZoomModeChange,
 		handleZoomDelete,
+		handleClearZooms,
 	};
 }

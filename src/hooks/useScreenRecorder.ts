@@ -1,3 +1,4 @@
+import { useAgentCapture } from "./agentCapture";
 import { useRecorderCaptureSetup } from "./useRecorderCaptureSetup";
 import { useRecorderClock } from "./useRecorderClock";
 import { useRecorderControls } from "./useRecorderControls";
@@ -47,6 +48,7 @@ type UseScreenRecorderReturn = {
 	systemAudioEnabled: boolean;
 	setSystemAudioEnabled: (enabled: boolean) => void;
 	webcamEnabled: boolean;
+	webcamRecordingError: string | null;
 	setWebcamEnabled: (enabled: boolean) => void;
 	webcamDeviceId: string | undefined;
 	setWebcamDeviceId: (deviceId: string | undefined) => void;
@@ -73,6 +75,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	useRecorderSubscriptions({ ...context, ...stop });
 	const startup = useRecorderStartup(context);
 	const controls = useRecorderControls({ ...context, ...stop, ...startup });
+	useAgentCapture({ ...context, ...stop, ...startup, ...controls });
 	const {
 		recording,
 		restarting,
@@ -94,6 +97,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		systemAudioEnabled,
 		persistSystemAudioEnabled,
 		webcamEnabled,
+		webcamRecordingError,
 		persistWebcamEnabled,
 		webcamDeviceId,
 		persistWebcamDeviceId,
@@ -121,6 +125,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		systemAudioEnabled,
 		setSystemAudioEnabled: persistSystemAudioEnabled,
 		webcamEnabled,
+		webcamRecordingError,
 		setWebcamEnabled: persistWebcamEnabled,
 		webcamDeviceId,
 		setWebcamDeviceId: persistWebcamDeviceId,

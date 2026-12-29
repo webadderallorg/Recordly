@@ -6,27 +6,36 @@ const mocks = vi.hoisted(() => ({
 	spawn: vi.fn(),
 	mkdir: vi.fn(),
 	rm: vi.fn(),
+	stat: vi.fn(),
 	remove: vi.fn(),
 	normalize: vi.fn(),
 	source: vi.fn(),
 	gpu: vi.fn(),
+	cuda: vi.fn(),
+	cudaSkipReason: vi.fn(),
+	buildExportArgs: vi.fn(),
+	cachedEncoder: null as typeof import("../../state").cachedNativeVideoEncoder,
 }));
 vi.mock("electron", () => ({ app: { getPath: () => path.resolve("/recordly-temp") } }));
 vi.mock("node:child_process", () => ({ spawn: mocks.spawn }));
 vi.mock("node:fs/promises", () => ({
-	default: { mkdir: mocks.mkdir, rm: mocks.rm, stat: vi.fn() },
+	default: { mkdir: mocks.mkdir, rm: mocks.rm, stat: mocks.stat },
 }));
 vi.mock("../../ffmpeg/binary", () => ({ getFfprobeBinaryPath: () => "ffprobe" }));
 vi.mock("../../nativeVideoExport", () => ({
 	buildNativeStaticLayoutChunks: () => [{ index: 0, startSec: 0, durationSec: 1 }],
-	buildNativeVideoExportArgs: () => ["probe"],
-	getNativeVideoInputByteSize: () => 64 * 64 * 4,
+	buildNativeVideoExportArgs: mocks.buildExportArgs,
+	getNativeVideoInputByteSize: (width: number, height: number) => width * height * 4,
 	getPreferredNativeVideoEncoders: () => ["h264_nvenc"],
 	parseAvailableFfmpegEncoders: () => new Set(["h264_nvenc", "libx264"]),
 }));
 vi.mock("../../state", () => ({
-	cachedNativeVideoEncoder: null,
-	setCachedNativeVideoEncoder: vi.fn(),
+	get cachedNativeVideoEncoder() {
+		return mocks.cachedEncoder;
+	},
+	setCachedNativeVideoEncoder: (encoder: typeof mocks.cachedEncoder) => {
+		mocks.cachedEncoder = encoder;
+	},
 }));
 vi.mock("./constants", () => ({
 	execFileAsync: async () => ({ stdout: "synthetic encoder list" }),
@@ -48,14 +57,14 @@ vi.mock("./probe", () => ({ validateNativeVideoOutputFile: vi.fn() }));
 vi.mock("./timeline", () => ({ prepareNativeStaticLayoutTimelineMap: vi.fn() }));
 vi.mock("./staticFfmpeg", () => ({ renderNativeStaticFfmpeg: vi.fn() }));
 vi.mock("./capabilities", () => ({
-	getExperimentalNvidiaCudaExportSkipReason: () => "disabled",
+	getExperimentalNvidiaCudaExportSkipReason: mocks.cudaSkipReason,
 	isExplicitNvidiaCudaExportEnabled: () => false,
 	isNvidiaCudaForceVideoOnlyEnabled: () => false,
 	isValidatedNvidiaCudaFallbackCandidate: () => false,
 }));
 vi.mock("./gpuArgs", () => ({ canMuxNvidiaCudaSourceAudioInline: () => false }));
 vi.mock("./gpuProcess", () => ({
-	runExperimentalNvidiaCudaStaticLayoutExport: vi.fn(),
+	runExperimentalNvidiaCudaStaticLayoutExport: mocks.cuda,
 	runExperimentalWindowsGpuStaticLayoutExport: mocks.gpu,
 }));
 vi.mock("./telemetry", () => ({
@@ -66,9 +75,14 @@ vi.mock("./telemetry", () => ({
 	prepareNvidiaCudaCursorTelemetry: async () => null,
 }));
 
+import { muxNativeVideoExportAudio } from "./audio";
 import { probeNativeVideoEncoder, resolveNativeVideoEncoder } from "./encoder";
 import { tryNativeStaticGpuExport } from "./gpuAttempt";
-import { nativeStaticLayoutExportSessions } from "./sessions";
+import {
+	cancelNativeStaticLayoutSession,
+	nativeStaticLayoutExportSessions,
+	watchExportOwner,
+} from "./sessions";
 import { exportNativeStaticLayoutVideo } from "./staticLayout";
 import type { NativeStaticLayoutExportOptions } from "./types";
 
@@ -91,17 +105,22 @@ const options: NativeStaticLayoutExportOptions = {
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.useFakeTimers();
+	vi.stubEnv("RECORDLY_METAL_EXPORT", undefined);
 	mocks.mkdir.mockResolvedValue(undefined);
 	mocks.rm.mockResolvedValue(undefined);
 	mocks.remove.mockResolvedValue(undefined);
 	mocks.normalize.mockImplementation(async (value) => value);
 	mocks.source.mockRejectedValue(new Error("source preparation reached"));
 	mocks.gpu.mockRejectedValue(new Error("GPU unavailable"));
+	mocks.cudaSkipReason.mockReturnValue("disabled");
+	mocks.buildExportArgs.mockReturnValue(["probe"]);
+	mocks.cachedEncoder = null;
 	nativeStaticLayoutExportSessions.clear();
 	vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 afterEach(() => {
 	Object.defineProperty(process, "platform", platform);
+	vi.unstubAllEnvs();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
@@ -141,14 +160,41 @@ describe("native static-layout paths", () => {
 		).rejects.toThrow("source preparation reached");
 		const directory = mocks.mkdir.mock.calls[0][0] as string;
 		expect(path.dirname(directory)).toBe(path.resolve("/recordly-temp"));
-		expect(path.basename(directory)).toMatch(
-			sessionId ? /^recordly-session_01\.v2$/ : /^recordly-static-layout-/,
-		);
+		expect(path.basename(directory)).toMatch(/^recordly-static-layout-/);
 		expect(output).toHaveBeenCalledWith(`${directory}.mp4`);
-		expect(mocks.rm).toHaveBeenCalledWith(directory, { force: true, recursive: true });
+		expect(mocks.rm).toHaveBeenCalledWith(directory, {
+			force: true,
+			recursive: true,
+			maxRetries: 3,
+		});
 		expect(nativeStaticLayoutExportSessions.size).toBe(0);
 	});
 
+	it("rejects overlapping IDs without releasing the owner's files or reservation", async () => {
+		const sessionId = "same";
+		const pending = Promise.withResolvers<void>();
+		const started = Promise.withResolvers<void>();
+		mocks.source.mockImplementationOnce(async () => {
+			started.resolve();
+			await pending.promise;
+			throw Error("finished");
+		});
+		const first = exportNativeStaticLayoutVideo("ffmpeg", { ...options, sessionId });
+		await started.promise;
+		const owner = nativeStaticLayoutExportSessions.get(sessionId);
+		expect(owner).toBeDefined();
+		try {
+			await expect(
+				exportNativeStaticLayoutVideo("ffmpeg", { ...options, sessionId }),
+			).rejects.toThrow("already active");
+			expect(nativeStaticLayoutExportSessions.get(sessionId)).toBe(owner);
+			expect(mocks.rm).not.toHaveBeenCalled();
+		} finally {
+			pending.resolve();
+			await expect(first).rejects.toThrow("finished");
+		}
+		expect(nativeStaticLayoutExportSessions.has(sessionId)).toBe(false);
+	});
 	it("rejects cursor telemetry when the static backend cannot render it", async () => {
 		await expect(
 			exportNativeStaticLayoutVideo("ffmpeg", {
@@ -157,6 +203,51 @@ describe("native static-layout paths", () => {
 			}),
 		).rejects.toThrow("cursor telemetry requires the Windows GPU compositor");
 		expect(mocks.mkdir).not.toHaveBeenCalled();
+	});
+
+	it("aborts static export on renderer loss and detaches the owner after cleanup", async () => {
+		const owner = new EventEmitter();
+		const interrupted = vi.fn();
+		await expect(
+			exportNativeStaticLayoutVideo(
+				"ffmpeg",
+				options,
+				undefined,
+				() => {
+					owner.emit("render-process-gone", {}, { reason: "oom" });
+				},
+				(session) =>
+					watchExportOwner(
+						owner as never,
+						session,
+						() => void cancelNativeStaticLayoutSession(session),
+						interrupted,
+					),
+			),
+		).rejects.toThrow("cancelled");
+		expect(interrupted).toHaveBeenCalledOnce();
+		expect(mocks.source).not.toHaveBeenCalled();
+		expect(owner.eventNames()).toEqual([]);
+		expect(nativeStaticLayoutExportSessions.size).toBe(0);
+	});
+
+	it("removes a retained mux output if cancelled while removing chunks", async () => {
+		const sessionId = "static-late-cancel";
+		const outputPath = path.resolve("/recordly-temp", `${sessionId}-final.mp4`);
+		mocks.stat.mockResolvedValue({ size: 100 });
+		mocks.source.mockResolvedValue({ inputPath: options.inputPath, elapsedMs: 0 });
+		vi.mocked(muxNativeVideoExportAudio).mockResolvedValue({ outputPath, metrics: {} });
+		mocks.rm.mockImplementationOnce(async () => {
+			const session = nativeStaticLayoutExportSessions.get(sessionId);
+			expect(session).toBeDefined();
+			session!.terminating = true;
+		});
+
+		await expect(
+			exportNativeStaticLayoutVideo("ffmpeg", { ...options, sessionId }),
+		).rejects.toThrow("Native static layout export was cancelled");
+		expect(mocks.remove).toHaveBeenCalledWith(outputPath, true);
+		expect(nativeStaticLayoutExportSessions.has(sessionId)).toBe(false);
 	});
 });
 
@@ -169,6 +260,51 @@ function child() {
 }
 
 describe("encoder probe failures", () => {
+	it.each([
+		{ width: 1920, height: 1080, probeWidth: 256, probeHeight: 256 },
+		{ width: 128, height: 180, probeWidth: 128, probeHeight: 180 },
+	])("probes within the $width × $height output dimensions", async (dimensions) => {
+		const process = child();
+		mocks.spawn.mockImplementationOnce(() => {
+			queueMicrotask(() => process.emit("close", 0));
+			return process;
+		});
+		await expect(
+			resolveNativeVideoEncoder("ffmpeg", { ...dimensions, encodingMode: "balanced" }),
+		).resolves.toBe("h264_nvenc");
+		expect(mocks.buildExportArgs).toHaveBeenCalledExactlyOnceWith(
+			"h264_nvenc",
+			expect.objectContaining({
+				width: dimensions.probeWidth,
+				height: dimensions.probeHeight,
+			}),
+			expect.any(String),
+		);
+		const [frame] = process.stdin.end.mock.calls[0];
+		expect(frame.byteLength).toBe(dimensions.probeWidth * dimensions.probeHeight * 4);
+	});
+
+	it("rechecks encoders when a smaller output changes the probe size", async () => {
+		for (const code of [0, 1, 0]) {
+			mocks.spawn.mockImplementationOnce(() => {
+				const process = child();
+				queueMicrotask(() => process.emit("close", code));
+				return process;
+			});
+		}
+
+		await expect(
+			resolveNativeVideoEncoder("ffmpeg", { ...options, width: 1920, height: 1080 }),
+		).resolves.toBe("h264_nvenc");
+		await expect(
+			resolveNativeVideoEncoder("ffmpeg", { ...options, width: 1280, height: 720 }),
+		).resolves.toBe("h264_nvenc");
+		expect(mocks.spawn).toHaveBeenCalledTimes(1);
+
+		await expect(resolveNativeVideoEncoder("ffmpeg", options)).resolves.toBe("libx264");
+		expect(mocks.spawn).toHaveBeenCalledTimes(3);
+	});
+
 	it("continues to a usable encoder after an asynchronous stdin failure", async () => {
 		const failed = child();
 		const successful = child();
@@ -181,7 +317,7 @@ describe("encoder probe failures", () => {
 				queueMicrotask(() => successful.emit("close", 0));
 				return successful;
 			});
-		await expect(resolveNativeVideoEncoder("ffmpeg", "balanced")).resolves.toBe("libx264");
+		await expect(resolveNativeVideoEncoder("ffmpeg", options)).resolves.toBe("libx264");
 		expect(mocks.spawn).toHaveBeenCalledTimes(2);
 		expect(vi.getTimerCount()).toBe(0);
 	});
@@ -192,7 +328,7 @@ describe("encoder probe failures", () => {
 	])("settles false on %s errors and handles teardown errors", async (stream) => {
 		const process = child();
 		mocks.spawn.mockReturnValueOnce(process);
-		const result = probeNativeVideoEncoder("ffmpeg", "libx264", "balanced");
+		const result = probeNativeVideoEncoder("ffmpeg", "libx264", options);
 		const emitter = stream === "process" ? process : process.stdin;
 		expect(() => emitter.emit("error", new Error("synthetic EPIPE"))).not.toThrow();
 		await expect(result).resolves.toBe(false);
@@ -218,7 +354,7 @@ describe("encoder probe failures", () => {
 			});
 			mocks.spawn.mockReturnValueOnce(process);
 		}
-		await expect(probeNativeVideoEncoder("ffmpeg", "libx264", "balanced")).resolves.toBe(false);
+		await expect(probeNativeVideoEncoder("ffmpeg", "libx264", options)).resolves.toBe(false);
 		expect(mocks.remove).toHaveBeenCalled();
 		expect(vi.getTimerCount()).toBe(0);
 	});
@@ -226,17 +362,63 @@ describe("encoder probe failures", () => {
 	it("keeps successful close behavior and bounds a hung probe", async () => {
 		const success = child();
 		mocks.spawn.mockReturnValueOnce(success);
-		const result = probeNativeVideoEncoder("ffmpeg", "libx264", "balanced");
+		const result = probeNativeVideoEncoder("ffmpeg", "libx264", options);
 		success.emit("close", 0);
 		await expect(result).resolves.toBe(true);
 		const hung = child();
 		mocks.spawn.mockReturnValueOnce(hung);
-		const timeout = probeNativeVideoEncoder("ffmpeg", "libx264", "balanced");
+		const timeout = probeNativeVideoEncoder("ffmpeg", "libx264", options);
 		await vi.advanceTimersByTimeAsync(15_000);
 		await expect(timeout).resolves.toBe(false);
 		expect(hung.kill).toHaveBeenCalledWith("SIGKILL");
 		expect(vi.getTimerCount()).toBe(0);
 	});
+});
+
+it("reports a failed CUDA attempt before continuing the same export on D3D11", async () => {
+	Object.defineProperty(process, "platform", { value: "win32" });
+	mocks.cudaSkipReason.mockReturnValueOnce(null);
+	mocks.cuda.mockRejectedValueOnce(new Error("NVENC initialization failed"));
+	mocks.stat.mockResolvedValueOnce({ size: 512 });
+	const onProgress = vi.fn();
+	mocks.gpu.mockImplementationOnce(async () => {
+		expect(onProgress).toHaveBeenCalledExactlyOnceWith({
+			sessionId: "active-export",
+			backend: "windows-d3d11-compositor",
+			stage: "preparing",
+			currentFrame: 0,
+			totalFrames: 30,
+			percentage: 0,
+			nvidiaCudaFailed: true,
+		});
+		return { elapsedMs: 4, summary: { frames: 30, seconds: 1 } };
+	});
+
+	await expect(
+		tryNativeStaticGpuExport({
+			ffmpegPath: "ffmpeg",
+			options: {
+				...options,
+				sessionId: "active-export",
+				experimentalWindowsGpuCompositor: true,
+				experimentalNvidiaCudaExport: true,
+			},
+			session: { terminating: false, currentProcess: null },
+			chunkDirectory: "/recordly-temp/session",
+			videoOnlyPath: "/recordly-temp/session.mp4",
+			metrics: {
+				chunkCount: 0,
+				chunkDurationSec: 1,
+				chunkExecMs: 0,
+				fallbackChunkCount: 0,
+				chunks: [],
+			},
+			onProgress,
+			validateRenderedVideoOutput: vi.fn(),
+		}),
+	).resolves.toMatchObject({ didRenderVideo: true, didMuxAudioInline: false });
+	expect(mocks.cuda).toHaveBeenCalledOnce();
+	expect(mocks.gpu).toHaveBeenCalledOnce();
 });
 
 it.each([

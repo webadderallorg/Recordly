@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { useScopedT } from "@/contexts/I18nContext";
 import { saveAppSetting } from "@/lib/appSettings";
+import { uiEntrance } from "@/lib/uiSpring";
 import {
 	OnboardingBody,
 	OnboardingFooter,
@@ -14,16 +15,20 @@ import {
 } from "./OnboardingLayout";
 import { PermissionsConfetti } from "./PermissionsConfetti";
 
+type Permission = "screen" | "accessibility";
+
 export function OnboardingPermissions({
 	onBack,
 	onFinish,
 	preview = false,
+	persistRequest = true,
 	showFooter = true,
 	onReadyChange,
 }: {
 	onBack?: () => void;
-	onFinish: () => void;
+	onFinish?: () => void;
 	preview?: boolean;
+	persistRequest?: boolean;
 	showFooter?: boolean;
 	onReadyChange?: (ready: boolean) => void;
 }) {
@@ -36,22 +41,38 @@ export function OnboardingPermissions({
 		screen: false,
 		accessibility: false,
 	});
-	const [busy, setBusy] = useState<string>();
+	const [busy, setBusy] = useState<Permission>();
+	const [allowClicked, setAllowClicked] = useState({ screen: false, accessibility: false });
 	const [statusError, setStatusError] = useState<string>();
 	const [requestError, setRequestError] = useState<string>();
 	const error = requestError ?? statusError;
 	const mounted = useRef(false);
 	const refreshing = useRef(false);
-	const finishedWithoutPermissions = useRef(false);
 	const canSimulate = import.meta.env.DEV && preview;
 	useEffect(() => {
-		if (!preview) saveAppSetting("recordly.onboarding.permissionsRequested", true);
-	}, [preview]);
+		if (!preview && persistRequest)
+			saveAppSetting("recordly.onboarding.permissionsRequested", true);
+	}, [preview, persistRequest]);
 	// Preview resets only the displayed state; macOS remains the source of actual grants.
 	const granted = {
 		screen: screenGranted && !(canSimulate && simulatedMissing.screen),
 		accessibility: accessibilityGranted && !(canSimulate && simulatedMissing.accessibility),
 	};
+	const preloadScreen = !granted.screen;
+	const preloadAccessibility = !granted.accessibility;
+	useEffect(() => {
+		if (platform !== "mac") return;
+		const permissions: Permission[] = [];
+		if (preloadScreen) permissions.push("screen");
+		if (preloadAccessibility) permissions.push("accessibility");
+		void window.electronAPI.preloadPermissionAccessories(permissions).catch(() => undefined);
+	}, [platform, preloadScreen, preloadAccessibility]);
+	useEffect(() => {
+		if (platform !== "mac") return;
+		return () => {
+			void window.electronAPI.preloadPermissionAccessories([]).catch(() => undefined);
+		};
+	}, [platform]);
 	const canFinish =
 		!statusError &&
 		platform !== "checking" &&
@@ -119,46 +140,69 @@ export function OnboardingPermissions({
 			document.removeEventListener("visibilitychange", visible);
 		};
 	}, [platform, refresh, t]);
-	const allow = async (permission: "screen" | "accessibility") => {
+	const allow = async (permission: Permission) => {
 		if (busy) return;
 		const testSetup = canSimulate && simulatedMissing[permission];
 		setBusy(permission);
 		try {
-			if (testSetup) {
-				const opened = await (permission === "screen"
-					? window.electronAPI.openScreenRecordingPreferences(true)
-					: window.electronAPI.openAccessibilityPreferences(true));
-				if (!opened.success) throw new Error(t("openSettingsFailed"));
-			} else if (permission === "accessibility") {
-				const result = await window.electronAPI.requestAccessibilityPermission();
-				if (!result.success) throw new Error(t("accessibilityFailed"));
-				if (!result.trusted) {
-					const opened = await window.electronAPI.openAccessibilityPreferences();
-					if (!opened.success) throw new Error(t("openSettingsFailed"));
-				}
+			if (allowClicked[permission]) {
+				const result =
+					await window.electronAPI.requestRecordingPermissionPrompt(permission);
+				if (!result.success) throw new Error(t("permissionFailed"));
 			} else {
-				const result = await window.electronAPI.openScreenRecordingPreferences();
-				if (!result.success) throw new Error(t("openSettingsFailed"));
+				setAllowClicked((current) => ({ ...current, [permission]: true }));
+				try {
+					const opened = await (permission === "screen"
+						? window.electronAPI.openScreenRecordingPreferences(testSetup || undefined)
+						: window.electronAPI.openAccessibilityPreferences(testSetup || undefined));
+					if (!opened.success) throw new Error(t("openSettingsFailed"));
+				} catch (error) {
+					setAllowClicked((current) => ({ ...current, [permission]: false }));
+					throw error;
+				}
+				if (testSetup)
+					setSimulatedMissing((current) => ({ ...current, [permission]: false }));
 			}
 			await refresh();
 			setRequestError(undefined);
-			if (testSetup) setSimulatedMissing((current) => ({ ...current, [permission]: false }));
 		} catch {
 			setRequestError(t("permissionFailed"));
 		} finally {
 			setBusy(undefined);
 		}
 	};
-	useEffect(() => {
-		if (platform !== "other" || finishedWithoutPermissions.current) return;
-		finishedWithoutPermissions.current = true;
-		onFinish();
-	}, [platform, onFinish]);
-
-	// Windows and Linux choose a capture source when recording starts. They do
-	// not have the macOS screen-recording and Accessibility permission setup.
-	if (platform === "other") return null;
 	if (platform === "checking") return <div role="status">{t("checking")}</div>;
+
+	const footer = showFooter && onFinish && (
+		<OnboardingFooter>
+			{onBack ? (
+				<Button variant="ghost" aria-label={t("backToAccount")} onPress={onBack}>
+					<ArrowLeft size={16} />
+					{t("back")}
+				</Button>
+			) : (
+				<div />
+			)}
+			<OnboardingPrimaryAction isDisabled={!canFinish} onPress={onFinish}>
+				{t("startRecording")}
+			</OnboardingPrimaryAction>
+		</OnboardingFooter>
+	);
+
+	// Windows and Linux choose a capture source after opening the recording HUD.
+	if (platform === "other")
+		return (
+			<>
+				<OnboardingBody scrollable={false}>
+					<OnboardingHeader
+						centered
+						title={<OnboardingTitle text={t("welcomeTitle")} />}
+						description={t(preview ? "otherDescription" : "signedIn")}
+					/>
+				</OnboardingBody>
+				{footer}
+			</>
+		);
 
 	return (
 		<div
@@ -179,6 +223,7 @@ export function OnboardingPermissions({
 							isDisabled={Boolean(busy)}
 							onPress={() => {
 								setSimulatedMissing({ screen: true, accessibility: true });
+								setAllowClicked({ screen: false, accessibility: false });
 								setRequestError(undefined);
 								setStatusError(undefined);
 							}}
@@ -207,9 +252,8 @@ export function OnboardingPermissions({
 							initial={reduceMotion ? false : { opacity: 0, y: 10 }}
 							animate={{ opacity: 1, y: 0 }}
 							transition={{
-								duration: reduceMotion ? 0 : 0.3,
+								...(reduceMotion ? { duration: 0 } : uiEntrance),
 								delay: reduceMotion ? 0 : 0.1 + index * 0.07,
-								ease: [0.22, 1, 0.36, 1],
 							}}
 							className="onboarding-permission-row"
 						>
@@ -236,15 +280,19 @@ export function OnboardingPermissions({
 										className="onboarding-permission-button w-full rounded-xl text-accent"
 										isDisabled={Boolean(busy)}
 										onPress={() => void allow(key)}
-										aria-label={t("allowPermission", undefined, {
-											permission: name,
-										})}
+										aria-label={t(
+											allowClicked[key]
+												? "openPermissionPromptLabel"
+												: "allowPermission",
+											undefined,
+											{
+												permission: name,
+											},
+										)}
 									>
-										{busy === key
-											? t("opening")
-											: t("allowPermission", undefined, {
-													permission: name,
-												})}
+										{allowClicked[key]
+											? t("openPermissionPrompt")
+											: t("allowPermission", undefined, { permission: name })}
 									</Button>
 								)}
 							</div>
@@ -257,21 +305,7 @@ export function OnboardingPermissions({
 					</p>
 				)}
 			</OnboardingBody>
-			{showFooter && (
-				<OnboardingFooter>
-					{onBack ? (
-						<Button variant="ghost" aria-label={t("backToAccount")} onPress={onBack}>
-							<ArrowLeft size={16} />
-							{t("back")}
-						</Button>
-					) : (
-						<div />
-					)}
-					<OnboardingPrimaryAction isDisabled={!canFinish} onPress={onFinish}>
-						{t("startRecording")}
-					</OnboardingPrimaryAction>
-				</OnboardingFooter>
-			)}
+			{footer}
 		</div>
 	);
 }

@@ -3,11 +3,21 @@ import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { setWindowsCaptureOutputBuffer, setWindowsCaptureTargetPath } from "../state";
-import { waitForWindowsCaptureStop } from "./windows";
+import * as state from "../state";
+import {
+	attachWindowsCaptureLifecycle,
+	waitForWindowsCaptureStart,
+	waitForWindowsCaptureStop,
+} from "./windows";
+
+const { setWindowsCaptureOutputBuffer, setWindowsCaptureTargetPath } = state;
 
 const windowsCaptureSource = readFileSync(
 	fileURLToPath(new URL("../../native/wgc-capture/src/wgc_session.cpp", import.meta.url)),
+	"utf8",
+);
+const windowsCaptureMain = readFileSync(
+	new URL("../../native/wgc-capture/src/main.cpp", import.meta.url),
 	"utf8",
 );
 
@@ -18,6 +28,9 @@ vi.mock("electron", () => ({
 	BrowserWindow: {
 		getAllWindows: () => [],
 	},
+}));
+vi.mock("../register/exportDiagnostics", () => ({
+	recordNativeCaptureProcessDiagnostic: vi.fn(),
 }));
 
 class FakeCaptureProcess extends EventEmitter {
@@ -31,6 +44,74 @@ class FakeCaptureProcess extends EventEmitter {
 		return true;
 	});
 }
+
+describe("waitForWindowsCaptureStart", () => {
+	it("reads the encoded dimensions before the split start marker", async () => {
+		const proc = new FakeCaptureProcess();
+		const started = waitForWindowsCaptureStart(
+			proc as unknown as Parameters<typeof waitForWindowsCaptureStart>[0],
+		);
+		proc.stdout.write("CAPTURE_SIZE:764x");
+		proc.stdout.write("562\r\nRecording star");
+		proc.stdout.write("ted\r\n");
+		await expect(started).resolves.toEqual({
+			captureSize: { width: 764, height: 562 },
+			systemAudioCaptureUnavailable: false,
+		});
+	});
+
+	it("reads the fixed recording origin on a display with negative screen coordinates", async () => {
+		const proc = new FakeCaptureProcess();
+		const started = waitForWindowsCaptureStart(
+			proc as unknown as Parameters<typeof waitForWindowsCaptureStart>[0],
+		);
+		proc.stdout.write("CAPTURE_ORIGIN:-1801,");
+		proc.stdout.write("50\r\nCAPTURE_SIZE:1702x652\r\nRecording started\r\n");
+		await expect(started).resolves.toEqual({
+			captureSize: { width: 1702, height: 652, physicalOrigin: { x: -1801, y: 50 } },
+			systemAudioCaptureUnavailable: false,
+		});
+	});
+
+	it("accepts legacy start events without dimensions", async () => {
+		const proc = new FakeCaptureProcess();
+		const started = waitForWindowsCaptureStart(
+			proc as unknown as Parameters<typeof waitForWindowsCaptureStart>[0],
+		);
+		proc.stdout.write("Recording started\r\n");
+		await expect(started).resolves.toEqual({
+			captureSize: null,
+			systemAudioCaptureUnavailable: false,
+		});
+	});
+
+	it("reports a split system audio marker from stdout before recording starts", async () => {
+		const proc = new FakeCaptureProcess();
+		const started = waitForWindowsCaptureStart(
+			proc as unknown as Parameters<typeof waitForWindowsCaptureStart>[0],
+		);
+		proc.stdout.write("SYSTEM_AUDIO_CAPTURE_UN");
+		proc.stderr.write("WASAPI did not start\r\n");
+		proc.stdout.write("AVAILABLE\r\nRecording started\r\n");
+		await expect(started).resolves.toEqual({
+			captureSize: null,
+			systemAudioCaptureUnavailable: true,
+		});
+	});
+
+	it("includes stderr flushed after exit when the selected window handle is stale", async () => {
+		const proc = new FakeCaptureProcess();
+		setWindowsCaptureOutputBuffer("");
+		const started = waitForWindowsCaptureStart(
+			proc as unknown as Parameters<typeof waitForWindowsCaptureStart>[0],
+		);
+		proc.emit("exit", 1);
+		setWindowsCaptureOutputBuffer("ERROR: Invalid window handle 42\n");
+		proc.emit("close", 1);
+		await expect(started).rejects.toThrow("Invalid window handle");
+		setWindowsCaptureOutputBuffer("");
+	});
+});
 
 describe("waitForWindowsCaptureStop", () => {
 	beforeEach(() => {
@@ -108,6 +189,39 @@ describe("waitForWindowsCaptureStop", () => {
 		expect(proc.kill).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		true,
+		false,
+	])("allows one fresh finalization deadline, completes=%s", async (completes) => {
+		vi.useFakeTimers();
+		try {
+			const proc = new FakeCaptureProcess();
+			const stopped = waitForWindowsCaptureStop(
+				proc as unknown as Parameters<typeof waitForWindowsCaptureStop>[0],
+				1000,
+			);
+			await vi.advanceTimersByTimeAsync(900);
+			setWindowsCaptureOutputBuffer("WGC_STAGE: finalizing video\n");
+			proc.stderr.emit("data", Buffer.from("WGC_STAGE: finalizing video\n"));
+			await vi.advanceTimersByTimeAsync(200);
+			expect(proc.kill).not.toHaveBeenCalled();
+			expect(proc.stderr.listenerCount("data")).toBe(0);
+			if (completes) {
+				setWindowsCaptureOutputBuffer("Recording stopped. Output path: capture.mp4\n");
+				proc.emit("close", 0);
+				await expect(stopped).resolves.toBe("capture.mp4");
+			} else {
+				proc.stderr.emit("data", Buffer.from("WGC_STAGE: finalizing video\n"));
+				const failure = expect(stopped).rejects.toThrow("finalizing video");
+				await vi.advanceTimersByTimeAsync(800);
+				await failure;
+				expect(proc.kill).toHaveBeenCalledOnce();
+			}
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("kills the helper and rejects when stop never completes", async () => {
 		const proc = new FakeCaptureProcess();
 
@@ -119,25 +233,69 @@ describe("waitForWindowsCaptureStop", () => {
 		).rejects.toThrow("Timed out waiting for native Windows capture to stop");
 		expect(proc.kill).toHaveBeenCalledTimes(1);
 	});
+
+	it("includes the latest recognized helper stage in stop timeout diagnostics", async () => {
+		const proc = new FakeCaptureProcess();
+		setWindowsCaptureOutputBuffer(
+			"WGC_STAGE: resuming\r\nWGC_STAGE: closing frame pool\r\nWGC_STAGE: unexpected output\r\n",
+		);
+
+		await expect(
+			waitForWindowsCaptureStop(
+				proc as unknown as Parameters<typeof waitForWindowsCaptureStop>[0],
+				5,
+			),
+		).rejects.toThrow(
+			"Timed out waiting for native Windows capture to stop (last helper stage: closing frame pool)",
+		);
+		expect(proc.kill).toHaveBeenCalledTimes(1);
+	});
 });
 
-describe("native Windows window capture", () => {
-	it("crops monitor frames to the selected window bounds", () => {
-		expect(windowsCaptureSource).not.toContain("CreateForWindow(");
-		expect(windowsCaptureSource).toContain("DwmGetWindowAttribute(");
-		expect(windowsCaptureSource).toContain("CopySubresourceRegion(cropTexture_");
-	});
+it("records an unexpected helper exit before attempting to recover its recording", () => {
+	const proc = new FakeCaptureProcess();
+	const capture = proc as unknown as Parameters<typeof attachWindowsCaptureLifecycle>[0];
+	state.setWindowsCaptureProcess(capture);
+	state.setWindowsNativeCaptureActive(true);
+	state.setNativeScreenRecordingActive(true);
+	state.setWindowsCaptureStopRequested(false);
+	setWindowsCaptureOutputBuffer("WGC_STAGE: closing frame pool\n");
+	try {
+		const interrupted = vi.fn(() => {
+			expect(state.lastNativeCaptureDiagnostics).toMatchObject({
+				backend: "windows-wgc",
+				phase: "stop",
+				helperClosed: true,
+				helperExitCode: 7,
+				processOutput: "WGC_STAGE: closing frame pool",
+			});
+		});
+		attachWindowsCaptureLifecycle(capture, interrupted);
+		proc.emit("close", 7, null);
+		expect(state.nativeScreenRecordingActive).toBe(false);
+		expect(interrupted).toHaveBeenCalledOnce();
+	} finally {
+		state.setWindowsCaptureProcess(null);
+		state.setWindowsNativeCaptureActive(false);
+		state.setNativeScreenRecordingActive(false);
+		state.setLastNativeCaptureDiagnostics(null);
+		setWindowsCaptureOutputBuffer("");
+	}
+});
 
-	it("maps desktop bounds into WGC texture coordinates and keeps the encoder size fixed", () => {
-		expect(windowsCaptureSource).toContain("normalized * framePoolWidth_");
+describe("native Windows capture", () => {
+	it("recreates the frame pool if the capture item changes size", () => {
+		expect(windowsCaptureSource).toContain("recreateFramePoolIfNeeded(contentSize)");
 		expect(windowsCaptureSource).toContain(
-			"d3dDevice_->CreateTexture2D(&desc, nullptr, &resizedTexture)",
+			"frameCallback_(texture.Get(), contentSize.Width, contentSize.Height, frameTimeHns)",
 		);
-		expect(windowsCaptureSource).not.toContain("nextWidth != captureWidth_");
 	});
 
-	it("does not expose desktop pixels when the selected window shrinks", () => {
-		expect(windowsCaptureSource).toContain("(std::min)(mappedWidth");
-		expect(windowsCaptureSource).toContain("ClearRenderTargetView");
+	it("does not wait for the encoder while the capture session holds live frames", () => {
+		const captureClosed = windowsCaptureMain.indexOf("session.stopCapture();");
+		expect(captureClosed).toBeGreaterThan(0);
+		const beforeClose = windowsCaptureMain.slice(0, captureClosed);
+		expect(beforeClose).not.toMatch(/encoder\.(?:writeFrameSync|drain|finalize)\(/);
+		expect(windowsCaptureMain.slice(captureClosed)).toContain("encoder.drain();");
 	});
 });

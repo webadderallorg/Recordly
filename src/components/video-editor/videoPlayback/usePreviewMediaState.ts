@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { mapTimelineTimeToSourceTime } from "../types";
 import { createClipPlayback, findPreviewClipAtTimelineTime } from "./clipPlayback";
 import type { PlaybackProps } from "./playbackProps";
-import { PreviewVideoSource } from "./previewVideoSource";
 import type { createPreviewRenderLoop } from "./previewRenderLoop";
+import { PreviewVideoSource } from "./previewVideoSource";
 import { usePreviewVideoReady } from "./usePreviewVideoReady";
 export function usePreviewMediaState(
 	input: Pick<
@@ -11,7 +11,9 @@ export function usePreviewMediaState(
 		"videoPath" | "timelineTime" | "clipRegions" | "onError" | "isPlaying" | "suspendRendering"
 	>,
 ) {
-	const { videoPath, timelineTime, clipRegions, onError, isPlaying, suspendRendering } = input;
+	const { videoPath, clipRegions, onError, isPlaying, suspendRendering } = input;
+	const [hoverTime, setHoverTime] = useState<number | null>(null);
+	const timelineTime = hoverTime ?? input.timelineTime;
 
 	const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -62,6 +64,7 @@ export function usePreviewMediaState(
 	const isSeekingRef = useRef(false);
 
 	const shouldSnapPausedFrameRef = useRef(false);
+	const shouldRegenerateFrameRef = useRef(false);
 
 	const lastBackgroundSyncTimeRef = useRef<number | null>(null);
 
@@ -80,7 +83,14 @@ export function usePreviewMediaState(
 			requestPreviewRender();
 		}
 	}, [requestPreviewRender]);
+
+	const regenerateFrame = useCallback(() => {
+		shouldRegenerateFrameRef.current = true;
+		requestPreviewRender();
+	}, [requestPreviewRender]);
 	return {
+		timelineTime,
+		setHoverTime,
 		videoRef,
 		previewVideoSourceRef,
 		attachVideo,
@@ -96,6 +106,8 @@ export function usePreviewMediaState(
 		suspendRenderingRef,
 		isSeekingRef,
 		shouldSnapPausedFrameRef,
+		shouldRegenerateFrameRef,
+		regenerateFrame,
 		lastBackgroundSyncTimeRef,
 		bgVideoRef,
 		lastRenderedContentTimeRef,

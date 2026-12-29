@@ -1,8 +1,9 @@
 import { Application, Graphics, Sprite } from "pixi.js";
 import { drawSquircleOnGraphics, getClampedCornerRadius } from "@/lib/geometry/squircle";
+import { PADDING_SCALE_FACTOR } from "@/lib/paddingScale";
 import { ADVANCED_VERTICAL_PADDING_MAX, type CropRegion, type Padding } from "../types";
 
-export const PADDING_SCALE_FACTOR = 0.2;
+export { PADDING_SCALE_FACTOR } from "@/lib/paddingScale";
 export const BASE_PREVIEW_WIDTH = 1920;
 export const BASE_PREVIEW_HEIGHT = 1080;
 
@@ -165,6 +166,7 @@ export function computePaddedLayout(params: {
 interface LayoutParams {
 	container: HTMLDivElement;
 	app: Application;
+	resolution?: number;
 	videoSprite: Sprite;
 	maskGraphics: Graphics;
 	videoElement: HTMLVideoElement;
@@ -195,6 +197,7 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 	const {
 		container,
 		app,
+		resolution,
 		videoSprite,
 		maskGraphics,
 		videoElement,
@@ -219,7 +222,7 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 		return null;
 	}
 
-	app.renderer.resize(width, height);
+	app.renderer.resize(width, height, resolution);
 	app.canvas.style.width = "100%";
 	app.canvas.style.height = "100%";
 

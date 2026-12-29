@@ -1,15 +1,14 @@
-import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import {
 	ArrowClockwise,
 	Briefcase,
 	CloudArrowUp,
-	FileText,
 	Infinity as InfinityIcon,
 	Link,
 	Monitor,
 	Sparkle,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
+import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { useBilling } from "./BillingProvider";
 import { PlusBadge } from "./PlusBadge";
 
@@ -22,7 +21,7 @@ export function PlusFeatureDetails({
 }) {
 	const t = useScopedT("billing");
 	const { locale } = useI18n();
-	const { catalog } = useBilling();
+	const { catalog, officialRelease } = useBilling();
 	const gb = (bytes: number) =>
 		new Intl.NumberFormat(locale, {
 			style: "unit",
@@ -32,8 +31,7 @@ export function PlusFeatureDetails({
 		}).format(bytes / 1_000_000_000);
 	const limits = catalog?.limits;
 	const plusFeatures = [
-		t("featureCommercial", "Commercial use"),
-		t("featureCaptionFiles", "SRT and VTT caption-file exports"),
+		...(officialRelease ? [t("featureCommercial", "Commercial use")] : []),
 		t("featureShare", "Share videos in high-definition 1080p"),
 		t("featureStorage", "Unlimited cloud storage and bandwidth"),
 		limits
@@ -53,8 +51,7 @@ export function PlusFeatureDetails({
 		t("featureFuture", "More features to come..."),
 	];
 	const featureIcons = [
-		Briefcase,
-		FileText,
+		...(officialRelease ? [Briefcase] : []),
 		Monitor,
 		InfinityIcon,
 		CloudArrowUp,

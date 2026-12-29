@@ -1,18 +1,18 @@
-import { recordingFocus } from "../recording/focus";
-import { applyWindowControl } from "../../windowControls";
-import { createCountdownController } from "../../countdownController";
 import fs from "node:fs/promises";
 import { app, BrowserWindow, ipcMain } from "electron";
 import {
 	hasAppSetting,
 	readAppSettingsStoreWithStatus,
-	writeAppSettingsStore,
+	writeAppSetting,
 } from "../../appSettingsStore";
+import { createCountdownController } from "../../countdownController";
 import { hideCursor } from "../../cursorHider";
-import { COUNTDOWN_SETTINGS_FILE, RECORDINGS_SETTINGS_FILE, SHORTCUTS_FILE } from "../constants";
+import { applyWindowControl } from "../../windowControls";
+import { COUNTDOWN_SETTINGS_FILE, SHORTCUTS_FILE } from "../constants";
+import { recordingFocus } from "../recording/focus";
 import {
-	createRecordingPreferencesStore,
 	type RecordingPreferencesPatch,
+	recordingPreferencesStore,
 } from "../settings/recordingPreferencesStore";
 import {
 	countdownInProgress,
@@ -24,7 +24,6 @@ import { parseJsonWithByteOrderMark } from "../utils";
 
 const BROWSER_MICROPHONE_PROFILE_ENV = "RECORDLY_BROWSER_MIC_PROFILE";
 const DEFAULT_BROWSER_MICROPHONE_PROFILE = "no-agc";
-const recordingPreferencesStore = createRecordingPreferencesStore(RECORDINGS_SETTINGS_FILE);
 const BROWSER_MICROPHONE_PROFILES = new Set([
 	"processed",
 	"no-agc",
@@ -98,22 +97,33 @@ export function registerSettingsHandlers() {
 		}
 	});
 
-	ipcMain.on("app-settings:set", (event, key: unknown, value: unknown) => {
+	ipcMain.on("app-settings:set", (event, key: unknown, value: unknown, expected: unknown) => {
 		try {
 			if (typeof key !== "string" || key.length === 0) {
 				event.returnValue = { success: false };
 				return;
 			}
 
-			const result = readAppSettingsStoreWithStatus();
-			if (!result.success) {
+			if (expected === undefined) {
+				event.returnValue = { success: writeAppSetting(key, value) };
+				return;
+			}
+			if (
+				!expected ||
+				typeof expected !== "object" ||
+				!("found" in expected) ||
+				typeof expected.found !== "boolean" ||
+				!("value" in expected)
+			) {
 				event.returnValue = { success: false };
 				return;
 			}
-			const store = result.store;
-			store[key] = value;
-			writeAppSettingsStore(store);
-			event.returnValue = { success: true };
+			event.returnValue = {
+				success: writeAppSetting(key, value, {
+					found: expected.found,
+					value: expected.value,
+				}),
+			};
 		} catch (error) {
 			console.error("Failed to save app setting:", error);
 			event.returnValue = { success: false };
@@ -168,6 +178,8 @@ export function registerSettingsHandlers() {
 				webcamEnabled: parsed.webcamEnabled === true,
 				webcamDeviceId:
 					typeof parsed.webcamDeviceId === "string" ? parsed.webcamDeviceId : undefined,
+				// Shown by default; only an explicit "hide" is remembered as hidden.
+				floatingWebcamPreviewVisible: parsed.floatingWebcamPreviewVisible !== false,
 			};
 		} catch {
 			return {
@@ -177,6 +189,7 @@ export function registerSettingsHandlers() {
 				systemAudioEnabled: false,
 				webcamEnabled: false,
 				webcamDeviceId: undefined,
+				floatingWebcamPreviewVisible: true,
 			};
 		}
 	});

@@ -1,4 +1,4 @@
-import { type MouseEventHandler } from "react";
+import { type MouseEventHandler, type RefObject } from "react";
 import type {
 	SourceAudioTrackSettings,
 	SourceAudioTrackWithPeaks,
@@ -11,6 +11,7 @@ export interface TimelineCanvasProps {
 	videoDurationMs: number;
 	currentTimeMs: number;
 	onSeek?: (time: number) => void;
+	onHoverSeek?: (time: number | null) => void;
 	canPlaceZoomAtMs?: (startMs: number) => boolean;
 	onApplyAutoZooms?: () => void;
 	onSelectZoom?: (id: string | null) => void;
@@ -31,11 +32,14 @@ export interface TimelineCanvasProps {
 	selectedAudioId?: string | null;
 	selectedCaptionId?: string | null;
 	selectAllBlocksActive?: boolean;
+	selectedZoomIds?: readonly string[];
+	onSelectZoomIds?: (ids: string[]) => void;
 	onClearBlockSelection?: () => void;
 	keyframes?: { id: string; time: number }[];
 	sourceAudioTracks?: SourceAudioTrackWithPeaks[];
 	getSourceAudioTrackSettingsForClip?: (clipId: string | null) => SourceAudioTrackSettings;
 	showSourceAudioTrack?: boolean;
+	onTrackCountChange?: (count: number) => void;
 	liveSpanPreviewById?: Record<string, { start: number; end: number }>;
 	liveHiddenItemIds?: string[];
 	isDragging?: boolean;
@@ -46,7 +50,10 @@ export interface TimelineCanvasRowsProps {
 	videoPath?: string | null;
 	items: TimelineRenderItem[];
 	videoDurationMs: number;
+	playheadMsRef: RefObject<number>;
 	selectAllBlocksActive: boolean;
+	selectedZoomIds?: readonly string[];
+	onSelectZoomIds?: (ids: string[]) => void;
 	selectedZoomId: string | null;
 	selectedClipId?: string | null;
 	selectedClipIds?: string[];

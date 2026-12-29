@@ -1,5 +1,7 @@
 import type { SourceAudioTrackSettings } from "@/components/video-editor/audio/audioTypes";
+import type { CursorPerButtonClickEffects } from "@/components/video-editor/types";
 import { type AspectRatio } from "@/utils/aspectRatioUtils";
+import type { PersistedEditorHistory } from "./editorHistoryPersistence";
 import {
 	type AnnotationRegion,
 	type AudioRegion,
@@ -18,7 +20,6 @@ import {
 	type ZoomTransitionEasing,
 } from "./types";
 import type { CursorIdleHideSettings } from "./videoPlayback/cursorIdleVisibility";
-import type { PersistedEditorHistory } from "./editorHistoryPersistence";
 export interface ProjectEditorState {
 	cursorIdleHide: CursorIdleHideSettings;
 	wallpaper: string;
@@ -37,9 +38,11 @@ export interface ProjectEditorState {
 	connectedZoomEasing: ZoomTransitionEasing;
 	showCursor: boolean;
 	loopCursor: boolean;
+	alwaysUsePointerCursor: boolean;
 	cursorStyle: CursorStyle;
 	cursorClickEffect: CursorClickEffectStyle;
 	cursorClickEffectColor: string;
+	cursorPerButtonClickEffects: CursorPerButtonClickEffects;
 	cursorClickEffectScale: number;
 	cursorClickEffectOpacity: number;
 	cursorClickEffectDurationMs: number;
@@ -57,6 +60,7 @@ export interface ProjectEditorState {
 	cursorClickBounce: number;
 	cursorClickBounceDuration: number;
 	cursorSway: number;
+	cursorZoomScaling: number;
 	borderRadius: number;
 	padding: Padding;
 	cropRegion: CropRegion;
@@ -77,7 +81,7 @@ export interface ProjectEditorState {
 }
 
 export interface EditorProjectData {
-	version: number;
+	version: import("../../shared/projectVersion").ProjectVersion;
 	projectId?: string;
 	videoPath: string;
 	editor: Partial<ProjectEditorState>;

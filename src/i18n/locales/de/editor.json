@@ -13,6 +13,7 @@
 		"desktop": "Desktop",
 		"tall": "Schmales Hochformat",
 		"title": "Seitenverhältnis",
+		"triggerLabel": "Format: {{ratio}}",
 		"original": "Ursprüngliche Proportionen beibehalten",
 		"social": "Vorlagen für soziale Medien",
 		"more": "Weitere Formate",
@@ -65,12 +66,15 @@
 		"copyLink": "Link kopieren",
 		"shareLink": "Freigabelink",
 		"saveLinkFailed": "Die Freigabe wurde erstellt, aber ihr Link konnte nicht lokal gespeichert werden",
-		"verifyPlanFailed": "Dein Cloud-Tarif konnte nicht überprüft werden.",
+		"verifyPlanFailed": "Dein Tarif konnte nicht überprüft werden.",
 		"refreshPlan": "Tarif aktualisieren",
 		"share": "Teilen",
 		"signInToShare": "Zum Teilen anmelden",
 		"sharingUnavailable": "Cloud-Freigaben sind in dieser Version noch nicht verfügbar.",
-		"recordingLimit": "Du hast 5 Cloud-Aufnahmen. Lösche eine unter Geteilt, bevor du eine weitere teilst.",
+		"recordingLimit": "Lösche Aufnahmen unter „Geteilt“, bis du weniger als {{limit}} Cloud-Aufnahmen hast. Das tägliche Upload-Limit gilt weiterhin.",
+		"selfHostedRecordingLimit": "Lösche Aufnahmen unter „Geteilt“, bis du weniger als {{limit}} Cloud-Aufnahmen hast.",
+		"retrySharing": "Der Upload wurde blockiert. Jetzt ist wieder Platz. Versuche erneut, die Aufnahme zu teilen.",
+		"noCloudRecordings": "Dein aktueller Tarif erlaubt keine Cloud-Aufnahmen.",
 		"checkStorageFailed": "Der Cloud-Speicher konnte nicht geprüft werden. Versuche es erneut.",
 		"storageFull": "Dein Cloud-Speicher ist voll. Lösche eine Aufnahme unter Geteilt, bevor du eine weitere teilst.",
 		"videoPreview": "Vorschau des veröffentlichten Videos",
@@ -84,13 +88,29 @@
 		"videos": "Videos"
 	},
 	"playback": {
+		"resolution": "Wiedergabeauflösung",
+		"fullResolution": "Voll",
 		"play": "Wiedergabe",
 		"pause": "Pause",
 		"skipBack": "Zurück springen",
 		"skipForward": "Vorwärts springen",
 		"muteUnmute": "Stummschalten/Stummschaltung aufheben",
 		"volume": "Vorschaulautstärke",
-		"seek": "Wiedergabeposition"
+		"seek": "Wiedergabeposition",
+		"proxy": {
+			"label": "Proxy",
+			"source": "Original",
+			"mainSource": "Hauptvideo",
+			"fast": "Schnell",
+			"quality": "Proxy-Qualität",
+			"regenerate": "Proxy neu erstellen",
+			"sourceUnavailable": "Proxy nicht verfügbar",
+			"cancel": "Proxy-Erstellung abbrechen",
+			"original": "Originalvideos verwenden",
+			"use": "Vorschau-Proxys verwenden",
+			"prepare": "Vorschau-Proxys vorbereiten",
+			"unavailable": "Proxy nicht verfügbar; Originalvideos werden verwendet."
+		}
 	},
 	"annotations": {
 		"settings": "Einstellungen für Anmerkungen",
@@ -127,6 +147,10 @@
 		"imageUploadSuccess": "Bild erfolgreich hochgeladen!",
 		"imageUploadError": "Bitte lade eine JPG-, PNG-, GIF- oder WebP-Bilddatei hoch.",
 		"blurStrength": "Unschärfestärke: {{strength}}",
+		"maskStyle": "Maskenstil",
+		"maskBlur": "Weichzeichnen",
+		"maskPixelate": "Verpixeln",
+		"pixelSize": "Pixelgröße: {{strength}}",
 		"solidColor": "Einfarbig (Zensur)",
 		"borderRadius": "Randradius",
 		"imageUploadErrorDescription": "Wähle eine JPG-, PNG-, GIF- oder WebP-Bilddatei.",
@@ -243,6 +267,10 @@
 		"savingGif": "GIF wird gespeichert…",
 		"encodingGif": "GIF wird fertiggestellt…",
 		"errorCopied": "Fehler kopiert",
+		"nvidiaCudaFallback": "Der Export mit NVIDIA CUDA ist fehlgeschlagen. Recordly versucht einen anderen Exportweg.",
+		"webcamOmitted": "Die Webcam-Aufnahme konnte nicht gelesen werden, daher fehlt die Webcam-Einblendung in diesem Export.",
+		"cursorOmitted": "Die Cursorbilder konnten nicht geladen werden, daher zeigt dieser Export keinen Cursor.",
+		"cursorSubstituted": "Einige Cursorbilder konnten nicht geladen werden, daher kann dieser Export stellenweise einen anderen Cursor zeigen.",
 		"errorCopyFailed": "Kopieren fehlgeschlagen. Wähle den Fehlertext aus und kopiere ihn manuell.",
 		"copyError": "Fehler kopieren"
 	},
@@ -250,8 +278,10 @@
 		"processingAudioEdits": "Audio mit Geschwindigkeits-/Overlay-Bearbeitungen wird verarbeitet"
 	},
 	"toolbar": {
-		"addLayer": "Ebene hinzufügen",
-		"splitClip": "Clip teilen (C)"
+		"addLayer": "Hinzufügen",
+		"splitClip": "Clip teilen (C)",
+		"trimStart": "Anfang bis zur Abspielposition kürzen ({{shortcut}})",
+		"trimEnd": "Ende ab der Abspielposition kürzen ({{shortcut}})"
 	},
 	"timeline": {
 		"expand": "Zeitleiste erweitern",
@@ -268,10 +298,11 @@
 	"presets": {
 		"open": "Vorlagen öffnen",
 		"label": "Vorlagen",
-		"saveCurrentAs": "Aktuelle Vorlage speichern als",
+		"saveCurrentAs": "Als Vorlage speichern",
+		"edit": "Bearbeiten",
 		"namePlaceholder": "Name der Vorlage",
 		"savedList": "Gespeicherte Vorlagen",
-		"empty": "Noch keine Vorlagen vorhanden.",
+		"default": "Standard",
 		"deleteAriaLabel": "Vorlage {{name}} löschen",
 		"toasts": {
 			"applied": "Vorlage „{{name}}“ angewendet",

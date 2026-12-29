@@ -18,6 +18,13 @@ test("desktop image is the first choice after add, selected by default, with the
 	await expect(tiles.nth(1)).toBeEnabled();
 	await expect(tiles.nth(1)).toHaveText("");
 	await expect(tiles.nth(2)).toHaveAttribute("aria-label", "Custom wallpaper 1");
+	const gallery = page.locator('[data-background-scroller="image"]');
+	await expect(gallery).toHaveCSS("mask-image", "none");
+	const galleryBounds = (await gallery.boundingBox())!;
+	const fifthRowTile = (await tiles.nth(24).boundingBox())!;
+	expect(fifthRowTile.y + fifthRowTile.height).toBeLessThanOrEqual(
+		galleryBounds.y + galleryBounds.height - 4 + 0.5,
+	);
 	await expect(
 		page.getByRole("button", { name: "macOS Hello Black", exact: true }),
 	).toBeVisible();
@@ -51,6 +58,29 @@ test("desktop image stays visible and selectable without a tag while its thumbna
 	await desktop.click();
 	await expect(page.getByTestId("selected-wallpaper")).toHaveText(selected);
 	await expect(desktop).toHaveAttribute("aria-pressed", "true");
+});
+
+test("an HTTP editor can display desktop wallpaper when the IPC read fails", async ({ page }) => {
+	await page.goto("/tests/ui/desktop-wallpaper.html?wallpaper-fallback=media");
+	await page.getByRole("button", { name: "Make desktop available", exact: true }).click();
+	const desktop = page.getByRole("button", { name: "Desktop wallpaper", exact: true });
+	const preview = desktop.locator("img");
+	await expect(preview).toHaveAttribute("src", "/wallpapers/tahoe-dark.jpg");
+	await expect
+		.poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth))
+		.toBeGreaterThan(0);
+});
+
+test("an unreadable desktop preview falls back to the desktop icon", async ({ page }) => {
+	await page.goto("/tests/ui/desktop-wallpaper.html?wallpaper-fallback=missing");
+	await page.route("**/missing-wallpaper.jpg", (route) => route.fulfill({ status: 404 }));
+	const failedPreview = page.waitForResponse("**/missing-wallpaper.jpg");
+	await page.getByRole("button", { name: "Make desktop available", exact: true }).click();
+	const desktop = page.getByRole("button", { name: "Desktop wallpaper", exact: true });
+	await expect(desktop).toBeEnabled();
+	expect((await failedPreview).status()).toBe(404);
+	await expect(desktop.locator("svg")).toBeVisible();
+	await expect(desktop.locator("img")).toHaveCount(0);
 });
 
 for (const [mode, expected] of [

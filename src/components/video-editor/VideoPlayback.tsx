@@ -9,7 +9,7 @@ import { usePlaybackLayout } from "./videoPlayback/usePlaybackLayout";
 import { usePlaybackLayoutEffects } from "./videoPlayback/usePlaybackLayoutEffects";
 import { usePlaybackMediaEffects } from "./videoPlayback/usePlaybackMediaEffects";
 import { usePlaybackOptionEffects } from "./videoPlayback/usePlaybackOptionEffects";
-import { usePlaybackRenderer } from "./videoPlayback/usePlaybackRenderer";
+import { usePlaybackCursorOverlay, usePlaybackRenderer } from "./videoPlayback/usePlaybackRenderer";
 import { usePlaybackState } from "./videoPlayback/usePlaybackState";
 import { usePlaybackTicker } from "./videoPlayback/usePlaybackTicker";
 import { usePlaybackTransport } from "./videoPlayback/usePlaybackTransport";
@@ -36,9 +36,10 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>((props, r
 		...layout,
 	});
 	usePlaybackRenderer({ ...input, ...state, ...layout });
-	usePlaybackTransport({ ...input, ...state });
+	const cursorReady = usePlaybackCursorOverlay({ ...input, ...state });
+	usePlaybackTransport({ ...input, ...state, onPreviewReadyChange: controls.handlePreviewReady });
 	usePlaybackTicker({ ...input, ...state, ...webcamLayout });
-	usePlaybackCursorSettings({ ...input, ...state });
+	usePlaybackCursorSettings({ ...input, ...state, cursorReady });
 	const wallpaper = usePlaybackWallpaper({ ...input, ...state });
 	return (
 		<PlaybackView

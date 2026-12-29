@@ -1,5 +1,23 @@
-import { ToggleButtonGroup, ToggleButton } from "@heroui/react";
+import { ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { type ComponentProps } from "react";
+import { SlidingHighlightGroup } from "./sliding-highlight";
+
+export function SlidingToggleButtonGroup({
+	previewSelection,
+	...props
+}: ComponentProps<typeof ToggleButtonGroup> & { previewSelection?: boolean }) {
+	return (
+		<SlidingHighlightGroup
+			items=".toggle-button"
+			selection={props.selectionMode !== "multiple"}
+			previewSelection={previewSelection}
+			className={props.fullWidth ? "w-full" : "inline-flex max-w-full"}
+		>
+			<ToggleButtonGroup {...props} />
+		</SlidingHighlightGroup>
+	);
+}
+
 type Props = Omit<ComponentProps<typeof ToggleButtonGroup>, "onSelectionChange" | "size"> & {
 	value?: string | string[];
 	defaultValue?: string | string[];
@@ -23,12 +41,12 @@ export function ToggleGroup({
 	...props
 }: Props) {
 	return (
-		<ToggleButtonGroup
+		<SlidingToggleButtonGroup
 			{...props}
 			selectionMode={type}
-			selectedKeys={keys(value)}
-			defaultSelectedKeys={keys(defaultValue)}
-			isDisabled={disabled}
+			selectedKeys={keys(value) ?? props.selectedKeys}
+			defaultSelectedKeys={keys(defaultValue) ?? props.defaultSelectedKeys}
+			isDisabled={disabled ?? props.isDisabled}
 			size={size === "default" ? "md" : size}
 			onSelectionChange={(selection) => {
 				const values = Array.from(selection, String);
@@ -48,5 +66,5 @@ export function ToggleGroupItem({
 	disabled?: boolean;
 	title?: string;
 }) {
-	return <ToggleButton {...props} id={value} isDisabled={disabled} />;
+	return <ToggleButton {...props} id={value} isDisabled={disabled ?? props.isDisabled} />;
 }

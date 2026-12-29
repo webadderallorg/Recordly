@@ -1,5 +1,6 @@
 import { Sprite, Texture } from "pixi.js";
-import { BASE_PREVIEW_HEIGHT, BASE_PREVIEW_WIDTH } from "@/components/video-editor/types";
+import { BASE_PREVIEW_WIDTH } from "@/components/video-editor/types";
+import { webcamReferenceSeconds } from "@/components/video-editor/videoPlayback/webcamSync";
 import { applyZoomTransform } from "@/components/video-editor/videoPlayback/zoomTransform";
 import { renderAnnotations } from "./annotationRenderer";
 import { renderCaptions } from "./captionRenderer";
@@ -110,8 +111,12 @@ export async function renderFrame(
 	}
 
 	if (context.webcamForwardFrameSource || context.webcamVideoElement) {
-		const targetTime = Math.max(0, context.currentVideoTime);
-		await context.syncWebcamFrame(targetTime);
+		const webcamTime = webcamReferenceSeconds(
+			context.config.webcam?.loop,
+			context.currentVideoTime,
+			backgroundTimelineTimestamp / 1_000_000,
+		);
+		await context.syncWebcamFrame(Math.max(0, webcamTime));
 	}
 
 	// Sync video wallpaper frame
@@ -119,10 +124,19 @@ export async function renderFrame(
 		await context.syncBackgroundFrame(Math.max(0, backgroundTimelineTimestamp / 1_000_000));
 	}
 
-	context.webcamMotionTimeMs = timeMs;
+	context.webcamMotionTimeMs = context.config.webcam?.loop
+		? backgroundTimelineTimestamp / 1000
+		: timeMs;
 	const cursorTimeMs = cursorTimestamp / 1000;
 
+	const TICKS_PER_FRAME = 1;
+
+	for (let i = 0; i < TICKS_PER_FRAME; i++) {
+		context.updateAnimationState(timeMs, cursorTimeMs);
+	}
+
 	if (context.cursorOverlay) {
+		context.cursorOverlay.setCameraScale(context.animationState.appliedScale || 1);
 		context.cursorOverlay.update(
 			context.config.cursorTelemetry ?? [],
 			cursorTimeMs,
@@ -130,12 +144,6 @@ export async function renderFrame(
 			context.config.showCursor ?? true,
 			false,
 		);
-	}
-
-	const TICKS_PER_FRAME = 1;
-
-	for (let i = 0; i < TICKS_PER_FRAME; i++) {
-		context.updateAnimationState(timeMs, cursorTimeMs);
 	}
 
 	applyZoomTransform({
@@ -174,11 +182,8 @@ export async function renderFrame(
 		context.config.annotationRegions.length > 0 &&
 		context.compositeCtx
 	) {
-		// Calculate scale factor based on export vs preview dimensions
-		const scaleX = context.config.width / (context.config.previewWidth || BASE_PREVIEW_WIDTH);
-		const scaleY =
-			context.config.height / (context.config.previewHeight || BASE_PREVIEW_HEIGHT);
-		const scaleFactor = (scaleX + scaleY) / 2;
+		const recordingRect = context.layoutCache?.maskRect;
+		const scaleFactor = (recordingRect?.width ?? context.config.width) / BASE_PREVIEW_WIDTH;
 
 		await renderAnnotations(
 			context.compositeCtx,
@@ -193,7 +198,10 @@ export async function renderFrame(
 				x: context.animationState.x,
 				y: context.animationState.y,
 			},
-			context.layoutCache?.maskRect,
+			recordingRect,
+			context.config.cursorTelemetry,
+			cursorTimeMs,
+			context.config.clipRegions,
 		);
 	}
 

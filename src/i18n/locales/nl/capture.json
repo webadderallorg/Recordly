@@ -1,6 +1,7 @@
 {
 	"entireScreen": "Volledig scherm",
 	"area": "Gebied",
+	"dragArea": "Sleep om een gebied te selecteren",
 	"selectArea": "Gebied selecteren",
 	"chooseAnotherSource": "Andere bron kiezen",
 	"microphoneLevel": "Microfoonniveau",

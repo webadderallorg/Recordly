@@ -1,6 +1,17 @@
-import { useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
+import { setDiagnosticView } from "@/lib/feedback/diagnostics";
 import type { ProjectLibraryEntry } from "../ProjectBrowserDialog";
 import type { EditorProjectData } from "../projectPersistence";
+
+export function resolveCurrentProjectCards(
+	entries: ProjectLibraryEntry[],
+	activeProjectPath: string | null,
+) {
+	return entries.map((entry) => {
+		const isCurrent = entry.path === activeProjectPath;
+		return entry.isCurrent === isCurrent ? entry : { ...entry, isCurrent };
+	});
+}
 
 export function useProjectState() {
 	const [videoPath, setVideoPath] = useState<string | null>(null);
@@ -9,7 +20,7 @@ export function useProjectState() {
 	const [openedSavedProject, setOpenedSavedProject] = useState(false);
 	const [projectLibraryLoading, setProjectLibraryLoading] = useState(true);
 	const [projectLibraryError, setProjectLibraryError] = useState<string | null>(null);
-	const [projectLibraryEntries, setProjectLibraryEntries] = useState<ProjectLibraryEntry[]>([]);
+	const [listedProjects, setProjectLibraryEntries] = useState<ProjectLibraryEntry[]>([]);
 	const [projectBrowserOpen, setProjectBrowserOpen] = useState(false);
 	const [isEditingProjectName, setIsEditingProjectName] = useState(false);
 	const [projectNameDraft, setProjectNameDraft] = useState("");
@@ -23,6 +34,20 @@ export function useProjectState() {
 	const [lastSavedSnapshot, setLastSavedSnapshot] = useState<EditorProjectData | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
+	// A list request may have started before the last project switch. Never let a
+	// stale isCurrent flag route a click to a different project.
+	const activeProjectPath = videoPath && !error ? currentProjectPath : null;
+	const projectLibraryEntries = useMemo(
+		() =>
+			loading
+				? listedProjects
+				: resolveCurrentProjectCards(listedProjects, activeProjectPath),
+		[listedProjects, activeProjectPath, loading],
+	);
+
+	useLayoutEffect(() => {
+		setDiagnosticView(projectBrowserOpen ? "home" : "editor");
+	}, [projectBrowserOpen]);
 
 	return {
 		videoPath,

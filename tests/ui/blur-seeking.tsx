@@ -40,6 +40,16 @@ const onError = (error: string) => {
 	throw new Error(error);
 };
 const params = new URLSearchParams(location.search);
+const redBlueWallpaper = `data:image/svg+xml,${encodeURIComponent(
+	'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><path fill="red" d="M0 0h128v360H0z"/><path fill="blue" d="M128 0h512v360H128z"/></svg>',
+)}`;
+const wallpaper = params.has("videoWallpaper")
+	? `${location.origin}/tests/ui/fixtures/filmstrip.mp4`
+	: params.has("wallpaperBlur")
+		? redBlueWallpaper
+		: params.has("imageWallpaper")
+			? `${location.origin}/wallpapers/macos-hello-black.jpg`
+			: "#111111";
 const crop = params.has("crop") ? { x: 0.2, y: 0.1, width: 0.7, height: 0.8 } : undefined;
 const clips = params.has("repeat")
 	? [
@@ -260,7 +270,8 @@ function Preview() {
 				onZoomFocusChange={noop}
 				isPlaying={playing}
 				aspectRatio="16:9"
-				wallpaper="#111111"
+				wallpaper={wallpaper}
+				backgroundBlur={params.has("wallpaperBlur") ? 8 : 0}
 				showShadow={false}
 				padding={params.has("edges") ? 100 : 20}
 				borderRadius={params.has("edges") ? 12 : 0}

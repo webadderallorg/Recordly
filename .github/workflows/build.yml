@@ -3,6 +3,19 @@ name: Build Electron App
 
 on:
   workflow_dispatch:
+    inputs:
+      release_profile:
+        description: Desktop licence to package in the test build
+        type: choice
+        default: agpl
+        options:
+          - agpl
+          - official
+
+env:
+  RECORDLY_DESKTOP_PUBLIC_KEY: ${{ vars.RECORDLY_DESKTOP_PUBLIC_KEY }}
+  RECORDLY_DESKTOP_FEATURE_AT: ${{ vars.RECORDLY_DESKTOP_FEATURE_AT }}
+  RECORDLY_RELEASE_PROFILE: ${{ inputs.release_profile }}
 
 permissions:
   contents: read
@@ -25,8 +38,24 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      - name: Install bundled FFmpeg binary
-        run: node scripts/install-ffmpeg-static.mjs
+      - name: Set up Windows FFmpeg compiler
+        uses: msys2/setup-msys2@v2
+        id: ffmpeg-msys2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make
+            diffutils
+            perl
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-nasm
+            mingw-w64-ucrt-x86_64-pkgconf
+
+      - name: Build FFmpeg and FFprobe from pinned source
+        env:
+          RECORDLY_MSYS2_ROOT: ${{ steps.ffmpeg-msys2.outputs.msys2-location }}
+        run: npm run build:ffmpeg-source
 
       - name: Verify bundled FFmpeg binary
         run: |
@@ -48,10 +77,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run smoke:electron-main-cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npx electron-builder --win dir nsis --x64 --publish never
+          npx electron-builder --config electron-builder.release.cjs --win dir nsis zip --x64 --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/windows-portable-marker.mjs release/Recordly-windows-x64.zip
 
-      - name: Smoke test packaged Windows paths
-        run: npm run smoke:packaged-binaries
+      - name: Smoke test the extracted Windows ZIP
+        shell: pwsh
+        run: |
+          $env:RECORDLY_RELEASE_DIR = 'release/zip-smoke'
+          New-Item -ItemType Directory -Path $env:RECORDLY_RELEASE_DIR -Force | Out-Null
+          tar -xf release/Recordly-windows-x64.zip -C $env:RECORDLY_RELEASE_DIR
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run smoke:packaged-binaries
+
+
+      - name: Archive corresponding FFmpeg source
+        run: tar -a -cf release/Recordly-windows-x64-ffmpeg-source.zip -C node_modules/ffmpeg-static ffmpeg.exe.sources
 
       - name: Generate Windows artifact checksums
         run: npm run checksums:release -- SHA256SUMS-windows.txt
@@ -69,6 +110,8 @@ jobs:
             release/*.exe
             release/*.blockmap
             release/latest*.yml
+            release/Recordly-windows-x64.zip
+            release/*-ffmpeg-source.zip
             release/SHA256SUMS*.txt
           if-no-files-found: error
           retention-days: 30
@@ -81,16 +124,16 @@ jobs:
         include:
           - arch: x64
             arch_tag: darwin-x64
-            runner: macos-15-intel
+            runner: macos-26-intel
           - arch: arm64
             arch_tag: darwin-arm64
-            runner: macos-15
+            runner: macos-26
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Select Xcode for Icon Composer
-        run: sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+      - name: Show Xcode version
+        run: xcodebuild -version
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -122,7 +165,9 @@ jobs:
           npx vite build
           npm run normalize:electron-main-cjs
           npm run smoke:electron-main-cjs
-          npx electron-builder --mac dir dmg zip --${{ matrix.arch }} --publish never
+          # Refresh the app's signature after Electron Builder patches the Electron fuses.
+          npx electron-builder --config electron-builder.release.cjs --mac dir dmg zip --${{ matrix.arch }} --publish never -c.mac.identity=-
+          codesign --verify --deep --strict release/mac*/Recordly.app
 
       - name: Smoke test packaged macOS paths
         env:
@@ -151,7 +196,18 @@ jobs:
           retention-days: 30
 
   build-linux:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            deb_arch: amd64
+            runner: ubuntu-latest
+            targets: dir AppImage deb
+          - arch: arm64
+            deb_arch: arm64
+            runner: ubuntu-24.04-arm
+            targets: dir deb
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -164,8 +220,13 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      - name: Install bundled FFmpeg binary
-        run: node scripts/install-ffmpeg-static.mjs
+      - name: Install Linux FFmpeg build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential binutils diffutils nasm perl pkg-config zsync
+
+      - name: Build FFmpeg and FFprobe from pinned source
+        run: npm run build:ffmpeg-source
 
       - name: Verify bundled FFmpeg binary
         run: |
@@ -174,7 +235,10 @@ jobs:
       - name: Install Linux native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-dev libxt-dev libxtst-dev libxkbfile-dev libxi-dev libxrandr-dev libxinerama-dev
+          sudo apt-get install -y libx11-dev libxt-dev libxtst-dev libxkbfile-dev libxi-dev libxrandr-dev libxinerama-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev xvfb xauth
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Remove stale uiohook build output
         run: rm -rf node_modules/uiohook-napi/build
@@ -183,33 +247,51 @@ jobs:
         run: npx electron-builder install-app-deps
 
       - name: Build Linux app
+        env:
+          RECORDLY_APPIMAGE_DELTA: ${{ matrix.arch == 'x64' && '1' || '0' }}
         run: |
           npm run build:platform-native-helpers
           npx tsc
           npx vite build
           npm run normalize:electron-main-cjs
           npm run smoke:electron-main-cjs
-          npx electron-builder --linux dir AppImage --x64 --publish never
+          npx electron-builder --config electron-builder.release.cjs --linux ${{ matrix.targets }} --${{ matrix.arch }} --publish never
+          test -f "release/Recordly-linux-${{ matrix.deb_arch }}.deb"
+          test "$(dpkg-deb -f "release/Recordly-linux-${{ matrix.deb_arch }}.deb" Architecture)" = "${{ matrix.deb_arch }}"
+          if [ "${{ matrix.arch }}" = x64 ]; then
+            test -s release/Recordly-linux-x64.AppImage.zsync
+          fi
 
       - name: Smoke test packaged Linux paths
         run: npm run smoke:packaged-binaries
 
+      - name: Install and smoke test Debian package
+        run: sh scripts/smoke-installed-deb.sh "release/Recordly-linux-${{ matrix.deb_arch }}.deb"
+
+      - name: Archive corresponding FFmpeg source
+        working-directory: node_modules/ffmpeg-static/ffmpeg.sources
+        run: zip -qr "../../../release/Recordly-linux-${{ matrix.arch }}-ffmpeg-source.zip" .
+
       - name: Generate Linux artifact checksums
-        run: npm run checksums:release -- SHA256SUMS-linux.txt
+        run: npm run checksums:release -- "SHA256SUMS-linux-${{ matrix.arch }}.txt"
 
       - name: Attest Linux artifacts
         uses: actions/attest@v4
         with:
-          subject-checksums: release/SHA256SUMS-linux.txt
+          subject-checksums: release/SHA256SUMS-linux-${{ matrix.arch }}.txt
 
       - name: Upload Linux build
         uses: actions/upload-artifact@v4
         with:
-          name: linux-x64-release
+          name: linux-${{ matrix.arch }}-release
           path: |
             release/**/*.AppImage
+            release/**/*.AppImage.zsync
+            release/**/*.deb
             release/**/*.blockmap
             release/latest-linux.yml
+            release/latest-linux-arm64.yml
+            release/*-ffmpeg-source.zip
             release/SHA256SUMS*.txt
           if-no-files-found: error
           retention-days: 30

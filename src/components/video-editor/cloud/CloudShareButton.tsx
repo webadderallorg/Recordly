@@ -1,6 +1,5 @@
-import { Input, TextArea } from "@heroui/react";
+import { Input, ProgressBar, TextArea } from "@heroui/react";
 import { ArrowClockwise, Export, LinkSimple } from "@phosphor-icons/react";
-import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { LocalizedError } from "@/components/feedback/LocalizedError";
@@ -15,24 +14,17 @@ import {
 import { Check, Copy } from "@/components/ui/icons";
 import { Label } from "@/components/ui/label";
 import { useI18n, useI18n as useUiLocale } from "@/contexts/I18nContext";
-import { ExportProgressIndicator } from "../export/ExportProgressIndicator";
-import { EXPORT_LOADING_MESSAGES } from "../export/exportLoadingMessages";
-import { ExportActivityCard } from "../layout/ExportActivityCard";
 import type { Props } from "./cloudShareProps";
-import { CLOUD_SHARE_ENDPOINT as DEFAULT_CLOUD_ENDPOINT } from "./endpoint";
+import {
+	CLOUD_SHARE_ENDPOINT as DEFAULT_CLOUD_ENDPOINT,
+	isSelfHostedShareEndpoint,
+} from "./endpoint";
 import { PublishedVideoPreview } from "./PublishedVideoPreview";
 import { SharedRecordings } from "./SharedRecordings";
-import { notifyShareCapacityChanged, RECORDING_LIMIT_MESSAGE } from "./shareCapacity";
+import { capacityMessage, notifyShareCapacityChanged } from "./shareCapacity";
 import { useCloudShareController } from "./useCloudShareController";
-type FloatingActivity = {
-	formContainer: HTMLElement | null;
-	visible: boolean;
-	thumbnail?: string;
-	onDismiss: () => void;
-	onRetry: () => void;
-};
 
-export function CloudShareButton(props: Props & { floatingActivity?: FloatingActivity }) {
+export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement | null }) {
 	const {
 		onRegenerate,
 		filePath,
@@ -42,7 +34,7 @@ export function CloudShareButton(props: Props & { floatingActivity?: FloatingAct
 		authToken,
 		inline = false,
 		onRequestSignIn,
-		floatingActivity,
+		inlineContainer,
 	} = props;
 	const { t: uiText } = useUiLocale();
 	const { t } = useI18n();
@@ -53,9 +45,9 @@ export function CloudShareButton(props: Props & { floatingActivity?: FloatingAct
 		phase,
 		uploading,
 		checkingCapacity,
+		showRetry,
 		error,
 		shareUrl,
-		publishedUrl,
 		needsRegenerate,
 		copied,
 		shareLinkInput,
@@ -68,287 +60,219 @@ export function CloudShareButton(props: Props & { floatingActivity?: FloatingAct
 		currentCapacityIdentity,
 		capacityError,
 		verifiedCapacity,
+		reachedRecordingLimit,
+		offerUpgrade,
 		sessionRecovery,
 		handleOpenChange,
 		handleUpload,
 		handleCancel,
 		copyShareUrl,
-	} = useCloudShareController({ ...props, suppressSuccessToast: Boolean(floatingActivity) });
+		openShareUrl,
+	} = useCloudShareController(props);
 
-	const published = Boolean(publishedUrl && publishedUrl === shareUrl);
-	const activityVisible = floatingActivity?.visible ?? false;
-	const dismissActivity = floatingActivity?.onDismiss;
-	useEffect(() => {
-		if (activityVisible && !uploading && !published && !error) dismissActivity?.();
-	}, [activityVisible, uploading, published, error, dismissActivity]);
-
-	const uploadIndicator = (
-		<ExportProgressIndicator
-			label={t("editor.cloud.createLink")}
-			phase={
-				phase === "uploading"
-					? t("editor.cloud.uploadingVideo", "Uploading video…")
-					: t("editor.cloud.preparing", "Preparing the current edit…")
-			}
-			headlines={
-				floatingActivity && phase !== "uploading" ? EXPORT_LOADING_MESSAGES : undefined
-			}
-			value={progress}
-		/>
-	);
-
-	const form = (
-		<>
-			{uploading ? <div className="mb-4">{uploadIndicator}</div> : null}
-			{shareUrl ? (
-				<div className="space-y-3">
-					<PublishedVideoPreview key={shareUrl} url={shareUrl} />
-					<Label htmlFor="cloud-share-link" className="sr-only">
-						{t("editor.cloud.shareLink", "Share link")}
-					</Label>
-					<div className="share-link-field flex min-w-0 items-center gap-3 rounded-2xl border border-input bg-background p-1.5 pl-3">
-						<LinkSimple
-							aria-hidden="true"
-							className="size-5 shrink-0 text-muted-foreground"
-						/>
-						<input
-							id="cloud-share-link"
-							ref={shareLinkInput}
-							readOnly
-							value={shareUrl}
-							onFocus={(event) => event.currentTarget.select()}
-							className="min-w-0 flex-1 bg-transparent py-2 text-sm text-foreground outline-none"
-						/>
-						<Button
-							type="button"
-							size="icon"
-							aria-label={
-								needsRegenerate
-									? uiText("ui.regenerate")
-									: copied
-										? t("editor.cloud.copied")
-										: t("editor.cloud.copyLink", "Copy link")
-							}
-							disabled={uploading}
-							onClick={() => {
-								if (needsRegenerate) {
-									onRegenerate ? onRegenerate() : void handleUpload();
-								} else {
-									void copyShareUrl();
-								}
-							}}
-							className="size-10 shrink-0 rounded-xl bg-[#191a1c] text-white hover:bg-[#303136]"
-						>
-							{needsRegenerate ? (
-								<ArrowClockwise className="h-4 w-4" />
-							) : copied ? (
-								<Check className="h-4 w-4" />
-							) : (
-								<Copy className="size-5" />
-							)}
-						</Button>
-					</div>
-					{needsRegenerate && !uploading && (
-						<>
-							<p className="text-xs text-muted-foreground">
-								{uiText("ui.thisProjectHasChangedSinceThisLinkWas")}
-							</p>
-							{error && (
-								<p role="alert" className="text-sm text-destructive">
-									<LocalizedError
-										error={error}
-										summary={
-											signInRequired
-												? t("editor.cloud.signInRequired")
-												: undefined
-										}
-									/>{" "}
-									<ErrorReportButton error={error} />
-								</p>
-							)}
-						</>
-					)}
-				</div>
-			) : (
-				<div className="space-y-4">
-					{!uploading && (
-						<>
-							<div className="space-y-2">
-								<Label htmlFor="cloud-share-title">
-									{t("editor.cloud.title", "Title")}
-								</Label>
-								<Input
-									id="cloud-share-title"
-									value={title}
-									placeholder={projectTitle}
-									maxLength={200}
-									onChange={(event) => setTitle(event.target.value)}
-									className="block w-full rounded-md bg-background text-sm"
-								/>
-							</div>
-							<div className="space-y-2">
-								<Label htmlFor="cloud-share-notes">{t("editor.cloud.notes")}</Label>
-								<TextArea
-									id="cloud-share-notes"
-									placeholder={t("editor.cloud.notesPlaceholder")}
-									value={notes}
-									onChange={(event) =>
-										setNotes(event.target.value.slice(0, 2000))
-									}
-									disabled={uploading}
-									className="block h-20 w-full resize-none rounded-md bg-background text-sm"
-								/>
-								{!inline && (
-									<p className="text-right text-[11px] text-muted-foreground">
-										{notes.length}/2000
-									</p>
-								)}
-							</div>
-						</>
-					)}
-					{authToken && !checkingCapacity && verifiedCapacity === null && !error && (
-						<p className="text-xs text-muted-foreground">
-							{capacityIdentity === currentCapacityIdentity && capacityError
-								? capacityError
-								: t(
-										"editor.cloud.checkStorageFailed",
-										"Could not check cloud storage. Try again.",
-									)}{" "}
-							<button
-								type="button"
-								className="underline"
-								onClick={() => {
-									if (signInRequired && onRequestSignIn) onRequestSignIn();
-									else {
-										sessionRecovery.current.attempted = false;
-										notifyShareCapacityChanged();
-									}
-								}}
-							>
-								{signInRequired && onRequestSignIn
-									? t("editor.cloud.checkSignIn", "Check sign-in")
-									: t("common.actions.retry", "Try again")}
-							</button>
-						</p>
-					)}
-					{error || verifiedCapacity === false ? (
-						<p className="text-sm text-destructive">
-							{error ? (
-								<LocalizedError
-									error={error}
-									summary={
-										signInRequired
-											? t("editor.cloud.signInRequired")
-											: undefined
-									}
-								/>
-							) : (
-								t("editor.cloud.recordingLimit", RECORDING_LIMIT_MESSAGE)
-							)}
-							{error && <ErrorReportButton error={error} context="cloud-share" />}
-						</p>
-					) : null}
-					<div className="flex justify-end gap-2">
-						{uploading ? (
-							<Button
-								type="button"
-								variant="outline"
-								onClick={() => void handleCancel()}
-							>
-								{t("common.actions.cancel")}
-							</Button>
-						) : (
-							<Button
-								type="button"
-								size="lg"
-								className="w-full"
-								disabled={
-									Boolean(authToken) &&
-									// Pending checks do not block the action; handleUpload verifies before export.
-									(verifiedCapacity === false ||
-										(capacityIdentity === currentCapacityIdentity &&
-											Boolean(capacityError)))
-								}
-								onClick={() => {
-									if (!authToken && onRequestSignIn) onRequestSignIn();
-									else void handleUpload();
-								}}
-							>
-								<Export className="h-4 w-4" />
-								{authToken
-									? t("editor.cloud.share", "Share")
-									: t("editor.cloud.signInToShare", "Sign in to share")}
-							</Button>
-						)}
-					</div>
-				</div>
+	const currentCapacityError =
+		capacityIdentity === currentCapacityIdentity ? capacityError : undefined;
+	const shareFeedback = error ? (
+		<p role="alert" className="text-sm text-destructive">
+			<LocalizedError
+				error={error}
+				summary={signInRequired ? t("editor.cloud.signInRequired") : undefined}
+			/>
+			<ErrorReportButton error={error} context="cloud-share" />
+		</p>
+	) : verifiedCapacity === false ? (
+		<p role="alert" className="text-sm text-destructive">
+			{capacityMessage(
+				t,
+				reachedRecordingLimit,
+				isSelfHostedShareEndpoint(DEFAULT_CLOUD_ENDPOINT),
 			)}
-		</>
+		</p>
+	) : showRetry ? (
+		<p role="status" className="text-sm text-muted-foreground">
+			{t(
+				"editor.cloud.retrySharing",
+				"The upload was blocked. Space is available now. Try sharing again.",
+			)}
+		</p>
+	) : null;
+	const form = uploading ? (
+		<section aria-label={t("editor.cloud.createLink")} className="space-y-3">
+			<span role="status" className="sr-only">
+				{phase === "uploading"
+					? t("editor.cloud.uploadingVideo", "Uploading video…")
+					: t("editor.cloud.preparing", "Preparing the current edit…")}
+			</span>
+			<ProgressBar
+				aria-label={t("editor.cloud.createLink")}
+				className="flex items-center gap-2"
+				value={progress}
+			>
+				<ProgressBar.Track className="h-1.5 flex-1 rounded-full">
+					<ProgressBar.Fill className="rounded-full" />
+				</ProgressBar.Track>
+				<ProgressBar.Output className="min-w-[4ch] text-end text-xs text-muted-foreground" />
+			</ProgressBar>
+			<div className="flex justify-end">
+				<Button type="button" variant="outline" onClick={() => void handleCancel()}>
+					{t("common.actions.cancel")}
+				</Button>
+			</div>
+		</section>
+	) : shareUrl ? (
+		<div className="space-y-3">
+			<PublishedVideoPreview key={shareUrl} url={shareUrl} />
+			<Label htmlFor="cloud-share-link" className="sr-only">
+				{t("editor.cloud.shareLink", "Share link")}
+			</Label>
+			<div className="share-link-field flex min-w-0 items-center gap-1.5 rounded-2xl border border-input bg-background p-1.5">
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon"
+					title={uiText("ui.openLink")}
+					onPress={() => void openShareUrl()}
+					className="size-8 shrink-0 rounded-lg text-muted-foreground"
+				>
+					<LinkSimple aria-hidden="true" className="size-5" />
+				</Button>
+				<input
+					id="cloud-share-link"
+					ref={shareLinkInput}
+					readOnly
+					value={shareUrl}
+					onFocus={(event) => event.currentTarget.select()}
+					className="min-w-0 flex-1 bg-transparent py-2 text-sm text-foreground outline-none"
+				/>
+				<Button
+					type="button"
+					size="icon"
+					aria-label={
+						needsRegenerate
+							? uiText("ui.regenerate")
+							: copied
+								? t("editor.cloud.copied")
+								: t("editor.cloud.copyLink", "Copy link")
+					}
+					onClick={() => {
+						if (needsRegenerate) {
+							if (offerUpgrade) offerUpgrade();
+							else onRegenerate ? onRegenerate() : void handleUpload();
+						} else {
+							void copyShareUrl();
+						}
+					}}
+					className="size-10 shrink-0 rounded-xl bg-[#191a1c] text-white hover:bg-[#303136]"
+				>
+					{needsRegenerate ? (
+						<ArrowClockwise className="h-4 w-4" />
+					) : copied ? (
+						<Check className="h-4 w-4" />
+					) : (
+						<Copy className="size-5" />
+					)}
+				</Button>
+			</div>
+			{needsRegenerate && (
+				<>
+					<p className="text-xs text-muted-foreground">
+						{uiText("ui.thisProjectHasChangedSinceThisLinkWas")}
+					</p>
+					{shareFeedback}
+				</>
+			)}
+		</div>
+	) : (
+		<div className="space-y-4">
+			<div className="space-y-2">
+				<Label htmlFor="cloud-share-title">{t("editor.cloud.title", "Title")}</Label>
+				<Input
+					id="cloud-share-title"
+					value={title}
+					placeholder={projectTitle}
+					maxLength={200}
+					onChange={(event) => setTitle(event.target.value)}
+					className="block w-full rounded-md bg-background text-sm"
+				/>
+			</div>
+			<div className="space-y-2">
+				<Label htmlFor="cloud-share-notes">{t("editor.cloud.notes")}</Label>
+				<TextArea
+					id="cloud-share-notes"
+					placeholder={t("editor.cloud.notesPlaceholder")}
+					value={notes}
+					onChange={(event) => setNotes(event.target.value.slice(0, 2000))}
+					className="block h-20 w-full resize-none rounded-md bg-background text-sm"
+				/>
+				{!inline && (
+					<p className="text-right text-[11px] text-muted-foreground">
+						{notes.length}/2000
+					</p>
+				)}
+			</div>
+			{authToken && !checkingCapacity && verifiedCapacity === null && !error && (
+				<p className="text-xs text-muted-foreground">
+					{currentCapacityError ??
+						t(
+							"editor.cloud.checkStorageFailed",
+							"Could not check cloud storage. Try again.",
+						)}{" "}
+					<button
+						type="button"
+						className="underline"
+						onClick={() => {
+							if (signInRequired && onRequestSignIn) onRequestSignIn();
+							else {
+								sessionRecovery.current.attempted = false;
+								notifyShareCapacityChanged();
+							}
+						}}
+					>
+						{signInRequired && onRequestSignIn
+							? t("editor.cloud.checkSignIn", "Check sign-in")
+							: t("common.actions.retry", "Try again")}
+					</button>
+					{currentCapacityError && (
+						<ErrorReportButton
+							error={currentCapacityError}
+							context="cloud-share-capacity"
+						/>
+					)}
+				</p>
+			)}
+			{shareFeedback}
+			<div className="flex justify-end gap-2">
+				<Button
+					type="button"
+					size="lg"
+					className="w-full"
+					disabled={
+						Boolean(authToken) &&
+						!offerUpgrade &&
+						// Pending checks do not block the action; handleUpload verifies before export.
+						(verifiedCapacity === false || Boolean(currentCapacityError))
+					}
+					onClick={() => {
+						if (!authToken && onRequestSignIn) onRequestSignIn();
+						else if (offerUpgrade) offerUpgrade();
+						else void handleUpload();
+					}}
+				>
+					<Export className="h-4 w-4" />
+					{offerUpgrade
+						? t("billing.upgradeShort", "Upgrade")
+						: authToken
+							? t("editor.cloud.share", "Share")
+							: t("editor.cloud.signInToShare", "Sign in to share")}
+				</Button>
+			</div>
+		</div>
 	);
 
-	if (floatingActivity) {
-		return (
-			<>
-				{floatingActivity.formContainer && !uploading
-					? createPortal(form, floatingActivity.formContainer)
-					: null}
-				{activityVisible && (uploading || published || error) && (
-					<ExportActivityCard
-						label={t("editor.cloud.createLink")}
-						title={title.trim() || projectTitle}
-						format="mp4"
-						thumbnail={floatingActivity.thumbnail}
-						closeLabel={
-							uploading ? t("common.actions.cancel") : t("common.actions.close")
-						}
-						onClose={uploading ? () => void handleCancel() : floatingActivity.onDismiss}
-						autoDismiss={!uploading && published}
-					>
-						{uploading ? (
-							uploadIndicator
-						) : published ? (
-							<>
-								<p role="status" className="text-xs text-muted-foreground">
-									{t("editor.cloud.linkCreated")}
-								</p>
-								<Button
-									type="button"
-									variant="link"
-									size="sm"
-									className="self-start p-0"
-									onClick={() => void copyShareUrl()}
-								>
-									{copied
-										? t("editor.cloud.copied")
-										: t("editor.cloud.copyLink", "Copy link")}
-								</Button>
-							</>
-						) : error ? (
-							<>
-								<p role="alert" className="text-xs text-danger">
-									<LocalizedError error={error} />
-								</p>
-								<div className="flex flex-wrap items-center gap-2">
-									<Button
-										type="button"
-										variant="link"
-										size="sm"
-										className="p-0"
-										onClick={floatingActivity.onRetry}
-									>
-										{t("common.actions.retry", "Try again")}
-									</Button>
-									<ErrorReportButton error={error} context="cloud-share" />
-								</div>
-							</>
-						) : null}
-					</ExportActivityCard>
-				)}
-			</>
-		);
+	if (inline) {
+		if (inlineContainer === undefined) return <div>{form}</div>;
+		return inlineContainer && createPortal(form, inlineContainer);
 	}
-
-	if (inline) return <div>{form}</div>;
 
 	return (
 		<>
@@ -356,7 +280,10 @@ export function CloudShareButton(props: Props & { floatingActivity?: FloatingAct
 				<Button
 					type="button"
 					variant="outline"
-					onClick={() => setOpen(true)}
+					onClick={() => {
+						if (offerUpgrade) offerUpgrade();
+						else setOpen(true);
+					}}
 					disabled={!filePath && !prepareFile}
 					className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg border-foreground/10 bg-foreground/5 px-3 text-foreground hover:bg-foreground/10 disabled:opacity-40"
 					title={t("editor.cloud.createLinkTitle")}

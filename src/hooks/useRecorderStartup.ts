@@ -1,7 +1,9 @@
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
+import { beginAppOperation } from "@/lib/feedback/diagnostics";
+import { isFixedRegionSource } from "@/shared/captureSourceKind";
 import { acquireRecorderBrowserStream } from "./acquireRecorderBrowserStream";
-import { isCapturePermissionDismissed } from "./browserScreenCapture";
+import { isCapturePermissionDismissed, LINUX_PORTAL_SOURCE_ID } from "./browserScreenCapture";
 import type { RecorderContext } from "./recorderContext";
 import { startBrowserRecorder } from "./startBrowserRecorder";
 import { startNativeRecorder } from "./startNativeRecorder";
@@ -10,6 +12,8 @@ export function useRecorderStartup(context: RecorderContext) {
 		startInFlight,
 		recordingActive,
 		browserFinalizing,
+		nativeScreenRecording,
+		pendingNativeDiscardGeneration,
 		recordingStartGeneration,
 		hasPromptedForReselect,
 		pendingStart,
@@ -21,7 +25,6 @@ export function useRecorderStartup(context: RecorderContext) {
 		setCountdownActive,
 		resetRecordingClock,
 		setRecording,
-		nativeScreenRecording,
 		discardActiveNativeCapture,
 		stopMicFallbackRecorder,
 	} = context;
@@ -29,10 +32,44 @@ export function useRecorderStartup(context: RecorderContext) {
 		if (startInFlight.current || recordingActive.current || browserFinalizing.current) {
 			return;
 		}
+		// Do not advance past a failed native discard while the HUD can still retry it.
+		if (
+			nativeScreenRecording.current &&
+			pendingNativeDiscardGeneration.current === recordingStartGeneration.current
+		) {
+			toast.error(
+				translate(
+					"notifications.discardIncomplete",
+					"The recording could not be fully discarded. Try again before starting another take.",
+				),
+			);
+			return;
+		}
+		const operation = beginAppOperation("recording.start");
 		const startGeneration = recordingStartGeneration.current + 1;
 		recordingStartGeneration.current = startGeneration;
 		const startWasCancelled = () => recordingStartGeneration.current !== startGeneration;
+		let startupFailed = false;
+		const startupWasAborted = () => startupFailed || startWasCancelled();
 		let usingLinuxPortal = false;
+		const runCountdown = async () => {
+			if (countdownDelay <= 0) return true;
+			operation.step("countdown");
+			setCountdownActive(true);
+			try {
+				const result = await window.electronAPI.startCountdown(countdownDelay);
+				if (startWasCancelled()) return false;
+				if (!result.success || result.cancelled) {
+					cleanupCapturedMedia();
+					await stopWebcamRecorder();
+					return false;
+				}
+			} finally {
+				setCountdownActive(false);
+			}
+			resetRecordingClock(Date.now());
+			return true;
+		};
 
 		let hudSourceSelectionActive = false;
 		const setHudSourceSelectionActive = (active: boolean) => {
@@ -52,15 +89,19 @@ export function useRecorderStartup(context: RecorderContext) {
 		});
 		setStarting(true);
 		let sessionReservationToken: string | undefined;
+		let reselectSource = false;
 
 		try {
+			operation.step("reserve-session");
 			const reservation = await window.electronAPI.reserveRecordingSession();
 			if (!reservation.success) {
+				operation.finish("blocked");
 				toast.error(reservation.message);
 				return;
 			}
 			sessionReservationToken = reservation.token;
 			if (startWasCancelled()) return;
+			operation.step("prepare-source");
 			const preparedStart = await prepareRecordingStart();
 			if (!preparedStart || startWasCancelled()) {
 				cleanupCapturedMedia();
@@ -68,105 +109,128 @@ export function useRecorderStartup(context: RecorderContext) {
 				return;
 			}
 
-			const { selectedSource, useNativeMacScreenCapture, useNativeWindowsCapture, micLabel } =
-				preparedStart;
-			const useNativeCapture = useNativeMacScreenCapture || useNativeWindowsCapture;
-			const shouldWarmStartNativeCapture = useNativeCapture && countdownDelay > 0;
-			if (countdownDelay > 0 && !shouldWarmStartNativeCapture) {
-				setCountdownActive(true);
-				try {
-					const result = await window.electronAPI.startCountdown(countdownDelay);
-					if (!result.success || result.cancelled || startWasCancelled()) {
-						cleanupCapturedMedia();
-						await stopWebcamRecorder();
-						return;
-					}
-				} finally {
-					setCountdownActive(false);
-				}
-				resetRecordingClock(Date.now());
-			}
+			const {
+				selectedSource,
+				useNativeMacScreenCapture,
+				useNativeWindowsCapture,
+				useNativeLinuxPortalCapture = false,
+				micLabel,
+				webcamReady,
+			} = preparedStart;
+			usingLinuxPortal = selectedSource.id === LINUX_PORTAL_SOURCE_ID;
+			const useNativeCapture =
+				useNativeMacScreenCapture || useNativeWindowsCapture || useNativeLinuxPortalCapture;
+			const usesFixedWindowsRegion =
+				useNativeWindowsCapture && isFixedRegionSource(selectedSource);
+			const shouldWarmStartNativeCapture =
+				(useNativeMacScreenCapture ||
+					(useNativeWindowsCapture && !usesFixedWindowsRegion)) &&
+				countdownDelay > 0;
+			const shouldPostStartCountdown = useNativeLinuxPortalCapture && countdownDelay > 0;
+			if (
+				!usingLinuxPortal &&
+				!useNativeLinuxPortalCapture &&
+				!shouldWarmStartNativeCapture &&
+				!(await runCountdown())
+			)
+				return;
 
 			let nativeWindowsCaptureStartFailed = false;
 
 			if (useNativeCapture) {
+				operation.step(
+					useNativeWindowsCapture
+						? "windows-native"
+						: useNativeLinuxPortalCapture
+							? "linux-portal-native"
+							: "mac-native",
+				);
 				const outcome = await startNativeRecorder(context, {
 					selectedSource,
 					useNativeWindowsCapture,
+					useNativeLinuxPortalCapture,
 					micLabel,
 					shouldWarmStartNativeCapture,
-					startWasCancelled,
+					shouldPostStartCountdown,
+					startWasCancelled: startupWasAborted,
+					webcamReady,
 				});
-				if (outcome === "finished") return;
-				nativeWindowsCaptureStartFailed = true;
-			}
-
-			if (startWasCancelled()) return;
-			if (nativeWindowsCaptureStartFailed && countdownDelay > 0) {
-				setCountdownActive(true);
-				try {
-					const result = await window.electronAPI.startCountdown(countdownDelay);
-					if (!result.success || result.cancelled || startWasCancelled()) {
-						cleanupCapturedMedia();
-						await stopWebcamRecorder();
-						return;
-					}
-				} finally {
-					setCountdownActive(false);
+				if (outcome === "source-unavailable") {
+					startupFailed = true;
+					reselectSource = !startWasCancelled();
+					operation.finish(reselectSource ? "failed" : "cancelled");
+					return;
 				}
-				resetRecordingClock(Date.now());
+				if (outcome === "failed") {
+					operation.finish(startWasCancelled() ? "cancelled" : "failed");
+					return;
+				}
+				if (outcome === "finished" || startWasCancelled()) return;
+				if (
+					outcome === "browser-fallback-needs-countdown" ||
+					(useNativeLinuxPortalCapture && !usingLinuxPortal)
+				) {
+					if (!(await runCountdown())) return;
+				} else if (shouldWarmStartNativeCapture) {
+					resetRecordingClock(Date.now());
+				}
+				nativeWindowsCaptureStartFailed = useNativeWindowsCapture;
 			}
 
 			if (startWasCancelled()) return;
-			const { videoTrack, systemAudioIncluded } = await acquireRecorderBrowserStream(
-				context,
-				{
+			operation.step(usingLinuxPortal ? "portal-capture" : "browser-capture");
+			// The webcam opens while the screen stream is acquired; both must be ready to record.
+			const [{ videoTrack, systemAudioIncluded }] = await Promise.all([
+				acquireRecorderBrowserStream(context, {
 					selectedSource,
 					nativeWindowsCaptureStartFailed,
-					onPortalCapture: (value) => {
-						usingLinuxPortal = value;
-					},
-				},
-			);
+				}),
+				webcamReady,
+			]);
+			operation.step("start-browser-recorder");
 			await startBrowserRecorder(context, {
 				videoTrack,
 				systemAudioIncluded,
-				startWasCancelled,
+				startWasCancelled: startupWasAborted,
+				runPortalCountdown: usingLinuxPortal ? runCountdown : undefined,
 			});
 		} catch (error) {
-			if (
+			startupFailed = true;
+			const missingWaylandScreenCast =
 				!startWasCancelled() &&
-				!(usingLinuxPortal && isCapturePermissionDismissed(error))
-			) {
+				usingLinuxPortal &&
+				(await window.electronAPI.isWaylandScreenCastMissing?.().catch(() => false));
+			const portalDismissed = usingLinuxPortal && isCapturePermissionDismissed(error);
+			operation.finish(startWasCancelled() || portalDismissed ? "cancelled" : "failed");
+			if (!startWasCancelled() && (missingWaylandScreenCast || !portalDismissed)) {
 				console.error("Failed to start recording:", error);
-				alert(
-					error instanceof Error
-						? translate(
-								"notifications.startRecordingError",
-								"Failed to start recording: {{error}}",
-								{ error: error.message },
-							)
-						: translate(
-								"notifications.startRecordingFailed",
-								"Failed to start recording",
-							),
-				);
+				if (missingWaylandScreenCast) {
+					alert(
+						translate(
+							"notifications.waylandScreenCastMissing",
+							"Screen recording on Wayland needs a ScreenCast portal. Install the screen-sharing portal for your desktop, or switch to an X11 session and try again.",
+						),
+					);
+				} else {
+					alert(
+						error instanceof Error
+							? translate(
+									"notifications.startRecordingError",
+									"Failed to start recording: {{error}}",
+									{ error: error.message },
+								)
+							: translate(
+									"notifications.startRecordingFailed",
+									"Failed to start recording",
+								),
+					);
+				}
 			}
 			setRecording(false);
-			if (nativeScreenRecording.current) {
-				await discardActiveNativeCapture();
-			}
-			try {
-				await window.electronAPI?.setRecordingState(false);
-			} catch (stateError) {
-				console.warn("Failed to reset main-process recording state:", stateError);
-			} finally {
-				cleanupCapturedMedia();
-				await stopWebcamRecorder();
-			}
 		} finally {
+			operation.finish(recordingActive.current ? "succeeded" : "cancelled");
 			try {
-				if (startWasCancelled()) {
+				if (startupWasAborted()) {
 					try {
 						await discardActiveNativeCapture();
 					} finally {
@@ -180,7 +244,7 @@ export function useRecorderStartup(context: RecorderContext) {
 					}
 				}
 			} catch (error) {
-				console.warn("Failed to clean up canceled recording startup:", error);
+				console.warn("Failed to clean up recording startup:", error);
 			}
 			try {
 				await window.electronAPI.finishRecordingStartup();
@@ -195,6 +259,16 @@ export function useRecorderStartup(context: RecorderContext) {
 			pendingStart.current = null;
 			setStarting(false);
 			finishStart();
+			if (reselectSource && !startWasCancelled()) {
+				toast.error(
+					translate("notifications.selectSource", "Please select a source to record"),
+				);
+				try {
+					await window.electronAPI.openSourceSelector();
+				} catch (error) {
+					console.warn("Could not reopen the recording source selector:", error);
+				}
+			}
 		}
 	};
 	return { startRecording };

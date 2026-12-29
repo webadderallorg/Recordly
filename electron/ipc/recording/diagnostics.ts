@@ -1,12 +1,17 @@
-import { isLibrarySequenceSource } from "./sequenceSource";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import { promisify } from "node:util";
 import { COMPANION_AUDIO_LAYOUTS } from "../constants";
 import { getFfmpegBinaryPath, getFfprobeBinaryPath } from "../ffmpeg/binary";
-import { lastNativeCaptureDiagnostics, setLastNativeCaptureDiagnostics } from "../state";
+import { mediaToolProcessFailure, recordMediaToolFailure } from "../ffmpeg/launchDiagnostics";
+import {
+	recordAppProcessDiagnostic,
+	recordNativeCaptureProcessDiagnostic,
+} from "../register/exportDiagnostics";
+import { setLastNativeCaptureDiagnostics } from "../state";
 import type { CompanionAudioCandidate, NativeCaptureDiagnostics } from "../types";
 import { parseJsonWithByteOrderMark } from "../utils";
+import { isLibrarySequenceSource } from "./sequenceSource";
 
 const execFileAsync = promisify(execFile);
 export const MIN_VALID_RECORDED_VIDEO_BYTES = 1024;
@@ -68,13 +73,15 @@ type RecordingDiagnosticsLog = {
 
 export function recordNativeCaptureDiagnostics(
 	diagnostics: Omit<NativeCaptureDiagnostics, "timestamp">,
+	{ updateLatest = true }: { updateLatest?: boolean } = {},
 ) {
-	setLastNativeCaptureDiagnostics({
+	const snapshot = {
 		timestamp: new Date().toISOString(),
 		...diagnostics,
-	});
-
-	return lastNativeCaptureDiagnostics;
+	};
+	if (updateLatest) setLastNativeCaptureDiagnostics(snapshot);
+	void recordNativeCaptureProcessDiagnostic(snapshot);
+	return snapshot;
 }
 
 export async function getFileSizeIfPresent(filePath: string | null | undefined) {
@@ -192,7 +199,7 @@ export function summarizeMicrophoneChunkTiming(
 /** Probe the duration of a media file (in seconds) using the container header. */
 export async function probeMediaDurationSeconds(filePath: string): Promise<number> {
 	const start = Date.now();
-	const ffmpegPath = getFfmpegBinaryPath();
+	const ffmpegPath = await getFfmpegBinaryPath();
 	try {
 		await execFileAsync(ffmpegPath, ["-i", filePath, "-hide_banner"], { timeout: 5000 });
 	} catch (error) {
@@ -272,7 +279,7 @@ export async function probeVideoStreamDuration(
 	const start = Date.now();
 	try {
 		const result = await execFileAsync(
-			getFfprobeBinaryPath(),
+			await getFfprobeBinaryPath(),
 			[
 				"-v",
 				"error",
@@ -427,6 +434,9 @@ export async function getUsableCompanionAudioCandidates(
 		for (const companionPath of [systemPath, micPath]) {
 			try {
 				const stat = await fs.stat(companionPath);
+				// WASAPI writes a 44-byte PCM header even when no audio packets arrive.
+				// Leave the file intact but don't schedule an empty track for export.
+				if (companionPath.endsWith(".wav") && stat.size === 44) continue;
 				if (stat.size > 0) {
 					usablePaths.push(companionPath);
 				}
@@ -477,7 +487,7 @@ export async function getCompanionAudioStartDelayMs(companionPath: string) {
 }
 
 export async function hasEmbeddedAudioStream(videoPath: string) {
-	const ffmpegPath = getFfmpegBinaryPath();
+	const ffmpegPath = await getFfmpegBinaryPath();
 	let stderr = "";
 
 	try {
@@ -596,6 +606,50 @@ export async function getCompanionAudioFallbackInfo(videoPath: string) {
 	};
 }
 
+async function decodeRecordedFrame(ffmpegPath: string, videoPath: string) {
+	const args = [
+		"-hide_banner",
+		"-i",
+		videoPath,
+		"-map",
+		"0:v:0",
+		"-frames:v",
+		"1",
+		"-f",
+		"null",
+		"-",
+	];
+	const options = { timeout: 20000, maxBuffer: 10 * 1024 * 1024 };
+	try {
+		return await execFileAsync(ffmpegPath, args, options);
+	} catch (error) {
+		const failure = mediaToolProcessFailure(error);
+		if (process.platform !== "win32" || failure.syscall !== "spawn") throw error;
+		recordMediaToolFailure("ffmpeg", "validate-recording", "selected", failure, ffmpegPath);
+
+		// The executable may pass -version but fail to launch during recording validation.
+		const fallbackPath = await getFfmpegBinaryPath(ffmpegPath).catch(() => null);
+		if (!fallbackPath || fallbackPath === ffmpegPath) throw error;
+		try {
+			const result = await execFileAsync(fallbackPath, args, options);
+			void recordAppProcessDiagnostic(
+				"info",
+				'[media-tool] {"tool":"ffmpeg","stage":"validate-recording","source":"fallback","outcome":"decoded"}',
+			);
+			return result;
+		} catch (fallbackError) {
+			recordMediaToolFailure(
+				"ffmpeg",
+				"validate-recording",
+				"fallback",
+				mediaToolProcessFailure(fallbackError),
+				fallbackPath,
+			);
+			throw fallbackError;
+		}
+	}
+}
+
 export async function validateRecordedVideo(videoPath: string) {
 	const stat = await fs.stat(videoPath);
 	if (!stat.isFile()) {
@@ -612,18 +666,25 @@ export async function validateRecordedVideo(videoPath: string) {
 		);
 	}
 
-	const ffmpegPath = getFfmpegBinaryPath();
+	const ffmpegPath = await getFfmpegBinaryPath();
 	let stderr = "";
 
 	try {
-		const result = await execFileAsync(
-			ffmpegPath,
-			["-hide_banner", "-i", videoPath, "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"],
-			{ timeout: 20000, maxBuffer: 10 * 1024 * 1024 },
-		);
+		const result = await decodeRecordedFrame(ffmpegPath, videoPath);
 		stderr = result.stderr;
 	} catch (error) {
-		const execError = error as NodeJS.ErrnoException & { stderr?: string };
+		const execError = error as NodeJS.ErrnoException & {
+			signal?: NodeJS.Signals | null;
+			stderr?: string;
+		};
+		if (execError.syscall?.startsWith("spawn")) {
+			throw new Error(`FFmpeg could not start (${execError.code ?? execError.message}).`);
+		}
+		if (execError.signal) {
+			throw new Error(
+				`FFmpeg was stopped by ${execError.signal} while checking the recording.`,
+			);
+		}
 		const output = execError.stderr?.trim();
 		throw new Error(output || `Recorded output could not be decoded: ${videoPath}`);
 	}

@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
 const mocks = vi.hoisted(() => ({
 	app: { isPackaged: true, getAppPath: () => "/recordly" },
 	handlers: new Map<string, (...args: unknown[]) => unknown>(),
 	status: vi.fn(),
+	accessibility: vi.fn(),
 	requestMedia: vi.fn(),
 	sources: vi.fn(),
 	open: vi.fn(),
 	accessory: vi.fn(),
+	preload: vi.fn(),
 }));
 vi.mock("./permissionAccessory", () => ({
 	showPermissionAccessory: mocks.accessory,
+	preloadPermissionAccessories: mocks.preload,
 	startPermissionAccessoryDrag: vi.fn(),
 	dismissPermissionAccessory: vi.fn(),
 }));
@@ -22,6 +26,7 @@ vi.mock("electron", () => ({
 	desktopCapturer: { getSources: mocks.sources },
 	systemPreferences: {
 		getMediaAccessStatus: mocks.status,
+		isTrustedAccessibilityClient: mocks.accessibility,
 		askForMediaAccess: mocks.requestMedia,
 	},
 	shell: { openExternal: mocks.open },
@@ -30,7 +35,9 @@ vi.mock("../../rendererServer", () => ({
 	getPackagedRendererBaseUrl: () => "http://127.0.0.1:43820/",
 }));
 vi.mock("../utils", () => ({ getMacPrivacySettingsUrl: (pane: string) => `settings:${pane}` }));
+
 import { registerPermissionHandlers } from "./permissions";
+
 const platform = process.platform;
 afterEach(() => {
 	Object.defineProperty(process, "platform", { value: platform });
@@ -50,6 +57,43 @@ beforeEach(() => {
 });
 it("does not prompt or open settings merely by registering permission handlers", () => {
 	expect(mocks.sources).not.toHaveBeenCalled();
+	expect(mocks.open).not.toHaveBeenCalled();
+});
+
+it("preloads panels only for trusted renderers without opening settings or prompting", async () => {
+	const preload = mocks.handlers.get("preload-permission-accessories")!;
+	const event = settingsEvent();
+	await preload(settingsEvent("https://example.com/"), ["screen"]);
+	await preload(event, ["camera"]);
+	await preload(event, ["screen", "accessibility"]);
+	expect(mocks.preload).toHaveBeenCalledExactlyOnceWith(event.sender, [
+		"screen",
+		"accessibility",
+	]);
+	expect(mocks.open).not.toHaveBeenCalled();
+	expect(mocks.sources).not.toHaveBeenCalled();
+	expect(mocks.accessibility).not.toHaveBeenCalled();
+});
+
+it("uses the native macOS prompt for the selected missing permission", async () => {
+	const request = mocks.handlers.get("request-recording-permission-prompt")!;
+	const event = settingsEvent();
+	mocks.status.mockReturnValue("denied");
+	mocks.sources.mockRejectedValueOnce(new Error("Permission pending"));
+	expect(await request(settingsEvent("https://example.com/"), "screen")).toEqual({
+		success: false,
+	});
+	expect(await request(event, "camera")).toEqual({ success: false });
+	expect(await request(event, "screen")).toEqual({ success: true });
+	expect(mocks.sources).toHaveBeenCalledExactlyOnceWith({
+		types: ["screen"],
+		thumbnailSize: { width: 0, height: 0 },
+	});
+	mocks.status.mockReturnValue("granted");
+	await request(event, "screen");
+	expect(mocks.sources).toHaveBeenCalledOnce();
+	expect(await request(event, "accessibility")).toEqual({ success: true });
+	expect(mocks.accessibility).toHaveBeenCalledExactlyOnceWith(true);
 	expect(mocks.open).not.toHaveBeenCalled();
 });
 
@@ -104,6 +148,24 @@ it.each([
 		camera: "unknown",
 	});
 	expect(mocks.status).not.toHaveBeenCalled();
+	expect(mocks.requestMedia).not.toHaveBeenCalled();
+});
+
+it("reports Windows camera access for diagnostics from the trusted HUD", async () => {
+	Object.defineProperty(process, "platform", { value: "win32" });
+	const inspect = mocks.handlers.get("get-media-permission-status")!;
+	mocks.status.mockReturnValue("denied");
+	expect(await inspect(settingsEvent("https://example.com/"), true)).toMatchObject({
+		camera: "unknown",
+	});
+	expect(
+		await inspect(settingsEvent("http://127.0.0.1:43820/?windowType=hud-overlay"), true),
+	).toEqual({
+		success: true,
+		microphone: "unknown",
+		camera: "denied",
+	});
+	expect(mocks.status).toHaveBeenCalledExactlyOnceWith("camera");
 	expect(mocks.requestMedia).not.toHaveBeenCalled();
 });
 
@@ -173,35 +235,6 @@ it("reports a failure to open media settings", async () => {
 	});
 	log.mockRestore();
 });
-it("registers first-time Screen Recording access before opening its settings", async () => {
-	mocks.status.mockReturnValue("not-determined");
-	mocks.sources.mockResolvedValue([]);
-	expect(await mocks.handlers.get("open-screen-recording-preferences")!()).toEqual({
-		success: true,
-	});
-	expect(mocks.sources).toHaveBeenCalledWith({
-		types: ["screen"],
-		thumbnailSize: { width: 0, height: 0 },
-	});
-	expect(mocks.sources.mock.invocationCallOrder[0]).toBeLessThan(
-		mocks.open.mock.invocationCallOrder[0],
-	);
-	expect(mocks.open).toHaveBeenCalledWith("settings:screen");
-});
-it("opens settings even when the first-time capture request is rejected", async () => {
-	mocks.status.mockReturnValue("not-determined");
-	mocks.sources.mockRejectedValue(new Error("Denied"));
-	expect(await mocks.handlers.get("open-screen-recording-preferences")!()).toEqual({
-		success: true,
-	});
-	expect(mocks.open).toHaveBeenCalledWith("settings:screen");
-});
-it("does not enumerate screens for an already determined permission", async () => {
-	mocks.status.mockReturnValue("denied");
-	await mocks.handlers.get("open-screen-recording-preferences")!();
-	expect(mocks.sources).not.toHaveBeenCalled();
-	expect(mocks.open).toHaveBeenCalledWith("settings:screen");
-});
 it("leaves native macOS permission controls unused on other platforms", async () => {
 	Object.defineProperty(process, "platform", { value: "win32" });
 	expect(await mocks.handlers.get("open-screen-recording-preferences")!()).toEqual({
@@ -212,13 +245,21 @@ it("leaves native macOS permission controls unused on other platforms", async ()
 	expect(mocks.accessory).not.toHaveBeenCalled();
 });
 
-it("presents the native accessory after opening Settings with the originating sender", async () => {
+it.each([
+	["screen", "open-screen-recording-preferences"],
+	["accessibility", "open-accessibility-preferences"],
+])("opens %s Settings and shows the drag accessory without requesting first-time access", async (permission, channel) => {
+	mocks.status.mockReturnValue("not-determined");
+	mocks.accessibility.mockReturnValue(false);
 	const sender = {};
-	await mocks.handlers.get("open-accessibility-preferences")!({ sender });
-	expect(mocks.accessory).toHaveBeenCalledWith("accessibility", sender, false);
+	expect(await mocks.handlers.get(channel)!({ sender })).toEqual({ success: true });
+	expect(mocks.open).toHaveBeenCalledExactlyOnceWith(`settings:${permission}`);
+	expect(mocks.accessory).toHaveBeenCalledExactlyOnceWith(permission, sender, false);
 	expect(mocks.open.mock.invocationCallOrder[0]).toBeLessThan(
 		mocks.accessory.mock.invocationCallOrder[0],
 	);
+	expect(mocks.sources).not.toHaveBeenCalled();
+	expect(mocks.accessibility).not.toHaveBeenCalledWith(true);
 });
 
 it("keeps ordinary System Settings usable if its accessory cannot start", async () => {

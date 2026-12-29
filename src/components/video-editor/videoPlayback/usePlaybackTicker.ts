@@ -1,9 +1,11 @@
 import { useEffect } from "react";
 import { flushSync } from "react-dom";
+import { requiresClipTimelineRendering } from "@/lib/exporter/clipTimeline";
 import { type ZoomFocus } from "../types";
-import { computeCameraTransform } from "./cameraTransform";
+import { computeCameraTransform, resolveCameraTargetFocus } from "./cameraTransform";
 import { type CursorFollowCameraState, createCursorFollowCameraState } from "./cursorFollowCamera";
 import { getFrameMotionSample } from "./frameMotionSample";
+import { createCameraSampler, MOTION_STEP_MS } from "./mediaMotion";
 import type { PlaybackProps } from "./playbackProps";
 import { createPreviewRenderLoop } from "./previewRenderLoop";
 import {
@@ -45,6 +47,7 @@ export type usePlaybackTickerInput = Pick<
 	| "lastRenderedContentTimeRef"
 	| "isSeekingRef"
 	| "shouldSnapPausedFrameRef"
+	| "shouldRegenerateFrameRef"
 	| "zoomClassicModeRef"
 	| "videoRef"
 	| "cursorFollowCameraNeedsResetRef"
@@ -95,6 +98,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		lastRenderedContentTimeRef,
 		isSeekingRef,
 		shouldSnapPausedFrameRef,
+		shouldRegenerateFrameRef,
 		zoomClassicModeRef,
 		videoRef,
 		cursorFollowCameraNeedsResetRef,
@@ -170,6 +174,16 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 			state.appliedScale = appliedTransform.scale;
 		};
 
+		const recordComposedFrame = () => {
+			composedFrameRef.current = {
+				revision: (composedFrameRef.current?.revision ?? 0) + 1,
+				width: stageSizeRef.current.width,
+				height: stageSizeRef.current.height,
+				source: videoRef.current?.currentSrc ?? "",
+			};
+		};
+
+		const sampleCamera = createCameraSampler();
 		const ticker = () => {
 			if (suspendRenderingRef.current) {
 				return;
@@ -203,24 +217,65 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 					connectedZoomGapMs: connectedZoomGapMsRef.current,
 					connectedZoomDurationMs: connectedZoomDurationMsRef.current,
 				}).strength === 0;
+			const video = videoRef.current;
+			const isSeeking = isSeekingRef.current || Boolean(video?.seeking);
 			if (
 				!shouldComposePreviewFrame({
 					motionMode,
-					isSeeking: isSeekingRef.current || Boolean(videoRef.current?.seeking),
+					isSeeking,
 					contentTimeChanged,
 					shouldSnapPausedFrame: shouldSnapPausedFrameRef.current,
 					hasPendingNeutralFrame,
 				})
 			) {
+				// Replace the paused frame's pixels without sampling a new camera or cursor pose.
+				if (shouldRegenerateFrameRef.current && !isSeeking) {
+					updatePreviewTextureRef.current?.();
+					if (!shouldRegenerateFrameRef.current && videoSprite.visible)
+						recordComposedFrame();
+				}
 				return;
 			}
 			lastRenderedContentTimeRef.current = contentTimeMs;
 			updatePreviewTextureRef.current?.();
 
+			const clips = clipRegionsRef.current;
+			// A cut or a rate change needs separate source and timeline clocks.
+			const direct = !requiresClipTimelineRendering(clips);
+			const fixedCamera =
+				direct &&
+				!zoomClassicModeRef.current &&
+				zoomRegionsRef.current.some((region) => region.mode !== "manual");
+			const options = {
+				zoomRegions: zoomRegionsRef.current,
+				connectZooms: connectZoomsRef.current,
+				zoomInDurationMs: zoomInDurationMsRef.current,
+				zoomOutDurationMs: zoomOutDurationMsRef.current,
+				connectedZoomGapMs: connectedZoomGapMsRef.current,
+				connectedZoomDurationMs: connectedZoomDurationMsRef.current,
+				zoomClassicMode: zoomClassicModeRef.current,
+				cursorTelemetry: cursorTelemetryRef.current,
+				sourceCrop: baseMaskRef.current.sourceCrop,
+			};
+			const pose = fixedCamera
+				? sampleCamera(
+						{
+							...options,
+							stageSize: stageSizeRef.current,
+							baseMask: baseMaskRef.current,
+							zoomSmoothness: zoomSmoothnessRef.current,
+							cameraSpringStiffnessMultiplier:
+								cameraSpringStiffnessMultiplierRef.current,
+							cameraSpringDampingMultiplier: cameraSpringDampingMultiplierRef.current,
+							cameraSpringMassMultiplier: cameraSpringMassMultiplierRef.current,
+						},
+						contentTimeMs,
+					)
+				: null;
 			const sampleFrozenFrame =
 				motionMode === "snap" &&
 				(!isPlayingRef.current || shouldSnapPausedFrameRef.current);
-			if (sampleFrozenFrame) {
+			if (sampleFrozenFrame || pose) {
 				// Frozen frames use independent camera samples. Resume from that new
 				// position instead of retaining full-zoom focus from before a seek.
 				cursorFollowCameraNeedsResetRef.current = true;
@@ -228,34 +283,24 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 				cursorFollowCameraRef.current = createCursorFollowCameraState();
 				cursorFollowCameraNeedsResetRef.current = false;
 			}
-			const frameSample = sampleFrozenFrame
-				? getFrameMotionSample(contentTimeMs, clipRegionsRef.current)
-				: null;
+			const frameSample =
+				sampleFrozenFrame && !pose
+					? getFrameMotionSample(contentTimeMs, clipRegionsRef.current)
+					: null;
 			const resolveTarget = (
 				timeMs: number,
 				cursorTimeMs: number,
 				cursorFollowCamera: CursorFollowCameraState,
-			) =>
-				resolveSceneZoomTarget({
-					zoomRegions: zoomRegionsRef.current,
-					timeMs,
-					cursorTimeMs,
-					connectZooms: connectZoomsRef.current,
-					zoomInDurationMs: zoomInDurationMsRef.current,
-					zoomOutDurationMs: zoomOutDurationMsRef.current,
-					connectedZoomGapMs: connectedZoomGapMsRef.current,
-					connectedZoomDurationMs: connectedZoomDurationMsRef.current,
-					zoomClassicMode: zoomClassicModeRef.current,
-					cursorTelemetry: cursorTelemetryRef.current,
-					cursorFollowCamera,
-					sourceCrop: baseMaskRef.current.sourceCrop,
-				});
-
-			const target = resolveTarget(
-				contentTimeMs,
-				currentTimeRef.current,
-				sampleFrozenFrame ? createCursorFollowCameraState() : cursorFollowCameraRef.current,
-			);
+			) => resolveSceneZoomTarget({ ...options, timeMs, cursorTimeMs, cursorFollowCamera });
+			const target =
+				pose?.target ??
+				resolveTarget(
+					contentTimeMs,
+					currentTimeRef.current,
+					sampleFrozenFrame
+						? createCursorFollowCameraState()
+						: cursorFollowCameraRef.current,
+				);
 			const previousTarget = frameSample
 				? resolveTarget(
 						frameSample.previousTimeMs,
@@ -263,16 +308,23 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 						createCursorFollowCameraState(),
 					)
 				: null;
+			const previousFocus = previousTarget
+				? resolveCameraTargetFocus(
+						previousTarget,
+						stageSizeRef.current,
+						baseMaskRef.current,
+					)
+				: null;
 			const motionSample = sampleFrozenFrame
-				? frameSample && previousTarget
+				? frameSample && previousTarget && previousFocus
 					? {
 							previousTransform: computeZoomTransform({
 								stageSize: stageSizeRef.current,
 								baseMask: baseMaskRef.current,
 								zoomScale: previousTarget.scale,
 								zoomProgress: previousTarget.progress,
-								focusX: previousTarget.focus.cx,
-								focusY: previousTarget.focus.cy,
+								focusX: previousFocus.cx,
+								focusY: previousFocus.cy,
 							}),
 							deltaMs: frameSample.deltaMs,
 						}
@@ -288,29 +340,38 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 
 			// The timeline bounds zoom amplitude; connected focus/depth goals use
 			// the live camera springs and retain their momentum across blocks.
-			const transform = computeCameraTransform({
-				target,
-				stageSize: stageSizeRef.current,
-				baseMask: baseMaskRef.current,
-				springScale: springScaleRef.current,
-				springX: springXRef.current,
-				springY: springYRef.current,
-				deltaMs,
-				snap: motionMode === "snap",
-				zoomSmoothness: zoomSmoothnessRef.current,
-				tuning: {
-					stiffnessMultiplier: cameraSpringStiffnessMultiplierRef.current,
-					dampingMultiplier: cameraSpringDampingMultiplierRef.current,
-					massMultiplier: cameraSpringMassMultiplierRef.current,
-				},
-			});
-			applyTransform(transform, target.focus, motionSample);
+			const transform =
+				pose?.transform ??
+				computeCameraTransform({
+					target,
+					stageSize: stageSizeRef.current,
+					baseMask: baseMaskRef.current,
+					springScale: springScaleRef.current,
+					springX: springXRef.current,
+					springY: springYRef.current,
+					deltaMs,
+					snap: motionMode === "snap",
+					zoomSmoothness: zoomSmoothnessRef.current,
+					tuning: {
+						stiffnessMultiplier: cameraSpringStiffnessMultiplierRef.current,
+						dampingMultiplier: cameraSpringDampingMultiplierRef.current,
+						massMultiplier: cameraSpringMassMultiplierRef.current,
+					},
+				});
+			applyTransform(
+				transform,
+				target.focus,
+				pose
+					? { previousTransform: pose.previousTransform, deltaMs: MOTION_STEP_MS }
+					: motionSample,
+			);
 
 			applyWebcamBubbleLayout(animationStateRef.current.appliedScale || 1);
 
 			const timeMs = currentTimeRef.current;
 			const cursorOverlay = cursorOverlayRef.current;
 			if (cursorOverlay) {
+				cursorOverlay.setCameraScale(animationStateRef.current.appliedScale || 1);
 				cursorOverlay.update(
 					cursorTelemetryRef.current,
 					timeMs,
@@ -318,6 +379,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 					showCursorRef.current,
 					isSeekingRef.current || shouldSnapPausedFrameRef.current,
 					sampleFrozenFrame ? (frameSample?.previousSourceTimeMs ?? null) : undefined,
+					direct,
 				);
 			}
 
@@ -331,6 +393,10 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 			// annotation list has no React subscribers and needs no synchronous commit.
 			const frame = {
 				timeMs: contentTimeMs,
+				cursorTimeMs: timeMs,
+				clips: clipRegionsRef.current,
+				telemetry: cursorTelemetryRef.current,
+				crop: baseMaskRef.current.sourceCrop,
 				transform: { scale: state.appliedScale, x: state.x, y: state.y },
 			};
 			if (annotationFrameStore.hasSubscribers()) {
@@ -339,12 +405,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 				annotationFrameStore.publish(frame);
 			}
 			// A render/resize alone is not a new composition of the video and overlays.
-			composedFrameRef.current = {
-				revision: (composedFrameRef.current?.revision ?? 0) + 1,
-				width: stageSizeRef.current.width,
-				height: stageSizeRef.current.height,
-				source: videoRef.current?.currentSrc ?? "",
-			};
+			recordComposedFrame();
 		};
 
 		const loop = createPreviewRenderLoop({
@@ -388,6 +449,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		lastRenderedContentTimeRef,
 		isSeekingRef,
 		shouldSnapPausedFrameRef,
+		shouldRegenerateFrameRef,
 		zoomClassicModeRef,
 		videoRef,
 		cursorFollowCameraNeedsResetRef,

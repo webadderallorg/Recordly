@@ -1,13 +1,14 @@
-import { useScopedT } from "@/contexts/I18nContext";
-import type { useAppearanceState } from "../state/useAppearanceState";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast";
+import { useScopedT } from "@/contexts/I18nContext";
 import type { RecordingLibraryEntry } from "@/types/recordingLibrary";
 import { packClipSequence, rippleRegionAnchors, rippleRegions } from "../clipSequence";
-import { sortClipRegions } from "../types";
+import { planRetake, type RetakeRange } from "../hooks/agentBatchRetake";
+import type { useAppearanceState } from "../state/useAppearanceState";
+import type { useEditorUiState } from "../state/useEditorUiState";
 import type { useProjectState } from "../state/useProjectState";
 import type { useTimelineState } from "../state/useTimelineState";
-import type { useEditorUiState } from "../state/useEditorUiState";
+import { sortClipRegions } from "../types";
 
 export function useRecordingLibrary(
 	project: ReturnType<typeof useProjectState>,
@@ -26,6 +27,22 @@ export function useRecordingLibrary(
 	const lock = useRef(false);
 	const current = useRef({ project, timeline, ui, appearance });
 	current.current = { project, timeline, ui, appearance };
+	const assertActiveProject = (initial: typeof project) => {
+		const latest = current.current.project;
+		if (
+			latest.loading ||
+			latest.videoSourcePath !== initial.videoSourcePath ||
+			latest.currentProjectPath !== initial.currentProjectPath ||
+			latest.lastSavedSnapshot?.projectId !== initial.lastSavedSnapshot?.projectId
+		) {
+			throw new Error(
+				te(
+					"projectChangedWhileImporting",
+					"The project changed while importing. Add the recordings again.",
+				),
+			);
+		}
+	};
 	const refresh = useCallback(async () => {
 		setLoading(true);
 		setError(null);
@@ -109,18 +126,24 @@ export function useRecordingLibrary(
 			);
 		}
 	};
-	const addToTimeline = async (paths: string | string[], index?: number) => {
-		const source = current.current.project.videoSourcePath;
+	const addToTimeline = async (
+		paths: string | string[],
+		index?: number,
+		stillCurrent?: () => boolean,
+		retake?: RetakeRange,
+	) => {
+		const initial = current.current;
+		const source = initial.project.videoSourcePath;
 		let retainedSource = source;
-		if (lock.current || !source) return;
+		if (lock.current || initial.project.loading || !source) return;
+		if (retake && (typeof paths !== "string" || index !== undefined)) return;
 		lock.current = true;
 		cancelled.current = false;
 		setCancelling(false);
 		setImporting(true);
-		current.current.ui.videoPlaybackRef.current?.pause();
-		current.current.ui.setIsPlaying(false);
+		initial.ui.videoPlaybackRef.current?.pause();
+		initial.ui.setIsPlaying(false);
 		try {
-			const initial = current.current;
 			const before = sortClipRegions(initial.timeline.clipRegions);
 			let sequence = before;
 			let media;
@@ -128,22 +151,16 @@ export function useRecordingLibrary(
 			let sourcePath = source;
 			let insertAt = Math.min(before.length, Math.max(0, index ?? before.length));
 			let id = "";
-			let completed = 0;
+			const importedPaths: string[] = [];
 			for (const path of [...new Set(typeof paths === "string" ? [paths] : paths)]) {
 				if (cancelled.current) break;
 				const result = await window.electronAPI.importRecording(sourcePath, path, webcam);
+				assertActiveProject(initial.project);
 				if (!result.success) {
 					if (cancelled.current) break;
 					throw new Error(result.error);
 				}
-				completed++;
-				if (current.current.project.videoSourcePath !== source)
-					throw new Error(
-						te(
-							"projectChangedWhileImporting",
-							"The project changed while importing. Add the recordings again.",
-						),
-					);
+				importedPaths.push(path);
 				media = result.value;
 				sourcePath = media.path;
 				if (media.webcam) webcam = { ...webcam, ...media.webcam, enabled: true };
@@ -165,14 +182,6 @@ export function useRecordingLibrary(
 				sequence = packClipSequence(next);
 			}
 			if (!media) return;
-			const { project, timeline, ui, appearance } = current.current;
-			if (project.videoSourcePath !== source)
-				throw new Error(
-					te(
-						"projectChangedWhileImporting",
-						"The project changed while importing. Add the recordings again.",
-					),
-				);
 			// Prepare cleanup while retaining rollback ownership until the project check passes.
 			const prepared = await window.electronAPI.finishRecordingImport(media.path);
 			if (!prepared.success)
@@ -180,13 +189,21 @@ export function useRecordingLibrary(
 					prepared.error ||
 						te("couldNotFinalizeImportedMedia", "Could not finalize imported media"),
 				);
-			if (current.current.project.videoSourcePath !== source)
-				throw new Error(
-					te(
-						"projectChangedWhileImporting",
-						"The project changed while importing. Add the recordings again.",
-					),
-				);
+			assertActiveProject(initial.project);
+			if (stillCurrent && (cancelled.current || !stillCurrent())) return;
+			const { project, timeline, ui, appearance } = current.current;
+			// Plan first, while the temporary sequence still belongs to the rollback path.
+			const replacement = sequence.find((clip) => clip.id === id);
+			if (retake && !replacement) return;
+			const plan =
+				retake && replacement
+					? planRetake(
+							{ ...timeline, clipRegions: sequence.filter((clip) => clip.id !== id) },
+							retake,
+							replacement,
+						)
+					: undefined;
+			if (plan) sequence = plan.clipRegions;
 			// Send acceptance before synchronous project state updates; no await can switch projects here.
 			void window.electronAPI
 				.finishRecordingImport(media.path, true)
@@ -197,9 +214,22 @@ export function useRecordingLibrary(
 			ui.setCurrentTime((sequence.find((clip) => clip.id === id)?.startMs ?? 0) / 1000);
 			ui.setDuration(media.totalDurationMs / 1000);
 			timeline.setClipRegions(sequence);
-			timeline.setZoomRegions((current) => rippleRegions(current, before, sequence));
-			timeline.setAnnotationRegions((current) => rippleRegions(current, before, sequence));
-			timeline.setAudioRegions((current) => rippleRegionAnchors(current, before, sequence));
+			if (plan) {
+				timeline.setZoomRegions(plan.zoomRegions);
+				timeline.setAnnotationRegions(plan.annotationRegions);
+				timeline.setAudioRegions(plan.audioRegions);
+				timeline.setSourceAudioTrackSettingsByClip(plan.sourceAudioTrackSettingsByClip);
+				timeline.setSelectedZoomId(null);
+				timeline.setSelectedAnnotationId(null);
+			} else {
+				timeline.setZoomRegions((current) => rippleRegions(current, before, sequence));
+				timeline.setAnnotationRegions((current) =>
+					rippleRegions(current, before, sequence),
+				);
+				timeline.setAudioRegions((current) =>
+					rippleRegionAnchors(current, before, sequence),
+				);
+			}
 			timeline.setSelectedClipId(id);
 			if (media.webcam)
 				appearance.setWebcam((previous) => ({
@@ -212,13 +242,19 @@ export function useRecordingLibrary(
 			project.setVideoPath(media.url);
 			ui.setIsPreviewReady(false);
 			ui.setPreviewVersion((version) => version + 1);
+			setSelected((previous) => {
+				const next = new Set(previous);
+				for (const path of importedPaths) next.delete(path);
+				return next;
+			});
 			toast.success(
-				completed === 1
+				importedPaths.length === 1
 					? te("videoAddedToTimeline", "Video added to timeline")
 					: te("videosAddedToTimeline", "{{count}} videos added to timeline", {
-							count: completed,
+							count: importedPaths.length,
 						}),
 			);
+			return id;
 		} catch (error) {
 			if (!cancelled.current)
 				toast.error(
@@ -242,6 +278,32 @@ export function useRecordingLibrary(
 			setCancelling(false);
 		}
 	};
+	const importVideoFile = async () => {
+		const initial = current.current.project;
+		if (lock.current || initial.loading || !initial.videoSourcePath) return;
+		lock.current = true;
+		setBusy(true);
+		let path: string;
+		try {
+			const selected = await window.electronAPI.openVideoFilePicker({
+				preserveProjectPath: true,
+			});
+			if (selected.canceled) return;
+			if (!selected.success || !selected.path || selected.kind === "project")
+				throw new Error(selected.error || selected.message);
+			assertActiveProject(initial);
+			path = selected.path;
+		} catch (error) {
+			toast.error(
+				te("addVideoFailed", "Could not add video: {{error}}", { error: String(error) }),
+			);
+			return;
+		} finally {
+			lock.current = false;
+			setBusy(false);
+		}
+		await addToTimeline(path);
+	};
 	return {
 		open,
 		setOpen,
@@ -259,5 +321,6 @@ export function useRecordingLibrary(
 		cancelling,
 		cancelImport,
 		addToTimeline,
+		importVideoFile,
 	};
 }

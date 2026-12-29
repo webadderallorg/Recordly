@@ -1,8 +1,9 @@
+import { getEffectiveVideoStreamDurationSeconds } from "@/lib/mediaTiming";
+import type { RenderedEditedAudio } from "./audioEncoder";
 import {
 	hasClipSourceAudioOverrides,
 	hasNonDefaultSourceTrackSettings,
 } from "./audioProcessorShared";
-import { getEffectiveVideoStreamDurationSeconds } from "@/lib/mediaTiming";
 import { requiresClipTimelineRendering } from "./clipTimeline";
 import { buildEditedTrackSourceSegments, classifyEditedTrackStrategy } from "./editedTrackStrategy";
 import { getLocalFilePath } from "./localMediaSource";
@@ -37,6 +38,7 @@ export type NativeAudioPlan =
 	| {
 			audioMode: "edited-track";
 			strategy: "offline-render-fallback";
+			renderedAudio?: RenderedEditedAudio;
 			sourceAudioFallbackPaths?: string[];
 	  }
 	| {

@@ -1,14 +1,38 @@
 import type { Span } from "dnd-timeline";
-import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
+import {
+	forwardRef,
+	type KeyboardEvent,
+	type MouseEvent,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { Button } from "@/components/ui/button";
-import { TimelineLoadingSkeleton } from "../layout/TimelineLoadingSkeleton";
+import { SpeakerHigh, Trash } from "@/components/ui/icons";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+	isContextMenuKey,
+	isMenuTextTarget,
+	useContextDropdown,
+} from "@/components/ui/use-context-dropdown";
 import type {
 	SourceAudioTrackMeta,
 	SourceAudioTrackSettings,
 } from "@/components/video-editor/audio/audioTypes";
-import { useScopedT } from "@/contexts/I18nContext";
+import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { useShortcuts } from "@/contexts/ShortcutsContext";
+import {
+	COPY_SELECTED_SHORTCUT,
+	REDO_SHORTCUT,
+	UNDO_SHORTCUT,
+	WINDOWS_LINUX_REDO_SHORTCUT,
+} from "@/lib/shortcuts";
 import { selectClipRange } from "../clipMerge";
+import { planClipSplit } from "../clipSplit";
+import { planClipTrimToPlayhead } from "../clipTrim";
+import { TimelineLoadingSkeleton } from "../layout/TimelineLoadingSkeleton";
+import { SliderControl } from "../SliderControl";
 import type {
 	AnnotationRegion,
 	AudioRegion,
@@ -30,20 +54,31 @@ import type { ZoomPresentationOptions } from "./core/zoomPresentation";
 import { useTimelineEditorRuntime } from "./hooks/useTimelineEditorRuntime";
 import { useTimelineRange } from "./hooks/useTimelineRange";
 import { useTimelineSourceAudioTracks } from "./hooks/useTimelineSourceAudioTracks";
+import {
+	TimelineContextMenu,
+	type TimelineMenuAction,
+	type TimelineMenuHistory,
+} from "./TimelineContextMenu";
 
 export interface TimelineEditorProps {
+	history?: TimelineMenuHistory;
 	zoomPresentationOptions?: ZoomPresentationOptions;
 	videoDuration: number;
 	sourceDuration?: number;
 	currentTime: number;
 	playheadTime?: number;
 	onSeek?: (time: number) => void;
+	onHoverSeek?: (time: number | null) => void;
 	cursorTelemetry?: CursorTelemetryPoint[];
 	zoomRegions: ZoomRegion[];
 	onZoomAdded: (span: Span) => void;
 	onZoomSuggested?: (span: Span, focus: ZoomFocus) => void;
 	onZoomSpanChange: (id: string, span: Span) => void;
-	onZoomDelete: (id: string) => void;
+	onZoomDelete: (target: string | readonly string[]) => void;
+	onDuplicateSelectedRegion?: () => void;
+	onCopySelectedRegion?: () => boolean;
+	onPasteCopiedRegion?: () => boolean;
+	onClearZooms?: () => void;
 	selectedZoomId: string | null;
 	onSelectZoom: (id: string | null) => void;
 	trimRegions?: TrimRegion[];
@@ -87,17 +122,24 @@ export interface TimelineEditorProps {
 	videoSourcePath?: string | null;
 	cursorTelemetrySourcePath?: string | null;
 	showSourceAudioTrack?: boolean;
+	onTrackCountChange?: (count: number) => void;
+	onTimelineZoomPositionChange?: (position: number | null) => void;
 	sourceAudioResourceVersion?: number;
 	onSourceAudioAvailabilityChange?: (available: boolean) => void;
 	sourceAudioTrackSettings?: SourceAudioTrackSettings;
 	getSourceAudioTrackSettingsForClip?: (clipId: string | null) => SourceAudioTrackSettings;
+	onSelectedClipSourceAudioTrackVolumeChange?: (trackId: string, volume: number) => void;
 	onSourceAudioTracksMetaChange?: (tracks: SourceAudioTrackMeta) => void;
 }
 
 export interface TimelineEditorHandle {
 	addZoom: () => void;
 	suggestZooms: () => void;
+	clearAllZooms: () => void;
 	splitClip: () => void;
+	trimStart: () => void;
+	trimEnd: () => void;
+	setTimelineZoomPosition: (position: number) => void;
 	addAnnotation: (
 		trackIndex?: number,
 		type?: AnnotationRegion["type"],
@@ -110,11 +152,13 @@ export interface TimelineEditorHandle {
 const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 	function TimelineEditor(
 		{
+			history,
 			videoDuration,
 			sourceDuration = videoDuration,
 			currentTime,
 			playheadTime,
 			onSeek,
+			onHoverSeek,
 			cursorTelemetry = [],
 			zoomRegions,
 			zoomPresentationOptions,
@@ -122,6 +166,10 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			onZoomSuggested,
 			onZoomSpanChange,
 			onZoomDelete,
+			onDuplicateSelectedRegion,
+			onCopySelectedRegion,
+			onPasteCopiedRegion,
+			onClearZooms,
 			selectedZoomId,
 			onSelectZoom,
 			trimRegions = [],
@@ -160,15 +208,19 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			videoSourcePath,
 			cursorTelemetrySourcePath,
 			showSourceAudioTrack = false,
+			onTrackCountChange,
+			onTimelineZoomPositionChange,
 			sourceAudioResourceVersion = 0,
 			onSourceAudioAvailabilityChange,
 			sourceAudioTrackSettings = {},
 			getSourceAudioTrackSettingsForClip,
+			onSelectedClipSourceAudioTrackVolumeChange,
 			onSourceAudioTracksMetaChange,
 		},
 		ref,
 	) {
 		const te = useScopedT("editing");
+		const { t } = useI18n();
 		const totalMs = useMemo(
 			() => Math.max(0, Math.round(videoDuration * 1000)),
 			[videoDuration],
@@ -208,9 +260,12 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 
 		const timelineContainerRef = useRef<HTMLDivElement>(null);
 		const isTimelineFocusedRef = useRef(false);
-		const { setRange, clampedRange, handleTimelineWheel } = useTimelineRange({
+		const { setRange, clampedRange, handleTimelineWheel, setZoomPosition } = useTimelineRange({
 			totalMs,
+			minimumSpanMs: timelineScale.minVisibleRangeMs,
+			sourceKey: videoSourcePath ?? videoPath,
 			timelineContainerRef,
+			onZoomPositionChange: onTimelineZoomPositionChange,
 		});
 
 		const [liveSpanPreviewById, setLiveSpanPreviewById] = useState<Record<string, Span>>({});
@@ -289,7 +344,6 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			micSidecarLoading,
 			systemSidecarLoading,
 		]);
-		void sourceAudioTrackSettings;
 		const autoZoomSourceReady = Boolean(
 			videoPath &&
 				Number.isFinite(videoDuration) &&
@@ -309,6 +363,14 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			setSelectedKeyframeId,
 			selectAllBlocksActive,
 			setSelectAllBlocksActive,
+			selectedZoomIds,
+			setSelectedZoomIds,
+			selectZoomIds,
+			deleteSelectedZoom,
+			deleteSelectedClip,
+			deleteSelectedAnnotation,
+			deleteSelectedAudio,
+			deleteSelectedCaption,
 			handleKeyframeMove,
 			clearSelectedBlocks,
 			handleSelectZoom,
@@ -323,7 +385,12 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			handleItemSpanChange,
 			canPlaceZoomAtMs,
 			addZoomAtMs,
-			handleSuggestZooms,
+			onApplyAutoZooms,
+			handleAddZoom,
+			handleAddAnnotation,
+			handleSplitClip,
+			handleTrimStart,
+			handleTrimEnd,
 			canPlaceCaptionAtMs,
 			addCaptionAtMs,
 			resolveCaptionSpanAtMs,
@@ -333,18 +400,24 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			totalMs,
 			currentTimeMs,
 			safeMinDurationMs,
+			onDuplicateSelectedRegion,
+			onCopySelectedRegion,
+			onPasteCopiedRegion,
 			cursorTelemetry: autoZoomTelemetry,
+			zoomPresentationOptions,
 			zoomRegions,
 			onZoomAdded,
 			onZoomSuggested,
 			onZoomSpanChange,
 			onZoomDelete,
+			onClearZooms,
 			selectedZoomId,
 			onSelectZoom,
 			trimRegions,
 			onTrimSpanChange,
 			clipRegions,
 			onClipSplit,
+			onSeek,
 			onClipSpanChange,
 			onClipDelete,
 			selectedClipId,
@@ -372,6 +445,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			isMac,
 			keyShortcuts,
 			isTimelineFocusedRef,
+			setTimelineZoomPosition: setZoomPosition,
 		});
 		const [clipSelection, setClipSelection] = useState<{
 			anchorId: string;
@@ -416,13 +490,249 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			handleSelectClip(id);
 		};
 
+		const zoomIds = new Set(zoomRegions.map((region) => region.id));
+		const pickedZoomCount = selectAllBlocksActive
+			? zoomRegions.length
+			: selectedZoomIds.filter((id) => zoomIds.has(id)).length;
+
+		const contextMenu = useContextDropdown();
+		const [menuItemId, setMenuItemId] = useState<string | null>(null);
+		const openTimelineMenu = (
+			event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>,
+		) => {
+			if (event.defaultPrevented || isDragging || isMenuTextTarget(event.target)) return;
+			const target = event.target;
+			if (!(target instanceof Element) || !event.currentTarget.contains(target)) return;
+			const element = target.closest<HTMLElement>("[data-timeline-item-id]");
+			const item = timelineItems.find(({ id }) => id === element?.dataset.timelineItemId);
+			switch (item?.variant) {
+				case "clip":
+					if (!selectedClipIds.includes(item.id)) selectClip(item.id);
+					break;
+				case "zoom":
+					if (!selectAllBlocksActive && !selectedZoomIds.includes(item.id)) {
+						handleSelectZoom(item.id);
+					}
+					break;
+				case "annotation":
+					handleSelectAnnotation(item.id);
+					break;
+				case "audio":
+					handleSelectAudio(item.id);
+					break;
+				case "caption":
+					handleSelectCaption(item.id);
+					break;
+			}
+			setMenuItemId(item?.id ?? null);
+			contextMenu.openAt(event, element ?? event.currentTarget);
+		};
+
+		const menuItem = timelineItems.find(({ id }) => id === menuItemId);
+		const menuActions: TimelineMenuAction[] = [];
+		if (contextMenu.dropdownProps.isOpen) {
+			if (!menuItem || menuItem.variant === "clip") {
+				const appliesToClip = (id: string | undefined) =>
+					Boolean(id && (!menuItem || menuItem.id === id));
+				const split = planClipSplit({
+					clipRegions,
+					splitMs: currentTimeMs,
+					createId: () => "",
+				});
+				menuActions.push(
+					{
+						id: "split",
+						label: te("splitClip"),
+						run: handleSplitClip,
+						shortcuts: [keyShortcuts.splitClip],
+						disabled: !onClipSplit || !appliesToClip(split?.targetId),
+					},
+					{
+						id: "trim-start",
+						label: t("shortcuts.actions.trimStart", "Trim Start to Playhead"),
+						run: handleTrimStart,
+						shortcuts: [keyShortcuts.trimStart],
+						disabled:
+							!onClipSpanChange ||
+							!appliesToClip(
+								planClipTrimToPlayhead(
+									clipRegions,
+									currentTimeMs,
+									"start",
+									safeMinDurationMs,
+								)?.clip.id,
+							),
+					},
+					{
+						id: "trim-end",
+						label: t("shortcuts.actions.trimEnd", "Trim End to Playhead"),
+						run: handleTrimEnd,
+						shortcuts: [keyShortcuts.trimEnd],
+						disabled:
+							!onClipSpanChange ||
+							!appliesToClip(
+								planClipTrimToPlayhead(
+									clipRegions,
+									currentTimeMs,
+									"end",
+									safeMinDurationMs,
+								)?.clip.id,
+							),
+					},
+				);
+				if (menuItem && selectedClipIds.length > 1 && onClipMerge) {
+					menuActions.push({
+						id: "merge",
+						label: te("mergeClips", "Merge clips"),
+						run: () => onClipMerge(selectedClipIds),
+						disabled: !canMergeClips?.(selectedClipIds),
+					});
+				}
+			}
+			if (!menuItem) {
+				menuActions.push(
+					{
+						id: "add-zoom",
+						label: t("shortcuts.actions.addZoom", "Add Zoom"),
+						run: handleAddZoom,
+						shortcuts: [keyShortcuts.addZoom],
+						disabled: !canPlaceZoomAtMs(currentTimeMs),
+					},
+					{
+						id: "add-annotation",
+						label: t("shortcuts.actions.addAnnotation", "Add Annotation"),
+						run: () => handleAddAnnotation(),
+						shortcuts: [keyShortcuts.addAnnotation],
+						disabled: !onAnnotationAdded,
+					},
+					{
+						id: "fit-timeline",
+						label: t("timeline.zoom.fit", "Fit Timeline"),
+						run: () => setZoomPosition(0),
+					},
+				);
+			} else {
+				const canCopy =
+					(menuItem.variant === "zoom" && pickedZoomCount <= 1) ||
+					menuItem.variant === "audio" ||
+					menuItem.variant === "annotation";
+				if (canCopy && onCopySelectedRegion) {
+					menuActions.push({
+						id: "copy",
+						label: t("shortcuts.actions.copySelected", "Copy Selected"),
+						run: onCopySelectedRegion,
+						shortcuts: [COPY_SELECTED_SHORTCUT],
+					});
+				}
+				if (canCopy && onDuplicateSelectedRegion) {
+					menuActions.push({
+						id: "duplicate",
+						label: t("shortcuts.actions.duplicateSelected", "Duplicate Selected"),
+						run: onDuplicateSelectedRegion,
+						shortcuts: [keyShortcuts.duplicateSelected],
+					});
+				}
+				const deleteAction = {
+					clip:
+						selectedClipIds.length <= 1 && onClipDelete
+							? deleteSelectedClip
+							: undefined,
+					zoom: deleteSelectedZoom,
+					annotation: onAnnotationDelete ? deleteSelectedAnnotation : undefined,
+					audio: onAudioDelete ? deleteSelectedAudio : undefined,
+					caption: onCaptionDelete ? deleteSelectedCaption : undefined,
+					trim: undefined,
+					speed: undefined,
+				}[menuItem.variant];
+				if (deleteAction) {
+					menuActions.push({
+						id: "delete",
+						label: t("shortcuts.actions.deleteSelected", "Delete Selected"),
+						run: deleteAction,
+						shortcuts: [keyShortcuts.deleteSelected],
+						danger: true,
+					});
+				}
+			}
+		}
+		const historyActions: TimelineMenuAction[] = history
+			? [
+					{
+						id: "undo",
+						label: t("common.actions.undo", "Undo"),
+						run: history.handleUndo,
+						shortcuts: [UNDO_SHORTCUT],
+						disabled: !history.canUndo,
+					},
+					{
+						id: "redo",
+						label: t("common.actions.redo", "Redo"),
+						run: history.handleRedo,
+						shortcuts: isMac
+							? [REDO_SHORTCUT]
+							: [REDO_SHORTCUT, WINDOWS_LINUX_REDO_SHORTCUT],
+						disabled: !history.canRedo,
+					},
+				]
+			: [];
+
 		if (!videoDuration || videoDuration === 0) {
 			return <TimelineLoadingSkeleton />;
 		}
 
+		const showSourceVolume =
+			selectedClipIds.length === 1 &&
+			sourceAudioTracks.length > 0 &&
+			clipRegions.some((clip) => clip.id === selectedClipId && clip.showSourceAudio);
+		const sourceVolumeLabel = t("settings.audio.sourceTracksTitle");
 		return (
 			<div className="relative flex-1 min-h-0 flex flex-col bg-transparent overflow-hidden">
-				{selectedClipIds.length > 1 && onClipMerge && (
+				{showSourceVolume && onSelectedClipSourceAudioTrackVolumeChange && (
+					<div
+						data-source-track-controls
+						className="ml-3 flex h-9 w-fit shrink-0 items-center"
+					>
+						<Popover>
+							<PopoverTrigger asChild>
+								<Button
+									variant="ghost"
+									size="sm"
+									isIconOnly
+									title={sourceVolumeLabel}
+								>
+									<SpeakerHigh aria-hidden="true" />
+								</Button>
+							</PopoverTrigger>
+							<PopoverContent
+								side="top"
+								align="start"
+								className="w-56"
+								aria-label={sourceVolumeLabel}
+							>
+								{sourceAudioTracks.map(({ id, label }) => (
+									<SliderControl
+										key={id}
+										label={label}
+										min={0}
+										max={100}
+										step={1}
+										value={Math.round(
+											(sourceAudioTrackSettings[id]?.volume ?? 1) * 100,
+										)}
+										onChange={(value) =>
+											onSelectedClipSourceAudioTrackVolumeChange(
+												id,
+												value / 100,
+											)
+										}
+										formatValue={(value) => `${value}%`}
+									/>
+								))}
+							</PopoverContent>
+						</Popover>
+					</div>
+				)}
+				{pickedZoomCount === 0 && selectedClipIds.length > 1 && onClipMerge && (
 					<div className="absolute right-3 top-1 z-30 flex items-center gap-2 rounded-lg bg-editor-surface/95 px-2 py-1 text-xs text-muted-foreground">
 						<span>
 							{te("selectedClips", "{{count}} clips selected", {
@@ -450,11 +760,34 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 						</span>
 					</div>
 				)}
+				{pickedZoomCount > 0 && (
+					<div
+						data-testid="zoom-selection-bar"
+						className="absolute end-3 top-1 z-30 flex items-center gap-2 rounded-lg bg-editor-surface/95 px-2 py-1 text-xs text-muted-foreground"
+					>
+						<span className="text-foreground/80">
+							{pickedZoomCount === 1
+								? t("timeline.zoom.selectedOne")
+								: t("timeline.zoom.selectedCount", "{{count}} zooms selected", {
+										count: pickedZoomCount,
+									})}
+						</span>
+						<Button
+							variant="destructive-soft"
+							size="sm"
+							className="h-7 gap-1.5 rounded-full px-3 text-xs"
+							onClick={deleteSelectedZoom}
+						>
+							<Trash className="h-3 w-3" aria-hidden="true" />
+							{t("common.actions.delete")}
+						</Button>
+					</div>
+				)}
 				<div
 					ref={timelineContainerRef}
 					data-testid="timeline-scroll"
 					style={{ outline: "none", boxShadow: "none" }}
-					className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto bg-transparent relative px-3"
+					className="timeline-scroll flex-1 min-h-0 overflow-x-hidden overflow-y-auto bg-transparent relative px-(--timeline-inline-padding) [--timeline-inline-padding:calc(var(--spacing)*3)]"
 					tabIndex={0}
 					onFocus={() => {
 						isTimelineFocusedRef.current = true;
@@ -469,8 +802,13 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 					onClick={() => {
 						setSelectedKeyframeId(null);
 						setSelectAllBlocksActive(false);
+						setSelectedZoomIds([]);
 					}}
 					onWheel={handleTimelineWheel}
+					onContextMenu={openTimelineMenu}
+					onKeyDown={(event) => {
+						if (isContextMenuKey(event)) openTimelineMenu(event);
+					}}
 				>
 					<TimelineWrapper
 						zoomPresentationOptions={zoomPresentationOptions}
@@ -508,7 +846,11 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 						<KeyframeMarkers
 							keyframes={keyframes}
 							selectedKeyframeId={selectedKeyframeId}
-							setSelectedKeyframeId={setSelectedKeyframeId}
+							setSelectedKeyframeId={(id) => {
+								setSelectAllBlocksActive(false);
+								setSelectedZoomIds([]);
+								setSelectedKeyframeId(id);
+							}}
 							onKeyframeMove={handleKeyframeMove}
 							videoDurationMs={totalMs}
 							timelineRef={timelineContainerRef}
@@ -519,11 +861,8 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 							videoDurationMs={totalMs}
 							currentTimeMs={currentTimeMs}
 							onSeek={onSeek}
-							onApplyAutoZooms={
-								onZoomSuggested && autoZoomTelemetry.length >= 2
-									? handleSuggestZooms
-									: undefined
-							}
+							onHoverSeek={onHoverSeek}
+							onApplyAutoZooms={onApplyAutoZooms}
 							onAddZoomAtMs={addZoomAtMs}
 							canPlaceZoomAtMs={canPlaceZoomAtMs}
 							onAddCaptionAtMs={addCaptionAtMs}
@@ -543,11 +882,14 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 							selectedAudioId={selectedAudioId}
 							selectedCaptionId={selectedCaptionId}
 							selectAllBlocksActive={selectAllBlocksActive}
+							selectedZoomIds={selectedZoomIds}
+							onSelectZoomIds={selectZoomIds}
 							onClearBlockSelection={clearSelectedBlocks}
 							keyframes={keyframes}
 							sourceAudioTracks={sourceAudioTracks}
 							getSourceAudioTrackSettingsForClip={getSourceAudioTrackSettingsForClip}
 							showSourceAudioTrack={showSourceAudioTrack}
+							onTrackCountChange={onTrackCountChange}
 							liveSpanPreviewById={liveZoomPreview.previewSpans}
 							liveHiddenItemIds={Array.from(liveZoomPreview.hiddenZoomIds)}
 							isDragging={isDragging}
@@ -555,6 +897,13 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 						/>
 					</TimelineWrapper>
 				</div>
+				<TimelineContextMenu
+					menu={contextMenu}
+					label={t("timeline.actions", "Timeline actions")}
+					actions={menuActions}
+					historyActions={historyActions}
+					isMac={isMac}
+				/>
 			</div>
 		);
 	},

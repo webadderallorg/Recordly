@@ -1,7 +1,9 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import path from "node:path";
-
-import { getMonitorHandles } from "../../monitorResolver";
+import { createInterface } from "node:readline";
+import { isWindowCaptureSource } from "../../../../src/shared/captureSourceKind";
+import { getTempStorageDir } from "../../../storageLocations";
+import { getMonitorHandles, getMonitorLayoutKey } from "../../monitorResolver";
 import { getWindowsCaptureExePath } from "../../paths/binaries";
 import {
 	setNativeScreenRecordingActive,
@@ -15,6 +17,7 @@ import {
 	setWindowsNativeCaptureActive,
 	setWindowsOrphanedMicAudioPath,
 	setWindowsSystemAudioPath,
+	setWindowsWindowCaptureSize,
 	windowsCaptureOutputBuffer,
 	windowsCaptureProcess,
 	windowsCaptureTargetPath,
@@ -37,7 +40,13 @@ import {
 } from "../windowsFallbacks";
 
 import type { RecordingHandlerContext } from "./handlerContext";
-import { getTempStorageDir } from "../../../storageLocations";
+
+const WINDOW_UNAVAILABLE =
+	"Selected window is no longer available. Please choose the window again.";
+const MAX_CAPTURE_OUTPUT_LENGTH = 64 * 1024;
+// Preserve the selected capture bounds. Only change the Media Foundation encoder
+// for subsequent takes after a sustained sink failure or native startup crash.
+let useSoftwareEncoder = false;
 
 export async function startWindowsCapture(
 	context: Pick<
@@ -73,6 +82,7 @@ export async function startWindowsCapture(
 	let tempVideoPath: string | null = null;
 	let tempSystemAudioPath: string | null = null;
 	let tempMicPath: string | null = null;
+	let captureOutput = "";
 	try {
 		const exePath = getWindowsCaptureExePath();
 		const recordingsDir = await getRecordingsDir();
@@ -80,12 +90,12 @@ export async function startWindowsCapture(
 		const outputPath = path.join(recordingsDir, `recording-${timestamp}.mp4`);
 		tempVideoPath = path.join(getTempStorageDir(), `recordly-native-${timestamp}.mp4`);
 
-		let captureOutput = "";
 		let systemAudioPath: string | null = null;
 		let microphonePath: string | null = null;
 		let orphanedMicAudioPath: string | null = null;
 
 		const browserMicFallbackRequested = shouldStartWindowsBrowserMicrophoneFallback(options);
+		const monitorLayoutKey = isWindowCaptureSource(source) ? undefined : getMonitorLayoutKey();
 		const captureTarget = resolveWindowsCaptureTarget(
 			source,
 			getScreen().getAllDisplays(),
@@ -97,21 +107,49 @@ export async function startWindowsCapture(
 		const config: Record<string, unknown> = {
 			outputPath: tempVideoPath,
 			fps: 60,
+			softwareEncoder: useSoftwareEncoder,
 		};
 
 		if (captureTarget.kind === "invalid-window") {
 			return {
 				success: false,
-				message: "Selected window is no longer available. Please choose the window again.",
+				windowUnavailable: true,
+				message: WINDOW_UNAVAILABLE,
+			};
+		}
+
+		if (captureTarget.kind === "invalid-area") {
+			return {
+				success: false,
+				message: "Selected area is no longer available. Please choose the area again.",
 			};
 		}
 
 		if (captureTarget.kind === "window") {
 			config.windowHandle = captureTarget.windowHandle;
+		} else if (captureTarget.region) {
+			// Match the exact physical monitor origin in WGC. A nearest-monitor
+			// fallback could record another screen after a display change.
+			const { x, y } = getScreen().dipToScreenPoint({
+				x: captureTarget.bounds.x,
+				y: captureTarget.bounds.y,
+			});
+			config.displayX = x;
+			config.displayY = y;
+			config.regionX = captureTarget.region.x;
+			config.regionY = captureTarget.region.y;
+			config.regionWidth = captureTarget.region.width;
+			config.regionHeight = captureTarget.region.height;
+			config.regionMaxEdgeRounding = captureTarget.region.maxEdgeRounding;
 		} else {
 			// Windows Graphics Capture (WGC) requires a raw HMONITOR handle.
 			// We attempt to resolve the handle by matching the physical coordinates of the target display.
-			const monitors = getMonitorHandles();
+			const monitors = await getMonitorHandles();
+			// A moved or reconnected display can put a different monitor at the old coordinates.
+			if (getMonitorLayoutKey() !== monitorLayoutKey) {
+				return { success: false, displayChanged: true };
+			}
+
 			const matchedMonitor = monitors.find(
 				(monitor) =>
 					monitor.x === Math.round(captureTarget.bounds.x) &&
@@ -192,30 +230,46 @@ export async function startWindowsCapture(
 		);
 		setWindowsCaptureProcess(wcProc);
 		attachWindowsCaptureLifecycle(wcProc, () => {
-			windowsInterruptedRecovery.current = windowsFinalizer.recover(
-				recoverNativeWindowsCaptureOutput,
-			);
-			void windowsInterruptedRecovery.current.catch((error) =>
+			const recovery = windowsFinalizer.recover(recoverNativeWindowsCaptureOutput);
+			windowsInterruptedRecovery.current = recovery;
+			void recovery.catch((error) =>
 				console.error("Windows interrupted recording recovery failed:", error),
 			);
+			return recovery;
 		});
 		const ownerSession = ownerRecovery.sessionToken;
 		wcProc.once("close", () => {
 			if (ownerRecovery.sessionToken === ownerSession) ownerRecovery.captureExited();
 		});
 
-		wcProc.stdout.on("data", (chunk: Buffer) => {
-			const msg = chunk.toString();
-			captureOutput += msg;
-			setWindowsCaptureOutputBuffer(captureOutput);
-		});
-		wcProc.stderr.on("data", (chunk: Buffer) => {
-			const msg = chunk.toString();
-			captureOutput += msg;
-			setWindowsCaptureOutputBuffer(captureOutput);
-		});
+		// Keep complete lines from each pipe so interleaved chunks cannot hide a helper marker.
+		for (const input of [wcProc.stdout, wcProc.stderr]) {
+			const lines = createInterface({ input, crlfDelay: Infinity });
+			lines.on("line", (line) => {
+				if (line === "ENCODER_WRITE_FAILED") useSoftwareEncoder = true;
+				captureOutput += `${line}\n`;
+				if (captureOutput.length > MAX_CAPTURE_OUTPUT_LENGTH) {
+					const boundary = captureOutput.indexOf(
+						"\n",
+						captureOutput.length - MAX_CAPTURE_OUTPUT_LENGTH,
+					);
+					captureOutput = captureOutput.slice(boundary + 1);
+				}
+				if (windowsCaptureProcess === wcProc) setWindowsCaptureOutputBuffer(captureOutput);
+			});
+			lines.on("error", (error) =>
+				console.warn("Windows capture output pipe failed:", error),
+			);
+		}
 
-		await waitForWindowsCaptureStart(wcProc);
+		const captureStart = await waitForWindowsCaptureStart(wcProc);
+		const { captureSize } = captureStart;
+		const systemAudioCaptureUnavailable =
+			options?.capturesSystemAudio === true && captureStart.systemAudioCaptureUnavailable;
+		if (systemAudioCaptureUnavailable) {
+			systemAudioPath = null;
+			setWindowsSystemAudioPath(null);
+		}
 		const microphoneFallbackRequired =
 			browserMicFallbackRequested ||
 			shouldUseWindowsBrowserMicrophoneFallback(captureOutput, options);
@@ -225,6 +279,11 @@ export async function startWindowsCapture(
 			microphonePath = null;
 			setWindowsMicAudioPath(null);
 		}
+		setWindowsWindowCaptureSize(
+			captureTarget.kind === "window" && source.id && captureSize
+				? { sourceId: source.id, ...captureSize }
+				: null,
+		);
 		setWindowsNativeCaptureActive(true);
 		setNativeScreenRecordingActive(true);
 		recordNativeCaptureDiagnostics({
@@ -241,7 +300,7 @@ export async function startWindowsCapture(
 			microphonePath,
 			processOutput: captureOutput.trim() || undefined,
 		});
-		return { success: true, microphoneFallbackRequired };
+		return { success: true, microphoneFallbackRequired, systemAudioCaptureUnavailable };
 	} catch (error) {
 		recordNativeCaptureDiagnostics({
 			backend: "windows-wgc",
@@ -253,6 +312,8 @@ export async function startWindowsCapture(
 			systemAudioPath: windowsSystemAudioPath,
 			microphonePath: windowsMicAudioPath,
 			processOutput: windowsCaptureOutputBuffer.trim() || undefined,
+			helperExitCode: wcProc?.exitCode,
+			helperSignal: wcProc?.signalCode,
 			error: String(error),
 		});
 		console.error("Failed to start native Windows capture:", error);
@@ -268,9 +329,28 @@ export async function startWindowsCapture(
 		setWindowsOrphanedMicAudioPath(null);
 		setWindowsCaptureStopRequested(false);
 		setWindowsCapturePaused(false);
+		if (/^ERROR: Invalid window handle \d+\r?$/m.test(captureOutput)) {
+			return { success: false, windowUnavailable: true, message: WINDOW_UNAVAILABLE };
+		}
+		// Windows may report STATUS_ACCESS_VIOLATION as a signed or unsigned
+		// exit code. Don't retry capture automatically or widen a fixed region.
+		if (
+			wcProc?.exitCode != null &&
+			wcProc.exitCode >>> 0 === 0xc0000005 &&
+			!useSoftwareEncoder
+		) {
+			useSoftwareEncoder = true;
+			return {
+				success: false,
+				message:
+					"Windows capture stopped unexpectedly. Try recording again to use software encoding.",
+				error: String(error),
+			};
+		}
+		const regionError = captureOutput.match(/^WINDOW_REGION_UNAVAILABLE: ([^\r\n]+)\r?$/m);
 		return {
 			success: false,
-			message: "Failed to start native Windows capture",
+			message: regionError?.[1] ?? "Failed to start native Windows capture",
 			error: String(error),
 		};
 	}

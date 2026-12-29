@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { chmod, copyFile, mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
+import { PINNED_BUILD_ID, supportsPinnedBuild } from "./build-pinned-ffmpeg.mjs";
 import {
 	buildMacFfmpeg,
 	MAC_BUILD_ID,
@@ -69,6 +70,7 @@ export function verifyFfmpegDistribution(
 		arch = process.arch,
 		metadataPath = binaryPath,
 		sourcesPath = `${metadataPath}.sources`,
+		macProbePath = `${binaryPath}.ffprobe`,
 	} = {},
 ) {
 	const bytes = readFileSync(binaryPath);
@@ -81,7 +83,9 @@ export function verifyFfmpegDistribution(
 			bytes,
 			manifest,
 			platform,
-			platform === "win32" ? windowsFfmpegContentSha256 : undefined,
+			platform === "win32" && manifest.buildId !== PINNED_BUILD_ID
+				? windowsFfmpegContentSha256
+				: undefined,
 		)
 	) {
 		throw new Error("FFmpeg distribution provenance does not match the binary or target.");
@@ -99,6 +103,12 @@ export function verifyFfmpegDistribution(
 				"macOS FFmpeg was not built from Recordly's pinned redistributable sources.",
 			);
 		}
+		if (
+			!manifest.ffprobeContentSha256 ||
+			manifest.ffprobeContentSha256 !== machoContentHash(readFileSync(macProbePath))
+		) {
+			throw new Error("macOS FFprobe does not match the pinned FFmpeg build.");
+		}
 		for (const source of MAC_SOURCE_ARCHIVES) {
 			if (sha256(readFileSync(path.join(sourcesPath, source.name))) !== source.sha256) {
 				throw new Error(
@@ -106,7 +116,10 @@ export function verifyFfmpegDistribution(
 				);
 			}
 		}
-	} else if (APPROVED_FFMPEG_BINARIES[`${platform}-${arch}`] !== manifest.sha256) {
+	} else if (
+		!(supportsPinnedBuild(platform, arch) && manifest.buildId === PINNED_BUILD_ID) &&
+		APPROVED_FFMPEG_BINARIES[`${platform}-${arch}`] !== manifest.sha256
+	) {
 		throw new Error(`Unapproved FFmpeg distribution for ${platform}/${arch}.`);
 	}
 	for (const suffix of [".LICENSE", ".README"]) {
@@ -130,14 +143,20 @@ export function verifyFfprobeDistribution(
 	{ platform = process.platform, arch = process.arch, metadataPath = binaryPath } = {},
 ) {
 	const manifest = JSON.parse(readFileSync(`${metadataPath}.distribution.json`, "utf8"));
+	const pinned = supportsPinnedBuild(platform, arch) && manifest.buildId === PINNED_BUILD_ID;
+	const legacy =
+		platform === "win32" && arch === "x64" && manifest.sha256 === windowsFfprobeSha256;
 	if (
-		platform !== "win32" ||
-		arch !== "x64" ||
+		(!pinned && !legacy) ||
 		manifest.schemaVersion !== 1 ||
 		manifest.platform !== platform ||
 		manifest.arch !== arch ||
-		manifest.sha256 !== windowsFfprobeSha256 ||
-		!matchesBinary(readFileSync(binaryPath), manifest, platform, windowsFfprobeContentSha256)
+		!matchesBinary(
+			readFileSync(binaryPath),
+			manifest,
+			platform,
+			pinned ? undefined : windowsFfprobeContentSha256,
+		)
 	) {
 		throw new Error(
 			"FFprobe distribution provenance does not match the approved Windows binary.",
@@ -201,10 +220,9 @@ async function download(url) {
 async function ensureWindowsFfprobe(root) {
 	const binaryPath = path.join(root, "node_modules/ffprobe-static/bin/win32/x64/ffprobe.exe");
 	try {
-		const manifest = {
-			...verifyFfprobeDistribution(binaryPath, { platform: "win32", arch: "x64" }),
-			contentSha256: windowsFfprobeContentSha256,
-		};
+		const verified = verifyFfprobeDistribution(binaryPath, { platform: "win32", arch: "x64" });
+		if (verified.buildId === PINNED_BUILD_ID) return verified;
+		const manifest = { ...verified, contentSha256: windowsFfprobeContentSha256 };
 		await writeFile(
 			`${binaryPath}.distribution.json`,
 			`${JSON.stringify(manifest, null, 2)}\n`,
@@ -240,7 +258,12 @@ export async function ensureRedistributableFfmpeg({
 	root = process.cwd(),
 	platform = process.env.npm_config_platform || process.platform,
 	arch = process.env.npm_config_arch || process.arch,
+	buildLinuxFromSource = false,
 } = {}) {
+	if (platform === "linux" && buildLinuxFromSource)
+		throw new Error(
+			"The redistributable FFmpeg installer does not build from source on Linux.",
+		);
 	const binaryPath = path.join(
 		root,
 		"node_modules",
@@ -282,7 +305,10 @@ export async function ensureRedistributableFfmpeg({
 	}
 	let provenance;
 	if (platform === "darwin") {
-		provenance = await buildMacFfmpeg({ root, arch, destination: binaryPath });
+		provenance = {
+			...(await buildMacFfmpeg({ root, arch, destination: binaryPath })),
+			ffprobeContentSha256: machoContentHash(readFileSync(`${binaryPath}.ffprobe`)),
+		};
 	} else {
 		const expected = APPROVED_FFMPEG_BINARIES[`${platform}-${arch}`];
 		if (!expected)

@@ -12,6 +12,7 @@ import {
 	getCompanionAudioStartDelayMs,
 	getUsableCompanionAudioCandidates,
 } from "../recording/diagnostics";
+import { recordAppProcessDiagnostic } from "../register/exportDiagnostics";
 import { normalizeVideoSourcePath } from "../utils";
 import { type CaptionAudioCandidate, getCaptionCompanionAudioCandidates } from "./audioCandidates";
 import { resolveInstalledCaptionModel } from "./captionModels";
@@ -31,8 +32,62 @@ import {
 } from "./silence";
 
 const execFileAsync = promisify(execFile);
+const CAPTION_PCM_SAMPLE_RATE = 16_000;
 
 class NoCaptionAudioError extends Error {}
+class CaptionAudioExtractionError extends Error {}
+
+const audioFailureMessages = {
+	"source-unreadable": "Recordly could not read a source file for captions.",
+	"ffmpeg-unavailable": "Recordly could not start FFmpeg to prepare audio for captions.",
+	"extraction-timeout": "Preparing audio for captions timed out.",
+	"extraction-failed": "Recordly could not extract audio from the source files for captions.",
+} as const;
+const captionSystemErrors = new Set([
+	"EACCES",
+	"EBUSY",
+	"EIO",
+	"ENOENT",
+	"ENOSPC",
+	"EPERM",
+	"ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+]);
+
+function captionAudioFailure(label: string, readingSource: boolean, error: unknown) {
+	const source =
+		label === "recording" ||
+		label === "microphone audio sidecar" ||
+		label === "system audio sidecar" ||
+		label === "linked webcam recording"
+			? label
+			: "other";
+	const failure = error as {
+		code?: string | number;
+		killed?: boolean;
+		stderr?: string;
+	} | null;
+	const code = failure?.code;
+	const stderr = typeof failure?.stderr === "string" ? failure.stderr.slice(-16_384) : "";
+	let reason: keyof typeof audioFailureMessages | "no-audio-stream";
+	if (readingSource) reason = "source-unreadable";
+	else if (code === "ENOENT" || code === "EACCES" || code === "EPERM")
+		reason = "ffmpeg-unavailable";
+	else if (code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" && failure?.killed === true)
+		reason = "extraction-timeout";
+	else if (/^Stream map '(?:0:a:0)?' matches no streams\.?\r?$/m.test(stderr))
+		reason = "no-audio-stream";
+	else reason = "extraction-failed";
+	return {
+		source,
+		reason,
+		code:
+			typeof code === "number" && Number.isSafeInteger(code)
+				? code
+				: typeof code === "string" && captionSystemErrors.has(code)
+					? code
+					: undefined,
+	};
+}
 
 export interface AutoCaptionGenerationOptions {
 	captionModelId?: CaptionModelId;
@@ -44,10 +99,10 @@ export interface AutoCaptionGenerationOptions {
 	language?: string;
 }
 
-async function executeWhisper(whisperExecutablePath: string, args: string[]) {
+async function executeWhisper(whisperExecutablePath: string, args: string[], timeout: number) {
 	try {
 		await execFileAsync(whisperExecutablePath, args, {
-			timeout: 30 * 60 * 1000,
+			timeout,
 			maxBuffer: 20 * 1024 * 1024,
 		});
 	} catch (error) {
@@ -164,20 +219,23 @@ export async function extractCaptionAudioSource(options: {
 }) {
 	const candidates =
 		options.candidates ?? (await resolveCaptionAudioCandidates(options.videoPath));
-	const attemptedCandidates: Array<{
-		path: string;
-		label: string;
-		readable: boolean;
-		extractedAudio: boolean;
-		error?: string;
-	}> = [];
+	const failures: Array<ReturnType<typeof captionAudioFailure>> = [];
+	const logFailedCandidates = (outcome: "recovered" | "failed") => {
+		if (!failures.length) return;
+		void recordAppProcessDiagnostic(
+			"warn",
+			`[caption-audio] ${JSON.stringify({ outcome, failures: failures.slice(0, 8) })}`,
+		);
+	};
 
 	for (const candidate of candidates) {
+		let readingSource = true;
 		try {
 			await ensureReadableFile(candidate.path);
 			const delayMs = candidate.label.endsWith("audio sidecar")
 				? ((await getCompanionAudioStartDelayMs(candidate.path)) ?? 0)
 				: 0;
+			readingSource = false;
 			await execFileAsync(
 				options.ffmpegPath,
 				[
@@ -191,33 +249,25 @@ export async function extractCaptionAudioSource(options: {
 					"-ac",
 					"1",
 					"-ar",
-					"16000",
+					String(CAPTION_PCM_SAMPLE_RATE),
 					"-c:a",
 					"pcm_s16le",
 					options.wavPath,
 				],
 				{ timeout: 5 * 60 * 1000, maxBuffer: 20 * 1024 * 1024 },
 			);
-			attemptedCandidates.push({
-				...candidate,
-				readable: true,
-				extractedAudio: true,
-			});
+			logFailedCandidates("recovered");
 			return candidate;
 		} catch (error) {
-			attemptedCandidates.push({
-				...candidate,
-				readable: true,
-				extractedAudio: false,
-				error: error instanceof Error ? error.message : String(error),
-			});
+			failures.push(captionAudioFailure(candidate.label, readingSource, error));
 		}
 	}
 
-	console.warn(
-		"[auto-captions] No audio source candidate could be extracted:",
-		attemptedCandidates,
-	);
+	logFailedCandidates("failed");
+	const failureReason = failures
+		.map(({ reason }) => reason)
+		.find((reason) => reason !== "no-audio-stream");
+	if (failureReason) throw new CaptionAudioExtractionError(audioFailureMessages[failureReason]);
 
 	throw new NoCaptionAudioError(
 		"No audio was found to transcribe in the saved recording file. Captions need an audio track. If this recording should have contained sound, the recording was saved without an audio stream.",
@@ -253,7 +303,7 @@ async function generateCaptionsForSource(
 		candidates: CaptionAudioCandidate[];
 	},
 ) {
-	const ffmpegPath = getFfmpegBinaryPath();
+	const ffmpegPath = await getFfmpegBinaryPath();
 	const normalizedVideoPath = normalizeVideoSourcePath(options.videoPath);
 	if (!normalizedVideoPath) {
 		throw new Error("Missing source video path.");
@@ -324,9 +374,21 @@ async function generateCaptionsForSource(
 				"0",
 			];
 
+			// FFmpeg extracts mono 16-bit PCM. Estimating from file size includes any
+			// extra WAV metadata and gives slower systems three times the audio duration.
+			const { size } = await fs.stat(wavPath);
+			const audioDurationMs = ((size - 44) * 1000) / (CAPTION_PCM_SAMPLE_RATE * 2);
+			const whisperTimeout = Math.min(
+				0x7fff_ffff,
+				Math.max(30 * 60_000, Math.ceil(audioDurationMs * 3)),
+			);
 			let jsonEnabled = true;
 			try {
-				await executeWhisper(whisperExecutablePath!, [...whisperBaseArgs, "-ojf"]);
+				await executeWhisper(
+					whisperExecutablePath!,
+					[...whisperBaseArgs, "-ojf"],
+					whisperTimeout,
+				);
 			} catch (error) {
 				if (!shouldRetryWhisperWithoutJson(error)) {
 					throw error;
@@ -337,7 +399,7 @@ async function generateCaptionsForSource(
 					"[auto-captions] Whisper runtime does not support JSON full output, retrying with SRT only:",
 					error,
 				);
-				await executeWhisper(whisperExecutablePath!, whisperBaseArgs);
+				await executeWhisper(whisperExecutablePath!, whisperBaseArgs, whisperTimeout);
 			}
 
 			cues = await readWhisperCaptionOutput(outputBase, jsonEnabled);
@@ -398,16 +460,26 @@ export async function generateAutoCaptionsFromVideo(options: AutoCaptionGenerati
 		try {
 			return (await generateCaptionsForSource({ ...options, candidates: sources })).cues;
 		} catch (error) {
-			if (!(error instanceof NoCaptionAudioError)) throw error;
-			return null;
+			if (
+				error instanceof NoCaptionAudioError ||
+				error instanceof CaptionAudioExtractionError
+			)
+				return error;
+			throw error;
 		}
 	};
 	const micCues = await transcribeTrack(microphone);
 	const systemCues = await transcribeTrack([...system, ...secondary]);
-	if (micCues === null && systemCues === null)
+	if (micCues instanceof Error && systemCues instanceof Error) {
+		if (micCues instanceof CaptionAudioExtractionError) throw micCues;
+		if (systemCues instanceof CaptionAudioExtractionError) throw systemCues;
 		throw new NoCaptionAudioError("No audio could be extracted from the recording.");
+	}
 	return {
-		cues: mergeCaptionSources(micCues ?? [], systemCues ?? []),
+		cues: mergeCaptionSources(
+			micCues instanceof Error ? [] : micCues,
+			systemCues instanceof Error ? [] : systemCues,
+		),
 		audioSourceLabel: "microphone and system audio",
 	};
 }

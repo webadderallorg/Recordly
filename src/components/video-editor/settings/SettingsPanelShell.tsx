@@ -1,6 +1,6 @@
 import { Card } from "@heroui/react";
-import { AnimatePresence, motion } from "motion/react";
 import { useLayoutEffect, useRef } from "react";
+import { useFocusVisible } from "react-aria";
 import { Button } from "@/components/ui/button";
 import { Trash as Trash2 } from "@/components/ui/icons";
 import type { EditorEffectSection } from "@/components/video-editor/types";
@@ -16,6 +16,7 @@ export const settingsPanelShellKeys = [
 	"activeEffectSection",
 	"selectedZoomId",
 	"onZoomDelete",
+	"onClearZooms",
 	"selectedClipId",
 	"onClipDelete",
 	"selectedAudioId",
@@ -34,6 +35,7 @@ export function SettingsPanelShell(props: Props) {
 		activeEffectSection,
 		selectedZoomId,
 		onZoomDelete,
+		onClearZooms,
 		selectedClipId,
 		onClipDelete,
 		selectedAudioId,
@@ -44,10 +46,18 @@ export function SettingsPanelShell(props: Props) {
 	const { tSettings } = useSettingsTranslations();
 	const { children } = props;
 	const scrollRef = useRef<HTMLDivElement>(null);
+	const sectionRef = useRef<HTMLDivElement>(null);
+	const previousSection = useRef(activeEffectSection);
+	const { isFocusVisible } = useFocusVisible();
 	const scrollFade = useScrollFade(scrollRef, activeEffectSection);
 	useLayoutEffect(() => {
 		if (activeEffectSection && scrollRef.current) scrollRef.current.scrollTop = 0;
 	}, [activeEffectSection]);
+	useLayoutEffect(() => {
+		if (previousSection.current === activeEffectSection) return;
+		previousSection.current = activeEffectSection;
+		if (!isFocusVisible) sectionRef.current?.classList.add("motion-enter");
+	}, [activeEffectSection, isFocusVisible]);
 	return (
 		<Card className="settings-panel flex min-h-0 flex-1 flex-col gap-0 overflow-hidden rounded-none bg-transparent p-0 shadow-none">
 			<div
@@ -58,17 +68,9 @@ export function SettingsPanelShell(props: Props) {
 				{activeEffectSection === "settings" ? (
 					children
 				) : (
-					<AnimatePresence mode="wait" initial={false}>
-						<motion.div
-							key={activeEffectSection}
-							initial={{ opacity: 0 }}
-							animate={{ opacity: 1 }}
-							exit={{ opacity: 0 }}
-							transition={{ duration: 0.18, ease: "easeOut" }}
-						>
-							{children}
-						</motion.div>
-					</AnimatePresence>
+					<div key={activeEffectSection} ref={sectionRef}>
+						{children}
+					</div>
 				)}
 			</div>
 
@@ -114,17 +116,28 @@ export function SettingsPanelShell(props: Props) {
 					</Button>
 				)}
 				{activeEffectSection === "zoom" && selectedZoomId && (
-					<Button
-						onClick={() => {
-							if (selectedZoomId && onZoomDelete) onZoomDelete(selectedZoomId);
-						}}
-						variant="destructive-soft"
-						size="sm"
-						className="h-9 w-full gap-2 text-xs"
-					>
-						<Trash2 className="h-3 w-3" />
-						{tSettings("zoom.deleteZoom", "Delete Zoom")}
-					</Button>
+					<div className="flex flex-col gap-2">
+						<Button
+							onClick={() => onZoomDelete?.(selectedZoomId)}
+							variant="destructive-soft"
+							size="sm"
+							className="h-9 w-full gap-2 text-xs"
+						>
+							<Trash2 className="h-3 w-3" />
+							{tSettings("zoom.deleteZoom", "Delete Zoom")}
+						</Button>
+						{onClearZooms && (
+							<Button
+								onClick={onClearZooms}
+								variant="destructive-soft"
+								size="sm"
+								className="h-9 w-full gap-2 text-xs"
+							>
+								<Trash2 className="h-3 w-3" aria-hidden="true" />
+								{tSettings("zoom.clearAllZooms")}
+							</Button>
+						)}
+					</div>
 				)}
 				{activeEffectSection === "audio" && selectedAudioId && (
 					<Button

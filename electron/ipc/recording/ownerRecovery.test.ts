@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import { type CaptureStopResult, RecordingOwnerRecovery } from "./ownerRecovery";
+
 function setup() {
 	const owner = Object.assign(new EventEmitter(), { id: 1 });
 	const deps = {
@@ -41,6 +42,26 @@ describe("native recording owner recovery", () => {
 		expect(await recovery.start(owner, async () => ({ success: true }))).toMatchObject({
 			success: true,
 		});
+	});
+
+	it.each([
+		"result",
+		"throw",
+	])("allows a new recording when the helper closes before a failed stop (%s) settles", async (failure) => {
+		const { owner, deps, recovery } = setup();
+		await recovery.start(owner, async () => ({ success: true }));
+		recovery.setUserRecording(true);
+		deps.stop.mockImplementationOnce(async () => {
+			recovery.captureExited();
+			if (failure === "throw") throw new Error("unusable output");
+			return { success: false, path: "" };
+		});
+		if (failure === "throw") await expect(recovery.stop()).rejects.toThrow("unusable output");
+		else await expect(recovery.stop()).resolves.toMatchObject({ success: false });
+		expect(await recovery.start(owner, async () => ({ success: true }))).toEqual({
+			success: true,
+		});
+		expect(deps.discard).not.toHaveBeenCalled();
 	});
 
 	it("finishes an unmounted owner's recording without a navigation event", async () => {

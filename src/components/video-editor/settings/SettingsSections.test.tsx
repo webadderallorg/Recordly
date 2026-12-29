@@ -7,8 +7,10 @@ import {
 	type ReactElement,
 	type ReactNode,
 } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Button } from "@/components/ui/button";
+import * as choicesModule from "@/components/ui/choice-group";
 import { ChoiceGroup } from "@/components/ui/choice-group";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -17,15 +19,18 @@ import { SliderControl } from "../SliderControl";
 import {
 	type CropRegion,
 	DEFAULT_AUTO_CAPTION_SETTINGS,
+	DEFAULT_WEBCAM_ROUNDNESS,
 	DEFAULT_WEBCAM_SIZE,
 	type WebcamOverlaySettings,
 } from "../types";
 import { WebcamCropControl } from "../WebcamCropControl";
+import { BackgroundSettings } from "./BackgroundSettings";
 import { CaptionGenerationSettings } from "./CaptionGenerationSettings";
 import { CursorClickEffectCards } from "./CursorAppearancePreviews";
 import { WebcamSettings } from "./WebcamSettings";
 
 const language = vi.hoisted(() => ({ locale: "en" }));
+vi.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ theme: "light" }) }));
 vi.mock("@/contexts/I18nContext", () => ({
 	useI18n: () => ({
 		locale: language.locale,
@@ -72,6 +77,7 @@ function webcamView(overrides: Partial<ComponentProps<typeof WebcamSettings>> = 
 		webcam,
 		webcamPreviewSrc: "preview.mp4",
 		webcamPreviewCurrentTime: 2,
+		webcamPlayheadMs: 2000,
 		webcamPreviewPlaying: true,
 		...overrides,
 	});
@@ -95,6 +101,23 @@ beforeEach(() => {
 });
 
 describe("webcam settings controls", () => {
+	it("ends webcam visibility at the playhead independently of the preview source time", () => {
+		const onWebcamChange = vi.fn();
+		const tree = webcamView({
+			onWebcamChange,
+			webcamPreviewCurrentTime: 0,
+			webcamPlayheadMs: 1875,
+		});
+		control(tree, Button, (p) => p.children === "End webcam at playhead").onPress?.(
+			{} as never,
+		);
+		const webcam = onWebcamChange.mock.calls[0][0];
+		expect(webcam.hideAfterMs).toBe(1875);
+		expect(webcam.visibleRanges).toEqual([{ startMs: 100, endMs: 2500 }]);
+		const limited = webcamView({ webcam, onWebcamChange });
+		control(limited, Button, (p) => p.children === "Reset webcam end").onPress?.({} as never);
+		expect(onWebcamChange.mock.calls[1][0]).toEqual({ ...webcam, hideAfterMs: undefined });
+	});
 	it("keeps geometry sliders in Advanced without changing the selected shape", () => {
 		for (const shape of ["circle", "squircle", "rectangle"] as const) {
 			const webcam = {
@@ -126,19 +149,33 @@ describe("webcam settings controls", () => {
 		}
 	});
 
-	it("selects a 16:9 rectangle retaining Square roundness, footage and timing", () => {
+	it.each([
+		["rectangle", 35, 16 / 9],
+		["squircle", DEFAULT_WEBCAM_SIZE, 1],
+	] as const)("applies %s preset dimensions and roundness while keeping footage and timing", (shape, height, aspect) => {
 		const onWebcamChange = vi.fn();
-		const tree = webcamView({ onWebcamChange });
+		const tree = webcamView({
+			onWebcamChange,
+			webcam: {
+				...DEFAULT_EDITOR_PREFERENCES.webcam,
+				enabled: true,
+				shape: shape === "rectangle" ? "squircle" : "rectangle",
+				roundness: 100,
+				sourcePath: "/recordings/camera.mp4",
+				timeOffsetMs: 75,
+				visibleRanges: [{ startMs: 100, endMs: 2500 }],
+			},
+		});
 		control(tree, ChoiceGroup, (props) => props["aria-label"] === "Shape").onValueChange?.(
-			"rectangle",
+			shape,
 		);
 		expect(onWebcamChange).toHaveBeenLastCalledWith(
 			expect.objectContaining({
-				shape: "rectangle",
-				roundness: 20,
+				shape,
+				roundness: DEFAULT_WEBCAM_ROUNDNESS,
 				sourcePath: "/recordings/camera.mp4",
-				width: expect.closeTo((DEFAULT_WEBCAM_SIZE * 16) / 9, 4),
-				height: DEFAULT_WEBCAM_SIZE,
+				width: expect.closeTo(height * aspect, 4),
+				height,
 				timeOffsetMs: 75,
 				visibleRanges: [{ startMs: 100, endMs: 2500 }],
 			}),
@@ -320,16 +357,67 @@ describe("caption generation settings controls", () => {
 
 it("clears a click-effect choice to none and forwards a selected effect", () => {
 	const onApply = vi.fn();
-	const tree = CursorClickEffectCards({
-		title: "Click Effects",
-		activeEffectId: "none",
-		onApply,
-		tSettings: (key, fallback) => fallback ?? key,
-	});
-	const choices = control(tree, ChoiceGroup);
-	expect(choices.allowDeselect).toBe(true);
-	choices.onValueChange?.("");
-	expect(onApply).toHaveBeenCalledWith("none");
-	choices.onValueChange?.("echo");
-	expect(onApply).toHaveBeenCalledWith("echo");
+	const group = vi.spyOn(choicesModule, "ChoiceGroup").mockImplementation(() => <div />);
+	const prefs = DEFAULT_EDITOR_PREFERENCES;
+	try {
+		renderToStaticMarkup(
+			<CursorClickEffectCards
+				title="Click Effects"
+				onApply={onApply}
+				tSettings={(key, fallback) => fallback ?? key}
+				preview={{
+					size: 28,
+					settings: {
+						effect: "none",
+						color: prefs.cursorClickEffectColor,
+						scale: prefs.cursorClickEffectScale,
+						opacity: prefs.cursorClickEffectOpacity,
+						durationMs: prefs.cursorClickEffectDurationMs,
+					},
+				}}
+			/>,
+		);
+		const choices = group.mock.calls[0][0];
+		expect(
+			Children.map(choices.children, (child) =>
+				isValidElement<{ value: string }>(child) ? child.props.value : null,
+			),
+		).toEqual(["none", "ripple", "water-ripple", "burst"]);
+		expect(choices.value).toBe("none");
+		choices.onValueChange?.("none");
+		expect(onApply).toHaveBeenCalledWith("none");
+		onApply.mockClear();
+		expect(choices.allowDeselect).toBe(true);
+		choices.onValueChange?.("");
+		expect(onApply).toHaveBeenCalledWith("none");
+		choices.onValueChange?.("burst");
+		expect(onApply).toHaveBeenCalledWith("burst");
+	} finally {
+		group.mockRestore();
+	}
+});
+
+it("shows Web search only when the editor has both a signed-in user and a session", () => {
+	const render = (accountId?: string, token?: string) =>
+		renderToStaticMarkup(
+			<BackgroundSettings
+				accountId={accountId}
+				wallpaperAccess={{ token, onSignIn: vi.fn() }}
+				background={
+					{
+						backgroundTab: "web",
+						feedTopics: [],
+					} as unknown as ComponentProps<typeof BackgroundSettings>["background"]
+				}
+			/>,
+		);
+	for (const guest of [render(), render("expired"), render(undefined, "unbound")]) {
+		expect(guest).toContain("Sign in to search for backgrounds");
+		expect(guest).toContain("This feature is in beta; uninterrupted access not guaranteed.");
+		expect(guest).not.toContain("Search Unsplash");
+	}
+	const free = render("free-account", "private-session");
+	expect(free).toContain("Search Unsplash");
+	expect(free).not.toContain("This feature is in beta");
+	expect(free).not.toContain("private-session");
 });

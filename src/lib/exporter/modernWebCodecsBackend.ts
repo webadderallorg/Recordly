@@ -1,27 +1,31 @@
 import {
+	getExportBackpressureProfile,
 	getPreferredWebCodecsLatencyModes,
-	getWebCodecsEncodeQueueLimit,
 	getWebCodecsKeyFrameInterval,
 } from "./exportTuning";
+import { getExportFinalizationIdleTimeoutMs } from "./finalizationTimeout";
 import { ENCODER_PROGRESS_TIMEOUT_MS, getNowMs } from "./modernExportConstants";
 import { markWebCodecsEncoderFailure } from "./modernExportEncoderFailure";
 import type { ModernExportHooks } from "./modernExportHooks";
 import type { ModernExportSession } from "./modernExportSession";
 import {
 	getOrderedSupportedMp4EncoderCandidates,
+	isVideoEncoderProbeTimeout,
+	probeVideoEncoderSupport,
 	type SupportedMp4EncoderPath,
 } from "./mp4Support";
-import { ENCODED_H264_COLOR_SPACE_FALLBACK, EXPORT_CANVAS_COLOR_SPACE } from "./videoColorSpace";
+import { ENCODED_H264_COLOR_SPACE_FALLBACK } from "./videoColorSpace";
 
 type Hooks = Pick<ModernExportHooks, never>;
 
 type Session = Pick<
 	ModernExportSession,
-	| "backpressureProfile"
 	| "browser"
 	| "cancelled"
+	| "capture"
 	| "config"
 	| "flow"
+	| "hardwareEncoderProbeTimedOut"
 	| "metrics"
 	| "throwIfCancelled"
 >;
@@ -33,6 +37,7 @@ export async function encodeRenderedFrame(
 	frameDuration: number,
 	frameIndex: number,
 ): Promise<void> {
+	const muxTimeout = getExportFinalizationIdleTimeoutMs({});
 	let idleSince = getNowMs();
 	let previousBacklog = session.flow.getCurrentEncodeBacklog();
 	while (
@@ -45,44 +50,51 @@ export async function encodeRenderedFrame(
 		await session.flow.waitForEncodeCapacity();
 		session.metrics.encodeWaitTimeMs += getNowMs() - encodeWaitStartedAt;
 		const backlog = session.flow.getCurrentEncodeBacklog();
-		if (backlog < previousBacklog) idleSince = getNowMs();
+		// An active muxer write holds a slot but cannot be repaired by switching encoders.
+		const muxStarted = session.flow.muxWriteStartedAt;
+		if (muxStarted !== null) {
+			if (getNowMs() - muxStarted >= muxTimeout) {
+				throw new Error("Timed out writing a video chunk to the MP4 muxer");
+			}
+			idleSince = getNowMs();
+		} else if (backlog < previousBacklog) idleSince = getNowMs();
 		if (getNowMs() - idleSince >= ENCODER_PROGRESS_TIMEOUT_MS) {
-			throw new Error("WebCodecs encoder made no progress for 30 seconds");
+			throw markWebCodecsEncoderFailure(
+				new Error("WebCodecs encoder made no progress for 30 seconds"),
+			);
 		}
 		previousBacklog = backlog;
 	}
 
 	session.throwIfCancelled();
-	const canvas = session.browser.renderer!.getCanvas();
-
-	// @ts-expect-error - colorSpace not in TypeScript definitions but works at runtime
-	const exportFrame = new VideoFrame(canvas, {
+	const encoder = session.browser.encoder;
+	if (encoder?.state !== "configured") {
+		throw markWebCodecsEncoderFailure(
+			new Error(
+				`WebCodecs encoder unavailable at frame ${frameIndex} (${encoder?.state ?? "missing"})`,
+			),
+		);
+	}
+	const exportFrame = session.capture.createFrame(session.browser.renderer!.getCanvas(), {
 		timestamp,
 		duration: frameDuration,
-		colorSpace: EXPORT_CANVAS_COLOR_SPACE,
 	});
 
 	try {
-		if (session.browser.encoder && session.browser.encoder.state === "configured") {
-			session.metrics.peakEncodeQueueSize = Math.max(
-				session.metrics.peakEncodeQueueSize,
-				session.browser.encoder.encodeQueueSize,
-				session.flow.encodeQueue,
-			);
-			session.flow.encodeQueue++;
-			session.browser.encoder.encode(exportFrame, {
-				keyFrame: frameIndex % Math.max(session.flow.keyFrameInterval, 1) === 0,
-			});
-			session.metrics.peakEncodeQueueSize = Math.max(
-				session.metrics.peakEncodeQueueSize,
-				session.browser.encoder.encodeQueueSize,
-				session.flow.encodeQueue,
-			);
-		} else {
-			console.warn(
-				`[Frame ${frameIndex}] Encoder not ready! State: ${session.browser.encoder?.state}`,
-			);
-		}
+		session.metrics.peakEncodeQueueSize = Math.max(
+			session.metrics.peakEncodeQueueSize,
+			encoder.encodeQueueSize,
+			session.flow.encodeQueue,
+		);
+		session.flow.encodeQueue++;
+		encoder.encode(exportFrame, {
+			keyFrame: frameIndex % Math.max(session.flow.keyFrameInterval, 1) === 0,
+		});
+		session.metrics.peakEncodeQueueSize = Math.max(
+			session.metrics.peakEncodeQueueSize,
+			encoder.encodeQueueSize,
+			session.flow.encodeQueue,
+		);
 	} catch (error) {
 		throw markWebCodecsEncoderFailure(error);
 	} finally {
@@ -94,12 +106,10 @@ export async function initializeEncoder(
 	session: Session,
 	hooks: Hooks,
 ): Promise<SupportedMp4EncoderPath> {
+	session.throwIfCancelled();
 	session.metrics.recordBackendAttempt({ route: "webcodecs", status: "attempted" });
 	session.flow.encodeQueue = 0;
-	session.flow.webCodecsEncodeQueueLimit =
-		session.config.maxEncodeQueue ??
-		session.backpressureProfile?.maxEncodeQueue ??
-		getWebCodecsEncodeQueueLimit(session.config.frameRate, session.config.encodingMode);
+	session.flow.muxWriteStartedAt = null;
 	session.flow.keyFrameInterval = getWebCodecsKeyFrameInterval(
 		session.config.frameRate,
 		session.config.encodingMode,
@@ -113,15 +123,9 @@ export async function initializeEncoder(
 
 	let resolvedCodec: string | null = null;
 
-	console.log("[VideoExporter] WebCodecs tuning", {
-		encodingMode: session.config.encodingMode ?? "balanced",
-		keyFrameInterval: session.flow.keyFrameInterval,
-		latencyModes: latencyModePreferences,
-		queueLimit: session.flow.webCodecsEncodeQueueLimit,
-	});
-
-	session.browser.encoder = new VideoEncoder({
+	const encoder = new VideoEncoder({
 		output: (chunk, meta) => {
+			if (session.browser.encoder !== encoder) return;
 			// Capture decoder config metadata from encoder output
 			if (meta?.decoderConfig?.description && !videoDescription) {
 				const desc = meta.decoderConfig.description;
@@ -140,6 +144,8 @@ export async function initializeEncoder(
 			session.flow.chunkCount++;
 
 			session.flow.pendingMuxing = session.flow.pendingMuxing.then(async () => {
+				if (session.browser.encoder !== encoder) return;
+				session.flow.muxWriteStartedAt = getNowMs();
 				try {
 					if (isFirstChunk && session.browser.videoDescription) {
 						// Add decoder config for the first chunk
@@ -161,18 +167,26 @@ export async function initializeEncoder(
 						await session.browser.muxer!.addVideoChunk(chunk, meta);
 					}
 				} catch (error) {
+					if (session.browser.encoder !== encoder) return;
 					console.error("Muxing error:", error);
 					const muxingError = error instanceof Error ? error : new Error(String(error));
 					if (!session.browser.encoderError) {
 						session.browser.encoderError = muxingError;
 					}
 					session.cancelled = true;
+				} finally {
+					// A slow sink still owns the encoded chunk. Count it until the write
+					// completes so queued promises cannot retain an entire recording.
+					if (session.browser.encoder === encoder) {
+						session.flow.muxWriteStartedAt = null;
+						session.flow.encodeQueue--;
+						session.flow.notifyEncodeCapacityAvailable();
+					}
 				}
 			});
-			session.flow.encodeQueue--;
-			session.flow.notifyEncodeCapacityAvailable();
 		},
 		error: (error) => {
+			if (session.browser.encoder !== encoder) return;
 			console.error(
 				`[VideoExporter] Encoder error (codec: ${resolvedCodec}, ${session.config.width}x${session.config.height}):`,
 				error,
@@ -183,6 +197,7 @@ export async function initializeEncoder(
 		},
 	});
 
+	session.browser.encoder = encoder;
 	const baseConfig: Omit<VideoEncoderConfig, "codec" | "hardwareAcceleration" | "latencyMode"> = {
 		width: session.config.width,
 		height: session.config.height,
@@ -191,8 +206,12 @@ export async function initializeEncoder(
 		bitrateMode: "variable",
 	};
 
+	let hardwareTimeout: DOMException | undefined;
 	for (const candidate of encoderCandidates) {
+		const hardware = candidate.hardwareAcceleration === "prefer-hardware";
+		if (hardware && hardwareTimeout) continue;
 		for (const latencyMode of latencyModePreferences) {
+			session.throwIfCancelled();
 			const config: VideoEncoderConfig = {
 				...baseConfig,
 				codec: candidate.codec,
@@ -201,7 +220,7 @@ export async function initializeEncoder(
 			};
 			let support: VideoEncoderSupport;
 			try {
-				support = await VideoEncoder.isConfigSupported(config);
+				support = await probeVideoEncoderSupport(config);
 			} catch (error) {
 				session.metrics.recordBackendAttempt({
 					route: "webcodecs",
@@ -211,8 +230,14 @@ export async function initializeEncoder(
 					latencyMode,
 					reason: error instanceof Error ? error.message : String(error),
 				});
+				if (hardware && isVideoEncoderProbeTimeout(error)) {
+					session.hardwareEncoderProbeTimedOut = true;
+					hardwareTimeout = error;
+					break;
+				}
 				throw error;
 			}
+			session.throwIfCancelled();
 			if (support.supported) {
 				resolvedCodec = candidate.codec;
 				session.metrics.encodeBackend = "webcodecs";
@@ -233,6 +258,25 @@ export async function initializeEncoder(
 					});
 					throw markWebCodecsEncoderFailure(error);
 				}
+				// Encoder probing can select quality latency even for a realtime request.
+				// Size the queue for the selected encoder before the first frame arrives.
+				session.flow.webCodecsEncodeQueueLimit =
+					session.config.maxEncodeQueue ??
+					getExportBackpressureProfile({
+						encodeBackend: "webcodecs",
+						width: session.config.width,
+						height: session.config.height,
+						frameRate: session.config.frameRate,
+						encodingMode: session.config.encodingMode,
+						latencyMode,
+					}).maxEncodeQueue;
+				console.log("[VideoExporter] WebCodecs tuning", {
+					encodingMode: session.config.encodingMode ?? "balanced",
+					keyFrameInterval: session.flow.keyFrameInterval,
+					latencyModes: latencyModePreferences,
+					queueLimit: session.flow.webCodecsEncodeQueueLimit,
+				});
+
 				session.metrics.diagnosticEncoder = {
 					api: "webcodecs",
 					codec: config.codec,
@@ -265,6 +309,7 @@ export async function initializeEncoder(
 		}
 	}
 
+	if (hardwareTimeout) throw hardwareTimeout;
 	throw new Error(
 		`Video encoding not supported on this system. ` +
 			`Tried encoder paths: ${encoderCandidates
@@ -280,7 +325,7 @@ export function getEncoderCandidates(session: Session, _hooks: Hooks): Supported
 		codec: session.config.codec,
 		preferredEncoderPath: session.config.preferredEncoderPath,
 	});
-	return session.config.forceSoftwareEncoding
+	return session.config.forceSoftwareEncoding || session.hardwareEncoderProbeTimedOut
 		? candidates.filter((candidate) => candidate.hardwareAcceleration === "prefer-software")
 		: candidates;
 }

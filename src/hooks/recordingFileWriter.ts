@@ -1,3 +1,5 @@
+import { diskFullErrorCode, recordingWriteFailureMessage } from "./recordingError";
+
 type Result = { success: boolean; path?: string; error?: string; message?: string };
 type Api = Pick<
 	Window["electronAPI"],
@@ -23,9 +25,33 @@ export class RecordingFileWriter {
 		private onFailure: (message: string) => void = () => undefined,
 	) {}
 	private fail(error: unknown) {
-		if (this.failure) return;
-		this.failure = error instanceof Error ? error.message : String(error);
+		const message = error instanceof Error ? error.message : String(error);
+		if (this.failure) {
+			// A write still in flight or a final flush can reveal why the queue stalled.
+			if (diskFullErrorCode(message) && !diskFullErrorCode(this.failure))
+				this.failure = `${this.failure} ${recordingWriteFailureMessage(message)}`;
+			return;
+		}
+		this.failure = recordingWriteFailureMessage(message);
 		this.onFailure(this.failure);
+	}
+	private async open() {
+		if (!this.streamId) {
+			const opened = await this.api.openRecordingFileStream(this.fileName, this.mimeType);
+			if (!opened.success || !opened.streamId)
+				throw new Error(opened.error || "Could not open the recording file.");
+			this.streamId = opened.streamId;
+			this.path = opened.path;
+		}
+	}
+	async prepare() {
+		this.queue = this.queue
+			.then(async () => {
+				if (!this.cancelled && !this.failure) await this.open();
+			})
+			.catch((error) => this.fail(error));
+		await this.queue;
+		return this.streamId;
 	}
 	write(chunk: Blob) {
 		if (this.cancelled || this.failure || !chunk.size) return;
@@ -47,16 +73,8 @@ export class RecordingFileWriter {
 		this.queue = this.queue
 			.then(async () => {
 				if (this.cancelled || this.failure) return;
-				if (!this.streamId) {
-					const opened = await this.api.openRecordingFileStream(
-						this.fileName,
-						this.mimeType,
-					);
-					if (!opened.success || !opened.streamId)
-						throw new Error(opened.error || "Could not open the recording file.");
-					this.streamId = opened.streamId;
-					this.path = opened.path;
-				}
+				await this.open();
+				if (!this.streamId) return;
 				// Limit individual IPC payloads even when Chromium produces a large chunk after a stall.
 				for (
 					let offset = 0;
@@ -80,6 +98,9 @@ export class RecordingFileWriter {
 	cancel() {
 		this.cancelled = true;
 	}
+	get failureMessage() {
+		return this.failure;
+	}
 	get isCancelled() {
 		return this.cancelled;
 	}
@@ -101,6 +122,9 @@ export class RecordingFileWriter {
 			return { success: false, message: this.failure || "No video frames were captured." };
 		const result = await this.api.closeRecordingFileStream(this.streamId, durationMs);
 		this.streamId = undefined;
+		// The final flush can hit a full disk after every append succeeded.
+		const closeError = result.success ? "" : `${result.error ?? ""} ${result.message ?? ""}`;
+		if (diskFullErrorCode(closeError)) this.fail(closeError);
 		if (this.failure || !result.success)
 			return {
 				success: false,

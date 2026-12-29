@@ -5,6 +5,7 @@ import {
 	getCaptionDisplayText,
 	getCaptionPreset,
 	getCaptionWordColor,
+	getCaptionWordEffects,
 	getCaptionWordOutline,
 } from "../captionPresets";
 import {
@@ -70,19 +71,24 @@ export function PlaybackCaptions(
 	const boxWidth = activeCaptionLayout
 		? Math.max(...activeCaptionLayout.visibleLines.map((line) => line.width), 0) + padding.x * 2
 		: 0;
+	const boxHeight =
+		(activeCaptionLayout?.visibleLines.length ?? 0) * fontSize * CAPTION_LINE_HEIGHT +
+		padding.y * 2;
 	return !isGap && activeCaptionLayout && autoCaptionSettings ? (
 		<div
-			className="absolute inset-x-0 flex justify-center"
+			className="absolute inset-x-0"
 			style={{
-				bottom: `${autoCaptionSettings.bottomOffset}%`,
+				bottom: `clamp(0px, ${autoCaptionSettings.bottomOffset}%, calc(100% - ${boxHeight}px))`,
 				pointerEvents: onEditAutoCaption ? "auto" : "none",
 			}}
 		>
 			<div
+				className="relative w-fit"
 				style={{
+					left: `${autoCaptionSettings.horizontalPosition}%`,
 					maxWidth: `${autoCaptionSettings.maxWidth}%`,
 					opacity: activeCaptionLayout.opacity,
-					transform: `translateY(${activeCaptionLayout.translateY}px) scale(${activeCaptionLayout.scale})`,
+					transform: `translate(${-autoCaptionSettings.horizontalPosition}%, ${activeCaptionLayout.translateY}px) scale(${activeCaptionLayout.scale})`,
 					transformOrigin: "center center",
 				}}
 			>
@@ -131,6 +137,7 @@ export function PlaybackCaptions(
 						lineHeight: CAPTION_LINE_HEIGHT,
 						textAlign: "center",
 						fontWeight: preset.fontWeight,
+						fontStyle: preset.italic ? "italic" : undefined,
 						padding: `${padding.y}px ${padding.x}px`,
 						borderRadius: getSquircleCssRadius(
 							getCaptionScaledRadius(
@@ -237,6 +244,10 @@ export function PlaybackCaptions(
 										activeCaptionLayout.hasWordTimings,
 										word.state,
 									);
+									const effects = getCaptionWordEffects(
+										autoCaptionSettings.style,
+										visualState.isHighlighted,
+									);
 
 									return (
 										<Fragment
@@ -266,6 +277,10 @@ export function PlaybackCaptions(
 													style={{
 														display: "inline-block",
 														position: "relative",
+														transform: effects.transform,
+														transformOrigin: "center 78%",
+														transition:
+															"transform 110ms cubic-bezier(0.22, 1, 0.36, 1)",
 														opacity: word.revealProgress,
 														filter:
 															word.revealProgress === undefined
@@ -293,6 +308,7 @@ export function PlaybackCaptions(
 													<span
 														style={{
 															position: "relative",
+															textShadow: effects.textShadow,
 															WebkitTextStroke: getCaptionWordOutline(
 																autoCaptionSettings,
 																visualState,
@@ -307,6 +323,20 @@ export function PlaybackCaptions(
 															autoCaptionSettings.style,
 														)}
 													</span>
+													{effects.underlineColor && (
+														<span
+															aria-hidden="true"
+															style={{
+																position: "absolute",
+																left: 0,
+																right: 0,
+																bottom: "-0.16em",
+																height: "0.09em",
+																borderRadius: "999px",
+																background: effects.underlineColor,
+															}}
+														/>
+													)}
 												</span>
 											</span>
 										</Fragment>

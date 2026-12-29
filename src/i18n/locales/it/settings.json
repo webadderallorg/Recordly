@@ -1,8 +1,16 @@
 {
+	"previewProxy": {
+		"title": "Diagnostica del proxy di anteprima",
+		"notRun": "Nessun proxy preparato",
+		"original": "Video originale in uso",
+		"preparing": "Preparazione dell’anteprima",
+		"canceled": "Preparazione annullata"
+	},
 	"zoom": {
 		"level": "Livello di zoom",
 		"selectRegion": "Seleziona una regione di zoom da modificare",
 		"deleteZoom": "Elimina zoom",
+		"clearAllZooms": "Elimina tutti gli zoom",
 		"modeAuto": "Auto",
 		"modeManual": "Manuale",
 		"modeManualDescription": "Imposta un punto focale fisso per questo zoom",
@@ -35,6 +43,7 @@
 		"show": "Mostra",
 		"showCursor": "Mostra cursore",
 		"loopCursor": "Cursore in loop",
+		"alwaysUsePointerCursor": "Usa sempre il cursore predefinito",
 		"cursorStyle": "Stile cursore",
 		"cursorStyleOptions": {
 			"macos": "macOS",
@@ -105,7 +114,17 @@
 			"advancedShow": "Mostra i controlli avanzati degli effetti al clic",
 			"advancedHide": "Nascondi i controlli avanzati degli effetti al clic",
 			"color": "Colore dell’effetto",
+			"perButton": "Effetti per pulsante",
+			"perButtonBasicNote": "I clic destro e centrale usano effetti propri. Attiva Avanzate per modificarli.",
+			"allButtons": "Tutti i pulsanti",
+			"buttons": {
+				"left": "Sinistro",
+				"middle": "Centrale",
+				"right": "Destro",
+				"picker": "Pulsante del mouse da modificare"
+			},
 			"size": "Dimensione dell’effetto",
+			"distortion": "Distorsione",
 			"opacity": "Opacità dell’effetto",
 			"duration": "Durata dell’effetto",
 			"none": {
@@ -114,7 +133,11 @@
 			},
 			"ripple": {
 				"label": "Onde",
-				"description": "Un cerchio pieno si espande dal punto del clic e svanisce delicatamente."
+				"description": "Un punto si apre in un anello che si assottiglia e svanisce."
+			},
+			"water-ripple": {
+				"label": "Onda d’acqua",
+				"description": "Ogni clic genera un’onda che distorce l’immagine al suo passaggio."
 			},
 			"spotlight": {
 				"label": "Riflettore",
@@ -127,6 +150,10 @@
 			"echo": {
 				"label": "Eco",
 				"description": "Due anelli soffusi si espandono verso l’esterno con un impulso più netto."
+			},
+			"ink": {
+				"label": "Inchiostro",
+				"description": "Uno schizzo d’inchiostro si disperde in goccioline."
 			}
 		},
 		"cursorMotionBlur": "Motion blur del cursore",
@@ -134,6 +161,8 @@
 		"cursorClickBounceStrength": "Intensità della scala al clic",
 		"cursorClickBounceDuration": "Velocità rimbalzo",
 		"cursorSway": "Oscillazione cursore",
+		"cursorZoomScaling": "Mantieni costante la dimensione del cursore",
+		"cursorZoomScalingDescription": "Al 100% il cursore mantiene le dimensioni. Allo 0% segue lo zoom del video.",
 		"cursorIdleHide": "Nascondi quando inattivo",
 		"cursorIdleHideDescription": "Dopo un breve ritardo, il cursore sfuma durante le pause lunghe. Un movimento o un clic lo rende di nuovo visibile.",
 		"cursorIdleFadeDelay": "Ritardo della dissolvenza",
@@ -153,8 +182,9 @@
 		"webcamHeight": "Altezza webcam",
 		"webcamCrop": "Ritaglio webcam",
 		"webcamReactToZoom": "La webcam reagisce allo zoom",
+		"webcamEndHere": "Termina webcam qui",
+		"webcamRestore": "Ripristina fine webcam",
 		"webcamMirror": "Specchia webcam",
-		"showWebcam": "Mostra webcam",
 		"webcamRoundness": "Arrotondamento webcam",
 		"webcamShadow": "Ombra webcam",
 		"shadow": "Ombra",
@@ -210,7 +240,8 @@
 		},
 		"webcamPreviewFrame": "Cornice",
 		"webcamFrameStandard": "Standard",
-		"webcamFrameSoftBlur": "Sfocatura morbida"
+		"webcamFrameSoftBlur": "Sfocatura morbida",
+		"webcamFrameHide": "Nascondi"
 	},
 	"sections": {
 		"scene": "Scena",
@@ -252,6 +283,8 @@
 		"animationRise": "Salita",
 		"animationPop": "Comparsa",
 		"bottomOffset": "Margine inferiore",
+		"horizontalPosition": "Posizione orizzontale",
+		"verticalPosition": "Posizione verticale",
 		"maxWidth": "Larghezza massima",
 		"boxRadius": "Raggio riquadro",
 		"backgroundOpacity": "Opacità sfondo",
@@ -262,7 +295,9 @@
 			"end": "Fine",
 			"split": "Dividi",
 			"merge": "Unisci",
-			"delete": "Elimina"
+			"delete": "Elimina",
+			"splitNeedsWords": "Per dividere il sottotitolo servono almeno due parole in ogni lingua.",
+			"mergeNeedsTracks": "Per unire i due sottotitoli, le tracce linguistiche e la lingua attiva devono coincidere."
 		},
 		"generation": "Generazione",
 		"useCustomModel": "Usa modello personalizzato",
@@ -288,12 +323,13 @@
 		"right": "Destra",
 		"openEditor": "Apri editor di ritaglio",
 		"details": "Dettagli del ritaglio",
-		"inlineHint": "Trascina bordi o angoli · Tieni premuto Maiusc per un quadrato",
 		"aspectRatio": "Proporzioni",
 		"ratioWidth": "Larghezza",
 		"ratioHeight": "Altezza",
-		"ratioHint": "Scegli un predefinito o inserisci le tue proporzioni (da 1:20 a 20:1).",
-		"freeform": "Libero"
+		"ratioHint": "Inserisci un formato da 1:20 a 20:1, ad esempio 16:9.",
+		"customRatio": "Personalizzata",
+		"freeform": "Libero",
+		"pixelFields": "Pixel"
 	},
 	"background": {
 		"title": "Sfondo",
@@ -308,6 +344,31 @@
 		"wallpaperImportError": "Impossibile aggiungere lo sfondo",
 		"unsupportedWallpaper": "Impossibile aprire questo sfondo. Prova JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF o un video supportato come MP4 o WebM.",
 		"video": "Video",
+		"web": "Web",
+		"savedWallpapers": "Salvati",
+		"showMore": "Mostra più sfondi",
+		"showFewer": "Mostra meno sfondi",
+		"favoriteWallpaper": "Aggiungi {{name}} ai preferiti",
+		"savedWallpapersEmpty": "Aggiungi uno sfondo ai preferiti per ritrovarlo qui.",
+		"wallpaperSignIn": "Accedi per cercare sfondi",
+		"wallpaperBetaNotice": "Questa funzione è in beta. L’accesso senza interruzioni non è garantito.",
+		"wallpaperSearchQuery": "Cerca in Unsplash",
+		"wallpaperSuggestions": "Suggerimenti di ricerca",
+		"wallpaperSearchAction": "Cerca",
+		"wallpaperSearchUnconfigured": "Unsplash non è configurato in questa versione.",
+		"wallpaperSearching": "Ricerca in Unsplash…",
+		"wallpaperSearchFailed": "La ricerca degli sfondi è temporaneamente non disponibile. Riprova.",
+		"wallpaperSearchRateLimited": "A causa dell'elevata richiesta, abbiamo raggiunto il limite di utilizzo di questo servizio. Stiamo lavorando a un accordo con Unsplash per risolvere il problema. Sarà un problema temporaneo!",
+		"wallpaperSearchThrottled": "Stai cercando molto velocemente. Attendi un minuto, poi riprova.",
+		"wallpaperSearchEmpty": "Nessuno sfondo corrispondente. Prova un’altra ricerca.",
+		"wallpaperResults": "Risultati della ricerca di sfondi",
+		"wallpaperApplyFailed": "Impossibile applicare questo sfondo",
+		"unsplashPhotoCredit": "Foto di {{photographer}} su {{source}}",
+		"wallpaperLinkFailed": "Impossibile aprire il collegamento alla fonte",
+		"wallpaperSource": "Fonte",
+		"copyWallpaperCredit": "Copia attribuzione",
+		"wallpaperCreditCopied": "Attribuzione copiata",
+		"wallpaperCreditFailed": "Impossibile copiare l’attribuzione",
 		"addWallpaper": "Aggiungi sfondo",
 		"addVideoWallpaper": "Aggiungi sfondo video",
 		"customWallpaper": "Sfondo personalizzato",
@@ -366,7 +427,8 @@
 			"fast": "Veloce",
 			"balanced": "Bilanciata",
 			"quality": "Qualità"
-		}
+		},
+		"nativeMetal": "Usa l’esportazione nativa Metal (beta)"
 	},
 	"audio": {
 		"title": "Audio",
@@ -398,6 +460,7 @@
 		"saveFailed": "Impossibile cambiare il canale di aggiornamento."
 	},
 	"categories": {
+		"agents": "Agenti",
 		"general": "Generali",
 		"shortcuts": "Scorciatoie",
 		"account": "Account",
@@ -493,6 +556,7 @@
 		"launchDescription": "Apri Recordly automaticamente quando accedi al computer.",
 		"showDock": "Mostra Recordly nel Dock",
 		"showTaskbar": "Mostra Recordly nella barra delle applicazioni",
+		"dimOutsideRecording": "Oscura lo schermo fuori dall’area di registrazione",
 		"hideDock": "Nascondi dal Dock durante la registrazione",
 		"hideTaskbar": "Nascondi dalla barra delle applicazioni durante la registrazione",
 		"dockDescription": "Mantieni Recordly disponibile nel Dock mentre l’app è aperta.",
@@ -504,6 +568,8 @@
 		"behavior": "Comportamento dell’app"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Oscura gli altri schermi",
+		"dimmingIntensity": "Intensità dell’oscuramento",
 		"folderUnavailable": "Il percorso della cartella non è disponibile.",
 		"openFolderFailed": "Impossibile aprire questa cartella.",
 		"appearance": "Aspetto",
@@ -512,7 +578,7 @@
 		"recordingDescription": "Queste preferenze si applicano alle nuove registrazioni.",
 		"motionScope": "Le modifiche si applicano a questo progetto e vengono ricordate per i nuovi progetti. I progetti salvati mantengono le proprie impostazioni.",
 		"hideControls": "Nascondi i controlli di registrazione nel video acquisito",
-		"hideControlsDescription": "I controlli restano visibili sul desktop, ma sono esclusi dal video durante la registrazione. Quando non registri, possono comparire in altre acquisizioni dello schermo.",
+		"hideControlsDescription": "Durante la registrazione, i controlli restano visibili sul desktop e vengono nascosti nel video. Potrebbero sparire anche durante la condivisione dello schermo o nelle app di desktop remoto.",
 		"storage": "Archiviazione",
 		"storageDescription": "Trova le registrazioni e i progetti salvati su questo computer.",
 		"loadingFolder": "Caricamento del percorso della cartella…",
@@ -539,6 +605,7 @@
 		"experimentalDescription": "Ricevi versioni di anteprima prima del rilascio generale. Potrebbero essere instabili. Disattiva questa opzione per tornare alle versioni stabili; ti verrà proposto il prossimo aggiornamento stabile compatibile.",
 		"customMotion": "Personalizzato · Le tue impostazioni differiscono da queste preimpostazioni.",
 		"languageDescription": "Scegli la lingua usata in Recordly.",
+		"languageSaveFailed": "La lingua è stata cambiata per questa sessione, ma Recordly non ha potuto salvarla.",
 		"autoZoom": "Aggiungi automaticamente zoom alle nuove registrazioni",
 		"autoZoomDescription": "Aggiunge zoom alle nuove registrazioni. Disattivare questa opzione non rimuove gli zoom esistenti.",
 		"motionPresetScope": "Applicare una preimpostazione sostituisce i tempi dello zoom, le dimensioni del cursore, la fluidità e il rimbalzo al clic. Visualizza l’anteprima dei movimenti qui sotto.",
@@ -586,9 +653,9 @@
 		"unavailable": "L’utilizzo del cloud non è disponibile.",
 		"unlimited": "{{used}} utilizzati · Spazio illimitato",
 		"storage": "{{used}} di {{limit}}",
-		"slots": "{{count}} di {{limit}} utilizzati",
+		"slots": "{{count}} di {{limit}} link di condivisione utilizzati",
 		"usedLabel": "Spazio cloud utilizzato",
-		"slotsLabel": "Slot di registrazione cloud utilizzati",
+		"slotsLabel": "Link di condivisione utilizzati",
 		"recordingOne": "{{count}} registrazione nel cloud",
 		"recordingMany": "{{count}} registrazioni nel cloud",
 		"remainingOne": "{{count}} registrazione rimanente",

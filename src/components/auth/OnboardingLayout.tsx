@@ -4,37 +4,45 @@ import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useLayoutEffect, useState } from "react";
 import { RecordlyDemoVideo } from "@/components/ui/RecordlyDemoVideo";
 import { RecordlyMark } from "@/components/ui/RecordlyMark";
+import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useScopedT } from "@/contexts/I18nContext";
+import { uiEntrance, uiSpring } from "@/lib/uiSpring";
 import "./Onboarding.css";
 
-type OnboardingStage = "account" | "permissions";
+export type OnboardingStage = "account" | "permissions";
 
 export function OnboardingLayout({
 	stage,
 	onStageChange,
 	canViewPermissions,
+	showPermissions = true,
 	showNavigation = true,
+	carousel = Boolean(onStageChange),
 	footer,
 	children,
 }: {
 	stage: OnboardingStage;
 	onStageChange?: (stage: OnboardingStage) => void;
 	canViewPermissions: boolean;
+	showPermissions?: boolean;
 	showNavigation?: boolean;
+	carousel?: boolean;
 	footer?: ReactNode;
 	children: ReactNode;
 }) {
 	const t = useScopedT("onboarding");
 	const stages = [
 		{ key: "account", label: t("account") },
-		{ key: "permissions", label: t("permissions") },
+		...(showPermissions ? [{ key: "permissions" as const, label: t("permissions") }] : []),
 	] as const;
 	const reduceMotion = useReducedMotion();
-	const transition = { duration: reduceMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] as const };
+	const withIntro =
+		new URLSearchParams(window.location.search).get("welcomeSoundtrack") === "intro";
+	const transition = reduceMotion ? { duration: 0 } : uiSpring;
 	return (
 		<div
 			data-onboarding-stage={stage}
-			data-onboarding-carousel={onStageChange ? "true" : undefined}
+			data-onboarding-carousel={carousel ? "true" : undefined}
 			className="onboarding-layout flex h-full min-h-0 flex-col"
 		>
 			<div className="onboarding-ambience" aria-hidden="true">
@@ -44,18 +52,21 @@ export function OnboardingLayout({
 			</div>
 			<motion.div
 				data-onboarding-artwork
-				layout={reduceMotion || onStageChange ? false : "size"}
+				layout={reduceMotion || carousel ? false : "size"}
 				layoutDependency={stage}
 				transition={transition}
 				className="onboarding-artwork relative m-2 overflow-hidden rounded-t-2xl"
 			>
-				<RecordlyDemoVideo className="absolute inset-0" />
+				<RecordlyDemoVideo
+					className="absolute inset-0"
+					waitForOnboardingIntro={withIntro}
+				/>
 			</motion.div>
 			<motion.div
-				layout={reduceMotion || onStageChange ? false : "position"}
+				layout={reduceMotion || carousel ? false : "position"}
 				layoutDependency={stage}
 				transition={transition}
-				className={`onboarding-stage-content grid min-h-0 ${stage === "account" ? "shrink-0" : "shrink overflow-hidden"}`}
+				className={`onboarding-stage-content relative grid min-h-0 ${stage === "account" ? "shrink-0" : "shrink overflow-hidden"}`}
 			>
 				{children}
 			</motion.div>
@@ -67,23 +78,25 @@ export function OnboardingLayout({
 			{showNavigation && (
 				<nav
 					aria-label={t("pages")}
-					className="onboarding-navigation flex shrink-0 justify-center gap-1 px-6 pb-4 pt-2"
+					className="onboarding-navigation sliding-highlight-group flex shrink-0 justify-center gap-1 px-6 pb-4 pt-2"
 				>
+					<SlidingHighlight selection previewSelection />
 					{stages.map(({ key, label }) => (
-						<button
+						<Button
 							key={key}
 							type="button"
+							variant="ghost"
 							aria-label={label}
 							aria-current={stage === key ? "page" : undefined}
-							disabled={key === "permissions" && !canViewPermissions}
-							onClick={() => onStageChange?.(key)}
-							className="group flex size-8 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40"
+							isDisabled={key === "permissions" && !canViewPermissions}
+							onPress={() => onStageChange?.(key)}
+							className="size-8 min-w-0 rounded-full p-0"
 						>
 							<span
 								aria-hidden="true"
-								className={`h-2 rounded-full transition-[width,background-color] motion-reduce:transition-none ${stage === key ? "w-6 bg-accent" : "w-2 bg-foreground/25 group-hover:bg-foreground/45"}`}
+								className="onboarding-page-dot size-2 rounded-full bg-foreground/25"
 							/>
-						</button>
+						</Button>
 					))}
 				</nav>
 			)}
@@ -114,17 +127,19 @@ export function OnboardingHeader({
 	title,
 	description,
 	centered = false,
+	animated = true,
 }: {
 	title: ReactNode;
 	description?: string;
 	centered?: boolean;
+	animated?: boolean;
 }) {
 	const reduceMotion = useReducedMotion();
 	return (
 		<motion.div
-			initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+			initial={reduceMotion || !animated ? false : { opacity: 0, y: 12 }}
 			animate={{ opacity: 1, y: 0 }}
-			transition={{ duration: reduceMotion ? 0 : 0.34, ease: [0.22, 1, 0.36, 1] }}
+			transition={reduceMotion ? { duration: 0 } : uiEntrance}
 		>
 			<Modal.Header
 				className={`onboarding-header p-0 ${centered ? "items-center text-center" : "items-start text-left"}`}
@@ -178,7 +193,8 @@ export function OnboardingFooter({ children }: { children: ReactNode }) {
 	return (
 		<div className="shrink-0">
 			<Modal.Footer className="onboarding-footer mt-0">
-				<div className="mx-auto flex w-full max-w-[560px] items-end justify-between gap-3 [&_.button]:h-11 [&_.button]:rounded-xl">
+				<div className="sliding-highlight-group mx-auto flex w-full max-w-[560px] items-end justify-between gap-3 [&_.button]:h-11 [&_.button]:rounded-xl">
+					<SlidingHighlight items="button.button--ghost" />
 					{children}
 				</div>
 			</Modal.Footer>
@@ -195,7 +211,6 @@ export function OnboardingPrimaryAction({
 	isDisabled: boolean;
 	onPress: () => void;
 }) {
-	const reduceMotion = useReducedMotion();
 	// HeroUI mounts render-prop content after the surrounding footer.
 	const [label, setLabel] = useState<HTMLSpanElement | null>(null);
 	const [width, setWidth] = useState<number>();
@@ -220,13 +235,7 @@ export function OnboardingPrimaryAction({
 		return () => observer.disconnect();
 	}, [label]);
 	return (
-		<div
-			style={{
-				width,
-				transition: reduceMotion ? "none" : "width 280ms cubic-bezier(0.22, 1, 0.36, 1)",
-			}}
-			className="min-w-0 shrink-0"
-		>
+		<div style={{ width }} className="motion-width min-w-0 shrink-0">
 			<Button
 				data-onboarding-primary-action
 				className="h-11 rounded-xl"

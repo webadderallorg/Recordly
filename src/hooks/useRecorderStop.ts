@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
+import { beginAppOperation } from "@/lib/feedback/diagnostics";
 import type { RecorderContext } from "./recorderContext";
 import { getErrorMessage } from "./recordingError";
 import type { NativeCaptureStopResult } from "./recordingNativeCleanup";
@@ -31,6 +32,7 @@ export function useRecorderStop(
 		| "finalizeRecordingSession"
 		| "webcamTimeOffsetMs"
 		| "hideEditorOverlayCursorByDefault"
+		| "captureSourceKind"
 		| "storeMicrophoneSidecar"
 		| "mediaRecorder"
 		| "screenWriter"
@@ -62,12 +64,20 @@ export function useRecorderStop(
 		finalizeRecordingSession,
 		webcamTimeOffsetMs,
 		hideEditorOverlayCursorByDefault,
+		captureSourceKind,
 		storeMicrophoneSidecar,
 		mediaRecorder,
 		screenWriter,
 		pendingWebcamPathPromise,
 	} = context;
 	const stopRecording = useRef<() => void>(() => undefined);
+	const stopWebcamForFinalization = () => {
+		const pending = stopWebcamRecorder();
+		// Observe failures immediately. Screen capture can take several seconds
+		// to flush before the sidecar handler awaits the original promise.
+		void pending.catch((error) => console.warn("Could not stop webcam recording:", error));
+		return pending;
+	};
 	const stop = () => {
 		recordingStartGeneration.current += 1;
 		setPaused(false);
@@ -92,8 +102,10 @@ export function useRecorderStop(
 			setRecording(false);
 			setFinalizing(true);
 
+			const operation = beginAppOperation("recording.native-finalize");
 			void (async () => {
 				const stopStart = performance.now();
+				const stopCaptureSourceKind = captureSourceKind.current;
 				console.log("[PERF:RENDERER] Total Stop Sequence: STARTED");
 
 				const fallbackStartDelayMs = microphoneFallback.startDelayMs;
@@ -105,6 +117,7 @@ export function useRecorderStop(
 
 				const ipcStopStart = performance.now();
 				console.log("[PERF:RENDERER] IPC: stopNativeScreenRecording: STARTED");
+				operation.step("stop-native-capture");
 				let stopped: Promise<NativeCaptureStopResult>;
 				try {
 					stopped = window.electronAPI.stopNativeScreenRecording().catch((error) => ({
@@ -117,7 +130,7 @@ export function useRecorderStop(
 				// Show the editor skeleton while capture flushes its final frames to disk.
 				openLoadingEditor();
 				const micFallbackBlobPromise = stopMicFallbackRecorder();
-				const webcamPathPromise = stopWebcamRecorder();
+				const webcamPathPromise = stopWebcamForFinalization();
 				const result = await stopped;
 				nativeStopRequestInFlight.current = false;
 				console.log(
@@ -137,6 +150,7 @@ export function useRecorderStop(
 				}
 
 				if (!result.success || !result.path) {
+					operation.step("recover-recording");
 					console.error(
 						"Failed to stop native screen recording:",
 						result.error ?? result.message,
@@ -148,6 +162,7 @@ export function useRecorderStop(
 							fallbackStartDelayMs,
 						);
 						if (recoveredPath) {
+							operation.finish("succeeded");
 							console.log(
 								`[PERF:RENDERER] Total Stop Sequence (RECOVERED) in ${(performance.now() - stopStart).toFixed(2)}ms`,
 							);
@@ -170,6 +185,7 @@ export function useRecorderStop(
 								),
 					);
 					await notifyRecordingFinalizationFailure(failureMessage);
+					operation.finish("failed");
 					return;
 				}
 
@@ -177,11 +193,27 @@ export function useRecorderStop(
 
 				// 1. Finalize the session and switch to editor immediately (Optimistic UI)
 				// We pass null for webcamPath initially to avoid blocking on webcam disk writes/muxing.
-				await finalizeRecordingSession(finalPath, null);
+				operation.step("editor-handoff");
+				try {
+					await finalizeRecordingSession(finalPath, null);
+					operation.finish("succeeded");
+				} catch (error) {
+					// A lost editor connection must not prevent the Windows audio
+					// mux or microphone sidecar from completing on disk.
+					operation.finish("failed");
+					console.error("Could not open the saved recording:", error);
+					const savedFile = translate("notifications.savedFile", "Saved file: {{path}}", {
+						path: finalPath,
+					});
+					await notifyRecordingFinalizationFailure(
+						`${savedFile} ${getErrorMessage(error)}`,
+					);
+				}
 
 				// 2. Perform background finalization (webcam, muxing, sidecars)
 				// We don't await this to keep the UI responsive
 				void (async () => {
+					const supplemental = beginAppOperation("recording.finalize-sidecars");
 					try {
 						// Webcam persistence, microphone sidecars, and Windows muxing are
 						// independent. Run them concurrently so the editor can keep playing
@@ -194,13 +226,17 @@ export function useRecorderStop(
 
 							if (webcamPath) {
 								try {
-									await window.electronAPI.setCurrentRecordingSession({
-										videoPath: finalPath,
-										webcamPath,
-										timeOffsetMs: webcamTimeOffsetMs.current,
-										hideOverlayCursorByDefault:
-											hideEditorOverlayCursorByDefault.current,
-									});
+									await window.electronAPI.setCurrentRecordingSession(
+										{
+											videoPath: finalPath,
+											webcamPath,
+											timeOffsetMs: webcamTimeOffsetMs.current,
+											hideOverlayCursorByDefault:
+												hideEditorOverlayCursorByDefault.current,
+											captureSourceKind: stopCaptureSourceKind,
+										},
+										{ supplemental: true },
+									);
 								} catch (sessionError) {
 									console.error(
 										"Failed to publish the asynchronously finalized webcam:",
@@ -248,17 +284,36 @@ export function useRecorderStop(
 
 						// Update the session state to notify the editor that all background assets (webcam, mic, etc.) are now ready.
 						// This broadcasts a 'recording-session-changed' event that the open editor listens to for re-scanning assets.
-						await window.electronAPI.setCurrentRecordingSession({
-							videoPath: finalPath,
-							webcamPath,
-							timeOffsetMs: webcamTimeOffsetMs.current,
-							hideOverlayCursorByDefault: hideEditorOverlayCursorByDefault.current,
-						});
+						supplemental.step("update-editor-session");
+						await window.electronAPI.setCurrentRecordingSession(
+							{
+								videoPath: finalPath,
+								webcamPath,
+								timeOffsetMs: webcamTimeOffsetMs.current,
+								hideOverlayCursorByDefault:
+									hideEditorOverlayCursorByDefault.current,
+								captureSourceKind: stopCaptureSourceKind,
+							},
+							{ supplemental: true },
+						);
+						const failedSidecar =
+							(microphoneResult.status === "fulfilled" && !microphoneResult.value) ||
+							(muxResult.status === "fulfilled" &&
+								muxResult.value?.success === false);
+						supplemental.finish(
+							failedSidecar ||
+								[webcamResult, microphoneResult, muxResult].some(
+									({ status }) => status === "rejected",
+								)
+								? "failed"
+								: "succeeded",
+						);
 
 						console.log(
 							`[PERF:RENDERER] Background Stop Sequence: COMPLETED in ${(performance.now() - stopStart).toFixed(2)}ms`,
 						);
 					} catch (bgError) {
+						supplemental.finish("failed");
 						console.error("Error in background finalization:", bgError);
 					} finally {
 						// After all background tasks are done (webcam, mic sidecars, muxing),
@@ -271,7 +326,10 @@ export function useRecorderStop(
 						}
 					}
 				})();
-			})();
+			})().catch((error) => {
+				operation.finish("failed");
+				throw error;
+			});
 			return;
 		}
 
@@ -289,7 +347,7 @@ export function useRecorderStop(
 					console.warn("Failed to resume recorder before stopping:", error);
 				}
 			}
-			pendingWebcamPathPromise.current = stopWebcamRecorder();
+			pendingWebcamPathPromise.current = stopWebcamForFinalization();
 			try {
 				recorder.requestData();
 			} catch (error) {

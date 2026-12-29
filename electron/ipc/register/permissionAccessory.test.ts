@@ -16,6 +16,8 @@ const mocks = await vi.hoisted(async () => {
 			destroy: vi.fn(),
 			showInactive: vi.fn(),
 			setBounds: vi.fn(),
+			getBounds: vi.fn(() => ({ x: 0, y: 0, width: 368, height: 264 })),
+			isVisible: vi.fn(() => false),
 			setVisibleOnAllWorkspaces: vi.fn(),
 			loadURL: vi.fn(async () => undefined),
 			webContents: Object.assign(new EventEmitter(), {
@@ -32,6 +34,10 @@ const mocks = await vi.hoisted(async () => {
 	};
 });
 vi.mock("node:child_process", () => ({ spawn: mocks.spawn }));
+vi.mock("node:path", async (importOriginal) => {
+	const { posix } = await importOriginal<typeof import("node:path")>();
+	return { default: posix };
+});
 vi.mock("../paths/binaries", () => ({ ensurePermissionDragHelperBinary: mocks.binary }));
 vi.mock("../../rendererServer", () => ({
 	getPackagedRendererBaseUrl: () => "http://127.0.0.1:5173/",
@@ -53,8 +59,10 @@ vi.mock("electron", () => ({
 
 import { BrowserWindow, type WebContents } from "electron";
 import {
+	ACCESSORY_HIDE_DELAY_MS,
 	closePermissionAccessory,
 	dismissPermissionAccessory,
+	preloadPermissionAccessories,
 	runningApplicationBundle,
 	showPermissionAccessory,
 	startPermissionAccessoryDrag,
@@ -90,8 +98,11 @@ beforeEach(() => {
 	}) as unknown as WebContents;
 });
 afterEach(() => {
+	preloadPermissionAccessories(sender, []);
 	closePermissionAccessory();
 	child.emit("exit", 0);
+	mocks.window.removeAllListeners();
+	mocks.window.webContents.removeAllListeners();
 	vi.useRealTimers();
 	Object.defineProperty(process, "platform", { value: platform });
 });
@@ -103,6 +114,30 @@ async function launch() {
 	child.stdout.write("dy\n");
 	await pending;
 }
+
+it("preloads a hidden panel and reuses it on Allow before starting the helper", async () => {
+	preloadPermissionAccessories(sender, ["accessibility"]);
+	expect(BrowserWindow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ show: false }));
+	expect(mocks.spawn).not.toHaveBeenCalled();
+	mocks.window.emit("ready-to-show");
+	expect(mocks.window.showInactive).not.toHaveBeenCalled();
+	await launch();
+	child.stdout.write('{"visible":true,"x":120,"y":400,"width":368,"height":264}\n');
+	expect(mocks.window.showInactive).toHaveBeenCalledOnce();
+	expect(BrowserWindow).toHaveBeenCalledOnce();
+	expect(mocks.binary).toHaveBeenCalledOnce();
+	expect(mocks.spawn).toHaveBeenCalledOnce();
+});
+
+it("keeps a preloaded panel through iframe navigation and releases it on a new main document", () => {
+	preloadPermissionAccessories(sender, ["accessibility"]);
+	sender.emit("did-start-navigation", { isMainFrame: false });
+	expect(mocks.window.destroy).not.toHaveBeenCalled();
+	sender.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+	expect(mocks.window.destroy).toHaveBeenCalledOnce();
+	expect(mocks.spawn).not.toHaveBeenCalled();
+	expect(sender.listenerCount("destroyed")).toBe(0);
+});
 
 it("only derives a top-level app from its Contents/MacOS executable", () => {
 	expect(runningApplicationBundle("/Applications/My Recorder.app/Contents/MacOS/Recordly")).toBe(
@@ -269,7 +304,34 @@ it("shows the HeroUI window only after it paints and follows validated Settings 
 		height: 264,
 	});
 	child.stdout.write('{"visible":false}\n');
+	expect(mocks.window.hide).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(ACCESSORY_HIDE_DELAY_MS);
 	expect(mocks.window.hide).toHaveBeenCalledOnce();
+});
+
+it("does not flash when Settings briefly loses the front during a click or drag", async () => {
+	await launch();
+	mocks.window.emit("ready-to-show");
+	child.stdout.write('{"visible":true,"x":120,"y":400,"width":368,"height":264}\n');
+	mocks.window.isVisible.mockReturnValue(true);
+	mocks.window.getBounds.mockReturnValue({ x: 120, y: 400, width: 368, height: 264 });
+	mocks.window.showInactive.mockClear();
+	mocks.window.setBounds.mockClear();
+	child.stdout.write('{"visible":false}\n');
+	await vi.advanceTimersByTimeAsync(ACCESSORY_HIDE_DELAY_MS / 2);
+	child.stdout.write('{"visible":true,"x":120,"y":400,"width":368,"height":264}\n');
+	await vi.advanceTimersByTimeAsync(ACCESSORY_HIDE_DELAY_MS);
+	expect(mocks.window.hide).not.toHaveBeenCalled();
+	expect(mocks.window.showInactive).not.toHaveBeenCalled();
+	expect(mocks.window.setBounds).not.toHaveBeenCalled();
+});
+
+it("keeps the open panel instead of rebuilding it when the same permission is requested again", async () => {
+	await launch();
+	await showPermissionAccessory("accessibility", sender);
+	expect(BrowserWindow).toHaveBeenCalledOnce();
+	expect(mocks.spawn).toHaveBeenCalledOnce();
+	expect(mocks.window.destroy).not.toHaveBeenCalled();
 });
 
 it("only drags the running app from the accessory, using Recordly artwork", async () => {

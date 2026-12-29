@@ -1,13 +1,21 @@
+import {
+	Application,
+	Container,
+	Graphics,
+	isWebGLSupported,
+	Rectangle,
+	RendererType,
+	Sprite,
+} from "pixi.js";
 import { ensureCaptionFontLoaded } from "@/components/video-editor/captionFonts";
-import { Application, Container, Graphics, Rectangle, RendererType, Sprite } from "pixi.js";
-import type { MotionBlurFilter } from "pixi-filters/motion-blur";
-import type { ZoomBlurFilter } from "pixi-filters/zoom-blur";
 import {
 	DEFAULT_CURSOR_CONFIG,
 	PixiCursorOverlay,
-	preloadCursorAssets,
 } from "@/components/video-editor/videoPlayback/cursorRenderer";
+import { prepareExportCursorAssets } from "@/lib/exporter/exportCursorAssets";
+import type { MotionBlurFilter } from "@/lib/exporter/motionBlurFilter";
 import { createVideoBlurFilters } from "@/lib/exporter/videoBlurFilters";
+import type { ZoomBlurFilter } from "@/lib/exporter/zoomBlurFilter";
 import {
 	destroyPixiApplication,
 	initializePixiApplicationWithTimeout,
@@ -93,16 +101,7 @@ export class FrameScene {
 	async initialize(): Promise<void> {
 		if (this.context.config.autoCaptionSettings?.enabled)
 			await ensureCaptionFontLoaded(this.context.config.autoCaptionSettings);
-		let cursorOverlayEnabled = true;
-		try {
-			await preloadCursorAssets();
-		} catch (error) {
-			cursorOverlayEnabled = false;
-			console.warn(
-				"[FrameRenderer] Native cursor assets are unavailable; continuing export without cursor overlay.",
-				error,
-			);
-		}
+		const cursorOverlayEnabled = await prepareExportCursorAssets(this.context.config);
 
 		const canvas = document.createElement("canvas");
 		canvas.width = this.context.config.width;
@@ -169,52 +168,58 @@ export class FrameScene {
 		this.webcamContainer.mask = this.webcamMaskGraphics;
 
 		if (cursorOverlayEnabled) {
-			this.cursorOverlay = new PixiCursorOverlay({
-				idleHide: this.context.config.cursorIdleHide,
-				dotRadius:
-					DEFAULT_CURSOR_CONFIG.dotRadius * (this.context.config.cursorSize ?? 1.4),
-				style: this.context.config.cursorStyle ?? "tahoe",
-				smoothingFactor:
-					this.context.config.cursorSmoothing ?? DEFAULT_CURSOR_CONFIG.smoothingFactor,
-				springTuning: {
-					stiffnessMultiplier: this.context.config.cursorSpringStiffnessMultiplier,
-					dampingMultiplier: this.context.config.cursorSpringDampingMultiplier,
-					massMultiplier: this.context.config.cursorSpringMassMultiplier,
+			this.cursorOverlay = new PixiCursorOverlay(
+				{
+					idleHide: this.context.config.cursorIdleHide,
+					dotRadius:
+						DEFAULT_CURSOR_CONFIG.dotRadius * (this.context.config.cursorSize ?? 1.4),
+					style: this.context.config.cursorStyle ?? "tahoe",
+					smoothingFactor:
+						this.context.config.cursorSmoothing ??
+						DEFAULT_CURSOR_CONFIG.smoothingFactor,
+					springTuning: {
+						stiffnessMultiplier: this.context.config.cursorSpringStiffnessMultiplier,
+						dampingMultiplier: this.context.config.cursorSpringDampingMultiplier,
+						massMultiplier: this.context.config.cursorSpringMassMultiplier,
+					},
+					motionBlur: this.context.config.cursorMotionBlur ?? 0,
+					clickEffect:
+						this.context.config.cursorClickEffect ?? DEFAULT_CURSOR_CONFIG.clickEffect,
+					clickEffectColor:
+						this.context.config.cursorClickEffectColor ??
+						DEFAULT_CURSOR_CONFIG.clickEffectColor,
+					perButtonClickEffects:
+						this.context.config.cursorPerButtonClickEffects ??
+						DEFAULT_CURSOR_CONFIG.perButtonClickEffects,
+					clickEffectScale:
+						this.context.config.cursorClickEffectScale ??
+						DEFAULT_CURSOR_CONFIG.clickEffectScale,
+					clickEffectOpacity:
+						this.context.config.cursorClickEffectOpacity ??
+						DEFAULT_CURSOR_CONFIG.clickEffectOpacity,
+					clickEffectDurationMs:
+						this.context.config.cursorClickEffectDurationMs ??
+						DEFAULT_CURSOR_CONFIG.clickEffectDurationMs,
+					clickBounce:
+						this.context.config.cursorClickBounce ?? DEFAULT_CURSOR_CONFIG.clickBounce,
+					clickBounceDuration:
+						this.context.config.cursorClickBounceDuration ??
+						DEFAULT_CURSOR_CONFIG.clickBounceDuration,
+					sway: this.context.config.cursorSway ?? DEFAULT_CURSOR_CONFIG.sway,
+					zoomScaling:
+						this.context.config.cursorZoomScaling ?? DEFAULT_CURSOR_CONFIG.zoomScaling,
 				},
-				motionBlur: this.context.config.cursorMotionBlur ?? 0,
-				clickEffect:
-					this.context.config.cursorClickEffect ?? DEFAULT_CURSOR_CONFIG.clickEffect,
-				clickEffectColor:
-					this.context.config.cursorClickEffectColor ??
-					DEFAULT_CURSOR_CONFIG.clickEffectColor,
-				clickEffectScale:
-					this.context.config.cursorClickEffectScale ??
-					DEFAULT_CURSOR_CONFIG.clickEffectScale,
-				clickEffectOpacity:
-					this.context.config.cursorClickEffectOpacity ??
-					DEFAULT_CURSOR_CONFIG.clickEffectOpacity,
-				clickEffectDurationMs:
-					this.context.config.cursorClickEffectDurationMs ??
-					DEFAULT_CURSOR_CONFIG.clickEffectDurationMs,
-				clickBounce:
-					this.context.config.cursorClickBounce ?? DEFAULT_CURSOR_CONFIG.clickBounce,
-				clickBounceDuration:
-					this.context.config.cursorClickBounceDuration ??
-					DEFAULT_CURSOR_CONFIG.clickBounceDuration,
-				sway: this.context.config.cursorSway ?? DEFAULT_CURSOR_CONFIG.sway,
-			});
+				this.videoContainer,
+			);
 			this.cursorContainer.addChild(this.cursorOverlay.container);
 		}
 
 		await this.context.background.setupBackground();
 		await this.context.webcamMedia.setupWebcamSource();
 
-		this.context.annotations.annotationScaleFactor =
-			this.context.annotations.calculateAnnotationScaleFactor();
 		this.context.annotations.annotationAssets = await preloadAnnotationAssets(
 			this.context.config.annotationRegions ?? [],
 		);
-		await this.context.annotations.setupAnnotationLayer();
 		this.context.captions.setupCaptionResources();
 
 		if (this.shouldUseZoomMotionBlur()) {
@@ -245,11 +250,26 @@ export class FrameScene {
 			powerPreference: "high-performance" as const,
 		};
 
-		const preferredRenderBackend = this.context.config.preferredRenderBackend;
+		const { forceWebgl, preferredRenderBackend } = this.context.config;
+		// Pixi can probe WebGPU even when the requested preference is WebGL.
+		if (forceWebgl && !isWebGLSupported(baseOptions.failIfMajorPerformanceCaveat)) {
+			throw new Error(
+				summarizeRendererAttempts([
+					{
+						backend: "webgl",
+						message: "WebGL runtime is unavailable in this environment.",
+					},
+				]),
+			);
+		}
+
 		// WebGPU is opt-in: some Chromium runtimes expose navigator.gpu but fail
 		// inside Pixi's bind-group path during rendering.
-		const backendOrder: ExportRenderBackend[] =
-			preferredRenderBackend === "webgpu" ? ["webgpu", "webgl"] : ["webgl", "webgpu"];
+		const backendOrder: ExportRenderBackend[] = forceWebgl
+			? ["webgl"]
+			: preferredRenderBackend === "webgpu"
+				? ["webgpu", "webgl"]
+				: ["webgl", "webgpu"];
 		const failures: PixiRendererAttempt[] = [];
 
 		for (const backend of backendOrder) {
@@ -302,7 +322,7 @@ export class FrameScene {
 					? "renderer backend unavailable in this runtime"
 					: "renderer init failed";
 				console.warn(
-					`[FrameRenderer] ${backend} export renderer unavailable (${rendererMessage}) after ${elapsed}ms; trying next backend:`,
+					`[FrameRenderer] ${backend} export renderer unavailable (${rendererMessage}) after ${elapsed}ms:`,
 					error,
 				);
 				destroyPixiApplication(app, `${backend} export renderer initialization`);

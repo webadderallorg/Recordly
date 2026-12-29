@@ -7,7 +7,7 @@ async function openCaptionExport(page: Page, mode: "free" | "pro", signedIn = tr
 		page,
 		({ mode }) => {
 			localStorage.setItem(
-				"recordly.editor.preferences",
+				"recordly.editor.preferences.v2",
 				JSON.stringify({ includeCaptionSidecar: true }),
 			);
 			document.addEventListener("DOMContentLoaded", () => {
@@ -63,29 +63,32 @@ async function openCaptionExport(page: Page, mode: "free" | "pro", signedIn = tr
 }
 
 for (const signedIn of [true, false]) {
-	test(`${signedIn ? "Free" : "signed-out"} users see Cloud upgrade instead of enabling caption files`, async ({
+	test(`${signedIn ? "Free" : "signed-out"} users can export caption files and retry saving them`, async ({
 		page,
 	}) => {
 		const toggle = await openCaptionExport(page, "free", signedIn);
+		await expect(toggle).toBeChecked();
+		await toggle.press("Space");
 		await expect(toggle).not.toBeChecked();
 		await toggle.press("Space");
-		const pricing = page.getByRole("dialog", { name: "Recordly Cloud", exact: true });
-		await expect(pricing).toBeVisible();
-		await expect(
-			pricing.getByRole("list", { name: "Your Cloud benefits", exact: true }),
-		).toContainText("SRT and VTT caption-file exports");
-		await pricing.getByRole("button", { name: "Close", exact: true }).click();
-		await expect(toggle).not.toBeChecked();
+		await expect(toggle).toBeChecked();
+		await expect(page.getByRole("dialog", { name: "Recordly Cloud", exact: true })).toHaveCount(
+			0,
+		);
 		await page.getByRole("button", { name: "Export Video", exact: true }).click();
+		await expect(page.getByTestId("export-settings-result")).toContainText(
+			'"includeCaptionSidecar":true',
+		);
+		await page.getByRole("button", { name: "Retry caption save", exact: true }).click();
+		await expect(page.locator("html")).toHaveAttribute("data-saved-caption-files", "true");
+		await page.getByRole("button", { name: "Prepare shared video", exact: true }).click();
 		await expect(page.getByTestId("export-settings-result")).toContainText(
 			'"includeCaptionSidecar":false',
 		);
-		await page.getByRole("button", { name: "Retry caption save", exact: true }).click();
-		await expect(page.locator("html")).toHaveAttribute("data-saved-caption-files", "false");
 	});
 }
 
-test("Cloud enables caption files, and losing access clears them from exports and retries", async ({
+test("losing Cloud keeps caption files available for local exports and retries", async ({
 	page,
 }) => {
 	const toggle = await openCaptionExport(page, "pro");
@@ -102,18 +105,18 @@ test("Cloud enables caption files, and losing access clears them from exports an
 	);
 	await page.getByRole("button", { name: "Retry caption save", exact: true }).click();
 	await expect(page.locator("html")).toHaveAttribute("data-saved-caption-files", "true");
-	await page.screenshot({ path: test.info().outputPath("cloud-caption-export.png") });
+	await page.screenshot({ path: test.info().outputPath("local-caption-export.png") });
 	await page.evaluate(() => {
 		document.documentElement.dataset.captionPlan = "free";
 	});
 	await page.getByRole("button", { name: "Refresh caption plan", exact: true }).click();
 	await expect(page.getByTestId("caption-plan")).toHaveText("free");
-	await expect(page.getByText("Upgrade for commercial use", { exact: true })).toBeVisible();
-	await expect(toggle).not.toBeChecked();
+	await expect(page.getByText("Upgrade for commercial use", { exact: true })).toHaveCount(0);
+	await expect(toggle).toBeChecked();
 	await page.getByRole("button", { name: "Export Video", exact: true }).click();
 	await expect(page.getByTestId("export-settings-result")).toContainText(
-		'"includeCaptionSidecar":false',
+		'"includeCaptionSidecar":true',
 	);
 	await page.getByRole("button", { name: "Retry caption save", exact: true }).click();
-	await expect(page.locator("html")).toHaveAttribute("data-saved-caption-files", "false");
+	await expect(page.locator("html")).toHaveAttribute("data-saved-caption-files", "true");
 });

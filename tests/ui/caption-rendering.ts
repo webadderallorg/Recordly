@@ -1,10 +1,10 @@
-import { ensureCaptionFontLoaded } from "@/components/video-editor/captionFonts";
 import { Container } from "pixi.js";
-import { renderCaptions } from "@/lib/exporter/captionRenderer";
-import { FrameCaptions } from "@/lib/exporter/modernFrameCaptions";
-import { DEFAULT_AUTO_CAPTION_SETTINGS } from "@/components/video-editor/types";
+import { ensureCaptionFontLoaded } from "@/components/video-editor/captionFonts";
 import { applyCaptionPreset, CAPTION_PRESETS } from "@/components/video-editor/captionPresets";
 import { getCaptionPadding } from "@/components/video-editor/captionStyle";
+import { DEFAULT_AUTO_CAPTION_SETTINGS } from "@/components/video-editor/types";
+import { renderCaptions } from "@/lib/exporter/captionRenderer";
+import { FrameCaptions } from "@/lib/exporter/modernFrameCaptions";
 import type { FrameRenderContext } from "@/lib/exporter/modernFrameRenderer";
 
 async function run() {
@@ -156,7 +156,11 @@ async function run() {
 				).data,
 			);
 
+			ctx.globalCompositeOperation = "destination-over";
+			ctx.fillStyle = "white";
+			ctx.fillRect(0, 0, width, height);
 			return {
+				whiteCorner: Array.from(ctx.getImageData(0, 0, 1, 1).data),
 				foregroundPixels,
 				highlightPixels,
 				backgroundAlpha: backgroundPixel[3],
@@ -189,6 +193,7 @@ async function run() {
 			: [];
 		return {
 			id: preset.id,
+			revealWords: Boolean(preset.revealWords),
 			revealAnimation,
 			samples,
 			widths: (preset.revealWords ? [250, 550, 900, 999] : [0, 150, 500, 800, 999]).map(

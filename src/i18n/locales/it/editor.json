@@ -13,6 +13,7 @@
 		"desktop": "Desktop",
 		"tall": "Allungato",
 		"title": "Proporzioni",
+		"triggerLabel": "Rapporto: {{ratio}}",
 		"original": "Mantieni le proporzioni originali",
 		"social": "Preimpostazioni per i social",
 		"more": "Altre proporzioni",
@@ -65,12 +66,15 @@
 		"copyLink": "Copia link",
 		"shareLink": "Link di condivisione",
 		"saveLinkFailed": "La condivisione è stata creata, ma non è stato possibile salvarne il link in locale",
-		"verifyPlanFailed": "Impossibile verificare il tuo piano cloud.",
+		"verifyPlanFailed": "Impossibile verificare il tuo piano.",
 		"refreshPlan": "Aggiorna piano",
 		"share": "Condividi",
 		"signInToShare": "Accedi per condividere",
 		"sharingUnavailable": "La condivisione cloud non è ancora disponibile in questa versione.",
-		"recordingLimit": "Hai 5 registrazioni nel cloud. Eliminane una da Condivisi prima di condividerne un’altra.",
+		"recordingLimit": "Elimina registrazioni da Condivisi finché non ne restano meno di {{limit}} nel cloud. Resta valido il limite giornaliero di caricamento.",
+		"selfHostedRecordingLimit": "Elimina registrazioni da Condivisi finché non ne restano meno di {{limit}} nel cloud.",
+		"retrySharing": "Il caricamento è stato bloccato. Ora c’è spazio. Prova di nuovo a condividere.",
+		"noCloudRecordings": "Il tuo piano attuale non consente registrazioni nel cloud.",
 		"checkStorageFailed": "Impossibile verificare lo spazio nel cloud. Riprova.",
 		"storageFull": "Lo spazio nel cloud è esaurito. Elimina una registrazione da Condivisi prima di condividerne un’altra.",
 		"videoPreview": "Anteprima del video pubblicato",
@@ -84,13 +88,29 @@
 		"videos": "Video"
 	},
 	"playback": {
+		"resolution": "Risoluzione di riproduzione",
+		"fullResolution": "Intera",
 		"play": "Riproduci",
 		"pause": "Pausa",
 		"skipBack": "Indietro",
 		"skipForward": "Avanti",
 		"muteUnmute": "Disattiva/Attiva audio",
 		"volume": "Volume anteprima",
-		"seek": "Posizione di riproduzione"
+		"seek": "Posizione di riproduzione",
+		"proxy": {
+			"label": "Proxy",
+			"source": "Originale",
+			"mainSource": "Video principale",
+			"fast": "Veloce",
+			"quality": "Qualità del proxy",
+			"regenerate": "Rigenera proxy",
+			"sourceUnavailable": "Proxy non disponibile",
+			"cancel": "Annulla preparazione",
+			"original": "Usa i video originali",
+			"use": "Usa i proxy di anteprima",
+			"prepare": "Prepara i proxy di anteprima",
+			"unavailable": "Proxy non disponibile; verranno usati i video originali."
+		}
 	},
 	"annotations": {
 		"settings": "Impostazioni annotazione",
@@ -127,6 +147,10 @@
 		"imageUploadSuccess": "Immagine caricata con successo!",
 		"imageUploadError": "Carica un file immagine JPG, PNG, GIF o WebP.",
 		"blurStrength": "Intensità sfocatura: {{strength}}",
+		"maskStyle": "Stile maschera",
+		"maskBlur": "Sfocatura",
+		"maskPixelate": "Pixel",
+		"pixelSize": "Dimensione pixel: {{strength}}",
 		"solidColor": "Colore pieno (Censura)",
 		"borderRadius": "Raggio bordo",
 		"imageUploadErrorDescription": "Scegli un file immagine JPG, PNG, GIF o WebP.",
@@ -243,6 +267,10 @@
 		"savingGif": "Salvataggio GIF…",
 		"encodingGif": "Completamento GIF…",
 		"errorCopied": "Errore copiato",
+		"nvidiaCudaFallback": "L'esportazione con NVIDIA CUDA non è riuscita. Recordly sta provando un altro metodo di esportazione.",
+		"webcamOmitted": "Non è stato possibile leggere la registrazione della webcam, quindi questa esportazione non include l’overlay della webcam.",
+		"cursorOmitted": "Non è stato possibile caricare le immagini del cursore, quindi questa esportazione non mostra il cursore.",
+		"cursorSubstituted": "Non è stato possibile caricare alcune immagini del cursore, quindi in alcune parti di questa esportazione potrebbe comparire un cursore diverso.",
 		"errorCopyFailed": "Impossibile copiare. Seleziona il testo dell’errore e copialo manualmente.",
 		"copyError": "Copia errore"
 	},
@@ -250,8 +278,10 @@
 		"processingAudioEdits": "Elaborazione audio con modifiche di velocità/overlay"
 	},
 	"toolbar": {
-		"addLayer": "Aggiungi livello",
-		"splitClip": "Dividi clip (C)"
+		"addLayer": "Aggiungi",
+		"splitClip": "Dividi clip (C)",
+		"trimStart": "Taglia l'inizio fino alla testina ({{shortcut}})",
+		"trimEnd": "Taglia la fine dalla testina ({{shortcut}})"
 	},
 	"timeline": {
 		"expand": "Espandi timeline",
@@ -268,10 +298,11 @@
 	"presets": {
 		"open": "Apri preimpostazioni",
 		"label": "Preimpostazioni",
-		"saveCurrentAs": "Salva la preimpostazione attuale come",
+		"saveCurrentAs": "Salva come preimpostazione",
+		"edit": "Modifica",
 		"namePlaceholder": "Nome della preimpostazione",
 		"savedList": "Preimpostazioni salvate",
-		"empty": "Non ci sono ancora preimpostazioni.",
+		"default": "Predefinito",
 		"deleteAriaLabel": "Elimina preimpostazione {{name}}",
 		"toasts": {
 			"applied": "Preimpostazione «{{name}}» applicata",

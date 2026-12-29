@@ -6,11 +6,17 @@
 		"addAnnotation": "Adicionar anotação",
 		"addKeyframe": "Adicionar quadro-chave",
 		"deleteSelected": "Excluir selecionado",
+		"duplicateSelected": "Duplicar seleção",
+		"copySelected": "Copiar seleção",
+		"paste": "Colar",
 		"playPause": "Reproduzir / Pausar",
 		"cycleForward": "Alternar anotações para frente",
 		"cycleBackward": "Alternar anotações para trás",
 		"deleteSelectedAlt": "Excluir selecionado (alt)",
 		"panTimeline": "Mover linha do tempo",
-		"zoomTimeline": "Zoom da linha do tempo"
+		"zoomTimeline": "Zoom da linha do tempo",
+		"openExportMenu": "Abrir menu de exportação",
+		"trimStart": "Aparar o início até o cursor de reprodução",
+		"trimEnd": "Aparar o fim até o cursor de reprodução"
 	}
 }

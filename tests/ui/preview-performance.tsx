@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import VideoPlayback, { type VideoPlaybackRef } from "@/components/video-editor/VideoPlayback";
 import {
 	type AnnotationRegion,
 	DEFAULT_ANNOTATION_STYLE,
 	DEFAULT_AUTO_CAPTION_SETTINGS,
 } from "@/components/video-editor/types";
+import VideoPlayback, { type VideoPlaybackRef } from "@/components/video-editor/VideoPlayback";
+import {
+	getStatefulCursorAsset,
+	preloadCursorAssets,
+} from "@/components/video-editor/videoPlayback/cursorAssetRegistry";
 import { I18nProvider } from "@/contexts/I18nContext";
 import { FrameRenderer } from "@/lib/exporter/modernFrameRenderer";
-import { getStatefulCursorAsset } from "@/components/video-editor/videoPlayback/cursorAssetRegistry";
 import "@/index.css";
 
 const captionSettings = { ...DEFAULT_AUTO_CAPTION_SETTINGS, enabled: true };
@@ -49,7 +52,9 @@ const cursorTelemetry = [
 ];
 const noop = () => undefined;
 const onError = (error: string) => {
-	throw new Error(error);
+	setTimeout(() => {
+		throw new Error(error);
+	});
 };
 const annotation: AnnotationRegion = {
 	id: "text",
@@ -130,6 +135,7 @@ function Preview() {
 		} finally {
 			frame?.close();
 			renderer.destroy();
+			playback.current?.regenerateFrame();
 			setSuspended(false);
 		}
 	};
@@ -195,8 +201,13 @@ function Preview() {
 					app.renderer.runners.postrender.remove(listener);
 			};
 		};
-		install();
+		// The preview is now usable before the optional cursor textures load.
+		let cancelled = false;
+		void preloadCursorAssets().then(() => {
+			if (!cancelled) install();
+		});
 		return () => {
+			cancelled = true;
 			cancelAnimationFrame(pending);
 			dispose();
 		};

@@ -4,14 +4,16 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, ipcMain } from "electron";
-import { getAssetRootPath, isAllowedLocalReadPath } from "../project/manager";
+import { getCacheDir } from "../../storageLocations";
 import { isTrustedRenderer } from "../../trustedRenderer";
+import { getAssetRootPath, isAllowedLocalReadPath } from "../project/manager";
 import { normalizePath } from "../utils";
 import { registerDesktopWallpaperHandler } from "./desktopWallpaper";
-import { getCacheDir } from "../../storageLocations";
+import { registerUnsplashWallpaperHandlers } from "./unsplashWallpaper";
 
 export function registerAssetHandlers() {
 	registerDesktopWallpaperHandler();
+	registerUnsplashWallpaperHandlers();
 	async function resolveReadableLocalFilePath(filePath: string) {
 		if (!isAllowedLocalReadPath(filePath))
 			throw new Error("File is outside Recordly's approved locations");
@@ -26,11 +28,10 @@ export function registerAssetHandlers() {
 		return normalizePath(resolvedPath);
 	}
 
-	// Generate a tiny thumbnail for a wallpaper image and cache it in userData.
+	// Generate a tiny thumbnail for a wallpaper image and cache it on disk.
 	// Returns the cached thumbnail as raw JPEG bytes for fast grid rendering.
 	// Serialized to prevent concurrent nativeImage operations from eating memory.
 	const THUMB_SIZE = 96;
-	const thumbCacheDir = getCacheDir("wallpaper-thumbs");
 	let thumbGenerationQueue: Promise<void> = Promise.resolve();
 
 	ipcMain.handle("generate-wallpaper-thumbnail", async (event, filePath: unknown) => {
@@ -60,6 +61,7 @@ export function registerAssetHandlers() {
 			const cacheKey = createHash("sha256")
 				.update(`${resolved}:${stat.mtimeMs}`)
 				.digest("hex");
+			const thumbCacheDir = getCacheDir("wallpaper-thumbs");
 			const thumbPath = path.join(thumbCacheDir, `${cacheKey}.jpg`);
 
 			// Return cached thumbnail if it exists (no queue needed)

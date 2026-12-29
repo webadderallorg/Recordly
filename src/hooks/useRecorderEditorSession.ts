@@ -1,18 +1,27 @@
 import { useCallback, useRef } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
+import { agentCaptureFinished } from "./agentCapture";
 import type { RecorderCoreContext } from "./recorderContext";
 export function useRecorderEditorSession(
 	context: Pick<
 		RecorderCoreContext,
-		"setFinalizing" | "hideEditorOverlayCursorByDefault" | "webcamTimeOffsetMs"
+		| "setFinalizing"
+		| "hideEditorOverlayCursorByDefault"
+		| "captureSourceKind"
+		| "webcamTimeOffsetMs"
 	>,
 ) {
-	const { setFinalizing, hideEditorOverlayCursorByDefault, webcamTimeOffsetMs } = context;
+	const {
+		setFinalizing,
+		hideEditorOverlayCursorByDefault,
+		captureSourceKind,
+		webcamTimeOffsetMs,
+	} = context;
 	const loadingEditorOpen = useRef<Promise<boolean> | null>(null);
 
-	const openLoadingEditor = () => {
-		if (loadingEditorOpen.current) return;
+	const openLoadingEditor = useCallback(() => {
+		if (loadingEditorOpen.current) return loadingEditorOpen.current;
 		loadingEditorOpen.current =
 			window.electronAPI
 				.openLoadingRecordingEditor?.()
@@ -21,14 +30,19 @@ export function useRecorderEditorSession(
 					console.warn("Could not open loading editor:", error);
 					return false;
 				}) ?? Promise.resolve(false);
-	};
+		return loadingEditorOpen.current;
+	}, []);
 
 	const notifyRecordingFinalizationFailure = useCallback(
 		async (message: string) => {
 			setFinalizing(false);
-			if (await loadingEditorOpen.current)
-				await window.electronAPI.finishRecordingEditor?.(message);
+			const loading = loadingEditorOpen.current;
 			loadingEditorOpen.current = null;
+			try {
+				if (await loading) await window.electronAPI.finishRecordingEditor?.(message);
+			} catch (error) {
+				console.warn("Could not notify the loading editor:", error);
+			}
 			toast.error(message, { duration: 10000 });
 		},
 		[setFinalizing],
@@ -42,7 +56,9 @@ export function useRecorderEditorSession(
 		try {
 			const result = await window.electronAPI.getLastNativeCaptureDiagnostics();
 			if (result.success && result.diagnostics) {
-				console.warn(`[NativeCaptureDiagnostics:${context}]`, result.diagnostics);
+				// Main persists the structured support event independently of the recorder window.
+				const { backend, phase, timestamp } = result.diagnostics;
+				console.info(`[NativeCaptureDiagnostics:${context}]`, backend, phase, timestamp);
 			}
 		} catch (error) {
 			console.warn("Failed to load native capture diagnostics:", error);
@@ -62,8 +78,6 @@ export function useRecorderEditorSession(
 					return fallbackMessage;
 				}
 
-				console.warn(`[NativeCaptureDiagnostics:${context}]`, diagnostics);
-
 				const details: string[] = [];
 				if (diagnostics.error) {
 					details.push(diagnostics.error);
@@ -80,7 +94,10 @@ export function useRecorderEditorSession(
 					? `${fallbackMessage} ${details.join(". ")}`
 					: fallbackMessage;
 			} catch (error) {
-				console.warn("Failed to load native capture diagnostics:", error);
+				console.warn(
+					`[NativeCaptureDiagnostics:${context}] Could not read diagnostics:`,
+					error,
+				);
 				return fallbackMessage;
 			}
 		},
@@ -88,21 +105,36 @@ export function useRecorderEditorSession(
 	);
 
 	const finalizeRecordingSession = useCallback(
-		async (videoPath: string, webcamPath: string | null) => {
+		async (videoPath: string, webcamPath: string | null, adopt = true) => {
+			const session = {
+				videoPath,
+				webcamPath,
+				timeOffsetMs: webcamTimeOffsetMs.current,
+				hideOverlayCursorByDefault: hideEditorOverlayCursorByDefault.current,
+				captureSourceKind: captureSourceKind.current,
+			};
+			if (!adopt) {
+				loadingEditorOpen.current = null;
+				try {
+					await window.electronAPI.setCurrentRecordingSession(session, {
+						supplemental: true,
+					});
+				} finally {
+					setFinalizing(false);
+				}
+				agentCaptureFinished(videoPath);
+				return;
+			}
 			const start = performance.now();
 			console.log("[PERF:RENDERER] Finalize Session & Switch to Editor: STARTED");
-			const shouldHideOverlayCursor = hideEditorOverlayCursorByDefault.current;
+			const shouldHideOverlayCursor = session.hideOverlayCursorByDefault;
 			try {
 				if (webcamPath) {
-					await window.electronAPI.setCurrentRecordingSession({
-						videoPath,
-						webcamPath,
-						timeOffsetMs: webcamTimeOffsetMs.current,
-						hideOverlayCursorByDefault: shouldHideOverlayCursor,
-					});
+					await window.electronAPI.setCurrentRecordingSession(session);
 				} else {
 					await window.electronAPI.setCurrentVideoPath(videoPath, {
 						hideOverlayCursorByDefault: shouldHideOverlayCursor,
+						captureSourceKind: captureSourceKind.current,
 					});
 				}
 			} catch (error) {
@@ -111,12 +143,14 @@ export function useRecorderEditorSession(
 				try {
 					await window.electronAPI.setCurrentVideoPath(videoPath, {
 						hideOverlayCursorByDefault: shouldHideOverlayCursor,
+						captureSourceKind: captureSourceKind.current,
 					});
 				} catch (fallbackError) {
 					console.error("Failed to persist fallback video path:", fallbackError);
 				}
 			}
 
+			agentCaptureFinished(videoPath);
 			setFinalizing(false);
 			if (await loadingEditorOpen.current) await window.electronAPI.finishRecordingEditor();
 			else await window.electronAPI.switchToEditor();
@@ -125,7 +159,7 @@ export function useRecorderEditorSession(
 				`[PERF:RENDERER] Finalize Session & Switch to Editor: COMPLETED in ${(performance.now() - start).toFixed(2)}ms`,
 			);
 		},
-		[hideEditorOverlayCursorByDefault, webcamTimeOffsetMs, setFinalizing],
+		[hideEditorOverlayCursorByDefault, captureSourceKind, webcamTimeOffsetMs, setFinalizing],
 	);
 
 	return {

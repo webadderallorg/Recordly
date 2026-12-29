@@ -1,5 +1,5 @@
 import { Slider as HeroSlider } from "@heroui/react";
-import { forwardRef, type ComponentProps } from "react";
+import { type ComponentProps, forwardRef } from "react";
 
 type SliderProps = Omit<
 	Omit<ComponentProps<typeof HeroSlider>, "children"> & { children?: import("react").ReactNode },
@@ -21,9 +21,9 @@ export const Slider = forwardRef<HTMLDivElement, SliderProps>(function Slider(
 		<HeroSlider
 			{...props}
 			ref={ref}
-			minValue={min}
-			maxValue={max}
-			isDisabled={disabled}
+			minValue={min ?? props.minValue}
+			maxValue={max ?? props.maxValue}
+			isDisabled={disabled ?? props.isDisabled}
 			onChange={(value) => onValueChange?.(Array.isArray(value) ? value : [value])}
 			onChangeEnd={(value) => onValueCommit?.(Array.isArray(value) ? value : [value])}
 		>

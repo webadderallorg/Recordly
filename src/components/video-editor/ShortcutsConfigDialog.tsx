@@ -1,9 +1,9 @@
-import { Kbd, Description } from "@heroui/react";
-import { Keyboard, ArrowCounterClockwise as RotateCcw } from "@/components/ui/icons";
+import { Description, Kbd } from "@heroui/react";
 import { useCallback, useEffect, useState } from "react";
-import { toast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Keyboard, ArrowCounterClockwise as RotateCcw } from "@/components/ui/icons";
+import { toast } from "@/components/ui/toast";
 import { useShortcuts } from "@/contexts/ShortcutsContext";
 import {
 	DEFAULT_SHORTCUTS,
@@ -31,6 +31,7 @@ export function ShortcutsConfigDialog({
 	const t = useScopedT("dialogs");
 	const ts = useScopedT("shortcuts");
 	const te = useScopedT("editing");
+	const tSettings = useScopedT("settings");
 	const actionLabel = (action: keyof typeof SHORTCUT_LABELS) =>
 		action === "splitClip"
 			? te("splitClip", "Split Clip")
@@ -42,16 +43,20 @@ export function ShortcutsConfigDialog({
 
 	const fixedLabel = useCallback(
 		(label: string) => {
+			if (label === "Clear All Zooms") return tSettings("zoom.clearAllZooms", label);
 			const key = {
 				"Cycle Annotations Forward": "cycleForward",
 				"Cycle Annotations Backward": "cycleBackward",
 				"Delete Selected (alt)": "deleteSelectedAlt",
+				"Copy Selected": "copySelected",
+				Paste: "paste",
 				"Pan Timeline": "panTimeline",
 				"Zoom Timeline": "zoomTimeline",
+				"Open Export Menu": "openExportMenu",
 			}[label];
 			return key ? ts(`actions.${key}`, label) : label;
 		},
-		[ts],
+		[tSettings, ts],
 	);
 
 	const { shortcuts, isMac, isConfigOpen, closeConfig, setShortcuts, persistShortcuts } =
@@ -186,106 +191,135 @@ export function ShortcutsConfigDialog({
 			{inline && actions}
 			<div className="min-h-0 space-y-6 overflow-y-auto">
 				<div className="space-y-0.5">
-					<p className="mb-3 text-[13px] font-medium text-foreground">
+					<p
+						className={
+							inline
+								? "settings-shortcuts-title"
+								: "mb-3 text-[13px] font-medium text-foreground"
+						}
+					>
 						{t("shortcutsConfig.configurable")}
 					</p>
-					{SHORTCUT_ACTIONS.map((action) => {
-						const isCapturing = captureFor === action;
-						const hasConflict = conflict?.forAction === action;
-						return (
-							<div key={action}>
-								<div className="flex flex-wrap items-center justify-between gap-4 border-b border-separator py-3">
-									<span className="text-[13px] text-foreground">
-										{actionLabel(action)}
-									</span>
-									<Button
-										type="button"
-										variant="secondary"
-										size="sm"
-										aria-label={
-											isCapturing
-												? `${actionLabel(action)}: ${t("shortcutsConfig.pressAKey")}`
-												: te(
-														"changeShortcut",
-														"Change {{action}} shortcut, currently {{binding}}",
-														{
-															action: actionLabel(action),
-															binding: bindingLabel(
-																formatBinding(draft[action], isMac),
-															),
-														},
-													)
-										}
-										onClick={() => {
-											setConflict(null);
-											setCaptureFor(isCapturing ? null : action);
-										}}
-										title={
-											isCapturing
-												? t("shortcutsConfig.pressEscToCancel")
-												: t("shortcutsConfig.clickToChange")
-										}
-										className={[
-											"px-2 py-1 text-xs min-w-[90px] text-center select-none",
-											isCapturing
-												? "animate-pulse"
-												: hasConflict
-													? "text-warning"
-													: "cursor-pointer",
-										].join(" ")}
-									>
-										{isCapturing
-											? t("shortcutsConfig.pressAKey")
-											: bindingLabel(formatBinding(draft[action], isMac))}
-									</Button>
-								</div>
-								{hasConflict && conflict?.conflictWith.type === "configurable" && (
-									<div className="flex items-center justify-between px-1 py-1.5 mb-0.5 bg-warning-soft border border-warning/20 rounded text-xs">
-										<span className="text-warning">
-											{t("shortcutsConfig.alreadyUsedBy", undefined, {
-												action: actionLabel(conflict.conflictWith.action),
-											})}
+					<div className={inline ? "settings-group settings-shortcuts-group" : undefined}>
+						{SHORTCUT_ACTIONS.map((action) => {
+							const isCapturing = captureFor === action;
+							const hasConflict = conflict?.forAction === action;
+							return (
+								<div key={action}>
+									<div className="settings-shortcut-row flex flex-wrap items-center justify-between gap-4 border-b border-separator py-3">
+										<span className="text-[13px] text-foreground">
+											{actionLabel(action)}
 										</span>
-										<div className="flex gap-1.5">
-											<Button
-												variant="ghost"
-												type="button"
-												onClick={handleSwap}
-												className="px-2 py-0.5 text-warning"
-											>
-												{t("shortcutsConfig.swap")}
-											</Button>
-											<Button
-												variant="ghost"
-												type="button"
-												onClick={handleCancelConflict}
-												className="px-2 py-0.5"
-											>
-												{t("shortcutsConfig.cancel")}
-											</Button>
-										</div>
+										<Button
+											type="button"
+											variant="secondary"
+											size="sm"
+											aria-label={
+												isCapturing
+													? `${actionLabel(action)}: ${t("shortcutsConfig.pressAKey")}`
+													: te(
+															"changeShortcut",
+															"Change {{action}} shortcut, currently {{binding}}",
+															{
+																action: actionLabel(action),
+																binding: bindingLabel(
+																	formatBinding(
+																		draft[action],
+																		isMac,
+																	),
+																),
+															},
+														)
+											}
+											onClick={() => {
+												setConflict(null);
+												setCaptureFor(isCapturing ? null : action);
+											}}
+											title={
+												isCapturing
+													? t("shortcutsConfig.pressEscToCancel")
+													: t("shortcutsConfig.clickToChange")
+											}
+											className={[
+												"px-2 py-1 text-xs min-w-[90px] text-center select-none",
+												isCapturing
+													? "motion-safe:animate-pulse"
+													: hasConflict
+														? "text-warning"
+														: "cursor-pointer",
+											].join(" ")}
+										>
+											{isCapturing
+												? t("shortcutsConfig.pressAKey")
+												: bindingLabel(formatBinding(draft[action], isMac))}
+										</Button>
 									</div>
-								)}
-							</div>
-						);
-					})}
+									{hasConflict &&
+										conflict?.conflictWith.type === "configurable" && (
+											<div className="flex items-center justify-between px-1 py-1.5 mb-0.5 bg-warning-soft border border-warning/20 rounded text-xs">
+												<span className="text-warning">
+													{t("shortcutsConfig.alreadyUsedBy", undefined, {
+														action: actionLabel(
+															conflict.conflictWith.action,
+														),
+													})}
+												</span>
+												<div className="flex gap-1.5">
+													<Button
+														variant="ghost"
+														type="button"
+														onClick={handleSwap}
+														className="px-2 py-0.5 text-warning"
+													>
+														{t("shortcutsConfig.swap")}
+													</Button>
+													<Button
+														variant="ghost"
+														type="button"
+														onClick={handleCancelConflict}
+														className="px-2 py-0.5"
+													>
+														{t("shortcutsConfig.cancel")}
+													</Button>
+												</div>
+											</div>
+										)}
+								</div>
+							);
+						})}
+					</div>
 				</div>
 
 				<div className="space-y-0.5 mt-2">
-					<p className="mb-3 text-[13px] font-medium text-foreground">
+					<p
+						className={
+							inline
+								? "settings-shortcuts-title"
+								: "mb-3 text-[13px] font-medium text-foreground"
+						}
+					>
 						{t("shortcutsConfig.fixed")}
 					</p>
-					{FIXED_SHORTCUTS.map(({ label, display }) => (
-						<div
-							key={label}
-							className="flex flex-wrap items-center justify-between gap-4 border-b border-separator py-3 last:border-0"
-						>
-							<span className="text-[13px] text-foreground">{fixedLabel(label)}</span>
-							<Kbd className="min-w-[90px] justify-center">
-								{bindingLabel(display)}
-							</Kbd>
-						</div>
-					))}
+					<div className={inline ? "settings-group settings-shortcuts-group" : undefined}>
+						{FIXED_SHORTCUTS.map(({ label, display, bindings }) => (
+							<div
+								key={label}
+								className="settings-shortcut-row flex flex-wrap items-center justify-between gap-4 border-b border-separator py-3 last:border-0"
+							>
+								<span className="text-[13px] text-foreground">
+									{fixedLabel(label)}
+								</span>
+								<Kbd className="min-w-[90px] justify-center">
+									{bindingLabel(
+										display ??
+											bindings
+												.map((binding) => formatBinding(binding, isMac))
+												.join(" / "),
+									)}
+								</Kbd>
+							</div>
+						))}
+					</div>
 				</div>
 			</div>
 

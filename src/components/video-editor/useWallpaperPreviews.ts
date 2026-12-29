@@ -8,12 +8,22 @@ import {
 } from "@/lib/wallpapers";
 
 /** Keep ready previews visible while other thumbnails are still being decoded. */
-export function useWallpaperPreviews(enabled: boolean) {
+export function useWallpaperPreviews(enabled: boolean, showImages = true) {
 	const [wallpapers, setWallpapers] = useState(BUILT_IN_WALLPAPERS);
 	const [previews, setPreviews] = useState<Record<string, string>>({});
 	useEffect(() => {
 		if (!enabled) return;
 		let mounted = true;
+		// The catalog is immutable. Show every bundled tile in a single update, even if
+		// the OS desktop lookup is slow. Never decode all 23 originals in Electron's main process.
+		const bundled: Promise<Record<string, string>> = showImages
+			? import("@/assets/wallpaper-thumbnails.json")
+					.then(({ default: images }) => {
+						if (mounted) setPreviews((previous) => ({ ...previous, ...images }));
+						return images;
+					})
+					.catch(() => ({}))
+			: Promise.resolve({});
 		let loading = false;
 		let desktopUnavailable = true;
 		let retry = 0;
@@ -23,15 +33,20 @@ export function useWallpaperPreviews(enabled: boolean) {
 			if (!mounted || loading) return;
 			clearTimeout(retryTimer);
 			loading = true;
-			void getAvailableWallpapers()
-				.then((available) => {
+			void Promise.all([getAvailableWallpapers(), bundled])
+				.then(([available, images]) => {
 					if (!mounted) return;
 					desktopUnavailable = !available.some(
 						(wallpaper) => wallpaper.id === DESKTOP_WALLPAPER,
 					);
 					setWallpapers(available);
+					if (!showImages) return;
 					for (const wallpaper of available) {
-						if (isVideoWallpaperSource(wallpaper.publicPath)) continue;
+						if (
+							images[wallpaper.publicPath] ||
+							isVideoWallpaperSource(wallpaper.publicPath)
+						)
+							continue;
 						if (wallpaper.id === DESKTOP_WALLPAPER) {
 							// Keep the desktop image visible while its smaller thumbnail is queued.
 							void getRenderableAssetUrl(wallpaper.publicPath)
@@ -67,6 +82,7 @@ export function useWallpaperPreviews(enabled: boolean) {
 					// for the entire editor session. Stop polling after a few attempts.
 					if (
 						mounted &&
+						showImages &&
 						desktopUnavailable &&
 						typeof window.electronAPI?.getDesktopWallpaper === "function" &&
 						retry < retryDelays.length
@@ -76,7 +92,7 @@ export function useWallpaperPreviews(enabled: boolean) {
 				});
 		};
 		const retryOnFocus = () => {
-			if (desktopUnavailable) refresh();
+			if (showImages && desktopUnavailable) refresh();
 		};
 		refresh();
 		window.addEventListener("focus", retryOnFocus);
@@ -85,6 +101,6 @@ export function useWallpaperPreviews(enabled: boolean) {
 			clearTimeout(retryTimer);
 			window.removeEventListener("focus", retryOnFocus);
 		};
-	}, [enabled]);
+	}, [enabled, showImages]);
 	return { wallpapers, previews };
 }

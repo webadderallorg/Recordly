@@ -1,6 +1,6 @@
 # Recordly transactional email designs
 
-All 27 authentication, security, subscription and billing designs use the shared
+All 29 authentication, security, subscription and billing designs use the shared
 renderer. Its colour and large-button values are generated from the installed
 `@heroui/styles` default theme and Button CSS by `scripts/build-return-pages.mjs`,
 then exported as concrete inline values in `theme.generated.mjs`. The emails keep
@@ -20,7 +20,7 @@ Keep user-approved exact copy and provider placeholders when adjusting tone.
 
 Run `npm run email:build` after changing a catalog, the renderer or HeroUI. It
 regenerates the HeroUI theme snapshot before the email files. This generates
-HTML and plain-text files for all 27 messages. Run `npm run email:preview` and open
+HTML and plain-text files for all 29 messages. Run `npm run email:preview` and open
 `http://127.0.0.1:3500/` to inspect them or make browser-local copy drafts.
 
 ## Delivery status
@@ -31,7 +31,11 @@ were enabled and verified after reload on 28 October 2026. Their generated `.txt
 alternatives; this build does not configure Supabase's MIME parts. The received
 authentication email's plain-text part has not been inspected.
 
-The 14 subscription/billing messages in `billing/` have been connected in the
+`checkout-incomplete` (unpaid checkout follow-up) and `subscription-intro-ending`
+(early bird first month ending, next renewal at the regular price) are new designs
+and are not yet connected to the backend.
+
+The other 14 subscription/billing messages in `billing/` have been connected in the
 private hosted backend to verified Stripe events, a durable D1 outbox, scheduled
 renewal/trial/card reminders and a Resend HTML/text sender. That implementation
 has passed local Worker/D1 tests. **Production billing delivery remains off pending

@@ -1,16 +1,25 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { ipcMain } from "electron";
 import { beforeEach, expect, it, vi } from "vitest";
+
 const mocks = vi.hoisted(() => ({
 	resolve: vi.fn(),
 	buildUrl: vi.fn(),
 	remember: vi.fn(),
 	replace: vi.fn(),
+	resolveSession: vi.fn(),
+	persistSession: vi.fn(),
+	recordingsDirPath: vi.fn(),
+	chooseDirectory: vi.fn(),
+	persistRecordingsDirectory: vi.fn(),
 }));
 vi.mock("electron", () => ({
 	app: { isPackaged: false, getPath: () => "/recordly-user", getAppPath: () => "/recordly" },
-	ipcMain: { handle: vi.fn() },
+	ipcMain: { handle: vi.fn(), on: vi.fn() },
 	BrowserWindow: { getAllWindows: () => [] },
-	dialog: {},
+	dialog: { showOpenDialog: mocks.chooseDirectory },
 	shell: {},
 }));
 vi.mock("../../mediaServer", () => ({
@@ -24,20 +33,68 @@ vi.mock("../project/manager", () => ({
 	resolveApprovedLocalMediaPath: mocks.resolve,
 	rememberApprovedLocalReadPath: mocks.remember,
 	replaceApprovedSessionLocalReadPaths: mocks.replace,
+	persistRecordingsDirectorySetting: mocks.persistRecordingsDirectory,
 }));
-vi.mock("../project/session", () => ({ resolveRecordingSession: async () => null }));
+vi.mock("../utils", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../utils")>()),
+	getRecordingsDirPath: mocks.recordingsDirPath,
+}));
+vi.mock("../project/session", () => ({
+	resolveRecordingSession: mocks.resolveSession,
+	persistRecordingSessionManifest: mocks.persistSession,
+}));
+
+import { recordingEditorLoading } from "../../recordingEditorLoading";
 import { registerProjectHandlers } from "./project";
+
 let handlers: Map<string, Parameters<typeof ipcMain.handle>[1]>;
 const frame = { url: "http://127.0.0.1:43820/?windowType=editor" };
 const trusted = { sender: { mainFrame: frame }, senderFrame: frame } as Electron.IpcMainInvokeEvent;
 beforeEach(() => {
 	vi.mocked(ipcMain.handle).mockClear();
+	vi.mocked(ipcMain.on).mockClear();
 	mocks.resolve.mockReset().mockResolvedValue("/approved/video.mp4");
 	mocks.buildUrl.mockReset().mockReturnValue("http://127.0.0.1:43822/video?token=capability");
 	mocks.remember.mockClear();
 	mocks.replace.mockClear();
+	mocks.resolveSession.mockReset().mockResolvedValue(null);
+	mocks.persistSession.mockReset().mockResolvedValue(undefined);
+	mocks.recordingsDirPath.mockReset();
+	mocks.chooseDirectory.mockReset();
+	mocks.persistRecordingsDirectory.mockReset().mockResolvedValue(undefined);
 	registerProjectHandlers();
 	handlers = new Map(vi.mocked(ipcMain.handle).mock.calls);
+});
+
+it("lets a user replace an unavailable recordings folder", async () => {
+	const temporary = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-folder-picker-"));
+	try {
+		const unavailable = path.join(temporary, "not-a-directory");
+		await fs.writeFile(unavailable, "unavailable");
+		const current = path.join(unavailable, "recordings");
+		const selected = path.join(temporary, "new-recordings");
+		mocks.recordingsDirPath.mockResolvedValue(current);
+		mocks.chooseDirectory.mockResolvedValue({ canceled: false, filePaths: [selected] });
+
+		await expect(handlers.get("get-recordings-directory")!(trusted)).resolves.toMatchObject({
+			success: true,
+			path: current,
+		});
+		await expect(handlers.get("choose-recordings-directory")!(trusted)).resolves.toMatchObject({
+			success: true,
+			path: selected,
+		});
+		expect(mocks.chooseDirectory).toHaveBeenCalledWith(
+			expect.objectContaining({
+				defaultPath: undefined,
+				properties: expect.arrayContaining(["openDirectory"]),
+			}),
+		);
+		expect((await fs.stat(selected)).isDirectory()).toBe(true);
+		expect(mocks.persistRecordingsDirectory).toHaveBeenCalledExactlyOnceWith(selected);
+	} finally {
+		await fs.rm(temporary, { recursive: true, force: true });
+	}
 });
 
 it.each([
@@ -54,6 +111,27 @@ it.each([
 	} else {
 		expect(mocks.replace).toHaveBeenCalledWith(["/recording.mp4", null]);
 	}
+});
+
+it("rewrites the session manifest on open only when the capture kind changes", async () => {
+	mocks.resolveSession.mockResolvedValue({
+		videoPath: "/recording.mp4",
+		webcamPath: null,
+		timeOffsetMs: 0,
+		captureSourceKind: "window",
+	});
+	const open = handlers.get("set-current-video-path")!;
+
+	expect(await open(trusted, "/recording.mp4")).toMatchObject({ success: true });
+	expect(await open(trusted, "/recording.mp4", { captureSourceKind: "window" })).toMatchObject({
+		success: true,
+	});
+	expect(mocks.persistSession).not.toHaveBeenCalled();
+
+	await open(trusted, "/recording.mp4", { captureSourceKind: "screen" });
+	expect(mocks.persistSession).toHaveBeenCalledWith(
+		expect.objectContaining({ captureSourceKind: "screen" }),
+	);
 });
 
 it("rejects every project channel for foreign and embedded frames before performing work", async () => {
@@ -81,4 +159,106 @@ it("mints media capabilities only for a trusted document and approved canonical 
 	expect(await getUrl(trusted, "/private/file.txt")).toEqual({ success: false });
 	expect(await getUrl(trusted, {})).toEqual({ success: false });
 	expect(mocks.buildUrl).not.toHaveBeenCalled();
+});
+
+it("keeps abandoned restores inert and accepts a prepared session only in its original context", async () => {
+	const open = handlers.get("set-current-video-path")!;
+	const prepare = handlers.get("prepare-checkpoint-media")!;
+	const listener = vi
+		.mocked(ipcMain.on)
+		.mock.calls.find(([channel]) => channel === "commit-checkpoint-media")![1];
+	const commit = (token: string) => {
+		const event = { ...trusted, returnValue: undefined };
+		listener(event, token);
+		return event.returnValue;
+	};
+	const session = handlers.get("get-current-recording-session")!;
+	await open(trusted, "/before.mp4");
+	const first = await prepare(trusted, { videoPath: "/approved/video.mp4" });
+	expect(first.success).toBe(true);
+	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/before.mp4" } });
+	await open(trusted, "/newer.mp4");
+	expect(commit(first.token)).toBe(false);
+	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/newer.mp4" } });
+	const second = await prepare(trusted, { videoPath: "/approved/video.mp4" });
+	expect(commit(second.token)).toBe(true);
+	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/approved/video.mp4" } });
+	expect(commit(second.token)).toBe(false);
+	expect(mocks.persistSession).not.toHaveBeenCalled();
+});
+
+it("preserves external media approvals and binds the reveal to the blocked owner", async () => {
+	const owner = { ...trusted, sender: { ...trusted.sender, id: 42 } };
+	recordingEditorLoading.begin(42);
+	recordingEditorLoading.blockHandoff(42);
+	const completed = recordingEditorLoading.wait();
+	try {
+		await handlers.get("set-current-video-path")!(owner, "/new.mp4");
+		expect(mocks.replace).not.toHaveBeenCalled();
+		await handlers.get("set-current-recording-session")!(
+			trusted,
+			{ videoPath: "/old.mp4" },
+			{ preserveProjectPath: true },
+		);
+	} finally {
+		recordingEditorLoading.finish(42);
+	}
+	expect(await completed).toEqual({ videoPath: "/new.mp4" });
+});
+
+it("keeps the new take's reveal when the same HUD finishes the retained editor's webcam", async () => {
+	const owner = { ...trusted, sender: { ...trusted.sender, id: 42 } };
+	const update = handlers.get("set-current-recording-session")!;
+	await update(owner, { videoPath: "/old.mp4" });
+	recordingEditorLoading.begin(42);
+	recordingEditorLoading.blockHandoff(42);
+	const completed = recordingEditorLoading.wait();
+	try {
+		await update(owner, { videoPath: "/new.mp4" });
+		await update(
+			owner,
+			{ videoPath: "/old.mp4", webcamPath: "/late.mp4" },
+			{ supplemental: true },
+		);
+		expect(await handlers.get("get-current-recording-session")!(trusted)).toMatchObject({
+			session: { videoPath: "/old.mp4", webcamPath: "/late.mp4" },
+		});
+	} finally {
+		recordingEditorLoading.finish(42);
+	}
+	expect(await completed).toEqual({ videoPath: "/new.mp4" });
+});
+
+it("persists late sidecars without adopting a recording after the editor kept another project", async () => {
+	const update = handlers.get("set-current-recording-session")!;
+	await update(trusted, { videoPath: "/current.mp4" });
+	mocks.remember.mockClear();
+	await update(
+		trusted,
+		{ videoPath: "/background.mp4", webcamPath: "/webcam.mp4" },
+		{ supplemental: true },
+	);
+	expect(mocks.persistSession).toHaveBeenLastCalledWith(
+		expect.objectContaining({ videoPath: "/background.mp4", webcamPath: "/webcam.mp4" }),
+	);
+	expect(mocks.remember).not.toHaveBeenCalled();
+	expect(await handlers.get("get-current-recording-session")!(trusted)).toMatchObject({
+		session: { videoPath: "/current.mp4" },
+	});
+});
+
+it("does not restore a removed webcam after delayed approval", async () => {
+	const update = handlers.get("set-current-recording-session")!;
+	const pending = Promise.withResolvers<void>();
+	mocks.remember.mockReturnValueOnce(pending.promise);
+	const videoPath = "/recordings/capture.mp4";
+	mocks.remember.mockClear();
+	const earlier = update(trusted, { videoPath, webcamPath: "/camera.mp4" });
+	await vi.waitFor(() => expect(mocks.remember).toHaveBeenCalledOnce());
+	await update(trusted, { videoPath, webcamPath: null });
+	pending.resolve();
+	await earlier;
+	expect(mocks.persistSession).toHaveBeenLastCalledWith(
+		expect.objectContaining({ videoPath, webcamPath: null }),
+	);
 });

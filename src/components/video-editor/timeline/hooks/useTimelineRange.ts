@@ -1,10 +1,26 @@
 import type { Range } from "dnd-timeline";
-import { useCallback, useEffect, useMemo, useState, type RefObject, type WheelEvent } from "react";
-import { createInitialRange, normalizeWheelDeltaToPixels } from "../core/time";
+import {
+	type RefObject,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	type WheelEvent,
+} from "react";
+import {
+	createInitialRange,
+	normalizeWheelDeltaToPixels,
+	resizeTimelineRange,
+	scaleTimelineRange,
+} from "../core/time";
 
 interface UseTimelineRangeParams {
 	totalMs: number;
+	minimumSpanMs: number;
+	sourceKey?: string | null;
 	timelineContainerRef: RefObject<HTMLDivElement | null>;
+	onZoomPositionChange?: (position: number | null) => void;
 }
 
 export interface TimelineWheelPanDeltaInput {
@@ -41,22 +57,54 @@ export function resolveTimelineWheelPanDeltaPx({
 	return 0;
 }
 
-export function useTimelineRange({ totalMs, timelineContainerRef }: UseTimelineRangeParams) {
+export function useTimelineRange({
+	totalMs,
+	minimumSpanMs,
+	sourceKey,
+	timelineContainerRef,
+	onZoomPositionChange,
+}: UseTimelineRangeParams) {
 	const [range, setRange] = useState<Range>(() => createInitialRange(totalMs));
+	const previousTimeline = useRef({ totalMs, sourceKey });
 
 	useEffect(() => {
-		setRange(createInitialRange(totalMs));
-	}, [totalMs]);
-
-	const clampedRange = useMemo<Range>(() => {
-		if (totalMs === 0) {
-			return range;
+		const previous = previousTimeline.current;
+		previousTimeline.current = { totalMs, sourceKey };
+		if (previous.sourceKey !== sourceKey) {
+			setRange(createInitialRange(totalMs));
+		} else if (previous.totalMs !== totalMs) {
+			setRange((current) =>
+				resizeTimelineRange(current, previous.totalMs, totalMs, minimumSpanMs),
+			);
 		}
-		return {
-			start: Math.max(0, Math.min(range.start, totalMs)),
-			end: Math.min(range.end, totalMs),
-		};
-	}, [range, totalMs]);
+	}, [minimumSpanMs, sourceKey, totalMs]);
+
+	const clampedRange = useMemo(
+		() => scaleTimelineRange(range, totalMs, minimumSpanMs, 1),
+		[range, totalMs, minimumSpanMs],
+	);
+
+	const maxZoom = Math.max(1, totalMs / minimumSpanMs);
+	const visibleSpan = Math.max(1, clampedRange.end - clampedRange.start);
+	const zoom = Math.max(1, Math.min(maxZoom, totalMs / visibleSpan));
+	const zoomPosition =
+		maxZoom > 1 ? Math.round((Math.log(zoom) / Math.log(maxZoom)) * 10000) / 10000 : null;
+	useEffect(() => {
+		onZoomPositionChange?.(zoomPosition);
+	}, [zoomPosition, onZoomPositionChange]);
+
+	const setZoomPosition = useCallback(
+		(position: number) => {
+			if (maxZoom <= 1) return;
+			// Equal slider travel gives equal relative changes in magnification.
+			const span = totalMs / maxZoom ** position;
+			setRange((previous) => {
+				const factor = span / Math.max(1, previous.end - previous.start);
+				return scaleTimelineRange(previous, totalMs, minimumSpanMs, factor);
+			});
+		},
+		[maxZoom, minimumSpanMs, totalMs],
+	);
 
 	const panTimelineRange = useCallback(
 		(deltaMs: number) => {
@@ -115,5 +163,6 @@ export function useTimelineRange({ totalMs, timelineContainerRef }: UseTimelineR
 		setRange,
 		clampedRange,
 		handleTimelineWheel,
+		setZoomPosition,
 	};
 }

@@ -1,4 +1,3 @@
-import type { CursorIdleHideSettings } from "@/components/video-editor/videoPlayback/cursorIdleVisibility";
 import { Container, Sprite, Texture } from "pixi.js";
 import { buildActiveCaptionLayout } from "@/components/video-editor/captionLayout";
 import type {
@@ -7,6 +6,7 @@ import type {
 	CaptionCue,
 	CropRegion,
 	CursorClickEffectStyle,
+	CursorPerButtonClickEffects,
 	CursorStyle,
 	CursorTelemetryPoint,
 	Padding,
@@ -16,13 +16,17 @@ import type {
 	ZoomRegion,
 	ZoomTransitionEasing,
 } from "@/components/video-editor/types";
-import type { ExportRenderBackend } from "./types";
+import type { CursorIdleHideSettings } from "@/components/video-editor/videoPlayback/cursorIdleVisibility";
+import type { ExportDiagnosticCallbacks, ExportRenderBackend } from "./types";
 
-export interface FrameRenderConfig {
+export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDiagnostic"> {
+	/** Random-access previews map output time to source time while warming up motion. */
+	sampleSourceTimeMs?: (timelineMs: number) => number;
 	timelineEffects?: boolean;
 	width: number;
 	height: number;
 	preferredRenderBackend?: ExportRenderBackend;
+	forceWebgl?: boolean;
 	wallpaper: string;
 	zoomRegions: ZoomRegion[];
 	showShadow: boolean;
@@ -46,6 +50,7 @@ export interface FrameRenderConfig {
 	webcamUrl?: string | null;
 	videoWidth: number;
 	videoHeight: number;
+	clipRegions?: import("@/components/video-editor/types").ClipRegion[];
 	annotationRegions?: AnnotationRegion[];
 	autoCaptions?: CaptionCue[];
 	autoCaptionSettings?: AutoCaptionSettings;
@@ -66,12 +71,14 @@ export interface FrameRenderConfig {
 	cursorMotionBlur?: number;
 	cursorClickEffect?: CursorClickEffectStyle;
 	cursorClickEffectColor?: string;
+	cursorPerButtonClickEffects?: CursorPerButtonClickEffects;
 	cursorClickEffectScale?: number;
 	cursorClickEffectOpacity?: number;
 	cursorClickEffectDurationMs?: number;
 	cursorClickBounce?: number;
 	cursorClickBounceDuration?: number;
 	cursorSway?: number;
+	cursorZoomScaling?: number;
 	cursorIdleHide?: CursorIdleHideSettings;
 	zoomSmoothness?: number;
 	zoomClassicMode?: boolean;
@@ -151,6 +158,7 @@ export interface ExportCompositeCanvasState {
 export type ResolvedCaptionLayout = NonNullable<ReturnType<typeof buildActiveCaptionLayout>>;
 
 export interface CaptionRenderState {
+	rasterMargin: { x: number; y: number };
 	key: string;
 	layout: ResolvedCaptionLayout;
 	fontFamily: string;

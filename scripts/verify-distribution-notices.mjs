@@ -1,12 +1,45 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { verifyFfmpegDistribution, verifyFfprobeDistribution } from "./ffmpeg-distribution.mjs";
+import { verifyFfmpegDistribution } from "./ffmpeg-distribution.mjs";
 import { assertFfmpegSourceClearance } from "./ffmpeg-source-clearance.mjs";
 
 export function verifyPackagedDistributionNotices(resourcesDir, binaryPath) {
 	const directory = path.join(resourcesDir, "licenses");
 	const manifest = JSON.parse(readFileSync(path.join(directory, "manifest.json"), "utf8"));
-	assertFfmpegSourceClearance({ platform: manifest.platform, arch: manifest.arch });
+	const profile = process.env.RECORDLY_RELEASE_PROFILE || "agpl";
+	if ((manifest.releaseProfile ?? "agpl") !== profile)
+		throw new Error(
+			`Expected ${profile} distribution notices, found ${manifest.releaseProfile}.`,
+		);
+	if (
+		profile === "official" &&
+		!readFileSync(path.join(directory, "LICENSE.md")).equals(
+			readFileSync(new URL("../build/recordly-official-license.txt", import.meta.url)),
+		)
+	) {
+		throw new Error("Packaged official terms differ from the checked-in desktop licence.");
+	}
+	const { platform, arch } = manifest;
+	const metadata = path.join(directory, "ffmpeg", "ffmpeg");
+	const sources = path.join(directory, "ffmpeg", "sources");
+	const ffprobe =
+		platform === "win32"
+			? path.join(
+					path.dirname(binaryPath),
+					"../ffprobe-static/bin/win32",
+					arch,
+					"ffprobe.exe",
+				)
+			: path.join(path.dirname(binaryPath), "ffprobe-recordly");
+	assertFfmpegSourceClearance({
+		platform,
+		arch,
+		ffmpeg: binaryPath,
+		ffprobe,
+		metadata,
+		probeMetadata: path.join(directory, "ffprobe", "ffprobe"),
+		sources,
+	});
 	for (const file of [
 		"LICENSE.md",
 		"THIRD_PARTY_NOTICES.md",
@@ -17,6 +50,10 @@ export function verifyPackagedDistributionNotices(resourcesDir, binaryPath) {
 		"assets/cursors/pixel-glove/LICENSE.GPL",
 		"assets/cursors/pixel-glove/arrow.svg",
 		"assets/fonts/dm-sans/OFL.txt",
+		"assets/fonts/inter/OFL.txt",
+		"assets/fonts/open-runde/LICENSE.txt",
+		"assets/fonts/webadderall-sans/OFL.txt",
+		"assets/mcp/NOTICES.txt",
 		"assets/fonts/tiktok-sans/OFL.txt",
 		"native/sherpa-onnx/LICENSE",
 		"native/onnxruntime/LICENSE",
@@ -31,21 +68,13 @@ export function verifyPackagedDistributionNotices(resourcesDir, binaryPath) {
 			readFileSync(path.join(directory, pkg.noticeDirectory, file));
 		}
 	}
-	verifyFfmpegDistribution(binaryPath, {
-		platform: manifest.platform,
-		arch: manifest.arch,
-		metadataPath: path.join(directory, "ffmpeg", "ffmpeg"),
-		sourcesPath: path.join(directory, "ffmpeg", "sources"),
-	});
-	if (manifest.platform === "win32") {
-		verifyFfprobeDistribution(
-			path.join(path.dirname(binaryPath), "../ffprobe-static/bin/win32/x64/ffprobe.exe"),
-			{
-				platform: manifest.platform,
-				arch: manifest.arch,
-				metadataPath: path.join(directory, "ffprobe", "ffprobe"),
-			},
-		);
-	}
+	if (platform === "darwin")
+		verifyFfmpegDistribution(binaryPath, {
+			platform,
+			arch,
+			metadataPath: metadata,
+			sourcesPath: sources,
+			macProbePath: path.join(resourcesDir, "ffprobe"),
+		});
 	return manifest;
 }

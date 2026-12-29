@@ -1,6 +1,4 @@
 import { Application, Container, Graphics, Sprite } from "pixi.js";
-import type { MotionBlurFilter } from "pixi-filters/motion-blur";
-import type { ZoomBlurFilter } from "pixi-filters/zoom-blur";
 import {
 	type CursorFollowCameraState,
 	createCursorFollowCameraState,
@@ -15,6 +13,8 @@ import {
 	type MotionBlurState,
 } from "@/components/video-editor/videoPlayback/zoomTransform";
 import { WebcamMotionBlur } from "@/components/video-editor/webcamMotionBlur";
+import type { MotionBlurFilter } from "@/lib/exporter/motionBlurFilter";
+import type { ZoomBlurFilter } from "@/lib/exporter/zoomBlurFilter";
 import { ForwardFrameSource } from "./forwardFrameSource";
 import {
 	createPixiApplication as createPixiApplicationOperation,
@@ -91,6 +91,7 @@ export class FrameRenderer {
 	protected videoTextureSource: VideoTextureSource | null = null;
 
 	protected backgroundSprite: HTMLCanvasElement | null = null;
+	private backgroundBlurCanvas?: HTMLCanvasElement;
 
 	protected maskGraphics: Graphics | null = null;
 
@@ -109,6 +110,8 @@ export class FrameRenderer {
 	protected pendingMediaCancellations = new Set<() => void>();
 
 	protected mediaCancelled = false;
+	private readonly mediaAbortController = new AbortController();
+	protected readonly mediaSignal = this.mediaAbortController.signal;
 
 	protected backgroundForwardFrameSource: ForwardFrameSource | null = null;
 
@@ -255,6 +258,7 @@ export class FrameRenderer {
 	}
 
 	cancelPendingMedia(): void {
+		this.mediaAbortController.abort();
 		return cancelPendingMediaOperation(this.context);
 	}
 
@@ -284,7 +288,14 @@ export class FrameRenderer {
 	}
 
 	protected compositeWithShadows(includeWebcam = true): void {
-		return compositeWithShadowsOperation(this.context, includeWebcam);
+		if (this.config.backgroundBlur > 0) {
+			this.backgroundBlurCanvas ??= document.createElement("canvas");
+		}
+		return compositeWithShadowsOperation(
+			this.context,
+			includeWebcam,
+			this.backgroundBlurCanvas,
+		);
 	}
 
 	protected drawWebcamOverlay(
@@ -304,6 +315,7 @@ export class FrameRenderer {
 	}
 
 	destroy(): void {
+		this.backgroundBlurCanvas = undefined;
 		return destroyOperation(this.context);
 	}
 }

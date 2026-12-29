@@ -1,6 +1,7 @@
 import type { Span } from "dnd-timeline";
 import type { ForwardedRef, RefObject } from "react";
 import { useCallback, useImperativeHandle } from "react";
+import { type ClipTrimEdge, planClipTrimToPlayhead } from "../../clipTrim";
 import type {
 	AnnotationRegion,
 	AudioRegion,
@@ -13,6 +14,7 @@ import type {
 	ZoomRegion,
 } from "../../types";
 import type { ClipSequenceSpan, TimelineShortcutBindings } from "../core/timelineTypes";
+import type { ZoomPresentationOptions } from "../core/zoomPresentation";
 import type { TimelineEditorHandle } from "../TimelineEditor";
 import { useTimelineAudioActions } from "./actions/useTimelineAudioActions";
 import { useTimelineCaptionActions } from "./actions/useTimelineCaptionActions";
@@ -29,17 +31,23 @@ interface UseTimelineEditorRuntimeParams {
 	currentTimeMs: number;
 	safeMinDurationMs: number;
 	cursorTelemetry: CursorTelemetryPoint[];
+	zoomPresentationOptions?: ZoomPresentationOptions;
 	zoomRegions: ZoomRegion[];
 	onZoomAdded: (span: Span) => void;
 	onZoomSuggested?: (span: Span, focus: ZoomFocus) => void;
 	onZoomSpanChange: (id: string, span: Span) => void;
-	onZoomDelete: (id: string) => void;
+	onZoomDelete: (target: string | readonly string[]) => void;
+	onDuplicateSelectedRegion?: () => void;
+	onCopySelectedRegion?: () => boolean;
+	onPasteCopiedRegion?: () => boolean;
+	onClearZooms?: () => void;
 	selectedZoomId: string | null;
 	onSelectZoom: (id: string | null) => void;
 	trimRegions: TrimRegion[];
 	onTrimSpanChange?: (id: string, span: Span) => void;
 	clipRegions: ClipRegion[];
 	onClipSplit?: (splitMs: number) => void;
+	onSeek?: (time: number) => void;
 	onClipSpanChange?: (id: string, span: ClipSequenceSpan) => void;
 	onClipDelete?: (id: string) => void;
 	selectedClipId?: string | null;
@@ -72,6 +80,7 @@ interface UseTimelineEditorRuntimeParams {
 	isMac: boolean;
 	keyShortcuts: TimelineShortcutBindings;
 	isTimelineFocusedRef: RefObject<boolean | null>;
+	setTimelineZoomPosition: (position: number) => void;
 }
 
 export function useTimelineEditorRuntime({
@@ -81,17 +90,23 @@ export function useTimelineEditorRuntime({
 	currentTimeMs,
 	safeMinDurationMs,
 	cursorTelemetry,
+	zoomPresentationOptions,
 	zoomRegions,
 	onZoomAdded,
 	onZoomSuggested,
 	onZoomSpanChange,
 	onZoomDelete,
+	onDuplicateSelectedRegion,
+	onCopySelectedRegion,
+	onPasteCopiedRegion,
+	onClearZooms,
 	selectedZoomId,
 	onSelectZoom,
 	trimRegions,
 	onTrimSpanChange,
 	clipRegions,
 	onClipSplit,
+	onSeek,
 	onClipSpanChange,
 	onClipDelete,
 	selectedClipId,
@@ -119,6 +134,7 @@ export function useTimelineEditorRuntime({
 	isMac,
 	keyShortcuts,
 	isTimelineFocusedRef,
+	setTimelineZoomPosition,
 }: UseTimelineEditorRuntimeParams) {
 	const {
 		keyframes,
@@ -126,12 +142,16 @@ export function useTimelineEditorRuntime({
 		setSelectedKeyframeId,
 		selectAllBlocksActive,
 		setSelectAllBlocksActive,
+		selectedZoomIds,
+		setSelectedZoomIds,
+		selectZoomIds,
 		hasAnyZoomBlocks,
 		activateSelectAllZooms,
 		addKeyframe,
 		deleteSelectedKeyframe,
 		handleKeyframeMove,
 		deleteSelectedZoom,
+		clearAllZooms,
 		deleteSelectedClip,
 		deleteSelectedAnnotation,
 		deleteSelectedAudio,
@@ -156,6 +176,7 @@ export function useTimelineEditorRuntime({
 		selectedAudioId,
 		selectedCaptionId,
 		onZoomDelete,
+		onClearZooms,
 		onClipDelete,
 		onAnnotationDelete,
 		onAudioDelete,
@@ -203,17 +224,26 @@ export function useTimelineEditorRuntime({
 		onCaptionSpanChange,
 	});
 
+	const addZoomAndClearGroup = useCallback(
+		(span: Span) => {
+			onZoomAdded(span);
+			setSelectedZoomIds((ids) => (ids.length ? [] : ids));
+		},
+		[onZoomAdded, setSelectedZoomIds],
+	);
 	const {
 		defaultRegionDurationMs,
 		canPlaceZoomAtMs,
 		addZoomAtMs,
 		handleAddZoom,
 		handleSuggestZooms,
+		onApplyAutoZooms,
 	} = useTimelineZoomActions({
 		timeline: { videoDuration, totalMs, currentTimeMs },
 		regions: { zoom: zoomRegions, clip: clipRegions },
 		cursorTelemetry,
-		onZoomAdded,
+		zoomPresentationOptions,
+		onZoomAdded: addZoomAndClearGroup,
 		onZoomSuggested,
 	});
 
@@ -230,6 +260,25 @@ export function useTimelineEditorRuntime({
 		}
 		onClipSplit(currentTimeMs);
 	}, [videoDuration, totalMs, currentTimeMs, onClipSplit]);
+
+	const trimClipToPlayhead = useCallback(
+		(edge: ClipTrimEdge) => {
+			if (!onClipSpanChange || totalMs === 0) return;
+			const plan = planClipTrimToPlayhead(
+				clipRegions,
+				currentTimeMs,
+				edge,
+				safeMinDurationMs,
+			);
+			if (!plan) return;
+			onClipSpanChange(plan.clip.id, plan.span);
+			// The footage after a start trim moves back to where the clip began.
+			if (edge === "start") onSeek?.(plan.clip.startMs / 1000);
+		},
+		[clipRegions, currentTimeMs, onClipSpanChange, onSeek, safeMinDurationMs, totalMs],
+	);
+	const handleTrimStart = useCallback(() => trimClipToPlayhead("start"), [trimClipToPlayhead]);
+	const handleTrimEnd = useCallback(() => trimClipToPlayhead("end"), [trimClipToPlayhead]);
 
 	const { handleAddAudio } = useTimelineAudioActions({
 		timeline: { videoDuration, totalMs, currentTimeMs },
@@ -274,16 +323,24 @@ export function useTimelineEditorRuntime({
 		selectedAudioId,
 		selectedCaptionId,
 		selectAllBlocksActive,
+		selectedZoomIds,
+		clearSelectedBlocks,
 		addKeyframe,
 		handleAddZoom,
 		handleSplitClip,
+		handleTrimStart,
+		handleTrimEnd,
 		handleAddAnnotation: () => handleAddAnnotation(),
 		deleteSelectedKeyframe,
 		deleteSelectedZoom,
+		clearAllZooms,
 		deleteSelectedClip,
 		deleteSelectedAnnotation,
 		deleteSelectedAudio,
 		deleteSelectedCaption,
+		onDuplicateSelectedRegion,
+		onCopySelectedRegion,
+		onPasteCopiedRegion,
 		cycleAnnotationsAtCurrentTime,
 	});
 
@@ -292,18 +349,26 @@ export function useTimelineEditorRuntime({
 		() => ({
 			addZoom: handleAddZoom,
 			suggestZooms: handleSuggestZooms,
+			clearAllZooms,
 			splitClip: handleSplitClip,
+			trimStart: handleTrimStart,
+			trimEnd: handleTrimEnd,
 			addAnnotation: handleAddAnnotation,
 			addAudio: handleAddAudio,
+			setTimelineZoomPosition,
 			keyframes,
 		}),
 		[
+			clearAllZooms,
 			handleAddAnnotation,
 			handleAddAudio,
 			handleAddZoom,
 			handleSuggestZooms,
 			handleSplitClip,
+			handleTrimEnd,
+			handleTrimStart,
 			keyframes,
+			setTimelineZoomPosition,
 		],
 	);
 
@@ -313,6 +378,14 @@ export function useTimelineEditorRuntime({
 		setSelectedKeyframeId,
 		selectAllBlocksActive,
 		setSelectAllBlocksActive,
+		selectedZoomIds,
+		setSelectedZoomIds,
+		selectZoomIds,
+		deleteSelectedZoom,
+		deleteSelectedClip,
+		deleteSelectedAnnotation,
+		deleteSelectedAudio,
+		deleteSelectedCaption,
 		handleKeyframeMove,
 		clearSelectedBlocks,
 		handleSelectZoom,
@@ -332,7 +405,10 @@ export function useTimelineEditorRuntime({
 		resolveCaptionSpanAtMs,
 		handleAddZoom,
 		handleSuggestZooms,
+		onApplyAutoZooms,
 		handleSplitClip,
+		handleTrimStart,
+		handleTrimEnd,
 		handleAddAudio,
 		handleAddAnnotation,
 	};

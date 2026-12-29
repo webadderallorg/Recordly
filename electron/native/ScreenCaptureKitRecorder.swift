@@ -338,6 +338,14 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	private var microphoneOnlyWriter: AVAssetWriter?
 	private var microphoneOnlyInput: AVAssetWriterInput?
 	private var stream: SCStream?
+	private var captureFilter: SCContentFilter?
+	private var captureConfiguration: SCStreamConfiguration?
+	private var captureFPS = targetCaptureFPS
+	// All recovery state is owned by the sample queue. Keep the writers and
+	// firstSampleTime across stream replacements so every track keeps its clock.
+	private var recoveryTask: Task<Void, Never>?
+	private var streamFailure: Error?
+	private var streamHasVideo = false
 	private var firstSampleTime: CMTime = .zero
 	private var firstSystemAudioSampleTime: CMTime?
 	private var firstMicrophoneSampleTime: CMTime?
@@ -351,7 +359,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	private var isRecording = false
 	private var isPaused = false
 	private var pauseStartedHostTime: CMTime?
-	private var pendingResumeAdjustment = false
+	private var lastResumeHostTime: CMTime?
 	private var accumulatedPausedDuration: CMTime = .zero
 	private var sessionStarted = false
 	private var frameCount = 0
@@ -405,7 +413,9 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		}
 		writesSystemAudioToSeparateTrack = capturesSystemAudio
 		writesMicrophoneToSeparateTrack = capturesSystemAudio && capturesMicrophone
-		let requestedFPS = max(targetCaptureFPS, config.fps ?? targetCaptureFPS)
+		let configuredFPS = config.fps ?? targetCaptureFPS
+		let requestedFPS = (1...240).contains(configuredFPS) ? configuredFPS : targetCaptureFPS
+		captureFPS = requestedFPS
 		streamConfig.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(requestedFPS))
 		streamConfig.queueDepth = 6
 		streamConfig.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -560,9 +570,15 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		) { _, requested in requested }
 		outputSettings[AVVideoCompressionPropertiesKey] = compression
 
+		let transferFunction: String
+		if #available(macOS 15.0, *) {
+			transferFunction = AVVideoTransferFunction_IEC_sRGB
+		} else {
+			transferFunction = AVVideoTransferFunction_ITU_R_709_2
+		}
 		outputSettings[AVVideoColorPropertiesKey] = [
 			AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-			AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+			AVVideoTransferFunctionKey: transferFunction,
 			AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
 		]
 
@@ -652,22 +668,10 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			microphoneWriter.startSession(atSourceTime: .zero)
 		}
 
-		let stream = SCStream(filter: filter, configuration: streamConfig, delegate: self)
+		captureFilter = filter
+		captureConfiguration = streamConfig
+		let stream = try makeCaptureStream()
 		self.stream = stream
-		try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-		if capturesSystemAudio {
-			try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: audioDeliveryQueue)
-		}
-		if capturesMicrophone {
-			guard let microphoneOutputType = SCStreamOutputType(rawValue: microphoneOutputTypeRawValue) else {
-				throw NSError(
-					domain: "RecordlyCapture",
-					code: 17,
-					userInfo: [NSLocalizedDescriptionKey: "Microphone stream output type is unavailable"]
-				)
-			}
-			try stream.addStreamOutput(self, type: microphoneOutputType, sampleHandlerQueue: audioDeliveryQueue)
-		}
 		try await stream.startCapture()
 
 		guard assetWriter.startWriting() else {
@@ -679,7 +683,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		isRecording = true
 		isPaused = false
 		pauseStartedHostTime = nil
-		pendingResumeAdjustment = false
+		lastResumeHostTime = nil
 		accumulatedPausedDuration = .zero
 		frameCount = 0
 		firstSampleTime = .zero
@@ -703,7 +707,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				}
 				self.isPaused = true
 				self.pauseStartedHostTime = CMClockGetTime(CMClockGetHostTimeClock())
-				self.pendingResumeAdjustment = false
+				self.lastResumeHostTime = nil
 				continuation.resume(returning: true)
 			}
 		}
@@ -716,8 +720,19 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 					continuation.resume(returning: self.isRecording && !self.isPaused)
 					return
 				}
+				let resumedHostTime = CMClockGetTime(CMClockGetHostTimeClock())
+				// Compute the pause duration from the host clock on resume instead of
+				// waiting for the next changed video frame, so audio over a static
+				// screen is preserved and idle time before a frame does not drift.
+				if self.firstSampleTime != .zero, let pauseStartedHostTime = self.pauseStartedHostTime {
+					let pauseGap = resumedHostTime - pauseStartedHostTime
+					if pauseGap > .zero {
+						self.accumulatedPausedDuration = self.accumulatedPausedDuration + pauseGap
+					}
+				}
+				self.pauseStartedHostTime = nil
+				self.lastResumeHostTime = resumedHostTime
 				self.isPaused = false
-				self.pendingResumeAdjustment = true
 				continuation.resume(returning: true)
 			}
 		}
@@ -725,13 +740,14 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
 	func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType) {
 		if outputType != .screen {
-			deliverAudioSampleBuffer(sampleBuffer, of: outputType)
+			deliverAudioSampleBuffer(sampleBuffer, of: outputType, from: stream)
 		} else {
+			guard isRecording, stream === self.stream else { return }
 			handleSampleBuffer(sampleBuffer, of: outputType)
 		}
 	}
 
-	private func deliverAudioSampleBuffer(_ sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType) {
+	private func deliverAudioSampleBuffer(_ sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType, from sourceStream: SCStream?) {
 		// ScreenCaptureKit may send invalid or empty callbacks during a transition.
 		// Discard these before reserving media time; they are not an overload.
 		guard sampleBuffer.isValid, sampleBuffer.numSamples > 0 else { return }
@@ -741,18 +757,33 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		let reservation = audioDeliveryBudget.reserve(bytes: bytes, duration: duration)
 		guard reservation.accepted else {
 			if reservation.reportFailure {
-				queue.async { self.interruptCapture(NSError(domain: "RecordlyCapture", code: 18, userInfo: [NSLocalizedDescriptionKey: "Audio delivery exceeded its safe recording limit"])) }
+				queue.async {
+					// This budget belongs to the whole recording and stays failed after
+					// overload. A replacement stream cannot resume audio, so never hide
+					// the terminal failure just because its original stream is obsolete.
+					guard self.isRecording else { return }
+					self.interruptCapture(NSError(domain: "RecordlyCapture", code: 18, userInfo: [NSLocalizedDescriptionKey: "Audio delivery exceeded its safe recording limit"]))
+				}
 			}
 			return
 		}
 		queue.async {
 			defer { self.audioDeliveryBudget.release(bytes: bytes, duration: duration) }
+			guard self.isRecording, sourceStream === self.stream else { return }
 			self.handleSampleBuffer(sampleBuffer, of: outputType)
 		}
 	}
 
 	private func handleSampleBuffer(_ sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType) {
-		guard sessionStarted, sampleBuffer.isValid, isRecording else { return }
+		guard isRecording, sessionStarted, sampleBuffer.isValid else { return }
+		if let failedWriter = [assetWriter, systemAudioWriter, microphoneOnlyWriter]
+			.compactMap({ $0 }).first(where: { $0.status == .failed }) {
+			interruptCapture(failedWriter.error ?? unfinalizedWriterError(status: failedWriter.status))
+			return
+		}
+		if outputType == .screen, isCompleteVideoFrame(sampleBuffer), isPaused {
+			streamHasVideo = true
+		}
 
 		if outputType == .screen {
 			guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
@@ -773,31 +804,28 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				return
 			}
 
-			lastSampleBuffer = sampleBuffer
-			let appended: Bool
+			let accepted: CMSampleBuffer?
 			if videoPixelBufferAdaptor != nil {
-				appended = appendCroppedVideoFrame(sampleBuffer, at: presentationTime)
+				accepted = appendCroppedVideoFrame(sampleBuffer, at: presentationTime) ? sampleBuffer : nil
+			} else if let retimed = try? retimeDisplayFrame(sampleBuffer, at: presentationTime) {
+				accepted = videoInput.append(retimed) ? retimed : nil
 			} else {
-				let timing = CMSampleTimingInfo(duration: sampleBuffer.duration, presentationTimeStamp: presentationTime, decodeTimeStamp: sampleBuffer.decodeTimeStamp)
-				if let retimed = try? CMSampleBuffer(copying: sampleBuffer, withNewTiming: [timing]) {
-					appended = videoInput.append(retimed)
-				} else {
-					appended = false
-				}
+				accepted = nil
 			}
-			if appended {
-					lastVideoPresentationTime = presentationTime
-					lastVideoDuration = sampleBuffer.duration
-					frameCount += 1
-					if frameCount == 1 {
-						// Signal readiness only after AVAssetWriter has accepted a
-						// real frame, so countdown warm-start cannot pause too early.
-						print("Recording started")
-						fflush(stdout)
-					}
-			} else if frameCount == 0 {
-				// A failed crop/append must not leave an empty interval before frame one.
-				firstSampleTime = .zero
+			guard let accepted else {
+				// A failed append must not leave an empty interval before the first frame.
+				if frameCount == 0 { firstSampleTime = .zero }
+				return
+			}
+			lastSampleBuffer = accepted
+			streamHasVideo = true
+			lastVideoPresentationTime = presentationTime
+			lastVideoDuration = sampleBuffer.duration
+			frameCount += 1
+			if frameCount == 1 {
+				// Signal readiness only after AVAssetWriter has accepted a real frame.
+				print("Recording started")
+				fflush(stdout)
 			}
 			return
 		}
@@ -827,6 +855,21 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		}
 
 		return
+	}
+
+	private func retimeDisplayFrame(_ sampleBuffer: CMSampleBuffer, at presentationTime: CMTime) throws -> CMSampleBuffer? {
+		guard let source = CMSampleBufferGetImageBuffer(sampleBuffer) else { return nil }
+		// ScreenCaptureKit may attach a Rec.709 transfer tag to the requested sRGB frames.
+		CVBufferSetAttachment(
+			source, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB, .shouldPropagate
+		)
+		let format = try CMVideoFormatDescription(imageBuffer: source)
+		let timing = CMSampleTimingInfo(
+			duration: sampleBuffer.duration,
+			presentationTimeStamp: presentationTime,
+			decodeTimeStamp: sampleBuffer.decodeTimeStamp
+		)
+		return try CMSampleBuffer(imageBuffer: source, formatDescription: format, sampleTiming: timing)
 	}
 
 	private func appendCroppedVideoFrame(_ sampleBuffer: CMSampleBuffer, at presentationTime: CMTime) -> Bool {
@@ -865,6 +908,13 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			bounds: bounds,
 			colorSpace: CGColorSpace(name: CGColorSpace.sRGB)
 		)
+		// Core Image renders sRGB values without color attachments. Describe them for the writer.
+		CVBufferSetAttachment(
+			destination, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate
+		)
+		CVBufferSetAttachment(
+			destination, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB, .shouldPropagate
+		)
 
 		let appended = adaptor.append(destination, withPresentationTime: presentationTime)
 		if appended { lastCroppedPixelBuffer = destination }
@@ -872,8 +922,118 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	}
 
 	func stream(_ stream: SCStream, didStopWithError error: Error) {
-		queue.async { self.interruptCapture(error) }
+		queue.async {
+			guard self.isRecording, !self.isFinalizing, self.captureFailure == nil,
+				stream === self.stream else { return }
+			let nativeError = error as NSError
+			if nativeError.domain == SCStreamErrorDomain,
+				nativeError.code == SCStreamError.Code.userStopped.rawValue || nativeError.code == SCStreamError.Code.userDeclined.rawValue {
+				// A stop or permission withdrawal in macOS is not a transient fault.
+				self.interruptCapture(error)
+				return
+			}
+			self.streamFailure = error
+			self.logCaptureEvent("STREAM_INTERRUPTED", error.localizedDescription)
+			guard self.recoveryTask == nil else { return }
+			self.recoveryTask = Task { await self.recoverStream() }
+		}
 	}
+
+	private func onCaptureQueue<T>(_ operation: @escaping () -> T) async -> T {
+		await withCheckedContinuation { continuation in
+			queue.async { continuation.resume(returning: operation()) }
+		}
+	}
+
+	private func logCaptureEvent(_ marker: String, _ detail: String) {
+		let line = detail.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
+		fputs("\(marker): \(line)\n", stderr)
+		fflush(stderr)
+	}
+
+	private func isCompleteVideoFrame(_ sampleBuffer: CMSampleBuffer) -> Bool {
+		guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+			let rawStatus = attachments.first?[SCStreamFrameInfo.status] as? Int else { return false }
+		return SCFrameStatus(rawValue: rawStatus) == .complete
+	}
+
+	private func makeCaptureStream() throws -> SCStream {
+		guard let captureFilter, let captureConfiguration else {
+			throw NSError(domain: "RecordlyCapture", code: 18, userInfo: [NSLocalizedDescriptionKey: "Capture configuration is unavailable"])
+		}
+		let replacement = SCStream(filter: captureFilter, configuration: captureConfiguration, delegate: self)
+		try replacement.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+		if capturesSystemAudio {
+			try replacement.addStreamOutput(self, type: .audio, sampleHandlerQueue: audioDeliveryQueue)
+		}
+		if capturesMicrophone {
+			guard let microphoneType = SCStreamOutputType(rawValue: microphoneOutputTypeRawValue) else {
+				throw NSError(domain: "RecordlyCapture", code: 17, userInfo: [NSLocalizedDescriptionKey: "Microphone stream output type is unavailable"])
+			}
+			try replacement.addStreamOutput(self, type: microphoneType, sampleHandlerQueue: audioDeliveryQueue)
+		}
+		return replacement
+	}
+
+	private func recoverStream() async {
+		// Retry each interruption, not just the first few in a long recording.
+		// A new stream must actually deliver video before recovery is successful.
+		var lastError: Error = await onCaptureQueue {
+			self.streamFailure ?? NSError(domain: "RecordlyCapture", code: 19, userInfo: [NSLocalizedDescriptionKey: "Screen capture stopped"])
+		}
+		for attempt in 1...3 {
+			var candidate: SCStream?
+			do {
+				try Task.checkCancellation()
+				if attempt > 1 { try await Task.sleep(nanoseconds: UInt64(attempt - 1) * 500_000_000) }
+				let creation: Result<SCStream, Error> = await onCaptureQueue {
+					guard self.isRecording, !self.isFinalizing, self.captureFailure == nil else { return .failure(CancellationError()) }
+					self.logCaptureEvent("STREAM_RECOVERING", "attempt \(attempt)")
+					return Result {
+						let replacement = try self.makeCaptureStream()
+						self.stream = replacement
+						self.streamHasVideo = false
+						self.streamFailure = nil
+						return replacement
+					}
+				}
+				let replacement = try creation.get()
+				candidate = replacement
+				try await replacement.startCapture()
+				for _ in 0..<50 {
+					try Task.checkCancellation()
+					let status: Result<Bool, Error> = await onCaptureQueue {
+						guard self.isRecording, !self.isFinalizing, self.captureFailure == nil else { return .failure(CancellationError()) }
+						if let error = self.streamFailure { return .failure(error) }
+						guard self.stream === replacement, self.streamHasVideo else { return .success(false) }
+						self.recoveryTask = nil
+						self.logCaptureEvent("STREAM_RECOVERED", "continuing the same recording")
+						return .success(true)
+					}
+					if try status.get() { return }
+					try await Task.sleep(nanoseconds: 100_000_000)
+				}
+				throw NSError(domain: "RecordlyCapture", code: 20, userInfo: [NSLocalizedDescriptionKey: "Replacement screen stream did not deliver video"])
+			} catch is CancellationError {
+				// Finalization waits for this task, then stops the current candidate.
+				return
+			} catch {
+				lastError = error
+				if Task.isCancelled { return }
+				// Ignore late callbacks from a failed candidate while stopping it.
+				await onCaptureQueue { if self.stream === candidate { self.stream = nil } }
+				if let candidate { try? await candidate.stopCapture() }
+			}
+		}
+		await onCaptureQueue {
+			self.recoveryTask = nil
+			if self.isRecording, !self.isFinalizing {
+				self.logCaptureEvent("STREAM_RECOVERY_FAILED", lastError.localizedDescription)
+				self.interruptCapture(lastError)
+			}
+		}
+	}
+
 
 	private func interruptCapture(_ error: Error) {
 		guard isRecording, captureFailure == nil else { return }
@@ -918,15 +1078,20 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
 				self.isFinalizing = true
 				self.interactiveStopParticipated = interactive
-				self.stopTimelineTime = self.timelineTimeOfStop()
+				self.stopTimelineTime = self.recoveryTask == nil && self.captureFailure == nil ? self.timelineTimeOfStop() : nil
 				self.stillFrameTimer?.cancel()
 				self.stillFrameTimer = nil
 				self.isRecording = false
+				let pendingRecovery = self.recoveryTask
+				self.recoveryTask = nil
+				pendingRecovery?.cancel()
+				self.windowValidationTask?.cancel()
 				self.windowValidationTask = nil
 				self.trackedWindowId = nil
 				self.finalizationWaiters.append(continuation)
 
 				Task {
+					await pendingRecovery?.value
 					let outputResult: Result<String, Error>
 					do {
 						outputResult = .success(try await self.finishCapture())
@@ -1035,6 +1200,10 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			.first ?? captureFailure ?? audioFailure
 		let path = outputURL?.path ?? ""
 		captureFailure = nil
+		captureFilter = nil
+		captureConfiguration = nil
+		streamFailure = nil
+		streamHasVideo = false
 		stopTimelineTime = nil
 		assetWriter = nil
 		videoInput = nil
@@ -1065,7 +1234,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		frameCount = 0
 		isPaused = false
 		pauseStartedHostTime = nil
-		pendingResumeAdjustment = false
+		lastResumeHostTime = nil
 		accumulatedPausedDuration = .zero
 		capturesSystemAudio = false
 		capturesMicrophone = false
@@ -1119,20 +1288,8 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		}
 
 		let sampleTime = sampleBuffer.presentationTimeStamp
-		if pendingResumeAdjustment {
-			// Audio and video callbacks share this queue but their timestamps can be
-			// offset slightly. Anchor the post-countdown adjustment to video and drop
-			// audio until that anchor exists; otherwise the first audio callback can
-			// make the following video timestamp move backwards and fail the writer.
-			guard outputType == .screen, let pauseStartedHostTime else {
-				return nil
-			}
-			let pauseGap = sampleTime - pauseStartedHostTime
-			if pauseGap > .zero {
-				accumulatedPausedDuration = accumulatedPausedDuration + pauseGap
-			}
-			self.pauseStartedHostTime = nil
-			pendingResumeAdjustment = false
+		if let lastResumeHostTime, CMTimeCompare(sampleTime, lastResumeHostTime) < 0 {
+			return nil
 		}
 
 		if outputType == .screen {
@@ -1175,7 +1332,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	/// repeat is stamped slightly in the past, so a real frame still on its way stays
 	/// newer than it. Runs on the recorder queue.
 	private func appendStillFrameIfIdle() {
-		guard isRecording, frameCount > 0, !isPaused, !pendingResumeAdjustment,
+		guard isRecording, recoveryTask == nil, captureFailure == nil, frameCount > 0, !isPaused,
 			  let lastSampleBuffer,
 			  let videoInput,
 			  assetWriter?.status == .writing,
@@ -1197,10 +1354,8 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		}
 	}
 
-	/// Where the recording ends: now, or where it was paused. Nil before the first
-	/// frame, and after a resume that no frame has anchored yet.
+	/// Where the recording ends: now, or where it was paused. Nil before the first frame.
 	private func timelineTimeOfStop() -> CMTime? {
-		guard !pendingResumeAdjustment else { return nil }
 		let stopHostTime = isPaused ? pauseStartedHostTime : CMClockGetTime(CMClockGetHostTimeClock())
 		return stopHostTime.flatMap { timelineTime(atHostTime: $0) }
 	}
@@ -1221,7 +1376,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			return lastVideoDuration
 		}
 
-		return CMTime(value: 1, timescale: CMTimeScale(targetCaptureFPS))
+		return CMTime(value: 1, timescale: CMTimeScale(captureFPS))
 	}
 
 	private func latestInlineAudioEndTime() -> CMTime {
@@ -1317,7 +1472,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		validation?.cancel()
 		await validation?.value
 		defer { if isRecording { startWindowValidationIfNeeded() } }
-		guard isRecording, let stream, let displayId = windowCropDisplayId ?? captureDisplayId else {
+		guard isRecording, let displayId = windowCropDisplayId ?? captureDisplayId else {
 			throw NSError(domain: "RecordlyCapture", code: 19, userInfo: [NSLocalizedDescriptionKey: "No active capture display"])
 		}
 		let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -1328,8 +1483,15 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		let filter = SCContentFilter(display: display, excludingApplications: content.applications.filter {
 			exclusions.contains($0.processID)
 		}, exceptingWindows: [])
-		try await stream.updateContentFilter(filter)
-		excludedProcessIds = exclusions
+		// Publish the desired filter before awaiting the OS update. A stream
+		// replaced in the meantime must inherit the current HUD exclusions.
+		let activeStream = await onCaptureQueue { () -> SCStream? in
+			guard self.isRecording, !self.isFinalizing else { return nil }
+			self.captureFilter = filter
+			self.excludedProcessIds = exclusions
+			return self.stream
+		}
+		if let activeStream { try await activeStream.updateContentFilter(filter) }
 	}
 
 	private func startWindowValidationIfNeeded() {
@@ -1386,7 +1548,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 					height: captureRect.height / display.frame.height
 				)
 
-				if self.windowCropDisplayId != display.displayID, let activeStream = self.stream {
+				if self.windowCropDisplayId != display.displayID {
 					let excludedApplications = availableContent.applications.filter {
 						self.excludedProcessIds.contains($0.processID)
 					}
@@ -1396,7 +1558,12 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 						exceptingWindows: []
 					)
 					do {
-						try await activeStream.updateContentFilter(filter)
+						let activeStream = await self.onCaptureQueue { () -> SCStream? in
+							guard self.isRecording, !self.isFinalizing else { return nil }
+							self.captureFilter = filter
+							return self.stream
+						}
+						if let activeStream { try await activeStream.updateContentFilter(filter) }
 					} catch {
 						continue
 					}

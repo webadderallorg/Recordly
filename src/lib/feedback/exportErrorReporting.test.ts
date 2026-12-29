@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { buildExportErrorReport, submitExportErrorReport } from "./exportErrorReporting";
-import { buildVideoDecodeRecoveryFailure } from "../exporter/streamingDecoderSupport";
 import { isExportErrorReport } from "../../../services/supabase/functions/_shared/exportErrorReport";
+import { buildVideoDecodeRecoveryFailure } from "../exporter/streamingDecoderSupport";
+import { buildExportErrorReport, submitExportErrorReport } from "./exportErrorReporting";
 
 beforeEach(() => {
 	vi.stubEnv("VITE_SUPABASE_URL", "https://support.example.test");
@@ -95,6 +95,37 @@ it("sends only after explicit submission without session auth, cookies, or a ref
 	expect(options.referrerPolicy).toBe("no-referrer");
 	expect(JSON.parse(options.body)).toEqual(JSON.parse(JSON.stringify(report)));
 	expect(options.signal).toBeInstanceOf(AbortSignal);
+});
+it("accepts a confirmed report when the response takes longer than ten seconds", async () => {
+	vi.useFakeTimers();
+	const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((duration) => {
+		const controller = new AbortController();
+		setTimeout(() => controller.abort(new DOMException("Timed out", "TimeoutError")), duration);
+		return controller.signal;
+	});
+	try {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				(_url: string, { signal }: RequestInit) =>
+					new Promise<Response>((resolve, reject) => {
+						setTimeout(() => resolve(Response.json({ success: true })), 12_000);
+						signal?.addEventListener("abort", () => reject(signal.reason), {
+							once: true,
+						});
+					}),
+			),
+		);
+		const confirmed = submitExportErrorReport(buildExportErrorReport("Export failed")).then(
+			() => true,
+			() => false,
+		);
+		await vi.advanceTimersByTimeAsync(12_000);
+		expect(await confirmed).toBe(true);
+	} finally {
+		timeout.mockRestore();
+		vi.useRealTimers();
+	}
 });
 it.each([
 	429, 500, 200,

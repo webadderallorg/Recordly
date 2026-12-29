@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 const mocks = vi.hoisted(() => ({
 	read: vi.fn(),
 	write: vi.fn(),
@@ -22,7 +23,9 @@ vi.mock("./state", () => ({
 	},
 }));
 vi.mock("./utils", () => ({ getScreen: () => ({ getAllDisplays: () => mocks.displays }) }));
+
 import { getSessionCaptureSource, validateCaptureSource } from "./captureSelection";
+
 const platform = process.platform;
 const source = { id: "window:101:0", name: "Document", windowTitle: "Document", appName: "Notes" };
 beforeEach(() => {
@@ -81,6 +84,40 @@ describe("session capture selection", () => {
 		expect(getSessionCaptureSource()).toBeNull();
 		expect(mocks.read).not.toHaveBeenCalled();
 		expect(mocks.write).not.toHaveBeenCalled();
+	});
+});
+
+describe("Windows area selection", () => {
+	const area = {
+		id: "area:1",
+		name: "Area",
+		display_id: "1",
+		area: { x: 100, y: 100, width: 400, height: 300 },
+	};
+	beforeEach(() => {
+		Object.defineProperty(process, "platform", { value: "win32" });
+	});
+	it("validates an area source that still lies on its display", async () => {
+		expect(await validateCaptureSource(area)).toMatchObject({
+			id: "area:1",
+			display_id: "1",
+			sourceType: "area",
+			area: { x: 100, y: 100, width: 400, height: 300 },
+		});
+	});
+	it("rejects areas that would be resized or moved", async () => {
+		expect(
+			await validateCaptureSource({
+				...area,
+				area: { x: 1300, y: 0, width: 400, height: 300 },
+			}),
+		).toBeNull();
+		expect(await validateCaptureSource({ ...area, display_id: "9" })).toBeNull();
+	});
+	it("still rejects area sources on Linux", async () => {
+		Object.defineProperty(process, "platform", { value: "linux" });
+		vi.stubEnv("XDG_SESSION_TYPE", "x11");
+		expect(await validateCaptureSource(area)).toBeNull();
 	});
 });
 

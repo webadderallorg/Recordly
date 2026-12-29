@@ -1,9 +1,13 @@
-import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
-import { FeedbackLinks } from "@/components/feedback/FeedbackLinks";
-import { Button, Description, Form, TextArea, TextField } from "@heroui/react";
+import { Button, Checkbox, Description, Form, Label, TextArea, TextField } from "@heroui/react";
+import { Check, Paperclip } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useI18n } from "@/contexts/I18nContext";
 import { useRecordlyAuth } from "@/components/auth/useRecordlyAuth";
+import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
+import {
+	DiscordIcon,
+	openExternalLink,
+	RECORDLY_DISCORD_URL,
+} from "@/components/feedback/FeedbackLinks";
 import {
 	Dialog,
 	DialogContent,
@@ -11,12 +15,13 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "@/components/ui/dialog";
-import { Paperclip } from "@phosphor-icons/react";
 import { ChatWarning, X } from "@/components/ui/icons";
-import { collectFeedbackDiagnostics } from "@/lib/feedback/diagnostics";
+import { useI18n } from "@/contexts/I18nContext";
+import { beginAppOperation, collectFeedbackDiagnostics } from "@/lib/feedback/diagnostics";
 import {
-	getFeedbackDraft,
+	DEFAULT_FEEDBACK_SENTIMENT,
 	type FeedbackSentiment,
+	getFeedbackDraft,
 	subscribeFeedbackDraft,
 	updateFeedbackDraft,
 } from "@/lib/feedback/draft";
@@ -31,7 +36,7 @@ import styles from "./FeedbackDialog.module.css";
 const sentiments = [
 	{ value: "loving", emoji: "🥰", label: "Loving" },
 	{ value: "neutral", emoji: "😐", label: "Neutral" },
-	{ value: "angry", emoji: "😠", label: "Angry" },
+	{ value: "angry", emoji: "🙁", label: "Frowning" },
 ] as const;
 
 export function FeedbackDialog({
@@ -57,7 +62,8 @@ export function FeedbackDialog({
 		setInternalOpen(value);
 		onOpenChange?.(value);
 	};
-	const userId = auth.user?.id;
+	const user = auth.user;
+	const userId = user?.id;
 	const { sentiment, message, files } = useSyncExternalStore(subscribeFeedbackDraft, () =>
 		getFeedbackDraft(userId),
 	);
@@ -72,12 +78,22 @@ export function FeedbackDialog({
 	};
 	const [error, setError] = useState("");
 	const [sending, setSending] = useState(false);
-	const [sent, setSent] = useState(false);
+	const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+	const [replyAccountId, setReplyAccountId] = useState<string>();
+	const allowReply = Boolean(user?.email && replyAccountId === userId);
+	const [receipt, setReceipt] = useState<{
+		userId: string;
+		allowReply: boolean;
+		replyEmail?: string;
+	}>();
+	const sent = receipt?.userId === userId ? receipt : undefined;
+	const sentHeading = useRef<HTMLHeadingElement>(null);
 	const sendingRef = useRef(false);
 	const picker = useRef<HTMLInputElement>(null);
 	useEffect(() => {
 		if (!open) return;
-		setSent(false);
+		setReceipt(undefined);
+		setReplyAccountId(undefined);
 		if (userId) {
 			const draft = getFeedbackDraft(userId);
 			// Spaces in a saved draft suppress the native placeholder despite looking empty.
@@ -88,9 +104,11 @@ export function FeedbackDialog({
 	}, [open, userId]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: reset submission feedback when the signed-in account changes.
 	useEffect(() => {
-		setSent(false);
 		setError("");
 	}, [userId]);
+	useEffect(() => {
+		if (open && sent) sentHeading.current?.focus();
+	}, [open, sent]);
 	function addFiles(incoming: File[]) {
 		const next = [...files, ...incoming];
 		const issue = validateAttachments(next);
@@ -130,18 +148,45 @@ export function FeedbackDialog({
 				</span>
 			)}
 			<DialogContent className={styles.dialog}>
-				<DialogHeader className={styles.header}>
-					<DialogTitle>
-						{sent
-							? t("common.feedback.thanks", "Thanks for your feedback")
-							: t("common.feedback.send", "Send feedback")}
-					</DialogTitle>
-				</DialogHeader>
+				{!sent && (
+					<DialogHeader className={styles.header}>
+						<DialogTitle>{t("common.feedback.send", "Send feedback")}</DialogTitle>
+					</DialogHeader>
+				)}
 				{sent ? (
-					<Button size="sm" className={styles.submit} onPress={() => setOpen(false)}>
-						{t("common.actions.done", "Done")}
-					</Button>
-				) : !auth.user ? (
+					<div className={styles.confirmation}>
+						<Check className={styles.check} aria-hidden="true" />
+						<DialogTitle ref={sentHeading} tabIndex={-1} className={styles.sentTitle}>
+							{t("common.feedback.sentTitle", "Support request sent")}
+						</DialogTitle>
+						<Description className={styles.sentDescription}>
+							{t(
+								"common.feedback.sentDescription",
+								"Your ticket has been logged for Recordly.",
+							)}
+							{sent.replyEmail
+								? ` ${t(
+										"common.feedback.replyConfirmation",
+										"Recordly support can reply to your account email.",
+									)}`
+								: sent.allowReply &&
+									` ${t("common.feedback.replyUnavailable", "Your email couldn't be shared.")}`}
+						</Description>
+						<Button
+							variant="tertiary"
+							className={styles.discord}
+							onPress={() =>
+								void openExternalLink(
+									RECORDLY_DISCORD_URL,
+									t("editor.feedback.openFailed", "Failed to open link."),
+								)
+							}
+						>
+							<DiscordIcon className="size-4 text-muted-foreground" />
+							{t("editing.joinDiscord", "Join Discord")}
+						</Button>
+					</div>
+				) : !user ? (
 					<div className="flex flex-col gap-4">
 						<Description>
 							{t("common.feedback.signInRequired", "Sign in to send feedback.")}
@@ -179,26 +224,34 @@ export function FeedbackDialog({
 							sendingRef.current = true;
 							setSending(true);
 							setError("");
+							const operation = beginAppOperation("feedback.send");
 							try {
-								await submitFeedback({
+								operation.step("collect-diagnostics");
+								const logs = await collectFeedbackDiagnostics();
+								operation.step("submit");
+								const replyEmail = await submitFeedback({
 									title: `${sentiments.find((item) => item.value === sentiment)?.emoji ?? ""} ${message}`,
 									subject: "other",
 									message,
 									files,
-									logs: await collectFeedbackDiagnostics(),
+									logs,
+									replyForAccountId: allowReply ? user.id : undefined,
+									onUploadProgress: setUploadProgress,
 								});
-								setSent(true);
-								if (userId)
-									updateFeedbackDraft(userId, {
-										sentiment: null,
-										message: "",
-										files: [],
-									});
+								operation.finish("succeeded");
+								setReceipt({ userId: user.id, allowReply, replyEmail });
+								updateFeedbackDraft(user.id, {
+									sentiment: DEFAULT_FEEDBACK_SENTIMENT,
+									message: "",
+									files: [],
+								});
 							} catch (error) {
+								operation.finish("failed");
 								setError(feedbackErrorMessage(error));
 							} finally {
 								sendingRef.current = false;
 								setSending(false);
+								setUploadProgress(null);
 							}
 						}}
 					>
@@ -279,7 +332,7 @@ export function FeedbackDialog({
 							onPress={() => picker.current?.click()}
 						>
 							<Paperclip className="size-4" aria-hidden="true" />
-							{t("common.feedback.attachFiles", "Attach files")}
+							{t("common.feedback.attachFilesWithLimit", "Attach files (50 MB)")}
 						</Button>
 						{files.length > 0 && (
 							<div className="flex flex-col gap-1">
@@ -311,11 +364,38 @@ export function FeedbackDialog({
 							</div>
 						)}
 						<Description className={styles.diagnostics}>
-							{t(
-								"common.feedback.diagnostics",
-								"Diagnostic logs will be attached. Feedback will be sent to support@recordly.dev.",
-							)}
+							{t("common.feedback.diagnostics", "Diagnostic logs will be attached.")}
 						</Description>
+						{user.email && (
+							<Checkbox
+								variant="secondary"
+								isSelected={allowReply}
+								isDisabled={sending}
+								onChange={(checked) =>
+									setReplyAccountId(checked ? userId : undefined)
+								}
+							>
+								<Checkbox.Content>
+									<Checkbox.Control className={styles.replyControl}>
+										<Checkbox.Indicator />
+									</Checkbox.Control>
+									<Label className="text-xs leading-relaxed">
+										{t(
+											"common.feedback.allowReply",
+											"Reply to my feedback (shares email)",
+										)}
+									</Label>
+								</Checkbox.Content>
+							</Checkbox>
+						)}
+						{uploadProgress !== null && (
+							<progress
+								className="w-full"
+								aria-label={t("common.feedback.attachFiles", "Attach files")}
+								value={uploadProgress}
+								max={100}
+							/>
+						)}
 						{error && (
 							<Description role="alert" className="text-danger">
 								{error} <ErrorReportButton error={error} />
@@ -333,9 +413,6 @@ export function FeedbackDialog({
 						</Button>
 					</Form>
 				)}
-				<div className={styles.footer}>
-					<FeedbackLinks />
-				</div>
 			</DialogContent>
 		</Dialog>
 	);

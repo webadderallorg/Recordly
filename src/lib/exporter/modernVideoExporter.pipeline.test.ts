@@ -19,6 +19,7 @@ vi.mock("./modernFrameRenderer", () => ({
 		initialize = mocks.initialize;
 		renderFrame = mocks.render;
 		getRendererBackend = mocks.backend;
+		cancelPendingMedia() {}
 		destroy() {}
 	},
 }));
@@ -70,6 +71,7 @@ function exporter() {
 	exporterInternals(probe).session.browser.renderer = {
 		getCanvas: () => ({ width: 2, height: 2 }) as HTMLCanvasElement,
 		capturePixelsForNativeExport: () => new Uint8ClampedArray(16),
+		cancelPendingMedia() {},
 		destroy() {},
 	} as unknown as FrameRenderer;
 	return { instance, probe };
@@ -136,6 +138,54 @@ afterEach(() => {
 	vi.clearAllMocks();
 	vi.unstubAllGlobals();
 });
+describe("edited audio preparation", () => {
+	function editedExporter() {
+		const instance = new ModernVideoExporter({
+			...config,
+			sourceAudioFallbackPaths: ["C:/source.mic.wav"],
+			sourceAudioFallbackStartDelayMsByPath: { "C:/source.mic.wav": 200 },
+		} as never);
+		const { operations } = exporterInternals(instance);
+		vi.spyOn(operations, "initializeEncoder").mockResolvedValue({
+			codec: "avc1.640033",
+			hardwareAcceleration: "prefer-hardware",
+		});
+		vi.spyOn(operations, "collectRuntimeDiagnostics").mockResolvedValue({});
+		return { instance, mix: vi.spyOn(operations, "renderEditedAudioForNativeMux") };
+	}
+
+	it("stops before video rendering and never retries a broken mix as a video failure", async () => {
+		const { instance, mix } = editedExporter();
+		mix.mockRejectedValue(new Error("Could not decode the microphone audio (source.mic.wav)."));
+		const result = await instance.export();
+		expect(result.success).toBe(false);
+		expect(result.error).toContain("source.mic.wav");
+		expect(result.error).not.toContain("h264_nvenc");
+		expect(mix).toHaveBeenCalledOnce();
+		expect(mocks.initialize).not.toHaveBeenCalled();
+		expect(mocks.decode).not.toHaveBeenCalled();
+	});
+
+	it("muxes the prepared audio once after video rendering", async () => {
+		const { instance, mix } = editedExporter();
+		const mux = vi.fn(async () => ({ success: true, tempPath: "final.mp4" }));
+		vi.stubGlobal("window", { electronAPI: { muxExportedVideoAudio: mux } });
+		mix.mockResolvedValue({
+			editedAudioPath: "prepared.wav",
+			editedAudioMimeType: "audio/wav",
+		});
+		mocks.decode.mockResolvedValue(undefined);
+		const result = await instance.export();
+		expect(result.success, result.error).toBe(true);
+		expect(mix).toHaveBeenCalledOnce();
+		expect(mix).toHaveBeenCalledBefore(mocks.initialize);
+		expect(mux).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ editedAudioPath: "prepared.wav" }),
+		);
+	});
+});
+
 describe("native encoder capacity", () => {
 	describe("cloud encoder selection", () => {
 		it("retains the small cloud profile when browser hardware encoding is unavailable", async () => {
@@ -187,6 +237,20 @@ describe("native encoder capacity", () => {
 		});
 	});
 
+	it("bounds submitted frames when hardware dequeues without emitting H.264", async () => {
+		const { callbacks, encoders, encode } = browserEncoder();
+		bridge();
+		const { instance, probe } = exporter();
+		const { session, operations } = exporterInternals(probe);
+		await startNativeVideoExport(session, operations);
+		encoders[0].encodeQueueSize = 0;
+		const pending = operations.encodeRenderedFrameNative(64 * 33333, 33333, 64);
+		expect(encode).not.toHaveBeenCalled();
+		callbacks[0].output({ byteLength: 4, copyTo() {} } as unknown as EncodedVideoChunk);
+		await pending;
+		expect(encode).toHaveBeenCalledOnce();
+		instance.cancel();
+	});
 	it("resumes on dequeue without waiting for an output chunk or batch", async () => {
 		const { encoders, encode, close } = browserEncoder();
 		bridge();
@@ -358,8 +422,14 @@ it("restarts a WebGPU runtime rendering failure once using fresh WebGL resources
 	expect(mocks.initialize).toHaveBeenCalledTimes(2);
 	expect(mocks.construct).toHaveBeenNthCalledWith(
 		2,
-		expect.objectContaining({ preferredRenderBackend: "webgl", width: 2, height: 2 }),
+		expect.objectContaining({
+			preferredRenderBackend: "webgl",
+			forceWebgl: true,
+			width: 2,
+			height: 2,
+		}),
 	);
+	expect(result.metrics?.fallbacks).toEqual(["webgl-renderer"]);
 });
 it("cancels a renderer waiting on an unresponsive native IPC frame write", async () => {
 	browserEncoder();
@@ -415,6 +485,46 @@ it("retries a native browser encoding runtime failure once with raw FFmpeg and p
 		expect.objectContaining({ inputMode: "rawvideo", width: 2, height: 2, frameRate: 30 }),
 	);
 	expect(result.metrics?.diagnostics?.encoder?.api).toBe("ffmpeg");
+	expect(result.metrics?.fallbacks).toEqual(["rawvideo-native"]);
+});
+it("starts with raw FFmpeg frames when this device needed them before", async () => {
+	browserEncoder();
+	const { start } = bridge();
+	vi.stubGlobal("navigator", { platform: "Linux" });
+	vi.stubGlobal("window", {
+		electronAPI: {
+			nativeVideoExportStart: start,
+			nativeVideoExportCancel: vi.fn(async () => ({ success: true })),
+			nativeVideoExportFinish: vi.fn(async () => ({
+				success: true,
+				tempPath: "/tmp/export.mp4",
+			})),
+		},
+	});
+	mocks.render.mockResolvedValue();
+	mocks.backend.mockReturnValue("webgl");
+	mocks.decode.mockImplementation(async (_fps, _trim, _speed, onFrame) => {
+		await onFrame({ timestamp: 0, close() {} }, 0, 0, 0);
+	});
+	const instance = new ModernVideoExporter({
+		...config,
+		backendPreference: "breeze",
+		preferRawvideoNative: true,
+	} as never);
+	vi.spyOn(
+		exporterInternals(instance).operations,
+		"tryExportNativeStaticLayout",
+	).mockResolvedValue(null);
+	vi.spyOn(
+		exporterInternals(instance).operations,
+		"encodeRenderedFrameNative",
+	).mockResolvedValue();
+	const result = await instance.export();
+	expect(result.success).toBe(true);
+	expect(start).toHaveBeenCalledOnce();
+	expect(start).toHaveBeenCalledWith(expect.objectContaining({ inputMode: "rawvideo" }));
+	// Starting on the remembered route is not a new fallback to remember.
+	expect(result.metrics?.fallbacks).toBeUndefined();
 });
 it("reports failure after the single WebGL retry also fails", async () => {
 	mocks.render.mockRejectedValue(new Error("renderer unavailable"));

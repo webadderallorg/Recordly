@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { productionTest as prod } from "./production";
 
 for (const storageBytes of [
 	220_200_000, 94_999_999_999, 95_000_000_000, 100_000_000_000, 101_000_000_000,
@@ -41,7 +42,7 @@ for (const storageBytes of [
 		await expect(
 			settings.getByRole("region", { name: "Cloud usage", exact: true }),
 		).toHaveCount(0);
-		await settings.getByRole("button", { name: "Manage account", exact: true }).click();
+		await settings.getByRole("tab", { name: "Account", exact: true }).click();
 		await expect(settings.getByLabel("Cloud usage", { exact: true })).toContainText(
 			"Cloud storage",
 		);
@@ -59,9 +60,8 @@ for (const storageBytes of [
 }
 
 for (const signedIn of [false, true]) {
-	test(`${signedIn ? "Free" : "Signed-out"} library header upgrade fits and relocated socials open through Feedback`, async ({
-		page,
-	}) => {
+	const title = `${signedIn ? "Free" : "Signed-out"} library header upgrade fits and opens Feedback`;
+	prod(title, async ({ page }) => {
 		await installDesktopBridge(page, "preview.mp4", { signedIn, onboarded: true });
 		await installDesktopBridgeOverrides(page, () => {
 			window.electronAPI.cloudBilling = async () => ({
@@ -84,17 +84,13 @@ for (const signedIn of [false, true]) {
 					storageLimitBytes: 100_000_000_000,
 				},
 			});
-			window.electronAPI.openExternalUrl = async (url: string) => {
-				document.documentElement.dataset.openedExternalUrl = url;
-				return { success: true };
-			};
 		});
 		await page.goto("/?windowType=editor");
 		await page.getByRole("button", { name: "Home", exact: true }).click();
 		const dashboard = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 		const navigation = dashboard.getByRole("complementary", { name: "Library navigation" });
 		const usage = navigation.getByLabel("Cloud usage", { exact: true });
-		if (signedIn) await expect(usage).toContainText("2 of 5 used");
+		if (signedIn) await expect(usage).toContainText("2 cloud recordings");
 		else await expect(usage).toHaveCount(0);
 		for (const width of [1440, 800]) {
 			await page.setViewportSize({ width, height: 1000 });
@@ -113,20 +109,9 @@ for (const signedIn of [false, true]) {
 		await navigation.getByRole("button", { name: "Feedback", exact: true }).click();
 		const feedback = page.getByRole("dialog", { name: "Send feedback", exact: true });
 		await expect(feedback).toBeVisible();
-		await feedback.getByRole("button", { name: "Socials", exact: true }).click();
-		const socials = page.getByRole("dialog", { name: "Socials", exact: true });
-		for (const { name, url } of [
-			{ name: "Join Discord", url: "https://discord.gg/sdv2FBVNgE" },
-			{ name: "GitHub", url: "https://github.com/webadderallorg/Recordly" },
-		]) {
-			const link = socials.getByRole("button", { name, exact: true });
-			await expect(link).toBeVisible();
-			await link.click();
-			await expect(page.locator("html")).toHaveAttribute("data-opened-external-url", url);
-		}
-		await page.keyboard.press("Escape");
-		await expect(socials).toHaveCount(0);
-		await expect(feedback).toBeVisible();
+		await expect(
+			feedback.getByRole("button", { name: /^(Contact|Socials|Join Discord)$/ }),
+		).toHaveCount(0);
 		await page.keyboard.press("Escape");
 		await expect(feedback).toHaveCount(0);
 		await navigation.getByRole("button", { name: "Settings", exact: true }).click();

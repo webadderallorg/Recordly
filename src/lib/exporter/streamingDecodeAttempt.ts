@@ -1,9 +1,12 @@
 import type { SpeedRegion, TrimRegion } from "@/components/video-editor/types";
 import { getEffectiveVideoStreamDurationSeconds } from "@/lib/mediaTiming";
+import { withMediaDeadline } from "./mediaDeadline";
 import {
 	buildVideoDecodeFailure,
+	DECODED_FRAME_TIMEOUT_MESSAGE,
 	getDecodedFrameTimelineOffsetUs,
 	preserveFirstVideoDecodeFailure,
+	VIDEO_READ_TIMEOUT_MESSAGE,
 	type VideoDecodeFailureContext,
 } from "./streamingDecoderSupport";
 import type {
@@ -11,6 +14,8 @@ import type {
 	OnFrameCallback,
 	StreamingDecodeContext,
 } from "./streamingDecodeTypes";
+import { getVideoDecoderConfig } from "./videoDecoderConfig";
+import { getVideoDemuxerSignal } from "./videoDemuxerSignal";
 import {
 	computeVideoSegments,
 	segmentFrameCount,
@@ -24,6 +29,10 @@ const STARTUP_STABILIZATION_SECONDS = 1.25;
 const STARTUP_MAX_DECODE_QUEUE = 12;
 
 const STARTUP_MAX_PENDING_FRAMES = 28;
+const FIRST_DECODED_FRAME_WAIT_MS = 8_000;
+const DECODE_FRAME_WAIT_MS = 30_000;
+const DECODE_STOP_WAIT_MS = 1000;
+
 export async function decodeVideoStreamAttempt(
 	context: StreamingDecodeContext,
 
@@ -35,11 +44,19 @@ export async function decodeVideoStreamAttempt(
 	readWindow?: DecodeReadWindow,
 	forceSoftwareDecode = false,
 ): Promise<void> {
-	if (!context.demuxer || !context.metadata) {
+	const demuxer = context.demuxer;
+	if (!demuxer || !context.metadata) {
 		throw new Error("Must call loadMetadata() before decodeAll()");
 	}
 
-	const decoderConfig = await context.demuxer.getDecoderConfig("video");
+	let decoderConfig: VideoDecoderConfig;
+	try {
+		decoderConfig = await getVideoDecoderConfig(demuxer, context.signal);
+	} catch (error) {
+		context.discardDemuxer();
+		if (context.cancelled) return;
+		throw error;
+	}
 	const codec = context.metadata.codec.toLowerCase();
 	const shouldPreferSoftwareDecode =
 		forceSoftwareDecode || codec.includes("av01") || codec.includes("av1");
@@ -84,7 +101,15 @@ export async function decodeVideoStreamAttempt(
 
 	const waitForBackpressureProgress = () =>
 		new Promise<void>((resolve) => {
-			backpressureWaiters.add(resolve);
+			// Chromium hardware decoders can omit or delay ondequeue events under load.
+			// Recheck periodically so decode backpressure cannot deadlock.
+			const wake = () => {
+				clearTimeout(timer);
+				backpressureWaiters.delete(wake);
+				resolve();
+			};
+			const timer = setTimeout(wake, 50);
+			backpressureWaiters.add(wake);
 		});
 
 	console.log(
@@ -100,6 +125,8 @@ export async function decodeVideoStreamAttempt(
 	let firstDecodedFrameTimestampUs: number | null = null;
 	let decodedFrameTimelineOffsetUs = 0;
 	let submittedChunkCount = 0;
+	// Separates a stalled reader from a decoder that holds input without producing frames.
+	let feedAwaitingRead = false;
 	let lastSubmittedChunk: EncodedVideoChunk | undefined;
 	let lastSubmittedChunkIndex: number | undefined;
 	const preferredDecoderConfig = shouldPreferSoftwareDecode
@@ -150,6 +177,7 @@ export async function decodeVideoStreamAttempt(
 			notifyBackpressureProgress();
 		},
 	});
+	context.decoder.ondequeue = notifyBackpressureProgress;
 	try {
 		context.decoder.configure(preferredDecoderConfig);
 	} catch (error) {
@@ -174,7 +202,27 @@ export async function decodeVideoStreamAttempt(
 		}
 		if (decodeDone) return Promise.resolve(null);
 		return new Promise((resolve) => {
-			frameResolve = resolve;
+			const timeout = setTimeout(
+				() => {
+					frameResolve = null;
+					recordFirstDecodeError(
+						new DOMException(
+							feedAwaitingRead || submittedChunkCount === 0
+								? VIDEO_READ_TIMEOUT_MESSAGE
+								: DECODED_FRAME_TIMEOUT_MESSAGE,
+							"TimeoutError",
+						),
+					);
+					resolve(null);
+				},
+				firstDecodedFrameTimestampUs === null
+					? FIRST_DECODED_FRAME_WAIT_MS
+					: DECODE_FRAME_WAIT_MS,
+			);
+			frameResolve = (frame) => {
+				clearTimeout(timeout);
+				resolve(frame);
+			};
 		});
 	};
 
@@ -189,7 +237,7 @@ export async function decodeVideoStreamAttempt(
 	// read() seeks backwards to a keyframe. Keep timestamps in the source's PTS
 	// domain: the existing timeline offset below retains the seek position.
 	const mediaStartSec = context.metadata.mediaStartTime ?? 0;
-	const reader = context.demuxer
+	const reader = demuxer
 		.read(
 			"video",
 			readWindow ? Math.max(0, mediaStartSec + readWindow.startSec) : 0,
@@ -211,13 +259,23 @@ export async function decodeVideoStreamAttempt(
 		});
 	};
 	const removeCancellationHandler = context.onCancel?.(stop);
+	const workerFailure = getVideoDemuxerSignal(demuxer);
+	const onWorkerFailure = () => {
+		recordFirstDecodeError(workerFailure?.reason);
+		stop();
+	};
+	workerFailure?.addEventListener("abort", onWorkerFailure, { once: true });
+	if (workerFailure?.aborted) onWorkerFailure();
 	if (context.cancelled) stop();
 
 	// Feed chunks to decoder in background with backpressure
 	const feedPromise = (async () => {
 		try {
 			while (!stopped && !context.cancelled && !decodeError && !outputComplete) {
-				const { done, value: chunk } = await reader.read();
+				feedAwaitingRead = true;
+				const { done, value: chunk } = await reader.read().finally(() => {
+					feedAwaitingRead = false;
+				});
 				if (done || !chunk) break;
 
 				if (!loggedSteadyStateBackpressure && exportFrameIndex >= startupFrameBudget) {
@@ -347,10 +405,7 @@ export async function decodeVideoStreamAttempt(
 			lastDecodedFrameSec = frameTimeSec;
 
 			// Finalize completed segments before handling this frame.
-			while (
-				segmentIdx < segments.length &&
-				frameTimeSec >= segments[segmentIdx].endSec - epsilonSec
-			) {
+			while (segmentIdx < segments.length && frameTimeSec >= segments[segmentIdx].endSec) {
 				const segment = segments[segmentIdx];
 				while (!context.cancelled && (await emitHeldFrameForTarget(segment))) {
 					// Keep emitting remaining output frames for this segment from the last known frame.
@@ -368,7 +423,7 @@ export async function decodeVideoStreamAttempt(
 
 			const currentSegment = segments[segmentIdx];
 
-			// Keep the nearest pre-roll frame for cuts between source frames.
+			// Keep the last presented frame before the start of a cut.
 			if (frameTimeSec < currentSegment.startSec - epsilonSec) {
 				heldFrame?.close();
 				heldFrame = frame;
@@ -384,8 +439,8 @@ export async function decodeVideoStreamAttempt(
 				continue;
 			}
 
-			// Any target timestamp before this midpoint is closer to heldFrame than current frame.
-			const handoffBoundarySec = (heldFrameSec + frameTimeSec) / 2;
+			// Compare on the decoder's microsecond grid so fractional frame rates match their PTS.
+			const frameTimeUs = Math.round(frameTimeSec * 1_000_000);
 			while (!context.cancelled) {
 				const segmentFrameCount = segmentOutputFrameCounts[segmentIdx];
 				if (segmentFrameIndex >= segmentFrameCount) {
@@ -397,7 +452,7 @@ export async function decodeVideoStreamAttempt(
 					segmentFrameIndex,
 					targetFrameRate,
 				);
-				if (sourceTimeSec > handoffBoundarySec) {
+				if (Math.round(sourceTimeSec * 1_000_000) >= frameTimeUs) {
 					break;
 				}
 
@@ -449,13 +504,26 @@ export async function decodeVideoStreamAttempt(
 		// or waiting on a demux read while the renderer has finished/failed.
 		stop();
 		removeCancellationHandler?.();
+		workerFailure?.removeEventListener("abort", onWorkerFailure);
 		currentFrame?.close();
 		heldFrame?.close();
-		if (context.decoder && context.decoder.state !== "closed") {
-			context.decoder.close();
+		if (context.decoder) {
+			context.decoder.ondequeue = null;
+			if (context.decoder.state !== "closed") context.decoder.close();
 		}
-		await readerCancellation;
-		await feedPromise;
+		try {
+			await withMediaDeadline(
+				async () => {
+					await readerCancellation;
+					await feedPromise;
+				},
+				{ timeoutMs: DECODE_STOP_WAIT_MS, message: "Stopping the video reader timed out" },
+			);
+		} catch (error) {
+			// A worker can stop responding before acknowledging the stream cancellation.
+			context.discardDemuxer();
+			if (!context.cancelled && !outputComplete) recordFirstDecodeError(error);
+		}
 		for (const frame of pendingFrames) frame.close();
 		pendingFrames.length = 0;
 		context.decoder = null;

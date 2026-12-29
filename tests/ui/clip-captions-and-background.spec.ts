@@ -1,18 +1,57 @@
 import { expect, test } from "@playwright/test";
-import { installDesktopBridge } from "./bridge";
+import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+
+test("a short clip still has a shared trim handle in a narrow seam", async ({ page }) => {
+	test.setTimeout(120000);
+	await installDesktopBridge(page, "filmstrip.mp4");
+	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.loadCurrentProjectFile = async () => ({
+			success: true,
+			path: "/projects/short-clip.recordly",
+			project: {
+				version: 2,
+				videoPath: `${location.origin}/tests/ui/fixtures/filmstrip.mp4`,
+				editor: {
+					clipRegions: [
+						{ id: "short", startMs: 0, endMs: 90, speed: 1 },
+						{ id: "long", startMs: 90, endMs: 6000, speed: 1 },
+					],
+				},
+			},
+		});
+	});
+	await page.goto("/?windowType=editor", { waitUntil: "domcontentloaded", timeout: 45000 });
+	const clips = page.locator('[data-variant="clip"]');
+	await expect(page.locator("[data-preview-overlay]")).toBeVisible({ timeout: 45000 });
+	await expect(clips).toHaveCount(2);
+	const marker = clips.nth(1).locator("[data-clip-trim-marker]");
+	await expect(marker).toBeVisible();
+	await expect(marker).toHaveCSS("opacity", "1");
+	const left = (await clips.first().locator(".timeline-block").boundingBox())!;
+	const right = (await clips.nth(1).locator(".timeline-block").boundingBox())!;
+	const grip = (await marker.boundingBox())!;
+	expect(grip.x).toBeGreaterThanOrEqual(left.x + left.width - 1);
+	expect(grip.x + grip.width).toBeLessThanOrEqual(right.x);
+});
 
 test("split clips share one grip and captions live inside the filmstrip", async ({ page }) => {
 	test.setTimeout(120000);
 	page.setDefaultTimeout(10000);
 	await installDesktopBridge(page, "filmstrip.mp4");
-	await page.goto("/?windowType=editor");
+	await page.goto("/?windowType=editor", { waitUntil: "domcontentloaded", timeout: 45000 });
 	const clips = page.locator('[data-variant="clip"]');
-	await expect(clips).toHaveCount(1, { timeout: 20000 });
+	await expect(page.locator("[data-preview-overlay]")).toBeVisible({ timeout: 45000 });
+	await expect(clips).toHaveCount(1);
 	await expect(clips.first()).toHaveAttribute("data-end-ms", "6000");
 	const scroll = page.getByTestId("timeline-scroll");
 	const clipRow = page.locator('[data-timeline-row="row-clip"]');
 	const rowBox = (await clipRow.boundingBox())!;
-	await page.mouse.click(rowBox.x + rowBox.width / 2, rowBox.y - 8);
+	const cap = (await page.getByTestId("playhead-cap").boundingBox())!;
+	const capY = cap.y + cap.height / 2;
+	await page.mouse.move(cap.x + cap.width / 2, capY);
+	await page.mouse.down();
+	await page.mouse.move(rowBox.x + rowBox.width / 2, capY, { steps: 6 });
+	await page.mouse.up();
 	await expect
 		.poll(() => page.getByTestId("playhead-cap").getAttribute("aria-label"))
 		.toBe("Playhead 3.0s");
@@ -23,12 +62,14 @@ test("split clips share one grip and captions live inside the filmstrip", async 
 	const left = (await first.locator(".timeline-block").boundingBox())!;
 	const right = (await second.locator(".timeline-block").boundingBox())!;
 	expect(right.x - left.x - left.width).toBeCloseTo(24, 0);
-	const seamGrip = page.getByTestId("clip-seam-grip");
-	await expect(seamGrip).toHaveCount(1);
+	await expect(page.getByRole("button", { name: "Transitions", exact: true })).toHaveCount(0);
+	const seamGrip = second.locator("[data-clip-trim-marker]");
+	await expect(seamGrip).toBeVisible();
 	await expect(first.getByTitle("Resize right")).toBeHidden();
-	await expect(second.getByTitle("Resize left")).toBeHidden();
+	await expect(second.getByTitle("Resize left")).toBeVisible();
 	const grip = (await seamGrip.boundingBox())!;
-	expect(grip.x + grip.width / 2).toBeCloseTo((left.x + left.width + right.x) / 2, 0);
+	expect(grip.x).toBeGreaterThanOrEqual(left.x + left.width);
+	expect(grip.x + grip.width).toBeLessThanOrEqual(right.x);
 	await scroll.focus();
 	await expect(scroll).toHaveCSS("outline-style", "none");
 	await expect(scroll).toHaveCSS("box-shadow", "none");
@@ -49,11 +90,12 @@ test("split clips share one grip and captions live inside the filmstrip", async 
 	expect(Number(await first.getAttribute("data-end-ms"))).toBe(savedStart);
 	expect(Number(await second.getAttribute("data-end-ms"))).toBe(6000);
 
-	// A real trim starts from the visible edge, with no gutter-size jump in timing.
-	const before = (await second.boundingBox())!;
-	await page.mouse.move(before.x + 2, before.y + 20);
+	// The shared grip starts a trim without a gutter-size jump in timing.
+	const gripX = grip.x + grip.width / 2;
+	const gripY = grip.y + grip.height / 2;
+	await page.mouse.move(gripX, gripY);
 	await page.mouse.down();
-	await page.mouse.move(before.x + 32, before.y + 20, { steps: 8 });
+	await page.mouse.move(gripX + 30, gripY, { steps: 8 });
 	await page.mouse.up();
 	await expect
 		.poll(async () => 6000 - Number(await second.getAttribute("data-end-ms")))
@@ -130,6 +172,7 @@ test("background swaps use the section fade without sliding or overlapping panel
 	page,
 }) => {
 	await installDesktopBridge(page);
+	await page.emulateMedia({ reducedMotion: "no-preference" });
 	await page.goto("/?windowType=editor");
 	await expect(page.locator('[data-background-panel="image"]')).toBeVisible({ timeout: 20000 });
 	for (const name of ["Colors", "Video", "Image"]) {
@@ -138,6 +181,12 @@ test("background swaps use the section fade without sliding or overlapping panel
 		await expect(panel).toHaveCount(1);
 		await expect(panel).toHaveAttribute("data-background-panel", name.toLowerCase());
 		await expect(panel).toHaveCSS("transform", "none");
-		await expect(panel).toHaveCSS("animation-name", "editor-section-enter");
+		await expect(panel).toHaveCSS("animation-name", "motion-enter");
 	}
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await page.getByRole("row", { name: "Colors", exact: true }).click();
+	await expect(page.locator('[data-background-panel="colors"]')).toHaveCSS(
+		"animation-name",
+		"none",
+	);
 });

@@ -24,9 +24,13 @@ import {
 	sendWhisperModelDownloadProgress,
 } from "../captions/whisper";
 import { LEGACY_PROJECT_FILE_EXTENSIONS, PROJECT_FILE_EXTENSION } from "../constants";
-import { hasProjectFileExtension, loadProjectFromPath } from "../project/manager";
+import {
+	hasProjectFileExtension,
+	loadProjectFromPath,
+	rememberApprovedLocalReadPath,
+} from "../project/manager";
 import { setCurrentProjectPath } from "../state";
-import { approveUserPath, getRecordingsDir } from "../utils";
+import { approveUserPath, getDirectoryForDialog, getRecordingsDirPath } from "../utils";
 import { registerWallpaperVideoHandler } from "./wallpaperVideo";
 
 const VIDEO_FILE_EXTENSIONS = ["webm", "mp4", "mov", "m4v", "avi", "mkv"];
@@ -34,9 +38,10 @@ const PROJECT_FILE_EXTENSIONS = [PROJECT_FILE_EXTENSION, ...LEGACY_PROJECT_FILE_
 
 type OpenVideoFilePickerOptions = {
 	includeProjects?: boolean;
+	preserveProjectPath?: boolean;
 };
 
-export function registerCaptionHandlers() {
+export function registerCaptionHandlers(onEditorOpen?: (sender: Electron.WebContents) => void) {
 	registerWallpaperVideoHandler();
 	let generatingCaptions = false;
 	let deletingModel = false;
@@ -130,13 +135,14 @@ export function registerCaptionHandlers() {
 		}
 	});
 
-	ipcMain.handle("open-video-file-picker", async (_, options?: OpenVideoFilePickerOptions) => {
+	ipcMain.handle("open-video-file-picker", async (e, options?: OpenVideoFilePickerOptions) => {
 		try {
 			const includeProjects = Boolean(options?.includeProjects);
-			const recordingsDir = await getRecordingsDir();
+			// The HUD may finish loading while the native picker is still open.
+			if (includeProjects) onEditorOpen?.(e.sender);
 			const result = await dialog.showOpenDialog({
 				title: includeProjects ? "Import Media or Recordly Project" : "Select Video File",
-				defaultPath: recordingsDir,
+				defaultPath: await getDirectoryForDialog(await getRecordingsDirPath()),
 				filters: [
 					...(includeProjects
 						? [
@@ -176,8 +182,12 @@ export function registerCaptionHandlers() {
 					: projectResult;
 			}
 
-			approveUserPath(selectedPath);
-			setCurrentProjectPath(null);
+			if (options?.preserveProjectPath) {
+				await rememberApprovedLocalReadPath(selectedPath);
+			} else {
+				approveUserPath(selectedPath);
+				setCurrentProjectPath(null);
+			}
 			return {
 				success: true,
 				kind: "media",

@@ -1,4 +1,3 @@
-import { translate } from "@/i18n/runtime";
 import {
 	type Dispatch,
 	type RefObject,
@@ -8,14 +7,21 @@ import {
 	useLayoutEffect,
 	useRef,
 } from "react";
-import type { useProjectSaveActions } from "./useProjectSaveActions";
 import { toast } from "@/components/ui/toast";
+import { translate } from "@/i18n/runtime";
+import {
+	beginAppOperation,
+	recordAppDiagnostic,
+	setDiagnosticView,
+} from "@/lib/feedback/diagnostics";
 import { fromFileUrl, resolveVideoUrl } from "../projectPersistence";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useProjectState } from "../state/useProjectState";
 import { DEFAULT_WEBCAM_TIME_OFFSET_MS } from "../types";
-import { errorSourceName, isMissingProjectRecording, projectLoadError } from "./projectLoadError";
 import type { VideoPlaybackRef } from "../VideoPlayback";
+import { errorSourceName, isMissingProjectRecording, projectLoadError } from "./projectLoadError";
+import type { ApplyProjectOptions } from "./useProjectLifecycle";
+import type { useProjectSaveActions } from "./useProjectSaveActions";
 
 type Set<T> = Dispatch<SetStateAction<T>>;
 
@@ -30,11 +36,11 @@ type UseProjectOpenActionsInput = {
 	applyLoadedProject: (
 		candidate: unknown,
 		path?: string | null,
-		isCurrent?: () => boolean,
+		options?: ApplyProjectOptions,
 	) => Promise<boolean>;
 	openUnsavedChangesDialog: (actionLabel: string) => Promise<"save" | "discard" | "cancel">;
 	saveProject: ReturnType<typeof useProjectSaveActions>["saveProject"];
-	refreshProjectLibrary: () => Promise<void>;
+	refreshProjectLibrary: (parentOperationId?: string) => Promise<void>;
 	resetSourceScopedEditorState: () => void;
 	applySessionPresentation: (session: null) => void;
 	handleSaveProject: () => Promise<unknown>;
@@ -136,11 +142,9 @@ export function useProjectOpenActions({
 						result.error || result.message || "Failed to reconnect recording",
 					);
 				if (
-					!(await applyLoadedProject(
-						result.project,
-						result.path ?? projectPath,
+					!(await applyLoadedProject(result.project, result.path ?? projectPath, {
 						isCurrent,
-					))
+					}))
 				) {
 					if (!isCurrent()) return false;
 					throw new Error("Invalid project file format");
@@ -190,24 +194,44 @@ export function useProjectOpenActions({
 	}, [handleRelinkProjectRecording]);
 
 	const handleOpenProjectFromLibrary = useCallback(
-		async (projectPath: string) => {
+		async (
+			projectPath: string,
+			source?: "agent",
+			presentation?: {
+				showLoading: () => void;
+				waitForPreview?: () => Promise<string | null>;
+			},
+		) => {
 			if (opening.current) return;
+			const operation = beginAppOperation("project.open");
 			opening.current = true;
 			try {
 				if (!(await confirmReplaceSourceWithUnsavedChanges("open another project"))) return;
-				const result = await window.electronAPI.openProjectFileAtPath(projectPath);
+				presentation?.showLoading();
+				operation.step("read-project");
+				const result = await window.electronAPI.openProjectFileAtPath(projectPath, source);
 				if (result.canceled) return;
 				if (!result.success) {
+					operation.finish("failed");
 					reportOpenError(
 						result.error || result.message || "Failed to load project",
 						projectPath,
 					);
 					return;
 				}
-				if (!(await applyLoadedProject(result.project, result.path ?? null))) {
+				operation.step("apply-project");
+				// The next Home visit refreshes the hidden library after saving the active project.
+				if (
+					!(await applyLoadedProject(result.project, result.path ?? null, {
+						refreshLibrary: false,
+					}))
+				) {
+					operation.finish("failed");
 					reportOpenError("Invalid project file format", projectPath);
 					return;
 				}
+				const previewError = await presentation?.waitForPreview?.();
+				if (previewError) throw new Error(previewError);
 				project.setProjectBrowserOpen(false);
 				toast.dismiss("project-open-error");
 				if (result.recovered)
@@ -217,21 +241,17 @@ export function useProjectOpenActions({
 							"Recovered the previous saved version",
 						),
 					);
-				await refreshProjectLibrary();
+				operation.finish("succeeded");
 				return true;
 			} catch (error) {
+				operation.finish("failed");
 				reportOpenError(error, projectPath);
 			} finally {
+				operation.finish("cancelled");
 				opening.current = false;
 			}
 		},
-		[
-			applyLoadedProject,
-			confirmReplaceSourceWithUnsavedChanges,
-			project,
-			refreshProjectLibrary,
-			reportOpenError,
-		],
+		[applyLoadedProject, confirmReplaceSourceWithUnsavedChanges, project, reportOpenError],
 	);
 	useLayoutEffect(() => {
 		latestOpen.current = handleOpenProjectFromLibrary;
@@ -239,12 +259,15 @@ export function useProjectOpenActions({
 
 	const handleImportMediaOrProject = useCallback(async () => {
 		if (opening.current) return;
+		const operation = beginAppOperation("project.import");
 		opening.current = true;
 		try {
 			if (!(await confirmReplaceSourceWithUnsavedChanges("import a file"))) return;
+			operation.step("pick-file");
 			const result = await window.electronAPI.openVideoFilePicker({ includeProjects: true });
 			if (result.canceled) return;
 			if (!result.success) {
+				operation.finish("failed");
 				reportOpenError(
 					result.error || result.message || "Failed to import file",
 					result.path,
@@ -252,7 +275,9 @@ export function useProjectOpenActions({
 				return;
 			}
 			if (result.kind === "project" || result.project) {
+				operation.step("apply-project");
 				if (!(await applyLoadedProject(result.project, result.path ?? null))) {
+					operation.finish("failed");
 					reportOpenError("Invalid project file format");
 					return;
 				}
@@ -276,13 +301,16 @@ export function useProjectOpenActions({
 								)
 							: translate("notifications.projectLoaded", "Project loaded"),
 					);
+				operation.finish("succeeded");
 				return;
 			}
 			if (!result.path) {
+				operation.finish("failed");
 				toast.error(translate("notifications.noMediaSelected", "No media file selected"));
 				return;
 			}
 
+			operation.step("apply-media");
 			const sourcePath = fromFileUrl(result.path);
 			const setPathResult = await window.electronAPI.setCurrentVideoPath(sourcePath, {
 				preserveProjectPath: false,
@@ -304,6 +332,7 @@ export function useProjectOpenActions({
 			resetSourceScopedEditorState();
 			appearance.setWebcam((previous) => ({
 				...previous,
+				hideAfterMs: undefined,
 				visibleRanges: undefined,
 				enabled: false,
 				sourcePath: null,
@@ -316,9 +345,12 @@ export function useProjectOpenActions({
 			project.setProjectBrowserOpen(false);
 			await refreshProjectLibrary();
 			toast.success(translate("notifications.mediaImported", "Media imported"));
+			operation.finish("succeeded");
 		} catch (error) {
+			operation.finish("failed");
 			reportOpenError(error);
 		} finally {
+			operation.finish("cancelled");
 			opening.current = false;
 		}
 	}, [
@@ -341,19 +373,36 @@ export function useProjectOpenActions({
 			project.setProjectBrowserOpen(false);
 			return;
 		}
-		videoPlaybackRef.current?.pause();
-		setIsPlaying(false);
-		project.setProjectLibraryLoading(true);
-		project.setProjectBrowserOpen(true);
+		setDiagnosticView("home");
+		recordAppDiagnostic("Home open requested");
+		const operation = beginAppOperation("home.open");
 		try {
-			if (project.videoPath && !project.error) {
-				await saveProject(false, {
-					remountPreviewAfterSave: false,
-					refreshLibraryAfterSave: false,
-				});
+			operation.step("pause-preview");
+			videoPlaybackRef.current?.pause();
+			setIsPlaying(false);
+			project.setProjectLibraryLoading(true);
+			project.setProjectBrowserOpen(true);
+			try {
+				if (project.videoPath && !project.error) {
+					operation.step("autosave-editor");
+					const saved = await saveProject(false, {
+						parentOperationId: operation.id,
+						remountPreviewAfterSave: false,
+						refreshLibraryAfterSave: false,
+						// Home composes missing thumbnails from the saved revision as cards
+						// become visible. Don't block the library on a second video decoder.
+						captureThumbnail: false,
+					});
+					if (!saved) operation.step("autosave-unsuccessful");
+				}
+			} finally {
+				operation.step("refresh-library");
+				await refreshProjectLibrary(operation.id);
 			}
-		} finally {
-			await refreshProjectLibrary();
+			operation.finish("succeeded");
+		} catch (error) {
+			operation.finish("failed");
+			throw error;
 		}
 	}, [
 		project.projectBrowserOpen,
@@ -366,6 +415,29 @@ export function useProjectOpenActions({
 		project.videoPath,
 		project.error,
 	]);
+
+	const handleOpenRecordingHud = useCallback(async () => {
+		if (opening.current) return;
+		opening.current = true;
+		try {
+			videoPlaybackRef.current?.pause();
+			setIsPlaying(false);
+			if (project.videoPath && !project.error) {
+				const saved = await saveProject(false, {
+					remountPreviewAfterSave: false,
+					refreshLibraryAfterSave: false,
+				});
+				if (!saved) return;
+			}
+			await window.electronAPI.showRecordingHud();
+		} catch {
+			toast.error(
+				translate("notifications.startRecordingFailed", "Failed to start recording"),
+			);
+		} finally {
+			opening.current = false;
+		}
+	}, [videoPlaybackRef, setIsPlaying, project.videoPath, project.error, saveProject]);
 
 	useEffect(() => {
 		const openRequestedDashboard = () => {
@@ -420,24 +492,13 @@ export function useProjectOpenActions({
 		},
 		[project, refreshProjectLibrary],
 	);
-	const handleRenameLibraryProject = useCallback(
-		async (path: string, name: string) => {
-			const result = await window.electronAPI.renameLibraryProject(path, name);
-			if (!result.success || !result.path)
-				throw new Error(result.error || "Could not rename project");
-			if (project.currentProjectPath === path) project.setCurrentProjectPath(result.path);
-			await refreshProjectLibrary();
-			return result.path;
-		},
-		[project, refreshProjectLibrary],
-	);
 
 	return {
 		handleRelinkProjectRecording,
-		handleRenameLibraryProject,
 		handleOpenProjectFromLibrary,
 		handleImportMediaOrProject,
 		handleOpenProjectBrowser,
+		handleOpenRecordingHud,
 		handleDeleteProjects,
 	};
 }

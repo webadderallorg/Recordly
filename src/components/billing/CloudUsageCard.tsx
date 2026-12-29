@@ -1,10 +1,10 @@
-import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { Button, Card, ProgressBar } from "@heroui/react";
 import { Cloud } from "@phosphor-icons/react";
+import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { useI18n } from "@/contexts/I18nContext";
 import { useBilling } from "./BillingProvider";
 import { formatCloudBytes } from "./formatBillingValues";
-import { UpgradeButton } from "./UpgradeButton";
+import { showUpgradePromotion, UpgradeButton } from "./UpgradeButton";
 import "./Billing.css";
 
 export function CloudUsageCard({
@@ -19,43 +19,38 @@ export function CloudUsageCard({
 	showUpgrade?: boolean;
 }) {
 	const { t, locale } = useI18n();
-	const remaining = (count: number) =>
-		t("billing.remainingCount", "{{number}} recordings remaining", {
-			count,
-			number: new Intl.NumberFormat(locale).format(count),
-		});
-	const { user, status, catalog, fallbackUsage, usagePreview, loading, error, refresh } =
-		useBilling();
+	const { user, status, fallbackUsage, usagePreview, loading, error, refresh } = useBilling();
+	const showUpgradeAction = showUpgrade && showUpgradePromotion();
 	const usage = status?.usage ?? (fallbackUsage ? null : usagePreview?.usage);
 	const plus = (status?.billing.plan ?? usagePreview?.plan) === "pro";
 	const unlimited = plus && usage?.storageLimitBytes === null;
 	const recordings = usage?.recordings ?? fallbackUsage?.recordings;
-	const limit = usage?.recordingLimit ?? catalog?.limits.freeRecordingLimit ?? 5;
 	const knownUsage = recordings !== undefined;
 	const storageLimit = usage?.storageLimitBytes ?? 0;
-	const max = plus ? storageLimit : limit;
-	const value = plus && usage ? usage.storageBytes : (recordings ?? 0);
-	if (lowStorageOnly && (unlimited || (plus && storageLimit - value > 5_000_000_000)))
+	const usedBytes = usage?.storageBytes ?? 0;
+	const remaining =
+		usage?.recordingLimit == null
+			? undefined
+			: Math.max(0, usage.recordingLimit - usage.recordings);
+	const recordingCount = t("billing.recordingCount", "{{number}} cloud recordings", {
+		count: recordings ?? 0,
+		number: new Intl.NumberFormat(locale).format(recordings ?? 0),
+	});
+	if (lowStorageOnly && (unlimited || (plus && storageLimit - usedBytes > 5_000_000_000)))
 		return null;
 	return (
 		<Card
 			className={`cloud-usage-card ${className}`}
 			aria-label={t("settings.cloudUsage.label", "Cloud usage")}
 		>
-			<Card.Header>
-				<div className="cloud-usage-heading">
-					<Cloud size={16} aria-hidden="true" />
-					<Card.Title
-						aria-label={
-							plus ? t("settings.cloudUsage.plus", "Cloud storage") : undefined
-						}
-					>
-						{plus
-							? t("settings.cloudUsage.plus", "Cloud storage")
-							: t("settings.cloudUsage.recordings", "Cloud recordings")}
-					</Card.Title>
-				</div>
-			</Card.Header>
+			{plus && (
+				<Card.Header>
+					<div className="cloud-usage-heading">
+						<Cloud size={16} aria-hidden="true" />
+						<Card.Title>{t("settings.cloudUsage.plus", "Cloud storage")}</Card.Title>
+					</div>
+				</Card.Header>
+			)}
 			<Card.Content>
 				{!user ? (
 					<p>
@@ -81,31 +76,24 @@ export function CloudUsageCard({
 									? t(
 											"settings.cloudUsage.unlimited",
 											"{{used}} used · Unlimited storage",
-											{ used: formatCloudBytes(usage.storageBytes, locale) },
+											{
+												used: formatCloudBytes(usedBytes, locale),
+											},
 										)
 									: t("settings.cloudUsage.storage", "{{used}} of {{limit}}", {
-											used: formatCloudBytes(usage.storageBytes, locale),
+											used: formatCloudBytes(usedBytes, locale),
 											limit: formatCloudBytes(storageLimit, locale),
 										})
-								: t("settings.cloudUsage.slots", "{{count}} of {{limit}} used", {
-										count: new Intl.NumberFormat(locale).format(
-											recordings ?? 0,
-										),
-										limit: new Intl.NumberFormat(locale).format(limit),
-									})}
+								: recordingCount}
 						</p>
-						{!unlimited && (
+						{plus && usage && !unlimited && (
 							<ProgressBar
-								aria-label={
-									plus
-										? t("settings.cloudUsage.usedLabel", "Cloud storage used")
-										: t(
-												"settings.cloudUsage.slotsLabel",
-												"Cloud recording slots used",
-											)
-								}
-								value={Math.min(value, max)}
-								maxValue={Math.max(max, 1)}
+								aria-label={t(
+									"settings.cloudUsage.usedLabel",
+									"Cloud storage used",
+								)}
+								value={Math.min(usedBytes, storageLimit)}
+								maxValue={Math.max(storageLimit, 1)}
 								size="sm"
 							>
 								<ProgressBar.Track>
@@ -113,16 +101,15 @@ export function CloudUsageCard({
 								</ProgressBar.Track>
 							</ProgressBar>
 						)}
-						<p>
-							{plus
-								? t("billing.recordingCount", "{{number}} cloud recordings", {
-										count: recordings ?? 0,
-										number: new Intl.NumberFormat(locale).format(
-											recordings ?? 0,
-										),
-									})
-								: remaining(Math.max(0, limit - (recordings ?? 0)))}
-						</p>
+						{plus && usage && <p>{recordingCount}</p>}
+						{remaining !== undefined && (
+							<p>
+								{t("billing.remainingCount", "{{number}} recordings remaining", {
+									count: remaining,
+									number: new Intl.NumberFormat(locale).format(remaining),
+								})}
+							</p>
+						)}
 					</>
 				)}
 				{user && error && !loading && !knownUsage && (
@@ -138,9 +125,9 @@ export function CloudUsageCard({
 					</>
 				)}
 			</Card.Content>
-			{(showUpgrade || (!user && onSignIn)) && (
+			{(showUpgradeAction || (!user && onSignIn)) && (
 				<Card.Footer>
-					{showUpgrade && (
+					{showUpgradeAction && (
 						<UpgradeButton
 							label={t("billing.upgradeShort", "Upgrade")}
 							className="w-full"

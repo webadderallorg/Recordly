@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SHORTCUTS, mergeWithDefaults, serializeShortcuts } from "./shortcuts";
+import {
+	DEFAULT_SHORTCUTS,
+	findConflict,
+	matchesShortcut,
+	mergeWithDefaults,
+	OPEN_EXPORT_MENU_SHORTCUT,
+	serializeShortcuts,
+} from "./shortcuts";
 
 describe("split shortcut migration", () => {
 	it("updates an existing saved C default to the primary-modifier B binding", () => {
@@ -41,6 +48,56 @@ it("does not retry a collision-skipped migration after the user changes the conf
 		mergeWithDefaults({ splitClip: { key: "c" }, addZoom: { key: "b", ctrl: true } }),
 	);
 	expect(mergeWithDefaults({ ...first, addZoom: { key: "z" } }).splitClip).toEqual({ key: "c" });
+});
+
+it("preserves saved Q and W bindings when adding the new trim shortcuts", () => {
+	const merged = mergeWithDefaults({
+		version: 1,
+		addZoom: { key: "q" },
+		addAnnotation: { key: "w" },
+		addKeyframe: { key: "w", shift: true },
+	});
+	expect(merged).toMatchObject({
+		addZoom: { key: "q" },
+		addAnnotation: { key: "w" },
+		addKeyframe: { key: "w", shift: true },
+		trimStart: { key: "q", shift: true },
+		trimEnd: { key: "w", alt: true },
+	});
+	expect(mergeWithDefaults(serializeShortcuts(merged))).toEqual(merged);
+});
+
+it("recognizes a macOS Option letter when the shortcut emits a symbol", () => {
+	const optionW = { key: "w", alt: true };
+	const event = {
+		key: "∑",
+		code: "KeyW",
+		altKey: true,
+		ctrlKey: false,
+		metaKey: false,
+		shiftKey: false,
+	} as KeyboardEvent;
+	expect(matchesShortcut(event, optionW, true)).toBe(false);
+	expect(matchesShortcut(event, optionW, true, "option")).toBe(true);
+	expect(matchesShortcut({ ...event, code: "KeyQ" }, optionW, true, "option")).toBe(false);
+	expect(matchesShortcut({ ...event, key: "z" }, optionW, true, "option")).toBe(false);
+	expect(matchesShortcut({ ...event, shiftKey: true }, optionW, true, "option")).toBe(false);
+	expect(matchesShortcut(event, { key: "∑", alt: true }, true)).toBe(true);
+	expect(matchesShortcut(event, optionW, false, "option")).toBe(false);
+});
+
+it("recognizes the primary clipboard letter on a non-Latin layout", () => {
+	const copy = { key: "c", ctrl: true };
+	const event = {
+		key: "с",
+		code: "KeyC",
+		ctrlKey: true,
+		altKey: false,
+		shiftKey: false,
+	} as KeyboardEvent;
+	expect(matchesShortcut(event, copy, false, "primary")).toBe(true);
+	expect(matchesShortcut({ ...event, altKey: true }, copy, false, "primary")).toBe(false);
+	expect(matchesShortcut({ ...event, ctrlKey: false }, copy, false, "primary")).toBe(false);
 });
 
 const providerHooks = vi.hoisted(() => {
@@ -96,7 +153,9 @@ vi.mock("react", async (original) => ({
 	...providerHooks,
 }));
 vi.mock("@/utils/platformUtils", () => ({ isMac: async () => false }));
+
 import { ShortcutsProvider } from "../contexts/ShortcutsContext";
+
 function provider() {
 	return providerHooks.render(() => ShortcutsProvider({ children: null })).props.value;
 }
@@ -168,4 +227,59 @@ it("does not hydrate or migrate over a manual save while the initial load is del
 	expect(saved).toHaveBeenCalledExactlyOnceWith(
 		expect.objectContaining({ version: 1, splitClip: { key: "c" } }),
 	);
+});
+
+describe("open export menu shortcut", () => {
+	const keyEvent = (init: Partial<KeyboardEvent>) =>
+		({
+			altKey: false,
+			ctrlKey: false,
+			metaKey: false,
+			shiftKey: false,
+			...init,
+		}) as KeyboardEvent;
+
+	it("matches Ctrl+E on Windows/Linux and Cmd+E on macOS only", () => {
+		expect(
+			matchesShortcut(
+				keyEvent({ key: "e", ctrlKey: true }),
+				OPEN_EXPORT_MENU_SHORTCUT,
+				false,
+			),
+		).toBe(true);
+		expect(
+			matchesShortcut(keyEvent({ key: "e", metaKey: true }), OPEN_EXPORT_MENU_SHORTCUT, true),
+		).toBe(true);
+		expect(matchesShortcut(keyEvent({ key: "e" }), OPEN_EXPORT_MENU_SHORTCUT, false)).toBe(
+			false,
+		);
+		expect(
+			matchesShortcut(
+				keyEvent({ key: "e", ctrlKey: true, shiftKey: true }),
+				OPEN_EXPORT_MENU_SHORTCUT,
+				false,
+			),
+		).toBe(false);
+	});
+
+	it("matches the physical E key on non-Latin layouts, as the export menu calls it", () => {
+		const cyrillic = keyEvent({ key: "у", code: "KeyE", ctrlKey: true });
+		expect(matchesShortcut(cyrillic, OPEN_EXPORT_MENU_SHORTCUT, false)).toBe(false);
+		expect(matchesShortcut(cyrillic, OPEN_EXPORT_MENU_SHORTCUT, false, "primary")).toBe(true);
+		expect(
+			matchesShortcut(
+				{ ...cyrillic, altKey: true },
+				OPEN_EXPORT_MENU_SHORTCUT,
+				false,
+				"primary",
+			),
+		).toBe(false);
+	});
+
+	it("is reserved so a configurable action cannot take it", () => {
+		expect(findConflict(OPEN_EXPORT_MENU_SHORTCUT, "addZoom", DEFAULT_SHORTCUTS)).toEqual({
+			type: "fixed",
+			label: "Open Export Menu",
+		});
+	});
 });

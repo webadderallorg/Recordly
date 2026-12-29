@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { getGpuSwitches, shouldForceLinuxEgl } from "./gpuSwitches";
+import {
+	getGpuBlocklistOverrideSwitches,
+	getGpuSwitches,
+	shouldForceLinuxEgl,
+} from "./gpuSwitches";
 
 describe("shouldForceLinuxEgl", () => {
 	it("does not force EGL in a Wayland session", () => {
@@ -55,11 +59,25 @@ describe("getGpuSwitches", () => {
 		expect(getGpuSwitches("darwin", {})).toEqual({
 			useAngle: "metal",
 			disableFeatures: ["MacCatapLoopbackAudioForScreenShare", "AudioServiceOutOfProcess"],
+			allowWebGlAfterGpuReset: true,
 		});
 	});
 
-	it("leaves Windows audio process isolation enabled", () => {
-		expect(getGpuSwitches("win32", {})).toEqual({ useAngle: "d3d11" });
+	it("lets Chromium select ANGLE on Windows while allowing software WebGL", () => {
+		expect(getGpuSwitches("win32", {})).toEqual({
+			enableSoftwareWebGl: true,
+			allowWebGlAfterGpuReset: true,
+		});
+	});
+
+	it("keeps WebGL available after a GPU reset on every platform", () => {
+		for (const platform of ["darwin", "win32", "linux", "freebsd"] as const) {
+			expect(getGpuSwitches(platform, {}).allowWebGlAfterGpuReset).toBe(true);
+		}
+	});
+
+	it("does not request software WebGL on macOS", () => {
+		expect(getGpuSwitches("darwin", {}).enableSoftwareWebGl).toBeUndefined();
 	});
 
 	it("returns the Linux VAAPI workaround without forcing EGL on Wayland", () => {
@@ -71,6 +89,8 @@ describe("getGpuSwitches", () => {
 		).toEqual({
 			useGl: undefined,
 			disableFeatures: ["VaapiVideoDecoder", "VaapiVideoEncoder"],
+			enableSoftwareWebGl: true,
+			allowWebGlAfterGpuReset: true,
 		});
 	});
 
@@ -78,6 +98,27 @@ describe("getGpuSwitches", () => {
 		expect(getGpuSwitches("linux", { XDG_SESSION_TYPE: "x11" })).toEqual({
 			useGl: undefined,
 			disableFeatures: ["VaapiVideoDecoder", "VaapiVideoEncoder"],
+			enableSoftwareWebGl: true,
+			allowWebGlAfterGpuReset: true,
 		});
+	});
+});
+
+describe("getGpuBlocklistOverrideSwitches", () => {
+	it("respects Chromium's GPU blocklist by default", () => {
+		expect(getGpuBlocklistOverrideSwitches({})).toEqual([]);
+		expect(getGpuBlocklistOverrideSwitches({ RECORDLY_IGNORE_GPU_BLOCKLIST: "0" })).toEqual([]);
+	});
+
+	it("forces the GPU path only when explicitly requested", () => {
+		for (const value of ["1", "true", " TRUE "]) {
+			expect(
+				getGpuBlocklistOverrideSwitches({ RECORDLY_IGNORE_GPU_BLOCKLIST: value }),
+			).toEqual(["ignore-gpu-blocklist", "enable-unsafe-webgpu", "enable-gpu-rasterization"]);
+		}
+	});
+
+	it("keeps the GPU path for headless smoke-export benchmarks", () => {
+		expect(getGpuBlocklistOverrideSwitches({ RECORDLY_SMOKE_EXPORT: "1" })).toHaveLength(3);
 	});
 });

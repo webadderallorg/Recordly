@@ -1,5 +1,7 @@
 import { Tabs as HeroTabs } from "@heroui/react";
 import { type ComponentProps } from "react";
+import { SlidingHighlightGroup } from "./sliding-highlight";
+
 type TabsProps = Omit<ComponentProps<typeof HeroTabs>, "onSelectionChange"> & {
 	value?: string;
 	defaultValue?: string;
@@ -9,18 +11,22 @@ export function Tabs({ value, defaultValue, onValueChange, ...props }: TabsProps
 	return (
 		<HeroTabs
 			{...props}
-			selectedKey={value}
-			defaultSelectedKey={defaultValue}
+			selectedKey={value ?? props.selectedKey}
+			defaultSelectedKey={defaultValue ?? props.defaultSelectedKey}
 			onSelectionChange={(key) => onValueChange?.(String(key))}
 		/>
 	);
 }
-export function TabsList(props: ComponentProps<typeof HeroTabs.List>) {
-	return (
-		<HeroTabs.ListContainer>
+export function TabsList({
+	scrollable = true,
+	...props
+}: ComponentProps<typeof HeroTabs.List> & { scrollable?: boolean }) {
+	const list = (
+		<SlidingHighlightGroup className="sliding-tabs-list" items='[role="tab"]' selection>
 			<HeroTabs.List {...props} />
-		</HeroTabs.ListContainer>
+		</SlidingHighlightGroup>
 	);
+	return scrollable ? <HeroTabs.ListContainer>{list}</HeroTabs.ListContainer> : list;
 }
 export function TabsTrigger({
 	value,
@@ -34,9 +40,8 @@ export function TabsTrigger({
 	"id"
 > & { value: string; disabled?: boolean }) {
 	return (
-		<HeroTabs.Tab {...props} id={value} isDisabled={disabled}>
+		<HeroTabs.Tab {...props} id={value} isDisabled={disabled ?? props.isDisabled}>
 			{children}
-			<HeroTabs.Indicator />
 		</HeroTabs.Tab>
 	);
 }

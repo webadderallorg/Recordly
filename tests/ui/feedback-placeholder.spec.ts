@@ -12,11 +12,7 @@ for (const theme of ["light", "dark"]) {
 			);
 		});
 		await page.goto("/?windowType=editor");
-		await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-		await page
-			.getByRole("dialog", { name: "Account menu", exact: true })
-			.getByRole("button", { name: "Feedback", exact: true })
-			.click();
+		await page.getByRole("button", { name: "Feedback", exact: true }).click();
 		const field = page
 			.getByRole("dialog", { name: "Send feedback", exact: true })
 			.getByRole("textbox", { name: "Description" });
@@ -62,11 +58,7 @@ for (const theme of ["light", "dark"]) {
 			.getByRole("dialog", { name: "Send feedback", exact: true })
 			.getByRole("button", { name: "Close", exact: true })
 			.click();
-		await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-		await page
-			.getByRole("dialog", { name: "Account menu", exact: true })
-			.getByRole("button", { name: "Feedback", exact: true })
-			.click();
+		await page.getByRole("button", { name: "Feedback", exact: true }).click();
 		await expect(field).toHaveValue("");
 		expect(await field.evaluate((element) => element.matches(":placeholder-shown"))).toBe(true);
 	});

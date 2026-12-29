@@ -1,5 +1,6 @@
 import { translate } from "@/i18n/runtime";
-import { acquireBrowserScreenCapture } from "./browserScreenCapture";
+import { agentRegion, cropDisplayTrack } from "./agentRegion";
+import { acquireBrowserScreenCapture, LINUX_PORTAL_SOURCE_ID } from "./browserScreenCapture";
 import {
 	CHROME_MEDIA_SOURCE,
 	MIC_GAIN_BOOST,
@@ -10,7 +11,10 @@ import {
 	TARGET_WIDTH,
 } from "./recorderCaptureOptions";
 import type { RecorderContext } from "./recorderContext";
-import { createProcessedMicrophoneConstraints } from "./recordingMicrophoneFallback";
+import {
+	createProcessedMicrophoneConstraints,
+	microphoneStartupMessage,
+} from "./recordingMicrophoneFallback";
 
 type DesktopCaptureMediaDevices = {
 	getUserMedia: (constraints: unknown) => Promise<MediaStream>;
@@ -21,6 +25,7 @@ export async function acquireRecorderBrowserStream(
 	context: Pick<
 		RecorderContext,
 		| "hideEditorOverlayCursorByDefault"
+		| "captureSourceKind"
 		| "microphoneEnabled"
 		| "systemAudioEnabled"
 		| "resolveBrowserCaptureSource"
@@ -35,15 +40,14 @@ export async function acquireRecorderBrowserStream(
 	{
 		selectedSource,
 		nativeWindowsCaptureStartFailed,
-		onPortalCapture,
 	}: {
 		selectedSource: ProcessedDesktopSource;
 		nativeWindowsCaptureStartFailed: boolean;
-		onPortalCapture: (usingPortal: boolean) => void;
 	},
 ) {
 	const {
 		hideEditorOverlayCursorByDefault,
+		captureSourceKind,
 		microphoneEnabled,
 		systemAudioEnabled,
 		resolveBrowserCaptureSource,
@@ -56,13 +60,26 @@ export async function acquireRecorderBrowserStream(
 		mixingContext,
 	} = context;
 
-	const browserCursorPolicy = resolveBrowserCaptureCursorPolicy({
-		nativeWindowsCaptureStartFailed,
-	});
+	const region = agentRegion(selectedSource.id);
+	const browserCursorPolicy = region
+		? {
+				streamCursor: "always",
+				hideEditorOverlayCursorByDefault: true,
+				hideOsCursorBeforeRecording: false,
+			}
+		: resolveBrowserCaptureCursorPolicy({
+				nativeWindowsCaptureStartFailed,
+			});
 	hideEditorOverlayCursorByDefault.current = browserCursorPolicy.hideEditorOverlayCursorByDefault;
 
 	const wantsAudioCapture = microphoneEnabled || systemAudioEnabled;
 	const browserCaptureSource = await resolveBrowserCaptureSource(selectedSource);
+	if (
+		region &&
+		(browserCaptureSource.id !== selectedSource.id ||
+			browserCaptureSource.display_id !== selectedSource.display_id)
+	)
+		throw Error("Display changed before capture.");
 
 	if (
 		browserCaptureSource?.id?.startsWith("screen:fallback:") ||
@@ -85,8 +102,7 @@ export async function acquireRecorderBrowserStream(
 	let videoTrack: MediaStreamTrack | undefined;
 	let systemAudioIncluded = false;
 	const mediaDevices = navigator.mediaDevices as DesktopCaptureMediaDevices;
-	const useLinuxPortal = selectedSource.id === "screen:linux-portal";
-	onPortalCapture(useLinuxPortal);
+	const useLinuxPortal = selectedSource.id === LINUX_PORTAL_SOURCE_ID;
 	const browserScreenVideoConstraints = {
 		mandatory: {
 			chromeMediaSource: CHROME_MEDIA_SOURCE,
@@ -163,12 +179,7 @@ export async function acquireRecorderBrowserStream(
 				);
 			} catch (audioError) {
 				console.warn("Failed to get microphone access:", audioError);
-				alert(
-					translate(
-						"notifications.microphoneDenied",
-						"Microphone permission denied. Recording will continue without microphone audio.",
-					),
-				);
+				alert(microphoneStartupMessage(audioError));
 				setMicrophoneEnabled(false);
 			}
 		}
@@ -230,6 +241,13 @@ export async function acquireRecorderBrowserStream(
 		throw new Error("Media stream is not available.");
 	}
 
+	if (useLinuxPortal) {
+		// The portal's displaySurface is only a preference; the user can pick any surface.
+		const surface = videoTrack.getSettings?.().displaySurface;
+		if (surface === "window") captureSourceKind.current = "window";
+		else if (surface === "monitor") captureSourceKind.current = "screen";
+	}
+
 	try {
 		await videoTrack.applyConstraints({
 			frameRate: { ideal: TARGET_FRAME_RATE, max: TARGET_FRAME_RATE },
@@ -243,5 +261,11 @@ export async function acquireRecorderBrowserStream(
 		);
 	}
 
+	if (region) {
+		const cropped = await cropDisplayTrack(videoTrack, region, useLinuxPortal);
+		screenStream.current ??= stream.current;
+		stream.current = new MediaStream([cropped, ...stream.current.getAudioTracks()]);
+		videoTrack = cropped;
+	}
 	return { videoTrack, systemAudioIncluded };
 }

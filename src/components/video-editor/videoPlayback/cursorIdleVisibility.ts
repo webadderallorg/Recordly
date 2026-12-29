@@ -1,4 +1,4 @@
-import type { CursorTelemetryPoint } from "../types";
+import type { CursorStyle, CursorTelemetryPoint } from "../types";
 import { getCursorPressIntervals, isCursorPress } from "./cursorPress";
 
 export type CursorIdleHideSettings = {
@@ -63,6 +63,7 @@ export function getCursorIdleIntervals(
 	const intervals: IdleInterval[] = [];
 	let anchor = samples[0];
 	let startMs = anchor.timeMs;
+	let cursorType = anchor.cursorType;
 	const held = new Set<number>();
 	// Paired legacy clicks may omit button IDs. Unpaired legacy clicks are
 	// pulses, while explicit button downs stay held until their release.
@@ -91,14 +92,25 @@ export function getCursorIdleIntervals(
 			if (sample.mouseButton) held.delete(sample.mouseButton);
 			else held.clear();
 		}
-		const interaction = Boolean(sample.interactionType && sample.interactionType !== "move");
+		const interaction =
+			sample.cursorVisible !== undefined ||
+			Boolean(sample.interactionType && sample.interactionType !== "move");
+		const stateChanged = Boolean(
+			sample.cursorType && cursorType && sample.cursorType !== cursorType,
+		);
+		if (sample.cursorType) cursorType = sample.cursorType;
 		// Compare with the last activity position, not the preceding sample:
 		// gradual movement must accumulate rather than being mistaken for jitter.
 		const moved =
 			Math.hypot((sample.cx - anchor.cx) * 1920, (sample.cy - anchor.cy) * 1080) >
 			settings.movementTolerancePx;
-		if (moved || interaction || held.size > 0) {
-			if (!wasHeld) close(interaction ? sample.timeMs : samples[Math.max(0, i - 1)].timeMs);
+		if (moved || interaction || stateChanged || held.size > 0) {
+			if (!wasHeld)
+				close(
+					interaction || stateChanged
+						? sample.timeMs
+						: samples[Math.max(0, i - 1)].timeMs,
+				);
 			anchor = sample;
 			startMs = sample.timeMs;
 		}
@@ -146,4 +158,22 @@ export function getCursorIdleOpacity(
 	// pause. A second pause may begin during recovery; keep that join continuous.
 	const previous = intervals[lo - 2];
 	return intervalOpacity(idle) * (previous ? intervalOpacity(previous) : 1);
+}
+
+export function getCursorIdleBlurPx(opacity: number, cursorHeight: number): number {
+	// Match the captions' blur relative to the size of the artwork.
+	return opacity > 0 ? (1 - opacity) * cursorHeight * 0.18 : 0;
+}
+
+export function getCursorIdleAppearance(
+	style: CursorStyle,
+	opacity: number,
+	cursorHeight: number,
+	reduceMotion: boolean,
+) {
+	if (style === "dot") {
+		// Touch has a centered hotspot, so scaling keeps the contact point fixed.
+		return { scale: reduceMotion ? 1 : opacity, blurPx: 0 };
+	}
+	return { scale: 1, blurPx: getCursorIdleBlurPx(opacity, cursorHeight) };
 }

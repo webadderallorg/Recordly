@@ -1,10 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 test.beforeEach(async ({ page }) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.getEditorMode = async () => true;
+		window.electronAPI.getMediaPermissionStatus = async () => ({
+			success: true,
+			microphone: "granted",
+			camera: "granted",
+		});
 		window.electronAPI.getRecordingPreferences = async () => ({
 			success: true,
 			microphoneEnabled: false,
@@ -26,7 +32,7 @@ test.beforeEach(async ({ page }) => {
 			document.documentElement.dataset.webcamPassthrough = String(ignore);
 		};
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	await expect(page.locator("[data-floating-webcam-preview]")).toBeVisible();
 });
 

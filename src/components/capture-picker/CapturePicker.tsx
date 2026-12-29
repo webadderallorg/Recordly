@@ -1,7 +1,7 @@
-import { useScopedT, useI18n } from "@/contexts/I18nContext";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import {
 	AREA_HANDLES,
 	type AreaHandle,
@@ -324,6 +324,11 @@ export function CapturePicker() {
 						{Math.round(target.rect.height).toLocaleString(locale)}
 					</div>
 				</div>
+			)}
+			{allowArea && target && target.kind !== "area" && (
+				<p className="pointer-events-none absolute bottom-12 left-1/2 -translate-x-1/2 rounded-lg bg-black/80 px-3 py-2 text-sm text-white">
+					{t("dragArea", "Drag to select an area")}
+				</p>
 			)}
 			{target?.kind === "area" && (
 				<div

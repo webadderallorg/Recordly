@@ -12,30 +12,52 @@ import {
 } from "react";
 import { useRecordlyAuth } from "@/components/auth/useRecordlyAuth";
 import {
+	getFreshCloudBillingRead,
 	invalidateCloudBillingReads,
 	readCloudBilling,
 } from "@/components/video-editor/cloud/cloudBillingReads";
-import { CLOUD_SHARE_ENDPOINT } from "@/components/video-editor/cloud/endpoint";
+import {
+	CLOUD_SHARE_ENDPOINT,
+	PUBLIC_BILLING_ENDPOINT,
+} from "@/components/video-editor/cloud/endpoint";
 import { subscribeShareCapacityChanges } from "@/components/video-editor/cloud/shareCapacity";
 import { translate } from "@/contexts/I18nContext";
+import { hasElectronAppSettings, loadAppSetting, saveAppSetting } from "@/lib/appSettings";
 import { recoverBillingSession } from "@/lib/auth/recoverBillingSession";
 import {
 	type CloudBillingInterval,
+	type DesktopVariant,
 	parseCloudBillingCatalog,
 	parseCloudBillingStatus,
+	verifiedDesktopPrice,
 } from "@/types/cloudBilling";
-import { hasVerifiedCheckoutPrice } from "./pricingOffer";
+import { type DesktopPurchase, type DeviceRequest, isOrder } from "@/types/desktopDevices";
+import { DeviceDialog } from "./DeviceDialog";
+import { canBuyDesktop, desktopQuote, hasVerifiedCheckoutPrice } from "./pricingOffer";
 import { type CachedCloudUsage, readUsageCache, writeUsageCache } from "./usageCache";
+import { useDesktopLicense } from "./useDesktopLicense";
 
 type Status = ReturnType<typeof parseCloudBillingStatus>;
 type Catalog = ReturnType<typeof parseCloudBillingCatalog>;
 type AccountOwner = { userId: string | undefined };
+const usePublicPreviewCatalog =
+	import.meta.env.DEV && !import.meta.env.VITE_CLOUD_SHARE_ENDPOINT?.trim();
 
 type LegacyUsage = { recordings: number; storageBytes: number };
 
+/** What the user was doing when Cloud was offered; the modal leads with it. */
+export type UpgradeReason = "share" | "commercial" | "redact" | "general";
+const UPGRADE_REASONS = new Set<UpgradeReason>(["share", "commercial", "redact", "general"]);
+
 interface BillingContextValue {
+	manageDevices?: () => void;
+	recordPricingView: (variant: DesktopVariant) => void;
+	desktopLicense?: ReturnType<typeof useDesktopLicense>;
+	officialRelease: boolean;
+	isMac: boolean;
 	status: Status | null;
 	catalog: Catalog | null;
+	previewCatalog: Catalog | null;
 	catalogLoading: boolean;
 	fallbackUsage: LegacyUsage | null;
 	usagePreview: CachedCloudUsage | null;
@@ -44,15 +66,25 @@ interface BillingContextValue {
 	needsSignIn: boolean;
 	user: User | null;
 	refresh: () => Promise<void>;
-	openPricing: () => void;
+	refreshAfterSignIn: () => void;
+	openPricing: (reason?: UpgradeReason) => void;
 	pricingOpen: boolean;
+	pricingReason: UpgradeReason;
 	setPricingOpen: (open: boolean) => void;
-	busy: "checkout" | "portal" | null;
-	startBilling: (action: "checkout" | "portal", interval?: CloudBillingInterval) => Promise<void>;
+	/** Plan length picked in the upgrade modal; checkout still re-verifies it. */
+	billingInterval: CloudBillingInterval;
+	setBillingInterval: (interval: CloudBillingInterval) => void;
+	busy: "checkout" | "portal" | "desktop" | null;
+	startBilling: (
+		action: "checkout" | "portal" | "desktop",
+		interval?: CloudBillingInterval,
+		devices?: number,
+	) => Promise<void>;
 	awaitingCheckout: boolean;
+	pendingCheckoutInterval: CloudBillingInterval | null;
 }
 
-const BillingContext = createContext<BillingContextValue | null>(null);
+export const BillingContext = createContext<BillingContextValue | null>(null);
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 async function readLegacyUsage(token: string): Promise<LegacyUsage> {
@@ -101,9 +133,22 @@ async function readLegacyUsage(token: string): Promise<LegacyUsage> {
 /** The server owns entitlement; checkout return and local storage never grant Cloud. */
 export function BillingProvider({ children }: { children: ReactNode }) {
 	const auth = useRecordlyAuth();
+	return <BillingSessionProvider auth={auth}>{children}</BillingSessionProvider>;
+}
+
+export function BillingSessionProvider({
+	auth,
+	children,
+}: {
+	auth: Pick<ReturnType<typeof useRecordlyAuth>, "user" | "accessToken" | "loading">;
+	children: ReactNode;
+}) {
 	const [status, setStatus] = useState<Status | null>(null);
+	const [officialRelease, setOfficialRelease] = useState(false);
+	const [isMac, setIsMac] = useState(false);
 	const [statusOwner, setStatusOwner] = useState<AccountOwner | null>(null);
 	const [catalog, setCatalog] = useState<Catalog | null>(null);
+	const [previewCatalog, setPreviewCatalog] = useState<Catalog | null>(null);
 	const [catalogLoading, setCatalogLoading] = useState(false);
 	const [fallbackUsage, setFallbackUsage] = useState<LegacyUsage | null>(null);
 	const [loading, setLoading] = useState(true);
@@ -111,24 +156,53 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 	const [needsSignIn, setNeedsSignIn] = useState(false);
 	const [catalogError, setCatalogError] = useState<string | null>(null);
 	const [pricingOpen, setPricingOpen] = useState(false);
-	const [busy, setBusy] = useState<{ owner: AccountOwner; action: "checkout" | "portal" } | null>(
-		null,
-	);
-	const [awaitingCheckout, setAwaitingCheckout] = useState(false);
+	const [pricingReason, setPricingReason] = useState<UpgradeReason>("general");
+	const [billingInterval, setBillingInterval] = useState<CloudBillingInterval>("yearly");
+	const [busy, setBusy] = useState<{
+		owner: AccountOwner;
+		action: "checkout" | "portal" | "desktop";
+	} | null>(null);
+	const [checkoutInterval, setCheckoutInterval] = useState<CloudBillingInterval | null>(null);
+	const [deviceDialog, setDeviceDialog] = useState<{
+		owner: AccountOwner;
+		purchase?: DesktopPurchase;
+	} | null>(null);
+	const [desktopCheckout, setDesktopCheckout] = useState<{
+		owner: AccountOwner;
+		until: number;
+		order?: string;
+	} | null>(null);
 	const [pollUntil, setPollUntil] = useState(0);
+	useEffect(() => {
+		let cancelled = false;
+		void window.electronAPI
+			?.isOfficialRelease?.()
+			.then((official) => {
+				if (!cancelled) setOfficialRelease(official);
+			})
+			.catch((error) => console.error("Could not read the packaged release profile:", error));
+		void window.electronAPI
+			?.getPlatform?.()
+			.then((platform) => {
+				if (!cancelled) setIsMac(platform === "darwin");
+			})
+			.catch((error) =>
+				console.warn("Unable to determine platform for pricing benefits:", error),
+			);
+		return () => {
+			cancelled = true;
+		};
+	}, []);
 	const request = useRef(0);
 	const usageRequest = useRef<{
 		key: string;
 		owner: AccountOwner;
 		promise: Promise<void>;
 	} | null>(null);
-	const catalogRequest = useRef<{
-		key: string;
-		owner: AccountOwner;
-		promise: Promise<void>;
-	} | null>(null);
+	const catalogRequest = useRef<symbol | null>(null);
 	const mounted = useRef(true);
 	const userId = auth.user?.id;
+	const desktopLicense = useDesktopLicense(userId, auth.accessToken);
 	// Token rotation refreshes requests, but does not change who owns a verified
 	// plan or an open checkout. A new account lifetime also guards A → B → A.
 	const accountKey = useMemo<AccountOwner>(() => ({ userId }), [userId]);
@@ -168,9 +242,55 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 		};
 	}, []);
 
+	const refreshPublicCatalog = useCallback((fresh: boolean) => {
+		if (
+			!mounted.current ||
+			catalogRequest.current ||
+			!CLOUD_SHARE_ENDPOINT ||
+			typeof window.electronAPI.cloudBilling !== "function"
+		)
+			return;
+		const pending = Symbol();
+		catalogRequest.current = pending;
+		const isCurrent = () => catalogRequest.current === pending;
+		setCatalogLoading(true);
+		void (async () => {
+			try {
+				const result = parseCloudBillingCatalog(
+					await readCloudBilling(CLOUD_SHARE_ENDPOINT, "catalog", undefined, fresh),
+				);
+				if (!isCurrent()) return;
+				setCatalog(result);
+				setPreviewCatalog(null);
+				setCatalogError(null);
+			} catch (failure) {
+				if (!isCurrent()) return;
+				setCatalog(null);
+				setCatalogError(errorMessage(failure));
+				if (usePublicPreviewCatalog) {
+					// Development can display the public offer but not use it to authorize checkout.
+					try {
+						const preview = parseCloudBillingCatalog(
+							await readCloudBilling(PUBLIC_BILLING_ENDPOINT, "catalog"),
+						);
+						if (isCurrent()) setPreviewCatalog(preview);
+					} catch {
+						if (isCurrent()) setPreviewCatalog(null);
+					}
+				}
+			} finally {
+				if (isCurrent()) {
+					catalogRequest.current = null;
+					setCatalogLoading(false);
+				}
+			}
+		})();
+	}, []);
+
 	const refresh = useCallback(
-		(fresh = false): Promise<void> => {
-			if (auth.loading) return Promise.resolve();
+		(fresh = false, includeCatalog = true): Promise<void> => {
+			if (includeCatalog) refreshPublicCatalog(fresh);
+			if (!mounted.current || auth.loading) return Promise.resolve();
 			const key = authKey;
 			if (currentAuthKey.current !== key || currentAccountKey.current !== accountKey)
 				return Promise.resolve();
@@ -204,55 +324,14 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 					recordingLimit: 5,
 					storageLimitBytes: null,
 				});
-			setLoading(true);
 			const billingAvailable =
 				CLOUD_SHARE_ENDPOINT && typeof window.electronAPI.cloudBilling === "function";
-			// Pricing is independent of usage: a slow public catalog must not keep a
-			// completed account read behind a loading indicator.
-			if (
-				billingAvailable &&
-				(catalogRequest.current?.key !== key || catalogRequest.current.owner !== accountKey)
-			) {
-				const pending = { key, owner: accountKey, promise: Promise.resolve() };
-				catalogRequest.current = pending;
-				setCatalogLoading(true);
-				pending.promise = (async () => {
-					try {
-						const result = parseCloudBillingCatalog(
-							await readCloudBilling(
-								CLOUD_SHARE_ENDPOINT,
-								"catalog",
-								undefined,
-								fresh,
-							),
-						);
-						if (
-							!mounted.current ||
-							currentAuthKey.current !== key ||
-							currentAccountKey.current !== accountKey ||
-							catalogRequest.current !== pending
-						)
-							return;
-						setCatalog(result);
-						setCatalogError(null);
-					} catch (failure) {
-						if (
-							!mounted.current ||
-							currentAuthKey.current !== key ||
-							currentAccountKey.current !== accountKey ||
-							catalogRequest.current !== pending
-						)
-							return;
-						setCatalog(null);
-						setCatalogError(errorMessage(failure));
-					} finally {
-						if (catalogRequest.current === pending) {
-							catalogRequest.current = null;
-							if (mounted.current) setCatalogLoading(false);
-						}
-					}
-				})();
-			}
+			const token = auth.accessToken;
+			const cachedStatus =
+				!fresh && billingAvailable && userId && token
+					? getFreshCloudBillingRead(CLOUD_SHARE_ENDPOINT, "status", token)
+					: undefined;
+			if (!cachedStatus) setLoading(true);
 			const pending = { key, owner: accountKey, promise: Promise.resolve() };
 			usageRequest.current = pending;
 			pending.promise = (async () => {
@@ -282,13 +361,9 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 						return;
 					}
 					let result =
-						userId && auth.accessToken
-							? await readCloudBilling(
-									CLOUD_SHARE_ENDPOINT,
-									"status",
-									auth.accessToken,
-									fresh,
-								)
+						userId && token
+							? await (cachedStatus ??
+									readCloudBilling(CLOUD_SHARE_ENDPOINT, "status", token, fresh))
 							: null;
 					if (!current()) return;
 					if (
@@ -337,7 +412,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 					setFallbackUsage(null);
 					setError(null);
 					if (next?.billing.plan === "pro") {
-						setAwaitingCheckout(false);
+						setCheckoutInterval(null);
 						setPollUntil(0);
 					}
 				} catch (failure) {
@@ -372,26 +447,32 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 			})();
 			return pending.promise;
 		},
-		[auth.loading, userId, auth.accessToken, authKey, accountKey],
+		[auth.loading, userId, auth.accessToken, authKey, accountKey, refreshPublicCatalog],
 	);
 
 	useEffect(() => {
 		if (previousUserId.current === auth.user?.id) return;
 		previousUserId.current = auth.user?.id;
 		sessionRecoveryAttempted.current = false;
-		invalidateCloudBillingReads();
+		invalidateCloudBillingReads("status");
 		setStatus(null);
 		setStatusOwner(null);
 		setFallbackUsage(null);
 		setError(null);
 		setNeedsSignIn(false);
-		setAwaitingCheckout(false);
+		setCheckoutInterval(null);
 		setPollUntil(0);
 		if (typeof window.electronAPI.cloudBillingCancel === "function")
 			void window.electronAPI.cloudBillingCancel().catch(() => undefined);
 	}, [auth.user?.id]);
 	useEffect(() => {
 		void refresh();
+	}, [refresh]);
+
+	const refreshAfterSignIn = useCallback(() => {
+		// Reauthentication can keep the same token. Do not reuse a pending
+		// status read from before it completed or reload the public price.
+		void (usageRequest.current?.promise ?? Promise.resolve()).then(() => refresh(true, false));
 	}, [refresh]);
 
 	useEffect(() => {
@@ -441,9 +522,110 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 		};
 	}, [pollUntil, refresh]);
 
+	// Checkout opening grants nothing. Allow a delayed webhook to catch up after the browser returns.
+	const syncDesktop = desktopLicense.run;
+	// Persist only an opaque order reference. A restored window must still verify
+	// payment against the authenticated account before showing the dialog.
+	const pendingKey = userId
+		? "recordly:desktop-checkout:" + CLOUD_SHARE_ENDPOINT + ":" + userId
+		: null;
+	useEffect(() => {
+		if (!pendingKey) return;
+		try {
+			const record = hasElectronAppSettings()
+				? loadAppSetting<{ order: string; until: number }>(pendingKey)
+				: JSON.parse(localStorage.getItem(pendingKey) ?? "null");
+			if (
+				isOrder(record?.order) &&
+				Number.isSafeInteger(record.until) &&
+				record.until <= Date.now() + 120_000 &&
+				record.until + 86400000 > Date.now()
+			) {
+				setDesktopCheckout({ owner: accountKey, order: record.order, until: record.until });
+			}
+		} catch {
+			/* Storage may be unavailable. Manage devices remains available. */
+		}
+	}, [accountKey, pendingKey]);
+	const deviceRequest = useCallback(
+		async (input: DeviceRequest) => {
+			if (!auth.accessToken || !userId) throw Error();
+			const result = await window.electronAPI.cloudBilling({
+				...input,
+				endpoint: CLOUD_SHARE_ENDPOINT,
+				account: userId,
+				token: auth.accessToken,
+			});
+			if (!result.success || currentAccountKey.current !== accountKey) throw Error();
+			return result;
+		},
+		[auth.accessToken, userId, accountKey],
+	);
+	useEffect(() => {
+		if (!desktopCheckout) return;
+		if (desktopCheckout.owner !== accountKey) return;
+		let cancelled = false;
+		let timer: number;
+		const end = desktopCheckout.until;
+		const poll = async () => {
+			if (desktopCheckout.order) {
+				const { order } = desktopCheckout;
+				const response = await deviceRequest({ action: "purchase", order }).catch(
+					() => null,
+				);
+				if (cancelled) return;
+				if (response?.purchase) {
+					try {
+						if (pendingKey && hasElectronAppSettings()) {
+							// A different window may already have started another checkout.
+							window.electronAPI.setAppSetting(pendingKey, null, {
+								found: true,
+								value: { order, until: end },
+							});
+						} else if (
+							pendingKey &&
+							JSON.parse(localStorage.getItem(pendingKey) ?? "null")?.order === order
+						) {
+							localStorage.removeItem(pendingKey);
+						}
+					} catch {
+						/* Nothing in storage authorizes a purchase. */
+					}
+					// Poll only the license after confirmation, even if the webhook
+					// arrived after the initial checkout deadline.
+					setDesktopCheckout({ owner: accountKey, until: Date.now() + 120_000 });
+					if (response.purchase.remaining > 0) {
+						setPricingOpen(false);
+						setDeviceDialog({ owner: accountKey, purchase: response.purchase });
+					}
+					return;
+				}
+				if (Date.now() >= end + 3600000) {
+					setDesktopCheckout(null);
+					return;
+				}
+				timer = window.setTimeout(poll, Date.now() < end ? 5000 : 60000);
+				return;
+			}
+			const result = await syncDesktop("sync", undefined, false);
+			if (cancelled) return;
+			if ((result?.state === "active" && !result.error) || Date.now() >= end) {
+				setDesktopCheckout(null);
+				return;
+			}
+			timer = window.setTimeout(poll, 5000);
+		};
+		if (desktopCheckout.order) timer = window.setTimeout(poll, 5000);
+		else void poll();
+		return () => {
+			cancelled = true;
+			window.clearTimeout(timer);
+		};
+	}, [desktopCheckout, accountKey, syncDesktop, deviceRequest, pendingKey]);
 	const startBilling = async (
-		action: "checkout" | "portal",
+		action: "checkout" | "portal" | "desktop",
 		interval: CloudBillingInterval = "monthly",
+		devices?: number,
 	) => {
 		if (busyRef.current?.owner === accountKey) return;
 		if (!auth.user || !auth.accessToken) {
@@ -452,8 +634,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 		}
 		if (
 			action === "checkout" &&
-			(interval !== "monthly" ||
-				verifiedStatus?.billing.plan === "pro" ||
+			(verifiedStatus?.billing.plan === "pro" ||
 				!verifiedStatus?.billing.checkoutAvailable ||
 				!verifiedStatus.billing.checkoutIntervals.includes(interval) ||
 				!hasVerifiedCheckoutPrice(catalog, verifiedStatus?.billing, interval))
@@ -466,6 +647,24 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 			);
 			return;
 		}
+		const desktopCents = verifiedDesktopPrice(verifiedStatus?.billing);
+		if (
+			action === "desktop" &&
+			(!officialRelease ||
+				!desktopCents ||
+				!canBuyDesktop(
+					verifiedStatus?.billing,
+					desktopLicense.result,
+					verifiedStatus?.billing.desktopVariant
+						? desktopCents
+						: catalog?.licensePreviewUsdCents,
+				) ||
+				!devices ||
+				!Number.isInteger(devices) ||
+				devices < 1 ||
+				devices > 10)
+		)
+			return;
 		if (action === "portal" && !verifiedStatus?.billing.portalAvailable) {
 			setError(
 				translate(
@@ -485,9 +684,27 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 				endpoint: CLOUD_SHARE_ENDPOINT,
 				token: auth.accessToken,
 				action,
-				...(action === "checkout" ? { interval } : {}),
+				...(action === "desktop" && devices && desktopCents
+					? {
+							account: userId,
+							devices,
+							total: desktopQuote(desktopCents, devices).totalCents,
+							experiment: verifiedStatus?.billing.desktopExperiment,
+						}
+					: action === "checkout"
+						? { interval }
+						: {}),
 			});
 			if (!mounted.current || currentAccountKey.current !== key) return;
+			// A checkout in another window may have changed the plan. Refresh
+			// eligibility without issuing a second billing mutation.
+			if (!result.success && result.httpStatus === 409) {
+				const pending = usageRequest.current;
+				if (pending?.owner === key) await pending.promise;
+				if (!mounted.current || currentAccountKey.current !== key) return;
+				await refresh(true);
+				if (!mounted.current || currentAccountKey.current !== key) return;
+			}
 			if (!result.success)
 				throw new Error(
 					result.error ||
@@ -496,8 +713,22 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 							"Could not open secure billing. Try again.",
 						),
 				);
+			if (action === "desktop") {
+				setDeviceDialog(null);
+				const pending = { order: result.order, until: Date.now() + 120_000 };
+				setDesktopCheckout({ owner: accountKey, ...pending });
+				try {
+					if (pendingKey && pending.order) {
+						if (hasElectronAppSettings()) saveAppSetting(pendingKey, pending);
+						else localStorage.setItem(pendingKey, JSON.stringify(pending));
+					}
+				} catch {
+					/* Continue polling in memory. */
+				}
+				setPricingOpen(false);
+			}
 			if (action === "checkout") {
-				setAwaitingCheckout(true);
+				setCheckoutInterval(interval);
 				setPollUntil(Date.now() + 120_000);
 			}
 			await refresh(true);
@@ -512,11 +743,49 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 		}
 	};
 
+	const experiment = verifiedStatus?.billing.desktopExperiment;
+	const recordPricingView = useCallback(
+		(variant: DesktopVariant) => {
+			if (
+				!auth.accessToken ||
+				!CLOUD_SHARE_ENDPOINT ||
+				currentAccountKey.current !== accountKey
+			)
+				return;
+			// Exposure failures must never block checkout. The service deduplicates across devices.
+			void window.electronAPI
+				.cloudBilling({
+					endpoint: CLOUD_SHARE_ENDPOINT,
+					token: auth.accessToken,
+					action: "pricing-view",
+					experiment,
+					variant,
+					surface: officialRelease ? "checkout" : "preview",
+				})
+				.then(
+					(result) => {
+						if (!result.success) console.warn("Could not record pricing view.");
+					},
+					() => console.warn("Could not record pricing view."),
+				);
+		},
+		[auth.accessToken, accountKey, officialRelease, experiment],
+	);
+	const pendingCheckoutInterval = statusOwner === accountKey ? checkoutInterval : null;
 	return (
 		<BillingContext.Provider
 			value={{
+				desktopLicense,
+				manageDevices: () => {
+					setDeviceDialog({ owner: accountKey });
+					void refresh();
+				},
+				officialRelease,
+				isMac,
+				recordPricingView,
 				status: verifiedStatus,
 				catalog,
+				previewCatalog,
 				catalogLoading,
 				fallbackUsage: verifiedFallbackUsage,
 				usagePreview,
@@ -525,18 +794,39 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 				needsSignIn: statusOwner === accountKey && needsSignIn,
 				user: auth.user,
 				refresh: () => refresh(true),
-				openPricing: () => {
+				refreshAfterSignIn,
+				openPricing: (reason) => {
+					// Press handlers may pass an event; anything unrecognised is a general upgrade.
+					setPricingReason(
+						typeof reason === "string" && UPGRADE_REASONS.has(reason)
+							? reason
+							: "general",
+					);
 					setPricingOpen(true);
-					void refresh(true);
+					void refresh();
 				},
 				pricingOpen,
+				pricingReason,
 				setPricingOpen,
+				billingInterval,
+				setBillingInterval,
 				busy: busy?.owner === accountKey ? busy.action : null,
 				startBilling,
-				awaitingCheckout: statusOwner === accountKey ? awaitingCheckout : false,
+				awaitingCheckout: pendingCheckoutInterval !== null,
+				pendingCheckoutInterval,
 			}}
 		>
 			{children}
+			{deviceDialog?.owner === accountKey && auth.accessToken && (
+				<DeviceDialog
+					key={deviceDialog.purchase?.id ?? "manage"}
+					purchase={deviceDialog.purchase}
+					request={deviceRequest}
+					close={() =>
+						setDeviceDialog((current) => (current === deviceDialog ? null : current))
+					}
+				/>
+			)}
 		</BillingContext.Provider>
 	);
 }

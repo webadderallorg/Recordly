@@ -1,288 +1,452 @@
-.split-upgrade-backdrop {
-	background: #08080d99;
-	backdrop-filter: blur(10px);
+.split-upgrade-icon {
+	margin-block-end: -10px;
+	rotate: -6deg;
+	mask-image: linear-gradient(to bottom, #000 12%, #0009 45%, #0002 67%, transparent 84%);
+	user-select: none;
+	pointer-events: none;
 }
 
-.split-upgrade-modal {
-	width: min(600px, calc(100vw - 48px));
-	max-width: none;
-	max-height: calc(100dvh - 48px);
-	padding: 0;
-	border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
-	border-radius: 24px;
-	background: var(--surface);
-	color: var(--foreground);
-	box-shadow:
-		0 32px 100px #0004,
-		0 1px 0 #ffffff18 inset;
-	overflow: hidden;
-	font-family: var(--app-font-sans, "DM Sans", sans-serif);
+.split-upgrade-modal :is(.split-upgrade-copy, .pricing-error, .pricing-feedback, .plan-features) {
+	font-family: Inter, var(--app-font-sans);
 }
 
-.split-upgrade-close {
-	position: absolute;
-	inset: 16px 16px auto auto;
-	z-index: 3;
-	width: 30px;
-	height: 30px;
-	min-width: 30px;
-	border: 0;
-	border-radius: 50%;
-	corner-shape: round;
-	background: var(--surface);
-	color: var(--foreground);
-	box-shadow: 0 2px 12px #0002;
-}
-
-.split-upgrade-close:hover {
-	background: color-mix(in srgb, var(--foreground) 12%, var(--surface));
-	color: var(--foreground);
-}
-
-.split-upgrade-body {
+.split-upgrade-modal .pricing-price-offer {
 	display: flex;
 	flex-direction: column;
-	gap: 0;
-	margin: 0;
-	padding: 0;
-	min-height: 0;
-	color: var(--foreground);
-	overflow-y: auto;
-}
-
-.split-upgrade-copy {
-	display: flex;
-	flex-direction: column;
-	gap: 24px;
+	align-items: flex-start;
+	flex: 1 1 7rem;
 	min-width: 0;
+	gap: 2px;
+	overflow-wrap: anywhere;
+}
+
+.split-upgrade-modal .pricing-price {
+	font: inherit;
+	letter-spacing: inherit;
+	font-variant-numeric: tabular-nums;
+}
+
+.pricing-saving.split-upgrade-saving {
+	position: static;
+	transform: none;
+	max-width: 100%;
+	padding: 1px 7px;
+	line-height: 1.3;
+}
+
+.split-upgrade-modal :is(.pricing-error, .pricing-feedback) {
+	margin: 0;
+}
+
+.split-upgrade-modal .pricing-feedback {
+	background: var(--surface-secondary);
+}
+
+.split-upgrade-modal .pricing-error button {
+	font-family: var(--app-font-sans);
+}
+
+.split-upgrade-modal.plan-comparison {
+	width: min(760px, calc(100vw - 2rem));
+	border-radius: 28px;
 	padding: 24px;
+	max-width: none;
 }
 
-.split-upgrade-details {
+.plan-options {
+	--number-flow-mask-height: 0.1em;
+	color: var(--foreground);
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-	gap: 24px;
-	align-items: center;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 16px;
 }
-
-.split-upgrade-header .recordly-signin-hero {
+.plan-option {
+	display: flex;
+	flex-direction: column;
+	background: color-mix(in srgb, var(--foreground) 5%, var(--surface));
+	border-radius: 20px;
+	padding: 0 2px 2px;
+	min-width: 0;
+}
+.plan-band {
+	text-align: center;
+	font: 600 12px / 16px var(--app-font-sans);
+	color: color-mix(in srgb, var(--foreground) 72%, var(--surface));
+	padding: 10px 12px;
 	text-wrap: balance;
 }
-
-.split-upgrade-benefits h3 {
-	margin-bottom: 18px;
-	font-size: 12px;
-	font-weight: 600;
-	color: var(--muted);
-}
-
-.split-upgrade-benefits ul {
-	display: grid;
-	grid-template-columns: 1fr;
-	gap: 10px;
-}
-
-.split-upgrade-benefits li {
-	display: flex;
-	align-items: flex-start;
-	gap: 10px;
-	font-size: 12px;
-	line-height: 1.5;
-	color: color-mix(in srgb, var(--foreground) 85%, var(--surface));
-}
-
-.split-upgrade-check {
-	display: grid;
-	place-items: center;
-	flex: 0 0 17px;
-	height: 17px;
-	margin-top: 1px;
-	border-radius: 50%;
-	corner-shape: round;
+.plan-cloud {
 	background: var(--accent);
+}
+.plan-cloud .plan-band {
 	color: var(--accent-foreground);
 }
-
-.split-upgrade-purchase {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
-	margin-top: 0;
-}
-
-.split-upgrade-plans {
-	gap: 0;
-}
-
-.split-upgrade-plan {
-	min-height: 82px;
-	padding: 15px 16px;
-	border: 1px solid var(--separator);
-	border-radius: 14px;
-	background: color-mix(in srgb, var(--foreground) 2%, var(--surface));
+.plan-cloud .plan-content {
 	box-shadow: none;
 }
-
-.split-upgrade-plan[data-selected="true"] {
-	border-color: color-mix(in srgb, var(--accent) 40%, var(--separator));
-	background: color-mix(in srgb, var(--accent) 5%, var(--surface));
-}
-
-.split-upgrade-plan .radio__content {
-	display: flex;
-	flex: 1;
-	width: 100%;
-	align-items: center;
-	justify-content: space-between;
-	gap: 10px;
-}
-
-.split-upgrade-plan-name {
+.plan-content {
 	display: flex;
 	flex: 1;
 	flex-direction: column;
-	gap: 3px;
+	background: var(--surface);
+	border-radius: 18px;
+	box-shadow:
+		0 0 0 1px color-mix(in srgb, var(--foreground) 8%, transparent),
+		0 1px 2px #0000000a;
+	padding: 20px;
 }
-
-.split-upgrade-plan-name .label {
-	font-size: 14px;
+.plan-title {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: 38px;
+	flex-wrap: wrap;
+}
+.plan-title h3 {
+	font-size: 17px;
+	line-height: 22px;
 	font-weight: 600;
+	letter-spacing: -0.03em;
+}
+.plan-title .sliding-highlight-group {
+	--sliding-selected-background: var(--surface);
+	background: var(--default);
+	padding: 3px;
+	border-radius: 12px;
+}
+.plan-title .sliding-highlight[data-selection] {
+	z-index: -1;
+	box-shadow:
+		0 1px 3px #0002,
+		0 0 0 1px #0000000a;
+}
+.plan-title .toggle-button {
+	/* Keep the sliding pill visible beneath both buttons throughout the switch. */
+	--toggle-button-bg: transparent;
+	--toggle-button-bg-hover: color-mix(in srgb, var(--foreground) 5%, transparent);
+	--toggle-button-bg-pressed: var(--toggle-button-bg-hover);
 	color: var(--foreground);
-}
+	border-radius: 9px;
 
-.split-upgrade-plan-name > span {
-	color: var(--muted);
-	font-size: 11px;
-	line-height: 1.4;
-}
-
-.split-upgrade-plan .pricing-price-offer {
-	text-align: end;
-}
-
-.split-upgrade-plan .pricing-price {
-	font-size: 27px;
-	font-weight: 650;
-	letter-spacing: -0.8px;
-	line-height: 1.2;
-	white-space: nowrap;
-}
-
-.split-upgrade-plan .pricing-price span {
-	font-size: 11px;
-	font-weight: 400;
-	letter-spacing: 0;
-	color: var(--muted);
-}
-
-.split-upgrade-plan .pricing-regular-price {
-	justify-content: flex-end;
-	gap: 6px;
-	margin-bottom: 4px;
-}
-
-.split-upgrade-plan .pricing-regular-price del {
-	font-size: 11px;
-	color: var(--muted);
-}
-
-.split-upgrade-plan .pricing-price-banner {
-	margin: 0;
-	padding: 2px 6px;
-	border-radius: 5px;
-	font-size: 10px;
-	font-weight: 600;
-	line-height: 1.3;
-	background: var(--success-soft);
-	color: var(--success-soft-foreground);
-}
-
-.split-upgrade-actions {
-	display: grid;
-	grid-template-columns: 1fr;
-}
-
-.split-upgrade-actions > button {
-	width: 100%;
-	min-height: 46px;
-}
-
-.split-upgrade-purchase .pricing-payment-methods {
-	padding: 0;
-}
-
-.split-upgrade-purchase .pricing-error,
-.split-upgrade-purchase .pricing-feedback {
-	margin: 0;
 	font-size: 12px;
-}
-
-.split-upgrade-body > .onboarding-layout {
+	gap: 4px;
+	padding-inline: 8px;
+	min-width: 0;
+	width: 100%;
+	white-space: normal;
 	height: auto;
-	flex: 0 0 auto;
+	min-height: 32px;
 }
-
-/* Use the sign-in shell's fade, ambience and overlap; only size its slots. */
-.split-upgrade-body .onboarding-artwork {
-	flex: 0 0 clamp(180px, 35dvh, 320px);
+.plan-title .toggle-button-group {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	width: 192px;
+	max-width: 100%;
 }
-
-.split-upgrade-body .onboarding-layout[data-onboarding-stage] .onboarding-stage-content {
-	flex: 0 0 auto;
+.plan-title .toggle-button[aria-pressed="true"] {
+	color: var(--accent);
 }
-
-@media (min-width: 601px) and (max-height: 740px) {
-	.split-upgrade-copy {
-		gap: 20px;
-		padding: 24px;
-	}
-	.split-upgrade-benefits ul {
-		gap: 8px;
-	}
-	.split-upgrade-benefits li {
-		font-size: 12px;
-		line-height: 1.4;
-	}
-	.split-upgrade-purchase {
-		gap: 8px;
-	}
-	.split-upgrade-plan {
-		min-height: 70px;
-		padding-block: 10px;
+@media (prefers-reduced-motion: no-preference) {
+	.plan-title .toggle-button:active {
+		scale: 0.97;
 	}
 }
-
-@media (max-width: 600px) {
-	.split-upgrade-modal {
-		width: min(480px, calc(100vw - 24px));
-		max-height: calc(100dvh - 24px);
+.plan-quote .split-upgrade-price-period {
+	margin-inline-start: 3px;
+	font: 500 14px var(--app-font-sans);
+}
+.plan-quote {
+	margin-block: 18px 24px;
+}
+.plan-quote .text-3xl {
+	color: var(--foreground);
+	font-size: 40px;
+	font-weight: 700;
+	line-height: 44px;
+	letter-spacing: -0.025em;
+}
+.plan-quote .split-upgrade-copy {
+	min-height: 22px;
+	font-size: 13px;
+	line-height: 20px;
+}
+.plan-saving {
+	display: inline-flex;
+	vertical-align: middle;
+	align-items: center;
+	height: 20px;
+	padding-inline: 6px;
+	border-radius: 6px;
+	font: 600 12px / 20px var(--app-font-sans);
+	color: color-mix(in srgb, var(--danger) 78%, var(--foreground));
+	background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+}
+.plan-content .split-upgrade-cta {
+	min-height: 44px;
+	font: 600 15px / 20px var(--app-font-sans);
+}
+.plan-quote .pricing-price-offer {
+	gap: 0;
+}
+.plan-details {
+	margin-bottom: 24px;
+}
+.plan-disclosure {
+	display: none;
+}
+.plan-features {
+	display: grid;
+	gap: 10px;
+	font-size: 14px;
+	line-height: 20px;
+}
+@media (max-height: 740px), (max-width: 720px) {
+	.plan-comparison .split-upgrade-icon {
+		width: 48px;
+		height: 48px;
+		margin-block-end: -6px;
+	}
+}
+@media (max-width: 720px) {
+	.plan-options {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 12px;
+	}
+	.plan-content {
+		padding: 12px 16px 2px;
+	}
+	.plan-band {
+		padding: 5px;
+		font-size: 13px;
+	}
+	.split-upgrade-modal.plan-comparison {
+		max-width: 26rem;
 		border-radius: 24px;
+		padding: 16px;
 	}
-	.split-upgrade-copy {
-		gap: 24px;
-		padding: 26px;
+	.plan-title {
+		min-height: 0;
+		display: contents;
 	}
-	.split-upgrade-details {
-		grid-template-columns: 1fr;
-		gap: 24px;
+	.plan-title h3 {
+		font-size: 17px;
+		order: -2;
 	}
-	.split-upgrade-benefits ul {
-		grid-template-columns: 1fr;
-		gap: 11px;
+	.plan-title .sliding-highlight-group {
+		width: 100%;
+		margin-bottom: 12px;
 	}
-	.split-upgrade-plan {
-		padding-inline: 12px;
+	.plan-title .toggle-button-group {
+		width: 100%;
 	}
-}
-
-@media (max-width: 360px) {
-	.split-upgrade-copy {
-		padding-inline: 20px;
-	}
-	.split-upgrade-plan .radio__content {
+	.plan-quote {
+		order: -1;
+		margin: 4px 0 12px;
+		display: flex;
+		align-items: center;
+		gap: 4px 10px;
 		flex-wrap: wrap;
 	}
-	.split-upgrade-plan .pricing-price-offer {
-		flex: 1 0 100%;
+	.plan-quote .text-3xl {
+		font-size: 32px;
+		line-height: 36px;
+	}
+	.plan-quote .pricing-price-offer {
+		flex-basis: auto;
+		flex-direction: row;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: 10px;
+	}
+	.plan-details {
+		order: 1;
+		margin: 0;
+	}
+	.plan-disclosure {
+		width: 100%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		min-height: 44px;
+		font-size: 14px;
+		font-weight: 500;
+		cursor: pointer;
+	}
+	.plan-disclosure[aria-expanded="false"] + .motion-reveal {
+		grid-template-rows: 0fr;
+		opacity: 0;
+		visibility: hidden;
+	}
+	.plan-features {
+		padding-block: 4px 10px;
+	}
+}
+
+.device-summary {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px 8px;
+	flex-wrap: wrap;
+	font-size: 14px;
+	line-height: 22px;
+	font-weight: 600;
+}
+.device-calculation {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	white-space: nowrap;
+	font: 500 13px / 20px var(--app-font-sans);
+}
+.device-selector {
+	grid-template-columns: minmax(0, 1fr);
+	padding-block: 4px 2px;
+	display: grid;
+	align-content: center;
+	margin-bottom: 12px;
+}
+.device-selector .slider {
+	width: calc(100% - 24px);
+	margin-inline: 12px;
+	min-height: 36px;
+	align-content: center;
+}
+.device-selector .slider__track {
+	border: 0;
+	background-color: color-mix(in srgb, var(--foreground) 10%, var(--surface));
+	height: 5px;
+	border-radius: 99px;
+}
+.device-selector .slider__fill {
+	border-radius: inherit;
+}
+.device-selector .slider__thumb {
+	width: 44px;
+	height: 44px;
+	background: transparent;
+	border-radius: 50%;
+	box-shadow: none;
+}
+.device-selector .slider__thumb::after {
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background: white;
+	box-shadow:
+		0 0 0 1px #0001,
+		0 1px 3px #0003;
+}
+.device-selector .slider__thumb[data-focus-visible]::after {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.device-selector .slider__thumb[data-dragging]::after {
+		scale: 1.1;
+	}
+}
+@media (min-width: 721px) {
+	/* Keep the list in the pricing subgrid when the disclosure is hidden. */
+	.plan-details .motion-reveal,
+	.plan-details .motion-reveal > div {
+		display: contents;
+	}
+	/* Share the band, name, price, control, benefits and action rows. */
+	.plan-volume {
+		row-gap: 0;
+	}
+	.plan-volume .plan-option,
+	.plan-volume .plan-content {
+		display: grid;
+		grid-template-rows: subgrid;
+		row-gap: 0;
+	}
+	.plan-volume .plan-option {
+		grid-row: span 6;
+	}
+	.plan-volume .plan-content {
+		grid-row: span 5;
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.plan-volume .plan-title,
+	.plan-volume .plan-details {
+		display: contents;
+	}
+	.plan-volume h3 {
+		grid-row: 1;
+	}
+	.plan-volume .plan-quote {
+		grid-row: 2;
+		margin-block: 12px 18px;
+	}
+	.plan-volume .device-selector,
+	.plan-volume .plan-title .sliding-highlight-group {
+		grid-row: 3;
+	}
+	.plan-volume .plan-title .sliding-highlight-group {
+		align-self: center;
+		margin-bottom: 12px;
+		width: 100%;
+	}
+	.plan-volume .toggle-button-group {
+		width: 100%;
+	}
+	.plan-volume .plan-features {
+		grid-row: 4;
+		align-content: start;
+		margin-bottom: 20px;
+	}
+}
+
+@media (max-width: 365px) {
+	.plan-content {
+		padding: 8px 12px 0;
+	}
+	.plan-quote,
+	.plan-title .sliding-highlight-group,
+	.device-selector {
+		margin-bottom: 8px;
+	}
+	.plan-quote {
+		margin-top: 0;
+	}
+	.plan-options {
+		gap: 8px;
+	}
+	.device-summary {
+		font-size: 13px;
+	}
+	.device-calculation {
+		font-size: 12px;
+	}
+
+	.plan-quote {
+		flex-direction: column;
+		align-items: flex-start;
+	}
+	.plan-quote .split-upgrade-copy {
+		font-size: 12px;
+	}
+}
+
+@media (min-width: 721px) and (max-height: 700px) {
+	.split-upgrade-modal.plan-comparison {
+		padding-block: 16px;
+	}
+	.plan-volume .plan-quote {
+		margin-block: 8px 12px;
+	}
+	.plan-volume .plan-content {
+		padding-block: 12px;
+	}
+	.plan-volume .plan-features {
+		gap: 6px;
+		margin-bottom: 12px;
+	}
+	.plan-volume .plan-band {
+		padding-block: 6px;
 	}
 }

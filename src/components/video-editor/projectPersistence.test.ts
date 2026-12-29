@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createAnnotation } from "./annotations/model";
 import { CURSOR_MOTION_PRESETS, getMatchingCursorMotionPresetId } from "./cursorMotionPresets";
 import {
 	createEditorHistoryStack,
@@ -6,15 +7,105 @@ import {
 	recordEditorHistorySnapshot,
 	undoEditorHistoryStack,
 } from "./editorHistory";
+import { createProjectHistorySnapshot, persistEditorHistory } from "./editorHistoryPersistence";
 import {
+	createProjectData,
 	getDefaultBorderRadiusPercent,
 	legacyBorderRadiusPixelsToPercent,
 	normalizeProjectEditor,
+	normalizeSavedProjectEditor,
 	resolveVideoUrl,
+	validateProjectData,
 } from "./projectPersistence";
-import { ADVANCED_VERTICAL_PADDING_MAX } from "./types";
+import { ADVANCED_VERTICAL_PADDING_MAX, getClipSourceEndMs } from "./types";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("keeps plain saves compatible and protects multilingual projects from older readers", () => {
+	expect(createProjectData("clip.mp4", {}).version).toBe(2);
+	const data = createProjectData("clip.mp4", {
+		autoCaptions: [
+			{
+				id: "a",
+				startMs: 0,
+				endMs: 100,
+				text: "Hi",
+				language: "original",
+				alternates: [{ language: "fr", text: "Salut" }],
+			},
+		],
+	});
+	expect(data.version).toBe("3");
+	expect(validateProjectData(data)).toBe(true);
+	expect(validateProjectData({ ...data, version: 4 })).toBe(false);
+	expect(
+		normalizeSavedProjectEditor(data.editor, data.version).autoCaptions[0].alternates?.[0].text,
+	).toBe("Salut");
+});
+
+it("protects the exact source endpoint even when only undo history references it", () => {
+	const clip = { id: "a", startMs: 0, endMs: 501, speed: 2 };
+	const plain = { clipRegions: [clip] };
+	const exact = { clipRegions: [{ ...clip, sourceEndMs: 1001 }] };
+	expect(createProjectData("clip.mp4", plain).version).toBe(2);
+	const saved = createProjectData("clip.mp4", exact);
+	expect(saved.version).toBe("3");
+	const reopened = normalizeSavedProjectEditor(saved.editor, saved.version);
+	expect(getClipSourceEndMs(reopened.clipRegions[0])).toBe(1001);
+	const history = createEditorHistoryStack();
+	recordEditorHistorySnapshot(history, createProjectHistorySnapshot(exact));
+	recordEditorHistorySnapshot(history, createProjectHistorySnapshot({}));
+	expect(createProjectData("clip.mp4", {}, null, persistEditorHistory(history)).version).toBe(
+		"3",
+	);
+});
+
+it.each([
+	"individual",
+	"grouped",
+] as const)("preserves %s tracked masks across saves and protects masks kept only in undo history", (kind) => {
+	const maskTrack = {
+		offsetMs: 0,
+		rate: 1,
+		keys: [{ atMs: 0, dx: 0, dy: 0, width: 1, height: 1 }],
+	};
+	const mask = createAnnotation({
+		id: "mask",
+		type: "blur",
+		...(kind === "individual"
+			? { maskTrack }
+			: {
+					maskGroup: {
+						offsetMs: 0,
+						rate: 1,
+						scanCrop: { x: 0.125, y: 0.25, width: 0.75, height: 0.5 },
+						areas: [
+							{
+								startMs: 0,
+								endMs: 1000,
+								position: { x: 5, y: 10 },
+								size: { width: 20, height: 15 },
+								maskTrack,
+							},
+						],
+					},
+				}),
+	});
+	const editor = { annotationRegions: [mask] };
+	const saved = createProjectData("clip.mp4", editor);
+	expect(saved.version).toBe("4");
+	expect(validateProjectData(saved)).toBe(true);
+	expect(normalizeSavedProjectEditor(saved.editor, saved.version).annotationRegions).toEqual([
+		mask,
+	]);
+
+	const history = createEditorHistoryStack();
+	recordEditorHistorySnapshot(history, createProjectHistorySnapshot(editor));
+	recordEditorHistorySnapshot(history, createProjectHistorySnapshot({}));
+	expect(createProjectData("clip.mp4", {}, null, persistEditorHistory(history)).version).toBe(
+		"4",
+	);
+});
 
 describe("resolveVideoUrl", () => {
 	it("does not send an already renderable URL through the local-path IPC", async () => {
@@ -56,17 +147,49 @@ describe("normalizeProjectEditor", () => {
 		expect(normalizeProjectEditor({ shadowIntensity: 0.8 }).shadowIntensity).toBe(0.8);
 	});
 
-	it("defaults new cameras to circle while preserving legacy project masks", () => {
-		expect(normalizeProjectEditor({}).webcam.shape).toBe("circle");
-		expect(normalizeProjectEditor({ webcam: { roundness: 69 } as never }).webcam).toMatchObject(
-			{ shape: "squircle", roundness: 69 },
+	it("defaults new projects to scaling the cursor with zoom and preserves saved zoom scaling", () => {
+		expect(normalizeProjectEditor({}).cursorZoomScaling).toBe(1);
+		expect(normalizeProjectEditor({ cursorZoomScaling: 0.5 }).cursorZoomScaling).toBe(0.5);
+		expect(normalizeProjectEditor({ cursorZoomScaling: 1 }).cursorZoomScaling).toBe(1);
+		expect(normalizeProjectEditor({ cursorZoomScaling: -2 }).cursorZoomScaling).toBe(0);
+		expect(normalizeProjectEditor({ cursorZoomScaling: 9 }).cursorZoomScaling).toBe(1);
+		expect(normalizeProjectEditor({ cursorZoomScaling: Number.NaN }).cursorZoomScaling).toBe(1);
+		const editor = normalizeProjectEditor({ cursorZoomScaling: 0.25 });
+		expect(normalizeProjectEditor(JSON.parse(JSON.stringify(editor))).cursorZoomScaling).toBe(
+			0.25,
 		);
+	});
+
+	it("defaults frame padding to 0% while preserving saved padding", () => {
+		expect(normalizeProjectEditor({}).padding).toEqual({
+			top: 0,
+			bottom: 0,
+			left: 0,
+			right: 0,
+			linked: true,
+		});
+		const saved = { top: 25, bottom: 25, left: 25, right: 25, linked: true };
+		expect(normalizeProjectEditor({ padding: saved }).padding).toEqual(saved);
+	});
+
+	it("defaults new cameras to circle and resets legacy project radius to its shape default", () => {
+		expect(normalizeProjectEditor({}).webcam.shape).toBe("circle");
+		const legacy = normalizeProjectEditor({ webcam: { roundness: 100 } as never });
+		expect(legacy.webcam).toMatchObject({
+			shape: "squircle",
+			roundness: 20,
+			roundnessVersion: 1,
+		});
+		expect(normalizeProjectEditor(legacy).webcam.roundness).toBe(20);
 		for (const shape of ["circle", "squircle", "rectangle"] as const) {
 			const editor = normalizeProjectEditor({
-				webcam: { shape, width: 50, height: 30 } as never,
+				webcam: { shape, width: 50, height: 30, roundness: 100 } as never,
 			});
-			expect(normalizeProjectEditor(JSON.parse(JSON.stringify(editor))).webcam.shape).toBe(
-				shape,
+			expect(normalizeProjectEditor(JSON.parse(JSON.stringify(editor))).webcam).toMatchObject(
+				{
+					shape,
+					roundness: 20,
+				},
 			);
 		}
 	});
@@ -110,14 +233,32 @@ describe("normalizeProjectEditor", () => {
 			expect(normalized).not.toHaveProperty(field);
 		}
 	});
-	it("defaults to 8% on macOS and square corners elsewhere", () => {
-		expect(getDefaultBorderRadiusPercent("MacIntel")).toBe(8);
-		expect(getDefaultBorderRadiusPercent("Win32")).toBe(0);
+	it("defaults to 4% on macOS, 1% on Windows and square corners on Linux", () => {
+		expect(getDefaultBorderRadiusPercent("MacIntel")).toBe(4);
+		expect(getDefaultBorderRadiusPercent("Win32")).toBe(1);
 		expect(getDefaultBorderRadiusPercent("Linux x86_64")).toBe(0);
 	});
 
 	it("clamps radius percentages", () => {
 		expect(normalizeProjectEditor({ borderRadius: 75 }).borderRadius).toBe(50);
+	});
+
+	it("keeps the saved Windows radius rules when the new-project default is rounded", () => {
+		vi.stubGlobal("navigator", { platform: "Win32" });
+		expect(normalizeSavedProjectEditor({}, 1).borderRadius).toBe(0);
+		expect(normalizeSavedProjectEditor({}, 2).borderRadius).toBe(0);
+		expect(normalizeSavedProjectEditor({ borderRadius: 54 }, 1).borderRadius).toBe(5);
+		expect(normalizeSavedProjectEditor({ borderRadius: 7 }, 2).borderRadius).toBe(7);
+		expect(normalizeProjectEditor({}).borderRadius).toBe(1);
+	});
+
+	it("keeps the cursor growing with zoom in saved projects without zoom scaling", () => {
+		expect(normalizeSavedProjectEditor({}, 1).cursorZoomScaling).toBe(1);
+		expect(normalizeSavedProjectEditor({}, 2).cursorZoomScaling).toBe(1);
+		expect(normalizeSavedProjectEditor({ cursorZoomScaling: 0 }, 2).cursorZoomScaling).toBe(0);
+		expect(normalizeSavedProjectEditor({ cursorZoomScaling: 0.4 }, 2).cursorZoomScaling).toBe(
+			0.4,
+		);
 	});
 
 	it("converts legacy 1080p-relative radius pixels to percentages", () => {
@@ -164,20 +305,7 @@ describe("normalizeProjectEditor", () => {
 		});
 	});
 
-	it("migrates legacy webcam radius pixels to percentage roundness", () => {
-		const editor = normalizeProjectEditor({
-			webcam: {
-				cornerRadius: 90,
-				width: 40,
-				height: 40,
-			} as never,
-		});
-
-		expect(editor.webcam.roundness).toBeCloseTo(41.67, 2);
-		expect(editor.webcam.cornerRadius).toBeUndefined();
-	});
-
-	it("uses the legacy webcam size when migrating radius pixels", () => {
+	it("keeps legacy webcam dimensions while dropping a pixel radius", () => {
 		const editor = normalizeProjectEditor({
 			webcam: {
 				cornerRadius: 90,
@@ -187,7 +315,8 @@ describe("normalizeProjectEditor", () => {
 
 		expect(editor.webcam.width).toBe(80);
 		expect(editor.webcam.height).toBe(80);
-		expect(editor.webcam.roundness).toBeCloseTo(20.83, 2);
+		expect(editor.webcam.roundness).toBe(20);
+		expect(editor.webcam).not.toHaveProperty("cornerRadius");
 	});
 });
 
@@ -299,6 +428,25 @@ describe("annotations across the canvas and imported webcam ranges", () => {
 		expect(reopened.annotationRegions[0]).not.toHaveProperty("blurMode");
 		expect(reopened.annotationRegions[1].blurIntensity).toBe(12);
 	});
+	it("keeps pixelated masks pixelated when a project is reopened", () => {
+		const editor = normalizeProjectEditor({
+			annotationRegions: [
+				{
+					id: "pixels",
+					type: "blur",
+					startMs: 0,
+					endMs: 1000,
+					blurMode: "pixelate",
+					blurIntensity: 30,
+				},
+			] as never,
+		});
+		const reopened = normalizeProjectEditor(JSON.parse(JSON.stringify(editor)));
+		expect(reopened.annotationRegions[0]).toMatchObject({
+			blurMode: "pixelate",
+			blurIntensity: 30,
+		});
+	});
 	it("preserves annotations outside the recording rectangle and webcam visibility when a project is reopened", () => {
 		const editor = normalizeProjectEditor({
 			annotationRegions: [
@@ -313,12 +461,14 @@ describe("annotations across the canvas and imported webcam ranges", () => {
 			] as never,
 			webcam: {
 				sourcePath: "/sequence-webcam.mp4",
+				hideAfterMs: 1750,
 				visibleRanges: [{ startMs: 1200, endMs: 2000 }],
 			} as never,
 		});
 		expect(editor.annotationRegions[0].position).toEqual({ x: -12, y: 110 });
 		expect(editor.annotationRegions[0].size.width).toBe(140);
 		expect(normalizeProjectEditor(editor).annotationRegions).toEqual(editor.annotationRegions);
+		expect(normalizeProjectEditor(editor).webcam.hideAfterMs).toBe(1750);
 		expect(normalizeProjectEditor(editor).webcam.visibleRanges).toEqual([
 			{ startMs: 1200, endMs: 2000 },
 		]);
@@ -408,6 +558,31 @@ it("ignores legacy export preferences when opening and resaving a project", asyn
 });
 
 describe("legacy motion preset compatibility", () => {
+	it.each([
+		"focused",
+		"smooth",
+	] as const)("preserves disabled click bounce and %s zoom timing", (id) => {
+		const preset = CURSOR_MOTION_PRESETS[id];
+		const result = normalizeProjectEditor({ ...preset, cursorClickBounce: 0 });
+		expect(result.cursorClickBounce).toBe(0);
+		expect(result.zoomInDurationMs).toBe(preset.zoomInDurationMs);
+		expect(result.zoomOutDurationMs).toBe(preset.zoomOutDurationMs);
+	});
+	it.each([
+		"focused",
+		"smooth",
+	] as const)("keeps timed pointer paths on reload with %s zoom", (id) => {
+		const preset = CURSOR_MOTION_PRESETS[id];
+		const saved = normalizeProjectEditor({
+			...preset,
+			cursorSmoothing: 0,
+			cursorClickBounce: 0,
+		});
+		const reopened = normalizeProjectEditor(saved);
+		expect(reopened.cursorSmoothing).toBe(0);
+		expect(reopened.cursorClickBounce).toBe(0);
+		expect(reopened.zoomInDurationMs).toBe(preset.zoomInDurationMs);
+	});
 	const legacySmooth = {
 		zoomInDurationMs: 1522.575,
 		zoomOutDurationMs: 1015.05,
@@ -419,6 +594,16 @@ describe("legacy motion preset compatibility", () => {
 		cursorClickBounce: 2,
 		cursorClickBounceDuration: 350,
 	};
+
+	for (const id of ["focused", "smooth"] as const) {
+		it.each([2, 2.5])(`keeps the ${id} preset saved with %s× strength`, (cursorClickBounce) => {
+			const saved = { ...CURSOR_MOTION_PRESETS[id], cursorClickBounce };
+			expect(getMatchingCursorMotionPresetId(saved)).toBe(id);
+			const result = normalizeProjectEditor(saved);
+			expect(getMatchingCursorMotionPresetId(result)).toBe(id);
+			expect(result.cursorClickBounce).toBe(1.5);
+		});
+	}
 
 	it("loads a published Smooth tuple as Cinematic rather than Focused", () => {
 		expect(getMatchingCursorMotionPresetId(legacySmooth)).toBe("smooth");
@@ -442,6 +627,7 @@ describe("legacy motion preset compatibility", () => {
 		).toBeNull();
 		const focused = CURSOR_MOTION_PRESETS.focused;
 		expect(normalizeProjectEditor({})).toMatchObject({
+			cursorClickBounce: 1.5,
 			zoomInDurationMs: focused.zoomInDurationMs,
 			zoomOutDurationMs: focused.zoomOutDurationMs,
 			cursorSpringStiffnessMultiplier: focused.cursorSpringStiffnessMultiplier,

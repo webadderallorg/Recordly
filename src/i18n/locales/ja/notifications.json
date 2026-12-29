@@ -31,8 +31,12 @@
 	"windowsUnavailable": "Windowsのネイティブキャプチャを利用できません。ブラウザのキャプチャに切り替えます。",
 	"windowsCheckFailed": "Windowsのネイティブキャプチャを確認できません。ブラウザのキャプチャに切り替えます。",
 	"windowsStartFailed": "Windowsのネイティブキャプチャを開始できませんでした。ブラウザのキャプチャに切り替えます。",
+	"microphoneUnavailable": "マイク音声なしで録画中です。次の録画前に選択したマイクを接続し直すか、別のマイクを選んでください。",
+	"microphoneBusy": "マイク音声なしで録画中です。他のアプリがマイクを使用していないか確認してください。",
 	"microphoneDenied": "マイクの使用が許可されていません。マイク音声なしで録画を続けます。",
 	"systemAudioUnavailable": "この録画対象ではシステム音声を利用できません。システム音声なしで録画を続けます。",
+	"timelineDuplicateNoRoom": "この項目を複製するスペースがありません。",
+	"waylandScreenCastMissing": "Wayland で画面を録画するには ScreenCast ポータルが必要です。デスクトップ環境に対応する画面共有ポータルをインストールするか、X11 セッションに切り替えてから、もう一度お試しください。",
 	"startRecordingFailed": "録画を開始できませんでした",
 	"saveRecordingFailed": "録画を保存できませんでした。",
 	"noFrames": "動画フレームをキャプチャできませんでした。もう一度録画してください。",
@@ -69,6 +73,8 @@
 	"unexpectedError": "予期しないエラーが発生しました",
 	"webcamUnavailable": "ウェブカメラを利用できません",
 	"webcamUnavailableDescription": "ウェブカメラを起動できませんでした。次の録画前にカメラの選択と権限を確認してください。",
+	"diskFull": "ディスクの空き容量がありません",
+	"recordingDiskFullDescription": "ディスクがいっぱいのため録画が停止しました。次の録画前に空き容量を確保してください。",
 	"pauseRecordingFailed": "録画を一時停止できませんでした",
 	"resumeRecordingFailed": "録画を再開できませんでした",
 	"recordingControlFailedDescription": "もう一度試すか、録画を停止してこれまでの録画内容を保存してください。",
@@ -76,5 +82,6 @@
 	"recordingRelinkFailed": "録画を再接続できませんでした",
 	"pauseRecordingTrackFailed": "画面の録画は一時停止しましたが、カメラまたはオーディオのトラックを一時停止できませんでした。",
 	"resumeRecordingTrackFailed": "画面の録画は再開しましたが、カメラまたはオーディオのトラックを再開できませんでした。",
-	"captionFilesSaveFailed": "動画は保存されましたが、一部の字幕ファイルを保存できませんでした。"
+	"captionFilesSaveFailed": "動画は保存されましたが、一部の字幕ファイルを保存できませんでした。",
+	"checkpointPending": "エージェントが編集中です。完了後にもう一度保存してください。"
 }

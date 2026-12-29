@@ -9,7 +9,7 @@ for (const free of [false, true]) {
 			await page.goto(
 				`/tests/ui/export-resolution-presets.html?limit=1920${free ? "&free" : ""}${portrait ? "&portrait" : ""}`,
 			);
-			await page.getByRole("row", { name: free ? /^QHD,/ : /^4K \(Cloud\),/ }).click();
+			await page.getByRole("row", { name: free ? /^QHD,/ : /^4K,/ }).click();
 			await page.getByRole("button", { name: "Export Video", exact: true }).click();
 			await expect(page.getByTestId("export-result")).toContainText("cannot export");
 			await page.getByRole("button", { name: "Prepare shared video" }).click();
@@ -31,7 +31,7 @@ test("upgrade modal explains shared video quality", async ({ page }, testInfo) =
 		dialog
 			.getByRole("list", { name: "Your Cloud benefits" })
 			.getByRole("listitem")
-			.filter({ hasText: "Share videos in high-definition 1080p" }),
+			.filter({ hasText: "Unlimited links with 1080p playback" }),
 	).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath("share-quality-upgrade.png") });
 });

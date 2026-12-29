@@ -1,8 +1,16 @@
 {
+	"previewProxy": {
+		"title": "Vorschau-Proxy-Diagnose",
+		"notRun": "Noch kein Proxy vorbereitet",
+		"original": "Originalvideo wird verwendet",
+		"preparing": "Vorschau wird vorbereitet",
+		"canceled": "Vorbereitung abgebrochen"
+	},
 	"zoom": {
 		"level": "Zoomstufe",
 		"selectRegion": "Zoombereich zum Anpassen auswählen",
 		"deleteZoom": "Zoom löschen",
+		"clearAllZooms": "Alle Zooms löschen",
 		"modeAuto": "Automatisch",
 		"modeManual": "Manuell",
 		"modeManualDescription": "Legen Sie einen festen Fokuspunkt für diesen Zoom fest",
@@ -35,6 +43,7 @@
 		"show": "Anzeigen",
 		"showCursor": "Cursor anzeigen",
 		"loopCursor": "Cursor wiederholen",
+		"alwaysUsePointerCursor": "Immer Standardcursor verwenden",
 		"cursorStyle": "Cursorstil",
 		"cursorStyleOptions": {
 			"macos": "macOS",
@@ -105,7 +114,17 @@
 			"advancedShow": "Erweiterte Einstellungen für Klickeffekte anzeigen",
 			"advancedHide": "Erweiterte Einstellungen für Klickeffekte ausblenden",
 			"color": "Effektfarbe",
+			"perButton": "Effekte pro Taste",
+			"perButtonBasicNote": "Rechts- und Mittelklicks verwenden eigene Effekte. Aktiviere „Erweitert“, um sie zu bearbeiten.",
+			"allButtons": "Alle Tasten",
+			"buttons": {
+				"left": "Links",
+				"middle": "Mitte",
+				"right": "Rechts",
+				"picker": "Maustaste zum Bearbeiten"
+			},
 			"size": "Effektgröße",
+			"distortion": "Verzerrung",
 			"opacity": "Effektdeckkraft",
 			"duration": "Effektdauer",
 			"none": {
@@ -114,7 +133,11 @@
 			},
 			"ripple": {
 				"label": "Wellen",
-				"description": "Ein gefüllter Kreis breitet sich vom Klickpunkt aus und verblasst sanft."
+				"description": "Ein Punkt öffnet sich zu einem Ring, der dünner wird und verblasst."
+			},
+			"water-ripple": {
+				"label": "Wasserwelle",
+				"description": "Bei jedem Klick breitet sich eine Welle aus, die das Bild kurz verzerrt."
 			},
 			"spotlight": {
 				"label": "Scheinwerfer",
@@ -127,6 +150,10 @@
 			"echo": {
 				"label": "Echo",
 				"description": "Zwei weiche Ringe breiten sich mit einem klaren Impuls nach außen aus."
+			},
+			"ink": {
+				"label": "Tinte",
+				"description": "Ein Tintenklecks zerspritzt in kleine Tropfen."
 			}
 		},
 		"cursorMotionBlur": "Cursor-Bewegungsunschärfe",
@@ -134,6 +161,8 @@
 		"cursorClickBounceStrength": "Stärke der Skalierung beim Klicken",
 		"cursorClickBounceDuration": "Sprunggeschwindigkeit",
 		"cursorSway": "Cursor-Schwankung",
+		"cursorZoomScaling": "Cursorgröße konstant halten",
+		"cursorZoomScalingDescription": "Bei 100 % bleibt der Cursor gleich groß. Bei 0 % skaliert er mit dem Video.",
 		"cursorIdleHide": "Bei Inaktivität ausblenden",
 		"cursorIdleHideDescription": "Nach einer kurzen Verzögerung wird der Cursor bei längeren Pausen ausgeblendet. Bei Bewegung oder einem Klick erscheint er wieder.",
 		"cursorIdleFadeDelay": "Verzögerung vor dem Ausblenden",
@@ -153,8 +182,9 @@
 		"webcamHeight": "Webcam-Höhe",
 		"webcamCrop": "Webcam zuschneiden",
 		"webcamReactToZoom": "Webcam reagiert auf Zoom",
+		"webcamEndHere": "Webcam hier beenden",
+		"webcamRestore": "Webcam-Ende zurücksetzen",
 		"webcamMirror": "Webcam spiegeln",
-		"showWebcam": "Webcam anzeigen",
 		"webcamRoundness": "Webcam-Rundung",
 		"webcamShadow": "Webcam-Schatten",
 		"shadow": "Schatten",
@@ -210,7 +240,8 @@
 		},
 		"webcamPreviewFrame": "Rahmen",
 		"webcamFrameStandard": "Standard",
-		"webcamFrameSoftBlur": "Weicher Rand"
+		"webcamFrameSoftBlur": "Weicher Rand",
+		"webcamFrameHide": "Ausblenden"
 	},
 	"sections": {
 		"scene": "Szene",
@@ -252,6 +283,8 @@
 		"animationRise": "Aufsteigen",
 		"animationPop": "Aufspringen",
 		"bottomOffset": "Versatz unten",
+		"horizontalPosition": "Horizontale Position",
+		"verticalPosition": "Vertikale Position",
 		"maxWidth": "Maximale Breite",
 		"boxRadius": "Radius der Box",
 		"backgroundOpacity": "Hintergrundtransparenz",
@@ -262,7 +295,9 @@
 			"end": "Ende",
 			"split": "Teilen",
 			"merge": "Zusammenführen",
-			"delete": "Löschen"
+			"delete": "Löschen",
+			"splitNeedsWords": "Zum Teilen sind in jeder Sprache mindestens zwei Wörter erforderlich.",
+			"mergeNeedsTracks": "Zum Zusammenführen müssen beide Untertitel dieselben Sprachspuren und dieselbe aktive Sprache haben."
 		},
 		"generation": "Erstellung",
 		"useCustomModel": "Eigenes Modell verwenden",
@@ -288,12 +323,13 @@
 		"right": "Rechts",
 		"openEditor": "Zuschneide-Editor öffnen",
 		"details": "Zuschnittdetails",
-		"inlineHint": "Kanten oder Ecken ziehen · Umschalt für ein Quadrat gedrückt halten",
 		"aspectRatio": "Seitenverhältnis",
 		"ratioWidth": "Breite",
 		"ratioHeight": "Höhe",
-		"ratioHint": "Wähle eine Vorlage oder gib ein eigenes Verhältnis ein (1:20 bis 20:1).",
-		"freeform": "Frei"
+		"ratioHint": "Gib ein Seitenverhältnis von 1:20 bis 20:1 ein, zum Beispiel 16:9.",
+		"customRatio": "Benutzerdefiniert",
+		"freeform": "Frei",
+		"pixelFields": "Pixel"
 	},
 	"background": {
 		"title": "Hintergrund",
@@ -308,6 +344,31 @@
 		"wallpaperImportError": "Hintergrundbild konnte nicht hinzugefügt werden",
 		"unsupportedWallpaper": "Dieser Hintergrund konnte nicht geöffnet werden. Versuche JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF oder ein unterstütztes Video wie MP4 oder WebM.",
 		"video": "Video",
+		"web": "Web",
+		"savedWallpapers": "Gespeichert",
+		"showMore": "Mehr Hintergründe anzeigen",
+		"showFewer": "Weniger Hintergründe anzeigen",
+		"favoriteWallpaper": "{{name}} zu Favoriten hinzufügen",
+		"savedWallpapersEmpty": "Markiere einen Hintergrund als Favorit, um ihn hier wiederzufinden.",
+		"wallpaperSignIn": "Anmelden, um Hintergründe zu suchen",
+		"wallpaperBetaNotice": "Diese Funktion ist in der Beta-Phase. Ein unterbrechungsfreier Zugriff ist nicht garantiert.",
+		"wallpaperSearchQuery": "Unsplash durchsuchen",
+		"wallpaperSuggestions": "Suchvorschläge",
+		"wallpaperSearchAction": "Suchen",
+		"wallpaperSearchUnconfigured": "Unsplash ist in dieser Version nicht konfiguriert.",
+		"wallpaperSearching": "Unsplash wird durchsucht…",
+		"wallpaperSearchFailed": "Die Hintergrundsuche ist vorübergehend nicht verfügbar. Versuche es erneut.",
+		"wallpaperSearchRateLimited": "Aufgrund der hohen Nachfrage haben wir das Nutzungslimit dieses Dienstes erreicht. Wir arbeiten an einer Vereinbarung mit Unsplash, um das zu beheben. Das ist nur ein vorübergehendes Problem!",
+		"wallpaperSearchThrottled": "Du suchst sehr schnell. Warte eine Minute und versuche es dann erneut.",
+		"wallpaperSearchEmpty": "Keine passenden Hintergründe. Suche nach einem anderen Begriff.",
+		"wallpaperResults": "Gefundene Hintergründe",
+		"wallpaperApplyFailed": "Dieser Hintergrund konnte nicht angewendet werden",
+		"unsplashPhotoCredit": "Foto von {{photographer}} auf {{source}}",
+		"wallpaperLinkFailed": "Der Quellenlink konnte nicht geöffnet werden",
+		"wallpaperSource": "Quelle",
+		"copyWallpaperCredit": "Namensnennung kopieren",
+		"wallpaperCreditCopied": "Namensnennung kopiert",
+		"wallpaperCreditFailed": "Namensnennung konnte nicht kopiert werden",
 		"addWallpaper": "Hintergrund hinzufügen",
 		"addVideoWallpaper": "Videohintergrund hinzufügen",
 		"customWallpaper": "Eigener Hintergrund",
@@ -366,7 +427,8 @@
 			"fast": "Schnell",
 			"balanced": "Ausgewogen",
 			"quality": "Qualität"
-		}
+		},
+		"nativeMetal": "Nativen Metal-Export verwenden (Beta)"
 	},
 	"audio": {
 		"title": "Audio",
@@ -398,6 +460,7 @@
 		"saveFailed": "Update-Kanal konnte nicht geändert werden."
 	},
 	"categories": {
+		"agents": "Agenten",
 		"general": "Allgemein",
 		"shortcuts": "Tastenkürzel",
 		"account": "Konto",
@@ -493,6 +556,7 @@
 		"launchDescription": "Recordly automatisch öffnen, wenn du dich am Computer anmeldest.",
 		"showDock": "Recordly im Dock anzeigen",
 		"showTaskbar": "Recordly in der Taskleiste anzeigen",
+		"dimOutsideRecording": "Bildschirm außerhalb des Aufnahmebereichs abdunkeln",
 		"hideDock": "Während der Aufnahme im Dock ausblenden",
 		"hideTaskbar": "Während der Aufnahme in der Taskleiste ausblenden",
 		"dockDescription": "Recordly im Dock verfügbar halten, solange die App geöffnet ist.",
@@ -504,6 +568,8 @@
 		"behavior": "App-Verhalten"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Andere Bildschirme abdunkeln",
+		"dimmingIntensity": "Stärke der Abdunklung",
 		"folderUnavailable": "Der Ordnerpfad ist nicht verfügbar.",
 		"openFolderFailed": "Dieser Ordner konnte nicht geöffnet werden.",
 		"appearance": "Erscheinungsbild",
@@ -512,7 +578,7 @@
 		"recordingDescription": "Diese Einstellungen gelten für neue Aufnahmen.",
 		"motionScope": "Änderungen gelten für dieses Projekt und werden für neue Projekte übernommen. Gespeicherte Projekte behalten ihre eigenen Einstellungen.",
 		"hideControls": "Aufnahmesteuerung im aufgenommenen Video ausblenden",
-		"hideControlsDescription": "Die Steuerung bleibt auf dem Desktop sichtbar, wird aber während der Aufnahme nicht im Video gezeigt. Außerhalb einer Aufnahme kann sie in anderen Bildschirmaufnahmen erscheinen.",
+		"hideControlsDescription": "Während der Aufnahme bleibt die Steuerung auf deinem Desktop sichtbar und wird im Video ausgeblendet. Sie kann auch bei der Bildschirmfreigabe und in Remotedesktop-Apps ausgeblendet werden.",
 		"storage": "Speicher",
 		"storageDescription": "Finde deine Aufnahmen und gespeicherten Projekte auf diesem Computer.",
 		"loadingFolder": "Ordnerpfad wird geladen…",
@@ -539,6 +605,7 @@
 		"experimentalDescription": "Erhalte Vorschauversionen vor der allgemeinen Veröffentlichung. Diese können instabil sein. Deaktiviere diese Option, um zum stabilen Kanal zurückzukehren; dann wird dir das nächste kompatible stabile Update angeboten.",
 		"customMotion": "Benutzerdefiniert · Deine Einstellungen weichen von diesen Vorgaben ab.",
 		"languageDescription": "Wähle die Sprache für Recordly.",
+		"languageSaveFailed": "Die Sprache wurde für diese Sitzung geändert, konnte aber nicht gespeichert werden.",
 		"autoZoom": "Neue Aufnahmen automatisch mit Zooms versehen",
 		"autoZoomDescription": "Fügt neuen Aufnahmen Zooms hinzu. Wenn du diese Option deaktivierst, bleiben vorhandene Zooms erhalten.",
 		"motionPresetScope": "Eine Vorgabe ersetzt Zoom-Timing, Cursorgröße, Glättung und Klick-Federeffekt. Sieh dir die Bewegungen unten in der Vorschau an.",
@@ -586,9 +653,9 @@
 		"unavailable": "Die Cloud-Nutzung ist nicht verfügbar.",
 		"unlimited": "{{used}} verwendet · Unbegrenzter Speicher",
 		"storage": "{{used}} von {{limit}}",
-		"slots": "{{count}} von {{limit}} verwendet",
+		"slots": "{{count}} von {{limit}} Freigabelinks verwendet",
 		"usedLabel": "Verwendeter Cloud-Speicher",
-		"slotsLabel": "Verwendete Cloud-Aufnahmeplätze",
+		"slotsLabel": "Verwendete Freigabelinks",
 		"recordingOne": "{{count}} Cloud-Aufnahme",
 		"recordingMany": "{{count}} Cloud-Aufnahmen",
 		"remainingOne": "{{count}} Aufnahme verbleibend",

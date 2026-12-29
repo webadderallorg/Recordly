@@ -1,10 +1,8 @@
 import { expect } from "@playwright/test";
-import { productionTest as test } from "./production";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { productionTest as test } from "./production";
 
-test("a pending permission request still requires an expired session to sign in", async ({
-	page,
-}) => {
+test("a returning signed-out user can complete a pending permission request", async ({ page }) => {
 	await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.getAppSetting = (key) =>
@@ -12,9 +10,40 @@ test("a pending permission request still requires an expired session to sign in"
 			key === "recordly.onboarding.v1.seen";
 	});
 	await page.goto("/?windowType=onboarding");
-	await expect(page.getByPlaceholder("you@example.com")).toBeVisible({ timeout: 15000 });
-	await expect(page.getByRole("dialog", { name: "Permissions", exact: true })).not.toBeVisible();
-	await expect(page.getByRole("button", { name: "Start recording", exact: true })).toHaveCount(0);
+	const permissions = page.getByRole("dialog", { name: "Permissions", exact: true });
+	await expect(permissions).toBeVisible({ timeout: 15000 });
+	await expect(page.getByPlaceholder("you@example.com")).toHaveCount(0);
+	await permissions.getByRole("button", { name: "Start recording", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute("data-hud-opened", "true");
+});
+
+test("startup clears a pending permission request when both macOS grants already exist", async ({
+	page,
+}) => {
+	await installDesktopBridge(page, "preview.mp4", { signedIn: true, onboarded: true });
+	await installDesktopBridgeOverrides(page, () => {
+		const key = "recordly.onboarding.permissionsRequested";
+		const { getAppSetting, setAppSetting } = window.electronAPI;
+		window.electronAPI.getAppSetting = (name) =>
+			name === key ? localStorage.getItem(key) !== "false" : getAppSetting(name);
+		window.electronAPI.setAppSetting = (name, value) => {
+			if (name === key) localStorage.setItem(key, String(value));
+			return setAppSetting(name, value);
+		};
+		window.electronAPI.showOnboardingWindow = async () => {
+			document.documentElement.dataset.permissionWindowOpened = "true";
+			return false;
+		};
+	});
+	await page.goto("/?windowType=editor");
+	await expect
+		.poll(() =>
+			page.evaluate(() => localStorage.getItem("recordly.onboarding.permissionsRequested")),
+		)
+		.toBe("false");
+	await expect(page.locator("html")).not.toHaveAttribute("data-permission-window-opened");
+	await expect(page.getByRole("dialog", { name: "Permissions", exact: true })).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible();
 });
 
 test("a recording permission request opens recovery and can be closed and reopened", async ({
@@ -22,22 +51,27 @@ test("a recording permission request opens recovery and can be closed and reopen
 }) => {
 	await installDesktopBridge(page, "preview.mp4", { signedIn: true, onboarded: true });
 	await installDesktopBridgeOverrides(page, () => {
-		window.electronAPI.onRecordingPermissionsRequested = (callback) => {
-			window.addEventListener("test-permissions-requested", callback);
-			return () => window.removeEventListener("test-permissions-requested", callback);
+		window.electronAPI.closeOnboardingWindow = async () => {
+			window.location.assign("/?windowType=hud-overlay");
+			return true;
 		};
 	});
-	await page.goto("/?windowType=editor");
-	await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible({
-		timeout: 15000,
-	});
 	const permissions = page.getByRole("dialog", { name: "Permissions", exact: true });
-	for (let attempt = 0; attempt < 2; attempt++) {
-		await page.evaluate(() => window.dispatchEvent(new Event("test-permissions-requested")));
+	for (const width of [760, 390]) {
+		await page.setViewportSize({ width, height: 650 });
+		await page.goto("/?windowType=onboarding&permissionsOnly=1");
 		await expect(permissions).toBeVisible({ timeout: 15000 });
 		await expect(permissions.getByRole("navigation")).toHaveCount(0);
 		await expect(permissions.getByRole("button", { name: "Back to account" })).toHaveCount(0);
+		await expect(permissions.locator(".onboarding-carousel-footer")).toHaveCSS(
+			"padding-bottom",
+			"40px",
+		);
+		await expect(
+			permissions.getByRole("button", { name: "Start recording", exact: true }),
+		).toBeInViewport({ ratio: 1 });
 		await permissions.getByRole("button", { name: "Close", exact: true }).click();
+		await expect(page).toHaveURL(/windowType=hud-overlay$/);
 		await expect(permissions).not.toBeVisible();
 		await expect(page.getByRole("dialog", { name: "Welcome to Recordly" })).not.toBeVisible();
 	}
@@ -47,6 +81,7 @@ for (const standalone of [false, true]) {
 	test(`permission recovery is separate from onboarding (${standalone ? "window" : "inline"})`, async ({
 		page,
 	}) => {
+		await page.emulateMedia({ reducedMotion: "reduce" });
 		await installDesktopBridge(page, "preview.mp4", { signedIn: true, onboarded: true });
 		await installDesktopBridgeOverrides(page, () => {
 			window.electronAPI.getAppSetting = (key) => {
@@ -62,13 +97,22 @@ for (const standalone of [false, true]) {
 					localStorage.setItem("permission-recovery-done", "true");
 				return true;
 			};
-			let allowed = false;
+			let screenAllowed = false;
+			let accessibilityAllowed = false;
 			window.electronAPI.getScreenRecordingPermissionStatus = async () => ({
 				success: true,
-				status: allowed ? "granted" : "denied",
+				status: screenAllowed ? "granted" : "denied",
 			});
 			window.electronAPI.openScreenRecordingPreferences = async () => {
-				allowed = true;
+				screenAllowed = true;
+				return { success: true };
+			};
+			window.electronAPI.getAccessibilityPermissionStatus = async () => ({
+				success: true,
+				trusted: accessibilityAllowed,
+			});
+			window.electronAPI.openAccessibilityPreferences = async () => {
+				accessibilityAllowed = true;
 				return { success: true };
 			};
 		});
@@ -79,6 +123,9 @@ for (const standalone of [false, true]) {
 		await expect(
 			permissions.getByRole("heading", { name: "Allow Recordly to record" }),
 		).toBeVisible();
+		await expect(
+			permissions.locator("[data-onboarding-artwork] .recordly-banner-preview"),
+		).toBeInViewport();
 		await expect(permissions.getByRole("navigation")).toHaveCount(0);
 		await expect(permissions.getByRole("button", { name: "Back to account" })).toHaveCount(0);
 		await expect(permissions.getByPlaceholder("you@example.com")).toHaveCount(0);
@@ -96,6 +143,11 @@ for (const standalone of [false, true]) {
 		await permissions
 			.getByRole("button", { name: "Allow Screen Recording", exact: true })
 			.click();
+		await expect(
+			permissions.getByRole("status", { name: "Screen Recording: Allowed" }),
+		).toBeVisible();
+		await expect(start).toBeDisabled();
+		await permissions.getByRole("button", { name: "Allow Accessibility", exact: true }).click();
 		await expect(start).toBeEnabled();
 		await permissions.screenshot({ path: test.info().outputPath("permission-recovery.png") });
 		await start.click();

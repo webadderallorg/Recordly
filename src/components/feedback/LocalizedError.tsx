@@ -21,9 +21,9 @@ export function LocalizedError({ error, summary }: { error: string; summary?: st
 			<span
 				id={id}
 				hidden={!expanded}
-				className={`mt-2 select-text break-words whitespace-pre-wrap text-xs text-muted-foreground ${expanded ? "block" : "hidden"}`}
+				className="motion-disclosure block select-text break-words whitespace-pre-wrap text-xs text-muted-foreground"
 			>
-				{error}
+				<span className="block pt-2">{error}</span>
 			</span>
 		</span>
 	);

@@ -1,3 +1,4 @@
+import { ExportFrameCapture } from "./exportFrameCapture";
 import type { ExportBackpressureProfile } from "./exportTuning";
 import { getNowMs } from "./modernExportConstants";
 import { getRuntimePlatform } from "./modernExportDiagnostics";
@@ -23,6 +24,7 @@ export interface ExportRuntimeDiagnostics {
 /** Coordinates independently owned resource, queue, progress and diagnostic lifetimes. */
 export class ModernExportSession {
 	cancelled = false;
+	hardwareEncoderProbeTimedOut: boolean;
 	backpressureProfile: ExportBackpressureProfile | null = null;
 	effectiveDurationSec = 0;
 	sourceVideoInfo: DecodedVideoInfo | null = null;
@@ -31,11 +33,19 @@ export class ModernExportSession {
 	readonly flow: ModernExportFlowControl;
 	readonly metrics: ModernExportMetrics;
 	readonly progress: ModernExportProgress;
+	readonly capture: ExportFrameCapture;
 	constructor(readonly config: VideoExporterConfig) {
+		this.hardwareEncoderProbeTimedOut =
+			config.preferredEncoderPath?.hardwareProbeTimedOut === true;
 		this.native = new ModernNativeResources(config);
 		this.flow = new ModernExportFlowControl(this, getNowMs);
 		this.metrics = new ModernExportMetrics(this, getNowMs, getRuntimePlatform);
 		this.progress = new ModernExportProgress(this, getNowMs);
+		this.capture = new ExportFrameCapture({
+			cpuReadback: config.cpuFrameCapture,
+			onDiagnostic: config.onDiagnostic,
+			onCpuReadbackFallback: () => this.metrics.recordFallback("cpu-frame-capture"),
+		});
 	}
 	throwIfCancelled(): void {
 		if (this.cancelled) throw new Error("Export cancelled");

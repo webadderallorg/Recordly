@@ -5,11 +5,13 @@ const MOTION_PRESET_ORDER: CursorMotionPresetId[] = ["focused", "smooth"];
 
 export function MotionPresetCards({
 	title,
+	description,
 	activePresetId,
 	onApply,
 	tSettings,
 }: {
 	title: string;
+	description?: string;
 	activePresetId: CursorMotionPresetId | null;
 	onApply: (presetId: CursorMotionPresetId) => void;
 	tSettings: (key: string, fallback?: string) => string;
@@ -22,6 +24,9 @@ export function MotionPresetCards({
 			onChange={(value) => onApply(value as CursorMotionPresetId)}
 		>
 			<Label className="text-[13px] font-medium">{title}</Label>
+			{description && (
+				<Description className="settings-motion-scope">{description}</Description>
+			)}
 			{activePresetId === null && (
 				<p role="status" className="text-xs text-muted">
 					{tSettings(

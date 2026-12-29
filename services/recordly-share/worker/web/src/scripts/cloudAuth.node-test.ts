@@ -1,13 +1,13 @@
-import { takeCommentReturn } from "./commentAuth.ts";
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { type TestContext, test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
 	beginCloudOAuth,
+	CloudSignupConsentRetryError,
 	cloudSignupMetadata,
 	completeCloudCallback,
-	CloudSignupConsentRetryError,
 } from "./cloudAuth.ts";
+import { takeCommentReturn } from "./commentAuth.ts";
 
 const authConfig = {
 	url: "https://fixture.supabase.test",
@@ -152,6 +152,9 @@ async function callbackFixture(t: TestContext, id: string) {
 
 test("a failed legal save resumes after reload with one code exchange and the original comment return", async (t) => {
 	const fixture = await callbackFixture(t, "resume");
+	// Signup began before the policy update. A retry must retain that exact receipt.
+	fixture.pending.signup_consent.version = "2026-10-29.1";
+	sessionStorage.setItem(fixture.noticeKey, JSON.stringify(fixture.pending));
 	const { saveCommentReturn } = await import("./commentAuth.ts");
 	saveCommentReturn("/s/original?t=12", fixture.challenge);
 	await assert.rejects(

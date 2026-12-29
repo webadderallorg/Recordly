@@ -1,5 +1,11 @@
 import { expect, type Page, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
+
+async function openClips(page: Page) {
+	await page.getByRole("button", { name: "Add", exact: true }).click();
+	await page.getByRole("menuitem", { name: "Import from Clips", exact: true }).click();
+}
 
 async function setup(page: Page) {
 	await installDesktopBridge(page, "filmstrip.mp4");
@@ -55,10 +61,6 @@ async function setup(page: Page) {
 	await expect(page.locator('[data-variant="clip"]')).toHaveAttribute("data-end-ms", "6000", {
 		timeout: 20000,
 	});
-	await expect(page.locator('[data-variant="clip"] img').first()).toBeVisible();
-	await expect(page.getByLabel("Loading preview")).toHaveCount(0);
-	await page.getByRole("button", { name: "Clips", exact: true }).click();
-	await expect(page.getByLabel("Select first.mp4")).toBeVisible();
 }
 
 test("Clips supports selection, remove all, undo and real timeline drag insertion", async ({
@@ -67,6 +69,10 @@ test("Clips supports selection, remove all, undo and real timeline drag insertio
 	const errors: string[] = [];
 	page.on("pageerror", (error) => errors.push(error.message));
 	await setup(page);
+	await expect(page.locator('[data-variant="clip"] img').first()).toBeVisible();
+	await expect(page.getByLabel("Loading preview")).toHaveCount(0);
+	await openClips(page);
+	await expect(page.getByLabel("Select first.mp4")).toBeVisible();
 	const panel = page.getByRole("complementary", { name: "Clips" });
 	await panel.getByRole("button", { name: "Open recordings folder", exact: true }).click();
 	await expect(page.locator("html")).toHaveAttribute("data-recordings-folder-opened", "true");
@@ -82,22 +88,14 @@ test("Clips supports selection, remove all, undo and real timeline drag insertio
 				.evaluate((image: HTMLImageElement) => image.naturalWidth),
 		)
 		.toBeGreaterThan(0);
-	await expect(panel.getByText("first.mp4", { exact: true })).toBeVisible();
-	const videosButton = page.getByRole("button", { name: "Clips", exact: true });
-	expect((await videosButton.boundingBox())!.x).toBeGreaterThan(
-		(await page.getByRole("button", { name: "Rename project", exact: true }).boundingBox())!.x,
-	);
 	expect((await panel.boundingBox())!.x).toBeLessThan(100);
-	await expect(videosButton).toHaveAttribute("aria-expanded", "true");
-	await panel
-		.locator('[data-recording-path="/recordings/first.mp4"] [data-slot="checkbox-control"]')
-		.click();
-	await expect(page.getByLabel("Select first.mp4")).toBeChecked();
+	await panel.getByLabel("Select first.mp4").click();
+	await expect(panel.getByLabel("Select first.mp4")).toHaveAttribute("aria-pressed", "true");
 	await panel.getByRole("button", { name: "Move selected videos to Trash", exact: true }).click();
 	await expect(page.getByLabel("Select first.mp4")).toHaveCount(0);
 	await page.keyboard.press("Meta+z");
 	await expect(page.getByLabel("Select first.mp4")).toBeVisible();
-	await panel.locator('[data-slot="checkbox-control"]').first().click();
+	await panel.getByText("Select all", { exact: true }).click();
 	await panel.getByRole("button", { name: "Move selected videos to Trash", exact: true }).click();
 	await expect(panel.getByText("Your recordings appear here")).toBeVisible();
 	await page.keyboard.press("Control+z");
@@ -120,19 +118,160 @@ test("Clips supports selection, remove all, undo and real timeline drag insertio
 	await expect(page.locator("[data-webcam-overlay]")).toBeHidden();
 	await page.keyboard.press("Meta+Shift+z");
 	await expect(clip).toHaveCount(2);
-	await panel.getByRole("searchbox", { name: "Search videos" }).fill("first");
-	await expect(panel.locator("[data-recording-path]")).toHaveCount(1);
-	await panel.getByRole("searchbox", { name: "Search videos" }).fill("");
+	await expect(panel.getByRole("searchbox")).toHaveCount(0);
 	await expect(panel.locator("[data-recording-path]")).toHaveCount(2);
 	await expect(panel.getByRole("img", { name: "Preview of second.mp4" })).toBeVisible();
 	await page.screenshot({
 		path: test.info().outputPath("videos-panel.png"),
 		animations: "disabled",
 	});
-	await page.getByRole("radio", { name: "Scene", exact: true }).click();
+	await panel.getByRole("button", { name: "Close Clips", exact: true }).click();
 	await expect(panel).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Add", exact: true })).toBeFocused();
 	await expect(page.getByRole("slider", { name: "Blur", exact: true })).toBeVisible();
 	expect(errors).toEqual([]);
+});
+
+test("Add Layer imports an external video into the current timeline and handles Cancel", async ({
+	page,
+}) => {
+	test.setTimeout(60000);
+	await setup(page);
+	await page.evaluate(() => {
+		let cancel = true;
+		window.electronAPI.openVideoFilePicker = async (options) => {
+			document.documentElement.dataset.preserveProject = String(options?.preserveProjectPath);
+			if (cancel) {
+				cancel = false;
+				return { success: false, canceled: true };
+			}
+			return { success: true, kind: "media", path: "/picked/outside.mp4" };
+		};
+		window.electronAPI.importRecording = async (_current, path) => {
+			document.documentElement.dataset.importedPath = path;
+			const url = `${location.origin}/tests/ui/fixtures/filmstrip.mp4`;
+			return {
+				success: true,
+				value: {
+					path: url,
+					url,
+					sourceStartMs: 6000,
+					durationMs: 1000,
+					totalDurationMs: 7000,
+				},
+			};
+		};
+	});
+	const clips = page.locator('[data-variant="clip"]');
+	const add = page.getByRole("button", { name: "Add", exact: true });
+	const importVideo = page.getByRole("menuitem", { name: "Import from device…", exact: true });
+	await expect(clips).toHaveCount(1);
+	await add.click();
+	await importVideo.click();
+	await expect(page.locator("html")).toHaveAttribute("data-preserve-project", "true");
+	await expect(page.locator("html")).not.toHaveAttribute("data-imported-path");
+	await expect(clips).toHaveCount(1);
+
+	await add.click();
+	await importVideo.click();
+	await expect(page.locator("html")).toHaveAttribute("data-imported-path", "/picked/outside.mp4");
+	await expect(clips).toHaveCount(2);
+	await expect(clips.last()).toHaveAttribute("data-start-ms", "6000");
+	await expect(clips.last()).toHaveAttribute("data-end-ms", "7000");
+});
+
+test("an import cannot replace another project that uses the same recording", async ({ page }) => {
+	test.setTimeout(60000);
+	await installDesktopBridge(page, "filmstrip.mp4");
+	await installDesktopBridgeOverrides(page, () => {
+		const videoPath = `${location.origin}/tests/ui/fixtures/filmstrip.mp4`;
+		const outputPath = "/recordings/combined.mp4";
+		const secondPath = "/projects/Second.recordly";
+		const project = (projectId: string, endMs: number) => ({
+			version: 2,
+			projectId,
+			videoPath,
+			editor: { clipRegions: [{ id: "clip-1", startMs: 0, endMs, speed: 1 }] },
+		});
+		window.electronAPI.loadCurrentProjectFile = async () => ({
+			success: true,
+			path: "/projects/First.recordly",
+			project: project("first", 6000),
+		});
+		window.electronAPI.saveProjectFile = async (_data, _name, path) => ({
+			success: true,
+			path,
+			projectId: "first",
+		});
+		window.electronAPI.listProjectFiles = async () => ({
+			success: true,
+			entries: [
+				{
+					path: secondPath,
+					name: "Second",
+					updatedAt: Date.now(),
+					thumbnailPath: null,
+					isCurrent: false,
+					isInProjectsDirectory: true,
+				},
+			],
+		});
+		window.electronAPI.openProjectFileAtPath = async (path) => ({
+			success: true,
+			path,
+			project: project("second", 3500),
+		});
+		window.electronAPI.onMenuLoadProject = (open) => {
+			window.addEventListener("test-open-projects", open);
+			return () => window.removeEventListener("test-open-projects", open);
+		};
+		window.electronAPI.openVideoFilePicker = async () => ({
+			success: true,
+			kind: "media",
+			path: "/picked/outside.mp4",
+		});
+		window.electronAPI.importRecording = async () => ({
+			success: true,
+			value: {
+				path: outputPath,
+				url: videoPath,
+				sourceStartMs: 6000,
+				durationMs: 1000,
+				totalDurationMs: 7000,
+			},
+		});
+		window.electronAPI.finishRecordingImport = async (path, accept) => {
+			if (path === outputPath && !accept) {
+				document.documentElement.dataset.importFinalizing = "true";
+				await new Promise<void>((resolve) =>
+					window.addEventListener("test-finish-import", () => resolve(), { once: true }),
+				);
+			} else {
+				document.documentElement.dataset.importRetainedPath = path;
+			}
+			return { success: true, value: null };
+		};
+	});
+	await page.goto("/?windowType=editor");
+	const clips = page.locator('[data-variant="clip"]');
+	await expect(clips).toHaveAttribute("data-end-ms", "6000", { timeout: 20000 });
+	await page.getByRole("button", { name: "Add", exact: true }).click();
+	await page.getByRole("menuitem", { name: "Import from device…", exact: true }).click();
+	const html = page.locator("html");
+	await expect(html).toHaveAttribute("data-import-finalizing", "true");
+
+	await page.evaluate(() => window.dispatchEvent(new Event("test-open-projects")));
+	const dashboard = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
+	await dashboard.getByRole("button", { name: "Second", exact: true }).click();
+	await expect(page.getByRole("button", { name: "Rename project" })).toHaveText("Second");
+	await expect(clips).toHaveAttribute("data-end-ms", "3500");
+	await page.evaluate(() => window.dispatchEvent(new Event("test-finish-import")));
+	await expect(
+		page.getByText("The project changed while importing.", { exact: false }),
+	).toBeVisible();
+	await expect(html).toHaveAttribute("data-import-retained-path", /filmstrip\.mp4$/);
+	await expect(clips).toHaveCount(1);
+	await expect(clips).toHaveAttribute("data-end-ms", "3500");
 });
 
 test("generating captions leaves the current media session intact and shows the cues", async ({
@@ -292,7 +431,7 @@ test("HUD source control and Linux source rows have no default gray fill or outl
 			},
 		];
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const source = page.getByRole("button", {
 		name: "Choose recording source",
 		exact: true,
@@ -309,73 +448,150 @@ test("HUD source control and Linux source rows have no default gray fill or outl
 	await expect(row).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
-test("Clips shows original filenames and truncates long names beside real still previews", async ({
-	page,
-}) => {
+test("Clips shows duration and recording details in a flat, filterable grid", async ({ page }) => {
+	test.setTimeout(60_000);
 	await setup(page);
 	await page.evaluate(() => {
+		const now = Date.now();
+		const day = 86_400_000;
+		const recordings = [
+			...Array.from({ length: 18 }, (_, index) => ({
+				name: `recent-${index}.mp4`,
+				createdAt: now - index * 1000,
+			})),
+			{ name: "last-month.mp4", createdAt: now - 14 * day },
+			{ name: "older-recording.mp4", createdAt: now - 40 * day },
+		];
 		window.electronAPI.listRecordings = async () => ({
 			success: true,
-			value: [
-				"recording-1789866953739.mp4",
-				"client-onboarding-walkthrough-with-a-very-long-file-name.mp4",
-			].map((name) => ({
+			value: recordings.map(({ name, createdAt }) => ({
 				path: `/recordings/${name}`,
 				name,
 				bytes: 1024,
-				createdAt: Date.now(),
+				createdAt,
+				fileCreatedAt: Date.UTC(2020, 6, 15, 12),
 				url: "",
 			})),
 		});
+		window.electronAPI.probeNativeVideoMetadata = async () => ({
+			success: true,
+			metadata: {
+				width: 1920,
+				height: 1080,
+				duration: 125,
+				frameRate: 30,
+				codec: "h264",
+				hasAudio: false,
+			},
+		});
+		let imported = 0;
+		window.electronAPI.importRecording = async (_current, path) => {
+			document.documentElement.dataset.importOrder =
+				(document.documentElement.dataset.importOrder || "") + path + ";";
+			const url = `${location.origin}/tests/ui/fixtures/filmstrip.mp4`;
+			return {
+				success: true,
+				value: {
+					path: `/sequence-${++imported}.mp4`,
+					url,
+					sourceStartMs: 6000 + (imported - 1) * 1000,
+					durationMs: 1000,
+					totalDurationMs: 6000 + imported * 1000,
+				},
+			};
+		};
 	});
-	const toggle = page.getByRole("button", { name: "Clips", exact: true });
-	await toggle.click();
-	await toggle.click();
+	await openClips(page);
 	const panel = page.getByRole("complementary", { name: "Clips" });
-	await expect(panel.getByText("recording-1789866953739.mp4", { exact: true })).toBeVisible();
-	const name = panel.getByText("client-onboarding-walkthrough-with-a-very-long-file-name.mp4", {
-		exact: true,
-	});
-	await expect(name).toBeVisible();
-	expect(
-		await name.evaluate((node) => ({
-			overflow: getComputedStyle(node).textOverflow,
-			clipped: node.scrollWidth > node.clientWidth,
-		})),
-	).toEqual({ overflow: "ellipsis", clipped: true });
-	await expect(panel.locator("img")).toHaveCount(2);
-	await expect
-		.poll(() =>
-			panel
-				.locator("img")
-				.evaluateAll((images) =>
-					images.every((image) => (image as HTMLImageElement).naturalWidth > 0),
-				),
-		)
-		.toBe(true);
-	expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+	const cards = panel.locator("[data-recording-path]");
+	const recent = panel.getByLabel("Select recent-0.mp4");
+	const older = panel.getByLabel("Select older-recording.mp4");
+	const importButton = panel.getByRole("button", { name: "Import", exact: true });
+	await expect(cards).toHaveCount(20);
+	await expect(importButton).toBeDisabled();
+	await expect(recent.locator("[data-thumbnail-duration]")).toHaveText("2:05");
+	await expect(panel.getByRole("heading", { level: 3 })).toHaveCount(0);
+	await expect(panel.getByRole("img", { name: "Preview of recent-0.mp4" })).toBeVisible();
+	await expect(panel.getByRole("button", { name: /^Show details/ })).toHaveCount(0);
+	await recent.hover();
+	const tooltip = page.getByRole("tooltip");
+	await expect(tooltip.getByText("recent-0.mp4", { exact: true })).toBeVisible();
+	await expect(tooltip.locator("time")).toHaveAttribute("datetime", "2020-07-15T12:00:00.000Z");
+	await expect(tooltip).toContainText("Last created");
+	await expect(tooltip).toContainText("kB");
+	const allDates = panel.getByRole("button", { name: "Time filters, All", exact: true });
+	await allDates.hover();
+	await expect(tooltip).toHaveCount(0);
+	await allDates.press("Tab");
+	await expect(recent).toBeFocused();
+	await expect(tooltip.getByText("recent-0.mp4", { exact: true })).toBeVisible();
+	await expect(recent).toHaveAttribute("aria-pressed", "false");
+	await expect(older).not.toBeInViewport();
+	await older.click();
+	await expect(older).toBeInViewport();
+	const previous = (await panel.getByLabel("Select last-month.mp4").boundingBox())!;
+	const last = (await older.boundingBox())!;
+	expect(last.y).toBe(previous.y);
+	expect(last.x).toBeGreaterThan(previous.x);
+	await expect(importButton).toBeInViewport();
+
+	await allDates.click();
+	await expect(page.getByRole("menu", { name: "Time filters" })).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(allDates).toBeFocused();
+	await allDates.click();
+	await page.getByRole("menuitemradio", { name: "Last 7 days" }).press("Space");
+	await expect(cards).toHaveCount(18);
+	await expect(recent).toBeInViewport();
+	await expect(panel.getByLabel("Select all videos")).not.toBeChecked();
+	const lastWeek = panel.getByRole("button", { name: "Time filters, Last 7 days", exact: true });
+	await page.keyboard.press("Escape");
+	await expect(lastWeek).toBeFocused();
+	await lastWeek.click();
+	await page.getByRole("menuitemradio", { name: "Last 30 days" }).click();
+	await expect(cards).toHaveCount(19);
+	await expect(panel.getByText("1 selected")).toBeVisible();
+
+	await recent.press("Space");
+	const rangeEnd = panel.getByLabel("Select recent-2.mp4");
+	await rangeEnd.click({ modifiers: ["Shift"] });
+	await expect(panel.getByLabel("Select recent-1.mp4")).toHaveAttribute("aria-pressed", "true");
+	await expect(panel.getByText("4 selected")).toBeVisible();
+	await panel.getByLabel("Select recent-1.mp4").click();
+	await rangeEnd.click();
+	await expect(panel.getByText("2 selected")).toBeVisible();
 	await page.screenshot({
-		path: test.info().outputPath("videos-filenames.png"),
+		path: test.info().outputPath("clips-gallery.png"),
 		animations: "disabled",
 	});
+	await importButton.click();
+	await expect(page.locator('[data-variant="clip"]')).toHaveCount(3);
+	await expect(page.locator("html")).toHaveAttribute(
+		"data-import-order",
+		"/recordings/recent-0.mp4;/recordings/older-recording.mp4;",
+	);
+	await expect(importButton).toBeDisabled();
 });
 
 for (const enabled of [true, false]) {
 	test(`imported recordings stay unzoomed with automatic zooms ${enabled ? "on" : "off"}`, async ({
 		page,
 	}) => {
+		test.setTimeout(60_000);
 		await setup(page);
 		await installDesktopBridgeOverrides(page, () => {
 			const get = window.electronAPI.getAppSetting;
 			window.electronAPI.getAppSetting = (key) =>
-				key === "recordly.editor.preferences"
+				key === "recordly.editor.preferences.v2"
 					? JSON.parse(localStorage.getItem(key) ?? "{}")
 					: get(key);
 		});
 		await page.evaluate((enabled) => {
-			const prefs = JSON.parse(localStorage.getItem("recordly.editor.preferences") || "{}");
+			const prefs = JSON.parse(
+				localStorage.getItem("recordly.editor.preferences.v2") || "{}",
+			);
 			localStorage.setItem(
-				"recordly.editor.preferences",
+				"recordly.editor.preferences.v2",
 				JSON.stringify({ ...prefs, autoApplyFreshRecordingAutoZooms: enabled }),
 			);
 		}, enabled);
@@ -391,7 +607,7 @@ for (const enabled of [true, false]) {
 		if (enabled) await expect(automatic).toBeChecked();
 		else await expect(automatic).not.toBeChecked();
 		await page.keyboard.press("Escape");
-		await page.getByRole("button", { name: "Clips", exact: true }).click();
+		await openClips(page);
 		await page.evaluate(() => {
 			let count = 0;
 			window.electronAPI.importRecording = async (current, path) => {
@@ -419,9 +635,9 @@ for (const enabled of [true, false]) {
 			});
 		});
 		const panel = page.getByRole("complementary", { name: "Clips" });
-		await panel.locator('[data-slot="checkbox-control"]').first().click();
-		await expect(page.getByLabel("Select first.mp4")).toBeChecked();
-		await expect(page.getByLabel("Select second.mp4")).toBeChecked();
+		await panel.getByText("Select all", { exact: true }).click();
+		await expect(page.getByLabel("Select first.mp4")).toHaveAttribute("aria-pressed", "true");
+		await expect(page.getByLabel("Select second.mp4")).toHaveAttribute("aria-pressed", "true");
 		await panel
 			.locator('[data-recording-path="/recordings/second.mp4"]')
 			.dragTo(page.locator('[data-variant="clip"]'), {
@@ -471,14 +687,13 @@ test("cancelling a batch keeps completed clips and stops the remaining import", 
 		};
 	});
 	const panel = page.getByRole("complementary", { name: "Clips" });
-	await panel.locator('[data-slot="checkbox-control"]').first().click();
-	await panel
-		.locator('[data-recording-path="/recordings/second.mp4"]')
-		.dragTo(page.locator('[data-variant="clip"]'), {
-			targetPosition: { x: 5, y: 15 },
-		});
+	await openClips(page);
+	await panel.getByText("Select all", { exact: true }).click();
+	await panel.getByRole("button", { name: "Import", exact: true }).click();
 	await expect(page.locator("html")).toHaveAttribute("data-pending-import", "true");
 	await page.getByRole("button", { name: "Cancel", exact: true }).click();
 	await expect(page.getByText("Adding video…")).toHaveCount(0);
 	await expect(page.locator('[data-variant="clip"]')).toHaveCount(2);
+	await expect(panel.getByLabel("Select first.mp4")).toHaveAttribute("aria-pressed", "false");
+	await expect(panel.getByLabel("Select second.mp4")).toHaveAttribute("aria-pressed", "true");
 });

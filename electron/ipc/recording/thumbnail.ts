@@ -1,18 +1,22 @@
-import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { app } from "electron";
+import { thumbnailContentSize } from "../../../src/lib/projectThumbnail";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { resolveApprovedLocalMediaPath } from "../project/manager";
 import { getRecordingsDir } from "../utils";
 
 const run = promisify(execFile);
+const content = thumbnailContentSize(384, 216);
+const THUMBNAIL_FILTER = `scale=${content.width}:${content.height}:force_original_aspect_ratio=decrease:flags=lanczos,pad=384:216:(ow-iw)/2:(oh-ih)/2:color=0xe9edf5`;
+const THUMBNAIL_QUALITY = "3";
 const pending = new Map<string, Promise<string>>();
 let queue = Promise.resolve();
 
-/** Decode one small still, never a video player per library row. */
+/** Decode one still per recording for the library. */
 export async function getRecordingThumbnail(candidate: string): Promise<string> {
 	const root = await fs.realpath(await getRecordingsDir());
 	const file = await resolveApprovedLocalMediaPath(candidate);
@@ -20,7 +24,11 @@ export async function getRecordingThumbnail(candidate: string): Promise<string> 
 		throw new Error("Recording is outside the Videos library");
 	const stat = await fs.stat(file);
 	if (!stat.isFile()) throw new Error("Recording is not a file");
-	const key = createHash("sha256").update(`${file}:${stat.mtimeMs}:${stat.size}`).digest("hex");
+	const key = createHash("sha256")
+		.update(
+			JSON.stringify([file, stat.mtimeMs, stat.size, THUMBNAIL_FILTER, THUMBNAIL_QUALITY]),
+		)
+		.digest("hex");
 	const existing = pending.get(key);
 	if (existing) return existing;
 	const cache = path.join(app.getPath("userData"), "recording-thumbnails", `${key}.jpg`);
@@ -32,7 +40,7 @@ export async function getRecordingThumbnail(candidate: string): Promise<string> 
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 			const generation = queue.then(async () => {
 				const result = await run(
-					getFfmpegBinaryPath(),
+					await getFfmpegBinaryPath(),
 					[
 						"-hide_banner",
 						"-loglevel",
@@ -46,9 +54,9 @@ export async function getRecordingThumbnail(candidate: string): Promise<string> 
 						"1",
 						"-an",
 						"-vf",
-						"scale=160:90:force_original_aspect_ratio=increase,crop=160:90",
+						THUMBNAIL_FILTER,
 						"-q:v",
-						"5",
+						THUMBNAIL_QUALITY,
 						"-f",
 						"image2pipe",
 						"-c:v",
