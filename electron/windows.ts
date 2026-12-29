@@ -629,7 +629,9 @@ export function getHudOverlayInteractiveBounds() {
 ipcMain.handle("hud-overlay-set-teleprompter-active", async (event, active: boolean) => {
 	if (getHudOverlayWindow()?.webContents !== event.sender || typeof active !== "boolean")
 		return false;
-	if (!active && !hudOverlayTeleprompterActive) return true;
+	// The requested state can already be false while a native release is pending or failed.
+	const needsNativeUpdate = process.platform === "darwin" && Boolean(nativeCaptureProcess);
+	if (!active && !hudOverlayTeleprompterActive && !needsNativeUpdate) return true;
 	hudOverlayTeleprompterActive = active;
 	const applied = reassertHudOverlayCaptureProtection();
 	if (active && process.platform === "win32" && !applied) {
@@ -638,7 +640,7 @@ ipcMain.handle("hud-overlay-set-teleprompter-active", async (event, active: bool
 	}
 	// ScreenCaptureKit can already be running before the renderer enters recording.
 	// Never let the HUD reveal the script on an unconfirmed live filter update.
-	if (process.platform === "darwin" && nativeCaptureProcess) {
+	if (needsNativeUpdate) {
 		const result = await queueHudCaptureProtection();
 		if (!result.success) return false;
 	}

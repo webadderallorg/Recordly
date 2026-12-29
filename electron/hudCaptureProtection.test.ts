@@ -351,6 +351,17 @@ it("serializes teleprompter exclusions with preferences during native countdown"
 	send.mockRejectedValueOnce(new Error("filter rejected"));
 	await expect(toggle(event, true)).resolves.toBe(false);
 	await expect(toggle({ sender: {} }, true)).resolves.toBe(false);
+
+	// A failed release leaves the helper excluding this process even though
+	// the HUD has already requested that the script be hidden.
+	await expect(toggle(event, true)).resolves.toBe(true);
+	await save(event, false);
+	expect(send).toHaveBeenLastCalledWith(context.nativeCaptureProcess, [734]);
+	send.mockClear();
+	send.mockRejectedValueOnce(new Error("release rejected"));
+	await expect(toggle(event, false)).resolves.toBe(false);
+	await expect(toggle(event, false)).resolves.toBe(true);
+	expect(send.mock.calls.map((call) => call[1])).toEqual([[], []]);
 });
 
 it("requires confirmed Windows capture protection before acknowledging a script", async () => {

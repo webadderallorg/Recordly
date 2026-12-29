@@ -383,3 +383,29 @@ it("only matches entire tokens with optional surrounding punctuation", () => {
 		{ startMs: 300, endMs: 400 },
 	]);
 });
+
+it("keeps a timed translation only on its own side of a filler cut", () => {
+	const word = { text: "Bitte", startMs: 1500, endMs: 3000 };
+	const cue: CaptionCue = {
+		id: "a",
+		startMs: 0,
+		endMs: 3000,
+		text: "Yes um please",
+		language: "original",
+		words: [
+			{ text: "Yes", startMs: 0, endMs: 1000 },
+			{ text: "um", startMs: 1000, endMs: 1500 },
+			{ text: "please", startMs: 1500, endMs: 3000 },
+		],
+		alternates: [{ language: "de", text: "Bitte", words: [word] }],
+	};
+	const cuts = planFillerCuts([cue]);
+	const parts = captionsAfterCuts([cue], cuts);
+	expect(chooseVariant(parts[0], "de")).toBeNull();
+	expect(chooseVariant(parts[1], "de")).toMatchObject({ text: "Bitte", words: [word] });
+	const translated = chooseVariant(cue, "de");
+	if (!translated) throw new Error("Missing German translation");
+	const active = captionsAfterCuts([translated], cuts);
+	expect(active.map((part) => part.text)).toEqual(["Yes", "Bitte"]);
+	expect(active.map((part) => chooseVariant(part, "original")?.text)).toEqual(["Yes", "please"]);
+});

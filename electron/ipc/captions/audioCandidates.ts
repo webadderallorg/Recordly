@@ -3,6 +3,8 @@ import type { CompanionAudioCandidate } from "../types";
 export type CaptionAudioCandidate = {
 	path: string;
 	label: string;
+	offsetMs?: number;
+	duplicatesMicrophone?: boolean;
 };
 
 export function getCaptionCompanionAudioCandidates(

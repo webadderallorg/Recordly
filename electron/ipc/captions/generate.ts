@@ -13,7 +13,9 @@ import {
 	getCompanionAudioStartDelayMs,
 	getUsableCompanionAudioCandidates,
 } from "../recording/diagnostics";
+import { isLibrarySequenceSource } from "../recording/sequenceSource";
 import { recordAppProcessDiagnostic } from "../register/exportDiagnostics";
+import type { CaptionCuePayload } from "../types";
 import { normalizeVideoSourcePath } from "../utils";
 import { type CaptionAudioCandidate, getCaptionCompanionAudioCandidates } from "./audioCandidates";
 import { resolveInstalledCaptionModel } from "./captionModels";
@@ -21,7 +23,7 @@ import { mergeCaptionSources } from "./mergeSources";
 import { readWhisperCaptionOutput } from "./output";
 import { transcribeParakeetAudio } from "./parakeet";
 import { getParakeetModelStatus } from "./parakeetModel";
-import { shouldRetryWhisperWithoutJson } from "./parser";
+import { buildCaptionTextFromWords, shouldRetryWhisperWithoutJson } from "./parser";
 import { isMissingWindowsWhisperRuntimeDependency } from "./runtimeErrors";
 import { segmentCuesIntoPhrases } from "./segment";
 import {
@@ -181,13 +183,13 @@ export async function resolveWhisperExecutablePath(preferredPath?: string | null
 }
 
 export async function resolveCaptionAudioCandidates(videoPath: string) {
-	const candidates: Array<{ path: string; label: string; offsetMs?: number }> = [];
+	const candidates: CaptionAudioCandidate[] = [];
 	const seenPaths = new Set<string>();
 
 	const pushCandidate = (
 		candidatePath: string | null | undefined,
 		label: string,
-		offsetMs?: number,
+		metadata?: Pick<CaptionAudioCandidate, "offsetMs" | "duplicatesMicrophone">,
 	) => {
 		const normalizedCandidatePath = normalizeVideoSourcePath(candidatePath);
 		if (!normalizedCandidatePath || seenPaths.has(normalizedCandidatePath)) {
@@ -195,7 +197,7 @@ export async function resolveCaptionAudioCandidates(videoPath: string) {
 		}
 
 		seenPaths.add(normalizedCandidatePath);
-		candidates.push({ path: normalizedCandidatePath, label, ...(offsetMs && { offsetMs }) });
+		candidates.push({ path: normalizedCandidatePath, label, ...metadata });
 	};
 
 	const companionAudio = await getUsableCompanionAudioCandidates(videoPath);
@@ -205,17 +207,30 @@ export async function resolveCaptionAudioCandidates(videoPath: string) {
 	)) {
 		pushCandidate(candidate.path, candidate.label);
 	}
-	pushCandidate(videoPath, "recording");
+	// Match playback's native mic-only layout. A browser .mic.wav supplements
+	// the recording, so the embedded audio is independent in that case.
+	const macMicrophones = companionAudio.filter(
+		(c) => c.platform === "mac" && c.usablePaths.includes(c.micPath),
+	);
+	const nativeMicOnly =
+		macMicrophones.length > 0 &&
+		macMicrophones.every((c) => !c.micPath.endsWith(".mic.wav")) &&
+		!companions.some((c) => c.label === "system audio sidecar");
+	// Appends embed a mix. Only discard it when both lossless stems are present.
+	const sequenceMix =
+		isLibrarySequenceSource(videoPath) &&
+		companionAudio.some(
+			(c) => c.usablePaths.includes(c.micPath) && c.usablePaths.includes(c.systemPath),
+		);
+	pushCandidate(videoPath, "recording", { duplicatesMicrophone: nativeMicOnly || sequenceMix });
 	for (const candidate of companions) {
 		pushCandidate(candidate.path, candidate.label);
 	}
 
 	const requestedRecordingSession = await resolveRecordingSession(videoPath);
-	pushCandidate(
-		requestedRecordingSession?.webcamPath,
-		"linked webcam recording",
-		requestedRecordingSession?.timeOffsetMs,
-	);
+	pushCandidate(requestedRecordingSession?.webcamPath, "linked webcam recording", {
+		offsetMs: requestedRecordingSession?.timeOffsetMs,
+	});
 
 	return candidates;
 }
@@ -348,7 +363,10 @@ export async function detectRecordingSilenceIntervals(
 		const delayMs = sidecar ? ((await getCompanionAudioStartDelayMs(candidate.path)) ?? 0) : 0;
 		// Use one detector per audio stream. Mixing down first can hide speech
 		// through channel cancellation, and transcription's fallback skips tracks.
-		for (let streamIndex = 0; ; streamIndex++) {
+		// Only stream zero is the known inline copy. Keep independent streams,
+		// including additional embedded tracks, in the protection check.
+		const firstStream = protectOtherTracks && candidate.duplicatesMicrophone ? 1 : 0;
+		for (let streamIndex = firstStream; ; streamIndex++) {
 			try {
 				const detected = await detectSilenceIntervals({
 					ffmpegPath,
@@ -390,6 +408,32 @@ export async function detectRecordingSilenceIntervals(
 	if (foundPrimary && !common) return [{ startMs: 0, endMs: Number.POSITIVE_INFINITY }];
 	if (!common) throw new NoCaptionAudioError("No audio was found in the recording.");
 	return common;
+}
+
+// Segment against the unmodified WAV first, then align linked webcam audio
+// with the recording clock used by silence detection and filler cuts.
+function alignCaptionCues(cues: CaptionCuePayload[], offsetMs = 0): CaptionCuePayload[] {
+	if (!offsetMs) return cues;
+	const shift = <T extends { startMs: number; endMs: number }>(span: T) => ({
+		...span,
+		startMs: Math.max(0, span.startMs + offsetMs),
+		endMs: span.endMs + offsetMs,
+	});
+	return cues.flatMap((cue) => {
+		const shifted = shift(cue);
+		if (shifted.endMs <= shifted.startMs) return [];
+		if (!cue.words?.length) return [shifted];
+		const words = cue.words.map(shift).filter((word) => word.endMs > word.startMs);
+		if (!words.length) return [];
+		return [
+			{
+				...shifted,
+				words,
+				text:
+					words.length === cue.words.length ? cue.text : buildCaptionTextFromWords(words),
+			},
+		];
+	});
 }
 
 async function generateCaptionsForSource(
@@ -523,7 +567,7 @@ async function generateCaptionsForSource(
 		}
 
 		return {
-			cues: cuesToReturn,
+			cues: alignCaptionCues(cuesToReturn, audioSource.offsetMs),
 			audioSourceLabel: audioSource.label,
 		};
 	} finally {
@@ -563,7 +607,15 @@ export async function generateAutoCaptionsFromVideo(options: AutoCaptionGenerati
 		}
 	};
 	const micCues = await transcribeTrack(microphone);
-	const systemCues = await transcribeTrack([...system, ...secondary]);
+	// Keep the inline copy available for recovery, without marking a successful
+	// mic transcript as overlapping itself.
+	const otherSources = [
+		...system,
+		...secondary.filter((source) => micCues instanceof Error || !source.duplicatesMicrophone),
+	];
+	if (!otherSources.length && !(micCues instanceof Error))
+		return { cues: micCues, audioSourceLabel: "microphone audio sidecar" };
+	const systemCues = await transcribeTrack(otherSources);
 	if (micCues instanceof Error && systemCues instanceof Error) {
 		if (micCues instanceof CaptionAudioExtractionError) throw micCues;
 		if (systemCues instanceof CaptionAudioExtractionError) throw systemCues;

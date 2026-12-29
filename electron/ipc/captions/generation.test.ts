@@ -548,3 +548,123 @@ describe("dead air detection", () => {
 		);
 	});
 });
+
+describe("effective audio tracks for filler protection", () => {
+	const approve = async (file: string) => file;
+	function tracks(silence: Record<string, string>) {
+		mocks.exec.mockImplementation(async (_bin: string, args: string[]) => {
+			if (!args.includes("-map")) return { stderr: "" };
+			const input = args[args.indexOf("-i") + 1];
+			const map = args[args.indexOf("-map") + 1];
+			const times = silence[`${input}:${map}`];
+			if (times === undefined)
+				throw Object.assign(new Error(), {
+					stderr: `Stream map '${map}' matches no streams.`,
+				});
+			return {
+				stderr: times
+					? `[silencedetect @ 0x1] silence_start: 1\n[silencedetect @ 0x1] silence_end: ${times}`
+					: "",
+			};
+		});
+	}
+	it("does not treat the native microphone's MP4 copy as another speaker", async () => {
+		mocks.companions.mockResolvedValue([
+			{
+				platform: "mac",
+				micPath: "/video.mic.m4a",
+				systemPath: "/video.system.m4a",
+				usablePaths: ["/video.mic.m4a"],
+			},
+		]);
+		tracks({ "/video.mic.m4a:0:a:0": "", "/video.mp4:0:a:0": "" });
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([
+			{ startMs: 0, endMs: Infinity },
+		]);
+		expect(
+			(await generateAutoCaptionsFromVideo(options)).cues[0].overlappingSystemSpeech,
+		).toBeUndefined();
+		expect(whisperCalls()).toHaveLength(1);
+	});
+	it("recovers a failed native mic transcript from the embedded copy", async () => {
+		mocks.companions.mockResolvedValue([
+			{
+				platform: "mac",
+				micPath: "/video.mic.m4a",
+				systemPath: "/video.system.m4a",
+				usablePaths: ["/video.mic.m4a"],
+			},
+		]);
+		tracks({ "/video.mp4:0:a:0": "" });
+		expect((await generateAutoCaptionsFromVideo(options)).cues[0].text).toBe("Hello world.");
+	});
+	it("still protects independent embedded streams beside a native mic copy", async () => {
+		mocks.companions.mockResolvedValue([
+			{
+				platform: "mac",
+				micPath: "/video.mic.m4a",
+				systemPath: "/video.system.m4a",
+				usablePaths: ["/video.mic.m4a"],
+			},
+		]);
+		tracks({ "/video.mic.m4a:0:a:0": "", "/video.mp4:0:a:0": "", "/video.mp4:0:a:1": "3" });
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([
+			{ startMs: 1000, endMs: 3000 },
+		]);
+	});
+	it("keeps embedded system speech alongside a browser mic", async () => {
+		mocks.companions.mockResolvedValue([
+			{
+				platform: "mac",
+				micPath: "/video.mic.wav",
+				systemPath: "/video.system.m4a",
+				usablePaths: ["/video.mic.wav"],
+			},
+		]);
+		tracks({ "/video.mic.wav:0:a:0": "", "/video.mp4:0:a:0": "2" });
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([
+			{ startMs: 1000, endMs: 2000 },
+		]);
+	});
+	it.each([
+		true,
+		false,
+	])("protects system speech in an append (system stem present=%s)", async (hasSystem) => {
+		const stem = "/.recordly-media/12345678-1234-1234-1234-123456789012";
+		const micPath = stem + ".mic.wav",
+			systemPath = stem + ".system.wav",
+			file = stem + ".mp4";
+		mocks.companions.mockResolvedValue([
+			{
+				platform: "win",
+				micPath,
+				systemPath,
+				usablePaths: hasSystem ? [micPath, systemPath] : [micPath],
+			},
+		]);
+		tracks({ [micPath + ":0:a:0"]: "", [file + ":0:a:0"]: "", [systemPath + ":0:a:0"]: "2" });
+		expect(await detectRecordingSilenceIntervals(file, approve, true)).toEqual(
+			hasSystem ? [{ startMs: 1000, endMs: 2000 }] : [],
+		);
+	});
+	it.each([
+		500, -500, -1000,
+	])("aligns webcam-only transcript and word times by %i ms", async (offset) => {
+		mocks.session.mockResolvedValue({ webcamPath: "/camera.mp4", timeOffsetMs: offset });
+		tracks({ "/camera.mp4:0:a:0": "" });
+		const { cues } = await generateAutoCaptionsFromVideo(options);
+		expect(cues[0]).toMatchObject({
+			startMs: Math.max(0, offset),
+			endMs: 2080 + offset,
+			text: offset === -1000 ? "world." : "Hello world.",
+		});
+		expect(cues[0].words?.map(({ startMs, endMs }) => [startMs, endMs])).toEqual(
+			[
+				[0, 900],
+				[900, 2000],
+			]
+				.filter(([, end]) => end + offset > 0)
+				.map(([start, end]) => [Math.max(0, start + offset), end + offset]),
+		);
+	});
+});

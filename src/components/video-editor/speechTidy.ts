@@ -216,10 +216,10 @@ export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): Capt
 				}),
 			});
 		}
-		// Every retained phrase must remain switchable. If a translation cannot
-		// be divided, keep it intact on each phrase without inventing word timings.
+		// Only untimed translations need a text fallback. An empty timed fragment
+		// means the translation has no words in that interval.
 		for (const track of cue.alternates ?? []) {
-			if (!fragments.length) continue;
+			if (!fragments.length || track.words?.length) continue;
 			const parts = partitionCaptionText(track.text, fragments);
 			const indivisible = parts.some((text) => !text);
 			for (const [i, part] of fragments.entries()) {
