@@ -1,5 +1,6 @@
 import {
 	type ClipRegion,
+	type CursorTelemetryPoint,
 	DEFAULT_CONNECTED_ZOOM_GAP_MS,
 	findClipAtTimelineTime,
 	getClipSourceEndMs,
@@ -110,6 +111,24 @@ type Options = Omit<
 	cursorTimeMsForTimelineMs?: (timelineMs: number) => number;
 };
 
+// Keep both interpolation endpoints inside the retained source interval.
+// A clip can start or end between samples, or contain no samples at all.
+function retainedCursorRange(clip: ClipRegion, samples: CursorTelemetryPoint[]) {
+	const lowerBound = (timeMs: number) => {
+		let low = 0;
+		let high = samples.length;
+		while (low < high) {
+			const mid = (low + high) >>> 1;
+			if (samples[mid].timeMs < timeMs) low = mid + 1;
+			else high = mid;
+		}
+		return low;
+	};
+	const first = lowerBound(getClipSourceStartMs(clip));
+	const end = lowerBound(getClipSourceEndMs(clip));
+	return first < end ? { first: samples[first].timeMs, last: samples[end - 1].timeMs } : null;
+}
+
 export function createCameraSampler() {
 	let last: unknown[] = [];
 	let clock: ReturnType<typeof buildClock> | undefined;
@@ -119,22 +138,26 @@ export function createCameraSampler() {
 			const springScale = createSpringState(1),
 				springX = createSpringState(0),
 				springY = createSpringState(0);
-			// Last portrait target, held across timeline gaps (see below).
+			const followClips =
+				options.portraitMouseFollow && options.clipRegions?.length
+					? options.clipRegions
+					: undefined;
 			let lastTarget: SceneZoomTarget | undefined;
+			let previousClip: ClipRegion | null = null;
+			let retained: ReturnType<typeof retainedCursorRange> = null;
 			const step = (timeMs: number) => {
-				// A grid step between clips has no retained source frame:
-				// mapping it would land on a clip boundary whose source time
-				// can belong to removed footage, and reading that cursor
-				// position would steer the framing retained after the gap.
-				// Hold the previous target instead; before the first clip
-				// that is the centered full-bleed crop.
-				const followClips =
-					options.portraitMouseFollow && options.clipRegions?.length
-						? options.clipRegions
-						: undefined;
 				const activeClip = followClips ? findClipAtTimelineTime(timeMs, followClips) : null;
+				if (activeClip !== previousClip) {
+					previousClip = activeClip;
+					retained =
+						activeClip && options.cursorTelemetry
+							? retainedCursorRange(activeClip, options.cursorTelemetry)
+							: null;
+				}
 				let target: SceneZoomTarget;
-				if (followClips && !activeClip) {
+				// Hold the last target across gaps and clips with no retained samples.
+				// Before the first such target, use the centered full-bleed crop.
+				if (followClips && !retained) {
 					target =
 						lastTarget ??
 						resolveSceneZoomTarget({
@@ -150,11 +173,10 @@ export function createCameraSampler() {
 						: options.clipRegions && options.clipRegions.length > 0
 							? mapTimelineTimeToSourceTime(timeMs, options.clipRegions)
 							: timeMs;
-					// A fractional grid step can round onto the exclusive source out-point.
-					if (activeClip) {
+					if (retained) {
 						cursorTimeMs = Math.max(
-							getClipSourceStartMs(activeClip),
-							Math.min(cursorTimeMs, getClipSourceEndMs(activeClip) - 1),
+							retained.first,
+							Math.min(cursorTimeMs, retained.last),
 						);
 					}
 					target = resolveSceneZoomTarget({

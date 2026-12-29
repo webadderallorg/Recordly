@@ -141,6 +141,24 @@ it("checks auto zoom against the editor's delayed click timing while leaving man
 	scene.zoomRegions[0].mode = "manual";
 	expect(review()).not.toContain("early_auto_zoom_boundary");
 });
+it("ignores hidden zooms when reviewing portrait follow", () => {
+	const scene = {
+		portraitMouseFollow: true,
+		cursorTelemetry: [],
+		clipRegions: [],
+		annotationRegions: [{ startMs: 100, endMs: 400 }],
+		zoomRegions: [
+			{ id: "a", mode: "manual", startMs: 1000, endMs: 1400 },
+			{ id: "b", mode: "manual", startMs: 1200, endMs: 1500 },
+		],
+	} as unknown as Parameters<typeof reviewTimeline>[0];
+	const range = { startMs: 0, endMs: 8000, count: 5 };
+	const review = reviewTimeline(scene, 8000, range);
+	expect(review).toEqual(reviewTimeline({ ...scene, zoomRegions: [] }, 8000, range));
+	expect(review).toMatchObject({ findings: [], zoomCount: 0, overlayCount: 1 });
+	expect(review.timesMs).toContain(250);
+});
+
 it("reports overlay clipping and occlusion in rendered coordinates and draw order", () => {
 	const boxes = [
 		{ id: "text", x: 0, y: 0, width: 100, height: 50 },

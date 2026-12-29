@@ -20,13 +20,15 @@ export function reviewTimeline(scene: Scene, totalMs: number, range: Range) {
 		totalMs,
 		motion: scene,
 	};
-	const { suggestions } = buildInteractionZoomSuggestions(suggestionInput);
+	const suggestions = scene.portraitMouseFollow
+		? []
+		: buildInteractionZoomSuggestions(suggestionInput).suggestions;
 	const candidates = new Set<number>();
 	const add = (ms: number) => {
 		const t = Math.round(ms);
 		if (t >= startMs && t < endMs) candidates.add(t);
 	};
-	const zooms = scene.zoomRegions
+	const zooms = (scene.portraitMouseFollow ? [] : scene.zoomRegions)
 		.filter((z) => z.startMs < endMs && z.endMs > startMs)
 		.sort((a, b) => a.startMs - b.startMs);
 	const findings = [];

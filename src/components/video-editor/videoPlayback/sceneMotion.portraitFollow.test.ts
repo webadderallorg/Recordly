@@ -310,11 +310,14 @@ describe("portrait mouse follow", () => {
 	it.each([
 		{ firstEnd: 1000, nextStart: 2000, sourceStart: 3000, sample: 3000 },
 		{ firstEnd: 1017, nextStart: 1017, sourceStart: 2000, sample: 1900 },
+		// With sparse telemetry, neither retained clip has a sample at the cut.
+		{ firstEnd: 1017, nextStart: 1017, sourceStart: 2000, sample: 1900, inset: 16 },
 	])("ignores removed telemetry after a clip ending at $firstEnd ms", ({
 		firstEnd,
 		nextStart,
 		sourceStart,
 		sample,
+		inset = 0,
 	}) => {
 		// A gap or a fractional grid step just before a cut must not read
 		// the removed cursor at 0.62 and shift the retained framing.
@@ -324,10 +327,10 @@ describe("portrait mouse follow", () => {
 		];
 		const cursorTelemetry = [
 			{ timeMs: 0, cx: 0.5, cy: 0.5 },
-			{ timeMs: firstEnd - 1, cx: 0.5, cy: 0.5 },
+			{ timeMs: firstEnd - 1 - inset, cx: 0.5, cy: 0.5 },
 			{ timeMs: firstEnd, cx: 0.62, cy: 0.5 },
 			{ timeMs: sourceStart - 1, cx: 0.62, cy: 0.5 },
-			{ timeMs: sourceStart, cx: 0.57, cy: 0.5 },
+			{ timeMs: sourceStart + inset, cx: 0.57, cy: 0.5 },
 			{ timeMs: 4000, cx: 0.57, cy: 0.5 },
 		];
 		// Preview sampler.
