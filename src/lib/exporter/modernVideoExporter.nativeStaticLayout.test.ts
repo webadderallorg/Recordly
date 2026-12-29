@@ -793,6 +793,27 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 			),
 		).toBe("unsupported-background-video");
 	});
+	it.each([true, false])("only visible spotlights block native overlays (Metal %s)", (metal) => {
+		const spotlight = { id: "spot", type: "spotlight", startMs: 0, endMs: 1000 };
+		function reasons(disabled: boolean) {
+			const exporter = createExporter({
+				nativeMetalExport: metal,
+				annotationRegions: [{ ...spotlight, disabled }],
+			});
+			Object.assign(window.electronAPI, { metalExportEnabled: metal });
+			const { session, operations } = exporterInternals(exporter);
+			return getNativeStaticLayoutSkipReasons(
+				session,
+				operations,
+				{ audioMode: "none" },
+				videoInfo,
+				60,
+			);
+		}
+		expect(reasons(true)).not.toContain("unsupported-annotation-overlay");
+		expect(reasons(false)).toContain("unsupported-annotation-overlay");
+	});
+
 	it("collects every native static-layout blocker for beta diagnostics", () => {
 		const exporter = createExporter({
 			width: 1921,

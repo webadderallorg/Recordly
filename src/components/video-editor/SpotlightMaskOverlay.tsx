@@ -7,9 +7,8 @@ import {
 	SPOTLIGHT_CORNER_RADIUS,
 } from "@/lib/spotlight/spotlightMask";
 import { type AnnotationRegion, BASE_PREVIEW_WIDTH } from "./types";
-
-import type { PlaybackViewInput } from "./videoPlayback/PlaybackView";
 import { scalePreviewBorderRadius } from "./videoPlayback/layoutUtils";
+import type { PlaybackViewInput } from "./videoPlayback/PlaybackView";
 
 export function PlaybackSpotlights({
 	annotationFrameStore,
@@ -31,7 +30,8 @@ export function PlaybackSpotlights({
 	);
 	const { x, y, width, height } = annotationRecordingRect;
 	const frame = overlayRef.current;
-	if (!width || !height) return null;
+	const spotlights = getActiveSpotlights(annotationRegions, timeMs);
+	if (!width || !height || !spotlights.length) return null;
 	return (
 		<div
 			className="absolute pointer-events-none origin-top-left"
@@ -44,7 +44,7 @@ export function PlaybackSpotlights({
 			}}
 		>
 			<SpotlightMaskOverlay
-				annotations={annotationRegions}
+				spotlights={spotlights}
 				timeMs={timeMs}
 				width={width}
 				height={height}
@@ -62,8 +62,22 @@ export function PlaybackSpotlights({
 
 const MAX_CANVAS_EDGE = 4096;
 
+// Zoom changes continuously. Reuse the backing store between whole zoom levels
+// while the parent CSS transform still follows the exact camera pose.
+export function spotlightPreviewResolution(
+	width: number,
+	height: number,
+	pixelRatio: number,
+	sceneScale: number,
+) {
+	return Math.min(
+		pixelRatio * Math.max(1, Math.ceil(sceneScale)),
+		MAX_CANVAS_EDGE / Math.max(width, height),
+	);
+}
+
 interface SpotlightMaskOverlayProps {
-	annotations: AnnotationRegion[];
+	spotlights: AnnotationRegion[];
 	timeMs: number;
 	/** Size of the video (recording) rect in unscaled preview pixels. */
 	width: number;
@@ -76,7 +90,7 @@ interface SpotlightMaskOverlayProps {
 
 /** Dims the preview video outside every active spotlight annotation. */
 export function SpotlightMaskOverlay({
-	annotations,
+	spotlights,
 	timeMs,
 	width,
 	height,
@@ -91,10 +105,7 @@ export function SpotlightMaskOverlay({
 		if (!canvas || !ctx || width <= 0 || height <= 0) return;
 
 		const pixelRatio = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
-		const resolution = Math.min(
-			pixelRatio * Math.max(1, sceneScale),
-			MAX_CANVAS_EDGE / Math.max(width, height),
-		);
+		const resolution = spotlightPreviewResolution(width, height, pixelRatio, sceneScale);
 		const pixelWidth = Math.max(1, Math.round(width * resolution));
 		const pixelHeight = Math.max(1, Math.round(height * resolution));
 		if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
@@ -104,9 +115,6 @@ export function SpotlightMaskOverlay({
 
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
 		ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-		const spotlights = getActiveSpotlights(annotations, timeMs);
-		if (spotlights.length === 0) return;
 
 		const strengths = getSpotlightHoleStrengths(spotlights, timeMs);
 		ctx.setTransform(resolution, 0, 0, resolution, 0, 0);
@@ -123,7 +131,7 @@ export function SpotlightMaskOverlay({
 			holeRadius: SPOTLIGHT_CORNER_RADIUS * (width / BASE_PREVIEW_WIDTH),
 			alpha: getSpotlightDimAlpha(spotlights, timeMs),
 		});
-	}, [annotations, timeMs, width, height, videoCornerRadius, sceneScale]);
+	}, [spotlights, timeMs, width, height, videoCornerRadius, sceneScale]);
 
 	return (
 		<canvas
