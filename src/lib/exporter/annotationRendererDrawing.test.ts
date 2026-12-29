@@ -36,7 +36,10 @@ function createContext() {
 		calls.push(name);
 	};
 	const ctx = new Proxy(
-		{ translate: (x: number, y: number) => calls.push(`translate:${x},${y}`) },
+		{
+			measureText: () => ({ width: 20 }),
+			translate: (x: number, y: number) => calls.push(`translate:${x},${y}`),
+		},
 		{
 			get: (target, key: string) =>
 				key in target ? target[key as keyof typeof target] : record(key),
@@ -63,4 +66,34 @@ describe("renderAnnotations drawing annotations", () => {
 		await renderAnnotations(removed.ctx, [drawingRegion()], 1920, 1080, 7000);
 		expect(removed.calls).not.toContain("stroke");
 	});
+});
+
+it("renders the correct stroke time after a clip speed change", async () => {
+	const region = { ...drawingRegion(), drawingPlaybackRate: 2, drawingOffsetMs: 100 };
+	const { ctx, calls } = createContext();
+	await renderAnnotations(ctx, [region], 1920, 1080, 2300);
+	expect(calls).toContain("stroke");
+});
+it("respects z-order when strokes and text overlap", async () => {
+	const drawing = drawingRegion();
+	const text: AnnotationRegion = {
+		...drawing,
+		id: "label",
+		content: "Text",
+		style: { ...drawing.style, backgroundColor: "transparent" },
+		type: "text",
+		zIndex: 2,
+	};
+	const front = createContext();
+	await renderAnnotations(front.ctx, [text, drawing], 1920, 1080, 3000);
+	expect(front.calls.filter((name) => name === "stroke" || name === "fillText")).toEqual([
+		"stroke",
+		"fillText",
+	]);
+	const back = createContext();
+	await renderAnnotations(back.ctx, [drawing, { ...text, zIndex: 0 }], 1920, 1080, 3000);
+	expect(back.calls.filter((name) => name === "stroke" || name === "fillText")).toEqual([
+		"fillText",
+		"stroke",
+	]);
 });

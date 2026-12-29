@@ -112,18 +112,27 @@ export function retainedMotion(motion: AnnotationMotion | undefined, elapsed: nu
 }
 
 export type EffectClocks = {
+	drawingOffsetMs?: number;
+	drawingPlaybackRate?: number;
 	motion?: AnnotationMotion;
 	maskTrack?: MaskTrack;
 	maskGroup?: MaskGroup;
 };
 
 export function retainedClocks(
-	{ motion, maskTrack, maskGroup }: EffectClocks,
+	region: EffectClocks,
 	elapsed: number,
 	rate = 1,
 	elapsedForMasks = elapsed,
 ) {
+	const { motion, maskTrack, maskGroup, drawingOffsetMs, drawingPlaybackRate = 1 } = region;
 	return {
+		...(drawingOffsetMs !== undefined || ("type" in region && region.type === "drawing")
+			? {
+					drawingOffsetMs: (drawingOffsetMs ?? 0) + elapsed * drawingPlaybackRate,
+					drawingPlaybackRate: drawingPlaybackRate * rate,
+				}
+			: {}),
 		...(motion && { motion: retainedMotion(motion, elapsed, rate) }),
 		...(maskTrack && { maskTrack: advanceMaskClock(maskTrack, elapsedForMasks, rate) }),
 		...(maskGroup && { maskGroup: advanceMaskClock(maskGroup, elapsedForMasks, rate) }),
@@ -200,6 +209,13 @@ export function rippleRegions<
 				previous &&
 				span.startMs <= previous.endMs &&
 				continuous &&
+				(span.drawingOffsetMs === undefined ||
+					(previous.drawingPlaybackRate === span.drawingPlaybackRate &&
+						Math.abs(
+							(previous.drawingOffsetMs ?? 0) +
+								elapsed * (previous.drawingPlaybackRate ?? 1) -
+								span.drawingOffsetMs,
+						) < 1e-7)) &&
 				clockContinues(previous.maskTrack, span.maskTrack, elapsed) &&
 				clockContinues(previous.maskGroup, span.maskGroup, elapsed)
 			) {

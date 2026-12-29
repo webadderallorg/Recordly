@@ -92,7 +92,7 @@ export class FrameAnnotations {
 	async composeBlurAnnotationFrame(
 		timeMs: number,
 		cursorTimeMs = timeMs,
-		includeBlurLayer = true,
+		captionsFirst = false,
 	): Promise<void> {
 		if (!this.context.scene.app) {
 			this.outputCanvasOverride = null;
@@ -110,35 +110,27 @@ export class FrameAnnotations {
 		context.drawImage(this.context.scene.app.canvas as HTMLCanvasElement, 0, 0);
 
 		const regions = this.context.config.annotationRegions ?? [];
-		const paint = (annotations: typeof regions) =>
-			renderAnnotations(
-				context,
-				annotations,
-				this.context.config.width,
-				this.context.config.height,
-				timeMs,
-				this.annotationScaleFactor,
-				this.annotationAssets ?? undefined,
-				{
-					scale: this.context.motion.animationState.appliedScale,
-					x: this.context.motion.animationState.x,
-					y: this.context.motion.animationState.y,
-				},
-				this.context.geometry.layoutCache?.maskRect,
-				this.context.config.cursorTelemetry,
-				cursorTimeMs,
-				this.context.config.clipRegions,
-			);
-
-		if (includeBlurLayer) {
-			await paint(regions.filter((a) => a.type !== "drawing"));
-			this.context.captions.drawCaptionOverlay(context);
-		}
-		// Drawing previews sit above captions. Keep existing Pixi layers intact on drawing-only frames.
-		const drawings = regions.filter(
-			(a) => a.type === "drawing" && isAnnotationActiveAtTime(a, timeMs),
+		if (captionsFirst) this.context.captions.drawCaptionOverlay(context);
+		await renderAnnotations(
+			context,
+			regions,
+			this.context.config.width,
+			this.context.config.height,
+			timeMs,
+			this.annotationScaleFactor,
+			this.annotationAssets ?? undefined,
+			{
+				scale: this.context.motion.animationState.appliedScale,
+				x: this.context.motion.animationState.x,
+				y: this.context.motion.animationState.y,
+			},
+			this.context.geometry.layoutCache?.maskRect,
+			this.context.config.cursorTelemetry,
+			cursorTimeMs,
+			this.context.config.clipRegions,
 		);
-		if (drawings.length) await paint(drawings);
+
+		if (!captionsFirst) this.context.captions.drawCaptionOverlay(context);
 		this.outputCanvasOverride = canvas;
 	}
 
@@ -153,6 +145,9 @@ export class FrameAnnotations {
 		}
 		this.annotationSprites = [];
 		this.context.scene.annotationContainer.removeChildren();
+		// Drawings change per frame. Keep all annotation layers together above captions
+		// for the entire project, including frames between drawing sessions.
+		if (this.context.config.annotationRegions?.some((a) => a.type === "drawing")) return;
 
 		const annotations = [...(this.context.config.annotationRegions ?? [])].sort(byLayer);
 		for (const annotation of annotations) {
@@ -214,7 +209,13 @@ export class FrameAnnotations {
 	}
 
 	async renderOutput(timeMs: number, cursorTimeMs = timeMs): Promise<void> {
-		if (this.hasActiveBlurAnnotations(timeMs)) {
+		const regions = this.context.config.annotationRegions ?? [];
+		const hasDrawings = regions.some((a) => a.type === "drawing");
+		if (
+			hasDrawings
+				? regions.some((a) => isAnnotationActiveAtTime(a, timeMs))
+				: this.hasActiveBlurAnnotations(timeMs)
+		) {
 			const annotationContainerVisible =
 				this.context.scene.annotationContainer?.visible ?? true;
 			const captionContainerVisible = this.context.scene.captionContainer?.visible ?? true;
@@ -235,18 +236,11 @@ export class FrameAnnotations {
 				this.context.scene.captionContainer.visible = captionContainerVisible;
 			}
 
-			await this.composeBlurAnnotationFrame(timeMs, cursorTimeMs);
+			await this.composeBlurAnnotationFrame(timeMs, cursorTimeMs, hasDrawings);
 			return;
 		}
 
 		this.outputCanvasOverride = null;
 		this.context.scene.app!.render();
-		if (
-			this.context.config.annotationRegions?.some(
-				(a) => a.type === "drawing" && isAnnotationActiveAtTime(a, timeMs),
-			)
-		) {
-			await this.composeBlurAnnotationFrame(timeMs, cursorTimeMs, false);
-		}
 	}
 }

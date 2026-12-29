@@ -9,9 +9,14 @@ function createContext() {
 		(...args: unknown[]) => {
 			calls.push([name, ...args]);
 		};
+	const saved: Array<{ globalAlpha: number; lineWidth: number }> = [];
 	const ctx = {
-		save: record("save"),
-		restore: record("restore"),
+		save() {
+			saved.push({ globalAlpha: this.globalAlpha, lineWidth: this.lineWidth });
+		},
+		restore() {
+			Object.assign(this, saved.pop());
+		},
 		beginPath: record("beginPath"),
 		moveTo: record("moveTo"),
 		lineTo: record("lineTo"),
@@ -19,7 +24,9 @@ function createContext() {
 		rect: record("rect"),
 		clip: record("clip"),
 		ellipse: record("ellipse"),
-		stroke: record("stroke"),
+		stroke() {
+			calls.push(["stroke", this.globalAlpha, this.lineWidth]);
+		},
 		lineWidth: 0,
 		globalAlpha: 1,
 	};
@@ -49,10 +56,13 @@ const strokeCount = (calls: Array<[string, ...unknown[]]>) =>
 describe("drawDrawingStrokes", () => {
 	it("preserves the inherited annotation opacity", () => {
 		for (const tool of ["pen", "highlighter"] as const) {
-			const { ctx, state } = createContext();
+			const { ctx, calls, state } = createContext();
 			state.globalAlpha = 0.25;
 			drawDrawingStrokes(ctx, [stroke({ tool })], 1000, 500, 3000);
-			expect(state.globalAlpha).toBeCloseTo(tool === "pen" ? 0.25 : 0.1);
+			expect(calls.find(([name]) => name === "stroke")?.[1]).toBeCloseTo(
+				tool === "pen" ? 0.25 : 0.1,
+			);
+			expect(state.globalAlpha).toBe(0.25);
 		}
 	});
 	it("clips to the annotation bounds", () => {
@@ -90,7 +100,7 @@ describe("drawDrawingStrokes", () => {
 	});
 
 	it("scales points to the frame and the width to the frame width", () => {
-		const { ctx, calls, state } = createContext();
+		const { ctx, calls } = createContext();
 		drawDrawingStrokes(ctx, [stroke({ tool: "rectangle" })], 2000, 1000, 3000);
 		expect(
 			calls
@@ -99,7 +109,7 @@ describe("drawDrawingStrokes", () => {
 				?.slice(1),
 		).toEqual([0, 0, 2000, 1000]);
 		expect(strokeCount(calls)).toBe(1);
-		expect(state.lineWidth).toBe(20);
+		expect(calls.find(([name]) => name === "stroke")?.[2]).toBe(20);
 	});
 
 	it("draws arrows with a head and highlighters translucent", () => {
@@ -108,12 +118,7 @@ describe("drawDrawingStrokes", () => {
 		expect(strokeCount(arrow.calls)).toBe(2);
 
 		const highlighter = createContext();
-		const alphas: number[] = [];
-		Object.defineProperty(highlighter.state, "globalAlpha", {
-			set: (value: number) => alphas.push(value),
-			get: () => 1,
-		});
 		drawDrawingStrokes(highlighter.ctx, [stroke({ tool: "highlighter" })], 1000, 500, 3000);
-		expect(alphas).toContain(0.4);
+		expect(highlighter.calls.find(([name]) => name === "stroke")?.[1]).toBe(0.4);
 	});
 });

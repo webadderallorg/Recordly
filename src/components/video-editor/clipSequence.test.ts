@@ -205,3 +205,28 @@ it("merges contiguous tracked spans only when mask sample time and rate agree", 
 		{ startMs: 2800, endMs: 4400, maskTrack: { offsetMs: 5700, rate: 4 } },
 	]);
 });
+
+it("keeps the retained drawing clock after trimming footage or cutting out a middle clip", () => {
+	const clip = { id: "a", startMs: 0, endMs: 6000, speed: 1 };
+	const drawing = { id: "d", type: "drawing", startMs: 1000, endMs: 5000, drawingOffsetMs: 0 };
+	const trimmed = rippleRegions(
+		[drawing],
+		[clip],
+		[{ ...clip, sourceStartMs: 2000, endMs: 4000 }],
+	);
+	expect(trimmed[0]).toMatchObject({ startMs: 0, endMs: 3000, drawingOffsetMs: 1000 });
+	const pieces = [
+		clip,
+		{ ...clip, id: "b", startMs: 6000, endMs: 8000 },
+		{ ...clip, id: "c", startMs: 8000, endMs: 10000 },
+	];
+	const kept = rippleRegions(
+		[{ ...drawing, endMs: 10000 }],
+		pieces,
+		closeClipGaps([pieces[0], pieces[2]]),
+	);
+	expect(kept.map((r) => [r.startMs, r.endMs, r.drawingOffsetMs])).toEqual([
+		[1000, 6000, 0],
+		[6000, 8000, 7000],
+	]);
+});

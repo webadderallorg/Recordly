@@ -673,6 +673,8 @@ export interface AnnotationRegion {
 	drawingStrokes?: DrawingStroke[];
 	/** Time within the recorded drawing at the leading edge of the region. */
 	drawingOffsetMs?: number;
+	/** Recorded milliseconds per timeline millisecond after a clip speed change. */
+	drawingPlaybackRate?: number;
 }
 
 export const DEFAULT_ANNOTATION_POSITION: AnnotationPosition = {

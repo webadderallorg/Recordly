@@ -7,7 +7,7 @@ import type { DrawingStroke } from "../../../src/shared/drawingStrokes";
 vi.mock("electron", () => ({ app: { getPath: vi.fn(() => os.tmpdir()) } }));
 vi.mock("../utils", () => ({
 	getTelemetryPathForVideo: (videoPath: string) => `${videoPath}.cursor.json`,
-	parseJsonWithByteOrderMark: (value: string) => JSON.parse(value.replace(/^�/, "")),
+	parseJsonWithByteOrderMark: (value: string) => JSON.parse(value.replace(/^\uFEFF/, "")),
 	getScreen: vi.fn(() => ({
 		getCursorScreenPoint: () => ({ x: 0, y: 0 }),
 		getPrimaryDisplay: () => ({
@@ -95,7 +95,7 @@ describe("recorded drawings in the cursor sidecar", () => {
 		const { writeCursorTelemetry, readRecordedDrawings } = await import("./telemetry");
 		await fs.writeFile(
 			`${videoPath}.cursor.json`,
-			`�${JSON.stringify({ version: 2, samples: [], drawings: [stroke] })}`,
+			`\uFEFF${JSON.stringify({ version: 2, samples: [], drawings: [stroke] })}`,
 		);
 
 		await writeCursorTelemetry(videoPath, []);

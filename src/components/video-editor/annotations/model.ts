@@ -57,6 +57,10 @@ export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 			? {
 					drawingStrokes: normalizeDrawingStrokes(input.drawingStrokes),
 					drawingOffsetMs: finite(input.drawingOffsetMs, 0),
+					drawingPlaybackRate:
+						finite(input.drawingPlaybackRate, 1) > 0
+							? finite(input.drawingPlaybackRate, 1)
+							: 1,
 				}
 			: {}),
 		content:
@@ -170,7 +174,10 @@ function editRegion(r: AnnotationRegion, edit: AnnotationEdit): AnnotationRegion
 				endMs,
 				trackIndex,
 				...(elapsed && r.type === "drawing"
-					? { drawingOffsetMs: (r.drawingOffsetMs ?? 0) + elapsed }
+					? {
+							drawingOffsetMs:
+								(r.drawingOffsetMs ?? 0) + elapsed * (r.drawingPlaybackRate ?? 1),
+						}
 					: {}),
 				...(elapsed && r.maskTrack
 					? { maskTrack: advanceMaskClock(r.maskTrack, elapsed) }

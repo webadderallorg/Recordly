@@ -208,12 +208,12 @@ describe("ModernFrameRenderer blur export path", () => {
 		expect(renderer.capturePixelsForNativeExport()).not.toBeNull();
 	});
 
-	it("keeps text in Pixi and draws strokes above captions with and without masks", async () => {
+	it("paints the complete annotation stack above captions even between drawing sessions", async () => {
 		vi.clearAllMocks();
 		const renderer = createRenderer();
 		const [mask] = renderer.config.annotationRegions!;
 		const drawing = { ...mask, id: "drawing", type: "drawing" as const };
-		const text = { ...mask, id: "text", type: "text" as const };
+		const text = { ...mask, id: "text", type: "text" as const, zIndex: 2, endMs: 2000 };
 		const annotations = { visible: true };
 		const captions = { visible: true };
 		const render = vi.fn(() => [annotations.visible, captions.visible]);
@@ -227,23 +227,25 @@ describe("ModernFrameRenderer blur export path", () => {
 			.mockImplementation(() => {});
 		renderer.config.annotationRegions = [text, drawing];
 		await renderer.annotations.renderOutput(500);
-		expect(render).toHaveReturnedWith([true, true]);
-		expect(overlay).not.toHaveBeenCalled();
-		expect(vi.mocked(renderAnnotations).mock.calls.map((call) => call[1])).toEqual([[drawing]]);
+		await renderer.annotations.renderOutput(1500);
 		renderer.config.annotationRegions = [mask, text, drawing];
 		await renderer.annotations.renderOutput(500);
-		expect(render).toHaveLastReturnedWith([false, false]);
-		expect(vi.mocked(renderAnnotations).mock.calls.map((call) => call[1])).toEqual([
-			[drawing],
-			[mask, text],
-			[drawing],
+		expect(render.mock.results.map((result) => result.value)).toEqual([
+			[false, false],
+			[false, false],
+			[false, false],
 		]);
-		expect(overlay.mock.invocationCallOrder[0]).toBeGreaterThan(
-			vi.mocked(renderAnnotations).mock.invocationCallOrder[1],
-		);
-		expect(overlay.mock.invocationCallOrder[0]).toBeLessThan(
-			vi.mocked(renderAnnotations).mock.invocationCallOrder[2],
-		);
+		expect(vi.mocked(renderAnnotations).mock.calls.map((call) => call[1])).toEqual([
+			[text, drawing],
+			[text, drawing],
+			[mask, text, drawing],
+		]);
+		expect(overlay).toHaveBeenCalledTimes(3);
+		for (const [index, order] of overlay.mock.invocationCallOrder.entries()) {
+			expect(order).toBeLessThan(
+				vi.mocked(renderAnnotations).mock.invocationCallOrder[index],
+			);
+		}
 	});
 	it("prefers decoder-backed sync for video wallpapers during export", async () => {
 		vi.clearAllMocks();

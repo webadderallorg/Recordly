@@ -25,7 +25,9 @@ export function DrawingAnnotationCanvas({
 		frame: { x, y, width, height },
 	} = annotationGeometry(annotation, recordingRect, sceneTransform, pose);
 	const strokes = annotation.drawingStrokes;
-	const relativeTimeMs = timeMs - annotation.startMs + (annotation.drawingOffsetMs ?? 0);
+	const relativeTimeMs =
+		(timeMs - annotation.startMs) * (annotation.drawingPlaybackRate ?? 1) +
+		(annotation.drawingOffsetMs ?? 0);
 
 	useEffect(() => {
 		const canvas = canvasRef.current;
