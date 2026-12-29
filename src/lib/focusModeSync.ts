@@ -1,13 +1,5 @@
 import { setFocusModeEnabledRef, setFocusModeInitialized } from "./focusMode";
 
-let initialStatus: Promise<void> | undefined;
-
-// Only announcements wait for the initial preference. Other startup toasts
-// remain available while the renderer is loading.
-export function waitForFocusModeStatus() {
-	return initialStatus;
-}
-
 const listeners = new Set<() => void>();
 
 export function subscribeToFocusMode(listener: () => void) {
@@ -36,7 +28,7 @@ export function watchFocusMode(onChange?: (enabled: boolean, supported: boolean)
 		accept(result);
 	});
 
-	initialStatus = (async () => {
+	void (async () => {
 		try {
 			const status = await window.electronAPI?.getFocusModeStatus?.();
 			if (!active || changed || !status) return;

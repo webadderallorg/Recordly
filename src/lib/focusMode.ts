@@ -18,6 +18,13 @@
 let _focusModeEnabled = false;
 let _initialized = false;
 
+/** Nonessential announcements wait for a known preference. Startup errors never wait. */
+export function shouldDeferAnnouncements() {
+	return _initialized
+		? _focusModeEnabled
+		: typeof window.electronAPI?.getFocusModeStatus === "function";
+}
+
 /** Returns true when focus mode is currently active AND the status has been initialized. */
 export function isFocusModeEnabled(): boolean {
 	return _initialized && _focusModeEnabled;

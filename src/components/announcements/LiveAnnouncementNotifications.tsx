@@ -11,23 +11,23 @@ import {
 } from "@/lib/announcementState";
 import type { AnnouncementAudience } from "@/lib/announcements";
 import { parseAnnouncementFeed, selectAnnouncements } from "@/lib/announcements";
-import { isFocusModeEnabled } from "@/lib/focusMode";
-import { subscribeToFocusMode, waitForFocusModeStatus } from "@/lib/focusModeSync";
+import { shouldDeferAnnouncements } from "@/lib/focusMode";
+import { subscribeToFocusMode } from "@/lib/focusModeSync";
 
 const DEFAULT_NOTIFICATION_DURATION_SECONDS = 10;
 const MAX_NOTIFICATIONS_PER_LOAD = 5;
 
 export function LiveAnnouncementNotifications({ audience }: { audience: AnnouncementAudience }) {
 	const { t } = useI18n();
-	const focused = useSyncExternalStore(
+	const deferred = useSyncExternalStore(
 		subscribeToFocusMode,
-		isFocusModeEnabled,
-		isFocusModeEnabled,
+		shouldDeferAnnouncements,
+		shouldDeferAnnouncements,
 	);
 	const shownThisSessionRef = useRef(new Set<string>());
 
 	useEffect(() => {
-		if (focused) return;
+		if (deferred) return;
 		let cancelled = false;
 
 		const showNotifications = async () => {
@@ -37,8 +37,8 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 				window.electronAPI.getAppVersion().catch(() => "0.0.0"),
 				window.electronAPI.getAnnouncements().catch(() => null),
 			]);
-			await waitForFocusModeStatus();
-			if (cancelled || isFocusModeEnabled()) {
+
+			if (cancelled || shouldDeferAnnouncements()) {
 				return;
 			}
 
@@ -120,7 +120,7 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 		return () => {
 			cancelled = true;
 		};
-	}, [audience, focused, t]);
+	}, [audience, deferred, t]);
 
 	return null;
 }
