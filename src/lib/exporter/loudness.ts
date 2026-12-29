@@ -261,18 +261,18 @@ const DEFAULT_LOOKAHEAD_MS = 5;
 
 /**
  * Largest reconstructed magnitude between samples `frame` and `frame + 1`
- * (exclusive), before gain. Samples past the buffer edges repeat the edge sample.
+ * (exclusive), before gain. Hold the first sample before playback starts.
+ * After the final sample, reconstruct the transition to silence (AAC padding).
  */
 export function interSamplePeak(
 	data: ArrayLike<number>,
 	frame: number,
 	window = new Float64Array(TRUE_PEAK_HALF_TAPS * 2),
 ): number {
-	// Clamp the edges and sanitize each tap just once for all phases.
-	const last = data.length - 1;
+	// Sanitize each tap just once for all phases.
 	for (let tap = 0; tap < window.length; tap++) {
-		const index = Math.min(last, Math.max(0, frame + tap - TRUE_PEAK_HALF_TAPS + 1));
-		const sample = data[index];
+		const index = Math.max(0, frame + tap - TRUE_PEAK_HALF_TAPS + 1);
+		const sample = index < data.length ? data[index] : 0;
 		window[tap] = Number.isFinite(sample) ? sample : 0;
 	}
 	let peak = 0;
@@ -376,7 +376,7 @@ export class LoudnessNormalizer {
 					scanned += 1;
 				}
 				let gap = 0;
-				if (frame + 1 < length && lastLoud > frame - TRUE_PEAK_HALF_TAPS) {
+				if (lastLoud > frame - TRUE_PEAK_HALF_TAPS) {
 					gap = interSamplePeak(data, frame, peakWindow) * Math.abs(gain);
 				}
 				const peak = Number.isFinite(current) ? current : 0;

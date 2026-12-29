@@ -156,6 +156,22 @@ describe("LoudnessNormalizer", () => {
 		).toBe(true);
 	});
 
+	it("limits the final inter-sample peak as if the encoder appended silence", () => {
+		const signal = new Float32Array(512);
+		signal.set([0.25, -0.5, 0.8], signal.length - 3);
+		const padded = new Float32Array(signal.length + 64);
+		padded.set(signal);
+		new LoudnessNormalizer(SAMPLE_RATE, 2).processInPlace([signal]);
+		new LoudnessNormalizer(SAMPLE_RATE, 2).processInPlace([padded]);
+		expect(signal).toEqual(padded.subarray(0, signal.length));
+
+		// Include the final gap in the independent reference's interior.
+		const tail = new Float32Array(128);
+		tail.set(signal.subarray(-64));
+		expect(referenceTruePeak(tail)).toBeLessThanOrEqual(dbToLinear(-0.9));
+		expect(peak(signal)).toBeGreaterThan(dbToLinear(-2));
+	});
+
 	it("limits peaks spanning a chunk boundary exactly as in a continuous render", () => {
 		const audio = new Float32Array(1200).fill(0.01);
 		audio[599] = audio[600] = 0.45;
