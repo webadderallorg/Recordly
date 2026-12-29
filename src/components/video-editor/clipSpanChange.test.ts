@@ -125,3 +125,28 @@ it("reopens a trim ending on a hold without rounding the frame back at 3x", () =
 		{ startMs: 333, endMs: 833, speed: 0, sourceStartMs: 1000 },
 	]);
 });
+
+it.each([
+	0, 8000,
+])("keeps a leading hold when its 2x boundary rounds up (media duration %i)", (duration) => {
+	const clip = changeClipSpeed(
+		{
+			id: "clip",
+			startMs: 0,
+			endMs: 10000,
+			speed: 1,
+			freezeFrames: [{ id: "h", offsetMs: 1001, durationMs: 2000 }],
+		},
+		2,
+	);
+	const trimmed = changeClipSpan(clip, 501, clip.endMs, duration);
+	const [reopened] = normalizeProjectTimeline({ clipRegions: [trimmed] }).sequenceClips;
+	expect(reopened.freezeFrames).toEqual([{ id: "h", offsetMs: 0, durationMs: 2000 }]);
+	expect(getClipPlaybackSections([reopened])[0]).toMatchObject({
+		startMs: 0,
+		endMs: 2000,
+		sourceStartMs: 1001,
+		speed: 0,
+	});
+	expect(getClipSourceEndMs(reopened)).toBe(8000);
+});

@@ -460,6 +460,14 @@ export function getClipFreezeTimelineSpans(clip: ClipRegion): ClipFreezeTimeline
 	});
 }
 
+/** A trim can leave a held frame exactly at the moving footage's exclusive end. */
+export function terminalHoldSourceMs(clip: ClipRegion) {
+	if (!clip.freezeFrames?.length) return undefined;
+	const holds = getClipFreezeTimelineSpans(clip);
+	const last = holds[holds.length - 1];
+	return last?.endMs === clip.endMs ? last.sourceMs : undefined;
+}
+
 export function isFreezeFrameAtTime(timeMs: number, clips: ClipRegion[]): boolean {
 	const clip = findClipAtTimelineTime(timeMs, clips);
 	return Boolean(

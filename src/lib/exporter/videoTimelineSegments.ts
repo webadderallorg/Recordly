@@ -17,6 +17,8 @@ export interface VideoSegment {
 	/** Exact frame bounds for windows cut from an existing output frame grid. */
 	outputFrameStart?: number;
 	outputFrameEnd?: number;
+	/** A sample read may omit the preceding freeze and decode the resumed footage alone. */
+	followsFreeze?: boolean;
 }
 
 /**
@@ -84,12 +86,12 @@ export function buildClipDecodeRuns(clips: ClipRegion[]): VideoSegment[][] {
 			outputEndSec: clip.endMs / 1000,
 		};
 		const run = runs[runs.length - 1];
+		const previous = run?.[run.length - 1];
+		if (segment.speed !== 0 && previous?.speed === 0 && previous.startSec === segment.startSec)
+			segment.followsFreeze = true;
 		if (
-			run &&
-			segment.startSec >=
-				(run[run.length - 1].speed === 0
-					? run[run.length - 1].startSec
-					: run[run.length - 1].endSec)
+			previous &&
+			segment.startSec >= (previous.speed === 0 ? previous.startSec : previous.endSec)
 		)
 			run.push(segment);
 		else runs.push([segment]);
@@ -137,10 +139,9 @@ export function sliceVideoSegmentsToFrameWindow(
 		if (end <= first) continue;
 		const sourceStart = segmentSourceTime(segment, first - segmentStart, fps);
 		result.push({
+			// Keep the original cut boundary and any preceding hold for this isolated read.
+			...segment,
 			startSec: sourceStart,
-			// Keep the original cut boundary when selecting the presented frame.
-			endSec: segment.endSec,
-			speed: segment.speed,
 			outputStartSec: first / fps,
 			outputEndSec: end / fps,
 			outputFrameStart: first,

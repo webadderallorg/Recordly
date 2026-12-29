@@ -65,7 +65,7 @@ export async function decodeVideoStreamAttempt(
 		duration: context.metadata.duration,
 		streamDuration: context.metadata.streamDuration,
 	});
-	const segments =
+	const segments: VideoSegment[] =
 		segmentsOverride ??
 		splitVideoSegmentsBySpeed(
 			computeVideoSegments(effectiveVideoDuration, trimRegions),
@@ -474,14 +474,15 @@ export async function decodeVideoStreamAttempt(
 			const presentationEndSec = heldFrameSec + frameDurationSec;
 			while (!context.cancelled && segmentIdx < segments.length) {
 				const segment = segments[segmentIdx];
-				// A valid hold near EOF does not imply the rest of the requested footage exists.
+				// A freeze may reuse the last frame, but resumed footage must be inside its
+				// exclusive presentation interval on the decoder's microsecond grid.
 				const count = segmentOutputFrameCounts[segmentIdx];
 				if (
-					segment.speed !== 0 &&
-					segments[segmentIdx - 1]?.speed === 0 &&
+					segment.followsFreeze &&
 					count > segmentFrameIndex &&
-					segmentSourceTime(segment, count - 1, targetFrameRate) - presentationEndSec >
-						EARLY_END_TOLERANCE_SEC
+					Math.round(
+						segmentSourceTime(segment, count - 1, targetFrameRate) * 1_000_000,
+					) >= Math.round(presentationEndSec * 1_000_000)
 				)
 					break;
 				// A sample window can start between the final source frame and EOF.
@@ -496,7 +497,7 @@ export async function decodeVideoStreamAttempt(
 				const coveredByLastFrame =
 					segment.startSec < effectiveVideoDuration &&
 					segment.startSec < presentationEndSec &&
-					(segment.speed === 0 || segments[segmentIdx - 1]?.speed === 0);
+					(segment.speed === 0 || segment.followsFreeze);
 				if (
 					heldFrameSec < segment.startSec - epsilonSec &&
 					!hasEligibleWindowPreroll &&

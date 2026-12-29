@@ -242,3 +242,19 @@ it("preserves fractional source anchors just after a slow hold", () => {
 		),
 	).toEqual([{ startMs: 7001, endMs: 8000 }]);
 });
+
+it.each([
+	1000, 4000,
+])("keeps an effect on its original footage when extending a clip with a hold at %i", (offsetMs) => {
+	const clip = {
+		id: "a",
+		startMs: 0,
+		endMs: 5000,
+		speed: 1,
+		freezeFrames: [{ id: "hold", offsetMs, durationMs: 1000 }],
+	};
+	const extended = changeClipSpan(clip, 0, 7000, 8000);
+	expect(extended.endMs).toBe(7000);
+	const effect = { startMs: 3500, endMs: 5000 };
+	expect(rippleRegions([effect], [clip], [extended])).toEqual([effect]);
+});

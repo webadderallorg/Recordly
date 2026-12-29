@@ -305,3 +305,27 @@ it("accepts a press shifted into the overlay by an earlier hold", () => {
 		}),
 	).toHaveProperty("applied");
 });
+
+it("accepts a press on the final held frame and animates from the start of the hold", () => {
+	const clip = {
+		id: "a",
+		startMs: 0,
+		endMs: 1300,
+		speed: 1,
+		freezeFrames: [{ id: "hold", offsetMs: 300, durationMs: 1000 }],
+	};
+	const effect: AnnotationRegion = { ...overlay, motion: { ...motion, trigger: "press" } };
+	const input = {
+		t: { annotationRegions: [overlay], setAnnotationRegions: vi.fn(), clipRegions: [clip] },
+		editing: { cursor: { normalizedCursorTelemetry: cursor } },
+	} as unknown as Parameters<typeof agentEffects>[0];
+	expect(
+		agentEffects(input, {
+			action: "effects",
+			op: "animate",
+			id: overlay.id,
+			motion: { ...motion, trigger: "press" },
+		}),
+	).toHaveProperty("applied");
+	expect(resolveAnnotationMotion(effect, 500, cursor, 300, undefined, [clip]).opacity).toBe(0.5);
+});

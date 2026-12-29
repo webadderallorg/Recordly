@@ -44,11 +44,24 @@ export function changeClipSpan(
 			withoutHolds(endMs),
 			sourceDurationMs,
 		);
-		// At a terminal hold the last moving instant is also the held frame.
-		// Preserve its exact source timestamp across fractional playback rates.
+		// A rounded hold boundary can project past the exact source frame.
+		// Pin both source edges before rebasing, and round the retained footage once.
+		const leading = holds.find((h) => h.startMs === startMs);
 		const terminal = holds.find((h) => h.endMs === endMs);
-		const trimmed = terminal ? withSourceEnd(moving, terminal.sourceMs) : moving;
-		const sourceIn = getClipSourceStartMs(trimmed);
+		const sourceIn = leading?.sourceMs ?? getClipSourceStartMs(moving);
+		const sourceOut = terminal?.sourceMs ?? getClipSourceEndMs(moving);
+		if (sourceOut <= sourceIn) return clip;
+		let trimmed = terminal ? withSourceEnd(moving, sourceOut) : moving;
+		if (sourceIn !== getClipSourceStartMs(moving)) {
+			trimmed = withSourceEnd(
+				{
+					...moving,
+					sourceStartMs: sourceIn,
+					endMs: moving.startMs + Math.max(1, Math.round((sourceOut - sourceIn) / speed)),
+				},
+				sourceOut,
+			);
+		}
 		const kept = holds.filter(
 			(span) =>
 				span.startMs >= startMs &&

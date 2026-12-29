@@ -71,7 +71,9 @@ it("declines empty splits and trims before committing editor state", () => {
 
 it("applies the planned freeze without closing a gap or dropping its independent zoom", () => {
 	const setClipRegions = vi.fn(),
-		setZoomRegions = vi.fn();
+		setZoomRegions = vi.fn(),
+		setAudioRegions = vi.fn(),
+		setAnnotationRegions = vi.fn();
 	const zoom = { id: "gap", startMs: 6100, endMs: 6500, depth: 2, focus: { cx: 0.5, cy: 0.5 } };
 	const commands = useClipRegionCommands({
 		clipRegions: [
@@ -87,8 +89,8 @@ it("applies the planned freeze without closing a gap or dropping its independent
 		zoomRegions: [zoom],
 		setClipRegions,
 		setZoomRegions,
-		setAnnotationRegions: vi.fn(),
-		setAudioRegions: vi.fn(),
+		setAnnotationRegions,
+		setAudioRegions,
 	} as unknown as Parameters<typeof useClipRegionCommands>[0]);
 	commands.handleFreezeFrameDurationChange("a", "f", 1000);
 	expect(setClipRegions).toHaveBeenCalledWith([
@@ -96,6 +98,14 @@ it("applies the planned freeze without closing a gap or dropping its independent
 		expect.objectContaining({ startMs: 7000 }),
 	]);
 	expect(setZoomRegions).toHaveBeenCalledWith([zoom]);
+	const gap = { id: "independent", startMs: 6100, endMs: 6500 };
+	const attached = { id: "attached", startMs: 3000, endMs: 3300 };
+	for (const update of [setAudioRegions, setAnnotationRegions]) {
+		expect(update.mock.calls[0][0]([gap, attached])).toEqual([
+			gap,
+			{ ...attached, startMs: 2000, endMs: 2300 },
+		]);
+	}
 });
 
 it("accepts a trim ending at a hold boundary but rejects either edge inside the hold", () => {

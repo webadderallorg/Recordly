@@ -4,6 +4,7 @@ import {
 	getClipSourceEndMs,
 	getClipSourceStartMs,
 	projectClipSourceTime,
+	terminalHoldSourceMs,
 	type ZoomFocus,
 } from "../types";
 import { getCursorPressIntervals } from "../videoPlayback/cursorPress";
@@ -250,10 +251,12 @@ export function buildInteractionZoomSuggestions(params: {
 					.map((clip) => {
 						const sourceStart = getClipSourceStartMs(clip);
 						const sourceEnd = getClipSourceEndMs(clip);
+						const heldEnd = terminalHoldSourceMs(clip);
 						const candidates = clickCandidates.flatMap((candidate) => {
 							const end = candidate.endTimeMs ?? candidate.centerTimeMs;
 							if (
-								candidate.centerTimeMs >= sourceEnd ||
+								(candidate.centerTimeMs >= sourceEnd &&
+									candidate.centerTimeMs !== heldEnd) ||
 								end < sourceStart ||
 								(end === sourceStart && candidate.centerTimeMs < sourceStart)
 							)

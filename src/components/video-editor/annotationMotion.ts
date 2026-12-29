@@ -5,7 +5,7 @@ import {
 	type CursorTelemetryPoint,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
-	mapSourceTimeToTimelineTime,
+	projectClipSourceTime,
 	sortClipRegions,
 } from "./types";
 import { findPreviewClipAtTimelineTime } from "./videoPlayback/clipPlayback";
@@ -117,7 +117,7 @@ export function resolveAnnotationMotion(
 		const ageMs = clip
 			? timeMs -
 				(clip.freezeFrames?.length
-					? mapSourceTimeToTimelineTime(press.timeMs, [clip])
+					? Math.round(projectClipSourceTime(press.timeMs, clip))
 					: clip.startMs + (press.timeMs - getClipSourceStartMs(clip)) / speed)
 			: cursorTimeMs - press.timeMs;
 		if (ageMs < 0 || ageMs > elapsed || ageMs > last.atMs) return { ...base, opacity: 0 };

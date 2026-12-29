@@ -85,6 +85,22 @@ describe("auto zooms on edited clips", () => {
 		});
 	});
 
+	it("recognizes a press at the final held source frame but excludes removed clicks", () => {
+		const clip = {
+			id: "a",
+			startMs: 0,
+			endMs: 7000,
+			speed: 1,
+			freezeFrames: [{ id: "hold", offsetMs: 4000, durationMs: 3000 }],
+		};
+		const clicks = (at: number) => [makeClick(at), makeClick(at + 100, 0.5, 0.5, "mouseup")];
+		expect(suggest(clicks(4000), [clip], 7000).suggestions).toHaveLength(1);
+		expect(suggest(clicks(4001), [clip], 7000).suggestions).toEqual([]);
+		expect(
+			suggest(clicks(4000), [{ ...clip, endMs: 4000, freezeFrames: [] }], 4000).suggestions,
+		).toEqual([]);
+	});
+
 	it("projects presses after holds before adding zoom padding", () => {
 		const result = suggest(
 			[makeClick(8000), makeClick(8160, 0.5, 0.5, "mouseup")],

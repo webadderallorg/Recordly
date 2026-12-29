@@ -88,8 +88,17 @@ export function useClipRegionCommands({
 			setZoomRegions(
 				plannedZooms ?? ((current) => rippleRegions(current, clipRegions, next)),
 			);
-			setAnnotationRegions((current) => rippleRegions(current, clipRegions, next));
-			setAudioRegions((current) => rippleRegionAnchors(current, clipRegions, next));
+			// A freeze can resize a single clip without repacking its neighbors.
+			// Independent overlays and audio in the gaps then stay on their own clock.
+			const preserveGaps =
+				plannedZooms !== undefined &&
+				clipRegions.every((clip, i) => clip.startMs === next[i]?.startMs);
+			setAnnotationRegions((current) =>
+				rippleRegions(current, clipRegions, next, preserveGaps),
+			);
+			setAudioRegions((current) =>
+				rippleRegionAnchors(current, clipRegions, next, preserveGaps),
+			);
 		},
 		[clipRegions, setClipRegions, setZoomRegions, setAnnotationRegions, setAudioRegions],
 	);

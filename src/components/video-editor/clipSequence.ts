@@ -9,6 +9,7 @@ import {
 import {
 	type ClipRegion,
 	getClipFreezeTimelineSpans,
+	getClipSourceEndMs,
 	getClipSourceStartMs,
 	projectClipSourceTime,
 	projectClipTimelineTime,
@@ -72,7 +73,9 @@ function holdTimingChanged(before: ClipRegion, after: ClipRegion) {
 
 export function mapWithinClip(time: number, before: ClipRegion, after: ClipRegion): number {
 	if (before.freezeFrames?.length || after.freezeFrames?.length) {
-		if (time === before.endMs) return after.endMs;
+		// Only follow the clip edge when the edit did not reveal more source footage.
+		if (time === before.endMs && getClipSourceEndMs(after) <= getClipSourceEndMs(before))
+			return after.endMs;
 		// A source frame alone cannot identify an anchor inside a retained hold.
 		const hold = getClipFreezeTimelineSpans(before).find(
 			(h) => time >= h.startMs && time <= h.endMs,
@@ -113,13 +116,22 @@ export function mapClipSequenceTime(
 	return following ? after.find((clip) => clip.id === following.id)!.startMs : afterEnd;
 }
 
+function startsInGap(time: number, clips: ClipRegion[]) {
+	return (
+		clips.some((clip) => clip.startMs > time) &&
+		!clips.some((clip) => clip.startMs <= time && time < clip.endMs)
+	);
+}
+
 /** Imported audio keeps its duration while its timeline anchor follows the edit. */
 export function rippleRegionAnchors<T extends { startMs: number; endMs: number }>(
 	regions: T[],
 	before: ClipRegion[],
 	after: ClipRegion[],
+	preserveGaps = false,
 ): T[] {
 	return regions.map((region) => {
+		if (preserveGaps && startsInGap(region.startMs, before)) return region;
 		const startMs = mapClipSequenceTime(region.startMs, before, after);
 		return { ...region, startMs, endMs: startMs + region.endMs - region.startMs };
 	});
@@ -177,10 +189,11 @@ function clockContinues(
 /** Map the retained footage covered by each connected effect through a sequence edit. */
 export function rippleRegions<
 	T extends { id?: string; startMs: number; endMs: number } & EffectClocks,
->(regions: T[], before: ClipRegion[], after: ClipRegion[]): T[] {
+>(regions: T[], before: ClipRegion[], after: ClipRegion[], preserveGaps = false): T[] {
 	const byId = new Map(after.map((clip) => [clip.id, clip]));
 	const usedIds = new Set(regions.flatMap((region) => (region.id ? [region.id] : [])));
 	return regions.flatMap((region) => {
+		if (preserveGaps && startsInGap(region.startMs, before)) return [region];
 		const retainedSpans = before.flatMap((clip) => {
 			const next = byId.get(clip.id);
 			if (!next) return [];

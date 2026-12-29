@@ -465,26 +465,72 @@ describe("StreamingVideoDecoder decode failures", () => {
 			decoder.destroy();
 		}
 	});
-	it("reports early EOF instead of extending the last held frame over missing footage", async () => {
+	it.each([
+		{ duration: 10, speed: 1, finalDurationUs: undefined },
+		{ duration: 4.9, speed: 1, finalDurationUs: 33333 },
+		{ duration: 4.9, speed: 0.25, finalDurationUs: undefined },
+	])("rejects missing footage after a hold at $speed× with a claimed $duration s duration", async ({
+		duration,
+		speed,
+		finalDurationUs,
+	}) => {
 		const info = await mockDemuxerGetMediaInfo();
 		mockDemuxerGetMediaInfo.mockResolvedValueOnce({
 			...info,
-			duration: 10,
-			streams: info.streams.map((s) => ({ ...s, duration: 10 })),
+			duration,
+			streams: info.streams.map((s) => ({ ...s, duration })),
 		});
-		const decoder = await createFourSecondDecoder();
+		const decoder = await createFourSecondDecoder(119, finalDurationUs);
 		try {
 			await expect(
 				decoder.decodeAll(30, undefined, undefined, vi.fn(), [
 					{
 						id: "a",
 						startMs: 0,
-						endMs: 11000,
-						speed: 1,
+						endMs: Math.round((duration * 1000) / speed) + 1000,
+						speed,
 						freezeFrames: [{ id: "hold", offsetMs: 3990, durationMs: 1000 }],
 					},
 				]),
 			).rejects.toThrow(/ended early|Missing decoded clip frame/);
+		} finally {
+			decoder.destroy();
+		}
+	});
+	it("detects missing footage in an isolated sample of the resumed segment", async () => {
+		const decoder = await createFourSecondDecoder(116, 33333);
+		try {
+			await expect(
+				decoder.decodeSampleWindow(
+					30,
+					undefined,
+					undefined,
+					vi.fn(),
+					[
+						{
+							id: "a",
+							startMs: 0,
+							endMs: 5000,
+							speed: 1,
+							freezeFrames: [{ id: "hold", offsetMs: 3880, durationMs: 1000 }],
+						},
+					],
+					147,
+					3,
+				),
+			).rejects.toThrow(/ended early|Missing decoded sample frame/);
+		} finally {
+			decoder.destroy();
+		}
+	});
+	it("retains ordinary EOF padding without a freeze", async () => {
+		const decoder = await createFourSecondDecoder(116, 33333);
+		const render = vi.fn();
+		try {
+			await decoder.decodeAll(30, undefined, undefined, render, [
+				{ id: "a", startMs: 0, endMs: 4000, speed: 1 },
+			]);
+			expect(render).toHaveBeenCalledTimes(120);
 		} finally {
 			decoder.destroy();
 		}
