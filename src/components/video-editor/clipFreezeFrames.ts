@@ -213,16 +213,16 @@ export function planAddClipFreezeFrame(params: {
 		return { blockedReason: "no-clip" };
 	}
 
+	const requestedOffsetMs =
+		mapTimelineTimeToSourceTime(timelineMs, [clip]) - getClipSourceStartMs(clip);
 	const offsetMs = Math.max(
 		0,
-		Math.min(
-			sourceDurationMs - LAST_HOLDABLE_FRAME_MARGIN_MS,
-			mapTimelineTimeToSourceTime(timelineMs, [clip]) - getClipSourceStartMs(clip),
-		),
+		Math.min(sourceDurationMs - LAST_HOLDABLE_FRAME_MARGIN_MS, requestedOffsetMs),
 	);
-	const sameFrameHold = clip.freezeFrames?.find(
-		(freezeFrame) => freezeFrame.offsetMs === offsetMs,
-	);
+	// A trim can put an existing hold inside the safety margin for new holds.
+	const sameFrameHold =
+		clip.freezeFrames?.find((frame) => frame.offsetMs === requestedOffsetMs) ??
+		clip.freezeFrames?.find((frame) => frame.offsetMs === offsetMs);
 	if (sameFrameHold) {
 		return {
 			clipRegions,

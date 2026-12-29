@@ -259,9 +259,13 @@ export function buildInteractionZoomSuggestions(params: {
 						const heldEnd = terminalHoldSourceMs(clip);
 						const candidates = clickCandidates.flatMap((candidate) => {
 							const end = candidate.endTimeMs ?? candidate.centerTimeMs;
+							// At high speeds a hold can round to the end before the nominal source out-point.
+							const pastClip =
+								heldEnd === undefined
+									? candidate.centerTimeMs >= sourceEnd
+									: candidate.centerTimeMs > heldEnd;
 							if (
-								(candidate.centerTimeMs >= sourceEnd &&
-									candidate.centerTimeMs !== heldEnd) ||
+								pastClip ||
 								end < sourceStart ||
 								(end === sourceStart && candidate.centerTimeMs < sourceStart)
 							)

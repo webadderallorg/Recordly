@@ -112,6 +112,21 @@ describe("auto zooms on edited clips", () => {
 		).toEqual([]);
 	});
 
+	it("excludes presses after a hold rounded to the clip end at high speed", () => {
+		const clip = {
+			id: "fast",
+			startMs: 0,
+			endMs: 4000,
+			speed: 4,
+			freezeFrames: [{ id: "hold", offsetMs: 11998, durationMs: 1000 }],
+		};
+		const presses = (at: number) => [makeClick(at), makeClick(at + 100, 0.5, 0.5, "mouseup")];
+		expect(suggest(presses(11998), [clip], clip.endMs).suggestions).toMatchObject([
+			{ end: clip.endMs },
+		]);
+		expect(suggest(presses(11999), [clip], clip.endMs).suggestions).toEqual([]);
+	});
+
 	it("projects presses after holds before adding zoom padding", () => {
 		const result = suggest(
 			[makeClick(8000), makeClick(8160, 0.5, 0.5, "mouseup")],

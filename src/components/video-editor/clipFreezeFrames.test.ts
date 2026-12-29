@@ -343,6 +343,23 @@ it.each([
 	).toMatchObject({ created: false, freezeFrameId: "held", clipRegions: [clip] });
 });
 
+it("reuses a resumed hold even when a trim leaves less than the end margin", () => {
+	const clip = {
+		...fullClip,
+		endMs: 3050,
+		freezeFrames: [{ id: "held", offsetMs: 1000, durationMs: 2000 }],
+	};
+	expect(
+		planAddClipFreezeFrame({
+			clipRegions: [clip],
+			zoomRegions: [],
+			timelineMs: 3000,
+			durationMs: 2000,
+			freezeFrameId: "new",
+		}),
+	).toMatchObject({ created: false, freezeFrameId: "held", clipRegions: [clip] });
+});
+
 it("reuses a terminal hold at the exact end of a trimmed clip", () => {
 	const clip = {
 		...fullClip,
