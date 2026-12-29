@@ -101,6 +101,7 @@ describe("frame settings controller", () => {
 					onBackgroundBlurChange,
 					onShadowChange,
 					onBorderRadiusChange,
+					defaultBorderRadius: 4,
 					onFrameStyleChange,
 				}),
 				initial,
@@ -112,7 +113,7 @@ describe("frame settings controller", () => {
 			DEFAULT_EDITOR_PREFERENCES.backgroundBlur,
 		);
 		expect(onShadowChange).toHaveBeenCalledWith(DEFAULT_EDITOR_PREFERENCES.shadowIntensity);
-		expect(onBorderRadiusChange).toHaveBeenCalledWith(DEFAULT_EDITOR_PREFERENCES.borderRadius);
+		expect(onBorderRadiusChange).toHaveBeenCalledWith(4);
 		expect(onFrameStyleChange).toHaveBeenCalledWith(DEFAULT_EDITOR_PREFERENCES.frameStyle);
 		controller.handleRemoveBackgroundToggle(false);
 		expect(onAspectRatioChange).toHaveBeenLastCalledWith("4:3");

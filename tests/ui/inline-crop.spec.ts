@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { installDesktopBridge } from "./bridge";
+import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 
 test.setTimeout(90000);
 
@@ -14,6 +14,48 @@ async function selection(page: Page) {
 	if (!box) throw new Error("Missing crop selection");
 	return box;
 }
+
+test("crops in original pixels while drawing a cached low-resolution preview", async ({ page }) => {
+	await installDesktopBridge(page, "preview.mp4");
+	await installDesktopBridgeOverrides(page, () => {
+		// Both fixtures are six seconds at 16:9. Use the smaller one as a cache hit.
+		window.electronAPI.openPreviewProxy = async (sourceUrl) => ({
+			id: "cached",
+			sourceUrl,
+			url: `${location.origin}/tests/ui/fixtures/filmstrip.mp4`,
+		});
+		window.electronAPI.writePreviewProxy = async () => {
+			throw new Error("Unexpected cache write");
+		};
+		window.electronAPI.finishPreviewProxy = async () => {
+			throw new Error("Unexpected cache commit");
+		};
+	});
+	await page.goto("/?windowType=editor");
+	const button = (name: string) => page.getByRole("button", { name, exact: true });
+	await button("Proxy").click({ timeout: 60000 });
+	await button("Prepare preview proxies").click();
+	await expect(page.locator('video[src$="filmstrip.mp4"]')).toHaveCount(1);
+	await button("Crop").click();
+	const details = page.getByRole("button", { name: /^Crop details/ });
+	await expect(details).toContainText("640 × 360 px");
+	const canvas = page.getByTestId("crop-surface").locator("canvas");
+	await expect(canvas).toHaveAttribute("width", "320");
+	await details.click();
+	const width = page.getByRole("spinbutton", { name: "Width (px)", exact: true });
+	await width.fill("480");
+	await width.press("Enter");
+	await expect
+		.poll(() => page.getByTestId("crop-selection").evaluate((el) => el.style.width))
+		.toBe("75%");
+	await page.keyboard.press("Escape");
+	await button("Done").click();
+	await button("Proxy").click();
+	await page.getByRole("switch", { name: "Use preview proxies" }).press("Space");
+	await button("Crop").click();
+	await expect(canvas).toHaveAttribute("width", "640");
+	await expect(details).toContainText("480 × 360 px");
+});
 
 test("edits the inline crop in source pixels and keeps those values after Done", async ({
 	page,

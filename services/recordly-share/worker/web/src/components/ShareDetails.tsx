@@ -1,20 +1,17 @@
-import { Button, Tabs } from "@heroui/react";
+import { Button } from "@heroui/react";
 import { LinkSimpleIcon } from "@phosphor-icons/react";
 import type { ShareData } from "../scripts/api";
 import { formatTimestamp } from "../scripts/api";
 import PagedPanel from "./PagedPanel";
 import { copyLink } from "./ShareUI";
 
-export default function ShareDetails({
-	data,
-	time,
-	seek,
-}: {
+interface DetailsProps {
 	data: ShareData;
-	time: number;
 	seek: (time: number) => void;
-}) {
-	const overview = (
+}
+
+export function RecordingOverview({ data, seek }: DetailsProps) {
+	return (
 		<PagedPanel label="Overview">
 			{data.creator?.bio && (
 				<section className="recording-details">
@@ -23,7 +20,7 @@ export default function ShareDetails({
 				</section>
 			)}
 			<section className="recording-details">
-				<h2>Recording</h2>
+				<h2>Summary</h2>
 				<p>{data.video.summary || data.video.title}</p>
 			</section>
 			{data.chapters.length > 0 && (
@@ -48,71 +45,42 @@ export default function ShareDetails({
 			)}
 		</PagedPanel>
 	);
+}
 
-	if (data.segments.length === 0) {
-		return <div className="viewer-details-tabs feedback-tabs">{overview}</div>;
-	}
-
+export function RecordingTranscript({ data, time, seek }: DetailsProps & { time: number }) {
 	return (
-		<Tabs defaultSelectedKey="overview" className="viewer-details-tabs feedback-tabs">
-			<Tabs.ListContainer>
-				<Tabs.List aria-label="Recording information">
-					<Tabs.Tab id="overview">
-						Overview
-						<Tabs.Indicator />
-					</Tabs.Tab>
-					{data.segments.length > 0 && (
-						<Tabs.Tab id="transcript">
-							Transcript
-							<Tabs.Indicator />
-						</Tabs.Tab>
-					)}
-				</Tabs.List>
-			</Tabs.ListContainer>
-			<Tabs.Panel id="overview">{overview}</Tabs.Panel>
-			{data.segments.length > 0 && (
-				<Tabs.Panel id="transcript">
-					<PagedPanel label="Transcript">
-						{data.segments.map((segment, i) => (
-							<article
-								key={i}
-								className="transcript-item"
-								data-active={time >= segment.start_time && time < segment.end_time}
-							>
-								<div className="transcript-heading">
-									<Button
-										size="sm"
-										variant="ghost"
-										onPress={() => seek(segment.start_time)}
-									>
-										<span className="timestamp">
-											{formatTimestamp(segment.start_time)}
-										</span>
-									</Button>
-									{segment.speaker && <span>{segment.speaker}</span>}
-									<Button
-										size="sm"
-										variant="ghost"
-										isIconOnly
-										className="copy-timestamp"
-										aria-label={`Copy link to ${formatTimestamp(segment.start_time)}`}
-										onPress={() => void copyLink(segment.start_time)}
-									>
-										<LinkSimpleIcon size={15} />
-									</Button>
-								</div>
-								<Button
-									variant="ghost"
-									className="transcript-seek"
-									onPress={() => seek(segment.start_time)}
-								>
-									{segment.text}
-								</Button>
-							</article>
-						))}
-					</PagedPanel>
-				</Tabs.Panel>
-			)}
-		</Tabs>
+		<PagedPanel label="Transcript">
+			{data.segments.map((segment, i) => (
+				<article
+					key={i}
+					className="transcript-item"
+					data-active={time >= segment.start_time && time < segment.end_time}
+				>
+					<div className="transcript-heading">
+						<Button size="sm" variant="ghost" onPress={() => seek(segment.start_time)}>
+							<span className="timestamp">{formatTimestamp(segment.start_time)}</span>
+						</Button>
+						{segment.speaker && <span>{segment.speaker}</span>}
+						<Button
+							size="sm"
+							variant="ghost"
+							isIconOnly
+							className="copy-timestamp"
+							aria-label={`Copy link to ${formatTimestamp(segment.start_time)}`}
+							onPress={() => void copyLink(segment.start_time)}
+						>
+							<LinkSimpleIcon size={15} />
+						</Button>
+					</div>
+					<Button
+						variant="ghost"
+						className="transcript-seek"
+						onPress={() => seek(segment.start_time)}
+					>
+						{segment.text}
+					</Button>
+				</article>
+			))}
+		</PagedPanel>
 	);
 }

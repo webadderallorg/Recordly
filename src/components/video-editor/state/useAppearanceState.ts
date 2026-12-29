@@ -131,6 +131,9 @@ export function useAppearanceState(preferences: EditorPreferences) {
 	const [cursorClickEffectColor, setCursorClickEffectColor] = useState(
 		preferences.cursorClickEffectColor,
 	);
+	const [cursorPerButtonClickEffects, setCursorPerButtonClickEffects] = useState(
+		preferences.cursorPerButtonClickEffects,
+	);
 	const [cursorClickEffectScale, setCursorClickEffectScale] = useState(
 		preferences.cursorClickEffectScale,
 	);
@@ -145,6 +148,7 @@ export function useAppearanceState(preferences: EditorPreferences) {
 		preferences.cursorClickBounceDuration,
 	);
 	const [cursorSway, setCursorSway] = useState(preferences.cursorSway);
+	const [cursorZoomScaling, setCursorZoomScaling] = useState(preferences.cursorZoomScaling);
 	const [cursorIdleHide, setCursorIdleHide] = useState(preferences.cursorIdleHide);
 	const [borderRadius, setBorderRadius] = useState(preferences.borderRadius);
 	const [frameStyle, setFrameStyle] = useState(preferences.frameStyle);
@@ -221,7 +225,9 @@ export function useAppearanceState(preferences: EditorPreferences) {
 		cursorClickEffect,
 		setCursorClickEffect,
 		cursorClickEffectColor,
+		cursorPerButtonClickEffects,
 		setCursorClickEffectColor,
+		setCursorPerButtonClickEffects,
 		cursorClickEffectScale,
 		setCursorClickEffectScale,
 		cursorClickEffectOpacity,
@@ -234,6 +240,8 @@ export function useAppearanceState(preferences: EditorPreferences) {
 		setCursorClickBounceDuration,
 		cursorSway,
 		setCursorSway,
+		cursorZoomScaling,
+		setCursorZoomScaling,
 		cursorIdleHide,
 		setCursorIdleHide,
 		borderRadius,

@@ -13,6 +13,8 @@ import type { ModernExportHooks } from "./modernExportHooks";
 import { cleanup } from "./modernExportResources";
 import type { ModernExportSession } from "./modernExportSession";
 import { FrameRenderer as ModernFrameRenderer } from "./modernFrameRenderer";
+import { prepareEditedAudio } from "./modernNativeAudioMux";
+import { usesMetalExport } from "./modernNativeStaticEligibility";
 import { VideoMuxer } from "./muxer";
 
 import { StreamingVideoDecoder } from "./streamingDecoder";
@@ -21,6 +23,7 @@ import type { ExportResult } from "./types";
 type Hooks = Pick<
 	ModernExportHooks,
 	| "buildNativeAudioPlan"
+	| "renderEditedAudioForNativeMux"
 	| "getNativeStaticLayoutEffectiveDuration"
 	| "getRuntimePlatform"
 	| "initializeEncoder"
@@ -97,11 +100,17 @@ export async function prepareExportAttempt(
 		session.config.deliveryProfile === "cloud" &&
 		!control.nativeFailure &&
 		!session.config.forceSoftwareEncoding;
+	const tryMetal =
+		runtimePlatform === "darwin" &&
+		backendPreference === "auto" &&
+		session.config.experimentalNativeExport === true &&
+		usesMetalExport(session.config);
 	const shouldTryNativeStaticLayout =
 		!session.config.forceSoftwareEncoding &&
 		!cloudCompression &&
 		!control.nativeFailure &&
-		(backendPreference === "breeze" ||
+		(tryMetal ||
+			backendPreference === "breeze" ||
 			session.config.experimentalNvidiaCudaExport === true ||
 			prefersNativeStaticLayoutBeforeBreeze);
 	let shouldDeferNativeEncoderStart = shouldTryNativeStaticLayout;
@@ -186,7 +195,9 @@ export async function prepareExportAttempt(
 	console.log("[VideoExporter] Backpressure profile", {
 		profile: session.backpressureProfile.name,
 		encodeBackend: shouldDeferNativeEncoderStart || useNativeEncoder ? "ffmpeg" : "webcodecs",
-		maxEncodeQueue: session.config.maxEncodeQueue ?? session.backpressureProfile.maxEncodeQueue,
+		maxEncodeQueue:
+			session.flow.webCodecsEncodeQueueLimit ||
+			(session.config.maxEncodeQueue ?? session.backpressureProfile.maxEncodeQueue),
 		maxDecodeQueue: session.config.maxDecodeQueue ?? session.backpressureProfile.maxDecodeQueue,
 		maxPendingFrames:
 			session.config.maxPendingFrames ?? session.backpressureProfile.maxPendingFrames,
@@ -236,11 +247,15 @@ export async function prepareExportAttempt(
 	const shouldUsePitchPreservingFfmpegAudio =
 		nativeAudioPlan.audioMode === "edited-track" &&
 		nativeAudioPlan.strategy === "filtergraph-fast-path";
+	const needsOfflineMix =
+		nativeAudioPlan.audioMode === "edited-track" &&
+		nativeAudioPlan.strategy === "offline-render-fallback";
 	const shouldUseFfmpegAudioFallback =
 		!useNativeEncoder &&
 		nativeAudioPlan.audioMode !== "none" &&
 		// The PCM/FFmpeg path preserves AAC priming; WebCodecs AAC can shift clip cuts.
-		(requiresClipTimelineRendering(session.config.clipRegions) ||
+		(needsOfflineMix ||
+			requiresClipTimelineRendering(session.config.clipRegions) ||
 			shouldUsePitchPreservingFfmpegAudio ||
 			!(await isAacAudioEncodingSupported()));
 	const effectiveDuration = session.browser.streamingDecoder.getEffectiveDuration(
@@ -262,6 +277,20 @@ export async function prepareExportAttempt(
 			session.browser.disposeEncoder(session.flow, session.metrics);
 			return { kind: "complete", result: staticLayoutResult };
 		}
+	}
+
+	// Complete the mix before encoding frames. Both streaming backends mux
+	// this same WAV, so a failed input cannot waste a full video render.
+	if (needsOfflineMix) {
+		session.config.onStage?.("prepare-native-audio");
+		// Only keep the file for this streaming attempt. A previous static
+		// attempt may already have consumed its own temporary file.
+		nativeAudioPlan.renderedAudio = await prepareEditedAudio(
+			session,
+			hooks,
+			nativeAudioPlan,
+			totalFrames,
+		);
 	}
 
 	if (shouldDeferNativeEncoderStart && !useNativeEncoder) {
@@ -333,6 +362,7 @@ export async function prepareExportAttempt(
 		webcamUrl: session.config.webcamUrl,
 		videoWidth: videoInfo.width,
 		videoHeight: videoInfo.height,
+		clipRegions: session.config.clipRegions,
 		annotationRegions: session.config.annotationRegions,
 		autoCaptions: session.config.autoCaptions,
 		autoCaptionSettings: session.config.autoCaptionSettings,
@@ -353,12 +383,14 @@ export async function prepareExportAttempt(
 		cursorMotionBlur: session.config.cursorMotionBlur,
 		cursorClickEffect: session.config.cursorClickEffect,
 		cursorClickEffectColor: session.config.cursorClickEffectColor,
+		cursorPerButtonClickEffects: session.config.cursorPerButtonClickEffects,
 		cursorClickEffectScale: session.config.cursorClickEffectScale,
 		cursorClickEffectOpacity: session.config.cursorClickEffectOpacity,
 		cursorClickEffectDurationMs: session.config.cursorClickEffectDurationMs,
 		cursorClickBounce: session.config.cursorClickBounce,
 		cursorClickBounceDuration: session.config.cursorClickBounceDuration,
 		cursorSway: session.config.cursorSway,
+		cursorZoomScaling: session.config.cursorZoomScaling,
 		cursorIdleHide: session.config.cursorIdleHide,
 		zoomSmoothness: session.config.zoomSmoothness,
 		zoomClassicMode: session.config.zoomClassicMode,

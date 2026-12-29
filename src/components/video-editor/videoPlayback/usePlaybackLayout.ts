@@ -231,7 +231,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 				motionBlurStateRef.current.prevCamY *= heightRatio;
 				const frame = annotationFrameStore.getSnapshot();
 				annotationFrameStore.publish({
-					timeMs: frame.timeMs,
+					...frame,
 					transform: { scale: cameraContainer.scale.x, x, y },
 				});
 			}

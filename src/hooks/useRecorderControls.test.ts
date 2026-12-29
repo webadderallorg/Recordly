@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "@/components/ui/toast";
+import type { RecorderControlContext } from "./recorderContext";
+import { useRecorderCaptureSetup } from "./useRecorderCaptureSetup";
 import { useRecorderControls } from "./useRecorderControls";
+import { useRecorderStartup } from "./useRecorderStartup";
 
 vi.mock("react", () => ({
 	useCallback: <T>(callback: T) => callback,
@@ -27,6 +30,83 @@ function createContext(paused: boolean) {
 		setPaused: vi.fn(),
 	};
 }
+
+describe("native discard retries", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+	});
+
+	function pendingCapture() {
+		const stop = vi
+			.fn()
+			.mockResolvedValueOnce({ success: false, error: "busy" })
+			.mockResolvedValue({ success: true, path: "/pending.mp4" });
+		const remove = vi.fn().mockResolvedValue({ success: true });
+		vi.stubGlobal("window", {
+			electronAPI: {
+				stopNativeScreenRecording: stop,
+				deleteRecordingFile: remove,
+				cancelCountdown: vi.fn().mockResolvedValue({ success: true }),
+			},
+		});
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		const context = {
+			...createContext(false),
+			recordingActive: { current: false },
+			nativeWarmStartActive: { current: true },
+			nativeWindowsRecording: { current: false },
+			nativeStopRequestInFlight: { current: false },
+			pendingNativeCleanupPath: { current: null },
+			browserFinalizing: { current: false },
+			startInFlight: { current: false },
+			pendingStart: { current: null },
+		} as unknown as RecorderControlContext;
+		const setup = useRecorderCaptureSetup(context);
+		const startup = useRecorderStartup({ ...context, ...setup });
+		const controls = useRecorderControls({ ...context, ...setup, ...startup });
+		return { context, stop, remove, ...setup, ...startup, ...controls };
+	}
+
+	it("keeps a failed countdown discard retryable across another Record click", async () => {
+		const capture = pendingCapture();
+		await expect(capture.discardActiveNativeCapture()).resolves.toBe(false);
+		await capture.startRecording();
+		await expect(capture.cancelRecordingStart()).resolves.toBe(true);
+		expect(capture.stop).toHaveBeenCalledTimes(2);
+		expect(capture.remove).toHaveBeenCalledExactlyOnceWith("/pending.mp4");
+	});
+
+	it("keeps the same discard retryable if Hide arrives while the countdown stop is pending", async () => {
+		const capture = pendingCapture();
+		const stopped = Promise.withResolvers<{ success: boolean }>();
+		capture.stop.mockReset().mockReturnValueOnce(stopped.promise).mockResolvedValue({
+			success: true,
+			path: "/pending.mp4",
+		});
+		capture.context.pendingStart.current = capture.discardActiveNativeCapture().then(() => {
+			capture.context.pendingStart.current = null;
+		});
+		const hide = capture.cancelRecordingStart();
+		stopped.resolve({ success: false });
+		await expect(hide).rejects.toThrow("Could not stop");
+		await expect(capture.cancelRecordingStart()).resolves.toBe(true);
+		expect(capture.stop).toHaveBeenCalledTimes(2);
+		expect(capture.remove).toHaveBeenCalledExactlyOnceWith("/pending.mp4");
+	});
+
+	it("never retries a discard against an active or later take", async () => {
+		const capture = pendingCapture();
+		await expect(capture.discardActiveNativeCapture()).resolves.toBe(false);
+		capture.context.recordingActive.current = true;
+		await expect(capture.cancelRecordingStart()).resolves.toBe(false);
+		capture.context.recordingActive.current = false;
+		capture.context.recordingStartGeneration.current++;
+		await expect(capture.cancelRecordingStart()).rejects.toThrow("Could not stop");
+		expect(capture.stop).toHaveBeenCalledOnce();
+		expect(capture.remove).not.toHaveBeenCalled();
+	});
+});
 
 describe("native recorder pause and resume feedback", () => {
 	const api = {

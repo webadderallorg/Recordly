@@ -25,6 +25,15 @@ function setup() {
 	};
 }
 describe("recording chunk persistence", () => {
+	it("opens one stream even when the first chunk races preparation", async () => {
+		const { writer, api } = setup();
+		const prepared = writer.prepare();
+		writer.write(new Blob(["frame"]));
+		expect(await prepared).toBe("1");
+		await writer.finish();
+		expect(api.openRecordingFileStream).toHaveBeenCalledOnce();
+		expect(api.appendRecordingFileStream).toHaveBeenCalledOnce();
+	});
 	it("writes in recorder event order and finishes only after writes", async () => {
 		const { api, writer } = setup();
 		writer.write(new Blob(["a"]));

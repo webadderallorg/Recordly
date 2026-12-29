@@ -55,3 +55,16 @@ describe("clip split selection", () => {
 		]);
 	});
 });
+
+it("declines empty splits and trims before committing editor state", () => {
+	const setClipRegions = vi.fn();
+	const commands = useClipRegionCommands({
+		clipRegions: [{ id: "slow", startMs: 0, endMs: 1000, speed: 0.25 }],
+		nextClipIdRef: { current: 1 },
+		sourceDurationMs: 250,
+		setClipRegions,
+	} as unknown as Parameters<typeof useClipRegionCommands>[0]);
+	expect(commands.handleClipSplit(1)).toBe(false);
+	expect(commands.handleClipSpanChange("slow", { start: 0, end: 1 })).toBe(false);
+	expect(setClipRegions).not.toHaveBeenCalled();
+});

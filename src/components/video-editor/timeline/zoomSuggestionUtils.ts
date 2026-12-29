@@ -57,6 +57,8 @@ export interface InteractionZoomSuggestionResult {
 export const CLICK_CLUSTER_MERGE_GAP_MS = 2500;
 
 const AUTO_ZOOM_LEAD_IN_MS = 1000;
+const AUTO_ZOOM_DELAY_MS = 500;
+const MIN_AUTO_ZOOM_LEAD_MS = AUTO_ZOOM_LEAD_IN_MS - AUTO_ZOOM_DELAY_MS;
 
 const EXPLICIT_CLICK_TYPES = new Set<NonNullable<CursorTelemetryPoint["interactionType"]>>([
 	"click",
@@ -284,7 +286,7 @@ export function buildInteractionZoomSuggestions(params: {
 
 	const { entryMs, exitMs, zoomInDurationMs } = getZoomPresentationTiming(motion);
 	const leadInMs = Math.max(AUTO_ZOOM_LEAD_IN_MS, entryMs);
-	const suggestions: SuggestedZoomRegion[] = [];
+	const blocks: Array<{ region: SuggestedZoomRegion; latestEnd: number }> = [];
 
 	for (const group of groups) {
 		const clusters = buildClickClusters(group.candidates).filter(
@@ -296,19 +298,20 @@ export function buildInteractionZoomSuggestions(params: {
 			// Use the preset's nominal entry duration for the pause. The block
 			// separately accounts for the full spring settling time on both ramps.
 			const holdUntil = Math.max(lastClickMs + zoomInDurationMs, releaseMs);
-			const previous = suggestions[suggestions.length - 1];
+			const previous = blocks[blocks.length - 1]?.region;
 			let start = Math.max(
 				group.start,
 				Math.floor(firstClickMs - leadInMs),
 				previous?.end ?? 0,
 			);
-			let end = Math.min(group.end, Math.ceil(holdUntil + exitMs));
+			let limit = group.end;
 			for (const span of reservedSpans) {
 				if (span.end <= firstClickMs) start = Math.max(start, span.end);
-				if (span.start > releaseMs) end = Math.min(end, span.start);
+				if (span.start > releaseMs) limit = Math.min(limit, span.start);
 			}
 
 			// Give the current exit room, while leaving a lead-in for the next click.
+			let end = Math.min(limit, Math.ceil(holdUntil + exitMs));
 			const next = clusters[index + 1];
 			if (next) {
 				end = Math.min(end, Math.max(releaseMs, Math.floor(next.firstClickMs - leadInMs)));
@@ -316,16 +319,31 @@ export function buildInteractionZoomSuggestions(params: {
 			start = Math.ceil(start);
 			end = Math.floor(end);
 			if (end <= start) continue;
-			suggestions.push({ start, end, focus: strongest.focus });
+			// Keep at least half a second of anticipation where the cut allows it.
+			const leadSlack = Math.max(0, Math.floor(firstClickMs - start - MIN_AUTO_ZOOM_LEAD_MS));
+			blocks.push({
+				region: { start, end, focus: strongest.focus },
+				latestEnd: Math.min(Math.floor(limit), end + leadSlack),
+			});
 		}
 	}
 
-	if (suggestions.length === 0) {
+	if (blocks.length === 0) {
 		return { status: "no-slots", suggestions: [] };
 	}
 
-	// Sort chronologically
-	suggestions.sort((a, b) => a.start - b.start);
+	// Move whole blocks, last to first, so adjacent zooms can move together.
+	// A cut or manual zoom limits the delay without shortening either ramp.
+	blocks.sort((a, b) => a.region.start - b.region.start);
+	let nextStart = totalMs;
+	for (let i = blocks.length - 1; i >= 0; i--) {
+		const { region, latestEnd } = blocks[i];
+		const delay = Math.min(AUTO_ZOOM_DELAY_MS, Math.min(latestEnd, nextStart) - region.end);
+		region.start += delay;
+		region.end += delay;
+		nextStart = region.start;
+	}
+	const suggestions = blocks.map(({ region }) => region);
 
 	return { status: "ok", suggestions };
 }

@@ -1,4 +1,6 @@
+import { withMediaDeadline } from "./exporter/mediaDeadline";
 import { getLocalMediaServerPath } from "./localMediaUrl";
+import { getUnsplashImageUrl } from "./unsplashWallpapers";
 import { resolveAvailableWallpaperPath } from "./wallpapers";
 
 function encodeRelativeAssetPath(relativePath: string): string {
@@ -130,7 +132,34 @@ function toBase64(bytes: Uint8Array) {
 	return btoa(binary);
 }
 
+export async function findUnsplashWallpaperCopy(asset: string): Promise<string | null> {
+	try {
+		return (await window.electronAPI?.findUnsplashWallpaperCopy?.(asset)) ?? null;
+	} catch {
+		return null;
+	}
+}
+
 export async function getRenderableAssetUrl(asset: string): Promise<string> {
+	if (asset.startsWith("https://images.unsplash.com/") && getUnsplashImageUrl(asset)) {
+		const localCopy = await findUnsplashWallpaperCopy(asset);
+		if (!localCopy) return asset;
+		if (navigator.onLine) {
+			const image = new Image();
+			try {
+				image.src = asset;
+				await withMediaDeadline(() => image.decode(), {
+					timeoutMs: 2500,
+					message: "Timed out loading Unsplash wallpaper",
+				});
+				return asset;
+			} catch {
+				image.removeAttribute("src");
+			}
+		}
+		return getRenderableAssetUrl(localCopy);
+	}
+
 	if (
 		!asset ||
 		asset.startsWith("data:") ||

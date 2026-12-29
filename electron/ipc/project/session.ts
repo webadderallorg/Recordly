@@ -19,9 +19,22 @@ export function getRecordingSessionManifestPath(videoPath: string) {
 	return path.join(path.dirname(videoPath), `${baseName}${RECORDING_SESSION_MANIFEST_SUFFIX}`);
 }
 
-export async function persistRecordingSessionManifest(
-	session: RecordingSessionData,
-): Promise<void> {
+// Keep writes and removals in order even if filesystem operations overlap.
+const manifestWrites = new Map<string, Promise<void>>();
+export async function persistRecordingSessionManifest(session: RecordingSessionData) {
+	const video = normalizeVideoSourcePath(session.videoPath);
+	if (!video) return;
+	const key = getRecordingSessionManifestPath(video);
+	const prior = manifestWrites.get(key) ?? Promise.resolve();
+	const next = prior.catch(() => undefined).then(() => writeRecordingSessionManifest(session));
+	manifestWrites.set(key, next);
+	try {
+		await next;
+	} finally {
+		if (manifestWrites.get(key) === next) manifestWrites.delete(key);
+	}
+}
+async function writeRecordingSessionManifest(session: RecordingSessionData): Promise<void> {
 	const normalizedVideoPath = normalizeVideoSourcePath(session.videoPath);
 	if (!normalizedVideoPath) {
 		return;

@@ -231,6 +231,50 @@ it("checks the Windows PATH directly when where.exe also throws", async () => {
 	);
 });
 
+it.each([
+	{ killed: true },
+	{ code: "ETIMEDOUT" },
+	{ code: "UNKNOWN", syscall: "spawn" },
+])("shares one longer bundled retry when no system binary can replace a transient failure %j", async (failure) => {
+	Object.defineProperty(process, "platform", { value: "win32" });
+	installed.add(bundledFfmpeg);
+	let attempts = 0;
+	mocks.commandResult.mockImplementation((binary: string) => {
+		if (binary === "where") return { status: 1 };
+		if (++attempts === 1) throw Object.assign(new Error("Launch failed"), failure);
+		return { status: 0 };
+	});
+	const { getFfmpegBinaryPath } = await import("./binary");
+	await expect(Promise.all([getFfmpegBinaryPath(), getFfmpegBinaryPath()])).resolves.toEqual([
+		bundledFfmpeg,
+		bundledFfmpeg,
+	]);
+	await expect(getFfmpegBinaryPath()).resolves.toBe(bundledFfmpeg);
+	const probes = mocks.commandResult.mock.calls.filter(([binary]) => binary === bundledFfmpeg);
+	expect(probes).toHaveLength(2);
+	expect(probes[1][2].timeout).toBeGreaterThan(probes[0][2].timeout);
+});
+
+it("bounds repeated failed probes during recovery and checks again on a later recording", async () => {
+	Object.defineProperty(process, "platform", { value: "win32" });
+	installed.add(bundledFfmpeg);
+	const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+	let attempts = 0;
+	mocks.commandResult.mockImplementation((binary: string) => {
+		if (binary === "where") return { status: 1 };
+		if (++attempts <= 2)
+			return { error: Object.assign(new Error("Timeout"), { killed: true }) };
+		return { status: 0 };
+	});
+	const { getFfmpegBinaryPath } = await import("./binary");
+	await expect(getFfmpegBinaryPath()).rejects.toThrow(/ETIMEDOUT/);
+	await expect(getFfmpegBinaryPath()).rejects.toThrow(/ETIMEDOUT/);
+	expect(attempts).toBe(2);
+	now.mockReturnValue(61_000);
+	await expect(getFfmpegBinaryPath()).resolves.toBe(bundledFfmpeg);
+	expect(attempts).toBe(3);
+});
+
 it("reports the bundled failure if there is no system fallback", async () => {
 	Object.defineProperty(process, "platform", { value: "darwin" });
 	installed.add(bundledFfmpeg);
@@ -258,9 +302,12 @@ it.each([
 		}
 		return { status: 0, stdout: `${systemFfmpeg}\n` };
 	});
-	const { getFfmpegBinaryPath } = await import("./binary");
+	const { getFfmpegBinaryPath, getFfmpegFilterNames } = await import("./binary");
 	await expect(getFfmpegBinaryPath()).resolves.toBe(systemFfmpeg);
 	await expect(getFfmpegBinaryPath()).resolves.toBe(systemFfmpeg);
+	await expect(getFfmpegFilterNames(systemFfmpeg)).resolves.toEqual(
+		new Set(["scale", "palettegen", "paletteuse"]),
+	);
 	expect(mocks.commandResult.mock.calls.filter(([file]) => file === systemFfmpeg)).toHaveLength(
 		2,
 	);
@@ -339,6 +386,16 @@ it("continues with the bundle when an executable override cannot run", async () 
 	const { getFfmpegBinaryPath } = await import("./binary");
 	await expect(getFfmpegBinaryPath()).resolves.toBe(bundledFfmpeg);
 	expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("RECORDLY_FFMPEG_PATH"));
+});
+
+it("prefers the packaged macOS companion probe over the npm binary", async () => {
+	Object.defineProperty(process, "platform", { value: "darwin" });
+	const nativeProbe = path.join("/installed", "ffprobe");
+	installed.add(nativeProbe);
+	installed.add(bundledFfprobe);
+	const { getFfprobeBinaryPath } = await import("./binary");
+	await expect(getFfprobeBinaryPath()).resolves.toBe(nativeProbe);
+	expect(mocks.commandResult).toHaveBeenCalledTimes(1);
 });
 
 it("falls through a broken source-built Linux FFprobe to the bundled alternative", async () => {

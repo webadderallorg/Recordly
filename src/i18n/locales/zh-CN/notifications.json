@@ -31,6 +31,8 @@
 	"windowsUnavailable": "原生 Windows 捕获不可用。将使用浏览器捕获。",
 	"windowsCheckFailed": "无法检查原生 Windows 捕获。将使用浏览器捕获。",
 	"windowsStartFailed": "无法启动原生 Windows 捕获。将使用浏览器捕获。",
+	"microphoneUnavailable": "本次录制不含麦克风音频。下次录制前，请重新连接所选麦克风或选择其他麦克风。",
+	"microphoneBusy": "本次录制不含麦克风音频。请检查是否有其他应用正在使用麦克风。",
 	"microphoneDenied": "麦克风权限被拒绝。录制将继续，但不含麦克风音频。",
 	"systemAudioUnavailable": "此来源不支持系统音频。录制将继续，但不含系统音频。",
 	"timelineDuplicateNoRoom": "没有足够的空间复制此项。",
@@ -80,5 +82,6 @@
 	"recordingRelinkFailed": "无法重新关联录制文件",
 	"pauseRecordingTrackFailed": "屏幕录制已暂停，但无法暂停某个摄像头或音轨。",
 	"resumeRecordingTrackFailed": "屏幕录制已继续，但无法继续某个摄像头或音轨。",
-	"captionFilesSaveFailed": "视频已保存，但部分字幕文件未能保存。"
+	"captionFilesSaveFailed": "视频已保存，但部分字幕文件未能保存。",
+	"checkpointPending": "智能体正在编辑。请等编辑完成后再保存。"
 }

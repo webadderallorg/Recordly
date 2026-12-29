@@ -1,7 +1,7 @@
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
 import { beginAppOperation } from "@/lib/feedback/diagnostics";
-import { isWindowCaptureSource } from "@/shared/captureSourceKind";
+import { isFixedRegionSource } from "@/shared/captureSourceKind";
 import { acquireRecorderBrowserStream } from "./acquireRecorderBrowserStream";
 import { isCapturePermissionDismissed, LINUX_PORTAL_SOURCE_ID } from "./browserScreenCapture";
 import type { RecorderContext } from "./recorderContext";
@@ -12,6 +12,8 @@ export function useRecorderStartup(context: RecorderContext) {
 		startInFlight,
 		recordingActive,
 		browserFinalizing,
+		nativeScreenRecording,
+		pendingNativeDiscardGeneration,
 		recordingStartGeneration,
 		hasPromptedForReselect,
 		pendingStart,
@@ -28,6 +30,19 @@ export function useRecorderStartup(context: RecorderContext) {
 	} = context;
 	const startRecording = async () => {
 		if (startInFlight.current || recordingActive.current || browserFinalizing.current) {
+			return;
+		}
+		// Do not advance past a failed native discard while the HUD can still retry it.
+		if (
+			nativeScreenRecording.current &&
+			pendingNativeDiscardGeneration.current === recordingStartGeneration.current
+		) {
+			toast.error(
+				translate(
+					"notifications.discardIncomplete",
+					"The recording could not be fully discarded. Try again before starting another take.",
+				),
+			);
 			return;
 		}
 		const operation = beginAppOperation("recording.start");
@@ -106,7 +121,7 @@ export function useRecorderStartup(context: RecorderContext) {
 			const useNativeCapture =
 				useNativeMacScreenCapture || useNativeWindowsCapture || useNativeLinuxPortalCapture;
 			const usesFixedWindowsRegion =
-				useNativeWindowsCapture && isWindowCaptureSource(selectedSource);
+				useNativeWindowsCapture && isFixedRegionSource(selectedSource);
 			const shouldWarmStartNativeCapture =
 				(useNativeMacScreenCapture ||
 					(useNativeWindowsCapture && !usesFixedWindowsRegion)) &&

@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "プレビュープロキシの診断",
+		"notRun": "プロキシはまだ作成されていません",
+		"original": "元の動画を使用中",
+		"preparing": "プレビューを準備中",
+		"canceled": "準備をキャンセルしました"
+	},
 	"updates": {
 		"changeVersion": "バージョンを変更",
 		"versionInstallHint": "リリースをダウンロードし、インストーラーを開いてバージョンを変更します。",
@@ -125,7 +132,17 @@
 			"advancedShow": "クリックエフェクトの詳細設定を表示",
 			"advancedHide": "クリックエフェクトの詳細設定を非表示",
 			"color": "エフェクトの色",
+			"perButton": "ボタンごとの効果",
+			"perButtonBasicNote": "右クリックと中クリックには個別の効果が使われます。編集するには「詳細」をオンにしてください。",
+			"allButtons": "すべてのボタン",
+			"buttons": {
+				"left": "左",
+				"middle": "中",
+				"right": "右",
+				"picker": "編集するマウスボタン"
+			},
 			"size": "エフェクトのサイズ",
+			"distortion": "ゆがみ",
 			"opacity": "エフェクトの不透明度",
 			"duration": "エフェクトの時間",
 			"none": {
@@ -134,7 +151,11 @@
 			},
 			"ripple": {
 				"label": "波紋",
-				"description": "クリック位置から塗りつぶされた円が広がり、ゆっくり消えていきます。"
+				"description": "点が広がってリングになり、細くなりながら消えます。"
+			},
+			"water-ripple": {
+				"label": "水の波紋",
+				"description": "クリックした位置から波紋が広がり、通過する部分の映像がゆがみます。"
 			},
 			"spotlight": {
 				"label": "スポットライト",
@@ -147,6 +168,10 @@
 			"echo": {
 				"label": "エコー",
 				"description": "2つの柔らかなリングが、すっきりした波動で外側に広がります。"
+			},
+			"ink": {
+				"label": "インク",
+				"description": "インクが飛び散り、小さなしずくになります。"
 			}
 		},
 		"cursorMotionBlur": "カーソルのモーションブラー",
@@ -154,6 +179,8 @@
 		"cursorClickBounceStrength": "クリック時の拡大率",
 		"cursorClickBounceDuration": "バウンドの速度",
 		"cursorSway": "カーソルの揺れ",
+		"cursorZoomScaling": "カーソルのサイズを一定に保つ",
+		"cursorZoomScalingDescription": "100% ではカーソルのサイズは一定です。0% では動画に合わせて拡大縮小します。",
 		"cursorIdleHide": "操作がないときに非表示",
 		"cursorIdleHideDescription": "長く操作しないと、しばらくしてカーソルがフェードアウトします。移動またはクリックすると再表示されます。",
 		"cursorIdleFadeDelay": "フェード開始までの時間",
@@ -173,6 +200,8 @@
 		"webcamHeight": "ウェブカメラの高さ",
 		"webcamCrop": "ウェブカメラの切り抜き",
 		"webcamReactToZoom": "ウェブカメラをズームに連動",
+		"webcamEndHere": "再生位置でカメラ映像を終了",
+		"webcamRestore": "終了位置をリセット",
 		"webcamMirror": "ウェブカメラを左右反転",
 		"webcamRoundness": "ウェブカメラの角丸",
 		"webcamShadow": "ウェブカメラの影",
@@ -291,7 +320,9 @@
 			"end": "終了",
 			"split": "分割",
 			"merge": "結合",
-			"delete": "削除"
+			"delete": "削除",
+			"splitNeedsWords": "分割するには、各言語に2つ以上の単語が必要です。",
+			"mergeNeedsTracks": "結合するには、両方の字幕で言語トラックと選択中の言語が一致している必要があります。"
 		},
 		"generation": "生成",
 		"useCustomModel": "カスタムモデルを使用",
@@ -338,6 +369,31 @@
 		"wallpaperImportError": "壁紙を追加できませんでした",
 		"unsupportedWallpaper": "この壁紙を開けませんでした。JPEG、PNG、WebP、AVIF、GIF、SVG、BMP、HEIC/HEIF、またはMP4やWebMなどの対応する動画をお試しください。",
 		"video": "動画",
+		"web": "ウェブ",
+		"savedWallpapers": "保存済み",
+		"showMore": "背景をもっと表示",
+		"showFewer": "背景の表示を減らす",
+		"favoriteWallpaper": "{{name}} をお気に入りに登録",
+		"savedWallpapersEmpty": "背景をお気に入りに登録すると、ここに表示されます。",
+		"wallpaperSignIn": "ログインして背景を検索",
+		"wallpaperBetaNotice": "この機能はベータ版です。中断なく利用できる保証はありません。",
+		"wallpaperSearchQuery": "Unsplash を検索",
+		"wallpaperSuggestions": "検索候補",
+		"wallpaperSearchAction": "検索",
+		"wallpaperSearchUnconfigured": "このビルドでは Unsplash が設定されていません。",
+		"wallpaperSearching": "Unsplash を検索中…",
+		"wallpaperSearchFailed": "現在、背景を検索できません。もう一度お試しください。",
+		"wallpaperSearchRateLimited": "多くのご利用により、このサービスの利用上限に達しました。解決に向けて Unsplash との契約を進めています。一時的な問題です！",
+		"wallpaperSearchThrottled": "検索が速すぎます。1 分ほど待ってから、もう一度お試しください。",
+		"wallpaperSearchEmpty": "一致する背景がありません。別のキーワードでお試しください。",
+		"wallpaperResults": "背景の検索結果",
+		"wallpaperApplyFailed": "この背景を適用できませんでした",
+		"unsplashPhotoCredit": "{{source}} の {{photographer}} による写真",
+		"wallpaperLinkFailed": "出典リンクを開けませんでした",
+		"wallpaperSource": "出典",
+		"copyWallpaperCredit": "クレジットをコピー",
+		"wallpaperCreditCopied": "クレジットをコピーしました",
+		"wallpaperCreditFailed": "クレジットをコピーできませんでした",
 		"addWallpaper": "壁紙を追加",
 		"addVideoWallpaper": "動画の壁紙を追加",
 		"customWallpaper": "カスタム壁紙",
@@ -396,7 +452,8 @@
 			"fast": "速度優先",
 			"balanced": "バランス",
 			"quality": "画質優先"
-		}
+		},
+		"nativeMetal": "ネイティブMetal書き出しを使用（ベータ版）"
 	},
 	"audio": {
 		"title": "音声",
@@ -410,6 +467,7 @@
 		"deleteRegion": "音声を削除"
 	},
 	"categories": {
+		"agents": "エージェント",
 		"general": "一般",
 		"shortcuts": "ショートカット",
 		"account": "アカウント",
@@ -478,7 +536,7 @@
 		"menu": "アカウントメニュー",
 		"manage": "アカウントを管理",
 		"settingsLabel": "アカウント設定",
-		"plusPlan": "Plus プラン",
+		"plusPlan": "Cloud プラン",
 		"yourAccount": "アカウント",
 		"loggingOut": "ログアウト中…",
 		"logOut": "ログアウト",
@@ -505,6 +563,7 @@
 		"launchDescription": "コンピューターにログインするとRecordlyを自動で起動します。",
 		"showDock": "DockにRecordlyを表示",
 		"showTaskbar": "タスクバーにRecordlyを表示",
+		"dimOutsideRecording": "録画範囲の外側を暗くする",
 		"hideDock": "録画中はDockから隠す",
 		"hideTaskbar": "録画中はタスクバーから隠す",
 		"dockDescription": "アプリの起動中はDockにRecordlyを表示します。",
@@ -516,6 +575,8 @@
 		"behavior": "アプリの動作"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "ほかのディスプレイを暗くする",
+		"dimmingIntensity": "暗さの強さ",
 		"folderUnavailable": "フォルダーの場所を取得できません。",
 		"openFolderFailed": "このフォルダーを開けませんでした。",
 		"appearance": "外観",
@@ -550,6 +611,7 @@
 		"experimentalDescription": "一般公開前のプレビュービルドを受け取ります。動作が不安定な場合があります。無効にすると安定版に戻り、次に対応する安定版アップデートが提供されます。",
 		"customMotion": "カスタム · 現在の設定はこれらのプリセットと異なります。",
 		"languageDescription": "Recordly全体で使用する言語を選びます。",
+		"languageSaveFailed": "このセッションの言語は変更されましたが、Recordly は設定を保存できませんでした。",
 		"autoZoom": "ズームを自動追加",
 		"autoZoomDescription": "新しい録画にズームを追加します。無効にしても既存のズームは削除されません。",
 		"motionPresetScope": "プリセットを適用すると、ズームのタイミング、カーソルのサイズ、スムージング、クリック時のバウンドが置き換わります。以下でそれぞれの動きをプレビューできます。",

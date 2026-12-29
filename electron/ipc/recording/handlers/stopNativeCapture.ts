@@ -3,7 +3,7 @@ import { isLinuxPortalCaptureActive, stopLinuxPortalCapture } from "../linuxPort
 import { stopMacCapture } from "./stopMacCapture";
 import { stopWindowsCapture } from "./stopWindowsCapture";
 
-export async function stopNativeCapture() {
+export async function stopNativeCapture(mode: "initial" | "supplemental" = "initial") {
 	const start = Date.now();
 	console.log("[PERF:MAIN] Handler: stop-native-screen-recording: STARTED");
 	try {
@@ -11,7 +11,7 @@ export async function stopNativeCapture() {
 			return await stopWindowsCapture();
 		if (process.platform === "linux" && isLinuxPortalCaptureActive()) {
 			try {
-				return await stopLinuxPortalCapture();
+				return await stopLinuxPortalCapture(mode);
 			} catch (error) {
 				return {
 					success: false,

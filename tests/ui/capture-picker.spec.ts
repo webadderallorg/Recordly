@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 // Front to back: Notes overlaps the left part of Safari.
 const windows = [
@@ -171,7 +172,7 @@ for (const { selected, trigger, platform, canceled = false } of [
 			},
 			{ selected, platform, canceled },
 		);
-		await page.goto("/?windowType=hud-overlay");
+		await openHud(page);
 		const control = page.getByRole("button", { name: "Choose recording source" });
 		await expect(control).toBeEnabled();
 		if (selected) {
@@ -218,7 +219,7 @@ test("a newer selected-source event wins over the startup response", async ({ pa
 			},
 		});
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	await expect(page.locator("html")).toHaveAttribute("data-source-resolved", "true");
 	await expect(page.getByRole("button", { name: "Choose recording source" })).toContainText(
 		"Newer window",
@@ -256,7 +257,7 @@ test("the HUD shows a decoded app icon and falls back during failed or stale loo
 			},
 		});
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const button = page.getByRole("button", { name: "Choose recording source" });
 	const image = button.locator("img");
 	const monitor = button.locator("svg");
@@ -374,7 +375,7 @@ test("HUD reports a failed pick and keeps cancellation silent", async ({ page })
 			},
 		});
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const source = page.getByRole("button", { name: "Choose recording source" });
 	await source.click();
 	await expect(
@@ -404,7 +405,7 @@ test("unselected source reads Pick source once and Record stays disabled while p
 				}),
 		});
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const source = page.getByRole("button", { name: "Choose recording source" });
 	await expect(source).toBeEnabled();
 	await expect(source).toHaveText("Pick source");
@@ -463,7 +464,7 @@ test("changing source cancels countdown and discards native warm-up before openi
 			},
 		});
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	await page.getByRole("button", { name: "Record", exact: true }).click();
 	await expect(page.locator("html")).toHaveAttribute("data-countdown-started", "true");
 	const source = page.getByRole("button", { name: "Choose recording source" });
@@ -489,7 +490,7 @@ test("recording and pause expose no interactive source picker", async ({ page })
 			return { success: false, canceled: true };
 		};
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	await expect(page.getByRole("button", { name: "Choose recording source" })).toBeEnabled();
 	for (const paused of [false, true]) {
 		await page.evaluate(
@@ -530,7 +531,7 @@ test("changing source also cancels countdown on the browser capture path", async
 			},
 		});
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	await page.getByRole("button", { name: "Record", exact: true }).click();
 	await expect(page.locator("html")).toHaveAttribute("data-countdown-started", "true");
 	await page.getByRole("button", { name: "Choose recording source" }).click();

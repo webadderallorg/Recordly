@@ -3,7 +3,6 @@ import { getVideoShadowFilter, VIDEO_SHADOW_REFERENCE_WIDTH } from "@/lib/export
 export type SceneEffectMetrics = {
 	viewportScale: number;
 	backgroundBlurPx: number;
-	backgroundOverscanPx: number;
 	shadowFilter: string;
 };
 
@@ -30,7 +29,6 @@ export function getSceneEffectMetrics({
 	return {
 		viewportScale: scale,
 		backgroundBlurPx: blurPx,
-		backgroundOverscanPx: Math.ceil(blurPx * 2),
 		shadowFilter: getVideoShadowFilter(scale, shadowIntensity),
 	};
 }

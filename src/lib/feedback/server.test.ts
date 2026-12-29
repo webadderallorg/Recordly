@@ -6,6 +6,13 @@ import {
 	feedbackUploads,
 } from "../../../services/supabase/functions/submit-feedback/uploads";
 
+const sampleReport = {
+	id: "test-report",
+	title: "Export feedback",
+	subject: "bug",
+	message: "First line\nSecond line with café, 日本語, and <details>.",
+};
+
 it("enforces the large upload threshold, quota and exact chunk length before writing to Storage", async () => {
 	const size = 50 * 1024 * 1024;
 	const prepare = vi.fn().mockResolvedValueOnce("limit").mockResolvedValueOnce("ready");
@@ -52,6 +59,44 @@ it("enforces the large upload threshold, quota and exact chunk length before wri
 		offset: size,
 	});
 	expect(append).toHaveBeenCalledOnce();
+});
+
+it("notifies with the saved message only on the first resumable finalization", async () => {
+	const finish = vi.fn().mockResolvedValueOnce("new").mockResolvedValueOnce("saved");
+	const notify = vi.fn();
+	const handle = feedbackUploads({
+		authenticate: async () => ({ id: "user-id", email: "account@example.test" }),
+		prepare: vi.fn(),
+		find: vi.fn(),
+		saveUrl: vi.fn(),
+		finish,
+		savedReplyEmail: async () => "account@example.test",
+		create: vi.fn(),
+		offset: vi.fn(),
+		append: vi.fn(),
+		notify,
+	});
+	const report = { ...sampleReport, id: crypto.randomUUID() };
+	const url = new URL(`https://example.test?upload=finish&id=${report.id}`);
+	const submit = (message: string) =>
+		handle(
+			new Request(url, {
+				method: "POST",
+				headers: { Authorization: "Bearer session" },
+				body: JSON.stringify({
+					...report,
+					message,
+					logs: "private diagnostic details",
+					replyForAccountId: "user-id",
+				}),
+			}),
+			url,
+		);
+	expect((await submit(report.message)).status).toBe(200);
+	expect((await submit("An edited message on retry")).status).toBe(200);
+	expect(notify).toHaveBeenCalledExactlyOnceWith(report.id);
+	expect(finish.mock.calls[0][2].reply_email).toBe("account@example.test");
+	expect(finish.mock.invocationCallOrder[0]).toBeLessThan(notify.mock.invocationCallOrder[0]);
 });
 
 const backend = {
@@ -106,7 +151,7 @@ it("authenticates and reserves quota before uploading, then saves server-owned p
 			attachments: [expect.objectContaining({ path: expect.stringMatching(/^user-id\//) })],
 		}),
 	);
-	expect(backend.notify).toHaveBeenCalledWith(backend.insert.mock.calls[0][0].id);
+	expect(backend.notify).toHaveBeenCalledExactlyOnceWith(backend.insert.mock.calls[0][0].id);
 	expect(backend.insert.mock.invocationCallOrder[0]).toBeLessThan(
 		backend.notify.mock.invocationCallOrder[0],
 	);
@@ -162,7 +207,7 @@ it("notifies only after saving and keeps saved feedback when email delivery fail
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({ success: true });
 		const { id } = backend.insert.mock.calls[0][0];
-		expect(backend.notify).toHaveBeenCalledExactlyOnceWith(id);
+		expect(backend.notify).toHaveBeenCalledOnce();
 		expect(backend.insert.mock.invocationCallOrder[0]).toBeLessThan(
 			backend.notify.mock.invocationCallOrder[0],
 		);
@@ -177,12 +222,12 @@ it("notifies only after saving and keeps saved feedback when email delivery fail
 	}
 });
 
-it("sends just a report reference to support and retries with the same idempotency key", async () => {
+it("sends the full message to support in plain text and retries with the same idempotency key", async () => {
 	const send = vi
 		.fn<typeof fetch>()
 		.mockResolvedValueOnce(new Response(null, { status: 503 }))
 		.mockResolvedValueOnce(new Response(null, { status: 200 }));
-	await sendFeedbackNotification("test-report", "test-key", send);
+	await sendFeedbackNotification(sampleReport, "test-key", send);
 	expect(send).toHaveBeenCalledTimes(2);
 	const [url, request] = send.mock.calls[1];
 	expect(url).toBe("https://api.resend.com/emails");
@@ -194,18 +239,29 @@ it("sends just a report reference to support and retries with the same idempoten
 	expect(JSON.parse(String(request?.body))).toEqual({
 		from: "Recordly Feedback <feedback@auth.recordly.dev>",
 		to: ["support@recordly.dev"],
-		subject: "New Recordly feedback",
-		text: "New feedback was saved. Open public.feedback_reports in Supabase and look up report test-report.",
+		subject: "[Recordly #test-rep] Feedback (bug)",
+		text: "Export feedback\nCategory: bug\n\nFirst line\nSecond line with café, 日本語, and <details>.\n\nReport ID: test-report",
 	});
+});
+
+it("includes the opted-in address in the email body and Reply-To field", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
+	const replyEmail = "account+feedback@example.test";
+	await sendFeedbackNotification({ ...sampleReport, replyEmail }, "test-key", send);
+	const body = JSON.parse(String(send.mock.calls[0][1]?.body));
+	expect(body.from).toBe("Recordly Feedback <feedback@auth.recordly.dev>");
+	expect(body.to).toEqual(["support@recordly.dev"]);
+	expect(body.reply_to).toEqual([replyEmail]);
+	expect(body.text).toContain(`\nReply email: ${replyEmail}\n\n${sampleReport.message}\n`);
 });
 
 it("does not retry invalid provider credentials or call the provider without a key", async () => {
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 401 }));
-	await expect(sendFeedbackNotification("test-report", undefined, send)).rejects.toThrow(
+	await expect(sendFeedbackNotification(sampleReport, undefined, send)).rejects.toThrow(
 		"FEEDBACK_RESEND_API_KEY is not configured",
 	);
 	expect(send).not.toHaveBeenCalled();
-	await expect(sendFeedbackNotification("test-report", "test-key", send)).rejects.toThrow(
+	await expect(sendFeedbackNotification(sampleReport, "test-key", send)).rejects.toThrow(
 		"Resend returned HTTP 401",
 	);
 	expect(send).toHaveBeenCalledTimes(1);

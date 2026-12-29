@@ -4,6 +4,7 @@ import type {
 	CaptionCue,
 	CropRegion,
 	CursorClickEffectStyle,
+	CursorPerButtonClickEffects,
 	CursorStyle,
 	CursorTelemetryPoint,
 	FrameStyle,
@@ -76,12 +77,14 @@ export interface GifExporterConfig extends ExportDiagnosticCallbacks {
 	cursorMotionBlur?: number;
 	cursorClickEffect?: CursorClickEffectStyle;
 	cursorClickEffectColor?: string;
+	cursorPerButtonClickEffects?: CursorPerButtonClickEffects;
 	cursorClickEffectScale?: number;
 	cursorClickEffectOpacity?: number;
 	cursorClickEffectDurationMs?: number;
 	cursorClickBounce?: number;
 	cursorClickBounceDuration?: number;
 	cursorSway?: number;
+	cursorZoomScaling?: number;
 	cursorIdleHide?: CursorIdleHideSettings;
 	previewWidth?: number;
 	previewHeight?: number;
@@ -161,6 +164,7 @@ export function buildGifFrameRendererConfig(
 		webcamUrl: config.webcamUrl,
 		videoWidth: videoInfo.width,
 		videoHeight: videoInfo.height,
+		clipRegions: config.clipRegions,
 		annotationRegions: config.annotationRegions,
 		autoCaptions: config.autoCaptions,
 		autoCaptionSettings: config.autoCaptionSettings,
@@ -183,12 +187,14 @@ export function buildGifFrameRendererConfig(
 		cursorMotionBlur: config.cursorMotionBlur,
 		cursorClickEffect: config.cursorClickEffect,
 		cursorClickEffectColor: config.cursorClickEffectColor,
+		cursorPerButtonClickEffects: config.cursorPerButtonClickEffects,
 		cursorClickEffectScale: config.cursorClickEffectScale,
 		cursorClickEffectOpacity: config.cursorClickEffectOpacity,
 		cursorClickEffectDurationMs: config.cursorClickEffectDurationMs,
 		cursorClickBounce: config.cursorClickBounce,
 		cursorClickBounceDuration: config.cursorClickBounceDuration,
 		cursorSway: config.cursorSway,
+		cursorZoomScaling: config.cursorZoomScaling,
 		cursorIdleHide: config.cursorIdleHide,
 	};
 }

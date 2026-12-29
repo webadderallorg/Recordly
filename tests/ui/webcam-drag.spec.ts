@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 test.beforeEach(async ({ page }) => {
 	await installDesktopBridge(page);
@@ -31,7 +32,7 @@ test.beforeEach(async ({ page }) => {
 			document.documentElement.dataset.webcamPassthrough = String(ignore);
 		};
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	await expect(page.locator("[data-floating-webcam-preview]")).toBeVisible();
 });
 

@@ -1,12 +1,20 @@
-import { createClient, type Provider, type User } from "@supabase/supabase-js";
+import { createClient, type Provider, type Session, type User } from "@supabase/supabase-js";
+import { diskFullErrorCode } from "@/hooks/recordingError";
 import { translate } from "@/i18n/runtime";
 import { traceAuthOperation } from "./authDiagnostics";
 import { oauthFlowIdRedirectsEnabled } from "./oauthFlowRedirects";
 import {
 	createPendingSignupConsentStore,
 	createSignupConsentRetryStore,
+	isSignupConsentStorageSuffix,
 } from "./pendingSignupConsent";
-import { isSavedSignInLocked } from "./savedSignIn";
+import {
+	aliasStorageKey,
+	getRecordlyAuthStorageKey,
+	migrateProductionAuthKeys,
+	usesProductionAuthStore,
+} from "./productionSupabase";
+import { isSavedSignInLocked, SESSION_SAVE_FAILED } from "./savedSignIn";
 import { marketingEmailMetadata, type SignupConsent, signupConsentMetadata } from "./signupConsent";
 import {
 	SignupConsentScopeChangedError,
@@ -14,7 +22,7 @@ import {
 	validateSignupConsentAuthConfig,
 } from "./signupConsentTransport";
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim().replace(/\/+$/, "");
 const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
 // Windows/Linux return through the app's loopback page (see electron/authCallback.ts)
 // so sign-in never depends on the browser's "Open app?" prompt. macOS keeps the
@@ -28,15 +36,35 @@ const callbackUrl = usesLoopbackReturn
 
 export const recordlyAuthConfigured = Boolean(supabaseUrl && supabasePublishableKey);
 
-function createAuthStorage() {
+// A translated deadline is only valid while the device clock stays fast.
+// Detect a backwards correction even late in a session using elapsed time.
+// After a renderer restart only the persisted wall-clock start is comparable.
+function checkRefreshClock(value: string | null) {
+	if (!value) return value;
+	try {
+		const session = JSON.parse(value);
+		const timing = session?.recordlyRefreshClock;
+		if (!timing) return value;
+		const elapsed =
+			timing.origin === performance.timeOrigin ? performance.now() - timing.tick : 0;
+		if (Date.now() + 5000 < timing.started + elapsed) {
+			// Force the SDK to rotate once, without extending or rewriting the saved session.
+			return JSON.stringify({ ...session, expires_at: 1 });
+		}
+	} catch {
+		// Leave malformed values for the SDK's normal storage handling.
+	}
+	return value;
+}
+
+function createAuthStorage(storageKey: string, legacyKey?: string) {
 	// Packaged renderer ports change between launches. Keep desktop credentials
 	// in the main process's encrypted store rather than an origin-bound session.
 	const memory = new Map<string, string>();
-	const storageKey = supabaseUrl
-		? `sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`
-		: "";
-	const keys = [storageKey, `${storageKey}-code-verifier`, `${storageKey}-user`];
-	let nativeReady: Promise<Window["electronAPI"] | null> | undefined;
+	const prefixes = legacyKey ? [storageKey, legacyKey] : [storageKey];
+	// false means the OS reported an unavailable keyring. Keep this distinct
+	// from missing IPC or migration failures, which must still surface on reads.
+	let nativeReady: Promise<Window["electronAPI"] | false | null> | undefined;
 	let memoryOnly = false;
 	const browserStorage = (): Storage | undefined => {
 		try {
@@ -45,26 +73,37 @@ function createAuthStorage() {
 			return undefined;
 		}
 	};
-	const legacyKeys = (local: Storage | undefined) => {
-		const owned = new Set(keys);
+	const legacyKeys = (local: Storage | undefined, browserOnly: boolean) => {
+		const metadata: string[] = [];
+		const owned = new Set(
+			prefixes.flatMap((prefix) => [prefix, `${prefix}-code-verifier`, `${prefix}-user`]),
+		);
 		try {
-			// Include only this project's recognized session and pending PKCE keys.
-			// Consent choices and other projects' sessions are not credentials to migrate.
+			// Browser-only builds also need to rename receipts and callback markers.
+			// Keep optional browser metadata out of the encrypted credential snapshot.
 			for (let index = 0; local && index < local.length; index++) {
 				const key = local.key(index);
+				if (browserOnly && legacyKey && key?.startsWith(legacyKey)) {
+					const suffix = key.slice(legacyKey.length);
+					if (suffix === "-completed-callback" || isSignupConsentStorageSuffix(suffix))
+						metadata.push(key);
+				}
 				if (
-					key === `${storageKey}-flows-code-verifier` ||
-					(key?.startsWith(`${storageKey}-flow-`) &&
-						/^[A-Za-z0-9_-]{8,64}-code-verifier$/.test(
-							key.slice(`${storageKey}-flow-`.length),
-						))
+					key &&
+					prefixes.some(
+						(prefix) =>
+							key.startsWith(prefix) &&
+							/^-(?:flows|flow-[A-Za-z0-9_-]{8,64})-code-verifier$/.test(
+								key.slice(prefix.length),
+							),
+					)
 				)
 					owned.add(key);
 			}
 		} catch {
 			/* Blocked browser storage must not prevent memory-only/native auth. */
 		}
-		return owned;
+		return { owned, metadata };
 	};
 	const removeLegacyCopies = (local: Storage | undefined, owned: Set<string>) => {
 		for (const key of owned) {
@@ -82,7 +121,34 @@ function createAuthStorage() {
 			// its OS-encrypted store is unavailable, incomplete or fails to unlock.
 			memoryOnly = Boolean(bridge);
 			const local = browserStorage();
-			const owned = legacyKeys(local);
+			const browserOnly = !bridge && !oauthFlowIdRedirectsEnabled;
+			const { owned, metadata } = legacyKeys(local, browserOnly);
+			if (browserOnly && legacyKey && local) {
+				// Browser previews have no encrypted store. Copy before removing legacy
+				// values so a storage quota failure leaves the original session intact.
+				const hasSession = local.getItem(storageKey) !== null;
+				const migrate = (key: string) => {
+					const value = local.getItem(key);
+					if (value === null) return;
+					const suffix = key.slice(legacyKey.length);
+					const target = storageKey + suffix;
+					if ((!hasSession || suffix !== "-user") && local.getItem(target) === null)
+						local.setItem(target, value);
+					local.removeItem(key);
+				};
+				for (const key of owned) {
+					if (key.startsWith(legacyKey)) migrate(key);
+				}
+				// Give credentials priority when space is limited. Optional metadata
+				// can retry on the next launch without blocking a working session.
+				for (const key of metadata) {
+					try {
+						migrate(key);
+					} catch {
+						// A failed copy leaves the alias intact.
+					}
+				}
+			}
 			if (
 				!bridge?.authStorageAvailable ||
 				!bridge.authStorageMigrate ||
@@ -93,7 +159,7 @@ function createAuthStorage() {
 				if (memoryOnly) removeLegacyCopies(local, owned);
 				return null;
 			}
-			let available = false;
+			let available: boolean | undefined;
 			try {
 				available = await bridge.authStorageAvailable();
 			} catch {
@@ -101,7 +167,7 @@ function createAuthStorage() {
 			}
 			if (!available) {
 				removeLegacyCopies(local, owned);
-				return null;
+				return available === false ? false : null;
 			}
 			const snapshot: Record<string, string> = {};
 			for (const key of owned) {
@@ -112,6 +178,7 @@ function createAuthStorage() {
 					// A blocked browser store must not prevent native session recovery.
 				}
 			}
+			if (legacyKey) migrateProductionAuthKeys(snapshot);
 			try {
 				await bridge.authStorageMigrate(snapshot);
 			} catch (error) {
@@ -122,28 +189,64 @@ function createAuthStorage() {
 			// logging out cannot restore a stale browser session.
 			removeLegacyCopies(local, owned);
 			return bridge;
-		})();
+		})().catch((error: unknown) => {
+			// A browser can temporarily deny storage access. Retry migration on the
+			// next operation rather than caching a rejected promise for this window.
+			nativeReady = undefined;
+			throw error;
+		});
 		return nativeReady;
 	};
 	return {
 		async requireSecureNative(): Promise<void> {
-			if (oauthFlowIdRedirectsEnabled && !(await nativeStorage()))
-				throw new Error(translate("support.authInsecure"));
+			// Startup can run before the Linux keyring unlocks. Re-probe only on
+			// interactive sign-in and share the new probe across concurrent callers.
+			const previous = nativeReady;
+			const cached = previous && (await previous);
+			if (oauthFlowIdRedirectsEnabled && previous && !cached && nativeReady === previous)
+				nativeReady = undefined;
+			// A keyring can lock between requesting an email code and redeeming it.
+			const native = await nativeStorage();
+			if (
+				oauthFlowIdRedirectsEnabled &&
+				(!native || (cached && !(await native.authStorageAvailable().catch(() => false))))
+			) {
+				throw Object.assign(new Error(translate("support.authInsecure")), {
+					code: "secure_storage_unavailable",
+				});
+			}
+			// Availability alone cannot tell us whether the existing encrypted file
+			// opens. Check before consuming a one-time code or starting OAuth.
+			if (native) await native.authStorageGetItem(storageKey, true);
 		},
 		async getItem(key: string): Promise<string | null> {
 			const native = await nativeStorage();
-			if (oauthFlowIdRedirectsEnabled && !native)
+			if (oauthFlowIdRedirectsEnabled && !native) {
+				// Supabase reads the session on subscription without catching storage
+				// rejections. A locked keyring exposes no session. Keep verifier reads,
+				// mutations and failures reading an existing encrypted store strict.
+				if (native === false && key === storageKey) return null;
 				throw new Error(translate("support.authInsecure"));
-			if (native) return native.authStorageGetItem(key);
-			return memoryOnly
-				? (memory.get(key) ?? null)
-				: (browserStorage()?.getItem(key) ?? memory.get(key) ?? null);
+			}
+			const value = native
+				? await native.authStorageGetItem(key)
+				: memoryOnly
+					? (memory.get(key) ?? null)
+					: (browserStorage()?.getItem(key) ?? memory.get(key) ?? null);
+			return key === storageKey ? checkRefreshClock(value) : value;
 		},
 		async setItem(key: string, value: string): Promise<void> {
 			const native = await nativeStorage();
 			if (native) {
-				if ((await native.authStorageSetItem(key, value)) !== false) return;
-				nativeReady = Promise.resolve(null);
+				try {
+					if ((await native.authStorageSetItem(key, value)) !== false) return;
+					nativeReady = Promise.resolve(null);
+					if (oauthFlowIdRedirectsEnabled)
+						throw new Error(translate("support.authInsecure"));
+				} catch (cause) {
+					if (key !== storageKey || diskFullErrorCode(String(cause))) throw cause;
+					throw Object.assign(new Error(SESSION_SAVE_FAILED), { cause });
+				}
 			}
 			if (oauthFlowIdRedirectsEnabled) throw new Error(translate("support.authInsecure"));
 			const local = memoryOnly ? undefined : browserStorage();
@@ -183,17 +286,63 @@ export async function getEnabledSignInProviders(
 	);
 }
 
-const authStorage = createAuthStorage();
-const authStorageKey = supabaseUrl
-	? `sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`
-	: "";
-const pendingSignupConsent = createPendingSignupConsentStore(authStorage, authStorageKey);
+const authStorageKey = supabaseUrl ? getRecordlyAuthStorageKey(supabaseUrl) : "";
+const legacyAuthKey = usesProductionAuthStore() ? aliasStorageKey : undefined;
+const authStorage = createAuthStorage(authStorageKey, legacyAuthKey);
+const pendingSignupConsent = createPendingSignupConsentStore(
+	authStorage,
+	authStorageKey,
+	legacyAuthKey,
+);
 const signupConsentRetries = createSignupConsentRetryStore(authStorage, authStorageKey);
 const consentRetryInFlight = new Map<string, Promise<void>>();
 
+// Desktop exchanges are serialized by the recordly-auth-callback Web Lock.
+// Count successful responses without retaining codes, verifiers or tokens.
+let successfulPkceResponses = 0;
+
+// A fast device clock can make a freshly rotated token look expired on every
+// SDK tick. Translate the server lifetime only on fresh refresh responses,
+// never on storage reads (which would slide the deadline indefinitely).
+const fetchWithRefreshTiming: typeof fetch = async (input, init) => {
+	const recordlyRefreshClock = {
+		started: Date.now(),
+		tick: performance.now(),
+		origin: performance.timeOrigin,
+	};
+	const started = Math.floor(recordlyRefreshClock.started / 1000);
+	const response = await fetch(input, init);
+	if (!response.ok) return response;
+	const tokenEndpoint = `${supabaseUrl}/auth/v1/token`;
+	if (String(input) === `${tokenEndpoint}?grant_type=pkce`) successfulPkceResponses++;
+	if (String(input) !== `${tokenEndpoint}?grant_type=refresh_token`) return response;
+
+	const session = await response
+		.clone()
+		.json()
+		.catch(() => null);
+	if (
+		!Number.isSafeInteger(session?.expires_at) ||
+		!Number.isSafeInteger(session.expires_in) ||
+		session.expires_in <= 120 ||
+		session.expires_at > started + 120
+	)
+		return response;
+
+	// Only the SDK's local scheduling hint changes. The signed JWT and the
+	// server's enforcement of its expiry remain untouched.
+	return Response.json({
+		...session,
+		recordlyRefreshClock,
+		expires_at: started + session.expires_in,
+	});
+};
+
 export const recordlyAuth = recordlyAuthConfigured
 	? createClient(supabaseUrl!, supabasePublishableKey!, {
+			global: { fetch: fetchWithRefreshTiming },
 			auth: {
+				storageKey: authStorageKey,
 				storage: authStorage,
 				flowType: "pkce",
 				...(oauthFlowIdRedirectsEnabled
@@ -268,11 +417,15 @@ function persistAcceptedSignupConsent(
 }
 
 /** Retry this signed-in account's accepted notice without reusing an OAuth code. */
-export async function retryPendingSignupConsent(): Promise<void> {
+export async function retryPendingSignupConsent(
+	session: Pick<Session, "user" | "access_token">,
+): Promise<void> {
+	// getSession() can rotate a near-expiry token and emit TOKEN_REFRESHED again.
+	// Use the event snapshot. The transport still verifies the current account
+	// before each request, and only when there is a receipt to save.
+	if (!session.user?.id || session.user.is_anonymous || consentRetryInFlight.has(session.user.id))
+		return;
 	try {
-		const current = await requireAuth().auth.getSession();
-		const session = current.data.session;
-		if (current.error || !session?.user.id || session.user.is_anonymous) return;
 		const metadata = await signupConsentRetries.get(session.user.id);
 		if (metadata)
 			await persistAcceptedSignupConsent(
@@ -290,6 +443,7 @@ export async function signInWithEmail(
 	captchaToken?: string,
 ): Promise<User> {
 	const client = requireAuth();
+	await authStorage.requireSecureNative();
 	const { data, error } = await client.auth.signInWithPassword({
 		email,
 		password,
@@ -300,14 +454,24 @@ export async function signInWithEmail(
 	return data.user;
 }
 
+// Returning to the email form must not invalidate a code that is still in
+// transit. Keep only the latest address, in this renderer, for the resend window.
+let pendingEmailCode: { email: string; resendAt: number } | undefined;
+const EMAIL_CODE_RESEND_MS = 60_000;
+
 export async function sendSignInCode(
 	email: string,
 	consent: SignupConsent,
 	captchaToken?: string,
-): Promise<void> {
+): Promise<number> {
 	const metadata = signupConsentMetadata(consent);
 	const client = requireAuth();
 	await authStorage.requireSecureNative();
+	const address = email.trim().toLowerCase();
+	if (pendingEmailCode?.email === address) {
+		const remaining = pendingEmailCode.resendAt - Date.now();
+		if (remaining > 0 && remaining <= EMAIL_CODE_RESEND_MS) return remaining;
+	}
 	const { error } = await client.auth.signInWithOtp({
 		email,
 		// Supabase applies this metadata only when creating a user. Signing in
@@ -319,13 +483,27 @@ export async function sendSignInCode(
 			...(captchaToken ? { captchaToken } : {}),
 		},
 	});
-	if (error) throw error;
+	let delay = EMAIL_CODE_RESEND_MS;
+	if (error) {
+		// Another window may have requested the code. Only resume code entry for
+		// the short per-address resend cooldown, never a general provider limit.
+		if (error.status !== 429 || error.code !== "over_email_send_rate_limit") throw error;
+		const cooldown =
+			/^For security purposes, you can only request this after (\d+) seconds?\.?$/i;
+		const seconds = Number(cooldown.exec(error.message)?.[1]);
+		if (!seconds || seconds * 1000 > EMAIL_CODE_RESEND_MS) throw error;
+		delay = seconds * 1000;
+	}
+	pendingEmailCode = { email: address, resendAt: Date.now() + delay };
+	return delay;
 }
 
 /** Email OTPs work even when the inbox is opened on a different device. */
 export async function verifySignInCode(email: string, token: string): Promise<User> {
 	if (!/^[0-9]{6}$/.test(token)) throw new Error(translate("onboarding.invalidCode"));
-	const { data, error } = await requireAuth().auth.verifyOtp({
+	const client = requireAuth();
+	await authStorage.requireSecureNative();
+	const { data, error } = await client.auth.verifyOtp({
 		email: email.trim(),
 		token,
 		type: "email",
@@ -333,6 +511,7 @@ export async function verifySignInCode(email: string, token: string): Promise<Us
 	if (error) throw error;
 	if (!data.user || !data.session || data.user.is_anonymous)
 		throw new Error(translate("support.authNoUser"));
+	pendingEmailCode = undefined;
 	return data.user;
 }
 
@@ -352,6 +531,7 @@ export const sendSignInLink = sendSignInCode;
 
 export async function sendPasswordReset(email: string, captchaToken?: string): Promise<void> {
 	const client = requireAuth();
+	await authStorage.requireSecureNative();
 	const { error } = await client.auth.resetPasswordForEmail(email, {
 		redirectTo: callbackUrl,
 		...(captchaToken ? { captchaToken } : {}),
@@ -472,11 +652,22 @@ async function exchangeAuthCallback(url: string): Promise<void> {
 	const consentConfig = { url: supabaseUrl!, publishableKey: supabasePublishableKey! };
 	if (pendingConsent) validateSignupConsentAuthConfig(consentConfig);
 	const { data } = await traceAuthOperation("callback-token-exchange", async () => {
-		const result = flowId
-			? await client.auth.exchangeCodeForSession(code, { flowId })
-			: await client.auth.exchangeCodeForSession(code);
-		if (result.error) throw result.error;
-		return result;
+		// The browser may have been open for minutes since the verifier was saved.
+		await authStorage.requireSecureNative();
+		const beforeExchange = successfulPkceResponses;
+		try {
+			const result = flowId
+				? await client.auth.exchangeCodeForSession(code, { flowId })
+				: await client.auth.exchangeCodeForSession(code);
+			if (result.error) throw result.error;
+			return result;
+		} catch (cause) {
+			// The SDK reads the verifier before sending the code and removes
+			// it after the response. Only the latter requires a new sign-in.
+			if (!isSavedSignInLocked(cause) || successfulPkceResponses === beforeExchange)
+				throw cause;
+			throw Object.assign(new Error(SESSION_SAVE_FAILED), { cause });
+		}
 	});
 	// Record the acknowledgement made in this exact successful PKCE flow. Account
 	// age and client clocks cannot establish whether the notice was accepted.
@@ -499,9 +690,9 @@ async function exchangeAuthCallback(url: string): Promise<void> {
 	}
 }
 
-export async function signOutRecordly(): Promise<void> {
+export async function signOutRecordly(scope: "local" | "global" = "local"): Promise<void> {
 	const client = requireAuth();
-	const { error } = await client.auth.signOut();
+	const { error } = await client.auth.signOut({ scope });
 	if (error) throw error;
 }
 
