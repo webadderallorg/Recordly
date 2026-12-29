@@ -626,7 +626,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.invoke("review-project-deletion", paths, protectedSources),
 	trashProjectFiles: (
 		paths: string[],
-		options?: { includeSources?: boolean; protectedSources?: string[] },
+		options?: {
+			includeSources?: boolean;
+			protectedSources?: string[];
+			requiredSource?: string;
+		},
 	) => invokeWithDiagnostics("trash-project-files", paths, options),
 	showProjectDashboard: () => invokeWithDiagnostics("show-project-dashboard"),
 	openLoadingRecordingEditor: () => invokeWithDiagnostics("open-loading-recording-editor"),

@@ -1182,7 +1182,11 @@ interface Window {
 		}>;
 		trashProjectFiles: (
 			paths: string[],
-			options?: { includeSources?: boolean; protectedSources?: string[] },
+			options?: {
+				includeSources?: boolean;
+				protectedSources?: string[];
+				requiredSource?: string;
+			},
 		) => Promise<{
 			success: boolean;
 			deleted: string[];

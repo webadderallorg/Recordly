@@ -348,3 +348,43 @@ it("leaves renderer state and active transcription untouched when the native ses
 	expect(applySessionPresentation).not.toHaveBeenCalled();
 	expect(beforeRestore).not.toHaveBeenCalled();
 });
+
+it.each([
+	true,
+	false,
+])("keeps the open take when only project deletion is confirmed (deleted=%s)", async (deleted) => {
+	const take = "/recordings/recording-1.mp4";
+	const restore = vi.fn().mockResolvedValue({ success: true });
+	const hud = vi.fn();
+	const clear = vi.fn();
+	vi.stubGlobal("window", {
+		electronAPI: {
+			clearCurrentVideoPath: vi.fn().mockResolvedValue({ success: true }),
+			trashProjectFiles: vi.fn().mockResolvedValue({
+				deleted: deleted ? [path] : [],
+				errors: deleted ? [] : ["locked"],
+				sourcesDeleted: [],
+			}),
+			setCurrentVideoPath: restore,
+			showRecordingHud: hud,
+		},
+	});
+	const actions = useProjectOpenActions({
+		project: {
+			currentProjectPath: path,
+			videoSourcePath: take,
+			setCurrentProjectPath: vi.fn(),
+			setLastSavedSnapshot: vi.fn(),
+			setVideoPath: clear,
+			setVideoSourcePath: clear,
+		},
+		videoPlaybackRef: { current: null },
+		setIsPlaying: vi.fn(),
+		refreshProjectLibrary: vi.fn().mockResolvedValue(undefined),
+	} as unknown as Parameters<typeof useProjectOpenActions>[0]);
+	commitLayoutEffects();
+	await actions.handleDiscardAndRecordAgain();
+	expect(restore).toHaveBeenCalledWith(take, { preserveProjectPath: !deleted });
+	expect(clear).not.toHaveBeenCalled();
+	expect(hud).not.toHaveBeenCalled();
+});

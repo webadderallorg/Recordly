@@ -503,6 +503,7 @@ export function useProjectOpenActions({
 		if (opening.current || !projectFile || !recordingPath) return;
 		opening.current = true;
 		let released = false;
+		let projectTrashed = false;
 		try {
 			videoPlaybackRef.current?.pause();
 			setIsPlaying(false);
@@ -511,11 +512,12 @@ export function useProjectOpenActions({
 			released = true;
 			const result = await window.electronAPI.trashProjectFiles([projectFile], {
 				includeSources: true,
+				requiredSource: recordingPath,
 			});
-			const outcome = discardOutcome(result, projectFile);
-			const takeGone =
-				outcome === "complete" || isTakeTrashed(result.sourcesDeleted, recordingPath);
-			if (outcome !== "failed") {
+			const takeGone = isTakeTrashed(result.sourcesDeleted, recordingPath);
+			const outcome = discardOutcome(result, projectFile, takeGone);
+			projectTrashed = outcome !== "failed";
+			if (projectTrashed) {
 				project.setCurrentProjectPath(null);
 				project.setLastSavedSnapshot(null);
 			}
@@ -563,7 +565,9 @@ export function useProjectOpenActions({
 		} finally {
 			// The take is still open in the editor, so protect it again.
 			if (released)
-				await window.electronAPI.setCurrentVideoPath(recordingPath).catch(() => undefined);
+				await window.electronAPI
+					.setCurrentVideoPath(recordingPath, { preserveProjectPath: !projectTrashed })
+					.catch(() => undefined);
 			opening.current = false;
 		}
 	}, [videoPlaybackRef, setIsPlaying, project, refreshProjectLibrary]);

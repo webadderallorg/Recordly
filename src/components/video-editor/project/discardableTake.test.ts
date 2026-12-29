@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { discardOutcome, isDiscardableTake, isTakeTrashed } from "./discardableTake";
+import { discardOutcome, isDiscardableTake, isLibraryTake, isTakeTrashed } from "./discardableTake";
 
 describe("isDiscardableTake", () => {
 	it("accepts auto-named recordings on POSIX, Windows and file URLs", () => {
@@ -20,34 +20,48 @@ describe("discardOutcome", () => {
 	const project = "/projects/recording-1.recordly";
 
 	it("is complete only when the project left and no source was kept or failed", () => {
-		expect(discardOutcome({ deleted: [project], errors: [] }, project)).toBe("complete");
-		expect(discardOutcome({ deleted: [project], errors: [], sourcesKept: [] }, project)).toBe(
-			"complete",
-		);
+		expect(discardOutcome({ deleted: [project], errors: [] }, project, true)).toBe("complete");
+		expect(
+			discardOutcome({ deleted: [project], errors: [], sourcesKept: [] }, project, true),
+		).toBe("complete");
 	});
 
 	it("is partial when the project left but a source stayed on disk", () => {
+		expect(discardOutcome({ deleted: [project], errors: [] }, project, false)).toBe("partial");
 		expect(
 			discardOutcome(
 				{ deleted: [project], errors: [], sourcesKept: ["/r/recording-1.mp4"] },
 				project,
+				false,
 			),
 		).toBe("partial");
 		expect(
-			discardOutcome({ deleted: [project], errors: ["Could not move webcam"] }, project),
+			discardOutcome(
+				{ deleted: [project], errors: ["Could not move webcam"] },
+				project,
+				true,
+			),
 		).toBe("partial");
 	});
 
 	it("is failed when the project was not trashed", () => {
-		expect(discardOutcome({ deleted: [], errors: ["locked"] }, project)).toBe("failed");
-		expect(discardOutcome({ deleted: ["/projects/other.recordly"], errors: [] }, project)).toBe(
-			"failed",
-		);
+		expect(discardOutcome({ deleted: [], errors: ["locked"] }, project, false)).toBe("failed");
+		expect(
+			discardOutcome({ deleted: ["/projects/other.recordly"], errors: [] }, project, false),
+		).toBe("failed");
 	});
 });
 
 describe("isTakeTrashed", () => {
-	it("matches the take by file name across path forms", () => {
+	it("requires a matching library path and confirmed removal of that exact recording", () => {
+		const file = "/recordings/recording-1.mp4";
+		const imported = "/tmp/recording-1.mp4";
+		expect(isLibraryTake(imported, [{ path: file }])).toBe(false);
+		expect(isLibraryTake("file:///recordings/recording-1.mp4", [{ path: file }])).toBe(true);
+		expect(isTakeTrashed([file], imported)).toBe(false);
+	});
+
+	it("matches the take across path forms", () => {
 		expect(isTakeTrashed(["C:\\r\\recording-1.mp4"], "C:/r/recording-1.mp4")).toBe(true);
 	});
 

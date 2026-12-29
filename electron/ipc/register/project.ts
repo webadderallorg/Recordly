@@ -1092,7 +1092,11 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 		async (
 			_,
 			paths: unknown,
-			options?: { includeSources?: boolean; protectedSources?: string[] },
+			options?: {
+				includeSources?: boolean;
+				protectedSources?: string[];
+				requiredSource?: string;
+			},
 		) => {
 			try {
 				if (
@@ -1106,6 +1110,16 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 				const plan = options?.includeSources
 					? await prepareLibraryDeletion(paths, deps)
 					: null;
+				// Discard must keep the project if the take is shared, external or no longer listed.
+				if (
+					options?.requiredSource !== undefined &&
+					(typeof options.requiredSource !== "string" ||
+						!plan ||
+						!Object.keys(plan.sourceOwners).includes(
+							path.resolve(options.requiredSource),
+						))
+				)
+					throw new Error("The recording cannot be moved to Trash.");
 				const result = await trashLibraryProjects(paths, {
 					list: listProjectLibraryEntries,
 					trash: (filePath) => shell.trashItem(filePath),

@@ -1,5 +1,13 @@
 import { Separator } from "@heroui/react";
-import { type FormEvent, type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+	type FormEvent,
+	type RefObject,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { useFocusRing } from "react-aria";
 import { UpgradeButton } from "@/components/billing/UpgradeButton";
 import { FeedbackDialog } from "@/components/feedback/FeedbackDialog";
@@ -22,7 +30,7 @@ import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
 import type { useExportSettings } from "../export/useExportSettings";
 import type { useExportStatusViewModel } from "../export/useExportStatusViewModel";
-import { isDiscardableTake } from "../project/discardableTake";
+import { isDiscardableTake, isLibraryTake } from "../project/discardableTake";
 import type { useProjectState } from "../state/useProjectState";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import { AppFrameHeader } from "./AppFrameHeader";
@@ -129,12 +137,33 @@ export function EditorHeader(props: Props) {
 	const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
 	// A fresh take is autosaved into a project within moments, so require that project.
 	// Projects opened from the library are never offered for discard.
-	const canDiscardTake =
+	const candidate =
 		!recordingUnavailable &&
 		!project.projectBrowserOpen &&
 		Boolean(project.currentProjectPath) &&
 		!project.openedSavedProject &&
-		isDiscardableTake(project.videoSourcePath);
+		isDiscardableTake(project.videoSourcePath)
+			? project.videoSourcePath
+			: null;
+	const [libraryTake, setLibraryTake] = useState<string | null>(null);
+	useEffect(() => {
+		let current = true;
+		setLibraryTake(null);
+		if (!candidate) return;
+		void window.electronAPI
+			.listRecordings?.()
+			.then((result) => {
+				if (current && result.success && isLibraryTake(candidate, result.value))
+					setLibraryTake(candidate);
+			})
+			.catch(() => {
+				// Leave discard unavailable if library membership cannot be verified.
+			});
+		return () => {
+			current = false;
+		};
+	}, [candidate]);
+	const canDiscardTake = Boolean(candidate && candidate === libraryTake);
 
 	return (
 		<AppFrameHeader className="editor-header">
@@ -312,7 +341,7 @@ export function EditorHeader(props: Props) {
 				/>
 				<AppUpdateButton />
 			</div>
-			<Dialog open={discardDialogOpen} onOpenChange={setDiscardDialogOpen}>
+			<Dialog open={canDiscardTake && discardDialogOpen} onOpenChange={setDiscardDialogOpen}>
 				<DialogContent>
 					<DialogHeader>
 						<DialogTitle>

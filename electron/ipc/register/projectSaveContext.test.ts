@@ -427,6 +427,21 @@ it("retries transient deletion marker cleanup without repeating removal", async 
 	}
 });
 
+it("does not trash a project if the required recording is not removable", async () => {
+	const take = path.resolve("/recordings/recording-1.mp4");
+	mocks.prepareDeletion.mockResolvedValueOnce({
+		preservedSources: [take],
+		sourceOwners: { [path.resolve("/other/recording-1.mp4")]: [projectAPath] },
+	});
+	const result = await handlers.get("trash-project-files")!(event, [projectAPath], {
+		includeSources: true,
+		requiredSource: take,
+	});
+	expect(result).toMatchObject({ success: false, deleted: [] });
+	expect(mocks.trashProjects).not.toHaveBeenCalled();
+	expect(mocks.trashSources).not.toHaveBeenCalled();
+});
+
 it("keeps source media while an MCP copy is publishing after Trash", async () => {
 	const source = "/recordings/take.mp4";
 	mocks.prepareDeletion.mockResolvedValue({
