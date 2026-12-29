@@ -47,6 +47,7 @@ import { createProjectFirstFrameThumbnail } from "./firstFrameThumbnail";
 import { withProjectAccess } from "./projectAccess";
 import { projectAudioPaths } from "./projectAudioPaths";
 import { applyRelinkedProjectMedia, resolveProjectMediaSources } from "./projectMedia";
+import { persistRecentMetadata } from "./recentMetadata";
 import { hasFreshProjectThumbnail } from "./thumbnailFreshness";
 import {
 	projectPreviewRevision,
@@ -360,7 +361,25 @@ export async function saveProjectThumbnail(projectPath: string, thumbnailDataUrl
 	return publishComposedThumbnail(projectPath, encodeComposedThumbnail(thumbnailDataUrl));
 }
 
+// Copies outside Projects/ have no directory scan to rediscover them after a failed write.
+const pendingCopies = new Set<string>();
+
+export function forgetPendingProjectCopy(target: string) {
+	pendingCopies.delete(normalizePath(target));
+}
+
+export async function rememberProjectCopy(target: string) {
+	const warning = await persistRecentMetadata(() => rememberRecentProject(target));
+	if (warning) pendingCopies.add(normalizePath(target));
+	return warning;
+}
+
 export async function loadRecentProjectPaths() {
+	const stored = await readRecentProjectPaths();
+	return Array.from(new Set([...pendingCopies, ...stored]));
+}
+
+async function readRecentProjectPaths() {
 	try {
 		const content = await fs.readFile(RECENT_PROJECTS_FILE, "utf-8");
 		const parsed = parseJsonWithByteOrderMark<{ paths?: unknown }>(content);
@@ -385,6 +404,8 @@ export async function saveRecentProjectPaths(paths: string[]) {
 		JSON.stringify({ paths: normalizedPaths }, null, 2),
 		"utf-8",
 	);
+	// An older scan or a capped history may not include every new copy.
+	for (const saved of normalizedPaths) pendingCopies.delete(saved);
 }
 
 export async function rememberRecentProject(projectPath: string) {
@@ -574,7 +595,9 @@ export async function listProjectLibraryEntries(
 
 	// Keep remembered paths when the project directory or one of its entries is unavailable.
 	if (directoryReadable && !warning)
-		await saveRecentProjectPaths(entries.map((entry) => entry.path));
+		warning = await persistRecentMetadata(() =>
+			saveRecentProjectPaths(entries.map((entry) => entry.path)),
+		);
 
 	return {
 		projectsDir,

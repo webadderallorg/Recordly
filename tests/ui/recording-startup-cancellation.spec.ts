@@ -2,8 +2,9 @@ import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 import { openHud } from "./hud";
 
-for (const action of ["Escape", "Hide HUD"]) {
-	test(`${action} cancels pending capture before hiding the launcher`, async ({ page }) => {
+for (const actions of [["Escape"], ["Hide HUD"], ["Escape", "Escape"], ["Hide HUD", "Escape"]]) {
+	const title = `${actions.join(" then ")} cancels pending capture before hiding the launcher`;
+	test(title, async ({ page }) => {
 		await installDesktopBridge(page);
 		await installDesktopBridgeOverrides(page, () => {
 			const api = window.electronAPI;
@@ -28,10 +29,11 @@ for (const action of ["Escape", "Hide HUD"]) {
 		const html = page.locator("html");
 		await page.getByRole("button", { name: "Record", exact: true }).click();
 		await expect(html).toHaveAttribute("data-reserving", "true");
-		if (action === "Escape") await page.keyboard.press("Escape");
-		else await page.getByRole("button", { name: "Hide HUD" }).click();
-		await expect(html).not.toHaveAttribute("data-hides");
-		await page.keyboard.press("Escape");
+		for (const action of actions) {
+			if (action === "Escape") await page.keyboard.press("Escape");
+			else await page.getByRole("button", { name: "Hide HUD" }).click();
+			await expect(html).not.toHaveAttribute("data-hides");
+		}
 		await page.evaluate(() => dispatchEvent(new Event("finish-reservation")));
 		await expect(html).toHaveAttribute("data-hidden-after-release", "true");
 		await expect(html).toHaveAttribute("data-hides", "1");

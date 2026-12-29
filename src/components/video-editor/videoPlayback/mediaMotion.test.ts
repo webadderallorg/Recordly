@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import type { VideoExporterConfig } from "@/lib/exporter/modernVideoExporterConfig";
+import { metalSourceTimes } from "@/lib/exporter/nativeExportTimeline";
 import { getNativeStaticLayoutZoomTelemetry } from "@/lib/exporter/nativeStaticLayoutOverlays";
 import { CURSOR_MOTION_PRESETS } from "../cursorMotionPresets";
 import { createCursorMotionSampler } from "./cursorMotionSampler";
@@ -61,6 +62,30 @@ it("keeps a safe-zone crossing between encoded frames when playback skips ticks 
 		expect(last.previousTransform?.x).toBeCloseTo(pose.previousTransform.x * 2);
 	}
 });
+it("keeps camera motion on retained frames when trimming only the tail in Metal", () => {
+	const video = {
+		width: 960,
+		height: 540,
+		frameRate: 30,
+		duration: 6,
+		codec: "h264",
+		hasAudio: false,
+	};
+	const config = { ...options, ...video, nativeMetalExport: true } as VideoExporterConfig;
+	const layout = {
+		centerOffsetX: 80,
+		centerOffsetY: 0,
+		croppedDisplayWidth: 800,
+		croppedDisplayHeight: 540,
+	} as Parameters<typeof getNativeStaticLayoutZoomTelemetry>[1];
+	const original = getNativeStaticLayoutZoomTelemetry(config, layout, 180)!;
+	const trimmed = { ...config, trimRegions: [{ id: "tail", startMs: 5000, endMs: 6000 }] };
+	const times = metalSourceTimes(trimmed, video, 150);
+	const retained = getNativeStaticLayoutZoomTelemetry(trimmed, layout, 150, times)!;
+	expect(retained[45].x).toBeCloseTo(original[45].x);
+	expect(retained).toEqual(original.slice(0, 150));
+});
+
 it("samples the same cursor position and blur after a jump and at different display rates", () => {
 	const sample = (times: number[]) => {
 		const cursor = createCursorMotionSampler();

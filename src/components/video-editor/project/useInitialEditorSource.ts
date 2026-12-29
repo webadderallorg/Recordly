@@ -310,24 +310,28 @@ export function useInitialEditorSource({
 			const sessionSourcePath = session?.videoPath ? fromFileUrl(session.videoPath) : null;
 			const webcamPath = session?.webcamPath ? fromFileUrl(session.webcamPath) : null;
 			if (!session || sessionSourcePath !== videoSourcePath) return;
-			appearance.setWebcam((previous) => ({
-				...previous,
-				hideAfterMs: undefined,
-				visibleRanges: undefined,
-				enabled: Boolean(webcamPath),
-				sourcePath: webcamPath,
-				loop:
-					webcamPath === previous.sourcePath && previous.loop !== undefined
-						? previous.loop
-						: shouldLoopWebcamSource(
-								sessionSourcePath,
-								webcamPath,
-								session.timeOffsetMs,
-							),
-				timeOffsetMs: webcamPath
-					? (session.timeOffsetMs ?? previous.timeOffsetMs)
-					: DEFAULT_WEBCAM_TIME_OFFSET_MS,
-			}));
+			appearance.setWebcam((previous) => {
+				// Recording finalization republishes the same webcam when audio sidecars finish.
+				const sameWebcam = webcamPath !== null && webcamPath === previous.sourcePath;
+				return {
+					...previous,
+					hideAfterMs: sameWebcam ? previous.hideAfterMs : undefined,
+					visibleRanges: sameWebcam ? previous.visibleRanges : undefined,
+					enabled: sameWebcam ? previous.enabled : Boolean(webcamPath),
+					sourcePath: webcamPath,
+					loop:
+						sameWebcam && previous.loop !== undefined
+							? previous.loop
+							: shouldLoopWebcamSource(
+									sessionSourcePath,
+									webcamPath,
+									session.timeOffsetMs,
+								),
+					timeOffsetMs: webcamPath
+						? (session.timeOffsetMs ?? previous.timeOffsetMs)
+						: DEFAULT_WEBCAM_TIME_OFFSET_MS,
+				};
+			});
 			timeline.setSourceAudioFallbackRefreshKey((key) => key + 1);
 		});
 	}, [videoSourcePath, appearance.setWebcam, timeline.setSourceAudioFallbackRefreshKey]);

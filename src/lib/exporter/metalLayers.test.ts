@@ -1,5 +1,9 @@
 import { expect, it, vi } from "vitest";
-import { type AnnotationRegion, DEFAULT_ANNOTATION_STYLE } from "@/components/video-editor/types";
+import {
+	type AnnotationRegion,
+	DEFAULT_ANNOTATION_STYLE,
+	DEFAULT_AUTO_CAPTION_SETTINGS,
+} from "@/components/video-editor/types";
 import { buildMetalLayers } from "./metalLayers";
 import type { VideoExporterConfig } from "./modernVideoExporterConfig";
 
@@ -24,6 +28,42 @@ const config = {
 	annotationRegions: [solid],
 	clipRegions: [{ id: "clip", startMs: 0, endMs: 400, sourceStartMs: 2000, speed: 1 }],
 } as VideoExporterConfig;
+
+it("does not measure Metal captions with a fallback when the bundled font fails to load", async () => {
+	const createElement = vi.fn();
+	vi.stubGlobal("document", { fonts: { add: vi.fn() }, createElement });
+	vi.stubGlobal(
+		"FontFace",
+		class {
+			async load() {
+				throw new Error("Caption font unavailable");
+			}
+		},
+	);
+	try {
+		await expect(
+			buildMetalLayers(
+				{
+					...config,
+					autoCaptions: [{ id: "caption", text: "hello", startMs: 0, endMs: 1000 }],
+					autoCaptionSettings: {
+						...DEFAULT_AUTO_CAPTION_SETTINGS,
+						enabled: true,
+						style: "tiktok",
+					},
+				},
+				mask,
+				undefined,
+				undefined,
+				1,
+				vi.fn(),
+			),
+		).rejects.toThrow("Caption font unavailable");
+		expect(createElement).not.toHaveBeenCalled();
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});
 
 it("redacts source pixels and the zoomed output at both mask boundaries, skipping gaps", async () => {
 	const poses = Array.from({ length: 4 }, (_, i) => ({

@@ -896,8 +896,12 @@ function getTrayIcon(filename: string) {
 }
 
 function syncDockIcon(restore = false) {
-	// Keep the system-rendered Icon Composer asset until a seasonal override is needed.
-	if (!app.dock || (app.isPackaged && !christmasIcon && !restore)) return;
+	if (!app.dock) return;
+	if (app.isPackaged && !christmasIcon) {
+		// An empty image clears the AppKit override, restoring the bundle's Icon Composer asset.
+		if (restore) app.dock.setIcon(nativeImage.createEmpty());
+		return;
+	}
 	const icon = getAppImage(getPlatformAppIconFilename(512));
 	if (!icon.isEmpty()) app.dock.setIcon(icon);
 }

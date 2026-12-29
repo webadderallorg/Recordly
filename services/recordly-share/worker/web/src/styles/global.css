@@ -493,7 +493,7 @@
 	z-index: 1;
 }
 .timeline-markers .timeline-marker {
-	pointer-events: var(--hud-pointer, auto);
+	pointer-events: auto;
 	color: white;
 	background: transparent;
 	position: absolute;
@@ -991,11 +991,15 @@
 	}
 }
 
-/* A paused poster needs only Play until the viewer interacts. */
-.video-shell[data-controls-visible="false"]:not(:has(:focus-visible, :active)) .video-toolbar {
-	--hud-pointer: none;
+/* Media Chrome explicitly enables pointer input on its hosts. Keep controls
+   reachable by Tab while preventing taps through a transparent toolbar. */
+.video-shell[data-controls-visible="false"]:not(:has(:focus-visible, .video-toolbar :active))
+.video-toolbar {
 	opacity: 0;
-	pointer-events: none;
+	&,
+	& * {
+		pointer-events: none;
+	}
 }
 .video-controls > .button,
 .video-controls > :is(media-play-button, media-mute-button, media-pip-button) {
@@ -1016,9 +1020,11 @@
 @media (hover: hover) and (pointer: fine) and (min-width: 761px) and (min-height: 501px) {
 	.video-shell[data-playing="false"][data-menu-open="false"]:not(:hover, :has(:focus-visible))
 		.video-toolbar {
-		--hud-pointer: none;
 		opacity: 0;
-		pointer-events: none;
+		&,
+		& * {
+			pointer-events: none;
+		}
 	}
 	.video-toolbar .button:hover {
 		background: rgb(255 255 255 / 16%);

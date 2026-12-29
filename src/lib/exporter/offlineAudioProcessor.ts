@@ -120,9 +120,11 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 			gain: number;
 			trackId: ReturnType<typeof getSourceTrackIdFromPath>;
 		}> = [];
-		const refDuration =
+		const sourceDurationSec =
 			mainBuffer?.duration ??
-			(resolvedPlan.playbackPaths.length > 0 ? await this.getMediaDurationSec(videoUrl) : 0);
+			(resolvedPlan.playbackPaths.length > 0 || audioRegions.length > 0
+				? await this.getMediaDurationSec(videoUrl)
+				: 0);
 		for (const audioPath of resolvedPlan.playbackPaths) {
 			if (this.cancelled) throw new Error("Export cancelled");
 			const trackId = getSourceTrackIdFromPath(audioPath);
@@ -135,7 +137,7 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 				trackId,
 				gain: resolveSourceTrackGain(sourceAudioTrackSettings, trackId),
 				startDelaySec: estimateCompanionAudioStartDelaySeconds(
-					refDuration,
+					sourceDurationSec,
 					buffer.duration,
 					sourceAudioFallbackStartDelayMsByPath?.[audioPath],
 					trackId,
@@ -148,29 +150,21 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		const regionEntries: Array<{ buffer: AudioBuffer; region: AudioRegion }> = [];
 		for (const region of audioRegions) {
 			if (this.cancelled) throw new Error("Export cancelled");
+			if (region.volume === 0) continue;
 			const buffer = await this.decodeRequiredAudio(region.audioPath, "timeline");
 			regionEntries.push({ buffer, region });
 		}
 
 		this.onProgress?.(0.2);
 
-		// Determine source duration for timeline calculation
 		const primaryBuffer = mainBufferEntry?.buffer ?? companionEntries[0]?.buffer ?? null;
-		if (!primaryBuffer && regionEntries.length === 0) {
+		if (!primaryBuffer && audioRegions.length === 0) {
 			if (this.cancelled) throw new Error("Export cancelled");
 			throw new Error(
 				"Could not decode the recording audio. Check that the original file is available and playable.",
 			);
 		}
 
-		let sourceDurationSec: number;
-		if (mainBufferEntry?.buffer) {
-			sourceDurationSec = mainBufferEntry.buffer.duration;
-		} else if (resolvedPlan.playbackPaths.length > 0 || regionEntries.length > 0) {
-			sourceDurationSec = await this.getMediaDurationSec(videoUrl);
-		} else {
-			sourceDurationSec = primaryBuffer?.duration ?? 0;
-		}
 		const sourceDurationMs = sourceDurationSec * 1000;
 
 		// Build timeline slices (non-trimmed segments with speed info)
@@ -199,8 +193,8 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		}
 		if (clipRegions) outputDurationMs = getTimelineDurationMs(clipRegions, sourceDurationMs);
 
-		// Extend for audio regions that might exceed the video timeline
-		for (const { region } of regionEntries) {
+		// Muted regions still define timeline duration even without a decoded buffer.
+		for (const region of audioRegions) {
 			const regionEndOutput = clipRegions
 				? region.endMs
 				: this.sourceTimeToOutputTime(region.endMs, slices);

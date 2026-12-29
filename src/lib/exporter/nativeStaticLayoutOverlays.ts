@@ -145,9 +145,11 @@ export function getNativeStaticLayoutZoomTelemetry(
 	};
 	if (
 		config.nativeMetalExport &&
-		!sourceTimes &&
 		!config.zoomClassicMode &&
-		zoomRegions.some((region) => region.mode !== "manual")
+		zoomRegions.some((region) => region.mode !== "manual") &&
+		// Tail trims can supply a time map without changing any retained frame.
+		(!sourceTimes ||
+			sourceTimes.every((time, i) => Math.abs(time - i / config.frameRate) < 1e-9))
 	) {
 		const sample = createCameraSampler();
 		const options = {

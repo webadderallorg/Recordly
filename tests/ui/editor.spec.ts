@@ -157,7 +157,8 @@ test("recorder countdown and native source selection keep the HUD responsive", a
 	await expect(source).toContainText("Selected window");
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "More", exact: true })).toHaveCount(0);
-	await expect(page.getByRole("button", { name: "Home", exact: true })).toHaveCount(0);
+	await page.getByRole("button", { name: "Home", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute("data-dashboard-opened", "true");
 
 	expect(errors).toEqual([]);
 });

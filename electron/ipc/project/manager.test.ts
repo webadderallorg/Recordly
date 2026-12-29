@@ -107,6 +107,46 @@ describe("local media path policy", () => {
 		await expect(getRecordingsDir()).resolves.toBe(target);
 	});
 
+	it("keeps an external copy discoverable until recent history can be written again", async () => {
+		const manager = await import("./manager");
+		const { RECENT_PROJECTS_FILE } = await import("../constants");
+		const { duplicateLibraryProject } = await import("./duplicateLibraryProject");
+		const state = await import("../state");
+		await manager.getProjectsDir();
+		const source = path.join(tempRoot, "External.recordly");
+		await fs.writeFile(
+			source,
+			JSON.stringify({ version: 1, videoPath: "video.mp4", editor: {} }),
+		);
+		await manager.rememberRecentProject(source);
+		state.setCurrentProjectPath(source);
+		const copy = await duplicateLibraryProject(await manager.requireLibraryProject(source));
+		const write = vi.spyOn(fs, "writeFile").mockRejectedValue(new Error("disk full"));
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		try {
+			expect(await manager.rememberProjectCopy(copy)).toContain("disk full");
+			const library = await manager.listProjectLibraryEntries();
+			expect(library.warning).toContain("disk full");
+			expect(library.entries.map((entry) => entry.path)).toContain(copy);
+			await expect(manager.requireLibraryProject(copy)).resolves.toBe(copy);
+			expect(state.currentProjectPath).toBe(source);
+			const removed = await duplicateLibraryProject(source);
+			await manager.rememberProjectCopy(removed);
+			await fs.unlink(removed);
+			manager.forgetPendingProjectCopy(removed);
+			expect(await manager.loadRecentProjectPaths()).not.toContain(removed);
+		} finally {
+			write.mockRestore();
+			warn.mockRestore();
+		}
+		// A concurrent refresh started before duplication and saved a stale list.
+		await manager.saveRecentProjectPaths([source]);
+		expect((await manager.listProjectLibraryEntries()).warning).toBeUndefined();
+		expect(JSON.parse(await fs.readFile(RECENT_PROJECTS_FILE, "utf8")).paths).toContain(copy);
+		await manager.saveRecentProjectPaths([source]);
+		expect(await manager.loadRecentProjectPaths()).toEqual([source]);
+	});
+
 	it("keeps recent projects available when the recordings directory cannot be opened", async () => {
 		const manager = await import("./manager");
 		const unavailable = path.join(tempRoot, "unavailable");

@@ -81,6 +81,30 @@ describe("clip audio timeline", () => {
 		expect(processor.decodeAudioFromUrl).not.toHaveBeenCalledWith("file:///C:/source.mp4");
 	});
 
+	it.each([
+		true,
+		false,
+	])("keeps muted overlay timing without decoding it (embedded=%s)", async (embedded) => {
+		const processor = new TestAudioProcessor(undefined, embedded);
+		processor.decodeAudioFromUrl.mockImplementation(async (url) =>
+			url.endsWith("missing.wav") ? null : buffer,
+		);
+		const result = await processor.prepare(
+			"file:///tmp/source.mp4",
+			[],
+			[],
+			[{ id: "muted", audioPath: "/tmp/missing.wav", startMs: 0, endMs: 5000, volume: 0 }],
+			[],
+			undefined,
+			undefined,
+			clips,
+		);
+		expect(processor.decodeAudioFromUrl).not.toHaveBeenCalledWith("/tmp/missing.wav");
+		expect(result.regionEntries).toEqual([]);
+		expect(result.outputDurationMs).toBe(5000);
+		expect(Boolean(result.mainBufferEntry)).toBe(embedded);
+	});
+
 	it("requires known embedded audio even with a playable overlay", async () => {
 		const processor = new TestAudioProcessor(undefined, true);
 		processor.decodeAudioFromUrl.mockResolvedValueOnce(null);

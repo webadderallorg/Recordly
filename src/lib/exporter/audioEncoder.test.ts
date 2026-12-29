@@ -102,7 +102,8 @@ describe("AudioProcessor offline render preparation", () => {
 			expect(prepared.companionEntries[0].buffer).toBe(sidecar);
 			expect(prepared).toMatchObject({ outputDurationMs: 11500 });
 			expect(decode).toHaveBeenCalledExactlyOnceWith("/tmp/recording.system.wav");
-			expect(videos).toHaveLength(2);
+			// The delay estimate and the timeline share one metadata request.
+			expect(videos).toHaveLength(1);
 			for (const video of videos) {
 				expect(video.preload).toBe("metadata");
 				expect(video.src).toBe("");

@@ -136,6 +136,28 @@ it("reveals the next window immediately and closes the audible renderer after it
 	expect(onboarding.isDestroyed()).toBe(true);
 });
 
+it("ends a pending soundtrack fade before capture starts, even during HUD reveal", async () => {
+	const { showOnboardingWindow, closeOnboardingWindow, beginHudCaptureProtection } = await import(
+		"./windows"
+	);
+	const hud = new FakeWindow();
+	hud.show();
+	showOnboardingWindow();
+	const onboarding = windows[1];
+	onboarding.audible = true;
+	hud.once("show", () => {
+		beginHudCaptureProtection();
+		expect(onboarding.isDestroyed()).toBe(true);
+	});
+
+	closeOnboardingWindow();
+
+	expect(hud.isVisible()).toBe(true);
+	expect(onboarding.webContents.ipc.listenerCount("onboarding-soundtrack-stopped")).toBe(0);
+	beginHudCaptureProtection();
+	expect(onboarding.destroy).toHaveBeenCalledOnce();
+});
+
 it("closes the hidden onboarding window if the renderer never completes its fade", async () => {
 	const { showOnboardingWindow, closeOnboardingWindow } = await import("./windows");
 	vi.useFakeTimers();

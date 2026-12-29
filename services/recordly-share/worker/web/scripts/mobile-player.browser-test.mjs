@@ -197,6 +197,20 @@ try {
 			await page.touchscreen.tap(stage.x + stage.width / 2, stage.y + stage.height / 3);
 			await expect(player).toHaveAttribute("data-controls-visible", "true");
 			expect(await page.locator("video").evaluate((v) => v.paused)).toBe(false);
+			// A tap over an invisible Media Chrome control should only reveal the toolbar.
+			const mute = player.getByRole("button", { name: /^mute$/i });
+			const muteBox = await mute.boundingBox();
+			await expect(player).toHaveAttribute("data-controls-visible", "false");
+			await expect(player.locator(".video-toolbar")).toHaveCSS("opacity", "0");
+			await page.touchscreen.tap(
+				muteBox.x + muteBox.width / 2,
+				muteBox.y + muteBox.height / 2,
+			);
+			await expect(player).toHaveAttribute("data-controls-visible", "true");
+			await expect(page.locator("video")).toHaveJSProperty("muted", false);
+			await expect(page.locator("video")).toHaveJSProperty("paused", false);
+			await mute.tap();
+			await expect(page.locator("video")).toHaveJSProperty("muted", true);
 			await page.getByRole("button", { name: /^pause$/i }).tap();
 		}
 		// Simulate the iPhone capability surface; WebKit desktop alone cannot validate iOS native UI.

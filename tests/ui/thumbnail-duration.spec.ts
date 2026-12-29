@@ -202,12 +202,10 @@ test("projects without usable thumbnails generate their opening frame without ho
 					center: [...context.getImageData(320, 240, 1, 1).data],
 				};
 			});
-		for (const edge of pixels.edges) {
-			expect(edge[0]).toBeGreaterThan(245);
-			expect(edge[1]).toBeLessThan(10);
-			expect(edge[2]).toBeLessThan(10);
-		}
-		expect(pixels.center).not.toEqual([255, 0, 0, 255]);
+		// Lossy WebP can shift the red wallpaper by a few channel values.
+		const isWallpaper = ([r, g, b]: number[]) => r > 245 && g < 10 && b < 10;
+		for (const edge of pixels.edges) expect(isWallpaper(edge)).toBe(true);
+		expect(isWallpaper(pixels.center)).toBe(false);
 	}
 	await expect(
 		home.getByRole("button", { name: "Existing", exact: true }).locator("img"),

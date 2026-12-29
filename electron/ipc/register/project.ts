@@ -31,6 +31,7 @@ import {
 } from "../project/libraryDeletion";
 import {
 	cacheProjectThumbnail,
+	forgetPendingProjectCopy,
 	getProjectsDir,
 	getProjectsDirPath,
 	getProjectThumbnailPath,
@@ -44,6 +45,7 @@ import {
 	persistRecordingsDirectorySetting,
 	readProjectPreview,
 	rememberApprovedLocalReadPath,
+	rememberProjectCopy,
 	rememberRecentProject,
 	replaceApprovedSessionLocalReadPaths,
 	requireLibraryProject,
@@ -401,7 +403,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 	handle("duplicate-library-project", async (_, source: string) => {
 		try {
 			const target = await duplicateLibraryProject(await requireLibraryProject(source));
-			const warning = await persistRecentMetadata(() => rememberRecentProject(target));
+			const warning = await rememberProjectCopy(target);
 			return { success: true, path: target, warning };
 		} catch (error) {
 			return { success: false, error: String(error) };
@@ -924,6 +926,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 							() => currentProjectContextVersion === saveContextVersion,
 						))
 					) {
+						forgetPendingProjectCopy(activeProjectPath);
 						// Retire recovery files before a contended preview lock can delay cleanup.
 						const backups = await getProjectBackupPaths(activeProjectPath);
 						const vacant = await fs.stat(activeProjectPath).then(
@@ -1142,6 +1145,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 							(file) => !sourcesDeleted.includes(file),
 						),
 					);
+				for (const deleted of result.deleted) forgetPendingProjectCopy(deleted);
 				if (currentProjectPath && result.deleted.includes(path.resolve(currentProjectPath)))
 					setCurrentProjectPath(null);
 				const warning = await persistRecentMetadata(async () =>

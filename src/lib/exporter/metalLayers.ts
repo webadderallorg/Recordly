@@ -6,6 +6,7 @@ import {
 	byLayer,
 	isAnnotationActiveAtTime,
 } from "@/components/video-editor/annotations/scene";
+import { ensureCaptionFontLoaded } from "@/components/video-editor/captionFonts";
 import {
 	BASE_PREVIEW_WIDTH,
 	BLUR_ANNOTATION_STRENGTH,
@@ -56,8 +57,13 @@ export async function buildMetalLayers(
 		if (!canvas) throw Error("Could not prepare Metal annotation");
 		sprites.set(a.id, addImage(canvas));
 	}
-	const captions = config.autoCaptions?.length ? new FrameCaptions({ config }) : undefined;
-	captions?.setupCaptionResources();
+	let captions: FrameCaptions | undefined;
+	if (config.autoCaptions?.length && config.autoCaptionSettings?.enabled) {
+		await ensureCaptionFontLoaded(config.autoCaptionSettings);
+		check();
+		captions = new FrameCaptions({ config });
+		captions.setupCaptionResources();
+	}
 	const captionImages = new Map<string, number>();
 	const commands: number[] = [];
 	let nextYield = performance.now() + 32;

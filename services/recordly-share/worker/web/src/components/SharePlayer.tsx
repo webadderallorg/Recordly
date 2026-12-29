@@ -9,13 +9,13 @@ import {
 	PlayIcon,
 } from "@phosphor-icons/react";
 import {
-	MediaController,
 	MediaControlBar,
-	MediaPlayButton,
+	MediaController,
 	MediaMuteButton,
-	MediaVolumeRange,
-	MediaTimeRange,
 	MediaPipButton,
+	MediaPlayButton,
+	MediaTimeRange,
+	MediaVolumeRange,
 } from "media-chrome/react";
 import {
 	type ComponentRef,
@@ -248,8 +248,13 @@ export default function SharePlayer({
 				if (event.pointerType === "mouse") revealControls();
 			}}
 			onPointerDown={(event) => {
-				revealOnly.current = event.pointerType !== "mouse" && playing && !controlsVisible;
-				revealControls();
+				// Revealing on touch-down can retarget the subsequent click to a toolbar control.
+				revealOnly.current =
+					event.target === videoRef.current &&
+					event.pointerType !== "mouse" &&
+					playing &&
+					!controlsVisible;
+				if (!revealOnly.current) revealControls();
 			}}
 			onPointerLeave={(event) => {
 				if (event.pointerType === "mouse" && playing) setControlsVisible(false);

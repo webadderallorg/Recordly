@@ -97,6 +97,7 @@ let recordingFocusWindows: {
 }[] = [];
 let updateToastWindow: BrowserWindow | null = null;
 let onboardingWindow: BrowserWindow | null = null;
+const fadingOnboardingWindows = new Set<BrowserWindow>();
 let releaseOnboardingExclusivity: (() => void) | undefined;
 let startupOnboarding: { window: BrowserWindow; waiting: boolean } | undefined;
 let onboardingIntroWindow: BrowserWindow | null = null;
@@ -242,6 +243,11 @@ function applyHudOverlayCaptureProtectionToWindow(hud: BrowserWindow, enabled: b
 }
 
 export function beginHudCaptureProtection(): void {
+	// Native and browser capture can both start before recording-state-changed.
+	// These dismissed windows only exist to finish fading out their soundtrack.
+	for (const win of fadingOnboardingWindows) {
+		if (!win.isDestroyed()) win.destroy();
+	}
 	hudCaptureStarting = true;
 	reassertHudOverlayCaptureProtection();
 }
@@ -1671,7 +1677,9 @@ export function closeOnboardingWindow(): void {
 	const timeout = setTimeout(close, 3000);
 	const ipc = contents.ipc;
 	ipc.on("onboarding-soundtrack-stopped", onStopped);
+	fadingOnboardingWindows.add(win);
 	win.once("closed", () => {
+		fadingOnboardingWindows.delete(win);
 		clearTimeout(timeout);
 		ipc.removeListener("onboarding-soundtrack-stopped", onStopped);
 	});
@@ -1681,7 +1689,7 @@ export function closeOnboardingWindow(): void {
 	releaseOnboardingExclusivity = undefined;
 	win.hide();
 	release?.();
-	contents.send("onboarding-soundtrack-stop");
+	if (!contents.isDestroyed()) contents.send("onboarding-soundtrack-stop");
 }
 
 export function createSourceSelectorWindow(): BrowserWindow {
