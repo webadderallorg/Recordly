@@ -29,6 +29,8 @@ struct LevelAccumulator {
 
 struct OutputMonitorDevice {
     std::string id;
+    std::wstring endpointId;
+    std::chrono::steady_clock::time_point retryAt{};
     IMMDevice* device = nullptr;
     IAudioClient* audioClient = nullptr;
     IAudioCaptureClient* captureClient = nullptr;
@@ -214,12 +216,12 @@ bool initializeMonitorDevice(OutputMonitorDevice& monitor) {
     return SUCCEEDED(hr);
 }
 
-void drainMonitorDevice(OutputMonitorDevice& monitor, LevelAccumulator& result) {
-    if (!monitor.captureClient) return;
+bool drainMonitorDevice(OutputMonitorDevice& monitor, LevelAccumulator& result) {
+    if (!monitor.captureClient) return false;
 
     UINT32 packetLength = 0;
     HRESULT hr = monitor.captureClient->GetNextPacketSize(&packetLength);
-    if (FAILED(hr)) return;
+    if (FAILED(hr)) return false;
 
     while (packetLength > 0) {
         BYTE* data = nullptr;
@@ -233,14 +235,36 @@ void drainMonitorDevice(OutputMonitorDevice& monitor, LevelAccumulator& result) 
             &flags,
             &devicePosition,
             &qpcPosition);
-        if (FAILED(hr)) return;
+        if (FAILED(hr)) return false;
 
         accumulatePacket(monitor, data, frameCount, flags, result);
-        monitor.captureClient->ReleaseBuffer(frameCount);
+        if (FAILED(monitor.captureClient->ReleaseBuffer(frameCount))) return false;
 
         hr = monitor.captureClient->GetNextPacketSize(&packetLength);
-        if (FAILED(hr)) return;
+        if (FAILED(hr)) return false;
     }
+    return true;
+}
+
+bool readMonitorLevel(
+    IMMDeviceEnumerator* enumerator,
+    OutputMonitorDevice& monitor,
+    std::chrono::steady_clock::time_point now,
+    LevelAccumulator& result) {
+    if (!monitor.captureClient && now < monitor.retryAt) return false;
+    if (monitor.captureClient && drainMonitorDevice(monitor, result)) return true;
+
+    // A format change can invalidate the client without changing its endpoint ID.
+    // Reopen only this endpoint and never mix a partial packet with the new stream.
+    releaseMonitorDevice(monitor);
+    result = {};
+    if (SUCCEEDED(enumerator->GetDevice(monitor.endpointId.c_str(), &monitor.device)) &&
+        initializeMonitorDevice(monitor) && drainMonitorDevice(monitor, result)) {
+        return true;
+    }
+    releaseMonitorDevice(monitor);
+    monitor.retryAt = now + std::chrono::seconds(1);
+    return false;
 }
 
 void writeLevel(const std::string& deviceId, const LevelAccumulator& result) {
@@ -253,11 +277,11 @@ void writeLevel(const std::string& deviceId, const LevelAccumulator& result) {
               << std::clamp(rms, 0.0f, 1.0f) << "\t" << peak << "\n";
 }
 
-std::string getDeviceId(IMMDevice* device) {
-    if (!device) return "";
+std::wstring getDeviceId(IMMDevice* device) {
+    if (!device) return {};
     LPWSTR rawId = nullptr;
-    if (FAILED(device->GetId(&rawId)) || !rawId) return "";
-    const std::string id = wideToUtf8(rawId);
+    if (FAILED(device->GetId(&rawId)) || !rawId) return {};
+    const std::wstring id = rawId;
     CoTaskMemFree(rawId);
     return id;
 }
@@ -292,7 +316,8 @@ int runAudioOutputLevelMonitor() {
 
             OutputMonitorDevice monitor;
             monitor.device = device;
-            monitor.id = getDeviceId(device);
+            monitor.endpointId = getDeviceId(device);
+            monitor.id = wideToUtf8(monitor.endpointId);
             if (monitor.id.empty() || !initializeMonitorDevice(monitor)) {
                 releaseMonitorDevice(monitor);
                 continue;
@@ -333,7 +358,7 @@ int runAudioOutputLevelMonitor() {
         stopRequested.store(true);
     });
 
-    std::string defaultDeviceId;
+    std::wstring defaultDeviceId;
     auto nextRefresh = std::chrono::steady_clock::now();
     while (!stopRequested.load()) {
         // Changing the console default does not change the list of active devices.
@@ -348,13 +373,21 @@ int runAudioOutputLevelMonitor() {
             }
         }
         LevelAccumulator defaultLevel;
+        bool defaultAvailable = false;
         for (OutputMonitorDevice& monitor : monitors) {
             LevelAccumulator result;
-            drainMonitorDevice(monitor, result);
+            if (!readMonitorLevel(enumerator, monitor, now, result)) {
+                std::cout << "AUDIO_UNAVAILABLE\t" << monitor.id << "\n";
+                continue;
+            }
             writeLevel(monitor.id, result);
-            if (monitor.id == defaultDeviceId) defaultLevel = result;
+            if (monitor.endpointId == defaultDeviceId) {
+                defaultLevel = result;
+                defaultAvailable = true;
+            }
         }
-        writeLevel("default", defaultLevel);
+        if (defaultAvailable) writeLevel("default", defaultLevel);
+        else std::cout << "AUDIO_UNAVAILABLE\tdefault\n";
         std::cout.flush();
         std::this_thread::sleep_for(std::chrono::milliseconds(pollIntervalMs));
     }

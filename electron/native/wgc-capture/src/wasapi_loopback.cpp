@@ -214,16 +214,19 @@ bool WasapiCapture::initializeLoopback(
     if (!deviceId.empty() && deviceId != "default") {
         const std::wstring requestedId = utf8ToWide(deviceId);
         hr = enumerator_->GetDevice(requestedId.c_str(), &device_);
-        if (FAILED(hr)) device_ = nullptr;
+        if (SUCCEEDED(hr) && device_) {
+            if (initializeCommon()) return true;
+            // An inactive endpoint can still resolve by ID. Look for an active
+            // replacement with the saved friendly name before using the default.
+            releaseEndpoint();
+        }
     }
-    if (!device_ && !deviceName.empty() && deviceId != "default") {
+    if (!deviceName.empty() && deviceId != "default") {
         device_ = findRenderDeviceByName(utf8ToWide(deviceName));
-    }
-    // A disconnected endpoint may still resolve by ID but fail WASAPI activation.
-    // Release any partially initialized client before retrying the default once.
-    if (device_) {
-        if (initializeCommon()) return true;
-        releaseEndpoint();
+        if (device_) {
+            if (initializeCommon()) return true;
+            releaseEndpoint();
+        }
     }
     if (deviceId != "default" && (!deviceId.empty() || !deviceName.empty())) {
         std::cerr << "WARNING: Requested system audio output unavailable; using default" << std::endl;

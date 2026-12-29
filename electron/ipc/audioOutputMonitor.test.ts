@@ -13,6 +13,11 @@ class FakeMonitorProcess extends EventEmitter {
 	readonly stderr = new PassThrough();
 	killed = false;
 
+	constructor(ready = true) {
+		super();
+		if (ready) this.stdout.write("AUDIO_LEVEL\tdev-1\t0\t0\n");
+	}
+
 	kill() {
 		this.killed = true;
 		this.emit("close", null);
@@ -46,6 +51,63 @@ describe("audio output level monitor lifecycle", () => {
 	});
 
 	afterEach(() => vi.useRealTimers());
+
+	function launchPendingMonitor() {
+		const child = new FakeMonitorProcess(false);
+		let spawned!: () => void;
+		const launched = new Promise<void>((resolve) => {
+			spawned = resolve;
+		});
+		const manager = createAudioOutputLevelMonitorManager({
+			isWindows: () => true,
+			getHelperPath: () => "helper.exe",
+			access: async () => undefined,
+			spawn: () => {
+				spawned();
+				return child;
+			},
+		});
+		return { child, launched, manager };
+	}
+
+	it("does not report success before the first complete valid reading", async () => {
+		const { child, launched, manager } = launchPendingMonitor();
+		const resolved = vi.fn();
+		const startup = manager.start().then(resolved);
+		await launched;
+		child.stdout.write(
+			"AUDIO_UNAVAILABLE\tdev-1\nAUDIO_LEVEL\tdev-1\t\t\nAUDIO_LEVEL\tdev-1\t0",
+		);
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(resolved).not.toHaveBeenCalled();
+		child.stdout.write("\t0\n");
+		await startup;
+		expect(resolved).toHaveBeenCalledWith({ success: true });
+		child.emit("close", 0);
+	});
+
+	it("returns the startup diagnostic and releases the subscription on early exit", async () => {
+		const { child, launched, manager } = launchPendingMonitor();
+		const owner = new FakeOwner();
+		const startup = manager.subscribe(owner);
+		await launched;
+		child.stderr.write("No output initialized\n");
+		child.emit("close", 1);
+		await expect(startup).resolves.toEqual({ success: false, error: "No output initialized" });
+		expect(owner.eventNames()).toEqual([]);
+	});
+
+	it("bounds a stalled startup and lets a queued stop finish", async () => {
+		vi.useFakeTimers();
+		const { child, launched, manager } = launchPendingMonitor();
+		const startup = manager.start();
+		await launched;
+		const stop = manager.stop();
+		await vi.advanceTimersByTimeAsync(3000);
+		await expect(startup).resolves.toMatchObject({ success: false });
+		await expect(stop).resolves.toEqual({ success: true });
+		expect(child.killed).toBe(true);
+	});
 
 	it("restarts after a stop queued during an in-flight launch", async () => {
 		const first = new FakeMonitorProcess();
@@ -104,11 +166,14 @@ describe("audio output level monitor lifecycle", () => {
 				{ deviceId: "default", rms: 0.2, peak: 0.4, level: 40 },
 			],
 		]);
+		process.stdout.write("AUDIO_LEVEL\tdev-1\t0.3\t0.8\nAUDIO_UNAVAILABLE\tdev-1\n");
+		await vi.advanceTimersByTimeAsync(50);
+		expect(broadcasts[1]).toMatchObject([{ deviceId: "dev-1", unavailable: true }]);
 		process.stdout.write("AUDIO_LEVEL\tdev-1\t0.3\t0.8\n");
 		process.stdin.on("data", () => process.emit("close", 0));
 		await Promise.all([manager.stop(), manager.stop()]);
 		await vi.advanceTimersByTimeAsync(100);
-		expect(broadcasts).toHaveLength(1);
+		expect(broadcasts).toHaveLength(2);
 		expect(write).toHaveBeenCalledTimes(1);
 		expect(write).toHaveBeenCalledWith("stop\n");
 	});

@@ -5,6 +5,7 @@ export interface AudioOutputLevelEvent {
 	rms: number;
 	peak: number;
 	level: number;
+	unavailable?: true;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -27,6 +28,7 @@ export function normalizeAudioOutputLevelEvent(event: unknown): AudioOutputLevel
 
 	return {
 		deviceId: candidate.deviceId,
+		...(candidate.unavailable === true ? { unavailable: true as const } : {}),
 		rms: clamp(candidate.rms, 0, 1),
 		peak: clamp(candidate.peak, 0, 1),
 		level: clamp(candidate.level, 0, 100),
@@ -40,7 +42,9 @@ export function mergeAudioOutputLevels(
 	const next = { ...levels };
 	for (const item of events) {
 		const event = normalizeAudioOutputLevelEvent(item);
-		if (event) next[event.deviceId] = event.level;
+		if (!event) continue;
+		if (event.unavailable) delete next[event.deviceId];
+		else next[event.deviceId] = event.level;
 	}
 	return next;
 }

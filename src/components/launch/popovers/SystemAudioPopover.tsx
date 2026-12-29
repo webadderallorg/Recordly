@@ -6,7 +6,7 @@ import { useAudioOutputLevels } from "@/hooks/useAudioOutputLevels";
 import { DropdownItem } from "./PopoverScaffold";
 
 export function getSystemAudioLevel(levels: Record<string, number>, deviceId: string) {
-	return levels[deviceId] ?? 0;
+	return levels[deviceId];
 }
 
 // Output rows share the current HUD audio menu with microphone inputs.
@@ -53,11 +53,13 @@ export function SystemAudioPopover({
 						onSelectDevice(device);
 					}}
 					trailing={
-						<AudioLevelMeter
-							label={device.label}
-							level={getSystemAudioLevel(levels, device.deviceId)}
-							className="w-16 shrink-0"
-						/>
+						getSystemAudioLevel(levels, device.deviceId) !== undefined && (
+							<AudioLevelMeter
+								label={device.label}
+								level={levels[device.deviceId]}
+								className="w-16 shrink-0"
+							/>
+						)
 					}
 				>
 					{device.label}

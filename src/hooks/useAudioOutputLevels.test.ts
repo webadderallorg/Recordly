@@ -51,3 +51,12 @@ describe("system audio level mapping", () => {
 		expect(next).toEqual({ "speaker-1": 20, "speaker-2": 10, "speaker-3": 40 });
 	});
 });
+
+it("removes stale readings during recovery and restores zero when silent", () => {
+	const silent = { deviceId: "usb", level: 0, rms: 0, peak: 0 };
+	const unavailable = mergeAudioOutputLevels({ usb: 90, speaker: 20 }, [
+		{ ...silent, unavailable: true },
+	]);
+	expect(unavailable).toEqual({ speaker: 20 });
+	expect(mergeAudioOutputLevels(unavailable, [silent])).toEqual({ usb: 0, speaker: 20 });
+});

@@ -9,6 +9,7 @@ export type AudioOutputLevelEvent = {
 	rms: number;
 	peak: number;
 	level: number;
+	unavailable?: true;
 };
 
 type MonitorChildProcess = {
@@ -41,6 +42,9 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 
 export function parseAudioOutputLevelLine(line: string): AudioOutputLevelEvent | null {
 	const fields = line.split("\t");
+	if (fields.length === 2 && fields[0] === "AUDIO_UNAVAILABLE" && fields[1].trim()) {
+		return { deviceId: fields[1].trim(), unavailable: true, rms: 0, peak: 0, level: 0 };
+	}
 	if (fields.length !== 4 || fields[0] !== "AUDIO_LEVEL") {
 		return null;
 	}
@@ -48,7 +52,13 @@ export function parseAudioOutputLevelLine(line: string): AudioOutputLevelEvent |
 	const deviceId = fields[1]?.trim();
 	const rms = Number(fields[2]);
 	const peak = Number(fields[3]);
-	if (!deviceId || !Number.isFinite(rms) || !Number.isFinite(peak)) {
+	if (
+		!deviceId ||
+		!fields[2].trim() ||
+		!fields[3].trim() ||
+		!Number.isFinite(rms) ||
+		!Number.isFinite(peak)
+	) {
 		return null;
 	}
 
@@ -187,6 +197,25 @@ export function createAudioOutputLevelMonitorManager(
 			return { success: false, error: String(error) };
 		}
 
+		// A successful spawn does not mean WASAPI opened an output. Bound the
+		// handshake so a stuck helper cannot block the serialized stop queue.
+		let finishStartup: ((error?: string) => void) | undefined;
+		const ready = new Promise<{ success: boolean; error?: string }>((resolve) => {
+			const timer = setTimeout(() => {
+				finishStartup?.("Audio output monitor timed out before its first reading");
+				clearProcess(child);
+				try {
+					child.kill();
+				} catch {
+					// The process may have exited during the timeout.
+				}
+			}, 3000);
+			finishStartup = (error) => {
+				clearTimeout(timer);
+				finishStartup = undefined;
+				resolve(error ? { success: false, error } : { success: true });
+			};
+		});
 		monitorProcess = child;
 		outputBuffer = "";
 		child.stdout.on("data", (chunk) => {
@@ -195,8 +224,10 @@ export function createAudioOutputLevelMonitorManager(
 			const result = splitAudioOutputMonitorLines(outputBuffer);
 			outputBuffer = result.remainder;
 			for (const event of result.events) {
+				if (!event.unavailable) finishStartup?.();
 				const previous = pending.get(event.deviceId);
-				if (!previous || event.level >= previous.level) pending.set(event.deviceId, event);
+				if (!previous || event.unavailable || event.level >= previous.level)
+					pending.set(event.deviceId, event);
 			}
 			if (!flush && pending.size) {
 				flush = setTimeout(() => {
@@ -207,16 +238,23 @@ export function createAudioOutputLevelMonitorManager(
 				}, 50);
 			}
 		});
-		child.stderr.on("data", () => {
-			// Drain stderr so helper diagnostics cannot block stdout telemetry.
+		let diagnostic = "";
+		child.stderr.on("data", (chunk) => {
+			diagnostic = (diagnostic + chunk.toString()).slice(-512);
 		});
 		child.once("error", (error) => {
-			console.warn("Audio output level monitor process error:", error);
+			finishStartup?.(String(error));
 			clearProcess(child);
 		});
-		child.once("close", () => clearProcess(child));
+		child.once("close", (code) => {
+			finishStartup?.(
+				diagnostic.trim() ||
+					`Audio output monitor closed before its first reading (${code})`,
+			);
+			clearProcess(child);
+		});
 
-		return { success: true };
+		return ready;
 	};
 
 	function unsubscribe(owner: MonitorOwner) {

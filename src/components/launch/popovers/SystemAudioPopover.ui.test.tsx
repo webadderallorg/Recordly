@@ -13,7 +13,9 @@ vi.mock("@/hooks/audioOutputDevices", () => ({
 		selectedDeviceId: "usb",
 	}),
 }));
-vi.mock("@/hooks/useAudioOutputLevels", () => ({ useAudioOutputLevels: () => ({ usb: 50 }) }));
+vi.mock("@/hooks/useAudioOutputLevels", () => ({
+	useAudioOutputLevels: () => ({ usb: 50, default: 0 }),
+}));
 vi.mock("./PopoverScaffold", () => ({
 	DropdownItem: ({
 		children,
