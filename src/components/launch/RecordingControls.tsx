@@ -1,10 +1,11 @@
 import { Button, Tooltip } from "@heroui/react";
-import { PauseIcon, PlayIcon, Trash } from "@/components/ui/icons";
+import { PauseIcon, PlayIcon, SpeakerHighIcon, SpeakerXIcon, Trash } from "@/components/ui/icons";
 import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useScopedT } from "@/contexts/I18nContext";
 import styles from "./LaunchWindow.module.css";
 
 interface RecordingControlsProps {
+	systemAudioEnabled: boolean;
 	paused: boolean;
 	busy?: boolean;
 	elapsed: number;
@@ -15,6 +16,7 @@ interface RecordingControlsProps {
 }
 
 export function RecordingControls({
+	systemAudioEnabled,
 	paused,
 	busy = false,
 	elapsed,
@@ -50,6 +52,19 @@ export function RecordingControls({
 					{formatTime(elapsed).replace(/^0(?=\d:)/, "")}
 				</span>
 			</div>
+			<span
+				role="img"
+				title={t(
+					"recording.systemAudioToggleDisabledTip",
+					"System audio cannot be toggled during recording",
+				)}
+				aria-label={t("recording.settingValue", "{{setting}}: {{value}}", {
+					setting: t("recording.systemAudio"),
+					value: t(systemAudioEnabled ? "recording.on" : "recording.off"),
+				})}
+			>
+				{systemAudioEnabled ? <SpeakerHighIcon size={18} /> : <SpeakerXIcon size={18} />}
+			</span>
 			<span aria-hidden="true" className={styles.captureDivider} />
 			<Tooltip>
 				<Button

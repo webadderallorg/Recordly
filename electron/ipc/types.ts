@@ -44,6 +44,8 @@ export type AreaCapturePick = Extract<CapturePick, { kind: "area" }>;
 
 export type NativeMacRecordingOptions = {
 	capturesSystemAudio?: boolean;
+	systemAudioDeviceId?: string;
+	systemAudioDeviceName?: string;
 	capturesMicrophone?: boolean;
 	microphoneDeviceId?: string;
 	microphoneLabel?: string;

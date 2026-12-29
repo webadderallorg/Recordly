@@ -176,6 +176,10 @@ export async function startWindowsCapture(
 				`recordly-native-${timestamp}.system.wav`,
 			);
 			config.captureSystemAudio = true;
+			if (options.systemAudioDeviceId)
+				config.systemAudioDeviceId = options.systemAudioDeviceId;
+			if (options.systemAudioDeviceName)
+				config.systemAudioDeviceName = options.systemAudioDeviceName;
 			config.audioOutputPath = tempSystemAudioPath;
 			setWindowsSystemAudioPath(systemAudioPath);
 		} else {

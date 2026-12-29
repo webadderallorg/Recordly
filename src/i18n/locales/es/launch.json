@@ -66,7 +66,10 @@
 			"upToDateTitle": "Recordly {{version}} está actualizado.",
 			"availableTitle": "Recordly {{version}} está disponible.",
 			"availableGenericTitle": "Hay una actualización disponible."
-		}
+		},
+		"systemAudioToggleDisabledTip": "El audio del sistema no se puede alternar durante la grabación",
+		"selectAudioOutputToEnable": "Selecciona una salida de audio para activarla",
+		"noAudioOutputsFound": "No se encontraron salidas de audio"
 	},
 	"sourceSelector": {
 		"loadingSources": "Cargando fuentes...",

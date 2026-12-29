@@ -5,6 +5,8 @@ import type { RecorderContext } from "./recorderContext";
 export async function startNativeRecorder(
 	context: Pick<
 		RecorderContext,
+		| "systemAudioDeviceId"
+		| "systemAudioDeviceName"
 		| "systemAudioEnabled"
 		| "microphoneEnabled"
 		| "microphoneDeviceId"
@@ -88,6 +90,12 @@ export async function startNativeRecorder(
 
 	try {
 		const nativeResult = await window.electronAPI.startNativeScreenRecording(selectedSource, {
+			...(useNativeWindowsCapture && systemAudioEnabled && context.systemAudioDeviceId
+				? {
+						systemAudioDeviceId: context.systemAudioDeviceId,
+						systemAudioDeviceName: context.systemAudioDeviceName,
+					}
+				: {}),
 			capturesSystemAudio: systemAudioEnabled,
 			capturesMicrophone: microphoneEnabled,
 			microphoneDeviceId,

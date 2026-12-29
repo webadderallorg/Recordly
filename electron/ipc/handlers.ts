@@ -3,6 +3,7 @@ import { usesPrimaryInstanceSession } from "../appPaths";
 import { type AuthFlowStorageHooks, registerAuthStorageHandlers } from "../authStorage";
 import type { RecordingEditorOptions } from "../recordingEditorNavigation";
 import { cancelPendingEditorHide } from "../windows";
+import { registerAudioOutputMonitorHandlers } from "./audioOutputMonitor";
 import { registerAnnouncementHandlers } from "./register/announcements";
 import { registerAssetHandlers } from "./register/assets";
 import { registerCaptionHandlers } from "./register/captions";
@@ -87,6 +88,7 @@ export function registerIpcHandlers(
 		canRecoverUnreadableStore: usesPrimaryInstanceSession,
 	});
 	registerClipboardHandlers();
+	registerAudioOutputMonitorHandlers();
 	registerAnnouncementHandlers();
 	registerAssetHandlers();
 	registerExportHandlers();

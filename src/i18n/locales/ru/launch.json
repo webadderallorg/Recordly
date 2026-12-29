@@ -66,7 +66,10 @@
 			"upToDateTitle": "У вас актуальная версия Recordly {{version}}.",
 			"availableTitle": "Доступна новая версия Recordly {{version}}.",
 			"availableGenericTitle": "Доступно обновление."
-		}
+		},
+		"systemAudioToggleDisabledTip": "Нельзя переключать системный звук во время записи",
+		"selectAudioOutputToEnable": "Выберите аудиовыход для включения",
+		"noAudioOutputsFound": "Аудиовыходы не найдены"
 	},
 	"sourceSelector": {
 		"loadingSources": "Загрузка источников...",

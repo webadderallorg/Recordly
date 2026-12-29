@@ -66,7 +66,10 @@
 			"upToDateTitle": "Recordly {{version}}は最新です。",
 			"availableTitle": "Recordly {{version}}が利用可能です。",
 			"availableGenericTitle": "アップデートが利用可能です。"
-		}
+		},
+		"systemAudioToggleDisabledTip": "録画中はシステム音声を切り替えられません",
+		"selectAudioOutputToEnable": "有効にする音声出力を選択",
+		"noAudioOutputsFound": "音声出力が見つかりません"
 	},
 	"sourceSelector": {
 		"loadingSources": "録画対象を読み込み中…",

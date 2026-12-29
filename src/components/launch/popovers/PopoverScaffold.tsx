@@ -41,7 +41,7 @@ export function DropdownItem({
 						})
 					: icon}
 			</span>
-			<span className="truncate">{children}</span>
+			<span className="min-w-0 flex-1 truncate">{children}</span>
 			{trailing}
 		</>
 	);

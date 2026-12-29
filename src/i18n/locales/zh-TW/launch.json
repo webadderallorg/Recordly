@@ -66,7 +66,10 @@
 			"upToDateTitle": "Recordly {{version}} 已是最新版本。",
 			"availableTitle": "Recordly {{version}} 已推出新版本。",
 			"availableGenericTitle": "有可用更新。"
-		}
+		},
+		"systemAudioToggleDisabledTip": "錄製過程中無法切換系統音訊",
+		"selectAudioOutputToEnable": "選擇要啟用的音訊輸出",
+		"noAudioOutputsFound": "找不到音訊輸出裝置"
 	},
 	"sourceSelector": {
 		"loadingSources": "正在載入來源……",

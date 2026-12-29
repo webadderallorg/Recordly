@@ -66,7 +66,10 @@
 			"upToDateTitle": "Recordly {{version}}은(는) 최신 버전입니다.",
 			"availableTitle": "Recordly {{version}}을(를) 사용할 수 있습니다.",
 			"availableGenericTitle": "업데이트를 사용할 수 있습니다."
-		}
+		},
+		"systemAudioToggleDisabledTip": "녹음 중에는 시스템 오디오를 전환할 수 없습니다",
+		"selectAudioOutputToEnable": "활성화할 오디오 출력 선택",
+		"noAudioOutputsFound": "오디오 출력을 찾을 수 없습니다"
 	},
 	"sourceSelector": {
 		"loadingSources": "소스를 불러오는 중...",

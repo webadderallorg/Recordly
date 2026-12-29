@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
+import { promisify } from "node:util";
 import { app, BrowserWindow, ipcMain } from "electron";
 import {
 	hasAppSetting,
@@ -9,6 +11,7 @@ import { createCountdownController } from "../../countdownController";
 import { hideCursor } from "../../cursorHider";
 import { applyWindowControl } from "../../windowControls";
 import { COUNTDOWN_SETTINGS_FILE, SHORTCUTS_FILE } from "../constants";
+import { getWindowsCaptureExePath } from "../paths/binaries";
 import { recordingFocus } from "../recording/focus";
 import {
 	type RecordingPreferencesPatch,
@@ -22,6 +25,7 @@ import {
 } from "../state";
 import { parseJsonWithByteOrderMark } from "../utils";
 
+const execFileAsync = promisify(execFile);
 const BROWSER_MICROPHONE_PROFILE_ENV = "RECORDLY_BROWSER_MIC_PROFILE";
 const DEFAULT_BROWSER_MICROPHONE_PROFILE = "no-agc";
 const BROWSER_MICROPHONE_PROFILES = new Set([
@@ -175,6 +179,14 @@ export function registerSettingsHandlers() {
 						? parsed.microphoneDeviceId
 						: undefined,
 				systemAudioEnabled: parsed.systemAudioEnabled === true,
+				systemAudioDeviceId:
+					typeof parsed.systemAudioDeviceId === "string"
+						? parsed.systemAudioDeviceId
+						: undefined,
+				systemAudioDeviceName:
+					typeof parsed.systemAudioDeviceName === "string"
+						? parsed.systemAudioDeviceName
+						: undefined,
 				webcamEnabled: parsed.webcamEnabled === true,
 				webcamDeviceId:
 					typeof parsed.webcamDeviceId === "string" ? parsed.webcamDeviceId : undefined,
@@ -196,6 +208,31 @@ export function registerSettingsHandlers() {
 
 	ipcMain.handle("get-recording-audio-lab-config", () => {
 		return getBrowserMicrophoneProfileFromEnv();
+	});
+
+	ipcMain.handle("get-native-audio-output-devices", async () => {
+		if (process.platform !== "win32") {
+			return [];
+		}
+
+		try {
+			const { stdout } = await execFileAsync(
+				getWindowsCaptureExePath(),
+				["--list-audio-outputs"],
+				{ timeout: 5000, windowsHide: true, maxBuffer: 1024 * 1024 },
+			);
+			return stdout
+				.split(/\r?\n/u)
+				.filter((line) => line.startsWith("AUDIO_OUTPUT\t"))
+				.map((line) => {
+					const [, deviceId, ...labelParts] = line.split("\t");
+					return { deviceId, label: labelParts.join("\t") };
+				})
+				.filter((device) => device.deviceId && device.label);
+		} catch (error) {
+			console.warn("Failed to enumerate native audio output devices:", error);
+			return [];
+		}
 	});
 
 	ipcMain.handle("set-recording-preferences", async (_, prefs: RecordingPreferencesPatch) => {

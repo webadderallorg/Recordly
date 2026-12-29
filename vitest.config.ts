@@ -11,6 +11,7 @@ export default defineConfig({
 		include: [
 			"src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}",
 			"electron/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}",
+			"scripts/native-audio-monitor-source.test.mjs",
 		],
 	},
 	resolve: {

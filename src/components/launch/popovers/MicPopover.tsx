@@ -1,10 +1,13 @@
 import type { ReactElement } from "react";
 import { MicrophoneSlashIcon, SpeakerHighIcon, SpeakerXIcon } from "@/components/ui/icons";
+import type { AudioOutputDevice } from "@/hooks/audioOutputDevices";
 import { useScopedT } from "@/contexts/I18nContext";
 import styles from "../LaunchWindow.module.css";
 import { useLaunchPopoverCoordinator } from "./LaunchPopoverCoordinator";
 import type { DeviceOption } from "./launchPopoverTypes";
 import { DropdownItem, HudPopover, MicDeviceRow } from "./PopoverScaffold";
+
+import { SystemAudioPopover } from "./SystemAudioPopover";
 
 const POPOVER_ID = "mic";
 
@@ -12,6 +15,10 @@ export function MicPopover({
 	trigger,
 	disabled,
 	systemAudioEnabled,
+	outputDeviceId,
+	outputDeviceName,
+	outputSelectionSupported,
+	onSelectOutput,
 	onToggleSystemAudio,
 	microphoneEnabled,
 	onDisableMicrophone,
@@ -23,6 +30,10 @@ export function MicPopover({
 	trigger: ReactElement;
 	disabled?: boolean;
 	systemAudioEnabled: boolean;
+	outputDeviceId?: string;
+	outputDeviceName?: string;
+	outputSelectionSupported?: boolean;
+	onSelectOutput?: (device: AudioOutputDevice) => void;
 	onToggleSystemAudio: () => void;
 	microphoneEnabled: boolean;
 	onDisableMicrophone: () => void;
@@ -80,6 +91,17 @@ export function MicPopover({
 			>
 				{t("recording.systemAudio")}
 			</DropdownItem>
+			{open && outputSelectionSupported && onSelectOutput && (
+				<SystemAudioPopover
+					systemAudioEnabled={systemAudioEnabled}
+					preferredDeviceId={outputDeviceId}
+					preferredDeviceName={outputDeviceName}
+					onSelectDevice={(device) => {
+						onSelectOutput(device);
+						requestClose(POPOVER_ID);
+					}}
+				/>
+			)}
 			<div className={styles.ddLabel}>{t("recording.microphone")}</div>
 			{microphoneEnabled && (
 				<DropdownItem
