@@ -1,3 +1,4 @@
+import { normalizeTypingTelemetrySamples } from "../../cursor/typing";
 import fs from "node:fs/promises";
 import { type IpcMainInvokeEvent, ipcMain } from "electron";
 import { isTrustedRenderer } from "../../../trustedRenderer";
@@ -12,6 +13,7 @@ import { currentVideoPath } from "../../state";
 import { type CursorTelemetryPoint } from "../../types";
 import {
 	getTelemetryPathForVideo,
+	getTypingTelemetryPathForVideo,
 	normalizeVideoSourcePath,
 	parseJsonWithByteOrderMark,
 } from "../../utils";
@@ -65,6 +67,44 @@ export function registerCursorHandlers() {
 		resumeCursorCapture(normalizeRendererTimestampMs(resumedAtMs));
 		sampleCursorPoint();
 		return { success: true };
+	});
+
+	ipcMain.handle("get-typing-telemetry", async (event, videoPath?: unknown) => {
+		assertTrustedCursorCaller(event);
+		const resolved = resolveTargetVideoPath(videoPath);
+		if (!resolved.valid) {
+			return {
+				success: false,
+				message: "Invalid video path for typing telemetry",
+				error: "Invalid video path",
+				samples: [],
+			};
+		}
+
+		const targetVideoPath = resolved.path;
+		if (!targetVideoPath) {
+			return { success: true, samples: [] };
+		}
+
+		const telemetryPath = getTypingTelemetryPathForVideo(targetVideoPath);
+		try {
+			const content = await fs.readFile(telemetryPath, "utf-8");
+			const parsed = parseJsonWithByteOrderMark<unknown>(content);
+			const samples = normalizeTypingTelemetrySamples(parsed);
+			return { success: true, samples };
+		} catch (error) {
+			const nodeError = error as NodeJS.ErrnoException;
+			if (nodeError.code === "ENOENT") {
+				return { success: true, samples: [] };
+			}
+			console.error("Failed to load typing telemetry:", error);
+			return {
+				success: false,
+				message: "Failed to load typing telemetry",
+				error: String(error),
+				samples: [],
+			};
+		}
 	});
 
 	ipcMain.handle("get-cursor-telemetry", async (event, videoPath?: unknown) => {

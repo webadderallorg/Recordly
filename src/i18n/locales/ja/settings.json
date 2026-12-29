@@ -259,7 +259,8 @@
 		"webcamPreviewFrame": "フレーム",
 		"webcamFrameStandard": "標準",
 		"webcamFrameSoftBlur": "ソフトぼかし",
-		"webcamFrameHide": "非表示"
+		"webcamFrameHide": "非表示",
+		"camera3d": "3Dカメラの動き"
 	},
 	"sections": {
 		"scene": "シーン",

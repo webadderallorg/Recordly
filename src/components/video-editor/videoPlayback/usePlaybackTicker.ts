@@ -1,3 +1,4 @@
+import { applyCameraMove } from "@/components/video-editor/videoPlayback/camera3d";
 import { useEffect } from "react";
 import { flushSync } from "react-dom";
 import { requiresClipTimelineRendering } from "@/lib/exporter/clipTimeline";
@@ -49,6 +50,7 @@ export type usePlaybackTickerInput = Pick<
 	| "shouldSnapPausedFrameRef"
 	| "shouldRegenerateFrameRef"
 	| "zoomClassicModeRef"
+	| "zoom3DEnabledRef"
 	| "videoRef"
 	| "cursorFollowCameraNeedsResetRef"
 	| "cursorFollowCameraRef"
@@ -100,6 +102,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		shouldSnapPausedFrameRef,
 		shouldRegenerateFrameRef,
 		zoomClassicModeRef,
+		zoom3DEnabledRef,
 		videoRef,
 		cursorFollowCameraNeedsResetRef,
 		cursorFollowCameraRef,
@@ -248,6 +251,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 				zoomRegionsRef.current.some((region) => region.mode !== "manual");
 			const options = {
 				zoomRegions: zoomRegionsRef.current,
+				zoom3DEnabled: zoom3DEnabledRef.current,
 				connectZooms: connectZoomsRef.current,
 				zoomInDurationMs: zoomInDurationMsRef.current,
 				zoomOutDurationMs: zoomOutDurationMsRef.current,
@@ -333,6 +337,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 
 			const state = animationStateRef.current;
 
+			applyCameraMove(cameraContainerRef.current, target, stageSizeRef.current);
 			state.scale = target.scale;
 			state.focusX = target.focus.cx;
 			state.focusY = target.focus.cy;
@@ -451,6 +456,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		shouldSnapPausedFrameRef,
 		shouldRegenerateFrameRef,
 		zoomClassicModeRef,
+		zoom3DEnabledRef,
 		videoRef,
 		cursorFollowCameraNeedsResetRef,
 		cursorFollowCameraRef,

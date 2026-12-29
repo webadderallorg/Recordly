@@ -21,7 +21,8 @@
 		"automaticOne": "Etkileşimlere göre 1 yakınlaştırma önerisi eklendi",
 		"automaticMany": "Etkileşimlere göre {{count}} yakınlaştırma önerisi eklendi",
 		"stopAutomatic": "Kapat",
-		"fit": "Zaman çizelgesini sığdır"
+		"fit": "Zaman çizelgesini sığdır",
+		"suggestTypingZooms": "Yazarken yakınlaştırma öner"
 	},
 	"trim": {
 		"cannotPlace": "Kırpma buraya yerleştirilemiyor",

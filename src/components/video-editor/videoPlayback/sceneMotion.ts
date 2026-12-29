@@ -10,6 +10,7 @@ import {
 	SNAP_TO_EDGES_RATIO_AUTO,
 } from "./cursorFollowCamera";
 import { findDominantRegion } from "./zoomRegionUtils";
+import { resolveRegion3DState, ZERO_CAMERA_3D_STATE, type Camera3DState } from "./camera3d";
 
 export type SceneZoomTarget = {
 	scale: number;
@@ -18,6 +19,13 @@ export type SceneZoomTarget = {
 	connected?: boolean;
 	cinematic?: boolean;
 	automatic?: boolean;
+	/**
+	 * The dominant region's 3D move, already resolved. Present on every target
+	 * so all three renderers (preview and both exporters) read the 3D state
+	 * from this one shared resolver rather than re-deriving it from the region
+	 * list — that is what keeps preview and export in agreement.
+	 */
+	move3d?: Camera3DState;
 };
 
 export type PreviewMotionMode = "spring" | "snap" | "preserve";
@@ -90,6 +98,7 @@ export function resolveSceneZoomTarget({
 	cursorTelemetry,
 	cursorFollowCamera,
 	sourceCrop,
+	zoom3DEnabled = true,
 }: {
 	zoomRegions: ZoomRegion[];
 	timeMs: number;
@@ -103,7 +112,13 @@ export function resolveSceneZoomTarget({
 	cursorTelemetry?: CursorTelemetryPoint[];
 	cursorFollowCamera: CursorFollowCameraState;
 	sourceCrop?: CropRegion;
-}): SceneZoomTarget {
+	/**
+	 * Global 2D/3D switch. When false the 3D move is resolved out entirely, so
+	 * every region plays as a plain 2D zoom regardless of its own `move3d`.
+	 * Defaults to true so 3D is opt-out and existing 3D projects keep working.
+	 */
+	zoom3DEnabled?: boolean;
+}): SceneZoomTarget & { move3d: Camera3DState } {
 	const { region, strength, zoomingOut, blendedScale, transition, completedTransition } =
 		findDominantRegion(zoomRegions, timeMs, {
 			connectZooms,
@@ -118,10 +133,11 @@ export function resolveSceneZoomTarget({
 		// A later zoom-in must not inherit the previous zoom-out's frozen focus.
 		resetCursorFollowCamera(cursorFollowCamera);
 		connectedCameras.delete(cursorFollowCamera);
-		return { scale: 1, focus: DEFAULT_FOCUS, progress: 0 };
+		return { scale: 1, focus: DEFAULT_FOCUS, progress: 0, move3d: ZERO_CAMERA_3D_STATE };
 	}
 
 	const weight = {
+		move3d: zoom3DEnabled ? resolveRegion3DState(region.move3d) : ZERO_CAMERA_3D_STATE,
 		...(isCinematicZoomMotion({ zoomInDurationMs, zoomOutDurationMs })
 			? { cinematic: true }
 			: {}),

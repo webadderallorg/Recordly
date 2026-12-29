@@ -89,8 +89,15 @@ export function useZoomRegionCommands({
 	);
 
 	const handleZoomSuggested = useCallback(
-		(span: Span, focus: ZoomFocus, mode: ZoomMode = "auto") => {
-			const depth = mode === "manual" ? DEFAULT_ZOOM_DEPTH : DEFAULT_AUTO_ZOOM_DEPTH;
+		(
+			span: Span,
+			focus: ZoomFocus,
+			mode: ZoomMode = "auto",
+			requestedDepth?: ZoomRegion["depth"],
+		) => {
+			const depth =
+				requestedDepth ??
+				(mode === "manual" ? DEFAULT_ZOOM_DEPTH : DEFAULT_AUTO_ZOOM_DEPTH);
 			const newRegion: ZoomRegion = {
 				id: `zoom-${nextZoomIdRef.current++}`,
 				startMs: Math.round(span.start),

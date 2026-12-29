@@ -56,6 +56,7 @@ export interface ProjectEditorState {
 	cameraSpringMassMultiplier: number;
 	zoomSmoothness: number;
 	zoomClassicMode: boolean;
+	zoom3DEnabled?: boolean;
 	cursorMotionBlur: number;
 	cursorClickBounce: number;
 	cursorClickBounceDuration: number;

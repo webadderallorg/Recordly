@@ -21,7 +21,8 @@
 		"automaticOne": "已根據互動操作新增 1 則縮放建議",
 		"automaticMany": "已根據互動操作新增 {{count}} 則縮放建議",
 		"stopAutomatic": "關閉",
-		"fit": "縮放以顯示完整時間軸"
+		"fit": "縮放以顯示完整時間軸",
+		"suggestTypingZooms": "根據輸入建議縮放"
 	},
 	"trim": {
 		"cannotPlace": "無法在此處新增修剪",

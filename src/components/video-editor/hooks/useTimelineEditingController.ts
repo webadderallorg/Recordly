@@ -17,6 +17,7 @@ import { useAudioRegionCommands } from "./useAudioRegionCommands";
 import { useCaptionCommands } from "./useCaptionCommands";
 import { useClipRegionCommands } from "./useClipRegionCommands";
 import { useCursorTelemetry } from "./useCursorTelemetry";
+import { useTypingTelemetry } from "./useTypingTelemetry";
 import { useEditorGlobalInteractions } from "./useEditorGlobalInteractions";
 import { useEditorPlaybackControls } from "./useEditorPlaybackControls";
 import { useTimelineProjection } from "./useTimelineProjection";
@@ -80,6 +81,13 @@ export function useTimelineEditingController(input: Input) {
 		duration: input.duration,
 		loopCursor: input.appearance.loopCursor,
 		alwaysUsePointerCursor: input.appearance.alwaysUsePointerCursor,
+		timeline,
+	});
+	// Keystroke telemetry, loaded on the same retry schedule as cursor
+	// telemetry so both sidecars are available at the same time.
+	const typingTelemetry = useTypingTelemetry({
+		videoPath: input.videoPath,
+		videoSourcePath: input.videoSourcePath,
 		timeline,
 	});
 	const projection = useTimelineProjection({
@@ -298,6 +306,7 @@ export function useTimelineEditingController(input: Input) {
 
 	return {
 		cursor,
+		typingTelemetry,
 		projection,
 		audio,
 		playback,

@@ -202,6 +202,7 @@ describe("recording IPC composition", () => {
 				"get-last-native-capture-diagnostics",
 				"get-recorded-video-path",
 				"get-system-cursor-assets",
+				"get-typing-telemetry",
 				"get-video-audio-fallback-paths",
 				"is-native-linux-portal-capture-available",
 				"is-native-windows-capture-available",

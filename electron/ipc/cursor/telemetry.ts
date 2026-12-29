@@ -1,3 +1,6 @@
+import { activeTypingSamples, pendingTypingSamples, setPendingTypingSamples } from "../state";
+import { TYPING_TELEMETRY_VERSION } from "../constants";
+import { getTypingTelemetryPathForVideo } from "../utils";
 import fs from "node:fs/promises";
 import { isCursorVisualType } from "../../../src/shared/cursorVisualTypes";
 import {
@@ -413,14 +416,53 @@ export function captureRecordingZoomMarker(nowMs = Date.now()) {
 	return true;
 }
 
+function snapshotTypingTelemetryForPersistence() {
+	if (activeTypingSamples.length === 0) {
+		return;
+	}
+
+	if (pendingTypingSamples.length === 0) {
+		setPendingTypingSamples([...activeTypingSamples]);
+		return;
+	}
+
+	const lastPendingTimeMs = pendingTypingSamples[pendingTypingSamples.length - 1]?.timeMs ?? -1;
+	setPendingTypingSamples([
+		...pendingTypingSamples,
+		...activeTypingSamples.filter((sample) => sample.timeMs > lastPendingTimeMs),
+	]);
+}
+
+async function persistTypingSnapshot(videoPath: string, samples: typeof activeTypingSamples) {
+	if (samples.length > 0) {
+		await fs.writeFile(
+			getTypingTelemetryPathForVideo(videoPath),
+			JSON.stringify({ version: TYPING_TELEMETRY_VERSION, samples }, null, 2),
+			"utf-8",
+		);
+	}
+}
+
+// Browser recordings may finish writing after another capture has started.
+// Keep each typing snapshot tied to the exact stream sealed at stop.
+const browserTypingSnapshots = new WeakMap<
+	readonly CursorTelemetryPoint[],
+	typeof activeTypingSamples
+>();
+
 export function snapshotBrowserCursor() {
 	releaseHeldCursorButtons(getCursorCaptureElapsedMs());
-	return [...activeCursorSamples, ...activeRecordingZoomMarkers];
+	const samples = [...activeCursorSamples, ...activeRecordingZoomMarkers];
+	if (activeTypingSamples.length) browserTypingSnapshots.set(samples, [...activeTypingSamples]);
+	return samples;
 }
 export async function persistPendingCursorTelemetry(videoPath: string) {
 	const snapshot = pendingCursorSamples;
+	const typing = pendingTypingSamples;
 	await persistCursorSnapshot(videoPath, snapshot);
 	if (snapshot === pendingCursorSamples) setPendingCursorSamples([]);
+	await persistTypingSnapshot(videoPath, typing);
+	if (typing === pendingTypingSamples) setPendingTypingSamples([]);
 }
 export async function persistCursorSnapshot(
 	videoPath: string,
@@ -441,9 +483,12 @@ export async function persistCursorSnapshot(
 			"utf-8",
 		);
 	}
+	const typing = browserTypingSnapshots.get(samples);
+	if (typing) await persistTypingSnapshot(videoPath, typing);
 }
 
 export function snapshotCursorTelemetryForPersistence() {
+	snapshotTypingTelemetryForPersistence();
 	if (activeCursorSamples.length === 0 && activeRecordingZoomMarkers.length === 0) {
 		return;
 	}
@@ -499,4 +544,4 @@ export function startCursorSampling() {
 
 export { CURSOR_SAMPLE_INTERVAL_MS } from "../constants";
 // Re-export for consumers that use it from this module
-export { getTelemetryPathForVideo } from "../utils";
+export { getTelemetryPathForVideo, getTypingTelemetryPathForVideo } from "../utils";

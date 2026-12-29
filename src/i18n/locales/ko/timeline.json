@@ -21,7 +21,8 @@
 		"automaticOne": "사용자 동작에 따른 확대 제안 1개를 추가했습니다",
 		"automaticMany": "사용자 동작에 따른 확대 제안 {{count}}개를 추가했습니다",
 		"stopAutomatic": "끄기",
-		"fit": "타임라인 전체 보기"
+		"fit": "타임라인 전체 보기",
+		"suggestTypingZooms": "입력에서 줌 제안"
 	},
 	"trim": {
 		"cannotPlace": "여기에는 트림을 배치할 수 없습니다",

@@ -207,6 +207,14 @@ export function getNativeStaticLayoutSkipReasons(
 
 	const hasZoomRegions = (session.config.zoomRegions ?? []).length > 0;
 	if (
+		session.config.zoom3DEnabled !== false &&
+		session.config.zoomRegions?.some(
+			(region) => region.move3d && region.move3d.preset !== "none",
+		)
+	) {
+		reasons.push("native-camera-3d-mismatch");
+	}
+	if (
 		!metal &&
 		hasZoomRegions &&
 		session.config.showCursor === true &&

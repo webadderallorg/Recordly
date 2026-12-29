@@ -241,7 +241,8 @@
 		"webcamPreviewFrame": "Marco",
 		"webcamFrameStandard": "Estándar",
 		"webcamFrameSoftBlur": "Desenfoque suave",
-		"webcamFrameHide": "Ocultar"
+		"webcamFrameHide": "Ocultar",
+		"camera3d": "Movimientos de cámara 3D"
 	},
 	"sections": {
 		"scene": "Escena",

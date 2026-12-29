@@ -259,7 +259,8 @@
 		"webcamCustomPosition": "Özel konum",
 		"webcamHorizontal": "Yatay",
 		"webcamVertical": "Dikey",
-		"webcamMargin": "Kenar Payı"
+		"webcamMargin": "Kenar Payı",
+		"camera3d": "3B kamera hareketleri"
 	},
 	"sections": {
 		"scene": "Sahne",

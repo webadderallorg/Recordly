@@ -103,7 +103,9 @@ export interface SettingsPanelProps {
 	cameraSpringMassMultiplier?: number;
 	onCameraSpringMassMultiplierChange?: (multiplier: number) => void;
 	zoomClassicMode?: boolean;
+	zoom3DEnabled?: boolean;
 	onZoomClassicModeChange?: (enabled: boolean) => void;
+	onZoom3DEnabledChange?: (enabled: boolean) => void;
 	cursorClickEffect?: CursorClickEffectStyle;
 	onCursorClickEffectChange?: (effect: CursorClickEffectStyle) => void;
 	cursorClickEffectColor?: string;

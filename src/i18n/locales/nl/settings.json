@@ -241,7 +241,8 @@
 		"webcamPreviewFrame": "Frame",
 		"webcamFrameStandard": "Standaard",
 		"webcamFrameSoftBlur": "Zachte vervaging",
-		"webcamFrameHide": "Verbergen"
+		"webcamFrameHide": "Verbergen",
+		"camera3d": "3D-camerabewegingen"
 	},
 	"sections": {
 		"scene": "Scène",

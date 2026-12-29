@@ -241,7 +241,8 @@
 		"webcamPreviewFrame": "프레임",
 		"webcamFrameStandard": "기본",
 		"webcamFrameSoftBlur": "부드러운 흐림",
-		"webcamFrameHide": "숨기기"
+		"webcamFrameHide": "숨기기",
+		"camera3d": "3D 카메라 이동"
 	},
 	"sections": {
 		"scene": "장면",

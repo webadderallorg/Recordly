@@ -7,6 +7,7 @@ import type {
 	RecordingSessionData,
 	SelectedSource,
 	SystemCursorAsset,
+	TypingTelemetryPoint,
 	WindowBounds,
 } from "./types";
 
@@ -109,6 +110,13 @@ export let linuxCursorScreenPoint: LinuxCursorScreenPoint | null = null;
 export type TrackedWindowBounds = WindowBounds & { physicalOrigin?: Pick<WindowBounds, "x" | "y"> };
 export let selectedWindowBounds: TrackedWindowBounds | null = null;
 export let windowBoundsCaptureInterval: NodeJS.Timeout | null = null;
+
+// ── Typing telemetry (auto-zoom-on-typing) ────────────────────────────────────
+// Parallel to the cursor telemetry above and sharing its capture clock and
+// pause gates, so a paused recording records no keystrokes either.
+export let activeTypingSamples: TypingTelemetryPoint[] = [];
+export let pendingTypingSamples: TypingTelemetryPoint[] = [];
+export let isTypingCaptureActive = false;
 
 // ── Native macOS window source cache ─────────────────────────────────────────
 export let cachedNativeMacWindowSources: import("./types").NativeMacWindowSource[] | null = null;
@@ -352,6 +360,15 @@ export function setPendingCursorSamples(v: CursorTelemetryPoint[]) {
 }
 export function setIsCursorCaptureActive(v: boolean) {
 	isCursorCaptureActive = v;
+}
+export function setActiveTypingSamples(v: TypingTelemetryPoint[]) {
+	activeTypingSamples = v;
+}
+export function setPendingTypingSamples(v: TypingTelemetryPoint[]) {
+	pendingTypingSamples = v;
+}
+export function setIsTypingCaptureActive(v: boolean) {
+	isTypingCaptureActive = v;
 }
 export function setInteractionCaptureCleanup(v: (() => void) | null) {
 	interactionCaptureCleanup = v;

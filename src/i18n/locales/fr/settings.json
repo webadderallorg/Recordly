@@ -241,7 +241,8 @@
 		"webcamPreviewFrame": "Cadre",
 		"webcamFrameStandard": "Standard",
 		"webcamFrameSoftBlur": "Flou doux",
-		"webcamFrameHide": "Masquer"
+		"webcamFrameHide": "Masquer",
+		"camera3d": "Mouvements de caméra 3D"
 	},
 	"sections": {
 		"scene": "Scène",

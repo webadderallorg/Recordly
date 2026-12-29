@@ -21,7 +21,8 @@
 		"automaticOne": "已根据互动操作添加 1 条缩放建议",
 		"automaticMany": "已根据互动操作添加 {{count}} 条缩放建议",
 		"stopAutomatic": "关闭",
-		"fit": "缩放以显示完整时间线"
+		"fit": "缩放以显示完整时间线",
+		"suggestTypingZooms": "根据输入建议缩放"
 	},
 	"trim": {
 		"cannotPlace": "无法在此处放置修剪",

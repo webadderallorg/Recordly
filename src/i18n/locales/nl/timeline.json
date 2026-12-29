@@ -21,7 +21,8 @@
 		"automaticOne": "1 zoomsuggestie op basis van je interacties toegevoegd",
 		"automaticMany": "{{count}} zoomsuggesties op basis van je interacties toegevoegd",
 		"stopAutomatic": "Uitschakelen",
-		"fit": "Hele tijdlijn tonen"
+		"fit": "Hele tijdlijn tonen",
+		"suggestTypingZooms": "Zooms voorstellen op basis van typen"
 	},
 	"trim": {
 		"cannotPlace": "Kan trim hier niet plaatsen",

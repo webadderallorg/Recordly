@@ -21,7 +21,8 @@
 		"automaticOne": "1 Zoomvorschlag auf Basis deiner Interaktionen hinzugefügt",
 		"automaticMany": "{{count}} Zoomvorschläge auf Basis deiner Interaktionen hinzugefügt",
 		"stopAutomatic": "Ausschalten",
-		"fit": "Gesamte Zeitleiste anzeigen"
+		"fit": "Gesamte Zeitleiste anzeigen",
+		"suggestTypingZooms": "Zooms aus Eingaben vorschlagen"
 	},
 	"trim": {
 		"cannotPlace": "Trim kann hier nicht platziert werden",

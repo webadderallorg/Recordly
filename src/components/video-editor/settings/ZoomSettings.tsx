@@ -32,7 +32,9 @@ export const zoomSettingsKeys = [
 	"onCameraSpringDampingMultiplierChange",
 	"onCameraSpringMassMultiplierChange",
 	"zoomClassicMode",
+	"zoom3DEnabled",
 	"onZoomClassicModeChange",
+	"onZoom3DEnabledChange",
 ] as const;
 type Props = Pick<ResolvedSettingsPanelProps, (typeof zoomSettingsKeys)[number]>;
 export function ZoomSettings(props: Props) {
@@ -51,7 +53,9 @@ export function ZoomSettings(props: Props) {
 		onCameraSpringDampingMultiplierChange,
 		onCameraSpringMassMultiplierChange,
 		zoomClassicMode,
+		zoom3DEnabled,
 		onZoomClassicModeChange,
+		onZoom3DEnabledChange,
 	} = props;
 	const { te, tSettings, t, formatNumber } = useSettingsTranslations();
 	const activePreset = Object.values(CURSOR_MOTION_PRESETS).find(
@@ -71,6 +75,7 @@ export function ZoomSettings(props: Props) {
 		onZoomInDurationMsChange?.(DEFAULT_EDITOR_PREFERENCES.zoomInDurationMs);
 		onZoomOutDurationMsChange?.(DEFAULT_EDITOR_PREFERENCES.zoomOutDurationMs);
 		onZoomClassicModeChange?.(false);
+		onZoom3DEnabledChange?.(true);
 	};
 
 	return (
@@ -161,6 +166,16 @@ export function ZoomSettings(props: Props) {
 							aria-label={tSettings("effects.classicZoom", "Classic Animation")}
 							checked={zoomClassicMode}
 							onCheckedChange={(v) => onZoomClassicModeChange?.(v)}
+						/>
+					</div>
+					<div className="flex items-center justify-between py-2">
+						<span className="text-xs text-muted-foreground">
+							{tSettings("effects.camera3d", "3D Camera Moves")}
+						</span>
+						<Switch
+							aria-label={tSettings("effects.camera3d", "3D Camera Moves")}
+							checked={zoom3DEnabled}
+							onCheckedChange={(v) => onZoom3DEnabledChange?.(v)}
 						/>
 					</div>
 				</>

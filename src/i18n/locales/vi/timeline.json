@@ -21,7 +21,8 @@
 		"automaticOne": "Đã thêm 1 đề xuất thu phóng dựa trên tương tác",
 		"automaticMany": "Đã thêm {{count}} đề xuất thu phóng dựa trên tương tác",
 		"stopAutomatic": "Tắt",
-		"fit": "Hiển thị toàn bộ dòng thời gian"
+		"fit": "Hiển thị toàn bộ dòng thời gian",
+		"suggestTypingZooms": "Đề xuất thu phóng theo thao tác nhập"
 	},
 	"trim": {
 		"cannotPlace": "Không thể đặt đoạn cắt tại đây",

@@ -21,7 +21,8 @@
 		"automaticOne": "Aggiunto 1 suggerimento di zoom basato sulle interazioni",
 		"automaticMany": "Aggiunti {{count}} suggerimenti di zoom basati sulle interazioni",
 		"stopAutomatic": "Disattiva",
-		"fit": "Adatta la timeline"
+		"fit": "Adatta la timeline",
+		"suggestTypingZooms": "Suggerisci zoom dalla digitazione"
 	},
 	"trim": {
 		"cannotPlace": "Impossibile posizionare il taglio qui",

@@ -241,7 +241,8 @@
 		"webcamPreviewFrame": "邊框",
 		"webcamFrameStandard": "標準",
 		"webcamFrameSoftBlur": "柔和模糊",
-		"webcamFrameHide": "隱藏"
+		"webcamFrameHide": "隱藏",
+		"camera3d": "3D 運鏡"
 	},
 	"sections": {
 		"scene": "場景",

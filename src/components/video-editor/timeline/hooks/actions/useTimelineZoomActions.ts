@@ -1,9 +1,24 @@
+import {
+	getClipSourceStartMs,
+	getClipSourceEndMs,
+	mapSourceTimeToTimelineTime,
+} from "../../../types";
 import type { Span } from "dnd-timeline";
 import { useCallback, useMemo } from "react";
-import type { ClipRegion, CursorTelemetryPoint, ZoomFocus, ZoomRegion } from "../../../types";
+import type {
+	ClipRegion,
+	CursorTelemetryPoint,
+	TypingTelemetryPoint,
+	ZoomFocus,
+	ZoomRegion,
+} from "../../../types";
 import { DEFAULT_ZOOM_BLOCK_DURATION_MS } from "../../core/constants";
 import type { ZoomPresentationOptions } from "../../core/zoomPresentation";
 import { buildInteractionZoomSuggestions } from "../../zoomSuggestionUtils";
+import {
+	buildTypingZoomSuggestions,
+	resolveTypingZoomDepth,
+} from "../../typingZoomSuggestionUtils";
 import { timelineNotifications } from "../utils/timelineNotifications";
 
 interface UseTimelineZoomActionsParams {
@@ -18,8 +33,14 @@ interface UseTimelineZoomActionsParams {
 	};
 	cursorTelemetry: CursorTelemetryPoint[];
 	zoomPresentationOptions?: ZoomPresentationOptions;
+	typingTelemetry?: TypingTelemetryPoint[];
 	onZoomAdded: (span: Span) => void;
-	onZoomSuggested?: (span: Span, focus: ZoomFocus) => void;
+	onZoomSuggested?: (
+		span: Span,
+		focus: ZoomFocus,
+		mode?: ZoomRegion["mode"],
+		depth?: ZoomRegion["depth"],
+	) => void;
 }
 
 export function useTimelineZoomActions({
@@ -27,6 +48,7 @@ export function useTimelineZoomActions({
 	regions,
 	cursorTelemetry,
 	zoomPresentationOptions,
+	typingTelemetry = [],
 	onZoomAdded,
 	onZoomSuggested,
 }: UseTimelineZoomActionsParams) {
@@ -199,6 +221,67 @@ export function useTimelineZoomActions({
 		zoomRegions,
 	]);
 
+	const handleSuggestTypingZooms = useCallback(() => {
+		if (!videoDuration || videoDuration === 0 || totalMs === 0) {
+			return;
+		}
+
+		if (!onZoomSuggested) {
+			timelineNotifications.error("Zoom suggestion handler unavailable");
+			return;
+		}
+
+		if (typingTelemetry.length === 0) {
+			timelineNotifications.info(
+				"No typing telemetry available",
+				"Record a screencast while typing to generate typing-based zoom suggestions.",
+			);
+			return;
+		}
+
+		const result = buildTypingZoomSuggestions({
+			// Like click suggestions, project retained source events through every
+			// matching clip, including duplicates, and ignore trimmed-out events.
+			typingTelemetry: clipRegions.length
+				? clipRegions.flatMap((clip) => {
+						const start = getClipSourceStartMs(clip);
+						const end = getClipSourceEndMs(clip);
+						return typingTelemetry
+							.filter(({ timeMs }) => timeMs >= start && timeMs < end)
+							.map((sample) => ({
+								...sample,
+								timeMs: mapSourceTimeToTimelineTime(sample.timeMs, [clip]),
+							}));
+					})
+				: typingTelemetry,
+			totalMs,
+			reservedSpans: zoomRegions
+				.map((region) => ({ start: region.startMs, end: region.endMs }))
+				.sort((a, b) => a.start - b.start),
+		});
+
+		if (result.status !== "ok" || result.suggestions.length === 0) {
+			timelineNotifications.info(
+				"No clear typing moments found",
+				"Try a recording with longer stretches of typing, or with existing zoom regions removed.",
+			);
+			return;
+		}
+
+		for (const suggestion of result.suggestions) {
+			onZoomSuggested(
+				{ start: suggestion.start, end: suggestion.end },
+				suggestion.focus,
+				"auto",
+				resolveTypingZoomDepth(suggestion.keyCount),
+			);
+		}
+
+		timelineNotifications.success(
+			`Added ${result.suggestions.length} typing-based zoom suggestion${result.suggestions.length === 1 ? "" : "s"}`,
+		);
+	}, [videoDuration, totalMs, onZoomSuggested, typingTelemetry, clipRegions, zoomRegions]);
+
 	return {
 		defaultRegionDurationMs,
 		canPlaceZoomAtMs,
@@ -208,5 +291,6 @@ export function useTimelineZoomActions({
 		onApplyAutoZooms: emptyTrackSuggestions?.suggestions.length
 			? handleSuggestZooms
 			: undefined,
+		handleSuggestTypingZooms,
 	};
 }

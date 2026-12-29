@@ -259,7 +259,8 @@
 		"webcamCustomPosition": "Vị trí tùy chỉnh",
 		"webcamHorizontal": "Ngang",
 		"webcamVertical": "Dọc",
-		"webcamMargin": "Khoảng cách tới mép"
+		"webcamMargin": "Khoảng cách tới mép",
+		"camera3d": "Chuyển động máy quay 3D"
 	},
 	"sections": {
 		"scene": "Cảnh",

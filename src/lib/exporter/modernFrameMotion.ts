@@ -1,3 +1,4 @@
+import { applyCameraMove } from "@/components/video-editor/videoPlayback/camera3d";
 import { computeCameraTransform } from "@/components/video-editor/videoPlayback/cameraTransform";
 import {
 	type CursorFollowCameraState,
@@ -51,6 +52,7 @@ export class FrameMotion {
 			connectedZoomGapMs: this.context.config.connectedZoomGapMs,
 			connectedZoomDurationMs: this.context.config.connectedZoomDurationMs,
 			zoomClassicMode: this.context.config.zoomClassicMode,
+			zoom3DEnabled: this.context.config.zoom3DEnabled,
 			cursorTelemetry: this.context.config.cursorTelemetry,
 			cursorFollowCamera: this.cursorFollowCamera,
 			sourceCrop: this.context.config.cropRegion,
@@ -61,6 +63,11 @@ export class FrameMotion {
 		const previousX = state.x;
 		const previousY = state.y;
 
+		applyCameraMove(
+			this.context.scene.cameraContainer,
+			target,
+			this.context.geometry.layoutCache.stageSize,
+		);
 		state.scale = target.scale;
 		state.focusX = target.focus.cx;
 		state.focusY = target.focus.cy;

@@ -42,6 +42,7 @@ type Props = {
 	videoSourcePath: string | null;
 	cursorTelemetrySourcePath: string | null;
 	normalizedCursorTelemetry: ReturnType<typeof useTimelineState>["cursorTelemetry"];
+	typingTelemetry: ReturnType<typeof useTimelineState>["typingTelemetry"];
 	currentTime: number;
 	handleSelectAnnotation: (id: string | null) => void;
 	onDuplicateSelectedRegion: () => void;
@@ -73,6 +74,7 @@ export function EditorTimelinePanel(props: Props) {
 		videoSourcePath,
 		cursorTelemetrySourcePath,
 		normalizedCursorTelemetry,
+		typingTelemetry,
 		currentTime,
 		handleSelectAnnotation,
 	} = props;
@@ -120,6 +122,7 @@ export function EditorTimelinePanel(props: Props) {
 				videoSourcePath={videoSourcePath}
 				cursorTelemetrySourcePath={cursorTelemetrySourcePath}
 				cursorTelemetry={normalizedCursorTelemetry}
+				typingTelemetry={typingTelemetry}
 				zoomRegions={timeline.zoomRegions}
 				onZoomAdded={zoomCommands.handleZoomAdded}
 				onZoomSuggested={zoomCommands.handleZoomSuggested}

@@ -21,7 +21,8 @@
 		"automaticOne": "Foi adicionada 1 sugestão de zoom com base nas suas interações",
 		"automaticMany": "Foram adicionadas {{count}} sugestões de zoom com base nas suas interações",
 		"stopAutomatic": "Desativar",
-		"fit": "Ajustar linha do tempo"
+		"fit": "Ajustar linha do tempo",
+		"suggestTypingZooms": "Sugerir zooms a partir da digitação"
 	},
 	"trim": {
 		"cannotPlace": "Não é possível inserir corte aqui",

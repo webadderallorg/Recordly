@@ -699,6 +699,7 @@ export function EditorShell(props: Props) {
 								videoSourcePath={project.videoSourcePath}
 								cursorTelemetrySourcePath={timeline.cursorTelemetrySourcePath}
 								normalizedCursorTelemetry={cursor.normalizedCursorTelemetry}
+								typingTelemetry={editing.typingTelemetry}
 								currentTime={ui.currentTime}
 								handleSelectAnnotation={handleSelectAnnotation}
 								onDuplicateSelectedRegion={editing.duplicateSelectedRegion}

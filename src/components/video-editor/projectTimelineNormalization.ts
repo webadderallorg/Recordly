@@ -8,7 +8,47 @@ import {
 	type SpeedRegion,
 	type TrimRegion,
 	type ZoomRegion,
+	type ZoomRegion3D,
+	type Camera3DPreset,
 } from "./types";
+
+const ZOOM_3D_PRESETS: readonly string[] = [
+	"tilt-left",
+	"tilt-right",
+	"tilt-up",
+	"tilt-down",
+	"dolly",
+	"none",
+];
+
+/**
+ * Validate a persisted 3D move.
+ *
+ * A region with no `move3d`, or with preset "none", normalises to `undefined`
+ * rather than to an explicit object, so untouched regions stay byte-identical
+ * to projects written before this feature.
+ */
+function normalizeZoomRegion3D(value: unknown): ZoomRegion3D | undefined {
+	if (!value || typeof value !== "object") {
+		return undefined;
+	}
+
+	const candidate = value as { preset?: unknown; intensity?: unknown };
+	if (
+		typeof candidate.preset !== "string" ||
+		!ZOOM_3D_PRESETS.includes(candidate.preset) ||
+		candidate.preset === "none"
+	) {
+		return undefined;
+	}
+
+	if (!isFiniteNumber(candidate.intensity)) {
+		return { preset: candidate.preset as Camera3DPreset, intensity: 1 };
+	}
+
+	const intensity = clamp(candidate.intensity, 0, 1);
+	return intensity <= 0 ? undefined : { preset: candidate.preset as Camera3DPreset, intensity };
+}
 
 export function normalizeProjectTimeline(editor: Partial<ProjectEditorState>) {
 	const normalizedZoomRegions: ZoomRegion[] = Array.isArray(editor.zoomRegions)
@@ -49,6 +89,7 @@ export function normalizeProjectTimeline(editor: Partial<ProjectEditorState>) {
 							region.mode === "auto" || region.mode === "manual"
 								? region.mode
 								: undefined,
+						move3d: normalizeZoomRegion3D(region.move3d),
 						focusSpace:
 							region.focusSpace === "source" || region.focusSpace === "viewport"
 								? region.focusSpace
