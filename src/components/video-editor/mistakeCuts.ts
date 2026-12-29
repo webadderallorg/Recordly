@@ -1,3 +1,6 @@
+import { withSourceEnd } from "./clipSpanChange";
+import { normalizeRegionSpan } from "./timeline/core/spans";
+import { calculateTimelineScale } from "./timeline/core/time";
 import {
 	type ClipRegion,
 	getClipSourceEndMs,
@@ -66,28 +69,18 @@ export function buildMistakeCutRanges(
 	return merged;
 }
 
-/** Timeline spans covered by the given source ranges, for drawing suggestions. */
+/** Preview the same discarded pieces as the cut, including sub-minimum gaps. */
 export function getMistakeCutTimelineSpans(ranges: SourceRange[], clips: ClipRegion[]) {
-	return sortClipRegions(clips).flatMap((clip) => {
-		const sourceStartMs = getClipSourceStartMs(clip);
-		const sourceEndMs = getClipSourceEndMs(clip);
-		const speed = safeSpeed(clip);
-		return ranges.flatMap((range) => {
-			const start = Math.max(range.startMs, sourceStartMs);
-			const end = Math.min(range.endMs, sourceEndMs);
-			if (end <= start) return [];
-			return [
-				{
-					startMs: Math.round(clip.startMs + (start - sourceStartMs) / speed),
-					endMs: Math.min(
-						clip.endMs,
-						Math.round(clip.startMs + (end - sourceStartMs) / speed),
-					),
-				},
-			];
-		});
-	});
+	if (ranges.length === 0) return [];
+	return splitMistakeCuts({ clips, ranges, createId: () => "mistake-cut-preview" }).removed;
 }
+
+type MistakeCutInput = {
+	clips: ClipRegion[];
+	ranges: SourceRange[];
+	createId: () => string;
+	minKeepMs?: number;
+};
 
 /**
  * Plan removing source ranges from every clip. `split` is the timeline with each
@@ -97,12 +90,12 @@ export function getMistakeCutTimelineSpans(ranges: SourceRange[], clips: ClipReg
  * of a clip keeps its id. Returns null when nothing would change or nothing
  * would be left.
  */
-export function planMistakeCuts(params: {
-	clips: ClipRegion[];
-	ranges: SourceRange[];
-	createId: () => string;
-	minKeepMs?: number;
-}): { split: ClipRegion[]; kept: ClipRegion[]; inheritedIds: Record<string, string> } | null {
+export function planMistakeCuts(params: MistakeCutInput) {
+	const { split, kept, inheritedIds, removed } = splitMistakeCuts(params);
+	return removed.length > 0 && kept.length > 0 ? { split, kept, inheritedIds } : null;
+}
+
+function splitMistakeCuts(params: MistakeCutInput) {
 	const { ranges, createId, minKeepMs = MISTAKE_CUT_MIN_KEEP_MS } = params;
 	const sortedRanges = [...ranges]
 		.filter((range) => range.endMs > range.startMs)
@@ -110,7 +103,7 @@ export function planMistakeCuts(params: {
 	const split: ClipRegion[] = [];
 	const kept: ClipRegion[] = [];
 	const inheritedIds: Record<string, string> = {};
-	let changed = false;
+	const removed: SourceRange[] = [];
 
 	for (const clip of sortClipRegions(params.clips)) {
 		const sourceStartMs = getClipSourceStartMs(clip);
@@ -130,7 +123,6 @@ export function planMistakeCuts(params: {
 			kept.push(clip);
 			continue;
 		}
-		changed = true;
 		if (cursor < sourceEndMs) pieces.push({ startMs: cursor, endMs: sourceEndMs, cut: false });
 
 		const speed = safeSpeed(clip);
@@ -153,23 +145,41 @@ export function planMistakeCuts(params: {
 			};
 			if (region.endMs <= region.startMs) continue;
 			split.push(region);
-			if (keep) kept.push(region);
+			if (keep) {
+				// Split positions anchor effects on the old timeline. Round the
+				// retained duration once so packing preserves the exact source out.
+				const duration = Math.max(1, Math.round((piece.endMs - piece.startMs) / speed));
+				kept.push(
+					withSourceEnd({ ...region, endMs: region.startMs + duration }, piece.endMs),
+				);
+			} else {
+				removed.push({ startMs: region.startMs, endMs: region.endMs });
+			}
 		}
 	}
 
-	return changed && kept.length > 0 ? { split, kept, inheritedIds } : null;
+	return { split, kept, inheritedIds, removed };
 }
 
 /**
- * Shorten regions that would run past the end of the timeline after a cut, in
- * the same edit, so one Undo restores the timeline as it was. Regions keep at
- * least their start; the timeline still applies its minimum length afterwards.
+ * Discard fully cut audio and normalize the remaining spans in this same edit
+ * so the timeline does not create a second undo step.
  */
 export function clampRegionsToEnd<T extends { startMs: number; endMs: number }>(
 	regions: T[],
 	endMs: number,
 ): T[] {
-	return regions.map((region) =>
-		region.endMs > endMs ? { ...region, endMs: Math.max(region.startMs, endMs) } : region,
-	);
+	const { minItemDurationMs } = calculateTimelineScale(endMs / 1000);
+	return regions
+		.filter((region) => region.startMs < endMs)
+		.map((region) => {
+			const { start, end } = normalizeRegionSpan({
+				...region,
+				totalMs: endMs,
+				minDurationMs: minItemDurationMs,
+			});
+			return start === region.startMs && end === region.endMs
+				? region
+				: { ...region, startMs: start, endMs: end };
+		});
 }

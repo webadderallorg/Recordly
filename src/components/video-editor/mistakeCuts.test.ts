@@ -7,7 +7,7 @@ import {
 	normalizeMistakeMarkers,
 	planMistakeCuts,
 } from "./mistakeCuts";
-import type { ClipRegion } from "./types";
+import { type ClipRegion, getClipSourceEndMs } from "./types";
 
 const fullClip = (endMs: number): ClipRegion => ({ id: "clip-1", startMs: 0, endMs, speed: 1 });
 
@@ -64,6 +64,16 @@ describe("buildMistakeCutRanges", () => {
 });
 
 describe("getMistakeCutTimelineSpans", () => {
+	it("shows the short gap that will be dropped between nearby cuts", () => {
+		const clips = [fullClip(20000)];
+		const ranges = buildMistakeCutRanges([10000, 15050], clips);
+		expect(getMistakeCutTimelineSpans(ranges, clips)).toEqual([
+			{ startMs: 5000, endMs: 10000 },
+			{ startMs: 10000, endMs: 10050 },
+			{ startMs: 10050, endMs: 15050 },
+		]);
+	});
+
 	it("maps source ranges through clip position and speed", () => {
 		const clips: ClipRegion[] = [
 			{ id: "a", startMs: 0, endMs: 4000, speed: 1 },
@@ -143,6 +153,16 @@ describe("planMistakeCuts", () => {
 		]);
 	});
 
+	it("preserves the source out-point after a fractional-speed split", () => {
+		const clips = [{ ...fullClip(10000), speed: 1.5 }];
+		const markers = [8000, 15001];
+		const ranges = buildMistakeCutRanges(markers, clips);
+		const plan = planMistakeCuts({ clips, ranges, createId: idFactory() })!;
+		const packed = packClipSequence(plan.kept);
+		expect(packed.map(getClipSourceEndMs)).toEqual([3000, 15000]);
+		expect(buildMistakeCutRanges(markers, packed)).toEqual([]);
+	});
+
 	it("returns null when nothing changes or nothing would remain", () => {
 		const clip = fullClip(10000);
 		expect(
@@ -184,9 +204,16 @@ describe("clampRegionsToEnd", () => {
 		]);
 	});
 
-	it("never ends a region before it starts", () => {
-		expect(clampRegionsToEnd([{ startMs: 26_000, endMs: 27_000 }], 25_000)).toEqual([
-			{ startMs: 26_000, endMs: 26_000 },
-		]);
+	it("removes fully cut audio and normalizes a partial tail in the same edit", () => {
+		expect(
+			clampRegionsToEnd(
+				[
+					{ startMs: 24950, endMs: 27000 },
+					{ startMs: 25000, endMs: 26000 },
+					{ startMs: 26000, endMs: 27000 },
+				],
+				25000,
+			),
+		).toEqual([{ startMs: 24900, endMs: 25000 }]);
 	});
 });

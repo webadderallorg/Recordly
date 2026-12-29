@@ -171,6 +171,22 @@ it("preserves explicit visibility transitions after a cut", async () => {
 	expect(interpolateCursorPosition(samples, 1200)).toBeNull();
 });
 
+it("keeps a trailing mistake marker without pulling the cursor toward the center", async () => {
+	const point = { cx: 0.25, cy: 0.75 };
+	const marker = { cx: 0.5, cy: 0.5, timeMs: 990, interactionType: "mistake-marker" };
+	await fs.writeFile(
+		`${mocks.current}.cursor.json`,
+		JSON.stringify([{ ...point, timeMs: 100 }, marker]),
+	);
+	const result = await importRecording(mocks.current, mocks.recording);
+	expect(await importedCursor(result.path)).toEqual([
+		{ ...point, timeMs: 0, cursorVisible: true },
+		{ ...point, timeMs: 100 },
+		marker,
+		{ ...point, timeMs: 1000, cursorVisible: false },
+	]);
+});
+
 it("does not synthesize a pointer for manual zoom markers alone", async () => {
 	const marker = { cx: 0.25, cy: 0.75, timeMs: 50, interactionType: "manual-zoom" };
 	await fs.writeFile(`${mocks.current}.cursor.json`, JSON.stringify([marker]));

@@ -266,10 +266,12 @@ export function useClipRegionCommands({
 				clampRegionsToEnd(rippleRegionAnchors(current, plan.split, next), sequenceEndMs),
 			);
 			setSourceAudioTrackSettingsByClip((current) => {
-				const updated = { ...current };
-				for (const [id, sourceId] of Object.entries(plan.inheritedIds)) {
-					delete updated[id];
-					if (current[sourceId]) updated[id] = structuredClone(current[sourceId]);
+				const updated: typeof current = {};
+				for (const { id } of next) {
+					const sourceId = plan.inheritedIds[id];
+					if (sourceId) {
+						if (current[sourceId]) updated[id] = structuredClone(current[sourceId]);
+					} else if (current[id]) updated[id] = current[id];
 				}
 				return updated;
 			});
