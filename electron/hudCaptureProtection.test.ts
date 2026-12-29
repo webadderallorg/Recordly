@@ -395,7 +395,9 @@ it("requires confirmed Windows capture protection before acknowledging a script"
 			},
 		},
 		getHudOverlayWindow: () => hud,
-		getHudOverlayCaptureProtectionEnabled: () => context.hudOverlayTeleprompterActive,
+		preference: false,
+		getHudOverlayCaptureProtectionEnabled: (): boolean =>
+			context.preference || context.hudOverlayTeleprompterActive,
 		hudOverlayTeleprompterActive: false,
 		hudOverlayRecordingActive: false,
 		hudCaptureStarting: false,
@@ -419,7 +421,25 @@ it("requires confirmed Windows capture protection before acknowledging a script"
 	hud.isContentProtected.mockReturnValue(true);
 	await expect(toggle(event, true)).resolves.toBe(true);
 	expect(hud.setContentProtection).toHaveBeenLastCalledWith(true);
+	// The requested state is now off, but Windows still reports protection.
+	await expect(toggle(event, false)).resolves.toBe(false);
+	expect(hud.setContentProtection).toHaveBeenLastCalledWith(false);
+	hud.setContentProtection.mockImplementationOnce(() => {
+		throw new Error("denied");
+	});
+	await expect(toggle(event, false)).resolves.toBe(false);
+	hud.setContentProtection.mockClear();
 	hud.isContentProtected.mockReturnValue(false);
 	await expect(toggle(event, false)).resolves.toBe(true);
 	expect(hud.setContentProtection).toHaveBeenLastCalledWith(false);
+
+	// A saved preference still protects a recording after the script closes.
+	context.preference = true;
+	context.hudOverlayRecordingActive = true;
+	hud.isContentProtected.mockReturnValue(true);
+	await expect(toggle(event, true)).resolves.toBe(true);
+	hud.setContentProtection.mockClear();
+	await expect(toggle(event, false)).resolves.toBe(true);
+	expect(context.hudOverlayTeleprompterActive).toBe(false);
+	expect(hud.setContentProtection).toHaveBeenLastCalledWith(true);
 });

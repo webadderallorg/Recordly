@@ -4,7 +4,7 @@ export type CaptionAudioCandidate = {
 	path: string;
 	label: string;
 	offsetMs?: number;
-	duplicatesMicrophone?: boolean;
+	inlineCopy?: "system" | "mix";
 };
 
 export function getCaptionCompanionAudioCandidates(

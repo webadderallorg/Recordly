@@ -409,3 +409,33 @@ it("keeps a timed translation only on its own side of a filler cut", () => {
 	expect(active.map((part) => part.text)).toEqual(["Yes", "Bitte"]);
 	expect(active.map((part) => chooseVariant(part, "original")?.text)).toEqual(["Yes", "please"]);
 });
+
+it("retains timed translations on both sides of a pause with an indivisible untimed source", () => {
+	const words = [
+		{ text: "Bis", startMs: 0, endMs: 1000 },
+		{ text: "später", startMs: 3000, endMs: 4000 },
+	];
+	const source: CaptionCue = {
+		id: "a",
+		startMs: 0,
+		endMs: 4000,
+		language: "original",
+		text: "Later",
+		alternates: [{ language: "de", text: "Bis später", words }],
+	};
+	const cuts = planDeadAirCuts([{ startMs: 1000, endMs: 3000 }], 4000);
+	for (const language of ["original", "de"]) {
+		const visible = chooseVariant(source, language);
+		if (!visible) throw new Error("Missing caption variant");
+		const parts = captionsAfterCuts([visible], cuts);
+		expect(parts.map((part) => part.language)).toEqual([language, language]);
+		expect(parts.map((part) => chooseVariant(part, "de"))).toMatchObject(
+			words.map((word) => ({ text: word.text, words: [word] })),
+		);
+		for (const part of parts) {
+			const original = chooseVariant(part, "original");
+			expect(original?.text).toBe("Later");
+			expect(original?.words).toBeUndefined();
+		}
+	}
+});

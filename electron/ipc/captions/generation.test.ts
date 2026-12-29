@@ -294,7 +294,7 @@ describe("caption generation pipeline", () => {
 
 	it("keeps Parakeet phrase boundaries and word timings when silence detection fails", async () => {
 		mocks.managedModel.mockResolvedValue({
-			id: "parakeet-en",
+			id: "parakeet-v3",
 			engine: "parakeet",
 			path: "/verified/parakeet",
 		});
@@ -319,7 +319,7 @@ describe("caption generation pipeline", () => {
 		});
 		const result = await generateAutoCaptionsFromVideo({
 			videoPath: "/video.mp4",
-			captionModelId: "parakeet-en",
+			captionModelId: "parakeet-v3",
 		});
 		expect(result.cues.map(({ text }) => text)).toEqual(["Hello world.", "Next phrase."]);
 		expect(
@@ -568,7 +568,7 @@ describe("effective audio tracks for filler protection", () => {
 			};
 		});
 	}
-	it("does not treat the native microphone's MP4 copy as another speaker", async () => {
+	it("keeps embedded system speech when a native recording lost its system sidecar", async () => {
 		mocks.companions.mockResolvedValue([
 			{
 				platform: "mac",
@@ -578,15 +578,34 @@ describe("effective audio tracks for filler protection", () => {
 			},
 		]);
 		tracks({ "/video.mic.m4a:0:a:0": "", "/video.mp4:0:a:0": "" });
-		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([
-			{ startMs: 0, endMs: Infinity },
-		]);
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([]);
 		expect(
 			(await generateAutoCaptionsFromVideo(options)).cues[0].overlappingSystemSpeech,
-		).toBeUndefined();
-		expect(whisperCalls()).toHaveLength(1);
+		).toBeDefined();
+		expect(whisperCalls()).toHaveLength(2);
 	});
-	it("recovers a failed native mic transcript from the embedded copy", async () => {
+	it.each([
+		false,
+		true,
+	])("uses the native system sidecar once and protects extra speakers (extra stream=%s)", async (extra) => {
+		mocks.companions.mockResolvedValue([
+			{
+				platform: "mac",
+				micPath: "/video.mic.m4a",
+				systemPath: "/video.system.m4a",
+				usablePaths: ["/video.system.m4a"],
+			},
+		]);
+		tracks({
+			"/video.system.m4a:0:a:0": "",
+			"/video.mp4:0:a:0": "",
+			...(extra ? { "/video.mp4:0:a:1": "3" } : {}),
+		});
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([
+			{ startMs: extra ? 1000 : 0, endMs: extra ? 3000 : Infinity },
+		]);
+	});
+	it("falls back to embedded audio after native mic extraction fails", async () => {
 		mocks.companions.mockResolvedValue([
 			{
 				platform: "mac",
@@ -598,7 +617,7 @@ describe("effective audio tracks for filler protection", () => {
 		tracks({ "/video.mp4:0:a:0": "" });
 		expect((await generateAutoCaptionsFromVideo(options)).cues[0].text).toBe("Hello world.");
 	});
-	it("still protects independent embedded streams beside a native mic copy", async () => {
+	it("intersects every embedded stream when native system audio may be missing", async () => {
 		mocks.companions.mockResolvedValue([
 			{
 				platform: "mac",
@@ -607,7 +626,7 @@ describe("effective audio tracks for filler protection", () => {
 				usablePaths: ["/video.mic.m4a"],
 			},
 		]);
-		tracks({ "/video.mic.m4a:0:a:0": "", "/video.mp4:0:a:0": "", "/video.mp4:0:a:1": "3" });
+		tracks({ "/video.mic.m4a:0:a:0": "", "/video.mp4:0:a:0": "5", "/video.mp4:0:a:1": "3" });
 		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([
 			{ startMs: 1000, endMs: 3000 },
 		]);

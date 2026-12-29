@@ -189,7 +189,7 @@ export async function resolveCaptionAudioCandidates(videoPath: string) {
 	const pushCandidate = (
 		candidatePath: string | null | undefined,
 		label: string,
-		metadata?: Pick<CaptionAudioCandidate, "offsetMs" | "duplicatesMicrophone">,
+		metadata?: Pick<CaptionAudioCandidate, "offsetMs" | "inlineCopy">,
 	) => {
 		const normalizedCandidatePath = normalizeVideoSourcePath(candidatePath);
 		if (!normalizedCandidatePath || seenPaths.has(normalizedCandidatePath)) {
@@ -207,22 +207,28 @@ export async function resolveCaptionAudioCandidates(videoPath: string) {
 	)) {
 		pushCandidate(candidate.path, candidate.label);
 	}
-	// Match playback's native mic-only layout. A browser .mic.wav supplements
-	// the recording, so the embedded audio is independent in that case.
-	const macMicrophones = companionAudio.filter(
-		(c) => c.platform === "mac" && c.usablePaths.includes(c.micPath),
+	// ScreenCaptureKit writes system audio to both stream zero and the
+	// system sidecar. Prefer the sidecar, as transcription does. A lone mic
+	// sidecar is ambiguous: legacy mic-only copy or a missing system sidecar.
+	const sequence = isLibrarySequenceSource(videoPath);
+	const nativeSystem = companionAudio.find(
+		(c) =>
+			!sequence &&
+			c.platform === "mac" &&
+			c.systemPath.endsWith(".system.m4a") &&
+			c.usablePaths.includes(c.systemPath),
 	);
-	const nativeMicOnly =
-		macMicrophones.length > 0 &&
-		macMicrophones.every((c) => !c.micPath.endsWith(".mic.wav")) &&
-		!companions.some((c) => c.label === "system audio sidecar");
+	if (nativeSystem) pushCandidate(nativeSystem.systemPath, "system audio sidecar");
 	// Appends embed a mix. Only discard it when both lossless stems are present.
 	const sequenceMix =
-		isLibrarySequenceSource(videoPath) &&
+		sequence &&
 		companionAudio.some(
 			(c) => c.usablePaths.includes(c.micPath) && c.usablePaths.includes(c.systemPath),
 		);
-	pushCandidate(videoPath, "recording", { duplicatesMicrophone: nativeMicOnly || sequenceMix });
+	let inlineCopy: CaptionAudioCandidate["inlineCopy"];
+	if (sequenceMix) inlineCopy = "mix";
+	else if (nativeSystem) inlineCopy = "system";
+	pushCandidate(videoPath, "recording", { inlineCopy });
 	for (const candidate of companions) {
 		pushCandidate(candidate.path, candidate.label);
 	}
@@ -365,7 +371,7 @@ export async function detectRecordingSilenceIntervals(
 		// through channel cancellation, and transcription's fallback skips tracks.
 		// Only stream zero is the known inline copy. Keep independent streams,
 		// including additional embedded tracks, in the protection check.
-		const firstStream = protectOtherTracks && candidate.duplicatesMicrophone ? 1 : 0;
+		const firstStream = protectOtherTracks && candidate.inlineCopy ? 1 : 0;
 		for (let streamIndex = firstStream; ; streamIndex++) {
 			try {
 				const detected = await detectSilenceIntervals({
@@ -611,10 +617,8 @@ export async function generateAutoCaptionsFromVideo(options: AutoCaptionGenerati
 	// mic transcript as overlapping itself.
 	const otherSources = [
 		...system,
-		...secondary.filter((source) => micCues instanceof Error || !source.duplicatesMicrophone),
+		...secondary.filter((source) => micCues instanceof Error || source.inlineCopy !== "mix"),
 	];
-	if (!otherSources.length && !(micCues instanceof Error))
-		return { cues: micCues, audioSourceLabel: "microphone audio sidecar" };
 	const systemCues = await transcribeTrack(otherSources);
 	if (micCues instanceof Error && systemCues instanceof Error) {
 		if (micCues instanceof CaptionAudioExtractionError) throw micCues;

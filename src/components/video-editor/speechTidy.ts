@@ -159,9 +159,12 @@ function partitionCaptionText(text: string, spans: SourceRange[]) {
  * playback, baked frames and projected subtitle fragments use the same words. */
 export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): CaptionCue[] {
 	return cues.flatMap((visible) => {
-		// Keep source words even when the selected translation has fewer tokens.
+		// Anchor timed tracks to the same source regardless of which language is visible.
 		const original = chooseVariant(visible, "original");
-		const cue = original?.words?.length ? original : visible;
+		const cue =
+			original?.words?.length || original?.alternates?.some((track) => track.words?.length)
+				? original
+				: visible;
 		const overlaps = cuts.filter((cut) => cut.startMs < cue.endMs && cut.endMs > cue.startMs);
 		if (!overlaps.length) return [visible];
 		const spans: SourceRange[] = [];
@@ -201,7 +204,13 @@ export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): Capt
 					}));
 				return { words, text: captionWordsToText(words) };
 			};
-			const part = active ? fragment(active) : { text: untimed[index] };
+			const timedAlternates = alternates
+				?.map((track) => ({ ...track, ...fragment(track.words) }))
+				.filter((track) => track.words.length > 0);
+			// Keep indivisible untimed text intact when translated words need their own span.
+			const part = active
+				? fragment(active)
+				: { text: untimed[index] || (timedAlternates?.length ? cue.text : "") };
 			if (!part.text) continue;
 			fragments.push({
 				...cue,
@@ -209,11 +218,7 @@ export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): Capt
 				startMs,
 				endMs,
 				id: fragments.length ? `caption-${globalThis.crypto.randomUUID()}` : cue.id,
-				...(alternates && {
-					alternates: alternates
-						.map((track) => ({ ...track, ...fragment(track.words) }))
-						.filter((track) => track.words.length > 0),
-				}),
+				...(timedAlternates && { alternates: timedAlternates }),
 			});
 		}
 		// Only untimed translations need a text fallback. An empty timed fragment

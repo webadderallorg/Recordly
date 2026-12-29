@@ -631,10 +631,13 @@ ipcMain.handle("hud-overlay-set-teleprompter-active", async (event, active: bool
 		return false;
 	// The requested state can already be false while a native release is pending or failed.
 	const needsNativeUpdate = process.platform === "darwin" && Boolean(nativeCaptureProcess);
-	if (!active && !hudOverlayTeleprompterActive && !needsNativeUpdate) return true;
+	// On Windows a previous release may have failed. Confirm the effective setting again.
+	const needsWindowsConfirmation = process.platform === "win32";
+	if (!active && !hudOverlayTeleprompterActive && !needsNativeUpdate && !needsWindowsConfirmation)
+		return true;
 	hudOverlayTeleprompterActive = active;
 	const applied = reassertHudOverlayCaptureProtection();
-	if (active && process.platform === "win32" && !applied) {
+	if (needsWindowsConfirmation && !applied) {
 		hudOverlayTeleprompterActive = false;
 		return false;
 	}
