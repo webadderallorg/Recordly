@@ -156,6 +156,7 @@ function setupKeyboardSteppingHarness({
 			typeof useEditorPlaybackControls
 		>[0]["timelineRef"],
 		playSourceAudioPreview: vi.fn(),
+		onPreviewSeek: vi.fn(),
 		clipRegions,
 		zoomRegions: [],
 		timelinePlayheadTime: initialTimeSeconds,
