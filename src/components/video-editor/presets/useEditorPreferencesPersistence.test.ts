@@ -1,4 +1,8 @@
-import { saveEditorBlurPreference } from "@/components/webcam/webcamBlurPreference";
+import {
+	commitEditorBlurStrength,
+	previewEditorBlurStrength,
+	saveEditorBlurPreference,
+} from "@/components/webcam/webcamBlurPreference";
 
 const warning = vi.hoisted(() => vi.fn());
 vi.mock("@/components/ui/toast", () => ({ toast: { warning } }));
@@ -7,11 +11,13 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const hooks = vi.hoisted(() => ({
 	previous: { current: null as unknown },
+	layout: [] as (() => void)[],
 	effects: [] as (() => void)[],
 }));
 vi.mock("react", async (original) => ({
 	...(await original<typeof import("react")>()),
 	useRef: () => hooks.previous,
+	useLayoutEffect: (effect: () => void) => hooks.layout.push(effect),
 	useEffect: (effect: () => void) => hooks.effects.push(effect),
 }));
 vi.mock("../editorPreferences", async (original) => ({
@@ -30,7 +36,9 @@ function render(
 	appearance: Partial<Input["appearance"]> = {},
 	enabled = true,
 	captureSourceKind: Input["captureSourceKind"] = "screen",
+	passiveCleanup?: () => void,
 ) {
+	hooks.layout = [];
 	hooks.effects = [];
 	useEditorPreferencesPersistence({
 		enabled,
@@ -45,6 +53,8 @@ function render(
 		whisperExecutablePath: null,
 		whisperModelPath: null,
 	});
+	for (const effect of hooks.layout) effect();
+	passiveCleanup?.();
 	for (const effect of hooks.effects) effect();
 }
 
@@ -136,4 +146,21 @@ it("ignores a failed save retry after webcam footage is replaced", async ({ onTe
 	render({ webcam: { ...DEFAULT_EDITOR_PREFERENCES.webcam, sourcePath: "second.mp4" } });
 	retry();
 	expect(save).toHaveBeenCalledOnce();
+});
+
+it("cancels a drag before the old slider unmounts when webcam footage changes", ({
+	onTestFinished,
+}) => {
+	const save = vi.fn().mockResolvedValue({ success: true });
+	vi.stubGlobal("window", { electronAPI: { setRecordingPreferences: save } });
+	onTestFinished(() => {
+		vi.unstubAllGlobals();
+	});
+	const webcam = { ...DEFAULT_EDITOR_PREFERENCES.webcam, sourcePath: "first.mp4" };
+	render({ webcam });
+	previewEditorBlurStrength({ enabled: true, amount: 14 });
+	render({ webcam: { ...webcam, sourcePath: "second.mp4" } }, true, "screen", () =>
+		commitEditorBlurStrength(14),
+	);
+	expect(save).not.toHaveBeenCalled();
 });
