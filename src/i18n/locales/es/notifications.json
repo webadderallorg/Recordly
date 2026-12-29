@@ -13,6 +13,7 @@
 	"exportCanceled": "Exportación cancelada",
 	"batchExportComplete": "{{count}} archivos exportados",
 	"batchProjectChanged": "Se abrió otro proyecto, así que los demás formatos no se exportaron.",
+	"batchRetrySaved": "Archivo guardado. Vuelve a exportar los tamaños restantes ({{count}}).",
 	"batchSaveDialogCanceled": "Guardado cancelado. Guardar de nuevo guarda solo este archivo; vuelve a exportar para crear los otros {{count}} formatos.",
 	"saveCanceled": "Guardado cancelado. Puedes intentarlo de nuevo.",
 	"saveAgain": "Guardado cancelado. Puedes guardar de nuevo sin volver a exportar.",

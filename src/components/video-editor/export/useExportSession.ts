@@ -34,6 +34,7 @@ export function useExportSession() {
 	const [suggestedFileName, setSuggestedFileName] = useState<string>();
 	const [exportedFilePath, setExportedFilePath] = useState<string>();
 	const [hasPendingExportSave, setHasPendingExportSave] = useState(false);
+	const [batchFilesSkipped, setBatchFilesSkipped] = useState(0);
 	const [exportBatch, setExportBatch] = useState<ExportBatchState | null>(null);
 	/** Identifies the running multi-ratio export, so a finished one can't clear a newer one's state. */
 	const exportBatchIdRef = useRef(0);
@@ -49,6 +50,7 @@ export function useExportSession() {
 	useEffect(() => () => window.electronAPI?.setExportInProgress?.(false), []);
 
 	const clearPendingExportSave = useCallback(() => {
+		setBatchFilesSkipped(0);
 		const pendingSave = pendingExportSaveRef.current;
 		pendingExportSaveRef.current = null;
 		setHasPendingExportSave(false);
@@ -85,6 +87,8 @@ export function useExportSession() {
 		setExportedFilePath,
 		hasPendingExportSave,
 		setHasPendingExportSave,
+		batchFilesSkipped,
+		setBatchFilesSkipped,
 		exportBatch,
 		setExportBatch,
 		exportBatchIdRef,

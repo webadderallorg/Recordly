@@ -360,6 +360,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 			pendingOnCancel = { fileName };
 		}
 
+		if (options?.batchFilesAfter) pendingOnCancel.batchFilesSkipped = options.batchFilesAfter;
 		if (saveResult.canceled) {
 			diagnostics.record("save-canceled");
 			if (smokeExportConfig.enabled) {
@@ -378,8 +379,6 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 					metrics: result.metrics,
 				});
 			}
-			if (options?.batchFilesAfter)
-				pendingOnCancel.batchFilesSkipped = options.batchFilesAfter;
 			pendingExportSaveRef.current = pendingOnCancel;
 			setHasPendingExportSave(true);
 			setExportError(getSaveDialogCanceledMessage(pendingOnCancel));

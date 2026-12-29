@@ -60,7 +60,12 @@ export function EditorExportCard({
 			thumbnail={thumbnail}
 			closeLabel={closeLabel}
 			onClose={isExporting ? onCancel : onDismiss}
-			autoDismiss={!isExporting && !exportError && Boolean(exportedFilePath)}
+			autoDismiss={
+				!isExporting &&
+				!exportError &&
+				!session.batchFilesSkipped &&
+				Boolean(exportedFilePath)
+			}
 		>
 			{isExporting ? (
 				<ExportProgressIndicator
@@ -122,10 +127,20 @@ export function EditorExportCard({
 				</>
 			) : (
 				<>
-					<p role="status" className="editor-export-card-status" data-tone="success">
-						<CheckCircle size={14} weight="fill" aria-hidden />
-						{t("editor.exportStatus.complete", "Export complete")}
-					</p>
+					{session.batchFilesSkipped ? (
+						<p role="status" className="editor-export-card-details">
+							{t(
+								"notifications.batchRetrySaved",
+								"File saved. Export again for the remaining sizes ({{count}}).",
+								{ count: session.batchFilesSkipped },
+							)}
+						</p>
+					) : (
+						<p role="status" className="editor-export-card-status" data-tone="success">
+							<CheckCircle size={14} weight="fill" aria-hidden />
+							{t("editor.exportStatus.complete", "Export complete")}
+						</p>
+					)}
 					{format === "gif" && session.gifOptimization && (
 						<GifOptimizationResult summary={session.gifOptimization} />
 					)}

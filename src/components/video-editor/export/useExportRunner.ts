@@ -43,15 +43,17 @@ export function useExportRunner(input: ExportRunnerInput) {
 				options?.destination ?? "download",
 				operation,
 			);
-			const runInput = inputRef.current;
+			const currentInput = inputRef.current;
+			const batch = options?.batchProject;
+			const runInput = batch?.render?.input ?? currentInput;
 			const exportIdentity = {
 				...runInput.exportIdentity,
 				sourcePath:
 					runInput.exportIdentity?.sourcePath ??
 					(runInput.videoPath ? fromFileUrl(runInput.videoPath) : undefined),
 			};
-			const { videoPath, videoPlaybackRef, appearance, exportSession, smokeExportConfig } =
-				runInput;
+			const { videoPath, videoPlaybackRef, exportSession } = currentInput;
+			const { appearance, smokeExportConfig } = runInput;
 			const { shadowIntensity } = appearance;
 			const {
 				setIsExporting,
@@ -78,14 +80,14 @@ export function useExportRunner(input: ExportRunnerInput) {
 				return;
 			}
 
-			if (options?.batchProject) {
+			if (batch) {
 				const project = {
 					videoPath,
-					projectId: exportIdentity.projectId,
-					projectPath: exportIdentity.projectPath,
+					projectId: currentInput.exportIdentity?.projectId,
+					projectPath: currentInput.exportIdentity?.projectPath,
 				};
-				options.batchProject.pinned ??= project;
-				if (!isSameExportProject(options.batchProject.pinned, project)) {
+				batch.pinned ??= project;
+				if (!isSameExportProject(batch.pinned, project)) {
 					diagnostics.block("batch-project-changed");
 					diagnostics.complete(false);
 					const message = translate(
@@ -98,8 +100,17 @@ export function useExportRunner(input: ExportRunnerInput) {
 				}
 			}
 
-			if (runInput.exportSession.exportIdentityRef)
-				runInput.exportSession.exportIdentityRef.current = exportIdentity;
+			if (exportSession.exportIdentityRef)
+				exportSession.exportIdentityRef.current = exportIdentity;
+
+			// Keep the first edit and its preview scale across ratios. Session refs stay live.
+			const container = playback?.containerRef?.current;
+			const render = batch?.render ?? {
+				input: runInput,
+				previewWidth: container?.clientWidth || 1920,
+				previewHeight: container?.clientHeight || 1080,
+			};
+			if (batch) batch.render = render;
 
 			const exportRunId = exportRunIdRef.current + 1;
 			exportRunIdRef.current = exportRunId;
@@ -148,12 +159,8 @@ export function useExportRunner(input: ExportRunnerInput) {
 				await stopGifSizeEstimates();
 				if (exportWasCancelled()) return;
 
-				// Get preview CONTAINER dimensions for scaling
 				diagnostics.stage("prepare-preview");
-				const playbackRef = videoPlaybackRef.current;
-				const containerElement = playbackRef?.containerRef?.current;
-				const previewWidth = containerElement?.clientWidth || 1920;
-				const previewHeight = containerElement?.clientHeight || 1080;
+				const { previewWidth, previewHeight } = render;
 				const effectiveShadowIntensity =
 					smokeExportConfig.enabled && smokeExportConfig.shadowIntensity !== undefined
 						? smokeExportConfig.shadowIntensity
@@ -166,7 +173,7 @@ export function useExportRunner(input: ExportRunnerInput) {
 				const recordSmokeProgress = smokeProgressSampler.record;
 
 				const branchContext: ExportBranchContext = {
-					input: { ...runInput, videoPath },
+					input: { ...runInput, videoPath, exportSession, videoPlaybackRef },
 					settings,
 					options,
 					billingRef,

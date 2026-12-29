@@ -297,6 +297,7 @@ export function useExportDialogActions({
 			diagnostics.complete(false);
 			session.pendingExportSaveRef.current = null;
 			session.setHasPendingExportSave(false);
+			session.setBatchFilesSkipped(pendingSave.batchFilesSkipped ?? 0);
 			session.setExportError(null);
 			session.setExportedFilePath(saveResult.path);
 			recordSuccessfulExport(exportIdentity);

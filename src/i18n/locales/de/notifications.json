@@ -13,6 +13,7 @@
 	"exportCanceled": "Export abgebrochen",
 	"batchExportComplete": "{{count}} Dateien exportiert",
 	"batchProjectChanged": "Ein anderes Projekt wurde geöffnet, daher wurden die übrigen Formate nicht exportiert.",
+	"batchRetrySaved": "Datei gespeichert. Exportiere die übrigen Größen ({{count}}) erneut.",
 	"batchSaveDialogCanceled": "Speichern abgebrochen. „Erneut speichern“ sichert nur diese Datei; exportiere noch einmal, um die anderen {{count}} Formate zu erstellen.",
 	"saveCanceled": "Speichern abgebrochen. Du kannst es erneut versuchen.",
 	"saveAgain": "Speichern abgebrochen. Du kannst ohne erneuten Export noch einmal speichern.",

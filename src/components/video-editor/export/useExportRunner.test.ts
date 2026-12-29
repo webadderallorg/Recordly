@@ -22,7 +22,7 @@ vi.mock("./runGifExport", () => ({ runGifExport: vi.fn() }));
 vi.mock("./runMp4Export", () => ({ runMp4Export: vi.fn() }));
 vi.mock("./useGifSizeEstimate", () => ({ useGifSizeEstimate: vi.fn() }));
 
-function setup(isPlaying: boolean) {
+function setup(isPlaying: boolean, shadowIntensity = 0, projectId = "original") {
 	const playback = {
 		video: { currentTime: 2 },
 		isPlaying,
@@ -45,7 +45,8 @@ function setup(isPlaying: boolean) {
 	const runner = useExportRunner({
 		videoPath: "/recording.mp4",
 		videoPlaybackRef,
-		appearance: { shadowIntensity: 0 },
+		appearance: { shadowIntensity },
+		exportIdentity: { projectId },
 		smokeExportConfig: { enabled: false },
 		exportSession,
 	} as Parameters<typeof useExportRunner>[0]);
@@ -53,11 +54,39 @@ function setup(isPlaying: boolean) {
 		playback,
 		videoPlaybackRef,
 		exportSession,
+		handleExport: runner.handleExport,
 		exportRecording: () => runner.handleExport({ format: "mp4" }, { destination: "share" }),
 	};
 }
 
 afterEach(() => vi.resetAllMocks());
+
+it("pins edits and preview scale for one batch but checks the live project", async () => {
+	vi.mocked(runMp4Export).mockResolvedValue({ exit: true });
+	const batchProject = {};
+	const first = setup(false, 15);
+	const edited = setup(false, 80);
+	const replacement = setup(false, 90, "other");
+	Object.assign(first.playback, {
+		containerRef: { current: { clientWidth: 960, clientHeight: 540 } },
+	});
+	const settings = { format: "mp4" } as const;
+	const options = { destination: "share", batchProject } as const;
+	await first.handleExport(settings, { ...options, aspectRatio: "16:9" });
+	await edited.handleExport(settings, { ...options, aspectRatio: "9:16" });
+	expect(vi.mocked(runMp4Export).mock.calls[1][0]).toMatchObject({
+		effectiveShadowIntensity: 15,
+		previewWidth: 960,
+		previewHeight: 540,
+		options: { aspectRatio: "9:16" },
+		input: { appearance: { shadowIntensity: 15 } },
+	});
+	await replacement.handleExport(settings, options);
+	expect(runMp4Export).toHaveBeenCalledTimes(2);
+	expect(replacement.exportSession.setExportError).toHaveBeenCalledWith(expect.any(String));
+	await edited.exportRecording();
+	expect(vi.mocked(runMp4Export).mock.calls[2][0].effectiveShadowIntensity).toBe(80);
+});
 
 describe("export preview recovery", () => {
 	it("keeps playback running when an export returns a share file", async () => {

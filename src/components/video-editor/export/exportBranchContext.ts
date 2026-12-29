@@ -21,7 +21,10 @@ export interface ExportRunOptions {
 	 * Multi-ratio exports: the first file pins the open project; later files
 	 * refuse to render if the editor now shows another project.
 	 */
-	batchProject?: { pinned?: ExportProjectKey };
+	batchProject?: {
+		pinned?: ExportProjectKey;
+		render?: { input: ExportRunnerInput; previewWidth: number; previewHeight: number };
+	};
 	/** Multi-ratio exports: how many files would still follow this one. */
 	batchFilesAfter?: number;
 }
