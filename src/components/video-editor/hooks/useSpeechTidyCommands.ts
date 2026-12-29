@@ -9,13 +9,13 @@ import {
 } from "react";
 import { toast } from "@/components/ui/toast";
 import { resolveAutoCaptionSourcePath } from "../autoCaptionSource";
+import { rippleRegionAnchors, rippleRegions } from "../clipSequence";
 import {
 	applySourceCuts,
 	audioSettingsAfterCuts,
+	captionsAfterCuts,
 	planDeadAirCuts,
 	planFillerCuts,
-	rippleAnchorsAfterCuts,
-	rippleRegionsAfterCuts,
 	type SourceRange,
 } from "../speechTidy";
 import type {
@@ -55,6 +55,7 @@ interface UseSpeechTidyCommandsParams {
 	setAnnotationRegions: Dispatch<SetStateAction<AnnotationRegion[]>>;
 	setAudioRegions: Dispatch<SetStateAction<AudioRegion[]>>;
 	autoCaptions: CaptionCue[];
+	setAutoCaptions: Dispatch<SetStateAction<CaptionCue[]>>;
 	setSelectedClipId: Dispatch<SetStateAction<string | null>>;
 	nextClipIdRef: MutableRefObject<number>;
 }
@@ -71,6 +72,7 @@ export function useSpeechTidyCommands({
 	setAnnotationRegions,
 	setAudioRegions,
 	autoCaptions,
+	setAutoCaptions,
 	setSelectedClipId,
 	nextClipIdRef,
 }: UseSpeechTidyCommandsParams) {
@@ -171,9 +173,13 @@ export function useSpeechTidyCommands({
 		);
 		setSourceAudioTrackSettingsByClip((current) => audioSettingsAfterCuts(current, result));
 		setClipRegions(result.clips);
-		setZoomRegions((current) => rippleRegionsAfterCuts(current, result.kept));
-		setAnnotationRegions((current) => rippleRegionsAfterCuts(current, result.kept));
-		setAudioRegions((current) => rippleAnchorsAfterCuts(current, result.kept));
+		if (tidyPreview.kind === "filler")
+			setAutoCaptions(captionsAfterCuts(autoCaptions, result.cuts));
+		setZoomRegions((current) => rippleRegions(current, result.before, result.clips));
+		setAnnotationRegions((current) => rippleRegions(current, result.before, result.clips));
+		setAudioRegions((current) =>
+			rippleRegionAnchors(current, result.before, result.clips, result.originalEndMs),
+		);
 		setSelectedClipId((current) =>
 			current && result.clips.some((clip) => clip.id === current) ? current : null,
 		);
@@ -181,6 +187,8 @@ export function useSpeechTidyCommands({
 	}, [
 		clipRegions,
 		nextClipIdRef,
+		autoCaptions,
+		setAutoCaptions,
 		setAnnotationRegions,
 		setAudioRegions,
 		setSourceAudioTrackSettingsByClip,

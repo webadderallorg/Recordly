@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { projectCaptionCues } from "./captionTimeline";
+import { rippleRegionAnchors, rippleRegions } from "./clipSequence";
 import {
 	applySourceCuts,
 	audioSettingsAfterCuts,
+	captionsAfterCuts,
 	planDeadAirCuts,
 	planFillerCuts,
-	rippleAnchorsAfterCuts,
-	rippleRegionsAfterCuts,
 } from "./speechTidy";
 import { type CaptionCue, type ClipRegion, getClipSourceEndMs } from "./types";
 
@@ -115,20 +116,66 @@ describe("applySourceCuts", () => {
 });
 
 describe("region ripple after cuts", () => {
-	const kept = [
-		{ startMs: 0, endMs: 1_000 },
-		{ startMs: 1_500, endMs: 3_000 },
-	];
+	const { before, clips, originalEndMs } = applySourceCuts(
+		[clip({ id: "a", startMs: 0, endMs: 3500 })],
+		[
+			{ startMs: 1000, endMs: 1500 },
+			{ startMs: 3000, endMs: 3500 },
+		],
+		ids(),
+	);
+	it("keeps mask clocks aligned when a cut splits an animation", () => {
+		const mask = {
+			id: "mask",
+			startMs: 0,
+			endMs: 3000,
+			maskTrack: {
+				offsetMs: 100,
+				rate: 2,
+				keys: [{ atMs: 0, dx: 0, dy: 0, width: 10, height: 10 }],
+			},
+		};
+		expect(rippleRegions([mask], before, clips)).toMatchObject([
+			{ startMs: 0, endMs: 1000, maskTrack: { offsetMs: 100 } },
+			{ startMs: 1000, endMs: 2500, maskTrack: { offsetMs: 3100 } },
+		]);
+	});
+	it("keeps the gap after the original footage even when its tail was cut", () => {
+		expect(
+			rippleRegionAnchors([{ startMs: 3900, endMs: 4500 }], before, clips, originalEndMs),
+		).toEqual([{ startMs: 2900, endMs: 3500 }]);
+	});
+	it("splits source captions and subtitle text at filler cuts", () => {
+		const cue = {
+			id: "a",
+			startMs: 0,
+			endMs: 3000,
+			text: "Yes um please",
+			words: [
+				{ text: "Yes", startMs: 0, endMs: 1000 },
+				{ text: "um", startMs: 1000, endMs: 1500 },
+				{ text: "please", startMs: 1500, endMs: 3000 },
+			],
+		};
+		const cues = captionsAfterCuts([cue], planFillerCuts([cue]));
+		expect(cues).toMatchObject([
+			{ id: "a", text: "Yes", endMs: 1000, words: [{ text: "Yes" }] },
+			{ text: "please", startMs: 1500, words: [{ text: "please" }] },
+		]);
+		expect(projectCaptionCues(cues, clips).map((c) => c.text)).toEqual(["Yes", "please"]);
+		expect(captionsAfterCuts([cue], [{ startMs: 0, endMs: 3000 }])).toEqual([]);
+	});
 
 	it("drops regions inside a cut and shrinks regions that cross it", () => {
 		expect(
-			rippleRegionsAfterCuts(
+			rippleRegions(
 				[
 					{ id: "inside", startMs: 1_100, endMs: 1_400 },
 					{ id: "across", startMs: 800, endMs: 2_000 },
 					{ id: "after", startMs: 2_000, endMs: 2_500 },
 				],
-				kept,
+				before,
+				clips,
 			),
 		).toEqual([
 			{ id: "across", startMs: 800, endMs: 1_500 },
@@ -138,7 +185,12 @@ describe("region ripple after cuts", () => {
 
 	it("moves audio anchors but keeps their duration", () => {
 		expect(
-			rippleAnchorsAfterCuts([{ id: "audio", startMs: 2_000, endMs: 2_600 }], kept),
+			rippleRegionAnchors(
+				[{ id: "audio", startMs: 2_000, endMs: 2_600 }],
+				before,
+				clips,
+				originalEndMs,
+			),
 		).toEqual([{ id: "audio", startMs: 1_500, endMs: 2_100 }]);
 	});
 });

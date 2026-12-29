@@ -198,6 +198,7 @@ export function useTimelineEditingController(input: Input) {
 		setAnnotationRegions: timeline.setAnnotationRegions,
 		setAudioRegions: timeline.setAudioRegions,
 		autoCaptions: timeline.autoCaptions,
+		setAutoCaptions: timeline.setAutoCaptions,
 		setSelectedClipId: timeline.setSelectedClipId,
 		nextClipIdRef: input.nextClipIdRef,
 	});

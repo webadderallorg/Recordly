@@ -57,3 +57,14 @@ it("removes the manifest when there is neither a webcam nor a capture kind", asy
 
 	await expect(fs.access(getRecordingSessionManifestPath(videoPath))).rejects.toThrow();
 });
+
+it("ignores a manifest that points outside the recording directory", async () => {
+	const nested = path.join(directory, "nested");
+	await fs.mkdir(nested);
+	const source = path.join(nested, "take.mp4");
+	await fs.writeFile(
+		getRecordingSessionManifestPath(source),
+		JSON.stringify({ version: 2, webcamFileName: "../recording-1.mp4" }),
+	);
+	expect((await resolveRecordingSession(source))?.webcamPath).toBeNull();
+});

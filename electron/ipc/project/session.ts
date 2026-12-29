@@ -83,7 +83,13 @@ export async function resolveRecordingSessionManifest(
 				: null;
 		const captureSourceKind = normalizeCaptureSourceKind(parsed.captureSourceKind);
 		const kind = captureSourceKind ? { captureSourceKind } : {};
-		if (!webcamFileName) {
+		// Manifests may be imported. A webcam entry is always a sibling filename.
+		if (
+			!webcamFileName ||
+			/[\\/:]/.test(webcamFileName) ||
+			webcamFileName === "." ||
+			webcamFileName === ".."
+		) {
 			return {
 				videoPath: normalizedVideoPath,
 				webcamPath: null,
@@ -94,8 +100,8 @@ export async function resolveRecordingSessionManifest(
 
 		const webcamPath = path.join(path.dirname(normalizedVideoPath), webcamFileName);
 		const webcamExists = await fs
-			.access(webcamPath, fsConstants.F_OK)
-			.then(() => true)
+			.lstat(webcamPath)
+			.then((stat) => stat.isFile())
 			.catch(() => false);
 
 		return {

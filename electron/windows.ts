@@ -25,6 +25,7 @@ import {
 } from "./hudOverlayBounds";
 import {
 	getHudOverlayTaskbarOptions,
+	setTeleprompterFocus,
 	supportsResizableHudOverlay,
 	supportsX11HudWindowDrag,
 } from "./hudOverlayWindowOptions";
@@ -641,29 +642,11 @@ ipcMain.on("hud-overlay-set-teleprompter-active", (event, active: boolean) => {
 	if (process.platform === "darwin" && nativeCaptureProcess) void queueHudCaptureProtection();
 });
 
-// The macOS HUD is non-focusable so it never steals focus; the teleprompter
-// script editor borrows keyboard focus only while it is being edited.
+// The macOS HUD uses a non-activating panel for script editing.
 ipcMain.on("hud-overlay-set-keyboard-focus", (event, focus: boolean) => {
 	const hud = getHudOverlayWindow();
-	if (!hud || hud.webContents !== event.sender || process.platform !== "darwin") {
-		return;
-	}
-	hud.setFocusable(Boolean(focus));
-	// setFocusable on macOS can reset the window's collection behavior flags,
-	// clearing visibleOnFullScreen. Re-assert so the HUD stays visible above
-	// fullscreen apps (e.g. a browser presenting a Canva slideshow).
-	hud.setVisibleOnAllWorkspaces(true, {
-		visibleOnFullScreen: true,
-		skipTransformProcessType: true,
-	});
-	if (focus) {
-		// macOS 14+ ignores a plain focus() while another app is active, so keys never arrive.
-		app.focus({ steal: true });
-		hud.focus();
-		hud.webContents.focus();
-		// Reset focusability when the HUD loses native focus (e.g. app switch).
-		hud.once("blur", () => hud.setFocusable(false));
-	}
+	if (!hud || hud.webContents !== event.sender || process.platform !== "darwin") return;
+	setTeleprompterFocus(hud, focus);
 });
 
 let hudCaptureProtectionUpdates = Promise.resolve();

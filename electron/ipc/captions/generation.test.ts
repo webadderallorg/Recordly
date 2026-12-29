@@ -395,6 +395,36 @@ describe("Parakeet caption generation", () => {
 });
 
 describe("dead air detection", () => {
+	const approve = async (file: string) => file;
+	it.each([500, -500])("aligns signed webcam offset %i with recording time", async (offset) => {
+		mocks.session.mockResolvedValue({ webcamPath: "/webcam.mp4", timeOffsetMs: offset });
+		mocks.exec.mockImplementation(async (_bin: string, args: string[]) => {
+			if (!args.includes("0:a:0"))
+				throw Object.assign(new Error(), {
+					stderr: "Stream map '0:a:1' matches no streams.",
+				});
+			return {
+				stderr: args.includes("/webcam.mp4")
+					? "silence_start: 1\nsilence_end: 3"
+					: "silence_start: 0\nsilence_end: 5",
+			};
+		});
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve)).toEqual([
+			{ startMs: 1000 + offset, endMs: 3000 + offset },
+		]);
+	});
+	it.each([
+		null,
+		"/external/other.mp4",
+	])("blocks denied or redirected companions before decoding (%s)", async (target) => {
+		mocks.session.mockResolvedValue({ webcamPath: "/camera.mp4" });
+		await expect(
+			detectRecordingSilenceIntervals(options.videoPath, async (file) =>
+				file === "/camera.mp4" ? target : file,
+			),
+		).rejects.toThrow("not approved");
+		expect(mocks.exec).not.toHaveBeenCalled();
+	});
 	it("keeps speech from every embedded and companion track, including delayed audio", async () => {
 		mocks.companions.mockResolvedValue([
 			{
@@ -421,7 +451,7 @@ describe("dead air detection", () => {
 			const [start, end] = times.split(" ");
 			return { stderr: `silence_start: ${start}\nsilence_end: ${end}` };
 		});
-		expect(await detectRecordingSilenceIntervals(options.videoPath)).toEqual([
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve)).toEqual([
 			{ startMs: 4000, endMs: 5000 },
 		]);
 		expect(mocks.exec.mock.calls[0][1]).toContainEqual(
@@ -438,7 +468,7 @@ describe("dead air detection", () => {
 				Object.assign(new Error(), { stderr: "Stream map '0:a:1' matches no streams." }),
 			)
 			.mockRejectedValueOnce(new Error("decode failed"));
-		await expect(detectRecordingSilenceIntervals(options.videoPath)).rejects.toThrow(
+		await expect(detectRecordingSilenceIntervals(options.videoPath, approve)).rejects.toThrow(
 			"decode failed",
 		);
 	});

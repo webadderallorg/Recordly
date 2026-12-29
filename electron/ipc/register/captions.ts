@@ -30,6 +30,7 @@ import {
 	isAllowedLocalReadPath,
 	loadProjectFromPath,
 	rememberApprovedLocalReadPath,
+	resolveApprovedLocalMediaPath,
 } from "../project/manager";
 import { setCurrentProjectPath } from "../state";
 import { approveUserPath, getDirectoryForDialog, getRecordingsDirPath } from "../utils";
@@ -361,7 +362,10 @@ export function registerCaptionHandlers(onEditorOpen?: (sender: Electron.WebCont
 			return { success: false, error: "Path not approved" };
 		}
 		try {
-			const intervals = await detectRecordingSilenceIntervals(options.videoPath);
+			const intervals = await detectRecordingSilenceIntervals(
+				options.videoPath,
+				resolveApprovedLocalMediaPath,
+			);
 			return { success: true, intervals };
 		} catch (error) {
 			console.error("Failed to detect recording silence:", error);

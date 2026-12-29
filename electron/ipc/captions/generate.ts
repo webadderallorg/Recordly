@@ -180,17 +180,21 @@ export async function resolveWhisperExecutablePath(preferredPath?: string | null
 }
 
 export async function resolveCaptionAudioCandidates(videoPath: string) {
-	const candidates: Array<{ path: string; label: string }> = [];
+	const candidates: Array<{ path: string; label: string; offsetMs?: number }> = [];
 	const seenPaths = new Set<string>();
 
-	const pushCandidate = (candidatePath: string | null | undefined, label: string) => {
+	const pushCandidate = (
+		candidatePath: string | null | undefined,
+		label: string,
+		offsetMs?: number,
+	) => {
 		const normalizedCandidatePath = normalizeVideoSourcePath(candidatePath);
 		if (!normalizedCandidatePath || seenPaths.has(normalizedCandidatePath)) {
 			return;
 		}
 
 		seenPaths.add(normalizedCandidatePath);
-		candidates.push({ path: normalizedCandidatePath, label });
+		candidates.push({ path: normalizedCandidatePath, label, ...(offsetMs && { offsetMs }) });
 	};
 
 	const companionAudio = await getUsableCompanionAudioCandidates(videoPath);
@@ -206,7 +210,11 @@ export async function resolveCaptionAudioCandidates(videoPath: string) {
 	}
 
 	const requestedRecordingSession = await resolveRecordingSession(videoPath);
-	pushCandidate(requestedRecordingSession?.webcamPath, "linked webcam recording");
+	pushCandidate(
+		requestedRecordingSession?.webcamPath,
+		"linked webcam recording",
+		requestedRecordingSession?.timeOffsetMs,
+	);
 
 	return candidates;
 }
@@ -309,13 +317,23 @@ export async function detectSilenceIntervals(options: {
 /** Silence intervals for a recording's audio, without running transcription. */
 export async function detectRecordingSilenceIntervals(
 	videoPath: string,
+	approveMedia: (file: string) => Promise<string | null>,
 ): Promise<SilenceInterval[]> {
-	const normalizedVideoPath = normalizeVideoSourcePath(videoPath);
+	const source = normalizeVideoSourcePath(videoPath);
+	const normalizedVideoPath = source && (await approveMedia(source));
 	if (!normalizedVideoPath) {
 		throw new Error("Missing source video path.");
 	}
 	const ffmpegPath = await getFfmpegBinaryPath();
 	const candidates = await resolveCaptionAudioCandidates(normalizedVideoPath);
+	// Resolve all inputs before decoding anything. A manifest or symlink cannot
+	// expand the scan to media outside this approved recording's directory.
+	for (const candidate of candidates) {
+		const approved = await approveMedia(candidate.path);
+		if (!approved || path.dirname(approved) !== path.dirname(normalizedVideoPath))
+			throw new Error("Recording audio path not approved.");
+		candidate.path = approved;
+	}
 	let common: SilenceInterval[] | undefined;
 	for (const candidate of candidates) {
 		await ensureReadableFile(candidate.path);
@@ -325,12 +343,23 @@ export async function detectRecordingSilenceIntervals(
 		// through channel cancellation, and transcription's fallback skips tracks.
 		for (let streamIndex = 0; ; streamIndex++) {
 			try {
-				const intervals = await detectSilenceIntervals({
+				const detected = await detectSilenceIntervals({
 					ffmpegPath,
 					wavPath: candidate.path,
 					streamIndex,
 					delayMs,
 				});
+				// Playback reads webcam time at primary time minus its offset.
+				const offset = candidate.offsetMs ?? 0;
+				const intervals =
+					offset === 0
+						? detected
+						: detected
+								.map((span) => ({
+									startMs: Math.max(0, span.startMs + offset),
+									endMs: span.endMs + offset,
+								}))
+								.filter((span) => span.endMs > span.startMs);
 				common = common === undefined ? intervals : intersectSilences(common, intervals);
 				if (common.length === 0) return [];
 			} catch (error) {

@@ -44,3 +44,13 @@ export function supportsX11HudWindowDrag(
 			(ozonePlatform !== "wayland" && !isLikelyLinuxWaylandSession(env)))
 	);
 }
+
+/** macOS gives our non-activating panel key status on click. Focus only its
+ * content, then resign key status so the foreground app receives keys again. */
+export function setTeleprompterFocus(
+	hud: { webContents: { focus: () => void }; isFocused: () => boolean; blur: () => void },
+	editing: boolean,
+) {
+	if (editing) hud.webContents.focus();
+	else if (hud.isFocused()) hud.blur();
+}

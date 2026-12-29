@@ -1,3 +1,4 @@
+import { captionWordsToText, normalizeCaptionWords } from "./captionEditing";
 import { packClipSequence } from "./clipSequence";
 import { withSourceEnd } from "./clipSpanChange";
 import {
@@ -16,16 +17,13 @@ export interface SourceRange {
 	endMs: number;
 }
 
-/** A kept span of the old timeline. Time between kept spans was cut. */
-export interface KeptSpan {
-	startMs: number;
-	endMs: number;
-}
-
 export interface SourceCutResult {
 	originalClipById: Map<string, string>;
 	clips: ClipRegion[];
-	kept: KeptSpan[];
+	/** The retained pieces at their pre-ripple positions, with matching clip IDs. */
+	before: ClipRegion[];
+	originalEndMs: number;
+	cuts: SourceRange[];
 	removedMs: number;
 }
 
@@ -65,7 +63,7 @@ export function applySourceCuts(
 	const ordered = sortClipRegions(clips);
 	const originalClipById = new Map<string, string>();
 	const pieces: ClipRegion[] = [];
-	const kept: KeptSpan[] = [];
+	const appliedCuts: SourceRange[] = [];
 
 	for (const clip of ordered) {
 		const speed = getSafeClipSpeed(clip);
@@ -78,6 +76,7 @@ export function applySourceCuts(
 			}))
 			.filter((range) => range.endMs > range.startMs)
 			.sort((a, b) => a.startMs - b.startMs);
+		appliedCuts.push(...cuts);
 		let cursor = sourceStartMs;
 		let first = true;
 		const retain = (from: number, to: number) => {
@@ -93,7 +92,6 @@ export function applySourceCuts(
 					: Math.max(1, Math.round((to - from) / speed));
 			const endMs = startMs + duration;
 			pieces.push(withSourceEnd({ ...clip, id, startMs, endMs, sourceStartMs: from }, to));
-			kept.push({ startMs, endMs });
 		};
 		for (const cut of cuts) {
 			retain(cursor, cut.startMs);
@@ -108,7 +106,9 @@ export function applySourceCuts(
 	return {
 		originalClipById,
 		clips: packed,
-		kept,
+		before: pieces,
+		originalEndMs: Math.max(0, ...ordered.map((clip) => clip.endMs)),
+		cuts: appliedCuts.sort((a, b) => a.startMs - b.startMs),
 		removedMs: durationOf(ordered) - durationOf(packed),
 	};
 }
@@ -125,34 +125,62 @@ export function audioSettingsAfterCuts(
 	}
 	return next;
 }
-/** Map a pre-cut timeline time to its post-cut time. Cut time collapses to the cut point. */
-export function mapTimeAfterCuts(timeMs: number, kept: KeptSpan[]): number {
-	let mapped = 0;
-	for (const span of kept) {
-		mapped += Math.min(Math.max(timeMs - span.startMs, 0), span.endMs - span.startMs);
-	}
-	return Math.round(mapped);
-}
 
-/** Regions wholly inside a cut are dropped. Regions across a cut shrink to what remains. */
-export function rippleRegionsAfterCuts<T extends { startMs: number; endMs: number }>(
-	regions: T[],
-	kept: KeptSpan[],
-): T[] {
-	return regions.flatMap((region) => {
-		const startMs = mapTimeAfterCuts(region.startMs, kept);
-		const endMs = mapTimeAfterCuts(region.endMs, kept);
-		return endMs > startMs ? [{ ...region, startMs, endMs }] : [];
-	});
-}
-
-/** Imported audio keeps its duration. Only its timeline anchor moves. */
-export function rippleAnchorsAfterCuts<T extends { startMs: number; endMs: number }>(
-	regions: T[],
-	kept: KeptSpan[],
-): T[] {
-	return regions.map((region) => {
-		const startMs = mapTimeAfterCuts(region.startMs, kept);
-		return { ...region, startMs, endMs: startMs + region.endMs - region.startMs };
+/** Captions stay on the source clock. Each retained phrase has its own text so
+ * playback, baked frames and projected subtitle fragments use the same words. */
+export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): CaptionCue[] {
+	return cues.flatMap((cue) => {
+		const overlaps = cuts.filter((cut) => cut.startMs < cue.endMs && cut.endMs > cue.startMs);
+		if (!overlaps.length || !cue.words?.length) return [cue];
+		const spans: SourceRange[] = [];
+		let cursor = cue.startMs;
+		for (const cut of overlaps) {
+			if (cut.startMs > cursor) spans.push({ startMs: cursor, endMs: cut.startMs });
+			cursor = Math.max(cursor, cut.endMs);
+		}
+		if (cursor < cue.endMs) spans.push({ startMs: cursor, endMs: cue.endMs });
+		const trackWords = (track: Pick<CaptionCue, "text" | "words">) => {
+			const words = normalizeCaptionWords({ ...cue, ...track, words: track.words });
+			// Older captions may predate explicit token spacing.
+			if (
+				words.some((word) => word.leadingSpace) ||
+				words.map((word) => word.text).join(" ") !== track.text
+			)
+				return words;
+			return words.map((word, index) => ({ ...word, leadingSpace: index > 0 }));
+		};
+		const active = trackWords(cue);
+		const alternates = cue.alternates?.map((track) => ({ ...track, words: trackWords(track) }));
+		const fragments: CaptionCue[] = [];
+		for (const { startMs, endMs } of spans) {
+			const fragment = (tokens: typeof active) => {
+				const words = tokens
+					.filter((word) => {
+						const center = (word.startMs + word.endMs) / 2;
+						return center >= startMs && center < endMs;
+					})
+					.map((word) => ({
+						...word,
+						startMs: Math.max(startMs, word.startMs),
+						endMs: Math.min(endMs, word.endMs),
+					}));
+				return { words, text: captionWordsToText(words) };
+			};
+			const part = fragment(active);
+			if (!part.words.length) continue;
+			fragments.push({
+				...cue,
+				...part,
+				startMs,
+				endMs,
+				id: fragments.length ? `caption-${globalThis.crypto.randomUUID()}` : cue.id,
+				...(alternates && {
+					alternates: alternates
+						.map((track) => ({ ...track, ...fragment(track.words) }))
+						.filter((track) => track.words.length > 0),
+				}),
+			});
+		}
+		return fragments;
 	});
 }

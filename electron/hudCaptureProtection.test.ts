@@ -295,7 +295,7 @@ it("serializes teleprompter exclusions with preferences during native countdown"
 	const source = readFileSync(new URL("./windows.ts", import.meta.url), "utf8");
 	const handler = source.slice(
 		source.indexOf('ipcMain.on("hud-overlay-set-teleprompter-active"'),
-		source.indexOf("// The macOS HUD is non-focusable"),
+		source.indexOf("// The macOS HUD uses a non-activating panel"),
 	);
 	const queue = source.slice(
 		source.indexOf("let hudCaptureProtectionUpdates"),
