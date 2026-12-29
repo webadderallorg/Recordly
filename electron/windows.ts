@@ -708,7 +708,13 @@ ipcMain.handle("microphone-name:open", (event, label: unknown, name: unknown) =>
 		typeof name !== "string"
 	)
 		return null;
-	return showMicrophoneNameDialog(hud, path.join(electronWindowsDir, "preload.js"), label, name);
+	return showMicrophoneNameDialog(
+		hud,
+		path.join(electronWindowsDir, "preload.js"),
+		label,
+		name,
+		reassertHudOverlayMousePassthrough,
+	);
 });
 
 ipcMain.handle("get-editor-mode", getHudEditorMode);

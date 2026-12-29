@@ -1,4 +1,4 @@
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 import { MicrophoneSlashIcon, SpeakerHighIcon, SpeakerXIcon } from "@/components/ui/icons";
 import { toast } from "@/components/ui/toast";
 import { useScopedT } from "@/contexts/I18nContext";
@@ -42,9 +42,17 @@ export function MicPopover({
 	onSelectDevice: (deviceId: string) => void;
 }) {
 	const t = useScopedT("launch");
-	const { isOpen, requestOpen, requestClose } = useLaunchPopoverCoordinator();
+	const { isOpen, openId, requestOpen, requestClose } = useLaunchPopoverCoordinator();
 	const open = isOpen(POPOVER_ID);
 	const [names, setNames] = useState(loadMicrophoneNames);
+	const canRestoreMenu = useRef(false);
+	useLayoutEffect(() => {
+		canRestoreMenu.current = !disabled && (openId === null || openId === POPOVER_ID);
+		return () => {
+			canRestoreMenu.current = false;
+		};
+	}, [disabled, openId]);
+
 	async function rename(device: DeviceOption, currentName?: string) {
 		try {
 			const value = await window.electronAPI.openMicrophoneNameDialog(
@@ -53,11 +61,26 @@ export function MicPopover({
 					suggestMicrophoneName(device, devices, names, window.location.origin) ??
 					"",
 			);
+			// The native child takes focus, closing the HUD popover on blur.
+			if (canRestoreMenu.current) requestOpen(POPOVER_ID);
 			if (value === null) return;
+
+			// The device watcher can be suspended while the popover is closed.
+			// Never apply a pending edit to a replacement with the same label.
+			const inputs = (await navigator.mediaDevices.enumerateDevices()).filter(
+				(input) => input.kind === "audioinput",
+			);
+			const current = inputs.find((input) => input.deviceId === device.deviceId);
+			if (!current || !canNameMicrophone(current)) {
+				toast.error(
+					t("recording.microphoneNameFailed", "Could not save the microphone name."),
+				);
+				return;
+			}
 			const next = updateMicrophoneName(
-				device,
-				devices,
-				names,
+				current,
+				inputs,
+				loadMicrophoneNames(),
 				window.location.origin,
 				value,
 			);

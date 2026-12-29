@@ -28,7 +28,15 @@ test("renaming a microphone survives reload, keeps its system label and selects 
 			localStorage.setItem(key, JSON.stringify(value));
 			return true;
 		};
-		api.openMicrophoneNameDialog = async () => sessionStorage.getItem("dialog-result");
+		api.openMicrophoneNameDialog = async () => {
+			window.dispatchEvent(new Event("blur"));
+			await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+			if (sessionStorage.getItem("replace-mic")) {
+				inputs[1].deviceId = "replacement";
+				navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+			}
+			return sessionStorage.getItem("dialog-result");
+		};
 		api.setRecordingPreferences = async (value) => {
 			if (value.microphoneDeviceId)
 				document.documentElement.dataset.chosenMic = value.microphoneDeviceId;
@@ -58,6 +66,18 @@ test("renaming a microphone survives reload, keeps its system label and selects 
 	await edit.click();
 	await expect(row).toHaveCount(0);
 	await expect(menu.getByRole("button", { name: /^iPhone Microphone/ })).toBeVisible();
+	await page.evaluate(() => {
+		sessionStorage.setItem("replace-mic", "1");
+		sessionStorage.setItem("dialog-result", "Stale name");
+	});
+	await edit.click();
+	await expect(
+		page.getByText("Could not save the microphone name.", { exact: true }),
+	).toBeVisible();
+	await expect(menu).toBeVisible();
+	expect(await page.evaluate(() => localStorage.getItem("recordly.microphoneNames.v1"))).toBe(
+		"[]",
+	);
 });
 
 test("the name editor can save, cancel and restore the system name", async ({ page }) => {

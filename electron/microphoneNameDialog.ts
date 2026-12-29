@@ -6,6 +6,7 @@ export async function showMicrophoneNameDialog(
 	preload: string,
 	label: string,
 	name: string,
+	reassertHudMousePassthrough: () => void,
 ): Promise<string | null> {
 	const existing = parent.getChildWindows().find((child) => child.isModal());
 	if (existing) {
@@ -29,7 +30,10 @@ export async function showMicrophoneNameDialog(
 	});
 	let result: string | null = null;
 	const closed = new Promise<string | null>((resolve) => {
-		dialog.once("closed", () => resolve(result));
+		dialog.once("closed", () => {
+			resolve(result);
+			reassertHudMousePassthrough();
+		});
 	});
 	dialog.webContents.ipc.handle("microphone-name:initial", (event) =>
 		event.senderFrame === dialog.webContents.mainFrame ? { label, name } : null,
@@ -44,9 +48,16 @@ export async function showMicrophoneNameDialog(
 		result = value.trim();
 		dialog.close();
 	});
-	dialog.once("ready-to-show", () => dialog.show());
+	dialog.once("show", reassertHudMousePassthrough);
+	dialog.webContents.once("render-process-gone", () => {
+		if (!dialog.isDestroyed()) dialog.destroy();
+	});
+	dialog.once("ready-to-show", () => {
+		if (!dialog.isDestroyed()) dialog.show();
+	});
 	try {
-		await dialog.loadURL(url.href);
+		// A crash or cancellation can close the modal before navigation settles.
+		await Promise.race([dialog.loadURL(url.href), closed]);
 	} catch (error) {
 		if (!dialog.isDestroyed()) {
 			dialog.destroy();
