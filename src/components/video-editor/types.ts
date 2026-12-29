@@ -489,9 +489,9 @@ export function getClipPlaybackSections(clips: ClipRegion[]) {
 		function appendMovingSection(endMs: number, sourceEndMs: number) {
 			if (endMs <= startMs) return;
 			const section = { ...rest, startMs, endMs, sourceStartMs, sourceEndMs };
-			// Each hold boundary rounds independently. If the nominal rate no longer
-			// reaches the exact out-point, fit just this section to its source interval.
-			if (sourceEndMs > sourceStartMs && getClipSourceEndMs(section) !== sourceEndMs) {
+			// Hold boundaries round independently. Even when the out-point rounds
+			// back to the same duration, the nominal rate can miss it in source time.
+			if (sourceEndMs > sourceStartMs) {
 				section.speed = (sourceEndMs - sourceStartMs) / (endMs - startMs);
 			}
 			sections.push(section);

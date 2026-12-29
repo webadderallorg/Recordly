@@ -60,18 +60,47 @@ describe("clip timeline playback", () => {
 		});
 		return { video, playback, onTime, onPlaying, onError, onSourceSeek };
 	}
-	it("seeks to the exact out-point after a rounded fast hold", () => {
+	it.each([
+		2, 1001, 1003,
+	])("seeks to the exact out-point after a rounded fast hold at %i ms", (offsetMs) => {
 		const { playback, video } = setup([
 			{
 				id: "fast",
 				startMs: 0,
 				endMs: 1100,
 				speed: 4,
-				freezeFrames: [{ id: "h", offsetMs: 2, durationMs: 100 }],
+				freezeFrames: [{ id: "h", offsetMs, durationMs: 100 }],
 			},
 		]);
 		playback.seek(1.1);
 		expect(video.currentTime).toBeCloseTo(3.999999, 7);
+	});
+	it("preserves exact seeks when a fitted section exceeds the runtime rate limit", async () => {
+		const { playback, video, onError } = setup([
+			{
+				id: "fast",
+				startMs: 0,
+				endMs: 600,
+				speed: 16,
+				freezeFrames: [{ id: "h", offsetMs: 1601, durationMs: 100 }],
+			},
+		]);
+		let rate = 1;
+		Object.defineProperty(video, "playbackRate", {
+			get: () => rate,
+			set: (value: number) => {
+				if (value > 16)
+					throw new DOMException("Unsupported playback rate", "NotSupportedError");
+				rate = value;
+			},
+		});
+		playback.seek(0.05);
+		expect(video.currentTime).toBeCloseTo(0.8005, 7);
+		await playback.play();
+		expect(onError).not.toHaveBeenCalled();
+		expect(video.playbackRate).toBe(16);
+		expect(playback.isPlaying).toBe(true);
+		playback.dispose();
 	});
 	it("holds a moved clip while timeline time advances and resumes from the held source frame", async () => {
 		const { playback, video, onTime } = setup([

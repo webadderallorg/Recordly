@@ -122,7 +122,7 @@ it("reopens a trim ending on a hold without rounding the frame back at 3x", () =
 	const [clip] = normalizeProjectTimeline({ clipRegions: [trimmed] }).normalizedClipRegions;
 	expect(getClipSourceEndMs(clip)).toBe(1000);
 	expect(getClipPlaybackSections([clip])).toMatchObject([
-		{ startMs: 0, endMs: 333, speed: 3 },
+		{ startMs: 0, endMs: 333, speed: 1000 / 333 },
 		{ startMs: 333, endMs: 833, speed: 0, sourceStartMs: 1000 },
 	]);
 });

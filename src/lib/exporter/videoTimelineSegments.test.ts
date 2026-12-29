@@ -160,3 +160,25 @@ it("decodes to the original out-point after a rounded fast hold", () => {
 	});
 	expect(last.startSec + 0.999 * last.speed).toBeCloseTo(4, 8);
 });
+
+it.each([1001, 1003])("maps both sections exactly around a rounded hold at %i ms", (offsetMs) => {
+	const [before, hold, after] = buildClipDecodeRuns([
+		{
+			id: "fast",
+			startMs: 0,
+			endMs: 1100,
+			speed: 4,
+			freezeFrames: [{ id: "h", offsetMs, durationMs: 100 }],
+		},
+	]).flat();
+	expect(hold.startSec).toBe(offsetMs / 1000);
+	expect(after.startSec).toBe(hold.startSec);
+	expect(after.endSec).toBe(4);
+	for (const segment of [before, after]) {
+		if (segment.outputStartSec === undefined || segment.outputEndSec === undefined)
+			throw new Error("Missing timeline bounds");
+		expect(
+			segment.startSec + (segment.outputEndSec - segment.outputStartSec) * segment.speed,
+		).toBeCloseTo(segment.endSec, 9);
+	}
+});

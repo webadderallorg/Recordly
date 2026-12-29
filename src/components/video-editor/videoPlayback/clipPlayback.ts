@@ -94,6 +94,26 @@ export function createClipPlayback({
 			onError(error);
 		});
 	};
+	// Rounding at a hold can push a fitted section just outside the runtime's
+	// supported rates. Keep the exact seek mapping and use the original media
+	// rate only if the runtime actually rejects the fitted rate.
+	let rejectedRate: number | undefined;
+	function setSourceRate(clip: ClipRegion) {
+		if (clip.speed !== rejectedRate) {
+			try {
+				video.playbackRate = clip.speed;
+				return;
+			} catch (error) {
+				if (!(error instanceof DOMException) || error.name !== "NotSupportedError")
+					throw error;
+				const original = getTimelineClips().find((item) => item.id === clip.id);
+				if (!original?.freezeFrames?.length || original.speed === clip.speed) throw error;
+				rejectedRate = clip.speed;
+			}
+		}
+		const original = getTimelineClips().find((item) => item.id === clip.id);
+		video.playbackRate = original?.freezeFrames?.length ? original.speed : clip.speed;
+	}
 	const sync = (seek = false, startSource = false) => {
 		const clips = getClips();
 		// Empty timeline space is skipped during playback. Clip positions and
@@ -116,7 +136,7 @@ export function createClipPlayback({
 						playRequest++;
 						video.pause();
 					}
-				} else video.playbackRate = clip.speed;
+				} else setSourceRate(clip);
 			} catch (error) {
 				pause();
 				onError(error);
