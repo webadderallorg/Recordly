@@ -44,8 +44,8 @@ import { MicPopover } from "./popovers/MicPopover";
 import { WebcamPopover } from "./popovers/WebcamPopover";
 import { RecordButton } from "./RecordButton";
 import { RecordingControls } from "./RecordingControls";
-import { TeleprompterPanel, useTeleprompterSettings } from "./TeleprompterPanel";
 import { useSkydive } from "./skydive/useSkydive";
+import { TeleprompterPanel, useTeleprompterSettings } from "./TeleprompterPanel";
 
 function SelectedSourceIcon({ sourceId }: { sourceId?: string }) {
 	const [icon, setIcon] = useState<string | null>(null);
@@ -598,6 +598,7 @@ function LaunchWindowContent() {
 					variant="ghost"
 					size="icon"
 					iconSize="lg"
+					disabled={!ready}
 					aria-pressed={teleprompter.enabled}
 					title={
 						teleprompter.enabled

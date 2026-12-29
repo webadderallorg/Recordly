@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	clampTeleprompterOffset,
 	DEFAULT_TELEPROMPTER_SETTINGS,
 	getTeleprompterScrollDelta,
 	INITIAL_VOICE_SCROLL_STATE,
@@ -75,4 +76,15 @@ describe("teleprompter settings", () => {
 			false,
 		);
 	});
+});
+
+it("keeps a dragged or resized panel accessible on smaller displays", () => {
+	const panel = { width: 560, height: 300 };
+	const offset = { x: 980, y: 600 };
+	expect(clampTeleprompterOffset(offset, panel, { width: 2560, height: 1440 })).toEqual(offset);
+	const viewport = { width: 1280, height: 720 };
+	expect(clampTeleprompterOffset(offset, panel, viewport)).toEqual({ x: 352, y: 388 });
+	expect(
+		clampTeleprompterOffset({ x: -980, y: -50 }, { width: 1200, height: 600 }, viewport),
+	).toEqual({ x: -32, y: -16 });
 });

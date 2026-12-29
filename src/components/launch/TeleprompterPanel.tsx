@@ -13,6 +13,7 @@ import { Button } from "../ui/button";
 import { useHudInteraction } from "./contexts/HudInteractionContext";
 import styles from "./LaunchWindow.module.css";
 import {
+	clampTeleprompterOffset,
 	getTeleprompterScrollDelta,
 	INITIAL_VOICE_SCROLL_STATE,
 	nextVoiceScrollState,
@@ -66,6 +67,32 @@ export function TeleprompterPanel({
 	const [editing, setEditing] = useState(() => settings.script.trim() === "");
 	const [playing, setPlaying] = useState(false);
 	const [offset, setOffset] = useState({ x: 0, y: 0 });
+	const panelRef = useRef<HTMLDivElement>(null);
+	const clampOffset = useCallback((position: { x: number; y: number }) => {
+		const panel = panelRef.current;
+		return panel
+			? clampTeleprompterOffset(position, panel.getBoundingClientRect(), {
+					width: window.innerWidth,
+					height: window.innerHeight,
+				})
+			: position;
+	}, []);
+	useEffect(() => {
+		const panel = panelRef.current;
+		if (!panel) return;
+		const fit = () =>
+			setOffset((current) => {
+				const next = clampOffset(current);
+				return current.x === next.x && current.y === next.y ? current : next;
+			});
+		const observer = new ResizeObserver(fit);
+		observer.observe(panel);
+		window.addEventListener("resize", fit);
+		return () => {
+			observer.disconnect();
+			window.removeEventListener("resize", fit);
+		};
+	}, [clampOffset]);
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const dragRef = useRef<{
 		pointerId: number;
@@ -156,10 +183,12 @@ export function TeleprompterPanel({
 	const handleDragMove = (event: PointerEvent<HTMLDivElement>) => {
 		const drag = dragRef.current;
 		if (!drag || drag.pointerId !== event.pointerId) return;
-		setOffset({
-			x: drag.origin.x + event.clientX - drag.startX,
-			y: Math.max(-16, drag.origin.y + event.clientY - drag.startY),
-		});
+		setOffset(
+			clampOffset({
+				x: drag.origin.x + event.clientX - drag.startX,
+				y: drag.origin.y + event.clientY - drag.startY,
+			}),
+		);
 	};
 	const handleDragUp = (event: PointerEvent<HTMLDivElement>) => {
 		if (dragRef.current?.pointerId !== event.pointerId) return;
@@ -173,6 +202,7 @@ export function TeleprompterPanel({
 
 	return (
 		<div
+			ref={panelRef}
 			className={`${styles.teleprompter} ${styles.electronNoDrag} launch-theme pointer-events-auto`}
 			data-hud-interactive
 			style={{ transform: `translate(calc(-50% + ${offset.x}px), ${offset.y}px)` }}
@@ -238,7 +268,7 @@ export function TeleprompterPanel({
 					value={settings.script}
 					placeholder={t(
 						"teleprompter.placeholder",
-						"Paste or type your script here. Only you can see it — it is hidden from the recording.",
+						"Paste or type your script here. Recordly hides it from recordings, but other screen-sharing apps may show it.",
 					)}
 					onChange={(event) => onChange({ script: event.target.value })}
 					// Clicking a non-key HUD window may not fire DOM focus, so request keys on press too.

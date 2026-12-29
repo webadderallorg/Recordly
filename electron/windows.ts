@@ -234,9 +234,10 @@ function applyHudOverlayCaptureProtectionToWindow(hud: BrowserWindow, enabled: b
 	}
 
 	try {
-		// Keep the idle HUD visible to screenshots and other capture applications.
+		// Keep the ordinary idle HUD visible, but protect scripts as soon as they appear.
 		hud.setContentProtection(
-			shouldProtectHudCapture(enabled, hudOverlayRecordingActive, hudCaptureStarting),
+			hudOverlayTeleprompterActive ||
+				shouldProtectHudCapture(enabled, hudOverlayRecordingActive, hudCaptureStarting),
 		);
 	} catch (error) {
 		console.warn("Failed to apply HUD capture protection:", error);
@@ -632,8 +633,12 @@ export function getHudOverlayInteractiveBounds() {
 
 ipcMain.on("hud-overlay-set-teleprompter-active", (event, active: boolean) => {
 	if (getHudOverlayWindow()?.webContents !== event.sender) return;
+	if (hudOverlayTeleprompterActive === Boolean(active)) return;
 	hudOverlayTeleprompterActive = Boolean(active);
 	reassertHudOverlayCaptureProtection();
+	// A helper can already be capturing during countdown. Reconcile its live
+	// exclusions in the same queue without changing the user's saved preference.
+	if (process.platform === "darwin" && nativeCaptureProcess) void queueHudCaptureProtection();
 });
 
 // The macOS HUD is non-focusable so it never steals focus; the teleprompter
@@ -662,7 +667,10 @@ ipcMain.on("hud-overlay-set-keyboard-focus", (event, focus: boolean) => {
 });
 
 let hudCaptureProtectionUpdates = Promise.resolve();
-ipcMain.handle("set-hud-overlay-capture-protection", (_event, enabled: boolean) => {
+ipcMain.handle("set-hud-overlay-capture-protection", (_event, enabled: boolean) =>
+	queueHudCaptureProtection(Boolean(enabled)),
+);
+function queueHudCaptureProtection(enabled?: boolean) {
 	// Settings can be open in more than one window. Match each helper acknowledgement
 	// to one change and persist preferences in the same order as capture updates.
 	const update = hudCaptureProtectionUpdates.then(() => setHudCaptureProtection(enabled));
@@ -671,17 +679,17 @@ ipcMain.handle("set-hud-overlay-capture-protection", (_event, enabled: boolean) 
 		() => undefined,
 	);
 	return update;
-});
+}
 
-async function setHudCaptureProtection(enabled: boolean) {
-	loadHudOverlayCaptureProtectionSetting();
+async function setHudCaptureProtection(enabled?: boolean) {
+	const preference = enabled ?? loadHudOverlayCaptureProtectionSetting();
 	// ScreenCaptureKit ignores window content protection. Update its live filter
 	// before saving the preference or reporting that the change succeeded.
 	if (process.platform === "darwin" && nativeCaptureProcess) {
 		try {
 			const excludedProcessIds = getHudCaptureExcludedProcessIds(
 				"darwin",
-				Boolean(enabled) || hudOverlayTeleprompterActive,
+				preference || hudOverlayTeleprompterActive,
 				process.pid,
 			);
 			await sendNativeHudCaptureExclusions(nativeCaptureProcess, excludedProcessIds);
@@ -690,8 +698,10 @@ async function setHudCaptureProtection(enabled: boolean) {
 			return { success: false, enabled: hudOverlayHiddenFromCapture };
 		}
 	}
-	hudOverlayHiddenFromCapture = Boolean(enabled);
-	persistHudOverlayCaptureProtectionSetting(hudOverlayHiddenFromCapture);
+	if (enabled !== undefined) {
+		hudOverlayHiddenFromCapture = enabled;
+		persistHudOverlayCaptureProtectionSetting(enabled);
+	}
 
 	reassertHudOverlayCaptureProtection();
 

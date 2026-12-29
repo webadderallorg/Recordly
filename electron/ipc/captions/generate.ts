@@ -24,6 +24,7 @@ import { shouldRetryWhisperWithoutJson } from "./parser";
 import { isMissingWindowsWhisperRuntimeDependency } from "./runtimeErrors";
 import { segmentCuesIntoPhrases } from "./segment";
 import {
+	intersectSilences,
 	parseSilenceIntervals,
 	SILENCE_DETECT_MIN_S,
 	SILENCE_NOISE_DB,
@@ -73,7 +74,7 @@ function captionAudioFailure(label: string, readingSource: boolean, error: unkno
 		reason = "ffmpeg-unavailable";
 	else if (code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" && failure?.killed === true)
 		reason = "extraction-timeout";
-	else if (/^Stream map '(?:0:a:0)?' matches no streams\.?\r?$/m.test(stderr))
+	else if (/^Stream map '(?:0:a:\d+)?' matches no streams\.?\r?$/m.test(stderr))
 		reason = "no-audio-stream";
 	else reason = "extraction-failed";
 	return {
@@ -276,6 +277,8 @@ export async function extractCaptionAudioSource(options: {
 export async function detectSilenceIntervals(options: {
 	ffmpegPath: string;
 	wavPath: string;
+	streamIndex?: number;
+	delayMs?: number;
 }): Promise<SilenceInterval[]> {
 	// ffmpeg writes silencedetect results to stderr; the null muxer just runs the filter.
 	const { stderr } = await execFileAsync(
@@ -285,8 +288,14 @@ export async function detectSilenceIntervals(options: {
 			"-nostats",
 			"-i",
 			options.wavPath,
+			...(options.streamIndex === undefined ? [] : ["-map", `0:a:${options.streamIndex}`]),
 			"-af",
-			`silencedetect=noise=${SILENCE_NOISE_DB}dB:d=${SILENCE_DETECT_MIN_S}`,
+			[
+				(options.delayMs ?? 0) > 0 ? `adelay=${options.delayMs}:all=1` : "",
+				`silencedetect=noise=${SILENCE_NOISE_DB}dB:d=${SILENCE_DETECT_MIN_S}`,
+			]
+				.filter(Boolean)
+				.join(","),
 			"-f",
 			"null",
 			"-",
@@ -306,16 +315,38 @@ export async function detectRecordingSilenceIntervals(
 		throw new Error("Missing source video path.");
 	}
 	const ffmpegPath = await getFfmpegBinaryPath();
-	const wavPath = path.join(
-		app.getPath("temp"),
-		`recordly-silence-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.wav`,
-	);
-	try {
-		await extractCaptionAudioSource({ videoPath: normalizedVideoPath, ffmpegPath, wavPath });
-		return await detectSilenceIntervals({ ffmpegPath, wavPath });
-	} finally {
-		await fs.rm(wavPath, { force: true }).catch(() => undefined);
+	const candidates = await resolveCaptionAudioCandidates(normalizedVideoPath);
+	let common: SilenceInterval[] | undefined;
+	for (const candidate of candidates) {
+		await ensureReadableFile(candidate.path);
+		const sidecar = candidate.label.endsWith("audio sidecar");
+		const delayMs = sidecar ? ((await getCompanionAudioStartDelayMs(candidate.path)) ?? 0) : 0;
+		// Use one detector per audio stream. Mixing down first can hide speech
+		// through channel cancellation, and transcription's fallback skips tracks.
+		for (let streamIndex = 0; ; streamIndex++) {
+			try {
+				const intervals = await detectSilenceIntervals({
+					ffmpegPath,
+					wavPath: candidate.path,
+					streamIndex,
+					delayMs,
+				});
+				common = common === undefined ? intervals : intersectSilences(common, intervals);
+				if (common.length === 0) return [];
+			} catch (error) {
+				// Video-only containers are valid. A missing sidecar stream or a decode
+				// failure must abort the analysis rather than authorize destructive cuts.
+				if (
+					(streamIndex > 0 || !sidecar) &&
+					captionAudioFailure(candidate.label, false, error).reason === "no-audio-stream"
+				)
+					break;
+				throw error;
+			}
+		}
 	}
+	if (!common) throw new NoCaptionAudioError("No audio was found in the recording.");
+	return common;
 }
 
 async function generateCaptionsForSource(

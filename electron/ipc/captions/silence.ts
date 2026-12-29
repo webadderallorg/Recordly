@@ -32,6 +32,23 @@ export interface SilenceInterval {
 	endMs: number;
 }
 
+/** A cut is safe only where both sorted tracks are silent. */
+export function intersectSilences(
+	left: SilenceInterval[],
+	right: SilenceInterval[],
+): SilenceInterval[] {
+	const overlap: SilenceInterval[] = [];
+	let i = 0,
+		j = 0;
+	while (i < left.length && j < right.length) {
+		const startMs = Math.max(left[i].startMs, right[j].startMs);
+		const endMs = Math.min(left[i].endMs, right[j].endMs);
+		if (endMs > startMs) overlap.push({ startMs, endMs });
+		if (left[i].endMs < right[j].endMs) i++;
+		else j++;
+	}
+	return overlap;
+}
 export interface ResegmentOptions {
 	/** Minimum pause (ms) that splits a phrase. Higher = fewer splits. */
 	splitSilenceMs?: number;

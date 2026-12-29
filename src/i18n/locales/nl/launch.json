@@ -116,7 +116,7 @@
 		"edit": "Bewerken",
 		"restart": "Terug naar het begin",
 		"close": "Teleprompter uitschakelen",
-		"placeholder": "Plak of typ hier je tekst. Alleen jij ziet de tekst. Deze verschijnt niet in de opname.",
+		"placeholder": "Plak of typ hier je tekst. Recordly verbergt de tekst in opnamen, maar andere apps kunnen deze tonen bij het delen van je scherm.",
 		"slow": "Langzaam",
 		"speed": "Scrolsnelheid",
 		"fast": "Snel",

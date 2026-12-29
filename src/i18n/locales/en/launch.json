@@ -116,7 +116,7 @@
 		"edit": "Edit",
 		"restart": "Back to start",
 		"close": "Turn off teleprompter",
-		"placeholder": "Paste or type your script here. Only you can see it — it is hidden from the recording.",
+		"placeholder": "Paste or type your script here. Recordly hides it from recordings, but other screen-sharing apps may show it.",
 		"slow": "Slow",
 		"speed": "Scroll speed",
 		"fast": "Fast",

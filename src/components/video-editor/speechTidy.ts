@@ -1,10 +1,12 @@
 import { packClipSequence } from "./clipSequence";
+import { withSourceEnd } from "./clipSpanChange";
 import {
 	type CaptionCue,
 	type ClipRegion,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
 	getSafeClipSpeed,
+	type SourceAudioTrackSettings,
 	sortClipRegions,
 } from "./types";
 
@@ -21,6 +23,7 @@ export interface KeptSpan {
 }
 
 export interface SourceCutResult {
+	originalClipById: Map<string, string>;
 	clips: ClipRegion[];
 	kept: KeptSpan[];
 	removedMs: number;
@@ -60,6 +63,7 @@ export function applySourceCuts(
 	createId: () => string,
 ): SourceCutResult {
 	const ordered = sortClipRegions(clips);
+	const originalClipById = new Map<string, string>();
 	const pieces: ClipRegion[] = [];
 	const kept: KeptSpan[] = [];
 
@@ -69,49 +73,58 @@ export function applySourceCuts(
 		const sourceEndMs = getClipSourceEndMs(clip);
 		const cuts = ranges
 			.map((range) => ({
-				start: Math.max(range.startMs, sourceStartMs),
-				end: Math.min(range.endMs, sourceEndMs),
+				startMs: Math.max(sourceStartMs, Math.round(range.startMs)),
+				endMs: Math.min(sourceEndMs, Math.round(range.endMs)),
 			}))
-			.filter((range) => range.end > range.start)
-			.map((range) => ({
-				startMs: clip.startMs + (range.start - sourceStartMs) / speed,
-				endMs: clip.startMs + (range.end - sourceStartMs) / speed,
-			}))
-			.sort((left, right) => left.startMs - right.startMs);
-
-		const spans: KeptSpan[] = [];
-		let cursor = clip.startMs;
+			.filter((range) => range.endMs > range.startMs)
+			.sort((a, b) => a.startMs - b.startMs);
+		let cursor = sourceStartMs;
+		let first = true;
+		const retain = (from: number, to: number) => {
+			if (to <= from) return;
+			const id = first ? clip.id : createId();
+			first = false;
+			originalClipById.set(id, clip.id);
+			const startMs = clip.startMs + Math.round((from - sourceStartMs) / speed);
+			// Rounding both timeline boundaries independently can cross a recording's out-point.
+			const duration =
+				cuts.length === 0
+					? clip.endMs - clip.startMs
+					: Math.max(1, Math.round((to - from) / speed));
+			const endMs = startMs + duration;
+			pieces.push(withSourceEnd({ ...clip, id, startMs, endMs, sourceStartMs: from }, to));
+			kept.push({ startMs, endMs });
+		};
 		for (const cut of cuts) {
-			if (cut.startMs > cursor) spans.push({ startMs: cursor, endMs: cut.startMs });
+			retain(cursor, cut.startMs);
 			cursor = Math.max(cursor, cut.endMs);
 		}
-		if (cursor < clip.endMs) spans.push({ startMs: cursor, endMs: clip.endMs });
-
-		for (const [index, span] of spans.entries()) {
-			const startMs = Math.round(span.startMs);
-			const endMs = Math.round(span.endMs);
-			if (endMs <= startMs) continue;
-			pieces.push({
-				...clip,
-				id: index === 0 ? clip.id : createId(),
-				startMs,
-				endMs,
-				sourceStartMs: Math.round(sourceStartMs + (startMs - clip.startMs) * speed),
-			});
-			kept.push({ startMs, endMs });
-		}
+		retain(cursor, sourceEndMs);
 	}
 
 	const packed = packClipSequence(pieces);
 	const durationOf = (list: Array<{ startMs: number; endMs: number }>) =>
 		list.reduce((total, item) => total + item.endMs - item.startMs, 0);
 	return {
+		originalClipById,
 		clips: packed,
 		kept,
 		removedMs: durationOf(ordered) - durationOf(packed),
 	};
 }
 
+/** Each retained piece inherits an independent copy of its source clip's mix. */
+export function audioSettingsAfterCuts(
+	settings: Record<string, SourceAudioTrackSettings>,
+	result: SourceCutResult,
+): Record<string, SourceAudioTrackSettings> {
+	const next: Record<string, SourceAudioTrackSettings> = {};
+	for (const [id, original] of result.originalClipById) {
+		const mix = settings[original];
+		if (mix) next[id] = structuredClone(mix);
+	}
+	return next;
+}
 /** Map a pre-cut timeline time to its post-cut time. Cut time collapses to the cut point. */
 export function mapTimeAfterCuts(timeMs: number, kept: KeptSpan[]): number {
 	let mapped = 0;

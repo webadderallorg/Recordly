@@ -116,7 +116,7 @@
 		"edit": "Bearbeiten",
 		"restart": "Zurück zum Anfang",
 		"close": "Teleprompter ausschalten",
-		"placeholder": "Füge dein Skript hier ein oder tippe es ein. Nur du siehst den Text. Er erscheint nicht in der Aufnahme.",
+		"placeholder": "Füge deinen Text hier ein oder tippe ihn ein. Recordly blendet ihn in Aufnahmen aus. Andere Apps können ihn bei der Bildschirmfreigabe zeigen.",
 		"slow": "Langsam",
 		"speed": "Scrollgeschwindigkeit",
 		"fast": "Schnell",

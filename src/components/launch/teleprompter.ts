@@ -100,3 +100,16 @@ export function nextVoiceScrollState(
 		lastSpeechAt: heardSpeech ? nowMs : prev.lastSpeechAt,
 	};
 }
+
+/** The fixed panel is centered horizontally and starts 24px below the screen edge. */
+export function clampTeleprompterOffset(
+	offset: { x: number; y: number },
+	panel: { width: number; height: number },
+	viewport: { width: number; height: number },
+) {
+	const horizontal = Math.max(0, (viewport.width - panel.width) / 2 - 8);
+	return {
+		x: Math.min(horizontal, Math.max(-horizontal, offset.x)),
+		y: Math.max(-16, Math.min(viewport.height - panel.height - 32, offset.y)),
+	};
+}

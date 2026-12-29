@@ -116,7 +116,7 @@
 		"edit": "Modifier",
 		"restart": "Revenir au début",
 		"close": "Désactiver le prompteur",
-		"placeholder": "Collez ou saisissez votre texte ici. Vous seul le voyez. Il ne figurera pas dans l’enregistrement.",
+		"placeholder": "Collez ou saisissez votre texte ici. Recordly le masque dans les enregistrements, mais d’autres applications peuvent l’afficher lors du partage d’écran.",
 		"slow": "Lent",
 		"speed": "Vitesse de défilement",
 		"fast": "Rapide",

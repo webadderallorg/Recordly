@@ -369,8 +369,8 @@
 	flex-direction: column;
 	width: 560px;
 	height: 300px;
-	min-width: 320px;
-	min-height: 200px;
+	min-width: min(320px, calc(100vw - 32px));
+	min-height: min(200px, calc(100vh - 32px));
 	max-width: calc(100vw - 32px);
 	max-height: calc(100vh - 140px);
 	resize: both;
@@ -477,6 +477,11 @@
 
 .teleprompterControl input {
 	accent-color: var(--launch-accent);
+}
+
+.teleprompterControl input:focus-visible {
+	outline: 2px solid var(--launch-accent);
+	outline-offset: 3px;
 }
 
 .teleprompterControl input[type="range"] {

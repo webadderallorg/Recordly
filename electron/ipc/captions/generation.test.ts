@@ -53,7 +53,7 @@ vi.mock("./parakeetModel", () => ({
 	getParakeetModelStatus: async () => ({ success: true, exists: true, path: "/parakeet-model" }),
 }));
 
-import { generateAutoCaptionsFromVideo } from "./generate";
+import { detectRecordingSilenceIntervals, generateAutoCaptionsFromVideo } from "./generate";
 import * as captionSegmentation from "./segment";
 
 const options = { videoPath: "/video.mp4", whisperModelPath: "/model.bin" };
@@ -391,5 +391,55 @@ describe("Parakeet caption generation", () => {
 		expect(mocks.parakeet).toHaveBeenCalledWith(expect.any(String), "/new-model");
 		expect(whisperCalls()).toHaveLength(0);
 		expect(result.cues).toEqual([]);
+	});
+});
+
+describe("dead air detection", () => {
+	it("keeps speech from every embedded and companion track, including delayed audio", async () => {
+		mocks.companions.mockResolvedValue([
+			{
+				micPath: "/mic.wav",
+				systemPath: "/system.wav",
+				usablePaths: ["/mic.wav", "/system.wav"],
+			},
+		]);
+		mocks.delay.mockImplementation(async (path) => (path === "/mic.wav" ? 500 : 0));
+		const silenceByStream: Record<string, string> = {
+			"/mic.wav:0:a:0": "1 8",
+			"/video.mp4:0:a:0": "2 7",
+			"/video.mp4:0:a:1": "3 6",
+			"/system.wav:0:a:0": "4 5",
+		};
+		mocks.exec.mockImplementation(async (_bin: string, args: string[]) => {
+			const file = args[args.indexOf("-i") + 1];
+			const map = args[args.indexOf("-map") + 1];
+			const times = silenceByStream[`${file}:${map}`];
+			if (!times)
+				throw Object.assign(new Error(), {
+					stderr: `Stream map '${map}' matches no streams.`,
+				});
+			const [start, end] = times.split(" ");
+			return { stderr: `silence_start: ${start}\nsilence_end: ${end}` };
+		});
+		expect(await detectRecordingSilenceIntervals(options.videoPath)).toEqual([
+			{ startMs: 4000, endMs: 5000 },
+		]);
+		expect(mocks.exec.mock.calls[0][1]).toContainEqual(
+			expect.stringContaining("adelay=500:all=1"),
+		);
+	});
+	it("aborts when an additional track fails to decode", async () => {
+		mocks.companions.mockResolvedValue([
+			{ micPath: "/mic.wav", systemPath: "/system.wav", usablePaths: ["/mic.wav"] },
+		]);
+		mocks.exec
+			.mockResolvedValueOnce({ stderr: "silence_start: 1\nsilence_end: 5" })
+			.mockRejectedValueOnce(
+				Object.assign(new Error(), { stderr: "Stream map '0:a:1' matches no streams." }),
+			)
+			.mockRejectedValueOnce(new Error("decode failed"));
+		await expect(detectRecordingSilenceIntervals(options.videoPath)).rejects.toThrow(
+			"decode failed",
+		);
 	});
 });

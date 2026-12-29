@@ -187,6 +187,7 @@ export function useTimelineEditingController(input: Input) {
 		t: input.t,
 	});
 	const speechTidyCommands = useSpeechTidyCommands({
+		setSourceAudioTrackSettingsByClip: timeline.setSourceAudioTrackSettingsByClip,
 		t: input.t,
 		videoPath: input.videoPath,
 		videoSourcePath: input.videoSourcePath,

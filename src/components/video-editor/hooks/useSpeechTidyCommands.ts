@@ -11,13 +11,21 @@ import { toast } from "@/components/ui/toast";
 import { resolveAutoCaptionSourcePath } from "../autoCaptionSource";
 import {
 	applySourceCuts,
+	audioSettingsAfterCuts,
 	planDeadAirCuts,
 	planFillerCuts,
 	rippleAnchorsAfterCuts,
 	rippleRegionsAfterCuts,
 	type SourceRange,
 } from "../speechTidy";
-import type { AnnotationRegion, AudioRegion, CaptionCue, ClipRegion, ZoomRegion } from "../types";
+import type {
+	AnnotationRegion,
+	AudioRegion,
+	CaptionCue,
+	ClipRegion,
+	SourceAudioTrackSettings,
+	ZoomRegion,
+} from "../types";
 
 type Translator = (
 	key: string,
@@ -39,6 +47,9 @@ interface UseSpeechTidyCommandsParams {
 	videoSourcePath: string | null;
 	currentSourcePath: string | null;
 	clipRegions: ClipRegion[];
+	setSourceAudioTrackSettingsByClip: Dispatch<
+		SetStateAction<Record<string, SourceAudioTrackSettings>>
+	>;
 	setClipRegions: Dispatch<SetStateAction<ClipRegion[]>>;
 	setZoomRegions: Dispatch<SetStateAction<ZoomRegion[]>>;
 	setAnnotationRegions: Dispatch<SetStateAction<AnnotationRegion[]>>;
@@ -54,6 +65,7 @@ export function useSpeechTidyCommands({
 	videoSourcePath,
 	currentSourcePath,
 	clipRegions,
+	setSourceAudioTrackSettingsByClip,
 	setClipRegions,
 	setZoomRegions,
 	setAnnotationRegions,
@@ -157,6 +169,7 @@ export function useSpeechTidyCommands({
 			tidyPreview.ranges,
 			() => `clip-${nextClipIdRef.current++}`,
 		);
+		setSourceAudioTrackSettingsByClip((current) => audioSettingsAfterCuts(current, result));
 		setClipRegions(result.clips);
 		setZoomRegions((current) => rippleRegionsAfterCuts(current, result.kept));
 		setAnnotationRegions((current) => rippleRegionsAfterCuts(current, result.kept));
@@ -170,6 +183,7 @@ export function useSpeechTidyCommands({
 		nextClipIdRef,
 		setAnnotationRegions,
 		setAudioRegions,
+		setSourceAudioTrackSettingsByClip,
 		setClipRegions,
 		setSelectedClipId,
 		setZoomRegions,

@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
 	applySourceCuts,
+	audioSettingsAfterCuts,
 	planDeadAirCuts,
 	planFillerCuts,
 	rippleAnchorsAfterCuts,
 	rippleRegionsAfterCuts,
 } from "./speechTidy";
-import type { CaptionCue, ClipRegion } from "./types";
+import { type CaptionCue, type ClipRegion, getClipSourceEndMs } from "./types";
 
 const ids = () => {
 	let next = 0;
@@ -140,4 +141,32 @@ describe("region ripple after cuts", () => {
 			rippleAnchorsAfterCuts([{ id: "audio", startMs: 2_000, endMs: 2_600 }], kept),
 		).toEqual([{ id: "audio", startMs: 1_500, endMs: 2_100 }]);
 	});
+});
+
+it("keeps exact source boundaries after a fractional speed cut", () => {
+	const result = applySourceCuts(
+		[{ id: "a", speed: 0.75, startMs: 0, endMs: 2667, sourceStartMs: 0, sourceMaxMs: 2000 }],
+		[{ startMs: 0, endMs: 301 }],
+		ids(),
+	);
+	expect(result.clips[0]).toMatchObject({ sourceStartMs: 301, endMs: 2265 });
+	expect(getClipSourceEndMs(result.clips[0])).toBe(2000);
+});
+it("copies muted track overrides to all pieces and removes discarded clips", () => {
+	const clips = [
+		clip({ id: "a", startMs: 0, endMs: 3000 }),
+		clip({ id: "b", startMs: 3000, endMs: 4000 }),
+	];
+	const result = applySourceCuts(
+		clips,
+		[
+			{ startMs: 1000, endMs: 1500 },
+			{ startMs: 3000, endMs: 4000 },
+		],
+		ids(),
+	);
+	const mix = { system: { volume: 0, normalize: true } };
+	const updated = audioSettingsAfterCuts({ a: mix, b: mix }, result);
+	expect(updated).toEqual({ a: mix, "new-0": mix });
+	expect(updated.a.system).not.toBe(updated["new-0"].system);
 });

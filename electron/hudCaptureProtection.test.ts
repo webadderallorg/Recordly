@@ -290,3 +290,49 @@ it("restores the whole X11 HUD when a recording ends instead of leaving an empty
 	context.applyX11HudRecordingShape(win);
 	expect(win.setShape).toHaveBeenLastCalledWith([X11_HUD_FULL_SHAPE]);
 });
+
+it("serializes teleprompter exclusions with preferences during native countdown", async () => {
+	const source = readFileSync(new URL("./windows.ts", import.meta.url), "utf8");
+	const handler = source.slice(
+		source.indexOf('ipcMain.on("hud-overlay-set-teleprompter-active"'),
+		source.indexOf("// The macOS HUD is non-focusable"),
+	);
+	const queue = source.slice(
+		source.indexOf("let hudCaptureProtectionUpdates"),
+		source.indexOf("const editorWindows ="),
+	);
+	const hud = { webContents: {} };
+	const send = vi.fn().mockResolvedValue(undefined);
+	const persist = vi.fn();
+	const handlers = new Map<string, (event: unknown, value: boolean) => unknown>();
+	const register = (channel: string, fn: (event: unknown, value: boolean) => unknown) =>
+		handlers.set(channel, fn);
+	const context = {
+		process: { platform: "darwin", pid: 734 },
+		nativeCaptureProcess: {},
+		ipcMain: { on: register, handle: register },
+		getHudOverlayWindow: () => hud,
+		hudOverlayTeleprompterActive: false,
+		hudOverlayHiddenFromCapture: false,
+		loadHudOverlayCaptureProtectionSetting: () => context.hudOverlayHiddenFromCapture,
+		persistHudOverlayCaptureProtectionSetting: persist,
+		getHudCaptureExcludedProcessIds,
+		sendNativeHudCaptureExclusions: send,
+		reassertHudOverlayCaptureProtection: vi.fn(),
+	};
+	runInNewContext(
+		ts.transpileModule(handler + queue, { compilerOptions: { target: ts.ScriptTarget.ES2022 } })
+			.outputText,
+		context,
+	);
+	const toggle = handlers.get("hud-overlay-set-teleprompter-active")!;
+	const save = handlers.get("set-hud-overlay-capture-protection")!;
+	const event = { sender: hud.webContents };
+	toggle(event, true);
+	await save(event, false);
+	expect(send.mock.calls.map((call) => call[1])).toEqual([[734], [734]]);
+	toggle(event, false);
+	await save(event, true);
+	expect(send.mock.calls.map((call) => call[1])).toEqual([[734], [734], [], [734]]);
+	expect(persist.mock.calls).toEqual([[false], [true]]);
+});

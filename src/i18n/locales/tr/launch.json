@@ -116,7 +116,7 @@
 		"edit": "Düzenle",
 		"restart": "Başa dön",
 		"close": "Otomatik metin okuyucuyu kapat",
-		"placeholder": "Metninizi buraya yapıştırın veya yazın. Metni yalnızca siz görürsünüz. Kayıtta görünmez.",
+		"placeholder": "Metninizi buraya yapıştırın veya yazın. Recordly metni kayıtlarda gizler ancak diğer uygulamalarda ekran paylaşırken metin görünebilir.",
 		"slow": "Yavaş",
 		"speed": "Kaydırma hızı",
 		"fast": "Hızlı",

@@ -116,7 +116,7 @@
 		"edit": "Chỉnh sửa",
 		"restart": "Về đầu",
 		"close": "Tắt máy nhắc chữ",
-		"placeholder": "Dán hoặc nhập kịch bản tại đây. Chỉ bạn nhìn thấy nội dung này. Kịch bản sẽ không xuất hiện trong bản ghi.",
+		"placeholder": "Dán hoặc nhập kịch bản tại đây. Recordly ẩn kịch bản trong bản ghi nhưng các ứng dụng chia sẻ màn hình khác có thể hiển thị kịch bản.",
 		"slow": "Chậm",
 		"speed": "Tốc độ cuộn",
 		"fast": "Nhanh",
