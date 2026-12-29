@@ -17,6 +17,7 @@ import {
 	systemPreferences,
 	Tray,
 } from "electron";
+import { parseCliRenderArgs, runCliRender } from "./cli-render";
 import { appIconFilename, watchChristmasIcons } from "../src/shared/appIcon";
 import { hasCompletedOnboarding } from "../src/shared/onboarding";
 import { isDemoSession } from "./agentDemo";
@@ -1311,6 +1312,7 @@ function createEditorWindowWrapper(inactive = false, background = false) {
 	});
 	editorWindow.once("closed", closeSave.dispose);
 	editorWindow.on("close", (event) => {
+		if (finishCliRender) return;
 		if (isForceClosing || !editorHasUnsavedChanges) {
 			if (
 				process.platform === "win32" &&
@@ -1386,7 +1388,9 @@ app.on("will-quit", (event) => {
 	);
 });
 
+let finishCliRender: (() => void) | undefined;
 app.on("window-all-closed", () => {
+	if (finishCliRender) return finishCliRender();
 	if (IS_SMOKE_EXPORT || process.platform !== "darwin") {
 		app.quit();
 	}
@@ -1435,6 +1439,15 @@ app.whenReady().then(async () => {
 			dialog.showMessageBoxSync({ type: "info", message: nativeT("retrySignInAfterUpdate") });
 		}
 		app.quit();
+		return;
+	}
+
+	try {
+		const cliArgs = parseCliRenderArgs(process.argv);
+		if (cliArgs) finishCliRender = runCliRender(cliArgs);
+	} catch (error) {
+		console.error("[cli-render]", error);
+		app.exit(1);
 		return;
 	}
 
