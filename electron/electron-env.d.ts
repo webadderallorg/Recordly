@@ -1,6 +1,7 @@
 /// <reference types="vite-plugin-electron/electron-env" />
 type StorageFolderId = import("../src/types/storageFolders").StorageFolderId;
-type StorageFolderMutationResponse = import("../src/types/storageFolders").StorageFolderMutationResponse;
+type StorageFolderMutationResponse =
+	import("../src/types/storageFolders").StorageFolderMutationResponse;
 type StorageFoldersResponse = import("../src/types/storageFolders").StorageFoldersResponse;
 
 declare namespace NodeJS {

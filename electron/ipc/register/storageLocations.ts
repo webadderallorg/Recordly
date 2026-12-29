@@ -4,10 +4,7 @@ import path from "node:path";
 import { BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { RECORDINGS_DIR } from "../../appPaths";
 import { PROJECTS_DIRECTORY_NAME } from "../constants";
-import {
-	getProjectsDir,
-	persistRecordingsDirectorySetting,
-} from "../project/manager";
+import { getProjectsDir, persistRecordingsDirectorySetting } from "../project/manager";
 import {
 	describeStorageLocations,
 	getStorageLocation,
@@ -36,19 +33,12 @@ import { getRecordingsDir } from "../utils";
  * list and one "change folder" action.
  */
 
-export const STORAGE_FOLDER_IDS = [
-	"recordings",
-	"projects",
-	...STORAGE_LOCATION_KEYS,
-] as const;
+export const STORAGE_FOLDER_IDS = ["recordings", "projects", ...STORAGE_LOCATION_KEYS] as const;
 
 export type { StorageFolder, StorageFolderId } from "../../../src/types/storageFolders";
 
 export function isStorageFolderId(value: unknown): value is StorageFolderId {
-	return (
-		typeof value === "string" &&
-		(STORAGE_FOLDER_IDS as readonly string[]).includes(value)
-	);
+	return typeof value === "string" && (STORAGE_FOLDER_IDS as readonly string[]).includes(value);
 }
 
 export async function listStorageFolders(): Promise<Record<StorageFolderId, StorageFolder>> {
@@ -57,9 +47,7 @@ export async function listStorageFolders(): Promise<Record<StorageFolderId, Stor
 	// `describeStorageLocations` reports the same shape under `value`; map it to
 	// the `path` field so the renderer sees one folder representation.
 	const described = describeStorageLocations();
-	const asFolder = (
-		id: Exclude<StorageFolderId, "recordings" | "projects">,
-	): StorageFolder => ({
+	const asFolder = (id: Exclude<StorageFolderId, "recordings" | "projects">): StorageFolder => ({
 		id,
 		path: described[id].value,
 		fallback: described[id].fallback,
@@ -76,8 +64,7 @@ export async function listStorageFolders(): Promise<Record<StorageFolderId, Stor
 			id: "projects",
 			path: projectsDir,
 			fallback: path.join(RECORDINGS_DIR, PROJECTS_DIRECTORY_NAME),
-			configured:
-				path.resolve(path.dirname(projectsDir)) !== path.resolve(RECORDINGS_DIR),
+			configured: path.resolve(path.dirname(projectsDir)) !== path.resolve(RECORDINGS_DIR),
 		},
 		exports: asFolder("exports"),
 		temp: asFolder("temp"),
@@ -126,8 +113,7 @@ export function registerStorageLocationHandlers() {
 	});
 
 	handle("storage-locations:choose", async (event, id: unknown) => {
-		if (!isStorageFolderId(id))
-			return { success: false, error: "Unknown storage location" };
+		if (!isStorageFolderId(id)) return { success: false, error: "Unknown storage location" };
 		try {
 			const folders = await listStorageFolders();
 			const options: Electron.OpenDialogOptions = {
@@ -155,8 +141,7 @@ export function registerStorageLocationHandlers() {
 	});
 
 	handle("storage-locations:open", async (_, id: unknown) => {
-		if (!isStorageFolderId(id))
-			return { success: false, error: "Unknown storage location" };
+		if (!isStorageFolderId(id)) return { success: false, error: "Unknown storage location" };
 		try {
 			const folders = await listStorageFolders();
 			await fs.mkdir(folders[id].path, { recursive: true });
@@ -168,8 +153,7 @@ export function registerStorageLocationHandlers() {
 	});
 
 	handle("storage-locations:reset", async (_, id: unknown) => {
-		if (!isStorageFolderId(id))
-			return { success: false, error: "Unknown storage location" };
+		if (!isStorageFolderId(id)) return { success: false, error: "Unknown storage location" };
 		try {
 			if (id === "recordings" || id === "projects") {
 				await persistRecordingsDirectorySetting(RECORDINGS_DIR);

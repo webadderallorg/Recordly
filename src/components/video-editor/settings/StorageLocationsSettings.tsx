@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/contexts/I18nContext";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type {
 	StorageFolder,
 	StorageFolderId,
@@ -42,8 +42,7 @@ const FOLDER_ROWS: FolderRow[] = [
 		titleKey: "settings.storage.exports",
 		titleFallback: "Exported videos",
 		descriptionKey: "settings.storage.exportsDescription",
-		descriptionFallback:
-			"Folder the save dialog opens in when you export an MP4 or GIF.",
+		descriptionFallback: "Folder the save dialog opens in when you export an MP4 or GIF.",
 	},
 	{
 		id: "temp",
@@ -58,8 +57,7 @@ const FOLDER_ROWS: FolderRow[] = [
 		titleKey: "settings.storage.captionModels",
 		titleFallback: "Caption models",
 		descriptionKey: "settings.storage.captionModelsDescription",
-		descriptionFallback:
-			"Downloaded speech-to-text models used for automatic captions.",
+		descriptionFallback: "Downloaded speech-to-text models used for automatic captions.",
 	},
 	{
 		id: "cache",
@@ -83,17 +81,20 @@ export function StorageLocationsSettings() {
 	const [error, setError] = useState<string>();
 	const [busy, setBusy] = useState<StorageFolderId | "all" | undefined>();
 
-	const applyResponse = (result: StorageFoldersResponse) => {
-		if (!result.success || !result.folders) {
-			setError(
-				result.error ||
-					t("settings.storage.loadFailed", "Could not read storage locations."),
-			);
-			return;
-		}
-		setError(undefined);
-		setFolders(result.folders);
-	};
+	const applyResponse = useCallback(
+		(result: StorageFoldersResponse) => {
+			if (!result.success || !result.folders) {
+				setError(
+					result.error ||
+						t("settings.storage.loadFailed", "Could not read storage locations."),
+				);
+				return;
+			}
+			setError(undefined);
+			setFolders(result.folders);
+		},
+		[t],
+	);
 
 	useEffect(() => {
 		let active = true;
@@ -108,11 +109,12 @@ export function StorageLocationsSettings() {
 		return () => {
 			active = false;
 		};
-		// applyResponse only closes over setState and translators, which are stable.
-		// biome-ignore lint/correctness/useExhaustiveDependencies: load once on mount.
-	}, [t]);
+	}, [applyResponse]);
 
-	const run = async (id: StorageFolderId | "all", action: () => Promise<StorageFoldersResponse>) => {
+	const run = async (
+		id: StorageFolderId | "all",
+		action: () => Promise<StorageFoldersResponse>,
+	) => {
 		if (busy) return;
 		setBusy(id);
 		setError(undefined);

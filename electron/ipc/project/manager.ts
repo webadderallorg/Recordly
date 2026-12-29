@@ -10,7 +10,11 @@ import { isAgentProjectName, readAgentProjectFile } from "../../agentProjectAcce
 import { RECORDINGS_DIR, USER_DATA_PATH } from "../../appPaths";
 import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
 import { isSupportedLocalMediaPath } from "../../mediaTypes";
-import { getCacheDir, getConfiguredStorageLocations, getTempStorageDir } from "../../storageLocations";
+import {
+	getCacheDir,
+	getConfiguredStorageLocations,
+	getTempStorageDir,
+} from "../../storageLocations";
 import {
 	LEGACY_PROJECT_FILE_EXTENSIONS,
 	MAX_RECENT_PROJECTS,

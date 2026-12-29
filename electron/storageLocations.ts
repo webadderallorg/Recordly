@@ -29,12 +29,7 @@ import { USER_DATA_PATH } from "./appPaths";
  * presents one list.
  */
 
-export const STORAGE_LOCATION_KEYS = [
-	"exports",
-	"temp",
-	"captionModels",
-	"cache",
-] as const;
+export const STORAGE_LOCATION_KEYS = ["exports", "temp", "captionModels", "cache"] as const;
 
 export type StorageLocationKey = (typeof STORAGE_LOCATION_KEYS)[number];
 
@@ -54,8 +49,7 @@ let stored: Partial<Record<StorageLocationKey, string>> = {};
 
 export function isStorageLocationKey(value: unknown): value is StorageLocationKey {
 	return (
-		typeof value === "string" &&
-		(STORAGE_LOCATION_KEYS as readonly string[]).includes(value)
+		typeof value === "string" && (STORAGE_LOCATION_KEYS as readonly string[]).includes(value)
 	);
 }
 
@@ -202,7 +196,11 @@ export async function updateStorageLocations(
 	writeStore(next);
 	stored = next;
 	await Promise.all(
-		STORAGE_LOCATION_KEYS.map((key) => fs.mkdir(getStorageLocation(key), { recursive: true }).catch(() => {})),
+		STORAGE_LOCATION_KEYS.map((key) =>
+			fs
+				.mkdir(getStorageLocation(key), { recursive: true })
+				.catch((error) => console.warn("Could not create storage folder", key, error)),
+		),
 	);
 	return { values: describeStorageLocations(), warnings };
 }
@@ -212,7 +210,11 @@ export async function resetStorageLocations(): Promise<StorageLocationUpdateResu
 	writeStore({});
 	stored = {};
 	await Promise.all(
-		STORAGE_LOCATION_KEYS.map((key) => fs.mkdir(getStorageLocation(key), { recursive: true }).catch(() => {})),
+		STORAGE_LOCATION_KEYS.map((key) =>
+			fs
+				.mkdir(getStorageLocation(key), { recursive: true })
+				.catch((error) => console.warn("Could not create storage folder", key, error)),
+		),
 	);
 	return { values: describeStorageLocations(), warnings: [] };
 }
