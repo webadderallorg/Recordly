@@ -7,11 +7,12 @@ async function openUpgrade(
 	official = false,
 	sales = false,
 	platform: "darwin" | "win32" | "linux" = "darwin",
+	relaunch = false,
 ) {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(
 		page,
-		({ yearly, official, sales, platform }) => {
+		({ yearly, official, sales, platform, relaunch }) => {
 			window.electronAPI.isOfficialRelease = async () => official;
 			window.electronAPI.getPlatform = async () => platform;
 			if (sales)
@@ -19,6 +20,27 @@ async function openUpgrade(
 					state: "inactive",
 					checkoutReady: true,
 				});
+			const returning = relaunch && sessionStorage.getItem("returning") === "true";
+			if (relaunch) {
+				sessionStorage.setItem("returning", "true");
+				const api = window.electronAPI;
+				const get = api.getAppSetting;
+				const set = api.setAppSetting;
+				api.getAppSetting = (key) =>
+					key.startsWith("recordly:pricing:")
+						? JSON.parse(sessionStorage.getItem(key) ?? "null")
+						: get(key);
+				api.setAppSetting = (key, value, ...args) => {
+					if (key.startsWith("recordly:pricing:"))
+						sessionStorage.setItem(key, JSON.stringify(value));
+					return set(key, value, ...args);
+				};
+			}
+			const ready = returning
+				? new Promise<void>((resolve) =>
+						window.addEventListener("resume-billing", () => resolve(), { once: true }),
+					)
+				: Promise.resolve();
 			const prices = [
 				{
 					interval: "monthly",
@@ -27,9 +49,18 @@ async function openUpgrade(
 					promotion: "early_bird",
 					currency: "usd",
 				},
-				...(yearly ? [{ interval: "yearly", unitAmount: 10800, currency: "usd" }] : []),
+				...(yearly
+					? [
+							{
+								interval: "yearly",
+								unitAmount: returning ? 12000 : 10800,
+								currency: "usd",
+							},
+						]
+					: []),
 			];
 			window.electronAPI.cloudBilling = async ({ action, interval, devices, total }) => {
+				await ready;
 				if (action === "catalog")
 					return {
 						success: true,
@@ -71,7 +102,7 @@ async function openUpgrade(
 				return { success: true };
 			};
 		},
-		{ yearly, official, sales, platform },
+		{ yearly, official, sales, platform, relaunch },
 	);
 	await page.goto("/tests/ui/billing-usage.html");
 	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
@@ -109,11 +140,11 @@ for (const viewport of [
 		await expect(
 			dialog.getByText("For professionals and small teams", { exact: true }),
 		).toBeVisible();
-		await expect(heading).toHaveCSS("font-family", /^"Open Runde",/);
+		await expect(heading).toHaveCSS("font-family", /^"Webadderall Sans",/);
 		await expect
 			.poll(() =>
 				page.evaluate(
-					async () => (await document.fonts.load('400 13px "Open Runde"')).length,
+					async () => (await document.fonts.load('400 13px "Webadderall Sans"')).length,
 				),
 			)
 			.toBeGreaterThan(0);
@@ -138,9 +169,9 @@ for (const viewport of [
 		const price = plan.locator(".pricing-price");
 		const period = plan.locator(".split-upgrade-price-period");
 		const purchase = footer.getByRole("button", { name: "Continue to checkout", exact: true });
-		await expect(purchase).toHaveCSS("font-family", /^"Open Runde",/);
+		await expect(purchase).toHaveCSS("font-family", /^"Webadderall Sans",/);
 		await expect(price).toHaveText("$9");
-		await expect(price).toHaveCSS("font-family", /^"Open Runde",/);
+		await expect(price).toHaveCSS("font-family", /^"Webadderall Sans",/);
 		await expect(period).toHaveText("first month");
 		await expect(period).toHaveCSS("font-family", /^Inter,/);
 		const renewal = dialog.locator(".split-upgrade-price-note");
@@ -342,4 +373,26 @@ test("sends the selected desktop quote without starting a subscription", async (
 		"data-purchase",
 		JSON.stringify({ devices: 3, total: 12834 }),
 	);
+});
+
+test("a relaunch shows prices before billing responds, then replaces them in place", async ({
+	page,
+}) => {
+	const dialog = await openUpgrade(page, true, true, true, "darwin", true);
+	await page.reload();
+	await page.getByRole("button", { name: "Open test pricing", exact: true }).click();
+	await expect(dialog.getByText("$108 billed yearly")).toBeVisible();
+	await expect(dialog.getByText("$69", { exact: true })).toBeVisible();
+	await expect(dialog.getByText("Loading pricing…")).toHaveCount(0);
+	const subscribe = dialog.getByRole("button", { name: "Start subscription" });
+	const buy = dialog.getByRole("button", { name: "Buy now" });
+	await expect(subscribe).toBeDisabled();
+	await expect(buy).toBeDisabled();
+	await dialog.getByText("Monthly", { exact: true }).click();
+	await expect(dialog.getByText("$108 billed yearly")).toHaveCount(0);
+	await dialog.getByRole("radio", { name: /^Yearly/ }).click();
+	await page.evaluate(() => window.dispatchEvent(new Event("resume-billing")));
+	await expect(dialog.getByText("$120 billed yearly")).toBeVisible();
+	await expect(subscribe).toBeEnabled();
+	await expect(buy).toBeEnabled();
 });
