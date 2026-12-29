@@ -6,6 +6,7 @@ import {
 	matchesShortcut,
 	mergeWithDefaults,
 	OPEN_EXPORT_MENU_SHORTCUT,
+	SHORTCUT_ACTIONS,
 	type ShortcutsConfig,
 	serializeShortcuts,
 } from "./shortcuts";
@@ -41,6 +42,25 @@ describe("shortcuts configuration and mergeWithDefaults", () => {
 		expect(merged.splitClip).not.toEqual({ key: "b", ctrl: true });
 		expect(findConflict(merged.splitClip, "splitClip", merged)).toBeNull();
 		expect(findConflict(merged.addZoom, "addZoom", merged)).toBeNull();
+	});
+
+	it("preserves all saved variants when a rejected shortcut needs a different key", () => {
+		const saved = {
+			addZoom: { key: "b" },
+			splitClip: { key: "arrowleft" },
+			trimStart: { key: "b", shift: true },
+			trimEnd: { key: "b", alt: true },
+			addAnnotation: { key: "b", shift: true, alt: true },
+			addKeyframe: { key: "b", ctrl: true },
+			deleteSelected: { key: "b", ctrl: true, shift: true },
+			duplicateSelected: { key: "b", ctrl: true, alt: true },
+			playPause: { key: "b", ctrl: true, shift: true, alt: true },
+		};
+		const merged = mergeWithDefaults(saved);
+		for (const action of SHORTCUT_ACTIONS) {
+			expect(findConflict(merged[action], action, merged)).toBeNull();
+			if (action !== "splitClip") expect(merged[action]).toEqual(saved[action]);
+		}
 	});
 
 	it("repairs rejected trimStart and trimEnd bindings without colliding with accepted shortcuts", () => {

@@ -25,8 +25,13 @@ function setup(binding = DEFAULT_SHORTCUTS.playPause) {
 	vi.stubGlobal("HTMLSelectElement", Select);
 	const handlers = new Map<string, (event: KeyboardEvent) => void>();
 	vi.stubGlobal("window", {
-		addEventListener: (name: string, handler: (event: KeyboardEvent) => void) =>
-			handlers.set(name, handler),
+		addEventListener: (
+			name: string,
+			handler: (event: KeyboardEvent) => void,
+			options?: AddEventListenerOptions,
+		) => {
+			if (name !== "keydown" || options?.capture) handlers.set(name, handler);
+		},
 		removeEventListener: vi.fn(),
 	});
 	const playback = {
@@ -131,8 +136,13 @@ describe("editor frame-by-frame and timeline stepping shortcuts", () => {
 		vi.stubGlobal("HTMLSelectElement", Select);
 		const handlers = new Map<string, (event: KeyboardEvent) => void>();
 		vi.stubGlobal("window", {
-			addEventListener: (name: string, handler: (event: KeyboardEvent) => void) =>
-				handlers.set(name, handler),
+			addEventListener: (
+				name: string,
+				handler: (event: KeyboardEvent) => void,
+				options?: AddEventListenerOptions,
+			) => {
+				handlers.set(options?.capture ? "capture:" + name : name, handler);
+			},
 			removeEventListener: vi.fn(),
 		});
 		const stepFrameBackward = vi.fn();
@@ -154,8 +164,13 @@ describe("editor frame-by-frame and timeline stepping shortcuts", () => {
 			handlePreviewSkip,
 		} as unknown as Parameters<typeof useEditorGlobalInteractions>[0]);
 
-		const send = (type = "keydown", options: Record<string, unknown> = {}) => {
+		const send = (
+			type = "keydown",
+			options: Record<string, unknown> = {},
+			handledLocally = false,
+		) => {
 			const event = {
+				defaultPrevented: false,
 				key: "",
 				code: "",
 				target: new Element(),
@@ -168,7 +183,11 @@ describe("editor frame-by-frame and timeline stepping shortcuts", () => {
 				stopImmediatePropagation: vi.fn(),
 				...options,
 			};
-			handlers.get(type)!(event as unknown as KeyboardEvent);
+			handlers.get("capture:" + type)?.(event as unknown as KeyboardEvent);
+			if (handledLocally) event.defaultPrevented = true;
+			if (!event.stopImmediatePropagation.mock.calls.length) {
+				handlers.get(type)?.(event as unknown as KeyboardEvent);
+			}
 			return event;
 		};
 
@@ -180,6 +199,21 @@ describe("editor frame-by-frame and timeline stepping shortcuts", () => {
 			handlePreviewSkip,
 		};
 	}
+
+	it("leaves locally handled arrow keys to annotations, crop controls and keyframes", () => {
+		const { send, stepFrameForward, stepFrameBackward, stepTimeSeconds, handlePreviewSkip } =
+			setupStepping();
+		for (const key of ["ArrowLeft", "ArrowRight"]) {
+			for (const modifiers of [{}, { shiftKey: true }, { altKey: true }]) {
+				const event = send("keydown", { key, ...modifiers }, true);
+				expect(event.preventDefault).not.toHaveBeenCalled();
+			}
+		}
+		expect(stepFrameForward).not.toHaveBeenCalled();
+		expect(stepFrameBackward).not.toHaveBeenCalled();
+		expect(stepTimeSeconds).not.toHaveBeenCalled();
+		expect(handlePreviewSkip).not.toHaveBeenCalled();
+	});
 
 	it("steps 1 frame backward with comma or ArrowLeft without passing an fps argument", () => {
 		const { send, stepFrameBackward } = setupStepping();

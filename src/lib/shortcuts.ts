@@ -215,7 +215,12 @@ function findConflictFreeFallback(
 			return binding;
 		}
 	}
-	return defaultBinding;
+	// Each action has a distinct, non-reserved default. At most the other
+	// actions can occupy those defaults, so at least one must still be free.
+	for (const binding of Object.values(DEFAULT_SHORTCUTS)) {
+		if (!findConflict(binding, action, config)) return binding;
+	}
+	throw new Error("No unassigned default shortcut remains");
 }
 
 export function mergeWithDefaults(partial: StoredShortcutsConfig): ShortcutsConfig {
