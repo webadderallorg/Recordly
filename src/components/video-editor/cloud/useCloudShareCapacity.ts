@@ -51,18 +51,21 @@ export function useCloudShareCapacity({
 	useLayoutEffect(() => {
 		latestIdentity.current = currentCapacityIdentity;
 	}, [currentCapacityIdentity]);
-	const applyUploadCapacity = useCallback(
-		(result: ShareCapacity) => {
-			if (latestIdentity.current !== currentCapacityIdentity) return;
-			generation.current++;
+	const beginUploadCapacityCheck = useCallback(() => {
+		const request = ++generation.current;
+		setCheckingCapacity(false);
+		return (result: ShareCapacity) => {
+			if (
+				request !== generation.current ||
+				latestIdentity.current !== currentCapacityIdentity
+			)
+				return;
 			setCapacity(result);
 			setCapacityIdentity(currentCapacityIdentity);
 			setCapacityError(undefined);
 			setSignInRequired(false);
-			setCheckingCapacity(false);
-		},
-		[currentCapacityIdentity],
-	);
+		};
+	}, [currentCapacityIdentity]);
 
 	const verifiedCapacity = capacityIdentity === currentCapacityIdentity ? capacity : null;
 
@@ -119,15 +122,16 @@ export function useCloudShareCapacity({
 		setSignInRequired(false);
 		if (!authToken || !DEFAULT_CLOUD_ENDPOINT) return;
 		let active = true;
-		let pending = false;
+		let pending: number | undefined;
 		let refreshAgain = false;
 		const refresh = () => {
-			if (pending) {
+			if (pending === generation.current) {
 				refreshAgain = true;
 				return;
 			}
-			pending = true;
 			const request = ++generation.current;
+			pending = request;
+			refreshAgain = false;
 			const operation = beginAppOperation("cloud.share-capacity");
 			operation.step("check-storage");
 			setCapacity(null);
@@ -163,7 +167,8 @@ export function useCloudShareCapacity({
 				})
 				.finally(() => {
 					operation.finish("cancelled");
-					pending = false;
+					if (pending !== request) return;
+					pending = undefined;
 					if (active) {
 						if (request === generation.current) setCheckingCapacity(false);
 						if (refreshAgain) {
@@ -175,7 +180,7 @@ export function useCloudShareCapacity({
 		};
 		const unsubscribe = subscribeShareCapacityChanges(refresh);
 		const onFocus = () => {
-			if (!pending) refresh();
+			if (pending !== generation.current) refresh();
 		};
 		window.addEventListener("focus", onFocus);
 		refresh();
@@ -242,7 +247,7 @@ export function useCloudShareCapacity({
 		};
 	}, [uploading, accountId, accountVersion, activeUploadId, activeUploadAccountVersion]);
 	return {
-		applyUploadCapacity,
+		beginUploadCapacityCheck,
 		checkingCapacity,
 		capacityError,
 		capacityIdentity,

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { productionTest } from "./production";
 
 test("Free owners at the five-share limit can reopen and copy an existing link", async ({
@@ -43,33 +43,41 @@ test("a Free account can publish and copy its fifth share link", async ({ page }
 	await expect(page.getByTestId("fixture-pricing-open")).toHaveText("false");
 });
 
+async function startSelfHostedUpload(page: Page, delayedChecks: number[]) {
+	await page.goto("/tests/ui/publish.html");
+	await page.evaluate((delayed) => {
+		let checks = 0;
+		window.electronAPI.cloudBilling = async () => ({ success: false, httpStatus: 404 });
+		window.electronAPI.cloudShareManage = async () => {
+			const check = ++checks;
+			document.documentElement.dataset.listChecks = String(check);
+			if (delayed.includes(check))
+				await new Promise<void>((resolve) =>
+					window.addEventListener("finish-list-" + check, () => resolve(), {
+						once: true,
+					}),
+				);
+			return { success: true, videos: Array(check === 2 ? 5 : 4).fill({ ready: true }) };
+		};
+	}, delayedChecks);
+	await page.getByRole("button", { name: "Publish", exact: true }).click();
+	await page.getByRole("row", { name: "Create share link", exact: true }).click();
+	const share = page.getByRole("button", { name: "Share", exact: true });
+	const html = page.locator("html");
+	await expect(html).toHaveAttribute("data-list-checks", "1");
+	await share.click();
+	return { share, html };
+}
+
 productionTest(
 	"a stale self-hosted list cannot clear a newer upload quota refusal",
 	async ({ page }) => {
-		await page.goto("/tests/ui/publish.html");
-		await page.evaluate(() => {
-			let checks = 0;
-			window.electronAPI.cloudBilling = async () => ({ success: false, httpStatus: 404 });
-			window.electronAPI.cloudShareManage = async () => {
-				const check = ++checks;
-				document.documentElement.dataset.listChecks = String(check);
-				if (check === 1)
-					await new Promise<void>((resolve) =>
-						window.addEventListener("finish-old-list", () => resolve(), { once: true }),
-					);
-				return { success: true, videos: Array(check === 2 ? 5 : 4).fill({ ready: true }) };
-			};
-		});
-		await page.getByRole("button", { name: "Publish", exact: true }).click();
-		await page.getByRole("row", { name: "Create share link", exact: true }).click();
-		const share = page.getByRole("button", { name: "Share", exact: true });
-		await expect(page.locator("html")).toHaveAttribute("data-list-checks", "1");
-		await share.click();
+		const { share } = await startSelfHostedUpload(page, [1]);
 		const alert = page.getByRole("alert").filter({ hasText: "fewer than 5 cloud recordings" });
 		await expect(alert).toBeVisible();
 		await expect(alert).not.toContainText("Daily upload");
 		await page.evaluate(async () => {
-			window.dispatchEvent(new Event("finish-old-list"));
+			window.dispatchEvent(new Event("finish-list-1"));
 			await new Promise((resolve) =>
 				requestAnimationFrame(() => requestAnimationFrame(resolve)),
 			);
@@ -82,6 +90,19 @@ productionTest(
 		await expect(alert).toHaveCount(0);
 	},
 );
+
+productionTest("a newer focus refresh survives a delayed upload validation", async ({ page }) => {
+	const { share, html } = await startSelfHostedUpload(page, [2, 3]);
+	await expect(html).toHaveAttribute("data-list-checks", "2");
+	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+	await expect(html).toHaveAttribute("data-list-checks", "3");
+	await page.evaluate(() => window.dispatchEvent(new Event("finish-list-2")));
+	await expect(share).toBeVisible();
+	await page.evaluate(() => window.dispatchEvent(new Event("finish-list-3")));
+	await expect(share).toBeEnabled();
+	await expect(page.getByRole("alert")).toHaveCount(0);
+	await expect(html).not.toHaveAttribute("data-preparation-started");
+});
 
 for (const full of [false, true]) {
 	test(`Share is immediately clickable while quota is pending (${full ? "full" : "available"})`, async ({
