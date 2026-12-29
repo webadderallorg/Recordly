@@ -23,6 +23,7 @@ import {
 	TELEPROMPTER_STORAGE_KEY,
 	TELEPROMPTER_VOICE_SENSITIVITIES,
 	type TeleprompterSettings,
+	teleprompterPlaybackChange,
 } from "./teleprompter";
 
 export function useTeleprompterSettings() {
@@ -114,15 +115,20 @@ export function TeleprompterPanel({
 		micLevelRef.current = micLevel;
 	}, [micLevel]);
 
-	// Start from the top and roll with the take; pausing the recording pauses the script.
+	const previousTake = useRef({ recording: false, paused: false });
 	useEffect(() => {
-		if (!recording || !hasScript) return;
-		setEditing(false);
-		scrollRef.current?.scrollTo({ top: 0 });
-	}, [recording, hasScript]);
-	useEffect(() => {
-		if (recording && hasScript) setPlaying(!paused);
-		else if (!recording) setPlaying(false);
+		const change = teleprompterPlaybackChange(
+			previousTake.current,
+			recording,
+			paused,
+			hasScript,
+		);
+		previousTake.current = { recording, paused };
+		if (change.restart) {
+			if (hasScript) setEditing(false);
+			scrollRef.current?.scrollTo({ top: 0 });
+		}
+		if (change.playing !== undefined) setPlaying(change.playing);
 	}, [recording, paused, hasScript]);
 
 	useEffect(() => {
@@ -262,7 +268,7 @@ export function TeleprompterPanel({
 				</Button>
 			</div>
 
-			{editing ? (
+			{editing && (
 				<textarea
 					className={styles.teleprompterEditor}
 					value={settings.script}
@@ -276,24 +282,24 @@ export function TeleprompterPanel({
 					onFocus={() => window.electronAPI?.hudOverlaySetKeyboardFocus?.(true)}
 					onBlur={() => window.electronAPI?.hudOverlaySetKeyboardFocus?.(false)}
 				/>
-			) : (
-				<div className={styles.teleprompterViewport}>
-					<div ref={scrollRef} className={styles.teleprompterScroll}>
-						<div className={styles.teleprompterSpacerTop} />
-						<p
-							className={styles.teleprompterText}
-							style={{
-								fontSize: settings.fontSize,
-								transform: settings.mirrored ? "scaleX(-1)" : undefined,
-							}}
-						>
-							{settings.script}
-						</p>
-						<div className={styles.teleprompterSpacerBottom} />
-					</div>
-					<div className={styles.teleprompterGuide} aria-hidden />
-				</div>
 			)}
+			{/* Keep the reader mounted so Edit and Done preserve its scroll position. */}
+			<div hidden={editing} className={styles.teleprompterViewport}>
+				<div ref={scrollRef} className={styles.teleprompterScroll}>
+					<div className={styles.teleprompterSpacerTop} />
+					<p
+						className={styles.teleprompterText}
+						style={{
+							fontSize: settings.fontSize,
+							transform: settings.mirrored ? "scaleX(-1)" : undefined,
+						}}
+					>
+						{settings.script}
+					</p>
+					<div className={styles.teleprompterSpacerBottom} />
+				</div>
+				<div className={styles.teleprompterGuide} aria-hidden />
+			</div>
 
 			<div className={styles.teleprompterControls}>
 				<label className={styles.teleprompterControl}>

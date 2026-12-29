@@ -50,6 +50,16 @@ export function normalizeProjectCaptions(editor: Partial<ProjectEditorState>) {
 					const startMs = Math.max(0, Math.min(rawStart, rawEnd));
 					const endMs = Math.max(startMs + 1, rawEnd);
 					const words = normalizeWords(cue.words, startMs, endMs);
+					const overlappingSystemSpeech = Array.isArray(cue.overlappingSystemSpeech)
+						? cue.overlappingSystemSpeech
+								.filter(
+									(span) =>
+										isFiniteNumber(span?.startMs) &&
+										isFiniteNumber(span.endMs) &&
+										span.endMs > span.startMs,
+								)
+								.map(({ startMs, endMs }) => ({ startMs, endMs }))
+						: [];
 					const language = validTrack(cue.language) ? cue.language : "original";
 					const seen = new Set([language]);
 					const alternates = Array.isArray(cue.alternates)
@@ -74,6 +84,7 @@ export function normalizeProjectCaptions(editor: Partial<ProjectEditorState>) {
 						: [];
 					return {
 						id: cue.id,
+						...(overlappingSystemSpeech.length && { overlappingSystemSpeech }),
 						...(alternates.length && seen.has("original")
 							? { language, alternates }
 							: {}),

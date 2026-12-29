@@ -294,7 +294,7 @@ it("restores the whole X11 HUD when a recording ends instead of leaving an empty
 it("serializes teleprompter exclusions with preferences during native countdown", async () => {
 	const source = readFileSync(new URL("./windows.ts", import.meta.url), "utf8");
 	const handler = source.slice(
-		source.indexOf('ipcMain.on("hud-overlay-set-teleprompter-active"'),
+		source.indexOf('ipcMain.handle("hud-overlay-set-teleprompter-active"'),
 		source.indexOf("// The macOS HUD uses a non-activating panel"),
 	);
 	const queue = source.slice(
@@ -328,11 +328,27 @@ it("serializes teleprompter exclusions with preferences during native countdown"
 	const toggle = handlers.get("hud-overlay-set-teleprompter-active")!;
 	const save = handlers.get("set-hud-overlay-capture-protection")!;
 	const event = { sender: hud.webContents };
-	toggle(event, true);
+	let release!: () => void;
+	send.mockImplementationOnce(
+		() =>
+			new Promise<void>((resolve) => {
+				release = resolve;
+			}),
+	);
+	const visible = vi.fn();
+	const pending = Promise.resolve(toggle(event, true)).then(visible);
+	await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+	expect(visible).not.toHaveBeenCalled();
+	release();
+	await pending;
+	expect(visible).toHaveBeenCalledWith(true);
 	await save(event, false);
 	expect(send.mock.calls.map((call) => call[1])).toEqual([[734], [734]]);
 	toggle(event, false);
 	await save(event, true);
 	expect(send.mock.calls.map((call) => call[1])).toEqual([[734], [734], [], [734]]);
 	expect(persist.mock.calls).toEqual([[false], [true]]);
+	send.mockRejectedValueOnce(new Error("filter rejected"));
+	await expect(toggle(event, true)).resolves.toBe(false);
+	await expect(toggle({ sender: {} }, true)).resolves.toBe(false);
 });

@@ -173,8 +173,7 @@ export function useSpeechTidyCommands({
 		);
 		setSourceAudioTrackSettingsByClip((current) => audioSettingsAfterCuts(current, result));
 		setClipRegions(result.clips);
-		if (tidyPreview.kind === "filler")
-			setAutoCaptions(captionsAfterCuts(autoCaptions, result.cuts));
+		setAutoCaptions(captionsAfterCuts(autoCaptions, result.cuts));
 		setZoomRegions((current) => rippleRegions(current, result.before, result.clips));
 		setAnnotationRegions((current) => rippleRegions(current, result.before, result.clips));
 		setAudioRegions((current) =>

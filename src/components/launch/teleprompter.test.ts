@@ -6,6 +6,7 @@ import {
 	INITIAL_VOICE_SCROLL_STATE,
 	nextVoiceScrollState,
 	parseTeleprompterSettings,
+	teleprompterPlaybackChange,
 } from "./teleprompter";
 
 describe("teleprompter settings", () => {
@@ -87,4 +88,25 @@ it("keeps a dragged or resized panel accessible on smaller displays", () => {
 	expect(
 		clampTeleprompterOffset({ x: -980, y: -50 }, { width: 1200, height: 600 }, viewport),
 	).toEqual({ x: -32, y: -16 });
+});
+
+it("does not close an empty editor, reset the reader or start playback on the first typed character", () => {
+	const idle = { recording: false, paused: false };
+	const active = { recording: true, paused: false };
+	expect(teleprompterPlaybackChange(idle, true, false, false)).toEqual({
+		restart: true,
+		playing: false,
+	});
+	expect(teleprompterPlaybackChange(active, true, false, true)).toEqual({
+		restart: false,
+		playing: undefined,
+	});
+	expect(teleprompterPlaybackChange(active, true, true, true)).toEqual({
+		restart: false,
+		playing: false,
+	});
+	expect(teleprompterPlaybackChange(idle, true, false, true)).toEqual({
+		restart: true,
+		playing: true,
+	});
 });

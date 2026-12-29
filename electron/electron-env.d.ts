@@ -281,7 +281,7 @@ interface Window {
 			}> | null,
 			recordingShape?: import("./hudOverlayBounds").HudOverlayRegion[],
 		) => void;
-		hudOverlaySetTeleprompterActive: (active: boolean) => void;
+		hudOverlaySetTeleprompterActive: (active: boolean) => Promise<boolean>;
 		hudOverlaySetKeyboardFocus: (focus: boolean) => void;
 		getHudOverlayCaptureProtection: () => Promise<{ success: boolean; enabled: boolean }>;
 		getHudOverlayMousePassthroughSupported: () => Promise<{

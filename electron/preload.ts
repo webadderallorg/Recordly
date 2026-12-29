@@ -265,7 +265,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.send("hud-overlay-set-interactive-bounds", bounds, recordingShape);
 	},
 	hudOverlaySetTeleprompterActive: (active: boolean) => {
-		ipcRenderer.send("hud-overlay-set-teleprompter-active", active);
+		return ipcRenderer.invoke("hud-overlay-set-teleprompter-active", active);
 	},
 	hudOverlaySetKeyboardFocus: (focus: boolean) => {
 		ipcRenderer.send("hud-overlay-set-keyboard-focus", focus);

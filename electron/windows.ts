@@ -632,14 +632,21 @@ export function getHudOverlayInteractiveBounds() {
 	return hudOverlayInteractiveBounds;
 }
 
-ipcMain.on("hud-overlay-set-teleprompter-active", (event, active: boolean) => {
-	if (getHudOverlayWindow()?.webContents !== event.sender) return;
-	if (hudOverlayTeleprompterActive === Boolean(active)) return;
-	hudOverlayTeleprompterActive = Boolean(active);
+ipcMain.handle("hud-overlay-set-teleprompter-active", async (event, active: boolean) => {
+	if (getHudOverlayWindow()?.webContents !== event.sender || typeof active !== "boolean")
+		return false;
+	hudOverlayTeleprompterActive = active;
 	reassertHudOverlayCaptureProtection();
-	// A helper can already be capturing during countdown. Reconcile its live
-	// exclusions in the same queue without changing the user's saved preference.
-	if (process.platform === "darwin" && nativeCaptureProcess) void queueHudCaptureProtection();
+	// ScreenCaptureKit can already be running before the renderer enters recording.
+	// Never let the HUD reveal the script on an unconfirmed live filter update.
+	if (process.platform === "darwin" && nativeCaptureProcess) {
+		const result = await queueHudCaptureProtection();
+		if (!result.success) return false;
+	}
+	return (
+		getHudOverlayWindow()?.webContents === event.sender &&
+		hudOverlayTeleprompterActive === active
+	);
 });
 
 // The macOS HUD uses a non-activating panel for script editing.

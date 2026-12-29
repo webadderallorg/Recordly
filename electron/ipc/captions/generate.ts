@@ -8,6 +8,7 @@ import type { CaptionModelId } from "../../../src/shared/captionModels";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { getBundledWhisperExecutableCandidates } from "../paths/binaries";
 import { resolveRecordingSession } from "../project/session";
+import { resolveRegularAudioSidecar } from "../recording/audioSidecar";
 import {
 	getCompanionAudioStartDelayMs,
 	getUsableCompanionAudioCandidates,
@@ -329,7 +330,11 @@ export async function detectRecordingSilenceIntervals(
 	// Resolve all inputs before decoding anything. A manifest or symlink cannot
 	// expand the scan to media outside this approved recording's directory.
 	for (const candidate of candidates) {
-		const approved = await approveMedia(candidate.path);
+		const approved =
+			(await approveMedia(candidate.path)) ??
+			(candidate.label.endsWith("audio sidecar")
+				? await resolveRegularAudioSidecar(normalizedVideoPath, candidate.path)
+				: null);
 		if (!approved || path.dirname(approved) !== path.dirname(normalizedVideoPath))
 			throw new Error("Recording audio path not approved.");
 		candidate.path = approved;

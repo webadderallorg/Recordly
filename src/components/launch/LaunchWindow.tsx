@@ -140,17 +140,36 @@ function LaunchWindowContent() {
 	// The script panel lives in the full-screen HUD, which only exists with mouse passthrough
 	// (macOS/Windows) — the same platforms where the HUD can be hidden from capture.
 	const canUseTeleprompter = hudOverlayMousePassthroughSupported === true;
-	const showTeleprompter = canUseTeleprompter && teleprompter.enabled && !finalizing;
+	const requested = canUseTeleprompter && teleprompter.enabled && !finalizing;
+	const [protectedScript, setProtectedScript] = useState(false);
+	const showTeleprompter = requested && protectedScript;
+	const settingsT = useScopedT("settings");
+	const protectionFailure = settingsT(
+		"dashboard.captureProtectionFailed",
+		"Could not update capture protection",
+	);
 
 	useEffect(() => {
-		window.electronAPI?.hudOverlaySetTeleprompterActive?.(showTeleprompter);
-	}, [showTeleprompter]);
-
-	useEffect(() => {
-		return () => {
-			window.electronAPI?.hudOverlaySetTeleprompterActive?.(false);
+		setProtectedScript(false);
+		if (!requested) return;
+		let cancelled = false;
+		const protect = async () => {
+			const active = await window.electronAPI
+				.hudOverlaySetTeleprompterActive(true)
+				.catch(() => false);
+			if (cancelled) return;
+			if (active) setProtectedScript(true);
+			else {
+				updateTeleprompter({ enabled: false });
+				toast.error(protectionFailure);
+			}
 		};
-	}, []);
+		void protect();
+		return () => {
+			cancelled = true;
+			void window.electronAPI.hudOverlaySetTeleprompterActive(false).catch(() => undefined);
+		};
+	}, [requested, protectionFailure, updateTeleprompter]);
 
 	const webcamPopoverOpen = openId === "webcam";
 	const cameraPermission = useCameraPermission(platform, webcamPopoverOpen, webcamEnabled);

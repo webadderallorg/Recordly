@@ -46,6 +46,12 @@ export function planFillerCuts(cues: CaptionCue[]): SourceRange[] {
 	return cues.flatMap((cue) =>
 		(cue.words ?? [])
 			.filter((word) => FILLER_WORDS.includes(word.text.toLowerCase().replace(/[^a-z]/g, "")))
+			.filter(
+				(word) =>
+					!cue.overlappingSystemSpeech?.some(
+						(span) => span.startMs < word.endMs && span.endMs > word.startMs,
+					),
+			)
 			.map((word) => ({ startMs: word.startMs, endMs: word.endMs })),
 	);
 }

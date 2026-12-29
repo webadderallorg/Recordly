@@ -113,3 +113,18 @@ export function clampTeleprompterOffset(
 		y: Math.max(-16, Math.min(viewport.height - panel.height - 32, offset.y)),
 	};
 }
+
+/** Script edits never restart a take or override a manual pause. */
+export function teleprompterPlaybackChange(
+	previous: { recording: boolean; paused: boolean },
+	recording: boolean,
+	paused: boolean,
+	hasScript: boolean,
+) {
+	if (!recording) return { restart: false, playing: false };
+	const restart = !previous.recording;
+	return {
+		restart,
+		playing: restart || paused !== previous.paused ? hasScript && !paused : undefined,
+	};
+}

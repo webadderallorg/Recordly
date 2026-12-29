@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { mergeCaptionSources } from "../../../electron/ipc/captions/mergeSources";
 import { projectCaptionCues } from "./captionTimeline";
 import { rippleRegionAnchors, rippleRegions } from "./clipSequence";
+import { normalizeProjectCaptions } from "./projectCaptionsNormalization";
 import {
 	applySourceCuts,
 	audioSettingsAfterCuts,
@@ -221,4 +223,43 @@ it("copies muted track overrides to all pieces and removes discarded clips", () 
 	const updated = audioSettingsAfterCuts({ a: mix, b: mix }, result);
 	expect(updated).toEqual({ a: mix, "new-0": mix });
 	expect(updated.a.system).not.toBe(updated["new-0"].system);
+});
+
+it("preserves overlapping system speech in filler planning after reopening a project", () => {
+	const mic = {
+		id: "m",
+		text: "um uh",
+		startMs: 1000,
+		endMs: 3000,
+		words: [
+			{ text: "um", startMs: 1000, endMs: 1500 },
+			{ text: "uh", startMs: 2500, endMs: 3000 },
+		],
+	};
+	const system = { id: "s", text: "Hello", startMs: 1000, endMs: 1600 };
+	for (const words of [undefined, [{ text: "Hello", startMs: 1000, endMs: 1600 }]]) {
+		const autoCaptions = mergeCaptionSources([mic], [{ ...system, words }]);
+		const { normalizedAutoCaptions } = normalizeProjectCaptions({ autoCaptions });
+		expect(planFillerCuts(normalizedAutoCaptions)).toEqual([{ startMs: 2500, endMs: 3000 }]);
+	}
+});
+it("projects only the spoken words on each side of dead air", () => {
+	const cue = {
+		id: "a",
+		startMs: 0,
+		endMs: 4000,
+		text: "Yes please",
+		words: [
+			{ text: "Yes", startMs: 0, endMs: 1000 },
+			{ text: "please", startMs: 3000, endMs: 4000 },
+		],
+	};
+	const result = applySourceCuts(
+		[clip({ id: "a", startMs: 0, endMs: 4000 })],
+		planDeadAirCuts([{ startMs: 1000, endMs: 3000 }]),
+		ids(),
+	);
+	expect(
+		projectCaptionCues(captionsAfterCuts([cue], result.cuts), result.clips).map((c) => c.text),
+	).toEqual(["Yes", "please"]);
 });

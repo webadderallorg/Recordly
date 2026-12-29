@@ -774,6 +774,8 @@ export interface CaptionVariant {
 }
 
 export interface CaptionCue {
+	/** Source spans suppressed by microphone priority, still audible during playback. */
+	overlappingSystemSpeech?: { startMs: number; endMs: number }[];
 	/** Active text and words render normally. Inactive languages stay on the source cue. */
 	language?: string;
 	alternates?: CaptionVariant[];

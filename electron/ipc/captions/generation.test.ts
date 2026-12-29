@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
 	access: vi.fn(),
+	realpath: vi.fn(),
+	lstat: vi.fn(),
 	exec: vi.fn(),
 	readFile: vi.fn(),
 	stat: vi.fn(),
@@ -29,11 +31,14 @@ vi.mock("node:child_process", () => ({
 vi.mock("node:fs/promises", () => ({
 	default: {
 		access: mocks.access,
+		realpath: mocks.realpath,
+		lstat: mocks.lstat,
 		readFile: mocks.readFile,
 		stat: mocks.stat,
 		rm: mocks.rm,
 	},
 }));
+vi.mock("../../appPaths", () => ({ USER_DATA_PATH: "/tmp" }));
 vi.mock("electron", () => ({ app: { getPath: () => "/tmp" } }));
 vi.mock("../ffmpeg/binary", () => ({ getFfmpegBinaryPath: () => "/ffmpeg" }));
 vi.mock("../paths/binaries", () => ({ getBundledWhisperExecutableCandidates: () => ["/whisper"] }));
@@ -396,6 +401,32 @@ describe("Parakeet caption generation", () => {
 
 describe("dead air detection", () => {
 	const approve = async (file: string) => file;
+	it.each([false, true])("allows regular system siblings only (linked=%s)", async (linked) => {
+		const file = path.resolve("/import/video.mp4");
+		const systemPath = path.resolve("/import/video.system.wav");
+		mocks.companions.mockResolvedValue([
+			{ systemPath, micPath: "", usablePaths: [systemPath] },
+		]);
+		mocks.realpath.mockResolvedValue(linked ? path.resolve("/import/other.wav") : systemPath);
+		mocks.lstat.mockResolvedValue({ isFile: () => !linked });
+		mocks.exec.mockImplementation(async (_bin: string, args: string[]) => {
+			if (!args.includes("0:a:0"))
+				throw Object.assign(new Error(), {
+					stderr: "Stream map '0:a:1' matches no streams.",
+				});
+			return { stderr: "silence_start: 1\nsilence_end: 2" };
+		});
+		const result = detectRecordingSilenceIntervals(file, async (candidate) =>
+			candidate === file ? file : null,
+		);
+		if (linked) {
+			await expect(result).rejects.toThrow("not approved");
+			expect(mocks.exec).not.toHaveBeenCalled();
+		} else {
+			await expect(result).resolves.toEqual([{ startMs: 1000, endMs: 2000 }]);
+			expect(mocks.exec.mock.calls.some(([, args]) => args.includes(systemPath))).toBe(true);
+		}
+	});
 	it.each([500, -500])("aligns signed webcam offset %i with recording time", async (offset) => {
 		mocks.session.mockResolvedValue({ webcamPath: "/webcam.mp4", timeOffsetMs: offset });
 		mocks.exec.mockImplementation(async (_bin: string, args: string[]) => {
