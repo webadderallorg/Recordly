@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { productionTest } from "./production";
 
 test("Free owners at the five-share limit can reopen and copy an existing link", async ({
 	page,
@@ -42,12 +43,53 @@ test("a Free account can publish and copy its fifth share link", async ({ page }
 	await expect(page.getByTestId("fixture-pricing-open")).toHaveText("false");
 });
 
+productionTest(
+	"a stale self-hosted list cannot clear a newer upload quota refusal",
+	async ({ page }) => {
+		await page.goto("/tests/ui/publish.html");
+		await page.evaluate(() => {
+			let checks = 0;
+			window.electronAPI.cloudBilling = async () => ({ success: false, httpStatus: 404 });
+			window.electronAPI.cloudShareManage = async () => {
+				const check = ++checks;
+				document.documentElement.dataset.listChecks = String(check);
+				if (check === 1)
+					await new Promise<void>((resolve) =>
+						window.addEventListener("finish-old-list", () => resolve(), { once: true }),
+					);
+				return { success: true, videos: Array(check === 2 ? 5 : 4).fill({ ready: true }) };
+			};
+		});
+		await page.getByRole("button", { name: "Publish", exact: true }).click();
+		await page.getByRole("row", { name: "Create share link", exact: true }).click();
+		const share = page.getByRole("button", { name: "Share", exact: true });
+		await expect(page.locator("html")).toHaveAttribute("data-list-checks", "1");
+		await share.click();
+		const alert = page.getByRole("alert").filter({ hasText: "fewer than 5 cloud recordings" });
+		await expect(alert).toBeVisible();
+		await expect(alert).not.toContainText("Daily upload");
+		await page.evaluate(async () => {
+			window.dispatchEvent(new Event("finish-old-list"));
+			await new Promise((resolve) =>
+				requestAnimationFrame(() => requestAnimationFrame(resolve)),
+			);
+		});
+		await expect(share).toBeDisabled();
+		await expect(alert).toBeVisible();
+		await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+		await expect(page.locator("html")).toHaveAttribute("data-list-checks", "3");
+		await expect(share).toBeEnabled();
+		await expect(alert).toHaveCount(0);
+	},
+);
+
 for (const full of [false, true]) {
 	test(`Share is immediately clickable while quota is pending (${full ? "full" : "available"})`, async ({
 		page,
 	}) => {
 		await page.goto(`/tests/ui/publish.html?controlled-capacity${full ? "&full" : ""}`);
 		await page.getByRole("button", { name: "Publish", exact: true }).click();
+		await page.getByRole("row", { name: "Create share link", exact: true }).click();
 		const share = page.getByRole("button", { name: "Share", exact: true });
 		await expect(share).toBeEnabled();
 		await share.click();
@@ -63,19 +105,9 @@ for (const full of [false, true]) {
 			);
 			await expect(share).toBeDisabled();
 			await expect(page.locator("html")).not.toHaveAttribute("data-preparation-started");
-			const details = page.getByRole("button", { name: "Technical details", exact: true });
-			await expect(details).toHaveAttribute("aria-expanded", "false");
-			await details.click();
-			await expect(details).toHaveAttribute("aria-expanded", "true");
 			await expect(
-				menu
-					.getByText(
-						"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",
-					)
-					.last(),
-			).toBeVisible();
-			await expect(share).toBeDisabled();
-			await expect(page.locator("html")).not.toHaveAttribute("data-preparation-started");
+				menu.getByRole("button", { name: "Technical details", exact: true }),
+			).toHaveCount(0);
 		} else {
 			await expect(page.locator("html")).toHaveAttribute("data-preparation-started", "true");
 		}

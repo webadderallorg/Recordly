@@ -45,6 +45,25 @@ export function useCloudShareCapacity({
 
 	const currentCapacityIdentity = `${accountId ?? ""}:${authToken ?? ""}:${plan ?? ""}`;
 
+	// A foreground upload rechecks quota independently of legacy background lists.
+	const generation = useRef(0);
+	const latestIdentity = useRef(currentCapacityIdentity);
+	useLayoutEffect(() => {
+		latestIdentity.current = currentCapacityIdentity;
+	}, [currentCapacityIdentity]);
+	const applyUploadCapacity = useCallback(
+		(result: ShareCapacity) => {
+			if (latestIdentity.current !== currentCapacityIdentity) return;
+			generation.current++;
+			setCapacity(result);
+			setCapacityIdentity(currentCapacityIdentity);
+			setCapacityError(undefined);
+			setSignInRequired(false);
+			setCheckingCapacity(false);
+		},
+		[currentCapacityIdentity],
+	);
+
 	const verifiedCapacity = capacityIdentity === currentCapacityIdentity ? capacity : null;
 
 	const latestAuthToken = useRef(authToken);
@@ -100,7 +119,6 @@ export function useCloudShareCapacity({
 		setSignInRequired(false);
 		if (!authToken || !DEFAULT_CLOUD_ENDPOINT) return;
 		let active = true;
-		let generation = 0;
 		let pending = false;
 		let refreshAgain = false;
 		const refresh = () => {
@@ -109,7 +127,7 @@ export function useCloudShareCapacity({
 				return;
 			}
 			pending = true;
-			const request = ++generation;
+			const request = ++generation.current;
 			const operation = beginAppOperation("cloud.share-capacity");
 			operation.step("check-storage");
 			setCapacity(null);
@@ -117,7 +135,7 @@ export function useCloudShareCapacity({
 			setCheckingCapacity(true);
 			void checkShareCapacity(DEFAULT_CLOUD_ENDPOINT, authToken, recoverSession)
 				.then((result) => {
-					if (active && request === generation) {
+					if (active && request === generation.current) {
 						operation.finish("succeeded");
 						sessionRecovery.current.attempted = false;
 						setCapacity(result);
@@ -125,7 +143,7 @@ export function useCloudShareCapacity({
 					}
 				})
 				.catch((cause) => {
-					if (active && request === generation) {
+					if (active && request === generation.current) {
 						operation.finish("failed");
 						setSignInRequired(
 							cause instanceof ShareSignInRequiredError ||
@@ -146,8 +164,8 @@ export function useCloudShareCapacity({
 				.finally(() => {
 					operation.finish("cancelled");
 					pending = false;
-					if (active && request === generation) {
-						setCheckingCapacity(false);
+					if (active) {
+						if (request === generation.current) setCheckingCapacity(false);
 						if (refreshAgain) {
 							refreshAgain = false;
 							refresh();
@@ -224,11 +242,10 @@ export function useCloudShareCapacity({
 		};
 	}, [uploading, accountId, accountVersion, activeUploadId, activeUploadAccountVersion]);
 	return {
-		setCapacity,
+		applyUploadCapacity,
 		checkingCapacity,
 		capacityError,
 		capacityIdentity,
-		setCapacityIdentity,
 		currentCapacityIdentity,
 		verifiedCapacity: verifiedCapacity?.available ?? null,
 		canUpgrade: verifiedCapacity?.canUpgrade === true,
