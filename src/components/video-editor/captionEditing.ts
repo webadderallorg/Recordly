@@ -209,6 +209,9 @@ export function updateCaptionCuesForEditedTarget(
 
 		return {
 			id: cue.id,
+			...(cue.overlappingSystemSpeech && {
+				overlappingSystemSpeech: cue.overlappingSystemSpeech,
+			}),
 			...(cue.alternates ? { language: cue.language, alternates: cue.alternates } : {}),
 			startMs: cue.startMs,
 			endMs: cue.endMs,

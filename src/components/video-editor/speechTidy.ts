@@ -156,7 +156,9 @@ export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): Capt
 			return words.map((word, index) => ({ ...word, leadingSpace: index > 0 }));
 		};
 		const active = trackWords(cue);
-		const alternates = cue.alternates?.map((track) => ({ ...track, words: trackWords(track) }));
+		const alternates = cue.alternates
+			?.filter((track) => track.words?.length)
+			.map((track) => ({ ...track, words: trackWords(track) }));
 		const fragments: CaptionCue[] = [];
 		for (const { startMs, endMs } of spans) {
 			const fragment = (tokens: typeof active) => {
@@ -186,6 +188,23 @@ export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): Capt
 						.filter((track) => track.words.length > 0),
 				}),
 			});
+		}
+		// Untimed translations have no meaningful timestamps inside a pause.
+		// Divide their text among the retained phrases without inventing word timing.
+		for (const track of cue.alternates ?? []) {
+			if (track.words?.length || !fragments.length) continue;
+			const tokens = track.text.trim().split(/\s+/);
+			let cursor = 0;
+			for (const [index, fragment] of fragments.entries()) {
+				// Keep an indivisible translation available for language switching.
+				const end = Math.round((tokens.length * (index + 1)) / fragments.length);
+				const text =
+					tokens.length < fragments.length
+						? track.text
+						: tokens.slice(cursor, end).join(" ");
+				fragment.alternates?.push({ language: track.language, text });
+				cursor = end;
+			}
 		}
 		return fragments;
 	});

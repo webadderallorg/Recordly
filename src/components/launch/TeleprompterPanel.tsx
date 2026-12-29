@@ -1,4 +1,11 @@
-import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+	type PointerEvent,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import {
 	ArrowCounterClockwise,
 	DotsThreeVerticalIcon,
@@ -116,7 +123,8 @@ export function TeleprompterPanel({
 	}, [micLevel]);
 
 	const previousTake = useRef({ recording: false, paused: false });
-	useEffect(() => {
+	const resetReader = useRef(false);
+	useLayoutEffect(() => {
 		const change = teleprompterPlaybackChange(
 			previousTake.current,
 			recording,
@@ -125,11 +133,17 @@ export function TeleprompterPanel({
 		);
 		previousTake.current = { recording, paused };
 		if (change.restart) {
+			resetReader.current = true;
 			if (hasScript) setEditing(false);
-			scrollRef.current?.scrollTo({ top: 0 });
+		}
+		// A hidden reader has no scrolling box. Wait for Edit to close before
+		// resetting it, without resetting the position on an ordinary Done.
+		if (resetReader.current && !editing && scrollRef.current) {
+			scrollRef.current.scrollTo({ top: 0 });
+			resetReader.current = false;
 		}
 		if (change.playing !== undefined) setPlaying(change.playing);
-	}, [recording, paused, hasScript]);
+	}, [recording, paused, hasScript, editing]);
 
 	useEffect(() => {
 		if (!playing || editing) return;
@@ -253,7 +267,12 @@ export function TeleprompterPanel({
 					title={t("teleprompter.restart", "Back to start")}
 					aria-label={t("teleprompter.restart", "Back to start")}
 					disabled={!hasScript}
-					onClick={() => scrollRef.current?.scrollTo({ top: 0 })}
+					onClick={() => {
+						if (editing) {
+							resetReader.current = true;
+							setEditing(false);
+						} else scrollRef.current?.scrollTo({ top: 0 });
+					}}
 				>
 					<ArrowCounterClockwise className="size-4" />
 				</Button>

@@ -263,3 +263,28 @@ it("projects only the spoken words on each side of dead air", () => {
 		projectCaptionCues(captionsAfterCuts([cue], result.cuts), result.clips).map((c) => c.text),
 	).toEqual(["Yes", "please"]);
 });
+
+it("preserves untimed alternate text when the translation would fall inside a long pause", () => {
+	const cue = {
+		id: "a",
+		startMs: 0,
+		endMs: 6000,
+		text: "Yes please",
+		language: "original",
+		words: [
+			{ text: "Yes", startMs: 0, endMs: 1000 },
+			{ text: "please", startMs: 5000, endMs: 6000 },
+		],
+		alternates: [
+			{ language: "de", text: "Ja bitte" },
+			{ language: "ja", text: "お願いします" },
+		],
+	};
+	const parts = captionsAfterCuts([cue], planDeadAirCuts([{ startMs: 1000, endMs: 5000 }]));
+	expect(parts.map((part) => part.text)).toEqual(["Yes", "please"]);
+	expect(parts.map((part) => part.alternates?.[0])).toEqual([
+		{ language: "de", text: "Ja" },
+		{ language: "de", text: "bitte" },
+	]);
+	expect(parts.every((part) => part.alternates?.[1].text === "お願いします")).toBe(true);
+});

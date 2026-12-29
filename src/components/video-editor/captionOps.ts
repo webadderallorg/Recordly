@@ -78,6 +78,9 @@ export function retimeCue(cues: CaptionCue[], id: string, span: CaptionRetimeSpa
 			: null;
 
 	const nextCueValue: CaptionCue = {
+		...(cue.overlappingSystemSpeech && {
+			overlappingSystemSpeech: cue.overlappingSystemSpeech,
+		}),
 		...retimedAlternates(cue, newStartMs, newEndMs),
 		id: cue.id,
 		startMs: newStartMs,
@@ -142,6 +145,9 @@ export function splitCue(cues: CaptionCue[], id: string, atMs: number): CaptionC
 	const rightWords = normalizeCaptionWordSpacing(words.slice(splitIndex));
 
 	const leftCue: CaptionCue = {
+		...(cue.overlappingSystemSpeech && {
+			overlappingSystemSpeech: cue.overlappingSystemSpeech,
+		}),
 		id: cue.id,
 		startMs: cue.startMs,
 		endMs: leftWords[leftWords.length - 1].endMs,
@@ -149,6 +155,9 @@ export function splitCue(cues: CaptionCue[], id: string, atMs: number): CaptionC
 		words: leftWords,
 	};
 	const rightCue: CaptionCue = {
+		...(cue.overlappingSystemSpeech && {
+			overlappingSystemSpeech: cue.overlappingSystemSpeech,
+		}),
 		id: createCaptionCueId(),
 		startMs: rightWords[0].startMs,
 		endMs: cue.endMs,
@@ -218,7 +227,20 @@ export function mergeCues(cues: CaptionCue[], idA: string, idB: string): Caption
 		...normalizeCaptionWords(right),
 	]);
 
+	// Both halves of a split can carry the same recording-time spans.
+	const overlappingSystemSpeech = [
+		...(left.overlappingSystemSpeech ?? []),
+		...(right.overlappingSystemSpeech ?? []),
+	]
+		.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs)
+		.filter(
+			(span, index, all) =>
+				!index ||
+				span.startMs !== all[index - 1].startMs ||
+				span.endMs !== all[index - 1].endMs,
+		);
 	const mergedCue: CaptionCue = {
+		...(overlappingSystemSpeech.length && { overlappingSystemSpeech }),
 		id: left.id,
 		startMs: left.startMs,
 		endMs: right.endMs,

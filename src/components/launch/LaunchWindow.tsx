@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/icons";
 import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { toast } from "@/components/ui/toast";
+import { translate } from "@/i18n/runtime";
 import { useScopedT } from "../../contexts/I18nContext";
 import { useMicrophoneDevices } from "../../hooks/useMicrophoneDevices";
 import { useScreenRecorder } from "../../hooks/useScreenRecorder";
@@ -143,12 +144,7 @@ function LaunchWindowContent() {
 	const requested = canUseTeleprompter && teleprompter.enabled && !finalizing;
 	const [protectedScript, setProtectedScript] = useState(false);
 	const showTeleprompter = requested && protectedScript;
-	const settingsT = useScopedT("settings");
-	const protectionFailure = settingsT(
-		"dashboard.captureProtectionFailed",
-		"Could not update capture protection",
-	);
-
+	// Locale changes must never tear down a live capture exclusion.
 	useEffect(() => {
 		setProtectedScript(false);
 		if (!requested) return;
@@ -161,7 +157,12 @@ function LaunchWindowContent() {
 			if (active) setProtectedScript(true);
 			else {
 				updateTeleprompter({ enabled: false });
-				toast.error(protectionFailure);
+				toast.error(
+					translate(
+						"settings.dashboard.captureProtectionFailed",
+						"Could not update capture protection",
+					),
+				);
 			}
 		};
 		void protect();
@@ -169,7 +170,7 @@ function LaunchWindowContent() {
 			cancelled = true;
 			void window.electronAPI.hudOverlaySetTeleprompterActive(false).catch(() => undefined);
 		};
-	}, [requested, protectionFailure, updateTeleprompter]);
+	}, [requested, updateTeleprompter]);
 
 	const webcamPopoverOpen = openId === "webcam";
 	const cameraPermission = useCameraPermission(platform, webcamPopoverOpen, webcamEnabled);
