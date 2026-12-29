@@ -515,7 +515,46 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 			return { success: false, error: String(error) };
 		}
 	});
-	handle("resolve-recording-take", (_, file: string) => resolveRecordingTake(file));
+	// The HUD opens the editor before webcam, microphone and mux writes finish.
+	// Match the filename here only as a conservative delay across directory aliases.
+	// Full canonical paths still determine ownership for every deletion.
+	const pendingTakes = new Map<
+		string,
+		{
+			owner: Electron.WebContents;
+			ready: Promise<boolean>;
+			finish: (completed: boolean) => void;
+		}
+	>();
+	ipcMain.on("recording-sidecars-pending", (event, file: string, pending: boolean) => {
+		if (!isTrustedRenderer(event) || typeof file !== "string" || typeof pending !== "boolean")
+			return;
+		const key = path.basename(file);
+		const existing = pendingTakes.get(key);
+		if (existing) {
+			if (!pending && existing.owner === event.sender) existing.finish(true);
+			return;
+		}
+		if (!pending) return;
+		let complete!: (completed: boolean) => void;
+		const ready = new Promise<boolean>((resolve) => {
+			complete = resolve;
+		});
+		const interrupted = () => finish(false);
+		const finish = (completed: boolean) => {
+			event.sender.off("destroyed", interrupted);
+			pendingTakes.delete(key);
+			complete(completed);
+		};
+		event.sender.once("destroyed", interrupted);
+		pendingTakes.set(key, { owner: event.sender, ready, finish });
+	});
+	handle("resolve-recording-take", async (_, file: string) => {
+		if (typeof file !== "string") return null;
+		const pending = pendingTakes.get(path.basename(file));
+		if (pending && !(await pending.ready)) return null;
+		return resolveRecordingTake(file);
+	});
 	handle("list-recordings", async (_, includeSources?: boolean) => {
 		try {
 			return { success: true, value: await listRecordings(includeSources === true) };
@@ -1120,10 +1159,13 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 				// intact on failure so no manifest reload overwrites live webcam edits.
 				const version = currentProjectContextVersion;
 				const session = currentRecordingSession;
+				const video = currentVideoPath;
 				const take = options?.requiredSource;
 				if (
 					take !== undefined &&
-					(!take ||
+					(typeof take !== "string" ||
+						!take ||
+						pendingTakes.has(path.basename(take)) ||
 						!currentProjectPath ||
 						!Array.isArray(paths) ||
 						paths.length !== 1 ||
@@ -1172,10 +1214,29 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 								protectedSources,
 							);
 							sourcesKept.push(...kept);
-							for (let index = 0; index < removable.length; index += 500) {
-								const media = await trashRecordingSources(
-									removable.slice(index, index + 500),
-								);
+							// A retained take must keep its webcam and audio. Only proceed
+							// to companions once Trash confirms the primary moved.
+							if (take) {
+								if (!removable.includes(take) || !discarding()) {
+									sourcesKept.push(...removable);
+									return;
+								}
+								const primary = await trashRecordingSources([take]);
+								sourcesDeleted.push(...primary.deleted);
+								result.errors.push(...primary.errors);
+								if (!primary.deleted.includes(take)) {
+									sourcesKept.push(...removable);
+									return;
+								}
+							}
+							const remaining = take
+								? removable.filter((file) => file !== take)
+								: removable;
+							for (let index = 0; index < remaining.length; index += 500) {
+								const batch = remaining.slice(index, index + 500);
+								const media = take
+									? await trashRecordingSources(batch, take)
+									: await trashRecordingSources(batch);
 								sourcesDeleted.push(...media.deleted);
 								result.errors.push(...media.errors);
 							}
@@ -1192,9 +1253,16 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 							(file) => !sourcesDeleted.includes(file),
 						),
 					);
-				if (take && sourcesDeleted.includes(take) && discarding()) {
-					setCurrentVideoPath(null);
-					setCurrentRecordingSession(null);
+				if (take && sourcesDeleted.includes(take)) {
+					// A supplemental session can replace the object during the OS Trash call.
+					if (currentVideoPath === video || currentVideoPath === take)
+						setCurrentVideoPath(null);
+					if (
+						currentRecordingSession === session ||
+						currentRecordingSession?.videoPath === video ||
+						currentRecordingSession?.videoPath === take
+					)
+						setCurrentRecordingSession(null);
 				}
 				for (const deleted of result.deleted) forgetPendingProjectCopy(deleted);
 				if (currentProjectPath && result.deleted.includes(path.resolve(currentProjectPath)))

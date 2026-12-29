@@ -53,6 +53,7 @@ const api = {
 	stopNativeScreenRecording: vi.fn(),
 	setRecordingState: vi.fn(),
 	setCurrentRecordingSession: vi.fn(),
+	setRecordingSidecarsPending: vi.fn(),
 	hudOverlayClose: vi.fn(),
 	setCurrentVideoPath: vi.fn(),
 	openLoadingRecordingEditor: vi.fn(),
@@ -98,6 +99,14 @@ describe("recording stop editor handoff", () => {
 		await vi.waitFor(() => expect(api.hudOverlayClose).toHaveBeenCalledOnce());
 		expect(context.storeMicrophoneSidecar).toHaveBeenCalledOnce();
 		expect(api.muxNativeWindowsRecording).toHaveBeenCalledExactlyOnceWith(1000);
+		expect(api.setRecordingSidecarsPending).toHaveBeenNthCalledWith(1, "/capture.mp4", true);
+		expect(api.setRecordingSidecarsPending).toHaveBeenNthCalledWith(2, "/capture.mp4", false);
+		expect(api.setRecordingSidecarsPending.mock.invocationCallOrder[0]).toBeLessThan(
+			context.finalizeRecordingSession.mock.invocationCallOrder[0],
+		);
+		expect(api.setRecordingSidecarsPending.mock.invocationCallOrder[1]).toBeGreaterThan(
+			api.setCurrentRecordingSession.mock.invocationCallOrder.at(-1)!,
+		);
 		expect(context.notifyRecordingFinalizationFailure).toHaveBeenCalledExactlyOnceWith(
 			expect.stringContaining("/capture.mp4"),
 		);

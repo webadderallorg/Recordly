@@ -544,3 +544,15 @@ it("accepts a library directory alias but rejects a same-named import and a link
 		expect(await resolveRecordingTake(link)).toBeNull();
 	}
 });
+
+it("discards timing metadata only after moving the matching microphone track", async () => {
+	const take = path.join(state.root, "recording-1.mp4");
+	const audio = path.join(state.root, "recording-1.mic.wav");
+	const metadata = audio + ".json";
+	for (const file of [audio, metadata]) await fs.writeFile(file, "fixture");
+	vi.mocked(shell.trashItem).mockRejectedValueOnce(new Error("locked"));
+	expect((await trashRecordingSources([audio], take)).deleted).toEqual([]);
+	expect(await fs.readFile(metadata, "utf8")).toBe("fixture");
+	expect((await trashRecordingSources([audio], take)).deleted).toEqual([audio]);
+	await expect(fs.access(metadata)).rejects.toThrow();
+});

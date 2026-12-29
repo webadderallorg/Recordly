@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import path from "node:path";
 import { ipcMain } from "electron";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -566,7 +567,12 @@ it("completes a rename across a supplemental webcam update for the same video", 
 	expect(mocks.unlink).toHaveBeenCalledWith(projectAPath);
 });
 
-it("releases the open session only after confirmed take removal", async () => {
+it.each([
+	"unchanged",
+	"supplemental",
+	"switch",
+	"locked",
+])("releases only the confirmed deleted session (%s)", async (mode) => {
 	const take = path.resolve("/recordings/recording-1.mp4");
 	setCurrentVideoPath(take);
 	setCurrentRecordingSession({ videoPath: take });
@@ -577,13 +583,62 @@ it("releases the open session only after confirmed take removal", async () => {
 	});
 	mocks.trashProjects.mockResolvedValueOnce({ deleted: [projectAPath], errors: [] });
 	mocks.protectedSources.mockResolvedValueOnce(new Set());
-	mocks.removableSources.mockReturnValueOnce({ removable: [take], kept: [] });
-	mocks.trashSources.mockResolvedValueOnce({ deleted: [take], errors: [] });
+	const webcam = path.resolve("/recordings/recording-1.webcam.mp4");
+	const other = path.resolve("/recordings/recording-2.mp4");
+	mocks.removableSources.mockReturnValueOnce({ removable: [webcam, take], kept: [] });
+	mocks.trashSources.mockImplementationOnce(async () => {
+		if (mode === "supplemental")
+			setCurrentRecordingSession({ videoPath: take, webcamPath: webcam }, true);
+		if (mode === "switch") {
+			setCurrentVideoPath(other);
+			setCurrentRecordingSession({ videoPath: other });
+		}
+		return mode === "locked"
+			? { deleted: [], errors: ["locked"] }
+			: { deleted: [take], errors: [] };
+	});
+	if (mode !== "locked")
+		mocks.trashSources.mockResolvedValueOnce({ deleted: [webcam], errors: [] });
 	const result = await handlers.get("trash-project-files")!(event, [projectAPath], {
 		includeSources: true,
 		requiredSource: take,
 	});
-	expect(result.sourcesDeleted).toEqual([take]);
-	expect(currentVideoPath).toBeNull();
-	expect(currentRecordingSession).toBeNull();
+	expect(mocks.trashSources).toHaveBeenNthCalledWith(1, [take]);
+	if (mode === "locked") {
+		expect(mocks.trashSources).toHaveBeenCalledOnce();
+		expect(result.sourcesKept).toContain(webcam);
+		expect(currentVideoPath).toBe(take);
+		expect(currentRecordingSession?.videoPath).toBe(take);
+	} else {
+		expect(result.sourcesDeleted).toEqual([take, webcam]);
+		expect(currentVideoPath).toBe(mode === "switch" ? other : null);
+		expect(currentRecordingSession).toEqual(mode === "switch" ? { videoPath: other } : null);
+	}
+});
+
+it("withholds discard until the recording HUD finishes its background writes", async () => {
+	const take = path.resolve("/recordings/recording-1.mp4");
+	const sender = new EventEmitter();
+	const pending = vi
+		.mocked(ipcMain.on)
+		.mock.calls.find(([channel]) => channel === "recording-sidecars-pending")![1];
+	const owner = { sender } as unknown as Electron.IpcMainEvent;
+	pending(owner, take, true);
+	setCurrentVideoPath(take);
+	setCurrentRecordingSession({ videoPath: take });
+	const available = vi.fn();
+	const resolution = Promise.resolve(handlers.get("resolve-recording-take")!(event, take)).then(
+		available,
+	);
+	const result = await handlers.get("trash-project-files")!(event, [projectAPath], {
+		includeSources: true,
+		requiredSource: take,
+	});
+	expect(result.success).toBe(false);
+	expect(mocks.prepareDeletion).not.toHaveBeenCalled();
+	expect(available).not.toHaveBeenCalled();
+	pending(owner, take, false);
+	await resolution;
+	expect(available).toHaveBeenCalledWith(take);
+	expect(sender.listenerCount("destroyed")).toBe(0);
 });

@@ -1034,6 +1034,7 @@ interface Window {
 		findDuplicateRecordingSources: () => Promise<
 			import("../src/types/recordingLibrary").LibraryResult<string[][]>
 		>;
+		setRecordingSidecarsPending: (file: string, pending: boolean) => void;
 		resolveRecordingTake: (file: string) => Promise<string | null>;
 		listRecordings: (
 			includeSources?: boolean,

@@ -101,6 +101,7 @@ beforeEach(() => {
 		electronAPI: {
 			canTrackPortalFrame: vi.fn().mockResolvedValue(true),
 			setRecordingState: vi.fn().mockResolvedValue(undefined),
+			setRecordingSidecarsPending: vi.fn(),
 			hudOverlayClose: vi.fn(),
 		},
 	});
@@ -479,6 +480,16 @@ describe("browser recording editor boundary", () => {
 		);
 		expect(context.notifyRecordingFinalizationFailure).not.toHaveBeenCalled();
 		expect(window.electronAPI.hudOverlayClose).toHaveBeenCalledOnce();
+		expect(window.electronAPI.setRecordingSidecarsPending).toHaveBeenNthCalledWith(
+			1,
+			"/recordings/completed.webm",
+			true,
+		);
+		expect(window.electronAPI.setRecordingSidecarsPending).toHaveBeenNthCalledWith(
+			2,
+			"/recordings/completed.webm",
+			false,
+		);
 		expect(context.browserFinalizing.current).toBe(false);
 		expect(diagnostics).toHaveBeenCalledWith(
 			expect.objectContaining({
