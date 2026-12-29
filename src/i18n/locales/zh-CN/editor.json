@@ -72,6 +72,7 @@
 		"signInToShare": "登录以分享",
 		"sharingUnavailable": "此版本暂不支持云端分享。",
 		"recordingLimit": "请从“已分享”中删除录制，直到云端录制数量少于 {{limit}} 个。每日上传限制仍然适用。",
+		"selfHostedRecordingLimit": "请从“已分享”中删除录制，直到云端录制数量少于 {{limit}} 个。",
 		"noCloudRecordings": "当前套餐不支持云端录制。",
 		"checkStorageFailed": "无法检查云存储空间，请重试。",
 		"storageFull": "云存储空间已满。请先从“已分享”中删除一个录制，再分享其他录制。",

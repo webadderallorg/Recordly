@@ -15,7 +15,7 @@ import {
 	saveProjectShareLink,
 	subscribeDeletedProjectShareLinks,
 } from "./projectShareLinks";
-import { capacityMessage, checkShareCapacity, notifyShareCapacityChanged } from "./shareCapacity";
+import { checkShareCapacity, notifyShareCapacityChanged } from "./shareCapacity";
 import { useCloudShareCapacity } from "./useCloudShareCapacity";
 export function useCloudShareController(props: Props) {
 	const {
@@ -314,13 +314,12 @@ export function useCloudShareController(props: Props) {
 			if (!isCurrentAccount() || cancelRequestedRef.current) return;
 			setCapacity(capacity);
 			setCapacityIdentity(currentCapacityIdentity);
-			if (capacity.canUpgrade && upgrade.current) {
+			// Capacity is live state. A refresh can change the limit or unblock sharing.
+			if (!capacity.available) {
 				operation.finish("blocked");
-				upgrade.current();
+				if (capacity.canUpgrade) upgrade.current?.();
 				return;
 			}
-			if (!capacity.available)
-				throw new Error(capacityMessage(t, capacity.reachedRecordingLimit));
 			const nextUploadId = crypto.randomUUID();
 			setUploadId(nextUploadId);
 			activeUploadId.current = nextUploadId;

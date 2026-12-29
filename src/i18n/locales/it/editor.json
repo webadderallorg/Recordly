@@ -72,6 +72,7 @@
 		"signInToShare": "Accedi per condividere",
 		"sharingUnavailable": "La condivisione cloud non è ancora disponibile in questa versione.",
 		"recordingLimit": "Elimina registrazioni da Condivisi finché non ne restano meno di {{limit}} nel cloud. Resta valido il limite giornaliero di caricamento.",
+		"selfHostedRecordingLimit": "Elimina registrazioni da Condivisi finché non ne restano meno di {{limit}} nel cloud.",
 		"noCloudRecordings": "Il tuo piano attuale non consente registrazioni nel cloud.",
 		"checkStorageFailed": "Impossibile verificare lo spazio nel cloud. Riprova.",
 		"storageFull": "Lo spazio nel cloud è esaurito. Elimina una registrazione da Condivisi prima di condividerne un’altra.",
