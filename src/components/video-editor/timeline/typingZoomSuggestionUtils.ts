@@ -2,7 +2,6 @@ import {
 	type ClipRegion,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
-	mapSourceTimeToTimelineTime,
 	type TypingTelemetryPoint,
 } from "../types";
 
@@ -115,6 +114,10 @@ export function buildTypingZoomSuggestions(params: {
 
 	// Keep detection, padding and merging local to each retained clip, including duplicates.
 	if (params.clipRegions?.length) {
+		const buckets = detectTypingZoomCandidates(
+			normalizeTypingTelemetry(typingTelemetry, Number.POSITIVE_INFINITY),
+			params.windowMs,
+		);
 		const suggestions: TypingZoomCandidate[] = [];
 		let status: TypingZoomSuggestionStatus = "no-telemetry";
 		for (const clip of [...params.clipRegions].sort((a, b) => a.startMs - b.startMs)) {
@@ -123,22 +126,23 @@ export function buildTypingZoomSuggestions(params: {
 			const offset = clip.startMs;
 			const duration = Math.min(clip.endMs, totalMs) - offset;
 			if (duration <= 0) continue;
-			const local = buildTypingZoomSuggestions({
-				...params,
-				clipRegions: undefined,
-				totalMs: duration,
-				windowMs: 1000 / clip.speed,
-				typingTelemetry: typingTelemetry
-					.filter(({ timeMs }) => timeMs >= start && timeMs < end)
-					.map((sample) => ({
-						...sample,
-						timeMs: mapSourceTimeToTimelineTime(sample.timeMs, [clip]) - offset,
-					})),
-				reservedSpans: reservedSpans.map((span) => ({
+			const speed = Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
+			const windows = buckets
+				.filter((bucket) => bucket.end > start && bucket.start < end)
+				.map((bucket) => ({
+					...bucket,
+					start: Math.max(0, bucket.start - start) / speed,
+					end: (Math.min(end, bucket.end) - start) / speed,
+				}))
+				.filter((bucket) => bucket.start < duration);
+			const local = placeWindows(
+				windows,
+				duration,
+				reservedSpans.map((span) => ({
 					start: span.start - offset,
 					end: span.end - offset,
 				})),
-			});
+			);
 			if (local.status === "no-slots") status = local.status;
 			for (const item of local.suggestions)
 				suggestions.push({ ...item, start: offset + item.start, end: offset + item.end });
@@ -146,69 +150,77 @@ export function buildTypingZoomSuggestions(params: {
 		return { status: suggestions.length ? "ok" : status, suggestions };
 	}
 	const normalized = normalizeTypingTelemetry(typingTelemetry, totalMs);
-	if (normalized.length === 0) {
-		return { status: "no-telemetry", suggestions: [] };
+	return placeWindows(
+		detectTypingZoomCandidates(normalized, params.windowMs),
+		totalMs,
+		reservedSpans,
+	);
+
+	function placeWindows(
+		candidates: TypingZoomCandidate[],
+		totalMs: number,
+		reservedSpans: Array<{ start: number; end: number }>,
+	): TypingZoomSuggestionResult {
+		if (!candidates.length) return { status: "no-telemetry", suggestions: [] };
+		const spans = candidates.map((candidate) => {
+			let start = Math.max(0, candidate.start - padBeforeMs);
+			let end = Math.min(totalMs, candidate.end + padAfterMs);
+			if (end - start < minDurationMs) {
+				const grow = (minDurationMs - (end - start)) / 2;
+				const duration = Math.min(totalMs, minDurationMs);
+				start = Math.max(0, Math.min(start - grow, totalMs - duration));
+				end = start + duration;
+			}
+			return { start, end, candidate };
+		});
+
+		// Merge bursts separated by a short gap into one continuous zoom, so a
+		// pause between words does not make the camera pump in and out.
+		spans.sort((a, b) => a.start - b.start);
+		const merged: Array<{ start: number; end: number; candidates: TypingZoomCandidate[] }> = [];
+		for (const span of spans) {
+			const last = merged[merged.length - 1];
+			if (last && span.start - last.end <= mergeGapMs) {
+				last.end = Math.max(last.end, span.end);
+				last.candidates.push(span.candidate);
+				continue;
+			}
+			merged.push({ start: span.start, end: span.end, candidates: [span.candidate] });
+		}
+
+		const reserved = [...reservedSpans].sort((a, b) => a.start - b.start);
+		const suggestions: TypingZoomCandidate[] = [];
+
+		for (const span of merged) {
+			if (span.end <= span.start) {
+				continue;
+			}
+			if (reserved.some((other) => overlaps(span, other, reserveGapMs))) {
+				continue;
+			}
+
+			let sumCx = 0,
+				sumCy = 0;
+			for (const candidate of span.candidates) {
+				sumCx += candidate.focus.cx;
+				sumCy += candidate.focus.cy;
+			}
+			const activeSeconds = span.candidates.length;
+			const suggestion: TypingZoomCandidate = {
+				start: span.start,
+				end: span.end,
+				focus: { cx: clamp01(sumCx / activeSeconds), cy: clamp01(sumCy / activeSeconds) },
+				activeSeconds,
+			};
+
+			reserved.push({ start: suggestion.start, end: suggestion.end });
+			suggestions.push(suggestion);
+		}
+
+		if (suggestions.length === 0) {
+			return { status: "no-slots", suggestions: [] };
+		}
+
+		return { status: "ok", suggestions };
 	}
-
-	const candidates = detectTypingZoomCandidates(normalized, params.windowMs);
-	const spans = candidates.map((candidate) => {
-		let start = Math.max(0, candidate.start - padBeforeMs);
-		let end = Math.min(totalMs, candidate.end + padAfterMs);
-		if (end - start < minDurationMs) {
-			const grow = (minDurationMs - (end - start)) / 2;
-			const duration = Math.min(totalMs, minDurationMs);
-			start = Math.max(0, Math.min(start - grow, totalMs - duration));
-			end = start + duration;
-		}
-		return { start, end, candidate };
-	});
-
-	// Merge bursts separated by a short gap into one continuous zoom, so a
-	// pause between words does not make the camera pump in and out.
-	spans.sort((a, b) => a.start - b.start);
-	const merged: Array<{ start: number; end: number; candidates: TypingZoomCandidate[] }> = [];
-	for (const span of spans) {
-		const last = merged[merged.length - 1];
-		if (last && span.start - last.end <= mergeGapMs) {
-			last.end = Math.max(last.end, span.end);
-			last.candidates.push(span.candidate);
-			continue;
-		}
-		merged.push({ start: span.start, end: span.end, candidates: [span.candidate] });
-	}
-
-	const reserved = [...reservedSpans].sort((a, b) => a.start - b.start);
-	const suggestions: TypingZoomCandidate[] = [];
-
-	for (const span of merged) {
-		if (span.end <= span.start) {
-			continue;
-		}
-		if (reserved.some((other) => overlaps(span, other, reserveGapMs))) {
-			continue;
-		}
-
-		let sumCx = 0,
-			sumCy = 0;
-		for (const candidate of span.candidates) {
-			sumCx += candidate.focus.cx;
-			sumCy += candidate.focus.cy;
-		}
-		const activeSeconds = span.candidates.length;
-		const suggestion: TypingZoomCandidate = {
-			start: span.start,
-			end: span.end,
-			focus: { cx: clamp01(sumCx / activeSeconds), cy: clamp01(sumCy / activeSeconds) },
-			activeSeconds,
-		};
-
-		reserved.push({ start: suggestion.start, end: suggestion.end });
-		suggestions.push(suggestion);
-	}
-
-	if (suggestions.length === 0) {
-		return { status: "no-slots", suggestions: [] };
-	}
-
-	return { status: "ok", suggestions };
 }

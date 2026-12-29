@@ -143,6 +143,7 @@ export function resolveSceneZoomTarget({
 		move3d = {
 			rotateX: blend(start.rotateX, move3d.rotateX),
 			rotateY: blend(start.rotateY, move3d.rotateY),
+			dolly: blend(start.dolly, move3d.dolly),
 			perspective: blend(start.perspective, move3d.perspective),
 		};
 	}

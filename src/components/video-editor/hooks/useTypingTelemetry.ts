@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { useTimelineState } from "../state/useTimelineState";
 
-/** An empty recording is a normal result. Only retry interrupted IPC calls. */
+/** An empty recording is a normal result. Retry failed reads, including unsuccessful IPC responses. */
 type UseTypingTelemetryInput = {
 	videoPath: string | null;
 	videoSourcePath: string | null;
@@ -44,6 +44,7 @@ export function useTypingTelemetry({
 				if (!mounted) return;
 				setTypingTelemetry(result.success ? result.samples : []);
 				setTypingTelemetrySourcePath(videoSourcePath);
+				if (!result.success) scheduleRetry();
 			} catch (error) {
 				console.warn("Unable to load typing telemetry:", error);
 				if (!mounted) return;

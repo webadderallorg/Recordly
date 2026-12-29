@@ -591,3 +591,35 @@ it("saves only one coarse burst per second even when the sealed browser stream h
 		resetCursorCaptureClock();
 	}
 });
+
+it("recounts activity in a second rolled back by a late pause", () => {
+	clearActiveCursorTelemetry();
+	setActiveTypingSamples([]);
+	setSelectedSource({ id: "screen:1:0", name: "Screen" });
+	setCursorCaptureStartTimeMs(1000);
+	setIsCursorCaptureActive(true);
+	resetCursorCaptureClock();
+	const now = vi.spyOn(Date, "now").mockReturnValue(2050);
+	try {
+		const hit = createTypingActivityListener();
+		hit();
+		hit();
+		hit();
+		expect(activeTypingSamples).toHaveLength(1);
+		pauseCursorCaptureAtBoundary(1950);
+		expect(activeTypingSamples).toEqual([]);
+		now.mockReturnValue(3100);
+		resumeCursorCapture(3000);
+		hit();
+		hit();
+		expect(activeTypingSamples).toEqual([]);
+		hit();
+		expect(activeTypingSamples).toMatchObject([{ timeMs: 1000 }]);
+	} finally {
+		now.mockRestore();
+		setIsCursorCaptureActive(false);
+		setActiveTypingSamples([]);
+		setSelectedSource(null);
+		resetCursorCaptureClock();
+	}
+});

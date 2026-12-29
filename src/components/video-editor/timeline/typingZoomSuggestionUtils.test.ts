@@ -80,6 +80,17 @@ describe("buildTypingZoomSuggestions", () => {
 		const zoom = result.suggestions[0];
 		expect(zoom.end - zoom.start).toBe(Math.min(900, totalMs));
 	});
+	it("projects only the surviving fraction of a trimmed activity second", () => {
+		const result = buildTypingZoomSuggestions({
+			typingTelemetry: [activity(0), activity(1000), activity(4000)],
+			clipRegions: [{ id: "clip", startMs: 500, endMs: 1750, sourceStartMs: 1500, speed: 2 }],
+			totalMs: 1750,
+			padBeforeMs: 0,
+			padAfterMs: 0,
+			minDurationMs: 0,
+		});
+		expect(result.suggestions).toMatchObject([{ start: 500, end: 750, activeSeconds: 1 }]);
+	});
 	it("separates bursts at cuts and scales activity to the clip speed", () => {
 		const result = buildTypingZoomSuggestions({
 			typingTelemetry: [activity(1000), activity(8000)],

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { interpolateCursorPosition } from "../../../src/components/video-editor/videoPlayback/cursorPosition";
+import * as typing from "../cursor/typing";
 import type { CursorTelemetryPoint } from "../types";
 
 const mocks = vi.hoisted(() => ({
@@ -87,6 +88,24 @@ beforeEach(async () => {
 });
 afterEach(async () => {
 	await fs.rm(mocks.directory, { recursive: true, force: true });
+});
+it("keeps the imported media when optional activity cannot be read", async () => {
+	const read = vi
+		.spyOn(typing, "readTypingActivity")
+		.mockRejectedValueOnce(Object.assign(new Error("private"), { code: "EACCES" }));
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const result = await importRecording(mocks.current, mocks.recording);
+		expect(read).toHaveBeenCalled();
+		expect(result.totalDurationMs).toBe(2000);
+		expect(mocks.approve).toHaveBeenCalledWith(result.path);
+		expect(warn).toHaveBeenCalledWith(
+			"Skipping unreadable optional typing activity during import.",
+		);
+	} finally {
+		read.mockRestore();
+		warn.mockRestore();
+	}
 });
 it("imports both mixed native/browser tracks with retained microphone timing", async () => {
 	const result = await importRecording(mocks.current, mocks.recording);

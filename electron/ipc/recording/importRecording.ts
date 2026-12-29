@@ -221,11 +221,8 @@ export async function importRecording(
 			try {
 				activity = await readTypingActivity(getTypingTelemetryPathForVideo(file));
 			} catch (error) {
-				if (
-					(error as NodeJS.ErrnoException).code !== "ENOENT" &&
-					!(error instanceof SyntaxError)
-				)
-					throw error;
+				if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+					console.warn("Skipping unreadable optional typing activity during import.");
 			}
 			const mapPoint = sequencePointMapper(meta, format, offset);
 			for (const sample of activity) {

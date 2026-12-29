@@ -41,7 +41,8 @@ export interface Camera3DState {
 	rotateY: number;
 	/** Signed tilt about the X axis, in degrees. Positive drops the top edge away. */
 	rotateX: number;
-	/** Dolly along Z, expressed as a perspective strength 0..1. */
+	/** Independent forward motion, including during a blend between two tilts. */
+	dolly: number;
 	perspective: number;
 }
 
@@ -49,25 +50,20 @@ export const ZERO_CAMERA_3D_STATE: Camera3DState = {
 	rotateY: 0,
 	rotateX: 0,
 	perspective: 0,
+	dolly: 0,
 };
-
-interface PresetDefinition {
-	rotateY: number;
-	rotateX: number;
-	perspective: number;
-}
 
 /**
  * Preset tilts. Kept small on purpose: past roughly 12 degrees a screen
  * recording reads as a gimmick rather than depth, and beyond ~20 degrees the
  * far edge of a UI becomes unreadable.
  */
-export const CAMERA_3D_PRESETS: Record<Exclude<Camera3DPreset, "none">, PresetDefinition> = {
-	"tilt-left": { rotateY: -8, rotateX: 0, perspective: 0.42 },
-	"tilt-right": { rotateY: 8, rotateX: 0, perspective: 0.42 },
-	"tilt-up": { rotateY: 0, rotateX: -7, perspective: 0.38 },
-	"tilt-down": { rotateY: 0, rotateX: 7, perspective: 0.38 },
-	dolly: { rotateY: 0, rotateX: 0, perspective: 0.55 },
+export const CAMERA_3D_PRESETS: Record<Exclude<Camera3DPreset, "none">, Camera3DState> = {
+	"tilt-left": { rotateY: -8, rotateX: 0, perspective: 0.42, dolly: 0 },
+	"tilt-right": { rotateY: 8, rotateX: 0, perspective: 0.42, dolly: 0 },
+	"tilt-up": { rotateY: 0, rotateX: -7, perspective: 0.38, dolly: 0 },
+	"tilt-down": { rotateY: 0, rotateX: 7, perspective: 0.38, dolly: 0 },
+	dolly: { rotateY: 0, rotateX: 0, perspective: 0.55, dolly: 0.55 },
 };
 
 export function resolveCamera3DState(preset: Camera3DPreset): Camera3DState {
@@ -98,6 +94,7 @@ export function resolveRegion3DState(move?: ZoomRegion3D | null): Camera3DState 
 	return {
 		rotateY: base.rotateY * intensity,
 		rotateX: base.rotateX * intensity,
+		dolly: base.dolly * intensity,
 		perspective: base.perspective * intensity,
 	};
 }
@@ -123,7 +120,7 @@ export function computeCamera3DTransform(
 	if (
 		stageSize.width <= 0 ||
 		stageSize.height <= 0 ||
-		(state.rotateX === 0 && state.rotateY === 0 && state.perspective === 0)
+		(state.rotateX === 0 && state.rotateY === 0 && state.perspective === 0 && state.dolly === 0)
 	) {
 		return { skewX: 0, skewY: 0, scale: 1 };
 	}
@@ -147,7 +144,7 @@ export function computeCamera3DTransform(
 	// content filling the stage instead of leaving a gap.
 	const shrink = Math.abs(skewXOut) + Math.abs(skewYOut);
 	// A pure dolly moves the frame forward without shearing it.
-	const scale = 1 + (shrink === 0 ? perspective * 0.12 : shrink * 0.35);
+	const scale = 1 + shrink * 0.35 + clamp(state.dolly, 0, 1) * 0.12;
 
 	return { skewX: skewXOut, skewY: skewYOut, scale };
 }
@@ -209,12 +206,8 @@ export function applyCameraMove(
 		{
 			rotateX: state.rotateX * target.progress,
 			rotateY: state.rotateY * target.progress,
-			perspective:
-				state.rotateX === 0 && state.rotateY === 0
-					? state.perspective * target.progress
-					: target.progress === 0
-						? 0
-						: state.perspective,
+			perspective: state.perspective,
+			dolly: state.dolly * target.progress,
 		},
 		size,
 	);

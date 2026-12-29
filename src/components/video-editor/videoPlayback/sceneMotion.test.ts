@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ZoomRegion } from "../types";
+import { computeCamera3DTransform, ZERO_CAMERA_3D_STATE } from "./camera3d";
 import { createCursorFollowCameraState } from "./cursorFollowCamera";
 import { projectCursorPositionToViewport } from "./cursorViewport";
 import { getZoomFocusSpace } from "./focusUtils";
@@ -132,7 +133,7 @@ describe("resolveSceneZoomTarget", () => {
 			progress: 0,
 			// Every target carries a resolved 3D move so the renderers never have
 			// to re-derive it; with no region active it is the zero state.
-			move3d: { rotateX: 0, rotateY: 0, perspective: 0 },
+			move3d: ZERO_CAMERA_3D_STATE,
 		});
 	});
 
@@ -157,7 +158,7 @@ describe("resolveSceneZoomTarget", () => {
 			cursorFollowCamera: createCursorFollowCameraState(),
 		});
 
-		expect(target.move3d).toEqual({ rotateX: 0, rotateY: 0, perspective: 0 });
+		expect(target.move3d).toEqual(ZERO_CAMERA_3D_STATE);
 	});
 
 	it("threads a region's 3D move through the shared resolver", () => {
@@ -179,7 +180,7 @@ describe("resolveSceneZoomTarget", () => {
 			cursorFollowCamera: createCursorFollowCameraState(),
 		});
 
-		expect(target.move3d).toEqual({ rotateX: 0, rotateY: 0, perspective: 0 });
+		expect(target.move3d).toEqual(ZERO_CAMERA_3D_STATE);
 	});
 
 	/**
@@ -332,4 +333,29 @@ it("blends opposite tilts through a connected zoom", () => {
 	expect(at(3500)).toBeGreaterThan(-8);
 	expect(at(3500)).toBeLessThan(8);
 	expect(at(4000)).toBe(8);
+});
+
+it("keeps a connected tilt and dolly continuous at the cut", () => {
+	const scale = (timeMs: number) =>
+		computeCamera3DTransform(
+			resolveSceneZoomTarget({
+				zoomRegions: [
+					{ ...region, move3d: { preset: "tilt-right" } },
+					{
+						...region,
+						id: "second",
+						startMs: 4000,
+						endMs: 8000,
+						move3d: { preset: "dolly" },
+					},
+				],
+				timeMs,
+				connectZooms: true,
+				connectedZoomDurationMs: 1000,
+				cursorFollowCamera: createCursorFollowCameraState(),
+			}).move3d,
+			{ width: 1920, height: 1080 },
+		).scale;
+	expect(scale(4000)).toBeGreaterThan(1);
+	expect(scale(3983.33)).toBeCloseTo(scale(4000), 2);
 });

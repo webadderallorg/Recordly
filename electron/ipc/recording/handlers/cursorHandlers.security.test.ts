@@ -11,11 +11,16 @@ const mocks = vi.hoisted(() => ({
 	getSystemCursorAssets: vi.fn(async () => ({
 		default: { dataUrl: "data:image/png;base64,abc" },
 	})),
+	realpath: vi.fn(),
+	allowed: vi.fn(),
+	lstat: vi.fn(),
 	readFile: vi.fn(),
 }));
 
 vi.mock("node:fs/promises", () => ({
 	default: {
+		realpath: mocks.realpath,
+		lstat: mocks.lstat,
 		readFile: mocks.readFile,
 	},
 }));
@@ -36,6 +41,7 @@ vi.mock("../../../trustedRenderer", () => ({
 	isTrustedRenderer: mocks.trusted,
 }));
 
+vi.mock("../../project/manager", () => ({ isAllowedLocalReadPath: mocks.allowed }));
 vi.mock("../../cursor/telemetry", () => ({
 	normalizeCursorTelemetrySamples: mocks.normalizeCursorTelemetrySamples,
 	pauseCursorCaptureAtBoundary: mocks.pauseCursorCaptureAtBoundary,
@@ -62,6 +68,23 @@ describe("cursorHandlers IPC security and validation", () => {
 		registerCursorHandlers();
 	});
 
+	it("allows the exact sidecar of an approved custom recording but rejects redirected files", async () => {
+		const video = "/custom/recording.mp4";
+		const sidecar = video + ".typing.json";
+		const request = () => invoke("get-typing-telemetry", { sender: { id: 1 } }, video);
+		mocks.allowed.mockImplementation((file: string) => file === video);
+		mocks.realpath.mockImplementation(async (file: string) => file);
+		mocks.lstat.mockResolvedValue({ isFile: () => true, size: 120 });
+		const samples = [{ timeMs: 1000, cx: 0.2, cy: 0.4 }];
+		mocks.readFile.mockResolvedValueOnce(JSON.stringify({ version: 2, samples }));
+		await expect(request()).resolves.toEqual({ success: true, samples });
+		expect(mocks.readFile).toHaveBeenCalledWith(sidecar, "utf8");
+		mocks.realpath.mockImplementation(async (file: string) =>
+			file === sidecar ? "/outside/activity.json" : file,
+		);
+		await expect(request()).resolves.toMatchObject({ success: false, samples: [] });
+		expect(mocks.readFile).toHaveBeenCalledTimes(1);
+	});
 	it("rejects untrusted callers across all cursor IPC handlers", async () => {
 		mocks.trusted.mockReturnValue(false);
 		const untrustedEvent = { sender: { id: 99 } };

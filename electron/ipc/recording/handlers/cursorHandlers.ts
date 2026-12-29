@@ -89,10 +89,15 @@ export function registerCursorHandlers() {
 
 		if (!isAllowedLocalReadPath(targetVideoPath))
 			return { success: false, error: "Recording is not approved", samples: [] };
-		const telemetryPath = getTypingTelemetryPathForVideo(targetVideoPath);
-		if (!isAllowedLocalReadPath(telemetryPath))
-			return { success: false, error: "Activity file is not approved", samples: [] };
 		try {
+			// Only derive a sibling of the approved recording. Never grant a generic
+			// read permission or follow an activity symlink outside a custom library.
+			const recording = await fs.realpath(targetVideoPath);
+			if (!isAllowedLocalReadPath(recording))
+				return { success: false, error: "Recording is not approved", samples: [] };
+			const telemetryPath = getTypingTelemetryPathForVideo(recording);
+			if ((await fs.realpath(telemetryPath)) !== telemetryPath)
+				return { success: false, error: "Activity file is not approved", samples: [] };
 			const samples = await readTypingActivity(telemetryPath);
 			return { success: true, samples };
 		} catch (error) {
