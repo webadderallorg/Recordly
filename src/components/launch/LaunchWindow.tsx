@@ -690,6 +690,7 @@ function LaunchWindowContent() {
 							>
 								<Spinner size="sm" />
 								{captureT("finishingRecording", "Finishing recording…")}
+								{focusModeToggle}
 							</div>
 						) : recording || restarting ? (
 							recordingControls

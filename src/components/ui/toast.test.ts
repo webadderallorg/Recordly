@@ -148,17 +148,17 @@ it("bounds an error passed entirely as the title without losing report or copy d
 	await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(message));
 });
 
-it("suppresses notifications during focus mode but allows dismissal and control errors", () => {
+it("keeps errors and dismissal available while focus mode silences other notifications", () => {
 	setFocusModeInitialized();
 	setFocusModeEnabledRef(true);
 	try {
-		for (const notify of [toast, toast.success, toast.error, toast.warning, toast.info]) {
+		for (const notify of [toast, toast.success, toast.warning, toast.info]) {
 			expect(notify("quiet")).toBe("focus-mode-suppressed");
 		}
 		expect(native).not.toHaveBeenCalled();
 		toast.dismiss("previous");
 		expect(native.close).toHaveBeenCalledWith("previous");
-		toast.errorAlways("Failed to disable focus mode");
+		toast.error("Failed to save recording");
 		expect(native).toHaveBeenCalledOnce();
 	} finally {
 		setFocusModeEnabledRef(false);

@@ -39,14 +39,12 @@ export function useFocusMode() {
 				applyState(result.enabled, result.supported);
 			} else {
 				// Revert to the last known-good state; the ref is already correct.
-				// Use errorAlways so this control error is visible even when focus
-				// mode is currently active.
 				const errorMsg = result?.error ?? t("recording.focusModeError");
-				toast.errorAlways(errorMsg);
+				toast.error(errorMsg);
 			}
 		} catch (error) {
 			console.error("[useFocusMode] Failed to toggle focus mode:", error);
-			toast.errorAlways(t("recording.focusModeError"));
+			toast.error(t("recording.focusModeError"));
 		} finally {
 			setFocusModeLoading(false);
 		}

@@ -91,6 +91,13 @@ test("the same status region announces recording, pause and finalization", async
 	await expect(announcement).toHaveText("Recording");
 	await controls.getByRole("button", { name: "Stop", exact: true }).click();
 	await expect(announcement).toHaveText("Finishing recording…");
+	await page.getByRole("button", { name: "Enable focus mode" }).click();
+	await expect(page.getByRole("button", { name: "Disable focus mode" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await expect(controls).toHaveCount(0);
+	await expect(announcement).toHaveText("Finishing recording…");
 	await page.evaluate(() => window.dispatchEvent(new Event("test-release-native-stop")));
 });
 

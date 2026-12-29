@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { toast } from "@/components/ui/toast";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { SUPPRESSED_TOAST, toast } from "@/components/ui/toast";
 import { BUNDLED_ANNOUNCEMENT_FEED } from "@/content/announcements";
 import { useI18n } from "@/contexts/I18nContext";
 import { runAnnouncementAction } from "@/lib/announcementActions";
@@ -12,16 +12,22 @@ import {
 import type { AnnouncementAudience } from "@/lib/announcements";
 import { parseAnnouncementFeed, selectAnnouncements } from "@/lib/announcements";
 import { isFocusModeEnabled } from "@/lib/focusMode";
-import { waitForFocusModeStatus } from "@/lib/focusModeSync";
+import { subscribeToFocusMode, waitForFocusModeStatus } from "@/lib/focusModeSync";
 
 const DEFAULT_NOTIFICATION_DURATION_SECONDS = 10;
 const MAX_NOTIFICATIONS_PER_LOAD = 5;
 
 export function LiveAnnouncementNotifications({ audience }: { audience: AnnouncementAudience }) {
 	const { t } = useI18n();
+	const focused = useSyncExternalStore(
+		subscribeToFocusMode,
+		isFocusModeEnabled,
+		isFocusModeEnabled,
+	);
 	const shownThisSessionRef = useRef(new Set<string>());
 
 	useEffect(() => {
+		if (focused) return;
 		let cancelled = false;
 
 		const showNotifications = async () => {
@@ -52,15 +58,13 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 					continue;
 				}
 
-				shownThisSessionRef.current.add(announcement.id);
-				recordAnnouncementImpression(announcement.id);
 				const dismiss = () => dismissAnnouncements([announcement.id]);
 				const controls = {
 					action: announcement.controls?.action !== false,
 				};
 				const action = announcement.action;
 
-				toast(
+				const key = toast(
 					<span className="cursor-text select-text font-semibold">
 						{announcement.title}
 					</span>,
@@ -106,6 +110,9 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 								: undefined,
 					},
 				);
+				if (key === SUPPRESSED_TOAST) return;
+				shownThisSessionRef.current.add(announcement.id);
+				recordAnnouncementImpression(announcement.id);
 			}
 		};
 
@@ -113,7 +120,7 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 		return () => {
 			cancelled = true;
 		};
-	}, [audience, t]);
+	}, [audience, focused, t]);
 
 	return null;
 }

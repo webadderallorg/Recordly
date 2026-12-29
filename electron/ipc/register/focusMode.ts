@@ -31,8 +31,11 @@ function readFocusModeStatus(): FocusModeResult {
 
 function broadcastFocusModeChanged(result: FocusModeResult) {
 	for (const wc of webContents.getAllWebContents()) {
-		if (!wc.isDestroyed()) {
-			wc.send("focus-mode-changed", result);
+		try {
+			if (!wc.isDestroyed()) wc.send("focus-mode-changed", result);
+		} catch (error) {
+			// A renderer may close after enumeration. Still notify the remaining windows.
+			console.warn("[focus-mode] Failed to notify renderer:", error);
 		}
 	}
 }
@@ -57,17 +60,6 @@ export function registerFocusModeHandlers() {
 
 		try {
 			writeAppSetting(FOCUS_MODE_SETTING_KEY, enabled);
-
-			const result: FocusModeResult = {
-				success: true,
-				enabled,
-				supported: true,
-			};
-
-			// Broadcast to all renderer windows so multi-window state stays in sync.
-			broadcastFocusModeChanged(result);
-
-			return result;
 		} catch (error) {
 			console.error("[focus-mode] Failed to set focus mode:", error);
 			// Return last-known state so the renderer can revert correctly.
@@ -78,5 +70,9 @@ export function registerFocusModeHandlers() {
 				error: String(error),
 			};
 		}
+
+		const result = { success: true, enabled, supported: true };
+		broadcastFocusModeChanged(result);
+		return result;
 	});
 }

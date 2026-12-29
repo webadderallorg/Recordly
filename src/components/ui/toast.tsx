@@ -24,9 +24,11 @@ function plainText(value: ReactNode): string {
 	return "";
 }
 
+export const SUPPRESSED_TOAST = "focus-mode-suppressed";
+
 // Keep existing callers compatible while HeroUI owns the queue and presentation.
 function notify(title: ReactNode, options: Options = {}, variant: Variant = "default") {
-	if (isFocusModeEnabled()) return "focus-mode-suppressed";
+	if (variant !== "danger" && isFocusModeEnabled()) return SUPPRESSED_TOAST;
 	return presentToast(title, options, variant);
 }
 
@@ -124,9 +126,6 @@ function presentToast(title: ReactNode, options: Options = {}, variant: Variant 
 export const toast = Object.assign(notify, {
 	success: (message: ReactNode, options?: Options) => notify(message, options, "success"),
 	error: (message: ReactNode, options?: Options) => notify(message, options, "danger"),
-	// The focus mode control must still report a failed attempt to turn it off.
-	errorAlways: (message: ReactNode, options?: Options) =>
-		presentToast(message, options, "danger"),
 	info: (message: ReactNode, options?: Options) => notify(message, options, "accent"),
 	warning: (message: ReactNode, options?: Options) => notify(message, options, "warning"),
 	dismiss: (id?: string | number) => {

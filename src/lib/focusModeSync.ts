@@ -8,9 +8,19 @@ export function waitForFocusModeStatus() {
 	return initialStatus;
 }
 
+const listeners = new Set<() => void>();
+
+export function subscribeToFocusMode(listener: () => void) {
+	listeners.add(listener);
+	return () => {
+		listeners.delete(listener);
+	};
+}
+
 export function applyFocusMode(enabled: boolean) {
 	setFocusModeEnabledRef(enabled);
 	setFocusModeInitialized();
+	for (const listener of listeners) listener();
 }
 
 export function watchFocusMode(onChange?: (enabled: boolean, supported: boolean) => void) {

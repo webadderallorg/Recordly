@@ -9,7 +9,6 @@ vi.mock("../../../contexts/I18nContext", () => ({
 vi.mock("@/components/ui/toast", () => ({
 	toast: {
 		error: vi.fn(),
-		errorAlways: vi.fn(),
 	},
 }));
 
@@ -183,6 +182,6 @@ describe("useFocusMode hook", () => {
 		const result = await runHook();
 		await result.toggleFocusMode();
 
-		expect(toast.errorAlways).toHaveBeenCalledWith("Custom error message");
+		expect(toast.error).toHaveBeenCalledWith("Custom error message");
 	});
 });

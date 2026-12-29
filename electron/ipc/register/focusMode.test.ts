@@ -1,3 +1,4 @@
+import { webContents } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // ── In-memory settings store mock ─────────────────────────────────────────────
@@ -28,7 +29,7 @@ vi.mock("electron", () => ({
 		},
 	},
 	webContents: {
-		getAllWebContents: () => [mockWebContents],
+		getAllWebContents: vi.fn(() => [mockWebContents]),
 	},
 }));
 
@@ -136,6 +137,23 @@ describe("focus mode IPC handlers", () => {
 				enabled: true,
 				supported: true,
 			});
+		});
+
+		it("keeps the saved result and notifies later windows if a renderer closes", () => {
+			const closing = {
+				...mockWebContents,
+				send: () => {
+					throw new Error("Renderer closed");
+				},
+			};
+			vi.mocked(webContents.getAllWebContents).mockReturnValueOnce([
+				closing,
+				mockWebContents,
+			] as unknown as Electron.WebContents[]);
+			const result = invoke("set-focus-mode", true);
+			expect(result).toEqual({ success: true, enabled: true, supported: true });
+			expect(settingsStore.focusModeEnabled).toBe(true);
+			expect(sentMessages).toEqual([{ channel: "focus-mode-changed", payload: result }]);
 		});
 
 		it("does not broadcast on rejected non-boolean input", () => {

@@ -123,59 +123,99 @@ test("a recording finalized from standalone Home reloads directly into the edito
 	await expect(home).not.toBeVisible();
 });
 
-test("Home preserves a one-time notification while focus mode is enabled", async ({ page }) => {
-	await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
-	await installDesktopBridgeOverrides(page, () => {
-		const api = window.electronAPI;
-		api.getEditorStartupView = () => "home";
-		api.getCurrentVideoPath = async () => ({ success: false });
-		api.loadCurrentProjectFile = async () => ({ success: false });
-		api.getFocusModeStatus = async () => ({
-			success: true,
-			enabled: !sessionStorage.getItem("focus-off"),
-			supported: true,
-		});
-		api.getAnnouncements = async () => {
-			document.documentElement.dataset.feedLoaded = "true";
-			return {
-				announcements: [
-					{
-						id: "focus-test",
-						title: "One-time alert",
-						body: "Test message",
-						presentation: "notification",
-						maxImpressions: 1,
-						priority: 100,
-					},
-				],
-			};
-		};
-		const get = api.getAppSetting;
-		const set = api.setAppSetting;
-		api.getAppSetting = (key) =>
-			key === "announcementImpressionCounts"
-				? JSON.parse(sessionStorage.getItem(key) ?? "{}")
-				: get(key);
-		api.setAppSetting = (key, value) => {
-			if (key === "announcementImpressionCounts")
-				sessionStorage.setItem(key, JSON.stringify(value));
-			return set(key, value);
-		};
-		localStorage.setItem("recordly.open-dashboard", String(Date.now()));
-	});
-	await page.goto("/?windowType=editor&startupView=home");
-	await expect(page.locator("html")).toHaveAttribute("data-feed-loaded", "true");
-	await expect(page.getByText("One-time alert")).toHaveCount(0);
-	const count = () =>
-		page.evaluate(
-			() =>
-				JSON.parse(sessionStorage.getItem("announcementImpressionCounts") ?? "{}")[
-					"focus-test"
-				] ?? 0,
+for (const initiallyFocused of [true, false]) {
+	test(`Home resumes deferred notifications after focus mode is disabled (${initiallyFocused ? "enabled on launch" : "enabled during loading"})`, async ({
+		page,
+	}) => {
+		await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
+		await installDesktopBridgeOverrides(
+			page,
+			(initiallyFocused) => {
+				const api = window.electronAPI;
+				api.getEditorStartupView = () => "home";
+				api.getCurrentVideoPath = async () => ({ success: false });
+				api.loadCurrentProjectFile = async () => ({ success: false });
+				api.getFocusModeStatus = async () => ({
+					success: true,
+					enabled: initiallyFocused,
+					supported: true,
+				});
+				api.onFocusModeChanged = (listener) => {
+					const change = (event: Event) =>
+						listener({
+							success: true,
+							supported: true,
+							enabled: (event as CustomEvent<boolean>).detail,
+						});
+					window.addEventListener("test-focus", change);
+					document.documentElement.dataset.focusListening = "true";
+					return () => window.removeEventListener("test-focus", change);
+				};
+				let pending = !initiallyFocused;
+				api.getAnnouncements = async () => {
+					document.documentElement.dataset.feedLoaded = "true";
+					if (pending) {
+						await new Promise<void>((resolve) =>
+							window.addEventListener(
+								"test-feed-release",
+								() => {
+									pending = false;
+									resolve();
+								},
+								{ once: true },
+							),
+						);
+					}
+					return {
+						announcements: [
+							{
+								id: "focus-test",
+								title: "One-time alert",
+								body: "Test message",
+								presentation: "notification",
+								maxImpressions: 1,
+								priority: 100,
+							},
+						],
+					};
+				};
+				const get = api.getAppSetting;
+				const set = api.setAppSetting;
+				api.getAppSetting = (key) =>
+					key === "announcementImpressionCounts"
+						? JSON.parse(sessionStorage.getItem(key) ?? "{}")
+						: get(key);
+				api.setAppSetting = (key, value) => {
+					if (key === "announcementImpressionCounts")
+						sessionStorage.setItem(key, JSON.stringify(value));
+					return set(key, value);
+				};
+				localStorage.setItem("recordly.open-dashboard", String(Date.now()));
+			},
+			initiallyFocused,
 		);
-	expect(await count()).toBe(0);
-	await page.evaluate(() => sessionStorage.setItem("focus-off", "true"));
-	await page.reload();
-	await expect(page.getByText("One-time alert")).toBeVisible();
-	expect(await count()).toBe(1);
-});
+		await page.goto("/?windowType=editor&startupView=home");
+		await expect(page.locator("html")).toHaveAttribute("data-focus-listening", "true");
+		await expect(page.locator("html")).toHaveAttribute("data-feed-loaded", "true");
+		if (!initiallyFocused) {
+			await page.evaluate(() => {
+				window.dispatchEvent(new CustomEvent("test-focus", { detail: true }));
+				window.dispatchEvent(new Event("test-feed-release"));
+			});
+		}
+		await expect(page.getByText("One-time alert")).toHaveCount(0);
+		const count = () =>
+			page.evaluate(
+				() =>
+					JSON.parse(sessionStorage.getItem("announcementImpressionCounts") ?? "{}")[
+						"focus-test"
+					] ?? 0,
+			);
+		expect(await count()).toBe(0);
+		await page.evaluate(() =>
+			window.dispatchEvent(new CustomEvent("test-focus", { detail: false })),
+		);
+		await expect(page.getByText("One-time alert")).toBeVisible();
+		expect(await count()).toBe(1);
+	});
+}
