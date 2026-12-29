@@ -10,6 +10,8 @@ export const audioSettingsKeys = [
 	"selectedAudioNormalize",
 	"onAudioVolumeChange",
 	"onAudioNormalizeChange",
+	"selectedAudioMatchClipSpeed",
+	"onAudioMatchClipSpeedChange",
 ] as const;
 type Props = Pick<ResolvedSettingsPanelProps, (typeof audioSettingsKeys)[number]>;
 export function AudioSettings(props: Props) {
@@ -18,6 +20,8 @@ export function AudioSettings(props: Props) {
 		selectedAudioNormalize,
 		onAudioVolumeChange,
 		onAudioNormalizeChange,
+		selectedAudioMatchClipSpeed,
+		onAudioMatchClipSpeedChange,
 	} = props;
 	const { tSettings, t } = useSettingsTranslations();
 
@@ -33,6 +37,7 @@ export function AudioSettings(props: Props) {
 					onClick={() => {
 						onAudioVolumeChange?.(1);
 						onAudioNormalizeChange?.(false);
+						onAudioMatchClipSpeedChange?.(false);
 					}}
 				>
 					{t("common.actions.reset", "Reset")}
@@ -55,6 +60,16 @@ export function AudioSettings(props: Props) {
 					aria-label={tSettings("audio.normalize", "Normalize")}
 					checked={Boolean(selectedAudioNormalize)}
 					onCheckedChange={(v) => onAudioNormalizeChange?.(v)}
+				/>
+			</div>
+			<div className="flex items-center justify-between py-2">
+				<span className="text-xs text-muted-foreground">
+					{tSettings("audio.matchClipSpeed", "Match clip speed")}
+				</span>
+				<Switch
+					aria-label={tSettings("audio.matchClipSpeed", "Match clip speed")}
+					checked={Boolean(selectedAudioMatchClipSpeed)}
+					onCheckedChange={(v) => onAudioMatchClipSpeedChange?.(v)}
 				/>
 			</div>
 		</section>
