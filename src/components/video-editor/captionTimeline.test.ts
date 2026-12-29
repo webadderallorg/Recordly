@@ -56,3 +56,22 @@ describe("caption timeline projection", () => {
 		});
 	});
 });
+
+it("projects and edits caption boundaries around a hold", () => {
+	const clip = {
+		id: "a",
+		startMs: 0,
+		endMs: 6000,
+		speed: 1,
+		freezeFrames: [{ id: "hold", offsetMs: 1000, durationMs: 2000 }],
+	};
+	const [fragment] = projectCaptionCues(
+		[{ id: "cue", startMs: 2500, endMs: 3000, text: "hello" }],
+		[clip],
+	);
+	expect(fragment).toMatchObject({ startMs: 4500, endMs: 5000 });
+	expect(captionSpanToSource(clip, { start: 2000, end: 4700 })).toEqual({
+		startMs: 1000,
+		endMs: 2700,
+	});
+});

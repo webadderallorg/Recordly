@@ -265,3 +265,15 @@ it("keeps a press through contiguous splits and the final endpoint, but not sour
 		]).opacity,
 	).toBe(0);
 });
+
+it("starts press animations after earlier holds in this clip", () => {
+	const a: AnnotationRegion = { ...overlay, motion: { ...motion, trigger: "press" } };
+	const clip = {
+		id: "a",
+		startMs: 0,
+		endMs: 2000,
+		speed: 1,
+		freezeFrames: [{ id: "hold", offsetMs: 100, durationMs: 1000 }],
+	};
+	expect(resolveAnnotationMotion(a, 1500, cursor, 500, undefined, [clip]).opacity).toBe(0.5);
+});

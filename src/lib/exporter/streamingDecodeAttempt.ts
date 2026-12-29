@@ -476,7 +476,20 @@ export async function decodeVideoStreamAttempt(
 					segmentIdx === 0 &&
 					segment.startSec < effectiveVideoDuration &&
 					heldFrameSec >= readWindow.startSec - epsilonSec;
-				if (heldFrameSec < segment.startSec - epsilonSec && !hasEligibleWindowPreroll) {
+				// A freeze and its following moving section can both start after
+				// the final PTS while that same frame is still on screen.
+				const frameDurationSec = heldFrame.duration
+					? heldFrame.duration / 1_000_000
+					: 1 / context.metadata.frameRate;
+				const coveredByLastFrame =
+					segment.startSec < effectiveVideoDuration &&
+					segment.startSec < heldFrameSec + frameDurationSec &&
+					(segment.speed === 0 || segments[segmentIdx - 1]?.speed === 0);
+				if (
+					heldFrameSec < segment.startSec - epsilonSec &&
+					!hasEligibleWindowPreroll &&
+					!coveredByLastFrame
+				) {
 					break;
 				}
 
@@ -486,12 +499,6 @@ export async function decodeVideoStreamAttempt(
 
 				segmentIdx++;
 				segmentFrameIndex = 0;
-				if (
-					segmentIdx < segments.length &&
-					heldFrameSec < segments[segmentIdx].startSec - epsilonSec
-				) {
-					break;
-				}
 			}
 			heldFrame.close();
 			heldFrame = null;

@@ -10,6 +10,8 @@ interface MaskKey {
 	height: number;
 }
 export interface MaskClock {
+	/** Intervals in timeline milliseconds relative to this mask where its source stands still. */
+	holds?: { startMs: number; endMs: number }[];
 	offsetMs: number;
 	rate: number;
 }
@@ -30,19 +32,43 @@ export interface MaskGroup extends MaskClock {
 }
 
 function validClock(clock: MaskClock) {
+	if (
+		clock.holds !== undefined &&
+		(!Array.isArray(clock.holds) ||
+			!clock.holds.every(
+				(span, i, holds) =>
+					Number.isFinite(span?.startMs) &&
+					Number.isFinite(span?.endMs) &&
+					span.endMs > span.startMs &&
+					(i === 0 || span.startMs >= holds[i - 1].endMs),
+			))
+	)
+		return false;
 	return Number.isFinite(clock.offsetMs) && Number.isFinite(clock.rate) && clock.rate > 0;
 }
 
 export function advanceMaskClock<T extends MaskClock>(clock: T, elapsedMs: number, rate = 1): T {
 	return {
 		...clock,
-		offsetMs: clock.offsetMs + elapsedMs * clock.rate,
+		offsetMs: maskElapsed(clock, 0, elapsedMs),
+		...(clock.holds && {
+			holds: clock.holds.map((h) => ({
+				startMs: (h.startMs - elapsedMs) / rate,
+				endMs: (h.endMs - elapsedMs) / rate,
+			})),
+		}),
 		rate: clock.rate * rate,
 	};
 }
 
 export function maskElapsed(clock: MaskClock, startMs: number, timeMs: number) {
-	return clock.offsetMs + (timeMs - startMs) * clock.rate;
+	const elapsed = timeMs - startMs;
+	let moving = elapsed;
+	for (const { startMs: start, endMs: end } of clock.holds ?? []) {
+		// A leading trim can put the origin inside a hold.
+		moving -= Math.min(end, Math.max(start, elapsed)) - Math.min(end, Math.max(start, 0));
+	}
+	return clock.offsetMs + moving * clock.rate;
 }
 
 export function readMaskGroup(group: MaskGroup): MaskGroup {
@@ -82,7 +108,13 @@ export function readMaskGroup(group: MaskGroup): MaskGroup {
 		)
 			throw new Error("Invalid mask scan crop");
 	}
-	return { offsetMs: group.offsetMs, rate: group.rate, areas, ...(scanCrop && { scanCrop }) };
+	return {
+		offsetMs: group.offsetMs,
+		rate: group.rate,
+		...(group.holds && { holds: group.holds }),
+		areas,
+		...(scanCrop && { scanCrop }),
+	};
 }
 
 export function readMaskTrack(track: MaskTrack): MaskTrack | undefined {
@@ -114,7 +146,12 @@ export function readMaskTrack(track: MaskTrack): MaskTrack | undefined {
 		keys.push({ atMs, dx, dy, width, height });
 		last = atMs;
 	}
-	return { offsetMs: track.offsetMs, rate: track.rate, keys };
+	return {
+		offsetMs: track.offsetMs,
+		rate: track.rate,
+		...(track.holds && { holds: track.holds }),
+		keys,
+	};
 }
 
 export function trackedMask(

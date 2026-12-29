@@ -1,4 +1,4 @@
-import { packClipSequence, rippleRegions } from "./clipSequence";
+import { mapWithinClip, packClipSequence, rippleRegions } from "./clipSequence";
 import {
 	type ClipFreezeFrame,
 	type ClipRegion,
@@ -10,7 +10,6 @@ import {
 	getSortedClipFreezeFrames,
 	MAX_FREEZE_FRAME_DURATION_MS,
 	MIN_FREEZE_FRAME_DURATION_MS,
-	mapSourceTimeToTimelineTime,
 	mapTimelineTimeToSourceTime,
 	sortClipRegions,
 	type ZoomRegion,
@@ -94,9 +93,7 @@ function remapTimelineTimeForClipChange(
 		return timeMs + (nextClip.endMs - previousClip.endMs);
 	}
 
-	return mapSourceTimeToTimelineTime(mapTimelineTimeToSourceTime(timeMs, [previousClip]), [
-		nextClip,
-	]);
+	return mapWithinClip(timeMs, previousClip, nextClip);
 }
 
 /**

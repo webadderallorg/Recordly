@@ -5,6 +5,7 @@ import { filmstripKeyframeTolerance, filmstripSampleTimes } from "../../core/fil
 import { extractFilmstrip } from "./frameCache";
 
 export function ClipFilmstrip({
+	freezeSpans,
 	path,
 	span,
 	sourceSpan,
@@ -12,6 +13,7 @@ export function ClipFilmstrip({
 	path: string;
 	span: Span;
 	sourceSpan: Span;
+	freezeSpans?: Span[];
 }) {
 	const { range } = useTimelineContext();
 	const ref = useRef<HTMLDivElement>(null);
@@ -59,12 +61,14 @@ export function ClipFilmstrip({
 		>
 			{windowRange && (
 				<FilmstripTiles
+					freezeSpans={freezeSpans}
 					key={JSON.stringify([
 						path,
 						span.start,
 						span.end,
 						sourceSpan.start,
 						sourceSpan.end,
+						freezeSpans,
 						windowRange,
 					])}
 					path={path}
@@ -80,6 +84,7 @@ export function ClipFilmstrip({
 // A new sampling window owns its request and its slots. Keep completed tiles
 // fixed in place as others arrive; never stretch the first image over the clip.
 function FilmstripTiles({
+	freezeSpans,
 	path,
 	span,
 	sourceSpan,
@@ -88,6 +93,7 @@ function FilmstripTiles({
 	path: string;
 	span: Span;
 	sourceSpan: Span;
+	freezeSpans?: Span[];
 	windowRange: Span & { count: number };
 }) {
 	const [frames, setFrames] = useState<string[]>([]);
@@ -99,10 +105,11 @@ function FilmstripTiles({
 			{ start: sourceSpan.start, end: sourceSpan.end },
 			windowRange,
 			windowRange.count,
+			freezeSpans,
 		);
 		const slots = new Array<string>(times.length);
 		void extractFilmstrip(path, times, controller.signal, {
-			toleranceMs: filmstripKeyframeTolerance(times),
+			toleranceMs: freezeSpans?.length ? 0 : filmstripKeyframeTolerance(times),
 			onFrame(index, frame) {
 				if (controller.signal.aborted) return;
 				slots[index] = frame;
@@ -116,7 +123,7 @@ function FilmstripTiles({
 				if (!controller.signal.aborted) setLoading(false);
 			});
 		return () => controller.abort();
-	}, [path, span.start, span.end, sourceSpan.start, sourceSpan.end, windowRange]);
+	}, [path, span.start, span.end, sourceSpan.start, sourceSpan.end, windowRange, freezeSpans]);
 
 	return (
 		<>

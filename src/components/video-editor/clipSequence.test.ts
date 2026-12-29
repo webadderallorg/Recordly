@@ -205,3 +205,26 @@ it("merges contiguous tracked spans only when mask sample time and rate agree", 
 		{ startMs: 2800, endMs: 4400, maskTrack: { offsetMs: 5700, rate: 4 } },
 	]);
 });
+
+it("keeps effects and audio anchors inside a retained hold", () => {
+	const clip = {
+		id: "a",
+		startMs: 0,
+		endMs: 6000,
+		speed: 1,
+		freezeFrames: [{ id: "hold", offsetMs: 1000, durationMs: 2000 }],
+	};
+	const effect = { startMs: 1500, endMs: 2000 };
+	expect(rippleRegions([effect], [clip], [clip])).toEqual([effect]);
+	const moved = { ...clip, startMs: 500, endMs: 6500 };
+	expect(rippleRegionAnchors([effect], [clip], [moved])).toEqual([
+		{ startMs: 2000, endMs: 2500 },
+	]);
+	const longer = {
+		...clip,
+		endMs: 7000,
+		freezeFrames: [{ ...clip.freezeFrames[0], durationMs: 3000 }],
+	};
+	expect(mapClipSequenceTime(3000, [clip], [longer])).toBe(4000);
+	expect(mapClipSequenceTime(1750, [clip], [longer])).toBe(1750);
+});

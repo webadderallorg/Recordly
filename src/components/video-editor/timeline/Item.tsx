@@ -511,6 +511,7 @@ export default function Item({
 				>
 					{isClip && videoPath && (
 						<ClipFilmstrip
+							freezeSpans={freezeSpans}
 							path={videoPath}
 							span={span}
 							sourceSpan={sourceSpan ?? span}
@@ -582,6 +583,7 @@ export default function Item({
 					)}
 					{audioPeaks && (
 						<AudioWaveform
+							freezeSpans={freezeSpans}
 							peaks={audioPeaks}
 							segmentStartMs={waveformSegmentSpan?.start ?? span.start}
 							segmentEndMs={waveformSegmentSpan?.end ?? span.end}

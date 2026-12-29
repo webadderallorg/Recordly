@@ -1,9 +1,11 @@
-import { useTimelineContext } from "dnd-timeline";
+import { type Span, useTimelineContext } from "dnd-timeline";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTheme } from "@/contexts/ThemeContext";
+import { timelineSourceSampler } from "../../core/filmstrip";
 import type { AudioPeaksData } from "../../core/timelineTypes";
 
 interface AudioWaveformProps {
+	freezeSpans?: Span[];
 	peaks: AudioPeaksData;
 	segmentStartMs: number;
 	segmentEndMs: number;
@@ -21,6 +23,7 @@ interface AudioWaveformProps {
  * scrolls and zooms together with the clip items above it.
  */
 function AudioWaveformComponent({
+	freezeSpans,
 	peaks,
 	segmentStartMs,
 	segmentEndMs,
@@ -89,18 +92,23 @@ function AudioWaveformComponent({
 			const visibleEnd = Math.min(timelineEndMs, range.end);
 			const sourceDurationMs = segmentEndMs - segmentStartMs;
 			if (visibleEnd <= visibleStart || sourceDurationMs <= 0) return;
-			const sourcePerTimelineMs = sourceDurationMs / (timelineEndMs - timelineStartMs);
-			const visibleSourceStart =
-				segmentStartMs + (visibleStart - timelineStartMs) * sourcePerTimelineMs;
-			const sourceMsPerPixel = ((visibleEnd - visibleStart) * sourcePerTimelineMs) / width;
+			const sample = timelineSourceSampler(
+				{ start: timelineStartMs, end: timelineEndMs },
+				{ start: segmentStartMs, end: segmentEndMs },
+				freezeSpans,
+			);
+			const timelineMsPerPixel = (visibleEnd - visibleStart) / width;
 			const peaksPerMs = peakData.length / durationMs;
-			const samplePixelRange = sourceMsPerPixel * peaksPerMs > 1;
-
+			let next = sample(visibleStart);
 			const midY = height / 2;
 			ctx.beginPath();
 
 			for (let px = 0; px < width; px++) {
-				const t = visibleSourceStart + px * sourceMsPerPixel;
+				const t = next;
+				next = sample(visibleStart + (px + 1) * timelineMsPerPixel);
+				const sourceMsPerPixel = next - t;
+				if (sourceMsPerPixel <= 0) continue; // Held video has no source audio.
+				const samplePixelRange = sourceMsPerPixel * peaksPerMs > 1;
 				if (t >= durationMs || t + sourceMsPerPixel <= 0) continue;
 
 				let amplitude = 0;
@@ -138,6 +146,7 @@ function AudioWaveformComponent({
 		rafId = requestAnimationFrame(draw);
 		return () => cancelAnimationFrame(rafId);
 	}, [
+		freezeSpans,
 		gain,
 		normalize,
 		peaks,

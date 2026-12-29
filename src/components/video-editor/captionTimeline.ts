@@ -3,15 +3,14 @@ import {
 	type ClipRegion,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
+	mapSourceTimeToTimelineTime,
+	mapTimelineTimeToSourceTime,
 	sortClipRegions,
 } from "./types";
 
 export function captionSpanToSource(clip: ClipRegion, span: { start: number; end: number }) {
 	const sourceTime = (time: number) =>
-		Math.round(
-			getClipSourceStartMs(clip) +
-				(Math.max(clip.startMs, Math.min(clip.endMs, time)) - clip.startMs) * clip.speed,
-		);
+		mapTimelineTimeToSourceTime(Math.max(clip.startMs, Math.min(clip.endMs, time)), [clip]);
 	return { startMs: sourceTime(span.start), endMs: sourceTime(span.end) };
 }
 
@@ -30,8 +29,12 @@ export function projectCaptionCues(cues: CaptionCue[], clips: ClipRegion[]) {
 					sourceCueId: cue.id,
 					sourceCue: cue,
 					clip,
-					startMs: clip.startMs + (start - sourceStart) / clip.speed,
-					endMs: clip.startMs + (end - sourceStart) / clip.speed,
+					startMs: clip.freezeFrames?.length
+						? mapSourceTimeToTimelineTime(start, [clip])
+						: clip.startMs + (start - sourceStart) / clip.speed,
+					endMs: clip.freezeFrames?.length
+						? mapSourceTimeToTimelineTime(end, [clip])
+						: clip.startMs + (end - sourceStart) / clip.speed,
 				},
 			];
 		});

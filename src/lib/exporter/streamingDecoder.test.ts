@@ -409,11 +409,7 @@ describe("StreamingVideoDecoder decode failures", () => {
 		decoder.destroy();
 	});
 
-	it.each([
-		[false, 3, 0, 2400],
-		[true, 3, 0, 2400],
-		[false, 0.1, 5, 2405],
-	])("emits real gap frames (reordered: %s, speed: %s)", async (reordered, speed, firstSource, secondSource) => {
+	async function createFourSecondDecoder() {
 		mockDemuxerRead.mockImplementation(
 			() =>
 				new ReadableStream({
@@ -445,6 +441,38 @@ describe("StreamingVideoDecoder decode failures", () => {
 		vi.stubGlobal("VideoDecoder", TestDecoder);
 		const decoder = new StreamingVideoDecoder();
 		await decoder.loadMetadata("/tmp/clip-timeline.mp4");
+		return decoder;
+	}
+	it("holds the last presented frame when the requested freeze is between the last PTS and EOF", async () => {
+		const decoder = await createFourSecondDecoder();
+		const frames: number[] = [];
+		await decoder.decodeAll(
+			30,
+			undefined,
+			undefined,
+			async (frame) => {
+				frames.push(frame!.timestamp);
+			},
+			[
+				{
+					id: "a",
+					startMs: 0,
+					endMs: 5000,
+					speed: 1,
+					freezeFrames: [{ id: "hold", offsetMs: 3990, durationMs: 1000 }],
+				},
+			],
+		);
+		expect(frames).toHaveLength(150);
+		expect(new Set(frames.slice(119)).size).toBe(1);
+		decoder.destroy();
+	});
+	it.each([
+		[false, 3, 0, 2400],
+		[true, 3, 0, 2400],
+		[false, 0.1, 5, 2405],
+	])("emits real gap frames (reordered: %s, speed: %s)", async (reordered, speed, firstSource, secondSource) => {
+		const decoder = await createFourSecondDecoder();
 		const clips = [
 			{
 				id: "a",

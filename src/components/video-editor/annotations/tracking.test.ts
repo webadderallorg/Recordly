@@ -122,3 +122,41 @@ it("keeps inclusive area endpoints at fractional playback rates", () => {
 	expect(activeMasks(retimed, 20)).toHaveLength(1);
 	expect(activeMasks(retimed, 21)).toHaveLength(0);
 });
+
+it("freezes grouped redactions on the protected frame through save, trim and hold removal", () => {
+	const motion = trackedMask(
+		box,
+		[
+			{ ...box, timeMs: 0 },
+			{ ...box, y: 0.2, timeMs: 2000 },
+		],
+		0,
+		1,
+	);
+	const mask = createAnnotation({
+		id: "scan",
+		type: "blur",
+		startMs: 3000,
+		endMs: 5000,
+		maskGroup: { offsetMs: 0, rate: 1, areas: [{ ...motion, startMs: 0, endMs: 2000 }] },
+	});
+	const clip = { id: "clip", startMs: 0, endMs: 6000, speed: 1 };
+	const held = {
+		...clip,
+		endMs: 8000,
+		freezeFrames: [{ id: "hold", offsetMs: 4000, durationMs: 2000 }],
+	};
+	const updated = rippleRegions([mask], [clip], [held]);
+	const reopened = createAnnotation(JSON.parse(JSON.stringify(updated[0])));
+	expect(activeMask(reopened, 5500)).toBe(true);
+	expect(activeMasks([reopened], 5500)[0].position.y).toBeCloseTo(30);
+	expect(activeMasks([reopened], 6500)[0].position.y).toBeCloseTo(25);
+	const trimmed = applyAnnotationCommand([reopened], {
+		op: "edit",
+		id: mask.id,
+		edit: { op: "span", start: 5200, end: 7000 },
+	});
+	expect(activeMasks(trimmed, 5500)[0].position.y).toBeCloseTo(30);
+	const restored = rippleRegions([reopened], [held], [clip]);
+	expect(activeMasks(restored, 4500)[0].position.y).toBeCloseTo(25);
+});

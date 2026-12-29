@@ -70,3 +70,16 @@ describe("representative filmstrip sampling", () => {
 		expect(filmstripKeyframeTolerance([30000, 90000])).toBe(2000);
 	});
 });
+
+it("samples moving sections at their actual speed and repeats held frames", () => {
+	const span = { start: 1000, end: 13000 };
+	const source = { start: 500, end: 10500 };
+	expect(filmstripSampleTimes(span, source, span, 4, [{ start: 4000, end: 6000 }])).toEqual([
+		2000, 4500, 6000, 9000,
+	]);
+	expect(
+		filmstripSampleTimes(span, source, { start: 5000, end: 7000 }, 3, [
+			{ start: 4000, end: 6000 },
+		]),
+	).toEqual([4500, 4500, 4500]);
+});

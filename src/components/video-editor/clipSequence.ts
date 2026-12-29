@@ -4,9 +4,11 @@ import {
 	type MaskClock,
 	type MaskGroup,
 	type MaskTrack,
+	maskElapsed,
 } from "./annotations/tracking";
 import {
 	type ClipRegion,
+	getClipFreezeTimelineSpans,
 	getClipSourceStartMs,
 	mapSourceTimeToTimelineTime,
 	mapTimelineTimeToSourceTime,
@@ -55,9 +57,20 @@ function safeSpeed(clip: ClipRegion): number {
 	return Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
 }
 
-function mapWithinClip(time: number, before: ClipRegion, after: ClipRegion): number {
+export function mapWithinClip(time: number, before: ClipRegion, after: ClipRegion): number {
 	if (before.freezeFrames?.length || after.freezeFrames?.length) {
 		if (time === before.endMs) return after.endMs;
+		// A source frame alone cannot identify an anchor inside a retained hold.
+		const hold = getClipFreezeTimelineSpans(before).find(
+			(h) => time >= h.startMs && time <= h.endMs,
+		);
+		if (hold) {
+			const next = getClipFreezeTimelineSpans(after).find((h) => h.id === hold.id);
+			if (next)
+				return time === hold.endMs
+					? next.endMs
+					: next.startMs + Math.min(time - hold.startMs, next.durationMs);
+		}
 		return mapSourceTimeToTimelineTime(mapTimelineTimeToSourceTime(time, [before]), [after]);
 	}
 	const source = getClipSourceStartMs(before) + (time - before.startMs) * safeSpeed(before);
@@ -148,6 +161,8 @@ function clockContinues(
 	return (
 		!next ||
 		(previous &&
+			!previous.holds?.length &&
+			!next.holds?.length &&
 			previous.rate === next.rate &&
 			Math.abs(previous.offsetMs + elapsed * previous.rate - next.offsetMs) < 1e-7)
 	);
@@ -163,9 +178,10 @@ export function rippleRegions<
 		const retainedSpans = before.flatMap((clip) => {
 			const next = byId.get(clip.id);
 			if (!next) return [];
-			const retainedStart =
-				clip.startMs +
-				(getClipSourceStartMs(next) - getClipSourceStartMs(clip)) / safeSpeed(clip);
+			const retainedStart = clip.freezeFrames?.length
+				? mapSourceTimeToTimelineTime(getClipSourceStartMs(next), [clip])
+				: clip.startMs +
+					(getClipSourceStartMs(next) - getClipSourceStartMs(clip)) / safeSpeed(clip);
 			const start = Math.max(region.startMs, clip.startMs, retainedStart);
 			const end = Math.min(region.endMs, clip.endMs);
 			if (end <= start) return [];
@@ -175,18 +191,34 @@ export function rippleRegions<
 			const oldSpeed = safeSpeed(clip);
 			const newSpeed = safeSpeed(next);
 			const elapsedForMasks =
-				clip.startMs -
-				region.startMs +
-				(getClipSourceStartMs(next) -
-					getClipSourceStartMs(clip) +
-					(startMs - next.startMs) * newSpeed) /
-					oldSpeed;
+				clip.freezeFrames?.length || next.freezeFrames?.length
+					? start -
+						region.startMs +
+						(mapTimelineTimeToSourceTime(startMs, [next]) -
+							mapTimelineTimeToSourceTime(start, [clip])) /
+							oldSpeed
+					: clip.startMs -
+						region.startMs +
+						(getClipSourceStartMs(next) -
+							getClipSourceStartMs(clip) +
+							(startMs - next.startMs) * newSpeed) /
+							oldSpeed;
 			const clocks = retainedClocks(
 				region,
 				start - region.startMs,
 				newSpeed / oldSpeed,
 				elapsedForMasks,
 			);
+			if (clocks.maskTrack || clocks.maskGroup) {
+				const holds = getClipFreezeTimelineSpans(next)
+					.filter((h) => h.startMs < endMs && h.endMs > startMs)
+					.map((h) => ({ startMs: h.startMs - startMs, endMs: h.endMs - startMs }));
+				for (const clock of [clocks.maskTrack, clocks.maskGroup]) {
+					if (!clock) continue;
+					if (holds.length) clock.holds = holds;
+					else delete clock.holds;
+				}
+			}
 			return endMs > startMs ? [{ startMs, endMs, ...clocks }] : [];
 		});
 		if (retainedSpans.length === 0) return [];
@@ -222,8 +254,8 @@ export function rippleRegions<
 		return merged
 			.filter(({ maskGroup, startMs, endMs }) => {
 				if (!maskGroup) return true;
-				const { offsetMs, rate, areas } = maskGroup;
-				const end = offsetMs + (endMs - startMs) * rate;
+				const { offsetMs, areas } = maskGroup;
+				const end = maskElapsed(maskGroup, startMs, endMs);
 				return areas.some((area) => area.endMs >= offsetMs && area.startMs <= end);
 			})
 			.map((span, index) => {
