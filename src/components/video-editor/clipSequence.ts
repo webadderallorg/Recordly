@@ -123,19 +123,19 @@ export function retainedClocks(
 	region: EffectClocks,
 	elapsed: number,
 	rate = 1,
-	elapsedForMasks = elapsed,
+	sourceElapsed = elapsed,
 ) {
 	const { motion, maskTrack, maskGroup, drawingOffsetMs, drawingPlaybackRate = 1 } = region;
 	return {
 		...(drawingOffsetMs !== undefined || ("type" in region && region.type === "drawing")
 			? {
-					drawingOffsetMs: (drawingOffsetMs ?? 0) + elapsed * drawingPlaybackRate,
+					drawingOffsetMs: (drawingOffsetMs ?? 0) + sourceElapsed * drawingPlaybackRate,
 					drawingPlaybackRate: drawingPlaybackRate * rate,
 				}
 			: {}),
 		...(motion && { motion: retainedMotion(motion, elapsed, rate) }),
-		...(maskTrack && { maskTrack: advanceMaskClock(maskTrack, elapsedForMasks, rate) }),
-		...(maskGroup && { maskGroup: advanceMaskClock(maskGroup, elapsedForMasks, rate) }),
+		...(maskTrack && { maskTrack: advanceMaskClock(maskTrack, sourceElapsed, rate) }),
+		...(maskGroup && { maskGroup: advanceMaskClock(maskGroup, sourceElapsed, rate) }),
 	};
 }
 
@@ -170,10 +170,10 @@ export function rippleRegions<
 			if (end <= start) return [];
 			const startMs = mapWithinClip(start, clip, next);
 			const endMs = mapWithinClip(end, clip, next);
-			// Anchor masks to the source frame at the rounded timeline in-point.
+			// Anchor drawings and masks to the source frame at the rounded timeline in-point.
 			const oldSpeed = safeSpeed(clip);
 			const newSpeed = safeSpeed(next);
-			const elapsedForMasks =
+			const sourceElapsed =
 				clip.startMs -
 				region.startMs +
 				(getClipSourceStartMs(next) -
@@ -184,7 +184,7 @@ export function rippleRegions<
 				region,
 				start - region.startMs,
 				newSpeed / oldSpeed,
-				elapsedForMasks,
+				sourceElapsed,
 			);
 			return endMs > startMs ? [{ startMs, endMs, ...clocks }] : [];
 		});

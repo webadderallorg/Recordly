@@ -32,11 +32,13 @@ function drawingRegion(): AnnotationRegion {
 
 function createContext() {
 	const calls: string[] = [];
+	const lineEnds: Array<[number, number]> = [];
 	const record = (name: string) => () => {
 		calls.push(name);
 	};
 	const ctx = new Proxy(
 		{
+			lineTo: (x: number, y: number) => lineEnds.push([x, y]),
 			measureText: () => ({ width: 20 }),
 			translate: (x: number, y: number) => calls.push(`translate:${x},${y}`),
 		},
@@ -46,7 +48,7 @@ function createContext() {
 			set: () => true,
 		},
 	);
-	return { ctx: ctx as unknown as CanvasRenderingContext2D, calls };
+	return { ctx: ctx as unknown as CanvasRenderingContext2D, calls, lineEnds };
 }
 
 describe("renderAnnotations drawing annotations", () => {
@@ -70,8 +72,10 @@ describe("renderAnnotations drawing annotations", () => {
 
 it("renders the correct stroke time after a clip speed change", async () => {
 	const region = { ...drawingRegion(), drawingPlaybackRate: 2, drawingOffsetMs: 100 };
-	const { ctx, calls } = createContext();
+	const { ctx, calls, lineEnds } = createContext();
 	await renderAnnotations(ctx, [region], 1920, 1080, 2300);
+	// 300 ms at 2x plus the 100 ms offset reveals 40% of the 500–1000 ms stroke.
+	expect(lineEnds).toEqual([[768, 432]]);
 	expect(calls).toContain("stroke");
 });
 it("respects z-order when strokes and text overlap", async () => {
