@@ -71,7 +71,7 @@
 		"share": "Share",
 		"signInToShare": "Sign in to share",
 		"sharingUnavailable": "Cloud sharing is not available in this build yet.",
-		"recordingLimit": "You have 5 cloud recordings. Deleting one from Shared frees a slot. Daily upload limits still apply.",
+		"recordingLimit": "Delete recordings from Shared until you’re below your cloud recording limit. Daily upload limits still apply.",
 		"checkStorageFailed": "Could not check cloud storage. Try again.",
 		"storageFull": "Your cloud storage allowance is full. Delete a recording from Shared before sharing another.",
 		"videoPreview": "Published video preview",

@@ -71,7 +71,7 @@
 		"share": "Teilen",
 		"signInToShare": "Zum Teilen anmelden",
 		"sharingUnavailable": "Cloud-Freigaben sind in dieser Version noch nicht verfügbar.",
-		"recordingLimit": "Du hast 5 Cloud-Aufnahmen. Lösche eine unter „Geteilt“, um Platz zu schaffen. Das tägliche Upload-Limit bleibt bestehen.",
+		"recordingLimit": "Lösche unter „Geteilt“ so viele Aufnahmen, bis du wieder unter dem Limit für Cloud-Aufnahmen liegst. Das tägliche Upload-Limit gilt weiterhin.",
 		"checkStorageFailed": "Der Cloud-Speicher konnte nicht geprüft werden. Versuche es erneut.",
 		"storageFull": "Dein Cloud-Speicher ist voll. Lösche eine Aufnahme unter Geteilt, bevor du eine weitere teilst.",
 		"videoPreview": "Vorschau des veröffentlichten Videos",
