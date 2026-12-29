@@ -72,6 +72,7 @@
 		"signInToShare": "Paylaşmak için giriş yapın",
 		"sharingUnavailable": "Bulut paylaşımı bu derlemede henüz kullanılamıyor.",
 		"recordingLimit": "Buluttaki kayıt sayısı {{limit}} değerinin altına düşene kadar Paylaşılanlar’dan kayıt silin. Günlük yükleme sınırı geçerliliğini korur.",
+		"selfHostedRecordingLimit": "Buluttaki kayıt sayısı {{limit}} değerinin altına düşene kadar Paylaşılanlar’dan kayıt silin.",
 		"noCloudRecordings": "Mevcut planınız bulut kayıtlarına izin vermiyor.",
 		"checkStorageFailed": "Bulut depolama alanı kontrol edilemedi. Tekrar deneyin.",
 		"storageFull": "Bulut depolama kotanız doldu. Yenisini paylaşmadan önce Paylaşılanlar bölümünden bir kayıt silin.",

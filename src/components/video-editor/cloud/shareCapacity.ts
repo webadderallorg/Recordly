@@ -4,7 +4,11 @@ import { invalidateCloudBillingReads, readCloudBilling } from "./cloudBillingRea
 import { isSelfHostedShareEndpoint } from "./endpoint";
 
 const LEGACY_RECORDING_LIMIT = 5;
-export function capacityMessage(t: typeof translate, limit?: number) {
+export function capacityMessage(
+	t: typeof translate,
+	limit: number | undefined,
+	selfHosted: boolean,
+) {
 	if (limit === undefined)
 		return t(
 			"editor.cloud.storageFull",
@@ -12,6 +16,12 @@ export function capacityMessage(t: typeof translate, limit?: number) {
 		);
 	if (limit === 0)
 		return t("editor.cloud.noCloudRecordings", "Your current plan allows no cloud recordings.");
+	if (selfHosted)
+		return t(
+			"editor.cloud.selfHostedRecordingLimit",
+			"Delete recordings from Shared until you have fewer than {{limit}} cloud recordings.",
+			{ limit },
+		);
 	return t(
 		"editor.cloud.recordingLimit",
 		"Delete recordings from Shared until you have fewer than {{limit}} cloud recordings. Daily upload limits still apply.",

@@ -72,6 +72,7 @@
 		"signInToShare": "Aanmelden om te delen",
 		"sharingUnavailable": "Delen via de cloud is nog niet beschikbaar in deze versie.",
 		"recordingLimit": "Verwijder opnamen uit Gedeeld totdat je minder dan {{limit}} cloudopnamen hebt. De dagelijkse uploadlimiet blijft gelden.",
+		"selfHostedRecordingLimit": "Verwijder opnamen uit Gedeeld totdat je minder dan {{limit}} cloudopnamen hebt.",
 		"noCloudRecordings": "Je huidige abonnement staat geen cloudopnamen toe.",
 		"checkStorageFailed": "Kan de cloudopslag niet controleren. Probeer het opnieuw.",
 		"storageFull": "Je cloudopslag is vol. Verwijder een opname uit Gedeeld voordat je er nog een deelt.",

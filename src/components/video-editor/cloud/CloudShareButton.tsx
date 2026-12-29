@@ -15,7 +15,10 @@ import { Check, Copy } from "@/components/ui/icons";
 import { Label } from "@/components/ui/label";
 import { useI18n, useI18n as useUiLocale } from "@/contexts/I18nContext";
 import type { Props } from "./cloudShareProps";
-import { CLOUD_SHARE_ENDPOINT as DEFAULT_CLOUD_ENDPOINT } from "./endpoint";
+import {
+	CLOUD_SHARE_ENDPOINT as DEFAULT_CLOUD_ENDPOINT,
+	isSelfHostedShareEndpoint,
+} from "./endpoint";
 import { PublishedVideoPreview } from "./PublishedVideoPreview";
 import { SharedRecordings } from "./SharedRecordings";
 import { capacityMessage, notifyShareCapacityChanged } from "./shareCapacity";
@@ -66,9 +69,25 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 		openShareUrl,
 	} = useCloudShareController(props);
 
-	const capacityLimitMessage = capacityMessage(t, reachedRecordingLimit);
 	const currentCapacityError =
 		capacityIdentity === currentCapacityIdentity ? capacityError : undefined;
+	const shareFeedback = error ? (
+		<p role="alert" className="text-sm text-destructive">
+			<LocalizedError
+				error={error}
+				summary={signInRequired ? t("editor.cloud.signInRequired") : undefined}
+			/>
+			<ErrorReportButton error={error} context="cloud-share" />
+		</p>
+	) : verifiedCapacity === false ? (
+		<p role="alert" className="text-sm text-destructive">
+			{capacityMessage(
+				t,
+				reachedRecordingLimit,
+				isSelfHostedShareEndpoint(DEFAULT_CLOUD_ENDPOINT),
+			)}
+		</p>
+	) : null;
 	const form = uploading ? (
 		<section aria-label={t("editor.cloud.createLink")} className="space-y-3">
 			<span role="status" className="sr-only">
@@ -151,17 +170,7 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 					<p className="text-xs text-muted-foreground">
 						{uiText("ui.thisProjectHasChangedSinceThisLinkWas")}
 					</p>
-					{error && (
-						<p role="alert" className="text-sm text-destructive">
-							<LocalizedError
-								error={error}
-								summary={
-									signInRequired ? t("editor.cloud.signInRequired") : undefined
-								}
-							/>{" "}
-							<ErrorReportButton error={error} context="cloud-share" />
-						</p>
-					)}
+					{shareFeedback}
 				</>
 			)}
 		</div>
@@ -223,25 +232,7 @@ export function CloudShareButton(props: Props & { inlineContainer?: HTMLElement 
 					)}
 				</p>
 			)}
-			{error || verifiedCapacity === false ? (
-				<p role={error ? "alert" : undefined} className="text-sm text-destructive">
-					{error ? (
-						<LocalizedError
-							error={error}
-							summary={
-								signInRequired
-									? t("editor.cloud.signInRequired")
-									: error === capacityLimitMessage
-										? capacityLimitMessage
-										: undefined
-							}
-						/>
-					) : (
-						capacityLimitMessage
-					)}
-					{error && <ErrorReportButton error={error} context="cloud-share" />}
-				</p>
-			) : null}
+			{shareFeedback}
 			<div className="flex justify-end gap-2">
 				<Button
 					type="button"

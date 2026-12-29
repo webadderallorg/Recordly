@@ -72,6 +72,7 @@
 		"signInToShare": "Connectez-vous pour partager",
 		"sharingUnavailable": "Le partage cloud n’est pas encore disponible dans cette version.",
 		"recordingLimit": "Supprimez des enregistrements dans Partagés pour avoir moins de {{limit}} enregistrements dans le cloud. La limite quotidienne d’envoi reste en vigueur.",
+		"selfHostedRecordingLimit": "Supprimez des enregistrements dans Partagés pour avoir moins de {{limit}} enregistrements dans le cloud.",
 		"noCloudRecordings": "Votre offre actuelle ne permet pas les enregistrements dans le cloud.",
 		"checkStorageFailed": "Impossible de vérifier le stockage cloud. Réessayez.",
 		"storageFull": "Votre espace de stockage cloud est plein. Supprimez un enregistrement dans Partagés avant d’en partager un autre.",
