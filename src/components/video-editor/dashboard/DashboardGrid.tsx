@@ -176,6 +176,7 @@ export function DashboardGrid({
 		<>
 			<main
 				ref={scrollRef}
+				data-library-grid={section !== "settings" && section !== "shared" ? "" : undefined}
 				data-scroll-shadow-mode={section === "settings" ? undefined : scrollFade}
 				className={
 					section === "settings"
@@ -306,6 +307,7 @@ export function DashboardGrid({
 									quietDetails
 									share={getShare ? getShare(entry.path) : null}
 									onDelete={() => void deleteEntries([entry.path])}
+									refreshProjects={onRetryLibraryLoad}
 									{...{
 										accountLabel,
 										entry,

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { installDesktopBridge } from "./bridge";
+import { openHud } from "./hud";
 
 async function observeTransition(page: Page, recording: boolean) {
 	return page.locator("[data-recording-state]").evaluate(
@@ -56,7 +57,7 @@ for (const scenario of [
 				return () => window.removeEventListener("test-recording", listener);
 			};
 		}, scenario);
-		await page.goto("/?windowType=hud-overlay");
+		await openHud(page);
 		const bar = page.locator("[data-recording-state]");
 		await expect(
 			page.getByRole("group", { name: "Recording setup", exact: true }),

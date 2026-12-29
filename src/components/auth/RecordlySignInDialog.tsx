@@ -36,7 +36,7 @@ import {
 	type OnboardingStage,
 } from "./OnboardingLayout";
 import { OnboardingPermissions } from "./OnboardingPermissions";
-import { OnboardingSoundtrack } from "./OnboardingSoundtrack";
+import { useOnboardingSoundtrack } from "./OnboardingSoundtrack";
 import { RecordlySignInFields, SIGN_IN_PROVIDER_CHECK_TIMEOUT_MS } from "./RecordlySignInFields";
 
 const MotionDialog = motion.create(Modal.Dialog);
@@ -113,6 +113,14 @@ export function RecordlySignInDialog({
 }: Props) {
 	const { t } = useI18n();
 	const ot = useScopedT("onboarding");
+	const standalone = Boolean(onWindowClose);
+	const soundtrack = useOnboardingSoundtrack(onboarding, open, standalone);
+	const finishOnboarding = () => {
+		// The HUD can start recording before the inline dialog unmounts. Only a
+		// standalone window can have its fade interrupted by the main process.
+		if (!standalone) soundtrack.stopImmediately();
+		onAuthenticated();
+	};
 	const [tourSignIn, setTourSignIn] = useState<{
 		returnTo: "permissions";
 		authenticationVersion: number;
@@ -593,7 +601,7 @@ export function RecordlySignInDialog({
 			</SignInBody>
 		</motion.div>
 	);
-	return (
+	const dialog = (
 		<Modal
 			isOpen={open}
 			onOpenChange={(value) => {
@@ -656,7 +664,7 @@ export function RecordlySignInDialog({
 												<ArrowLeft size={16} /> {ot("back")}
 											</Button>
 											{import.meta.env.DEV && preview && (
-												<Button variant="ghost" onPress={onAuthenticated}>
+												<Button variant="ghost" onPress={finishOnboarding}>
 													{ot("skipOnboarding", "Skip onboarding")}
 												</Button>
 											)}
@@ -676,7 +684,7 @@ export function RecordlySignInDialog({
 													}
 													setMessage(undefined);
 													if (needsPermissions) navigateTo("permissions");
-													else onAuthenticated();
+													else finishOnboarding();
 												}}
 											>
 												{ot("continueAsGuest")}
@@ -696,7 +704,7 @@ export function RecordlySignInDialog({
 															(!permissions || permissionsReady) &&
 															!finishDisabled
 														)
-															onAuthenticated();
+															finishOnboarding();
 													} else navigateTo("permissions");
 												}}
 											>
@@ -768,10 +776,17 @@ export function RecordlySignInDialog({
 								/>
 							)
 						)}
-						{onboarding && open && <OnboardingSoundtrack />}
+						{soundtrack.control}
 					</MotionDialog>
 				</Modal.Container>
 			</Modal.Backdrop>
 		</Modal>
+	);
+	return (
+		<>
+			{/* Keep the audio mounted while the closed modal fades it out. */}
+			{onboarding && soundtrack.audio}
+			{dialog}
+		</>
 	);
 }

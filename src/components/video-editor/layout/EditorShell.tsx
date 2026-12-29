@@ -159,6 +159,7 @@ export function EditorShell(props: Props) {
 	);
 	const awaitingEditorFrame = Boolean(waitingForProject && videoPath && !error);
 	const editorLoading = (loading && !error) || awaitingEditorFrame;
+	const timelineInitialized = ui.clipInitializedRef.current;
 	useEffect(() => {
 		if (!awaitingEditorFrame || loading) return;
 		// Decoders can stall without raising a media error.
@@ -184,7 +185,13 @@ export function EditorShell(props: Props) {
 			finish(error || "Failed to load video: the project has no preview source.");
 			return;
 		}
-		if (!ui.isPreviewReady || !Number.isFinite(ui.duration) || ui.duration <= 0) return;
+		if (
+			!ui.isPreviewReady ||
+			!Number.isFinite(ui.duration) ||
+			ui.duration <= 0 ||
+			!timelineInitialized
+		)
+			return;
 		// Let the metadata-driven preview dimensions commit before revealing the editor.
 		const frame = requestAnimationFrame(() => finish(null));
 		return () => cancelAnimationFrame(frame);
@@ -193,6 +200,7 @@ export function EditorShell(props: Props) {
 		error,
 		loading,
 		onProjectReady,
+		timelineInitialized,
 		ui.duration,
 		ui.isPreviewReady,
 		videoPath,

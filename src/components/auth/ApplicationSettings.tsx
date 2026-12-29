@@ -141,6 +141,15 @@ export function ApplicationSettings() {
 											),
 							)}
 						</div>
+						{toggle(
+							t(
+								"settings.application.dimOutsideRecording",
+								"Dim the screen outside the recording area",
+							),
+							preferences.dimOutsideRecording ?? true,
+							false,
+							(dimOutsideRecording) => void run({ dimOutsideRecording }),
+						)}
 						{preferences.launchAtLoginSupported &&
 							toggle(
 								t("settings.application.launch", "Launch at login"),

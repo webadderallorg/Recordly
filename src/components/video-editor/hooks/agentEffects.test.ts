@@ -141,10 +141,12 @@ it("creates a layered PNG in one edit and allows the animation to be removed", (
 	expect(result.applied).toBe("draw");
 	expect(ctx.fill).toHaveBeenCalledTimes(2);
 	expect(t.setAnnotationRegions).toHaveBeenCalledOnce();
-	expect(t.setAnnotationRegions.mock.calls[0][0][1]).toMatchObject({
+	const created = t.setAnnotationRegions.mock.calls[0][0][1];
+	expect(created).not.toHaveProperty("imageContent");
+	const reopened = normalizeProjectOverlayRegions({ annotationRegions: [created] });
+	expect(reopened.normalizedAnnotationRegions[0]).toMatchObject({
 		type: "image",
 		content: overlay.content,
-		imageContent: overlay.content,
 		motion,
 	});
 	agentEffects(input, { action: "effects", op: "clear", id: overlay.id });

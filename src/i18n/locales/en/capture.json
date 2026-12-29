@@ -1,6 +1,7 @@
 {
 	"entireScreen": "Entire screen",
 	"area": "Area",
+	"dragArea": "Drag to select an area",
 	"selectArea": "Select area",
 	"chooseAnotherSource": "Choose another source",
 	"microphoneLevel": "Microphone level",

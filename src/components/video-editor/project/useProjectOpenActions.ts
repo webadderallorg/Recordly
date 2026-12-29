@@ -332,6 +332,7 @@ export function useProjectOpenActions({
 			resetSourceScopedEditorState();
 			appearance.setWebcam((previous) => ({
 				...previous,
+				hideAfterMs: undefined,
 				visibleRanges: undefined,
 				enabled: false,
 				sourcePath: null,

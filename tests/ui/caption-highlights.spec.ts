@@ -285,6 +285,11 @@ test("caption styles collapse and keep a selected extra style visible", async ({
 	await collapse.press("Enter");
 	await expect(picker.getByRole("button")).toHaveCount(4);
 	await expect(paper).toHaveAttribute("aria-pressed", "true");
+	const gridBounds = (await picker.boundingBox())!;
+	const selectedBounds = (await paper.boundingBox())!;
+	expect(
+		gridBounds.y + gridBounds.height - selectedBounds.y - selectedBounds.height,
+	).toBeGreaterThanOrEqual(4);
 	await expect(toggle).toBeFocused();
 });
 

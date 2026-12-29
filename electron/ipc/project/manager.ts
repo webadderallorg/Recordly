@@ -47,6 +47,11 @@ import { createProjectFirstFrameThumbnail } from "./firstFrameThumbnail";
 import { withProjectAccess } from "./projectAccess";
 import { projectAudioPaths } from "./projectAudioPaths";
 import { applyRelinkedProjectMedia, resolveProjectMediaSources } from "./projectMedia";
+import {
+	forgetPendingProjectCopy,
+	pendingProjectCopies,
+	persistRecentMetadata,
+} from "./recentMetadata";
 import { hasFreshProjectThumbnail } from "./thumbnailFreshness";
 import {
 	projectPreviewRevision,
@@ -360,7 +365,44 @@ export async function saveProjectThumbnail(projectPath: string, thumbnailDataUrl
 	return publishComposedThumbnail(projectPath, encodeComposedThumbnail(thumbnailDataUrl));
 }
 
-export async function loadRecentProjectPaths() {
+export { forgetPendingProjectCopy };
+
+// Keep the queue free while scans inspect external volumes. A scan may refresh
+// history only if no other writer has changed it since the snapshot.
+let historyVersion = 0;
+let historyQueue = Promise.resolve();
+function withRecentHistory<T>(operation: () => Promise<T>) {
+	const result = historyQueue.then(operation);
+	historyQueue = result.then(
+		() => undefined,
+		() => undefined,
+	);
+	return result;
+}
+
+export function rememberProjectCopy(target: string) {
+	return persistRecentMetadata(() => rememberRecentProject(target));
+}
+
+export function loadRecentProjectPaths() {
+	return withRecentHistory(readLibraryCandidates);
+}
+
+function boundedLibraryRead<T>(read: Promise<T>) {
+	let timer: ReturnType<typeof setTimeout>;
+	const deadline = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new Error("Project library read timed out.")), 5000);
+		timer.unref?.();
+	});
+	return Promise.race([read, deadline]).finally(() => clearTimeout(timer));
+}
+
+async function readLibraryCandidates() {
+	const stored = await boundedLibraryRead(readRecentProjectPaths());
+	return Array.from(new Set([...pendingProjectCopies(), ...stored]));
+}
+
+async function readRecentProjectPaths() {
 	try {
 		const content = await fs.readFile(RECENT_PROJECTS_FILE, "utf-8");
 		const parsed = parseJsonWithByteOrderMark<{ paths?: unknown }>(content);
@@ -370,12 +412,29 @@ export async function loadRecentProjectPaths() {
 						typeof value === "string" && value.trim().length > 0,
 				)
 			: [];
-	} catch {
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ETIMEDOUT") throw error;
 		return [];
 	}
 }
 
-export async function saveRecentProjectPaths(paths: string[]) {
+export function saveRecentProjectPaths(paths: string[]) {
+	return withRecentHistory(() => writeRecentProjectPaths(paths));
+}
+
+export function updateRecentProjectPaths(
+	update: (paths: string[]) => string[] | Promise<string[]>,
+) {
+	return withRecentHistory(async () => {
+		const paths = await readLibraryCandidates();
+		// A rename may resolve aliases on an offline volume. Bound only the lookup:
+		// a late result must never start a write after the queue has moved on.
+		const updated = await boundedLibraryRead(Promise.resolve(update(paths)));
+		await writeRecentProjectPaths(updated);
+	});
+}
+
+async function writeRecentProjectPaths(paths: string[]) {
 	const normalizedPaths = Array.from(new Set(paths.map((value) => normalizePath(value)))).slice(
 		0,
 		MAX_RECENT_PROJECTS,
@@ -385,6 +444,9 @@ export async function saveRecentProjectPaths(paths: string[]) {
 		JSON.stringify({ paths: normalizedPaths }, null, 2),
 		"utf-8",
 	);
+	historyVersion++;
+	// An older scan or a capped history may not include every new copy.
+	for (const saved of normalizedPaths) forgetPendingProjectCopy(saved);
 }
 
 export async function rememberRecentProject(projectPath: string) {
@@ -392,8 +454,7 @@ export async function rememberRecentProject(projectPath: string) {
 		return;
 	}
 
-	const existingPaths = await loadRecentProjectPaths();
-	await saveRecentProjectPaths([projectPath, ...existingPaths]);
+	await updateRecentProjectPaths((paths) => [projectPath, ...paths]);
 }
 
 export type ProjectThumbnailReady = { path: string; thumbnailPath: string; updatedAt: number };
@@ -518,7 +579,9 @@ export async function buildProjectLibraryEntry(
 			),
 			isInProjectsDirectory: path.dirname(normalizedPath) === normalizePath(projectsDir),
 		};
-	} catch {
+	} catch (error) {
+		// Network volumes may report their own timeout before our deadline.
+		if ((error as NodeJS.ErrnoException).code === "ETIMEDOUT") throw error;
 		return null;
 	}
 }
@@ -526,13 +589,13 @@ export async function buildProjectLibraryEntry(
 export async function listProjectLibraryEntries(
 	onThumbnailReady?: (ready: ProjectThumbnailReady) => void,
 ) {
-	const projectsDir = await getProjectsDirPath();
+	const projectsDir = await boundedLibraryRead(getProjectsDirPath());
 	const projectPaths = new Set<string>();
 	let directoryReadable = false;
 	let warning: string | undefined;
 
 	try {
-		const entries = await fs.readdir(projectsDir, { withFileTypes: true });
+		const entries = await boundedLibraryRead(fs.readdir(projectsDir, { withFileTypes: true }));
 		directoryReadable = true;
 		for (const entry of entries) {
 			if (!entry.isFile()) {
@@ -547,7 +610,7 @@ export async function listProjectLibraryEntries(
 	} catch (error) {
 		// A new library can be empty. An inaccessible library should still show its recent files.
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-			if (!(await isAbsentProjectsDir(projectsDir))) {
+			if (!(await boundedLibraryRead(isAbsentProjectsDir(projectsDir)).catch(() => false))) {
 				warning = `The project folder is unavailable. Reconnect the drive or choose another recordings folder in Settings, then retry.\n${String(error)}`;
 			}
 		} else {
@@ -555,11 +618,23 @@ export async function listProjectLibraryEntries(
 		}
 	}
 
-	const recentProjectPaths = await loadRecentProjectPaths();
-	const candidatePaths = Array.from(new Set([...projectPaths, ...recentProjectPaths]));
+	const snapshot = await withRecentHistory(async () => ({
+		version: historyVersion,
+		paths: await readLibraryCandidates().catch((error) => {
+			warning ??= String(error);
+			return pendingProjectCopies();
+		}),
+	}));
+	const candidatePaths = Array.from(new Set([...projectPaths, ...snapshot.paths]));
 	const candidates = await Promise.all(
 		candidatePaths.map((candidatePath) =>
-			buildProjectLibraryEntry(candidatePath, projectsDir, onThumbnailReady),
+			boundedLibraryRead(
+				buildProjectLibraryEntry(candidatePath, projectsDir, onThumbnailReady),
+			).catch((error) => {
+				// An unresponsive volume must not prune history or allow source deletion.
+				warning ??= String(error);
+				return null;
+			}),
 		),
 	);
 	if (
@@ -574,7 +649,12 @@ export async function listProjectLibraryEntries(
 
 	// Keep remembered paths when the project directory or one of its entries is unavailable.
 	if (directoryReadable && !warning)
-		await saveRecentProjectPaths(entries.map((entry) => entry.path));
+		warning = await persistRecentMetadata(() =>
+			withRecentHistory(async () => {
+				if (snapshot.version === historyVersion)
+					await writeRecentProjectPaths(entries.map((entry) => entry.path));
+			}),
+		);
 
 	return {
 		projectsDir,

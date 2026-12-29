@@ -12,7 +12,7 @@ import type { usePlaybackState } from "./usePlaybackState";
 import type { usePlaybackWallpaper } from "./usePlaybackWallpaper";
 import type { usePlaybackWebcamLayout } from "./usePlaybackWebcamLayout";
 import type { usePlaybackWebcamSync } from "./usePlaybackWebcamSync";
-import { isWebcamVisibleAtSourceTime } from "./webcamSync";
+import { isWebcamVisibleAtTime } from "./webcamSync";
 
 const wallpaperMirrorOffsets = [
 	[-1, -1],
@@ -59,6 +59,7 @@ export type PlaybackViewInput = Pick<
 	| "onWebcamSourceError"
 	| "webcamBubbleRef"
 	| "currentTime"
+	| "timelineTime"
 	| "webcamBubbleInnerRef"
 	| "webcamVideoDimensions"
 	| "webcamMediaSynchronized"
@@ -125,6 +126,7 @@ export function PlaybackView(input: PlaybackViewInput) {
 		onWebcamSourceError,
 		webcamBubbleRef,
 		currentTime,
+		timelineTime,
 		webcamBubbleInnerRef,
 		webcamVideoDimensions,
 		webcamMediaSynchronized,
@@ -277,7 +279,11 @@ export function PlaybackView(input: PlaybackViewInput) {
 									display:
 										webcam.enabled &&
 										!isGap &&
-										isWebcamVisibleAtSourceTime(webcam, currentTime)
+										isWebcamVisibleAtTime(
+											webcam,
+											currentTime * 1000,
+											timelineTime * 1000,
+										)
 											? "block"
 											: "none",
 									pointerEvents: "none",

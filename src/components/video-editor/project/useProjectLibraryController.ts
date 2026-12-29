@@ -1,17 +1,20 @@
 /* biome-ignore-all lint/correctness/useExhaustiveDependencies: grouped editor domain objects contain the thumbnail renderer dependencies. */
 import { type RefObject, useCallback } from "react";
 import { FrameRenderer } from "@/lib/exporter/frameRenderer";
-import {
-	captureProjectThumbnailCanvas,
-	getProjectThumbnailRenderSize,
-} from "@/lib/projectThumbnailCanvas";
+import { PROJECT_THUMBNAIL_FRAME } from "@/lib/projectThumbnail";
+import { captureProjectThumbnailCanvas } from "@/lib/projectThumbnailCanvas";
 import { toFileUrl } from "../projectPersistence";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useProjectState } from "../state/useProjectState";
 import type { useTimelineState } from "../state/useTimelineState";
-import { getClipSourceEndMs, getClipSourceStartMs, type SpeedRegion } from "../types";
+import {
+	getClipSourceEndMs,
+	getClipSourceStartMs,
+	type SpeedRegion,
+	sortClipRegions,
+} from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
-import { findPreviewClipAtTimelineTime } from "../videoPlayback/clipPlayback";
+
 import { applyDefaultCursorShape } from "../videoPlayback/cursorShapeOverride";
 
 import { useProjectLibraryReader } from "./useProjectLibraryReader";
@@ -64,7 +67,6 @@ export function useProjectLibraryController({
 		cursorZoomScaling,
 		cursorIdleHide,
 		alwaysUsePointerCursor,
-		padding,
 		resolvedWebcamVideoUrl,
 		shadowIntensity,
 		wallpaper,
@@ -94,8 +96,7 @@ export function useProjectLibraryController({
 
 		const previewWidth = previewHandle?.containerRef.current?.clientWidth || 1920;
 		const previewHeight = previewHandle?.containerRef.current?.clientHeight || 1080;
-		const renderSize = getProjectThumbnailRenderSize(previewWidth / previewHeight);
-		const frameTimestampUs = 0;
+		const renderSize = PROJECT_THUMBNAIL_FRAME;
 
 		if (previewVideo && previewVideo.videoWidth > 0 && previewVideo.videoHeight > 0) {
 			let videoFrame: VideoFrame | null = null;
@@ -103,7 +104,8 @@ export function useProjectLibraryController({
 			const thumbnailVideo = document.createElement("video");
 
 			try {
-				const firstClip = findPreviewClipAtTimelineTime(0, clipRegions);
+				const firstClip = sortClipRegions(clipRegions)[0];
+				const frameTimestampUs = (firstClip?.startMs ?? 0) * 1000;
 				const sourceSeconds = firstClip ? getClipSourceStartMs(firstClip) / 1000 : 0;
 				thumbnailVideo.muted = true;
 				thumbnailVideo.preload = "auto";
@@ -130,9 +132,7 @@ export function useProjectLibraryController({
 					thumbnailVideo.src = previewVideo.currentSrc || previewVideo.src;
 				});
 				const sourceTimestampUs = sourceSeconds * 1_000_000;
-				if (findPreviewClipAtTimelineTime(frameTimestampUs / 1000, clipRegions)) {
-					videoFrame = new VideoFrame(thumbnailVideo, { timestamp: sourceTimestampUs });
-				}
+				videoFrame = new VideoFrame(thumbnailVideo, { timestamp: sourceTimestampUs });
 				frameRenderer = new FrameRenderer({
 					timelineEffects: true,
 					...renderSize,
@@ -153,7 +153,6 @@ export function useProjectLibraryController({
 					zoomOutEasing,
 					connectedZoomEasing,
 					borderRadius,
-					padding,
 					cropRegion,
 					webcam,
 					webcamUrl:
@@ -279,7 +278,6 @@ export function useProjectLibraryController({
 		alwaysUsePointerCursor,
 		cursorTelemetry,
 		clipRegions,
-		padding,
 		resolvedWebcamVideoUrl,
 		shadowIntensity,
 		effectiveShowCursor,

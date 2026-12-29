@@ -10,6 +10,7 @@ import {
 } from "../src/lib/hudCaptureProtection";
 import { USER_DATA_PATH } from "./appPaths";
 import { registerDesktopPresenceWindow } from "./desktopPresence";
+import { getDockIconInWindow } from "./dockIcon";
 import { resolveEditorStartupView } from "./editorStartupView";
 import { isHudInEditorMode } from "./hudEditorMode";
 import {
@@ -96,6 +97,8 @@ let recordingFocusWindows: {
 }[] = [];
 let updateToastWindow: BrowserWindow | null = null;
 let onboardingWindow: BrowserWindow | null = null;
+const fadingOnboardingWindows = new Set<BrowserWindow>();
+let releaseOnboardingExclusivity: (() => void) | undefined;
 let startupOnboarding: { window: BrowserWindow; waiting: boolean } | undefined;
 let onboardingIntroWindow: BrowserWindow | null = null;
 let onboardingIntroReplayWindow: BrowserWindow | null = null;
@@ -240,6 +243,11 @@ function applyHudOverlayCaptureProtectionToWindow(hud: BrowserWindow, enabled: b
 }
 
 export function beginHudCaptureProtection(): void {
+	// Native and browser capture can both start before recording-state-changed.
+	// These dismissed windows only exist to finish fading out their soundtrack.
+	for (const win of fadingOnboardingWindows) {
+		if (!win.isDestroyed()) win.destroy();
+	}
 	hudCaptureStarting = true;
 	reassertHudOverlayCaptureProtection();
 }
@@ -739,6 +747,12 @@ export function createHudOverlayWindow(): BrowserWindow {
 		});
 	}
 
+	/** The page stays blank until this arrives, then animates in from the Dock icon. */
+	const announceShown = async () => {
+		const dockIcon = await getDockIconInWindow(win);
+		if (!win.isDestroyed()) win.webContents.send("hud-overlay-shown", dockIcon);
+	};
+
 	const showHudWindow = () => {
 		if (hasShownHudWindow || win.isDestroyed() || hiddenHud?.window === win) {
 			return;
@@ -780,6 +794,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 			applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
 			if (hiddenHud?.window === win) hiddenHud = null;
 			if (readyRecordingHud === win) recordingHudHandoff.complete(win);
+			void announceShown();
 			if (process.platform === "win32" && recordingFocusWindows.length > 0)
 				raiseHudAboveRecordingFocus();
 		}
@@ -856,6 +871,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 			return;
 		readyRecordingHud = win;
 		console.log(`[PERF:MAIN] HUD Window: renderer-ready in ${Date.now() - perfStart}ms`);
+		if (win.isVisible()) void announceShown();
 		showHudWindow();
 		recordingHudHandoff.complete(win);
 	};
@@ -1455,7 +1471,7 @@ function hideOtherOnboardingWindows(win: BrowserWindow) {
 }
 
 /** Keep existing windows, delayed loads and tray restores behind onboarding. */
-function enforceOnboardingWindowExclusivity(win: BrowserWindow): void {
+function enforceOnboardingWindowExclusivity(win: BrowserWindow): () => void {
 	const listeners = new Map<BrowserWindow, () => void>();
 	const deferredWindows = new Set<BrowserWindow>();
 	const watch = (other: BrowserWindow) => {
@@ -1474,18 +1490,21 @@ function enforceOnboardingWindowExclusivity(win: BrowserWindow): void {
 	const onCreated = (_event: Electron.Event, other: BrowserWindow) => watch(other);
 	app.on("browser-window-created", onCreated);
 	for (const other of BrowserWindow.getAllWindows()) watch(other);
-	win.once("closed", () => {
+	const release = () => {
+		win.removeListener("closed", release);
 		app.removeListener("browser-window-created", onCreated);
 		for (const [other, hide] of listeners) {
 			other.removeListener("show", hide);
 			other.removeListener("restore", hide);
 		}
-		// Permissions completion prepares the HUD before closing onboarding. Show
-		// that destination only after onboarding is gone, preserving existing work.
+		// Permissions completion prepares the HUD before dismissing onboarding.
+		// Restore it along with any existing windows once onboarding is hidden.
 		for (const other of deferredWindows) {
 			if (!other.isDestroyed()) other.show();
 		}
-	});
+	};
+	win.once("closed", release);
+	return release;
 }
 
 export function replayOnboardingIntro(owner: BrowserWindow): boolean {
@@ -1595,9 +1614,12 @@ export function showOnboardingWindow(options?: {
 	if (process.platform !== "darwin") win.setMenu(null);
 	onboardingWindow = win;
 	if (options?.startup) startupOnboarding = { window: win, waiting: true };
-	enforceOnboardingWindowExclusivity(win);
+	releaseOnboardingExclusivity = enforceOnboardingWindowExclusivity(win);
 	win.once("closed", () => {
-		if (onboardingWindow === win) onboardingWindow = null;
+		if (onboardingWindow === win) {
+			onboardingWindow = null;
+			releaseOnboardingExclusivity = undefined;
+		}
 		if (startupOnboarding?.window === win) startupOnboarding = undefined;
 	});
 	hideOtherOnboardingWindows(win);
@@ -1636,7 +1658,38 @@ export function showOnboardingWindow(options?: {
 }
 
 export function closeOnboardingWindow(): void {
-	if (onboardingWindow && !onboardingWindow.isDestroyed()) onboardingWindow.close();
+	const win = getOnboardingWindow();
+	if (!win) return;
+	const contents = win.webContents;
+	if (!contents.isCurrentlyAudible()) {
+		win.close();
+		return;
+	}
+
+	// Keep the hidden renderer alive until the soundtrack reaches silence.
+	// Release the HUD immediately and bound the wait if the renderer fails to reply.
+	const close = () => {
+		if (!win.isDestroyed()) win.close();
+	};
+	const onStopped = (event: Electron.IpcMainEvent) => {
+		if (event.senderFrame === contents.mainFrame) close();
+	};
+	const timeout = setTimeout(close, 3000);
+	const ipc = contents.ipc;
+	ipc.on("onboarding-soundtrack-stopped", onStopped);
+	fadingOnboardingWindows.add(win);
+	win.once("closed", () => {
+		fadingOnboardingWindows.delete(win);
+		clearTimeout(timeout);
+		ipc.removeListener("onboarding-soundtrack-stopped", onStopped);
+	});
+	onboardingWindow = null;
+	if (startupOnboarding?.window === win) startupOnboarding = undefined;
+	const release = releaseOnboardingExclusivity;
+	releaseOnboardingExclusivity = undefined;
+	win.hide();
+	release?.();
+	if (!contents.isDestroyed()) contents.send("onboarding-soundtrack-stop");
 }
 
 export function createSourceSelectorWindow(): BrowserWindow {

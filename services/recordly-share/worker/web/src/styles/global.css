@@ -85,8 +85,8 @@
 }
 .share-workspace {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 320px;
-	gap: 12px;
+	grid-template-columns: minmax(0, 1fr) clamp(320px, 26vw, 392px);
+	gap: 16px;
 	width: 100%;
 	flex: 1;
 	min-height: 0;
@@ -95,7 +95,7 @@
 }
 .recording-column {
 	display: grid;
-	grid-template-rows: minmax(160px, 1fr) clamp(200px, 29vh, 300px);
+	grid-template-rows: minmax(160px, 1fr) auto;
 	gap: 12px;
 	min-width: 0;
 	min-height: 0;
@@ -135,11 +135,20 @@
 }
 .reaction-buttons {
 	display: flex;
+	padding: 4px;
+	background: var(--surface);
+	border-radius: var(--radius-full, 999px);
+	box-shadow: var(--surface-shadow);
+	font-variant-numeric: tabular-nums;
 	gap: 4px;
 	flex-wrap: wrap;
 }
 .reaction-buttons .button {
 	min-width: 40px;
+	font-size: 16px;
+}
+.reaction-buttons .button span + span {
+	font-size: 12px;
 }
 .chapter-list {
 	display: flex;
@@ -157,7 +166,12 @@
 	font-variant-numeric: tabular-nums;
 	color: var(--accent);
 }
+.feedback-footer {
+	border-top: 1px solid var(--separator);
+	margin-top: 12px;
+}
 .feedback-card {
+	border-radius: calc(var(--radius) * 2);
 	height: 100%;
 	padding: 16px;
 	min-width: 0;
@@ -177,9 +191,9 @@
 	width: 100%;
 }
 .feedback-tabs .tabs__tab {
-	flex: 1;
+	flex: auto;
 	min-width: 0;
-	padding-inline: 8px;
+	padding-inline: 4px;
 	gap: 5px;
 	font-size: 12px;
 }
@@ -211,9 +225,7 @@
 	flex-direction: column;
 	flex-shrink: 0;
 	gap: 8px;
-	border-top: 1px solid var(--separator);
 	padding-top: 12px;
-	margin-top: 12px;
 }
 .composer textarea {
 	min-height: 56px;
@@ -228,10 +240,12 @@
 }
 .comment-item {
 	padding: 14px 8px;
-	border-bottom: 1px solid var(--separator);
-	border-radius: var(--radius);
+}
+.comment-item + .comment-item {
+	border-top: 1px solid var(--separator);
 }
 .comment-item[data-active="true"] {
+	border-radius: var(--radius);
 	background: var(--accent-soft);
 }
 .comment-heading {
@@ -240,12 +254,18 @@
 	gap: 8px;
 	font-size: 13px;
 }
+.comment-heading strong {
+	overflow-wrap: anywhere;
+	font-weight: 600;
+}
 .comment-heading .button {
+	font-size: 12px;
+	background: var(--accent-soft);
 	margin-left: auto;
 }
 .comment-item p {
-	margin: 8px 0;
-	font-size: 13px;
+	margin: 6px 0 2px;
+	font-size: 14px;
 	line-height: 1.65;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
@@ -322,15 +342,14 @@
 }
 .loading-meta {
 	width: 35%;
-	height: 14px;
-	margin-top: 12px;
+	height: 80px;
 }
 .loading-video {
 	width: 100%;
-	aspect-ratio: 16 / 9;
+	height: 100%;
 }
 .loading-sidebar {
-	height: 440px;
+	height: 100%;
 }
 .video-shell {
 	position: relative;
@@ -343,6 +362,8 @@
 	gap: 0;
 }
 .video-stage {
+	line-height: normal;
+	display: block;
 	position: relative;
 	width: 100%;
 	flex: 1;
@@ -384,42 +405,60 @@
 	border-radius: 6px;
 	line-height: 1.8;
 }
+/* Keep the transport on one line whenever the player has room. */
 .video-toolbar {
 	position: absolute;
 	z-index: 3;
-	inset: auto 0 0;
-	padding: 32px 16px 10px;
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
+	inset: auto 12px 12px;
+	margin-inline: auto;
+	max-width: 860px;
 	color: white;
-	background: linear-gradient(transparent, rgb(0 0 0 / 0.75));
-	opacity: 1;
-	transition: opacity 180ms ease;
+	border-radius: 16px;
+	background: rgb(18 18 20 / 76%);
+	backdrop-filter: blur(16px);
+	box-shadow:
+		inset 0 0 0 1px rgb(255 255 255 / 12%),
+		0 2px 10px rgb(0 0 0 / 12%);
+	transition: opacity 150ms ease-out;
 }
 .video-controls {
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	width: 100%;
+	padding: 6px;
+	gap: 2px;
+	--media-control-background: transparent;
+	--media-control-hover-background: rgb(255 255 255 / 16%);
+	--media-primary-color: white;
+	--media-control-height: 18px;
+	--media-control-padding: 7px;
+	--media-range-track-background: rgb(255 255 255 / 32%);
+	--media-range-thumb-width: 10px;
+	--media-range-thumb-height: 10px;
+	--media-range-bar-color: white;
 }
 .video-controls .volume-control {
-	width: 64px;
-	height: 16px;
-	margin: 0 8px;
-	appearance: none;
-	background: transparent;
-	cursor: pointer;
-	accent-color: white;
+	width: 72px;
+	min-width: 0;
+}
+.video-timeline media-time-range {
+	width: 100%;
+	display: flex;
+	--media-range-padding-left: 0px;
+	--media-range-padding-right: 0px;
 }
 .video-time {
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
-	color: rgb(255 255 255 / 0.85);
-	margin: 0 8px;
+	color: rgb(255 255 255 / 90%);
+	margin-inline: 6px;
 	white-space: nowrap;
 }
-.control-spacer {
+.video-timeline {
+	position: relative;
 	flex: 1;
+	min-width: 0;
+	margin-inline: 6px;
 }
 .video-shell:fullscreen {
 	border-radius: 0;
@@ -446,17 +485,31 @@
 	gap: 16px;
 }
 .timeline-markers {
-	position: relative;
-	height: 20px;
-	margin: 0 8px;
+	position: absolute;
+	bottom: calc(50% + 5px);
+	width: 100%;
+	height: 24px;
+	pointer-events: none;
+	z-index: 1;
 }
-.timeline-marker {
+.timeline-markers .timeline-marker {
+	pointer-events: auto;
+	color: white;
+	background: transparent;
 	position: absolute;
 	transform: translateX(-50%);
-	min-width: 18px;
-	height: 18px;
-	padding: 0 3px;
-	font-size: 10px;
+	width: 24px;
+	height: 24px;
+	min-width: 24px;
+	padding: 0;
+	align-items: flex-end;
+	padding-bottom: 3px;
+}
+.marker-dot {
+	width: 4px;
+	height: 4px;
+	border-radius: 50%;
+	background: rgb(255 255 255 / 75%);
 }
 @media (prefers-reduced-motion: reduce) {
 	*,
@@ -559,25 +612,6 @@
 	line-height: 1.7;
 	color: var(--muted);
 }
-.video-progress {
-	position: relative;
-	padding: 8px 0;
-	flex-shrink: 0;
-}
-.video-seek-input {
-	position: absolute;
-	inset: 0;
-	width: 100%;
-	height: 100%;
-	opacity: 0;
-	cursor: pointer;
-	margin: 0;
-}
-.video-progress:focus-within {
-	outline: 2px solid var(--focus);
-	outline-offset: 2px;
-	border-radius: var(--radius);
-}
 .mobile-view-switch {
 	display: none;
 }
@@ -586,9 +620,6 @@
 		grid-template-columns: minmax(0, 1fr) 320px;
 		gap: 12px;
 		padding: 12px;
-	}
-	.volume-control {
-		display: none;
 	}
 }
 @media (max-width: 760px), (max-width: 1000px) and (max-height: 500px) {
@@ -606,6 +637,7 @@
 		display: none;
 	}
 	.recording-column .video-shell {
+		min-height: 180px;
 		aspect-ratio: var(--recording-aspect-ratio, 16 / 9);
 		width: 100%;
 	}
@@ -639,14 +671,6 @@
 	.recording-app .recording-meta {
 		gap: 4px;
 		font-size: 11px;
-	}
-	.video-time {
-		margin: 0 4px;
-		font-size: 11px;
-	}
-	.skip-control,
-	.pip-control {
-		display: none;
 	}
 }
 @media (max-height: 620px) {
@@ -763,16 +787,6 @@
 	white-space: nowrap;
 }
 
-.timeline-markers {
-	height: 24px;
-	flex-shrink: 0;
-}
-.timeline-markers .timeline-marker {
-	height: 24px;
-	min-width: 24px;
-	font-size: 12px;
-}
-
 /* Same theme aliases and shell treatment as the desktop dashboard. */
 @theme inline {
 	--color-muted-foreground: var(--muted);
@@ -822,8 +836,15 @@
 .dark .library-dashboard > .card {
 	background: color-mix(in srgb, var(--background) 92%, var(--foreground) 8%);
 }
-/* Mirror the editor's 56px header, 320px inspector and timeline panel.
-   The inspector spans the entire workspace; information stays under the preview. */
+/* Match the editor header and keep the recording title with its author. */
+@media (min-width: 761px) and (min-height: 501px), (min-width: 1001px) {
+	.recording-app[data-panel-visible="false"] .share-workspace {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.recording-app[data-panel-visible="false"] aside {
+		display: none;
+	}
+}
 .viewer-header {
 	height: 56px;
 	flex-shrink: 0;
@@ -834,38 +855,46 @@
 	padding: 0 16px;
 	border-bottom: 1px solid var(--separator);
 }
-.viewer-breadcrumb,
 .viewer-heading-actions,
-.viewer-home {
+.viewer-header .brand {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	min-width: 0;
 }
-.viewer-home {
+.viewer-header .brand {
 	color: var(--foreground);
-	font-size: 13px;
-	font-weight: 500;
+	font-size: 15px;
+	font-weight: 600;
 	flex-shrink: 0;
-	padding: 8px 12px;
+	padding: 6px;
 	border-radius: var(--radius);
 	text-decoration: none;
 }
-.viewer-home:hover {
-	background: color-mix(in srgb, var(--foreground) 5%, transparent);
+.viewer-header .brand img {
+	width: 22px;
+	height: 22px;
+	border-radius: 6px;
 }
-.viewer-slash {
-	color: var(--muted);
-	margin: 0 8px;
-	font-size: 20px;
-	font-weight: 300;
+@media (hover: hover) and (pointer: fine) {
+	.viewer-header .brand:hover {
+		background: var(--default);
+	}
+}
+.viewer-header .brand:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
 }
 .viewer-project-title {
-	font-size: 13px;
+	font-size: clamp(18px, 1.5vw, 23px);
+	letter-spacing: -0.035em;
+	line-height: 1.25;
 	font-weight: 600;
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
 	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 .viewer-heading-actions {
 	flex-shrink: 0;
@@ -879,23 +908,22 @@
 	box-shadow: none;
 }
 .recording-app .video-stage {
-	border-radius: var(--radius);
+	border-radius: calc(var(--radius) * 2);
 	overflow: hidden;
 }
 .viewer-data {
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
-	padding: 16px;
-	gap: 12px;
-	border-top: 1px solid var(--separator);
+	padding: 4px;
+	gap: 10px;
 }
 .viewer-data-heading {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 16px;
-	flex-shrink: 0;
+	gap: 12px;
+	flex-wrap: wrap;
 }
 .viewer-identity {
 	display: flex;
@@ -907,26 +935,12 @@
 	min-width: 0;
 }
 .viewer-identity .creator-name {
-	font-size: 13px;
+	overflow-wrap: anywhere;
+	font-weight: 600;
+	font-size: 14px;
 }
 .viewer-identity .recording-meta {
 	margin-top: 2px;
-}
-.viewer-details-tabs {
-	overflow: hidden;
-}
-.viewer-details-tabs .tabs__list {
-	width: auto;
-}
-.viewer-details-tabs .tabs__tab {
-	flex: initial;
-	padding-inline: 12px;
-}
-.viewer-details-tabs .recording-details {
-	margin-bottom: 12px;
-}
-.viewer-details-tabs .recording-details p {
-	font-size: 13px;
 }
 @media (max-width: 1100px) {
 	.viewer-data-heading {
@@ -942,17 +956,18 @@
 	.viewer-heading-actions {
 		gap: 4px;
 	}
-	.viewer-home {
-		padding-inline: 6px;
+	.loading-video {
+		height: auto;
+		aspect-ratio: 16 / 9;
 	}
-	.viewer-slash {
-		margin-inline: 0;
+	.viewer-header .panel-toggle {
+		display: none;
 	}
 	.recording-app[data-mobile-view="watch"] .share-workspace {
 		overflow-y: auto;
 	}
 	.recording-column {
-		grid-template-rows: auto minmax(260px, 36dvh);
+		grid-template-rows: auto auto;
 		align-content: start;
 	}
 	.viewer-data {
@@ -966,9 +981,9 @@
 		margin-left: 0;
 	}
 }
-@media (max-height: 620px) and (min-width: 761px) {
+@media (max-height: 620px) and (min-width: 1001px) {
 	.recording-column {
-		grid-template-rows: minmax(120px, 1fr) 180px;
+		grid-template-rows: minmax(120px, 1fr) auto;
 	}
 	.viewer-data {
 		padding: 8px;
@@ -976,97 +991,111 @@
 	}
 }
 
-/* Playback controls sit over the recording, with no separate toolbar panel. */
-.video-shell[data-controls-visible="false"]:not(:has(:focus-visible)) .video-toolbar {
+/* Range inputs live inside shadow roots, so :focus-visible alone misses
+   keyboard focus there. Limit :focus-within to sliders so tapping buttons
+   doesn't pin the toolbar open. */
+/* Media Chrome explicitly enables pointer input on its hosts. Keep controls
+   reachable by Tab while preventing taps through a transparent toolbar. */
+.video-shell[data-controls-visible="false"]:not(
+	:has(
+			:focus-visible,
+			:is(media-time-range, media-volume-range):focus-within,
+			.video-toolbar :active
+		)
+)
+.video-toolbar {
 	opacity: 0;
-	pointer-events: none;
+	&,
+	& * {
+		pointer-events: none;
+	}
 }
-.video-toolbar .button {
+.video-controls > .button,
+.video-controls > :is(media-play-button, media-mute-button, media-pip-button) {
 	color: white;
 	background: transparent;
 	min-width: 32px;
 	height: 32px;
 	padding: 0 6px;
-	border-radius: 8px;
+	border-radius: 10px;
 }
-.video-toolbar .button:hover,
 .video-toolbar .button[aria-pressed="true"] {
-	background: rgb(255 255 255 / 0.16);
+	background: rgb(255 255 255 / 16%);
 }
-.video-toolbar .video-progress {
-	padding: 7px 0;
+.video-toolbar :focus-visible {
+	outline: 2px solid white;
+	outline-offset: 1px;
 }
-.video-toolbar .progress-bar__track {
-	height: 3px;
-	background: rgb(255 255 255 / 0.3);
-}
-.video-toolbar .progress-bar__fill {
-	background: white;
-}
-.video-toolbar .volume-control::-webkit-slider-runnable-track {
-	height: 3px;
-	border-radius: 3px;
-	background: rgb(255 255 255 / 0.4);
-}
-.video-toolbar .volume-control::-webkit-slider-thumb {
-	appearance: none;
-	width: 10px;
-	height: 10px;
-	margin-top: -3.5px;
-	border-radius: 50%;
-	background: white;
-}
-.video-toolbar .volume-control::-moz-range-track {
-	height: 3px;
-	border-radius: 3px;
-	background: rgb(255 255 255 / 0.4);
-}
-.video-toolbar .volume-control::-moz-range-thumb {
-	width: 10px;
-	height: 10px;
-	border: 0;
-	border-radius: 50%;
-	background: white;
-}
-.video-toolbar .timeline-markers:empty {
-	display: none;
+@media (hover: hover) and (pointer: fine) and (min-width: 761px) and (min-height: 501px) {
+	.video-shell[data-playing="false"][data-menu-open="false"]:not(
+			:hover,
+			:has(:focus-visible, :is(media-time-range, media-volume-range):focus-within)
+		)
+		.video-toolbar {
+		opacity: 0;
+		&,
+		& * {
+			pointer-events: none;
+		}
+	}
+	.video-toolbar .button:hover {
+		background: rgb(255 255 255 / 16%);
+	}
 }
 .video-play-overlay .video-play-button {
 	width: 56px;
 	height: 56px;
 	border-radius: 50%;
-	background: rgb(0 0 0 / 0.45);
+	background: rgb(18 18 20 / 65%);
 	color: white;
-	backdrop-filter: blur(8px);
-	border: 1px solid rgb(255 255 255 / 0.25);
+	backdrop-filter: blur(12px);
+	border: 1px solid rgb(255 255 255 / 20%);
 }
 .video-shell[data-controls-visible="true"] .video-caption,
-.video-shell:has(:focus-visible) .video-caption {
-	bottom: 110px;
-}
-.video-caption {
-	transition: bottom 180ms ease;
+.video-shell:has(:focus-visible, :is(media-time-range, media-volume-range):focus-within)
+	.video-caption {
+	bottom: 76px;
 }
 @container (max-width: 560px) {
-	.video-controls .skip-control,
 	.video-controls .pip-control,
 	.video-controls .volume-control {
 		display: none;
 	}
 	.video-toolbar {
-		padding: 28px 8px 6px;
+		inset: auto 6px 6px;
+		border-radius: 12px;
 	}
 	.video-controls {
-		gap: 2px;
+		gap: 0;
+		padding: 2px 4px;
+		flex-wrap: wrap;
+	}
+	.video-timeline {
+		order: -1;
+		flex: 0 0 calc(100% - 16px);
+		margin-inline: 8px;
+	}
+	.timeline-markers {
+		bottom: calc(50% + 2px);
 	}
 	.video-controls .video-time {
+		overflow: hidden;
 		font-size: 11px;
-		margin: 0 4px;
+		margin: 0 auto 0 2px;
+	}
+	.video-duration {
+		display: none;
+	}
+	.video-play-overlay {
+		padding-bottom: 44px;
+	}
+	.video-play-overlay .video-play-button {
+		width: 44px;
+		height: 44px;
 	}
 }
 @media (prefers-reduced-motion: reduce) {
-	.video-toolbar,
-	.video-caption {
+	.video-toolbar {
 		transition: none;
 	}
 }
@@ -1103,45 +1132,29 @@
 
 /* Mobile viewing keeps the title readable and the primary controls thumb-sized. */
 @media (max-width: 760px), (max-width: 1000px) and (max-height: 500px) {
-	.viewer-header {
-		height: auto;
-		min-height: 100px;
-		flex-wrap: wrap;
-		padding: 8px 12px;
-		gap: 4px;
-	}
-	.viewer-breadcrumb {
-		flex: 1 0 100%;
-	}
-	.viewer-heading-actions {
-		width: 100%;
-		justify-content: flex-end;
-	}
 	.viewer-header .button,
-	.viewer-home {
+	.viewer-header .brand {
 		min-height: 44px;
 	}
-	.viewer-heading-actions > :first-child {
-		margin-right: auto;
-	}
-	.viewer-project-title {
+	.viewer-header .brand {
 		font-size: 14px;
+		padding-inline: 2px;
 	}
 	.video-shell[data-controls-visible="true"] .video-caption {
 		top: 12px;
 		bottom: auto;
 		font-size: 12px;
 	}
-	.recording-column {
-		grid-template-rows: auto minmax(300px, 1fr);
+	.reaction-buttons {
+		width: 100%;
+		justify-content: space-evenly;
+		border-radius: calc(var(--radius) * 2);
 	}
 	.viewer-data .reaction-rail {
 		flex-wrap: wrap;
 		gap: 8px;
 	}
-	.reaction-buttons {
-		flex-wrap: wrap;
-	}
+
 	.reaction-buttons .button {
 		min-width: 44px;
 		min-height: 44px;
@@ -1164,41 +1177,19 @@
 	}
 }
 @media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
-	.video-toolbar .button {
+	.video-controls > .button,
+	.video-controls > :is(media-play-button, media-mute-button, media-pip-button) {
 		min-width: 44px;
+		font-size: 12px;
 		height: 44px;
 		flex-shrink: 0;
-	}
-	.video-toolbar {
-		padding: 24px 8px max(6px, env(safe-area-inset-bottom));
-	}
-	.video-toolbar .video-progress {
-		padding: 12px 0;
 	}
 	.video-controls {
 		gap: 0;
 	}
-	.video-controls .video-time {
-		position: absolute;
-		top: 4px;
-		right: 8px;
-		margin: 0;
-		font-size: 12px;
-	}
-	.video-controls .skip-control,
 	.video-controls .pip-control,
 	.video-controls .volume-control {
 		display: none;
-	}
-	.video-seek-input {
-		touch-action: pan-y;
-	}
-	.timeline-markers .timeline-marker {
-		min-width: 32px;
-		height: 32px;
-	}
-	.timeline-markers:not(:empty) {
-		height: 32px;
 	}
 }
 .video-shell:fullscreen,
@@ -1211,8 +1202,9 @@
 	border-radius: 0;
 }
 .video-shell:fullscreen .video-toolbar {
-	padding-left: max(12px, env(safe-area-inset-left));
-	padding-right: max(12px, env(safe-area-inset-right));
+	left: max(12px, env(safe-area-inset-left));
+	right: max(12px, env(safe-area-inset-right));
+	bottom: max(12px, env(safe-area-inset-bottom));
 }
 /* Older Safari exposes the prefixed container fullscreen selector. */
 .video-shell:-webkit-full-screen {
@@ -1279,19 +1271,6 @@
 	top: auto;
 	bottom: 120px;
 }
-/* The gradient's transparent padding must not block the central play button. */
-.video-toolbar {
-	pointer-events: none;
-}
-.video-toolbar .button,
-.video-progress,
-.video-toolbar .volume-control {
-	pointer-events: auto;
-}
-.video-shell[data-controls-visible="false"]:not(:has(:focus-visible)) .video-toolbar * {
-	pointer-events: none;
-}
-
 @media (min-width: 761px) and (max-width: 1000px) and (max-height: 500px) {
 	.recording-column .video-shell {
 		aspect-ratio: auto;

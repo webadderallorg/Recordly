@@ -458,7 +458,7 @@ export function EditorPreviewPanel(props: Props) {
 								/>
 							)}
 							<div
-								className={`editor-preview-frame relative${isPreviewReady ? " loading-content-enter" : ""}`}
+								className="editor-preview-frame relative"
 								inert={isCropping}
 								style={{
 									width: `min(100cqw, calc(100cqh * ${previewAspectRatioValue}))`,

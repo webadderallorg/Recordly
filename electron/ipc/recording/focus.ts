@@ -3,7 +3,7 @@ import {
 	RECORDING_DISPLAY_DIMMING_KEY,
 } from "../../../src/lib/recordingDisplayDimming";
 import { readAppSetting } from "../../appSettingsStore";
-import { createRecordingFocusController } from "../../recordingFocus";
+import { createRecordingFocusController, DIM_OUTSIDE_RECORDING_KEY } from "../../recordingFocus";
 import { hideRecordingFocus, showRecordingFocus } from "../../windows";
 import { resolveLinuxWindowBounds, resolveMacWindowBounds } from "../cursor/bounds";
 import { getSourceArea } from "../sourceArea";
@@ -13,6 +13,7 @@ import { resolveWindowsWindowBounds } from "../windowsWindowControl";
 import { getDisplayBoundsForSource } from "./ffmpeg";
 
 export const recordingFocus = createRecordingFocusController({
+	enabled: () => readAppSetting(DIM_OUTSIDE_RECORDING_KEY) !== false,
 	readOtherDisplayIntensity() {
 		const { enabled, intensity } = parseRecordingDisplayDimming(
 			readAppSetting(RECORDING_DISPLAY_DIMMING_KEY),

@@ -39,7 +39,8 @@ function boundsWithin(item: HTMLElement, style: CSSStyleDeclaration, group: HTML
 	const scaleX = container.width / groupSize.width || 1;
 	const scaleY = container.height / groupSize.height || 1;
 	const { width, height } = borderBoxSize(item, style);
-	// Keep the highlight at layout size when a press scales its control.
+	// Use the visual center and the layout size so a press transform doesn't
+	// leave the indicator smaller than its control after the press settles.
 	return {
 		x:
 			(box.left + box.width / 2 - container.left) / scaleX -

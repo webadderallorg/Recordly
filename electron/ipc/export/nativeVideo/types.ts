@@ -131,6 +131,8 @@ export interface NativeStaticLayoutExportOptions {
 	metalFrames?: Float32Array;
 	metalClicks?: string;
 	metalWallpaper?: string;
+	backgroundVideoPath?: string | null;
+	metalLayers?: import("../../../../src/shared/metalFrame").MetalLayers;
 	metalShadow?: string;
 	metalShadowPadding?: number;
 	zoomTelemetry?: Array<{ timeMs: number; scale: number; x: number; y: number }>;

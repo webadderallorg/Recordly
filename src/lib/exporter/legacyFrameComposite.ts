@@ -2,7 +2,7 @@ import { DEFAULT_WEBCAM_ROUNDNESS, DEFAULT_WEBCAM_SIZE } from "@/components/vide
 import { getSceneEffectMetrics } from "@/components/video-editor/videoPlayback/sceneEffects";
 import {
 	getWebcamMediaTargetTimeSeconds,
-	isWebcamVisibleAtSourceTime,
+	isWebcamVisibleAtTime,
 	webcamReferenceSeconds,
 } from "@/components/video-editor/videoPlayback/webcamSync";
 import { getWebcamEdgeFeatherPixels } from "@/components/video-editor/webcamEdgeFeather";
@@ -116,7 +116,11 @@ export function drawWebcamOverlay(
 	const webcamVideo = context.webcamVideoElement;
 	if (
 		!webcam?.enabled ||
-		!isWebcamVisibleAtSourceTime(webcam, context.currentVideoTime) ||
+		!isWebcamVisibleAtTime(
+			webcam,
+			context.currentVideoTime * 1000,
+			context.webcamMotionTimeMs,
+		) ||
 		(!webcamDecodedFrame && !webcamVideo)
 	) {
 		context.webcamMotionBlur.reset();

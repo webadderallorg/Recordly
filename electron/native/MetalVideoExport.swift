@@ -13,7 +13,9 @@ struct ExportPlan: Decodable {
     let frameRate, durationSec: Double
     let framesPath, cursorPath, clicksPath, webcamInputPath: String?
     let webcamTimeOffsetMs, shadowPadding: Double?
-    let shadowPath, wallpaperPath: String?
+    let shadowPath, wallpaperPath, backgroundVideoPath, layersPath: String?
+    let layerImages: [String]?
+    let backgroundBlurPx: Float?
     let zoomTelemetry: [Pose]?
     let validationStartFrame: Int?
 }
@@ -146,16 +148,66 @@ half3 overlay(Image camera, Image softCamera, float2 p, float4 rect, float radiu
     return color;
 }
 
+// Coordinates are in output pixels. Textures contain premultiplied sRGB.
+half3 drawLayer(Image image, float2 p, constant float4 *layer, half3 color) {
+    float2 d = p - layer[1].xy;
+    float2 uv = layer[1].zw + float2(dot(d,layer[2].xy),dot(d,float2(-layer[2].y,layer[2].x)));
+    if (any(uv<0.f) || uv.x>=image.get_width() || uv.y>=image.get_height()) return color;
+    half4 ink = image.sample(atlasSampler,uv)*half(layer[0].w);
+    return ink.rgb+color*(1.h-ink.a);
+}
+
+// Redact at source resolution before any zoom, ripple or motion filtering.
+// One thread per block for pixelation so the whole block uses its mean color.
+kernel void redact(texture2d<half,access::read> input [[texture(0)]],
+                   texture2d<half,access::write> dest [[texture(1)]],
+                   constant uint4 &rect [[buffer(0)]],constant uint4 &params [[buffer(1)]],
+                   uint2 id [[thread_position_in_grid]]) {
+    if(any(id>=params.xy)) return;
+    uint2 start=rect.xy+id*rect.zw/params.xy;
+    uint2 end=rect.xy+(id+1u)*rect.zw/params.xy;
+    if(params.z==4u) {
+        uint rgb=params.w;
+        dest.write(half4(half3((rgb>>16)&255u,(rgb>>8)&255u,rgb&255u)/255.h,1.h),start);
+        return;
+    }
+    float4 total=0.f;
+    for(uint y=start.y;y<end.y;y++)for(uint x=start.x;x<end.x;x++)total+=float4(input.read(uint2(x,y)));
+    half4 avg=half4(total/float((end.x-start.x)*(end.y-start.y)));
+    for(uint y=start.y;y<end.y;y++)for(uint x=start.x;x<end.x;x++)dest.write(avg,uint2(x,y));
+}
+
+// Manual masks must also cover earlier overlays in the composed scene.
+kernel void paint(Image image [[texture(0)]],
+                  texture2d<half,access::read_write> dest [[texture(1)]],
+                  constant float4 *layer [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
+    half3 color=drawLayer(image,float2(id)+.5f,layer,dest.read(id).rgb);
+    dest.write(half4(color,1.h),id);
+}
+
 kernel void composite(Image screen [[texture(0)]], Image camera [[texture(1)]],
                       Image cursor [[texture(2)]], Image clicks [[texture(3)]], Image softCamera [[texture(5)]],
                       Image windowShadow [[texture(6)]], Image wallpaper [[texture(7)]],
                       texture2d<half,access::write> output [[texture(4)]],
                       constant Frame &f [[buffer(0)]], constant float4 &background [[buffer(1)]],
                       constant uint &hasWallpaper [[buffer(2)]],
+                      array<Image, 16> images [[texture(8)]],
+                      constant float4 *layers [[buffer(3)]],
+                      constant uint &layerCount [[buffer(4)]],
                       uint2 id [[thread_position_in_grid]]) {
     float2 p = float2(id)+.5f;
-    half4 video = scene(screen,p,f);
     half3 color = hasWallpaper ? wallpaper.sample(atlasSampler,p).rgb : half3(background.rgb);
+    if (hasWallpaper==2u) {
+        float2 size=float2(wallpaper.get_width(),wallpaper.get_height());
+        float2 canvas=float2(output.get_width(),output.get_height());
+        float2 cover=size*max(canvas.x/size.x,canvas.y/size.y);
+        color=wallpaper.sample(linearSampler,.5f+(p-.5f*canvas)/cover).rgb;
+    }
+    if (f.screen.z == 0.f) {
+        output.write(half4(color,1.h),id);
+        return;
+    }
+    half4 video = scene(screen,p,f);
     if (video.a<1.h && f.pan.z>0.f) {
         float2 loc = (p-f.screen.xy)/f.pan.z + background.w;
         color *= 1.h-windowShadow.sample(atlasSampler,loc).a;
@@ -187,6 +239,9 @@ kernel void composite(Image screen [[texture(0)]], Image camera [[texture(1)]],
         half4 pointer=half4(sum*(f.style.y/weight));
         color=color*(1.h-pointer.a)+pointer.rgb;
     }
+    uint layer=0;
+    for(;layer<layerCount && layers[layer*3].y==0.f;layer++)
+        color=drawLayer(images[layer],p,layers+layer*3,color);
     if (f.camera.z>0.f && f.camera.w>0.f) {
         bool moving = f.shutter.z>0.f;
         float4 end = moving ? f.shutter : f.camera;
@@ -205,20 +260,17 @@ kernel void composite(Image screen [[texture(0)]], Image camera [[texture(1)]],
             }
         }
     }
+    for(;layer<layerCount;layer++) color=drawLayer(images[layer],p,layers+layer*3,color);
     output.write(half4(color,1.h),id);
 }
 """
 
 final class VideoSource {
-    let reader: AVAssetReader
-    let output: AVAssetReaderTrackOutput
-    var current: CMSampleBuffer
-    var next: CMSampleBuffer?
-    private var timing: AVSampleCursor?
-    private let mediaOffset: CMTime
-
-    private var converter: FrameConverter?
-    private var converted: CVPixelBuffer?
+    private let asset: AVURLAsset
+    private let track: AVAssetTrack
+    private let useNV12: Bool
+    private let duration: Double
+    private var decoder: VideoDecoder?
 
     // Only use video-range NV12 for 8-bit 4:2:0 H.264. Keep AVFoundation's
     // original BGRA conversion for full-range, high-bit-depth and other media.
@@ -234,14 +286,55 @@ final class VideoSource {
     }
 
     init(_ path: String) async throws {
-        let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+        asset = AVURLAsset(url: URL(fileURLWithPath: path))
         guard let track = try await asset.loadTracks(withMediaType: .video).first,
               try await track.load(.preferredTransform).isIdentity,
               abs(try await track.load(.timeRange).start.seconds) < 0.001
         else { throw ExportFailure("Unsupported orientation or timeline") }
         let formats = try await track.load(.formatDescriptions)
-        let useNV12 = formats.count == 1 && Self.supportsNV12(formats[0])
+        self.track = track
+        duration = try await asset.load(.duration).seconds
+        useNV12 = formats.count == 1 && Self.supportsNV12(formats[0])
+    }
+
+    func frame(at seconds: Double, loop: Bool = false) throws -> CVPixelBuffer {
+        guard seconds.isFinite, seconds >= 0, !loop || (duration.isFinite && duration > 0)
+        else { throw ExportFailure("Invalid media time") }
+        var target = loop ? seconds.truncatingRemainder(dividingBy: duration) : seconds
+        // An exact wrap can round just below the duration after subtracting the offset.
+        if loop && duration - target < 0.0000005 { target = 0 }
+        // Readers only advance. Reopen for reordered footage, loop wraps and
+        // long cuts, retaining the cheap sequential path for adjacent samples.
+        if let decoder, target + 0.0000005 >= decoder.position, target - decoder.position <= 2 {
+            return try decoder.frame(at: target)
+        }
+        let next = try VideoDecoder(asset: asset, track: track, useNV12: useNV12,
+                                    start: max(0, min(target, duration) - 1))
+        decoder = next
+        return try next.frame(at: target)
+    }
+}
+
+private final class VideoDecoder {
+    let reader: AVAssetReader
+    let output: AVAssetReaderTrackOutput
+    var current: CMSampleBuffer
+    var next: CMSampleBuffer?
+    private var timing: AVSampleCursor?
+    private let mediaOffset: CMTime
+
+    private var converter: FrameConverter?
+    private var converted: CVPixelBuffer?
+
+    private(set) var position = 0.0
+
+    init(asset: AVURLAsset, track: AVAssetTrack, useNV12: Bool, start: Double) throws {
         let reader = try AVAssetReader(asset: asset)
+        if start > 0 {
+            // Leave preroll so a sample spanning the cut remains available.
+            reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 60000),
+                                           duration: .positiveInfinity)
+        }
         let source = AVAssetReaderTrackOutput(track: track, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: useNV12
                 ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : kCVPixelFormatType_32BGRA,
@@ -258,7 +351,7 @@ final class VideoSource {
         output = source
         current = initial
         next = source.copyNextSampleBuffer()
-        let cursor = track.makeSampleCursor(presentationTimeStamp: .zero)
+        let cursor = track.makeSampleCursor(presentationTimeStamp: initial.presentationTimeStamp)
         timing = cursor
         mediaOffset = (cursor?.presentationTimeStamp ?? .zero) - initial.presentationTimeStamp
     }
@@ -277,7 +370,8 @@ final class VideoSource {
     }
 
     func frame(at seconds: Double) throws -> CVPixelBuffer {
-        while let candidate = next, candidate.presentationTimeStamp.seconds <= seconds {
+        position = seconds
+        while let candidate = next, candidate.presentationTimeStamp.seconds <= seconds + 0.0000005 {
             if packetEnd() > seconds + 0.0000005 { break }
             if timing?.stepInPresentationOrder(byCount: 1) != 1 { timing = nil }
             converted = nil
@@ -352,6 +446,7 @@ struct PendingFrame {
     let command: MTLCommandBuffer
     let screen: Surface
     let camera: Surface?
+    let background: Surface?
     let target: Surface
     let time: CMTime
 }
@@ -373,14 +468,179 @@ func loadAtlas(_ path: String?, device: MTLDevice) throws -> MTLTexture? {
     return texture
 }
 
-private func makePipelines(_ device: MTLDevice) async throws -> (MTLComputePipelineState, MTLComputePipelineState) {
+private struct Redaction {
+    let rect: SIMD4<Float>
+    let mode, color: UInt32
+    let strength: Float
+
+    func apply(
+        _ command: MTLCommandBuffer, _ pipeline: MTLComputePipelineState,
+        _ input: MTLTexture, _ output: MTLTexture, _ scratch: MTLTexture
+    ) throws {
+        let w = input.width, h = input.height
+        let x = Int(floor(rect.x * Float(w))), y = Int(floor(rect.y * Float(h)))
+        let right = min(w, Int(ceil((rect.x + rect.z) * Float(w))))
+        let bottom = min(h, Int(ceil((rect.y + rect.w) * Float(h))))
+        let left = max(0, x), top = max(0, y)
+        if input !== output || mode == 3 {
+            guard let copy = command.makeBlitCommandEncoder() else {
+                throw ExportFailure("Cannot copy redaction surface")
+            }
+            if input !== output { copy.copy(from: input, to: output) }
+            if mode == 3 { copy.copy(from: input, to: scratch) }
+            copy.endEncoding()
+        }
+        if right <= left || bottom <= top { return }
+        let radius = strength * Float(w)
+        if mode == 2 {
+            guard radius > 0 else { throw ExportFailure("Missing redaction radius") }
+            let blur = MPSImageGaussianBlur(device: input.device, sigma: radius)
+            blur.edgeMode = .clamp
+            blur.encode(commandBuffer: command, sourceTexture: input, destinationTexture: scratch)
+        }
+        let width = right - left, height = bottom - top
+        let block = mode == 3 ? max(4, Int(radius.rounded())) : 1
+        let cols = (width + block - 1) / block, rows = (height + block - 1) / block
+        var bounds = SIMD4<UInt32>(UInt32(left), UInt32(top), UInt32(width), UInt32(height))
+        var args = SIMD4<UInt32>(UInt32(cols), UInt32(rows), mode, color)
+        guard let pass = command.makeComputeCommandEncoder() else { throw ExportFailure("Cannot redact source") }
+        pass.setComputePipelineState(pipeline)
+        pass.setTexture(scratch, index: 0)
+        pass.setTexture(output, index: 1)
+        pass.setBytes(&bounds, length: 16, index: 0)
+        pass.setBytes(&args, length: 16, index: 1)
+        pass.dispatchThreads(
+            MTLSize(width: cols, height: rows, depth: 1),
+            threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+        pass.endEncoding()
+    }
+}
+
+// Retain only textures used in the current frame. Metal command buffers
+// keep earlier textures alive until their in-flight work is complete.
+private final class LayerStream {
+    private let device: MTLDevice
+    private let paths: [String]
+    private let data: Data
+    private var offset = 0
+    private var cache = [Int: MTLTexture]()
+    private var draws = [SIMD4<Float>]()
+    private var textures = [MTLTexture]()
+    private(set) var masks = [Redaction]()
+    private enum Step { case mask(Redaction), sprite(Int) }
+    private var steps = [Step]()
+    private(set) var hasSceneMask = false
+
+    init(_ plan: ExportPlan, _ device: MTLDevice) throws {
+        self.device = device
+        paths = plan.layerImages ?? []
+        data =
+            try plan.layersPath.map { try Data(contentsOf: URL(fileURLWithPath: $0), options: .mappedIfSafe) }
+            ?? Data()
+        guard data.count % 48 == 0 else { throw ExportFailure("Incomplete layer commands") }
+        if !data.isEmpty {
+            let last = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: data.count - 48, as: Float.self) }
+            guard last < Float(ceil(plan.frameRate * plan.durationSec)) else {
+                throw ExportFailure("Layer extends beyond video")
+            }
+        }
+    }
+
+    func advance(_ index: Int) throws {
+        if data.isEmpty { return }
+        steps.removeAll(keepingCapacity: true)
+        hasSceneMask = false
+        masks.removeAll(keepingCapacity: true)
+        textures.removeAll(keepingCapacity: true)
+        draws.removeAll(keepingCapacity: true)
+        var used = [Int: MTLTexture]()
+        try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            let rows = bytes.bindMemory(to: SIMD4<Float>.self)
+            while offset < rows.count {
+                let info = rows[offset], rect = rows[offset + 1], transform = rows[offset + 2]
+                if info.x > Float(index) { break }
+                guard info.x == Float(index) else { throw ExportFailure("Invalid layer timing") }
+                offset += 3
+                guard let kind = UInt32(exactly: info.y), kind <= 6,
+                    let value = UInt32(exactly: info.z)
+                else { throw ExportFailure("Invalid layer") }
+                if kind >= 2 {
+                    guard info.w >= 0, info.w <= 8, rect.z > 0, rect.w > 0,
+                        max(abs(rect.x), abs(rect.y), abs(rect.z), abs(rect.w)) <= 1024
+                    else { throw ExportFailure("Invalid redaction") }
+                    let mode: UInt32 = kind == 5 ? 2 : kind == 6 ? 4 : kind
+                    let mask = Redaction(rect: rect, mode: mode, color: value, strength: info.w)
+                    if kind >= 5 {
+                        steps.append(.mask(mask))
+                        hasSceneMask = true
+                    } else {
+                        masks.append(mask)
+                    }
+                    continue
+                }
+                let id = Int(value)
+                steps.append(.sprite(textures.count))
+                guard textures.count < 16, paths.indices.contains(id),
+                    let image = try cache[id] ?? loadAtlas(paths[id], device: device)
+                else { throw ExportFailure("Missing Metal layer") }
+                used[id] = image
+                textures.append(image)
+                draws.append(contentsOf: [info, rect, transform])
+            }
+        }
+        cache = used
+    }
+
+    func finish(
+        _ command: MTLCommandBuffer, _ paint: MTLComputePipelineState,
+        _ redact: MTLComputePipelineState, _ target: MTLTexture, _ scratch: MTLTexture
+    ) throws {
+        for step in steps {
+            switch step {
+            case .mask(let mask):
+                try mask.apply(command, redact, target, target, scratch)
+            case .sprite(let i):
+                guard let pass = command.makeComputeCommandEncoder() else {
+                    throw ExportFailure("Missing scene encoder")
+                }
+                pass.setComputePipelineState(paint)
+                pass.setTexture(textures[i], index: 0)
+                pass.setTexture(target, index: 1)
+                draws.withUnsafeBytes { pass.setBytes($0.baseAddress! + 48 * i, length: 48, index: 0) }
+                pass.dispatchThreads(
+                    MTLSize(width: target.width, height: target.height, depth: 1),
+                    threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+                pass.endEncoding()
+            }
+        }
+    }
+
+    func bind(_ encoder: MTLComputeCommandEncoder, placeholder: MTLTexture) {
+        for i in 0..<16 { encoder.setTexture(i < textures.count ? textures[i] : placeholder, index: 8 + i) }
+        var count = hasSceneMask ? 0 : UInt32(textures.count)
+        encoder.setBytes(&count, length: 4, index: 4)
+        if draws.isEmpty {
+            encoder.setBytes(&count, length: 4, index: 3)
+        } else {
+            draws.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 3) }
+        }
+    }
+}
+
+private func makePipelines(_ device: MTLDevice) async throws -> (
+    MTLComputePipelineState, MTLComputePipelineState, MTLComputePipelineState, MTLComputePipelineState
+) {
     let library = try await device.makeLibrary(source: compositor, options: nil)
-    guard let maskFunction = library.makeFunction(name: "maskVideo"),
-          let function = library.makeFunction(name: "composite")
+    guard let paintFunction = library.makeFunction(name: "paint"),
+        let redactFunction = library.makeFunction(name: "redact"),
+        let maskFunction = library.makeFunction(name: "maskVideo"),
+        let function = library.makeFunction(name: "composite")
     else { throw ExportFailure("Invalid frame data or missing shader") }
     async let pipeline = device.makeComputePipelineState(function: function)
     async let maskPipeline = device.makeComputePipelineState(function: maskFunction)
-    return try await (pipeline, maskPipeline)
+    async let redactPipeline = device.makeComputePipelineState(function: redactFunction)
+    async let paintPipeline = device.makeComputePipelineState(function: paintFunction)
+    return try await (pipeline, maskPipeline, redactPipeline, paintPipeline)
 }
 
 func render(_ plan: ExportPlan) async throws {
@@ -390,14 +650,23 @@ func render(_ plan: ExportPlan) async throws {
     else { throw ExportFailure("Invalid export plan or Metal unavailable") }
     let count = Int(ceil(plan.frameRate * plan.durationSec))
     guard (plan.zoomTelemetry?.count ?? count) == count else { throw ExportFailure("Missing camera samples") }
-    let stride = 13 * MemoryLayout<SIMD4<Float>>.stride
+    let shaderSize = 13 * MemoryLayout<SIMD4<Float>>.stride
+    // One additional float4 carries CPU-only decoder timing.
+    let stride = shaderSize + MemoryLayout<SIMD4<Float>>.stride
+    let extraLayers = plan.layersPath != nil || plan.backgroundVideoPath != nil
+    let header = extraLayers ? 4 : 0
     let frames = try plan.framesPath.map { try Data(contentsOf: URL(fileURLWithPath: $0), options: .mappedIfSafe) }
-    guard (frames?.count ?? count*stride) == count*stride,
+    guard (frames?.count ?? count*stride) == count*stride + header,
+          !extraLayers || frames?.prefix(4) == Data("LYR1".utf8),
           let queue = device.makeCommandQueue() else { throw ExportFailure("Invalid frame data or missing Metal queue") }
     // Prepare independent resources while AVFoundation opens the encoder.
     async let screenSource = VideoSource(plan.inputPath)
     async let cameraSource: VideoSource? = {
         guard let path = plan.webcamInputPath else { return nil }
+        return try await VideoSource(path)
+    }()
+    async let backgroundSource: VideoSource? = {
+        guard let path = plan.backgroundVideoPath else { return nil }
         return try await VideoSource(path)
     }()
     async let overlays = (loadAtlas(plan.cursorPath, device: device),
@@ -466,7 +735,14 @@ func render(_ plan: ExportPlan) async throws {
         throw ExportFailure("Wallpaper dimensions do not match the output")
     }
     var hasWallpaper: UInt32 = wallpaper == nil ? 0 : 1
-    let (pipeline, maskPipeline) = try await pipelines
+    let (pipeline, maskPipeline, redactPipeline, paintPipeline) = try await pipelines
+    var sceneScratch: MTLTexture?
+    let movie = try await backgroundSource
+    let layers = try LayerStream(plan,device)
+    var filteredBackground: MTLTexture?
+    var backgroundFilter: MPSImageGaussianBlur?
+    var redacted: MTLTexture?
+    var scratch: MTLTexture?
     var pending: [PendingFrame] = []
     func submit(_ frame: PendingFrame) throws {
         frame.command.waitUntilCompleted()
@@ -489,9 +765,16 @@ func render(_ plan: ExportPlan) async throws {
         if index >= count { continue }
         try autoreleasepool {
             let seconds = Double(index) / plan.frameRate
-            let screen = try Surface(video.frame(at: seconds), cache)
+            let timing = frames?.withUnsafeBytes {
+                $0.loadUnaligned(fromByteOffset: header + index * stride + shaderSize, as: SIMD4<Float>.self)
+            } ?? .zero
+            let sourceTime = timing.z == 0 ? seconds : Double(timing.x) + Double(timing.y)
+            let screen = try Surface(video.frame(at: sourceTime), cache)
             let camera = try webcam.map {
-                try Surface($0.frame(at: max(0, seconds - (plan.webcamTimeOffsetMs ?? 0)/1000)), cache)
+                let loop = timing.w != 0
+                let reference = loop ? seconds : sourceTime
+                let shifted = max(0, reference - (plan.webcamTimeOffsetMs ?? 0) / 1000)
+                return try Surface($0.frame(at: shifted, loop: loop), cache)
             }
             var buffer: CVPixelBuffer?
             guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess,
@@ -502,11 +785,45 @@ func render(_ plan: ExportPlan) async throws {
                                       kCVImageBufferTransferFunction_sRGB, .shouldPropagate)
             }
             let target = try Surface(buffer, cache)
+            let backgroundSurface = try movie.map { try Surface($0.frame(at: seconds, loop: true), cache) }
+            var backdrop = wallpaper ?? screen.texture
+            if let image = backgroundSurface?.texture {
+                hasWallpaper = 2
+                backdrop = image
+                let scale = max(Float(plan.width) / Float(image.width), Float(plan.height) / Float(image.height))
+                let sigma = (plan.backgroundBlurPx ?? 0) / scale
+                if sigma > 0 {
+                    if filteredBackground == nil {
+                        filteredBackground = try intermediate(image.width, image.height)
+                        backgroundFilter = MPSImageGaussianBlur(device: device, sigma: sigma)
+                        backgroundFilter?.edgeMode = .clamp
+                    }
+                    guard let filteredBackground, let backgroundFilter else {
+                        throw ExportFailure("Background blur unavailable")
+                    }
+                    backgroundFilter.encode(
+                        commandBuffer: command, sourceTexture: image, destinationTexture: filteredBackground)
+                    backdrop = filteredBackground
+                }
+            }
             var source = screen.texture
+            try layers.advance(index)
+            if !layers.masks.isEmpty {
+                let w = source.width, h = source.height
+                if redacted?.width != w || redacted?.height != h {
+                    redacted = try intermediate(w, h)
+                    scratch = try intermediate(w, h)
+                }
+                guard let redacted, let scratch else { throw ExportFailure("Missing redaction surface") }
+                for mask in layers.masks {
+                    try mask.apply(command, redactPipeline, source, redacted, scratch)
+                    source = redacted
+                }
+            }
             var blurred = camera?.texture ?? source
             if let frames {
                 try frames.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
-                    let row = UnsafeRawBufferPointer(rebasing: bytes[index*stride..<(index+1)*stride])
+                    let row = UnsafeRawBufferPointer(rebasing: bytes[(header+index*stride)..<(header+(index+1)*stride)])
                     let values = row.bindMemory(to: Float.self)
                     let vx = values[7], vy = values[8]
                     if values[6] > 0.0001 || vx*vx+vy*vy >= 4 || values[46] > 0 {
@@ -516,7 +833,7 @@ func render(_ plan: ExportPlan) async throws {
                         pass.setComputePipelineState(maskPipeline)
                         pass.setTexture(source, index: 0)
                         pass.setTexture(target, index: 1)
-                        pass.setBytes(row.baseAddress!, length: stride, index: 0)
+                        pass.setBytes(row.baseAddress!, length: shaderSize, index: 0)
                         pass.dispatchThreads(MTLSize(width: plan.width,height: plan.height,depth: 1),
                                              threadsPerThreadgroup: MTLSize(width: 16,height: 16,depth: 1))
                         pass.endEncoding()
@@ -542,7 +859,8 @@ func render(_ plan: ExportPlan) async throws {
             guard let encoder = command.makeComputeCommandEncoder() else { throw ExportFailure("Cannot composite video") }
             encoder.setTexture(blurred, index: 5)
             encoder.setTexture(windowShadow ?? screen.texture, index: 6)
-            encoder.setTexture(wallpaper ?? screen.texture, index: 7)
+            encoder.setTexture(backdrop, index: 7)
+            layers.bind(encoder,placeholder:screen.texture)
             encoder.setBytes(&hasWallpaper, length: MemoryLayout<UInt32>.size, index: 2)
             encoder.setComputePipelineState(pipeline)
             encoder.setTexture(source, index: 0)
@@ -552,7 +870,7 @@ func render(_ plan: ExportPlan) async throws {
             encoder.setTexture(target.texture, index: 4)
             if let frames {
                 frames.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
-                    encoder.setBytes(bytes.baseAddress! + index * stride, length: stride, index: 0)
+                    encoder.setBytes(bytes.baseAddress! + header + index * stride, length: shaderSize, index: 0)
                 }
             } else {
                 let pose = plan.zoomTelemetry?[index] ?? .init(scale: 1, x: 0, y: 0)
@@ -561,14 +879,19 @@ func render(_ plan: ExportPlan) async throws {
                 row[0] = SIMD4(Float(Double(plan.offsetX)*pose.scale+pose.x),
                     Float(Double(plan.offsetY)*pose.scale+pose.y), Float(Double(plan.contentWidth)*pose.scale),
                     Float(Double(plan.contentHeight)*pose.scale))
-                row.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: stride, index: 0) }
+                row.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: shaderSize, index: 0) }
             }
             encoder.setBytes(&background, length: 16, index: 1)
             encoder.dispatchThreads(MTLSize(width: plan.width, height: plan.height, depth: 1),
                 threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
             encoder.endEncoding()
+            if layers.hasSceneMask {
+                if sceneScratch == nil { sceneScratch = try intermediate(plan.width,plan.height) }
+                guard let sceneScratch else { throw ExportFailure("Missing scene scratch") }
+                try layers.finish(command,paintPipeline,redactPipeline,target.texture,sceneScratch)
+            }
             command.commit()
-            pending.append(PendingFrame(command: command, screen: screen, camera: camera, target: target,
+            pending.append(PendingFrame(command: command, screen: screen, camera: camera, background: backgroundSurface, target: target,
                 time: CMTime(seconds: seconds, preferredTimescale: 60000)))
             if index % 60 == 0 || index + 1 == plan.validationStartFrame {
                 FileHandle.standardOutput.write(Data("\(index + 1)\n".utf8))

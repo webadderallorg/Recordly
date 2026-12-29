@@ -236,6 +236,16 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.on("editor-mode-changed", listener);
 		return () => ipcRenderer.removeListener("editor-mode-changed", listener);
 	},
+	onHudOverlayShown: (
+		callback: (dockIcon: import("../src/components/launch/skydive/flight").Rect | null) => void,
+	) => {
+		const listener = (
+			_event: Electron.IpcRendererEvent,
+			dockIcon: import("../src/components/launch/skydive/flight").Rect | null,
+		) => callback(dockIcon);
+		ipcRenderer.on("hud-overlay-shown", listener);
+		return () => ipcRenderer.removeListener("hud-overlay-shown", listener);
+	},
 	hudOverlayRendererReady: () => {
 		ipcRenderer.send("hud-overlay-renderer-ready");
 	},
@@ -356,6 +366,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		metalFrames?: Float32Array;
 		metalClicks?: string;
 		metalWallpaper?: string;
+		backgroundVideoPath?: string | null;
+		metalLayers?: import("../src/shared/metalFrame").MetalLayers;
 		metalShadow?: string;
 		metalShadowPadding?: number;
 		zoomTelemetry?: Array<{ timeMs: number; scale: number; x: number; y: number }>;
@@ -597,8 +609,17 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.send("onboarding-soundtrack-ready");
 		return () => ipcRenderer.removeListener("onboarding-soundtrack-start", listener);
 	},
+	onOnboardingSoundtrackStop: (callback: () => Promise<void>) => {
+		const listener = () => {
+			void callback().then(() => ipcRenderer.send("onboarding-soundtrack-stopped"));
+		};
+		ipcRenderer.on("onboarding-soundtrack-stop", listener);
+		return () => ipcRenderer.removeListener("onboarding-soundtrack-stop", listener);
+	},
 	createProjectFile: (data: unknown, thumbnail?: string | null) =>
 		invokeWithDiagnostics("create-project-file", data, thumbnail),
+	duplicateLibraryProject: (path: string) =>
+		invokeWithDiagnostics("duplicate-library-project", path),
 	renameLibraryProject: (path: string, name: string) =>
 		invokeWithDiagnostics("rename-library-project", path, name),
 	reviewProjectDeletion: (paths: string[], protectedSources?: string[]) =>
@@ -1173,6 +1194,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	setApplicationPreferences: (patch: {
 		showInDock?: boolean;
 		hideWhileRecording?: boolean;
+		dimOutsideRecording?: boolean;
 		launchAtLogin?: boolean;
 	}) => invokeWithDiagnostics("set-application-preferences", patch),
 	setExperimentalUpdatesEnabled: (enabled: boolean) => {

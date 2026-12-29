@@ -73,7 +73,37 @@ function usePackagedMac() {
 	onTestFinished(() => Object.defineProperty(process, "platform", platform));
 }
 afterEach(async () => {
+	vi.unstubAllEnvs();
 	await fs.rm(native.directory, { recursive: true, force: true });
+});
+
+it.each([
+	false,
+	true,
+])("recovers alias sign-ins and pending flows without restoring them after logout (canonical: %s)", async (canonical) => {
+	usePackagedMac();
+	const alias = "sb-recordly-auth-token";
+	const project = "sb-kgmqmaivltdolfzjrjjs-auth-token";
+	const flow = "-flow-0123456789abcdef-code-verifier";
+	vi.stubEnv("VITE_SUPABASE_URL", "https://auth.example.test");
+	await invoke("set", alias, "legacy");
+	await invoke("set", alias + "-user", "legacy user");
+	await invoke("set", alias + flow, "pending");
+	await invoke("set", alias + "-code-verifier", "single verifier");
+	if (canonical) await invoke("set", project, "current");
+	await restartAuthStorage();
+	vi.stubEnv("VITE_SUPABASE_URL", "https://recordly.supabase.co/");
+	expect(await invoke("get", project)).toBe(canonical ? "current" : "legacy");
+	expect(await invoke("get", project + "-user")).toBe(canonical ? null : "legacy user");
+	expect(await invoke("get", project + flow)).toBe("pending");
+	expect(await invoke("get", project + "-flows-code-verifier")).toBe('["0123456789abcdef"]');
+	expect(await invoke("get", project + "-code-verifier")).toBe("single verifier");
+	await invoke("remove", project);
+	await restartAuthStorage();
+	expect(await invoke("get", project)).toBeNull();
+	vi.stubEnv("VITE_SUPABASE_URL", "https://auth.example.test");
+	expect(await invoke("get", alias)).toBeNull();
+	expect(await invoke("get", project + flow)).toBe("pending");
 });
 
 it("does not check Keychain on macOS until there are credentials to store", async () => {

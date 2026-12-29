@@ -136,6 +136,9 @@ export default defineConfig(({ command, mode }) => {
 		"RECORDLY_WALLPAPER_SEARCH_URL",
 		"RECORDLY_UNSPLASH_ACCESS_KEY",
 	]);
+	const wallpaperService =
+		wallpaperEnv.RECORDLY_WALLPAPER_SEARCH_URL?.trim() ??
+		(command === "serve" ? "https://wallpapers.recordly.dev" : "");
 	return {
 		define: {
 			"import.meta.env.VITE_DESKTOP_PRICE_PREVIEW": JSON.stringify(
@@ -192,14 +195,11 @@ export default defineConfig(({ command, mode }) => {
 								entry: "electron/main.ts",
 								vite: {
 									define: {
-										// The service address is public. The Unsplash key is only bundled into
-										// development builds; release builds search through the service.
-										__RECORDLY_WALLPAPER_SEARCH_URL__: JSON.stringify(
-											wallpaperEnv.RECORDLY_WALLPAPER_SEARCH_URL?.trim() ??
-												"",
-										),
+										// Only explicit direct-mode development needs a bundled key.
+										__RECORDLY_WALLPAPER_SEARCH_URL__:
+											JSON.stringify(wallpaperService),
 										__RECORDLY_UNSPLASH_ACCESS_KEY__: JSON.stringify(
-											command === "serve"
+											command === "serve" && !wallpaperService
 												? (wallpaperEnv.RECORDLY_UNSPLASH_ACCESS_KEY?.trim() ??
 														"")
 												: "",

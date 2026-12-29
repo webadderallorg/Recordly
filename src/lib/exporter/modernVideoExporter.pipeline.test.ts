@@ -138,6 +138,54 @@ afterEach(() => {
 	vi.clearAllMocks();
 	vi.unstubAllGlobals();
 });
+describe("edited audio preparation", () => {
+	function editedExporter() {
+		const instance = new ModernVideoExporter({
+			...config,
+			sourceAudioFallbackPaths: ["C:/source.mic.wav"],
+			sourceAudioFallbackStartDelayMsByPath: { "C:/source.mic.wav": 200 },
+		} as never);
+		const { operations } = exporterInternals(instance);
+		vi.spyOn(operations, "initializeEncoder").mockResolvedValue({
+			codec: "avc1.640033",
+			hardwareAcceleration: "prefer-hardware",
+		});
+		vi.spyOn(operations, "collectRuntimeDiagnostics").mockResolvedValue({});
+		return { instance, mix: vi.spyOn(operations, "renderEditedAudioForNativeMux") };
+	}
+
+	it("stops before video rendering and never retries a broken mix as a video failure", async () => {
+		const { instance, mix } = editedExporter();
+		mix.mockRejectedValue(new Error("Could not decode the microphone audio (source.mic.wav)."));
+		const result = await instance.export();
+		expect(result.success).toBe(false);
+		expect(result.error).toContain("source.mic.wav");
+		expect(result.error).not.toContain("h264_nvenc");
+		expect(mix).toHaveBeenCalledOnce();
+		expect(mocks.initialize).not.toHaveBeenCalled();
+		expect(mocks.decode).not.toHaveBeenCalled();
+	});
+
+	it("muxes the prepared audio once after video rendering", async () => {
+		const { instance, mix } = editedExporter();
+		const mux = vi.fn(async () => ({ success: true, tempPath: "final.mp4" }));
+		vi.stubGlobal("window", { electronAPI: { muxExportedVideoAudio: mux } });
+		mix.mockResolvedValue({
+			editedAudioPath: "prepared.wav",
+			editedAudioMimeType: "audio/wav",
+		});
+		mocks.decode.mockResolvedValue(undefined);
+		const result = await instance.export();
+		expect(result.success, result.error).toBe(true);
+		expect(mix).toHaveBeenCalledOnce();
+		expect(mix).toHaveBeenCalledBefore(mocks.initialize);
+		expect(mux).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ editedAudioPath: "prepared.wav" }),
+		);
+	});
+});
+
 describe("native encoder capacity", () => {
 	describe("cloud encoder selection", () => {
 		it("retains the small cloud profile when browser hardware encoding is unavailable", async () => {

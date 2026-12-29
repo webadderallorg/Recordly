@@ -1,14 +1,17 @@
 import type { WebDemuxer } from "web-demuxer";
 import { DECODE_BACKPRESSURE_LIMIT, OFFLINE_AUDIO_SAMPLE_RATE } from "./audioProcessorShared";
 import { AudioTimelineProcessor } from "./audioTimelineProcessor";
-import { resolveMediaElementSource } from "./localMediaSource";
+import { getLocalFilePath, resolveMediaElementSource } from "./localMediaSource";
 import { withMediaDeadline } from "./mediaDeadline";
 import { createWebDemuxer } from "./webDemuxerFactory";
 
 const AUDIO_READER_IDLE_MS = 30_000;
 
 export class AudioMediaProcessor extends AudioTimelineProcessor {
-	constructor(private readonly onDecodeActivity?: () => void) {
+	constructor(
+		private readonly onDecodeActivity?: () => void,
+		protected readonly hasEmbeddedAudio?: boolean,
+	) {
 		super();
 	}
 
@@ -264,8 +267,27 @@ export class AudioMediaProcessor extends AudioTimelineProcessor {
 		try {
 			const source = await resolveMediaElementSource(url);
 			try {
-				const response = await fetch(source.src);
-				const arrayBuffer = await response.arrayBuffer();
+				let arrayBuffer: ArrayBuffer;
+				try {
+					const response = await fetch(source.src);
+					if (!response.ok) throw new Error(`Audio request failed (${response.status})`);
+					arrayBuffer = await response.arrayBuffer();
+				} catch (error) {
+					// A local media URL can expire. Use the approved file bridge for audio
+					// files only, never copy an entire video through Electron IPC.
+					const path = getLocalFilePath(url);
+					if (
+						this.cancelled ||
+						!path ||
+						!/\.(wav|m4a|aac|mp3|ogg|opus|flac|(?:mic|system)\.webm)$/i.test(path) ||
+						!window.electronAPI?.readLocalFile
+					)
+						throw error;
+					const file = await window.electronAPI.readLocalFile(path);
+					if (!file.success || !file.data?.byteLength) throw error;
+					arrayBuffer = new Uint8Array(file.data).buffer;
+				}
+				if (this.cancelled) return null;
 				const tempCtx = new OfflineAudioContext(2, 1, sampleRate);
 				return await tempCtx.decodeAudioData(arrayBuffer);
 			} finally {

@@ -3,6 +3,7 @@ import path from "node:path";
 import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 import { queueProjectWrite } from "./atomicSave";
 import { withProjectAccess } from "./projectAccess";
+import { publishProjectCopy } from "./recentMetadata";
 import { removeThumbnail } from "./thumbnailOwnership";
 
 type ProjectSidecar = string | string[] | { paths: string[]; kind: "preview" | "checkpoint" };
@@ -40,6 +41,7 @@ export async function renameLibraryProject(
 	await queueProjectWrite(source, () =>
 		withProjectAccess("rename", target, async () => {
 			await moveProject(source, target, sidecars);
+			publishProjectCopy(target, source);
 			// Keep the destination reserved until disposable PNG transfer finishes.
 			// WebP cleanup remains independent and checks ownership under its cache lock.
 			if (previewPaths)

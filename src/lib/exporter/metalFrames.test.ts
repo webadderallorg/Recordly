@@ -46,6 +46,30 @@ it("blurs the webcam and screen only during zoom and respects webcam visibility"
 	expect(row(2)[50]).toBe(0);
 	expect(row(3)[14]).toBe(0);
 });
+
+it("keeps the webcam hidden after the playhead cutoff when source footage rewinds", () => {
+	const { metalFrames } = buildMetalFrames(
+		{
+			width: 1280,
+			height: 720,
+			frameRate: 2,
+			webcam: { ...DEFAULT_WEBCAM_OVERLAY, enabled: true, hideAfterMs: 1000 },
+		} as VideoExporterConfig,
+		{ x: 0, y: 0, width: 1280, height: 720 },
+		undefined,
+		null,
+		0,
+		4,
+		0,
+		0,
+		new Float64Array([5, 5.5, 0, 0.5]),
+	);
+	const webcamWidth = (i: number) => metalFrames[i * METAL_FRAME_FLOATS + 14];
+	expect(webcamWidth(1)).toBeGreaterThan(0);
+	expect(webcamWidth(2)).toBe(0);
+	expect(webcamWidth(3)).toBe(0);
+});
+
 const cursorAtlas: NativeCursorAtlas = {
 	style: "macos",
 	heightScale: 1.5,

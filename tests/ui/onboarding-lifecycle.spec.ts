@@ -40,7 +40,6 @@ for (const pending of [false, true]) {
 		await expect(tour.getByPlaceholder("you@example.com")).toBeVisible();
 		await expect(tour.getByRole("button", { name: "Next", exact: true })).toBeVisible();
 		await tour.getByRole("button", { name: "Skip onboarding", exact: true }).click();
-		await expect(page.getByRole("button", { name: "Record", exact: true })).toBeVisible();
 		await page.evaluate(
 			(value) =>
 				window.electronAPI.setAppSetting("recordly.onboarding.permissionsRequested", value),

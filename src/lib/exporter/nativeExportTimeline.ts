@@ -1,8 +1,21 @@
+import { getTimelineDurationMs } from "@/components/video-editor/types";
 import { getEffectiveVideoStreamDurationSeconds } from "@/lib/mediaTiming";
+import { requiresClipTimelineRendering } from "./clipTimeline";
 import type { VideoExporterConfig } from "./modernVideoExporterConfig";
 import type { DecodedVideoInfo } from "./streamingDecoder";
+import {
+	buildClipDecodeRuns,
+	computeVideoSegments,
+	segmentFrameCount,
+	segmentSourceTime,
+	splitVideoSegmentsBySpeed,
+	type VideoSegment,
+} from "./videoTimelineSegments";
 
-type NativeTimelineConfig = Pick<VideoExporterConfig, "trimRegions" | "speedRegions">;
+type NativeTimelineConfig = Pick<
+	VideoExporterConfig,
+	"trimRegions" | "speedRegions" | "clipRegions"
+>;
 
 const MIN_NATIVE_STATIC_LAYOUT_SPEED = 0.25;
 const MAX_NATIVE_STATIC_LAYOUT_SPEED = 30;
@@ -95,6 +108,8 @@ export function getNativeStaticLayoutEffectiveDuration(
 	config: NativeTimelineConfig,
 	videoInfo: DecodedVideoInfo,
 ): number {
+	if (config.clipRegions?.length)
+		return getTimelineDurationMs(config.clipRegions, videoInfo.duration * 1000) / 1000;
 	const sourceDurationSec = getEffectiveVideoStreamDurationSeconds({
 		duration: videoInfo.duration,
 		streamDuration: videoInfo.streamDuration,
@@ -241,4 +256,39 @@ function canUseNativeStaticTailTrim(
 		Math.abs(trim.startMs - outputDurationMs) <= toleranceMs &&
 		Math.abs(trim.endMs - sourceDurationMs) <= toleranceMs
 	);
+}
+
+// Match the streaming decoder's frame grid, including its rounding at cuts.
+// A negative timestamp represents a gap (wallpaper only).
+export function metalSourceTimes(
+	config: NativeTimelineConfig & { frameRate: number },
+	videoInfo: DecodedVideoInfo,
+	count: number,
+) {
+	const { frameRate, clipRegions, trimRegions, speedRegions } = config;
+	if (clipRegions) {
+		if (!requiresClipTimelineRendering(clipRegions)) return undefined;
+	} else if (!trimRegions?.length && !speedRegions?.length) return undefined;
+	const segments: VideoSegment[] = clipRegions
+		? buildClipDecodeRuns(clipRegions).flat()
+		: splitVideoSegmentsBySpeed(
+				computeVideoSegments(
+					getEffectiveVideoStreamDurationSeconds(videoInfo),
+					trimRegions,
+				),
+				speedRegions,
+			);
+	const times = new Float64Array(count).fill(-1);
+	let next = 0;
+	for (const segment of segments) {
+		const start =
+			segment.outputStartSec !== undefined
+				? Math.ceil(segment.outputStartSec * frameRate)
+				: next;
+		const end = Math.min(count, start + segmentFrameCount(segment, frameRate));
+		for (let i = start; i < end; i++)
+			times[i] = segmentSourceTime(segment, i - start, frameRate);
+		next = end;
+	}
+	return times;
 }

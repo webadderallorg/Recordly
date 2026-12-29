@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 for (const webcam of [false, true]) {
 	test(`idle HUD ${webcam ? "with camera" : "without camera"} passes transparent side areas through and keeps popup panels usable`, async ({
@@ -34,8 +35,8 @@ for (const webcam of [false, true]) {
 			},
 			webcam,
 		);
-		await page.goto("/?windowType=hud-overlay");
-		const bar = page.locator("[data-hud-surface]");
+		await openHud(page);
+		const bar = page.locator("[data-recording-state]");
 		await expect(bar).toBeVisible({ timeout: 20000 });
 		if (webcam) await expect(page.locator("[data-floating-webcam-preview]")).toBeVisible();
 		await expect
@@ -123,7 +124,7 @@ for (const ending of ["start failure", "discard"] as const) {
 			},
 			ending,
 		);
-		await page.goto("/?windowType=hud-overlay");
+		await openHud(page);
 		await page.getByRole("button", { name: "Record", exact: true }).click();
 		if (ending === "discard") {
 			await page.getByRole("button", { name: "Discard recording", exact: true }).click();

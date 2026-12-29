@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import ffmpeg from "ffmpeg-static";
 import { describe, expect, it } from "vitest";
 import { ATEMPO_FILTER_EPSILON } from "./ffmpeg/filters";
 import {
@@ -17,6 +19,32 @@ import {
 } from "./nativeVideoExport";
 
 describe("buildTrimmedSourceAudioFilter", () => {
+	it("outputs silence when the kept video starts after the audio ends", () => {
+		const filter = buildTrimmedSourceAudioFilter([{ startMs: 200, endMs: 300 }]);
+		const pcm = execFileSync(ffmpeg || "ffmpeg", [
+			"-v",
+			"error",
+			"-abort_on",
+			"empty_output_stream",
+			"-f",
+			"lavfi",
+			"-i",
+			"color=d=0.1",
+			"-f",
+			"lavfi",
+			"-i",
+			"sine=duration=0.1:sample_rate=8000",
+			"-filter_complex",
+			filter!,
+			"-map",
+			"[aout]",
+			"-f",
+			"s16le",
+			"pipe:1",
+		]);
+		expect(pcm).toEqual(Buffer.alloc(800 * 2));
+	});
+
 	it("concatenates trimmed source segments into a single output label", () => {
 		expect(
 			buildTrimmedSourceAudioFilter([
@@ -24,8 +52,8 @@ describe("buildTrimmedSourceAudioFilter", () => {
 				{ startMs: 4_000, endMs: 6_000 },
 			]),
 		).toBe(
-			"[1:a]atrim=start=0.000:end=2.000,asetpts=PTS-STARTPTS[trimmed_audio_0];" +
-				"[1:a]atrim=start=4.000:end=6.000,asetpts=PTS-STARTPTS[trimmed_audio_1];" +
+			"[1:a]atrim=start=0.000:end=2.000,asetpts=PTS-STARTPTS,apad=whole_dur=2.000[trimmed_audio_0];" +
+				"[1:a]atrim=start=4.000:end=6.000,asetpts=PTS-STARTPTS,apad=whole_dur=2.000[trimmed_audio_1];" +
 				"[trimmed_audio_0][trimmed_audio_1]concat=n=2:v=0:a=1[aout]",
 		);
 	});

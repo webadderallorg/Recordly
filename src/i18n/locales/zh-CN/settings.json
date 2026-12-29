@@ -150,6 +150,10 @@
 			"echo": {
 				"label": "回声",
 				"description": "两个柔和的圆环向外扩散，呈现更清晰的脉冲效果。"
+			},
+			"ink": {
+				"label": "墨水",
+				"description": "一抹墨水飞溅成细小的墨滴。"
 			}
 		},
 		"cursorMotionBlur": "光标运动模糊",
@@ -178,6 +182,8 @@
 		"webcamHeight": "摄像头高度",
 		"webcamCrop": "摄像头裁剪",
 		"webcamReactToZoom": "摄像头随缩放变化",
+		"webcamEndHere": "在播放头处结束摄像头画面",
+		"webcamRestore": "重置摄像头结束时间",
 		"webcamMirror": "镜像摄像头",
 		"webcamRoundness": "摄像头圆角",
 		"webcamShadow": "摄像头阴影",
@@ -289,7 +295,9 @@
 			"end": "结束",
 			"split": "拆分",
 			"merge": "合并",
-			"delete": "删除"
+			"delete": "删除",
+			"splitNeedsWords": "每种语言的字幕都至少要有两个词才能拆分。",
+			"mergeNeedsTracks": "两条字幕的语言轨道和当前选用的语言必须一致才能合并。"
 		},
 		"generation": "生成",
 		"useCustomModel": "使用自定义模型",
@@ -419,7 +427,8 @@
 			"fast": "快速",
 			"balanced": "均衡",
 			"quality": "画质"
-		}
+		},
+		"nativeMetal": "使用原生 Metal 导出（测试版）"
 	},
 	"audio": {
 		"title": "音频",
@@ -547,6 +556,7 @@
 		"launchDescription": "登录计算机时自动打开 Recordly。",
 		"showDock": "在程序坞中显示 Recordly",
 		"showTaskbar": "在任务栏中显示 Recordly",
+		"dimOutsideRecording": "调暗录制区域外的屏幕",
 		"hideDock": "录制时从程序坞中隐藏",
 		"hideTaskbar": "录制时从任务栏中隐藏",
 		"dockDescription": "应用打开期间，始终可从程序坞访问 Recordly。",

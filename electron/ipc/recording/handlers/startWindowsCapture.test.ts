@@ -87,3 +87,42 @@ it("disables hardware encoding on the next take after repeated sink writer failu
 		windowHandle: 123,
 	});
 });
+
+it("keeps the chosen window and tries software encoding on the next take after a startup crash", async () => {
+	vi.resetModules();
+	const { startWindowsCapture: start } = await import("./startWindowsCapture");
+	const state = await import("../../state");
+	const source = { id: "window:123:0", name: "Editor" };
+	const context = {
+		windowsInterruptedRecovery: { current: null },
+		recordingProcessGuard: { track: (proc: unknown) => proc },
+		ownerRecovery: { sessionToken: 1, captureExited: vi.fn() },
+	} as unknown as RecordingHandlerContext;
+	const calls = vi.mocked(spawn).mock.calls.length;
+	const proc = () =>
+		Object.assign(new EventEmitter(), {
+			stdout: new PassThrough(),
+			stderr: new PassThrough(),
+			kill: vi.fn(),
+			exitCode: 3221225477,
+		}) as unknown as ReturnType<typeof spawn>;
+	vi.mocked(spawn).mockReturnValueOnce(proc()).mockReturnValueOnce(proc());
+	vi.mocked(waitForWindowsCaptureStart)
+		.mockRejectedValueOnce(new Error("helper crashed"))
+		.mockResolvedValueOnce({ captureSize: null, systemAudioCaptureUnavailable: false });
+	try {
+		expect(await start(context, source)).toMatchObject({
+			success: false,
+			message: expect.stringContaining("software encoding"),
+		});
+		expect(spawn).toHaveBeenCalledTimes(calls + 1);
+		state.setWindowsCaptureProcess(null);
+		expect(await start(context, source)).toMatchObject({ success: true });
+		expect(JSON.parse(String(vi.mocked(spawn).mock.lastCall?.[1]?.[0]))).toMatchObject({
+			windowHandle: 123,
+			softwareEncoder: true,
+		});
+	} finally {
+		state.setWindowsCaptureProcess(null);
+	}
+});

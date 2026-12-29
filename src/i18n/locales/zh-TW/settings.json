@@ -150,6 +150,10 @@
 			"echo": {
 				"label": "回聲",
 				"description": "兩個柔和的圓環向外擴散，呈現更清晰的脈衝效果。"
+			},
+			"ink": {
+				"label": "墨水",
+				"description": "一抹墨水飛濺成細小的墨滴。"
 			}
 		},
 		"cursorMotionBlur": "游標動態模糊",
@@ -178,6 +182,8 @@
 		"webcamHeight": "網路攝影機高度",
 		"webcamCrop": "網路攝影機裁剪",
 		"webcamReactToZoom": "網路攝影機隨縮放變化",
+		"webcamEndHere": "在播放頭處結束相機畫面",
+		"webcamRestore": "重設相機結束時間",
 		"webcamMirror": "鏡像網路攝影機",
 		"webcamRoundness": "網路攝影機圓角",
 		"webcamShadow": "網路攝影機陰影",
@@ -289,7 +295,9 @@
 			"end": "結束",
 			"split": "分割",
 			"merge": "合併",
-			"delete": "刪除"
+			"delete": "刪除",
+			"splitNeedsWords": "每種語言的字幕都至少要有兩個詞才能分割。",
+			"mergeNeedsTracks": "兩段字幕的語言軌和目前選用的語言必須一致才能合併。"
 		},
 		"generation": "產生",
 		"useCustomModel": "使用自訂模型",
@@ -419,7 +427,8 @@
 			"fast": "快速",
 			"balanced": "平衡",
 			"quality": "畫質"
-		}
+		},
+		"nativeMetal": "使用原生 Metal 匯出（測試版）"
 	},
 	"audio": {
 		"title": "音訊",
@@ -547,6 +556,7 @@
 		"launchDescription": "登入電腦時自動開啟 Recordly。",
 		"showDock": "在 Dock 中顯示 Recordly",
 		"showTaskbar": "在工作列中顯示 Recordly",
+		"dimOutsideRecording": "調暗錄製區域外的螢幕",
 		"hideDock": "錄製時從 Dock 隱藏",
 		"hideTaskbar": "錄製時從工作列隱藏",
 		"dockDescription": "應用程式開啟期間，持續可從 Dock 存取 Recordly。",

@@ -16,7 +16,14 @@ type Hooks = Pick<
 
 type Session = Pick<
 	ModernExportSession,
-	"browser" | "cancelled" | "config" | "flow" | "metrics" | "native" | "progress"
+	| "sourceVideoInfo"
+	| "browser"
+	| "cancelled"
+	| "config"
+	| "flow"
+	| "metrics"
+	| "native"
+	| "progress"
 >;
 
 export async function finalizeExportAttempt(
@@ -119,41 +126,36 @@ export async function finalizeExportAttempt(
 		!session.cancelled
 	) {
 		const demuxer = session.browser.streamingDecoder!.getDemuxer();
-		if (
-			demuxer ||
-			(session.config.audioRegions ?? []).length > 0 ||
-			(session.config.sourceAudioFallbackPaths ?? []).length > 0
-		) {
-			session.browser.audioProcessor = new AudioProcessor(() =>
-				session.progress.activeFinalizationProgressWatchdog?.refreshProgress(),
+		session.browser.audioProcessor = new AudioProcessor(
+			() => session.progress.activeFinalizationProgressWatchdog?.refreshProgress(),
+			session.sourceVideoInfo?.hasAudio,
+		);
+		session.browser.audioProcessor.setOnProgress((progress) => {
+			session.progress.reportFinalizingProgress(totalFrames, 99, progress);
+		});
+		session.progress.reportFinalizingProgress(totalFrames, 99);
+		session.config.onStage?.("process-audio");
+		await session.progress.measureFinalizationStage("audioProcessingMs", async () => {
+			await session.progress.awaitWithFinalizationTimeout(
+				session.browser.audioProcessor!.process(
+					demuxer,
+					session.browser.muxer!,
+					session.config.videoUrl,
+					session.config.trimRegions,
+					session.config.speedRegions,
+					undefined,
+					session.config.audioRegions,
+					session.config.sourceAudioFallbackPaths,
+					session.config.sourceAudioFallbackStartDelayMsByPath,
+					session.config.sourceAudioTrackSettings,
+					session.config.clipRegions,
+					session.config.sourceAudioTrackSettingsByClip,
+				),
+				"audio processing",
+				"audio",
+				true,
 			);
-			session.browser.audioProcessor.setOnProgress((progress) => {
-				session.progress.reportFinalizingProgress(totalFrames, 99, progress);
-			});
-			session.progress.reportFinalizingProgress(totalFrames, 99);
-			session.config.onStage?.("process-audio");
-			await session.progress.measureFinalizationStage("audioProcessingMs", async () => {
-				await session.progress.awaitWithFinalizationTimeout(
-					session.browser.audioProcessor!.process(
-						demuxer,
-						session.browser.muxer!,
-						session.config.videoUrl,
-						session.config.trimRegions,
-						session.config.speedRegions,
-						undefined,
-						session.config.audioRegions,
-						session.config.sourceAudioFallbackPaths,
-						session.config.sourceAudioFallbackStartDelayMsByPath,
-						session.config.sourceAudioTrackSettings,
-						session.config.clipRegions,
-						session.config.sourceAudioTrackSettingsByClip,
-					),
-					"audio processing",
-					"audio",
-					true,
-				);
-			});
-		}
+		});
 	}
 
 	session.progress.reportFinalizingProgress(totalFrames, 99);
@@ -172,10 +174,10 @@ export async function finalizeExportAttempt(
 
 	if (shouldUseFfmpegAudioFallback) {
 		session.config.onStage?.("mux-audio-with-ffmpeg");
-		console.warn(
+		console.info(
 			shouldUsePitchPreservingFfmpegAudio
 				? "[VideoExporter] Using FFmpeg audio muxing for pitch-preserving speed edits."
-				: "[VideoExporter] Browser AAC encoding is unavailable; falling back to FFmpeg audio muxing.",
+				: "[VideoExporter] Muxing audio with FFmpeg.",
 		);
 		const muxedResult = await hooks.finalizeExportWithFfmpegAudio(muxerResult, nativeAudioPlan);
 		session.metrics.finalizationTimeMs = getNowMs() - stageStartedAt;

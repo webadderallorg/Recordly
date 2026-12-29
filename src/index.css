@@ -30,6 +30,13 @@
 
 /* Bundle body and display faces for offline desktop use. */
 @font-face {
+	font-family: "Webadderall Sans";
+	src: url("./assets/fonts/webadderall-sans/WebadderallSans.woff2") format("woff2");
+	font-weight: 100 900;
+	font-display: swap;
+}
+
+@font-face {
 	font-family: "DM Sans";
 	src: url("./assets/fonts/dm-sans/DMSans-Variable.ttf") format("truetype");
 	font-style: normal;
@@ -143,10 +150,12 @@
 	}
 
 	:root {
-		--app-font-sans: "Open Runde", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+		--app-font-sans:
+			"Webadderall Sans", "Open Runde", Inter, ui-sans-serif, system-ui, -apple-system,
+			BlinkMacSystemFont, "Segoe UI", sans-serif;
 		--app-font-display:
-			"DM Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-			sans-serif;
+			"Webadderall Sans", "DM Sans", ui-sans-serif, system-ui, -apple-system,
+			BlinkMacSystemFont, "Segoe UI", sans-serif;
 		--brand-accent: var(--accent);
 		--brand-accent-rgb: 0, 111, 238;
 		--primary: var(--accent);
@@ -170,7 +179,13 @@
 		background: var(--background);
 		color: var(--foreground);
 		font-family: var(--app-font-sans);
+		font-weight: 454;
+		font-variation-settings: "ROND" 100;
+		font-feature-settings: "ss09", "cv01";
 		user-select: none;
+	}
+	:is(h1, h2, h3, h4, h5, h6, [role="heading"], .heading-display) {
+		font-variation-settings: "ROND" 0;
 	}
 	html[data-window-type="onboarding-intro"],
 	html[data-window-type="onboarding-intro"] body {
@@ -282,7 +297,9 @@
 		height: 1.0625rem;
 		border-radius: 999px;
 		background: white;
-		box-shadow: 0 1px 4px rgb(0 0 0 / 20%), inset 0 0 0 1px rgb(0 0 0 / 8%);
+		box-shadow:
+			0 1px 4px rgb(0 0 0 / 20%),
+			inset 0 0 0 1px rgb(0 0 0 / 8%);
 	}
 
 	.slider__thumb[data-dragging="true"]::after {

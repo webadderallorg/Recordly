@@ -109,13 +109,15 @@ export function SplitPricingModal({
 	const desktopCents = testing
 		? assigned
 		: (displayCatalog?.licensePreviewUsdCents ?? DESKTOP_PREVIEW_USD_CENTS);
+	const flexible = Boolean(status?.billing.desktopExperiment);
 	const eligible = Boolean(
-		variant &&
+		!paymentPending &&
+			(!flexible || pendingCheckoutInterval == null) &&
+			variant &&
 			user &&
 			!needsSignIn &&
 			checkoutReady &&
 			catalog?.limits &&
-			!paymentPending &&
 			(variant === "plus-only" || assigned !== undefined) &&
 			(previewOnly ||
 				(officialRelease &&
@@ -123,6 +125,8 @@ export function SplitPricingModal({
 					!desktopLicense.result.error &&
 					desktopLicense.result.checkoutReady)),
 	);
+	const translations = eligible && flexible ? status?.billing.desktopCopy : undefined;
+	const copy = translations?.[locale] ?? translations?.[locale.split("-")[0]];
 	const licensePreview =
 		(!testing || eligible) &&
 		(officialRelease || previewOnly) &&
@@ -175,7 +179,7 @@ export function SplitPricingModal({
 				: checkingPricing && !busy
 					? t("loadingPricing", "Loading pricing…")
 					: null;
-	const actionLabel =
+	const defaultActionLabel =
 		licensePreview && onPreviewPlan
 			? t("cloudCheckout", "Start subscription")
 			: !user || needsSignIn
@@ -191,6 +195,7 @@ export function SplitPricingModal({
 									? t("cloudCheckout", "Start subscription")
 									: t("continueToCheckout", "Continue to checkout")
 								: t("retryPricing", "Retry loading pricing");
+	const actionLabel = copy?.cloudButton ?? defaultActionLabel;
 	const pending = Boolean(busy) || checkingPricing;
 	const hasIntervalPicker = offeredIntervals.length > 1;
 	const yearlySavings = hasIntervalPicker ? getYearlySavingsPercent(displayCatalog) : null;
@@ -267,15 +272,16 @@ export function SplitPricingModal({
 					}
 				>
 					{showSubscriptionPricing && <BillingLogo />}
-					<Modal.Heading>{heading}</Modal.Heading>
+					<Modal.Heading>{copy?.heading ?? heading}</Modal.Heading>
 					{showSubscriptionPricing && (
 						<p className="split-upgrade-copy text-sm text-muted">
-							{pricingReason === "redact"
-								? t(
-										"upgradeDescriptionRedact",
-										"Find and mask sensitive details in recordings.",
-									)
-								: t("upgradeAudience", "For professionals and small teams")}
+							{copy?.subtitle ??
+								(pricingReason === "redact"
+									? t(
+											"upgradeDescriptionRedact",
+											"Find and mask sensitive details in recordings.",
+										)
+									: t("upgradeAudience", "For professionals and small teams"))}
 						</p>
 					)}
 				</Modal.Header>
@@ -283,6 +289,7 @@ export function SplitPricingModal({
 			<Modal.Body className="flex min-w-0 flex-col gap-3">
 				{licensePreview && displayCatalog ? (
 					<CloudPlanPicker
+						copy={copy}
 						limits={displayCatalog.limits}
 						licenseCents={licensePreview}
 						previewOnly={previewOnly}

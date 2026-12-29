@@ -27,6 +27,8 @@ const step = z.discriminatedUnion("action", [
 		value: z.string().max(160),
 	}),
 	z.strictObject({ action: z.literal("wait"), durationMs: z.int().min(50).max(15000) }),
+	// Enter can submit forms. Keep scripted key presses limited to navigation and dismissal.
+	z.strictObject({ action: z.literal("press"), key: z.enum(["Tab", "Escape"]) }),
 	z.strictObject({ action: z.literal("scroll"), deltaY: z.int().min(-3000).max(3000) }),
 	z.strictObject({
 		action: z.literal("navigate"),
@@ -40,7 +42,7 @@ const step = z.discriminatedUnion("action", [
 export function registerDemo({ tool, send, title, media, create, ProjectError }) {
 	tool(
 		"record_demo",
-		"Record a silent 1280×720 walkthrough in a fresh hidden browser. Use a user-approved public HTTPS URL, or recordly:demo for an offline sample (#options, #sort, #search, #slider). Use CSS selectors or normalized {cx,cy}. Click custom dropdowns twice (trigger then item). select changes a native select by value. Same-origin navigation only. No sign-in, credentials, form submission, purchases or other consequential actions. Inputs are visible. Each action and actual press is timed from the recording clock. After opening the result use native edit_timeline auto_zoom without offset or click effects. Limit 3 minutes.",
+		"Record a silent 1280×720 walkthrough in a fresh hidden browser. Use a user-approved public HTTPS URL, or recordly:demo for an offline sample (#options, #sort, #search, #slider). Use CSS selectors or normalized {cx,cy}. Click custom dropdowns twice (trigger then item). select changes a native select by value. Use scroll with signed deltaY pixels, or press with Tab or Escape. Same-origin navigation only. No sign-in, credentials, form submission, purchases or other consequential actions. Inputs are visible. Each action and actual press is timed from the recording clock. After opening the result use native edit_timeline auto_zoom without offset or click effects. Limit 3 minutes.",
 		{
 			title,
 			url: z.union([

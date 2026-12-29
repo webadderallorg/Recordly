@@ -1,11 +1,11 @@
 import { flushSync } from "react-dom";
 import { type AnnotationMotion, normalizeAnnotationMotion } from "../annotationMotion";
 import {
-	type AnnotationRegion,
-	DEFAULT_ANNOTATION_STYLE,
-	getClipSourceEndMs,
-	getClipSourceStartMs,
-} from "../types";
+	applyAnnotationCommand,
+	createAnnotation,
+	nextAnnotationLayer,
+} from "../annotations/model";
+import { getClipSourceEndMs, getClipSourceStartMs } from "../types";
 import { isCursorPress } from "../videoPlayback/cursorPress";
 import type { TimelineInput } from "./agentTimeline";
 
@@ -146,31 +146,36 @@ export function agentEffects(
 		if (!content || content.length > 7 * 1024 * 1024)
 			return { error: "Invalid graphic or image too large." };
 		const { startMs, endMs, x, y, width, height } = edit;
-		const layer = regions.reduce(
-			(max, r) => Math.max(max, r.zIndex, (r.trackIndex ?? 0) + 1),
-			0,
-		);
+		const layer = nextAnnotationLayer(regions);
 		const id = "annotation-" + crypto.randomUUID();
-		const region: AnnotationRegion = {
+		const region = createAnnotation({
 			id,
 			type: "image",
 			startMs,
 			endMs,
 			content,
-			imageContent: content,
 			position: { x, y },
 			size: { width, height },
-			style: { ...DEFAULT_ANNOTATION_STYLE },
 			trackIndex: layer,
 			zIndex: layer + 1,
 			motion,
-		};
-		flushSync(() => t.setAnnotationRegions([...regions, region]));
+		});
+		flushSync(() =>
+			t.setAnnotationRegions(
+				applyAnnotationCommand(regions, { op: "insert", regions: [region] }),
+			),
+		);
 		nextLayer.current = Math.max(nextLayer.current, layer + 2);
 		return { applied: edit.op, id };
 	}
 	flushSync(() =>
-		t.setAnnotationRegions(regions.map((a) => (a === prior ? { ...a, motion } : a))),
+		t.setAnnotationRegions(
+			applyAnnotationCommand(regions, {
+				op: "edit",
+				id: edit.id,
+				edit: { op: "motion", motion },
+			}),
+		),
 	);
 	return { applied: edit.op, id: edit.id };
 }

@@ -57,9 +57,40 @@ export async function renderMetalLayout({
 		await fs.writeFile(file, Buffer.from(url.slice(22), "base64"), { mode: 0o600, flag: "wx" });
 		return file;
 	};
+	const layerImages: string[] = [];
+	let layersPath: string | undefined;
+	if (options.metalLayers) {
+		const { images, commands } = options.metalLayers;
+		if (
+			!Array.isArray(images) ||
+			!(commands instanceof Float32Array) ||
+			commands.length % 12 ||
+			commands.length > 12000000 ||
+			!commands.every(Number.isFinite)
+		)
+			throw Error("Invalid Metal layer commands");
+		let bytes = 0;
+		for (const image of images) {
+			if (session.terminating) throw Error("Metal export cancelled");
+			bytes += image.length;
+			if (bytes > 128 * 1024 * 1024) throw Error("Metal overlay texture budget exceeded");
+			const file = await saveAtlas("layer-" + layerImages.length + ".png", image);
+			if (!file) throw Error("Missing Metal layer");
+			layerImages.push(file);
+		}
+		layersPath = path.join(chunkDirectory, "layers.bin");
+		await fs.writeFile(layersPath, commands, { mode: 0o600, flag: "wx" });
+	}
 	const framesPath = options.metalFrames ? path.join(chunkDirectory, "frames.bin") : undefined;
-	if (framesPath && options.metalFrames)
-		await fs.writeFile(framesPath, options.metalFrames, { mode: 0o600, flag: "wx" });
+	if (framesPath && options.metalFrames) {
+		// Older helpers must reject this job rather than silently omit overlays or redactions.
+		const layered = layersPath || options.backgroundVideoPath;
+		await fs.writeFile(
+			framesPath,
+			layered ? [Buffer.from("LYR1"), options.metalFrames] : options.metalFrames,
+			{ mode: 0o600, flag: "wx" },
+		);
+	}
 	const cursorPath = await saveAtlas("cursor.png", options.cursorAtlasPngDataUrl);
 	const clicksPath = await saveAtlas("clicks.png", options.metalClicks);
 	const {
@@ -83,6 +114,10 @@ export async function renderMetalLayout({
 			validationStartFrame: validation?.startFrame,
 			outputPath: videoOnlyPath,
 			framesPath,
+			layersPath,
+			layerImages,
+			backgroundVideoPath: options.backgroundVideoPath,
+			backgroundBlurPx: options.backgroundBlurPx,
 			cursorPath,
 			clicksPath,
 			webcamInputPath: options.webcamInputPath,

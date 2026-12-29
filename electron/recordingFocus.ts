@@ -1,6 +1,8 @@
 import { DEFAULT_DIMMING_INTENSITY } from "../src/lib/recordingDisplayDimming";
 import type { CaptureArea, SelectedSource } from "./ipc/types";
 
+export const DIM_OUTSIDE_RECORDING_KEY = "recordly.application.dimOutsideRecording";
+
 export function recordingDisplayDimmerIntensity(
 	display: CaptureArea,
 	target: CaptureArea,
@@ -53,6 +55,7 @@ export function outsideRecordingRects(
 }
 
 export function createRecordingFocusController(deps: {
+	enabled?: () => boolean;
 	resolve: (source: SelectedSource) => Promise<CaptureArea | null>;
 	readOtherDisplayIntensity: () => number;
 	show: (bounds: CaptureArea, otherDisplayIntensity: number) => void;
@@ -88,6 +91,7 @@ export function createRecordingFocusController(deps: {
 	};
 	return {
 		async start(next: SelectedSource | null) {
+			if (deps.enabled?.() === false) return stop();
 			// Countdown and recording share a target; keep its windows alive across the transition.
 			if (source && next && JSON.stringify(source) === JSON.stringify(next)) {
 				await refresh();

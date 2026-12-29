@@ -24,7 +24,7 @@ import {
 	getCursorVisualState,
 	hasStableCursorType,
 } from "@/components/video-editor/videoPlayback/cursorVisualState";
-import { isWebcamVisibleAtSourceTime } from "@/components/video-editor/videoPlayback/webcamSync";
+import { isWebcamVisibleAtTime } from "@/components/video-editor/videoPlayback/webcamSync";
 import { getWebcamEdgeFeatherPixels } from "@/components/video-editor/webcamEdgeFeather";
 import {
 	getWebcamMotionSamples,
@@ -43,7 +43,7 @@ import type { NativeStaticLayoutZoomSample } from "./nativeStaticLayoutOverlays"
 import { getVideoShadowStrength, getWebcamShadowStrength } from "./shadowProfile";
 import { videoShadowRaster } from "./videoShadowRaster";
 
-// Each row matches the thirteen float4 fields of the Metal Frame struct. One
+// Each row contains thirteen shader float4s and one for decoder timing. One
 // binary transfer per job keeps pixel data and per-frame IPC out of Electron.
 
 const tile = 240;
@@ -263,6 +263,7 @@ export function buildMetalFrames(
 	count: number,
 	radius: number,
 	shadow: number,
+	sourceTimes?: Float64Array,
 ) {
 	const frames = new Float32Array(count * METAL_FRAME_FLOATS);
 	const clicks = clickAtlas();
@@ -289,9 +290,25 @@ export function buildMetalFrames(
 	const margin = scaleWebcamOverlayPixels(webcam?.margin ?? 24, config.width);
 	const viewport = { containerWidth: config.width, containerHeight: config.height, margin };
 	let previous: WebcamMotionLayout | undefined;
+	let previousSourceTime = 0;
 	for (let i = 0; i < count; i++) {
 		const row = frames.subarray(i * METAL_FRAME_FLOATS, (i + 1) * METAL_FRAME_FLOATS);
-		const time = (i * 1000) / config.frameRate;
+		const seconds = sourceTimes?.[i] ?? i / config.frameRate;
+		// Store whole and fractional seconds separately to keep sub-frame
+		// precision on long recordings. During gaps hold the previous source
+		// frame so neither decoder needs to seek through unused footage.
+		if (sourceTimes) {
+			if (seconds >= 0) previousSourceTime = seconds;
+			row[52] = Math.floor(previousSourceTime);
+			row[53] = previousSourceTime - row[52];
+			row[54] = 1;
+		}
+		row[55] = webcam?.loop ? 1 : 0;
+		if (seconds < 0) {
+			previous = undefined;
+			continue;
+		}
+		const time = seconds * 1000;
 		const pose = zoom?.[i] ?? { scale: 1, x: 0, y: 0 };
 		const { scale } = pose;
 		row.set([
@@ -322,7 +339,7 @@ export function buildMetalFrames(
 				4,
 			);
 		}
-		if (webcam?.enabled && isWebcamVisibleAtSourceTime(webcam, time / 1000)) {
+		if (webcam?.enabled && isWebcamVisibleAtTime(webcam, time, (i * 1000) / config.frameRate)) {
 			const shape = webcam.shape ?? "squircle";
 			const { width, height } = getWebcamOverlayDimensionsPx({
 				...viewport,

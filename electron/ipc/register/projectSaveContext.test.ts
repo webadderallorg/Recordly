@@ -80,8 +80,9 @@ vi.mock("../project/manager", () => ({
 	rememberRecentProject: mocks.recent,
 	getProjectThumbnailPath: (value: string) => `${value}.png`,
 	getProjectThumbnailPaths: (value: string) => [`${value}.png`],
-	loadRecentProjectPaths: async () => [projectAPath, projectBPath],
-	saveRecentProjectPaths: mocks.saveRecent,
+	updateRecentProjectPaths: async (update: (paths: string[]) => string[] | Promise<string[]>) =>
+		mocks.saveRecent(await update([projectAPath, projectBPath])),
+	forgetPendingProjectCopy: vi.fn(),
 }));
 vi.mock("../project/libraryDeletion", () => ({
 	prepareLibraryDeletion: mocks.prepareDeletion,

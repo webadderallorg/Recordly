@@ -31,6 +31,25 @@ export function Dashboard(props: DashboardProps) {
 		operation.finish("succeeded");
 	}, [open, section]);
 	const view = { ...props, ...model };
+	const toolbar = model.section !== "settings" && model.section !== "shared" && (
+		<>
+			<DashboardAnnouncements config={props.announcementConfig} />
+			<DashboardToolbar
+				key={model.section}
+				{...view}
+				compact
+				title={model.activeFolder?.name}
+				selecting={model.selecting}
+				optionsActive={
+					model.period !== "all" ||
+					model.sort !== "recent" ||
+					model.sortDirection !== "desc"
+				}
+			>
+				<DashboardFilters {...view} onCleanup={() => model.setCleanupOpen(true)} />
+			</DashboardToolbar>
+		</>
+	);
 	return (
 		<>
 			<Modal isOpen={props.open} onOpenChange={props.onOpenChange}>
@@ -104,30 +123,7 @@ export function Dashboard(props: DashboardProps) {
 							<div className="flex min-h-0 flex-1">
 								<DashboardSidebar {...view} />
 								<Card className="app-frame-surface my-3 mr-3 flex min-h-0 min-w-0 flex-1 flex-col gap-0 overflow-hidden rounded-3xl bg-surface p-0 shadow-sm">
-									{model.section !== "settings" && model.section !== "shared" && (
-										<>
-											<DashboardAnnouncements
-												config={props.announcementConfig}
-											/>
-											<DashboardToolbar
-												key={model.section}
-												{...view}
-												compact
-												title={model.activeFolder?.name}
-												selecting={model.selecting}
-												optionsActive={
-													model.period !== "all" ||
-													model.sort !== "recent" ||
-													model.sortDirection !== "desc"
-												}
-											>
-												<DashboardFilters
-													{...view}
-													onCleanup={() => model.setCleanupOpen(true)}
-												/>
-											</DashboardToolbar>
-										</>
-									)}
+									{toolbar}
 									<DashboardGrid {...view} />
 								</Card>
 							</div>

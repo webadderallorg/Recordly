@@ -101,13 +101,7 @@
 	width: 1.05em;
 	height: 1.05em;
 	flex-shrink: 0;
-	background: var(--accent);
-	mask-size: contain;
-	mask-repeat: no-repeat;
-	mask-position: center;
-	-webkit-mask-size: contain;
-	-webkit-mask-repeat: no-repeat;
-	-webkit-mask-position: center;
+	color: var(--accent);
 }
 
 .recordly-signin-hero {

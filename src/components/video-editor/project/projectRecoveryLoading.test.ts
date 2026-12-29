@@ -204,6 +204,37 @@ it("defers the hidden library refresh until Home is reopened after saving the ac
 	);
 });
 
+it("retains webcam edits on a late sidecar update but resets them for a different camera", () => {
+	const videoPath = "/recordings/test.mp4";
+	const webcamPath = "/recordings/test-webcam.mp4";
+	const previous = {
+		sourcePath: webcamPath,
+		enabled: false,
+		hideAfterMs: 1200,
+		visibleRanges: [{ startMs: 200, endMs: 800 }],
+	};
+	const setWebcam = vi.fn();
+	const onRecordingSessionChanged = vi.fn();
+	const refreshAudio = vi.fn();
+	vi.stubGlobal("window", { electronAPI: { onRecordingSessionChanged } });
+	useInitialEditorSource({
+		videoSourcePath: videoPath,
+		appearance: { webcam: previous, setWebcam },
+		timeline: { setSourceAudioFallbackRefreshKey: refreshAudio },
+	} as unknown as Parameters<typeof useInitialEditorSource>[0]);
+	hooks.effects[1]();
+	const update = onRecordingSessionChanged.mock.calls[0][0];
+	update({ videoPath, webcamPath, timeOffsetMs: 40 });
+	expect(setWebcam.mock.calls[0][0](previous)).toMatchObject({ ...previous, timeOffsetMs: 40 });
+	expect(refreshAudio).toHaveBeenCalledOnce();
+	update({ videoPath, webcamPath: "/recordings/replacement.mp4" });
+	expect(setWebcam.mock.calls[1][0](previous)).toMatchObject({
+		enabled: true,
+		hideAfterMs: undefined,
+		visibleRanges: undefined,
+	});
+});
+
 it("hydrates the recovered launch project and reports recovery after application", async () => {
 	vi.stubGlobal("window", {
 		electronAPI: {

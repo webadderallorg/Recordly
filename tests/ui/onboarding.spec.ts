@@ -701,7 +701,7 @@ for (const signedIn of [true, false]) {
 		await expect(tour.getByText("Your account", { exact: true })).toHaveCount(0);
 		const music = tour.getByRole("button", { name: "Mute welcome music", exact: true });
 		const pausedMusic = tour.getByRole("button", { name: "Unmute welcome music", exact: true });
-		const audio = tour.locator("audio");
+		const audio = page.locator("[data-welcome-soundtrack]");
 		const expectPlaying = async () => {
 			await expect(music.or(pausedMusic)).toBeVisible();
 			if (await pausedMusic.isVisible()) await pausedMusic.click();
@@ -786,7 +786,7 @@ test("Review permission setup uses onboarding preview in development", async ({ 
 	await expect(tour.getByRole("heading", { name: "Allow Recordly to record" })).toBeVisible();
 });
 
-test("welcome mark and video blend into floating blue blobs regardless of reduced motion", async ({
+test("welcome mark and video blend into blue blobs that respect reduced motion", async ({
 	page,
 }) => {
 	await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: false });
@@ -795,26 +795,25 @@ test("welcome mark and video blend into floating blue blobs regardless of reduce
 	await page.goto("/?windowType=onboarding&onboardingPreview=1");
 	await expect(page.getByRole("heading", { name: "Welcome to Recordly" })).toBeVisible();
 	const styles = await page.locator(".onboarding-title-logo").evaluate((logo) => {
-		const style = getComputedStyle(logo);
-		const root = document.querySelector(".onboarding-layout")!;
-		const pulse = getComputedStyle(root.querySelector(".onboarding-blob")!);
+		const style = getComputedStyle(logo, "::before");
 		const artwork = getComputedStyle(document.querySelector(".onboarding-artwork")!);
 		return {
 			color: style.backgroundColor,
 			mask: style.maskImage,
-			pulse: pulse.animationName,
-			duration: pulse.animationDuration,
 			fade: artwork.maskImage,
 		};
 	});
 	expect(styles.color).not.toBe("rgba(0, 0, 0, 0)");
 	expect(styles.mask).toContain("recordly-mark.svg");
-	expect(styles.pulse).toBe("onboarding-blob-one");
-	expect(styles.duration).toBe("12s");
 	expect(styles.fade).toContain("rgba(0, 0, 0, 0) 100%");
-	await expect(page.locator(".onboarding-blob")).toHaveCount(3);
-	const position = () =>
-		page.locator(".onboarding-blob-one").evaluate((el) => el.getBoundingClientRect().x);
+	const blobs = page.locator(".onboarding-blob");
+	await expect(blobs).toHaveCount(3);
+	for (const blob of await blobs.all()) await expect(blob).toHaveCSS("animation-name", "none");
+	await page.emulateMedia({ reducedMotion: "no-preference" });
+	const pulse = page.locator(".onboarding-blob-one");
+	await expect(pulse).toHaveCSS("animation-name", "onboarding-blob-one");
+	await expect(pulse).toHaveCSS("animation-duration", "12s");
+	const position = () => pulse.evaluate((el) => el.getBoundingClientRect().x);
 	const initialPosition = await position();
 	await expect
 		.poll(async () => Math.abs((await position()) - initialPosition), { timeout: 6000 })

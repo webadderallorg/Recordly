@@ -61,6 +61,7 @@ import { ChatRoundWarningIcon as ChatRoundWarningBold } from "@solar-icons/react
 import { CheckIcon as CheckBold } from "@solar-icons/react/bold/check";
 import { CheckCircleIcon as CheckCircleBold } from "@solar-icons/react/bold/check-circle";
 import { ClapperboardIcon as ClapperboardBold } from "@solar-icons/react/bold/clapperboard";
+import { ClipboardCheckIcon as ClipboardCheckBold } from "@solar-icons/react/bold/clipboard-check";
 import { CloseIcon as CloseBold } from "@solar-icons/react/bold/close";
 import { CloudIcon as CloudBold } from "@solar-icons/react/bold/cloud";
 import { CloudUploadIcon as CloudUploadBold } from "@solar-icons/react/bold/cloud-upload";
@@ -95,6 +96,7 @@ import { NotificationUnreadIcon as NotificationUnreadBold } from "@solar-icons/r
 import { PaletteIcon as PaletteBold } from "@solar-icons/react/bold/palette";
 import { PauseIcon as PauseBold } from "@solar-icons/react/bold/pause";
 import { PenIcon as PenBold } from "@solar-icons/react/bold/pen";
+import { PinIcon as PinBold } from "@solar-icons/react/bold/pin";
 import { PlayIcon as PlayBold } from "@solar-icons/react/bold/play";
 import { QuestionCircleIcon as QuestionCircleBold } from "@solar-icons/react/bold/question-circle";
 import { RefreshIcon as RefreshBold } from "@solar-icons/react/bold/refresh";
@@ -115,6 +117,7 @@ import { TextItalicIcon as TextItalicBold } from "@solar-icons/react/bold/text-i
 import { TextUnderlineIcon as TextUnderlineBold } from "@solar-icons/react/bold/text-underline";
 import { TranslationIcon as TranslationBold } from "@solar-icons/react/bold/translation";
 import { TrashBinTrashIcon as TrashBinTrashBold } from "@solar-icons/react/bold/trash-bin-trash";
+import { Tuning2Icon as Tuning2Bold } from "@solar-icons/react/bold/tuning-2";
 import { UploadIcon as UploadBold } from "@solar-icons/react/bold/upload";
 import { UserIcon as UserBold } from "@solar-icons/react/bold/user";
 import { UserCircleIcon as UserCircleBold } from "@solar-icons/react/bold/user-circle";
@@ -143,6 +146,7 @@ import { ChatRoundWarningIcon as ChatRoundWarningLinear } from "@solar-icons/rea
 import { CheckIcon as CheckLinear } from "@solar-icons/react/linear/check";
 import { CheckCircleIcon as CheckCircleLinear } from "@solar-icons/react/linear/check-circle";
 import { ClapperboardIcon as ClapperboardLinear } from "@solar-icons/react/linear/clapperboard";
+import { ClipboardCheckIcon as ClipboardCheckLinear } from "@solar-icons/react/linear/clipboard-check";
 import { CloseIcon as CloseLinear } from "@solar-icons/react/linear/close";
 import { CloudIcon as CloudLinear } from "@solar-icons/react/linear/cloud";
 import { CloudUploadIcon as CloudUploadLinear } from "@solar-icons/react/linear/cloud-upload";
@@ -176,6 +180,7 @@ import { NotificationUnreadIcon as NotificationUnreadLinear } from "@solar-icons
 import { PaletteIcon as PaletteLinear } from "@solar-icons/react/linear/palette";
 import { PauseIcon as PauseLinear } from "@solar-icons/react/linear/pause";
 import { PenIcon as PenLinear } from "@solar-icons/react/linear/pen";
+import { PinIcon as PinLinear } from "@solar-icons/react/linear/pin";
 import { PlayIcon as PlayLinear } from "@solar-icons/react/linear/play";
 import { QuestionCircleIcon as QuestionCircleLinear } from "@solar-icons/react/linear/question-circle";
 import { RefreshIcon as RefreshLinear } from "@solar-icons/react/linear/refresh";
@@ -196,6 +201,7 @@ import { TextItalicIcon as TextItalicLinear } from "@solar-icons/react/linear/te
 import { TextUnderlineIcon as TextUnderlineLinear } from "@solar-icons/react/linear/text-underline";
 import { TranslationIcon as TranslationLinear } from "@solar-icons/react/linear/translation";
 import { TrashBinTrashIcon as TrashBinTrashLinear } from "@solar-icons/react/linear/trash-bin-trash";
+import { Tuning2Icon as Tuning2Linear } from "@solar-icons/react/linear/tuning-2";
 import { UploadIcon as UploadLinear } from "@solar-icons/react/linear/upload";
 import { UserIcon as UserLinear } from "@solar-icons/react/linear/user";
 import { UserCircleIcon as UserCircleLinear } from "@solar-icons/react/linear/user-circle";
@@ -307,6 +313,9 @@ export const SpeakerXIcon = solar(VolumeCrossLinear, VolumeCrossBold);
 export const SunIcon = solar(SunLinear, SunBold);
 export const TextB = solar(TextBoldLinear, TextBoldBold);
 export const TextItalic = solar(TextItalicLinear, TextItalicBold);
+export const ClipboardCheckIcon = solar(ClipboardCheckLinear, ClipboardCheckBold);
+export const TuningIcon = solar(Tuning2Linear, Tuning2Bold);
+export const PinIcon = solar(PinLinear, PinBold);
 export const TextT = solar(TextFieldLinear, TextFieldBold);
 export const TextUnderline = solar(TextUnderlineLinear, TextUnderlineBold);
 export const TimerIcon = solar(StopwatchLinear, StopwatchBold);

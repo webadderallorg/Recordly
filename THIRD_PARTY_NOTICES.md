@@ -84,6 +84,12 @@ DM Sans is licensed under the SIL Open Font License, Version 1.1. The unmodified
 
 Copyright 2016 The Inter Project Authors. Recordly bundles the Inter variable font under the SIL Open Font License, Version 1.1. The full license is included in [src/assets/fonts/inter/OFL.txt](src/assets/fonts/inter/OFL.txt). [Inter project](https://github.com/rsms/inter)
 
+## Webadderall Sans
+
+Webadderall Sans is a modified version of Inter. Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter).
+
+Recordly bundles the variable web font under the [SIL Open Font License, Version 1.1](src/assets/fonts/webadderall-sans/OFL.txt). The desktop distribution includes the license at `licenses/assets/fonts/webadderall-sans/OFL.txt`.
+
 ## Open Runde
 
 Recordly bundles the regular, medium, semibold and bold weights of Open Runde. The [font license](src/assets/fonts/open-runde/LICENSE.txt) is included in the desktop distribution under `licenses/assets/fonts/open-runde/LICENSE.txt`.

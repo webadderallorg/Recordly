@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 test("an unavailable camera replaces its preview and only sends a report on request", async ({
 	page,
@@ -27,7 +28,7 @@ test("an unavailable camera replaces its preview and only sends a report on requ
 		reports.push(route.request().postDataJSON());
 		await route.fulfill({ json: { success: true } });
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const preview = page.locator("[data-floating-webcam-preview]");
 	const report = preview.getByRole("button", { name: "Report Error" });
 	await expect(preview.getByText("Webcam unavailable", { exact: true })).toBeVisible();
@@ -104,7 +105,7 @@ test("webcam and HUD stay docked across recording states and drag together withi
 		};
 		navigator.mediaDevices.enumerateDevices = async () => [];
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const preview = page.locator("[data-floating-webcam-preview]");
 	const bar = page.locator("[data-recording-state]");
 	await expect(preview).toBeVisible();
@@ -235,7 +236,7 @@ test("a full disk during webcam recording explains the cause and keeps the code 
 		reports.push(route.request().postDataJSON());
 		await route.fulfill({ json: { success: true } });
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	await page.getByRole("button", { name: "Record", exact: true }).click();
 	const message =
 		"Recording stopped because the disk is full. Free up space before the next take. (ENOSPC)";

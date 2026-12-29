@@ -49,6 +49,7 @@ async function fixture() {
 		"src/assets/fonts/dm-sans",
 		"src/assets/fonts/inter",
 		"src/assets/fonts/open-runde",
+		"src/assets/fonts/webadderall-sans",
 		"src/assets/mcp",
 		"src/assets/fonts/tiktok-sans",
 		"src/assets/liquid-glass",
@@ -179,6 +180,7 @@ describe("desktop distribution notices", () => {
 			["src/assets/fonts/dm-sans/OFL.txt", "assets/fonts/dm-sans/OFL.txt"],
 			["src/assets/fonts/inter/OFL.txt", "assets/fonts/inter/OFL.txt"],
 			["src/assets/fonts/open-runde/LICENSE.txt", "assets/fonts/open-runde/LICENSE.txt"],
+			["src/assets/fonts/webadderall-sans/OFL.txt", "assets/fonts/webadderall-sans/OFL.txt"],
 			["src/assets/mcp/NOTICES.txt", "assets/mcp/NOTICES.txt"],
 			["src/assets/fonts/tiktok-sans/OFL.txt", "assets/fonts/tiktok-sans/OFL.txt"],
 			[

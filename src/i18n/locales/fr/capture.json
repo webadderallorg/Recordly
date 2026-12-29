@@ -1,6 +1,7 @@
 {
 	"entireScreen": "Écran entier",
 	"area": "Zone",
+	"dragArea": "Faites glisser pour sélectionner une zone",
 	"selectArea": "Sélectionner la zone",
 	"chooseAnotherSource": "Choisir une autre source",
 	"microphoneLevel": "Niveau du microphone",

@@ -1,14 +1,14 @@
-import { clickPulse } from "./clickPulse";
 import type { Graphics } from "pixi.js";
 import {
 	type CursorClickEffectStyle,
-	isClickPulse,
 	type CursorPerButtonClickEffects,
 	DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
+	isClickPulse,
 	normalizeCursorClickEffectColor,
 	type ResolvedClickEffect,
 	resolveClickEffectForButton,
 } from "../types";
+import { clickPulse } from "./clickPulse";
 
 /** Renderer config fields that decide how a click is drawn. */
 interface ClickEffectRenderConfig {

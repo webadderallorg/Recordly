@@ -81,6 +81,12 @@ function browserDriver(wc: WebContents, script: Script, signal: AbortSignal): Br
 				throw new DemoError("Only text, search and textarea controls accept demo text.");
 			await wc.debugger.sendCommand("Input.insertText", { text });
 		},
+		async press(key) {
+			const event = { key, code: key, windowsVirtualKeyCode: key === "Tab" ? 9 : 27 };
+			for (const type of ["rawKeyDown", "keyUp"]) {
+				await wc.debugger.sendCommand("Input.dispatchKeyEvent", { type, ...event });
+			}
+		},
 		async navigate(path) {
 			await wc.loadURL(new URL(path, script.url).href);
 		},
