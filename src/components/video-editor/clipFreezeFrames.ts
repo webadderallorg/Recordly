@@ -34,7 +34,7 @@ export interface BlockedClipFreezeFrameChange {
 }
 
 /**
- * A freeze requested on a clip's last frame holds a frame this far before the clip's source end,
+ * A freeze requested at a clip's exact end holds a frame this far before the clip's source end,
  * so that both preview playback and export reach the held frame before the clip ends.
  */
 const LAST_HOLDABLE_FRAME_MARGIN_MS = 100;
@@ -219,11 +219,11 @@ export function planAddClipFreezeFrame(params: {
 
 	const requestedOffsetMs =
 		mapTimelineTimeToSourceTime(timelineMs, [clip]) - getClipSourceStartMs(clip);
-	const offsetMs = Math.max(
-		0,
-		Math.min(sourceDurationMs - LAST_HOLDABLE_FRAME_MARGIN_MS, requestedOffsetMs),
-	);
-	// A trim can put an existing hold inside the safety margin for new holds.
+	// An interior playhead already identifies a frame. Only guard against rounding
+	// up to the exclusive source out-point when playback is slowed down.
+	const marginMs = timelineMs === clip.endMs ? LAST_HOLDABLE_FRAME_MARGIN_MS : 1;
+	const offsetMs = Math.max(0, Math.min(sourceDurationMs - marginMs, requestedOffsetMs));
+	// Prefer the exact frame over a clamped fallback when reusing an existing hold.
 	const sameFrameHold =
 		clip.freezeFrames?.find((frame) => frame.offsetMs === requestedOffsetMs) ??
 		clip.freezeFrames?.find((frame) => frame.offsetMs === offsetMs);

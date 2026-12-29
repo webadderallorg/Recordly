@@ -46,7 +46,7 @@ export function timelineSourceSampler(span: Span, source: Span, holds: Filmstrip
 }
 
 /** Sample the visible edit in source coordinates, including source trims and speed. */
-export function filmstripSampleTimes(
+export function filmstripSamples(
 	span: Span,
 	source: Span,
 	visible: Span,
@@ -55,21 +55,35 @@ export function filmstripSampleTimes(
 ) {
 	const start = Math.max(span.start, visible.start);
 	const end = Math.min(span.end, visible.end);
-	if (end <= start || span.end <= span.start || count < 1) return [];
+	if (end <= start || span.end <= span.start || count < 1) return { times: [], toleranceMs: 0 };
 	const sample = timelineSourceSampler(span, source, holds);
-	return Array.from({ length: count }, (_, index) => {
-		const timelineMs = start + ((index + 0.5) / count) * (end - start);
-		return sample(timelineMs);
+	const centers = Array.from(
+		{ length: count },
+		(_, index) => start + ((index + 0.5) / count) * (end - start),
+	);
+	const times = centers.map(sample);
+	if (!holds?.length || count < 2)
+		return { times, toleranceMs: filmstripKeyframeTolerance(times) };
+
+	// The worker can only substitute an earlier keyframe. Limit that search to
+	// the preceding quarter tile in source time, including near a resume boundary.
+	const quarter = (end - start) / count / 4;
+	const toleranceMs = centers.map((center, index) => {
+		const relative = center - span.start;
+		if (holds.some((hold) => relative >= hold.start && relative < hold.end)) return 0;
+		return keyframeLookback(times[index] - sample(center - quarter));
 	});
+	return { times, toleranceMs };
 }
 
 /** Only wide, evenly spaced timeline tiles can opt in to representative keyframes. */
 export function filmstripKeyframeTolerance(times: number[]) {
 	if (times.length < 2) return 0;
-	const spacing = times[1] - times[0];
-	if (spacing < 4000) return 0;
-	// Never sample outside the middle half of the source tile, even near a trim.
-	return Math.min(2000, spacing / 4);
+	return keyframeLookback((times[1] - times[0]) / 4);
+}
+
+function keyframeLookback(quarterTileMs: number) {
+	return quarterTileMs < 1000 ? 0 : Math.min(2000, quarterTileMs);
 }
 
 export function filmstripRepresentativeTime(

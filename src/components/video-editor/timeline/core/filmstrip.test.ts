@@ -8,9 +8,13 @@ import {
 	displayHoldSpans,
 	filmstripKeyframeTolerance,
 	filmstripRepresentativeTime,
-	filmstripSampleTimes,
+	filmstripSamples,
 	timelineSourceSampler,
 } from "./filmstrip";
+
+function filmstripSampleTimes(...args: Parameters<typeof filmstripSamples>) {
+	return filmstripSamples(...args).times;
+}
 
 describe("filmstrip source sampling", () => {
 	it("samples a trimmed and sped-up clip in its original source", () => {
@@ -54,6 +58,20 @@ describe("filmstrip source sampling", () => {
 });
 
 describe("representative filmstrip sampling", () => {
+	it("keeps moving tiles representative on both sides of a precise hold", () => {
+		const span = { start: 1000, end: 25000 };
+		const source = { start: 0, end: 18000 };
+		const holds = [{ start: 8000, end: 14000, sourceMs: 8000 }];
+		expect(filmstripSamples(span, source, span, 4, holds)).toEqual({
+			times: [3000, 8000, 9000, 15000],
+			toleranceMs: [1500, 0, 1000, 1500],
+		});
+		expect(filmstripSamples(span, source, { start: 8000, end: 20000 }, 2, holds)).toEqual({
+			times: [8000, 10000],
+			toleranceMs: [0, 1500],
+		});
+	});
+
 	it("keeps precise centers when zoomed in or requesting a single thumbnail", () => {
 		expect(filmstripKeyframeTolerance([1000])).toBe(0);
 		expect(filmstripKeyframeTolerance([1000, 1150, 1300])).toBe(0);

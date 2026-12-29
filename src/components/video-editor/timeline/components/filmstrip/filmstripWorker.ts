@@ -1,7 +1,7 @@
 export interface FilmstripRequest {
 	url: string;
 	times: number[];
-	toleranceMs: number;
+	toleranceMs: number | number[];
 }
 
 /** One job per worker. Termination also cancels outstanding range reads and decoder work. */

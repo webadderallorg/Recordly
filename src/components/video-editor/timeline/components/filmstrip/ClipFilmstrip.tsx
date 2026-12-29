@@ -2,7 +2,7 @@ import { type Span, useTimelineContext } from "dnd-timeline";
 import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { FilmstripHold } from "../../core/filmstrip";
-import { filmstripKeyframeTolerance, filmstripSampleTimes } from "../../core/filmstrip";
+import { filmstripSamples } from "../../core/filmstrip";
 import { extractFilmstrip } from "./frameCache";
 
 export function ClipFilmstrip({
@@ -101,7 +101,7 @@ function FilmstripTiles({
 	const [loading, setLoading] = useState(true);
 	useEffect(() => {
 		const controller = new AbortController();
-		const times = filmstripSampleTimes(
+		const { times, toleranceMs } = filmstripSamples(
 			{ start: span.start, end: span.end },
 			{ start: sourceSpan.start, end: sourceSpan.end },
 			windowRange,
@@ -110,7 +110,7 @@ function FilmstripTiles({
 		);
 		const slots = new Array<string>(times.length);
 		void extractFilmstrip(path, times, controller.signal, {
-			toleranceMs: freezeSpans?.length ? 0 : filmstripKeyframeTolerance(times),
+			toleranceMs,
 			onFrame(index, frame) {
 				if (controller.signal.aborted) return;
 				slots[index] = frame;

@@ -438,3 +438,29 @@ describe("freeze edits across independent clip runs", () => {
 		).toEqual({ blockedReason: "zoom-overlap" });
 	});
 });
+
+it.each([
+	{ duration: 50, speed: 1, playhead: 25, expected: 25 },
+	{ duration: 500, speed: 1, playhead: 490, expected: 490 },
+	{ duration: 100, speed: 0.5, playhead: 50, expected: 25 },
+	{ duration: 100, speed: 0.5, playhead: 99, expected: 49 },
+	{ duration: 50, speed: 1, playhead: 50, expected: 0 },
+])("holds the selected frame at $playhead ms in a $duration ms clip at $speed×", ({
+	duration,
+	speed,
+	playhead,
+	expected,
+}) => {
+	const clip = { id: "trim", startMs: 1000, endMs: 1000 + duration, sourceStartMs: 8000, speed };
+	const plan = planAddClipFreezeFrame({
+		clipRegions: [clip],
+		zoomRegions: [],
+		timelineMs: clip.startMs + playhead,
+		durationMs: 2000,
+		freezeFrameId: "new",
+	});
+	expect(plan).toMatchObject({
+		created: true,
+		clipRegions: [{ freezeFrames: [{ offsetMs: expected }] }],
+	});
+});
