@@ -84,10 +84,11 @@ function readStore(strict = false): Partial<Record<StorageLocationKey, string>> 
 		}
 		return next;
 	} catch (error) {
-		// A first run has no settings file; any other failure means "use defaults".
+		// A missing file means defaults. On other read failures, keep the last usable settings.
 		if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
 			if (strict) throw error;
 			console.error("Could not read storage locations:", error);
+			return stored;
 		}
 		return {};
 	}
@@ -198,7 +199,7 @@ export async function withCaptionModelDownload<T>(install: () => Promise<T>): Pr
 	try {
 		if (activeModelDownloads === 1) {
 			// A different instance may have changed the root since this one started.
-			stored = readStore(true);
+			stored = readStore();
 			loaded = true;
 		}
 		return await install();

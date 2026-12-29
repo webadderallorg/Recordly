@@ -235,3 +235,23 @@ it("releases the shared model folder when an installer fails", async () => {
 	).rejects.toThrow("download failed");
 	expect((await storage.updateStorageLocations({ captionModels: null })).warnings).toEqual([]);
 });
+
+it("keeps the last usable model directory if settings become unreadable between installs", async () => {
+	const storage = await freshModule();
+	const settings = path.join(mocked.userDataPath, "storage-locations.json");
+	const models = path.join(mocked.userDataPath, "my-models");
+	await storage.updateStorageLocations({ captionModels: models });
+	await fs.writeFile(settings, "{");
+	const install = async () => storage.getConfiguredCaptionModelsDir();
+	const log = vi.spyOn(console, "error").mockImplementation(() => {});
+	try {
+		await expect(storage.withCaptionModelDownload(install)).resolves.toBe(models);
+		expect(log).toHaveBeenCalled();
+	} finally {
+		log.mockRestore();
+	}
+	await expect(storage.updateStorageLocations({ exports: mocked.downloads })).rejects.toThrow();
+	expect(await fs.readFile(settings, "utf8")).toBe("{");
+	await fs.writeFile(settings, "{}");
+	await expect(storage.withCaptionModelDownload(install)).resolves.toBeUndefined();
+});
