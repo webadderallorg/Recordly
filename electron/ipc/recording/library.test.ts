@@ -54,6 +54,7 @@ import { discardRecordingImport, importRecording } from "./importRecording";
 import {
 	clearRecordingTrashUndo,
 	listRecordings,
+	resolveRecordingTake,
 	setRecordingsRemoved,
 	trashRecordingSources,
 } from "./library";
@@ -524,4 +525,22 @@ it("Raw includes camera and audio sources without including metadata or symlinks
 	await fs.symlink(path.join(state.root, "screen.mp4"), path.join(state.root, "linked.mp4"));
 	expect((await listRecordings(true)).map((entry) => entry.name).sort()).toEqual(files.sort());
 	expect((await listRecordings()).map((entry) => entry.name)).toEqual(["screen.mp4"]);
+});
+
+it("accepts a library directory alias but rejects a same-named import and a linked file", async () => {
+	const name = "recording-1.mp4";
+	const file = path.join(state.root, name);
+	const alias = path.join(state.root, "alias");
+	const imports = path.join(state.root, "imports");
+	await fs.writeFile(file, "video");
+	await fs.symlink(state.root, alias, "junction");
+	await fs.mkdir(imports);
+	await fs.writeFile(path.join(imports, name), "other");
+	expect(await resolveRecordingTake(path.join(alias, name))).toBe(file);
+	expect(await resolveRecordingTake(path.join(imports, name))).toBeNull();
+	if (process.platform !== "win32") {
+		const link = path.join(state.root, "recording-link.mp4");
+		await fs.symlink(file, link);
+		expect(await resolveRecordingTake(link)).toBeNull();
+	}
 });

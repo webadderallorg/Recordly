@@ -1068,6 +1068,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getProjectPreview: (projectPath: string) =>
 		ipcRenderer.invoke("get-project-preview", projectPath),
 	findDuplicateRecordingSources: () => ipcRenderer.invoke("find-duplicate-recording-sources"),
+	resolveRecordingTake: (file: string) => ipcRenderer.invoke("resolve-recording-take", file),
 	listRecordings: (includeSources?: boolean) =>
 		invokeWithDiagnostics("list-recordings", includeSources),
 	setRecordingsRemoved: (paths: string[], removed: boolean) =>

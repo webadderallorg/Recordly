@@ -354,22 +354,20 @@ it.each([
 	false,
 ])("keeps the open take when only project deletion is confirmed (deleted=%s)", async (deleted) => {
 	const take = "/recordings/recording-1.mp4";
-	const restore = vi.fn().mockResolvedValue({ success: true });
 	const hud = vi.fn();
 	const clear = vi.fn();
 	vi.stubGlobal("window", {
 		electronAPI: {
-			clearCurrentVideoPath: vi.fn().mockResolvedValue({ success: true }),
-			trashProjectFiles: vi.fn().mockResolvedValue({
-				deleted: deleted ? [path] : [],
-				errors: deleted ? [] : ["locked"],
-				sourcesDeleted: [],
-			}),
-			setCurrentVideoPath: restore,
 			showRecordingHud: hud,
 		},
 	});
+	const discardRecording = vi.fn().mockResolvedValue({
+		deleted: deleted ? [path] : [],
+		errors: deleted ? [] : ["locked"],
+		sourcesDeleted: [],
+	});
 	const actions = useProjectOpenActions({
+		discardRecording,
 		project: {
 			currentProjectPath: path,
 			videoSourcePath: take,
@@ -383,8 +381,8 @@ it.each([
 		refreshProjectLibrary: vi.fn().mockResolvedValue(undefined),
 	} as unknown as Parameters<typeof useProjectOpenActions>[0]);
 	commitLayoutEffects();
-	await actions.handleDiscardAndRecordAgain();
-	expect(restore).toHaveBeenCalledWith(take, { preserveProjectPath: !deleted });
+	await actions.handleDiscardAndRecordAgain(take);
+	expect(discardRecording).toHaveBeenCalledWith(path, take);
 	expect(clear).not.toHaveBeenCalled();
 	expect(hud).not.toHaveBeenCalled();
 });

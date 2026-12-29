@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { discardOutcome, isDiscardableTake, isLibraryTake, isTakeTrashed } from "./discardableTake";
+import { discardOutcome, isDiscardableTake, isTakeTrashed } from "./discardableTake";
 
 describe("isDiscardableTake", () => {
 	it("accepts auto-named recordings on POSIX, Windows and file URLs", () => {
@@ -56,8 +56,7 @@ describe("isTakeTrashed", () => {
 	it("requires a matching library path and confirmed removal of that exact recording", () => {
 		const file = "/recordings/recording-1.mp4";
 		const imported = "/tmp/recording-1.mp4";
-		expect(isLibraryTake(imported, [{ path: file }])).toBe(false);
-		expect(isLibraryTake("file:///recordings/recording-1.mp4", [{ path: file }])).toBe(true);
+		expect(isTakeTrashed([file], "file:///recordings/recording-1.mp4")).toBe(true);
 		expect(isTakeTrashed([file], imported)).toBe(false);
 	});
 

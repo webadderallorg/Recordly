@@ -56,6 +56,24 @@ export function trashRecordingSources(paths: unknown) {
 	return task;
 }
 
+// Resolve aliases of the library directory, never a symlink in place of the take.
+export async function resolveRecordingTake(file: string): Promise<string | null> {
+	try {
+		if (typeof file !== "string" || !path.isAbsolute(file)) return null;
+		const name = path.basename(file);
+		if (!name.startsWith("recording-") || !isRecording(name)) return null;
+		const root = await fs.realpath(await getRecordingsDir());
+		if ((await fs.realpath(path.dirname(file))) !== root) return null;
+		const candidate = path.join(root, name);
+		const stat = await fs.lstat(candidate);
+		if (!stat.isFile() || !stat.size) return null;
+		const resolved = await fs.realpath(candidate);
+		return path.dirname(resolved) === root ? resolved : null;
+	} catch {
+		return null;
+	}
+}
+
 export function listRecordings(includeSources = false): Promise<RecordingLibraryEntry[]> {
 	const task = mutation.then(async () => {
 		const root = await fs.realpath(await getRecordingsDir());

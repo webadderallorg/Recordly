@@ -15,11 +15,6 @@ export function isTakeTrashed(sourcesDeleted: string[] | undefined, recordingPat
 	return Boolean(take && sourcesDeleted?.some((file) => normalizedPath(file) === take));
 }
 
-export function isLibraryTake(source: string, entries: readonly { path: string }[]) {
-	const take = normalizedPath(source);
-	return isDiscardableTake(take) && entries.some((entry) => normalizedPath(entry.path) === take);
-}
-
 /**
  * "complete" requires confirmed deletion of both the project and the take. "partial" means the
  * project left but a take or companion file is still on disk. "failed" means the project stayed.

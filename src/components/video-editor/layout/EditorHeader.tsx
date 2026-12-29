@@ -30,7 +30,8 @@ import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
 import type { useExportSettings } from "../export/useExportSettings";
 import type { useExportStatusViewModel } from "../export/useExportStatusViewModel";
-import { isDiscardableTake, isLibraryTake } from "../project/discardableTake";
+import { isDiscardableTake } from "../project/discardableTake";
+import { fromFileUrl } from "../projectMediaPaths";
 import type { useProjectState } from "../state/useProjectState";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import { AppFrameHeader } from "./AppFrameHeader";
@@ -52,7 +53,7 @@ type Props = {
 	canRedo: boolean;
 	handleOpenProjectBrowser: () => void;
 	handleOpenRecordingHud: () => Promise<void>;
-	handleDiscardAndRecordAgain: () => Promise<void>;
+	handleDiscardAndRecordAgain: (recordingPath: string) => Promise<void>;
 	handleUndo: () => void;
 	handleRedo: () => void;
 	handleProjectNameSubmit: (event?: FormEvent<HTMLFormElement>) => void;
@@ -145,16 +146,15 @@ export function EditorHeader(props: Props) {
 		isDiscardableTake(project.videoSourcePath)
 			? project.videoSourcePath
 			: null;
-	const [libraryTake, setLibraryTake] = useState<string | null>(null);
+	const [libraryTake, setLibraryTake] = useState<{ source: string; path: string } | null>(null);
 	useEffect(() => {
 		let current = true;
 		setLibraryTake(null);
 		if (!candidate) return;
 		void window.electronAPI
-			.listRecordings?.()
-			.then((result) => {
-				if (current && result.success && isLibraryTake(candidate, result.value))
-					setLibraryTake(candidate);
+			.resolveRecordingTake?.(fromFileUrl(candidate))
+			.then((path) => {
+				if (current && path) setLibraryTake({ source: candidate, path });
 			})
 			.catch(() => {
 				// Leave discard unavailable if library membership cannot be verified.
@@ -163,7 +163,7 @@ export function EditorHeader(props: Props) {
 			current = false;
 		};
 	}, [candidate]);
-	const canDiscardTake = Boolean(candidate && candidate === libraryTake);
+	const canDiscardTake = Boolean(candidate && candidate === libraryTake?.source);
 
 	return (
 		<AppFrameHeader className="editor-header">
@@ -366,7 +366,8 @@ export function EditorHeader(props: Props) {
 							type="button"
 							onClick={() => {
 								setDiscardDialogOpen(false);
-								void handleDiscardAndRecordAgain();
+								if (libraryTake && libraryTake.source === candidate)
+									void handleDiscardAndRecordAgain(libraryTake.path);
 							}}
 						>
 							{t("capture.discardRecording", "Discard recording")}

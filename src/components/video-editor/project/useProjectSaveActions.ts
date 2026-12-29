@@ -7,8 +7,8 @@ import { moveProjectFolderReferences } from "../dashboard/useProjectFolders";
 import { createProjectData, type EditorProjectData } from "../projectPersistence";
 import type { useProjectState } from "../state/useProjectState";
 import { cloneStructured, getErrorMessage } from "../videoEditorUtils";
-import { showHistoryWarning } from "./showHistoryWarning";
 import { startProjectAutosave } from "./projectAutosave";
+import { showHistoryWarning } from "./showHistoryWarning";
 
 type SaveProjectOptions = {
 	parentOperationId?: string;
@@ -125,6 +125,34 @@ export function useProjectSaveActions({
 		saveQueueRef.current = run.catch(() => undefined);
 		return run;
 	}, []);
+
+	// Finish pending writes first, then invalidate saves queued during Trash
+	// before React can render the cleared project or the surviving take.
+	const discardRecording = useCallback(
+		(projectPath: string, recordingPath: string) => {
+			const version = sessionVersionRef.current;
+			return queueSave(async () => {
+				if (
+					version !== sessionVersionRef.current ||
+					activePathRef.current !== projectPath ||
+					activeSourceRef.current !== currentSourcePath ||
+					checkpointInFlight()
+				)
+					throw new Error("Project changed during discard");
+				const result = await window.electronAPI.trashProjectFiles([projectPath], {
+					includeSources: true,
+					requiredSource: recordingPath,
+				});
+				if (version === sessionVersionRef.current && result.deleted.includes(projectPath)) {
+					sessionVersionRef.current++;
+					activePathRef.current = null;
+					activeSourceRef.current = null;
+				}
+				return result;
+			});
+		},
+		[queueSave, currentSourcePath, checkpointInFlight],
+	);
 
 	// Update the destination before releasing queued autosaves. A project switch
 	// while the IPC call is pending must not redirect the newly opened project.
@@ -563,6 +591,7 @@ export function useProjectSaveActions({
 	}, [saveProject, setProjectBrowserOpen]);
 
 	return {
+		discardRecording,
 		autosaveBarriers,
 		handleRenameLibraryProject,
 		saveProject,

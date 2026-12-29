@@ -62,7 +62,12 @@ import { trashLibraryProjects } from "../project/trashProjects";
 import { discardRecordingFiles } from "../recording/discardFiles";
 import { findDuplicateRecordingSources } from "../recording/duplicateSources";
 import { discardRecordingImport, importRecording } from "../recording/importRecording";
-import { listRecordings, setRecordingsRemoved, trashRecordingSources } from "../recording/library";
+import {
+	listRecordings,
+	resolveRecordingTake,
+	setRecordingsRemoved,
+	trashRecordingSources,
+} from "../recording/library";
 import { getRecordingThumbnail } from "../recording/thumbnail";
 import {
 	anotherEditorRetainedProject,
@@ -133,7 +138,7 @@ async function withSourceDeletion<T>(task: () => Promise<T>) {
 	);
 }
 
-function libraryDeletionDependencies(protectedSources: unknown = []) {
+function libraryDeletionDependencies(protectedSources: unknown = [], discarding = () => false) {
 	if (
 		!Array.isArray(protectedSources) ||
 		protectedSources.length > 10000 ||
@@ -152,9 +157,13 @@ function libraryDeletionDependencies(protectedSources: unknown = []) {
 		recordings: () => listRecordings(true),
 		activeSources: () =>
 			[
-				currentVideoPath,
-				currentRecordingSession?.videoPath,
-				currentRecordingSession?.webcamPath,
+				...(discarding()
+					? []
+					: [
+							currentVideoPath,
+							currentRecordingSession?.videoPath,
+							currentRecordingSession?.webcamPath,
+						]),
 				...additionalSources,
 			]
 				.map((file) => normalizeVideoSourcePath(file))
@@ -506,6 +515,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 			return { success: false, error: String(error) };
 		}
 	});
+	handle("resolve-recording-take", (_, file: string) => resolveRecordingTake(file));
 	handle("list-recordings", async (_, includeSources?: boolean) => {
 		try {
 			return { success: true, value: await listRecordings(includeSources === true) };
@@ -1106,14 +1116,37 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 						ffmpegScreenRecordingActive)
 				)
 					throw new Error("Stop recording before deleting source files");
-				const deps = libraryDeletionDependencies(options?.protectedSources);
+				// Exempt only this discard from active-source protection. Keep the session
+				// intact on failure so no manifest reload overwrites live webcam edits.
+				const version = currentProjectContextVersion;
+				const session = currentRecordingSession;
+				const take = options?.requiredSource;
+				if (
+					take !== undefined &&
+					(!take ||
+						!currentProjectPath ||
+						!Array.isArray(paths) ||
+						paths.length !== 1 ||
+						paths[0] !== currentProjectPath ||
+						!currentVideoPath ||
+						(await resolveRecordingTake(currentVideoPath)) !== take ||
+						(session &&
+							session.videoPath !== currentVideoPath &&
+							(await resolveRecordingTake(session.videoPath)) !== take))
+				)
+					throw new Error("The active recording changed.");
+				const discarding = () =>
+					take !== undefined &&
+					version === currentProjectContextVersion &&
+					currentRecordingSession === session;
+				const deps = libraryDeletionDependencies(options?.protectedSources, discarding);
 				const plan = options?.includeSources
 					? await prepareLibraryDeletion(paths, deps)
 					: null;
 				// Discard must keep the project if the take is shared, external or no longer listed.
 				if (
 					options?.requiredSource !== undefined &&
-					(typeof options.requiredSource !== "string" ||
+					(!discarding() ||
 						!plan ||
 						!Object.keys(plan.sourceOwners).includes(
 							path.resolve(options.requiredSource),
@@ -1159,6 +1192,10 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 							(file) => !sourcesDeleted.includes(file),
 						),
 					);
+				if (take && sourcesDeleted.includes(take) && discarding()) {
+					setCurrentVideoPath(null);
+					setCurrentRecordingSession(null);
+				}
 				for (const deleted of result.deleted) forgetPendingProjectCopy(deleted);
 				if (currentProjectPath && result.deleted.includes(path.resolve(currentProjectPath)))
 					setCurrentProjectPath(null);
