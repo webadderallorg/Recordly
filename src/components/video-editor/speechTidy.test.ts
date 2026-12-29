@@ -439,3 +439,46 @@ it("retains timed translations on both sides of a pause with an indivisible unti
 		}
 	}
 });
+
+it("keeps timed words without replaying a shorter untimed sentence across two pauses", () => {
+	const words = ["Wir", "sind", "bereit"].map((text, i) => ({
+		text,
+		startMs: i * 3000,
+		endMs: i * 3000 + 1000,
+	}));
+	const cuts = planDeadAirCuts(
+		[
+			{ startMs: 1000, endMs: 3000 },
+			{ startMs: 4000, endMs: 6000 },
+		],
+		7000,
+	);
+	for (const language of ["de", "original"]) {
+		const untimedLanguage = language === "original" ? "en" : "original";
+		const source: CaptionCue = {
+			id: "cue",
+			startMs: 0,
+			endMs: 7000,
+			language,
+			text: "Wir sind bereit",
+			words,
+			alternates: [{ language: untimedLanguage, text: "We're ready" }],
+		};
+		for (const selected of [language, untimedLanguage]) {
+			const visible = chooseVariant(source, selected);
+			if (!visible) throw new Error("Missing caption variant");
+			const parts = captionsAfterCuts([visible], cuts);
+			expect(parts.map((part) => part.language)).toEqual([selected, selected, selected]);
+			expect(parts.map((part) => chooseVariant(part, language)?.text)).toEqual([
+				"Wir",
+				"sind",
+				"bereit",
+			]);
+			expect(parts.map((part) => chooseVariant(part, untimedLanguage)?.text)).toEqual([
+				"We're",
+				"ready",
+				"ready",
+			]);
+		}
+	}
+});

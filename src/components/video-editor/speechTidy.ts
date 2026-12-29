@@ -155,6 +155,16 @@ function partitionCaptionText(text: string, spans: SourceRange[]) {
 	});
 }
 
+// When there are fewer tokens than spans, each populated slot holds a single
+// token. Reuse only the nearest one if another track needs an empty slot.
+function nearestCaptionToken(parts: string[], index: number) {
+	for (let offset = 1; offset < parts.length; offset++) {
+		const token = parts[index - offset] || parts[index + offset];
+		if (token) return token;
+	}
+	return "";
+}
+
 /** Captions stay on the source clock. Each retained phrase has its own text so
  * playback, baked frames and projected subtitle fragments use the same words. */
 export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): CaptionCue[] {
@@ -207,10 +217,10 @@ export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): Capt
 			const timedAlternates = alternates
 				?.map((track) => ({ ...track, ...fragment(track.words) }))
 				.filter((track) => track.words.length > 0);
-			// Keep indivisible untimed text intact when translated words need their own span.
-			const part = active
-				? fragment(active)
-				: { text: untimed[index] || (timedAlternates?.length ? cue.text : "") };
+			const part = active ? fragment(active) : { text: untimed[index] };
+			if (!active && !part.text && timedAlternates?.length) {
+				part.text = nearestCaptionToken(untimed, index);
+			}
 			if (!part.text) continue;
 			fragments.push({
 				...cue,
@@ -226,12 +236,11 @@ export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): Capt
 		for (const track of cue.alternates ?? []) {
 			if (!fragments.length || track.words?.length) continue;
 			const parts = partitionCaptionText(track.text, fragments);
-			const indivisible = parts.some((text) => !text);
 			for (const [i, part] of fragments.entries()) {
 				if (part.alternates?.some((alt) => alt.language === track.language)) continue;
 				part.alternates?.push({
 					language: track.language,
-					text: indivisible ? track.text : parts[i],
+					text: parts[i] || nearestCaptionToken(parts, i),
 				});
 			}
 		}
