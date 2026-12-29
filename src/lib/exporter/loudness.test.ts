@@ -12,6 +12,10 @@ import {
 } from "./loudness";
 
 const SAMPLE_RATE = 48_000;
+// The independent 32× reconstruction can measure slightly higher peaks
+// than the 16× limiter, especially at abrupt transitions to or from silence.
+const TRUE_PEAK_TOLERANCE_DB = 0.1;
+const REFERENCE_PEAK_LIMIT = dbToLinear(-1 + TRUE_PEAK_TOLERANCE_DB);
 
 function sine(frequency: number, amplitudeDb: number, seconds: number, sampleRate = SAMPLE_RATE) {
 	const amplitude = dbToLinear(amplitudeDb);
@@ -171,7 +175,7 @@ describe("LoudnessNormalizer", () => {
 		expect(signal).toEqual(padded.subarray(64));
 		const start = new Float32Array(128);
 		start.set(signal.subarray(0, 64), 64);
-		expect(referenceTruePeak(start)).toBeLessThanOrEqual(dbToLinear(-0.9));
+		expect(referenceTruePeak(start)).toBeLessThanOrEqual(REFERENCE_PEAK_LIMIT);
 		expect(peak(signal)).toBeGreaterThan(dbToLinear(-4));
 	});
 	it("limits the final inter-sample peak as if the encoder appended silence", () => {
@@ -186,7 +190,7 @@ describe("LoudnessNormalizer", () => {
 		// Include the final gap in the independent reference's interior.
 		const tail = new Float32Array(128);
 		tail.set(signal.subarray(-64));
-		expect(referenceTruePeak(tail)).toBeLessThanOrEqual(dbToLinear(-0.9));
+		expect(referenceTruePeak(tail)).toBeLessThanOrEqual(REFERENCE_PEAK_LIMIT);
 		expect(peak(signal)).toBeGreaterThan(dbToLinear(-2));
 	});
 
@@ -268,7 +272,7 @@ describe("LoudnessNormalizer", () => {
 		new LoudnessNormalizer(SAMPLE_RATE, dbToLinear(30)).processInPlace([burst]);
 		// Compare the normalized output, including direct samples, against the independent 32x grid.
 		const truePeak = referenceTruePeak(burst);
-		expect(truePeak).toBeLessThanOrEqual(dbToLinear(-1 + 0.1));
+		expect(truePeak).toBeLessThanOrEqual(REFERENCE_PEAK_LIMIT);
 		expect(truePeak).toBeGreaterThan(dbToLinear(-2));
 	});
 
