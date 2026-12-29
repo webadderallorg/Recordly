@@ -205,12 +205,13 @@ export function useRecorderPreferences() {
 		return latestBlur.current;
 	}, []);
 	const persistWebcamBackgroundBlur = useCallback(
-		async (settings: WebcamBackgroundBlurSettings) => {
+		async (settings: WebcamBackgroundBlurSettings, phase: "preview" | "commit" = "commit") => {
 			edited.current.webcamBackgroundBlur = true;
 			const value = normalizeWebcamBackgroundBlurSettings(settings);
 			latestBlur.current = value;
 			setWebcamBackgroundBlur(value);
 			hasUnsavedBlur.current = true;
+			if (phase === "preview") return;
 			try {
 				const result = await window.electronAPI.setRecordingPreferences({
 					webcamBackgroundBlur: value,

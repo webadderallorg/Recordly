@@ -132,6 +132,37 @@ describe("webcam settings controls", () => {
 		}
 	});
 
+	it("previews each blur strength but saves only the final slider value", () => {
+		const setRecordingPreferences = vi.fn();
+		const onWebcamChange = vi.fn();
+		vi.stubGlobal("window", { electronAPI: { setRecordingPreferences } });
+		try {
+			const tree = webcamView({
+				webcam: {
+					...DEFAULT_EDITOR_PREFERENCES.webcam,
+					enabled: true,
+					sourcePath: "/recordings/camera.mp4",
+					backgroundBlur: { enabled: true, amount: 12 },
+				},
+				onWebcamChange,
+			});
+			const slider = control(
+				tree,
+				SliderControl,
+				(p) => p.label === "effects.webcamBackgroundBlurStrength",
+			);
+			for (const amount of [13, 15, 18]) slider.onChange(amount);
+			expect(onWebcamChange).toHaveBeenCalledTimes(3);
+			expect(setRecordingPreferences).not.toHaveBeenCalled();
+			slider.onCommit?.(18);
+			expect(setRecordingPreferences).toHaveBeenCalledExactlyOnceWith({
+				webcamBackgroundBlur: { enabled: true, amount: 18 },
+			});
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("ends webcam visibility at the playhead independently of the preview source time", () => {
 		const onWebcamChange = vi.fn();
 		const tree = webcamView({

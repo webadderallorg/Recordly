@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { type ReactElement, useCallback, useEffect, useRef } from "react";
 import {
 	Eye,
 	EyeSlash as EyeOff,
@@ -59,13 +59,27 @@ export function WebcamPopover({
 	selectedVideoDeviceId?: string;
 	onSelectVideoDevice: (deviceId: string) => void;
 	backgroundBlur: WebcamBackgroundBlurSettings;
-	onBackgroundBlurChange: (settings: WebcamBackgroundBlurSettings) => void;
+	onBackgroundBlurChange: (
+		settings: WebcamBackgroundBlurSettings,
+		phase?: "preview" | "commit",
+	) => void;
 }) {
 	const t = useScopedT("launch");
 	const { t: appT } = useI18n();
 	const blurStatus = useWebcamBackgroundBlurStatus();
 	const { isOpen, requestOpen, requestClose } = useLaunchPopoverCoordinator();
 	const open = isOpen(POPOVER_ID);
+	const pendingBlur = useRef<WebcamBackgroundBlurSettings | null>(null);
+	const commitBlur = useCallback(() => {
+		const pending = pendingBlur.current;
+		pendingBlur.current = null;
+		if (pending) onBackgroundBlurChange(pending);
+	}, [onBackgroundBlurChange]);
+	// Closing the popover during a drag may unmount the slider before change-end.
+	useEffect(() => {
+		if (!open) return;
+		return commitBlur;
+	}, [open, commitBlur]);
 	const cameraAllowed = cameraPermission === "granted";
 	const cameraState = t(webcamEnabled ? "recording.on" : "recording.off");
 	const tooltip = t("recording.settingValue", "{{setting}}: {{value}}", {
@@ -126,9 +140,10 @@ export function WebcamPopover({
 							</span>
 							<Switch
 								checked={backgroundBlur.enabled}
-								onCheckedChange={(enabled) =>
-									onBackgroundBlurChange({ ...backgroundBlur, enabled })
-								}
+								onCheckedChange={(enabled) => {
+									pendingBlur.current = null;
+									onBackgroundBlurChange({ ...backgroundBlur, enabled });
+								}}
 								aria-label={t("recording.blurWebcamBackground")}
 							/>
 						</div>
@@ -144,12 +159,13 @@ export function WebcamPopover({
 									max={20}
 									step={1}
 									value={[backgroundBlur.amount]}
-									onValueChange={([amount]) =>
-										onBackgroundBlurChange({
-											...backgroundBlur,
-											amount: amount ?? backgroundBlur.amount,
-										})
-									}
+									onValueChange={([amount]) => {
+										if (amount === undefined) return;
+										const next = { ...backgroundBlur, amount };
+										pendingBlur.current = next;
+										onBackgroundBlurChange(next, "preview");
+									}}
+									onValueCommit={commitBlur}
 								/>
 								{blurStatus.status === "loading" ? (
 									<p className="mt-1.5 text-[10px] text-[var(--launch-text-muted)]">

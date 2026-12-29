@@ -1,5 +1,3 @@
-import { useWebcamBackgroundBlurStatus } from "@/hooks/useWebcamBackgroundBlurStatus";
-import { DEFAULT_WEBCAM_BACKGROUND_BLUR } from "@/lib/webcamBackgroundBlur";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
@@ -7,6 +5,8 @@ import { FolderSimple, UploadSimple as Upload, VideoCamera } from "@/components/
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { useScopedT } from "@/contexts/I18nContext";
+import { useWebcamBackgroundBlurStatus } from "@/hooks/useWebcamBackgroundBlurStatus";
+import { DEFAULT_WEBCAM_BACKGROUND_BLUR } from "@/lib/webcamBackgroundBlur";
 import { SliderControl } from "../SliderControl";
 import {
 	DEFAULT_WEBCAM_MARGIN,
@@ -171,12 +171,13 @@ export function WebcamSettings({
 	const webcamHeight = webcam?.height ?? webcam?.size ?? DEFAULT_WEBCAM_SIZE;
 	const webcamCrop = normalizeWebcamCropRegion(webcam?.cropRegion);
 
+	const saveBlurPreference = (webcamBackgroundBlur: WebcamOverlaySettings["backgroundBlur"]) => {
+		if (!webcam || !onWebcamChange) return;
+		void window.electronAPI.setRecordingPreferences({ webcamBackgroundBlur });
+	};
+
 	const updateWebcam = (patch: Partial<WebcamOverlaySettings>) => {
 		if (!webcam || !onWebcamChange) return;
-		if (patch.backgroundBlur)
-			void window.electronAPI.setRecordingPreferences({
-				webcamBackgroundBlur: patch.backgroundBlur,
-			});
 		onWebcamChange({ ...webcam, ...patch });
 	};
 
@@ -238,14 +239,14 @@ export function WebcamSettings({
 						checked={
 							webcam?.backgroundBlur.enabled ?? DEFAULT_WEBCAM_BACKGROUND_BLUR.enabled
 						}
-						onCheckedChange={(enabled) =>
-							updateWebcam({
-								backgroundBlur: {
-									...(webcam?.backgroundBlur ?? DEFAULT_WEBCAM_BACKGROUND_BLUR),
-									enabled,
-								},
-							})
-						}
+						onCheckedChange={(enabled) => {
+							const backgroundBlur = {
+								...(webcam?.backgroundBlur ?? DEFAULT_WEBCAM_BACKGROUND_BLUR),
+								enabled,
+							};
+							updateWebcam({ backgroundBlur });
+							saveBlurPreference(backgroundBlur);
+						}}
 						className="data-[state=checked]:bg-[#2563EB] scale-75"
 					/>
 				</div>
@@ -264,6 +265,9 @@ export function WebcamSettings({
 										amount,
 									},
 								})
+							}
+							onCommit={(amount) =>
+								saveBlurPreference({ ...webcam.backgroundBlur, amount })
 							}
 							formatValue={(amount) => `${Math.round(amount)}`}
 						/>

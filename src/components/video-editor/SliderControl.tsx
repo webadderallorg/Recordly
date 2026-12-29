@@ -60,6 +60,7 @@ interface SliderControlProps {
 	max: number;
 	step: number;
 	onChange: (value: number) => void;
+	onCommit?: (value: number) => void;
 	formatValue: (value: number) => string;
 }
 export const SliderControl = memo(function SliderControl({
@@ -73,16 +74,27 @@ export const SliderControl = memo(function SliderControl({
 	max,
 	step,
 	onChange,
+	onCommit,
 	formatValue,
 }: SliderControlProps) {
 	const thumbRef = useRef<HTMLDivElement>(null);
 	const pointerActive = useRef(false);
 	const [dragValue, setDragValue] = useState<number | null>(null);
 	const isPointerDragging = dragValue !== null;
+	// HeroUI and the window can both end a drag. Consume the last snapped
+	// value once, including when focus leaves the window mid-drag.
+	const pendingCommit = useRef<(() => void) | null>(null);
+	const commit = useCallback(() => {
+		const save = pendingCommit.current;
+		pendingCommit.current = null;
+		save?.();
+	}, []);
+	useEffect(() => commit, [commit]);
 	const endPointerDrag = useCallback(() => {
+		commit();
 		pointerActive.current = false;
 		setDragValue(null);
-	}, []);
+	}, [commit]);
 
 	useEffect(() => {
 		if (!isPointerDragging) return;
@@ -118,7 +130,13 @@ export const SliderControl = memo(function SliderControl({
 						Math.max(min, min + Math.round((next - min) / step) * step),
 					).toFixed(10),
 				);
-				if (snapped !== value) onChange(snapped);
+				if (snapped !== value) {
+					onChange(snapped);
+					if (onCommit) {
+						if (pointerActive.current) pendingCommit.current = () => onCommit(snapped);
+						else onCommit(snapped);
+					}
+				}
 			}}
 			onChangeEnd={endPointerDrag}
 			className={hideLabel ? "my-1 w-full gap-y-0" : "my-1 w-full gap-y-2"}

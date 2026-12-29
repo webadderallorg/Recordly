@@ -199,3 +199,17 @@ it("retains the loaded blur setting when a later read fails", async () => {
 	});
 	await expect(hud.refreshWebcamBackgroundBlur()).resolves.toEqual(choice);
 });
+
+it("previews a blur drag immediately and records the latest choice before commit", async () => {
+	const hud = hooks.render(useRecorderPreferences);
+	preferences(stored);
+	await flush();
+	for (const amount of [13, 15, 18])
+		await hud.persistWebcamBackgroundBlur({ enabled: true, amount }, "preview");
+	const choice = { enabled: true, amount: 18 };
+	expect(hooks.render(useRecorderPreferences).webcamBackgroundBlur).toEqual(choice);
+	await expect(hud.refreshWebcamBackgroundBlur()).resolves.toEqual(choice);
+	expect(savedPreferences).not.toHaveBeenCalled();
+	await hud.persistWebcamBackgroundBlur(choice);
+	expect(savedPreferences).toHaveBeenCalledExactlyOnceWith({ webcamBackgroundBlur: choice });
+});
