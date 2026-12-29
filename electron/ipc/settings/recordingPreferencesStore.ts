@@ -22,11 +22,13 @@ export function createRecordingPreferencesStore(filePath: string) {
 		try {
 			const content = await fs.readFile(filePath, "utf-8");
 			const parsed = parseJsonWithByteOrderMark<unknown>(content);
-			return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-				? (parsed as Record<string, unknown>)
-				: {};
-		} catch {
-			return {};
+			if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+				throw new Error("Invalid recording preferences");
+			}
+			return parsed as Record<string, unknown>;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+			throw error;
 		}
 	};
 

@@ -172,7 +172,7 @@ export function registerSettingsHandlers() {
 				...normalizeRecordingPreferences(await recordingPreferencesStore.read()),
 			};
 		} catch {
-			return { success: true, ...normalizeRecordingPreferences(undefined) };
+			return { success: false, ...normalizeRecordingPreferences(undefined) };
 		}
 	});
 

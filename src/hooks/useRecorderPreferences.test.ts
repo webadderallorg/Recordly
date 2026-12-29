@@ -162,3 +162,40 @@ it("keeps a manual HUD change made while the refresh is pending", async () => {
 	preferences(stored);
 	await expect(pending).resolves.toEqual(blur);
 });
+
+it("keeps an unsaved selection through late acknowledgements, then accepts editor changes", async () => {
+	const hud = hooks.render(useRecorderPreferences);
+	preferences({ ...stored, webcamBackgroundBlur: { enabled: false, amount: 12 } });
+	await flush();
+	const first = Promise.withResolvers<{ success: boolean }>();
+	savedPreferences
+		.mockReturnValueOnce(first.promise)
+		.mockResolvedValueOnce({ success: false })
+		.mockResolvedValueOnce({ success: true });
+	const older = hud.persistWebcamBackgroundBlur({ enabled: true, amount: 10 });
+	const choice = { enabled: true, amount: 14 };
+	await hud.persistWebcamBackgroundBlur(choice);
+	first.resolve({ success: true });
+	await older;
+	await expect(hud.refreshWebcamBackgroundBlur()).resolves.toEqual(choice);
+	await hud.persistWebcamBackgroundBlur(choice);
+	const fromEditor = { enabled: true, amount: 19 };
+	Object.assign(window.electronAPI, {
+		getRecordingPreferences: async () => ({ ...stored, webcamBackgroundBlur: fromEditor }),
+	});
+	await expect(hud.refreshWebcamBackgroundBlur()).resolves.toEqual(fromEditor);
+});
+it("retains the loaded blur setting when a later read fails", async () => {
+	const hud = hooks.render(useRecorderPreferences);
+	const choice = { enabled: true, amount: 14 };
+	preferences({ ...stored, webcamBackgroundBlur: choice });
+	await flush();
+	Object.assign(window.electronAPI, {
+		getRecordingPreferences: async () => ({
+			...stored,
+			success: false,
+			webcamBackgroundBlur: { enabled: false, amount: 12 },
+		}),
+	});
+	await expect(hud.refreshWebcamBackgroundBlur()).resolves.toEqual(choice);
+});

@@ -613,7 +613,11 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 		});
 		await renderer.webcam.updateWebcamOverlay();
 		expect(render).toHaveBeenCalledWith(
-			expect.objectContaining({ source: processed, sourceWidth: 320, sourceHeight: 180 }),
+			expect.objectContaining({
+				source: renderer.webcamFrames.webcamFrameCacheCanvas,
+				sourceWidth: 320,
+				sourceHeight: 180,
+			}),
 		);
 		const sprite = renderer.webcam.webcamBlurSprite;
 		expect(sprite).toBeTruthy();
@@ -623,6 +627,26 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 		await renderer.webcam.updateWebcamOverlay();
 		expect(renderer.webcam.webcamBlurSprite).toBe(sprite);
 		expect(sprite?.texture.source.update).toHaveBeenCalledOnce();
+		const cached = renderer.webcamFrames.webcamFrameCacheCanvas;
+		expect(cached).toBeTruthy();
+		expect(renderer.webcamFrames.webcamFrameCacheCtx?.drawImage).toHaveBeenCalledWith(
+			processed,
+			0,
+			0,
+			320,
+			180,
+			0,
+			0,
+			320,
+			180,
+		);
+		renderer.webcamMedia.webcamVideoElement.seeking = true;
+		render.mockClear();
+		await renderer.webcam.updateWebcamOverlay(0.5);
+		expect(renderer.scene.webcamRootContainer.visible).toBe(true);
+		expect(render).toHaveBeenCalledWith(expect.objectContaining({ source: cached }));
+		expect(process).toHaveBeenCalledTimes(2);
+		renderer.webcamMedia.webcamVideoElement.seeking = false;
 		renderer.config.webcam.cropRegion = { x: 0.25, y: 0, width: 0.5, height: 1 };
 		const decoded = { timestamp: 123456, displayWidth: 640, displayHeight: 360 } as VideoFrame;
 		renderer.webcamMedia.webcamDecodedFrame = decoded;

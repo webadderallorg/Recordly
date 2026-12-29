@@ -46,3 +46,17 @@ describe("recording preferences store", () => {
 		});
 	});
 });
+
+it("defaults a missing file but reports invalid data without overwriting it", async () => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-prefs-failure-"));
+	temporaryDirectories.push(dir);
+	const file = path.join(dir, "recording.json");
+	const store = createRecordingPreferencesStore(file);
+	await expect(store.read()).resolves.toEqual({});
+	await fs.writeFile(file, "{");
+	await expect(store.read()).rejects.toThrow();
+	await expect(store.update({ microphoneEnabled: true })).rejects.toThrow();
+	expect(await fs.readFile(file, "utf8")).toBe("{");
+	await fs.writeFile(file, "{}");
+	await expect(store.read()).resolves.toEqual({});
+});

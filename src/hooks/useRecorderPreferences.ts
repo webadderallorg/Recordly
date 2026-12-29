@@ -34,6 +34,7 @@ export function useRecorderPreferences() {
 		DEFAULT_WEBCAM_BACKGROUND_BLUR,
 	);
 	const latestBlur = useRef(webcamBackgroundBlur);
+	const hasUnsavedBlur = useRef(false);
 	const [webcamDeviceId, setWebcamDeviceId] = useState<string | undefined>(undefined);
 
 	const [countdownDelay, setCountdownDelayState] = useState(3);
@@ -187,6 +188,7 @@ export function useRecorderPreferences() {
 	// The HUD can outlive the editor. Read its last saved change for each take,
 	// without overwriting a newer manual choice made during the IPC call.
 	const refreshWebcamBackgroundBlur = useCallback(async () => {
+		if (hasUnsavedBlur.current) return latestBlur.current;
 		const previous = latestBlur.current;
 		edited.current.webcamBackgroundBlur = true;
 		try {
@@ -202,13 +204,25 @@ export function useRecorderPreferences() {
 		}
 		return latestBlur.current;
 	}, []);
-	const persistWebcamBackgroundBlur = useCallback((settings: WebcamBackgroundBlurSettings) => {
-		edited.current.webcamBackgroundBlur = true;
-		const value = normalizeWebcamBackgroundBlurSettings(settings);
-		latestBlur.current = value;
-		setWebcamBackgroundBlur(value);
-		void window.electronAPI.setRecordingPreferences({ webcamBackgroundBlur: value });
-	}, []);
+	const persistWebcamBackgroundBlur = useCallback(
+		async (settings: WebcamBackgroundBlurSettings) => {
+			edited.current.webcamBackgroundBlur = true;
+			const value = normalizeWebcamBackgroundBlurSettings(settings);
+			latestBlur.current = value;
+			setWebcamBackgroundBlur(value);
+			hasUnsavedBlur.current = true;
+			try {
+				const result = await window.electronAPI.setRecordingPreferences({
+					webcamBackgroundBlur: value,
+				});
+				// Only the latest selection can acknowledge its own save.
+				if (result?.success && latestBlur.current === value) hasUnsavedBlur.current = false;
+			} catch (error) {
+				console.warn("Could not save webcam blur preferences", error);
+			}
+		},
+		[],
+	);
 	const persistWebcamDeviceId = useCallback((deviceId: string | undefined) => {
 		edited.current.webcamDeviceId = true;
 		setWebcamDeviceId(deviceId);

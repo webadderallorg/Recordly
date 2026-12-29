@@ -57,6 +57,7 @@ import {
 	readAppSettingsStoreWithStatus,
 	writeAppSetting,
 } from "../../appSettingsStore";
+import { recordingPreferencesStore } from "../settings/recordingPreferencesStore";
 import { registerSettingsHandlers } from "./settings";
 
 describe("custom window controls", () => {
@@ -273,4 +274,17 @@ describe("inline recording countdown", () => {
 		});
 		expect(vi.getTimerCount()).toBe(0);
 	});
+});
+
+it("distinguishes missing recording preferences from a failed read", async () => {
+	registerSettingsHandlers();
+	const read = mocks.handlers.get("get-recording-preferences")!;
+	vi.mocked(recordingPreferencesStore.read)
+		.mockResolvedValueOnce({})
+		.mockRejectedValueOnce(new Error("unreadable"));
+	await expect(read()).resolves.toMatchObject({
+		success: true,
+		webcamBackgroundBlur: { enabled: false, amount: 12 },
+	});
+	await expect(read()).resolves.toMatchObject({ success: false });
 });
