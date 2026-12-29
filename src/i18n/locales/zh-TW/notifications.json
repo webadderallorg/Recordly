@@ -34,6 +34,8 @@
 	"windowsUnavailable": "原生 Windows 擷取無法使用。將使用瀏覽器擷取。",
 	"windowsCheckFailed": "無法檢查原生 Windows 擷取。將使用瀏覽器擷取。",
 	"windowsStartFailed": "無法啟動原生 Windows 擷取。將使用瀏覽器擷取。",
+	"microphoneUnavailable": "本次錄製不含麥克風音訊。下次錄製前，請重新連接所選的麥克風或選擇其他麥克風。",
+	"microphoneBusy": "本次錄製不含麥克風音訊。請檢查是否有其他應用程式正在使用麥克風。",
 	"microphoneDenied": "麥克風權限遭拒。錄影將繼續，但不含麥克風音訊。",
 	"systemAudioUnavailable": "此來源不支援系統音訊。錄影將繼續，但不含系統音訊。",
 	"timelineDuplicateNoRoom": "沒有足夠空間複製此項目。",
@@ -83,5 +85,6 @@
 	"recordingRelinkFailed": "無法重新連結錄製檔案",
 	"pauseRecordingTrackFailed": "螢幕錄製已暫停，但無法暫停某個攝影機或音軌。",
 	"resumeRecordingTrackFailed": "螢幕錄製已繼續，但無法繼續某個攝影機或音軌。",
-	"captionFilesSaveFailed": "影片已儲存，但部分字幕檔案未能儲存。"
+	"captionFilesSaveFailed": "影片已儲存，但部分字幕檔案未能儲存。",
+	"checkpointPending": "AI 助理正在編輯。請等編輯完成後再儲存。"
 }

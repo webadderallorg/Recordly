@@ -4,6 +4,7 @@ import {
 	computePaddedLayout,
 	scalePreviewBorderRadius,
 } from "@/components/video-editor/videoPlayback/layoutUtils";
+import { METAL_FRAME_FLOATS } from "@/shared/metalFrame";
 import { getNativeStaticLayoutSkipReasons } from "./modernNativeStaticEligibility";
 import { ModernVideoExporter } from "./modernVideoExporter";
 import { exporterInternals } from "./modernVideoExporter.testSupport";
@@ -58,12 +59,32 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 describe("ModernVideoExporter native static-layout eligibility", () => {
+	it("discards completed native output when cancellation wins the handoff", async () => {
+		const exporter = createExporter({ nativeMetalExport: true });
+		const { session, operations } = exporterInternals(exporter);
+		const discard = vi.fn().mockResolvedValue({ success: true });
+		Object.assign(window.electronAPI, {
+			metalExportEnabled: true,
+			discardExportedTemp: discard,
+		});
+		vi.mocked(window.electronAPI.nativeStaticLayoutExport).mockImplementationOnce(async () => {
+			session.cancelled = true;
+			return { success: true, tempPath: "/tmp/finished.mp4" };
+		});
+		await expect(
+			operations.tryExportNativeStaticLayout(videoInfo, { audioMode: "none" }, 60, 1800),
+		).resolves.toMatchObject({ success: false, error: "Export cancelled" });
+		expect(discard).toHaveBeenCalledExactlyOnceWith("/tmp/finished.mp4");
+	});
+
 	it.each([
 		"details",
 		"no-error",
 		"missing-path",
 	] as const)("retains a safe unavailable native-attempt reason for %s", async (mode) => {
-		const exporter = createExporter();
+		const onDiagnostic = vi.fn();
+		const exporter = createExporter({ nativeMetalExport: true, onDiagnostic });
+		Object.assign(window.electronAPI, { metalExportEnabled: true });
 		const { session, operations } = exporterInternals(exporter);
 		const initialEncoder = {
 			encodeBackend: session.metrics.encodeBackend,
@@ -102,7 +123,12 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 				expect(reason).toContain("[local path]");
 				expect(reason).toContain("[redacted]");
 			} else expect(reason).toBe("native-static-export-unavailable");
+			expect(onDiagnostic).toHaveBeenCalledWith(
+				"metal-export-fallback",
+				expect.objectContaining({ reason }),
+			);
 			const recorded = JSON.stringify({
+				events: onDiagnostic.mock.calls,
 				diagnostics,
 				reasons: session.native.nativeStaticLayoutSkipReasons,
 			});
@@ -281,8 +307,8 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 		expect(skipReasons({ cursorZoomScaling: 1 })).toContain(
 			"native-cursor-zoom-scaling-mismatch",
 		);
+		expect(skipReasons({})).toContain("native-cursor-zoom-scaling-mismatch");
 		for (const override of [
-			{},
 			{ cursorZoomScaling: 0 },
 			{ cursorZoomScaling: 0.5, showCursor: false },
 			{ cursorZoomScaling: 0.5, zoomRegions: [] },
@@ -649,6 +675,63 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 				60,
 			),
 		).toBeNull();
+	});
+	it("uses the edited duration and independent webcam clock for reordered Metal clips", async () => {
+		const { operations } = exporterInternals(
+			createExporter({
+				nativeMetalExport: true,
+				frameRate: 10,
+				clipRegions: [
+					{ id: "late", startMs: 0, endMs: 500, sourceStartMs: 3000, speed: 2 },
+					{ id: "early", startMs: 600, endMs: 1000, sourceStartMs: 0, speed: 0.5 },
+				],
+				webcam: {
+					enabled: true,
+					sourcePath: "file:///camera.mp4",
+					loop: true,
+					hideAfterMs: 900,
+				},
+			}),
+		);
+		Object.assign(window.electronAPI, { metalExportEnabled: true });
+		const duration = operations.getNativeStaticLayoutEffectiveDuration(videoInfo);
+		expect(duration).toBe(1);
+		const render = vi.mocked(window.electronAPI.nativeStaticLayoutExport);
+		render.mockResolvedValueOnce({ success: true, tempPath: "/tmp/export.mp4" });
+		await operations.tryExportNativeStaticLayout(
+			videoInfo,
+			{ audioMode: "none" },
+			duration,
+			10,
+		);
+		expect(render).toHaveBeenCalledOnce();
+		const payload = render.mock.calls[0][0];
+		expect(payload.timelineSegments).toBeUndefined();
+		expect(payload.webcamInputPath).toBe("/camera.mp4");
+		const frame = (i: number) =>
+			payload.metalFrames!.subarray(i * METAL_FRAME_FLOATS, (i + 1) * METAL_FRAME_FLOATS);
+		// Source time starts at 3s, but the webcam ends at 900ms on the edited timeline.
+		expect(frame(0)[14]).toBeGreaterThan(0);
+		expect(frame(9)[14]).toBe(0);
+		expect(frame(5)[2]).toBe(0);
+		expect(frame(6)[14]).toBeGreaterThan(0);
+		expect(frame(8)[53]).toBeCloseTo(0.1);
+		expect(frame(8)[55]).toBe(1);
+	});
+	it("skips Metal preparation for unsupported crops", async () => {
+		const { session, operations } = exporterInternals(
+			createExporter({ cropRegion: { x: 0.2, y: 0, width: 0.8, height: 1 } }),
+		);
+		Object.assign(window.electronAPI, { metalExportEnabled: true });
+		session.config.nativeMetalExport = true;
+		const prepare = vi.spyOn(operations, "getNativeStaticLayoutAudioOptions");
+		await expect(
+			operations.tryExportNativeStaticLayout(videoInfo, { audioMode: "none" }, 60, 1800),
+		).resolves.toBeNull();
+		expect(session.native.nativeStaticLayoutSkipReasons).toContain(
+			"unsupported-metal-source-crop",
+		);
+		expect(prepare).not.toHaveBeenCalled();
 	});
 	it("allows non-default crop when native source crop coordinates are valid", () => {
 		const exporter = createExporter({

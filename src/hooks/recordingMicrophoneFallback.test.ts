@@ -235,6 +235,19 @@ describe("browser microphone fallback capture", () => {
 		await expect(fallback.stop()).resolves.toBeNull();
 	});
 
+	it.each([
+		["OverconstrainedError", "Reconnect the selected microphone"],
+		["NotFoundError", "Reconnect the selected microphone"],
+		["NotReadableError", "another app"],
+	])("explains %s without recording from another input", async (name, hint) => {
+		getUserMedia.mockRejectedValue(new DOMException("", name));
+		const fallback = createFallback();
+		await expect(startFallback(fallback)).resolves.toBe(true);
+		expect(getUserMedia).toHaveBeenCalledOnce();
+		expect(toast.error).toHaveBeenCalledWith(expect.stringContaining(hint), expect.any(Object));
+		expect(fallback.trackSettings).toBeNull();
+	});
+
 	it("releases the acquired microphone after recorder setup fails", async () => {
 		FakeMediaRecorder.constructorError = new Error("Opus unavailable");
 		const fallback = createFallback();

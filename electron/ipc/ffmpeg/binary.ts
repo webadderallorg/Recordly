@@ -15,8 +15,16 @@ import {
 
 const nodeRequire = createRequire(import.meta.url);
 const execFileAsync = promisify(execFile);
-const binaryProblems = new Map<string, Promise<string | null>>();
+type BinaryProbe = {
+	result: Promise<string | null>;
+	retry: boolean;
+	expiresAt?: number;
+};
+const binaryProbes = new Map<string, BinaryProbe>();
+const TRANSIENT_FAILURE_TTL_MS = 30_000;
+const RETRY_TIMEOUT_MS = 15_000;
 const systemFfmpegCapabilities = new Map<string, Promise<boolean>>();
+const filterProbes = new Map<string, Promise<ReadonlySet<string>>>();
 const FFMPEG_PATH_OVERRIDE_ENV = "RECORDLY_FFMPEG_PATH";
 const BINARY_PROBE_OPTIONS = {
 	timeout: 5000,
@@ -134,18 +142,30 @@ async function findSystemBinaries(tool: MediaTool, excludedPath?: string): Promi
 	});
 }
 
+function isTransientProbeFailure(problem: string) {
+	return problem === "ETIMEDOUT" || problem === "UNKNOWN";
+}
+
 function probeBinary(
 	tool: MediaTool,
 	binaryPath: string,
 	source: MediaToolSource,
+	retry = false,
 ): Promise<string | null> {
 	const key = binaryPathKey(binaryPath);
-	const cached = binaryProblems.get(key);
-	if (cached) return cached;
+	const cached = binaryProbes.get(key);
+	if (cached && (!cached.expiresAt || cached.expiresAt > Date.now())) {
+		// Only replace a completed transient failure. Concurrent requests and
+		// immediate capture recovery share the same slow launch attempt.
+		if (!retry || cached.retry || !cached.expiresAt) return cached.result;
+	}
 
 	// Node's promisified execFile can still throw synchronously at spawn().
-	const probe = Promise.resolve()
-		.then(() => execFileAsync(binaryPath, ["-version"], BINARY_PROBE_OPTIONS))
+	const options = retry
+		? { ...BINARY_PROBE_OPTIONS, timeout: RETRY_TIMEOUT_MS }
+		: BINARY_PROBE_OPTIONS;
+	const result = Promise.resolve()
+		.then(() => execFileAsync(binaryPath, ["-version"], options))
 		.then(
 			() => null,
 			(error: unknown) => {
@@ -159,12 +179,15 @@ function probeBinary(
 							? `exit status ${failure.code}`
 							: (failure.code ?? "process launch failed");
 				const label = source === "override" ? FFMPEG_PATH_OVERRIDE_ENV : source;
+				if (isTransientProbeFailure(problem))
+					probe.expiresAt = Date.now() + TRANSIENT_FAILURE_TTL_MS;
 				console.warn(`[${tool}] Skipping unusable ${label} binary (${problem}).`);
 				return problem;
 			},
 		);
-	binaryProblems.set(key, probe);
-	return probe;
+	const probe: BinaryProbe = { result, retry };
+	binaryProbes.set(key, probe);
+	return result;
 }
 
 async function probeSystemBinaries(tool: MediaTool, candidates: string[]) {
@@ -181,6 +204,7 @@ async function resolveBinaryPath(
 	excludedPath?: string,
 ): Promise<string> {
 	let bundledFailure: string | undefined;
+	let retryPath: string | undefined;
 	for (const candidate of bundledPaths) {
 		if (!candidate) continue;
 		const bundledPath = app.isPackaged
@@ -190,6 +214,7 @@ async function resolveBinaryPath(
 		if (!existsSync(bundledPath)) continue;
 		const problem = await probeBinary(tool, bundledPath, "bundled");
 		if (problem === null) return bundledPath;
+		if (isTransientProbeFailure(problem)) retryPath ??= bundledPath;
 		bundledFailure ??= problem;
 	}
 
@@ -205,6 +230,10 @@ async function resolveBinaryPath(
 		);
 	}
 	if (systemBinary) return systemBinary;
+	// Prefer a working fallback immediately. Otherwise allow a cold executable
+	// more time to start before declaring a recording impossible to validate.
+	if (retryPath && (await probeBinary(tool, retryPath, "bundled", true)) === null)
+		return retryPath;
 	const label = tool === "ffmpeg" ? "FFmpeg" : "FFprobe";
 	if (bundledFailure !== undefined) {
 		throw new Error(
@@ -238,6 +267,25 @@ function supportsRecordlyExports(binaryPath: string): Promise<boolean> {
 	return check;
 }
 
+// Share the Linux binary selection probe with HDR preview generation.
+export function getFfmpegFilterNames(binaryPath: string): Promise<ReadonlySet<string>> {
+	const key = binaryPathKey(binaryPath);
+	const cached = filterProbes.get(key);
+	if (cached) return cached;
+	const probe = readCommandOutput(binaryPath, ["-hide_banner", "-filters"]).then((output) => {
+		const filters = new Set(
+			Array.from(
+				(output ?? "").matchAll(/^\s*[T.][S.][C.]?\s+(\w+)\s+/gm),
+				(match) => match[1],
+			),
+		);
+		if (!filters.size) filterProbes.delete(key);
+		return filters;
+	});
+	filterProbes.set(key, probe);
+	return probe;
+}
+
 async function checkRecordlyExportSupport(binaryPath: string): Promise<boolean> {
 	const encoderList = await readCommandOutput(binaryPath, ["-hide_banner", "-encoders"]);
 	const encoders = parseAvailableFfmpegEncoders(encoderList ?? "");
@@ -246,15 +294,13 @@ async function checkRecordlyExportSupport(binaryPath: string): Promise<boolean> 
 	if (!["libx264", "aac", "gif", "png", "mjpeg"].every((name) => encoders.has(name))) {
 		return false;
 	}
-	const filterList = await readCommandOutput(binaryPath, ["-hide_banner", "-filters"]);
-	const filters = new Set(
-		Array.from(
-			(filterList ?? "").matchAll(/^\s*[T.][S.][C.]?\s+(\w+)\s+/gm),
-			(match) => match[1],
-		),
-	);
+	const filters = await getFfmpegFilterNames(binaryPath);
 	const supported = ["scale", "palettegen", "paletteuse"].every((name) => filters.has(name));
-	if (supported) binaryProblems.set(binaryPathKey(binaryPath), Promise.resolve(null));
+	if (supported)
+		binaryProbes.set(binaryPathKey(binaryPath), {
+			result: Promise.resolve(null),
+			retry: false,
+		});
 	return supported;
 }
 
@@ -283,10 +329,21 @@ export async function getFfmpegBinaryPath(excludedPath?: string): Promise<string
 }
 
 export function getFfprobeBinaryPath(): Promise<string> {
-	const sourceBuilt =
-		process.platform === "linux"
-			? path.join(app.getAppPath(), "node_modules", "ffmpeg-static", "ffprobe-recordly")
-			: null;
+	// The npm darwin/arm64 probe can be an Intel executable. Prefer the native
+	// companion built alongside Recordly's FFmpeg, including for full-frame scans.
+	let sourceBuilt: string | null = null;
+	if (process.platform === "darwin") {
+		sourceBuilt = app.isPackaged
+			? path.join(path.dirname(app.getAppPath()), "ffprobe")
+			: path.join(app.getAppPath(), "node_modules", "ffmpeg-static", "ffmpeg.ffprobe");
+	} else if (process.platform === "linux") {
+		sourceBuilt = path.join(
+			app.getAppPath(),
+			"node_modules",
+			"ffmpeg-static",
+			"ffprobe-recordly",
+		);
+	}
 	return resolveBinaryPath("ffprobe", [sourceBuilt, loadFfprobeStatic()], async () =>
 		probeSystemBinaries("ffprobe", await findSystemBinaries("ffprobe")),
 	);

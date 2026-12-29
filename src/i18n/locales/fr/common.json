@@ -39,7 +39,7 @@
 		"allowReply": "Répondre à mon avis (partage mon adresse e-mail)",
 		"sentTitle": "Demande d’assistance envoyée",
 		"sentDescription": "Votre demande a été enregistrée pour Recordly.",
-		"replyConfirmation": "Je vous contacterai depuis l’adresse {{senderEmail}}.",
+		"replyConfirmation": "L’assistance Recordly peut vous répondre à l’adresse e-mail de votre compte.",
 		"replyUnavailable": "Votre adresse e-mail n’a pas pu être partagée.",
 		"signInRequired": "Connectez-vous pour envoyer des commentaires.",
 		"openHome": "Ouvrez l’accueil pour vous connecter.",

@@ -161,6 +161,7 @@ export function buildGifFrameRendererConfig(
 		webcamUrl: config.webcamUrl,
 		videoWidth: videoInfo.width,
 		videoHeight: videoInfo.height,
+		clipRegions: config.clipRegions,
 		annotationRegions: config.annotationRegions,
 		autoCaptions: config.autoCaptions,
 		autoCaptionSettings: config.autoCaptionSettings,

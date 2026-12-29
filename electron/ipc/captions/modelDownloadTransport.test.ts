@@ -135,3 +135,34 @@ it("uses Chromium SOCKS5 for a SOCKS5 hostname proxy and keeps per-host bypass r
 	request.emit("response", Readable.from([]));
 	await download;
 });
+
+it("retries a reset connection once before writing and ignores a late response", async () => {
+	vi.useFakeTimers();
+	const first = stubRequest();
+	const second = stubRequest();
+	mocks.request.mockReturnValueOnce(first);
+	const { receiveCaptionDownload } = await import("./modelDownloadTransport");
+	const consume = vi.fn(async () => undefined);
+	const download = receiveCaptionDownload(url, 5, consume);
+	await vi.advanceTimersByTimeAsync(0);
+	first.emit("error", new Error("net::ERR_CONNECTION_RESET"));
+	first.emit("response", Readable.from([]));
+	await vi.advanceTimersByTimeAsync(750);
+	expect(first.abort).toHaveBeenCalledOnce();
+	expect(second.end).toHaveBeenCalledOnce();
+	second.emit("response", Readable.from([]));
+	await download;
+	expect(consume).toHaveBeenCalledOnce();
+});
+
+it("does not restart a partially written download", async () => {
+	const request = stubRequest();
+	const { receiveCaptionDownload } = await import("./modelDownloadTransport");
+	const download = receiveCaptionDownload(url, 5, async () => {
+		throw Error("net::ERR_CONNECTION_RESET");
+	});
+	await vi.waitFor(() => expect(request.end).toHaveBeenCalledOnce());
+	request.emit("response", Readable.from([]));
+	await expect(download).rejects.toThrow("net::ERR_CONNECTION_RESET");
+	expect(mocks.request).toHaveBeenCalledOnce();
+});

@@ -19,7 +19,11 @@ type SessionPresentation = {
 	nativeCaptureUnavailable?: boolean;
 };
 
+export type PreparedProject = { project: unknown; path?: string; recovered?: boolean };
+
 type Input = {
+	preparedProject?: PreparedProject;
+	importedMediaPath?: string;
 	project: ReturnType<typeof useProjectState>;
 	appearance: ReturnType<typeof useAppearanceState>;
 	timeline: ReturnType<typeof useTimelineState>;
@@ -33,6 +37,8 @@ type Input = {
 };
 
 export function useInitialEditorSource({
+	preparedProject,
+	importedMediaPath,
 	project,
 	appearance,
 	timeline,
@@ -116,6 +122,7 @@ export function useInitialEditorSource({
 					resetSourceScopedEditorState();
 					appearance.setWebcam((previous) => ({
 						...previous,
+						hideAfterMs: undefined,
 						visibleRanges: undefined,
 						enabled: Boolean(webcamPath),
 						sourcePath: webcamPath,
@@ -155,6 +162,7 @@ export function useInitialEditorSource({
 					resetSourceScopedEditorState();
 					appearance.setWebcam((previous) => ({
 						...previous,
+						hideAfterMs: undefined,
 						visibleRanges: undefined,
 						enabled: Boolean(webcamPath),
 						sourcePath: webcamPath,
@@ -171,7 +179,15 @@ export function useInitialEditorSource({
 				}
 
 				operation.step("restore-project");
-				const currentProject = await window.electronAPI.loadCurrentProjectFile();
+				const currentProject = preparedProject
+					? {
+							success: true,
+							...preparedProject,
+							missingRecordingPath: undefined,
+							error: undefined,
+							message: undefined,
+						}
+					: await window.electronAPI.loadCurrentProjectFile();
 				if (
 					currentProject.success &&
 					currentProject.project &&
@@ -201,7 +217,9 @@ export function useInitialEditorSource({
 					return;
 				}
 				operation.step("restore-recording-session");
-				const sessionResult = await window.electronAPI.getCurrentRecordingSession?.();
+				const sessionResult = importedMediaPath
+					? null
+					: await window.electronAPI.getCurrentRecordingSession?.();
 				if (sessionResult?.success && sessionResult.session?.videoPath) {
 					const sourcePath = fromFileUrl(sessionResult.session.videoPath);
 					const sourceUrl = await resolveVideoUrl(sourcePath);
@@ -220,6 +238,7 @@ export function useInitialEditorSource({
 					}
 					appearance.setWebcam((previous) => ({
 						...previous,
+						hideAfterMs: undefined,
 						visibleRanges: undefined,
 						enabled: Boolean(sessionResult.session?.webcamPath),
 						sourcePath: sessionResult.session?.webcamPath ?? null,
@@ -236,7 +255,9 @@ export function useInitialEditorSource({
 				}
 
 				operation.step("restore-media");
-				const currentVideo = await window.electronAPI.getCurrentVideoPath();
+				const currentVideo = importedMediaPath
+					? { success: true, path: importedMediaPath }
+					: await window.electronAPI.getCurrentVideoPath();
 				if (!currentVideo.success || !currentVideo.path) {
 					// An empty session is the normal dashboard launch, not a load failure.
 					operation.step("open-home");
@@ -257,6 +278,7 @@ export function useInitialEditorSource({
 				applySessionPresentation(null);
 				appearance.setWebcam((previous) => ({
 					...previous,
+					hideAfterMs: undefined,
 					visibleRanges: undefined,
 					enabled: false,
 					sourcePath: null,
@@ -276,6 +298,8 @@ export function useInitialEditorSource({
 		applyLoadedProject,
 		applySessionPresentation,
 		devConfig,
+		importedMediaPath,
+		preparedProject,
 		resetSourceScopedEditorState,
 		smokeConfig,
 	]);
@@ -286,23 +310,28 @@ export function useInitialEditorSource({
 			const sessionSourcePath = session?.videoPath ? fromFileUrl(session.videoPath) : null;
 			const webcamPath = session?.webcamPath ? fromFileUrl(session.webcamPath) : null;
 			if (!session || sessionSourcePath !== videoSourcePath) return;
-			appearance.setWebcam((previous) => ({
-				...previous,
-				visibleRanges: undefined,
-				enabled: Boolean(webcamPath),
-				sourcePath: webcamPath,
-				loop:
-					webcamPath === previous.sourcePath && previous.loop !== undefined
-						? previous.loop
-						: shouldLoopWebcamSource(
-								sessionSourcePath,
-								webcamPath,
-								session.timeOffsetMs,
-							),
-				timeOffsetMs: webcamPath
-					? (session.timeOffsetMs ?? previous.timeOffsetMs)
-					: DEFAULT_WEBCAM_TIME_OFFSET_MS,
-			}));
+			appearance.setWebcam((previous) => {
+				// Recording finalization republishes the same webcam when audio sidecars finish.
+				const sameWebcam = webcamPath !== null && webcamPath === previous.sourcePath;
+				return {
+					...previous,
+					hideAfterMs: sameWebcam ? previous.hideAfterMs : undefined,
+					visibleRanges: sameWebcam ? previous.visibleRanges : undefined,
+					enabled: sameWebcam ? previous.enabled : Boolean(webcamPath),
+					sourcePath: webcamPath,
+					loop:
+						sameWebcam && previous.loop !== undefined
+							? previous.loop
+							: shouldLoopWebcamSource(
+									sessionSourcePath,
+									webcamPath,
+									session.timeOffsetMs,
+								),
+					timeOffsetMs: webcamPath
+						? (session.timeOffsetMs ?? previous.timeOffsetMs)
+						: DEFAULT_WEBCAM_TIME_OFFSET_MS,
+				};
+			});
 			timeline.setSourceAudioFallbackRefreshKey((key) => key + 1);
 		});
 	}, [videoSourcePath, appearance.setWebcam, timeline.setSourceAudioFallbackRefreshKey]);

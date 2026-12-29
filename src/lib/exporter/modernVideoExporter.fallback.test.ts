@@ -384,16 +384,24 @@ describe("ModernVideoExporter native fallback routing", () => {
 		expect(initializeEncoder).toHaveBeenCalledTimes(1);
 		expect(mocks.muxerFinalize).toHaveBeenCalledTimes(1);
 	}, 15000);
-	it("keeps Windows auto exports on the streaming native route before static layout", async () => {
+	it.each([
+		"Win32",
+		"MacIntel",
+	])("keeps %s auto exports on the streaming native route when Metal is off", async (platform) => {
+		vi.stubGlobal("window", { electronAPI: { metalExportEnabled: platform === "MacIntel" } });
 		vi.stubGlobal("navigator", {
-			platform: "Win32",
-			userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+			platform,
+			userAgent:
+				platform === "MacIntel"
+					? "Mozilla/5.0 (Macintosh)"
+					: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
 		});
 		const nativeResult = {
 			success: true,
 			blob: new Blob([], { type: "video/mp4" }),
 		};
 		const exporter = new ModernVideoExporter({
+			nativeMetalExport: false,
 			videoUrl: "file:///recording.mp4",
 			width: 1920,
 			height: 1080,
@@ -432,6 +440,28 @@ describe("ModernVideoExporter native fallback routing", () => {
 		expect(mocks.streamingDecoderLoadMetadata).toHaveBeenCalledTimes(1);
 		expect(finishNativeVideoExport).toHaveBeenCalledTimes(1);
 	}, 15000);
+	it("selects the enabled Metal route before starting a streaming encoder on macOS", async () => {
+		vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh)" });
+		vi.stubGlobal("window", { electronAPI: { metalExportEnabled: true } });
+		const exporter = new ModernVideoExporter({
+			nativeMetalExport: true,
+			videoUrl: "file:///recording.mp4",
+			width: 1920,
+			height: 1080,
+			frameRate: 30,
+			bitrate: 8000000,
+			wallpaper: "#101010",
+			experimentalNativeExport: true,
+			backendPreference: "auto",
+		} as never);
+		const ops = exporterInternals(exporter).operations;
+		vi.spyOn(ops, "loadNativeStaticLayoutVideoInfo").mockResolvedValue(mocks.videoInfo);
+		const result = { success: true, tempFilePath: "metal.mp4" };
+		vi.spyOn(ops, "tryExportNativeStaticLayout").mockResolvedValue(result);
+		const stream = vi.spyOn(ops, "tryStartNativeVideoExport");
+		expect(await exporter.export()).toBe(result);
+		expect(stream).not.toHaveBeenCalled();
+	});
 	it("tries Windows auto static-layout first when NVIDIA CUDA is opted in", async () => {
 		vi.stubGlobal("navigator", {
 			platform: "Win32",

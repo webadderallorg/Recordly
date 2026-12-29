@@ -39,7 +39,7 @@
 		"allowReply": "내 피드백에 답장 받기(이메일 주소 공유)",
 		"sentTitle": "지원 요청을 보냈습니다",
 		"sentDescription": "Recordly에 지원 요청이 접수되었습니다.",
-		"replyConfirmation": "{{senderEmail}} 주소에서 연락드리겠습니다.",
+		"replyConfirmation": "Recordly 지원팀에서 계정 이메일 주소로 답변을 보낼 수 있습니다.",
 		"replyUnavailable": "이메일 주소를 공유할 수 없었습니다.",
 		"signInRequired": "피드백을 보내려면 로그인하세요.",
 		"openHome": "홈을 열어 로그인하세요.",

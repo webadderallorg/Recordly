@@ -36,6 +36,7 @@ test("Windows and Linux OS icons use a solid rounded plate like macOS", async ({
 
 for (const mode of ["glass", "fallback", "reduced motion"] as const) {
 	test(`onboarding intro hands off in ${mode} mode`, async ({ page }) => {
+		await page.clock.setFixedTime(new Date(2026, 5, 15));
 		if (mode === "reduced motion") await page.emulateMedia({ reducedMotion: "reduce" });
 		await page.addInitScript((mode) => {
 			const stages: string[] = [];

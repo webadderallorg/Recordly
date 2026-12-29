@@ -94,10 +94,8 @@ it("notifies with the saved message only on the first resumable finalization", a
 		);
 	expect((await submit(report.message)).status).toBe(200);
 	expect((await submit("An edited message on retry")).status).toBe(200);
-	expect(notify).toHaveBeenCalledExactlyOnceWith({
-		...report,
-		replyEmail: "account@example.test",
-	});
+	expect(notify).toHaveBeenCalledExactlyOnceWith(report.id);
+	expect(finish.mock.calls[0][2].reply_email).toBe("account@example.test");
 	expect(finish.mock.invocationCallOrder[0]).toBeLessThan(notify.mock.invocationCallOrder[0]);
 });
 
@@ -153,12 +151,7 @@ it("authenticates and reserves quota before uploading, then saves server-owned p
 			attachments: [expect.objectContaining({ path: expect.stringMatching(/^user-id\//) })],
 		}),
 	);
-	expect(backend.notify).toHaveBeenCalledExactlyOnceWith({
-		id: backend.insert.mock.calls[0][0].id,
-		title: "Bug",
-		subject: "bug",
-		message: "Steps",
-	});
+	expect(backend.notify).toHaveBeenCalledExactlyOnceWith(backend.insert.mock.calls[0][0].id);
 	expect(backend.insert.mock.invocationCallOrder[0]).toBeLessThan(
 		backend.notify.mock.invocationCallOrder[0],
 	);
@@ -168,13 +161,11 @@ it("shares the authenticated account email with the explicit reply opt-in", asyn
 	expect(response.status).toBe(200);
 	expect(await response.json()).toEqual({ success: true, replyEmail: "account@example.test" });
 	expect(backend.insert.mock.calls[0][0]).toHaveProperty("reply_email", "account@example.test");
-	expect(backend.notify.mock.calls[0][0]).toHaveProperty("replyEmail", "account@example.test");
 });
 it("omits the reply email when the signed-in account no longer matches the opt-in", async () => {
 	const response = await handle(request([], "logs", "previous-account"));
 	expect(await response.json()).toEqual({ success: true });
 	expect(backend.insert.mock.calls[0][0]).not.toHaveProperty("reply_email");
-	expect(backend.notify.mock.calls[0][0]).not.toHaveProperty("replyEmail");
 });
 it("rejects unauthenticated requests and exhausted quotas before storage", async () => {
 	backend.authenticate.mockResolvedValueOnce(null);
@@ -248,7 +239,7 @@ it("sends the full message to support in plain text and retries with the same id
 	expect(JSON.parse(String(request?.body))).toEqual({
 		from: "Recordly Feedback <feedback@auth.recordly.dev>",
 		to: ["support@recordly.dev"],
-		subject: "New Recordly feedback",
+		subject: "[Recordly #test-rep] Feedback (bug)",
 		text: "Export feedback\nCategory: bug\n\nFirst line\nSecond line with café, 日本語, and <details>.\n\nReport ID: test-report",
 	});
 });

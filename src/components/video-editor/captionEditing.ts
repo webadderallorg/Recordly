@@ -209,6 +209,7 @@ export function updateCaptionCuesForEditedTarget(
 
 		return {
 			id: cue.id,
+			...(cue.alternates ? { language: cue.language, alternates: cue.alternates } : {}),
 			startMs: cue.startMs,
 			endMs: cue.endMs,
 			text: captionWordsToText(nextWords),

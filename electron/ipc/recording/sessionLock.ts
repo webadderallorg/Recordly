@@ -15,6 +15,9 @@ export class RecordingSessionLock {
 		unwatch: Release;
 	} | null = null;
 	constructor(private onOwnerLost: () => void) {}
+	isOwnedByAnother(ownerId: number) {
+		return this.ownerId !== null && this.ownerId !== ownerId;
+	}
 	isOwnedBy(ownerId: number) {
 		return this.ownerId === ownerId;
 	}

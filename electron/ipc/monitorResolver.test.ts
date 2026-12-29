@@ -2,10 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const execFileMock = vi.hoisted(() => vi.fn());
 const getAllDisplaysMock = vi.hoisted(() => vi.fn());
+const screenOnMock = vi.hoisted(() => vi.fn());
 const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
 
 vi.mock("node:child_process", () => ({ execFile: execFileMock }));
-vi.mock("electron", () => ({ screen: { getAllDisplays: getAllDisplaysMock } }));
+vi.mock("electron", () => ({
+	screen: { getAllDisplays: getAllDisplaysMock, on: screenOnMock },
+}));
 
 function display(id: number, x: number) {
 	return { id, bounds: { x, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 };
@@ -22,6 +25,7 @@ describe("getMonitorHandles", () => {
 		vi.resetModules();
 		execFileMock.mockReset();
 		getAllDisplaysMock.mockReset();
+		screenOnMock.mockReset();
 		getAllDisplaysMock.mockReturnValue([display(1, 0)]);
 		Object.defineProperty(process, "platform", { value: "win32", configurable: true });
 	});
@@ -79,11 +83,12 @@ describe("getMonitorHandles", () => {
 		});
 		const { getMonitorHandles } = await import("./monitorResolver");
 		await expect(getMonitorHandles()).resolves.toEqual([]);
+
 		answerWith("101|0|0|1920|1080\n");
 		await expect(getMonitorHandles()).resolves.toMatchObject([{ handle: 101 }]);
 	});
 
-	it("does not cache a result when the layout changed during the lookup", async () => {
+	it("discards a result when the layout changes during the lookup", async () => {
 		let finish: (() => void) | undefined;
 		execFileMock.mockImplementation((_file, _args, _options, callback) => {
 			finish = () => callback(null, "101|0|0|1920|1080\n");
@@ -93,10 +98,32 @@ describe("getMonitorHandles", () => {
 		const pending = getMonitorHandles();
 		getAllDisplaysMock.mockReturnValue([display(1, 0), display(2, 1920)]);
 		finish?.();
-		await pending;
+		await expect(pending).resolves.toEqual([]);
 
 		answerWith("101|0|0|1920|1080\n202|1920|0|1920|1080\n");
 		expect(await getMonitorHandles()).toHaveLength(2);
 		expect(execFileMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("discards handles if a monitor reconnects at the same bounds during lookup", async () => {
+		let finish: (() => void) | undefined;
+		execFileMock.mockImplementation((_file, _args, _options, callback) => {
+			finish = () => callback(null, "101|0|0|1920|1080\n");
+		});
+		const { getMonitorHandles, getMonitorLayoutKey } = await import("./monitorResolver");
+		const original = getMonitorLayoutKey();
+		const pending = getMonitorHandles();
+
+		for (const event of ["display-removed", "display-added"]) {
+			const listener = screenOnMock.mock.calls.find(([name]) => name === event)?.[1];
+			expect(listener).toBeTypeOf("function");
+			listener();
+		}
+		finish?.();
+
+		expect(getMonitorLayoutKey()).not.toBe(original);
+		await expect(pending).resolves.toEqual([]);
+		answerWith("202|0|0|1920|1080\n");
+		await expect(getMonitorHandles()).resolves.toMatchObject([{ handle: 202 }]);
 	});
 });

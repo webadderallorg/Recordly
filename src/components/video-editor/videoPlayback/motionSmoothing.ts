@@ -1,7 +1,4 @@
-// Friendly reminder: Recordly is licensed under AGPL-3.0, author @webadderall, repo-> https://github.com/webadderall/Recordly
-// Please use this code with the right attribution.
-
-import { isCinematicCursorMotion } from "../cursorMotionPresets";
+import { isCinematicCursorMotion, isFocusedCursorMotion } from "../cursorMotionPresets";
 
 export interface SpringState {
 	value: number;
@@ -279,7 +276,7 @@ export function getCursorSpringConfig(
 		),
 	);
 
-	return applyCursorSpringTuning(
+	const config = applyCursorSpringTuning(
 		{
 			stiffness: (340 - extendedNormalized * 180) * DEFAULT_CURSOR_STIFFNESS_BOOST,
 			damping: 58 + extendedNormalized * 22,
@@ -289,6 +286,12 @@ export function getCursorSpringConfig(
 		},
 		tuning,
 	);
+	if (isFocusedCursorMotion(smoothingFactor, tuning)) {
+		// Double the natural frequency to preserve arrival time with critical damping.
+		config.stiffness *= 4;
+		config.damping = 2 * Math.sqrt(config.stiffness * config.mass);
+	}
+	return config;
 }
 
 export function getZoomSpringConfig(

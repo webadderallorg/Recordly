@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Diagnose van voorbeeldproxy",
+		"notRun": "Nog geen proxy voorbereid",
+		"original": "Originele video in gebruik",
+		"preparing": "Voorbeeld voorbereiden",
+		"canceled": "Voorbereiding geannuleerd"
+	},
 	"zoom": {
 		"level": "Zoomniveau",
 		"selectRegion": "Selecteer een zoomgebied om aan te passen",
@@ -117,6 +124,7 @@
 				"picker": "Muisknop om te bewerken"
 			},
 			"size": "Effectgrootte",
+			"distortion": "Vervorming",
 			"opacity": "Effectdekking",
 			"duration": "Effectduur",
 			"none": {
@@ -125,7 +133,11 @@
 			},
 			"ripple": {
 				"label": "Rimpeling",
-				"description": "Een gevulde cirkel breidt zich uit vanaf het klikpunt en vervaagt langzaam."
+				"description": "Een stip groeit uit tot een ring die dunner wordt en vervaagt."
+			},
+			"water-ripple": {
+				"label": "Watergolf",
+				"description": "Bij elke klik ontstaat een golf die het beeld kort vervormt."
 			},
 			"spotlight": {
 				"label": "Schijnwerper",
@@ -138,6 +150,10 @@
 			"echo": {
 				"label": "Echo",
 				"description": "Twee zachte ringen verspreiden zich naar buiten met een duidelijkere puls."
+			},
+			"ink": {
+				"label": "Inkt",
+				"description": "Een inktvlek spat uiteen in druppeltjes."
 			}
 		},
 		"cursorMotionBlur": "Cursor-bewegingsonscherpte",
@@ -166,6 +182,8 @@
 		"webcamHeight": "Webcamhoogte",
 		"webcamCrop": "Webcam bijsnijden",
 		"webcamReactToZoom": "Webcam reageert op zoom",
+		"webcamEndHere": "Webcam hier beëindigen",
+		"webcamRestore": "Webcameinde herstellen",
 		"webcamMirror": "Webcam spiegelen",
 		"webcamRoundness": "Webcam-afronding",
 		"webcamShadow": "Webcamschaduw",
@@ -277,7 +295,9 @@
 			"end": "Einde",
 			"split": "Splitsen",
 			"merge": "Samenvoegen",
-			"delete": "Verwijderen"
+			"delete": "Verwijderen",
+			"splitNeedsWords": "Om te splitsen zijn per taal minstens twee woorden nodig.",
+			"mergeNeedsTracks": "Om samen te voegen moeten beide ondertitels dezelfde taalsporen en dezelfde actieve taal hebben."
 		},
 		"generation": "Genereren",
 		"useCustomModel": "Eigen model gebruiken",
@@ -324,6 +344,31 @@
 		"wallpaperImportError": "Kan achtergrond niet toevoegen",
 		"unsupportedWallpaper": "Kan deze achtergrond niet openen. Probeer JPEG, PNG, WebP, AVIF, GIF, SVG, BMP, HEIC/HEIF of een ondersteunde video zoals MP4 of WebM.",
 		"video": "Video",
+		"web": "Web",
+		"savedWallpapers": "Opgeslagen",
+		"showMore": "Meer achtergronden tonen",
+		"showFewer": "Minder achtergronden tonen",
+		"favoriteWallpaper": "Voeg {{name}} toe aan favorieten",
+		"savedWallpapersEmpty": "Voeg een achtergrond toe aan je favorieten om die hier terug te vinden.",
+		"wallpaperSignIn": "Log in om achtergronden te zoeken",
+		"wallpaperBetaNotice": "Deze functie is in bèta. Ononderbroken toegang is niet gegarandeerd.",
+		"wallpaperSearchQuery": "Zoeken op Unsplash",
+		"wallpaperSuggestions": "Zoeksuggesties",
+		"wallpaperSearchAction": "Zoeken",
+		"wallpaperSearchUnconfigured": "Unsplash is in deze versie niet geconfigureerd.",
+		"wallpaperSearching": "Zoeken op Unsplash…",
+		"wallpaperSearchFailed": "Achtergronden zoeken is tijdelijk niet beschikbaar. Probeer het opnieuw.",
+		"wallpaperSearchRateLimited": "Door de grote vraag hebben we de gebruikslimiet van deze dienst bereikt. We werken aan een overeenkomst met Unsplash om dit op te lossen. Dit is een tijdelijk probleem!",
+		"wallpaperSearchThrottled": "Je zoekt erg snel. Wacht een minuut en probeer het dan opnieuw.",
+		"wallpaperSearchEmpty": "Geen passende achtergronden gevonden. Probeer een andere zoekterm.",
+		"wallpaperResults": "Gevonden achtergronden",
+		"wallpaperApplyFailed": "Deze achtergrond kon niet worden toegepast",
+		"unsplashPhotoCredit": "Foto door {{photographer}} op {{source}}",
+		"wallpaperLinkFailed": "De bronlink kon niet worden geopend",
+		"wallpaperSource": "Bron",
+		"copyWallpaperCredit": "Naamsvermelding kopiëren",
+		"wallpaperCreditCopied": "Naamsvermelding gekopieerd",
+		"wallpaperCreditFailed": "Naamsvermelding kon niet worden gekopieerd",
 		"addWallpaper": "Achtergrond toevoegen",
 		"addVideoWallpaper": "Videoachtergrond toevoegen",
 		"customWallpaper": "Eigen achtergrond",
@@ -349,7 +394,6 @@
 		"loadProject": "Project laden",
 		"saveProject": "Project opslaan",
 		"exportVideo": "{{format}} exporteren",
-		"exportVideos": "{{count}} video's exporteren",
 		"reportBug": "Bug melden",
 		"starOnGithub": "Ster op GitHub",
 		"estimatedFileSize": "Geschatte bestandsgrootte",
@@ -384,6 +428,8 @@
 			"balanced": "Gebalanceerd",
 			"quality": "Kwaliteit"
 		},
+		"nativeMetal": "Native Metal-export gebruiken (bèta)",
+		"exportVideos": "{{count}} video's exporteren",
 		"aspectRatios": {
 			"title": "Beeldverhoudingen",
 			"current": "{{ratio}} (huidig)",
@@ -421,6 +467,7 @@
 		"saveFailed": "Kan het updatekanaal niet wijzigen."
 	},
 	"categories": {
+		"agents": "Agents",
 		"general": "Algemeen",
 		"shortcuts": "Sneltoetsen",
 		"account": "Account",
@@ -489,7 +536,7 @@
 		"menu": "Accountmenu",
 		"manage": "Account beheren",
 		"settingsLabel": "Accountinstellingen",
-		"plusPlan": "Plus-abonnement",
+		"plusPlan": "Cloud-abonnement",
 		"yourAccount": "Je account",
 		"loggingOut": "Afmelden…",
 		"logOut": "Afmelden",
@@ -516,6 +563,7 @@
 		"launchDescription": "Open Recordly automatisch wanneer je je aanmeldt op je computer.",
 		"showDock": "Recordly in het Dock tonen",
 		"showTaskbar": "Recordly in de taakbalk tonen",
+		"dimOutsideRecording": "Scherm buiten het opnamegebied dimmen",
 		"hideDock": "Verbergen uit het Dock tijdens opname",
 		"hideTaskbar": "Verbergen uit de taakbalk tijdens opname",
 		"dockDescription": "Houd Recordly beschikbaar in het Dock zolang de app geopend is.",
@@ -527,6 +575,8 @@
 		"behavior": "Appgedrag"
 	},
 	"appPreferences": {
+		"dimOtherDisplays": "Andere schermen dimmen",
+		"dimmingIntensity": "Dimsterkte",
 		"folderUnavailable": "De maplocatie is niet beschikbaar.",
 		"openFolderFailed": "Deze map kon niet worden geopend.",
 		"appearance": "Weergave",

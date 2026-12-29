@@ -7,9 +7,9 @@ After that: {{ .Amount }} / {{ .Interval }}
 
 Finish checkout: {{ .ActionURL }}
 
-Plus includes a commercial license, unlimited share links, cloud storage and FHD playback. Cancel anytime from Manage subscription.
+Cloud includes a commercial license, unlimited share links, cloud storage and FHD playback. Cancel anytime from Manage subscription.
 
-You received this email because you started a Recordly Plus checkout. Reply if you hit a problem paying.
+You received this email because you started a Recordly Cloud checkout. Reply if you hit a problem paying.
 
 Contact support: support@recordly.dev
 Privacy: https://videos.recordly.dev/privacy

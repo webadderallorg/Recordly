@@ -1,3 +1,4 @@
+import { useAgentCapture } from "./agentCapture";
 import { useRecorderCaptureSetup } from "./useRecorderCaptureSetup";
 import { useRecorderClock } from "./useRecorderClock";
 import { useRecorderControls } from "./useRecorderControls";
@@ -74,6 +75,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	useRecorderSubscriptions({ ...context, ...stop });
 	const startup = useRecorderStartup(context);
 	const controls = useRecorderControls({ ...context, ...stop, ...startup });
+	useAgentCapture({ ...context, ...stop, ...startup, ...controls });
 	const {
 		recording,
 		restarting,

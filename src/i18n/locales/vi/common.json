@@ -39,7 +39,7 @@
 		"allowReply": "Trả lời phản hồi của tôi (chia sẻ email)",
 		"sentTitle": "Đã gửi yêu cầu hỗ trợ",
 		"sentDescription": "Yêu cầu của bạn đã được ghi nhận trên Recordly.",
-		"replyConfirmation": "Tôi sẽ liên hệ với bạn từ địa chỉ {{senderEmail}}.",
+		"replyConfirmation": "Bộ phận hỗ trợ Recordly có thể trả lời qua địa chỉ email của tài khoản bạn.",
 		"replyUnavailable": "Không thể chia sẻ địa chỉ email của bạn.",
 		"signInRequired": "Đăng nhập để gửi phản hồi.",
 		"openHome": "Mở Trang chủ để đăng nhập.",

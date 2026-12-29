@@ -30,6 +30,11 @@ export function useEditorPlaybackControls({
 		const playback = getActivePlayback();
 		if (!playback?.video) return;
 
+		if (playback.isPlayPending) {
+			playback.pause();
+			return;
+		}
+
 		playSourceAudioPreview();
 		playback.play().catch((error) => console.error("Video play failed:", error));
 	}, [getActivePlayback, playSourceAudioPreview]);
@@ -54,6 +59,11 @@ export function useEditorPlaybackControls({
 			onPreviewSeek();
 		},
 		[getActivePlayback, onPreviewSeek],
+	);
+
+	const handleTimelineHover = useCallback(
+		(time: number | null) => getActivePlayback()?.previewTimeline(time),
+		[getActivePlayback],
 	);
 
 	const handleTimelineSeek = useCallback(
@@ -88,6 +98,7 @@ export function useEditorPlaybackControls({
 		togglePlayPause,
 		handleSeek,
 		handleTimelineSeek,
+		handleTimelineHover,
 		handlePreviewSkip,
 	};
 }

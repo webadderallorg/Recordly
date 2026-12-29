@@ -1,5 +1,6 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { mergeHudInteractiveBounds } from "../hudMousePassthrough";
+import { HUD_BOTTOM } from "../hudRestingPlace";
 import { clampHudOffsetToViewport } from "../hudViewportBounds";
 
 export const DEFAULT_WEBCAM_PREVIEW_OFFSET = { x: 0, y: 0 };
@@ -57,7 +58,7 @@ export function useWebcamPreviewGeometry({
 			"--hud-centering-inset",
 			`${(hudDockWidthRef.current - hud.width) / 2}px`,
 		);
-		container.style.bottom = `${stacked ? 32 + hud.height + 10 : 32}px`;
+		container.style.bottom = `${stacked ? HUD_BOTTOM + hud.height + 10 : HUD_BOTTOM}px`;
 		const bounds = getDockBounds(true);
 		if (!container || !bounds) return;
 		const nextOffset = clampHudOffsetToViewport(webcamPreviewOffsetRef.current, bounds, {

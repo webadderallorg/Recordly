@@ -92,7 +92,7 @@ export function useHudBarDrag({
 			}
 			if (
 				(event.target as HTMLElement).closest(
-					"button, input, video, [role=button], [data-hud-interactive]",
+					"button, input, textarea, video, [role=button], [data-hud-interactive]",
 				)
 			)
 				return;

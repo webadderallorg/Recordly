@@ -9,14 +9,26 @@ export function LoadingFrameHeader({ home = false }: { home?: boolean }) {
 				aria-hidden="true"
 				className="loading-frame-start flex min-w-0 items-center gap-3 overflow-hidden"
 			>
-				<Skeleton className="h-9 w-20 shrink-0 rounded-lg" />
-				<Skeleton className="h-4 w-28 shrink-0 rounded" />
-				{!home && <Skeleton className="h-8 w-16 shrink-0 rounded-lg" />}
+				{!home && <Skeleton className="loading-home-button shrink-0 rounded-lg" />}
+				<Skeleton className="loading-title rounded" />
+				{window.electronAPI?.agentSettings && (
+					<Skeleton className="loading-mcp shrink-0 rounded-lg" />
+				)}
 			</div>
-			<div aria-hidden="true" className="flex items-center gap-3">
-				<Skeleton className="h-9 w-28 rounded-lg" />
-				{!home && <Skeleton className="h-9 w-[76px] rounded-lg" />}
-				<Skeleton className="size-9 rounded-full" />
+			<div aria-hidden="true" className="loading-header-end flex items-center gap-3">
+				{home && <span className="home-header-update-slot" />}
+				<Skeleton
+					className={`loading-upgrade rounded-lg${home ? " home-header-upgrade" : ""}`}
+				/>
+				{home ? (
+					<Skeleton className="loading-account rounded-full" />
+				) : (
+					<>
+						<Skeleton className="loading-history rounded-lg" />
+						<Skeleton className="loading-feedback rounded-lg" />
+						<Skeleton className="loading-publish rounded-lg" />
+					</>
+				)}
 			</div>
 		</AppFrameHeader>
 	);

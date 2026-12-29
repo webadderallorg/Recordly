@@ -1,5 +1,5 @@
-import { isRecordedCursorVisible } from "./cursorPosition";
 import type { CursorTelemetryPoint, TrimRegion } from "../types";
+import { isRecordedCursorVisible } from "./cursorPosition";
 
 const LOOP_CURSOR_FREEZE_DURATION_MS = 670;
 const LOOP_CURSOR_RETURN_STEPS = 20;

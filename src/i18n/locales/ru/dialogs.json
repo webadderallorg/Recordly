@@ -22,7 +22,7 @@
 		"savedSuccess": "{{format}} успешно сохранён!"
 	},
 	"addFont": {
-		"title": "Google Fonts",
+		"title": "Добавить шрифт Google",
 		"heading": "Добавить Google Font",
 		"description": "Добавьте шрифт из Google Fonts для использования в аннотациях.",
 		"urlLabel": "Ссылка на импорт из Google Fonts",
@@ -40,7 +40,9 @@
 		"addSuccess": "Шрифт \"{{name}}\" успешно добавлен",
 		"addFailed": "Не удалось добавить шрифт",
 		"loadTimeout": "Шрифт загружается слишком долго. Проверьте ссылку и попробуйте снова.",
-		"loadFailed": "Не удалось загрузить шрифт. Проверьте ссылку на Google Fonts."
+		"loadFailed": "Не удалось загрузить шрифт. Проверьте ссылку на Google Fonts.",
+		"alreadyAdded": "Этот шрифт уже добавлен.",
+		"cancel": "Отмена"
 	},
 	"shortcutsConfig": {
 		"title": "Сочетания клавиш",

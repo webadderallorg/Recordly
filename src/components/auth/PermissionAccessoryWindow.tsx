@@ -2,6 +2,7 @@ import { Button, Card } from "@heroui/react";
 import { ArrowLeft, DotsSixVertical } from "@phosphor-icons/react";
 import { useState } from "react";
 import { RecordlyMark } from "@/components/ui/RecordlyMark";
+import { useAppIcon } from "@/lib/appIcon";
 
 /** The native helper only follows Settings; Recordly renders the actual UI. */
 export default function PermissionAccessoryWindow() {
@@ -46,11 +47,7 @@ export default function PermissionAccessoryWindow() {
 						aria-label={`Drag ${applicationLabel} to System Settings`}
 						className="h-14 w-full cursor-grab justify-start gap-3 rounded-xl px-3 text-sm font-medium active:cursor-grabbing"
 					>
-						<img
-							src="/app-icons/recordlymac-128.png"
-							alt=""
-							className="size-9 shrink-0"
-						/>
+						<img src={useAppIcon(128)} alt="" className="size-9 shrink-0" />
 						<span className="flex-1 text-left">{applicationLabel}</span>
 						<DotsSixVertical
 							size={18}

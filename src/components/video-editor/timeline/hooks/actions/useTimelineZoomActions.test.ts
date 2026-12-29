@@ -57,9 +57,33 @@ describe("timeline zoom availability", () => {
 		});
 	});
 
+	it("keeps the empty row clickable when cursor movement yields no suggestions", () => {
+		const { actions, params } = setup({
+			cursorTelemetry: [
+				{ timeMs: 0, cx: 0.1, cy: 0.1, interactionType: "move" },
+				{ timeMs: 4000, cx: 0.8, cy: 0.4, interactionType: "move" },
+			],
+		});
+		expect(actions.onApplyAutoZooms).toBeUndefined();
+		expect(actions.canPlaceZoomAtMs(1000)).toBe(true);
+		actions.addZoomAtMs(1000);
+		expect(params.onZoomAdded).toHaveBeenCalledOnce();
+	});
+
+	it("hides the prompt when the click was trimmed away", () => {
+		const { actions } = setup({
+			regions: {
+				zoom: [],
+				clip: [{ id: "clip", startMs: 0, endMs: 2500, sourceStartMs: 3500, speed: 1 }],
+			},
+		});
+		expect(actions.onApplyAutoZooms).toBeUndefined();
+	});
+
 	it("suggests from usable current-source telemetry once it is available", () => {
 		const { actions, params } = setup();
-		actions.handleSuggestZooms();
+		expect(actions.onApplyAutoZooms).toBeDefined();
+		actions.onApplyAutoZooms?.();
 		expect(params.onZoomSuggested).toHaveBeenCalledOnce();
 	});
 });

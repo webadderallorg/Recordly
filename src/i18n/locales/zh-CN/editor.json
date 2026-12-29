@@ -71,7 +71,10 @@
 		"share": "分享",
 		"signInToShare": "登录以分享",
 		"sharingUnavailable": "此版本暂不支持云端分享。",
-		"recordingLimit": "你已有 5 个云端录制。请先从“已分享”中删除一个，再分享其他录制。",
+		"recordingLimit": "请从“已分享”中删除录制，直到云端录制数量少于 {{limit}} 个。每日上传限制仍然适用。",
+		"selfHostedRecordingLimit": "请从“已分享”中删除录制，直到云端录制数量少于 {{limit}} 个。",
+		"retrySharing": "上传受阻。现在已有可用空间，请重新分享。",
+		"noCloudRecordings": "当前套餐不支持云端录制。",
 		"checkStorageFailed": "无法检查云存储空间，请重试。",
 		"storageFull": "云存储空间已满。请先从“已分享”中删除一个录制，再分享其他录制。",
 		"videoPreview": "已发布视频的预览",
@@ -93,7 +96,21 @@
 		"skipForward": "前进",
 		"muteUnmute": "静音/取消静音",
 		"volume": "预览音量",
-		"seek": "播放位置"
+		"seek": "播放位置",
+		"proxy": {
+			"label": "代理",
+			"source": "原始",
+			"mainSource": "主视频",
+			"fast": "快速",
+			"quality": "代理画质",
+			"regenerate": "重新生成代理",
+			"sourceUnavailable": "代理不可用",
+			"cancel": "取消生成代理",
+			"original": "使用原始视频",
+			"use": "使用预览代理",
+			"prepare": "生成预览代理",
+			"unavailable": "预览代理不可用，正在使用原始视频。"
+		}
 	},
 	"annotations": {
 		"settings": "注释设置",

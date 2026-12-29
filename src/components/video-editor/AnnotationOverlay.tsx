@@ -4,23 +4,19 @@ import { useScopedT } from "@/contexts/I18nContext";
 import { getSquircleCssRadius } from "@/lib/geometry/squircle";
 import { cn } from "@/lib/utils";
 import { getArrowComponent } from "./ArrowSvgs";
+import type { resolveAnnotationMotion } from "./annotationMotion";
+import {
+	type AnnotationBounds,
+	annotationGeometry,
+	type Rect,
+	type SceneTransform,
+} from "./annotations/geometry";
+import { isOpaqueHexColor } from "./annotations/mask";
 import { type AnnotationRegion, BASE_PREVIEW_WIDTH, BLUR_ANNOTATION_STRENGTH } from "./types";
-
-type Rect = {
-	x: number;
-	y: number;
-	width: number;
-	height: number;
-};
-
-type SceneTransform = {
-	scale: number;
-	x: number;
-	y: number;
-};
 
 interface AnnotationOverlayProps {
 	annotation: AnnotationRegion;
+	pose?: ReturnType<typeof resolveAnnotationMotion>;
 	isSelected: boolean;
 	containerWidth: number;
 	containerHeight: number;
@@ -28,6 +24,7 @@ interface AnnotationOverlayProps {
 	sceneTransform: SceneTransform;
 	interactionScale?: number;
 	onPositionChange: (id: string, position: { x: number; y: number }) => void;
+	onBoundsChange?: (id: string, bounds: AnnotationBounds) => void;
 	onSizeChange: (id: string, size: { width: number; height: number }) => void;
 	onClick: (id: string) => void;
 	onContentChange?: (id: string, content: string) => void;
@@ -37,17 +34,21 @@ interface AnnotationOverlayProps {
 	isSelectedBoost: boolean; // Boost z-index when selected for easy editing
 }
 
-function positivePercent(value: number) {
-	if (!Number.isFinite(value)) {
-		return 0;
-	}
+const handleStyle = { width: 22, height: 22, display: "grid", placeItems: "center" };
 
-	return Math.max(1, value);
+function resizeHandle(corner: string) {
+	return (
+		<span
+			data-annotation-resize={corner}
+			className="block size-2.5 rounded-full border-2 border-accent bg-white shadow-sm pointer-events-auto"
+		/>
+	);
 }
 
 /** Render an annotation in preview space with editor drag and resize controls. */
 export function AnnotationOverlay({
 	annotation,
+	pose,
 	isSelected,
 	containerWidth,
 	containerHeight,
@@ -55,6 +56,7 @@ export function AnnotationOverlay({
 	sceneTransform,
 	interactionScale = 1,
 	onPositionChange,
+	onBoundsChange,
 	onSizeChange,
 	onClick,
 	onContentChange,
@@ -67,43 +69,37 @@ export function AnnotationOverlay({
 	const safeRecordingRect =
 		recordingRect.width > 0 && recordingRect.height > 0
 			? recordingRect
-			: { x: 0, y: 0, width: containerWidth, height: containerHeight };
-	const sceneX = safeRecordingRect.x + (annotation.position.x / 100) * safeRecordingRect.width;
-	const sceneY = safeRecordingRect.y + (annotation.position.y / 100) * safeRecordingRect.height;
-	const sceneWidth = (annotation.size.width / 100) * safeRecordingRect.width;
-	const sceneHeight = (annotation.size.height / 100) * safeRecordingRect.height;
-	const x = sceneX * sceneTransform.scale + sceneTransform.x;
-	const y = sceneY * sceneTransform.scale + sceneTransform.y;
-	const width = sceneWidth * sceneTransform.scale;
-	const height = sceneHeight * sceneTransform.scale;
-	const sizeScale = (safeRecordingRect.width / BASE_PREVIEW_WIDTH) * sceneTransform.scale;
+			: {
+					x: 0,
+					y: 0,
+					width: Math.max(1, containerWidth),
+					height: Math.max(1, containerHeight),
+				};
+	const geometry = annotationGeometry(annotation, safeRecordingRect, sceneTransform, pose);
+	const { x, y, width, height } = geometry.frame;
+	const sizeScale = (geometry.unitX * 100) / BASE_PREVIEW_WIDTH;
 
-	const isDraggingRef = useRef(false);
-	const dragOriginRef = useRef({ x, y });
+	const snapshot = { geometry, onBoundsChange, onPositionChange, onSizeChange };
+	const gesture = useRef(snapshot);
+	const resizeDelta = useRef({ width: 0, height: 0 });
+	const dragOrigin = useRef({ x, y });
 	const rndRef = useRef<Rnd>(null);
 	const textInputRef = useRef<HTMLTextAreaElement>(null);
-	const [textDraft, setTextDraft] = useState<string | null>(null);
-	const draftRef = useRef<string | null>(null);
-	const isEditing = textDraft !== null;
+	const [editingId, setEditingId] = useState<string | null>(null);
+	const isEditing = editingId === annotation.id && annotation.type === "text";
 
-	const finishTextEdit = () => {
-		const draft = draftRef.current;
-		if (draft === null) return;
-		draftRef.current = null;
-		setTextDraft(null);
-		if (!draft.trim() && onDelete) onDelete(annotation.id);
-		else if (draft !== annotation.content) onContentChange?.(annotation.id, draft);
-	};
 	const beginTextEdit = () => {
 		if (isEditing || annotation.type !== "text" || !onContentChange) return;
 		onClick(annotation.id);
 		onTextEditStart?.();
-		draftRef.current = annotation.content;
-		setTextDraft(annotation.content);
+		setEditingId(annotation.id);
 	};
 
 	useEffect(() => {
-		if (!isEditing) return;
+		if (!isEditing) {
+			setEditingId(null);
+			return;
+		}
 		textInputRef.current?.focus();
 		textInputRef.current?.select();
 	}, [isEditing]);
@@ -124,32 +120,6 @@ export function AnnotationOverlay({
 		padding: "0.1em 0.2em",
 		borderRadius: getSquircleCssRadius(4 * sizeScale),
 		lineHeight: "1.4",
-	};
-
-	const screenRectToRecordingPercent = (rect: Rect) => {
-		const nextSceneX = (rect.x - sceneTransform.x) / sceneTransform.scale;
-		const nextSceneY = (rect.y - sceneTransform.y) / sceneTransform.scale;
-		const nextSceneWidth = rect.width / sceneTransform.scale;
-		const nextSceneHeight = rect.height / sceneTransform.scale;
-
-		return {
-			position: {
-				x:
-					((nextSceneX - safeRecordingRect.x) / Math.max(1, safeRecordingRect.width)) *
-					100,
-				y:
-					((nextSceneY - safeRecordingRect.y) / Math.max(1, safeRecordingRect.height)) *
-					100,
-			},
-			size: {
-				width: positivePercent(
-					(nextSceneWidth / Math.max(1, safeRecordingRect.width)) * 100,
-				),
-				height: positivePercent(
-					(nextSceneHeight / Math.max(1, safeRecordingRect.height)) * 100,
-				),
-			},
-		};
 	};
 
 	const renderArrow = () => {
@@ -182,12 +152,16 @@ export function AnnotationOverlay({
 								ref={textInputRef}
 								aria-label={te("editAnnotationText", "Edit annotation text")}
 								data-annotation-text-editor
-								value={textDraft}
-								onChange={(event) => {
-									draftRef.current = event.target.value;
-									setTextDraft(event.target.value);
+								defaultValue={annotation.content}
+								// Blur owns the commit, including keyboard exits. The DOM holds the
+								// draft so composition, selection and native undo survive frame updates.
+								onBlur={(event) => {
+									const draft = event.currentTarget.value;
+									setEditingId(null);
+									if (draft === annotation.content) return;
+									if (!draft.trim() && onDelete) onDelete(annotation.id);
+									else onContentChange?.(annotation.id, draft);
 								}}
-								onBlur={finishTextEdit}
 								onPointerDown={(event) => event.stopPropagation()}
 								onClick={(event) => event.stopPropagation()}
 								onKeyDown={(event) => {
@@ -198,15 +172,18 @@ export function AnnotationOverlay({
 										(event.key === "Enter" && (event.ctrlKey || event.metaKey))
 									) {
 										event.preventDefault();
-										finishTextEdit();
+										event.currentTarget.blur();
 										rndRef.current?.getSelfElement()?.focus();
 									}
 								}}
 								style={{
 									...textStyle,
 									width: "100%",
-									minHeight: "1.4em",
-									height: `${Math.max(height - 16 * sizeScale, (textDraft.split("\n").length + 1) * annotation.style.fontSize * sizeScale * 1.4)}px`,
+									minHeight: Math.max(
+										annotation.style.fontSize * sizeScale * 1.6,
+										height - 16 * sizeScale,
+									),
+									fieldSizing: "content",
 									resize: "none",
 									border: 0,
 									outline: "none",
@@ -258,12 +235,17 @@ export function AnnotationOverlay({
 				);
 
 			case "blur": {
+				// The source compositor already applies the effect; this overlay is for editing.
+				if (annotation.maskGroup?.scanCrop)
+					return <div data-blur-redaction className="h-full w-full" />;
 				const currentBlurStrength = annotation.blurIntensity ?? BLUR_ANNOTATION_STRENGTH;
 				const blurPx = currentBlurStrength * sizeScale;
 				// The preview frame is already pixelated at the source; a backdrop blur
 				// on top would soften the blocks the export keeps sharp.
-				const blurStyle = annotation.blurMode === "pixelate" ? "none" : `blur(${blurPx}px)`;
-
+				const blurStyle =
+					annotation.blurMode === "pixelate" || isOpaqueHexColor(annotation.blurColor)
+						? "none"
+						: `blur(${blurPx}px)`;
 				return (
 					<div
 						data-blur-redaction
@@ -283,73 +265,88 @@ export function AnnotationOverlay({
 		}
 	};
 
+	const cursorAnchored = annotation.type !== "blur" && annotation.motion?.anchor === "cursor";
+	const hidden = pose?.opacity === 0 && !isSelected;
 	return (
 		<Rnd
 			ref={rndRef}
-			tabIndex={0}
+			tabIndex={hidden ? -1 : 0}
 			aria-label={
 				annotation.type === "text"
 					? te("textAnnotation", "Text annotation")
 					: te("annotation", "Annotation")
 			}
 			onDoubleClick={beginTextEdit}
-			disableDragging={isEditing}
+			disableDragging={isEditing || cursorAnchored}
 			cancel="textarea"
 			data-annotation-id={annotation.id}
 			position={{ x, y }}
 			size={{ width, height }}
-			minWidth={Math.max(1, safeRecordingRect.width * sceneTransform.scale * 0.01)}
-			minHeight={Math.max(1, safeRecordingRect.height * sceneTransform.scale * 0.01)}
+			minWidth={Math.max(1, geometry.unitX)}
+			minHeight={Math.max(1, geometry.unitY)}
 			scale={interactionScale}
-			onDragStart={(_event, data) => {
-				dragOriginRef.current = { x: data.x, y: data.y };
+			onDragStart={(_, data) => {
+				gesture.current = snapshot;
+				dragOrigin.current = { x: data.x, y: data.y };
 				onClick(annotation.id);
-				isDraggingRef.current = true;
 			}}
-			onDragStop={(_e, d) => {
-				const origin = dragOriginRef.current;
-				if (Math.hypot(d.x - origin.x, d.y - origin.y) * interactionScale < 2) {
-					rndRef.current?.updatePosition(origin);
-				} else {
-					const next = screenRectToRecordingPercent({ x: d.x, y: d.y, width, height });
-					onPositionChange(annotation.id, next.position);
+			onDragStop={(_, data) => {
+				const dx = data.x - dragOrigin.current.x;
+				const dy = data.y - dragOrigin.current.y;
+				if (Math.hypot(dx, dy) * interactionScale < 2) {
+					rndRef.current?.updatePosition({ x, y });
+					return;
 				}
-
-				// Reset dragging flag after a short delay to prevent click event
-				setTimeout(() => {
-					isDraggingRef.current = false;
-				}, 100);
+				gesture.current.onPositionChange(
+					annotation.id,
+					gesture.current.geometry.move(dx, dy),
+				);
 			}}
-			onResizeStop={(_e, _direction, ref, _delta, position) => {
-				const next = screenRectToRecordingPercent({
-					x: position.x,
-					y: position.y,
-					width: ref.offsetWidth,
-					height: ref.offsetHeight,
-				});
-				onPositionChange(annotation.id, next.position);
-				onSizeChange(annotation.id, next.size);
+			onResizeStart={() => {
+				gesture.current = snapshot;
+				// re-resizable retains the previous delta when a handle is clicked without moving.
+				resizeDelta.current = { width: 0, height: 0 };
+				onClick(annotation.id);
+			}}
+			onResize={(_, _direction, _element, delta) => {
+				resizeDelta.current = delta;
+			}}
+			onResizeStop={(_, corner) => {
+				const delta = resizeDelta.current;
+				if (!delta.width && !delta.height) return;
+				const { geometry, onBoundsChange, onPositionChange, onSizeChange } =
+					gesture.current;
+				const bounds = geometry.resize(corner, delta);
+				if (onBoundsChange) onBoundsChange(annotation.id, bounds);
+				else {
+					onPositionChange(annotation.id, bounds.position);
+					onSizeChange(annotation.id, bounds.size);
+				}
 			}}
 			onClick={() => {
-				if (isDraggingRef.current) return;
-				onClick(annotation.id);
+				// A draggable item was already selected at pointer-down.
+				if (cursorAnchored) onClick(annotation.id);
+			}}
+			onKeyDown={(event: React.KeyboardEvent) => {
+				if (
+					event.key !== "Enter" ||
+					isEditing ||
+					annotation.type !== "text" ||
+					!onContentChange
+				)
+					return;
+				event.preventDefault();
+				event.stopPropagation();
+				beginTextEdit();
 			}}
 			bounds="parent"
-			className={cn(
-				// Camera transforms and redaction bounds must update on the same frame.
-				"cursor-move transition-none",
-				isSelected && "ring-2 ring-[#2563EB] ring-offset-2 ring-offset-transparent",
-			)}
+			className={isEditing ? "cursor-text transition-none" : "cursor-move transition-none"}
 			style={{
-				zIndex: isSelectedBoost ? zIndex + 1000 : zIndex, // Boost selected annotation to ensure it's on top
-				pointerEvents: "auto",
-				// Selection chrome must not shrink or tint the pixels being censored.
-				outline: isSelected ? "2px solid rgba(37, 99, 235, 0.8)" : "none",
-				backgroundColor:
-					isSelected && annotation.type !== "blur"
-						? "rgba(37, 99, 235, 0.1)"
-						: "transparent",
-				boxShadow: isSelected ? "0 0 0 1px rgba(37, 99, 235, 0.35)" : "none",
+				zIndex: isSelectedBoost ? zIndex + 1000 : zIndex,
+				pointerEvents: hidden ? "none" : "auto",
+				// Keep selection outside the recorded pixels, including opaque masks.
+				outline: isSelected ? "2px solid var(--accent)" : "none",
+				outlineOffset: 1,
 			}}
 			enableResizing={{
 				topLeft: isSelected && !isEditing,
@@ -362,73 +359,29 @@ export function AnnotationOverlay({
 				left: false,
 			}}
 			resizeHandleComponent={{
-				topLeft: <span data-annotation-resize="top-left" className="block size-full" />,
-				topRight: <span data-annotation-resize="top-right" className="block size-full" />,
-				bottomLeft: (
-					<span data-annotation-resize="bottom-left" className="block size-full" />
-				),
-				bottomRight: (
-					<span data-annotation-resize="bottom-right" className="block size-full" />
-				),
-			}}
-			resizeHandleClasses={{
-				topLeft: "rounded-full",
-				topRight: "rounded-full",
-				bottomLeft: "rounded-full",
-				bottomRight: "rounded-full",
+				topLeft: resizeHandle("top-left"),
+				topRight: resizeHandle("top-right"),
+				bottomLeft: resizeHandle("bottom-left"),
+				bottomRight: resizeHandle("bottom-right"),
 			}}
 			resizeHandleStyles={{
-				topLeft: {
-					width: "12px",
-					height: "12px",
-					backgroundColor: isSelected ? "white" : "transparent",
-					border: isSelected ? "2px solid #2563EB" : "none",
-					borderRadius: "50%",
-					left: "-6px",
-					top: "-6px",
-					cursor: "nwse-resize",
-				},
-				topRight: {
-					width: "12px",
-					height: "12px",
-					backgroundColor: isSelected ? "white" : "transparent",
-					border: isSelected ? "2px solid #2563EB" : "none",
-					borderRadius: "50%",
-					right: "-6px",
-					top: "-6px",
-					cursor: "nesw-resize",
-				},
-				bottomLeft: {
-					width: "12px",
-					height: "12px",
-					backgroundColor: isSelected ? "white" : "transparent",
-					border: isSelected ? "2px solid #2563EB" : "none",
-					borderRadius: "50%",
-					left: "-6px",
-					bottom: "-6px",
-					cursor: "nesw-resize",
-				},
-				bottomRight: {
-					width: "12px",
-					height: "12px",
-					backgroundColor: isSelected ? "white" : "transparent",
-					border: isSelected ? "2px solid #2563EB" : "none",
-					borderRadius: "50%",
-					right: "-6px",
-					bottom: "-6px",
-					cursor: "nwse-resize",
-				},
+				topLeft: { ...handleStyle, left: -11, top: -11 },
+				topRight: { ...handleStyle, right: -11, top: -11 },
+				bottomLeft: { ...handleStyle, left: -11, bottom: -11 },
+				bottomRight: { ...handleStyle, right: -11, bottom: -11 },
 			}}
 		>
 			<div
-				className={cn(
-					"w-full h-full",
-					annotation.type !== "blur" && "rounded-lg",
-					annotation.type === "text" && "bg-transparent",
-					annotation.type === "image" && "bg-transparent",
-					annotation.type === "figure" && "bg-transparent",
-					isSelected && "shadow-lg",
-				)}
+				style={
+					pose
+						? {
+								opacity: pose.opacity,
+								transform:
+									"rotate(" + pose.rotation + "deg) scale(" + pose.scale + ")",
+							}
+						: undefined
+				}
+				className={cn("h-full w-full", annotation.type !== "blur" && "rounded-lg")}
 			>
 				{renderContent()}
 			</div>

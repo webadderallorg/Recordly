@@ -8,6 +8,7 @@ import type { PendingExportSave } from "./exportPersistence";
 import type { ExportRunnerInput } from "./exportRunnerSupport";
 
 export interface ExportRunOptions {
+	agentOutputPath?: string;
 	destination?: "download" | "share";
 	/** Renders this aspect ratio instead of the editor's current one. */
 	aspectRatio?: AspectRatio;
