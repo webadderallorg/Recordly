@@ -126,7 +126,8 @@ it("keeps the hovered HUD interactive across the work area when recording starts
 		getHudOverlayDisplay: () => ({ workArea }),
 		getHudOverlayWindowBounds,
 		x11HudDraggedBounds: undefined,
-		x11HudRecordingShapeKey: "",
+		x11HudRecordingShapeKey: "bar",
+		applyX11HudRecordingShape: vi.fn(),
 		isHudOverlayResizable: () => false,
 		positionUpdateToastWindow: vi.fn(),
 		shouldExpandHudOverlayFallback,
@@ -153,6 +154,8 @@ it("keeps the hovered HUD interactive across the work area when recording starts
 	setPassthrough(true);
 	setRecording(false);
 	expect(mouse).toHaveBeenLastCalledWith(true, { forward: true });
+	// A cancelled start also ends here. The renderer would not report its unchanged bar again.
+	expect(context.applyX11HudRecordingShape).not.toHaveBeenCalled();
 });
 
 it("preserves user/compositor HUD size on Wayland across recording state changes", () => {
@@ -262,7 +265,7 @@ it.each([
 	expect(changes).toEqual(resize);
 });
 
-it("restores the whole X11 HUD when a recording ends instead of leaving an empty shape", () => {
+it("clips the X11 HUD to its controls unless a menu needs the whole window", () => {
 	const source = readFileSync(new URL("./windows.ts", import.meta.url), "utf8");
 	const setter = source.slice(
 		source.indexOf("function applyX11HudRecordingShape("),
@@ -276,17 +279,29 @@ it("restores the whole X11 HUD when a recording ends instead of leaving an empty
 		getX11HudRecordingShape,
 		X11_HUD_FULL_SHAPE,
 		hudOverlayRecordingActive: true,
+		hudOverlayFallbackExpanded: false,
 		x11HudRecordingShapeKey: "",
 	} as {
 		hudOverlayRecordingActive: boolean;
+		hudOverlayFallbackExpanded: boolean;
 		applyX11HudRecordingShape: (window: typeof win, regions?: HudOverlayRegion[]) => void;
 	};
 	runInNewContext(ts.transpileModule(setter, {}).outputText, context);
+	const recordingBar = [{ left: 312, top: 74, right: 548, bottom: 128 }];
+	const idleBar = [{ left: 209, top: 74, right: 651, bottom: 128 }];
 
-	context.applyX11HudRecordingShape(win, [{ left: 312, top: 74, right: 548, bottom: 128 }]);
+	context.applyX11HudRecordingShape(win, recordingBar);
 	expect(win.setShape).toHaveBeenLastCalledWith([{ x: 304, y: 66, width: 252, height: 70 }]);
 
+	// Clearing the regions must not leave an empty shape.
 	context.hudOverlayRecordingActive = false;
 	context.applyX11HudRecordingShape(win);
+	expect(win.setShape).toHaveBeenLastCalledWith([X11_HUD_FULL_SHAPE]);
+
+	context.applyX11HudRecordingShape(win, idleBar);
+	expect(win.setShape).toHaveBeenLastCalledWith([{ x: 201, y: 66, width: 458, height: 70 }]);
+
+	context.hudOverlayFallbackExpanded = true;
+	context.applyX11HudRecordingShape(win, idleBar);
 	expect(win.setShape).toHaveBeenLastCalledWith([X11_HUD_FULL_SHAPE]);
 });

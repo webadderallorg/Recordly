@@ -461,8 +461,11 @@ function isHudOverlayResizable() {
 }
 
 function applyX11HudRecordingShape(win: BrowserWindow, regions?: HudOverlayRegion[]) {
+	// An open menu needs the whole window. The regions reported while the window
+	// changes size still describe the old one.
+	const canClip = hudOverlayRecordingActive || !hudOverlayFallbackExpanded;
 	const shape =
-		hudOverlayRecordingActive && Array.isArray(regions)
+		canClip && Array.isArray(regions)
 			? getX11HudRecordingShape(regions, win.getContentBounds())
 			: [];
 	const key = shape.length ? JSON.stringify(shape) : "";
@@ -1013,10 +1016,6 @@ export function reassertHudOverlayMousePassthrough(): void {
 export function setHudOverlayRecordingActive(recording: boolean): void {
 	hudCaptureStarting = false;
 	hudOverlayRecordingActive = Boolean(recording);
-	if (!recording && x11HudRecordingShapeKey) {
-		const win = getHudOverlayWindow();
-		if (win) applyX11HudRecordingShape(win);
-	}
 	notifyEditorMode();
 	hudOverlayFallbackExpanded = false;
 	applyHudOverlayBounds();
