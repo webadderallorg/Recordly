@@ -23,7 +23,7 @@
 		"stopAutomatic": "Kapat",
 		"fit": "Zaman çizelgesini sığdır",
 		"typingLoading": "Yazma etkinliği yükleniyor…",
-		"typingFailed": "Yazma etkinliği yüklenemedi. Tekrar denemek için projeyi yeniden açın.",
+		"typingFailed": "Yazma etkinliği yüklenemedi. Yeniden deneniyor…",
 		"typingEmpty": "Bu kayıt için yazma etkinliği kaydedilmedi",
 		"typingHint": "Windows veya Linux X11’de kayda başlamadan önce yakınlaştırma ayarlarında yazma etkinliğini açın.",
 		"typingNoSlots": "Kalan görüntülerde yazmaya dayalı yakınlaştırma için yer yok",

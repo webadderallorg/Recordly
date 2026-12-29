@@ -23,7 +23,7 @@
 		"stopAutomatic": "Disattiva",
 		"fit": "Adatta la timeline",
 		"typingLoading": "Caricamento dell’attività di digitazione…",
-		"typingFailed": "Impossibile caricare l’attività di digitazione. Riapri il progetto per riprovare.",
+		"typingFailed": "Impossibile caricare l’attività di digitazione. Nuovo tentativo in corso…",
 		"typingEmpty": "Nessuna attività di digitazione salvata per questa registrazione",
 		"typingHint": "Su Windows o Linux X11, attiva l’attività di digitazione nelle impostazioni dello zoom prima di registrare.",
 		"typingNoSlots": "Nessuno spazio per gli zoom della digitazione nelle riprese rimaste",

@@ -23,7 +23,7 @@
 		"stopAutomatic": "Désactiver",
 		"fit": "Afficher toute la timeline",
 		"typingLoading": "Chargement de l’activité de saisie…",
-		"typingFailed": "Impossible de charger l’activité de saisie. Rouvrez le projet pour réessayer.",
+		"typingFailed": "Impossible de charger l’activité de saisie. Nouvelle tentative en cours…",
 		"typingEmpty": "Aucune activité de saisie enregistrée pour cette vidéo",
 		"typingHint": "Sous Windows ou Linux X11, activez l’activité de saisie dans les réglages du zoom avant d’enregistrer.",
 		"typingNoSlots": "Pas de place pour les zooms de saisie dans les séquences restantes",

@@ -23,7 +23,7 @@
 		"stopAutomatic": "Desativar",
 		"fit": "Ajustar linha do tempo",
 		"typingLoading": "Carregando atividade de digitação…",
-		"typingFailed": "Não foi possível carregar a atividade de digitação. Reabra o projeto para tentar novamente.",
+		"typingFailed": "Não foi possível carregar a atividade de digitação. Tentando novamente…",
 		"typingEmpty": "Nenhuma atividade de digitação foi salva nesta gravação",
 		"typingHint": "No Windows ou Linux X11, ative a atividade de digitação nas configurações de zoom antes de gravar.",
 		"typingNoSlots": "Não há espaço para zooms de digitação no vídeo restante",

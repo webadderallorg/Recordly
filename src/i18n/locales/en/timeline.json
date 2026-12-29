@@ -23,7 +23,7 @@
 		"stopAutomatic": "Turn off",
 		"fit": "Fit Timeline",
 		"typingLoading": "Loading typing activity…",
-		"typingFailed": "Couldn’t load typing activity. Reopen the project to try again.",
+		"typingFailed": "Couldn’t load typing activity. Trying again…",
 		"typingEmpty": "No typing activity was saved for this recording",
 		"typingHint": "Before recording, enable typing activity in Zoom settings on Windows or Linux X11.",
 		"typingNoSlots": "No room for typing zooms in the remaining footage",

@@ -41,7 +41,9 @@ it.each([
 	expect(timeline.setTypingTelemetry).toHaveBeenCalledExactlyOnceWith("loading");
 	await vi.advanceTimersByTimeAsync(6000);
 	expect(getTypingTelemetry).toHaveBeenCalledTimes(recovers ? 2 : 13);
-	expect(timeline.setTypingTelemetry).toHaveBeenLastCalledWith(recovers ? [] : "failed");
+	expect(timeline.setTypingTelemetry).toHaveBeenLastCalledWith(
+		recovers ? [] : expect.objectContaining({ status: "failed" }),
+	);
 	expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -54,4 +56,26 @@ it("ignores a late response after leaving the recording", async () => {
 	lifecycle.cleanup();
 	await Promise.resolve();
 	expect(timeline.setTypingTelemetry).toHaveBeenCalledExactlyOnceWith("loading");
+});
+
+it("retries on demand once per failure without reopening the recording", async () => {
+	vi.useFakeTimers();
+	const getTypingTelemetry = vi.fn().mockResolvedValue({ success: false, samples: [] });
+	vi.stubGlobal("window", { setTimeout, clearTimeout, electronAPI: { getTypingTelemetry } });
+	const timeline = mountTelemetry();
+	const updates = vi.mocked(timeline.setTypingTelemetry);
+	await vi.advanceTimersByTimeAsync(6000);
+	const failed = updates.mock.calls[updates.mock.calls.length - 1][0];
+	if (!failed || typeof failed !== "object" || Array.isArray(failed))
+		throw new Error("Expected a retryable read failure");
+	const samples = [{ timeMs: 1000, cx: 0.5, cy: 0.5 }];
+	getTypingTelemetry.mockResolvedValue({ success: true, samples });
+	failed.retry();
+	failed.retry();
+	expect(updates).toHaveBeenLastCalledWith("loading");
+	expect(getTypingTelemetry).toHaveBeenCalledTimes(14);
+	expect(getTypingTelemetry).toHaveBeenLastCalledWith("recording.mp4");
+	await vi.advanceTimersByTimeAsync(6000);
+	expect(updates).toHaveBeenLastCalledWith(samples);
+	expect(vi.getTimerCount()).toBe(0);
 });

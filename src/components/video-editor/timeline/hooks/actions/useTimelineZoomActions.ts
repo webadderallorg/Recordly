@@ -227,8 +227,9 @@ export function useTimelineZoomActions({
 			timelineNotifications.info(translate("timeline.zoom.typingLoading"));
 			return;
 		}
-		if (typingTelemetry === "failed") {
-			timelineNotifications.error(translate("timeline.zoom.typingFailed"));
+		if (!Array.isArray(typingTelemetry)) {
+			typingTelemetry.retry();
+			timelineNotifications.info(translate("timeline.zoom.typingFailed"));
 			return;
 		}
 		if (typingTelemetry.length === 0) {

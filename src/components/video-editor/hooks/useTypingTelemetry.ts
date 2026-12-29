@@ -35,7 +35,18 @@ export function useTypingTelemetry({
 				console.warn("Unable to load typing telemetry:", error);
 			}
 			if (retries >= 12) {
-				setTypingTelemetry("failed");
+				// Only a new user request may restart an exhausted read.
+				let retried = false;
+				setTypingTelemetry({
+					status: "failed",
+					retry() {
+						if (!mounted || retried) return;
+						retried = true;
+						retries = 0;
+						setTypingTelemetry("loading");
+						void load(path);
+					},
+				});
 				return;
 			}
 			retries++;

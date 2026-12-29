@@ -99,11 +99,13 @@ it("distinguishes loading, failed and empty activity, and localizes the number o
 	vi.clearAllMocks();
 	setup({ typingTelemetry: "loading" }).actions.handleSuggestTypingZooms();
 	expect(timelineNotifications.info).toHaveBeenCalledExactlyOnceWith("正在加载输入活动…");
-	setup({ typingTelemetry: "failed" }).actions.handleSuggestTypingZooms();
-	expect(timelineNotifications.error).toHaveBeenCalledExactlyOnceWith(
-		"无法加载输入活动。请重新打开项目以重试。",
-	);
-	expect(timelineNotifications.info).toHaveBeenCalledTimes(1);
+	const retry = vi.fn();
+	const failed = setup({ typingTelemetry: { status: "failed", retry } });
+	failed.actions.handleSuggestTypingZooms();
+	expect(retry).toHaveBeenCalledOnce();
+	expect(failed.params.onZoomSuggested).not.toHaveBeenCalled();
+	expect(timelineNotifications.info).toHaveBeenLastCalledWith("无法加载输入活动。正在重试…");
+	expect(timelineNotifications.info).toHaveBeenCalledTimes(2);
 	setup({ typingTelemetry: [] }).actions.handleSuggestTypingZooms();
 	expect(timelineNotifications.info).toHaveBeenLastCalledWith(
 		"此录制没有输入活动记录",
