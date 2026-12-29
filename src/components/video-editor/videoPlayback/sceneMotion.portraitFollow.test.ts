@@ -451,3 +451,32 @@ describe("portrait mouse follow", () => {
 		expect(sample(options, 62_000)).toEqual(createCameraSampler()(options, 62_000));
 	});
 });
+
+it("keeps submillisecond auto-zoom decisions identical with an identity clip when portrait follow is off", () => {
+	const edge = 0.5 + 1 / (4 * 1.8);
+	const zoom: ZoomRegion = {
+		id: "zoom",
+		startMs: 0,
+		endMs: 5000,
+		mode: "auto",
+		depth: 3,
+		focus: { cx: 0.5, cy: 0.5 },
+	};
+	const options = {
+		zoomRegions: [zoom],
+		stageSize: { width: 960, height: 540 },
+		baseMask: { x: 0, y: 0, width: 960, height: 540 },
+		cursorTelemetry: [
+			{ timeMs: 0, cx: 0.5, cy: 0.5 },
+			{ timeMs: 1200, cx: edge - 0.01, cy: 0.5 },
+			{ timeMs: 1217, cx: edge + 0.0001, cy: 0.5 },
+			{ timeMs: 1233, cx: edge - 0.02, cy: 0.5 },
+			{ timeMs: 5000, cx: edge - 0.02, cy: 0.5 },
+		],
+	};
+	const clipRegions: ClipRegion[] = [
+		{ id: "clip", startMs: 0, endMs: 5000, sourceStartMs: 0, speed: 1 },
+	];
+	const preview = createCameraSampler()(options, 2000);
+	expect(createCameraSampler()({ ...options, clipRegions }, 2000)).toEqual(preview);
+});

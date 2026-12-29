@@ -170,8 +170,8 @@ export function createCameraSampler() {
 				} else {
 					let cursorTimeMs = options.cursorTimeMsForTimelineMs
 						? options.cursorTimeMsForTimelineMs(timeMs)
-						: options.clipRegions && options.clipRegions.length > 0
-							? mapTimelineTimeToSourceTime(timeMs, options.clipRegions)
+						: followClips
+							? mapTimelineTimeToSourceTime(timeMs, followClips)
 							: timeMs;
 					if (retained) {
 						cursorTimeMs = Math.max(
