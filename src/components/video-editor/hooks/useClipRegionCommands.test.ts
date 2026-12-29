@@ -131,3 +131,35 @@ it("accepts a trim ending at a hold boundary but rejects either edge inside the 
 		expect.objectContaining({ startMs: 0, endMs: 1000, freezeFrames: [hold] }),
 	]);
 });
+
+it("retains gap overlays and audio when the following clip moves with a hold", () => {
+	const setAnnotationRegions = vi.fn();
+	const setAudioRegions = vi.fn();
+	const commands = useClipRegionCommands({
+		clipRegions: [
+			{ id: "a", startMs: 0, endMs: 1000, speed: 1 },
+			{
+				id: "b",
+				startMs: 2000,
+				endMs: 4000,
+				speed: 1,
+				freezeFrames: [{ id: "f", offsetMs: 500, durationMs: 1000 }],
+			},
+			{ id: "c", startMs: 4000, endMs: 5000, speed: 1 },
+		],
+		zoomRegions: [],
+		setClipRegions: vi.fn(),
+		setZoomRegions: vi.fn(),
+		setAnnotationRegions,
+		setAudioRegions,
+	} as unknown as Parameters<typeof useClipRegionCommands>[0]);
+	commands.handleFreezeFrameDurationChange("b", "f", 500);
+	const gap = { id: "gap", startMs: 1200, endMs: 1600 };
+	const attached = { id: "attached", startMs: 4200, endMs: 4600 };
+	for (const update of [setAnnotationRegions, setAudioRegions]) {
+		expect(update.mock.calls[0][0]([gap, attached])).toEqual([
+			gap,
+			{ ...attached, startMs: 3700, endMs: 4100 },
+		]);
+	}
+});

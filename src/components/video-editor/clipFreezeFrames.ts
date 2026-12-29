@@ -1,4 +1,4 @@
-import { mapWithinClip, packClipSequence, rippleRegions } from "./clipSequence";
+import { mapWithinClip } from "./clipSequence";
 import {
 	type ClipFreezeFrame,
 	type ClipRegion,
@@ -75,12 +75,6 @@ function findClipAtPlayhead(clips: ClipRegion[], timelineMs: number): ClipRegion
 	);
 }
 
-function findFollowingClip(clips: ClipRegion[], clip: ClipRegion): ClipRegion | undefined {
-	return sortClipRegions(clips).find(
-		(candidate) => candidate.id !== clip.id && candidate.startMs >= clip.endMs,
-	);
-}
-
 function remapTimelineTimeForClipChange(
 	timeMs: number,
 	previousClip: ClipRegion,
@@ -97,25 +91,31 @@ function remapTimelineTimeForClipChange(
 }
 
 /**
- * Moves zooms that start inside a clip so they keep covering the same footage after the
- * clip's holds change. Zooms that end up entirely inside a removed hold are dropped.
+ * Map endpoints attached to the edited clip or its contiguous successors.
+ * Independent gap anchors stay put. A removed hold can collapse a zoom.
  */
 export function remapZoomRegionsForClipChange(
 	zoomRegions: ZoomRegion[],
 	previousClip: ClipRegion,
 	nextClip: ClipRegion,
+	runEndMs = previousClip.endMs,
 ): { zoomRegions: ZoomRegion[]; hasOverlap: boolean } {
 	const changedZoomIds = new Set<string>();
 	const remappedZoomRegions: ZoomRegion[] = [];
 
 	for (const zoom of zoomRegions) {
-		if (zoom.startMs < previousClip.startMs || zoom.startMs >= previousClip.endMs) {
+		if (zoom.endMs <= previousClip.startMs || zoom.startMs >= runEndMs) {
 			remappedZoomRegions.push(zoom);
 			continue;
 		}
 
 		const startMs = remapTimelineTimeForClipChange(zoom.startMs, previousClip, nextClip);
-		const endMs = remapTimelineTimeForClipChange(zoom.endMs, previousClip, nextClip);
+		// A zoom that reaches into the following gap still covers the entire
+		// run when a longer hold consumes the end of that gap.
+		const endMs =
+			zoom.endMs > runEndMs
+				? Math.max(zoom.endMs, runEndMs + (nextClip.endMs - previousClip.endMs))
+				: remapTimelineTimeForClipChange(zoom.endMs, previousClip, nextClip);
 		if (startMs === zoom.startMs && endMs === zoom.endMs) {
 			remappedZoomRegions.push(zoom);
 			continue;
@@ -147,31 +147,35 @@ function planFreezeChange(params: {
 	freezeFrameId: string;
 }): ClipFreezeFramePlan | BlockedClipFreezeFrameChange {
 	const { clipRegions, zoomRegions, previousClip, nextClip, freezeFrameId } = params;
-	const followingClip = findFollowingClip(clipRegions, previousClip);
-	// In a packed sequence the remaining clips ripple with the edit. Only
-	// independently positioned clips need to protect a gap from overlap.
-	if (followingClip?.startMs === previousClip.endMs) {
-		const next = packClipSequence(
-			clipRegions.map((clip) => (clip.id === previousClip.id ? nextClip : clip)),
-		);
-		return {
-			clipRegions: next,
-			zoomRegions: rippleRegions(zoomRegions, clipRegions, next),
-			clipId: previousClip.id,
-			freezeFrameId,
-		};
-	}
-	if (followingClip && nextClip.endMs > followingClip.startMs) {
-		return { blockedReason: "clip-overlap" };
+	// A hold pushes only directly connected successors. Earlier gaps and
+	// independently positioned clips beyond the next gap keep their anchors.
+	const delta = nextClip.endMs - previousClip.endMs;
+	let runEndMs = previousClip.endMs;
+	for (const clip of sortClipRegions(clipRegions)) {
+		if (clip.startMs < runEndMs) continue;
+		if (clip.startMs > runEndMs) {
+			if (runEndMs + delta > clip.startMs) return { blockedReason: "clip-overlap" };
+			break;
+		}
+		runEndMs = clip.endMs;
 	}
 
-	const zoomPlan = remapZoomRegionsForClipChange(zoomRegions, previousClip, nextClip);
+	const zoomPlan = remapZoomRegionsForClipChange(zoomRegions, previousClip, nextClip, runEndMs);
 	if (nextClip.endMs > previousClip.endMs && zoomPlan.hasOverlap) {
 		return { blockedReason: "zoom-overlap" };
 	}
 
 	return {
-		clipRegions: clipRegions.map((clip) => (clip.id === previousClip.id ? nextClip : clip)),
+		clipRegions: clipRegions.map((clip) => {
+			if (clip.id === previousClip.id) return nextClip;
+			if (clip.startMs < previousClip.endMs || clip.startMs >= runEndMs) return clip;
+			return {
+				...clip,
+				sourceStartMs: getClipSourceStartMs(clip),
+				startMs: clip.startMs + delta,
+				endMs: clip.endMs + delta,
+			};
+		}),
 		zoomRegions: zoomPlan.zoomRegions,
 		clipId: previousClip.id,
 		freezeFrameId,

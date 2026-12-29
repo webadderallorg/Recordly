@@ -376,3 +376,65 @@ it("reuses a terminal hold at the exact end of a trimmed clip", () => {
 		}),
 	).toMatchObject({ created: false, freezeFrameId: "held", clipRegions: [clip] });
 });
+
+describe("freeze edits across independent clip runs", () => {
+	const clips = [
+		{ id: "a", startMs: 0, endMs: 1000, speed: 1 },
+		{ id: "b", startMs: 2000, endMs: 3000, speed: 1 },
+		{ id: "c", startMs: 3000, endMs: 4000, speed: 1 },
+		{ id: "d", startMs: 4000, endMs: 5000, speed: 1, sourceStartMs: 7000 },
+		{ id: "e", startMs: 6000, endMs: 7000, speed: 1 },
+	];
+	const input = { clipRegions: clips, timelineMs: 2300, durationMs: 500, freezeFrameId: "hold" };
+
+	it("moves only adjacent successors and follows both zoom endpoints", () => {
+		const zoomRegions = [
+			zoom("before", 1200, 1400),
+			zoom("cross", 1500, 2800),
+			zoom("attached", 3500, 4500),
+			zoom("after", 5600, 5900),
+		];
+		const plan = planAddClipFreezeFrame({ ...input, zoomRegions });
+		if ("blockedReason" in plan) throw new Error(plan.blockedReason);
+		expect(plan.clipRegions).toMatchObject([
+			clips[0],
+			{ startMs: 2000, endMs: 3500 },
+			{ startMs: 3500, endMs: 4500, sourceStartMs: 3000 },
+			{ startMs: 4500, endMs: 5500, sourceStartMs: 7000 },
+			clips[4],
+		]);
+		expect(plan.zoomRegions).toEqual([
+			zoomRegions[0],
+			zoom("cross", 1500, 3300),
+			zoom("attached", 4000, 5000),
+			zoomRegions[3],
+		]);
+		const removed = planRemoveClipFreezeFrame(plan);
+		expect(removed?.clipRegions).toMatchObject(clips);
+		expect(removed?.zoomRegions).toEqual(zoomRegions);
+	});
+
+	it("moves the endpoint of a gap zoom even without adjacent successors", () => {
+		expect(
+			planAddClipFreezeFrame({
+				...input,
+				clipRegions: [clips[0], clips[1], clips[4]],
+				zoomRegions: [zoom("cross", 1500, 2800), zoom("tail", 2900, 4000)],
+			}),
+		).toMatchObject({
+			zoomRegions: [zoom("cross", 1500, 3300), zoom("tail", 3400, 4000)],
+		});
+	});
+
+	it("rejects collisions at the far edge of the moving run", () => {
+		expect(planAddClipFreezeFrame({ ...input, durationMs: 1100, zoomRegions: [] })).toEqual({
+			blockedReason: "clip-overlap",
+		});
+		expect(
+			planAddClipFreezeFrame({
+				...input,
+				zoomRegions: [zoom("moving", 4600, 4900), zoom("fixed", 5300, 5700)],
+			}),
+		).toEqual({ blockedReason: "zoom-overlap" });
+	});
+});

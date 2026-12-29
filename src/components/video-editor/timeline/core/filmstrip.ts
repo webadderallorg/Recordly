@@ -4,29 +4,44 @@ export type FilmstripHold = Span & { sourceMs?: number };
 
 /** The waveform's display span excludes clip gutters. Keep holds in that same coordinate system. */
 export function displayHoldSpans(
-	holds: Span[] | undefined,
+	holds: FilmstripHold[] | undefined,
 	duration: number,
 	displayDuration: number,
 ) {
 	if (!holds?.length || duration <= 0) return;
 	const scale = displayDuration / duration;
-	return holds.map(({ start, end }) => ({ start: start * scale, end: end * scale }));
+	return holds.map((hold) => ({ ...hold, start: hold.start * scale, end: hold.end * scale }));
 }
 
 /** Both the filmstrip and source waveform use the same relative hold intervals. */
 export function timelineSourceSampler(span: Span, source: Span, holds: FilmstripHold[] = []) {
-	const movingDuration =
-		span.end - span.start - holds.reduce((sum, h) => sum + h.end - h.start, 0);
-	const speed = movingDuration > 0 ? (source.end - source.start) / movingDuration : 0;
+	const duration = span.end - span.start;
+	const movingDuration = duration - holds.reduce((sum, h) => sum + h.end - h.start, 0);
+	const nominalSpeed = movingDuration > 0 ? (source.end - source.start) / movingDuration : 0;
+	if (!holds.length) return (time: number) => source.start + (time - span.start) * nominalSpeed;
+
+	// Match getClipPlaybackSections: each rounded timeline boundary is anchored
+	// to its exact source frame. Fit once per section, not once per waveform pixel.
+	let start = 0;
+	let sourceStart = source.start;
+	const sections = holds.map((hold) => {
+		const movingMs = hold.start - start;
+		const sourceMs = hold.sourceMs ?? sourceStart + movingMs * nominalSpeed;
+		const speed = movingMs > 0 ? (sourceMs - sourceStart) / movingMs : 0;
+		const section = { hold, start, sourceStart, sourceMs, speed };
+		start = hold.end;
+		sourceStart = sourceMs;
+		return section;
+	});
+	const tailSpeed = duration > start ? (source.end - sourceStart) / (duration - start) : 0;
 	return (time: number) => {
 		const elapsed = time - span.start;
-		let moving = elapsed;
-		for (const hold of holds) {
-			if (elapsed < hold.start) break;
-			if (elapsed < hold.end && hold.sourceMs !== undefined) return hold.sourceMs;
-			moving -= Math.min(elapsed, hold.end) - hold.start;
+		for (const section of sections) {
+			if (elapsed < section.hold.start)
+				return section.sourceStart + (elapsed - section.start) * section.speed;
+			if (elapsed < section.hold.end) return section.sourceMs;
 		}
-		return source.start + moving * speed;
+		return sourceStart + (elapsed - start) * tailSpeed;
 	};
 }
 

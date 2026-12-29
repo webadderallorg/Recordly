@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+	getClipFreezeTimelineSpans,
+	getClipPlaybackSections,
+	getClipSourceStartMs,
+} from "../../types";
+import {
 	displayHoldSpans,
 	filmstripKeyframeTolerance,
 	filmstripRepresentativeTime,
@@ -97,4 +102,45 @@ it("keeps the waveform hold aligned after removing the clip gutter", () => {
 	const sample = timelineSourceSampler({ start: 100, end: 8900 }, { start: 0, end: 8000 }, holds);
 	expect(sample(3620)).toBeCloseTo(4000);
 	expect(sample(5380)).toBeCloseTo(4000);
+});
+
+it("resumes from the exact frame after a rounded 3x hold", () => {
+	const span = { start: 0, end: 3000 };
+	const hold = { start: 333, end: 2333, sourceMs: 1000 };
+	expect(filmstripSampleTimes(span, span, { start: 2332, end: 2334 }, 1, [hold])).toEqual([1000]);
+	const sample = timelineSourceSampler(span, span, [hold]);
+	expect(sample(166.5)).toBeCloseTo(500);
+	expect(sample(2666.5)).toBeCloseTo(2000);
+});
+it("matches playback around multiple rounded holds, including a waveform with gutters", () => {
+	const clip = {
+		id: "fast",
+		startMs: 2000,
+		endMs: 3300,
+		sourceStartMs: 5000,
+		speed: 4,
+		freezeFrames: [
+			{ id: "a", offsetMs: 1001, durationMs: 100 },
+			{ id: "b", offsetMs: 2003, durationMs: 200 },
+		],
+	};
+	const source = { start: 5000, end: 9000 };
+	const holds = getClipFreezeTimelineSpans(clip).map((span) => ({
+		start: span.startMs - clip.startMs,
+		end: span.endMs - clip.startMs,
+		sourceMs: span.sourceMs,
+	}));
+	const film = timelineSourceSampler({ start: 2000, end: 3300 }, source, holds);
+	const waveform = timelineSourceSampler(
+		{ start: 2130, end: 3170 },
+		source,
+		displayHoldSpans(holds, 1300, 1040),
+	);
+	for (const section of getClipPlaybackSections([clip])) {
+		for (const t of [section.startMs, (section.startMs + section.endMs) / 2, section.endMs]) {
+			const expected = getClipSourceStartMs(section) + (t - section.startMs) * section.speed;
+			expect(film(t)).toBeCloseTo(expected, 7);
+			expect(waveform(2130 + (t - 2000) * 0.8)).toBeCloseTo(expected, 7);
+		}
+	}
 });
