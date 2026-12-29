@@ -108,3 +108,41 @@ it("shares public catalog across accounts and caches it for five minutes", async
 	await readCloudBilling(endpoint, "catalog");
 	expect(billing).toHaveBeenCalledTimes(2);
 });
+
+it("retains only parsed public prices across launches and expires them without extending on hits", async () => {
+	vi.useFakeTimers();
+	const settings = new Map<string, unknown>();
+	const billing = bridge();
+	vi.stubGlobal("electronAPI", {
+		getAppSetting: (key: string) => settings.get(key),
+		setAppSetting: (key: string, value: unknown) => settings.set(key, value),
+	});
+	const { readPublicPrices } = await import("./publicPricingCache");
+	const catalog = {
+		prices: [{ interval: "monthly", unitAmount: 1800, currency: "usd" }],
+		limits: {
+			freeRecordingLimit: 5,
+			freeMaxRecordingBytes: 1e9,
+			plusMaxRecordingBytes: 1e10,
+			storageLimitBytes: null,
+		},
+		desktopPricingTest: "flex",
+	};
+	billing.mockResolvedValueOnce({ success: true, ...catalog, desktopVariant: "plus-only" });
+	await readCloudBilling(endpoint, "catalog");
+	vi.advanceTimersByTime(60_000);
+	await readCloudBilling(endpoint, "catalog");
+	await readCloudBilling(endpoint, "status", "token");
+	invalidateCloudBillingReads();
+	expect(settings.size).toBe(1);
+	expect([...settings.values()][0]).toEqual({ at: expect.any(Number), catalog });
+	expect(readPublicPrices(endpoint)).toEqual(catalog);
+	expect(readPublicPrices("https://other.test")).toBeNull();
+	vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+	expect(readPublicPrices(endpoint)).toBeNull();
+	settings.set([...settings.keys()][0], {
+		at: Date.now(),
+		catalog: { ...catalog, prices: [{}] },
+	});
+	expect(readPublicPrices(endpoint)).toBeNull();
+});
