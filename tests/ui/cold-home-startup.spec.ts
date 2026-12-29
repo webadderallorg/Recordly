@@ -152,8 +152,13 @@ for (const initiallyFocused of [true, false]) {
 					return () => window.removeEventListener("test-focus", change);
 				};
 				let pending = !initiallyFocused;
+				let feedRequests = 0;
 				api.getAnnouncements = async () => {
-					document.documentElement.dataset.feedLoaded = "true";
+					// The dialog also fetches the feed. Wait for both consumers when
+					// testing a focus change during notification loading.
+					feedRequests++;
+					if (initiallyFocused || feedRequests >= 2)
+						document.documentElement.dataset.feedLoaded = "true";
 					if (pending) {
 						await new Promise<void>((resolve) =>
 							window.addEventListener(

@@ -38,9 +38,10 @@ export function useFocusMode() {
 				applyFocusMode(result.enabled);
 				applyState(result.enabled, result.supported);
 			} else {
-				// Revert to the last known-good state; the ref is already correct.
-				const errorMsg = result?.error ?? t("recording.focusModeError");
-				toast.error(errorMsg);
+				// A storage error can contain private paths visible in the recording.
+				if (result?.error)
+					console.error("[useFocusMode] Failed to toggle focus mode:", result.error);
+				toast.error(t("recording.focusModeError"));
 			}
 		} catch (error) {
 			console.error("[useFocusMode] Failed to toggle focus mode:", error);

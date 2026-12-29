@@ -102,3 +102,13 @@ it("cancels pending retries after a broadcast or unmount", async () => {
 	await vi.advanceTimersByTimeAsync(10000);
 	expect(getFocusModeStatus).toHaveBeenCalledTimes(2);
 });
+
+it("allows studio drafts without waiting for a native preference", async () => {
+	const preview = { fetch: vi.fn() };
+	Object.assign(preview, { parent: preview });
+	vi.stubGlobal("window", preview);
+	vi.stubGlobal("document", { documentElement: { dataset: {} } });
+	await import("../dev/preview-bridge");
+	const { shouldDeferAnnouncements } = await import("./focusMode");
+	expect(shouldDeferAnnouncements()).toBe(false);
+});

@@ -176,12 +176,12 @@ describe("useFocusMode hook", () => {
 		const { toast } = await import("@/components/ui/toast");
 		mockSetFocusMode.mockResolvedValueOnce({
 			success: false,
-			error: "Custom error message",
+			error: "EACCES: /private/settings.json",
 		});
 
 		const result = await runHook();
 		await result.toggleFocusMode();
 
-		expect(toast.error).toHaveBeenCalledWith("Custom error message");
+		expect(toast.error).toHaveBeenCalledWith("translated:recording.focusModeError");
 	});
 });

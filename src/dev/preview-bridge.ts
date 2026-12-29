@@ -58,6 +58,8 @@ const unavailable = async () => ({
 	error: "Disabled in studio preview",
 });
 const api: Record<string, unknown> = {
+	// The studio has no native focus watcher. Its drafts must render immediately.
+	getFocusModeStatus: undefined,
 	getAppSetting: (key: string) => settings.get(key) ?? null,
 	setAppSetting: (key: string, value: unknown) => {
 		settings.set(key, value);
