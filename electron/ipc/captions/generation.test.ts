@@ -414,7 +414,9 @@ describe("dead air detection", () => {
 				throw Object.assign(new Error(), {
 					stderr: "Stream map '0:a:1' matches no streams.",
 				});
-			return { stderr: "silence_start: 1\nsilence_end: 2" };
+			return {
+				stderr: "[silencedetect @ 0x1] silence_start: 1\n[silencedetect @ 0x1] silence_end: 2",
+			};
 		});
 		const result = detectRecordingSilenceIntervals(file, async (candidate) =>
 			candidate === file ? file : null,
@@ -436,8 +438,8 @@ describe("dead air detection", () => {
 				});
 			return {
 				stderr: args.includes("/webcam.mp4")
-					? "silence_start: 1\nsilence_end: 3"
-					: "silence_start: 0\nsilence_end: 5",
+					? "[silencedetect @ 0x1] silence_start: 1\n[silencedetect @ 0x1] silence_end: 3"
+					: "[silencedetect @ 0x1] silence_start: 0\n[silencedetect @ 0x1] silence_end: 5",
 			};
 		});
 		expect(await detectRecordingSilenceIntervals(options.videoPath, approve)).toEqual([
@@ -480,7 +482,9 @@ describe("dead air detection", () => {
 					stderr: `Stream map '${map}' matches no streams.`,
 				});
 			const [start, end] = times.split(" ");
-			return { stderr: `silence_start: ${start}\nsilence_end: ${end}` };
+			return {
+				stderr: `[silencedetect @ 0x1] silence_start: ${start}\n[silencedetect @ 0x1] silence_end: ${end}`,
+			};
 		});
 		expect(await detectRecordingSilenceIntervals(options.videoPath, approve)).toEqual([
 			{ startMs: 4000, endMs: 5000 },
@@ -494,7 +498,9 @@ describe("dead air detection", () => {
 			{ micPath: "/mic.wav", systemPath: "/system.wav", usablePaths: ["/mic.wav"] },
 		]);
 		mocks.exec
-			.mockResolvedValueOnce({ stderr: "silence_start: 1\nsilence_end: 5" })
+			.mockResolvedValueOnce({
+				stderr: "[silencedetect @ 0x1] silence_start: 1\n[silencedetect @ 0x1] silence_end: 5",
+			})
 			.mockRejectedValueOnce(
 				Object.assign(new Error(), { stderr: "Stream map '0:a:1' matches no streams." }),
 			)

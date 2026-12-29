@@ -1,0 +1,117 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { useSpeechTidyCommands } from "./useSpeechTidyCommands";
+
+vi.mock("@/components/ui/toast", () => ({ toast: { info: vi.fn(), error: vi.fn() } }));
+const hooks = vi.hoisted(() => {
+	let cursor = 0;
+	let slots: unknown[] = [];
+	function useRef<T>(current: T) {
+		const i = cursor++;
+		slots[i] ??= { current };
+		return slots[i] as { current: T };
+	}
+	return {
+		reset() {
+			slots = [];
+		},
+		render<T>(fn: () => T) {
+			cursor = 0;
+			return fn();
+		},
+		useRef,
+		useLayoutEffect: () => {},
+		useCallback: (fn: unknown) => fn,
+		useState<T>(initial: T) {
+			const slot = useRef(initial);
+			return [
+				slot.current,
+				(value: T | ((prev: T) => T)) => {
+					slot.current =
+						typeof value === "function"
+							? (value as (prev: T) => T)(slot.current)
+							: value;
+				},
+			];
+		},
+	};
+});
+vi.mock("react", () => hooks);
+afterEach(() => {
+	hooks.reset();
+	vi.unstubAllGlobals();
+});
+function setup() {
+	const detectRecordingSilence = vi.fn();
+	vi.stubGlobal("window", { electronAPI: { detectRecordingSilence } });
+	const setClipRegions = vi.fn();
+	const input = {
+		t: (key: string) => key,
+		videoPath: "/video.mp4",
+		videoSourcePath: null,
+		currentSourcePath: null,
+		clipRegions: [{ id: "1", startMs: 0, endMs: 5000, speed: 1 }],
+		autoCaptions: [
+			{
+				id: "a",
+				text: "Er kommt um acht",
+				startMs: 0,
+				endMs: 2000,
+				words: [
+					{ text: "Er", startMs: 0, endMs: 300 },
+					{ text: "kommt", startMs: 300, endMs: 800 },
+					{ text: "um", startMs: 800, endMs: 1000 },
+					{ text: "acht", startMs: 1000, endMs: 2000 },
+				],
+			},
+		],
+		setClipRegions,
+		setSourceAudioTrackSettingsByClip: vi.fn(),
+		setZoomRegions: vi.fn(),
+		setAnnotationRegions: vi.fn(),
+		setAudioRegions: vi.fn(),
+		setAutoCaptions: vi.fn(),
+		setSelectedClipId: vi.fn(),
+		nextClipIdRef: { current: 2 },
+	};
+	return {
+		render: () => hooks.render(() => useSpeechTidyCommands(input)),
+		detectRecordingSilence,
+		setClipRegions,
+	};
+}
+it("requires explicit term selection when original speech may be in another language", () => {
+	const { render, setClipRegions } = setup();
+	render().handleRemoveFillerWords();
+	expect(render().tidyPreview).toMatchObject({ kind: "filler", ranges: [], removedMs: 0 });
+	render().handleApplyTidyPreview();
+	expect(setClipRegions).not.toHaveBeenCalled();
+	render().handleFillerChange("um", true);
+	expect(render().tidyPreview).toMatchObject({
+		removedMs: 200,
+		ranges: [{ startMs: 800, endMs: 1000 }],
+	});
+	render().handleApplyTidyPreview();
+	expect(setClipRegions).toHaveBeenCalledWith([
+		expect.objectContaining({ sourceStartMs: 0, endMs: 800 }),
+		expect.objectContaining({ sourceStartMs: 1000, endMs: 4800 }),
+	]);
+});
+it("does not reopen a cancelled filler preview when earlier silence detection completes", async () => {
+	const { render, detectRecordingSilence } = setup();
+	detectRecordingSilence.mockResolvedValue({
+		success: true,
+		intervals: [{ startMs: 2000, endMs: 4000 }],
+	});
+	const pending = render().handleRemoveDeadAir();
+	render().handleRemoveFillerWords();
+	render().handleCancelTidyPreview();
+	await pending;
+	expect(render().tidyPreview).toBeNull();
+});
+it("clears the old preview when the next search has no results", async () => {
+	const { render, detectRecordingSilence } = setup();
+	render().handleRemoveFillerWords();
+	detectRecordingSilence.mockResolvedValue({ success: true, intervals: [] });
+	await render().handleRemoveDeadAir();
+	expect(render().tidyPreview).toBeNull();
+});

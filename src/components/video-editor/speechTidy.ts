@@ -48,10 +48,15 @@ export function planDeadAirCuts(silences: SourceRange[], sourceEndMs: number): S
 		.map((silence) => ({ startMs: silence.startMs + inset, endMs: silence.endMs - inset }));
 }
 
-export function planFillerCuts(cues: CaptionCue[]): SourceRange[] {
+export function planFillerCuts(
+	cues: CaptionCue[],
+	terms: readonly string[] = FILLER_WORDS,
+): SourceRange[] {
 	return cues.flatMap((cue) =>
 		(chooseVariant(cue, "original")?.words ?? [])
-			.filter((word) => FILLER_WORDS.includes(word.text.toLowerCase().replace(/[^a-z]/g, "")))
+			.filter((word) =>
+				terms.includes(word.text.toLowerCase().replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "")),
+			)
 			.filter(
 				(word) =>
 					!cue.overlappingSystemSpeech?.some(
@@ -211,14 +216,18 @@ export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): Capt
 				}),
 			});
 		}
-		// Untimed translations have no meaningful timestamps inside a pause.
-		// Divide their text among the retained phrases without inventing word timing.
+		// Every retained phrase must remain switchable. If a translation cannot
+		// be divided, keep it intact on each phrase without inventing word timings.
 		for (const track of cue.alternates ?? []) {
-			if (track.words?.length || !fragments.length) continue;
+			if (!fragments.length) continue;
 			const parts = partitionCaptionText(track.text, fragments);
-			for (const [i, fragment] of fragments.entries()) {
-				if (parts[i])
-					fragment.alternates?.push({ language: track.language, text: parts[i] });
+			const indivisible = parts.some((text) => !text);
+			for (const [i, part] of fragments.entries()) {
+				if (part.alternates?.some((alt) => alt.language === track.language)) continue;
+				part.alternates?.push({
+					language: track.language,
+					text: indivisible ? track.text : parts[i],
+				});
 			}
 		}
 		if (cue !== visible && visible.language) {

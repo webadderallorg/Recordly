@@ -17,6 +17,7 @@ export function useLaunchHudInteractionState({
 	webcamPreviewDragStartRef: RefObject<unknown>;
 }) {
 	const isMouseOverHudRef = useRef(false);
+	const isTeleprompterDraggingRef = useRef(false);
 	const timeoutRef = useRef<NodeJS.Timeout | null>(null);
 	const lastIgnoringRef = useRef<{ ignore: boolean; recordingState?: string } | null>(null);
 	const popoverOpen = openId !== null;
@@ -29,7 +30,10 @@ export function useLaunchHudInteractionState({
 
 	const setIgnoring = useCallback(
 		(ignore: boolean, force = false) => {
+			// A clamped panel can stop following the pointer at a screen edge.
+			if (ignore && isTeleprompterDraggingRef.current) return;
 			const dragging =
+				isTeleprompterDraggingRef.current ||
 				isHudDraggingRef.current ||
 				isWebcamPreviewDraggingRef.current ||
 				webcamPreviewDragStartRef.current;
@@ -189,7 +193,15 @@ export function useLaunchHudInteractionState({
 		],
 	);
 
+	const setTeleprompterDragging = useCallback((dragging: boolean, ignoreMouse: boolean) => {
+		isTeleprompterDraggingRef.current = dragging;
+		// Unmount may end a drag without dispatching a pointer release.
+		lastIgnoringRef.current = null;
+		window.electronAPI?.hudOverlaySetIgnoreMouse?.(ignoreMouse);
+	}, []);
+
 	return {
+		setTeleprompterDragging,
 		handleHudMouseEnter,
 		handleHudMouseLeave,
 		beginInteractiveHudAction,

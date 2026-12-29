@@ -290,9 +290,16 @@ it("preserves untimed alternate text when the translation would fall inside a lo
 		{ language: "de", text: "Ja" },
 		{ language: "de", text: "bitte" },
 	]);
-	expect(
-		parts.flatMap((part) => part.alternates?.filter((t) => t.language === "ja") ?? []),
-	).toEqual([{ language: "ja", text: "お願いします" }]);
+	const active = chooseVariant(cue, "ja");
+	if (!active) throw new Error("Missing Japanese translation");
+	const split = captionsAfterCuts([active], [{ startMs: 1125, endMs: 4875 }]);
+	expect(split.map((part) => part.language)).toEqual(["ja", "ja"]);
+	expect(split.map((part) => part.text)).toEqual(["お願いします", "お願いします"]);
+	expect(split.map((part) => chooseVariant(part, "original")?.text)).toEqual(["Yes", "please"]);
+	expect(parts.map((part) => chooseVariant(part, "ja")?.text)).toEqual([
+		"お願いします",
+		"お願いします",
+	]);
 });
 
 it("preserves a short trailing pause and measures longer ones on the source clock", () => {
@@ -364,5 +371,15 @@ it("keeps original word times when splitting an active untimed translation", () 
 	expect(parts.map((part) => part.text)).toEqual(["Ja", "bitte"]);
 	expect(parts.map((part) => chooseVariant(part, "original")?.words?.[0].startMs)).toEqual([
 		0, 5000,
+	]);
+});
+
+it("only matches entire tokens with optional surrounding punctuation", () => {
+	const text = "uh2 u-h 你好um «UM»";
+	const words = text
+		.split(" ")
+		.map((word, i) => ({ text: word, startMs: i * 100, endMs: (i + 1) * 100 }));
+	expect(planFillerCuts([{ id: "cue", startMs: 0, endMs: 400, text, words }])).toEqual([
+		{ startMs: 300, endMs: 400 },
 	]);
 });

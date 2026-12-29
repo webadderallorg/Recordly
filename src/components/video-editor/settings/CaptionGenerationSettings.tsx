@@ -20,8 +20,8 @@ import {
 import { applyCaptionPreset } from "../captionPresets";
 import { SliderControl } from "../SliderControl";
 import { type AutoCaptionAnimation, type AutoCaptionSettings } from "../types";
-import type { SettingsPanelProps } from "./settingsPanelProps";
 import { CaptionStylePicker } from "./CaptionStylePicker";
+import type { SettingsPanelProps } from "./settingsPanelProps";
 
 interface CaptionGenerationSettingsProps {
 	advanced: boolean;
@@ -227,6 +227,23 @@ export function CaptionGenerationSettings({
 						</Button>
 						{tidyPreview ? (
 							<div className="space-y-2 rounded-md border border-border p-3 text-sm">
+								{tidyPreview.choices?.map(({ term, ranges, selected }) => (
+									<div
+										key={term}
+										className="flex items-center justify-between gap-2"
+									>
+										<span>
+											{term} × {formatNumber(ranges.length)}
+										</span>
+										<Switch
+											aria-label={term}
+											checked={selected}
+											onCheckedChange={(checked) =>
+												speechTidyCommands.handleFillerChange(term, checked)
+											}
+										/>
+									</div>
+								))}
 								<div className="text-muted-foreground">
 									{tidyPreview.kind === "dead-air"
 										? tSettings(
@@ -251,6 +268,7 @@ export function CaptionGenerationSettings({
 								<div className="flex gap-2">
 									<Button
 										type="button"
+										disabled={tidyPreview.removedMs <= 0}
 										onClick={speechTidyCommands.handleApplyTidyPreview}
 										className="h-9 flex-1 px-4 text-sm"
 									>

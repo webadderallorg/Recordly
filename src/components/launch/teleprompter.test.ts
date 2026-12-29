@@ -132,3 +132,12 @@ it("never displays a script after failed protection or a late acknowledgement", 
 	expect(show.mock.calls).toEqual([[false]]);
 	expect(setActive.mock.calls).toEqual([[true], [false], [true], [false]]);
 });
+
+it("preserves Play when leaving Edit before recording, but stops at the end of a take", () => {
+	expect(
+		teleprompterPlaybackChange({ recording: false, paused: false }, false, false, true),
+	).toEqual({ restart: false, playing: undefined });
+	expect(
+		teleprompterPlaybackChange({ recording: true, paused: false }, false, false, true),
+	).toEqual({ restart: false, playing: false });
+});

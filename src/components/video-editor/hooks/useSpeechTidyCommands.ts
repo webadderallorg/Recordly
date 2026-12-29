@@ -3,7 +3,7 @@ import {
 	type MutableRefObject,
 	type SetStateAction,
 	useCallback,
-	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -14,6 +14,7 @@ import {
 	applySourceCuts,
 	audioSettingsAfterCuts,
 	captionsAfterCuts,
+	FILLER_WORDS,
 	planDeadAirCuts,
 	planFillerCuts,
 	type SourceRange,
@@ -26,7 +27,7 @@ import type {
 	SourceAudioTrackSettings,
 	ZoomRegion,
 } from "../types";
-import { getClipSourceEndMs } from "../types";
+import { getClipSourceEndMs, getClipSourceStartMs } from "../types";
 
 type Translator = (
 	key: string,
@@ -38,6 +39,7 @@ export type TidyKind = "dead-air" | "filler";
 
 export interface TidyPreview {
 	kind: TidyKind;
+	choices?: { term: string; ranges: SourceRange[]; selected: boolean }[];
 	ranges: SourceRange[];
 	removedMs: number;
 }
@@ -80,58 +82,30 @@ export function useSpeechTidyCommands({
 	const [isDetectingDeadAir, setIsDetectingDeadAir] = useState(false);
 	const [tidyPreview, setTidyPreview] = useState<TidyPreview | null>(null);
 
-	// Identity of the inputs that produced the current (or in-flight) preview.
-	// Compared after the async IPC call to discard results for stale inputs.
-	const previewInputRef = useRef({
-		videoSourcePath,
-		videoPath,
-		currentSourcePath,
-		clipRegions,
-		autoCaptions,
-	});
-	if (
-		previewInputRef.current.videoSourcePath !== videoSourcePath ||
-		previewInputRef.current.videoPath !== videoPath ||
-		previewInputRef.current.currentSourcePath !== currentSourcePath ||
-		previewInputRef.current.clipRegions !== clipRegions ||
-		previewInputRef.current.autoCaptions !== autoCaptions
-	) {
-		previewInputRef.current = {
-			videoSourcePath,
-			videoPath,
-			currentSourcePath,
-			clipRegions,
-			autoCaptions,
-		};
-	}
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: Any change to the source, cuts or transcript invalidates the pending preview.
-	useEffect(() => {
+	const revision = useRef(0);
+	const handleCancelTidyPreview = useCallback(() => {
+		revision.current++;
 		setTidyPreview(null);
-	}, [autoCaptions, clipRegions, currentSourcePath, videoPath, videoSourcePath]);
-
-	const previewRanges = useCallback(
-		(kind: TidyKind, ranges: SourceRange[]) => {
-			if (ranges.length === 0) {
-				toast.info(
-					kind === "dead-air"
-						? t("editor.tidy.noDeadAir", "No long pauses found.")
-						: t("editor.tidy.noFiller", "No filler words found."),
-				);
-				return;
-			}
-			// Dry run: nothing changes until the user applies the preview.
-			const { removedMs } = applySourceCuts(clipRegions, ranges, () => "");
-			if (removedMs <= 0) {
-				toast.info(t("editor.tidy.nothingToRemove", "Nothing to remove on the timeline."));
-				return;
-			}
-			setTidyPreview({ kind, ranges, removedMs });
-		},
-		[clipRegions, t],
-	);
+		setIsDetectingDeadAir(false);
+	}, []);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: Any change to the source, cuts or transcript invalidates the pending preview.
+	useLayoutEffect(() => {
+		handleCancelTidyPreview();
+		return () => {
+			revision.current++;
+		};
+	}, [
+		autoCaptions,
+		clipRegions,
+		currentSourcePath,
+		videoPath,
+		videoSourcePath,
+		handleCancelTidyPreview,
+	]);
 
 	const handleRemoveDeadAir = useCallback(async () => {
+		handleCancelTidyPreview();
+		const request = revision.current;
 		const sourcePath = resolveAutoCaptionSourcePath({
 			videoSourcePath,
 			videoPath,
@@ -141,13 +115,12 @@ export function useSpeechTidyCommands({
 			toast.error(t("editor.tidy.noSource", "No source video is loaded"));
 			return;
 		}
-		const inputAtStart = previewInputRef.current;
 		setIsDetectingDeadAir(true);
 		try {
 			const result = await window.electronAPI.detectRecordingSilence({
 				videoPath: sourcePath,
 			});
-			if (previewInputRef.current !== inputAtStart) return;
+			if (request !== revision.current) return;
 			if (!result.success || !result.intervals) {
 				toast.error(
 					t("editor.tidy.analyzeFailed", "Could not analyze the recording audio."),
@@ -158,20 +131,66 @@ export function useSpeechTidyCommands({
 				(end, clip) => Math.max(end, getClipSourceEndMs(clip)),
 				0,
 			);
-			previewRanges("dead-air", planDeadAirCuts(result.intervals, sourceEndMs));
+			const ranges = planDeadAirCuts(result.intervals, sourceEndMs);
+			if (!ranges.length) {
+				toast.info(t("editor.tidy.noDeadAir", "No long pauses found."));
+				return;
+			}
+			const { removedMs } = applySourceCuts(clipRegions, ranges, () => "");
+			if (removedMs <= 0) {
+				toast.info(t("editor.tidy.nothingToRemove", "Nothing to remove on the timeline."));
+				return;
+			}
+			setTidyPreview({ kind: "dead-air", ranges, removedMs });
 		} catch {
-			toast.error(t("editor.tidy.analyzeFailed", "Could not analyze the recording audio."));
+			if (request === revision.current)
+				toast.error(
+					t("editor.tidy.analyzeFailed", "Could not analyze the recording audio."),
+				);
 		} finally {
-			setIsDetectingDeadAir(false);
+			if (request === revision.current) setIsDetectingDeadAir(false);
 		}
-	}, [clipRegions, currentSourcePath, previewRanges, t, videoPath, videoSourcePath]);
+	}, [clipRegions, currentSourcePath, handleCancelTidyPreview, t, videoPath, videoSourcePath]);
 
 	const handleRemoveFillerWords = useCallback(() => {
-		previewRanges("filler", planFillerCuts(autoCaptions));
-	}, [autoCaptions, previewRanges]);
+		handleCancelTidyPreview();
+		// "original" doesn't identify the spoken language. Terms such as German
+		// "er" and Portuguese "um" need explicit opt-in before cutting footage.
+		const choices = FILLER_WORDS.map((term) => ({
+			term,
+			selected: false,
+			ranges: planFillerCuts(autoCaptions, [term]).filter((word) =>
+				clipRegions.some(
+					(clip) =>
+						word.startMs < getClipSourceEndMs(clip) &&
+						word.endMs > getClipSourceStartMs(clip),
+				),
+			),
+		})).filter((choice) => choice.ranges.length);
+		if (!choices.length) {
+			toast.info(t("editor.tidy.noFiller", "No filler words found."));
+			return;
+		}
+		setTidyPreview({ kind: "filler", choices, ranges: [], removedMs: 0 });
+	}, [autoCaptions, clipRegions, handleCancelTidyPreview, t]);
+
+	const handleFillerChange = useCallback(
+		(term: string, selected: boolean) => {
+			setTidyPreview((current) => {
+				if (!current?.choices) return current;
+				const choices = current.choices.map((choice) =>
+					choice.term === term ? { ...choice, selected } : choice,
+				);
+				const ranges = choices.flatMap((choice) => (choice.selected ? choice.ranges : []));
+				const { removedMs } = applySourceCuts(clipRegions, ranges, () => "");
+				return { ...current, choices, ranges, removedMs };
+			});
+		},
+		[clipRegions],
+	);
 
 	const handleApplyTidyPreview = useCallback(() => {
-		if (!tidyPreview) return;
+		if (!tidyPreview || tidyPreview.removedMs <= 0) return;
 		const result = applySourceCuts(
 			clipRegions,
 			tidyPreview.ranges,
@@ -203,13 +222,12 @@ export function useSpeechTidyCommands({
 		tidyPreview,
 	]);
 
-	const handleCancelTidyPreview = useCallback(() => setTidyPreview(null), []);
-
 	return {
 		isDetectingDeadAir,
 		tidyPreview,
 		handleRemoveDeadAir,
 		handleRemoveFillerWords,
+		handleFillerChange,
 		handleApplyTidyPreview,
 		handleCancelTidyPreview,
 	};

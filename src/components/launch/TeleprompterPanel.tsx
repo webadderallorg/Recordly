@@ -1,11 +1,4 @@
-import {
-	type PointerEvent,
-	useCallback,
-	useEffect,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
 	ArrowCounterClockwise,
 	DotsThreeVerticalIcon,
@@ -18,6 +11,7 @@ import { useScopedT } from "../../contexts/I18nContext";
 import { useAudioLevelMeter } from "../../hooks/useAudioLevelMeter";
 import { Button } from "../ui/button";
 import { useHudInteraction } from "./contexts/HudInteractionContext";
+import { useTeleprompterDrag } from "./hooks/useTeleprompterDrag";
 import styles from "./LaunchWindow.module.css";
 import {
 	clampTeleprompterOffset,
@@ -56,6 +50,7 @@ export function useTeleprompterSettings() {
 }
 
 export function TeleprompterPanel({
+	setDragging,
 	settings,
 	onChange,
 	recording,
@@ -63,6 +58,7 @@ export function TeleprompterPanel({
 	microphoneEnabled,
 	microphoneDeviceId,
 }: {
+	setDragging: (dragging: boolean, ignoreMouse: boolean) => void;
 	settings: TeleprompterSettings;
 	onChange: (patch: Partial<TeleprompterSettings>) => void;
 	recording: boolean;
@@ -102,12 +98,9 @@ export function TeleprompterPanel({
 		};
 	}, [clampOffset]);
 	const scrollRef = useRef<HTMLDivElement>(null);
-	const dragRef = useRef<{
-		pointerId: number;
-		startX: number;
-		startY: number;
-		origin: { x: number; y: number };
-	} | null>(null);
+	const dragHandlers = useTeleprompterDrag(setDragging, offset, (next) =>
+		setOffset(clampOffset(next)),
+	);
 	const hasScript = settings.script.trim() !== "";
 
 	// Meter runs only while a take is rolling with voice mode on. A denied mic falls back to fixed speed.
@@ -188,36 +181,6 @@ export function TeleprompterPanel({
 		if (!editing) window.electronAPI?.hudOverlaySetKeyboardFocus?.(false);
 	}, [editing]);
 
-	const handleDragDown = (event: PointerEvent<HTMLDivElement>) => {
-		if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
-		event.preventDefault();
-		window.electronAPI?.hudOverlaySetIgnoreMouse?.(false);
-		dragRef.current = {
-			pointerId: event.pointerId,
-			startX: event.clientX,
-			startY: event.clientY,
-			origin: offset,
-		};
-		event.currentTarget.setPointerCapture(event.pointerId);
-	};
-	const handleDragMove = (event: PointerEvent<HTMLDivElement>) => {
-		const drag = dragRef.current;
-		if (!drag || drag.pointerId !== event.pointerId) return;
-		setOffset(
-			clampOffset({
-				x: drag.origin.x + event.clientX - drag.startX,
-				y: drag.origin.y + event.clientY - drag.startY,
-			}),
-		);
-	};
-	const handleDragUp = (event: PointerEvent<HTMLDivElement>) => {
-		if (dragRef.current?.pointerId !== event.pointerId) return;
-		dragRef.current = null;
-		if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-			event.currentTarget.releasePointerCapture(event.pointerId);
-		}
-	};
-
 	const playLabel = playing ? t("teleprompter.pause", "Pause") : t("teleprompter.play", "Play");
 
 	return (
@@ -229,13 +192,7 @@ export function TeleprompterPanel({
 			onMouseEnter={onMouseEnter}
 			onMouseLeave={onMouseLeave}
 		>
-			<div
-				className={styles.teleprompterHeader}
-				onPointerDown={handleDragDown}
-				onPointerMove={handleDragMove}
-				onPointerUp={handleDragUp}
-				onPointerCancel={handleDragUp}
-			>
+			<div className={styles.teleprompterHeader} {...dragHandlers}>
 				<DotsThreeVerticalIcon weight="fill" size={16} className="text-[#6b6b78]" />
 				<span className={styles.teleprompterTitle}>
 					{t("teleprompter.title", "Teleprompter")}

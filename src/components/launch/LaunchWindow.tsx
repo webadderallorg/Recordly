@@ -304,15 +304,19 @@ function LaunchWindowContent() {
 		};
 	}, [useRecordingShape, recordingWebcamPreviewContainerRef]);
 
-	const { handleHudMouseEnter, handleHudMouseLeave, beginInteractiveHudAction } =
-		useLaunchHudInteractionState({
-			openId,
-			platform,
-			recordingState: `${recording}:${finalizing}`,
-			isHudDraggingRef,
-			isWebcamPreviewDraggingRef,
-			webcamPreviewDragStartRef,
-		});
+	const {
+		handleHudMouseEnter,
+		handleHudMouseLeave,
+		beginInteractiveHudAction,
+		setTeleprompterDragging,
+	} = useLaunchHudInteractionState({
+		openId,
+		platform,
+		recordingState: `${recording}:${finalizing}`,
+		isHudDraggingRef,
+		isWebcamPreviewDraggingRef,
+		webcamPreviewDragStartRef,
+	});
 
 	const pickerPending = useRef(false);
 	const hidePending = useRef(false);
@@ -753,6 +757,7 @@ function LaunchWindowContent() {
 			</div>
 			{showTeleprompter && (
 				<TeleprompterPanel
+					setDragging={setTeleprompterDragging}
 					settings={teleprompter}
 					onChange={updateTeleprompter}
 					recording={recording}

@@ -121,7 +121,8 @@ export function teleprompterPlaybackChange(
 	paused: boolean,
 	hasScript: boolean,
 ) {
-	if (!recording) return { restart: false, playing: false };
+	// Closing Edit also runs this transition. Only a take ending should stop manual playback.
+	if (!recording) return { restart: false, playing: previous.recording ? false : undefined };
 	const restart = !previous.recording;
 	return {
 		restart,
