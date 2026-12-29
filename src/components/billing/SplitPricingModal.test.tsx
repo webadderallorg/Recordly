@@ -506,3 +506,28 @@ it("keeps the 2.0 subscription dialog and uses copy only for eligible accounts",
 	state.billing.user = null;
 	expect(primary(modal("plus-only"))?.children).not.toBe("Try Cloud");
 });
+
+it("allows browsing saved prices immediately without offering checkout or an unassigned test", () => {
+	state.billing.initialPrices = {
+		prices: [price, yearly],
+		limits: { plusMaxRecordingBytes: 1e10 },
+		licensePreviewUsdCents: 6900,
+	};
+	state.billing.catalogLoading = true;
+	state.billing.loading = true;
+	state.billing.status = null;
+	const modal = SplitPricingModal({ onSignIn: vi.fn() });
+	expect(findPlans(modal)).toMatchObject({
+		prices: [price, yearly],
+		disabled: false,
+		onPurchase: undefined,
+		onRetryDesktop: undefined,
+	});
+	expect(primary(modal)?.isDisabled).toBe(true);
+	state.billing.initialPrices = {
+		prices: [price, yearly],
+		limits: { plusMaxRecordingBytes: 1e10 },
+		desktopPricingTest: "flex",
+	};
+	expect(findPlans(SplitPricingModal({ onSignIn: vi.fn() }))).toBeUndefined();
+});
