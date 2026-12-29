@@ -2,6 +2,7 @@ import { enablePitchPreservingPlayback } from "@/lib/mediaTiming";
 import {
 	type ClipRegion,
 	findClipAtTimelineTime,
+	getClipPlaybackSections,
 	getClipSourceStartMs,
 	getTimelineDurationMs,
 	sortClipRegions,
@@ -21,7 +22,7 @@ export function findPreviewClipAtTimelineTime(
 /** Timeline time advances at 1x; only the source media uses the clip's speed. */
 export function createClipPlayback({
 	video,
-	getClips,
+	getClips: getTimelineClips,
 	onTime,
 	onPlaying,
 	onError,
@@ -34,6 +35,12 @@ export function createClipPlayback({
 	onError: (error: unknown) => void;
 	onSourceSeek?: (reason: "cut" | "seek") => void;
 }) {
+	const getClips = () => {
+		const clips = getTimelineClips();
+		return clips.some((clip) => clip.freezeFrames?.length)
+			? getClipPlaybackSections(clips)
+			: clips;
+	};
 	let timeMs = 0;
 	let playing = false;
 	let pinnedMs: number | null = null;
@@ -56,7 +63,7 @@ export function createClipPlayback({
 	let playRequest = 0;
 	const duration = () => getTimelineDurationMs(getClips(), 0);
 	const readSourceTime = () => {
-		if (!activeClip || video.seeking) return;
+		if (!activeClip || activeClip.speed === 0 || video.seeking) return;
 		timeMs = video.ended
 			? activeClip.endMs
 			: Math.min(
@@ -104,7 +111,12 @@ export function createClipPlayback({
 		if (clip && sourceMs !== null) {
 			enablePitchPreservingPlayback(video);
 			try {
-				video.playbackRate = clip.speed;
+				if (clip.speed === 0) {
+					if (!video.paused) {
+						playRequest++;
+						video.pause();
+					}
+				} else video.playbackRate = clip.speed;
 			} catch (error) {
 				pause();
 				onError(error);
@@ -140,7 +152,13 @@ export function createClipPlayback({
 					video.currentTime = target;
 				}
 			}
-			if (playing && (startSource || seek || mappingChanged) && !video.seeking) playSource();
+			if (
+				clip.speed !== 0 &&
+				playing &&
+				(startSource || seek || mappingChanged) &&
+				!video.seeking
+			)
+				playSource();
 		} else {
 			playRequest++;
 			video.pause();
@@ -155,7 +173,9 @@ export function createClipPlayback({
 		// Follow the media inside footage (buffering must not skip content).
 		// With no clips loaded, elapsed real time is the fallback clock.
 		if (!activeClip) timeMs += now - lastTick;
-		else readSourceTime();
+		else if (activeClip.speed === 0) {
+			if (!video.seeking) timeMs = Math.min(activeClip.endMs, timeMs + now - lastTick);
+		} else readSourceTime();
 		timeMs = Math.min(duration(), timeMs);
 		lastTick = now;
 		sync();
@@ -163,7 +183,8 @@ export function createClipPlayback({
 		if (timeMs >= duration()) {
 			pause();
 		} else {
-			if (activeClip && !video.seeking && video.paused) playSource();
+			if (activeClip && activeClip.speed !== 0 && !video.seeking && video.paused)
+				playSource();
 			request = requestAnimationFrame(tick);
 		}
 	};

@@ -1,15 +1,15 @@
 import { formatClipSpeedLabel } from "../../clipSpeedChange";
-import type {
-	AnnotationRegion,
-	AudioRegion,
-	CaptionCue,
-	ClipRegion,
-	ZoomRegion,
-} from "../../types";
 import {
+	type AnnotationRegion,
+	type AudioRegion,
+	type CaptionCue,
+	type ClipRegion,
 	getAudioRegionEarliestStartMs,
+	getClipFreezeTimelineSpans,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
+	getSafeClipSpeed,
+	type ZoomRegion,
 } from "../../types";
 import { CAPTION_ROW_ID, CLIP_ROW_ID, ZOOM_ROW_ID } from "../core/constants";
 import {
@@ -66,9 +66,13 @@ export function buildTimelineItems(params: {
 	}));
 
 	const clips: TimelineRenderItem[] = clipRegions.map((region, index) => {
-		const speed = Number.isFinite(region.speed) && region.speed > 0 ? region.speed : 1;
+		const speed = getSafeClipSpeed(region);
 		const sourceEndMs = getClipSourceEndMs(region);
 		const speedLabel = formatClipSpeedLabel(speed);
+		const freezeSpans = getClipFreezeTimelineSpans(region).map(({ startMs, endMs }) => ({
+			start: startMs - region.startMs,
+			end: endMs - region.startMs,
+		}));
 
 		return {
 			id: region.id,
@@ -79,6 +83,7 @@ export function buildTimelineItems(params: {
 			speedValue: speedLabel ? speed : undefined,
 			showSourceAudio: region.showSourceAudio,
 			muted: Boolean(region.muted),
+			...(freezeSpans.length > 0 ? { freezeSpans } : {}),
 			variant: "clip",
 		};
 	});

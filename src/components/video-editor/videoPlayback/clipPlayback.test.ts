@@ -60,6 +60,31 @@ describe("clip timeline playback", () => {
 		});
 		return { video, playback, onTime, onPlaying, onError, onSourceSeek };
 	}
+	it("holds a moved clip while timeline time advances and resumes from the held source frame", async () => {
+		const { playback, video, onTime } = setup([
+			{
+				id: "a",
+				startMs: 0,
+				endMs: 2500,
+				sourceStartMs: 5000,
+				speed: 2,
+				freezeFrames: [{ id: "hold", offsetMs: 1000, durationMs: 500 }],
+			},
+		]);
+		playback.seek(0.25);
+		await playback.play();
+		video.currentTime = 6.04;
+		advance(270);
+		expect(video.paused).toBe(true);
+		expect(video.currentTime).toBe(6);
+		advance(200);
+		expect(onTime).toHaveBeenLastCalledWith(0.7, 6);
+		playback.pause();
+		await playback.play();
+		advance(300);
+		expect(onTime).toHaveBeenLastCalledWith(1, 6);
+		expect(video.paused).toBe(false);
+	});
 	it("starts a hover immediately, crosses cuts and restores the pinned playhead", () => {
 		const { playback, video, onTime } = setup();
 		playback.seek(0.25);

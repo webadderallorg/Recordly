@@ -1,6 +1,13 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from "react";
 import { toast } from "@/components/ui/toast";
 import type { SourceAudioTrackSettings } from "../audio/audioTypes";
+import {
+	type ClipFreezeFrameBlockReason,
+	getRightClipFreezeFramesAfterSplit,
+	planAddClipFreezeFrame,
+	planClipFreezeFrameDurationChange,
+	planRemoveClipFreezeFrame,
+} from "../clipFreezeFrames";
 import { planClipMerge } from "../clipMerge";
 import {
 	packClipSequence,
@@ -10,6 +17,7 @@ import {
 } from "../clipSequence";
 import { changeClipSpan, changeClipSpeed, hasSourceFootage } from "../clipSpanChange";
 import { planClipSplit } from "../clipSplit";
+import { deriveNextId } from "../projectPersistence";
 import type { ClipSequenceSpan } from "../timeline/core/timelineTypes";
 import type {
 	AnnotationRegion,
@@ -18,6 +26,7 @@ import type {
 	EditorEffectSection,
 	ZoomRegion,
 } from "../types";
+import { DEFAULT_FREEZE_FRAME_DURATION_MS } from "../types";
 import { supportsPreviewPlaybackRate } from "../videoPlayback/playbackRate";
 
 type Translator = (
@@ -107,6 +116,21 @@ export function useClipRegionCommands({
 
 	const handleClipSplit = useCallback(
 		(splitMs: number) => {
+			const target = clipRegions.find(
+				(clip) => splitMs > clip.startMs && splitMs < clip.endMs,
+			);
+			if (
+				target?.freezeFrames?.length &&
+				!getRightClipFreezeFramesAfterSplit(target, Math.round(splitMs))
+			) {
+				toast.error(
+					t(
+						"editor.timeline.freezeSplitBlocked",
+						"Remove the freeze frame before splitting after it.",
+					),
+				);
+				return false;
+			}
 			const plan = planClipSplit({
 				clipRegions,
 				splitMs,
@@ -147,6 +171,7 @@ export function useClipRegionCommands({
 			return true;
 		},
 		[
+			t,
 			clipRegions,
 			nextClipIdRef,
 			nextZoomIdRef,
@@ -263,8 +288,89 @@ export function useClipRegionCommands({
 		handleSelectClip(merged.id);
 	};
 
+	const warnFreezeFrameBlocked = useCallback(
+		(reason: ClipFreezeFrameBlockReason) => {
+			toast.error(
+				reason === "no-clip"
+					? t(
+							"editor.timeline.freezeNoClip",
+							"Move the playhead over a clip to freeze a frame.",
+						)
+					: reason === "clip-overlap"
+						? t(
+								"editor.timeline.freezeClipOverlap",
+								"The freeze frame would overlap the next clip. Move or split clips to make room first.",
+							)
+						: t(
+								"editor.timeline.freezeZoomOverlap",
+								"The freeze frame would push a zoom into another zoom. Move or delete the overlapping zoom first.",
+							),
+			);
+		},
+		[t],
+	);
+
+	const handleAddFreezeFrame = useCallback(
+		(timelineMs: number) => {
+			const existingFreezeFrameIds = clipRegions.flatMap((clip) =>
+				(clip.freezeFrames ?? []).map(({ id }) => id),
+			);
+			const plan = planAddClipFreezeFrame({
+				clipRegions,
+				zoomRegions,
+				timelineMs,
+				durationMs: DEFAULT_FREEZE_FRAME_DURATION_MS,
+				freezeFrameId: `freeze-${deriveNextId("freeze", existingFreezeFrameIds)}`,
+			});
+			if ("blockedReason" in plan) {
+				warnFreezeFrameBlocked(plan.blockedReason);
+				return;
+			}
+			if (plan.created) {
+				applySequence(plan.clipRegions);
+			}
+			handleSelectClip(plan.clipId);
+		},
+		[clipRegions, handleSelectClip, applySequence, warnFreezeFrameBlocked, zoomRegions],
+	);
+
+	const handleFreezeFrameDurationChange = useCallback(
+		(clipId: string, freezeFrameId: string, durationMs: number) => {
+			const plan = planClipFreezeFrameDurationChange({
+				clipRegions,
+				zoomRegions,
+				clipId,
+				freezeFrameId,
+				durationMs,
+			});
+			if (!plan) return;
+			if ("blockedReason" in plan) {
+				warnFreezeFrameBlocked(plan.blockedReason);
+				return;
+			}
+			applySequence(plan.clipRegions);
+		},
+		[clipRegions, applySequence, warnFreezeFrameBlocked, zoomRegions],
+	);
+
+	const handleFreezeFrameDelete = useCallback(
+		(clipId: string, freezeFrameId: string) => {
+			const plan = planRemoveClipFreezeFrame({
+				clipRegions,
+				zoomRegions,
+				clipId,
+				freezeFrameId,
+			});
+			if (!plan) return;
+			applySequence(plan.clipRegions);
+		},
+		[clipRegions, applySequence, zoomRegions],
+	);
 	return {
 		canMergeClips,
+		handleAddFreezeFrame,
+		handleFreezeFrameDurationChange,
+		handleFreezeFrameDelete,
 		handleClipMerge,
 		handleSelectClip,
 		handleClipSplit,

@@ -6,6 +6,7 @@ import type {
 	SpeedRegion,
 } from "@/components/video-editor/types";
 import {
+	getClipPlaybackSections,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
 	getTimelineDurationMs,
@@ -191,13 +192,17 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 
 		// Build timeline slices (non-trimmed segments with speed info)
 		const slices: TimelineSlice[] = clipRegions
-			? clipRegions.map((clip, index) => ({
-					sourceStartMs: getClipSourceStartMs(clip),
-					sourceEndMs: getClipSourceEndMs(clip),
-					speed: clip.speed,
-					outputStartMs: clip.startMs,
-					...(clipGains ? { sourceGains: clipGains[index] } : {}),
-				}))
+			? clipRegions.flatMap((original, index) =>
+					getClipPlaybackSections([original])
+						.filter((clip) => clip.speed !== 0)
+						.map((clip) => ({
+							sourceStartMs: getClipSourceStartMs(clip),
+							sourceEndMs: getClipSourceEndMs(clip),
+							speed: clip.speed,
+							outputStartMs: clip.startMs,
+							...(clipGains ? { sourceGains: clipGains[index] } : {}),
+						})),
+				)
 			: this.buildTimelineSlices(sourceDurationMs, trimRegions, speedRegions);
 
 		let outputDurationMs = 0;

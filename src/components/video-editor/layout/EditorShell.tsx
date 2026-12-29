@@ -631,6 +631,9 @@ export function EditorShell(props: Props) {
 								}}
 							/>
 							<EditorPreviewPanel
+								onAddFreezeFrame={() =>
+									clipCommands.handleAddFreezeFrame(ui.currentTime * 1000)
+								}
 								t={t}
 								addMenuTriggerRef={addMenuTriggerRef}
 								onOpenClips={() => library.setOpen(true)}

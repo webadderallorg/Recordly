@@ -281,12 +281,17 @@
 		"addLayer": "追加",
 		"splitClip": "クリップを分割 (C)",
 		"trimStart": "再生ヘッドの位置まで先頭をトリミング ({{shortcut}})",
-		"trimEnd": "再生ヘッドの位置まで末尾をトリミング ({{shortcut}})"
+		"trimEnd": "再生ヘッドの位置まで末尾をトリミング ({{shortcut}})",
+		"freezeFrame": "再生ヘッドの位置でフリーズ"
 	},
 	"timeline": {
 		"expand": "タイムラインを展開",
 		"collapse": "タイムラインを折りたたむ",
-		"unsupportedSpeed": "このデバイスでは、この速度でプレビューできません。"
+		"unsupportedSpeed": "このデバイスでは、この速度でプレビューできません。",
+		"freezeNoClip": "フリーズするには再生ヘッドをクリップ上に移動してください。",
+		"freezeClipOverlap": "次のクリップと重なります。クリップを移動または分割してスペースを空けてください。",
+		"freezeZoomOverlap": "ズームが重なります。重なるズームを移動または削除してください。",
+		"freezeSplitBlocked": "フリーズしたフレームの後で分割するには、先にフリーズを削除してください。"
 	},
 	"openRecordingsFolder": "録画フォルダーを開く",
 	"theme": {

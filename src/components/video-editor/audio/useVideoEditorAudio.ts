@@ -2,7 +2,7 @@ import React, { useMemo } from "react";
 import type { SourceAudioTrackSettings } from "@/components/video-editor/audio/audioTypes";
 import { resolveSourceTrackRoutingPolicy } from "@/lib/exporter/sourceTrackRoutingPolicy";
 import type { AudioRegion, ClipRegion } from "../types";
-import { findClipAtTimelineTime } from "../types";
+import { findClipAtTimelineTime, isFreezeFrameAtTime } from "../types";
 import { isClipMutedById } from "./clipAudio";
 import { useAudioPreviewSync } from "./useAudioPreviewSync";
 import { useClipAudioSettingsController } from "./useClipAudioSettingsController";
@@ -92,8 +92,9 @@ export function useVideoEditorAudio({
 	const isCurrentClipMuted = useMemo(
 		() =>
 			activeClipIdAtCurrentTime === null ||
+			isFreezeFrameAtTime(timelineTime * 1000, clipRegions) ||
 			isClipMutedById(activeClipIdAtCurrentTime, clipRegions),
-		[activeClipIdAtCurrentTime, clipRegions],
+		[activeClipIdAtCurrentTime, clipRegions, timelineTime],
 	);
 
 	const {

@@ -281,12 +281,17 @@
 		"addLayer": "Add",
 		"splitClip": "Split Clip (C)",
 		"trimStart": "Trim Start to Playhead ({{shortcut}})",
-		"trimEnd": "Trim End to Playhead ({{shortcut}})"
+		"trimEnd": "Trim End to Playhead ({{shortcut}})",
+		"freezeFrame": "Freeze Frame at Playhead"
 	},
 	"timeline": {
 		"expand": "Expand Timeline",
 		"collapse": "Collapse Timeline",
-		"unsupportedSpeed": "This speed is not supported for preview on this device."
+		"unsupportedSpeed": "This speed is not supported for preview on this device.",
+		"freezeNoClip": "Move the playhead over a clip to freeze a frame.",
+		"freezeClipOverlap": "The freeze frame would overlap the next clip. Move or split clips to make room first.",
+		"freezeZoomOverlap": "The freeze frame would push a zoom into another zoom. Move or delete the overlapping zoom first.",
+		"freezeSplitBlocked": "Remove the freeze frame before splitting after it. A split there would skip the held footage."
 	},
 	"openRecordingsFolder": "Open recordings folder",
 	"theme": {

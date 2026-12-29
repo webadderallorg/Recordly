@@ -1,3 +1,4 @@
+import { getRightClipFreezeFramesAfterSplit } from "./clipFreezeFrames";
 import { hasSourceFootage, retainedTail, withSourceEnd } from "./clipSpanChange";
 import { type ClipRegion, getClipSourceEndMs } from "./types";
 
@@ -32,10 +33,17 @@ export function planClipSplit(params: {
 		return null;
 	}
 
-	const head = { ...target, endMs: splitAtMs };
+	const rightHolds = getRightClipFreezeFramesAfterSplit(target, splitAtMs);
+	if (!rightHolds) return null;
+	const { freezeFrames: _holds, ...plain } = target;
+	const head = { ...plain, endMs: splitAtMs };
 	if (!hasSourceFootage(head)) return null;
 	const splitSourceMs = getClipSourceEndMs(head);
-	const tail = retainedTail(target, splitAtMs, splitSourceMs);
+	const tail = retainedTail(
+		rightHolds.length ? { ...plain, freezeFrames: rightHolds } : plain,
+		splitAtMs,
+		splitSourceMs,
+	);
 	if (!tail) return null;
 	return {
 		targetId: target.id,

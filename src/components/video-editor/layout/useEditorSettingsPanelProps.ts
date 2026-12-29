@@ -14,6 +14,7 @@ import type { useTimelineState } from "../state/useTimelineState";
 import {
 	type CaptureSourceKind,
 	type EditorEffectSection,
+	getClipFreezeTimelineSpans,
 	getDefaultPaddingForCaptureSource,
 	mapTimelineTimeToSourceTime,
 } from "../types";
@@ -112,6 +113,18 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		selectedClipId: timeline.selectedClipId,
 		selectedClipSpeed: selectedClip?.speed ?? (timeline.selectedClipId ? 1 : null),
 		selectedClipMuted: selectedClip?.muted ?? (timeline.selectedClipId ? false : null),
+		selectedClipFreezeFrames: selectedClip ? getClipFreezeTimelineSpans(selectedClip) : [],
+		onAddFreezeFrame: () => clipCommands.handleAddFreezeFrame(currentTime * 1000),
+		onFreezeFrameDurationChange: (freezeFrameId, durationMs) =>
+			timeline.selectedClipId &&
+			clipCommands.handleFreezeFrameDurationChange(
+				timeline.selectedClipId,
+				freezeFrameId,
+				durationMs,
+			),
+		onFreezeFrameDelete: (freezeFrameId) =>
+			timeline.selectedClipId &&
+			clipCommands.handleFreezeFrameDelete(timeline.selectedClipId, freezeFrameId),
 		onClipSpeedChange: clipCommands.handleClipSpeedChange,
 		onClipMutedChange: clipCommands.handleClipMutedChange,
 		onClipDelete: clipCommands.handleClipDelete,

@@ -1,4 +1,10 @@
-import { type ClipRegion, getClipSourceEndMs, getClipSourceStartMs } from "./types";
+import {
+	type ClipRegion,
+	getClipFreezeTimelineSpans,
+	getClipFreezeTotalMs,
+	getClipSourceEndMs,
+	getClipSourceStartMs,
+} from "./types";
 
 export function changeClipSpan(
 	clip: ClipRegion,
@@ -11,6 +17,51 @@ export function changeClipSpan(
 	const isMove = startMs - clip.startMs === endMs - clip.endMs;
 	if (isMove) return { ...clip, startMs, endMs, sourceStartMs: sourceStart };
 
+	if (clip.freezeFrames?.length) {
+		// Trim in moving footage time, then put the surviving holds back on the output clock.
+		const holds = getClipFreezeTimelineSpans(clip);
+		const withoutHolds = (time: number) =>
+			time -
+			holds.reduce(
+				(ms, span) => ms + Math.max(0, Math.min(span.durationMs, time - span.startMs)),
+				0,
+			);
+		const { freezeFrames: _frames, ...plain } = clip;
+		const trimmed = changeClipSpan(
+			{ ...plain, sourceStartMs: sourceStart, endMs: withoutHolds(clip.endMs) },
+			withoutHolds(startMs),
+			withoutHolds(endMs),
+			sourceDurationMs,
+		);
+		const sourceIn = getClipSourceStartMs(trimmed);
+		const kept = holds.filter(
+			(span) =>
+				span.startMs >= startMs &&
+				span.endMs < endMs &&
+				span.sourceMs >= sourceIn &&
+				span.sourceMs < getClipSourceEndMs(trimmed),
+		);
+		const start = trimmed.startMs + (startMs - withoutHolds(startMs));
+		const end =
+			start +
+			(trimmed.endMs - trimmed.startMs) +
+			kept.reduce((sum, hold) => sum + hold.durationMs, 0);
+		return {
+			...trimmed,
+			sourceStartMs: sourceIn,
+			startMs: start,
+			endMs: end,
+			...(kept.length
+				? {
+						freezeFrames: kept.map(({ id, durationMs, sourceMs }) => ({
+							id,
+							durationMs,
+							offsetMs: sourceMs - sourceIn,
+						})),
+					}
+				: {}),
+		};
+	}
 	// Resizing reveals/hides footage; it cannot manufacture source before 0 or after EOF.
 	const start = Math.max(
 		startMs,
@@ -62,7 +113,10 @@ export function changeClipSpeed(clip: ClipRegion, speed: number): ClipRegion {
 			...clip,
 			sourceStartMs,
 			speed,
-			endMs: clip.startMs + Math.max(1, Math.round((sourceEndMs - sourceStartMs) / speed)),
+			endMs:
+				clip.startMs +
+				getClipFreezeTotalMs(clip) +
+				Math.max(1, Math.round((sourceEndMs - sourceStartMs) / speed)),
 		},
 		sourceEndMs,
 	);

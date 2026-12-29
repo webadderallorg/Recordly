@@ -6,6 +6,7 @@ import type {
 	AutoCaptionSettings,
 	BlurMode,
 	CaptionCue,
+	ClipFreezeTimelineSpan,
 	CropRegion,
 	CursorClickEffectStyle,
 	CursorPerButtonClickEffects,
@@ -42,6 +43,10 @@ export interface SettingsPanelProps {
 	onClearZooms?: () => void;
 	selectedClipId?: string | null;
 	selectedClipSpeed?: number | null;
+	selectedClipFreezeFrames?: ClipFreezeTimelineSpan[];
+	onAddFreezeFrame?: () => void;
+	onFreezeFrameDurationChange?: (freezeFrameId: string, durationMs: number) => void;
+	onFreezeFrameDelete?: (freezeFrameId: string) => void;
 	selectedClipMuted?: boolean | null;
 	hasClipAudioOverrides?: boolean;
 	onResetClipAudio?: () => void;

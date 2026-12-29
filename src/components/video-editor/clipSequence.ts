@@ -5,7 +5,13 @@ import {
 	type MaskGroup,
 	type MaskTrack,
 } from "./annotations/tracking";
-import { type ClipRegion, getClipSourceStartMs, sortClipRegions } from "./types";
+import {
+	type ClipRegion,
+	getClipSourceStartMs,
+	mapSourceTimeToTimelineTime,
+	mapTimelineTimeToSourceTime,
+	sortClipRegions,
+} from "./types";
 
 /** Primary footage is a sequence. Source in-points survive every ripple edit. */
 export function closeClipGaps(clips: ClipRegion[]): ClipRegion[] {
@@ -50,6 +56,10 @@ function safeSpeed(clip: ClipRegion): number {
 }
 
 function mapWithinClip(time: number, before: ClipRegion, after: ClipRegion): number {
+	if (before.freezeFrames?.length || after.freezeFrames?.length) {
+		if (time === before.endMs) return after.endMs;
+		return mapSourceTimeToTimelineTime(mapTimelineTimeToSourceTime(time, [before]), [after]);
+	}
 	const source = getClipSourceStartMs(before) + (time - before.startMs) * safeSpeed(before);
 	return Math.round(
 		Math.max(

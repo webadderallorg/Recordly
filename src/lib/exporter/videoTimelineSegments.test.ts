@@ -119,3 +119,24 @@ describe("sample frame windows", () => {
 		}
 	});
 });
+
+it("duplicates the held frame on the output grid and resumes at its source time", () => {
+	const clips = [
+		{
+			id: "a",
+			startMs: 0,
+			endMs: 2500,
+			sourceStartMs: 5000,
+			speed: 2,
+			freezeFrames: [{ id: "hold", offsetMs: 1000, durationMs: 500 }],
+		},
+	];
+	const runs = buildClipDecodeRuns(clips);
+	expect(runs).toHaveLength(1);
+	const [before, hold, after] = runs[0];
+	expect(segmentFrameCount(before, 30)).toBe(15);
+	expect(segmentFrameCount(hold, 30)).toBe(15);
+	expect(segmentSourceTime(hold, 14, 30)).toBe(6);
+	expect(segmentSourceTime(after, 0, 30)).toBe(6);
+	expect(after.endSec).toBe(9);
+});

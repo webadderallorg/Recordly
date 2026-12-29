@@ -74,3 +74,22 @@ it("replaces a stale source out-point before changing speed", () => {
 	expect(changeClipSpeed(fast, 1).endMs).toBe(999);
 	expect(changeClipSpeed(fast, 1)).not.toHaveProperty("sourceEndMs");
 });
+
+it("trims held footage without moving its source frame or extending the source out-point", () => {
+	const clip = {
+		id: "cut",
+		startMs: 0,
+		endMs: 2500,
+		speed: 2,
+		sourceStartMs: 5000,
+		freezeFrames: [{ id: "hold", offsetMs: 1000, durationMs: 500 }],
+	};
+	const earlier = changeClipSpan(clip, 250, 2500, 9000);
+	expect(earlier.freezeFrames?.[0].offsetMs).toBe(500);
+	expect(getClipSourceEndMs(earlier)).toBe(9000);
+	const later = changeClipSpan(clip, 1200, 2500, 9000);
+	expect(later.freezeFrames).toBeUndefined();
+	expect(later.sourceStartMs).toBe(6400);
+	expect(getClipSourceEndMs(later)).toBe(9000);
+	expect(changeClipSpeed(clip, 1).endMs).toBe(4500);
+});

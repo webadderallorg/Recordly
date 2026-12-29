@@ -1,7 +1,9 @@
+import { clampFreezeFrameDurationMs, fitClipFreezeFrames } from "./clipFreezeFrames";
 import { closeClipGaps } from "./clipSequence";
 import type { ProjectEditorState } from "./projectPersistenceTypes";
 import { clamp, isFiniteNumber } from "./projectPersistenceUtils";
 import {
+	type ClipFreezeFrame,
 	type ClipRegion,
 	DEFAULT_PLAYBACK_SPEED,
 	DEFAULT_ZOOM_DEPTH,
@@ -9,6 +11,48 @@ import {
 	type TrimRegion,
 	type ZoomRegion,
 } from "./types";
+
+function normalizeClipFreezeFrames(value: unknown): ClipFreezeFrame[] {
+	if (!Array.isArray(value)) {
+		return [];
+	}
+
+	const seenIds = new Set<string>();
+	const seenOffsetsMs = new Set<number>();
+	const freezeFrames: ClipFreezeFrame[] = [];
+	for (const candidate of value) {
+		if (!candidate || typeof candidate !== "object") {
+			continue;
+		}
+
+		const { id, offsetMs, durationMs } = candidate as Record<string, unknown>;
+		if (
+			typeof id !== "string" ||
+			seenIds.has(id) ||
+			!isFiniteNumber(offsetMs) ||
+			offsetMs < 0
+		) {
+			continue;
+		}
+
+		const roundedOffsetMs = Math.round(offsetMs);
+		if (seenOffsetsMs.has(roundedOffsetMs)) {
+			continue;
+		}
+
+		seenIds.add(id);
+		seenOffsetsMs.add(roundedOffsetMs);
+		freezeFrames.push({
+			id,
+			offsetMs: roundedOffsetMs,
+			durationMs: clampFreezeFrameDurationMs(
+				isFiniteNumber(durationMs) ? durationMs : Number.NaN,
+			),
+		});
+	}
+
+	return freezeFrames.sort((left, right) => left.offsetMs - right.offsetMs);
+}
 
 export function normalizeProjectTimeline(editor: Partial<ProjectEditorState>) {
 	const normalizedZoomRegions: ZoomRegion[] = Array.isArray(editor.zoomRegions)
@@ -109,7 +153,9 @@ export function normalizeProjectTimeline(editor: Partial<ProjectEditorState>) {
 						sourceMinMs = undefined;
 						sourceMaxMs = undefined;
 					}
-					return {
+					const freezeFrames = normalizeClipFreezeFrames(region.freezeFrames);
+					return fitClipFreezeFrames({
+						...(freezeFrames.length ? { freezeFrames } : {}),
 						id: region.id,
 						startMs,
 						endMs,
@@ -125,7 +171,7 @@ export function normalizeProjectTimeline(editor: Partial<ProjectEditorState>) {
 							typeof region.showSourceAudio === "boolean"
 								? region.showSourceAudio
 								: false,
-					};
+					});
 				})
 		: [];
 

@@ -29,6 +29,7 @@ import {
 	Scissors,
 	SkipBack,
 	SkipForward,
+	Snowflake,
 	TextT,
 	Trash,
 } from "@/components/ui/icons";
@@ -92,6 +93,7 @@ type Props = {
 	setAspectRatio: Dispatch<SetStateAction<AspectRatio>>;
 	previewAspectRatioValue: number;
 	videoPlaybackRef: RefObject<VideoPlaybackRef | null>;
+	onAddFreezeFrame: () => void;
 	timelineRef: RefObject<TimelineEditorHandle | null>;
 	timelineZoomPosition: number | null;
 	currentTime: number;
@@ -138,6 +140,7 @@ export function EditorPreviewPanel(props: Props) {
 		setAspectRatio,
 		previewAspectRatioValue,
 		videoPlaybackRef,
+		onAddFreezeFrame,
 		timelineRef,
 		timelineZoomPosition,
 		currentTime,
@@ -623,6 +626,17 @@ export function EditorPreviewPanel(props: Props) {
 						title={t("timeline.zoom.addZoom")}
 					>
 						<MagnifyingGlassPlus className="h-4 w-4" />
+					</Button>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						className="h-9 w-9"
+						onClick={onAddFreezeFrame}
+						title={t("editor.toolbar.freezeFrame", "Freeze Frame at Playhead")}
+						aria-label={t("editor.toolbar.freezeFrame", "Freeze Frame at Playhead")}
+					>
+						<Snowflake className="h-4 w-4" />
 					</Button>
 					<Button
 						onClick={() => timelineRef.current?.splitClip()}

@@ -437,6 +437,7 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 							(other) => other.span.start === item.span.end,
 						)}
 						videoPath={videoPath}
+						freezeSpans={item.freezeSpans}
 						sourceSpan={item.sourceSpan ?? item.span}
 						speedValue={item.speedValue}
 					>

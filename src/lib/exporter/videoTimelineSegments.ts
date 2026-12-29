@@ -1,5 +1,6 @@
 import {
 	type ClipRegion,
+	getClipPlaybackSections,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
 	type SpeedRegion,
@@ -70,16 +71,27 @@ export function describeDecodeReads(
 /** One forward decode pass per source-order run; timeline gaps need no decoding. */
 export function buildClipDecodeRuns(clips: ClipRegion[]): VideoSegment[][] {
 	const runs: VideoSegment[][] = [];
-	for (const clip of sortClipRegions(clips)) {
+	for (const clip of getClipPlaybackSections(sortClipRegions(clips))) {
 		const segment: VideoSegment = {
 			startSec: getClipSourceStartMs(clip) / 1000,
-			endSec: getClipSourceEndMs(clip) / 1000,
+			// A held frame needs an exclusive boundary after its exact presentation timestamp.
+			endSec:
+				clip.speed === 0
+					? getClipSourceStartMs(clip) / 1000 + 0.000001
+					: getClipSourceEndMs(clip) / 1000,
 			speed: clip.speed,
 			outputStartSec: clip.startMs / 1000,
 			outputEndSec: clip.endMs / 1000,
 		};
 		const run = runs[runs.length - 1];
-		if (run && segment.startSec >= run[run.length - 1].endSec) run.push(segment);
+		if (
+			run &&
+			segment.startSec >=
+				(run[run.length - 1].speed === 0
+					? run[run.length - 1].startSec
+					: run[run.length - 1].endSec)
+		)
+			run.push(segment);
 		else runs.push([segment]);
 	}
 	return runs;
