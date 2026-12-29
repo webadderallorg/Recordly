@@ -6,13 +6,15 @@ vi.mock(import("../constants"), async (original) => ({
 	MAX_CURSOR_SAMPLES: 4,
 }));
 
-const { writeFile, rm } = vi.hoisted(() => ({
+const { readFile, writeFile, rm } = vi.hoisted(() => ({
+	readFile: vi.fn(async () => JSON.stringify({ samples: [] })),
 	writeFile: vi.fn(),
 	rm: vi.fn(),
 }));
 
 vi.mock("node:fs/promises", () => ({
 	default: {
+		readFile,
 		writeFile,
 		rm,
 	},
@@ -25,6 +27,7 @@ vi.mock("electron", () => ({
 }));
 
 vi.mock("../utils", () => ({
+	parseJsonWithByteOrderMark: JSON.parse,
 	getTelemetryPathForVideo: vi.fn(() => "/tmp/recording.cursor.json"),
 	getScreen: vi.fn(() => ({
 		getCursorScreenPoint: () => ({ x: 0, y: 0 }),
@@ -260,6 +263,7 @@ it("uses the Wayland compositor cursor, already in DIP, for a whole display", ()
 
 describe("cursor telemetry pause clock", () => {
 	beforeEach(() => {
+		readFile.mockReset();
 		writeFile.mockReset();
 		rm.mockReset();
 		setCursorCaptureStartTimeMs(1_000);
@@ -443,6 +447,18 @@ describe("cursor telemetry pause clock", () => {
 		expect(rm).not.toHaveBeenCalled();
 	});
 
+	it("does not modify the sidecar if a read fails before a cursor update", async () => {
+		const failure = Object.assign(new Error("read error"), { code: "EIO" });
+		readFile.mockRejectedValueOnce(failure);
+		await expect(writeCursorTelemetry("/tmp/recording.mp4", [])).rejects.toBe(failure);
+		expect(writeFile).not.toHaveBeenCalled();
+		expect(rm).not.toHaveBeenCalled();
+	});
+	it("allows the first cursor write when there is no sidecar yet", async () => {
+		readFile.mockRejectedValueOnce(Object.assign(new Error("missing"), { code: "ENOENT" }));
+		await writeCursorTelemetry("/tmp/recording.mp4", [{ timeMs: 0, cx: 0.2, cy: 0.5 }]);
+		expect(writeFile).toHaveBeenCalledOnce();
+	});
 	it("removes the sidecar when saving an empty cursor telemetry payload", async () => {
 		await writeCursorTelemetry("/tmp/recording.mp4", []);
 
