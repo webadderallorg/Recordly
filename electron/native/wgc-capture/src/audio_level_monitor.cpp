@@ -1,4 +1,5 @@
 #include "audio_level_monitor.h"
+#include "audio_output_hotplug.h"
 
 #include <windows.h>
 #include <audioclient.h>
@@ -17,6 +18,7 @@
 #include <iostream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -286,6 +288,57 @@ std::wstring getDeviceId(IMMDevice* device) {
     return id;
 }
 
+void refreshAudioOutputs(
+    IMMDeviceEnumerator* enumerator,
+    std::vector<OutputMonitorDevice>& monitors) {
+    IMMDeviceCollection* collection = nullptr;
+    if (FAILED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection)) || !collection) {
+        return;
+    }
+
+    std::set<std::wstring> active;
+    UINT count = 0;
+    if (FAILED(collection->GetCount(&count))) {
+        collection->Release();
+        return;
+    }
+    bool complete = true;
+    for (UINT index = 0; index < count; ++index) {
+        IMMDevice* device = nullptr;
+        if (FAILED(collection->Item(index, &device)) || !device) {
+            complete = false;
+            continue;
+        }
+        auto id = getDeviceId(device);
+        device->Release();
+        if (id.empty()) complete = false;
+        else active.insert(std::move(id));
+    }
+    collection->Release();
+
+    reconcileAudioOutputs(monitors, std::move(active), complete,
+        [enumerator](OutputMonitorDevice& monitor) {
+            monitor.id = wideToUtf8(monitor.endpointId);
+            return !monitor.id.empty() &&
+                SUCCEEDED(enumerator->GetDevice(monitor.endpointId.c_str(), &monitor.device)) &&
+                initializeMonitorDevice(monitor);
+        },
+        [](OutputMonitorDevice& monitor) {
+            releaseMonitorDevice(monitor);
+            if (!monitor.id.empty()) std::cout << "AUDIO_UNAVAILABLE\t" << monitor.id << "\n";
+        });
+}
+
+std::wstring defaultOutputId(IMMDeviceEnumerator* enumerator) {
+    IMMDevice* endpoint = nullptr;
+    if (FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &endpoint)) || !endpoint) {
+        return {};
+    }
+    const auto id = getDeviceId(endpoint);
+    endpoint->Release();
+    return id;
+}
+
 } // namespace
 
 int runAudioOutputLevelMonitor() {
@@ -305,42 +358,12 @@ int runAudioOutputLevelMonitor() {
     }
 
     std::vector<OutputMonitorDevice> monitors;
-    IMMDeviceCollection* collection = nullptr;
-    hr = enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection);
-    if (SUCCEEDED(hr) && collection) {
-        UINT count = 0;
-        collection->GetCount(&count);
-        for (UINT index = 0; index < count; index++) {
-            IMMDevice* device = nullptr;
-            if (FAILED(collection->Item(index, &device)) || !device) continue;
-
-            OutputMonitorDevice monitor;
-            monitor.device = device;
-            monitor.endpointId = getDeviceId(device);
-            monitor.id = wideToUtf8(monitor.endpointId);
-            if (monitor.id.empty() || !initializeMonitorDevice(monitor)) {
-                releaseMonitorDevice(monitor);
-                continue;
-            }
-            monitors.push_back(monitor);
-        }
-        collection->Release();
-    }
+    refreshAudioOutputs(enumerator, monitors);
     if (monitors.empty()) {
         enumerator->Release();
         std::cerr << "ERROR: No audio output monitor could be initialized" << std::endl;
         if (shouldUninitialize) CoUninitialize();
         return 1;
-    }
-
-    DWORD pollIntervalMs = 50;
-    for (const OutputMonitorDevice& monitor : monitors) {
-        if (!monitor.mixFormat || monitor.mixFormat->nSamplesPerSec == 0) continue;
-        const double bufferDurationMs =
-            static_cast<double>(monitor.bufferFrameCount) * 1000.0 /
-            static_cast<double>(monitor.mixFormat->nSamplesPerSec);
-        const DWORD monitorIntervalMs = static_cast<DWORD>((std::max)(1.0, bufferDurationMs / 2.0));
-        pollIntervalMs = (std::min)(pollIntervalMs, monitorIntervalMs);
     }
 
     std::atomic<bool> stopRequested{false};
@@ -358,20 +381,17 @@ int runAudioOutputLevelMonitor() {
         stopRequested.store(true);
     });
 
-    std::wstring defaultDeviceId;
-    auto nextRefresh = std::chrono::steady_clock::now();
+    constexpr auto refreshInterval = std::chrono::milliseconds(500);
+    auto defaultDeviceId = defaultOutputId(enumerator);
+    auto nextRefresh = std::chrono::steady_clock::now() + refreshInterval;
     while (!stopRequested.load()) {
-        // Changing the console default does not change the list of active devices.
         const auto now = std::chrono::steady_clock::now();
         if (now >= nextRefresh) {
-            nextRefresh = now + std::chrono::milliseconds(500);
-            IMMDevice* endpoint = nullptr;
-            defaultDeviceId.clear();
-            if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &endpoint)) && endpoint) {
-                defaultDeviceId = getDeviceId(endpoint);
-                endpoint->Release();
-            }
+            refreshAudioOutputs(enumerator, monitors);
+            defaultDeviceId = defaultOutputId(enumerator);
+            nextRefresh = std::chrono::steady_clock::now() + refreshInterval;
         }
+        DWORD pollIntervalMs = 50;
         LevelAccumulator defaultLevel;
         bool defaultAvailable = false;
         for (OutputMonitorDevice& monitor : monitors) {
@@ -379,6 +399,13 @@ int runAudioOutputLevelMonitor() {
             if (!readMonitorLevel(enumerator, monitor, now, result)) {
                 std::cout << "AUDIO_UNAVAILABLE\t" << monitor.id << "\n";
                 continue;
+            }
+            // Hotplug and client recovery can both change the shortest buffer.
+            if (monitor.mixFormat && monitor.mixFormat->nSamplesPerSec > 0) {
+                const double halfBufferMs =
+                    static_cast<double>(monitor.bufferFrameCount) * 500.0 / monitor.mixFormat->nSamplesPerSec;
+                const DWORD intervalMs = static_cast<DWORD>((std::max)(1.0, halfBufferMs));
+                pollIntervalMs = (std::min)(pollIntervalMs, intervalMs);
             }
             writeLevel(monitor.id, result);
             if (monitor.endpointId == defaultDeviceId) {
