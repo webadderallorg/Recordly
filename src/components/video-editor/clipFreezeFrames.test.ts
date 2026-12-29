@@ -321,3 +321,24 @@ it("ripples a packed sequence without changing source in-points", () => {
 	expect(plan.clipRegions[0].freezeFrames?.[0].offsetMs).toBe(1000);
 	expect(plan.clipRegions[1]).toMatchObject({ startMs: 2500, sourceStartMs: 2000 });
 });
+
+it.each([
+	[1001, 350],
+	[1003, 351],
+])("reuses the held frame at its rounded resume time for offset %i", (offsetMs, timelineMs) => {
+	const clip = {
+		...fullClip,
+		speed: 4,
+		endMs: 1100,
+		freezeFrames: [{ id: "held", offsetMs, durationMs: 100 }],
+	};
+	expect(
+		planAddClipFreezeFrame({
+			clipRegions: [clip],
+			zoomRegions: [],
+			timelineMs,
+			durationMs: 2000,
+			freezeFrameId: "new",
+		}),
+	).toMatchObject({ created: false, freezeFrameId: "held", clipRegions: [clip] });
+});

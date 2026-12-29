@@ -580,11 +580,16 @@ function mapNearestClipBoundary(timeMs: number, clips: ClipRegion[], from: "time
 
 export function projectClipTimelineTime(timeMs: number, clip: ClipRegion): number {
 	let heldBeforeMs = 0;
+	let resumedSourceMs: number | undefined;
 	for (const span of getClipFreezeTimelineSpans(clip)) {
 		if (timeMs < span.startMs) break;
 		if (timeMs < span.endMs) return span.sourceMs;
+		// Playback resumes at the held source even if the timeline boundary rounded.
+		// A second hold starting here takes precedence.
+		if (timeMs === span.endMs) resumedSourceMs = span.sourceMs;
 		heldBeforeMs += span.durationMs;
 	}
+	if (resumedSourceMs !== undefined) return resumedSourceMs;
 
 	return (
 		getClipSourceStartMs(clip) + (timeMs - clip.startMs - heldBeforeMs) * getSafeClipSpeed(clip)
