@@ -71,7 +71,10 @@ async function openShareLink(page: Page) {
 	return publish;
 }
 
-const pricing = (page: Page) => page.getByRole("dialog", { name: "Recordly Cloud", exact: true });
+const pricing = (page: Page) =>
+	page.getByRole("dialog", {
+		name: /^(Recordly Cloud|Share videos with a link)$/,
+	});
 
 test("Dev hides the Upgrade promotions in the editor and Home headers", async ({ page }) => {
 	await openEditor(page, "free", 0);
@@ -109,23 +112,27 @@ test("Free accounts can open the share form with a slot remaining", async ({ pag
 	await expect(pricing(page)).toHaveCount(0);
 });
 
-async function openShareUpgrade(page: Page) {
+async function openShareUpgrade(page: Page, heading = "Get Cloud to share") {
 	const publish = await openShareLink(page);
-	await expect(publish.getByText(/You have 5 cloud recordings/)).toBeVisible();
+	await expect(
+		publish.getByText(
+			/Delete recordings from Shared until you’re below your cloud recording limit/,
+		),
+	).toBeVisible();
 	await publish.getByRole("button", { name: "Upgrade", exact: true }).click();
 	const modal = pricing(page);
-	await expect(
-		modal.getByRole("heading", { name: "Get Cloud to share", exact: true }),
-	).toBeVisible();
+	await expect(modal.getByRole("heading", { name: heading, exact: true })).toBeVisible();
 	return modal;
 }
 
 test("Free accounts can choose to upgrade after using all five slots", async ({ page }) => {
 	await openEditor(page, "free", 5);
-	const modal = await openShareUpgrade(page);
-	await expect(modal.getByRole("listitem").first()).toHaveText(
-		"Unlimited links with 1080p playback",
-	);
+	const modal = await openShareUpgrade(page, "Share videos with a link");
+	await expect(
+		modal
+			.getByRole("region", { name: "Cloud", exact: true })
+			.getByText("Unlimited share links", { exact: true }),
+	).toBeVisible();
 	await expect(page.locator("html")).not.toHaveAttribute("data-checkout");
 });
 
@@ -140,7 +147,7 @@ productionTest("a general upgrade clears the previous share heading", async ({ p
 });
 
 test("the classic modal uses the share heading", async ({ page }) => {
-	await openEditor(page, "free", 5, { classic: true });
+	await openEditor(page, "free", 6, { classic: true });
 	await openShareUpgrade(page);
 });
 
