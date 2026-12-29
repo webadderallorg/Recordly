@@ -36,7 +36,12 @@ import {
 	windowsNativeCaptureActive,
 	windowsWindowCaptureSize,
 } from "../state";
-import type { CursorInteractionType, CursorTelemetryPoint, CursorVisualType } from "../types";
+import type {
+	CursorInteractionType,
+	CursorTelemetryPoint,
+	CursorVisualType,
+	TypingTelemetryPoint,
+} from "../types";
 import { getScreen, getTelemetryPathForVideo, getTypingTelemetryPathForVideo } from "../utils";
 import { activityBucket, MAX_TYPING_SECONDS } from "./typing";
 
@@ -166,6 +171,16 @@ export function pauseCursorCapture(pausedAtMs: number) {
 	setCursorCapturePauseStartedAtMs(pausedAtMs);
 }
 
+// Only the instant a burst reached the threshold matters for pause rollback.
+// Keep it off the sample object so snapshots and sidecars stay coarse.
+const burstTimes = new WeakMap<TypingTelemetryPoint, number>();
+
+export function captureTypingBurst(point: TypingTelemetryPoint) {
+	const bucket = activityBucket(point);
+	burstTimes.set(bucket, point.timeMs);
+	activeTypingSamples.push(bucket);
+}
+
 export function pauseCursorCaptureAtBoundary(pausedAtMs: number) {
 	if (cursorCapturePauseStartedAtMs !== null) {
 		return;
@@ -173,7 +188,9 @@ export function pauseCursorCaptureAtBoundary(pausedAtMs: number) {
 
 	const pausedElapsedMs = getCursorCaptureElapsedMs(pausedAtMs);
 	setActiveTypingSamples(
-		activeTypingSamples.filter((sample) => sample.timeMs <= pausedElapsedMs),
+		activeTypingSamples.filter(
+			(sample) => (burstTimes.get(sample) ?? sample.timeMs) <= pausedElapsedMs,
+		),
 	);
 	setActiveCursorSamples(
 		activeCursorSamples.filter((sample) => sample.timeMs <= pausedElapsedMs),
@@ -442,13 +459,33 @@ function snapshotTypingTelemetryForPersistence() {
 export async function persistTypingSnapshot(
 	videoPath: string,
 	activity: typeof activeTypingSamples,
+	sequenceEndMs?: number,
 ) {
 	// Imported sequences may shift activity off the one-second grid.
 	const samples: typeof activeTypingSamples = [];
 	for (const point of activity) {
 		if (samples.length >= MAX_TYPING_SECONDS) break;
 		const bucket = activityBucket(point);
-		if (bucket.timeMs > (samples[samples.length - 1]?.timeMs ?? -1)) samples.push(bucket);
+		const previous = samples[samples.length - 1];
+		if (!previous || bucket.timeMs > previous.timeMs) {
+			samples.push(bucket);
+			continue;
+		}
+		if (sequenceEndMs === undefined || bucket.timeMs !== previous.timeMs) continue;
+		// A fractional cut can put the next recording's first second on top of the
+		// last base bucket. Carry consecutive collisions to the next overlapping slot.
+		const nextMs = previous.timeMs + 1000;
+		if (nextMs < sequenceEndMs && nextMs < point.timeMs + 1000) {
+			samples.push({ ...bucket, timeMs: nextMs });
+		} else {
+			// A short tail shares the last slot. Keep both contributions without
+			// inventing activity beyond the end of the recording.
+			samples[samples.length - 1] = activityBucket({
+				timeMs: previous.timeMs,
+				cx: (previous.cx + bucket.cx) / 2,
+				cy: (previous.cy + bucket.cy) / 2,
+			});
+		}
 	}
 	if (samples.length > 0) {
 		await fs.writeFile(

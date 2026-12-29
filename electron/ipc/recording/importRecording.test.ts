@@ -9,6 +9,7 @@ import type { CursorTelemetryPoint } from "../types";
 
 const mocks = vi.hoisted(() => ({
 	directory: "",
+	addedDuration: 1,
 	baseDuration: 1,
 	current: "",
 	recording: "",
@@ -36,7 +37,7 @@ vi.mock("../ffmpeg/metadata", () => ({
 		width: 640,
 		height: 360,
 		frameRate: 30,
-		duration: file.endsWith("base.mkv") ? mocks.baseDuration : 1,
+		duration: file.endsWith("base.mkv") ? mocks.baseDuration : mocks.addedDuration,
 		hasAudio: true,
 	}),
 }));
@@ -71,6 +72,7 @@ beforeEach(async () => {
 	mocks.directory = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-import-companions-"));
 	mocks.current = path.join(mocks.directory, "recording-1.mp4");
 	mocks.recording = path.join(mocks.directory, "recording-2.mp4");
+	mocks.addedDuration = 1;
 	mocks.baseDuration = 1;
 	mocks.args.splice(0);
 	mocks.approve.mockClear();
@@ -245,5 +247,34 @@ it("keeps the import and removes incomplete optional activity after a failed wri
 	} finally {
 		write.mockRestore();
 		warn.mockRestore();
+	}
+});
+
+it.each([
+	0.6, 1, 2,
+])("preserves activity across a fractional cut and respects the %is appended duration", async (duration) => {
+	mocks.baseDuration = 10.4;
+	mocks.addedDuration = duration;
+	const base = { timeMs: 10000, cx: 0.2, cy: 0.4 };
+	const first = { timeMs: 0, cx: 0.8, cy: 0.6 };
+	const second = { timeMs: 1000, cx: 0.3, cy: 0.1 };
+	await fs.writeFile(
+		mocks.current + ".typing.json",
+		JSON.stringify({ version: 2, samples: [base] }),
+	);
+	await fs.writeFile(
+		mocks.recording + ".typing.json",
+		JSON.stringify({ version: 2, samples: [first, second] }),
+	);
+	const result = await importRecording(mocks.current, mocks.recording);
+	const samples = await typing.readTypingActivity(result.path + ".typing.json");
+	if (duration === 0.6) {
+		expect(samples).toEqual([{ timeMs: 10000, cx: 0.5, cy: 0.5 }]);
+	} else {
+		expect(samples).toEqual([
+			base,
+			{ ...first, timeMs: 11000 },
+			...(duration === 2 ? [{ ...second, timeMs: 12000 }] : []),
+		]);
 	}
 });

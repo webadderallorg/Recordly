@@ -231,7 +231,7 @@ export async function importRecording(
 		}
 		await writeCursorTelemetry(output, samples);
 		try {
-			await persistTypingSnapshot(output, typing);
+			await persistTypingSnapshot(output, typing, sourceStartMs + durationMs);
 		} catch {
 			// Activity is optional. Remove any partial write without rolling back usable media.
 			await fs
