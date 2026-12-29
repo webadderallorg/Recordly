@@ -1,5 +1,3 @@
-import { toast } from "@/components/ui/toast";
-import { translate } from "@/i18n/runtime";
 import type { ExportProgress } from "@/lib/exporter";
 import { toFileUrl } from "../projectPersistence";
 import type { useAppearanceState } from "../state/useAppearanceState";
@@ -57,9 +55,6 @@ export function buildExportRenderOptions({
 		padding: appearance.padding,
 		cropRegion: appearance.cropRegion,
 		webcam: appearance.webcam,
-		onWebcamBackgroundBlurWarning: () => {
-			toast.warning(translate("settings.effects.webcamBackgroundBlurExportFallback"));
-		},
 		webcamUrl:
 			appearance.resolvedWebcamVideoUrl ??
 			(appearance.webcam.sourcePath ? toFileUrl(appearance.webcam.sourcePath) : null),

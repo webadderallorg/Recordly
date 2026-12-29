@@ -4,7 +4,7 @@ import { buildExportRenderOptions } from "./buildExportRenderOptions";
 import type { ExportBranchContext, ExportBranchOutcome } from "./exportBranchContext";
 import { getExportFileName } from "./exportFileName";
 import { saveExportBlob, streamExportBlobToTempFile } from "./exportPersistence";
-import { trackOmittedExportLayers } from "./exportRunnerSupport";
+import { showWebcamBackgroundBlurWarning, trackOmittedExportLayers } from "./exportRunnerSupport";
 export async function runGifExport(context: ExportBranchContext): Promise<ExportBranchOutcome> {
 	const {
 		input,
@@ -57,6 +57,7 @@ export async function runGifExport(context: ExportBranchContext): Promise<Export
 		sizePreset: settings.gifConfig.sizePreset,
 		onStage: diagnostics.stage,
 		onDiagnostic: omittedLayers.onDiagnostic,
+		onWebcamBackgroundBlurWarning: showWebcamBackgroundBlurWarning,
 		...buildExportRenderOptions({
 			appearance,
 			timeline,

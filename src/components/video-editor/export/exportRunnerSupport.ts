@@ -108,6 +108,10 @@ export function trackOmittedExportLayers(
 	};
 }
 
+export function showWebcamBackgroundBlurWarning() {
+	toast.warning(translate("settings.effects.webcamBackgroundBlurExportFallback"));
+}
+
 export function showCaptionSidecarWarning(result: {
 	success: boolean;
 	captionSidecarFailed?: boolean;

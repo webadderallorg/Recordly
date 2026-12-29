@@ -21,6 +21,7 @@ import { prepareExportRouteMemory } from "./exportRouteMemory";
 import {
 	showCaptionSidecarWarning,
 	showExportErrorToast,
+	showWebcamBackgroundBlurWarning,
 	trackOmittedExportLayers,
 } from "./exportRunnerSupport";
 export async function runMp4Export(context: ExportBranchContext): Promise<ExportBranchOutcome> {
@@ -171,6 +172,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 		maxPendingFrames: smokeExportConfig.maxPendingFrames,
 		onStage: diagnostics.stage,
 		onDiagnostic: omittedLayers.onDiagnostic,
+		onWebcamBackgroundBlurWarning: showWebcamBackgroundBlurWarning,
 		onBackendAttempt: diagnostics.backend,
 		...buildExportRenderOptions({
 			appearance,

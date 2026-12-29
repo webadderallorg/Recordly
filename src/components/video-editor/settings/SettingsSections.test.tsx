@@ -30,6 +30,9 @@ import { CursorClickEffectCards } from "./CursorAppearancePreviews";
 import { WebcamSettings } from "./WebcamSettings";
 
 const language = vi.hoisted(() => ({ locale: "en" }));
+vi.mock("@/hooks/useWebcamBackgroundBlurStatus", () => ({
+	useWebcamBackgroundBlurStatus: () => ({ status: "idle", retry: vi.fn() }),
+}));
 vi.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ theme: "light" }) }));
 vi.mock("@/contexts/I18nContext", () => ({
 	useI18n: () => ({
@@ -101,6 +104,34 @@ beforeEach(() => {
 });
 
 describe("webcam settings controls", () => {
+	it("applies blur to the current webcam and saves the preference", () => {
+		const setRecordingPreferences = vi.fn();
+		const onWebcamChange = vi.fn();
+		vi.stubGlobal("window", { electronAPI: { setRecordingPreferences } });
+		try {
+			const tree = webcamView({ onWebcamChange });
+			const blur = control(
+				tree,
+				Switch,
+				(props) => props["aria-label"] === "effects.webcamBackgroundBlur",
+			);
+			expect(blur.checked).toBe(false);
+			blur.onCheckedChange?.(true);
+			const backgroundBlur = {
+				...DEFAULT_EDITOR_PREFERENCES.webcam.backgroundBlur,
+				enabled: true,
+			};
+			expect(onWebcamChange).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ backgroundBlur, sourcePath: "/recordings/camera.mp4" }),
+			);
+			expect(setRecordingPreferences).toHaveBeenCalledExactlyOnceWith({
+				webcamBackgroundBlur: backgroundBlur,
+			});
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("ends webcam visibility at the playhead independently of the preview source time", () => {
 		const onWebcamChange = vi.fn();
 		const tree = webcamView({
