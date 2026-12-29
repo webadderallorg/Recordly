@@ -150,6 +150,10 @@
 			"echo": {
 				"label": "Echo",
 				"description": "Twee zachte ringen verspreiden zich naar buiten met een duidelijkere puls."
+			},
+			"ink": {
+				"label": "Inkt",
+				"description": "Een inktvlek spat uiteen in druppeltjes."
 			}
 		},
 		"cursorMotionBlur": "Cursor-bewegingsonscherpte",
@@ -178,6 +182,8 @@
 		"webcamHeight": "Webcamhoogte",
 		"webcamCrop": "Webcam bijsnijden",
 		"webcamReactToZoom": "Webcam reageert op zoom",
+		"webcamEndHere": "Webcam hier beëindigen",
+		"webcamRestore": "Webcameinde herstellen",
 		"webcamMirror": "Webcam spiegelen",
 		"webcamRoundness": "Webcam-afronding",
 		"webcamShadow": "Webcamschaduw",
@@ -289,7 +295,9 @@
 			"end": "Einde",
 			"split": "Splitsen",
 			"merge": "Samenvoegen",
-			"delete": "Verwijderen"
+			"delete": "Verwijderen",
+			"splitNeedsWords": "Om te splitsen zijn per taal minstens twee woorden nodig.",
+			"mergeNeedsTracks": "Om samen te voegen moeten beide ondertitels dezelfde taalsporen en dezelfde actieve taal hebben."
 		},
 		"generation": "Genereren",
 		"useCustomModel": "Eigen model gebruiken",
@@ -419,7 +427,8 @@
 			"fast": "Snel",
 			"balanced": "Gebalanceerd",
 			"quality": "Kwaliteit"
-		}
+		},
+		"nativeMetal": "Native Metal-export gebruiken (bèta)"
 	},
 	"audio": {
 		"title": "Audio",
@@ -547,6 +556,7 @@
 		"launchDescription": "Open Recordly automatisch wanneer je je aanmeldt op je computer.",
 		"showDock": "Recordly in het Dock tonen",
 		"showTaskbar": "Recordly in de taakbalk tonen",
+		"dimOutsideRecording": "Scherm buiten het opnamegebied dimmen",
 		"hideDock": "Verbergen uit het Dock tijdens opname",
 		"hideTaskbar": "Verbergen uit de taakbalk tijdens opname",
 		"dockDescription": "Houd Recordly beschikbaar in het Dock zolang de app geopend is.",

@@ -31,6 +31,8 @@
 	"windowsUnavailable": "La capture native Windows est indisponible. La capture du navigateur sera utilisée.",
 	"windowsCheckFailed": "Impossible de vérifier la capture native Windows. La capture du navigateur sera utilisée.",
 	"windowsStartFailed": "La capture native Windows n’a pas démarré. La capture du navigateur sera utilisée.",
+	"microphoneUnavailable": "Enregistrement sans son du micro. Rebranchez le micro sélectionné ou choisissez-en un autre avant le prochain enregistrement.",
+	"microphoneBusy": "Enregistrement sans son du micro. Vérifiez si une autre application utilise le micro.",
 	"microphoneDenied": "Accès au microphone refusé. L’enregistrement continuera sans le son du microphone.",
 	"systemAudioUnavailable": "Le son système n’est pas disponible pour cette source. L’enregistrement continuera sans ce son.",
 	"timelineDuplicateNoRoom": "Il n’y a pas assez de place pour dupliquer cet élément.",
@@ -80,5 +82,6 @@
 	"recordingRelinkFailed": "Impossible de rétablir le lien avec l’enregistrement",
 	"pauseRecordingTrackFailed": "L’enregistrement de l’écran a été mis en pause, mais une piste de caméra ou audio n’a pas pu être mise en pause.",
 	"resumeRecordingTrackFailed": "L’enregistrement de l’écran a repris, mais une piste de caméra ou audio n’a pas pu reprendre.",
-	"captionFilesSaveFailed": "La vidéo a été enregistrée, mais certains fichiers de sous-titres n’ont pas pu être enregistrés."
+	"captionFilesSaveFailed": "La vidéo a été enregistrée, mais certains fichiers de sous-titres n’ont pas pu être enregistrés.",
+	"checkpointPending": "L’agent effectue une modification. Enregistrez à nouveau une fois l’opération terminée."
 }

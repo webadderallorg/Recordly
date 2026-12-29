@@ -168,6 +168,10 @@
 			"echo": {
 				"label": "Yankı",
 				"description": "Daha temiz bir darbeyle dışa doğru yayılan yumuşak halka çifti."
+			},
+			"ink": {
+				"label": "Mürekkep",
+				"description": "Mürekkep sıçrayıp damlacıklara ayrılır."
 			}
 		},
 		"cursorMotionBlur": "İmleç Hareket Bulanıklığı",
@@ -213,6 +217,8 @@
 		"webcamHeight": "Kamera Yüksekliği",
 		"webcamCrop": "Kamera Kırpma",
 		"webcamReactToZoom": "Kamera Yakınlaştırmaya Tepki Versin",
+		"webcamEndHere": "Web kamerasını burada bitir",
+		"webcamRestore": "Bitiş noktasını sıfırla",
 		"webcamMirror": "Kamerayı aynala",
 		"webcamRoundness": "Kamera Yuvarlaklığı",
 		"webcamShadow": "Kamera Gölgesi",
@@ -317,7 +323,9 @@
 			"end": "Bitiş",
 			"split": "Böl",
 			"merge": "Birleştir",
-			"delete": "Sil"
+			"delete": "Sil",
+			"splitNeedsWords": "Bölmek için her dilde en az iki kelime olmalı.",
+			"mergeNeedsTracks": "Birleştirmek için iki altyazının dil kanalları ve etkin dili aynı olmalı."
 		},
 		"generation": "Oluşturma",
 		"useCustomModel": "Özel kullan",
@@ -437,7 +445,8 @@
 			"fast": "Hızlı",
 			"balanced": "Dengeli",
 			"quality": "Kalite"
-		}
+		},
+		"nativeMetal": "Yerel Metal dışa aktarımını kullan (beta)"
 	},
 	"audio": {
 		"title": "Ses",
@@ -547,6 +556,7 @@
 		"launchDescription": "Bilgisayarınızda oturum açtığınızda Recordly'yi otomatik olarak açın.",
 		"showDock": "Recordly'yi Dock'ta göster",
 		"showTaskbar": "Recordly'yi görev çubuğunda göster",
+		"dimOutsideRecording": "Kayıt alanı dışındaki ekranı karart",
 		"hideDock": "Kayıt sırasında Dock'tan gizle",
 		"hideTaskbar": "Kayıt sırasında görev çubuğundan gizle",
 		"dockDescription": "Uygulama açıkken Recordly'yi Dock'ta tutun.",

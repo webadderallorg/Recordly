@@ -1,6 +1,7 @@
 {
 	"entireScreen": "Tam ekran",
 	"area": "Bölge",
+	"dragArea": "Alan seçmek için sürükleyin",
 	"selectArea": "Bölge seç",
 	"chooseAnotherSource": "Başka bir kaynak seç",
 	"microphoneLevel": "Mikrofon seviyesi",

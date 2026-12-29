@@ -1,6 +1,7 @@
 {
 	"entireScreen": "Весь экран",
 	"area": "Область",
+	"dragArea": "Перетащите указатель, чтобы выделить область",
 	"selectArea": "Выбрать область",
 	"chooseAnotherSource": "Выбрать другой источник",
 	"microphoneLevel": "Уровень микрофона",
