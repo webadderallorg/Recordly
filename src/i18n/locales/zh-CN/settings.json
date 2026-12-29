@@ -312,7 +312,14 @@
 			"parakeet-v3": "25 种欧洲语言",
 			"whisper-base": "多语言 · 99 种语言",
 			"whisper-small": "多语言 · 99 种语言"
-		}
+		},
+		"tidyAnalyzing": "正在分析音频…",
+		"removeDeadAir": "移除静音片段",
+		"removeFillers": "移除语气词",
+		"tidyPreviewDeadAir": "缩短较长的停顿，可节省 {{seconds}} 秒。",
+		"tidyPreviewFillers": "移除语气词，可节省 {{seconds}} 秒。",
+		"tidyApply": "应用",
+		"tidyCancel": "取消"
 	},
 	"crop": {
 		"title": "裁剪视频",

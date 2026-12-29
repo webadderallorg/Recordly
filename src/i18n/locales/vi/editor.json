@@ -315,5 +315,12 @@
 			"saveFailed": "Không lưu được mẫu. Hãy kiểm tra cài đặt lưu trữ của trình duyệt rồi thử lại.",
 			"deleteFailed": "Không xóa được mẫu. Hãy kiểm tra cài đặt lưu trữ của trình duyệt rồi thử lại."
 		}
+	},
+	"tidy": {
+		"noDeadAir": "Không tìm thấy khoảng ngừng dài.",
+		"noFiller": "Không tìm thấy từ đệm.",
+		"nothingToRemove": "Không có gì để xóa trên dòng thời gian.",
+		"noSource": "Chưa tải video nguồn",
+		"analyzeFailed": "Không thể phân tích âm thanh của bản ghi."
 	}
 }

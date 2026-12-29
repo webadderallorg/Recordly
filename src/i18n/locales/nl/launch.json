@@ -105,5 +105,24 @@
 		"updateAndRestart": "Bijwerken en herstarten",
 		"restartToUpdate": "Opnieuw starten om te updaten",
 		"tryAgain": "Opnieuw proberen"
+	},
+	"teleprompter": {
+		"disable": "Teleprompter verbergen",
+		"enable": "Teleprompter tonen",
+		"pause": "Pauzeren",
+		"play": "Afspelen",
+		"title": "Teleprompter",
+		"done": "Klaar",
+		"edit": "Bewerken",
+		"restart": "Terug naar het begin",
+		"close": "Teleprompter uitschakelen",
+		"placeholder": "Plak of typ hier je tekst. Alleen jij ziet de tekst. Deze verschijnt niet in de opname.",
+		"slow": "Langzaam",
+		"speed": "Scrolsnelheid",
+		"fast": "Snel",
+		"fontSize": "Tekstgrootte",
+		"mirror": "Spiegelen",
+		"voice": "Mijn stem volgen",
+		"voiceSensitivity": "Gevoeligheid"
 	}
 }

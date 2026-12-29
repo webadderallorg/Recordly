@@ -6,6 +6,7 @@ import {
 	MicrophoneSlashIcon,
 	MonitorIcon,
 	SpeakerHighIcon,
+	TextT,
 	VideoCameraIcon,
 	VideoCameraSlashIcon,
 	XIcon,
@@ -43,6 +44,7 @@ import { MicPopover } from "./popovers/MicPopover";
 import { WebcamPopover } from "./popovers/WebcamPopover";
 import { RecordButton } from "./RecordButton";
 import { RecordingControls } from "./RecordingControls";
+import { TeleprompterPanel, useTeleprompterSettings } from "./TeleprompterPanel";
 import { useSkydive } from "./skydive/useSkydive";
 
 function SelectedSourceIcon({ sourceId }: { sourceId?: string }) {
@@ -134,6 +136,22 @@ function LaunchWindowContent() {
 
 	const { hudOverlayMousePassthroughSupported, platform, dragX11Window } =
 		useLaunchWindowSystemState(preparePermissions);
+	const [teleprompter, updateTeleprompter] = useTeleprompterSettings();
+	// The script panel lives in the full-screen HUD, which only exists with mouse passthrough
+	// (macOS/Windows) — the same platforms where the HUD can be hidden from capture.
+	const canUseTeleprompter = hudOverlayMousePassthroughSupported === true;
+	const showTeleprompter = canUseTeleprompter && teleprompter.enabled && !finalizing;
+
+	useEffect(() => {
+		window.electronAPI?.hudOverlaySetTeleprompterActive?.(showTeleprompter);
+	}, [showTeleprompter]);
+
+	useEffect(() => {
+		return () => {
+			window.electronAPI?.hudOverlaySetTeleprompterActive?.(false);
+		};
+	}, []);
+
 	const webcamPopoverOpen = openId === "webcam";
 	const cameraPermission = useCameraPermission(platform, webcamPopoverOpen, webcamEnabled);
 	const cameraAllowed = cameraPermission === "granted";
@@ -575,6 +593,24 @@ function LaunchWindowContent() {
 				}
 			/>
 
+			{canUseTeleprompter && (
+				<Button
+					variant="ghost"
+					size="icon"
+					iconSize="lg"
+					aria-pressed={teleprompter.enabled}
+					title={
+						teleprompter.enabled
+							? t("teleprompter.disable", "Hide teleprompter")
+							: t("teleprompter.enable", "Show teleprompter")
+					}
+					className={teleprompter.enabled ? "text-accent" : ""}
+					onClick={() => updateTeleprompter({ enabled: !teleprompter.enabled })}
+				>
+					<TextT weight={teleprompter.enabled ? "fill" : "regular"} className="size-5" />
+				</Button>
+			)}
+
 			<CountdownPopover
 				countdownDelay={countdownDelay}
 				onSelectDelay={setCountdownDelay}
@@ -698,6 +734,16 @@ function LaunchWindowContent() {
 					</div>
 				</div>
 			</div>
+			{showTeleprompter && (
+				<TeleprompterPanel
+					settings={teleprompter}
+					onChange={updateTeleprompter}
+					recording={recording}
+					paused={paused}
+					microphoneEnabled={microphoneEnabled}
+					microphoneDeviceId={microphoneDeviceId}
+				/>
+			)}
 		</HudInteractionContext.Provider>
 	);
 }

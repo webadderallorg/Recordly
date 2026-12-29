@@ -105,5 +105,24 @@
 		"updateAndRestart": "Atualizar e reiniciar",
 		"restartToUpdate": "Reiniciar para atualizar",
 		"tryAgain": "Tentar novamente"
+	},
+	"teleprompter": {
+		"disable": "Ocultar teleprompter",
+		"enable": "Mostrar teleprompter",
+		"pause": "Pausar",
+		"play": "Reproduzir",
+		"title": "Teleprompter",
+		"done": "Concluído",
+		"edit": "Editar",
+		"restart": "Voltar ao início",
+		"close": "Desativar teleprompter",
+		"placeholder": "Cole ou digite o roteiro aqui. Só você pode vê-lo. Ele não aparecerá na gravação.",
+		"slow": "Lento",
+		"speed": "Velocidade de rolagem",
+		"fast": "Rápido",
+		"fontSize": "Tamanho do texto",
+		"mirror": "Espelhar",
+		"voice": "Seguir minha voz",
+		"voiceSensitivity": "Sensibilidade"
 	}
 }

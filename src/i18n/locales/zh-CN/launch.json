@@ -105,5 +105,24 @@
 		"updateAndRestart": "更新并重启",
 		"restartToUpdate": "重新启动以更新",
 		"tryAgain": "重试"
+	},
+	"teleprompter": {
+		"disable": "隐藏提词器",
+		"enable": "显示提词器",
+		"pause": "暂停",
+		"play": "播放",
+		"title": "提词器",
+		"done": "完成",
+		"edit": "编辑",
+		"restart": "回到开头",
+		"close": "关闭提词器",
+		"placeholder": "在此粘贴或输入讲稿。讲稿仅自己可见，不会出现在录制画面中。",
+		"slow": "慢",
+		"speed": "滚动速度",
+		"fast": "快",
+		"fontSize": "文字大小",
+		"mirror": "镜像",
+		"voice": "跟随我的语音",
+		"voiceSensitivity": "灵敏度"
 	}
 }

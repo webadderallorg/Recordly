@@ -315,5 +315,12 @@
 			"saveFailed": "Diese Vorlage konnte nicht gespeichert werden. Prüfe die Speichereinstellungen deines Browsers und versuche es erneut.",
 			"deleteFailed": "Diese Vorlage konnte nicht gelöscht werden. Prüfe die Speichereinstellungen deines Browsers und versuche es erneut."
 		}
+	},
+	"tidy": {
+		"noDeadAir": "Keine langen Pausen gefunden.",
+		"noFiller": "Keine Füllwörter gefunden.",
+		"nothingToRemove": "Auf der Zeitleiste gibt es nichts zu entfernen.",
+		"noSource": "Kein Quellvideo geladen",
+		"analyzeFailed": "Der Ton der Aufnahme konnte nicht analysiert werden."
 	}
 }

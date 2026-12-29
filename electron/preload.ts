@@ -264,6 +264,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	) => {
 		ipcRenderer.send("hud-overlay-set-interactive-bounds", bounds, recordingShape);
 	},
+	hudOverlaySetTeleprompterActive: (active: boolean) => {
+		ipcRenderer.send("hud-overlay-set-teleprompter-active", active);
+	},
+	hudOverlaySetKeyboardFocus: (focus: boolean) => {
+		ipcRenderer.send("hud-overlay-set-keyboard-focus", focus);
+	},
 	getHudOverlayCaptureProtection: () => {
 		return ipcRenderer.invoke("get-hud-overlay-capture-protection");
 	},
@@ -999,6 +1005,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		) => callback(payload);
 		ipcRenderer.on("parakeet-model-download-progress", listener);
 		return () => ipcRenderer.removeListener("parakeet-model-download-progress", listener);
+	},
+	detectRecordingSilence: (options: { videoPath: string }) => {
+		return ipcRenderer.invoke("detect-recording-silence", options);
 	},
 	generateAutoCaptions: (options: {
 		captionModelId?: CaptionModelId;

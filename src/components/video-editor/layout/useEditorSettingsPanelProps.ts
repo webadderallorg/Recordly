@@ -6,6 +6,7 @@ import type { useAnnotationRegionCommands } from "../hooks/useAnnotationRegionCo
 import type { useAudioRegionCommands } from "../hooks/useAudioRegionCommands";
 import type { useCaptionCommands } from "../hooks/useCaptionCommands";
 import type { useClipRegionCommands } from "../hooks/useClipRegionCommands";
+import type { useSpeechTidyCommands } from "../hooks/useSpeechTidyCommands";
 import type { useZoomRegionCommands } from "../hooks/useZoomRegionCommands";
 import { getDefaultBorderRadiusPercent } from "../projectPersistenceUtils";
 import { SettingsPanel } from "../SettingsPanel";
@@ -25,6 +26,7 @@ type Input = {
 	zoomCommands: ReturnType<typeof useZoomRegionCommands>;
 	clipCommands: ReturnType<typeof useClipRegionCommands>;
 	audioCommands: ReturnType<typeof useAudioRegionCommands>;
+	speechTidyCommands: ReturnType<typeof useSpeechTidyCommands>;
 	captionCommands: ReturnType<typeof useCaptionCommands>;
 	annotationCommands: ReturnType<typeof useAnnotationRegionCommands>;
 	autoCaptionController: ReturnType<typeof useAutoCaptionController>;
@@ -228,6 +230,7 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		onPickWhisperExecutable: autoCaptionController.handlePickWhisperExecutable,
 		onPickWhisperModel: autoCaptionController.handlePickWhisperModel,
 		onGenerateAutoCaptions: autoCaptionController.handleGenerateAutoCaptions,
+		speechTidyCommands: input.speechTidyCommands,
 		onClearAutoCaptions: captionCommands.handleClearAutoCaptions,
 		captionCurrentTimeMs: activeEffectSection === "caption" ? previewTimeMs : 0,
 		selectedCaptionId: timeline.selectedCaptionId,

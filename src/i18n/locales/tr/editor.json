@@ -315,5 +315,12 @@
 			"saveFailed": "Bu hazır ayar kaydedilemedi. Tarayıcı depolama ayarlarınızı kontrol edip tekrar deneyin.",
 			"deleteFailed": "Bu hazır ayar silinemedi. Tarayıcı depolama ayarlarınızı kontrol edip tekrar deneyin."
 		}
+	},
+	"tidy": {
+		"noDeadAir": "Uzun duraklama bulunamadı.",
+		"noFiller": "Dolgu sözcüğü bulunamadı.",
+		"nothingToRemove": "Zaman çizelgesinde kaldırılacak bir şey yok.",
+		"noSource": "Kaynak video yüklenmedi",
+		"analyzeFailed": "Kaydın sesi analiz edilemedi."
 	}
 }

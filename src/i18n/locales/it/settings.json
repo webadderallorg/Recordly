@@ -312,7 +312,14 @@
 			"parakeet-v3": "25 lingue europee",
 			"whisper-base": "Multilingue · 99 lingue",
 			"whisper-small": "Multilingue · 99 lingue"
-		}
+		},
+		"tidyAnalyzing": "Analisi dell’audio…",
+		"removeDeadAir": "Rimuovi silenzi",
+		"removeFillers": "Rimuovi intercalari",
+		"tidyPreviewDeadAir": "Accorcia le pause lunghe per risparmiare {{seconds}} s.",
+		"tidyPreviewFillers": "Rimuovi gli intercalari per risparmiare {{seconds}} s.",
+		"tidyApply": "Applica",
+		"tidyCancel": "Annulla"
 	},
 	"crop": {
 		"title": "Ritaglia video",

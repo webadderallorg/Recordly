@@ -105,5 +105,24 @@
 		"updateAndRestart": "Mettre à jour et redémarrer",
 		"restartToUpdate": "Redémarrer pour mettre à jour",
 		"tryAgain": "Réessayer"
+	},
+	"teleprompter": {
+		"disable": "Masquer le prompteur",
+		"enable": "Afficher le prompteur",
+		"pause": "Pause",
+		"play": "Lecture",
+		"title": "Prompteur",
+		"done": "Terminé",
+		"edit": "Modifier",
+		"restart": "Revenir au début",
+		"close": "Désactiver le prompteur",
+		"placeholder": "Collez ou saisissez votre texte ici. Vous seul le voyez. Il ne figurera pas dans l’enregistrement.",
+		"slow": "Lent",
+		"speed": "Vitesse de défilement",
+		"fast": "Rapide",
+		"fontSize": "Taille du texte",
+		"mirror": "Miroir",
+		"voice": "Suivre ma voix",
+		"voiceSensitivity": "Sensibilité"
 	}
 }

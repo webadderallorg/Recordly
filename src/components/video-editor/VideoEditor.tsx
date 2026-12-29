@@ -318,6 +318,7 @@ function VideoEditorContent({
 		captionCommands,
 		zoomCommands,
 		clipCommands,
+		speechTidyCommands,
 		audioCommands,
 		annotationCommands,
 	} = editing;
@@ -399,6 +400,7 @@ function VideoEditorContent({
 		clipCommands,
 		audioCommands,
 		captionCommands,
+		speechTidyCommands,
 		annotationCommands,
 		autoCaptionController,
 		effectiveShowCursor,

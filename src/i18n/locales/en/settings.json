@@ -330,7 +330,14 @@
 		"generation": "Generation",
 		"useCustomModel": "Use custom",
 		"generatingStatus": "Generating captions. This can take a moment.",
-		"editSaved": "Caption updated"
+		"editSaved": "Caption updated",
+		"tidyAnalyzing": "Analyzing audio...",
+		"removeDeadAir": "Remove Dead Air",
+		"removeFillers": "Remove Filler Words",
+		"tidyPreviewDeadAir": "Shorten long pauses. Saves {{seconds}} s.",
+		"tidyPreviewFillers": "Remove filler words. Saves {{seconds}} s.",
+		"tidyApply": "Apply",
+		"tidyCancel": "Cancel"
 	},
 	"crop": {
 		"title": "Crop Video",

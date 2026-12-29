@@ -78,6 +78,7 @@ let hudOverlaySourceSelectionActive = false;
 let hudOverlayMouseReassertTimer: NodeJS.Timeout | null = null;
 let hudOverlayRecordingActive = false;
 let hudCaptureStarting = false;
+let hudOverlayTeleprompterActive = false;
 let hudOverlayWebcamPreviewVisible = false;
 let hudOverlayInteractiveBounds: Array<{
 	left: number;
@@ -224,7 +225,7 @@ function loadHudOverlayCaptureProtectionSetting(): boolean {
 }
 
 export function getHudOverlayCaptureProtectionEnabled(): boolean {
-	return loadHudOverlayCaptureProtectionSetting();
+	return loadHudOverlayCaptureProtectionSetting() || hudOverlayTeleprompterActive;
 }
 
 function applyHudOverlayCaptureProtectionToWindow(hud: BrowserWindow, enabled: boolean): void {
@@ -257,7 +258,7 @@ ipcMain.handle("finish-recording-startup", () => {
 });
 
 export function reassertHudOverlayCaptureProtection(): boolean {
-	const enabled = loadHudOverlayCaptureProtectionSetting();
+	const enabled = getHudOverlayCaptureProtectionEnabled();
 	const hud = getHudOverlayWindow();
 	if (!hud) {
 		return enabled;
@@ -629,6 +630,37 @@ export function getHudOverlayInteractiveBounds() {
 	return hudOverlayInteractiveBounds;
 }
 
+ipcMain.on("hud-overlay-set-teleprompter-active", (event, active: boolean) => {
+	if (getHudOverlayWindow()?.webContents !== event.sender) return;
+	hudOverlayTeleprompterActive = Boolean(active);
+	reassertHudOverlayCaptureProtection();
+});
+
+// The macOS HUD is non-focusable so it never steals focus; the teleprompter
+// script editor borrows keyboard focus only while it is being edited.
+ipcMain.on("hud-overlay-set-keyboard-focus", (event, focus: boolean) => {
+	const hud = getHudOverlayWindow();
+	if (!hud || hud.webContents !== event.sender || process.platform !== "darwin") {
+		return;
+	}
+	hud.setFocusable(Boolean(focus));
+	// setFocusable on macOS can reset the window's collection behavior flags,
+	// clearing visibleOnFullScreen. Re-assert so the HUD stays visible above
+	// fullscreen apps (e.g. a browser presenting a Canva slideshow).
+	hud.setVisibleOnAllWorkspaces(true, {
+		visibleOnFullScreen: true,
+		skipTransformProcessType: true,
+	});
+	if (focus) {
+		// macOS 14+ ignores a plain focus() while another app is active, so keys never arrive.
+		app.focus({ steal: true });
+		hud.focus();
+		hud.webContents.focus();
+		// Reset focusability when the HUD loses native focus (e.g. app switch).
+		hud.once("blur", () => hud.setFocusable(false));
+	}
+});
+
 let hudCaptureProtectionUpdates = Promise.resolve();
 ipcMain.handle("set-hud-overlay-capture-protection", (_event, enabled: boolean) => {
 	// Settings can be open in more than one window. Match each helper acknowledgement
@@ -649,7 +681,7 @@ async function setHudCaptureProtection(enabled: boolean) {
 		try {
 			const excludedProcessIds = getHudCaptureExcludedProcessIds(
 				"darwin",
-				Boolean(enabled),
+				Boolean(enabled) || hudOverlayTeleprompterActive,
 				process.pid,
 			);
 			await sendNativeHudCaptureExclusions(nativeCaptureProcess, excludedProcessIds);
@@ -768,7 +800,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 		hasShownHudWindow = true;
 		// Showing or changing native window state can recreate platform window
 		// flags. Reassert capture protection on both sides of the transition.
-		applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
+		applyHudOverlayCaptureProtectionToWindow(win, getHudOverlayCaptureProtectionEnabled());
 		if (process.platform === "win32") {
 			// A focusable window is required for a Windows taskbar entry, but the
 			// always-on-top HUD must not steal focus when Recordly starts.
@@ -777,7 +809,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 			win.show();
 		}
 		win.moveTop();
-		applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
+		applyHudOverlayCaptureProtectionToWindow(win, getHudOverlayCaptureProtectionEnabled());
 		if (process.platform === "win32" && isHudOverlayMousePassthroughSupported()) {
 			win.setIgnoreMouseEvents(false);
 			setTimeout(() => {
@@ -788,10 +820,10 @@ export function createHudOverlayWindow(): BrowserWindow {
 		}
 	};
 
-	applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
+	applyHudOverlayCaptureProtectionToWindow(win, getHudOverlayCaptureProtectionEnabled());
 	win.on("show", () => {
 		if (!win.isDestroyed()) {
-			applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
+			applyHudOverlayCaptureProtectionToWindow(win, getHudOverlayCaptureProtectionEnabled());
 			if (hiddenHud?.window === win) hiddenHud = null;
 			if (readyRecordingHud === win) recordingHudHandoff.complete(win);
 			void announceShown();
@@ -938,6 +970,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 		screen.removeListener("display-metrics-changed", handleDisplayMetricsChanged);
 		if (hudOverlayWindow === win) {
 			hudOverlayWindow = null;
+			hudOverlayTeleprompterActive = false;
 			recordingHudHandoff.waitForHud(null);
 			x11HudRecordingShapeKey = "";
 			hiddenHud = null;

@@ -330,7 +330,14 @@
 		"generation": "Oluşturma",
 		"useCustomModel": "Özel kullan",
 		"generatingStatus": "Altyazılar oluşturuluyor. Bu biraz zaman alabilir.",
-		"editSaved": "Altyazı güncellendi"
+		"editSaved": "Altyazı güncellendi",
+		"tidyAnalyzing": "Ses analiz ediliyor…",
+		"removeDeadAir": "Sessizlikleri kaldır",
+		"removeFillers": "Dolgu sözcüklerini kaldır",
+		"tidyPreviewDeadAir": "Uzun duraklamaları kısaltarak {{seconds}} sn kazanın.",
+		"tidyPreviewFillers": "Dolgu sözcüklerini kaldırarak {{seconds}} sn kazanın.",
+		"tidyApply": "Uygula",
+		"tidyCancel": "İptal"
 	},
 	"crop": {
 		"title": "Videoyu Kırp",

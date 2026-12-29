@@ -19,6 +19,7 @@ import { useClipRegionCommands } from "./useClipRegionCommands";
 import { useCursorTelemetry } from "./useCursorTelemetry";
 import { useEditorGlobalInteractions } from "./useEditorGlobalInteractions";
 import { useEditorPlaybackControls } from "./useEditorPlaybackControls";
+import { useSpeechTidyCommands } from "./useSpeechTidyCommands";
 import { useTimelineProjection } from "./useTimelineProjection";
 import { useZoomRegionCommands } from "./useZoomRegionCommands";
 
@@ -185,6 +186,20 @@ export function useTimelineEditingController(input: Input) {
 		nextZoomIdRef: input.nextZoomIdRef,
 		t: input.t,
 	});
+	const speechTidyCommands = useSpeechTidyCommands({
+		t: input.t,
+		videoPath: input.videoPath,
+		videoSourcePath: input.videoSourcePath,
+		currentSourcePath: input.currentSourcePath,
+		clipRegions: timeline.clipRegions,
+		setClipRegions: timeline.setClipRegions,
+		setZoomRegions: timeline.setZoomRegions,
+		setAnnotationRegions: timeline.setAnnotationRegions,
+		setAudioRegions: timeline.setAudioRegions,
+		autoCaptions: timeline.autoCaptions,
+		setSelectedClipId: timeline.setSelectedClipId,
+		nextClipIdRef: input.nextClipIdRef,
+	});
 	const audioCommands = useAudioRegionCommands({
 		setSelectedClipId: timeline.setSelectedClipId,
 		setAudioRegions: timeline.setAudioRegions,
@@ -303,6 +318,7 @@ export function useTimelineEditingController(input: Input) {
 		playback,
 		captionCommands,
 		zoomCommands,
+		speechTidyCommands,
 		clipCommands,
 		audioCommands,
 		annotationCommands,

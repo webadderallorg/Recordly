@@ -315,5 +315,12 @@
 			"saveFailed": "Impossibile salvare questa preimpostazione. Controlla le impostazioni di archiviazione del browser e riprova.",
 			"deleteFailed": "Impossibile eliminare questa preimpostazione. Controlla le impostazioni di archiviazione del browser e riprova."
 		}
+	},
+	"tidy": {
+		"noDeadAir": "Nessuna pausa lunga trovata.",
+		"noFiller": "Nessun intercalare trovato.",
+		"nothingToRemove": "Non c’è nulla da rimuovere dalla timeline.",
+		"noSource": "Nessun video sorgente caricato",
+		"analyzeFailed": "Impossibile analizzare l’audio della registrazione."
 	}
 }

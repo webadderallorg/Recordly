@@ -257,6 +257,7 @@ export function SettingsPanel(input: SettingsPanelProps) {
 						onAutoCaptionSettingsChange={onAutoCaptionSettingsChange}
 						onPickWhisperModel={onPickWhisperModel}
 						onGenerateAutoCaptions={onGenerateAutoCaptions}
+						speechTidyCommands={props.speechTidyCommands}
 						onClearAutoCaptions={onClearAutoCaptions}
 						onDeleteWhisperSmallModel={onDeleteWhisperSmallModel}
 					/>

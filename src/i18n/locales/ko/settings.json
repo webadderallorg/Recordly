@@ -312,7 +312,14 @@
 			"parakeet-v3": "유럽 언어 25개",
 			"whisper-base": "다국어 · 99개 언어",
 			"whisper-small": "다국어 · 99개 언어"
-		}
+		},
+		"tidyAnalyzing": "오디오 분석 중…",
+		"removeDeadAir": "무음 구간 제거",
+		"removeFillers": "군더더기 말 제거",
+		"tidyPreviewDeadAir": "긴 무음 구간을 줄이면 {{seconds}}초가 단축됩니다.",
+		"tidyPreviewFillers": "군더더기 말을 제거하면 {{seconds}}초가 단축됩니다.",
+		"tidyApply": "적용",
+		"tidyCancel": "취소"
 	},
 	"crop": {
 		"title": "비디오 자르기",

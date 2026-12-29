@@ -312,7 +312,14 @@
 			"parakeet-v3": "25 europäische Sprachen",
 			"whisper-base": "Mehrsprachig · 99 Sprachen",
 			"whisper-small": "Mehrsprachig · 99 Sprachen"
-		}
+		},
+		"tidyAnalyzing": "Audio wird analysiert…",
+		"removeDeadAir": "Stille entfernen",
+		"removeFillers": "Füllwörter entfernen",
+		"tidyPreviewDeadAir": "Lange Pausen kürzen und {{seconds}} s sparen.",
+		"tidyPreviewFillers": "Füllwörter entfernen und {{seconds}} s sparen.",
+		"tidyApply": "Anwenden",
+		"tidyCancel": "Abbrechen"
 	},
 	"crop": {
 		"title": "Video zuschneiden",

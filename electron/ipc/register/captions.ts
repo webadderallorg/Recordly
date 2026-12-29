@@ -9,6 +9,7 @@ import {
 } from "../captions/captionModels";
 import {
 	type AutoCaptionGenerationOptions,
+	detectRecordingSilenceIntervals,
 	generateAutoCaptionsFromVideo,
 } from "../captions/generate";
 import {
@@ -26,6 +27,7 @@ import {
 import { LEGACY_PROJECT_FILE_EXTENSIONS, PROJECT_FILE_EXTENSION } from "../constants";
 import {
 	hasProjectFileExtension,
+	isAllowedLocalReadPath,
 	loadProjectFromPath,
 	rememberApprovedLocalReadPath,
 } from "../project/manager";
@@ -347,6 +349,22 @@ export function registerCaptionHandlers(onEditorOpen?: (sender: Electron.WebCont
 				path: null,
 				error: String(error),
 			});
+			return { success: false, error: String(error) };
+		}
+	});
+
+	ipcMain.handle("detect-recording-silence", async (_, options: { videoPath: string }) => {
+		if (!options || typeof options.videoPath !== "string") {
+			return { success: false, error: "videoPath is required" };
+		}
+		if (!isAllowedLocalReadPath(options.videoPath)) {
+			return { success: false, error: "Path not approved" };
+		}
+		try {
+			const intervals = await detectRecordingSilenceIntervals(options.videoPath);
+			return { success: true, intervals };
+		} catch (error) {
+			console.error("Failed to detect recording silence:", error);
 			return { success: false, error: String(error) };
 		}
 	});

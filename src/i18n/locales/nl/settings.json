@@ -312,7 +312,14 @@
 			"parakeet-v3": "25 Europese talen",
 			"whisper-base": "Meertalig · 99 talen",
 			"whisper-small": "Meertalig · 99 talen"
-		}
+		},
+		"tidyAnalyzing": "Audio analyseren…",
+		"removeDeadAir": "Stiltes verwijderen",
+		"removeFillers": "Stopwoorden verwijderen",
+		"tidyPreviewDeadAir": "Verkort lange pauzes en bespaar {{seconds}} s.",
+		"tidyPreviewFillers": "Verwijder stopwoorden en bespaar {{seconds}} s.",
+		"tidyApply": "Toepassen",
+		"tidyCancel": "Annuleren"
 	},
 	"crop": {
 		"title": "Video bijsnijden",

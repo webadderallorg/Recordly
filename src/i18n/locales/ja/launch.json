@@ -105,5 +105,24 @@
 		"updateAndRestart": "アップデートして再起動",
 		"restartToUpdate": "再起動してアップデート",
 		"tryAgain": "再試行"
+	},
+	"teleprompter": {
+		"disable": "プロンプターを隠す",
+		"enable": "プロンプターを表示",
+		"pause": "一時停止",
+		"play": "再生",
+		"title": "プロンプター",
+		"done": "完了",
+		"edit": "編集",
+		"restart": "先頭に戻る",
+		"close": "プロンプターをオフにする",
+		"placeholder": "ここに原稿を貼り付けるか入力してください。原稿は自分にだけ表示され、録画には映りません。",
+		"slow": "遅い",
+		"speed": "スクロール速度",
+		"fast": "速い",
+		"fontSize": "文字サイズ",
+		"mirror": "左右反転",
+		"voice": "声に合わせてスクロール",
+		"voiceSensitivity": "感度"
 	}
 }

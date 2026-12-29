@@ -315,5 +315,12 @@
 			"saveFailed": "Deze voorinstelling kon niet worden opgeslagen. Controleer de opslaginstellingen van je browser en probeer opnieuw.",
 			"deleteFailed": "Deze voorinstelling kon niet worden verwijderd. Controleer de opslaginstellingen van je browser en probeer opnieuw."
 		}
+	},
+	"tidy": {
+		"noDeadAir": "Geen lange pauzes gevonden.",
+		"noFiller": "Geen stopwoorden gevonden.",
+		"nothingToRemove": "Er valt niets te verwijderen op de tijdlijn.",
+		"noSource": "Geen bronvideo geladen",
+		"analyzeFailed": "De audio van de opname kon niet worden geanalyseerd."
 	}
 }

@@ -105,5 +105,24 @@
 		"updateAndRestart": "Actualizar y reiniciar",
 		"restartToUpdate": "Reiniciar para actualizar",
 		"tryAgain": "Intentar de nuevo"
+	},
+	"teleprompter": {
+		"disable": "Ocultar teleprónter",
+		"enable": "Mostrar teleprónter",
+		"pause": "Pausar",
+		"play": "Reproducir",
+		"title": "Teleprónter",
+		"done": "Listo",
+		"edit": "Editar",
+		"restart": "Volver al inicio",
+		"close": "Desactivar teleprónter",
+		"placeholder": "Pega o escribe aquí tu guion. Solo tú puedes verlo. No aparecerá en la grabación.",
+		"slow": "Lento",
+		"speed": "Velocidad de desplazamiento",
+		"fast": "Rápido",
+		"fontSize": "Tamaño del texto",
+		"mirror": "Reflejar",
+		"voice": "Seguir mi voz",
+		"voiceSensitivity": "Sensibilidad"
 	}
 }

@@ -315,5 +315,12 @@
 			"saveFailed": "No se pudo guardar el ajuste. Comprueba la configuración de almacenamiento del navegador e inténtalo de nuevo.",
 			"deleteFailed": "No se pudo eliminar el ajuste. Comprueba la configuración de almacenamiento del navegador e inténtalo de nuevo."
 		}
+	},
+	"tidy": {
+		"noDeadAir": "No se encontraron pausas largas.",
+		"noFiller": "No se encontraron muletillas.",
+		"nothingToRemove": "No hay nada que eliminar en la línea de tiempo.",
+		"noSource": "No hay ningún vídeo de origen cargado",
+		"analyzeFailed": "No se pudo analizar el audio de la grabación."
 	}
 }

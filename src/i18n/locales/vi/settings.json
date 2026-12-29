@@ -330,7 +330,14 @@
 		"generation": "Tạo phụ đề",
 		"useCustomModel": "Dùng mô hình tùy chỉnh",
 		"generatingStatus": "Đang tạo phụ đề. Có thể mất một lúc.",
-		"editSaved": "Đã cập nhật phụ đề"
+		"editSaved": "Đã cập nhật phụ đề",
+		"tidyAnalyzing": "Đang phân tích âm thanh…",
+		"removeDeadAir": "Xóa khoảng lặng",
+		"removeFillers": "Xóa từ đệm",
+		"tidyPreviewDeadAir": "Rút ngắn các khoảng ngừng dài để tiết kiệm {{seconds}} giây.",
+		"tidyPreviewFillers": "Xóa từ đệm để tiết kiệm {{seconds}} giây.",
+		"tidyApply": "Áp dụng",
+		"tidyCancel": "Hủy"
 	},
 	"crop": {
 		"title": "Cắt video",

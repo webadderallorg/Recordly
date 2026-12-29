@@ -20,6 +20,7 @@ import type {
 } from "@/components/video-editor/types";
 import type { CaptionModelId } from "@/shared/captionModels";
 import { type AspectRatio } from "@/utils/aspectRatioUtils";
+import type { useSpeechTidyCommands } from "../hooks/useSpeechTidyCommands";
 import type { CursorIdleHideSettings } from "../videoPlayback/cursorIdleVisibility";
 
 export interface SettingsPanelProps {
@@ -170,6 +171,7 @@ export interface SettingsPanelProps {
 	onPickWhisperExecutable?: () => void;
 	onPickWhisperModel?: () => void;
 	onGenerateAutoCaptions?: () => void;
+	speechTidyCommands?: ReturnType<typeof useSpeechTidyCommands>;
 	onClearAutoCaptions?: () => void;
 	onDeleteWhisperSmallModel?: () => void;
 	captionCurrentTimeMs?: number;

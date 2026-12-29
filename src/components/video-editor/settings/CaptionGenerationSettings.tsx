@@ -20,6 +20,7 @@ import {
 import { applyCaptionPreset } from "../captionPresets";
 import { SliderControl } from "../SliderControl";
 import { type AutoCaptionAnimation, type AutoCaptionSettings } from "../types";
+import type { SettingsPanelProps } from "./settingsPanelProps";
 import { CaptionStylePicker } from "./CaptionStylePicker";
 
 interface CaptionGenerationSettingsProps {
@@ -36,6 +37,7 @@ interface CaptionGenerationSettingsProps {
 	onAutoCaptionSettingsChange?: (settings: AutoCaptionSettings) => void;
 	onPickWhisperModel?: () => void;
 	onGenerateAutoCaptions?: () => void;
+	speechTidyCommands?: SettingsPanelProps["speechTidyCommands"];
 	onClearAutoCaptions?: () => void;
 	onDeleteWhisperSmallModel?: () => void;
 }
@@ -60,6 +62,7 @@ export function CaptionGenerationSettings({
 	isGeneratingCaptions,
 	onAutoCaptionSettingsChange,
 	onGenerateAutoCaptions,
+	speechTidyCommands,
 	onClearAutoCaptions,
 	onDeleteWhisperSmallModel,
 }: CaptionGenerationSettingsProps) {
@@ -79,6 +82,7 @@ export function CaptionGenerationSettings({
 		});
 	};
 
+	const tidyPreview = speechTidyCommands?.tidyPreview;
 	const isDownloading = whisperModelDownloadStatus === "downloading";
 	const modelReady = Boolean(whisperModelPath) && whisperModelDownloadStatus === "downloaded";
 	const isBusy = isGeneratingCaptions || isDownloading || captionModelLoading;
@@ -198,6 +202,72 @@ export function CaptionGenerationSettings({
 					>
 						{tSettings("captions.deleteModel", "Delete Model")}
 					</Button>
+				)}
+				{speechTidyCommands && (
+					<div className="flex flex-col gap-2">
+						<Button
+							type="button"
+							variant="outline"
+							onClick={speechTidyCommands.handleRemoveDeadAir}
+							disabled={speechTidyCommands.isDetectingDeadAir}
+							className="h-9 w-full px-4 text-sm"
+						>
+							{speechTidyCommands.isDetectingDeadAir
+								? tSettings("captions.tidyAnalyzing", "Analyzing audio...")
+								: tSettings("captions.removeDeadAir", "Remove Dead Air")}
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={speechTidyCommands.handleRemoveFillerWords}
+							disabled={captionCueCount === 0}
+							className="h-9 w-full px-4 text-sm"
+						>
+							{tSettings("captions.removeFillers", "Remove Filler Words")}
+						</Button>
+						{tidyPreview ? (
+							<div className="space-y-2 rounded-md border border-border p-3 text-sm">
+								<div className="text-muted-foreground">
+									{tidyPreview.kind === "dead-air"
+										? tSettings(
+												"captions.tidyPreviewDeadAir",
+												"Shorten long pauses. Saves {{seconds}} s.",
+												{
+													seconds: (tidyPreview.removedMs / 1000).toFixed(
+														1,
+													),
+												},
+											)
+										: tSettings(
+												"captions.tidyPreviewFillers",
+												"Remove filler words. Saves {{seconds}} s.",
+												{
+													seconds: (tidyPreview.removedMs / 1000).toFixed(
+														1,
+													),
+												},
+											)}
+								</div>
+								<div className="flex gap-2">
+									<Button
+										type="button"
+										onClick={speechTidyCommands.handleApplyTidyPreview}
+										className="h-9 flex-1 px-4 text-sm"
+									>
+										{tSettings("captions.tidyApply", "Apply")}
+									</Button>
+									<Button
+										type="button"
+										variant="outline"
+										onClick={speechTidyCommands.handleCancelTidyPreview}
+										className="h-9 flex-1 px-4 text-sm"
+									>
+										{tSettings("captions.tidyCancel", "Cancel")}
+									</Button>
+								</div>
+							</div>
+						) : null}
+					</div>
 				)}
 				{(isDownloading || isGeneratingCaptions) && (
 					<ProgressBar
