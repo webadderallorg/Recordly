@@ -40,15 +40,15 @@ export async function renameLibraryProject(
 	// contents and removal in the same queue as those replacements.
 	await queueProjectWrite(source, () =>
 		withProjectAccess("rename", target, async () => {
-			// Recovery files and thumbnails belong to the storage key. When a rename
-			// only changes capitalization the key can stay the same, so moving or
-			// cleaning up the old name's files would delete the project's own.
-			const sharesFiles =
-				(await getProjectStorageKey(source)) === (await getProjectStorageKey(target));
-			if (sharesFiles && (await isSameFile(source, target))) await fs.rename(source, target);
-			else await moveProject(source, target, sharesFiles ? () => [] : sidecars);
+			// When only the capitalization of one file changes, both names already
+			// open the same recovery files and thumbnails.
+			const sameFile =
+				(await getProjectStorageKey(source)) === (await getProjectStorageKey(target)) &&
+				(await isSameFile(source, target));
+			if (sameFile) await fs.rename(source, target);
+			else await moveProject(source, target, sidecars);
 			publishProjectCopy(target, source);
-			if (sharesFiles) return;
+			if (sameFile) return;
 			// Keep the destination reserved until disposable PNG transfer finishes.
 			// WebP cleanup remains independent and checks ownership under its cache lock.
 			if (previewPaths)
@@ -68,6 +68,18 @@ async function isSameFile(source: string, target: string) {
 	const [from, to] = await Promise.all([stat(source), stat(target)]);
 	if (!from || !to || from.dev !== to.dev || from.ino !== to.ino) return false;
 	return (await fs.realpath(source)) === (await fs.realpath(target));
+}
+
+/** The old name's files that the new name does not also open. Files that cannot be checked are kept. */
+export async function filesOnlyUnder(previous: string[], next: string[]) {
+	const only: string[] = [];
+	for (const file of previous) {
+		const shared = await Promise.all(
+			next.map((kept) => kept === file || isSameFile(file, kept).catch(() => true)),
+		);
+		if (!shared.includes(true)) only.push(file);
+	}
+	return only;
 }
 
 async function moveProject(
@@ -111,6 +123,8 @@ async function moveProject(
 					if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 				}
 			}
+			// Names that differ only in capitalization can share managed files.
+			if (existing && next[i].paths.includes(existing.path)) continue;
 			if (next[i].kind === "checkpoint") {
 				// Exclusive creation proved the destination had no live project.
 				// Detach any orphan identity without deleting its checkpoint data.
@@ -147,10 +161,12 @@ async function moveProject(
 		throw error;
 	}
 	// Auxiliary files can be cleaned up independently once the project has moved.
+	const files = async (project: string) =>
+		(await sidecars(project)).flatMap((value) => sidecarGroup(value).paths);
 	await Promise.all(
-		(await sidecars(source))
-			.flatMap((value) => sidecarGroup(value).paths)
-			.map((file) => fs.rm(file, { force: true }).catch(() => undefined)),
+		(await filesOnlyUnder(await files(source), await files(target))).map((file) =>
+			fs.rm(file, { force: true }).catch(() => undefined),
+		),
 	);
 	return target;
 }
@@ -160,7 +176,9 @@ async function movePreviews(
 	target: string,
 	previewPaths: (path: string) => string[] | Promise<string[]>,
 ) {
-	const previous = await previewPaths(source);
+	const sourcePaths = await previewPaths(source);
+	const targetPaths = await previewPaths(target);
+	const previous = await filesOnlyUnder(sourcePaths, targetPaths);
 	// A managed WebP is tied to a path and a project revision. Never publish it at
 	// the new key here; Home can regenerate it through the owner-first writer.
 	for (const file of previous.filter((file) => file.endsWith(".webp"))) {
@@ -170,7 +188,9 @@ async function movePreviews(
 	}
 
 	const oldPngs = previous.filter((file) => file.endsWith(".png"));
-	const newPngs = (await previewPaths(target)).filter((file) => file.endsWith(".png"));
+	const newPngs = (await filesOnlyUnder(targetPaths, sourcePaths)).filter((file) =>
+		file.endsWith(".png"),
+	);
 	let newest: { path: string; modifiedAt: number } | undefined;
 	for (const file of oldPngs) {
 		const stat = await fs.lstat(file).catch(() => null);
