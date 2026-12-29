@@ -1,4 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+	createPendingSignupConsentStore,
+	createSignupConsentRetryStore,
+} from "./pendingSignupConsent";
+import { signupConsentMetadata } from "./signupConsent";
 
 type AuthStorage = {
 	getItem: (key: string) => Promise<string | null>;
@@ -113,6 +118,29 @@ it("retains browser sign-in and PKCE when switching production hostnames", async
 	expect(await auth.getItem(captured.storageKey)).toBe("legacy");
 	expect(await auth.getItem(captured.storageKey + "-code-verifier")).toBe("pending");
 	expect(values.has(alias)).toBe(false);
+});
+
+it("keeps the matching notice, account receipt and callback marker across a browser alias migration", async () => {
+	vi.stubEnv("VITE_SUPABASE_URL", "https://recordly.supabase.co");
+	const alias = "sb-recordly-auth-token";
+	const challenge = "a".repeat(43);
+	const pending = `-signup-consent-${challenge}`;
+	const retry = "-signup-consent-retry:account-a";
+	const accepted = signupConsentMetadata({ legalAccepted: true });
+	values.set(alias + "-code-verifier", "pending");
+	values.set(alias + pending, JSON.stringify(accepted));
+	values.set(alias + retry, JSON.stringify({ userId: "account-a", metadata: accepted }));
+	values.set(alias + "-completed-callback", "1".repeat(64));
+	values.set(alias + "-signup-consent-choice", "untouched");
+	const auth = await storage();
+	const key = captured.storageKey;
+	expect(await auth.getItem(key + "-code-verifier")).toBe("pending");
+	expect(await createPendingSignupConsentStore(auth, key).get(challenge)).toEqual(accepted);
+	expect(await createSignupConsentRetryStore(auth, key).get("account-a")).toEqual(accepted);
+	expect(await auth.getItem(key + "-completed-callback")).toBe("1".repeat(64));
+	expect([...values.keys()].filter((k) => k.startsWith(alias))).toEqual([
+		alias + "-signup-consent-choice",
+	]);
 });
 
 it.each([

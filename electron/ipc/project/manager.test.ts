@@ -206,20 +206,70 @@ describe("local media path policy", () => {
 			const older = manager.listProjectLibraryEntries();
 			await paused.promise;
 			const copy = await duplicateLibraryProject(source);
-			const registration = manager.rememberProjectCopy(copy);
-			const newer = manager.listProjectLibraryEntries();
-			const order: string[] = [];
-			void older.then(() => order.push("older"));
-			void registration.then(() => order.push("registration"));
-			void newer.then(() => order.push("newer"));
+			// The external stat is still paused. Registration and another scan must finish first.
+			expect(await manager.rememberProjectCopy(copy)).toBeUndefined();
+			const newer = await manager.listProjectLibraryEntries();
+			expect(newer.entries.map((entry) => entry.path)).toContain(copy);
 			resume.resolve();
-			await Promise.all([older, registration, newer]);
-			expect(order).toEqual(["older", "registration", "newer"]);
+			expect((await older).warning).toBeUndefined();
 			expect(JSON.parse(await fs.readFile(RECENT_PROJECTS_FILE, "utf8")).paths).toContain(
 				copy,
 			);
 		} finally {
 			resume.resolve();
+			stat.mockRestore();
+		}
+	});
+
+	it("returns healthy projects without pruning history when a remembered volume stops responding", async () => {
+		const manager = await import("./manager");
+		const projects = await manager.getProjectsDir();
+		const local = path.join(projects, "Local.recordly");
+		const external = path.join(tempRoot, "External.recordly");
+		await fs.writeFile(local, "{}");
+		await manager.saveRecentProjectPaths([external]);
+		const paused = Promise.withResolvers<void>();
+		const resume = Promise.withResolvers<void>();
+		const realStat = fs.stat;
+		const stat = vi.spyOn(fs, "stat").mockImplementation(async (file, options) => {
+			if (file === external) {
+				paused.resolve();
+				await resume.promise;
+			}
+			return realStat(file, options);
+		});
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			const scan = manager.listProjectLibraryEntries();
+			await paused.promise;
+			// Give local thumbnail I/O time to complete before expiring only the stalled read.
+			await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1), { interval: 5 });
+			await vi.advanceTimersByTimeAsync(5000);
+			const { entries, warning } = await scan;
+			expect(warning).toContain("timed out");
+			expect(entries.map((entry) => entry.path)).toEqual([local]);
+			expect(await manager.loadRecentProjectPaths()).toEqual([external]);
+		} finally {
+			resume.resolve();
+			stat.mockRestore();
+			vi.useRealTimers();
+		}
+	});
+
+	it("preserves remembered projects when the filesystem itself reports a timeout", async () => {
+		const manager = await import("./manager");
+		await manager.getProjectsDir();
+		const external = path.join(tempRoot, "Network.recordly");
+		await manager.saveRecentProjectPaths([external]);
+		const stat = vi
+			.spyOn(fs, "stat")
+			.mockRejectedValueOnce(
+				Object.assign(new Error("volume timeout"), { code: "ETIMEDOUT" }),
+			);
+		try {
+			expect((await manager.listProjectLibraryEntries()).warning).toContain("volume timeout");
+			expect(await manager.loadRecentProjectPaths()).toEqual([external]);
+		} finally {
 			stat.mockRestore();
 		}
 	});

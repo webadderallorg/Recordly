@@ -68,7 +68,7 @@ test("Hide HUD retries a failed startup discard before leaving the launcher", as
 			return { success: true };
 		};
 		api.releaseRecordingStartup = () => {
-			data().released = "true";
+			data().releases = String(Number(data().releases ?? 0) + 1);
 		};
 		api.hudOverlayHide = () => {
 			data().hiddenAfterDelete = data().deleted ?? "too soon";
@@ -77,10 +77,11 @@ test("Hide HUD retries a failed startup discard before leaving the launcher", as
 	await openHud(page);
 	const html = page.locator("html");
 	const hide = page.getByRole("button", { name: "Hide HUD" });
-	await page.getByRole("button", { name: "Record", exact: true }).click();
+	const record = page.getByRole("button", { name: "Record", exact: true });
+	await record.click();
 	await expect(html).toHaveAttribute("data-warming-up", "true");
 	await hide.click();
-	await expect(html).toHaveAttribute("data-released", "true");
+	await expect(html).toHaveAttribute("data-releases", "1");
 	await expect(html).not.toHaveAttribute("data-hidden-after-delete");
 	await page.keyboard.press("Escape");
 	await html.evaluate((el) => {
@@ -89,6 +90,14 @@ test("Hide HUD retries a failed startup discard before leaving the launcher", as
 	await hide.click();
 	await expect(html).toHaveAttribute("data-stopped", "true");
 	await expect(html).not.toHaveAttribute("data-hidden-after-delete");
+	// A failed new start advances the generation while the same file remains locked.
+	const failedStart = page.waitForEvent("dialog").then(async (dialog) => {
+		await dialog.dismiss();
+		return dialog.message();
+	});
+	await record.click();
+	expect(await failedStart).toContain("File is locked");
+	await expect(html).toHaveAttribute("data-releases", "2");
 	await html.evaluate((el) => {
 		el.dataset.allowDelete = "true";
 	});

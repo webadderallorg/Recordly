@@ -6,6 +6,7 @@ import { oauthFlowIdRedirectsEnabled } from "./oauthFlowRedirects";
 import {
 	createPendingSignupConsentStore,
 	createSignupConsentRetryStore,
+	isSignupConsentStorageSuffix,
 } from "./pendingSignupConsent";
 import {
 	aliasStorageKey,
@@ -56,12 +57,11 @@ function checkRefreshClock(value: string | null) {
 	return value;
 }
 
-function createAuthStorage(storageKey: string) {
+function createAuthStorage(storageKey: string, legacyKey?: string) {
 	// Packaged renderer ports change between launches. Keep desktop credentials
 	// in the main process's encrypted store rather than an origin-bound session.
 	const memory = new Map<string, string>();
-	const production = usesProductionAuthStore();
-	const prefixes = production ? [storageKey, aliasStorageKey] : [storageKey];
+	const prefixes = legacyKey ? [storageKey, legacyKey] : [storageKey];
 	// false means the OS reported an unavailable keyring. Keep this distinct
 	// from missing IPC or migration failures, which must still surface on reads.
 	let nativeReady: Promise<Window["electronAPI"] | false | null> | undefined;
@@ -73,15 +73,20 @@ function createAuthStorage(storageKey: string) {
 			return undefined;
 		}
 	};
-	const legacyKeys = (local: Storage | undefined) => {
+	const legacyKeys = (local: Storage | undefined, browserOnly: boolean) => {
 		const owned = new Set(
 			prefixes.flatMap((prefix) => [prefix, `${prefix}-code-verifier`, `${prefix}-user`]),
 		);
 		try {
-			// Include only this project's recognized session and pending PKCE keys.
-			// Consent choices and other projects' sessions are not credentials to migrate.
+			// Browser-only builds also need to rename receipts and callback markers.
+			// Keep optional browser metadata out of the encrypted credential snapshot.
 			for (let index = 0; local && index < local.length; index++) {
 				const key = local.key(index);
+				if (browserOnly && legacyKey && key?.startsWith(legacyKey)) {
+					const suffix = key.slice(legacyKey.length);
+					if (suffix === "-completed-callback" || isSignupConsentStorageSuffix(suffix))
+						owned.add(key);
+				}
 				if (
 					key &&
 					prefixes.some(
@@ -115,16 +120,17 @@ function createAuthStorage(storageKey: string) {
 			// its OS-encrypted store is unavailable, incomplete or fails to unlock.
 			memoryOnly = Boolean(bridge);
 			const local = browserStorage();
-			const owned = legacyKeys(local);
-			if (!bridge && production && local && !oauthFlowIdRedirectsEnabled) {
+			const browserOnly = !bridge && !oauthFlowIdRedirectsEnabled;
+			const owned = legacyKeys(local, browserOnly);
+			if (browserOnly && legacyKey && local) {
 				// Browser previews have no encrypted store. Copy before removing legacy
 				// values so a storage quota failure leaves the original session intact.
 				const hasSession = local.getItem(storageKey) !== null;
 				for (const key of owned) {
-					if (!key.startsWith(aliasStorageKey)) continue;
+					if (!key.startsWith(legacyKey)) continue;
 					const value = local.getItem(key);
 					if (value === null) continue;
-					const suffix = key.slice(aliasStorageKey.length);
+					const suffix = key.slice(legacyKey.length);
 					const target = storageKey + suffix;
 					if ((!hasSession || suffix !== "-user") && local.getItem(target) === null)
 						local.setItem(target, value);
@@ -160,7 +166,7 @@ function createAuthStorage(storageKey: string) {
 					// A blocked browser store must not prevent native session recovery.
 				}
 			}
-			if (production) migrateProductionAuthKeys(snapshot);
+			if (legacyKey) migrateProductionAuthKeys(snapshot);
 			try {
 				await bridge.authStorageMigrate(snapshot);
 			} catch (error) {
@@ -269,8 +275,13 @@ export async function getEnabledSignInProviders(
 }
 
 const authStorageKey = supabaseUrl ? getRecordlyAuthStorageKey(supabaseUrl) : "";
-const authStorage = createAuthStorage(authStorageKey);
-const pendingSignupConsent = createPendingSignupConsentStore(authStorage, authStorageKey);
+const legacyAuthKey = usesProductionAuthStore() ? aliasStorageKey : undefined;
+const authStorage = createAuthStorage(authStorageKey, legacyAuthKey);
+const pendingSignupConsent = createPendingSignupConsentStore(
+	authStorage,
+	authStorageKey,
+	legacyAuthKey,
+);
 const signupConsentRetries = createSignupConsentRetryStore(authStorage, authStorageKey);
 const consentRetryInFlight = new Map<string, Promise<void>>();
 

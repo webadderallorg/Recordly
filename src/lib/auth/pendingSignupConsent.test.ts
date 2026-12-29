@@ -41,6 +41,26 @@ it("shares a pending legal acknowledgement through durable storage when browser 
 	expect(await second.get("b".repeat(43))).toBeNull();
 });
 
+it("reads and clears only the matching alias notice when desktop persistence fell back to the browser", async () => {
+	const alias = "sb-legacy-auth-token";
+	const accepted = metadata();
+	const legacyKey = `${alias}-signup-consent-${challenge}`;
+	const local = storage();
+	vi.stubGlobal("localStorage", {
+		getItem: (k: string) => local.values.get(k) ?? null,
+		removeItem: (k: string) => local.values.delete(k),
+	});
+	local.values.set(legacyKey, JSON.stringify(accepted));
+	const durable = storage();
+	const records = createPendingSignupConsentStore(durable, prefix, alias);
+	expect(await createPendingSignupConsentStore(durable, prefix).get(challenge)).toBeNull();
+	expect(await records.get("b".repeat(43))).toBeNull();
+	expect(await records.get(challenge)).toEqual(accepted);
+	await records.remove(challenge);
+	expect(local.values.has(legacyKey)).toBe(false);
+	expect(await records.get(challenge)).toBeNull();
+});
+
 it("keeps an actual acknowledgement in bounded memory when persistence fails", async () => {
 	const fail = async () => {
 		throw new Error("unavailable");

@@ -184,10 +184,11 @@ export function useRecorderControls(
 			// Wait for native warm-up, webcam and microphone cleanup before picking again.
 			await pending;
 		} else if (
-			cancelledStartGeneration.current === recordingStartGeneration.current &&
-			(nativeScreenRecording.current || pendingNativeCleanupPath.current)
+			nativeScreenRecording.current
+				? cancelledStartGeneration.current === recordingStartGeneration.current
+				: pendingNativeCleanupPath.current
 		) {
-			// Retry only this cancelled startup, never a later take that failed to finalize.
+			// A retained file can outlive a failed start. Only stop the cancelled take itself.
 			if (startInFlight.current) return false;
 			startInFlight.current = true;
 			try {
