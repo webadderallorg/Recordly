@@ -77,6 +77,7 @@ function webcamView(overrides: Partial<ComponentProps<typeof WebcamSettings>> = 
 		webcam,
 		webcamPreviewSrc: "preview.mp4",
 		webcamPreviewCurrentTime: 2,
+		webcamPlayheadMs: 2000,
 		webcamPreviewPlaying: true,
 		...overrides,
 	});
@@ -100,6 +101,23 @@ beforeEach(() => {
 });
 
 describe("webcam settings controls", () => {
+	it("ends webcam visibility at the playhead independently of the preview source time", () => {
+		const onWebcamChange = vi.fn();
+		const tree = webcamView({
+			onWebcamChange,
+			webcamPreviewCurrentTime: 0,
+			webcamPlayheadMs: 1875,
+		});
+		control(tree, Button, (p) => p.children === "End webcam at playhead").onPress?.(
+			{} as never,
+		);
+		const webcam = onWebcamChange.mock.calls[0][0];
+		expect(webcam.hideAfterMs).toBe(1875);
+		expect(webcam.visibleRanges).toEqual([{ startMs: 100, endMs: 2500 }]);
+		const limited = webcamView({ webcam, onWebcamChange });
+		control(limited, Button, (p) => p.children === "Reset webcam end").onPress?.({} as never);
+		expect(onWebcamChange.mock.calls[1][0]).toEqual({ ...webcam, hideAfterMs: undefined });
+	});
 	it("keeps geometry sliders in Advanced without changing the selected shape", () => {
 		for (const shape of ["circle", "squircle", "rectangle"] as const) {
 			const webcam = {

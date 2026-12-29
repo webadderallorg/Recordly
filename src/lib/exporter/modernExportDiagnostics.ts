@@ -158,6 +158,11 @@ export function getLightningErrorGuidance(
 	hooks: Hooks,
 	message: string,
 ): string[] {
+	if (/^Could not decode the .* audio/i.test(message)) {
+		return [
+			"Restore the missing audio file or replace the unreadable track before exporting again.",
+		];
+	}
 	const guidance = new Set<string>();
 	const platform = getPlatformLabel(session, hooks);
 	const isVideoDecodeFailure = /VideoDecoder failure|VIDEO_DECODE|VIDEO_CODEC/i.test(message);

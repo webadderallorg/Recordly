@@ -2,11 +2,11 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
 import { BUILT_IN_WALLPAPERS } from "@/lib/wallpapers";
 import type { CheckpointRequest } from "@/shared/editorAgent";
+import { appendOverlays, applyAnnotationCommand, nextAnnotationLayer } from "../annotations/model";
 import type { CommitTranscription } from "../captions/useAutoCaptionController";
 import type { useEditorExportController } from "../export/useEditorExportController";
 import type { useVideoEditorPresets } from "../presets/useVideoEditorPresets";
 import type { useEditorProjectController } from "../project/useEditorProjectController";
-import { normalizeProjectOverlayRegions } from "../projectOverlayRegionsNormalization";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
 import { buildInteractionZoomSuggestions } from "../timeline/zoomSuggestionUtils";
@@ -534,32 +534,17 @@ export function useEditorAgent({
 							});
 						}
 						case "add_overlays": {
-							const added = normalizeProjectOverlayRegions({
-								annotationRegions: e.regions,
-							}).normalizedAnnotationRegions;
-							if (
-								!added.length ||
-								added.some(
-									(r) => r.startMs < 0 || r.startMs >= r.endMs || r.endMs > end,
-								)
-							)
+							let regions: typeof t.annotationRegions;
+							try {
+								regions = appendOverlays(t.annotationRegions, e.regions, end);
+							} catch {
 								return { error: "Invalid overlay" };
-							const layer = t.annotationRegions.reduce(
-								(max, r) => Math.max(max, r.zIndex, (r.trackIndex ?? 0) + 1),
-								0,
-							);
+							}
 							return apply(() => {
-								t.setAnnotationRegions([
-									...t.annotationRegions,
-									...added.map((r, i) => ({
-										...r,
-										trackIndex: layer + i,
-										zIndex: layer + i + 1,
-									})),
-								]);
+								t.setAnnotationRegions(regions);
 								nextLayer.current = Math.max(
 									nextLayer.current,
-									layer + added.length + 1,
+									nextAnnotationLayer(regions) + 1,
 								);
 							});
 						}
@@ -569,7 +554,10 @@ export function useEditorAgent({
 							return apply(() => {
 								t.setSelectedAnnotationId(null);
 								t.setAnnotationRegions(
-									t.annotationRegions.filter((r) => r.id !== e.id),
+									applyAnnotationCommand(t.annotationRegions, {
+										op: "delete",
+										id: e.id,
+									}),
 								);
 							});
 						default:

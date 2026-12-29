@@ -20,7 +20,9 @@
 		"@supabase/supabase-js": "^2.118.0",
 		"@tailwindcss/vite": "^4.3.3",
 		"astro": "^7.5.3",
+		"media-chrome": "^4.19.5",
 		"react": "^19.3.0",
+		"react-aria": "3.53.1",
 		"react-dom": "^19.3.0",
 		"tailwindcss": "^4.3.3"
 	},

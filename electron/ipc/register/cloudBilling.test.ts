@@ -516,8 +516,11 @@ it.each([
 	expect(verifyDesktop).not.toHaveBeenCalled();
 });
 
-it("recognizes equivalent production URLs with explicit default ports", async () => {
-	vi.stubEnv("VITE_SUPABASE_URL", "https://kgmqmaivltdolfzjrjjs.supabase.co:443/");
+it.each([
+	"https://kgmqmaivltdolfzjrjjs.supabase.co:443/",
+	"https://recordly.supabase.co:443/",
+])("recognizes the production Supabase URL %s with an explicit default port", async (url) => {
+	vi.stubEnv("VITE_SUPABASE_URL", url);
 	vi.stubEnv("VITE_CLOUD_SHARE_ENDPOINT", "https://videos.recordly.dev:443/api/upload");
 	fetchMock.mockResolvedValueOnce(Response.json(offer));
 	verifyDesktop.mockResolvedValueOnce(false);
@@ -625,4 +628,52 @@ it("checks the paid order and validates allocation before returning gift links",
 	});
 	expect((await call({ ...request, action: "devices" })).success).toBe(false);
 	expect(mocks.openExternal).not.toHaveBeenCalled();
+});
+
+it("checks the exact experiment revision before checkout and forwards it on views", async () => {
+	const experiment = "flex:rollout:0123456789abcdef";
+	const variant = "usd4999-v4";
+	const status = {
+		...free,
+		billing: {
+			...free.billing,
+			desktopVariant: variant,
+			desktopOffer: variant,
+			desktopExperiment: experiment,
+		},
+	};
+	const purchase = {
+		...input,
+		action: "desktop",
+		account: "buyer",
+		devices: 1,
+		total: 4999,
+		experiment,
+	};
+	const view = { ...input, action: "pricing-view", variant, experiment, surface: "checkout" };
+	expect(await call({ ...view, experiment: "oops" })).toMatchObject({ success: false });
+	expect(fetchMock).not.toHaveBeenCalled();
+	fetchMock
+		.mockResolvedValueOnce(Response.json({ success: true }))
+		.mockResolvedValueOnce(Response.json(status))
+		.mockResolvedValueOnce(Response.json(status))
+		.mockResolvedValueOnce(
+			Response.json({ url: "https://checkout.stripe.com/c/pay/cs_test_assigned" }),
+		);
+	expect(await call(view)).toEqual({ success: true });
+	expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+		variant,
+		experiment,
+		surface: "checkout",
+	});
+	expect(await call({ ...purchase, experiment: "flex:rollout:1111111111111111" })).toMatchObject({
+		success: false,
+	});
+	expect(fetchMock).toHaveBeenCalledTimes(2);
+	expect(await call(purchase)).toEqual({ success: true });
+	expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({
+		devices: 1,
+		total: 4999,
+		experiment,
+	});
 });

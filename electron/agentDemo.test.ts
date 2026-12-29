@@ -50,6 +50,42 @@ it("rejects cross-origin navigation and out-of-bounds actions at the desktop bou
 		}),
 	).toThrow();
 });
+it("scrolls the requested distance and sends only navigation keys in order", async () => {
+	const script = {
+		url: "recordly:demo",
+		steps: [
+			{ action: "press", key: "Tab" },
+			{ action: "scroll", deltaY: -480 },
+			{ action: "press", key: "Escape" },
+		],
+	} satisfies Parameters<typeof validate>[0];
+	validate(script);
+	expect(() =>
+		validate(JSON.parse('{"url":"recordly:demo","steps":[{"action":"press","key":"Enter"}]}')),
+	).toThrow();
+	const events: (string | number)[] = [];
+	let distance = 0;
+	await play(
+		script,
+		{
+			async dispatch(event) {
+				if (event.type === "mouseWheel") distance += event.deltaY ?? 0;
+			},
+			async press(key) {
+				events.push(key, distance);
+			},
+			async locate() {
+				throw new Error("Unexpected lookup");
+			},
+			async select() {},
+			async type() {},
+			async navigate() {},
+		},
+		() => performance.now(),
+		new AbortController().signal,
+	);
+	expect(events).toEqual(["Tab", 0, "Escape", -480]);
+});
 it(
 	"uses actual press and release times including slow target lookup and uninterrupted drag",
 	{ timeout: 10000 },
@@ -72,6 +108,7 @@ it(
 			async select() {},
 			async type() {},
 			async navigate() {},
+			async press() {},
 		};
 		const result = await play(
 			{

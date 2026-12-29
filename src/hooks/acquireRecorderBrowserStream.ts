@@ -11,7 +11,10 @@ import {
 	TARGET_WIDTH,
 } from "./recorderCaptureOptions";
 import type { RecorderContext } from "./recorderContext";
-import { createProcessedMicrophoneConstraints } from "./recordingMicrophoneFallback";
+import {
+	createProcessedMicrophoneConstraints,
+	microphoneStartupMessage,
+} from "./recordingMicrophoneFallback";
 
 type DesktopCaptureMediaDevices = {
 	getUserMedia: (constraints: unknown) => Promise<MediaStream>;
@@ -176,12 +179,7 @@ export async function acquireRecorderBrowserStream(
 				);
 			} catch (audioError) {
 				console.warn("Failed to get microphone access:", audioError);
-				alert(
-					translate(
-						"notifications.microphoneDenied",
-						"Microphone permission denied. Recording will continue without microphone audio.",
-					),
-				);
+				alert(microphoneStartupMessage(audioError));
 				setMicrophoneEnabled(false);
 			}
 		}

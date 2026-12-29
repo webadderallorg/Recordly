@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
 import { isFixedRegionSource, isWindowCaptureSource } from "@/shared/captureSourceKind";
@@ -29,6 +29,7 @@ export function useRecorderCaptureSetup(
 		| "microphoneEnabled"
 		| "microphoneDeviceId"
 		| "pendingNativeCleanupPath"
+		| "recordingStartGeneration"
 		| "nativeScreenRecording"
 		| "nativeStopRequestInFlight"
 		| "nativeWindowsRecording"
@@ -51,6 +52,7 @@ export function useRecorderCaptureSetup(
 		microphoneEnabled,
 		microphoneDeviceId,
 		pendingNativeCleanupPath,
+		recordingStartGeneration,
 		nativeScreenRecording,
 		nativeStopRequestInFlight,
 		nativeWindowsRecording,
@@ -294,6 +296,9 @@ export function useRecorderCaptureSetup(
 		hasShownNativeWindowsFallbackToast,
 	]);
 
+	// The countdown overlay can cancel directly, without going through the HUD.
+	// Keep ownership through both the in-flight stop and any failed retries.
+	const pendingNativeDiscardGeneration = useRef<number | null>(null);
 	const discardActiveNativeCapture = useCallback(async () => {
 		const pendingPath = pendingNativeCleanupPath.current;
 		if (pendingPath) {
@@ -314,6 +319,7 @@ export function useRecorderCaptureSetup(
 			return false;
 		}
 
+		pendingNativeDiscardGeneration.current = recordingStartGeneration.current;
 		nativeStopRequestInFlight.current = true;
 		let result: DiscardNativeCaptureResult;
 		try {
@@ -326,6 +332,7 @@ export function useRecorderCaptureSetup(
 		}
 
 		if (result.stopSucceeded) {
+			pendingNativeDiscardGeneration.current = null;
 			nativeScreenRecording.current = false;
 			nativeWindowsRecording.current = false;
 			nativeWarmStartActive.current = false;
@@ -343,6 +350,7 @@ export function useRecorderCaptureSetup(
 		return true;
 	}, [
 		pendingNativeCleanupPath,
+		recordingStartGeneration,
 		nativeScreenRecording,
 		nativeStopRequestInFlight,
 		nativeWindowsRecording,
@@ -353,6 +361,7 @@ export function useRecorderCaptureSetup(
 		resolveBrowserCaptureSource,
 		recoverNativeRecordingSession,
 		prepareRecordingStart,
+		pendingNativeDiscardGeneration,
 		discardActiveNativeCapture,
 	};
 }

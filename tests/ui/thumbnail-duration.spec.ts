@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge } from "./bridge";
 
-test("project thumbnails show timeline and source durations in the bottom right", async ({
+test("Home shows compact timeline and source durations beneath the project name", async ({
 	page,
 }) => {
 	await installDesktopBridge(page);
 	await page.addInitScript(() => {
 		window.electronAPI.listProjectFiles = async () => ({
 			success: true,
-			entries: ["Edited", "Long", "Legacy"].map((name) => ({
+			entries: ["Short", "Edited", "Long", "Legacy"].map((name) => ({
 				path: `/projects/${name}.recordly`,
 				name,
 				updatedAt: 1,
@@ -32,7 +32,11 @@ test("project thumbnails show timeline and source durations in the bottom right"
 									{
 										id: "clip",
 										startMs: 0,
-										endMs: path.includes("Long") ? 3723000 : 12000,
+										endMs: path.includes("Long")
+											? 3723000
+											: path.includes("Short")
+												? 45000
+												: 63000,
 										sourceStartMs: 0,
 										speed: 2,
 									},
@@ -46,23 +50,21 @@ test("project thumbnails show timeline and source durations in the bottom right"
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
 	for (const [name, duration] of [
-		["Edited", "0:12"],
-		["Long", "1:02:03"],
-		["Legacy", "0:06"],
+		["Short", "45s"],
+		["Edited", "1m3s"],
+		["Long", "1h2m3s"],
+		["Legacy", "6s"],
 	]) {
-		const card = home.getByRole("button", { name, exact: true });
-		const badge = card.locator("[data-thumbnail-duration]");
+		const thumbnail = home.getByRole("button", { name, exact: true });
+		const details = thumbnail.locator("..").locator("[data-project-details]");
+		const badge = details.locator("[data-thumbnail-duration]");
+		await thumbnail.hover();
+		await expect(details).toHaveCSS("opacity", "1");
 		await expect(badge).toHaveText(duration);
-		const placement = await badge.evaluate((element) => {
-			const badge = element.getBoundingClientRect();
-			const thumbnail = element.parentElement!.getBoundingClientRect();
-			return {
-				right: thumbnail.right - badge.right,
-				bottom: thumbnail.bottom - badge.bottom,
-			};
-		});
-		expect(placement.right).toBeCloseTo(8, 0);
-		expect(placement.bottom).toBeCloseTo(8, 0);
+		const title = home.getByRole("button", { name: `Open ${name}`, exact: true });
+		const nameBounds = (await title.boundingBox())!;
+		expect((await badge.boundingBox())!.y).toBeGreaterThan(nameBounds.y + nameBounds.height);
+		await page.mouse.move(0, 0);
 	}
 	await page.mouse.move(0, 0);
 	await page.screenshot({ path: "test-results/thumbnail-durations.png", animations: "disabled" });
@@ -174,8 +176,10 @@ test("projects without usable thumbnails generate their opening frame without ho
 	for (const name of ["Missing", "Broken"]) {
 		const card = home.getByRole("button", { name, exact: true });
 		// Thumbnail decoding/rendering has a 15s deadline and shares the GPU work queue.
-		await expect(card.locator('img[src^="data:image/png"]')).toBeVisible({ timeout: 20_000 });
-		await expect(card.locator("[data-thumbnail-duration]")).toHaveText("0:03");
+		await expect(
+			card.locator('img[src^="data:image/webp"],img[src^="data:image/png"]'),
+		).toBeVisible({ timeout: 20_000 });
+		await expect(card.locator("..").locator("[data-thumbnail-duration]")).toHaveText("3s");
 	}
 	for (const name of ["Missing", "Broken"]) {
 		const pixels = await home
@@ -198,13 +202,10 @@ test("projects without usable thumbnails generate their opening frame without ho
 					center: [...context.getImageData(320, 240, 1, 1).data],
 				};
 			});
-		// The landscape composition is cropped horizontally to cover the card;
-		// its deliberate top/bottom padding remains, without inventing side bars.
-		for (const edge of name === "Missing" ? pixels.edges.slice(0, 3) : pixels.edges)
-			expect(edge).toEqual([255, 0, 0, 255]);
-		if (name === "Missing")
-			for (const edge of pixels.edges.slice(3)) expect(edge).not.toEqual([255, 0, 0, 255]);
-		expect(pixels.center).not.toEqual([255, 0, 0, 255]);
+		// Lossy WebP can shift the red wallpaper by a few channel values.
+		const isWallpaper = ([r, g, b]: number[]) => r > 245 && g < 10 && b < 10;
+		for (const edge of pixels.edges) expect(isWallpaper(edge)).toBe(true);
+		expect(isWallpaper(pixels.center)).toBe(false);
 	}
 	await expect(
 		home.getByRole("button", { name: "Existing", exact: true }).locator("img"),
@@ -215,7 +216,7 @@ test("projects without usable thumbnails generate their opening frame without ho
 	});
 });
 
-test("native landscape and cropped portrait thumbnails cover the card and keep their composition on hover", async ({
+test("landscape and portrait thumbnails have padded edges and preserve the project on hover", async ({
 	page,
 }) => {
 	test.setTimeout(60_000);
@@ -260,7 +261,7 @@ test("native landscape and cropped portrait thumbnails cover the card and keep t
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
 	for (const name of ["Landscape full", "Portrait crop"]) {
 		const card = home.getByRole("button", { name, exact: true });
-		const image = card.locator('img[src^="data:image/png"]');
+		const image = card.locator('img[src^="data:image/webp"],img[src^="data:image/png"]');
 		await expect(image).toBeVisible({ timeout: 20_000 });
 		const pixels = await image.evaluate((image: HTMLImageElement) => {
 			const canvas = document.createElement("canvas");
@@ -276,7 +277,8 @@ test("native landscape and cropped portrait thumbnails cover the card and keep t
 			].map(([x, y]) => [...context.getImageData(x, y, 1, 1).data]);
 		});
 		for (const pixel of pixels) {
-			expect(pixel).not.toEqual([237, 19, 164, 255]);
+			for (const [channel, expected] of [237, 19, 164].entries())
+				expect(Math.abs(pixel[channel] - expected)).toBeLessThan(10);
 			expect(pixel[3]).toBe(255);
 		}
 		await card.hover();
@@ -353,7 +355,7 @@ test("generated thumbnails survive scrolling and filtering without another rende
 	await page.mouse.move(0, 0);
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
 	const first = home.getByRole("button", { name: "Scroll project 0", exact: true });
-	const image = first.locator('img[src^="data:image/png"]');
+	const image = first.locator('img[src^="data:image/webp"],img[src^="data:image/png"]');
 	// Wait for real queued generation before testing reuse across scrolling/remounts.
 	await expect(image).toBeVisible({ timeout: 20_000 });
 	const source = await image.getAttribute("src");
@@ -371,8 +373,7 @@ test("generated thumbnails survive scrolling and filtering without another rende
 	});
 	await expect(image).toBeVisible();
 	await expect(image).toHaveAttribute("src", source!);
-	await home.getByRole("button", { name: "Search projects", exact: true }).click();
-	const search = home.getByPlaceholder("Search projects…");
+	const search = home.getByRole("textbox", { name: "Search projects", exact: true });
 	await search.fill("Scroll project 31");
 	await expect(first).toHaveCount(0);
 	await search.clear();
@@ -441,10 +442,10 @@ test("project posters include the recorded cursor and honor the saved visibility
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
 	const visible = home
 		.getByRole("button", { name: "Cursor visible", exact: true })
-		.locator('img[src^="data:image/png"]');
+		.locator('img[src^="data:image/webp"],img[src^="data:image/png"]');
 	const hidden = home
 		.getByRole("button", { name: "Cursor hidden", exact: true })
-		.locator('img[src^="data:image/png"]');
+		.locator('img[src^="data:image/webp"],img[src^="data:image/png"]');
 	await expect(visible).toBeVisible({ timeout: 20_000 });
 	await expect(hidden).toBeVisible({ timeout: 20_000 });
 	await expect(page.locator("html")).toHaveAttribute(

@@ -117,6 +117,18 @@ it.each([false, true])("offers Apple only when enabled (%s) and excludes GitHub"
 	);
 });
 
+it("uses one separator for a Supabase base URL with a trailing slash", async () => {
+	vi.stubEnv("VITE_SUPABASE_URL", "https://auth.example.test/proxy/");
+	const fetchSettings = vi.fn(async () => Response.json({ external: {} }));
+	vi.stubGlobal("fetch", fetchSettings);
+	const { getEnabledSignInProviders } = await import("./recordlyAuth");
+	await getEnabledSignInProviders();
+	expect(fetchSettings).toHaveBeenCalledWith(
+		"https://auth.example.test/proxy/auth/v1/settings",
+		expect.anything(),
+	);
+});
+
 it("reports an unavailable Auth settings endpoint instead of assuming providers are enabled", async () => {
 	vi.stubGlobal(
 		"fetch",

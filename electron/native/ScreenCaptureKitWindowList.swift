@@ -49,10 +49,9 @@ let listsInZOrder = CommandLine.arguments.contains("--z-order")
 // as a standalone CLI process from Electron.
 let _ = CGMainDisplayID()
 
-let group = DispatchGroup()
-group.enter()
-
-Task {
+// Keep the main executor available for ScreenCaptureKit callbacks. Blocking it
+// with DispatchGroup.wait can strand the task until Electron kills the helper.
+func listWindows() async {
 	do {
 		let shareableContent = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
 
@@ -170,8 +169,6 @@ Task {
 		fflush(stderr)
 		exit(1)
 	}
-
-	group.leave()
 }
 
-group.wait()
+await listWindows()

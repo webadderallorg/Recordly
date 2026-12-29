@@ -830,11 +830,13 @@ describe("source-specific webcam metadata", () => {
 					webcam: {
 						...DEFAULT_EDITOR_PREFERENCES.webcam,
 						sourcePath: "/imported-webcam.mp4",
+						hideAfterMs: 1250,
 						visibleRanges: [{ startMs: 1000, endMs: 2000 }],
 					},
 				} as never,
 			},
 		]);
+		expect(loadEditorPresets()[0].snapshot.webcam).not.toHaveProperty("hideAfterMs");
 		expect(loadEditorPresets()[0].snapshot.webcam).not.toHaveProperty("visibleRanges");
 		expect(loadEditorPresets()[0].snapshot.webcam).not.toHaveProperty("sourcePath");
 		expect(loadEditorPresets()[0].snapshot.webcam).toMatchObject({

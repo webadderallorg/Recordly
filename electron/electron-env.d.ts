@@ -264,6 +264,11 @@ interface Window {
 		hudOverlayClose: () => void;
 		getEditorMode: () => Promise<boolean>;
 		onEditorModeChanged: (callback: (inEditor: boolean) => void) => () => void;
+		onHudOverlayShown?: (
+			callback: (
+				dockIcon: import("../src/components/launch/skydive/flight").Rect | null,
+			) => void,
+		) => () => void;
 		hudOverlayRendererReady: () => void;
 		hudOverlaySetWebcamPreviewVisible: (visible: boolean) => void;
 		hudOverlaySetInteractiveBounds: (
@@ -551,6 +556,8 @@ interface Window {
 			metalFrames?: Float32Array;
 			metalClicks?: string;
 			metalWallpaper?: string;
+			backgroundVideoPath?: string | null;
+			metalLayers?: import("../src/shared/metalFrame").MetalLayers;
 			metalShadow?: string;
 			metalShadowPadding?: number;
 			zoomTelemetry?: Array<{ timeMs: number; scale: number; x: number; y: number }>;
@@ -1145,6 +1152,7 @@ interface Window {
 		onOnboardingIntroShown: (callback: () => void) => () => void;
 		waitForOnboardingBanner: () => Promise<void>;
 		onOnboardingSoundtrackStart: (callback: () => void) => () => void;
+		onOnboardingSoundtrackStop: (callback: () => Promise<void>) => () => void;
 		createProjectFile: (
 			data: unknown,
 			thumbnail?: string | null,
@@ -1156,6 +1164,9 @@ interface Window {
 			message?: string;
 			canceled?: boolean;
 		}>;
+		duplicateLibraryProject: (
+			path: string,
+		) => Promise<{ success: boolean; path?: string; error?: string; warning?: string }>;
 		renameLibraryProject: (
 			path: string,
 			name: string,
@@ -1255,6 +1266,7 @@ interface Window {
 			success: boolean;
 			showInDock: boolean;
 			hideWhileRecording: boolean;
+			dimOutsideRecording: boolean;
 			launchAtLogin: boolean;
 			launchAtLoginSupported: boolean;
 			platform: string;
@@ -1263,6 +1275,7 @@ interface Window {
 		setApplicationPreferences: (patch: {
 			showInDock?: boolean;
 			hideWhileRecording?: boolean;
+			dimOutsideRecording?: boolean;
 			launchAtLogin?: boolean;
 		}) => ReturnType<Window["electronAPI"]["getApplicationPreferences"]>;
 		setExperimentalUpdatesEnabled: (enabled: boolean) => Promise<{

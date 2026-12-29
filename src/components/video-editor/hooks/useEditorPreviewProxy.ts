@@ -79,7 +79,7 @@ function getProxyBridge(): PreviewProxyBridge | null {
 export type PlaybackState = {
 	transport: RefObject<Pick<
 		VideoPlaybackRef,
-		"isPlaying" | "video" | "isHoverPreviewing"
+		"isPlaying" | "video" | "isPlayPending" | "isHoverPreviewing"
 	> | null>;
 	getScreenInfo: () => PreviewMediaInfo | undefined;
 	onScreenSwitch: () => void;

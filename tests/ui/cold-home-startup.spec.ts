@@ -96,6 +96,11 @@ test("a recording finalized from standalone Home reloads directly into the edito
 	await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
 	await installDesktopBridgeOverrides(page, () => {
 		const stockVideo = window.electronAPI.getCurrentVideoPath;
+		const openHud = window.electronAPI.showRecordingHud;
+		window.electronAPI.showRecordingHud = (options) => {
+			document.documentElement.dataset.hideEditorForHud = String(options?.hideEditor);
+			return openHud(options);
+		};
 		const isFinalized = () => sessionStorage.getItem("test-recording-finalized") === "yes";
 		window.electronAPI.getEditorStartupView = () => (isFinalized() ? "editor" : "home");
 		window.electronAPI.getCurrentVideoPath = () =>
@@ -106,6 +111,7 @@ test("a recording finalized from standalone Home reloads directly into the edito
 	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 	await home.getByRole("button", { name: "Record new", exact: true }).click();
 	await expect(page.locator("html")).toHaveAttribute("data-hud-opened", "true");
+	await expect(page.locator("html")).toHaveAttribute("data-hide-editor-for-hud", "true");
 	await expect(page.locator(".editor-inspector")).toHaveCount(0);
 
 	// Model the native navigation after capture: set a finalized session, then reload

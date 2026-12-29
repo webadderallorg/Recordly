@@ -1,5 +1,6 @@
 import { type ChildProcessByStdio, spawn } from "node:child_process";
 import { closeSync } from "node:fs";
+import type { Readable } from "node:stream";
 
 export function spawnWithInput(
 	binary: string,
@@ -19,7 +20,7 @@ export function spawnWithInput(
 			child.kill();
 			throw new Error("Preview pipes unavailable");
 		}
-		return child as ChildProcessByStdio<null, typeof child.stdout, typeof child.stderr>;
+		return child as ChildProcessByStdio<null, Readable, Readable>;
 	} finally {
 		// spawn duplicates stdin into the child before returning.
 		closeSync(fd);

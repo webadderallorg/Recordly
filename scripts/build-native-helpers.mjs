@@ -27,6 +27,7 @@ function getTargetConfigs() {
 }
 
 const helpers = [
+	{ source: "DockIcon.swift", output: "recordly-dock-icon" },
 	{ source: "VisionMasks.swift", output: "recordly-vision-masks" },
 	{ source: "MetalVideoExport.swift", output: "recordly-metal-export" },
 	{

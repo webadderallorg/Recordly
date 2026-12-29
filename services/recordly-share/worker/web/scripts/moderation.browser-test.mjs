@@ -104,7 +104,8 @@ try {
 	).toBeVisible();
 	await expect(page.getByLabel("Comment", { exact: true })).toBeHidden();
 	await page.getByRole("button", { name: "Back to video" }).click();
-	await expect(page.getByRole("button", { name: "Like", exact: true })).toBeDisabled();
+	await expect(page.getByRole("heading", { name: video.title, exact: true })).toBeVisible();
+	await expect(page.getByRole("group", { name: "Reactions" })).toHaveCount(0);
 	console.log(
 		"PASS viewer has no report control on desktop/mobile and preserves disabled feedback",
 	);

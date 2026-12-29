@@ -10,6 +10,9 @@
       // Keep recording overlays transparent during their own startup.
       document.documentElement.dataset.windowType =
         new URLSearchParams(location.search).get("windowType") || "";
+      // Match isChristmasIconSeason before the renderer loads.
+      const today = new Date();
+      document.documentElement.toggleAttribute("data-christmas", today.getMonth() === 11 && today.getDate() >= 20);
       const windowType = document.documentElement.dataset.windowType;
       try {
         window.electronAPI?.getWindowChrome?.().then((chrome) => {
@@ -143,16 +146,35 @@
         .home-header-update-slot .editor-header-button-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       }
       @media (min-width: 1240px) { .boot-home-grid { grid-template-columns: repeat(4,minmax(0,1fr)); } }
-      @media (min-width: 1280px) { .boot-home-grid { column-gap: 48px; } .boot-home-search { width: 208px; } }
+      @media (min-width: 1280px) { .boot-home-grid { column-gap: 48px; } }
+      @media (min-width: 1280px) { .boot-home-search { width: 208px; } }
 
       /* Shared geometry keeps the pre-JavaScript and React placeholders aligned. */
       .loading-workspace { container-type: inline-size; }
       .loading-preview-stage { position: relative; container-type: size; display: flex; align-items: center; justify-content: center; flex: 1; min-width: 0; min-height: 0; }
       .loading-preview-stage .loading-preview-frame { width: min(100cqw, calc(100cqh * 16 / 9)); height: min(100cqh, calc(100cqw * 9 / 16)); max-width: 100%; flex: none; }
-      .loading-recordly-mark { position: absolute; inset: 0; margin: auto; width: min(64px, 20cqw, 40cqh); height: min(64px, 20cqw, 40cqh); background: var(--foreground, #252527); mask: url('/app-icons/recordly-mark.svg') center / contain no-repeat; -webkit-mask: url('/app-icons/recordly-mark.svg') center / contain no-repeat; animation: loading-recordly-rotate 2.4s linear infinite; pointer-events: none; }
-      html[data-theme="dark"] .loading-recordly-mark { background: var(--foreground, #eeeef0); }
+      .recordly-mark::before, .loading-recordly-mark::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: currentColor;
+        mask: url('/app-icons/recordly-mark.svg') center / contain no-repeat;
+      }
+      html[data-christmas] :is(.recordly-mark, .loading-recordly-mark)::after {
+        content: "";
+        position: absolute;
+        top: -34%;
+        left: 32%;
+        width: 84%;
+        height: 58%;
+        background: url('/app-icons/santa-hat.svg') center / contain no-repeat;
+        pointer-events: none;
+      }
+      .loading-recordly-mark { position: absolute; inset: 0; margin: auto; width: min(64px, 20cqw, 40cqh); height: min(64px, 20cqw, 40cqh); color: var(--foreground, #252527); pointer-events: none; }
+      .loading-recordly-mark::before { animation: loading-recordly-rotate 2.4s linear infinite; }
+      html[data-theme="dark"] .loading-recordly-mark { color: var(--foreground, #eeeef0); }
       @keyframes loading-recordly-rotate { to { transform: rotate(360deg); } }
-      @media (prefers-reduced-motion: reduce) { .loading-recordly-mark { animation: none; } }
+      @media (prefers-reduced-motion: reduce) { .loading-recordly-mark::before { animation: none; } }
       .loading-playback { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; min-height: 56px; flex-shrink: 0; padding: 0 16px; }
       .loading-playback-tools, .loading-playback-center { width: 192px; height: 36px; }
       .loading-playback-volume { width: 152px; height: 36px; justify-self: end; }

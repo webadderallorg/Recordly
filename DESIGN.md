@@ -4,6 +4,8 @@
 
 Reuse the [shared UI components](src/components/ui) and the surrounding HeroUI patterns. Use theme tokens for surfaces, text, borders and focus. Keep keyboard focus visible and give icon buttons accessible names.
 
+Always use red for destructive actions, including Remove Folder. Use the theme’s danger styling for menu items and destructive buttons. Keep the danger styling visible at rest, on hover and on keyboard focus, and use a label that names the action.
+
 ## Motion
 
 - For resizing, use `.motion-height`, `.motion-reveal` or the shared `--ui-spring`. Its [critically damped spring](src/lib/uiSpring.ts) settles without overshooting nearby controls.

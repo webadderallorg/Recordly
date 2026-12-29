@@ -23,6 +23,35 @@ test("annotations retain all type choices while the separate toolbar is hidden",
 	await expect(
 		inspector.getByRole("button", { name: "Upload Image", exact: true }),
 	).toBeVisible();
+	const block = page.locator('[data-variant="annotation"] .timeline-block');
+	const label = block.getByText("Image", { exact: true });
+	await expect(label).toBeVisible();
+	const checkAlignment = async () => {
+		await expect
+			.poll(async () => {
+				const bounds = await block.boundingBox();
+				const parts = await Promise.all([
+					label.boundingBox(),
+					block.locator("svg").boundingBox(),
+				]);
+				return (
+					bounds &&
+					parts.every(
+						(part) =>
+							part &&
+							part.height <= bounds.height &&
+							Math.abs(part.y + part.height / 2 - bounds.y - bounds.height / 2) < 1,
+					)
+				);
+			})
+			.toBe(true);
+	};
+	await block.hover();
+	await expect.poll(async () => (await block.boundingBox())?.height).toBeGreaterThan(34);
+	await checkAlignment();
+	await page.locator('[data-variant="clip"]').first().hover();
+	await expect.poll(async () => (await block.boundingBox())?.height).toBeLessThan(34);
+	await checkAlignment();
 	await picker.getByRole("row", { name: "Arrow", exact: true }).click();
 	await expect(inspector.getByText("Arrow Direction", { exact: true })).toBeVisible();
 	await picker.getByRole("row", { name: "Mask", exact: true }).click();

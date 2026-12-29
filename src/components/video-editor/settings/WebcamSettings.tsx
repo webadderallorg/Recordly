@@ -32,6 +32,7 @@ interface WebcamSettingsProps {
 	webcam?: WebcamOverlaySettings;
 	webcamPreviewSrc: string | null;
 	webcamPreviewCurrentTime: number;
+	webcamPlayheadMs: number;
 	webcamPreviewPlaying: boolean;
 	onWebcamChange?: (webcam: WebcamOverlaySettings) => void;
 	onUploadWebcam?: () => void;
@@ -153,6 +154,7 @@ export function WebcamSettings({
 	webcam,
 	webcamPreviewSrc,
 	webcamPreviewCurrentTime,
+	webcamPlayheadMs,
 	webcamPreviewPlaying,
 	onWebcamChange,
 	onUploadWebcam,
@@ -255,6 +257,26 @@ export function WebcamSettings({
 					</ChoiceItem>
 				))}
 			</ChoiceGroup>
+			{webcam.enabled && (
+				<Button
+					type="button"
+					variant="outline"
+					disabled={
+						!onWebcamChange ||
+						(webcam.hideAfterMs === undefined && !(webcamPlayheadMs > 0))
+					}
+					onPress={() =>
+						updateWebcam({
+							hideAfterMs:
+								webcam.hideAfterMs === undefined ? webcamPlayheadMs : undefined,
+						})
+					}
+				>
+					{webcam.hideAfterMs === undefined
+						? tSettings("effects.webcamEndHere", "End webcam at playhead")
+						: tSettings("effects.webcamRestore", "Reset webcam end")}
+				</Button>
+			)}
 			{advanced && (
 				<div className="flex min-w-0 items-center gap-2.5" data-webcam-source>
 					<WebcamSourceButton

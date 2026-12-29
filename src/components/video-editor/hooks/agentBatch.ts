@@ -1,3 +1,4 @@
+import { appendOverlays, applyAnnotationCommand } from "../annotations/model";
 import { planClipMerge } from "../clipMerge";
 import {
 	packClipSequence,
@@ -7,7 +8,6 @@ import {
 } from "../clipSequence";
 import { changeClipSpan, hasSourceFootage } from "../clipSpanChange";
 import { planClipSplit } from "../clipSplit";
-import { normalizeProjectOverlayRegions } from "../projectOverlayRegionsNormalization";
 import { buildInteractionZoomSuggestions } from "../timeline/zoomSuggestionUtils";
 import {
 	type AnnotationRegion,
@@ -72,26 +72,14 @@ function plan(draft: Draft, step: Step, { editing, motion }: TimelineInput) {
 		case "remove_overlay": {
 			if (!draft.annotationRegions.some((a) => a.id === step.id))
 				throw new Error("Unknown overlay.");
-			draft.annotationRegions = draft.annotationRegions.filter((a) => a.id !== step.id);
+			draft.annotationRegions = applyAnnotationCommand(draft.annotationRegions, {
+				op: "delete",
+				id: step.id,
+			});
 			return;
 		}
 		case "add_overlays": {
-			const added = normalizeProjectOverlayRegions({
-				annotationRegions: step.regions,
-			}).normalizedAnnotationRegions;
-			if (
-				!added.length ||
-				added.some((r) => r.startMs < 0 || r.endMs > end || r.startMs >= r.endMs)
-			)
-				throw new Error("Invalid overlay interval.");
-			const layer = draft.annotationRegions.reduce(
-				(max, r) => Math.max(max, r.zIndex, (r.trackIndex ?? 0) + 1),
-				0,
-			);
-			draft.annotationRegions = [
-				...draft.annotationRegions,
-				...added.map((a, i) => ({ ...a, zIndex: layer + i + 1, trackIndex: layer + i })),
-			];
+			draft.annotationRegions = appendOverlays(draft.annotationRegions, step.regions, end);
 			return;
 		}
 		case "split": {

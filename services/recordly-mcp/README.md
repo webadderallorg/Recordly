@@ -60,7 +60,7 @@ A client with inspection access can request a rendered frame from the active lib
 
 ## Scripted walkthroughs
 
-`record_demo` runs an isolated hidden 1280 × 720 page for up to three minutes. Only use approved public HTTPS pages without authentication, credentials or consequential actions. Same-origin navigation, read-only network requests and fresh browser storage limit which sites work. This tool is independent of existing browser tabs. Pointer samples and real press and release times are written with the recording. Pass those times through unchanged. For an offline fixture, call the tool with this input.
+`record_demo` runs an isolated hidden 1280 × 720 page for up to three minutes. Only use approved public HTTPS pages without authentication, credentials or consequential actions. Use `{"action":"scroll","deltaY":500}` to scroll down or a negative value to scroll up. Use `{"action":"press","key":"Tab"}` to move focus or `Escape` to dismiss a menu. Same-origin navigation, read-only network requests and fresh browser storage limit which sites work. This tool is independent of existing browser tabs. Pointer samples and real press and release times are written with the recording. Pass those times through unchanged. For an offline fixture, call the tool with this input.
 
 ```json
 {

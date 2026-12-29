@@ -19,6 +19,7 @@ import type {
 	CloudBillingInterval,
 	CloudBillingLimits,
 	CloudBillingPrice,
+	PricingCopy,
 } from "@/types/cloudBilling";
 import { BillingIntervalSwitch } from "./BillingIntervalSwitch";
 import { formatCloudBytes, formatPrice, priceFormat } from "./formatBillingValues";
@@ -317,6 +318,7 @@ function DeviceSelector({
 }
 
 export function CloudPlanPicker({
+	copy,
 	limits,
 	licenseCents,
 	previewOnly = false,
@@ -330,6 +332,7 @@ export function CloudPlanPicker({
 	children,
 	onPreviewDesktop,
 }: {
+	copy?: PricingCopy;
 	limits: CloudBillingLimits;
 	licenseCents: number;
 	previewOnly?: boolean;
@@ -351,8 +354,8 @@ export function CloudPlanPicker({
 
 	const price = prices.find((entry) => entry.interval === value);
 	if (!price) return null;
-	const desktop = t("desktopLicense", "Desktop license");
-	const cloud = t("cloudName", "Cloud");
+	const desktop = copy?.desktopHeading ?? t("desktopLicense", "Desktop license");
+	const cloud = copy?.cloudHeading ?? t("cloudName", "Cloud");
 	const automaticRedaction = t("automaticRedaction", "Mask sensitive data in recordings");
 	const savings = getYearlySavingsPercent({ prices });
 	return (
@@ -361,7 +364,7 @@ export function CloudPlanPicker({
 				<div className="plan-band">
 					{previewOnly
 						? t("desktopPreview", "Desktop pricing preview")
-						: t("oneTimePayment", "One-time purchase")}
+						: (copy?.desktopBadge ?? t("oneTimePayment", "One-time purchase"))}
 				</div>
 				<div className="plan-content">
 					<div className="plan-title">
@@ -419,7 +422,7 @@ export function CloudPlanPicker({
 							? t("licenseUnavailable", "Not yet available")
 							: onRetryDesktop && !onPreviewDesktop && !onPurchase
 								? t("retryPricing", "Retry loading pricing")
-								: t("chooseDesktop", "Buy now")}
+								: (copy?.desktopButton ?? t("chooseDesktop", "Buy now"))}
 					</Button>
 					{onRetryDesktop && verification && (
 						<p className="text-center text-xs text-muted" role="status">
@@ -435,7 +438,7 @@ export function CloudPlanPicker({
 			</section>
 			<section className="plan-option plan-cloud" aria-label={cloud}>
 				<div className="plan-band">
-					{t("upgradeAudience", "For professionals and small teams")}
+					{copy?.subtitle ?? t("upgradeAudience", "For professionals and small teams")}
 				</div>
 				<div className="plan-content">
 					<div className="plan-title">

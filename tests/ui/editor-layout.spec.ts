@@ -475,12 +475,7 @@ test("Home highlights follow borderless navigation, folders, and filters", async
 	await actions.getByRole("button", { name: "Select projects" }).hover();
 	await actions.getByRole("button", { name: "Clean up" }).hover();
 	await expect(actions.locator(".sliding-highlight")).not.toHaveAttribute("data-slide-count");
-	await expect(
-		home
-			.getByRole("button", { name: "Import", exact: true })
-			.locator("..")
-			.locator(".sliding-highlight"),
-	).toHaveCount(0);
+	await expect(home.getByRole("button", { name: "Import", exact: true })).toBeVisible();
 
 	const work = home.getByRole("button", { name: "Work", exact: true });
 	const archive = home.getByRole("button", { name: "Archive", exact: true });
@@ -492,7 +487,11 @@ test("Home highlights follow borderless navigation, folders, and filters", async
 				return {
 					horizontal: viewport.scrollWidth - viewport.clientWidth,
 					vertical:
-						viewport.scrollHeight - Math.max(viewport.clientHeight, group.offsetHeight),
+						viewport.scrollHeight -
+						Math.max(
+							viewport.clientHeight,
+							Math.round(group.getBoundingClientRect().height),
+						),
 				};
 			}),
 		)

@@ -1,31 +1,24 @@
 // Adapted from Voom (MIT), Copyright (c) 2026 Aritro Paul.
 // See ../../../LICENSE and ../../../../../THIRD_PARTY_NOTICES.md.
-import {
-	Button,
-	Card,
-	Dropdown,
-	Label,
-	Link,
-	ProgressBar,
-	Spinner,
-	Tooltip,
-	toast,
-} from "@heroui/react";
+import { Button, Card, Dropdown, Label, Link, Spinner, Tooltip, toast } from "@heroui/react";
 import {
 	ArrowCounterClockwiseIcon,
 	ArrowsInIcon,
 	ArrowsOutIcon,
-	ChatCircleIcon,
 	ClosedCaptioningIcon,
-	FastForwardIcon,
-	PauseIcon,
-	PictureInPictureIcon,
 	PlayIcon,
-	RewindIcon,
-	SpeakerHighIcon,
-	SpeakerSlashIcon,
 } from "@phosphor-icons/react";
 import {
+	MediaControlBar,
+	MediaController,
+	MediaMuteButton,
+	MediaPipButton,
+	MediaPlayButton,
+	MediaTimeRange,
+	MediaVolumeRange,
+} from "media-chrome/react";
+import {
+	type ComponentRef,
 	type CSSProperties,
 	type RefObject,
 	useCallback,
@@ -33,6 +26,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { UNSAFE_PortalProvider } from "react-aria";
 import type { Comment, Reaction, ShareData } from "../scripts/api";
 import { formatTimestamp } from "../scripts/api";
 import { type FullscreenVideo, togglePlayerFullscreen } from "../scripts/playerFullscreen";
@@ -94,7 +88,7 @@ export default function SharePlayer({
 	const revealControls = useCallback(() => {
 		setControlsVisible(true);
 		if (hideControls.current) clearTimeout(hideControls.current);
-		if (playing) hideControls.current = setTimeout(() => setControlsVisible(false), 2500);
+		if (playing) hideControls.current = setTimeout(() => setControlsVisible(false), 1800);
 	}, [playing]);
 	useEffect(() => {
 		revealControls();
@@ -104,13 +98,10 @@ export default function SharePlayer({
 	}, [revealControls]);
 	const [waiting, setWaiting] = useState(false);
 	const [ended, setEnded] = useState(false);
-	const [volume, setVolume] = useState(1);
-	const [muted, setMuted] = useState(false);
 	const [speed, setSpeed] = useState(1);
 	const [captions, setCaptions] = useState(true);
-	const [pip, setPip] = useState(false);
 	const [error, setError] = useState(false);
-	const savedVolume = useRef(1);
+	const muteButton = useRef<ComponentRef<typeof MediaMuteButton>>(null);
 	const caption = data.segments.find((s) => time >= s.start_time && time < s.end_time);
 	const cta =
 		data.video.cta_url && /^https?:\/\//i.test(data.video.cta_url) ? data.video.cta_url : null;
@@ -125,17 +116,6 @@ export default function SharePlayer({
 			} catch {
 				toast.danger("Playback could not start. Try again.");
 			}
-	}, [videoRef]);
-	const toggleMute = useCallback(() => {
-		const video = videoRef.current;
-		if (!video) return;
-		if (video.muted || video.volume === 0) {
-			video.muted = false;
-			video.volume = savedVolume.current || 1;
-		} else {
-			savedVolume.current = video.volume;
-			video.muted = true;
-		}
 	}, [videoRef]);
 	const fullscreen = useCallback(async () => {
 		if (!shell.current || !videoRef.current) return;
@@ -194,17 +174,8 @@ export default function SharePlayer({
 			video.removeEventListener("loadedmetadata", update);
 		};
 	}, [videoRef, nativeFullscreen, captions]);
-	async function pictureInPicture() {
-		try {
-			if (document.pictureInPictureElement) await document.exitPictureInPicture();
-			else await videoRef.current?.requestPictureInPicture();
-		} catch {
-			toast.danger("Picture in picture is unavailable for this recording.");
-		}
-	}
 
 	useEffect(() => {
-		setPip(!!document.pictureInPictureEnabled);
 		if (!markers.current) return;
 		const observer = new ResizeObserver(([entry]) => setTrackWidth(entry.contentRect.width));
 		observer.observe(markers.current);
@@ -220,7 +191,7 @@ export default function SharePlayer({
 				e.ctrlKey ||
 				e.altKey ||
 				target.closest(
-					'input, textarea, select, button, a, [role="slider"], [role="tab"], [role="menuitem"], [contenteditable="true"]',
+					'media-control-bar, input, textarea, select, button, a, [role="slider"], [role="tab"], [role="menuitem"], [contenteditable="true"]',
 				)
 			)
 				return;
@@ -241,7 +212,7 @@ export default function SharePlayer({
 					seek(video.currentTime + 5);
 					break;
 				case "m":
-					toggleMute();
+					muteButton.current?.click();
 					break;
 				case "f":
 					void fullscreen();
@@ -253,7 +224,7 @@ export default function SharePlayer({
 		}
 		document.addEventListener("keydown", keyboard);
 		return () => document.removeEventListener("keydown", keyboard);
-	}, [seek, videoRef, togglePlay, toggleMute, fullscreen]);
+	}, [seek, videoRef, togglePlay, fullscreen]);
 
 	return (
 		<Card
@@ -267,9 +238,9 @@ export default function SharePlayer({
 							: 16 / 9,
 				} as CSSProperties
 			}
-			role="region"
-			aria-label="Video player"
-			data-controls-visible={!playing || controlsVisible || speedMenuOpen}
+			data-controls-visible={controlsVisible || speedMenuOpen}
+			data-playing={playing}
+			data-menu-open={speedMenuOpen}
 			onPointerEnter={(event) => {
 				if (event.pointerType === "mouse") revealControls();
 			}}
@@ -277,16 +248,23 @@ export default function SharePlayer({
 				if (event.pointerType === "mouse") revealControls();
 			}}
 			onPointerDown={(event) => {
-				revealOnly.current = event.pointerType !== "mouse" && playing && !controlsVisible;
-				revealControls();
+				// Revealing on touch-down can retarget the subsequent click to a toolbar control.
+				revealOnly.current =
+					event.target === videoRef.current &&
+					event.pointerType !== "mouse" &&
+					playing &&
+					!controlsVisible;
+				if (!revealOnly.current) revealControls();
 			}}
 			onPointerLeave={(event) => {
 				if (event.pointerType === "mouse" && playing) setControlsVisible(false);
 			}}
 			onFocusCapture={revealControls}
 		>
-			<div className="video-stage">
+			{/* Recordly handles shortcuts and the first touch that reveals hidden controls. */}
+			<MediaController className="video-stage" noHotkeys gesturesDisabled autohide="-1">
 				<video
+					slot="media"
 					ref={videoRef}
 					src={`/v/${data.shareCode}`}
 					poster={poster}
@@ -306,15 +284,12 @@ export default function SharePlayer({
 					onWaiting={() => setWaiting(true)}
 					onPlaying={() => setWaiting(false)}
 					onCanPlay={() => setWaiting(false)}
-					onError={() => {
+					onError={(event) => {
+						if (event.target !== event.currentTarget) return;
 						setError(true);
 						setWaiting(false);
 					}}
 					onTimeUpdate={(e) => onTime(e.currentTarget.currentTime)}
-					onVolumeChange={(e) => {
-						setVolume(e.currentTarget.volume);
-						setMuted(e.currentTarget.muted);
-					}}
 					onRateChange={(e) => setSpeed(e.currentTarget.playbackRate)}
 					onEnded={() => {
 						setEnded(true);
@@ -344,7 +319,7 @@ export default function SharePlayer({
 					)}
 				</video>
 				{!playing && !error && !(ended && cta) && (
-					<div className="video-play-overlay">
+					<div slot="centered-chrome" className="video-play-overlay">
 						<Button
 							isIconOnly
 							size="lg"
@@ -361,12 +336,12 @@ export default function SharePlayer({
 					</div>
 				)}
 				{waiting && playing && (
-					<div className="video-play-overlay">
+					<div slot="centered-chrome" className="video-play-overlay">
 						<Spinner aria-label="Buffering video" />
 					</div>
 				)}
 				{error && (
-					<div className="video-end-card">
+					<div slot="centered-chrome" className="video-end-card">
 						<p>We couldn’t load this video.</p>
 						<Button
 							variant="secondary"
@@ -379,15 +354,15 @@ export default function SharePlayer({
 						</Button>
 					</div>
 				)}
-				{captions && caption && (
-					<div className="video-caption">
+				{captions && caption && (playing || time > 0) && !ended && !error && (
+					<div slot="centered-chrome" className="video-caption">
 						<span>
 							{caption.speaker && `${caption.speaker}: `}
 							{caption.text}
 						</span>
 					</div>
 				)}
-				<div className="timestamp-reactions" aria-hidden="true">
+				<div slot="centered-chrome" className="timestamp-reactions" aria-hidden="true">
 					{reactions
 						.filter(
 							(reaction) =>
@@ -405,7 +380,7 @@ export default function SharePlayer({
 						))}
 				</div>
 				{ended && cta && (
-					<div className="video-end-card">
+					<div slot="centered-chrome" className="video-end-card">
 						<Link
 							className="button button--primary"
 							href={cta}
@@ -427,165 +402,75 @@ export default function SharePlayer({
 					</div>
 				)}
 				<div className="video-toolbar" role="group" aria-label="Playback controls">
-					<div
-						ref={markers}
-						className="timeline-markers"
-						aria-label="Comments and reactions on the timeline"
-					>
-						{clusterTimeline(
-							[
-								...comments.map(
-									(item): TimelineItem => ({
-										timestamp: item.timestamp,
-										kind: "comment",
-										label: `${item.author_name}: ${item.text}`,
-									}),
-								),
-								...reactions.map(
-									(item): TimelineItem => ({
-										timestamp: item.timestamp,
-										kind: "reaction",
-										emoji: item.emoji,
-										label: `${item.emoji} reaction`,
-									}),
-								),
-								...data.chapters.map(
-									(item): TimelineItem => ({
-										timestamp: item.timestamp,
-										kind: "chapter",
-										label: `Chapter: ${item.title}`,
-									}),
-								),
-							],
-							duration,
-							trackWidth,
-						).map((cluster, index) => (
-							<Tooltip key={`timeline-${index}`}>
-								<Button
-									size="sm"
-									variant={cluster.members.length > 1 ? "primary" : "ghost"}
-									className="timeline-marker"
-									style={{
-										left: `${duration ? Math.max(2, Math.min(98, (cluster.time / duration) * 100)) : 2}%`,
-									}}
-									aria-label={`${cluster.members.length > 1 ? `${cluster.members.length} items` : cluster.members[0].label} at ${formatTimestamp(cluster.time)}`}
-									onPress={() => seek(cluster.members[0].timestamp)}
-								>
-									{cluster.members.length > 1 ? (
-										cluster.members.length
-									) : cluster.members[0].kind === "reaction" ? (
-										<span aria-hidden="true">{cluster.members[0].emoji}</span>
-									) : cluster.members[0].kind === "comment" ? (
-										<ChatCircleIcon size={12} />
-									) : (
-										"•"
-									)}
-								</Button>
-								<Tooltip.Content>
-									{cluster.members
-										.map(
-											(item) =>
-												`${formatTimestamp(item.timestamp)} ${item.label}`,
-										)
-										.join(" · ")}
-								</Tooltip.Content>
-							</Tooltip>
-						))}
-					</div>
-					<div className="video-progress">
-						<ProgressBar
-							aria-label="Video progress"
-							value={Math.min(time, duration || 0)}
-							minValue={0}
-							maxValue={duration || 1}
-							size="sm"
-							valueLabel={`${formatTimestamp(time)} of ${formatTimestamp(duration)}`}
-						>
-							<ProgressBar.Track>
-								<ProgressBar.Fill />
-							</ProgressBar.Track>
-						</ProgressBar>
-						<input
-							className="video-seek-input"
-							type="range"
-							aria-label="Seek video"
-							aria-valuetext={`${formatTimestamp(time)} of ${formatTimestamp(duration)}`}
-							min={0}
-							max={duration || 1}
-							step={0.1}
-							value={Math.min(time, duration || 0)}
-							disabled={!duration}
-							onChange={(event) => seek(Number(event.currentTarget.value))}
-						/>
-					</div>
-					<div className="video-controls">
-						<Button
-							isIconOnly
-							size="sm"
-							variant="ghost"
-							aria-label={playing ? "Pause" : "Play"}
-							onPress={() => void togglePlay()}
-						>
-							{playing ? (
-								<PauseIcon size={18} weight="fill" />
-							) : (
-								<PlayIcon size={18} weight="fill" />
-							)}
-						</Button>
-						<Button
-							isIconOnly
-							size="sm"
-							variant="ghost"
-							className="skip-control"
-							aria-label="Back 5 seconds"
-							onPress={() => seek(time - 5)}
-						>
-							<RewindIcon size={18} />
-						</Button>
-						<Button
-							isIconOnly
-							size="sm"
-							variant="ghost"
-							className="skip-control"
-							aria-label="Forward 5 seconds"
-							onPress={() => seek(time + 5)}
-						>
-							<FastForwardIcon size={18} />
-						</Button>
-						<Button
-							isIconOnly
-							size="sm"
-							variant="ghost"
-							aria-label={muted || volume === 0 ? "Unmute" : "Mute"}
-							onPress={toggleMute}
-						>
-							{muted || volume === 0 ? (
-								<SpeakerSlashIcon size={18} />
-							) : (
-								<SpeakerHighIcon size={18} />
-							)}
-						</Button>
-						<input
-							className="volume-control"
-							aria-label="Volume"
-							type="range"
-							min={0}
-							max={1}
-							step={0.05}
-							value={muted ? 0 : volume}
-							onChange={(event) => {
-								const value = Number(event.currentTarget.value);
-								if (videoRef.current) {
-									videoRef.current.volume = value;
-									videoRef.current.muted = value === 0;
-									if (value) savedVolume.current = value;
-								}
-							}}
-						/>
-						<span className="video-time">
-							{formatTimestamp(time)} / {formatTimestamp(duration)}
+					<MediaControlBar className="video-controls">
+						<MediaPlayButton />
+						<MediaMuteButton ref={muteButton} />
+						<MediaVolumeRange className="volume-control" />
+						<span className="video-time">{formatTimestamp(time)}</span>
+						<div className="video-timeline">
+							<div
+								ref={markers}
+								className="timeline-markers"
+								aria-label="Comments and reactions on the timeline"
+							>
+								{clusterTimeline(
+									[
+										...comments.map(
+											(item): TimelineItem => ({
+												timestamp: item.timestamp,
+												kind: "comment",
+												label: `${item.author_name}: ${item.text}`,
+											}),
+										),
+										...reactions.map(
+											(item): TimelineItem => ({
+												timestamp: item.timestamp,
+												kind: "reaction",
+												emoji: item.emoji,
+												label: `${item.emoji} reaction`,
+											}),
+										),
+										...data.chapters.map(
+											(item): TimelineItem => ({
+												timestamp: item.timestamp,
+												kind: "chapter",
+												label: `Chapter: ${item.title}`,
+											}),
+										),
+									],
+									duration,
+									trackWidth,
+								).map((cluster, index) => (
+									<Tooltip delay={250} key={`timeline-${index}`}>
+										<Button
+											size="sm"
+											variant="ghost"
+											className="timeline-marker"
+											isIconOnly
+											style={{
+												left: `${duration ? Math.max(2, Math.min(98, (cluster.time / duration) * 100)) : 2}%`,
+											}}
+											aria-label={`${cluster.members.length > 1 ? `${cluster.members.length} items` : cluster.members[0].label} at ${formatTimestamp(cluster.time)}`}
+											onPress={() => seek(cluster.members[0].timestamp)}
+										>
+											<span className="marker-dot" aria-hidden="true" />
+										</Button>
+										<Tooltip.Content>
+											{cluster.members
+												.map(
+													(item) =>
+														`${formatTimestamp(item.timestamp)} ${item.label}`,
+												)
+												.join(" · ")}
+										</Tooltip.Content>
+									</Tooltip>
+								))}
+							</div>
+							<MediaTimeRange />
+						</div>
+						<span className="video-time video-duration">
+							{formatTimestamp(duration)}
 						</span>
-						<span className="control-spacer" />
 						{data.segments.length > 0 && (
 							<Button
 								isIconOnly
@@ -598,53 +483,42 @@ export default function SharePlayer({
 								<ClosedCaptioningIcon size={18} />
 							</Button>
 						)}
-						<Dropdown onOpenChange={setSpeedMenuOpen}>
-							<Button
-								size="sm"
-								variant="ghost"
-								aria-label={`Playback speed: ${speed}×`}
-							>
-								{speed}×
-							</Button>
-							<Dropdown.Popover
-								UNSTABLE_portalContainer={
-									isFullscreen ? (shell.current ?? undefined) : undefined
-								}
-							>
-								<Dropdown.Menu
-									aria-label="Playback speed"
-									selectionMode="single"
-									selectedKeys={new Set([String(speed)])}
-									onAction={(key) => {
-										if (videoRef.current)
-											videoRef.current.playbackRate = Number(key);
-									}}
+						<UNSAFE_PortalProvider
+							getContainer={isFullscreen ? () => shell.current : undefined}
+						>
+							<Dropdown onOpenChange={setSpeedMenuOpen}>
+								<Button
+									size="sm"
+									variant="ghost"
+									aria-label={`Playback speed: ${speed}×`}
 								>
-									{[0.5, 1, 1.25, 1.5, 2].map((rate) => (
-										<Dropdown.Item
-											key={rate}
-											id={String(rate)}
-											textValue={`${rate}×`}
-										>
-											<Label>{rate}×</Label>
-											<Dropdown.ItemIndicator />
-										</Dropdown.Item>
-									))}
-								</Dropdown.Menu>
-							</Dropdown.Popover>
-						</Dropdown>
-						{pip && (
-							<Button
-								isIconOnly
-								size="sm"
-								variant="ghost"
-								className="pip-control"
-								aria-label="Picture in picture"
-								onPress={() => void pictureInPicture()}
-							>
-								<PictureInPictureIcon size={18} />
-							</Button>
-						)}
+									{speed}×
+								</Button>
+								<Dropdown.Popover>
+									<Dropdown.Menu
+										aria-label="Playback speed"
+										selectionMode="single"
+										selectedKeys={new Set([String(speed)])}
+										onAction={(key) => {
+											if (videoRef.current)
+												videoRef.current.playbackRate = Number(key);
+										}}
+									>
+										{[0.5, 1, 1.25, 1.5, 2].map((rate) => (
+											<Dropdown.Item
+												key={rate}
+												id={String(rate)}
+												textValue={`${rate}×`}
+											>
+												<Label>{rate}×</Label>
+												<Dropdown.ItemIndicator />
+											</Dropdown.Item>
+										))}
+									</Dropdown.Menu>
+								</Dropdown.Popover>
+							</Dropdown>
+						</UNSAFE_PortalProvider>
+						<MediaPipButton className="pip-control" />
 						<Button
 							isIconOnly
 							size="sm"
@@ -658,9 +532,9 @@ export default function SharePlayer({
 								<ArrowsOutIcon size={18} />
 							)}
 						</Button>
-					</div>
+					</MediaControlBar>
 				</div>
-			</div>
+			</MediaController>
 		</Card>
 	);
 }

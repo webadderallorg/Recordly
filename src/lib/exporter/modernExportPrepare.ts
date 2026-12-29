@@ -13,6 +13,7 @@ import type { ModernExportHooks } from "./modernExportHooks";
 import { cleanup } from "./modernExportResources";
 import type { ModernExportSession } from "./modernExportSession";
 import { FrameRenderer as ModernFrameRenderer } from "./modernFrameRenderer";
+import { prepareEditedAudio } from "./modernNativeAudioMux";
 import { usesMetalExport } from "./modernNativeStaticEligibility";
 import { VideoMuxer } from "./muxer";
 
@@ -22,6 +23,7 @@ import type { ExportResult } from "./types";
 type Hooks = Pick<
 	ModernExportHooks,
 	| "buildNativeAudioPlan"
+	| "renderEditedAudioForNativeMux"
 	| "getNativeStaticLayoutEffectiveDuration"
 	| "getRuntimePlatform"
 	| "initializeEncoder"
@@ -245,11 +247,15 @@ export async function prepareExportAttempt(
 	const shouldUsePitchPreservingFfmpegAudio =
 		nativeAudioPlan.audioMode === "edited-track" &&
 		nativeAudioPlan.strategy === "filtergraph-fast-path";
+	const needsOfflineMix =
+		nativeAudioPlan.audioMode === "edited-track" &&
+		nativeAudioPlan.strategy === "offline-render-fallback";
 	const shouldUseFfmpegAudioFallback =
 		!useNativeEncoder &&
 		nativeAudioPlan.audioMode !== "none" &&
 		// The PCM/FFmpeg path preserves AAC priming; WebCodecs AAC can shift clip cuts.
-		(requiresClipTimelineRendering(session.config.clipRegions) ||
+		(needsOfflineMix ||
+			requiresClipTimelineRendering(session.config.clipRegions) ||
 			shouldUsePitchPreservingFfmpegAudio ||
 			!(await isAacAudioEncodingSupported()));
 	const effectiveDuration = session.browser.streamingDecoder.getEffectiveDuration(
@@ -271,6 +277,20 @@ export async function prepareExportAttempt(
 			session.browser.disposeEncoder(session.flow, session.metrics);
 			return { kind: "complete", result: staticLayoutResult };
 		}
+	}
+
+	// Complete the mix before encoding frames. Both streaming backends mux
+	// this same WAV, so a failed input cannot waste a full video render.
+	if (needsOfflineMix) {
+		session.config.onStage?.("prepare-native-audio");
+		// Only keep the file for this streaming attempt. A previous static
+		// attempt may already have consumed its own temporary file.
+		nativeAudioPlan.renderedAudio = await prepareEditedAudio(
+			session,
+			hooks,
+			nativeAudioPlan,
+			totalFrames,
+		);
 	}
 
 	if (shouldDeferNativeEncoderStart && !useNativeEncoder) {

@@ -103,15 +103,18 @@ export function shouldSeekWebcamMedia({
 }
 
 /** Missing ranges means an original recording; an empty list means no webcam frames. */
-export function isWebcamVisibleAtSourceTime(
-	webcam: { visibleRanges?: { startMs: number; endMs: number }[] } | undefined,
-	sourceTimeSeconds: number,
+export function isWebcamVisibleAtTime(
+	webcam:
+		| { hideAfterMs?: number; visibleRanges?: { startMs: number; endMs: number }[] }
+		| undefined,
+	sourceMs: number,
+	timelineMs: number,
 ): boolean {
+	// The inspector stores whole milliseconds, even when paused on a fractional frame.
+	if (webcam?.hideAfterMs !== undefined && Math.round(timelineMs) >= webcam.hideAfterMs)
+		return false;
 	return (
 		!webcam?.visibleRanges ||
-		webcam.visibleRanges.some(
-			({ startMs, endMs }) =>
-				sourceTimeSeconds * 1000 >= startMs && sourceTimeSeconds * 1000 < endMs,
-		)
+		webcam.visibleRanges.some(({ startMs, endMs }) => sourceMs >= startMs && sourceMs < endMs)
 	);
 }

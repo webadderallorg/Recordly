@@ -1,9 +1,10 @@
-import { Avatar, Button, Input, Label, Link, Skeleton, TextField, toast } from "@heroui/react";
+import { Avatar, Button, Input, Label, Skeleton, TextField, toast } from "@heroui/react";
 import {
 	ArrowClockwiseIcon,
 	ChatCircleIcon,
-	HouseIcon,
+	InfoIcon,
 	LockKeyIcon,
+	SidebarSimpleIcon,
 	UserCircleIcon,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -22,10 +23,9 @@ import {
 	verifyPassword,
 } from "../scripts/api";
 import { getCreatorAvatarUrl } from "../scripts/shareModel";
-import ShareDetails from "./ShareDetails";
 import ShareFeedback from "./ShareFeedback";
 import SharePlayer from "./SharePlayer";
-import { CenteredCard, CopyButton, Notice, Notifications } from "./ShareUI";
+import { avatarInitials, Brand, CenteredCard, CopyButton, Notice, Notifications } from "./ShareUI";
 import ThemeToggle from "./ThemeToggle";
 
 const reactions = [
@@ -50,17 +50,18 @@ function Recording({ data }: { data: ShareData }) {
 	}, {});
 	const [reacting, setReacting] = useState<string | null>(null);
 	const [selectedTab, setSelectedTab] = useState("comments");
+	const [panelVisible, setPanelVisible] = useState(true);
 	const [mobileView, setMobileView] = useState("watch");
-	const openFeedback = () => {
-		setSelectedTab("comments");
+	const openPanel = (tab: "comments" | "overview") => {
+		setSelectedTab(tab);
 		setMobileView("feedback");
 		requestAnimationFrame(() => {
-			if (data.video.feedback_enabled === false) {
-				document
-					.querySelector('aside[aria-label="Recording feedback"]')
-					?.scrollIntoView({ block: "nearest" });
+			if (tab === "comments" && composerRef.current?.offsetHeight) {
+				composerRef.current.focus();
 			} else {
-				composerRef.current?.focus();
+				document
+					.querySelector<HTMLElement>('.feedback-card [role="tab"][aria-selected="true"]')
+					?.focus();
 			}
 		});
 	};
@@ -109,24 +110,27 @@ function Recording({ data }: { data: ShareData }) {
 	const creatorName = data.creator?.name?.trim() || "Recordly creator";
 	const creatorAvatarUrl = getCreatorAvatarUrl(data.creator?.avatar_url);
 	return (
-		<div className="recording-app" data-mobile-view={mobileView}>
+		<div
+			className="recording-app"
+			data-mobile-view={mobileView}
+			data-panel-visible={panelVisible}
+		>
 			<header className="viewer-header">
-				<nav className="viewer-breadcrumb" aria-label="Breadcrumb">
-					<Link href="/library" className="viewer-home">
-						<HouseIcon size={16} weight="fill" /> Home
-					</Link>
-					<span aria-hidden="true" className="viewer-slash">
-						/
-					</span>
-					<h1 className="viewer-project-title" title={video.title}>
-						{video.title}
-					</h1>
-				</nav>
+				<Brand />
 				<div className="viewer-heading-actions">
 					<ThemeToggle />
 					<CopyButton time={time} />
-					<Button size="sm" variant="ghost" onPress={openFeedback}>
-						Feedback…
+					<Button
+						isIconOnly
+						size="sm"
+						variant="ghost"
+						className="panel-toggle"
+						aria-label={panelVisible ? "Hide recording panel" : "Show recording panel"}
+						aria-controls="recording-panel"
+						aria-expanded={panelVisible}
+						onPress={() => setPanelVisible((visible) => !visible)}
+					>
+						<SidebarSimpleIcon size={18} mirrored />
 					</Button>
 				</div>
 			</header>
@@ -151,6 +155,9 @@ function Recording({ data }: { data: ShareData }) {
 						seek={seek}
 					/>
 					<section className="viewer-data" aria-label="Recording information">
+						<h1 className="viewer-project-title" title={video.title}>
+							{video.title}
+						</h1>
 						<div className="viewer-data-heading">
 							<div className="viewer-identity">
 								<Avatar aria-hidden="true" size="sm">
@@ -163,13 +170,7 @@ function Recording({ data }: { data: ShareData }) {
 									)}
 									<Avatar.Fallback>
 										{creatorName !== "Recordly creator" ? (
-											creatorName
-												.split(/\s+/)
-												.filter(Boolean)
-												.slice(0, 2)
-												.map((part) => part[0])
-												.join("")
-												.toUpperCase()
+											avatarInitials(creatorName)
 										) : (
 											<UserCircleIcon size={24} />
 										)}
@@ -188,39 +189,49 @@ function Recording({ data }: { data: ShareData }) {
 								</div>
 							</div>
 							<div className="reaction-rail">
-								<div className="reaction-buttons" aria-label="Reactions">
-									{reactions.map(({ emoji, label }) => (
-										<Button
-											key={emoji}
-											size="sm"
-											variant="ghost"
-											aria-label={`${label}${counts[emoji] ? `, ${counts[emoji]} ${counts[emoji] === 1 ? "reaction" : "reactions"}` : ""}`}
-											isDisabled={
-												reacting !== null ||
-												video.feedback_enabled === false
-											}
-											onPress={() => void react(emoji)}
-										>
-											<span aria-hidden="true">{emoji}</span>
-											{counts[emoji] > 0 && <span>{counts[emoji]}</span>}
-										</Button>
-									))}
-								</div>
+								{video.feedback_enabled !== false && (
+									<div
+										className="reaction-buttons"
+										role="group"
+										aria-label="Reactions"
+									>
+										{reactions.map(({ emoji, label }) => (
+											<Button
+												key={emoji}
+												size="sm"
+												variant="ghost"
+												aria-label={`${label}${counts[emoji] ? `, ${counts[emoji]} ${counts[emoji] === 1 ? "reaction" : "reactions"}` : ""}`}
+												isDisabled={reacting !== null}
+												onPress={() => void react(emoji)}
+											>
+												<span aria-hidden="true">{emoji}</span>
+												{counts[emoji] > 0 && <span>{counts[emoji]}</span>}
+											</Button>
+										))}
+									</div>
+								)}
+								<Button
+									className="mobile-comment-button"
+									size="sm"
+									variant="secondary"
+									onPress={() => openPanel("overview")}
+								>
+									<InfoIcon size={17} /> Details
+								</Button>
 								<Button
 									className="mobile-comment-button"
 									size="sm"
 									variant="primary"
-									onPress={openFeedback}
+									onPress={() => openPanel("comments")}
 								>
 									<ChatCircleIcon size={17} />
 									{video.feedback_enabled === false ? "Comments" : "Comment"}
 								</Button>
 							</div>
 						</div>
-						<ShareDetails data={data} time={time} seek={seek} />
 					</section>
 				</main>
-				<aside aria-label="Recording feedback">
+				<aside id="recording-panel" aria-label="Recording feedback">
 					<ShareFeedback
 						data={data}
 						time={time}
@@ -292,20 +303,22 @@ export default function SharePage() {
 		<>
 			<Notifications />
 			{view === "loading" ? (
-				<div className="recording-app">
+				<div className="recording-app" data-mobile-view="watch">
+					<div className="viewer-header">
+						<Skeleton className="loading-title" />
+					</div>
 					<div
 						className="share-workspace"
 						aria-label="Loading recording"
 						aria-busy="true"
 					>
 						<div className="recording-column">
-							<div>
-								<Skeleton className="loading-title" />
-								<Skeleton className="loading-meta" />
-							</div>
 							<Skeleton className="loading-video" />
+							<Skeleton className="loading-meta" />
 						</div>
-						<Skeleton className="loading-sidebar" />
+						<aside>
+							<Skeleton className="loading-sidebar" />
+						</aside>
 					</div>
 				</div>
 			) : view === "recording" && data ? (

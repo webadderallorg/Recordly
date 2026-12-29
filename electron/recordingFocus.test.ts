@@ -147,3 +147,14 @@ it("does not dim the desktop when selecting a source before recording", async ()
 	controller.sourceChanged(null);
 	expect(vi.getTimerCount()).toBe(0);
 });
+
+it("skips window lookups and mask timers when dimming is disabled", async () => {
+	const { deps } = fixture();
+	const controller = createRecordingFocusController({ ...deps, enabled: () => false });
+	await controller.start(source);
+	controller.sourceChanged(source);
+	await vi.advanceTimersByTimeAsync(1000);
+	expect(deps.resolve).not.toHaveBeenCalled();
+	expect(deps.show).not.toHaveBeenCalled();
+	expect(vi.getTimerCount()).toBe(0);
+});

@@ -86,7 +86,8 @@ describe("preview proxy IPC", () => {
 			getPackagedRendererBaseUrl: () => "http://127.0.0.1:43820",
 		}));
 		vi.doMock("../preview-proxy/nativeTranscode", () => ({ runNativePreviewProxy: runNative }));
-		directory = (await import("../preview-proxy/storage")).previewDirectory(profile);
+		const storage = await import("../preview-proxy/storage");
+		directory = storage.previewDirectory(profile);
 		const media = await import("../../mediaServer");
 		server = media.createMediaServer();
 		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -97,7 +98,11 @@ describe("preview proxy IPC", () => {
 		);
 		approved = (await import("../state")).approvedLocalReadPaths;
 		approved.add(source);
+		// Registration starts a background sweep. Let it finish before a test
+		// creates legacy files and runs a second sweep over the same profile.
+		const startupCleanup = vi.spyOn(storage, "clearLegacySessions");
 		(await import("./previewProxy")).registerPreviewProxyHandlers();
+		await Promise.all(startupCleanup.mock.results.map(({ value }) => value));
 	});
 	afterEach(async () => {
 		owner.sender.emit("destroyed");

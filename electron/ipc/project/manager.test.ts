@@ -107,6 +107,207 @@ describe("local media path policy", () => {
 		await expect(getRecordingsDir()).resolves.toBe(target);
 	});
 
+	it("keeps an external copy discoverable until recent history can be written again", async () => {
+		const manager = await import("./manager");
+		const { RECENT_PROJECTS_FILE } = await import("../constants");
+		const { duplicateLibraryProject } = await import("./duplicateLibraryProject");
+		const state = await import("../state");
+		await manager.getProjectsDir();
+		const source = path.join(tempRoot, "External.recordly");
+		await fs.writeFile(
+			source,
+			JSON.stringify({ version: 1, videoPath: "video.mp4", editor: {} }),
+		);
+		await manager.rememberRecentProject(source);
+		state.setCurrentProjectPath(source);
+		const copy = await duplicateLibraryProject(await manager.requireLibraryProject(source));
+		const write = vi.spyOn(fs, "writeFile").mockRejectedValue(new Error("disk full"));
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		try {
+			expect(await manager.rememberProjectCopy(copy)).toContain("disk full");
+			const library = await manager.listProjectLibraryEntries();
+			expect(library.warning).toContain("disk full");
+			expect(library.entries.map((entry) => entry.path)).toContain(copy);
+			await expect(manager.requireLibraryProject(copy)).resolves.toBe(copy);
+			expect(state.currentProjectPath).toBe(source);
+			const removed = await duplicateLibraryProject(source);
+			await manager.rememberProjectCopy(removed);
+			await fs.unlink(removed);
+			manager.forgetPendingProjectCopy(removed);
+			expect(await manager.loadRecentProjectPaths()).not.toContain(removed);
+		} finally {
+			write.mockRestore();
+			warn.mockRestore();
+		}
+		// A concurrent refresh started before duplication and saved a stale list.
+		await manager.saveRecentProjectPaths([source]);
+		expect((await manager.listProjectLibraryEntries()).warning).toBeUndefined();
+		expect(JSON.parse(await fs.readFile(RECENT_PROJECTS_FILE, "utf8")).paths).toContain(copy);
+		await manager.saveRecentProjectPaths([source]);
+		expect(await manager.loadRecentProjectPaths()).toEqual([source]);
+	});
+
+	it("publishes external copies before history I/O and transfers them during a rename", async () => {
+		const manager = await import("./manager");
+		const { duplicateLibraryProject } = await import("./duplicateLibraryProject");
+		const { renameLibraryProject } = await import("./renameLibraryProject");
+		const { withStableProjectNames } = await import("./projectAccess");
+		const state = await import("../state");
+		const source = path.join(tempRoot, "External.recordly");
+		await fs.writeFile(
+			source,
+			JSON.stringify({ version: 1, videoPath: "shared.mp4", editor: {} }),
+		);
+		await manager.rememberRecentProject(source);
+		state.setCurrentProjectPath(source);
+		const copy = await duplicateLibraryProject(source);
+		// This is the first instant a source-deletion scan may acquire its reservation.
+		await withStableProjectNames(async () => {
+			expect(await manager.requireLibraryProject(copy)).toBe(copy);
+		});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		const write = vi.spyOn(fs, "writeFile").mockRejectedValue(new Error("disk full"));
+		try {
+			expect(await manager.rememberProjectCopy(copy)).toContain("disk full");
+			const renamed = await renameLibraryProject(copy, "Renamed", [copy], () => []);
+			expect(await manager.rememberProjectCopy(renamed)).toContain("disk full");
+			const candidates = await manager.loadRecentProjectPaths();
+			expect(candidates).toContain(renamed);
+			expect(candidates).not.toContain(copy);
+			const { entries } = await manager.listProjectLibraryEntries();
+			expect(entries.map((entry) => entry.path)).toContain(renamed);
+			expect(state.currentProjectPath).toBe(source);
+		} finally {
+			write.mockRestore();
+			warn.mockRestore();
+		}
+	});
+
+	it("does not let an older library scan overwrite a newer external registration", async () => {
+		const manager = await import("./manager");
+		const { duplicateLibraryProject } = await import("./duplicateLibraryProject");
+		const { RECENT_PROJECTS_FILE } = await import("../constants");
+		await manager.getProjectsDir();
+		const source = path.join(tempRoot, "External.recordly");
+		await fs.writeFile(
+			source,
+			JSON.stringify({ version: 1, videoPath: "video.mp4", editor: {} }),
+		);
+		await manager.rememberRecentProject(source);
+		const revision = await fs.stat(source);
+		const paused = Promise.withResolvers<void>();
+		const resume = Promise.withResolvers<void>();
+		const stat = vi.spyOn(fs, "stat").mockImplementationOnce(async () => {
+			paused.resolve();
+			await resume.promise;
+			return revision;
+		});
+		try {
+			const older = manager.listProjectLibraryEntries();
+			await paused.promise;
+			const copy = await duplicateLibraryProject(source);
+			// The external stat is still paused. Registration and another scan must finish first.
+			expect(await manager.rememberProjectCopy(copy)).toBeUndefined();
+			const newer = await manager.listProjectLibraryEntries();
+			expect(newer.entries.map((entry) => entry.path)).toContain(copy);
+			resume.resolve();
+			expect((await older).warning).toBeUndefined();
+			expect(JSON.parse(await fs.readFile(RECENT_PROJECTS_FILE, "utf8")).paths).toContain(
+				copy,
+			);
+		} finally {
+			resume.resolve();
+			stat.mockRestore();
+		}
+	});
+
+	it("releases history after a stalled rename lookup and discards its late result", async () => {
+		const manager = await import("./manager");
+		const external = path.join(tempRoot, "External.recordly");
+		const local = path.join(tempRoot, "Local.recordly");
+		await manager.rememberRecentProject(external);
+		const started = Promise.withResolvers<void>();
+		const lookup = Promise.withResolvers<string[]>();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			const rename = manager.updateRecentProjectPaths(() => {
+				started.resolve();
+				return lookup.promise;
+			});
+			const timeout = expect(rename).rejects.toThrow("timed out");
+			await started.promise;
+			const registration = manager.rememberRecentProject(local);
+			await vi.advanceTimersByTimeAsync(5000);
+			await timeout;
+			await registration;
+			expect(await manager.loadRecentProjectPaths()).toEqual([local, external]);
+
+			const writes = vi.spyOn(fs, "writeFile");
+			try {
+				lookup.resolve([]);
+				expect(await manager.loadRecentProjectPaths()).toEqual([local, external]);
+				expect(writes).not.toHaveBeenCalled();
+			} finally {
+				writes.mockRestore();
+			}
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("returns healthy projects without pruning history when a remembered volume stops responding", async () => {
+		const manager = await import("./manager");
+		const projects = await manager.getProjectsDir();
+		const local = path.join(projects, "Local.recordly");
+		const external = path.join(tempRoot, "External.recordly");
+		await fs.writeFile(local, "{}");
+		await manager.saveRecentProjectPaths([external]);
+		const paused = Promise.withResolvers<void>();
+		const resume = Promise.withResolvers<void>();
+		const realStat = fs.stat;
+		const stat = vi.spyOn(fs, "stat").mockImplementation(async (file, options) => {
+			if (file === external) {
+				paused.resolve();
+				await resume.promise;
+			}
+			return realStat(file, options);
+		});
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			const scan = manager.listProjectLibraryEntries();
+			await paused.promise;
+			// Give local thumbnail I/O time to complete before expiring only the stalled read.
+			await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1), { interval: 5 });
+			await vi.advanceTimersByTimeAsync(5000);
+			const { entries, warning } = await scan;
+			expect(warning).toContain("timed out");
+			expect(entries.map((entry) => entry.path)).toEqual([local]);
+			expect(await manager.loadRecentProjectPaths()).toEqual([external]);
+		} finally {
+			resume.resolve();
+			stat.mockRestore();
+			vi.useRealTimers();
+		}
+	});
+
+	it("preserves remembered projects when the filesystem itself reports a timeout", async () => {
+		const manager = await import("./manager");
+		await manager.getProjectsDir();
+		const external = path.join(tempRoot, "Network.recordly");
+		await manager.saveRecentProjectPaths([external]);
+		const stat = vi
+			.spyOn(fs, "stat")
+			.mockRejectedValueOnce(
+				Object.assign(new Error("volume timeout"), { code: "ETIMEDOUT" }),
+			);
+		try {
+			expect((await manager.listProjectLibraryEntries()).warning).toContain("volume timeout");
+			expect(await manager.loadRecentProjectPaths()).toEqual([external]);
+		} finally {
+			stat.mockRestore();
+		}
+	});
+
 	it("keeps recent projects available when the recordings directory cannot be opened", async () => {
 		const manager = await import("./manager");
 		const unavailable = path.join(tempRoot, "unavailable");
@@ -859,6 +1060,17 @@ describe("local media path policy", () => {
 		expect(await findThumbnail()).toBe(legacy);
 	});
 
+	// Rename intentionally returns before WebP cleanup. Its lock retries can still
+	// create a directory after the orphan sweep and race removal of the test root.
+	async function trackThumbnailCleanup() {
+		const cleanup = vi.spyOn(await import("./thumbnailOwnership"), "removeThumbnail");
+		return async () => {
+			const tasks = cleanup.mock.results.map((result) => result.value);
+			cleanup.mockRestore();
+			await Promise.allSettled(tasks);
+		};
+	}
+
 	it.each([
 		"managed PNG",
 		"legacy PNG",
@@ -884,13 +1096,18 @@ describe("local media path policy", () => {
 			`data:image/webp;base64,${webpThumbnail().toString("base64")}`,
 		);
 
-		await renameLibraryProject(
-			source,
-			"Renamed",
-			[source],
-			() => [],
-			manager.getProjectThumbnailPaths,
-		);
+		const waitForCleanup = await trackThumbnailCleanup();
+		try {
+			await renameLibraryProject(
+				source,
+				"Renamed",
+				[source],
+				() => [],
+				manager.getProjectThumbnailPaths,
+			);
+		} finally {
+			await waitForCleanup();
+		}
 		expect((await manager.buildProjectLibraryEntry(target, projects))?.thumbnailPath).toBe(
 			await manager.getProjectThumbnailPath(target),
 		);
@@ -917,6 +1134,7 @@ describe("local media path policy", () => {
 		await manager.saveProjectThumbnail(source, data);
 		const unlockSource = await lock(sourceWebp, { realpath: false });
 		const unlockTarget = await lock(targetWebp, { realpath: false });
+		const waitForCleanup = await trackThumbnailCleanup();
 		try {
 			await expect(
 				renameLibraryProject(
@@ -936,6 +1154,7 @@ describe("local media path policy", () => {
 		} finally {
 			await unlockTarget();
 			await unlockSource();
+			await waitForCleanup();
 		}
 		await manager.pruneOrphanProjectThumbnails();
 		await expect(fs.stat(sourceWebp + ".owner")).rejects.toMatchObject({ code: "ENOENT" });

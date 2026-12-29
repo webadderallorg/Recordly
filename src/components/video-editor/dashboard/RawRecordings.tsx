@@ -68,7 +68,7 @@ export function RawThumbnail({
 					preload="metadata"
 					onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)}
 					onDurationChange={(event) => setDuration(event.currentTarget.duration)}
-					className="h-full w-full object-cover"
+					className="h-full w-full bg-[#e9edf5] object-contain"
 					onTimeUpdate={(event) => {
 						if (event.currentTarget.currentTime >= 5) event.currentTarget.pause();
 					}}

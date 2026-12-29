@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 82">
+  <defs>
+    <linearGradient id="velvet" x1=".18" y1=".14" x2=".68" y2=".88">
+      <stop stop-color="#ff7770"/>
+      <stop offset=".34" stop-color="#ff363b"/>
+      <stop offset=".77" stop-color="#df082d"/>
+      <stop offset="1" stop-color="#980c2e"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".8" y1=".1" x2=".25" y2=".8">
+      <stop stop-color="#fa2936"/>
+      <stop offset="1" stop-color="#880826"/>
+    </linearGradient>
+    <linearGradient id="fleece" x1=".55" y1=".3" x2=".43" y2=".8">
+      <stop stop-color="#fff"/>
+      <stop offset=".64" stop-color="#f4f7ff"/>
+      <stop offset="1" stop-color="#c3d2ed"/>
+    </linearGradient>
+    <radialGradient id="puff" cx=".36" cy=".25" r=".79">
+      <stop offset=".32" stop-color="#fff"/>
+      <stop offset=".75" stop-color="#edf3ff"/>
+      <stop offset="1" stop-color="#bcccea"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#fold)" d="M63 5C89-4 106 13 104 45L91 49Q88 29 68 30Z"/>
+  <path fill="url(#velvet)" d="M9 43C21 22 49 2 73 2Q88 2 96 13C80 3 82 43 76 62Z"/>
+  <path fill="#fff" opacity=".21" d="M24 31Q42 10 68 6Q49 11 35 31Z"/>
+  <path fill="#9c0628" opacity=".56" d="M56 48Q72 41 78 23Q75 42 67 54Z"/>
+  <g stroke="#39487d" stroke-opacity=".16" stroke-width=".9">
+    <path fill="url(#fleece)" d="M3 43Q4 34 14 33Q20 29 29 33Q38 31 46 37Q56 36 63 43Q73 43 79 51C93 55 89 75 79 78Q72 83 63 77Q54 77 48 70Q39 71 33 65Q24 67 17 62Q7 63 4 56Q0 51 3 43Z"/>
+    <path fill="url(#puff)" d="M91 33Q94 27 101 29Q108 26 112 33Q119 35 118 43Q121 50 114 55Q111 62 103 61Q97 64 91 58Q84 57 84 49Q80 43 86 38Q86 34 91 33Z"/>
+  </g>
+</svg>

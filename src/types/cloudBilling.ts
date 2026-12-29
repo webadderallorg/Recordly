@@ -25,11 +25,25 @@ export const desktopPrices = {
 	"usd79-v2": 7900,
 	"usd99-v2": 9900,
 } as const;
-type DesktopOffer = keyof typeof desktopPrices;
+type FlexibleOffer = `usd${number}-v4`;
+type DesktopOffer = keyof typeof desktopPrices | FlexibleOffer;
+
+export function isDesktopExperiment(value: unknown): value is string {
+	return (
+		typeof value === "string" &&
+		/^flex(?:-current)?:[a-z][a-z0-9-]{0,39}:[a-f0-9]{16}(?::(?:[1-9]\d?|100))?$/.test(value)
+	);
+}
+
+function isFlexibleOffer(value: unknown): value is FlexibleOffer {
+	return typeof value === "string" && /^usd[1-9]\d{2,4}-v4$/.test(value);
+}
+
 export type DesktopVariant = "plus-only" | "desktop" | Exclude<DesktopOffer, "usd69-v1">;
 
 export function isDesktopVariant(value: unknown): value is DesktopVariant {
 	return (
+		isFlexibleOffer(value) ||
 		value === "plus-only" ||
 		value === "desktop" ||
 		(typeof value === "string" &&
@@ -39,11 +53,16 @@ export function isDesktopVariant(value: unknown): value is DesktopVariant {
 }
 
 export function verifiedDesktopPrice(
-	billing?: Pick<CloudBillingStatus, "desktopVariant" | "desktopOffer">,
+	billing?: Pick<CloudBillingStatus, "desktopVariant" | "desktopOffer" | "desktopExperiment">,
 ) {
 	const variant = billing?.desktopVariant;
 	const offer = billing?.desktopOffer;
 	if (!offer || variant === "plus-only") return undefined;
+	if (isFlexibleOffer(offer))
+		return variant === offer && isDesktopExperiment(billing?.desktopExperiment)
+			? Number(offer.slice(3, -3))
+			: undefined;
+	if (billing?.desktopExperiment !== undefined) return undefined;
 	if (variant === undefined || variant === "desktop")
 		return offer === "usd69-v1" ? desktopPrices[offer] : undefined;
 	return isDesktopVariant(variant) && variant === offer ? desktopPrices[offer] : undefined;
@@ -64,6 +83,7 @@ export interface CloudBillingInput {
 	keep?: number;
 	remaining?: number;
 	variant?: DesktopVariant;
+	experiment?: string;
 	surface?: "preview" | "checkout";
 	account?: string;
 	devices?: number;
@@ -71,8 +91,46 @@ export interface CloudBillingInput {
 	interval?: CloudBillingInterval;
 }
 
+const copyLimits = {
+	heading: 80,
+	subtitle: 120,
+	cloudButton: 40,
+	desktopButton: 40,
+	desktopHeading: 32,
+	cloudHeading: 28,
+	desktopBadge: 40,
+};
+export type PricingCopy = Partial<Record<keyof typeof copyLimits, string>>;
+
+function parsePricingCopy(value: unknown) {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+	const entries = Object.entries(value);
+	if (entries.length > 32) return undefined;
+	const result: Record<string, PricingCopy> = {};
+	for (const [locale, fields] of entries) {
+		if (!/^[a-z]{2,3}(-[A-Z]{2})?$/.test(locale) || !fields || typeof fields !== "object")
+			continue;
+		const copy: PricingCopy = {};
+		for (const key of Object.keys(copyLimits) as (keyof PricingCopy)[]) {
+			const text = fields[key];
+			if (
+				typeof text === "string" &&
+				text.length <= copyLimits[key] &&
+				text.trim() &&
+				!/[<>\u202a-\u202e]/.test(text) &&
+				!Array.from(text).some((c) => c.charCodeAt(0) < 32)
+			)
+				copy[key] = text.trim();
+		}
+		if (Object.keys(copy).length) result[locale] = copy;
+	}
+	return Object.keys(result).length ? result : undefined;
+}
+
 export interface CloudBillingStatus {
 	desktopVariant?: DesktopVariant;
+	desktopExperiment?: string;
+	desktopCopy?: Record<string, PricingCopy>;
 	desktopOffer?: DesktopOffer;
 	plan: "free" | "pro";
 	subscriptionStatus: string | null;
@@ -93,7 +151,7 @@ export interface CloudBillingUsage {
 }
 
 interface LicensePreview {
-	desktopPricingTest?: "offer-v1" | "price-v2" | "price-v3";
+	desktopPricingTest?: "offer-v1" | "price-v2" | "price-v3" | "flex";
 	/** Informational only. Never a valid checkout interval or entitlement. */
 	licensePreviewUsdCents?: number;
 }
@@ -187,7 +245,8 @@ export function parseCloudBillingCatalog(result: unknown): LicensePreview & {
 		throw new Error("Could not verify plan limits.");
 	const cents = value.licensePreviewUsdCents;
 	return {
-		...(value.desktopPricingTest === "offer-v1" ||
+		...(value.desktopPricingTest === "flex" ||
+		value.desktopPricingTest === "offer-v1" ||
 		value.desktopPricingTest === "price-v2" ||
 		value.desktopPricingTest === "price-v3"
 			? { desktopPricingTest: value.desktopPricingTest }
@@ -276,6 +335,12 @@ export function parseCloudBillingStatus(result: unknown): {
 			subscriptionStatus: billing.subscriptionStatus,
 			currentPeriodEnd: billing.currentPeriodEnd,
 			cancelAtPeriodEnd: billing.cancelAtPeriodEnd,
+			...(isDesktopExperiment(billing.desktopExperiment)
+				? {
+						desktopExperiment: billing.desktopExperiment,
+						desktopCopy: parsePricingCopy(billing.desktopCopy),
+					}
+				: {}),
 			...(isDesktopVariant(billing.desktopVariant)
 				? { desktopVariant: billing.desktopVariant }
 				: {}),

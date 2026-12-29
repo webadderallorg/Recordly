@@ -1,0 +1,22 @@
+.shell {
+	position: fixed;
+	top: 0;
+	left: 0;
+	z-index: -1;
+	border: 1px solid var(--separator);
+	background: var(--launch-bar-bg);
+	box-shadow: var(--launch-bar-shadow);
+	corner-shape: round;
+	pointer-events: none;
+}
+
+.shell[hidden] {
+	display: none;
+}
+
+/* The shell draws the surface until it lands on the panel. */
+:global([data-skydive="flying"]) {
+	border-color: transparent !important;
+	background: none !important;
+	box-shadow: none !important;
+}
