@@ -60,7 +60,12 @@ it("copies the error title and details from the shared action row", async () => 
 	expect(report.type).toBe(ErrorReportButton);
 	expect(action?.props.children).toBe("Copy");
 	action?.props.onPress();
-	await vi.waitFor(() => expect(native.success).toHaveBeenCalledWith("Error copied"));
+	await vi.waitFor(() =>
+		expect(native).toHaveBeenCalledWith(
+			"Error copied",
+			expect.objectContaining({ variant: "success" }),
+		),
+	);
 	expect(writeText).toHaveBeenCalledWith("Export failed\n\nEncoder unavailable");
 });
 it("preserves explicit actions and updates named notifications", () => {
@@ -92,7 +97,12 @@ it("localizes copy notifications using the saved language", async () => {
 	const { action } = errorPresentation();
 	expect(action?.props.children).toBe("Copiar");
 	action?.props.onPress();
-	await vi.waitFor(() => expect(native.success).toHaveBeenCalledWith("Error copiado"));
+	await vi.waitFor(() =>
+		expect(native).toHaveBeenCalledWith(
+			"Error copiado",
+			expect.objectContaining({ variant: "success" }),
+		),
+	);
 });
 
 it("offers reporting even when an error has its own retry action", () => {
@@ -200,6 +210,22 @@ it("keeps a named toast when its progress was replaced by an error", () => {
 	try {
 		applyFocusMode(true);
 		expect(native.close).not.toHaveBeenCalled();
+	} finally {
+		applyFocusMode(false);
+	}
+});
+
+it("copies error details without a success notification in Focus mode", async () => {
+	const writeText = vi.fn().mockResolvedValue(undefined);
+	vi.stubGlobal("navigator", { clipboard: { writeText } });
+	applyFocusMode(true);
+	try {
+		toast.error("Export failed");
+		errorPresentation().action?.props.onPress();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(writeText).toHaveBeenCalledWith("Export failed");
+		expect(native).toHaveBeenCalledOnce();
+		expect(native.success).not.toHaveBeenCalled();
 	} finally {
 		applyFocusMode(false);
 	}

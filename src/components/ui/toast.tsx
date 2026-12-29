@@ -62,7 +62,7 @@ function presentToast(title: ReactNode, options: Options = {}, variant: Variant 
 					onPress: () => {
 						void copyTextToClipboard(errorText).then(
 							() =>
-								heroToast.success(
+								toast.success(
 									translate("common.clipboard.errorCopied", "Error copied"),
 								),
 							() =>
