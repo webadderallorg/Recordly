@@ -1305,6 +1305,9 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 			...source,
 			videoPath,
 			webcamPath,
+			webcamBackgroundBlur: normalizeWebcamBackgroundBlurSettings(
+				media.webcamBackgroundBlur ?? source?.webcamBackgroundBlur,
+			),
 			timeOffsetMs: normalizeRecordingTimeOffsetMs(media.timeOffsetMs),
 		};
 		const token = randomUUID();

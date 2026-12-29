@@ -108,8 +108,21 @@ export function trackOmittedExportLayers(
 	};
 }
 
-export function showWebcamBackgroundBlurWarning() {
-	toast.warning(translate("settings.effects.webcamBackgroundBlurExportFallback"));
+export function createWebcamBlurFallbackHandler(sharing: boolean) {
+	let warned = false;
+	return () => {
+		// Shared exports upload immediately, without a local review step.
+		if (sharing)
+			throw new Error(
+				translate(
+					"settings.effects.webcamBackgroundBlurUnavailable",
+					"Background blur is unavailable.",
+				),
+			);
+		if (warned) return;
+		warned = true;
+		toast.warning(translate("settings.effects.webcamBackgroundBlurExportFallback"));
+	};
 }
 
 export function showCaptionSidecarWarning(result: {

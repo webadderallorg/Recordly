@@ -33,6 +33,8 @@ export interface WebcamBlurRuntime {
 export interface WebcamBlurFrameOptions {
 	amount: number;
 	frameKey?: string | number;
+	/** One preview's uninterrupted playback interval, independent of other consumers. */
+	signal?: AbortSignal;
 }
 
 type WebcamBlurRuntimeLoader = () => Promise<WebcamBlurRuntime>;
@@ -102,6 +104,7 @@ export class WebcamBackgroundBlurEngine {
 	private disposed = false;
 	private readonly pendingFrames = new Set<() => void>();
 	private lastFrameKey: string | number | undefined;
+	private lastSignal?: AbortSignal;
 	private lastAmount: number | undefined;
 	private snapshot: WebcamBackgroundBlurSnapshot = { status: "idle", error: null };
 
@@ -167,21 +170,16 @@ export class WebcamBackgroundBlurEngine {
 			enabled: true,
 			amount: options.amount,
 		});
-		if (
-			options.frameKey !== undefined &&
-			options.frameKey === this.lastFrameKey &&
-			normalized.amount === this.lastAmount &&
-			this.outputCanvas
-		) {
-			return this.outputCanvas;
-		}
-
 		const requestGeneration = this.generation;
+		const stale = () =>
+			this.disposed || requestGeneration !== this.generation || options.signal?.aborted;
+		// Check the cache inside the queue. Another preview can be drawing into the shared output.
 		const work = this.enqueue(async () => {
-			if (requestGeneration !== this.generation || this.disposed) return null;
+			if (stale()) return null;
 			if (
 				options.frameKey !== undefined &&
 				options.frameKey === this.lastFrameKey &&
+				options.signal === this.lastSignal &&
 				normalized.amount === this.lastAmount &&
 				this.outputCanvas
 			) {
@@ -190,7 +188,7 @@ export class WebcamBackgroundBlurEngine {
 
 			try {
 				const runtime = await this.ensureRuntime();
-				if (requestGeneration !== this.generation || this.disposed) return null;
+				if (stale()) return null;
 				// The video can advance during inference. The queue keeps this buffer
 				// private to one segmentation/composite pair at a time.
 				let frame = source;
@@ -210,8 +208,10 @@ export class WebcamBackgroundBlurEngine {
 				const segmentations = await runtime.segmenter.segmentPeople(frame, {
 					flipHorizontal: false,
 				});
-				if (requestGeneration !== this.generation || this.disposed) return null;
+				if (stale()) return null;
 				this.outputCanvas ??= this.canvasFactory();
+				// A cancelled draw may have already overwritten the cached pixels.
+				this.lastFrameKey = undefined;
 				await runtime.drawBokehEffect(
 					this.outputCanvas,
 					frame,
@@ -221,13 +221,13 @@ export class WebcamBackgroundBlurEngine {
 					EDGE_BLUR_AMOUNT,
 					false,
 				);
-				if (requestGeneration !== this.generation || this.disposed) return null;
+				if (stale()) return null;
+				this.lastSignal = options.signal;
 				this.lastFrameKey = options.frameKey;
 				this.lastAmount = normalized.amount;
 				return this.outputCanvas;
 			} catch (error) {
-				if (requestGeneration === this.generation && !this.disposed)
-					this.setSnapshot({ status: "error", error: getErrorMessage(error) });
+				if (!stale()) this.setSnapshot({ status: "error", error: getErrorMessage(error) });
 				return null;
 			}
 		});
@@ -242,6 +242,7 @@ export class WebcamBackgroundBlurEngine {
 
 	invalidate(): void {
 		this.generation += 1;
+		this.lastSignal = undefined;
 		this.lastFrameKey = undefined;
 		this.lastAmount = undefined;
 	}

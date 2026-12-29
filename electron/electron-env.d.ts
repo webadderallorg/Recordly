@@ -972,13 +972,14 @@ interface Window {
 			message?: string;
 			error?: string;
 		}>;
-		prepareCheckpointMedia: (media: {
-			videoPath: string;
-			webcamPath?: string | null;
-			timeOffsetMs?: number;
-		}) => Promise<
+		prepareCheckpointMedia: (
+			media: Pick<
+				RendererRecordingSessionData,
+				"videoPath" | "webcamPath" | "webcamBackgroundBlur" | "timeOffsetMs"
+			>,
+		) => Promise<
 			| { success: false }
-			| { success: true; token: string; session: { hideOverlayCursorByDefault?: boolean } }
+			| { success: true; token: string; session: RendererRecordingSessionData }
 		>;
 		commitCheckpointMedia: (token: string) => boolean;
 		setCurrentVideoPath: (

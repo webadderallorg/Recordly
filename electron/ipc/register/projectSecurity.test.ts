@@ -180,9 +180,23 @@ it("keeps abandoned restores inert and accepts a prepared session only in its or
 	await open(trusted, "/newer.mp4");
 	expect(commit(first.token)).toBe(false);
 	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/newer.mp4" } });
-	const second = await prepare(trusted, { videoPath: "/approved/video.mp4" });
+	const videoPath = "/approved/video.mp4";
+	const webcamPath = "/approved/camera.mp4";
+	mocks.resolve.mockResolvedValueOnce(videoPath).mockResolvedValueOnce(webcamPath);
+	mocks.resolveSession.mockResolvedValue({
+		videoPath,
+		webcamPath,
+		webcamBackgroundBlur: { enabled: true, amount: 17 },
+	});
+	const second = await prepare(trusted, {
+		videoPath,
+		webcamPath,
+		webcamBackgroundBlur: { enabled: false, amount: 7.4 },
+	});
+	const restored = { videoPath, webcamPath, webcamBackgroundBlur: { enabled: false, amount: 7 } };
+	expect(second.session).toMatchObject(restored);
 	expect(commit(second.token)).toBe(true);
-	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/approved/video.mp4" } });
+	expect(await session(trusted)).toMatchObject({ session: restored });
 	expect(commit(second.token)).toBe(false);
 	expect(mocks.persistSession).not.toHaveBeenCalled();
 });

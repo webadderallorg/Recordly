@@ -130,6 +130,7 @@ export function useProjectLifecycle(input: Input) {
 				const restored = await window.electronAPI.prepareCheckpointMedia({
 					videoPath: sourcePath,
 					webcamPath: editor.webcam.sourcePath,
+					webcamBackgroundBlur: editor.webcam.backgroundBlur,
 					timeOffsetMs: editor.webcam.timeOffsetMs,
 				});
 				if (!restored.success) return false;

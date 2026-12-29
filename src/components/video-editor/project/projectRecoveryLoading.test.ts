@@ -334,7 +334,17 @@ it("leaves renderer state and active transcription untouched when the native ses
 		appearance: { webcam: {} },
 		applySessionPresentation,
 	} as unknown as Parameters<typeof useProjectLifecycle>[0]);
-	const project = { ...recoveredProject, version: 2, editor: { clipRegions: [] } };
+	const project = {
+		...recoveredProject,
+		version: 2,
+		editor: {
+			clipRegions: [],
+			webcam: {
+				sourcePath: "/recordings/camera.mp4",
+				backgroundBlur: { enabled: true, amount: 17.4 },
+			},
+		},
+	};
 	expect(
 		await lifecycle.applyLoadedProject(
 			project,
@@ -344,6 +354,12 @@ it("leaves renderer state and active transcription untouched when the native ses
 			beforeRestore,
 		),
 	).toBe(false);
+	expect(window.electronAPI.prepareCheckpointMedia).toHaveBeenCalledWith(
+		expect.objectContaining({
+			webcamPath: "/recordings/camera.mp4",
+			webcamBackgroundBlur: { enabled: true, amount: 17 },
+		}),
+	);
 	expect(commitCheckpointMedia).toHaveBeenCalledWith("deferred");
 	expect(applySessionPresentation).not.toHaveBeenCalled();
 	expect(beforeRestore).not.toHaveBeenCalled();

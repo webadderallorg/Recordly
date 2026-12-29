@@ -19,9 +19,9 @@ import {
 } from "./exportPersistence";
 import { prepareExportRouteMemory } from "./exportRouteMemory";
 import {
+	createWebcamBlurFallbackHandler,
 	showCaptionSidecarWarning,
 	showExportErrorToast,
-	showWebcamBackgroundBlurWarning,
 	trackOmittedExportLayers,
 } from "./exportRunnerSupport";
 export async function runMp4Export(context: ExportBranchContext): Promise<ExportBranchOutcome> {
@@ -152,7 +152,6 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 	});
 	const sourceAudioTrackSettingsForExport = timeline.defaultSourceAudioTrackSettings;
 	let reportedNvidiaFallback = false;
-	let reportedBlurFallback = false;
 	const omittedLayers = trackOmittedExportLayers(diagnostics.record);
 
 	const exporterConfig = {
@@ -173,20 +172,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 		maxPendingFrames: smokeExportConfig.maxPendingFrames,
 		onStage: diagnostics.stage,
 		onDiagnostic: omittedLayers.onDiagnostic,
-		onWebcamBackgroundBlurWarning: () => {
-			// Sharing uploads the rendered file immediately, without a local review step.
-			if (sharing)
-				throw new Error(
-					translate(
-						"settings.effects.webcamBackgroundBlurUnavailable",
-						"Background blur is unavailable.",
-					),
-				);
-			if (!reportedBlurFallback) {
-				reportedBlurFallback = true;
-				showWebcamBackgroundBlurWarning();
-			}
-		},
+		onWebcamBackgroundBlurWarning: createWebcamBlurFallbackHandler(sharing),
 		onBackendAttempt: diagnostics.backend,
 		...buildExportRenderOptions({
 			appearance,

@@ -115,6 +115,8 @@ export function startBlurPreview(
 	publish: (canvas: HTMLCanvasElement | null) => void,
 ) {
 	const engine = getSharedWebcamBackgroundBlurEngine();
+	// Keep the model shared, but cancel only this preview's queued or in-flight frame.
+	let playback = new AbortController();
 	let pendingRefresh = false;
 	let disposed = false;
 	let processing = false;
@@ -136,6 +138,7 @@ export function startBlurPreview(
 		lastProcessAt = now;
 		const processed = await engine.processFrame(video, {
 			amount,
+			signal: playback.signal,
 			frameKey: getInteractiveBlurFrameKey(sourceKey, mediaTime),
 		});
 		processing = false;
@@ -181,11 +184,13 @@ export function startBlurPreview(
 		else processEventFrame();
 	};
 	const processResetFrame = () => {
-		engine.invalidate();
+		playback.abort();
+		playback = new AbortController();
 		refresh();
 	};
 	const clearSource = () => {
-		engine.invalidate();
+		playback.abort();
+		pendingRefresh = false;
 		publish(null);
 	};
 	const unsubscribe = engine.subscribe(() => {
@@ -196,11 +201,12 @@ export function startBlurPreview(
 	video.addEventListener("seeked", processResetFrame);
 	video.addEventListener("pause", processResetFrame);
 	video.addEventListener("timeupdate", processEventFrame);
-	processResetFrame();
+	refresh();
 	scheduleNextFrame();
 
 	return () => {
 		disposed = true;
+		playback.abort();
 		unsubscribe();
 		video.removeEventListener("emptied", clearSource);
 		video.removeEventListener("loadeddata", processResetFrame);
