@@ -3,7 +3,20 @@ import { annotationRect } from "./scene";
 
 export type AnnotationBounds = Pick<AnnotationRegion, "position" | "size">;
 export type Rect = { x: number; y: number; width: number; height: number };
-export type SceneTransform = { scale: number; x: number; y: number };
+export type SceneTransform = {
+	scale: number;
+	x: number;
+	y: number;
+	tilt?: readonly [number, number, number, number, number, number];
+};
+
+/** Convert screen movement to camera space. Translation cancels for deltas. */
+function untilt(dx: number, dy: number, tilt: SceneTransform["tilt"]) {
+	if (!tilt) return { dx, dy };
+	const [a, b, c, d] = tilt;
+	const det = a * d - b * c;
+	return { dx: (d * dx - c * dy) / det, dy: (a * dy - b * dx) / det };
+}
 
 // Freeze this projection at pointer-down. Camera and motion updates during a
 // gesture must never become part of the authored coordinates.
@@ -27,12 +40,16 @@ export function annotationGeometry(
 		},
 		unitX,
 		unitY,
-		move(dx: number, dy: number) {
+		move(screenX: number, screenY: number) {
+			const { dx, dy } = untilt(screenX, screenY, camera.tilt);
 			return { x: position.x + dx / unitX, y: position.y + dy / unitY };
 		},
 		resize(corner: string, delta: { width: number; height: number }): AnnotationBounds {
-			const width = Math.max(1, size.width + delta.width / unitX);
-			const height = Math.max(1, size.height + delta.height / unitY);
+			const signX = corner.endsWith("Left") ? -1 : 1;
+			const signY = corner.startsWith("top") ? -1 : 1;
+			const { dx, dy } = untilt(delta.width * signX, delta.height * signY, camera.tilt);
+			const width = Math.max(1, size.width + (signX * dx) / unitX);
+			const height = Math.max(1, size.height + (signY * dy) / unitY);
 			return {
 				position: {
 					x: position.x + (corner.endsWith("Left") ? size.width - width : 0),

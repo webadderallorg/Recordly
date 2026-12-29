@@ -35,11 +35,7 @@ export type CaptionEditSession = {
 	draft: string;
 };
 
-export type SceneTransformState = {
-	scale: number;
-	x: number;
-	y: number;
-};
+export type SceneTransformState = import("../annotations/geometry").SceneTransform;
 
 export type AnnotationRecordingRect = {
 	x: number;

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { TypingTelemetryPoint } from "../types";
 import {
-	TYPING_MIN_KEYS,
 	buildTypingZoomSuggestions,
 	detectTypingZoomCandidates,
 	normalizeTypingTelemetry,
 	resolveTypingZoomDepth,
+	TYPING_MIN_KEYS,
 } from "./typingZoomSuggestionUtils";
 
 function key(
@@ -136,12 +136,46 @@ describe("buildTypingZoomSuggestions", () => {
 		});
 		expect(result.status).toBe("ok");
 		const [zoom] = result.suggestions;
-		// 3 keys in 200ms would be 200ms + 2*320 pad = 840ms, under the 900ms floor.
+
 		expect(zoom.end - zoom.start).toBeGreaterThanOrEqual(900);
 		expect(zoom.start).toBeLessThan(1000);
 		expect(zoom.end).toBeGreaterThan(1200);
 	});
 
+	it("keeps disjoint later reservations from suppressing earlier typing", () => {
+		const result = buildTypingZoomSuggestions({
+			typingTelemetry: [key(1000), key(1100), key(1200)],
+			totalMs: 10000,
+			reservedSpans: [{ start: 6000, end: 7000 }],
+		});
+		expect(result.suggestions[0]).toMatchObject({ start: 680, end: 1820 });
+	});
+	it.each([
+		2000, 500,
+	])("redistributes clipped padding at either end of a %i ms recording", (totalMs) => {
+		for (const first of [10, totalMs - 210]) {
+			const result = buildTypingZoomSuggestions({
+				typingTelemetry: [key(first), key(first + 100), key(first + 200)],
+				totalMs,
+			});
+			const zoom = result.suggestions[0];
+			expect(zoom.end - zoom.start).toBe(Math.min(900, totalMs));
+		}
+	});
+	it("separates typing bursts at cuts and limits padding to retained footage", () => {
+		const result = buildTypingZoomSuggestions({
+			typingTelemetry: [key(1800), key(1900), key(1950), key(8010), key(8110), key(8210)],
+			totalMs: 4000,
+			clipRegions: [
+				{ id: "a", startMs: 0, endMs: 2000, speed: 1 },
+				{ id: "b", startMs: 2000, endMs: 4000, sourceStartMs: 8000, speed: 1 },
+			],
+		});
+		expect(result.suggestions).toMatchObject([
+			{ start: 1100, end: 2000, keyCount: 3 },
+			{ start: 2000, end: 2900, keyCount: 3 },
+		]);
+	});
 	it("never exceeds the recording bounds", () => {
 		const result = buildTypingZoomSuggestions({
 			typingTelemetry: [key(10), key(110), key(210)],
@@ -154,7 +188,7 @@ describe("buildTypingZoomSuggestions", () => {
 
 	it("merges nearby bursts into one continuous zoom", () => {
 		const result = buildTypingZoomSuggestions({
-			typingTelemetry: [key(1000), key(1100), key(1200), key(1800), key(1900), key(2000)],
+			typingTelemetry: [key(1000), key(1100), key(1200), key(2200), key(2300), key(2400)],
 			totalMs: 10000,
 			mergeGapMs: 600,
 		});

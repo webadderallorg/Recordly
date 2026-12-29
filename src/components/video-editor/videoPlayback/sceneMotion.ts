@@ -1,6 +1,7 @@
 import { isCinematicZoomMotion } from "../cursorMotionPresets";
 import type { CropRegion, CursorTelemetryPoint, ZoomFocus, ZoomRegion } from "../types";
 import { ZOOM_DEPTH_SCALES } from "../types";
+import { type Camera3DState, resolveRegion3DState, ZERO_CAMERA_3D_STATE } from "./camera3d";
 import { DEFAULT_FOCUS } from "./constants";
 import {
 	type CursorFollowCameraState,
@@ -10,7 +11,6 @@ import {
 	SNAP_TO_EDGES_RATIO_AUTO,
 } from "./cursorFollowCamera";
 import { findDominantRegion } from "./zoomRegionUtils";
-import { resolveRegion3DState, ZERO_CAMERA_3D_STATE, type Camera3DState } from "./camera3d";
 
 export type SceneZoomTarget = {
 	scale: number;
@@ -136,8 +136,18 @@ export function resolveSceneZoomTarget({
 		return { scale: 1, focus: DEFAULT_FOCUS, progress: 0, move3d: ZERO_CAMERA_3D_STATE };
 	}
 
+	let move3d = zoom3DEnabled ? resolveRegion3DState(region.move3d) : ZERO_CAMERA_3D_STATE;
+	if (transition && zoom3DEnabled) {
+		const start = resolveRegion3DState(transition.startMove);
+		const blend = (from: number, to: number) => from + (to - from) * transition.progress;
+		move3d = {
+			rotateX: blend(start.rotateX, move3d.rotateX),
+			rotateY: blend(start.rotateY, move3d.rotateY),
+			perspective: blend(start.perspective, move3d.perspective),
+		};
+	}
 	const weight = {
-		move3d: zoom3DEnabled ? resolveRegion3DState(region.move3d) : ZERO_CAMERA_3D_STATE,
+		move3d,
 		...(isCinematicZoomMotion({ zoomInDurationMs, zoomOutDurationMs })
 			? { cinematic: true }
 			: {}),

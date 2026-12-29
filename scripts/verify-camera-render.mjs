@@ -8,11 +8,12 @@
  *
  * Usage: node scripts/verify-camera-render.mjs
  */
-import { createServer } from "vite";
-import { chromium } from "playwright";
+
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+import { createServer } from "vite";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(here, "..");
@@ -119,7 +120,6 @@ try {
 		`(${neutral.measure.centroidX.toFixed(1)},${neutral.measure.centroidY.toFixed(1)}) vs (480,270)`,
 	);
 
-	// Flat zoom magnifies: the marks' bounding box must grow past the frame.
 	check(
 		"ruler is measurable in every frame",
 		manifest.every((f) => f.measure.ruler !== null),
@@ -133,20 +133,13 @@ try {
 			Math.abs(rulerH(flatPeak) - rulerH(neutral)) < 3,
 		`${rulerW(neutral).toFixed(0)}x${rulerH(neutral).toFixed(0)} -> ${rulerW(flatPeak).toFixed(0)}x${rulerH(flatPeak).toFixed(0)}`,
 	);
-	// Magnification is measured on the marks that live INSIDE the camera. At
-	// 1.5x the corner marks clip out of frame, so the reliable signal is that the
-	// visible extent shrinks toward the centre as the zoom increases.
+	// Measure the same unclipped registration mark before and after zoom.
+	const gain = flatPeak.measure.centerWidth / neutral.measure.centerWidth;
 	check(
 		"flat 1.5x zoom magnifies the in-camera content",
-		flatPeak.progress > flatEntry.progress &&
-			flatPeak.measure.bbox.maxX !== neutral.measure.bbox.maxX,
-		`mark bbox maxX ${neutral.measure.bbox.maxX} (neutral) / ${flatEntry.measure.bbox.maxX} (entry) / ${flatPeak.measure.bbox.maxX} (peak)`,
+		neutral.measure.centerWidth > 0 && Math.abs(gain - 1.5) < 0.08,
+		`center mark width ${neutral.measure.centerWidth} -> ${flatPeak.measure.centerWidth}`,
 	);
-	// Magnification is measured from the registration marks inside the camera:
-	// a 1.5x zoom pushes the corner marks out past the frame edges.
-	// At 1.5x the corner marks leave the frame, so magnification is proven by the
-	// surviving CENTRE mark: it must sit further from the stage centre than the
-	// neutral frame's, having been pushed outward by the zoom.
 	check(
 		"neutral frame shows all marks inside the frame",
 		neutral.measure.bbox.minX > 10 && neutral.measure.bbox.maxX < W - 10,

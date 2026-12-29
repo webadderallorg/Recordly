@@ -1,4 +1,10 @@
-import type { TypingTelemetryPoint } from "../types";
+import {
+	type ClipRegion,
+	getClipSourceEndMs,
+	getClipSourceStartMs,
+	mapSourceTimeToTimelineTime,
+	type TypingTelemetryPoint,
+} from "../types";
 
 /**
  * Auto-zoom-on-typing: turn keystroke telemetry into zoom regions.
@@ -158,7 +164,7 @@ export function detectTypingZoomCandidates(samples: TypingTelemetryPoint[]): Typ
 			}
 		}
 
-		if (dominant === "shortcut" || dominant === "arrow" || dominant === "navigation") {
+		if (["shortcut", "arrow", "navigation", "other", "escape"].includes(dominant)) {
 			continue;
 		}
 
@@ -183,7 +189,7 @@ function overlaps(
 	b: { start: number; end: number },
 	gapMs: number,
 ) {
-	return a.start - gapMs < b.end && a.start < b.end + gapMs;
+	return a.start < b.end + gapMs && b.start < a.end + gapMs;
 }
 
 /**
@@ -195,6 +201,7 @@ function overlaps(
  */
 export function buildTypingZoomSuggestions(params: {
 	typingTelemetry: TypingTelemetryPoint[];
+	clipRegions?: ClipRegion[];
 	totalMs: number;
 	reservedSpans?: Array<{ start: number; end: number }>;
 	padBeforeMs?: number;
@@ -218,6 +225,41 @@ export function buildTypingZoomSuggestions(params: {
 		return { status: "no-slots", suggestions: [] };
 	}
 
+	// Keep detection, padding and merging local to each retained clip, including duplicates.
+	if (params.clipRegions?.length) {
+		const suggestions: TypingZoomCandidate[] = [];
+		let status: TypingZoomSuggestionStatus = "no-telemetry";
+		for (const clip of [...params.clipRegions].sort((a, b) => a.startMs - b.startMs)) {
+			const start = getClipSourceStartMs(clip);
+			const end = getClipSourceEndMs(clip);
+			const offset = clip.startMs;
+			const duration = Math.min(clip.endMs, totalMs) - offset;
+			if (duration <= 0) continue;
+			const local = buildTypingZoomSuggestions({
+				...params,
+				clipRegions: undefined,
+				totalMs: duration,
+				typingTelemetry: typingTelemetry
+					.filter(({ timeMs }) => timeMs >= start && timeMs < end)
+					.map((sample) => ({
+						...sample,
+						timeMs: mapSourceTimeToTimelineTime(sample.timeMs, [clip]) - offset,
+					})),
+				reservedSpans: reservedSpans.map((span) => ({
+					start: span.start - offset,
+					end: span.end - offset,
+				})),
+			});
+			if (
+				local.status === "no-slots" ||
+				(local.status === "no-typing" && status === "no-telemetry")
+			)
+				status = local.status;
+			for (const item of local.suggestions)
+				suggestions.push({ ...item, start: offset + item.start, end: offset + item.end });
+		}
+		return { status: suggestions.length ? "ok" : status, suggestions };
+	}
 	const normalized = normalizeTypingTelemetry(typingTelemetry, totalMs);
 	if (normalized.length === 0) {
 		return { status: "no-telemetry", suggestions: [] };
@@ -233,8 +275,9 @@ export function buildTypingZoomSuggestions(params: {
 		let end = Math.min(totalMs, candidate.end + padAfterMs);
 		if (end - start < minDurationMs) {
 			const grow = (minDurationMs - (end - start)) / 2;
-			start = Math.max(0, start - grow);
-			end = Math.min(totalMs, end + grow);
+			const duration = Math.min(totalMs, minDurationMs);
+			start = Math.max(0, Math.min(start - grow, totalMs - duration));
+			end = start + duration;
 		}
 		return { start, end, candidate };
 	});

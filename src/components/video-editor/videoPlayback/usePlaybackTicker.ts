@@ -1,6 +1,9 @@
-import { applyCameraMove } from "@/components/video-editor/videoPlayback/camera3d";
 import { useEffect } from "react";
 import { flushSync } from "react-dom";
+import {
+	applyCameraMove,
+	cameraTiltMatrix,
+} from "@/components/video-editor/videoPlayback/camera3d";
 import { requiresClipTimelineRendering } from "@/lib/exporter/clipTimeline";
 import { type ZoomFocus } from "../types";
 import { computeCameraTransform, resolveCameraTargetFocus } from "./cameraTransform";
@@ -402,7 +405,12 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 				clips: clipRegionsRef.current,
 				telemetry: cursorTelemetryRef.current,
 				crop: baseMaskRef.current.sourceCrop,
-				transform: { scale: state.appliedScale, x: state.x, y: state.y },
+				transform: {
+					scale: state.appliedScale,
+					x: state.x,
+					y: state.y,
+					tilt: cameraTiltMatrix(cameraContainerRef.current),
+				},
 			};
 			if (annotationFrameStore.hasSubscribers()) {
 				flushSync(() => annotationFrameStore.publish(frame));

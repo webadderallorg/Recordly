@@ -31,3 +31,16 @@ describe("annotation gestures in a zoomed and padded scene", () => {
 		});
 	});
 });
+
+it("removes camera shear from screen movement before writing authored coordinates", () => {
+	const geometry = annotationGeometry(
+		{ position: { x: 5, y: 10 }, size: { width: 30, height: 40 } },
+		{ x: 0, y: 0, width: 100, height: 100 },
+		{ scale: 1, x: 0, y: 0, tilt: [1, 0, 0.5, 1, -25, 0] },
+	);
+	expect(geometry.move(5, 10)).toEqual({ x: 5, y: 20 });
+	expect(geometry.resize("topLeft", { width: 5, height: 10 })).toEqual({
+		position: { x: 5, y: 0 },
+		size: { width: 30, height: 50 },
+	});
+});

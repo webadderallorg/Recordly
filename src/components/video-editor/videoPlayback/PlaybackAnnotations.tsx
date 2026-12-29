@@ -120,7 +120,7 @@ export function PlaybackAnnotations({
 		onAnnotationDelete,
 	]);
 
-	return layers.map(({ base, annotation, pose, areaIndex }) => (
+	const overlays = layers.map(({ base, annotation, pose, areaIndex }) => (
 		<AnnotationOverlay
 			key={areaIndex === undefined ? annotation.id : `${annotation.id}:area:${areaIndex}`}
 			annotation={annotation}
@@ -177,4 +177,16 @@ export function PlaybackAnnotations({
 			isSelectedBoost={annotation.id === selectedAnnotationId}
 		/>
 	));
+	const { tilt } = annotationFrame.transform;
+	return (
+		<div
+			className="absolute inset-0"
+			style={{
+				transformOrigin: "0 0",
+				transform: tilt ? `matrix(${tilt.join(",")})` : undefined,
+			}}
+		>
+			{overlays}
+		</div>
+	);
 }

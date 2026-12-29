@@ -23,6 +23,7 @@ vi.mock("../../appPaths", () => ({
 }));
 vi.mock("../utils", () => ({
 	getRecordingsDir: async () => state.root,
+	getTypingTelemetryPathForVideo: (file: string) => `${file}.typing.json`,
 	getTelemetryPathForVideo: (file: string) => `${file}.cursor.json`,
 	parseJsonWithByteOrderMark: JSON.parse,
 	normalizeVideoSourcePath: (file: string) => file,
@@ -85,6 +86,7 @@ it("lists recordings, moves recordings and their companions to Trash with revers
 	const second = path.join(state.root, "recording-new.mov");
 	for (const name of [
 		first,
+		`${first}.typing.json`,
 		second,
 		path.join(state.root, "recording-new.webcam.mp4"),
 		path.join(state.root, "recording-new.mic.wav"),
@@ -102,11 +104,13 @@ it("lists recordings, moves recordings and their companions to Trash with revers
 	await setRecordingsRemoved([first, second], true);
 	expect(await listRecordings()).toEqual([]);
 	await expect(fs.access(first)).rejects.toThrow();
+	await expect(fs.access(`${first}.typing.json`)).rejects.toThrow();
 	await expect(fs.access(path.join(state.root, "recording-new.mic.wav"))).rejects.toThrow();
 	expect(
 		(await fs.readdir(state.root)).filter((name) => name.startsWith(".recordly-trash-")),
 	).toHaveLength(1);
 	await setRecordingsRemoved([first, second], false);
+	expect(await fs.readFile(`${first}.typing.json`, "utf8")).toBe("fixture");
 	expect(await listRecordings()).toHaveLength(2);
 	expect(await fs.readFile(first, "utf8")).toBe("fixture");
 	expect(await fs.readFile(path.join(state.root, "recording-new.mic.wav"), "utf8")).toBe(
@@ -276,6 +280,12 @@ it("imports different-sized recordings with playable video, separate audio, stab
 	]);
 	expect(dimensions.trim()).toBe("384x216");
 	expect(await getRecordingThumbnail(base)).toBe(thumbnail);
+	const key = { timeMs: 200, cx: 0.2, cy: 0.4, keyClass: "printable" };
+	await fs.writeFile(`${base}.typing.json`, JSON.stringify({ samples: [key] }));
+	await fs.writeFile(
+		`${added}.typing.json`,
+		JSON.stringify({ samples: [key, { ...key, timeMs: 1000 }] }),
+	);
 	await expect(getRecordingThumbnail("/tmp/unapproved.mp4")).rejects.toThrow("outside");
 	const result = await importRecording(base, added);
 	expect(result.sourceStartMs).toBeCloseTo(1000, -1);
@@ -298,6 +308,15 @@ it("imports different-sized recordings with playable video, separate audio, stab
 	]);
 	expect(cursor[1].cursorType).toBe("pointer");
 	expect(cursor[1].cx).toBeCloseTo(0.405078125);
+	const typing = JSON.parse(await fs.readFile(`${result.path}.typing.json`, "utf8")).samples;
+	expect(typing).toHaveLength(2);
+	expect(typing[0].timeMs).toBe(200);
+	expect(typing[1]).toMatchObject({
+		timeMs: 1200,
+		keyClass: "printable",
+		cx: cursor[1].cx,
+		cy: cursor[1].cy,
+	});
 	const webcamPixels = await run(
 		ffmpeg,
 		[
@@ -361,6 +380,7 @@ it("imports different-sized recordings with playable video, separate audio, stab
 	).rejects.toThrow();
 	await expect(fs.access(`${result.path}.webcam-ranges.json`)).rejects.toThrow();
 	await expect(fs.access(`${result.path}.cursor.json`)).rejects.toThrow();
+	await expect(fs.access(`${result.path}.typing.json`)).rejects.toThrow();
 	await expect(fs.access(second.path)).resolves.toBeUndefined();
 	expect(await fs.readFile(base)).toEqual(original);
 	expect((await listRecordings()).map((entry) => entry.path).sort()).toEqual(

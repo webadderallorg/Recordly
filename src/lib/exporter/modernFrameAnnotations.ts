@@ -7,6 +7,7 @@ import {
 	isAnnotationActiveAtTime,
 } from "@/components/video-editor/annotations/scene";
 import { BASE_PREVIEW_WIDTH } from "@/components/video-editor/types";
+import { cameraTiltMatrix } from "@/components/video-editor/videoPlayback/camera3d";
 import {
 	type AnnotationRenderAssets,
 	renderAnnotations,
@@ -115,6 +116,7 @@ export class FrameAnnotations {
 			this.annotationAssets ?? undefined,
 			{
 				scale: this.context.motion.animationState.appliedScale,
+				tilt: cameraTiltMatrix(this.context.scene.cameraContainer),
 				x: this.context.motion.animationState.x,
 				y: this.context.motion.animationState.y,
 			},

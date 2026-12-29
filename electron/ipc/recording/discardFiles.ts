@@ -13,6 +13,7 @@ export async function discardRecordingFiles(videoPath: string) {
 	const files = [
 		videoPath,
 		`${videoPath}.cursor.json`,
+		`${videoPath}.typing.json`,
 		...[
 			".recording-diagnostics.json",
 			".recordly-session.json",

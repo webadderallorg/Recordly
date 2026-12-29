@@ -37,6 +37,7 @@ vi.mock("../utils", () => ({
 
 import {
 	activeCursorSamples,
+	activeTypingSamples,
 	beginPortalPicker,
 	clearPortalPicker,
 	consumePortalPicker,
@@ -44,6 +45,7 @@ import {
 	portalMonitorActive,
 	reservePortalPicker,
 	setActiveCursorSamples,
+	setActiveTypingSamples,
 	setCursorCaptureStartTimeMs,
 	setIsCursorCaptureActive,
 	setLinuxCursorScreenPoint,
@@ -74,6 +76,7 @@ import {
 	snapshotCursorTelemetryForPersistence,
 	writeCursorTelemetry,
 } from "./telemetry";
+import { classifyTypingKey } from "./typing";
 
 describe("Windows window cursor coordinates", () => {
 	const platform = process.platform;
@@ -399,6 +402,23 @@ describe("cursor telemetry pause clock", () => {
 		expect(getCursorCaptureElapsedMs(1_900)).toBe(550);
 	});
 
+	it("trims late typing samples at the same pause boundary as cursor events", () => {
+		setActiveTypingSamples(
+			[190, 200, 205].map((timeMs) => ({
+				timeMs,
+				cx: 0.5,
+				cy: 0.5,
+				keyClass: "printable" as const,
+			})),
+		);
+		try {
+			pauseCursorCaptureAtBoundary(1200);
+			expect(activeTypingSamples.map((sample) => sample.timeMs)).toEqual([190, 200]);
+		} finally {
+			setActiveTypingSamples([]);
+		}
+	});
+
 	it("drops cursor samples captured after the renderer pause boundary", () => {
 		pushCursorSample(0.1, 0.1, 120, "move");
 		pushCursorSample(0.2, 0.2, 205, "move");
@@ -522,4 +542,22 @@ it("retains cursor visibility edges beyond the ordinary telemetry limit", () => 
 		marker.timeMs,
 	]);
 	expect(samples.slice(-3)).toMatchObject([hide, show, marker]);
+});
+
+it.each([
+	[3655, "navigation"],
+	[3657, "navigation"],
+	[3663, "navigation"],
+	[3665, "navigation"],
+	[3667, "delete"],
+	[76, "printable"],
+	[0xe048, "arrow"],
+	[0xee4d, "arrow"],
+	[42, "other"],
+	[59, "other"],
+	[30, "printable"],
+] as const)("classifies uiohook key %i as %s", (code, expected) => {
+	expect(
+		classifyTypingKey(code, { metaKey: false, altKey: false, ctrlKey: false, shiftKey: false }),
+	).toBe(expected);
 });

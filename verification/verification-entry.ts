@@ -13,17 +13,17 @@
  * Run: node scripts/verify-camera-render.mjs
  */
 import { Application, Container, Graphics } from "pixi.js";
-import { resolveSceneZoomTarget } from "../src/components/video-editor/videoPlayback/sceneMotion";
+import type { ZoomRegion } from "../src/components/video-editor/types";
 import {
 	applyCamera3DTransform,
 	computeCamera3DTransform,
 } from "../src/components/video-editor/videoPlayback/camera3d";
+import { createCursorFollowCameraState } from "../src/components/video-editor/videoPlayback/cursorFollowCamera";
+import { resolveSceneZoomTarget } from "../src/components/video-editor/videoPlayback/sceneMotion";
 import {
 	applyZoomTransform,
 	createMotionBlurState,
 } from "../src/components/video-editor/videoPlayback/zoomTransform";
-import { createCursorFollowCameraState } from "../src/components/video-editor/videoPlayback/cursorFollowCamera";
-import type { ZoomRegion } from "../src/components/video-editor/types";
 
 const W = 960;
 const H = 540;
@@ -139,7 +139,9 @@ function measureFrame(app: any) {
 	let maxX = 0;
 	let minY = H;
 	let maxY = 0;
-	let checksum = 0;
+	let checksum = 2166136261;
+	let centerLeft = W;
+	let centerRight = -1;
 
 	for (let y = 0; y < H; y += 1) {
 		// readPixels origin is bottom-left; convert to top-left screen coords.
@@ -153,13 +155,23 @@ function measureFrame(app: any) {
 			if (r > 140 && g < 140 && b < 140 && r - g > 60) {
 				count += 1;
 				sumX += x;
+				// A central search band excludes all four corner marks, even at 1.5x.
+				if (Math.abs(yTop - H / 2) < H / 4) {
+					centerLeft = Math.min(centerLeft, x);
+					centerRight = Math.max(centerRight, x);
+				}
 				sumY += yTop;
 				if (x < minX) minX = x;
 				if (x > maxX) maxX = x;
 				if (yTop < minY) minY = yTop;
 				if (yTop > maxY) maxY = yTop;
 			}
-			checksum = (checksum + r + ((g << 8) | (b << 16))) >>> 0;
+			// Order matters: a translation preserves a plain sum of pixel colors.
+			checksum =
+				Math.imul(
+					checksum ^ (r | (g << 8) | (b << 16) | (pixels[i + 3] << 24)),
+					16777619,
+				) >>> 0;
 		}
 	}
 
@@ -272,6 +284,7 @@ function measureFrame(app: any) {
 		centroidX: count > 0 ? sumX / count : -1,
 		centroidY: count > 0 ? sumY / count : -1,
 		bbox: { minX, maxX, minY, maxY },
+		centerWidth: Math.max(0, centerRight - centerLeft + 1),
 		ruler,
 		checksum,
 	};

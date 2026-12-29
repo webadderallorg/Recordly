@@ -213,3 +213,14 @@ export function applyCameraMove(
 		size,
 	);
 }
+
+/** Snapshot the camera parent's stage-space transform for DOM and canvas overlays.
+ * Pixi updates this lazily, after the preview publishes its annotation frame.
+ */
+export function cameraTiltMatrix(camera: Container | null) {
+	const tilt = camera?.parent;
+	if (!tilt || (!tilt.skew.x && !tilt.skew.y)) return undefined;
+	tilt.updateLocalTransform();
+	const { a, b, c, d, tx, ty } = tilt.localTransform;
+	return [a, b, c, d, tx, ty] as const;
+}

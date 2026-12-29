@@ -57,6 +57,7 @@ vi.mock("../project/manager", () => ({
 }));
 vi.mock("../utils", () => ({
 	getRecordingsDir: async () => mocks.directory,
+	getTypingTelemetryPathForVideo: (file: string) => `${file}.typing.json`,
 	getTelemetryPathForVideo: (file: string) => `${file}.cursor.json`,
 	parseJsonWithByteOrderMark: (value: string) => JSON.parse(value.replace(/^\uFEFF/, "")),
 }));

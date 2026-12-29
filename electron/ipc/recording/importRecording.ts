@@ -8,15 +8,24 @@ import type {
 	RecordingWebcamSource,
 } from "../../../src/types/recordingLibrary";
 import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
-import { normalizeCursorTelemetrySamples, writeCursorTelemetry } from "../cursor/telemetry";
+import {
+	normalizeCursorTelemetrySamples,
+	persistTypingSnapshot,
+	writeCursorTelemetry,
+} from "../cursor/telemetry";
+import { normalizeTypingTelemetrySamples } from "../cursor/typing";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { probeNativeVideoMetadata } from "../ffmpeg/metadata";
 import { rememberApprovedLocalReadPath, resolveApprovedLocalMediaPath } from "../project/manager";
-import type { CursorTelemetryPoint } from "../types";
-import { getRecordingsDir, getTelemetryPathForVideo } from "../utils";
+import type { CursorTelemetryPoint, TypingTelemetryPoint } from "../types";
+import {
+	getRecordingsDir,
+	getTelemetryPathForVideo,
+	getTypingTelemetryPathForVideo,
+} from "../utils";
 import { getCompanionAudioStartDelayMs, getUsableCompanionAudioCandidates } from "./diagnostics";
 import { listRecordings } from "./library";
-import { appendSequenceCursor } from "./sequenceCursor";
+import { appendSequenceCursor, sequencePointMapper } from "./sequenceCursor";
 import { isLibrarySequenceSource } from "./sequenceSource";
 import { composeSequenceWebcam, sequenceWebcamOutputs } from "./sequenceWebcam";
 
@@ -189,6 +198,7 @@ export async function importRecording(
 		const sourceStartMs = Math.round(baseMeta.duration * 1000);
 		const durationMs = Math.round(newMeta.duration * 1000);
 		const samples: CursorTelemetryPoint[] = [];
+		const typing: TypingTelemetryPoint[] = [];
 		const telemetrySources = [{ file: current, offset: 0, end: sourceStartMs, meta: base }];
 		if (entry)
 			telemetrySources.push({
@@ -207,8 +217,25 @@ export async function importRecording(
 				/* Recording may not contain cursor telemetry. */
 			}
 			appendSequenceCursor(samples, points, meta, format, offset, end);
+			let keys: TypingTelemetryPoint[] = [];
+			try {
+				keys = normalizeTypingTelemetrySamples(
+					JSON.parse(await fs.readFile(getTypingTelemetryPathForVideo(file), "utf8")),
+				);
+			} catch (error) {
+				if (
+					(error as NodeJS.ErrnoException).code !== "ENOENT" &&
+					!(error instanceof SyntaxError)
+				)
+					throw error;
+			}
+			const mapPoint = sequencePointMapper(meta, format, offset);
+			for (const key of keys) {
+				if (key.timeMs >= 0 && key.timeMs < end - offset) typing.push(mapPoint(key));
+			}
 		}
 		await writeCursorTelemetry(output, samples);
+		await persistTypingSnapshot(output, typing);
 		const webcam = await composeSequenceWebcam(
 			current,
 			entry ? added : null,
@@ -245,6 +272,7 @@ function recordingImportOutputs(output: string) {
 		`${stem}.system.wav`,
 		`${stem}.mic.wav`,
 		`${output}.cursor.json`,
+		getTypingTelemetryPathForVideo(output),
 	];
 }
 export async function discardRecordingImport(output: string) {

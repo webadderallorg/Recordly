@@ -7,6 +7,8 @@ class CanvasStub {
 	readonly context = {
 		canvas: this,
 		save: vi.fn(),
+		transform: vi.fn(),
+		resetTransform: vi.fn(),
 		restore: vi.fn(),
 		beginPath: vi.fn(),
 		rect: vi.fn(),
@@ -89,6 +91,32 @@ describe("blur annotation sampling at canvas edges", () => {
 	});
 	afterEach(() => vi.unstubAllGlobals());
 
+	it("clips under the camera tilt but samples blurred pixels in stage space", async () => {
+		const tilt = [1, 0, 0.5, 1, -25, 0] as const;
+		await renderAnnotations(
+			target.context as unknown as CanvasRenderingContext2D,
+			[blurAnnotation({ blurIntensity: 1 })],
+			100,
+			100,
+			100,
+			1,
+			undefined,
+			{ scale: 1, x: 0, y: 0, tilt },
+		);
+		expect(target.context.transform).toHaveBeenCalledWith(...tilt);
+		expect(target.context.resetTransform).toHaveBeenCalledOnce();
+		expect(scratch[0].context.drawImage).toHaveBeenCalledWith(
+			target,
+			48,
+			48,
+			19,
+			14,
+			0,
+			0,
+			19,
+			14,
+		);
+	});
 	it("follows a tracked pixelation tint in timeline time through the export camera", async () => {
 		const mask = blurAnnotation({
 			blurMode: "pixelate",

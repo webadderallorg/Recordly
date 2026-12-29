@@ -48,31 +48,37 @@ export function classifyTypingKey(keycode: number, modifiers: Modifiers): Typing
 		return "shortcut";
 	}
 
-	// uiohook-napi exposes UiohookKey with layout-independent keycode constants.
-	// These are the values from the package's keycode table; anything unmapped
-	// falls through to a positional heuristic below.
+	// The native hook is optional. Mirror its scan codes without loading it on startup.
 	if (keycode === 1) return "escape";
 	if (keycode === 14) return "backspace";
 	if (keycode === 15) return "tab";
-	if (keycode === 28) return "enter";
+	if (keycode === 28 || keycode === 0x0e1c) return "enter";
 	if (keycode === 57) return "space";
-	if (keycode === 76) return "delete";
-
-	const ARROWS = new Set([57419, 57420, 57421, 57422, 57423, 57424, 57425, 57426]);
-	if (ARROWS.has(keycode)) return "arrow";
-
-	const NAV = new Set([
-		57414, // home
-		57415, // end
-		57416, // pageup
-		57417, // pagedown
-	]);
-	if (NAV.has(keycode)) return "navigation";
-
-	// A uiohook keycode below the navigation block is a character key on both
-	// the Linux/Windows (evdev) and macOS (CGKeyCode) tables. Values above it
-	// are function/media keys, which we do not want to treat as typing.
-	return keycode > 0 && keycode < 57414 ? "printable" : "other";
+	if (keycode === 0x0e53 || keycode === 0xee53) return "delete";
+	if (
+		keycode >= 0xe000 &&
+		keycode <= 0xeeff &&
+		[0xe0, 0xee].includes(keycode >> 8) &&
+		[0x48, 0x4b, 0x4d, 0x50].includes(keycode & 0xff)
+	)
+		return "arrow";
+	if (
+		[0x0e, 0xee].includes(keycode >> 8) &&
+		[0x47, 0x49, 0x4f, 0x51, 0x52].includes(keycode & 0xff)
+	)
+		return "navigation";
+	// Number row, letter rows, punctuation and the numeric keypad.
+	if (
+		(keycode >= 2 && keycode <= 13) ||
+		(keycode >= 16 && keycode <= 27) ||
+		(keycode >= 30 && keycode <= 41) ||
+		(keycode >= 43 && keycode <= 53) ||
+		(keycode >= 71 && keycode <= 83) ||
+		keycode === 55 ||
+		keycode === 0x0e35
+	)
+		return "printable";
+	return "other";
 }
 
 export interface Modifiers {
@@ -187,7 +193,7 @@ export function detectTypingBursts(samples: TypingTelemetryPoint[]): TypingBurst
 		// Shortcut-heavy runs are not typing (Cmd+Q, Ctrl+S ...) and a lone
 		// backspace flurry is an edit, not authoring new text. Both are excluded
 		// from driving a zoom so the camera does not chase editing noise.
-		if (dominant === "shortcut") {
+		if (["shortcut", "arrow", "navigation", "other", "escape"].includes(dominant)) {
 			continue;
 		}
 
@@ -251,8 +257,9 @@ export function buildTypingZoomSuggestions(params: {
 		let end = Math.min(totalMs, burst.endMs + padAfterMs);
 		if (end - start < minDurationMs) {
 			const grow = (minDurationMs - (end - start)) / 2;
-			start = Math.max(0, start - grow);
-			end = Math.min(totalMs, end + grow);
+			const duration = Math.min(totalMs, minDurationMs);
+			start = Math.max(0, Math.min(start - grow, totalMs - duration));
+			end = start + duration;
 		}
 		if (end - start < 1) {
 			continue;

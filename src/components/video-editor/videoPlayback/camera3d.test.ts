@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-	CAMERA_3D_PRESETS,
 	applyCamera3DTransform,
+	CAMERA_3D_PRESETS,
+	cameraTiltMatrix,
 	computeCamera3DTransform,
 	createCamera3DContainer,
 	resolveCamera3DState,
@@ -201,4 +202,20 @@ describe("applyCamera3DTransform", () => {
 		expect(container.skew.y).toBeCloseTo(expected.skewY, 6);
 		expect(container.scale.x).toBeCloseTo(expected.scale, 6);
 	});
+});
+
+it("publishes the same stage coordinates as Pixi and clears the tilt on exit", () => {
+	const tilt = createCamera3DContainer();
+	const camera = createCamera3DContainer();
+	tilt.addChild(camera);
+	applyCamera3DTransform(tilt, resolveCamera3DState("tilt-left"), STAGE);
+	const matrix = cameraTiltMatrix(camera);
+	expect(matrix).toBeDefined();
+	if (!matrix) throw new Error("Missing tilt");
+	const [a, b, c, d, e, f] = matrix;
+	const point = tilt.localTransform.apply({ x: 100, y: 50 });
+	expect(a * 100 + c * 50 + e).toBeCloseTo(point.x);
+	expect(b * 100 + d * 50 + f).toBeCloseTo(point.y);
+	applyCamera3DTransform(tilt, ZERO_CAMERA_3D_STATE, STAGE);
+	expect(cameraTiltMatrix(camera)).toBeUndefined();
 });

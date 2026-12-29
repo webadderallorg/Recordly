@@ -309,3 +309,27 @@ describe("preview seek completion", () => {
 		expect(shouldComposePreviewFrame({ ...pending, isSeeking: false })).toBe(true);
 	});
 });
+
+it("blends opposite tilts through a connected zoom", () => {
+	const at = (timeMs: number) =>
+		resolveSceneZoomTarget({
+			zoomRegions: [
+				{ ...region, move3d: { preset: "tilt-left", intensity: 1 } },
+				{
+					...region,
+					id: "second",
+					startMs: 4000,
+					endMs: 8000,
+					move3d: { preset: "tilt-right", intensity: 1 },
+				},
+			],
+			timeMs,
+			connectZooms: true,
+			connectedZoomDurationMs: 1000,
+			cursorFollowCamera: createCursorFollowCameraState(),
+		}).move3d.rotateY;
+	expect(at(3000)).toBe(-8);
+	expect(at(3500)).toBeGreaterThan(-8);
+	expect(at(3500)).toBeLessThan(8);
+	expect(at(4000)).toBe(8);
+});

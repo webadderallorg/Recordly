@@ -1,8 +1,3 @@
-import {
-	getClipSourceStartMs,
-	getClipSourceEndMs,
-	mapSourceTimeToTimelineTime,
-} from "../../../types";
 import type { Span } from "dnd-timeline";
 import { useCallback, useMemo } from "react";
 import type {
@@ -14,11 +9,11 @@ import type {
 } from "../../../types";
 import { DEFAULT_ZOOM_BLOCK_DURATION_MS } from "../../core/constants";
 import type { ZoomPresentationOptions } from "../../core/zoomPresentation";
-import { buildInteractionZoomSuggestions } from "../../zoomSuggestionUtils";
 import {
 	buildTypingZoomSuggestions,
 	resolveTypingZoomDepth,
 } from "../../typingZoomSuggestionUtils";
+import { buildInteractionZoomSuggestions } from "../../zoomSuggestionUtils";
 import { timelineNotifications } from "../utils/timelineNotifications";
 
 interface UseTimelineZoomActionsParams {
@@ -240,20 +235,8 @@ export function useTimelineZoomActions({
 		}
 
 		const result = buildTypingZoomSuggestions({
-			// Like click suggestions, project retained source events through every
-			// matching clip, including duplicates, and ignore trimmed-out events.
-			typingTelemetry: clipRegions.length
-				? clipRegions.flatMap((clip) => {
-						const start = getClipSourceStartMs(clip);
-						const end = getClipSourceEndMs(clip);
-						return typingTelemetry
-							.filter(({ timeMs }) => timeMs >= start && timeMs < end)
-							.map((sample) => ({
-								...sample,
-								timeMs: mapSourceTimeToTimelineTime(sample.timeMs, [clip]),
-							}));
-					})
-				: typingTelemetry,
+			typingTelemetry,
+			clipRegions,
 			totalMs,
 			reservedSpans: zoomRegions
 				.map((region) => ({ start: region.startMs, end: region.endMs }))

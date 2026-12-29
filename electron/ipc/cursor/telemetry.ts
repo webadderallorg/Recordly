@@ -1,12 +1,10 @@
-import { activeTypingSamples, pendingTypingSamples, setPendingTypingSamples } from "../state";
-import { TYPING_TELEMETRY_VERSION } from "../constants";
-import { getTypingTelemetryPathForVideo } from "../utils";
 import fs from "node:fs/promises";
 import { isCursorVisualType } from "../../../src/shared/cursorVisualTypes";
 import {
 	CURSOR_SAMPLE_INTERVAL_MS,
 	CURSOR_TELEMETRY_VERSION,
 	MAX_CURSOR_SAMPLES,
+	TYPING_TELEMETRY_VERSION,
 } from "../constants";
 import {
 	isLikelyLinuxWaylandSession,
@@ -15,6 +13,7 @@ import {
 import { getSourceArea } from "../sourceArea";
 import {
 	activeCursorSamples,
+	activeTypingSamples,
 	currentCursorVisualType,
 	cursorCaptureAccumulatedPausedMs,
 	cursorCaptureInterval,
@@ -23,19 +22,22 @@ import {
 	isCursorCaptureActive,
 	linuxCursorScreenPoint,
 	pendingCursorSamples,
+	pendingTypingSamples,
 	portalDisplayId,
 	selectedSource,
 	selectedWindowBounds,
 	setActiveCursorSamples,
+	setActiveTypingSamples,
 	setCursorCaptureAccumulatedPausedMs,
 	setCursorCaptureInterval,
 	setCursorCapturePauseStartedAtMs,
 	setPendingCursorSamples,
+	setPendingTypingSamples,
 	windowsNativeCaptureActive,
 	windowsWindowCaptureSize,
 } from "../state";
 import type { CursorInteractionType, CursorTelemetryPoint, CursorVisualType } from "../types";
-import { getScreen, getTelemetryPathForVideo } from "../utils";
+import { getScreen, getTelemetryPathForVideo, getTypingTelemetryPathForVideo } from "../utils";
 
 let activeRecordingZoomMarkers: CursorTelemetryPoint[] = [];
 
@@ -169,6 +171,9 @@ export function pauseCursorCaptureAtBoundary(pausedAtMs: number) {
 	}
 
 	const pausedElapsedMs = getCursorCaptureElapsedMs(pausedAtMs);
+	setActiveTypingSamples(
+		activeTypingSamples.filter((sample) => sample.timeMs <= pausedElapsedMs),
+	);
 	setActiveCursorSamples(
 		activeCursorSamples.filter((sample) => sample.timeMs <= pausedElapsedMs),
 	);
@@ -433,7 +438,10 @@ function snapshotTypingTelemetryForPersistence() {
 	]);
 }
 
-async function persistTypingSnapshot(videoPath: string, samples: typeof activeTypingSamples) {
+export async function persistTypingSnapshot(
+	videoPath: string,
+	samples: typeof activeTypingSamples,
+) {
 	if (samples.length > 0) {
 		await fs.writeFile(
 			getTypingTelemetryPathForVideo(videoPath),
