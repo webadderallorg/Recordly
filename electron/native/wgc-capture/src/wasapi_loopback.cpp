@@ -350,7 +350,12 @@ bool WasapiCapture::resume() {
     const int64_t resumedQpcHns = queryPerformanceCounterHns();
     const int64_t pauseStartQpcHns = pauseStartQpcHns_.load();
     HRESULT hr = audioClient_ ? audioClient_->Start() : E_FAIL;
-    if (FAILED(hr)) return false;
+    if (FAILED(hr)) {
+        if ((streamFlags_ & AUDCLNT_STREAMFLAGS_LOOPBACK) != 0) {
+            std::cerr << "\nSYSTEM_AUDIO_CAPTURE_FAILED\n";
+        }
+        return false;
+    }
     if (pauseStartQpcHns > 0 && resumedQpcHns > pauseStartQpcHns) {
         accumulatedPausedQpcHns_.fetch_add(resumedQpcHns - pauseStartQpcHns);
     }
@@ -670,5 +675,10 @@ void WasapiCapture::captureThread() {
         }
     }
 
+    // A normal stop clears capturing_ before joining. Keep it set on failure so
+    // stop() can still join this worker and finalize any partial WAV.
+    if (capturing_ && (streamFlags_ & AUDCLNT_STREAMFLAGS_LOOPBACK) != 0) {
+        std::cerr << "\nSYSTEM_AUDIO_CAPTURE_FAILED\n";
+    }
     CoUninitialize();
 }

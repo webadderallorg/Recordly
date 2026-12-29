@@ -19,9 +19,11 @@ export function useRecorderState(
 
 	const recordingActive = useRef(false);
 
-	const setRecording = useCallback((value: boolean, systemAudioIncluded = false) => {
+	const setRecording = useCallback((value: boolean, systemAudioIncluded?: boolean) => {
 		recordingActive.current = value;
-		setRecordingSystemAudio(value && systemAudioIncluded);
+		// The main-process broadcast echoes recording state without track information.
+		if (!value) setRecordingSystemAudio(false);
+		else if (systemAudioIncluded !== undefined) setRecordingSystemAudio(systemAudioIncluded);
 		setRecordingValue(value);
 	}, []);
 
@@ -56,6 +58,12 @@ export function useRecorderState(
 	const nativeScreenRecording = useRef(false);
 
 	const nativeWindowsRecording = useRef(false);
+	const nativeSystemAudioFailed = useRef(false);
+	const onNativeSystemAudioFailed = useCallback(() => {
+		// A helper can lose its audio device while the start IPC or countdown is pending.
+		nativeSystemAudioFailed.current = true;
+		if (nativeScreenRecording.current) setRecordingSystemAudio(false);
+	}, []);
 
 	const nativeWarmStartActive = useRef(false);
 
@@ -119,6 +127,8 @@ export function useRecorderState(
 		recordingSessionTimestamp,
 		nativeScreenRecording,
 		nativeWindowsRecording,
+		nativeSystemAudioFailed,
+		onNativeSystemAudioFailed,
 		nativeWarmStartActive,
 		pendingNativeCleanupPath,
 		recordingStartGeneration,

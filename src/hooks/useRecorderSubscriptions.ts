@@ -9,6 +9,7 @@ export function useRecorderSubscriptions(
 		| "stopWebcamRecorder"
 		| "microphoneFallback"
 		| "setRecording"
+		| "onNativeSystemAudioFailed"
 		| "recordingStartGeneration"
 		| "nativeScreenRecording"
 		| "nativeWindowsRecording"
@@ -30,6 +31,7 @@ export function useRecorderSubscriptions(
 		stopWebcamRecorder,
 		microphoneFallback,
 		setRecording,
+		onNativeSystemAudioFailed,
 		recordingStartGeneration,
 		nativeScreenRecording,
 		nativeWindowsRecording,
@@ -58,6 +60,9 @@ export function useRecorderSubscriptions(
 				setRecording(state.recording);
 			},
 		);
+
+		const removeAudioFailedListener =
+			window.electronAPI?.onRecordingSystemAudioFailed?.(onNativeSystemAudioFailed);
 
 		const removeRecordingInterruptedListener = window.electronAPI?.onRecordingInterrupted?.(
 			(state) => {
@@ -122,6 +127,7 @@ export function useRecorderSubscriptions(
 			recordingStartGeneration.current += 1;
 			cleanup?.();
 			removeRecordingStateListener?.();
+			removeAudioFailedListener?.();
 			removeRecordingInterruptedListener?.();
 
 			if (nativeScreenRecording.current) {
@@ -190,6 +196,7 @@ export function useRecorderSubscriptions(
 		notifyRecordingFinalizationFailure,
 		recoverNativeRecordingSession,
 		setRecording,
+		onNativeSystemAudioFailed,
 		stopRecording,
 		stopMicFallbackRecorder,
 		stopWebcamRecorder,

@@ -88,6 +88,41 @@ it("disables hardware encoding on the next take after repeated sink writer failu
 	});
 });
 
+it("reports split loopback failure markers once while video recording continues", async () => {
+	const proc = Object.assign(new EventEmitter(), {
+		stdout: new PassThrough(),
+		stderr: new PassThrough(),
+	});
+	const context = {
+		windowsInterruptedRecovery: { current: null },
+		recordingProcessGuard: { track: (child: unknown) => child },
+		ownerRecovery: { sessionToken: 1, captureExited: vi.fn() },
+	} as unknown as RecordingHandlerContext;
+	const failed = vi.fn();
+	vi.mocked(spawn).mockReturnValueOnce(proc as unknown as ReturnType<typeof spawn>);
+	vi.mocked(waitForWindowsCaptureStart).mockResolvedValueOnce({
+		captureSize: null,
+		systemAudioCaptureUnavailable: false,
+	});
+	try {
+		const started = await startWindowsCapture(
+			context,
+			{ id: "window:123:0", name: "Editor" },
+			{ capturesSystemAudio: true },
+			failed,
+		);
+		expect(started).toMatchObject({ success: true });
+		proc.stderr.write("SYSTEM_AUDIO_CAP");
+		expect(failed).not.toHaveBeenCalled();
+		proc.stderr.write("TURE_FAILED\r\nSYSTEM_AUDIO_CAPTURE_FAILED\n");
+		expect(failed).toHaveBeenCalledOnce();
+	} finally {
+		proc.stdout.end();
+		proc.stderr.end();
+		setWindowsCaptureProcess(null);
+	}
+});
+
 it("keeps the chosen window and tries software encoding on the next take after a startup crash", async () => {
 	vi.resetModules();
 	const { startWindowsCapture: start } = await import("./startWindowsCapture");

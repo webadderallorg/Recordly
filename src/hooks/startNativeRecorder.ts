@@ -12,6 +12,7 @@ export async function startNativeRecorder(
 		| "microphoneDeviceId"
 		| "nativeScreenRecording"
 		| "nativeWindowsRecording"
+		| "nativeSystemAudioFailed"
 		| "nativeWarmStartActive"
 		| "discardActiveNativeCapture"
 		| "cleanupCapturedMedia"
@@ -89,6 +90,7 @@ export async function startNativeRecorder(
 		: null;
 
 	try {
+		context.nativeSystemAudioFailed.current = false;
 		const nativeResult = await window.electronAPI.startNativeScreenRecording(selectedSource, {
 			...(useNativeWindowsCapture && systemAudioEnabled && context.systemAudioDeviceId
 				? {
@@ -249,7 +251,10 @@ export async function startNativeRecorder(
 				return "finished";
 			}
 
-			if (nativeResult.systemAudioCaptureUnavailable) {
+			const audioUnavailable =
+				nativeResult.systemAudioCaptureUnavailable ||
+				context.nativeSystemAudioFailed.current;
+			if (audioUnavailable) {
 				toast.warning(
 					translate(
 						"notifications.systemAudioUnavailable",
@@ -259,7 +264,7 @@ export async function startNativeRecorder(
 				);
 			}
 
-			setRecording(true, systemAudioEnabled && !nativeResult.systemAudioCaptureUnavailable);
+			setRecording(true, systemAudioEnabled && !audioUnavailable);
 			try {
 				await window.electronAPI?.setRecordingState(true);
 			} catch (stateError) {

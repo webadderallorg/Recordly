@@ -12,6 +12,7 @@ function createContext(): Context {
 		microphoneEnabled: false,
 		microphoneDeviceId: undefined,
 		nativeScreenRecording: { current: false },
+		nativeSystemAudioFailed: { current: false },
 		nativeWindowsRecording: { current: false },
 		nativeWarmStartActive: { current: false },
 		discardActiveNativeCapture: vi.fn().mockResolvedValue(true),
@@ -93,6 +94,26 @@ describe("startNativeRecorder countdown overlap", () => {
 		expect(api.resumeNativeScreenRecording).toHaveBeenCalledOnce();
 		expect(context.setRecording).toHaveBeenCalledWith(true, false);
 		expect(api.cancelCountdown).not.toHaveBeenCalled();
+	});
+
+	it("keeps a helper audio failure received during warm-up until the next take", async () => {
+		const context = createContext();
+		context.systemAudioEnabled = true;
+		const first = startNativeRecorder(context, options);
+		resolveNative({ success: true });
+		await vi.waitFor(() => expect(api.pauseNativeScreenRecording).toHaveBeenCalled());
+		context.nativeSystemAudioFailed.current = true;
+		resolveCountdown({ success: true });
+		await expect(first).resolves.toBe("finished");
+		expect(context.setRecording).toHaveBeenLastCalledWith(true, false);
+
+		const retry = startNativeRecorder(context, {
+			...options,
+			shouldWarmStartNativeCapture: false,
+		});
+		resolveNative({ success: true });
+		await expect(retry).resolves.toBe("finished");
+		expect(context.setRecording).toHaveBeenLastCalledWith(true, true);
 	});
 
 	it("reports unavailable system audio for just the affected Windows take", async () => {

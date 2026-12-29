@@ -321,6 +321,7 @@ export async function startLinuxPortalCapture(options: {
 	systemAudio: boolean;
 	startPaused?: boolean;
 	onUnexpectedExit?: () => void;
+	onSystemAudioFailed?: () => void;
 	trackProcess?: (child: ChildProcessWithoutNullStreams) => void;
 }): Promise<string> {
 	if (!isLinuxPortalCaptureEnabled()) {
@@ -385,8 +386,12 @@ export async function startLinuxPortalCapture(options: {
 	child.stderr.on("data", (chunk: Buffer) => {
 		if (captureProcess !== child) return;
 		captureError = appendBounded(captureError, chunk.toString());
-		if (/^ERROR:(?:system audio|failed to finalize system audio)/m.test(captureError)) {
+		if (
+			!captureAudioFailed &&
+			/^ERROR:(?:system audio|failed to finalize system audio)/m.test(captureError)
+		) {
 			captureAudioFailed = true;
+			if (options.systemAudio && !captureStopRequested) options.onSystemAudioFailed?.();
 		}
 	});
 	child.once("close", () => {
