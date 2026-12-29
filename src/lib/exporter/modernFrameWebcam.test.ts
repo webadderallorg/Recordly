@@ -573,9 +573,17 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 			}),
 		);
 	});
-	it("keeps a resizing blur canvas texture dynamic across export frames", () => {
+	it("composites processed webcam pixels and keeps a resizing blur texture dynamic", async () => {
 		const renderer = createRenderer();
-		renderer.config.webcam = { ...DEFAULT_WEBCAM_OVERLAY, enabled: true };
+		renderer.config.webcam = {
+			...DEFAULT_WEBCAM_OVERLAY,
+			enabled: true,
+			backgroundBlur: { enabled: true, amount: 14 },
+		};
+		const processed = createMockCanvas();
+		processed.width = 320;
+		processed.height = 180;
+		vi.spyOn(renderer.webcam.webcamBlur, "process").mockResolvedValue(processed);
 		renderer.currentVideoTime = 0;
 		renderer.webcamMedia.webcamVideoElement = {
 			currentTime: 0,
@@ -596,18 +604,21 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 		const canvas = createMockCanvas();
 		canvas.width = 100;
 		canvas.height = 100;
-		vi.spyOn(renderer.webcam.webcamMotionBlur, "render").mockReturnValue({
+		const render = vi.spyOn(renderer.webcam.webcamMotionBlur, "render").mockReturnValue({
 			canvas,
 			x: 0,
 			y: 0,
 		});
-		renderer.webcam.updateWebcamOverlay();
+		await renderer.webcam.updateWebcamOverlay();
+		expect(render).toHaveBeenCalledWith(
+			expect.objectContaining({ source: processed, sourceWidth: 320, sourceHeight: 180 }),
+		);
 		const sprite = renderer.webcam.webcamBlurSprite;
 		expect(sprite).toBeTruthy();
 		expect(sprite?.texture.dynamic).toBe(true);
 		canvas.width = 160;
 		canvas.height = 120;
-		renderer.webcam.updateWebcamOverlay();
+		await renderer.webcam.updateWebcamOverlay();
 		expect(renderer.webcam.webcamBlurSprite).toBe(sprite);
 		expect(sprite?.texture.source.update).toHaveBeenCalledOnce();
 	});

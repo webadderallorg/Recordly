@@ -20,6 +20,7 @@ export function useRecorderEditorSession(
 		captureSourceKind,
 		webcamTimeOffsetMs,
 	} = context;
+	const recordingWebcamBlur = useRef(webcamBackgroundBlur);
 	const loadingEditorOpen = useRef<Promise<boolean> | null>(null);
 
 	const openLoadingEditor = useCallback(() => {
@@ -109,7 +110,7 @@ export function useRecorderEditorSession(
 	const finalizeRecordingSession = useCallback(
 		async (videoPath: string, webcamPath: string | null, adopt = true) => {
 			const session = {
-				webcamBackgroundBlur,
+				webcamBackgroundBlur: recordingWebcamBlur.current,
 				videoPath,
 				webcamPath,
 				timeOffsetMs: webcamTimeOffsetMs.current,
@@ -137,6 +138,7 @@ export function useRecorderEditorSession(
 				} else {
 					await window.electronAPI.setCurrentVideoPath(videoPath, {
 						hideOverlayCursorByDefault: shouldHideOverlayCursor,
+						webcamBackgroundBlur: session.webcamBackgroundBlur,
 						captureSourceKind: captureSourceKind.current,
 					});
 				}
@@ -146,6 +148,7 @@ export function useRecorderEditorSession(
 				try {
 					await window.electronAPI.setCurrentVideoPath(videoPath, {
 						hideOverlayCursorByDefault: shouldHideOverlayCursor,
+						webcamBackgroundBlur: session.webcamBackgroundBlur,
 						captureSourceKind: captureSourceKind.current,
 					});
 				} catch (fallbackError) {
@@ -162,16 +165,11 @@ export function useRecorderEditorSession(
 				`[PERF:RENDERER] Finalize Session & Switch to Editor: COMPLETED in ${(performance.now() - start).toFixed(2)}ms`,
 			);
 		},
-		[
-			webcamBackgroundBlur,
-			hideEditorOverlayCursorByDefault,
-			captureSourceKind,
-			webcamTimeOffsetMs,
-			setFinalizing,
-		],
+		[hideEditorOverlayCursorByDefault, captureSourceKind, webcamTimeOffsetMs, setFinalizing],
 	);
 
 	return {
+		recordingWebcamBlur,
 		openLoadingEditor,
 		notifyRecordingFinalizationFailure,
 		logNativeCaptureDiagnostics,

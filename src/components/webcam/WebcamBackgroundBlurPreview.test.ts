@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { getInteractiveBlurFrameKey } from "./WebcamBackgroundBlurPreview";
+import { describe, expect, it, vi } from "vitest";
+import { getSharedWebcamBackgroundBlurEngine } from "@/lib/webcamBackgroundBlurEngine";
+import { getInteractiveBlurFrameKey, startBlurPreview } from "./WebcamBackgroundBlurPreview";
 
 describe("getInteractiveBlurFrameKey", () => {
 	it("reuses frames within the same 15 FPS preview interval", () => {
@@ -13,4 +14,55 @@ describe("getInteractiveBlurFrameKey", () => {
 			getInteractiveBlurFrameKey("camera-2", 1),
 		);
 	});
+});
+
+it("redraws paused seeks after in-flight segmentation and refreshes immediately on retry", async () => {
+	const video = Object.assign(new EventTarget(), {
+		currentTime: 1,
+		readyState: 2,
+		paused: true,
+		requestVideoFrameCallback: () => 1,
+	});
+	const ctx = { clearRect: vi.fn(), drawImage: vi.fn() };
+	const canvas = {
+		width: 320,
+		height: 180,
+		getContext: () => ctx,
+	} as unknown as HTMLCanvasElement;
+	const engine = getSharedWebcamBackgroundBlurEngine();
+	const first = Promise.withResolvers<HTMLCanvasElement | null>();
+	const process = vi
+		.spyOn(engine, "processFrame")
+		.mockReturnValueOnce(first.promise)
+		.mockResolvedValue(canvas);
+	const publish = vi.fn();
+	vi.stubGlobal("HTMLMediaElement", { HAVE_CURRENT_DATA: 2 });
+	const stop = startBlurPreview(
+		video as unknown as HTMLVideoElement,
+		canvas,
+		12,
+		"test",
+		publish,
+	);
+	try {
+		video.currentTime = 4;
+		video.dispatchEvent(new Event("seeked"));
+		video.currentTime = 5;
+		video.dispatchEvent(new Event("seeked"));
+		expect(publish).toHaveBeenLastCalledWith(null);
+		first.resolve(canvas);
+		await vi.waitFor(() => expect(ctx.drawImage).toHaveBeenCalledOnce());
+		expect(process).toHaveBeenCalledTimes(2);
+		expect(process).toHaveBeenLastCalledWith(video, { frameKey: "test:75", amount: 12 });
+		engine.retry();
+		await vi.waitFor(() => expect(ctx.drawImage).toHaveBeenCalledTimes(2));
+		expect(publish).toHaveBeenLastCalledWith(canvas);
+		stop();
+		engine.retry();
+		expect(process).toHaveBeenCalledTimes(3);
+	} finally {
+		stop();
+		process.mockRestore();
+		vi.unstubAllGlobals();
+	}
 });

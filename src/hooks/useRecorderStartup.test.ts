@@ -19,6 +19,8 @@ function createContext() {
 		recordingActive: { current: false },
 		browserFinalizing: { current: false },
 		recordingStartGeneration: { current: 0 },
+		recordingWebcamBlur: { current: null },
+		webcamBackgroundBlur: { enabled: true, amount: 17 },
 		hasPromptedForReselect: { current: true },
 		pendingStart: { current: null as Promise<void> | null },
 		setStarting: vi.fn(),

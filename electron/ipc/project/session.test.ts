@@ -113,3 +113,13 @@ describe("recording session background blur", () => {
 		});
 	});
 });
+
+it("keeps a blur snapshot before a webcam file exists", async () => {
+	const { videoPath } = await createRecordingFixture();
+	const webcamBackgroundBlur = { enabled: true, amount: 15 };
+	await persistRecordingSessionManifest({ videoPath, webcamPath: null, webcamBackgroundBlur });
+	await expect(resolveRecordingSessionManifest(videoPath)).resolves.toMatchObject({
+		webcamPath: null,
+		webcamBackgroundBlur,
+	});
+});

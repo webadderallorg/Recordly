@@ -984,6 +984,7 @@ interface Window {
 		setCurrentVideoPath: (
 			path: string,
 			options?: {
+				webcamBackgroundBlur?: { enabled: boolean; amount: number };
 				preserveProjectPath?: boolean;
 				hideOverlayCursorByDefault?: boolean;
 				captureSourceKind?: "screen" | "window";

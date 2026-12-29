@@ -240,7 +240,6 @@ it("keeps a Square camera square when its source crop has a different aspect", (
 import { usePlaybackWebcamLayout } from "./videoPlayback/usePlaybackWebcamLayout";
 
 const previewMemo = vi.hoisted(() => ({
-	ref: null as { current: unknown } | null,
 	dependencies: null as readonly unknown[] | null,
 	value: undefined as unknown,
 }));
@@ -249,8 +248,7 @@ vi.mock("react", async (importOriginal) => ({
 	useCallback: <T>(callback: T) => callback,
 	useEffect: () => undefined,
 	useRef: (value: unknown) => {
-		previewMemo.ref ??= { current: value };
-		return previewMemo.ref;
+		return { current: value };
 	},
 	useMemo: (factory: () => unknown, dependencies: readonly unknown[]) => {
 		if (
@@ -268,7 +266,7 @@ vi.mock("react", async (importOriginal) => ({
 
 function previewWebcamFixture(shape?: "circle" | "rectangle" | "squircle") {
 	previewMemo.dependencies = null;
-	previewMemo.ref = null;
+
 	const bubble = { style: {} as Record<string, string> };
 	const rimAttributes = new Map<string, string>();
 	const pathAttributes = new Map<string, string>();
@@ -375,3 +373,29 @@ for (const shape of ["circle", "squircle", "rectangle"] as const) {
 		);
 	});
 }
+
+it("recomposes a paused webcam with the processed background frame", () => {
+	const { input, layout } = previewWebcamFixture();
+	input.webcam = { ...input.webcam!, backgroundBlur: { enabled: true, amount: 15 } };
+	const render = vi.fn(() => null);
+	Object.assign(input.webcamMotionBlurRef.current, { render });
+	input.webcamMediaSynchronized = true;
+	Object.assign(input.webcamVideoRef, {
+		current: { readyState: 2, videoWidth: 640, videoHeight: 360 },
+	});
+	vi.stubGlobal("window", { devicePixelRatio: 1 });
+	try {
+		const { handleWebcamBlurFrame } = layout();
+		const canvas = { width: 320, height: 180 } as HTMLCanvasElement;
+		handleWebcamBlurFrame(canvas);
+		expect(render).toHaveBeenLastCalledWith(
+			expect.objectContaining({ source: canvas, sourceWidth: 320, sourceHeight: 180 }),
+		);
+		handleWebcamBlurFrame(null);
+		expect(render).toHaveBeenLastCalledWith(
+			expect.objectContaining({ source: input.webcamVideoRef.current }),
+		);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});

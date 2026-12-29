@@ -74,6 +74,7 @@ function createContext() {
 		pendingWebcamPathPromise: { current: null as Promise<string | null> | null },
 		resolvedWebcamPath: { current: null },
 		webcamTimeOffsetMs: { current: 0 },
+		webcamBackgroundBlur: { enabled: true, amount: 14 },
 		hideEditorOverlayCursorByDefault: { current: false },
 		captureSourceKind: { current: "screen" as "screen" | "window" },
 		beginWebcamCapture: vi.fn(),
@@ -480,6 +481,11 @@ describe("browser recording editor boundary", () => {
 		expect(context.notifyRecordingFinalizationFailure).not.toHaveBeenCalled();
 		expect(window.electronAPI.hudOverlayClose).toHaveBeenCalledOnce();
 		expect(context.browserFinalizing.current).toBe(false);
+		if (failure === "attach")
+			expect(window.electronAPI.setCurrentRecordingSession).toHaveBeenCalledWith(
+				expect.objectContaining({ webcamBackgroundBlur: context.webcamBackgroundBlur }),
+				{ supplemental: true },
+			);
 		expect(diagnostics).toHaveBeenCalledWith(
 			expect.objectContaining({
 				name: "recording.finalize-sidecars",

@@ -1,4 +1,3 @@
-import { normalizeWebcamBackgroundBlurSettings } from "../../../src/lib/webcamBackgroundBlur";
 import fs from "node:fs/promises";
 import { app, BrowserWindow, ipcMain } from "electron";
 import {
@@ -11,6 +10,7 @@ import { hideCursor } from "../../cursorHider";
 import { applyWindowControl } from "../../windowControls";
 import { COUNTDOWN_SETTINGS_FILE, SHORTCUTS_FILE } from "../constants";
 import { recordingFocus } from "../recording/focus";
+import { normalizeRecordingPreferences } from "../recordingPreferences";
 import {
 	type RecordingPreferencesPatch,
 	recordingPreferencesStore,
@@ -167,35 +167,12 @@ export function registerSettingsHandlers() {
 	// ---------------------------------------------------------------------------
 	ipcMain.handle("get-recording-preferences", async () => {
 		try {
-			const parsed = await recordingPreferencesStore.read();
 			return {
 				success: true,
-				microphoneEnabled: parsed.microphoneEnabled === true,
-				microphoneDeviceId:
-					typeof parsed.microphoneDeviceId === "string"
-						? parsed.microphoneDeviceId
-						: undefined,
-				systemAudioEnabled: parsed.systemAudioEnabled === true,
-				webcamBackgroundBlur: normalizeWebcamBackgroundBlurSettings(
-					parsed.webcamBackgroundBlur,
-				),
-				webcamEnabled: parsed.webcamEnabled === true,
-				webcamDeviceId:
-					typeof parsed.webcamDeviceId === "string" ? parsed.webcamDeviceId : undefined,
-				// Shown by default; only an explicit "hide" is remembered as hidden.
-				floatingWebcamPreviewVisible: parsed.floatingWebcamPreviewVisible !== false,
+				...normalizeRecordingPreferences(await recordingPreferencesStore.read()),
 			};
 		} catch {
-			return {
-				success: true,
-				microphoneEnabled: false,
-				microphoneDeviceId: undefined,
-				systemAudioEnabled: false,
-				webcamBackgroundBlur: normalizeWebcamBackgroundBlurSettings(undefined),
-				webcamEnabled: false,
-				webcamDeviceId: undefined,
-				floatingWebcamPreviewVisible: true,
-			};
+			return { success: true, ...normalizeRecordingPreferences(undefined) };
 		}
 	});
 

@@ -45,7 +45,7 @@ async function writeRecordingSessionManifest(session: RecordingSessionData): Pro
 	const captureSourceKind = normalizeCaptureSourceKind(session.captureSourceKind);
 	const manifestPath = getRecordingSessionManifestPath(normalizedVideoPath);
 
-	if (!normalizedWebcamPath && !captureSourceKind) {
+	if (!normalizedWebcamPath && !captureSourceKind && !session.webcamBackgroundBlur?.enabled) {
 		await fs.rm(manifestPath, { force: true });
 		return;
 	}

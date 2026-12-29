@@ -262,3 +262,27 @@ it("does not restore a removed webcam after delayed approval", async () => {
 		expect.objectContaining({ videoPath, webcamPath: null }),
 	);
 });
+
+it("retains blur when a webcam arrives, honors explicit off and isolates unrelated recordings", async () => {
+	const open = handlers.get("set-current-video-path")!;
+	const update = handlers.get("set-current-recording-session")!;
+	const videoPath = "/blur.mp4";
+	const webcamBackgroundBlur = { enabled: true, amount: 17 };
+	await open(trusted, videoPath, { webcamBackgroundBlur });
+	expect(mocks.persistSession).toHaveBeenLastCalledWith(
+		expect.objectContaining({ webcamBackgroundBlur }),
+	);
+	await update(trusted, { videoPath, webcamPath: "/camera.mp4" }, { supplemental: true });
+	expect(mocks.persistSession).toHaveBeenLastCalledWith(
+		expect.objectContaining({ webcamBackgroundBlur }),
+	);
+	await update(trusted, { videoPath: "/other.mp4" });
+	expect(mocks.persistSession).toHaveBeenLastCalledWith(
+		expect.objectContaining({ webcamBackgroundBlur: { enabled: false, amount: 12 } }),
+	);
+	await open(trusted, videoPath, { webcamBackgroundBlur });
+	await update(trusted, { videoPath, webcamBackgroundBlur: { enabled: false, amount: 17 } });
+	expect(mocks.persistSession).toHaveBeenLastCalledWith(
+		expect.objectContaining({ webcamBackgroundBlur: { enabled: false, amount: 17 } }),
+	);
+});

@@ -151,6 +151,7 @@ export async function startBrowserRecorder(
 		| "pendingWebcamPathPromise"
 		| "resolvedWebcamPath"
 		| "webcamTimeOffsetMs"
+		| "webcamBackgroundBlur"
 		| "hideEditorOverlayCursorByDefault"
 		| "captureSourceKind"
 		| "beginWebcamCapture"
@@ -330,6 +331,7 @@ export async function startBrowserRecorder(
 						const result = await window.electronAPI.setCurrentRecordingSession(
 							{
 								videoPath: finalVideoPath,
+								webcamBackgroundBlur: context.webcamBackgroundBlur,
 								webcamPath,
 								timeOffsetMs: webcamTimeOffsetMs.current,
 								hideOverlayCursorByDefault:

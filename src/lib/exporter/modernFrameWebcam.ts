@@ -1,4 +1,3 @@
-import { WebcamExportBlur } from "./webcamExportBlur";
 import { Sprite } from "pixi.js";
 import { DEFAULT_WEBCAM_ROUNDNESS, DEFAULT_WEBCAM_SIZE } from "@/components/video-editor/types";
 import { isWebcamVisibleAtTime } from "@/components/video-editor/videoPlayback/webcamSync";
@@ -16,6 +15,7 @@ import { drawSquircleOnGraphics } from "@/lib/geometry/squircle";
 import type { FrameRenderContext } from "./modernFrameRenderer";
 import type { MutableVideoTextureSource, WebcamLayoutCache } from "./modernFrameTypes";
 import { applyCoverLayoutToSprite, areNearlyEqual } from "./modernFrameUtils";
+import { WebcamExportBlur } from "./webcamExportBlur";
 
 /** Owns webcam resources for one export renderer. */
 export class FrameWebcam {
@@ -219,11 +219,13 @@ export class FrameWebcam {
 					this.context.config.onWebcamBackgroundBlurWarning,
 				)
 			: source;
-		this.ensureWebcamSprite(
-			processed,
-			renderableWebcamSource.width,
-			renderableWebcamSource.height,
-		);
+		const processedCanvas =
+			processed !== source && "width" in processed && "height" in processed
+				? processed
+				: null;
+		const sourceWidth = processedCanvas ? Number(processedCanvas.width) : width;
+		const sourceHeight = processedCanvas ? Number(processedCanvas.height) : height;
+		this.ensureWebcamSprite(processed, sourceWidth, sourceHeight);
 		if (!this.webcamSprite) {
 			this.context.scene.webcamRootContainer.visible = false;
 			return;
@@ -279,8 +281,8 @@ export class FrameWebcam {
 
 		const nextLayout: WebcamLayoutCache = {
 			exponent: getWebcamShapeExponent(webcamShape),
-			sourceWidth: renderableWebcamSource.width,
-			sourceHeight: renderableWebcamSource.height,
+			sourceWidth,
+			sourceHeight,
 			width: dimensions.width,
 			height: dimensions.height,
 			positionX: position.x,
@@ -302,9 +304,9 @@ export class FrameWebcam {
 			timeMs: frameTimeMs,
 			playing: true,
 			amount: this.context.config.zoomMotionBlur ?? 0,
-			source: renderableWebcamSource.source,
-			sourceWidth: renderableWebcamSource.width,
-			sourceHeight: renderableWebcamSource.height,
+			source: processed,
+			sourceWidth,
+			sourceHeight,
 			mirror: webcam.mirror,
 			shadow: webcam.shadow ?? 0,
 		});

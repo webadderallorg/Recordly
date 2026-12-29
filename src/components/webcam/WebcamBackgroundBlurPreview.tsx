@@ -1,12 +1,12 @@
 import {
-	forwardRef,
-	useCallback,
-	useEffect,
-	useRef,
-	useState,
 	type CSSProperties,
+	forwardRef,
 	type MutableRefObject,
 	type Ref,
+	useCallback,
+	useLayoutEffect,
+	useRef,
+	useState,
 	type VideoHTMLAttributes,
 } from "react";
 import type { WebcamBackgroundBlurSettings } from "@/lib/webcamBackgroundBlur";
@@ -38,6 +38,7 @@ export interface WebcamBackgroundBlurPreviewProps
 	sourceKey: string;
 	containerClassName?: string;
 	videoRef?: Ref<HTMLVideoElement>;
+	onBlurFrame?: (canvas: HTMLCanvasElement | null) => void;
 }
 
 export const WebcamBackgroundBlurPreview = forwardRef<
@@ -51,6 +52,7 @@ export const WebcamBackgroundBlurPreview = forwardRef<
 		className,
 		style,
 		videoRef,
+		onBlurFrame,
 		...videoProps
 	},
 	forwardedRef,
@@ -67,88 +69,25 @@ export const WebcamBackgroundBlurPreview = forwardRef<
 		[forwardedRef, videoRef],
 	);
 
-	useEffect(() => {
+	const frameListener = useRef(onBlurFrame);
+	useLayoutEffect(() => {
+		frameListener.current = onBlurFrame;
+	}, [onBlurFrame]);
+	useLayoutEffect(() => {
 		if (!backgroundBlur.enabled) {
 			setCanvasReady(false);
+			frameListener.current?.(null);
 			return;
 		}
 
 		const video = localVideoRef.current as VideoWithFrameCallback | null;
 		if (!video) return;
-		const engine = getSharedWebcamBackgroundBlurEngine();
-		engine.invalidate();
-		let disposed = false;
-		let processing = false;
-		let lastProcessAt = Number.NEGATIVE_INFINITY;
-		let videoFrameHandle: number | null = null;
-		let animationFrameHandle: number | null = null;
-
-		const processFrame = async (now: number, mediaTime = video.currentTime) => {
-			if (
-				disposed ||
-				processing ||
-				video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
-				now - lastProcessAt < INTERACTIVE_BLUR_INTERVAL_MS
-			) {
-				return;
-			}
-			processing = true;
-			lastProcessAt = now;
-			const processed = await engine.processFrame(video, {
-				amount: backgroundBlur.amount,
-				frameKey: getInteractiveBlurFrameKey(sourceKey, mediaTime),
-			});
-			processing = false;
-			if (disposed || !processed || !canvasRef.current) {
-				if (!disposed && engine.getSnapshot().status === "error") setCanvasReady(false);
-				return;
-			}
-
-			const canvas = canvasRef.current;
-			if (canvas.width !== processed.width) canvas.width = processed.width;
-			if (canvas.height !== processed.height) canvas.height = processed.height;
-			const context = canvas.getContext("2d");
-			if (!context) return;
-			context.clearRect(0, 0, canvas.width, canvas.height);
-			context.drawImage(processed, 0, 0, canvas.width, canvas.height);
-			setCanvasReady(true);
-		};
-
-		const scheduleNextFrame = () => {
-			if (disposed) return;
-			if (typeof video.requestVideoFrameCallback === "function") {
-				videoFrameHandle = video.requestVideoFrameCallback((now, metadata) => {
-					void processFrame(now, metadata.mediaTime ?? video.currentTime);
-					scheduleNextFrame();
-				});
-			} else {
-				animationFrameHandle = requestAnimationFrame((now) => {
-					void processFrame(now);
-					scheduleNextFrame();
-				});
-			}
-		};
-		const processEventFrame = () => void processFrame(performance.now(), video.currentTime);
-		const processResetFrame = () => {
-			engine.invalidate();
-			lastProcessAt = Number.NEGATIVE_INFINITY;
-			void processFrame(performance.now(), video.currentTime);
-		};
-		video.addEventListener("loadeddata", processResetFrame);
-		video.addEventListener("seeked", processResetFrame);
-		video.addEventListener("timeupdate", processEventFrame);
-		processEventFrame();
-		scheduleNextFrame();
-
-		return () => {
-			disposed = true;
-			engine.invalidate();
-			video.removeEventListener("loadeddata", processResetFrame);
-			video.removeEventListener("seeked", processResetFrame);
-			video.removeEventListener("timeupdate", processEventFrame);
-			if (videoFrameHandle !== null) video.cancelVideoFrameCallback?.(videoFrameHandle);
-			if (animationFrameHandle !== null) cancelAnimationFrame(animationFrameHandle);
-		};
+		const canvas = canvasRef.current;
+		if (!canvas) return;
+		return startBlurPreview(video, canvas, backgroundBlur.amount, sourceKey, (frame) => {
+			setCanvasReady(Boolean(frame));
+			frameListener.current?.(frame);
+		});
 	}, [backgroundBlur.amount, backgroundBlur.enabled, sourceKey]);
 
 	const mediaStyle: CSSProperties = { ...style };
@@ -164,3 +103,103 @@ export const WebcamBackgroundBlurPreview = forwardRef<
 		</div>
 	);
 });
+
+/** Keep forced refreshes (seeks and retries) even while segmentation is busy. */
+export function startBlurPreview(
+	video: VideoWithFrameCallback,
+	canvas: HTMLCanvasElement,
+	amount: number,
+	sourceKey: string,
+	publish: (canvas: HTMLCanvasElement | null) => void,
+) {
+	const engine = getSharedWebcamBackgroundBlurEngine();
+	let pendingRefresh = false;
+	let disposed = false;
+	let processing = false;
+	let lastProcessAt = Number.NEGATIVE_INFINITY;
+	let videoFrameHandle: number | null = null;
+	let animationFrameHandle: number | null = null;
+
+	const processFrame = async (now: number, mediaTime = video.currentTime) => {
+		if (
+			disposed ||
+			processing ||
+			video.seeking ||
+			video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+			now - lastProcessAt < INTERACTIVE_BLUR_INTERVAL_MS
+		) {
+			return;
+		}
+		processing = true;
+		lastProcessAt = now;
+		const processed = await engine.processFrame(video, {
+			amount,
+			frameKey: getInteractiveBlurFrameKey(sourceKey, mediaTime),
+		});
+		processing = false;
+		if (disposed) return;
+		if (pendingRefresh) {
+			pendingRefresh = false;
+			void processFrame(performance.now());
+			return;
+		}
+		if (!processed || video.seeking) {
+			if (engine.getSnapshot().status === "error") publish(null);
+			return;
+		}
+		if (canvas.width !== processed.width) canvas.width = processed.width;
+		if (canvas.height !== processed.height) canvas.height = processed.height;
+		const context = canvas.getContext("2d");
+		if (!context) return;
+		context.clearRect(0, 0, canvas.width, canvas.height);
+		context.drawImage(processed, 0, 0, canvas.width, canvas.height);
+		publish(canvas);
+	};
+
+	const scheduleNextFrame = () => {
+		if (disposed) return;
+		if (typeof video.requestVideoFrameCallback === "function") {
+			videoFrameHandle = video.requestVideoFrameCallback((now, metadata) => {
+				void processFrame(now, metadata.mediaTime ?? video.currentTime);
+				scheduleNextFrame();
+			});
+		} else {
+			animationFrameHandle = requestAnimationFrame((now) => {
+				void processFrame(now);
+				scheduleNextFrame();
+			});
+		}
+	};
+	const processEventFrame = () => void processFrame(performance.now(), video.currentTime);
+	const refresh = () => {
+		publish(null);
+		lastProcessAt = Number.NEGATIVE_INFINITY;
+		if (processing) pendingRefresh = true;
+		else processEventFrame();
+	};
+	const processResetFrame = () => {
+		engine.invalidate();
+		refresh();
+	};
+	const hideOldFrame = () => publish(null);
+	const unsubscribe = engine.subscribe(() => {
+		if (engine.getSnapshot().status === "idle") refresh();
+	});
+	video.addEventListener("seeking", hideOldFrame);
+	video.addEventListener("loadeddata", processResetFrame);
+	video.addEventListener("seeked", processResetFrame);
+	video.addEventListener("timeupdate", processEventFrame);
+	processResetFrame();
+	scheduleNextFrame();
+
+	return () => {
+		disposed = true;
+		unsubscribe();
+		video.removeEventListener("seeking", hideOldFrame);
+		video.removeEventListener("loadeddata", processResetFrame);
+		video.removeEventListener("seeked", processResetFrame);
+		video.removeEventListener("timeupdate", processEventFrame);
+		if (videoFrameHandle !== null) video.cancelVideoFrameCallback?.(videoFrameHandle);
+		if (animationFrameHandle !== null) cancelAnimationFrame(animationFrameHandle);
+	};
+}

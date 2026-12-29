@@ -48,6 +48,7 @@ export function useRecorderStartup(context: RecorderContext) {
 		const operation = beginAppOperation("recording.start");
 		const startGeneration = recordingStartGeneration.current + 1;
 		recordingStartGeneration.current = startGeneration;
+		context.recordingWebcamBlur.current = context.webcamBackgroundBlur;
 		const startWasCancelled = () => recordingStartGeneration.current !== startGeneration;
 		let startupFailed = false;
 		const startupWasAborted = () => startupFailed || startWasCancelled();
