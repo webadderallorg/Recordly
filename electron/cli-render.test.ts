@@ -5,6 +5,8 @@ import { app, ipcMain } from "electron";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parseCliRenderArgs, runCliRender } from "./cli-render";
 import * as streams from "./ipc/export/exportStream";
+import { nativeVideoExportSessions } from "./ipc/export/nativeVideo/sessions";
+import type { NativeVideoExportSession } from "./ipc/export/nativeVideo/types";
 
 vi.mock("electron", async () => {
 	const { EventEmitter } = await import("node:events");
@@ -201,4 +203,75 @@ it("never exposes a partial copy when atomic publication is unsupported", () => 
 	expect(app.exit).toHaveBeenCalledWith(1);
 	expect(fs.existsSync(args.outPath)).toBe(false);
 	expect(fs.existsSync(path.dirname(outputPath))).toBe(false);
+});
+
+it("rejects a volume without hard links before launching an export", () => {
+	const before = fs.readdirSync(directory);
+	vi.spyOn(fs, "linkSync").mockImplementation(() => {
+		throw Object.assign(new Error("unsupported"), { code: "ENOTSUP" });
+	});
+	expect(() => runCliRender(args)).toThrow("hard links");
+	expect(fs.readdirSync(directory)).toEqual(before);
+	expect(process.env.RECORDLY_SMOKE_EXPORT_OUTPUT).toBeUndefined();
+	expect(ipcMain.listenerCount("cli-render-progress")).toBe(0);
+});
+
+it("removes a reserved export even if its save callback never runs", async () => {
+	vi.useRealTimers();
+	const temp = path.join(directory, "pending.mp4");
+	fs.writeFileSync(temp, "movie");
+	streams.registerOwnedExportPath(temp);
+	const finishSave = streams.reserveExportForSave(temp)!;
+	expect(finishSave).toBeTypeOf("function");
+	const close = runCliRender(args);
+	close();
+	await vi.waitFor(() => expect(app.exit).toHaveBeenCalledWith(1));
+	expect(fs.existsSync(temp)).toBe(false);
+	expect(streams.isOwnedExportPath(temp, finishSave)).toBe(false);
+});
+
+it("waits for a cancelled native encoder and removes its output before exiting", async () => {
+	vi.useRealTimers();
+	const outputPath = path.join(directory, "encoder.mp4");
+	fs.writeFileSync(outputPath, "partial");
+	const kill = vi.fn();
+	let complete!: () => void;
+	const completionPromise = new Promise<void>((resolve) => {
+		complete = resolve;
+	});
+	nativeVideoExportSessions.set("cli", {
+		ffmpegProcess: { kill, stdin: { destroy: vi.fn() } },
+		completionPromise,
+		outputPath,
+	} as unknown as NativeVideoExportSession);
+	try {
+		const close = runCliRender(args);
+		close();
+		expect(kill).toHaveBeenCalledWith("SIGKILL");
+		expect(app.exit).not.toHaveBeenCalled();
+		complete();
+		await vi.waitFor(() => expect(app.exit).toHaveBeenCalledWith(1));
+		expect(fs.existsSync(outputPath)).toBe(false);
+		expect(nativeVideoExportSessions.has("cli")).toBe(false);
+	} finally {
+		complete();
+		nativeVideoExportSessions.delete("cli");
+	}
+});
+
+it.each([
+	"output.mp4",
+	".recordly-partial-output-123.mp4",
+])("keeps the watchdog alive only while %s grows during a long save", (name) => {
+	runCliRender(args);
+	const file = path.join(path.dirname(process.env.RECORDLY_SMOKE_EXPORT_OUTPUT!), name);
+	for (let i = 0; i < 3; ++i) {
+		vi.advanceTimersByTime(10 * 60_000);
+		fs.appendFileSync(file, "chunk");
+	}
+	vi.advanceTimersByTime(19 * 60_000);
+	expect(app.exit).not.toHaveBeenCalled();
+	vi.advanceTimersByTime(2 * 60_000);
+	expect(app.exit).toHaveBeenCalledWith(124);
+	expect(fs.existsSync(file)).toBe(false);
 });

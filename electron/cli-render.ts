@@ -53,6 +53,19 @@ export function runCliRender(args: CliRenderArgs): () => void {
 	const parent = path.dirname(args.outPath);
 	fs.mkdirSync(parent, { recursive: true });
 	const directory = fs.mkdtempSync(path.join(parent, ".recordly-render-"));
+	// Check on the output volume before spending time encoding. Both probe
+	// names stay inside the private staging directory, never at the destination.
+	try {
+		const probe = path.join(directory, "probe");
+		const link = path.join(directory, "probe-link");
+		fs.writeFileSync(probe, "", { flag: "wx" });
+		fs.linkSync(probe, link);
+		fs.unlinkSync(link);
+		fs.unlinkSync(probe);
+	} catch (error) {
+		fs.rmSync(directory, { recursive: true, force: true });
+		throw new Error(`Cannot verify hard links in the output folder. ${String(error)}`);
+	}
 	const staged = path.join(directory, "output.mp4");
 	const reportPath = `${staged}.report.json`;
 	// A shell used for smoke testing may carry media and encoder overrides.
@@ -68,6 +81,7 @@ export function runCliRender(args: CliRenderArgs): () => void {
 	function finish(code: number, error?: unknown) {
 		finished = true;
 		clearInterval(poll);
+		clearInterval(saveProgress);
 		clearTimeout(timeout);
 		ipcMain.off("cli-render-progress", progress);
 		if (error) console.error("[cli-render]", error);
@@ -78,7 +92,7 @@ export function runCliRender(args: CliRenderArgs): () => void {
 		}
 		// app.exit skips the normal will-quit cleanup. Never let a stuck
 		// stream defeat the watchdog or fire a second exit after the deadline.
-		const streams = cleanupAllExportStreams();
+		const streams = cleanupAllExportStreams({ discardPendingSaves: true });
 		const native = cleanupNativeVideoExportSessions();
 		if (!streams && !native) return app.exit(code);
 		let deadline: NodeJS.Timeout;
@@ -134,6 +148,23 @@ export function runCliRender(args: CliRenderArgs): () => void {
 	// The editor usually closes immediately after writing the report. A cancelled
 	// save can leave the window open, so also observe the report during the run.
 	const poll = setInterval(() => checkReport(false), 1000);
+	// Saving no longer reports frames. Cross-volume exports copy to a
+	// private partial MP4 before renaming it to the staged file.
+	let savedBytes = 0;
+	const saveProgress = setInterval(() => {
+		try {
+			for (const name of fs.readdirSync(directory)) {
+				if (!name.endsWith(".mp4")) continue;
+				const file = fs.lstatSync(path.join(directory, name), { throwIfNoEntry: false });
+				if (file?.isFile() && file.size > savedBytes) {
+					savedBytes = file.size;
+					timeout.refresh();
+				}
+			}
+		} catch (error) {
+			finish(1, error);
+		}
+	}, 30_000);
 	// Bound inactivity, not the duration of a long render.
 	const timeout = setTimeout(
 		() => finish(124, "No export progress for 20 minutes"),
