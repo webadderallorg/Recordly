@@ -309,4 +309,30 @@ it("omits silent originals from subtitles but keeps their timed translations sel
 		agentCaptions(input, { action: "captions", op: "switch_track", language: "original" }),
 	).toMatchObject({ activated: true });
 	expect(exported()).toEqual({ count: 0, subtitle: "" });
+
+	expect(
+		agentCaptions(input, { action: "captions", op: "read", offset: 0, limit: 10 }),
+	).toMatchObject({
+		count: 2,
+		cues: [
+			{ id: "a", text: "" },
+			{ id: "a", text: "" },
+		],
+	});
+	expect(
+		agentCaptions(input, {
+			action: "captions",
+			op: "translate",
+			language: "de",
+			translations: [{ id: "a", text: "waren" }],
+		}),
+	).toMatchObject({ missing: 0 });
+	input.t.autoCaptions = normalizeProjectCaptions({
+		autoCaptions: input.t.autoCaptions,
+	}).normalizedAutoCaptions;
+	expect(exported()).toEqual({ count: 0, subtitle: "" });
+	expect(
+		agentCaptions(input, { action: "captions", op: "switch_track", language: "de" }),
+	).toMatchObject({ activated: true });
+	expect(exported()).toMatchObject({ count: 2, subtitle: expect.stringContaining("waren") });
 });

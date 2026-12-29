@@ -122,7 +122,8 @@ export function agentCaptions(
 				startMs: Math.round(startMs),
 				endMs: Math.round(endMs),
 			}))
-			.filter((cue) => cue.text.trim());
+			// A silent original still has a discoverable ID for editing other tracks.
+			.filter((cue) => edit.op === "read" || cue.text.trim());
 		if (edit.op === "export")
 			return {
 				count: cues.length,

@@ -99,7 +99,8 @@ export function normalizeProjectCaptions(editor: Partial<ProjectEditorState>) {
 				})
 				.filter(
 					(cue) =>
-						cue.text.length > 0 || cue.alternates?.some((track) => track.words?.length),
+						cue.text.length > 0 ||
+						cue.alternates?.some((track) => track.text.length > 0),
 				)
 		: [];
 
