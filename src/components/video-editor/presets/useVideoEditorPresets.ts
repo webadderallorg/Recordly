@@ -147,6 +147,7 @@ export function useVideoEditorPresets({
 				}
 				appearance.setWebcam((current) => ({
 					...webcam,
+					backgroundBlur: blur ?? current.backgroundBlur,
 					sourcePath: current.sourcePath,
 					hideAfterMs: current.hideAfterMs,
 					visibleRanges: current.visibleRanges,

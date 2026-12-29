@@ -82,8 +82,8 @@ type PresetAutoCaptionSettings = ProjectEditorState["autoCaptionSettings"];
 type PresetCropRegion = ProjectEditorState["cropRegion"];
 type PresetWebcamSettings = Omit<
 	ProjectEditorState["webcam"],
-	"sourcePath" | "hideAfterMs" | "visibleRanges" | "loop"
->;
+	"sourcePath" | "hideAfterMs" | "visibleRanges" | "loop" | "backgroundBlur"
+> & { backgroundBlur?: ProjectEditorState["webcam"]["backgroundBlur"] };
 
 export interface EditorPresetSnapshot extends Omit<PersistedEditorControls, "webcam"> {
 	borderRadiusUnit: "percent";
@@ -249,8 +249,14 @@ export function normalizeEditorPresetSnapshot(candidate: unknown): EditorPresetS
 		hideAfterMs: _hideAfterMs,
 		visibleRanges: _visibleRanges,
 		loop: _loop,
-		...webcam
+		backgroundBlur,
+		...style
 	} = normalizedWebcam;
+	// A preset predating webcam blur leaves the current blur untouched.
+	const webcam =
+		typeof raw.webcam?.backgroundBlur?.enabled === "boolean"
+			? { ...style, backgroundBlur }
+			: style;
 
 	return {
 		...sceneControls,
