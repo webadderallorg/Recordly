@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AudioRegion, SourceAudioTrackSettings } from "@/components/video-editor/types";
+import type { SourceAudioTrackSettings } from "@/components/video-editor/types";
 import { OfflineAudioProcessor } from "./offlineAudioProcessor";
 
 const buffer = { duration: 12, numberOfChannels: 2 } as AudioBuffer;
@@ -390,46 +390,51 @@ describe("clip audio timeline", () => {
 		processor.schedule(ctx, buffer, prepared.slices, 0);
 		expect(starts.map((start) => start.mock.calls[0][0])).toEqual([0, 2]);
 	});
-	it("keeps independently placed music at 1x across the video gap", () => {
-		const processor = new TestAudioProcessor();
-		const { starts, ctx } = context();
-		processor.scheduleOverlay(
-			ctx,
-			buffer,
-			{ startMs: 500, endMs: 3500, volume: 1 } as AudioRegion,
-			[],
-			0,
-			4,
-			true,
-		);
-		expect(starts[0]).toHaveBeenCalledWith(0.5, 0, 3);
-	});
-	it("stretches music that opts into clip speed and keeps the gap at 1x", async () => {
+	it("keeps independently placed music at 1x across the video gap", async () => {
 		const processor = new TestAudioProcessor();
 		const prepared = await processor.prepare(
 			"file:///tmp/source.mp4",
 			[],
 			[],
-			[],
+			[{ id: "music", audioPath: "/music.mp3", startMs: 500, endMs: 3500, volume: 1 }],
 			[],
 			undefined,
 			undefined,
 			clips,
 		);
 		const { starts, ctx } = context();
-		processor.scheduleOverlay(
-			ctx,
-			buffer,
-			{ startMs: 500, endMs: 3500, volume: 1, matchClipSpeed: true } as AudioRegion,
-			prepared.slices,
-			0,
-			4,
-			true,
+		processor.scheduleOverlay(ctx, prepared.regionEntries[0], 0, 4);
+		expect(starts[0]).toHaveBeenCalledWith(0.5, 0, 3);
+	});
+	it("stretches matched music across chunks and keeps the gap at 1x", async () => {
+		const processor = new TestAudioProcessor();
+		const prepared = await processor.prepare(
+			"file:///tmp/source.mp4",
+			[],
+			[],
+			[
+				{
+					id: "music",
+					audioPath: "/music.mp3",
+					startMs: 500,
+					endMs: 3500,
+					volume: 1,
+					matchClipSpeed: true,
+				},
+			],
+			[],
+			undefined,
+			undefined,
+			clips,
 		);
-		expect(starts.map((start) => start.mock.calls[0])).toEqual([[0.5], [1, 1.5, 1], [2]]);
+		const { starts, ctx } = context();
+		processor.scheduleOverlay(ctx, prepared.regionEntries[0], 0, 2.5);
+		processor.scheduleOverlay(ctx, prepared.regionEntries[0], 2.5, 1.5);
+		expect(starts.map((start) => start.mock.calls[0])).toEqual([[0.5], [1, 1.5, 1], [2], [0]]);
 		expect(processor.stretches.map(([, ...args]) => args.slice(0, 4))).toEqual([
 			[3, 0, 1.5, 0.5],
-			[3, 2.5, 4.5, 1.5],
+			[3, 2.5, 1.5, 0.5],
+			[3, 4, 3, 1],
 		]);
 	});
 	it("schedules a clip correctly when its audio straddles an offline chunk boundary", async () => {

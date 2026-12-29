@@ -57,3 +57,18 @@ describe("audio region timing", () => {
 		expect(buildAudioRegionPlaybackSegments({ startMs: 10, endMs: 10 }, spans)).toEqual([]);
 	});
 });
+
+it("coalesces adjacent rates and preserves the gaps around unordered clips", () => {
+	const clips = [
+		{ startMs: 200, endMs: 300, speed: 2 },
+		{ startMs: 100, endMs: 200, speed: 2 },
+	];
+	expect(
+		buildAudioRegionPlaybackSegments({ startMs: 50, endMs: 350, matchClipSpeed: true }, clips),
+	).toEqual([
+		{ timelineStartMs: 50, timelineEndMs: 100, audioOffsetMs: 0, speed: 1 },
+		{ timelineStartMs: 100, timelineEndMs: 300, audioOffsetMs: 50, speed: 2 },
+		{ timelineStartMs: 300, timelineEndMs: 350, audioOffsetMs: 450, speed: 1 },
+	]);
+	expect(clips[0].startMs).toBe(200);
+});

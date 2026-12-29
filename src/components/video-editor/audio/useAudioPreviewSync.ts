@@ -44,6 +44,18 @@ interface UseAudioPreviewSyncParams {
 	onSourceFallbackLoadError: (error: unknown) => void;
 }
 
+// Drift correction can push a supported clip rate past the runtime's limits.
+function trySetPreviewRate(audio: HTMLAudioElement, rate: number): boolean {
+	if (Math.abs(audio.playbackRate - rate) <= 0.001) return true;
+	try {
+		audio.playbackRate = rate;
+		return true;
+	} catch (error) {
+		if (error instanceof DOMException && error.name === "NotSupportedError") return false;
+		throw error;
+	}
+}
+
 export function useAudioPreviewSync({
 	audioRegions,
 	clipRegions,
@@ -372,7 +384,7 @@ export function useAudioPreviewSync({
 				currentTimeMs,
 			);
 
-			if (isPlaying && position) {
+			if (isPlaying && position && supportsPreviewPlaybackRate(position.speed)) {
 				enablePitchPreservingPlayback(audio);
 				const audioOffset =
 					(position.audioOffsetMs + (track.sourceRef.sourceStartMs ?? 0)) / 1000;
@@ -382,8 +394,12 @@ export function useAudioPreviewSync({
 					currentTime: audio.currentTime,
 					targetTime: audioOffset,
 				});
-				if (Math.abs(audio.playbackRate - syncedPlaybackRate) > 0.001) {
-					audio.playbackRate = syncedPlaybackRate;
+				if (
+					!trySetPreviewRate(audio, syncedPlaybackRate) &&
+					!trySetPreviewRate(audio, position.speed)
+				) {
+					if (!audio.paused) audio.pause();
+					continue;
 				}
 				if (audio.paused) {
 					audio.play().catch(() => undefined);

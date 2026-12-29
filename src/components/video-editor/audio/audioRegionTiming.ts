@@ -33,36 +33,29 @@ export function buildAudioRegionPlaybackSegments(
 		return [{ timelineStartMs: startMs, timelineEndMs: endMs, audioOffsetMs: 0, speed: 1 }];
 	}
 
-	const boundaries = new Set([startMs, endMs]);
-	for (const span of speedSpans) {
-		if (span.startMs > startMs && span.startMs < endMs) boundaries.add(span.startMs);
-		if (span.endMs > startMs && span.endMs < endMs) boundaries.add(span.endMs);
-	}
-	const sorted = [...boundaries].sort((a, b) => a - b);
-
+	// Timeline clips normally arrive in order. Walk them once, filling gaps at 1x.
+	const ordered = speedSpans.some((span, i) => i > 0 && span.startMs < speedSpans[i - 1].startMs)
+		? [...speedSpans].sort((a, b) => a.startMs - b.startMs)
+		: speedSpans;
 	const segments: AudioRegionPlaybackSegment[] = [];
 	let audioOffsetMs = 0;
-	for (let index = 0; index < sorted.length - 1; index += 1) {
-		const segmentStartMs = sorted[index];
-		const segmentEndMs = sorted[index + 1];
-		const midpointMs = (segmentStartMs + segmentEndMs) / 2;
-		const speed = safeSpeed(
-			speedSpans.find((span) => midpointMs >= span.startMs && midpointMs < span.endMs)
-				?.speed ?? 1,
-		);
+	let cursor = startMs;
+	const append = (until: number, speed: number) => {
+		if (until <= cursor) return;
 		const previous = segments[segments.length - 1];
-		if (previous && previous.speed === speed) {
-			previous.timelineEndMs = segmentEndMs;
-		} else {
-			segments.push({
-				timelineStartMs: segmentStartMs,
-				timelineEndMs: segmentEndMs,
-				audioOffsetMs,
-				speed,
-			});
-		}
-		audioOffsetMs += (segmentEndMs - segmentStartMs) * speed;
+		if (previous?.speed === speed) previous.timelineEndMs = until;
+		else segments.push({ timelineStartMs: cursor, timelineEndMs: until, audioOffsetMs, speed });
+		audioOffsetMs += (until - cursor) * speed;
+		cursor = until;
+	};
+	for (const span of ordered) {
+		if (span.startMs >= endMs) break;
+		if (!(span.endMs > cursor && span.endMs > span.startMs)) continue;
+		append(span.startMs, 1);
+		append(Math.min(endMs, span.endMs), safeSpeed(span.speed));
+		if (cursor >= endMs) break;
 	}
+	append(endMs, 1);
 	return segments;
 }
 
