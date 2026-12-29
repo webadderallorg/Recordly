@@ -4,6 +4,7 @@ import {
 	MAX_SPOTLIGHT_OPACITY,
 	MIN_SPOTLIGHT_OPACITY,
 } from "@/components/video-editor/types";
+import { drawSquircleOnCanvas } from "@/lib/geometry/squircle";
 
 /** Duration of the spotlight fade in and fade out, in milliseconds. */
 export const SPOTLIGHT_FADE_MS = 300;
@@ -125,8 +126,7 @@ export function paintSpotlightMask(
 
 	ctx.save();
 	ctx.fillStyle = `rgba(0, 0, 0, ${safeAlpha})`;
-	ctx.beginPath();
-	ctx.roundRect(area.x, area.y, area.width, area.height, clampRadius(area, areaRadius));
+	drawSquircleOnCanvas(ctx, { ...area, radius: areaRadius });
 	ctx.fill();
 
 	ctx.globalCompositeOperation = "destination-out";

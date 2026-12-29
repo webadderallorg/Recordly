@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AnnotationRegion } from "@/components/video-editor/types";
+import { getSquirclePathPoints } from "@/lib/geometry/squircle";
 import {
 	getActiveSpotlights,
 	getSpotlightDimAlpha,
@@ -100,6 +101,9 @@ describe("paintSpotlightMask", () => {
 			save: vi.fn(),
 			restore: vi.fn(),
 			beginPath: vi.fn(),
+			moveTo: vi.fn(),
+			lineTo: vi.fn(),
+			closePath: vi.fn(),
 			roundRect: vi.fn(),
 			fill: vi.fn(),
 			fillStyle: "",
@@ -107,6 +111,22 @@ describe("paintSpotlightMask", () => {
 			globalAlpha: 1,
 		} as unknown as CanvasRenderingContext2D & { roundRect: ReturnType<typeof vi.fn> };
 	}
+
+	it("dims the entire recording up to the video mask’s squircle boundary", () => {
+		const ctx = mockContext();
+		const area = { x: 24, y: 18, width: 1000, height: 600 };
+		paintSpotlightMask(ctx, {
+			area,
+			areaRadius: 60,
+			holes: [{ x: 200, y: 200, width: 100, height: 100 }],
+			holeRadius: 12,
+			alpha: 0.5,
+		});
+		const [first, ...rest] = getSquirclePathPoints({ ...area, radius: 60 });
+		expect(ctx.moveTo).toHaveBeenCalledWith(first.x, first.y);
+		expect(vi.mocked(ctx.lineTo).mock.calls).toEqual(rest.map(({ x, y }) => [x, y]));
+		expect(ctx.closePath).toHaveBeenCalledTimes(1);
+	});
 
 	it("dims the area once and cuts every hole in a single path", () => {
 		const ctx = mockContext();
@@ -122,7 +142,7 @@ describe("paintSpotlightMask", () => {
 		});
 		expect(painted).toBe(true);
 		expect(ctx.fill).toHaveBeenCalledTimes(2);
-		expect(ctx.roundRect).toHaveBeenCalledTimes(3);
+		expect(ctx.roundRect).toHaveBeenCalledTimes(2);
 		// Hole radius is clamped to half the hole size.
 		expect(ctx.roundRect).toHaveBeenLastCalledWith(20, 20, 20, 20, 10);
 	});

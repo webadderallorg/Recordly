@@ -159,7 +159,7 @@
 		"arrowDirectionOption": "箭头方向：{{direction}}",
 		"customColor": "自定义颜色",
 		"spotlight": "聚光灯",
-		"spotlightOpacity": "聚光灯透明度：{{opacity}}%",
+		"spotlightOpacity": "聚光灯不透明度：{{opacity}}%",
 		"resetSpotlightOpacity": "重置",
 		"applySpotlightOpacityToAll": "应用到所有聚光灯",
 		"focusSpotlightStart": "跳转到聚光灯起点",
