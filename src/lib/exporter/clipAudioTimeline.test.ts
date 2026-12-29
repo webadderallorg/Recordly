@@ -465,3 +465,26 @@ describe("clip audio timeline", () => {
 		expect(prepared.outputDurationMs).toBe(12000);
 	});
 });
+
+it.each([8000, 48000])("keeps the end of a slow matched overlay audible at %i Hz", (sampleRate) => {
+	class RealStretchProcessor extends OfflineAudioProcessor {
+		stretch = this.stretchAudioBuffer.bind(this);
+	}
+	function createBuffer(_channels: number, length: number, rate: number) {
+		const samples = new Float32Array(length);
+		return {
+			sampleRate: rate,
+			numberOfChannels: 1,
+			length,
+			getChannelData: () => samples,
+		} as unknown as AudioBuffer;
+	}
+	const input = createBuffer(1, 2 * sampleRate, sampleRate);
+	input.getChannelData(0).fill(0.5, Math.floor(1.95 * sampleRate));
+	const result = new RealStretchProcessor().stretch(input, 0.25, 0, 2, 8, {
+		createBuffer,
+	} as unknown as BaseAudioContext);
+	expect(result.length).toBe(8 * sampleRate);
+	const tail = result.getChannelData(0).slice(-sampleRate / 10);
+	expect(Math.min(...tail)).toBeGreaterThan(0.45);
+});

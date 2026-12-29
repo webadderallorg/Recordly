@@ -201,3 +201,29 @@ describe("timeline model", () => {
 		expect(resolveDropRowId("unknown", "row-audio-1", items)).toBe("row-audio-1");
 	});
 });
+
+it("uses matched speed for audio waveform bounds and slow-motion left extension", () => {
+	const input = {
+		zoomRegions: [],
+		annotationRegions: [],
+		clipRegions: [{ id: "clip", startMs: 0, endMs: 6000, speed: 0.5 }],
+		audioRegions: [
+			{
+				id: "music",
+				startMs: 3000,
+				endMs: 5000,
+				sourceStartMs: 1000,
+				audioPath: "/song.wav",
+				volume: 1,
+				matchClipSpeed: true,
+			},
+		],
+	};
+	expect(buildTimelineItems(input).find((item) => item.id === "music")?.sourceSpan).toEqual({
+		start: 1000,
+		end: 2000,
+	});
+	expect(buildAllRegionSpans(input).find((item) => item.id === "music")?.minResizeStartMs).toBe(
+		1000,
+	);
+});

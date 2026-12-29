@@ -80,3 +80,41 @@ export function getAudioRegionPlaybackPosition(
 		speed: segment.speed,
 	};
 }
+
+/** Map a timeline edge to the corresponding point in the imported file.
+ * Walk backwards on extension so the handle stops at the first available sample.
+ */
+export function mapAudioRegionEdge(
+	region: { startMs: number; sourceStartMs?: number; matchClipSpeed?: boolean },
+	timeMs: number,
+	spans: TimelineSpeedSpan[],
+) {
+	let sourceMs = region.sourceStartMs ?? 0;
+	const extending = timeMs < region.startMs;
+	if (!region.matchClipSpeed || (extending && sourceMs === 0)) {
+		const timelineMs = Math.max(timeMs, region.startMs - sourceMs);
+		return { timelineMs, sourceMs: sourceMs + timelineMs - region.startMs };
+	}
+	const segments = buildAudioRegionPlaybackSegments(
+		{
+			startMs: Math.min(timeMs, region.startMs),
+			endMs: Math.max(timeMs, region.startMs),
+			matchClipSpeed: true,
+		},
+		spans,
+	);
+	if (extending) segments.reverse();
+	for (const { timelineStartMs, timelineEndMs, speed } of segments) {
+		const consumed = (timelineEndMs - timelineStartMs) * speed;
+		if (extending && consumed > sourceMs) {
+			// Timeline handles use whole milliseconds. Keep any fractional source remainder.
+			const availableMs = Math.floor(sourceMs / speed);
+			return {
+				timelineMs: timelineEndMs - availableMs,
+				sourceMs: sourceMs - availableMs * speed,
+			};
+		}
+		sourceMs += extending ? -consumed : consumed;
+	}
+	return { timelineMs: timeMs, sourceMs };
+}

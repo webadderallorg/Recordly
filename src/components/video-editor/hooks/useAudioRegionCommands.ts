@@ -1,12 +1,10 @@
 import type { Span } from "dnd-timeline";
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from "react";
-import {
-	type AudioRegion,
-	type EditorEffectSection,
-	getAudioRegionEarliestStartMs,
-} from "../types";
+import { mapAudioRegionEdge } from "../audio/audioRegionTiming";
+import type { AudioRegion, ClipRegion, EditorEffectSection } from "../types";
 
 interface UseAudioRegionCommandsParams {
+	clipRegions: ClipRegion[];
 	setSelectedClipId: Dispatch<SetStateAction<string | null>>;
 	setAudioRegions: Dispatch<SetStateAction<AudioRegion[]>>;
 	selectedAudioId: string | null;
@@ -25,6 +23,7 @@ interface UseAudioRegionCommandsParams {
 export function getAudioSpanUpdate(
 	region: AudioRegion,
 	span: Span,
+	clipRegions: ClipRegion[] = [],
 ): Pick<AudioRegion, "startMs" | "endMs" | "sourceStartMs"> {
 	const requestedStartMs = Math.round(span.start);
 	const endMs = Math.round(span.end);
@@ -33,11 +32,12 @@ export function getAudioSpanUpdate(
 		return { startMs: requestedStartMs, endMs, sourceStartMs };
 	}
 
-	const startMs = Math.max(requestedStartMs, getAudioRegionEarliestStartMs(region));
-	return { startMs, endMs, sourceStartMs: sourceStartMs + startMs - region.startMs };
+	const edge = mapAudioRegionEdge(region, Math.max(0, requestedStartMs), clipRegions);
+	return { startMs: edge.timelineMs, endMs, sourceStartMs: edge.sourceMs };
 }
 
 export function useAudioRegionCommands({
+	clipRegions,
 	setSelectedClipId,
 	setAudioRegions,
 	selectedAudioId,
@@ -112,7 +112,7 @@ export function useAudioRegionCommands({
 					region.id === id
 						? {
 								...region,
-								...getAudioSpanUpdate(region, span),
+								...getAudioSpanUpdate(region, span, clipRegions),
 								...(normalizedTrackIndex === undefined
 									? {}
 									: { trackIndex: normalizedTrackIndex }),
@@ -121,7 +121,7 @@ export function useAudioRegionCommands({
 				),
 			);
 		},
-		[setAudioRegions],
+		[setAudioRegions, clipRegions],
 	);
 
 	const handleAudioVolumeChange = useCallback(

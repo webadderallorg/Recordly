@@ -278,7 +278,7 @@ export class AudioTimelineProcessor extends AudioProcessorBase {
 
 		const windowSize = Math.floor(sampleRate * 0.04);
 		const hopOut = Math.floor(windowSize * 0.5);
-		const hopIn = Math.floor(hopOut * speed);
+
 		const searchRange = Math.floor(sampleRate * 0.015);
 
 		const workOutSamples = Math.floor((workEndIn - workStartIn) / speed) + windowSize * 2;
@@ -310,14 +310,18 @@ export class AudioTimelineProcessor extends AudioProcessorBase {
 		}
 
 		outOffset += hopOut;
-		inOffset += hopIn;
-
-		while (outOffset + windowSize < workOutSamples && inOffset + windowSize < workEndIn) {
-			let bestOffset = inOffset;
+		const outputEnd = actualPaddingOutStart + outSamples;
+		while (outOffset < outputEnd) {
+			inOffset = workStartIn + Math.round(outOffset * speed);
+			// At EOF a slow stretch needs more output hops than full input windows.
+			// Align the final partial windows to the source tail so the last samples survive.
+			const remaining = outputEnd - outOffset;
+			const lastStart = Math.max(workEndIn - windowSize, endSample - remaining);
+			let bestOffset = Math.min(inOffset, lastStart);
 			const minSearch = Math.max(workStartIn, inOffset - searchRange);
 			const maxSearch = Math.min(workEndIn - windowSize, inOffset + searchRange);
 
-			if (maxSearch > minSearch) {
+			if (inOffset + windowSize <= workEndIn && maxSearch > minSearch) {
 				let maxCorr = -Infinity;
 				let bestDelta = 0;
 
@@ -340,17 +344,17 @@ export class AudioTimelineProcessor extends AudioProcessorBase {
 				bestOffset = inOffset + bestDelta;
 			}
 
-			for (let i = 0; i < windowSize; i++) {
-				if (bestOffset + i < workEndIn && outOffset + i < workOutSamples) {
-					for (let c = 0; c < channels; c++) {
-						workOutDataByChannel[c][outOffset + i] +=
-							inDataByChannel[c][bestOffset + i] * window[i];
-					}
+			for (let i = 0; i < Math.min(windowSize, remaining); i++) {
+				let sample = bestOffset + i;
+				// A recording shorter than one window has no complete grain to reuse.
+				if (sample < workStartIn) sample = workStartIn + (i % (workEndIn - workStartIn));
+				if (sample >= workEndIn) break;
+				for (let c = 0; c < channels; c++) {
+					workOutDataByChannel[c][outOffset + i] +=
+						inDataByChannel[c][sample] * window[i];
 				}
 			}
-
 			outOffset += hopOut;
-			inOffset += hopIn;
 		}
 
 		// Transfer the stable middle portion to the final buffer

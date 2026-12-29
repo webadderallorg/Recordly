@@ -1,4 +1,5 @@
 import type { CursorVisualType } from "@/shared/cursorVisualTypes";
+import { mapAudioRegionEdge } from "./audio/audioRegionTiming";
 
 export type ZoomDepth = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -764,9 +765,10 @@ export interface AudioRegion {
 }
 
 export function getAudioRegionEarliestStartMs(
-	region: Pick<AudioRegion, "startMs" | "sourceStartMs">,
+	region: Pick<AudioRegion, "startMs" | "sourceStartMs" | "matchClipSpeed">,
+	clipRegions: ClipRegion[] = [],
 ): number {
-	return Math.max(0, region.startMs - (region.sourceStartMs ?? 0));
+	return mapAudioRegionEdge(region, 0, clipRegions).timelineMs;
 }
 
 export interface CaptionVariant {

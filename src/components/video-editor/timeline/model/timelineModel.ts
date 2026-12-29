@@ -1,3 +1,4 @@
+import { mapAudioRegionEdge } from "../../audio/audioRegionTiming";
 import { formatClipSpeedLabel } from "../../clipSpeedChange";
 import type {
 	AnnotationRegion,
@@ -100,7 +101,7 @@ export function buildTimelineItems(params: {
 			span: { start: region.startMs, end: region.endMs },
 			sourceSpan: {
 				start: sourceStartMs,
-				end: sourceStartMs + region.endMs - region.startMs,
+				end: mapAudioRegionEdge(region, region.endMs, clipRegions).sourceMs,
 			},
 			label: getAudioLabel(region),
 			audioPath: region.audioPath,
@@ -146,7 +147,7 @@ export function buildAllRegionSpans(params: {
 		start: r.startMs,
 		end: r.endMs,
 		rowId: getAudioTrackRowId(r.trackIndex ?? 0),
-		minResizeStartMs: getAudioRegionEarliestStartMs(r),
+		minResizeStartMs: getAudioRegionEarliestStartMs(r, clipRegions),
 	}));
 	return [
 		...zooms,
