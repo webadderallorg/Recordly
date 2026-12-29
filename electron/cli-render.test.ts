@@ -1,17 +1,25 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { app } from "electron";
+import { app, ipcMain } from "electron";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parseCliRenderArgs, runCliRender } from "./cli-render";
 
-vi.mock("electron", () => ({ app: { exit: vi.fn() } }));
+vi.mock("electron", async () => {
+	const { EventEmitter } = await import("node:events");
+	return { app: { exit: vi.fn() }, ipcMain: new EventEmitter() };
+});
+vi.mock("./trustedRenderer", () => ({
+	isTrustedRendererDocument: (url: string) => url === "app://editor",
+}));
 
 let directory: string;
 let args: NonNullable<ReturnType<typeof parseCliRenderArgs>>;
 beforeEach(() => {
 	vi.useFakeTimers();
 	vi.spyOn(console, "error").mockImplementation(() => {});
+	vi.stubEnv("RECORDLY_SMOKE_EXPORT_FPS", "60");
+	vi.stubEnv("RECORDLY_SMOKE_EXPORT_QUALITY", "source");
 	vi.stubEnv("RECORDLY_SMOKE_EXPORT_PROJECT", undefined);
 	vi.stubEnv("RECORDLY_SMOKE_EXPORT_OUTPUT", undefined);
 	directory = fs.mkdtempSync(path.join(os.tmpdir(), "recordly-cli-test-"));
@@ -96,4 +104,53 @@ it("observes a cancelled save even when the editor stays open", () => {
 	);
 	vi.advanceTimersByTime(1000);
 	expect(app.exit).toHaveBeenCalledWith(1);
+});
+
+it.each([
+	["--quality", "hgh"],
+	["--fps", "25"],
+	["--fps", "30fps"],
+	["--fps", "60.5"],
+])("rejects unsupported %s %s", (flag, value) => {
+	expect(() => parseCliRenderArgs(["--render", args.projectPath, flag, value])).toThrow(flag);
+});
+
+it("clears inherited overrides when render options are omitted", () => {
+	const close = runCliRender(args);
+	expect(process.env.RECORDLY_SMOKE_EXPORT_QUALITY).toBeUndefined();
+	expect(process.env.RECORDLY_SMOKE_EXPORT_FPS).toBeUndefined();
+	close();
+});
+
+it("honors explicit quality and frame rate", () => {
+	const close = runCliRender(
+		parseCliRenderArgs([
+			"--render",
+			args.projectPath,
+			"--out",
+			args.outPath,
+			"--quality",
+			"high",
+			"--fps",
+			"24",
+		])!,
+	);
+	expect(process.env.RECORDLY_SMOKE_EXPORT_QUALITY).toBe("high");
+	expect(process.env.RECORDLY_SMOKE_EXPORT_FPS).toBe("24");
+	close();
+});
+
+it("allows renders longer than 20 minutes but stops after 20 minutes without progress", () => {
+	runCliRender(args);
+	const minute = 60_000;
+	const frame = { url: "app://editor" };
+	const event = { senderFrame: frame, sender: { mainFrame: frame } };
+	vi.advanceTimersByTime(15 * minute);
+	ipcMain.emit("cli-render-progress", event);
+	vi.advanceTimersByTime(15 * minute);
+	expect(app.exit).not.toHaveBeenCalled();
+	ipcMain.emit("cli-render-progress", { ...event, senderFrame: { ...frame } });
+	vi.advanceTimersByTime(5 * minute);
+	expect(app.exit).toHaveBeenCalledWith(124);
+	expect(ipcMain.listenerCount("cli-render-progress")).toBe(0);
 });

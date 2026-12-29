@@ -1,15 +1,12 @@
 /** Headless render CLI: electron . --render <project.recordly> [--out <file.mp4>] */
 import fs from "node:fs";
 import path from "node:path";
-import { app } from "electron";
-
-// Seed smoke mode before main.ts checks launch forwarding and loads the editor.
-if (process.argv.includes("--render")) {
-	const profile = path.join(app.getPath("temp"), "recordly-cli-render");
-	fs.mkdirSync(profile, { recursive: true });
-	app.setPath("userData", profile);
-	process.env.RECORDLY_SMOKE_EXPORT = "1";
-}
+import { app, type IpcMainEvent, ipcMain } from "electron";
+import {
+	parseSmokeExportFps,
+	parseSmokeExportQuality,
+} from "../src/components/video-editor/smokeExportConfig";
+import { isTrustedRendererDocument } from "./trustedRenderer";
 
 export interface CliRenderArgs {
 	projectPath: string;
@@ -28,11 +25,19 @@ export function parseCliRenderArgs(argv: string[]): CliRenderArgs | null {
 		if (!argument || argument.startsWith("--")) throw new Error(`Missing value for ${flag}`);
 		return argument;
 	}
+	const quality = value("--quality");
+	const fps = value("--fps");
+	if (quality !== undefined && !parseSmokeExportQuality(quality))
+		throw new Error(
+			`Unsupported --quality: ${quality}. Expected medium, good, high or source.`,
+		);
+	if (fps !== undefined && parseSmokeExportFps(fps)?.toString() !== fps)
+		throw new Error(`Unsupported --fps: ${fps}. Expected 24, 30 or 60.`);
 	return {
 		projectPath: path.resolve(value("--render")!),
 		outPath: path.resolve(value("--out") ?? "recordly-export.mp4"),
-		quality: value("--quality"),
-		fps: value("--fps"),
+		quality,
+		fps,
 	};
 }
 
@@ -51,13 +56,16 @@ export function runCliRender(args: CliRenderArgs): () => void {
 	process.env.RECORDLY_SMOKE_EXPORT_PROJECT = args.projectPath;
 	process.env.RECORDLY_SMOKE_EXPORT_OUTPUT = staged;
 	if (args.quality) process.env.RECORDLY_SMOKE_EXPORT_QUALITY = args.quality;
+	else delete process.env.RECORDLY_SMOKE_EXPORT_QUALITY;
 	if (args.fps) process.env.RECORDLY_SMOKE_EXPORT_FPS = args.fps;
+	else delete process.env.RECORDLY_SMOKE_EXPORT_FPS;
 
 	let finished = false;
 	function finish(code: number, error?: unknown) {
 		finished = true;
 		clearInterval(poll);
 		clearTimeout(timeout);
+		ipcMain.off("cli-render-progress", progress);
 		if (error) console.error("[cli-render]", error);
 		try {
 			fs.rmSync(directory, { recursive: true, force: true });
@@ -110,6 +118,19 @@ export function runCliRender(args: CliRenderArgs): () => void {
 	// The editor usually closes immediately after writing the report. A cancelled
 	// save can leave the window open, so also observe the report during the run.
 	const poll = setInterval(() => checkReport(false), 1000);
-	const timeout = setTimeout(() => finish(124, "Timed out waiting for export"), 20 * 60 * 1000);
+	// Bound inactivity, not the duration of a long render.
+	const timeout = setTimeout(
+		() => finish(124, "No export progress for 20 minutes"),
+		20 * 60 * 1000,
+	);
+	function progress(event: IpcMainEvent) {
+		if (
+			event.senderFrame &&
+			event.senderFrame === event.sender.mainFrame &&
+			isTrustedRendererDocument(event.senderFrame.url)
+		)
+			timeout.refresh();
+	}
+	ipcMain.on("cli-render-progress", progress);
 	return () => checkReport(true);
 }
