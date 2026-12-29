@@ -17,6 +17,12 @@
 		"zoomTimeline": "Zaman Çizelgesini Yakınlaştır",
 		"openExportMenu": "Dışa aktarma menüsünü aç",
 		"trimStart": "Başlangıcı Oynatma Kafasına Kadar Kırp",
-		"trimEnd": "Sonu Oynatma Kafasına Kadar Kırp"
+		"trimEnd": "Sonu Oynatma Kafasına Kadar Kırp",
+		"stepBackFrame": "1 kare geri",
+		"stepAheadFrame": "1 kare ileri",
+		"stepBackSecond": "1 saniye geri",
+		"stepAheadSecond": "1 saniye ileri",
+		"jumpPrevious": "Önceki klip başlangıcına, yakınlaştırma başlangıcına veya anahtar kareye git",
+		"jumpNext": "Sonraki klip başlangıcına, yakınlaştırma başlangıcına veya anahtar kareye git"
 	}
 }

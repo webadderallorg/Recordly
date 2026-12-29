@@ -17,6 +17,12 @@
 		"zoomTimeline": "Zoom Timeline",
 		"openExportMenu": "Open Export Menu",
 		"trimStart": "Trim Start to Playhead",
-		"trimEnd": "Trim End to Playhead"
+		"trimEnd": "Trim End to Playhead",
+		"stepBackFrame": "Step Backward 1 Frame",
+		"stepAheadFrame": "Step Forward 1 Frame",
+		"stepBackSecond": "Step Backward 1s",
+		"stepAheadSecond": "Step Forward 1s",
+		"jumpPrevious": "Jump to Previous Clip Start, Zoom Start, or Keyframe",
+		"jumpNext": "Jump to Next Clip Start, Zoom Start, or Keyframe"
 	}
 }

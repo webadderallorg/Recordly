@@ -275,10 +275,10 @@ function getLastFrameTimelineInClip(pts: ArrayLike<number>, clip: ClipRegion): n
 }
 
 function getFallbackLastFrameTimelineInClip(clip: ClipRegion, safeFps: number): number {
-	const clipStartSec = clip.startMs / 1000;
-	const clipEndSec = clip.endMs / 1000;
-	const delta = 1 / (safeFps * getSafeClipSpeed(clip));
-	return Math.max(clipStartSec, clipEndSec - delta);
+	const { clipStartSec, clipSourceEndSec } = getClipSourceBoundsSeconds(clip);
+	// A trimmed out-point may fall between estimated source frames.
+	const lastIndex = Math.floor((clipSourceEndSec - FRAME_TIME_EPSILON_SEC) * safeFps);
+	return Math.max(clipStartSec, toTimelineTimeSeconds(clip, lastIndex / safeFps));
 }
 
 /**
@@ -376,7 +376,11 @@ export function resolveAdjacentFrameTimelineTime({
 				safeCurrent <= clipEndSec + FRAME_TIME_EPSILON_SEC
 			) {
 				const delta = 1 / (safeFps * getSafeClipSpeed(clip));
-				const candidate = Math.min(clipEndSec, safeCurrent) - delta;
+				const displayedTime =
+					safeCurrent >= clipEndSec - FRAME_TIME_EPSILON_SEC
+						? getFallbackLastFrameTimelineInClip(clip, safeFps)
+						: safeCurrent;
+				const candidate = displayedTime - delta;
 				if (candidate > clipStartSec + FRAME_TIME_EPSILON_SEC) {
 					return Math.max(0, candidate);
 				}

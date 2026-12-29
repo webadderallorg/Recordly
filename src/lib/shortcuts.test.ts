@@ -44,6 +44,23 @@ describe("shortcuts configuration and mergeWithDefaults", () => {
 		expect(findConflict(merged.addZoom, "addZoom", merged)).toBeNull();
 	});
 
+	it("skips Undo and Redo when repairing a reserved shortcut with occupied Z variants", () => {
+		const merged = mergeWithDefaults({
+			addZoom: { key: "," },
+			splitClip: { key: "z" },
+			trimStart: { key: "z", shift: true },
+			trimEnd: { key: "z", alt: true },
+			addAnnotation: { key: "z", alt: true, shift: true },
+		});
+		for (const shift of [false, true]) {
+			expect(findConflict({ key: "z", ctrl: true, shift }, "addZoom", merged)).toEqual({
+				type: "fixed",
+				label: shift ? "Redo" : "Undo",
+			});
+		}
+		expect(findConflict(merged.addZoom, "addZoom", merged)).toBeNull();
+	});
+
 	it("preserves all saved variants when a rejected shortcut needs a different key", () => {
 		const saved = {
 			addZoom: { key: "b" },

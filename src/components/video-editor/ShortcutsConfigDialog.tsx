@@ -30,6 +30,7 @@ export function ShortcutsConfigDialog({
 } = {}) {
 	const t = useScopedT("dialogs");
 	const ts = useScopedT("shortcuts");
+	const tCommon = useScopedT("common");
 	const te = useScopedT("editing");
 	const tSettings = useScopedT("settings");
 	const actionLabel = (action: keyof typeof SHORTCUT_LABELS) =>
@@ -43,6 +44,8 @@ export function ShortcutsConfigDialog({
 
 	const fixedLabel = useCallback(
 		(label: string) => {
+			if (label === "Undo") return tCommon("actions.undo", label);
+			if (label === "Redo") return tCommon("actions.redo", label);
 			if (label === "Clear All Zooms") return tSettings("zoom.clearAllZooms", label);
 			const key = {
 				"Cycle Annotations Forward": "cycleForward",
@@ -53,10 +56,16 @@ export function ShortcutsConfigDialog({
 				"Pan Timeline": "panTimeline",
 				"Zoom Timeline": "zoomTimeline",
 				"Open Export Menu": "openExportMenu",
+				"Step Backward 1 Frame": "stepBackFrame",
+				"Step Forward 1 Frame": "stepAheadFrame",
+				"Step Backward 1s": "stepBackSecond",
+				"Step Forward 1s": "stepAheadSecond",
+				"Jump to Previous Clip Start, Zoom Start, or Keyframe": "jumpPrevious",
+				"Jump to Next Clip Start, Zoom Start, or Keyframe": "jumpNext",
 			}[label];
 			return key ? ts(`actions.${key}`, label) : label;
 		},
-		[tSettings, ts],
+		[tCommon, tSettings, ts],
 	);
 
 	const { shortcuts, isMac, isConfigOpen, closeConfig, setShortcuts, persistShortcuts } =

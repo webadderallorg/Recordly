@@ -59,6 +59,8 @@ export const FIXED_SHORTCUTS: FixedShortcut[] = [
 		display: "Del / ⌫",
 		bindings: [{ key: "delete" }, { key: "backspace" }],
 	},
+	{ label: "Undo", bindings: [UNDO_SHORTCUT] },
+	{ label: "Redo", bindings: [REDO_SHORTCUT] },
 	{ label: "Copy Selected", bindings: [COPY_SELECTED_SHORTCUT] },
 	{ label: "Paste", bindings: [PASTE_SHORTCUT] },
 	{ label: "Clear All Zooms", bindings: [CLEAR_ALL_ZOOMS_SHORTCUT] },

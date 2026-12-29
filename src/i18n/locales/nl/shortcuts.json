@@ -17,6 +17,12 @@
 		"zoomTimeline": "Tijdlijn zoomen",
 		"openExportMenu": "Exportmenu openen",
 		"trimStart": "Begin bijsnijden tot de afspeelkop",
-		"trimEnd": "Einde bijsnijden tot de afspeelkop"
+		"trimEnd": "Einde bijsnijden tot de afspeelkop",
+		"stepBackFrame": "1 frame terug",
+		"stepAheadFrame": "1 frame vooruit",
+		"stepBackSecond": "1 seconde terug",
+		"stepAheadSecond": "1 seconde vooruit",
+		"jumpPrevious": "Naar het vorige clipbegin, zoombegin of keyframe springen",
+		"jumpNext": "Naar het volgende clipbegin, zoombegin of keyframe springen"
 	}
 }

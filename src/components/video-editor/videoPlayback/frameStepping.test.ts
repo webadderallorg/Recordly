@@ -542,6 +542,28 @@ describe("normalizePresentationTimestamps & resolveAdjacentFrameTimelineTime", (
 		expect(backToClip1).toBeCloseTo(0.35, 6);
 	});
 
+	it.each([
+		{ end: 1, speed: 1, expected: 28 / 30 },
+		{ end: 1.01, speed: 2, expected: 59 / 60 },
+		{ end: 0.02, speed: 1, expected: 0 },
+	])("steps back from the estimated displayed frame at $end seconds ($speed×)", ({
+		end,
+		speed,
+		expected,
+	}) => {
+		expect(
+			resolveAdjacentFrameTimelineTime({
+				currentTimeSeconds: end,
+				direction: "backward",
+				timelineDurationSeconds: end,
+				fallbackFps: 30,
+				clipRegions: [
+					{ id: "clip", startMs: 0, endMs: end * 1000, sourceStartMs: 0, speed },
+				],
+			}),
+		).toBeCloseTo(expected, 6);
+	});
+
 	it("steps back from the displayed frame at an exclusive final out-point", () => {
 		const options = {
 			direction: "backward" as const,

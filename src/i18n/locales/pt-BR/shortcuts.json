@@ -17,6 +17,12 @@
 		"zoomTimeline": "Zoom da linha do tempo",
 		"openExportMenu": "Abrir menu de exportação",
 		"trimStart": "Aparar o início até o cursor de reprodução",
-		"trimEnd": "Aparar o fim até o cursor de reprodução"
+		"trimEnd": "Aparar o fim até o cursor de reprodução",
+		"stepBackFrame": "Voltar 1 quadro",
+		"stepAheadFrame": "Avançar 1 quadro",
+		"stepBackSecond": "Voltar 1 segundo",
+		"stepAheadSecond": "Avançar 1 segundo",
+		"jumpPrevious": "Ir para o início de clipe, início de zoom ou quadro-chave anterior",
+		"jumpNext": "Ir para o próximo início de clipe, início de zoom ou quadro-chave"
 	}
 }

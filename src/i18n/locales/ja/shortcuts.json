@@ -17,6 +17,12 @@
 		"zoomTimeline": "タイムラインを拡大・縮小",
 		"openExportMenu": "エクスポートメニューを開く",
 		"trimStart": "開始位置から再生ヘッドまでトリミング",
-		"trimEnd": "再生ヘッドから終了位置までトリミング"
+		"trimEnd": "再生ヘッドから終了位置までトリミング",
+		"stepBackFrame": "1フレーム戻る",
+		"stepAheadFrame": "1フレーム進む",
+		"stepBackSecond": "1秒戻る",
+		"stepAheadSecond": "1秒進む",
+		"jumpPrevious": "前のクリップ開始点、ズーム開始点、またはキーフレームに移動",
+		"jumpNext": "次のクリップ開始点、ズーム開始点、またはキーフレームに移動"
 	}
 }
