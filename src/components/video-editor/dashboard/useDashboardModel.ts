@@ -88,7 +88,7 @@ export function useDashboardModel({
 	};
 	const [settingsRequest, setSettingsRequest] = useState(0);
 	const [settingsCategory, setSettingsCategory] = useState<SettingsSection>("general");
-	const [section, changeSection] = useState("projects");
+	const [section, changeSection] = useState<string>(initialSection);
 	const [library, setLibrary] = useState("projects");
 	useEffect(() => {
 		if (!open) return;

@@ -65,7 +65,20 @@ it.each([
 	[{ enabled: true, intensity: 25 }, 25],
 ])("uses the saved dimming preference %j when recording starts", async (preference, intensity) => {
 	const area = { x: 100, y: 80, width: 800, height: 600 };
-	mocks.readAppSetting.mockReturnValue(preference);
+	mocks.readAppSetting.mockImplementation((key) =>
+		key === "recordingDisplayDimming" ? preference : undefined,
+	);
 	await recordingFocus.start({ id: "area:1", name: "Area", area });
 	expect(mocks.show).toHaveBeenCalledWith(area, intensity);
+});
+
+it("respects the saved dimming preference on the next recording", async () => {
+	Object.defineProperty(process, "platform", { value: "win32" });
+	mocks.readAppSetting.mockImplementation(
+		(key) => key !== "recordly.application.dimOutsideRecording",
+	);
+	await recordingFocus.start({ id: "window:101:0", name: "Test window" });
+	expect(mocks.readAppSetting).toHaveBeenCalledWith("recordly.application.dimOutsideRecording");
+	expect(mocks.windows).not.toHaveBeenCalled();
+	expect(mocks.show).not.toHaveBeenCalled();
 });

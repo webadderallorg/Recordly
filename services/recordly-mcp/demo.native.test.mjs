@@ -55,17 +55,27 @@ test(
  app.on("window-all-closed",()=>{});
  let focused=false,isolated=false;
  app.on("browser-window-focus",()=>{focused=true});
- app.on("web-contents-created",(_,wc)=>{isolated=isDemoSession(wc.session)});
+ const keys=[];
+ app.on("web-contents-created",(_,wc)=>{
+   isolated=isDemoSession(wc.session);
+   wc.on("dom-ready",()=>wc.executeJavaScript('addEventListener("keydown", e => console.log("demo-key:" + e.key))'));
+   wc.on("console-message",event=>{
+     if(event.message.startsWith("demo-key:")) keys.push(event.message.slice(9));
+   });
+ });
  setTimeout(()=>app.exit(2),35000);
  app.whenReady().then(async()=>{
  const controller=new AbortController();
  const output=await recordDemo({url:"recordly:demo",steps:[
  {action:"type",target:"#search",text:"Projects"},
+ {action:"press",key:"Tab"},
+ {action:"press",key:"Escape"},
+ {action:"scroll",deltaY:-240},
  {action:"select",target:"#sort",value:"name"},
  {action:"click",target:"#options"},
  {action:"drag",target:"#slider",to:{cx:.64,cy:.75},durationMs:820}
  ]},__dirname,controller.signal);
- writeFileSync(join(__dirname,"result.json"),JSON.stringify({focused,isolated,output}));
+ writeFileSync(join(__dirname,"result.json"),JSON.stringify({focused,isolated,output,keys}));
  app.exit(0);
  }).catch(error=>{console.error(error);app.exit(1)});
  `,
@@ -78,12 +88,13 @@ test(
 			stdio: "pipe",
 			timeout: 40000,
 		});
-		const { focused, isolated, output } = JSON.parse(
+		const { focused, isolated, output, keys } = JSON.parse(
 			await readFile(join(dir, "result.json"), "utf8"),
 		);
 		assert.equal(output.error, undefined);
 		assert.equal(focused, false);
 		assert.equal(isolated, true);
+		assert.deepEqual(keys, ["Tab", "Escape"]);
 		const path = join(dir, output.file);
 		const samples = JSON.parse(await readFile(path + ".cursor.json", "utf8"));
 		const drag = output.actions.find((a) => a.action === "drag");

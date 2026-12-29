@@ -128,6 +128,7 @@ export function getNativeStaticLayoutZoomTelemetry(
 	config: VideoExporterConfig,
 	layout: ReturnType<typeof computePaddedLayout>,
 	totalFrames: number,
+	sourceTimes?: Float64Array,
 ): NativeStaticLayoutZoomSample[] | undefined {
 	const zoomRegions = config.zoomRegions ?? [];
 	if (zoomRegions.length === 0 || totalFrames <= 0) {
@@ -144,6 +145,7 @@ export function getNativeStaticLayoutZoomTelemetry(
 	};
 	if (
 		config.nativeMetalExport &&
+		!sourceTimes &&
 		!config.zoomClassicMode &&
 		zoomRegions.some((region) => region.mode !== "manual")
 	) {
@@ -179,10 +181,13 @@ export function getNativeStaticLayoutZoomTelemetry(
 	let lastContentTimeMs: number | null = null;
 
 	for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
-		const timeMs = frameIndex * frameDurationMs;
+		const timelineMs = frameIndex * frameDurationMs;
+		const cursorTimeMs = sourceTimes ? Math.max(0, sourceTimes[frameIndex] * 1000) : timelineMs;
+		const timeMs = config.clipRegions ? timelineMs : cursorTimeMs;
 		const target = resolveSceneZoomTarget({
 			zoomRegions,
 			timeMs,
+			cursorTimeMs,
 			connectZooms: config.connectZooms,
 			zoomInDurationMs: config.zoomInDurationMs,
 			zoomOutDurationMs: config.zoomOutDurationMs,

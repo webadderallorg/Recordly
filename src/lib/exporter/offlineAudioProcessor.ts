@@ -57,6 +57,18 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		await this.renderAndEncodeChunked(prepared, muxer);
 	}
 
+	private async decodeRequiredAudio(path: string, track: string): Promise<AudioBuffer> {
+		const buffer = await this.decodeAudioFromUrl(path);
+		if (this.cancelled) throw new Error("Export cancelled");
+		if (!buffer || buffer.length === 0) {
+			const name = path.split(/[?#]/)[0].split(/[\\/]/).pop();
+			throw new Error(
+				`Could not decode the ${track} audio${name ? ` (${name})` : ""}. Check that the original file is available and playable.`,
+			);
+		}
+		return buffer;
+	}
+
 	protected async prepareOfflineRender(
 		videoUrl: string,
 		trimRegions: TrimLikeRegion[],
@@ -87,9 +99,16 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		const embeddedTrackId = resolvedPlan.pathsByTrack.mic ? "system" : "mixed";
 
 		// Decode embedded source audio separately from companion sidecars.
-		const mainBuffer = resolvedPlan.includeEmbeddedInExport
-			? await this.decodeAudioFromUrl(videoUrl)
-			: null;
+		const embeddedRequired = this.hasEmbeddedAudio || resolvedPlan.hasEmbeddedSourceAudio;
+		let mainBuffer: AudioBuffer | null = null;
+		if (resolvedPlan.includeEmbeddedInExport) {
+			if (embeddedRequired) {
+				mainBuffer = await this.decodeRequiredAudio(videoUrl, "embedded recording");
+			} else if (this.hasEmbeddedAudio === undefined) {
+				// Older callers have no stream metadata. Probe for optional embedded audio.
+				mainBuffer = await this.decodeAudioFromUrl(videoUrl);
+			}
+		}
 		const mainBufferGain = resolveSourceTrackGain(sourceAudioTrackSettings, embeddedTrackId);
 		const mainBufferEntry = mainBuffer ? { buffer: mainBuffer, gain: mainBufferGain } : null;
 		if (this.cancelled) throw new Error("Export cancelled");
@@ -106,10 +125,11 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 			(resolvedPlan.playbackPaths.length > 0 ? await this.getMediaDurationSec(videoUrl) : 0);
 		for (const audioPath of resolvedPlan.playbackPaths) {
 			if (this.cancelled) throw new Error("Export cancelled");
-			const buffer = await this.decodeAudioFromUrl(audioPath);
-			if (!buffer) continue;
-
 			const trackId = getSourceTrackIdFromPath(audioPath);
+			const buffer = await this.decodeRequiredAudio(
+				audioPath,
+				trackId === "mic" ? "microphone" : trackId,
+			);
 			companionEntries.push({
 				buffer,
 				trackId,
@@ -128,8 +148,8 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		const regionEntries: Array<{ buffer: AudioBuffer; region: AudioRegion }> = [];
 		for (const region of audioRegions) {
 			if (this.cancelled) throw new Error("Export cancelled");
-			const buffer = await this.decodeAudioFromUrl(region.audioPath);
-			if (buffer) regionEntries.push({ buffer, region });
+			const buffer = await this.decodeRequiredAudio(region.audioPath, "timeline");
+			regionEntries.push({ buffer, region });
 		}
 
 		this.onProgress?.(0.2);
@@ -138,13 +158,8 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 		const primaryBuffer = mainBufferEntry?.buffer ?? companionEntries[0]?.buffer ?? null;
 		if (!primaryBuffer && regionEntries.length === 0) {
 			if (this.cancelled) throw new Error("Export cancelled");
-			const sources: string[] = resolvedPlan.playbackPaths.map((path) => {
-				const track = getSourceTrackIdFromPath(path);
-				return track === "mic" ? "microphone" : track;
-			});
-			if (audioRegions.length > 0) sources.push("timeline");
 			throw new Error(
-				`Could not decode the ${sources.join(" or ") || "recording"} audio. Check that the original audio files are available and playable.`,
+				"Could not decode the recording audio. Check that the original file is available and playable.",
 			);
 		}
 
@@ -257,8 +272,7 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 
 		const supported = await AudioEncoder.isConfigSupported(encodeConfig);
 		if (!supported.supported) {
-			console.warn("[AudioProcessor] AAC encoding not supported for offline audio");
-			return;
+			throw new Error("AAC encoding is unavailable for the edited audio track.");
 		}
 
 		const encoder = new AudioEncoder({
@@ -301,6 +315,8 @@ export class OfflineAudioProcessor extends AudioMediaProcessor {
 
 			if (encodeError) throw encodeError;
 			if (muxError) throw muxError;
+			if (!this.cancelled && !wroteFirstChunk)
+				throw new Error("The audio encoder produced no packets.");
 		} finally {
 			if (encoder.state === "configured") {
 				encoder.close();

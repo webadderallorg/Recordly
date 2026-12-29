@@ -80,6 +80,7 @@ export function useVideoEditorPresets({
 			cropRegion: { ...appearance.cropRegion },
 			webcam: (({
 				sourcePath: _sourcePath,
+				hideAfterMs: _hideAfterMs,
 				visibleRanges: _visibleRanges,
 				loop: _loop,
 				...settings
@@ -139,6 +140,7 @@ export function useVideoEditorPresets({
 				appearance.setWebcam((current) => ({
 					...webcam,
 					sourcePath: current.sourcePath,
+					hideAfterMs: current.hideAfterMs,
 					visibleRanges: current.visibleRanges,
 					loop: current.loop,
 				}));

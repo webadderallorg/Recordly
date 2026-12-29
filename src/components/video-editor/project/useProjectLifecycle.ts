@@ -435,6 +435,7 @@ export function useProjectLifecycle(input: Input) {
 			enabled: true,
 			sourcePath: result.path ?? null,
 			loop: true,
+			hideAfterMs: undefined,
 			visibleRanges: undefined,
 			timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
 		}));
@@ -447,6 +448,7 @@ export function useProjectLifecycle(input: Input) {
 			enabled: false,
 			sourcePath: null,
 			loop: false,
+			hideAfterMs: undefined,
 			visibleRanges: undefined,
 			timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
 		}));

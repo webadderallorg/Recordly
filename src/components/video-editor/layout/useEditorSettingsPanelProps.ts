@@ -200,6 +200,7 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		webcam: appearance.webcam,
 		webcamPreviewSrc: appearance.webcam.sourcePath ? appearance.resolvedWebcamVideoUrl : null,
 		webcamPreviewCurrentTime: activeEffectSection === "webcam" ? previewTimeMs / 1000 : 0,
+		webcamPlayheadMs: activeEffectSection === "webcam" ? Math.round(currentTime * 1000) : 0,
 		webcamPreviewPlaying: activeEffectSection === "webcam" && isPlaying,
 		onWebcamChange: appearance.setWebcam,
 		onUploadWebcam: handleUploadWebcam,

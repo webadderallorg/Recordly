@@ -8,7 +8,7 @@ class TestAudioProcessor extends OfflineAudioProcessor {
 	schedule = this.scheduleBufferThroughTimeline.bind(this);
 	scheduleOverlay = this.scheduleRegionForChunk.bind(this);
 	render = this.renderChunked.bind(this);
-	decodeAudioFromUrl = vi.fn(async (): Promise<AudioBuffer | null> => buffer);
+	decodeAudioFromUrl = vi.fn(async (_url: string): Promise<AudioBuffer | null> => buffer);
 	protected getMediaDurationSec = vi.fn(async () => 12);
 	protected stretchAudioBuffer = vi.fn(() => buffer);
 	get stretches() {
@@ -50,6 +50,70 @@ describe("clip audio timeline", () => {
 		await expect(
 			processor.prepare("file:///tmp/source.mp4", [], [], [], ["/tmp/source.mic.wav"]),
 		).rejects.toThrow(/microphone/i);
+	});
+
+	it.each([
+		["source.mic.wav", "microphone"],
+		["source.system.wav", "system"],
+		["overlay.wav", "timeline"],
+	])("rejects a partial mix when %s cannot be decoded", async (missing, label) => {
+		const processor = new TestAudioProcessor(undefined, false);
+		processor.decodeAudioFromUrl.mockImplementation(async (url: string) =>
+			url.endsWith(missing) ? null : buffer,
+		);
+		await expect(
+			processor.prepare(
+				"file:///C:/source.mp4",
+				[],
+				[],
+				[
+					{
+						audioPath: "C:/overlay.wav",
+						startMs: 0,
+						endMs: 1000,
+						volume: 1,
+						id: "overlay",
+					},
+				],
+				["C:/source.system.wav", "C:/source.mic.wav"],
+			),
+		).rejects.toThrow(`${label} audio (${missing})`);
+		expect(processor.decodeAudioFromUrl).not.toHaveBeenCalledWith("file:///C:/source.mp4");
+	});
+
+	it("requires known embedded audio even with a playable overlay", async () => {
+		const processor = new TestAudioProcessor(undefined, true);
+		processor.decodeAudioFromUrl.mockResolvedValueOnce(null);
+		await expect(
+			processor.prepare(
+				"file:///C:/source.mp4",
+				[],
+				[],
+				[
+					{
+						audioPath: "C:/overlay.wav",
+						startMs: 0,
+						endMs: 1000,
+						volume: 1,
+						id: "overlay",
+					},
+				],
+				[],
+			),
+		).rejects.toThrow("embedded recording audio (source.mp4)");
+	});
+
+	it("keeps both independent tracks when the recording itself has no audio", async () => {
+		const processor = new TestAudioProcessor(undefined, false);
+		const result = await processor.prepare(
+			"file:///C:/source.mp4",
+			[],
+			[],
+			[],
+			["C:/source.system.wav", "C:/source.mic.wav"],
+		);
+		expect(result.mainBufferEntry).toBeNull();
+		expect(result.companionEntries.map((entry) => entry.trackId)).toEqual(["system", "mic"]);
 	});
 
 	it.each<{

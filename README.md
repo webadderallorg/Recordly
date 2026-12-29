@@ -10,57 +10,35 @@ English · [简体中文](./README.zh-CN.md)
   <a href="./LICENSE.md"><img src="https://img.shields.io/badge/source-AGPLv3-2563eb?style=for-the-badge" alt="Source code licensed under GNU AGPLv3" /></a>
 </p>
 
-![](./docs/media/recordly-hero.gif)
+![Recordly zooming in on cursor activity in the editor.](./docs/media/recordly-hero.gif)
 
-Recordly is an opinionated screen recorder for making neat demos and walkthroughs. Each time you finish a recording, the app applies special effects to your video automatically so it looks like a clean demo.
+Recordly turns screen recordings into demos by smoothing cursor movement and zooming in where you click. Adjust the framing and timing on the timeline after you record.
 
-You can get Recordly from our [official website](https://recordly.dev/downloads), or pick a download [here](https://github.com/webadderallorg/Recordly/releases).
+[Download Recordly](https://recordly.dev/downloads) · [All releases](https://github.com/webadderallorg/Recordly/releases) · [Watch the whiteboard demo (42s, MP4)](./docs/media/recordly-example.mp4?raw=true)
 
-## Example output
+## Features
 
-<a href="./docs/media/recordly-example.mp4?raw=true"><img src="./docs/media/recordly-example.png" width="100%" alt="Play the Recordly whiteboard walkthrough (MP4)" /></a>
+- **Automatic zooms** — Zoom in where you click and adjust the timing on the timeline.
 
-## Main features
+  <img src="./docs/media/bento/01-automatic-zooms.gif" alt="The recording zooms in on a menu selection and back out." />
 
-<table>
-  <tr>
-    <td width="61%" valign="top">
-      <strong>Automatic zooms</strong><br><br>
-      <img src="./docs/media/bento/01-automatic-zooms.gif" width="100%" alt="The recording zooms in on a menu selection and back out." />
-    </td>
-    <td width="39%" valign="top">
-      <strong>Webcam overlays and backgrounds</strong><br>
-<br>
-      <img src="./docs/media/bento/02-webcam.gif" width="100%" alt="A circular webcam feed over a desktop background with a recording timer." />
-    </td>
-  </tr>
-</table>
+- **Cursor effects** — Smooth out shaky movements and highlight clicks with a ripple.
 
-<table>
-  <tr>
-    <td width="39%" valign="top">
-      <strong>Captions and audio</strong><br><br>
-      <img src="./docs/media/bento/03-captions.gif" width="100%" alt="Timed captions appear beneath the recorded window." />
-    </td>
-    <td width="61%" valign="top">
-      <strong>Cursor effects</strong><br><br>
-      <img src="./docs/media/bento/04-smooth-cursors.gif" width="100%" alt="The cursor moves smoothly between settings and highlights clicks." />
-    </td>
-  </tr>
-</table>
+  <img src="./docs/media/bento/04-smooth-cursors.gif" alt="The cursor moves smoothly between settings and highlights clicks." />
 
-<table>
-  <tr>
-    <td width="61%" valign="top">
-      <strong>Timeline editing</strong><br><br>
-      <img src="./docs/media/bento/05-editor.gif" width="100%" alt="Recordly editor with scene settings, a webcam overlay and the zoom timeline." />
-    </td>
-    <td width="39%" valign="top">
-      <strong>Share links</strong><br><br>
-      <img src="./docs/media/bento/06-share-link.gif" width="100%" alt="Creating and copying a share link from the Publish menu." />
-    </td>
-  </tr>
-</table>
+- **On-device captions** — Transcribe narration locally, then edit the text and timing.
+
+  <img src="./docs/media/bento/03-captions.gif" alt="Timed captions appear beneath the recorded window." />
+
+- **Screen recording** — Capture a display, a window or a selected area.
+
+- **Webcam and backgrounds** — Move your camera overlay and choose a wallpaper, image or video.
+
+- **Audio controls** — Adjust microphone and system audio levels independently.
+
+- **Timeline editing** — Trim clips, change playback speed, add arrows or blur sensitive details.
+
+- **Export and sharing** — Save an MP4 or GIF, or create a share link.
 
 ### Supported by the community
 

@@ -10,12 +10,14 @@ import {
 	ipcMain,
 	Menu,
 	nativeImage,
+	powerMonitor,
 	screen,
 	session,
 	shell,
 	systemPreferences,
 	Tray,
 } from "electron";
+import { appIconFilename, watchChristmasIcons } from "../src/shared/appIcon";
 import { hasCompletedOnboarding } from "../src/shared/onboarding";
 import { isDemoSession } from "./agentDemo";
 import { activateFromDesktopIcon } from "./appActivation";
@@ -76,6 +78,7 @@ import { shouldGrantDisplayCapture, shouldGrantMediaPermission } from "./permiss
 import { createReleaseVersionCatalog } from "./releaseVersions";
 import { ensurePackagedRendererServer, getPackagedRendererBaseUrl } from "./rendererServer";
 import { createSaveBeforeCloseController } from "./saveBeforeClose";
+import { syncStartMenuIcon } from "./startMenuIcon";
 import { isTrustedRenderer } from "./trustedRenderer";
 import { getUpdatePresentation } from "./updatePresentation";
 import {
@@ -455,9 +458,10 @@ function getExistingEditorWindow(): BrowserWindow | null {
 let defaultTrayIcon: ReturnType<typeof getTrayIcon> | null = null;
 let recordingTrayIcon: ReturnType<typeof getTrayIcon> | null = null;
 
-function getPlatformAppIconFilename(size: 32 | 128 | 512) {
-	const baseName = process.platform === "darwin" ? "recordlymac" : "recordly";
-	return `app-icons/${baseName}-${size}.png`;
+let christmasIcon = false;
+
+function getPlatformAppIconFilename(size: 32 | 512) {
+	return `app-icons/${appIconFilename(process.platform, christmasIcon, size)}`;
 }
 
 function getDefaultTrayIcon() {
@@ -891,16 +895,42 @@ function getTrayIcon(filename: string) {
 	});
 }
 
-function syncDockIcon() {
-	// Packaged builds use the system-rendered Icon Composer asset in the app bundle.
-	if (process.platform !== "darwin" || app.isPackaged || !app.dock) {
-		return;
-	}
+function syncDockIcon(restore = false) {
+	// Keep the system-rendered Icon Composer asset until a seasonal override is needed.
+	if (!app.dock || (app.isPackaged && !christmasIcon && !restore)) return;
+	const icon = getAppImage(getPlatformAppIconFilename(512));
+	if (!icon.isEmpty()) app.dock.setIcon(icon);
+}
 
-	const dockIcon = getAppImage(getPlatformAppIconFilename(512));
-	if (!dockIcon.isEmpty()) {
-		app.dock.setIcon(dockIcon);
+function installSeasonalIcons() {
+	let windowIcon: Electron.NativeImage | undefined;
+	if (process.platform !== "darwin") {
+		app.on("browser-window-created", (_, win) => {
+			if (christmasIcon && windowIcon && !windowIcon.isEmpty()) win.setIcon(windowIcon);
+		});
 	}
+	const watcher = watchChristmasIcons((christmas) => {
+		const restore = christmasIcon && !christmas;
+		christmasIcon = christmas;
+		syncStartMenuIcon(christmas);
+		defaultTrayIcon = null;
+		if (tray && !desktopRecordingActive) tray.setImage(getDefaultTrayIcon());
+		if (process.platform === "darwin") {
+			syncDockIcon(restore);
+		} else if (christmas || restore) {
+			windowIcon = getAppImage(getPlatformAppIconFilename(512));
+			if (!windowIcon.isEmpty()) {
+				for (const win of BrowserWindow.getAllWindows()) {
+					if (!win.isDestroyed()) win.setIcon(windowIcon);
+				}
+			}
+		}
+	});
+	powerMonitor.on("resume", watcher.refresh);
+	app.once("quit", () => {
+		watcher.stop();
+		powerMonitor.off("resume", watcher.refresh);
+	});
 }
 
 let notifyAboutUpdateOnOpen = true;
@@ -1488,7 +1518,7 @@ app.whenReady().then(async () => {
 			}
 		}, 100);
 	});
-	syncDockIcon();
+	installSeasonalIcons();
 	initializeDesktopPresence({
 		refreshDockIcon: syncDockIcon,
 		refreshEntryPoints: refreshTrayPresence,

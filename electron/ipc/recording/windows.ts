@@ -184,6 +184,17 @@ export function waitForWindowsCaptureStop(
 			});
 		}, timeoutMs);
 
+		// Closing the frame pool and draining audio can use most of the deadline.
+		// Give MP4 finalization its own budget once, without extending a stalled
+		// resume, repeated logging, or an indefinitely hung sink writer.
+		const onProgress = () => {
+			const stages = readWindowsCaptureHelperStages(windowsCaptureOutputBuffer);
+			const latest = stages[stages.length - 1];
+			if (latest !== "finalizing video") return;
+			proc.stderr.off("data", onProgress);
+			timer.refresh();
+		};
+
 		const onClose = (code: number | null) => {
 			finish(() => {
 				const match = windowsCaptureOutputBuffer.match(
@@ -215,11 +226,13 @@ export function waitForWindowsCaptureStop(
 
 		const cleanup = () => {
 			clearTimeout(timer);
+			proc.stderr.off("data", onProgress);
 			proc.off("close", onClose);
 			proc.stdin.off("error", onError);
 			proc.off("error", onError);
 		};
 
+		proc.stderr.on("data", onProgress);
 		proc.once("close", onClose);
 		proc.stdin.once("error", onError);
 		proc.once("error", onError);

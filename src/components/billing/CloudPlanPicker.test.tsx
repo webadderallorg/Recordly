@@ -160,3 +160,8 @@ it.each([5900, 7900, 9900])("respects the $59 volume floor at %i cents", (cents)
 		);
 	}
 });
+
+it("never increases the per-device price to reach a discount floor", () => {
+	expect(desktopQuote(4999, 3).totalCents).toBe(14997);
+	expect(desktopQuote(8800, 2).totalCents).toBe(12320);
+});

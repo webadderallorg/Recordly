@@ -168,6 +168,10 @@
 			"echo": {
 				"label": "Vọng",
 				"description": "Hai vòng tròn dịu lan rộng ra ngoài với nhịp nhấn rõ nét hơn."
+			},
+			"ink": {
+				"label": "Mực",
+				"description": "Vệt mực bắn tung thành những giọt nhỏ."
 			}
 		},
 		"cursorMotionBlur": "Làm mờ chuyển động con trỏ",
@@ -213,6 +217,8 @@
 		"webcamHeight": "Chiều cao webcam",
 		"webcamCrop": "Cắt webcam",
 		"webcamReactToZoom": "Webcam phản ứng khi thu phóng",
+		"webcamEndHere": "Kết thúc webcam tại đây",
+		"webcamRestore": "Đặt lại điểm kết thúc",
 		"webcamMirror": "Lật gương webcam",
 		"webcamRoundness": "Độ bo tròn webcam",
 		"webcamShadow": "Bóng webcam",
@@ -317,7 +323,9 @@
 			"end": "Kết thúc",
 			"split": "Tách",
 			"merge": "Gộp",
-			"delete": "Xóa"
+			"delete": "Xóa",
+			"splitNeedsWords": "Để tách phụ đề, mỗi ngôn ngữ cần có ít nhất hai từ.",
+			"mergeNeedsTracks": "Để hợp nhất, hai phụ đề phải có cùng các bản dịch và cùng ngôn ngữ đang dùng."
 		},
 		"generation": "Tạo phụ đề",
 		"useCustomModel": "Dùng mô hình tùy chỉnh",
@@ -437,7 +445,8 @@
 			"fast": "Nhanh",
 			"balanced": "Cân bằng",
 			"quality": "Chất lượng cao"
-		}
+		},
+		"nativeMetal": "Xuất trực tiếp bằng Metal (beta)"
 	},
 	"audio": {
 		"title": "Âm thanh",
@@ -547,6 +556,7 @@
 		"launchDescription": "Tự mở Recordly khi bạn đăng nhập vào máy tính.",
 		"showDock": "Hiện Recordly trên Dock",
 		"showTaskbar": "Hiện Recordly trên thanh tác vụ",
+		"dimOutsideRecording": "Làm tối màn hình ngoài vùng ghi",
 		"hideDock": "Ẩn khỏi Dock khi đang ghi",
 		"hideTaskbar": "Ẩn khỏi thanh tác vụ khi đang ghi",
 		"dockDescription": "Giữ biểu tượng Recordly trên Dock khi ứng dụng đang mở.",

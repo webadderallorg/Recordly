@@ -73,19 +73,37 @@ for (const width of [1440, 1060, 800]) {
 		await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
 		await installDesktopBridgeOverrides(page, () => {
 			window.electronAPI.getEditorStartupView = () => "home";
-			window.electronAPI.listProjectFiles = async () => ({
-				success: true,
-				projects: [],
-				entries: Array.from({ length: 4 }, (_, index) => ({
-					path: `/projects/demo-${index}.recordly`,
-					name: `Demo ${index}`,
-					updatedAt: 1759000000000,
-					thumbnailPath: `${location.origin}/tests/ui/fixtures/recording-thumbnail.jpg`,
-					isCurrent: false,
-					isInProjectsDirectory: true,
-				})),
-			});
-			window.electronAPI.getCurrentUpdateToastPayload = async () => null;
+			window.electronAPI.listProjectFiles = async () => {
+				await new Promise<void>((resolve) =>
+					window.addEventListener("test-release-home-projects", () => resolve(), {
+						once: true,
+					}),
+				);
+				return {
+					success: true,
+					projects: [],
+					entries: Array.from({ length: 4 }, (_, index) => ({
+						path: `/projects/demo-${index}.recordly`,
+						name:
+							index === 0
+								? "A long project title that would otherwise wrap and move later rows in the library"
+								: `Demo ${index}`,
+						updatedAt: 1759000000000,
+						thumbnailPath: `${location.origin}/tests/ui/fixtures/recording-thumbnail.jpg`,
+						isCurrent: false,
+						isInProjectsDirectory: true,
+					})),
+				};
+			};
+			const getUpdate = window.electronAPI.getCurrentUpdateToastPayload;
+			window.electronAPI.getCurrentUpdateToastPayload = async () => {
+				await new Promise<void>((resolve) =>
+					window.addEventListener("test-release-home-update", () => resolve(), {
+						once: true,
+					}),
+				);
+				return getUpdate();
+			};
 		});
 		let releaseHomeModule!: () => void;
 		const pausedHomeModule = new Promise<void>((resolve) => {
@@ -128,7 +146,27 @@ for (const width of [1440, 1060, 800]) {
 		releaseHomeModule();
 		const dashboard = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
 		await expect(dashboard).toBeVisible();
-		await expect(dashboard.locator("main ul > li")).toHaveCount(4);
+		const pendingCards = dashboard.getByLabel("Loading projects").locator(":scope > div");
+		await expect(pendingCards).toHaveCount(4);
+		const pendingFirstCard = await pendingCards.first().boundingBox();
+		const pendingLastCard = await pendingCards.last().boundingBox();
+		const account = dashboard.getByRole("button", { name: "Recordly account", exact: true });
+		const upgrade = dashboard.getByRole("button", { name: "Upgrade", exact: true });
+		await expect(account).toBeVisible();
+		await expect(upgrade).toBeVisible();
+		await page.evaluate(() => document.fonts.ready.then(() => undefined));
+		const accountBounds = await account.boundingBox();
+		const upgradeBounds = await upgrade.boundingBox();
+		await page.evaluate(() => window.dispatchEvent(new Event("test-release-home-update")));
+		await expect(
+			dashboard.getByRole("button", { name: "Update available", exact: true }),
+		).toBeVisible();
+		expect(await account.boundingBox()).toEqual(accountBounds);
+		expect(await upgrade.boundingBox()).toEqual(upgradeBounds);
+		expect(await pendingCards.first().boundingBox()).toEqual(pendingFirstCard);
+		expect(await pendingCards.last().boundingBox()).toEqual(pendingLastCard);
+		await page.evaluate(() => window.dispatchEvent(new Event("test-release-home-projects")));
+		await expect(dashboard.locator("main ul > li")).toHaveCount(5);
 		const live = {
 			header: await dashboard.locator(".app-frame-header").boundingBox(),
 			sidebar: await dashboard
@@ -138,7 +176,7 @@ for (const width of [1440, 1060, 800]) {
 			navigation: await dashboard.locator("aside nav").boundingBox(),
 			toolbar: await dashboard.locator(".app-frame-surface header").boundingBox(),
 			firstCard: await dashboard.locator("main ul > li").first().boundingBox(),
-			lastCard: await dashboard.locator("main ul > li").last().boundingBox(),
+			lastCard: await dashboard.locator("main ul > li").nth(3).boundingBox(),
 		};
 		for (const region of [
 			"header",
@@ -149,10 +187,13 @@ for (const width of [1440, 1060, 800]) {
 			"firstCard",
 			"lastCard",
 		] as const) {
+			const placeholders = [bootstrap[region], skeleton[region]];
+			if (region === "firstCard") placeholders.push(pendingFirstCard);
+			if (region === "lastCard") placeholders.push(pendingLastCard);
 			for (const dimension of ["x", "y", "width", "height"] as const) {
-				for (const placeholder of [bootstrap, skeleton]) {
+				for (const placeholder of placeholders) {
 					expect(
-						Math.abs(placeholder[region]![dimension] - live[region]![dimension]),
+						Math.abs(placeholder![dimension] - live[region]![dimension]),
 						`${region} ${dimension}`,
 					).toBeLessThan(2);
 				}

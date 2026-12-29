@@ -86,6 +86,7 @@ export function SettingsPanel(input: SettingsPanelProps) {
 		webcam,
 		webcamPreviewSrc,
 		webcamPreviewCurrentTime,
+		webcamPlayheadMs,
 		webcamPreviewPlaying,
 		onWebcamChange,
 		onUploadWebcam,
@@ -267,6 +268,7 @@ export function SettingsPanel(input: SettingsPanelProps) {
 						webcam={webcam}
 						webcamPreviewSrc={webcamPreviewSrc}
 						webcamPreviewCurrentTime={webcamPreviewCurrentTime}
+						webcamPlayheadMs={webcamPlayheadMs}
 						webcamPreviewPlaying={webcamPreviewPlaying}
 						onWebcamChange={onWebcamChange}
 						onUploadWebcam={onUploadWebcam}

@@ -86,7 +86,7 @@ export function useAutomaticPreviewProxy({
 	const busy = proxy.progress !== null;
 	const run = useEffectEvent(() => {
 		const player = transport.current;
-		if (!player || player.isPlaying) return;
+		if (!player || player.isPlaying || player.isPlayPending) return;
 		if (swap) {
 			proxy.activatePrepared(playback.onScreenSwitch);
 			return;

@@ -701,7 +701,7 @@ for (const signedIn of [true, false]) {
 		await expect(tour.getByText("Your account", { exact: true })).toHaveCount(0);
 		const music = tour.getByRole("button", { name: "Mute welcome music", exact: true });
 		const pausedMusic = tour.getByRole("button", { name: "Unmute welcome music", exact: true });
-		const audio = tour.locator("audio");
+		const audio = page.locator("[data-welcome-soundtrack]");
 		const expectPlaying = async () => {
 			await expect(music.or(pausedMusic)).toBeVisible();
 			if (await pausedMusic.isVisible()) await pausedMusic.click();

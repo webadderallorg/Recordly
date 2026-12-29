@@ -36,7 +36,7 @@ import {
 	type OnboardingStage,
 } from "./OnboardingLayout";
 import { OnboardingPermissions } from "./OnboardingPermissions";
-import { OnboardingSoundtrack } from "./OnboardingSoundtrack";
+import { useOnboardingSoundtrack } from "./OnboardingSoundtrack";
 import { RecordlySignInFields, SIGN_IN_PROVIDER_CHECK_TIMEOUT_MS } from "./RecordlySignInFields";
 
 const MotionDialog = motion.create(Modal.Dialog);
@@ -113,6 +113,7 @@ export function RecordlySignInDialog({
 }: Props) {
 	const { t } = useI18n();
 	const ot = useScopedT("onboarding");
+	const soundtrack = useOnboardingSoundtrack(onboarding, open);
 	const [tourSignIn, setTourSignIn] = useState<{
 		returnTo: "permissions";
 		authenticationVersion: number;
@@ -593,7 +594,7 @@ export function RecordlySignInDialog({
 			</SignInBody>
 		</motion.div>
 	);
-	return (
+	const dialog = (
 		<Modal
 			isOpen={open}
 			onOpenChange={(value) => {
@@ -768,10 +769,17 @@ export function RecordlySignInDialog({
 								/>
 							)
 						)}
-						{onboarding && open && <OnboardingSoundtrack />}
+						{soundtrack.control}
 					</MotionDialog>
 				</Modal.Container>
 			</Modal.Backdrop>
 		</Modal>
+	);
+	return (
+		<>
+			{/* Keep the audio mounted while the closed modal fades it out. */}
+			{onboarding && soundtrack.audio}
+			{dialog}
+		</>
 	);
 }

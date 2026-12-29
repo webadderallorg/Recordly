@@ -39,6 +39,24 @@ export function DashboardSidebar({
 >) {
 	const { t: uiText } = useUiLocale();
 	const [feedbackOpen, setFeedbackOpen] = useState(false);
+	const newFolder = () =>
+		save((current) => {
+			let name = uiText("ui.untitledFolder"),
+				index = 1;
+			while (current.some((folder) => folder.name === name))
+				name = uiText("ui.untitledFolderNumber", undefined, {
+					number: index++,
+				});
+			return [
+				...current,
+				{
+					id: crypto.randomUUID(),
+					name,
+					color: FOLDER_COLORS[0],
+					paths: [],
+				},
+			];
+		});
 	return (
 		<>
 			<aside
@@ -79,25 +97,7 @@ export function DashboardSidebar({
 						size="icon"
 						className="size-7 min-w-7"
 						aria-label={uiText("ui.newFolder")}
-						onClick={() =>
-							save((current) => {
-								let name = uiText("ui.untitledFolder"),
-									index = 1;
-								while (current.some((folder) => folder.name === name))
-									name = uiText("ui.untitledFolderNumber", undefined, {
-										number: index++,
-									});
-								return [
-									...current,
-									{
-										id: crypto.randomUUID(),
-										name,
-										color: FOLDER_COLORS[0],
-										paths: [],
-									},
-								];
-							})
-						}
+						onClick={newFolder}
 					>
 						<Plus className="size-3.5" />
 					</Button>

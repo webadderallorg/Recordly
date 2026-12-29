@@ -461,12 +461,14 @@ describe("annotations across the canvas and imported webcam ranges", () => {
 			] as never,
 			webcam: {
 				sourcePath: "/sequence-webcam.mp4",
+				hideAfterMs: 1750,
 				visibleRanges: [{ startMs: 1200, endMs: 2000 }],
 			} as never,
 		});
 		expect(editor.annotationRegions[0].position).toEqual({ x: -12, y: 110 });
 		expect(editor.annotationRegions[0].size.width).toBe(140);
 		expect(normalizeProjectEditor(editor).annotationRegions).toEqual(editor.annotationRegions);
+		expect(normalizeProjectEditor(editor).webcam.hideAfterMs).toBe(1750);
 		expect(normalizeProjectEditor(editor).webcam.visibleRanges).toEqual([
 			{ startMs: 1200, endMs: 2000 },
 		]);

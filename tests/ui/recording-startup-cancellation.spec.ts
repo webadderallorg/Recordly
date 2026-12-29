@@ -1,5 +1,42 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
+
+for (const action of ["Escape", "Hide HUD"]) {
+	test(`${action} cancels pending capture before hiding the launcher`, async ({ page }) => {
+		await installDesktopBridge(page);
+		await installDesktopBridgeOverrides(page, () => {
+			const api = window.electronAPI;
+			const reserve = api.reserveRecordingSession;
+			api.reserveRecordingSession = async () => {
+				document.documentElement.dataset.reserving = "true";
+				await new Promise<void>((resolve) =>
+					window.addEventListener("finish-reservation", () => resolve(), { once: true }),
+				);
+				return reserve();
+			};
+			api.releaseRecordingStartup = () => {
+				document.documentElement.dataset.released = "true";
+			};
+			api.hudOverlayHide = () => {
+				const { dataset } = document.documentElement;
+				dataset.hiddenAfterRelease = String(dataset.released === "true");
+				dataset.hides = String(Number(dataset.hides ?? 0) + 1);
+			};
+		});
+		await openHud(page);
+		const html = page.locator("html");
+		await page.getByRole("button", { name: "Record", exact: true }).click();
+		await expect(html).toHaveAttribute("data-reserving", "true");
+		if (action === "Escape") await page.keyboard.press("Escape");
+		else await page.getByRole("button", { name: "Hide HUD" }).click();
+		await expect(html).not.toHaveAttribute("data-hides");
+		await page.keyboard.press("Escape");
+		await page.evaluate(() => dispatchEvent(new Event("finish-reservation")));
+		await expect(html).toHaveAttribute("data-hidden-after-release", "true");
+		await expect(html).toHaveAttribute("data-hides", "1");
+	});
+}
 
 for (const resource of ["microphone", "cursor"] as const) {
 	test(`changing source during startup releases the ${resource} before picking`, async ({
@@ -93,7 +130,7 @@ for (const resource of ["microphone", "cursor"] as const) {
 			});
 		}
 		await installDesktopBridgeOverrides(page, configureCapture, resource);
-		await page.goto("/?windowType=hud-overlay");
+		await openHud(page);
 		const source = page.getByRole("button", { name: "Choose recording source" });
 		await expect(source).toBeEnabled({ timeout: 15000 });
 		await page.getByRole("button", { name: "Record", exact: true }).click();

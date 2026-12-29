@@ -11,7 +11,9 @@ type Step =
 	| { action: "select"; target: string; value: string }
 	| { action: "scroll"; deltaY: number }
 	| { action: "wait"; durationMs: number }
-	| { action: "navigate"; path: string };
+	| { action: "navigate"; path: string }
+	| { action: "press"; key: DemoKey };
+type DemoKey = "Escape" | "Tab";
 export type Script = { url: string; steps: Step[] };
 type Input = {
 	type: "mouseMoved" | "mousePressed" | "mouseReleased" | "mouseWheel";
@@ -27,6 +29,7 @@ export type BrowserDriver = {
 	type: (letter: string) => Promise<void>;
 	select: (selector: string, value: string) => Promise<void>;
 	navigate: (path: string) => Promise<void>;
+	press: (key: DemoKey) => Promise<void>;
 };
 export class DemoError extends Error {}
 function bounded(n: number, min: number, max: number) {
@@ -75,6 +78,9 @@ export function validate(script: Script) {
 					!/[\p{Cc}]/u.test(step.text)
 				)
 					continue;
+				break;
+			case "press":
+				if (step.key === "Tab" || step.key === "Escape") continue;
 				break;
 			case "scroll":
 				if (bounded(step.deltaY, -3000, 3000)) continue;
@@ -171,6 +177,7 @@ export async function play(
 		try {
 			if (step.action === "wait") await pause(step.durationMs);
 			else if (step.action === "navigate") await driver.navigate(step.path);
+			else if (step.action === "press") await driver.press(step.key);
 			else if (step.action === "scroll") {
 				let total = 0;
 				for (let i = 1; i <= 24; i++) {

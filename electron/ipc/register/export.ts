@@ -61,7 +61,11 @@ import {
 	type NativeVideoExportFinishOptions,
 } from "../nativeVideoExport";
 import { isLinkedPreview, isPreviewCacheFile } from "../preview-proxy/storage";
-import { isAllowedLocalReadPath, resolveApprovedLocalMediaPath } from "../project/manager";
+import {
+	getAssetRootPath,
+	isAllowedLocalReadPath,
+	resolveApprovedLocalMediaPath,
+} from "../project/manager";
 import { approveUserPath } from "../utils";
 import {
 	type CaptionSidecarPayload,
@@ -328,9 +332,19 @@ async function sanitizeNativeStaticLayoutExportOptions(
 		inputPath: await resolveAllowedReadableFilePath(options.inputPath, "Native input"),
 	};
 	const mutableOptions = sanitized as unknown as Record<string, unknown>;
+	if (
+		typeof sanitized.backgroundVideoPath === "string" &&
+		sanitized.backgroundVideoPath.startsWith("/wallpapers/")
+	) {
+		const name = decodeURIComponent(sanitized.backgroundVideoPath.slice("/wallpapers/".length));
+		if (!name || path.basename(name) !== name || name === ".." || name === ".")
+			throw Error("Invalid bundled video wallpaper");
+		sanitized.backgroundVideoPath = path.join(getAssetRootPath(), "wallpapers", name);
+	}
 
 	for (const [field, label] of [
 		["backgroundImagePath", "Native background image"],
+		["backgroundVideoPath", "Native video wallpaper"],
 		["webcamInputPath", "Native webcam input"],
 		["cursorAtlasPath", "Native cursor atlas"],
 	] as const) {

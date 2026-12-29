@@ -150,7 +150,8 @@ export function getNativeStaticLayoutSkipReasons(
 	effectiveDurationSec: number,
 ): string[] {
 	const reasons: string[] = [];
-	if (requiresClipTimelineRendering(session.config.clipRegions))
+	const metal = usesMetalExport(session.config);
+	if (!metal && requiresClipTimelineRendering(session.config.clipRegions))
 		reasons.push("explicit-clip-timeline");
 	if (
 		typeof window === "undefined" ||
@@ -169,12 +170,11 @@ export function getNativeStaticLayoutSkipReasons(
 	}
 
 	const speedRegions = session.config.speedRegions ?? [];
-	const metal = usesMetalExport(session.config);
 	const hasCursorClickEffect =
 		(session.config.cursorTelemetry?.length ?? 0) > 0 &&
 		(session.config.cursorClickEffect ?? "none") !== "none";
 	const configuredWallpaper = session.config.wallpaper?.trim() ?? "";
-	if (isVideoWallpaperSource(configuredWallpaper)) {
+	if (!metal && isVideoWallpaperSource(configuredWallpaper)) {
 		reasons.push("unsupported-background-video");
 	}
 	if (!metal && hasCursorClickEffect) {
@@ -224,14 +224,15 @@ export function getNativeStaticLayoutSkipReasons(
 		// camera motion blur. Encode the shared renderer's finished frames instead.
 		reasons.push("native-zoom-motion-blur-mismatch");
 	}
-	const needsTimelineMap = hooks.shouldUseNativeStaticLayoutTimelineMap(
-		videoInfo,
-		effectiveDurationSec,
-	);
+	// Metal samples explicit clips directly. The native segment builder only
+	// validates legacy trim/speed edits and the Windows compositor's timeline.
+	const needsTimelineMap =
+		!(metal && session.config.clipRegions) &&
+		hooks.shouldUseNativeStaticLayoutTimelineMap(videoInfo, effectiveDurationSec);
 	// Reject unsupported Metal jobs before preparing audio and full-size textures.
 	if (metal && !isDefaultCropRegion(session, hooks))
 		reasons.push("unsupported-metal-source-crop");
-	if (needsTimelineMap && (metal || session.config.experimentalNativeExport !== true)) {
+	if (needsTimelineMap && !metal && session.config.experimentalNativeExport !== true) {
 		reasons.push("native-timeline-requires-windows-gpu");
 	}
 	if (
@@ -247,14 +248,14 @@ export function getNativeStaticLayoutSkipReasons(
 	if (hasZoomRegions && session.config.experimentalNativeExport !== true) {
 		reasons.push("native-zoom-requires-windows-gpu");
 	}
-	if ((session.config.annotationRegions ?? []).length > 0) {
+	if (!metal && (session.config.annotationRegions ?? []).length > 0) {
 		reasons.push("unsupported-annotation-overlay");
 	}
-	if ((session.config.autoCaptions ?? []).length > 0) {
+	if (!metal && (session.config.autoCaptions ?? []).length > 0) {
 		reasons.push("unsupported-caption-overlay");
 	}
-	if (session.config.webcam?.enabled && (!metal || session.config.webcam.loop)) {
-		// Native GPU compositors use a different corner and shadow model.
+	if (session.config.webcam?.enabled && !metal) {
+		// Other native GPU compositors use a different corner and shadow model.
 		// Keep webcam exports on the shared renderer used by preview.
 		reasons.push("native-webcam-style-mismatch");
 	}

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 import { productionTest } from "./production";
 
 test("dev startup shows onboarding and waits for an explicit skip", async ({ page }) => {
@@ -50,7 +51,7 @@ for (const dev of [true, false]) {
 					return true;
 				};
 			});
-			await page.goto("/?windowType=hud-overlay");
+			await openHud(page);
 			await page.getByRole("button", { name: "Record", exact: true }).click();
 			await expect(page.locator("html")).toHaveAttribute(
 				dev ? "data-settings-opened" : "data-permissions-opened",
@@ -121,7 +122,7 @@ for (const dev of [true, false]) {
 					return { success: true };
 				};
 			});
-			await page.goto("/?windowType=hud-overlay");
+			await openHud(page);
 			await page.getByRole("button", { name: "Record", exact: true }).click();
 			const root = page.locator("html");
 			await expect(root).toHaveAttribute("data-capture-started", "true");

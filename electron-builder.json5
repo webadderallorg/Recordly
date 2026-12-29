@@ -167,6 +167,9 @@
       }
     ],
     "icon": "icons/icons/win/icon.ico",
+    "extraResources": [
+      { "from": "icons/icons/win/recordly-december.ico", "to": "recordly-december.ico" }
+    ],
     "executableName": "Recordly",
     "artifactName": "${productName}-windows-${arch}.${ext}"
   },

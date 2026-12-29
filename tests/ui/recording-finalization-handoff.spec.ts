@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge } from "./bridge";
+import { openHud } from "./hud";
 
 test("Stop opens the loading editor while native capture is still finishing", async ({
 	page,
@@ -67,7 +68,7 @@ test("Stop opens the loading editor while native capture is still finishing", as
 			finishRecordingEditor: testWindow.finishTestEditor,
 		});
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	await page.getByRole("button", { name: "Record", exact: true }).click();
 	const controls = page.getByRole("group", { name: "Recording controls", exact: true });
 	await expect(controls.getByRole("timer")).not.toHaveText("0:00");

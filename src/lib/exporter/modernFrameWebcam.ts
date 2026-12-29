@@ -1,6 +1,6 @@
 import { Sprite } from "pixi.js";
 import { DEFAULT_WEBCAM_ROUNDNESS, DEFAULT_WEBCAM_SIZE } from "@/components/video-editor/types";
-import { isWebcamVisibleAtSourceTime } from "@/components/video-editor/videoPlayback/webcamSync";
+import { isWebcamVisibleAtTime } from "@/components/video-editor/videoPlayback/webcamSync";
 import { getWebcamEdgeFeatherPixels } from "@/components/video-editor/webcamEdgeFeather";
 import { WebcamMotionBlur } from "@/components/video-editor/webcamMotionBlur";
 import {
@@ -151,7 +151,7 @@ export class FrameWebcam {
 		const webcamShape = webcam?.shape ?? "squircle";
 		if (
 			!webcam?.enabled ||
-			!isWebcamVisibleAtSourceTime(webcam, this.context.currentVideoTime) ||
+			!isWebcamVisibleAtTime(webcam, this.context.currentVideoTime * 1000, frameTimeMs) ||
 			!this.context.scene.webcamRootContainer ||
 			!this.context.scene.webcamMaskGraphics
 		) {

@@ -45,7 +45,7 @@ const WINDOW_UNAVAILABLE =
 	"Selected window is no longer available. Please choose the window again.";
 const MAX_CAPTURE_OUTPUT_LENGTH = 64 * 1024;
 // Preserve the selected capture bounds. Only change the Media Foundation encoder
-// for subsequent takes in this app process after a sustained sink writer failure.
+// for subsequent takes after a sustained sink failure or native startup crash.
 let useSoftwareEncoder = false;
 
 export async function startWindowsCapture(
@@ -331,6 +331,21 @@ export async function startWindowsCapture(
 		setWindowsCapturePaused(false);
 		if (/^ERROR: Invalid window handle \d+\r?$/m.test(captureOutput)) {
 			return { success: false, windowUnavailable: true, message: WINDOW_UNAVAILABLE };
+		}
+		// Windows may report STATUS_ACCESS_VIOLATION as a signed or unsigned
+		// exit code. Don't retry capture automatically or widen a fixed region.
+		if (
+			wcProc?.exitCode != null &&
+			wcProc.exitCode >>> 0 === 0xc0000005 &&
+			!useSoftwareEncoder
+		) {
+			useSoftwareEncoder = true;
+			return {
+				success: false,
+				message:
+					"Windows capture stopped unexpectedly. Try recording again to use software encoding.",
+				error: String(error),
+			};
 		}
 		const regionError = captureOutput.match(/^WINDOW_REGION_UNAVAILABLE: ([^\r\n]+)\r?$/m);
 		return {

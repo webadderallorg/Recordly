@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 test("editor loads video, switches tools and edits export options", async ({ page }) => {
 	test.setTimeout(120000);
@@ -141,7 +142,7 @@ test("recorder countdown and native source selection keep the HUD responsive", a
 			};
 		};
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	await expect(page.getByRole("button", { name: "Record", exact: true })).toBeVisible();
 	await page.getByRole("button", { name: "Countdown delay", exact: false }).click();
 	await page.getByRole("button", { name: "5 sec", exact: true }).click();
@@ -156,8 +157,7 @@ test("recorder countdown and native source selection keep the HUD responsive", a
 	await expect(source).toContainText("Selected window");
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "More", exact: true })).toHaveCount(0);
-	await page.getByRole("button", { name: "Home", exact: true }).click();
-	await expect(page.locator("html")).toHaveAttribute("data-dashboard-opened", "true");
+	await expect(page.getByRole("button", { name: "Home", exact: true })).toHaveCount(0);
 
 	expect(errors).toEqual([]);
 });

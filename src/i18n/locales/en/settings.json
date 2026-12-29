@@ -146,7 +146,7 @@
 			"opacity": "Effect Opacity",
 			"duration": "Effect Duration",
 			"none": {
-				"label": "Off",
+				"label": "None",
 				"description": "No click graphic. Only the cursor motion changes when you click."
 			},
 			"ripple": {
@@ -217,6 +217,8 @@
 		"webcamHeight": "Webcam Height",
 		"webcamCrop": "Webcam Crop",
 		"webcamReactToZoom": "Webcam Reacts To Zoom",
+		"webcamEndHere": "End webcam at playhead",
+		"webcamRestore": "Reset webcam end",
 		"webcamMirror": "Mirror webcam",
 		"webcamRoundness": "Webcam Roundness",
 		"webcamShadow": "Webcam Shadow",
@@ -321,7 +323,9 @@
 			"end": "End",
 			"split": "Split",
 			"merge": "Merge",
-			"delete": "Delete"
+			"delete": "Delete",
+			"splitNeedsWords": "To split, every language needs at least two words.",
+			"mergeNeedsTracks": "To merge, both captions need the same language tracks and active language."
 		},
 		"generation": "Generation",
 		"useCustomModel": "Use custom",
@@ -441,7 +445,8 @@
 			"fast": "Fast",
 			"balanced": "Balanced",
 			"quality": "Quality"
-		}
+		},
+		"nativeMetal": "Use Native Metal export (beta)"
 	},
 	"audio": {
 		"title": "Audio",
@@ -551,6 +556,7 @@
 		"launchDescription": "Open Recordly automatically when you sign in to your computer.",
 		"showDock": "Show Recordly in the Dock",
 		"showTaskbar": "Show Recordly in the taskbar",
+		"dimOutsideRecording": "Dim the screen outside the recording area",
 		"hideDock": "Hide from Dock while recording",
 		"hideTaskbar": "Hide from taskbar while recording",
 		"dockDescription": "Keep Recordly available in the Dock while the app is open.",

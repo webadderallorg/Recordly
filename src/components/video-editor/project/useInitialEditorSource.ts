@@ -122,6 +122,7 @@ export function useInitialEditorSource({
 					resetSourceScopedEditorState();
 					appearance.setWebcam((previous) => ({
 						...previous,
+						hideAfterMs: undefined,
 						visibleRanges: undefined,
 						enabled: Boolean(webcamPath),
 						sourcePath: webcamPath,
@@ -161,6 +162,7 @@ export function useInitialEditorSource({
 					resetSourceScopedEditorState();
 					appearance.setWebcam((previous) => ({
 						...previous,
+						hideAfterMs: undefined,
 						visibleRanges: undefined,
 						enabled: Boolean(webcamPath),
 						sourcePath: webcamPath,
@@ -236,6 +238,7 @@ export function useInitialEditorSource({
 					}
 					appearance.setWebcam((previous) => ({
 						...previous,
+						hideAfterMs: undefined,
 						visibleRanges: undefined,
 						enabled: Boolean(sessionResult.session?.webcamPath),
 						sourcePath: sessionResult.session?.webcamPath ?? null,
@@ -275,6 +278,7 @@ export function useInitialEditorSource({
 				applySessionPresentation(null);
 				appearance.setWebcam((previous) => ({
 					...previous,
+					hideAfterMs: undefined,
 					visibleRanges: undefined,
 					enabled: false,
 					sourcePath: null,
@@ -308,6 +312,7 @@ export function useInitialEditorSource({
 			if (!session || sessionSourcePath !== videoSourcePath) return;
 			appearance.setWebcam((previous) => ({
 				...previous,
+				hideAfterMs: undefined,
 				visibleRanges: undefined,
 				enabled: Boolean(webcamPath),
 				sourcePath: webcamPath,

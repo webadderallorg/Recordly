@@ -26,6 +26,7 @@ test("managed client filters permissions and checks revocation between calls", a
 		"full",
 		"custom:read,export",
 		"custom:read,edit",
+		"custom:read,edit,demo",
 	]) {
 		await set(scope);
 		const client = new Client({ name: "test", version: "1" });
@@ -51,12 +52,13 @@ test("managed client filters permissions and checks revocation between calls", a
 				["full", "edit", "custom:read,export"].includes(scope),
 			);
 			assert.equal(names.includes("list_projects"), scope !== "capture");
-			assert.equal(names.includes("record_demo"), scope === "full");
+			const demoAllowed = scope === "full" || scope === "custom:read,edit,demo";
+			assert.equal(names.includes("record_demo"), demoAllowed);
 			assert.equal(names.includes("doctor"), true);
 			assert.equal(names.includes("preview_frames"), scope !== "capture");
 			assert.equal(
 				names.includes("rewind_conversation"),
-				["edit", "full", "custom:read,edit"].includes(scope),
+				["edit", "full", "custom:read,edit", "custom:read,edit,demo"].includes(scope),
 			);
 			assert.equal(
 				names.includes("start_native_recording"),

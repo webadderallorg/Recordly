@@ -78,6 +78,7 @@ export interface ModernExportHooks {
 	getNativeStaticLayoutZoomTelemetry(
 		layout: ReturnType<typeof computePaddedLayout>,
 		totalFrames: number,
+		sourceTimes?: Float64Array,
 	): ReturnType<typeof getNativeStaticLayoutZoomTelemetry>;
 	tryExportNativeStaticLayout(
 		videoInfo: DecodedVideoInfo,

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { getWebcamClipPath } from "../../src/components/video-editor/webcamOverlay";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 test("opening Camera settings requests access once instead of prompting from the HUD", async ({
 	page,
@@ -17,7 +18,11 @@ test("opening Camera settings requests access once instead of prompting from the
 		window.electronAPI.getEditorMode = async () => false;
 		window.electronAPI.getMediaPermissionStatus = async () => {
 			document.documentElement.dataset.cameraChecked = "true";
-			return { success: true, microphone: "granted", camera: granted ? "granted" : "not-determined" };
+			return {
+				success: true,
+				microphone: "granted",
+				camera: granted ? "granted" : "not-determined",
+			};
 		};
 		window.electronAPI.requestMediaPermission = async (device) => {
 			document.documentElement.dataset.cameraPermissionRequests = String(
@@ -34,7 +39,7 @@ test("opening Camera settings requests access once instead of prompting from the
 			return document.createElement("canvas").captureStream();
 		};
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const html = page.locator("html");
 	await expect(html).toHaveAttribute("data-camera-checked", "true");
 	await expect(html).not.toHaveAttribute("data-camera-opened");
@@ -99,7 +104,7 @@ test("closing Camera settings cancels a pending fallback and reopening retries",
 			return document.createElement("canvas").captureStream();
 		};
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const html = page.locator("html");
 	const settings = page.getByRole("button", { name: "Camera settings", exact: true });
 	const dialog = page.getByRole("dialog", { name: "Camera settings", exact: true });
@@ -127,7 +132,9 @@ test("editor mode never opens the camera and releases an active recorder preview
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.getMediaPermissionStatus = async () => ({
-			success: true, microphone: "granted", camera: "granted",
+			success: true,
+			microphone: "granted",
+			camera: "granted",
 		});
 		let visible: ((value: boolean) => void) | undefined;
 		window.electronAPI.getRecordingPreferences = async () => ({
@@ -162,7 +169,7 @@ test("editor mode never opens the camera and releases an active recorder preview
 			},
 		});
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	await expect(page.getByRole("button", { name: "Camera settings" })).toBeVisible();
 	expect(await page.locator("html").getAttribute("data-camera-requests")).toBeNull();
 	await page.evaluate(() => window.dispatchEvent(new Event("test-leave-editor")));
@@ -182,7 +189,9 @@ test("camera options preview preserves saved squircle rounding", async ({ page }
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.getMediaPermissionStatus = async () => ({
-			success: true, microphone: "granted", camera: "granted",
+			success: true,
+			microphone: "granted",
+			camera: "granted",
 		});
 		const getAppSetting = window.electronAPI.getAppSetting;
 		window.electronAPI.getAppSetting = (key) =>
@@ -232,11 +241,13 @@ test("camera options preview preserves saved squircle rounding", async ({ page }
 			supported: false,
 		});
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	expect(await page.locator("html").getAttribute("data-shape-camera-requests")).toBeNull();
 	await page.getByRole("button", { name: "Camera settings", exact: true }).click();
 	await expect(page.locator("[data-floating-webcam-preview]")).toHaveCount(0);
-	const camera = page.getByRole("dialog", { name: "Camera settings", exact: true }).locator("video");
+	const camera = page
+		.getByRole("dialog", { name: "Camera settings", exact: true })
+		.locator("video");
 	await expect(camera).toBeVisible();
 	await expect(page.locator("html")).toHaveAttribute("data-shape-camera-requests", "1");
 	await expect

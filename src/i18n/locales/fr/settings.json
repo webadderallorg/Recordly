@@ -150,6 +150,10 @@
 			"echo": {
 				"label": "Écho",
 				"description": "Deux anneaux doux se propagent vers l’extérieur avec une pulsation plus nette."
+			},
+			"ink": {
+				"label": "Encre",
+				"description": "Une éclaboussure d’encre se disperse en gouttelettes."
 			}
 		},
 		"cursorMotionBlur": "Flou de mouvement du curseur",
@@ -178,6 +182,8 @@
 		"webcamHeight": "Hauteur de la webcam",
 		"webcamCrop": "Recadrage de la webcam",
 		"webcamReactToZoom": "La webcam réagit au zoom",
+		"webcamEndHere": "Arrêter la webcam ici",
+		"webcamRestore": "Réinitialiser la fin",
 		"webcamMirror": "Miroir webcam",
 		"webcamRoundness": "Arrondi de la webcam",
 		"webcamShadow": "Ombre de la webcam",
@@ -289,7 +295,9 @@
 			"end": "Fin",
 			"split": "Scinder",
 			"merge": "Fusionner",
-			"delete": "Supprimer"
+			"delete": "Supprimer",
+			"splitNeedsWords": "Pour scinder le sous-titre, il faut au moins deux mots dans chaque langue.",
+			"mergeNeedsTracks": "Pour fusionner les deux sous-titres, ils doivent avoir les mêmes pistes linguistiques et la même langue active."
 		},
 		"generation": "Génération",
 		"useCustomModel": "Utiliser un modèle personnalisé",
@@ -419,7 +427,8 @@
 			"fast": "Rapide",
 			"balanced": "Équilibré",
 			"quality": "Qualité"
-		}
+		},
+		"nativeMetal": "Utiliser l’exportation native Metal (bêta)"
 	},
 	"audio": {
 		"title": "Audio",
@@ -547,6 +556,7 @@
 		"launchDescription": "Ouvrir Recordly automatiquement lorsque vous vous connectez à votre ordinateur.",
 		"showDock": "Afficher Recordly dans le Dock",
 		"showTaskbar": "Afficher Recordly dans la barre des tâches",
+		"dimOutsideRecording": "Assombrir l’écran en dehors de la zone enregistrée",
 		"hideDock": "Masquer du Dock pendant l’enregistrement",
 		"hideTaskbar": "Masquer de la barre des tâches pendant l’enregistrement",
 		"dockDescription": "Garder Recordly accessible dans le Dock lorsque l’application est ouverte.",

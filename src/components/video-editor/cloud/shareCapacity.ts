@@ -5,7 +5,7 @@ import { isSelfHostedShareEndpoint } from "./endpoint";
 
 const LEGACY_RECORDING_LIMIT = 5;
 export const RECORDING_LIMIT_MESSAGE =
-	"You have 5 cloud recordings. Delete one from Shared before sharing another.";
+	"You have 5 cloud recordings. Deleting one from Shared frees a slot. Daily upload limits still apply.";
 export const STORAGE_FULL_MESSAGE =
 	"Your cloud storage allowance is full. Delete a recording from Shared before sharing another.";
 

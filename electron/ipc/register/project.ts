@@ -22,6 +22,7 @@ import {
 } from "../project/atomicSave";
 import { canonicalMediaSources } from "../project/canonicalMediaSources";
 import { createUntitledProject } from "../project/createUntitledProject";
+import { duplicateLibraryProject } from "../project/duplicateLibraryProject";
 import {
 	prepareLibraryDeletion,
 	protectedLibrarySources,
@@ -45,6 +46,7 @@ import {
 	rememberApprovedLocalReadPath,
 	rememberRecentProject,
 	replaceApprovedSessionLocalReadPaths,
+	requireLibraryProject,
 	resolveApprovedLocalMediaPath,
 	saveProjectThumbnail,
 	saveRecentProjectPaths,
@@ -396,6 +398,15 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 			return listener(event, ...args);
 		});
 	};
+	handle("duplicate-library-project", async (_, source: string) => {
+		try {
+			const target = await duplicateLibraryProject(await requireLibraryProject(source));
+			const warning = await persistRecentMetadata(() => rememberRecentProject(target));
+			return { success: true, path: target, warning };
+		} catch (error) {
+			return { success: false, error: String(error) };
+		}
+	});
 	handle("rename-library-project", async (_, source: string, name: string) => {
 		try {
 			const entries = await listProjectLibraryEntries();

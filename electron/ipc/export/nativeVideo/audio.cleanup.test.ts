@@ -45,6 +45,15 @@ afterEach(async () => {
 	vi.unstubAllEnvs();
 	await fs.rm(state.directory, { recursive: true, force: true });
 });
+it("rejects a requested audio track without an input instead of returning video alone", async () => {
+	await expect(
+		muxExportedVideoAudioBuffer(new ArrayBuffer(16), {
+			audioMode: "copy-source",
+		}),
+	).rejects.toThrow("audio source is missing");
+	expect(state.mux).not.toHaveBeenCalled();
+	expect(await fs.readdir(state.directory)).toEqual([]);
+});
 for (const reason of ["mux failed", "mux timed out"]) {
 	it(`removes the partial final output and buffer intermediate when ${reason}`, async () => {
 		const original = new Error(reason);

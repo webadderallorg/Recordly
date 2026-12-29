@@ -15,10 +15,11 @@ export function desktopQuote(licenseCents: number, quantity: number) {
 	// Two licenses get 30% off. Each additional license closes a quarter of the gap to 60%.
 	const scheduled = quantity === 1 ? 0 : Math.round(60 - 30 * 0.75 ** (quantity - 2));
 	const discounted = Math.round((licenseCents * (100 - scheduled)) / 100);
-	const experimental = Object.entries(desktopPrices).some(
-		([offer, cents]) => offer !== "usd69-v1" && cents === licenseCents,
-	);
-	const floor = experimental ? desktopPrices["usd59-v2"] : 0;
+	// Preserve the original $69 schedule. A floor must never raise a low offer.
+	const floor =
+		licenseCents === desktopPrices["usd69-v1"]
+			? 0
+			: Math.min(licenseCents, desktopPrices["usd59-v2"]);
 	const unitCents = Math.max(floor, discounted);
 	const discountPercent =
 		unitCents === discounted

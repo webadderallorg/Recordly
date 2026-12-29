@@ -41,38 +41,40 @@ afterEach(() => {
 });
 
 it.each([
-	{ aspectRatio: "16:9", crop: { width: 1, height: 1 }, width: 853, height: 480 },
-	{ aspectRatio: "9:16", crop: { width: 1, height: 1 }, width: 640, height: 1138 },
-	{ aspectRatio: "native", crop: { width: 0.5, height: 1 }, width: 640, height: 720 },
+	{ aspectRatio: "16:9", crop: { width: 1, height: 1 } },
+	{ aspectRatio: "9:16", crop: { width: 1, height: 1 } },
+	{ aspectRatio: "native", crop: { width: 0.5, height: 1 } },
 	{
 		aspectRatio: "16:9",
 		crop: { width: 1, height: 1 },
-		width: 853,
-		height: 480,
 		showCursor: false,
+		trim: 2000,
 	},
 	{
 		aspectRatio: "16:9",
 		crop: { width: 1, height: 1 },
-		width: 853,
-		height: 480,
 		unavailable: true,
 	},
-])("covers the card from the saved $aspectRatio composition without adding margins", async ({
+])("renders the opening frame of $aspectRatio with fixed thumbnail padding", async ({
 	aspectRatio,
 	crop,
-	width,
-	height,
 	showCursor = true,
+	trim = 0,
 	unavailable = false,
 }) => {
+	const width = 640,
+		height = 480;
 	if (unavailable) getCursorTelemetry.mockRejectedValueOnce(new Error("Missing sidecar"));
 	const video = {
 		videoWidth: 1920,
 		videoHeight: 1080,
 		duration: 6,
 		onloadeddata: null as (() => void) | null,
-		onseeked: null,
+		onseeked: null as (() => void) | null,
+		set currentTime(time: number) {
+			expect(time).toBe(trim / 1000);
+			queueMicrotask(() => this.onseeked?.());
+		},
 		onerror: null,
 		set src(_value: string) {
 			Promise.resolve().then(() => this.onloadeddata?.());
@@ -103,7 +105,15 @@ it.each([
 		project: {
 			version: 1,
 			videoPath: "/recordings/source.mp4",
-			editor: { aspectRatio, cropRegion: { x: 0, y: 0, ...crop }, padding: 24, showCursor },
+			editor: {
+				clipRegions: trim
+					? [{ id: "trim", startMs: 500, endMs: 2000, sourceStartMs: trim, speed: 1 }]
+					: [],
+				aspectRatio,
+				cropRegion: { x: 0, y: 0, ...crop },
+				padding: 24,
+				showCursor,
+			},
 		},
 		videoUrl: "source",
 		webcamUrl: null,
@@ -112,10 +122,17 @@ it.each([
 		expect.objectContaining({
 			width,
 			height,
-			padding: { top: 24, bottom: 24, left: 24, right: 24, linked: true },
+			padding: 70,
 			showCursor,
 			cursorTelemetry: unavailable ? [] : cursorSamples,
 		}),
+	);
+	expect(renderer.renderFrame).toHaveBeenCalledWith(
+		expect.anything(),
+		trim * 1000,
+		trim * 1000,
+		undefined,
+		0,
 	);
 	expect(getCursorTelemetry).toHaveBeenCalledWith("/recordings/source.mp4");
 	expect(result).toEqual({ url: "data:image/webp;base64,thumbnail", duration: 6 });

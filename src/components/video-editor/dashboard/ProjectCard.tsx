@@ -19,6 +19,7 @@ import {
 	moveProjectShareLink,
 	type ProjectShareLink,
 } from "../cloud/projectShareLinks";
+import { showHistoryWarning } from "../project/showHistoryWarning";
 import type { ProjectLibraryEntry } from "../ProjectBrowserDialog";
 import { ProjectFolderChips } from "./ProjectFolderChips";
 import { ProjectPreviewGlass } from "./ProjectPreviewGlass";
@@ -52,12 +53,14 @@ type Props = Pick<
 	webUrl?: string;
 	webReady?: boolean;
 	onDelete?: () => void;
+	refreshProjects?: () => Promise<void>;
 };
 export function ProjectCard({
 	share,
 	webUrl,
 	webReady = true,
 	onDelete,
+	refreshProjects,
 	entry,
 	itemProps,
 	opening = false,
@@ -97,6 +100,23 @@ export function ProjectCard({
 	const primaryActionRef = useRef<HTMLButtonElement>(null);
 	const optionsRef = useRef<HTMLButtonElement>(null);
 	const contextMenu = useContextDropdown();
+	const duplicate = async () => {
+		const result = await window.electronAPI.duplicateLibraryProject(entry.path);
+		const target = result.path;
+		if (!result.success || !target)
+			throw Error(
+				result.error || uiText("ui.duplicateFailed", "Could not duplicate project"),
+			);
+		showHistoryWarning(result);
+		save((current) =>
+			current.map((item) =>
+				item.paths.includes(entry.path) && !item.paths.includes(target)
+					? { ...item, paths: [...item.paths, target] }
+					: item,
+			),
+		);
+		await refreshProjects?.();
+	};
 	const rename = () => {
 		if (renaming.current) return;
 		renaming.current = true;
@@ -445,6 +465,15 @@ export function ProjectCard({
 									>
 										{uiText("ui.rename")}
 									</Dropdown.Item>
+									{!entry.rawSource && refreshProjects && (
+										<Dropdown.Item
+											id="duplicate"
+											isDisabled={busy}
+											onAction={() => void run(duplicate)}
+										>
+											{uiText("ui.duplicateProject")}
+										</Dropdown.Item>
+									)}
 									{!entry.rawSource && (
 										<Dropdown.Item
 											id="share"

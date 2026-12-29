@@ -13,6 +13,7 @@ vi.mock("../windowsWindowControl", () => ({ resolveWindowsWindowBounds: vi.fn() 
 import { selectedWindowBounds, setCachedNativeMacWindowSources, setSelectedSource } from "../state";
 import {
 	getNativeMacWindowSources,
+	getNativeMacWindowsFrontToBack,
 	resolveLinuxWindowBounds,
 	startWindowBoundsCapture,
 	stopWindowBoundsCapture,
@@ -85,4 +86,24 @@ it("returns live X11 bounds by ID", async () => {
 		width: 640,
 		height: 480,
 	});
+});
+
+it("restarts a stalled window picker helper once and returns fresh z-order", async () => {
+	Object.defineProperty(process, "platform", { value: "darwin" });
+	setCachedNativeMacWindowSources([{ ...macWindow, id: "window:222:0" }]);
+	exec.mockReset().mockRejectedValueOnce({ killed: true }).mockResolvedValueOnce(windowList);
+	expect(await getNativeMacWindowsFrontToBack({ strict: true })).toEqual([macWindow]);
+	expect(exec).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+	[{ code: "ETIMEDOUT" }, 2],
+	[{ code: "EACCES" }, 1],
+] as const)("fails closed on persistent window picker failure %j", async (failure, attempts) => {
+	Object.defineProperty(process, "platform", { value: "darwin" });
+	exec.mockReset().mockRejectedValue(failure);
+	await expect(getNativeMacWindowsFrontToBack({ strict: true })).rejects.toThrow(
+		"Unable to detect windows",
+	);
+	expect(exec).toHaveBeenCalledTimes(attempts);
 });

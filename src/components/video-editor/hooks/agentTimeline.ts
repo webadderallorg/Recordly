@@ -1,4 +1,9 @@
 import { flushSync } from "react-dom";
+import {
+	applyAnnotationCommand,
+	createAnnotation,
+	nextAnnotationLayer,
+} from "../annotations/model";
 import { packClipSequence, rippleRegionAnchors, rippleRegions } from "../clipSequence";
 import { changeClipSpeed } from "../clipSpanChange";
 import type { EditorHistorySnapshot } from "../editorHistory";
@@ -9,7 +14,6 @@ import {
 	type ArrowDirection,
 	type AudioRegion,
 	type CropRegion,
-	DEFAULT_ANNOTATION_STYLE,
 	DEFAULT_WEBCAM_OVERLAY,
 	getClipSourceStartMs,
 	sortClipRegions,
@@ -331,19 +335,15 @@ export function planStep(t: Draft, editing: TimelineInput["editing"], e: Planned
 		case "redact": {
 			if (!validBox(e, 100)) return { error: "Overlay outside the frame." };
 			const { startMs, endMs, x, y, width, height } = e;
-			const layer = t.annotationRegions.reduce(
-				(max, r) => Math.max(max, r.zIndex, (r.trackIndex ?? 0) + 1),
-				0,
-			);
+			const layer = nextAnnotationLayer(t.annotationRegions);
 			const id = "annotation-" + crypto.randomUUID();
-			const region: AnnotationRegion = {
+			const region = createAnnotation({
 				id,
 				startMs,
 				endMs,
 				content: "",
 				position: { x, y },
 				size: { width, height },
-				style: { ...DEFAULT_ANNOTATION_STYLE },
 				trackIndex: layer,
 				zIndex: layer + 1,
 				...(e.op === "arrow"
@@ -360,8 +360,11 @@ export function planStep(t: Draft, editing: TimelineInput["editing"], e: Planned
 							blurColor: e.op === "redact" ? e.color : "transparent",
 							blurIntensity: e.op === "blur" ? e.strength : 100,
 						}),
-			};
-			t.annotationRegions = [...t.annotationRegions, region];
+			});
+			t.annotationRegions = applyAnnotationCommand(t.annotationRegions, {
+				op: "insert",
+				regions: [region],
+			});
 			return applied(id);
 		}
 		case "add_audio":

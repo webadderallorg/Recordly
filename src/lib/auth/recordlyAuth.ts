@@ -7,6 +7,7 @@ import {
 	createPendingSignupConsentStore,
 	createSignupConsentRetryStore,
 } from "./pendingSignupConsent";
+import { getRecordlyAuthStorageKey } from "./productionSupabase";
 import { isSavedSignInLocked, SESSION_SAVE_FAILED } from "./savedSignIn";
 import { marketingEmailMetadata, type SignupConsent, signupConsentMetadata } from "./signupConsent";
 import {
@@ -15,7 +16,7 @@ import {
 	validateSignupConsentAuthConfig,
 } from "./signupConsentTransport";
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim().replace(/\/+$/, "");
 const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
 // Windows/Linux return through the app's loopback page (see electron/authCallback.ts)
 // so sign-in never depends on the browser's "Open app?" prompt. macOS keeps the
@@ -50,13 +51,10 @@ function checkRefreshClock(value: string | null) {
 	return value;
 }
 
-function createAuthStorage() {
+function createAuthStorage(storageKey: string) {
 	// Packaged renderer ports change between launches. Keep desktop credentials
 	// in the main process's encrypted store rather than an origin-bound session.
 	const memory = new Map<string, string>();
-	const storageKey = supabaseUrl
-		? `sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`
-		: "";
 	const keys = [storageKey, `${storageKey}-code-verifier`, `${storageKey}-user`];
 	// false means the OS reported an unavailable keyring. Keep this distinct
 	// from missing IPC or migration failures, which must still surface on reads.
@@ -238,10 +236,8 @@ export async function getEnabledSignInProviders(
 	);
 }
 
-const authStorage = createAuthStorage();
-const authStorageKey = supabaseUrl
-	? `sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`
-	: "";
+const authStorageKey = supabaseUrl ? getRecordlyAuthStorageKey(supabaseUrl) : "";
+const authStorage = createAuthStorage(authStorageKey);
 const pendingSignupConsent = createPendingSignupConsentStore(authStorage, authStorageKey);
 const signupConsentRetries = createSignupConsentRetryStore(authStorage, authStorageKey);
 const consentRetryInFlight = new Map<string, Promise<void>>();
@@ -262,7 +258,7 @@ const fetchWithRefreshTiming: typeof fetch = async (input, init) => {
 	const started = Math.floor(recordlyRefreshClock.started / 1000);
 	const response = await fetch(input, init);
 	if (!response.ok) return response;
-	const tokenEndpoint = `${supabaseUrl?.replace(/\/$/, "")}/auth/v1/token`;
+	const tokenEndpoint = `${supabaseUrl}/auth/v1/token`;
 	if (String(input) === `${tokenEndpoint}?grant_type=pkce`) successfulPkceResponses++;
 	if (String(input) !== `${tokenEndpoint}?grant_type=refresh_token`) return response;
 
@@ -291,6 +287,7 @@ export const recordlyAuth = recordlyAuthConfigured
 	? createClient(supabaseUrl!, supabasePublishableKey!, {
 			global: { fetch: fetchWithRefreshTiming },
 			auth: {
+				storageKey: authStorageKey,
 				storage: authStorage,
 				flowType: "pkce",
 				...(oauthFlowIdRedirectsEnabled

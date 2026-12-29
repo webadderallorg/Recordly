@@ -932,6 +932,8 @@ describe("buildNativeVideoAudioMuxArgs", () => {
 				"0:v:0",
 				"-map",
 				"1:a:0",
+				"-abort_on",
+				"empty_output_stream",
 				"-c:v",
 				"copy",
 				"-c:a",

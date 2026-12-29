@@ -1,13 +1,11 @@
 import { FrameRenderer } from "@/lib/exporter/frameRenderer";
-import {
-	captureProjectThumbnailCanvas,
-	getProjectThumbnailRenderSize,
-} from "@/lib/projectThumbnailCanvas";
+import { PROJECT_THUMBNAIL_FRAME } from "@/lib/projectThumbnail";
+import { captureProjectThumbnailCanvas } from "@/lib/projectThumbnailCanvas";
 import type { ProjectPreviewData } from "@/types/projectPreview";
-import { getAspectRatioValue } from "@/utils/aspectRatioUtils";
+
 import { normalizeProjectEditor } from "../projectPersistence";
-import { type CursorTelemetryPoint, findClipAtTimelineTime, getClipSourceStartMs } from "../types";
-import { getEffectiveNativeAspectRatio } from "../videoPlayback/playbackTypes";
+import { type CursorTelemetryPoint, getClipSourceStartMs, sortClipRegions } from "../types";
+
 import type { GeneratedProjectThumbnail } from "./projectThumbnailCache";
 
 export async function generateProjectThumbnail(
@@ -17,9 +15,9 @@ export async function generateProjectThumbnail(
 ): Promise<GeneratedProjectThumbnail> {
 	signal?.throwIfAborted();
 	const editor = metadata ? normalizeProjectEditor(metadata.project.editor) : null;
-	const clip = editor ? findClipAtTimelineTime(0, editor.clipRegions) : null;
+	const clip = editor ? sortClipRegions(editor.clipRegions)[0] : null;
 	const sourceSeconds = clip ? getClipSourceStartMs(clip) / 1000 : 0;
-	const hasOpeningGap = Boolean(editor?.clipRegions.length && !clip);
+
 	const video = document.createElement("video");
 	let renderer: FrameRenderer | null = null;
 	let frame: VideoFrame | null = null;
@@ -70,7 +68,7 @@ export async function generateProjectThumbnail(
 				signal?.addEventListener("abort", cancel, { once: true });
 				video.onerror = () => finish(new Error("Thumbnail source unavailable"));
 				video.onloadeddata = () => {
-					if (sourceSeconds > 0 && !hasOpeningGap) {
+					if (sourceSeconds > 0) {
 						video.onseeked = () => finish();
 						video.currentTime = sourceSeconds;
 					} else finish();
@@ -93,15 +91,7 @@ export async function generateProjectThumbnail(
 					// Missing sidecars must not prevent the rest of the preview from rendering.
 				}
 				checkDeadline();
-				const renderSize = getProjectThumbnailRenderSize(
-					getAspectRatioValue(
-						editor.aspectRatio,
-						getEffectiveNativeAspectRatio(
-							{ width: video.videoWidth, height: video.videoHeight },
-							editor.cropRegion,
-						),
-					),
-				);
+				const renderSize = PROJECT_THUMBNAIL_FRAME;
 				renderer = new FrameRenderer({
 					...editor,
 					cursorTelemetry,
@@ -121,14 +111,14 @@ export async function generateProjectThumbnail(
 					if (released) renderer.destroy();
 				}
 				checkDeadline();
-				if (!hasOpeningGap)
-					frame = new VideoFrame(video, { timestamp: sourceSeconds * 1_000_000 });
+
+				frame = new VideoFrame(video, { timestamp: sourceSeconds * 1_000_000 });
 				await renderer.renderFrame(
 					frame,
 					sourceSeconds * 1_000_000,
 					sourceSeconds * 1_000_000,
 					undefined,
-					0,
+					(clip?.startMs ?? 0) * 1000,
 				);
 				checkDeadline();
 				return {
@@ -141,7 +131,12 @@ export async function generateProjectThumbnail(
 				};
 			}
 			return {
-				url: captureProjectThumbnailCanvas(video, video.videoWidth, video.videoHeight),
+				url: captureProjectThumbnailCanvas(
+					video,
+					video.videoWidth,
+					video.videoHeight,
+					true,
+				),
 				duration,
 			};
 		} finally {

@@ -57,8 +57,9 @@ cp .dev.vars.example .dev.vars   # then set the Unsplash key and both Supabase v
 npm run dev
 ```
 
-Point the app at it by adding `RECORDLY_WALLPAPER_SEARCH_URL=http://127.0.0.1:8787` to the
-app's `.env.local`, then restart `npm run dev`. Without that line, development builds call
-Unsplash directly with `RECORDLY_UNSPLASH_ACCESS_KEY` from `.env.local`.
+By default, `npm run dev` uses `https://wallpapers.recordly.dev` and leaves the Unsplash key
+out of the app. To test the local Worker, set `RECORDLY_WALLPAPER_SEARCH_URL=http://127.0.0.1:8787`
+in the app's `.env.local` and restart. To test Unsplash directly, explicitly set
+`RECORDLY_WALLPAPER_SEARCH_URL=` and supply `RECORDLY_UNSPLASH_ACCESS_KEY` in that file.
 
 Tests live in the app repo: `npx vitest run electron/wallpaperSearchService.test.ts`.

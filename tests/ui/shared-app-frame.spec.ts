@@ -82,7 +82,7 @@ for (const width of [1440, 800]) {
 			}),
 		).toEqual(editorSurface);
 		await expect(home.getByLabel("Library navigation")).toBeVisible();
-		await expect(home.getByText("Currently editing", { exact: true })).toHaveCount(1);
+		await expect(home.getByText("Currently editing", { exact: true })).toHaveCount(0);
 		await expect(
 			home.getByRole("button", { name: "Untitled Project", exact: true }),
 		).toHaveAttribute("aria-current", "true");
@@ -93,7 +93,6 @@ for (const width of [1440, 800]) {
 			0,
 		);
 		await expect(home).toBeVisible();
-		await home.getByRole("button", { name: "Search projects", exact: true }).click();
 		await home
 			.getByRole("textbox", { name: "Search projects", exact: true })
 			.fill("no matching projects");

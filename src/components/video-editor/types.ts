@@ -280,6 +280,8 @@ export interface WebcamOverlaySettings {
 	shape?: WebcamShape;
 	/** Shared edge appearance in the editor and exported video. */
 	previewFrame?: "standard" | "soft-blur";
+	/** Exclusive timeline cutoff, independent of edits that rewind the source. */
+	hideAfterMs?: number;
 	/** Source-time intervals containing webcam footage in an imported sequence. */
 	visibleRanges?: { startMs: number; endMs: number }[];
 	/** Repeat independently uploaded webcam footage. */

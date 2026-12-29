@@ -689,6 +689,7 @@ export function BillingSessionProvider({
 							account: userId,
 							devices,
 							total: desktopQuote(desktopCents, devices).totalCents,
+							experiment: verifiedStatus?.billing.desktopExperiment,
 						}
 					: action === "checkout"
 						? { interval }
@@ -742,6 +743,7 @@ export function BillingSessionProvider({
 		}
 	};
 
+	const experiment = verifiedStatus?.billing.desktopExperiment;
 	const recordPricingView = useCallback(
 		(variant: DesktopVariant) => {
 			if (
@@ -756,6 +758,7 @@ export function BillingSessionProvider({
 					endpoint: CLOUD_SHARE_ENDPOINT,
 					token: auth.accessToken,
 					action: "pricing-view",
+					experiment,
 					variant,
 					surface: officialRelease ? "checkout" : "preview",
 				})
@@ -766,7 +769,7 @@ export function BillingSessionProvider({
 					() => console.warn("Could not record pricing view."),
 				);
 		},
-		[auth.accessToken, accountKey, officialRelease],
+		[auth.accessToken, accountKey, officialRelease, experiment],
 	);
 	const pendingCheckoutInterval = statusOwner === accountKey ? checkoutInterval : null;
 	return (

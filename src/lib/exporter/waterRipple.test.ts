@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { waterRippleWave, rippleDisplacement } from "./waterRipple";
+import { rippleDisplacement, waterRippleWave } from "./waterRipple";
 
 describe("Water Ripple preview", () => {
 	it("bends opposite sides of the crest in opposite directions and leaves distant pixels alone", () => {
