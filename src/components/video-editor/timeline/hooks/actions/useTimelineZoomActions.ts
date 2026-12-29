@@ -1,9 +1,10 @@
 import type { Span } from "dnd-timeline";
 import { useCallback, useMemo } from "react";
+import { translate } from "@/i18n/runtime";
 import type {
 	ClipRegion,
 	CursorTelemetryPoint,
-	TypingTelemetryPoint,
+	TypingTelemetry,
 	ZoomFocus,
 	ZoomRegion,
 } from "../../../types";
@@ -28,7 +29,7 @@ interface UseTimelineZoomActionsParams {
 	};
 	cursorTelemetry: CursorTelemetryPoint[];
 	zoomPresentationOptions?: ZoomPresentationOptions;
-	typingTelemetry?: TypingTelemetryPoint[];
+	typingTelemetry?: TypingTelemetry;
 	onZoomAdded: (span: Span) => void;
 	onZoomSuggested?: (
 		span: Span,
@@ -217,23 +218,26 @@ export function useTimelineZoomActions({
 	]);
 
 	const handleSuggestTypingZooms = useCallback(() => {
-		if (!videoDuration || videoDuration === 0 || totalMs === 0) {
-			return;
-		}
-
+		if (!videoDuration || !totalMs) return;
 		if (!onZoomSuggested) {
-			timelineNotifications.error("Zoom suggestion handler unavailable");
+			timelineNotifications.error(translate("timeline.zoom.suggestHandlerUnavailable"));
 			return;
 		}
-
+		if (typingTelemetry === "loading") {
+			timelineNotifications.info(translate("timeline.zoom.typingLoading"));
+			return;
+		}
+		if (typingTelemetry === "failed") {
+			timelineNotifications.error(translate("timeline.zoom.typingFailed"));
+			return;
+		}
 		if (typingTelemetry.length === 0) {
 			timelineNotifications.info(
-				"No typing telemetry available",
-				"Enable typing activity in Zoom settings before recording on Windows or Linux X11.",
+				translate("timeline.zoom.typingEmpty"),
+				translate("timeline.zoom.typingHint"),
 			);
 			return;
 		}
-
 		const result = buildTypingZoomSuggestions({
 			typingTelemetry,
 			clipRegions,
@@ -244,10 +248,7 @@ export function useTimelineZoomActions({
 		});
 
 		if (result.status !== "ok" || result.suggestions.length === 0) {
-			timelineNotifications.info(
-				"No clear typing moments found",
-				"Try a recording with longer stretches of typing, or with existing zoom regions removed.",
-			);
+			timelineNotifications.info(translate("timeline.zoom.typingNoSlots"));
 			return;
 		}
 
@@ -261,7 +262,7 @@ export function useTimelineZoomActions({
 		}
 
 		timelineNotifications.success(
-			`Added ${result.suggestions.length} typing-based zoom suggestion${result.suggestions.length === 1 ? "" : "s"}`,
+			translate("timeline.zoom.typingAdded", undefined, { count: result.suggestions.length }),
 		);
 	}, [videoDuration, totalMs, onZoomSuggested, typingTelemetry, clipRegions, zoomRegions]);
 

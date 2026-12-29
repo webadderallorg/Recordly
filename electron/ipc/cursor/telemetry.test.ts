@@ -51,6 +51,7 @@ import {
 	setIsCursorCaptureActive,
 	setLinuxCursorScreenPoint,
 	setPendingCursorSamples,
+	setPendingTypingSamples,
 	setSelectedSource,
 	setSelectedWindowBounds,
 	setWindowsNativeCaptureActive,
@@ -657,5 +658,51 @@ it("recounts activity in a second rolled back by a late pause", () => {
 		setActiveTypingSamples([]);
 		setSelectedSource(null);
 		resetCursorCaptureClock();
+	}
+});
+
+it.each([
+	true,
+	false,
+])("isolates a new browser stream from an older native mux (already saved: %s)", async (saved) => {
+	writeFile.mockReset();
+	setPendingCursorSamples([]);
+	setPendingTypingSamples([]);
+	clearActiveCursorTelemetry();
+	const native = { timeMs: 1000, cx: 0.2, cy: 0.3 };
+	const browser = { timeMs: 2000, cx: 0.8, cy: 0.7 };
+	try {
+		setIsCursorCaptureActive(true);
+		setActiveCursorSamples([native]);
+		setActiveTypingSamples([native]);
+		snapshotCursorTelemetryForPersistence();
+		if (saved) await persistPendingCursorTelemetry("/tmp/native.mp4");
+		writeFile.mockClear();
+
+		// Recovery can still have a pending snapshot, even if another stream is live.
+		setIsCursorCaptureActive(true, true);
+		setActiveCursorSamples([browser]);
+		setActiveTypingSamples([browser]);
+		snapshotCursorTelemetryForPersistence();
+		await persistPendingCursorTelemetry("/tmp/native.mp4");
+		expect(writeFile).toHaveBeenCalledTimes(saved ? 0 : 2);
+		for (const [, data] of writeFile.mock.calls)
+			expect(JSON.parse(data).samples).toEqual([native]);
+
+		writeFile.mockClear();
+		const sealed = snapshotBrowserCursor();
+		setIsCursorCaptureActive(false);
+		setActiveTypingSamples([]);
+		clearActiveCursorTelemetry();
+		await persistCursorSnapshot("/tmp/browser.mp4", sealed);
+		expect(writeFile).toHaveBeenCalledTimes(2);
+		for (const [, data] of writeFile.mock.calls)
+			expect(JSON.parse(data).samples).toEqual([browser]);
+	} finally {
+		setIsCursorCaptureActive(false);
+		setActiveTypingSamples([]);
+		clearActiveCursorTelemetry();
+		setPendingCursorSamples([]);
+		setPendingTypingSamples([]);
 	}
 });

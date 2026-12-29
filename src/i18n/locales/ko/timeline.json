@@ -22,6 +22,12 @@
 		"automaticMany": "사용자 동작에 따른 확대 제안 {{count}}개를 추가했습니다",
 		"stopAutomatic": "끄기",
 		"fit": "타임라인 전체 보기",
+		"typingLoading": "입력 활동을 불러오는 중…",
+		"typingFailed": "입력 활동을 불러올 수 없습니다. 프로젝트를 다시 열어 보세요.",
+		"typingEmpty": "이 녹화에는 저장된 입력 활동이 없습니다",
+		"typingHint": "Windows 또는 Linux X11에서 녹화하기 전에 줌 설정에서 입력 활동을 켜세요.",
+		"typingNoSlots": "남은 영상에 입력 기반 줌을 추가할 공간이 없습니다",
+		"typingAdded": "입력 활동에 따라 줌 {{count}}개를 추가했습니다",
 		"suggestTypingZooms": "입력에서 줌 제안"
 	},
 	"trim": {

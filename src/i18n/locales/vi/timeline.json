@@ -22,6 +22,12 @@
 		"automaticMany": "Đã thêm {{count}} đề xuất thu phóng dựa trên tương tác",
 		"stopAutomatic": "Tắt",
 		"fit": "Hiển thị toàn bộ dòng thời gian",
+		"typingLoading": "Đang tải hoạt động nhập liệu…",
+		"typingFailed": "Không thể tải hoạt động nhập liệu. Hãy mở lại dự án để thử lại.",
+		"typingEmpty": "Không có hoạt động nhập liệu nào được lưu cho bản ghi này",
+		"typingHint": "Trên Windows hoặc Linux X11, hãy bật hoạt động nhập liệu trong phần cài đặt thu phóng trước khi ghi.",
+		"typingNoSlots": "Không còn chỗ để thêm thu phóng theo thao tác nhập trong phần video còn lại",
+		"typingAdded": "Số lần thu phóng đã thêm theo thao tác nhập ({{count}})",
 		"suggestTypingZooms": "Đề xuất thu phóng theo thao tác nhập"
 	},
 	"trim": {

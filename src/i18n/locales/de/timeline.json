@@ -22,6 +22,12 @@
 		"automaticMany": "{{count}} Zoomvorschläge auf Basis deiner Interaktionen hinzugefügt",
 		"stopAutomatic": "Ausschalten",
 		"fit": "Gesamte Zeitleiste anzeigen",
+		"typingLoading": "Tippaktivität wird geladen…",
+		"typingFailed": "Die Tippaktivität konnte nicht geladen werden. Öffne das Projekt erneut und versuche es noch einmal.",
+		"typingEmpty": "Für diese Aufnahme wurde keine Tippaktivität gespeichert",
+		"typingHint": "Aktiviere vor der Aufnahme unter Windows oder Linux X11 die Tippaktivität in den Zoomeinstellungen.",
+		"typingNoSlots": "Im verbleibenden Video ist kein Platz für Zooms aus Eingaben",
+		"typingAdded": "Hinzugefügte Zooms aus Eingaben ({{count}})",
 		"suggestTypingZooms": "Zooms aus Eingaben vorschlagen"
 	},
 	"trim": {

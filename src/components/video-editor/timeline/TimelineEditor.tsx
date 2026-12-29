@@ -39,9 +39,9 @@ import type {
 	CaptionCue,
 	ClipRegion,
 	CursorTelemetryPoint,
-	TypingTelemetryPoint,
 	SpeedRegion,
 	TrimRegion,
+	TypingTelemetry,
 	ZoomFocus,
 	ZoomRegion,
 } from "../types";
@@ -71,7 +71,7 @@ export interface TimelineEditorProps {
 	onSeek?: (time: number) => void;
 	onHoverSeek?: (time: number | null) => void;
 	cursorTelemetry?: CursorTelemetryPoint[];
-	typingTelemetry?: TypingTelemetryPoint[];
+	typingTelemetry?: TypingTelemetry;
 	zoomRegions: ZoomRegion[];
 	onZoomAdded: (span: Span) => void;
 	onZoomSuggested?: (

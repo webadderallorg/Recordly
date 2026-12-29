@@ -22,6 +22,12 @@
 		"automaticMany": "Etkileşimlere göre {{count}} yakınlaştırma önerisi eklendi",
 		"stopAutomatic": "Kapat",
 		"fit": "Zaman çizelgesini sığdır",
+		"typingLoading": "Yazma etkinliği yükleniyor…",
+		"typingFailed": "Yazma etkinliği yüklenemedi. Tekrar denemek için projeyi yeniden açın.",
+		"typingEmpty": "Bu kayıt için yazma etkinliği kaydedilmedi",
+		"typingHint": "Windows veya Linux X11’de kayda başlamadan önce yakınlaştırma ayarlarında yazma etkinliğini açın.",
+		"typingNoSlots": "Kalan görüntülerde yazmaya dayalı yakınlaştırma için yer yok",
+		"typingAdded": "Yazma etkinliğine göre eklenen yakınlaştırmalar ({{count}})",
 		"suggestTypingZooms": "Yazarken yakınlaştırma öner"
 	},
 	"trim": {

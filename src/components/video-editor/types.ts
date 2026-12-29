@@ -68,6 +68,9 @@ export interface CursorTelemetryPoint {
 
 export type TypingTelemetryPoint = import("../../../electron/ipc/types").TypingTelemetryPoint;
 
+/** An empty array is a successful read with no recorded activity. */
+export type TypingTelemetry = "loading" | "failed" | TypingTelemetryPoint[];
+
 export interface CursorVisualSettings {
 	size: number;
 	smoothing: number;

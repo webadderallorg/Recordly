@@ -44,7 +44,7 @@ function startRecordingCursorCapture(recordingStartedAtMs?: number, browser = fa
 	stopInteractionCapture();
 	startWindowBoundsCapture();
 	void startNativeCursorMonitor();
-	setIsCursorCaptureActive(true);
+	setIsCursorCaptureActive(true, browser);
 	setActiveTypingSamples([]);
 	if (!browser) setPendingTypingSamples([]);
 	clearActiveCursorTelemetry();

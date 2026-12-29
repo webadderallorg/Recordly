@@ -120,10 +120,9 @@ try {
 		`(${neutral.measure.centroidX.toFixed(1)},${neutral.measure.centroidY.toFixed(1)}) vs (480,270)`,
 	);
 
-	check(
-		"ruler is measurable in every frame",
-		manifest.every((f) => f.measure.ruler !== null),
-	);
+	for (const frame of manifest) {
+		if (!frame.measure.ruler) throw new Error(`Missing ruler samples in ${frame.label}`);
+	}
 	const rulerW = (f) => f.measure.ruler.width;
 	const rulerH = (f) => f.measure.ruler.bottom - f.measure.ruler.top;
 	// The ruler sits outside the camera, so a flat zoom must NOT change it.
@@ -151,48 +150,35 @@ try {
 		`entry=${flatEntry.progress.toFixed(3)} peak=${flatPeak.progress.toFixed(3)}`,
 	);
 
-	// Tilt shears. The probe is an axis-aligned rectangle rendered through the
-	// tilt container only, so:
-	//   - a pure scale keeps its left and right edges PARALLEL (no top/bottom
-	//     offset between them), and
-	//   - a shear displaces one edge relative to the other, which shows up as
-	//     `edgeSkewY`: the vertical offset between the two edges' top ends.
-	const edgeSkewY = (f) => f.measure.ruler.edgeSkewY;
-	const skewRight = edgeSkewY(tiltRight) - edgeSkewY(neutral);
-	const skewLeft = edgeSkewY(tiltLeft) - edgeSkewY(neutral);
-	const skewUpX = edgeSkewY(tiltUp) - edgeSkewY(neutral);
-
+	const horizontal = (f) => f.measure.ruler.horizontalShift;
+	const vertical = (f) => f.measure.ruler.verticalShift;
+	const skewRight = horizontal(tiltRight);
+	const skewLeft = horizontal(tiltLeft);
 	check(
-		"tilt-right shears the probe's vertical edges apart",
-		Math.abs(skewRight) > 10,
-		`edge vertical offset ${skewRight.toFixed(1)}px`,
+		"neutral and flat zoom keep both sides axis-aligned",
+		[neutral, flatEntry, flatPeak].every(
+			(frame) => Math.abs(horizontal(frame)) < 2 && Math.abs(vertical(frame)) < 2,
+		),
 	);
 	check(
-		"tilt-left shears the probe's vertical edges apart",
-		Math.abs(skewLeft) > 10,
-		`edge vertical offset ${skewLeft.toFixed(1)}px`,
+		"left and right tilts shear horizontally in opposite directions",
+		Math.abs(skewRight) > 10 &&
+			Math.abs(skewLeft) > 10 &&
+			skewRight * skewLeft < 0 &&
+			Math.abs(vertical(tiltLeft)) < 2 &&
+			Math.abs(vertical(tiltRight)) < 2,
+		`left=${skewLeft}px right=${skewRight}px`,
 	);
 	check(
-		"left and right tilts shear in OPPOSITE directions",
-		skewRight * skewLeft < 0,
-		`offset left=${skewLeft.toFixed(1)} right=${skewRight.toFixed(1)}`,
-	);
-	check(
-		"a flat zoom leaves the probe's edges parallel (no shear)",
-		Math.abs(edgeSkewY(flatPeak) - edgeSkewY(neutral)) < 2,
-		`edge offset ${edgeSkewY(neutral).toFixed(1)} -> ${edgeSkewY(flatPeak).toFixed(1)}`,
+		"tilt-up shears vertically",
+		Math.abs(vertical(tiltUp)) > 10 && Math.abs(horizontal(tiltUp)) < 2,
+		`vertical shift ${vertical(tiltUp)}px`,
 	);
 	check(
 		"mirrored tilts shear by equal magnitude",
 		Math.abs(Math.abs(skewRight) - Math.abs(skewLeft)) < 2,
 		`|right|=${Math.abs(skewRight).toFixed(1)} |left|=${Math.abs(skewLeft).toFixed(1)}`,
 	);
-	// PixiJS skewY (rotation + skew.y) also displaces x as a function of y, so a
-	// "vertical" preset slants the probe's side edges too — just as strongly,
-	// because the presets use comparable angles. What distinguishes them is
-	// which axis carries the compensating scale:
-	//   skewX => the probe's WIDTH stays put while its height grows
-	//   skewY => the probe's HEIGHT stays put while its width grows
 	const widthGain = (f) => rulerW(f) / rulerW(neutral);
 	const heightGain = (f) => rulerH(f) / rulerH(neutral);
 	// Measured behaviour (not assumed): the X-skewing preset stretches the probe
@@ -210,37 +196,30 @@ try {
 		heightGain(tiltUp) > widthGain(tiltUp) + 0.05,
 		`width x${widthGain(tiltUp).toFixed(3)}, height x${heightGain(tiltUp).toFixed(3)}`,
 	);
-	check(
-		"a vertical preset shears the probe's side edges as well",
-		Math.abs(skewUpX) > 10,
-		`edge slant ${skewUpX.toFixed(1)}px`,
-	);
-
-	// Intensity scales the visible effect.
-	const halfSkew = Math.abs(edgeSkewY(tiltHalf) - edgeSkewY(neutral));
+	const halfSkew = Math.abs(horizontal(tiltHalf));
 	check(
 		"half intensity shears less than full intensity",
 		halfSkew > 1 && halfSkew < Math.abs(skewRight),
 		`half=${halfSkew.toFixed(1)}px full=${Math.abs(skewRight).toFixed(1)}px`,
 	);
 
-	// The neutral frame and a tilted frame must differ in actual pixels, which
-	// is the end-to-end proof that the transform reaches the renderer.
+	// The same focus, zoom and timestamp isolate the effect of the tilt.
 	check(
-		"tilt changes the rendered pixels",
-		tiltRight.measure.checksum !== neutral.measure.checksum,
-		`checksum ${neutral.measure.checksum} -> ${tiltRight.measure.checksum}`,
+		"tilt changes the rendered pixels at the same zoom",
+		tiltRight.measure.checksum !== flatPeak.measure.checksum,
+		`checksum ${flatPeak.measure.checksum} -> ${tiltRight.measure.checksum}`,
 	);
-	// Two frames with identical inputs must be byte-identical, i.e. deterministic.
-	const neutralRepeat = await page.evaluate(async () => {
-		const f = await window.__runVerification();
-		return f[0].measure.checksum;
+	const repeat = await page.evaluate(async () => {
+		const frames = await window.__runVerification();
+		return frames.map(({ label, measure }) => ({ label, checksum: measure.checksum }));
 	});
-	check(
-		"rendering is deterministic across runs",
-		neutralRepeat === neutral.measure.checksum,
-		`${neutral.measure.checksum} vs ${neutralRepeat}`,
-	);
+	check("repeat run renders the same number of frames", repeat.length === manifest.length);
+	for (const [i, frame] of manifest.entries()) {
+		check(
+			`deterministic rendering for ${frame.label}`,
+			repeat[i]?.label === frame.label && repeat[i].checksum === frame.measure.checksum,
+		);
+	}
 
 	await page.close();
 } finally {

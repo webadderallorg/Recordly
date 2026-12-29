@@ -4,38 +4,11 @@ import type { Camera3DPreset, ZoomRegion3D } from "../types";
 export type { Camera3DPreset };
 
 /**
- * 3D camera moves: perspective tilt, dolly, and orbit.
- *
- * WHY SKEW AND NOT A PROJECTIVE MATRIX
- * -----------------------------------
- * PixiJS v8 `Container` is strictly 2D affine. `Container._updateSkew()`
- * builds only `_cx,_sx,_cy,_sy` from `rotation` + `skew` — there is no
- * `zx`, no perspective divide, and `scale` is a 2-component point rather than
- * a vector3. So a true rotateX/rotateY cannot be expressed on a container
- * transform.
- *
- * The faithful alternative is render-to-texture: draw the scene into a
- * RenderTexture and composite it with a hand-rolled 4x4 projection. That is a
- * per-frame extra draw pass and it does not compose with the existing
- * `filterArea` + `mask` arrangement on `videoEffectsContainer` without
- * restructuring both exporters. It also would not match the preview, which is
- * the constraint that matters most here: what you see while scrubbing has to
- * be what you get in the file.
- *
- * So this module implements the 2-axis projective tilt the way CSS does it
- * before the perspective divide: skewX/skewY coupled with a perspective-like
- * scale, all on a container ABOVE the camera. The result is a genuine
- * keystoned, foreshortened quad rather than a flat scale, and because it is a
- * plain affine transform it stays identical across preview and both exporters
- * with no extra render pass.
- *
- * The tilt is written to a dedicated parent, never to `cameraContainer`:
- * `applyZoomTransform` overwrites `cameraContainer.scale`/`.position` every
- * frame, so a 3D write there would fight the zoom write. Keeping them on
- * separate nodes makes the two transforms orthogonal.
+ * Tilt is an affine approximation of depth. Opposite edges stay parallel.
+ * A shared Pixi parent keeps the preview and both exporters aligned without
+ * an extra render pass or changes to masks and filters. The child camera's
+ * scale and position are overwritten by applyZoomTransform on each frame.
  */
-
-/** Magnitude of a tilt at full strength, in degrees. */
 export interface Camera3DState {
 	/** Signed tilt about the Y axis, in degrees. Positive turns the right edge away. */
 	rotateY: number;
@@ -103,16 +76,7 @@ function clamp(value: number, min: number, max: number) {
 	return Math.min(max, Math.max(min, value));
 }
 
-/**
- * Map (rotateX, rotateY, perspective) onto the affine skew/scale that
- * reproduces the same quad.
- *
- * A real rotateY foreshortens the far edge, which a flat skew cannot express
- * on its own; the perspective term supplies the trapezoid by scaling the
- * content and skewing it about the pivot. `perspective` controls how much of
- * that trapezoid is applied, so fading it to zero collapses cleanly back to a
- * flat, untransformed frame.
- */
+/** Convert the preset angles and intensity to Pixi skew angles and uniform scale. */
 export function computeCamera3DTransform(
 	state: Camera3DState,
 	stageSize: { width: number; height: number },
@@ -129,19 +93,13 @@ export function computeCamera3DTransform(
 	const skewX = clamp((state.rotateY / 90) * perspective, -1, 1);
 	const skewY = clamp((state.rotateX / 90) * perspective, -1, 1);
 
-	// PixiJS skew is a shear coefficient, not an angle: a 0.2 skew shifts the
-	// top edge by 20% of the container's height. Dividing degrees by 90 put an
-	// 8-degree tilt at 0.037, which is visually indistinguishable from no tilt
-	// at all (measured: the top-left registration mark moved 2px). What
-	// actually reads as depth is a shear of roughly 0.12-0.22 for a tasteful
-	// tilt and ~0.3 at the strongest setting, so the angle is mapped through
-	// this factor rather than straight to tan().
+	// Pixi skew uses radians. The visual gain gives the full horizontal
+	// preset a visible slant of roughly 0.19 radians.
 	const skewScale = 5;
 	const skewXOut = clamp(skewX * skewScale, -1, 1);
 	const skewYOut = clamp(skewY * skewScale, -1, 1);
 
-	// A tilt shortens one axis, so scale up slightly to keep the framed
-	// content filling the stage instead of leaving a gap.
+	// Compensate for some of the exposed background along the tilted edges.
 	const shrink = Math.abs(skewXOut) + Math.abs(skewYOut);
 	// A pure dolly moves the frame forward without shearing it.
 	const scale = 1 + shrink * 0.35 + clamp(state.dolly, 0, 1) * 0.12;
@@ -182,8 +140,6 @@ export function applyCamera3DTransform(
 
 export function createCamera3DContainer(): Container {
 	const container = new Container();
-	// sortChildren: the tilt container has no children of its own; keeping the
-	// flag off avoids an unnecessary traversal every frame.
 	container.sortableChildren = false;
 	return container;
 }

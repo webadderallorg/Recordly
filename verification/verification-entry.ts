@@ -176,26 +176,17 @@ function measureFrame(app: any) {
 		}
 	}
 
-	// Ruler pass: measure the magenta OUTLINE as a quad.
-	//
-	// For each scanline we record the leftmost and rightmost magenta pixel; the
-	// outline's two vertical edges then appear as the extreme left/right
-	// columns over the full height. A pure scale moves both edges by the same
-	// amount (so they stay parallel and the width scales). A shear moves them by
-	// DIFFERENT amounts, which is what makes the quad's sides non-parallel —
-	// the definitive signature of a projective tilt.
+	// Sample two interior rows and columns. At the extreme corners the first
+	// pixel can jump to another side of the outline when the other axis tilts.
 	let magenta = 0;
-	const colLeft = new Map<number, number>(); // x -> topmost y
-	const colRight = new Map<number, number>(); // x -> topmost y
+	let upperLeft = -1;
+	let lowerLeft = -1;
+	let leftTop = -1;
+	let rightTop = -1;
 	let quadMinX = Number.MAX_SAFE_INTEGER;
 	let quadMaxX = -1;
 	let quadMinY = Number.MAX_SAFE_INTEGER;
 	let quadMaxY = -1;
-	// leftmost magenta x on the topmost and bottommost rows: their difference is
-	// the probe's left-edge slant, which is non-zero ONLY under a shear.
-	let topRowFirst = -1;
-	let bottomRowFirst = -1;
-
 	for (let y = 0; y < H; y += 1) {
 		const yTop = y;
 		let first = -1;
@@ -210,75 +201,32 @@ function measureFrame(app: any) {
 				magenta += 1;
 				if (first < 0) first = x;
 				last = x;
-				if (!colLeft.has(x)) colLeft.set(x, yTop);
-				if (!colRight.has(x)) colRight.set(x, yTop);
+				if (x === W / 2 - 60 && leftTop < 0) leftTop = yTop;
+				if (x === W / 2 + 60 && rightTop < 0) rightTop = yTop;
 			}
 		}
 		if (first < 0) continue;
 		if (first < quadMinX) quadMinX = first;
 		if (last > quadMaxX) quadMaxX = last;
-		if (yTop < quadMinY) {
-			quadMinY = yTop;
-			topRowFirst = first;
-		}
-		if (yTop > quadMaxY) {
-			quadMaxY = yTop;
-			bottomRowFirst = first;
-		}
+		quadMinY = Math.min(quadMinY, yTop);
+		quadMaxY = Math.max(quadMaxY, yTop);
+		if (y === H / 2 - 90) upperLeft = first;
+		if (y === H / 2 + 90) lowerLeft = first;
 	}
 
-	// Left edge = the x whose topmost occurrence is highest (top-left corner),
-	// and likewise for the right edge; their top/bottom pairs give the quad.
-	let leftEdgeX = -1;
-	let rightEdgeX = -1;
-	let leftEdgeTop = Number.MAX_SAFE_INTEGER;
-	let rightEdgeTop = Number.MAX_SAFE_INTEGER;
-	for (const [x, yTop] of colLeft) {
-		if (yTop < leftEdgeTop) {
-			leftEdgeTop = yTop;
-			leftEdgeX = x;
-		}
-	}
-	for (const [x, yTop] of colRight) {
-		if (yTop < rightEdgeTop) {
-			rightEdgeTop = yTop;
-			rightEdgeX = x;
-		}
-	}
-	let leftEdgeBottom = -1;
-	let rightEdgeBottom = -1;
-	for (const [x, yTop] of colLeft) {
-		if (x === leftEdgeX && yTop > leftEdgeBottom) leftEdgeBottom = yTop;
-	}
-	for (const [x, yTop] of colRight) {
-		if (x === rightEdgeX && yTop > rightEdgeBottom) rightEdgeBottom = yTop;
-	}
-
-	const ruler =
-		magenta > 0 && leftEdgeX >= 0 && rightEdgeX >= 0
-			? {
-					left: quadMinX,
-					right: quadMaxX,
-					top: quadMinY,
-					bottom: quadMaxY,
-					width: quadMaxX - quadMinX,
-					height: quadMaxY - quadMinY,
-					leftEdgeX,
-					rightEdgeX,
-					leftEdgeTop,
-					leftEdgeBottom,
-					rightEdgeTop,
-					rightEdgeBottom,
-					// Shear signature: the left edge's horizontal slant from top to
-					// bottom. A pure scale leaves this at 0; skewX makes it non-zero,
-					// and the sign tells you which way the frame turned.
-					edgeSkewY: bottomRowFirst - topRowFirst,
-					rightEdgeSlantY: null,
-					topRowFirst,
-					bottomRowFirst,
-					pixels: magenta,
-				}
-			: null;
+	const ruler = [upperLeft, lowerLeft, leftTop, rightTop].every((value) => value >= 0)
+		? {
+				left: quadMinX,
+				right: quadMaxX,
+				top: quadMinY,
+				bottom: quadMaxY,
+				width: quadMaxX - quadMinX,
+				height: quadMaxY - quadMinY,
+				horizontalShift: lowerLeft - upperLeft,
+				verticalShift: rightTop - leftTop,
+				pixels: magenta,
+			}
+		: null;
 
 	return {
 		redCount: count,

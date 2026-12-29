@@ -92,6 +92,7 @@ export let cursorCaptureAccumulatedPausedMs = 0;
 export let cursorCapturePauseStartedAtMs: number | null = null;
 export let activeCursorSamples: CursorTelemetryPoint[] = [];
 export let pendingCursorSamples: CursorTelemetryPoint[] = [];
+export let isBrowserCursorCapture = false;
 export let isCursorCaptureActive = false;
 export let interactionCaptureCleanup: (() => void) | null = null;
 export let hasLoggedInteractionHookFailure = false;
@@ -357,7 +358,8 @@ export function setActiveCursorSamples(v: CursorTelemetryPoint[]) {
 export function setPendingCursorSamples(v: CursorTelemetryPoint[]) {
 	pendingCursorSamples = v;
 }
-export function setIsCursorCaptureActive(v: boolean) {
+export function setIsCursorCaptureActive(v: boolean, browser = false) {
+	isBrowserCursorCapture = v && browser;
 	isCursorCaptureActive = v;
 }
 export function setActiveTypingSamples(v: TypingTelemetryPoint[]) {

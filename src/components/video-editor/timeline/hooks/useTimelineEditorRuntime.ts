@@ -9,8 +9,8 @@ import type {
 	ClipRegion,
 	CursorTelemetryPoint,
 	SpeedRegion,
-	TypingTelemetryPoint,
 	TrimRegion,
+	TypingTelemetry,
 	ZoomFocus,
 	ZoomRegion,
 } from "../../types";
@@ -33,7 +33,7 @@ interface UseTimelineEditorRuntimeParams {
 	safeMinDurationMs: number;
 	cursorTelemetry: CursorTelemetryPoint[];
 	zoomPresentationOptions?: ZoomPresentationOptions;
-	typingTelemetry?: TypingTelemetryPoint[];
+	typingTelemetry?: TypingTelemetry;
 	zoomRegions: ZoomRegion[];
 	onZoomAdded: (span: Span) => void;
 	onZoomSuggested?: (

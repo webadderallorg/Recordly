@@ -19,6 +19,7 @@ import {
 	cursorCaptureInterval,
 	cursorCapturePauseStartedAtMs,
 	cursorCaptureStartTimeMs,
+	isBrowserCursorCapture,
 	isCursorCaptureActive,
 	linuxCursorScreenPoint,
 	pendingCursorSamples,
@@ -541,6 +542,10 @@ export async function persistCursorSnapshot(
 }
 
 export function snapshotCursorTelemetryForPersistence() {
+	// A previous Windows recording may finish muxing during a browser capture.
+	// Only the stream-bound snapshot owns the browser's live samples. Leave
+	// any pending native snapshot intact for finalization or recovery.
+	if (isBrowserCursorCapture) return;
 	snapshotTypingTelemetryForPersistence();
 	if (activeCursorSamples.length === 0 && activeRecordingZoomMarkers.length === 0) {
 		return;

@@ -8,8 +8,8 @@ import type {
 	ClipRegion,
 	CursorTelemetryPoint,
 	SpeedRegion,
-	TypingTelemetryPoint,
 	TrimRegion,
+	TypingTelemetry,
 	ZoomRegion,
 } from "../types";
 import { DEFAULT_AUTO_CAPTION_SETTINGS } from "../types";
@@ -18,7 +18,7 @@ export function useTimelineState() {
 	const [zoomRegions, setZoomRegions] = useState<ZoomRegion[]>([]);
 	const [cursorTelemetry, setCursorTelemetry] = useState<CursorTelemetryPoint[]>([]);
 	const [cursorTelemetrySourcePath, setCursorTelemetrySourcePath] = useState<string | null>(null);
-	const [typingTelemetry, setTypingTelemetry] = useState<TypingTelemetryPoint[]>([]);
+	const [typingTelemetry, setTypingTelemetry] = useState<TypingTelemetry>("loading");
 	const [typingTelemetrySourcePath, setTypingTelemetrySourcePath] = useState<string | null>(null);
 	const [selectedZoomId, setSelectedZoomId] = useState<string | null>(null);
 	const [trimRegions, setTrimRegions] = useState<TrimRegion[]>([]);

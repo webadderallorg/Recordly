@@ -3,8 +3,6 @@ import { useTypingTelemetry } from "./useTypingTelemetry";
 
 const lifecycle = vi.hoisted(() => ({ cleanup: () => {} }));
 vi.mock("react", () => ({
-	useRef: (current: unknown) => ({ current }),
-	useMemo: (compute: () => unknown) => compute(),
 	useEffect: (mount: () => () => void) => {
 		lifecycle.cleanup = mount();
 	},
@@ -19,6 +17,7 @@ function mountTelemetry() {
 		videoSourcePath: "recording.mp4",
 		timeline,
 	});
+	return timeline;
 }
 
 afterEach(() => {
@@ -37,8 +36,22 @@ it.each([
 		.mockResolvedValue({ success: recovers, samples: [] })
 		.mockResolvedValueOnce({ success: false, samples: [] });
 	vi.stubGlobal("window", { setTimeout, clearTimeout, electronAPI: { getTypingTelemetry } });
-	mountTelemetry();
+	const timeline = mountTelemetry();
+	await vi.advanceTimersByTimeAsync(349);
+	expect(timeline.setTypingTelemetry).toHaveBeenCalledExactlyOnceWith("loading");
 	await vi.advanceTimersByTimeAsync(6000);
 	expect(getTypingTelemetry).toHaveBeenCalledTimes(recovers ? 2 : 13);
+	expect(timeline.setTypingTelemetry).toHaveBeenLastCalledWith(recovers ? [] : "failed");
 	expect(vi.getTimerCount()).toBe(0);
+});
+
+it("ignores a late response after leaving the recording", async () => {
+	const getTypingTelemetry = vi
+		.fn()
+		.mockResolvedValue({ success: true, samples: [{ timeMs: 1000, cx: 0.5, cy: 0.5 }] });
+	vi.stubGlobal("window", { setTimeout, clearTimeout, electronAPI: { getTypingTelemetry } });
+	const timeline = mountTelemetry();
+	lifecycle.cleanup();
+	await Promise.resolve();
+	expect(timeline.setTypingTelemetry).toHaveBeenCalledExactlyOnceWith("loading");
 });

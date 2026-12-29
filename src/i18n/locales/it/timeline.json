@@ -22,6 +22,12 @@
 		"automaticMany": "Aggiunti {{count}} suggerimenti di zoom basati sulle interazioni",
 		"stopAutomatic": "Disattiva",
 		"fit": "Adatta la timeline",
+		"typingLoading": "Caricamento dell’attività di digitazione…",
+		"typingFailed": "Impossibile caricare l’attività di digitazione. Riapri il progetto per riprovare.",
+		"typingEmpty": "Nessuna attività di digitazione salvata per questa registrazione",
+		"typingHint": "Su Windows o Linux X11, attiva l’attività di digitazione nelle impostazioni dello zoom prima di registrare.",
+		"typingNoSlots": "Nessuno spazio per gli zoom della digitazione nelle riprese rimaste",
+		"typingAdded": "Zoom aggiunti in base alla digitazione ({{count}})",
 		"suggestTypingZooms": "Suggerisci zoom dalla digitazione"
 	},
 	"trim": {

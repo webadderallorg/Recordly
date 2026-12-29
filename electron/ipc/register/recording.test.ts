@@ -125,6 +125,7 @@ import {
 	activeCursorSamples,
 	beginPortalPicker,
 	cursorCaptureStartTimeMs,
+	isBrowserCursorCapture,
 	isCursorCaptureActive,
 	portalDisplayId,
 	portalMonitorActive,
@@ -183,11 +184,13 @@ describe("recording IPC composition", () => {
 				beginPortalPicker(event.sender.id)?.("7");
 				invoke("set-recording-state", event, true, 1000, { width: 1366, height: 768 }, id);
 				expect(portalMonitorActive).toBe(true);
+				expect(isBrowserCursorCapture).toBe(true);
 				if (id === "second") {
 					invoke("set-recording-state", event, false, undefined, undefined, "first");
 					expect(isCursorCaptureActive).toBe(true);
 				}
 				invoke("set-recording-state", event, false, undefined, undefined, id);
+				expect(isBrowserCursorCapture).toBe(false);
 				expect(portalMonitorActive).toBe(false);
 			}
 			expect(snapshotBrowserCursor).toHaveBeenCalledTimes(2);
