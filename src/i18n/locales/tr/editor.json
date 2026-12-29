@@ -291,6 +291,7 @@
 		"freezeNoClip": "Kareyi dondurmak için oynatma kafasını bir klibin üzerine taşıyın.",
 		"freezeClipOverlap": "Donmuş kare sonraki kliple çakışıyor. Yer açmak için klipleri taşıyın veya bölün.",
 		"freezeZoomOverlap": "Yakınlaştırmalar çakışıyor. Çakışan yakınlaştırmayı taşıyın veya silin.",
+		"freezeTrimBlocked": "Dondurulan karenin sınırından veya dışından kırpın. Hareketli görüntünün bir kısmını koruyun.",
 		"freezeSplitBlocked": "Donmuş kareden sonra bölmek için önce donmuş kareyi kaldırın."
 	},
 	"openRecordingsFolder": "Kayıtlar klasörünü aç",

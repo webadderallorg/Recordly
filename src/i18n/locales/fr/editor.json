@@ -291,6 +291,7 @@
 		"freezeNoClip": "Placez la tête de lecture sur un clip pour figer une image.",
 		"freezeClipOverlap": "L'arrêt sur image chevaucherait le clip suivant. Déplacez ou divisez des clips pour faire de la place.",
 		"freezeZoomOverlap": "L'arrêt sur image pousserait un zoom sur un autre zoom. Déplacez ou supprimez d'abord le zoom qui chevauche.",
+		"freezeTrimBlocked": "Ajustez la coupe au début ou à la fin de l’arrêt sur image, ou en dehors. Conservez une partie de la vidéo en mouvement.",
 		"freezeSplitBlocked": "Supprimez l'arrêt sur image avant de diviser après celui-ci. Une division à cet endroit sauterait les images figées."
 	},
 	"openRecordingsFolder": "Ouvrir le dossier des enregistrements",

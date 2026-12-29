@@ -291,6 +291,7 @@
 		"freezeNoClip": "请将播放头移到片段上以定格画面。",
 		"freezeClipOverlap": "定格画面会与下一个片段重叠。请先移动或拆分片段以腾出空间。",
 		"freezeZoomOverlap": "定格画面会把一个缩放推到另一个缩放上。请先移动或删除重叠的缩放。",
+		"freezeTrimBlocked": "请在定格画面的边界或范围外裁剪，并保留一部分动态画面。",
 		"freezeSplitBlocked": "请先移除定格画面，再在其之后拆分。在那里拆分会跳过定格的画面。"
 	},
 	"openRecordingsFolder": "打开录制文件夹",

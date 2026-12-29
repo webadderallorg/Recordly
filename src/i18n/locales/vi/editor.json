@@ -291,6 +291,7 @@
 		"freezeNoClip": "Di chuyển đầu phát đến một đoạn video để đóng băng khung hình.",
 		"freezeClipOverlap": "Khung hình đóng băng sẽ chồng lên đoạn tiếp theo. Hãy di chuyển hoặc tách đoạn video để tạo khoảng trống.",
 		"freezeZoomOverlap": "Các vùng thu phóng sẽ chồng lên nhau. Hãy di chuyển hoặc xóa vùng thu phóng bị chồng lấp.",
+		"freezeTrimBlocked": "Cắt tại ranh giới hoặc bên ngoài khung hình đóng băng. Giữ lại một phần video chuyển động.",
 		"freezeSplitBlocked": "Hãy xóa khung hình đóng băng trước khi tách ở vị trí sau khung hình đó."
 	},
 	"openRecordingsFolder": "Mở thư mục bản ghi",

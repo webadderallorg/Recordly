@@ -291,6 +291,7 @@
 		"freezeNoClip": "Posicione o cursor de reprodução sobre um clipe para congelar um quadro.",
 		"freezeClipOverlap": "O quadro congelado sobreporia o próximo clipe. Mova ou divida clipes para abrir espaço.",
 		"freezeZoomOverlap": "O quadro congelado empurraria um zoom sobre outro. Mova ou exclua primeiro o zoom sobreposto.",
+		"freezeTrimBlocked": "Corte no início ou no fim do quadro congelado ou fora dele. Mantenha parte do vídeo em movimento.",
 		"freezeSplitBlocked": "Remova o quadro congelado antes de dividir depois dele. Dividir ali pularia o trecho congelado."
 	},
 	"openRecordingsFolder": "Abrir pasta de gravações",

@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { toast } from "@/components/ui/toast";
+vi.mock("@/components/ui/toast", () => ({ toast: { warning: vi.fn(), error: vi.fn() } }));
 import type { ClipRegion } from "../types";
 import { useClipRegionCommands } from "./useClipRegionCommands";
 
@@ -118,12 +120,17 @@ it("accepts a trim ending at a hold boundary but rejects either edge inside the 
 	const commands = useClipRegionCommands({
 		clipRegions: [{ id: "a", startMs: 0, endMs: 2000, speed: 1, freezeFrames: [hold] }],
 		sourceDurationMs: 1500,
+		t: (key: string) => key,
 		setClipRegions,
 		setZoomRegions: vi.fn(),
 		setAnnotationRegions: vi.fn(),
 		setAudioRegions: vi.fn(),
 	} as unknown as Parameters<typeof useClipRegionCommands>[0]);
 	expect(commands.handleClipSpanChange("a", { start: 0, end: 750 })).toBe(false);
+	expect(toast.warning).toHaveBeenCalledWith(
+		"editor.timeline.freezeTrimBlocked",
+		expect.objectContaining({ id: "freeze-trim-blocked" }),
+	);
 	expect(commands.handleClipSpanChange("a", { start: 750, end: 2000 })).toBe(false);
 	expect(setClipRegions).not.toHaveBeenCalled();
 	expect(commands.handleClipSpanChange("a", { start: 0, end: 1000 })).toBe(true);

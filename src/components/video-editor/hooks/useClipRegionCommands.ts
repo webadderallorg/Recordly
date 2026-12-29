@@ -204,11 +204,21 @@ export function useClipRegionCommands({
 				return true;
 			}
 			const resized = changeClipSpan(oldClip, newStart, newEnd, sourceDurationMs);
-			if (resized === oldClip || !hasSourceFootage(resized)) return false;
+			if (resized === oldClip) {
+				toast.warning(
+					t(
+						"editor.timeline.freezeTrimBlocked",
+						"Trim at a freeze frame boundary or outside it. Keep some moving footage.",
+					),
+					{ id: "freeze-trim-blocked" },
+				);
+				return false;
+			}
+			if (!hasSourceFootage(resized)) return false;
 			applySequence(clipRegions.map((clip) => (clip === oldClip ? resized : clip)));
 			return true;
 		},
-		[clipRegions, applySequence, sourceDurationMs],
+		[clipRegions, applySequence, sourceDurationMs, t],
 	);
 
 	const handleClipSpeedChange = useCallback(

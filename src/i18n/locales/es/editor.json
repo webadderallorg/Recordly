@@ -291,6 +291,7 @@
 		"freezeNoClip": "Coloca el cabezal sobre un clip para congelar un fotograma.",
 		"freezeClipOverlap": "El fotograma congelado se superpondría con el siguiente clip. Mueve o divide clips para hacer espacio.",
 		"freezeZoomOverlap": "El fotograma congelado empujaría un zoom sobre otro. Mueve o elimina primero el zoom superpuesto.",
+		"freezeTrimBlocked": "Recorta al principio o al final del fotograma congelado, o fuera de él. Conserva parte del vídeo en movimiento.",
 		"freezeSplitBlocked": "Quita el fotograma congelado antes de dividir después de él. Dividir ahí saltaría el metraje congelado."
 	},
 	"openRecordingsFolder": "Abrir carpeta de grabaciones",
